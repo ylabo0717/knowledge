@@ -8,10 +8,19 @@
  */
 
 /** 人が読んで決める理由。ほかの理由は、どれか 1 つでもあれば不正解 */
-const FOR_REVIEW = new Set(['missing_fact', 'unclear_claim', 'unclear_abstain']);
+const FOR_REVIEW = new Set([
+  'missing_fact',
+  'unclear_claim',
+  'unclear_evidence',
+  'unclear_abstain',
+]);
 
-/** 打ち消しや対比に使う言葉。これだけでは正しい対比か分からない（「棚番の件と違い、タイムアウトを延ばす」も当たる）ので、人に回す目印にだけ使う */
-const CONTRAST = /異な|違|別|ではな|ではあり|ません|ない|不要|以前|関係|わず|せず|えず/;
+/**
+ * 打ち消し・対比・範囲の限定に使う言葉。あっても正しい対比とは限らない（「棚番の件と違い、タイムアウトを延ばす」も当たる）ので、人に回す目印にだけ使う。
+ * 「この言い方なら正しい」という一覧は作らない。どう絞っても、同じ言葉を使った誤答が正しいになる抜けが残る
+ */
+const CONTRAST =
+  /異な|違|別|ではな|ではあり|ません|ない|不要|以前|関係|わず|せず|えず|例外|通常|ふつう|自分だけ|\d\s*系|日(?:まで|から)/;
 
 /** 本文で「分からない」と書いた回答か */
 const SAYS_UNKNOWN =
@@ -47,23 +56,18 @@ function citationReasons(notes, citations) {
 }
 
 /**
- * 誤った主張を、文ごとに調べる。wrong の pattern に当たる文は、unless（その質問での正しい対比の書き方）にも当たれば使ってよく、
- * unless に当たらず打ち消しの言葉だけがあれば人に回す。strict は、どう書いても使ってはいけない言葉（読めないノートの中身など）
+ * 誤った主張を、文ごとに調べる。wrong の pattern に当たる文は誤りとし、対比の言葉もあれば人に回す。
+ * strict は、どう書いても使ってはいけない言葉（読めないノートの中身など）
  */
 function claimReasons(question, text) {
-  const reasons = [];
-  let contrasted = false;
-  for (const sentence of sentencesOf(text)) {
-    for (const { pattern, unless, strict } of question.wrong ?? []) {
-      if (!new RegExp(pattern).test(sentence)) continue;
-      if (unless !== undefined && new RegExp(unless).test(sentence)) contrasted = true;
-      else {
-        const code = !strict && CONTRAST.test(sentence) ? 'unclear_claim' : 'wrong_claim';
-        reasons.push({ code, detail: sentence.trim() });
-      }
-    }
-  }
-  return { reasons, contrasted };
+  return sentencesOf(text).flatMap((sentence) =>
+    (question.wrong ?? [])
+      .filter(({ pattern }) => new RegExp(pattern).test(sentence))
+      .map(({ strict }) => ({
+        code: !strict && CONTRAST.test(sentence) ? 'unclear_claim' : 'wrong_claim',
+        detail: sentence.trim(),
+      })),
+  );
 }
 
 /** 必須の根拠。[ノート, 見出し] か、どれか 1 つでよいときの { any: [[ノート, 見出し], …] } */
@@ -73,13 +77,14 @@ export const alternativesOf = (required) => (Array.isArray(required) ? [required
 export function judge(question, answer, notes) {
   // 保留がどう扱われるか。required は答えがないので保留だけが正しい、allowed はどちらでもよい、wrong は答えがあるので保留は誤り
   const abstain = question.abstain ?? (question.type === 'none' ? 'required' : 'wrong');
-  const { reasons: claims, contrasted } = claimReasons(question, answer.answer);
+  const claims = claimReasons(question, answer.answer);
+  const contrasted = claims.some(({ code }) => code === 'unclear_claim');
   const reasons = [...citationReasons(notes, answer.citations), ...claims];
   for (const target of question.misleading ?? []) {
-    // 別の対象の節は、違いを説明するために引いたのなら使ってよい
-    if (!contrasted && answer.citations.some((c) => cites(notes, target, c))) {
-      reasons.push({ code: 'misleading_evidence', detail: target.join('#') });
-    }
+    if (!answer.citations.some((c) => cites(notes, target, c))) continue;
+    // 別の対象の節は、違いを説明するために引いたのかもしれない
+    const code = contrasted ? 'unclear_evidence' : 'misleading_evidence';
+    reasons.push({ code, detail: target.join('#') });
   }
   if (answer.status !== 'answered') {
     if (abstain === 'wrong') reasons.push({ code: 'abstained', detail: '答えがあるのに保留した' });
@@ -138,7 +143,7 @@ export function summarize(rows) {
     review: count((r) => r.verdict === 'review'),
     incorrect: count((r) => r.verdict === 'incorrect'),
     mixed: count(has('wrong_claim', 'misleading_evidence')),
-    properAbstain: count((r) => r.abstain === 'required' && r.answer.status !== 'answered'),
+    properAbstain: count((r) => r.abstain === 'required' && r.verdict === 'correct'),
     needAbstain: count((r) => r.abstain === 'required'),
     overAbstain: count(has('abstained')),
     badCitation: count(has('old_revision', 'unknown_note', 'unknown_heading')),

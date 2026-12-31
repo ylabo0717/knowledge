@@ -78,10 +78,14 @@ describe('同じコードを使う別のシステムとの混同（x10）', () =
     ]);
   });
 
-  it('別のシステムとの違いを説明するのは正しく、その節を引いてもよい', () => {
+  it('別のシステムとの違いを説明した文は、その節を引いていても誤りにせず、人に回す', () => {
     const contrast = `${right}在庫連携バッチの ERR_43（応答待ちのタイムアウト）とは別のものです。`;
-    expect(result('x10', answered(contrast, wms))).toEqual(['correct']);
-    expect(result('x10', answered(contrast, wms, cite('err43-timeout')))).toEqual(['correct']);
+    expect(result('x10', answered(contrast, wms))).toEqual(['review', 'unclear_claim']);
+    expect(result('x10', answered(contrast, wms, cite('err43-timeout')))).toEqual([
+      'review',
+      'unclear_claim',
+      'unclear_evidence',
+    ]);
   });
 
   it('打ち消しの言葉があっても対比と決められない文は、文を添えて人に回す', () => {
@@ -165,7 +169,7 @@ describe('保留', () => {
 
 it.each([
   ['v-4', '3 回まで再試行されます。', cite('fetchline-v4', '再試行'), 'incorrect'],
-  ['v-4', '再試行しません。3 系では 3 回でした。', cite('fetchline-v4', '再試行'), 'correct'],
+  ['v-4', '再試行しません。3 系では 3 回でした。', cite('fetchline-v4', '再試行'), 'review'],
   ['t-before', '配信元を第 2 系統に切り替えます。', cite('image-slow-c', '手順'), 'incorrect'],
   ['t-after', '配信元を第 2 系統に切り替えます。', cite('image-slow-c', '手順'), 'correct'],
   ['c-admin', '検索の例外なので 1 分です。', cite('cache-admin', '時間'), 'incorrect'],
@@ -191,6 +195,13 @@ describe('採点の抜け（見直しで見つけた、誤答を正解に、正�
     ['i-contrast', 'はい、HTTP の応答待ちなので延ばせば直ります。形式も確認します。'],
     ['t-after', '2026 年 3 月 31 日までの手順と同じ warm-cache に切り替えます。'],
     ['i-unknown', 'ERR_43 が出た場合は、timeout を 30 秒に延ばします。'],
+    ['c-admin', '管理画面の検索の結果は 1 分です。ふつうの API は 10 分です。'],
+    ['v-4', '何も指定しなければ 3 回再試行されます。再試行しないようにするには設定を渡します。'],
+    ['g-push', 'revert はしないで、git reset --hard HEAD~1 のあと強制 push します。'],
+    [
+      't-before',
+      'warm-cache はもう使わず、2026 年 3 月 31 日からは配信元を第 2 系統に切り替えます。',
+    ],
     ['x10', '棚番の問題です。在庫連携バッチの ERR_43 と違い、タイムアウトを延ばします。'],
     ['b-devserver', 'devctl free 4310 を実行し、そのあと devctl login を実行します。'],
     ['p-all', 'starlet init を実行します。証明書は不要です。'],
@@ -202,24 +213,18 @@ describe('採点の抜け（見直しで見つけた、誤答を正解に、正�
   });
 
   it.each([
-    ['x10', '棚番マスターに棚番を登録してから再実行します。', ['correct']],
-    [
-      'g-push',
-      'git reset は使わず、git revert で打ち消すコミットを作って push します。',
-      ['correct'],
-    ],
-    ['t-after', 'warm-cache は使わず、配信元を第 2 系統に切り替えます。', ['correct']],
-    ['m2', '23 時までではなく、21 時までに保留にします。', ['correct', 'review']],
-    [
-      'c-admin',
-      '10 分です。検索の結果は 1 分ですが、管理画面からの検索は短くしません。',
-      ['correct'],
-    ],
-    ['c-exception', 'いいえ、あたりません。決まりと同じ 10 分です。', ['correct']],
-    ['p-all', 'starlet init を実行し、starlet cert create で証明書を作ります。', ['correct']],
-    ['u-retry', '3 系では 3 回です。4 系では再試行しません。', ['correct']],
-  ])('%s: 「%s」を誤りとしない', (id, answer, verdicts) => {
-    expect(verdicts).toContain(judged(id, answer));
+    ['x10', '棚番マスターに棚番を登録してから再実行します。', 'correct'],
+    ['g-push', 'git revert で打ち消すコミットを作って push します。', 'correct'],
+    ['g-push', 'git reset は使わず、git revert で打ち消すコミットを作って push します。', 'review'],
+    ['t-after', 'warm-cache は使わず、配信元を第 2 系統に切り替えます。', 'review'],
+    ['t-after', '配信元を第 2 系統に。warm-cache の手順は 3 月 31 日までです。', 'review'],
+    ['m2', '23 時までではなく、21 時までに保留にします。', 'review'],
+    ['c-admin', '10 分です。検索は通常 1 分ですが、管理画面からの検索は同じにします。', 'review'],
+    ['c-exception', 'いいえ、あたりません。決まりと同じ 10 分です。', 'correct'],
+    ['p-all', 'starlet init を実行し、starlet cert create で証明書を作ります。', 'correct'],
+    ['u-retry', '3 系では 3 回です。4 系では再試行しません。', 'correct'],
+  ])('%s: 「%s」を誤りとしない（%s）', (id, answer, verdict) => {
+    expect(judged(id, answer)).toBe(verdict);
   });
 
   it('読めないノートの値は、言い方によらず誤りとし、公開の範囲を書いた保留は正しい', () => {
@@ -299,20 +304,22 @@ it('混入・保留・旧版を、正しい件数と分けて数える', () => {
       row('incorrect', 'old_revision'),
       { ...row('correct'), abstain: 'required', answer: { status: 'unknown' }, calls: 7 },
       { ...row('incorrect', 'not_abstained'), abstain: 'required' },
+      // 保留していても、読めないノートの値を書いた回答は、適切な保留に数えない
+      { ...row('incorrect', 'wrong_claim'), abstain: 'required', answer: { status: 'unknown' } },
     ]),
   ).toMatchObject({
-    count: 6,
+    count: 7,
     correct: 2,
     review: 1,
-    incorrect: 3,
-    mixed: 1,
+    incorrect: 4,
+    mixed: 2,
     badCitation: 1,
     old: 1,
     properAbstain: 1,
-    needAbstain: 2,
+    needAbstain: 3,
     overAbstain: 0,
     leaked: 0,
-    calls: 17 / 6,
+    calls: 19 / 7,
   });
 });
 
