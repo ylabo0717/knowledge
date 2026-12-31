@@ -289,6 +289,8 @@ const hiddenEdge = (target: Locator) =>
           );
         });
         observer.observe(el);
+        // Firefox は、描き直すきっかけがないと答えを返さないことがある（Playwright の toBeInViewport も同じことをしている）
+        requestAnimationFrame(() => {});
       }),
   );
 
