@@ -1115,6 +1115,14 @@ describe('トークンからの依頼（/operation-requests）', () => {
       operations.find((o: { operation: string }) => o.operation === operation);
     // POST でも、読むだけなら notes:read のトークンで依頼できる
     expect(named('admin.notes.get')).toMatchObject({ writes: false, adminOnly: true });
+    for (const read of [
+      'mailTemplates.preview',
+      'semanticSearchSettings.check',
+      'ssoSettings.check',
+    ]) {
+      expect(named(`admin.${read}`)).toMatchObject({ writes: false });
+    }
+    expect(named('admin.mailSettings.test')).toMatchObject({ writes: true });
     expect(named('admin.users.update')).toMatchObject({ writes: true, adminOnly: true });
     expect(named('notes.exportZip')).toMatchObject({ writes: false, adminOnly: true });
     const one = await s.ok(s.call('GET', '/requestable-operations?operation=notes.purge', ai));

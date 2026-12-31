@@ -125,6 +125,10 @@ const DIFFERENCES: {
   },
   // ほかのサイトから監査ログに書かせないために POST なだけで、読む操作
   'admin.notes.get': { writes: false },
+  // 設定や文面を本文で送るために POST なだけで、何も変えず、メールも送らない
+  'admin.mailTemplates.preview': { writes: false },
+  'admin.semanticSearchSettings.check': { writes: false },
+  'admin.ssoSettings.check': { writes: false },
   'admin.users.transferNotes': {
     note: '依頼では、expected を省くと、引き継げるノートと公開中の本をすべて引き継ぐ。本人が画面で確かめたものから増えも減りもしていないときだけ実行する。',
   },
