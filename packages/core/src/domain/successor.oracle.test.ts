@@ -3,14 +3,20 @@ import { checkSuccessor } from './note.js';
 
 const cases = [];
 for (const current of [null, 'b', 'c']) {
-  for (const displayed of [undefined, 'b', 'c']) {
+  for (const displayed of [undefined, 'b', 'c', null]) {
     for (const next of [null, 'b', 'c']) {
+      if (displayed === null && next === null) continue;
       for (const guard of next === null ? [undefined] : [undefined, 1]) {
         for (const revision of [null, 1, 2]) {
           for (const b of [null, 'a', 'b', 'c', 'gone']) {
             for (const c of [null, 'a', 'b', 'c', 'gone']) {
               cases.push({ current, displayed, next, revision, b, c, guard, hidden: null });
-              if (next && revision === 1 && guard && !current && !displayed)
+              if (
+                next &&
+                revision === 1 &&
+                guard &&
+                ((!current && displayed === undefined) || (displayed === null && current !== next))
+              )
                 cases.push({
                   current,
                   displayed,
@@ -40,24 +46,28 @@ oracleProperty({
   owns: ['src/domain/note.ts#checkSuccessor'],
   law: {
     statement:
-      '代わりに読むノートは、外すときに表示していた相手と、選んだときの公開版が一致するときだけ変更する。読める範囲で同じノートに戻る案内は保存しない。読めない先は行き止まりと区別せず、印がなければリンクだけの指定は無視する。',
+      '代わりに読むノートは、選ぶときや外すときに表示していた相手と、選んだときの公開版が一致するときだけ変更する。読める範囲で同じノートに戻る案内は保存しない。読めない先は行き止まりと区別せず、印がなければリンクだけの指定は無視する。',
     authority:
-      'SECURITY.md の非公開ノートの扱いと #358 R10・R11・R12。PUT /notes/{id}/status の指定を省いたときの互換性。',
+      '#448 と SECURITY.md の非公開ノートの扱いと #358 R10・R11・R12。PUT /notes/{id}/status の指定を省いたときの互換性。',
     limits:
       '3件の案内の全組み合わせ。途中で完全に削除された相手も含める。表示した版は未指定か1、公開中の版は1、2か読めない。DBのロックと権限は共通テストで確認する。',
   },
   histories,
   label: (h) =>
-    [h.current, h.displayed, h.next, h.revision, h.b, h.c].join('/') +
+    [h.current, h.displayed === null ? 'なし' : h.displayed, h.next, h.revision, h.b, h.c].join(
+      '/',
+    ) +
     (h.guard ? '・版指定' : '') +
     (h.hidden ?? '') +
     (h.marked ? '' : h.mark ? '印を付ける' : '印なし'),
   model: ({ current, displayed, next, revision, b, c, guard, hidden, mark, marked }) => {
     if (!mark && !marked) return null;
     if (next === null)
-      return displayed !== undefined && displayed !== current ? 'successor_changed' : null;
+      return displayed !== undefined && displayed !== current ? 'successor_replaced' : null;
+    if (displayed !== undefined && displayed !== (current === hidden ? null : current))
+      return 'successor_replaced';
     if (revision === null) return 'successor_unavailable';
-    if (guard && revision === 2) return 'successor_changed';
+    if (guard && revision === 2) return 'successor_republished';
     // 3件なら行き止まりは、選んだ先か、もう一方にしかない。
     const endB = hidden === 'b' || b === null || b === 'gone';
     const endC = hidden === 'c' || c === null || c === 'gone';
@@ -75,7 +85,7 @@ oracleProperty({
           status: mark ? 'outdated' : undefined,
           ...(next === null
             ? { successorId: null, expectedSuccessorId: displayed }
-            : { successorId: next, successorRevision: guard }),
+            : { successorId: next, successorRevision: guard, expectedSuccessorId: displayed }),
         },
         revision,
         new Map([
@@ -107,6 +117,12 @@ oracleProperty({
   },
   check: (_, trace, expected) => differs('保存', '案内先の確認', trace[0]?.value, expected) ?? pass,
   calibrations: [
+    {
+      name: '古い画面から別の案内を上書きできる',
+      history: { enumerated: 'c/b/b/1//・版指定' },
+      law: '案内先の確認',
+      corrupt: () => [{ checkpoint: '保存', value: null }],
+    },
     {
       name: '非公開の案内の存在を伝える',
       history: { enumerated: '//b/1/c/a・版指定c' },

@@ -126,7 +126,14 @@ oracleProperty({
             ? [{ id: 'old', successorId: null, expectedSuccessorId: 'previous' }]
             : action === '移動' || action === '除外'
               ? [order.map(chapter)]
-              : [{ id: 'old', successorId: `note-${n}`, successorRevision: n + 2 }],
+              : [
+                  {
+                    id: 'old',
+                    successorId: `note-${n}`,
+                    expectedSuccessorId: null,
+                    successorRevision: n + 2,
+                  },
+                ],
     };
   },
   driver: async ({ first, action }, observe) => {
@@ -298,7 +305,9 @@ oracleProperty({
           ...o,
           value: {
             ...(o.value as object),
-            送信: [{ id: 'old', successorId: 'note-3', successorRevision: 5 }],
+            送信: [
+              { id: 'old', successorId: 'note-3', expectedSuccessorId: null, successorRevision: 5 },
+            ],
           },
         })),
     },
