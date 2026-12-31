@@ -2,7 +2,6 @@ import {
   comment,
   contract,
   deletedComment,
-  diffLine,
   noteDraft,
   noteFormat,
   type OperationAuth,
@@ -20,6 +19,7 @@ import { createRouterClient, ORPCError, type Router } from '@orpc/server';
 import { z } from 'zod';
 import { bearerSecret } from './authenticate.js';
 import type { AppDeps, RequestContext } from './context.js';
+import { nearChanges, nearLine } from './near-changes.js';
 import { problemResponse, toProblem } from './problem.js';
 
 /**
@@ -144,35 +144,11 @@ function withoutHtml(value: object) {
 const revisionInput = input(contract.revisions.get);
 const revisionOutput = output(contract.revisions.get);
 
-type DiffLine = z.output<typeof diffLine>;
-const skippedLines = z.object({
-  op: z.literal('skipped'),
-  /** 省いた、両方の版にある行の数 */
-  count: z.number().int(),
-});
 const comparedOutput = revisionOutput.omit({ html: true, markdown: true, diff: true }).extend({
   diff: revisionOutput.shape.diff.unwrap().extend({
-    lines: z.array(z.union([diffLine, skippedLines])),
+    lines: z.array(nearLine),
   }),
 });
-/** 変わった行の前後に残す、変わっていない行の数 */
-const DIFF_CONTEXT = 3;
-
-/** 変わった行から離れた行を数だけにする。残すと、1 行の違いを読むだけでも全文を超える量が AI に渡る */
-function nearChanges(lines: DiffLine[]): (DiffLine | z.output<typeof skippedLines>)[] {
-  const shown = lines.map(() => false);
-  lines.forEach(({ op }, i) => {
-    if (op !== 'equal') shown.fill(true, Math.max(0, i - DIFF_CONTEXT), i + DIFF_CONTEXT + 1);
-  });
-  const near: ReturnType<typeof nearChanges> = [];
-  lines.forEach((line, i) => {
-    const last = near.at(-1);
-    if (shown[i]) near.push(line);
-    else if (last?.op === 'skipped') last.count++;
-    else near.push({ op: 'skipped', count: 1 });
-  });
-  return near;
-}
 
 /** 手続きの結果をツールの結果にする。手続きのエラーは、code と data を AI が読める形で返す */
 async function toolResult(run: () => Promise<unknown>): Promise<CallToolResult> {
