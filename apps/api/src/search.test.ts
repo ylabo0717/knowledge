@@ -85,6 +85,9 @@ const TOPICS = [
   ['二重', '重複', '再実行'],
   ['カレー', '料理', '鍋'],
   ['給与', '振り込み'],
+  ['山田花子', '生まれ'],
+  ['アップロード', '容量'],
+  ['サンプルDB'],
 ] as const;
 
 function topicVector(text: string): number[] {
@@ -2060,6 +2063,75 @@ describe('GET /search の match=hybrid（おすすめ）', () => {
     const before = s.queryEmbeds();
     await s.searchFor({ q: '先頭の0が消える', match: 'hybrid' }, token);
     expect(s.queryEmbeds()).toBe(before + 1);
+  });
+
+  it.each([
+    {
+      q: '山田花子はいつ生まれた？',
+      answer: '山田花子は1950年4月2日に生まれた。',
+      others: ['山田花子は京都で生まれた。', '山田花子の作品の一覧。'],
+    },
+    {
+      q: '山田花子はどこで生まれた？',
+      answer: '山田花子は京都で生まれた。',
+      others: [],
+    },
+    {
+      q: 'アップロードできる容量の上限は？',
+      answer: 'アップロードできる容量は 20MB まで。',
+      others: ['アップロードできる容量の下限は 1KB。'],
+    },
+    {
+      q: 'アップロードできる容量の下限は？',
+      answer: 'アップロードできる容量は 1KB 以上。',
+      others: ['アップロードできる容量の上限は 20MB。'],
+    },
+    {
+      q: 'サンプルDBのバージョンは？',
+      answer: 'サンプルDBは 16.2 を使う。',
+      others: ['サンプルDBを導入する手順。設定ファイルを置く。'],
+    },
+    {
+      q: 'アップロードを止めたのはいつ？',
+      answer: 'アップロードは2024年5月に止めた。',
+      others: ['アップロードを止めたときは、再起動する。'],
+    },
+  ])(
+    '$q は、同じ話題で答えを書いていないノートだけなら 0 件、答えを書いたノートがあればそれを返す',
+    async ({ q, answer, others }) => {
+      const s = setup();
+      const token = s.user('alice').token();
+      for (const markdown of others) await s.createNote(token, { title: '資料', markdown });
+      await s.deliver();
+      await s.embed();
+      const search = () => s.searchFor({ q, match: 'hybrid' }, token);
+      // 該当なしは、意味検索の障害（unavailable）と区別できる
+      const none = await search();
+      expect(none).toMatchObject({ results: [], nextCursor: null, semanticSearch: 'searched' });
+      expect(none).not.toHaveProperty('semanticReason');
+
+      const right = await s.createNote(token, { title: '資料', markdown: answer });
+      await s.deliver();
+      await s.embed();
+      expect((await search()).results).toMatchObject([{ id: right, foundBy: 'semantic' }]);
+      s.stopEmbedder();
+      expect(await search()).toMatchObject({
+        results: [],
+        semanticSearch: 'unavailable',
+        semanticReason: 'temporary',
+      });
+    },
+  );
+
+  it('決まった事実を尋ねる言葉でも、答えを書いていないノートを、語の一致では外さない', async () => {
+    const s = setup();
+    const token = s.user('alice').token();
+    const markdown = 'よくある質問「山田花子はいつ生まれた？」は、答えを調べている。';
+    const id = await s.createNote(token, { title: '質問', markdown });
+    await s.deliver();
+    await s.embed();
+    const page = await s.searchFor({ q: '山田花子はいつ生まれた？', match: 'hybrid' }, token);
+    expect(page.results).toMatchObject([{ id, foundBy: 'fulltext' }]);
   });
 
   it('統合した並びを limit 件ずつ返し、読み終えたら全文検索の上位の外を、統合した並びに出したノートを除いて返す。ページの間に漏れも重なりもない', async () => {
