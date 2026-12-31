@@ -36,10 +36,12 @@ interface ToolCoverage {
 }
 
 const id = '01936f0e-0000-7000-8000-000000000001';
+const bookFields = { title: '本', emoji: '📘', description: '紹介', visibility: 'public' };
 const page = { cursor: 'cursor-1', limit: 7 };
 const range = { from: '2026-11-02', to: '2026-11-30' };
 const SAME_AS_TOOL =
   'create_attachment_upload_url で受け取った URL へ、AI が手元のファイルを直に送る。中身を MCP で送ると、AI の文脈をファイルで埋める';
+const BODY_IN_DRAFT = '本文は変わらないので返さない。get_draft で読む';
 const QUOTE_HTML = '画面が、引用した文を版の本文で探すのに使う';
 
 /** 操作を action で選ぶツール */
@@ -104,7 +106,18 @@ const coverage: Record<string, Coverage> = {
   'notes.unmute': changes('mark_note', 'unmute', { id }),
   'notes.pin': changes('mark_note', 'pin', { id }),
   'notes.unpin': changes('mark_note', 'unpin', { id }),
-  'notes.changeStatus': { todo: '#229' },
+  'notes.changeStatus': {
+    tool: 'change_note_status',
+    calls: [
+      {
+        id,
+        status: 'outdated',
+        successorId: '01936f0e-0000-7000-8000-000000000002',
+        expectedSuccessorId: '01936f0e-0000-7000-8000-000000000003',
+        successorRevision: 3,
+      },
+    ],
+  },
   'notes.create': {
     tool: 'create_note',
     calls: [
@@ -146,25 +159,54 @@ const coverage: Record<string, Coverage> = {
         publishedRevision: 3,
         readers: ['bob'],
         coEditors: ['carol'],
+        audience: { visibility: 'public' },
+        clearOutdated: true,
       },
     ],
     renamed: { 'if-match': 'version' },
-    lacks: {
-      audience: '#229',
-      clearOutdated: '#229',
-      expectedSuccessorId: '#229',
-      confirmSecrets: '#232',
-    },
+    lacks: { confirmSecrets: '#232' },
   },
-  'notes.changeVisibility': { todo: '#229' },
-  'notes.addReader': { todo: '#229' },
-  'notes.removeReader': { todo: '#229' },
-  'notes.addCoEditor': { todo: '#229' },
-  'notes.removeCoEditor': { todo: '#229' },
-  'notes.changeAcceptsComments': { todo: '#229' },
-  'notes.trash': { todo: '#229' },
-  'notes.restore': { todo: '#229' },
-  'notes.listTrash': { todo: '#229' },
+  'notes.changeVisibility': {
+    tool: 'change_note_visibility',
+    calls: [
+      {
+        id,
+        visibility: 'restricted',
+        readers: ['bob'],
+        publishedRevision: 3,
+        expectedCommentVersion: 'v-1',
+        confirmed: { visibility: 'public', readers: [], coEditors: ['carol'] },
+      },
+    ],
+    lacks: { confirmSecrets: '#232', markdown: BODY_IN_DRAFT },
+  },
+  'notes.addReader': {
+    ...changes('change_note_people', 'add_reader', { id, handle: 'bob', publishedRevision: 3 }),
+    lacks: { confirmSecrets: '#232', markdown: BODY_IN_DRAFT },
+  },
+  'notes.removeReader': {
+    ...changes('change_note_people', 'remove_reader', { id, handle: 'bob' }),
+    lacks: { markdown: BODY_IN_DRAFT },
+  },
+  'notes.addCoEditor': {
+    ...changes('change_note_people', 'add_co_editor', { id, handle: 'bob' }),
+    lacks: { markdown: BODY_IN_DRAFT },
+  },
+  'notes.removeCoEditor': {
+    ...changes('change_note_people', 'remove_co_editor', { id, handle: 'bob' }),
+    lacks: { markdown: BODY_IN_DRAFT },
+  },
+  'notes.changeAcceptsComments': {
+    tool: 'change_accepts_comments',
+    calls: [{ id, acceptsComments: false }],
+  },
+  'notes.trash': { tool: 'trash_note', calls: [{ id }] },
+  'notes.restore': {
+    tool: 'restore_note',
+    calls: [{ id, dailyDate: '2026-12-30' }],
+    lacks: { markdown: BODY_IN_DRAFT },
+  },
+  'notes.listTrash': { tool: 'list_trash', calls: [{}] },
   'revisions.list': { tool: 'list_revisions', calls: [{ id }] },
   'revisions.get': [
     {
@@ -179,7 +221,11 @@ const coverage: Record<string, Coverage> = {
       lacks: { markdown: 'get_revision で読む', render: QUOTE_HTML, html: QUOTE_HTML },
     },
   ],
-  'revisions.restore': { todo: '#229' },
+  'revisions.restore': {
+    tool: 'restore_revision',
+    calls: [{ id, number: 7 }],
+    lacks: { markdown: 'get_revision の本文と同じ' },
+  },
   'comments.list': { tool: 'list_comments', calls: [{ id, ...page }] },
   'comments.create': {
     tool: 'create_comment',
@@ -213,9 +259,27 @@ const coverage: Record<string, Coverage> = {
     calls: [{ q: '障害', match: 'literal', author: 'bob', note: id, ...page }],
   },
   'books.get': { tool: 'get_book', calls: [{ id }] },
-  'books.create': { todo: '#229' },
-  'books.update': { todo: '#229' },
-  'books.delete': { todo: '#229' },
+  'books.create': {
+    tool: 'create_book',
+    calls: [
+      { ...bookFields, noteIds: [id], idempotencyKey: 'key-1' },
+      { title: '本', outline: [{ kind: 'note', id }], idempotencyKey: 'key-1' },
+    ],
+    renamed: { 'idempotency-key': 'idempotencyKey' },
+  },
+  'books.update': {
+    tool: 'update_book',
+    calls: [
+      { id, version: 7, ...bookFields, noteIds: [id] },
+      { id, version: 7, outline: [{ kind: 'note', id }] },
+    ],
+    renamed: { 'if-match': 'version' },
+  },
+  'books.delete': {
+    tool: 'delete_book',
+    calls: [{ id, version: 7 }],
+    renamed: { 'if-match': 'version' },
+  },
   'tags.list': { tool: 'list_tags', calls: [{ author: 'bob' }] },
   'tags.follow': changes('change_tag_follow', 'follow', { tag: '障害' }),
   'tags.unfollow': changes('change_tag_follow', 'unfollow', { tag: '障害' }),

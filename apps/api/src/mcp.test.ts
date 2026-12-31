@@ -252,6 +252,14 @@ const publishSeen = (client: Client_, draft: Draft) =>
     publishedRevision: draft.publishedRevision,
   });
 
+/** まだ公開していないノートを作る。本文は題と同じ */
+const newNote = (client: Client_, title: string) =>
+  call<Draft>(client, 'create_note', {
+    title,
+    markdown: title,
+    idempotencyKey: crypto.randomUUID(),
+  });
+
 /** MCP を通さずに、REST で操作する */
 async function rest(
   app: ReturnType<typeof setup>['app'],
@@ -327,6 +335,9 @@ describe('MCP（/mcp）', () => {
       'count_notifications',
       'check_bookmarks',
       // 変えたあとの状態と数だけ
+      'change_accepts_comments',
+      'trash_note',
+      'delete_book',
       'delete_comment',
       'change_like',
       'mark_note',
@@ -936,27 +947,305 @@ describe('MCP（/mcp）', () => {
     expect(refused.code).toBe('CONFLICT');
   });
 
-  it('publish_note は、公開範囲を変える audience と「この情報は古い」の印を外す clearOutdated を受け付けず、公開しない。説明でも使わせない', async () => {
+  it('publish_note は、頼まれた公開範囲の変更と「この情報は古い」の印を外すのを、公開と一緒に確定する。公開しなければどちらも変えない', async () => {
+    const s = setup();
+    const secret = s.token('alice');
+    const ai = await s.connect(secret);
+    const bob = await s.connect(s.token('bob'));
+    const carol = await s.connect(s.token('carol', ['notes:read']));
+    const first = await publishSeen(ai, await newNote(ai, '移行ガイド'));
+    const { id } = first;
+    await call(ai, 'change_note_status', { id, status: 'outdated' });
+    await call(ai, 'change_note_people', { action: 'add_co_editor', id, handle: 'bob' });
+    const draft = await call<Draft>(ai, 'update_note', {
+      id,
+      version: first.version,
+      markdown: '直した',
+    });
+    const seen = {
+      id,
+      version: draft.version,
+      visibility: 'public',
+      publishedRevision: draft.publishedRevision,
+    };
+    const changes = {
+      audience: { visibility: 'restricted', readers: ['carol'] },
+      clearOutdated: true,
+    };
+    /** 公開中の版・公開範囲・印のどれも変わっていない */
+    const unchanged = async () => {
+      expect(await call(carol, 'get_note', { id })).toMatchObject({
+        markdown: '移行ガイド',
+        status: 'outdated',
+      });
+      expect(await call(ai, 'get_draft', { id })).toMatchObject({ visibility: 'public' });
+    };
+
+    // 同時の変更は持ち主だけ。共同編集者は、付けなければ公開できる
+    expect((await callError(bob, 'publish_note', { ...seen, ...changes })).code).toBe('FORBIDDEN');
+    await unchanged();
+    // 確かめたあとに共同編集者が変わっていれば、範囲と印も変えない
+    expect((await callError(ai, 'publish_note', { ...seen, ...changes, coEditors: [] })).code).toBe(
+      'PUBLISH_TARGET_CHANGED',
+    );
+    await unchanged();
+    expect(
+      (await callError(ai, 'publish_note', { ...seen, ...changes, version: first.version })).code,
+    ).toBe('CONFLICT');
+    await unchanged();
+    // 知らない項目を捨てて公開すると、頼まれた範囲と違う相手に見せてしまう
+    for (const wrong of [
+      { audience: { visibility: 'restricted', reader: ['carol'] } },
+      { audience: { visibility: 'public', readers: ['carol'] } },
+      { confirmSecrets: true },
+    ]) {
+      const result = await ai.callTool({ name: 'publish_note', arguments: { ...seen, ...wrong } });
+      expect(result.isError).toBe(true);
+      await unchanged();
+    }
+
+    await call(ai, 'publish_note', { ...seen, coEditors: ['bob'], ...changes });
+    expect(await call(carol, 'get_note', { id })).toMatchObject({
+      markdown: '直した',
+      status: 'normal',
+    });
+    const dave = await s.connect(s.token('dave', ['notes:read']));
+    expect((await callError(dave, 'get_note', { id })).code).toBe('NOT_FOUND');
+
+    // 共同編集者も、何も同時に変えないふつうの公開はできる
+    const next = await call<Draft>(bob, 'update_note', {
+      id,
+      version: draft.version,
+      markdown: 'bob が直した',
+    });
+    await call(bob, 'publish_note', {
+      id,
+      version: next.version,
+      visibility: 'restricted',
+      publishedRevision: next.publishedRevision,
+      readers: ['carol'],
+      coEditors: ['bob'],
+    });
+    expect(await call(carol, 'get_note', { id })).toMatchObject({ markdown: 'bob が直した' });
+  });
+
+  it('見せる相手を変えるツールは、確かめた相手や版が違えば何も変えず、変えたあとの相手だけを返す', async () => {
+    const s = setup();
+    const secret = s.token('alice');
+    const ai = await s.connect(secret);
+    const bob = await s.connect(s.token('bob', ['notes:read']));
+    const carol = await s.connect(s.token('carol'));
+    const { id, publishedRevision } = await publishSeen(ai, await newNote(ai, '移行ガイド'));
+    const to = { id, publishedRevision, visibility: 'restricted', readers: ['bob'] };
+    const confirmed = { visibility: 'public', readers: [], coEditors: [] };
+
+    // だれが読めなくなるかを確かめずには変えられない
+    for (const args of [to, { ...to, confirmed: { visibility: 'public', readers: [] } }]) {
+      const result = await ai.callTool({ name: 'change_note_visibility', arguments: args });
+      expect(result.isError).toBe(true);
+    }
+    expect(
+      await callError(ai, 'change_note_visibility', {
+        ...to,
+        confirmed: { ...confirmed, coEditors: ['carol'] },
+      }),
+    ).toMatchObject({ code: 'PUBLISH_TARGET_CHANGED' });
+    const { commentVersion } = await call<{ commentVersion: string }>(ai, 'list_comments', { id });
+    await call(carol, 'create_comment', { id, body: '確認', idempotencyKey: crypto.randomUUID() });
+    expect(
+      await callError(ai, 'change_note_visibility', {
+        ...to,
+        confirmed,
+        expectedCommentVersion: commentVersion,
+      }),
+    ).toMatchObject({ code: 'COMMENTS_CHANGED' });
+    expect((await call(carol, 'get_note', { id })).id).toBe(id);
+
+    const changed = await call(ai, 'change_note_visibility', { ...to, confirmed });
+    expect(changed).toMatchObject({ visibility: 'restricted', readers: [{ handle: 'bob' }] });
+    expect(changed).not.toHaveProperty('markdown');
+    expect((await callError(carol, 'get_note', { id })).code).toBe('NOT_FOUND');
+
+    const people = (action: string, handle: string, more = {}) => ({ action, id, handle, ...more });
+    // 比べた版を省いた足し方は、照合しないまま見せることになるので受け付けない
+    expect((await callError(ai, 'change_note_people', people('add_reader', 'carol'))).code).toBe(
+      'BAD_REQUEST',
+    );
+    expect(
+      (
+        await callError(
+          ai,
+          'change_note_people',
+          people('add_reader', 'carol', { publishedRevision: null }),
+        )
+      ).code,
+    ).toBe('PUBLISH_TARGET_CHANGED');
+    // 送り直しても同じ状態になる
+    for (const _ of [1, 2]) {
+      expect(
+        await call(ai, 'change_note_people', people('add_reader', 'carol', { publishedRevision })),
+      ).toMatchObject({ readers: [{ handle: 'bob' }, { handle: 'carol' }] });
+    }
+    expect((await call(carol, 'get_note', { id })).id).toBe(id);
+    await call(ai, 'change_note_people', people('remove_reader', 'bob'));
+    expect((await callError(bob, 'get_note', { id })).code).toBe('NOT_FOUND');
+
+    await call(ai, 'change_note_people', people('add_co_editor', 'carol'));
+    const own = await call<Draft>(carol, 'get_draft', { id });
+    // 共同編集者は、見せる相手を変えられない
+    expect(
+      (await callError(carol, 'change_note_people', people('remove_reader', 'carol'))).code,
+    ).toBe('FORBIDDEN');
+    expect(
+      (
+        await callError(carol, 'change_note_visibility', {
+          id,
+          visibility: 'public',
+          publishedRevision,
+          confirmed: { visibility: 'restricted', readers: ['carol'], coEditors: ['carol'] },
+        })
+      ).code,
+    ).toBe('FORBIDDEN');
+    await call(ai, 'change_note_people', people('remove_co_editor', 'carol'));
+    expect(own.coEditors).toMatchObject([{ handle: 'carol' }]);
+    expect(JSON.parse(await rest(s.app, secret, 'GET', `/notes/${id}/draft`))).toMatchObject({
+      visibility: 'restricted',
+      readers: [{ handle: 'carol' }],
+      coEditors: [],
+    });
+  });
+
+  it('コメントの受け付けと、「この情報は古い」の印・新しいノートへの案内を変えられる', async () => {
     const s = setup();
     const ai = await s.connect(s.token('alice'));
-    const { id, version } = await call<Draft>(ai, 'create_note', {
-      title: '障害の手順',
-      markdown: '一',
-      idempotencyKey: crypto.randomUUID(),
+    const bob = await s.connect(s.token('bob'));
+    const { id } = await publishSeen(ai, await newNote(ai, '前の手順'));
+    const next = await publishSeen(ai, await newNote(ai, '新しい手順'));
+
+    await call(ai, 'change_accepts_comments', { id, acceptsComments: false });
+    expect(
+      (
+        await callError(bob, 'create_comment', {
+          id,
+          body: '質問',
+          idempotencyKey: crypto.randomUUID(),
+        })
+      ).code,
+    ).toBe('COMMENTS_CLOSED');
+
+    await call(ai, 'change_note_status', { id, status: 'outdated', successorId: next.id });
+    expect(await call(bob, 'get_note', { id })).toMatchObject({
+      status: 'outdated',
+      successor: { id: next.id },
     });
-    // 知らない項目を捨てて公開すると、非公開にするつもりのノートが全員に見える
-    for (const refused of [{ audience: { visibility: 'private' } }, { clearOutdated: true }]) {
-      const result = await ai.callTool({
-        name: 'publish_note',
-        arguments: { id, version, visibility: 'public', publishedRevision: null, ...refused },
-      });
-      expect(result.isError).toBe(true);
-      expect(await call<Draft>(ai, 'get_draft', { id })).toMatchObject({ publishedRevision: null });
-    }
-    const { tools } = await ai.listTools();
-    const description = tools.find(({ name }) => name === 'publish_note')?.description;
-    expect(description).not.toMatch(/audience|clearOutdated/);
-    expect(description).toContain('coEditors');
+    // 見ていた案内と違えば変えない。何も指定しない呼び方は、入力の誤りにする
+    expect(
+      (
+        await callError(ai, 'change_note_status', {
+          id,
+          successorId: null,
+          expectedSuccessorId: id,
+        })
+      ).code,
+    ).toBe('SUCCESSOR_CHANGED');
+    expect((await ai.callTool({ name: 'change_note_status', arguments: { id } })).isError).toBe(
+      true,
+    );
+    expect((await callError(bob, 'change_note_status', { id, status: 'normal' })).code).toBe(
+      'NOT_FOUND',
+    );
+  });
+
+  it('ゴミ箱から戻すと前と同じ人が読め、過去の版に戻しても公開中の版は変わらない', async () => {
+    const s = setup();
+    const secret = s.token('alice');
+    const ai = await s.connect(secret);
+    const bob = await s.connect(s.token('bob'));
+    const first = await publishSeen(ai, await newNote(ai, '一'));
+    const { id } = first;
+    const second = await publishSeen(
+      ai,
+      await call<Draft>(ai, 'update_note', { id, version: first.version, markdown: '二' }),
+    );
+
+    expect((await callError(bob, 'trash_note', { id })).code).toBe('FORBIDDEN');
+    expect(await call(ai, 'trash_note', { id })).toEqual({ done: true });
+    expect((await callError(bob, 'get_note', { id })).code).toBe('NOT_FOUND');
+    expect(await call(bob, 'list_trash', {})).toEqual({ notes: [] });
+    expect(await call(ai, 'list_trash', {})).toMatchObject({
+      notes: [{ id, visibility: 'public', readers: [], coEditors: [] }],
+    });
+    expect((await callError(bob, 'restore_note', { id })).code).toBe('NOT_FOUND');
+    const back = await call(ai, 'restore_note', { id });
+    expect(back).toMatchObject({
+      id,
+      visibility: 'public',
+      publishedRevision: second.publishedRevision,
+    });
+    expect(back).not.toHaveProperty('markdown');
+    expect(await call(bob, 'get_note', { id })).toMatchObject({ markdown: '二' });
+
+    const restored = await call<Draft>(ai, 'restore_revision', {
+      id,
+      number: first.publishedRevision,
+    });
+    expect(restored).toMatchObject({
+      hasUnpublishedChanges: true,
+      publishedRevision: second.publishedRevision,
+      lastEditedByType: 'agent',
+    });
+    expect(await call(ai, 'get_draft', { id })).toMatchObject({ markdown: '一' });
+    expect(await call(bob, 'get_note', { id })).toMatchObject({ markdown: '二' });
+  });
+
+  it('本を、二重に作らず、ほかの画面の変更を上書きせずに書き換えられ、消しても中のノートは残る', async () => {
+    const s = setup();
+    const secret = s.token('alice');
+    const ai = await s.connect(secret);
+    const bob = await s.connect(s.token('bob'));
+    const [one, two] = [
+      await publishSeen(ai, await newNote(ai, '一章')),
+      await publishSeen(ai, await newNote(ai, '二章')),
+    ];
+    const args = { title: '入門', noteIds: [one.id], idempotencyKey: crypto.randomUUID() };
+    type Book = { id: string; version: number; visibility: string };
+    const book = await call<Book>(ai, 'create_book', args);
+    expect((await call<Book>(ai, 'create_book', args)).id).toBe(book.id);
+    // 公開範囲を省けば、ほかの人には見えない
+    expect(book.visibility).toBe('private');
+    expect((await callError(bob, 'get_book', { id: book.id })).code).toBe('BOOK_NOT_FOUND');
+    const outline = [
+      { kind: 'heading', title: 'はじめに' },
+      { kind: 'note', id: two.id },
+      { kind: 'note', id: one.id },
+    ];
+    const both = await ai.callTool({
+      name: 'create_book',
+      arguments: { ...args, outline, idempotencyKey: crypto.randomUUID() },
+    });
+    expect(both.isError).toBe(true);
+
+    const seen = { id: book.id, version: book.version };
+    const updated = await call<Book>(ai, 'update_book', { ...seen, outline, visibility: 'public' });
+    expect(JSON.parse(await rest(s.app, secret, 'GET', `/books/${book.id}`))).toMatchObject({
+      noteIds: [two.id, one.id],
+      visibility: 'public',
+    });
+    expect((await callError(ai, 'update_book', { ...seen, title: '古い' })).code).toBe('CONFLICT');
+    expect((await callError(ai, 'delete_book', seen)).code).toBe('CONFLICT');
+    // 変える項目のない呼び方
+    expect((await callError(ai, 'update_book', { ...seen, version: updated.version })).code).toBe(
+      'BAD_REQUEST',
+    );
+    expect((await callError(bob, 'delete_book', { ...seen, version: updated.version })).code).toBe(
+      'FORBIDDEN',
+    );
+
+    expect(await call(ai, 'delete_book', { ...seen, version: updated.version })).toEqual({
+      done: true,
+    });
+    expect((await callError(ai, 'get_book', { id: book.id })).code).toBe('BOOK_NOT_FOUND');
+    expect((await call(bob, 'get_note', { id: one.id })).id).toBe(one.id);
   });
 
   it('publish_note は、確かめたあとに公開範囲だけが変わっていれば PUBLISH_TARGET_CHANGED を返して公開しない', async () => {
