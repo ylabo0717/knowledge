@@ -1467,6 +1467,17 @@ describe('MCP（/mcp）', () => {
     const body = await res.text();
     expect(body).toContain('"list_notes"');
     expect(body).not.toContain('"create_note"');
+    // 呼び出しも混ぜたときは、使えないツールを「ツールがない」ではなく REST と同じ理由で断る
+    const mixed = await postRaw(s.app, headers, [
+      { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'create_note', arguments: { idempotencyKey: 'key-1', title: '手順' } },
+      },
+    ]);
+    expect(await mixed.text()).toContain('FORBIDDEN');
   });
 
   it('list_tags に author を渡すと、その人のノートのタグだけを数える', async () => {

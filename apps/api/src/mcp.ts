@@ -425,10 +425,11 @@ export function mcpEndpoint(
       .clone()
       .json()
       .catch(() => undefined);
-    // 2025 年版の仕様では、いくつかの要求を並びにして 1 度に送れる
-    const listing = [parsedBody]
+    // 2025-03-26 版の仕様では、いくつかの要求を並びにして 1 度に送れる。呼び出しも混ざっていれば、使えないツールも断れるように足しておく
+    const methods = [parsedBody]
       .flat()
-      .some((message) => (message as { method?: unknown } | null)?.method === 'tools/list');
+      .map((message) => (message as { method?: unknown } | null)?.method);
+    const listing = methods.includes('tools/list') && !methods.includes('tools/call');
     const authInfo = { token: secret, clientId, scopes, extra: { listing } };
     return handler.fetch(request, { authInfo, parsedBody });
   };
