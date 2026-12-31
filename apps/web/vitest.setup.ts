@@ -12,6 +12,9 @@ const parsing = ParseContext.prototype as unknown as {
   work: (until: number | (() => boolean), upto?: number) => boolean;
 };
 const { work } = parsing;
-parsing.work = function (until, upto) {
-  return work.call(this, typeof until === 'number' ? () => false : until, upto);
-};
+// このファイルはテストのファイルごとに走るが、モジュールはファイルの間で使い回すことがある（vitest.shared.ts）。重ねて包まない
+if (work.name !== 'workWithoutDeadline') {
+  parsing.work = function workWithoutDeadline(until, upto) {
+    return work.call(this, typeof until === 'number' ? () => false : until, upto);
+  };
+}

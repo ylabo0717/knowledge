@@ -277,7 +277,7 @@ describe('未完了タスクのリンクから開く', () => {
       vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 390, 100));
       const scroll = vi.fn();
       vi.stubGlobal('scrollBy', scroll);
-      // jsdom の描画は setTimeout で進む。ほかのテストが偽の時計に替えると二度と来なくなるので、テストが進める
+      // jsdom の描画は setTimeout で進み、偽の時計のテストが描画を待たせたまま終わると、そのあと二度と来ない。テストが進める
       const frames: FrameRequestCallback[] = [];
       vi.stubGlobal('requestAnimationFrame', (draw: FrameRequestCallback) => frames.push(draw));
       window.dispatchEvent(new Event('resize'));
