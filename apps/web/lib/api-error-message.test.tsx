@@ -121,6 +121,7 @@ describe('API のエラーの説明', () => {
       'SECRETS_REFUSED',
       'TEXT_NOT_FOUND',
       'TEXT_NOT_UNIQUE',
+      'TOO_MANY_OPERATION_REQUESTS',
       'UPLOAD_URL_NOT_FOUND',
     ]);
   });

@@ -45,7 +45,7 @@ import type {
   notification,
   notificationMails,
   operationRequest,
-  operationRequestTarget,
+  operationRequestReview,
   ownNote,
   revisionSummary,
   revokedToken,
@@ -140,7 +140,7 @@ export type TagCount = InferSchemaOutput<typeof tagCount>;
 export type AuthorCount = InferSchemaOutput<typeof authorCount>;
 export type ApiToken = InferSchemaOutput<typeof apiToken>;
 export type OperationRequest = InferSchemaOutput<typeof operationRequest>;
-export type OperationRequestTarget = InferSchemaOutput<typeof operationRequestTarget>;
+export type OperationRequestReview = InferSchemaOutput<typeof operationRequestReview>;
 export type RevokedToken = InferSchemaOutput<typeof revokedToken>;
 export type TokenWritePreview = InferSchemaOutput<typeof tokenWritePreview>;
 export type TokenWrite = InferSchemaOutput<typeof tokenWrite>;

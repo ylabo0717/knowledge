@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Button } from '../../../components/ui/button';
 import { CopyIcon } from '../../../components/ui/icons';
+import { copyValue } from '../../styles';
 
 /** 値を写すボタン。label は、同じ画面にいくつも並ぶときに何を写すかを読み上げる名前 */
 export function CopyButton({ value, label }: { value: string; label?: string }) {
@@ -30,5 +31,19 @@ export function CopyButton({ value, label }: { value: string; label?: string }) 
         {state === 'failed' && t('failed')}
       </span>
     </>
+  );
+}
+
+/** 値と、それを写すボタン */
+export function CopyRow({ value, label }: { value: string; label?: string }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {/* 何行もある値は幅いっぱいに広げ、ボタンを下に置く（横に並ぶと、ボタンが値の途中の高さに浮く） */}
+      <code className={`${copyValue} ${value.includes('\n') ? 'box-border w-full' : ''}`}>
+        {value}
+      </code>
+      {/* 値が変わったら「コピーしました」を消す */}
+      <CopyButton key={value} value={value} label={label} />
+    </div>
   );
 }

@@ -13,10 +13,10 @@ const { operationRequests, apiTokens } = schema;
 export class PostgresOperationRequestRepository implements OperationRequestRepository {
   constructor(private readonly db: Db) {}
 
-  async create({
-    input,
-    ...request
-  }: Parameters<OperationRequestRepository['create']>[0]): Promise<OperationRequest> {
+  async create(
+    { input, ...request }: Parameters<OperationRequestRepository['create']>[0],
+    limit: number,
+  ): Promise<OperationRequest | null> {
     const id = await this.db.transaction(async (tx) => {
       // 同じ依頼が同時に届いても 2 つ作らないよう、トークンごとに 1 件ずつ進める
       await tx.select().from(apiTokens).where(eq(apiTokens.id, request.tokenId)).for('update');
@@ -34,10 +34,16 @@ export class PostgresOperationRequestRepository implements OperationRequestRepos
         )
         .limit(1);
       if (waiting) return waiting.id;
+      const kept = await tx.$count(
+        operationRequests,
+        eq(operationRequests.tokenId, request.tokenId),
+      );
+      if (kept >= limit) return null;
       const newId = uuidV7Ids.newId();
       await tx.insert(operationRequests).values({ id: newId, input, ...request });
       return newId;
     });
+    if (id === null) return null;
     const created = await this.find(request.userId, id);
     if (created === null) throw new Error('作った依頼がない');
     return created;
@@ -98,12 +104,7 @@ export class PostgresOperationRequestRepository implements OperationRequestRepos
     if (!isUuid(id)) return;
     await this.db
       .update(operationRequests)
-      .set({
-        state: outcome.state,
-        // JSON にすると消える undefined（204 の操作の結果）を、null にそろえる
-        outcome:
-          outcome.state === 'succeeded' ? { ...outcome, result: outcome.result ?? null } : outcome,
-      })
+      .set({ state: outcome.state, outcome })
       .where(and(eq(operationRequests.id, id), eq(operationRequests.state, 'running')));
   }
 

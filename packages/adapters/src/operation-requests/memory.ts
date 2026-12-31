@@ -18,7 +18,8 @@ export class MemoryOperationRequestRepository implements OperationRequestReposit
 
   async create(
     request: Parameters<OperationRequestRepository['create']>[0],
-  ): Promise<OperationRequest> {
+    limit: number,
+  ): Promise<OperationRequest | null> {
     // DB の JSON の列に入れて読んだのと同じ値にする
     const input = JSON.parse(JSON.stringify(request.input));
     const waiting = [...this.rows.values()].find(
@@ -29,6 +30,8 @@ export class MemoryOperationRequestRepository implements OperationRequestReposit
         row.saved.state === 'pending' &&
         row.expiresAt > request.createdAt,
     );
+    const kept = [...this.rows.values()].filter(({ tokenId }) => tokenId === request.tokenId);
+    if (!waiting && kept.length >= limit) return null;
     const row = waiting ?? {
       ...request,
       input,
@@ -59,9 +62,7 @@ export class MemoryOperationRequestRepository implements OperationRequestReposit
   async finish(id: string, outcome: OperationOutcome): Promise<void> {
     const row = this.byId(id);
     if (row?.saved.state === 'running') {
-      row.saved = JSON.parse(
-        JSON.stringify(outcome, (_, value) => (value === undefined ? null : value)),
-      );
+      row.saved = JSON.parse(JSON.stringify(outcome));
     }
   }
 

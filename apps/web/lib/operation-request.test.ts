@@ -4,13 +4,13 @@ import { z } from 'zod';
 import { jaNoteWords, wordsIn } from '../i18n/testing';
 import { HIDDEN_INPUT, isLabeled, type RequestWords, requestRows } from './operation-request';
 
-const words: RequestWords & { untitled: string } = {
+const words: RequestWords = {
   t: wordsIn('OperationRequest'),
   permission: wordsIn('TokenPermission'),
   editorMode: wordsIn('EditorMode'),
   mails: wordsIn('MailSettings'),
   formatDateTime: jaNoteWords.formatDateTime,
-  untitled: jaNoteWords.displayTitle(''),
+  displayTitle: jaNoteWords.displayTitle,
 };
 
 interface Schema {
@@ -30,6 +30,8 @@ function paths(schema: Schema, path = ''): string[] {
   }
   return items ? paths(items, path) : [path];
 }
+
+const none = { target: [], current: null };
 
 describe('依頼の内容の見せ方', () => {
   it.each(requestableOperation.options)(
@@ -52,7 +54,7 @@ describe('依頼の内容の見せ方', () => {
 
   it('選択肢・日数・期間・オンオフを、画面の言葉にする', () => {
     const rows = requestRows(
-      [],
+      none,
       {
         name: '連携',
         scopes: ['notes:read'],
@@ -83,8 +85,8 @@ describe('依頼の内容の見せ方', () => {
   it('ID と確認した番号は見せず、知らない項目は隠さずにそのまま見せる', () => {
     expect(
       requestRows(
-        [],
-        { tokenId: 't', selected: [{ id: 'n', revision: 1 }], force: true, note: 'x' },
+        none,
+        { baseNoteIds: ['n'], selected: [{ id: 'n', revision: 1 }], force: true, note: 'x' },
         words,
       ),
     ).toEqual([
@@ -99,25 +101,50 @@ describe('依頼の内容の見せ方', () => {
       value,
       detail: null,
     });
-    const rows = requestRows([row('restoredNote', null), row('note', '')], {}, words);
+    const rows = requestRows(
+      { target: [row('restoredNote', null), row('note', '')], current: null },
+      { params: { id: 'n' } },
+      words,
+    );
     expect(rows.map(({ value }) => value)).toEqual(['なし', '無題']);
   });
 
   it('変更する項目にはいまの値を添え、書かずに空になる項目も見せる', () => {
-    const row = (field: 'bio' | 'affiliation' | 'locale', value: string | null) => ({
-      field,
-      value,
-      detail: null,
-    });
     const rows = requestRows(
-      [row('affiliation', '開発'), row('bio', null), row('locale', 'ja')],
-      { locale: 'en', introduction: { bio: '一言' } },
+      {
+        target: [],
+        current: {
+          introduction: { affiliation: '開発', bio: '', interests: ['API', '検索'] },
+          locale: 'ja',
+          editorMode: null,
+          notificationMails: { like: true },
+        },
+      },
+      {
+        locale: 'en',
+        editorMode: 'live',
+        introduction: { bio: '一言', interests: ['API'] },
+        notificationMails: { like: false },
+      },
       words,
     );
     expect(rows).toEqual([
       { label: '所属や役割', value: 'なし', detail: '現在: 開発' },
       { label: 'ひとこと', value: '一言', detail: '現在: なし' },
+      { label: '最近の興味', value: 'API', detail: '現在: API、検索' },
+      {
+        label: 'エディターの表示',
+        value: '記法をカーソルのある行だけに表示',
+        detail: '現在: なし',
+      },
       { label: '言語', value: 'English', detail: '現在: 日本語' },
+      { label: '自分のノートやコメントへのいいね', value: 'オフ', detail: '現在: オン' },
+    ]);
+  });
+
+  it('対象の名前を読めないときは、ID を見せる', () => {
+    expect(requestRows(none, { params: { id: 'n-1' } }, words)).toEqual([
+      { label: '対象の ID', value: 'n-1' },
     ]);
   });
 });

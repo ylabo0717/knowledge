@@ -101,6 +101,7 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
     await sql`insert into login_links (email, token_hash, expires_at) values ('alice@example.com', 'h', 'infinity')`;
     await sql`insert into api_tokens (id, user_id, name, token_hash, scopes) values (${uuid(11)}, ${ALICE}, 't', 'h', '{notes:read}')`;
     await sql`insert into api_tokens (id, user_id, name, token_hash, scopes, revoked_at) values (${uuid(12)}, ${ALICE}, 't', 'i', '{notes:read}', '2026-01-01T00:00:00Z')`;
+    await sql`insert into operation_requests (id, user_id, token_id, operation, input, expires_at) values (${uuid(15)}, ${ALICE}, ${uuid(11)}, 'me.tokens.create', '{}', 'infinity')`;
     await sql`insert into upload_secrets (secret_hash, token_id, expires_at) values ('h', ${uuid(11)}, 'infinity')`;
     await sql`insert into webhooks (id, url, secret, created_by) values (${uuid(13)}, 'https://hooks.example.com', 's', ${ALICE})`;
     await sql`insert into notifications (id, key, recipient_id, kind, note_id, actor_id) values (${uuid(14)}, 'k', ${ALICE}, 'like', ${uuid(20)}, ${BOB})`;
@@ -115,7 +116,14 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
       '消した Webhook': 1,
       非公開にしたメールアドレスの設定: 0,
     });
-    for (const table of ['sessions', 'login_codes', 'login_links', 'upload_secrets', 'webhooks']) {
+    for (const table of [
+      'sessions',
+      'login_codes',
+      'login_links',
+      'operation_requests',
+      'upload_secrets',
+      'webhooks',
+    ]) {
       expect(await sql`select from ${sql(table)}`, table).toHaveLength(0);
     }
     expect(await sql`select from api_tokens where revoked_at is null`).toHaveLength(0);

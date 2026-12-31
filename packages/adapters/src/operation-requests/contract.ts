@@ -13,6 +13,8 @@ export interface OperationRequestRepositoryFixture {
 const createdAt = new Date('2026-12-31T10:00:00.123+09:00');
 const expiresAt = new Date('2026-12-31T10:30:00.123+09:00');
 const soon = new Date('2026-12-31T10:01:00+09:00');
+/** 数の上限を確かめないテストで渡す */
+const PLENTY = 100;
 const input = { params: { id: 'n-1' }, body: { b: 1, a: ['x', null] } };
 
 /** トークンからの依頼の保存の接続口に共通のテスト。create はテストごとに呼ぶ */
@@ -24,8 +26,19 @@ export function describeOperationRequestRepository(
     const setup = async () => {
       const fixture = await create();
       const token = await fixture.insertToken();
-      const asked = { ...token, operation: 'notes.purge', input, createdAt, expiresAt };
-      return { ...fixture, token, asked, request: await fixture.repository.create(asked) };
+      const asked = {
+        ...token,
+        operation: 'notes.purge',
+        input: input as unknown,
+        createdAt,
+        expiresAt,
+      };
+      const make = async (request: typeof asked) => {
+        const created = await fixture.repository.create(request, PLENTY);
+        if (created === null) throw new Error('依頼を作れない');
+        return created;
+      };
+      return { ...fixture, token, asked, make, request: await make(asked) };
     };
 
     it('作った依頼を、依頼したトークンの名前と一緒に、本人だけに返す', async () => {
@@ -46,10 +59,10 @@ export function describeOperationRequestRepository(
     });
 
     it('同じ依頼を同時に送り直しても 1 つで、違う依頼・違うトークン・終わったあとは別にする', async () => {
-      const { repository, asked, request, insertToken } = await setup();
+      const { repository, asked, make, request, insertToken } = await setup();
       // キーの順が違っても同じ入力
       const again = { ...asked, input: { body: { a: ['x', null], b: 1 }, params: { id: 'n-1' } } };
-      const same = await Promise.all([repository.create(again), repository.create(again)]);
+      const same = await Promise.all([make(again), make(again)]);
       expect(same.map(({ id }) => id)).toEqual([request.id, request.id]);
       const fresh = [
         { ...asked, operation: 'notes.takeOver' },
@@ -58,10 +71,21 @@ export function describeOperationRequestRepository(
         { ...asked, createdAt: expiresAt, expiresAt: new Date('2026-12-31T11:00:00+09:00') },
       ];
       for (const other of fresh) {
-        expect((await repository.create(other)).id).not.toBe(request.id);
+        expect((await make(other)).id).not.toBe(request.id);
       }
       await repository.cancel(request.id);
-      expect((await repository.create(asked)).id).not.toBe(request.id);
+      expect((await make(asked)).id).not.toBe(request.id);
+    });
+
+    it('トークンごとに、終わったものも含めて limit 件までしか残さない。待っている同じ依頼は返す', async () => {
+      const { repository, asked, make, request, insertToken } = await setup();
+      const second = { ...asked, operation: 'notes.takeOver' };
+      const third = { ...asked, operation: 'me.tokens.list' };
+      await repository.cancel((await make(second)).id);
+      expect(await repository.create(third, 2)).toBeNull();
+      expect((await repository.create(asked, 2))?.id).toBe(request.id);
+      expect(await repository.create({ ...third, ...(await insertToken()) }, 2)).not.toBeNull();
+      expect(await repository.create(third, 3)).not.toBeNull();
     });
 
     it('同時に始めても 1 回だけで、結果を書ける。終わったものは取り消せない', async () => {
@@ -72,7 +96,7 @@ export function describeOperationRequestRepository(
         state: 'running',
       });
       await repository.cancel(request.id);
-      await repository.finish(request.id, { state: 'succeeded', result: undefined });
+      await repository.finish(request.id, { state: 'succeeded', result: null });
       const saved = { state: 'succeeded', result: null };
       expect((await repository.find(token.userId, request.id))?.saved).toEqual(saved);
       await repository.finish(request.id, { state: 'failed', error: { code: 'X', message: '' } });
@@ -109,8 +133,8 @@ export function describeOperationRequestRepository(
     });
 
     it('古い依頼だけを消す', async () => {
-      const { repository, asked, token, request } = await setup();
-      const later = await repository.create({ ...asked, operation: 'x', createdAt: soon });
+      const { repository, asked, make, token, request } = await setup();
+      const later = await make({ ...asked, operation: 'x', createdAt: soon });
       expect(await repository.deleteCreatedBefore(createdAt)).toBeGreaterThanOrEqual(1);
       expect(await repository.find(token.userId, request.id)).toBeNull();
       expect(await repository.find(token.userId, later.id)).toEqual(later);

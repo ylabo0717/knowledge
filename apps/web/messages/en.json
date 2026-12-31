@@ -2454,7 +2454,7 @@
         "tokens": {
           "create": "The new token's value appears only on this page. It isn't shared with the requester.",
           "list": "Token names, permissions, expiration dates, and last-used times will be shared with the requester. Token values won't be.",
-          "revert": "Drafts the token updated go back to what they were before, and notes the token created move to the trash. You can undo both later.",
+          "revert": "Drafts the token updated go back to what they were before, and notes the token created move to the trash. You can undo both later. Published content stays the same until you publish again.",
           "revoke": "AI agents and scripts that use this token lose access immediately. You can't undo this.",
           "writes": "Note titles and opening lines will be shared with the requester."
         }
@@ -2502,11 +2502,13 @@
       "siteGuideSeen": "Mark the “About this site” guide as seen"
     },
     "target": {
+      "id": "Target ID",
       "note": "Note",
       "editing": "Editing now",
       "token": "Token",
       "restoredNote": "Draft to restore",
       "trashedNote": "Note to move to trash",
+      "currentPickedNote": "Current notes",
       "pickedNote": "Notes after the change"
     },
     "current": "Currently {value}",
@@ -2530,7 +2532,8 @@
       "cancelled": "Canceled. This request won't be carried out.",
       "expired": "This request can't be carried out because it expired or the requester's token no longer works. Ask again if you still need it.",
       "unknown": "We couldn't confirm whether this went through. Check the affected page to see if it changed."
-    }
+    },
+    "lost": "The new token's value can't be shown anymore. If you didn't save it, revoke the token and create a new one."
   },
   "RevokeToken": {
     "failed": "Couldn't revoke the token. Try again.",

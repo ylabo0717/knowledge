@@ -162,7 +162,7 @@ export interface ApiTokenRepository {
 
 /** トークンからの依頼の保存。ID の形が正しくなければ、ない依頼として扱う */
 export interface OperationRequestRepository {
-  /** 待っている依頼（state が pending）を作って返す。同じトークンの、操作と入力が同じ依頼が待っていて、期限（createdAt で比べる）も切れていなければ、作らずにそれを返す */
+  /** 待っている依頼（state が pending）を作って返す。同じトークンの、操作と入力が同じ依頼が待っていて、期限（createdAt で比べる）も切れていなければ、作らずにそれを返す。同じトークンの依頼が（終わったものも含めて）limit 件残っていれば、作らずに null */
   create(
     request: Pick<
       OperationRequest,
@@ -170,7 +170,8 @@ export interface OperationRequestRepository {
     > & {
       tokenId: string;
     },
-  ): Promise<OperationRequest>;
+    limit: number,
+  ): Promise<OperationRequest | null>;
   /** userId の依頼を探す。ないか、ほかの人のものなら null */
   find(userId: string, id: string): Promise<OperationRequest | null>;
   /** 待っている依頼を取り消す。待っていなければ何もしない */

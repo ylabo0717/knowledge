@@ -31,7 +31,7 @@ import {
   memorySsoServer,
   uuidV7Ids,
 } from '@knowledge/adapters';
-import { requestableOperation } from '@knowledge/contract';
+import { OPERATION_REQUESTS_PER_TOKEN, requestableOperation } from '@knowledge/contract';
 import type { UserRole } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
@@ -52,6 +52,7 @@ function setup() {
   const clock = { current: now, now: () => clock.current };
   const notes = new MemoryNoteRepository(users);
   const tokens = new MemoryApiTokenRepository(users);
+  const operationRequests = new MemoryOperationRequestRepository(tokens);
   const app = createApp({
     notes,
     attachments: new MemoryAttachmentRepository(),
@@ -72,7 +73,7 @@ function setup() {
     usage: new MemoryUsageEventRepository(),
     usageStats: new MemoryUsageStatsRepository(),
     tokens,
-    operationRequests: new MemoryOperationRequestRepository(tokens),
+    operationRequests,
     loginCodes: new MemoryLoginCodeRepository(),
     mailer: new MemoryMailer(),
     mailServer: memoryMailServer(),
@@ -155,7 +156,22 @@ function setup() {
       seen: seen ?? (await review(cookie, id)).seen ?? '',
     });
   const read = (auth: string, id: string) => ok(call('GET', `/operation-requests/${id}`, auth));
-  return { app, users, tokens, clock, call, ok, refused, signIn, user, ask, review, approve, read };
+  return {
+    app,
+    users,
+    tokens,
+    operationRequests,
+    clock,
+    call,
+    ok,
+    refused,
+    signIn,
+    user,
+    ask,
+    review,
+    approve,
+    read,
+  };
 }
 
 type Setup = ReturnType<typeof setup>;
@@ -191,6 +207,7 @@ const CASES: Record<
   ) => Promise<{
     input?: unknown;
     target?: unknown[];
+    current?: unknown;
     result?: unknown;
     secret?: unknown;
     after?: () => Promise<void>;
@@ -208,7 +225,10 @@ const CASES: Record<
     const noteId = await publishNote(s, alice, '手順');
     return {
       input: { baseNoteIds: [], noteIds: [noteId] },
-      target: [{ field: 'pickedNote', value: '手順', detail: null }],
+      target: [
+        { field: 'currentPickedNote', value: null, detail: null },
+        { field: 'pickedNote', value: '手順', detail: noteId },
+      ],
       result: { pickedNotes: [expect.objectContaining({ id: noteId })] },
     };
   },
@@ -255,14 +275,14 @@ const CASES: Record<
       introduction: { affiliation: '開発', bio: '', interests: ['API'] },
       baseIntroduction: { affiliation: '', bio: '', interests: [] },
       locale: 'en',
+      notificationMails: { like: false },
     },
-    target: [
-      { field: 'displayName', value: 'alice', detail: null },
-      { field: 'affiliation', value: null, detail: null },
-      { field: 'bio', value: null, detail: null },
-      { field: 'interests', value: null, detail: null },
-      { field: 'locale', value: null, detail: null },
-    ],
+    current: {
+      displayName: 'alice',
+      introduction: { affiliation: '', bio: '', interests: [] },
+      locale: null,
+      notificationMails: { like: true },
+    },
     result: expect.objectContaining({ displayName: 'アリス', locale: 'en' }),
   }),
   'notes.purge': async (s, alice) => ({
@@ -282,7 +302,7 @@ const CASES: Record<
     return {
       input: { params: { id }, body: { sessionGeneration: editing.generation } },
       target: [
-        { field: 'note', value: '共同', detail: null },
+        { field: 'note', value: '共同', detail: id },
         { field: 'editing', value: 'bob', detail: '@bob' },
       ],
       result: expect.objectContaining({
@@ -301,7 +321,8 @@ describe('トークンからの依頼（/operation-requests）', () => {
     it('依頼しただけでは実行せず、本人が画面で実行すると、トークンが結果を受け取る', async () => {
       const s = setup();
       const alice = await s.user('alice');
-      const { input, target = [], result, secret = null, after: check } = await prepare(s, alice);
+      const prepared = await prepare(s, alice);
+      const { input, target = [], current = null, result, secret = null } = prepared;
       const asked = await s.ok(s.ask(alice.ai, operation, input));
       expect(asked).toEqual({
         id: expect.any(String),
@@ -317,6 +338,7 @@ describe('トークンからの依頼（/operation-requests）', () => {
       });
       expect(await s.review(alice.cookie, asked.id)).toEqual({
         target,
+        current,
         seen: expect.any(String),
         error: null,
       });
@@ -328,7 +350,7 @@ describe('トークンからの依頼（/operation-requests）', () => {
       if (operation !== 'me.tokens.revoke') {
         expect(await s.read(alice.ai, asked.id)).toEqual(done.request);
       }
-      await check?.();
+      await prepared.after?.();
     });
 
     it('ほかの人とトークンは実行できず、本人が取り消したら実行しない', async () => {
@@ -488,9 +510,7 @@ describe('トークンからの依頼（/operation-requests）', () => {
     const { seen } = await s.review(cookie, id);
     await s.ok(s.call('PATCH', '/me', cookie, { locale: 'ja' }));
     expect(await s.refused(s.approve(cookie, id, seen))).toEqual([409, 'REQUEST_TARGET_CHANGED']);
-    expect((await s.review(cookie, id)).target).toEqual([
-      { field: 'locale', value: 'ja', detail: null },
-    ]);
+    expect((await s.review(cookie, id)).current).toEqual({ locale: 'ja' });
     expect((await s.ok(s.approve(cookie, id))).request.state).toBe('succeeded');
   });
 
@@ -506,6 +526,53 @@ describe('トークンからの依頼（/operation-requests）', () => {
     expect(await s.refused(s.approve(alice.cookie, id, seen))).toEqual([
       409,
       'REQUEST_TARGET_CHANGED',
+    ]);
+  });
+
+  it('まとめて戻すとき、確かめてから実行するまでに書き込みが増えても、確かめたノートだけを戻す', async () => {
+    const s = setup();
+    const alice = await s.user('alice');
+    const first = await createNote(s, alice, '1 つ目');
+    const input = { tokenId: alice.tokenId, since: null };
+    const { id } = await s.ok(s.ask(alice.ai, 'me.tokens.revert', input));
+    const { seen } = await s.review(alice.cookie, id);
+    // 確かめ直したあと、実行を始めるところで割り込む
+    const start = s.operationRequests.start.bind(s.operationRequests);
+    s.operationRequests.start = async (...args) => {
+      await createNote(s, alice, '2 つ目');
+      return start(...args);
+    };
+    const { request } = await s.ok(s.approve(alice.cookie, id, seen));
+    expect(request.result.notes.map((note: { id: string }) => note.id)).toEqual([first.id]);
+  });
+
+  it('「まず読んでほしい」を、確かめたあとにほかの画面で変えていれば実行しない', async () => {
+    const s = setup();
+    const alice = await s.user('alice');
+    const [a, b] = [await publishNote(s, alice, '同じ題'), await publishNote(s, alice, '同じ題')];
+    const input = { baseNoteIds: [], noteIds: [a] };
+    const { id } = await s.ok(s.ask(alice.ai, 'me.pickNotes', input));
+    const { seen } = await s.review(alice.cookie, id);
+    await s.ok(s.call('PUT', '/me/picked-notes', alice.cookie, { baseNoteIds: [], noteIds: [b] }));
+    expect(await s.refused(s.approve(alice.cookie, id, seen))).toEqual([
+      409,
+      'REQUEST_TARGET_CHANGED',
+    ]);
+    expect((await s.review(alice.cookie, id)).target).toEqual([
+      { field: 'currentPickedNote', value: '同じ題', detail: b },
+      { field: 'pickedNote', value: '同じ題', detail: a },
+    ]);
+  });
+
+  it('1 つのトークンの依頼が多すぎれば断る', async () => {
+    const s = setup();
+    const { ai } = await s.user('alice');
+    for (let i = 0; i < OPERATION_REQUESTS_PER_TOKEN; i++) {
+      await s.ok(s.ask(ai, 'me.tokens.writes', { tokenId: `t-${i}` }));
+    }
+    expect(await s.refused(s.ask(ai, 'me.tokens.writes', { tokenId: 't' }))).toEqual([
+      429,
+      'TOO_MANY_OPERATION_REQUESTS',
     ]);
   });
 
@@ -531,15 +598,22 @@ describe('トークンからの依頼（/operation-requests）', () => {
     const conflicted = await s.ok(s.ask(alice.ai, 'notes.purge', stale));
     const done = await s.ok(s.approve(alice.cookie, conflicted.id));
     expect(done.request).toMatchObject({ state: 'failed', error: { code: 'CONFLICT' } });
-    const { id } = await s.ok(s.ask(alice.ai, 'notes.purge', input));
-    await s.ok(s.approve(alice.cookie, (await s.ok(s.ask(alice.ai, 'notes.purge', input))).id));
-    expect((await s.read(alice.ai, id)).state).toBe('succeeded');
     const gone = await s.ok(s.ask(alice.ai, 'notes.purge', input));
+    const { seen } = await s.review(alice.cookie, gone.id);
+    const trashGeneration = Number(input.headers['if-match'].slice(1, -1));
+    await s.ok(
+      s.call('POST', `/notes/${input.params.id}/restore`, alice.cookie, { trashGeneration }),
+    );
     expect(await s.review(alice.cookie, gone.id)).toMatchObject({
       target: [],
       seen: null,
       error: { code: 'NOT_FOUND' },
     });
-    expect(await s.refused(s.approve(alice.cookie, gone.id))).toEqual([404, 'NOT_FOUND']);
+    // 確かめたあとになくなったら、実行していないと伝え、依頼は待っているままにする
+    expect(await s.refused(s.approve(alice.cookie, gone.id, seen))).toEqual([
+      409,
+      'REQUEST_TARGET_CHANGED',
+    ]);
+    expect((await s.read(alice.ai, gone.id)).state).toBe('pending');
   });
 });

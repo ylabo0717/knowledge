@@ -38,7 +38,7 @@ async function Request({ params }: Props) {
   const review =
     request.state === 'pending'
       ? await forPage(path, api.operationRequests.review({ id }))
-      : { target: [], seen: null, error: null };
+      : { target: [], current: null, seen: null, error: null };
   const [t, permission, editorMode, mails, noteWords] = await Promise.all([
     getTranslations('OperationRequest'),
     getTranslations('TokenPermission'),
@@ -52,19 +52,18 @@ async function Request({ params }: Props) {
     editorMode,
     mails,
     formatDateTime: noteWords.formatDateTime,
-    untitled: noteWords.displayTitle(''),
+    displayTitle: noteWords.displayTitle,
   };
-  const rows = requestRows(review.target, request.input, words);
-  const effect = `effect.${request.operation}` as Parameters<typeof t.has>[0];
+  const rows = requestRows(review, request.input, words);
   return (
     <>
       <p className="mt-0 wrap-anywhere">{t('from', { name: request.tokenName })}</p>
       <section aria-labelledby="request-operation">
         <h2 id="request-operation">{t(`name.${request.operation}`)}</h2>
-        {t.has(effect) && <p>{t(effect as 'effect.announcement')}</p>}
-        {rows.length > 0 && <Rows rows={rows} />}
         <ClientMessages names={['OperationRequest', 'CopyButton']}>
-          <RequestActions key={id} request={request} seen={review.seen} problem={review.error} />
+          <RequestActions key={id} request={request} seen={review.seen} problem={review.error}>
+            {rows.length > 0 && <Rows rows={rows} />}
+          </RequestActions>
         </ClientMessages>
       </section>
     </>
@@ -76,7 +75,8 @@ function Rows({ rows }: { rows: RequestRow[] }) {
   return (
     <dl className="my-4 grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-[13rem_minmax(0,1fr)]">
       {rows.map(({ label, value, detail }, i) => (
-        <Fragment key={`${label} ${value} ${detail}`}>
+        // biome-ignore lint/suspicious/noArrayIndexKey: 並べ替えも入力もしない。題の同じノートが並んでも区別する
+        <Fragment key={i}>
           {label !== rows[i - 1]?.label && <dt className="mt-2 font-bold sm:mt-0">{label}</dt>}
           <dd className="m-0 min-w-0 wrap-anywhere whitespace-pre-wrap sm:col-start-2">
             {value}

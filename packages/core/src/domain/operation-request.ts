@@ -8,6 +8,8 @@ export const OPERATION_REQUEST_TTL_MS = 30 * 60 * 1000;
 const RUN_LIMIT_MS = 10 * 60 * 1000;
 /** 依頼を残しておく時間。結果には本人か管理者しか読めない内容が入るので、依頼した側が受け取れるだけ残して消す */
 export const OPERATION_REQUEST_KEPT_MS = 2 * 60 * 60 * 1000;
+/** 1 つのトークンについて残しておく依頼の数。読むだけのトークンでも依頼を書けるので、保存先を埋めさせない */
+export const OPERATION_REQUESTS_PER_TOKEN = 100;
 
 /** 実行した結果。秘密の値は入れない */
 export type OperationOutcome =

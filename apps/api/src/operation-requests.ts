@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import {
   contract,
   type OperationAuth,
@@ -16,13 +15,12 @@ import {
   hasScope,
   type OperationOutcome,
   type OperationRequest,
-  type TokenViewer,
   type Viewer,
 } from '@knowledge/core';
 import { getLogger } from '@knowledge/logger';
 import { createRouterClient, ORPCError, type Router, type RouterClient } from '@orpc/server';
 import { z } from 'zod';
-import { requireScope, requireSession, requireToken, signedIn } from './authenticate.js';
+import { digest, requireScope, requireSession, requireToken, signedIn } from './authenticate.js';
 import { type AppDeps, os, type RequestContext } from './context.js';
 
 /**
@@ -36,10 +34,15 @@ type Client = RouterClient<Router<typeof contract, RequestContext>>;
 type Operation = z.infer<typeof requestableOperation>;
 type Target = z.infer<typeof operationRequestTarget>;
 
-/** 本人に見せる対象のいまの中身。basis は、見せないが変わったら確かめ直すもの */
+/** 本人に見せる対象のいまの中身 */
 interface Review {
   target: Target[];
-  basis?: unknown;
+  /** 変更する操作の、いまの値。入力と同じ形にする */
+  current?: Record<string, unknown>;
+  /** 本人が確かめた事実。変わっていたら実行せず、確かめ直してもらう。書き出しのように、読むたびに出ないことがあるものは入れない */
+  basis: unknown;
+  /** 確かめたものだけを対象にする入力。依頼の入力が、実行するまでに増えたものまで対象にするときに決める */
+  confirmed?: unknown;
 }
 
 interface AnyProcedure {
@@ -47,7 +50,6 @@ interface AnyProcedure {
     meta: { auth: OperationAuth };
     route: { method?: string; summary?: string; description?: string };
     inputSchema?: z.ZodType;
-    errorMap: Record<string, { status?: number; message?: string } | undefined>;
   };
 }
 
@@ -57,10 +59,9 @@ const at = (root: unknown, operation: Operation) =>
 
 /** 契約のうち、依頼できる操作の手続き */
 const procedureOf = (operation: Operation) => {
-  const { meta, route, inputSchema, errorMap } = (at(contract, operation) as AnyProcedure)['~orpc'];
+  const { meta, route, inputSchema } = (at(contract, operation) as AnyProcedure)['~orpc'];
   return {
     route,
-    errorMap,
     inputSchema: inputSchema ?? z.object({}),
     writes: route.method !== 'GET',
     recentLogin: 'recentLogin' in meta.auth,
@@ -104,10 +105,6 @@ type InputOf<O extends string, At = Client> = O extends `${infer Head}.${infer R
       : never
     : never;
 
-/** 契約が決めた、操作のエラー */
-const definedError = (operation: Operation, code: string) =>
-  new ORPCError(code, procedureOf(operation).errorMap[code]);
-
 const row = (
   field: Target['field'],
   value: string | null,
@@ -118,33 +115,36 @@ const row = (
   detail: detail.filter((part) => part).join(' · ') || null,
 });
 
-const tokenTarget = async (api: Client, tokenId: string): Promise<Review> => {
-  const { tokens, revoked } = await api.me.tokens.list();
-  const token = [...tokens, ...revoked].find(({ id }) => id === tokenId);
-  if (token === undefined) throw definedError('me.tokens.revoke', 'TOKEN_NOT_FOUND');
-  return { target: [row('token', token.name, token.id)], basis: 'revokedAt' in token };
-};
+/** 名前のないノートでも見分けられるよう、書き出しと ID を添える */
+const noteRow = (
+  field: Target['field'],
+  note: { id: string; title: string; provisionalTitle?: string | null; opening?: string | null },
+) => row(field, note.title || note.provisionalTitle || '', note.opening ?? null, note.id);
 
-const nothing = async (): Promise<Review> => ({ target: [] });
+const nothing = async (): Promise<Review> => ({ target: [], basis: null });
 
 /** 操作ごとの、本人に見せる対象の読み方。本人の画面で読めるものだけを読む */
 const REVIEWS: { [O in Operation]: (api: Client, input: InputOf<O>) => Promise<Review> } = {
   announcement: nothing,
   'auth.logout': nothing,
   'me.avatar.delete': nothing,
-  'me.pickNotes': async (api, { noteIds }) => ({
-    target:
-      noteIds.length === 0
-        ? [row('pickedNote', null)]
-        : await Promise.all(
-            noteIds.map(async (id) =>
-              row('pickedNote', (await api.notes.get({ id, format: 'none' })).title),
-            ),
-          ),
-  }),
+  'me.pickNotes': async (api, { noteIds }) => {
+    const { handle } = await api.me.get();
+    const [{ pickedNotes }, picked] = await Promise.all([
+      api.users.get({ handle }),
+      Promise.all(noteIds.map((id) => api.notes.get({ id, format: 'none' }))),
+    ]);
+    const rows = (field: Target['field'], notes: { id: string; title: string }[]) =>
+      notes.length === 0 ? [row(field, null)] : notes.map((note) => noteRow(field, note));
+    return {
+      target: [...rows('currentPickedNote', pickedNotes), ...rows('pickedNote', picked)],
+      basis: [pickedNotes, picked].map((notes) => notes.map(({ id, title }) => [id, title])),
+    };
+  },
   'me.tokens.create': nothing,
   'me.tokens.list': nothing,
-  'me.tokens.revert': async (api, { tokenId, since, selected }) => {
+  'me.tokens.revert': async (api, input) => {
+    const { tokenId, since, selected } = input;
     const { tokenName, notes } = await api.me.tokens.writes({
       tokenId,
       since: since ?? undefined,
@@ -159,65 +159,82 @@ const REVIEWS: { [O in Operation]: (api: Client, input: InputOf<O>) => Promise<R
       target: [
         row('token', tokenName, tokenId),
         ...(reverted.length === 0 ? [row('restoredNote', null)] : []),
-        ...reverted.map(({ id, title, provisionalTitle, opening, action }) =>
-          row(
-            action === 'trash' ? 'trashedNote' : 'restoredNote',
-            title || provisionalTitle || '',
-            opening,
-            id,
-          ),
+        ...reverted.map((note) =>
+          noteRow(note.action === 'trash' ? 'trashedNote' : 'restoredNote', note),
         ),
       ],
-      basis: reverted.map(({ id, revision }) => [id, revision]),
+      basis: [
+        tokenName,
+        reverted.map(({ id, title, revision, action }) => [id, title, revision, action]),
+      ],
+      confirmed: { ...input, selected: reverted.map(({ id, revision }) => ({ id, revision })) },
     };
   },
-  'me.tokens.revoke': (api, { tokenId }) => tokenTarget(api, tokenId),
-  'me.tokens.writes': (api, { tokenId }) => tokenTarget(api, tokenId),
+  'me.tokens.revoke': async (api, { tokenId }) => {
+    const { tokens, revoked } = await api.me.tokens.list();
+    const token = [...tokens, ...revoked].find(({ id }) => id === tokenId);
+    if (token === undefined) {
+      throw new ORPCError(
+        'TOKEN_NOT_FOUND',
+        contract.me.tokens.revoke['~orpc'].errorMap.TOKEN_NOT_FOUND,
+      );
+    }
+    return {
+      target: [row('token', token.name, token.id)],
+      basis: [token.name, 'revokedAt' in token],
+    };
+  },
+  'me.tokens.writes': async (api, { tokenId }) => {
+    const { tokenName } = await api.me.tokens.writes({ tokenId });
+    return { target: [row('token', tokenName, tokenId)], basis: tokenName };
+  },
   'me.update': async (api, input) => {
     const me = await api.me.get();
-    const now: Partial<Record<Target['field'], string | null>> = {
-      ...(input.displayName !== undefined && { displayName: me.displayName }),
-      ...(input.introduction !== undefined && {
-        affiliation: me.introduction.affiliation,
-        bio: me.introduction.bio,
-        interests: me.introduction.interests.join('、'),
+    const { displayName, editorMode, locale, notificationMails } = me;
+    const { affiliation, bio, interests } = me.introduction;
+    const now = {
+      displayName,
+      introduction: { affiliation, bio, interests },
+      editorMode,
+      locale,
+    };
+    const current = {
+      ...Object.fromEntries(Object.entries(now).filter(([name]) => Object.hasOwn(input, name))),
+      ...(input.notificationMails && {
+        // 送った種類だけを変えるので、いまの値も送った種類だけを見せる
+        notificationMails: Object.fromEntries(
+          Object.entries(notificationMails).filter(([kind]) =>
+            Object.hasOwn(input.notificationMails ?? {}, kind),
+          ),
+        ),
       }),
-      ...(input.editorMode !== undefined && { editorMode: me.editorMode }),
-      ...(input.locale !== undefined && { locale: me.locale }),
     };
-    return {
-      target: Object.entries(now).map(([field, value]) =>
-        row(field as Target['field'], value || null),
-      ),
-      basis: input.notificationMails && me.notificationMails,
-    };
+    return { target: [], current, basis: current };
   },
   'notes.purge': async (api, { params }) => {
     const { notes } = await api.notes.listTrash();
     const note = notes.find(({ id }) => id === params.id);
-    if (note === undefined) throw definedError('notes.purge', 'NOT_FOUND');
-    return {
-      target: [row('note', note.title || note.provisionalTitle || '', note.opening, note.id)],
-      basis: note.trashGeneration,
-    };
+    if (note === undefined) {
+      throw new ORPCError('NOT_FOUND', contract.notes.purge['~orpc'].errorMap.NOT_FOUND);
+    }
+    return { target: [noteRow('note', note)], basis: [note.title, note.trashGeneration] };
   },
   'notes.takeOver': async (api, { params }) => {
-    const draft = await api.notes.getDraft({ id: params.id });
+    const { id, title, editing } = await api.notes.getDraft({ id: params.id });
     return {
       target: [
-        row('note', draft.title),
-        ...(draft.editing === null
-          ? []
-          : [row('editing', draft.editing.editor.displayName, `@${draft.editing.editor.handle}`)]),
+        noteRow('note', { id, title }),
+        editing === null
+          ? row('editing', null)
+          : row('editing', editing.editor.displayName, `@${editing.editor.handle}`),
       ],
-      basis: draft.editing?.generation,
+      basis: [title, editing?.generation],
     };
   },
 };
 
-/** 本人が見た対象を表す印 */
-const seenOf = (review: Review) =>
-  createHash('sha256').update(JSON.stringify(review)).digest('base64url');
+/** 本人が確かめた事実を表す印 */
+const seenOf = ({ basis }: Review) => digest(JSON.stringify([basis])).toString('base64url');
 
 const toError = ({ code, message, data }: ORPCError<string, unknown>) => ({
   code,
@@ -267,7 +284,7 @@ export function operationRequestsRouter(
   };
 
   /** 入力を確かめる。実行するときも手続きが同じ形で確かめるので、読み替えた値ではなく送られたままを預かる */
-  function validInput(operation: Operation, viewer: TokenViewer, input: unknown): unknown {
+  function checkInput(operation: Operation, input: unknown) {
     const { inputSchema } = procedureOf(operation);
     const unknown = unknownFields(inputJsonSchema(inputSchema), input);
     if (unknown.length > 0) {
@@ -282,12 +299,6 @@ export function operationRequestsRouter(
         data: { issues: parsed.error.issues },
       });
     }
-    if (operation === 'me.tokens.create') {
-      // 依頼を通して、持っている権限より広いトークンを作らせない
-      const { scopes } = input as InputOf<'me.tokens.create'>;
-      if (!scopes.every((scope) => hasScope(viewer.scopes, scope))) return null;
-    }
-    return input;
   }
 
   return {
@@ -316,14 +327,15 @@ export function operationRequestsRouter(
       .use(requireToken)
       .use(requireScope)
       .handler(async ({ context: { viewer }, input: { operation, input = {} }, errors }) => {
-        if (procedureOf(operation).writes && !hasScope(viewer.scopes, 'notes:write')) {
+        const { inputSchema, writes } = procedureOf(operation);
+        if (writes && !hasScope(viewer.scopes, 'notes:write')) {
           throw errors.FORBIDDEN({
             message:
               '書き込む操作を依頼するには、「ノートの読み取り・書き込み・公開」（notes:write）の権限が必要です。',
           });
         }
         const headers = (input as { headers?: Record<string, unknown> } | null)?.headers;
-        const { properties } = inputJsonSchema(procedureOf(operation).inputSchema);
+        const { properties } = inputJsonSchema(inputSchema);
         if (
           properties?.headers?.properties?.['if-match'] !== undefined &&
           headers?.['if-match'] === undefined
@@ -331,16 +343,19 @@ export function operationRequestsRouter(
           // 本人に確かめてもらってから 428 で終わらないよう、先に断る
           throw errors.PRECONDITION_REQUIRED();
         }
-        const valid = validInput(operation, viewer, input);
-        if (valid === null) {
-          throw errors.FORBIDDEN({
-            message: '依頼元のトークンにない権限は、発行するトークンに付けられません。',
-          });
+        checkInput(operation, input);
+        if (operation === 'me.tokens.create') {
+          // 依頼を通して、持っている権限より広いトークンを作らせない
+          const { scopes } = input as InputOf<'me.tokens.create'>;
+          if (!scopes.every((scope) => hasScope(viewer.scopes, scope))) {
+            throw errors.FORBIDDEN({
+              message: '依頼元のトークンにない権限は、発行するトークンに付けられません。',
+            });
+          }
         }
-        return toOutput(
-          await createOperationRequest(deps, viewer, { operation, input: valid }),
-          viewer,
-        );
+        const created = await createOperationRequest(deps, viewer, { operation, input });
+        if (created === null) throw errors.TOO_MANY_OPERATION_REQUESTS();
+        return toOutput(created, viewer);
       }),
 
     get: os.operationRequests.get
@@ -368,11 +383,16 @@ export function operationRequestsRouter(
         const found = await findOperationRequest(deps, context.viewer, input.id);
         if (found === null) throw errors.REQUEST_NOT_FOUND();
         try {
-          const current = await review(found.request, context.session);
-          return { target: current.target, seen: seenOf(current), error: null };
+          const read = await review(found.request, context.session);
+          return {
+            target: read.target,
+            current: read.current ?? null,
+            seen: seenOf(read),
+            error: null,
+          };
         } catch (error) {
           if (!(error instanceof ORPCError)) throw error;
-          return { target: [], seen: null, error: toError(error) };
+          return { target: [], current: null, seen: null, error: toError(error) };
         }
       }),
 
@@ -381,20 +401,31 @@ export function operationRequestsRouter(
       .use(requireSession)
       .handler(async ({ context, input, errors }) => {
         const { viewer, session } = context;
-        const found = await findOperationRequest(deps, viewer, input.id);
-        if (found === null) throw errors.REQUEST_NOT_FOUND();
-        const operation = found.request.operation as Operation;
-        // 実行してから断られると依頼が終わってしまい、ログインし直しても続けられない
-        if (procedureOf(operation).recentLogin && !(await hasRecentLogin(deps, session))) {
-          throw errors.RECENT_LOGIN_REQUIRED();
-        }
+        let confirmed: unknown;
+        const current = async (request: OperationRequest) => {
+          // 実行してから断られると依頼が終わってしまい、ログインし直しても続けられない
+          const { recentLogin } = procedureOf(request.operation as Operation);
+          if (recentLogin && !(await hasRecentLogin(deps, session))) {
+            throw errors.RECENT_LOGIN_REQUIRED();
+          }
+          try {
+            const read = await review(request, session);
+            confirmed = read.confirmed;
+            return seenOf(read);
+          } catch (error) {
+            // 確かめたあとに対象がなくなった。画面が読み直すと、わけが出る
+            if (error instanceof ORPCError) throw errors.REQUEST_TARGET_CHANGED();
+            throw error;
+          }
+        };
         let secret: string | null = null;
         const run = async (request: OperationRequest): Promise<OperationOutcome> => {
+          const { operation } = request;
           try {
-            const call = at(clientOf(session, context.resHeaders), operation) as (
+            const call = at(clientOf(session, context.resHeaders), operation as Operation) as (
               args: unknown,
             ) => Promise<unknown>;
-            const output = await call(request.input);
+            const output = await call(confirmed ?? request.input);
             if (output === null || typeof output !== 'object') {
               return { state: 'succeeded', result: output ?? null };
             }
@@ -415,7 +446,7 @@ export function operationRequestsRouter(
           }
         };
         const done = await approveOperationRequest(deps, viewer, input.id, input.seen, {
-          current: async (request) => seenOf(await review(request, session)),
+          current,
           run,
         });
         if (done === null) throw errors.REQUEST_NOT_FOUND();

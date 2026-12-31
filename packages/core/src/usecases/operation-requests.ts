@@ -1,6 +1,7 @@
 import type { SessionViewer, TokenViewer, Viewer } from '../domain/note.js';
 import {
   OPERATION_REQUEST_TTL_MS,
+  OPERATION_REQUESTS_PER_TOKEN,
   type OperationOutcome,
   type OperationRequest,
   type OperationRequestState,
@@ -20,21 +21,24 @@ export interface CurrentOperationRequest {
   state: OperationRequestState;
 }
 
-/** 依頼を預かる。同じトークンの同じ依頼がまだ待っていれば、それを返す（送り直しで、本人に 2 回確かめさせない） */
+/** 依頼を預かる。同じトークンの同じ依頼がまだ待っていれば、それを返す（送り直しで、本人に 2 回確かめさせない）。このトークンの依頼が多すぎれば null */
 export async function createOperationRequest(
   deps: Deps & { tokens: Pick<ApiTokenRepository, 'listActive'> },
   viewer: TokenViewer,
   { operation, input }: Pick<OperationRequest, 'operation' | 'input'>,
-): Promise<CurrentOperationRequest> {
-  const request = await deps.operationRequests.create({
-    userId: viewer.userId,
-    tokenId: viewer.tokenId,
-    operation,
-    input,
-    createdAt: deps.clock.now(),
-    expiresAt: await usableUntil(deps, viewer, OPERATION_REQUEST_TTL_MS),
-  });
-  return { request, state: operationRequestState(request, deps.clock.now()) };
+): Promise<CurrentOperationRequest | null> {
+  const request = await deps.operationRequests.create(
+    {
+      userId: viewer.userId,
+      tokenId: viewer.tokenId,
+      operation,
+      input,
+      createdAt: deps.clock.now(),
+      expiresAt: await usableUntil(deps, viewer, OPERATION_REQUEST_TTL_MS),
+    },
+    OPERATION_REQUESTS_PER_TOKEN,
+  );
+  return request && { request, state: operationRequestState(request, deps.clock.now()) };
 }
 
 /** viewer が見てよい依頼を探す。ないか、ほかの人のものなら null */

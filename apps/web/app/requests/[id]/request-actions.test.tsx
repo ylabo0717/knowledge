@@ -32,11 +32,18 @@ const pending: OperationRequest = {
 
 let root: Root;
 let container: HTMLElement;
-const render = (request = pending, seen: string | null = 's-1', problem = request.error) =>
+const render = (
+  request = pending,
+  seen: string | null = 's-1',
+  problem = request.error,
+  target = '対象: 見せたもの',
+) =>
   act(async () =>
     root.render(
       <WithMessages>
-        <RequestActions request={request} seen={seen} problem={problem} />
+        <RequestActions request={request} seen={seen} problem={problem}>
+          <p>{target}</p>
+        </RequestActions>
       </WithMessages>,
     ),
   );
@@ -66,8 +73,11 @@ it('見せた対象の印を送って実行し、読み直しても、発行し�
   operationRequests.approve.mockResolvedValue({ request: done, secret: 'kn_secret' });
   await press('発行する');
   expect(operationRequests.approve).toHaveBeenCalledWith({ id: 'r-1', seen: 's-1' });
-  await render(done, null);
+  await render(done, null, null, '読み直したあと');
+  expect(container.textContent).toContain('対象: 見せたもの');
+  expect(container.textContent).not.toContain('読み直したあと');
   expect(status()).toContain('実行しました');
+  expect(status()).not.toContain('もう表示できません');
   expect(status()).toContain('kn_secret');
   expect(document.activeElement).toBe(container.querySelector('[role=status]'));
   expect(button('発行する')).toBeUndefined();
@@ -90,7 +100,10 @@ it('対象が変わっていたら、わけを出して読み直し、新しい�
   expect(alert()).toContain('対象が変わったため');
   expect(refresh).toHaveBeenCalledOnce();
   await render(pending, 's-2');
-  operationRequests.approve.mockResolvedValue({ request: { ...pending, state: 'succeeded' } });
+  operationRequests.approve.mockResolvedValue({
+    request: { ...pending, state: 'succeeded' },
+    secret: null,
+  });
   await press('発行する');
   expect(operationRequests.approve).toHaveBeenLastCalledWith({ id: 'r-1', seen: 's-2' });
 });
@@ -109,6 +122,16 @@ it('応答が届かなければ、実行できたか分からないことを伝�
   await press('発行する');
   expect(alert()).toContain('実行できたかどうかを確認できませんでした');
 });
+
+it.each(['succeeded', 'unknown'] as const)(
+  '発行した値を受け取れなかったとき（%s）は、失効させて発行し直すよう伝える',
+  async (state) => {
+    await render({ ...pending, state }, null);
+    expect(status()).toContain('このトークンを失効させて発行し直してください');
+    await render({ ...pending, state, operation: 'me.tokens.list' }, null);
+    expect(status()).not.toContain('発行し直して');
+  },
+);
 
 it('キャンセルすると、実行されないことを伝える', async () => {
   operationRequests.cancel.mockResolvedValue({ ...pending, state: 'cancelled' });
@@ -139,7 +162,10 @@ it('ログアウトは、待っている保存を済ませてから実行し、�
   expect(alert()).toContain('ログアウトしませんでした');
   expect(operationRequests.approve).not.toHaveBeenCalled();
   settle.mockResolvedValue(true);
-  operationRequests.approve.mockResolvedValue({ request: { ...request, state: 'succeeded' } });
+  operationRequests.approve.mockResolvedValue({
+    request: { ...request, state: 'succeeded' },
+    secret: null,
+  });
   await press('ログアウト');
   expect(leave).toHaveBeenCalledOnce();
 });

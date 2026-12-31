@@ -1,6 +1,6 @@
 import type { Locale } from 'next-intl';
 import type { Words } from '../i18n/words';
-import type { ApiToken, NotificationMails, OperationRequest, OperationRequestTarget } from './api';
+import type { ApiToken, NotificationMails, OperationRequest, OperationRequestReview } from './api';
 import { localeNames } from './locale';
 import { permissionLabel } from './token-display';
 
@@ -37,12 +37,16 @@ export const HIDDEN_INPUT: ReadonlySet<string> = new Set([
   'baseIntroduction.interests',
 ]);
 
+/** 隠した項目のうち、対象の ID */
+const TARGET_IDS: ReadonlySet<string> = new Set(['params.id', 'tokenId']);
+
 export interface RequestWords {
   t: Words<'OperationRequest'>;
   permission: Words<'TokenPermission'>;
   editorMode: Words<'EditorMode'>;
   mails: Words<'MailSettings'>;
   formatDateTime: (iso: string) => string;
+  displayTitle: (title: string) => string;
 }
 
 /** 入力の項目の名前と、値の見せ方。値の形は、API が依頼を受けたときに確かめている */
@@ -108,27 +112,11 @@ function leaves(value: unknown, path = ''): [path: string, value: unknown][] {
   );
 }
 
-/** 操作の対象になるもの。ほかは、変更する項目 */
-type Subject = Exclude<
-  OperationRequestTarget['field'],
-  'displayName' | 'affiliation' | 'bio' | 'interests' | 'editorMode' | 'locale'
->;
-
 export interface RequestRow {
   label: string;
   value: string;
   detail?: string | null;
 }
-
-/** 変更前の値も見せる項目の、入力での場所。入力になければ、その項目は空になる */
-const CHANGED: Partial<Record<OperationRequestTarget['field'], string>> = {
-  displayName: 'displayName',
-  affiliation: 'introduction.affiliation',
-  bio: 'introduction.bio',
-  interests: 'introduction.interests',
-  editorMode: 'editorMode',
-  locale: 'locale',
-};
 
 function shownValue(path: string, value: unknown, words: RequestWords): string {
   const shown =
@@ -143,34 +131,40 @@ function shownValue(path: string, value: unknown, words: RequestWords): string {
 
 /** 依頼の対象と内容。変更する項目には、いまの値を添える。知らない項目があれば、隠さず、名前と値をそのまま出す */
 export function requestRows(
-  target: OperationRequestTarget[],
+  { target, current }: Pick<OperationRequestReview, 'target' | 'current'>,
   input: unknown,
-  words: RequestWords & { untitled: string },
+  words: RequestWords,
 ): RequestRow[] {
   const { t } = words;
+  const rows: RequestRow[] = target.map(({ field, value, detail }) => ({
+    label: t(`target.${field}`),
+    value: value === null ? t('none') : words.displayTitle(value),
+    detail,
+  }));
+  const now = new Map(leaves(current ?? {}));
   const values = new Map(leaves(input));
-  const current = new Map<string, string>();
-  const rows: RequestRow[] = [];
-  for (const { field, value, detail } of target) {
-    const path = CHANGED[field];
-    if (path === undefined) {
-      const shown = value === null ? t('none') : value || words.untitled;
-      rows.push({ label: t(`target.${field as Subject}`), value: shown, detail });
-    } else {
-      current.set(path, value === null ? t('none') : shownValue(path, value, words));
-      if (!values.has(path)) values.set(path, '');
+  for (const [path, value] of values) {
+    // 終わったあとや対象を読めないときは名前がないので、どれのことかを ID で見分けてもらう
+    if (target.length === 0 && TARGET_IDS.has(path)) {
+      rows.push({ label: t('target.id'), value: String(value) });
     }
   }
+  // 入力になければ、その項目は空になる
+  for (const path of now.keys()) if (!values.has(path)) values.set(path, '');
   // 保存した入力は順番を覚えていないので、決めた順に並べる。知らない項目は先頭に出す
   const order = Object.keys(FIELDS);
   const sorted = [...values].toSorted(([a], [b]) => order.indexOf(a) - order.indexOf(b));
   for (const [path, value] of sorted) {
     if (HIDDEN_INPUT.has(path)) continue;
-    const before = current.get(path);
+    const before = now.get(path);
     rows.push({
       label: FIELDS[path]?.label(words) ?? path,
       value: shownValue(path, value, words),
-      ...(before !== undefined && { detail: t('current', { value: before }) }),
+      ...(before !== undefined && {
+        detail: t('current', {
+          value: before === null ? t('none') : shownValue(path, before, words),
+        }),
+      }),
     });
   }
   return rows;
