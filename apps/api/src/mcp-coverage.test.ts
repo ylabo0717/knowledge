@@ -521,7 +521,7 @@ describe('API と MCP の対応表', () => {
     }
   });
 
-  it('書き込みのツールは知らない引数を断り、ほかの人に影響するものは、本人が頼んだときだけ使うよう伝える', async () => {
+  it('書き込みのツールは知らない引数を断り、下書きのほかは、本人が頼んだときだけ使うよう伝える', async () => {
     const { tools: listed } = await (await setup().connect(everything)).listTools();
     const writes = listed.filter(({ annotations }) => annotations?.readOnlyHint === false);
     const names = (picked: typeof listed) => picked.map(({ name }) => name).toSorted();
@@ -529,11 +529,19 @@ describe('API と MCP の対応表', () => {
     expect(names(writes.filter((tool) => tool.inputSchema.additionalProperties !== false))).toEqual(
       [],
     );
-    const seenByOthers = writes.filter(({ annotations }) => annotations?.openWorldHint);
-    expect(seenByOthers).not.toEqual([]);
+    // 下書きと添付は公開するまで本人のもの。見直しと既読は、本人が見たと言ったときに使うよう別の言い方で伝える
     expect(
-      names(writes.filter(({ description }) => description?.includes('本人が頼んだときだけ使う'))),
-    ).toEqual(expect.arrayContaining(names(seenByOthers)));
+      names(writes.filter(({ description }) => !description?.includes('本人が頼んだときだけ使う'))),
+    ).toEqual([
+      'create_attachment_upload_url',
+      'create_note',
+      'edit_draft',
+      'read_notifications',
+      'restore_revision',
+      'review_bookmark',
+      'see_notifications',
+      'update_note',
+    ]);
   });
 
   it.each(tools)(
