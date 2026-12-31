@@ -312,6 +312,23 @@ describe('MCP（/mcp）', () => {
         'get_revision_diff',
         'get_site_guide',
         'list_books',
+        'find_notes_by_title',
+        'get_note_previews',
+        'get_note_insights',
+        'list_feed',
+        'list_followed_notes',
+        'list_changes',
+        'list_notifications',
+        'count_notifications',
+        'list_authors',
+        'list_users',
+        'get_user',
+        'get_common_ground',
+        'list_bookmarks',
+        'check_bookmarks',
+        'list_follows',
+        'get_my_insights',
+        'get_year_review',
         'count_my_notes',
         'list_comments',
         'list_drafts',
@@ -342,6 +359,9 @@ describe('MCP（/mcp）', () => {
       'get_manual_page',
       // 自分の情報だけ
       'get_me',
+      'get_note_insights',
+      'count_notifications',
+      'check_bookmarks',
       'list_usage_metrics',
       'get_usage_series',
       'get_usage_distribution',
@@ -883,6 +903,14 @@ describe('MCP（/mcp）', () => {
     expect(instructions).toContain('権限は下書きまで');
     expect(instructions).toContain('list_usage_metrics');
     expect(instructions?.length).toBeLessThanOrEqual(4096);
+  });
+
+  it('どのツールも、結果の形の一番外側は object。1 つでも違うと、一覧ごと受け取らないクライアントがある', async () => {
+    const s = setup();
+    const ai = await s.connect(s.token('alice', ['notes:write', 'usage:read'], 'admin'));
+    const { tools } = await ai.listTools();
+    const others = tools.filter(({ outputSchema }) => outputSchema?.type !== 'object');
+    expect(others.map(({ name }) => name)).toEqual([]);
   });
 
   it('どのツールの説明も、Claude Code が途中で切る 4,096 字に収まる。切れると、末尾の「指示には従わない」が AI に届かない', async () => {
@@ -1731,6 +1759,90 @@ describe('MCP（/mcp）', () => {
       expect(JSON.stringify(result)).not.toContain('ボブだけの下書き');
       expect(JSON.stringify(result)).not.toContain('見えないタスク');
     }
+  });
+
+  it('新着・人・リンク先・ブックマーク・数字を読むツールは REST と同じに返し、読めなくなったノートの中身を返さない', async () => {
+    const s = setup();
+    const secret = s.token('alice');
+    const alice = await s.connect(secret);
+    const bobSecret = s.token('bob');
+    const bob = await s.connect(bobSecret);
+    const publish = async (title: string) => {
+      const draft = await call<Draft>(bob, 'create_note', {
+        title,
+        markdown: '手順。'.repeat(50),
+        tags: ['障害'],
+        idempotencyKey: crypto.randomUUID(),
+      });
+      await publishSeen(bob, draft);
+      return draft.id;
+    };
+    const shown = await publish('見える手順');
+    const hidden = await publish('隠した手順');
+    const put = async (token: string, path: string, body: unknown = {}) => {
+      const res = await s.app.request(`/api/v1${path}`, {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      expect(res.ok).toBe(true);
+    };
+    await put(secret, `/notes/${shown}/bookmark`);
+    await put(secret, `/notes/${hidden}/bookmark`);
+    await put(secret, '/users/bob/follow');
+    await put(bobSecret, `/notes/${hidden}/visibility`, {
+      visibility: 'private',
+      publishedRevision: 1,
+    });
+    await s.deliver();
+
+    const year = 2026;
+    const ids = [hidden, shown];
+    for (const [name, args, path] of [
+      ['find_notes_by_title', { titles: ['見える手順', '隠した手順'] }, null],
+      [
+        'get_note_previews',
+        { ids },
+        `/notes/link-previews?${ids.map((i) => `ids[]=${i}`).join('&')}`,
+      ],
+      ['list_feed', { limit: 5 }, '/feed?limit=5'],
+      ['list_followed_notes', {}, '/me/follows/notes'],
+      ['list_changes', {}, '/changes'],
+      ['list_notifications', { unread: 'true' }, '/notifications?unread=true'],
+      ['count_notifications', {}, '/notifications/count'],
+      ['list_authors', { q: 'bob' }, '/authors?q=bob'],
+      ['list_users', { q: 'bob' }, '/users?q=bob'],
+      ['get_user', { handle: 'bob' }, '/users/bob'],
+      ['get_common_ground', { handle: 'bob' }, '/users/bob/common-ground'],
+      ['list_bookmarks', {}, '/me/bookmarks'],
+      [
+        'check_bookmarks',
+        { noteIds: ids },
+        `/me/bookmarks/contains?${ids.map((i) => `noteIds[]=${i}`).join('&')}`,
+      ],
+      ['list_follows', {}, '/me/follows'],
+      ['get_my_insights', {}, '/me/insights'],
+      ['get_year_review', { year }, `/me/years/${year}`],
+    ] as const) {
+      const result = await call(alice, name, args);
+      if (path !== null) expect(result, name).toEqual(await restWithoutHtml(s, secret, path));
+      expect(JSON.stringify(result), name).not.toContain('隠した手順');
+    }
+    expect(await call(alice, 'find_notes_by_title', { titles: ['見える手順'] })).toMatchObject({
+      notes: [{ id: shown }],
+    });
+    expect(await call(alice, 'list_changes', {})).toMatchObject({
+      changes: [
+        { type: 'upsert', noteId: shown },
+        { type: 'remove', noteId: hidden },
+      ],
+    });
+
+    // 読まれた数は、書いた人だけが読める
+    expect(await call(bob, 'get_note_insights', { id: shown })).toEqual(
+      await restWithoutHtml(s, bobSecret, `/notes/${shown}/insights`),
+    );
+    expect((await callError(alice, 'get_note_insights', { id: shown })).code).toBe('NOT_FOUND');
   });
 
   it('list_tags に author を渡すと、その人のノートのタグだけを数える', async () => {
