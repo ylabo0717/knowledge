@@ -679,6 +679,9 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     file,
   };
   const overrides: Record<string, Record<string, unknown>> = {
+    // 画像のない利用者から始め、置換の後も巻き戻す。
+    'PUT /me/avatar': { 'if-match': '"none"' },
+    'DELETE /me/avatar': { 'if-match': '"none"' },
     'POST /me/notes.zip': { id: [mine.id], version: [String(mine.version)] },
     'POST /auth/login': { code: deps.mailer.sent.at(-1)?.text.match(/\d{6}/)?.[0] },
     'POST /auth/login-link': {
