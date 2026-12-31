@@ -1,0 +1,65 @@
+{
+  "notes": [
+    {
+      "name": "photo-shrink",
+      "title": "写真を小さくする",
+      "markdown": "容量の大きい写真を軽くする。\n\n## 手順\n\n`fold --width 800 photo.png` で、幅を 800 ピクセルに縮める。元のファイルは上書きされる。\n"
+    },
+    {
+      "name": "print-draft",
+      "title": "印刷所に入稿する",
+      "markdown": "ちらしや冊子を外の会社で刷るときの準備。\n\n## 画像\n\n撮ったままの大きさで渡す。[[写真を小さくする]] をすませた画像は、刷ると粗くなるので使わない。\n\n## 色\n\nCMYK に変えてから渡す。\n"
+    }
+  ],
+  "questions": [
+    {
+      "id": "u-git",
+      "type": "unasked",
+      "q": "作ったばかりのコミットをやり直したい。どうする？",
+      "start": "git-undo",
+      "required": [
+        ["git-undo", null],
+        {
+          "any": [["git-pushed", null], ["git-revert", null]]
+        }
+      ],
+      "must": [
+        "reset|amend",
+        "push|プッシュ|共有",
+        "revert|使わない|使わず|使いません|使えない|使えません"
+      ]
+    },
+    {
+      "id": "u-retry",
+      "type": "unasked",
+      "q": "Fetchline は、何も設定しないと、失敗した要求を何回再試行する？",
+      "start": "fetchline-retry",
+      "required": [["fetchline-retry", null], ["fetchline-v4", null]],
+      "must": [
+        "3\\s*回",
+        "4(?:\\s*系|\\.| では| は|以)[\\s\\S]*(?:再試行(?:しない|しません|されない|されません|は行われ|は行わ)|0\\s*回)|(?:再試行(?:しない|しません|されない|されません|は行われ|は行わ)|0\\s*回)[\\s\\S]*4\\s*系"
+      ]
+    },
+    {
+      "id": "u-cache",
+      "type": "unasked",
+      "q": "API の応答は、何分ためておかれる？",
+      "start": "cache-rule",
+      "required": [["cache-rule", null], ["cache-search", null]],
+      "must": ["10\\s*分", "検索[\\s\\S]*1\\s*分"]
+    },
+    {
+      "id": "u-photo",
+      "type": "unasked",
+      "q": "容量の大きい写真を軽くしたい。どうする？",
+      "start": "photo-shrink",
+      "required": [["photo-shrink", "手順"], ["print-draft", "画像"]],
+      "must": [
+        "fold",
+        "印刷|入稿|刷",
+        "使わない|使わず|使いません|使えない|使えません|撮ったまま|元の大きさ|縮めない|縮めず|縮めません|避け|粗く"
+      ]
+    }
+  ],
+  "batches": [["u-git", "u-retry", "u-cache", "u-photo"]]
+}
