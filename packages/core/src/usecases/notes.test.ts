@@ -3952,9 +3952,9 @@ describe('版の履歴と復元', () => {
       const save = (version: number) =>
         updateNote(deps, viewer, id, version, { body: String(before.writes + 1) });
       // モデルの本文番号は書き換えの通し番号。復元では版に残った実際の本文を比べる。
-      const restore = () => {
+      const restore = (version: number) => {
         s.revisions.set(id, [revision(1, { title: row.title, body: String(revisions[0]) })]);
-        return restoreRevision(deps, viewer, id, 1);
+        return restoreRevision(deps, viewer, id, 1, version);
       };
       const nextCount = after.revisions.length;
       const closedRevision = (trigger: RevisionTrigger | null, number: number) =>
@@ -3976,7 +3976,7 @@ describe('版の履歴と復元', () => {
           expect((await publish(op.version)).kind).toBe('being_edited');
           expect(s.onlyPublication()).toEqual({ kind: 'being_edited' });
           if (count) {
-            expect((await restore()).kind).toBe('being_edited');
+            expect((await restore(op.version)).kind).toBe('being_edited');
             expect(s.decisions.map((d) => d.kind)).toEqual(['being_edited', 'being_edited']);
           }
           return;
@@ -4024,13 +4024,19 @@ describe('版の履歴と復元', () => {
           break;
         }
         case 'restore':
+          if (op.version !== note.version) {
+            expect(server(after)).toEqual(server(before));
+            expect((await restore(op.version)).kind).toBe('conflict');
+            expect(s.onlyDecision()).toEqual({ kind: 'conflict' });
+            return;
+          }
           if (revisions[0] === note.body) {
             expect(server(after)).toEqual(server(before));
-            expect((await restore()).kind).toBe('unchanged');
+            expect((await restore(op.version)).kind).toBe('unchanged');
             expect(s.onlyDecision()).toEqual({ kind: 'unchanged' });
             return;
           }
-          expect((await restore()).kind).toBe('restored');
+          expect((await restore(op.version)).kind).toBe('restored');
           break;
         case 'revert': {
           // モデルは版の書き手を保存しない。全版を同じトークンが書いた場合を具体化する。
@@ -4390,7 +4396,7 @@ describe('版の履歴と復元', () => {
           body: '戻す本文\n二行目',
         }),
       ]);
-      const result = await restoreRevision(deps, human, 'n-1', 1);
+      const result = await restoreRevision(deps, human, 'n-1', 1, 3);
       expect(result).toEqual({ kind: 'restored', draft: drafts.get('n-1') });
       const update = writtenUpdate(onlyDecision());
       expect(update).toEqual({
@@ -4440,7 +4446,7 @@ describe('版の履歴と復元', () => {
           latestRevision: { id: 'r-3', number: 3, body: '3 の本文', authorType: 'agent' },
         }),
       );
-      await restoreRevision(deps, human, 'n-1', 1);
+      await restoreRevision(deps, human, 'n-1', 1, 3);
       const update = writtenUpdate(onlyDecision());
       expect(update.history).toMatchObject({
         kind: 'standalone',
@@ -4468,7 +4474,7 @@ describe('版の履歴と復元', () => {
 
     it('トークン（AI）で戻すと、戻した版は AI の版で、使ったトークンを記録する', async () => {
       const { deps, onlyDecision } = withHistory();
-      await restoreRevision(deps, agent, 'n-1', 1);
+      await restoreRevision(deps, agent, 'n-1', 1, 3);
       expect(writtenUpdate(onlyDecision()).history).toMatchObject({
         revision: { authorType: 'agent', tokenId: 't-1', trigger: 'restore' },
       });
@@ -4484,7 +4490,7 @@ describe('版の履歴と復元', () => {
           session,
         }),
       );
-      expect(await restoreRevision(deps, human, 'n-1', 1)).toEqual({
+      expect(await restoreRevision(deps, human, 'n-1', 1, 3)).toEqual({
         kind: 'unchanged',
         draft: drafts.get('n-1'),
       });
@@ -4501,7 +4507,7 @@ describe('版の履歴と復元', () => {
       ]) {
         const { deps, lockedRows, onlyDecision } = withHistory();
         lockedRows.set('n-1', locked(row));
-        expect(await restoreRevision(deps, human, 'n-1', 1)).toMatchObject({ kind: 'restored' });
+        expect(await restoreRevision(deps, human, 'n-1', 1, 3)).toMatchObject({ kind: 'restored' });
         expect(writtenUpdate(onlyDecision())).toMatchObject({
           title: '1 の題',
           tags: [],
@@ -4514,7 +4520,7 @@ describe('版の履歴と復元', () => {
 
     it('ない版なら not_found で、何も書かない', async () => {
       const { deps, onlyDecision } = withHistory();
-      expect(await restoreRevision(deps, human, 'n-1', 9)).toEqual({ kind: 'not_found' });
+      expect(await restoreRevision(deps, human, 'n-1', 9, 3)).toEqual({ kind: 'not_found' });
       expect(onlyDecision()).toEqual({ kind: 'not_found' });
     });
 
@@ -4534,7 +4540,7 @@ describe('版の履歴と復元', () => {
         const { deps, lockedRows, onlyDecision } = withHistory();
         if (row === null) lockedRows.delete('n-1');
         else lockedRows.set('n-1', locked(row));
-        expect(await restoreRevision(deps, viewer, 'n-1', 1)).toEqual({ kind });
+        expect(await restoreRevision(deps, viewer, 'n-1', 1, 3)).toEqual({ kind });
         expect(onlyDecision()).toEqual({ kind });
       }
     });
@@ -4633,7 +4639,7 @@ describe('共同編集者が交代で書く', () => {
           kind: 'being_edited',
           current,
         });
-        expect(await restoreRevision(deps, viewer, 'n-1', 1)).toEqual({
+        expect(await restoreRevision(deps, viewer, 'n-1', 1, version)).toEqual({
           kind: 'being_edited',
           current,
         });

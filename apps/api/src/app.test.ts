@@ -458,7 +458,7 @@ describe('API', () => {
       );
     });
 
-    it('ノートの更新・下書きの一部の書き換え・公開・ゴミ箱への移動・完全削除と、本の更新・削除だけが If-Match を受け取り、必須と示す', async () => {
+    it('ノートの更新・下書きの一部の書き換え・公開・過去の版への復元・ゴミ箱への移動・完全削除と、本の更新・削除だけが If-Match を受け取り、必須と示す', async () => {
       const { operations, namesOf } = await readDocument();
       const names = [
         'DELETE /books/{id}',
@@ -468,6 +468,7 @@ describe('API', () => {
         'PATCH /notes/{id}',
         'PATCH /notes/{id}/draft/section',
         'POST /notes/{id}/publish',
+        'POST /notes/{id}/revisions/{number}/restore',
       ];
       const ifMatch = ({ parameters }: Operation) =>
         parameters?.find((p) => p.in === 'header' && p.name === 'if-match');

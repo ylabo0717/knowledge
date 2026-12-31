@@ -134,6 +134,8 @@ async function RevisionView({
         <div className="my-3">
           <ClientMessages names={['RestoreRevision']}>
             <RestoreButton
+              key={draft.version}
+              version={draft.version}
               id={id}
               number={number}
               state={

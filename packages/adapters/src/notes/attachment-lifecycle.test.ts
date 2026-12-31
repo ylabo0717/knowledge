@@ -214,7 +214,7 @@ async function checkHistory(history: Action[]) {
       }
       case '初版に戻す': {
         const original = m.revisions[0];
-        const result = await restoreRevision(deps, owner, id, 1);
+        const result = await restoreRevision(deps, owner, id, 1, m.version);
         if (!live || original === undefined) expect(result.kind).toBe('not_found');
         else if (original === m.draft) expect(result.kind).toBe('unchanged');
         else {

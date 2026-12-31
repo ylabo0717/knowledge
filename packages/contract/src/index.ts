@@ -4611,7 +4611,7 @@ export const contract = {
         inputStructure: 'detailed',
         summary: '過去の版に戻す',
         description:
-          'その版の題・タグ・絵文字・AI 生成の印・本文で下書きを書き換え、戻した内容を新しい版（trigger: restore）にして、下書きを返す。公開中の版は変えないので、ほかの人に見せるには POST /notes/{id}/publish を呼ぶ。編集中のセッションがあれば、戻す前の下書きを先に版（trigger: interrupted）にするので、上書きした内容も版の一覧に残る。そのため If-Match は要らない。バージョン番号は上がるので、古いバージョン番号での更新と公開は 409 になる。下書きの題・タグ・絵文字・AI 生成の印・本文がその版と同じなら、何もせずに 200 で下書きを返す。トークンで戻すと AI の版になる。持ち主と共同編集者だけで、ほかの人は読めれば 403、読めなければ 404。ほかの人が編集している間は、何も書かずに 409 NOTE_BEING_EDITED を返し、data.current にいまの下書きを添える。ない版とゴミ箱のノートは 404。本文は Content-Type: application/json の空の JSON（{}）を送る（本文のない POST はフォームの送信と区別できない）',
+          'その版の題・タグ・絵文字・AI 生成の印・本文で下書きを書き換え、戻した内容を新しい版（trigger: restore）にして、下書きを返す。公開中の版は変えないので、ほかの人に見せるには POST /notes/{id}/publish を呼ぶ。編集中のセッションがあれば、戻す前の下書きを先に版（trigger: interrupted）にするので、上書きした内容も版の一覧に残る。If-Match に確認した下書きの version を付ける。なければ 428、下書きが変わっていれば何も書かずに 409 CONFLICT で data.current にいまの下書きを返す。バージョン番号は上がるので、古いバージョン番号での更新と公開は 409 になる。下書きの題・タグ・絵文字・AI 生成の印・本文がその版と同じなら、何もせずに 200 で下書きを返す。トークンで戻すと AI の版になる。持ち主と共同編集者だけで、ほかの人は読めれば 403、読めなければ 404。ほかの人が編集している間は、何も書かずに 409 NOTE_BEING_EDITED を返し、data.current にいまの下書きを添える。ない版とゴミ箱のノートは 404。本文は Content-Type: application/json の空の JSON（{}）を送る（本文のない POST はフォームの送信と区別できない）',
         tags: ['revisions'],
       })
       .errors({
@@ -4619,10 +4619,13 @@ export const contract = {
         FORBIDDEN: errors.FORBIDDEN,
         NOT_FOUND: errors.NOT_FOUND,
         NOTE_BEING_EDITED: errors.NOTE_BEING_EDITED,
+        CONFLICT: errors.CONFLICT,
+        PRECONDITION_REQUIRED: errors.PRECONDITION_REQUIRED,
       })
       .input(
         z.object({
           params: z.object({ id: z.string(), number: revisionNumber }),
+          headers: z.object({ 'if-match': versionTag.optional() }),
           body: z.object({}),
         }),
       )

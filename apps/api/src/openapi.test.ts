@@ -482,6 +482,7 @@ describe('GET /openapi.json の文書どおりに送る', () => {
       'PATCH /notes/{id}/draft/section',
       'POST /notes/{id}/publish',
       'DELETE /trash/{id}',
+      'POST /notes/{id}/revisions/{number}/restore',
       'PATCH /books/{id}',
       'DELETE /books/{id}',
     ]);
@@ -595,6 +596,7 @@ describe('書き込み前の確認条件', () => {
     'PATCH /notes/{id}': ['if-match'],
     'PATCH /notes/{id}/draft/section': ['if-match'],
     'DELETE /notes/{id}': ['if-match'],
+    'POST /notes/{id}/revisions/{number}/restore': ['if-match'],
     'POST /notes/{id}/restore': ['trashGeneration'],
     'DELETE /trash/{id}': ['if-match'],
     'PUT /notes/{id}/bookmark/review': ['bookmarkedAt', 'revision'],
@@ -624,7 +626,6 @@ describe('書き込み前の確認条件', () => {
     確認後の変更が失われないか別途検査する操作: [
       'PUT /notes/{id}/co-editors/{handle}',
       'POST /notes/{id}/takeover',
-      'POST /notes/{id}/revisions/{number}/restore',
       'DELETE /comments/{id}',
       'PATCH /me',
       'PUT /me/avatar',

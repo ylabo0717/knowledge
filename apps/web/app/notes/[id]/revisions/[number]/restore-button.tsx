@@ -1,6 +1,6 @@
 'use client';
 
-import { safe } from '@orpc/client';
+import { isDefinedError, safe } from '@orpc/client';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
@@ -30,10 +30,12 @@ import { actions } from '../../../../styles';
 export function RestoreButton({
   id,
   number,
+  version,
   state,
 }: {
   id: string;
   number: number;
+  version: number;
   state: 'draft' | 'closed' | 'published';
 }) {
   const t = useTranslations('RestoreRevision');
@@ -50,9 +52,19 @@ export function RestoreButton({
       setError(t('unsaved'));
       return;
     }
-    const result = await safe(browserApi.revisions.restore({ params: { id, number }, body: {} }));
+    const result = await safe(
+      browserApi.revisions.restore({
+        params: { id, number },
+        headers: { 'if-match': `"${version}"` },
+        body: {},
+      }),
+    );
     if (result.error !== null) {
-      setError(errorMessage(result.error, t('failed')));
+      setError(
+        isDefinedError(result.error) && result.error.code === 'CONFLICT'
+          ? t('changed')
+          : errorMessage(result.error, t('failed')),
+      );
       return;
     }
     if (move.stands()) router.push(`/notes/${encodeURIComponent(id)}/edit`);
