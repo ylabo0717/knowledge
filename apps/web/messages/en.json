@@ -35,6 +35,7 @@
     "INVALID_PARENT": "Couldn't find the comment you're replying to. You can only reply to comments on the same note that haven't been deleted (you can't reply to a reply).",
     "EVENT_NOT_FOUND": "Event not found",
     "WEBHOOK_NOT_FOUND": "Webhook not found",
+    "NOTHING_TO_RETRY": "There's nothing to retry. It has already finished, or it will be retried automatically.",
     "FORBIDDEN": "You don't have permission to do this",
     "CONFLICT": "This was updated on another screen. Check the latest content.",
     "NOTE_BEING_EDITED": "Someone else is editing this note. Wait until they finish, or take over editing, and then try again.",
@@ -2505,6 +2506,25 @@
         "usageRecords": {
           "get": "Share the usage record settings",
           "update": "Change the usage record settings"
+        },
+        "attachments": {
+          "usage": "Share attachment usage"
+        },
+        "deliveries": {
+          "get": "Share the delivery status",
+          "retry": "Retry an event delivery"
+        },
+        "semanticIndex": {
+          "get": "Share the semantic search index status",
+          "retry": "Retry a semantic search embedding"
+        },
+        "version": "Share the knowledge version",
+        "webhooks": {
+          "create": "Add a webhook",
+          "delete": "Delete a webhook",
+          "list": "Share the webhook list",
+          "retry": "Resend a webhook",
+          "rotateSecret": "Rotate a webhook signing secret"
         }
       }
     },
@@ -2586,6 +2606,25 @@
         "usageRecords": {
           "get": "Shares whether search words are recorded, and how long records are kept, with the requester.",
           "update": "Records you choose not to keep are deleted within about an hour and can't be restored. The change is recorded in the audit log."
+        },
+        "attachments": {
+          "usage": "Shares the number and total size of attachments, overall and for each uploader, with the requester. File contents aren't shared."
+        },
+        "deliveries": {
+          "get": "Shares the numbers of undelivered and quarantined events, and the type, target ID, and failure reason of each failed event, with the requester. Note titles and content aren't shared.",
+          "retry": "The failed event is applied to search, the home page, and notifications again."
+        },
+        "semanticIndex": {
+          "get": "Shares the numbers of pending and quarantined notes, and the ID and failure reason of each failed note, with the requester. Note titles and content aren't shared.",
+          "retry": "The text of the note is sent to the configured inference server again so that semantic search can find it."
+        },
+        "version": "Shares the version of knowledge that is running with the requester.",
+        "webhooks": {
+          "create": "This URL will be notified when notes change (note content isn't sent). The signing secret is shown only on this page and isn't shared with the requester. The change is recorded in the audit log.",
+          "delete": "This URL will no longer be notified of changes. You can't undo this. If you add the same URL again, its signing secret will be different. The change is recorded in the audit log.",
+          "list": "Shares the webhook URLs, when each was last delivered, and failure reasons with the requester. URLs are shared in full, including any keys in them. Signing secrets aren't shared.",
+          "retry": "This URL is notified of changes without waiting for the next attempt.",
+          "rotateSecret": "Webhooks sent to this URL will be signed with a new secret. The previous secret keeps working for a while, but you need to update the receiving system before it expires. The new secret is shown only on this page and isn't shared with the requester. The change is recorded in the audit log."
         }
       }
     },
@@ -2673,6 +2712,25 @@
         "usageRecords": {
           "get": "Share settings",
           "update": "Change"
+        },
+        "attachments": {
+          "usage": "Share usage"
+        },
+        "deliveries": {
+          "get": "Share status",
+          "retry": "Retry"
+        },
+        "semanticIndex": {
+          "get": "Share status",
+          "retry": "Retry"
+        },
+        "version": "Share version",
+        "webhooks": {
+          "create": "Add",
+          "delete": "Delete",
+          "list": "Share list",
+          "retry": "Resend",
+          "rotateSecret": "Rotate"
         }
       }
     },
@@ -2720,7 +2778,13 @@
       "noteOwner": "Owner",
       "userState": "Account status",
       "mailTo": "To",
-      "server": "Server"
+      "server": "Server",
+      "event": "Event",
+      "comment": "Comment",
+      "attachment": "Attachment",
+      "webhook": "Webhook URL",
+      "webhookAdded": "Added",
+      "lastDelivered": "Last delivered"
     },
     "current": "Currently {value}",
     "none": "None",
@@ -2735,7 +2799,12 @@
     "failed": "We couldn't confirm whether this went through. Check your connection, then reload this page.",
     "cancelFailed": "Couldn't cancel. Check your connection and try again.",
     "unsaved": "You weren't logged out because you have unsaved changes or attachments",
-    "secret": "The token's value is shown only this once. Copy it and set it in the AI agent or script that will use it.",
+    "secret": {
+      "token": "The token's value is shown only this once. Copy it and set it in the AI agent or script that will use it.",
+      "webhook": "You'll see the signing secret only once. Copy it and add it to the system that receives the webhook.",
+      "rotated": "You'll see the new signing secret only once. Copy it and add it to the system that receives the webhook by {until}. The previous secret also works until then.",
+      "rotatedNow": "You'll see the new signing secret only once. The previous secret no longer works, so copy this one and add it to the system that receives the webhook right away."
+    },
     "state": {
       "running": "Working on it. Reload this page in a little while.",
       "succeeded": "Done. Go back to the requester to continue.",
@@ -2744,7 +2813,14 @@
       "expired": "This request can't be carried out because it expired or the requester's token no longer works. Ask again if you still need it.",
       "unknown": "We couldn't confirm whether this went through. Check the affected page to see if it changed."
     },
-    "lost": "The new token's value can't be shown anymore. If you didn't save it, revoke the token and create a new one.",
+    "lost": {
+      "token": "The new token's value can't be shown anymore. If you didn't save it, revoke the token and create a new one.",
+      "webhook": "The signing secret can't be shown anymore. If you didn't save it, select “Rotate secret” under “Webhooks” in the admin pages to get a new one."
+    },
+    "unsettled": {
+      "token": "If the token was created, its value can't be shown, so revoke it and create a new one.",
+      "webhook": "If this webhook appears under “Webhooks” in the admin pages, select “Rotate secret” to get a new signing secret."
+    },
     "exportMode": {
       "all": "All notes",
       "selected": "Selected notes only"
@@ -2760,7 +2836,20 @@
       "clientSecret": "Client secret",
       "saved": "Leave it empty to use the saved one."
     },
-    "checkFailed": "We found a problem. The details were shared with the requester."
+    "checkFailed": "We found a problem. The details were shared with the requester.",
+    "accepted": {
+      "admin": {
+        "deliveries": {
+          "retry": "The retry was accepted. Check “Delivery status” in the admin pages in a few seconds to see if it worked."
+        },
+        "semanticIndex": {
+          "retry": "The retry was accepted. Check “Delivery status” in the admin pages in about a minute to see if it worked."
+        },
+        "webhooks": {
+          "retry": "The resend was accepted. Check “Webhooks” in the admin pages in about 15 seconds to see if it was delivered."
+        }
+      }
+    }
   },
   "RevokeToken": {
     "failed": "Couldn't revoke the token. Try again.",

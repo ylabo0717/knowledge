@@ -138,9 +138,23 @@ it.each(['succeeded', 'unknown'] as const)(
   '発行した値を受け取れなかったとき（%s）は、失効させて発行し直すよう伝える',
   async (state) => {
     await render({ ...pending, state }, null);
-    expect(status()).toContain('このトークンを失効させて発行し直してください');
+    expect(status()).toContain('失効させて発行し直してください');
+    // 実行できたか分からなければ、発行された前提では書かない
+    expect(status()?.includes('発行されていた場合は')).toBe(state === 'unknown');
     await render({ ...pending, state, operation: 'me.tokens.list' }, null);
     expect(status()).not.toContain('発行し直して');
+  },
+);
+
+it.each(['admin.webhooks.create', 'admin.webhooks.rotateSecret'] as const)(
+  '%s が実行できたか分からなければ、送り先がある前提では書かない',
+  async (operation) => {
+    const error = { code: 'INTERNAL_SERVER_ERROR', message: '' };
+    for (const result of [{ state: 'unknown' as const }, { state: 'failed' as const, error }]) {
+      await render({ ...pending, operation, ...result }, null);
+      expect(status()).toContain('「Webhook」にこの送り先があれば、「署名の値を交換」を押して');
+      expect(status()).not.toContain('もう表示できません');
+    }
   },
 );
 
@@ -201,6 +215,49 @@ it('いま実行できない依頼は、わけを出し、キャンセルだけ�
   expect(button('発行する')).toBeUndefined();
   expect(button('キャンセル')).toBeDefined();
 });
+
+it.each([
+  ['admin.webhooks.create', '追加する', {}, '受け取るシステムに設定してください。'],
+  [
+    'admin.webhooks.rotateSecret',
+    '交換する',
+    { previousUntil: '2027-01-01T00:00:00Z' },
+    '2027/01/01 9:00 JST までに',
+  ],
+  ['admin.webhooks.rotateSecret', '交換する', { previousUntil: null }, '前の値は使えないため'],
+] as const)(
+  '%s で発行した値と、設定のしかたを出し、読み直したあとは受け取り直し方を伝える',
+  async (operation, name, result, text) => {
+    const request: OperationRequest = { ...pending, operation, input: {} };
+    const done = { ...request, state: 'succeeded' as const, result };
+    await render(request);
+    operationRequests.approve.mockResolvedValue({ request: done, secret: 'whsec_new' });
+    await press(name);
+    expect(status()).toContain(text);
+    expect(status()).toContain('whsec_new');
+    expect(status()).not.toContain('トークン');
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render(done, null);
+    expect(status()).toContain('「署名の値を交換」を押して');
+  },
+);
+
+it.each([
+  ['admin.deliveries.retry', '「配信の状態」で'],
+  ['admin.semanticIndex.retry', '「配信の状態」で'],
+  ['admin.webhooks.retry', '「Webhook」で'],
+] as const)(
+  '%s は、受け付けただけで、成功したかは管理画面で確かめるよう伝える',
+  async (operation, text) => {
+    const request: OperationRequest = { ...pending, operation, input: {} };
+    await render({ ...request, state: 'succeeded' }, null);
+    expect(status()).toContain('受け付けました');
+    expect(status()).toContain(text);
+    await render({ ...request, state: 'cancelled' }, null);
+    expect(status()).not.toContain('受け付けました');
+  },
+);
 
 it.each([
   ['競合', 'CONFLICT', '実行できませんでした。'],

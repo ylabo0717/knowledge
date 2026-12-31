@@ -6,12 +6,14 @@ import type {
   ApiToken,
   AuditLog,
   DiffLine,
+  FailedDelivery,
   MailTemplate,
   NotificationMails,
   OperationRequest,
   OperationRequestReview,
 } from './api';
 import type { PublishTarget } from './autosave';
+import { eventTypeText } from './event-type-text';
 import { localeNames } from './locale';
 import { securityLabels } from './mail-security';
 import { paraphrasesText } from './search-paraphrases';
@@ -27,6 +29,7 @@ const DANGEROUS: ReadonlySet<Operation> = new Set<Operation>([
   'admin.users.disable',
   'admin.users.reject',
   'admin.users.revokeAccess',
+  'admin.webhooks.delete',
   'me.avatar.delete',
   'me.tokens.revert',
   'me.tokens.revoke',
@@ -57,6 +60,7 @@ const HIDDEN_INPUT: ReadonlySet<string> = new Set([
   'baseIntroduction.interests',
   'me.exportZip:version',
   'cursor',
+  'admin.webhooks.create:url',
   'admin.users.transferNotes:to',
   'admin.users.transferNotes:expected.count',
   'admin.users.transferNotes:expected.changed',
@@ -78,7 +82,8 @@ const HIDDEN_INPUT: ReadonlySet<string> = new Set([
 ]);
 
 /** 隠した項目のうち、対象を見分けられるもの。終わったあとや対象を読めないときに、この名前で出す */
-const TARGETS: Readonly<Record<string, 'id' | 'reader' | 'newOwner'>> = {
+const TARGETS: Readonly<Record<string, 'id' | 'reader' | 'newOwner' | 'webhook'>> = {
+  'admin.webhooks.create:url': 'webhook',
   id: 'id',
   'params.id': 'id',
   tokenId: 'id',
@@ -86,6 +91,38 @@ const TARGETS: Readonly<Record<string, 'id' | 'reader' | 'newOwner'>> = {
   'notes.addReader:handle': 'reader',
   'admin.users.transferNotes:to': 'newOwner',
 };
+
+/** 対象の値のうち、名前ではなく種類や状態を表すものの見せ方 */
+const TARGET_VALUES: Partial<
+  Record<
+    OperationRequestReview['target'][number]['field'] | 'id',
+    (value: never, words: RequestWords) => string
+  >
+> = {
+  userState: (state: 'active' | 'disabled' | 'pending', { t }) => t(`userState.${state}`),
+  event: (type: FailedDelivery['type'], { deliveries }) => eventTypeText(type, deliveries),
+  webhook: urlText,
+  server: urlText,
+  webhookAdded: dateTime,
+  lastDelivered: dateTime,
+};
+
+/**
+ * つなぐ先の URL。「\」・制御文字・似た形の文字などで、見た目と違うホストを指せるので、いつも実際につなぐ形で見せる。
+ * 送られたままの形で見せるのは、末尾の「/」がないだけのときに限る。前後の空白は、契約と同じく先に除く
+ */
+function urlText(sent: string): string {
+  const value = sent.trim();
+  if (!URL.canParse(value)) return value;
+  const { protocol, href } = new URL(value);
+  // メールサーバーは「ホスト:ポート」で、URL ではない
+  if (!/^https?:$/.test(protocol)) return value;
+  return href === `${value}/` ? value : href;
+}
+
+function dateTime(at: string, { formatDateTime }: RequestWords): string {
+  return formatDateTime(at);
+}
 
 /** 変える人が見ていた設定（base）。いまの値は API が読んで見せるので、出さない */
 const isBase = (path: string) => path.startsWith('base.');
@@ -99,6 +136,7 @@ export interface RequestWords {
   role: Words<'UserRole'>;
   users: Words<'Admin'>;
   audit: Words<'AuditLogs'>;
+  deliveries: Words<'Deliveries'>;
   /** 管理画面の設定の、それぞれの画面の言葉 */
   settings: {
     general: Words<'GlobalSettingsForm'>;
@@ -183,7 +221,7 @@ const SETTINGS: Record<string, Field> = {
     },
   }),
   ...fieldsAt(['admin.ssoSettings.update:', 'admin.ssoSettings.check:settings.'], {
-    issuer: { label: ({ settings }) => settings.sso('issuer') },
+    issuer: { label: ({ settings }) => settings.sso('issuer'), value: urlText },
     clientId: { label: ({ settings }) => settings.sso('clientId') },
     trustEmail: {
       label: ({ settings }) => settings.sso('trustEmail'),
@@ -216,7 +254,7 @@ const SETTINGS: Record<string, Field> = {
   ...fieldsAt(
     ['admin.semanticSearchSettings.update:', 'admin.semanticSearchSettings.check:settings.'],
     {
-      url: { label: ({ settings }) => settings.semantic('url') },
+      url: { label: ({ settings }) => settings.semantic('url'), value: urlText },
       model: { label: ({ settings }) => settings.semantic('model') },
       revision: { label: ({ settings }) => settings.semantic('revision') },
       minSimilarity: { label: ({ settings }) => settings.semantic('minSimilarity') },
@@ -367,11 +405,9 @@ export function requestRows(
   const rows: RequestRow[] = target.map(({ field, value, detail, image, page }) => ({
     label: t(`target.${field}`),
     value:
-      field === 'userState'
-        ? t(`userState.${value as 'active' | 'disabled' | 'pending'}`)
-        : value === null
-          ? t('none')
-          : words.displayTitle(value),
+      value === null
+        ? t('none')
+        : (TARGET_VALUES[field]?.(value as never, words) ?? words.displayTitle(value)),
     detail,
     image,
     href: page,
@@ -381,7 +417,10 @@ export function requestRows(
   for (const [path, value] of target.length === 0 ? values : []) {
     const key = keyIn((one) => Object.hasOwn(TARGETS, one), operation, path);
     const field = key && TARGETS[key];
-    if (field) rows.push({ label: t(`target.${field}`), value: String(value) });
+    if (field) {
+      const shown = TARGET_VALUES[field]?.(value as never, words) ?? String(value);
+      rows.push({ label: t(`target.${field}`), value: shown });
+    }
   }
   // 入力になければ、その項目は空になる
   for (const path of now.keys()) if (!values.has(path)) values.set(path, '');
@@ -400,8 +439,11 @@ export function requestRows(
       continue;
     }
     const before = now.get(path);
-    const shown = shownValue(key, value, words);
-    const was = before === undefined ? undefined : shownValue(key, before, words);
+    let shown = shownValue(key, value, words);
+    let was = before === undefined ? undefined : shownValue(key, before, words);
+    // つなぐ先が同じでも、URL の書き方が変われば別の設定になる（SSO の発行者は文字のまま比べる）。違いが見えるよう、書いたまま並べる
+    const isUrl = FIELDS[key ?? '']?.value === urlText;
+    if (isUrl && was === shown && value !== before) [shown, was] = [String(value), String(before)];
     rows.push({
       label,
       value: shown,

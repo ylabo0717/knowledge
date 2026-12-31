@@ -11,13 +11,11 @@ import { documented } from './openapi.js';
 
 /**
  * API の操作と MCP のツールの対応表。API でできることを MCP からもできるようにするため、
- * どの操作にも、呼ぶツールか、本人への依頼か、ない理由（作るまでの間は担当の issue）を必ず決める。操作かツールを足すと、ここに書くまでテストが落ちる
+ * どの操作にも、呼ぶツールか、本人への依頼か、ない理由を必ず決める。操作かツールを足すと、ここに書くまでテストが落ちる
  */
 type Coverage =
   /** 1 つの操作を、使い方ごとにいくつかのツールに分けたもの */
   | ToolCoverage[]
-  /** 作るまでの間だけ。担当の issue */
-  | { todo: `#${number}` }
   /** トークンではできないので、request_operation で本人に依頼する。実行の試験は operation-requests.test.ts */
   | { requestable: true }
   /** MCP に載せない。理由 */
@@ -64,7 +62,6 @@ const LOGIN_ON_SCREEN = {
 };
 const HUMAN_ACTIVITY = { excluded: '人が画面を見た記録。AI が呼ぶと、見ていない人の閲覧になる' };
 const requestable = { requestable: true } as const;
-const admin = { todo: '#233' } as const;
 
 const coverage: Record<string, Coverage> = {
   announcement: requestable,
@@ -127,17 +124,17 @@ const coverage: Record<string, Coverage> = {
   'admin.mailTemplates.list': requestable,
   'admin.mailTemplates.update': requestable,
   'admin.mailTemplates.preview': requestable,
-  'admin.attachments.usage': admin,
-  'admin.version': admin,
-  'admin.deliveries.get': admin,
-  'admin.deliveries.retry': admin,
-  'admin.semanticIndex.get': admin,
-  'admin.semanticIndex.retry': admin,
-  'admin.webhooks.list': admin,
-  'admin.webhooks.create': admin,
-  'admin.webhooks.delete': admin,
-  'admin.webhooks.retry': admin,
-  'admin.webhooks.rotateSecret': admin,
+  'admin.attachments.usage': requestable,
+  'admin.version': requestable,
+  'admin.deliveries.get': requestable,
+  'admin.deliveries.retry': requestable,
+  'admin.semanticIndex.get': requestable,
+  'admin.semanticIndex.retry': requestable,
+  'admin.webhooks.list': requestable,
+  'admin.webhooks.create': requestable,
+  'admin.webhooks.delete': requestable,
+  'admin.webhooks.retry': requestable,
+  'admin.webhooks.rotateSecret': requestable,
   'admin.auditLogs': requestable,
   health: { excluded: '監視が使う。MCP につながれば、動いていると分かる' },
   readiness: { excluded: '監視が使う。MCP につながれば、動いていると分かる' },

@@ -6,6 +6,7 @@ import { ClientMessages } from '../../../i18n/client-messages';
 import type { Words } from '../../../i18n/words';
 import type { FailedDelivery, SemanticIndex } from '../../../lib/api';
 import { sectionForAdminPage, serverApi } from '../../../lib/api-server';
+import { eventTypeText } from '../../../lib/event-type-text';
 import { getNoteWords } from '../../../lib/get-note-words';
 import type { NoteWords } from '../../../lib/note-display';
 import { headingTitle } from '../../../lib/page-title';
@@ -90,7 +91,7 @@ async function Deliveries() {
           {failed.map(({ id, type, target, ...failure }) => (
             <tr key={id}>
               <th scope="row" className={rowHeader}>
-                {t(`type.${EVENT_TYPES[type]}`)}
+                {eventTypeText(type, t)}
               </th>
               <td className={dataCell}>
                 {/* ID が長いので折り返し、右端の「操作」を隠さない */}
@@ -103,7 +104,7 @@ async function Deliveries() {
                 retry={{ kind: 'event', id }}
                 headingId="events"
                 label={t('events.delivery', {
-                  type: t(`type.${EVENT_TYPES[type]}`),
+                  type: eventTypeText(type, t),
                   id: target.id,
                 })}
               />
@@ -175,25 +176,6 @@ function unfinishedReason(
       });
   }
 }
-
-/** イベントの種類の、文言（Deliveries の type）での名前。文言の名前に「.」は使えない */
-const EVENT_TYPES = {
-  'note.revision_created': 'revisionCreated',
-  'note.published': 'published',
-  'note.visibility_changed': 'visibilityChanged',
-  'note.status_changed': 'statusChanged',
-  'note.first_shared': 'firstShared',
-  'note.owner_changed': 'ownerChanged',
-  'note.trashed': 'trashed',
-  'note.restored': 'restored',
-  'note.purged': 'purged',
-  'note.liked': 'liked',
-  'comment.posted': 'commentPosted',
-  'comment.edited': 'commentEdited',
-  'comment.liked': 'commentLiked',
-  'attachment.content_read': 'contentRead',
-  'attachment.deleted': 'attachmentDeleted',
-} as const satisfies Record<FailedDelivery['type'], string>;
 
 const oldest = (at: string | null, t: Words<'Deliveries'>, { formatDateTime }: NoteWords) =>
   at === null ? t('none') : formatDateTime(at);

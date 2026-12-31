@@ -18,6 +18,7 @@ const words: RequestWords = {
   role: wordsIn('UserRole'),
   users: wordsIn('Admin'),
   audit: wordsIn('AuditLogs'),
+  deliveries: wordsIn('Deliveries'),
   settings: {
     general: wordsIn('GlobalSettingsForm'),
     guide: wordsIn('SiteGuideForm'),
@@ -141,6 +142,15 @@ describe('依頼の内容の見せ方', () => {
       'ユーザーの状態: 無効',
       'ユーザーの状態: 承認待ち',
     ]);
+    const event = { field: 'event' as const, value: 'note.published', detail: null };
+    expect(rows('admin.deliveries.retry', { id: 'e-1' }, [event])).toEqual(['イベント: 公開']);
+    expect(rows('admin.webhooks.create', { url: 'https://hooks.example.com/' })).toEqual([
+      '送り先の URL: https://hooks.example.com/',
+    ]);
+    // 登録する形にそろえる。見た目と違うホストに送る書き方がある
+    expect(rows('admin.webhooks.create', { url: 'https://evil.example\\.example.com/k' })).toEqual([
+      '送り先の URL: https://evil.example/.example.com/k',
+    ]);
     // 終わったあとは API が対象を読まないので、依頼の入力で誰のことかを示す
     expect(rows('admin.users.transferNotes', { id: 'u-1', to: 'carol' })).toEqual([
       '対象の ID: u-1',
@@ -235,6 +245,16 @@ describe('依頼の内容の見せ方', () => {
       { label: '差出人のメールアドレス', value: 'a@example.com', detail: '変更なし' },
       { label: '差出人の名前', value: 'なし', detail: '変更なし' },
     ]);
+    // 終了日時は、時差の書き方だけが違っても同じ
+    const expiresAt = (offset: string) => ({ expiresAt: `2027-01-01T${offset}` });
+    expect(
+      requestRows(
+        'admin.announcement.update',
+        { ...none, current: expiresAt('00:00:00.000Z') },
+        expiresAt('09:00:00+09:00'),
+        words,
+      ),
+    ).toMatchObject([{ detail: '変更なし' }]);
     const lines = [
       { op: 'delete' as const, text: '前' },
       { op: 'insert' as const, text: '後' },
@@ -245,6 +265,63 @@ describe('依頼の内容の見せ方', () => {
       { label: '日本語の案内', value: '後', lines },
       { label: '英語の案内', value: '変更なし' },
     ]);
+  });
+
+  it('つなぐ先の URL は、実際につなぐ形で見せる', () => {
+    const issuer = (value: string) =>
+      requestRows('admin.ssoSettings.update', none, { issuer: value }, words)[0]?.value;
+    expect(issuer('https://idp.example.com')).toBe('https://idp.example.com');
+    expect(issuer('https://idp.example.com/realms/A')).toBe('https://idp.example.com/realms/A');
+    expect(issuer('https://idp.ex\u0430mple.com')).toBe('https://idp.xn--exmple-4nf.com/');
+    for (const sent of [
+      'https://evil.example\\.idp',
+      'https://evil.example:443\\.idp',
+      'https://evil.example:\\.idp',
+      'https://evil.\texample\\.idp',
+      'ht\ttps://evil.example\\.idp',
+      '\u0001https://evil.example\\.idp',
+      '\ufeffhttps://evil.example\\.idp',
+    ]) {
+      expect(issuer(sent)).toBe('https://evil.example/.idp');
+    }
+    const server = (value: string | null) =>
+      requestRows(
+        'admin.ssoSettings.check',
+        { ...none, target: [{ field: 'server', value, detail: null }] },
+        {},
+        words,
+      )[0]?.value;
+    expect(server('https://evil.example\\.idp')).toBe('https://evil.example/.idp');
+    expect(server('mail.example.com:587')).toBe('mail.example.com:587');
+    expect(server(null)).toBe('なし');
+    const lastDelivered = {
+      field: 'lastDelivered' as const,
+      value: '2027-01-01T00:00:00Z',
+      detail: null,
+    };
+    expect(
+      requestRows('admin.webhooks.delete', { ...none, target: [lastDelivered] }, {}, words),
+    ).toMatchObject([{ label: '最後に届いた日時', value: '2027/01/01 9:00 JST' }]);
+    expect(
+      requestRows('admin.semanticSearchSettings.update', none, { url: 'http://a\\.tei' }, words),
+    ).toMatchObject([{ value: 'http://a/.tei' }]);
+  });
+
+  it('つなぐ先が同じでも、URL の書き方が変わるなら、変更なしとは言わずに両方を見せる', () => {
+    const row = (now: string, next: string) =>
+      requestRows(
+        'admin.ssoSettings.update',
+        { ...none, current: { issuer: now } },
+        { issuer: next },
+        words,
+      )[0];
+    expect(row('https://idp.example.com/', 'https://IDP.example.com:443/')).toMatchObject({
+      value: 'https://IDP.example.com:443/',
+      detail: '現在: https://idp.example.com/',
+    });
+    expect(row('https://idp.example.com/a', 'https://idp.example.com/a')).toMatchObject({
+      detail: '変更なし',
+    });
   });
 
   it('検索の言い換えの組、上限なし、期限なし、なくなるお知らせの終了日時を見分けられる', () => {
