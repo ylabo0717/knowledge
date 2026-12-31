@@ -2190,3 +2190,78 @@ describe('管理（/admin）', () => {
     }
   });
 });
+describe('管理画面を開いた後に別の管理者が操作した場合', () => {
+  it.each(['disable', 'enable', 'revoke-access'] as const)(
+    '別の管理者が権限を外したら、前の画面からの %s と権限変更は反映しない',
+    async (action) => {
+      const s = setup();
+      const first = await s.session('first', 'admin');
+      const next = await s.session('next', 'admin');
+      const target = await s.session('target');
+      expect((await s.request('/admin/users', first.cookie)).status).toBe(200);
+      if (action === 'enable') {
+        expect((await s.userAction('disable', target.id, next.cookie)).status).toBe(200);
+      }
+      const change = await s.request(`/admin/users/${first.id}`, next.cookie, { role: 'member' });
+      expect(change.status).toBe(200);
+      expect((await s.userAction(action, target.id, first.cookie)).status).toBe(403);
+      const promote = await s.request(`/admin/users/${target.id}`, first.cookie, { role: 'admin' });
+      expect(promote.status).toBe(403);
+      expect(await s.users.findById(target.id)).toMatchObject({
+        role: 'member',
+        disabled: action === 'enable',
+      });
+      expect((await s.request('/me', target.cookie)).status).toBe(action === 'enable' ? 401 : 200);
+      expect((await s.userAction(action, target.id, next.cookie)).status).toBe(200);
+      expect(await s.users.findById(target.id)).toMatchObject({ disabled: action === 'disable' });
+      expect((await s.request('/me', target.cookie)).status).toBe(401);
+    },
+  );
+
+  it.each(['disable', 'revoke-access'] as const)(
+    '別の管理者が %s すると、一覧を開いた後に作ったセッションも止まる',
+    async (action) => {
+      const s = setup();
+      const admin = await s.session('admin', 'admin');
+      const target = await s.session('target');
+      expect((await s.request('/admin/users', admin.cookie)).status).toBe(200);
+      const secret = await s.sessions.create({
+        userId: target.id,
+        expiresAt: new Date(now.getTime() + 86_400_000),
+      });
+      const later = `${SESSION_COOKIE}=${secret}`;
+      expect((await s.request('/me', later)).status).toBe(200);
+      expect((await s.userAction(action, target.id, admin.cookie)).status).toBe(200);
+      for (const cookie of [target.cookie, later])
+        expect((await s.request('/me', cookie)).status).toBe(401);
+      expect(await s.users.findById(target.id)).toMatchObject({ disabled: action === 'disable' });
+    },
+  );
+
+  it('同じ時刻に二人が署名の値を交換しても移行期間を保ち、削除後の交換では送り先を復活させない', async () => {
+    const s = setup();
+    const a = await s.session('first', 'admin');
+    const b = await s.session('second', 'admin');
+    const created = await (
+      await s.webhookRequest('POST', '', a.cookie, { url: 'https://search.example.com/hooks' })
+    ).json();
+    const path = `/${created.webhook.id}`;
+    const rotate = (cookie: string) => s.webhookRequest('POST', `${path}/rotate-secret`, cookie);
+    const first = await (await rotate(a.cookie)).json();
+    const second = await (await rotate(b.cookie)).json();
+    expect(first.previousUntil).toEqual(expect.any(String));
+    expect(second.previousUntil).toBe(first.previousUntil);
+    expect(new Set([created.secret, first.secret, second.secret]).size).toBe(3);
+    const due = async (at: Date) => (await s.webhooks.listDue(0, at)).flatMap((row) => row.secrets);
+    const end = new Date(first.previousUntil);
+    expect(await due(new Date(end.getTime() - 1))).toEqual([
+      second.secret,
+      first.secret,
+      created.secret,
+    ]);
+    expect(await due(end)).toEqual([second.secret]);
+    expect((await s.webhookRequest('DELETE', path, b.cookie)).status).toBe(204);
+    expect((await rotate(a.cookie)).status).toBe(404);
+    expect(await s.webhooks.list()).toEqual([]);
+  });
+});
