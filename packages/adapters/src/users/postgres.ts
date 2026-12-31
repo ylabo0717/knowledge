@@ -473,6 +473,7 @@ export class PostgresUserRepository implements UserRepository {
   async updateProfile(id: string, changes: UserProfileChanges): Promise<User | null> {
     const mails = changes.notificationMails;
     const intro = changes.introduction;
+    const base = changes.baseIntroduction;
     const [row] = await this.db
       .update(users)
       .set({
@@ -507,7 +508,17 @@ export class PostgresUserRepository implements UserRepository {
               : sql`case when ${users.interests} = ${sql.param(intro.interests, users.interests)} then ${users.interestsUpdatedAt} else ${sql.param(intro.savedAt, users.interestsUpdatedAt)} end`,
         }),
       })
-      .where(eq(users.id, id))
+      .where(
+        and(
+          eq(users.id, id),
+          changes.baseDisplayName === undefined
+            ? undefined
+            : eq(users.displayName, changes.baseDisplayName),
+          base && eq(users.affiliation, base.affiliation),
+          base && eq(users.bio, base.bio),
+          base && eq(users.interests, base.interests),
+        ),
+      )
       .returning(columns);
     return row ? toUser(row) : null;
   }

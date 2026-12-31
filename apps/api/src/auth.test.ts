@@ -812,11 +812,46 @@ describe('自分の設定の変更（PATCH /api/v1/me）', () => {
     expect(await me.json()).toMatchObject({ siteGuideSeen: true });
   });
 
+  it('確認後に所属を変えたら古い自己紹介と名前をまとめて拒否し、確認し直せば保存できる', async () => {
+    const { app, loggedIn } = setup();
+    const cookie = await loggedIn();
+    const save = (body: object) => app.request('/api/v1/me', patch({ cookie }, body));
+    const empty = { affiliation: '', bio: '', interests: [] };
+    const first = { ...empty, affiliation: '開発部' };
+    const next = { ...first, bio: '検索担当' };
+    expect((await save({ displayName: '名前' })).status).toBe(400);
+    expect((await save({ introduction: first })).status).toBe(400);
+    expect((await save({ baseDisplayName: 'alice' })).status).toBe(400);
+    expect((await save({ baseIntroduction: empty, introduction: first })).status).toBe(200);
+    const name = { displayName: '新しい名前', baseDisplayName: 'alice' };
+    expect(
+      (
+        await save({
+          ...name,
+          baseIntroduction: empty,
+          introduction: { ...empty, bio: '検索担当' },
+        })
+      ).status,
+    ).toBe(409);
+    expect(await (await app.request('/api/v1/me', { headers: { cookie } })).json()).toMatchObject({
+      displayName: 'alice',
+      introduction: first,
+    });
+    expect((await save({ ...name, baseIntroduction: first, introduction: next })).status).toBe(200);
+    expect((await save({ ...name, displayName: '古い操作' })).status).toBe(409);
+    expect(await (await app.request('/api/v1/me', { headers: { cookie } })).json()).toMatchObject({
+      displayName: '新しい名前',
+      introduction: next,
+    });
+  });
   it('表示名を変えると前後の空白を除いて保存し、表示名を決めたことになる。表示方式はそのまま', async () => {
     const { app, loggedIn } = setup();
     const cookie = await loggedIn();
     await app.request('/api/v1/me', patch({ cookie }, { editorMode: 'source' }));
-    const res = await app.request('/api/v1/me', patch({ cookie }, { displayName: '  山田 太郎 ' }));
+    const res = await app.request(
+      '/api/v1/me',
+      patch({ cookie }, { baseDisplayName: 'alice', displayName: '  山田 太郎 ' }),
+    );
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({
       handle: 'alice',
@@ -831,8 +866,13 @@ describe('自分の設定の変更（PATCH /api/v1/me）', () => {
   it('タブ・改行・行の区切り・制御文字は 1 つの空白にまとめて保存する', async () => {
     const { app, loggedIn } = setup();
     const cookie = await loggedIn();
+    let baseDisplayName = 'alice';
     for (const displayName of ['山田\t太郎', '山田\n\n太郎', '山田\u2028太郎', '山田\u0000 太郎']) {
-      const res = await app.request('/api/v1/me', patch({ cookie }, { displayName }));
+      const res = await app.request(
+        '/api/v1/me',
+        patch({ cookie }, { baseDisplayName, displayName }),
+      );
+      baseDisplayName = '山田 太郎';
       expect(await res.json()).toMatchObject({ displayName: '山田 太郎' });
     }
   });
@@ -860,18 +900,30 @@ describe('自分の設定の変更（PATCH /api/v1/me）', () => {
       `\t${'あ'.repeat(DISPLAY_NAME_MAX_LENGTH)}`,
       null,
     ]) {
-      const res = await app.request('/api/v1/me', patch({ cookie }, { displayName }));
+      const res = await app.request(
+        '/api/v1/me',
+        patch({ cookie }, { baseDisplayName: 'alice', displayName }),
+      );
       expect(res.status).toBe(400);
     }
     const ok = await app.request(
       '/api/v1/me',
-      patch({ cookie }, { displayName: 'あ'.repeat(DISPLAY_NAME_MAX_LENGTH) }),
+      patch(
+        { cookie },
+        { baseDisplayName: 'alice', displayName: 'あ'.repeat(DISPLAY_NAME_MAX_LENGTH) },
+      ),
     );
     expect(ok.status).toBe(200);
     // 絵文字をつなぐゼロ幅接合子は、見える文字と一緒なら通す
     const emoji = await app.request(
       '/api/v1/me',
-      patch({ cookie }, { displayName: '山田 👨\u200d💻 ❤\ufe0f e\u0301' }),
+      patch(
+        { cookie },
+        {
+          baseDisplayName: 'あ'.repeat(DISPLAY_NAME_MAX_LENGTH),
+          displayName: '山田 👨\u200d💻 ❤\ufe0f e\u0301',
+        },
+      ),
     );
     expect(emoji.status).toBe(200);
   });
@@ -884,6 +936,7 @@ describe('自分の設定の変更（PATCH /api/v1/me）', () => {
       patch(
         { cookie },
         {
+          baseIntroduction: { affiliation: '', bio: '', interests: [] },
           introduction: {
             affiliation: ' 開発部\tデータ基盤 ',
             bio: 'DB の\n係です',
@@ -911,7 +964,13 @@ describe('自分の設定の変更（PATCH /api/v1/me）', () => {
       (
         await app.request(
           '/api/v1/me',
-          patch({ cookie }, { introduction: { affiliation: '', bio: '', interests: [], ...over } }),
+          patch(
+            { cookie },
+            {
+              baseIntroduction: { affiliation: '', bio: '', interests: [] },
+              introduction: { affiliation: '', bio: '', interests: [], ...over },
+            },
+          ),
         )
       ).status;
     expect(await status({})).toBe(200);

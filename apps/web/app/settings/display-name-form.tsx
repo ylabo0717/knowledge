@@ -1,9 +1,9 @@
 'use client';
 
 import { DISPLAY_NAME_MAX_LENGTH, displayNameInput } from '@knowledge/contract';
-import { safe } from '@orpc/client';
+import { isDefinedError, safe } from '@orpc/client';
 import { useTranslations } from 'next-intl';
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { type FormEvent, type ReactNode, useRef, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import { Field, FieldLabel } from '../../components/ui/field';
 import { Input } from '../../components/ui/input';
@@ -49,6 +49,7 @@ export function DisplayNameForm({
   const [name, setName] = useState(initial);
   const [stored, setStored] = useState(initial);
   const dirty = onEdit !== undefined && name !== stored;
+  const base = useRef(initial);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [edited, setEdited] = useState(false);
@@ -69,17 +70,25 @@ export function DisplayNameForm({
     setPending(true);
     setError(null);
     const result = await safe(
-      browserApi.me.update({ displayName }, { context: { writer: userId } }),
+      browserApi.me.update(
+        { displayName, baseDisplayName: base.current },
+        { context: { writer: userId } },
+      ),
     );
     setPending(false);
     if (result.error !== null) {
-      setError(errorMessage(result.error, t('failed')));
+      setError(
+        isDefinedError(result.error) && result.error.code === 'CONFLICT'
+          ? tCommon('changedElsewhere')
+          : errorMessage(result.error, t('failed')),
+      );
       return;
     }
     announceMeChanged();
     // 送ったものが保存されたことを確かめてから、保存したことにする
     if (result.data.displayName !== displayName) setError(tCommon('changedElsewhere'));
     else {
+      base.current = result.data.displayName;
       setStored(name);
       if (writtenIn(formElement) !== sent) setEdited(true);
       else onSaved();

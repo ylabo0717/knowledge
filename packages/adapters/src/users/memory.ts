@@ -251,6 +251,16 @@ export class MemoryUserRepository implements UserRepository {
   async updateProfile(id: string, changes: UserProfileChanges): Promise<User | null> {
     const row = this.rows.get(id);
     if (row === undefined) return null;
+    if (changes.baseDisplayName !== undefined && changes.baseDisplayName !== row.displayName)
+      return null;
+    const base = changes.baseIntroduction;
+    if (
+      base &&
+      (base.affiliation !== row.introduction.affiliation ||
+        base.bio !== row.introduction.bio ||
+        !isDeepStrictEqual(base.interests, row.introduction.interests))
+    )
+      return null;
     if (changes.editorMode !== undefined) row.editorMode = changes.editorMode;
     if (changes.locale !== undefined) row.locale = changes.locale;
     if (changes.siteGuideSeen !== undefined) row.siteGuideSeen = changes.siteGuideSeen;
