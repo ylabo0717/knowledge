@@ -184,7 +184,7 @@ const BODIES: Record<string, Record<string, unknown>> = {
   'PUT /notes/{id}/bookmark': { bookId: '00000000-0000-4000-8000-000000000001' },
   'PUT /notes/{id}/bookmark/review': { revision: 1, bookmarkedAt: '2026-12-15T01:00:00Z' },
   'PUT /notes/{id}/status': { status: 'outdated' },
-  'POST /notes/{id}/restore': {},
+  'POST /notes/{id}/restore': { trashGeneration: 1 },
   'POST /notes/{id}/revisions/{number}/restore': {},
   'POST /notes/{id}/comments': { body: 'コメント' },
   'PATCH /comments/{id}': { body: 'コメント' },
@@ -467,7 +467,7 @@ describe('GET /openapi.json の文書どおりに送る', () => {
 
   it('文書では必須の If-Match を省くと、入力の誤り（400）ではなく 428 で知らせる', async () => {
     const s = setup();
-    const writer = s.token(['notes:write']);
+    const writer = await s.session('admin');
     const requiring = endpoints.filter(({ operation }) =>
       operation.parameters?.some((p) => p.name === 'if-match' && p.required),
     );
@@ -475,6 +475,7 @@ describe('GET /openapi.json の文書どおりに送る', () => {
       'PATCH /notes/{id}',
       'PATCH /notes/{id}/draft/section',
       'POST /notes/{id}/publish',
+      'DELETE /trash/{id}',
       'PATCH /books/{id}',
       'DELETE /books/{id}',
     ]);

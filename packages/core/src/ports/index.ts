@@ -599,6 +599,8 @@ export type NoteCreationResult =
 
 /** 更新のためにノートの行をロックして読み直した内容 */
 export interface NoteForUpdate {
+  /** ゴミ箱に入れるたびに増やし、復元後も保持する。 */
+  trashGeneration: number;
   /** 本体の日付。ゴミ箱では移す前の日付を復元の照合にだけ使う。 */
   dailyDate?: string;
   ownerId: string;
@@ -816,7 +818,7 @@ export type NoteAccessDecision =
   | { kind: 'not_found' }
   | { kind: 'forbidden' }
   /** 公開範囲か読める人を変える人が確かめた公開先が、いまのノートと違うので、変えさせない */
-  | { kind: 'target_changed'; commentsChanged?: true }
+  | { kind: 'target_changed'; commentsChanged?: true; trashChanged?: true }
   /** 足すか、読める人に選んだ人の中に、いない人か有効でない人（handles）がいるので、変えさせない */
   | { kind: 'user_not_found'; handles: string[] }
   /** 新しく読める人に見せる公開中の版に秘密情報があるので、変えさせない */
@@ -1335,7 +1337,8 @@ export interface NoteRepository {
     id: string,
     ownerId: string,
     eventsFor: (noteId: string) => DomainEvent[],
-  ): Promise<boolean>;
+    trashGeneration: number,
+  ): Promise<boolean | 'conflict'>;
 }
 
 /**

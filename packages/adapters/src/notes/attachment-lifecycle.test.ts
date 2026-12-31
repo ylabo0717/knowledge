@@ -42,6 +42,7 @@ type Action = (typeof actions)[number];
 
 // 下書きと各版は添付の有無だけで表す。公開中の版を古い版で上書きしても、前の版は残る。
 interface Model {
+  generation: number;
   state: '通常' | 'ゴミ箱' | '削除済み';
   draft: boolean;
   version: number;
@@ -106,6 +107,7 @@ async function setup() {
     );
     if (result.kind !== 'created') throw new Error(result.kind);
     const model: Model = {
+      generation: 0,
       state: '通常',
       draft: attached,
       version: 0,
@@ -227,16 +229,19 @@ async function checkHistory(history: Action[]) {
       }
       case 'ゴミ箱':
         expect((await trashNote(deps, owner, id)).kind).toBe(live ? 'trashed' : 'not_found');
-        if (live) m.state = 'ゴミ箱';
+        if (live) {
+          m.generation++;
+          m.state = 'ゴミ箱';
+        }
         break;
       case '戻す':
-        expect((await restoreNote(deps, owner, id)).kind).toBe(
+        expect((await restoreNote(deps, owner, id, m.generation)).kind).toBe(
           m.state === '削除済み' ? 'not_found' : 'restored',
         );
         if (m.state === 'ゴミ箱') m.state = '通常';
         break;
       case '完全削除':
-        expect(await purgeNote(deps, owner, id)).toBe(m.state === 'ゴミ箱');
+        expect(await purgeNote(deps, owner, id, m.generation)).toBe(m.state === 'ゴミ箱');
         if (m.state === 'ゴミ箱') m.state = '削除済み';
         break;
       case '翌日の整理': {

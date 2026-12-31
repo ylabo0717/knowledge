@@ -381,11 +381,14 @@ function setup() {
 
   /** ゴミ箱のノートを完全に消す（DELETE /trash/{id}）。本文も Content-Type も付けない */
   const purge = (id: string, authorization: string | undefined) =>
-    app.request(`/api/v1/trash/${id}`, { method: 'DELETE', headers: credential(authorization) });
+    app.request(`/api/v1/trash/${id}`, {
+      method: 'DELETE',
+      headers: { ...credential(authorization), 'If-Match': '1' },
+    });
 
-  /** ゴミ箱から戻す。本文がなくても空の JSON を送る */
+  /** ゴミ箱から戻す。初回の移動で確認した世代を送る */
   const restore = (id: string, authorization: string | undefined) =>
-    request(`/notes/${id}/restore`, authorization, {});
+    request(`/notes/${id}/restore`, authorization, { trashGeneration: 1 });
 
   return {
     app,
@@ -3522,15 +3525,18 @@ describe('POST /notes/{id}/restore', () => {
     const id = await s.createNote(alice, { dailyDate, title: '訪問' });
     await s.trash(id, alice);
     const path = `/notes/${id}/restore`;
-    expect((await s.request(path, bob, { dailyDate })).status).toBe(404);
-    expect((await s.request(path, alice, { dailyDate: '2026-11-25' })).status).toBe(409);
+    expect((await s.request(path, bob, { trashGeneration: 1, dailyDate })).status).toBe(404);
+    expect(
+      (await s.request(path, alice, { trashGeneration: 1, dailyDate: '2026-11-25' })).status,
+    ).toBe(409);
     const other = await s.createNote(alice, { dailyDate });
-    expect((await s.request(path, alice, { dailyDate })).status).toBe(409);
+    expect((await s.request(path, alice, { trashGeneration: 1, dailyDate })).status).toBe(409);
     expect(await (await s.request('/trash', alice)).json()).toMatchObject({
       notes: [{ id, dailyDate }],
     });
     await s.trash(other, alice);
-    for (const _ of [1, 2]) expect((await s.request(path, alice, { dailyDate })).status).toBe(200);
+    for (const _ of [1, 2])
+      expect((await s.request(path, alice, { trashGeneration: 1, dailyDate })).status).toBe(200);
     expect(await (await s.request(`/me/notes?dailyDate=${dailyDate}`, alice)).json()).toMatchObject(
       { notes: [{ id, title: '訪問' }] },
     );
@@ -3625,6 +3631,7 @@ describe('GET /trash', () => {
           coEditors: [],
           publishedRevision: null,
           deletedAt: later.toISOString(),
+          trashGeneration: 1,
           purgeAfter: new Date('2026-12-26T11:00:00+09:00').toISOString(),
         },
         {
@@ -3637,6 +3644,7 @@ describe('GET /trash', () => {
           coEditors: [],
           publishedRevision: null,
           deletedAt: now.toISOString(),
+          trashGeneration: 1,
           purgeAfter: new Date('2026-12-26T10:00:00+09:00').toISOString(),
         },
       ],
@@ -3693,6 +3701,26 @@ describe('DELETE /trash/{id}', () => {
       ).notes.map((n) => n.id);
     return { ...s, alice, session, id, trashed };
   };
+
+  it('同じノートを再び移したら、古い要求でも世代を省いた要求でも復元・完全削除できない', async () => {
+    const { id, session, request, trash, app } = await withTrashed();
+    const path = `/notes/${id}/restore`;
+    const remove = (generation?: string) =>
+      app.request(`/api/v1/trash/${id}`, {
+        method: 'DELETE',
+        headers: { ...credential(session), ...(generation && { 'If-Match': generation }) },
+      });
+    expect((await request(path, session, { trashGeneration: 1 })).status).toBe(200);
+    expect((await trash(id, session)).status).toBe(204);
+    await expectProblem(await remove('1'), 409, 'CONFLICT');
+    await expectProblem(await request(path, session, { trashGeneration: 1 }), 409, 'CONFLICT');
+    expect((await remove()).status).toBe(428);
+    expect((await request(path, session, {})).status).toBe(400);
+    expect(await (await request('/trash', session)).json()).toMatchObject({
+      notes: [{ id, trashGeneration: 2 }],
+    });
+    expect((await request(path, session, { trashGeneration: 2 })).status).toBe(200);
+  });
 
   it('画面のログインの持ち主は、30 日を待たずに 204 で消せる。ゴミ箱に並ばず、もう戻せない', async () => {
     const { purge, restore, session, id, trashed } = await withTrashed();

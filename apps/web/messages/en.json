@@ -1940,6 +1940,7 @@
     "guide": "No one can see notes in the trash until you restore them. Notes that have been permanently deleted can't be restored."
   },
   "TrashList": {
+    "movedAgain": "This note was moved to the trash again. Reload the page and check its contents.",
     "daily": "Restore as “Today's note” for {date}",
     "empty": "The trash is empty.",
     "failed": "Couldn't restore the note. Try again.",

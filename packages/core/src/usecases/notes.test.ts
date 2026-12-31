@@ -216,6 +216,7 @@ const locked = ({
 }: Omit<Partial<NoteForUpdate>, 'publishedRevision'> & {
   publishedRevision?: LockedPublished | null;
 } = {}): NoteForUpdate => ({
+  trashGeneration: 1,
   ownerId: 'u-owner',
   visibility: 'public',
   readers: [],
@@ -3679,7 +3680,7 @@ describe('公開範囲とゴミ箱', () => {
     await trashNote(kept.deps, human, 'n-1');
     expect(kept.onlyAccessChange()).toMatchObject({ change: { readerIds: ['u-bob'] } });
     const trashed = withLocked(locked({ ...row, readers: [...row.readers], deletedAt: at }));
-    await restoreNote(trashed.deps, human, 'n-1');
+    await restoreNote(trashed.deps, human, 'n-1', 1);
     expect(trashed.onlyAccessChange()).toMatchObject({ change: { readerIds: ['u-bob'] } });
   });
 
@@ -3718,7 +3719,7 @@ describe('公開範囲とゴミ箱', () => {
         const { deps, drafts, onlyAccessChange } = withLocked(
           locked({ visibility: 'private', deletedAt: at }),
         );
-        expect(await restoreNote(deps, viewer, 'n-1')).toEqual({
+        expect(await restoreNote(deps, viewer, 'n-1', 1)).toEqual({
           kind: 'restored',
           draft: drafts.get('n-1'),
         });
@@ -3740,7 +3741,7 @@ describe('公開範囲とゴミ箱', () => {
 
     it('ゴミ箱になければ、何も書かずにいまの下書きを返す', async () => {
       const { deps, drafts, onlyAccessChange } = withLocked(locked());
-      expect(await restoreNote(deps, human, 'n-1')).toEqual({
+      expect(await restoreNote(deps, human, 'n-1', 1)).toEqual({
         kind: 'restored',
         draft: drafts.get('n-1'),
       });
@@ -3758,7 +3759,7 @@ describe('公開範囲とゴミ箱', () => {
       ];
       for (const [row, viewer] of cases) {
         const { deps, onlyAccessChange } = withLocked(row);
-        expect(await restoreNote(deps, viewer, 'n-1')).toEqual({ kind: 'not_found' });
+        expect(await restoreNote(deps, viewer, 'n-1', 1)).toEqual({ kind: 'not_found' });
         expect(onlyAccessChange()).toEqual({ kind: 'not_found' });
       }
     });
@@ -3769,6 +3770,7 @@ describe('公開範囲とゴミ箱', () => {
       for (const viewer of [human, agent, admin]) {
         const { deps, trashed, trashQueries } = setup();
         trashed.push({
+          trashGeneration: 1,
           visibility: 'public',
           readers: [],
           coEditors: [],
@@ -3795,6 +3797,7 @@ describe('公開範囲とゴミ箱', () => {
       const purgeAfter = new Date('2026-12-26T10:00:00+09:00');
       for (const body of ['# 今日のメモ\n続き', '', '接続のメモ\nSECRET=abcd']) {
         trashed.push({
+          trashGeneration: 1,
           visibility: 'public',
           readers: [],
           coEditors: [],
@@ -3823,7 +3826,7 @@ describe('公開範囲とゴミ箱', () => {
   describe('purgeNote', () => {
     it('viewer を持ち主として、ゴミ箱のノートを 1 件だけ完全に消し、ジョブと同じイベントを記録させる', async () => {
       const { deps, notePurges } = setup();
-      expect(await purgeNote(deps, human, 'n-1')).toBe(true);
+      expect(await purgeNote(deps, human, 'n-1', 1)).toBe(true);
       expect(notePurges).toEqual([
         { id: 'n-1', ownerId: 'u-owner', events: [{ type: 'note.purged', noteId: 'n-1' }] },
       ]);
@@ -3831,8 +3834,8 @@ describe('公開範囲とゴミ箱', () => {
 
     it('自分のゴミ箱にないノートと、管理者でもほかの人のノートは消せず false', async () => {
       const { deps } = setup();
-      expect(await purgeNote(deps, human, 'n-2')).toBe(false);
-      expect(await purgeNote(deps, admin, 'n-1')).toBe(false);
+      expect(await purgeNote(deps, human, 'n-2', 1)).toBe(false);
+      expect(await purgeNote(deps, admin, 'n-1', 1)).toBe(false);
     });
   });
 });

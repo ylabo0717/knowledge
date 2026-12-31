@@ -30,6 +30,9 @@ import { actions, badge, card, noteList, noteMeta, notice, textLink } from '../s
 /** 行の操作。済むと、その行は一覧から外れる。行のボタンの data-operation に付け、次の行の同じボタンを探すのに使う */
 type Operation = 'restore' | 'purge';
 
+// 同じノートが再びゴミ箱に入ったら、開いていた確認画面も済んだ操作も引き継がない。
+const entryKey = (note: TrashedNote) => `${note.id}:${note.trashGeneration}`;
+
 // 非公開でも確定済みの版は管理者が読める。確認を省くのは自分だけの下書きに限る。
 const needsRestoreConfirmation = (note: TrashedNote) =>
   note.publishedRevision !== null || note.coEditors.some((person) => !person.disabled);
@@ -45,11 +48,11 @@ export function TrashList({ notes }: { notes: TrashedNote[] }) {
   const router = useRouter();
   const words = useNoteWords();
   const [done, setDone] = useState<{ note: TrashedNote; operation: Operation }[]>([]);
-  const remaining = notes.filter((note) => !done.some((d) => d.note.id === note.id));
+  const remaining = notes.filter((note) => !done.some((d) => entryKey(d.note) === entryKey(note)));
   const notices = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
 
-  /** 最後に「戻す」を押したノートの ID */
+  /** 最後に「戻す」を押した行 */
   const restoring = useRef<string>(null);
 
   function onDone(note: TrashedNote, operation: Operation) {
@@ -64,7 +67,7 @@ export function TrashList({ notes }: { notes: TrashedNote[] }) {
     // 確認中は送信が終わるまでダイアログにフォーカスが残る。直接戻すときだけ、待つ間に移った先を優先する。
     const focusMovedDuringRestore =
       operation === 'restore' &&
-      (restoring.current !== note.id ||
+      (restoring.current !== entryKey(note) ||
         (!needsRestoreConfirmation(note) &&
           (document.activeElement?.matches('button:not([data-disabled]), a, input') ?? false)));
     flushSync(() => setDone((before) => [{ note, operation }, ...before]));
@@ -79,7 +82,7 @@ export function TrashList({ notes }: { notes: TrashedNote[] }) {
         {done.map(({ note, operation }) => {
           const title = draftHeading(note, words).text;
           return operation === 'restore' ? (
-            <p key={note.id} className={notice}>
+            <p key={entryKey(note)} className={notice}>
               {t.rich('restored', {
                 title,
                 a: (text) => (
@@ -90,7 +93,7 @@ export function TrashList({ notes }: { notes: TrashedNote[] }) {
               })}
             </p>
           ) : (
-            <p key={note.id} tabIndex={-1} className={notice}>
+            <p key={entryKey(note)} tabIndex={-1} className={notice}>
               {t('deleted', { title })}
             </p>
           );
@@ -102,10 +105,10 @@ export function TrashList({ notes }: { notes: TrashedNote[] }) {
         <ul ref={list} className={noteList}>
           {remaining.map((note) => (
             <TrashItem
-              key={note.id}
+              key={entryKey(note)}
               note={note}
               onRestore={() => {
-                restoring.current = note.id;
+                restoring.current = entryKey(note);
               }}
               onDone={(operation) => onDone(note, operation)}
             />
@@ -160,7 +163,10 @@ function TrashItem({
     const result = await safe(
       browserApi.notes.restore({
         params: { id: note.id },
-        body: daily ? { dailyDate: note.dailyDate } : {},
+        body: {
+          trashGeneration: note.trashGeneration,
+          ...(daily && { dailyDate: note.dailyDate }),
+        },
       }),
     );
     if (result.error === null) {
@@ -169,6 +175,10 @@ function TrashItem({
       return;
     }
     setPending(false);
+    if (isDefinedError(result.error) && result.error.code === 'CONFLICT') {
+      setError(t('movedAgain'));
+      return;
+    }
     // 自分のゴミ箱にあったノートが見つからないのは、完全に削除されたとき
     const purged = isDefinedError(result.error) && result.error.code === 'NOT_FOUND';
     if (purged) rememberLeftTrash(note.id);
@@ -178,10 +188,19 @@ function TrashItem({
   // 確かめるダイアログで「完全に削除」を押したときに呼ぶ。終わるまでダイアログが開いたままで、ほかの操作はできない
   async function purge() {
     setError(null);
-    const result = await safe(browserApi.notes.purge({ id: note.id }));
+    const result = await safe(
+      browserApi.notes.purge({
+        params: { id: note.id },
+        headers: { 'if-match': String(note.trashGeneration) },
+      }),
+    );
     if (result.error === null) {
       rememberLeftTrash(note.id);
       onDone('purge');
+      return;
+    }
+    if (isDefinedError(result.error) && result.error.code === 'CONFLICT') {
+      setError(t('movedAgain'));
       return;
     }
     // 見つからないのは、ほかの画面で戻したか、もう完全に消えたとき。どちらかは分からないので、消したことにはしない
