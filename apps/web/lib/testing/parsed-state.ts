@@ -3,8 +3,7 @@ import type { EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 
 /**
- * 文書の最後まで構文を読んだ状態を返す。作った直後の状態は、文書の初めの一部を、時間で区切って読んだ構文木しか持たない。
- * 時間で区切らずに最後まで読むので、テストの結果が機械の速さや混み具合で変わらない。
+ * 文書の最後まで構文を読んだ状態を返す。作った直後の状態は、文書の初めの 3,000 文字までを読んだ構文木しか持たない。
  * ensureSyntaxTree は読み進めるが、読み進めた木は次の状態（変更のない更新）から syntaxTree で読める
  */
 export function parsed(state: EditorState): EditorState {
@@ -16,8 +15,8 @@ export function parsed(state: EditorState): EditorState {
 
 /**
  * 画面に出したエディターで、いまの本文の最後まで構文を読み、構文から決まる表示に反映する。
- * エディターも本文が変わるたびに構文を読むが、20 ミリ秒で区切るので、混んだ機械では途中までしか読めないことがある。
- * 構文で動きが決まるキーを押す前と、構文から決まる表示を確かめる前に呼ぶ
+ * 開いたときに読むのは初めの 3,000 文字までなので、それより長い本文で、
+ * 構文で動きが決まるキーを押す前と、構文から決まる表示を確かめる前に呼ぶ。短い本文は、エディターが自分で最後まで読む（vitest.setup.ts）
  */
 export function parseView(view: EditorView): void {
   if (!forceParsing(view, view.state.doc.length, Number.POSITIVE_INFINITY)) {

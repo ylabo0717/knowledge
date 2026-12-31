@@ -63,6 +63,7 @@ vi.mock('./photo-dialog', () => ({
 import { WithMessages } from '../../i18n/testing';
 import { leftEditors } from '../../lib/left-editors';
 import { settlePendingSaves } from '../../lib/pending-saves';
+import { writerSignedIn } from '../../lib/signed-in';
 import { asksBeforeUnload } from '../../lib/testing/asks-before-unload';
 import { parseView } from '../../lib/testing/parsed-state';
 import { rememberTrashed } from '../../lib/trashed-notes';
@@ -77,17 +78,21 @@ const accept = async ({ body }: { body: Partial<NoteDraft> }) => {
 };
 
 let root: Root;
-/** 書く画面のページ。shown が false なら、ほかのページへ移って隠れている。note はページを開いたときにサーバーが読んだ下書き */
+/**
+ * 書く画面のページ。shown が false なら、ほかのページへ移って隠れている。note はページを開いたときにサーバーが読んだ下書き。
+ * 開いた人がログインしている人になる
+ */
 const page = (note: NoteDraft, shown = true, userId = 'u') =>
-  act(async () =>
+  act(async () => {
+    writerSignedIn(userId, true);
     root.render(
       <WithMessages>
         <Activity mode={shown ? 'visible' : 'hidden'}>
           <NoteEditor note={note} editorMode="source" fileMaxMib={100} userId={userId} />
         </Activity>
       </WithMessages>,
-    ),
-  );
+    );
+  });
 /** リンクで開き直す */
 const reopen = (note: NoteDraft) => {
   router.bfcacheId = `${router.bfcacheId}+`;
@@ -138,6 +143,8 @@ const fromEditor = (message: object) =>
   });
 
 beforeEach(() => {
+  // だれがログインしているかはテストの間で残り、前のテストの人のままだと原稿が隠れる
+  writerSignedIn('u', true);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('matchMedia', () => ({
     matches: true,
@@ -272,10 +279,12 @@ describe('未完了タスクのリンクから開く', () => {
       vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 390, 100));
       const scroll = vi.fn();
       vi.stubGlobal('scrollBy', scroll);
-      await act(async () => {
-        window.dispatchEvent(new Event('resize'));
-        await new Promise(requestAnimationFrame);
-      });
+      // jsdom の描画は setTimeout で進み、偽の時計のテストが描画を待たせたまま終わると、そのあと二度と来ない。テストが進める
+      const frames: FrameRequestCallback[] = [];
+      vi.stubGlobal('requestAnimationFrame', (draw: FrameRequestCallback) => frames.push(draw));
+      window.dispatchEvent(new Event('resize'));
+      expect(frames).toHaveLength(1);
+      frames[0]?.(0);
       if (amount === null) expect(scroll).not.toHaveBeenCalled();
       else expect(scroll).toHaveBeenCalledWith(0, amount);
     },
@@ -436,13 +445,14 @@ it('同じノートの書く画面を 2 つ通ったあと「戻る」で前の�
 
 describe('作成の応答を待つ間にほかの画面へ移った', () => {
   const open = (userId = 'u') =>
-    act(async () =>
+    act(async () => {
+      writerSignedIn(userId, true);
       root.render(
         <WithMessages>
           <NoteEditor note={null} editorMode="source" fileMaxMib={100} userId={userId} />
         </WithMessages>,
-      ),
-    );
+      );
+    });
 
   const leave = async (beforeWriting = () => {}) => {
     window.history.replaceState(null, '', '/notes/new');
