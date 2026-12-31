@@ -1,5 +1,5 @@
 import type { introduction as introductionSchema } from '@knowledge/contract';
-import { COMMON_COMMENTED_NOTES_MAX, COMMON_TAGS_MAX } from '@knowledge/contract';
+import { COMMON_COMMENTED_NOTES_MAX, COMMON_TAGS_MAX, PICKED_NOTES_MAX } from '@knowledge/contract';
 import {
   commonGround,
   type Introduction,
@@ -86,7 +86,14 @@ export function pickNotesRouter(deps: AppDeps) {
     .use(signedIn(deps))
     .use(requireSession)
     .handler(async ({ context, input, errors }) => {
-      const picked = await pickNotes(deps, context.viewer, input.noteIds);
+      const picked = await pickNotes(
+        deps,
+        context.viewer,
+        input.noteIds,
+        input.baseNoteIds,
+        PICKED_NOTES_MAX,
+      );
+      if (picked === 'conflict') throw errors.CONFLICT();
       if (picked === null) throw errors.NOT_FOUND();
       const toOutput = await summaryOutputs(deps, picked);
       return { pickedNotes: picked.map(toOutput) };

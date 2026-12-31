@@ -756,6 +756,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     'DELETE /books/{id}': { id: books[2]?.id, 'if-match': '"1"' },
     'GET /books': { author: 'alice' },
     'GET /manual/{slug}': { slug: 'getting-started' },
+    'PUT /me/picked-notes': { baseNoteIds: [] },
     'PATCH /comments/{id}': { id: comment.id },
     'DELETE /comments/{id}': { id: comment.id, 'if-match': '"0"' },
     'PUT /comments/{id}/like': { id: comment.id },

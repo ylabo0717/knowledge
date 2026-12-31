@@ -86,7 +86,7 @@ it('「まず読んでほしい」を外したら、読み直しを待たずに�
     (b) => b.textContent === 'まず読んでほしい',
   );
   await act(async () => pick?.click());
-  expect(me.pickNotes).toHaveBeenCalledWith({ noteIds: [] });
+  expect(me.pickNotes).toHaveBeenCalledWith({ baseNoteIds: ['n-1'], noteIds: [] });
   expect(marks()).toEqual([
     ['まず読んでほしい', false],
     ['情報が古い', true],

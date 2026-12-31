@@ -571,6 +571,14 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
       });
       await f.repository.updateProfile(user.id, { editorMode: 'live' });
       expect(await f.repository.findById(user.id)).toMatchObject({ pickedNoteIds: ids });
+      const results = await Promise.all(
+        [ids.slice(0, 1), []].map((pickedNoteIds) =>
+          f.repository.updateProfile(user.id, { pickedNoteIds, basePickedNoteIds: ids }),
+        ),
+      );
+      const saved = results.filter((result) => result !== null);
+      expect(saved).toHaveLength(1);
+      expect(await f.repository.findById(user.id)).toEqual(saved[0]);
       expect(await f.repository.updateProfile(user.id, { pickedNoteIds: [] })).toMatchObject({
         pickedNoteIds: [],
       });
