@@ -17,9 +17,10 @@ const audienceOf = ({ visibility, readers }: AutosaveState['target']) => [
   peopleKey(readers),
 ];
 /** note-editor.tsx の loadLatest と同じく、読み始め（before）といま（now）の差を、届いた下書きに重ねる */
-const loadedPeople = (loaded: PublishTarget, before: PublishTarget, now: PublishTarget) => {
+type Loaded = PublishTarget & { trashScope: string };
+const loadedPeople = (loaded: Loaded, before: PublishTarget, now: Loaded) => {
   const shown = withLaterPeople(loaded, laterPeople(before, now));
-  return [...audienceOf(shown), peopleKey(shown.coEditors)];
+  return [...audienceOf(shown), peopleKey(shown.coEditors), shown.trashScope];
 };
 /** 非公開のノートを開いた */
 const hidden = ({ note: ref, target }: AutosaveState): Pick<AutosaveState, 'note' | 'target'> => ({
@@ -70,7 +71,7 @@ interface History {
   initial?: AutosaveState;
   events: AutosaveEvent[];
   /** events の前に読み始め、あとに届いた最新の下書き */
-  loaded?: PublishTarget;
+  loaded?: Loaded;
   expected: {
     trashScope?: string;
     note: (typeof person)[] | null;
@@ -80,7 +81,7 @@ interface History {
     /** 公開範囲と読める人。画面に出すもの（audience）と、次の公開で確かめたことにするもの（confirmed） */
     audience?: string[];
     confirmed?: string[];
-    /** 届いた下書きを画面に合わせたもの。公開範囲、読める人、共同編集者の順 */
+    /** 届いた下書きを画面に合わせたもの。公開範囲、読める人、共同編集者、移動の確認値の順 */
     loaded?: string[];
     /** 結果の分からない公開を確かめ終えたあとの、公開のわけ */
     trouble?: AutosaveState['publishTrouble'];
@@ -128,7 +129,12 @@ const histories: History[] = [
   {
     name: '招待の応答で公開範囲も変わっていたら、画面にはいまの範囲を出し、公開先は確かめ直すまで変えない',
     events: [{ ...invite, visibility: 'restricted', readers: [reader] }],
-    expected: { ...invited, audience: ['restricted', 'b'], confirmed: ['public', ''] },
+    expected: {
+      ...invited,
+      audience: ['restricted', 'b'],
+      confirmed: ['public', ''],
+      trashScope: 'b'.repeat(64),
+    },
   },
   {
     name: '結果の分からない公開を確かめても、そのあとに変えた公開範囲を戻さない',
@@ -253,6 +259,11 @@ const histories: History[] = [
     expected: { ...limited, confirmed: ['public', ''], alternative: [] },
   },
   {
+    name: '画面で公開範囲を確定したら移動の確認値も同時に変える',
+    events: [limit],
+    expected: { ...limited, trashScope: 'c'.repeat(64) },
+  },
+  {
     name: '作成前は公開範囲の変更を受け付けない',
     initial: newAutosave('新規'),
     events: [limit],
@@ -262,25 +273,29 @@ const histories: History[] = [
     name: '下書きを読み込む間に公開範囲を変えたら、届いた古い公開範囲と共同編集者に戻さない',
     events: [limit],
     loaded: { ...current, coEditors: [person] },
-    expected: { ...limited, loaded: ['restricted', 'b', ''] },
+    expected: {
+      ...limited,
+      trashScope: 'c'.repeat(64),
+      loaded: ['restricted', 'b', '', 'c'.repeat(64)],
+    },
   },
   {
     name: '下書きを読み込む間に招待しただけなら、届いた新しい公開範囲は使い、招待は残す',
     events: [invite],
-    loaded: limit.current,
-    expected: { ...invited, loaded: ['restricted', 'b', 'a'] },
+    loaded: { ...limit.current, coEditors: [person], trashScope: 'd'.repeat(64) },
+    expected: { ...invited, loaded: ['restricted', 'b', 'a', 'd'.repeat(64)] },
   },
   {
     name: '下書きを読み込む間に招待しても、届いた下書きが非公開なら共同編集者を付けない',
     events: [invite],
     loaded: { ...current, visibility: 'private' },
-    expected: { ...invited, loaded: ['private', '', ''] },
+    expected: { ...invited, loaded: ['private', '', '', 'a'.repeat(64)] },
   },
   {
     name: '最新の下書きを読んでいる間に、保存だけが済んだ（ほかの画面での変更を残す）',
     events: [...saving, { type: 'saved', current: note(2, '追記') }],
-    loaded: { ...limit.current, coEditors: [person] },
-    expected: { ...empty, loaded: ['restricted', 'b', 'a'] },
+    loaded: { ...limit.current, coEditors: [person], trashScope: 'd'.repeat(64) },
+    expected: { ...empty, loaded: ['restricted', 'b', 'a', 'd'.repeat(64)] },
   },
   ...[true, false].flatMap<History>((first) => {
     const order = first ? '招待が先' : '招待が後';
