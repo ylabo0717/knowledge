@@ -542,8 +542,9 @@ export function describeCommentRepository(
       const empty = { body: '', html: '', mentionedUserIds: [] };
       const deleted = stored(c, f.author, { ...empty, deletedAt: at });
 
-      await f.repository.softDelete(c.id, at, 0);
-      await f.repository.softDelete(c.id, later, 0);
+      expect(await f.repository.softDelete(c.id, at, 1)).toBe('changed');
+      expect(await f.repository.softDelete(c.id, at, 0)).toBe('deleted');
+      expect(await f.repository.softDelete(c.id, later, 0)).toBe('deleted');
       expect(await f.repository.findById(c.id)).toEqual(deleted);
       const restored = { ...rewrite('戻したい'), mentionedUserIds: [f.other.id], at: later };
       for (const baseVersion of [0, 1]) {
