@@ -27,7 +27,7 @@ Open the editor for a note you own, then select **Visibility** at the top.
 
 If someone adds, edits, or deletes a comment or reply while you're reviewing the change, the visibility stays the same. Review the latest discussion, then select **Apply changes** again.
 
-If the title, tags, or body new readers would see contains text that may be a secret, such as a password, the site shows where it is and doesn't apply the change. When you choose **Public**, the site also checks earlier versions you shared with everyone. Check whether it's safe to share, then select **Apply changes anyway**.
+If the title, tags, body, or a condition of a relation to another note that new readers would see contains text that may be a secret, such as a password, the site shows where it is and doesn't apply the change. When you choose **Public**, the site also checks earlier versions you shared with everyone. Check whether it's safe to share, then select **Apply changes anyway**.
 
 New readers see the last version you published or explicitly saved. If you choose **Public**, readers can also use the version history to read earlier versions you shared with everyone.
 
@@ -39,7 +39,7 @@ When you switch away from **Specific people** and apply the change, the site cle
 
 ## Troubleshooting
 
-- You can’t publish or confirm while the note or its links are being checked. If the check fails, select **Check again**.
+- You can’t publish or confirm while the note, its links, or its relations to other notes are being checked. If a check fails, select **Check again** or **Check relations again**.
 - If someone doesn't appear in the suggestions, try part of their name or their username. Spaces between names are optional. Users who have never logged in, are awaiting approval, or have a disabled account won't appear.
 - If someone can't open a link you sent, check whether the note's visibility settings give them access.
 - If the editor doesn't show **Visibility**, the note belongs to someone else. Only the owner can change who can read it.

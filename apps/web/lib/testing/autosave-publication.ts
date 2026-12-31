@@ -124,7 +124,10 @@ export const publications: Scenario[] = [
       },
     ],
     expected: {
-      state: { note: { relationIds: ['r1'], relationsChanged: true } },
+      state: {
+        note: { relationIds: ['r1'], relationsChanged: true },
+        target: { relationIds: ['r1'], relationsChanged: true },
+      },
     },
   },
   {
@@ -180,6 +183,23 @@ export const publications: Scenario[] = [
       save: null,
     },
   },
+  ...[[], ['r1']].map(
+    (relationIds): Scenario => ({
+      name: `秘密情報の警告のあと、保存の応答で関係が${relationIds.length > 0 ? '変わっていたら警告を下ろす' : '同じなら警告を残す'}`,
+      initial: start,
+      events: [
+        publish,
+        { type: 'secretsFound', secrets: { findings: [], complete: false } },
+        { type: 'edited', draft: { ...draft('元'), emoji: '📝' } },
+        { type: 'save' },
+        { type: 'saved', current: { ...note(2, '元'), emoji: '📝', relationIds } },
+      ],
+      expected: {
+        state: { secretsFound: relationIds.length > 0 ? null : { findings: [], complete: false } },
+        save: null,
+      },
+    }),
+  ),
   ...[{ ...draft('元'), title: '新題' }, { ...draft('元'), tags: ['新'] }, draft('追記')].map(
     (edited, index): Scenario => ({
       name: `秘密情報の警告のあと、${['題', 'タグ', '本文'][index]}を変えたら、調べ直すまで警告を下ろす`,

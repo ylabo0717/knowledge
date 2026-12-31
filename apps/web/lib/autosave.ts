@@ -19,7 +19,7 @@ import { publicationAudience } from './restricted-audience';
  * 自動保存は本人だけの下書きで、公開の確認（「公開設定へ」「変更を確認」で開く）で確定を押すと、確かめた題・タグ・本文を保存してから、
  * 保存したバージョン番号で公開を送る。確かめたあとに内容か公開先が変わっていたら、古い確認では公開しない（Confirmation）。
  * 確定のあとの入力は公開せず、公開のあとに次の下書きとして保存する。公開も同じ 1 つの要求の枠を使う。
- * 題・タグ・本文に秘密情報らしいものがあれば（保存したときに見つけたか、公開で止められたら）、見つけた箇所を出し、本人が確かめてから印を付けて送る。
+ * 題・タグ・本文・関係の条件に秘密情報らしいものがあれば（保存したときに見つけたか、公開で止められたら）、見つけた箇所を出し、本人が確かめてから印を付けて送る。
  * 公開の要求には、確かめた公開先（公開範囲と、比べる公開中の版）を付ける。ほかの画面で公開先が変わっていて
  * 止められたら（409 PUBLISH_TARGET_CHANGED）、確かめた公開先といまの公開先を出し、本人がいまの公開先で確かめ直してから送り直す。
  * 初めての公開では、確認で選んだ公開範囲と読める人（Confirmation.audience）も公開の要求に入れ、公開と同時に反映する。
@@ -148,8 +148,10 @@ export const sameTarget = (a: PublishTarget, b: PublishTarget): boolean =>
   sameAudience(a, b) &&
   peopleKey(a.coEditors) === peopleKey(b.coEditors) &&
   sameRelationIds(a, b);
+type WithRelations = Pick<PublishTarget, 'relationIds'>;
+
 /** 付いている関係が同じか。関係は中身を直さず付け替えるので、id と順番が同じなら同じ */
-export const sameRelationIds = (a: PublishTarget, b: PublishTarget): boolean =>
+export const sameRelationIds = (a: WithRelations, b: WithRelations): boolean =>
   a.relationIds.join() === b.relationIds.join();
 
 /**
@@ -308,12 +310,13 @@ export interface AutosaveState {
         expectedSuccessorId?: string | undefined;
       })
     | null;
-  /** 秘密情報らしいもの（か、調べきれなかったこと）で公開を止められた。本人が確かめるか題・タグ・本文を書き換えるまで出す */
+  /** 秘密情報らしいもの（か、調べきれなかったこと）で公開を止められた。本人が確かめるか、題・タグ・本文を書き換えるか、付いている関係が変わるまで出す */
   secretsFound: SecretScan | null;
   publishTrouble: PublishTrouble | null;
   /**
    * 本人が確かめる、いまの公開先。開いたときのノートの値で始め、公開できたとき、食い違いを見て確かめ直したとき、公開範囲のダイアログで
-   * 本人が反映したとき（公開中の版が同じ場合だけ）に変える。共同編集者を変えたときは、共同編集者だけを変える。保存の応答では変えない（ほかの画面で変わった公開先を、本人が見ないまま確かめたことにしない）
+   * 本人が反映したとき（公開中の版が同じ場合だけ）に変える。共同編集者を変えたときは、共同編集者だけを変える。
+   * 付いている関係は、保存・読み直しの応答でも、いまの下書きに合わせる（pointingTo）。ほかの公開先は、保存の応答では変えない（ほかの画面で変わった公開先を、本人が見ないまま確かめたことにしない）
    */
   target: PublishTarget;
   /**
@@ -685,9 +688,11 @@ function startSave(state: AutosaveState, flush = false): Step {
 /**
  * いまの下書き（current）を指す。付いている関係は、版と一緒に変わり、公開の確認に中身を出すので、確かめる公開先にも写す。
  * 写さないと、関係だけが公開中の版と違うときに、確認が「変更はない」として公開できない
+ * 関係の条件にも秘密情報の検査が及ぶので、関係が変わったら、公開で止められたときの一覧を下ろす（いまの一覧は note.secrets にある）
  */
-const pointingTo = ({ target }: AutosaveState, current: NoteDraft) => ({
+const pointingTo = ({ target, secretsFound }: AutosaveState, current: NoteDraft) => ({
   note: refOf(current),
+  secretsFound: sameRelationIds(target, current) ? secretsFound : null,
   target: {
     ...target,
     relationIds: current.relationIds,
@@ -1337,7 +1342,7 @@ export function publishWaitReason(
 }
 
 /**
- * 公開の確認で見せる秘密情報の警告。公開で止められた一覧（secretsFound）か、いまの題・タグ・本文を保存したときに見つけたもの
+ * 公開の確認で見せる秘密情報の警告。公開で止められた一覧（secretsFound）か、いまの題・タグ・本文・関係を保存したときに見つけたもの
  * （見つけたか、調べきれなかった）
  */
 export function secretsToConfirm(state: AutosaveState): SecretScan | null {

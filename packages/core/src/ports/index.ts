@@ -832,7 +832,7 @@ export type NotePublishDecision =
   | { kind: 'successor_replaced' }
   | { kind: 'publish'; publication: NotePublication }
   | { kind: 'unchanged' }
-  /** 題・タグ・本文か、また読めるようになる以前の版に秘密情報があり（調べきれないときも）、公開させない */
+  /** 題・タグ・本文・関係の条件か、また読めるようになる以前の版に秘密情報があり（調べきれないときも）、公開させない */
   | { kind: 'secrets' }
   /** 本文を変換しきれず（MarkdownRenderer.render が null）、HTML を作れないので、公開させない */
   | { kind: 'too_complex' }

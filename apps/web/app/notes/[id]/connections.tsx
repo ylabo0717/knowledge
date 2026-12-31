@@ -205,6 +205,9 @@ function Group({
   );
 }
 
+/** 見出しの文字が同じ節が 1 つのノートにいくつもあることがあるので、リンク先でも見分ける */
+const evidenceKey = ({ where, link, text }: EvidenceView) => JSON.stringify([where, link, text]);
+
 /** 1 件。相手の題と書いた人（同じ題のノートを見分ける）、なぜつながるか、その根拠 */
 function Item({
   item: { note, href, reasons },
@@ -235,16 +238,12 @@ function Item({
       {reasons.map((reason) => (
         <div
           // 種類と条件が同じ関係が、違う節に付いていることがある
-          key={[reason.label, ...reason.evidence.map((e) => `${e.where} ${e.text}`)].join('\n')}
+          key={[reason.label, ...reason.evidence.map(evidenceKey)].join('\n')}
           className="grid min-w-0 gap-1"
         >
           <p className="m-0 wrap-anywhere text-meta">{reason.label}</p>
           {reason.evidence.map((evidence) => (
-            <Evidence
-              key={`${evidence.where} ${evidence.text}`}
-              evidence={evidence}
-              onChoose={onChoose}
-            />
+            <Evidence key={evidenceKey(evidence)} evidence={evidence} onChoose={onChoose} />
           ))}
         </div>
       ))}
