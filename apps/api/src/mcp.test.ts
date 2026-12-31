@@ -1703,7 +1703,7 @@ describe('MCP（/mcp）', () => {
     expect(description).toContain('match: hybrid');
     expect(description).toContain('foundBy が semantic');
     // 同じ話題で答えのないノートは残ることがある。該当なしと、意味検索の障害も取り違えない
-    expect(description).toContain('答えが書いていなければ、分からないと答える');
+    expect(description).toContain('答えが書かれていなければ、分からないと答える');
     expect(description).toContain('semanticSearch が unavailable なら、該当なしと言い切らず');
   });
 
