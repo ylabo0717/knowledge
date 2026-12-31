@@ -2124,7 +2124,7 @@ describe('MCP（/mcp）', () => {
     expect(await everyone()).toEqual([readable, readable, readable]);
     await send(alice, 'DELETE', `/notes/${original}`);
     expect(await everyone()).toEqual([readable, hidden, hidden]);
-    await send(alice, 'POST', `/notes/${original}/restore`, {});
+    await send(alice, 'POST', `/notes/${original}/restore`, { trashGeneration: 1 });
     expect(await everyone()).toEqual([readable, readable, readable]);
   });
 

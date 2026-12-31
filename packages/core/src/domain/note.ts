@@ -688,6 +688,7 @@ export interface TrashedNote
       NoteDraft,
       'id' | 'title' | 'body' | 'visibility' | 'readers' | 'coEditors' | 'publishedRevision'
     > {
+  trashGeneration: number;
   dailyDate?: string;
 }
 

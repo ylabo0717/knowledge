@@ -1234,7 +1234,9 @@ describe('GET /files/{id}/{ファイル名}', () => {
     expect(await s.clean()).toBe(0);
     s.setNow(later(1));
     expect(await s.clean()).toBe(0);
-    expect((await s.send('POST', `${path}/restore`, alice, {})).status).toBe(200);
+    expect((await s.send('POST', `${path}/restore`, alice, { trashGeneration: 1 })).status).toBe(
+      200,
+    );
     expect(await statuses(bob)).toEqual(visible);
     expect(await statuses(carol)).toEqual(hidden);
     expect((await trash()).status).toBe(204);
@@ -1242,7 +1244,7 @@ describe('GET /files/{id}/{ファイル名}', () => {
       (
         await s.app.request(`/api/v1/trash/${id}`, {
           method: 'DELETE',
-          headers: { ...(await owner.session()), 'sec-fetch-site': 'same-origin' },
+          headers: { 'If-Match': '2', ...(await owner.session()), 'sec-fetch-site': 'same-origin' },
         })
       ).status,
     ).toBe(204);

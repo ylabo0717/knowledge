@@ -781,7 +781,9 @@ describe('GET /search', () => {
     expect(await found(alice)).toEqual([]);
     await s.deliver();
     expect(await found(alice)).toEqual([]);
-    expect((await s.request(`/notes/${id}/restore`, alice, {})).status).toBe(200);
+    expect((await s.request(`/notes/${id}/restore`, alice, { trashGeneration: 1 })).status).toBe(
+      200,
+    );
     expect(await found(alice)).toEqual([]);
     await s.deliver();
     expect(await found(alice)).toEqual([id]);
@@ -1450,7 +1452,9 @@ describe('GET /search', () => {
       expect(await found(alice)).toEqual([]);
       await s.deliver();
       expect(await found(alice)).toEqual([]);
-      expect((await s.request(`/notes/${id}/restore`, alice, {})).status).toBe(200);
+      expect((await s.request(`/notes/${id}/restore`, alice, { trashGeneration: 1 })).status).toBe(
+        200,
+      );
       await s.deliver();
       expect(await found(bob)).toEqual([id]);
     });

@@ -1575,24 +1575,30 @@ export async function moveToTrash(
 }
 
 export type RestoreNoteResult =
-  { kind: 'restored'; draft: NoteDraft } | { kind: 'not_found' } | { kind: 'daily_conflict' };
+  | { kind: 'restored'; draft: NoteDraft }
+  | { kind: 'not_found' }
+  | { kind: 'daily_conflict' }
+  | { kind: 'trash_changed' };
 
 /**
  * ゴミ箱のノートを戻す（POST /notes/{id}/restore）。人も AI も同じ。公開範囲・下書き・公開中の版は移す前のまま。
  * 日付を指定しなければ通常のノートに戻す。指定すると元の日の「今日のメモ」に戻す。
  * 日付が違うか、同じ日に別のメモがあれば daily_conflict を返し、ゴミ箱に残す。
- * 復元済みなら指定日が違うときだけ daily_conflict とし、ほかは何も書かずにいまの下書きを返す。
+ * 確認した世代が違えば trash_changed を返す。同じ世代で復元済みなら指定日が違うときだけ daily_conflict とし、ほかは何も書かずにいまの下書きを返す。
  * 戻せるのは持ち主だけ。ほかの人には、管理者でも、ゴミ箱にあるかどうかによらず not_found を返し、ゴミ箱にあることを明かさない
  */
 export async function restoreNote(
   deps: Pick<NoteDeps, 'notes' | 'clock'>,
   viewer: Viewer,
   id: string,
+  trashGeneration: number,
   dailyDate?: string,
 ): Promise<RestoreNoteResult> {
   const at = deps.clock.now();
   const decided = await deps.notes.changeAccess(id, (current): NoteAccessDecision => {
     if (current === null || current.ownerId !== viewer.userId) return { kind: 'not_found' };
+    if (current.trashGeneration !== trashGeneration)
+      return { kind: 'target_changed', trashChanged: true };
     if (dailyDate !== undefined && current.dailyDate !== dailyDate)
       return { kind: 'target_changed' };
     if (current.deletedAt === null) return { kind: 'unchanged' };
@@ -1610,7 +1616,8 @@ export async function restoreNote(
   });
   const { decision } = decided;
   if (decision.kind === 'not_found' || decision.kind === 'forbidden') return { kind: 'not_found' };
-  if (decision.kind === 'target_changed') return { kind: 'daily_conflict' };
+  if (decision.kind === 'target_changed')
+    return decision.trashChanged ? { kind: 'trash_changed' } : { kind: 'daily_conflict' };
   return { kind: 'restored', draft: decidedDraft(id, decided.draft) };
 }
 
@@ -1997,14 +2004,15 @@ export function purgeTrash(deps: Pick<NoteDeps, 'notes' | 'clock'>): Promise<num
 /**
  * 自分のゴミ箱のノートを、予定の日時を待たずに 1 件だけ完全に消す（DELETE /trash/{id}）。消すものと残すものは purgeTrash と同じ。
  * 元に戻せないので、AI やスクリプトのトークンからは受け付けない（SessionViewer しか受け取らない）。
- * 自分のゴミ箱になければ（ほかの人のノートは管理者でも）何もせず false
+ * 確認した世代が違えば conflict、自分のゴミ箱になければ（ほかの人のノートは管理者でも）何もせず false
  */
 export function purgeNote(
   deps: Pick<NoteDeps, 'notes'>,
   viewer: SessionViewer,
   id: string,
-): Promise<boolean> {
-  return deps.notes.purgeTrashedNote(id, viewer.userId, purgedEvents);
+  trashGeneration: number,
+): Promise<boolean | 'conflict'> {
+  return deps.notes.purgeTrashedNote(id, viewer.userId, purgedEvents, trashGeneration);
 }
 
 /**

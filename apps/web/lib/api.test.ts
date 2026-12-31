@@ -116,16 +116,18 @@ describe('createApiClient', () => {
     );
   });
 
-  it('ゴミ箱から戻すのは、CSRF の対策で断られないよう空の JSON を Content-Type 付きで POST する', async () => {
+  it('ゴミ箱から戻すのは、CSRF の対策で断られないよう確認した世代を JSON で Content-Type 付きで POST する', async () => {
     const sent = respond(() => Response.json(draft));
 
-    await expect(api.notes.restore({ params: { id: 'n1' }, body: {} })).resolves.toEqual(draft);
+    await expect(
+      api.notes.restore({ params: { id: 'n1' }, body: { trashGeneration: 1 } }),
+    ).resolves.toEqual(draft);
 
     const [request] = sent;
     expect(request?.method).toBe('POST');
     expect(request?.url).toBe('http://api.test/api/v1/notes/n1/restore');
     expect(request?.headers.get('content-type')).toContain('application/json');
-    expect(await request?.json()).toEqual({});
+    expect(await request?.json()).toEqual({ trashGeneration: 1 });
   });
 
   it('閲覧の記録も、空の JSON を Content-Type 付きで POST し、本文のない 204 を受け取る', async () => {

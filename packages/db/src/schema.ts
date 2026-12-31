@@ -294,6 +294,7 @@ export const notes = pgTable(
     sessionStartedAt: timestamp('session_started_at', { withTimezone: true }),
     lastEditedAt: timestamp('last_edited_at', { withTimezone: true }),
     lastFeedAt: timestamp('last_feed_at', { withTimezone: true }),
+    trashGeneration: integer('trash_generation').notNull().default(0),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     purgeAfter: timestamp('purge_after', { withTimezone: true }),
     /** 作成の要求の Idempotency-Key と、その要求の中身の指紋。付いていなければ null。期限はなく、ノートとともに残る */

@@ -9,7 +9,7 @@ import { WithMessages } from '../../i18n/testing';
 /** 戻す要求と完全に消す要求。テストが置き換えて、返す順と失敗を決める */
 const api = vi.hoisted(() => ({
   restore: async (_id: string, _body: { dailyDate?: string }): Promise<unknown> => ({}),
-  purge: async (_id: string): Promise<unknown> => ({}),
+  purge: async (_id: string, _generation: string): Promise<unknown> => ({}),
 }));
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
@@ -18,7 +18,13 @@ vi.mock('../../lib/api', () => ({
     notes: {
       restore: ({ params, body }: { params: { id: string }; body: { dailyDate?: string } }) =>
         api.restore(params.id, body),
-      purge: ({ id }: { id: string }) => api.purge(id),
+      purge: ({
+        params: { id },
+        headers,
+      }: {
+        params: { id: string };
+        headers: { 'if-match': string };
+      }) => api.purge(id, headers['if-match']),
     },
   },
 }));
@@ -46,6 +52,7 @@ const dates = {
   coEditors: [],
   publishedRevision: null,
   deletedAt: '2026-11-26T01:00:00Z',
+  trashGeneration: 1,
   purgeAfter: '2026-12-26T01:00:00Z',
 };
 const note = (id: string) => ({ id, title: id, provisionalTitle: null, ...dates });
@@ -126,7 +133,7 @@ it('指定した読者を確認してキャンセルでき、確かめて戻し�
   expect(titles()).toEqual(['手順']);
   await restore('手順');
   await press('戻す');
-  expect(send).toHaveBeenCalledExactlyOnceWith('手順', {});
+  expect(send).toHaveBeenCalledExactlyOnceWith('手順', { trashGeneration: 1 });
   expect(titles()).toEqual([]);
 });
 
@@ -324,14 +331,59 @@ for (const publishedRevision of [null, 1]) {
       }
     };
     await submit(0);
-    expect(sent).toHaveBeenCalledExactlyOnceWith('訪問', { dailyDate });
+    expect(sent).toHaveBeenCalledExactlyOnceWith('訪問', { trashGeneration: 1, dailyDate });
     expect(document.body.textContent).toContain('日付を指定せずに');
     expect(choice?.getAttribute('aria-checked')).toBe('true');
     await submit(1);
     expect(sent.mock.calls).toEqual([
-      ['訪問', { dailyDate }],
-      ['訪問', {}],
+      ['訪問', { trashGeneration: 1, dailyDate }],
+      ['訪問', { trashGeneration: 1 }],
     ]);
     expect(titles()).toEqual(['普通']);
   });
 }
+
+it('一覧の再取得で同じノートが移し直されたら、前の確認も復元済みの扱いも引き継がない', async () => {
+  const render = async (trashGeneration: number) =>
+    act(async () =>
+      root.render(
+        <WithMessages>
+          <TrashList notes={[{ ...note('原稿'), trashGeneration }]} />
+        </WithMessages>,
+      ),
+    );
+  await render(1);
+  await press('「原稿」を完全に削除');
+  expect(button('完全に削除')).toBeDefined();
+  await render(2);
+  expect(button('完全に削除')).toBeUndefined();
+  await restore('原稿');
+  expect(titles()).toEqual([]);
+  await render(3);
+  expect(titles()).toEqual(['原稿']);
+});
+
+it.each(['復元', '完全削除'])(
+  '%sが移し直しと重なったら、一覧を読み直すよう促す',
+  async (operation) => {
+    const conflict = new ORPCError('CONFLICT', { defined: true, status: 409 });
+    const send = vi.fn().mockRejectedValue(conflict);
+    api.purge = send;
+    api.restore = send;
+    await act(async () =>
+      root.render(
+        <WithMessages>
+          <TrashList notes={[{ ...note('原稿'), trashGeneration: 7 }]} />
+        </WithMessages>,
+      ),
+    );
+    if (operation === '復元') await restore('原稿');
+    else await purge('原稿');
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      '原稿',
+      operation === '復元' ? { trashGeneration: 7 } : '7',
+    );
+    expect(document.body.textContent).toContain('再読み込み');
+    expect(titles()).toEqual(['原稿']);
+  },
+);

@@ -624,7 +624,9 @@ describe('本（/books）', () => {
       );
     const { id }: Book = await (await create()).json();
     await send('DELETE', `/notes/${theirs}`, bob);
-    expect((await send('DELETE', `/trash/${theirs}`, bob)).status).toBe(204);
+    expect(
+      (await send('DELETE', `/trash/${theirs}`, bob, undefined, { 'if-match': '1' })).status,
+    ).toBe(204);
     const resent = await create();
     expect(resent.status).toBe(201);
     expect(await resent.json()).toMatchObject({ id, noteCount: 1 });

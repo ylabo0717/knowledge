@@ -1,0 +1,1 @@
+ALTER TABLE "notes" ADD COLUMN "trash_generation" integer DEFAULT 0 NOT NULL;

@@ -391,7 +391,9 @@ describe('GET /me/bookmarks', () => {
         { id: b, visibility: 'restricted', readers: [{ handle: 'bob' }], publishedRevision: 1 },
       ],
     });
-    expect((await s.send('POST', `/notes/${b}/restore`, alice, {})).status).toBe(200);
+    expect(
+      (await s.send('POST', `/notes/${b}/restore`, alice, { trashGeneration: 1 })).status,
+    ).toBe(200);
     expect((await s.send('GET', `/notes/${b}`, bob)).status).toBe(200);
     expect((await s.listOf(bob)).ids).toContain(b);
   });

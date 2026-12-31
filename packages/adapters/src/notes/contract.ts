@@ -58,7 +58,7 @@ export const purgeWays: [string, Purge][] = [
   [
     'purgeTrashedNote',
     async (repository, { id, ownerId }) =>
-      (await repository.purgeTrashedNote(id, ownerId, purgedEvents)) ? 1 : 0,
+      (await repository.purgeTrashedNote(id, ownerId, purgedEvents, 1)) === true ? 1 : 0,
   ],
 ];
 
@@ -773,6 +773,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         });
         await f.repository.create(c);
         expect(await lockedRow(f, c.id)).toEqual({
+          trashGeneration: 0,
           ownerId: f.owner.id,
           visibility: 'private',
           readers: [],
@@ -5049,6 +5050,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
             publishedRevision: null,
             title: '大きい',
             body,
+            trashGeneration: 1,
             deletedAt: newer,
             purgeAfter: thirtyDaysAfter(newer),
           },
@@ -5060,6 +5062,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
             publishedRevision: null,
             title: '小さい',
             body,
+            trashGeneration: 1,
             deletedAt: newer,
             purgeAfter: thirtyDaysAfter(newer),
           },
@@ -5071,6 +5074,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
             publishedRevision: 1,
             title: '下書きの題',
             body: '下書きの本文',
+            trashGeneration: 1,
             deletedAt: older,
             purgeAfter: thirtyDaysAfter(older),
           },
@@ -5125,18 +5129,42 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(await f.repository.purgeTrashed(now, purgedEvents)).toBe(0);
       });
 
+      it('同じ時刻に戻してまた移しても、初回の確認では完全削除できない', async () => {
+        const f = await create();
+        const c = await published(f);
+        await trash(f, c.id, at, longAfter);
+        const generation = async () =>
+          (await f.repository.listTrash(f.owner.id)).map((n) => n.trashGeneration);
+        const [old] = await generation();
+        if (old === undefined) throw new Error('ゴミ箱にありません');
+        await restore(f, c.id);
+        await trash(f, c.id, at, longAfter);
+        const [current] = await generation();
+        if (current === undefined) throw new Error('ゴミ箱にありません');
+        expect(await f.repository.purgeTrashedNote(c.id, f.owner.id, purgedEvents, old)).toBe(
+          'conflict',
+        );
+        expect(await generation()).toEqual([current]);
+        expect(current).not.toBe(old);
+        expect(await f.repository.purgeTrashedNote(c.id, f.owner.id, purgedEvents, current)).toBe(
+          true,
+        );
+      });
+
       it('purgeTrashedNote は、完全に消す予定の日時を待たずに、ownerId のゴミ箱のノートを 1 件だけ消して true を返す', async () => {
         const f = await create();
         const purged = await published(f);
         const kept = await published(f);
         for (const c of [purged, kept]) await trash(f, c.id, at, longAfter);
 
-        expect(await f.repository.purgeTrashedNote(purged.id, f.owner.id, purgedEvents)).toBe(true);
+        expect(await f.repository.purgeTrashedNote(purged.id, f.owner.id, purgedEvents, 1)).toBe(
+          true,
+        );
         expect(await f.repository.findDraft(purged.id)).toBeNull();
         expect(await f.repository.findById(purged.id)).toBeNull();
         expect((await f.repository.listTrash(f.owner.id)).map((n) => n.id)).toEqual([kept.id]);
         // もう消えているので、二度目は false
-        expect(await f.repository.purgeTrashedNote(purged.id, f.owner.id, purgedEvents)).toBe(
+        expect(await f.repository.purgeTrashedNote(purged.id, f.owner.id, purgedEvents, 1)).toBe(
           false,
         );
       });
@@ -5151,7 +5179,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         await restore(f, restored.id);
 
         for (const id of [others.id, shown.id, restored.id, crypto.randomUUID(), 'not-a-uuid']) {
-          expect(await f.repository.purgeTrashedNote(id, f.owner.id, purgedEvents)).toBe(false);
+          expect(await f.repository.purgeTrashedNote(id, f.owner.id, purgedEvents, 1)).toBe(false);
         }
         for (const c of [others, shown, restored]) {
           expect(await f.repository.findDraft(c.id)).not.toBeNull();
@@ -5162,7 +5190,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         const f = await create();
         const c = await published(f);
         await trash(f, c.id, at, longAfter);
-        const purge = () => f.repository.purgeTrashedNote(c.id, f.owner.id, purgedEvents);
+        const purge = () => f.repository.purgeTrashedNote(c.id, f.owner.id, purgedEvents, 1);
         expect((await Promise.all([purge(), purge()])).toSorted()).toEqual([false, true]);
       });
 
@@ -5475,7 +5503,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
 
         const trash = { deletedAt: later, purgeAfter: later };
         await share(f, c.id, 'restricted', [f.other.id], trash);
-        expect(await f.repository.purgeTrashedNote(c.id, f.owner.id, () => [])).toBe(true);
+        expect(await f.repository.purgeTrashedNote(c.id, f.owner.id, () => [], 1)).toBe(true);
         expect(await f.repository.findDraft(c.id)).toBeNull();
       });
     });
