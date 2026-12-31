@@ -3712,8 +3712,8 @@ describe('DELETE /trash/{id}', () => {
       });
     expect((await request(path, session, { trashGeneration: 1 })).status).toBe(200);
     expect((await trash(id, session)).status).toBe(204);
-    expect((await remove('1')).status).toBe(409);
-    expect((await request(path, session, { trashGeneration: 1 })).status).toBe(409);
+    await expectProblem(await remove('1'), 409, 'CONFLICT');
+    await expectProblem(await request(path, session, { trashGeneration: 1 }), 409, 'CONFLICT');
     expect((await remove()).status).toBe(428);
     expect((await request(path, session, {})).status).toBe(400);
     expect(await (await request('/trash', session)).json()).toMatchObject({

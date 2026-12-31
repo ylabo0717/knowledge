@@ -107,10 +107,13 @@ export const noteSummary = z.object({
  * 更新の If-Match。直前に取得したバージョン番号を、強い entity-tag（"3"）か数字だけ（3）で送る。
  * 弱い entity-tag（W/"3"）、「*」、複数の値は受け付けない
  */
-const versionTag = z
-  .string()
-  .regex(/^(?:"\d+"|\d+)$/, 'If-Match はバージョン番号を "3" か 3 の形で送ってください')
-  .transform((tag) => Number(tag.replaceAll('"', '')));
+const numericTag = (field: string) =>
+  z
+    .string()
+    .regex(/^(?:"\d+"|\d+)$/, `If-Match は${field}を "3" か 3 の形で送ってください`)
+    .transform((tag) => Number(tag.replaceAll('"', '')));
+
+const versionTag = numericTag('バージョン番号');
 
 /** 本文の見出し。anchor は HTML の見出しの id で、ノートの取得の heading に渡すとその節だけを読める */
 export const noteHeading = z.object({
@@ -4390,13 +4393,16 @@ export const contract = {
         UNAUTHORIZED: errors.UNAUTHORIZED,
         FORBIDDEN: errors.FORBIDDEN,
         NOT_FOUND: errors.NOT_FOUND,
-        PRECONDITION_REQUIRED: errors.PRECONDITION_REQUIRED,
+        PRECONDITION_REQUIRED: {
+          status: 428,
+          message: 'If-Match に、GET /trash で確認した trashGeneration を指定してください。',
+        },
         CONFLICT: { status: 409, message: errors.CONFLICT.message },
       })
       .input(
         z.object({
           params: z.object({ id: z.string() }),
-          headers: z.object({ 'if-match': versionTag.optional() }),
+          headers: z.object({ 'if-match': numericTag('trashGeneration').optional() }),
         }),
       )
       .output(z.void()),

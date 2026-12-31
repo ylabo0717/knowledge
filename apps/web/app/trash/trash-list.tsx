@@ -175,6 +175,10 @@ function TrashItem({
       return;
     }
     setPending(false);
+    if (isDefinedError(result.error) && result.error.code === 'CONFLICT') {
+      setError(t('movedAgain'));
+      return;
+    }
     // 自分のゴミ箱にあったノートが見つからないのは、完全に削除されたとき
     const purged = isDefinedError(result.error) && result.error.code === 'NOT_FOUND';
     if (purged) rememberLeftTrash(note.id);
@@ -193,6 +197,10 @@ function TrashItem({
     if (result.error === null) {
       rememberLeftTrash(note.id);
       onDone('purge');
+      return;
+    }
+    if (isDefinedError(result.error) && result.error.code === 'CONFLICT') {
+      setError(t('movedAgain'));
       return;
     }
     // 見つからないのは、ほかの画面で戻したか、もう完全に消えたとき。どちらかは分からないので、消したことにはしない

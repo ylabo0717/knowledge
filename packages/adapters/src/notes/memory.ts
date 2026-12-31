@@ -146,8 +146,8 @@ interface NoteRow {
   acceptsComments: boolean;
   status: NoteStatus;
   successorId: string | null;
-  /** ゴミ箱に移したときの記録。ゴミ箱になければ null */
   trashGeneration: number;
+  /** ゴミ箱に移したときの記録。ゴミ箱になければ null */
   trash: NoteTrash | null;
   /** 作成の要求の Idempotency-Key。持ち主ごとに一意 */
   idempotency: IdempotencyKey | null;
