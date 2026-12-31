@@ -4559,7 +4559,6 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           {
             id: made.id,
             title: 'AI が作った',
-            body: '',
             updatedAt: minutes(6),
             createdByType: 'agent',
             editing: false,
@@ -4573,7 +4572,6 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           {
             id: edited.id,
             title: '版 5 の題',
-            body: '',
             updatedAt: minutes(5),
             createdByType: 'human',
             editing: false,
@@ -5049,7 +5047,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         }
       });
 
-      it('listTrash は、持ち主のゴミ箱のノートを、下書きの題と本文・移した日時・完全に消す予定の日時とともに、移した日時の新しい順（同じなら ID の大きい順）に返す', async () => {
+      it('listTrash は、持ち主のゴミ箱のノートを、下書きの題・移した日時・完全に消す予定の日時とともに、移した日時の新しい順（同じなら ID の大きい順）に返す', async () => {
         const f = await create();
         const [small, large] = [crypto.randomUUID(), crypto.randomUUID()].toSorted() as [
           string,
@@ -5080,7 +5078,6 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
             coEditors: [],
             publishedRevision: null,
             title: '大きい',
-            body,
             trashGeneration: 1,
             deletedAt: newer,
             purgeAfter: thirtyDaysAfter(newer),
@@ -5092,7 +5089,6 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
             coEditors: [],
             publishedRevision: null,
             title: '小さい',
-            body,
             trashGeneration: 1,
             deletedAt: newer,
             purgeAfter: thirtyDaysAfter(newer),
@@ -5104,7 +5100,6 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
             coEditors: [],
             publishedRevision: 1,
             title: '下書きの題',
-            body: '下書きの本文',
             trashGeneration: 1,
             deletedAt: older,
             purgeAfter: thirtyDaysAfter(older),
@@ -5115,6 +5110,44 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           large,
           oldest.id,
         ]);
+      });
+
+      it('draftBodyStarts は、下書きの本文の先頭を ID ごとに返す。ないノートは入らず、文字の途中で切らない', async () => {
+        const f = await create();
+        const bodies = ['', '短い', '😀😀😀長い本文'];
+        const ids: string[] = [];
+        for (const body of bodies) {
+          const c = creation(f, { body });
+          await f.repository.create(c);
+          ids.push(c.id);
+        }
+        const [empty = '', short = '', long = ''] = ids;
+        expect(
+          await f.repository.draftBodyStarts(f.owner.id, [...ids, crypto.randomUUID()], 4),
+        ).toEqual(
+          new Map([
+            [empty, ''],
+            [short, '短い'],
+            [long, '😀😀😀長'],
+          ]),
+        );
+        expect(await f.repository.draftBodyStarts(f.owner.id, [], 4)).toEqual(new Map());
+      });
+
+      it('draftBodyStarts は、ゴミ箱のノートは持ち主にだけ、ゴミ箱にないノートは共同編集者にも、そうであるあいだだけ返す', async () => {
+        const f = await create();
+        const c = await published(f, { ownerId: f.other.id });
+        const readable = async (userId: string) =>
+          (await f.repository.draftBodyStarts(userId, [c.id], 4)).has(c.id);
+        const both = async () => [await readable(f.other.id), await readable(f.owner.id)];
+        expect(await both()).toEqual([true, false]);
+        await share(f, c.id, 'public', [], null, [f.owner.id]);
+        expect(await both()).toEqual([true, true]);
+        const trash = { deletedAt: later, purgeAfter: new Date('2999-01-01T00:00:00.000Z') };
+        await share(f, c.id, 'public', [], trash, [f.owner.id]);
+        expect(await both()).toEqual([true, false]);
+        await share(f, c.id, 'public', [], null, []);
+        expect(await both()).toEqual([true, false]);
       });
 
       /*
