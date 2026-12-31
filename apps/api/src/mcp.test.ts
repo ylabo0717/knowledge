@@ -273,6 +273,13 @@ const postMcp = (
   headers: Record<string, string>,
   method: string,
   params?: object,
+) => postRaw(app, headers, { jsonrpc: '2.0', id: 1, method, params });
+
+/** /mcp へ、JSON-RPC の本文をそのまま送る */
+const postRaw = (
+  app: ReturnType<typeof setup>['app'],
+  headers: Record<string, string>,
+  body: unknown,
 ) =>
   app.request('/mcp', {
     method: 'POST',
@@ -281,7 +288,7 @@ const postMcp = (
       accept: 'application/json, text/event-stream',
       ...headers,
     },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    body: JSON.stringify(body),
   });
 
 describe('MCP（/mcp）', () => {
@@ -1435,6 +1442,64 @@ describe('MCP（/mcp）', () => {
       (await callError(client, 'create_note', { title: 't', idempotencyKey: crypto.randomUUID() }))
         .code,
     ).toBe('FORBIDDEN');
+  });
+
+  it('一覧に出ないツールを、前の一覧のまま呼んでも、REST と同じ FORBIDDEN で断る', async () => {
+    const s = setup();
+    const secret = s.token('alice', ['notes:read']);
+    const client = await s.connect(secret);
+    const names = (await client.listTools()).tools.map(({ name }) => name);
+    expect(names).not.toContain('create_note');
+    expect(names).not.toContain('get_usage_retention');
+    const rest = await s.app.request('/api/v1/usage/retention', {
+      headers: { authorization: `Bearer ${secret}` },
+    });
+    expect(rest.status).toBe(403);
+    expect((await callError(client, 'get_usage_retention', {})).code).toBe(
+      ((await rest.json()) as { code: string }).code,
+    );
+  });
+
+  it('tools/list を並びの中に入れて送っても、使えるツールだけを並べる。呼び出しも混ぜたときは絞らず、使えないツールを FORBIDDEN で断る', async () => {
+    const s = setup();
+    const headers = { authorization: `Bearer ${s.token('alice', ['notes:read'])}` };
+    const res = await postRaw(s.app, headers, [{ jsonrpc: '2.0', id: 1, method: 'tools/list' }]);
+    const body = await res.text();
+    expect(body).toContain('"list_notes"');
+    expect(body).not.toContain('"create_note"');
+    const mixed = await postRaw(s.app, headers, [
+      { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'create_note', arguments: { idempotencyKey: 'key-1', title: '手順' } },
+      },
+    ]);
+    const mixedBody = await mixed.text();
+    expect(mixedBody).toContain('FORBIDDEN');
+    expect(mixedBody).toContain('"get_usage_retention"');
+  });
+
+  it('list_tags に author を渡すと、その人のノートのタグだけを数える', async () => {
+    const s = setup();
+    const [alice, bob] = await Promise.all(['alice', 'bob'].map((h) => s.connect(s.token(h))));
+    if (alice === undefined || bob === undefined) throw new Error('つなげていない');
+    for (const [client, tag] of [
+      [alice, '障害'],
+      [bob, '手順'],
+    ] as const) {
+      const draft = await call<Draft>(client, 'create_note', {
+        title: tag,
+        tags: [tag],
+        idempotencyKey: crypto.randomUUID(),
+      });
+      await publishSeen(client, draft);
+    }
+    const { tags } = await call<{ tags: { name: string }[] }>(alice, 'list_tags', {
+      author: 'bob',
+    });
+    expect(tags.map(({ name }) => name)).toEqual(['手順']);
   });
 
   it('下書きまでのトークンは、MCP で下書きを作って直せるが、MCP でも REST でも公開と公開範囲の変更はできない', async () => {

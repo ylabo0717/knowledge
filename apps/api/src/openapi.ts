@@ -20,7 +20,7 @@ const openApiGenerator = new OpenAPIGenerator({
 });
 
 /** 仕様書に載せる操作。Markdown と ZIP を返すルートは手続きではないが、同じ URL の下で外部に出しているので足す */
-const documented = {
+export const documented = {
   ...contract,
   notes: { ...contract.notes, getMarkdown: noteMarkdown, exportZip: notesZip },
   me: { ...contract.me, exportZip: ownNotesZip },
