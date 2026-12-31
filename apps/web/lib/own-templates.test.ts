@@ -149,18 +149,22 @@ describe('候補を選んだとき', () => {
     expect(report.mock.calls).toEqual([[null]]);
   });
 
-  it('候補を表示した後に別件の文に変わり、ひな形から外れたら挿入せずに選び直せる', async () => {
+  it('候補を表示した後に別件の文に変わり、ひな形から外れたら今の題と書き出しと編集先が分かる', async () => {
     const changed = {
       id: 't-1',
       title: '別件の商談',
       markdown: '別件の本文',
       tags: ['不要'],
+      secrets: { complete: true, findings: [] },
       version: 1,
     };
     const { editor, report } = await pick('/議事«»', minutes, Promise.resolve(changed));
     await until(() => expect(report).toHaveBeenCalled());
     expect(show(editor.state)).toBe('/議事«»');
-    expect(report.mock.calls).toEqual([[expect.stringContaining('選び直してください')]]);
+    expect(report).toHaveBeenCalledWith(
+      expect.stringMatching(/議事録.*別件の商談.*別件の本文.*「ひな形」.*外れ/),
+      't-1',
+    );
     const current = { ...changed, tags: ['ひな形'], version: 2 };
     const { editor: retry } = await pick('/別件«»', [current], Promise.resolve(current));
     expect(show(retry.state)).toBe('別件の本文«»');

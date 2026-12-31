@@ -11,6 +11,14 @@ Place the cursor on a blank line in the editor.
 1. Select **Insert** to see what you can add. You can also type `/` on an empty line.
 2. Choose an item. There are headings, tables, code, and note boxes, and also templates for things like trying something out or introducing a topic.
 
+Tag one of your notes with “ひな形” to include its draft in the list.
+
+If the template changes while the list is open, your input stays in place. Check the current title and the start of the body, then reopen the list and choose again.
+
+- If the tag was removed, the note no longer appears in the list. Follow the link in the message to open the original note.
+- If the scan found sensitive information or couldn’t finish, the message hides the current title and body.
+- If the note was deleted or you can no longer read its draft, the message shows neither the updated content nor the link.
+
 Select text to reveal buttons for making it bold or turning it into a link.
 
 ## Use Markdown syntax
