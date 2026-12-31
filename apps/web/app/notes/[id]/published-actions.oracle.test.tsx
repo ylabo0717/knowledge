@@ -234,7 +234,10 @@ const changes = [
 
 oracleProperty({
   id: 'published-actions-conflict',
-  owns: ['app/notes/[id]/published-actions.tsx#PublishedActions'],
+  owns: [
+    'app/notes/[id]/published-actions.tsx#PublishedActions',
+    'app/notes/[id]/published-actions.tsx#readMarks',
+  ],
   law: {
     statement:
       '印の解除が競合したら、失敗を知らせ、読み直せた新しい案内だけを表示する。利用者が改めて解除するときだけ、その時の案内を送る。成功後は別の印に競合を持ち越さない。',
