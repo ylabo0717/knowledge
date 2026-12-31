@@ -59,8 +59,8 @@ async function Notes({ searchParams }: { searchParams: SearchParams }) {
   ]);
   // biome-ignore lint/plugin: 開発者に向けた文で、画面には出ない
   if (series.metric !== 'reads') throw new Error('頼んだ指標と違う推移が返った');
-  // 前の28日がそろわないときは、表示しない比較のために全ノートを集計しない。
-  const before = canCompareContent(now.from, series.recordedSince)
+  // 前期の記録がそろわないときは、表示しない比較のために全ノートを集計しない。
+  const before = canCompareContent(now, series.recordedSince)
     ? await forAdminPage(
         path,
         api.usage.content({ to: dayBefore(now.from), limit: USAGE_ITEMS_MAX }),

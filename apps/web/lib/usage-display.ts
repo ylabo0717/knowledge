@@ -188,7 +188,14 @@ export function sortThemes(themes: Theme[], key: ThemeSortKey): Theme[] {
   return themes.toSorted((a, b) => value(b) - value(a) || b.reads - a.reads);
 }
 
-/** API が返した今期の初日を基準に、直前の28日間がすべて記録に含まれるか。 */
-export function canCompareContent(from: string, recordedSince: string | null): boolean {
-  return recordedSince !== null && Date.parse(from) - Date.parse(recordedSince) >= 28 * 86_400_000;
+/**
+ * 今期と同じ長さの前期がすべて記録に含まれるか。
+ * API の日付は両端を含むので、今期の初日までの差が初日から末日までの差を超えれば足りる。
+ */
+export function canCompareContent(
+  { from, to }: Pick<UsageContent, 'from' | 'to'>,
+  recordedSince: string | null,
+): boolean {
+  const start = Date.parse(from);
+  return recordedSince !== null && start - Date.parse(recordedSince) > Date.parse(to) - start;
 }
