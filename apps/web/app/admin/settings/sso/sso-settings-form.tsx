@@ -1,6 +1,7 @@
 'use client';
 
 import { ssoSettingsInput } from '@knowledge/contract';
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { labeledRow } from '../../../../components/ui/field';
@@ -12,9 +13,9 @@ import {
   type SsoSettingsInput,
 } from '../../../../lib/api';
 import { ItemName } from '../../../settings/item-name';
-import { RowItem } from '../../../settings/row-item';
+import { RowContent, RowItem } from '../../../settings/row-item';
 import { CopyButton } from '../../../settings/tokens/copy-button';
-import { copyValue, hint } from '../../../styles';
+import { copyValue, hint, textLink } from '../../../styles';
 import { SettingsField } from '../settings-field';
 import { SettingsFrame, SettingsList } from '../settings-frame';
 import { TrySettings } from '../try-settings';
@@ -115,6 +116,17 @@ export function SsoSettingsForm({ initial }: { initial: ManagedSsoSettings }) {
           />
         </RowItem>
         <CheckConnection read={read} />
+        <RowContent>
+          <p className={`${hint} m-0`}>
+            {t.rich('saveGuide', {
+              a: (label) => (
+                <Link href="/admin/settings/login" className={textLink}>
+                  {label}
+                </Link>
+              ),
+            })}
+          </p>
+        </RowContent>
       </SettingsFrame>
     </div>
   );
