@@ -2,12 +2,12 @@
 
 import { emailDomainInput, LOGIN_EMAIL_DOMAINS_MAX } from '@knowledge/contract';
 import { useTranslations } from 'next-intl';
-import { useId } from 'react';
-import { Field, FieldLabel } from '../../../../components/ui/field';
+import { labeledRow } from '../../../../components/ui/field';
 import { Select } from '../../../../components/ui/select';
 import { Textarea } from '../../../../components/ui/textarea';
 import { browserApi, type LoginSettings, type ManagedLoginSettings } from '../../../../lib/api';
 import { hint } from '../../../styles';
+import { SettingsItem } from '../settings-field';
 import { SettingsFrame } from '../settings-frame';
 
 const keyOf = ({ emailDomains, requireApproval }: LoginSettings) =>
@@ -16,7 +16,6 @@ const keyOf = ({ emailDomains, requireApproval }: LoginSettings) =>
 /** ログインの設定のフォーム。環境変数で決めた項目は、値だけを見せて変えさせない */
 export function LoginSettingsForm({ initial }: { initial: ManagedLoginSettings }) {
   const t = useTranslations('LoginSettingsForm');
-  const domainsHint = useId();
   const managed = (key: ManagedLoginSettings['managedByEnv'][number]) =>
     initial.managedByEnv.includes(key);
   const approvalText = (required: boolean) => t(required ? 'approvalRequired' : 'approvalSkipped');
@@ -48,21 +47,14 @@ export function LoginSettingsForm({ initial }: { initial: ManagedLoginSettings }
           variable="LOGIN_EMAIL_DOMAINS"
         />
       ) : (
-        <>
-          <Field>
-            <FieldLabel>{t('domains')}</FieldLabel>
-            <Textarea
-              name="emailDomains"
-              rows={4}
-              defaultValue={initial.emailDomains.join('\n')}
-              aria-describedby={domainsHint}
-              placeholder="example.com"
-            />
-          </Field>
-          <p id={domainsHint} className={`${hint} m-0`}>
-            {t('domainsGuide')}
-          </p>
-        </>
+        <SettingsItem label={t('domains')} help={t('domainsHelp')} guide={t('domainsGuide')}>
+          <Textarea
+            name="emailDomains"
+            rows={4}
+            defaultValue={initial.emailDomains.join('\n')}
+            placeholder="example.com"
+          />
+        </SettingsItem>
       )}
       {managed('requireApproval') ? (
         <ManagedByEnv
@@ -71,27 +63,23 @@ export function LoginSettingsForm({ initial }: { initial: ManagedLoginSettings }
           variable="LOGIN_REQUIRE_APPROVAL"
         />
       ) : (
-        <>
-          <Field>
-            <FieldLabel>{t('approval')}</FieldLabel>
-            <Select
-              name="requireApproval"
-              defaultValue={String(initial.requireApproval)}
-              items={[false, true].map((value) => ({
-                value: String(value),
-                label: approvalText(value),
-              }))}
-            />
-          </Field>
-          <p className={`${hint} m-0`}>{t('approvalGuide')}</p>
-        </>
+        <SettingsItem label={t('approval')} help={t('approvalHelp')}>
+          <Select
+            name="requireApproval"
+            defaultValue={String(initial.requireApproval)}
+            items={[false, true].map((value) => ({
+              value: String(value),
+              label: approvalText(value),
+            }))}
+          />
+        </SettingsItem>
       )}
     </>
   );
 
   // すべて環境変数で決めていれば、保存するものがない
   if (managed('emailDomains') && managed('requireApproval')) {
-    return <div className="grid gap-4">{fields}</div>;
+    return <div className="grid gap-5">{fields}</div>;
   }
   return (
     <SettingsFrame<LoginSettings, ManagedLoginSettings>
@@ -122,10 +110,12 @@ function ManagedByEnv({
 }) {
   const t = useTranslations('SettingsFrame');
   return (
-    <div>
-      <p className="m-0">{label}</p>
-      <p className="wrap-anywhere mt-1 mb-0 whitespace-pre-wrap font-semibold">{value}</p>
-      <p className={`${hint} mt-1 mb-0`}>{t('managedByEnv', { variable })}</p>
+    <div className={labeledRow}>
+      <p className="m-0 font-bold">{label}</p>
+      <div>
+        <p className="wrap-anywhere m-0 whitespace-pre-wrap">{value}</p>
+        <p className={`${hint} mt-1 mb-0`}>{t('managedByEnv', { variable })}</p>
+      </div>
     </div>
   );
 }

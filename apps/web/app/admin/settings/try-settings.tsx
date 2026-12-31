@@ -2,10 +2,11 @@
 
 import { type ReactNode, useContext, useState } from 'react';
 import { Button } from '../../../components/ui/button';
+import { labeledRow } from '../../../components/ui/field';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { writtenIn } from '../../../lib/written-in';
 import { Failure } from '../../failure-message';
-import { hint } from '../../styles';
+import { ItemName } from '../../settings/item-name';
 import { Saving } from './settings-frame';
 
 type Outcome = { succeeded: string } | { failed: string };
@@ -13,17 +14,20 @@ type Outcome = { succeeded: string } | { failed: string };
 /** 設定を実際に試すボタンと、その結果。フォームの中にあれば、保存する前に、書いてある内容で試す */
 export function TrySettings<Input>({
   children,
+  label,
+  help,
   confirm,
-  guide,
   unavailable,
   read,
   run,
 }: {
   /** ボタンの中身。試している間かを受け取る */
   children: (pending: boolean) => ReactNode;
+  /** ボタンの名前と、試す内容の説明。説明は、書いてある内容で試すときだけ出す */
+  label: string;
+  help?: string | undefined;
   /** AI エージェントが押すときに、人に確かめる文。書いてあるサーバーにつなぎに行くので、保存しなくても確かめる */
   confirm: string;
-  guide: string;
   /** API が断るか、API に届かなかったときの文 */
   unavailable: string;
   /** 欄に書いてある内容。形が合わなければ、直し方を返す（試さない）。省くと、いま効いている設定で試す */
@@ -64,26 +68,27 @@ export function TrySettings<Input>({
   }
 
   return (
-    <div className="grid gap-2">
-      <div>
-        <Button
-          type="button"
-          disabled={pending || saving.pending}
-          data-agent-confirm={confirm}
-          onClick={(event) => void start(event.currentTarget.closest('form'))}
-        >
-          {children(pending)}
-        </Button>
+    <div className={labeledRow}>
+      <div className="grid min-w-0 grid-cols-1 gap-2 sm:col-start-2">
+        <ItemName label={label} help={help}>
+          <Button
+            type="button"
+            disabled={pending || saving.pending}
+            data-agent-confirm={confirm}
+            onClick={(event) => void start(event.currentTarget.closest('form'))}
+          >
+            {children(pending)}
+          </Button>
+        </ItemName>
+        {outcome && 'succeeded' in outcome && (
+          <p role="status" className="wrap-anywhere m-0">
+            {outcome.succeeded}
+          </p>
+        )}
+        {outcome && 'failed' in outcome && (
+          <Failure className="wrap-anywhere m-0">{outcome.failed}</Failure>
+        )}
       </div>
-      <p className={`${hint} m-0`}>{guide}</p>
-      {outcome && 'succeeded' in outcome && (
-        <p role="status" className="wrap-anywhere m-0">
-          {outcome.succeeded}
-        </p>
-      )}
-      {outcome && 'failed' in outcome && (
-        <Failure className="wrap-anywhere m-0">{outcome.failed}</Failure>
-      )}
     </div>
   );
 }

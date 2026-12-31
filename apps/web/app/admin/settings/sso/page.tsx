@@ -16,10 +16,10 @@ export default async function SsoSettingsPage() {
   return (
     <main>
       <SettingsHeader page="sso" />
-      <p>
+      <p className="mt-0">
         {t.rich('ssoGuide', {
           a: (label) => (
-            <Link href="/admin/audit-logs" className={textLink}>
+            <Link href="/admin/settings/login" className={textLink}>
               {label}
             </Link>
           ),

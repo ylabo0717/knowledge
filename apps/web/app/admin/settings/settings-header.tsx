@@ -24,7 +24,7 @@ export function SettingsHeader({ page }: { page: (typeof pages)[number][0] }) {
   return (
     <>
       <AdminHeader title={tSettings('title')} />
-      <nav aria-label={t('pages')} className={`${segments} text-body`}>
+      <nav aria-label={t('pages')} className={`${segments} mb-6 text-body`}>
         {pages.map(([name, href]) => (
           <Link key={name} href={href} aria-current={name === page} className={segmentLink}>
             {t(`page.${name}`)}

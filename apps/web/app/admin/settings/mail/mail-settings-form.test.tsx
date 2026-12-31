@@ -149,7 +149,9 @@ describe('MailSettingsForm', () => {
     api.test.mockReturnValue(new Promise(() => {}));
     api.update.mockReturnValue(new Promise(() => {}));
     await show(opened);
-    const [testButton, saveButton] = [...document.querySelectorAll('button')].slice(-2);
+    const [testButton, saveButton] = [
+      ...document.querySelectorAll('button[data-agent-confirm]'),
+    ] as HTMLElement[];
     for (const button of [testButton, testButton, saveButton, saveButton]) {
       await act(async () => button?.click());
     }

@@ -224,7 +224,9 @@ describe('SsoSettingsForm', () => {
     api.check.mockReturnValue(new Promise(() => {}));
     api.update.mockReturnValue(new Promise(() => {}));
     await show(opened);
-    const [checkButton, saveButton] = [...document.querySelectorAll('button')].slice(-2);
+    const [checkButton, saveButton] = [
+      ...document.querySelectorAll('button[data-agent-confirm]'),
+    ] as HTMLElement[];
     for (const button of [checkButton, checkButton, saveButton, saveButton]) {
       await act(async () => button?.click());
     }

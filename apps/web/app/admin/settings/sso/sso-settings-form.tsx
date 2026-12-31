@@ -2,8 +2,8 @@
 
 import { ssoSettingsInput } from '@knowledge/contract';
 import { useTranslations } from 'next-intl';
-import { useId, useState } from 'react';
-import { Field, FieldLabel } from '../../../../components/ui/field';
+import { useState } from 'react';
+import { labeledRow } from '../../../../components/ui/field';
 import { Select } from '../../../../components/ui/select';
 import {
   browserApi,
@@ -11,9 +11,10 @@ import {
   type SsoSettings,
   type SsoSettingsInput,
 } from '../../../../lib/api';
+import { ItemName } from '../../../settings/item-name';
 import { CopyButton } from '../../../settings/tokens/copy-button';
 import { copyValue, hint } from '../../../styles';
-import { SettingsField } from '../settings-field';
+import { SettingsField, SettingsItem } from '../settings-field';
 import { SettingsFrame, SettingsList } from '../settings-frame';
 import { TrySettings } from '../try-settings';
 
@@ -24,7 +25,6 @@ const keyOf = ({ issuer, clientId, trustEmail }: SsoSettings) =>
 export function SsoSettingsForm({ initial }: { initial: ManagedSsoSettings }) {
   const t = useTranslations('SsoSettingsForm');
   const tFrame = useTranslations('SettingsFrame');
-  const trustGuide = useId();
   const [hasSecret, setHasSecret] = useState(initial.hasSecret);
   const trustText = (trust: boolean) => t(trust ? 'trustAll' : 'trustVerified');
 
@@ -35,23 +35,24 @@ export function SsoSettingsForm({ initial }: { initial: ManagedSsoSettings }) {
   ];
 
   const redirect = (
-    <div className="grid gap-1">
-      <p className="m-0">{t('redirectUri')}</p>
+    <div className={labeledRow}>
+      <ItemName label={t('redirectUri')} help={t('redirectHelp')}>
+        <p className="m-0 font-bold">{t('redirectUri')}</p>
+      </ItemName>
       <div className="flex flex-wrap items-center gap-2">
         <code className={copyValue}>{initial.redirectUri}</code>
         <CopyButton value={initial.redirectUri} label={t('copyRedirectUri')} />
       </div>
-      <p className={`${hint} m-0`}>{t('redirectGuide')}</p>
     </div>
   );
 
   if (initial.managedByEnv) {
     return (
-      <div className="grid gap-4">
+      <div className="grid gap-5">
         <SettingsList items={describe(initial)} />
         <p className={`${hint} m-0`}>{tFrame('managedByEnv', { variable: 'OIDC_ISSUER' })}</p>
         {redirect}
-        <CheckConnection guide={t('checkGuideManaged')} managed={initial} />
+        <CheckConnection managed={initial} />
       </div>
     );
   }
@@ -72,7 +73,7 @@ export function SsoSettingsForm({ initial }: { initial: ManagedSsoSettings }) {
   };
 
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-5">
       {redirect}
       <SettingsFrame<SsoSettingsInput, ManagedSsoSettings>
         initial={initial}
@@ -99,24 +100,20 @@ export function SsoSettingsForm({ initial }: { initial: ManagedSsoSettings }) {
           label={t('clientSecret')}
           name="clientSecret"
           type="password"
-          guide={t(hasSecret ? 'secretSaved' : 'secretGuide')}
+          help={t(hasSecret ? 'secretSavedHelp' : 'secretHelp')}
+          guide={hasSecret && t('secretSaved')}
         />
-        <Field>
-          <FieldLabel>{t('trustEmail')}</FieldLabel>
+        <SettingsItem label={t('trustEmail')} help={t('trustHelp')} guide={t('trustGuide')}>
           <Select
             name="trustEmail"
             defaultValue={String(initial.trustEmail)}
-            aria-describedby={trustGuide}
             items={[false, true].map((value) => ({
               value: String(value),
               label: trustText(value),
             }))}
           />
-        </Field>
-        <p id={trustGuide} className={`${hint} m-0`}>
-          {t('trustGuide')}
-        </p>
-        <CheckConnection guide={t('checkGuide')} read={read} />
+        </SettingsItem>
+        <CheckConnection read={read} />
       </SettingsFrame>
     </div>
   );
@@ -124,11 +121,9 @@ export function SsoSettingsForm({ initial }: { initial: ManagedSsoSettings }) {
 
 /** ID プロバイダーにつながるかを確かめる */
 function CheckConnection({
-  guide,
   managed,
   read,
 }: {
-  guide: string;
   /** 環境変数で決めた設定。画面で決めるなら省き、欄に書いたものを使う */
   managed?: SsoSettings;
   /** 欄に書いてある内容。環境変数で決めていれば省く */
@@ -138,7 +133,8 @@ function CheckConnection({
   return (
     <TrySettings<SsoSettingsInput>
       confirm={t('checkConfirm')}
-      guide={guide}
+      label={t('check')}
+      help={read && t('checkHelp')}
       unavailable={t('checkFailed')}
       read={read}
       run={async (sending) => {

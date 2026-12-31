@@ -5,7 +5,7 @@ import type { MailTemplate } from '../../../../lib/api';
 import { forAdminPage, serverApi } from '../../../../lib/api-server';
 import { settingsTitle } from '../../../../lib/page-title';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
-import { badge, card, noteList, textLink } from '../../../styles';
+import { badge, card, noteList } from '../../../styles';
 import { SettingsHeader } from '../settings-header';
 
 export const generateMetadata = settingsTitle('mailTemplates');
@@ -16,15 +16,7 @@ export default async function MailTemplatesPage() {
   return (
     <main>
       <SettingsHeader page="mailTemplates" />
-      <p>
-        {t.rich('mailTemplatesGuide', {
-          a: (label) => (
-            <Link href="/admin/audit-logs" className={textLink}>
-              {label}
-            </Link>
-          ),
-        })}
-      </p>
+      <p className="mt-0">{t('mailTemplatesGuide')}</p>
       <SkeletonWhenSlow kind="page" content={Templates()} />
     </main>
   );

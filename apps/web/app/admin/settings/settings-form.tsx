@@ -8,8 +8,6 @@ import {
 } from '@knowledge/contract';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useId } from 'react';
-import { Field, FieldLabel } from '../../../components/ui/field';
 import { Input } from '../../../components/ui/input';
 import { Select } from '../../../components/ui/select';
 import { Textarea } from '../../../components/ui/textarea';
@@ -17,7 +15,8 @@ import { browserApi, type SiteSettings } from '../../../lib/api';
 import { editorModes } from '../../../lib/editor-mode';
 import { paraphrasesFromText, paraphrasesText } from '../../../lib/search-paraphrases';
 import { settingsKey } from '../../../lib/settings-saver';
-import { hint, textLink } from '../../styles';
+import { textLink } from '../../styles';
+import { SettingsItem } from './settings-field';
 import { SettingsFrame } from './settings-frame';
 
 /** 全体設定の「全般」のフォーム */
@@ -36,10 +35,6 @@ export function SettingsForm({
   const t = useTranslations('GlobalSettingsForm');
   const tParaphrases = useTranslations('SearchParaphrases');
   const tMode = useTranslations('EditorMode');
-  const paraphrasesHint = useId();
-  const fileMaxHint = useId();
-  const quotaHint = useId();
-  const emailHint = useId();
   const emailAudience = (shared: boolean) => (shared ? t('everyone') : t('privateEmail'));
   return (
     <SettingsFrame<SiteSettings, SiteSettings>
@@ -76,45 +71,40 @@ export function SettingsForm({
       confirm={t('confirm')}
       {...(notice && { notice })}
     >
-      <Field>
-        <FieldLabel>{t('editorMode')}</FieldLabel>
+      <SettingsItem label={t('editorMode')} help={t('editorModeHelp')}>
         <Select
           name="defaultEditorMode"
           defaultValue={draft.defaultEditorMode}
           items={editorModes.map((value) => ({ value, label: tMode(`mode.${value}`) }))}
         />
-      </Field>
-      <p className={`${hint} m-0`}>{t('editorModeGuide')}</p>
-      <Field>
-        <FieldLabel>{t('profileEmail')}</FieldLabel>
+      </SettingsItem>
+      <SettingsItem label={t('profileEmail')} help={t('profileEmailHelp')}>
         <Select
           name="showProfileEmail"
           defaultValue={draft.showProfileEmail ? 'everyone' : 'private'}
-          aria-describedby={emailHint}
           items={[
             { value: 'private', label: emailAudience(false) },
             { value: 'everyone', label: emailAudience(true) },
           ]}
         />
-      </Field>
-      <p id={emailHint} className={`${hint} m-0`}>
-        {t('profileEmailGuide')}
-      </p>
-      <Field>
-        <FieldLabel>{t('paraphrases')}</FieldLabel>
+      </SettingsItem>
+      <SettingsItem
+        label={t('paraphrases')}
+        help={t('paraphrasesHelp')}
+        guide={t('paraphrasesGuide')}
+      >
         <Textarea
           name="searchParaphrases"
           rows={6}
           defaultValue={paraphrasesText(draft.searchParaphrases)}
-          aria-describedby={paraphrasesHint}
           placeholder={t('paraphrasesExample')}
         />
-      </Field>
-      <p id={paraphrasesHint} className={`${hint} m-0`}>
-        {t('paraphrasesGuide')}
-      </p>
-      <Field>
-        <FieldLabel>{t('fileMax')}</FieldLabel>
+      </SettingsItem>
+      <SettingsItem
+        label={t('fileMax')}
+        help={t('fileMaxHelp', { imageMax: IMAGE_MAX_BYTES / MIB })}
+        guide={t('fileMaxGuide', { max: FILE_MAX_MIB_LIMIT })}
+      >
         <Input
           name="fileMaxMib"
           type="number"
@@ -123,28 +113,13 @@ export function SettingsForm({
           max={FILE_MAX_MIB_LIMIT}
           step={1}
           defaultValue={String(draft.fileMaxMib)}
-          aria-describedby={fileMaxHint}
           className="w-32"
         />
-      </Field>
-      <p id={fileMaxHint} className={`${hint} m-0`}>
-        {t('fileMaxGuide', { max: FILE_MAX_MIB_LIMIT, imageMax: IMAGE_MAX_BYTES / MIB })}
-      </p>
-      <Field>
-        <FieldLabel>{t('uploadQuota')}</FieldLabel>
-        <Input
-          name="uploadQuotaGib"
-          type="number"
-          min={1}
-          max={UPLOAD_QUOTA_GIB_LIMIT}
-          step={1}
-          defaultValue={String(draft.uploadQuotaGib ?? '')}
-          aria-describedby={quotaHint}
-          className="w-32"
-        />
-      </Field>
-      <p id={quotaHint} className={`${hint} m-0`}>
-        {t.rich('uploadQuotaGuide', {
+      </SettingsItem>
+      <SettingsItem
+        label={t('uploadQuota')}
+        help={t('uploadQuotaHelp')}
+        guide={t.rich('uploadQuotaGuide', {
           max: UPLOAD_QUOTA_GIB_LIMIT,
           a: (text) => (
             <Link href="/admin/attachments" className={textLink}>
@@ -152,7 +127,17 @@ export function SettingsForm({
             </Link>
           ),
         })}
-      </p>
+      >
+        <Input
+          name="uploadQuotaGib"
+          type="number"
+          min={1}
+          max={UPLOAD_QUOTA_GIB_LIMIT}
+          step={1}
+          defaultValue={String(draft.uploadQuotaGib ?? '')}
+          className="w-32"
+        />
+      </SettingsItem>
     </SettingsFrame>
   );
 }

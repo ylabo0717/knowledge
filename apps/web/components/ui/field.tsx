@@ -1,7 +1,7 @@
 import { Field as UiField } from '@ui-sdk/react/field';
 import type { ComponentProps } from 'react';
 
-export { FieldLabel } from '@ui-sdk/react/field';
+export { FieldDescription, FieldLabel } from '@ui-sdk/react/field';
 
 /** 項目の名前と中身の並べ方。広い画面では左に名前、右に中身を置き、名前の文字を中身の 1 行目にそろえる */
 export const labeledRow =
