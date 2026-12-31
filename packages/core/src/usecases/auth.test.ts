@@ -215,7 +215,7 @@ function setup(
     },
     loginCodes: loginCodes.repository,
     sessions: {
-      create: async (s: Parameters<SessionRepository['create']>[0]) => {
+      create: async (s: Parameters<SessionRepository['create']>[0]): Promise<string | null> => {
         created.push(s);
         const secret = `secret-${created.length}`;
         sessions.set(secret, {
@@ -790,6 +790,15 @@ describe('loginWithSso', () => {
   const withTrust = (deps: ReturnType<typeof setup>['deps'], trustSsoEmail = false) => ({
     ...deps,
     trustSsoEmail,
+  });
+
+  it('途中で管理者が失効させていたら、アカウントが無効とは伝えず、ログインし直しを求める', async () => {
+    const { deps } = setup();
+    // 失効の回数が、ログインの前に読んだものから進んでいると、セッションは作られない
+    const revoked = { ...deps, sessions: { ...deps.sessions, create: async () => null } };
+    expect(await loginWithSso(withTrust(revoked), account)).toEqual({
+      kind: 'unconfirmed',
+    });
   });
 
   it('初めてなら、確かめてあるアドレスを小文字にした人で 7 日のセッションを作る', async () => {

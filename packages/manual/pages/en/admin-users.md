@@ -35,7 +35,7 @@ Disabling an account leaves the user's published notes and comments in place. Se
 
 Selecting a book does not transfer ownership of its chapters. Select the individual notes as well to transfer them. Private books stay with the original owner. Chapter order and access to each note stay the same. If the new owner cannot read the full table of contents, nothing is transferred. Choose someone who can read the full table of contents. If it needs editing and the original owner is allowed to log in again, enable their account, ask them to edit it, then disable the account before retrying.
 
-After you select **Revoke access**, the user can log back in immediately if their account is enabled. If you use SSO, also sign the user out at the identity provider to prevent anyone from logging in again on a lost device.
+After you select **Revoke access**, the user can log back in immediately if their account is enabled. However, if your site has no email settings, anyone who isn't an admin can't log in with an SSO account that was unlinked. They can link it again after you set up email. If you use SSO, also sign the user out at the identity provider to prevent anyone from logging in again on a lost device.
 
 Disabling an account alone leaves its API tokens intact. Any unexpired tokens will work again when you enable the account. To prevent this, select **Revoke access** before you enable it.
 
