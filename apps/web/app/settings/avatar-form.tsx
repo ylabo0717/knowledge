@@ -41,13 +41,19 @@ export function AvatarForm({ me }: { me: { id: string; displayName: string; disa
   const inputId = useId();
   const tCommon = useTranslations('Common');
   const [version, setVersion] = useState(0);
-  const [loadFailed, setLoadFailed] = useState(false);
   const [image, setImage] = useState<{ tag: string; src: string | null } | null>(null);
   /** 画像を上げているか。上げていない人には外すボタンを出さない */
   const [hasImage, setHasImage] = useState(false);
   const chooser = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<
+    | 'loadFailed'
+    | 'damaged'
+    | 'unreadable'
+    | 'conflict'
+    | { cause: unknown; fallback: 'deleteFailed' | 'failed' }
+    | null
+  >(null);
   const asMe = { context: { writer: me.id } };
 
   // 表示していない画像の ETag を送らないよう、画像と ETag を同じ応答から取る。
@@ -72,7 +78,7 @@ export function AvatarForm({ me }: { me: { id: string; displayName: string; disa
       setImage({ tag, src });
     }
     void load().catch(() => {
-      if (!controller.signal.aborted) setLoadFailed(true);
+      if (!controller.signal.aborted) setError('loadFailed');
     });
     return () => {
       controller.abort();
@@ -81,7 +87,10 @@ export function AvatarForm({ me }: { me: { id: string; displayName: string; disa
   }, [me.id, version]);
 
   /** action を呼んで、失敗すれば知らせて false を返す。成功すれば変更をほかの画面に知らせる */
-  async function run(action: () => Promise<unknown>, failure: string): Promise<boolean> {
+  async function run(
+    action: () => Promise<unknown>,
+    failure: 'deleteFailed' | 'failed',
+  ): Promise<boolean> {
     setBusy(true);
     setError(null);
     const result = await safe(action());
@@ -89,8 +98,8 @@ export function AvatarForm({ me }: { me: { id: string; displayName: string; disa
     if (result.error !== null) {
       setError(
         result.error instanceof ORPCError && result.error.code === 'CONFLICT'
-          ? tCommon('changedElsewhere')
-          : errorMessage(result.error, failure),
+          ? 'conflict'
+          : { cause: result.error, fallback: failure },
       );
       return false;
     }
@@ -105,7 +114,7 @@ export function AvatarForm({ me }: { me: { id: string; displayName: string; disa
     if (
       !(await run(
         () => browserApi.me.avatar.delete({ headers: { 'if-match': image?.tag } }, asMe),
-        t('deleteFailed'),
+        'deleteFailed',
       ))
     )
       return;
@@ -124,7 +133,7 @@ export function AvatarForm({ me }: { me: { id: string; displayName: string; disa
       square = await squared(file);
     } catch {
       setBusy(false);
-      setError(t('unreadable'));
+      setError('unreadable');
       return;
     }
     if (
@@ -134,7 +143,7 @@ export function AvatarForm({ me }: { me: { id: string; displayName: string; disa
             { headers: { 'if-match': image?.tag }, body: { file: square } },
             asMe,
           ),
-        t('failed'),
+        'failed',
       )
     ) {
       setImage(null);
@@ -152,7 +161,7 @@ export function AvatarForm({ me }: { me: { id: string; displayName: string; disa
           source={image?.src ?? null}
           onImageShown={() => setHasImage(true)}
           onImageFailed={() => {
-            setError(t('damaged'));
+            setError('damaged');
             setHasImage(true);
           }}
         />
@@ -184,8 +193,15 @@ export function AvatarForm({ me }: { me: { id: string; displayName: string; disa
         )}
       </div>
       <p className={hint}>{t('guide')}</p>
-      {loadFailed && <Failure>{t('loadFailed')}</Failure>}
-      {error !== null && <Failure>{error}</Failure>}
+      {error !== null && (
+        <Failure>
+          {error === 'conflict'
+            ? tCommon('changedElsewhere')
+            : typeof error === 'string'
+              ? t(error)
+              : errorMessage(error.cause, t(error.fallback))}
+        </Failure>
+      )}
     </section>
   );
 }

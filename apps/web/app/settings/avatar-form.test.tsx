@@ -98,7 +98,9 @@ it('画像が壊れていても、取得した画像だけは削除できる', a
   );
 });
 
-it('同じ画面で言語が変わっても表示した画像を取り直さない', async () => {
+it('同じ画面で言語が変われば、画像を取り直さずに表示できない案内を訳し直す', async () => {
+  await act(async () => document.querySelector('img')?.dispatchEvent(new Event('error')));
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('表示できません');
   await act(async () =>
     root.render(
       <WithMessages locale="en">
@@ -108,6 +110,7 @@ it('同じ画面で言語が変わっても表示した画像を取り直さな�
   );
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('cannot be displayed');
 });
 
 it.each([500, 200])('画像の取得に失敗したかタグがないときは変更できない（%s）', async (status) => {
@@ -122,6 +125,15 @@ it.each([500, 200])('画像の取得に失敗したかタグがないときは�
   expect(document.querySelector('[role=alert]')?.textContent).toContain('ページを再読み込み');
   expect(document.querySelector('input')?.disabled).toBe(true);
   expect(deletion()).toBeUndefined();
+  await act(async () =>
+    root.render(
+      <WithMessages locale="en">
+        <AvatarForm key="retry" me={{ id: 'u1', displayName: '山田', disabled: false }} />
+      </WithMessages>,
+    ),
+  );
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('Could not load');
+  expect(fetch).toHaveBeenCalledTimes(2);
 });
 
 async function choose() {
