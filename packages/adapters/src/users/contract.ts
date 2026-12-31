@@ -8,6 +8,7 @@ import {
   listMentionCandidates,
   type SessionRepository,
   type SiteSettingsRepository,
+  type SsoIdentity,
   SsoLinkUnconfirmedError,
   type StorageCleanupRepository,
   type UserProfileChanges,
@@ -15,6 +16,7 @@ import {
   type UserRole,
 } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
+import { newSession } from '../testing/new-session.js';
 
 /** 共通テストに渡すもの */
 export interface UserRepositoryFixture {
@@ -45,6 +47,8 @@ export interface UserRepositoryFixture {
  */
 export function describeUserRepository(name: string, create: () => Promise<UserRepositoryFixture>) {
   describe(`UserRepository: ${name}`, () => {
+    /** ほかのテストと重ならない SSO の ID */
+    const newSso = () => ({ issuer: 'https://idp.example.com', subject: crypto.randomUUID() });
     const at = new Date('2026-11-27T10:00:00.123+09:00');
     /** ほかのテストと重ならないアドレス */
     const newEmail = () => `user-${crypto.randomUUID().slice(0, 8)}@example.com`;
@@ -147,9 +151,6 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
     });
 
     describe('SSO の ID との紐付け', () => {
-      /** ほかのテストと重ならない ID */
-      const newSso = () => ({ issuer: 'https://idp.example.com', subject: crypto.randomUUID() });
-
       it('もういる人には、本人だと確かめたときだけ紐付ける。確かめていなければ何も変えずに投げる', async () => {
         const f = await create();
         const existing = await f.repository.signIn(newEmail(), at);
@@ -159,7 +160,7 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
           SsoLinkUnconfirmedError,
         );
         expect(await f.repository.findBySsoIdentity(sso)).toBeNull();
-        expect(await f.repository.signIn(existing.email, at, { sso, linkConfirmed: true })).toEqual(
+        expect(await f.repository.signIn(existing.email, at, { sso, linkConfirmedAt: 0 })).toEqual(
           existing,
         );
         expect(await f.repository.findBySsoIdentity(sso)).toEqual(existing);
@@ -185,7 +186,7 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         const sso = newSso();
         const user = await f.repository.signIn(newEmail(), at);
         await Promise.all(
-          [1, 2].map(() => f.repository.signIn(user.email, at, { sso, linkConfirmed: true })),
+          [1, 2].map(() => f.repository.signIn(user.email, at, { sso, linkConfirmedAt: 0 })),
         );
         const logs = (await f.auditLogs.list(null, 100)).filter((l) => l.targetId === user.id);
         expect(logs).toMatchObject([
@@ -819,11 +820,10 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
           await f.repository.signIn(newEmail(), at),
         ];
         const signedIn = (userId: string) =>
-          f.sessions.create({
+          newSession(f.sessions, {
             userId,
             createdAt: at,
             expiresAt: new Date(at.getTime() + 7 * 86_400_000),
-            confirmedAt: null,
           });
         const secrets = [await signedIn(user.id), await signedIn(user.id)];
         const others = await signedIn(other.id);
@@ -902,11 +902,11 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
       };
       /** その人のログインの手段をひととおり作り、いま使えるものの名前を答える関数を返す */
       const issueAll = async (f: UserRepositoryFixture, userId: string, email: string) => {
-        const session = await f.sessions.create({
+        const session = await newSession(f.sessions, {
+          accessGeneration: await f.repository.accessGeneration(email),
           userId,
           createdAt: at,
           expiresAt,
-          confirmedAt: null,
         });
         const token = await createToken(f, userId, session);
         const upload = await f.tokens.createUploadSecret(token.id, expiresAt);
@@ -954,14 +954,61 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         },
       );
 
+      it('呼ぶたびに失効の回数が増え、前の回数で確かめた人は、セッションを作れず SSO も紐付けられない', async () => {
+        const f = await create();
+        const user = await f.repository.signIn(newEmail(), at);
+        const sso = newSso();
+        const session = { userId: user.id, createdAt: at, expiresAt, confirmedAt: null };
+        for (const before of [0, 1]) {
+          expect(await f.repository.accessGeneration(user.email)).toBe(before);
+          await f.repository.revokeAccess(user.id, audit(null, user.id));
+          expect(await f.sessions.create({ ...session, accessGeneration: before })).toBeNull();
+          await expect(
+            f.repository.signIn(user.email, at, { sso, linkConfirmedAt: before }),
+          ).rejects.toThrow(SsoLinkUnconfirmedError);
+        }
+        expect(await f.sessions.create({ ...session, accessGeneration: 2 })).not.toBeNull();
+        expect(await f.repository.accessGeneration(newEmail())).toBe(0);
+      });
+
+      it.each([
+        ['メールのコード', false],
+        ['SSO', true],
+      ])(
+        '%sで作った人は、作ったときの手段だけを残し、あとから紐付けた SSO を外す。最終ログインは変えない',
+        async (_, bySso) => {
+          const f = await create();
+          const [first, ...later] = [newSso(), newSso(), newSso()];
+          const user = await f.repository.signIn(newEmail(), at, bySso ? { sso: first } : {});
+          // SSO で作った人のメールのコードは、その人のアドレスでしか使えないので、失効のあとも使える
+          await f.repository.signIn(user.email, at);
+          const last = new Date(at.getTime() + 60_000);
+          for (const sso of later) {
+            await f.repository.signIn(user.email, last, { sso, linkConfirmedAt: 0 });
+          }
+          const other = await f.repository.signIn(newEmail(), at);
+          const others = newSso();
+          await f.repository.signIn(other.email, at, { sso: others, linkConfirmedAt: 0 });
+
+          await f.repository.revokeAccess(user.id, audit(null, user.id));
+          for (const sso of later) expect(await f.repository.findBySsoIdentity(sso)).toBeNull();
+          expect((await f.repository.findBySsoIdentity(first as SsoIdentity))?.id).toBe(
+            bySso ? user.id : undefined,
+          );
+          expect((await f.repository.findBySsoIdentity(others))?.id).toBe(other.id);
+          const query = { text: user.handle, filter: null, after: null, limit: 10 };
+          const listed = (await f.repository.list(query)).find((u) => u.id === user.id);
+          expect(listed?.lastLoginAt).toEqual(last);
+        },
+      );
+
       it('呼ぶたびに監査ログに残す。先に失効したトークンの日時は変えない', async () => {
         const f = await create();
         const user = await f.repository.signIn(newEmail(), at);
-        const session = await f.sessions.create({
+        const session = await newSession(f.sessions, {
           userId: user.id,
           createdAt: at,
           expiresAt,
-          confirmedAt: null,
         });
         const { id } = await createToken(f, user.id, session);
         await f.tokens.revoke(user.id, id, at);

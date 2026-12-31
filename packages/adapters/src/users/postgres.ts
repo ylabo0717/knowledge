@@ -36,7 +36,7 @@ import {
   type SQL,
   sql,
 } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
+import { alias, type PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
 import { deleteLoginCodes } from '../login-codes/postgres.js';
 import { deleteSessions } from '../sessions/postgres.js';
@@ -134,6 +134,27 @@ async function linkedUserId(
   return row?.userId;
 }
 
+/**
+ * ユーザーを作ったもの（ID がいちばん小さい）のほかの、SSO の紐付けを外す。
+ * 管理画面の最終ログインは紐付けの日時から出すので、残すものに引き継ぐ
+ */
+async function unlinkLaterSso(tx: Tx, userId: string) {
+  const [first, ...later] = await tx
+    .select()
+    .from(userIdentities)
+    .where(eq(userIdentities.userId, userId))
+    .orderBy(asc(userIdentities.id));
+  const unlinked = later.filter((identity) => identity.provider !== 'email').map(({ id }) => id);
+  if (first === undefined || unlinked.length === 0) return;
+  await tx
+    .update(userIdentities)
+    .set({
+      lastLoginAt: sql`(select max(last_login_at) from user_identities where user_id = ${userId})`,
+    })
+    .where(eq(userIdentities.id, first.id));
+  await tx.delete(userIdentities).where(inArray(userIdentities.id, unlinked));
+}
+
 /** 管理者の操作を書く直前に、操作した人がいまも有効な管理者かを確かめる */
 export const isActiveAdmin = (row: Pick<Row, 'role' | 'status'> | undefined): boolean =>
   row?.role === 'admin' && row.status === 'active';
@@ -152,7 +173,7 @@ export class PostgresUserRepository implements UserRepository {
       pending = false,
       admin = false,
       sso,
-      linkConfirmed = false,
+      linkConfirmedAt,
       displayName,
       locale,
     }: SignInOptions = {},
@@ -164,9 +185,16 @@ export class PostgresUserRepository implements UserRepository {
        * アドレスを先に読むのは、同じ人の 2 つのログインが重なり、もう一方がユーザーを作って付けたところでも見つけるため
        */
       const findExisting = async () => {
-        const [row] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email));
+        // 一括の失効（revokeAccess）と重ならないように押さえてから、紐付けと失効の回数を見る
+        const [row] = await tx
+          .select({ id: users.id, accessGeneration: users.accessGeneration })
+          .from(users)
+          .where(eq(users.email, email))
+          .for('key share');
         const linked = sso && (await linkedUserId(tx, sso));
-        if (row && sso && !linked && !linkConfirmed) throw new SsoLinkUnconfirmedError();
+        if (row && sso && !linked && linkConfirmedAt !== row.accessGeneration) {
+          throw new SsoLinkUnconfirmedError();
+        }
         return linked ?? row?.id;
       };
       let userId = await findExisting();
@@ -233,6 +261,14 @@ export class PostgresUserRepository implements UserRepository {
       if (!row) throw new Error(`ユーザー ${userId} がない`);
       return toUser(row);
     });
+  }
+
+  async accessGeneration(email: string): Promise<number> {
+    const [row] = await this.db
+      .select({ generation: users.accessGeneration })
+      .from(users)
+      .where(eq(users.email, email));
+    return row?.generation ?? 0;
   }
 
   async findByEmail(email: string): Promise<User | null> {
@@ -341,7 +377,8 @@ export class PostgresUserRepository implements UserRepository {
       await deleteSessions(tx, id);
       await deleteLoginCodes(tx, email);
       await revokeTokens(tx, id, audit.at);
-      return {};
+      await unlinkLaterSso(tx, id);
+      return { accessGeneration: sql`${users.accessGeneration} + 1` };
     });
   }
 
@@ -352,7 +389,7 @@ export class PostgresUserRepository implements UserRepository {
   private async changeAsAdmin(
     id: string,
     audit: AuditEntry,
-    change: (before: Row, tx: Tx) => Promise<Partial<typeof users.$inferInsert> | null>,
+    change: (before: Row, tx: Tx) => Promise<PgUpdateSetSource<typeof users> | null>,
   ): Promise<User | null | 'actor_not_admin'> {
     if (!isUuid(id)) return null;
     return this.db.transaction(async (tx) => {
