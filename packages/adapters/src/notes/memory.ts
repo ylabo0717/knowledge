@@ -1208,11 +1208,17 @@ export class MemoryNoteRepository implements NoteRepository {
       );
   }
 
-  async draftBodyStarts(ids: readonly string[], length: number): Promise<Map<string, string>> {
+  async draftBodyStarts(
+    userId: string,
+    ids: readonly string[],
+    length: number,
+  ): Promise<Map<string, string>> {
     return new Map(
       ids.flatMap((id) => {
         const row = this.rows.get(id);
-        return row ? [[id, Array.from(row.body).slice(0, length).join('')] as const] : [];
+        return row && (row.ownerId === userId || isDraftShownTo(accessOf(row), userId))
+          ? [[id, Array.from(row.body).slice(0, length).join('')] as const]
+          : [];
       }),
     );
   }

@@ -473,7 +473,7 @@ function setup() {
         trashQueries.push(ownerId);
         return trashed;
       },
-      draftBodyStarts: async (ids, length) => {
+      draftBodyStarts: async (_userId, ids, length) => {
         bodyReads.push(ids.length);
         return new Map(
           ids.flatMap((id) => {

@@ -1340,8 +1340,15 @@ export interface NoteRepository {
    * ゴミ箱のノートは決まった日数で完全に消えて多くはたまらないので、ページ送りはしない
    */
   listTrash(ownerId: string): Promise<TrashedNote[]>;
-  /** 下書きの本文の先頭 length 文字（ID ごと）。ないノートは入らない。だれに見せてよいかは確かめない */
-  draftBodyStarts(ids: readonly string[], length: number): Promise<Map<string, string>>;
+  /**
+   * 下書きの本文の先頭 length 文字（ID ごと）。入るのは、userId の人のノート（ゴミ箱も含む）と、共同編集者として下書きを読めるノートだけ。
+   * 一覧を読んだあとに共同編集者から外れた人には、そのあとの下書きを見せない
+   */
+  draftBodyStarts(
+    userId: string,
+    ids: readonly string[],
+    length: number,
+  ): Promise<Map<string, string>>;
   /**
    * 完全に消す予定の日時が now 以前のゴミ箱のノートを、版・タグ・そのノートから出ているリンクとともに消し、消した数を返す。
    * ほかのノートからそのノートへのリンクは残し、リンク先を空（未作成のノートへのリンクと同じ）にする。

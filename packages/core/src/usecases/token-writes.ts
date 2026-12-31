@@ -75,7 +75,7 @@ const targets = async (
  * 失効したトークンでも読める。ないか、ほかの人のトークンなら null
  */
 export async function listTokenWrites(
-  deps: TokenWriteDeps & Pick<NoteDeps, 'secrets'>,
+  deps: TokenWriteDeps & Pick<NoteDeps, 'secrets' | 'clock'>,
   viewer: SessionViewer,
   tokenId: string,
   since: Date | null,

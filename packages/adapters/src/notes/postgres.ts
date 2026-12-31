@@ -954,11 +954,15 @@ export class PostgresNoteRepository implements NoteRepository {
     );
   }
 
-  async draftBodyStarts(ids: readonly string[], length: number): Promise<Map<string, string>> {
+  async draftBodyStarts(
+    userId: string,
+    ids: readonly string[],
+    length: number,
+  ): Promise<Map<string, string>> {
     const rows = await this.db
       .select({ id: notes.id, start: sql<string>`left(${notes.body}, ${length})` })
       .from(notes)
-      .where(inArray(notes.id, [...ids]));
+      .where(and(inArray(notes.id, [...ids]), or(eq(notes.ownerId, userId), draftShownTo(userId))));
     return new Map(rows.map(({ id, start }) => [id, start]));
   }
 

@@ -5117,14 +5117,32 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           ids.push(c.id);
         }
         const [empty = '', short = '', long = ''] = ids;
-        expect(await f.repository.draftBodyStarts([...ids, crypto.randomUUID()], 4)).toEqual(
+        expect(
+          await f.repository.draftBodyStarts(f.owner.id, [...ids, crypto.randomUUID()], 4),
+        ).toEqual(
           new Map([
             [empty, ''],
             [short, '短い'],
             [long, '😀😀😀長'],
           ]),
         );
-        expect(await f.repository.draftBodyStarts([], 4)).toEqual(new Map());
+        expect(await f.repository.draftBodyStarts(f.owner.id, [], 4)).toEqual(new Map());
+      });
+
+      it('draftBodyStarts は、ゴミ箱のノートは持ち主にだけ、ゴミ箱にないノートは共同編集者にも、そうであるあいだだけ返す', async () => {
+        const f = await create();
+        const c = await published(f, { ownerId: f.other.id });
+        const readable = async (userId: string) =>
+          (await f.repository.draftBodyStarts(userId, [c.id], 4)).has(c.id);
+        const both = async () => [await readable(f.other.id), await readable(f.owner.id)];
+        expect(await both()).toEqual([true, false]);
+        await share(f, c.id, 'public', [], null, [f.owner.id]);
+        expect(await both()).toEqual([true, true]);
+        const trash = { deletedAt: later, purgeAfter: new Date('2999-01-01T00:00:00.000Z') };
+        await share(f, c.id, 'public', [], trash, [f.owner.id]);
+        expect(await both()).toEqual([true, false]);
+        await share(f, c.id, 'public', [], null, []);
+        expect(await both()).toEqual([true, false]);
       });
 
       /*

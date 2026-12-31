@@ -340,8 +340,8 @@ export const PROVISIONAL_TITLE_MAX_LENGTH = 30;
 export const PROVISIONAL_TITLE_SCAN_LENGTH = 8000;
 
 /**
- * 一覧で仮見出しと書き出しを作るために読む、本文の先頭の長さ。取り出す範囲の終わりから始まる秘密の鍵のような長い秘密情報も、
- * 後ろまで読んで見つけられるよう、取り出す範囲の 2 倍にする
+ * 一覧で仮見出しと書き出しを作るために読む、本文の先頭の長さ。取り出す範囲の終わりから始まる秘密情報も、
+ * 後ろまで読んで見つけられるよう、取り出す範囲の 2 倍にする。これより長い秘密の鍵は、withRecoveryPreviews が始まりの行で見分ける
  */
 export const BODY_START_LENGTH = PROVISIONAL_TITLE_SCAN_LENGTH * 2;
 
