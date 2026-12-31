@@ -129,9 +129,22 @@ describe('スクリプトを止めた HTML', () => {
     }
   });
 
+  it('1 つのタグがとても長くても、ためずに届いた分から送る', async () => {
+    let read = 0;
+    const tag = Buffer.from('<img src="data:'.padEnd(PIECE_BYTES, 'A'));
+    const pieces = async function* () {
+      for (read = 1; read <= 3; read++) yield read === 1 ? tag : Buffer.alloc(PIECE_BYTES, 'A');
+    };
+    const response = await htmlFrameResponse({ size: 3 * PIECE_BYTES, pieces }, true);
+    const body = response.body?.getReader();
+    expect((await body?.read())?.value?.length).toBe(PIECE_BYTES);
+    expect(read).toBe(1);
+  });
+
   it.each([
     ['UTF-8。文字が境目をまたぐ', 'あ', 'text/html; charset=utf-8'],
     ['UTF-8 でない。違いは 2 つ目の分だけにある', '\x82', 'text/html'],
+    ['UTF-8 でない。文字の途中で終わる', '\xe3\x81', 'text/html'],
   ])('文字コードは、大きな HTML でも終わりまで見て決める: %s', async (_, last, type) => {
     const end = Buffer.from(last, last === 'あ' ? 'utf-8' : 'latin1');
     const html = Buffer.concat([

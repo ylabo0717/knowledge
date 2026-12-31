@@ -428,27 +428,28 @@ describe('readAttachment', () => {
     expect(s.spans).toEqual([]);
   });
 
-  it('大きなファイルは、求められるまで次の 1 MiB を読まない', async () => {
+  it('大きなファイルは、初めに 64 KiB だけ読み、求められるまで次の 1 MiB を読まない', async () => {
     const { s, attachment } = await uploaded();
-    const size = 2 * PIECE_BYTES + 1;
+    const first = 64 * 1024;
+    const size = first + PIECE_BYTES + 1;
     s.rows.set(attachment.id, { ...attachment, size });
     s.objects.set(attachment.storageKey, { body: new Uint8Array(size), contentType: 'image/png' });
     const pieces = (await readAttachment(s.deps, alice, attachment.id))?.body.pieces();
-    const last = 2 * PIECE_BYTES;
+    const last = first + PIECE_BYTES;
     const read = [];
     for (let i = 0; i < 4; i++) {
       const next = await pieces?.next();
       read.push([next?.value?.length, s.spans.length]);
     }
     expect(read).toEqual([
-      [PIECE_BYTES, 1],
+      [first, 1],
       [PIECE_BYTES, 2],
       [1, 3],
       [undefined, 3],
     ]);
     expect(s.spans).toEqual([
-      [0, PIECE_BYTES - 1],
-      [PIECE_BYTES, last - 1],
+      [0, first - 1],
+      [first, last - 1],
       [last, last],
     ]);
   });

@@ -21,10 +21,12 @@ async function seen({
   start,
   end,
   piece,
+  first,
 }: {
   start: number;
   end: number;
   piece: number;
+  first: number;
 }): Promise<Seen> {
   const reads: string[] = [];
   const text = (bytes: Uint8Array) => String.fromCharCode(...bytes);
@@ -36,6 +38,7 @@ async function seen({
     },
     { start, end },
     piece,
+    first,
   );
   const opened = [...reads];
   const steps: Seen['steps'] = [];
@@ -59,22 +62,37 @@ oracleProperty({
   owns: ['src/domain/file-body.ts#openFileBody'],
   law: {
     statement:
-      '求められた部分を、抜けも重なりもなく順に返す。1 回に読むのは決めた大きさまでで、求められるまで次を読まない。最初の分だけは、応答を始める前に読む。大きさは中身と一致し、読み直しても同じ中身を返す。続きのある中身の先頭は、送り終えたら持ち続けない。',
+      '求められた部分を、抜けも重なりもなく順に返す。1 回に読むのは決めた大きさまでで、1 回で読み切れないときの最初の分は、さらに小さく読む。求められるまで次を読まない。最初の分だけは、応答を始める前に読む。大きさは中身と一致し、読み直しても同じ中身を返す。続きのある中身の先頭は、送り終えたら持ち続けない。',
     authority: '2026-12-30 の依頼「計測で重かった 8 件も直す」',
-    limits: '7 バイトのファイルのすべての部分と、空のファイル。1 回に読む大きさは 1〜8 バイト。',
+    limits:
+      '7 バイトのファイルのすべての部分と、空のファイル。1 回に読む大きさは 1〜8 バイト。最初の分は、それ以下のすべて。',
   },
-  histories: upTo(8).flatMap((n) => [
-    { start: 0, end: -1, piece: n + 1 },
-    ...upTo(FILE.length).flatMap((start) =>
-      upTo(FILE.length - start).map((more) => ({ start, end: start + more, piece: n + 1 })),
-    ),
-  ]),
-  label: ({ start, end, piece }) => `${start}-${end}/${piece}`,
-  model: ({ start, end, piece }): Seen => {
+  histories: upTo(8).flatMap((n) =>
+    upTo(n + 1).flatMap((f) => [
+      { start: 0, end: -1, piece: n + 1, first: f + 1 },
+      ...upTo(FILE.length).flatMap((start) =>
+        upTo(FILE.length - start).map((more) => ({
+          start,
+          end: start + more,
+          piece: n + 1,
+          first: f + 1,
+        })),
+      ),
+    ]),
+  ),
+  label: ({ start, end, piece, first }) => `${start}-${end}/${first},${piece}`,
+  model: ({ start, end, piece, first }): Seen => {
     const want = FILE.slice(start, end + 1);
-    const parts = upTo(Math.max(1, Math.ceil(want.length / piece))).map((i) =>
-      want.slice(i * piece, (i + 1) * piece),
-    );
+    const rest = want.slice(first);
+    const parts =
+      want.length <= piece
+        ? [want]
+        : [
+            want.slice(0, first),
+            ...upTo(Math.ceil(rest.length / piece)).map((i) =>
+              rest.slice(i * piece, (i + 1) * piece),
+            ),
+          ];
     const steps = [...parts, null].map((got, i) => ({ got, reads: parts.slice(0, i + 1) }));
     return {
       size: want.length,
@@ -92,7 +110,7 @@ oracleProperty({
   calibrations: [
     {
       name: '先に全部を読む',
-      history: { enumerated: '0-1/1' },
+      history: { enumerated: '0-1/1,1' },
       law: '求められた部分だけ',
       corrupt: () => [
         {

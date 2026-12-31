@@ -18,7 +18,7 @@ const REQUESTS = { name: 'requests', running: 6 };
 const UPLOADS = { name: 'uploads', running: 3 };
 /** 大きなファイルが順番を待っている間に、同じ人の画面を待たせないよう分ける */
 const FILES = { name: 'files', running: 6 };
-/** 大きなファイルは送り終えるまで続くので、その間に小さな画像を待たせないよう、送り始める前にここへ移す */
+/** 大きなファイルは送り終えるまで続くので、その間に小さな画像を待たせないよう、送り始める前に FILES を出てここに並ぶ */
 const DOWNLOADS = { name: 'downloads', running: 6 };
 /** すべてのノートを読みながら送るので重い */
 const EXPORTS = { name: 'exports', running: 1 };
@@ -89,13 +89,14 @@ export function shareFairly(
         kind === EXPORTS || c.res.headers.get('content-type')?.startsWith('text/event-stream');
       if (streams && c.res.body) c.res = new Response(whenDone(c.res.body, leave), c.res);
       else {
-        if (kind === FILES && isLargeFile(c.res)) {
+        leave();
+        // HEAD は本文を送らないので、順番を待たない
+        if (kind === FILES && c.req.method !== 'HEAD' && isLargeFile(c.res)) {
           const res = await sendInTurn(c.res, enterLane);
           // 空にしてから入れないと、断る応答にも、ファイルの長さなどのヘッダーが写る
           c.res = undefined;
           c.res = res;
         }
-        leave();
       }
     }
   };
