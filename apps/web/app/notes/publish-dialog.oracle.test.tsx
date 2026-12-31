@@ -60,6 +60,7 @@ oracleProperty({
           空の案内: true,
           同名: false,
           開けない: false,
+          やめられる: true,
           照会: [],
           確認中: [false],
           残ったタイマー数: 0,
@@ -82,6 +83,7 @@ oracleProperty({
           空の案内: false,
           同名: true,
           開けない: true,
+          やめられる: true,
         },
   driver: async ({ stage, move }, observe) => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -180,6 +182,9 @@ oracleProperty({
         vi.advanceTimersByTime(1000);
       });
       const text = document.querySelector('[role=dialog]')?.textContent;
+      const cancelable = [...document.querySelectorAll('[role=dialog] button')].some(
+        (b) => b.textContent === 'キャンセル',
+      );
       await confirm();
       result = {
         失敗の案内: failure,
@@ -194,6 +199,7 @@ oracleProperty({
         空の案内: text?.includes('本文は空です。'),
         同名: text?.includes('見積参照のリンク先を選んでください'),
         開けない: text?.includes('開けない人がいるリンクが 1 件'),
+        やめられる: cancelable,
       };
     } catch (error) {
       result = { 例外: String(error) };
