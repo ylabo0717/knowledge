@@ -391,7 +391,7 @@
     box-sizing: border-box;
     max-width: 440px;
     min-height: calc(100dvh - 140px);
-    margin-block: 0 70px;
+    margin: 0 auto 70px;
     padding: 16px;
   }
 
@@ -401,8 +401,9 @@
     word-break: auto-phrase;
   }
 
-  /* 入口ですることは 1 つだけなので、ヘッダーの検索や「書く」を出さない（ログインの前は使えない）。高さは残し、画面を移っても中身を動かさない */
-  body:has(> main[data-layout="entrance"]) > header {
+  /* 入口ですることは 1 つだけなので、ヘッダーの検索や「書く」を出さない（ログインの前は使えない）。高さは残し、画面を移っても中身を動かさない。
+     移ったあとも、前のページは display: none で残る（cacheComponents の Activity）ので、見えているものだけを数える */
+  body:has(> main[data-layout="entrance"]:not([style*="display: none"])) > header {
     visibility: hidden;
   }
 

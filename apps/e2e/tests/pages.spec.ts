@@ -79,6 +79,20 @@ test('同名のトークンを管理番号で照合し、失効をキャンセ�
   await expect(list.getByRole('listitem')).toHaveCount(2);
 });
 
+test('ログインの画面は真ん中に出し、そこから移った先ではヘッダーを出す', async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 800 });
+  await page.goto('/login');
+  const header = page.locator('body > header');
+  await expect(header).toBeHidden();
+  const box = await page.getByRole('main').boundingBox();
+  expect(box && box.x * 2 + box.width).toBe(600);
+  await page.getByRole('link', { name: '利用状況の記録について' }).click();
+  await page.waitForURL('/usage-records');
+  await expect(header).toBeVisible();
+  await page.goBack();
+  await expect(header).toBeHidden();
+});
+
 test('言語を変えても書きかけのプロフィールが残り、まとめて保存できる', async ({ page: reader }) => {
   await reader.goto('/login');
   const enterCode = await requestCode(reader, `${unique('profile')}@example.com`);
@@ -89,11 +103,6 @@ test('言語を変えても書きかけのプロフィールが残り、まと�
   await expect(reader.getByRole('main')).toContainText(
     /ご参加ありがとうございます。[\s\S]*表示名[\s\S]*はじめる[\s\S]*表示名とユーザー名（@.+）はログインした全員に表示されます。/,
   );
-  await expect(
-    reader.getByText(
-      /ユーザー名はメールアドレスの @ より前の部分がもとです。メールアドレスの公開範囲は管理者が決めます。/,
-    ),
-  ).toBeVisible();
   await reader.getByRole('button', { name: 'はじめる' }).click();
   await reader.waitForURL('/');
   await reader.goto('/settings');

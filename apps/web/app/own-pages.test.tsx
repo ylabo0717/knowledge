@@ -149,6 +149,27 @@ it('担当する4件のうち引き継ぎ3件と現在全員に公開してい�
   expect(html).toContain('自分で作成 1 件、引き継ぎ 3 件。いま全員に公開中 3 件。');
 });
 
+it.each([
+  ['読まれた月', { readers: 2, aiReferences: 0 }, { bars: true, table: true }],
+  ['AI だけが参照した月', { readers: 0, aiReferences: 4 }, { bars: false, table: true }],
+  ['反応のない月', { readers: 0, aiReferences: 0 }, { bars: false, table: false }],
+])(
+  'マイページは、%sだけなら、中身のある棒と表だけを出し、引き継ぎがなければ内訳を出さない',
+  async (_, counts, shown) => {
+    const insights = await api.me.insights();
+    vi.spyOn(api.me, 'insights').mockResolvedValueOnce({
+      ...insights,
+      months: [{ month: '2026-11-01', ...counts }] as never[],
+    });
+    const html = await htmlOf(<MyPage />);
+    expect({
+      bars: html.includes('aria-label="月ごとの読者（延べ）"'),
+      table: html.includes('月ごとの表'),
+    }).toEqual(shown);
+    expect(html).not.toContain('引き継ぎ 0 件');
+  },
+);
+
 it('ノートごとの集計に、読者数と閲覧回数を並べる。集計待ちなら、どちらも 0 とは書かない', async () => {
   const insights = await api.me.insights();
   vi.spyOn(api.me, 'insights').mockResolvedValueOnce({
