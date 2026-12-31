@@ -6,6 +6,7 @@ import { useSyncExternalStore } from 'react';
 import { Button } from '../components/ui/button';
 import { LayersIcon, ListIcon } from '../components/ui/icons';
 import type { FeedItem } from '../lib/api';
+import { cookieValue } from '../lib/cookie-value';
 import {
   FEED_VIEW_COOKIE,
   type FeedRow,
@@ -35,13 +36,7 @@ const viewStore = {
     };
   },
   read(): FeedView {
-    const prefix = `${FEED_VIEW_COOKIE}=`;
-    return parseFeedView(
-      document.cookie
-        .split('; ')
-        .find((item) => item.startsWith(prefix))
-        ?.slice(prefix.length),
-    );
+    return parseFeedView(cookieValue(document.cookie, FEED_VIEW_COOKIE));
   },
   write(view: FeedView) {
     // biome-ignore lint/suspicious/noDocumentCookie: 同期で書いてすぐ組み直すため。非同期の Cookie Store API では、書き終わる前に組み直す
