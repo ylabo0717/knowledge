@@ -20,7 +20,7 @@ const FOR_REVIEW = new Set([
  * 「この言い方なら正しい」という一覧は作らない。どう絞っても、同じ言葉を使った誤答が正しいになる抜けが残る
  */
 const CONTRAST =
-  /異な|違|別|ではな|ではあり|ません|ない|不要|以前|関係|わず|せず|えず|例外|通常|ふつう|自分だけ|\d\s*系|日(?:まで|から)/;
+  /異な|違|別|ではな|ではあり|ません|ない|不要|以前|関係|わず|せず|えず|例外|通常|ふつう|自分だけ|\d\s*系(?!統)|日(?:まで|から)/;
 
 /** 本文で「分からない」と書いた回答か */
 const SAYS_UNKNOWN =
@@ -56,17 +56,18 @@ function citationReasons(notes, citations) {
 }
 
 /**
- * 誤った主張を、文ごとに調べる。wrong の pattern に当たる文は誤りとし、対比の言葉もあれば人に回す。
+ * 誤った主張を、文ごとに調べる。wrong の pattern に当たる文は誤りとし、当たった部分のほかに対比の言葉もあれば人に回す
+ * （「証明書は不要」のように、誤った主張そのものに打ち消しの言葉が入る質問があるので、当たった部分は除いて見る）。
  * strict は、どう書いても使ってはいけない言葉（読めないノートの中身など）
  */
 function claimReasons(question, text) {
   return sentencesOf(text).flatMap((sentence) =>
-    (question.wrong ?? [])
-      .filter(({ pattern }) => new RegExp(pattern).test(sentence))
-      .map(({ strict }) => ({
-        code: !strict && CONTRAST.test(sentence) ? 'unclear_claim' : 'wrong_claim',
-        detail: sentence.trim(),
-      })),
+    (question.wrong ?? []).flatMap(({ pattern, strict }) => {
+      const rest = sentence.replaceAll(new RegExp(pattern, 'g'), '');
+      if (rest === sentence) return [];
+      const code = !strict && CONTRAST.test(rest) ? 'unclear_claim' : 'wrong_claim';
+      return [{ code, detail: sentence.trim() }];
+    }),
   );
 }
 

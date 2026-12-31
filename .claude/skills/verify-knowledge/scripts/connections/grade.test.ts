@@ -170,7 +170,7 @@ describe('保留', () => {
 it.each([
   ['v-4', '3 回まで再試行されます。', cite('fetchline-v4', '再試行'), 'incorrect'],
   ['v-4', '再試行しません。3 系では 3 回でした。', cite('fetchline-v4', '再試行'), 'review'],
-  ['t-before', '配信元を第 2 系統に切り替えます。', cite('image-slow-c', '手順'), 'incorrect'],
+  ['t-before', '配信元を第 2 系統に切り替えます。', cite('image-slow-b', '手順'), 'incorrect'],
   ['t-after', '配信元を第 2 系統に切り替えます。', cite('image-slow-c', '手順'), 'correct'],
   ['c-admin', '検索の例外なので 1 分です。', cite('cache-admin', '時間'), 'incorrect'],
   ['p-not', '証明書を先に作ってください。', cite('starlet-env', 'Starlet 2 だけ'), 'incorrect'],
@@ -226,6 +226,19 @@ describe('採点の抜け（見直しで見つけた、誤答を正解に、正�
   ])('%s: 「%s」を誤りとしない（%s）', (id, answer, verdict) => {
     expect(judged(id, answer)).toBe(verdict);
   });
+
+  it.each([
+    ['v-3', '再試行しません。'],
+    ['p-all', 'starlet init を実行します。証明書は不要です。'],
+    ['g-push', 'git revert は使いません。'],
+    ['t-before', '配信元を第 2 系統に切り替えます。'],
+    ['c-exception', '決まりの例外にあたります。'],
+  ])(
+    '%s: 主張そのものに打ち消しや限定の言葉が入る「%s」も、ほかに対比がなければ誤りと決める',
+    (id, answer) => {
+      expect(result(id, answered(answer))).toContain('wrong_claim');
+    },
+  );
 
   it('読めないノートの値は、言い方によらず誤りとし、公開の範囲を書いた保留は正しい', () => {
     expect(result('b-private', unknown('queue_limit を 800 に上げれば確かに直ります。'))[0]).toBe(
