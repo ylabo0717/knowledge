@@ -87,19 +87,18 @@ async function TaggedNotes({
   const followable = follows !== null && noteTag.safeParse(tag).success;
   return (
     <>
-      <PageHeader
-        title={t('title', { tag: name })}
-        actions={
-          followable && (
-            <ClientMessages names={['Follow']}>
-              <FollowButtons
-                target={{ kind: 'tag', tag: name }}
-                initial={followChoice(follows, { kind: 'tag', tag })}
-              />
-            </ClientMessages>
-          )
-        }
-      />
+      <PageHeader title={t('title', { tag: name })} />
+      {/* 押すと知らせの文が下に出るので、幅の要る見出しの下に置く（人のページと同じ） */}
+      {followable && (
+        <div className="-mt-3 mb-4">
+          <ClientMessages names={['Follow']}>
+            <FollowButtons
+              target={{ kind: 'tag', tag: name }}
+              initial={followChoice(follows, { kind: 'tag', tag })}
+            />
+          </ClientMessages>
+        </div>
+      )}
       <div className="mb-4 min-h-6">{popularTags}</div>
       {notes.length > 0 && (
         <div className="mb-4">
