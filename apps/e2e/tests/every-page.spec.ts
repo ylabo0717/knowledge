@@ -10,7 +10,14 @@ import {
   editElsewhere,
   type Places,
 } from './awkward-data.ts';
-import { offScaleText, rivalPrimaries, textSteps, unevenButtons, unevenFields } from './design.ts';
+import {
+  offScaleText,
+  overlappingControls,
+  rivalPrimaries,
+  textSteps,
+  unevenButtons,
+  unevenFields,
+} from './design.ts';
 import { overflowing, overflowingPanels, touching } from './layout.ts';
 import { chooseLocale, expect, requestCode, signInAsAdmin, test, unique } from './people.ts';
 import { ADMIN_STATE, SWEEP_TAG, savedPlaces } from './sweep-data.ts';
@@ -216,6 +223,7 @@ const outOfShape = async (page: Page): Promise<string[]> => [
   ...(await page.evaluate(offScaleText, textSteps)),
   ...(await page.evaluate(unevenButtons)),
   ...(await page.evaluate(unevenFields)),
+  ...(await page.evaluate(overlappingControls)),
   ...(await page.evaluate(rivalPrimaries)),
 ];
 

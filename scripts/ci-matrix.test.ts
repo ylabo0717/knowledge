@@ -105,6 +105,17 @@ it('週次の検査は読み取りに限り、失敗時の通知だけを別の�
   expect(jobs.notify.steps[0].uses).toBeUndefined();
 });
 
+/** 種類のラベルの決め方は .claude/skills/create-issue/SKILL.md */
+it('ワークフローが登録する issue には、種類のラベルを 1 つだけ付ける', () => {
+  const commands = readdirSync(workflows).flatMap(
+    (file) => workflow(file).match(/gh issue create.*/g) ?? [],
+  );
+  expect(commands).not.toEqual([]);
+  for (const command of commands) {
+    expect(command.match(/--label (bug|enhancement|documentation)\b/g)).toHaveLength(1);
+  }
+});
+
 it('リポジトリ全体のテスト（test:repo）を、どれかのジョブが走らせる', () => {
   expect(all(/\bpnpm test:repo\b/g)).toHaveLength(1);
 });

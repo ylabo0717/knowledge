@@ -35,7 +35,7 @@ import type { TokenScope } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import { createApp } from './app.js';
-import { seenTarget } from './testing.js';
+import { seenTarget, trashDraft } from './testing.js';
 
 type Book = z.output<typeof book>;
 
@@ -120,6 +120,7 @@ function setup() {
     return { token, session };
   };
 
+  const trash = (id: string, auth: string) => trashDraft(app, id, credential(auth));
   const send = (
     method: string,
     path: string,
@@ -173,7 +174,7 @@ function setup() {
     return res.json();
   };
 
-  return { user, send, createPublished, setVisibility, createBook };
+  return { trash, user, send, createPublished, setVisibility, createBook };
 }
 
 describe('本（/books）', () => {
@@ -334,7 +335,7 @@ describe('本（/books）', () => {
   });
 
   it('読めなくなったノートは、読めない人の本に出さず、あることも知らせない。戻れば元の場所に並ぶ', async () => {
-    const { user, createPublished, createBook, setVisibility, send } = setup();
+    const { trash, user, createPublished, createBook, setVisibility, send } = setup();
     const [alice, bob, carol] = [
       user('alice').token(),
       user('bob').token(),
@@ -361,7 +362,7 @@ describe('本（/books）', () => {
     expect(await seenBy(bob)).toEqual({ notes: noteIds, noteCount: 3, ids: null });
     await setVisibility(bob, hidden, 'public');
     expect(await seenBy(carol)).toEqual({ notes: noteIds, noteCount: 3, ids: null });
-    await send('DELETE', `/notes/${hidden}`, bob);
+    await trash(hidden, bob);
     expect(await seenBy(bob)).toEqual({ notes: [first, last], noteCount: 2, ids: null });
   });
 
@@ -609,7 +610,7 @@ describe('本（/books）', () => {
   });
 
   it('入れたノートが完全に消されても、見ていた並びのまま保存でき、作成の送り直しも先の本を返す', async () => {
-    const { user, createPublished, send } = setup();
+    const { trash, user, createPublished, send } = setup();
     const [alice, bob] = [user('alice').token(), await user('bob').session()];
     const [mine, theirs] = [await createPublished(alice), await createPublished(bob)];
     const create = () =>
@@ -623,7 +624,7 @@ describe('本（/books）', () => {
         },
       );
     const { id }: Book = await (await create()).json();
-    await send('DELETE', `/notes/${theirs}`, bob);
+    await trash(theirs, bob);
     expect(
       (await send('DELETE', `/trash/${theirs}`, bob, undefined, { 'if-match': '1' })).status,
     ).toBe(204);

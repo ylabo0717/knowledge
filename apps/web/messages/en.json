@@ -116,7 +116,6 @@
     "changedElsewhere": "This was changed on another screen. Reload the page.",
     "editedWhileSaving": "Changes you made while saving aren't saved yet. Save again.",
     "openLogin": "Open the login page",
-    "leaveProfile": "{drafts} Leave without saving?",
     "help": "About {label}"
   },
   "NoteWords": {
@@ -1174,6 +1173,7 @@
     "changes": "See what changed in the <a>version history</a>."
   },
   "TrashButton": {
+    "changed": "This note has changed. Reload the page to check the latest version.",
     "unsaved": "The note wasn't moved to trash because you have unsaved changes or attachments",
     "failed": "Couldn't move the note to trash. Try again.",
     "agent": "Move this note to trash and hide it from other people",
@@ -2235,6 +2235,7 @@
     "agent": "Change your display name and what you wrote about yourself. Other people can see both",
     "failed": "Couldn't save. Try again.",
     "unsaved": "Your profile has unsaved changes.",
+    "leave": "You have unsaved changes to your profile. Leave without saving?",
     "save": "Save",
     "discard": "Revert",
     "saved": "Profile saved"
@@ -2925,10 +2926,10 @@
     "added": "Added “{first}” and “{second}” to the search synonyms. Not saved yet.",
     "ssoGuide": "Lets people log in with an identity provider account (Entra ID, Keycloak, and others). If no domains are set in the <a>login settings</a>, setting up SSO turns off logging in with an email code.",
     "mailTemplatesGuide": "Each email uses the language its recipient has chosen.",
-    "semanticSearchGuide": "Lets people find notes that are similar in meaning even if the words differ. You can check whether the index is ready on the <b>delivery status</b> page.",
+    "semanticSearchGuide": "Lets people find notes that are similar in meaning even if the words differ. You can check whether the index is ready on the <a>delivery status</a> page.",
     "siteGuideGuide": "The text shown on <about>About this site</about> in the menu. Changes are shown to everyone as soon as you save.",
     "announcementGuide": "Shown at the bottom right of the screen to everyone who's logged in.",
-    "usageRecordsGuide": "Anyone can see the current settings in <b>About usage records</b>."
+    "usageRecordsGuide": "Anyone can see the current settings in <a>About usage records</a>."
   },
   "GlobalSettingsForm": {
     "noParaphrases": "None",

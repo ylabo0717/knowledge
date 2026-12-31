@@ -252,7 +252,7 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
     markdown: BODY,
     dailyDate: '2026-12-22',
   });
-  await call(owner, 'DELETE', `/notes/${trashed}`);
+  await trashDraft(owner, trashed);
 
   const theirs = await published(other, { title: LONG_TITLE, markdown: `[[${LONG_TITLE}]]` });
   // 「古い情報」の印は、一覧・検索の候補・本の目次で、長い題と並ぶ
@@ -361,4 +361,16 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
       timeZone: 'Asia/Tokyo',
     }),
   };
+}
+
+export async function trashDraft(page: Page, id: string) {
+  const path = `/notes/${id}`;
+  const note = await call<{ version: number; publishedRevision: number | null }>(
+    page,
+    'GET',
+    `${path}/draft`,
+  );
+  await call(page, 'DELETE', path, {
+    headers: { 'if-match': `"${note.version}:${note.publishedRevision ?? 0}"` },
+  });
 }

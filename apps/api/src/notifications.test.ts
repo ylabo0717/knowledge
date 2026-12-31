@@ -33,7 +33,7 @@ import {
 import { deliverEvents, type NotificationTarget, type TokenScope } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
-import { seenTarget } from './testing.js';
+import { seenTarget, trashDraft } from './testing.js';
 
 const start = new Date('2026-12-22T10:00:00+09:00');
 
@@ -130,6 +130,7 @@ function setup() {
     return { id, auth: token(), token, summary };
   };
 
+  const trash = (id: string, auth: string) => trashDraft(app, id, { authorization: auth });
   const send = (method: string, path: string, auth?: string, body?: unknown) =>
     app.request(`/api/v1${path}`, {
       method,
@@ -238,6 +239,7 @@ function setup() {
     app,
     user,
     send,
+    trash,
     json,
     publish,
     revise,
@@ -555,7 +557,7 @@ describe('GET /notifications', () => {
     const newest = await shown();
     // ベルの数は 100 行まで数えるので、それより多く届いている
     for (let i = 0; i < 105; i++) await hidden();
-    expect((await s.send('DELETE', `/notes/${noisy}`, bob.auth)).status).toBe(204);
+    expect((await s.trash(noisy, bob.auth)).status).toBe(204);
 
     const ids = async (query: string) => {
       const page = await s.list(alice.auth, query);

@@ -1,4 +1,4 @@
-import { call, draft } from './awkward-data.ts';
+import { call, draft, trashDraft } from './awkward-data.ts';
 import { expect, test } from './people.ts';
 
 test('同じ題と書き出しのノートを見分け、見つからないものと更新されたものを外してから ZIP を作る', async ({
@@ -29,7 +29,7 @@ test('同じ題と書き出しのノートを見分け、見つからないも�
   await expect(row('B社')).toContainText('見積は来月');
   await expect(row('B社').getByRole('checkbox')).not.toBeChecked();
   for (const tag of ['A社', 'B社', 'C社']) await row(tag).getByRole('checkbox').click();
-  await call(writer, 'DELETE', `/notes/${gone.id}`);
+  await trashDraft(writer, gone.id);
   await call(writer, 'PATCH', `/notes/${edit.id}`, {
     headers: { 'If-Match': String(edit.version) },
     data: { markdown: '改訂' },

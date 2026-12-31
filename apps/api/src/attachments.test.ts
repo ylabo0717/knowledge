@@ -48,7 +48,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
 import type { AppDeps } from './context.js';
-import { seenTarget, startOrder } from './testing.js';
+import { seenTarget, startOrder, trashDraft } from './testing.js';
 
 const now = new Date('2026-11-28T10:00:00+09:00');
 const MINUTE_MS = 60 * 1000;
@@ -1225,7 +1225,7 @@ describe('GET /files/{id}/{ファイル名}', () => {
     const hidden = [404, 404, 404];
     expect(await statuses(bob)).toEqual(visible);
     expect(await statuses(carol)).toEqual(hidden);
-    const trash = () => s.app.request(`/api/v1${path}`, { method: 'DELETE', headers: alice });
+    const trash = () => trashDraft(s.app, id, alice);
     expect((await trash()).status).toBe(204);
     expect(await statuses(bob)).toEqual(hidden);
     expect(await statuses(carol)).toEqual(hidden);

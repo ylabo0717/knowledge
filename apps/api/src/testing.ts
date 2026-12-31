@@ -124,3 +124,20 @@ export function startOrder() {
       }),
   };
 }
+
+/** ゴミ箱へ移すテストの前提として、持ち主の確認した下書きと公開版を送る。権限の検査では読めないので初期値を使う。 */
+export async function trashDraft(
+  app: { request: (path: string, init?: RequestInit) => Response | Promise<Response> },
+  id: string,
+  headers: Record<string, string>,
+) {
+  const path = `/api/v1/notes/${id}`;
+  const response = await app.request(`${path}/draft`, { headers });
+  const draft = response.ok
+    ? ((await response.json()) as { version: number; publishedRevision: number | null })
+    : { version: 0, publishedRevision: null };
+  return app.request(path, {
+    method: 'DELETE',
+    headers: { ...headers, 'if-match': `"${draft.version}:${draft.publishedRevision ?? 0}"` },
+  });
+}

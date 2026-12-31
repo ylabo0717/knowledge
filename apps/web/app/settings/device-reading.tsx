@@ -17,18 +17,18 @@ import { SettingRow } from './setting-row';
  */
 export function DeviceReading({ userId }: { userId: string }) {
   const t = useTranslations('DeviceReading');
-  const [off, setOff] = useState<boolean | null>(null);
+  const [on, setOn] = useState<boolean | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   useEffect(() => {
     const storage = readingStorage();
-    setOff(storage === null || isReadingOff(storage));
+    setOn(storage !== null && !isReadingOff(storage));
   }, []);
-  const changeOff = (next: boolean) => {
+  const changeOn = (next: boolean) => {
     const storage = readingStorage();
     if (storage === null) return;
-    setReadingOff(storage, next);
-    setOff(isReadingOff(storage));
-    setMessage(next ? t('turnedOff') : t('turnedOn'));
+    setReadingOff(storage, !next);
+    setOn(!isReadingOff(storage));
+    setMessage(t(next ? 'turnedOn' : 'turnedOff'));
   };
   const forgetReads = () => {
     const storage = readingStorage();
@@ -45,23 +45,18 @@ export function DeviceReading({ userId }: { userId: string }) {
 
   return (
     <SettingRow id="reading-records" label={t('title')} help={t('guide')}>
-      <div className="flex min-h-6.5 items-center justify-between gap-4">
-        <span id="reading-records-on">{t('on')}</span>
+      {/* biome-ignore lint/a11y/noLabelWithoutControl: Switch は switch の役割のボタンで、この label が名前になる */}
+      <label className="flex min-h-6.5 cursor-pointer items-center justify-between gap-4">
+        {t('on')}
         {/* 記録しているかは端末にしかないので、分かるまでは出さない */}
-        {off !== null && (
-          <Switch
-            checked={!off}
-            onCheckedChange={(on) => changeOff(!on)}
-            aria-labelledby="reading-records-on"
-          />
-        )}
-      </div>
+        {on !== null && <Switch checked={on} onCheckedChange={changeOn} />}
+      </label>
       <div className={`${actions} mt-3`}>
-        <Button size="small" onClick={forgetReads} disabled={off !== false}>
+        <Button size="small" onClick={forgetReads} disabled={!on}>
           <TrashIcon />
           {t('clearReads')}
         </Button>
-        <Button size="small" onClick={forgetFeedCheck} disabled={off !== false}>
+        <Button size="small" onClick={forgetFeedCheck} disabled={!on}>
           <TrashIcon />
           {t('clearFeed')}
         </Button>

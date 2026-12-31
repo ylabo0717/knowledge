@@ -1,8 +1,7 @@
 import { displayNameInput } from '@knowledge/contract';
 import type { Words } from '../i18n/words';
-import type { Introduction } from './api';
 import { inputErrorText } from './input-error';
-import { type IntroductionText, introductionFromText } from './introduction';
+import { type IntroductionText, introductionFromText, type SentIntroduction } from './introduction';
 
 /** 設定のプロフィールの欄の文字 */
 export interface ProfileText extends IntroductionText {
@@ -11,8 +10,6 @@ export interface ProfileText extends IntroductionText {
 
 /** 保存されている文字。null は、保存できたか分からない欄。どう書いても書き換えた扱いにし、前の内容にも戻せるようにする */
 export type StoredProfile = { [K in keyof ProfileText]: ProfileText[K] | null };
-
-type SentIntroduction = Omit<Introduction, 'interestsUpdatedAt'>;
 
 /** 送るプロフィール（PATCH /me）。自己紹介は 3 つの欄をまとめて書き換える */
 export interface ProfileUpdate {

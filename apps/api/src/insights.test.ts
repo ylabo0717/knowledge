@@ -34,7 +34,7 @@ import { noteSummary } from '@knowledge/contract';
 import { rollupViews, type TokenScope } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
-import { seenTarget } from './testing.js';
+import { seenTarget, trashDraft } from './testing.js';
 
 /** UTC ではまだ 28 日だが、日本時間では 29 日の 0 時 30 分 */
 const now = new Date('2026-11-29T00:30:00+09:00');
@@ -144,6 +144,7 @@ function setup() {
     secrets: { scan: async () => ({ findings: [], complete: true }) },
   });
 
+  const trash = (id: string, auth: string) => trashDraft(app, id, credential(auth));
   const send = (method: string, path: string, auth?: string, body?: unknown) =>
     app.request(`/api/v1${path}`, {
       method,
@@ -224,6 +225,7 @@ function setup() {
   return {
     user,
     send,
+    trash,
     write,
     view,
     fetchByToken,
@@ -385,7 +387,7 @@ describe('GET /me/insights', () => {
     await s.write(alice.session, { publish: false });
     const trashed = await s.write(alice.session);
     await s.view(trashed, bob.session);
-    expect((await s.send('DELETE', `/notes/${trashed}`, alice.session)).status).toBe(204);
+    expect((await s.trash(trashed, alice.session)).status).toBe(204);
     await s.rollup();
 
     const insights = await s.insights(alice.session);
@@ -530,7 +532,7 @@ describe('GET /me/years/{year}', () => {
       await s.view(id, admin.session);
       await s.like(id, bob.session);
     }
-    expect((await s.send('DELETE', `/notes/${trashed}`, alice.session)).status).toBe(204);
+    expect((await s.trash(trashed, alice.session)).status).toBe(204);
 
     const own = await s.review(alice.session, 2026);
     expect(own.notes.map((n) => n.id)).toEqual([kept]);
@@ -632,7 +634,7 @@ describe('GET /notes/{id}/insights', () => {
     expect((await read(s, id, bob.session)).status).toBe(404);
     expect((await read(s, id, admin.session)).status).toBe(404);
     expect((await read(s, id)).status).toBe(401);
-    expect((await s.send('DELETE', `/notes/${id}`, alice.session)).status).toBe(204);
+    expect((await s.trash(id, alice.session)).status).toBe(204);
     expect((await read(s, id, alice.session)).status).toBe(404);
   });
 });

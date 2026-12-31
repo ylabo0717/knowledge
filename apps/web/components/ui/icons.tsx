@@ -150,7 +150,7 @@ export function SearchIcon(props: IconProps) {
   );
 }
 
-/** 閉じる・外す。名前を読み上げだけにしたボタンに使う（名前を見せるボタンには付けない） */
+/** 閉じる・外す */
 export function XIcon(props: IconProps) {
   return (
     <Svg {...props}>

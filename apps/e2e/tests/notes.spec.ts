@@ -1,5 +1,5 @@
 import type { Locator, Page, Route } from '@playwright/test';
-import { attachHtml, call, draft, PDF, published } from './awkward-data.ts';
+import { attachHtml, call, draft, PDF, published, trashDraft } from './awkward-data.ts';
 import { rivalPrimaries } from './design.ts';
 import { overflowing, overflowingPanels } from './layout.ts';
 import { expect, signUpToTop, test, unique } from './people.ts';
@@ -76,7 +76,7 @@ test('非公開とゴミ箱のリンクに同じ案内を出し、戻したリ�
     title: unique('リンク点検'),
     markdown: `[[${title}]] と [用語](/notes/${target})`,
   });
-  await call(writer, 'DELETE', `/notes/${target}`);
+  await trashDraft(writer, target);
   await reader.goto(`/notes/${index}`);
   const missing = reader.getByRole('article').getByRole('link', { name: /現在開けません/ });
   const original = reader.getByRole('article').locator(`a[href="/notes/${target}"]`);

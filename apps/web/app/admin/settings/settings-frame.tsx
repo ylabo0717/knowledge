@@ -139,11 +139,7 @@ export function SettingsFrame<Input, S extends Input>({
       <Saving value={{ pending, last }}>
         {typeof children === 'function' ? children(edited) : children}
       </Saving>
-      {wide ? (
-        <div className="grid grid-cols-1 gap-3">{feedback}</div>
-      ) : (
-        <RowContent>{feedback}</RowContent>
-      )}
+      {wide ? feedback : <RowContent>{feedback}</RowContent>}
       {latest && (
         <div>
           <p className="mt-0 mb-3 font-semibold">{t('latest')}</p>

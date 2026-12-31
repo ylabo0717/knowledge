@@ -25,7 +25,7 @@ export function TrySettings<Input>({
   children: (pending: boolean) => ReactNode;
   /** ボタンの名前と、試す内容の説明。説明は、書いてある内容で試すときだけ出す */
   label: string;
-  help?: string | undefined;
+  help: string;
   /** AI エージェントが押すときに、人に確かめる文。書いてあるサーバーにつなぎに行くので、保存しなくても確かめる */
   confirm: string;
   /** API が断るか、API に届かなかったときの文 */
@@ -69,7 +69,7 @@ export function TrySettings<Input>({
 
   return (
     <RowContent>
-      <ItemName label={label} help={help}>
+      <ItemName label={label} help={read && help}>
         <Button
           type="button"
           disabled={pending || saving.pending}

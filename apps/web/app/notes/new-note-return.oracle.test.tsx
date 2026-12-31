@@ -1785,3 +1785,134 @@ oracleProperty({
     },
   ],
 });
+
+oracleProperty({
+  id: 'trash-after-save',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement: '移動時は自分の追記が保存された版と、押したときに表示していた公開版を組み合わせる。',
+    authority: 'Issue #461、追記直後のゴミ箱への移動',
+    limits: '持ち主の保存済みの原稿と追記1回。競合の判定はCoreと保存先で確認する。',
+  },
+  histories: [null, 3].flatMap((revision) => [false, true].map((edit) => ({ revision, edit }))),
+  label: ({ revision, edit }) => [revision, edit].join('/'),
+  model: ({ revision, edit }) => [`"${edit ? 8 : 7}:${revision ?? 0}"`],
+  driver: async ({ revision, edit }, observe) => {
+    vi.useFakeTimers();
+    const { render, view, close } = page();
+    const note = {
+      ...BLANK,
+      id: `n-${++notes}`,
+      version: 7,
+      publishedRevision: revision,
+      markdown: '元の内容',
+    };
+    api.getDraft.mockReset().mockResolvedValue(note);
+    api.update
+      .mockReset()
+      .mockImplementation(async ({ body }) => ({ ...note, ...body, version: 8 }));
+    api.trash.mockReset().mockRejectedValue(new TypeError('offline'));
+    try {
+      await render(true, 'u', note);
+      if (edit) await act(async () => view()?.dispatch({ changes: { from: 0, insert: '追記' } }));
+      await act(async () => editorButton('ゴミ箱に移す')?.click());
+      observe(
+        '移動',
+        api.trash.mock.calls.map(([input]) => input.headers?.['if-match']),
+      );
+    } finally {
+      try {
+        await close();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  },
+  check: (_, trace, expected) =>
+    differs('移動', '下書きと公開版', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '保存前の版で移動する',
+      history: { enumerated: '3/true' },
+      law: '下書きと公開版',
+      corrupt: () => [{ checkpoint: '移動', value: ['"7:3"'] }],
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'trash-during-publish',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement: '自分の公開が保存待ちまたは送信中なら移動できず、完了後は公開した版で移動する。',
+    authority: 'Issue #461、公開中に確認を閉じてゴミ箱に移す操作',
+    limits: '持ち主の初回公開。移動先での競合はCoreで確かめる。',
+  },
+  histories: [false, true] as const,
+  label: (edit) => (edit ? '保存を待つ' : '保存済み'),
+  model: (edit) => [...(edit ? [true] : []), true, false, [`"${edit ? 8 : 7}:1"`]],
+  driver: async (edit, observe) => {
+    vi.useFakeTimers();
+    const { render, view, close } = page();
+    const note = { ...BLANK, id: `n-${++notes}`, version: 7, markdown: '原文' };
+    const updated = { ...note, version: 8, markdown: '追記原文' };
+    let save = (_note: NoteDraft) => {};
+    let publish = (_note: NoteDraft) => {};
+    api.getDraft.mockReset().mockResolvedValue(note);
+    api.update.mockReset().mockImplementation(
+      () =>
+        new Promise<NoteDraft>((resolve) => {
+          save = resolve;
+        }),
+    );
+    api.publish.mockReset().mockImplementation(
+      () =>
+        new Promise<NoteDraft>((resolve) => {
+          publish = resolve;
+        }),
+    );
+    api.trash.mockReset().mockRejectedValue(new TypeError('offline'));
+    preview.mockReset().mockResolvedValue({ html: edit ? '<p>追記原文</p>' : '<p>原文</p>' });
+    const blocked = () => editorButton('ゴミ箱に移す')?.matches('[aria-disabled=true],:disabled');
+    const result: unknown[] = [];
+    try {
+      await render(true, 'u', note);
+      if (edit) await act(async () => view()?.dispatch({ changes: { from: 0, insert: '追記' } }));
+      await pressEditorButton('公開設定へ');
+      await pressEditorButton('全員に公開');
+      await pressEditorButton('キャンセル');
+      if (edit) {
+        result.push(blocked());
+        await act(async () => save(updated));
+      }
+      result.push(blocked());
+      await act(async () =>
+        publish({
+          ...(edit ? updated : note),
+          publishedRevision: 1,
+          hasUnpublishedChanges: false,
+        }),
+      );
+      result.push(blocked());
+      await pressEditorButton('ゴミ箱に移す');
+      result.push(api.trash.mock.calls.map(([input]) => input.headers?.['if-match']));
+      observe('公開中の移動', result);
+    } finally {
+      try {
+        await close();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  },
+  check: (_, trace, expected) =>
+    differs('公開中の移動', '移動の可否と版', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '公開待ちに移動できる',
+      history: { enumerated: '保存を待つ' },
+      law: '移動の可否と版',
+      corrupt: () => [{ checkpoint: '公開中の移動', value: [false, true, false, ['"8:1"']] }],
+    },
+  ],
+});

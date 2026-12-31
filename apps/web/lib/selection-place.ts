@@ -12,7 +12,7 @@ export const HANDLE_SPACE = 32;
  */
 export function visibleArea(): { top: number; left: number; right: number; bottom: number } {
   const viewport = window.visualViewport;
-  if (viewport === null) {
+  if (!viewport) {
     return { top: 0, left: 0, right: window.innerWidth, bottom: window.innerHeight };
   }
   return {

@@ -33,7 +33,7 @@ import {
 import { rollupViews, type TokenScope } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
-import { seenTarget } from './testing.js';
+import { seenTarget, trashDraft } from './testing.js';
 
 /** ログインのセッションの Cookie の名前 */
 const SESSION_COOKIE = '__Host-knowledge-session';
@@ -116,6 +116,7 @@ function setup() {
     return { token, session };
   };
 
+  const trash = (id: string, auth: string) => trashDraft(app, id, credential(auth));
   const send = (method: string, path: string, auth?: string, body?: unknown) =>
     app.request(`/api/v1${path}`, {
       method,
@@ -184,6 +185,7 @@ function setup() {
 
   return {
     send,
+    trash,
     user,
     createPublished,
     republish: async (id: string, auth: string, markdown: string) => {
@@ -377,7 +379,7 @@ describe('GET /me/bookmarks', () => {
         })
       ).status,
     ).toBe(200);
-    expect((await s.send('DELETE', `/notes/${b}`, alice)).status).toBe(204);
+    expect((await s.trash(b, alice)).status).toBe(204);
     expect((await s.listOf(bob)).ids).toEqual([]);
 
     await s.send('PUT', `/notes/${a}/visibility`, alice, {
