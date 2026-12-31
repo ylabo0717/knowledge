@@ -640,7 +640,7 @@ const cases = [
     workspace: 'apps/web',
     pr: 466,
     fix: '064d312d69ad674a0ca3625104aab8b35d2e00c7',
-    files: ['app/notes/publish-dialog.tsx', 'components/ui/icons.tsx'],
+    files: ['app/notes/publish-dialog.tsx'],
     test: 'app/notes/publish-dialog.oracle.test.tsx',
     title: 'あり解除',
     failure:
