@@ -184,7 +184,10 @@ async function Insights() {
       <section aria-labelledby="note-insights">
         <h2 id="note-insights">{t('byNote')}</h2>
         {insights.notes.length === 0 ? (
-          <EmptyState action={{ href: '/notes/new', icon: <PenIcon />, label: t('write') }}>
+          <EmptyState
+            icon={<NotebookIcon />}
+            action={{ href: '/notes/new', icon: <PenIcon />, label: t('write') }}
+          >
             {t('none')}
           </EmptyState>
         ) : (

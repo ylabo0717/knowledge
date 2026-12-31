@@ -2,6 +2,7 @@ import { useTranslations } from 'next-intl';
 import { ClientMessages } from '../../i18n/client-messages';
 import { forPage, serverApi } from '../../lib/api-server';
 import { headingTitle } from '../../lib/page-title';
+import { PageHeader } from '../page-header';
 import { SkeletonWhenSlow } from '../skeleton-when-slow';
 import { TrashList } from './trash-list';
 
@@ -15,8 +16,7 @@ export default function TrashPage() {
   const t = useTranslations('Trash');
   return (
     <main data-layout="list">
-      <h1>{t('title')}</h1>
-      <p>{t('guide')}</p>
+      <PageHeader title={t('title')} guide={t('guide')} />
       <SkeletonWhenSlow kind="list" content={Trash()} />
     </main>
   );

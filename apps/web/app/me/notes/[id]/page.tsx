@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
@@ -7,8 +6,8 @@ import { ownNotesPath, ownNotesQuery } from '../../../../lib/own-notes';
 import { dataTitle, editTitle } from '../../../../lib/page-title';
 import { editView } from '../../../notes/[id]/edit/edit-view';
 import { WriterOnly } from '../../../notes/writer-only';
+import { BackLink } from '../../../page-header';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
-import { actionLink } from '../../../styles';
 import { ownNotesView } from '../own-notes';
 import { ListPane } from './list-pane';
 
@@ -65,9 +64,9 @@ async function OwnNoteView({
       </WriterOnly>
       <div className="min-w-0 only:col-span-full">
         <WriterOnly userId={userId}>
-          <Link href={ownNotesPath(query)} className={`${actionLink} mb-2 lg:hidden`}>
-            {t('back')}
-          </Link>
+          <div className="mb-2 text-meta lg:hidden">
+            <BackLink href={ownNotesPath(query)} label={t('back')} />
+          </div>
         </WriterOnly>
         <div className="rounded-card bg-bg px-4 py-5 sm:px-8 sm:py-6">{editor}</div>
       </div>

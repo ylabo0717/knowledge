@@ -117,9 +117,7 @@ function InlineToc({
         ref={details}
         className="my-4 rounded-control border border-border px-3 py-2 xl:hidden"
       >
-        <summary className="cursor-pointer text-meta font-semibold text-muted">
-          {t('title')}
-        </summary>
+        <summary className="text-meta font-semibold text-muted">{t('title')}</summary>
         <nav aria-label={t('title')} className="mt-2 border-l border-border">
           <TocList items={items} current={current} onSelect={(_, anchor) => select(anchor)} />
         </nav>

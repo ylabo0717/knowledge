@@ -71,6 +71,7 @@
 | トークンで呼べる API の操作には、対応する MCP のツールか、まだない理由を決める。一覧だけを求める要求には、使えるツールだけを並べる   | `apps/api/src/mcp-coverage.test.ts`                                                                                                                                                                                                           |
 | 利用者が書いた文字を返す MCP のツールは、その中の指示に従わないよう伝える                                                            | `apps/api/src/mcp.test.ts`                                                                                                                                                                                                                    |
 | 画面の色・文字の大きさ・角丸は `globals.css` の `@theme` の値だけを使う                                                              | `pnpm lint`（`biome-plugins/design-tokens*.grit`）                                                                                                                                                                                            |
+| 画面の見出し（h1）は、どの画面も同じ部品（`app/page-header.tsx`）で出す                                                              | `pnpm lint`（`biome-plugins/page-header.grit`）                                                                                                                                                                                               |
 | 画面の文言を直に書かない。日本語と英語でそろえる。使う場所を会社に限定しない                                                         | `pnpm lint`（`no-hardcoded-copy.grit`）、`apps/web/i18n/messages.test.ts`                                                                                                                                                                     |
 | 画面と「使い方」の日本語で、用語の表の「使わない言葉」を使わない（正しい使い方もある言葉は、人が見る）                               | `apps/web/i18n/messages.test.ts`、`apps/web/app/help/manual.test.ts`                                                                                                                                                                          |
 | ほかの人に見えるものを AI エージェントが変えるときは、人に確かめる                                                                   | `apps/web/app/agent-operations.test.ts`                                                                                                                                                                                                       |
@@ -113,6 +114,7 @@
 - 実際に動かして確かめるときは、応答の速さも確かめる。画面か API の振る舞いを変えたら、変えた操作の、押してから結果が出るまでの時間を本番のビルドで測り、変更前と変更後の値を PR に書く（手順・目安・目安を超えたときの扱いは verify-knowledge スキルの「応答の速さを確かめる」）
 - 画面を変えたら、変わった部分を切り出した変更前（BEFORE）と変更後（AFTER）のスクリーンショットを 1 枚に並べ、PR の artifacts に加えて、依頼を受けた会話（スレッド）の返信にも必ず貼る。全画面を並べるだけにしない（手順は verify-knowledge スキルの「画面の変更を見せる」）
 - 「使い方」（`packages/manual`）に書いてある画面や操作を変えたら、同じプルリクエストで本文（日英）と写真も直す（撮り方は verify-knowledge スキルの [features/help.md](./.claude/skills/verify-knowledge/features/help.md)）
+- 上の画面へ戻るリンクは、`app/page-header.tsx` の `PageHeader` の `back` か `BackLink` で出し、「〜に戻る」と書く
 - コメントやドキュメントは日本語で書く
 - 個人開発の OSS なので、特定の会社の情報（社名、社内のシステム・人・規則・事情、本物の社内データ）を、コード・文書・コミット・プルリクエスト・issue に書かない。例やテストのデータは作ったものを使い、理由は「会社で使うとき」のように一般の言い方で書く
 

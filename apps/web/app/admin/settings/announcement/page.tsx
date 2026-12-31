@@ -6,7 +6,7 @@ import { settingsTitle } from '../../../../lib/page-title';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { textLink } from '../../../styles';
 import { SettingsDraft } from '../settings-draft';
-import { SettingsTabs } from '../settings-tabs';
+import { SettingsHeader } from '../settings-header';
 import { AnnouncementForm } from './announcement-form';
 
 export const generateMetadata = settingsTitle('announcement');
@@ -16,8 +16,7 @@ export default async function AnnouncementPage() {
   const t = await getTranslations('GlobalSettings');
   return (
     <main>
-      <h1>{t('title')}</h1>
-      <SettingsTabs page="announcement" />
+      <SettingsHeader page="announcement" />
       <p>
         {t.rich('announcementGuide', {
           a: (label) => (

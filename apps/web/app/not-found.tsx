@@ -3,6 +3,7 @@ import { useTranslations } from 'next-intl';
 import { HomeIcon, SearchIcon } from '../components/ui/icons';
 import { newSearchPath } from '../lib/note-display';
 import { headingTitle } from '../lib/page-title';
+import { PageHeader } from './page-header';
 import { actions, linkButton } from './styles';
 import { UnlessTrashed } from './trashed-note';
 
@@ -18,7 +19,7 @@ export default function NotFound() {
   return (
     <main>
       <UnlessTrashed>
-        <h1>{t('title')}</h1>
+        <PageHeader title={t('title')} />
         <p className="text-muted">{t('description')}</p>
         <div className={`${actions} mt-6`}>
           <Link href="/" className={linkButton('primary')}>

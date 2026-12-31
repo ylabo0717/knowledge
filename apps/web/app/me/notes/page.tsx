@@ -1,6 +1,7 @@
 import { useTranslations } from 'next-intl';
 import { ownNotesQuery } from '../../../lib/own-notes';
 import { headingTitle } from '../../../lib/page-title';
+import { PageHeader } from '../../page-header';
 import { SkeletonWhenSlow } from '../../skeleton-when-slow';
 import { ownNotesView } from './own-notes';
 
@@ -16,7 +17,7 @@ export default function OwnNotesPage({ searchParams }: { searchParams: SearchPar
   const t = useTranslations('OwnNotes');
   return (
     <main data-layout="list" className="max-w-(--page-width)">
-      <h1>{t('title')}</h1>
+      <PageHeader title={t('title')} />
       <SkeletonWhenSlow kind="list" content={OwnNotes({ searchParams })} />
     </main>
   );

@@ -258,7 +258,7 @@ export function SaveSearch({ query }: { query: SearchQuery }) {
       )}
       {link}
       <details className={hint}>
-        <summary className="w-fit cursor-pointer">{t('about')}</summary>
+        <summary className="w-fit">{t('about')}</summary>
         <p className="mt-2 mb-0">{t('aboutText')}</p>
       </details>
       <p role="status" className="m-0 wrap-anywhere">
@@ -334,7 +334,7 @@ function ReplaceForm({
   };
   return (
     <details>
-      <summary className="w-fit cursor-pointer text-muted">{t('replace')}</summary>
+      <summary className="w-fit text-muted">{t('replace')}</summary>
       <ClientForm onSubmit={submit} className="mt-2 flex flex-wrap items-end gap-2">
         <Field>
           <FieldLabel>{t('replaceTarget')}</FieldLabel>

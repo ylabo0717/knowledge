@@ -48,7 +48,7 @@ export function DeviceReading({ userId }: { userId: string }) {
       </h3>
       {/* 何を残すかの詳しい説明は、開いたときだけ出す */}
       <details className={hint}>
-        <summary className="cursor-pointer">{t('about')}</summary>
+        <summary>{t('about')}</summary>
         <p className="mt-2 mb-0">{t('aboutText')}</p>
       </details>
       {off !== null && (

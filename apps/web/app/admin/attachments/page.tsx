@@ -19,6 +19,7 @@ import {
   textLink,
 } from '../../styles';
 import { SummaryTile } from '../../summary-tile';
+import { AdminHeader } from '../admin-header';
 
 export const generateMetadata = headingTitle('AttachmentUsage');
 
@@ -29,7 +30,7 @@ export default async function AttachmentUsagePage() {
   const t = await getTranslations('AttachmentUsage');
   return (
     <main>
-      <h1>{t('title')}</h1>
+      <AdminHeader title={t('title')} />
       <SkeletonWhenSlow kind="page" content={Usage()} />
     </main>
   );

@@ -16,6 +16,7 @@ import {
   type RevisionPageView,
   revisionPagePath,
 } from '../../../../../lib/revision-display';
+import { PageHeader } from '../../../../page-header';
 import { SkeletonWhenSlow } from '../../../../skeleton-when-slow';
 import { actionLink, hint, notice, textLink } from '../../../../styles';
 import { RereadIfTrashed } from '../../../../trashed-note';
@@ -119,15 +120,15 @@ async function RevisionView({
   return (
     <article>
       <RereadIfTrashed id={id} />
-      <p className="mt-0">
-        <Link href={listPath} className={actionLink}>
-          {t('title')}
-        </Link>
-      </p>
-      <h1>
-        {t('number', { number })}
-        <span className="ml-3 font-normal wrap-anywhere">{displayTitle(revision.title)}</span>
-      </h1>
+      <PageHeader
+        title={
+          <>
+            {t('number', { number })}
+            <span className="ml-3 font-normal">{displayTitle(revision.title)}</span>
+          </>
+        }
+        back={{ href: listPath, label: t('backToList') }}
+      />
       <RevisionMeta revision={revision} published={number === publishedRevision} closed={closed} />
       {draft && (
         <div className="my-3">

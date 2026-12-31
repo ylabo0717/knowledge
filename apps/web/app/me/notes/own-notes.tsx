@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { Field, FieldLabel } from '../../../components/ui/field';
-import { CheckSquareIcon, PenIcon } from '../../../components/ui/icons';
+import { CheckSquareIcon, NotebookIcon, PenIcon } from '../../../components/ui/icons';
 import { Input } from '../../../components/ui/input';
 import { TagIcon } from '../../../components/ui/tag-icon';
 import { ClientMessages } from '../../../i18n/client-messages';
@@ -124,7 +124,7 @@ export async function ownNotesView(
             </FilterList>
             {otherTags.length > 0 && (
               <details className="mt-1">
-                <summary className="cursor-pointer px-3 py-1.5 text-meta text-muted">
+                <summary className="px-3 py-1.5 text-meta text-muted">
                   {t('otherTags', { otherTags: otherTags.length })}
                 </summary>
                 <FilterList>
@@ -191,7 +191,10 @@ export async function ownNotesView(
         <p className="text-meta text-muted">{t('pinScope')}</p>
       )}
       {notes.length === 0 ? (
-        <EmptyState action={{ href: '/notes/new', icon: <PenIcon />, label: t('write') }}>
+        <EmptyState
+          icon={<NotebookIcon />}
+          action={{ href: '/notes/new', icon: <PenIcon />, label: t('write') }}
+        >
           {sharedSearch !== null && <>{t('searchedOwn')} </>}
           {wroteNothing
             ? t.rich('empty', {

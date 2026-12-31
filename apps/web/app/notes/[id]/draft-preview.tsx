@@ -22,7 +22,7 @@ export function DraftPreview({ id, pageTitle }: Props) {
       className="my-3 rounded-control border border-border p-3 print:hidden"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary className="w-fit cursor-pointer font-semibold">{t('read')}</summary>
+      <summary className="w-fit font-semibold">{t('read')}</summary>
       {open && <DraftBody key={id} id={id} pageTitle={pageTitle} />}
     </details>
   );
@@ -65,7 +65,9 @@ function DraftBody({ id, pageTitle }: Props) {
   const { preview, title } = result;
   return (
     <>
-      {title !== pageTitle && <h2 className="wrap-anywhere">{words.note.displayTitle(title)}</h2>}
+      {title !== pageTitle && (
+        <h2 className="mt-3 wrap-anywhere">{words.note.displayTitle(title)}</h2>
+      )}
       <UnavailableFiles files={preview.unavailable} />
       {preview.converted.trim() ? (
         <BodyHtml className="note-body" lang={bodyLang(preview.converted)} html={preview.html} />

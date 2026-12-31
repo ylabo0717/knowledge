@@ -105,7 +105,7 @@
   --color-dim-bg: var(--gray-100);
   /* リンクの文字とフォーカスの色。淡い空色の面（accent-soft、5.02:1）と地（canvas、5.49:1）の上でも読めるよう、主なボタンより一段濃くする */
   --color-accent: var(--sky-700);
-  /* 飾りの明るい空色（主なボタンの光の輪、タグにかざしたときの枠）。白い文字とのコントラストが 2.5:1 なので、文字や文字を載せる面には使わない */
+  /* 飾りの明るい空色（タグにかざしたときの枠）。白い文字とのコントラストが 2.5:1 なので、文字や文字を載せる面には使わない */
   --color-brand: var(--sky-400);
   /* お知らせ、「新規」の印、タグにかざしたときの淡い面 */
   --color-accent-soft: var(--sky-100);
@@ -186,8 +186,12 @@
   --text-body: 1rem;
   /* カードやダイアログの題 */
   --text-lead: 1.1em;
-  /* 書く画面の題の入力欄 */
+  /* 節の見出し */
+  --text-heading: 1.25em;
+  /* 画面の見出しと、書く画面の題の入力欄 */
   --text-title: 1.6em;
+  /* 読む画面のノートのタイトル。画面の見出しより大きくし、記事を主役にする */
+  --text-display: 2em;
   /* ノートと本の絵文字（一覧のカードの札、本のページの題の上） */
   --text-emoji: 2em;
   /* 読む画面の題の上に大きく出すノートの絵文字。低い画面や文字を拡大した画面で本文を押し出さないよう、画面の高さの 1 割までにする */
@@ -288,6 +292,63 @@
 
   a:hover {
     text-decoration: underline;
+  }
+
+  /*
+   * 画面の見出しの 3 段（画面の名前・節・小見出し）。大きさと間隔をここだけで決め、画面ごとに書かない。
+   * 上を広く、下を狭くして、見出しが下の中身の題だと分かるようにする。公開した本文の見出しは .note-body が決める
+   */
+  h1,
+  h2,
+  h3 {
+    line-height: 1.4;
+  }
+
+  h1 {
+    margin: 0 0 1rem;
+    font-size: var(--text-title);
+  }
+
+  h2 {
+    margin: 2.5rem 0 0.75rem;
+    font-size: var(--text-heading);
+  }
+
+  h3 {
+    margin: 2rem 0 0.5rem;
+    font-size: var(--text-lead);
+  }
+
+  /* 折りたたみの見出し。ブラウザーごとに違う三角の代わりに、同じ矢印を出す。開くと下を向く */
+  summary {
+    list-style: none;
+    cursor: pointer;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  summary::before {
+    content: "";
+    display: inline-block;
+    width: 0.4em;
+    height: 0.4em;
+    margin: 0 0.6em 0.15em 0.15em;
+    border: solid currentcolor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(-45deg);
+  }
+
+  details[open] > summary::before {
+    margin-bottom: 0.25em;
+    transform: rotate(45deg);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    summary::before {
+      transition: transform 150ms;
+    }
   }
 
   /* 入力欄の組。ブラウザーの既定の枠（溝の線）と余白を消し、枠が要る所だけが付ける。min-width は、中身の幅より狭くならない既定をやめる */
@@ -849,7 +910,6 @@
   .note-body summary {
     padding: 0.7em 1em;
     font-weight: 600;
-    cursor: pointer;
   }
 
   .note-body details[open] > summary {

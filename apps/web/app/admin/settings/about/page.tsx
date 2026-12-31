@@ -7,7 +7,7 @@ import { settingsTitle } from '../../../../lib/page-title';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { textLink } from '../../../styles';
 import { SettingsDraft } from '../settings-draft';
-import { SettingsTabs } from '../settings-tabs';
+import { SettingsHeader } from '../settings-header';
 import { SiteGuideForm } from './site-guide-form';
 
 export const generateMetadata = settingsTitle('siteGuide');
@@ -17,8 +17,7 @@ export default async function SiteGuideSettingsPage() {
   const t = await getTranslations('GlobalSettings');
   return (
     <main>
-      <h1>{t('title')}</h1>
-      <SettingsTabs page="siteGuide" />
+      <SettingsHeader page="siteGuide" />
       <p>
         {t.rich('siteGuideGuide', {
           about: (label) => (
