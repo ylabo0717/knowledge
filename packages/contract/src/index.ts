@@ -5794,13 +5794,19 @@ export const contract = {
         method: 'PATCH',
         path: '/me',
         summary: '自分の設定の変更',
-        description: `自分の設定を変え、変えたあとの自分の情報を返す。書いた項目だけ変え、何も書かなければ 400。editorMode はエディタの表示方式。locale は画面とメールに表示する言語。displayName は表示名で、${DISPLAY_NAME_MAX_LENGTH} 文字まで。空白と制御文字を 1 つの空白にまとめ、前後の空白を除いて 1 文字以上。向きを変える文字は不可で、見える文字が要る。表示名を変えると profileConfirmed が true になる（初回の画面で表示名を決めたことになる）。introduction は人のページに出す自己紹介で、affiliation（所属や役割、${AFFILIATION_MAX_LENGTH} 文字まで）・bio（ひとこと、${BIO_MAX_LENGTH} 文字まで）・interests（最近の興味、1 つ ${INTEREST_MAX_LENGTH} 文字までを ${INTERESTS_MAX} つまで）をまとめて書き換える（書かない項目は空にする）。notificationMails はメールの種類ごとに、受け取るか。書いた種類だけ変える。止めても、通知は画面の一覧（GET /notifications）に出る（published の新しいノートと weekly の週次のお知らせはメールだけ）。siteGuideSeen は、案内の「このサイトについて」を見たこと（true だけ）。画面のログインのセッションからだけでき、Bearer トークンで呼ぶと 403`,
+        description: `自分の設定を変え、変えたあとの自分の情報を返す。書いた項目だけ変え、何も書かなければ 400。editorMode はエディタの表示方式。locale は画面とメールに表示する言語。displayName は表示名で、${DISPLAY_NAME_MAX_LENGTH} 文字まで。空白と制御文字を 1 つの空白にまとめ、前後の空白を除いて 1 文字以上。向きを変える文字は不可で、見える文字が要る。表示名を書くときは baseDisplayName、自己紹介を書くときは baseIntroduction に、GET /me で確認した変更前の値も送る。自己紹介は affiliation、bio、interests を順序も含めて照合する。確認した値と違えば 409 CONFLICT でどの項目も変更しない。ただし表示名・自己紹介ごとに、送った内容とすでに一致する場合は保存済みとして扱う。表示名を変えると profileConfirmed が true になる（初回の画面で表示名を決めたことになる）。introduction は人のページに出す自己紹介で、affiliation（所属や役割、${AFFILIATION_MAX_LENGTH} 文字まで）・bio（ひとこと、${BIO_MAX_LENGTH} 文字まで）・interests（最近の興味、1 つ ${INTEREST_MAX_LENGTH} 文字までを ${INTERESTS_MAX} つまで）をまとめて書き換える（書かない項目は空にする）。notificationMails はメールの種類ごとに、受け取るか。書いた種類だけ変える。止めても、通知は画面の一覧（GET /notifications）に出る（published の新しいノートと weekly の週次のお知らせはメールだけ）。siteGuideSeen は、案内の「このサイトについて」を見たこと（true だけ）。画面のログインのセッションからだけでき、Bearer トークンで呼ぶと 403`,
         tags: ['me'],
       })
-      .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        CONFLICT: { status: 409, message: errors.CONFLICT.message },
+      })
       .input(
         z
           .object({
+            baseDisplayName: z.string().optional(),
+            baseIntroduction: introduction.omit({ interestsUpdatedAt: true }).optional(),
             editorMode: editorMode.optional(),
             locale: locale.optional(),
             displayName: displayNameInput.optional(),
@@ -5813,6 +5819,16 @@ export const contract = {
               })
               .optional(),
           })
+          .refine(
+            ({ displayName, baseDisplayName }) =>
+              (displayName === undefined) === (baseDisplayName === undefined),
+            { message: '表示名と変更前の表示名を一緒に送ってください' },
+          )
+          .refine(
+            ({ introduction, baseIntroduction }) =>
+              (introduction === undefined) === (baseIntroduction === undefined),
+            { message: '自己紹介と変更前の自己紹介を一緒に送ってください' },
+          )
           .refine((changes) => Object.values(changes).some((value) => value !== undefined), {
             message: '変更する項目を 1 つ以上指定してください',
           }),

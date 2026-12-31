@@ -957,7 +957,10 @@ test('指定した人だけに公開したノートは、選んだ人だけが�
   // 確認のいちばん狭い幅で、長い名前の人を選んでも横にはみ出さないことも見る
   const name = `${unique('長い名前の人')}${'あ'.repeat(30)}`;
   const { handle } = await call<{ handle: string }>(reader, 'PATCH', '/me', {
-    data: { displayName: name },
+    data: {
+      baseDisplayName: (await call<{ displayName: string }>(reader, 'GET', '/me')).displayName,
+      displayName: name,
+    },
   });
   const otherContext = await browser.newContext(contextOptions);
   const other = await otherContext.newPage();
@@ -1019,7 +1022,12 @@ test('共有せずに確定したあとで、指定読者から外しても共�
 }) => {
   const name = unique('田中 彩香');
   const { handle } = await call<{ handle: string }>(reader, 'PATCH', '/me', {
-    data: { displayName: name, introduction: { affiliation: '開発部', bio: '', interests: [] } },
+    data: {
+      baseDisplayName: (await call<{ displayName: string }>(reader, 'GET', '/me')).displayName,
+      baseIntroduction: { affiliation: '', bio: '', interests: [] },
+      displayName: name,
+      introduction: { affiliation: '開発部', bio: '', interests: [] },
+    },
   });
   const path = await write(writer, unique('限定公開の確認'), '相談したい本文です。');
   await writer.getByRole('button', { name: '公開設定へ' }).click();
@@ -1107,7 +1115,10 @@ test('公開範囲は、確定するまで変わらない。キャンセルし�
 }) => {
   const name = unique('一緒に読む人');
   const { handle } = await call<{ handle: string }>(reader, 'PATCH', '/me', {
-    data: { displayName: name },
+    data: {
+      baseDisplayName: (await call<{ displayName: string }>(reader, 'GET', '/me')).displayName,
+      displayName: name,
+    },
   });
   const path = await write(writer, unique('相談中の案'), '相談したい本文です。');
   const coEditors = writer.getByRole('region', { name: '共同編集者' });

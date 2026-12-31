@@ -1,15 +1,18 @@
 // @vitest-environment jsdom
 
+import { ORPCError } from '@orpc/client';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../i18n/testing';
 
-const api = vi.hoisted(() => ({ fail: false }));
+const api = vi.hoisted(() => ({ sent: [] as unknown[], conflict: false, fail: false }));
 vi.mock('../../lib/api', () => ({
   browserApi: {
     me: {
       update: async (input: { displayName: string }) => {
+        api.sent.push(input);
+        if (api.conflict) throw new ORPCError('CONFLICT', { defined: true, status: 409 });
         if (api.fail) throw new Error('届かない');
         return input;
       },
@@ -28,6 +31,8 @@ const save = () =>
 
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  api.sent = [];
+  api.conflict = false;
   api.fail = false;
   root = createRoot(document.body);
   await act(async () =>
@@ -60,12 +65,32 @@ it('保存したあとにもう一度保存して失敗したら、「保存し�
   expect(status()).toBe('');
 });
 
-it('保存したあとに書き換え始めたら、「保存しました」を消す', async () => {
+it('名前を続けて保存すると、前の応答で確定した名前を添える', async () => {
+  const input = document.querySelector<HTMLInputElement>('input[name=displayName]');
+  for (const name of [' 田中 ', '鈴木']) {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, name);
+      input?.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await save();
+  }
+  expect(api.sent.slice(1)).toEqual([
+    { displayName: '田中', baseDisplayName: '佐藤' },
+    { displayName: '鈴木', baseDisplayName: '田中' },
+  ]);
+});
+
+it('保存したあとに書き換え始めたら「保存しました」を消し、競合しても入力を保つ', async () => {
   expect(status()).toBe('表示名を保存しました');
   const input = document.querySelector<HTMLInputElement>('input[name=displayName]');
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, '田中');
     input?.dispatchEvent(new Event('input', { bubbles: true }));
   });
+  expect(status()).toBe('');
+  api.conflict = true;
+  await save();
+  expect(input?.value).toBe('田中');
+  expect(alert()).toContain('再読み込み');
   expect(status()).toBe('');
 });
