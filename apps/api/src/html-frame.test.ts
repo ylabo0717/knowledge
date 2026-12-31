@@ -147,7 +147,7 @@ describe('スクリプトを止めた HTML', () => {
   });
 
   it('長い CSS を分ける境目が属性セレクターのどこに来ても、変えない', async () => {
-    const selector = 'a[href="https://example.com/"]{}';
+    const selector = 'a[href="//example.com"],a[xlink|href="//example.com"]{}';
     for (let before = 0; before <= selector.length; before++) {
       const css = `${'x'.repeat(PIECE_BYTES - before)}${selector}`;
       // <style> までを先の分にし、CSS だけを 1 MiB の境目で分ける
