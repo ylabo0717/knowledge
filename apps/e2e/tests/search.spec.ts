@@ -72,7 +72,7 @@ test('同じ語を含む添付をまとめて示し、2 番目のファイルを
   await expect(writer).toHaveURL(`/attachments/${second.id}?source=${id}`);
   await expect(writer.getByRole('heading', { name: second.name })).toBeVisible();
   await expect(main.locator('pre mark')).toHaveText(q);
-  await expect(main.getByRole('link', { name: '元のノートへ' })).toHaveAttribute(
+  await expect(main.getByRole('link', { name: '元のノートに戻る' })).toHaveAttribute(
     'href',
     `/notes/${id}`,
   );

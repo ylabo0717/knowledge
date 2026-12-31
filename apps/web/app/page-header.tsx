@@ -18,7 +18,7 @@ export function BackLink({ href, label }: BackTarget) {
 /**
  * 画面の頭。戻るリンク・見出し・右に寄せる操作・案内を、どの画面でも同じ位置と間隔で出す。
  * 見出し（h1）を画面ごとに書くと位置と大きさがずれるので、ここからだけ出す（biome-plugins/page-header.grit が確かめる）。
- * 絵文字やアイコンと組む見出し（ノート・本・人）と、読み上げにだけ出す見出し（sr-only）は別
+ * 絵文字やアイコンと組む見出し（ノート・本・人）、画面いっぱいに出す HTML のビューアーの見出し（ボタンと 1 行に並べる）、読み上げにだけ出す見出し（sr-only）は別
  */
 export function PageHeader({
   title,

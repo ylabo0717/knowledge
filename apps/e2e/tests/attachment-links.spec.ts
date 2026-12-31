@@ -76,7 +76,7 @@ test('同じ資料を別タブで開いても掲載元に戻れ、非公開に�
   const first = await published(writer, { title: unique('初回'), markdown });
   const second = await published(writer, { title: unique('続き'), markdown });
   const tab = await reader.context().newPage();
-  const back = tab.getByRole('link', { name: '元のノートへ' });
+  const back = tab.getByRole('link', { name: '元のノートに戻る' });
   for (const id of [first, second]) {
     await reader.goto(`/notes/${id}`);
     const slides = reader.getByRole('group', { name: '発表.pdf' });

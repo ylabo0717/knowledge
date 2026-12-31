@@ -1,6 +1,6 @@
 // 画面の見出し（h1）を、画面の頭の部品（apps/web/app/page-header.tsx）を通さずに書いていないかを調べる。
 // 画面ごとに書くと、見出しの位置・大きさと、戻るリンクの形がずれるため。読み上げにだけ出す見出し（sr-only）は通す。
-// 絵文字やアイコンと組む見出しは、biome.json の overrides で外している。
+// 絵文字やアイコンと組む見出し（ノート・本・人）と、画面いっぱいに出す HTML のビューアーの見出し（ボタンと 1 行に並べる）は、biome.json の overrides で外している。
 language js
 
 JsxOpeningElement() as $e where {

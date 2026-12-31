@@ -255,7 +255,7 @@ export function Slides({ frame }: { frame: HTMLElement }) {
             </Button>
             <Button
               size="small"
-              className="touch-manipulation"
+              className="touch-manipulation @max-md:px-2.5"
               aria-keyshortcuts="ArrowRight PageDown"
               title={pageCount > 1 ? t('keys') : undefined}
               disabled={number === pageCount}

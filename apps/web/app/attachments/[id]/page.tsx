@@ -1,6 +1,5 @@
 import { ATTACHMENT_TEXT_LIMIT_MAX } from '@knowledge/contract';
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { DownloadIcon } from '../../../components/ui/icons';
 import { ClientMessages } from '../../../i18n/client-messages';
@@ -66,13 +65,11 @@ async function AttachmentView({ params, searchParams }: Props) {
   ].filter((part) => part !== null);
   return (
     <article>
-      <PageHeader title={file.filename} />
+      <PageHeader
+        title={file.filename}
+        {...(back && { back: { href: `/notes/${back}`, label: t('source') } })}
+      />
       <div className={`${noteMeta} mb-6`}>
-        {back && (
-          <Link href={`/notes/${back}`} className={textLink}>
-            {t('source')}
-          </Link>
-        )}
         <span>{meta.join(' · ')}</span>
         <a href={file.url} download className={linkButton('default', 'small')}>
           <DownloadIcon />

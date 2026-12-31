@@ -31,7 +31,10 @@ export default function BooksPage({ searchParams }: { searchParams: SearchParams
         {/* 名前はすぐ下の切り替えに出るので、見出しは読み上げにだけ出す */}
         <h1 className="sr-only">{t('title')}</h1>
         <SectionSwitch section="books">
-          <Link href="/books/new" className={linkButton('default', 'small')}>
+          <Link
+            href="/books/new"
+            className={`${linkButton('default', 'small')} max-[24rem]:pl-3.5`}
+          >
             <PlusIcon className="max-[24rem]:hidden" />
             {t('create')}
           </Link>

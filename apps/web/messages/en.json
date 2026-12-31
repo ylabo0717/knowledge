@@ -1411,7 +1411,7 @@
   },
   "Attachment": {
     "textFailed": "Could not load the text.",
-    "source": "Source note",
+    "source": "Back to the source note",
     "partial": "Only the beginning of the file is shown.",
     "textPending": "Extracting text. Reload this page in a moment.",
     "download": "Download",
@@ -2115,7 +2115,7 @@
     "clearDaily": "Clear date",
     "pinScope": "Pins only affect your list. Choose “Read this first” on a note to recommend it to readers.",
     "title": "My notes",
-    "back": "Go to my notes",
+    "back": "Back to my notes",
     "today": "Today's note (JST)",
     "tasks": "Unfinished tasks",
     "search": "Search my notes",
