@@ -103,8 +103,10 @@ node scripts/autosave-baseline.mjs scripts/autosave-baseline.json < /tmp/autosav
 落ちたジョブと同じ分だけを手元で調べるときは、分けた番号を渡す。
 
 ```bash
-shard=(--shard 1/2 scripts/autosave-baseline.json)   # 編集画面は (--shard 1/8 --editor scripts/editor-baseline.json) と WEB_ORACLE_SUITE=other
-mapfile -d '' -t selected < <(node scripts/autosave-baseline.mjs --select "${shard[@]}")
+# CI と同じ分け方になるよう、main の基準も渡す。編集画面では --editor と scripts/editor-baseline.json、WEB_ORACLE_SUITE=other に変える
+git show origin/main:scripts/autosave-baseline.json > /tmp/previous.json
+shard=(--shard 1/2 scripts/autosave-baseline.json /tmp/previous.json)
+node scripts/autosave-baseline.mjs --select "${shard[@]}" > /tmp/selected && mapfile -d '' -t selected < /tmp/selected
 WEB_ORACLE_SUITE=autosave pnpm --filter @knowledge/web exec oracle-gaps --package . --config vitest.oracle.config.ts "${selected[@]}" --seed 1 --contexts 3 --out /tmp/autosave-shard
 node scripts/autosave-baseline.mjs "${shard[@]}" < /tmp/autosave-shard/results.json
 ```
