@@ -12,9 +12,10 @@ import {
   type SsoSettingsInput,
 } from '../../../../lib/api';
 import { ItemName } from '../../../settings/item-name';
+import { RowItem } from '../../../settings/row-item';
 import { CopyButton } from '../../../settings/tokens/copy-button';
 import { copyValue, hint } from '../../../styles';
-import { SettingsField, SettingsItem } from '../settings-field';
+import { SettingsField } from '../settings-field';
 import { SettingsFrame, SettingsList } from '../settings-frame';
 import { TrySettings } from '../try-settings';
 
@@ -103,7 +104,7 @@ export function SsoSettingsForm({ initial }: { initial: ManagedSsoSettings }) {
           help={t(hasSecret ? 'secretSavedHelp' : 'secretHelp')}
           guide={hasSecret && t('secretSaved')}
         />
-        <SettingsItem label={t('trustEmail')} help={t('trustHelp')} guide={t('trustGuide')}>
+        <RowItem label={t('trustEmail')} help={t('trustHelp')} guide={t('trustGuide')}>
           <Select
             name="trustEmail"
             defaultValue={String(initial.trustEmail)}
@@ -112,7 +113,7 @@ export function SsoSettingsForm({ initial }: { initial: ManagedSsoSettings }) {
               label: trustText(value),
             }))}
           />
-        </SettingsItem>
+        </RowItem>
         <CheckConnection read={read} />
       </SettingsFrame>
     </div>

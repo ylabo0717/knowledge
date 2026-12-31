@@ -8,8 +8,9 @@ import { type ApiErrorMessage, useApiErrorMessage } from '../../../lib/api-error
 import { settingsSaver } from '../../../lib/settings-saver';
 import { writtenIn } from '../../../lib/written-in';
 import { Failure } from '../../failure-message';
+import { RowContent } from '../../settings/row-item';
 
-type SettingsItem = { label: string; value: string };
+type SettingValue = { label: string; value: string };
 
 /** 欄の中の部品に渡す、保存の様子。last は最後に保存できたときに欄に書いてあった内容で、保存のたびに別のものになる */
 export const Saving = createContext<{ pending: boolean; last: { written: string } | null }>({
@@ -42,7 +43,7 @@ export function SettingsFrame<Input, S extends Input>({
   /** 欄の値を設定にする。形が合わなければ、直し方を返す（送らない） */
   read: (data: FormData) => { settings: Input } | { error: string };
   /** 最新の設定を見せるときの、欄の名前と値 */
-  describe: (settings: S) => SettingsItem[];
+  describe: (settings: S) => SettingValue[];
   /** ほかの画面で変わった設定を、欄の外の案内にも反映する */
   onConflict?: (current: S) => void;
   /** AI エージェントの操作の前に、人に確かめる文 */
@@ -111,6 +112,22 @@ export function SettingsFrame<Input, S extends Input>({
   /** 書き換え始めたら、前に保存したという知らせを消す */
   const edited = () => setStatus((now) => (now === t('saved') ? null : now));
 
+  const feedback = (
+    <>
+      <div>
+        <Button type="submit" tone="primary" disabled={pending} data-agent-confirm={confirm}>
+          {t('save')}
+        </Button>
+      </div>
+      {status && (
+        <p role="status" className="m-0">
+          {status}
+        </p>
+      )}
+      {error && <Failure className="m-0">{error}</Failure>}
+    </>
+  );
+
   return (
     <form
       // 画面の JavaScript が動く前に送っても、既定の GET のように、打ったパスワードを URL に残さない
@@ -122,21 +139,11 @@ export function SettingsFrame<Input, S extends Input>({
       <Saving value={{ pending, last }}>
         {typeof children === 'function' ? children(edited) : children}
       </Saving>
-      <div className={wide ? '' : labeledRow}>
-        <div className={`grid min-w-0 grid-cols-1 gap-3 ${wide ? '' : 'sm:col-start-2'}`}>
-          <div>
-            <Button type="submit" tone="primary" disabled={pending} data-agent-confirm={confirm}>
-              {t('save')}
-            </Button>
-          </div>
-          {status && (
-            <p role="status" className="m-0">
-              {status}
-            </p>
-          )}
-          {error && <Failure className="m-0">{error}</Failure>}
-        </div>
-      </div>
+      {wide ? (
+        <div className="grid grid-cols-1 gap-3">{feedback}</div>
+      ) : (
+        <RowContent>{feedback}</RowContent>
+      )}
       {latest && (
         <div>
           <p className="mt-0 mb-3 font-semibold">{t('latest')}</p>
@@ -148,7 +155,7 @@ export function SettingsFrame<Input, S extends Input>({
 }
 
 /** 設定の名前と値だけを見せる */
-export function SettingsList({ items }: { items: SettingsItem[] }) {
+export function SettingsList({ items }: { items: SettingValue[] }) {
   return (
     <dl className="m-0 grid gap-3">
       {items.map(({ label, value }) => (

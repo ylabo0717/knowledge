@@ -11,9 +11,9 @@ import {
 import { safe } from '@orpc/client';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { Button } from '../../components/ui/button';
-import { FieldLabel, labeledRow, RowField } from '../../components/ui/field';
+import { FieldDescription } from '../../components/ui/field';
 import { Input } from '../../components/ui/input';
 import { browserApi, type Introduction } from '../../lib/api';
 import { useApiErrorMessage } from '../../lib/api-error-message';
@@ -21,15 +21,17 @@ import { interestsText, splitInterests } from '../../lib/introduction';
 import { announceMeChanged } from '../../lib/me-changed';
 import {
   type ProfileText,
+  type ProfileUpdate,
   profileChanged,
   profileStored,
   profileUpdate,
+  unsettledProfile,
 } from '../../lib/profile-update';
-import { writtenIn } from '../../lib/written-in';
 import { ClientForm } from '../client-form';
 import { Failure } from '../failure-message';
 import { actions, hint } from '../styles';
 import { ProfileDraft } from './profile-drafts';
+import { RowContent, RowItem } from './row-item';
 
 /** 設定の画面の、自分の表示名と自己紹介。人のページに出す。表示名のほかは書かなくてよい */
 export function ProfileForm({
@@ -45,7 +47,6 @@ export function ProfileForm({
   const errorMessage = useApiErrorMessage();
   const locale = useLocale();
   const router = useRouter();
-  const interestsHint = useId();
   const [stored, setStored] = useState<ProfileText>(() => ({
     displayName: me.displayName,
     affiliation: me.introduction.affiliation,
@@ -53,26 +54,28 @@ export function ProfileForm({
     interests: interestsText(me.introduction.interests, locale),
   }));
   const [draft, setDraft] = useState(stored);
+  /** 送ったが、保存できたか分からない分 */
+  const [unsettled, setUnsettled] = useState<ProfileUpdate>({});
+  const base = unsettledProfile(stored, unsettled);
   const dirty = profileChanged(stored, draft);
+  const savable = profileChanged(base, draft);
   const [pending, setPending] = useState(false);
-  /** 保存できたあとの知らせ。edited は、応答を待つ間に書き換えた分がまだ保存されていない */
-  const [saved, setSaved] = useState<'all' | 'edited' | null>(null);
+  /** 保存できたあとの知らせを出す。応答を待つ間に書き換えていれば（dirty）、その分がまだだと知らせる */
+  const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function change(field: keyof ProfileText, value: string) {
     setDraft({ ...draft, [field]: value });
-    setSaved((now) => (now === 'all' ? null : now));
+    if (!dirty) setSaved(false);
     setError(null);
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || !dirty) return;
-    setSaved(null);
+    if (pending || !savable) return;
+    setSaved(false);
     setError(null);
-    const formElement = event.currentTarget;
-    const sent = writtenIn(formElement);
-    const written = profileUpdate(stored, draft, {
+    const written = profileUpdate(base, draft, {
       displayName: tName,
       introduction: tIntroduction,
       input: tInput,
@@ -82,28 +85,29 @@ export function ProfileForm({
       return;
     }
     setPending(true);
+    setUnsettled(written.update);
     const result = await safe(browserApi.me.update(written.update, { context: { writer: me.id } }));
     setPending(false);
     if (result.error !== null) {
       setError(errorMessage(result.error, t('failed')));
       return;
     }
-    announceMeChanged();
+    if (written.update.displayName !== undefined) announceMeChanged();
     // 送ったものが保存されたことを確かめてから、保存したと出す
     if (!profileStored(written.update, result.data)) {
       setError(tCommon('changedElsewhere'));
       return;
     }
     setStored(draft);
-    setSaved(writtenIn(formElement) === sent ? 'all' : 'edited');
+    setUnsettled({});
+    setSaved(true);
     // ヘッダーの名前と人のページを、書き換えたあとの内容にする
     router.refresh();
   }
 
   return (
     <ClientForm className="grid grid-cols-1 gap-5" onSubmit={save}>
-      <RowField>
-        <FieldLabel className="font-bold">{tName('label')}</FieldLabel>
+      <RowItem label={tName('label')}>
         <Input
           name="displayName"
           value={draft.displayName}
@@ -112,9 +116,8 @@ export function ProfileForm({
           maxLength={DISPLAY_NAME_MAX_LENGTH}
           autoComplete="name"
         />
-      </RowField>
-      <RowField>
-        <FieldLabel className="font-bold">{tIntroduction('affiliation')}</FieldLabel>
+      </RowItem>
+      <RowItem label={tIntroduction('affiliation')}>
         <Input
           name="affiliation"
           value={draft.affiliation}
@@ -122,9 +125,8 @@ export function ProfileForm({
           maxLength={AFFILIATION_MAX_LENGTH}
           placeholder={tIntroduction('affiliationExample')}
         />
-      </RowField>
-      <RowField>
-        <FieldLabel className="font-bold">{tIntroduction('bio')}</FieldLabel>
+      </RowItem>
+      <RowItem label={tIntroduction('bio')}>
         <Input
           name="bio"
           value={draft.bio}
@@ -132,59 +134,52 @@ export function ProfileForm({
           maxLength={BIO_MAX_LENGTH}
           placeholder={tIntroduction('bioExample')}
         />
-      </RowField>
-      <RowField>
-        <FieldLabel className="font-bold">{tIntroduction('interests')}</FieldLabel>
-        <div className="grid min-w-0 grid-cols-1 gap-2">
-          <Input
-            name="interests"
-            value={draft.interests}
-            onChange={(event) => change('interests', event.target.value)}
-            placeholder={tIntroduction('interestsExample')}
-            aria-describedby={interestsHint}
-          />
-          <p id={interestsHint} className={`${hint} m-0`}>
-            {tIntroduction('interestsHint', { count: INTERESTS_MAX })}
-          </p>
-          <InterestChips
-            text={draft.interests}
-            onChange={(interests) => change('interests', interestsText(interests, locale))}
-          />
-        </div>
-      </RowField>
-      <div className={labeledRow}>
-        <div className="grid min-w-0 grid-cols-1 gap-3 sm:col-start-2">
-          {dirty && <ProfileDraft>{t('unsaved')}</ProfileDraft>}
-          {error !== null && <Failure className="m-0">{error}</Failure>}
-          <div className={actions}>
+      </RowItem>
+      <RowItem label={tIntroduction('interests')}>
+        <Input
+          name="interests"
+          value={draft.interests}
+          onChange={(event) => change('interests', event.target.value)}
+          placeholder={tIntroduction('interestsExample')}
+        />
+        <FieldDescription className={`${hint} m-0`}>
+          {tIntroduction('interestsHint', { count: INTERESTS_MAX })}
+        </FieldDescription>
+        <InterestChips
+          text={draft.interests}
+          onChange={(interests) => change('interests', interestsText(interests, locale))}
+        />
+      </RowItem>
+      <RowContent>
+        {dirty && <ProfileDraft>{t('unsaved')}</ProfileDraft>}
+        {error !== null && <Failure className="m-0">{error}</Failure>}
+        <div className={actions}>
+          <Button
+            type="submit"
+            tone="primary"
+            disabled={pending || !savable}
+            data-agent-confirm={t('agent')}
+          >
+            {t('save')}
+          </Button>
+          {dirty && (
             <Button
-              type="submit"
-              tone="primary"
-              disabled={pending || !dirty}
-              data-agent-confirm={t('agent')}
+              type="button"
+              disabled={pending}
+              onClick={() => {
+                setDraft(stored);
+                setSaved(false);
+                setError(null);
+              }}
             >
-              {t('save')}
+              {t('discard')}
             </Button>
-            {dirty && (
-              <Button
-                type="button"
-                disabled={pending}
-                onClick={() => {
-                  setDraft(stored);
-                  setSaved(null);
-                  setError(null);
-                }}
-              >
-                {t('discard')}
-              </Button>
-            )}
-          </div>
-          <p aria-live="polite" className={`${hint} m-0 empty:hidden`}>
-            {saved === 'all' && t('saved')}
-            {saved === 'edited' && tCommon('editedWhileSaving')}
-          </p>
+          )}
         </div>
-      </div>
+        <p aria-live="polite" className={`${hint} m-0 empty:hidden`}>
+          {saved && (dirty ? tCommon('editedWhileSaving') : t('saved'))}
+        </p>
+      </RowContent>
     </ClientForm>
   );
 }

@@ -2,11 +2,11 @@
 
 import { type ReactNode, useContext, useState } from 'react';
 import { Button } from '../../../components/ui/button';
-import { labeledRow } from '../../../components/ui/field';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { writtenIn } from '../../../lib/written-in';
 import { Failure } from '../../failure-message';
 import { ItemName } from '../../settings/item-name';
+import { RowContent } from '../../settings/row-item';
 import { Saving } from './settings-frame';
 
 type Outcome = { succeeded: string } | { failed: string };
@@ -68,27 +68,25 @@ export function TrySettings<Input>({
   }
 
   return (
-    <div className={labeledRow}>
-      <div className="grid min-w-0 grid-cols-1 gap-2 sm:col-start-2">
-        <ItemName label={label} help={help}>
-          <Button
-            type="button"
-            disabled={pending || saving.pending}
-            data-agent-confirm={confirm}
-            onClick={(event) => void start(event.currentTarget.closest('form'))}
-          >
-            {children(pending)}
-          </Button>
-        </ItemName>
-        {outcome && 'succeeded' in outcome && (
-          <p role="status" className="wrap-anywhere m-0">
-            {outcome.succeeded}
-          </p>
-        )}
-        {outcome && 'failed' in outcome && (
-          <Failure className="wrap-anywhere m-0">{outcome.failed}</Failure>
-        )}
-      </div>
-    </div>
+    <RowContent>
+      <ItemName label={label} help={help}>
+        <Button
+          type="button"
+          disabled={pending || saving.pending}
+          data-agent-confirm={confirm}
+          onClick={(event) => void start(event.currentTarget.closest('form'))}
+        >
+          {children(pending)}
+        </Button>
+      </ItemName>
+      {outcome && 'succeeded' in outcome && (
+        <p role="status" className="wrap-anywhere m-0">
+          {outcome.succeeded}
+        </p>
+      )}
+      {outcome && 'failed' in outcome && (
+        <Failure className="wrap-anywhere m-0">{outcome.failed}</Failure>
+      )}
+    </RowContent>
   );
 }

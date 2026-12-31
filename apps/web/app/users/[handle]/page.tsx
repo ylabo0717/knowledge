@@ -138,7 +138,7 @@ async function UserNotes({ params, searchParams }: { params: Params; searchParam
             </ClientMessages>
           )}
           {mine && (
-            <Link href="/settings#introduction" className={linkButton('default', 'small')}>
+            <Link href="/settings#profile" className={linkButton('default', 'small')}>
               <PenIcon />
               {t('editIntroduction')}
             </Link>

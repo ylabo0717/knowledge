@@ -141,6 +141,21 @@ it('保存できなければ知らせる', async () => {
   expect(status()).toBe('');
 });
 
+it('保存できたか分からないときは、前の内容に戻しても、もう一度送れる', async () => {
+  api.fail = true;
+  write('displayName', '田中');
+  await save();
+  api.fail = false;
+  write('displayName', '佐藤');
+  await save();
+  expect(api.sent).toEqual([
+    { displayName: '田中', writer: 'u' },
+    { displayName: '佐藤', writer: 'u' },
+  ]);
+  expect(status()).toBe('プロフィールを保存しました');
+  expect(document.querySelector('button[type=submit]')?.getAttribute('aria-disabled')).toBe('true');
+});
+
 it('送ったものと違う内容が返ったら、保存したとは出さず、書いた文字を残す', async () => {
   api.stored = { bio: 'ほかの画面で書いた' };
   write('bio', 'DB の係');

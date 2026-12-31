@@ -15,8 +15,8 @@ import { browserApi, type SiteSettings } from '../../../lib/api';
 import { editorModes } from '../../../lib/editor-mode';
 import { paraphrasesFromText, paraphrasesText } from '../../../lib/search-paraphrases';
 import { settingsKey } from '../../../lib/settings-saver';
+import { RowItem } from '../../settings/row-item';
 import { textLink } from '../../styles';
-import { SettingsItem } from './settings-field';
 import { SettingsFrame } from './settings-frame';
 
 /** 全体設定の「全般」のフォーム */
@@ -71,14 +71,14 @@ export function SettingsForm({
       confirm={t('confirm')}
       {...(notice && { notice })}
     >
-      <SettingsItem label={t('editorMode')} help={t('editorModeHelp')}>
+      <RowItem label={t('editorMode')} help={t('editorModeHelp')}>
         <Select
           name="defaultEditorMode"
           defaultValue={draft.defaultEditorMode}
           items={editorModes.map((value) => ({ value, label: tMode(`mode.${value}`) }))}
         />
-      </SettingsItem>
-      <SettingsItem label={t('profileEmail')} help={t('profileEmailHelp')}>
+      </RowItem>
+      <RowItem label={t('profileEmail')} help={t('profileEmailHelp')}>
         <Select
           name="showProfileEmail"
           defaultValue={draft.showProfileEmail ? 'everyone' : 'private'}
@@ -87,20 +87,16 @@ export function SettingsForm({
             { value: 'everyone', label: emailAudience(true) },
           ]}
         />
-      </SettingsItem>
-      <SettingsItem
-        label={t('paraphrases')}
-        help={t('paraphrasesHelp')}
-        guide={t('paraphrasesGuide')}
-      >
+      </RowItem>
+      <RowItem label={t('paraphrases')} help={t('paraphrasesHelp')} guide={t('paraphrasesGuide')}>
         <Textarea
           name="searchParaphrases"
           rows={6}
           defaultValue={paraphrasesText(draft.searchParaphrases)}
           placeholder={t('paraphrasesExample')}
         />
-      </SettingsItem>
-      <SettingsItem
+      </RowItem>
+      <RowItem
         label={t('fileMax')}
         help={t('fileMaxHelp', { imageMax: IMAGE_MAX_BYTES / MIB })}
         guide={t('fileMaxGuide', { max: FILE_MAX_MIB_LIMIT })}
@@ -115,8 +111,8 @@ export function SettingsForm({
           defaultValue={String(draft.fileMaxMib)}
           className="w-32"
         />
-      </SettingsItem>
-      <SettingsItem
+      </RowItem>
+      <RowItem
         label={t('uploadQuota')}
         help={t('uploadQuotaHelp')}
         guide={t.rich('uploadQuotaGuide', {
@@ -137,7 +133,7 @@ export function SettingsForm({
           defaultValue={String(draft.uploadQuotaGib ?? '')}
           className="w-32"
         />
-      </SettingsItem>
+      </RowItem>
     </SettingsFrame>
   );
 }

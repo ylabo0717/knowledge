@@ -7,7 +7,7 @@ import { useTranslations } from 'next-intl';
 import { type FormEvent, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Button } from '../../../components/ui/button';
-import { FieldLabel, labeledRow, RowField } from '../../../components/ui/field';
+import { labeledRow } from '../../../components/ui/field';
 import { KeyIcon } from '../../../components/ui/icons';
 import { Input } from '../../../components/ui/input';
 import { Radio, RadioGroup } from '../../../components/ui/radio';
@@ -20,6 +20,7 @@ import { writtenIn } from '../../../lib/written-in';
 import { ClientForm } from '../../client-form';
 import { Failure } from '../../failure-message';
 import { copyValue, hint, notice } from '../../styles';
+import { RowContent, RowItem } from '../row-item';
 import { CopyButton } from './copy-button';
 import { McpGuide } from './mcp-guide';
 
@@ -108,8 +109,7 @@ export function IssueToken({ admin }: { admin: boolean }) {
           </div>
         )}
         <ClientForm className="grid grid-cols-1 gap-5" onSubmit={issue}>
-          <RowField>
-            <FieldLabel className="font-bold">{t('name')}</FieldLabel>
+          <RowItem label={t('name')}>
             <Input
               ref={nameInput}
               name="name"
@@ -117,7 +117,7 @@ export function IssueToken({ admin }: { admin: boolean }) {
               maxLength={TOKEN_NAME_MAX_LENGTH}
               placeholder={t('nameExample')}
             />
-          </RowField>
+          </RowItem>
           <div className={labeledRow}>
             <span id={permissionId} className="font-bold">
               {t('permission')}
@@ -138,8 +138,7 @@ export function IssueToken({ admin }: { admin: boolean }) {
               {admin && <p className={`m-0 ${hint}`}>{t('usageGuide')}</p>}
             </div>
           </div>
-          <RowField>
-            <FieldLabel className="font-bold">{t('expiration')}</FieldLabel>
+          <RowItem label={t('expiration')}>
             <Select
               name="expiry"
               defaultValue="90"
@@ -148,18 +147,16 @@ export function IssueToken({ admin }: { admin: boolean }) {
                 label: days === 'none' ? t('never') : t('days', { days }),
               }))}
             />
-          </RowField>
-          <div className={labeledRow}>
-            <div className="grid min-w-0 grid-cols-1 gap-3 sm:col-start-2">
-              {error && <Failure className="m-0">{error}</Failure>}
-              <div>
-                <Button type="submit" tone="primary" disabled={pending || issued !== null}>
-                  <KeyIcon />
-                  {t('submit')}
-                </Button>
-              </div>
+          </RowItem>
+          <RowContent>
+            {error && <Failure className="m-0">{error}</Failure>}
+            <div>
+              <Button type="submit" tone="primary" disabled={pending || issued !== null}>
+                <KeyIcon />
+                {t('submit')}
+              </Button>
             </div>
-          </div>
+          </RowContent>
         </ClientForm>
       </section>
       <McpGuide secret={issued?.secret ?? null} />

@@ -66,7 +66,6 @@ async function Settings(searchParams: Promise<{ follows?: string | string[] }>) 
         'Language',
         'MailSettings',
         'ProfileForm',
-        'Settings',
       ]}
     >
       <Group id="profile" title={t('group.profile')}>

@@ -6,8 +6,8 @@ import { labeledRow } from '../../../../components/ui/field';
 import { Select } from '../../../../components/ui/select';
 import { Textarea } from '../../../../components/ui/textarea';
 import { browserApi, type LoginSettings, type ManagedLoginSettings } from '../../../../lib/api';
+import { RowItem } from '../../../settings/row-item';
 import { hint } from '../../../styles';
-import { SettingsItem } from '../settings-field';
 import { SettingsFrame } from '../settings-frame';
 
 const keyOf = ({ emailDomains, requireApproval }: LoginSettings) =>
@@ -47,14 +47,14 @@ export function LoginSettingsForm({ initial }: { initial: ManagedLoginSettings }
           variable="LOGIN_EMAIL_DOMAINS"
         />
       ) : (
-        <SettingsItem label={t('domains')} help={t('domainsHelp')} guide={t('domainsGuide')}>
+        <RowItem label={t('domains')} help={t('domainsHelp')} guide={t('domainsGuide')}>
           <Textarea
             name="emailDomains"
             rows={4}
             defaultValue={initial.emailDomains.join('\n')}
             placeholder="example.com"
           />
-        </SettingsItem>
+        </RowItem>
       )}
       {managed('requireApproval') ? (
         <ManagedByEnv
@@ -63,7 +63,7 @@ export function LoginSettingsForm({ initial }: { initial: ManagedLoginSettings }
           variable="LOGIN_REQUIRE_APPROVAL"
         />
       ) : (
-        <SettingsItem label={t('approval')} help={t('approvalHelp')}>
+        <RowItem label={t('approval')} help={t('approvalHelp')}>
           <Select
             name="requireApproval"
             defaultValue={String(initial.requireApproval)}
@@ -72,7 +72,7 @@ export function LoginSettingsForm({ initial }: { initial: ManagedLoginSettings }
               label: approvalText(value),
             }))}
           />
-        </SettingsItem>
+        </RowItem>
       )}
     </>
   );
