@@ -133,7 +133,7 @@ async function* disarmed(html: Pieces): AsyncGenerator<Uint8Array> {
     // タグの途中で切らない。長すぎるタグ（名前は初めにある）だけは、ためずに送る（href の名前は分けない）
     const lastTag = text.lastIndexOf('<');
     const whole = lastTag < 0 || (lastTag === 0 && text.length >= PIECE_BYTES);
-    const end = whole ? text.search(/(?:h(?:re?)?)?$/i) : lastTag;
+    const end = whole ? text.search(/h?r?e?$/i) : lastTag;
     cut = text.slice(end);
     if (end > 0) yield disarm(text.slice(0, end));
   }
