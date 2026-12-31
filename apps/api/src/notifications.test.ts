@@ -131,10 +131,17 @@ function setup() {
   };
 
   const trash = (id: string, auth: string) => trashDraft(app, id, { authorization: auth });
-  const send = (method: string, path: string, auth?: string, body?: unknown) =>
+  const send = (
+    method: string,
+    path: string,
+    auth?: string,
+    body?: unknown,
+    headers: Record<string, string> = {},
+  ) =>
     app.request(`/api/v1${path}`, {
       method,
       headers: {
+        ...headers,
         ...(auth === undefined ? {} : { authorization: auth }),
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
@@ -339,7 +346,9 @@ describe('GET /notifications', () => {
       { ...common, id: first, count: 2, excerpt: '助かりました。 次も読みます' },
       { ...common, id: second, count: 1, excerpt: '別の話' },
     ]);
-    await s.send('DELETE', `/comments/${f.commentId}`, f.bob.auth);
+    await s.send('DELETE', `/comments/${f.commentId}`, f.bob.auth, undefined, {
+      'if-match': '"0"',
+    });
     expect((await s.list(f.bob.auth)).items.map((i) => i.id)).toEqual([second]);
     expect(await s.unseen(f.bob.auth)).toBe(1);
   });
@@ -367,7 +376,13 @@ describe('GET /notifications', () => {
     });
     expect(await s.unseen(admin.auth)).toBe(1);
 
-    expect((await s.send('DELETE', `/comments/${f.commentId}`, f.bob.auth)).status).toBe(204);
+    expect(
+      (
+        await s.send('DELETE', `/comments/${f.commentId}`, f.bob.auth, undefined, {
+          'if-match': '"0"',
+        })
+      ).status,
+    ).toBe(204);
     const hidden = await s.send('PUT', `/notes/${f.bobs}/visibility`, f.bob.auth, {
       visibility: 'private',
       publishedRevision: 1,
@@ -617,7 +632,10 @@ describe('GET /notifications', () => {
     ]);
 
     // そのあとメンションを外しても、知らせたことは残す
-    const edited = await s.send('PATCH', `/comments/${commentId}`, alice.auth, { body: '済み' });
+    const edited = await s.send('PATCH', `/comments/${commentId}`, alice.auth, {
+      baseVersion: 0,
+      body: '済み',
+    });
     expect(edited.status).toBe(200);
     expect((await items()).map((i) => [i.onComment, i.excerpt])).toEqual([
       [true, ''],
@@ -665,7 +683,10 @@ describe('GET /notifications', () => {
     expect(await seen(alice.auth)).toEqual([['comment', '@carol 確認を', passage]]);
     expect(await seen(carol.auth)).toEqual([['mention', '@carol 確認を', passage]]);
 
-    const edited = await s.send('PATCH', `/comments/${commentId}`, bob.auth, { body: '済み' });
+    const edited = await s.send('PATCH', `/comments/${commentId}`, bob.auth, {
+      baseVersion: 0,
+      body: '済み',
+    });
     expect(edited.status).toBe(200);
     expect(await seen(alice.auth)).toEqual([['comment', '済み', passage]]);
     expect(await seen(carol.auth)).toEqual([['mention', '', null]]);

@@ -187,7 +187,7 @@ const BODIES: Record<string, Record<string, unknown>> = {
   'POST /notes/{id}/restore': { trashGeneration: 1 },
   'POST /notes/{id}/revisions/{number}/restore': {},
   'POST /notes/{id}/comments': { body: 'コメント' },
-  'PATCH /comments/{id}': { body: 'コメント' },
+  'PATCH /comments/{id}': { baseVersion: 0, body: 'コメント' },
   'POST /books': { title: '本' },
   'PATCH /books/{id}': { title: '本' },
   'POST /attachments': { file: png() },
@@ -290,6 +290,7 @@ async function send(
   for (const { name, in: where } of (operation.parameters ?? []).filter((p) => p.required)) {
     const value =
       parameters[name] ??
+      (path === '/me/avatar' && name === 'if-match' ? '"none"' : undefined) ??
       (method === 'DELETE' && path === '/notes/{id}' && name === 'if-match'
         ? '"0:0"'
         : undefined) ??
@@ -482,8 +483,11 @@ describe('GET /openapi.json の文書どおりに送る', () => {
       'PATCH /notes/{id}/draft/section',
       'POST /notes/{id}/publish',
       'DELETE /trash/{id}',
+      'DELETE /comments/{id}',
       'PATCH /books/{id}',
       'DELETE /books/{id}',
+      'PUT /me/avatar',
+      'DELETE /me/avatar',
     ]);
     for (const endpoint of requiring) {
       const { operation } = endpoint;
@@ -597,12 +601,16 @@ describe('書き込み前の確認条件', () => {
     'DELETE /notes/{id}': ['if-match'],
     'POST /notes/{id}/restore': ['trashGeneration'],
     'DELETE /trash/{id}': ['if-match'],
+    'DELETE /comments/{id}': ['if-match'],
+    'PATCH /comments/{id}': ['baseVersion'],
     'PUT /notes/{id}/bookmark/review': ['bookmarkedAt', 'revision'],
     'POST /notes/{id}/publish': ['if-match', 'publishedRevision', 'visibility'],
     'PUT /notes/{id}/visibility': ['publishedRevision', 'visibility'],
     'PUT /notes/{id}/readers/{handle}': ['publishedRevision'],
     'PATCH /books/{id}': ['if-match'],
     'DELETE /books/{id}': ['if-match'],
+    'PUT /me/avatar': ['if-match'],
+    'DELETE /me/avatar': ['if-match'],
     'PATCH /admin/settings': ['base'],
     'PATCH /admin/settings/login': ['base'],
     'PATCH /admin/settings/mail': ['base'],
@@ -617,7 +625,6 @@ describe('書き込み前の確認条件', () => {
     確認した版や比較元を必ず送る操作: Object.keys(required),
     確認済みの状態や一覧を条件にできる操作: [
       'PUT /notes/{id}/status',
-      'PATCH /comments/{id}',
       'POST /me/tokens/{tokenId}/revert',
       'POST /admin/users/{id}/transfer-notes',
     ],
@@ -625,10 +632,8 @@ describe('書き込み前の確認条件', () => {
       'PUT /notes/{id}/co-editors/{handle}',
       'POST /notes/{id}/takeover',
       'POST /notes/{id}/revisions/{number}/restore',
-      'DELETE /comments/{id}',
       'PATCH /me',
-      'PUT /me/avatar',
-      'DELETE /me/avatar',
+
       'PUT /me/picked-notes',
       'PATCH /admin/users/{id}',
       'POST /admin/users/{id}/disable',

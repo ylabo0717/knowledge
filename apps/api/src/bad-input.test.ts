@@ -457,7 +457,11 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
       confirmedAt: now,
       accessGeneration: 0,
     });
-    return { id: user.id, headers: { ...anyone, cookie: `${SESSION_COOKIE}=${secret}` } };
+    return {
+      id: user.id,
+      displayName: user.displayName,
+      headers: { ...anyone, cookie: `${SESSION_COOKIE}=${secret}` },
+    };
   };
   const call = async <T = { id: string; version: number }>(
     headers: Record<string, string>,
@@ -655,7 +659,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     audience: { visibility: 'public' },
     confirmed: { visibility: 'public', readers: [], coEditors: [] },
     // まだ編集していないコメント
-    baseEditedAt: null,
+    baseVersion: 0,
     revision: mine.revision,
     number: 1,
     year: 2026,
@@ -679,10 +683,17 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     file,
   };
   const overrides: Record<string, Record<string, unknown>> = {
+    // 画像のない利用者から始め、置換の後も巻き戻す。
+    'PUT /me/avatar': { 'if-match': '"none"' },
+    'DELETE /me/avatar': { 'if-match': '"none"' },
     'POST /me/notes.zip': { id: [mine.id], version: [String(mine.version)] },
     'POST /auth/login': { code: deps.mailer.sent.at(-1)?.text.match(/\d{6}/)?.[0] },
     'POST /auth/login-link': {
       token: await deps.loginCodes.issueLink('alice@example.com', new Date('9999-01-01')),
+    },
+    'PATCH /me': {
+      baseDisplayName: alice.displayName,
+      baseIntroduction: { affiliation: '', bio: '', interests: [] },
     },
     'PATCH /admin/settings/login': {
       emailDomains: ['example.com'],
@@ -746,7 +757,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     'GET /books': { author: 'alice' },
     'GET /manual/{slug}': { slug: 'getting-started' },
     'PATCH /comments/{id}': { id: comment.id },
-    'DELETE /comments/{id}': { id: comment.id },
+    'DELETE /comments/{id}': { id: comment.id, 'if-match': '"0"' },
     'PUT /comments/{id}/like': { id: comment.id },
     'DELETE /comments/{id}/like': { id: comment.id },
     'GET /attachments/{id}': { id: attachment.id },
@@ -964,7 +975,7 @@ describe.skipIf(!baseUrl)('PostgreSQL で組み立てた API に、悪い値を 
       };
       const liked = { count: 1, liked: true };
       expect(await send('PUT /comments/{id}/like')).toEqual(liked);
-      const body = JSON.stringify({ body: '直した' });
+      const body = JSON.stringify({ body: '直した', baseVersion: 0 });
       expect(await send('PATCH /comments/{id}', { body })).toMatchObject({ likes: liked });
       expect(await send('DELETE /comments/{id}/like')).toEqual({ count: 0, liked: false });
     });

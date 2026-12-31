@@ -145,10 +145,17 @@ function setup() {
   });
 
   const trash = (id: string, auth: string) => trashDraft(app, id, credential(auth));
-  const send = (method: string, path: string, auth?: string, body?: unknown) =>
+  const send = (
+    method: string,
+    path: string,
+    auth?: string,
+    body?: unknown,
+    headers: Record<string, string> = {},
+  ) =>
     app.request(`/api/v1${path}`, {
       method,
       headers: {
+        ...headers,
         ...(auth === undefined ? {} : credential(auth)),
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
@@ -422,7 +429,13 @@ describe('GET /me/insights', () => {
     await comment(alice.session);
     await comment(alice.token());
     const removed = await comment(alice.session);
-    expect((await s.send('DELETE', `/comments/${removed}`, alice.session)).status).toBe(204);
+    expect(
+      (
+        await s.send('DELETE', `/comments/${removed}`, alice.session, undefined, {
+          'if-match': '"0"',
+        })
+      ).status,
+    ).toBe(204);
     expect((await s.insights(alice.session)).contributions).toEqual([{ day: today, count: 1 }]);
     // コメントは書いた人の草で、ノートの持ち主の草ではない
     expect((await s.insights(bob.session)).contributions).toEqual([]);

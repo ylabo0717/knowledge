@@ -20,6 +20,7 @@ import { useApiErrorMessage } from '../../lib/api-error-message';
 import { interestsText, splitInterests } from '../../lib/introduction';
 import { announceMeChanged } from '../../lib/me-changed';
 import {
+  type ConfirmedProfile,
   type ProfileText,
   type ProfileUpdate,
   profileChanged,
@@ -58,6 +59,7 @@ export function ProfileForm({
     interests: interestsText(me.introduction.interests, locale),
   }));
   const [draft, setDraft] = useState(stored);
+  const [confirmed, setConfirmed] = useState<ConfirmedProfile>(me);
   /** 送ったが、保存できたか分からない分 */
   const [unsettled, setUnsettled] = useState<ProfileUpdate>({});
   const base = unsettledProfile(stored, unsettled);
@@ -80,7 +82,7 @@ export function ProfileForm({
     if (pending || !savable) return;
     setSaved(false);
     setError(null);
-    const written = profileUpdate(base, draft, {
+    const written = profileUpdate(base, draft, confirmed, {
       displayName: tName,
       introduction: tIntroduction,
       input: tInput,
@@ -95,7 +97,11 @@ export function ProfileForm({
     if (result.error !== null) {
       // 断られたと分かれば、何も保存されていない。応答が届かないときは、保存できたか分からない
       if (!isDefinedError(result.error)) setUnsettled(written.update);
-      setError(errorMessage(result.error, t('failed')));
+      setError(
+        isDefinedError(result.error) && result.error.code === 'CONFLICT'
+          ? tCommon('changedElsewhere')
+          : errorMessage(result.error, t('failed')),
+      );
       return;
     }
     if (written.update.displayName !== undefined) announceMeChanged();
@@ -106,6 +112,10 @@ export function ProfileForm({
       return;
     }
     setStored(draft);
+    // 送っていないほうは、応答でほかの画面の変更が分かっても確かめたことにしない。欄には前の内容が出ている
+    const { displayName = confirmed.displayName, introduction = confirmed.introduction } =
+      written.update;
+    setConfirmed({ displayName, introduction });
     setUnsettled({});
     setSaved(true);
     // ヘッダーの名前と人のページを、書き換えたあとの内容にする

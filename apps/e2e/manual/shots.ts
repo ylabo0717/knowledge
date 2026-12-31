@@ -97,7 +97,12 @@ export function shots(
       // 管理者は 1 人なので、名前を言語ごとに付け替える
       // トップの「はじめての方へ」は、撮る順番で出たり消えたりしないよう、どの写真にも出さない
       // Cookie だけを変えると、次の画面ではアカウントに保存した言語に戻る。
-      const data = { displayName: sample[who].name, siteGuideSeen: true, locale };
+      const data = {
+        baseDisplayName: (await call<{ displayName: string }>(page, 'GET', '/me')).displayName,
+        displayName: sample[who].name,
+        siteGuideSeen: true,
+        locale,
+      };
       await call(page, 'PATCH', '/me', { data });
       await chooseLocale(page, locale);
       const notes: string[] = [];

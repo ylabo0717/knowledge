@@ -85,7 +85,13 @@ export default async function setup({ projects: [project] }: FullConfig) {
       people.map(async ({ name, address }) => {
         const person = await browser.newPage({ baseURL, locale });
         await signIn(person, address);
-        await call(person, 'PATCH', '/me', { data: { displayName: name } });
+        await call(person, 'PATCH', '/me', {
+          data: {
+            baseDisplayName: (await call<{ displayName: string }>(person, 'GET', '/me'))
+              .displayName,
+            displayName: name,
+          },
+        });
       }),
     );
   } finally {

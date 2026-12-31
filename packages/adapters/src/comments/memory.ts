@@ -23,7 +23,7 @@ export const memoryCommentVersion = (rows: readonly CommentRow[], noteId: string
   commentVersion(
     rows
       .filter((r) => r.noteId === noteId && r.deletedAt === null)
-      .map(({ id, editedAt, body }) => ({ id, editedAt, bodyHash: bodyHash(body) })),
+      .map(({ id, version, body }) => ({ id, version, bodyHash: bodyHash(body) })),
   );
 
 /** メモリーに持つコメント。テストや手元の試行で使う */
@@ -48,7 +48,13 @@ export class MemoryCommentRepository implements CommentRepository {
     }
     const existing = comment.idempotency && this.keyed(comment.authorId, comment.idempotency.key);
     if (existing) return { kind: 'exists', ...existing };
-    const row: CommentRow = { ...comment, createdAt: at, editedAt: null, deletedAt: null };
+    const row: CommentRow = {
+      ...comment,
+      version: 0,
+      createdAt: at,
+      editedAt: null,
+      deletedAt: null,
+    };
     for (const file of attachmentIdsIn(row.body))
       this.users.storageCleanups.unusedSince.delete(file);
     this.rows.push(row);
@@ -94,30 +100,32 @@ export class MemoryCommentRepository implements CommentRepository {
 
   async edit(
     id: string,
-    { at, baseEditedAt, ...edit }: CommentEdit,
+    { at, baseVersion, ...edit }: CommentEdit,
   ): Promise<CommentEditResult | null> {
     const row = this.rows.find((r) => r.id === id && r.deletedAt === null);
     if (row === undefined) return null;
-    if (baseEditedAt !== undefined && row.editedAt?.getTime() !== baseEditedAt?.getTime()) {
+    if (row.version !== baseVersion) {
       return { kind: 'changed', current: this.toStored(row) };
     }
     for (const file of attachmentIdsIn(edit.body))
       this.users.storageCleanups.unusedSince.delete(file);
-    Object.assign(row, { ...edit, editedAt: at });
+    Object.assign(row, { ...edit, editedAt: at, version: row.version + 1 });
     if (row.mentionedUserIds.length > 0) {
       this.events.push({ type: 'comment.edited', noteId: row.noteId, commentId: row.id });
     }
     return { kind: 'edited', comment: this.toStored(row) };
   }
 
-  async softDelete(id: string, at: Date): Promise<void> {
+  async softDelete(id: string, at: Date, baseVersion: number): Promise<'deleted' | 'changed'> {
     const row = this.rows.find((r) => r.id === id && r.deletedAt === null);
-    if (row === undefined) return;
+    if (row === undefined) return 'deleted';
+    if (row.version !== baseVersion) return 'changed';
     row.body = '';
     row.html = '';
     row.mentionedUserIds = [];
     row.quote = null;
     row.deletedAt = at;
+    return 'deleted';
   }
 
   async countHumanByDay(authorId: string, since: Date): Promise<DayCount[]> {
