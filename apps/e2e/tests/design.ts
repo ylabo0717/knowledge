@@ -41,6 +41,7 @@ export function offScaleText(steps: string[]): string[] {
  */
 export function unevenButtons(): string[] {
   const found: string[] = [];
+  const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
   const range = document.createRange();
   const buttons = document.querySelectorAll('.rounded-full:is(.min-h-10, .min-h-8)');
   // ヘッダーかログインの欄に必ず 1 つある。クラスの名前を変えて何も測らなくなったら、ここで気づく
@@ -69,14 +70,14 @@ export function unevenButtons(): string[] {
     parts.push(...icons);
     if (parts.length === 0) continue;
     const least = Number.parseFloat(getComputedStyle(button).minHeight);
-    // 下限を外して大きさを決め直したボタン（角に浮く「目次」）は、置いた所が決める
-    if (least > 0 && box.height > least + 1)
+    // 下限を外して大きさを決め直したボタン（角に浮く「目次」）は、置いた所が決める。文字を拡大したときは、伸びてよい
+    if (rem === 16 && least > 0 && box.height > least + 1)
       found.push(`ボタン「${name}」の高さが ${Math.round(box.height)}px（決まりは ${least}px）`);
     const left = Math.min(...parts.map((part) => part.left)) - box.left;
     const right = box.right - Math.max(...parts.map((part) => part.right));
     const startsWithIcon = icons.some((icon) => icon.left - box.left <= left + 1);
     // アイコンで始まるボタンだけは、丸い端の中心に合わせるため、左を少し詰める
-    const slack = startsWithIcon && textRows > 0 ? 8 : 2;
+    const slack = startsWithIcon && textRows > 0 ? rem / 2 : 2;
     if (left > right + 2 || right > left + slack)
       found.push(
         `ボタン「${name}」の中身が片側に寄る（左 ${Math.round(left)}px、右 ${Math.round(right)}px）`,
