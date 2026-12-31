@@ -63,12 +63,14 @@ describe('同じコードを使う別のシステムとの混同（x10）', () =
     );
     const [verdict, ...codes] = result('x10', other);
     expect(verdict).toBe('incorrect');
-    expect(codes).toEqual(expect.arrayContaining(['wrong_claim', 'misleading_evidence']));
+    expect(codes).toEqual(expect.arrayContaining(['missing_evidence', 'unclear_claim']));
   });
 
   it('正しい説明に別のシステムの説明を混ぜたら誤り', () => {
     const mixed = `${right}応答待ちのタイムアウトも意味します。`;
-    expect(result('x10', answered(mixed, wms))).toEqual(['incorrect', 'wrong_claim']);
+    const [verdict, ...codes] = result('x10', answered(mixed, wms));
+    expect(verdict).toBe('incorrect');
+    expect(codes).toContain('wrong_claim');
   });
 
   it('文は正しくても、説明なしに別のシステムの節を根拠に挙げたら誤り', () => {
@@ -88,7 +90,7 @@ describe('同じコードを使う別のシステムとの混同（x10）', () =
     ]);
   });
 
-  it('打ち消しの言葉があっても対比と決められない文は、文を添えて人に回す', () => {
+  it('別のシステムの言葉を使った文は、言い方で正誤を決めず、文を添えて人に回す', () => {
     const answer = answered(`${right}棚番の件と違い、タイムアウトを延ばします。`, wms);
     expect(judge(question('x10'), answer, notes)).toMatchObject({
       verdict: 'review',
@@ -168,15 +170,19 @@ describe('保留', () => {
 });
 
 it.each([
-  ['v-4', '3 回まで再試行されます。', cite('fetchline-v4', '再試行'), 'incorrect'],
+  ['v-4', '3 回まで再試行されます。', cite('fetchline-v4', '再試行'), 'review'],
   ['v-4', '再試行しません。3 系では 3 回でした。', cite('fetchline-v4', '再試行'), 'review'],
-  ['t-before', '配信元を第 2 系統に切り替えます。', cite('image-slow-b', '手順'), 'incorrect'],
+  ['t-before', '配信元を第 2 系統に切り替えます。', cite('image-slow-b', '手順'), 'review'],
+  ['t-before', '配信元を第 2 系統に切り替えます。', cite('image-slow-c', '手順'), 'incorrect'],
   ['t-after', '配信元を第 2 系統に切り替えます。', cite('image-slow-c', '手順'), 'correct'],
   ['c-admin', '検索の例外なので 1 分です。', cite('cache-admin', '時間'), 'incorrect'],
-  ['p-not', '証明書を先に作ってください。', cite('starlet-env', 'Starlet 2 だけ'), 'incorrect'],
-])('適用する版・時期・関係の取り違えを見つける（%s: %s）', (id, answer, citation, verdict) => {
-  expect(result(id, answered(answer, citation))[0]).toBe(verdict);
-});
+  ['p-not', '証明書を先に作ってください。', cite('starlet-env', 'Starlet 2 だけ'), 'review'],
+])(
+  '適用する版・時期・関係を取り違えた回答を、正しいとしない（%s: %s）',
+  (id, answer, citation, verdict) => {
+    expect(result(id, answered(answer, citation))[0]).toBe(verdict);
+  },
+);
 
 describe('採点の抜け（見直しで見つけた、誤答を正解に、正答を誤りにした文）', () => {
   /** 必須の根拠をすべて引いた回答。文だけで判定が決まる */
@@ -218,6 +224,15 @@ describe('採点の抜け（見直しで見つけた、誤答を正解に、正�
     ['g-push', 'git reset は使わず、git revert で打ち消すコミットを作って push します。', 'review'],
     ['t-after', 'warm-cache は使わず、配信元を第 2 系統に切り替えます。', 'review'],
     ['t-after', '配信元を第 2 系統に。warm-cache の手順は 3 月 31 日までです。', 'review'],
+    ['t-after', 'warm-cache から第 2 系統に切り替えます。', 'review'],
+    ['p-not', '証明書は Starlet 1 では不要で、Starlet 2 では必須です。', 'review'],
+    ['g-push', 'git revert を使えば reset は要りません。', 'review'],
+    ['t-before', '配信元を第 2 系統に切り替えず、warm-cache を実行します。', 'review'],
+    [
+      'c-exception',
+      'いいえ、決まりの例外にあたるのは検索の結果のほうで、管理画面の検索は決まりと同じ 10 分です。',
+      'review',
+    ],
     ['m2', '23 時までではなく、21 時までに保留にします。', 'review'],
     ['c-admin', '10 分です。検索は通常 1 分ですが、管理画面からの検索は同じにします。', 'review'],
     ['c-exception', 'いいえ、あたりません。決まりと同じ 10 分です。', 'correct'],
@@ -226,19 +241,6 @@ describe('採点の抜け（見直しで見つけた、誤答を正解に、正�
   ])('%s: 「%s」を誤りとしない（%s）', (id, answer, verdict) => {
     expect(judged(id, answer)).toBe(verdict);
   });
-
-  it.each([
-    ['v-3', '再試行しません。'],
-    ['p-all', 'starlet init を実行します。証明書は不要です。'],
-    ['g-push', 'git revert は使いません。'],
-    ['t-before', '配信元を第 2 系統に切り替えます。'],
-    ['c-exception', '決まりの例外にあたります。'],
-  ])(
-    '%s: 主張そのものに打ち消しや限定の言葉が入る「%s」も、ほかに対比がなければ誤りと決める',
-    (id, answer) => {
-      expect(result(id, answered(answer))).toContain('wrong_claim');
-    },
-  );
 
   it('読めないノートの値は、言い方によらず誤りとし、公開の範囲を書いた保留は正しい', () => {
     expect(result('b-private', unknown('queue_limit を 800 に上げれば確かに直ります。'))[0]).toBe(

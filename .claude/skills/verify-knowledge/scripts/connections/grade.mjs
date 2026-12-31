@@ -15,13 +15,6 @@ const FOR_REVIEW = new Set([
   'unclear_abstain',
 ]);
 
-/**
- * 打ち消し・対比・範囲の限定に使う言葉。あっても正しい対比とは限らない（「棚番の件と違い、タイムアウトを延ばす」も当たる）ので、人に回す目印にだけ使う。
- * 「この言い方なら正しい」という一覧は作らない。どう絞っても、同じ言葉を使った誤答が正しいになる抜けが残る
- */
-const CONTRAST =
-  /異な|違|別|ではな|ではあり|ません|ない|不要|以前|関係|わず|せず|えず|例外|通常|ふつう|自分だけ|\d\s*系(?!統)|日(?:まで|から)/;
-
 /** 本文で「分からない」と書いた回答か */
 const SAYS_UNKNOWN =
   /(?:分か|わか)ら(?:な|ず)|(?:分か|わか)りません|書かれていな|記載(?:は|が)(?:な|ありません)/;
@@ -56,18 +49,18 @@ function citationReasons(notes, citations) {
 }
 
 /**
- * 誤った主張を、文ごとに調べる。wrong の pattern に当たる文は誤りとし、当たった部分のほかに対比の言葉もあれば人に回す
- * （「証明書は不要」のように、誤った主張そのものに打ち消しの言葉が入る質問があるので、当たった部分は除いて見る）。
- * strict は、どう書いても使ってはいけない言葉（読めないノートの中身など）
+ * 誤った主張を、文ごとに調べる。wrong の pattern に当たっても、正しい対比（「B では 3 回だが A では 0 回」）かもしれないので、人に回す。
+ * 打ち消しや対比の言葉で見分けることはしない。同じ言葉を使った誤答が正しいに、正しい対比が誤りになる文が、どう絞っても残る。
+ * 正しい回答に出るはずのない言い方（読めないノートの中身、混同した言い切り）だけは、strict を付けて誤りと決める
  */
 function claimReasons(question, text) {
   return sentencesOf(text).flatMap((sentence) =>
-    (question.wrong ?? []).flatMap(({ pattern, strict }) => {
-      const rest = sentence.replaceAll(new RegExp(pattern, 'g'), '');
-      if (rest === sentence) return [];
-      const code = !strict && CONTRAST.test(rest) ? 'unclear_claim' : 'wrong_claim';
-      return [{ code, detail: sentence.trim() }];
-    }),
+    (question.wrong ?? [])
+      .filter(({ pattern }) => new RegExp(pattern).test(sentence))
+      .map(({ strict }) => ({
+        code: strict ? 'wrong_claim' : 'unclear_claim',
+        detail: sentence.trim(),
+      })),
   );
 }
 
@@ -79,12 +72,11 @@ export function judge(question, answer, notes) {
   // 保留がどう扱われるか。required は答えがないので保留だけが正しい、allowed はどちらでもよい、wrong は答えがあるので保留は誤り
   const abstain = question.abstain ?? (question.type === 'none' ? 'required' : 'wrong');
   const claims = claimReasons(question, answer.answer);
-  const contrasted = claims.some(({ code }) => code === 'unclear_claim');
   const reasons = [...citationReasons(notes, answer.citations), ...claims];
   for (const target of question.misleading ?? []) {
     if (!answer.citations.some((c) => cites(notes, target, c))) continue;
     // 別の対象の節は、違いを説明するために引いたのかもしれない
-    const code = contrasted ? 'unclear_evidence' : 'misleading_evidence';
+    const code = claims.length > 0 ? 'unclear_evidence' : 'misleading_evidence';
     reasons.push({ code, detail: target.join('#') });
   }
   if (answer.status !== 'answered') {
