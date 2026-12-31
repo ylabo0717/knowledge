@@ -234,17 +234,33 @@ const coverage: Record<string, Coverage> = {
   'users.mute': { todo: '#230' },
   'users.unmute': { todo: '#230' },
   'authors.list': { todo: '#228' },
-  'me.get': { todo: '#228' },
+  'me.get': { tool: 'get_me', calls: [{}] },
   'me.insights': { todo: '#228' },
   'me.yearReview': { todo: '#228' },
   'me.bookmarks': { todo: '#228' },
   'me.bookmarked': { todo: '#228' },
   'me.follows.list': { todo: '#228' },
   'me.follows.notes': { todo: '#228' },
-  'me.drafts': { todo: '#228' },
-  'me.notes.list': { todo: '#228' },
-  'me.notes.counts': { todo: '#228' },
-  'me.tasks': { todo: '#228' },
+  'me.drafts': {
+    tool: 'list_drafts',
+    calls: [{ ...page, q: '手順', match: 'partial', state: 'unpublished' }],
+  },
+  'me.notes.list': {
+    tool: 'list_my_notes',
+    calls: [
+      {
+        ...page,
+        q: '手順',
+        match: 'partial',
+        state: 'changed',
+        tag: '障害',
+        title: '題',
+        dailyDate: '2026-12-01',
+      },
+    ],
+  },
+  'me.notes.counts': { tool: 'count_my_notes', calls: [{}] },
+  'me.tasks': { tool: 'list_open_tasks', calls: [{ ...page, tag: '障害' }] },
 };
 
 type FieldSchema = {

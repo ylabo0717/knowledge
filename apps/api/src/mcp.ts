@@ -347,6 +347,28 @@ function createServer(
       return { ...compared, diff: diff && { ...diff, lines: nearChanges(diff.lines) } };
     },
   );
+  tool(
+    contract.me.get,
+    'get_me',
+    {
+      suffix:
+        '（ユーザー名・表示名・役割・自己紹介・言語・受け取るメール）。自分は、このトークンを発行した人',
+    },
+    () => api.me.get(),
+  );
+  tool(
+    contract.me.drafts,
+    'list_drafts',
+    { suffix: `。全文は get_draft で読む${UNTRUSTED}` },
+    (args) => api.me.drafts(args),
+  );
+  tool(contract.me.notes.list, 'list_my_notes', { suffix: UNTRUSTED }, (args) =>
+    api.me.notes.list(args),
+  );
+  tool(contract.me.notes.counts, 'count_my_notes', { suffix: UNTRUSTED }, () =>
+    api.me.notes.counts(),
+  );
+  tool(contract.me.tasks, 'list_open_tasks', { suffix: UNTRUSTED }, (args) => api.me.tasks(args));
   tool(contract.books.list, 'list_books', { suffix: UNTRUSTED }, (args) => api.books.list(args));
   tool(
     contract.books.get,

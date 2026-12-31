@@ -306,14 +306,19 @@ describe('MCP（/mcp）', () => {
         'get_draft',
         'get_note',
         'get_manual_page',
+        'get_me',
         'get_note_connections',
         'get_revision',
         'get_revision_diff',
         'get_site_guide',
         'list_books',
+        'count_my_notes',
         'list_comments',
+        'list_drafts',
         'list_manual',
+        'list_my_notes',
         'list_notes',
+        'list_open_tasks',
         'list_revisions',
         'list_tags',
         'publish_note',
@@ -335,6 +340,8 @@ describe('MCP（/mcp）', () => {
       // 「使い方」は、サービスに同梱した文書
       'list_manual',
       'get_manual_page',
+      // 自分の情報だけ
+      'get_me',
       'list_usage_metrics',
       'get_usage_series',
       'get_usage_distribution',
@@ -1658,6 +1665,72 @@ describe('MCP（/mcp）', () => {
     ]);
     // 題だけを変えた版では、本文の行は 1 つも並ばない
     expect(await linesAfter(text({}), '新しい手順')).toEqual(['skipped 20']);
+  });
+
+  it('自分の下書き・ノート・数・未完了タスクを、公開していない変更や共同編集のノートも含めて REST と同じに返す', async () => {
+    const s = setup();
+    const secret = s.token('alice');
+    const alice = await s.connect(secret);
+    const bobSecret = s.token('bob');
+    const bob = await s.connect(bobSecret);
+    const create = (client: Client_, title: string, markdown: string) =>
+      call<Draft>(client, 'create_note', {
+        title,
+        markdown,
+        tags: ['障害'],
+        idempotencyKey: crypto.randomUUID(),
+      });
+    await create(alice, '書きかけ', '# 朝\n\n- [ ] 連絡する\n- [x] 調べる');
+    const changed = await create(alice, '公開した手順', '一');
+    await publishSeen(alice, changed);
+    const { version } = await call<Draft>(alice, 'get_draft', { id: changed.id });
+    await call(alice, 'update_note', {
+      id: changed.id,
+      version,
+      title: '公開した手順',
+      markdown: '- [ ] 直す',
+    });
+    const shared = await create(bob, 'ボブの手順', '- [ ] ボブのタスク');
+    await create(bob, 'ボブだけの下書き', '- [ ] 見えないタスク');
+    const added = await s.app.request(`/api/v1/notes/${shared.id}/co-editors/alice`, {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${bobSecret}`,
+        'content-type': 'application/json',
+      },
+      body: '{}',
+    });
+    expect(added.status).toBe(200);
+
+    type Listed = { title: string }[];
+    const titles = (listed: Listed) => listed.map(({ title }) => title).toSorted();
+    const drafts = await call<{ drafts: Listed }>(alice, 'list_drafts', {});
+    expect(titles(drafts.drafts)).toEqual(['書きかけ', '公開した手順'].toSorted());
+    const coEditing = await call<{ notes: Listed }>(alice, 'list_my_notes', {
+      state: 'co_editing',
+    });
+    expect(titles(coEditing.notes)).toEqual(['ボブの手順']);
+    expect(await call(alice, 'count_my_notes', {})).toMatchObject({
+      all: 2,
+      unpublished: 1,
+      changed: 1,
+      co_editing: 1,
+    });
+
+    for (const [name, args, path] of [
+      ['get_me', {}, '/me'],
+      ['list_drafts', {}, '/me/drafts'],
+      ['list_drafts', { q: '連絡', state: 'unpublished' }, '/me/drafts?q=連絡&state=unpublished'],
+      ['list_my_notes', { limit: 1 }, '/me/notes?limit=1'],
+      ['list_my_notes', { state: 'changed' }, '/me/notes?state=changed'],
+      ['count_my_notes', {}, '/me/notes/counts'],
+      ['list_open_tasks', {}, '/me/tasks'],
+    ] as const) {
+      const result = await call(alice, name, args);
+      expect(result).toEqual(await restWithoutHtml(s, secret, path));
+      expect(JSON.stringify(result)).not.toContain('ボブだけの下書き');
+      expect(JSON.stringify(result)).not.toContain('見えないタスク');
+    }
   });
 
   it('list_tags に author を渡すと、その人のノートのタグだけを数える', async () => {
