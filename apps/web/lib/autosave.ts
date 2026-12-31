@@ -473,7 +473,7 @@ export function withLaterPeople<T extends Audience & ChosenPeople>(
   change?: LaterPeople,
 ): T {
   if (!change) return note;
-  // 公開範囲も自分で変えた場合は、選んだ相手と確認値の全部を優先する。
+  // 共同編集者だけを変えた場合は、応答で届いた公開範囲と読者を残す。
   if (change.visibility === undefined) {
     // 非公開のノートに共同編集者はいない
     if (note.visibility === 'private') return note;
@@ -485,6 +485,7 @@ export function withLaterPeople<T extends Audience & ChosenPeople>(
     )
       return note;
   }
+  // 公開範囲を変えたか、応答にまだ招待や解除が反映されていない場合は、画面で確定した変更を優先する。
   return { ...note, ...change };
 }
 

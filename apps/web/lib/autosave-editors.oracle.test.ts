@@ -90,6 +90,11 @@ interface History {
 
 const histories: History[] = [
   {
+    name: '共同編集者を確定したら同じ顔ぶれでも移動の確認値は新しいものを使う',
+    events: [invite, { ...invite, trashScope: 'e'.repeat(64) }],
+    expected: { ...invited, trashScope: 'e'.repeat(64) },
+  },
+  {
     name: '保存後にも招待が残る',
     events: [...saving, invite, { type: 'saved', current: note(2, '追記') }],
     expected: { ...invited, trashScope: 'b'.repeat(64) },
