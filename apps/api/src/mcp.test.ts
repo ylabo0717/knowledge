@@ -2758,8 +2758,10 @@ describe('MCP（/mcp）', () => {
       const bob = await s.connect(s.token('bob', ['notes:read']));
       const paths = [file.url, `/api/v1/notes/${note.id}.md`];
       const urls = await Promise.all(paths.map(async (path) => (await issue(bob, path)).url));
-      const { version, publishedRevision } = await call<Draft>(alice, 'get_draft', { id: note.id });
-      await call(alice, 'trash_note', { id: note.id, version, publishedRevision });
+      const { version, publishedRevision, trashScope } = await call<Draft>(alice, 'get_draft', {
+        id: note.id,
+      });
+      await call(alice, 'trash_note', { id: note.id, version, publishedRevision, trashScope });
       for (const url of urls) expect(await refused(await open(s, url))).toBe('NOT_FOUND');
       const none = await issue(bob, '/files/none/a.txt');
       expect(await refused(await open(s, none.url))).toBe('NOT_FOUND');
