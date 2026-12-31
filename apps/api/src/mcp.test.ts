@@ -251,6 +251,28 @@ const publishSeen = (client: Client_, draft: Draft) =>
     publishedRevision: draft.publishedRevision,
   });
 
+/** MCP を通さずに、REST で操作する */
+async function rest(
+  app: ReturnType<typeof setup>['app'],
+  secret: string,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<string> {
+  const res = await app.request(`/api/v1${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${secret}`,
+      'content-type': 'application/json',
+      'idempotency-key': crypto.randomUUID(),
+    },
+    body: body === undefined ? null : JSON.stringify(body),
+  });
+  const text = await res.text();
+  expect(res.ok, text).toBe(true);
+  return text;
+}
+
 /** ほかの画面のように、REST で公開範囲だけを変える */
 async function setVisibility(
   app: ReturnType<typeof setup>['app'],
@@ -1527,11 +1549,8 @@ describe('MCP（/mcp）', () => {
     secret: string,
     path: string,
   ): Promise<unknown> => {
-    const res = await s.app.request(`/api/v1${path}`, {
-      headers: { authorization: `Bearer ${secret}` },
-    });
-    expect(res.status).toBe(200);
-    return JSON.parse(await res.text(), (key, value) => (key === 'html' ? undefined : value));
+    const text = await rest(s.app, secret, 'GET', path);
+    return JSON.parse(text, (key, value) => (key === 'html' ? undefined : value));
   };
 
   it('list_comments は、返信・引用・削除の印・commentVersion を REST と同じに返す', async () => {
@@ -1550,26 +1569,13 @@ describe('MCP（/mcp）', () => {
       comments: [],
       commentCount: 0,
     });
-    const send = async (method: string, path: string, body?: unknown) => {
-      const res = await s.app.request(`/api/v1${path}`, {
-        method,
-        headers: {
-          authorization: `Bearer ${bob}`,
-          'content-type': 'application/json',
-          'idempotency-key': crypto.randomUUID(),
-        },
-        body: body === undefined ? null : JSON.stringify(body),
-      });
-      expect(res.ok).toBe(true);
-      return res.status === 204 ? undefined : ((await res.json()) as { id: string });
-    };
+    const comment = async (body: object): Promise<string> =>
+      JSON.parse(await rest(s.app, bob, 'POST', `/notes/${draft.id}/comments`, body)).id;
     const quote = { exact: '再起動', prefix: '', suffix: 'する', revision: 1 };
-    const kept = await send('POST', `/notes/${draft.id}/comments`, { body: '**なぜ？**', quote });
-    const removed = await send('POST', `/notes/${draft.id}/comments`, { body: '取り消す' });
-    for (const parentId of [kept?.id, removed?.id]) {
-      await send('POST', `/notes/${draft.id}/comments`, { body: '返信', parentId });
-    }
-    await send('DELETE', `/comments/${removed?.id}`);
+    const kept = await comment({ body: '**なぜ？**', quote });
+    const removed = await comment({ body: '取り消す' });
+    for (const parentId of [kept, removed]) await comment({ body: '返信', parentId });
+    await rest(s.app, bob, 'DELETE', `/comments/${removed}`);
 
     const listed = await call<{ comments: { deleted: boolean }[] }>(reader, 'list_comments', {
       id: draft.id,
@@ -1721,15 +1727,7 @@ describe('MCP（/mcp）', () => {
     });
     const shared = await create(bob, 'ボブの手順', '- [ ] ボブのタスク');
     await create(bob, 'ボブだけの下書き', '- [ ] 見えないタスク');
-    const added = await s.app.request(`/api/v1/notes/${shared.id}/co-editors/alice`, {
-      method: 'PUT',
-      headers: {
-        authorization: `Bearer ${bobSecret}`,
-        'content-type': 'application/json',
-      },
-      body: '{}',
-    });
-    expect(added.status).toBe(200);
+    await rest(s.app, bobSecret, 'PUT', `/notes/${shared.id}/co-editors/alice`, {});
 
     type Listed = { title: string }[];
     const titles = (listed: Listed) => listed.map(({ title }) => title).toSorted();
@@ -1780,21 +1778,10 @@ describe('MCP（/mcp）', () => {
     };
     const shown = await publish('見える手順');
     const hidden = await publish('隠した手順');
-    const put = async (token: string, path: string, body: unknown = {}) => {
-      const res = await s.app.request(`/api/v1${path}`, {
-        method: 'PUT',
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      expect(res.ok).toBe(true);
-    };
-    await put(secret, `/notes/${shown}/bookmark`);
-    await put(secret, `/notes/${hidden}/bookmark`);
-    await put(secret, '/users/bob/follow');
-    await put(bobSecret, `/notes/${hidden}/visibility`, {
-      visibility: 'private',
-      publishedRevision: 1,
-    });
+    await rest(s.app, secret, 'PUT', `/notes/${shown}/bookmark`, {});
+    await rest(s.app, secret, 'PUT', `/notes/${hidden}/bookmark`, {});
+    await rest(s.app, secret, 'PUT', '/users/bob/follow', {});
+    await setVisibility(s.app, bobSecret, hidden, { visibility: 'private', publishedRevision: 1 });
     await s.deliver();
 
     const year = 2026;
