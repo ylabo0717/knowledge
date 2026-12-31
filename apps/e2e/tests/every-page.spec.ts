@@ -10,6 +10,7 @@ import {
   editElsewhere,
   type Places,
 } from './awkward-data.ts';
+import { offScaleText, rivalPrimaries, textSteps, unevenButtons, unevenFields } from './design.ts';
 import { overflowing, overflowingPanels, touching } from './layout.ts';
 import { chooseLocale, expect, requestCode, signInAsAdmin, test, unique } from './people.ts';
 import { ADMIN_STATE, SWEEP_TAG, savedPlaces } from './sweep-data.ts';
@@ -210,8 +211,16 @@ async function violations(page: Page): Promise<string[]> {
   );
 }
 
+/** デザインの決まりから外れた文字・ボタン・入力欄 */
+const outOfShape = async (page: Page): Promise<string[]> => [
+  ...(await page.evaluate(offScaleText, textSteps)),
+  ...(await page.evaluate(unevenButtons)),
+  ...(await page.evaluate(unevenFields)),
+  ...(await page.evaluate(rivalPrimaries)),
+];
+
 /**
- * ページの中のボタンで開くもの（確かめるダイアログなど）を順に開いて見つけた、横のはみ出し。
+ * ページの中のボタンで開くもの（確かめるダイアログなど）を順に開いて見つけた、崩れ。
  * 一覧の行ごとに同じボタンが並ぶので、先頭の行だけを開く
  */
 async function openedProblems(page: Page): Promise<string[]> {
@@ -229,7 +238,7 @@ async function openedProblems(page: Page): Promise<string[]> {
       panel.getByRole('status').filter({ hasText: /^(読み込み中|Loading)/ }),
     ).toHaveCount(0);
     found.push(...(await page.evaluate(overflowingPanels)), ...(await page.evaluate(touching)));
-    found.push(...(await panel.evaluate(repeatedHeadings)));
+    found.push(...(await panel.evaluate(repeatedHeadings)), ...(await outOfShape(page)));
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
   }
@@ -297,6 +306,7 @@ async function inspect(page: Page): Promise<string[]> {
       ...(await page.evaluate(overflowing)),
       ...(await page.evaluate(squeezed)),
       ...(await page.evaluate(touching)),
+      ...(await outOfShape(page)),
     ];
     found.push(...broken.map((problem) => `幅 ${width}px で、${problem}`));
   }
@@ -440,13 +450,14 @@ test.describe('どのページも、崩れやすいデータで、エラー・�
   }
 });
 
-test('公開の確認と食い違いの知らせは、崩れやすい題と本文でも横にはみ出さない', async ({
+test('公開の確認と、保存の失敗・食い違いの知らせは、崩れやすい題と本文でも横にはみ出さず、主なボタンを増やさない', async ({
   writer: page,
 }) => {
   await page.setViewportSize({ width: WIDTHS[0] ?? 0, height: HEIGHT });
   const problemsHere = async () => [
     ...(await page.evaluate(overflowing)),
     ...(await page.evaluate(overflowingPanels)),
+    ...(await page.evaluate(rivalPrimaries)),
   ];
   const dialog = page.getByRole('dialog');
   const id = await awkwardDraft(page);
@@ -467,6 +478,19 @@ test('公開の確認と食い違いの知らせは、崩れやすい題と本�
   await expect(dialog.getByRole('region', { name: '下書きの違う行' })).toBeVisible();
   expect(await problemsHere()).toEqual([]);
   await page.keyboard.press('Escape');
+
+  // 保存の失敗
+  await page.route('**/api/v1/notes/**', (route) =>
+    route.request().method() === 'PATCH' ? route.abort() : route.fallback(),
+  );
+  await page.getByRole('textbox', { name: 'タイトル' }).press('End');
+  await page.keyboard.type('失敗');
+  const retry = page.getByRole('button', { name: '再試行' });
+  await expect(retry).toBeVisible();
+  expect(await problemsHere()).toEqual([]);
+  await page.unrouteAll();
+  await retry.click();
+  await expect(page.getByRole('status').filter({ hasText: /^保存済み/ })).toBeVisible();
 
   // ほかの画面の変更との食い違い
   await editElsewhere(page, id);

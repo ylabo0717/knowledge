@@ -11,6 +11,7 @@ import {
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import type { ComponentProps, MouseEvent, ReactNode } from 'react';
+import { inputBox } from './input';
 
 /**
  * 入力欄の下に候補を並べ、上下の矢印で選んで Enter で開く一覧（ヘッダーの検索）。入力欄にフォーカスを置いたまま選ぶ。
@@ -30,7 +31,7 @@ export function Command({
 export function CommandInput(props: Omit<ComponentProps<typeof UiCommandInput>, 'className'>) {
   return (
     <UiCommandInput
-      className="box-border w-full min-w-0 rounded-control border-[1.5px] border-border bg-bg px-3 py-2 hover:border-border-strong focus:border-accent focus:outline-hidden focus:ring-3 focus:ring-accent/20"
+      className={`${inputBox} w-full min-w-0`}
       // 見えない候補へ移動しないよう、行が収まらない間は Enter で表示位置だけを直す。
       // スクロール量と行の座標の丸め方が違うので、端の 1px は許す。
       onKeyDownCapture={(event) => {

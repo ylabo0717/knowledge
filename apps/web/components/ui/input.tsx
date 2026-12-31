@@ -1,8 +1,9 @@
 import { Input as UiInput } from '@ui-sdk/react/input';
 import type { ComponentProps } from 'react';
+import { fieldFocus, fieldFrame, fieldRow } from './surface';
 
-const box =
-  'rounded-control border-[1.5px] border-border bg-bg px-3 py-2 hover:border-border-strong focus:border-accent focus:outline-hidden focus:ring-3 focus:ring-accent/20';
+/** 1 行の入力欄の見た目。候補の付いた入力欄（ComboboxInput・CommandInput）もこれにそろえる */
+export const inputBox = `${fieldFrame} ${fieldFocus} ${fieldRow} px-3`;
 
 export function Input({
   className,
@@ -11,5 +12,5 @@ export function Input({
   /** 並べ方（幅など） */
   className?: string;
 }) {
-  return <UiInput className={`${box} ${className ?? ''}`} {...props} />;
+  return <UiInput className={`${inputBox} ${className ?? ''}`} {...props} />;
 }

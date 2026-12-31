@@ -177,7 +177,7 @@ export function IntroductionForm({ userId, initial }: { userId: string; initial:
         {dirty && <ProfileDraft>{t('unsaved')}</ProfileDraft>}
         {error !== null && <Failure className="m-0">{error}</Failure>}
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" tone="primary" disabled={pending} data-agent-confirm={t('agent')}>
+          <Button type="submit" disabled={pending} data-agent-confirm={t('agent')}>
             <SaveIcon />
             {t('save')}
           </Button>
