@@ -147,6 +147,10 @@ describe('依頼の内容の見せ方', () => {
     expect(rows('admin.webhooks.create', { url: 'https://hooks.example.com/' })).toEqual([
       '送り先の URL: https://hooks.example.com/',
     ]);
+    // 登録する形にそろえる。見た目と違うホストに送る書き方がある
+    expect(rows('admin.webhooks.create', { url: 'https://evil.example\\.example.com/k' })).toEqual([
+      '送り先の URL: https://evil.example/.example.com/k',
+    ]);
     // 終わったあとは API が対象を読まないので、依頼の入力で誰のことかを示す
     expect(rows('admin.users.transferNotes', { id: 'u-1', to: 'carol' })).toEqual([
       '対象の ID: u-1',

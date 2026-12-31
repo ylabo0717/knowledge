@@ -130,11 +130,11 @@ const DIFFERENCES: {
   },
   'admin.deliveries.retry': {
     accepted:
-      '数秒待ってから admin.deliveries.get を依頼し、failed にこの ID がなければ、また失敗してはいない。pending が 0 なら配り終えている（ほかのイベントも数えるので、0 でなくても終わっていることがある）。',
+      '数秒待ってから admin.deliveries.get を依頼し、failed にこの ID がなければ、また失敗してはいない。pending が 0 なら配り終えている（ほかのイベントも数えるので、0 でなくても終わっていることがある。failed に並ぶのは 100 件まで）。',
   },
   'admin.semanticIndex.retry': {
     accepted:
-      '1 分ほど待ってから admin.semanticIndex.get を依頼し、failed にこの ID がなければ、また失敗してはいない。pending が 0 なら作り終えている（ほかのノートも数えるので、0 でなくても終わっていることがある）。',
+      '1 分ほど待ってから admin.semanticIndex.get を依頼し、failed にこの ID がなければ、また失敗してはいない。pending が 0 なら作り終えている（ほかのノートも数えるので、0 でなくても終わっていることがある。failed に並ぶのは 100 件まで）。',
   },
   'admin.webhooks.retry': {
     accepted: '数秒待ってから admin.webhooks.list を依頼し、lastError が null なら届いている。',
@@ -481,15 +481,17 @@ const peekedRow = (id: string, { title, number }: { title: string | null; number
 /**
  * 失敗した一覧から、やり直すものを選ぶ。自動ではやり直さないもの（隔離）だけをやり直せる。
  * ほかはやり直しても何も起きないのに成功と返るので、本人が実行する前に知らせる。
- * 一覧は 100 件までだが、隔離したものを古い順に先に返すので、一覧で知った ID は見つかる
+ * 一覧は隔離したものを先に 100 件まで返す。載り切らない隔離があれば、見つからなくても断らずに null を返す
  */
-function quarantined<T extends { nextAttemptAt: string | null }>(
-  failed: T[],
+function findQuarantined<T extends { nextAttemptAt: string | null }>(
+  { failed, quarantined }: { failed: T[]; quarantined: number },
   isTarget: (one: T) => boolean,
-): T {
+): T | null {
   const found = failed.find(isTarget);
-  if (found?.nextAttemptAt !== null) throw noRetry();
-  return found;
+  if (found?.nextAttemptAt === null) return found;
+  const listed = failed.filter(({ nextAttemptAt }) => nextAttemptAt === null).length;
+  if (found === undefined && listed < quarantined) return null;
+  throw noRetry();
 }
 const noRetry = () => new ORPCError(nothingToRetry.code, nothingToRetry);
 
@@ -518,8 +520,13 @@ const REVIEWS: {
   'admin.auditLogs': nothing,
   'admin.deliveries.get': nothing,
   'admin.deliveries.retry': async ({ id }, reviewing) => {
-    const { failed } = await reviewing.api.admin.deliveries.get();
-    const { type, target } = quarantined(failed, (event) => event.id === id);
+    const found = findQuarantined(
+      await reviewing.api.admin.deliveries.get(),
+      (event) => event.id === id,
+    );
+    // 画面には、依頼の ID だけが出る
+    if (found === null) return { target: [], basis: id };
+    const { type, target } = found;
     return {
       target: [
         row('event', type),
@@ -589,7 +596,8 @@ const REVIEWS: {
       reviewing.api.admin.semanticIndex.get(),
       adminNoteRow(reviewing, id),
     ]);
-    quarantined(index.configured ? index.failed : [], ({ noteId }) => noteId === id);
+    if (!index.configured) throw noRetry();
+    findQuarantined(index, ({ noteId }) => noteId === id);
     return { target: [note], basis: id };
   },
   'admin.semanticSearchSettings.check': async ({ settings }, { api }) => {

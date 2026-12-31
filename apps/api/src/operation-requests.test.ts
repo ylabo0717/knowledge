@@ -1238,6 +1238,51 @@ describe('トークンからの依頼（/operation-requests）', () => {
       }
     });
 
+    it('失敗した一覧に載り切らないものも、やり直せる', async () => {
+      const s = setup();
+      const alice = await s.user('alice', 'admin');
+      await useSemanticSearch(s, alice);
+      const events = Array.from({ length: 101 }, (_, n) => `n-${n + 1}`);
+      s.events.push(...events.map((noteId) => ({ type: 'note.trashed', noteId }) as const));
+      const ids = new Set<string>();
+      for (
+        let at = now;
+        ids.size < events.length;
+        at = after(at.getTime() - now.getTime() + DAY_MS)
+      ) {
+        const { failed } = await s.outbox.deliver(200, at, async () => {
+          throw new Error('失敗');
+        });
+        for (const { id, nextAttemptAt } of failed) if (nextAttemptAt === null) ids.add(id);
+      }
+      for (const noteId of events) await failedEmbedding(s, noteId);
+      const listed = async (path: string) => (await s.ok(s.call('GET', path, alice.cookie))).failed;
+      const delivery = await listed('/admin/deliveries');
+      const embedding = await listed('/admin/semantic-index');
+      expect([delivery.length, embedding.length]).toEqual([100, 100]);
+      const hiddenEvent = [...ids].find(
+        (id) => !delivery.some((one: { id: string }) => one.id === id),
+      );
+      const hiddenNote = events.find(
+        (id) => !embedding.some((one: { noteId: string }) => one.noteId === id),
+      );
+      for (const [operation, id] of [
+        ['admin.deliveries.retry', hiddenEvent],
+        ['admin.semanticIndex.retry', hiddenNote],
+      ] as const) {
+        const asked = await s.ok(s.ask(alice.ai, operation, { id }));
+        expect((await s.review(alice.cookie, asked.id)).error).toBeNull();
+        expect(await s.ok(s.approve(alice.cookie, asked.id))).toMatchObject({
+          request: { state: 'succeeded' },
+        });
+      }
+      expect((await listed('/admin/deliveries')).length).toBe(100);
+      expect((await s.ok(s.call('GET', '/admin/deliveries', alice.cookie))).quarantined).toBe(100);
+      expect((await s.ok(s.call('GET', '/admin/semantic-index', alice.cookie))).quarantined).toBe(
+        100,
+      );
+    });
+
     it('意味検索を設定していなければ、やり直すものはない', async () => {
       const s = setup();
       const alice = await s.user('alice', 'admin');

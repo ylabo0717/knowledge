@@ -1,3 +1,4 @@
+import { webhookUrl } from '@knowledge/contract';
 import type { Locale } from 'next-intl';
 import type { Words } from '../i18n/words';
 import type { AdminUsersQuery } from './admin-users';
@@ -395,7 +396,11 @@ export function requestRows(
   for (const [path, value] of target.length === 0 ? values : []) {
     const key = keyIn((one) => Object.hasOwn(TARGETS, one), operation, path);
     const field = key && TARGETS[key];
-    if (field) rows.push({ label: t(`target.${field}`), value: String(value) });
+    if (field) {
+      // 送られたままの URL は、見た目と違うホストを指せる
+      const url = field === 'webhook' ? webhookUrl.safeParse(value).data : undefined;
+      rows.push({ label: t(`target.${field}`), value: url ?? String(value) });
+    }
   }
   // 入力になければ、その項目は空になる
   for (const path of now.keys()) if (!values.has(path)) values.set(path, '');
