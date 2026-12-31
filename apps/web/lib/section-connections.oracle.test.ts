@@ -30,6 +30,8 @@ interface Line {
   id: string;
   text: string;
   href: string;
+  /** 読む人に見えるか。上限を超えた行は、隠して書いておく */
+  shown: boolean;
 }
 
 const plain: Given = {
@@ -126,6 +128,7 @@ function linesIn(html: string): [string | null, Line[]][] {
           id: line.getAttribute('data-relation') ?? '',
           text: line.textContent ?? '',
           href: line.querySelector('a')?.getAttribute('href') ?? '',
+          shown: !line.hasAttribute('hidden'),
         })),
       );
     }
@@ -147,8 +150,7 @@ function expected(givens: readonly Given[]): [string | null, Line[]][] {
     givens
       .map((given, index) => ({ given, index }))
       .filter(({ given }) => given.place === place && `${given.direction} ${given.kind}` in NEEDED)
-      .slice(0, 3)
-      .map(({ given, index }) => ({
+      .map(({ given, index }, order) => ({
         id: idOf(index),
         text: [
           NEEDED[`${given.direction} ${given.kind}`],
@@ -163,6 +165,7 @@ function expected(givens: readonly Given[]): [string | null, Line[]][] {
           given.target === null
             ? `/notes/${THERE}`
             : `/notes/${THERE}?${new URLSearchParams({ revision: '3', heading: given.target })}`,
+        shown: order < 3,
       })),
   ]);
 }
@@ -179,7 +182,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      '節の例外・前提・対策だけが、その節の見出しのすぐ下（見出しより前に付いたものは本文のはじめ）に、付けた順で 3 件まで出る。題・条件・名前は文字のまま出て、リンクは相手の根拠の節を指す。',
+      '節の例外・前提・対策だけが、その節の見出しのすぐ下（見出しより前に付いたものは本文のはじめ）に、付けた順に並び、はじめの 3 件が見える。題・条件・名前は文字のまま出て、リンクは相手の根拠の節を指す。',
     authority: 'Issue #247、section-connections.ts の relationLines の注釈',
     limits:
       '関係は 2 件までのすべての組み合わせと、同じ節の 3〜5 件。「この節の関連」のボタンの位置は section-connections.test.ts で確かめる。',

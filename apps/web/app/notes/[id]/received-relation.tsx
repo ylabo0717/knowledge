@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Tooltip } from '../../../components/ui/tooltip';
 import { browserApi } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
+import { SECTION_LINES_MAX } from '../../../lib/connection-display';
 import { useReopened } from '../../../lib/server-value';
 import { Failure } from '../../failure-message';
 import { actionButton } from '../../styles';
@@ -13,16 +14,20 @@ import { actionButton } from '../../styles';
  * 本文の見出しの下に出ている関係の行を、この画面で外したものだけ隠す。返す関数で、外したか戻したかを伝える。
  * 画面を読み直すと本文が作り直され、面を開いたボタン（trigger）とフォーカスの戻り先がなくなるので、行だけを隠す。
  * 離れたページも隠れて残り、相手のノートにも同じ関係の行があるので、ボタンのある本文の中だけを変える。
- * 開き直したら届いた本文に合わせる（ほかの画面で戻していることがある）
+ * 上限で隠れていた行があれば、外した分だけ続きを見せる。開き直したら届いた本文に合わせる（ほかの画面で戻していることがある）
  */
 export function useRemovedLines(trigger: HTMLElement | null) {
   const [removed, setRemoved] = useState<readonly string[]>([]);
   useReopened(() => setRemoved([]));
   useEffect(() => {
-    const lines = trigger
-      ?.closest('.note-body')
-      ?.querySelectorAll<HTMLElement>('.section-relations > [data-relation]');
-    for (const line of lines ?? []) line.hidden = removed.includes(line.dataset.relation ?? '');
+    for (const list of trigger?.closest('.note-body')?.querySelectorAll('.section-relations') ??
+      []) {
+      let shown = 0;
+      for (const line of list.querySelectorAll<HTMLElement>('[data-relation]')) {
+        line.hidden = shown === SECTION_LINES_MAX || removed.includes(line.dataset.relation ?? '');
+        if (!line.hidden) shown++;
+      }
+    }
   }, [trigger, removed]);
   return (relationId: string, hidden: boolean) =>
     setRemoved((now) => {

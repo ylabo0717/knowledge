@@ -1,7 +1,7 @@
 import type { Locale } from 'next-intl';
 import type { Words } from '../i18n/words';
 import type { NoteConnections } from './api';
-import { notePath, ownEvidence } from './connection-display';
+import { notePath, ownEvidence, SECTION_LINES_MAX } from './connection-display';
 import { escapeHtml } from './file-cards';
 import type { NoteWords } from './note-display';
 import { settlesWithin } from './settles-within';
@@ -46,13 +46,11 @@ function connectedSections({
   return new Set(evidence.map((e) => e?.heading?.anchor ?? null));
 }
 
-/** 1 つの節の見出しの下に並べる関係の数。残りは「この節の関連」にすべて出る */
-const LINES_MAX = 3;
-
 /**
  * 節を読むときに知らないと困る関係の、見出しの下の 1 行。節のアンカー（HTML に書いた形。最初の見出しより前なら null）ごとにまとめる。
  * この節の例外、この節の前提、この節の問題への対策だけを出し、読み進めても困らないもの（補足と、この節がほかのノートの例外・前提・対策に
- * なること）は「この節の関連」に任せる。ノート全体の結果から作るので、ボタンと同じく、件数の上限で欠けた関係の行は出ない
+ * なること）は「この節の関連」に任せる。ノート全体の結果から作るので、ボタンと同じく、件数の上限で欠けた関係の行は出ない。
+ * SECTION_LINES_MAX を超えた行も隠して書いておき、見えている行を持ち主が外したら続きを見せる（received-relation.tsx）
  */
 function relationLines(
   { typedRelations }: NoteConnections,
@@ -68,7 +66,6 @@ function relationLines(
     const { own, other } = ownEvidence(relation);
     const anchor = own.heading ? escapeHtml(own.heading.anchor) : null;
     const found = lines.get(anchor) ?? [];
-    if (found.length === LINES_MAX) continue;
     const parts = [
       `<span class="relation-kind">${escapeHtml(t(`line.${kind}`))}</span>`,
       ...(condition === null ? [] : [escapeHtml(t('line.when', { condition }))]),
@@ -78,7 +75,8 @@ function relationLines(
         : []),
       `<span class="relation-author">${escapeHtml(words.authorName(note.author))}</span>`,
     ];
-    found.push(`<li data-relation="${escapeHtml(relation.id)}">${parts.join(' ')}</li>`);
+    const hidden = found.length < SECTION_LINES_MAX ? '' : ' hidden';
+    found.push(`<li data-relation="${escapeHtml(relation.id)}"${hidden}>${parts.join(' ')}</li>`);
     lines.set(anchor, found);
   }
   return lines;

@@ -12,6 +12,9 @@ type TypedRelation = NoteConnections['typedRelations'][number];
 /** 根拠の文（Markdown の原文の 1 行）が見出しの行か */
 const HEADING_LINE = /^#{1,6}\s/;
 
+/** 1 つの節の見出しの下に見せる関係の数。残りは「この節の関連」にすべて出る */
+export const SECTION_LINES_MAX = 3;
+
 /** 根拠の文と、それがどこにあるか */
 export interface EvidenceView {
   /**
