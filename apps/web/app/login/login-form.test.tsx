@@ -96,6 +96,18 @@ it.each([
   expect(document.activeElement).toBe(moved ? other : email);
 });
 
+it('SSO と並ぶときは SSO を主なボタンにし、コードを送ったあとはコードの欄だけを出す', async () => {
+  auth.requestCode.mockResolvedValue(undefined);
+  await show(<LoginForm sso={<a href="/sso">SSO</a>} />);
+  const primary = () => document.querySelectorAll('button.bg-primary').length;
+  expect(document.querySelector('a[href="/sso"]')).not.toBeNull();
+  expect(primary()).toBe(0);
+  await type('alice@example.com');
+  await act(async () => document.querySelector('form')?.requestSubmit());
+  expect(document.querySelector('a[href="/sso"]')).toBeNull();
+  expect(primary()).toBe(1);
+});
+
 describe('ログインの画面の言語', () => {
   it('選ぶと、この端末に残してからページごと読み込み直す。いまの言語も記録し、読み込み直さない', async () => {
     await show(<LanguageSwitch />);

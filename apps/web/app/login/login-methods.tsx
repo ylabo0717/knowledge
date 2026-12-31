@@ -52,33 +52,27 @@ export async function LoginMethods({ searchParams }: { searchParams: LoginSearch
   const startHref = `${API_PREFIX}${SSO_START_PATH}?${start}`;
   // SSO での確認は済んでいるので、ほかの方式は出さずにコードだけを求める
   if (failure.data === 'link_code') return <SsoLinkForm startHref={startHref} />;
-  return (
-    <div className="flex flex-col gap-6">
-      <div className={form}>
-        {notice}
-        {failure.success && (
-          <p
-            role={failure.data === 'pending' ? 'status' : 'alert'}
-            className={failure.data === 'pending' ? undefined : 'text-danger'}
-          >
-            {failure.data === 'pending'
-              ? tForm(methods.mail ? 'awaitingApproval' : 'awaitingApprovalWithoutMail')
-              : t(`ssoFailures.${failure.data}`)}
-          </p>
-        )}
-        <div>
-          {/* API が ID プロバイダーへ移すので、先読みする Link にしない */}
-          <a href={startHref} className={linkButton('primary')}>
-            <LogInIcon />
-            {t('sso')}
-          </a>
-        </div>
-      </div>
-      {methods.code && (
-        <section className="flex flex-col gap-3 border-border border-t pt-6">
-          <LoginForm alternative />
-        </section>
+  const sso = (
+    <div className={form}>
+      {notice}
+      {failure.success && (
+        <p
+          role={failure.data === 'pending' ? 'status' : 'alert'}
+          className={failure.data === 'pending' ? undefined : 'text-danger'}
+        >
+          {failure.data === 'pending'
+            ? tForm(methods.mail ? 'awaitingApproval' : 'awaitingApprovalWithoutMail')
+            : t(`ssoFailures.${failure.data}`)}
+        </p>
       )}
+      <div>
+        {/* API が ID プロバイダーへ移すので、先読みする Link にしない */}
+        <a href={startHref} className={linkButton('primary')}>
+          <LogInIcon />
+          {t('sso')}
+        </a>
+      </div>
     </div>
   );
+  return methods.code ? <LoginForm sso={sso} /> : sso;
 }
