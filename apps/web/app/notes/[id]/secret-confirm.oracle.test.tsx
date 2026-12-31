@@ -15,6 +15,7 @@ vi.mock('../../../lib/api', () => ({ browserApi: { notes: api, comments, users }
 const router = vi.hoisted(() => ({ refresh: () => {} }));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
 
+import { watchLateWrites } from '../../../lib/own-writes';
 import { VisibilityControl } from './visibility-control';
 
 showPopoversInJsdom();
@@ -71,6 +72,8 @@ interface Seen {
   returned: boolean;
   /** 自動保存に渡した、確定した公開範囲 */
   told: string[];
+  /** 離れて出る画面に、書いたことを知らせた回数。公開範囲が確定するたびに知らせる */
+  spread: number;
 }
 interface Expected extends Seen {
   open: boolean;
@@ -163,6 +166,7 @@ function after(now: Expected, move: Move): Expected | null {
       }
   }
   // 前の版で見つけたものは、いまの版を確かめたことにならないので出さない
+  next.spread = next.told.length;
   next.warning = next.open && next.found?.revision === next.revision ? next.found.answer : null;
   next.focused = next.focused && next.warning !== null;
   next.action =
@@ -220,6 +224,7 @@ const START: Expected = {
   agent: null,
   returned: false,
   told: [],
+  spread: 0,
   open: true,
   doubt: false,
   failed: false,
@@ -295,6 +300,10 @@ async function run(moves: Move[]): Promise<Seen[]> {
   const root = createRoot(container);
   const sent: Seen['sent'] = [];
   const told: string[] = [];
+  let spread = 0;
+  const unwatch = watchLateWrites(() => {
+    spread += 1;
+  });
   let answer: { resolve: (draft: object) => void; reject: (error: Error) => void } | null = null;
   let requested = '';
   comments.list
@@ -357,6 +366,7 @@ async function run(moves: Move[]): Promise<Seen[]> {
         focus?.getAttribute('role') === 'radio' &&
         focus.getAttribute('aria-checked') === 'true',
       told: [...told],
+      spread,
     };
   };
   const pick = (name: Choice) =>
@@ -415,6 +425,7 @@ async function run(moves: Move[]): Promise<Seen[]> {
   } finally {
     await act(async () => root.unmount());
     container.remove();
+    unwatch();
     vi.useRealTimers();
     vi.unstubAllGlobals();
   }

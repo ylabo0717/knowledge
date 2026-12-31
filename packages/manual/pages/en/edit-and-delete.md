@@ -30,7 +30,7 @@ Readers still see the published version. To share the restored text, select **Re
 
 ## Delete a note
 
-When you select **Move to trash**, the note goes to the trash and others can no longer see it. Open the trash from the menu. Use the opening line and ID to tell notes with the same title apart.
+When you select **Move to trash** below the body in the editor, the note goes to the trash and others can no longer see it. Open the trash from the menu. Use the opening line and ID to tell notes with the same title apart.
 
 ![Restore and Permanently delete options in the trash](/manual/en/edit-and-delete-trash.png)
 

@@ -32,6 +32,7 @@ import {
   settledAudience,
   withPerson,
 } from '../../../lib/audience';
+import { rememberWrite } from '../../../lib/own-writes';
 import { useServerValue } from '../../../lib/server-value';
 import { Failure } from '../../failure-message';
 import { actionButton, actions, alert, noticeBox } from '../../styles';
@@ -191,6 +192,8 @@ export function VisibilityControl({
       setApplied(now);
       finish(reached(now) ? onReached : otherwise);
       onSettled(current);
+      // 離れて出る読む画面と一覧の公開範囲も合わせる。ほかの画面で公開し直していると、自動保存の側は公開先を変えず、書いたことに数えない
+      rememberWrite(false);
     };
     const changedElsewhere: Status = { kind: 'failed', message: conflict };
     // 共同編集者を外す操作は、ほかの画面で非公開に変わっていても成功を返す。外せたように見せず、いまの公開範囲を知らせる
