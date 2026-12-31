@@ -1,5 +1,7 @@
 import {
   attachmentSearchFields,
+  type ErrorCodePage,
+  type ErrorCodeQuery,
   isListedFor,
   type SearchAttachment,
   type SearchCursor,
@@ -26,6 +28,7 @@ export class MemorySearchIndex implements SearchIndex {
       headings: [...document.headings],
       tagKeys: [...document.tagKeys],
       attachmentIds: [...document.attachmentIds],
+      errorCodes: [...document.errorCodes],
     });
   }
 
@@ -84,6 +87,34 @@ export class MemorySearchIndex implements SearchIndex {
       (q.tag === undefined || d.tagKeys.includes(q.tag)) &&
       !(q.excludeAiGenerated && d.aiGenerated)
     );
+  }
+
+  async findByErrorCode(q: ErrorCodeQuery): Promise<ErrorCodePage> {
+    const inTitle = termMatcher(q.code, true);
+    const matched = [...this.documents.values()]
+      .filter(
+        (d) =>
+          d.errorCodes.includes(q.code) &&
+          !q.excluding.includes(d.noteId) &&
+          this.matchesFilter(d, q),
+      )
+      .map((d) => ({
+        noteId: d.noteId,
+        revision: d.revision,
+        position: {
+          titleMatch: inTitle(d.title.toLowerCase()),
+          outdated: d.outdated,
+          updatedAt: d.updatedAt,
+          id: d.noteId,
+        },
+      }))
+      .filter(({ position }) => q.after === undefined || ranked(q.after, position) < 0)
+      .toSorted((a, b) => ranked(a.position, b.position));
+    const page = matched.slice(0, q.limit);
+    return {
+      hits: page.map(({ noteId, revision }) => ({ noteId, revision })),
+      next: matched.length > q.limit ? (page.at(-1)?.position ?? null) : null,
+    };
   }
 
   async search(q: SearchQuery): Promise<SearchPage> {

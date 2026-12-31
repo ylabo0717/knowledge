@@ -672,6 +672,8 @@ export const searchDocuments = pgTable(
      * 添付ファイルはほかのモジュールのもので、まだ読んでいないものも入るので、外部キーにしない
      */
     attachmentIds: uuid('attachment_ids').array().notNull(),
+    /** 題か、本文の読む画面に出るところにあるエラーコード（中核の errorCodeKeysIn）。つながりの、同じコードのあるノートを引くのに使う */
+    errorCodes: text('error_codes').array().notNull(),
   },
   (t) => [
     // pg_bigm による日本語の部分一致検索。英字の大文字と小文字を区別しないよう、lower() に索引を張る
@@ -679,6 +681,7 @@ export const searchDocuments = pgTable(
     index('search_documents_body_bigm').using('gin', sql`lower(${t.body}) gin_bigm_ops`),
     // 語を文字に含む添付ファイルの ID の配列と重なる（&&）ノートを、索引で引く
     index('search_documents_attachment_ids').using('gin', t.attachmentIds),
+    index('search_documents_error_codes').using('gin', t.errorCodes),
   ],
 );
 

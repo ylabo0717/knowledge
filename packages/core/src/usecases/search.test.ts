@@ -169,6 +169,7 @@ function setup({
     latestChangeSeqs: unused,
   };
   const search: SearchIndex = {
+    findByErrorCode: unused,
     upsert: async (d) => {
       upserted.push(d);
     },
@@ -241,9 +242,20 @@ describe('reindexNote', () => {
         outdated: false,
         aiGenerated: false,
         attachmentIds: [],
+        errorCodes: [],
       },
     ]);
     expect(s.removed).toEqual([]);
+  });
+
+  it('題と、本文の読む画面に出るところのエラーコードを、大文字にそろえて重ねずに索引に入れる', async () => {
+    const n = note({
+      title: 'Err_1 の対処',
+      body: 'ERR_1 と err_2。[手順](https://example.com/ERR_3)',
+    });
+    const s = setup({ notes: [n] });
+    await reindexNote(s.deps, n.id);
+    expect(s.upserted).toMatchObject([{ errorCodes: ['ERR_1', 'ERR_2'] }]);
   });
 
   it('書いた人が古いとしたノートは、その印も索引に入れる', async () => {

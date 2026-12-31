@@ -886,6 +886,7 @@ describe('GET /search', () => {
       outdated: false,
       aiGenerated: false,
       attachmentIds: [],
+      errorCodes: [],
     });
     expect(await s.searchFor({ q: '人事' }, aliceToken)).toEqual({
       results: [],

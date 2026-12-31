@@ -1,4 +1,5 @@
 import {
+  type ErrorCodeQuery,
   type NoteOwner,
   type SearchDocument,
   type SearchIndex,
@@ -51,6 +52,7 @@ export function describeSearchIndex(name: string, create: () => Promise<SearchIn
       outdated: false,
       aiGenerated: false,
       attachmentIds: [],
+      errorCodes: [],
       ...over,
     });
 
@@ -740,6 +742,121 @@ export function describeSearchIndex(name: string, create: () => Promise<SearchIn
       const page = await f.index.search(query(f, { terms: ['手順'], tag, limit: 2 }));
       expect(page.hits).toHaveLength(2);
       expect(page.next).toBeNull();
+    });
+
+    describe('findByErrorCode', () => {
+      /** ほかのテストのノートと重ならないエラーコード */
+      const ownCode = () => `ERR_${BigInt(`0x${crypto.randomUUID().replaceAll('-', '')}`)}`;
+
+      const idsOfCode = async (
+        f: SearchIndexFixture,
+        over: Pick<ErrorCodeQuery, 'code'> & Partial<ErrorCodeQuery>,
+      ) => {
+        const ids: string[] = [];
+        let after: ErrorCodeQuery['after'];
+        do {
+          const page = await f.index.findByErrorCode({
+            readableBy: f.owner.id,
+            excluding: [],
+            limit: 100,
+            ...over,
+            after,
+          });
+          expect(page.hits.length).toBeLessThanOrEqual(over.limit ?? 100);
+          ids.push(...page.hits.map((hit) => hit.noteId));
+          after = page.next ?? undefined;
+        } while (after !== undefined);
+        return ids;
+      };
+
+      it('errorCodes に持つノートを、題に含むもの、古いとしていないもの、新しいもの、ID の大きいものの順に返す。続きも同じ並び', async () => {
+        const f = await create();
+        const code = ownCode();
+        const make = (over: Partial<SearchDocument>) =>
+          doc(f, ownTag(), { errorCodes: ['ERR_1', code], ...over });
+        const titled = make({
+          title: `${code.toLowerCase()} の対処`,
+          updatedAt: minutes(-9),
+          revision: 4,
+        });
+        const titledOutdated = make({ title: `${code} の前の対処`, outdated: true });
+        const newer = make({ updatedAt: minutes(1) });
+        const [small, large] = [make({}), make({})].toSorted((a, b) =>
+          a.noteId < b.noteId ? -1 : 1,
+        ) as [SearchDocument, SearchDocument];
+        // 桁の続く別のコードが題にあっても、題に含むとはみなさない
+        const near = make({ title: `${code}0 の対処`, updatedAt: minutes(-1) });
+        const outdated = make({ outdated: true, updatedAt: minutes(5) });
+        // 本文に文字があっても、errorCodes になければ返さない
+        const hidden = doc(f, ownTag(), { body: `[手順](https://example.com/${code})` });
+        const other = doc(f, ownTag(), { errorCodes: [`${code}0`] });
+        await upsertAll(f, [
+          outdated,
+          near,
+          small,
+          hidden,
+          newer,
+          large,
+          other,
+          titledOutdated,
+          titled,
+        ]);
+
+        const ordered = [titled, titledOutdated, newer, large, small, near, outdated].map(
+          (d) => d.noteId,
+        );
+        for (const limit of [1, 2, 7, 100])
+          expect(await idsOfCode(f, { code, limit })).toEqual(ordered);
+        expect(
+          await f.index.findByErrorCode({ code, readableBy: f.owner.id, excluding: [], limit: 1 }),
+        ).toEqual({
+          hits: [{ noteId: titled.noteId, revision: 4 }],
+          next: { titleMatch: true, outdated: false, updatedAt: minutes(-9), id: titled.noteId },
+        });
+      });
+
+      it('excluding のノートと読めないノートは除き、書き換えと索引から外したことに従う', async () => {
+        const f = await create();
+        const code = ownCode();
+        const make = (over: Partial<SearchDocument>) =>
+          doc(f, ownTag(), { errorCodes: [code], ...over });
+        const open = make({});
+        const skipped = make({ updatedAt: minutes(1) });
+        const secret = make({ visibility: 'private' });
+        const shared = make({
+          visibility: 'restricted',
+          readerIds: [f.other.id],
+          updatedAt: minutes(-1),
+        });
+        await upsertAll(f, [open, skipped, secret, shared]);
+
+        const read = (over: Partial<ErrorCodeQuery> = {}) =>
+          idsOfCode(f, {
+            code,
+            readableBy: f.other.id,
+            excluding: [skipped.noteId],
+            limit: 1,
+            ...over,
+          });
+        expect(await read()).toEqual([open.noteId, shared.noteId]);
+        expect(await read({ excluding: [] })).toEqual([skipped.noteId, open.noteId, shared.noteId]);
+        expect((await read({ readableBy: f.owner.id })).toSorted()).toEqual(
+          [open.noteId, secret.noteId, shared.noteId].toSorted(),
+        );
+        await f.index.upsert({ ...open, errorCodes: [] });
+        await f.index.remove(shared.noteId);
+        expect(await read()).toEqual([]);
+      });
+
+      it('エラーコードの多いノートと、いちばん長いコードも索引に入る', async () => {
+        const f = await create();
+        const longest = `ERR_${'9'.repeat(64)}`;
+        const many = doc(f, ownTag(), {
+          errorCodes: [longest, ...Array.from({ length: 5000 }, (_, i) => `ERR_${i}`)],
+        });
+        await f.index.upsert(many);
+        expect(await idsOfCode(f, { code: longest })).toContain(many.noteId);
+      });
     });
   });
 }

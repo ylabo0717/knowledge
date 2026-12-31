@@ -102,6 +102,7 @@ function setup({
     throw new Error('この操作では使わない');
   };
   const search: SearchIndex = {
+    findByErrorCode: unused,
     upsert: unused,
     remove: unused,
     upsertAttachment: unused,

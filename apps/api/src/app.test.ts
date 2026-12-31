@@ -163,6 +163,7 @@ describe('API', () => {
       upsertAttachment: untouched,
       removeAttachment: untouched,
       search: untouched,
+      findByErrorCode: untouched,
     },
     outbox: { status: untouched, retry: untouched, oldestDueAt: untouched },
     jobs: { lastCompletedAt: untouched },

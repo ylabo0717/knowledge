@@ -1,5 +1,5 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { connectionReasonsFrom } from './connection.js';
+import { connectionReasonsFrom, errorCodeKeysIn } from './connection.js';
 
 /** 言及の書き方。shown は、その行が読む画面に出るときの文字 */
 interface Style {
@@ -144,6 +144,73 @@ oracleProperty({
           if (!Array.isArray(value)) throw new Error('理由が配列ではない');
           return { checkpoint, value: [value[0], value[0], ...value.slice(2)] };
         }),
+    },
+  ],
+});
+
+/** 題と本文に書く 1 か所。keys は、索引に入れるはずのコード */
+const pieces = [
+  { text: 'err_1 が出る', keys: ['ERR_1'] },
+  { text: 'ERR_1 と ERR_2。', keys: ['ERR_1', 'ERR_2'] },
+  { text: '`Err_2`', keys: ['ERR_2'] },
+  { text: `ERR_${'9'.repeat(64)}`, keys: [`ERR_${'9'.repeat(64)}`] },
+  // 識別子の途中と、長すぎるもの
+  { text: 'XERR_1 ERR_1A a.ERR_2 ERR_2-1', keys: [] },
+  { text: `ERR_${'9'.repeat(65)}`, keys: [] },
+  { text: '本文', keys: [] },
+];
+/** 本文では読む画面に出ない書き方。題では、書いたまま見える */
+const hiddenPieces = [
+  { text: '[手順](https://example.com/ERR_1)', keys: ['ERR_1'] },
+  { text: '<!-- ERR_2 -->', keys: ['ERR_2'] },
+];
+const keysHistories = [...pieces, ...hiddenPieces].flatMap((title) =>
+  [...pieces, ...hiddenPieces].flatMap((first) =>
+    [...pieces, ...hiddenPieces].map((second) => ({ title, body: [first, second] })),
+  ),
+);
+
+oracleProperty({
+  id: 'connection-error-code-keys',
+  owns: ['src/domain/connection.ts#errorCodeKeysIn'],
+  law: {
+    statement:
+      '題と本文に何を書いても、索引に入れる鍵は、題にあるコードと、本文の読む画面に出るコードを、大文字にそろえて重ねずに並べたものだけになる。',
+    authority:
+      'errorCodeKeysIn のコメント、connection.test.ts（読む画面に出ないコードは言及に数えない）',
+    limits: '本文は 2 段落。読む画面に出ない書き方の種類は markup のテストで確かめる。',
+  },
+  histories: keysHistories,
+  label: ({ title, body }) => `${title.text} / ${body.map((p) => p.text).join(' / ')}`,
+  model: ({ title, body }) =>
+    [
+      ...new Set([
+        ...title.keys,
+        ...body.filter((piece) => !hiddenPieces.includes(piece)).flatMap((piece) => piece.keys),
+      ]),
+    ].toSorted(),
+  driver: ({ title, body }, observe) => {
+    try {
+      const keys = errorCodeKeysIn({
+        title: title.text,
+        body: body.map((piece) => piece.text).join('\n\n'),
+      });
+      observe('鍵', keys.toSorted());
+    } catch (error) {
+      observe('鍵', { error: String(error) });
+    }
+  },
+  check: (_, trace, expected) => differs('鍵', 'keys', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '読む画面に出ないコードも入れる',
+      history: { enumerated: 0 },
+      law: 'keys',
+      corrupt: (trace) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: [...(value as string[]), 'ERR_3'],
+        })),
     },
   ],
 });

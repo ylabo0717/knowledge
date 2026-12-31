@@ -2,6 +2,7 @@ import {
   type ConnectionMentions,
   type ConnectionRelation,
   type ConnectionSuggestion,
+  codeKey,
   connectionFocus,
   connectionReasonsFrom,
   connectionRelations,
@@ -11,20 +12,13 @@ import {
   rankCandidates,
 } from '../domain/connection.js';
 import type { LinkContext, Note, PublishedNote, Viewer } from '../domain/note.js';
-import type {
-  BookmarkRepository,
-  NoteRepository,
-  SearchCursor,
-  SearchIndex,
-} from '../ports/index.js';
+import type { NoteRepository, SearchCursor, SearchIndex } from '../ports/index.js';
 import { getNote } from './notes.js';
-import { searchNotes } from './search.js';
 
-/** つながりの操作が使う接続口。同じコードのあるノートは、検索（searchNotes）で探す */
+/** つながりの操作が使う接続口。同じコードのあるノートは、検索の索引で探す */
 export interface ConnectionDeps {
   notes: NoteRepository;
   search: SearchIndex;
-  bookmarks: Pick<BookmarkRepository, 'noteIdsOf'>;
 }
 
 export interface ConnectionQuery {
@@ -84,10 +78,12 @@ export async function listConnections(
   // 位置が分からず、節の中か決められないリンクの相手も、リンクのない候補には入れない
   const linked = relations.filter((r) => r.direction === 'outgoing');
   const excluded = new Set([source.id, ...linked.map((r) => r.note.id)]);
-  const found = await findCandidates(deps, viewer, mentions, titled, excluded, limit + 1);
+  const first = requested.slice(0, limit);
+  // 候補を置ける件数と、残りがあるかを知るための 1 件
+  const enough = limit - first.length + 1;
+  const found = await findCandidates(deps, viewer, mentions, titled, excluded, enough);
   const candidates = rankCandidates(mentions, found);
 
-  const first = requested.slice(0, limit);
   const picked = candidates.slice(0, limit - first.length);
   const last = around.slice(0, limit - first.length - picked.length);
   const suggestions = await withReasons(deps, viewer, source, mentions, picked, titled);
@@ -133,7 +129,9 @@ async function findCandidates(
 
 /**
  * コードを題か、本文の読む画面に出るところに持つノートを、題にあるもの、古いとしていないものが先の、公開した日時の新しい順に、excluded を除いて enough 件そろうか
- * 尽きるまで検索する。索引に残った、もう読めない・一致しないノートは検索（searchNotes）が除くので、1 ページの件数がそろわなくても続きを読む
+ * 尽きるまで索引から引く。索引に残った、もう読めないノートは除くので、1 ページの件数がそろわなくても続きを読む。
+ * 索引の版が公開中の版と違うノートは、コードがいまもあるか分からないので、索引が追いつくまで候補にしない（本文を読んで確かめると、コードと候補の数だけ
+ * 長い本文を読むことになる）
  */
 async function findByCode(
   deps: ConnectionDeps,
@@ -145,19 +143,21 @@ async function findByCode(
   const found: FoundNote[] = [];
   let after: SearchCursor | undefined;
   do {
-    const page = await searchNotes(deps, viewer, {
-      terms: [code.text],
-      target: 'any',
-      wholeIdentifiers: true,
-      sort: 'relevance',
+    const page = await deps.search.findByErrorCode({
+      code: codeKey(code.text),
+      readableBy: viewer.userId,
+      excluding: [...excluded],
       after,
-      // 起点のノート自身も一致するので、1 件多く読む
-      limit: enough + 1,
+      limit: enough,
     });
-    for (const { note, revision, coverage } of page.results) {
-      if (coverage !== 'source' && !excluded.has(note.id)) {
-        found.push({ note, revision, mention: code });
-      }
+    const listed = await deps.notes.findSummaries(
+      page.hits.map(({ noteId }) => noteId),
+      viewer.userId,
+    );
+    const byId = new Map(listed.map((note) => [note.id, note]));
+    for (const { noteId, revision } of page.hits) {
+      const note = byId.get(noteId);
+      if (note?.revision === revision) found.push({ note, revision, mention: code });
     }
     after = page.next ?? undefined;
   } while (after !== undefined && found.length < enough);
@@ -176,18 +176,15 @@ async function withReasons(
   titled: readonly PublishedNote[],
 ): Promise<ConnectionSuggestion[]> {
   if (candidates.length === 0) return [];
-  const bodies = await deps.notes.findPublishedBodies(
-    candidates.map(({ note }) => note.id),
-    viewer.userId,
-  );
-  const byId = new Map(bodies.map((body) => [body.id, body]));
   const reasonsFor = connectionReasonsFrom(source, mentions);
-  return candidates.flatMap(({ note, revision }) => {
-    const body = byId.get(note.id);
-    if (body?.revision !== revision) return [];
+  const suggestions: ConnectionSuggestion[] = [];
+  // 1 件ずつ読む。長い本文をまとめて持たず、本文を読み解く合間に、ほかの人の要求も進む
+  for (const { note, revision } of candidates) {
+    const [body] = await deps.notes.findPublishedBodies([note.id], viewer.userId);
+    if (body?.revision !== revision) continue;
     const sameTitle = titled.some((t) => t.note.title === note.title && t.note.id !== note.id);
-    const target = { ...body, title: note.title };
-    const reasons = reasonsFor(target, sameTitle);
-    return reasons.length === 0 ? [] : [{ note, revision, reasons }];
-  });
+    const reasons = reasonsFor({ ...body, title: note.title }, sameTitle);
+    if (reasons.length > 0) suggestions.push({ note, revision, reasons });
+  }
+  return suggestions;
 }
