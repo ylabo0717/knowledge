@@ -1461,11 +1461,7 @@
   }
 
   /*
-   * 節の見出しの下の「この節の関連」と、本文の終わりの「このノートの関連」（lib/section-connections.ts が足す）。
-   * 見出しに続く 1 行に小さく置き、本文の段落とは空ける
-   */
-  /*
-   * 節の例外・前提・対策の行（同じく lib/section-connections.ts が足す）。書いた人の本文と見分けられるよう、淡い面に左の線を付け、
+   * 節の例外・前提・対策の行（lib/section-connections.ts が足す）。書いた人の本文と見分けられるよう、淡い面に左の線を付け、
    * 本文より小さい字で出す。持ち主がすべて外したら、面ごと消す
    */
   .note-body .section-relations {
@@ -1518,6 +1514,10 @@
     color: var(--color-muted);
   }
 
+  /*
+   * 節の見出しの下の「この節の関連」と、本文の終わりの「このノートの関連」（lib/section-connections.ts が足す）。
+   * 見出しに続く 1 行に小さく置き、本文の段落とは空ける
+   */
   .note-body .section-connections {
     margin-bottom: 0.8em;
   }
