@@ -53,10 +53,6 @@ function interrupted<T extends object>(target: T, before: () => Promise<void>): 
 oracleProperty({
   id: 'revoke-access-during-login',
   owns: [
-    '../core/src/usecases/auth.ts#login',
-    '../core/src/usecases/auth.ts#loginWithLink',
-    '../core/src/usecases/auth.ts#loginWithSso',
-    '../core/src/usecases/auth.ts#startSession',
     'src/users/memory.ts#MemoryUserRepository.revokeAccess',
     'src/users/memory.ts#MemoryUserRepository.signIn',
     'src/sessions/memory.ts#MemorySessionRepository.create',

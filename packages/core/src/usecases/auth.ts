@@ -354,7 +354,7 @@ async function startSession(
   /** confirmedAt は本人だと確かめた時刻、linkConfirmed は sso の人が email の人だと確かめたか。ほかは signIn と同じ */
   {
     confirmedAt,
-    linkConfirmed = false,
+    linkConfirmed,
     ...options
   }: { confirmedAt: Date | null; linkConfirmed?: boolean } & Omit<
     SignInOptions,

@@ -21,6 +21,8 @@ const histories: {
   approval: boolean;
   /** アドレスが ADMIN_EMAILS にあるか */
   listed: boolean;
+  /** 手段を確かめたあと、セッションを作る前に、管理者がログインを一括で失効させたか */
+  revoked: boolean;
 }[] = [];
 for (const base of states) {
   for (const tagged of states) {
@@ -29,7 +31,9 @@ for (const base of states) {
         for (const route of ['コード', 'SSO', 'リンク'] as const) {
           for (const approval of [false, true]) {
             for (const listed of [false, true]) {
-              histories.push({ base, tagged, others, address, route, approval, listed });
+              for (const revoked of [false, true]) {
+                histories.push({ base, tagged, others, address, route, approval, listed, revoked });
+              }
             }
           }
         }
@@ -38,7 +42,15 @@ for (const base of states) {
   }
 }
 
-function setup({ base, tagged, others, address, approval, listed }: (typeof histories)[number]) {
+function setup({
+  base,
+  tagged,
+  others,
+  address,
+  approval,
+  listed,
+  revoked,
+}: (typeof histories)[number]) {
   const users = new Map<string, User>();
   const add = (email: string, change: Partial<User>) => {
     const user = {
@@ -73,9 +85,15 @@ function setup({ base, tagged, others, address, approval, listed }: (typeof hist
         const user = users.get(email);
         if (user && options.sso && options.linkConfirmedAt === undefined)
           throw new SsoLinkUnconfirmedError();
-        return user ?? add(email, { pending: options.pending ?? false });
+        return (
+          user ??
+          add(email, {
+            pending: options.pending ?? false,
+            role: options.admin ? 'admin' : 'member',
+          })
+        );
       },
-      accessGeneration: async () => 0,
+      accessGeneration: async () => 3,
       findByEmail: async (email: string) => users.get(email) ?? null,
       hasDisabledIn: async (mailbox: string) =>
         [...users].some(([email, u]) => u.disabled && mailboxOf(email) === mailbox),
@@ -101,7 +119,11 @@ function setup({ base, tagged, others, address, approval, listed }: (typeof hist
       undo: async () => {},
       clear: async () => {},
     },
-    sessions: { create: async () => 'secret', findBySecret: async () => null },
+    sessions: {
+      create: async ({ accessGeneration }: { accessGeneration: number }) =>
+        accessGeneration === (revoked ? 4 : 3) ? 'secret' : null,
+      findBySecret: async () => null,
+    },
     mailer: { send: async (mail: Mail) => void sent.push(mail) },
     clock: { now: () => now },
     settingGroups: { get: async () => null, update: async () => false },
@@ -126,16 +148,16 @@ oracleProperty({
   ],
   law: {
     statement:
-      '無効にした人は、同じ受信箱に届く別名のアドレスでも、新しいユーザーになれず、ログインのコードも受け取れない。承認待ちの人も同じ。ADMIN_EMAILS のアドレスは、その人が無効でなければ入れる。管理者がもう認めた人と、受信箱の違う人の入り方は変わらず、管理者に承認を頼むのは、新しい人が承認を待つときだけ。',
+      '無効にした人は、同じ受信箱に届く別名のアドレスでも、新しいユーザーになれず、ログインのコードも受け取れない。承認待ちの人も同じ。ADMIN_EMAILS のアドレスは、その人が無効でなければ入れる。管理者がもう認めた人と、受信箱の違う人の入り方は変わらず、管理者に承認を頼むのは、新しい人が承認を待つときだけ。手段を確かめたあとに管理者がログインを失効させると、入れない。',
     authority:
       '管理者が無効にした人はログインできない、という決まり（使い方の「使う人を承認する・管理者にする・無効にする」）、auth.ts の startSession のコメント、+ から後ろを同じ受信箱とみなす session.ts の mailboxOf',
     limits:
       '+ のほかの別名、無効にする前に作ってあったユーザー、ほかの処理が同時に無効にする場合は含めない。',
   },
   histories,
-  label: ({ base, tagged, others, address, route, approval, listed }) =>
-    `${address} を${route}で・元${base}・別名${tagged}・似た人${others}・承認${approval}・設定の管理者${listed}`,
-  model: ({ base, tagged, address, route, approval, listed }) => {
+  label: ({ base, tagged, others, address, route, approval, listed, revoked }) =>
+    `${address} を${route}で・元${base}・別名${tagged}・似た人${others}・承認${approval}・設定の管理者${listed}・途中で失効${revoked}`,
+  model: ({ base, tagged, address, route, approval, listed, revoked }) => {
     const state = {
       [addresses[0]]: base,
       [addresses[1]]: tagged,
@@ -146,22 +168,22 @@ oracleProperty({
     const refused = state === '無効' || (undecided && !listed && [base, tagged].includes('無効'));
     // リンクで入れるのは、管理者だけ
     if (refused || (route === 'リンク' && !listed))
-      return { result: 'refused', codeMailed: false, created: false, askedApproval: false };
+      return { result: 'refused', codeMailed: false, created: null, askedApproval: false };
     // もういる人に SSO をつなぐ前には、本人か確かめるコードを送る
     if (route === 'SSO' && !isNew)
-      return { result: 'link_code', codeMailed: true, created: false, askedApproval: false };
+      return { result: 'link_code', codeMailed: true, created: null, askedApproval: false };
     const waits = approval && !listed && state !== '有効';
     return {
-      result: waits ? 'pending' : 'ok',
+      result: waits ? 'pending' : revoked ? 'refused' : 'ok',
       codeMailed: route === 'コード',
-      created: isNew,
+      created: isNew ? (listed ? 'admin' : 'member') : null,
       askedApproval: waits && isNew,
     };
   },
   driver: async (history, observe) => {
     const { deps, users, sent } = setup(history);
     const before = users.size;
-    let result: string;
+    let result: { kind: string; secret?: string } | null;
     try {
       if (history.route === 'SSO') {
         const account = {
@@ -172,20 +194,27 @@ oracleProperty({
           name: null,
           authenticatedAt: now,
         };
-        result = (await loginWithSso(deps, account)).kind;
+        result = await loginWithSso(deps, account);
       } else if (history.route === 'リンク') {
-        result = (await loginWithLink(deps, 'link')) === null ? 'refused' : 'ok';
+        const session = await loginWithLink(deps, 'link');
+        result = session && { kind: 'ok', ...session };
       } else {
         await requestLoginCode(deps, history.address);
-        result = (await login(deps, 'challenge', '123456')).kind;
+        result = await login(deps, 'challenge', '123456');
       }
     } catch (error) {
-      result = `threw ${String(error)}`;
+      result = { kind: `threw ${String(error)}` };
     }
+    const kind = result?.kind ?? 'refused';
+    const usable = kind !== 'ok' || result?.secret === 'secret';
     observe('ログイン', {
-      result: result === 'failed' || result === 'disabled' ? 'refused' : result,
+      result: ['failed', 'disabled', 'unconfirmed'].includes(kind)
+        ? 'refused'
+        : usable
+          ? kind
+          : '使えないセッション',
       codeMailed: sent.some((mail) => mail.text.includes('123456')),
-      created: users.size > before,
+      created: users.size > before ? ([...users.values()].at(-1)?.role ?? null) : null,
       askedApproval: sent.some((mail) => mail.to === 'boss@example.com'),
     });
   },
@@ -196,13 +225,13 @@ oracleProperty({
       name: 'アドレスが同じ無効な人だけを断る',
       history: {
         enumerated:
-          'alice+a@example.com をコードで・元無効・別名いない・似た人false・承認false・設定の管理者false',
+          'alice+a@example.com をコードで・元無効・別名いない・似た人false・承認false・設定の管理者false・途中で失効false',
       },
       law: '無効な受信箱を断る',
       corrupt: () => [
         {
           checkpoint: 'ログイン',
-          value: { result: 'ok', codeMailed: true, created: true, askedApproval: false },
+          value: { result: 'ok', codeMailed: true, created: 'member', askedApproval: false },
         },
       ],
     },
