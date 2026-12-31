@@ -114,9 +114,11 @@ const PUBLISH_NOTE =
 const ZIP_NOTE =
   '本人が許可すると result.path が返るので、create_download_url（POST /download-urls）の path に渡して、依頼から 2 時間以内に ZIP を受け取る。';
 
-/** 契約の手続きと違うところ（入力は ownRequestInputs）。note は、説明に足す依頼のしかた */
+/** 契約の手続きと違うところ（入力は ownRequestInputs）。note は、説明に足す依頼のしかた。
+ * accepted は、受け付けるだけで終わる操作の結果に足す、できたかの確かめ方。できたと受け取らせないために返す
+ */
 const DIFFERENCES: {
-  [O in Operation]?: { writes?: false; note?: string };
+  [O in Operation]?: { writes?: false; note?: string; accepted?: string };
 } = {
   'me.avatar.set': {
     note: '依頼では、file の代わりに、アップロードした画像の attachmentId を渡す。',
@@ -124,6 +126,17 @@ const DIFFERENCES: {
   'me.exportZip': {
     writes: false,
     note: `依頼では、フォームではなく JSON で渡す。${ZIP_NOTE}`,
+  },
+  'admin.deliveries.retry': {
+    accepted:
+      '数秒待ってから admin.deliveries.get を依頼し、failed にこの ID がなく、pending が 0 なら配り終えている。',
+  },
+  'admin.semanticIndex.retry': {
+    accepted:
+      '1 分ほど待ってから admin.semanticIndex.get を依頼し、failed にこの ID がなく、pending が 0 なら作り終えている。',
+  },
+  'admin.webhooks.retry': {
+    accepted: '数秒待ってから admin.webhooks.list を依頼し、lastError が null なら届いている。',
   },
   // ほかのサイトから監査ログに書かせないために POST なだけで、読む操作
   'admin.notes.get': { writes: false },
@@ -459,14 +472,15 @@ const secretInput = (name: SecretInput['name'], need: SecretNeed) =>
 /** 対象を ID だけで持つノート。題を読むと監査ログに残すノートは番号で、もうないノートは ID で見せる */
 async function adminNoteRow({ deps, viewer }: Reviewing, id: string): Promise<Target> {
   const note = await peekNoteAsAdmin(deps, viewer, id);
-  return note === null
-    ? row('note', id)
-    : { ...row('note', note.title ?? `#${note.number}`, id), page: `/admin/notes/${id}` };
+  return note === null ? row('note', id) : { ...peekedRow(id, note), page: `/admin/notes/${id}` };
 }
+const peekedRow = (id: string, { title, number }: { title: string | null; number: number }) =>
+  row('note', title ?? `#${number}`, id);
 
 /**
  * 失敗した一覧から、やり直すものを選ぶ。自動ではやり直さないもの（隔離）だけをやり直せる。
- * ほかはやり直しても何も起きないのに成功と返るので、本人が実行する前に知らせる
+ * ほかはやり直しても何も起きないのに成功と返るので、本人が実行する前に知らせる。
+ * 一覧は 100 件までだが、隔離したものを古い順に先に返すので、一覧で知った ID は見つかる
  */
 function quarantined<T extends { nextAttemptAt: string | null }>(
   failed: T[],
@@ -478,15 +492,19 @@ function quarantined<T extends { nextAttemptAt: string | null }>(
 }
 const noRetry = () => new ORPCError(nothingToRetry.code, nothingToRetry);
 
-async function webhookTarget({ api }: Reviewing, id: string) {
+async function findWebhook({ api }: Reviewing, id: string) {
   const { webhooks } = await api.admin.webhooks.list();
   const webhook = webhooks.find((one) => one.id === id);
   if (webhook === undefined) {
     const { WEBHOOK_NOT_FOUND } = contract.admin.webhooks.retry['~orpc'].errorMap;
     throw new ORPCError('WEBHOOK_NOT_FOUND', WEBHOOK_NOT_FOUND);
   }
-  return { webhook, target: [row('webhook', webhook.url)], basis: webhook.url };
+  return webhook;
 }
+const webhookReview = async ({ id }: { id: string }, reviewing: Reviewing): Promise<Review> => {
+  const { url } = await findWebhook(reviewing, id);
+  return { target: [row('webhook', url)], basis: url };
+};
 
 /** 操作ごとの、本人に見せる対象の読み方。本人の画面で読めるものだけを読む */
 const REVIEWS: {
@@ -560,18 +578,18 @@ const REVIEWS: {
     }
     const { number, title, owner, revision } = note;
     return {
-      target: [
-        row('note', title ?? `#${number}`, id),
-        row('noteOwner', owner.displayName, `@${owner.handle}`),
-      ],
+      target: [peekedRow(id, note), row('noteOwner', owner.displayName, `@${owner.handle}`)],
       basis: [number, title, owner.id, revision],
     };
   },
   'admin.semanticIndex.get': nothing,
   'admin.semanticIndex.retry': async ({ id }, reviewing) => {
-    const index = await reviewing.api.admin.semanticIndex.get();
+    const [index, note] = await Promise.all([
+      reviewing.api.admin.semanticIndex.get(),
+      adminNoteRow(reviewing, id),
+    ]);
     quarantined(index.configured ? index.failed : [], ({ noteId }) => noteId === id);
-    return { target: [await adminNoteRow(reviewing, id)], basis: id };
+    return { target: [note], basis: id };
   },
   'admin.semanticSearchSettings.check': async ({ settings }, { api }) => {
     const now = await api.admin.semanticSearchSettings.get();
@@ -631,14 +649,14 @@ const REVIEWS: {
     }
     return nothing();
   },
-  'admin.webhooks.delete': async ({ id }, reviewing) => webhookTarget(reviewing, id),
+  'admin.webhooks.delete': webhookReview,
   'admin.webhooks.list': nothing,
   'admin.webhooks.retry': async ({ id }, reviewing) => {
-    const { webhook, ...read } = await webhookTarget(reviewing, id);
-    if (webhook.nextAttemptAt === null) throw noRetry();
-    return read;
+    const { url, nextAttemptAt } = await findWebhook(reviewing, id);
+    if (nextAttemptAt === null) throw noRetry();
+    return { target: [row('webhook', url)], basis: url };
   },
-  'admin.webhooks.rotateSecret': async ({ id }, reviewing) => webhookTarget(reviewing, id),
+  'admin.webhooks.rotateSecret': webhookReview,
   announcement: nothing,
   'auth.logout': nothing,
   'me.avatar.delete': nothing,
@@ -815,31 +833,10 @@ const allowFile = async (_: unknown, { id }: { id: string }) => ({
   path: `${API_PREFIX}/operation-requests/${id}/file`,
 });
 
-/** やり直しは、次の回に乗せるだけで終わる。成功したと受け取らせないよう、確かめ方を添えて返す */
-const accepted = (note: string) => ({ accepted: true, note: `まだやり直していない。${note}` });
-
 /** 手続きをそのまま呼ぶのと違う実行のしかた */
 const RUNS: {
   [O in Operation]?: (input: InputOf<O>, running: Reviewing & { id: string }) => Promise<unknown>;
 } = {
-  'admin.deliveries.retry': async (input, { api }) => {
-    await api.admin.deliveries.retry(input);
-    return accepted(
-      '数秒待ってから admin.deliveries.get を依頼し、failed にこの ID がなく、pending が 0 なら配り終えている。',
-    );
-  },
-  'admin.semanticIndex.retry': async (input, { api }) => {
-    await api.admin.semanticIndex.retry(input);
-    return accepted(
-      '1 分ほど待ってから admin.semanticIndex.get を依頼し、failed にこの ID がなく、pending が 0 なら作り終えている。',
-    );
-  },
-  'admin.webhooks.retry': async (input, { api }) => {
-    await api.admin.webhooks.retry(input);
-    return accepted(
-      '数秒待ってから admin.webhooks.list を依頼し、lastError が null なら届いている。',
-    );
-  },
   'me.avatar.set': async ({ headers, attachmentId }, { api, deps, viewer }) => {
     const found = await readAttachment(deps, viewer, attachmentId);
     if (found === null) {
@@ -1131,7 +1128,9 @@ export function operationRequestsRouter(
                   args,
                 );
             if (output === null || typeof output !== 'object') {
-              return { state: 'succeeded', result: output ?? null };
+              const accepted = DIFFERENCES[operation as Operation]?.accepted;
+              const note = accepted && `まだやり直していない。${accepted}`;
+              return { state: 'succeeded', result: note ? { accepted: true, note } : null };
             }
             // 発行した秘密の値は、本人の画面にだけ返し、保存も依頼した側への応答もしない
             const { secret: issued = null, ...result } = output as { secret?: string };

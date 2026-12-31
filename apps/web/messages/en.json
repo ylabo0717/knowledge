@@ -2832,9 +2832,17 @@
     },
     "checkFailed": "We found a problem. The details were shared with the requester.",
     "accepted": {
-      "deliveries": "The retry was accepted. Check “Delivery status” in the admin pages in a few seconds to see if it worked.",
-      "semanticIndex": "The retry was accepted. Check “Delivery status” in the admin pages in about a minute to see if it worked.",
-      "webhooks": "The resend was accepted. Check “Webhooks” in the admin pages in a few seconds to see if it was delivered."
+      "admin": {
+        "deliveries": {
+          "retry": "The retry was accepted. Check “Delivery status” in the admin pages in a few seconds to see if it worked."
+        },
+        "semanticIndex": {
+          "retry": "The retry was accepted. Check “Delivery status” in the admin pages in about a minute to see if it worked."
+        },
+        "webhooks": {
+          "retry": "The resend was accepted. Check “Webhooks” in the admin pages in a few seconds to see if it was delivered."
+        }
+      }
     }
   },
   "RevokeToken": {

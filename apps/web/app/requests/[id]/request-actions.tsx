@@ -34,15 +34,6 @@ const ISSUED: Partial<Record<OperationRequest['operation'], 'token' | 'webhook'>
   'me.tokens.create': 'token',
 };
 
-/** 受け付けるだけで、成功したかはあとで分かる操作と、確かめる画面 */
-const ACCEPTED: Partial<
-  Record<OperationRequest['operation'], 'deliveries' | 'semanticIndex' | 'webhooks'>
-> = {
-  'admin.deliveries.retry': 'deliveries',
-  'admin.semanticIndex.retry': 'semanticIndex',
-  'admin.webhooks.retry': 'webhooks',
-};
-
 /** 同じタブのほかの画面とヘッダーに残っている古い表示を直す。それぞれの操作の画面で行うのと同じ */
 function followUp({ operation, input, result }: OperationRequest) {
   if (operation === 'me.update') {
@@ -142,8 +133,8 @@ export function RequestActions({
       router.refresh();
       return;
     }
-    const { request: done } = result.data;
-    setSecret(result.data.secret);
+    const { request: done, secret: issued } = result.data;
+    setSecret(issued);
     setConfirmed(children);
     setAnswered(done);
     if (done.state === 'succeeded') {
@@ -169,11 +160,11 @@ export function RequestActions({
     setSending(false);
   }
 
-  const issued = ISSUED[operation];
-  const accepted = ACCEPTED[operation];
-  function secretText() {
-    if (operation !== 'admin.webhooks.rotateSecret') return t(`secret.${issued ?? 'token'}`);
-    const { previousUntil } = current.result as { previousUntil: string | null };
+  const kind = ISSUED[operation];
+  function secretText(issued: 'token' | 'webhook') {
+    const result = current.result as { previousUntil?: string | null } | null;
+    const previousUntil = result?.previousUntil;
+    if (previousUntil === undefined) return t(`secret.${issued}`);
     return previousUntil === null
       ? t('secret.rotatedNow')
       : t('secret.rotated', { until: formatDateTime(previousUntil) });
@@ -181,11 +172,13 @@ export function RequestActions({
 
   /** 発行できたかもしれないのに、値を渡せなかった（応答が届かなかったか、読み直した） */
   const lost =
-    issued !== undefined &&
+    kind !== undefined &&
     secret === null &&
     (current.state === 'succeeded' || current.state === 'unknown' || uncertain);
   /** 試した設定で、つながらなかったか、送れなかった */
   const checkFailed = Boolean((current.result as { failure?: unknown } | null)?.failure);
+  /** 受け付けるだけで、できたかはあとで分かる操作の、確かめ方 */
+  const accepted = `accepted.${operation}` as Parameters<typeof t.has>[0];
   const effect = `effect.${operation}` as Parameters<typeof t.has>[0];
 
   if (current.state !== 'pending') {
@@ -197,16 +190,16 @@ export function RequestActions({
             {t(`state.${uncertain ? 'unknown' : current.state}`)}{' '}
             {current.error && !uncertain && reason(current.error)}
           </p>
-          {secret !== null && (
+          {kind && secret !== null && (
             <>
-              <p className="mt-3 mb-2">{secretText()}</p>
+              <p className="mt-3 mb-2">{secretText(kind)}</p>
               <CopyRow value={secret} />
             </>
           )}
           {checkFailed && <p className="mt-3 mb-0">{t('checkFailed')}</p>}
-          {lost && <p className="mt-3 mb-0">{t(`lost.${issued}`)}</p>}
-          {accepted && current.state === 'succeeded' && (
-            <p className="mt-3 mb-0">{t(`accepted.${accepted}`)}</p>
+          {lost && <p className="mt-3 mb-0">{t(`lost.${kind}`)}</p>}
+          {t.has(accepted) && current.state === 'succeeded' && (
+            <p className="mt-3 mb-0">{t(accepted as 'accepted.admin.webhooks.retry')}</p>
           )}
         </div>
       </>

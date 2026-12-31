@@ -90,6 +90,17 @@ const TARGETS: Readonly<Record<string, 'id' | 'reader' | 'newOwner'>> = {
   'admin.users.transferNotes:to': 'newOwner',
 };
 
+/** 対象の値のうち、名前ではなく種類や状態を表すものの見せ方 */
+const TARGET_VALUES: Partial<
+  Record<
+    OperationRequestReview['target'][number]['field'],
+    (value: never, words: RequestWords) => string
+  >
+> = {
+  userState: (state: 'active' | 'disabled' | 'pending', { t }) => t(`userState.${state}`),
+  event: (type: FailedDelivery['type'], { deliveries }) => eventTypeText(type, deliveries),
+};
+
 /** 変える人が見ていた設定（base）。いまの値は API が読んで見せるので、出さない */
 const isBase = (path: string) => path.startsWith('base.');
 
@@ -372,13 +383,8 @@ export function requestRows(
   const rows: RequestRow[] = target.map(({ field, value, detail, image, page }) => ({
     label: t(`target.${field}`),
     value:
-      field === 'userState'
-        ? t(`userState.${value as 'active' | 'disabled' | 'pending'}`)
-        : field === 'event'
-          ? eventTypeText(value as FailedDelivery['type'], words.deliveries)
-          : value === null
-            ? t('none')
-            : words.displayTitle(value),
+      TARGET_VALUES[field]?.(value as never, words) ??
+      (value === null ? t('none') : words.displayTitle(value)),
     detail,
     image,
     href: page,
