@@ -772,11 +772,10 @@
     "readsCleared": "Your reading positions were deleted from this device.",
     "feedCleared": "Your feed position was deleted from this device.",
     "title": "Data on this device",
-    "about": "What is recorded",
-    "off": "Don't record reading positions, feed position, or saved searches on this device (for shared devices)",
     "clearReads": "Delete reading positions",
     "clearFeed": "Delete feed position",
-    "aboutText": "Only this device records the last version and section you read in each note. The next time you open the note, you'll see “Resume reading” (the page doesn't jump by itself). Your reading positions aren't sent to the server, and no one else can see them, including the author. They're deleted after 90 days, when you log out, or when someone else logs in on this device. Your “Mark as seen” position in the feed is also recorded only on this device. It's deleted when you log out or someone else logs in. Marking updates as seen doesn't count as reading the notes. The same goes for searches you save on the search results page, including the words you searched for."
+    "on": "Record reading positions and more",
+    "guide": "Your reading positions, your “Mark as seen” position in the feed, and your saved searches are recorded only on this device. They aren't sent to the server, and no one else can see them. They're deleted when you log out or someone else logs in on this device. Reading positions are also deleted after 90 days. Turn this off on shared devices."
   },
   "User": {
     "profile": "Profile",
@@ -2189,11 +2188,7 @@
     "agent": "Change your display name. Other people can see it",
     "invalid": "Check your display name",
     "failed": "Couldn't save. Try again.",
-    "label": "Display name",
-    "save": "Save display name",
-    "saved": "Display name saved",
-    "unsaved": "Your display name has unsaved changes.",
-    "discard": "Revert display name"
+    "label": "Display name"
   },
   "Language": {
     "title": "Language",
@@ -2205,11 +2200,11 @@
   },
   "EditorMode": {
     "failed": "Couldn't save. Choose again.",
-    "title": "Editor view",
+    "title": "Editor",
     "guide": "Takes effect the next time you open the editor. You can choose how the body and preview are arranged in the editor.",
     "saved": "Saved",
     "mode": {
-      "live": "Live preview (shows Markdown only on the current line)",
+      "live": "Show Markdown only on the current line",
       "source": "Always show Markdown"
     }
   },
@@ -2234,10 +2229,15 @@
     "nameOf": "{action, select, mute {Mute} other {Follow}} {kind, select, author {{name}} other {“{name}”}}",
     "undoNameOf": "{action, select, mute {Unmute} other {Unfollow}} {kind, select, author {{name}} other {“{name}”}}"
   },
-  "Introduction": {
-    "agent": "Change what you wrote about yourself. Other people can see it",
+  "ProfileForm": {
+    "agent": "Change your display name and what you wrote about yourself. Other people can see both",
     "failed": "Couldn't save. Try again.",
-    "title": "About you",
+    "unsaved": "Your profile has unsaved changes.",
+    "save": "Save",
+    "discard": "Revert",
+    "saved": "Profile saved"
+  },
+  "Introduction": {
     "affiliation": "Team or role",
     "affiliationExample": "Data Platform team, Engineering",
     "bio": "In a few words",
@@ -2245,12 +2245,7 @@
     "interests": "Recent interests",
     "interestsExample": "vector search, baking",
     "interestsHint": "Up to {count}, separated by commas",
-    "save": "Save introduction",
-    "saved": "Introduction saved",
     "invalid": "Check what you wrote about yourself",
-    "unsaved": "Your introduction has unsaved changes.",
-    "discard": "Revert introduction",
-    "count": "{count, plural, one {# interest.} other {# interests.}}",
     "duplicates": "Only the first occurrence of each interest counts.",
     "remove": "Remove {item}",
     "over": "Over the limit",
@@ -2258,29 +2253,18 @@
   },
   "MailSettings": {
     "title": "Email notifications",
-    "guide": "If you turn these off, everything except new notes and the weekly summary still appears under the bell.",
+    "guide": "“New notes” are sent when someone else publishes a note for the first time. Choose “Following” to get only notes by people and with tags you follow. The weekly summary is sent only if people read your notes last week. Everything except these two still appears under the bell when turned off.",
     "failed": "Couldn't save. Try again.",
     "kind": {
       "published": "New notes",
-      "comment": "Comments",
-      "reply": "Replies",
-      "mention": "Mentions",
-      "shared": "Shared with you",
-      "invited": "Co-editing",
-      "like": "Likes",
-      "link": "Links",
-      "weekly": "Weekly summary"
-    },
-    "when": {
-      "published": "When someone else publishes a note for the first time. Choose “Following” to get only notes by people and with tags you follow",
-      "comment": "On your notes",
-      "reply": "To your comments",
-      "mention": "When someone writes your @username in a note or comment",
-      "shared": "When someone lets you read a note shown only to specific people",
-      "invited": "When someone adds you as a co-editor of their note",
-      "like": "On your notes and comments",
-      "link": "To your notes from other people's notes",
-      "weekly": "On Monday mornings, if people read your notes last week"
+      "comment": "Comments on your notes",
+      "reply": "Replies to your comments",
+      "mention": "Mentions of you",
+      "shared": "Notes shared with you",
+      "invited": "Being added as a co-editor",
+      "like": "Likes on your notes and comments",
+      "link": "Links to your notes",
+      "weekly": "Weekly summary (Monday mornings)"
     },
     "published": {
       "all": "All",
@@ -2298,12 +2282,11 @@
       "data": "Connections and data"
     },
     "connectAi": "Connect AI (MCP)",
-    "connectAiGuide": "Read and write notes from scripts and AI agents such as Claude Code.",
     "howToConnect": "Setup and API tokens",
     "export": "Export notes",
-    "exportGuide": "Download all your notes or select individual notes with their attachments.",
     "usage": "Usage records",
-    "aboutUsage": "What we record and why"
+    "aboutUsage": "What we record and why",
+    "help": "About {label}"
   },
   "CopyButton": {
     "copy": "Copy",

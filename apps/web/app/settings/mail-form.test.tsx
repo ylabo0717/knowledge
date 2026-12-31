@@ -83,14 +83,14 @@ it('受け取る通知の種類を、コメント・返信・メンション・�
     (s) => document.getElementById(s.getAttribute('aria-labelledby') ?? '')?.textContent,
   );
   expect(names).toEqual([
-    'コメント',
-    '返信',
-    'メンション',
+    '自分のノートへのコメント',
+    '自分のコメントへの返信',
+    '自分へのメンション',
     '読める人への指定',
     '共同編集者への追加',
-    'いいね',
-    'リンク',
-    '週次のお知らせ',
+    '自分のノートやコメントへのいいね',
+    '自分のノートへのリンク',
+    '週次のお知らせ（月曜の朝）',
   ]);
 });
 
@@ -101,7 +101,9 @@ it('切り替えると、その種類だけをその場で保存する', async (
   const shown = [...document.querySelectorAll('li')].filter((row) =>
     row.textContent?.includes('保存しました'),
   );
-  expect(shown.map((row) => row.querySelector('p')?.textContent)).toEqual(['いいね']);
+  expect(shown.map((row) => row.querySelector('p')?.textContent)).toEqual([
+    '自分のノートやコメントへのいいね',
+  ]);
 });
 
 it('保存できなければ、切り替える前に戻して知らせる', async () => {

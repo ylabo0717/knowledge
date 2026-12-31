@@ -3,7 +3,7 @@
 import { safe } from '@orpc/client';
 import { useRouter } from 'next/navigation';
 import { type Locale, useTranslations } from 'next-intl';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Radio, RadioGroup } from '../../components/ui/radio';
 import { browserApi } from '../../lib/api';
 import { useApiErrorMessage } from '../../lib/api-error-message';
@@ -14,6 +14,7 @@ import { leaveUnasked } from '../../lib/unsaved-mark';
 import { Failure } from '../failure-message';
 import { hint } from '../styles';
 import { profileDrafts } from './profile-drafts';
+import { SettingRow } from './setting-row';
 
 /** 言語を保存して読み込み直したことを、読み込み直した画面に伝える sessionStorage の鍵 */
 const SAVED_KEY = 'knowledge:language-saved';
@@ -52,7 +53,6 @@ export function LanguageForm({ saved }: { saved: Locale | null }) {
   const [sending, setSending] = useState(false);
   const [reloaded, setReloaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const titleId = useId();
   useEffect(() => {
     if (takeSavedMark()) setReloaded(true);
   }, []);
@@ -94,11 +94,10 @@ export function LanguageForm({ saved }: { saved: Locale | null }) {
   }
 
   return (
-    <section aria-labelledby={titleId}>
-      <h3 id={titleId}>{t('title')}</h3>
+    <SettingRow id="language" label={t('title')} help={t('guide')}>
       <RadioGroup
-        aria-labelledby={titleId}
-        className="grid gap-1.5"
+        aria-labelledby="language"
+        className="flex flex-wrap gap-x-6 gap-y-1.5"
         value={choice}
         // 押せなくすると、保存できなかったときにフォーカスが残らない
         readOnly={sending}
@@ -110,12 +109,11 @@ export function LanguageForm({ saved }: { saved: Locale | null }) {
           </Radio>
         ))}
       </RadioGroup>
-      {choice === null && <p className={hint}>{t('notChosen')}</p>}
-      <p className={hint}>{t('guide')}</p>
-      <p aria-live="polite" className={`${hint} m-0`}>
+      {choice === null && <p className={`${hint} mt-1.5 mb-0`}>{t('notChosen')}</p>}
+      <p aria-live="polite" className={`${hint} mt-1.5 mb-0 empty:hidden`}>
         {reloaded && t('saved')}
       </p>
-      {error && <Failure className="m-0">{error}</Failure>}
-    </section>
+      {error && <Failure className="mt-1.5 mb-0">{error}</Failure>}
+    </SettingRow>
   );
 }

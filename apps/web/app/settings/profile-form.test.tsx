@@ -11,17 +11,21 @@ const api = vi.hoisted(() => ({ sent: [] as unknown[], fail: false, stored: {} }
 vi.mock('../../lib/api', () => ({
   browserApi: {
     me: {
-      update: async (input: { introduction: object }, { context }: { context: object }) => {
+      update: async (input: { introduction?: object }, { context }: { context: object }) => {
         api.sent.push({ ...input, ...context });
         if (api.fail) throw new Error('届かない');
-        return { introduction: { ...input.introduction, ...api.stored, interestsUpdatedAt: null } };
+        return {
+          displayName: '佐藤',
+          ...input,
+          introduction: { ...input.introduction, ...api.stored, interestsUpdatedAt: null },
+        };
       },
     },
   },
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
-import { IntroductionForm } from './introduction-form';
+import { ProfileForm } from './profile-form';
 
 let root: Root;
 const alert = () => document.querySelector('[role=alert]')?.textContent;
@@ -44,13 +48,16 @@ beforeEach(async () => {
     root.render(
       <WithMessages>
         <ConfirmLeavingProfile />
-        <IntroductionForm
-          userId="u"
-          initial={{
-            affiliation: '開発部',
-            bio: '',
-            interests: ['ベクトル検索', '菓子'],
-            interestsUpdatedAt: '2026-12-01T00:00:00.000Z',
+        <ProfileForm
+          me={{
+            id: 'u',
+            displayName: '佐藤',
+            introduction: {
+              affiliation: '開発部',
+              bio: '',
+              interests: ['ベクトル検索', '菓子'],
+              interestsUpdatedAt: '2026-12-01T00:00:00.000Z',
+            },
           }}
         />
       </WithMessages>,
@@ -72,7 +79,51 @@ it('書いた自己紹介をまとめて、書いた人を添えて送り、保�
       writer: 'u',
     },
   ]);
-  expect(status()).toBe('自己紹介を保存しました');
+  expect(status()).toBe('プロフィールを保存しました');
+});
+
+it('表示名と自己紹介を、1 回の保存でまとめて送る', async () => {
+  write('displayName', '田中');
+  write('bio', 'DB の係');
+  await save();
+  expect(api.sent).toEqual([
+    {
+      displayName: '田中',
+      introduction: {
+        affiliation: '開発部',
+        bio: 'DB の係',
+        interests: ['ベクトル検索', '菓子'],
+      },
+      writer: 'u',
+    },
+  ]);
+  expect(status()).toBe('プロフィールを保存しました');
+});
+
+it('書き換えるまでは保存できず、Enter でも送らない', async () => {
+  const submit = document.querySelector('button[type=submit]');
+  expect(submit?.getAttribute('aria-disabled')).toBe('true');
+  await act(async () => document.querySelector('form')?.requestSubmit());
+  expect(api.sent).toEqual([]);
+  write('displayName', '田中');
+  expect(submit?.getAttribute('aria-disabled')).not.toBe('true');
+});
+
+it('保存したあとに書き換えて保存に失敗したら、「保存しました」を消してエラーだけを出す', async () => {
+  write('displayName', '田中');
+  await save();
+  api.fail = true;
+  write('displayName', '高橋');
+  await save();
+  expect(alert()).toBe('保存できませんでした。もう一度試してください。');
+  expect(status()).toBe('');
+});
+
+it('最近の興味は、重なりをまとめて並べ、1 つずつ外せる', () => {
+  write('interests', 'PDF、ｐｄｆ、菓子');
+  expect(document.body.textContent).toContain('重複した興味は最初の 1 件だけを残します。');
+  act(() => document.querySelector<HTMLButtonElement>('[aria-label="「PDF」を外す"]')?.click());
+  expect(document.querySelector<HTMLInputElement>('input[name=interests]')?.value).toBe('菓子');
 });
 
 it('決まりに合わなければ送らず、わけを出す', async () => {
@@ -84,6 +135,7 @@ it('決まりに合わなければ送らず、わけを出す', async () => {
 
 it('保存できなければ知らせる', async () => {
   api.fail = true;
+  write('bio', 'DB の係');
   await save();
   expect(alert()).toBe('保存できませんでした。もう一度試してください。');
   expect(status()).toBe('');
@@ -98,7 +150,7 @@ it('送ったものと違う内容が返ったら、保存したとは出さず�
   expect(document.querySelector<HTMLInputElement>('input[name=bio]')?.value).toBe('DB の係');
 });
 
-it('未保存の自己紹介を残して移動をやめ、元に戻すと離れられる', async () => {
+it('未保存のプロフィールを残して移動をやめ、元に戻すと離れられる', async () => {
   const confirm = vi.fn(() => false);
   vi.stubGlobal('confirm', confirm);
   const link = document.body.appendChild(document.createElement('a'));
@@ -108,9 +160,9 @@ it('未保存の自己紹介を残して移動をやめ、元に戻すと離れ�
   expect(link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))).toBe(
     false,
   );
-  expect(confirm).toHaveBeenCalledWith('自己紹介の変更は未保存です。 保存せずに移動しますか？');
+  expect(confirm).toHaveBeenCalledWith('プロフィールの変更は未保存です。 保存せずに移動しますか？');
   const discard = [...document.querySelectorAll('button')].find(
-    (button) => button.textContent === '自己紹介を元に戻す',
+    (button) => button.textContent === '元に戻す',
   );
   await act(async () => discard?.click());
   expect(document.querySelector<HTMLInputElement>('input[name=bio]')?.value).toBe('');

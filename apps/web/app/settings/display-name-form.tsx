@@ -15,33 +15,26 @@ import { writtenIn } from '../../lib/written-in';
 import { ClientForm } from '../client-form';
 import { Failure } from '../failure-message';
 import { form } from '../styles';
-import { ProfileDraft } from './profile-drafts';
 
 /**
- * userId の人の表示名を決める欄。初回の画面（/welcome）と設定の画面（/settings）で使う。書いてある表示名を保存できたら
+ * userId の人の表示名を決める欄。初回の画面（/welcome）で使う。書いてある表示名を保存できたら
  * onSaved を呼ぶ。応答を待つ間に書き換えていれば呼ばず、まだ保存されていないと知らせる。
  * ユーザー名（URL に使う）は変えられないので、ここでは表示名だけを変える
  */
 export function DisplayNameForm({
   userId,
   initial,
-  labelledBy,
   submitLabel,
   submitTone,
   onSaved,
-  onEdit,
   children,
 }: {
   userId: string;
   initial: string;
-  /** 欄の名前になる見出しの id。渡すと、見出しと同じ「表示名」を欄の上にくり返さない */
-  labelledBy?: string;
   submitLabel: ReactNode;
   /** 保存のボタンが画面の主役なら primary */
   submitTone?: ButtonTone;
   onSaved: () => void;
-  /** 欄を書き換えたか、もう一度保存し始めた。前に保存したという知らせを消すのに使う */
-  onEdit?: () => void;
   /** 欄と保存のボタンのあいだに置くもの（初回の画面のアイコンの設定）。中のボタンは type="button" にする */
   children?: ReactNode;
 }) {
@@ -50,15 +43,12 @@ export function DisplayNameForm({
   const tInput = useTranslations('InputErrors');
   const errorMessage = useApiErrorMessage();
   const [name, setName] = useState(initial);
-  const [stored, setStored] = useState(initial);
-  const dirty = onEdit !== undefined && name !== stored;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [edited, setEdited] = useState(false);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    onEdit?.();
     setEdited(false);
     const formElement = event.currentTarget;
     const sent = writtenIn(formElement);
@@ -82,19 +72,15 @@ export function DisplayNameForm({
     announceMeChanged();
     // 送ったものが保存されたことを確かめてから、保存したことにする
     if (result.data.displayName !== displayName) setError(tCommon('changedElsewhere'));
-    else {
-      setStored(name);
-      if (writtenIn(formElement) !== sent) setEdited(true);
-      else onSaved();
-    }
+    else if (writtenIn(formElement) !== sent) setEdited(true);
+    else onSaved();
   }
 
   return (
-    <ClientForm className={form} onSubmit={save} onChange={onEdit}>
+    <ClientForm className={form} onSubmit={save}>
       <Field>
-        {labelledBy === undefined && <FieldLabel>{t('label')}</FieldLabel>}
+        <FieldLabel>{t('label')}</FieldLabel>
         <Input
-          aria-labelledby={labelledBy}
           name="displayName"
           value={name}
           onChange={(event) => setName(event.target.value)}
@@ -108,24 +94,10 @@ export function DisplayNameForm({
       <p role="status" className="m-0 empty:hidden">
         {edited && tCommon('editedWhileSaving')}
       </p>
-      {dirty && <ProfileDraft>{t('unsaved')}</ProfileDraft>}
-      <div className="flex flex-wrap gap-2">
+      <div>
         <Button type="submit" tone={submitTone} disabled={pending} data-agent-confirm={t('agent')}>
           {submitLabel}
         </Button>
-        {dirty && (
-          <Button
-            type="button"
-            disabled={pending}
-            onClick={() => {
-              setName(stored);
-              setEdited(false);
-              setError(null);
-            }}
-          >
-            {t('discard')}
-          </Button>
-        )}
       </div>
     </ClientForm>
   );

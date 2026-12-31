@@ -45,7 +45,7 @@ When you reopen a note you were reading, the heading of the section you last rea
 
 1. Select **Resume reading** to jump to that heading. If the note has changed since your last visit, you'll see **Updated since you last read it** instead.
 
-Your reading position is saved only on the device you used. To stop saving it, open **Settings** from the menu and change your preferences under **Data on this device**.
+Your reading position is saved only on the device you used. To stop saving it, open **Settings** from the menu and turn off **Record reading positions and more** under **Data on this device**.
 
 ## Troubleshooting
 

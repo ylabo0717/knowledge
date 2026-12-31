@@ -10,16 +10,16 @@ import { headingTitle } from '../../lib/page-title';
 import { DownloadNotes } from '../me/download-notes';
 import { PageHeader } from '../page-header';
 import { SkeletonWhenSlow } from '../skeleton-when-slow';
-import { actionLink, hint } from '../styles';
+import { actionLink, linkButton } from '../styles';
 import { AvatarForm } from './avatar-form';
 import { DeviceReading } from './device-reading';
 import { EditorModeForm } from './editor-mode-form';
 import { FollowsSection } from './follows-section';
-import { IntroductionForm } from './introduction-form';
 import { LanguageForm } from './language-form';
 import { MailForm } from './mail-form';
-import { MyDisplayName } from './my-display-name';
 import { ConfirmLeavingProfile } from './profile-drafts';
+import { ProfileForm } from './profile-form';
+import { SettingRow } from './setting-row';
 
 export const generateMetadata = headingTitle('Settings');
 
@@ -43,8 +43,9 @@ export default function SettingsPage({
 
 async function Settings(searchParams: Promise<{ follows?: string | string[] }>) {
   const api = await serverApi();
-  const [t, { follows: shown }, me, follows] = await Promise.all([
+  const [t, tAvatar, { follows: shown }, me, follows] = await Promise.all([
     getTranslations('Settings'),
+    getTranslations('Avatar'),
     searchParams,
     forPage('/settings', api.me.get()),
     forPage('/settings', sectionData(api.me.follows.list())),
@@ -64,15 +65,18 @@ async function Settings(searchParams: Promise<{ follows?: string | string[] }>) 
         'Introduction',
         'Language',
         'MailSettings',
+        'ProfileForm',
+        'Settings',
       ]}
     >
       <Group id="profile" title={t('group.profile')}>
         {/* 別の人として描き直したら作り直し、前の人の書きかけを引き継がない */}
         <Fragment key={me.id}>
           <ConfirmLeavingProfile />
-          <MyDisplayName me={me} />
-          <AvatarForm me={me} />
-          <IntroductionForm userId={me.id} initial={me.introduction} />
+          <SettingRow id="avatar" label={tAvatar('title')} help={tAvatar('guide')}>
+            <AvatarForm me={me} />
+          </SettingRow>
+          <ProfileForm me={me} />
         </Fragment>
       </Group>
       <Group id="view" title={t('group.view')}>
@@ -85,25 +89,20 @@ async function Settings(searchParams: Promise<{ follows?: string | string[] }>) 
         <FollowsSection follows={follows} initialTab={shown === 'muted' ? 'mute' : 'follow'} />
       </Group>
       <Group id="data" title={t('group.data')}>
-        <section aria-labelledby="connect-ai">
-          <h3 id="connect-ai">{t('connectAi')}</h3>
-          <p className={`${hint} mt-0`}>{t('connectAiGuide')}</p>
-          <Link href="/settings/tokens" className={actionLink}>
+        <SettingRow id="connect-ai" label={t('connectAi')}>
+          <Link href="/settings/tokens" className={linkButton('default', 'small')}>
             {t('howToConnect')}
           </Link>
-        </section>
-        <section aria-labelledby="export-notes">
-          <h3 id="export-notes">{t('export')}</h3>
-          <p className={`${hint} mt-0`}>{t('exportGuide')}</p>
+        </SettingRow>
+        <SettingRow id="export-notes" label={t('export')}>
           <DownloadNotes key={me.id} />
-        </section>
+        </SettingRow>
         <DeviceReading userId={me.id} />
-        <section aria-labelledby="usage-records">
-          <h3 id="usage-records">{t('usage')}</h3>
+        <SettingRow id="usage-records" label={t('usage')}>
           <Link href="/usage-records" className={actionLink}>
             {t('aboutUsage')}
           </Link>
-        </section>
+        </SettingRow>
       </Group>
     </ClientMessages>
   );
@@ -116,10 +115,10 @@ function Group({ id, title, children }: { id: string; title: string; children: R
       aria-labelledby={id}
       className="mt-10 border-border border-t pt-8 first-of-type:mt-0 first-of-type:border-t-0 first-of-type:pt-0"
     >
-      <h2 id={id} className="mt-0">
+      <h2 id={id} className="mt-0 mb-5">
         {title}
       </h2>
-      {children}
+      <div className="grid grid-cols-1 gap-5">{children}</div>
     </section>
   );
 }

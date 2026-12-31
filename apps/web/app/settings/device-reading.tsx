@@ -4,10 +4,12 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import { TrashIcon } from '../../components/ui/icons';
+import { Switch } from '../../components/ui/switch';
 import { clearFeedCheck } from '../../lib/feed-check';
 import { clearReads, isReadingOff, setReadingOff } from '../../lib/reading-marks';
 import { readingStorage } from '../../lib/reading-storage';
 import { actions, hint } from '../styles';
+import { SettingRow } from './setting-row';
 
 /**
  * 設定の、この端末の記録（lib/reading-marks.ts の読み位置。フィードの確認位置の
@@ -42,26 +44,19 @@ export function DeviceReading({ userId }: { userId: string }) {
   };
 
   return (
-    <section aria-labelledby="reading-records" className="grid gap-3">
-      <h3 id="reading-records" className="mb-0">
-        {t('title')}
-      </h3>
-      {/* 何を残すかの詳しい説明は、開いたときだけ出す */}
-      <details className={hint}>
-        <summary>{t('about')}</summary>
-        <p className="mt-2 mb-0">{t('aboutText')}</p>
-      </details>
-      {off !== null && (
-        <label className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            checked={off}
-            onChange={(event) => changeOff(event.currentTarget.checked)}
+    <SettingRow id="reading-records" label={t('title')} help={t('guide')}>
+      <div className="flex min-h-6.5 items-center justify-between gap-4">
+        <span id="reading-records-on">{t('on')}</span>
+        {/* 記録しているかは端末にしかないので、分かるまでは出さない */}
+        {off !== null && (
+          <Switch
+            checked={!off}
+            onCheckedChange={(on) => changeOff(!on)}
+            aria-labelledby="reading-records-on"
           />
-          {t('off')}
-        </label>
-      )}
-      <div className={actions}>
+        )}
+      </div>
+      <div className={`${actions} mt-3`}>
         <Button size="small" onClick={forgetReads} disabled={off !== false}>
           <TrashIcon />
           {t('clearReads')}
@@ -71,9 +66,9 @@ export function DeviceReading({ userId }: { userId: string }) {
           {t('clearFeed')}
         </Button>
       </div>
-      <p role="status" className={`m-0 ${hint}`}>
+      <p role="status" className={`${hint} mt-1.5 mb-0 empty:hidden`}>
         {message}
       </p>
-    </section>
+    </SettingRow>
   );
 }

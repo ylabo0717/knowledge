@@ -79,9 +79,7 @@ test('同名のトークンを管理番号で照合し、失効をキャンセ�
   await expect(list.getByRole('listitem')).toHaveCount(2);
 });
 
-test('言語を変えても書きかけのプロフィールが残り、表示名と自己紹介を別々に保存できる', async ({
-  page: reader,
-}) => {
+test('言語を変えても書きかけのプロフィールが残り、まとめて保存できる', async ({ page: reader }) => {
   await reader.goto('/login');
   const enterCode = await requestCode(reader, `${unique('profile')}@example.com`);
   await enterCode();
@@ -110,14 +108,14 @@ test('言語を変えても書きかけのプロフィールが残り、表示�
   await reader.getByRole('radio', { name: 'English' }).click();
   await expect(reader.getByText('Saved your language for the website and emails')).toBeVisible();
   for (const [key, value] of Object.entries(fields)) await expect(field(key)).toHaveValue(value);
-  await reader.getByRole('button', { name: 'Save display name' }).click();
-  await expect(reader.getByText('Display name saved')).toBeVisible();
-  await expect(reader.getByText('Your introduction has unsaved changes.')).toBeVisible();
-  await expect(reader.getByText('6 interests.', { exact: false })).toContainText('Only the first');
+  await expect(reader.getByText('Your profile has unsaved changes.')).toBeVisible();
+  await expect(
+    reader.getByText('Only the first occurrence of each interest counts.'),
+  ).toBeVisible();
   await reader.getByRole('button', { name: 'Remove Art' }).click();
   await expect(field('interests')).toHaveValue('Quality, Support, Travel, Safety, Food');
-  await reader.getByRole('button', { name: 'Save introduction' }).click();
-  await expect(reader.getByText('Introduction saved')).toBeVisible();
+  await reader.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(reader.getByText('Profile saved')).toBeVisible();
   await reader.reload();
   await expect(field('displayName')).toHaveValue(fields.displayName);
   await expect(field('affiliation')).toHaveValue(fields.affiliation);
