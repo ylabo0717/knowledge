@@ -169,25 +169,49 @@ export class PostgresApiTokenRepository implements ApiTokenRepository {
     await this.db.update(apiTokens).set({ lastUsedAt: at }).where(eq(apiTokens.id, tokenId));
   }
 
-  async createUploadSecret(tokenId: string, expiresAt: Date): Promise<string> {
-    const secret = newSecret();
-    await this.db
-      .insert(uploadSecrets)
-      .values({ secretHash: hashSecret(secret), tokenId, expiresAt });
-    return secret;
+  createUploadSecret(tokenId: string, expiresAt: Date): Promise<string> {
+    return this.createUrlSecret({ tokenId, expiresAt, downloadPath: null });
   }
 
   async findByUploadSecret(secret: string, now: Date): Promise<ApiToken | null> {
-    const [upload] = await this.db
-      .select({ tokenId: uploadSecrets.tokenId })
+    const found = await this.findUrlSecret(secret, now);
+    return found?.path === null ? this.findOne(eq(apiTokens.id, found.tokenId)) : null;
+  }
+
+  createDownloadSecret(tokenId: string, path: string, expiresAt: Date): Promise<string> {
+    return this.createUrlSecret({ tokenId, expiresAt, downloadPath: path });
+  }
+
+  async findByDownloadSecret(
+    secret: string,
+    now: Date,
+  ): Promise<{ token: ApiToken; path: string } | null> {
+    const { tokenId, path } = (await this.findUrlSecret(secret, now)) ?? {};
+    if (tokenId === undefined || typeof path !== 'string') return null;
+    const token = await this.findOne(eq(apiTokens.id, tokenId));
+    return token && { token, path };
+  }
+
+  private async createUrlSecret(
+    row: Pick<typeof uploadSecrets.$inferSelect, 'tokenId' | 'expiresAt' | 'downloadPath'>,
+  ): Promise<string> {
+    const secret = newSecret();
+    await this.db.insert(uploadSecrets).values({ secretHash: hashSecret(secret), ...row });
+    return secret;
+  }
+
+  /** path は、アップロード用なら null */
+  private async findUrlSecret(secret: string, now: Date) {
+    const [found] = await this.db
+      .select({ tokenId: uploadSecrets.tokenId, path: uploadSecrets.downloadPath })
       .from(uploadSecrets)
       .where(
         and(eq(uploadSecrets.secretHash, hashSecret(secret)), gt(uploadSecrets.expiresAt, now)),
       );
-    return upload === undefined ? null : this.findOne(eq(apiTokens.id, upload.tokenId));
+    return found;
   }
 
-  async deleteExpiredUploadSecrets(now: Date): Promise<number> {
+  async deleteExpiredUrlSecrets(now: Date): Promise<number> {
     const deleted = await this.db
       .delete(uploadSecrets)
       .where(lte(uploadSecrets.expiresAt, now))

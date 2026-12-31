@@ -24,8 +24,11 @@ const summaryOf = (row: TokenRow): ApiTokenSummary => ({
 
 /** メモリーに持つ API トークン。持ち主は users から読む */
 export class MemoryApiTokenRepository implements ApiTokenRepository {
-  /** アップロード用の秘密の値 → 発行に使ったトークンの ID と期限 */
-  private readonly uploads = new Map<string, { tokenId: string; expiresAt: Date }>();
+  /** 一時 URL の秘密の値 → 発行に使ったトークンの ID・期限・読めるパス（アップロード用なら null） */
+  private readonly urls = new Map<
+    string,
+    { tokenId: string; expiresAt: Date; path: string | null }
+  >();
 
   private readonly rows: MemoryUserRepository['tokens'];
 
@@ -154,19 +157,35 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
 
   async createUploadSecret(tokenId: string, expiresAt: Date): Promise<string> {
     const secret = newSecret();
-    this.uploads.set(secret, { tokenId, expiresAt });
+    this.urls.set(secret, { tokenId, expiresAt, path: null });
     return secret;
   }
 
   async findByUploadSecret(secret: string, now: Date): Promise<ApiToken | null> {
-    const upload = this.uploads.get(secret);
-    if (upload === undefined || upload.expiresAt <= now) return null;
-    return this.toToken(this.byId(upload.tokenId));
+    const url = this.urls.get(secret);
+    if (url === undefined || url.expiresAt <= now || url.path !== null) return null;
+    return this.toToken(this.byId(url.tokenId));
   }
 
-  async deleteExpiredUploadSecrets(now: Date): Promise<number> {
-    const expired = [...this.uploads].filter(([, { expiresAt }]) => expiresAt <= now);
-    for (const [secret] of expired) this.uploads.delete(secret);
+  async createDownloadSecret(tokenId: string, path: string, expiresAt: Date): Promise<string> {
+    const secret = newSecret();
+    this.urls.set(secret, { tokenId, expiresAt, path });
+    return secret;
+  }
+
+  async findByDownloadSecret(
+    secret: string,
+    now: Date,
+  ): Promise<{ token: ApiToken; path: string } | null> {
+    const url = this.urls.get(secret);
+    if (url === undefined || url.expiresAt <= now || url.path === null) return null;
+    const token = await this.toToken(this.byId(url.tokenId));
+    return token && { token, path: url.path };
+  }
+
+  async deleteExpiredUrlSecrets(now: Date): Promise<number> {
+    const expired = [...this.urls].filter(([, { expiresAt }]) => expiresAt <= now);
+    for (const [secret] of expired) this.urls.delete(secret);
     return expired.length;
   }
 

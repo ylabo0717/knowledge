@@ -157,8 +157,8 @@ function setup() {
     });
   };
   /** 「まず読んでほしいノート」を選ぶ */
-  const pick = (handle: string, noteIds: string[]) =>
-    fromScreen(handle, 'PUT', '/me/picked-notes', { noteIds });
+  const pick = (handle: string, noteIds: string[], baseNoteIds: string[] = []) =>
+    fromScreen(handle, 'PUT', '/me/picked-notes', { noteIds, baseNoteIds });
   /** 人としてコメントする */
   const commentAs = (handle: string, noteId: string) =>
     fromScreen(handle, 'POST', `/notes/${noteId}/comments`, { body: 'コメント' });
@@ -310,6 +310,27 @@ describe('GET /users/{handle}', () => {
 });
 
 describe('PUT /me/picked-notes', () => {
+  it('別画面からの追加を残し、古い並びで入れ替えない', async () => {
+    const s = setup(),
+      owner = s.token('alice'),
+      reader = s.token('bob');
+    const a = await s.published(owner, { title: 'A' });
+    const b = await s.published(owner, { title: 'B' });
+    const c = await s.published(owner, { title: 'C' });
+    expect((await s.pick('alice', [a])).status).toBe(200);
+    expect((await s.pick('alice', [a, b], [a])).status).toBe(200);
+    const added = await s.pick('alice', [a, c], [a]);
+    expect(added.status).toBe(200);
+    expect(await added.json()).toMatchObject({ pickedNotes: [{ id: a }, { id: b }, { id: c }] });
+    expect((await s.pick('alice', [c, a], [a, b])).status).toBe(409);
+    expect((await s.fromScreen('alice', 'PUT', '/me/picked-notes', { noteIds: [] })).status).toBe(
+      400,
+    );
+    expect(await s.pickedOf('alice', reader)).toEqual([a, b, c]);
+    expect((await s.pick('alice', [c, a], [a, b, c])).status).toBe(200);
+    expect(await s.pickedOf('alice', reader)).toEqual([c, a]);
+  });
+
   it('選んだ順に返し、人のページにも同じ順で出る。選び直すと置き換わる', async () => {
     const s = setup();
     const [alice, bob] = [s.token('alice'), s.token('bob')];
@@ -319,7 +340,7 @@ describe('PUT /me/picked-notes', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ pickedNotes: [{ id: b, likeCount: 0 }, { id: a }] });
     expect(await s.pickedOf('alice', bob)).toEqual([b, a]);
-    await s.pick('alice', []);
+    await s.pick('alice', [], [b, a]);
     expect(await s.pickedOf('alice', bob)).toEqual([]);
   });
 
@@ -353,7 +374,7 @@ describe('PUT /me/picked-notes', () => {
     const draft = (await (await s.request('/notes', alice, {})).json()) as { id: string };
     expect((await s.pick('alice', [own])).status).toBe(200);
     for (const id of [theirs, draft.id, crypto.randomUUID()]) {
-      expect((await s.pick('alice', [own, id])).status).toBe(404);
+      expect((await s.pick('alice', [own, id], [own])).status).toBe(404);
     }
     expect(await s.pickedOf('alice', alice)).toEqual([own]);
   });
@@ -373,7 +394,7 @@ describe('PUT /me/picked-notes', () => {
     const res = await s.app.request('/api/v1/me/picked-notes', {
       method: 'PUT',
       headers: { authorization, 'content-type': 'application/json' },
-      body: JSON.stringify({ noteIds: [] }),
+      body: JSON.stringify({ baseNoteIds: [], noteIds: [] }),
     });
     expect(res.status).toBe(403);
   });

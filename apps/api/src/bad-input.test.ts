@@ -420,7 +420,8 @@ function mismatch({ responses }: Operation, { status, headers, text }: Answer): 
   if (!headers.has('cache-control')) return 'Cache-Control がない';
   if (documented.content === undefined) return text === '' ? null : '文書にない本文がある';
   const type = headers.get('content-type')?.split(';')[0] ?? '';
-  const schema = documented.content[type]?.schema;
+  // 種類を決めないファイルは */* で示す
+  const schema = (documented.content[type] ?? documented.content['*/*'])?.schema;
   if (schema === undefined) return `文書にない Content-Type: ${type}`;
   if (!type.endsWith('json')) return null;
   const parser = parsers.get(schema) ?? z.fromJSONSchema(schema);
@@ -625,6 +626,9 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
   const token = { authorization: `Bearer ${issued.secret}` };
   await call(token, 'POST /notes', { title: 'AI のノート', markdown: '本文' });
   const upload = await call<{ url: string }>(token, 'POST /attachments/upload-urls');
+  const download = await call<{ url: string }>(token, 'POST /download-urls', {
+    path: `/api/v1/notes/${mine.id}.md`,
+  });
 
   await deliverEvents({ ...deps, semantic: deps.semanticIndex, clock, ids: uuidV7Ids });
   await embedPendingNotes({ ...deps, semantic: deps.semanticIndex, embedder });
@@ -756,10 +760,13 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     'DELETE /books/{id}': { id: books[2]?.id, 'if-match': '"1"' },
     'GET /books': { author: 'alice' },
     'GET /manual/{slug}': { slug: 'getting-started' },
+    'PUT /me/picked-notes': { baseNoteIds: [] },
     'PATCH /comments/{id}': { id: comment.id },
     'DELETE /comments/{id}': { id: comment.id, 'if-match': '"0"' },
     'PUT /comments/{id}/like': { id: comment.id },
     'DELETE /comments/{id}/like': { id: comment.id },
+    'POST /download-urls': { path: '/files/f-1/a.png' },
+    'GET /downloads/{secret}': { secret: download.url.split('/').at(-1) },
     'GET /attachments/{id}': { id: attachment.id },
     'GET /attachments/{id}/text': { id: attachment.id },
     'POST /admin/notes/{id}/read': { id: theirs.id },

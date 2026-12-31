@@ -1,6 +1,7 @@
 'use client';
 
 import { PICKED_NOTES_MAX } from '@knowledge/contract';
+import { isDefinedError, safe } from '@orpc/client';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
@@ -57,7 +58,12 @@ export function PickNoteButton({
         onChange(true);
         return;
       }
-      const others = pickedNotes.map((note) => note.id).filter((noteId) => noteId !== id);
+      const baseNoteIds = pickedNotes.map((note) => note.id);
+      if (replace === null && baseNoteIds.includes(id) !== picked) {
+        onChange(!picked);
+        return;
+      }
+      const others = baseNoteIds.filter((noteId) => noteId !== id);
       if (
         replace !== null &&
         (pickedNotes.length !== choices.length ||
@@ -77,7 +83,14 @@ export function PickNoteButton({
           : picked
             ? others
             : [...others, id];
-      const saved = await browserApi.me.pickNotes({ noteIds });
+      const result = await safe(browserApi.me.pickNotes({ noteIds, baseNoteIds }));
+      if (isDefinedError(result.error) && result.error.code === 'CONFLICT') {
+        cancel();
+        setError(t('changed'));
+        return;
+      }
+      if (result.error !== null) throw result.error;
+      const saved = result.data;
       cancel();
       // 選んだ状態は、押したときではなく API が返した並びから出す
       onChange(saved.pickedNotes.some((note) => note.id === id));

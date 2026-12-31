@@ -179,7 +179,7 @@ services:
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
       OIDC_TRUST_EMAIL: ${OIDC_TRUST_EMAIL:-false}
-      # SSO の戻り先と、アップロード用の一時 URL の起点
+      # SSO の戻り先と、ファイルを送受信する一時 URL の起点
       WEB_ORIGIN: https://${SITE_ADDRESS:?}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
       LOGIN_REQUIRE_APPROVAL: ${LOGIN_REQUIRE_APPROVAL:-}

@@ -1,6 +1,7 @@
 import { WEBHOOK_TIMEOUT_MS } from '@knowledge/adapters';
 import {
   contract,
+  downloadFromUrl,
   noteMarkdown,
   notesZip,
   type OperationAuth,
@@ -22,6 +23,7 @@ const openApiGenerator = new OpenAPIGenerator({
 /** 仕様書に載せる操作。Markdown と ZIP を返すルートは手続きではないが、同じ URL の下で外部に出しているので足す */
 export const documented = {
   ...contract,
+  downloadFromUrl,
   notes: { ...contract.notes, getMarkdown: noteMarkdown, exportZip: notesZip },
   me: { ...contract.me, exportZip: ownNotesZip },
 };

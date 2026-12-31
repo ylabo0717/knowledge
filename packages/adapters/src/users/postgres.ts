@@ -562,6 +562,7 @@ export class PostgresUserRepository implements UserRepository {
       .where(
         and(
           eq(users.id, id),
+          changes.basePickedNoteIds && eq(users.pickedNoteIds, changes.basePickedNoteIds),
           changes.baseDisplayName === undefined
             ? undefined
             : or(

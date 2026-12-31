@@ -1,12 +1,19 @@
 // @vitest-environment jsdom
 
+import { ORPCError } from '@orpc/client';
 import { act, type ComponentProps, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({}) }));
-const api = vi.hoisted(() => ({ picked: [] as string[], sent: [] as string[][], lost: false }));
+const api = vi.hoisted(() => ({
+  picked: [] as string[],
+  sent: [] as string[][],
+  conflict: false,
+  bases: [] as string[][],
+  lost: false,
+}));
 vi.mock('../../../lib/api', () => ({
   browserApi: {
     users: {
@@ -15,7 +22,9 @@ vi.mock('../../../lib/api', () => ({
       }),
     },
     me: {
-      pickNotes: async ({ noteIds }: { noteIds: string[] }) => {
+      pickNotes: async ({ noteIds, baseNoteIds }: { noteIds: string[]; baseNoteIds: string[] }) => {
+        api.bases.push(baseNoteIds);
+        if (api.conflict) throw new ORPCError('CONFLICT', { defined: true, status: 409 });
         if (api.lost) throw new TypeError('Failed to fetch');
         api.sent.push(noteIds);
         api.picked = noteIds;
@@ -54,7 +63,7 @@ const show = (initial: boolean) =>
 beforeEach(() => {
   settled.mockReset();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(api, { picked: [], sent: [], lost: false });
+  Object.assign(api, { picked: [], sent: [], lost: false, conflict: false, bases: [] });
   root = createRoot(document.body);
 });
 afterEach(async () => {
@@ -84,6 +93,37 @@ it.each([false, true])(
   },
 );
 
+it('ほかの画面で追加済みなら、もう一度送って並べ替えない', async () => {
+  await show(false);
+  api.picked = ['n-1', 'n-2'];
+  await press();
+  expect(api.sent).toEqual([]);
+  expect(button()?.getAttribute('aria-pressed')).toBe('true');
+});
+
+it('ほかの画面で外してあれば、もう一度送らずに外れたことを表示する', async () => {
+  await show(true);
+  api.picked = [];
+  await press();
+  expect(api.sent).toEqual([]);
+  expect(button()?.getAttribute('aria-pressed')).toBe('false');
+});
+
+it('読み直したあとに並びが変われば、確認した順に送っても変更済みにしない', async () => {
+  await show(false);
+  api.picked = ['n-3', 'n-2'];
+  api.conflict = true;
+  await press();
+  expect(api.bases).toEqual([['n-3', 'n-2']]);
+  expect(button()?.getAttribute('aria-pressed')).toBe('false');
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('別の画面');
+  api.conflict = false;
+  api.picked = ['n-2'];
+  await press();
+  expect(api.bases[1]).toEqual(['n-2']);
+  expect(button()?.getAttribute('aria-pressed')).toBe('true');
+});
+
 it('3件を照合して取り消すか、選んだ1件だけを入れ替える', async () => {
   await show(false);
   api.picked = ['n-2', 'n-3', 'n-4'];
@@ -111,6 +151,7 @@ it.each([
   '届かなければ、押した操作（picked: $picked）ができなかったことを伝える',
   async ({ picked, message }) => {
     api.lost = true;
+    if (picked) api.picked = ['n-1'];
     await show(picked);
     await press();
     expect(document.querySelector('[role=alert]')?.textContent).toContain(message);

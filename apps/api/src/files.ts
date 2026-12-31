@@ -13,8 +13,7 @@ import {
   type Viewer,
 } from '@knowledge/core';
 import { type Context, Hono } from 'hono';
-import { getCookie } from 'hono/cookie';
-import { authenticateRequest, SESSION_COOKIE } from './authenticate.js';
+import { routeViewer } from './authenticate.js';
 import type { AppDeps } from './context.js';
 import { cachedTag, REVALIDATE } from './etag.js';
 import { htmlFrameResponse } from './html-frame.js';
@@ -43,10 +42,7 @@ function contentDisposition(filename: string, contentType: string): string {
 
 /** ログインのセッションか Bearer トークン（notes:read）で認証した人。認証できないか、スコープがなければ null */
 async function fileReader(deps: AppDeps, c: Context): Promise<Viewer | null> {
-  const viewer = await authenticateRequest(deps, {
-    authorization: c.req.header('authorization'),
-    session: getCookie(c, SESSION_COOKIE),
-  });
+  const viewer = await routeViewer(deps, c);
   const mayRead =
     viewer !== null && (viewer.kind === 'session' || hasScope(viewer.scopes, 'notes:read'));
   return mayRead ? viewer : null;

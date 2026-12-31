@@ -274,6 +274,11 @@ export class MemoryUserRepository implements UserRepository {
     const row = this.rows.get(id);
     if (row === undefined) return null;
     if (
+      changes.basePickedNoteIds &&
+      !isDeepStrictEqual(changes.basePickedNoteIds, row.pickedNoteIds)
+    )
+      return null;
+    if (
       changes.baseDisplayName !== undefined &&
       changes.baseDisplayName !== row.displayName &&
       changes.displayName !== row.displayName
