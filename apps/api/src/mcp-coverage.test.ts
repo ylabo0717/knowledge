@@ -15,25 +15,30 @@ import { documented } from './openapi.js';
  * ログインのセッションだけの操作は #232、管理者だけの操作は #233 でまとめて扱うので、並べない
  */
 type Coverage =
+  /** 1 つの操作を、使い方ごとにいくつかのツールに分けたもの */
+  | ToolCoverage[]
   /** 作るまでの間だけ。担当の issue */
   | { todo: `#${number}` }
   /** MCP に載せない。理由 */
   | { excluded: string }
-  | {
-      tool: string;
-      /** ツールの引数の例。ツールのどの引数も、どれかの例で送る。操作に届くことを確かめる */
-      calls: Record<string, unknown>[];
-      /** 名前を変えて送る操作の入力。操作での名前 → ツールの引数の名前 */
-      renamed?: Record<string, string>;
-      /** ツールで送れない入力と、返さない出力。担当の issue か理由 */
-      lacks?: Record<string, string>;
-    };
+  | ToolCoverage;
+
+interface ToolCoverage {
+  tool: string;
+  /** ツールの引数の例。ツールのどの引数も、どれかの例で送る。操作に届くことを確かめる */
+  calls: Record<string, unknown>[];
+  /** 名前を変えて送る操作の入力。操作での名前 → ツールの引数の名前 */
+  renamed?: Record<string, string>;
+  /** ツールで送れない入力と、返さない出力。担当の issue か理由 */
+  lacks?: Record<string, string>;
+}
 
 const id = '01936f0e-0000-7000-8000-000000000001';
 const page = { cursor: 'cursor-1', limit: 7 };
 const range = { from: '2026-11-02', to: '2026-11-30' };
 const SAME_AS_TOOL =
   'create_attachment_upload_url で受け取った URL へ、AI が手元のファイルを直に送る。中身を MCP で送ると、AI の文脈をファイルで埋める';
+const QUOTE_HTML = '画面が、引用した文を版の本文で探すのに使う';
 
 const coverage: Record<string, Coverage> = {
   health: { excluded: '監視が使う。MCP につながれば、動いていると分かる' },
@@ -61,14 +66,14 @@ const coverage: Record<string, Coverage> = {
   },
   'notes.getMarkdown': { todo: '#231' },
   'notes.getDraft': { tool: 'get_draft', calls: [{ id }] },
-  'notes.insights': { todo: '#228' },
+  'notes.insights': { tool: 'get_note_insights', calls: [{ id }] },
   'notes.backlinks': { tool: 'get_backlinks', calls: [{ id }] },
   'notes.connections': {
     tool: 'get_note_connections',
     calls: [{ id, revision: 3, heading: '手順', limit: 7 }],
   },
-  'notes.titleCandidates': { todo: '#228' },
-  'notes.linkPreviews': { todo: '#228' },
+  'notes.titleCandidates': { tool: 'find_notes_by_title', calls: [{ titles: ['手順'] }] },
+  'notes.linkPreviews': { tool: 'get_note_previews', calls: [{ ids: [id] }] },
   'notes.like': { todo: '#230' },
   'notes.unlike': { todo: '#230' },
   'notes.bookmark': { todo: '#230' },
@@ -134,10 +139,22 @@ const coverage: Record<string, Coverage> = {
   'notes.trash': { todo: '#229' },
   'notes.restore': { todo: '#229' },
   'notes.listTrash': { todo: '#229' },
-  'revisions.list': { todo: '#226' },
-  'revisions.get': { todo: '#226' },
+  'revisions.list': { tool: 'list_revisions', calls: [{ id }] },
+  'revisions.get': [
+    {
+      tool: 'get_revision',
+      calls: [{ id, number: 7 }],
+      lacks: { diff: 'get_revision_diff で読む', render: QUOTE_HTML, html: QUOTE_HTML },
+    },
+    {
+      tool: 'get_revision_diff',
+      calls: [{ id, from: 4, to: 7 }],
+      renamed: { number: 'to', diff: 'from' },
+      lacks: { markdown: 'get_revision で読む', render: QUOTE_HTML, html: QUOTE_HTML },
+    },
+  ],
   'revisions.restore': { todo: '#229' },
-  'comments.list': { todo: '#226' },
+  'comments.list': { tool: 'list_comments', calls: [{ id, ...page }] },
   'comments.create': { todo: '#230' },
   'comments.update': { todo: '#230' },
   'comments.delete': { todo: '#230' },
@@ -179,10 +196,13 @@ const coverage: Record<string, Coverage> = {
       },
     ],
   },
-  changes: { todo: '#228' },
-  feed: { todo: '#228' },
-  'notifications.list': { todo: '#228' },
-  'notifications.count': { todo: '#228' },
+  changes: { tool: 'list_changes', calls: [page] },
+  feed: { tool: 'list_feed', calls: [{ ...page, muted: 'hide', aiGenerated: 'hide' }] },
+  'notifications.list': {
+    tool: 'list_notifications',
+    calls: [{ ...page, unread: 'true', comments: 'true' }],
+  },
+  'notifications.count': { tool: 'count_notifications', calls: [{}] },
   'notifications.seen': { todo: '#230' },
   'notifications.read': { todo: '#230' },
   'manual.list': { tool: 'list_manual', calls: [{ q: 'MCP', match: 'literal', locale: 'en' }] },
@@ -209,25 +229,41 @@ const coverage: Record<string, Coverage> = {
   'auth.login': { todo: '#232' },
   'auth.loginWithLink': { todo: '#232' },
   'auth.logout': { todo: '#232' },
-  'users.list': { todo: '#228' },
-  'users.get': { todo: '#228' },
-  'users.commonGround': { todo: '#228' },
+  'users.list': { tool: 'list_users', calls: [{ q: 'ali', limit: 7 }] },
+  'users.get': { tool: 'get_user', calls: [{ handle: 'alice' }] },
+  'users.commonGround': { tool: 'get_common_ground', calls: [{ handle: 'alice' }] },
   'users.follow': { todo: '#230' },
   'users.unfollow': { todo: '#230' },
   'users.mute': { todo: '#230' },
   'users.unmute': { todo: '#230' },
-  'authors.list': { todo: '#228' },
-  'me.get': { todo: '#228' },
-  'me.insights': { todo: '#228' },
-  'me.yearReview': { todo: '#228' },
-  'me.bookmarks': { todo: '#228' },
-  'me.bookmarked': { todo: '#228' },
-  'me.follows.list': { todo: '#228' },
-  'me.follows.notes': { todo: '#228' },
-  'me.drafts': { todo: '#228' },
-  'me.notes.list': { todo: '#228' },
-  'me.notes.counts': { todo: '#228' },
-  'me.tasks': { todo: '#228' },
+  'authors.list': { tool: 'list_authors', calls: [{ q: 'ali', match: 'exact', limit: 7 }] },
+  'me.get': { tool: 'get_me', calls: [{}] },
+  'me.insights': { tool: 'get_my_insights', calls: [{}] },
+  'me.yearReview': { tool: 'get_year_review', calls: [{ year: 2026 }] },
+  'me.bookmarks': { tool: 'list_bookmarks', calls: [{ ...page, sort: 'updated' }] },
+  'me.bookmarked': { tool: 'check_bookmarks', calls: [{ noteIds: [id] }] },
+  'me.follows.list': { tool: 'list_follows', calls: [{}] },
+  'me.follows.notes': { tool: 'list_followed_notes', calls: [{ ...page, aiGenerated: 'hide' }] },
+  'me.drafts': {
+    tool: 'list_drafts',
+    calls: [{ ...page, q: '手順', match: 'partial', state: 'unpublished' }],
+  },
+  'me.notes.list': {
+    tool: 'list_my_notes',
+    calls: [
+      {
+        ...page,
+        q: '手順',
+        match: 'partial',
+        state: 'changed',
+        tag: '障害',
+        title: '題',
+        dailyDate: '2026-12-01',
+      },
+    ],
+  },
+  'me.notes.counts': { tool: 'count_my_notes', calls: [{}] },
+  'me.tasks': { tool: 'list_open_tasks', calls: [{ ...page, tag: '障害' }] },
 };
 
 type FieldSchema = {
@@ -282,7 +318,10 @@ traverseContractProcedures({ path: [], router: documented }, ({ contract: proced
 });
 
 const tools = Object.entries(coverage).flatMap(([operation, entry]) =>
-  'tool' in entry ? [{ operation, ...entry }] : [],
+  (Array.isArray(entry) ? entry : 'tool' in entry ? [entry] : []).map((tool) => ({
+    operation,
+    ...tool,
+  })),
 );
 
 /** 手続きを呼ばれた操作と入力の記録に替えた router で MCP の入口を作る。手続きは必ず CALLED のエラーで終わる */
@@ -394,8 +433,10 @@ describe('API と MCP の対応表', () => {
       const returned = fieldsOf(listed?.outputSchema as FieldSchema);
       expect(
         [
-          ...input.filter((field) => !sent.includes(renamed[field] ?? field)),
-          ...output.filter((field) => !returned.includes(field)),
+          ...new Set([
+            ...input.filter((field) => !sent.includes(renamed[field] ?? field)),
+            ...output.filter((field) => !returned.includes(field)),
+          ]),
         ].toSorted(),
       ).toEqual(Object.keys(lacks).toSorted());
     },
