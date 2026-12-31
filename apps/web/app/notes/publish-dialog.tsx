@@ -1167,12 +1167,14 @@ function Changes({ base, draft, target }: { base: Base; draft: Draft; target: Pu
   const changes = publishChanges(base.publication.content, draft);
   const revision = target.publishedRevision ?? 0;
   const { added, removed } = changes.attachments;
+  const same = changes.none && added.length === 0 && removed.length === 0;
+  // 関係だけを変えたときは、このあとの関係の欄だけで伝わる
+  if (same && target.relationsChanged) return null;
   return (
     <>
       <p className={`m-0 ${sectionName}`}>{t('compared', { revision, ...closed })}</p>
-      {changes.none && added.length === 0 && removed.length === 0 ? (
-        // 関係だけを変えたときは、続けて関係の欄に出す
-        !target.relationsChanged && <p className="m-0">{t('same', closed)}</p>
+      {same ? (
+        <p className="m-0">{t('same', closed)}</p>
       ) : (
         <dl className="m-0 grid gap-2">
           {changes.title && (

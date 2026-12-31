@@ -264,7 +264,7 @@ oracleProperty({
       list.map(({ relation: { id }, sourceFound, target }) => ({
         id,
         sourceFound,
-        targetFound: target && target.found,
+        targetFound: target?.found ?? null,
       }));
     try {
       const viewer = viewers[input.who];

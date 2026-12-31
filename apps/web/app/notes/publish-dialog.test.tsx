@@ -874,6 +874,8 @@ it('関係だけを変えたノートは、確認に関係を出し、読めて�
     '「直前のコミットを取り消す」の例外：共有ブランチに push 済みのとき',
     '閲覧できなくなったノートの補足根拠の文を確認できないため、公開しても読者には表示されません',
   ]);
+  // 中身のない「バージョン 1 との違い」の見出しも、「変更はありません」も出さない
+  expect(dialog()?.textContent).not.toContain('との違い');
   expect(dialog()?.textContent).not.toContain('確定する変更はありません');
   await press('非公開のまま確定');
   expect(fired.at(-1)).toMatchObject({
