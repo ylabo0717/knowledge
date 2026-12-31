@@ -454,8 +454,14 @@ function createServer(
     },
     () => api.attachments.createUploadUrl(),
   );
-  tool(contract.notes.getDraft, 'get_draft', { suffix: UNTRUSTED }, (args) =>
-    api.notes.getDraft(args),
+  tool(
+    contract.notes.getDraft,
+    'get_draft',
+    { suffix: `。長い下書きの一部だけを読むなら get_draft_section を使う${UNTRUSTED}` },
+    (args) => api.notes.getDraft(args),
+  );
+  tool(contract.notes.getDraftSections, 'get_draft_section', { suffix: UNTRUSTED }, (args) =>
+    api.notes.getDraftSections(args),
   );
   tool(
     contract.notes.create,
@@ -472,7 +478,7 @@ function createServer(
     contract.notes.update,
     'update_note',
     {
-      suffix: `。送らなかった項目は変えない${READ_GUIDE_FIRST}${UNTRUSTED}`,
+      suffix: `。送らなかった項目は変えない。本文の一部だけを直すなら、全文を送らずに edit_draft を使う${READ_GUIDE_FIRST}${UNTRUSTED}`,
       inputSchema: versioned.extend({
         ...updateBodyShape,
         emoji: updateBodyShape.emoji.describe(EMOJI_DESCRIPTION),
@@ -482,6 +488,17 @@ function createServer(
     },
     ({ id, version, ...body }) =>
       api.notes.update({ params: { id }, headers: { 'if-match': String(version) }, body }),
+  );
+  tool(
+    contract.notes.editDraft,
+    'edit_draft',
+    {
+      suffix: `。公開はしない${READ_GUIDE_FIRST}${UNTRUSTED}`,
+      inputSchema: versioned.extend(input(contract.notes.editDraft).shape.body.shape),
+      annotations: { destructiveHint: true },
+    },
+    ({ id, version, ...body }) =>
+      api.notes.editDraft({ params: { id }, headers: { 'if-match': String(version) }, body }),
   );
   tool(
     contract.notes.publish,

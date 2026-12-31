@@ -15,8 +15,11 @@ import {
   type ContentScan,
   changeVisibility,
   createNote,
+  type DraftEdit,
+  editDraft,
   findSuccessor,
   getDraft,
+  getDraftSections,
   getNote,
   getPublicNote,
   type LikeState,
@@ -298,6 +301,15 @@ export function decodeCursor(cursor: string): NoteCursor {
   return { updatedAt: new Date(updatedAt), id };
 }
 
+/** start から end までの文字を含む行と、その番号 */
+function linesOf(markdown: string, { start, end }: { start: number; end: number }) {
+  const from = start === 0 ? 0 : markdown.lastIndexOf('\n', start - 1) + 1;
+  const lineEnd = markdown.indexOf('\n', end);
+  const lines = markdown.slice(from, lineEnd < 0 ? undefined : lineEnd);
+  const startLine = markdown.slice(0, from).split('\n').length;
+  return { startLine, endLine: startLine + lines.split('\n').length - 1, markdown: lines };
+}
+
 /** ノートの手続き */
 export function notesRouter(deps: AppDeps) {
   const draftOutput = (viewer: Viewer, draft: NoteDraft) => scanDraftOutput(deps, viewer, draft);
@@ -361,6 +373,24 @@ export function notesRouter(deps: AppDeps) {
         const draft = await getDraft(deps, context.viewer, input.id);
         if (draft === null) throw errors.NOT_FOUND();
         return draftOutput(context.viewer, draft);
+      }),
+    getDraftSections: os.notes.getDraftSections
+      .use(signedIn(deps))
+      .use(requireScope)
+      .handler(async ({ context, input, errors }) => {
+        const result = await getDraftSections(deps, context.viewer, input.id, input.heading);
+        switch (result.kind) {
+          case 'found': {
+            const { id, title, version } = result.draft;
+            return { id, title, version, headings: result.headings, markdown: result.section };
+          }
+          case 'not_found':
+            throw errors.NOT_FOUND();
+          case 'heading_not_found':
+            throw errors.HEADING_NOT_FOUND();
+          case 'too_complex':
+            throw errors.HEADINGS_UNAVAILABLE();
+        }
       }),
     backlinks: os.notes.backlinks
       .use(signedIn(deps))
@@ -584,6 +614,47 @@ export function notesRouter(deps: AppDeps) {
             throw errors.NOTE_BEING_EDITED({
               data: { current: await draftOutput(context.viewer, result.current) },
             });
+        }
+      }),
+    editDraft: os.notes.editDraft
+      .use(signedIn(deps))
+      .use(requireScope)
+      .handler(async ({ context, input, errors }) => {
+        const expectedVersion = input.headers['if-match'];
+        if (expectedVersion === undefined) throw errors.PRECONDITION_REQUIRED();
+        const result = await editDraft(
+          deps,
+          context.viewer,
+          input.params.id,
+          expectedVersion,
+          // どちらかがあることは契約で確かめる
+          input.body as DraftEdit,
+        );
+        switch (result.kind) {
+          case 'updated': {
+            const { markdown, ...draft } = await draftOutput(context.viewer, result.draft);
+            return { ...draft, changed: linesOf(markdown, result.changed) };
+          }
+          case 'not_found':
+            throw errors.NOT_FOUND();
+          case 'forbidden':
+            throw errors.FORBIDDEN();
+          case 'conflict':
+            throw errors.CONFLICT({
+              data: { current: await draftOutput(context.viewer, result.current) },
+            });
+          case 'being_edited':
+            throw errors.NOTE_BEING_EDITED({
+              data: { current: await draftOutput(context.viewer, result.current) },
+            });
+          case 'heading_not_found':
+            throw errors.HEADING_NOT_FOUND();
+          case 'too_complex':
+            throw errors.HEADINGS_UNAVAILABLE();
+          case 'text_not_found':
+            throw errors.TEXT_NOT_FOUND();
+          case 'text_not_unique':
+            throw errors.TEXT_NOT_UNIQUE();
         }
       }),
     publish: os.notes.publish

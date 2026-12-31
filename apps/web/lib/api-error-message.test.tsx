@@ -111,12 +111,15 @@ describe('API のエラーの説明', () => {
     }
     expect(missing.sort()).toEqual([
       // どれも、AI やスクリプトの要求だけに起きるか、画面が文を出さずに扱う
+      'HEADINGS_UNAVAILABLE',
       'HEADING_NOT_FOUND',
       'NOT_READY',
       'PRECONDITION_REQUIRED',
       'REVISION_CHANGED',
       'SECRETS_FOUND',
       'SECRETS_REFUSED',
+      'TEXT_NOT_FOUND',
+      'TEXT_NOT_UNIQUE',
       'UPLOAD_URL_NOT_FOUND',
     ]);
   });

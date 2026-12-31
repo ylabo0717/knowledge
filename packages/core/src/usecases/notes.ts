@@ -1,4 +1,10 @@
 import { writersOf } from '../domain/attachment.js';
+import {
+  type DraftEdit,
+  type DraftEditRefusal,
+  type EditedBody,
+  editBody,
+} from '../domain/draft-edit.js';
 import type { DomainEvent } from '../domain/event.js';
 import {
   type AuthorCount,
@@ -16,9 +22,11 @@ import {
   type LinkPreview,
   type Note,
   type NoteDraft,
+  type NoteHeading,
   type NoteOwner,
   type NoteStatus,
   type NoteSummary,
+  noteSection,
   OPEN_TASKS_MAX,
   type OpenTask,
   openingOf,
@@ -87,6 +95,7 @@ import type {
   UserRepository,
 } from '../ports/index.js';
 import { type ContentScan, isClean, scanContent, scanSharedRevisions } from './content-secrets.js';
+import { NOTHING_TO_LINK } from './manual.js';
 import { findPeople } from './people.js';
 import { withSharedNames } from './tag-names.js';
 
@@ -510,12 +519,25 @@ export async function updateNote(
   expectedVersion: number,
   changes: NoteChanges,
 ): Promise<UpdateNoteResult> {
+  return writeDraft(deps, viewer, id, expectedVersion, () => changes);
+}
+
+/** 下書きを書く。書く内容は、書いてよいことと版が合うことを確かめた本文から changesTo が決める。null なら何も書かず、いまの下書きを返す */
+async function writeDraft(
+  deps: Pick<NoteDeps, 'notes' | 'ids' | 'clock'>,
+  viewer: Viewer,
+  id: string,
+  expectedVersion: number,
+  changesTo: (body: string) => NoteChanges | null,
+): Promise<UpdateNoteResult> {
   const at = deps.clock.now();
 
   const decided = await deps.notes.update(id, (current): NoteUpdateDecision => {
     const refusal = denyWrite(current, viewer);
     if (refusal !== null || current === null) return refusal ?? { kind: 'not_found' };
     if (current.version !== expectedVersion) return { kind: 'conflict' };
+    const changes = changesTo(current.body);
+    if (changes === null) return { kind: 'unchanged' };
 
     const body = changes.body ?? current.body;
     const written = {
@@ -559,10 +581,82 @@ export async function updateNote(
   const { decision } = decided;
   if (decision.kind === 'not_found' || decision.kind === 'forbidden') return decision;
   const draft = decidedDraft(id, decided.draft);
-  // decide は unchanged を返さない
-  return decision.kind === 'conflict' || decision.kind === 'being_edited'
-    ? { kind: decision.kind, current: draft }
-    : { kind: 'updated', draft };
+  if (decision.kind === 'conflict' || decision.kind === 'being_edited') {
+    return { kind: decision.kind, current: draft };
+  }
+  return { kind: 'updated', draft };
+}
+
+export type DraftSectionsResult =
+  | { kind: 'found'; draft: NoteDraft; headings: NoteHeading[]; section: string | null }
+  | { kind: 'not_found' }
+  | { kind: 'heading_not_found' }
+  /** 本文を変換しきれず、見出しを取り出せない（MarkdownRenderer.render が null） */
+  | { kind: 'too_complex' };
+
+/**
+ * 下書きの見出しと、heading があればその節（GET /notes/{id}/draft/section）。見出しは保存していないので、読むたびに下書きから取り出す。
+ * 公開中の版の見出しは、下書きとずれていることがあるので使わない。
+ * リンクは見出しの位置とアンカーに関わらないので解決しない
+ */
+export async function getDraftSections(
+  deps: Pick<NoteDeps, 'notes' | 'markdown'>,
+  viewer: Viewer,
+  id: string,
+  heading: string | undefined,
+): Promise<DraftSectionsResult> {
+  const draft = await getDraft(deps, viewer, id);
+  if (draft === null) return { kind: 'not_found' };
+  const headings = await headingsOf(deps, draft.body);
+  if (headings === null) return { kind: 'too_complex' };
+  if (heading === undefined) return { kind: 'found', draft, headings, section: null };
+  const section = noteSection({ body: draft.body, headings }, heading);
+  if (section === null) return { kind: 'heading_not_found' };
+  return { kind: 'found', draft, headings, section };
+}
+
+const headingsOf = async (
+  { markdown }: Pick<NoteDeps, 'markdown'>,
+  body: string,
+): Promise<NoteHeading[] | null> =>
+  (await markdown.render(body, NOTHING_TO_LINK))?.headings ?? null;
+
+export type EditDraftResult =
+  | { kind: 'updated'; draft: NoteDraft; changed: EditedBody['changed'] }
+  | Exclude<UpdateNoteResult, { kind: 'updated' }>
+  | { kind: DraftEditRefusal }
+  | { kind: 'too_complex' };
+
+/**
+ * 下書きの一部だけを書き換える（PATCH /notes/{id}/draft/section）。版とセッションの扱い、断り方は updateNote と同じ。
+ * 見出しの取り出しは、行をロックする前に済ませる（変換に長くかかることがある）。ロックした行のバージョン番号が同じなら、本文も見出しも同じ
+ */
+export async function editDraft(
+  deps: Pick<NoteDeps, 'notes' | 'ids' | 'clock' | 'markdown'>,
+  viewer: Viewer,
+  id: string,
+  expectedVersion: number,
+  edit: DraftEdit,
+): Promise<EditDraftResult> {
+  let headings: NoteHeading[] = [];
+  if (edit.heading !== undefined) {
+    const seen = await getDraft(deps, viewer, id);
+    // 書けないか版が違えば、見出しを使う前に updateNote と同じ理由で断る
+    if (seen?.version === expectedVersion) {
+      const found = await headingsOf(deps, seen.body);
+      if (found === null) return { kind: 'too_complex' };
+      headings = found;
+    }
+  }
+  let edited: EditedBody | DraftEditRefusal | undefined;
+  const result = await writeDraft(deps, viewer, id, expectedVersion, (body) => {
+    edited = editBody(body, headings, edit);
+    return typeof edited === 'string' ? null : { body: edited.body };
+  });
+  if (result.kind !== 'updated') return result;
+  if (edited === undefined) throw new Error(`ノート ${id} の書き換えを決めずに書きました`);
+  if (typeof edited === 'string') return { kind: edited };
+  return { kind: 'updated', draft: result.draft, changed: edited.changed };
 }
 
 /**

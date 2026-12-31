@@ -2854,7 +2854,22 @@ const errors = {
   COMMENTS_CLOSED: { status: 403, message: 'このノートではコメントを受け付けていません。' },
   HEADING_NOT_FOUND: {
     status: 404,
-    message: '指定した見出しは公開中のノートにありません。headings の anchor を指定してください。',
+    message: '指定した見出しはありません。headings の anchor を指定してください。',
+  },
+  HEADINGS_UNAVAILABLE: {
+    status: 422,
+    message:
+      '本文が長すぎるか複雑すぎるため、見出しを取り出せませんでした。heading を付けず、oldText で書き換える場所を指定してください。',
+  },
+  TEXT_NOT_FOUND: {
+    status: 422,
+    message:
+      'oldText と一致する文がありません。空白や改行も含めて、下書きの Markdown のとおりに指定してください。',
+  },
+  TEXT_NOT_UNIQUE: {
+    status: 422,
+    message:
+      'oldText と一致する文が 2 か所以上あります。前後の文も含めるか、heading で節を絞ってください。',
   },
   REVISION_CHANGED: {
     status: 409,
@@ -3642,6 +3657,31 @@ export const contract = {
       .input(z.object({ id: z.string() }))
       .output(noteDraft),
 
+    getDraftSections: reader
+      .route({
+        method: 'GET',
+        path: '/notes/{id}/draft/section',
+        summary: '下書きの見出しと節の取得（持ち主と共同編集者だけ）',
+        description:
+          '下書きの見出しの一覧（headings）を返す。heading に headings の anchor を付けると、その見出しから次の同じかより浅い見出しの前までの節の Markdown も返す（深い見出しは節に含める）。長い下書きの一部だけを読むためのもので、全文は GET /notes/{id}/draft で読む。見出しは読むたびに下書きから取り出すので、公開中の版の見出しとは違うことがある。同じ題の見出しは、アンカーで区別する。読める人と 404 になる場合は GET /notes/{id}/draft と同じ',
+        tags: ['notes'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        NOT_FOUND: errors.NOT_FOUND,
+        HEADING_NOT_FOUND: errors.HEADING_NOT_FOUND,
+        HEADINGS_UNAVAILABLE: errors.HEADINGS_UNAVAILABLE,
+      })
+      .input(z.object({ id: z.string(), heading: z.string().optional() }))
+      .output(
+        noteDraft.pick({ id: true, title: true, version: true }).extend({
+          headings: z.array(noteHeading),
+          /** heading の節の Markdown。heading を付けなければ null */
+          markdown: z.string().nullable(),
+        }),
+      ),
+
     insights: reader
       .route({
         method: 'GET',
@@ -4075,6 +4115,54 @@ export const contract = {
         }),
       )
       .output(noteDraft),
+
+    editDraft: drafter
+      .route({
+        method: 'PATCH',
+        path: '/notes/{id}/draft/section',
+        inputStructure: 'detailed',
+        summary: '下書きの一部の書き換え',
+        description:
+          '下書きの本文のうち、指定したところだけを newText に書き換え、ほかの行・題・タグ・公開範囲・公開中の版は変えない。oldText を付けると、それと完全に一致する 1 か所だけを替える（heading を付ければその節の中から、なければ本文全体から探す。1 か所に決まらなければ 422 TEXT_NOT_FOUND か TEXT_NOT_UNIQUE）。oldText を省くと、heading の節（見出しの行から、次の同じかより浅い見出しの前まで。深い見出しも含む）をまるごと替えるので、newText に見出しの行も書く。newText が空なら、そのところを消す。どちらかは要る。heading は GET /notes/{id}/draft/section の headings の anchor。書ける人・If-Match・編集中の人の扱いと、断ったときに何も書かないことは PATCH /notes/{id} と同じ。応答は本文の代わりに、書き換えたところを含む行（changed）を返す',
+        tags: ['notes'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        NOT_FOUND: errors.NOT_FOUND,
+        CONFLICT: errors.CONFLICT,
+        NOTE_BEING_EDITED: errors.NOTE_BEING_EDITED,
+        PRECONDITION_REQUIRED: errors.PRECONDITION_REQUIRED,
+        HEADING_NOT_FOUND: errors.HEADING_NOT_FOUND,
+        HEADINGS_UNAVAILABLE: errors.HEADINGS_UNAVAILABLE,
+        TEXT_NOT_FOUND: errors.TEXT_NOT_FOUND,
+        TEXT_NOT_UNIQUE: errors.TEXT_NOT_UNIQUE,
+      })
+      .input(
+        z.object({
+          params: z.object({ id: z.string() }),
+          headers: z.object({ 'if-match': versionTag.optional() }),
+          body: z
+            .object({
+              heading: z.string().optional(),
+              oldText: markdownInput.pipe(z.string().min(1)).optional(),
+              newText: markdownInput,
+            })
+            .refine((b) => b.heading !== undefined || b.oldText !== undefined, {
+              message: 'heading か oldText のどちらかを指定してください',
+            }),
+        }),
+      )
+      .output(
+        noteDraft.omit({ markdown: true }).extend({
+          /** 書き換えたところを含む、書き換えたあとの行。行の番号は 1 から */
+          changed: z.object({
+            startLine: z.number().int(),
+            endLine: z.number().int(),
+            markdown: z.string(),
+          }),
+        }),
+      ),
 
     publish: writer
       .route({

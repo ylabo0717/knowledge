@@ -66,6 +66,12 @@ const coverage: Record<string, Coverage> = {
   },
   'notes.getMarkdown': { todo: '#231' },
   'notes.getDraft': { tool: 'get_draft', calls: [{ id }] },
+  'notes.getDraftSections': { tool: 'get_draft_section', calls: [{ id, heading: '手順' }] },
+  'notes.editDraft': {
+    tool: 'edit_draft',
+    calls: [{ id, version: 4, heading: '手順', oldText: '一', newText: '二' }],
+    renamed: { 'if-match': 'version' },
+  },
   'notes.insights': { tool: 'get_note_insights', calls: [{ id }] },
   'notes.backlinks': { tool: 'get_backlinks', calls: [{ id }] },
   'notes.connections': {
