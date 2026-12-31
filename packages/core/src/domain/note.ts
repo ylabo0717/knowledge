@@ -636,10 +636,13 @@ function expandTabs(line: string): string {
   return expanded;
 }
 
-/** 文字数（コードポイントの数）で max までに切り、切ったら「…」を付ける */
+/**
+ * 文字数（コードポイントの数）で max までに切り、切ったら「…」を付ける。
+ * 切らないときも新しい文字列にする。text は本文から切り出したもので、そのまま返すと、受け取った側が持つ間、本文がメモリーに残る（V8）
+ */
 function cutTo(text: string, max: number): string {
   const chars = [...text];
-  return chars.length > max ? `${chars.slice(0, max).join('')}…` : text;
+  return chars.length > max ? `${chars.slice(0, max).join('')}…` : chars.join('');
 }
 
 /** 本文の先頭の範囲の、コードと HTML のブロックの外にあって文字か数字を含む行を、記法の記号を除き空白をつめて、上から順に返す */

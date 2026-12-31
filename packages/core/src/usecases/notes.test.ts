@@ -3784,21 +3784,23 @@ describe('公開範囲とゴミ箱', () => {
   });
 
   describe('listTrash', () => {
+    const trashedNote = (id: string, title: string): TrashedNote => ({
+      id,
+      title,
+      visibility: 'public',
+      readers: [],
+      coEditors: [],
+      publishedRevision: null,
+      trashGeneration: 1,
+      deletedAt: at,
+      purgeAfter: new Date('2026-12-26T10:00:00+09:00'),
+    });
+
     it('リポジトリに持ち主として viewer のユーザー ID を渡し、そのゴミ箱のノートを返す。管理者でも自分のものだけ', async () => {
       for (const viewer of [human, agent, admin]) {
         const { deps, trashed, trashedBodies, trashQueries } = setup();
         trashedBodies.set('n-1', '本文');
-        trashed.push({
-          trashGeneration: 1,
-          visibility: 'public',
-          readers: [],
-          coEditors: [],
-          publishedRevision: null,
-          id: 'n-1',
-          title: '題',
-          deletedAt: at,
-          purgeAfter: new Date('2026-12-26T10:00:00+09:00'),
-        });
+        trashed.push(trashedNote('n-1', '題'));
         expect(await listTrash(deps, viewer)).toEqual([
           {
             note: trashed[0],
@@ -3812,21 +3814,10 @@ describe('公開範囲とゴミ箱', () => {
 
     it('題のないノートには、下書きの一覧と同じ仮見出しを付ける。秘密情報のおそれがあれば付けない', async () => {
       const { deps, trashed, trashedBodies } = setup();
-      const purgeAfter = new Date('2026-12-26T10:00:00+09:00');
       for (const [i, body] of ['# 今日のメモ\n続き', '', '接続のメモ\nSECRET=abcd'].entries()) {
         const id = `n-${i}`;
         trashedBodies.set(id, body);
-        trashed.push({
-          trashGeneration: 1,
-          visibility: 'public',
-          readers: [],
-          coEditors: [],
-          publishedRevision: null,
-          id,
-          title: ' ',
-          deletedAt: at,
-          purgeAfter,
-        });
+        trashed.push(trashedNote(id, ' '));
       }
       const items = await listTrash(deps, human);
       expect(items.map((item) => item.opening)).toEqual(['続き', null, null]);
@@ -3839,17 +3830,7 @@ describe('公開範囲とゴミ箱', () => {
         const { deps, trashed, trashedBodies, bodyReads } = setup();
         for (let i = 0; i < count; i++) {
           if (i > 0) trashedBodies.set(`n-${i}`, `本文 ${i}`);
-          trashed.push({
-            trashGeneration: 1,
-            visibility: 'public',
-            readers: [],
-            coEditors: [],
-            publishedRevision: null,
-            id: `n-${i}`,
-            title: '題',
-            deletedAt: at,
-            purgeAfter: at,
-          });
+          trashed.push(trashedNote(`n-${i}`, '題'));
         }
         const items = await listTrash(deps, human);
         expect(items.map((item) => [item.note.id, item.opening])).toEqual(

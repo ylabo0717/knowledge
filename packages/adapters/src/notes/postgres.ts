@@ -966,8 +966,8 @@ export class PostgresNoteRepository implements NoteRepository {
     let total = 0;
     for (;;) {
       const purged = await this.purge(lte(notes.purgeAfter, now), eventsFor);
-      if (purged === 0) return total;
       total += purged;
+      if (purged < PURGE_BATCH) return total;
     }
   }
 
