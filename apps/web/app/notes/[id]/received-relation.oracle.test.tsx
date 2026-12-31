@@ -1,12 +1,21 @@
 // @vitest-environment jsdom
 import { differs, type Observation, oracleProperty, pass } from '@tanstack/oracles';
-import { act } from 'react';
+import { act, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
 
 const notes = vi.hoisted(() => ({ hideRelation: vi.fn(), showRelation: vi.fn() }));
 vi.mock('../../../lib/api', () => ({ browserApi: { notes } }));
+// 説明は、重ねるかフォーカスを移して待つと出る。待たずに読めるよう、いつも出す
+vi.mock('../../../components/ui/tooltip', () => ({
+  Tooltip: ({ tip, trigger }: { tip: string | null; trigger: ReactElement }) => (
+    <>
+      {trigger}
+      <i>{tip}</i>
+    </>
+  ),
+}));
 
 import { ReceivedRelation } from './received-relation';
 
@@ -19,8 +28,18 @@ interface Seen {
   /** 本文の見出しの下の行が見えるか */
   line: boolean;
   button: string;
+  /** 押す前に読める説明が、だれから見えなくなるかを伝えるか */
+  guided: boolean;
+  /** 代わりに操作するエージェントが、人に確かめる文 */
+  confirm: string;
   removed: boolean;
   failed: boolean;
+}
+
+interface Given {
+  moves: readonly Move[];
+  /** 本文の見出しの下に行が出ているか。補足と、4 件目からの関係には行がない */
+  line: boolean;
 }
 
 function sequences(length: number): Move[][] {
@@ -43,7 +62,7 @@ function sequences(length: number): Move[][] {
   });
 }
 
-function expected(moves: readonly Move[]): Seen[] {
+function expected({ moves, line }: Given): Seen[] {
   let hidden = false;
   let waiting = false;
   let failed = false;
@@ -60,21 +79,24 @@ function expected(moves: readonly Move[]): Seen[] {
     }
     return {
       sent: [...sent],
-      line: !hidden,
+      line: line && !hidden,
       button: hidden ? '元に戻す' : 'このノートから外す',
+      guided: !hidden,
+      confirm: hidden ? '表示します' : '表示しないようにします',
       removed: hidden,
       failed,
     };
   });
 }
 
-async function run(moves: readonly Move[]): Promise<Seen[]> {
+async function run({ moves, line: listed }: Given): Promise<Seen[]> {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   // 引用符のある ID でも、ほかの行を隠さない
   const relationId = 'r"1';
-  document.body.innerHTML =
-    '<ul class="section-relations"><li data-relation="r&quot;1"></li><li data-relation="r2"></li></ul>';
-  const [line, other] = [...document.querySelectorAll<HTMLElement>('li')];
+  document.body.innerHTML = `<ul class="section-relations"><li data-relation="r2"></li>${
+    listed ? '<li data-relation="r&quot;1"></li>' : ''
+  }</ul>`;
+  const [other, line] = [...document.querySelectorAll<HTMLElement>('li')];
   const host = document.body.appendChild(document.createElement('div'));
   const root = createRoot(host);
   const sent: Seen['sent'] = [];
@@ -113,6 +135,12 @@ async function run(moves: readonly Move[]): Promise<Seen[]> {
         sent: [...sent],
         line: line?.hidden === false,
         button: host.querySelector('button')?.textContent ?? '',
+        guided: host.querySelector('i')?.textContent?.includes('すべての人') === true,
+        confirm:
+          host
+            .querySelector('button')
+            ?.getAttribute('data-agent-confirm')
+            ?.match(/表示し.*$/)?.[0] ?? '',
         removed: host.querySelector('[role=status]')?.textContent === 'このノートから外しました。',
         failed: host.querySelector('[role=alert]') !== null,
       });
@@ -126,7 +154,7 @@ async function run(moves: readonly Move[]): Promise<Seen[]> {
 }
 
 /** 応答が届かないまま押し続ける */
-const PRESSED = Array.from({ length: 6 }, () => '押す').join(' → ');
+const PRESSED = `行あり: ${Array.from({ length: 6 }, () => '押す').join(' → ')}`;
 
 oracleProperty({
   id: 'received-relation',
@@ -137,10 +165,10 @@ oracleProperty({
     authority: 'Issue #247、CLAUDE.md の書き込みの原則の 2、received-relation.tsx の注釈',
     limits: '手は 6 つまで。だれが外せるかは API の検査で確かめる。',
   },
-  histories: sequences(6),
-  label: (moves) => moves.join(' → '),
-  driver: async (moves, observe) =>
-    observe('画面', await run(moves).catch((error: unknown) => `例外: ${error}`)),
+  histories: [true, false].flatMap((line) => sequences(6).map((moves) => ({ moves, line }))),
+  label: ({ moves, line }) => `${line ? '行あり' : '行なし'}: ${moves.join(' → ')}`,
+  driver: async (given, observe) =>
+    observe('画面', await run(given).catch((error: unknown) => `例外: ${error}`)),
   model: expected,
   check: (_, trace, answer) =>
     differs('画面', '確定した状態だけを見せる', trace[0]?.value, answer) ?? pass,
