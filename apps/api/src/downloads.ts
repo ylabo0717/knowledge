@@ -12,7 +12,7 @@ import { API_PREFIX, type AppDeps, os } from './context.js';
 import { DOWNLOAD_URL_PREFIX, shareFairly } from './fair-queue.js';
 import { filesRoute } from './files.js';
 import { noteMarkdownRoute } from './note-markdown.js';
-import { ownZipResponse } from './notes-zip.js';
+import { ownZipResponse, publicZipResponse } from './notes-zip.js';
 import { problemResponse, toProblem } from './problem.js';
 
 export function createDownloadUrlRouter(deps: AppDeps) {
@@ -30,14 +30,20 @@ export function createDownloadUrlRouter(deps: AppDeps) {
 }
 
 /**
- * 本人が画面で許した書き出し（me.exportZip の依頼）を返すルート。依頼したトークンが一時 URL で受け取るときにだけ通る。
+ * 本人が画面で許した書き出し（me.exportZip と notes.exportZip の依頼）を返すルート。依頼したトークンが一時 URL で受け取るときにだけ通る。
  * トークンにはできない操作なので、許した本人として作る。中身は受け取るときのもので、選んだノートのバージョンは書き出しが照合する
  */
 function approvedExportsRoute(deps: AppDeps) {
   return new Hono<{ Bindings: { viewer: TokenViewer } }>().get('/:id/file', async (c) => {
     const approved = await findApprovedRequest(deps, c.env.viewer, c.req.param('id'));
-    if (approved?.request.operation !== 'me.exportZip') return c.notFound();
-    return ownZipResponse(deps, approved.owner, ownExportInput.parse(approved.request.input));
+    switch (approved?.request.operation) {
+      case 'me.exportZip':
+        return ownZipResponse(deps, approved.owner, ownExportInput.parse(approved.request.input));
+      case 'notes.exportZip':
+        return publicZipResponse(deps, approved.owner);
+      default:
+        return c.notFound();
+    }
   });
 }
 

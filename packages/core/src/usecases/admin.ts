@@ -296,6 +296,21 @@ export type AdminNoteResult =
   { kind: 'found'; note: Note } | { kind: 'forbidden' } | { kind: 'not_found' };
 
 /**
+ * readNoteAsAdmin で読む前に、どのノートかを確かめるためのもの。読めなければ null。
+ * 中身は返さず、監査ログに残すノート（ほかの人の非公開ノートなど）では題も null にする。題だけでも、記録なしには見せない
+ */
+export async function peekNoteAsAdmin(
+  deps: { notes: Pick<NoteRepository, 'findById'> },
+  viewer: Viewer,
+  id: string,
+): Promise<(Pick<Note, 'number' | 'owner' | 'revision'> & { title: string | null }) | null> {
+  const note = isAdmin(viewer) ? await deps.notes.findById(id) : null;
+  if (note === null || !canRead(accessOf(note), viewer)) return null;
+  const { number, owner, revision, title } = note;
+  return { number, owner, revision, title: isAdminOverride(accessOf(note), viewer) ? null : title };
+}
+
+/**
  * 管理者としてノートを読む（POST /admin/notes/{id}/read）。返すのは公開中の版で、ほかの人の非公開ノートと、自分が指定されていないノートも読める。
  * そのどちらかを読んだときは、内容を返す前に監査ログに残す（残せなければ返さない）。
  * ゴミ箱のノートとまだ公開していないノートは、管理者にも見つからないときと同じ

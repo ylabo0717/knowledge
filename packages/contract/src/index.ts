@@ -3521,6 +3521,17 @@ export const tooManyWaiting = {
  * 足すときは、対象の見せ方（apps/api の operation-requests.ts）と画面の文言も決める
  */
 export const requestableOperation = z.enum([
+  'admin.auditLogs',
+  'admin.notes.get',
+  'admin.users.approve',
+  'admin.users.disable',
+  'admin.users.enable',
+  'admin.users.list',
+  'admin.users.reject',
+  'admin.users.revokeAccess',
+  'admin.users.transferNotes',
+  'admin.users.transferPreview',
+  'admin.users.update',
   'announcement',
   'auth.logout',
   'me.avatar.delete',
@@ -3535,6 +3546,7 @@ export const requestableOperation = z.enum([
   'me.update',
   'notes.addReader',
   'notes.changeVisibility',
+  'notes.exportZip',
   'notes.publish',
   'notes.purge',
   'notes.takeOver',
@@ -3608,6 +3620,13 @@ export const operationRequestTarget = z.object({
     'newAvatar',
     'reader',
     'removedCoEditor',
+    'user',
+    /** value は active・disabled・pending */
+    'userState',
+    'newOwner',
+    'transferredNote',
+    'transferredBook',
+    'noteOwner',
   ]),
   /** null は、対象がない */
   value: z.string().nullable(),
@@ -5312,7 +5331,7 @@ export const contract = {
         path: '/requestable-operations',
         summary: '本人に依頼できる操作',
         description:
-          'トークンではできず、本人に依頼（POST /operation-requests）して画面で実行してもらえる操作を返す。operation を付けると、その 1 つだけを、入力の形（inputSchema。JSON Schema）と説明（description）を添えて返す。付けなければどちらも null。writes が true の操作の依頼には notes:write が要る。recentLogin が true なら、本人が最近ログインしていなければ、実行の前にログインし直してもらう',
+          'トークンではできず、本人に依頼（POST /operation-requests）して画面で実行してもらえる操作を返す。operation を付けると、その 1 つだけを、入力の形（inputSchema。JSON Schema）と説明（description）を添えて返す。付けなければどちらも null。writes が true の操作の依頼には notes:write が要る。recentLogin が true なら、本人が最近ログインしていなければ、実行の前にログインし直してもらう。adminOnly が true の操作を依頼できるのは、管理者のトークンだけ',
         tags: ['operation-requests'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -5325,6 +5344,7 @@ export const contract = {
               summary: z.string(),
               writes: z.boolean(),
               recentLogin: z.boolean(),
+              adminOnly: z.boolean(),
               description: z.string().nullable(),
               inputSchema: z.record(z.string(), z.unknown()).nullable(),
             }),
@@ -5338,7 +5358,7 @@ export const contract = {
         path: '/operation-requests',
         successStatus: 201,
         summary: '本人への操作の依頼',
-        description: `トークンではできない操作を、本人に依頼する。まだ何も実行しない。url を本人に開いてもらうと、対象と内容を確かめて、本人のログインで実行できる。結果は GET /operation-requests/{id} で読む。operation と input は GET /requestable-operations で調べる。input は操作の入力のとおりに確かめ、形の違うもの、知らない項目、${OPERATION_REQUEST_INPUT_MAX_KIB} KiB を超えるものは 400、If-Match の要る操作で headers.if-match がなければ 428。書き込みの依頼には notes:write が要る（なければ 403）。me.tokens.create で頼めるのは、依頼するトークンが持つ権限のうちのスコープだけ（ほかは 403）。実行できるのは expiresAt（依頼から ${OPERATION_REQUEST_MINUTES} 分か、トークンの期限の早い方）までで、トークンが失効しても実行できなくなる。同じトークンから同じ依頼を送り直すと、待っている依頼をそのまま返す。1 つのトークンの依頼が ${OPERATION_REQUESTS_PER_TOKEN} 件残っていれば（依頼は 2 時間ほどで消える）、新しい依頼は 429 TOO_MANY_OPERATION_REQUESTS。発行したトークンのような秘密の値は、本人の画面にだけ出し、応答には入れない。画面のログインのセッションからはできない`,
+        description: `トークンではできない操作を、本人に依頼する。まだ何も実行しない。url を本人に開いてもらうと、対象と内容を確かめて、本人のログインで実行できる。結果は GET /operation-requests/{id} で読む。operation と input は GET /requestable-operations で調べる。input は操作の入力のとおりに確かめ、形の違うもの、知らない項目、${OPERATION_REQUEST_INPUT_MAX_KIB} KiB を超えるものは 400、If-Match の要る操作で headers.if-match がなければ 428。書き込みの依頼には notes:write が要る（なければ 403）。管理者だけの操作（adminOnly）を、管理者でない人のトークンからは頼めない（403）。実行するときも、本人がまだ管理者かを確かめる。me.tokens.create で頼めるのは、依頼するトークンが持つ権限のうちのスコープだけ（ほかは 403）。実行できるのは expiresAt（依頼から ${OPERATION_REQUEST_MINUTES} 分か、トークンの期限の早い方）までで、トークンが失効しても実行できなくなる。同じトークンから同じ依頼を送り直すと、待っている依頼をそのまま返す。1 つのトークンの依頼が ${OPERATION_REQUESTS_PER_TOKEN} 件残っていれば（依頼は 2 時間ほどで消える）、新しい依頼は 429 TOO_MANY_OPERATION_REQUESTS。発行したトークンのような秘密の値は、本人の画面にだけ出し、応答には入れない。画面のログインのセッションからはできない`,
         tags: ['operation-requests'],
       })
       .errors({
@@ -5362,7 +5382,7 @@ export const contract = {
         path: '/operation-requests/{id}',
         summary: '依頼の状態と結果',
         description:
-          '自分あての依頼の状態を返す。pending は本人がまだ実行していない、running は実行中、succeeded は実行した（result に応答）、failed は実行したができなかった（error に理由）、cancelled は取り消した、expired は実行しないまま期限が切れたかトークンが失効した、unknown は実行したが結果が分からない。依頼したトークンが失効しても、同じ人のほかのトークンか画面から状態を読める。input・result・error は、依頼したトークンと画面にだけ返す。依頼は 2 時間ほどで消え、そのあとは 404 REQUEST_NOT_FOUND。ほかの人の依頼も 404',
+          '自分あての依頼の状態を返す。pending は本人がまだ実行していない、running は実行中、succeeded は実行した（result に応答）、failed は実行したができなかった（error に理由）、cancelled は取り消した、expired は実行しないまま期限が切れたかトークンが失効した、unknown は実行したが結果が分からない。依頼したトークンが失効しても、同じ人のほかのトークンか画面から状態を読める。input・result・error は、依頼したトークンと画面にだけ返す。管理者だけの操作の result と error は、管理者でなくなると null になる。依頼は 2 時間ほどで消え、そのあとは 404 REQUEST_NOT_FOUND。ほかの人の依頼も 404',
         tags: ['operation-requests'],
       })
       .errors({

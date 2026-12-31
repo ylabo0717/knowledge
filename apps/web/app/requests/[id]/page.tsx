@@ -41,20 +41,27 @@ async function Request({ params }: Props) {
     request.state === 'pending'
       ? await forPage(path, api.operationRequests.review({ id }))
       : { target: [], current: null, secrets: null, seen: null, error: null };
-  const [t, permission, editorMode, mails, visibility, noteWords] = await Promise.all([
-    getTranslations('OperationRequest'),
-    getTranslations('TokenPermission'),
-    getTranslations('EditorMode'),
-    getTranslations('MailSettings'),
-    getTranslations('Visibility'),
-    getNoteWords(),
-  ]);
+  const [t, permission, editorMode, mails, visibility, role, users, audit, noteWords] =
+    await Promise.all([
+      getTranslations('OperationRequest'),
+      getTranslations('TokenPermission'),
+      getTranslations('EditorMode'),
+      getTranslations('MailSettings'),
+      getTranslations('Visibility'),
+      getTranslations('UserRole'),
+      getTranslations('Admin'),
+      getTranslations('AuditLogs'),
+      getNoteWords(),
+    ]);
   const words = {
     t,
     permission,
     editorMode,
     mails,
     visibility,
+    role,
+    users,
+    audit,
     formatDateTime: noteWords.formatDateTime,
     displayTitle: noteWords.displayTitle,
   };

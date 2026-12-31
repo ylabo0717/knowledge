@@ -1,6 +1,14 @@
 import type { Locale } from 'next-intl';
 import type { Words } from '../i18n/words';
-import type { ApiToken, NotificationMails, OperationRequest, OperationRequestReview } from './api';
+import type { AdminUsersQuery } from './admin-users';
+import type {
+  AdminUser,
+  ApiToken,
+  AuditLog,
+  NotificationMails,
+  OperationRequest,
+  OperationRequestReview,
+} from './api';
 import type { PublishTarget } from './autosave';
 import { localeNames } from './locale';
 import { permissionLabel } from './token-display';
@@ -11,6 +19,9 @@ type Operation = OperationRequest['operation'];
 
 /** 取り消せないか、いまあるものを書き換える操作。ボタンを赤くする */
 const DANGEROUS: ReadonlySet<Operation> = new Set<Operation>([
+  'admin.users.disable',
+  'admin.users.reject',
+  'admin.users.revokeAccess',
   'me.avatar.delete',
   'me.tokens.revert',
   'me.tokens.revoke',
@@ -40,6 +51,15 @@ const HIDDEN_INPUT: ReadonlySet<string> = new Set([
   'baseIntroduction.bio',
   'baseIntroduction.interests',
   'me.exportZip:version',
+  'cursor',
+  'admin.users.transferNotes:to',
+  'admin.users.transferNotes:expected.count',
+  'admin.users.transferNotes:expected.changed',
+  'admin.users.transferNotes:expected.books',
+  'admin.users.transferNotes:expected.selection.noteNumbers',
+  'admin.users.transferNotes:expected.selection.bookIds',
+  'admin.users.transferNotes:expected.selection.totalNotes',
+  'admin.users.transferNotes:expected.selection.totalBooks',
   'publishedRevision',
   'expectedCommentVersion',
   'confirmSecrets',
@@ -53,12 +73,13 @@ const HIDDEN_INPUT: ReadonlySet<string> = new Set([
 ]);
 
 /** 隠した項目のうち、対象を見分けられるもの。終わったあとや対象を読めないときに、この名前で出す */
-const TARGETS: Readonly<Record<string, 'id' | 'reader'>> = {
+const TARGETS: Readonly<Record<string, 'id' | 'reader' | 'newOwner'>> = {
   id: 'id',
   'params.id': 'id',
   tokenId: 'id',
   attachmentId: 'id',
   'notes.addReader:handle': 'reader',
+  'admin.users.transferNotes:to': 'newOwner',
 };
 
 export interface RequestWords {
@@ -67,6 +88,9 @@ export interface RequestWords {
   editorMode: Words<'EditorMode'>;
   mails: Words<'MailSettings'>;
   visibility: Words<'Visibility'>;
+  role: Words<'UserRole'>;
+  users: Words<'Admin'>;
+  audit: Words<'AuditLogs'>;
   formatDateTime: (iso: string) => string;
   displayTitle: (title: string) => string;
 }
@@ -89,6 +113,23 @@ const FIELDS: Record<
     label: ({ t }) => t('input.mode'),
     value: (mode: 'all' | 'selected', { t }) => t(`exportMode.${mode}`),
   },
+  'admin.users.update:role': {
+    label: ({ users }) => users('role'),
+    value: (role: AdminUser['role'], words) => words.role(role),
+  },
+  'admin.users.list:q': { label: ({ t }) => t('input.search') },
+  'admin.users.list:filter': {
+    label: ({ users }) => users('filters'),
+    value: (filter: NonNullable<AdminUsersQuery['filter']>, { users }) => users(`filter.${filter}`),
+  },
+  'admin.auditLogs:handle': { label: ({ audit }) => audit('person') },
+  'admin.auditLogs:action': {
+    label: ({ audit }) => audit('kind'),
+    value: (kind: AuditLog['action'], { audit }) => audit(`kinds.${kind}`),
+  },
+  'admin.auditLogs:from': { label: ({ audit }) => audit('from') },
+  'admin.auditLogs:to': { label: ({ audit }) => audit('to') },
+  limit: { label: ({ t }) => t('input.limit') },
   visibility: visibility('visibility'),
   readers: { label: ({ t }) => t('input.readers') },
   'body.visibility': visibility('visibility'),
@@ -193,7 +234,12 @@ export function requestRows(
   const { t } = words;
   const rows: RequestRow[] = target.map(({ field, value, detail, image, page }) => ({
     label: t(`target.${field}`),
-    value: value === null ? t('none') : words.displayTitle(value),
+    value:
+      field === 'userState'
+        ? t(`userState.${value as 'active' | 'disabled' | 'pending'}`)
+        : value === null
+          ? t('none')
+          : words.displayTitle(value),
     detail,
     image,
     href: page,

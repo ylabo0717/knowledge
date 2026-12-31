@@ -2447,7 +2447,25 @@
         "takeOver": "Take over editing",
         "addReader": "Add a reader to a note",
         "changeVisibility": "Change who can read a note",
-        "publish": "Publish a note"
+        "publish": "Publish a note",
+        "exportZip": "Share a ZIP of everyone’s public notes"
+      },
+      "admin": {
+        "auditLogs": "Share the audit log",
+        "notes": {
+          "get": "Share a note as an admin"
+        },
+        "users": {
+          "approve": "Approve a user",
+          "disable": "Disable a user",
+          "enable": "Enable a user",
+          "list": "Share the user list",
+          "reject": "Reject a user",
+          "revokeAccess": "Revoke a user's access",
+          "transferNotes": "Transfer a user's notes and books",
+          "transferPreview": "Share the notes and books that can be transferred",
+          "update": "Change a user's role"
+        }
       }
     },
     "effect": {
@@ -2470,7 +2488,25 @@
         "takeOver": "The person editing now won't be able to keep writing. What they saved stays in the draft and in the version history.",
         "addReader": "The person you add will also be able to read the note's comments.",
         "changeVisibility": "Anyone who gains access will also be able to read the note's comments.",
-        "publish": "The draft will become visible to everyone the note is shared with."
+        "publish": "The draft will become visible to everyone the note is shared with.",
+        "exportZip": "The ZIP contains the published content of all public notes as Markdown. Notes shown only to specific people, private notes, drafts, and attachments aren't included. The requester can download it any number of times within 2 hours of the request."
+      },
+      "admin": {
+        "auditLogs": "Shares who did what, to whom, and when with the requester.",
+        "notes": {
+          "get": "Shares the published content with the requester. If the note isn't shared with you, the view is recorded in the audit log."
+        },
+        "users": {
+          "approve": "They'll be able to log in, and they'll be notified by email. This change is recorded in the audit log.",
+          "disable": "They immediately lose access, including through API tokens. Their published notes and comments stay. You can enable the account again later. This change is recorded in the audit log.",
+          "enable": "They'll be able to log in again, but they won't be notified. Any API tokens that haven't expired will work again too. This change is recorded in the audit log.",
+          "list": "Shares names, usernames, email addresses, roles, and last login times with the requester.",
+          "reject": "They won't be able to log in with this email address, and they won't be notified. You can enable the account later. This change is recorded in the audit log.",
+          "revokeAccess": "They'll be logged out on every device, and all API tokens they've created will stop working. Any SSO account they linked later will be unlinked. This can't be undone. They won't be notified. This change is recorded in the audit log.",
+          "transferNotes": "The new owner can edit the notes, change who can view them, and see drafts and revision history. No one is notified. You can't undo this all at once. This change is recorded in the audit log.",
+          "transferPreview": "Shares note numbers and titles, and book titles, with the requester. Titles of notes with limited access aren't shared.",
+          "update": "Admins can view other people's private notes and notes shown only to specific people, and change other people's roles. This change is recorded in the audit log."
+        }
       }
     },
     "action": {
@@ -2499,7 +2535,25 @@
         "takeOver": "Take over editing",
         "addReader": "Add",
         "changeVisibility": "Change",
-        "publish": "Publish"
+        "publish": "Publish",
+        "exportZip": "Share ZIP"
+      },
+      "admin": {
+        "auditLogs": "Share log",
+        "notes": {
+          "get": "Share note"
+        },
+        "users": {
+          "approve": "Approve",
+          "disable": "Disable",
+          "enable": "Enable",
+          "list": "Share list",
+          "reject": "Reject",
+          "revokeAccess": "Revoke access",
+          "transferNotes": "Transfer",
+          "transferPreview": "Share list",
+          "update": "Change"
+        }
       }
     },
     "input": {
@@ -2519,7 +2573,9 @@
       "readers": "Specific people",
       "newVisibility": "Visibility after the change",
       "newReaders": "Specific people after the change",
-      "clearOutdated": "Remove the “outdated” notice"
+      "clearOutdated": "Remove the “outdated” notice",
+      "search": "Search",
+      "limit": "Limit"
     },
     "target": {
       "id": "Target ID",
@@ -2534,7 +2590,13 @@
       "pickedNote": "Notes after the change",
       "newAvatar": "New picture",
       "reader": "Person to add",
-      "removedCoEditor": "Removed from co-editors"
+      "removedCoEditor": "Removed from co-editors",
+      "user": "User",
+      "newOwner": "New owner",
+      "transferredNote": "Notes to transfer",
+      "transferredBook": "Books to transfer",
+      "noteOwner": "Owner",
+      "userState": "Account status"
     },
     "current": "Currently {value}",
     "none": "None",
@@ -2562,6 +2624,11 @@
     "exportMode": {
       "all": "All notes",
       "selected": "Selected notes only"
+    },
+    "userState": {
+      "active": "Active",
+      "disabled": "Disabled",
+      "pending": "Awaiting approval"
     }
   },
   "RevokeToken": {
