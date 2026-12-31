@@ -2158,6 +2158,7 @@ const draftColumns = {
   version: notes.version,
   publishedRevision: publishedRevisions.number,
   hasUnpublishedChanges,
+  relationsChanged: sql<boolean>`${notes.relations} <> coalesce(${publishedRevisions.relations}, '[]')`,
   pinned: notes.pinned,
   acceptsComments: notes.acceptsComments,
   status: notes.status,

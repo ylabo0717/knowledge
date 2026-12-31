@@ -233,7 +233,11 @@ function Item({
         )}
       </div>
       {reasons.map((reason) => (
-        <div key={reason.label} className="grid min-w-0 gap-1">
+        <div
+          // 種類と条件が同じ関係が、違う節に付いていることがある
+          key={[reason.label, ...reason.evidence.map((e) => `${e.where} ${e.text}`)].join('\n')}
+          className="grid min-w-0 gap-1"
+        >
           <p className="m-0 wrap-anywhere text-meta">{reason.label}</p>
           {reason.evidence.map((evidence) => (
             <Evidence

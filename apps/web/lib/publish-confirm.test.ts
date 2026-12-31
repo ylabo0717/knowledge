@@ -40,6 +40,8 @@ const note = (over: Partial<NoteDraft> = {}): NoteDraft => ({
   coEditors: [],
   editing: null,
   hasUnpublishedChanges: true,
+  relationIds: [],
+  relationsChanged: false,
   lastEditedByType: 'human',
   acceptsComments: true,
   secrets: { findings: [], complete: true },
@@ -185,7 +187,7 @@ describe('ノートの状態ごとの操作名と確認の中身（publishPlan�
         { visibility: 'private', publishedRevision: 2, readers: [], coEditors: [] },
         'バージョン 1 を非公開のまま確定しました',
       ],
-    ] satisfies [PublishTarget, string][];
+    ] satisfies [Omit<PublishTarget, 'relationIds' | 'relationsChanged'>, string][];
     for (const [target, text] of cases) {
       const plan = publishPlan(target, wordsIn('Publish'));
       expect(plan.done(1)).toBe(text);
@@ -419,7 +421,7 @@ describe('公開中の版との差（publishChanges）', () => {
       none: false,
     });
     expect(publishChanges(marked, base).aiGenerated).toEqual({ published: true, draft: false });
-    expect(reviewReady('changes', base, marked)).toBe(true);
+    expect(reviewReady('changes', base, marked, false)).toBe(true);
   });
 
   it('公開中の版と同じなら、差はないとする', () => {
@@ -532,16 +534,20 @@ describe('確定できる確認の中身（reviewReady）', () => {
   };
 
   it('初めての公開は、比べる版がなくても確定できる', () => {
-    expect(reviewReady('settings', null, published)).toBe(true);
+    expect(reviewReady('settings', null, published, false)).toBe(true);
   });
 
   it('改訂は、公開中の版を読めていて、下書きと差があるときだけ確定できる', () => {
-    expect(reviewReady('changes', null, published)).toBe(false);
-    expect(reviewReady('changes', published, { ...published, markdown: '本文\n追記' })).toBe(true);
+    expect(reviewReady('changes', null, published, true)).toBe(false);
+    expect(reviewReady('changes', published, { ...published, markdown: '本文\n追記' }, false)).toBe(
+      true,
+    );
   });
 
   it('改訂で公開中の版と差がなければ、確定できない（新しい版はできない）', () => {
-    expect(reviewReady('changes', published, published)).toBe(false);
+    expect(reviewReady('changes', published, published, false)).toBe(false);
+    // ほかのノートとの関係だけを変えた
+    expect(reviewReady('changes', published, published, true)).toBe(true);
   });
 });
 

@@ -1079,6 +1079,14 @@ function publishedRevisionChanged(
   return publishedRevision !== (current.publishedRevision?.number ?? null);
 }
 
+/** 確かめた関係（下書きに付いた順の ID）が、ロックして読み直したノートと違うか。関係は直さず付け替えるので、ID が同じなら中身も同じ */
+const relationsReplaced = (
+  { relations }: NoteForUpdate,
+  confirmed: readonly string[] | undefined,
+): boolean =>
+  confirmed !== undefined &&
+  (confirmed.length !== relations.length || relations.some(({ id }, i) => id !== confirmed[i]));
+
 /** 内部リンクのリンク先のノート ID（重複なし）。同じノートを何度指しても、題と ID の両方で指しても 1 つ */
 function linkedNoteIds(links: NoteLink[]): string[] {
   return [...new Set(links.flatMap((l) => (l.targetId === null ? [] : [l.targetId])))];
@@ -1121,7 +1129,8 @@ export type PublishNoteResult =
  * 公開ノートなら、公開する版をほかの人に見せた版にする。非公開ノートと指定した人だけのノートで公開した版は、あとで公開ノートにしたときにまだ公開中なら見せる
  * （changeVisibility）
  * options の visibility・publishedRevision・readers は、押した人が確かめた公開先で、バージョン番号と同じく行をロックして照合する
- * （targetChanged）。食い違えば何も書かずに target_changed を返す。
+ * （targetChanged）。食い違えば何も書かずに target_changed を返す。relationIds は、押した人が確かめた下書きの関係で、付けていれば同じに照合する
+ * （画面は、内容の同じ保存を自分のものとして続けるので、その間に AI が付けた関係を、バージョン番号だけでは見落とす）。
  * audience を渡せば、公開と同じトランザクションで見せる相手をこれに替える（変えられるのは持ち主だけで、共同編集者は forbidden）。
  * 公開範囲を先に変えてから公開すると、公開だけが止められたときに相手だけが変わって残るため。公開しなければ（unchanged も）相手も変えない。
  * clearOutdated も同じく、公開と一緒に「この情報は古い」の印を外す（持ち主だけ）。付けなければ印は残る。軽い直しで公開しただけで、古いという知らせが消えないように、勝手には外さない
@@ -1147,6 +1156,7 @@ export async function publishNote(
     audience?: NextAudience;
     clearOutdated?: boolean;
     expectedSuccessorId?: string | null | undefined;
+    relationIds?: readonly string[] | undefined;
   } & PublishTarget,
 ): Promise<PublishNoteResult> {
   const at = deps.clock.now();
@@ -1196,7 +1206,10 @@ export async function publishNote(
     if (current.version !== expectedVersion || seen?.version !== expectedVersion) {
       return { kind: 'conflict' };
     }
-    if (targetChanged(current, { publishedRevision: comparedRevision, confirmed: options })) {
+    if (
+      targetChanged(current, { publishedRevision: comparedRevision, confirmed: options }) ||
+      relationsReplaced(current, options.relationIds)
+    ) {
       return { kind: 'target_changed' };
     }
     const { session, latestRevision, publishedRevision } = current;

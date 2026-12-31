@@ -7,6 +7,7 @@ import { sectionLinkPath } from './section-link';
 type Relation = NoteConnections['relations'][number];
 type Reason = NoteConnections['suggestions'][number]['reasons'][number];
 type Evidence = NonNullable<Relation['evidence']>;
+type TypedRelation = NoteConnections['typedRelations'][number];
 
 /** 根拠の文（Markdown の原文の 1 行）が見出しの行か */
 const HEADING_LINE = /^#{1,6}\s/;
@@ -32,17 +33,23 @@ export interface ConnectionView {
 }
 
 export interface ConnectionGroup {
-  /** リンク先・候補・リンク元 */
-  kind: 'outgoing' | 'suggested' | 'incoming';
+  /** 種類のある関係・リンク先・候補・リンク元 */
+  kind: 'typed' | 'outgoing' | 'suggested' | 'incoming';
   items: ConnectionView[];
 }
 
+/** 種類のある関係の根拠を、このノートの側（own）と相手の側（other）に分ける */
+export const ownEvidence = ({ direction, sourceEvidence, targetEvidence }: TypedRelation) =>
+  direction === 'outgoing'
+    ? { own: sourceEvidence, other: targetEvidence }
+    : { own: targetEvidence, other: sourceEvidence };
+
 /**
- * つながりを、このノートから書いたリンク・候補・このノートへのリンクに分ける（空の組は返さない）。
+ * つながりを、書き手が確かめた種類のある関係・このノートから書いたリンク・候補・このノートへのリンクに分ける（空の組は返さない）。
  * このノートへのリンクは節によらず同じで、数も多いことがあるので、節に固有の候補より後に置く
  */
 export function connectionGroups(
-  { source, relations, suggestions }: NoteConnections,
+  { source, typedRelations, relations, suggestions }: NoteConnections,
   t: Words<'Connections'>,
 ): ConnectionGroup[] {
   const range = source.heading === null ? 'note' : 'section';
@@ -87,7 +94,29 @@ export function connectionGroups(
   const targetOf = (reason: Reason) =>
     reason.kind === 'same_identifier' ? reason.targetEvidence : null;
 
+  const typedView = (relation: TypedRelation) => {
+    const { kind, direction, condition } = relation;
+    const { own, other } = ownEvidence(relation);
+    const label = t(`typed.${direction}.${kind}`, { range });
+    return {
+      label: condition === null ? label : t('typed.when', { label, condition }),
+      evidence: evidenceViews([own, other]),
+    };
+  };
+  // 同じ相手との関係がいくつもあれば、1 件にまとめて並べる
+  const typed = new Map<string, ConnectionView>();
+  for (const relation of typedRelations) {
+    const { note } = relation;
+    const view = typed.get(note.id);
+    if (view) view.reasons.push(typedView(relation));
+    else {
+      const href = notePath(note, ownEvidence(relation).other);
+      typed.set(note.id, { note, href, reasons: [typedView(relation)] });
+    }
+  }
+
   const groups: ConnectionGroup[] = [
+    { kind: 'typed', items: [...typed.values()] },
     {
       kind: 'outgoing',
       items: relations.filter((r) => r.direction === 'outgoing').map(relationView),

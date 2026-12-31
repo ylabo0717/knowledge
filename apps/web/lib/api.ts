@@ -16,6 +16,7 @@ import type {
   commonGroundItem,
   diffLine,
   draftItem,
+  draftRelation,
   editorMode,
   failedDelivery,
   feedItem,
@@ -114,6 +115,7 @@ export type Backlink = InferSchemaOutput<typeof backlink>;
 export type LinkPreview = InferSchemaOutput<typeof linkPreview>;
 export type NoteConnections = InferSchemaOutput<typeof noteConnections>;
 export type NoteDraft = InferSchemaOutput<typeof noteDraft>;
+export type DraftRelation = InferSchemaOutput<typeof draftRelation>;
 export type DraftItem = InferSchemaOutput<typeof draftItem>;
 export type OwnNote = InferSchemaOutput<typeof ownNote>;
 export type LikeState = InferSchemaOutput<typeof likeState>;

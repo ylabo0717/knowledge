@@ -605,6 +605,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           aiGenerated: true,
           body: '# 見出し',
           relations: [],
+          relationsChanged: false,
           version: 0,
           publishedRevision: null,
           hasUnpublishedChanges: true,
@@ -4251,13 +4252,26 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         const relation = relationTo(target.id);
         const draft = { version: 5, relations: [relation] };
         const { draft: written } = await f.repository.update(source.id, () => write(f, draft));
-        expect(written).toMatchObject({ relations: [relation], hasUnpublishedChanges: true });
+        expect(written).toMatchObject({
+          relations: [relation],
+          relationsChanged: true,
+          hasUnpublishedChanges: true,
+        });
         expect(await briefOf(f, source.id)).toEqual([]);
         expect(await briefOf(f, target.id)).toEqual([]);
 
         const shown = await publish(f, source.id, publication(f, source.id, { number: 2 }));
-        expect(shown.draft).toMatchObject({ relations: [relation], hasUnpublishedChanges: false });
-        await f.repository.update(source.id, () => write(f, { version: 6, relations: [] }));
+        expect(shown.draft).toMatchObject({
+          relations: [relation],
+          relationsChanged: false,
+          hasUnpublishedChanges: false,
+        });
+        const body = await f.repository.update(source.id, () =>
+          write(f, { version: 6, relations: [relation], body: '本文だけ変えた' }),
+        );
+        expect(body.draft).toMatchObject({ relationsChanged: false, hasUnpublishedChanges: true });
+        await f.repository.update(source.id, () => write(f, { version: 7, relations: [] }));
+        expect(await f.repository.findDraft(source.id)).toMatchObject({ relationsChanged: true });
         expect(await lockedRow(f, source.id)).toMatchObject({
           relations: [],
           publishedRevision: { relations: [relation] },

@@ -177,6 +177,7 @@ const draft = (over: Partial<NoteDraft> = {}): NoteDraft => ({
   aiGenerated: false,
   body: '下書きの本文',
   relations: [],
+  relationsChanged: false,
   version: 0,
   publishedRevision: null,
   hasUnpublishedChanges: false,
@@ -2207,6 +2208,30 @@ describe('publishNote', () => {
       const p = published(onlyPublication());
       if (access === null) expect(p.access).toBeNull();
       else expect(p.access).toMatchObject(access);
+    }
+  });
+
+  it('確かめた関係が、いまの下書きの関係と違えば公開しない。渡さなければ照合しない', async () => {
+    const relation = (id: string): NoteRelation => ({
+      id,
+      kind: 'supplements',
+      condition: null,
+      source: { heading: null, evidence: '根拠' },
+      target: { noteId: 'n-2', revision: 1, heading: null, evidence: '根拠' },
+    });
+    for (const [relationIds, kind] of [
+      [['r-1', 'r-2'], 'published'],
+      [undefined, 'published'],
+      [[], 'target_changed'],
+      [['r-1'], 'target_changed'],
+      [['r-2', 'r-1'], 'target_changed'],
+      [['r-1', 'r-2', 'r-3'], 'target_changed'],
+    ] as const) {
+      const row = locked({ session, relations: [relation('r-1'), relation('r-2')] });
+      const { deps, seen, onlyPublication } = withLocked(row);
+      const result = await publishNote(deps, human, 'n-1', 3, { ...seen, relationIds });
+      expect(result.kind).toBe(kind);
+      expect(onlyPublication().kind).toBe(kind === 'published' ? 'publish' : kind);
     }
   });
 

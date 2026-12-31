@@ -25,6 +25,8 @@ const shared: PublishTarget = {
   readers: [reader, secondReader],
   coEditors: [editor, secondEditor],
   publishedRevision: 1,
+  relationIds: ['r1', 'r2'],
+  relationsChanged: true,
 };
 const saving = { kind: 'saving', sent: draft('追記'), flush: false } as const;
 const fresh = newAutosave('k', '未作成');
@@ -233,6 +235,9 @@ const targets: [name: string, target: PublishTarget, same: boolean, before?: Pub
   ['版だけ変更', { ...shared, publishedRevision: 2 }, false],
   ['公開先が公開のまま', open, true, open],
   ['公開範囲だけ非公開に変更', { ...open, visibility: 'private' }, false, open],
+  ['関係を追加', { ...shared, relationIds: ['r1', 'r2', 'r3'] }, false],
+  ['関係を削除', { ...shared, relationIds: ['r1'] }, false],
+  ['関係を付け替え', { ...shared, relationIds: ['r1', 'r3'] }, false],
   ['公開範囲を変更', { ...shared, visibility: 'public', readers: [] }, false],
 ];
 oracleProperty({
@@ -242,9 +247,11 @@ oracleProperty({
     'lib/autosave.ts#confirms',
     'lib/autosave.ts#sameTarget',
     'lib/autosave.ts#sameSeen',
+    'lib/autosave.ts#sameRelationIds',
   ],
   law: {
-    statement: '画面で確かめた原稿と公開先を記録し、どちらかが変わったら古い確認を使わない',
+    statement:
+      '画面で確かめた原稿と公開先（付いている関係も）を記録し、どちらかが変わったら古い確認を使わない',
     authority: 'autosave.ts の Confirmation と audience.ts の peopleKey',
     limits: '公開範囲を選び直さず確定する場合。サーバーの権限検査は含めない。',
   },

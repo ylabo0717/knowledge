@@ -3,7 +3,7 @@ import type { NoteDraft, NoteSummary, Viewer } from '../domain/note.js';
 import { NOTE_RELATIONS_MAX, type NoteRelation, type RelationKind } from '../domain/relation.js';
 import type { NoteForUpdate, NoteRepository } from '../ports/index.js';
 import type { NoteDeps } from './notes.js';
-import { changeRelations, getDraftRelations } from './relations.js';
+import { changeRelations, type DraftRelation, getDraftRelations } from './relations.js';
 
 const at = new Date('2026-12-01T00:00:00Z');
 const viewers = {
@@ -152,11 +152,13 @@ function toAdd(name: Add): Omit<NoteRelation, 'id'> {
   };
 }
 
-/** 書き手に見せる、下書きの関係。読めない相手のものは出ない */
+/** 書き手に見せる、下書きの関係。読めない相手のものは、外せるように id だけが分かり、相手は出ない */
 const shownOf = (ids: string[]) =>
-  ids
-    .filter((id) => id !== 'R3' && !id.startsWith('F'))
-    .map((id) => ({ id, sourceFound: id !== 'R4', targetFound: id !== 'R2' }));
+  ids.map((id) => ({
+    id,
+    sourceFound: id !== 'R4',
+    targetFound: id === 'R3' || id.startsWith('F') ? null : id !== 'R2',
+  }));
 
 function expected(input: Input) {
   const { who, add, remove, version, renders, filled } = input;
@@ -201,7 +203,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      '下書きを書ける人だけが、いまの版を見て関係を変えられる。足す関係は、読める公開中の相手の確かめた版と、いまの下書きに、根拠の節と文があり、同じ関係がまだないときだけ付く。1 つでも付けられなければ、付けられないものをすべて挙げて何も書かない。足さない関係は、根拠がなくなっていても変えない。読めない相手の関係は見せない。',
+      '下書きを書ける人だけが、いまの版を見て関係を変えられる。足す関係は、読める公開中の相手の確かめた版と、いまの下書きに、根拠の節と文があり、同じ関係がまだないときだけ付く。1 つでも付けられなければ、付けられないものをすべて挙げて何も書かない。足さない関係は、根拠がなくなっていても変えない。読めない相手の関係は、外せるようにあることだけを見せ、相手は見せない。',
     authority: 'issue #247 の完了条件と、2027-01-01 に承認された設計',
     limits: '根拠の文のそろえ方は relation-place、版とセッションは notes.test.ts で確かめる。',
   },
@@ -258,11 +260,11 @@ oracleProperty({
         },
       },
     } as unknown as NoteDeps;
-    const ids = (list: { relation: NoteRelation; sourceFound: boolean; targetFound: boolean }[]) =>
-      list.map(({ relation: { id }, sourceFound, targetFound }) => ({
+    const ids = (list: DraftRelation[]) =>
+      list.map(({ relation: { id }, sourceFound, target }) => ({
         id,
         sourceFound,
-        targetFound,
+        targetFound: target && target.found,
       }));
     try {
       const viewer = viewers[input.who];
@@ -309,10 +311,15 @@ oracleProperty({
         trace.map((o, i) => (i === 0 ? { ...o, value: { kind: 'updated', written: ['N1'] } } : o)),
     },
     {
-      name: '読めない相手の関係があることを見せる',
+      name: '読めない相手を見せる',
       history: { enumerated: `持ち主 足す:なし 外す:なし 版:いま 数:${EXISTING.length}` },
       law: '書いたとおりに読める',
-      corrupt: (trace) => trace.map((o, i) => (i === 1 ? { ...o, value: ['R3'] } : o)),
+      corrupt: (trace) =>
+        trace.map((o, i) =>
+          i === 1 && Array.isArray(o.value)
+            ? { ...o, value: o.value.map((r) => ({ ...r, targetFound: true })) }
+            : o,
+        ),
     },
   ],
 });

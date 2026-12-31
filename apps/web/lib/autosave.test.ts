@@ -119,6 +119,8 @@ const published = (version: number, revision: number): AutosaveEvent => ({
     readers: [],
     coEditors: [],
     hasUnpublishedChanges: false,
+    relationIds: [],
+    relationsChanged: false,
     acceptsComments: true,
     secrets: { findings: [], complete: true },
     updatedAt: SAVED_AT,
@@ -142,6 +144,8 @@ const latest = (version: number, title: string, markdown: string): NoteDraft => 
   coEditors: [],
   editing: null,
   hasUnpublishedChanges: true,
+  relationIds: [],
+  relationsChanged: false,
   lastEditedByType: 'agent',
   acceptsComments: true,
   secrets: { findings: [], complete: true },
@@ -169,6 +173,8 @@ const unpublished: PublishTarget = {
   publishedRevision: null,
   readers: [],
   coEditors: [],
+  relationIds: [],
+  relationsChanged: false,
 };
 
 const existing = () =>
@@ -182,6 +188,8 @@ const existing = () =>
     readers: [],
     coEditors: [],
     hasUnpublishedChanges: true,
+    relationIds: [],
+    relationsChanged: false,
     acceptsComments: true,
     secrets: { findings: [], complete: true },
     updatedAt: SAVED_AT,
@@ -1534,6 +1542,8 @@ describe('保存はできて、公開の結果だけが分からない', () => {
       publishedRevision: 1,
       readers: [],
       coEditors: [],
+      relationIds: [],
+      relationsChanged: false,
     });
     expect(state.targetChanged).toBeNull();
   });
@@ -1575,6 +1585,8 @@ describe('保存はできて、公開の結果だけが分からない', () => {
       publishedRevision: 1,
       readers: [],
       coEditors: [],
+      relationIds: [],
+      relationsChanged: false,
     });
     expect(publicationLabel(state)).toBe('unpublished');
   });
@@ -1594,6 +1606,8 @@ describe('保存はできて、公開の結果だけが分からない', () => {
       publishedRevision: 1,
       readers: [],
       coEditors: [],
+      relationIds: [],
+      relationsChanged: false,
     });
   });
 
@@ -1681,6 +1695,8 @@ describe('保存はできて、公開の結果だけが分からない', () => {
       publishedRevision: 1,
       readers: [],
       coEditors: [],
+      relationIds: [],
+      relationsChanged: false,
     });
     expect(publicationLabel(state)).toBe('changed');
     // 確かめ直す公開先はなく、押したあとの追記をひとりでに公開しない
@@ -1691,6 +1707,8 @@ describe('保存はできて、公開の結果だけが分からない', () => {
       publishedRevision: 1,
       readers: [],
       coEditors: [],
+      relationIds: [],
+      relationsChanged: false,
     });
   });
 
@@ -1906,6 +1924,8 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
       readers: [],
       coEditors: [],
       hasUnpublishedChanges: false,
+      relationIds: [],
+      relationsChanged: false,
       acceptsComments: true,
       secrets: { findings: [], complete: true },
       updatedAt: SAVED_AT,
@@ -1920,6 +1940,8 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
     publishedRevision: 2,
     readers: [],
     coEditors: [],
+    relationIds: [],
+    relationsChanged: false,
   };
   const appended: Draft = {
     title: '題',
@@ -1980,6 +2002,8 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
       publishedRevision: 2,
       readers: [],
       coEditors: [],
+      relationIds: [],
+      relationsChanged: false,
     });
     expect(targetLabel(state.targetChanged ?? opened, publishWords, jaNoteWords)).toBe(
       '公開（全員）・バージョン 2 を公開中',
@@ -2011,6 +2035,8 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
       publishedRevision: 2,
       readers: [],
       coEditors: [],
+      relationIds: [],
+      relationsChanged: false,
     };
     expect(accepted.saves).toEqual([]);
     expect(accepted.state.target).toEqual(current);
@@ -2030,6 +2056,8 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
       publishedRevision: 3,
       readers: [],
       coEditors: [],
+      relationIds: [],
+      relationsChanged: false,
     });
   });
 
@@ -2039,6 +2067,8 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
       publishedRevision: 3,
       readers: [],
       coEditors: [],
+      relationIds: [],
+      relationsChanged: false,
     };
     const { state } = run(shownPrivate(), { type: 'edited', draft: appended }, publish, saved(4), {
       type: 'targetChanged',
@@ -2069,6 +2099,8 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
       publishedRevision: null,
       readers: [],
       coEditors: [],
+      relationIds: [],
+      relationsChanged: false,
     });
     expect(state.draft).toEqual(appended);
     expect(statusLabel(state)).toBe('saved');
@@ -2116,7 +2148,13 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
       type: 'publicationChecked',
       published: { visibility: 'private', revision: 1, outdated: false, content },
     });
-    expect(state.target).toEqual({ ...toPrivate, publishedRevision: 1, coEditors: [] });
+    expect(state.target).toEqual({
+      ...toPrivate,
+      publishedRevision: 1,
+      relationIds: [],
+      relationsChanged: false,
+      coEditors: [],
+    });
     expect(state.note).toMatchObject({ visibility: 'private', coEditors: [] });
     expect(state.lastPublish).toEqual({ kind: 'published', revision: 1 });
     // 前の公開範囲で公開されていれば、ほかの画面の公開なので、確かめ直させる
@@ -2209,6 +2247,8 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
         current: { ...seen, visibility: 'public' },
       });
       expect(open.state.targetChanged).toEqual({
+        relationIds: [],
+        relationsChanged: false,
         ...seen,
         visibility: 'public',
         readers: [],
@@ -2223,6 +2263,8 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
         publishedRevision: 3,
         readers: [hanako],
         coEditors: [],
+        relationIds: [],
+        relationsChanged: false,
       });
     });
   });
@@ -2559,6 +2601,8 @@ describe('確認のために読んだ公開中の版（publicationSeen）', () =
       publishedRevision: 3,
       readers: [],
       coEditors: [],
+      relationIds: [],
+      relationsChanged: false,
     };
     const { state } = run(published2(), { type: 'publicationSeen', current });
     expect(state.targetChanged).toEqual(current);
@@ -2567,6 +2611,8 @@ describe('確認のために読んだ公開中の版（publicationSeen）', () =
       publishedRevision: 2,
       readers: [],
       coEditors: [],
+      relationIds: [],
+      relationsChanged: false,
     });
   });
 
@@ -2664,6 +2710,8 @@ describe('この画面での公開の結果（lastPublish）', () => {
       readers: [],
       coEditors: [],
       hasUnpublishedChanges: true,
+      relationIds: [],
+      relationsChanged: false,
       acceptsComments: true,
       secrets: { findings: [], complete: true },
       updatedAt: SAVED_AT,

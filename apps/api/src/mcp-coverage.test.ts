@@ -264,6 +264,7 @@ const coverage: Record<string, Coverage> = {
         publishedRevision: 3,
         readers: ['bob'],
         coEditors: ['carol'],
+        relationIds: ['r-1'],
         audience: { visibility: 'public' },
         clearOutdated: true,
         expectedSuccessorId: '01936f0e-0000-7000-8000-000000000003',

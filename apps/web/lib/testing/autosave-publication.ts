@@ -59,6 +59,59 @@ export const publications: Scenario[] = [
     ],
     expected: { state: { lastPublish: null, publishTrouble: { kind: 'notPublished' } } },
   },
+  // 関係だけを変えた公開は、公開中の版の中身が前と同じなので、版が進んだかで届いたかを決める
+  ...[1, 2].map((revision): Scenario => {
+    const target = {
+      ...start.target,
+      publishedRevision: 1,
+      relationIds: ['r1'],
+      relationsChanged: true,
+    };
+    const arrived = revision === 2;
+    return {
+      name: `関係だけを変えた公開の応答を失ったら、公開中の版が${arrived ? '進んでいれば公開したと告げる' : '前のままなら成功と告げない'}`,
+      initial: { ...start, target },
+      events: [
+        { ...publish, confirmed: { ...confirmed, target } },
+        lost,
+        { ...checked, published: { ...published, revision } },
+      ],
+      expected: {
+        state: arrived
+          ? {
+              lastPublish: { kind: 'published', revision: 2 },
+              publishTrouble: null,
+              target: { relationIds: ['r1'], relationsChanged: false },
+              note: { hasUnpublishedChanges: false, relationsChanged: false },
+            }
+          : {
+              lastPublish: null,
+              publishTrouble: { kind: 'notPublished' },
+              target: { relationsChanged: true },
+              note: { hasUnpublishedChanges: true },
+            },
+      },
+    };
+  }),
+  {
+    name: '確認のあとに関係が付いていたと分かったら、確かめ直すまで送らない',
+    initial: start,
+    events: [
+      publish,
+      {
+        type: 'targetChanged',
+        current: { ...note(2, '元'), relationIds: ['r1'], relationsChanged: true },
+      },
+      publish,
+    ],
+    expected: {
+      state: {
+        targetChanged: { relationIds: ['r1'], relationsChanged: true },
+        target: { relationIds: [], relationsChanged: false },
+      },
+      save: null,
+    },
+  },
   {
     name: '公開だけが拒否されたらその理由を示して自動では送り直さない',
     initial: start,

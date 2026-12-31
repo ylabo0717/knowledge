@@ -517,6 +517,8 @@ describe('POST /notes', () => {
     });
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({
+      relationIds: [],
+      relationsChanged: false,
       trashScope: expect.stringMatching(/^[0-9a-f]{64}$/),
       id: expect.any(String),
       title: '手順',
@@ -2031,7 +2033,21 @@ describe('/notes/{id}/draft/relations', () => {
       (await request(`/notes/${note}/connections?revision=${revision}`, authorization)).json();
     expect(await connections(target, 1, bob)).toMatchObject({ typedRelations: [] });
 
-    expect((await publish(`/notes/${source}`, alice, '"1"')).status).toBe(200);
+    // 確かめた関係と違えば公開しない（確かめたあとに、AI が付けたとき）
+    const seen = { visibility: 'public', publishedRevision: 1 };
+    const send = (relationIds: string[]) =>
+      publish(`/notes/${source}`, alice, '"1"', { ...seen, relationIds });
+    const refused = await send([]);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({
+      code: 'PUBLISH_TARGET_CHANGED',
+      data: { current: { relationIds: [relations[0].id], relationsChanged: true } },
+    });
+    const released = await send([relations[0].id]);
+    expect(await released.json()).toMatchObject({
+      relationIds: [relations[0].id],
+      relationsChanged: false,
+    });
     const evidence = {
       kind: 'exception_to',
       condition: '共有ブランチに push 済みのとき',
@@ -2059,6 +2075,30 @@ describe('/notes/{id}/draft/relations', () => {
     expect(await removed.json()).toMatchObject({ version: 2, relations: [] });
     expect((await publish(`/notes/${source}`, alice, '"2"')).status).toBe(200);
     expect(await connections(target, 1, bob)).toMatchObject({ typedRelations: [] });
+  });
+
+  it('相手の ID は大文字で送っても同じノートに付く。相手を読めなくなったら、相手を伝えずに外せる', async () => {
+    const { patch, putVisibility, request, alice, bob, target, relation, path } = await withNotes();
+    const add = [{ ...relation, target: { ...relation.target, noteId: target.toUpperCase() } }];
+    const added = await (await patch(path, alice, '"0"', { add })).json();
+    expect(added.relations).toMatchObject([{ note: { id: target }, target: { found: true } }]);
+    await expectProblem(
+      await patch(path, alice, '"1"', { add: [relation] }),
+      422,
+      'RELATIONS_REFUSED',
+    );
+
+    expect((await putVisibility(target, bob, 'private')).status).toBe(200);
+    const res = await (await request(path, alice)).text();
+    expect(JSON.parse(res).relations).toMatchObject([
+      { id: added.relations[0].id, note: null, target: null, source: { found: true } },
+    ]);
+    expect(res).not.toContain(target);
+    expect(res).not.toContain('git reset');
+    const remove = [added.relations[0].id];
+    expect(await (await patch(path, alice, '"1"', { remove })).json()).toMatchObject({
+      relations: [],
+    });
   });
 
   it('条件は 1 行にまとめ、見えない文字だけのものと、文字の向きを変える文字の入ったものは断る', async () => {
@@ -2103,7 +2143,7 @@ describe('/notes/{id}/draft/relations', () => {
       relation,
       to({ noteId: source }),
       to({ noteId: hidden }),
-      to({ noteId: 'ない' }),
+      to({ noteId: '00000000-0000-4000-8000-000000000000' }),
       to({ revision: 2 }),
       to({ evidence: '書いていない文' }),
       { ...relation, source: { heading: null, evidence: relation.source.evidence } },
@@ -2512,6 +2552,8 @@ describe('PATCH /notes/{id}', () => {
     const res = await patch(`/notes/${id}`, token, '"0"', { markdown: '書き直した本文' });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
+      relationIds: [],
+      relationsChanged: false,
       trashScope: expect.stringMatching(/^[0-9a-f]{64}$/),
       id,
       title: '手順',
@@ -2741,6 +2783,8 @@ describe('GET /notes/{id}/draft', () => {
     const res = await request(`/notes/${id}/draft`, alice.token({ scopes: ['notes:read'] }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
+      relationIds: [],
+      relationsChanged: false,
       trashScope: expect.stringMatching(/^[0-9a-f]{64}$/),
       id,
       title: '自分用',

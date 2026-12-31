@@ -134,6 +134,8 @@ describe('公開の確認の「コメントを受け付ける」', () => {
       readers: [],
       coEditors: [],
       hasUnpublishedChanges: true,
+      relationIds: [],
+      relationsChanged: false,
       acceptsComments: true,
       secrets: { findings: [], complete: true },
       updatedAt: '2026-12-23T10:00:00+09:00',

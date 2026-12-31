@@ -315,6 +315,8 @@ export interface NoteDraft {
   body: string;
   /** 下書きの、ほかのノートとの種類のある関係（付けた順）。相手を読める人にだけ見せる。公開すると公開する版に写る */
   relations: NoteRelation[];
+  /** 公開中の版（まだ公開していなければ、何も付いていない）と、関係が違うか */
+  relationsChanged: boolean;
   /** 楽観ロック用。本文を変える操作のたびに上がる */
   version: number;
   /** 公開中の版の番号。まだ公開していなければ null */

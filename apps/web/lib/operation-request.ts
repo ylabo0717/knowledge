@@ -78,6 +78,7 @@ const HIDDEN_INPUT: ReadonlySet<string> = new Set([
   'body.publishedRevision',
   'body.coEditors',
   'body.expectedSuccessorId',
+  'body.relationIds',
   'body.confirmSecrets',
 ]);
 

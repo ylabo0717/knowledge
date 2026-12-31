@@ -27,8 +27,15 @@ interface Input {
 }
 const sequences = (length: number): State[][] =>
   length === 0 ? [[]] : sequences(length - 1).flatMap((s) => STATES.map((next) => [...s, next]));
-const histories: Input[] = [0, 1, 2, 3].flatMap((length) =>
-  sequences(length).flatMap((states) =>
+/** 相手の本文と照らす数の上限の境目。根拠のなくなった関係が続いたあとに、確かな関係が並ぶ */
+const CHECKED = 50;
+const crowded = [CHECKED - 2, CHECKED - 1, CHECKED].flatMap((lost): State[][] => [
+  [...Array<State>(lost).fill('相手の文なし'), '付けた', '付けられた'],
+  // 起点の文がないものは、相手の本文を読まずに外すので数えない
+  ['起点の文なし', ...Array<State>(lost).fill('相手の文なし'), '付けた'],
+]);
+const histories: Input[] = [...[0, 1, 2, 3].map(sequences), crowded].flatMap((sets) =>
+  sets.flatMap((states) =>
     [1, 2, 3].flatMap((limit) =>
       (['here', undefined] as const).map((heading) => ({ states, limit, heading })),
     ),
@@ -74,18 +81,28 @@ oracleProperty({
   ],
   law: {
     statement:
-      '種類のある関係は、求めた節にあり、根拠の節と文が両方のノートのいまの公開中の版にあって、相手を読めるものだけを、付いた順にどちら向きも返す。リンクより先に limit 件まで並べ、truncated は返せるものだけで数える。根拠は、付けた側と付けられた側を取り違えない。',
+      '種類のある関係は、求めた節にあり、根拠の節と文が両方のノートのいまの公開中の版にあって、相手を読めるものだけを、付いた順にどちら向きも返す。リンクより先に limit 件まで並べ、truncated は返せるものだけで数える。相手の本文と照らすのは 50 件までで、照らさなかった関係が残れば、数えずに truncated で伝える。根拠は、付けた側と付けられた側を取り違えない。',
     authority: 'issue #247 の完了条件と、2027-01-01 に承認された設計',
     limits: '相手を読めるかの判定と並びは、接続口の共通テストで確かめる。',
   },
   histories,
   label: ({ states, limit, heading }) =>
-    `${states.join('・') || '関係なし'}（limit ${limit}、${heading ?? 'ノート全体'}）`,
+    `${states.length > 3 ? `${states.length} 件の最後が${states.at(-1)}で最初が${states[0]}` : states.join('・') || '関係なし'}（limit ${limit}、${heading ?? 'ノート全体'}）`,
   model: ({ states, limit, heading }) => {
+    let checked = 0;
+    let omitted = false;
+    let shown = 0;
     const valid = states.flatMap((state, i) => {
       const inFocus =
         state === '付けた' || state === '付けられた' || (state === '別の節' && !heading);
-      if (!inFocus) return [];
+      // 読む必要があるものは、起点の節と文が合うもの。1 件多く見つかったら、そのあとは照らさない
+      const compared = inFocus || (state !== '起点の文なし' && state !== '別の節');
+      if (compared && shown <= limit) {
+        if (checked === CHECKED) omitted = true;
+        else checked += 1;
+      }
+      if (!inFocus || omitted) return [];
+      shown += 1;
       const own = { noteId: '起点', heading: state === '別の節' ? 'other' : 'here' };
       const other = { noteId: `相手${i}`, heading: null };
       const incoming = state === '付けられた';
@@ -105,7 +122,7 @@ oracleProperty({
     return {
       typed: valid.slice(0, limit),
       links: valid.length < limit ? ['リンク先'] : [],
-      truncated: valid.length + 1 > limit,
+      truncated: omitted || valid.length + 1 > limit,
     };
   },
   driver: async ({ states, limit, heading }, observe) => {

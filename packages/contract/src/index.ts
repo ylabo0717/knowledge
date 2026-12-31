@@ -454,6 +454,10 @@ export const noteDraft = z.object({
   publishedRevision: z.number().int().nullable(),
   /** 公開中の版と違う内容があるか。true なら「公開する」で見せられるものがある */
   hasUnpublishedChanges: z.boolean(),
+  /** 下書きに付いている、ほかのノートとの関係の id（付けた順）。中身は GET /notes/{id}/draft/relations で読む */
+  relationIds: z.array(z.string()),
+  /** 公開中の版（まだ公開していなければ、何も付いていない）と、ほかのノートとの関係が違うか。true なら、公開すると関係も変わる */
+  relationsChanged: z.boolean(),
   createdByType: authorType,
   /** 下書きを最後に書いた人の種類。食い違い（409）のとき、AI の書き込みかを見せる */
   lastEditedByType: authorType,
@@ -922,6 +926,9 @@ export const NOTE_RELATIONS_MAX = 20;
 export const RELATION_CONDITION_MAX_LENGTH = 200;
 export const RELATION_EVIDENCE_MAX_LENGTH = 500;
 
+/** 選んだノートの ID。どの書き方で送っても、同じノートなら同じ ID にする */
+const pickedNoteId = z.guid().toLowerCase();
+
 /** 関係の根拠があるところ。heading は節の見出しの anchor で、最初の見出しより前なら null */
 const relationPlace = z.object({ heading: z.string().nullable(), evidence: z.string() });
 const newRelationPlace = relationPlace.extend({
@@ -944,7 +951,7 @@ const newRelation = z
     source: newRelationPlace.strict(),
     /** revision は、根拠を読んだ相手の公開中の版 */
     target: newRelationPlace
-      .extend({ noteId: z.string(), revision: z.number().int().min(1) })
+      .extend({ noteId: pickedNoteId, revision: z.number().int().min(1) })
       .strict(),
   })
   .strict();
@@ -955,15 +962,15 @@ const placedEvidence = relationPlace.extend({ found: z.boolean() });
 /**
  * 下書きに付いている関係。id は外すときに送る。source はこの下書き、target は相手（note）の根拠で、found はその節と文が、いまの下書きと
  * 相手の公開中の版にあるか。どちらかが false の関係は、公開してもつながりに出さない。target.revision は付けたときに確かめた版で、
- * いまの公開中の版は note.revision
+ * いまの公開中の版は note.revision。相手を読めなくなったものは、だれのどのノートかを伝えず、外せるように note と target を null にして返す
  */
 export const draftRelation = z.object({
   id: z.string(),
   kind: relationKind,
   condition: z.string().nullable(),
-  note: connectedNote,
+  note: connectedNote.nullable(),
   source: placedEvidence,
-  target: placedEvidence.extend({ revision: z.number().int() }),
+  target: placedEvidence.extend({ revision: z.number().int() }).nullable(),
 });
 
 /** 自分のひな形にするノートに付けるタグ。書く画面の挿入の候補に並び、未完了タスク（GET /me/tasks）には出ない */
@@ -2733,9 +2740,6 @@ export const book = bookSummary.extend({
   outline: z.array(bookEntry).nullable(),
 });
 
-/** 選んだノートの ID。どの書き方で送っても、同じノートなら同じ ID にする */
-const pickedNoteId = z.guid().toLowerCase();
-
 const bookTitle = z.string().trim().min(1).max(NOTE_TITLE_MAX_LENGTH);
 const bookDescription = z.string().max(BOOK_DESCRIPTION_MAX_LENGTH).transform(withLf);
 const isDistinct = (ids: string[]) => new Set(ids).size === ids.length;
@@ -3061,7 +3065,7 @@ const errors = {
   PUBLISH_TARGET_CHANGED: {
     status: 409,
     message:
-      'ほかの画面で公開範囲・読める人・共同編集者・公開中のバージョンのどれかが変更されたため、公開も公開範囲の変更もしていません。下書きはそのままです。最新の公開先を確認してから、もう一度送信してください。',
+      'ほかの画面で公開範囲・読める人・共同編集者・公開中のバージョン・ほかのノートとの関係のどれかが変更されたため、公開も公開範囲の変更もしていません。下書きはそのままです。最新の公開先を確認してから、もう一度送信してください。',
     data: z.object({ current: noteDraft }),
   },
   PRECONDITION_REQUIRED: {
@@ -4072,7 +4076,7 @@ export const contract = {
         path: '/notes/{id}/draft/relations',
         summary: '下書きに付けた関係の取得（持ち主と共同編集者だけ）',
         description:
-          '下書きに付けた、ほかのノートとの種類のある関係を、付けた順に返す。source はこの下書きの、target は相手の公開中の版の根拠で、本文を直して節か文がなくなったものは found が false になる。どちらかが false の関係は、公開してもつながり（GET /notes/{id}/connections）に出さない。相手をあなたが読めない関係は返さない。読める人と 404 になる場合は GET /notes/{id}/draft と同じ',
+          '下書きに付けた、ほかのノートとの種類のある関係を、付けた順に返す。source はこの下書きの、target は相手の公開中の版の根拠で、本文を直して節か文がなくなったものは found が false になる。どちらかが false の関係は、公開してもつながり（GET /notes/{id}/connections）に出さない。相手をあなたが読めない関係は、だれのどのノートかを伝えず、外せるように note と target を null にして返す。読める人と 404 になる場合は GET /notes/{id}/draft と同じ',
         tags: ['notes'],
       })
       .errors({
@@ -4658,6 +4662,12 @@ export const contract = {
               .optional()
               .describe(
                 '同じ下書きの coEditors 全員のユーザー名（handle）。いなければ空の配列。順番を問わず照合し、いまと違えば公開せずに 409 PUBLISH_TARGET_CHANGED。省けば照合しない',
+              ),
+            relationIds: z
+              .array(z.string())
+              .optional()
+              .describe(
+                '公開する人が確かめた、下書きの relationIds のまま。いまと違えば公開せずに 409 PUBLISH_TARGET_CHANGED。省けば照合しない',
               ),
             audience: nextAudience
               .optional()

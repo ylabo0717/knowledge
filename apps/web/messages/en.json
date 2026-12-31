@@ -1017,6 +1017,7 @@
     "none": "No related notes.",
     "more": "There are more.",
     "group": {
+      "typed": "Exceptions, supplements, prerequisites, and solutions",
       "outgoing": "Links to",
       "suggested": "Suggested",
       "incoming": "Linked from"
@@ -1037,7 +1038,22 @@
       "note": "Linked from this note"
     },
     "mention": "Title mentioned in {range, select, note {this note} other {this section}}{sameTitle, select, yes { (other notes have the same title)} other {}}",
-    "identifier": "Same code {identifier} (may be from a different system)"
+    "identifier": "Same code {identifier} (may be from a different system)",
+    "typed": {
+      "outgoing": {
+        "exception_to": "{range, select, note {This note} other {This section}} is an exception to this",
+        "supplements": "{range, select, note {This note} other {This section}} supplements this",
+        "depends_on": "Prerequisite for {range, select, note {this note} other {this section}}",
+        "resolves": "{range, select, note {This note} other {This section}} solves this problem"
+      },
+      "incoming": {
+        "exception_to": "Exception to {range, select, note {this note} other {this section}}",
+        "supplements": "Supplement to {range, select, note {this note} other {this section}}",
+        "depends_on": "Depends on {range, select, note {this note} other {this section}}",
+        "resolves": "Solution to the problem in {range, select, note {this note} other {this section}}"
+      },
+      "when": "{label}: {condition}"
+    }
   },
   "ConnectionButtons": {
     "ofSection": "Related to this section",
@@ -1544,7 +1560,7 @@
       "notPublished": "{closed, select, yes {We checked again, but couldn't confirm that this content was saved as a version. Your draft is saved. To save a version, select “{open}” again.} other {We checked, but couldn't confirm that this content was published. Your draft is saved. To publish it, select “{open}” again.}}"
     },
     "current": "{visibility} · <a>Version {publishedRevision}</a> {closed, select, yes {saved} other {published}}",
-    "targetChanged": "The visibility changed on another screen. Select “{open}” and check again.",
+    "targetChanged": "The visibility or the relations to other notes changed on another screen. Select “{open}” and check again.",
     "review": "Review before publishing",
     "unchanged": "No new version was created because the draft is the same as the {closed, select, yes {saved} other {published}} version.",
     "stale": "The title, tags, emoji, AI generated setting, or body changed after you opened this dialog. Review the latest content.",
@@ -1561,12 +1577,13 @@
     "unresolvedLinks": "Choose a destination for {titles}. Retype [[ followed by the title and select a note by number. Otherwise the title will appear as plain text.",
     "closedLinks": "{links, plural, one {Some readers can't open # link} other {Some readers can't open # links}} because the linked notes are unpublished, shown only to some people, or deleted. Everyone who reads this note still sees the link text.",
     "target": {
-      "changed": "The note wasn't published and its visibility wasn't changed, because the visibility or the co-editors were changed on another screen. What you wrote is saved as a draft.",
+      "changed": "The note wasn't published and its visibility wasn't changed, because the visibility, the co-editors, or the relations to other notes were changed on another screen. What you wrote is saved as a draft.",
       "reviewed": "Visibility you reviewed: {target}",
       "current": "Current visibility: {targetChanged}",
       "accept": "Review the latest visibility",
       "coEditors": "Co-editors: {before} → {after}",
-      "nobody": "none"
+      "nobody": "none",
+      "relations": "The relations to other notes changed"
     },
     "conflict": "The note wasn't published because it was updated on another screen. Close this dialog and choose which content to keep.",
     "beingEdited": "The note wasn't published because someone else is editing it. Close this dialog, then wait until they finish or take over editing.",
@@ -1671,6 +1688,22 @@
       "public": "Everyone who logs in",
       "restricted": "People you choose and admins",
       "private": "Only you and admins"
+    },
+    "relations": {
+      "label": "Relations to other notes",
+      "loading": "Checking relations to other notes…",
+      "failed": "Couldn't check the relations to other notes.",
+      "retry": "Check relations again",
+      "title": "“{title}”",
+      "hidden": "a note you can no longer view",
+      "kind": {
+        "exception_to": "Exception to {note}",
+        "supplements": "Supplement to {note}",
+        "depends_on": "Depends on {note}",
+        "resolves": "Solution to {note}"
+      },
+      "when": "{relation}: {condition}",
+      "unseen": "Readers won't see this even after you publish, because the supporting text can't be confirmed"
     }
   },
   "BodyEditor": {

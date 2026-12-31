@@ -105,6 +105,7 @@ describe('exportOwnNotes', () => {
         version: 2,
         publishedRevision: 1,
         hasUnpublishedChanges: true,
+        relationsChanged: false,
         pinned: false,
         acceptsComments: true,
         body: '最新の下書き',

@@ -6,12 +6,15 @@ import { publishedPlaces } from './published-places.js';
 
 type RelationDeps = Pick<NoteDeps, 'notes' | 'markdown'>;
 
-/** 下書きの関係と、相手のノート。相手を読めない人には返さない */
-export interface DraftRelation extends PublishedNote {
+/** 下書きの関係。根拠の節と文が、起点（いまの下書き）と相手（公開中の版）にいまもあるか。どちらかになければ、公開しても見せない */
+export interface DraftRelation {
   relation: NoteRelation;
-  /** 起点（いまの下書き）と相手（公開中の版）に、根拠の節と文がいまもあるか。どちらかがなければ、公開しても見せない */
   sourceFound: boolean;
-  targetFound: boolean;
+  /**
+   * 相手のノート。非公開になった、消えたなどで読めなければ null。相手が分かるもの（題・ID・根拠の文）は伝えないが、
+   * 数の上限に入り、書き手が外せるように、関係があることは伝える
+   */
+  target: (PublishedNote & { found: boolean }) | null;
 }
 
 /** 関係を付けられない理由 */
@@ -160,7 +163,7 @@ async function checked(
   };
 }
 
-/** 下書きの関係に、相手のノートと、根拠がいまもあるかを添える。viewer に読めない相手のものは除く（関係があることも知らせない） */
+/** 下書きの関係に、相手のノートと、根拠がいまもあるかを添える。viewer に読めない相手は target を null にする */
 async function described(
   { notes }: Pick<NoteDeps, 'notes'>,
   viewer: Viewer,
@@ -176,13 +179,12 @@ async function described(
   for (const relation of relations) {
     const note = summaries.get(relation.target.noteId);
     const places = note && (await placesOf(note.id));
-    if (!places) continue;
     found.push({
-      note,
-      revision: places.revision,
       relation,
       sourceFound: sourcePlace(relation.source) !== null,
-      targetFound: places.find(relation.target) !== null,
+      target: places
+        ? { note, revision: places.revision, found: places.find(relation.target) !== null }
+        : null,
     });
   }
   return found;

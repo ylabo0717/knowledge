@@ -100,6 +100,7 @@ oracleProperty({
             createdByType: 'human',
             editing: null,
             hasUnpublishedChanges: true,
+            relationsChanged: false,
             pinned: false,
             acceptsComments: true,
             status: 'normal',

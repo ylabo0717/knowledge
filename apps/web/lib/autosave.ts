@@ -74,6 +74,8 @@ type NoteRef = Pick<
   | 'readers'
   | 'coEditors'
   | 'hasUnpublishedChanges'
+  | 'relationIds'
+  | 'relationsChanged'
   | 'acceptsComments'
   | 'secrets'
   | 'updatedAt'
@@ -111,15 +113,15 @@ type Fork =
 
 /**
  * 公開の確認で確かめる、いまの公開先。公開範囲と、指定した人（「指定した人だけ」でなければ空）と、共同編集者（非公開なら空）と、
- * 比べる公開中の版の番号（まだ公開していなければ null）。
+ * 比べる公開中の版の番号（まだ公開していなければ null）と、付いているほかのノートとの関係（relationIds。変わっていれば relationsChanged で、確認に中身を出す）。
  * 公開の要求に付け、サーバーはいまのノートと食い違えば公開しない（409 PUBLISH_TARGET_CHANGED）
  */
 export type PublishTarget = Pick<
   NoteDraft,
-  'visibility' | 'publishedRevision' | 'readers' | 'coEditors'
+  'visibility' | 'publishedRevision' | 'readers' | 'coEditors' | 'relationIds' | 'relationsChanged'
 >;
-/** 公開中の版を読んで分かる公開先。指定した人と共同編集者は、ノートを読む API が返さないので分からない */
-export type SeenTarget = Omit<PublishTarget, 'readers' | 'coEditors'>;
+/** 公開中の版を読んで分かる公開先。指定した人・共同編集者・下書きの関係は、ノートを読む API が返さないので分からない */
+export type SeenTarget = Pick<PublishTarget, 'visibility' | 'publishedRevision'>;
 
 /** 公開先だけを取り出す */
 export const targetOf = (note: PublishTarget): PublishTarget => ({
@@ -127,12 +129,14 @@ export const targetOf = (note: PublishTarget): PublishTarget => ({
   publishedRevision: note.publishedRevision,
   readers: note.readers,
   coEditors: note.coEditors,
+  relationIds: note.relationIds,
+  relationsChanged: note.relationsChanged,
 });
 
 const sameSeen = (a: SeenTarget, b: SeenTarget) =>
   a.visibility === b.visibility && a.publishedRevision === b.publishedRevision;
 /**
- * 読んで分かった公開先（seen）に合わせた target。指定した人と共同編集者は分からないので、確かめた人のままにする。
+ * 読んで分かった公開先（seen）に合わせた target。指定した人・共同編集者・関係は分からないので、確かめたもののままにする。
  * 違っていれば、公開したときに照合で止まり、確かめ直せる
  */
 const withSeen = (target: PublishTarget, seen: SeenTarget): PublishTarget => ({
@@ -140,7 +144,13 @@ const withSeen = (target: PublishTarget, seen: SeenTarget): PublishTarget => ({
   publishedRevision: seen.publishedRevision,
 });
 export const sameTarget = (a: PublishTarget, b: PublishTarget): boolean =>
-  sameSeen(a, b) && sameAudience(a, b) && peopleKey(a.coEditors) === peopleKey(b.coEditors);
+  sameSeen(a, b) &&
+  sameAudience(a, b) &&
+  peopleKey(a.coEditors) === peopleKey(b.coEditors) &&
+  sameRelationIds(a, b);
+/** 付いている関係が同じか。関係は中身を直さず付け替えるので、id と順番が同じなら同じ */
+export const sameRelationIds = (a: PublishTarget, b: PublishTarget): boolean =>
+  a.relationIds.join() === b.relationIds.join();
 
 /**
  * 公開の確認で、本人が確かめた内容。題・タグ・本文（添付は本文から決まる）と、いまの公開先（target）と、公開と同時に反映する
@@ -463,6 +473,8 @@ export const refOf = (note: NoteDraft): NoteRef => ({
   readers: note.readers,
   coEditors: note.coEditors,
   hasUnpublishedChanges: note.hasUnpublishedChanges,
+  relationIds: note.relationIds,
+  relationsChanged: note.relationsChanged,
   acceptsComments: note.acceptsComments,
   secrets: note.secrets,
   updatedAt: note.updatedAt,
@@ -588,6 +600,8 @@ export function newAutosave(key: string, title = '', tags: string[] = []): Autos
       publishedRevision: null,
       readers: [],
       coEditors: [],
+      relationIds: [],
+      relationsChanged: false,
     },
     lastSavedAt: null,
   };
@@ -967,15 +981,16 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       };
       const { audience } = publishTrouble;
       // 公開中の版が、押したときの内容を選んだ公開範囲で公開したものなら、送った公開は届いていた（公開できたときと同じにする）。
-      // やめるとした「情報が古い」の知らせが残っていれば、送った公開ではない。
+      // やめるとした「情報が古い」の知らせが残っていれば、送った公開ではない。関係を変えた公開は、中身が同じでも、版が進んでいなければ届いていない。
       // 確かめるまでに書き足して保存していれば、書き足した分は公開していない変更として残す
       if (
         published !== null &&
         now?.visibility === audience.visibility &&
         sameContent(published.content, publishTrouble.sent) &&
-        !(publishTrouble.clearOutdated && published.outdated)
+        !(publishTrouble.clearOutdated && published.outdated) &&
+        !(target.relationsChanged && published.revision === target.publishedRevision)
       ) {
-        const arrived = { ...applyAudience(target, audience), ...now };
+        const arrived = { ...applyAudience(target, audience), ...now, relationsChanged: false };
         return stay({
           ...state,
           note: {

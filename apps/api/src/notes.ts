@@ -209,6 +209,8 @@ function toDraftOutput(draft: NoteDraft, secrets: ContentScan): z.input<typeof n
     trashScope: scopeTag(trashScope(draft)),
     publishedRevision: draft.publishedRevision,
     hasUnpublishedChanges: draft.hasUnpublishedChanges,
+    relationIds: draft.relations.map(({ id }) => id),
+    relationsChanged: draft.relationsChanged,
     createdByType: draft.createdByType,
     lastEditedByType: draft.lastEditedByType,
     acceptsComments: draft.acceptsComments,
@@ -259,21 +261,20 @@ function toConnectedNoteOutput({ note, revision }: PublishedNote): z.input<typeo
 }
 
 const toDraftRelationOutput = ({
-  relation: { id, kind, condition, source, target },
+  relation: { id, kind, condition, source, target: place },
   sourceFound,
-  targetFound,
-  ...connected
+  target,
 }: DraftRelation): z.input<typeof draftRelation> => ({
   id,
   kind,
   condition,
-  note: toConnectedNoteOutput(connected),
+  note: target && toConnectedNoteOutput(target),
   source: { ...source, found: sourceFound },
-  target: {
-    revision: target.revision,
-    heading: target.heading,
-    evidence: target.evidence,
-    found: targetFound,
+  target: target && {
+    revision: place.revision,
+    heading: place.heading,
+    evidence: place.evidence,
+    found: target.found,
   },
 });
 

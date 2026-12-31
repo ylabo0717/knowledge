@@ -119,6 +119,8 @@ const saved = {
   coEditors: [],
   editing: null,
   hasUnpublishedChanges: true,
+  relationIds: [],
+  relationsChanged: false,
   createdByType: 'human',
   lastEditedByType: 'human',
   acceptsComments: true,
@@ -148,6 +150,8 @@ it('公開中のバージョンから変えていなければ、公開の状態�
     visibility: 'restricted',
     publishedRevision: 1,
     hasUnpublishedChanges: false,
+    relationIds: [],
+    relationsChanged: false,
   };
   await start();
   await act(async () => root.render(pageOf(ME.id, note)));

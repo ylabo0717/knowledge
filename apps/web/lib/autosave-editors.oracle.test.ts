@@ -47,6 +47,8 @@ const limit = {
     readers: [reader],
     coEditors: [],
     publishedRevision: start.target.publishedRevision,
+    relationIds: [],
+    relationsChanged: false,
   },
 } satisfies AutosaveEvent;
 const empty = { note: [], target: [] };

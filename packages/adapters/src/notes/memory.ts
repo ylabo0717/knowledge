@@ -70,6 +70,7 @@ import {
   type StatusChange,
   type SuccessorError,
   sameContent,
+  sameRelations,
   selectedBooks,
   selectedNotes,
   type TagCountQuery,
@@ -348,6 +349,7 @@ export class MemoryNoteRepository implements NoteRepository {
         row.published === null
           ? row.session !== null || row.revisions.length > 0
           : !sameContent(row, row.published.revision),
+      relationsChanged: !sameRelations(row.relations, row.published?.revision.relations ?? []),
       pinned: row.pinned,
       acceptsComments: row.acceptsComments,
       status: row.status,

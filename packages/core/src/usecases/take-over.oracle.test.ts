@@ -72,6 +72,7 @@ oracleProperty({
               lastEditedAt: null,
             },
             hasUnpublishedChanges: true,
+            relationsChanged: false,
             pinned: false,
             acceptsComments: true,
             status: 'normal',

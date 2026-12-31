@@ -146,6 +146,7 @@ const publishNoteInput = versionedBoth.extend({
     'version と同じ下書きで受け取った readers の、すべての handle。visibility が restricted のときだけ要る',
   ),
   coEditors: publishBodyShape.coEditors,
+  relationIds: publishBodyShape.relationIds,
   audience: publishBodyShape.audience
     .unwrap()
     .strict()
