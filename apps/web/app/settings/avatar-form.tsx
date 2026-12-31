@@ -1,9 +1,9 @@
 'use client';
 
-import { safe } from '@orpc/client';
+import { ORPCError, safe } from '@orpc/client';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Button, buttonClass } from '../../components/ui/button';
 import { ImageIcon, TrashIcon } from '../../components/ui/icons';
@@ -39,14 +39,45 @@ export function AvatarForm({ me }: { me: { id: string; displayName: string; disa
   const errorMessage = useApiErrorMessage();
   const router = useRouter();
   const inputId = useId();
-  /** 替えた回数。画像の URL に付けて、このページに読み込み済みの前の画像を使わず取り直させる */
-  const [version, setVersion] = useState<number | undefined>(undefined);
+  const tCommon = useTranslations('Common');
+  const [version, setVersion] = useState(0);
+  const [image, setImage] = useState<{ tag: string; src: string | null } | null>(null);
   /** 画像を上げているか。上げていない人には外すボタンを出さない */
   const [hasImage, setHasImage] = useState(false);
   const chooser = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const asMe = { context: { writer: me.id } };
+
+  // 表示していない画像の ETag を送らないよう、画像と ETag を同じ応答から取る。
+  useEffect(() => {
+    const controller = new AbortController();
+    let src: string | undefined;
+    async function load() {
+      const response = await fetch(`/avatars/${me.id}?v=${version}`, {
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+      if (controller.signal.aborted) return;
+      if (response.status === 404) {
+        setImage({ tag: '"none"', src: null });
+        return;
+      }
+      const tag = response.headers.get('etag');
+      if (!response.ok || !tag) throw new Error();
+      const blob = await response.blob();
+      if (controller.signal.aborted) return;
+      src = URL.createObjectURL(blob);
+      setImage({ tag, src });
+    }
+    void load().catch(() => {
+      if (!controller.signal.aborted) setError(t('loadFailed'));
+    });
+    return () => {
+      controller.abort();
+      if (src) URL.revokeObjectURL(src);
+    };
+  }, [me.id, version, t]);
 
   /** action を呼んで、失敗すれば知らせて false を返す。成功すれば画像を取り直す */
   async function run(action: () => Promise<unknown>, failure: string): Promise<boolean> {
@@ -55,10 +86,14 @@ export function AvatarForm({ me }: { me: { id: string; displayName: string; disa
     const result = await safe(action());
     setBusy(false);
     if (result.error !== null) {
-      setError(errorMessage(result.error, failure));
+      setError(
+        result.error instanceof ORPCError && result.error.code === 'CONFLICT'
+          ? tCommon('changedElsewhere')
+          : errorMessage(result.error, failure),
+      );
       return false;
     }
-    setVersion((v) => (v ?? 0) + 1);
+    setHasImage(false);
     announceMeChanged();
     router.refresh();
     return true;
@@ -66,24 +101,44 @@ export function AvatarForm({ me }: { me: { id: string; displayName: string; disa
 
   async function remove() {
     const stays = focusStays();
-    if (!(await run(() => browserApi.me.avatar.delete(undefined, asMe), t('deleteFailed')))) return;
+    if (
+      !(await run(
+        () => browserApi.me.avatar.delete({ headers: { 'if-match': image?.tag } }, asMe),
+        t('deleteFailed'),
+      ))
+    )
+      return;
     // 押したボタンは消えるので、フォーカスを隣の「画像を選ぶ」へ移す。押せない欄には移らないので、先に押せる状態を画面に反映する
     flushSync(() => {
       setBusy(false);
-      setHasImage(false);
+      setImage({ tag: '"none"', src: null });
     });
     if (stays()) chooser.current?.focus();
   }
 
   async function upload(file: File) {
+    setBusy(true);
     let square: File;
     try {
       square = await squared(file);
     } catch {
+      setBusy(false);
       setError(t('unreadable'));
       return;
     }
-    await run(() => browserApi.me.avatar.set({ file: square }, asMe), t('failed'));
+    if (
+      await run(
+        () =>
+          browserApi.me.avatar.set(
+            { headers: { 'if-match': image?.tag }, body: { file: square } },
+            asMe,
+          ),
+        t('failed'),
+      )
+    ) {
+      setImage(null);
+      setVersion((v) => v + 1);
+    }
   }
 
   return (
@@ -93,8 +148,12 @@ export function AvatarForm({ me }: { me: { id: string; displayName: string; disa
         <UserAvatar
           user={me}
           size="large"
-          version={version}
+          source={image?.src ?? null}
           onImageShown={() => setHasImage(true)}
+          onImageFailed={() => {
+            setError(t('damaged'));
+            setHasImage(true);
+          }}
         />
         <label
           htmlFor={inputId}
@@ -108,7 +167,7 @@ export function AvatarForm({ me }: { me: { id: string; displayName: string; disa
             className="sr-only"
             type="file"
             accept="image/png,image/jpeg,image/gif,image/webp"
-            disabled={busy}
+            disabled={busy || !image || (image.src !== null && !hasImage)}
             onChange={(event) => {
               const file = event.currentTarget.files?.[0];
               event.currentTarget.value = '';

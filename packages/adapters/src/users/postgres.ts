@@ -481,7 +481,12 @@ export class PostgresUserRepository implements UserRepository {
       .where(eq(users.status, 'active'));
   }
 
-  async setAvatar(id: string, avatarId: string | null, at: Date): Promise<boolean> {
+  async setAvatar(
+    id: string,
+    avatarId: string | null,
+    at: Date,
+    expected: string | null,
+  ): Promise<boolean | 'conflict'> {
     return this.db.transaction(async (tx) => {
       const [row] = await tx
         .select({ avatarId: users.avatarId })
@@ -489,6 +494,7 @@ export class PostgresUserRepository implements UserRepository {
         .where(eq(users.id, id))
         .for('update');
       if (row === undefined) return false;
+      if (row.avatarId !== expected) return 'conflict';
       if (avatarId !== null && !(await takeReservation(tx, avatarStorageKey(avatarId)))) {
         return false;
       }

@@ -134,17 +134,38 @@ export function meRouter(deps: AppDeps) {
       set: os.me.avatar.set
         .use(signedIn(deps))
         .use(requireSession)
-        .handler(async ({ input: { file }, context, errors }) => {
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          const result = await setAvatar(deps, context.viewer.userId, bytes, AVATAR_MAX_BYTES);
-          if (result.kind === 'unsupported_type') throw errors.UNSUPPORTED_MEDIA_TYPE();
-          if (result.kind === 'too_large') throw errors.PAYLOAD_TOO_LARGE();
-        }),
+        .handler(
+          async ({
+            input: {
+              headers,
+              body: { file },
+            },
+            context,
+            errors,
+          }) => {
+            const expected = headers['if-match'];
+            if (expected === undefined) throw errors.PRECONDITION_REQUIRED();
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            const result = await setAvatar(
+              deps,
+              context.viewer.userId,
+              bytes,
+              AVATAR_MAX_BYTES,
+              expected,
+            );
+            if (result.kind === 'conflict') throw errors.CONFLICT();
+            if (result.kind === 'unsupported_type') throw errors.UNSUPPORTED_MEDIA_TYPE();
+            if (result.kind === 'too_large') throw errors.PAYLOAD_TOO_LARGE();
+          },
+        ),
       delete: os.me.avatar.delete
         .use(signedIn(deps))
         .use(requireSession)
-        .handler(async ({ context }) => {
-          await removeAvatar(deps, context.viewer.userId);
+        .handler(async ({ context, input, errors }) => {
+          const expected = input.headers['if-match'];
+          if (expected === undefined) throw errors.PRECONDITION_REQUIRED();
+          if ((await removeAvatar(deps, context.viewer.userId, expected)) === 'conflict')
+            throw errors.CONFLICT();
         }),
     },
   };
