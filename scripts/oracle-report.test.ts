@@ -181,9 +181,10 @@ const named = ['a', 'b', 'c', 'd', 'e'].map((name) => ({
 const names = named.map(({ key }) => key);
 /** 分けた 1 つで調べる変異。oracle-gaps に渡す引数から読む */
 function selected(shard: string, keys = names, previous?: string[]) {
-  const run = baseline(keys, [], {}, previous, false, ['--select', shard]);
+  const run = baseline(keys, [], {}, previous, false, ['--select', '--shard', shard]);
   expect(run.status).toBe(0);
-  const args = run.stdout.split('\0').slice(0, -1);
+  const [flag, source, ...args] = run.stdout.split('\0').slice(0, -1);
+  expect([flag, source]).toEqual(['--source', location.source]);
   expect(args.filter((_, i) => i % 2 === 0).every((arg) => arg === '--only')).toBe(true);
   return args.filter((_, i) => i % 2 === 1);
 }

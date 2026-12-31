@@ -67,7 +67,8 @@ it.each([
     }
     expect(jobs.gaps.if).toContain("github.event_name == 'pull_request'");
     // 週次と手動では全体を調べる gaps が照合するので、known は PR だけにする
-    expect(jobs.known.if).toBe("github.event_name == 'pull_request'");
+    expect(jobs.changed.if).toBe("github.event_name == 'pull_request'");
+    expect(jobs.known.needs).toBe('changed');
     expect(jobs.histories.if).not.toContain("github.event_name == 'pull_request'");
   }
   expect(workflow(file)).not.toMatch(/\bsecrets\b(?!\.GITHUB_TOKEN\b)|\benvironment:/i);

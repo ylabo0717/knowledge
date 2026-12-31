@@ -99,10 +99,35 @@ jobs:
             ${{ runner.temp }}/oracle/summary.md
           retention-days: 7
 
+  # 分けたジョブを無駄に起動しないよう、以前検出した変異の結果が変わりうるかを先に 1 回だけ調べる
+  changed:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    outputs:
+      found: ${{ steps.changed.outputs.found }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: 結果が変わりうる変更があるか調べる
+        id: changed
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- apps/web packages/contract \
+            package.json pnpm-lock.yaml pnpm-workspace.yaml vitest.shared.ts 'tsconfig*.json' \
+            scripts/autosave-baseline.mjs scripts/autosave-baseline.json scripts/editor-baseline.json \
+            .github/actions/setup .github/workflows/oracle.yml; then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+
   # 変更行の検査では、検査自体や公開先の比較・文言など依存先だけの変更を拾えない。
   # 自動保存と編集画面で以前検出した変異は、PR ごとにすべて調べ直す。1 台では 40 分を超えるので分ける。
   known:
-    if: github.event_name == 'pull_request'
+    needs: changed
+    if: needs.changed.outputs.found == 'true'
     name: 以前検出した変異 (${{ matrix.suite }} ${{ matrix.shard }})
     env:
       WEB_ORACLE_SUITE: ${{ matrix.suite }}
@@ -129,43 +154,28 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: 結果が変わりうる変更があるか調べる
-        id: changed
-        run: |
-          if git diff --quiet HEAD^1 HEAD -- apps/web packages/contract \
-            package.json pnpm-lock.yaml pnpm-workspace.yaml vitest.shared.ts 'tsconfig*.json' \
-            scripts/autosave-baseline.mjs scripts/autosave-baseline.json scripts/editor-baseline.json \
-            .github/actions/setup .github/workflows/oracle.yml; then
-            echo "found=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "found=true" >> "$GITHUB_OUTPUT"
-          fi
-      - if: steps.changed.outputs.found == 'true'
-        uses: ./.github/actions/setup # zizmor: ignore[self-repository]
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
       - name: 以前検出した変異を照合する
-        if: steps.changed.outputs.found == 'true'
         shell: bash
         run: |
-          baseline=scripts/autosave-baseline.json
-          sources=lib/autosave.ts
           args=(--shard "$SHARD")
+          baseline=scripts/autosave-baseline.json
           if [[ "$WEB_ORACLE_SUITE" == other ]]; then
-            baseline=scripts/editor-baseline.json
-            sources=app/notes/note-editor.tsx,lib/editor-session.ts
             args+=(--editor)
+            baseline=scripts/editor-baseline.json
           fi
           args+=("$baseline")
           if git cat-file -e "HEAD^1:$baseline"; then
             git show "HEAD^1:$baseline" > "$RUNNER_TEMP/previous.json"
             args+=("$RUNNER_TEMP/previous.json")
           fi
-          node scripts/autosave-baseline.mjs --select "${args[@]:1}" > "$RUNNER_TEMP/only"
-          mapfile -d '' -t only < "$RUNNER_TEMP/only"
+          node scripts/autosave-baseline.mjs --select "${args[@]}" > "$RUNNER_TEMP/selected"
+          mapfile -d '' -t selected < "$RUNNER_TEMP/selected"
           pnpm --filter @knowledge/web exec oracle-gaps --package . --config vitest.oracle.config.ts \
-            --source "$sources" "${only[@]}" --seed 1 --contexts 3 --out "$RUNNER_TEMP/oracle"
+            "${selected[@]}" --seed 1 --contexts 3 --out "$RUNNER_TEMP/oracle"
           node scripts/autosave-baseline.mjs "${args[@]}" < "$RUNNER_TEMP/oracle/results.json" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: 変異ごとの結果を残す
-        if: ${{ !cancelled() && steps.changed.outputs.found == 'true' }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: oracle-known-${{ strategy.job-index }}

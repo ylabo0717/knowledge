@@ -100,12 +100,13 @@ WEB_ORACLE_SUITE=autosave pnpm --filter @knowledge/web exec oracle-gaps --packag
 node scripts/autosave-baseline.mjs scripts/autosave-baseline.json < /tmp/autosave-all/results.json
 ```
 
-落ちたジョブと同じ分だけを手元で調べるときは、分けた番号を渡す。編集画面では `WEB_ORACLE_SUITE=other`、`--source app/notes/note-editor.tsx,lib/editor-session.ts` にし、`1/2` のあとに `--editor` を付け、`scripts/editor-baseline.json` を使う。
+落ちたジョブと同じ分だけを手元で調べるときは、分けた番号を渡す。
 
 ```bash
-mapfile -d '' -t only < <(node scripts/autosave-baseline.mjs --select 1/2 scripts/autosave-baseline.json)
-WEB_ORACLE_SUITE=autosave pnpm --filter @knowledge/web exec oracle-gaps --package . --config vitest.oracle.config.ts --source lib/autosave.ts "${only[@]}" --seed 1 --contexts 3 --out /tmp/autosave-shard
-node scripts/autosave-baseline.mjs --shard 1/2 scripts/autosave-baseline.json < /tmp/autosave-shard/results.json
+shard=(--shard 1/2 scripts/autosave-baseline.json)   # 編集画面は (--shard 1/8 --editor scripts/editor-baseline.json) と WEB_ORACLE_SUITE=other
+mapfile -d '' -t selected < <(node scripts/autosave-baseline.mjs --select "${shard[@]}")
+WEB_ORACLE_SUITE=autosave pnpm --filter @knowledge/web exec oracle-gaps --package . --config vitest.oracle.config.ts "${selected[@]}" --seed 1 --contexts 3 --out /tmp/autosave-shard
+node scripts/autosave-baseline.mjs "${shard[@]}" < /tmp/autosave-shard/results.json
 ```
 
 見逃しは検査を直す。実装変更で式が消えた場合は、対応する新しい式の検出結果と、同じ約束を引き続き確かめていることを確認する。新しい検出を固定するときも、次の手順で差分を確認してから基準を更新する。PR では変更前の基準にある変異が実装に残る限り、基準から外せない。

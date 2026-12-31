@@ -1,13 +1,20 @@
 import { readFileSync, writeFileSync } from 'node:fs';
+import { parseArgs } from 'node:util';
 
-const args = process.argv.slice(2);
 // PR では、検出基準にある変異だけを何台かに分けて調べる。ほかの変異の結果は合否に使わない。
-// --select <番号/数> で oracle-gaps に渡す引数を出し、その結果を --shard <番号/数> で照合する。
-const mode = ['--select', '--shard'].includes(args[0]) ? args.shift() : undefined;
-const shard = mode && args.shift();
-const editor = args[0] === '--editor';
-if (editor) args.shift();
-const [path, previous] = args;
+// --shard <番号/数> に --select を足すと oracle-gaps に渡す引数を出し、足さなければその結果を照合する。
+const {
+  values: { editor, record, shard, select },
+  positionals: [path, previous],
+} = parseArgs({
+  allowPositionals: true,
+  options: {
+    editor: { type: 'boolean' },
+    record: { type: 'boolean' },
+    shard: { type: 'string' },
+    select: { type: 'boolean' },
+  },
+});
 const label = editor ? '編集画面' : '自動保存';
 const sources = editor
   ? ['app/notes/note-editor.tsx', 'lib/editor-session.ts']
@@ -30,7 +37,9 @@ function keys(path) {
 }
 
 // 基準から外した変異も調べる。実装に残っていれば、外せないので落とす。
-const wanted = shard && inShard([...new Set([...keys(path), ...(previous ? keys(previous) : [])])]);
+const baseline = record ? [] : keys(path);
+const before = previous ? keys(previous) : [];
+const wanted = shard && inShard([...new Set([...baseline, ...before])]);
 
 function inShard(list) {
   const [index, total] = shard.split('/').map(Number);
@@ -47,14 +56,10 @@ function inShard(list) {
   );
 }
 
-function sameKeys(only, wanted) {
-  if (!wanted) return !only;
-  return only?.length === wanted.length && wanted.every((key) => only.includes(key));
-}
-
-if (mode === '--select') {
+if (select) {
   // process.stdout.write は、パイプに書き終える前に exit すると 64 KB で切れる。
-  writeFileSync(1, wanted.map((key) => `--only\0${key}\0`).join(''));
+  const args = ['--source', sources.join(), ...wanted.flatMap((key) => ['--only', key])];
+  writeFileSync(1, args.map((arg) => `${arg}\0`).join(''));
   process.exit();
 }
 
@@ -65,7 +70,7 @@ if (
   !sources.every((source) => options.sources.includes(source)) ||
   options.seed !== '1' ||
   options.diffBase ||
-  !sameKeys(options.only, wanted) ||
+  new Set(options.only).symmetricDifference(new Set(wanted)).size > 0 ||
   options.gapsOf ||
   options.sample ||
   options.noMutants ||
@@ -85,23 +90,16 @@ for (const result of results) {
   }
   current.set(key, result);
 }
-for (const source of wanted ? [] : sources) {
-  if (![...current.values()].some((row) => row.source === source))
-    throw new Error(`${source} の変異がありません`);
-}
-
-if (path === '--record') {
+if (record) {
   const detected = [...current.keys()].filter((key) => current.get(key).outcome === 'killed');
   validate(detected);
   console.log(JSON.stringify(detected.sort(), null, 2));
 } else {
-  const expected = new Set(keys(path).filter((key) => !wanted || wanted.includes(key)));
+  const expected = new Set(wanted ? baseline.filter((key) => wanted.includes(key)) : baseline);
   // 基準を更新する PR でも、実装に残る変異を基準から外して通せないようにする。
-  if (previous) {
-    for (const key of keys(previous)) {
-      if (current.has(key) && !expected.has(key)) {
-        throw new Error(`実装に残る変異を検出基準から削除しています ${JSON.stringify(key)}`);
-      }
+  for (const key of before) {
+    if (current.has(key) && !expected.has(key)) {
+      throw new Error(`実装に残る変異を検出基準から削除しています ${JSON.stringify(key)}`);
     }
   }
   let missing = 0;
