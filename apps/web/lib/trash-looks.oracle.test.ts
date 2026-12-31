@@ -37,11 +37,14 @@ oracleProperty({
     rows.map((row, i) => rows.some((other, j) => i !== j && row.seen === other.seen)),
   driver: (rows, observe) => {
     const items = rows.map((look) => ({ look }));
-    const alike = alikeItems(items, ({ look }) => look);
-    observe(
-      'ID を出す行',
-      items.map((item) => alike.has(item)),
-    );
+    let answer: boolean[] | string;
+    try {
+      const alike = alikeItems(items, ({ look }) => look);
+      answer = items.map((item) => alike.has(item));
+    } catch (error) {
+      answer = String(error);
+    }
+    observe('ID を出す行', answer);
   },
   check: (_, trace, expected) =>
     differs('ID を出す行', '見分け', trace[0]?.value, expected) ?? pass,
