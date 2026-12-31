@@ -64,13 +64,11 @@ export async function LoginMethods({ searchParams }: { searchParams: LoginSearch
             : t(`ssoFailures.${failure.data}`)}
         </p>
       )}
-      <div>
-        {/* API が ID プロバイダーへ移すので、先読みする Link にしない */}
-        <a href={startHref} className={linkButton('primary')}>
-          <LogInIcon />
-          {t('sso')}
-        </a>
-      </div>
+      {/* API が ID プロバイダーへ移すので、先読みする Link にしない */}
+      <a href={startHref} className={linkButton('primary')}>
+        <LogInIcon />
+        {t('sso')}
+      </a>
     </div>
   );
   return (

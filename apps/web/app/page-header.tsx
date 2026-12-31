@@ -21,6 +21,7 @@ export function BackLink({ href, label }: BackTarget) {
  * 絵文字やアイコンと組む見出し（ノート・本・人）、画面いっぱいに出す HTML のビューアーの見出し（ボタンと 1 行に並べる）、読み上げにだけ出す見出し（sr-only）は別
  */
 export function PageHeader({
+  mark,
   title,
   back,
   backExtra,
@@ -28,6 +29,8 @@ export function PageHeader({
   guide,
   focusId,
 }: {
+  /** 見出しの上の印。付けると、印と見出しを真ん中にそろえる（入口の画面） */
+  mark?: ReactNode;
   title: ReactNode;
   back?: BackTarget;
   /** 戻るリンクの右に並べるもの（一覧の絞り込みを外すリンク） */
@@ -40,14 +43,17 @@ export function PageHeader({
   focusId?: string;
 }) {
   return (
-    <header className="mb-6">
+    <header className={mark === undefined ? 'mb-6' : 'mb-6 text-center'}>
       {back && (
         <div className="mb-3 flex flex-wrap items-center gap-x-4 text-meta">
           <BackLink {...back} />
           {backExtra}
         </div>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      {mark}
+      <div
+        className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${mark === undefined ? 'justify-between' : 'mt-3 justify-center'}`}
+      >
         <h1
           className="m-0 min-w-0 wrap-anywhere"
           {...(focusId !== undefined && { id: focusId, tabIndex: -1 })}

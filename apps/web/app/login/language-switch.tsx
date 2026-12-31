@@ -13,7 +13,7 @@ export function LanguageSwitch() {
   const t = useTranslations('LanguageSwitch');
   const current = useLocale();
   return (
-    <fieldset className="mt-6 flex gap-4 text-meta">
+    <fieldset className="flex justify-center gap-4">
       <legend className="sr-only">{t('label')}</legend>
       {locales.map((locale) => (
         <button

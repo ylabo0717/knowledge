@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { Activity, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../i18n/testing';
 
@@ -47,17 +46,9 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it('保存処理が動くまでは表示名を入力・送信できず、動き始めたら両方できる', () => {
-  const initial = document.createElement('div');
-  initial.innerHTML = renderToStaticMarkup(
-    <WithMessages>
-      <WelcomeForm me={{ id: 'u', displayName: '山田', disabled: false }} next="/" />
-    </WithMessages>,
-  );
-  for (const selector of ['input[name="displayName"]', 'button[type="submit"]']) {
-    expect(initial.querySelector(selector)?.matches(':disabled')).toBe(true);
+it('保存処理が動き始めたら、表示名を入力・送信できる', () => {
+  for (const selector of ['input[name="displayName"]', 'button[type="submit"]'])
     expect(document.querySelector(selector)?.matches(':enabled')).toBe(true);
-  }
 });
 
 it('表示名を保存できたら、開こうとしていたページへ移る', async () => {

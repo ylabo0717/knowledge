@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getLocale, getTranslations } from 'next-intl/server';
+import { labeledRow } from '../../components/ui/field';
 import { HelpIcon } from '../../components/ui/icons';
 import { forPage, serverApi } from '../../lib/api-server';
 import { HELP_PATH, helpPath, helpSectionId, helpSections } from '../../lib/help';
@@ -26,18 +27,24 @@ async function HelpIndex() {
   const [t, locale, api] = await Promise.all([getTranslations('Help'), getLocale(), serverApi()]);
   const { pages } = await forPage(HELP_PATH, api.manual.list({ locale }));
   if (pages.length === 0) return <EmptyState icon={<HelpIcon />}>{t('none')}</EmptyState>;
-  return helpSections(pages).map(([section, entries]) => (
-    <section key={section} aria-labelledby={helpSectionId(section)}>
-      <h2 id={helpSectionId(section)}>{t(`section.${section}`)}</h2>
-      <ul className="m-0 grid list-none gap-2 p-0">
-        {entries.map(({ slug, title }) => (
-          <li key={slug}>
-            <Link href={helpPath(slug)} className="text-lead wrap-anywhere">
-              {title}
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
-  ));
+  return (
+    <div className="grid gap-10">
+      {helpSections(pages).map(([section, entries]) => (
+        <section key={section} aria-labelledby={helpSectionId(section)} className={labeledRow}>
+          <h2 id={helpSectionId(section)} className="m-0 text-lead">
+            {t(`section.${section}`)}
+          </h2>
+          <ul className="m-0 grid list-none gap-x-6 gap-y-3 p-0 md:grid-cols-2">
+            {entries.map(({ slug, title }) => (
+              <li key={slug}>
+                <Link href={helpPath(slug)} className="wrap-anywhere">
+                  {title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
 }

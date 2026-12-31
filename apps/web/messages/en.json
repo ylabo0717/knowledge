@@ -64,8 +64,9 @@
   },
   "Login": {
     "title": "Log in",
+    "heading": "Log in to knowledge",
     "confirm": "For security, log in again to confirm it's you. Then go back to the original tab and try again.",
-    "usageNotice": "We record how the service is used so we can improve it. <a>About usage records</a>",
+    "usageRecords": "About usage records",
     "sso": "Log in with SSO",
     "ssoFailures": {
       "failed": "Couldn't log in with SSO. Try again.",
@@ -77,7 +78,7 @@
     }
   },
   "LoginForm": {
-    "description": "We'll send a login code to your email. You don't need a password.",
+    "description": "We'll email you a login code.",
     "email": "Email address",
     "sendCode": "Send code",
     "codeSent": "Enter the {digits}-digit code we sent to <strong>{email}</strong>. It's valid for {minutes} minutes.",
@@ -2012,7 +2013,7 @@
   "Welcome": {
     "title": "Welcome",
     "guide": "Thanks for joining! Choose your display name.",
-    "profileVisibility": "Anyone signed in can see your display name and username (@{handle}). Your username is based on the part of your email address before @. Admins decide who can see your email address.",
+    "profileVisibility": "Anyone signed in can see your display name and username (@{handle}).",
     "mail": "You’ll receive notification emails in {language}. You can change the language in Settings."
   },
   "WelcomeForm": {

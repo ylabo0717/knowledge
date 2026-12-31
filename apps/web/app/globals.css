@@ -370,7 +370,7 @@
     margin: 32px auto 64px;
   }
 
-  main:where(:not([data-layout="list"], [data-layout="note"])),
+  main:where(:not([data-layout="list"], [data-layout="note"], [data-layout="entrance"])),
   .surface {
     padding: 32px 40px;
     border: 1px solid var(--color-border);
@@ -381,6 +381,29 @@
   /* 一覧の画面は白い面に入れず、地の上にカードを直に並べる（面の中のカードは枠で区切り、地の上のカードは枠を消す。styles.ts の card） */
   main[data-layout="list"] {
     padding: 0 16px;
+  }
+
+  /* 入口の画面（entrance.tsx）は、小さな面を画面の真ん中に置く。引くのは、隠したヘッダーの高さと上下の余白 */
+  main[data-layout="entrance"] {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    box-sizing: border-box;
+    max-width: 440px;
+    min-height: calc(100dvh - 140px);
+    margin-block: 0 70px;
+    padding: 16px;
+  }
+
+  /* 狭い面で題が折り返しても、語の途中で切らない */
+  main[data-layout="entrance"] h1 {
+    text-wrap: balance;
+    word-break: auto-phrase;
+  }
+
+  /* ログインの前は、ヘッダーの検索や「書く」が使えない。高さは残し、画面を移っても中身を動かさない */
+  body:has(> main[data-layout="entrance"]) > header {
+    visibility: hidden;
   }
 
   /* 読む画面は、記事だけを白い面（.surface）に載せ、コメントなどはその下の地に置く。幅は、ほかの画面の面の外の幅（760px + 余白と枠）と同じにする */
@@ -404,11 +427,18 @@
       margin: 0 0 32px;
     }
 
-    main:where(:not([data-layout="list"], [data-layout="note"])),
+    main:where(:not([data-layout="list"], [data-layout="note"], [data-layout="entrance"])),
     .surface {
       padding: 20px 16px;
       border-width: 0 0 1px;
       border-radius: 0;
+    }
+
+    /* 画面いっぱいに広げず、広い画面と同じカードのまま真ん中に置く */
+    main[data-layout="entrance"] > .surface {
+      padding: 28px 20px;
+      border-width: 1px;
+      border-radius: var(--radius-card);
     }
 
     main[data-layout="list"] {
