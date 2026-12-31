@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { beforeAll, describe, expect, inject, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import type { AttachmentWriter } from '../domain/attachment.js';
 import type { DomainEvent } from '../domain/event.js';
 import type {
@@ -4204,28 +4204,27 @@ describe('版の履歴と復元', () => {
           'max_duration',
           ...(people.tab2 === 'coEditor' ? ['takeover', 'refused'] : []),
         ];
-        const cases = new Map<string | undefined, Case<State, SessionStep>[]>();
+        let cases: Case<State, SessionStep>[] = [];
 
         // 探索と照合を 1 件のテストで行うと、CPU の割り当てが少ない環境で時間の上限に届く
         beforeAll(() => {
-          const spec = revisionSessionSpec(correctRules, people, modelCloseReason);
-          for (const found of collectCases(spec, key)) {
-            const kind = kindOf(found[1]);
-            const same = cases.get(kind);
-            if (same) same.push(found);
-            else cases.set(kind, [found]);
-          }
+          cases = collectCases(revisionSessionSpec(correctRules, people, modelCloseReason), key);
         }, 120_000);
+        // 数万件の状態を、残りのテストの間も持ち続けない
+        afterAll(() => {
+          cases = [];
+        });
 
         it('照合する操作の種類に、過不足がない', () => {
-          expect(new Set(cases.keys())).toEqual(new Set(kinds));
+          expect(new Set(cases.map(([, step]) => kindOf(step)))).toEqual(new Set(kinds));
         });
 
         it.each(kinds)('%s', { timeout: 120_000 }, async (kind) => {
-          const found = cases.get(kind);
-          if (!found) throw new Error('照合する遷移がない');
+          const found = cases.filter(([, step]) => kindOf(step) === kind);
+          expect(found.length).toBeGreaterThan(0);
           await conform(found, async (before, step) => {
-            if (step.operation) await checkSession(before, step.operation, step.state);
+            if (!step.operation) throw new Error('照合する操作がない');
+            await checkSession(before, step.operation, step.state);
           });
         });
       },

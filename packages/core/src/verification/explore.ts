@@ -29,14 +29,10 @@ type Numbers = readonly number[];
  * 状態の全体を毎回 JSON にして比べると、その文字列を作る時間と調べる時間が、検査の時間のほとんどになる
  */
 export class Numbering {
-  private readonly numbers = new Map<unknown, number>();
+  private readonly numbers = new Map<string, number>();
 
   of(value: unknown): number {
-    // 文字列も JSON にする。そのままだと、文字列 '[1]' と配列 [1] を取り違える
-    const key =
-      typeof value === 'string' || (typeof value === 'object' && value !== null)
-        ? JSON.stringify(value)
-        : value;
+    const key = JSON.stringify(value);
     const known = this.numbers.get(key);
     if (known !== undefined) return known;
     const number = this.numbers.size;
