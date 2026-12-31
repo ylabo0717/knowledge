@@ -445,8 +445,10 @@ export function mcpEndpoint(
       .clone()
       .json()
       .catch(() => undefined);
-    const listing =
-      (parsedBody as { method?: unknown } | null | undefined)?.method === 'tools/list';
+    // 2025 年版の仕様では、いくつかの要求を並びにして 1 度に送れる
+    const listing = [parsedBody]
+      .flat()
+      .some((message) => (message as { method?: unknown } | null)?.method === 'tools/list');
     const authInfo = { token: secret, clientId, scopes, extra: { listing } };
     return handler.fetch(request, { authInfo, parsedBody });
   };

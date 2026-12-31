@@ -1453,6 +1453,22 @@ describe('MCP（/mcp）', () => {
     );
   });
 
+  it('tools/list を並びの中に入れて送っても、使えるツールだけを並べる', async () => {
+    const s = setup();
+    const res = await s.app.request('/mcp', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${s.token('alice', ['notes:read'])}`,
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify([{ jsonrpc: '2.0', id: 1, method: 'tools/list' }]),
+    });
+    const body = await res.text();
+    expect(body).toContain('"list_notes"');
+    expect(body).not.toContain('"create_note"');
+  });
+
   it('list_tags に author を渡すと、その人のノートのタグだけを数える', async () => {
     const s = setup();
     const [alice, bob] = await Promise.all(['alice', 'bob'].map((h) => s.connect(s.token(h))));
