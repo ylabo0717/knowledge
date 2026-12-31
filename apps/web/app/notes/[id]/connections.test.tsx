@@ -53,6 +53,7 @@ it('書いた人が古いとした相手は、題のリンクの名前に「古�
     source: { id: 'n-1', title: '入口', url: '/notes/n-1', revision: 1, heading: null },
     relations: [linked('old', 'outdated'), linked('new', 'normal')],
     suggestions: [],
+    typedRelations: [],
     truncated: false,
   });
   await act(async () =>

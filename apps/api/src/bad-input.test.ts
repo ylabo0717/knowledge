@@ -675,6 +675,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     publishedRevision: mine.revision,
     readers: [],
     coEditors: [],
+    relationIds: [],
     audience: { visibility: 'public' },
     confirmed: { visibility: 'public', readers: [], coEditors: [] },
     // まだ編集していないコメント
