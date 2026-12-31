@@ -1611,6 +1611,55 @@ describe('MCP（/mcp）', () => {
     }
   });
 
+  it('get_revision_diff は、変わった行から離れた行を省いて数だけを返す', async () => {
+    const s = setup();
+    const alice = await s.connect(s.token('alice'));
+    const text = (changes: Record<number, string>) =>
+      Array.from({ length: 20 }, (_, i) => changes[i] ?? String(i)).join('\n');
+    const draft = await call<Draft>(alice, 'create_note', {
+      title: '手順',
+      markdown: text({}),
+      idempotencyKey: crypto.randomUUID(),
+    });
+    await publishSeen(alice, draft);
+    const { id } = draft;
+    const linesAfter = async (markdown: string, title = '手順') => {
+      const { version } = await call<Draft>(alice, 'get_draft', { id });
+      await publishSeen(
+        alice,
+        await call<Draft>(alice, 'update_note', { id, version, title, markdown }),
+      );
+      const { revisions } = await call<{ revisions: { number: number }[] }>(
+        alice,
+        'list_revisions',
+        { id },
+      );
+      const to = revisions[0]?.number;
+      const { diff } = await call<{
+        diff: { lines: { op: string; text?: string; count?: number }[] };
+      }>(alice, 'get_revision_diff', { id, from: 1, to });
+      return diff.lines.map(({ op, text, count }) => `${op} ${text ?? count}`);
+    };
+
+    expect(await linesAfter(text({ 5: '五', 12: '十二' }))).toEqual([
+      'skipped 2',
+      ...[
+        'equal 2',
+        'equal 3',
+        'equal 4',
+        'delete 5',
+        'insert 五',
+        'equal 6',
+        'equal 7',
+        'equal 8',
+      ],
+      ...['equal 9', 'equal 10', 'equal 11', 'delete 12', 'insert 十二'],
+      ...['equal 13', 'equal 14', 'equal 15', 'skipped 4'],
+    ]);
+    // 題だけを変えた版では、本文の行は 1 つも並ばない
+    expect(await linesAfter(text({}), '新しい手順')).toEqual(['skipped 20']);
+  });
+
   it('list_tags に author を渡すと、その人のノートのタグだけを数える', async () => {
     const s = setup();
     const [alice, bob] = await Promise.all(['alice', 'bob'].map((h) => s.connect(s.token(h))));
