@@ -1,0 +1,409 @@
+import { MemoryApiTokenRepository, MemoryUserRepository } from '@knowledge/adapters';
+import { contract, type OperationAuth } from '@knowledge/contract';
+import { hasScope, type TokenScope } from '@knowledge/core';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { implement, ORPCError, type Router, traverseContractProcedures } from '@orpc/server';
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import type { RequestContext } from './context.js';
+import { mcpEndpoint } from './mcp.js';
+import { documented } from './openapi.js';
+
+/**
+ * API の操作と MCP のツールの対応表。API でできることを MCP からもできるようにするため、
+ * トークンで呼べる操作とログインの要らない操作に、呼ぶツールか、まだない理由を必ず決める。操作かツールを足すと、ここに書くまでテストが落ちる。
+ * ログインのセッションだけの操作は #232、管理者だけの操作は #233 でまとめて扱うので、並べない
+ */
+type Coverage =
+  /** 作るまでの間だけ。担当の issue */
+  | { todo: `#${number}` }
+  /** MCP に載せない。理由 */
+  | { excluded: string }
+  | {
+      tool: string;
+      /** ツールの引数の例。ツールのどの引数も、どれかの例で送る。操作に届くことを確かめる */
+      calls: Record<string, unknown>[];
+      /** 名前を変えて送る操作の入力。操作での名前 → ツールの引数の名前 */
+      renamed?: Record<string, string>;
+      /** ツールで送れない入力と、返さない出力。担当の issue か理由 */
+      lacks?: Record<string, string>;
+    };
+
+const id = '01936f0e-0000-7000-8000-000000000001';
+const page = { cursor: 'cursor-1', limit: 7 };
+const range = { from: '2026-11-02', to: '2026-11-30' };
+const SAME_AS_TOOL =
+  'create_attachment_upload_url で受け取った URL へ、AI が手元のファイルを直に送る。中身を MCP で送ると、AI の文脈をファイルで埋める';
+
+const coverage: Record<string, Coverage> = {
+  health: { excluded: '監視が使う。MCP につながれば、動いていると分かる' },
+  readiness: { excluded: '監視が使う。MCP につながれば、動いていると分かる' },
+  'notes.list': {
+    tool: 'list_notes',
+    calls: [
+      {
+        state: 'published',
+        scope: 'bookmarks',
+        author: 'bob',
+        tag: '障害',
+        updatedSince: '2026-12-01T00:00:00.000Z',
+        muted: 'hide',
+        unread: 'only',
+        aiGenerated: 'hide',
+        ...page,
+      },
+    ],
+  },
+  'notes.get': {
+    tool: 'get_note',
+    calls: [{ id, format: 'markdown', heading: '手順' }],
+    lacks: { 'format=html': '#231', 'format=both': '#231' },
+  },
+  'notes.getMarkdown': { todo: '#231' },
+  'notes.getDraft': { tool: 'get_draft', calls: [{ id }] },
+  'notes.insights': { todo: '#228' },
+  'notes.backlinks': { tool: 'get_backlinks', calls: [{ id }] },
+  'notes.connections': {
+    tool: 'get_note_connections',
+    calls: [{ id, revision: 3, heading: '手順', limit: 7 }],
+  },
+  'notes.titleCandidates': { todo: '#228' },
+  'notes.linkPreviews': { todo: '#228' },
+  'notes.like': { todo: '#230' },
+  'notes.unlike': { todo: '#230' },
+  'notes.bookmark': { todo: '#230' },
+  'notes.reviewBookmark': { todo: '#230' },
+  'notes.unbookmark': { todo: '#230' },
+  'notes.mute': { todo: '#230' },
+  'notes.unmute': { todo: '#230' },
+  'notes.pin': { todo: '#230' },
+  'notes.unpin': { todo: '#230' },
+  'notes.changeStatus': { todo: '#229' },
+  'notes.create': {
+    tool: 'create_note',
+    calls: [
+      {
+        title: '手順',
+        dailyDate: '2026-12-30',
+        tags: ['障害'],
+        emoji: '📝',
+        aiGenerated: true,
+        markdown: '本文',
+        visibility: 'private',
+        idempotencyKey: 'key-1',
+      },
+    ],
+    renamed: { 'idempotency-key': 'idempotencyKey' },
+  },
+  'notes.update': {
+    tool: 'update_note',
+    calls: [
+      {
+        id,
+        version: 7,
+        title: '手順',
+        tags: ['障害'],
+        emoji: '📝',
+        aiGenerated: true,
+        markdown: '本文',
+      },
+    ],
+    renamed: { 'if-match': 'version' },
+  },
+  'notes.publish': {
+    tool: 'publish_note',
+    calls: [
+      {
+        id,
+        version: 7,
+        visibility: 'restricted',
+        publishedRevision: 3,
+        readers: ['bob'],
+        coEditors: ['carol'],
+      },
+    ],
+    renamed: { 'if-match': 'version' },
+    lacks: { audience: '#229', clearOutdated: '#229', confirmSecrets: '#232' },
+  },
+  'notes.changeVisibility': { todo: '#229' },
+  'notes.addReader': { todo: '#229' },
+  'notes.removeReader': { todo: '#229' },
+  'notes.addCoEditor': { todo: '#229' },
+  'notes.removeCoEditor': { todo: '#229' },
+  'notes.changeAcceptsComments': { todo: '#229' },
+  'notes.trash': { todo: '#229' },
+  'notes.restore': { todo: '#229' },
+  'notes.listTrash': { todo: '#229' },
+  'revisions.list': { todo: '#226' },
+  'revisions.get': { todo: '#226' },
+  'revisions.restore': { todo: '#229' },
+  'comments.list': { todo: '#226' },
+  'comments.create': { todo: '#230' },
+  'comments.update': { todo: '#230' },
+  'comments.delete': { todo: '#230' },
+  'comments.like': { todo: '#230' },
+  'comments.unlike': { todo: '#230' },
+  'attachments.upload': { excluded: SAME_AS_TOOL },
+  'attachments.createUploadUrl': { tool: 'create_attachment_upload_url', calls: [{}] },
+  'attachments.uploadToUrl': { excluded: SAME_AS_TOOL },
+  'attachments.get': { todo: '#231' },
+  'attachments.text': { tool: 'get_attachment', calls: [{ id, offset: 5, limit: 7 }] },
+  'books.list': {
+    tool: 'list_books',
+    calls: [{ q: '障害', match: 'literal', author: 'bob', note: id, ...page }],
+  },
+  'books.get': { tool: 'get_book', calls: [{ id }] },
+  'books.create': { todo: '#229' },
+  'books.update': { todo: '#229' },
+  'books.delete': { todo: '#229' },
+  'tags.list': { tool: 'list_tags', calls: [{ author: 'bob' }] },
+  'tags.follow': { todo: '#230' },
+  'tags.unfollow': { todo: '#230' },
+  'tags.mute': { todo: '#230' },
+  'tags.unmute': { todo: '#230' },
+  preview: { todo: '#231' },
+  search: {
+    tool: 'search_notes',
+    calls: [
+      {
+        q: '障害',
+        match: 'partial',
+        author: 'bob',
+        tag: '手順',
+        target: 'title',
+        period: '7d',
+        sort: 'updated',
+        scope: 'bookmarks',
+        aiGenerated: 'hide',
+        ...page,
+      },
+    ],
+  },
+  changes: { todo: '#228' },
+  feed: { todo: '#228' },
+  'notifications.list': { todo: '#228' },
+  'notifications.count': { todo: '#228' },
+  'notifications.seen': { todo: '#230' },
+  'notifications.read': { todo: '#230' },
+  'manual.list': { tool: 'list_manual', calls: [{ q: 'MCP', match: 'literal', locale: 'en' }] },
+  'manual.get': {
+    tool: 'get_manual_page',
+    calls: [{ slug: 'mcp', locale: 'en' }],
+    lacks: { html: '#231' },
+  },
+  siteGuide: { tool: 'get_site_guide', calls: [{ locale: 'en' }], lacks: { html: '#231' } },
+  'usage.metrics': { tool: 'list_usage_metrics', calls: [{}] },
+  'usage.series': {
+    tool: 'get_usage_series',
+    calls: [{ metric: 'publishers', unit: 'week', ...range }],
+  },
+  'usage.distribution': { tool: 'get_usage_distribution', calls: [{ to: range.to }] },
+  'usage.retention': { tool: 'get_usage_retention', calls: [{}] },
+  'usage.searches': { tool: 'list_usage_searches', calls: [{ ...range, limit: 7 }] },
+  'usage.reading': { tool: 'get_usage_reading', calls: [range] },
+  'usage.writing': { tool: 'get_usage_writing', calls: [range] },
+  'usage.content': { tool: 'list_usage_content', calls: [{ ...range, limit: 7 }] },
+  usageRecordSettings: { excluded: '画面が、閲覧の記録を送るかを決めるために読む' },
+  'auth.methods': { todo: '#232' },
+  'auth.requestCode': { todo: '#232' },
+  'auth.login': { todo: '#232' },
+  'auth.loginWithLink': { todo: '#232' },
+  'auth.logout': { todo: '#232' },
+  'users.list': { todo: '#228' },
+  'users.get': { todo: '#228' },
+  'users.commonGround': { todo: '#228' },
+  'users.follow': { todo: '#230' },
+  'users.unfollow': { todo: '#230' },
+  'users.mute': { todo: '#230' },
+  'users.unmute': { todo: '#230' },
+  'authors.list': { todo: '#228' },
+  'me.get': { todo: '#228' },
+  'me.insights': { todo: '#228' },
+  'me.yearReview': { todo: '#228' },
+  'me.bookmarks': { todo: '#228' },
+  'me.bookmarked': { todo: '#228' },
+  'me.follows.list': { todo: '#228' },
+  'me.follows.notes': { todo: '#228' },
+  'me.drafts': { todo: '#228' },
+  'me.notes.list': { todo: '#228' },
+  'me.notes.counts': { todo: '#228' },
+  'me.tasks': { todo: '#228' },
+};
+
+type JsonSchema = {
+  properties?: Record<string, JsonSchema>;
+  enum?: unknown[];
+  anyOf?: JsonSchema[];
+  oneOf?: JsonSchema[];
+  allOf?: JsonSchema[];
+};
+
+/** スキーマの一番外の項目の名前。決まった値から選ぶ項目は、「名前=値」も並べる。どれか 1 つの形（union）なら、どの形の項目も集める */
+const fieldsOf = (schema: JsonSchema | undefined): string[] => [
+  ...Object.entries(schema?.properties ?? {}).flatMap(([name, { enum: values = [] }]) => [
+    name,
+    ...values.map((value) => `${name}=${value}`),
+  ]),
+  ...[...(schema?.anyOf ?? []), ...(schema?.oneOf ?? []), ...(schema?.allOf ?? [])].flatMap(
+    fieldsOf,
+  ),
+];
+
+const jsonSchema = (schema: unknown, io: 'input' | 'output') =>
+  schema === undefined
+    ? undefined
+    : (z.toJSONSchema(schema as z.ZodType, { io, unrepresentable: 'any' }) as JsonSchema);
+
+/** 操作の入力の項目。REST で params・query・headers・body に分かれている項目は、中の項目を並べる */
+const inputFieldsOf = (schema: JsonSchema | undefined) =>
+  fieldsOf(schema).flatMap((field) =>
+    ['params', 'query', 'headers', 'body'].includes(field)
+      ? fieldsOf(schema?.properties?.[field])
+      : [field],
+  );
+
+/** 値の中の、文字・数・真偽の一覧。If-Match の "7" のように、送るときに文字になるものがあるので、文字にそろえる */
+const leavesOf = (value: unknown): string[] =>
+  value instanceof Date
+    ? [value.toISOString()]
+    : value === null || typeof value !== 'object'
+      ? [String(value)]
+      : Object.values(value).flatMap(leavesOf);
+
+/** 仕様書に載る操作。名前は契約の道を . でつないだもの */
+const operations = new Map<string, { auth: OperationAuth; input: string[]; output: string[] }>();
+traverseContractProcedures({ path: [], router: documented }, ({ contract: procedure, path }) => {
+  const { meta, inputSchema, outputSchema } = procedure['~orpc'];
+  operations.set(path.join('.'), {
+    auth: (meta as { auth: OperationAuth }).auth,
+    input: inputFieldsOf(jsonSchema(inputSchema, 'input')),
+    output: fieldsOf(jsonSchema(outputSchema, 'output')),
+  });
+});
+
+const tools = Object.entries(coverage).flatMap(([operation, entry]) =>
+  'tool' in entry ? [{ operation, ...entry }] : [],
+);
+
+/** 手続きを呼ばれた操作と入力の記録に替えた router で MCP の入口を作る。手続きは必ず CALLED のエラーで終わる */
+function setup() {
+  const called: { operation: string; input: unknown }[] = [];
+  const os = implement(contract).$context<RequestContext>();
+  const router: Record<string, unknown> = {};
+  traverseContractProcedures({ path: [], router: contract }, ({ path }) => {
+    let builder: unknown = os;
+    let at = router;
+    for (const [i, key] of path.entries()) {
+      builder = (builder as Record<string, unknown>)[key];
+      if (i === path.length - 1) {
+        at[key] = (builder as (typeof os)['health']).handler(({ input }) => {
+          called.push({ operation: path.join('.'), input });
+          throw new ORPCError('CALLED');
+        });
+      } else {
+        at[key] ??= {};
+        at = at[key] as Record<string, unknown>;
+      }
+    }
+  });
+  const users = new MemoryUserRepository();
+  const tokens = new MemoryApiTokenRepository(users);
+  const endpoint = mcpEndpoint(router as Router<typeof contract, RequestContext>, {
+    tokens,
+    clock: { now: () => new Date('2026-12-31T10:00:00+09:00') },
+    webOrigin: 'https://knowledge.example.com',
+  });
+  const connect = async (scopes: TokenScope[]) => {
+    const secret = `secret-${scopes.join()}`;
+    const user = users.insert({ handle: `u${called.length}`, displayName: 'alice', role: 'admin' });
+    tokens.insert({ secret, userId: user, scopes, expiresAt: null, revokedAt: null });
+    const client = new Client({ name: 'test', version: '0.0.0' });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL('http://localhost/mcp'), {
+        requestInit: { headers: { authorization: `Bearer ${secret}` } },
+        fetch: async (url, init) => endpoint(new Request(url, init)),
+      }),
+    );
+    return client;
+  };
+  return { connect, called };
+}
+
+const everything: TokenScope[] = ['notes:write', 'usage:read'];
+
+const scopeOf = (operation: string) => {
+  const auth = operations.get(operation)?.auth;
+  if (auth === undefined || !('scope' in auth)) {
+    throw new Error(`${operation} はトークンで呼べない`);
+  }
+  return auth.scope;
+};
+
+describe('API と MCP の対応表', () => {
+  it('トークンで呼べる操作とログインの要らない操作は、どれも対応を決めてある', () => {
+    const needed = [...operations]
+      .filter(([, { auth }]) => !['session', 'admin', 'webServer'].includes(auth.kind))
+      .map(([name]) => name);
+    expect(Object.keys(coverage).toSorted()).toEqual(needed.toSorted());
+  });
+
+  it.each([
+    [['notes:read']],
+    [['notes:draft']],
+    [['notes:write']],
+    [['usage:read']],
+    [['notes:read', 'usage:read']],
+    [everything],
+  ] as [TokenScope[]][])(
+    '%s のトークンには、その権限で使えるツールだけを並べる',
+    async (scopes) => {
+      const { tools: listed } = await (await setup().connect(scopes)).listTools();
+      const usable = tools.filter(({ operation }) => {
+        const scope = scopeOf(operation);
+        return scope === null || hasScope(scopes, scope);
+      });
+      expect(listed.map(({ name }) => name).toSorted()).toEqual(
+        usable.map(({ tool }) => tool).toSorted(),
+      );
+    },
+  );
+
+  it('読むだけの操作のツールにだけ、読み取り専用の印を付ける', async () => {
+    const { tools: listed } = await (await setup().connect(everything)).listTools();
+    for (const { tool, operation } of tools) {
+      const scope = scopeOf(operation);
+      expect(listed.find(({ name }) => name === tool)?.annotations?.readOnlyHint, tool).toBe(
+        scope === null || scope === 'notes:read' || scope === 'usage:read',
+      );
+    }
+  });
+
+  it.each(tools)(
+    '$tool は $operation を呼び、引数がすべて届く',
+    async ({ tool, operation, calls, renamed = {}, lacks = {} }) => {
+      const s = setup();
+      const client = await s.connect(everything);
+      for (const args of calls) {
+        const result = await client.callTool({ name: tool, arguments: args });
+        expect(JSON.stringify(result.content)).toContain('CALLED');
+        const call = s.called.at(-1);
+        expect(call?.operation).toBe(operation);
+        expect(leavesOf(call?.input)).toEqual(expect.arrayContaining(leavesOf(args)));
+      }
+
+      const listed = (await client.listTools()).tools.find(({ name }) => name === tool);
+      const sent = fieldsOf(listed?.inputSchema as JsonSchema);
+      expect([...new Set(calls.flatMap(Object.keys))].toSorted()).toEqual(
+        sent.filter((field) => !field.includes('=')).toSorted(),
+      );
+      const { input = [], output = [] } = operations.get(operation) ?? {};
+      const returned = fieldsOf(listed?.outputSchema as JsonSchema);
+      expect(
+        [
+          ...input.filter((field) => !sent.includes(renamed[field] ?? field)),
+          ...output.filter((field) => !returned.includes(field)),
+        ].toSorted(),
+      ).toEqual(Object.keys(lacks).toSorted());
+    },
+  );
+});

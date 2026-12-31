@@ -1437,6 +1437,43 @@ describe('MCP（/mcp）', () => {
     ).toBe('FORBIDDEN');
   });
 
+  it('一覧に出ないツールを、前の一覧のまま呼んでも、REST と同じ FORBIDDEN で断る', async () => {
+    const s = setup();
+    const secret = s.token('alice', ['notes:read']);
+    const client = await s.connect(secret);
+    const names = (await client.listTools()).tools.map(({ name }) => name);
+    expect(names).not.toContain('create_note');
+    expect(names).not.toContain('get_usage_retention');
+    const rest = await s.app.request('/api/v1/usage/retention', {
+      headers: { authorization: `Bearer ${secret}` },
+    });
+    expect(rest.status).toBe(403);
+    expect((await callError(client, 'get_usage_retention', {})).code).toBe(
+      ((await rest.json()) as { code: string }).code,
+    );
+  });
+
+  it('list_tags に author を渡すと、その人のノートのタグだけを数える', async () => {
+    const s = setup();
+    const [alice, bob] = await Promise.all(['alice', 'bob'].map((h) => s.connect(s.token(h))));
+    if (alice === undefined || bob === undefined) throw new Error('つなげていない');
+    for (const [client, tag] of [
+      [alice, '障害'],
+      [bob, '手順'],
+    ] as const) {
+      const draft = await call<Draft>(client, 'create_note', {
+        title: tag,
+        tags: [tag],
+        idempotencyKey: crypto.randomUUID(),
+      });
+      await publishSeen(client, draft);
+    }
+    const { tags } = await call<{ tags: { name: string }[] }>(alice, 'list_tags', {
+      author: 'bob',
+    });
+    expect(tags.map(({ name }) => name)).toEqual(['手順']);
+  });
+
   it('下書きまでのトークンは、MCP で下書きを作って直せるが、MCP でも REST でも公開と公開範囲の変更はできない', async () => {
     const s = setup();
     const secret = s.token('alice', ['notes:draft']);

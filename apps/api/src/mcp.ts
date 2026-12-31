@@ -1,4 +1,10 @@
-import { contract, noteDraft, noteFormat, TOKEN_REQUESTS_PER_MINUTE } from '@knowledge/contract';
+import {
+  contract,
+  noteDraft,
+  noteFormat,
+  type OperationAuth,
+  TOKEN_REQUESTS_PER_MINUTE,
+} from '@knowledge/contract';
 import { authenticateToken, hasScope, isTokenScope, type TokenScope } from '@knowledge/core';
 import { getLogger } from '@knowledge/logger';
 import {
@@ -142,12 +148,13 @@ function errorResult(error: { code: string; message: string; data?: unknown }): 
   return { isError: true, content: [{ type: 'text', text: JSON.stringify(error) }] };
 }
 
-/** ツールにする手続き。入力のない手続きの inputSchema は、型の上では何でも受け取る形になっている */
+/** ツールにする手続き。トークンで呼べるものだけ。入力のない手続きの inputSchema は、型の上では何でも受け取る形になっている */
 type Procedure = {
   '~orpc': {
     inputSchema?: unknown;
     outputSchema?: z.ZodType | undefined;
     route: { description?: string | undefined };
+    meta: { auth: Extract<OperationAuth, { scope: unknown }> };
   };
 };
 type InputOf<P extends Procedure> =
@@ -155,12 +162,14 @@ type InputOf<P extends Procedure> =
 
 /**
  * Authorization ヘッダーの持ち主として手続きを呼ぶ MCP のサーバー。
- * 利用の統計のツールは、読めるトークンにだけ見せる（ほとんどの人には使えないツールで、AI の読む量を増やさない）
+ * ツールの一覧には、このトークンで使えるものだけを並べる。使えないツールの説明まで AI に読ませず、呼んで断られる手間も省く
  */
 function createServer(
   router: Router<typeof contract, RequestContext>,
   authorization: string,
   scopes: readonly TokenScope[],
+  /** ツールの一覧を返す要求か */
+  listing: boolean,
 ) {
   const readsUsage = hasScope(scopes, 'usage:read');
   const permission = (scope: TokenScope) => (hasScope(scopes, scope) ? '可' : '不可');
@@ -178,7 +187,7 @@ function createServer(
     { name: 'knowledge', version: '0.1.0' },
     {
       instructions: [
-        `このトークンでのノートの読み取り（notes:read）は${permission('notes:read')}、下書きの作成・更新（notes:draft）は${permission('notes:draft')}、公開（notes:write）は${permission('notes:write')}です。使えない操作もツール一覧には含まれます。`,
+        `このトークンでのノートの読み取り（notes:read）は${permission('notes:read')}、下書きの作成・更新（notes:draft）は${permission('notes:draft')}、公開（notes:write）は${permission('notes:write')}です。ツール一覧には使えるものだけが並びます。`,
         INSTRUCTIONS,
         ...(draftsOnly ? [DRAFT_ONLY_INSTRUCTIONS] : []),
         ...(readsUsage ? [USAGE_INSTRUCTIONS] : []),
@@ -186,7 +195,9 @@ function createServer(
     },
   );
   /**
-   * 手続きを呼ぶツールを足す。説明と入出力の形は手続きのもので、変えるものだけを指定する。
+   * 手続きを呼ぶツールを足す。一覧を返すときは、権限の足りないものを足さない。それ以外の要求では足しておき、
+   * 権限が変わる前の一覧から呼ばれても、「ツールがない」ではなく REST と同じ FORBIDDEN で断る。
+   * 説明と入出力の形は手続きのもので、変えるものだけを指定する。
    */
   const tool = <P extends Procedure, I extends z.ZodType = InputOf<P>>(
     procedure: P,
@@ -199,6 +210,8 @@ function createServer(
     },
     run: (args: z.output<I>) => Promise<unknown>,
   ) => {
+    const { auth } = procedure['~orpc'].meta;
+    if (listing && auth.scope !== null && !hasScope(scopes, auth.scope)) return;
     server.registerTool(
       name,
       {
@@ -235,7 +248,7 @@ function createServer(
     {
       description: `${contract.tags.list['~orpc'].route.description}${UNTRUSTED}`,
     },
-    () => api.tags.list({}),
+    (args) => api.tags.list(args),
   );
   tool(
     contract.notes.get,
@@ -374,18 +387,16 @@ function createServer(
         body: { visibility, publishedRevision, readers, coEditors },
       }),
   );
-  if (readsUsage) {
-    tool(contract.usage.metrics, 'list_usage_metrics', {}, () => api.usage.metrics());
-    tool(contract.usage.series, 'get_usage_series', {}, (args) => api.usage.series(args));
-    tool(contract.usage.distribution, 'get_usage_distribution', {}, (args) =>
-      api.usage.distribution(args),
-    );
-    tool(contract.usage.retention, 'get_usage_retention', {}, () => api.usage.retention());
-    tool(contract.usage.reading, 'get_usage_reading', {}, (args) => api.usage.reading(args));
-    tool(contract.usage.writing, 'get_usage_writing', {}, (args) => api.usage.writing(args));
-    tool(contract.usage.searches, 'list_usage_searches', {}, (args) => api.usage.searches(args));
-    tool(contract.usage.content, 'list_usage_content', {}, (args) => api.usage.content(args));
-  }
+  tool(contract.usage.metrics, 'list_usage_metrics', {}, () => api.usage.metrics());
+  tool(contract.usage.series, 'get_usage_series', {}, (args) => api.usage.series(args));
+  tool(contract.usage.distribution, 'get_usage_distribution', {}, (args) =>
+    api.usage.distribution(args),
+  );
+  tool(contract.usage.retention, 'get_usage_retention', {}, () => api.usage.retention());
+  tool(contract.usage.reading, 'get_usage_reading', {}, (args) => api.usage.reading(args));
+  tool(contract.usage.writing, 'get_usage_writing', {}, (args) => api.usage.writing(args));
+  tool(contract.usage.searches, 'list_usage_searches', {}, (args) => api.usage.searches(args));
+  tool(contract.usage.content, 'list_usage_content', {}, (args) => api.usage.content(args));
   return server;
 }
 
@@ -404,6 +415,7 @@ export function mcpEndpoint(
         router,
         requestInfo?.headers.get('authorization') ?? '',
         (authInfo?.scopes ?? []).filter(isTokenScope),
+        authInfo?.extra?.listing === true,
       ),
     { onerror: (error) => logger.warn('MCP の要求を断った', { error }) },
   );
@@ -428,6 +440,14 @@ export function mcpEndpoint(
       return res;
     }
     const { tokenId: clientId, scopes } = viewer;
-    return handler.fetch(request, { authInfo: { token: secret, clientId, scopes } });
+    // 読めない本文は undefined のままにし、断り方を SDK に任せる
+    const parsedBody: unknown = await request
+      .clone()
+      .json()
+      .catch(() => undefined);
+    const listing =
+      (parsedBody as { method?: unknown } | null | undefined)?.method === 'tools/list';
+    const authInfo = { token: secret, clientId, scopes, extra: { listing } };
+    return handler.fetch(request, { authInfo, parsedBody });
   };
 }
