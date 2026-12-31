@@ -41,13 +41,14 @@ const plain = ['bg', 'canvas', 'subtle-bg', 'dim-bg'];
 const meaningful = ['accent-soft', 'notice-bg', 'danger-bg', 'ai-bg', 'added-bg'];
 /** 文字の色と、載せてよい面 */
 const surfaces: Record<string, string[]> = {
-  fg: [...plain, ...meaningful],
+  fg: [...plain, ...meaningful, 'heat-1', 'heat-2', 'heat-3'],
+  bg: ['fg'],
   muted: [...plain, ...meaningful],
   accent: [...plain, ...meaningful],
   danger: [...plain, 'danger-bg'],
   added: [...plain, 'added-bg'],
   ai: [...plain, 'ai-bg'],
-  'on-primary': ['primary', 'primary-hover', 'heat-4'],
+  'on-primary': ['primary', 'primary-hover', 'danger', 'heat-4'],
   'code-keyword': ['dim-bg'],
   'code-string': ['dim-bg'],
   'code-comment': ['dim-bg'],
@@ -63,7 +64,7 @@ const surfaces: Record<string, string[]> = {
 /** 文字にも、文字を載せる面にも使わない色（線・塗り・図） */
 const decorative = [
   ...['border', 'border-strong', 'brand', 'notice', 'chart-1', 'chart-2', 'chart-3'],
-  ...['grass-0', 'grass-1', 'grass-2', 'grass-3', 'grass-4', 'heat-1', 'heat-2', 'heat-3'],
+  ...['grass-0', 'grass-1', 'grass-2', 'grass-3', 'grass-4'],
 ];
 
 it('どの色も、文字・文字を載せる面・どちらでもない色のどれかに分けてある', () => {
