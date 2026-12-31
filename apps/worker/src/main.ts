@@ -285,10 +285,10 @@ async function main() {
       const sessionCount = await sessions.deleteExpired(now);
       const codeCount = await loginCodes.deleteExpired(now);
       const attemptCount = await loginAttempts.deleteExpired(now);
-      const uploadCount = await tokens.deleteExpiredUrlSecrets(now);
+      const urlCount = await tokens.deleteExpiredUrlSecrets(now);
       logger.info(
-        '期限切れのログインのセッションを {sessionCount} 件、コードを {codeCount} 件、終わった試行の回数を {attemptCount} 件、アップロード用の URL を {uploadCount} 件消した',
-        { sessionCount, codeCount, attemptCount, uploadCount },
+        '期限切れのログインのセッションを {sessionCount} 件、コードを {codeCount} 件、終わった試行の回数を {attemptCount} 件、一時 URL を {urlCount} 件消した',
+        { sessionCount, codeCount, attemptCount, urlCount },
       );
     },
     [QUEUES.readContents]: async () => {

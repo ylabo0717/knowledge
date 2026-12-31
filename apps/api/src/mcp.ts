@@ -372,7 +372,7 @@ function createServer(
       /** 手続きの説明のあとに足す文 */
       suffix?: string;
       inputSchema?: I;
-      /** 手続きの出力から、AI に要らない項目（markdown と同じ中身の html など）を除いた形。結果もこの形に削る */
+      /** 手続きの出力から、AI に要らない項目（markdown と同じ中身の html など）を除くか、省けるようにした形。結果もこの形に削る */
       outputSchema?: z.ZodType;
       /** 書き込みのツールの、消すか・外に見えるか。下書きを書く権限が要るだけで何も変えないものは、読み取り専用にする */
       annotations?: Pick<ToolAnnotations, 'destructiveHint' | 'openWorldHint' | 'readOnlyHint'>;
@@ -477,7 +477,6 @@ function createServer(
     'get_note',
     {
       suffix: `。本文は、format を省くと markdown で返す。長いノートは format: none で headings だけを見てから、要る節を heading で読む。全文を手元に保存するだけなら、読まずに create_download_url を使う${UNTRUSTED}`,
-      // 画面用の HTML は長く、中身は markdown と同じなので、頼まれたときだけ返す
       inputSchema: input(contract.notes.get).extend({ format: noteFormat.default('markdown') }),
     },
     (args) => api.notes.get(args),

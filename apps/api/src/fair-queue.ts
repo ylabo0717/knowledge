@@ -1,4 +1,10 @@
-import { contract, notesZip, ownNotesZip, tooManyWaiting } from '@knowledge/contract';
+import {
+  contract,
+  downloadFromUrl,
+  notesZip,
+  ownNotesZip,
+  tooManyWaiting,
+} from '@knowledge/contract';
 import { PIECE_BYTES } from '@knowledge/core';
 import type { Context, MiddlewareHandler } from 'hono';
 import { getCookie } from 'hono/cookie';
@@ -32,6 +38,11 @@ export const IDLE_MS = 30_000;
 const pathOf = (procedure: { '~orpc': { route: { path?: string } } }) =>
   `${API_PREFIX}${procedure['~orpc'].route.path}`;
 export const UPLOAD_PATH = pathOf(contract.attachments.upload);
+/** 一時 URL のパスの、秘密の値の前まで */
+const beforeSecret = (procedure: Parameters<typeof pathOf>[0]) =>
+  pathOf(procedure).replace('{secret}', '');
+export const UPLOAD_URL_PREFIX = beforeSecret(contract.attachments.uploadToUrl);
+export const DOWNLOAD_URL_PREFIX = beforeSecret(downloadFromUrl);
 const EXPORT_PATHS = new Set([pathOf(notesZip), pathOf(ownNotesZip)]);
 
 /** 空くのを待つ要求の列。だれも使わなくなったら消すので、たまり続けない */
@@ -126,12 +137,10 @@ async function sendInTurn(
   return tooMany();
 }
 
-function kindOf(c: Context) {
-  // 直に送る URL と、一時 URL
-  if (c.req.path === UPLOAD_PATH || c.req.path.startsWith(`${UPLOAD_PATH}/uploads/`))
-    return UPLOADS;
-  if (/^\/(?:files|html|api\/v1\/downloads)\//.test(c.req.path)) return FILES;
-  return EXPORT_PATHS.has(c.req.path) ? EXPORTS : REQUESTS;
+function kindOf({ req: { path } }: Context) {
+  if (path === UPLOAD_PATH || path.startsWith(UPLOAD_URL_PREFIX)) return UPLOADS;
+  if (/^\/(?:files|html)\//.test(path) || path.startsWith(DOWNLOAD_URL_PREFIX)) return FILES;
+  return EXPORT_PATHS.has(path) ? EXPORTS : REQUESTS;
 }
 
 /** 列に並び、順番が来たら true。その前に接続が切れたら、列から抜けて false */

@@ -21,10 +21,8 @@ import {
 } from '@knowledge/core';
 import type { z } from 'zod';
 import { requireScope, requireToken, signedIn } from './authenticate.js';
-import { API_PREFIX, type AppDeps, os } from './context.js';
-
-/** アップロード用の一時 URL のパス。このあとに秘密の値が続く */
-export const UPLOAD_URL_PATH = '/attachments/uploads';
+import { type AppDeps, os } from './context.js';
+import { UPLOAD_URL_PREFIX } from './fair-queue.js';
 
 const GIB = 1024 * MIB;
 
@@ -127,7 +125,7 @@ export function attachmentsRouter(deps: AppDeps) {
           siteSettings(deps),
         ]);
         return {
-          url: `${deps.webOrigin}${API_PREFIX}${UPLOAD_URL_PATH}/${secret}`,
+          url: `${deps.webOrigin}${UPLOAD_URL_PREFIX}${secret}`,
           expiresAt: expiresAt.toISOString(),
           fileMaxMib,
         };

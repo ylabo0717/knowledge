@@ -375,7 +375,7 @@ export function describeApiTokenRepository(
       expect(await f.repository.findByDownloadSecret(download, createdAt)).toBeNull();
     });
 
-    it('期限が now 以前のアップロード用の秘密の値だけを消し、消した数を返す', async () => {
+    it('期限が now 以前の一時 URL の秘密の値だけを消し、消した数を返す', async () => {
       const f = await create();
       const userId = await f.insertUser({ disabled: false });
       const { id } = await issue(f, userId);
