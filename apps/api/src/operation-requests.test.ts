@@ -40,6 +40,7 @@ import {
 import { OPERATION_REQUEST_KEPT_MS, type UserRole } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
+import { documented } from './openapi.js';
 import { trashDraft } from './testing.js';
 
 const now = new Date('2026-12-31T10:00:00+09:00');
@@ -260,6 +261,8 @@ const closedNote = async (s: Setup, person: Person) => {
   return { id, secrets };
 };
 
+const BOB = { field: 'user', value: 'bob', detail: '@bob · bob@example.com' };
+
 /** bob の状態を変える操作 */
 const userCase = (
   s: Setup,
@@ -270,7 +273,7 @@ const userCase = (
   const id = s.users.insert({ handle: 'bob', ...before });
   return {
     input: { id, ...input },
-    target: [{ field: 'user', value: 'bob', detail: '@bob · bob@example.com' }],
+    target: [BOB],
     result: expect.objectContaining({ id, ...changed }),
   };
 };
@@ -285,9 +288,15 @@ const leftNote = async (s: Setup) => {
   return { from: { userId: bob.userId, reader: carol.ai }, noteId, admin: admin.cookie };
 };
 
-/** 管理者だけの操作か */
-const isAdminOnly = (operation: string) =>
-  operation.startsWith('admin.') || operation === 'notes.exportZip';
+/** その操作を依頼できる人の役割。契約の認証の決まりから読む */
+const roleFor = (operation: string): UserRole => {
+  const procedure = operation
+    .split('.')
+    .reduce<unknown>((node, key) => (node as Record<string, unknown>)[key], documented) as {
+    '~orpc': { meta: { auth: { kind: string } } };
+  };
+  return procedure['~orpc'].meta.auth.kind === 'admin' ? 'admin' : 'member';
+};
 
 /** 依頼できる操作ごとの、入力の作り方と、本人に見せる対象、実行したあとに確かめること */
 const CASES: Record<
@@ -347,7 +356,7 @@ const CASES: Record<
     const { ai, userId } = await s.user('bob');
     return {
       input: { id: userId },
-      target: [{ field: 'user', value: 'bob', detail: '@bob · bob@example.com' }],
+      target: [BOB],
       result: expect.objectContaining({ id: userId }),
       after: async () => {
         expect(await s.refused(s.call('GET', '/me', ai))).toEqual([401, 'UNAUTHORIZED']);
@@ -359,7 +368,7 @@ const CASES: Record<
     return {
       input: { id: from.userId, to: 'carol' },
       target: [
-        { field: 'user', value: 'bob', detail: '@bob · bob@example.com' },
+        BOB,
         { field: 'newOwner', value: 'carol', detail: '@carol · carol@example.com' },
         { field: 'transferredNote', value: '残したノート', detail: '#1' },
       ],
@@ -374,7 +383,7 @@ const CASES: Record<
     const { from } = await leftNote(s);
     return {
       input: { id: from.userId },
-      target: [{ field: 'user', value: 'bob', detail: '@bob · bob@example.com' }],
+      target: [BOB],
       result: expect.objectContaining({ count: 1, changed: 0, books: 0 }),
     };
   },
@@ -557,7 +566,7 @@ describe('トークンからの依頼（/operation-requests）', () => {
   describe.each(Object.entries(CASES))('%s', (operation, prepare) => {
     it('依頼しただけでは実行せず、本人が画面で実行すると、トークンが結果を受け取る', async () => {
       const s = setup();
-      const alice = await s.user('alice', isAdminOnly(operation) ? 'admin' : 'member');
+      const alice = await s.user('alice', roleFor(operation));
       const prepared = await prepare(s, alice);
       const { input, target = [], current = null, secrets = null } = prepared;
       const { result, secret = null } = prepared;
@@ -594,7 +603,7 @@ describe('トークンからの依頼（/operation-requests）', () => {
 
     it('ほかの人とトークンは実行できず、本人が取り消したら実行しない', async () => {
       const s = setup();
-      const alice = await s.user('alice', isAdminOnly(operation) ? 'admin' : 'member');
+      const alice = await s.user('alice', roleFor(operation));
       const dave = await s.user('dave', 'admin');
       const { input } = await prepare(s, alice);
       const { id } = await s.ok(s.ask(alice.ai, operation, input));
@@ -609,15 +618,15 @@ describe('トークンからの依頼（/operation-requests）', () => {
     });
   });
 
-  describe.each(Object.entries(CASES).filter(([operation]) => isAdminOnly(operation)))(
+  describe.each(Object.entries(CASES).filter(([operation]) => roleFor(operation) === 'admin'))(
     '%s（管理者だけの操作）',
     (operation, prepare) => {
       it('管理者でない人は依頼できず、頼んだあとに管理者でなくなれば、対象も見せず実行もしない', async () => {
         const s = setup();
         const alice = await s.user('alice', 'admin');
-        const bob = await s.user('erin');
+        const erin = await s.user('erin');
         const { input } = await prepare(s, alice);
-        expect(await s.refused(s.ask(bob.ai, operation, input))).toEqual([403, 'FORBIDDEN']);
+        expect(await s.refused(s.ask(erin.ai, operation, input))).toEqual([403, 'FORBIDDEN']);
         const { id } = await s.ok(s.ask(alice.ai, operation, input));
         const { seen } = await s.review(alice.cookie, id);
         const admin = await s.user('frank', 'admin');
@@ -639,7 +648,7 @@ describe('トークンからの依頼（/operation-requests）', () => {
 
   it('頼んだあとに相手の状態か、引き継ぐノートが変わったら、確かめ直すまで実行しない', async () => {
     const s = setup();
-    const { userId, cookie, ai } = await s.user('alice', 'admin');
+    const { cookie, ai } = await s.user('alice', 'admin');
     const { from, noteId, admin } = await leftNote(s);
     const enable = await s.ok(s.ask(ai, 'admin.users.enable', { id: from.userId }));
     const input = { id: from.userId, to: 'carol' };
@@ -659,7 +668,7 @@ describe('トークンからの依頼（/operation-requests）', () => {
       { field: 'transferredNote', value: null, detail: null },
     ]);
     const { author } = await s.ok(s.call('GET', `/notes/${noteId}`, from.reader));
-    expect([author.handle, userId === from.userId]).toEqual(['carol', false]);
+    expect(author.handle).toBe('carol');
   });
 
   it('引き継ぐノートを選んだ依頼は、選んだものだけを見せ、件数が合わなければ実行できない', async () => {

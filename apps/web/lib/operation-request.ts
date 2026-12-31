@@ -1,6 +1,8 @@
 import type { Locale } from 'next-intl';
 import type { Words } from '../i18n/words';
+import type { AdminUsersQuery } from './admin-users';
 import type {
+  AdminUser,
   ApiToken,
   AuditLog,
   NotificationMails,
@@ -51,13 +53,13 @@ const HIDDEN_INPUT: ReadonlySet<string> = new Set([
   'me.exportZip:version',
   'cursor',
   'admin.users.transferNotes:to',
-  'expected.count',
-  'expected.changed',
-  'expected.books',
-  'expected.selection.noteNumbers',
-  'expected.selection.bookIds',
-  'expected.selection.totalNotes',
-  'expected.selection.totalBooks',
+  'admin.users.transferNotes:expected.count',
+  'admin.users.transferNotes:expected.changed',
+  'admin.users.transferNotes:expected.books',
+  'admin.users.transferNotes:expected.selection.noteNumbers',
+  'admin.users.transferNotes:expected.selection.bookIds',
+  'admin.users.transferNotes:expected.selection.totalNotes',
+  'admin.users.transferNotes:expected.selection.totalBooks',
   'publishedRevision',
   'expectedCommentVersion',
   'confirmSecrets',
@@ -113,12 +115,12 @@ const FIELDS: Record<
   },
   'admin.users.update:role': {
     label: ({ users }) => users('role'),
-    value: (role: 'member' | 'admin', words) => words.role(role),
+    value: (role: AdminUser['role'], words) => words.role(role),
   },
   'admin.users.list:q': { label: ({ t }) => t('input.search') },
   'admin.users.list:filter': {
     label: ({ users }) => users('filters'),
-    value: (filter: 'pending' | 'disabled' | 'admin', { users }) => users(`filter.${filter}`),
+    value: (filter: NonNullable<AdminUsersQuery['filter']>, { users }) => users(`filter.${filter}`),
   },
   'admin.auditLogs:handle': { label: ({ audit }) => audit('person') },
   'admin.auditLogs:action': {

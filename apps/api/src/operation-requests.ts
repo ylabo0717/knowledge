@@ -21,6 +21,7 @@ import {
   getRevision,
   hasRecentLogin,
   hasScope,
+  isAdmin,
   isClean,
   isImageType,
   type NextAudience,
@@ -83,6 +84,9 @@ const at = (root: unknown, operation: Operation) =>
 const PUBLISH_NOTE =
   'トークンでそのまま呼べる操作だが、秘密情報の可能性がある文字列で断られた（422 SECRETS_REFUSED）ときに依頼する。見つかった文字列は画面で本人に見せるので、confirmSecrets は送らなくてよい。';
 
+const ZIP_NOTE =
+  '本人が許可すると result.path が返るので、create_download_url（POST /download-urls）の path に渡して、依頼から 2 時間以内に ZIP を受け取る。';
+
 /** 契約の手続きと違うところ（入力は ownRequestInputs）。note は、説明に足す依頼のしかた */
 const DIFFERENCES: {
   [O in Operation]?: { writes?: false; note: string };
@@ -92,14 +96,12 @@ const DIFFERENCES: {
   },
   'me.exportZip': {
     writes: false,
-    note: '依頼では、フォームではなく JSON で渡す。本人が許可すると result.path が返るので、create_download_url（POST /download-urls）の path に渡して、依頼から 2 時間以内に ZIP を受け取る。',
+    note: `依頼では、フォームではなく JSON で渡す。${ZIP_NOTE}`,
   },
   'admin.users.transferNotes': {
     note: '依頼では、expected を省くと、引き継げるノートと公開中の本をすべて引き継ぐ。本人が画面で確かめたものから増えも減りもしていないときだけ実行する。',
   },
-  'notes.exportZip': {
-    note: '本人が許可すると result.path が返るので、create_download_url（POST /download-urls）の path に渡して、依頼から 2 時間以内に ZIP を受け取る。',
-  },
+  'notes.exportZip': { note: ZIP_NOTE },
   'notes.addReader': { note: PUBLISH_NOTE },
   'notes.changeVisibility': { note: PUBLISH_NOTE },
   'notes.publish': { note: PUBLISH_NOTE },
@@ -321,9 +323,7 @@ async function transferReview(
       { ...to.target, field: 'newOwner' },
       // 題を読むと監査ログに残すノートは、番号だけで見せる
       ...notes.map(({ number, title }) =>
-        title === null
-          ? row('transferredNote', `#${number}`)
-          : row('transferredNote', title, `#${number}`),
+        row('transferredNote', title ?? `#${number}`, title === null ? null : `#${number}`),
       ),
       ...(notes.length === 0 ? [row('transferredNote', null)] : []),
       ...books.map(({ id, title }) => row('transferredBook', title, id)),
@@ -594,7 +594,7 @@ export function operationRequestsRouter(
     viewer: SessionViewer,
   ) => {
     // 管理者でなくなっていれば、対象も見せず、実行もしない
-    if (procedureOf(operation as Operation).adminOnly && viewer.role !== 'admin') {
+    if (procedureOf(operation as Operation).adminOnly && !isAdmin(viewer)) {
       throw new ORPCError('FORBIDDEN', contract.admin.users.list['~orpc'].errorMap.FORBIDDEN);
     }
     return REVIEWS[operation as Operation](input as never, {
