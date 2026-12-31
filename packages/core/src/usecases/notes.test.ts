@@ -1854,6 +1854,12 @@ describe('getDraftSections と editDraft', () => {
     expect(await editDraft(complex.deps, human, 'n-1', 3, { heading: 'A', ...edit })).toEqual({
       kind: 'too_complex',
     });
+    // ほかの人が編集していれば、見出しを取り出せないことより先に、updateNote と同じく伝える
+    const session = { editorId: 'u-other', startedAt: at, lastEditedAt: at };
+    const busy = withDraft('TOO_COMPLEX 一', { session });
+    expect(await editDraft(busy.deps, human, 'n-1', 3, { heading: 'A', ...edit })).toMatchObject({
+      kind: 'being_edited',
+    });
     // 見出しを使わなければ、変換できない本文でも直せる
     expect(await editDraft(complex.deps, human, 'n-1', 3, edit)).toMatchObject({ kind: 'updated' });
   });

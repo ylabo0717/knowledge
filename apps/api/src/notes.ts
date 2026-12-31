@@ -25,6 +25,7 @@ import {
   getPublicNote,
   type LikeState,
   type ListConnectionsResult,
+  lineAround,
   listBacklinks,
   listConnections,
   listMuted,
@@ -304,9 +305,8 @@ export function decodeCursor(cursor: string): NoteCursor {
 
 /** start から end までの文字を含む行と、その番号 */
 function linesOf(markdown: string, { start, end }: EditedBody['changed']) {
-  const from = start === 0 ? 0 : markdown.lastIndexOf('\n', start - 1) + 1;
-  const lineEnd = markdown.indexOf('\n', end);
-  const lines = markdown.slice(from, lineEnd < 0 ? undefined : lineEnd);
+  const from = lineAround(markdown, start).start;
+  const lines = markdown.slice(from, lineAround(markdown, end).end);
   const startLine = markdown.slice(0, from).split('\n').length;
   return { startLine, endLine: startLine + lines.split('\n').length - 1, markdown: lines };
 }

@@ -17,7 +17,7 @@ export * from './domain/locale.js';
 export * from './domain/mail-server.js';
 export * from './domain/mail-template.js';
 export * from './domain/manual.js';
-export { isPlainAsterisk, WIKILINK } from './domain/markup.js';
+export { isPlainAsterisk, lineAround, WIKILINK } from './domain/markup.js';
 export * from './domain/note.js';
 export * from './domain/notification.js';
 export * from './domain/paraphrase.js';

@@ -89,10 +89,18 @@ describe('editBody', () => {
     // # のあとに空白がなければ見出しではなく、上の段落の続きになる
     expect(replaced('前\n# A\n\n#1 の件\n===\n', '#1', '')).toBe('前\n\n#1 の件\n===\n');
     expect(replaced('前\n# A\n', null, '#1 の件')).toBe('前\n\n#1 の件\n');
-    // 字下げした見出し。消すときは字下げも消し、次の見出しに付けない
+    // 替える見出しと次の見出しの字下げは除く。残すと、リストの項目の続きや字下げのコードになって、見出しが消える
     expect(replaced('前\n  # A\n\nB\n===\n', 'B', '')).toBe('前\n\nB\n===\n');
-    expect(replaced('前\n  # A\n', null, '文')).toBe('前\n\n  文\n');
-    expect(replaced('- 一\n    # A\n# B\n', '# B', '')).toBe('- 一\n# B\n');
+    expect(replaced('前\n\n  # A\n', null, '  # A\n\n文')).toBe('前\n\n  # A\n\n文\n');
+    expect(replaced('# A\n\n文\n\n  # B\n', '# B', '# A\n\n- 一')).toBe('# A\n\n- 一\n\n# B\n');
+    expect(replaced('- 一\n\n# A\n\n  # B\n', '# B', '')).toBe('- 一\n\n# B\n');
+  });
+
+  it('途中に改行が長く並んでいても、終わりの改行だけを見る', () => {
+    const long = `一${'\n'.repeat(300_000)}二`;
+    expect(edited({ heading: '確認', newText: long })).toBe(
+      `${body.slice(0, body.indexOf('# 確認'))}${long}\n`,
+    );
   });
 
   it('ない見出しは断る', () => {

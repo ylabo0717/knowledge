@@ -4127,7 +4127,7 @@ export const contract = {
         inputStructure: 'detailed',
         summary: '下書きの一部の書き換え',
         description:
-          '下書きの本文のうち、指定したところだけを newText に書き換え、ほかの行（つながって崩れるところに足す空行を除く）・題・タグ・公開範囲・公開中の版は変えない。oldText を付けると、それと完全に一致する 1 か所だけを替える（heading を付ければその節の中から、なければ本文全体から探す。1 か所に決まらなければ 422 TEXT_NOT_FOUND か TEXT_NOT_UNIQUE）。oldText を省くと、heading の節（見出しの行から、次の同じかより浅い見出しの前まで。深い見出しも含む）をまるごと替えるので、newText に見出しの行も書く。newText が空なら、そのところを消す。どちらかは要る。heading は GET /notes/{id}/draft/section の headings の anchor。書ける人・If-Match・編集中の人の扱いと、断ったときに何も書かないことは PATCH /notes/{id} と同じ。応答は本文の代わりに、書き換えたところを含む行（changed）を返す',
+          '下書きの本文のうち、指定したところだけを newText に書き換え、ほかの行（節をまるごと替えたときに、見出しが崩れないよう前後に足す空行と除く字下げのほか）・題・タグ・公開範囲・公開中の版は変えない。oldText を付けると、それと完全に一致する 1 か所だけを替える（heading を付ければその節の中から、なければ本文全体から探す。1 か所に決まらなければ 422 TEXT_NOT_FOUND か TEXT_NOT_UNIQUE）。oldText を省くと、heading の節（見出しの行から、次の同じかより浅い見出しの前まで。深い見出しも含む）をまるごと替えるので、newText に見出しの行も書く。newText のコードや数式の囲みを閉じないと、あとの見出しまで囲みに入る。newText が空なら、そのところを消す。どちらかは要る。heading は GET /notes/{id}/draft/section の headings の anchor。書ける人・If-Match・編集中の人の扱いと、断ったときに何も書かないことは PATCH /notes/{id} と同じ。応答は本文の代わりに、書き換えたところを含む行（changed）を返す',
         tags: ['notes'],
       })
       .errors({

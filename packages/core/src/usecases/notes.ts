@@ -524,7 +524,7 @@ export async function updateNote(
 }
 
 /** 下書きを書く。書く内容は、書いてよいことと版が合うことを確かめた本文から changesTo が決める。書けない理由（R）なら、何も書かずにそれを返す */
-async function writeDraft<R extends DraftEditRefusal | 'body_too_large'>(
+async function writeDraft<R extends DraftEditRefusal | 'body_too_large' | 'too_complex'>(
   deps: Pick<NoteDeps, 'notes' | 'ids' | 'clock'>,
   viewer: Viewer,
   id: string,
@@ -646,18 +646,15 @@ export async function editDraft(
   expectedVersion: number,
   edit: DraftEdit,
 ): Promise<EditDraftResult> {
-  let headings: NoteHeading[] = [];
+  let headings: NoteHeading[] | null = [];
   if (edit.heading !== undefined) {
     const seen = await getDraft(deps, viewer, id);
     // 書けないか版が違えば、見出しを使う前に updateNote と同じ理由で断る
-    if (seen?.version === expectedVersion) {
-      const found = await headingsOf(deps, viewer, seen.body);
-      if (found === null) return { kind: 'too_complex' };
-      headings = found;
-    }
+    if (seen?.version === expectedVersion) headings = await headingsOf(deps, viewer, seen.body);
   }
   let changed: EditedBody['changed'] = { start: 0, end: 0 };
   const result = await writeDraft(deps, viewer, id, expectedVersion, (body) => {
+    if (headings === null) return 'too_complex';
     const edited = editBody(body, headings, edit);
     if (typeof edited === 'string') return edited;
     if (growsTooLarge(body, edited.body)) return 'body_too_large';

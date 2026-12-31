@@ -1,4 +1,4 @@
-import type { BodyRange } from './markup.js';
+import { type BodyRange, lineAround } from './markup.js';
 import { type NoteHeading, sectionRange } from './note.js';
 
 /** 下書きの一部の書き換え。oldText を省くと heading の節をまるごと、あれば（heading の節か本文の中の）その文だけを newText にする */
@@ -22,9 +22,6 @@ function onlyMatch(body: string, range: BodyRange, oldText: string): number | Dr
   return text.indexOf(oldText, first + 1) < 0 ? range.start + first : 'text_not_unique';
 }
 
-/** at を含む行の始まり */
-const lineStart = (body: string, at: number) => (at === 0 ? 0 : body.lastIndexOf('\n', at - 1) + 1);
-
 /** 「# B」の形の見出しで始まるか。ほかの行（「B」の次の行に「===」を引く見出しも）は、すぐ上が空行でなければ、上の段落の続きになる */
 const startsWithHeading = (text: string) => /^ {0,3}#{1,6}(?:\s|$)/.test(text);
 
@@ -32,27 +29,36 @@ const startsWithHeading = (text: string) => /^ {0,3}#{1,6}(?:\s|$)/.test(text);
 const gapAbove = (above: string, follows: string) =>
   follows !== '' && !startsWithHeading(follows) && /\S[ \t]*\n$/.test(above) ? '\n' : '';
 
-/** 節をまるごと newText に替える。範囲の外の文字は変えず、前後の行とつながって見出しや段落が崩れるところにだけ、空行を足す */
+/** 終わりに並ぶ改行の始まり。正規表現の /\n+$/ は、途中に長く並ぶ改行で、長さの 2 乗の時間がかかる */
+function endOfText(text: string): number {
+  let at = text.length;
+  while (text[at - 1] === '\n') at--;
+  return at;
+}
+
+/**
+ * 節をまるごと newText に替える。範囲の外の文字は、替える見出しと次の見出しの字下げのほかは変えない。
+ * 字下げは、リストの項目の続きや字下げのコードになって見出しが消えることがあるので除く。
+ * 前後の行とつながって見出しや段落が崩れるところには、空行を足す
+ */
 function replaceSection(body: string, section: BodyRange, newText: string): EditedBody {
-  const text = newText.replace(/\n+$/, '');
-  const next = body.slice(section.end < body.length ? lineStart(body, section.end) : section.end);
-  const line = lineStart(body, section.start);
-  const prefix = body.slice(line, section.start);
-  const above = body.slice(0, line);
+  const text = newText.slice(0, endOfText(newText));
+  const next = body.slice(section.end);
+  const above = body.slice(0, lineAround(body, section.start).start);
+  const before = above + gapAbove(above, text || next);
+  const start = before.length;
+  // 空なら節を消す。前後の空行が重ならないよう、節のあとの空行も消す
+  if (text === '') return { body: before + next, changed: { start, end: start } };
 
-  // 空なら節を消す。前後の空行が重ならないよう、節のあとの空行も消す。見出しの字下げも、次の行に付かないよう消す
-  if (text === '') {
-    const kept = prefix.trim() === '' ? above : body.slice(0, section.start);
-    const before = kept + gapAbove(kept, next);
-    return { body: before + next, changed: { start: before.length, end: before.length } };
-  }
-
-  const before = above + gapAbove(above, prefix + text) + prefix;
   // 節と次の見出しの間の空行は、そのまま残す。なければ足す（HTML のブロックは空行まで続くので、次の見出しものみ込む）
-  const blank = /\n*$/.exec(body.slice(section.start, body.length - next.length))?.[0] ?? '';
+  const old = body.slice(
+    section.start,
+    next === '' ? section.end : lineAround(body, section.end).start,
+  );
+  const blank = old.slice(endOfText(old));
   return {
     body: before + text + (next === '' ? blank : blank.padEnd(2, '\n')) + next,
-    changed: { start: before.length, end: before.length + text.length },
+    changed: { start, end: start + text.length },
   };
 }
 
