@@ -3,7 +3,7 @@ import { MemoryUserRepository } from './memory.js';
 
 const savedAt = new Date('2026-12-31T00:00:00Z');
 // 全項目で3者の値を変え、興味は並びの違いも含める。
-const values = {
+const initial = {
   base: { displayName: '最初', affiliation: '', bio: '', interests: [] },
   sent: {
     displayName: '新しい名前',
@@ -18,8 +18,19 @@ const values = {
     interests: ['洋食', '和食', '写真', 'C++', '設計'],
   },
 };
+const previous = {
+  displayName: '最初',
+  affiliation: '営業部',
+  bio: '前の紹介',
+  interests: ['旅行', '写真'],
+};
+const examples = {
+  initial,
+  replace: { ...initial, base: previous },
+  clear: { ...initial, base: previous, sent: { ...initial.base, displayName: '新しい名前' } },
+};
 const sources = ['base', 'sent', 'other'] as const;
-const histories = sources.flatMap((name) =>
+const combinations = sources.flatMap((name) =>
   sources.flatMap((affiliation) =>
     sources.flatMap((bio) =>
       sources.flatMap((interests) =>
@@ -34,8 +45,9 @@ const histories = sources.flatMap((name) =>
     ),
   ),
 );
-const { displayName: baseDisplayName, ...baseIntroduction } = values.base;
-const { displayName, ...introduction } = values.sent;
+const histories = (['initial', 'replace', 'clear'] as const).flatMap((example) =>
+  combinations.map((combination) => ({ ...combination, example })),
+);
 
 oracleProperty({
   id: 'profile-base',
@@ -47,9 +59,12 @@ oracleProperty({
     limits: '同じ時刻の2画面。SQLの条件と同時書き込みは共通テストで確かめる。',
   },
   histories,
-  label: ({ name, affiliation, bio, interests, write }) =>
-    [name, affiliation, bio, interests, write].join('/'),
-  model: ({ name, affiliation, bio, interests, write }) => {
+  label: ({ name, affiliation, bio, interests, write, example }) =>
+    [name, affiliation, bio, interests, write, ...(example === 'initial' ? [] : [example])].join(
+      '/',
+    ),
+  model: ({ name, affiliation, bio, interests, write, example }) => {
+    const values = examples[example];
     const introAgrees = affiliation === bio && bio === interests && bio !== 'other';
     const ok = (name !== 'other' || write === 'intro') && (introAgrees || write === 'name');
     const changeIntro = ok && write !== 'name';
@@ -61,8 +76,12 @@ oracleProperty({
       values[changeIntro ? 'sent' : interests].interests,
     ];
   },
-  driver: async ({ name, affiliation, bio, interests, write }, observe) => {
+  driver: async ({ name, affiliation, bio, interests, write, example }, observe) => {
     try {
+      const values = examples[example];
+      const { displayName: baseDisplayName, ...baseIntroduction } = values.base;
+      const { displayName, ...introduction } = values.sent;
+
       const users = new MemoryUserRepository();
       const id = users.insert({ handle: 'alice', displayName: baseDisplayName });
       await users.updateProfile(id, { introduction: { ...baseIntroduction, savedAt } });
@@ -94,6 +113,30 @@ oracleProperty({
   },
   check: (_, trace, expected) => differs('保存', '更新した項目', trace[0]?.value, expected) ?? pass,
   calibrations: [
+    {
+      name: '入れ替えた興味に前の値を残す',
+      history: { enumerated: 'base/base/base/base/intro/replace' },
+      law: '更新した項目',
+      corrupt: () => [
+        {
+          checkpoint: '保存',
+          value: [
+            true,
+            '最初',
+            '研究部',
+            '新しい紹介',
+            ['旅行', '写真', '和食', '洋食', 'C++', '設計'],
+          ],
+        },
+      ],
+    },
+    {
+      name: '自己紹介を空にしても興味が残る',
+      history: { enumerated: 'base/base/base/base/intro/clear' },
+      law: '更新した項目',
+      corrupt: () => [{ checkpoint: '保存', value: [true, '最初', '', '', ['旅行', '写真']] }],
+    },
+
     {
       name: '自己紹介の一部だけ送る値と一致すれば受け付ける',
       history: { enumerated: 'base/base/sent/base/intro' },
