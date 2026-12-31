@@ -13,7 +13,7 @@ shots(
       main.getByRole('button', { name: t.SsoSettingsForm.copyRedirectUri }),
       field(t.SsoSettingsForm.issuer),
       field(t.SsoSettingsForm.clientId),
-      main.getByRole('button', { name: t.SsoSettingsForm.check }),
+      main.getByRole('button', { name: t.SsoSettingsForm.check, exact: true }),
       main.getByRole('button', { name: t.SettingsFrame.save }),
     ]);
   },

@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react';
 import { ArrowRightIcon } from '../../components/ui/icons';
 import { AvatarForm } from '../settings/avatar-form';
 import { DisplayNameForm } from '../settings/display-name-form';
+import { hint } from '../styles';
 
 /**
  * 表示名とアイコン（任意。上げるとすぐ保存する）。表示名を保存したら、
@@ -19,6 +20,7 @@ export function WelcomeForm({
   next: string;
 }) {
   const t = useTranslations('WelcomeForm');
+  const tAvatar = useTranslations('Avatar');
   const shown = useRef(false);
   useEffect(() => {
     shown.current = true;
@@ -28,7 +30,6 @@ export function WelcomeForm({
   }, []);
   return (
     <DisplayNameForm
-      submitTone="primary"
       userId={me.id}
       initial={me.displayName}
       submitLabel={
@@ -41,7 +42,11 @@ export function WelcomeForm({
         if (shown.current) window.location.replace(next);
       }}
     >
-      <AvatarForm me={me} />
+      <section aria-labelledby="avatar">
+        <h3 id="avatar">{tAvatar('title')}</h3>
+        <AvatarForm me={me} />
+        <p className={hint}>{tAvatar('guide')}</p>
+      </section>
     </DisplayNameForm>
   );
 }

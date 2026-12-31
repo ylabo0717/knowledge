@@ -5,7 +5,8 @@ import { Button } from '../../../components/ui/button';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { writtenIn } from '../../../lib/written-in';
 import { Failure } from '../../failure-message';
-import { hint } from '../../styles';
+import { ItemName } from '../../settings/item-name';
+import { RowContent } from '../../settings/row-item';
 import { Saving } from './settings-frame';
 
 type Outcome = { succeeded: string } | { failed: string };
@@ -13,17 +14,20 @@ type Outcome = { succeeded: string } | { failed: string };
 /** 設定を実際に試すボタンと、その結果。フォームの中にあれば、保存する前に、書いてある内容で試す */
 export function TrySettings<Input>({
   children,
+  label,
+  help,
   confirm,
-  guide,
   unavailable,
   read,
   run,
 }: {
   /** ボタンの中身。試している間かを受け取る */
   children: (pending: boolean) => ReactNode;
+  /** ボタンの名前と、試す内容の説明。説明は、書いてある内容で試すときだけ出す */
+  label: string;
+  help: string;
   /** AI エージェントが押すときに、人に確かめる文。書いてあるサーバーにつなぎに行くので、保存しなくても確かめる */
   confirm: string;
-  guide: string;
   /** API が断るか、API に届かなかったときの文 */
   unavailable: string;
   /** 欄に書いてある内容。形が合わなければ、直し方を返す（試さない）。省くと、いま効いている設定で試す */
@@ -64,8 +68,8 @@ export function TrySettings<Input>({
   }
 
   return (
-    <div className="grid gap-2">
-      <div>
+    <RowContent>
+      <ItemName label={label} help={read && help}>
         <Button
           type="button"
           disabled={pending || saving.pending}
@@ -74,8 +78,7 @@ export function TrySettings<Input>({
         >
           {children(pending)}
         </Button>
-      </div>
-      <p className={`${hint} m-0`}>{guide}</p>
+      </ItemName>
       {outcome && 'succeeded' in outcome && (
         <p role="status" className="wrap-anywhere m-0">
           {outcome.succeeded}
@@ -84,6 +87,6 @@ export function TrySettings<Input>({
       {outcome && 'failed' in outcome && (
         <Failure className="wrap-anywhere m-0">{outcome.failed}</Failure>
       )}
-    </div>
+    </RowContent>
   );
 }

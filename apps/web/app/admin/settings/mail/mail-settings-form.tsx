@@ -3,7 +3,6 @@
 import { mailSettings, mailSettingsInput } from '@knowledge/contract';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
-import { Field, FieldLabel } from '../../../../components/ui/field';
 import { SendIcon } from '../../../../components/ui/icons';
 import { Select } from '../../../../components/ui/select';
 import {
@@ -12,6 +11,7 @@ import {
   type MailSettingsInput,
   type ManagedMailSettings,
 } from '../../../../lib/api';
+import { RowItem } from '../../../settings/row-item';
 import { hint } from '../../../styles';
 import { SettingsField } from '../settings-field';
 import { SettingsFrame, SettingsList } from '../settings-frame';
@@ -45,10 +45,10 @@ export function MailSettingsForm({ initial }: { initial: ManagedMailSettings }) 
 
   if (initial.managedByEnv) {
     return (
-      <div className="grid gap-4">
+      <div className="grid gap-5">
         <SettingsList items={describe(initial)} />
         <p className={`${hint} m-0`}>{tFrame('managedByEnv', { variable: 'SMTP_URL' })}</p>
-        <TestMail guide={t('testGuideManaged')} managedHost={initial.host} />
+        <TestMail managedHost={initial.host} />
       </div>
     );
   }
@@ -95,8 +95,7 @@ export function MailSettingsForm({ initial }: { initial: ManagedMailSettings }) 
         placeholder="mail.example.com"
         guide={t('hostGuide')}
       />
-      <Field>
-        <FieldLabel>{t('security')}</FieldLabel>
+      <RowItem label={t('security')}>
         <Select
           name="security"
           defaultValue={initial.security}
@@ -105,25 +104,26 @@ export function MailSettingsForm({ initial }: { initial: ManagedMailSettings }) 
             label: t(securityLabels[value]),
           }))}
         />
-      </Field>
+      </RowItem>
       <SettingsField
         label={t('port')}
         name="port"
         defaultValue={String(initial.port)}
         inputMode="numeric"
-        guide={t('securityGuide')}
+        help={t('portHelp')}
       />
       <SettingsField
         label={t('username')}
         name="username"
         defaultValue={initial.username}
-        guide={t('usernameGuide')}
+        help={t('usernameHelp')}
       />
       <SettingsField
         label={t('password')}
         name="password"
         type="password"
-        guide={t(hasPassword ? 'passwordSaved' : 'passwordGuide')}
+        help={t(hasPassword ? 'passwordSavedHelp' : 'passwordHelp')}
+        guide={hasPassword && t('passwordSaved')}
       />
       <SettingsField
         label={t('fromAddress')}
@@ -138,18 +138,16 @@ export function MailSettingsForm({ initial }: { initial: ManagedMailSettings }) 
         defaultValue={initial.fromName}
         placeholder="Knowledge"
       />
-      <TestMail guide={t('testGuide')} read={read} />
+      <TestMail read={read} />
     </SettingsFrame>
   );
 }
 
 /** 自分宛てにテストメールを送り、結果を出す */
 function TestMail({
-  guide,
   managedHost,
   read,
 }: {
-  guide: string;
   /** 環境変数で決めたサーバーの名前。画面で決めるなら省き、欄に書いたものを使う */
   managedHost?: string;
   /** 欄に書いてある内容。環境変数で決めていれば省く */
@@ -159,7 +157,8 @@ function TestMail({
   return (
     <TrySettings<MailSettingsInput>
       confirm={t('testConfirm')}
-      guide={guide}
+      label={t('test')}
+      help={t('testHelp')}
       unavailable={t('testFailed')}
       read={read}
       run={async (sending) => {

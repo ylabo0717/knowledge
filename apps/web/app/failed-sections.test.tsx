@@ -881,11 +881,11 @@ it('共同編集者にも、書く画面への入口（未公開のノートの�
 it('人のページで読む人の情報だけが取れなければ、ノートの一覧は出し、自分のページかで変わる操作は出さない', async () => {
   const pageOf = () =>
     render(<UserPage params={params({ handle: 'taro' })} searchParams={params({})} />);
-  expect((await pageOf()).querySelector('a[href="/settings#introduction"]')).not.toBeNull();
+  expect((await pageOf()).querySelector('a[href="/settings#profile"]')).not.toBeNull();
   fail('me.get');
   const page = await pageOf();
   expect(page.querySelector('a[href="/notes/n-1"]')).not.toBeNull();
-  expect(page.querySelector('a[href="/settings#introduction"]')).toBeNull();
+  expect(page.querySelector('a[href="/settings#profile"]')).toBeNull();
   expect(page.body.textContent).not.toContain(wordsIn('Follow')('follow'));
 });
 

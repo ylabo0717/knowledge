@@ -1,10 +1,8 @@
-import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { ClientMessages } from '../../../../i18n/client-messages';
 import { forAdminPage, serverApi } from '../../../../lib/api-server';
 import { settingsTitle } from '../../../../lib/page-title';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
-import { textLink } from '../../../styles';
 import { SettingsDraft } from '../settings-draft';
 import { SettingsHeader } from '../settings-header';
 import { AnnouncementForm } from './announcement-form';
@@ -17,15 +15,7 @@ export default async function AnnouncementPage() {
   return (
     <main>
       <SettingsHeader page="announcement" />
-      <p>
-        {t.rich('announcementGuide', {
-          a: (label) => (
-            <Link href="/admin/audit-logs" className={textLink}>
-              {label}
-            </Link>
-          ),
-        })}
-      </p>
+      <p className="mt-0">{t('announcementGuide')}</p>
       <ClientMessages names={['AnnouncementForm', 'SettingsFrame']}>
         <SkeletonWhenSlow kind="page" keepsInput content={Settings()} />
       </ClientMessages>

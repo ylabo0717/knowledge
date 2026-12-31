@@ -34,8 +34,7 @@ import { SettingsForm } from './admin/settings/settings-form';
 import { AddWebhook } from './admin/webhooks/add-webhook';
 import { SecretNotices } from './admin/webhooks/secret-notices';
 import { DisplayNameForm } from './settings/display-name-form';
-import { IntroductionForm } from './settings/introduction-form';
-import { MyDisplayName } from './settings/my-display-name';
+import { ProfileForm } from './settings/profile-form';
 import { IssueToken } from './settings/tokens/issue-token';
 
 let root: Root;
@@ -98,7 +97,7 @@ const settings = {
 const forms = [
   {
     name: '自己紹介',
-    form: <IntroductionForm userId="u" initial={introduction} />,
+    form: <ProfileForm me={{ id: 'u', displayName: '佐藤', introduction }} />,
     field: 'bio',
     sent: 'あ',
     stored: { introduction: { ...introduction, bio: 'あ' } },
@@ -106,7 +105,7 @@ const forms = [
   },
   {
     name: '表示名',
-    form: <MyDisplayName me={{ id: 'u', displayName: '佐藤' }} />,
+    form: <ProfileForm me={{ id: 'u', displayName: '佐藤', introduction }} />,
     field: 'displayName',
     sent: 'あ',
     stored: { displayName: 'あ' },
@@ -260,7 +259,7 @@ const DECIDED = [
   'app/admin/settings/settings-frame.tsx',
   'app/admin/webhooks/add-webhook.tsx',
   'app/settings/display-name-form.tsx',
-  'app/settings/introduction-form.tsx',
+  'app/settings/profile-form.tsx',
   'app/settings/tokens/issue-token.tsx',
   // 部品のテスト
   'app/books/book-form.tsx',

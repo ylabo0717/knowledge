@@ -7,7 +7,7 @@ import { useTranslations } from 'next-intl';
 import { type FormEvent, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Button } from '../../../components/ui/button';
-import { Field, FieldLabel } from '../../../components/ui/field';
+import { labeledRow } from '../../../components/ui/field';
 import { KeyIcon } from '../../../components/ui/icons';
 import { Input } from '../../../components/ui/input';
 import { Radio, RadioGroup } from '../../../components/ui/radio';
@@ -19,7 +19,8 @@ import { issueErrorText, PERMISSIONS } from '../../../lib/token-display';
 import { writtenIn } from '../../../lib/written-in';
 import { ClientForm } from '../../client-form';
 import { Failure } from '../../failure-message';
-import { copyValue, form, hint, notice } from '../../styles';
+import { copyValue, hint, notice } from '../../styles';
+import { RowContent, RowItem } from '../row-item';
 import { CopyButton } from './copy-button';
 import { McpGuide } from './mcp-guide';
 
@@ -44,7 +45,7 @@ export function IssueToken({ admin }: { admin: boolean }) {
   const [pending, setPending] = useState(false);
   const issuedNotice = useRef<HTMLDivElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
-  const scopeLegendId = useId();
+  const permissionId = useId();
   const permissions = PERMISSIONS.filter((permission) => admin || !permission.admin);
 
   async function issue(event: FormEvent<HTMLFormElement>) {
@@ -107,9 +108,8 @@ export function IssueToken({ admin }: { admin: boolean }) {
             </Button>
           </div>
         )}
-        <ClientForm className={form} onSubmit={issue}>
-          <Field>
-            <FieldLabel>{t('name')}</FieldLabel>
+        <ClientForm className="grid grid-cols-1 gap-5" onSubmit={issue}>
+          <RowItem label={t('name')}>
             <Input
               ref={nameInput}
               name="name"
@@ -117,28 +117,28 @@ export function IssueToken({ admin }: { admin: boolean }) {
               maxLength={TOKEN_NAME_MAX_LENGTH}
               placeholder={t('nameExample')}
             />
-          </Field>
-          <fieldset className="grid gap-1 rounded-control border border-border px-3 py-2">
-            <legend id={scopeLegendId} className="px-0.5">
+          </RowItem>
+          <div className={labeledRow}>
+            <span id={permissionId} className="font-bold">
               {t('permission')}
-            </legend>
-            {/* ラジオボタンと説明を横に並べる */}
-            <RadioGroup
-              aria-labelledby={scopeLegendId}
-              name="permission"
-              defaultValue="read"
-              className="grid gap-1"
-            >
-              {permissions.map(({ value }) => (
-                <Radio key={value} value={value} className="flex items-center gap-2">
-                  {tPermission(`full.${value}`)}
-                </Radio>
-              ))}
-            </RadioGroup>
-            {admin && <p className={`m-0 ${hint}`}>{t('usageGuide')}</p>}
-          </fieldset>
-          <Field>
-            <FieldLabel>{t('expiration')}</FieldLabel>
+            </span>
+            <div className="grid min-w-0 grid-cols-1 gap-2">
+              <RadioGroup
+                aria-labelledby={permissionId}
+                name="permission"
+                defaultValue="read"
+                className="grid gap-2"
+              >
+                {permissions.map(({ value }) => (
+                  <Radio key={value} value={value} className="flex items-center gap-2">
+                    {tPermission(`full.${value}`)}
+                  </Radio>
+                ))}
+              </RadioGroup>
+              {admin && <p className={`m-0 ${hint}`}>{t('usageGuide')}</p>}
+            </div>
+          </div>
+          <RowItem label={t('expiration')}>
             <Select
               name="expiry"
               defaultValue="90"
@@ -147,14 +147,16 @@ export function IssueToken({ admin }: { admin: boolean }) {
                 label: days === 'none' ? t('never') : t('days', { days }),
               }))}
             />
-          </Field>
-          {error && <Failure>{error}</Failure>}
-          <div>
-            <Button type="submit" tone="primary" disabled={pending || issued !== null}>
-              <KeyIcon />
-              {t('submit')}
-            </Button>
-          </div>
+          </RowItem>
+          <RowContent>
+            {error && <Failure className="m-0">{error}</Failure>}
+            <div>
+              <Button type="submit" tone="primary" disabled={pending || issued !== null}>
+                <KeyIcon />
+                {t('submit')}
+              </Button>
+            </div>
+          </RowContent>
         </ClientForm>
       </section>
       <McpGuide secret={issued?.secret ?? null} />
