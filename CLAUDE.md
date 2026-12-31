@@ -115,6 +115,7 @@
 - 画面を変えたら、変わった部分を切り出した変更前（BEFORE）と変更後（AFTER）のスクリーンショットを 1 枚に並べ、PR の artifacts に加えて、依頼を受けた会話（スレッド）の返信にも必ず貼る。全画面を並べるだけにしない（手順は verify-knowledge スキルの「画面の変更を見せる」）
 - 「使い方」（`packages/manual`）に書いてある画面や操作を変えたら、同じプルリクエストで本文（日英）と写真も直す（撮り方は verify-knowledge スキルの [features/help.md](./.claude/skills/verify-knowledge/features/help.md)）
 - 上の画面へ戻るリンクは、`app/page-header.tsx` の `PageHeader` の `back` か `BackLink` で出し、「〜に戻る」と書く
+- issue を登録するときは、先に create-issue スキル（.claude/skills/create-issue/SKILL.md）を読む。種類のラベルを必ず付け、不具合と改善は 1 件に混ぜずに分ける
 - コメントやドキュメントは日本語で書く
 - 個人開発の OSS なので、特定の会社の情報（社名、社内のシステム・人・規則・事情、本物の社内データ）を、コード・文書・コミット・プルリクエスト・issue に書かない。例やテストのデータは作ったものを使い、理由は「会社で使うとき」のように一般の言い方で書く
 
