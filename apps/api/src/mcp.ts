@@ -655,7 +655,8 @@ function createServer(
     {
       suffix: UNTRUSTED,
       inputSchema: publishNoteInput,
-      annotations: { destructiveHint: false, openWorldHint: true },
+      // audience で読める人を減らすことも、「情報が古い」の印を外すこともある
+      annotations: { destructiveHint: true, openWorldHint: true },
     },
     (args) => api.notes.publish(withIfMatch(args)),
   );
