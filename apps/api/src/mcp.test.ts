@@ -2756,6 +2756,103 @@ describe('MCP（/mcp）', () => {
       expect(await refused(await open(s, none.url))).toBe('NOT_FOUND');
     });
 
+    it('変換した PDF・表紙・過去の版・アイコンも、動画の一部も、path へ直に送ったときと同じ応答になる', async () => {
+      const s = setup();
+      const at = new Date('2026-11-28T10:00:00+09:00');
+      const userId = s.users.insert({ handle: 'alice', displayName: 'alice さん', role: 'member' });
+      const secret = s.insertToken(userId, ['notes:write']);
+      const alice = await s.connect(secret);
+      const store = async (key: string, body: string, contentType: string) => {
+        await s.users.storageCleanups.reserve(key, at);
+        await s.storage.put(key, new TextEncoder().encode(body), contentType);
+      };
+      const attach = async (id: string, filename: string, contentType: string) => {
+        await store(id, '0123456789', contentType);
+        await s.attachments.create({
+          id,
+          uploaderId: userId,
+          storageKey: id,
+          filename,
+          contentType,
+          size: 10,
+          sha256: '',
+          imageSize: null,
+          createdAt: at,
+        });
+      };
+      await attach(
+        'slides',
+        'a.pptx',
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      );
+      await store('slides.pdf', '変換した PDF', 'application/pdf');
+      await store('slides.webp', '表紙', 'image/webp');
+      await s.attachments.savePreview(
+        'slides',
+        {
+          status: 'ready',
+          pdfStorageKey: 'slides.pdf',
+          pageCount: 1,
+          cover: { storageKey: 'slides.webp', contentType: 'image/webp', width: 1, height: 1 },
+        },
+        at,
+      );
+      await attach('video', 'a.mp4', 'video/mp4');
+      await store('avatars/face', '顔', 'image/png');
+      await s.users.setAvatar(userId, 'face', at);
+      const first = await publishSeen(alice, await newNote(alice, '一つ目の版'));
+      const { id, version } = first;
+      const edited = await call<Draft>(alice, 'update_note', { id, version, markdown: '二つ目' });
+      await publishSeen(alice, edited);
+
+      const seen = async (res: Response) => ({
+        status: res.status,
+        headers: Object.fromEntries(
+          ['content-type', 'content-disposition', 'content-length', 'content-range', 'etag'].map(
+            (name) => [name, res.headers.get(name)],
+          ),
+        ),
+        body: await res.text(),
+      });
+      const cases: [path: string, headers: Record<string, string>, status: number, body: string][] =
+        [
+          ['/files/slides/a.pptx?variant=pdf', {}, 200, '変換した PDF'],
+          ['/files/slides/a.pptx?variant=cover', {}, 200, '表紙'],
+          [`/api/v1/notes/${id}.md?revision=1`, {}, 200, '一つ目の版'],
+          [`/api/v1/notes/${id}.md?revision=2`, {}, 200, '二つ目'],
+          [`/avatars/${userId}`, {}, 200, '顔'],
+          ['/files/video/a.mp4', { range: 'bytes=2-4' }, 206, '234'],
+          ['/files/video/a.mp4', { range: 'bytes=2-4', 'if-range': '"video"' }, 206, '234'],
+          // 途中で中身が替わったと分かるときは、一部ではなく全体を返す
+          ['/files/video/a.mp4', { range: 'bytes=2-4', 'if-range': '"old"' }, 200, '0123456789'],
+          ['/files/video/a.mp4', { range: 'bytes=10-' }, 416, ''],
+        ];
+      for (const [path, headers, status, body] of cases) {
+        const { url } = await issue(alice, path);
+        const opened = await seen(await open(s, url, { headers }));
+        expect(opened, path).toMatchObject({ status, body });
+        const authorization = `Bearer ${secret}`;
+        const direct = await s.app.request(path, { headers: { ...headers, authorization } });
+        expect(opened, path).toEqual(await seen(direct));
+      }
+    });
+
+    it('大きなファイルの URL への HEAD は、本文を送らないので、同じトークンのダウンロードが 6 件続いていても待たない', async () => {
+      const s = setup();
+      const alice = await s.connect(s.token('alice'));
+      const { url } = await call<{ url: string }>(alice, 'create_attachment_upload_url', {});
+      const form = new FormData();
+      const size = 2 * 1024 * 1024;
+      form.append('file', new File([new Uint8Array(size).fill(0x61)], 'a.txt'));
+      const sent = await s.app.request(new URL(url).pathname, { method: 'POST', body: form });
+      const issued = await issue(alice, ((await sent.json()) as { url: string }).url);
+      // 本文を読まずに置いておくと、送り終えないまま続く
+      const reading = await Promise.all(Array.from({ length: 6 }, () => open(s, issued.url)));
+      const head = await open(s, issued.url, { method: 'HEAD' });
+      expect([head.status, head.headers.get('content-length')]).toEqual([200, String(size)]);
+      await Promise.all(reading.map((res) => res.body?.cancel()));
+    });
+
     it('期限が切れたか、発行に使ったトークンを失効させた URL は使えない。アップロード用の URL とも互いの代わりにならない', async () => {
       const s = setup();
       const { alice, file } = await published(s);

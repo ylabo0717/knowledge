@@ -56,6 +56,8 @@ export function downloadsRoute(deps: AppDeps) {
       if (value !== undefined) headers.set(name, value);
     }
     const request = new Request(new URL(found.path, deps.webOrigin), {
+      // HEAD を GET として渡すと、本文を送らないのに、大きなファイルを送る順番を待つ
+      method: c.req.method,
       headers,
       signal: c.req.raw.signal,
     });
