@@ -1532,6 +1532,12 @@ export const introduction = z.object({
 
 /** 「まず読んでほしいノート」に選べる数の上限 */
 export const PICKED_NOTES_MAX = 3;
+const pickedNoteIds = z
+  .array(z.guid())
+  .max(PICKED_NOTES_MAX)
+  .refine((ids) => new Set(ids).size === ids.length, {
+    message: '同じノートは 1 回だけ選べます',
+  });
 
 const profile = userSummary.extend({
   /** 本人が選んだ「まず読んでほしいノート」のうち、読む人の一覧に並ぶもの。選んだ順 */
@@ -5875,22 +5881,19 @@ export const contract = {
         method: 'PUT',
         path: '/me/picked-notes',
         summary: '「まず読んでほしいノート」を選ぶ',
-        description: `人のページの上に出す自分のノートを、送った順に ${PICKED_NOTES_MAX} つまで選び直し、選んだあとのノートを返す（空なら 1 つも選ばない）。自分の公開したノートでないもの（まだ公開していない、ゴミ箱にある、ほかの人のもの）が混ざれば 404 NOT_FOUND で、何も変えない。画面のログインのセッションからだけでき、Bearer トークンで呼ぶと 403`,
+        description: `人のページの上に出す自分のノートを、送った順に ${PICKED_NOTES_MAX} つまで選び直し、選んだあとのノートを返す（空なら 1 つも選ばない）。baseNoteIds に GET /users/{handle} の pickedNotes で確認した ID を順に送る。別の画面でも末尾に追加していたら、上限まで両方の追加を残す。並びが変わって両立しなければ 409 CONFLICT で何も変えない。自分の公開したノートでないもの（まだ公開していない、ゴミ箱にある、ほかの人のもの）が混ざれば 404 NOT_FOUND で、何も変えない。画面のログインのセッションからだけでき、Bearer トークンで呼ぶと 403`,
         tags: ['me'],
       })
       .errors({
         UNAUTHORIZED: errors.UNAUTHORIZED,
         FORBIDDEN: errors.FORBIDDEN,
         NOT_FOUND: errors.NOT_FOUND,
+        CONFLICT: { status: 409, message: errors.CONFLICT.message },
       })
       .input(
         z.object({
-          noteIds: z
-            .array(z.guid())
-            .max(PICKED_NOTES_MAX)
-            .refine((ids) => new Set(ids).size === ids.length, {
-              message: '同じノートは 1 回だけ選べます',
-            }),
+          baseNoteIds: pickedNoteIds,
+          noteIds: pickedNoteIds,
         }),
       )
       .output(z.object({ pickedNotes: z.array(noteSummary) })),

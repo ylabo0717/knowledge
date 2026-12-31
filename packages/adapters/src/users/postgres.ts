@@ -544,7 +544,12 @@ export class PostgresUserRepository implements UserRepository {
               : sql`case when ${users.interests} = ${sql.param(intro.interests, users.interests)} then ${users.interestsUpdatedAt} else ${sql.param(intro.savedAt, users.interestsUpdatedAt)} end`,
         }),
       })
-      .where(eq(users.id, id))
+      .where(
+        and(
+          eq(users.id, id),
+          changes.basePickedNoteIds && eq(users.pickedNoteIds, changes.basePickedNoteIds),
+        ),
+      )
       .returning(columns);
     return row ? toUser(row) : null;
   }
