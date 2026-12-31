@@ -398,9 +398,11 @@ describe('MCP（/mcp）', () => {
       visibility: created.visibility,
       publishedRevision: created.publishedRevision,
     });
-    // ゴミ箱へ移すツールはないので、REST で移す
-    const trashed = await trashDraft(s.app, created.id, { authorization: `Bearer ${secret}` });
-    expect(trashed.status).toBe(204);
+    await call(ai, 'trash_note', {
+      id: created.id,
+      version: created.version,
+      publishedRevision: 1,
+    });
 
     const { id, version } = created;
     for (const [name, args] of [
@@ -1175,8 +1177,18 @@ describe('MCP（/mcp）', () => {
       await call<Draft>(ai, 'update_note', { id, version: first.version, markdown: '二' }),
     );
 
-    expect((await callError(bob, 'trash_note', { id })).code).toBe('FORBIDDEN');
-    expect(await call(ai, 'trash_note', { id })).toEqual({ done: true });
+    const { version, publishedRevision } = second;
+    const confirmed = { id, version, publishedRevision };
+    expect((await callError(bob, 'trash_note', confirmed)).code).toBe('FORBIDDEN');
+    // 確かめたあとに書き換えられるか公開されていたら、移さない
+    for (const old of [{ version: first.version }, { publishedRevision: null }]) {
+      expect((await callError(ai, 'trash_note', { ...confirmed, ...old })).code).toBe('CONFLICT');
+    }
+    expect((await ai.callTool({ name: 'trash_note', arguments: { id, version } })).isError).toBe(
+      true,
+    );
+    expect(await call(bob, 'get_note', { id })).toMatchObject({ markdown: '二' });
+    expect(await call(ai, 'trash_note', confirmed)).toEqual({ done: true });
     expect((await callError(bob, 'get_note', { id })).code).toBe('NOT_FOUND');
     expect(await call(bob, 'list_trash', {})).toEqual({ notes: [] });
     const trash = await call<{ notes: { trashGeneration: number }[] }>(ai, 'list_trash', {});

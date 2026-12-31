@@ -102,6 +102,13 @@ const withIfMatch = <T extends { id: string; version: number }>({ id, version, .
   body,
 });
 
+/** 下書きと公開中の版の両方を照合するツールが受け取る値。trash_note はこれだけで、REST では If-Match に "3:2" の形でまとめて送る */
+const versionedBoth = versioned.extend({
+  publishedRevision: noteDraft.shape.publishedRevision.describe(
+    'version と同じ下書きで受け取った publishedRevision（まだ公開していなければ null）',
+  ),
+});
+
 /**
  * create_note の入力。作成の本文に、REST では Idempotency-Key ヘッダーで送る値を足す。
  * サーバーがツールの呼び出しごとに作ると、やり直しのたびに値が変わって二重登録を防げないので、AI に必ず送らせる
@@ -129,11 +136,8 @@ const createNoteInput = createShape.body.extend({
  * 公開と同じトランザクションでまとめて照合する
  */
 const publishBodyShape = input(contract.notes.publish).shape.body.shape;
-const publishNoteInput = versioned.extend({
+const publishNoteInput = versionedBoth.extend({
   visibility: publishBodyShape.visibility.describe('version と同じ下書きで受け取った visibility'),
-  publishedRevision: publishBodyShape.publishedRevision.describe(
-    'version と同じ下書きで受け取った publishedRevision（まだ公開していなければ null）',
-  ),
   readers: publishBodyShape.readers.describe(
     'version と同じ下書きで受け取った readers の、すべての handle。visibility が restricted のときだけ要る',
   ),
@@ -750,10 +754,16 @@ function createServer(
     contract.notes.trash,
     'trash_note',
     {
-      suffix: `。戻すには restore_note を使う`,
+      suffix:
+        '。MCP では If-Match の 2 つの値を version と publishedRevision に分けて送る。戻すには restore_note を使う',
+      inputSchema: versionedBoth,
       annotations: { destructiveHint: true, openWorldHint: true },
     },
-    (args) => api.notes.trash(args),
+    ({ id, version, publishedRevision }) =>
+      api.notes.trash({
+        params: { id },
+        headers: { 'if-match': `"${version}:${publishedRevision ?? 0}"` },
+      }),
   );
   tool(
     contract.notes.restore,

@@ -201,7 +201,11 @@ const coverage: Record<string, Coverage> = {
     tool: 'change_accepts_comments',
     calls: [{ id, acceptsComments: false }],
   },
-  'notes.trash': { tool: 'trash_note', calls: [{ id }] },
+  'notes.trash': {
+    tool: 'trash_note',
+    calls: [{ id, version: 3, publishedRevision: 2 }],
+    renamed: { 'if-match': 'version' },
+  },
   'notes.restore': {
     tool: 'restore_note',
     calls: [{ id, trashGeneration: 2, dailyDate: '2026-12-30' }],
