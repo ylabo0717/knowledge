@@ -134,13 +134,20 @@ const createTemplate = (t: Words<'BodyEditor'>, report: (failure: null) => void)
   },
 });
 
+function templateOpening(markdown: string) {
+  const text = markdown.trim().replace(/\s+/g, ' ');
+  let length = 0;
+  for (const { index } of new Intl.Segmenter().segment(text)) {
+    if (length === 80) return `${text.slice(0, index)}…`;
+    length++;
+  }
+  return text;
+}
+
 function currentTemplate(draft: NoteDraft, t: Words<'BodyEditor'>, words: NoteWords) {
   if (hasSecretWarning(draft.secrets)) return t('template.hidden');
   const title = words.displayTitle(draft.title);
-  const opening = draft.markdown
-    .trim()
-    .replace(/\s+/g, ' ')
-    .replace(/^(.{80}).+$/u, '$1…');
+  const opening = templateOpening(draft.markdown);
   return opening
     ? t('template.current', { title, opening })
     : t('template.currentEmpty', { title });

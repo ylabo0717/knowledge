@@ -29,6 +29,8 @@ const examples = [
   '',
   '🐙'.repeat(80),
   '🐙'.repeat(80) + '外',
+  'a' + '👍🏽'.repeat(41),
+  'あ'.repeat(79) + 'か\u3099外',
 ];
 const histories = replies.flatMap((reply) =>
   examples.flatMap((body, index) =>
@@ -41,6 +43,7 @@ oracleProperty({
     'lib/own-templates.ts#ownTemplateSource',
     'lib/own-templates.ts#insertTemplate',
     'lib/own-templates.ts#currentTemplate',
+    'lib/own-templates.ts#templateOpening',
     'lib/own-templates.ts#insertTemplateSpec',
   ],
   law: {
@@ -71,9 +74,11 @@ oracleProperty({
       '',
       '🐙'.repeat(80),
       '🐙'.repeat(80) + '…',
+      'a' + '👍🏽'.repeat(41),
+      'あ'.repeat(79) + 'か\u3099…',
     ][index];
     const detail = hidden
-      ? 'タイトルと本文は表示できません。'
+      ? '秘密情報が含まれている可能性があるため、タイトルと本文を表示していません。'
       : `現在のタイトルは「${current}」です。${opening ? `本文の冒頭は「${opening}」です。` : '本文は空です。'}`;
     const next = removed
       ? 'タグ「ひな形」が外れたため、候補に出ません。'

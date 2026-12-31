@@ -1786,7 +1786,7 @@
       "changed": "“{title}” changed, so it wasn’t inserted. {current} {next}",
       "current": "The title is now “{title}”. The body starts with “{opening}”.",
       "currentEmpty": "The title is now “{title}”. The body is empty.",
-      "hidden": "The title and body can’t be shown.",
+      "hidden": "The title and body are hidden because the note may contain sensitive information.",
       "reselect": "Reopen the list and choose the template again.",
       "removed": "The “{tag}” tag was removed, so this note no longer appears in the list.",
       "bodyChanged": "The template wasn't inserted because the body changed first. Choose it again.",
