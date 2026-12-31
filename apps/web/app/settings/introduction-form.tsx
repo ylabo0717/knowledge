@@ -7,10 +7,10 @@ import {
   INTERESTS_INPUT_MAX,
   INTERESTS_MAX,
 } from '@knowledge/contract';
-import { safe } from '@orpc/client';
+import { isDefinedError, safe } from '@orpc/client';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useId, useRef, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import { Field, FieldLabel } from '../../components/ui/field';
 import { Input } from '../../components/ui/input';
@@ -44,6 +44,7 @@ export function IntroductionForm({ userId, initial }: { userId: string; initial:
     draft.interests !== stored.interests;
   const parts = splitInterests(draft.interests);
   const interests = parts.length > INTERESTS_INPUT_MAX ? [] : firstOfEachTag(parts);
+  const base = useRef(initial);
   const [pending, setPending] = useState(false);
   /** 保存できたあとの知らせ。edited は、応答を待つ間に書き換えた分がまだ保存されていない */
   const [saved, setSaved] = useState<'all' | 'edited' | null>(null);
@@ -79,11 +80,18 @@ export function IntroductionForm({ userId, initial }: { userId: string; initial:
     const { introduction } = written;
     setPending(true);
     const result = await safe(
-      browserApi.me.update({ introduction }, { context: { writer: userId } }),
+      browserApi.me.update(
+        { introduction, baseIntroduction: base.current },
+        { context: { writer: userId } },
+      ),
     );
     setPending(false);
     if (result.error !== null) {
-      setError(errorMessage(result.error, t('failed')));
+      setError(
+        isDefinedError(result.error) && result.error.code === 'CONFLICT'
+          ? tCommon('changedElsewhere')
+          : errorMessage(result.error, t('failed')),
+      );
       return;
     }
     // 送ったものが保存されたことを確かめてから、保存したと出す
@@ -92,6 +100,7 @@ export function IntroductionForm({ userId, initial }: { userId: string; initial:
       setError(tCommon('changedElsewhere'));
       return;
     }
+    base.current = result.data.introduction;
     setStored(draft);
     setSaved(writtenIn(formElement) === sent ? 'all' : 'edited');
     // 人のページを、書き換えたあとの内容で開けるようにする

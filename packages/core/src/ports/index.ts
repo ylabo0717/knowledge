@@ -335,6 +335,9 @@ export interface Introduction {
 
 /** 本人が変えられる自分の設定。書いた項目だけ変える */
 export interface UserProfileChanges {
+  /** 書き換える前に確認した値。比較と保存を同時に行う */
+  baseDisplayName?: string;
+  baseIntroduction?: Omit<Introduction, 'interestsUpdatedAt'>;
   editorMode?: EditorMode;
   locale?: Locale;
   /** 前後の空白を除いたもの。変えると profileConfirmed が true になる */
@@ -455,12 +458,17 @@ export interface UserRepository {
   }): Promise<MentionCandidate[]>;
   /**
    * アイコンの画像の ID を avatarId に替える（null なら外す）。同じトランザクションで、新しい画像の予約（StorageCleanupRepository）を消し、
-   * 前の画像の予約を期限 at で書く。新しい画像の予約がないか回収が始まっているか、ユーザーがいなければ、何もせず false
+   * 前の画像の予約を期限 at で書く。確認した画像 expected と違えば予約も触らず conflict。新しい画像の予約がないか回収が始まっているか、ユーザーがいなければ、何もせず false
    */
-  setAvatar(id: string, avatarId: string | null, at: Date): Promise<boolean>;
+  setAvatar(
+    id: string,
+    avatarId: string | null,
+    at: Date,
+    expected: string | null,
+  ): Promise<boolean | 'conflict'>;
   /** 保存先のキーが storageKey の画像を、アイコンにしている人がいるか */
   usesStorageKey(storageKey: string): Promise<boolean>;
-  /** 自分の設定を変え、変えたユーザーを返す。見つからなければ null */
+  /** 自分の設定を変え、変えたユーザーを返す。見つからないか確認した値にも保存する値にも一致しなければ、何も変えず null */
   updateProfile(id: string, changes: UserProfileChanges): Promise<User | null>;
   /**
    * 役割を変え、変えたユーザーを返す。見つからなければ何もせず null。
@@ -2189,9 +2197,9 @@ export type CommentAddResult =
   | ({ kind: 'exists' } & KeyedComment)
   | { kind: 'parent_gone' };
 
-/** コメントの書き直し。baseEditedAt は書き直しのもとにしたコメントの編集日時（編集していなければ null）で、undefined なら照合しない */
+/** コメントの書き直し。baseVersion は書き直しのもとにしたコメントの版。編集のたびに同じ時刻でも 1 つ進む */
 export type CommentEdit = Pick<NewComment, 'body' | 'html' | 'mentionedUserIds' | 'at'> & {
-  baseEditedAt: Date | null | undefined;
+  baseVersion: number;
 };
 
 /** コメントを書き直した結果。changed は、もとにしたあとにほかの画面が書き直していたことで、何も変えていない */
@@ -2237,11 +2245,11 @@ export interface CommentRepository {
   /**
    * 削除していないコメントの本文と HTML と呼んだ人を変え（本文から選んだ文は変えない）、編集日時を at にして、変えたコメントを返す。見つからないか、削除したものなら null。
    * だれかを呼んでいれば、同じトランザクションでコメントを編集したイベント（comment.edited）を記録する。
-   * いまの編集日時が edit.baseEditedAt と違えば、変えずに changed を返す。同じもとからの書き直しが同時に届いても、書くのは 1 つだけ
+   * いまの版が edit.baseVersion と違えば、変えずに changed を返す。同じもとからの書き直しが同時に届いても、書くのは 1 つだけ
    */
   edit(id: string, edit: CommentEdit): Promise<CommentEditResult | null>;
-  /** 本文と HTML と呼んだ人と本文から選んだ文を空にし、削除日時を at にする。もう削除していれば何もしない（削除日時も最初のまま）。見つからなければ何もしない */
-  softDelete(id: string, at: Date): Promise<void>;
+  /** 本文と HTML と呼んだ人と本文から選んだ文を空にし、削除日時を at にする。もう削除していれば何もしない（削除日時も最初のまま）。見つからなければ何もしない。残っている版が違うときだけ changed を返す */
+  softDelete(id: string, at: Date, baseVersion: number): Promise<'deleted' | 'changed'>;
   /**
    * authorId が人として書いた、削除していないコメント（AI のコメントは除く）の数を、書いた日（Asia/Tokyo の暦の日。tokyoDay と同じ）ごとに返す。
    * since 以降に書いたものだけを数え、コメントのない日は含めない。順番は決めない（マイページの草）
