@@ -255,6 +255,152 @@ describe('CI が 5 分を超えたときの警告', () => {
   });
 });
 
+describe('一度落ちたテストの記録', () => {
+  const step = workflowCI.jobs.check.steps.find(
+    ({ name }: { name?: string }) => name === '一度落ちたテストが記録されているかの確認',
+  );
+  const url = (id: number) => `https://github.com/o/r/actions/runs/7/job/${id}`;
+  const job = (
+    id: number,
+    failed = 'E2E テスト',
+    { name = 'E2E（flows 1/3）', at = '1' } = {},
+  ) => ({
+    id,
+    name,
+    started_at: at,
+    html_url: url(id),
+    steps: [
+      { name: '準備', conclusion: 'success' },
+      { name: failed, conclusion: 'failure' },
+    ],
+  });
+  const written = (body: string | null, { login = 'o', at = 'issues/1' } = {}) => ({
+    body,
+    user: { login },
+    html_url: `https://github.com/o/r/${at}`,
+  });
+  type GitHub = { issues?: object[]; comments?: object[]; broken?: string };
+  /** 同じコミットの実行ごとの、すべての回のジョブと、issue・コメントを渡して走らせる。GitHub の応答だけを置き換える */
+  function record(runs: object[][], { issues = [], comments = [], broken = '' }: GitHub = {}) {
+    const answers: Record<string, unknown> = {
+      'actions/workflows/ci.yml/runs?head_sha=abc&per_page=100': {
+        // 新しい実行から並ぶ
+        workflow_runs: runs
+          .map((_, id) => ({ id, created_at: `2026-01-0${id + 1}T00:00:00Z` }))
+          .reverse(),
+      },
+      'issues?state=all&since=2026-01-01T00:00:00Z&per_page=100': issues,
+      'issues/comments?since=2026-01-01T00:00:00Z&per_page=100': comments,
+    };
+    runs.forEach((jobs, id) => {
+      answers[`actions/runs/${id}/jobs?filter=all&per_page=100`] = { jobs };
+    });
+    const gh = `gh() {
+      local path="\${@: -1}"
+      [[ -n "$BROKEN" && "$path" == *"$BROKEN"* ]] && return 1
+      jq -ce --arg path "\${path#repos/o/r/}" '.[$path]' <<< "$ANSWERS"
+    }`;
+    const { status, stdout } = spawnSync('bash', ['-c', `${gh}\n${step.run}`], {
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH,
+        REPO: 'o/r',
+        OWNER: 'o',
+        HEAD_SHA: 'abc',
+        TEST_STEPS: step.env.TEST_STEPS,
+        ANSWERS: JSON.stringify(answers),
+        BROKEN: broken,
+      },
+    });
+    return { status, stdout };
+  }
+  const passed = { ...job(20), steps: [{ name: 'E2E テスト', conclusion: 'success' }] };
+
+  it('一度も落ちていなければ通す', () => {
+    expect(record([[passed]])).toEqual({ status: 0, stdout: '' });
+  });
+
+  it('同じコミットの再実行や、ready にし直した新しい実行で通っただけでは、マージの条件を満たさない', () => {
+    expect(step.if).toBeUndefined();
+    expect(step['continue-on-error']).toBeUndefined();
+    for (const runs of [[[job(12), passed]], [[job(12)], [passed]]]) {
+      const { status, stdout } = record(runs);
+      expect(status).toBe(1);
+      expect(stdout).toContain('E2E（flows 1/3） は同じコミットで一度落ちた');
+      expect(stdout).toContain(url(12));
+    }
+  });
+
+  it('落ちたジョブの URL を、オーナーが issue の本文かコメントに書けば通す', () => {
+    for (const body of [url(12), `落ちた実行は${url(12)}。`, `[ログ](${url(12)}#step:9:1)\n続き`]) {
+      expect(record([[job(12)]], { issues: [written(body)] }).status, body).toBe(0);
+      expect(record([[job(12)]], { comments: [written(body)] }).status, body).toBe(0);
+    }
+  });
+
+  it('ほかの人の書き込み、プルリクエスト、別のジョブの URL は、記録と見なさない', () => {
+    const notRecords: GitHub[] = [
+      { issues: [written(url(12), { login: 'x' })] },
+      { comments: [written(url(12), { login: 'x' })] },
+      { issues: [written(url(12), { at: 'pull/2' })] },
+      { comments: [written(url(12), { at: 'pull/2#issuecomment-1' })] },
+      { issues: [written(url(123)), written(null)] },
+    ];
+    for (const input of notRecords)
+      expect(record([[job(12)]], input).status, JSON.stringify(input)).toBe(1);
+  });
+
+  it('落ちたものが複数あれば、すべての記録を求める', () => {
+    const issues = [written(url(12))];
+    const { status, stdout } = record([[job(12), job(13, 'テスト', { name: 'テスト（API）' })]], {
+      issues,
+    });
+    expect(status).toBe(1);
+    expect(stdout).toContain(url(13));
+    expect(stdout).not.toContain(url(12));
+    expect(record([[job(12), job(14, 'E2E テスト', { at: '2' })]], { issues }).status).toBe(1);
+    // 再実行しなかったジョブは、次の回にも載る
+    expect(record([[job(15), job(12)]], { issues }).status).toBe(0);
+  });
+
+  it('準備や、外の状態で変わる検査が落ちただけなら、記録を求めない', () => {
+    for (const name of ['Run ./.github/actions/setup', '自動レビューが収束しているかの確認'])
+      expect(record([[job(12, name)]]).status, name).toBe(0);
+  });
+
+  it('GitHub から読めなければ通さない', () => {
+    // 2 つの実行のうち、先に読むほうだけが失敗する
+    expect(record([[passed], [job(12)]], { broken: 'runs/1/jobs' }).status).not.toBe(0);
+    for (const broken of ['workflows/ci.yml', 'jobs?', 'issues?', 'comments?'])
+      expect(record([[job(12)]], { issues: [written(url(12))], broken }).status, broken).not.toBe(
+        0,
+      );
+  });
+
+  it('テストのジョブのステップは、準備のほかはすべて見る', () => {
+    const { changed, gaps, known } = parse(workflow('oracle.yml')).jobs;
+    const { test, e2e } = workflowCI.jobs;
+    const names = [test, e2e, changed, gaps, known]
+      .flatMap(({ steps }) => steps)
+      .filter(
+        ({ run, if: condition }) =>
+          run && !condition?.includes("github.event_name != 'pull_request'"),
+      )
+      .map(({ name }) => name);
+    const preparation = [
+      'ミドルウェアを待つ',
+      '裏で進めた準備を待つ',
+      '結果が変わりうる変更があるか調べる',
+    ];
+    expect(new Set(names)).toEqual(new Set([...step.env.TEST_STEPS.split('\n'), ...preparation]));
+  });
+
+  it('E2E テストは、落ちたものをその場でやり直して隠さない', () => {
+    expect(playwright.retries).toBe(0);
+    expect(playwright.projects?.filter(({ retries }) => retries)).toEqual([]);
+  });
+});
+
 it('センサーの比較はオーナーが main で手動実行し、読み取りだけで同じ条件を試す', () => {
   const source = workflow('sensor-trial.yml');
   const trial = parse(source);
