@@ -74,10 +74,12 @@ function baseline(
   options = {},
   previous?: string[],
   editor = false,
+  shard: string[] = [],
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'autosave-'));
   try {
     const args = [join(import.meta.dirname, 'autosave-baseline.mjs')];
+    args.push(...shard);
     if (editor) args.push('--editor');
     if (keys === '--record') args.push(keys);
     else
@@ -170,4 +172,64 @@ it('編集画面の両方のファイルで検出した変異を照合し、一�
   expect(removed.status).toBe(1);
   expect(removed.stderr).toContain('実装に残る変異を検出基準から削除しています');
   expect(removed.stderr).toContain(other.key);
+});
+
+const named = ['a', 'b', 'c', 'd', 'e'].map((name) => ({
+  key: `lib/autosave.ts#${name}`,
+  outcome: 'killed',
+}));
+const names = named.map(({ key }) => key);
+/** 分けた 1 つで調べる変異。oracle-gaps に渡す引数から読む */
+function selected(shard: string, keys = names, previous?: string[]) {
+  const run = baseline(keys, [], {}, previous, false, ['--select', shard]);
+  expect(run.status).toBe(0);
+  const args = run.stdout.split('\0').slice(0, -1);
+  expect(args.filter((_, i) => i % 2 === 0).every((arg) => arg === '--only')).toBe(true);
+  return args.filter((_, i) => i % 2 === 1);
+}
+
+it('分けて調べても、以前検出した変異と、基準から外した変異を、もれなく 1 回ずつ調べる', () => {
+  const removed = 'lib/autosave.ts#removed';
+  for (const total of [1, 2, 3, 6]) {
+    const shards = Array.from({ length: total }, (_, i) =>
+      selected(`${i + 1}/${total}`, names, [...names, removed]),
+    );
+    expect(shards.flat().sort()).toEqual([...names, removed].sort());
+  }
+});
+
+it('式が長くても、引数を途中で切らずに渡す', () => {
+  const keys = names.map((key) => key + 'x'.repeat(100_000));
+  expect(selected('1/1', keys)).toEqual(keys);
+});
+
+it('分けた分だけの結果を照合し、その中の見逃し・消失・基準からの削除を落とす', () => {
+  const shard = ['--shard', '1/2'];
+  const only = selected('1/2');
+  const rows = named.filter(({ key }) => only.includes(key));
+  const run = (results: object[], options = {}, keys = names, previous?: string[]) =>
+    baseline(keys, results, { only, ...options }, previous, false, shard);
+  expect(only.length).toBeGreaterThan(1);
+  expect(run(rows).status).toBe(0);
+  const missed = run(rows.map((row, i) => (i === 0 ? { ...row, outcome: 'survived' } : row)));
+  expect(missed.status).toBe(1);
+  expect(missed.stderr).toContain(only[0]);
+  expect(run(rows.slice(1)).status).toBe(1);
+  // 実装に残る変異を基準から外すと、その変異を調べた分が落ちる
+  const kept = names.filter((key) => key !== only[0]);
+  const removed = run(rows, {}, kept, names);
+  expect(removed.status).toBe(1);
+  expect(removed.stderr).toContain('実装に残る変異を検出基準から削除しています');
+});
+
+it('頼んだ変異と違うものを調べた結果と、不正な分け方は受け付けない', () => {
+  const only = selected('1/2');
+  const run = (options: object, shard: string) =>
+    baseline(names, named, options, undefined, false, ['--shard', shard]).status;
+  expect(run({ only }, '1/2')).toBe(0);
+  expect(run({ only: only.slice(1) }, '1/2')).toBe(1);
+  expect(run({ only }, '2/2')).toBe(1);
+  expect(run({}, '1/2')).toBe(1);
+  expect(run({ only, sample: 3 }, '1/2')).toBe(1);
+  for (const shard of ['0/2', '3/2', '1', 'x/2']) expect(run({ only }, shard)).toBe(1);
 });

@@ -93,11 +93,19 @@ WEB_ORACLE_SUITE=autosave pnpm --filter @knowledge/web exec oracle-gaps --packag
 
 ### 以前検出した変異を追跡する
 
-`apps/web`、`packages/contract`、検査環境や検出基準を変える PR と、週次・手動実行では、以前検出した変異を個別に照合する。検出できなくなった場合も、式の変更などで変異自体が消えた場合も CI は落ちる。PR の全件結果は自動保存が `oracle-1` の `autosave/results.json`、編集画面が `oracle-2` の `editor/results.json` にある。
+`apps/web`、`packages/contract`、検査環境や検出基準を変える PR と、週次・手動実行では、以前検出した変異を個別に照合する。検出できなくなった場合も、式の変更などで変異自体が消えた場合も CI は落ちる。PR では、検出基準にある変異だけを `以前検出した変異` のジョブに分けて調べる。結果は `oracle-known-*` にある。検出基準にない変異も含めた全件は、週次と手動の実行で調べる（自動保存は `oracle-1`、編集画面は `oracle-2`）。
 
 ```bash
 WEB_ORACLE_SUITE=autosave pnpm --filter @knowledge/web exec oracle-gaps --package . --config vitest.oracle.config.ts --source lib/autosave.ts --seed 1 --out /tmp/autosave-all
 node scripts/autosave-baseline.mjs scripts/autosave-baseline.json < /tmp/autosave-all/results.json
+```
+
+落ちたジョブと同じ分だけを手元で調べるときは、分けた番号を渡す。編集画面では `WEB_ORACLE_SUITE=other`、`--source app/notes/note-editor.tsx,lib/editor-session.ts` にし、`1/2` のあとに `--editor` を付け、`scripts/editor-baseline.json` を使う。
+
+```bash
+mapfile -d '' -t only < <(node scripts/autosave-baseline.mjs --select 1/2 scripts/autosave-baseline.json)
+WEB_ORACLE_SUITE=autosave pnpm --filter @knowledge/web exec oracle-gaps --package . --config vitest.oracle.config.ts --source lib/autosave.ts "${only[@]}" --seed 1 --contexts 3 --out /tmp/autosave-shard
+node scripts/autosave-baseline.mjs --shard 1/2 scripts/autosave-baseline.json < /tmp/autosave-shard/results.json
 ```
 
 見逃しは検査を直す。実装変更で式が消えた場合は、対応する新しい式の検出結果と、同じ約束を引き続き確かめていることを確認する。新しい検出を固定するときも、次の手順で差分を確認してから基準を更新する。PR では変更前の基準にある変異が実装に残る限り、基準から外せない。
