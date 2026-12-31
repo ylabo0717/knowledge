@@ -620,7 +620,7 @@ export function operationRequestsRouter(
     viewer: Viewer,
   ): Promise<z.input<typeof operationRequest>> => {
     const { saved } = request;
-    // 管理者でなくなった人には、実行したときの結果も渡さない
+    // 管理者でなくなった人には、実行したときの結果も、断られたわけも渡さない
     const allowed =
       !procedureOf(request.operation as Operation).adminOnly ||
       (await deps.users.findById(viewer.userId))?.role === 'admin';
@@ -636,7 +636,7 @@ export function operationRequestsRouter(
       expiresAt: request.expiresAt.toISOString(),
       input: shown ? request.input : null,
       result: shown && allowed && saved.state === 'succeeded' ? saved.result : null,
-      error: shown && saved.state === 'failed' ? saved.error : null,
+      error: shown && allowed && saved.state === 'failed' ? saved.error : null,
     };
   };
 

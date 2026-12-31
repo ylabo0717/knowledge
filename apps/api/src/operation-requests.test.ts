@@ -666,6 +666,20 @@ describe('トークンからの依頼（/operation-requests）', () => {
     },
   );
 
+  it('断られた操作のわけも、管理者でなくなれば渡さない', async () => {
+    const s = setup();
+    const alice = await s.user('alice', 'admin');
+    const input = { id: alice.userId, role: 'member' };
+    const { id } = await s.ok(s.ask(alice.ai, 'admin.users.update', input));
+    await s.ok(s.approve(alice.cookie, id));
+    expect((await s.read(alice.ai, id)).error).toMatchObject({ code: 'OWN_ROLE' });
+    const admin = await s.user('frank', 'admin');
+    await s.ok(s.call('PATCH', `/admin/users/${alice.userId}`, admin.cookie, { role: 'member' }));
+    for (const reader of [alice.ai, alice.cookie]) {
+      expect(await s.read(reader, id)).toMatchObject({ state: 'failed', error: null });
+    }
+  });
+
   it('頼んだあとに相手の状態か、引き継ぐノートが変わったら、確かめ直すまで実行しない', async () => {
     const s = setup();
     const { cookie, ai } = await s.user('alice', 'admin');
