@@ -17,6 +17,7 @@ import {
 import { useUsageWords } from '../../../../lib/use-usage-words';
 import { EmptyState } from '../../../empty-state';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
+import { AdminHeader } from '../../admin-header';
 import { Bars, StackedColumns } from '../charts';
 import { Cohorts, Features, PeoplePerCount, Stumbles } from '../panels';
 import { dayBefore, FixedPeriod, Panel, Periods, periodNames, Tabs, Tile } from '../parts';
@@ -35,7 +36,7 @@ export default async function UsageWritePage({ searchParams }: { searchParams: S
   const t = await getTranslations('UsageParts');
   return (
     <main data-layout="wide">
-      <h1>{t('title')}</h1>
+      <AdminHeader title={t('title')} />
       <SkeletonWhenSlow kind="page" content={Write({ searchParams })} />
     </main>
   );

@@ -11,6 +11,7 @@ import { EmptyState } from '../../empty-state';
 import { FollowButtons } from '../../follow-buttons';
 import { ListStart } from '../../list-start';
 import { NoteItem } from '../../note-item';
+import { PageHeader } from '../../page-header';
 import { Pager } from '../../paged-list';
 import { PopularTags } from '../../popular-tags';
 import { SearchForm } from '../../search-form';
@@ -86,17 +87,19 @@ async function TaggedNotes({
   const followable = follows !== null && noteTag.safeParse(tag).success;
   return (
     <>
-      <h1 className="mb-2">{t('title', { tag: name })}</h1>
-      {followable && (
-        <div className="mb-4">
-          <ClientMessages names={['Follow']}>
-            <FollowButtons
-              target={{ kind: 'tag', tag: name }}
-              initial={followChoice(follows, { kind: 'tag', tag })}
-            />
-          </ClientMessages>
-        </div>
-      )}
+      <PageHeader
+        title={t('title', { tag: name })}
+        actions={
+          followable && (
+            <ClientMessages names={['Follow']}>
+              <FollowButtons
+                target={{ kind: 'tag', tag: name }}
+                initial={followChoice(follows, { kind: 'tag', tag })}
+              />
+            </ClientMessages>
+          )
+        }
+      />
       <div className="mb-4 min-h-6">{popularTags}</div>
       {notes.length > 0 && (
         <div className="mb-4">

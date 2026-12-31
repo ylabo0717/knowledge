@@ -6,6 +6,7 @@ import { forAdminPage, serverApi } from '../../../../lib/api-server';
 import { settingsTitle } from '../../../../lib/page-title';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { badge, card, noteList, textLink } from '../../../styles';
+import { AdminHeader } from '../../admin-header';
 import { SettingsTabs } from '../settings-tabs';
 
 export const generateMetadata = settingsTitle('mailTemplates');
@@ -15,7 +16,7 @@ export default async function MailTemplatesPage() {
   const t = await getTranslations('GlobalSettings');
   return (
     <main>
-      <h1>{t('title')}</h1>
+      <AdminHeader title={t('title')} />
       <SettingsTabs page="mailTemplates" />
       <p>
         {t.rich('mailTemplatesGuide', {

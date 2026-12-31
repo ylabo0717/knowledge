@@ -328,7 +328,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
           </p>
           {/* 空白のない長い題（エラー名・型番）は、狭い画面で横にはみ出さないよう、どこでも折り返す。
           折り返す題は、最後の行に 1 文字だけ残らないよう、行の長さをそろえる */}
-          <h1 className="my-5 wrap-anywhere text-center text-balance leading-snug">
+          <h1 className="my-5 wrap-anywhere text-center text-balance text-display">
             {displayTitle(note.title)}
           </h1>
           <div className={`${noteMeta} justify-center`}>
@@ -657,7 +657,7 @@ function Unpublished({ draft, manages }: { draft: NoteDraft; manages: boolean })
   const { displayTitle, t: note } = useNoteWords();
   return (
     <article className="surface">
-      <h1 className="wrap-anywhere">{displayTitle(draft.title)}</h1>
+      <h1 className="wrap-anywhere text-display">{displayTitle(draft.title)}</h1>
       <div className={noteMeta}>
         <span className={badge}>{note('unpublished')}</span>
         <Link href={`/notes/${encodeURIComponent(draft.id)}/edit`} className={actionLink}>

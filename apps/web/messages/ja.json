@@ -640,7 +640,7 @@
     "latestContents": "「{title}」の最新の目次を開く",
     "missing": "{total} 件中 {count} 件のノートを読めません。編集画面の {positions} 番目です。",
     "checkOrder": "編集画面で確認する",
-    "all": "本の一覧",
+    "all": "本の一覧に戻る",
     "updated": "本の情報と目次の更新 {at}",
     "noteUpdated": "ノートの更新",
     "contents": "目次",
@@ -1977,7 +1977,7 @@
   },
   "Help": {
     "title": "使い方",
-    "all": "使い方の一覧",
+    "all": "使い方の一覧に戻る",
     "none": "使い方のページを表示できません。管理者に連絡してください。",
     "section": {
       "start": "はじめに",
@@ -2165,7 +2165,7 @@
     "continuation": "続き　{text}",
 
     "line": "{line} 行目",
-    "ownNotes": "自分のノートへ",
+    "ownNotes": "自分のノートに戻る",
     "title": "未完了タスク",
     "more": "次のタスクを表示",
     "end": "これより前に更新したノートに、未完了タスクはありません。",
@@ -2381,7 +2381,7 @@
   },
   "RevertTokenWrites": {
     "title": "トークンで書き込んだ内容を戻す",
-    "back": "AI とつなぐ（MCP）",
+    "back": "AI とつなぐ（MCP）に戻る",
     "guide": "トークン「{name}」で書き込んだ内容を、ノートごとに書く前の状態へ戻します。残すノートはチェックを外してください。コメントは対象外です。",
     "periods": "対象の期間",
     "period": {
@@ -2501,6 +2501,7 @@
   "Admin": {
     "userTable": "ユーザー一覧表",
     "title": "管理",
+    "back": "管理に戻る",
     "screens": "管理画面のメニュー",
     "links": {
       "usage": {

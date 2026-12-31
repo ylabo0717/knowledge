@@ -1,9 +1,8 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { getLocale, getTranslations } from 'next-intl/server';
-import { PenIcon } from '../../../../components/ui/icons';
+import { NotebookIcon, PenIcon } from '../../../../components/ui/icons';
 import type { YearReview } from '../../../../lib/api';
 import { forPage, serverApi } from '../../../../lib/api-server';
 import { contributionGraph } from '../../../../lib/insights-display';
@@ -11,8 +10,8 @@ import { DEFAULT_NOTE_EMOJI } from '../../../../lib/note-emoji';
 import { dataTitle, notFoundTitle } from '../../../../lib/page-title';
 import { parseReviewYear, yearReviewPath } from '../../../../lib/year-review';
 import { EmptyState } from '../../../empty-state';
+import { PageHeader } from '../../../page-header';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
-import { actionLink } from '../../../styles';
 import { SummaryTile } from '../../../summary-tile';
 import { ContributionGraph } from '../../contribution-graph';
 import { Counting } from '../../counting';
@@ -60,14 +59,12 @@ async function Review({ params }: { params: Params }) {
   ].filter(({ value }) => value > 0);
   return (
     <>
-      <p className="mt-0">
-        <Link href="/me" className={actionLink}>
-          {t('back')}
-        </Link>
-      </p>
-      <h1>{t('heading', { year })}</h1>
+      <PageHeader title={t('heading', { year })} back={{ href: '/me', label: t('back') }} />
       {tiles.length === 0 && review.contributions.length === 0 && (
-        <EmptyState action={{ href: '/notes/new', icon: <PenIcon />, label: tMyPage('write') }}>
+        <EmptyState
+          icon={<NotebookIcon />}
+          action={{ href: '/notes/new', icon: <PenIcon />, label: tMyPage('write') }}
+        >
           {t('none', { year })}
         </EmptyState>
       )}

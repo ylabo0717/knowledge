@@ -20,6 +20,7 @@ import { Pager } from '../../paged-list';
 import { ScrollArea } from '../../scroll-area';
 import { SkeletonWhenSlow } from '../../skeleton-when-slow';
 import { columnHeader, dataCell, rowHeader, table, textLink } from '../../styles';
+import { AdminHeader } from '../admin-header';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 const auditInput = contract.admin.auditLogs['~orpc'].inputSchema as NonNullable<
@@ -42,16 +43,16 @@ export default async function AuditLogsPage({ searchParams }: { searchParams: Se
   const t = await getTranslations('AuditLogs');
   return (
     <main>
-      <h1>{t('title')}</h1>
-      <p>
-        {t.rich('guide', {
+      <AdminHeader
+        title={t('title')}
+        guide={t.rich('guide', {
           a: (label) => (
             <Link href="/admin" className={textLink}>
               {label}
             </Link>
           ),
         })}
-      </p>
+      />
       <SkeletonWhenSlow kind="page" content={Logs({ searchParams })} />
     </main>
   );

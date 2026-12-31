@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
-import { PlusIcon } from '../../components/ui/icons';
+import { BookOpenIcon, PlusIcon } from '../../components/ui/icons';
 import { forPage, serverApi } from '../../lib/api-server';
 import { type BooksQuery, booksPath, booksQuery } from '../../lib/books';
 import { listPage } from '../../lib/list-page';
@@ -88,7 +88,11 @@ async function BookList({ query }: { query: BooksQuery }) {
       words={{ label: t('title'), more: t('more'), end: t('end') }}
       firstPath={booksPath(search)}
       nextPath={(next) => booksPath({ ...search, cursor: next })}
-      none={<EmptyState>{t(search.q === undefined ? 'none' : 'noMatch')}</EmptyState>}
+      none={
+        <EmptyState icon={<BookOpenIcon />}>
+          {t(search.q === undefined ? 'none' : 'noMatch')}
+        </EmptyState>
+      }
     >
       {(books) => books.map((book) => <BookItem key={book.id} book={book} />)}
     </PagedList>

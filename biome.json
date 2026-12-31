@@ -62,6 +62,18 @@
       }
     },
     {
+      "includes": [
+        "apps/web/**/*.tsx",
+        "!**/*.test.tsx",
+        "!apps/web/app/page-header.tsx",
+        "!apps/web/app/notes/\\[id\\]/page.tsx",
+        "!apps/web/app/books/\\[id\\]/page.tsx",
+        "!apps/web/app/users/\\[handle\\]/page.tsx",
+        "!apps/web/app/attachments/\\[id\\]/html-viewer.tsx"
+      ],
+      "plugins": ["./biome-plugins/page-header.grit"]
+    },
+    {
       "includes": ["apps/web/**/*.css"],
       "plugins": ["./biome-plugins/design-tokens-css.grit"]
     }

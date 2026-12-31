@@ -1,10 +1,12 @@
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getLocale, getTranslations } from 'next-intl/server';
+import { HelpIcon } from '../../components/ui/icons';
 import { forPage, serverApi } from '../../lib/api-server';
 import { HELP_PATH, helpPath, helpSectionId, helpSections } from '../../lib/help';
 import { headingTitle } from '../../lib/page-title';
 import { EmptyState } from '../empty-state';
+import { PageHeader } from '../page-header';
 import { SkeletonWhenSlow } from '../skeleton-when-slow';
 
 export const generateMetadata = headingTitle('Help');
@@ -14,7 +16,7 @@ export default function HelpPage() {
   const t = useTranslations('Help');
   return (
     <main>
-      <h1>{t('title')}</h1>
+      <PageHeader title={t('title')} />
       <SkeletonWhenSlow kind="list" content={HelpIndex()} />
     </main>
   );
@@ -23,7 +25,7 @@ export default function HelpPage() {
 async function HelpIndex() {
   const [t, locale, api] = await Promise.all([getTranslations('Help'), getLocale(), serverApi()]);
   const { pages } = await forPage(HELP_PATH, api.manual.list({ locale }));
-  if (pages.length === 0) return <EmptyState>{t('none')}</EmptyState>;
+  if (pages.length === 0) return <EmptyState icon={<HelpIcon />}>{t('none')}</EmptyState>;
   return helpSections(pages).map(([section, entries]) => (
     <section key={section} aria-labelledby={helpSectionId(section)}>
       <h2 id={helpSectionId(section)}>{t(`section.${section}`)}</h2>

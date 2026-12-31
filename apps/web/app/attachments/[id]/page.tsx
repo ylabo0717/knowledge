@@ -8,6 +8,7 @@ import { forPage, sectionForPage, serverApi } from '../../../lib/api-server';
 import { attachmentPath, attachmentSource, returnNote } from '../../../lib/attachment-path';
 import { formatBytes, kindLabel, viewerPages } from '../../../lib/file-cards';
 import { dataTitle } from '../../../lib/page-title';
+import { PageHeader } from '../../page-header';
 import { SkeletonWhenSlow } from '../../skeleton-when-slow';
 import { linkButton, noteMeta, notice, textLink } from '../../styles';
 import { HtmlViewer } from './html-viewer';
@@ -65,7 +66,7 @@ async function AttachmentView({ params, searchParams }: Props) {
   ].filter((part) => part !== null);
   return (
     <article>
-      <h1 className="break-all">{file.filename}</h1>
+      <PageHeader title={file.filename} />
       <div className={`${noteMeta} mb-6`}>
         {back && (
           <Link href={`/notes/${back}`} className={textLink}>

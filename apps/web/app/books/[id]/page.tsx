@@ -59,7 +59,7 @@ async function BookView({ params }: { params: Params }) {
       <p aria-hidden="true" className="m-0 mt-4 text-emoji leading-none">
         {book.emoji ?? DEFAULT_BOOK_EMOJI}
       </p>
-      <h1 className="mt-2 mb-4 wrap-anywhere leading-snug">{book.title}</h1>
+      <h1 className="mt-2 mb-4 wrap-anywhere">{book.title}</h1>
       <div className={noteMeta}>
         <AuthorLink user={book.author} />
         <span>{tItem('notes', { count: book.noteCount })}</span>

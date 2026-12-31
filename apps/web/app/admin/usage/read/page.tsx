@@ -22,6 +22,7 @@ import { useUsageWords } from '../../../../lib/use-usage-words';
 import { EmptyState } from '../../../empty-state';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { columnHeader, dataCell, numberCell, numberColumnHeader, rowHeader } from '../../../styles';
+import { AdminHeader } from '../../admin-header';
 import { Bars, RateLines } from '../charts';
 import { LongTable } from '../long-table';
 import { Features, PeoplePerCount, Stumbles } from '../panels';
@@ -41,7 +42,7 @@ export default async function UsageReadPage({ searchParams }: { searchParams: Se
   const t = await getTranslations('UsageParts');
   return (
     <main data-layout="wide">
-      <h1>{t('title')}</h1>
+      <AdminHeader title={t('title')} />
       <SkeletonWhenSlow kind="page" content={Read({ searchParams })} />
     </main>
   );

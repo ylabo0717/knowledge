@@ -5,6 +5,7 @@ import { forAdminPage, serverApi } from '../../../../lib/api-server';
 import { settingsTitle } from '../../../../lib/page-title';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { textLink } from '../../../styles';
+import { AdminHeader } from '../../admin-header';
 import { SettingsTabs } from '../settings-tabs';
 import { UsageRecordsForm } from './usage-records-form';
 
@@ -20,7 +21,7 @@ export default async function UsageRecordSettingsPage() {
   );
   return (
     <main>
-      <h1>{t('title')}</h1>
+      <AdminHeader title={t('title')} />
       <SettingsTabs page="usageRecords" />
       <p>
         {t.rich('usageRecordsGuide', { a: link('/admin/audit-logs'), b: link('/usage-records') })}

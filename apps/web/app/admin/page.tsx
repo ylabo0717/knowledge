@@ -20,6 +20,7 @@ import { headingTitle } from '../../lib/page-title';
 import { useNoteWords } from '../../lib/use-note-words';
 import { EmptyState } from '../empty-state';
 import { ListForm, ListLink, ListStart } from '../list-start';
+import { PageHeader } from '../page-header';
 import { Pager } from '../paged-list';
 import { QueryTooLong } from '../refused-query';
 import { ScrollArea } from '../scroll-area';
@@ -57,7 +58,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
   const t = await getTranslations('Admin');
   return (
     <main>
-      <h1>{t('title')}</h1>
+      <PageHeader title={t('title')} />
       <AdminLinks />
       <p>
         {t.rich('help', {

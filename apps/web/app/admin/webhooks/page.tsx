@@ -10,6 +10,7 @@ import { EmptyState } from '../../empty-state';
 import { ScrollArea } from '../../scroll-area';
 import { SkeletonWhenSlow } from '../../skeleton-when-slow';
 import { actions, columnHeader, dataCell, rowHeader, table } from '../../styles';
+import { AdminHeader } from '../admin-header';
 import { AddWebhook } from './add-webhook';
 import { DeleteWebhookButton } from './delete-webhook-button';
 import { ResendButton } from './resend-button';
@@ -23,8 +24,7 @@ export default async function WebhooksPage() {
   const t = await getTranslations('Webhooks');
   return (
     <main>
-      <h1>{t('title')}</h1>
-      <p>{t('guide')}</p>
+      <AdminHeader title={t('title')} guide={t('guide')} />
       <SkeletonWhenSlow kind="page" content={Webhooks()} />
     </main>
   );

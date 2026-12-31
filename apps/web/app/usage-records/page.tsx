@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { serverApi } from '../../lib/api-server';
 import { headingTitle } from '../../lib/page-title';
+import { PageHeader } from '../page-header';
 import { actionLink } from '../styles';
 
 /** いまの設定が分かるまで待ってから、画面をまとめて出す（ログインの画面と同じ） */
@@ -22,8 +23,7 @@ export default async function UsageRecordsPage() {
   ]);
   return (
     <main>
-      <h1>{t('title')}</h1>
-      <p>{t('lead')}</p>
+      <PageHeader title={t('title')} guide={t('lead')} />
       <ul>
         <li>{t('days')}</li>
         <li>{t('notes')}</li>

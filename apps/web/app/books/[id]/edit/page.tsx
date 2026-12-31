@@ -5,6 +5,7 @@ import { ClientMessages } from '../../../../i18n/client-messages';
 import { forPage, serverApi } from '../../../../lib/api-server';
 import { bookPath } from '../../../../lib/books';
 import { dataTitle, editBookTitle } from '../../../../lib/page-title';
+import { PageHeader } from '../../../page-header';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { BookForm } from '../../book-form';
 
@@ -19,7 +20,7 @@ export default function EditBookPage({ params }: { params: Params }) {
   const t = useTranslations('BookForm');
   return (
     <main>
-      <h1>{t('editTitle')}</h1>
+      <PageHeader title={t('editTitle')} />
       <SkeletonWhenSlow kind="page" content={EditBook({ params })} />
     </main>
   );

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { Suspense } from 'react';
+import { CheckSquareIcon } from '../../../../components/ui/icons';
 import { forPage, serverApi } from '../../../../lib/api-server';
 import { draftHeading } from '../../../../lib/draft-display';
 import { getNoteWords } from '../../../../lib/get-note-words';
@@ -10,6 +11,7 @@ import { openTasksPath, ownNotesPath, ownNotesQuery, ownNoteTime } from '../../.
 import { sectionData } from '../../../../lib/page-failure';
 import { headingTitle } from '../../../../lib/page-title';
 import { EmptyState } from '../../../empty-state';
+import { PageHeader } from '../../../page-header';
 import { PagedList } from '../../../paged-list';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { actionLink, card, noteMeta, touchTarget } from '../../../styles';
@@ -26,37 +28,33 @@ export default function OpenTasksPage({ searchParams }: { searchParams: SearchPa
   const t = useTranslations('Tasks');
   return (
     <main data-layout="list">
-      <div className="flex flex-wrap items-center gap-x-4">
-        <Suspense
-          fallback={
-            <Link href="/me/notes" className={actionLink}>
-              {t('ownNotes')}
-            </Link>
-          }
-        >
-          <TaskLinks searchParams={searchParams} />
-        </Suspense>
-      </div>
-      <h1>{t('title')}</h1>
+      <Suspense
+        fallback={
+          <PageHeader title={t('title')} back={{ href: '/me/notes', label: t('ownNotes') }} />
+        }
+      >
+        <Header searchParams={searchParams} />
+      </Suspense>
       <SkeletonWhenSlow kind="list" content={OpenTasks({ searchParams })} />
     </main>
   );
 }
 
-async function TaskLinks({ searchParams }: { searchParams: SearchParams }) {
+async function Header({ searchParams }: { searchParams: SearchParams }) {
   const t = await getTranslations('Tasks');
   const { tag } = ownNotesQuery(await searchParams);
   return (
-    <>
-      <Link href={ownNotesPath({ state: 'all', tag })} className={actionLink}>
-        {t('ownNotes')}
-      </Link>
-      {tag && (
-        <Link href={openTasksPath()} className={actionLink}>
-          {t('clearTag', { tag })}
-        </Link>
-      )}
-    </>
+    <PageHeader
+      title={t('title')}
+      back={{ href: ownNotesPath({ state: 'all', tag }), label: t('ownNotes') }}
+      backExtra={
+        tag && (
+          <Link href={openTasksPath()} className={actionLink}>
+            {t('clearTag', { tag })}
+          </Link>
+        )
+      }
+    />
   );
 }
 
@@ -80,7 +78,7 @@ async function OpenTasks({ searchParams }: { searchParams: SearchParams }) {
       firstPath={pathOf()}
       nextPath={pathOf}
       page={listPage(cursor, data && { items: data.notes, nextCursor: data.nextCursor })}
-      none={<EmptyState>{t('none')}</EmptyState>}
+      none={<EmptyState icon={<CheckSquareIcon />}>{t('none')}</EmptyState>}
     >
       {(items) =>
         items.map(({ taskDetails, moreTasks, version, ...note }) => {
@@ -107,7 +105,7 @@ async function OpenTasks({ searchParams }: { searchParams: SearchParams }) {
                 <p className="mt-1 mb-0 text-meta text-muted">{t('secrets')}</p>
               ) : (
                 <details open>
-                  <summary className="cursor-pointer text-meta">
+                  <summary className="text-meta">
                     {t(moreTasks ? 'countOver' : 'count', { count: taskDetails.length })}
                   </summary>
                   <ul className="mt-1 mb-0 grid list-disc gap-1 pl-5">

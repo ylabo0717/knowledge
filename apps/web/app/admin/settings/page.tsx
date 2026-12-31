@@ -6,6 +6,7 @@ import { headingTitle } from '../../../lib/page-title';
 import { addParaphrase, canParaphrase, isParaphrased } from '../../../lib/search-paraphrases';
 import { SkeletonWhenSlow } from '../../skeleton-when-slow';
 import { textLink } from '../../styles';
+import { AdminHeader } from '../admin-header';
 import { SettingsForm } from './settings-form';
 import { SettingsTabs } from './settings-tabs';
 
@@ -18,7 +19,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
   const t = await getTranslations('GlobalSettings');
   return (
     <main>
-      <h1>{t('title')}</h1>
+      <AdminHeader title={t('title')} />
       <SettingsTabs page="general" />
       <p>
         {t.rich('guide', {

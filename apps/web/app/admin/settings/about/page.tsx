@@ -6,6 +6,7 @@ import { editorModeOf } from '../../../../lib/editor-mode';
 import { settingsTitle } from '../../../../lib/page-title';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { textLink } from '../../../styles';
+import { AdminHeader } from '../../admin-header';
 import { SettingsDraft } from '../settings-draft';
 import { SettingsTabs } from '../settings-tabs';
 import { SiteGuideForm } from './site-guide-form';
@@ -17,7 +18,7 @@ export default async function SiteGuideSettingsPage() {
   const t = await getTranslations('GlobalSettings');
   return (
     <main>
-      <h1>{t('title')}</h1>
+      <AdminHeader title={t('title')} />
       <SettingsTabs page="siteGuide" />
       <p>
         {t.rich('siteGuideGuide', {

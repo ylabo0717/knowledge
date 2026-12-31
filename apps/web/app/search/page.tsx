@@ -53,6 +53,7 @@ import { EmptyState } from '../empty-state';
 import { ListRetry } from '../list-retry';
 import { ListLink, ListStart } from '../list-start';
 import { NoteItem } from '../note-item';
+import { PageHeader } from '../page-header';
 import { PagedList } from '../paged-list';
 import { QueryTooLong, TooManyTerms } from '../refused-query';
 import { SaveSearch } from '../saved-searches';
@@ -111,7 +112,7 @@ export default function SearchPage({ searchParams }: { searchParams: SearchParam
   const t = useTranslations('Search');
   return (
     <main data-layout="list">
-      <h1>{t('title')}</h1>
+      <PageHeader title={t('title')} />
       <SkeletonWhenSlow kind="list" content={SearchView({ searchParams })} />
     </main>
   );
@@ -145,7 +146,7 @@ async function SearchView({ searchParams }: { searchParams: SearchParams }) {
     <>
       {start.kind === 'search' ? (
         <details key={searchPath(query)} className="mb-3">
-          <summary className="w-fit cursor-pointer py-2 text-meta">
+          <summary className="w-fit py-2 text-meta">
             {t('editSearch')} ·{' '}
             {(await getTranslations('SearchConditions'))(`match.${query.match}`)}
           </summary>
@@ -535,9 +536,7 @@ async function SearchResults({
           {names.candidates.length > 0 && (
             <li className="w-full wrap-anywhere">
               <details id="search-candidates" open={page.kind === 'none'}>
-                <summary className="w-fit cursor-pointer py-2">
-                  {t('peopleContaining', { q })}
-                </summary>
+                <summary className="w-fit py-2">{t('peopleContaining', { q })}</summary>
                 <ul className="flex list-none flex-wrap gap-x-4 gap-y-1 p-0">
                   {names.candidates.map(({ id, displayName, handle }) => (
                     <li key={id}>{authorLink(displayName, handle)}</li>
@@ -614,7 +613,7 @@ async function SearchResults({
               {t('ownNotes')}
             </Link>
             <details className={`mt-3 ${hint}`}>
-              <summary className="w-fit cursor-pointer py-2">{t('limits')}</summary>
+              <summary className="w-fit py-2">{t('limits')}</summary>
               {t('none', { target })}
             </details>
           </>
@@ -895,7 +894,7 @@ function SearchConditions({
     <div className="mb-4 grid gap-1 text-meta pointer-coarse:gap-0">
       {paraphrases.length > 0 && <OptionLinks label={t('relatedOptions')} options={paraphrases} />}
       <details>
-        <summary className="w-fit cursor-pointer text-muted pointer-coarse:py-2">
+        <summary className="w-fit text-muted pointer-coarse:py-2">
           {t('targetAndPeriod')} ·{' '}
           {Object.values(options)
             .flat()

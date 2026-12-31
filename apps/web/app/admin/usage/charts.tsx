@@ -195,7 +195,7 @@ function Numbers({
   const t = useTranslations('UsageCharts');
   return (
     <details className="mt-3 text-meta">
-      <summary className="w-fit cursor-pointer text-muted">{t('showTable')}</summary>
+      <summary className="w-fit text-muted">{t('showTable')}</summary>
       <ScrollArea label={head.join(' / ')}>
         <table className={table}>
           <thead>

@@ -13,14 +13,14 @@ export type ButtonSize = 'default' | 'small' | 'icon' | 'icon-large';
 const tones: Record<ButtonTone, string> = {
   default: 'border-border bg-bg text-fg hover:border-border-strong',
   primary:
-    'border-primary bg-primary text-on-primary ring-4 ring-brand/20 hover:border-primary-hover hover:bg-primary-hover data-disabled:ring-0',
+    'border-primary bg-primary text-on-primary hover:border-primary-hover hover:bg-primary-hover',
   danger: 'border-danger/30 bg-bg text-danger hover:bg-danger-bg',
   /** 枠も地もなく、ポインターを重ねたときだけ淡い地を敷く。たくさん並べる選択肢（絵文字を選ぶ面）と、隣の操作より弱く見せるもの（ゴミ箱の「完全に削除」）に使う */
   ghost: 'border-transparent bg-transparent text-fg hover:bg-canvas',
 };
 const sizes: Record<ButtonSize, string> = {
-  default: 'min-h-10 px-5 py-2',
-  small: 'min-h-8 px-3.5 py-1.5 text-meta',
+  default: 'min-h-10 px-5 py-2 has-[>svg:first-child]:pl-3.5',
+  small: 'min-h-8 px-3.5 py-1.5 text-meta has-[>svg:first-child]:pl-2.5',
   icon: 'size-9 shrink-0 p-0',
   'icon-large': 'size-11 shrink-0 p-0 text-lead',
 };
@@ -31,11 +31,13 @@ export const press =
 
 /**
  * ボタンの見た目。UI SDK のほかの部品（ダイアログのボタンなど）も同じ見た目にする。
- * 丸ごと丸めた形・太めの枠・太字にして、押せるものだと一目で分かるようにする。主なボタンは淡い光の輪で囲む（押せないときは輪を外し、押せるときと見分けられるようにする）。
- * 高さは下限だけを決め、文字を大きくしたときや長い名前が折り返したときは伸ばす。1 語が枠より長ければ、語の途中でも折る
+ * 丸ごと丸めた形・太めの枠・太字にして、押せるものだと一目で分かるようにする。主なボタンは塗りの色だけで目立たせる。
+ * リンク（linkButton）でもボタンでも同じ高さになるよう、余白と枠を高さに含める（リンクは、何もしないと含めない）。
+ * 高さは下限だけを決め、文字を大きくしたときや長い名前が折り返したときは伸ばす。1 語が枠より長ければ、語の途中でも折る。
+ * アイコンで始まるボタンは左の余白を詰める（左右を同じにすると、アイコンが丸い端の中心より内側に入り、中身が右に寄って見える）
  */
 export function buttonClass(tone: ButtonTone = 'default', size: ButtonSize = 'default'): string {
-  return `inline-flex max-w-full cursor-pointer select-none items-center justify-center gap-1.5 rounded-full border-[1.5px] text-center font-bold leading-tight wrap-break-word data-disabled:cursor-default data-disabled:opacity-60 ${press} ${tones[tone]} ${sizes[size]}`;
+  return `box-border inline-flex max-w-full cursor-pointer select-none items-center justify-center gap-1.5 rounded-full border-[1.5px] text-center font-bold leading-tight wrap-break-word data-disabled:cursor-default data-disabled:opacity-60 ${press} ${tones[tone]} ${sizes[size]}`;
 }
 
 /**
