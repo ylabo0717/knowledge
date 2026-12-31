@@ -3,6 +3,7 @@ import {
   announcementSettings,
   contract,
   loginSettings,
+  loginSettingsInput,
   mailSettings,
   mailSettingsInput,
   mailTextsInput,
@@ -459,7 +460,11 @@ const REVIEWS: {
   'admin.auditLogs': nothing,
   'admin.loginSettings.get': nothing,
   'admin.loginSettings.update': async (input, { api }) =>
-    settingsReview(loginSettings, await api.admin.loginSettings.get(), loginSettings.parse(input)),
+    settingsReview(
+      loginSettings,
+      await api.admin.loginSettings.get(),
+      loginSettingsInput.parse(input),
+    ),
   'admin.mailSettings.get': nothing,
   'admin.mailSettings.test': async ({ settings }, { api, deps, viewer }) => {
     const [now, user] = await Promise.all([
@@ -873,7 +878,7 @@ export function operationRequestsRouter(
               adminOnly,
               description:
                 form && ([note, description].filter((text) => text).join('\n\n') || null),
-              inputSchema: form && form.schema,
+              inputSchema: form?.schema ?? null,
             };
           },
         ),
@@ -973,6 +978,16 @@ export function operationRequestsRouter(
       .handler(async ({ context, input, errors }) => {
         const { viewer, session } = context;
         let confirmed: unknown;
+        const withTyped = ({ operation }: OperationRequest, args: unknown) => {
+          const { secret } = inputForm(procedureOf(operation as Operation).inputSchema);
+          return secret && input.secretInput ? withSecret(args, secret, input.secretInput) : args;
+        };
+        const usableSecret = (request: OperationRequest, { required }: SecretInput) =>
+          input.secretInput === undefined
+            ? !required
+            : procedureOf(request.operation as Operation).inputSchema.safeParse(
+                withTyped(request, request.input),
+              ).success;
         const current = async (request: OperationRequest) => {
           // 実行してから断られると依頼が終わってしまい、ログインし直しても続けられない
           const { recentLogin } = procedureOf(request.operation as Operation);
@@ -989,7 +1004,8 @@ export function operationRequestsRouter(
             throw error;
           }
           const seen = seenOf(read);
-          if (seen === input.seen && read.secretInput?.required && !input.secretInput) {
+          // 空白だけのシークレットのように、入力しても使えない値で実行すると、断られて依頼が終わってしまう
+          if (seen === input.seen && read.secretInput && !usableSecret(request, read.secretInput)) {
             throw read.secretInput.name === 'password'
               ? errors.MAIL_PASSWORD_REQUIRED()
               : errors.SSO_SECRET_REQUIRED();
@@ -1001,12 +1017,7 @@ export function operationRequestsRouter(
           const { operation } = request;
           try {
             const api = clientOf(session, context.resHeaders);
-            const asked = confirmed ?? request.input;
-            const path =
-              input.secretInput &&
-              inputForm(procedureOf(operation as Operation).inputSchema).secret;
-            const args =
-              path && input.secretInput ? withSecret(asked, path, input.secretInput) : asked;
+            const args = withTyped(request, confirmed ?? request.input);
             const own = RUNS[operation as Operation];
             const output = own
               ? await own(args as never, { api, deps, viewer, id: request.id })
@@ -1021,7 +1032,15 @@ export function operationRequestsRouter(
             secret = issued;
             return { state: 'succeeded', result };
           } catch (error) {
-            if (error instanceof ORPCError) return { state: 'failed', error: toError(error) };
+            if (error instanceof ORPCError) {
+              const { data, ...reason } = toError(error);
+              // 管理者が許したのは変更だけなので、競合に添えるいまの設定は、依頼した側に渡さず保存もしない
+              const { adminOnly } = procedureOf(operation as Operation);
+              return {
+                state: 'failed',
+                error: adminOnly || data === undefined ? reason : { ...reason, data },
+              };
+            }
             logger.error('依頼された {operation} で想定外のエラー', { operation, error });
             return {
               state: 'failed',

@@ -895,6 +895,12 @@ describe('トークンからの依頼（/operation-requests）', () => {
         422,
         'SSO_SECRET_REQUIRED',
       ]);
+      // 空白だけのシークレットは使えないので、入力していないのと同じに扱う
+      expect(await s.refused(s.approve(alice.cookie, sso.id, undefined, ' '))).toEqual([
+        422,
+        'SSO_SECRET_REQUIRED',
+      ]);
+      expect((await s.read(alice.ai, sso.id)).state).toBe('pending');
       const done = await s.ok(s.approve(alice.cookie, mail.id, undefined, 'himitsu'));
       expect(done.request.state).toBe('succeeded');
       expect(s.ssoServer.connector.connected).toEqual([]);
@@ -958,9 +964,13 @@ describe('トークンからの依頼（/operation-requests）', () => {
       await s.ok(s.call('PATCH', '/admin/settings/announcement', alice.cookie, update));
       const changed = [409, 'REQUEST_TARGET_CHANGED'];
       expect(await s.refused(s.approve(alice.cookie, first.id, first.seen))).toEqual(changed);
-      expect(await s.ok(s.approve(alice.cookie, first.id))).toMatchObject({
-        request: { state: 'failed', error: { code: 'CONFLICT' } },
+      const { request } = await s.ok(s.approve(alice.cookie, first.id));
+      // いまの設定（data.current）は、頼まれていないので依頼した側に渡さない
+      expect(request).toMatchObject({
+        state: 'failed',
+        error: { code: 'CONFLICT', message: expect.any(String) },
       });
+      expect(request.error).not.toHaveProperty('data');
       expect(await s.ok(s.call('GET', '/admin/settings/announcement', alice.cookie))).toEqual({
         message: '人の文',
       });
@@ -983,7 +993,9 @@ describe('トークンからの依頼（/operation-requests）', () => {
       const base = { emailDomains: ['example.com'], requireApproval: false };
       const login = (next: object) => ask('admin.loginSettings.update', { ...base, ...next, base });
       expect(await login({ emailDomains: ['example.org'] })).toMatchObject(blocked);
-      expect(await login({ requireApproval: true })).toMatchObject({ error: null });
+      // 書き方だけが違うドメインは、変えたことにならない
+      const written = { emailDomains: ['@Example.com', 'example.com '], requireApproval: true };
+      expect(await login(written)).toMatchObject({ error: null });
     });
 
     it('メールの文面は、日英の変更前と変更後を上限まで書いても依頼できる', async () => {

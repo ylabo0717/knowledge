@@ -1719,6 +1719,14 @@ export const loginSettings = z.object({
   requireApproval: z.boolean(),
 });
 
+/** 変えるときに受け付けるログインの設定。ドメインは書き方をそろえ、重なりをなくす */
+export const loginSettingsInput = loginSettings.extend({
+  emailDomains: z
+    .array(emailDomainInput)
+    .max(LOGIN_EMAIL_DOMAINS_MAX, `ドメインは ${LOGIN_EMAIL_DOMAINS_MAX} 個までです`)
+    .transform((domains) => [...new Set(domains)]),
+});
+
 /** 管理者が見るログインの設定。managedByEnv は、環境変数で決めていて API では変えられない項目 */
 export const managedLoginSettings = loginSettings.extend({
   managedByEnv: z.array(z.enum(['emailDomains', 'requireApproval'])),
@@ -6823,11 +6831,7 @@ export const contract = {
           OWN_LOGIN_BLOCKED: errors.OWN_LOGIN_BLOCKED,
         })
         .input(
-          loginSettings.extend({
-            emailDomains: z
-              .array(emailDomainInput)
-              .max(LOGIN_EMAIL_DOMAINS_MAX, `ドメインは ${LOGIN_EMAIL_DOMAINS_MAX} 個までです`)
-              .transform((domains) => [...new Set(domains)]),
+          loginSettingsInput.extend({
             /** 変える人が見ていた設定。省くと、照合しない保存の道が残るので、必ず送る */
             base: loginSettings,
           }),
