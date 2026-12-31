@@ -75,7 +75,10 @@ export function McpGuide({ secret }: { secret: string | null }) {
 function CopyRow({ value, label }: { value: string; label: string }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <code className={copyValue}>{value}</code>
+      {/* 何行もある値は幅いっぱいに広げ、ボタンを下に置く（横に並ぶと、ボタンが値の途中の高さに浮く） */}
+      <code className={`${copyValue} ${value.includes('\n') ? 'box-border w-full' : ''}`}>
+        {value}
+      </code>
       {/* 値が変わったら「コピーしました」を消す */}
       <CopyButton key={value} value={value} label={label} />
     </div>

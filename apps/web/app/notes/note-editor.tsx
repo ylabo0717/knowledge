@@ -353,12 +353,12 @@ function ConflictPanel({
       )}
       <div className={actions}>
         {!kept && (
-          <Button tone="primary" disabled={busy} onClick={onFork}>
+          <Button disabled={busy} onClick={onFork}>
             <FilePlusIcon />
             {t('fork')}
           </Button>
         )}
-        <Button tone={kept ? 'primary' : 'default'} disabled={busy} onClick={loadLatest}>
+        <Button disabled={busy} onClick={loadLatest}>
           <RefreshIcon />
           {t('loadLatest')}
         </Button>
@@ -751,7 +751,7 @@ function Editor({
         </FailureMessage>
       </p>
       <div className={actions}>
-        <Button tone="primary" onClick={() => fire({ type: 'save' })}>
+        <Button onClick={() => fire({ type: 'save' })}>
           <RefreshIcon />
           {t('retry')}
         </Button>
