@@ -91,17 +91,23 @@ export function describeOperationRequestRepository(
     it('同時に始めても 1 回だけで、結果を書ける。終わったものは取り消せない', async () => {
       const { repository, token, request } = await setup();
       const started = await Promise.all([1, 2, 3].map(() => repository.start(request.id, soon)));
-      expect(started.toSorted()).toEqual([false, false, true]);
+      expect(started.map((one) => one?.started).toSorted()).toEqual([false, false, true]);
+      // どれも、始まったあとの依頼を返す
+      const running = { ...request, saved: { state: 'running' } };
+      expect(started.map((one) => one?.request)).toEqual([running, running, running]);
       expect((await repository.find(token.userId, request.id))?.saved).toEqual({
         state: 'running',
       });
-      await repository.cancel(request.id);
+      expect(await repository.cancel(request.id)).toEqual(running);
       await repository.finish(request.id, { state: 'succeeded', result: null });
       const saved = { state: 'succeeded', result: null };
       expect((await repository.find(token.userId, request.id))?.saved).toEqual(saved);
       await repository.finish(request.id, { state: 'failed', error: { code: 'X', message: '' } });
       expect((await repository.find(token.userId, request.id))?.saved).toEqual(saved);
-      expect(await repository.start(request.id, soon)).toBe(false);
+      expect(await repository.start(request.id, soon)).toEqual({
+        started: false,
+        request: { ...request, saved },
+      });
     });
 
     it('できなかった理由を残す', async () => {
@@ -121,15 +127,35 @@ export function describeOperationRequestRepository(
 
     it('取り消したもの、期限ちょうどのもの、トークンが失効したものは始められない', async () => {
       const cancelled = await setup();
-      await cancelled.repository.cancel(cancelled.request.id);
-      expect(await cancelled.repository.start(cancelled.request.id, soon)).toBe(false);
+      const after = { ...cancelled.request, saved: { state: 'cancelled' } };
+      expect(await cancelled.repository.cancel(cancelled.request.id)).toEqual(after);
+      expect(await cancelled.repository.start(cancelled.request.id, soon)).toEqual({
+        started: false,
+        request: after,
+      });
       const expired = await setup();
-      expect(await expired.repository.start(expired.request.id, expiresAt)).toBe(false);
+      expect(await expired.repository.start(expired.request.id, expiresAt)).toEqual({
+        started: false,
+        request: expired.request,
+      });
       const revoked = await setup();
       await revoked.revoke(revoked.token);
-      expect(await revoked.repository.start(revoked.request.id, soon)).toBe(false);
-      const found = await revoked.repository.find(revoked.token.userId, revoked.request.id);
-      expect(found?.token.revokedAt).toEqual(expect.any(Date));
+      expect(await revoked.repository.start(revoked.request.id, soon)).toEqual({
+        started: false,
+        request: {
+          ...revoked.request,
+          token: { ...revoked.request.token, revokedAt: expect.any(Date) },
+        },
+      });
+    });
+
+    it('ない依頼は、取り消すことも始めることもできない', async () => {
+      const { repository, request } = await setup();
+      await repository.deleteCreatedBefore(createdAt);
+      for (const id of [request.id, 'x']) {
+        expect(await repository.cancel(id)).toBeNull();
+        expect(await repository.start(id, soon)).toBeNull();
+      }
     });
 
     it('古い依頼だけを消す', async () => {

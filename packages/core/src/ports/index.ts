@@ -174,10 +174,13 @@ export interface OperationRequestRepository {
   ): Promise<OperationRequest | null>;
   /** userId の依頼を探す。ないか、ほかの人のものなら null */
   find(userId: string, id: string): Promise<OperationRequest | null>;
-  /** 待っている依頼を取り消す。待っていなければ何もしない */
-  cancel(id: string): Promise<void>;
-  /** 待っている依頼を running にし、できたら true。待っていないか、期限（expiresAt ちょうどから使えない）が切れたか、依頼したトークンが失効していれば false。同時に呼んでも true は 1 回だけ */
-  start(id: string, now: Date): Promise<boolean>;
+  /** 待っている依頼を取り消し、そのあとの依頼を返す。待っていなければ、変えずにいまの依頼を返す。なければ null */
+  cancel(id: string): Promise<OperationRequest | null>;
+  /**
+   * 待っている依頼を running にし、できたら started が true。待っていないか、期限（expiresAt ちょうどから使えない）が切れたか、
+   * 依頼したトークンが失効していれば、変えずに false。request はそのあとの依頼。同時に呼んでも true は 1 回だけ。なければ null
+   */
+  start(id: string, now: Date): Promise<{ started: boolean; request: OperationRequest } | null>;
   /** running の依頼の結果を書く */
   finish(id: string, outcome: OperationOutcome): Promise<void>;
   /** createdAt が before 以前の依頼を消し、消した数を返す */

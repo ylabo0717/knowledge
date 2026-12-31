@@ -21,6 +21,12 @@ export interface CurrentOperationRequest {
   state: OperationRequestState;
 }
 
+const current = (
+  { clock }: Pick<Deps, 'clock'>,
+  request: OperationRequest | null,
+): CurrentOperationRequest | null =>
+  request && { request, state: operationRequestState(request, clock.now()) };
+
 /** 依頼を預かる。同じトークンの同じ依頼がまだ待っていれば、それを返す（送り直しで、本人に 2 回確かめさせない）。このトークンの依頼が多すぎれば null */
 export async function createOperationRequest(
   deps: Deps & { tokens: Pick<ApiTokenRepository, 'listActive'> },
@@ -38,7 +44,7 @@ export async function createOperationRequest(
     },
     OPERATION_REQUESTS_PER_TOKEN,
   );
-  return request && { request, state: operationRequestState(request, deps.clock.now()) };
+  return current(deps, request);
 }
 
 /** viewer が見てよい依頼を探す。ないか、ほかの人のものなら null */
@@ -47,8 +53,7 @@ export async function findOperationRequest(
   viewer: Viewer,
   id: string,
 ): Promise<CurrentOperationRequest | null> {
-  const request = await deps.operationRequests.find(viewer.userId, id);
-  return request && { request, state: operationRequestState(request, deps.clock.now()) };
+  return current(deps, await deps.operationRequests.find(viewer.userId, id));
 }
 
 /**
@@ -64,8 +69,7 @@ export async function cancelOperationRequest(
   if (found === null) return null;
   if (viewer.kind === 'token' && viewer.tokenId !== found.request.token.id) return null;
   if (found.state !== 'pending') return found;
-  await deps.operationRequests.cancel(id);
-  return findOperationRequest(deps, viewer, id);
+  return current(deps, await deps.operationRequests.cancel(id));
 }
 
 /**
@@ -88,8 +92,10 @@ export async function approveOperationRequest(
   if (found === null || found.state !== 'pending') return found;
   if ((await operation.current(found.request)) !== seen) return 'changed';
   // 二重に押しても、ほかのタブで取り消しても、始められるのは 1 回だけ
-  if (await deps.operationRequests.start(id, deps.clock.now())) {
-    await deps.operationRequests.finish(id, await operation.run(found.request));
-  }
-  return findOperationRequest(deps, viewer, id);
+  const start = await deps.operationRequests.start(id, deps.clock.now());
+  if (!start?.started) return current(deps, start && start.request);
+  const saved = await operation.run(start.request);
+  await deps.operationRequests.finish(id, saved);
+  // 読み直すと、実行が長引いて掃除（OPERATION_REQUEST_KEPT_MS）のあとになったときに、したことも発行した値も本人に返せない
+  return current(deps, { ...start.request, saved });
 }

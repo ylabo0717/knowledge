@@ -59,18 +59,20 @@ function oneRequest(now: () => Date) {
     expiresAt,
     saved: { state: 'pending' },
   };
+  /** 応答とあとからの読み取りに、書き込みの途中の値が混ざらないよう写して返す */
+  const copy = () => ({ ...request, token: { ...request.token } });
   const repository: OperationRequestRepository = {
     create: async () => request,
-    find: async (userId) =>
-      userId === request.userId ? { ...request, token: { ...request.token } } : null,
+    find: async (userId) => (userId === request.userId ? copy() : null),
     cancel: async () => {
       if (request.saved.state === 'pending') request.saved = { state: 'cancelled' };
+      return copy();
     },
     start: async () => {
       const waiting = request.saved.state === 'pending' && request.token.revokedAt === null;
-      if (!waiting || now() >= expiresAt) return false;
-      request.saved = { state: 'running' };
-      return true;
+      const started = waiting && now() < expiresAt;
+      if (started) request.saved = { state: 'running' };
+      return { started, request: copy() };
     },
     finish: async (_, outcome) => {
       request.saved = outcome;
@@ -211,7 +213,10 @@ oracleProperty({
     try {
       for (const step of steps) await act[step]();
       const last = await cancelOperationRequest(
-        { ...deps, operationRequests: { ...repository, cancel: async () => {} } },
+        {
+          ...deps,
+          operationRequests: { ...repository, cancel: () => repository.find('u-1', 'r-1') },
+        },
         session('u-1'),
         'r-1',
       );

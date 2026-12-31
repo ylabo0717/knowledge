@@ -47,16 +47,19 @@ export class MemoryOperationRequestRepository implements OperationRequestReposit
     return row?.userId === userId ? this.toRequest(row) : null;
   }
 
-  async cancel(id: string): Promise<void> {
+  async cancel(id: string): Promise<OperationRequest | null> {
     const row = this.byId(id);
-    if (row?.saved.state === 'pending') row.saved = { state: 'cancelled' };
+    if (!row) return null;
+    if (row.saved.state === 'pending') row.saved = { state: 'cancelled' };
+    return this.toRequest(row);
   }
 
-  async start(id: string, now: Date): Promise<boolean> {
+  async start(id: string, now: Date) {
     const row = this.byId(id);
-    if (!row || operationRequestState(this.toRequest(row), now) !== 'pending') return false;
-    row.saved = { state: 'running' };
-    return true;
+    if (!row) return null;
+    const started = operationRequestState(this.toRequest(row), now) === 'pending';
+    if (started) row.saved = { state: 'running' };
+    return { started, request: this.toRequest(row) };
   }
 
   async finish(id: string, outcome: OperationOutcome): Promise<void> {
