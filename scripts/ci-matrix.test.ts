@@ -61,16 +61,16 @@ it.each([
   const { on, permissions, jobs } = parse(workflow(file));
   expect(on).toEqual(events);
   if (file === 'oracle.yml') {
-    for (const job of [jobs.histories, jobs.gaps]) {
+    for (const job of [jobs.histories, jobs.changed, jobs.gaps]) {
       expect(job.if).not.toContain("github.event_name == 'push'");
       expect(job.if).toContain(
         'github.actor == github.repository_owner && github.triggering_actor == github.repository_owner',
       );
     }
     expect(jobs.gaps.if).toContain("github.event_name == 'pull_request'");
-    // 週次と手動では全体を調べる gaps が照合するので、known は PR だけにする
-    expect(jobs.changed.if).toBe("github.event_name == 'pull_request'");
+    expect(jobs.changed.if).toBe(jobs.gaps.if);
     expect(jobs.known.needs).toBe('changed');
+    expect(jobs.known.if).toBe("needs.changed.outputs.found == 'true'");
     expect(jobs.histories.if).not.toContain("github.event_name == 'pull_request'");
   }
   expect(workflow(file)).not.toMatch(/\bsecrets\b(?!\.GITHUB_TOKEN\b)|\benvironment:/i);
@@ -157,6 +157,14 @@ it('以前検出した変異は、自動保存も編集画面も、分けたす�
   expect(new Set(rows.map(({ suite }) => suite))).toEqual(new Set(['autosave', 'other']));
   for (const name of ['autosave', 'other'])
     expectComplete(rows.filter(({ suite }) => suite === name).map(({ shard }) => shard));
+});
+
+it('変えた行の変異検査は、変えた行数で決めた分け方のとおりに、すべての番号を走らせる', () => {
+  const { gaps } = parse(workflow('oracle.yml')).jobs;
+  expect(gaps.needs).toBe('changed');
+  expect(gaps.strategy.matrix).toBe('${{ fromJSON(needs.changed.outputs.gaps) }}');
+  const judge = gaps.steps.find(({ run }: { run?: string }) => run?.includes('oracle-gaps '));
+  expect(judge.env.DIFF_SHARD).toBe('${{ matrix.shard }}');
 });
 
 const check = ci.split(/^ {2}check:$/m)[1]?.split(/^ {2}[\w-]+:$/m)[0] ?? '';
@@ -387,11 +395,7 @@ describe('一度落ちたテストの記録', () => {
           run && !condition?.includes("github.event_name != 'pull_request'"),
       )
       .map(({ name }) => name);
-    const preparation = [
-      'ミドルウェアを待つ',
-      '裏で進めた準備を待つ',
-      '結果が変わりうる変更があるか調べる',
-    ];
+    const preparation = ['ミドルウェアを待つ', '裏で進めた準備を待つ', '変えた行を調べる'];
     expect(new Set(names)).toEqual(new Set([...step.env.TEST_STEPS.split('\n'), ...preparation]));
   });
 
