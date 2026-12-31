@@ -365,6 +365,19 @@ oracleProperty({
       }),
     },
     {
+      name: '入力が止まると引き継ぎの待機を終えてしまう',
+      law: '交代した編集を見て引き継ぎ直せる',
+      history: { enumerated: 'ほかの人と交代で書く' },
+      driver: broken((state, event) =>
+        transition(
+          event.type === 'save' && state.status.kind === 'beingEdited' && state.status.takingOver
+            ? withStatus(state, { kind: 'idle' })
+            : state,
+          event,
+        ),
+      ),
+    },
+    {
       name: '交代の応答を受けても古い編集を見せる',
       law: '交代した編集を見て引き継ぎ直せる',
       history: { enumerated: 'ほかの人と交代で書く' },

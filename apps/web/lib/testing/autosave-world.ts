@@ -120,7 +120,8 @@ interface World {
   late: Write | null;
   fork: Extract<SaveRequest, { kind: 'fork' }> | null;
   checking: boolean;
-  takingOver: Extract<SaveRequest, { kind: 'takeOver' }> | null;
+  /** 引き継ぎで送った番号と、応答待ちに編集の終了を読み取ったか */
+  takingOver: { generation: number; sawEnd: boolean } | null;
   /** 読んでいる途中の下書き。since は読み始めたときの note */
   looking: { since: AutosaveState['note']; current: NoteDraft } | null;
   /** 「最新の内容を読み込む」で読んでいる途中の下書き。since は押したときの手元の内容 */
@@ -377,7 +378,13 @@ function happen(
         : null;
     case '読んだ下書きが届く':
       return looking
-        ? only(lookedEvent(looking.since, looking.current, ME), { looking: null })
+        ? only(lookedEvent(looking.since, looking.current, ME), {
+            looking: null,
+            takingOver:
+              world.takingOver && looking.current.editing === null
+                ? { ...world.takingOver, sawEnd: true }
+                : world.takingOver,
+          })
         : null;
     case '「上書きする」を押す':
       return choosing ? only({ type: 'overwrite' }) : null;
@@ -519,7 +526,8 @@ function apply(world: World, event: AutosaveEvent, step: Transition, pressed?: P
   let sent: Fact['sent'] = null;
   if (save?.kind === 'fork') next.fork = save;
   else if (save?.kind === 'check') next.checking = true;
-  else if (save?.kind === 'takeOver') next.takingOver = save;
+  else if (save?.kind === 'takeOver')
+    next.takingOver = { generation: save.generation, sawEnd: false };
   else if (save) {
     const { drafts } = world.server;
     const base = save.kind === 'create' ? undefined : drafts[save.version];
@@ -618,11 +626,8 @@ function advance(
     fact: {
       move,
       canRetryTakeOver:
-        // 編集の終了を読み取ってボタンが消えたあとは、遅れた応答で押し直させない。
-        world.screen.status.kind === 'beingEdited' &&
-        world.screen.status.takingOver &&
-        event?.type === 'takeOverFailed' &&
-        event.current
+        // 応答待ちに編集の終了を読み取った場合だけ、押し直す必要がなくなる。
+        world.takingOver?.sawEnd === false && event?.type === 'takeOverFailed' && event.current
           ? status.kind === 'beingEdited' &&
             !status.takingOver &&
             status.current.editing?.generation === event.current.editing?.generation
