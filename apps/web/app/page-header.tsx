@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { ArrowLeftIcon } from '../components/ui/icons';
+import { AppMark } from './app-mark';
 import { actionLink } from './styles';
 
 type BackTarget = { href: string; label: string };
@@ -21,7 +22,7 @@ export function BackLink({ href, label }: BackTarget) {
  * 絵文字やアイコンと組む見出し（ノート・本・人）、画面いっぱいに出す HTML のビューアーの見出し（ボタンと 1 行に並べる）、読み上げにだけ出す見出し（sr-only）は別
  */
 export function PageHeader({
-  mark,
+  centered = false,
   title,
   back,
   backExtra,
@@ -29,8 +30,8 @@ export function PageHeader({
   guide,
   focusId,
 }: {
-  /** 見出しの上の印。付けると、印と見出しを真ん中にそろえる（入口の画面） */
-  mark?: ReactNode;
+  /** knowledge の印と見出しを、真ん中にそろえて出す（入口の画面と、ページが見つからないとき） */
+  centered?: boolean;
   title: ReactNode;
   back?: BackTarget;
   /** 戻るリンクの右に並べるもの（一覧の絞り込みを外すリンク） */
@@ -43,16 +44,16 @@ export function PageHeader({
   focusId?: string;
 }) {
   return (
-    <header className={mark === undefined ? 'mb-6' : 'mb-6 text-center'}>
+    <header className={centered ? 'mb-6 text-center' : 'mb-6'}>
       {back && (
         <div className="mb-3 flex flex-wrap items-center gap-x-4 text-meta">
           <BackLink {...back} />
           {backExtra}
         </div>
       )}
-      {mark}
+      {centered && <AppMark />}
       <div
-        className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${mark === undefined ? 'justify-between' : 'mt-3 justify-center'}`}
+        className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${centered ? 'mt-3 justify-center' : 'justify-between'}`}
       >
         <h1
           className="m-0 min-w-0 wrap-anywhere"

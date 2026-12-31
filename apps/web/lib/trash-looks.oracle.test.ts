@@ -1,5 +1,5 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { alikeRows } from './trash-looks';
+import { alikeItems } from './trash-looks';
 
 /** 題がない、書き出しがない、境目だけが違う、の組み合わせを含む見え方 */
 const looks = [
@@ -17,7 +17,7 @@ const upTo = (length: number): (typeof looks)[] =>
 
 oracleProperty({
   id: 'trash-looks',
-  owns: ['lib/trash-looks.ts#alikeRows'],
+  owns: ['lib/trash-looks.ts#alikeItems'],
   law: {
     statement: 'ゴミ箱の一覧で ID を出すのは、題と書き出しの両方が同じ行がほかにもある行だけ。',
     authority:
@@ -33,10 +33,11 @@ oracleProperty({
       ),
     ),
   driver: (rows, observe) => {
-    const alike = alikeRows(rows);
+    const items = rows.map((look) => ({ look }));
+    const alike = alikeItems(items, ({ look }) => look);
     observe(
       'ID を出す行',
-      rows.map((_, i) => alike.has(i)),
+      items.map((item) => alike.has(item)),
     );
   },
   check: (_, trace, expected) =>

@@ -370,7 +370,7 @@
     margin: 32px auto 64px;
   }
 
-  main:where(:not([data-layout="list"], [data-layout="note"], [data-layout="entrance"])),
+  main:where(:not([data-layout]), [data-layout="wide"]),
   .surface {
     padding: 32px 40px;
     border: 1px solid var(--color-border);
@@ -401,7 +401,7 @@
     word-break: auto-phrase;
   }
 
-  /* ログインの前は、ヘッダーの検索や「書く」が使えない。高さは残し、画面を移っても中身を動かさない */
+  /* 入口ですることは 1 つだけなので、ヘッダーの検索や「書く」を出さない（ログインの前は使えない）。高さは残し、画面を移っても中身を動かさない */
   body:has(> main[data-layout="entrance"]) > header {
     visibility: hidden;
   }
@@ -427,7 +427,7 @@
       margin: 0 0 32px;
     }
 
-    main:where(:not([data-layout="list"], [data-layout="note"], [data-layout="entrance"])),
+    main:where(:not([data-layout]), [data-layout="wide"]),
     .surface {
       padding: 20px 16px;
       border-width: 0 0 1px;

@@ -155,11 +155,7 @@ async function Insights() {
           {insights.months.some(({ readers }) => readers > 0) && <MonthBars rows={months} />}
         </div>
         <dl className="m-0 mt-6 flex flex-wrap gap-x-10 gap-y-3 border-border border-t pt-5">
-          <Figure
-            label={t('published')}
-            help={`${t('publishedGuide')}${t('attribution')}`}
-            value={summary.notes}
-          />
+          <Figure label={t('published')} help={t('publishedGuide')} value={summary.notes} />
           <Figure label={t('likes')} value={summary.likes} />
           <Figure label={t('aiThisMonth')} value={summary.aiReferencesThisMonth} />
         </dl>
@@ -180,13 +176,7 @@ async function Insights() {
         )}
       </section>
       <section aria-labelledby="note-insights">
-        <div className="mt-10 mb-3">
-          <ItemName label={t('byNote')} help={t('byNoteGuide')}>
-            <h2 id="note-insights" className="m-0">
-              {t('byNote')}
-            </h2>
-          </ItemName>
-        </div>
+        <SectionHeading id="note-insights" label={t('byNote')} help={t('byNoteGuide')} />
         {insights.notes.length === 0 ? (
           <EmptyState
             icon={<NotebookIcon />}
@@ -206,13 +196,7 @@ async function Insights() {
         )}
       </section>
       <section aria-labelledby="contributions">
-        <div className="mt-10 mb-3">
-          <ItemName label={t('activity')} help={t('activityGuide')}>
-            <h2 id="contributions" className="m-0">
-              {t('activity')}
-            </h2>
-          </ItemName>
-        </div>
+        <SectionHeading id="contributions" label={t('activity')} help={t('activityGuide')} />
         <ContributionGraph graph={graph} />
         {years.length > 0 && (
           <p className="mt-3 mb-0 flex flex-wrap items-center gap-x-4 text-meta">
@@ -231,6 +215,19 @@ async function Insights() {
         )}
       </section>
     </>
+  );
+}
+
+/** 横に「?」を置く、節の見出し。間隔は、ほかの見出し（h2）と同じにする */
+function SectionHeading({ id, label, help }: { id: string; label: string; help: string }) {
+  return (
+    <div className="mt-10 mb-3">
+      <ItemName label={label} help={help}>
+        <h2 id={id} className="m-0">
+          {label}
+        </h2>
+      </ItemName>
+    </div>
   );
 }
 
@@ -352,19 +349,15 @@ function NoteRows({ notes }: { notes: MyInsights['notes'] }) {
       >
         <OwnNoteTitle note={note} />
       </th>
-      <td className={numberCell}>
-        {note.readersPending ? t('pending') : <Count value={note.readers} />}
+      <td className={note.readersPending ? numberCell : countCell(note.readers)}>
+        {note.readersPending ? t('pending') : formatCount(note.readers)}
       </td>
-      <td className={numberCell}>
-        {note.readersPending ? t('pending') : <Count value={note.views} />}
+      <td className={note.readersPending ? numberCell : countCell(note.views)}>
+        {note.readersPending ? t('pending') : formatCount(note.views)}
       </td>
-      <td className={numberCell}>
-        <Count value={note.aiReferences} />
-      </td>
-      <td className={numberCell}>
-        <Count value={note.likeCount} />
-      </td>
-      <td className={numberCell}>
+      <td className={countCell(note.aiReferences)}>{formatCount(note.aiReferences)}</td>
+      <td className={countCell(note.likeCount)}>{formatCount(note.likeCount)}</td>
+      <td className={countCell(note.commentCount)}>
         {note.commentCount > 0 ? (
           <Link
             className={actionLink}
@@ -377,17 +370,13 @@ function NoteRows({ notes }: { notes: MyInsights['notes'] }) {
             {formatCount(note.commentCount)}
           </Link>
         ) : (
-          <Count value={0} />
+          formatCount(0)
         )}
       </td>
-      <td className={numberCell}>
-        <Count value={note.backlinks} />
-      </td>
+      <td className={countCell(note.backlinks)}>{formatCount(note.backlinks)}</td>
     </tr>
   ));
 }
 
 /** 0 は薄くし、反応のあった数を目に入りやすくする */
-function Count({ value }: { value: number }) {
-  return <span className={value === 0 ? 'text-muted' : 'font-bold'}>{formatCount(value)}</span>;
-}
+const countCell = (count: number) => `${numberCell} ${count === 0 ? 'text-muted' : 'font-bold'}`;

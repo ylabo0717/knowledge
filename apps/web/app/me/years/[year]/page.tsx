@@ -87,10 +87,7 @@ async function Review({ params }: { params: Params }) {
               })}
             </p>
           )}
-          <Counting>
-            {t('guide')}
-            {tMyPage('attribution')}
-          </Counting>
+          <Counting>{t('guide')}</Counting>
         </section>
       )}
       {review.topNotes.length > 0 && (

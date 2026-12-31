@@ -20,14 +20,16 @@ export function MonthBars({ rows }: { rows: MonthRow[] }) {
               aria-hidden="true"
               className="flex flex-1 flex-col items-center justify-end border-border border-b"
             >
-              {row.readers > 0 && (i === last || i === peak) && (
-                <span className="text-label tabular-nums">{formatCount(row.readers)}</span>
-              )}
               {row.readers > 0 && (
-                <span
-                  className={`min-h-0.5 w-3/5 max-w-6 rounded-t-tag forced-color-adjust-none ${i === last ? 'bg-accent' : 'bg-accent-soft'}`}
-                  style={{ height: `${row.readersPercent * 0.7}%` }}
-                />
+                <>
+                  {(i === last || i === peak) && (
+                    <span className="text-label tabular-nums">{formatCount(row.readers)}</span>
+                  )}
+                  <span
+                    className={`min-h-0.5 w-3/5 max-w-6 rounded-t-tag forced-color-adjust-none ${i === last ? 'bg-accent' : 'bg-accent-soft'}`}
+                    style={{ height: `${row.readersPercent * 0.7}%` }}
+                  />
+                </>
               )}
             </span>
             <span aria-hidden="true" className="pt-1 text-center text-label text-muted">

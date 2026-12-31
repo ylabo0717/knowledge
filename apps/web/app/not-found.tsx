@@ -3,7 +3,6 @@ import { useTranslations } from 'next-intl';
 import { HomeIcon, SearchIcon } from '../components/ui/icons';
 import { newSearchPath } from '../lib/note-display';
 import { headingTitle } from '../lib/page-title';
-import { AppMark } from './app-mark';
 import { PageHeader } from './page-header';
 import { actions, linkButton } from './styles';
 import { UnlessTrashed } from './trashed-note';
@@ -21,7 +20,7 @@ export default function NotFound() {
     <main>
       <UnlessTrashed>
         <div className="py-8 text-center">
-          <PageHeader mark={<AppMark />} title={t('title')} />
+          <PageHeader centered title={t('title')} />
           <p className="text-balance text-muted">{t('description')}</p>
           <div className={`${actions} mt-6 justify-center`}>
             <Link href="/" className={linkButton('primary')}>

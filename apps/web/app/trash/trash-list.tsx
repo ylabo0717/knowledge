@@ -4,7 +4,7 @@ import { isDefinedError, safe } from '@orpc/client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useRef, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
   AlertDialog,
@@ -21,7 +21,7 @@ import { browserApi, type TrashedNote } from '../../lib/api';
 import { useApiErrorMessage } from '../../lib/api-error-message';
 import { draftHeading } from '../../lib/draft-display';
 import { publicationAudience } from '../../lib/restricted-audience';
-import { alikeRows } from '../../lib/trash-looks';
+import { alikeItems } from '../../lib/trash-looks';
 import { rememberLeftTrash } from '../../lib/trashed-notes';
 import { useNoteWords } from '../../lib/use-note-words';
 import { EmptyState } from '../empty-state';
@@ -50,10 +50,10 @@ export function TrashList({ notes }: { notes: TrashedNote[] }) {
   const words = useNoteWords();
   const [done, setDone] = useState<{ note: TrashedNote; operation: Operation }[]>([]);
   const remaining = notes.filter((note) => !done.some((d) => entryKey(d.note) === entryKey(note)));
-  const rows = alikeRows(
-    notes.map((note) => ({ title: draftHeading(note, words).text, opening: note.opening })),
-  );
-  const alike = new Set(notes.filter((_, row) => rows.has(row)));
+  const alike = alikeItems(notes, (note) => ({
+    title: draftHeading(note, words).text,
+    opening: note.opening,
+  }));
   const notices = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
 
@@ -218,6 +218,14 @@ function TrashItem({
     setError(gone ? t('gone') : errorMessage(result.error, t('deleteFailed')));
   }
 
+  /** 確かめるダイアログに出す、どのノートかを見分けるもの */
+  const identity = (
+    <p className="m-0 wrap-anywhere empty:hidden">
+      {note.opening}
+      {showId && ` #${note.id}`}
+    </p>
+  );
+
   return (
     // 狭い画面では、操作を題と日時の下に置く
     <li
@@ -265,10 +273,7 @@ function TrashItem({
               <AlertDialogTitle>
                 <span className="wrap-anywhere">{t('restoreTitle', { title })}</span>
               </AlertDialogTitle>
-              <p className="m-0 wrap-anywhere empty:hidden">
-                {note.opening}
-                {showId && ` #${note.id}`}
-              </p>
+              {identity}
               <AlertDialogDescription>
                 <span className="wrap-anywhere">
                   {note.publishedRevision === null
@@ -305,7 +310,13 @@ function TrashItem({
             {action}
           </Button>
         )}
-        <PurgeButton title={title} note={note} showId={showId} disabled={pending} purge={purge} />
+        <PurgeButton
+          title={title}
+          note={note}
+          identity={identity}
+          disabled={pending}
+          purge={purge}
+        />
       </div>
     </li>
   );
@@ -314,13 +325,14 @@ function TrashItem({
 /** 行の「完全に削除」。元に戻せないので、ダイアログで確かめてから消し、AI エージェントには確かめるダイアログごと出さない */
 function PurgeButton({
   note,
-  showId,
+  identity,
   title,
   disabled,
   purge,
 }: {
   note: TrashedNote;
-  showId: boolean;
+  /** どのノートかを見分ける、書き出しと ID */
+  identity: ReactNode;
   title: string;
   disabled: boolean;
   purge: () => Promise<void>;
@@ -343,10 +355,7 @@ function PurgeButton({
         <AlertDialogTitle>
           <span className="wrap-anywhere">{t('confirmTitle', { title })}</span>
         </AlertDialogTitle>
-        <p className="m-0 wrap-anywhere empty:hidden">
-          {note.opening}
-          {showId && ` #${note.id}`}
-        </p>
+        {identity}
         <AlertDialogDescription>{t('confirmGuide')}</AlertDialogDescription>
         <div className={actions}>
           <AlertDialogClose>{t('cancel')}</AlertDialogClose>

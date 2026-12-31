@@ -58,11 +58,9 @@ export function BookmarkReview({
       {/* 前に読んだバージョンは、いまのものと比べるときにだけ要る */}
       {needsReview && (
         <span className="text-muted">
-          {reviewedRevision !== null
-            ? t('reviewed', { revision: reviewedRevision })
-            : savedRevision === null
-              ? t('unknown')
-              : t('savedVersion', { revision: savedRevision })}
+          {base === null
+            ? t('unknown')
+            : t(reviewedRevision === null ? 'savedVersion' : 'reviewed', { revision: base })}
         </span>
       )}
       {changed && <span className={newBadge}>{t('changed', { revision: currentRevision })}</span>}
