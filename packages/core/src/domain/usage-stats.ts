@@ -138,6 +138,7 @@ export type PublishCheckOutcome = 'direct' | 'reopened' | 'unpublished';
 const WRITING_OPERATIONS = new Set([
   'notes.create',
   'notes.update',
+  'notes.editDraft',
   'notes.publish',
   'notes.changeVisibility',
   'notes.changeAcceptsComments',

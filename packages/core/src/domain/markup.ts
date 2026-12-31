@@ -10,6 +10,13 @@ export interface BodyRange {
   end: number;
 }
 
+/** at を含む行の範囲 */
+export function lineAround(body: string, at: number): BodyRange {
+  const start = at === 0 ? 0 : body.lastIndexOf('\n', at - 1) + 1;
+  const end = body.indexOf('\n', at);
+  return { start, end: end < 0 ? body.length : end };
+}
+
 /** ``` か ~~~ で囲んだコードのブロック */
 interface CodeBlock extends BodyRange {
   /** 囲む印の行を除いた、中身の範囲。前後の改行を含む */

@@ -1,4 +1,11 @@
 import { writersOf } from '../domain/attachment.js';
+import {
+  type DraftEdit,
+  type DraftEditRefusal,
+  type EditedBody,
+  editBody,
+  growsTooLarge,
+} from '../domain/draft-edit.js';
 import type { DomainEvent } from '../domain/event.js';
 import {
   type AuthorCount,
@@ -16,9 +23,11 @@ import {
   type LinkPreview,
   type Note,
   type NoteDraft,
+  type NoteHeading,
   type NoteOwner,
   type NoteStatus,
   type NoteSummary,
+  noteSection,
   OPEN_TASKS_MAX,
   type OpenTask,
   openingOf,
@@ -87,6 +96,7 @@ import type {
   UserRepository,
 } from '../ports/index.js';
 import { type ContentScan, isClean, scanContent, scanSharedRevisions } from './content-secrets.js';
+import { NOTHING_TO_LINK } from './manual.js';
 import { findPeople } from './people.js';
 import { withSharedNames } from './tag-names.js';
 
@@ -510,12 +520,29 @@ export async function updateNote(
   expectedVersion: number,
   changes: NoteChanges,
 ): Promise<UpdateNoteResult> {
+  return writeDraft<never>(deps, viewer, id, expectedVersion, () => changes);
+}
+
+/** 下書きを書く。書く内容は、書いてよいことと版が合うことを確かめた本文から changesTo が決める。書けない理由（R）なら、何も書かずにそれを返す */
+async function writeDraft<R extends DraftEditRefusal | 'body_too_large' | 'too_complex'>(
+  deps: Pick<NoteDeps, 'notes' | 'ids' | 'clock'>,
+  viewer: Viewer,
+  id: string,
+  expectedVersion: number,
+  changesTo: (body: string) => NoteChanges | R,
+): Promise<UpdateNoteResult | R> {
   const at = deps.clock.now();
+  let refused: R | undefined;
 
   const decided = await deps.notes.update(id, (current): NoteUpdateDecision => {
     const refusal = denyWrite(current, viewer);
     if (refusal !== null || current === null) return refusal ?? { kind: 'not_found' };
     if (current.version !== expectedVersion) return { kind: 'conflict' };
+    const changes = changesTo(current.body);
+    if (typeof changes === 'string') {
+      refused = changes;
+      return { kind: 'unchanged' };
+    }
 
     const body = changes.body ?? current.body;
     const written = {
@@ -559,10 +586,83 @@ export async function updateNote(
   const { decision } = decided;
   if (decision.kind === 'not_found' || decision.kind === 'forbidden') return decision;
   const draft = decidedDraft(id, decided.draft);
-  // decide は unchanged を返さない
-  return decision.kind === 'conflict' || decision.kind === 'being_edited'
-    ? { kind: decision.kind, current: draft }
-    : { kind: 'updated', draft };
+  if (decision.kind === 'conflict' || decision.kind === 'being_edited') {
+    return { kind: decision.kind, current: draft };
+  }
+  return refused ?? { kind: 'updated', draft };
+}
+
+export type DraftSectionsResult =
+  | { kind: 'found'; draft: NoteDraft; headings: NoteHeading[]; section: string | null }
+  | { kind: 'not_found' }
+  | { kind: 'heading_not_found' }
+  /** 本文を変換しきれず、見出しを取り出せない（MarkdownRenderer.render が null） */
+  | { kind: 'too_complex' };
+
+/**
+ * 下書きの見出しと、heading があればその節（GET /notes/{id}/draft/section）。見出しは保存していないので、読むたびに下書きから取り出す。
+ * 公開中の版の見出しは、下書きとずれていることがあるので使わない。
+ * リンクは見出しの位置とアンカーに関わらないので解決しない
+ */
+export async function getDraftSections(
+  deps: Pick<NoteDeps, 'notes' | 'markdown'>,
+  viewer: Viewer,
+  id: string,
+  heading: string | undefined,
+): Promise<DraftSectionsResult> {
+  const draft = await getDraft(deps, viewer, id);
+  if (draft === null) return { kind: 'not_found' };
+  const headings = await headingsOf(deps, viewer, draft.body);
+  if (headings === null) return { kind: 'too_complex' };
+  if (heading === undefined) return { kind: 'found', draft, headings, section: null };
+  const section = noteSection({ body: draft.body, headings }, heading);
+  if (section === null) return { kind: 'heading_not_found' };
+  return { kind: 'found', draft, headings, section };
+}
+
+/** 変換できなければ null。重い変換を続けて頼んだ人がほかの人を待たせないよう、頼んだ人を伝える */
+const headingsOf = async (
+  { markdown }: Pick<NoteDeps, 'markdown'>,
+  { userId }: Viewer,
+  body: string,
+): Promise<NoteHeading[] | null> =>
+  (await markdown.render(body, { ...NOTHING_TO_LINK, requestedBy: userId }))?.headings ?? null;
+
+export type EditDraftResult =
+  | { kind: 'updated'; draft: NoteDraft; changed: EditedBody['changed'] }
+  | Exclude<UpdateNoteResult, { kind: 'updated' }>
+  | { kind: DraftEditRefusal }
+  | { kind: 'body_too_large' }
+  | { kind: 'too_complex' };
+
+/**
+ * 下書きの一部だけを書き換える（PATCH /notes/{id}/draft/section）。版とセッションの扱い、断り方は updateNote と同じ。
+ * 見出しの取り出しは、行をロックする前に済ませる（変換に長くかかることがある）。ロックした行のバージョン番号が同じなら、本文も見出しも同じ
+ */
+export async function editDraft(
+  deps: Pick<NoteDeps, 'notes' | 'ids' | 'clock' | 'markdown'>,
+  viewer: Viewer,
+  id: string,
+  expectedVersion: number,
+  edit: DraftEdit,
+): Promise<EditDraftResult> {
+  let headings: NoteHeading[] | null = [];
+  if (edit.heading !== undefined) {
+    const seen = await getDraft(deps, viewer, id);
+    // 書けないか版が違えば、見出しを使う前に updateNote と同じ理由で断る
+    if (seen?.version === expectedVersion) headings = await headingsOf(deps, viewer, seen.body);
+  }
+  let changed: EditedBody['changed'] = { start: 0, end: 0 };
+  const result = await writeDraft(deps, viewer, id, expectedVersion, (body) => {
+    if (headings === null) return 'too_complex';
+    const edited = editBody(body, headings, edit);
+    if (typeof edited === 'string') return edited;
+    if (growsTooLarge(body, edited.body)) return 'body_too_large';
+    changed = edited.changed;
+    return { body: edited.body };
+  });
+  if (typeof result === 'string') return { kind: result };
+  return result.kind === 'updated' ? { ...result, changed } : result;
 }
 
 /**
