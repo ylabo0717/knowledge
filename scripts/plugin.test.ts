@@ -74,7 +74,9 @@ describe('プラグインの定義', () => {
     const text = skill(name);
     expect(text).toMatch(new RegExp(`^---\\n+name: ${name}\\ndescription: \\S`));
     const tools = [
-      ...read('apps/api/src/mcp.ts').matchAll(/\btool\(\s*contract[\w.]+,\s*'(\w+)'/g),
+      ...read('apps/api/src/mcp.ts').matchAll(
+        /\b(?:tool\(\s*contract[\w.]+,|actionTool\()\s*'(\w+)'/g,
+      ),
     ];
     expect(tools.map(([, tool]) => tool)).toEqual(
       expect.arrayContaining([...text.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map(([, tool]) => tool)),
