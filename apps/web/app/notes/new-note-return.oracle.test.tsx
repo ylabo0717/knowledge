@@ -1172,13 +1172,14 @@ oracleProperty({
     'app/notes/being-edited.tsx#BeingEditedPanel',
   ],
   law: {
-    statement: '確認した編集の番号を送り、別の編集に変わっていれば最新の番号で勝手に送り直さない。',
+    statement:
+      '確認した編集の番号を送り、別の編集に変わっていれば最新の番号で勝手に送り直さない。本人が送り直して成功したら書ける。',
     authority: 'Issue #484',
     limits: '交代または通信失敗の後で、本人がもう一度引き継ぐ。サーバーでの照合は含めない。',
   },
   histories: ['交代', '通信失敗'] as const,
   label: (action) => action,
-  model: (action) => [3, 1, action === '交代', action === '交代' ? 4 : 3],
+  model: (action) => [3, 1, action === '交代', action === '交代' ? 4 : 3, true],
   driver: async (action, observe) => {
     vi.useFakeTimers();
     const { render, close } = page();
@@ -1209,7 +1210,10 @@ oracleProperty({
         const request = api.takeOver.mock.calls[i]?.[0];
         return request?.params?.id === note.id ? request.body?.sessionGeneration : null;
       };
-      observe('引き継ぎ', [generation(0), count, changed, generation(1)]);
+      const writable =
+        document.querySelector<HTMLTextAreaElement>('textarea[aria-label="タイトル"]')?.readOnly ===
+        false;
+      observe('引き継ぎ', [generation(0), count, changed, generation(1), writable]);
     } catch (e) {
       observe('引き継ぎ', String(e));
     } finally {
@@ -1227,7 +1231,7 @@ oracleProperty({
       name: '古い番号で再送する',
       law: '送った番号と案内',
       history: { enumerated: '交代' },
-      corrupt: () => [{ checkpoint: '引き継ぎ', value: [3, 1, true, 3] }],
+      corrupt: () => [{ checkpoint: '引き継ぎ', value: [3, 1, true, 3, true] }],
     },
   ],
 });
