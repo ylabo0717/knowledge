@@ -12,6 +12,13 @@ const issuedAt = new Date('2026-12-31T00:00:00Z');
 const after = (minutes: number) => new Date(issuedAt.getTime() + minutes * 60_000);
 const path = '/files/f-1/a.pdf';
 
+const viewerOf = (scope: TokenScope): TokenViewer => ({
+  kind: 'token',
+  userId: 'u-1',
+  tokenId: 't-1',
+  scopes: [scope],
+});
+
 const histories: {
   kind: 'アップロード' | 'ダウンロード';
   /** 使うときのトークンの権限 */
@@ -66,8 +73,11 @@ oracleProperty({
     const usable = usedAt < lifetime && !revoked && !disabled && allowed.includes(scope);
     return {
       expiresAt: after(lifetime).toISOString(),
-      user: usable ? 'u-1' : null,
-      path: usable && kind === 'ダウンロード' ? path : null,
+      found: !usable
+        ? null
+        : kind === 'アップロード'
+          ? viewerOf(scope)
+          : { viewer: viewerOf(scope), path },
     };
   },
   driver: async ({ kind, scope, tokenMinutes, usedAt, revoked, disabled }, observe) => {
@@ -82,7 +92,8 @@ oracleProperty({
       lastUsedAt: null,
     } as ApiToken;
     let saved: { path: string; expiresAt: Date } | null = null;
-    const find = (now: Date) => (saved !== null && now < saved.expiresAt ? saved : null);
+    const find = (secret: string, now: Date) =>
+      secret === 'secret' && saved !== null && now < saved.expiresAt ? saved : null;
     const deps = {
       clock: { now: () => current },
       tokens: {
@@ -105,26 +116,26 @@ oracleProperty({
           saved = { path: to, expiresAt: until };
           return 'secret';
         },
-        findByUploadSecret: async (_: string, now: Date) => find(now) && token,
-        findByDownloadSecret: async (_: string, now: Date) => {
-          const found = find(now);
+        findByUploadSecret: async (secret: string, now: Date) => find(secret, now) && token,
+        findByDownloadSecret: async (secret: string, now: Date) => {
+          const found = find(secret, now);
           return found && { token, path: found.path };
         },
       },
     };
-    const viewer: TokenViewer = { kind: 'token', userId: 'u-1', tokenId: 't-1', scopes: [scope] };
-    const upload = kind === 'アップロード';
-    const issued = upload
-      ? await issueUploadSecret(deps, viewer)
-      : await issueDownloadSecret(deps, viewer, path);
-    current = after(usedAt);
-    const download = upload ? null : await authenticateDownloadSecret(deps, issued.secret);
-    const user = upload ? await authenticateUploadSecret(deps, issued.secret) : download?.viewer;
-    observe('一時 URL', {
-      expiresAt: issued.expiresAt.toISOString(),
-      user: user?.userId ?? null,
-      path: download?.path ?? null,
-    });
+    try {
+      const upload = kind === 'アップロード';
+      const { secret, expiresAt: until } = upload
+        ? await issueUploadSecret(deps, viewerOf(scope))
+        : await issueDownloadSecret(deps, viewerOf(scope), path);
+      current = after(usedAt);
+      const found = upload
+        ? await authenticateUploadSecret(deps, secret)
+        : await authenticateDownloadSecret(deps, secret);
+      observe('一時 URL', { expiresAt: until.toISOString(), found });
+    } catch (error) {
+      observe('一時 URL', { error: String(error) });
+    }
   },
   check: (_, trace, expected) =>
     differs('一時 URL', '使える人と時間を限る', trace[0]?.value, expected) ?? pass,
@@ -138,7 +149,10 @@ oracleProperty({
       corrupt: () => [
         {
           checkpoint: '一時 URL',
-          value: { expiresAt: after(10).toISOString(), user: 'u-1', path },
+          value: {
+            expiresAt: after(10).toISOString(),
+            found: { viewer: viewerOf('notes:read'), path },
+          },
         },
       ],
     },
