@@ -1527,7 +1527,7 @@
   },
   "SecretWarning": {
     "found": "We found text that may contain secrets, such as passwords or access keys. Make sure it's OK for other people to see.",
-    "item": "{count, plural, =0 {} one {Earlier version {revisions}: } other {Earlier versions {revisions}: }}{place, select, title {Title} tags {Tags} relations {Relation condition} other {Body, line {line}}} ({description}): <code>{excerpt}</code>",
+    "item": "{count, plural, =0 {} one {Earlier version {revisions}: } other {Earlier versions {revisions}: }}{place, select, title {Title} tags {Tags} relations {Condition of a relation to another note} other {Body, line {line}}} ({description}): <code>{excerpt}</code>",
     "incomplete": "{past, select, yes {We couldn''t check everything for secrets because there''s too much text or too many earlier versions shared with everyone. Make sure it''s OK for other people to see, including the earlier versions.} other {There''s too much text for us to check all of it for secrets. Make sure it''s OK for other people to see.}}"
   },
   "Publish": {
