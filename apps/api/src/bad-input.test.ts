@@ -457,7 +457,11 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
       confirmedAt: now,
       accessGeneration: 0,
     });
-    return { id: user.id, headers: { ...anyone, cookie: `${SESSION_COOKIE}=${secret}` } };
+    return {
+      id: user.id,
+      displayName: user.displayName,
+      headers: { ...anyone, cookie: `${SESSION_COOKIE}=${secret}` },
+    };
   };
   const call = async <T = { id: string; version: number }>(
     headers: Record<string, string>,
@@ -683,6 +687,10 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     'POST /auth/login': { code: deps.mailer.sent.at(-1)?.text.match(/\d{6}/)?.[0] },
     'POST /auth/login-link': {
       token: await deps.loginCodes.issueLink('alice@example.com', new Date('9999-01-01')),
+    },
+    'PATCH /me': {
+      baseDisplayName: alice.displayName,
+      baseIntroduction: { affiliation: '', bio: '', interests: [] },
     },
     'PATCH /admin/settings/login': {
       emailDomains: ['example.com'],
