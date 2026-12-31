@@ -671,6 +671,7 @@ describe('書き込み前の確認条件', () => {
       'POST /notes/{id}/comments',
       'POST /attachments',
       'POST /attachments/upload-urls',
+      'POST /download-urls',
       'POST /attachments/uploads/{secret}',
       'POST /books',
       'POST /me/tokens',
