@@ -1524,10 +1524,14 @@ describe('PUT・DELETE /me/avatar と GET /avatars/{ユーザーID}', () => {
   const putAvatar = (s: ReturnType<typeof setup>, headers: Record<string, string>, file: File) => {
     const form = new FormData();
     form.append('file', file);
-    return s.app.request('/api/v1/me/avatar', { method: 'PUT', headers, body: form });
+    return s.app.request('/api/v1/me/avatar', {
+      method: 'PUT',
+      headers: { 'if-match': '"none"', ...headers },
+      body: form,
+    });
   };
 
-  it('上げたアイコンは、ログインした人ならだれでも読める。消すと 404 に戻る', async () => {
+  it('アイコンはログインした人ならだれでも読める。置換後は古い確認では消せず、再確認して消すと 404 に戻る', async () => {
     const s = setup();
     const alice = s.user('alice');
     const aliceSession = await alice.session();
@@ -1546,14 +1550,28 @@ describe('PUT・DELETE /me/avatar と GET /avatars/{ユーザーID}', () => {
     const again = () =>
       s.app.request(`/avatars/${alice.id}`, { headers: { ...bob, 'if-none-match': etag } });
     expect((await again()).status).toBe(304);
-    expect((await putAvatar(s, aliceSession, png('顔.png'))).status).toBe(204);
+    expect((await putAvatar(s, aliceSession, png())).status).toBe(409);
+    expect((await putAvatar(s, { ...aliceSession, 'if-match': '*' }, png())).status).toBe(400);
+    expect((await putAvatar(s, { ...aliceSession, 'if-match': etag }, png('顔.png'))).status).toBe(
+      204,
+    );
     const replaced = await again();
     expect(replaced.status).toBe(200);
     expect(replaced.headers.get('etag')).not.toBe(etag);
 
+    expect((await putAvatar(s, { ...aliceSession, 'if-match': etag }, png())).status).toBe(409);
+    expect(
+      (
+        await s.app.request('/api/v1/me/avatar', {
+          method: 'DELETE',
+          headers: { ...aliceSession, 'if-match': etag },
+        })
+      ).status,
+    ).toBe(409);
+    expect((await avatar()).headers.get('etag')).toBe(replaced.headers.get('etag'));
     const removed = await s.app.request('/api/v1/me/avatar', {
       method: 'DELETE',
-      headers: aliceSession,
+      headers: { ...aliceSession, 'if-match': replaced.headers.get('etag') ?? '' },
     });
     expect(removed.status).toBe(204);
     const gone = await avatar();
@@ -1571,11 +1589,19 @@ describe('PUT・DELETE /me/avatar と GET /avatars/{ユーザーID}', () => {
       throw new Error('ストレージが止まっている');
     };
 
-    expect((await putAvatar(s, session, png('新.png', 128))).status).toBe(204);
+    expect(
+      (
+        await putAvatar(
+          s,
+          { ...session, 'if-match': (await avatar()).headers.get('etag') ?? '' },
+          png('新.png', 128),
+        )
+      ).status,
+    ).toBe(204);
     expect(new Uint8Array(await (await avatar()).arrayBuffer())).toEqual(pngBytes(128));
     const removed = await s.app.request('/api/v1/me/avatar', {
       method: 'DELETE',
-      headers: session,
+      headers: { ...session, 'if-match': (await avatar()).headers.get('etag') ?? '' },
     });
     expect(removed.status).toBe(204);
     expect((await avatar()).status).toBe(404);

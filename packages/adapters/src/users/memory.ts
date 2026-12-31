@@ -248,9 +248,15 @@ export class MemoryUserRepository implements UserRepository {
       }));
   }
 
-  async setAvatar(id: string, avatarId: string | null, at: Date): Promise<boolean> {
+  async setAvatar(
+    id: string,
+    avatarId: string | null,
+    at: Date,
+    expected: string | null,
+  ): Promise<boolean | 'conflict'> {
     const row = this.rows.get(id);
     if (row === undefined) return false;
+    if (row.avatarId !== expected) return 'conflict';
     if (avatarId !== null && !this.storageCleanups.take(avatarStorageKey(avatarId))) return false;
     const previous = row.avatarId;
     row.avatarId = avatarId;

@@ -76,12 +76,17 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       const { cleanups, users, userId } = await setup();
       const [previous, next] = [uuidV7Ids.newId(), uuidV7Ids.newId()];
       await cleanups.reserve(avatarStorageKey(previous), at);
-      await users.setAvatar(userId, previous, at);
+      await users.setAvatar(userId, previous, at, null);
       await cleanups.reserve(avatarStorageKey(next), at);
       const rollback = new Error('取り消す');
       await expect(
         other.db.transaction(async (tx) => {
-          await new PostgresUserRepository(tx as unknown as Db).setAvatar(userId, next, at);
+          await new PostgresUserRepository(tx as unknown as Db).setAvatar(
+            userId,
+            next,
+            at,
+            previous,
+          );
           expect(await cleanups.claimDue(at, retryAt)).toBeNull();
           throw rollback;
         }),

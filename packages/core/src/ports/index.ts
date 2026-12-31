@@ -460,9 +460,14 @@ export interface UserRepository {
   }): Promise<MentionCandidate[]>;
   /**
    * アイコンの画像の ID を avatarId に替える（null なら外す）。同じトランザクションで、新しい画像の予約（StorageCleanupRepository）を消し、
-   * 前の画像の予約を期限 at で書く。新しい画像の予約がないか回収が始まっているか、ユーザーがいなければ、何もせず false
+   * 前の画像の予約を期限 at で書く。確認した画像 expected と違えば予約も触らず conflict。新しい画像の予約がないか回収が始まっているか、ユーザーがいなければ、何もせず false
    */
-  setAvatar(id: string, avatarId: string | null, at: Date): Promise<boolean>;
+  setAvatar(
+    id: string,
+    avatarId: string | null,
+    at: Date,
+    expected: string | null,
+  ): Promise<boolean | 'conflict'>;
   /** 保存先のキーが storageKey の画像を、アイコンにしている人がいるか */
   usesStorageKey(storageKey: string): Promise<boolean>;
   /** 自分の設定を変え、変えたユーザーを返す。見つからないか確認した値にも保存する値にも一致しなければ、何も変えず null */

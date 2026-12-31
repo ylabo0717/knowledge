@@ -3422,6 +3422,25 @@ const reader = withAuth({ kind: 'signedIn', scope: 'notes:read' });
 const drafter = withAuth({ kind: 'signedIn', scope: 'notes:draft' });
 const tokenDrafter = withAuth({ kind: 'token', scope: 'notes:draft' });
 const writer = withAuth({ kind: 'signedIn', scope: 'notes:write' });
+const AVATAR_RULE =
+  'GET /avatars/{ユーザーID} の ETag（画像がなければ "none"）を引用符ごと If-Match に送る。省略は 428、確認後に変わっていれば 409。';
+const avatarHeaders = z.object({
+  'if-match': z
+    .string()
+    .regex(/^"(?:none|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})"$/)
+    .transform((tag) => (tag === '"none"' ? null : tag.slice(1, -1)))
+    .optional(),
+});
+const avatarErrors = {
+  UNAUTHORIZED: errors.UNAUTHORIZED,
+  FORBIDDEN: errors.FORBIDDEN,
+  CONFLICT: { status: 409, message: errors.CONFLICT.message },
+  PRECONDITION_REQUIRED: {
+    status: 428,
+    message: 'If-Match に、画像の ETag か "none" を付けてください。',
+  },
+} as const;
+
 const sessionOnly = withAuth({ kind: 'session' });
 const adminOnly = withAuth({ kind: 'admin' });
 /**
@@ -5846,33 +5865,36 @@ export const contract = {
         .route({
           method: 'PUT',
           path: '/me/avatar',
+          inputStructure: 'detailed',
           successStatus: 204,
           summary: '自分のアイコンの画像を替える',
-          description: `multipart/form-data の file に画像（PNG・JPEG・GIF・WebP）を入れて送る。種類は中身で見分け、画像でなければ 415 UNSUPPORTED_MEDIA_TYPE。${AVATAR_MAX_BYTES / 1024} KiB を超えると 413 PAYLOAD_TOO_LARGE。位置情報などのメタデータを除いて保存し、前の画像はあとで消す。そのまま正方形に丸く切って出すので、正方形に切り抜いて送る（画面は 256 ピクセル四方にして送る）。画像は GET /avatars/{ユーザーID}（/api/v1 の外）で、ログインした人ならだれでも読める。画面の設定なので、画面のログインのセッションからだけでき、Bearer トークンで呼ぶと 403`,
+          description: `${AVATAR_RULE}multipart/form-data の file に画像（PNG・JPEG・GIF・WebP）を入れて送る。種類は中身で見分け、画像でなければ 415 UNSUPPORTED_MEDIA_TYPE。${AVATAR_MAX_BYTES / 1024} KiB を超えると 413 PAYLOAD_TOO_LARGE。位置情報などのメタデータを除いて保存し、前の画像はあとで消す。そのまま正方形に丸く切って出すので、正方形に切り抜いて送る（画面は 256 ピクセル四方にして送る）。画像は GET /avatars/{ユーザーID}（/api/v1 の外）で、ログインした人ならだれでも読める。画面の設定なので、画面のログインのセッションからだけでき、Bearer トークンで呼ぶと 403`,
           tags: ['me'],
         })
         .errors({
-          UNAUTHORIZED: errors.UNAUTHORIZED,
-          FORBIDDEN: errors.FORBIDDEN,
+          ...avatarErrors,
           PAYLOAD_TOO_LARGE: {
             status: 413,
             message: `画像が大きすぎます。${AVATAR_MAX_BYTES / 1024} KB までです。`,
           },
           UNSUPPORTED_MEDIA_TYPE: errors.UNSUPPORTED_MEDIA_TYPE,
         })
-        .input(z.object({ file: z.file() })),
+        .input(z.object({ headers: avatarHeaders, body: z.object({ file: z.file() }) })),
 
       delete: sessionOnly
         .route({
           method: 'DELETE',
           path: '/me/avatar',
+          inputStructure: 'detailed',
           successStatus: 204,
           summary: '自分のアイコンの画像を外す',
           description:
+            AVATAR_RULE +
             '名前の頭文字のアイコンに戻し、画像はあとで消す。上げていなくても 204。画面のログインのセッションからだけでき、Bearer トークンで呼ぶと 403',
           tags: ['me'],
         })
-        .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN }),
+        .errors(avatarErrors)
+        .input(z.object({ headers: avatarHeaders })),
     },
 
     insights: reader
