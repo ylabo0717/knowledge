@@ -66,6 +66,9 @@ it.each([
       );
     }
     expect(jobs.gaps.if).toContain("github.event_name == 'pull_request'");
+    // 週次と手動では全体を調べる gaps が照合するので、known は PR だけにする
+    expect(jobs.changed.if).toBe("github.event_name == 'pull_request'");
+    expect(jobs.known.needs).toBe('changed');
     expect(jobs.histories.if).not.toContain("github.event_name == 'pull_request'");
   }
   expect(workflow(file)).not.toMatch(/\bsecrets\b(?!\.GITHUB_TOKEN\b)|\benvironment:/i);
@@ -144,6 +147,14 @@ it('E2E テストのジョブは使うブラウザーを入れ、どのブラウ
     expect(browser ?? 'chromium').toBe(used.get(project));
   const [saved = []] = all(/^ +browser: \[(.+)\]$/gm);
   expect(new Set(saved[0]?.split(', '))).toEqual(new Set(used.values()));
+});
+
+it('以前検出した変異は、自動保存も編集画面も、分けたすべてを PR で調べる', () => {
+  const { known } = parse(workflow('oracle.yml')).jobs;
+  const rows: { suite: string; shard: string }[] = known.strategy.matrix.include;
+  expect(new Set(rows.map(({ suite }) => suite))).toEqual(new Set(['autosave', 'other']));
+  for (const name of ['autosave', 'other'])
+    expectComplete(rows.filter(({ suite }) => suite === name).map(({ shard }) => shard));
 });
 
 const check = ci.split(/^ {2}check:$/m)[1]?.split(/^ {2}[\w-]+:$/m)[0] ?? '';
