@@ -176,7 +176,10 @@ export const apiTokens = pgTable('api_tokens', {
   createdAt: createdAt(),
 });
 
-/** アップロード用の一時 URL の秘密の値。発行に使ったトークンの持ち主として、ファイルを上げることだけができる */
+/**
+ * 一時 URL の秘密の値。発行に使ったトークンの持ち主として、ファイルを上げるか、downloadPath のファイルを読むことだけができる。
+ * 表の名前は、アップロードだけだったときのもの
+ */
 export const uploadSecrets = pgTable('upload_secrets', {
   /** 秘密の値のハッシュ値（SHA-256） */
   secretHash: text('secret_hash').primaryKey(),
@@ -184,6 +187,8 @@ export const uploadSecrets = pgTable('upload_secrets', {
     .notNull()
     .references(() => apiTokens.id),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  /** ダウンロード用なら、読めるただ 1 つのファイルのパス。アップロード用なら null */
+  downloadPath: text('download_path'),
 });
 
 /** 画面のログインのセッション。秘密の値は Cookie にだけ置き、ここにはその SHA-256 を保存する */

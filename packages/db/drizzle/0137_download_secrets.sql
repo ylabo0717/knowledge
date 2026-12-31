@@ -1,0 +1,1 @@
+ALTER TABLE "upload_secrets" ADD COLUMN "download_path" text;

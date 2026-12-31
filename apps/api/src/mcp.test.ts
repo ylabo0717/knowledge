@@ -204,6 +204,7 @@ function setup() {
     connect,
     deliver,
     setAt,
+    tokens,
     attachments,
     storage,
     siteSettings,
@@ -833,6 +834,27 @@ describe('MCP（/mcp）', () => {
       code: 'MANUAL_PAGE_NOT_FOUND',
     });
     expect(ai.getInstructions()).toContain('list_manual');
+  });
+
+  it('画面用の html は、includeHtml か format で頼んだときだけ返す', async () => {
+    const s = setup();
+    const ai = await s.connect(s.token('alice'));
+    expect(await call(ai, 'get_site_guide', { locale: 'ja' })).not.toHaveProperty('html');
+    expect(await call(ai, 'get_site_guide', { locale: 'ja', includeHtml: true })).toMatchObject({
+      markdown: SITE_GUIDE_TEMPLATES.ja,
+      html: expect.stringMatching(/^<p>/),
+    });
+    const draft = await call<Draft>(ai, 'create_note', {
+      title: '題',
+      markdown: '**太字**',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    await publishSeen(ai, draft);
+    expect(await call(ai, 'get_note', { id: draft.id })).not.toHaveProperty('html');
+    expect(await call(ai, 'get_note', { id: draft.id, format: 'both' })).toMatchObject({
+      markdown: '**太字**',
+      html: expect.stringContaining('**太字**'),
+    });
   });
 
   it('get_site_guide で、管理者が書いた「このサイトについて」を Markdown で読める。書いていない言語はひな形を返す', async () => {
@@ -2666,6 +2688,129 @@ describe('MCP（/mcp）', () => {
     expect((await s.app.request(image.url, bob)).status).toBe(404);
     await publishSeen(alice, draft);
     expect((await s.app.request(image.url, bob)).status).toBe(200);
+  });
+
+  describe('create_download_url', () => {
+    /** alice が送ったテキストを使う、公開中のノート */
+    async function published(s: ReturnType<typeof setup>) {
+      const alice = await s.connect(s.token('alice'));
+      const { url } = await call<{ url: string }>(alice, 'create_attachment_upload_url', {});
+      const form = new FormData();
+      form.append('file', new File(['手順の全文'], '手順 1.txt'));
+      const sent = await s.app.request(new URL(url).pathname, { method: 'POST', body: form });
+      const file = (await sent.json()) as { id: string; url: string };
+      const draft = await call<Draft>(alice, 'create_note', {
+        title: '資料',
+        markdown: `[手順](${file.url})`,
+        idempotencyKey: crypto.randomUUID(),
+      });
+      const note = await publishSeen(alice, draft);
+      return { alice, file, note: { ...draft, ...note } };
+    }
+    const issue = async (client: Client, path: string) =>
+      call<{ url: string; expiresAt: string }>(client, 'create_download_url', { path });
+    const open = (s: ReturnType<typeof setup>, url: string, init?: RequestInit) =>
+      s.app.request(url.replace('https://knowledge.example.com', ''), init);
+    const refused = async (res: Response) => {
+      expect(res.status).toBe(404);
+      return ((await res.json()) as { code: string }).code;
+    };
+
+    it('手元のファイルを送り、本文に入れ、プレビューで確かめ、認証のヘッダーなしの一時 URL で同じ中身を受け取れる', async () => {
+      const s = setup();
+      const { alice, file, note } = await published(s);
+      const { html } = await call<{ html: string }>(alice, 'preview_markdown', {
+        markdown: `[手順](${file.url})`,
+      });
+      expect(html).toContain(file.url);
+      expect(await call(alice, 'get_attachment_details', { id: file.id })).toMatchObject({
+        filename: '手順 1.txt',
+        size: 15,
+        url: file.url,
+      });
+
+      const bob = await s.connect(s.token('bob', ['notes:read']));
+      const { url, expiresAt } = await issue(bob, file.url);
+      expect(expiresAt).toBe('2026-11-28T01:10:00.000Z');
+      for (let i = 0; i < 2; i++) {
+        const res = await open(s, url);
+        expect(res.status).toBe(200);
+        expect(res.headers.get('content-disposition')).toContain('attachment');
+        expect(await res.text()).toBe('手順の全文');
+      }
+      const markdown = await open(s, (await issue(bob, `/api/v1/notes/${note.id}.md`)).url);
+      expect(markdown.headers.get('content-type')).toContain('text/markdown');
+      expect(await markdown.text()).toContain(`[手順](${file.url})`);
+    });
+
+    it('発行したあとに読めなくなったファイルとノートは 404。ほかの人が見つけられないファイルにも URL は出るが、中身は出ない', async () => {
+      const s = setup();
+      const { alice, file, note } = await published(s);
+      const bob = await s.connect(s.token('bob', ['notes:read']));
+      const paths = [file.url, `/api/v1/notes/${note.id}.md`];
+      const urls = await Promise.all(paths.map(async (path) => (await issue(bob, path)).url));
+      await call(alice, 'trash_note', { id: note.id });
+      for (const url of urls) expect(await refused(await open(s, url))).toBe('NOT_FOUND');
+      const none = await issue(bob, '/files/none/a.txt');
+      expect(await refused(await open(s, none.url))).toBe('NOT_FOUND');
+    });
+
+    it('期限が切れたか、発行に使ったトークンを失効させた URL は使えない。アップロード用の URL とも互いの代わりにならない', async () => {
+      const s = setup();
+      const { alice, file } = await published(s);
+      const secret = s.token('alice');
+      const other = await s.connect(secret);
+      const { url } = await issue(alice, file.url);
+      const revoked = await issue(other, file.url);
+      const token = await s.tokens.findBySecret(secret);
+      await s.tokens.revoke(
+        token?.user.id ?? '',
+        token?.id ?? '',
+        new Date('2026-11-28T10:00:00+09:00'),
+      );
+      expect(await refused(await open(s, revoked.url))).toBe('DOWNLOAD_URL_NOT_FOUND');
+
+      const upload = await call<{ url: string }>(alice, 'create_attachment_upload_url', {});
+      const swapped = (from: string, to: string) => {
+        const at = (value: string) => value.lastIndexOf('/') + 1;
+        return to.slice(0, at(to)) + from.slice(at(from));
+      };
+      expect(await refused(await open(s, swapped(upload.url, url)))).toBe('DOWNLOAD_URL_NOT_FOUND');
+      const form = new FormData();
+      form.append('file', new File(['x'], 'x.txt'));
+      expect(
+        await refused(await open(s, swapped(url, upload.url), { method: 'POST', body: form })),
+      ).toBe('UPLOAD_URL_NOT_FOUND');
+      // 秘密の値は、API を呼ぶトークンにもならない
+      const bearer = { authorization: `Bearer ${url.slice(url.lastIndexOf('/') + 1)}` };
+      expect((await s.app.request('/api/v1/me', { headers: bearer })).status).toBe(401);
+
+      s.setAt('2026-11-28T10:09:59+09:00');
+      expect((await open(s, url)).status).toBe(200);
+      s.setAt('2026-11-28T10:10:00+09:00');
+      expect(await refused(await open(s, url))).toBe('DOWNLOAD_URL_NOT_FOUND');
+    });
+
+    it('ファイルを返すパスだけに発行する。ほかの API・外のサイト・余計な指定は断る', async () => {
+      const s = setup();
+      const alice = await s.connect(s.token('alice'));
+      for (const path of [
+        '/api/v1/me',
+        '/api/v1/notes/n-1',
+        '/api/v1/notes.zip',
+        '/html/f-1',
+        '/files/f-1',
+        '/files/f-1/a.txt?variant=other',
+        '/files/f-1/a.txt#x',
+        '/files/f-1/../../api/v1/me',
+        'https://example.com/files/f-1/a.txt',
+        '//example.com/files/f-1/a.txt',
+        `/files/f-1/${'a'.repeat(2048)}`,
+      ]) {
+        const result = await alice.callTool({ name: 'create_download_url', arguments: { path } });
+        expect(result.isError, path).toBe(true);
+      }
+    });
   });
 
   it('読み取りだけのトークンでは、create_attachment_upload_url は FORBIDDEN', async () => {

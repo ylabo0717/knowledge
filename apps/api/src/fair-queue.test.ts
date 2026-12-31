@@ -11,7 +11,10 @@ function setup() {
   const app = new Hono();
   app.use(
     '*',
-    shareFairly({ webReaderSecret: 'web' }, (path) => /^\/up\/(.+)$/.exec(path)?.[1] ?? null),
+    shareFairly(
+      { webReaderSecret: 'web' },
+      (path) => /^\/api\/v1\/(?:attachments\/uploads|downloads)\/(.+)$/.exec(path)?.[1] ?? null,
+    ),
   );
   app.all('*', async (c) => {
     const name = c.req.query('n') ?? '';
@@ -216,9 +219,19 @@ describe('1 人の要求が、ほかの人の要求を待たせない', () => {
 
   it('一時 URL へのアップロードは URL ごとに分ける', async () => {
     const s = setup();
-    for (const name of names('u', 4)) await s.send(name, {}, { path: '/up/one' });
-    await s.send('other', {}, { path: '/up/two' });
+    for (const name of names('u', 4))
+      await s.send(name, {}, { path: '/api/v1/attachments/uploads/one' });
+    await s.send('other', {}, { path: '/api/v1/attachments/uploads/two' });
     expect(s.started).toEqual([...names('u', 3), 'other']);
+  });
+
+  it('一時 URL からのダウンロードも URL ごとに分け、ファイルと同じ件数までにする', async () => {
+    const s = setup();
+    for (const name of names('d', 7)) {
+      await s.send(name, {}, { path: '/api/v1/downloads/one' });
+    }
+    await s.send('other', {}, { path: '/api/v1/downloads/two' });
+    expect(s.started).toEqual([...names('d', 6), 'other']);
   });
 
   it('送りながら処理する MCP の応答は、送り終えるまでを 1 つと数える', async () => {

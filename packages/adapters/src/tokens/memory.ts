@@ -26,6 +26,10 @@ const summaryOf = (row: TokenRow): ApiTokenSummary => ({
 export class MemoryApiTokenRepository implements ApiTokenRepository {
   /** アップロード用の秘密の値 → 発行に使ったトークンの ID と期限 */
   private readonly uploads = new Map<string, { tokenId: string; expiresAt: Date }>();
+  private readonly downloads = new Map<
+    string,
+    { tokenId: string; path: string; expiresAt: Date }
+  >();
 
   private readonly rows: MemoryUserRepository['tokens'];
 
@@ -164,10 +168,30 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
     return this.toToken(this.byId(upload.tokenId));
   }
 
-  async deleteExpiredUploadSecrets(now: Date): Promise<number> {
-    const expired = [...this.uploads].filter(([, { expiresAt }]) => expiresAt <= now);
-    for (const [secret] of expired) this.uploads.delete(secret);
-    return expired.length;
+  async createDownloadSecret(tokenId: string, path: string, expiresAt: Date): Promise<string> {
+    const secret = newSecret();
+    this.downloads.set(secret, { tokenId, path, expiresAt });
+    return secret;
+  }
+
+  async findByDownloadSecret(
+    secret: string,
+    now: Date,
+  ): Promise<{ token: ApiToken; path: string } | null> {
+    const download = this.downloads.get(secret);
+    if (download === undefined || download.expiresAt <= now) return null;
+    const token = await this.toToken(this.byId(download.tokenId));
+    return token && { token, path: download.path };
+  }
+
+  async deleteExpiredUrlSecrets(now: Date): Promise<number> {
+    let deleted = 0;
+    for (const secrets of [this.uploads, this.downloads]) {
+      for (const [secret, { expiresAt }] of secrets) {
+        if (expiresAt <= now && secrets.delete(secret)) deleted++;
+      }
+    }
+    return deleted;
   }
 
   private byId(tokenId: string): TokenRow | undefined {

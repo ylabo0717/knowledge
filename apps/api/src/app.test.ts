@@ -291,7 +291,9 @@ describe('API', () => {
       markUsed: untouched,
       createUploadSecret: untouched,
       findByUploadSecret: untouched,
-      deleteExpiredUploadSecrets: untouched,
+      createDownloadSecret: untouched,
+      findByDownloadSecret: untouched,
+      deleteExpiredUrlSecrets: untouched,
     },
     users: {
       signIn: untouched,
@@ -426,7 +428,7 @@ describe('API', () => {
       return { ...doc, operations, namesOf };
     };
 
-    it('契約の操作のうち画面サーバー専用のものを除いたすべてと、手続きでない Markdown と ZIP の操作を載せる', async () => {
+    it('契約の操作のうち画面サーバー専用のものを除いたすべてと、手続きでない Markdown・ZIP・一時 URL の操作を載せる', async () => {
       const routes: string[] = [];
       traverseContractProcedures({ path: [], router: contract }, ({ contract: procedure }) => {
         const { method, path } = procedure['~orpc'].route;
@@ -439,6 +441,7 @@ describe('API', () => {
       expect(namesOf(() => true)).toEqual(
         [
           ...routes.filter((route) => route !== internal),
+          'GET /downloads/{secret}',
           'GET /notes/{id}.md',
           'GET /notes.zip',
           'POST /me/notes.zip',
@@ -486,6 +489,7 @@ describe('API', () => {
       });
       expect(namesOf(({ security }) => security?.length === 0)).toEqual([
         'GET /auth/methods',
+        'GET /downloads/{secret}',
         'GET /health',
         'GET /health/ready',
         'GET /usage-records',
@@ -526,6 +530,7 @@ describe('API', () => {
       expect(securityIs([{ bearerAuth: ['notes:draft'] }])).toEqual([
         'POST /attachments/upload-urls',
       ]);
+      expect(securityIs([{ bearerAuth: ['notes:read'] }])).toEqual(['POST /download-urls']);
     });
 
     it('トークンに要るスコープを、読む操作は notes:read、下書きを書く操作は notes:draft、ほかの書く操作は notes:write と示す', async () => {

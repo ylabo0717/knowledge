@@ -32,6 +32,7 @@ import { booksRouter } from './books.js';
 import { changesRouter } from './changes.js';
 import { commentsRouter } from './comments.js';
 import { API_PREFIX, type AppDeps, os } from './context.js';
+import { createDownloadUrlRouter, DOWNLOAD_URL_PATH, downloadsRoute } from './downloads.js';
 import { draftsRouter, openTasksRouter, ownNotesRouter } from './drafts.js';
 import { shareFairly, UPLOAD_PATH } from './fair-queue.js';
 import { feedRouter } from './feed.js';
@@ -75,11 +76,12 @@ export { API_PREFIX } from './context.js';
 
 const UPLOAD_URL_PREFIX = `${API_PREFIX}${UPLOAD_URL_PATH}/`;
 
-/** 一時 URL のパスに入っている秘密の値。一時 URL でなければ null */
-const uploadUrlSecret = (path: string) =>
-  path.startsWith(UPLOAD_URL_PREFIX)
-    ? path.slice(UPLOAD_URL_PREFIX.length).replace(/\/+$/, '')
-    : null;
+/** 一時 URL（prefix のあとに秘密の値が続く）の秘密の値。一時 URL でなければ null */
+const secretAfter = (prefix: string) => (path: string) =>
+  path.startsWith(prefix) ? path.slice(prefix.length).replace(/\/+$/, '') : null;
+const uploadUrlSecret = secretAfter(UPLOAD_URL_PREFIX);
+const downloadUrlSecret = secretAfter(`${API_PREFIX}${DOWNLOAD_URL_PATH}/`);
+const temporaryUrlSecret = (path: string) => uploadUrlSecret(path) ?? downloadUrlSecret(path);
 
 const logger = getLogger(['api']);
 
@@ -144,6 +146,7 @@ function createRouter(deps: AppDeps) {
     manual: manualRouter(deps),
     siteGuide: siteGuideRouter(deps),
     tags: { ...tagsRouter(deps), ...tagFollowRouter(deps) },
+    createDownloadUrl: createDownloadUrlRouter(deps),
     preview: previewRouter(deps),
     search: searchRouter(deps),
     changes: changesRouter(deps),
@@ -199,8 +202,8 @@ export function createApp(deps: AppDeps) {
   });
 
   // 投稿された HTML の表示。下の共通の CSP（すべて禁じる）では動かないので、先に受けて専用の CSP を付ける
-  const limited = limitTokenRequests(deps, uploadUrlSecret);
-  const fairly = shareFairly(deps, uploadUrlSecret);
+  const limited = limitTokenRequests(deps, temporaryUrlSecret);
+  const fairly = shareFairly(deps, temporaryUrlSecret);
   app.use('/html/*', storableUrl);
   // htmlRoute が答える要求だけに付ける。下の共通の処理まで進む要求にも付けると、1 つの要求を 2 回と数え、2 つ分の順番を取って、互いに待って進まなくなる
   app.get('/html/:id', limited, fairly);
@@ -287,6 +290,8 @@ export function createApp(deps: AppDeps) {
 
   // 公開中の版の Markdown の原文（/notes/{id}.md）。手続きの /notes/{id} に取られないよう先に受ける
   app.route(`${API_PREFIX}/notes`, noteMarkdownRoute(deps));
+  // 一時 URL からのファイル。応答は JSON ではなく、発行したときのパスのファイルになる
+  app.route(`${API_PREFIX}${DOWNLOAD_URL_PATH}`, downloadsRoute(deps));
   // 公開ノートと自分のノートの ZIP の書き出し
   app.route(API_PREFIX, notesZipRoute(deps));
 

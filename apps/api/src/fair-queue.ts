@@ -51,7 +51,7 @@ interface Lane {
  */
 export function shareFairly(
   deps: Pick<AppDeps, 'webReaderSecret'>,
-  uploadUrlSecret: (path: string) => string | null,
+  temporaryUrlSecret: (path: string) => string | null,
 ): MiddlewareHandler {
   const lanes = new Map<string, Lane>();
 
@@ -70,12 +70,12 @@ export function shareFairly(
   }
 
   return async (c, next) => {
-    const uploadUrl = uploadUrlSecret(c.req.path);
+    const temporaryUrl = temporaryUrlSecret(c.req.path);
     const bearer = bearerSecret(c.req.header('authorization'));
     if (bearer !== null && isWebReaderSecret(deps, bearer)) return next();
-    const credential = uploadUrl ?? bearer ?? getCookie(c, SESSION_COOKIE);
+    const credential = temporaryUrl ?? bearer ?? getCookie(c, SESSION_COOKIE);
     if (credential === undefined) return next();
-    const kind = kindOf(c, uploadUrl);
+    const kind = kindOf(c);
     const owner = digest(credential).toString('base64');
     const enterLane = ({ name, running }: typeof REQUESTS) =>
       enter(`${name}:${owner}`, running, c.req.raw.signal);
@@ -126,9 +126,11 @@ async function sendInTurn(
   return tooMany();
 }
 
-function kindOf(c: Context, uploadUrl: string | null) {
-  if (uploadUrl !== null || c.req.path === UPLOAD_PATH) return UPLOADS;
-  if (/^\/(?:files|html)\//.test(c.req.path)) return FILES;
+function kindOf(c: Context) {
+  // 直に送る URL と、一時 URL
+  if (c.req.path === UPLOAD_PATH || c.req.path.startsWith(`${UPLOAD_PATH}/uploads/`))
+    return UPLOADS;
+  if (/^\/(?:files|html|api\/v1\/downloads)\//.test(c.req.path)) return FILES;
   return EXPORT_PATHS.has(c.req.path) ? EXPORTS : REQUESTS;
 }
 
