@@ -506,14 +506,19 @@ async function findWebhook({ api }: Reviewing, id: string) {
   return webhook;
 }
 /**
- * 同じ URL を 2 つ登録できるので、管理画面の一覧と同じ、最後に届いた日時で見分ける。
- * 日時は届くたびに変わるので、basis には入れない
+ * 同じ URL を 2 つ登録できるので、追加した日時と最後に届いた日時で見分ける。
+ * 届いた日時は届くたびに変わるので、basis には入れない
  */
 const webhookTarget = ({
   url,
+  createdAt,
   lastDeliveredAt,
 }: Awaited<ReturnType<typeof findWebhook>>): Review => ({
-  target: [row('webhook', url), row('lastDelivered', lastDeliveredAt)],
+  target: [
+    row('webhook', url),
+    row('webhookAdded', createdAt),
+    row('lastDelivered', lastDeliveredAt),
+  ],
   basis: url,
 });
 const webhookReview = async ({ id }: { id: string }, reviewing: Reviewing) =>

@@ -103,7 +103,8 @@ const TARGET_VALUES: Partial<
   event: (type: FailedDelivery['type'], { deliveries }) => eventTypeText(type, deliveries),
   webhook: urlText,
   server: urlText,
-  lastDelivered: (at: string, { formatDateTime }) => formatDateTime(at),
+  webhookAdded: dateTime,
+  lastDelivered: dateTime,
 };
 
 /**
@@ -117,6 +118,10 @@ function urlText(sent: string): string {
   // メールサーバーは「ホスト:ポート」で、URL ではない
   if (!/^https?:$/.test(protocol)) return value;
   return href === `${value}/` ? value : href;
+}
+
+function dateTime(at: string, { formatDateTime }: RequestWords): string {
+  return formatDateTime(at);
 }
 
 /** 変える人が見ていた設定（base）。いまの値は API が読んで見せるので、出さない */

@@ -403,6 +403,7 @@ const addWebhook = async (s: Setup, { cookie }: Person, { failed = false } = {})
     secret: secret as string,
     target: [
       { field: 'webhook', value: HOOK, detail: null },
+      { field: 'webhookAdded', value: webhook.createdAt, detail: null },
       { field: 'lastDelivered', value: null, detail: null },
     ],
   };
