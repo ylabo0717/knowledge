@@ -1511,12 +1511,16 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         const c = await published(f);
         const marked = { status: 'outdated', successorId: (await published(f)).id } as const;
         await f.repository.setStatus(c.id, f.owner.id, marked, at);
-        const republish = async (number: number, clearOutdated: boolean) => {
+        const republish = async (
+          number: number,
+          clearOutdated: boolean,
+          expected: { successorId: string } | null,
+        ) => {
           await f.repository.update(c.id, () =>
             write(f, { body: `続き ${number}`, history: autosaveBy(f.owner.id, later) }),
           );
           await f.repository.publish(c.id, (_current, outdated) => {
-            expect(outdated?.successorId).toBe(marked.successorId);
+            expect(outdated).toEqual(expected);
             return {
               kind: 'publish',
               publication: publication(f, c.id, { number, clearOutdated }),
@@ -1524,8 +1528,16 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           });
           return f.repository.findById(c.id);
         };
-        expect(await republish(2, false)).toMatchObject(marked);
-        expect(await republish(3, true)).toMatchObject({ status: 'normal', successorId: null });
+        const link = { successorId: marked.successorId };
+        expect(await republish(2, false, link)).toMatchObject(marked);
+        expect(await republish(3, true, link)).toMatchObject({
+          status: 'normal',
+          successorId: null,
+        });
+        expect(await republish(4, true, null)).toMatchObject({
+          status: 'normal',
+          successorId: null,
+        });
       });
 
       /** 公開ノートにする変更。over で書き換える */

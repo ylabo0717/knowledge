@@ -117,13 +117,13 @@ it('公開し直して続けて読んだとき、前の版の遅い応答で戻�
   expect(marks()).toContainEqual(['情報が古い', false]);
 });
 
-it('解除が競合したら案内を読み直し、押し直したときだけ新しい相手を送る', async () => {
-  const linked = (id: string) => ({
-    status: 'outdated',
-    author: { handle: 'sato' },
-    successor: { id, title: id },
-  });
-  notes.get.mockResolvedValueOnce(linked('before')).mockResolvedValue(linked('after'));
+const linked = (id: string) => ({
+  status: 'outdated',
+  author: { handle: 'sato' },
+  successor: { id, title: id },
+});
+const conflict = async () => {
+  notes.get.mockResolvedValueOnce(linked('before'));
   notes.changeStatus
     .mockReset()
     .mockRejectedValueOnce(
@@ -131,10 +131,15 @@ it('解除が競合したら案内を読み直し、押し直したときだけ�
     )
     .mockResolvedValue({ status: 'normal', successor: null });
   await show(1);
-  const press = () =>
-    act(async () =>
-      [...document.querySelectorAll('button')].find((b) => b.textContent === '情報が古い')?.click(),
-    );
+};
+const press = (name = '情報が古い') =>
+  act(async () =>
+    [...document.querySelectorAll('button')].find((b) => b.textContent === name)?.click(),
+  );
+
+it('解除が競合したら案内を読み直し、押し直したときだけ新しい相手を送る', async () => {
+  notes.get.mockResolvedValue(linked('after'));
+  await conflict();
   await press();
   expect(notes.changeStatus).toHaveBeenCalledTimes(1);
   expect(document.querySelector('[role=alert]')?.textContent).toContain('リンク先が変わった');
@@ -146,4 +151,28 @@ it('解除が競合したら案内を読み直し、押し直したときだけ�
     'after',
   ]);
   expect(marks()).toContainEqual(['情報が古い', false]);
+});
+
+it('解除の競合後に読み直せなくても、理由とボタンが残る', async () => {
+  notes.get.mockRejectedValue(lost);
+  await conflict();
+  await press();
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('リンク先が変わった');
+  expect(marks()).toContainEqual(['情報が古い', true]);
+  expect(document.querySelector('a')).toBeNull();
+});
+it('競合後の読み直し中に「まず読んでほしい」が確定しても、断られた案内は出さない', async () => {
+  let resolve = (_: unknown) => {};
+  const promise = new Promise((finish) => {
+    resolve = finish;
+  });
+  notes.get.mockReturnValue(promise);
+  me.pickNotes.mockReset().mockResolvedValue({ pickedNotes: [] });
+  await conflict();
+  await press();
+  await press('まず読んでほしい');
+  expect(marks()).toContainEqual(['まず読んでほしい', false]);
+  expect(document.querySelector('a')).toBeNull();
+  await act(async () => resolve(linked('after')));
+  expect(document.querySelector('a[href="/notes/after"]')?.textContent).toBe('after');
 });
