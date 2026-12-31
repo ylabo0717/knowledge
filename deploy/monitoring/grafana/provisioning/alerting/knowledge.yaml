@@ -103,6 +103,31 @@ groups:
               expression: value
               conditions:
                 - evaluator: { type: gt, params: [5.5] }
+      # ツールの失敗は HTTP では 200 で返るので、上の 500 番台の知らせには入らない
+      - uid: knowledge-mcp-errors
+        title: AI エージェントの操作の失敗が続いている
+        condition: over
+        for: 5m
+        noDataState: OK
+        execErrState: Alerting
+        annotations:
+          summary: MCP のツールの想定外の失敗が 10 分に 5 回を超えた。deploy/README.md の「ログを見る」で、失敗した操作を探す
+        data:
+          - refId: value
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: value
+              instant: true
+              expr: 'sum((increase(mcp_server_operation_duration_seconds_count{error_type="INTERNAL_SERVER_ERROR"}[10m]) and mcp_server_operation_duration_seconds_count{error_type="INTERNAL_SERVER_ERROR"} offset 10m) or (max_over_time(mcp_server_operation_duration_seconds_count{error_type="INTERNAL_SERVER_ERROR"}[10m]) and on() (up{job="knowledge-metrics"} offset 10m == 1)) or increase(mcp_server_operation_duration_seconds_count{error_type="INTERNAL_SERVER_ERROR"}[10m]))'
+          - refId: over
+            datasourceUid: __expr__
+            model:
+              refId: over
+              type: threshold
+              expression: value
+              conditions:
+                - evaluator: { type: gt, params: [5.5] }
       - uid: knowledge-disk
         title: ディスクが足りなくなる
         condition: over
