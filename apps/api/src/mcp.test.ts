@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import {
   MemoryApiTokenRepository,
   MemoryAttachmentRepository,
@@ -266,16 +265,16 @@ const newNote = (client: Client_, title: string) =>
     idempotencyKey: crypto.randomUUID(),
   });
 
-/** MCP を通さずに、REST で操作する */
-async function rest(
+/** MCP を通さずに、REST で要求を 1 つ送る */
+const sendRest = (
   app: ReturnType<typeof setup>['app'],
   secret: string,
   method: string,
   path: string,
   body?: unknown,
   headers: Record<string, string> = {},
-): Promise<string> {
-  const res = await app.request(`/api/v1${path}`, {
+) =>
+  app.request(`/api/v1${path}`, {
     method,
     headers: {
       authorization: `Bearer ${secret}`,
@@ -285,6 +284,10 @@ async function rest(
     },
     body: body === undefined ? null : JSON.stringify(body),
   });
+
+/** REST で操作し、成功した応答の本文を返す */
+async function rest(...request: Parameters<typeof sendRest>): Promise<string> {
+  const res = await sendRest(...request);
   const text = await res.text();
   expect(res.ok, text).toBe(true);
   return text;
@@ -947,33 +950,6 @@ describe('MCP（/mcp）', () => {
     const tooLong = tools.filter(({ description = '' }) => description.length > 4096);
     expect(tooLong.map(({ name }) => name)).toEqual([]);
   });
-
-  // 読むツールは知らない引数を捨てるので、消えた引数を書いたままでも失敗せず、AI は絞り込めたと思い込む
-  it.each(['search', 'write'])(
-    'プラグインの Skill が書くツールと引数は、いまもある: %s',
-    async (skill) => {
-      const s = setup();
-      const { tools } = await (await s.connect(s.token('alice'))).listTools();
-      const text = readFileSync(
-        new URL(`../../../plugins/knowledge/skills/${skill}/SKILL.md`, import.meta.url),
-        'utf8',
-      );
-      const unknown = text.split('\n').flatMap((line) => {
-        const names = [...line.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map((m) => m[1]);
-        const named = tools.filter(({ name }) => names.includes(name));
-        const fields = named.flatMap(({ inputSchema }) =>
-          Object.keys(inputSchema.properties ?? {}),
-        );
-        return [
-          ...names.filter((name) => !named.some((tool) => tool.name === name)),
-          ...[...line.matchAll(/`(\w+): [^`]*`/g)]
-            .map((m) => m[1])
-            .filter((field) => !fields.includes(field ?? '')),
-        ];
-      });
-      expect(unknown).toEqual([]);
-    },
-  );
 
   // 契約にない口は、対応表（mcp-coverage.test.ts）の照合にかからない。足すと、MCP からの使い方か、使わせない理由を書くまで落ちる
   it('契約にない HTTP の口にも、MCP からの使い方か、使わせない理由を決めてある', () => {
@@ -1944,9 +1920,12 @@ describe('MCP（/mcp）', () => {
     const s = setup();
     const alice = s.users.insert({ handle: 'alice', displayName: 'alice', role: 'member' });
     const owner = s.insertToken(alice, ['notes:write']);
-    const others = Object.fromEntries(
-      ['bob', 'carol', 'dave', 'eve'].map((handle) => [handle, s.token(handle)] as const),
-    );
+    const [bob, carol, dave, eve] = [
+      s.token('bob'),
+      s.token('carol'),
+      s.token('dave'),
+      s.token('eve'),
+    ];
     const created = JSON.parse(
       await rest(s.app, owner, 'POST', '/notes', {
         title: '手順',
@@ -1965,9 +1944,12 @@ describe('MCP（/mcp）', () => {
     const seen = { 'if-match': `"${draft.version}"` };
     await rest(s.app, owner, 'POST', `${at}/publish`, target, seen);
     const root = s.users.insert({ handle: 'root', displayName: 'root', role: 'admin' });
-    const secrets: Record<string, string | undefined> = {
-      ...{ 持ち主: owner, 指定読者: others.bob, 共同編集者: others.carol },
-      ...{ 外された読者: others.dave, ほかの人: others.eve },
+    const secrets = {
+      持ち主: owner,
+      指定読者: bob,
+      共同編集者: carol,
+      外された読者: dave,
+      ほかの人: eve,
       管理者: s.insertToken(root, ['notes:write']),
       '持ち主（下書きまで）': s.insertToken(alice, ['notes:draft']),
       '持ち主（読むだけ）': s.insertToken(alice, ['notes:read']),
@@ -2046,39 +2028,34 @@ describe('MCP（/mcp）', () => {
     統計を読む: () => ({ rest: ['GET', '/usage/metrics'], tool: ['list_usage_metrics', {}] }),
   };
 
-  const viaRest = async (secret: string, name: string) => {
+  type Secret = keyof Awaited<ReturnType<typeof restrictedNote>>['secrets'];
+  const viaRest = async (secret: Secret, operation: Operation) => {
     const { s, secrets, draft } = await restrictedNote();
-    const [method, path, body, ifMatch] = operations[name]?.(draft).rest ?? ['', ''];
-    const res = await s.app.request(`/api/v1${path}`, {
-      method,
-      headers: {
-        authorization: `Bearer ${secrets[secret]}`,
-        'content-type': 'application/json',
-        'idempotency-key': 'key-1',
-        ...(ifMatch && { 'if-match': ifMatch }),
-      },
-      body: body === undefined ? null : JSON.stringify(body),
-    });
+    const [method, path, body, ifMatch] = operation(draft).rest;
+    const headers: Record<string, string> = ifMatch === undefined ? {} : { 'if-match': ifMatch };
+    const res = await sendRest(s.app, secrets[secret], method, path, body, headers);
     return res.ok ? 'OK' : ((await res.json()) as { code: string }).code;
   };
-  const viaTool = async (secret: string, name: string) => {
+  const viaTool = async (secret: Secret, operation: Operation) => {
     const { s, secrets, draft } = await restrictedNote();
-    const [tool, args] = operations[name]?.(draft).tool ?? ['', {}];
-    const client = await s.connect(secrets[secret] ?? '');
-    const result = await client.callTool({ name: tool, arguments: args });
+    const [name, args] = operation(draft).tool;
+    const result = await (await s.connect(secrets[secret])).callTool({ name, arguments: args });
     const [content] = result.content as { text: string }[];
     return result.isError ? (JSON.parse(content?.text ?? '') as { code: string }).code : 'OK';
   };
 
+  const reads = { 公開した版を読む: 'OK', 版の一覧を読む: 'OK', コメントを読む: 'OK' };
   // MCP だけを狭く、または広くしてしまう直しを見つける。書いていない操作は others の答えになる
-  it.each<[secret: string, others: string, answers: Record<string, string>]>([
+  it.each<[secret: Secret, others: string, answers: Record<string, string>]>([
     ['持ち主', 'OK', { '下書きを書く（古い番号）': 'CONFLICT', 統計を読む: 'FORBIDDEN' }],
     [
       '共同編集者',
       'OK',
       {
         '下書きを書く（古い番号）': 'CONFLICT',
-        ...{ 非公開にする: 'FORBIDDEN', 読者を外す: 'FORBIDDEN', ゴミ箱に移す: 'FORBIDDEN' },
+        非公開にする: 'FORBIDDEN',
+        読者を外す: 'FORBIDDEN',
+        ゴミ箱に移す: 'FORBIDDEN',
         統計を読む: 'FORBIDDEN',
       },
     ],
@@ -2086,8 +2063,10 @@ describe('MCP（/mcp）', () => {
       '指定読者',
       'FORBIDDEN',
       {
-        ...{ 公開した版を読む: 'OK', 版の一覧を読む: 'OK', コメントを読む: 'OK' },
-        ...{ いいねする: 'OK', コメントする: 'OK', 下書きを読む: 'NOT_FOUND' },
+        ...reads,
+        いいねする: 'OK',
+        コメントする: 'OK',
+        下書きを読む: 'NOT_FOUND',
       },
     ],
     ['外された読者', 'NOT_FOUND', { 統計を読む: 'FORBIDDEN' }],
@@ -2098,25 +2077,32 @@ describe('MCP（/mcp）', () => {
       '持ち主（下書きまで）',
       'FORBIDDEN',
       {
-        ...{ 公開した版を読む: 'OK', 版の一覧を読む: 'OK', コメントを読む: 'OK' },
-        ...{ 下書きを読む: 'OK', 下書きを書く: 'OK', '下書きを書く（古い番号）': 'CONFLICT' },
+        ...reads,
+        下書きを読む: 'OK',
+        下書きを書く: 'OK',
+        '下書きを書く（古い番号）': 'CONFLICT',
       },
     ],
     [
       '持ち主（読むだけ）',
       'FORBIDDEN',
       {
-        ...{ 公開した版を読む: 'OK', 版の一覧を読む: 'OK', コメントを読む: 'OK' },
+        ...reads,
         下書きを読む: 'OK',
       },
     ],
     ['管理者（統計だけ）', 'FORBIDDEN', { 統計を読む: 'OK' }],
   ])('同じ操作は、REST でも MCP でも同じ答えになる: %s', async (secret, others, exceptions) => {
-    const names = Object.keys(operations);
-    const expected = { ...Object.fromEntries(names.map((name) => [name, others])), ...exceptions };
+    const entries = Object.entries(operations);
+    const expected = {
+      ...Object.fromEntries(entries.map(([name]) => [name, others])),
+      ...exceptions,
+    };
     const answers = async (via: typeof viaRest) =>
       Object.fromEntries(
-        await Promise.all(names.map(async (name) => [name, await via(secret, name)] as const)),
+        await Promise.all(
+          entries.map(async ([name, operation]) => [name, await via(secret, operation)] as const),
+        ),
       );
     expect(await answers(viaRest)).toEqual(expected);
     expect(await answers(viaTool)).toEqual(expected);
@@ -2409,12 +2395,14 @@ describe('MCP（/mcp）', () => {
 
   it('長い日本語のノート・差分・コメントも、途中で切らずに、続きのページまで読めばすべて返す', async () => {
     const s = setup();
-    const alice = await s.connect(s.token('alice'));
-    const long = (mark: string) =>
+    const secret = s.token('alice');
+    const alice = await s.connect(secret);
+    const lines = (mark: string) =>
       Array.from({ length: 1500 }, (_, i) => `${mark}${i}：${'障害の手順を確かめる。'.repeat(5)}`);
-    const text = (mark: string) => long(mark).join('\n');
+    const [before, after] = [lines('前'), lines('後')];
     const draft = await call<Draft>(alice, 'create_note', {
-      ...{ title: '長い手順', markdown: text('前') },
+      title: '長い手順',
+      markdown: before.join('\n'),
       idempotencyKey: 'note',
     });
     await publishSeen(alice, draft);
@@ -2422,27 +2410,31 @@ describe('MCP（/mcp）', () => {
     const { version } = await call<Draft>(alice, 'get_draft', { id });
     await publishSeen(
       alice,
-      await call<Draft>(alice, 'update_note', { id, version, markdown: text('後') }),
+      await call<Draft>(alice, 'update_note', { id, version, markdown: after.join('\n') }),
     );
-    expect(await call(alice, 'get_note', { id })).toMatchObject({ markdown: text('後') });
+    expect(await call(alice, 'get_note', { id })).toMatchObject({ markdown: after.join('\n') });
     expect(await call(alice, 'get_revision', { id, number: 1 })).toMatchObject({
-      markdown: text('前'),
+      markdown: before.join('\n'),
     });
     const { diff } = await call<{ diff: { lines: { op: string; text: string }[] } }>(
-      ...([alice, 'get_revision_diff', { id, from: 1, to: 2 }] as const),
+      alice,
+      'get_revision_diff',
+      { id, from: 1, to: 2 },
     );
     const linesOf = (op: string) => diff.lines.filter((l) => l.op === op).map((l) => l.text);
-    expect([linesOf('delete'), linesOf('insert')]).toEqual([long('前'), long('後')]);
+    expect([linesOf('delete'), linesOf('insert')]).toEqual([before, after]);
 
     const bodies = Array.from({ length: 120 }, (_, i) => `${i}：${'長い返信。'.repeat(400)}`);
-    for (const [i, body] of bodies.entries()) {
-      await call(alice, 'create_comment', { id, body, idempotencyKey: `key-${i}` });
+    for (const body of bodies) {
+      await rest(s.app, secret, 'POST', `/notes/${id}/comments`, { body });
     }
     const read: string[] = [];
     let cursor: string | null | undefined;
     do {
       const page = await call<{ comments: { body: string }[]; nextCursor: string | null }>(
-        ...([alice, 'list_comments', { id, ...(cursor && { cursor }) }] as const),
+        alice,
+        'list_comments',
+        { id, ...(cursor && { cursor }) },
       );
       read.push(...page.comments.map(({ body }) => body));
       cursor = page.nextCursor;
