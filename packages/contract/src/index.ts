@@ -3585,6 +3585,7 @@ const downloadPath = z
   .max(ATTACHMENT_FILENAME_MAX_LENGTH * 9 + 100)
   .regex(
     /^\/(?:files\/[^/?#]+\/[^/?#]+(?:\?variant=(?:cover|pdf))?|avatars\/[^/?#]+|api\/v1\/notes\/[^/?#]+\.md(?:\?revision=\d+)?)$/,
+    '添付ファイル（/files/…）・ノートの原文（/api/v1/notes/{id}.md）・アイコン（/avatars/…）のパスを渡してください',
   );
 
 export const contract = {
