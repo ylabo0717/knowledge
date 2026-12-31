@@ -2,12 +2,18 @@ import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { wordsIn } from '../i18n/testing';
 import {
   type ProfileText,
+  type ProfileUpdate,
   profileChanged,
   profileStored,
   profileUpdate,
   unsettledProfile,
 } from './profile-update';
 
+/** 保存されていると確かめたもの。欄の文字とは、前後の空白や区切りが違うことがある */
+const confirmed = {
+  displayName: '確かめた名前',
+  introduction: { affiliation: '確かめた所属', bio: '', interests: ['確かめた興味'] },
+};
 const stored: ProfileText = { displayName: '佐藤', affiliation: '開発部', bio: '', interests: '' };
 
 /** 欄ごとの書き方。none は書き換えない、space は前後に空白を足すだけ、bad は契約に合わない */
@@ -48,12 +54,34 @@ const histories = keys('displayName').flatMap((displayName) =>
   ),
 );
 
+/** 送るはずの内容。書き換えた分と、その分の確かめた内容 */
+function expectedUpdate(edit: Edit, named: boolean, introduced: boolean): ProfileUpdate {
+  return {
+    ...(named && {
+      displayName: edit.displayName === 'new' ? '田中' : '佐藤',
+      baseDisplayName: '確かめた名前',
+    }),
+    ...(introduced && {
+      introduction: {
+        affiliation: edit.affiliation === 'new' ? '総務部' : '開発部',
+        bio: edit.bio === 'new' ? 'DB の係' : '',
+        interests: edit.interests === 'new' ? ['PDF', '菓子'] : [],
+      },
+      baseIntroduction: {
+        affiliation: '確かめた所属',
+        bio: '',
+        interests: ['確かめた興味'],
+      },
+    }),
+  };
+}
+
 type Answer =
   | { changed: boolean; refused: true }
   | {
       changed: boolean;
       refused: false;
-      sent: { displayName?: string; introduction?: unknown };
+      sent: ProfileUpdate;
       saved: boolean;
     };
 
@@ -66,7 +94,7 @@ function save({ edit, reply, before }: (typeof histories)[number]): Answer {
   };
   const base = unsettledProfile(stored, lost[before]);
   const changed = profileChanged(base, draft);
-  const written = profileUpdate(base, draft, {
+  const written = profileUpdate(base, draft, confirmed, {
     displayName: wordsIn('DisplayName'),
     introduction: wordsIn('Introduction'),
     input: wordsIn('InputErrors'),
@@ -100,7 +128,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      'プロフィールは書き換えた分だけを送り、ほかの画面で直したほうを前の内容に戻さない。前の保存ができたか分からない分は、前の内容に戻してももう一度送る。書き換えた欄が契約に合わなければ何も送らない。送った分がすべて返ったときだけ保存済みにする。',
+      'プロフィールは書き換えた分だけを送り、ほかの画面で直したほうを前の内容に戻さない。送る分には、保存されていると確かめた内容を添える。前の保存ができたか分からない分は、前の内容に戻してももう一度送る。書き換えた欄が契約に合わなければ何も送らない。送った分がすべて返ったときだけ保存済みにする。',
     authority: 'CLAUDE.md の書き込みの原則 2（送った内容と応答を比べてから保存済みにする）',
     limits:
       '4 つの欄の書き換え方（変えない・空白だけ・新しい内容・契約に合わない）、応答の食い違い 1 か所、前の保存で分からなくなった分（なし・表示名・自己紹介）のすべての組み合わせ。応答を待つ間の書き足しは edited-while-saving.test.tsx で確かめる。',
@@ -126,15 +154,7 @@ oracleProperty({
       edit.interests !== 'none';
     const changed = introduced || named;
     if (Object.values(edit).includes('bad')) return { changed, refused: true };
-    const sent: { displayName?: string; introduction?: unknown } = {};
-    if (named) sent.displayName = edit.displayName === 'new' ? '田中' : '佐藤';
-    if (introduced) {
-      sent.introduction = {
-        affiliation: edit.affiliation === 'new' ? '総務部' : '開発部',
-        bio: edit.bio === 'new' ? 'DB の係' : '',
-        interests: edit.interests === 'new' ? ['PDF', '菓子'] : [],
-      };
-    }
+    const sent = expectedUpdate(edit, named, introduced);
     // 送っていないほうの食い違いは、ほかの画面で直した分なので、保存できたことに変わりはない
     const saved = reply === 'same' || (reply === 'displayName' ? !sent.displayName : !introduced);
     return { changed, refused: false, sent, saved };
@@ -144,6 +164,19 @@ oracleProperty({
     return differs('保存', '送る分と保存済み', answer, expected) ?? pass;
   },
   calibrations: [
+    {
+      name: '確かめた内容の代わりに、書き換えた内容を添える',
+      history: { enumerated: 'new/none/none/none 応答 same 前の不明 なし' },
+      law: '送る分と保存済み',
+      corrupt: (trace) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: {
+            ...(value as object),
+            sent: { displayName: '田中', baseDisplayName: '田中' },
+          },
+        })),
+    },
     {
       name: '表示名だけを直しても、自己紹介を送る',
       history: { enumerated: 'new/none/none/none 応答 same 前の不明 なし' },
@@ -155,6 +188,7 @@ oracleProperty({
             ...(value as object),
             sent: {
               displayName: '田中',
+              baseDisplayName: '確かめた名前',
               introduction: { affiliation: '開発部', bio: '', interests: [] },
             },
           },

@@ -14,6 +14,7 @@ const comment = (id: string, minute: number, over: Partial<NoteComment> = {}): N
   quote: null,
   createdAt: `2026-12-24T10:0${minute}:00Z`,
   editedAt: null,
+  version: 0,
   likes: { count: 0, liked: false },
   permissions: { edit: true },
   ...over,

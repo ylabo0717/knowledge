@@ -8,13 +8,19 @@ export interface ProfileText extends IntroductionText {
   displayName: string;
 }
 
-/** 保存されている文字。null は、保存できたか分からない欄。どう書いても書き換えた扱いにし、前の内容にも戻せるようにする */
+/** 保存されている文字。null は、保存できたか分からない欄。どう書いても書き換えた扱いにし、前の内容に戻したときも送って照合する */
 export type StoredProfile = { [K in keyof ProfileText]: ProfileText[K] | null };
 
+/** 保存されていると確かめたプロフィール。送るときに添え、ほかの画面で先に変えていれば API が断る */
+export interface ConfirmedProfile {
+  displayName: string;
+  introduction: SentIntroduction;
+}
+
 /** 送るプロフィール（PATCH /me）。自己紹介は 3 つの欄をまとめて書き換える */
-export interface ProfileUpdate {
-  displayName?: string;
-  introduction?: SentIntroduction;
+export interface ProfileUpdate extends Partial<ConfirmedProfile> {
+  baseDisplayName?: string;
+  baseIntroduction?: SentIntroduction;
 }
 
 /** 応答が届かないか食い違ったあとの、保存されている文字。送った分は、保存できたか分からない */
@@ -42,6 +48,7 @@ export const profileChanged = (stored: StoredProfile, draft: ProfileText): boole
 export function profileUpdate(
   stored: StoredProfile,
   draft: ProfileText,
+  confirmed: ConfirmedProfile,
   words: {
     displayName: Words<'DisplayName'>;
     introduction: Words<'Introduction'>;
@@ -58,11 +65,13 @@ export function profileUpdate(
       };
     }
     update.displayName = parsed.data;
+    update.baseDisplayName = confirmed.displayName;
   }
   if (introductionChanged(stored, draft)) {
     const written = introductionFromText(draft, words.introduction, words.input);
     if ('error' in written) return written;
     update.introduction = written.introduction;
+    update.baseIntroduction = confirmed.introduction;
   }
   return { update };
 }
@@ -70,7 +79,7 @@ export function profileUpdate(
 /** 送った内容がすべて、返ってきた自分の情報に入っているか */
 export const profileStored = (
   { displayName, introduction }: ProfileUpdate,
-  me: { displayName: string; introduction: SentIntroduction },
+  me: ConfirmedProfile,
 ): boolean =>
   (displayName === undefined || me.displayName === displayName) &&
   (introduction === undefined || fields(me.introduction) === fields(introduction));

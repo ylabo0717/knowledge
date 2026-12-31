@@ -81,37 +81,14 @@ jobs:
         env:
           PACKAGE: ${{ matrix.package }}
         run: node scripts/oracle-report.mjs "$PACKAGE" "$GITHUB_STEP_SUMMARY" "$GITHUB_EVENT_NAME" < "$RUNNER_TEMP/oracle/results.json"
+      # PR では、下の known が分けて照合する
       - name: 自動保存と編集画面で以前検出した変異を照合する
-        if: matrix.package == 'apps/web'
+        if: github.event_name != 'pull_request' && matrix.package == 'apps/web'
         shell: bash
         run: |
-          report="$RUNNER_TEMP/oracle/results.json"
-          previous=()
-          mode=()
-          sources=lib/autosave.ts
-          name=autosave
-          if [[ "$WEB_ORACLE_SUITE" == other ]]; then
-            mode=(--editor)
-            sources=app/notes/note-editor.tsx,lib/editor-session.ts
-            name=editor
-          fi
-          baseline="scripts/$name-baseline.json"
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            # 変更行の検査では、検査自体や公開先の比較・文言など依存先だけの変更を拾えない。
-            if git diff --quiet HEAD^1 HEAD -- apps/web packages/contract \
-              package.json pnpm-lock.yaml pnpm-workspace.yaml vitest.shared.ts 'tsconfig*.json' \
-              scripts/autosave-baseline.mjs "$baseline" .github/actions/setup .github/workflows/oracle.yml; then
-              exit 0
-            fi
-            pnpm --filter @knowledge/web exec oracle-gaps --package . --config vitest.oracle.config.ts \
-              --source "$sources" --seed 1 --contexts 2 --out "$RUNNER_TEMP/oracle/$name"
-            report="$RUNNER_TEMP/oracle/$name/results.json"
-            if git cat-file -e "HEAD^1:$baseline"; then
-              git show "HEAD^1:$baseline" > "$RUNNER_TEMP/previous.json"
-              previous=("$RUNNER_TEMP/previous.json")
-            fi
-          fi
-          node scripts/autosave-baseline.mjs "${mode[@]}" "$baseline" "${previous[@]}" < "$report" | tee -a "$GITHUB_STEP_SUMMARY"
+          args=(scripts/autosave-baseline.json)
+          if [[ "$WEB_ORACLE_SUITE" == other ]]; then args=(--editor scripts/editor-baseline.json); fi
+          node scripts/autosave-baseline.mjs "${args[@]}" < "$RUNNER_TEMP/oracle/results.json" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: 変異ごとの結果を残す
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -120,8 +97,89 @@ jobs:
           path: |
             ${{ runner.temp }}/oracle/results.json
             ${{ runner.temp }}/oracle/summary.md
-            ${{ runner.temp }}/oracle/autosave/results.json
-            ${{ runner.temp }}/oracle/autosave/summary.md
-            ${{ runner.temp }}/oracle/editor/results.json
-            ${{ runner.temp }}/oracle/editor/summary.md
+          retention-days: 7
+
+  # 分けたジョブを無駄に起動しないよう、以前検出した変異の結果が変わりうるかを先に 1 回だけ調べる
+  changed:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    outputs:
+      found: ${{ steps.changed.outputs.found }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: 結果が変わりうる変更があるか調べる
+        id: changed
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- apps/web packages/contract \
+            package.json pnpm-lock.yaml pnpm-workspace.yaml vitest.shared.ts 'tsconfig*.json' \
+            scripts/autosave-baseline.mjs scripts/autosave-baseline.json scripts/editor-baseline.json \
+            .github/actions/setup .github/workflows/oracle.yml; then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  # 変更行の検査では、検査自体や公開先の比較・文言など依存先だけの変更を拾えない。
+  # 自動保存と編集画面で以前検出した変異は、PR ごとにすべて調べ直す。1 台では 40 分を超えるので分ける。
+  known:
+    needs: changed
+    if: needs.changed.outputs.found == 'true'
+    name: 以前検出した変異 (${{ matrix.suite }} ${{ matrix.shard }})
+    env:
+      WEB_ORACLE_SUITE: ${{ matrix.suite }}
+      SHARD: ${{ matrix.shard }}
+      NODE_OPTIONS: --max-old-space-size=8192
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { suite: other, shard: 1/8 }
+          - { suite: other, shard: 2/8 }
+          - { suite: other, shard: 3/8 }
+          - { suite: other, shard: 4/8 }
+          - { suite: other, shard: 5/8 }
+          - { suite: other, shard: 6/8 }
+          - { suite: other, shard: 7/8 }
+          - { suite: other, shard: 8/8 }
+          - { suite: autosave, shard: 1/2 }
+          - { suite: autosave, shard: 2/2 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
+      - name: 以前検出した変異を照合する
+        shell: bash
+        run: |
+          args=(--shard "$SHARD")
+          baseline=scripts/autosave-baseline.json
+          if [[ "$WEB_ORACLE_SUITE" == other ]]; then
+            args+=(--editor)
+            baseline=scripts/editor-baseline.json
+          fi
+          args+=("$baseline")
+          if git cat-file -e "HEAD^1:$baseline"; then
+            git show "HEAD^1:$baseline" > "$RUNNER_TEMP/previous.json"
+            args+=("$RUNNER_TEMP/previous.json")
+          fi
+          node scripts/autosave-baseline.mjs --select "${args[@]}" > "$RUNNER_TEMP/selected"
+          mapfile -d '' -t selected < "$RUNNER_TEMP/selected"
+          pnpm --filter @knowledge/web exec oracle-gaps --package . --config vitest.oracle.config.ts \
+            "${selected[@]}" --seed 1 --contexts 3 --out "$RUNNER_TEMP/oracle"
+          node scripts/autosave-baseline.mjs "${args[@]}" < "$RUNNER_TEMP/oracle/results.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: 変異ごとの結果を残す
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: oracle-known-${{ strategy.job-index }}
+          path: |
+            ${{ runner.temp }}/oracle/results.json
+            ${{ runner.temp }}/oracle/summary.md
           retention-days: 7

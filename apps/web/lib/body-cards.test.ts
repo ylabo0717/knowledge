@@ -100,6 +100,7 @@ const comment = (id: string, html: string): Comment => ({
   quote: null,
   createdAt: '2026-12-20T00:00:00.000Z',
   editedAt: null,
+  version: 0,
   likes: { count: 0, liked: false },
   permissions: { edit: false },
 });

@@ -1,44 +1,24 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { parseArgs } from 'node:util';
 
-const args = process.argv.slice(2);
-const editor = args[0] === '--editor';
-if (editor) args.shift();
-const [path, previous] = args;
+// PR では、検出基準にある変異だけを何台かに分けて調べる。ほかの変異の結果は合否に使わない。
+// --shard <番号/数> に --select を足すと oracle-gaps に渡す引数を出し、足さなければその結果を照合する。
+const {
+  values: { editor, record, shard, select },
+  positionals: [path, previous],
+} = parseArgs({
+  allowPositionals: true,
+  options: {
+    editor: { type: 'boolean' },
+    record: { type: 'boolean' },
+    shard: { type: 'string' },
+    select: { type: 'boolean' },
+  },
+});
 const label = editor ? '編集画面' : '自動保存';
 const sources = editor
   ? ['app/notes/note-editor.tsx', 'lib/editor-session.ts']
   : ['lib/autosave.ts'];
-const { options, provisional, results } = JSON.parse(readFileSync(0, 'utf8'));
-if (
-  provisional !== false ||
-  !Array.isArray(options?.sources) ||
-  !sources.every((source) => options.sources.includes(source)) ||
-  options.seed !== '1' ||
-  options.diffBase ||
-  options.only ||
-  options.gapsOf ||
-  options.sample ||
-  options.noMutants ||
-  !Array.isArray(results)
-) {
-  throw new Error(`seed 1 で${label}の全変異を検査してください`);
-}
-
-// 行番号や通し番号は無関係な行の挿入でも変わる。式と変異の種類を含む key で追跡する。
-const current = new Map();
-for (const result of results) {
-  const { source } = result;
-  if (!sources.includes(source) || result.probeGuard) continue;
-  const { key, outcome } = result;
-  if (!key?.startsWith(`${source}#`) || current.has(key) || !outcome) {
-    throw new Error(`${label}の変異を一意に識別できません`);
-  }
-  current.set(key, result);
-}
-for (const source of sources) {
-  if (![...current.values()].some((row) => row.source === source))
-    throw new Error(`${source} の変異がありません`);
-}
 
 function validate(list) {
   if (!Array.isArray(list) || !list.length || new Set(list).size !== list.length) {
@@ -56,18 +36,70 @@ function keys(path) {
   return validate(JSON.parse(readFileSync(path, 'utf8')));
 }
 
-if (path === '--record') {
+// 基準から外した変異も調べる。実装に残っていれば、外せないので落とす。
+const baseline = record ? [] : keys(path);
+const before = previous ? keys(previous) : [];
+const wanted = shard && inShard([...new Set([...baseline, ...before])]);
+
+function inShard(list) {
+  const [index, total] = shard.split('/').map(Number);
+  if (!(Number.isInteger(total) && Number.isInteger(index) && index >= 1 && index <= total)) {
+    throw new Error(`分け方が不正です ${shard}`);
+  }
+  // oracle-gaps は、見つけた変異ごとに同じテストを変異なしでも走らせ、同じ組のテストなら結果を使い回す。
+  // 同じ文の変異は届くテストが同じなので、離さずに並べ、続いたまとまりで分ける。
+  const place = (key) => key.replace(/#([^:]*):([^:]*):(.*)$/s, '#$1:$3:$2');
+  const sorted = list.sort((a, b) => (place(a) < place(b) ? -1 : 1));
+  return sorted.slice(
+    Math.floor((sorted.length * (index - 1)) / total),
+    Math.floor((sorted.length * index) / total),
+  );
+}
+
+if (select) {
+  // process.stdout.write は、パイプに書き終える前に exit すると 64 KB で切れる。
+  const args = ['--source', sources.join(), ...wanted.flatMap((key) => ['--only', key])];
+  writeFileSync(1, args.map((arg) => `${arg}\0`).join(''));
+  process.exit();
+}
+
+const { options, provisional, results } = JSON.parse(readFileSync(0, 'utf8'));
+if (
+  provisional !== false ||
+  !Array.isArray(options?.sources) ||
+  !sources.every((source) => options.sources.includes(source)) ||
+  options.seed !== '1' ||
+  options.diffBase ||
+  new Set(options.only).symmetricDifference(new Set(wanted)).size > 0 ||
+  options.gapsOf ||
+  options.sample ||
+  options.noMutants ||
+  !Array.isArray(results)
+) {
+  throw new Error(`seed 1 で${label}の${wanted ? '担当する' : '全'}変異を検査してください`);
+}
+
+// 行番号や通し番号は無関係な行の挿入でも変わる。式と変異の種類を含む key で追跡する。
+const current = new Map();
+for (const result of results) {
+  const { source } = result;
+  if (!sources.includes(source) || result.probeGuard) continue;
+  const { key, outcome } = result;
+  if (!key?.startsWith(`${source}#`) || current.has(key) || !outcome) {
+    throw new Error(`${label}の変異を一意に識別できません`);
+  }
+  current.set(key, result);
+}
+if (record) {
   const detected = [...current.keys()].filter((key) => current.get(key).outcome === 'killed');
   validate(detected);
   console.log(JSON.stringify(detected.sort(), null, 2));
 } else {
-  const expected = new Set(keys(path));
+  const expected = new Set(wanted ? baseline.filter((key) => wanted.includes(key)) : baseline);
   // 基準を更新する PR でも、実装に残る変異を基準から外して通せないようにする。
-  if (previous) {
-    for (const key of keys(previous)) {
-      if (current.has(key) && !expected.has(key)) {
-        throw new Error(`実装に残る変異を検出基準から削除しています ${JSON.stringify(key)}`);
-      }
+  for (const key of before) {
+    if (current.has(key) && !expected.has(key)) {
+      throw new Error(`実装に残る変異を検出基準から削除しています ${JSON.stringify(key)}`);
     }
   }
   let missing = 0;

@@ -70,3 +70,38 @@ vi.mock('next/navigation', async (original) => ({
   useRouter: () => ({ refresh() {} }),
   usePathname: () => '/admin/usage',
 }));
+
+it.each([
+  [null, false],
+  ['2026-12-01', false],
+  ['2026-11-02', false],
+  ['2026-11-01', true],
+  ['2026-10-31', true],
+] as const)(
+  '記録開始が%sなら、前の28日がそろうときだけ比較用の集計を読む',
+  async (recordedSince, compare) => {
+    const series = usage.series;
+    const content = usage.content;
+    const periods: (string | undefined)[] = [];
+    const history = vi.spyOn(usage, 'series').mockImplementation(async (query) => ({
+      ...(await series(query)),
+      recordedSince,
+    }));
+    const counts = vi
+      .spyOn(usage, 'content')
+      .mockImplementation(async (query?: { to?: string }) => {
+        periods.push(query?.to);
+        const now = await content();
+        return query?.to ? { ...now, from: '2026-11-01', to: query.to, likes: 2 } : now;
+      });
+    try {
+      const html = await htmlOf(<Notes searchParams={Promise.resolve({})} />);
+      expect(periods).toEqual(compare ? [undefined, '2026-11-28'] : [undefined]);
+      expect(html).toContain('公開中の 8件');
+      expect(html.includes('前の 28 日より +3件')).toBe(compare);
+    } finally {
+      counts.mockRestore();
+      history.mockRestore();
+    }
+  },
+);

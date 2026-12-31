@@ -135,7 +135,7 @@ export function describeAttachmentRepository(
           html: '',
           mentionedUserIds: [],
           at,
-          baseEditedAt: null,
+          baseVersion: 0,
         }),
       ).toMatchObject({ kind: 'edited' });
 
