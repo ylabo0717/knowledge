@@ -228,7 +228,10 @@ async function checkHistory(history: Action[]) {
         break;
       }
       case 'ゴミ箱':
-        expect((await trashNote(deps, owner, id)).kind).toBe(live ? 'trashed' : 'not_found');
+        expect(
+          (await trashNote(deps, owner, id, { version: m.version, publishedRevision: m.published }))
+            .kind,
+        ).toBe(live ? 'trashed' : 'not_found');
         if (live) {
           m.generation++;
           m.state = 'ゴミ箱';

@@ -1,4 +1,4 @@
-import { call } from './awkward-data.ts';
+import { call, trashDraft } from './awkward-data.ts';
 import { expect, test } from './people.ts';
 
 test('改題した今日のメモを復元し、先に別の本体ができていたら通常のノートとして戻せる', async ({
@@ -16,7 +16,7 @@ test('改題した今日のメモを復元し、先に別の本体ができて�
   const check = writer.getByRole('checkbox', { name: '2026-12-22 の「今日のメモ」に戻す' });
   const current = async () => call(writer, 'GET', '/me/notes?dailyDate=2026-12-22');
   for (const busy of [false, true]) {
-    await call(writer, 'DELETE', `/notes/${id}`);
+    await trashDraft(writer, id);
     await writer.goto('/trash');
     await expect(check).not.toBeChecked();
     await check.check();
