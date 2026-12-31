@@ -34,6 +34,7 @@ import type { TokenScope, UserRole } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createApp } from './app.js';
+import confirmationTests from './confirmation-tests.json' with { type: 'json' };
 import { type Endpoint, endpointsOf, type Operation, png } from './testing.js';
 
 /**
@@ -711,6 +712,15 @@ describe('書き込み前の確認条件', () => {
     ],
   };
   const writes = endpoints.filter(({ method }) => method !== 'GET');
+  it('確認を伴う操作には、確認後の変更を検査するAPIテストがある', () => {
+    const checked = [
+      ...operations.確認した版や比較元を必ず送る操作,
+      ...operations.確認済みの状態や一覧を条件にできる操作,
+      ...operations.確認後の変更が失われないか別途検査する操作,
+    ];
+    expect(Object.keys(confirmationTests).toSorted()).toEqual(checked.toSorted());
+  });
+
   it('確認条件を判断していない操作や二重に分類した操作を残さない', () => {
     expect(Object.values(operations).flat().toSorted()).toEqual(
       writes.map(({ name }) => name).toSorted(),
