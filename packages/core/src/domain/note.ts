@@ -339,6 +339,12 @@ export const PROVISIONAL_TITLE_MAX_LENGTH = 30;
  */
 export const PROVISIONAL_TITLE_SCAN_LENGTH = 8000;
 
+/**
+ * 一覧で仮見出しと書き出しを作るために読む、本文の先頭の長さ。取り出す範囲の終わりから始まる秘密情報も、
+ * 後ろまで読んで見つけられるよう、取り出す範囲の 2 倍にする。これより長い秘密の鍵は、withRecoveryPreviews が始まりの行で見分ける
+ */
+export const BODY_START_LENGTH = PROVISIONAL_TITLE_SCAN_LENGTH * 2;
+
 /** 1 行で囲むものとして見る引用とリストの段の上限。ふだんの文書の入れ子はこれで足りる。深い記号は行の文字として読む */
 export const PROVISIONAL_TITLE_MAX_NESTING = 10;
 
@@ -630,10 +636,13 @@ function expandTabs(line: string): string {
   return expanded;
 }
 
-/** 文字数（コードポイントの数）で max までに切り、切ったら「…」を付ける */
+/**
+ * 文字数（コードポイントの数）で max までに切り、切ったら「…」を付ける。
+ * 切らないときも新しい文字列にする。text は本文から切り出したもので、そのまま返すと、受け取った側が持つ間、本文がメモリーに残る（V8）
+ */
 function cutTo(text: string, max: number): string {
   const chars = [...text];
-  return chars.length > max ? `${chars.slice(0, max).join('')}…` : text;
+  return chars.length > max ? `${chars.slice(0, max).join('')}…` : chars.join('');
 }
 
 /** 本文の先頭の範囲の、コードと HTML のブロックの外にあって文字か数字を含む行を、記法の記号を除き空白をつめて、上から順に返す */
@@ -688,13 +697,10 @@ export interface NoteTrash {
   purgeAfter: Date;
 }
 
-/** ゴミ箱の一覧に並べるノート。本人にだけ見せるので、題と本文は下書きのもの */
+/** ゴミ箱の一覧に並べるノート。本人にだけ見せるので、題は下書きのもの。件数に上限がないので、本文は持たない */
 export interface TrashedNote
   extends NoteTrash,
-    Pick<
-      NoteDraft,
-      'id' | 'title' | 'body' | 'visibility' | 'readers' | 'coEditors' | 'publishedRevision'
-    > {
+    Pick<NoteDraft, 'id' | 'title' | 'visibility' | 'readers' | 'coEditors' | 'publishedRevision'> {
   trashGeneration: number;
   dailyDate?: string;
 }
