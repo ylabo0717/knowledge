@@ -15,7 +15,7 @@ import {
   loginSettings,
 } from './login-settings.js';
 import { type MailSettingsDeps, usesMail } from './mail-settings.js';
-import { openSecret } from './sealed-secret.js';
+import { openSecret, type SecretNeed } from './sealed-secret.js';
 
 type StoredSsoSettings = SettingGroups['sso'];
 
@@ -77,6 +77,15 @@ function secretFor(
   if (written !== undefined) return written;
   if (stored === null || !sameClient(next, stored)) return null;
   return storedSecret(stored, deps) || null;
+}
+
+/** saved（いまの設定）から next に変えるか next を試すのに、クライアントシークレットを打つ必要があるか。決まりは secretFor と同じ */
+export function ssoSecretNeed(
+  saved: SsoSettings & Pick<SsoSettingsView, 'hasSecret' | 'managedByEnv'>,
+  next: SsoSettings,
+): SecretNeed {
+  if (saved.managedByEnv || next.issuer === '') return 'none';
+  return saved.hasSecret && sameClient(next, saved) ? 'optional' : 'required';
 }
 
 /**

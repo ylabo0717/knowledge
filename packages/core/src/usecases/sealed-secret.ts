@@ -14,3 +14,6 @@ export function openSecretOrThrow(cipher: SecretCipher, sealed: string | null, n
   }
   return secret;
 }
+
+/** 設定を使うのに、秘密の値を打つ必要があるか。none: 要らない、optional: 打たなければ保存したものを使う、required: 打たないと断られる */
+export type SecretNeed = 'none' | 'optional' | 'required';

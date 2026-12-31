@@ -2465,6 +2465,46 @@
           "transferNotes": "Transfer a user's notes and books",
           "transferPreview": "Share the notes and books that can be transferred",
           "update": "Change a user's role"
+        },
+        "announcement": {
+          "get": "Share the announcement settings",
+          "update": "Change the announcement"
+        },
+        "loginSettings": {
+          "get": "Share the login settings",
+          "update": "Change the login settings"
+        },
+        "mailSettings": {
+          "get": "Share the email settings",
+          "test": "Send a test email",
+          "update": "Change the email settings"
+        },
+        "mailTemplates": {
+          "list": "Share the email templates",
+          "preview": "Share an email template preview",
+          "update": "Change an email template"
+        },
+        "semanticSearchSettings": {
+          "check": "Check the semantic search connection",
+          "get": "Share the semantic search settings",
+          "update": "Change the semantic search settings"
+        },
+        "settings": {
+          "get": "Share the global settings",
+          "update": "Change the global settings"
+        },
+        "siteGuide": {
+          "get": "Share the “About this site” guide",
+          "update": "Change the “About this site” guide"
+        },
+        "ssoSettings": {
+          "check": "Check the SSO connection",
+          "get": "Share the SSO settings",
+          "update": "Change the SSO settings"
+        },
+        "usageRecords": {
+          "get": "Share the usage record settings",
+          "update": "Change the usage record settings"
         }
       }
     },
@@ -2506,6 +2546,46 @@
           "transferNotes": "The new owner can edit the notes, change who can view them, and see drafts and revision history. No one is notified. You can't undo this all at once. This change is recorded in the audit log.",
           "transferPreview": "Shares note numbers and titles, and book titles, with the requester. Titles of notes with limited access aren't shared.",
           "update": "Admins can view other people's private notes and notes shown only to specific people, and change other people's roles. This change is recorded in the audit log."
+        },
+        "announcement": {
+          "get": "Shares the announcement text and end time with the requester.",
+          "update": "Changes the announcement shown to everyone. The change is recorded in the audit log."
+        },
+        "loginSettings": {
+          "get": "Shares the email domains that can log in, and whether an admin must approve new people, with the requester.",
+          "update": "Changes who can log in. If you leave the domains empty, email codes stop working when SSO is on; when it's off, only people in the ADMIN_EMAILS environment variable can log in. The change is recorded in the audit log."
+        },
+        "mailSettings": {
+          "get": "Shares the SMTP server, username, sender, and related settings with the requester. The password isn't shared.",
+          "test": "Connects to the SMTP server and sends a test email to you. The settings aren't changed. The password you enter isn't shared with the requester.",
+          "update": "If the SMTP server is empty, email login codes and notification emails stop. The password you enter isn't shared with the requester. The change is recorded in the audit log."
+        },
+        "mailTemplates": {
+          "list": "Shares the subject and body of every email with the requester.",
+          "preview": "Shares the subject and body, filled in with sample content, with the requester. The saved template isn't changed.",
+          "update": "Changes the text of emails sent from now on. The change is recorded in the audit log."
+        },
+        "semanticSearchSettings": {
+          "check": "Checks the connection to the inference server. The settings aren't changed.",
+          "get": "Shares the inference server URL, model name, minimum similarity, and related settings with the requester.",
+          "update": "Note text and search words are sent to this inference server. If the model or revision changes, the index for all notes and attachments is rebuilt. The change is recorded in the audit log."
+        },
+        "settings": {
+          "get": "Shares the default editor view, search synonyms, attachment limits, and related settings with the requester.",
+          "update": "The change applies to everyone and is recorded in the audit log."
+        },
+        "siteGuide": {
+          "get": "Shares the Japanese and English text of the guide with the requester.",
+          "update": "Changes the guide shown to everyone. The change is recorded in the audit log."
+        },
+        "ssoSettings": {
+          "check": "Checks the connection to the identity provider. The settings aren't changed. The client secret you enter isn't shared with the requester.",
+          "get": "Shares the identity provider URL, client ID, and related settings with the requester. The client secret isn't shared.",
+          "update": "Changes the identity provider used for SSO. If people can change their own email address at the provider, don't accept addresses it doesn't report on. Someone could log in as another person by using that person's address. The client secret you enter isn't shared with the requester. The change is recorded in the audit log."
+        },
+        "usageRecords": {
+          "get": "Shares whether search words are recorded, and how long records are kept, with the requester.",
+          "update": "Records you choose not to keep are deleted within about an hour and can't be restored. The change is recorded in the audit log."
         }
       }
     },
@@ -2553,6 +2633,46 @@
           "transferNotes": "Transfer",
           "transferPreview": "Share list",
           "update": "Change"
+        },
+        "announcement": {
+          "get": "Share settings",
+          "update": "Change"
+        },
+        "loginSettings": {
+          "get": "Share settings",
+          "update": "Change"
+        },
+        "mailSettings": {
+          "get": "Share settings",
+          "test": "Send",
+          "update": "Change"
+        },
+        "mailTemplates": {
+          "list": "Share list",
+          "preview": "Share preview",
+          "update": "Change"
+        },
+        "semanticSearchSettings": {
+          "check": "Check",
+          "get": "Share settings",
+          "update": "Change"
+        },
+        "settings": {
+          "get": "Share settings",
+          "update": "Change"
+        },
+        "siteGuide": {
+          "get": "Share guide",
+          "update": "Change"
+        },
+        "ssoSettings": {
+          "check": "Check",
+          "get": "Share settings",
+          "update": "Change"
+        },
+        "usageRecords": {
+          "get": "Share settings",
+          "update": "Change"
         }
       }
     },
@@ -2575,7 +2695,9 @@
       "newReaders": "Specific people after the change",
       "clearOutdated": "Remove the “outdated” notice",
       "search": "Search",
-      "limit": "Limit"
+      "limit": "Limit",
+      "announcementEnd": "End date and time",
+      "mailKind": "Email type"
     },
     "target": {
       "id": "Target ID",
@@ -2596,7 +2718,9 @@
       "transferredNote": "Notes to transfer",
       "transferredBook": "Books to transfer",
       "noteOwner": "Owner",
-      "userState": "Account status"
+      "userState": "Account status",
+      "mailTo": "To",
+      "server": "Server"
     },
     "current": "Currently {value}",
     "none": "None",
@@ -2629,7 +2753,14 @@
       "active": "Active",
       "disabled": "Disabled",
       "pending": "Awaiting approval"
-    }
+    },
+    "unchanged": "No change",
+    "secretInput": {
+      "password": "Password",
+      "clientSecret": "Client secret",
+      "saved": "Leave it empty to use the saved one."
+    },
+    "checkFailed": "We found a problem. The details were shared with the requester."
   },
   "RevokeToken": {
     "failed": "Couldn't revoke the token. Try again.",

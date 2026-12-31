@@ -21,7 +21,7 @@ import type {
 } from '../ports/index.js';
 import { isAdmin } from './admin.js';
 import { type SsoSettingsDeps, usesSso } from './current-sso.js';
-import { openSecret, openSecretOrThrow } from './sealed-secret.js';
+import { openSecret, openSecretOrThrow, type SecretNeed } from './sealed-secret.js';
 
 /** メールの設定を読み、メールを渡すのに要るもの */
 export interface MailSettingsDeps {
@@ -134,6 +134,15 @@ function passwordFor(
   if (written !== undefined) return written;
   if (stored === null || !sameServer(next, stored)) return null;
   return storedPassword(stored, deps) || null;
+}
+
+/** saved（いまの設定）から next に変えるか next を試すのに、パスワードを打つ必要があるか。決まりは passwordFor と同じ */
+export function mailPasswordNeed(
+  saved: MailSettings & Pick<MailSettingsView, 'hasPassword' | 'managedByEnv'>,
+  next: MailSettings,
+): SecretNeed {
+  if (saved.managedByEnv || next.host === '' || next.username === '') return 'none';
+  return saved.hasPassword && sameServer(next, saved) ? 'optional' : 'required';
 }
 
 /**

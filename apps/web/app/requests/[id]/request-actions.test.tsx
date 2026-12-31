@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { ORPCError } from '@orpc/client';
-import { act } from 'react';
+import { act, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
@@ -40,11 +40,12 @@ const render = (
   seen: string | null = 's-1',
   problem = request.error,
   target = '対象: 見せたもの',
+  secretInput: ComponentProps<typeof RequestActions>['secretInput'] = null,
 ) =>
   act(async () =>
     root.render(
       <WithMessages>
-        <RequestActions request={request} seen={seen} problem={problem}>
+        <RequestActions request={request} seen={seen} problem={problem} secretInput={secretInput}>
           <p>{target}</p>
         </RequestActions>
       </WithMessages>,
@@ -136,6 +137,51 @@ it.each(['succeeded', 'unknown'] as const)(
     expect(status()).not.toContain('発行し直して');
   },
 );
+
+it('依頼に入れられないパスワードを画面で入力して送り、断られても入力を残す', async () => {
+  const request = { ...pending, operation: 'admin.mailSettings.test' as const };
+  const secretInput = { name: 'password' as const, required: true };
+  await render(request, 's-1', null, '宛先', secretInput);
+  const field = () => container.querySelector<HTMLInputElement>('input[type=password]');
+  expect(container.querySelector('label')?.textContent).toBe('パスワード');
+  expect(container.textContent).not.toContain('保存済みのもの');
+  operationRequests.approve.mockRejectedValueOnce(
+    new ORPCError('MAIL_PASSWORD_REQUIRED', { defined: true }),
+  );
+  await press('送信する');
+  expect(operationRequests.approve).toHaveBeenLastCalledWith({ id: 'r-1', seen: 's-1' });
+  expect(alert()).toContain('パスワードを入力してください');
+  await act(async () => {
+    const input = field() as HTMLInputElement;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
+      input,
+      'himitsu',
+    );
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  operationRequests.approve.mockRejectedValueOnce(new Error('届かない'));
+  await press('送信する');
+  expect(field()?.value).toBe('himitsu');
+  const failure = { reason: 'auth', response: null };
+  operationRequests.approve.mockResolvedValue({
+    request: { ...request, state: 'succeeded', result: { to: 'a@example.com', failure } },
+    secret: null,
+  });
+  await press('送信する');
+  expect(operationRequests.approve).toHaveBeenLastCalledWith({
+    id: 'r-1',
+    seen: 's-1',
+    secretInput: 'himitsu',
+  });
+  expect(status()).toContain('問題が見つかりました');
+  expect(field()).toBeNull();
+});
+
+it('保存済みのパスワードを使えるなら、省けることを伝える', async () => {
+  const request = { ...pending, operation: 'admin.mailSettings.update' as const };
+  await render(request, 's-1', null, '', { name: 'password', required: false });
+  expect(container.textContent).toContain('空欄なら、保存済みのものを使います。');
+});
 
 it('キャンセルすると、実行されないことを伝える', async () => {
   operationRequests.cancel.mockResolvedValue({ ...pending, state: 'cancelled' });

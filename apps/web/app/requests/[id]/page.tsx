@@ -5,8 +5,9 @@ import { ClientMessages } from '../../../i18n/client-messages';
 import { forPage, serverApi } from '../../../lib/api-server';
 import { hasSecretWarning } from '../../../lib/autosave';
 import { getNoteWords } from '../../../lib/get-note-words';
-import { type RequestRow, requestRows } from '../../../lib/operation-request';
+import { type RequestRow, type RequestWords, requestRows } from '../../../lib/operation-request';
 import { headingTitle } from '../../../lib/page-title';
+import { LineDiff } from '../../notes/[id]/revisions/[number]/line-diff';
 import { SecretWarning } from '../../notes/secret-warning';
 import { PageHeader } from '../../page-header';
 import { SkeletonWhenSlow } from '../../skeleton-when-slow';
@@ -40,31 +41,17 @@ async function Request({ params }: Props) {
   const review =
     request.state === 'pending'
       ? await forPage(path, api.operationRequests.review({ id }))
-      : { target: [], current: null, secrets: null, seen: null, error: null };
-  const [t, permission, editorMode, mails, visibility, role, users, audit, noteWords] =
-    await Promise.all([
-      getTranslations('OperationRequest'),
-      getTranslations('TokenPermission'),
-      getTranslations('EditorMode'),
-      getTranslations('MailSettings'),
-      getTranslations('Visibility'),
-      getTranslations('UserRole'),
-      getTranslations('Admin'),
-      getTranslations('AuditLogs'),
-      getNoteWords(),
-    ]);
-  const words = {
-    t,
-    permission,
-    editorMode,
-    mails,
-    visibility,
-    role,
-    users,
-    audit,
-    formatDateTime: noteWords.formatDateTime,
-    displayTitle: noteWords.displayTitle,
-  };
+      : {
+          target: [],
+          current: null,
+          diffs: null,
+          secrets: null,
+          secretInput: null,
+          seen: null,
+          error: null,
+        };
+  const words = await getRequestWords();
+  const { t } = words;
   const rows = requestRows(request.operation, review, request.input, words);
   return (
     <>
@@ -72,7 +59,13 @@ async function Request({ params }: Props) {
       <section aria-labelledby="request-operation">
         <h2 id="request-operation">{t(`name.${request.operation}`)}</h2>
         <ClientMessages names={['OperationRequest', 'CopyButton']}>
-          <RequestActions key={id} request={request} seen={review.seen} problem={review.error}>
+          <RequestActions
+            key={id}
+            request={request}
+            seen={review.seen}
+            problem={review.error}
+            secretInput={review.secretInput}
+          >
             {rows.length > 0 && <Rows rows={rows} />}
             {review.secrets && hasSecretWarning(review.secrets) && (
               <div className={`mb-4 ${alert}`}>
@@ -86,11 +79,51 @@ async function Request({ params }: Props) {
   );
 }
 
+async function getRequestWords(): Promise<RequestWords> {
+  const [t, permission, editorMode, mails, visibility, role, users, audit, noteWords] =
+    await Promise.all([
+      getTranslations('OperationRequest'),
+      getTranslations('TokenPermission'),
+      getTranslations('EditorMode'),
+      getTranslations('MailSettings'),
+      getTranslations('Visibility'),
+      getTranslations('UserRole'),
+      getTranslations('Admin'),
+      getTranslations('AuditLogs'),
+      getNoteWords(),
+    ]);
+  const [general, guide, announcement, login, sso, mail, templates, semantic, records] =
+    await Promise.all([
+      getTranslations('GlobalSettingsForm'),
+      getTranslations('SiteGuideForm'),
+      getTranslations('AnnouncementForm'),
+      getTranslations('LoginSettingsForm'),
+      getTranslations('SsoSettingsForm'),
+      getTranslations('MailSettingsForm'),
+      getTranslations('MailTemplates'),
+      getTranslations('SemanticSearchSettingsForm'),
+      getTranslations('UsageRecordsForm'),
+    ]);
+  return {
+    t,
+    permission,
+    editorMode,
+    mails,
+    visibility,
+    role,
+    users,
+    audit,
+    settings: { general, guide, announcement, login, sso, mail, templates, semantic, records },
+    formatDateTime: noteWords.formatDateTime,
+    displayTitle: noteWords.displayTitle,
+  };
+}
+
 /** 依頼の対象と内容。同じ名前の項目が続くとき（いくつものノート）は、名前を 1 回だけ出して下に並べる */
 function Rows({ rows }: { rows: RequestRow[] }) {
   return (
     <dl className="my-4 grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-[13rem_minmax(0,1fr)]">
-      {rows.map(({ label, value, detail, image, href }, i) => (
+      {rows.map(({ label, value, detail, image, href, lines }, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: 並べ替えも入力もしない。題の同じノートが並んでも区別する
         <Fragment key={i}>
           {label !== rows[i - 1]?.label && <dt className="mt-2 font-bold sm:mt-0">{label}</dt>}
@@ -99,7 +132,9 @@ function Rows({ rows }: { rows: RequestRow[] }) {
               // biome-ignore lint/performance/noImgElement: 添付ファイルは読む人の権限で配るので、最適化の経路に載せない
               <img src={image} alt="" className="mb-1 block size-12 rounded-full object-cover" />
             )}
-            {href ? (
+            {lines ? (
+              <LineDiff lines={lines} />
+            ) : href ? (
               <a href={href} target="_blank" rel="noopener" className={textLink}>
                 {value}
               </a>

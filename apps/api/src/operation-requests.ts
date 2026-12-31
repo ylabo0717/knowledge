@@ -1,20 +1,33 @@
 import {
   AVATAR_MAX_BYTES,
+  announcementSettings,
   contract,
+  loginSettings,
+  mailSettings,
+  mailSettingsInput,
+  mailTextsInput,
   OPERATION_REQUEST_INPUT_MAX_KIB,
   type OperationAuth,
   type operationRequest,
+  type operationRequestReview,
   type operationRequestTarget,
   ownExportInput,
   ownNotesZip,
   ownRequestInputs,
   requestableOperation,
+  semanticSearchSettings,
+  siteGuideInput,
+  siteSettings,
+  ssoSettings,
+  ssoSettingsInput,
+  usageRecordSettings,
 } from '@knowledge/contract';
 import {
   approveOperationRequest,
   type CurrentOperationRequest,
   cancelOperationRequest,
   createOperationRequest,
+  type DiffLine,
   findOperationRequest,
   findOwnSelection,
   getDraft,
@@ -24,18 +37,22 @@ import {
   isAdmin,
   isClean,
   isImageType,
+  lineDiff,
+  mailPasswordNeed,
   type NextAudience,
   type NoteDraft,
   type OperationOutcome,
   type OperationRequest,
   peekNoteAsAdmin,
   readAttachment,
+  type SecretNeed,
   type SecretsToConfirm,
   type SessionViewer,
   secretsToPublish,
   secretsToWiden,
   selectedBooks,
   selectedNotes,
+  ssoSecretNeed,
   type Viewer,
 } from '@knowledge/core';
 import { getLogger } from '@knowledge/logger';
@@ -57,6 +74,7 @@ const logger = getLogger(['api']);
 type Client = RouterClient<Router<typeof contract, RequestContext>>;
 type Operation = z.infer<typeof requestableOperation>;
 type Target = z.infer<typeof operationRequestTarget>;
+type SecretInput = NonNullable<z.infer<typeof operationRequestReview>['secretInput']>;
 
 /** 本人に見せる対象のいまの中身 */
 interface Review {
@@ -65,8 +83,12 @@ interface Review {
   current?: Record<string, unknown>;
   /** 本人が確かめた事実。変わっていたら実行せず、確かめ直してもらう。書き出しのように、読むたびに出ないことがあるものは入れない */
   basis: unknown;
+  /** 長い文章の、いまの値からの行ごとの差分。全文を並べても、どこが変わるかを確かめられない */
+  diffs?: Record<string, DiffLine[]>;
   /** ほかの人に見せる操作の、見せる内容の秘密情報の検査の結果 */
   secrets?: SecretsToConfirm;
+  /** 本人に画面で入力してもらう秘密の値（SECRET_INPUTS） */
+  secretInput?: SecretInput | null;
   /** 確かめたものだけを対象にする入力。依頼の入力が、実行するまでに増えたものまで対象にするときに決める */
   confirmed?: unknown;
 }
@@ -111,14 +133,42 @@ const DIFFERENCES: {
   'notes.publish': { note: PUBLISH_NOTE },
 };
 
+/**
+ * 秘密の値の入力の場所。依頼に入れると、AI のモデルと、預かった依頼に残る。
+ * 依頼では受け付けず、本人が実行する画面で入力してもらう
+ */
+const SECRET_INPUTS: { [O in Operation]?: readonly string[] } = {
+  'admin.mailSettings.test': ['settings', 'password'],
+  'admin.mailSettings.update': ['password'],
+  'admin.ssoSettings.check': ['settings', 'clientSecret'],
+  'admin.ssoSettings.update': ['clientSecret'],
+};
+const SECRET_NOTE = (name: string) =>
+  `${name} は依頼に入れられない。必要なら、本人が実行する画面で入力する。`;
+
+/** args の path に値を入れる。path の途中がなければ、使わない値なので何もしない */
+function withSecret(args: unknown, path: readonly string[], value: string) {
+  const copy = structuredClone(args);
+  const name = path.at(-1) as string;
+  const parent = path
+    .slice(0, -1)
+    .reduce((node, key) => (node as Record<string, unknown> | undefined)?.[key], copy);
+  if (parent) (parent as Record<string, unknown>)[name] = value;
+  return copy;
+}
+
 /** 契約のうち、依頼できる操作の手続き */
 const procedureOf = (operation: Operation) => {
   const { meta, route, inputSchema } = (at(documented, operation) as AnyProcedure)['~orpc'];
   const differs = DIFFERENCES[operation];
   const own: Partial<Record<Operation, z.ZodType>> = ownRequestInputs;
+  const secret = SECRET_INPUTS[operation]?.join('.');
   return {
     route,
-    description: [differs?.note, route.description].filter((text) => text).join('\n\n') || null,
+    description:
+      [differs?.note, secret && SECRET_NOTE(secret), route.description]
+        .filter((text) => text)
+        .join('\n\n') || null,
     inputSchema: own[operation] ?? inputSchema ?? z.object({}),
     writes: differs?.writes ?? route.method !== 'GET',
     recentLogin: 'recentLogin' in meta.auth,
@@ -126,8 +176,23 @@ const procedureOf = (operation: Operation) => {
   };
 };
 
-const inputJsonSchema = (schema: z.ZodType) =>
-  z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' }) as JsonSchema;
+/** 依頼の input の形。秘密の値の項目は、ないものとして扱う */
+function inputJsonSchema(operation: Operation) {
+  const schema = z.toJSONSchema(procedureOf(operation).inputSchema, {
+    io: 'input',
+    unrepresentable: 'any',
+  }) as JsonSchema;
+  const path = SECRET_INPUTS[operation];
+  if (path !== undefined) {
+    const parent = path
+      .slice(0, -1)
+      .reduce<JsonSchema | undefined>((node, name) => node?.properties?.[name], schema);
+    const name = path.at(-1) as string;
+    if (parent?.properties?.[name] === undefined) throw new Error(`${operation} の ${name} がない`);
+    delete parent.properties[name];
+  }
+  return schema;
+}
 
 interface JsonSchema {
   [key: string]: unknown;
@@ -346,11 +411,97 @@ async function transferReview(
   };
 }
 
+/** 設定を変える操作の確認。shape にある項目のいまの値を並べ、確かめたあとに設定が変われば確かめ直してもらう */
+function settingsReview(
+  shape: z.ZodType<Record<string, unknown>>,
+  now: Record<string, unknown>,
+  next?: Record<string, unknown>,
+): Review {
+  requireEditable(now, next);
+  return { target: [], current: shape.parse(now), basis: now };
+}
+
+/**
+ * 環境変数で決めた設定は、変えることも、ほかの値で試すこともできない。本人が実行する前に知らせる。
+ * 項目ごとに環境変数で決められる設定（ログイン）では、next がその項目を変えるときだけ断る
+ */
+function requireEditable(
+  { managedByEnv, ...now }: Record<string, unknown>,
+  next: Record<string, unknown> = {},
+) {
+  const managed = Array.isArray(managedByEnv)
+    ? managedByEnv.some((key) => JSON.stringify(next[key]) !== JSON.stringify(now[key]))
+    : managedByEnv;
+  if (managed !== true) return;
+  throw new ORPCError(
+    'SETTING_MANAGED_BY_ENV',
+    contract.admin.mailSettings.update['~orpc'].errorMap.SETTING_MANAGED_BY_ENV,
+  );
+}
+
+/** 設定を試す操作の確認。draft があればそれを（画面には依頼の内容として出る）、なければいまの設定のつなぐ先を見せる */
+function trialReview(
+  now: { managedByEnv: boolean },
+  draft: unknown,
+  server: string,
+  ...target: Target[]
+): Review {
+  if (draft !== undefined) requireEditable(now);
+  return {
+    target: [...target, ...(draft === undefined ? [row('server', server || null)] : [])],
+    basis: [now, target],
+  };
+}
+
+const secretInput = (name: SecretInput['name'], need: SecretNeed) =>
+  need === 'none' ? null : { name, required: need === 'required' };
+
 /** 操作ごとの、本人に見せる対象の読み方。本人の画面で読めるものだけを読む */
 const REVIEWS: {
   [O in Operation]: (input: InputOf<O>, reviewing: Reviewing) => Promise<Review>;
 } = {
+  'admin.announcement.get': nothing,
+  'admin.announcement.update': async (_, { api }) =>
+    settingsReview(announcementSettings, await api.admin.announcement.get()),
   'admin.auditLogs': nothing,
+  'admin.loginSettings.get': nothing,
+  'admin.loginSettings.update': async (input, { api }) =>
+    settingsReview(loginSettings, await api.admin.loginSettings.get(), loginSettings.parse(input)),
+  'admin.mailSettings.get': nothing,
+  'admin.mailSettings.test': async ({ settings }, { api, deps, viewer }) => {
+    const [now, user] = await Promise.all([
+      api.admin.mailSettings.get(),
+      deps.users.findById(viewer.userId),
+    ]);
+    const server = now.host && `${now.host}:${now.port}`;
+    return {
+      ...trialReview(now, settings, server, row('mailTo', user?.email ?? null)),
+      secretInput:
+        settings &&
+        secretInput('password', mailPasswordNeed(now, mailSettingsInput.parse(settings))),
+    };
+  },
+  'admin.mailSettings.update': async (input, { api }) => {
+    const now = await api.admin.mailSettings.get();
+    const need = mailPasswordNeed(now, mailSettingsInput.parse(input));
+    return { ...settingsReview(mailSettings, now), secretInput: secretInput('password', need) };
+  },
+  'admin.mailTemplates.list': nothing,
+  'admin.mailTemplates.preview': nothing,
+  'admin.mailTemplates.update': async (input, { api }) => {
+    const { templates } = await api.admin.mailTemplates.list();
+    const { ja, en } = templates.find(({ kind }) => kind === input.kind) as (typeof templates)[0];
+    const next = mailTextsInput.parse(input);
+    return {
+      target: [],
+      current: { ja: { subject: ja.subject }, en: { subject: en.subject } },
+      diffs: {
+        'ja.text': lineDiff(ja.text, next.ja.text),
+        'en.text': lineDiff(en.text, next.en.text),
+      },
+      basis: [ja, en],
+    };
+  },
   'admin.notes.get': async ({ id }, { deps, viewer }) => {
     const note = await peekNoteAsAdmin(deps, viewer, id);
     if (note === null) {
@@ -365,6 +516,44 @@ const REVIEWS: {
       basis: [number, title, owner.id, revision],
     };
   },
+  'admin.semanticSearchSettings.check': async ({ settings }, { api }) => {
+    const now = await api.admin.semanticSearchSettings.get();
+    return trialReview(now, settings, now.url);
+  },
+  'admin.semanticSearchSettings.get': nothing,
+  'admin.semanticSearchSettings.update': async (_, { api }) =>
+    settingsReview(semanticSearchSettings, await api.admin.semanticSearchSettings.get()),
+  'admin.settings.get': nothing,
+  'admin.settings.update': async (_, { api }) =>
+    settingsReview(siteSettings, await api.admin.settings.get()),
+  'admin.siteGuide.get': nothing,
+  'admin.siteGuide.update': async (input, { api }) => {
+    const { ja, en } = await api.admin.siteGuide.get();
+    const next = siteGuideInput.parse(input);
+    return {
+      target: [],
+      diffs: { ja: lineDiff(ja, next.ja), en: lineDiff(en, next.en) },
+      basis: [ja, en],
+    };
+  },
+  'admin.ssoSettings.check': async ({ settings }, { api }) => {
+    const now = await api.admin.ssoSettings.get();
+    return {
+      ...trialReview(now, settings, now.issuer),
+      secretInput:
+        settings &&
+        secretInput('clientSecret', ssoSecretNeed(now, ssoSettingsInput.parse(settings))),
+    };
+  },
+  'admin.ssoSettings.get': nothing,
+  'admin.ssoSettings.update': async (input, { api }) => {
+    const now = await api.admin.ssoSettings.get();
+    const need = ssoSecretNeed(now, ssoSettingsInput.parse(input));
+    return { ...settingsReview(ssoSettings, now), secretInput: secretInput('clientSecret', need) };
+  },
+  'admin.usageRecords.get': nothing,
+  'admin.usageRecords.update': async (_, { api }) =>
+    settingsReview(usageRecordSettings, await api.admin.usageRecords.get()),
   'admin.users.approve': userReview,
   'admin.users.disable': userReview,
   'admin.users.enable': userReview,
@@ -650,7 +839,11 @@ export function operationRequestsRouter(
         message: `input が大きすぎます（${OPERATION_REQUEST_INPUT_MAX_KIB} KiB まで）`,
       });
     }
-    const unknown = unknownFields(inputJsonSchema(inputSchema), input);
+    const secret = SECRET_INPUTS[operation];
+    const unknown = unknownFields(inputJsonSchema(operation), input);
+    if (secret && unknown.includes(secret.join('.'))) {
+      throw new ORPCError('BAD_REQUEST', { message: SECRET_NOTE(secret.join('.')) });
+    }
     if (unknown.length > 0) {
       throw new ORPCError('BAD_REQUEST', {
         message: `${operation} の input にない項目です: ${unknown.join('、')}`,
@@ -672,8 +865,7 @@ export function operationRequestsRouter(
       .handler(({ input }) => ({
         operations: (input.operation ? [input.operation] : requestableOperation.options).map(
           (operation) => {
-            const { route, description, inputSchema, writes, recentLogin, adminOnly } =
-              procedureOf(operation);
+            const { route, description, writes, recentLogin, adminOnly } = procedureOf(operation);
             const detail = input.operation !== undefined;
             return {
               operation,
@@ -682,7 +874,7 @@ export function operationRequestsRouter(
               recentLogin,
               adminOnly,
               description: detail ? description : null,
-              inputSchema: detail ? inputJsonSchema(inputSchema) : null,
+              inputSchema: detail ? inputJsonSchema(operation) : null,
             };
           },
         ),
@@ -693,7 +885,7 @@ export function operationRequestsRouter(
       .use(requireToken)
       .use(requireScope)
       .handler(async ({ context: { viewer }, input: { operation, input = {} }, errors }) => {
-        const { inputSchema, writes, adminOnly } = procedureOf(operation);
+        const { writes, adminOnly } = procedureOf(operation);
         if (adminOnly && (await deps.users.findById(viewer.userId))?.role !== 'admin') {
           throw errors.FORBIDDEN({ message: 'この操作を依頼できるのは管理者だけです。' });
         }
@@ -704,7 +896,7 @@ export function operationRequestsRouter(
           });
         }
         const headers = (input as { headers?: Record<string, unknown> } | null)?.headers;
-        const { properties } = inputJsonSchema(inputSchema);
+        const { properties } = inputJsonSchema(operation);
         if (
           properties?.headers?.properties?.['if-match'] !== undefined &&
           headers?.['if-match'] === undefined
@@ -756,13 +948,23 @@ export function operationRequestsRouter(
           return {
             target: read.target,
             current: read.current ?? null,
+            diffs: read.diffs ?? null,
             secrets: read.secrets ?? null,
+            secretInput: read.secretInput ?? null,
             seen: seenOf(read),
             error: null,
           };
         } catch (error) {
           if (!(error instanceof ORPCError)) throw error;
-          return { target: [], current: null, secrets: null, seen: null, error: toError(error) };
+          return {
+            target: [],
+            current: null,
+            diffs: null,
+            secrets: null,
+            secretInput: null,
+            seen: null,
+            error: toError(error),
+          };
         }
       }),
 
@@ -778,22 +980,32 @@ export function operationRequestsRouter(
           if (recentLogin && !(await hasRecentLogin(deps, session))) {
             throw errors.RECENT_LOGIN_REQUIRED();
           }
+          let read: Review;
           try {
-            const read = await review(request, session, viewer);
+            read = await review(request, session, viewer);
             confirmed = read.confirmed;
-            return seenOf(read);
           } catch (error) {
             // 確かめたあとに対象がなくなった。画面が読み直すと、わけが出る
             if (error instanceof ORPCError) throw errors.REQUEST_TARGET_CHANGED();
             throw error;
           }
+          const seen = seenOf(read);
+          if (seen === input.seen && read.secretInput?.required && !input.secretInput) {
+            throw read.secretInput.name === 'password'
+              ? errors.MAIL_PASSWORD_REQUIRED()
+              : errors.SSO_SECRET_REQUIRED();
+          }
+          return seen;
         };
         let secret: string | null = null;
         const run = async (request: OperationRequest): Promise<OperationOutcome> => {
           const { operation } = request;
           try {
             const api = clientOf(session, context.resHeaders);
-            const args = confirmed ?? request.input;
+            const path = SECRET_INPUTS[operation as Operation];
+            const asked = confirmed ?? request.input;
+            const args =
+              path && input.secretInput ? withSecret(asked, path, input.secretInput) : asked;
             const own = RUNS[operation as Operation];
             const output = own
               ? await own(args as never, { api, deps, viewer, id: request.id })

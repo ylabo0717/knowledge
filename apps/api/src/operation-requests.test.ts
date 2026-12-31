@@ -37,7 +37,12 @@ import {
   OPERATION_REQUESTS_PER_TOKEN,
   requestableOperation,
 } from '@knowledge/contract';
-import { OPERATION_REQUEST_KEPT_MS, type UserRole } from '@knowledge/core';
+import {
+  type LoginSettings,
+  type MailConnection,
+  OPERATION_REQUEST_KEPT_MS,
+  type UserRole,
+} from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
 import { documented } from './openapi.js';
@@ -70,6 +75,10 @@ function setup() {
       complete: scan.complete,
     }),
   };
+  const loginEnv: Partial<LoginSettings> = {};
+  const mailServer = memoryMailServer();
+  const ssoServer = memorySsoServer();
+  const semantic = memorySemanticSearch();
   const app = createApp({
     notes,
     attachments: new MemoryAttachmentRepository([], users.storageCleanups),
@@ -93,16 +102,16 @@ function setup() {
     operationRequests,
     loginCodes: new MemoryLoginCodeRepository(),
     mailer: new MemoryMailer(),
-    mailServer: memoryMailServer(),
-    ...memorySemanticSearch(),
-    ssoServer: memorySsoServer(),
+    mailServer,
+    ...semantic,
+    ssoServer,
     users,
     auditLogs: new MemoryAuditLogRepository(users),
     webhooks: new MemoryWebhookRepository(users),
     siteSettings: new MemorySiteSettingsRepository(users),
     adminEmails: new Set<string>(),
     settingGroups: new MemorySettingGroupRepository(users),
-    loginEnv: {},
+    loginEnv,
     sessions,
     loginAttempts: new MemoryLoginAttemptRepository(),
     ids: uuidV7Ids,
@@ -168,9 +177,10 @@ function setup() {
   const review = (cookie: string, id: string) =>
     ok(call('GET', `/operation-requests/${id}/review`, cookie));
   /** 対象を確かめてから実行する */
-  const approve = async (cookie: string, id: string, seen?: string) =>
+  const approve = async (cookie: string, id: string, seen?: string, secretInput?: string) =>
     call('POST', `/operation-requests/${id}/approve`, cookie, {
       seen: seen ?? (await review(cookie, id)).seen ?? '',
+      secretInput,
     });
   const read = (auth: string, id: string) => ok(call('GET', `/operation-requests/${id}`, auth));
   return {
@@ -180,6 +190,10 @@ function setup() {
     operationRequests,
     clock,
     scan,
+    loginEnv,
+    mailServer,
+    ssoServer,
+    embedding: semantic.embeddingServer.connector,
     call,
     ok,
     refused,
@@ -303,6 +317,33 @@ const roleFor = (operation: string): UserRole => {
   return procedure['~orpc'].meta.auth.kind === 'admin' ? 'admin' : 'member';
 };
 
+const MAIL = {
+  host: 'mail.example.com',
+  port: 587,
+  security: 'starttls',
+  username: 'user',
+  fromAddress: 'knowledge@example.com',
+  fromName: 'Knowledge',
+};
+const NO_MAIL = { ...MAIL, host: '', username: '', fromAddress: '', fromName: '' };
+const SSO = { issuer: 'https://idp.example.com', clientId: 'knowledge', trustEmail: true };
+const NO_SSO = { issuer: '', clientId: '', trustEmail: false };
+const SEMANTIC = { url: 'http://tei.example.com', model: 'm', revision: 'r', minSimilarity: 0.5 };
+
+/** 設定を next に変える操作。current はいまの設定（省けば、変える前の値を読んで使う） */
+const settingsCase = async (s: Setup, { cookie }: Person, path: string, next: object) => {
+  const now = await s.ok(s.call('GET', `/admin/settings${path}`, cookie));
+  const base = Object.fromEntries(Object.keys(next).map((key) => [key, now[key]]));
+  return {
+    input: { ...next, base },
+    current: base,
+    result: expect.objectContaining(next),
+    after: async () => {
+      expect(await s.ok(s.call('GET', `/admin/settings${path}`, cookie))).toMatchObject(next);
+    },
+  };
+};
+
 /** 依頼できる操作ごとの、入力の作り方と、本人に見せる対象、実行したあとに確かめること */
 const CASES: Record<
   string,
@@ -313,18 +354,78 @@ const CASES: Record<
     input?: unknown;
     target?: unknown[];
     current?: unknown;
+    diffs?: unknown;
     secrets?: unknown;
+    /** 画面で入力を求める秘密の値 */
+    secretInput?: unknown;
+    /** 画面で入力した秘密の値 */
+    typed?: string;
     result?: unknown;
     secret?: unknown;
     after?: () => Promise<void>;
   }>
 > = {
+  'admin.announcement.get': async () => ({ result: { message: '' } }),
+  'admin.announcement.update': async (s, alice) =>
+    settingsCase(s, alice, '/announcement', { message: '停止します' }),
   'admin.auditLogs': async (s, alice) => {
     const bob = await s.user('bob');
     await s.ok(s.call('POST', `/admin/users/${bob.userId}/disable`, alice.cookie));
     return {
       input: { action: 'user.disabled', limit: 1 },
       result: { logs: [expect.objectContaining({ targetId: bob.userId })], nextCursor: null },
+    };
+  },
+  'admin.loginSettings.get': async () => ({
+    result: { emailDomains: [], requireApproval: false, managedByEnv: [] },
+  }),
+  'admin.loginSettings.update': async (s, alice) =>
+    settingsCase(s, alice, '/login', { emailDomains: ['example.com'], requireApproval: true }),
+  'admin.mailSettings.get': async () => ({
+    result: { ...NO_MAIL, hasPassword: false, managedByEnv: false },
+  }),
+  'admin.mailSettings.test': async (s) => ({
+    input: { settings: MAIL },
+    target: [{ field: 'mailTo', value: 'alice@example.com', detail: null }],
+    secretInput: { name: 'password', required: true },
+    typed: 'himitsu',
+    result: { to: 'alice@example.com', failure: null },
+    after: async () => {
+      expect(s.mailServer.sender.sent.map(({ connection }) => connection.url)).toEqual([
+        expect.stringContaining('user:himitsu@mail.example.com'),
+      ]);
+    },
+  }),
+  'admin.mailSettings.update': async (s, alice) => ({
+    ...(await settingsCase(s, alice, '/mail', MAIL)),
+    secretInput: { name: 'password', required: true },
+    typed: 'himitsu',
+    result: { ...MAIL, hasPassword: true, managedByEnv: false },
+  }),
+  'admin.mailTemplates.list': async () => ({
+    result: { templates: expect.arrayContaining([expect.objectContaining({ kind: 'weekly' })]) },
+  }),
+  'admin.mailTemplates.preview': async () => {
+    const text = { subject: '確認', text: '{{code}} です' };
+    return {
+      input: { kind: 'login_code', ja: text, en: text },
+      result: expect.objectContaining({
+        ja: { subject: '確認', text: expect.stringMatching(/^\d+ です/) },
+      }),
+    };
+  },
+  'admin.mailTemplates.update': async (s, { cookie }) => {
+    const { templates } = await s.ok(s.call('GET', '/admin/settings/mail-templates', cookie));
+    const { ja, en } = templates.find(({ kind }: { kind: string }) => kind === 'approved');
+    const next = { ja: { ...ja, subject: '承認しました' }, en };
+    return {
+      input: { kind: 'approved', ...next, base: { ja, en } },
+      current: { ja: { subject: ja.subject }, en: { subject: en.subject } },
+      diffs: {
+        'ja.text': ja.text.split('\n').map((text: string) => ({ op: 'equal', text })),
+        'en.text': en.text.split('\n').map((text: string) => ({ op: 'equal', text })),
+      },
+      result: expect.objectContaining({ kind: 'approved', customized: true, ...next }),
     };
   },
   'admin.notes.get': async (s, alice) => {
@@ -345,6 +446,67 @@ const CASES: Record<
       },
     };
   },
+  'admin.semanticSearchSettings.check': async (s) => ({
+    input: { settings: SEMANTIC },
+    result: { failure: null },
+    after: async () => {
+      expect(s.embedding.checked).toMatchObject([{ url: SEMANTIC.url }]);
+    },
+  }),
+  'admin.semanticSearchSettings.get': async () => ({
+    result: expect.objectContaining({ url: '', managedByEnv: false }),
+  }),
+  'admin.semanticSearchSettings.update': async (s, alice) =>
+    settingsCase(s, alice, '/semantic-search', SEMANTIC),
+  'admin.settings.get': async () => ({
+    result: expect.objectContaining({ defaultEditorMode: 'live' }),
+  }),
+  'admin.settings.update': async (s, alice) =>
+    settingsCase(s, alice, '', {
+      defaultEditorMode: 'source',
+      searchParaphrases: [['先頭の0', '先頭ゼロ']],
+      fileMaxMib: 20,
+      uploadQuotaGib: 5,
+      showProfileEmail: false,
+    }),
+  'admin.siteGuide.get': async () => ({
+    result: expect.objectContaining({ ja: expect.any(String), en: expect.any(String) }),
+  }),
+  'admin.siteGuide.update': async (s, alice) => {
+    const { ja, en } = await s.ok(s.call('GET', '/admin/settings/site-guide', alice.cookie));
+    const lines = (op: string, text: string) =>
+      text.split('\n').map((line) => ({ op, text: line }));
+    return {
+      ...(await settingsCase(s, alice, '/site-guide', { ja: `${ja}\n追記`, en: '# Purpose' })),
+      current: undefined,
+      diffs: {
+        ja: [...lines('equal', ja), ...lines('insert', '追記')],
+        en: [...lines('delete', en), ...lines('insert', '# Purpose')],
+      },
+    };
+  },
+  'admin.ssoSettings.check': async (s) => ({
+    input: { settings: SSO },
+    secretInput: { name: 'clientSecret', required: true },
+    typed: 'himitsu',
+    result: { failure: null },
+    after: async () => {
+      expect(s.ssoServer.connector.connected).toMatchObject([{ clientSecret: 'himitsu' }]);
+    },
+  }),
+  'admin.ssoSettings.get': async () => ({
+    result: expect.objectContaining({ ...NO_SSO, hasSecret: false }),
+  }),
+  'admin.ssoSettings.update': async (s, alice) => ({
+    ...(await settingsCase(s, alice, '/sso', SSO)),
+    secretInput: { name: 'clientSecret', required: true },
+    typed: 'himitsu',
+  }),
+  'admin.usageRecords.get': async () => ({
+    result: { keepSearchWords: true, retentionDays: null },
+  }),
+  'admin.usageRecords.update': async (s, alice) =>
+    settingsCase(s, alice, '/usage-records', { keepSearchWords: false, retentionDays: 90 }),
   'admin.users.approve': async (s) => userCase(s, { pending: true }, { pending: false }),
   'admin.users.disable': async (s) => userCase(s, {}, { disabled: true }),
   'admin.users.enable': async (s) => userCase(s, { disabled: true }, { disabled: false }),
@@ -574,7 +736,7 @@ describe('トークンからの依頼（/operation-requests）', () => {
       const alice = await s.user('alice', roleFor(operation));
       const prepared = await prepare(s, alice);
       const { input, target = [], current = null, secrets = null } = prepared;
-      const { result, secret = null } = prepared;
+      const { result, secret = null, secretInput = null, typed, diffs = null } = prepared;
       const asked = await s.ok(s.ask(alice.ai, operation, input));
       expect(asked).toEqual({
         id: expect.any(String),
@@ -591,11 +753,13 @@ describe('トークンからの依頼（/operation-requests）', () => {
       expect(await s.review(alice.cookie, asked.id)).toEqual({
         target,
         current,
+        diffs,
         secrets,
+        secretInput,
         seen: expect.any(String),
         error: null,
       });
-      const done = await s.ok(s.approve(alice.cookie, asked.id));
+      const done = await s.ok(s.approve(alice.cookie, asked.id, undefined, typed));
       expect(done).toEqual({ request: { ...asked, state: 'succeeded', result }, secret });
       // 失効とログアウトのあとも、ログインし直した本人が結果を見分けられる
       const again = await s.signIn(alice.userId);
@@ -603,6 +767,11 @@ describe('トークンからの依頼（/operation-requests）', () => {
       if (operation !== 'me.tokens.revoke') {
         expect(await s.read(alice.ai, asked.id)).toEqual(done.request);
       }
+      // 画面で入力した秘密の値は、依頼にも応答にも残さない
+      if (typed)
+        expect(
+          JSON.stringify(await s.operationRequests.find(alice.userId, asked.id)),
+        ).not.toContain(typed);
       await prepared.after?.();
     });
 
@@ -652,9 +821,9 @@ describe('トークンからの依頼（/operation-requests）', () => {
       it('実行したあとに管理者でなくなれば、結果も渡さない', async () => {
         const s = setup();
         const alice = await s.user('alice', 'admin');
-        const { input } = await prepare(s, alice);
+        const { input, typed } = await prepare(s, alice);
         const { id } = await s.ok(s.ask(alice.ai, operation, input));
-        const { request } = await s.ok(s.approve(alice.cookie, id));
+        const { request } = await s.ok(s.approve(alice.cookie, id, undefined, typed));
         expect((await s.read(alice.ai, id)).result).toEqual(request.result);
         const admin = await s.user('frank', 'admin');
         const role = { role: 'member' };
@@ -678,6 +847,156 @@ describe('トークンからの依頼（/operation-requests）', () => {
     for (const reader of [alice.ai, alice.cookie]) {
       expect(await s.read(reader, id)).toMatchObject({ state: 'failed', error: null });
     }
+  });
+
+  describe('サイトの設定', () => {
+    const admin = async () => {
+      const s = setup();
+      const alice = await s.user('alice', 'admin');
+      const review = async (operation: string, input: unknown) => {
+        const { id } = await s.ok(s.ask(alice.ai, operation, input));
+        return { id: id as string, ...(await s.review(alice.cookie, id)) };
+      };
+      const mail = (body: object) =>
+        s.ok(s.call('PATCH', '/admin/settings/mail', alice.cookie, body));
+      return { s, alice, ask: review, mail };
+    };
+    const blocked = { seen: null, error: { code: 'SETTING_MANAGED_BY_ENV' } };
+
+    it('秘密の値を入れた依頼は、値を返さずに断り、入力の形にも出さない', async () => {
+      const { s, alice } = await admin();
+      const cases = [
+        ['admin.mailSettings.update', { ...MAIL, password: 'himitsu', base: NO_MAIL }],
+        ['admin.mailSettings.test', { settings: { ...MAIL, password: 'himitsu' } }],
+        ['admin.ssoSettings.update', { ...SSO, clientSecret: 'himitsu', base: NO_SSO }],
+        ['admin.ssoSettings.check', { settings: { ...SSO, clientSecret: 'himitsu' } }],
+      ] as const;
+      for (const [operation, input] of cases) {
+        const res = await s.ask(alice.ai, operation, input);
+        const text = await res.text();
+        expect([res.status, text]).toEqual([400, expect.stringContaining('依頼に入れられない')]);
+        expect(text).not.toContain('himitsu');
+        const { operations } = await s.ok(
+          s.call('GET', `/requestable-operations?operation=${operation}`, alice.ai),
+        );
+        expect(JSON.stringify(operations[0].inputSchema)).not.toMatch(/password|clientSecret/);
+      }
+    });
+
+    it('秘密の値が要るのに入力しなければ、依頼を終わらせずに知らせ、入力すると実行できる', async () => {
+      const { s, alice, ask } = await admin();
+      const mail = await ask('admin.mailSettings.update', { ...MAIL, base: NO_MAIL });
+      const sso = await ask('admin.ssoSettings.check', { settings: SSO });
+      expect(await s.refused(s.approve(alice.cookie, mail.id))).toEqual([
+        422,
+        'MAIL_PASSWORD_REQUIRED',
+      ]);
+      expect(await s.refused(s.approve(alice.cookie, sso.id))).toEqual([
+        422,
+        'SSO_SECRET_REQUIRED',
+      ]);
+      const done = await s.ok(s.approve(alice.cookie, mail.id, undefined, 'himitsu'));
+      expect(done.request.state).toBe('succeeded');
+      expect(s.ssoServer.connector.connected).toEqual([]);
+    });
+
+    it('保存したパスワードは、サーバーを変えない依頼でだけ省ける', async () => {
+      const { s, alice, ask, mail } = await admin();
+      await mail({ ...MAIL, password: 'himitsu', base: NO_MAIL });
+      const renamed = await ask('admin.mailSettings.update', {
+        ...MAIL,
+        fromName: '名前',
+        base: MAIL,
+      });
+      expect(renamed.secretInput).toEqual({ name: 'password', required: false });
+      const moved = { ...MAIL, host: 'evil.example.com' };
+      expect((await ask('admin.mailSettings.test', { settings: moved })).secretInput).toEqual({
+        name: 'password',
+        required: true,
+      });
+      const stopped = { ...MAIL, host: '', base: MAIL };
+      expect((await ask('admin.mailSettings.update', stopped)).secretInput).toBeNull();
+      expect((await s.ok(s.approve(alice.cookie, renamed.id))).request.result).toMatchObject({
+        fromName: '名前',
+        hasPassword: true,
+      });
+    });
+
+    it('依頼の内容を省いて試すと、いまの設定のつなぐ先を見せ、確かめたあとに変われば試さない', async () => {
+      const { s, alice, ask, mail } = await admin();
+      await mail({ ...MAIL, password: 'himitsu', base: NO_MAIL });
+      const test = await ask('admin.mailSettings.test', {});
+      expect(test).toMatchObject({
+        target: [
+          { field: 'mailTo', value: 'alice@example.com' },
+          { field: 'server', value: 'mail.example.com:587' },
+        ],
+        secretInput: null,
+      });
+      const next = { ...MAIL, port: 2525 };
+      await mail({ ...next, password: 'himitsu', base: MAIL });
+      const changed = [409, 'REQUEST_TARGET_CHANGED'];
+      expect(await s.refused(s.approve(alice.cookie, test.id, test.seen))).toEqual(changed);
+      expect(s.mailServer.sender.sent).toEqual([]);
+      for (const _ of [1, 2]) await s.ok(s.approve(alice.cookie, test.id, undefined));
+      // 続けて押しても、送るのは 1 回だけ
+      expect(s.mailServer.sender.sent).toHaveLength(1);
+      expect((await ask('admin.ssoSettings.check', {})).target).toEqual([
+        { field: 'server', value: null, detail: null },
+      ]);
+      expect((await ask('admin.semanticSearchSettings.check', {})).target).toEqual([
+        { field: 'server', value: null, detail: null },
+      ]);
+    });
+
+    it('確かめたあとに設定が変われば実行せず、もとの設定が違う依頼は何も変えない', async () => {
+      const { s, alice, ask } = await admin();
+      const change = (message: string, base: string) =>
+        ask('admin.announcement.update', { message, base: { message: base } });
+      const first = await change('AI の文', '');
+      const update = { message: '人の文', base: { message: '' } };
+      await s.ok(s.call('PATCH', '/admin/settings/announcement', alice.cookie, update));
+      const changed = [409, 'REQUEST_TARGET_CHANGED'];
+      expect(await s.refused(s.approve(alice.cookie, first.id, first.seen))).toEqual(changed);
+      expect(await s.ok(s.approve(alice.cookie, first.id))).toMatchObject({
+        request: { state: 'failed', error: { code: 'CONFLICT' } },
+      });
+      expect(await s.ok(s.call('GET', '/admin/settings/announcement', alice.cookie))).toEqual({
+        message: '人の文',
+      });
+    });
+
+    it('環境変数で決めた設定は、変えることも、ほかの値で試すこともできないと、実行する前に分かる', async () => {
+      const { s, ask } = await admin();
+      const connection = { url: 'smtp://env.example.com' } as MailConnection;
+      Object.assign(s.mailServer, { env: { connection, settings: { ...MAIL, port: 25 } } });
+      expect(await ask('admin.mailSettings.update', { ...MAIL, base: MAIL })).toMatchObject(
+        blocked,
+      );
+      expect(await ask('admin.mailSettings.test', { settings: MAIL })).toMatchObject(blocked);
+      expect(await ask('admin.mailSettings.test', {})).toMatchObject({
+        target: [{ field: 'mailTo' }, { field: 'server', value: 'mail.example.com:25' }],
+        error: null,
+      });
+      // ログインの設定は、環境変数で決めた項目を変えるときだけ断る
+      s.loginEnv.emailDomains = ['example.com'];
+      const base = { emailDomains: ['example.com'], requireApproval: false };
+      const login = (next: object) => ask('admin.loginSettings.update', { ...base, ...next, base });
+      expect(await login({ emailDomains: ['example.org'] })).toMatchObject(blocked);
+      expect(await login({ requireApproval: true })).toMatchObject({ error: null });
+    });
+
+    it('メールの文面は、日英の変更前と変更後を上限まで書いても依頼できる', async () => {
+      const { ask } = await admin();
+      const long = { subject: '件'.repeat(200), text: '文'.repeat(10_000) };
+      const texts = { ja: long, en: long };
+      const asked = await ask('admin.mailTemplates.update', {
+        kind: 'approved',
+        ...texts,
+        base: texts,
+      });
+      expect(asked.error).toBeNull();
+    });
   });
 
   it('頼んだあとに相手の状態か、引き継ぐノートが変わったら、確かめ直すまで実行しない', async () => {

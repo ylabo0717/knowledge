@@ -655,7 +655,7 @@ function createServer(
     'list_requestable_operations',
     {
       description:
-        'このトークンではできず、本人に依頼して画面で実行してもらう操作を調べる。プロフィール・アイコン・設定、自分のノートの ZIP、秘密情報の警告を確かめたうえでの公開、トークンの一覧・発行・失効・書き込みの取り消し、ノートの完全削除、編集の引き継ぎ、ログアウトなどがある。adminOnly の操作（ユーザーの管理、ノートの引き継ぎ、監査ログ、全員の公開ノートの ZIP など）を依頼できるのは管理者だけ。まず引数なしで一覧を読み、次に使う operation を渡して、説明と入力の形（inputSchema）を読む。そのあと request_operation で依頼する',
+        'このトークンではできず、本人に依頼して画面で実行してもらう操作を調べる。プロフィール・アイコン・設定、自分のノートの ZIP、秘密情報の警告を確かめたうえでの公開、トークンの一覧・発行・失効・書き込みの取り消し、ノートの完全削除、編集の引き継ぎ、ログアウトなどがある。adminOnly の操作（ユーザーの管理、ノートの引き継ぎ、監査ログ、サイトの設定、全員の公開ノートの ZIP など）を依頼できるのは管理者だけ。まず引数なしで一覧を読み、次に使う operation を渡して、説明と入力の形（inputSchema）を読む。そのあと request_operation で依頼する',
     },
     (args) => api.operationRequests.operations(args),
   );
@@ -663,7 +663,7 @@ function createServer(
     contract.operationRequests.create,
     'request_operation',
     {
-      description: `トークンではできない操作を、本人に依頼する。まだ何も実行しない。先に list_requestable_operations で operation の input の形を調べる。何をどの対象に行うかと、返ってきた url を本人に伝え、画面で確かめて実行してもらう（ログインしていなければ、その画面からログインできる）。伝えただけでは終わっていない。本人が実行したと言ったら get_operation_request で結果を確かめる。待つ間にくり返し呼ばない。発行したトークンのような秘密の値は本人の画面にだけ出るので、教えてもらおうとしない。同じ依頼を送り直しても、待っている間は同じ依頼が返る${ASKED_ONLY}`,
+      description: `トークンではできない操作を、本人に依頼する。まだ何も実行しない。先に list_requestable_operations で operation の input の形を調べる。何をどの対象に行うかと、返ってきた url を本人に伝え、画面で確かめて実行してもらう（ログインしていなければ、その画面からログインできる）。伝えただけでは終わっていない。本人が実行したと言ったら get_operation_request で結果を確かめる。待つ間にくり返し呼ばない。発行したトークンのような秘密の値は本人の画面にだけ出し、パスワードのような秘密の値は本人が画面で入力するので、教えてもらおうとしない。同じ依頼を送り直しても、待っている間は同じ依頼が返る${ASKED_ONLY}`,
       annotations: { readOnlyHint: false, destructiveHint: false },
     },
     (args) => api.operationRequests.create(args),

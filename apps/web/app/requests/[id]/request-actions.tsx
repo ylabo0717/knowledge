@@ -5,7 +5,13 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/button';
-import { browserApi, type OperationRequest, type TokenWrite } from '../../../lib/api';
+import { Input } from '../../../components/ui/input';
+import {
+  browserApi,
+  type OperationRequest,
+  type OperationRequestReview,
+  type TokenWrite,
+} from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { rememberLocale } from '../../../lib/locale';
 import { announceMeChanged } from '../../../lib/me-changed';
@@ -13,10 +19,12 @@ import { isDangerous } from '../../../lib/operation-request';
 import { settlePendingSaves } from '../../../lib/pending-saves';
 import { rememberLeftTrash, rememberTrashed } from '../../../lib/trashed-notes';
 import { Failure } from '../../failure-message';
+import { RowItem } from '../../settings/row-item';
 import { CopyRow } from '../../settings/tokens/copy-button';
 import { actions, notice } from '../../styles';
 import { leaveAfterLogout } from '../../use-logout';
 
+type SecretInput = NonNullable<OperationRequestReview['secretInput']>;
 type Problem = NonNullable<OperationRequest['error']>;
 
 /** 同じタブのほかの画面とヘッダーに残っている古い表示を直す。それぞれの操作の画面で行うのと同じ */
@@ -43,6 +51,7 @@ export function RequestActions({
   request,
   seen,
   problem,
+  secretInput,
   children,
 }: {
   request: OperationRequest;
@@ -50,6 +59,8 @@ export function RequestActions({
   seen: string | null;
   /** いま実行できない理由 */
   problem: Problem | null;
+  /** 依頼には入れられず、ここで入力する秘密の値。なければ null */
+  secretInput: SecretInput | null;
   /** 対象と内容 */
   children?: ReactNode;
 }) {
@@ -62,6 +73,8 @@ export function RequestActions({
   const [secret, setSecret] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  /** 入力した秘密の値。依頼にも応答にも残らないので、送るまでここだけに置く */
+  const [typed, setTyped] = useState('');
   const outcome = useRef<HTMLDivElement>(null);
   const { id, operation } = request;
   const current = answered ?? request;
@@ -89,7 +102,13 @@ export function RequestActions({
       setError(t('unsaved'));
       return;
     }
-    const result = await safe(browserApi.operationRequests.approve({ id, seen }));
+    const result = await safe(
+      browserApi.operationRequests.approve({
+        id,
+        seen,
+        ...(secretInput && typed !== '' && { secretInput: typed }),
+      }),
+    );
     if (operation === 'auth.logout') {
       // 応答だけが届かずに押し直したときは、もうログアウトしている
       const gone = result.error instanceof ORPCError && result.error.code === 'UNAUTHORIZED';
@@ -135,6 +154,8 @@ export function RequestActions({
     operation === 'me.tokens.create' &&
     secret === null &&
     (current.state === 'succeeded' || current.state === 'unknown' || uncertain);
+  /** 試した設定で、つながらなかったか、送れなかった */
+  const checkFailed = Boolean((current.result as { failure?: unknown } | null)?.failure);
   const effect = `effect.${operation}` as Parameters<typeof t.has>[0];
 
   if (current.state !== 'pending') {
@@ -152,6 +173,7 @@ export function RequestActions({
               <CopyRow value={secret} />
             </>
           )}
+          {checkFailed && <p className="mt-3 mb-0">{t('checkFailed')}</p>}
           {lost && <p className="mt-3 mb-0">{t('lost')}</p>}
         </div>
       </>
@@ -161,6 +183,23 @@ export function RequestActions({
     <>
       {t.has(effect) && <p>{t(effect as 'effect.announcement')}</p>}
       {children}
+      {secretInput && (
+        <div className="mb-4">
+          <RowItem
+            label={t(`secretInput.${secretInput.name}`)}
+            guide={!secretInput.required && t('secretInput.saved')}
+          >
+            <Input
+              type="password"
+              // 自分のアカウントのために保存したものを、ブラウザーに入れさせない
+              autoComplete="new-password"
+              maxLength={1000}
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+            />
+          </RowItem>
+        </div>
+      )}
       {problem && <Failure className="mb-4">{reason(problem)}</Failure>}
       {error && <Failure className="mb-4">{error}</Failure>}
       <div className={actions}>
