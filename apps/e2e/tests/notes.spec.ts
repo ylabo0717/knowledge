@@ -291,11 +291,11 @@ test('特大で表を右端まで送っても、申請番号と同じ行の氏�
       await table.evaluate((el) => el.scrollWidth - el.clientWidth - el.scrollLeft),
     ).toBeLessThan(1);
   }).toPass({ intervals: [100] });
-  await expect(table.getByRole('cell', { name: '1234567' })).toBeInViewport({ ratio: 0.99 });
-  await expect(table.getByRole('columnheader', { name: '申請番号' })).toBeInViewport({
-    ratio: 0.99,
-  });
-  await expect(table.getByRole('cell', { name: '田中' })).toBeInViewport({ ratio: 0.99 });
+  // 表がはみ出しを隠す位置は 1px 単位に丸められるので、高さ 50px ほどの行では、全部見えていても 2% 近く欠けることがある
+  const seen = { ratio: 0.95 };
+  await expect(table.getByRole('cell', { name: '1234567' })).toBeInViewport(seen);
+  await expect(table.getByRole('columnheader', { name: '申請番号' })).toBeInViewport(seen);
+  await expect(table.getByRole('cell', { name: '田中' })).toBeInViewport(seen);
 });
 
 // 戻る・進むと、隠れて残った前の画面の関わりは本物のブラウザーでしか再現しないので、ここで確かめる

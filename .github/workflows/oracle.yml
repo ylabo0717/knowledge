@@ -46,6 +46,8 @@ jobs:
     name: 変異検査 (${{ matrix.suite }})
     env:
       WEB_ORACLE_SUITE: ${{ matrix.suite }}
+      # 変異ごとの結果をメモリーに溜めるので、Node の既定の上限（このランナーでは約 4 GB）では足りずに落ちる。
+      NODE_OPTIONS: --max-old-space-size=8192
     runs-on: ubuntu-26.04-arm
     # 変更行の変異ごとに検査をやり直す分、通常のテストより長く待つ。
     timeout-minutes: 60

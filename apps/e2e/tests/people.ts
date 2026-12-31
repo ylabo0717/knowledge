@@ -114,6 +114,17 @@ function waitForButtons(page: Page) {
   page.waitForURL = thenReady(page.waitForURL.bind(page));
 }
 
+/**
+ * path を開き、画面の時計を time で止める。進めるのはテスト（page.clock の fastForward と resume）。
+ * 止めるのは開き終えてから。遅い機械では、あとから届いた中身を React が requestAnimationFrame と setTimeout で画面に出すので、
+ * 先に止めると、いつまでも出ない
+ */
+export async function openAt(page: Page, path: string, time: Date) {
+  await page.clock.install({ time: new Date(time.getTime() - 30 * 60_000) });
+  await page.goto(path);
+  await page.clock.pauseAt(time);
+}
+
 /** browser でこれから開くすべてのタブで、ボタンが動き出すまで待つようにする */
 export const waitForButtonsIn = (browser: Browser) =>
   browser.on('context', (context) => context.on('page', waitForButtons));
