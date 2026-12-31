@@ -132,7 +132,7 @@ function CheckServer({
         };
       }}
     >
-      {(pending) => <>{t(pending ? 'checking' : 'check')}</>}
+      {(pending) => t(pending ? 'checking' : 'check')}
     </TrySettings>
   );
 }

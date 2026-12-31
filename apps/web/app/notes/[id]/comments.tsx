@@ -617,7 +617,7 @@ function EditForm({
       )}
       <CommentForm
         label={t('editLabel')}
-        submitLabel={<>{t('save')}</>}
+        submitLabel={t('save')}
         initial={comment.body}
         focus
         onCancel={onClose}

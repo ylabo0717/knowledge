@@ -17,7 +17,7 @@ export function MyDisplayName({ me }: { me: { id: string; displayName: string } 
         userId={me.id}
         initial={me.displayName}
         labelledBy="display-name"
-        submitLabel={<>{t('save')}</>}
+        submitLabel={t('save')}
         onEdit={() => setSaved(false)}
         onSaved={() => {
           setSaved(true);
