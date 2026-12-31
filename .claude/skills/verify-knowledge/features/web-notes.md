@@ -94,7 +94,7 @@ Preconditions:
 - `$V page` はログインしていないブラウザーで開く。ログインのあとの入力とクリックは、同じグローバルの playwright（Chromium）を node のスクリプトから使い、ARIA の役割と名前で探す。スクリーンショットは `.verify/evidence/<日時>/` に `web-notes-<小機能>.png` で保存する。
 
 - **中継。** `$V capture web-notes-proxy http://localhost:13000/api/v1/health`。200 で `{"status":"ok"}`、`headers.txt` に API のヘッダー（`content-security-policy: default-src 'none'; frame-ancestors 'none'`）があり、`x-middleware-rewrite` と `18787` はない。
-- **ログインへ移る。** `$V page web-notes-login-redirect /notes/new`。`aria.txt` に `heading "ログイン" [level=1]`、`textbox "メールアドレス"`、`button "コードを送る"`。
+- **ログインへ移る。** `$V page web-notes-login-redirect /notes/new`。`aria.txt` に `heading "knowledge にログイン" [level=1]`、`textbox "メールアドレス"`、`button "コードを送る"`。
 - **違うコード。** playwright で `http://localhost:13000/login?next=%2Fnotes%2Fnew` を開き、`textbox "メールアドレス"` に `alice@example.com` を入れて `button "コードを送る"`。「alice@example.com に届いた 6 桁のコードを入力してください。」と `textbox "コード"` が出る。`000000`（届いたコードが 000000 なら 000001）を入れる。「メールのコードを確認して、もう一度入力してください。有効期限が切れていたら、新しいコードを受け取れます。」の `alert` が出て、URL は変わらない。`sessions` は 0 行。
 - **ログイン。** 送り直さずに、最初に Mailpit に届いたコードを入れる。`/notes/new` に移り、ブラウザーに Cookie `__Host-knowledge-session` がある。`sessions` は 1 行。
 - **開いただけでは作らない。** `/notes/new` で 3 秒待つ。`status` は空で、`notes` は 0 行。
