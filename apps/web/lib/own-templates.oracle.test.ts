@@ -535,6 +535,11 @@ const selections = sequences.flatMap(({ picks: paths, orders }) =>
   ),
 );
 
+const readFailed = 'ひな形を読み込めませんでした。もう一度選んでください。';
+const bodyChanged =
+  'ひな形を挿入する前に本文が変わったため、挿入しませんでした。もう一度選んでください。';
+const early = { 本文: '先の文', 案内: [[null]] };
+const rejectedAfterInsert = { 本文: '先の文', 案内: [[null], [bodyChanged]] };
 oracleProperty({
   id: 'template-reselection',
   owns: ['lib/own-templates.ts#insertTemplate'],
@@ -553,15 +558,11 @@ oracleProperty({
     const before = { 本文: command, 案内: [] };
     const cancelled = action === '中止' || (picks.length === 1 && action === '打ち直し');
     const result = failed.at(-1)
-      ? { 本文: command, 案内: [['ひな形を読み込めませんでした。もう一度選んでください。']] }
+      ? { 本文: command, 案内: [[readFailed]] }
       : cancelled
         ? {
             本文: command,
-            案内: [
-              [
-                'ひな形を挿入する前に本文が変わったため、挿入しませんでした。もう一度選んでください。',
-              ],
-            ],
+            案内: [[bodyChanged]],
           }
         : { 本文: picks.endsWith('A') ? '先の文' : '後の文', 案内: [[null]] };
     const arrival = order.indexOf(String(picks.length));
@@ -601,24 +602,22 @@ oracleProperty({
   calibrations: [
     {
       name: '最初に届いたひな形を挿入する',
-      history: { enumerated: '打ち直し・AB・成功・成功・12' },
+      history: { enumerated: '同じ入力・AB・成功・成功・12' },
       law: '最後の選択',
-      corrupt: (trace) =>
-        trace.map((o) => ({ ...o, value: Array(2).fill({ 本文: '先の文', 案内: [[null]] }) })),
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: [early, rejectedAfterInsert] })),
     },
     {
       name: '先に選んだ同じ原稿の応答で早く挿入してしまう',
       history: { enumerated: '同じ入力・ABA・成功・失敗・成功・123' },
       law: '最後の選択',
-      corrupt: (trace) =>
-        trace.map((o) => ({ ...o, value: Array(3).fill({ 本文: '先の文', 案内: [[null]] }) })),
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: [early, early, rejectedAfterInsert] })),
     },
     {
-      name: '中止した命令で最後の応答を挿入する',
+      name: '中止後に消えた位置へ挿入しようとして通信失敗と知らせる',
       history: { enumerated: '中止・AA・失敗・成功・21' },
       law: '最後の選択',
       corrupt: (trace) =>
-        trace.map((o) => ({ ...o, value: Array(2).fill({ 本文: '先の文', 案内: [[null]] }) })),
+        trace.map((o) => ({ ...o, value: Array(2).fill({ 本文: '', 案内: [[readFailed]] }) })),
     },
   ],
 });
