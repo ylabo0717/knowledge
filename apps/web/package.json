@@ -9,7 +9,8 @@
     "build": "pnpm assets && next build",
     "start": "next start --hostname localhost --port 3000",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "bench": "vitest bench --run --config vitest.oracle.config.ts --reporter=verbose"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

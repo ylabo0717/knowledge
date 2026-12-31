@@ -346,12 +346,21 @@ oracleProperty({
 
 const original = '<h2>東</h2><p>百円</p><h2>西</h2><p>百円</p>';
 const withCode = `${original}<pre><code>x\n</code></pre>`;
+const prices = [
+  ['段落', '<p>百円</p>'],
+  ['取消', '<p><del>百円</del></p>'],
+  ['途中から取消', '<p>百<del>円</del></p>'],
+  ['分割', '<p>百<em>円</em></p>'],
+  ['表', '<table><tr><td>百円</td></tr></table>'],
+  ['見出し', '<h3>百円</h3>'],
+] as const;
+
 const revisions = [
-  ['コードの後に追記', `${withCode}<p>追記</p>`, withCode],
+  ['コードの後に追記', `${withCode}<p>追記</p>`, withCode, '東\n百円\n西\n百円\nx\n'],
   ['コードで終わる同じ本文', withCode, withCode],
   ['コードの変更後に追記', `${withCode.replace('x', 'y')}<p>追記</p>`, withCode],
-  ['末尾追記', `${original}<p>追記</p>`],
-  ['節を追記', `${original}<h2>北</h2><p>百円</p>`],
+  ['末尾追記', `${original}<p>追記</p>`, original, '東\n百円\n西\n百円'],
+  ['節を追記', `${original}<h2>北</h2><p>百円</p>`, original, '東\n百円\n西\n百円'],
   ['同じ本文', original],
   ['先頭に追加', `<p>追記</p>${original}`],
   ['見出しを段落に変更', `${original.replace('<h2>西</h2>', '<p>西</p>')}<p>追記</p>`],
@@ -372,6 +381,17 @@ const revisions = [
     original.replace('西', '<del>西</del>'),
   ],
   ['本文なし', ''],
+  ...prices.flatMap(([before, old]) =>
+    prices.map(
+      ([after, current]) =>
+        [
+          `${before}→${after}`,
+          `<p>東</p><p></p>${current}<p>追記</p>`,
+          `<p>東</p><button>共有</button>${old}`,
+          before === after ? '東\n百円' : null,
+        ] as const,
+    ),
+  ),
 ] as const;
 
 oracleProperty({
@@ -380,16 +400,12 @@ oracleProperty({
   law: {
     statement: '旧版の本文と節、取消線を保ったまま末尾に段落を追加した場合だけ同じ位置を使える。',
     authority: 'GitHub #450',
-    limits: '同文が二つある本文で、見出し・段落・金額・取消線を変更する。',
+    limits:
+      '同文のある節の変更と、金額の区切り・取消線・表・見出しを組み替える追記。空の段落や操作ボタンは本文に含めない。',
   },
   histories: revisions,
   label: ([name]) => name,
-  model: ([name]) =>
-    name === 'コードの後に追記'
-      ? '東\n百円\n西\n百円\nx\n'
-      : name === '末尾追記' || name === '節を追記'
-        ? '東\n百円\n西\n百円'
-        : null,
+  model: ([, , , expected]) => expected ?? null,
   driver: ([, html, previous = original], observe) => {
     try {
       const old = document.createElement('div');
@@ -403,6 +419,12 @@ oracleProperty({
   },
   check: (_, trace, expected) => differs('改訂', '位置の再利用', trace[0]?.value, expected) ?? pass,
   calibrations: [
+    {
+      name: '取り消したまま追記したのに戻れない',
+      history: { enumerated: '取消→取消' },
+      law: '位置の再利用',
+      corrupt: () => [{ checkpoint: '改訂', value: null }],
+    },
     {
       name: '改訂前の位置を使う',
       history: { enumerated: '前の節だけ改訂' },
