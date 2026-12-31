@@ -88,7 +88,7 @@ test('非公開とゴミ箱のリンクに同じ案内を出し、戻したリ�
   await writer.goto(`/notes/${index}`);
   const check = writer.getByText('確認が必要なリンク 2 件');
   await expect(check).toBeVisible();
-  await call(writer, 'POST', `/notes/${target}/restore`, { data: {} });
+  await call(writer, 'POST', `/notes/${target}/restore`, { data: { trashGeneration: 1 } });
   await writer.reload();
   await expect(check).toHaveCount(0);
   await reader.reload();

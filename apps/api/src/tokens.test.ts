@@ -535,7 +535,9 @@ describe('トークンの書き込みをまとめて戻す（/api/v1/me/tokens/{
       markdown: '人の本文',
     });
     expect((await s.call('GET', `/notes/${made}/draft`, s.alice)).status).toBe(404);
-    expect((await s.call('POST', `/notes/${made}/restore`, s.alice, {})).status).toBe(200);
+    expect(
+      (await s.call('POST', `/notes/${made}/restore`, s.alice, { trashGeneration: 1 })).status,
+    ).toBe(200);
   });
 
   it('戻した内容は新しい人の版になり、AI の版も履歴に残る。もう一度戻しても何も起きない', async () => {

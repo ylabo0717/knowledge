@@ -147,6 +147,7 @@ interface NoteRow {
   status: NoteStatus;
   successorId: string | null;
   /** ゴミ箱に移したときの記録。ゴミ箱になければ null */
+  trashGeneration: number;
   trash: NoteTrash | null;
   /** 作成の要求の Idempotency-Key。持ち主ごとに一意 */
   idempotency: IdempotencyKey | null;
@@ -244,6 +245,7 @@ export class MemoryNoteRepository implements NoteRepository {
       pinned: false,
       acceptsComments: true,
       ...NOT_OUTDATED,
+      trashGeneration: 0,
       trash: null,
       idempotency: c.idempotency,
       createdAt: c.at,
@@ -1059,6 +1061,7 @@ export class MemoryNoteRepository implements NoteRepository {
       visibility,
       readerIds: [...readerIds],
       coEditorIds: [...coEditorIds],
+      trashGeneration: row.trashGeneration + (trash ? 1 : 0),
       trash: trash && { ...trash },
       dailyDate: trash ? null : (restoreDailyDate ?? row.dailyDate),
       trashedDailyDate: trash ? (row.dailyDate ?? undefined) : undefined,
@@ -1186,6 +1189,7 @@ export class MemoryNoteRepository implements NoteRepository {
                 readers: this.peopleOf(row.readerIds),
                 coEditors: this.peopleOf(row.coEditorIds),
                 publishedRevision: row.published?.revision.number ?? null,
+                trashGeneration: row.trashGeneration,
                 ...row.trash,
                 ...(row.trashedDailyDate && { dailyDate: row.trashedDailyDate }),
               },
@@ -1206,7 +1210,11 @@ export class MemoryNoteRepository implements NoteRepository {
     id: string,
     ownerId: string,
     eventsFor: (noteId: string) => DomainEvent[],
-  ): Promise<boolean> {
+    trashGeneration: number,
+  ): Promise<boolean | 'conflict'> {
+    const target = this.rows.get(id);
+    if (target?.ownerId === ownerId && target.trash && target.trashGeneration !== trashGeneration)
+      return 'conflict';
     const mine = (row: NoteRow) => row.id === id && row.ownerId === ownerId && row.trash !== null;
     return this.purge(mine, eventsFor) > 0;
   }
@@ -1324,6 +1332,7 @@ const forUpdate = (row: NoteRow): Omit<NoteForUpdate, 'readers' | 'coEditors'> =
     ownerId: row.ownerId,
     visibility: row.visibility,
     deletedAt: row.trash?.deletedAt ?? null,
+    trashGeneration: row.trashGeneration,
     dailyDate: row.trashedDailyDate ?? row.dailyDate ?? undefined,
     version: row.version,
     title: row.title,

@@ -275,6 +275,7 @@ async function lockNote(
     visibility: row.visibility,
     readers: people?.readers ?? [],
     coEditors: people?.coEditors ?? [],
+    trashGeneration: row.trashGeneration,
     deletedAt: row.deletedAt,
     dailyDate: row.trashedDailyDate ?? row.dailyDate ?? undefined,
     version: row.version,
@@ -703,6 +704,7 @@ export class PostgresNoteRepository implements NoteRepository {
           .update(notes)
           .set({
             visibility,
+            trashGeneration: trash ? locked.current.trashGeneration + 1 : undefined,
             deletedAt: trash?.deletedAt ?? null,
             dailyDate: trash ? null : decision.change.restoreDailyDate,
             trashedDailyDate: trash ? notes.dailyDate : null,
@@ -900,6 +902,7 @@ export class PostgresNoteRepository implements NoteRepository {
         id: notes.id,
         title: notes.title,
         body: notes.body,
+        trashGeneration: notes.trashGeneration,
         deletedAt: notes.deletedAt,
         purgeAfter: notes.purgeAfter,
         trashedDailyDate: notes.trashedDailyDate,
@@ -935,26 +938,44 @@ export class PostgresNoteRepository implements NoteRepository {
     id: string,
     ownerId: string,
     eventsFor: (noteId: string) => DomainEvent[],
-  ): Promise<boolean> {
+    trashGeneration: number,
+  ): Promise<boolean | 'conflict'> {
     if (!isUuid(id)) return false;
-    return (await this.purge(and(eq(notes.id, id), eq(notes.ownerId, ownerId)), eventsFor)) > 0;
+    const result = await this.purge(
+      and(eq(notes.id, id), eq(notes.ownerId, ownerId)),
+      eventsFor,
+      trashGeneration,
+    );
+    return result === 'conflict' ? result : result > 0;
   }
 
   /** ゴミ箱のノートのうち which に当たるものを完全に消し、消した数を返す */
   private purge(
     which: SQL | undefined,
     eventsFor: (noteId: string) => DomainEvent[],
-  ): Promise<number> {
+  ): Promise<number>;
+  private purge(
+    which: SQL | undefined,
+    eventsFor: (noteId: string) => DomainEvent[],
+    generation: number,
+  ): Promise<number | 'conflict'>;
+  private purge(
+    which: SQL | undefined,
+    eventsFor: (noteId: string) => DomainEvent[],
+    generation?: number,
+  ): Promise<number | 'conflict'> {
     return this.db.transaction(async (tx) => {
       // 行をロックしながら選ぶ。戻す操作やほかの完全削除が行を押さえていれば、その終わりを待ってから条件を確かめ直すので
       // （READ COMMITTED の FOR UPDATE）、戻されたノートも、もう消えたノートも選ばない。ID の順に押さえるのは、消すノートへの
       // リンクを書いている公開（replaceLinks）と、互いに待ち合わないため
       const locked = await tx
-        .select({ id: notes.id })
+        .select({ id: notes.id, trashGeneration: notes.trashGeneration })
         .from(notes)
         .where(and(isNotNull(notes.deletedAt), which))
         .orderBy(asc(notes.id))
         .for('update');
+      if (generation !== undefined && locked.some((row) => row.trashGeneration !== generation))
+        return 'conflict';
       const ids = locked.map((r) => r.id);
       if (ids.length === 0) return 0;
       await tx.delete(noteTags).where(inArray(noteTags.noteId, ids));

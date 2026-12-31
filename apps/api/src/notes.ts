@@ -279,6 +279,7 @@ function toTrashedOutput({
     readers: note.readers,
     coEditors: note.coEditors,
     publishedRevision: note.publishedRevision,
+    trashGeneration: note.trashGeneration,
     deletedAt: note.deletedAt.toISOString(),
     purgeAfter: note.purgeAfter.toISOString(),
     dailyDate: note.dailyDate,
@@ -784,8 +785,10 @@ export function notesRouter(deps: AppDeps) {
           deps,
           context.viewer,
           input.params.id,
+          input.body.trashGeneration,
           input.body.dailyDate,
         );
+        if (result.kind === 'trash_changed') throw errors.CONFLICT();
         if (result.kind === 'daily_conflict') throw errors.DAILY_CONFLICT();
         if (result.kind === 'not_found') throw errors.NOT_FOUND();
         return draftOutput(context.viewer, result.draft);
@@ -800,7 +803,11 @@ export function notesRouter(deps: AppDeps) {
       .use(signedIn(deps))
       .use(requireSession)
       .handler(async ({ context, input, errors }) => {
-        if (!(await purgeNote(deps, context.viewer, input.id))) throw errors.NOT_FOUND();
+        const generation = input.headers['if-match'];
+        if (generation === undefined) throw errors.PRECONDITION_REQUIRED();
+        const deleted = await purgeNote(deps, context.viewer, input.params.id, generation);
+        if (deleted === 'conflict') throw errors.CONFLICT();
+        if (!deleted) throw errors.NOT_FOUND();
       }),
   };
 }

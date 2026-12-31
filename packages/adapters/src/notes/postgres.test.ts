@@ -1178,7 +1178,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
               case 'ゴミ箱へ':
                 return trashNote(deps, viewer, id);
               case '戻す':
-                return restoreNote(deps, viewer, id);
+                return restoreNote(deps, viewer, id, 1);
             }
           };
           const projected =
@@ -1215,6 +1215,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             const expected = order.map((index) => {
               const operation = [first, second, third][index];
               if (operation === '戻す') {
+                if (!events.includes('note.trashed')) return { kind: 'trash_changed' };
                 if (deletedAt) events.push('note.restored');
                 deletedAt = null;
                 return { kind: 'restored', ...draft() };
@@ -1260,7 +1261,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           ).toEqual({ kind: 'trashed' });
           expect(await repository.usedAttachmentIds([file])).toEqual([file]);
           const restore = (notes: PostgresNoteRepository) =>
-            restoreNote({ notes, clock: { now: () => due } }, viewer, id);
+            restoreNote({ notes, clock: { now: () => due } }, viewer, id, 1);
           const remove = (notes: PostgresNoteRepository) => purge(notes, note, due);
           const restored = first === '復元';
           if (restored) {
@@ -1776,7 +1777,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     describe('changeAccess', () => {
       const purgeAfter = new Date('2026-12-26T10:00:00.123+09:00');
 
-      it('notes の公開範囲・削除日時・完全に消す予定の日時とイベント、変更履歴の 1 行だけを書く。版・タグ・リンク・バージョン番号・更新日時は変えない', async () => {
+      it('notes の公開範囲・ゴミ箱の世代・削除日時・完全に消す予定の日時とイベント、変更履歴の 1 行だけを書く。版・タグ・リンク・バージョン番号・更新日時は変えない', async () => {
         const { owner } = await insertOwner();
         const repository = new PostgresNoteRepository(testDb.db);
         const c = creation(owner.id);
@@ -1803,6 +1804,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         expect(after.note).toEqual({
           ...before.note,
           visibility: 'private',
+          trashGeneration: 1,
           deletedAt: at,
           purgeAfter,
         });

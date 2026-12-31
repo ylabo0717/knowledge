@@ -184,8 +184,15 @@ export function shots(
         for (const owner of who === 'admin' ? [writer] : [writer, page]) {
           const own = await call<{ notes: { id: string }[] }>(owner, 'GET', '/me/notes');
           for (const { id } of own.notes) await call(owner, 'DELETE', `/notes/${id}`);
-          const trash = await call<{ notes: { id: string }[] }>(owner, 'GET', '/trash');
-          for (const { id } of trash.notes) await call(owner, 'DELETE', `/trash/${id}`);
+          const trash = await call<{ notes: { id: string; trashGeneration: number }[] }>(
+            owner,
+            'GET',
+            '/trash',
+          );
+          for (const { id, trashGeneration } of trash.notes)
+            await call(owner, 'DELETE', `/trash/${id}`, {
+              headers: { 'If-Match': String(trashGeneration) },
+            });
           const { tokens } = await call<{ tokens: { id: string }[] }>(owner, 'GET', '/me/tokens');
           for (const { id } of tokens) await call(owner, 'DELETE', `/me/tokens/${id}`);
         }
