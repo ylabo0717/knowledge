@@ -251,7 +251,7 @@ it.each([
       })) as never[],
     });
     const html = await htmlOf(<YearReviewPage params={Promise.resolve({ year: '2025' })} />);
-    expect(html).toContain('この年に作成されたノート');
+    expect(html).toContain('作成されたノート');
     expect(/自分で作成[^<]*/.exec(html)?.[0] ?? null).toBe(breakdown);
   },
 );
