@@ -4,6 +4,7 @@ import {
   type DraftEditRefusal,
   type EditedBody,
   editBody,
+  growsTooLarge,
 } from '../domain/draft-edit.js';
 import type { DomainEvent } from '../domain/event.js';
 import {
@@ -519,25 +520,29 @@ export async function updateNote(
   expectedVersion: number,
   changes: NoteChanges,
 ): Promise<UpdateNoteResult> {
-  return writeDraft(deps, viewer, id, expectedVersion, () => changes);
+  return writeDraft<never>(deps, viewer, id, expectedVersion, () => changes);
 }
 
-/** 下書きを書く。書く内容は、書いてよいことと版が合うことを確かめた本文から changesTo が決める。null なら何も書かず、いまの下書きを返す */
-async function writeDraft(
+/** 下書きを書く。書く内容は、書いてよいことと版が合うことを確かめた本文から changesTo が決める。書けない理由（R）なら、何も書かずにそれを返す */
+async function writeDraft<R extends DraftEditRefusal | 'body_too_large'>(
   deps: Pick<NoteDeps, 'notes' | 'ids' | 'clock'>,
   viewer: Viewer,
   id: string,
   expectedVersion: number,
-  changesTo: (body: string) => NoteChanges | null,
-): Promise<UpdateNoteResult> {
+  changesTo: (body: string) => NoteChanges | R,
+): Promise<UpdateNoteResult | R> {
   const at = deps.clock.now();
+  let refused: R | undefined;
 
   const decided = await deps.notes.update(id, (current): NoteUpdateDecision => {
     const refusal = denyWrite(current, viewer);
     if (refusal !== null || current === null) return refusal ?? { kind: 'not_found' };
     if (current.version !== expectedVersion) return { kind: 'conflict' };
     const changes = changesTo(current.body);
-    if (changes === null) return { kind: 'unchanged' };
+    if (typeof changes === 'string') {
+      refused = changes;
+      return { kind: 'unchanged' };
+    }
 
     const body = changes.body ?? current.body;
     const written = {
@@ -584,7 +589,7 @@ async function writeDraft(
   if (decision.kind === 'conflict' || decision.kind === 'being_edited') {
     return { kind: decision.kind, current: draft };
   }
-  return { kind: 'updated', draft };
+  return refused ?? { kind: 'updated', draft };
 }
 
 export type DraftSectionsResult =
@@ -627,6 +632,7 @@ export type EditDraftResult =
   | { kind: 'updated'; draft: NoteDraft; changed: EditedBody['changed'] }
   | Exclude<UpdateNoteResult, { kind: 'updated' }>
   | { kind: DraftEditRefusal }
+  | { kind: 'body_too_large' }
   | { kind: 'too_complex' };
 
 /**
@@ -650,15 +656,16 @@ export async function editDraft(
       headings = found;
     }
   }
-  let edited: EditedBody | DraftEditRefusal | undefined;
+  let changed: EditedBody['changed'] = { start: 0, end: 0 };
   const result = await writeDraft(deps, viewer, id, expectedVersion, (body) => {
-    edited = editBody(body, headings, edit);
-    return typeof edited === 'string' ? null : { body: edited.body };
+    const edited = editBody(body, headings, edit);
+    if (typeof edited === 'string') return edited;
+    if (growsTooLarge(body, edited.body)) return 'body_too_large';
+    changed = edited.changed;
+    return { body: edited.body };
   });
-  if (result.kind !== 'updated') return result;
-  if (edited === undefined) throw new Error(`ノート ${id} の書き換えを決めずに書きました`);
-  if (typeof edited === 'string') return { kind: edited };
-  return { kind: 'updated', draft: result.draft, changed: edited.changed };
+  if (typeof result === 'string') return { kind: result };
+  return result.kind === 'updated' ? { ...result, changed } : result;
 }
 
 /**

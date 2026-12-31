@@ -1847,6 +1847,8 @@ describe('getDraftSections と editDraft', () => {
       kind: 'heading_not_found',
     });
     expect(onlyDecision()).toEqual({ kind: 'unchanged' });
+    const large = { oldText: '一', newText: 'あ'.repeat(400_000) };
+    expect(await editDraft(deps, human, 'n-1', 3, large)).toEqual({ kind: 'body_too_large' });
     const complex = withDraft('TOO_COMPLEX 一');
     const edit = { oldText: '一', newText: '二' };
     expect(await editDraft(complex.deps, human, 'n-1', 3, { heading: 'A', ...edit })).toEqual({

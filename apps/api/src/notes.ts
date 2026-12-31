@@ -16,6 +16,7 @@ import {
   changeVisibility,
   createNote,
   type DraftEdit,
+  type EditedBody,
   editDraft,
   findSuccessor,
   getDraft,
@@ -302,7 +303,7 @@ export function decodeCursor(cursor: string): NoteCursor {
 }
 
 /** start から end までの文字を含む行と、その番号 */
-function linesOf(markdown: string, { start, end }: { start: number; end: number }) {
+function linesOf(markdown: string, { start, end }: EditedBody['changed']) {
   const from = start === 0 ? 0 : markdown.lastIndexOf('\n', start - 1) + 1;
   const lineEnd = markdown.indexOf('\n', end);
   const lines = markdown.slice(from, lineEnd < 0 ? undefined : lineEnd);

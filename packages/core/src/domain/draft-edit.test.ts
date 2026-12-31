@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type DraftEdit, EDITED_BODY_MAX_BYTES, editBody } from './draft-edit.js';
+import { type DraftEdit, editBody, growsTooLarge } from './draft-edit.js';
 
 const body = [
   '# 準備',
@@ -70,15 +70,17 @@ describe('editBody', () => {
     expect(next('前\n# A\n\nB\n===\n', '# A', 'C\n===')).toBe('前\n\nC\n===\n\nB\n===\n');
   });
 
-  it('自動保存で送れない大きさになる書き換えは断る。もともと大きい本文を短くするのは通す', () => {
-    const large = 'あ'.repeat(EDITED_BODY_MAX_BYTES / 3);
-    expect(editBody('一', [], { oldText: '一', newText: large })).toBe('body_too_large');
-    expect(editBody(`一二${large}`, [], { oldText: '一', newText: '' })).toMatchObject({
-      body: `二${large}`,
-    });
-  });
-
   it('ない見出しは断る', () => {
     expect(edited({ heading: 'ない', newText: '' })).toBe('heading_not_found');
   });
+});
+
+it('growsTooLarge は、自動保存の要求に入らない長さまで増やすときだけ true。もともと長い本文を短くするのは止めない', () => {
+  // 要求の 1 MiB のうち、本文には 1000 KiB まで。前後の引用符で 2 バイト、「あ」は 3 バイト、改行は記号 2 つで 2 バイト
+  const limit = 1000 * 1024;
+  const longest = `${'あ'.repeat((limit - 4) / 3)}xx`;
+  expect(growsTooLarge('', longest)).toBe(false);
+  expect(growsTooLarge('', `${longest}x`)).toBe(true);
+  expect(growsTooLarge('', '\n'.repeat(limit / 2))).toBe(true);
+  expect(growsTooLarge(`${longest}xx`, `${longest}x`)).toBe(false);
 });

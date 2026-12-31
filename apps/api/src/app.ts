@@ -1,5 +1,10 @@
 import { contract, IMAGE_MAX_BYTES, MIB, WRITER_HEADER } from '@knowledge/contract';
-import { authenticateUploadSecret, checkReadiness, siteSettings } from '@knowledge/core';
+import {
+  authenticateUploadSecret,
+  checkReadiness,
+  REQUEST_MAX_BYTES,
+  siteSettings,
+} from '@knowledge/core';
 import { getLogger } from '@knowledge/logger';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
 import { ORPCError, onError } from '@orpc/server';
@@ -67,9 +72,6 @@ import { pickNotesRouter, usersRouter } from './users.js';
 
 export type { AppDeps } from './context.js';
 export { API_PREFIX } from './context.js';
-
-/** JSON の本文の上限。添付ファイルのアップロードは、そのルートで別の上限を設ける */
-const MAX_BODY_BYTES = 1024 * 1024;
 
 const UPLOAD_URL_PREFIX = `${API_PREFIX}${UPLOAD_URL_PATH}/`;
 
@@ -216,7 +218,7 @@ export function createApp(deps: AppDeps) {
   app.use('*', limitTokenRequests(deps, uploadUrlSecret));
   app.use('*', fairly);
   const uploads = limitUploads();
-  const jsonBodyLimit = limitBody(MAX_BODY_BYTES, '本文が大きすぎます', countWhileReading);
+  const jsonBodyLimit = limitBody(REQUEST_MAX_BYTES, '本文が大きすぎます', countWhileReading);
   const uploadBodyLimit: MiddlewareHandler = async (c, next) => {
     const { fileMaxMib } = await siteSettings(deps);
     const { message } = contract.attachments.upload['~orpc'].errorMap.PAYLOAD_TOO_LARGE;
