@@ -4,7 +4,8 @@
 
 import type { UserRole } from './user.js';
 
-export type TokenScope = 'notes:read' | 'notes:draft' | 'notes:write' | 'usage:read';
+export type TokenScope =
+  'notes:read' | 'notes:suggest' | 'notes:draft' | 'notes:write' | 'usage:read';
 
 /** 保存されているトークン。認証に使う。秘密の値は持たない */
 export interface ApiToken {
@@ -38,9 +39,14 @@ export interface RevokedToken extends ApiTokenSummary {
 /** 失効したトークンを一覧に出しておく日数。トークンが漏れたら、先に失効させてから書き込みを戻せるようにするため */
 export const REVOKED_TOKEN_LISTED_DAYS = 30;
 
-/** 各スコープで許される操作。書き込み可（notes:write）は下書きまで（notes:draft）を、下書きまでは読み取りを含む。利用の統計（usage:read）は、ノートの読み取りを含まない */
+/**
+ * 各スコープで許される操作。書き込み可（notes:write）は下書きまで（notes:draft）を、下書きまでは読み取りを含む。
+ * 下書きへの提案（notes:suggest）は読み取りを含む。もうある書き込みのトークンにできることを黙って増やさないよう、ほかのスコープには含めない。
+ * 利用の統計（usage:read）は、ノートの読み取りを含まない
+ */
 const GRANTS: Record<TokenScope, readonly TokenScope[]> = {
   'notes:read': ['notes:read'],
+  'notes:suggest': ['notes:read', 'notes:suggest'],
   'notes:draft': ['notes:read', 'notes:draft'],
   'notes:write': ['notes:read', 'notes:draft', 'notes:write'],
   'usage:read': ['usage:read'],

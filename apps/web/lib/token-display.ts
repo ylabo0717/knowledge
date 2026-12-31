@@ -33,11 +33,12 @@ export function issueErrorText(
   }).message;
 }
 
-/** 権限の表示。書き込み可（notes:write）は下書きまで（notes:draft）を、下書きまでは読み取りを含む */
+/** 権限の表示。書き込み可（notes:write）は下書きまで（notes:draft）を、下書きまでと提案まで（notes:suggest）は読み取りを含む */
 export function permissionLabel(scopes: Scopes, t: Words<'TokenPermission'>): string {
   const usage = scopes.includes('usage:read');
   if (scopes.includes('notes:write')) return t(usage ? 'short.write-usage' : 'short.write');
   if (scopes.includes('notes:draft')) return t(usage ? 'short.draft-usage' : 'short.draft');
+  if (scopes.includes('notes:suggest')) return t(usage ? 'short.suggest-usage' : 'short.suggest');
   if (scopes.includes('notes:read')) return t(usage ? 'short.read-usage' : 'short.read');
   return t('short.usage');
 }

@@ -14,6 +14,15 @@ describe('hasScope', () => {
     [['notes:draft'], 'notes:write', false],
     [['notes:write'], 'notes:draft', true],
     [['notes:read'], 'notes:draft', false],
+    // 下書きへの提案は、読み取りを含むが、下書きは書けない。書けるトークンも、足さなければ提案はできない
+    [['notes:suggest'], 'notes:suggest', true],
+    [['notes:suggest'], 'notes:read', true],
+    [['notes:suggest'], 'notes:draft', false],
+    [['notes:suggest'], 'notes:write', false],
+    [['notes:read'], 'notes:suggest', false],
+    [['notes:draft'], 'notes:suggest', false],
+    [['notes:write'], 'notes:suggest', false],
+    [['notes:draft', 'notes:suggest'], 'notes:suggest', true],
     // 利用の統計は、ノートの読み取りと別
     [['usage:read'], 'usage:read', true],
     [['usage:read'], 'notes:read', false],

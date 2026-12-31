@@ -2579,8 +2579,14 @@ export const LOGIN_CODE_LENGTH = 6;
 export const LOGIN_CODE_LIFETIME_MINUTES = 10;
 /** 重要な操作（RECENT_LOGIN_REQUIRED）を、もう一度ログインせずにできる分数（中核の RECENT_LOGIN_MS と同じ値。apps/api のテストで突き合わせる） */
 export const RECENT_LOGIN_MINUTES = 15;
-/** API トークンのスコープ。notes:draft（下書きの作成と更新）は読み取りを、notes:write（公開・共有の変更・削除など、ほかのすべての書き込み）は notes:draft を含む。usage:read は利用の統計だけを読め、管理者だけが発行できる */
-export const tokenScope = z.enum(['notes:read', 'notes:draft', 'notes:write', 'usage:read']);
+/** API トークンのスコープ。notes:draft（下書きの作成と更新）は読み取りを、notes:write（公開・共有の変更・削除など、ほかのすべての書き込み）は notes:draft を含む。notes:suggest（下書きへの修正案）は読み取りを含み、ほかのどれにも含まれない。usage:read は利用の統計だけを読め、管理者だけが発行できる */
+export const tokenScope = z.enum([
+  'notes:read',
+  'notes:suggest',
+  'notes:draft',
+  'notes:write',
+  'usage:read',
+]);
 
 /** API トークンの名前の上限（前後の空白を除いた文字数） */
 export const TOKEN_NAME_MAX_LENGTH = 100;
@@ -6722,7 +6728,7 @@ export const contract = {
           path: '/me/tokens',
           successStatus: 201,
           summary: 'API トークンの発行',
-          description: `自分のトークンを発行する。secret（Authorization: Bearer に付ける値）を返すのはこの応答だけで、あとから読み出せない。scopes は notes:read（読み取り）、notes:draft（下書きの作成と更新まで。公開・共有の変更・削除はできない。読み取りも含む）、notes:write（公開・共有の変更・削除など、ノートのすべての書き込み。notes:draft も含む）、usage:read（利用の統計を読む。ノートは読めない。管理者でなければ 403）で、重なりは 1 つにまとめる。expiresInDays は発行してからの有効期限の日数（1〜${TOKEN_MAX_EXPIRES_IN_DAYS}）で、null なら期限なし。name は前後の空白を除いて 1〜${TOKEN_NAME_MAX_LENGTH} 文字。${RECENT_LOGIN}。${SESSION_ONLY}`,
+          description: `自分のトークンを発行する。secret（Authorization: Bearer に付ける値）を返すのはこの応答だけで、あとから読み出せない。scopes は notes:read（読み取り）、notes:suggest（下書きに修正案を出す。下書きは変えられない。読み取りも含む。ほかのスコープには含まれないので、下書きも書かせるなら両方を付ける）、notes:draft（下書きの作成と更新まで。公開・共有の変更・削除はできない。読み取りも含む）、notes:write（公開・共有の変更・削除など、ノートのすべての書き込み。notes:draft も含む）、usage:read（利用の統計を読む。ノートは読めない。管理者でなければ 403）で、重なりは 1 つにまとめる。expiresInDays は発行してからの有効期限の日数（1〜${TOKEN_MAX_EXPIRES_IN_DAYS}）で、null なら期限なし。name は前後の空白を除いて 1〜${TOKEN_NAME_MAX_LENGTH} 文字。${RECENT_LOGIN}。${SESSION_ONLY}`,
           tags: ['me'],
         })
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

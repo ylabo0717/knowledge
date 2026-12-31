@@ -14,6 +14,16 @@ describe('API トークンの表示', () => {
     );
   });
 
+  it('下書きに提案できるだけ（notes:suggest）なら「提案まで」。読み取りや統計だけとは見せず、書き込みを戻す対象にもしない', () => {
+    const label = (scopes: Parameters<typeof permissionLabel>[0]) =>
+      permissionLabel(scopes, wordsIn('TokenPermission'));
+    expect(label(['notes:suggest'])).toBe('提案まで');
+    expect(label(['notes:read', 'notes:suggest'])).toBe('提案まで');
+    expect(label(['notes:suggest', 'usage:read'])).toBe('提案まで・統計');
+    expect(label(['notes:suggest', 'notes:draft'])).toBe('下書きまで');
+    expect(canWriteNotes(['notes:suggest'])).toBe(false);
+  });
+
   it('下書きまでのトークンも書き込めるので、書き込みを戻す対象にする。読み取りと統計だけなら対象にしない', () => {
     expect(canWriteNotes(['notes:draft'])).toBe(true);
     expect(canWriteNotes(['notes:write'])).toBe(true);
