@@ -16,7 +16,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '../../../components/ui/dialog';
-import { TocIcon, XIcon } from '../../../components/ui/icons';
+import { TocIcon } from '../../../components/ui/icons';
 import type { OpenBook } from '../../../lib/books';
 import {
   followScroll,
@@ -298,10 +298,7 @@ function TocDialog({
           <TocList items={items} current={current} onSelect={choose} />
         </nav>
         <div>
-          <DialogClose>
-            <XIcon />
-            {t('close')}
-          </DialogClose>
+          <DialogClose>{t('close')}</DialogClose>
         </div>
       </DialogContent>
     </Dialog>

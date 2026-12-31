@@ -27,7 +27,7 @@ On a phone, check the username above the buttons. If two people have the same na
 
 Disabling an account leaves the user's published notes and comments in place. Select **Transfer notes** to transfer their notes to someone else. Select **Enable** to let the user log in again.
 
-![Transfer dialog with one of two notes selected and one remaining](/manual/en/admin-users-transfer.png)
+![Transfer dialog with one of three notes selected and two remaining](/manual/en/admin-users-transfer.png)
 
 1. Choose the notes and books to transfer. Use **Select all** to select everything or clear the selection. Notes you cannot read show a number instead of a title.
 2. Choose a recipient. Check the username, the selected counts, how many notes have unpublished changes, and how many items will remain. Then confirm.

@@ -13,7 +13,6 @@ import {
   AlertDialogDescription,
   AlertDialogTitle,
 } from './alert-dialog';
-import { CheckIcon, XIcon } from './icons';
 
 const asking = createAlertDialogController();
 /** 確認のダイアログに出す文を変える。Registration が描かれている間だけ差し替わる */
@@ -69,14 +68,8 @@ function Registration() {
         <AlertDialogDescription>{t('request', { sentence })}</AlertDialogDescription>
         <p className="m-0 text-muted">{t('caution')}</p>
         <div className="flex flex-wrap gap-2">
-          <AlertDialogClose>
-            <XIcon />
-            {t('deny')}
-          </AlertDialogClose>
-          <AlertDialogClose value="allow">
-            <CheckIcon />
-            {t('allow')}
-          </AlertDialogClose>
+          <AlertDialogClose>{t('deny')}</AlertDialogClose>
+          <AlertDialogClose value="allow">{t('allow')}</AlertDialogClose>
         </div>
       </AlertDialogContent>
     </AlertDialog>

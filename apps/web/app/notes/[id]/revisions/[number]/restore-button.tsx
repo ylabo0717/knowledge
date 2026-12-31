@@ -12,7 +12,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '../../../../../components/ui/alert-dialog';
-import { UndoIcon, XIcon } from '../../../../../components/ui/icons';
+import { UndoIcon } from '../../../../../components/ui/icons';
 import { browserApi } from '../../../../../lib/api';
 import { useApiErrorMessage } from '../../../../../lib/api-error-message';
 import { startMove } from '../../../../../lib/pending-move';
@@ -72,10 +72,7 @@ export function RestoreButton({
           <AlertDialogDescription>{t('guide')}</AlertDialogDescription>
           <p className="m-0">{t('visibility', { state })}</p>
           <div className={actions}>
-            <AlertDialogClose>
-              <XIcon />
-              {t('cancel')}
-            </AlertDialogClose>
+            <AlertDialogClose>{t('cancel')}</AlertDialogClose>
             <AlertDialogClose value="confirm" action={restore}>
               <UndoIcon />
               {t('restore')}

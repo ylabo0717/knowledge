@@ -20,7 +20,7 @@ import {
   DialogTrigger,
 } from '../../components/ui/dialog';
 import { Field, FieldLabel } from '../../components/ui/field';
-import { DownloadIcon, XIcon } from '../../components/ui/icons';
+import { DownloadIcon } from '../../components/ui/icons';
 import { Input } from '../../components/ui/input';
 import { Radio, RadioGroup } from '../../components/ui/radio';
 import { Select } from '../../components/ui/select';
@@ -446,10 +446,7 @@ function DownloadForm({
             {t(full ? 'limit' : 'count', { count: selected.size })}
           </span>
         )}
-        <DialogClose type="button">
-          <XIcon />
-          {t('cancel')}
-        </DialogClose>
+        <DialogClose type="button">{t('cancel')}</DialogClose>
         <Button
           type="submit"
           tone="primary"

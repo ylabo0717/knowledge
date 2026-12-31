@@ -12,7 +12,7 @@ import {
   DialogTextTrigger,
   DialogTitle,
 } from '../../../components/ui/dialog';
-import { CheckIcon, EyeIcon, PeopleIcon, XIcon } from '../../../components/ui/icons';
+import { EyeIcon, PeopleIcon } from '../../../components/ui/icons';
 import {
   Popover,
   PopoverContent,
@@ -388,20 +388,15 @@ export function VisibilityControl({
                 data-agent-confirm={t('agent', { visibility: next.visibility })}
                 onClick={() => void apply()}
               >
-                <CheckIcon />
                 {t(busy ? 'applying' : secrets !== null ? 'applyAnyway' : 'applyAction')}
               </Button>
             )}
             {pending && status.kind !== 'unknown' ? (
               <Button disabled={busy} onClick={discard}>
-                <XIcon />
                 {t('cancel')}
               </Button>
             ) : (
-              <DialogClose>
-                <XIcon />
-                {t('close')}
-              </DialogClose>
+              <DialogClose>{t('close')}</DialogClose>
             )}
           </div>
         </DialogContent>

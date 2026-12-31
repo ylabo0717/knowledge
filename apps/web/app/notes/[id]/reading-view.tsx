@@ -13,7 +13,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { Button } from '../../../components/ui/button';
-import { SlidersIcon, UndoIcon, XIcon } from '../../../components/ui/icons';
+import { SlidersIcon, UndoIcon } from '../../../components/ui/icons';
 import {
   Popover,
   PopoverClose,
@@ -190,10 +190,7 @@ export function ReadingSettingsButton({ align = 'end' }: { align?: 'start' | 'en
             <UndoIcon />
             {t('reset')}
           </Button>
-          <PopoverClose size="small">
-            <XIcon />
-            {t('close')}
-          </PopoverClose>
+          <PopoverClose size="small">{t('close')}</PopoverClose>
           <span role="status" className="text-meta text-muted">
             {reset && t('resetDone')}
           </span>

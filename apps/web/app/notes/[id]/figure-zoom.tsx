@@ -4,7 +4,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '../../../components/ui/dialog';
-import { MaximizeIcon, XIcon, ZoomInIcon, ZoomOutIcon } from '../../../components/ui/icons';
+import { MaximizeIcon, ZoomInIcon, ZoomOutIcon } from '../../../components/ui/icons';
 import {
   fitScale,
   keepCenter,
@@ -202,10 +202,7 @@ function ZoomView({ target }: { target: ZoomTarget }) {
           {ready && scale !== null ? `${Math.round(scale * 100)}%` : ''}
         </span>
         <div className="ml-auto">
-          <DialogClose>
-            <XIcon />
-            {t('close')}
-          </DialogClose>
+          <DialogClose>{t('close')}</DialogClose>
         </div>
       </div>
     </>

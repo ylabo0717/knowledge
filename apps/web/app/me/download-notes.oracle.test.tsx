@@ -140,9 +140,10 @@ oracleProperty({
       await click('label', 'ノートを選ぶ');
       await click('label', '見積');
       const labels = ['タイトルと本文', 'タグ', '公開状況', 'すべて', '絞り込む'];
-      const label = labels.every((name) =>
-        document.querySelector('form[aria-label]')?.textContent.includes(name),
-      );
+      const label =
+        labels.every((name) =>
+          document.querySelector('form[aria-label]')?.textContent.includes(name),
+        ) && [...document.querySelectorAll('button')].some((b) => b.textContent === 'キャンセル');
       async function tooMany() {
         await act(async () => {
           const input = document.querySelector<HTMLInputElement>('input[name=q]');

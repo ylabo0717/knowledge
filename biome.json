@@ -74,6 +74,10 @@
       "plugins": ["./biome-plugins/page-header.grit"]
     },
     {
+      "includes": ["apps/web/**/*.tsx", "!**/*.test.tsx"],
+      "plugins": ["./biome-plugins/button-icon.grit"]
+    },
+    {
       "includes": ["apps/web/**/*.css"],
       "plugins": ["./biome-plugins/design-tokens-css.grit"]
     }

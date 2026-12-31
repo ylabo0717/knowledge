@@ -4,7 +4,6 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/button';
-import { RefreshIcon } from '../../../components/ui/icons';
 import { pageFailure } from '../../../lib/page-failure';
 import { useReopened, useServerValue } from '../../../lib/server-value';
 
@@ -112,7 +111,6 @@ export function SectionRetry({
     <div ref={root} role="alert" className="my-3 flex flex-wrap items-center gap-x-3 gap-y-2">
       <p className="m-0 text-danger">{children}</p>
       <Button size="small" onClick={onRetry} disabled={pending}>
-        <RefreshIcon />
         {t('reload')}
       </Button>
     </div>

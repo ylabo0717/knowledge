@@ -18,7 +18,6 @@ import {
   ColumnsIcon,
   EyeIcon,
   PenIcon,
-  RefreshIcon,
   SyncIcon,
   TocIcon,
   ZapIcon,
@@ -517,7 +516,6 @@ export function NoteBody({
             {preview.status === 'failed' && <p className="m-0 text-danger">{t('updateFailed')}</p>}
             {(preview.status === 'failed' || !preview.auto) && (
               <Button size="small" disabled={updating} onClick={updates.refresh}>
-                <RefreshIcon />
                 {preview.status === 'failed' ? t('retry') : t('update')}
               </Button>
             )}

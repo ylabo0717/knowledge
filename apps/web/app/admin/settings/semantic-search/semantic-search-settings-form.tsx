@@ -2,7 +2,6 @@
 
 import { semanticSearchSettingsInput } from '@knowledge/contract';
 import { useTranslations } from 'next-intl';
-import { CheckIcon } from '../../../../components/ui/icons';
 import {
   browserApi,
   type ManagedSemanticSearchSettings,
@@ -133,12 +132,7 @@ function CheckServer({
         };
       }}
     >
-      {(pending) => (
-        <>
-          <CheckIcon />
-          {t(pending ? 'checking' : 'check')}
-        </>
-      )}
+      {(pending) => t(pending ? 'checking' : 'check')}
     </TrySettings>
   );
 }

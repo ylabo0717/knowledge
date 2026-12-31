@@ -12,7 +12,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '../../../components/ui/alert-dialog';
-import { BanIcon, XIcon } from '../../../components/ui/icons';
+import { BanIcon } from '../../../components/ui/icons';
 import { browserApi } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { useFocusWhenGone } from '../../../lib/use-focus-when-gone';
@@ -69,10 +69,7 @@ export function RevokeTokenButton({
             {t('guide')}
           </AlertDialogDescription>
           <div className={actions}>
-            <AlertDialogClose>
-              <XIcon />
-              {t('cancel')}
-            </AlertDialogClose>
+            <AlertDialogClose>{t('cancel')}</AlertDialogClose>
             <AlertDialogClose value="confirm" tone="danger" action={revoke}>
               <BanIcon />
               {t('confirm')}

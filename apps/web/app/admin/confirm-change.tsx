@@ -9,7 +9,6 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '../../components/ui/alert-dialog';
-import { XIcon } from '../../components/ui/icons';
 import type { AdminUser } from '../../lib/api';
 import { RowFailure } from '../failure-message';
 import { actions } from '../styles';
@@ -50,10 +49,7 @@ export function ConfirmChange({
           <AlertDialogTitle>{text.title}</AlertDialogTitle>
           <AlertDialogDescription>{text.description}</AlertDialogDescription>
           <div className={actions}>
-            <AlertDialogClose>
-              <XIcon />
-              {text.cancel}
-            </AlertDialogClose>
+            <AlertDialogClose>{text.cancel}</AlertDialogClose>
             <AlertDialogClose
               value="confirm"
               tone={danger ? 'danger' : 'primary'}
