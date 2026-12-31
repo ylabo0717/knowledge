@@ -10,6 +10,7 @@ import {
   editElsewhere,
   type Places,
 } from './awkward-data.ts';
+import { offScaleText, rivalPrimaries, unevenButtons, unevenFields } from './design.ts';
 import { overflowing, overflowingPanels, touching } from './layout.ts';
 import { chooseLocale, expect, requestCode, signInAsAdmin, test, unique } from './people.ts';
 import { ADMIN_STATE, SWEEP_TAG, savedPlaces } from './sweep-data.ts';
@@ -297,6 +298,10 @@ async function inspect(page: Page): Promise<string[]> {
       ...(await page.evaluate(overflowing)),
       ...(await page.evaluate(squeezed)),
       ...(await page.evaluate(touching)),
+      ...(await page.evaluate(offScaleText)),
+      ...(await page.evaluate(unevenButtons)),
+      ...(await page.evaluate(unevenFields)),
+      ...(await page.evaluate(rivalPrimaries)),
     ];
     found.push(...broken.map((problem) => `幅 ${width}px で、${problem}`));
   }

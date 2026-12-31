@@ -107,7 +107,7 @@ export function DisplayNameForm({
       </p>
       {dirty && <ProfileDraft>{t('unsaved')}</ProfileDraft>}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" tone="primary" disabled={pending} data-agent-confirm={t('agent')}>
+        <Button type="submit" disabled={pending} data-agent-confirm={t('agent')}>
           {submitLabel}
         </Button>
         {dirty && (

@@ -48,7 +48,7 @@ export function Select<T extends string>({
       <SelectTrigger
         aria-labelledby={labelledBy}
         aria-describedby={describedBy}
-        className="flex cursor-default items-center justify-between gap-2 rounded-control border-[1.5px] border-border bg-bg py-2 pr-2 pl-3 hover:border-border-strong text-left leading-[normal] text-fg"
+        className="flex cursor-default items-center justify-between gap-2 rounded-control border-[1.5px] border-border bg-bg box-border min-h-10 py-1 pr-2 pl-3 hover:border-border-strong text-left leading-[normal] text-fg"
       >
         <SelectValue />
         <svg aria-hidden="true" viewBox="0 0 12 12" className="size-3 shrink-0">

@@ -28,7 +28,7 @@ export function ComboboxInput({
 }) {
   return (
     <UiComboboxInput
-      className={`rounded-control border-[1.5px] border-border bg-bg px-3 py-2 hover:border-border-strong focus:border-accent focus:outline-hidden focus:ring-3 focus:ring-accent/20 ${className ?? ''}`}
+      className={`box-border min-h-10 rounded-control border-[1.5px] border-border bg-bg px-3 py-1 hover:border-border-strong focus:border-accent focus:outline-hidden focus:ring-3 focus:ring-accent/20 ${className ?? ''}`}
       {...props}
     />
   );

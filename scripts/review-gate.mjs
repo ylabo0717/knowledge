@@ -120,6 +120,17 @@ const PRODUCT_PATHS = [
   ':(top,exclude,glob)**/vitest.setup.ts',
 ];
 
+/** 見た目が変わりうるコード。文言だけの変更は yomiyasu で見る */
+const DESIGN_PATHS = [
+  ':(top,glob)apps/web/app/**/*.tsx',
+  ':(top,glob)apps/web/components/**/*.tsx',
+  ':(top,glob)apps/web/**/*.css',
+  ':(top,exclude,glob)**/*.test.tsx',
+];
+
+/** デザインの結果として読めるか。どの画面で見たかか、見た目が変わらない理由を書かせ、画面を開かずに「問題なし」と記録できないようにする */
+const isDesignReview = (result) => /^(画面 \/\S*|対象外)（.*[^\s）].*）$/.test(result);
+
 /** コミットにあるファイルの中身。なければ undefined */
 const contentIn = (commit, path) => {
   const exists = git('ls-tree', '--name-only', '--full-tree', commit, '--', path) !== '';
@@ -170,6 +181,18 @@ const REVIEWS = {
       '1. node scripts/review-gate.mjs wording が出す文章を、/yomiyasu（Skill ツールの yomiyasu:yomiyasu）で精査する',
       '2. .claude/skills/wording/SKILL.md の決まりと用語を優先して直し、日英をそろえてコミットする',
       `3. 結果をファイルに書き、${recordCommand('yomiyasu')} で記録してから push し直す`,
+    ],
+  },
+  design: {
+    ...CODE,
+    paths: DESIGN_PATHS,
+    accepts: isDesignReview,
+    form: '「画面 <開いたパス>（見たことと結果）」か「対象外（見た目が変わらない理由）」',
+    steps: [
+      '画面のデザインを見直した記録がないので、push を止めました。',
+      '1. 変えた画面を開き、.claude/skills/design/SKILL.md の「目で見て確かめること」に 1 つずつ答える',
+      '2. 当てはまるものを直してコミットし、直した画面をもう一度見る',
+      `3. ファイルごとの結果をファイルに書き、${recordCommand('design')} で記録する`,
     ],
   },
   simplify: {

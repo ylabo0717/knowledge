@@ -1,0 +1,84 @@
+import { readFileSync } from 'node:fs';
+import { expect, it } from 'vitest';
+
+/**
+ * 文字の色と、それを載せる面の色の組を、すべて調べる。
+ * 画面の巡回（every-page.spec.ts）は出ている組しか見ないので、まだどの画面にもない組や、重ねたときだけの色はここで確かめる。
+ * 色を変えるか足すときは、下の一覧に、載せてよい面と一緒に書く
+ */
+const css = readFileSync(new URL('./globals.css', import.meta.url), 'utf8');
+const raw = new Map(
+  [...css.matchAll(/^\s*--([\w-]+):\s*(#[0-9a-f]{6});/gim)].map(([, name, hex]) => [name, hex]),
+);
+const colors = new Map(
+  [...css.matchAll(/^\s*--color-([\w-]+):\s*var\(--([\w-]+)\);/gm)].map(([, name, from]) => [
+    name,
+    raw.get(from),
+  ]),
+);
+
+/** WCAG の相対輝度 */
+const luminance = (hex: string) => {
+  const [r = 0, g = 0, b = 0] = [1, 3, 5].map((at) => {
+    const value = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a: string, b: string) => {
+  const [light = 0, dark = 0] = [colors.get(a), colors.get(b)]
+    .map((hex, index) => {
+      if (!hex) throw new Error(`globals.css に色 ${[a, b][index]} がない`);
+      return luminance(hex);
+    })
+    .sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+};
+
+/** 何も意味しない面。どの文字も載る */
+const plain = ['bg', 'canvas', 'subtle-bg', 'dim-bg'];
+/** 意味のある面。ふつうの文字・補足・リンクのほかは、同じ意味の文字だけを載せる（知らせの中の赤い文字は、知らせも赤くする） */
+const meaningful = ['accent-soft', 'notice-bg', 'danger-bg', 'ai-bg', 'added-bg'];
+/** 文字の色と、載せてよい面 */
+const surfaces: Record<string, string[]> = {
+  fg: [...plain, ...meaningful],
+  muted: [...plain, ...meaningful],
+  accent: [...plain, ...meaningful],
+  danger: [...plain, 'danger-bg'],
+  added: [...plain, 'added-bg'],
+  ai: [...plain, 'ai-bg'],
+  'on-primary': ['primary', 'primary-hover', 'heat-4'],
+  'code-keyword': ['dim-bg'],
+  'code-string': ['dim-bg'],
+  'code-comment': ['dim-bg'],
+  'code-number': ['dim-bg'],
+  'code-function': ['dim-bg'],
+  'code-variable': ['dim-bg'],
+  'avatar-1-fg': ['avatar-1-bg'],
+  'avatar-2-fg': ['avatar-2-bg'],
+  'avatar-3-fg': ['avatar-3-bg'],
+  'avatar-4-fg': ['avatar-4-bg'],
+  'avatar-5-fg': ['avatar-5-bg'],
+};
+/** 文字に使わない色 */
+const notForText = [
+  ...plain,
+  ...meaningful,
+  ...['border', 'border-strong', 'brand', 'primary', 'primary-hover', 'notice'],
+  ...['grass-0', 'grass-1', 'grass-2', 'grass-3', 'grass-4', 'chart-1', 'chart-2', 'chart-3'],
+  ...['heat-1', 'heat-2', 'heat-3', 'heat-4'],
+  ...['avatar-1-bg', 'avatar-2-bg', 'avatar-3-bg', 'avatar-4-bg', 'avatar-5-bg'],
+];
+
+it('どの色も、文字に使う色か、使わない色のどちらかに分けてある', () => {
+  expect([...Object.keys(surfaces), ...notForText].sort()).toEqual([...colors.keys()].sort());
+});
+
+it('文字の色は、載せてよいどの面の上でも 4.5:1 以上のコントラストがある', () => {
+  const unreadable = Object.entries(surfaces).flatMap(([text, on]) =>
+    on
+      .filter((surface) => contrast(text, surface) < 4.5)
+      .map((surface) => `${text} / ${surface}: ${contrast(text, surface).toFixed(2)}`),
+  );
+  expect(unreadable).toEqual([]);
+});
