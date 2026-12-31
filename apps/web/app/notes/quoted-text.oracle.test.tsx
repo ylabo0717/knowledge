@@ -359,6 +359,7 @@ oracleProperty({
   },
   histories: [
     '返信',
+    '本文なし',
     '版2を再取得できない',
     '別ノート',
     '前後を非表示',
@@ -371,7 +372,7 @@ oracleProperty({
   ),
   label: ({ change, reply }) => [change, reply].join('・'),
   model: ({ change, reply }) => ({
-    待機: ['返信', '位置のみ', '版2を再取得できない'].includes(change) ? '一括' : null,
+    待機: ['返信', '本文なし', '位置のみ', '版2を再取得できない'].includes(change) ? '一括' : null,
     版2の待機:
       change === '版2を再取得できない' ? ['分納', '/notes/n1/revisions/2?view=full'] : null,
     版2の確定: null,
@@ -380,7 +381,12 @@ oracleProperty({
       change === '版2を再取得できない' && (reply === '許可' || reply === '遅れて拒否')
         ? ['案 A', '単価 123', '数量 45']
         : [],
-    確定: reply === '許可' || reply === '遅れて拒否' ? (change === '別の文' ? null : '更新') : null,
+    確定:
+      reply === '許可' || reply === '遅れて拒否'
+        ? change === '別の文' || change === '本文なし'
+          ? null
+          : '更新'
+        : null,
     リンク:
       reply === '許可' || reply === '遅れて拒否'
         ? change === '別ノート'
@@ -435,6 +441,7 @@ oracleProperty({
     const noteId = change === '別ノート' ? 'n2' : 'n1';
     if (change === '前後を非表示') quote.prefix = '';
     if (change === '別の文') quote.exact = '別の文';
+    const html = change === '本文なし' ? '' : table.replace('一括', '更新');
     let finish = () => {};
     let actual: unknown;
     try {
@@ -452,7 +459,7 @@ oracleProperty({
               reply.endsWith('許可')
                 ? resolve({
                     number: 1,
-                    html: table.replace('一括', reply === '許可' ? '更新' : '古い応答'),
+                    html: reply === '許可' ? html : table.replace('一括', '古い応答'),
                   })
                 : reject(new Error('NOT_FOUND'));
           }),
@@ -462,7 +469,7 @@ oracleProperty({
       const 版2の待機 = second();
       if (reply.startsWith('遅れて')) {
         if (reply === '遅れて許可') getRevision.mockRejectedValueOnce(new Error('NOT_FOUND'));
-        else getRevision.mockResolvedValueOnce({ number: 1, html: table.replace('一括', '更新') });
+        else getRevision.mockResolvedValueOnce({ number: 1, html });
         await render(noteId, { ...quote });
       }
       await act(async () => finish());
@@ -473,11 +480,12 @@ oracleProperty({
         版2の待機,
         版2の確定: second(),
         版2の取得回数: getRevision.mock.calls.filter(([input]) => input.number === 2).length,
-        版1の列: other
-          ? [...holder.querySelectorAll('section button > span:last-child > span')].map(
-              (el) => el.textContent,
-            )
-          : [],
+        版1の列:
+          other || change === '本文なし'
+            ? [...holder.querySelectorAll('section button > span:last-child > span')].map(
+                (el) => el.textContent,
+              )
+            : [],
       };
     } catch (error) {
       actual = { 例外: String(error) };
@@ -490,6 +498,13 @@ oracleProperty({
   },
   check: (_, trace, model) => differs('一覧', '最新の権限', trace[0]?.value, model) ?? pass,
   calibrations: [
+    {
+      name: '本文なしの応答に前の節を残す',
+      history: { enumerated: '本文なし・許可' },
+      law: '最新の権限',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), 確定: '一括' } })),
+    },
     {
       name: '再取得が終わるまで引用を隠す',
       history: { enumerated: '返信・許可' },
