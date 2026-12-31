@@ -179,12 +179,14 @@ it('使わなくなったトークンの失効は、発行したトークンが�
   expect(none).not.toContain(advice);
 });
 
-it('設定は 4 つに分かれ、「この端末の記録」へのリンクが指す欄がある。ブックマークのページには置かない', async () => {
+it('設定は 4 つに分かれ、ほかの画面やメールからのリンクが指す欄がある。ブックマークのページには置かない', async () => {
   const settings = await htmlOf(<SettingsPage searchParams={Promise.resolve({})} />);
   expect(headingsOf(settings, 2)).toEqual(['プロフィール', '表示', '通知', '連携とデータ']);
   expect(headingsOf(settings, 3)).toContain('AI とつなぐ（MCP）');
   expect(hrefOf(settings, 'つなぎ方と API トークン')).toBe('/settings/tokens');
-  expect(settings).toContain('id="reading-records"');
+  for (const id of ['profile', 'notification-mails', 'follows', 'reading-records']) {
+    expect(settings).toContain(`id="${id}"`);
+  }
   const bookmarks = await htmlOf(<BookmarksPage searchParams={Promise.resolve({})} />);
   expect(bookmarks).toContain('ブックマークしたノートを検索');
   expect(bookmarks).not.toContain('id="reading-records"');
