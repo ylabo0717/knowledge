@@ -978,10 +978,15 @@ export class MemoryNoteRepository implements NoteRepository {
 
   async publish(
     id: string,
-    decide: (current: NoteForUpdate | null) => NotePublishDecision,
+    decide: (
+      current: NoteForUpdate | null,
+      visibleSuccessorId: string | null,
+    ) => NotePublishDecision,
   ): Promise<Decided<NotePublishDecision>> {
     const row = this.lock(id);
-    const decision = decide(row && this.forUpdate(row));
+    const visible =
+      row?.successorId && this.publishedNote(row.successorId, row.ownerId) ? row.successorId : null;
+    const decision = decide(row && this.forUpdate(row), visible);
     if (decision.kind !== 'publish' || row === null)
       return { decision, draft: await this.findDraft(id) };
 

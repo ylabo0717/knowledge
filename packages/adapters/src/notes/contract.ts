@@ -1515,7 +1515,13 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           await f.repository.update(c.id, () =>
             write(f, { body: `続き ${number}`, history: autosaveBy(f.owner.id, later) }),
           );
-          await publish(f, c.id, publication(f, c.id, { number, clearOutdated }));
+          await f.repository.publish(c.id, (_current, visibleSuccessorId) => {
+            expect(visibleSuccessorId).toBe(marked.successorId);
+            return {
+              kind: 'publish',
+              publication: publication(f, c.id, { number, clearOutdated }),
+            };
+          });
           return f.repository.findById(c.id);
         };
         expect(await republish(2, false)).toMatchObject(marked);

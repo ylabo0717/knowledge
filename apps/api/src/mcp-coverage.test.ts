@@ -128,7 +128,12 @@ const coverage: Record<string, Coverage> = {
       },
     ],
     renamed: { 'if-match': 'version' },
-    lacks: { audience: '#229', clearOutdated: '#229', confirmSecrets: '#232' },
+    lacks: {
+      audience: '#229',
+      clearOutdated: '#229',
+      expectedSuccessorId: '#229',
+      confirmSecrets: '#232',
+    },
   },
   'notes.changeVisibility': { todo: '#229' },
   'notes.addReader': { todo: '#229' },

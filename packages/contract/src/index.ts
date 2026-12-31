@@ -4095,6 +4095,7 @@ export const contract = {
         CONFLICT: errors.CONFLICT,
         NOTE_BEING_EDITED: errors.NOTE_BEING_EDITED,
         PUBLISH_TARGET_CHANGED: errors.PUBLISH_TARGET_CHANGED,
+        SUCCESSOR_CHANGED: errors.SUCCESSOR_CHANGED,
         PRECONDITION_REQUIRED: errors.PRECONDITION_REQUIRED,
         SECRETS_FOUND: errors.SECRETS_FOUND,
         SECRETS_REFUSED: errors.SECRETS_REFUSED,
@@ -4129,6 +4130,11 @@ export const contract = {
               .optional()
               .describe(
                 '公開と一緒に見せる相手を変えるなら、変えたあとの公開範囲と読める人（持ち主だけ。共同編集者が送ると 403）。公開と同時に変わり、公開しなければ（200 で何もしないときも）相手も変わらない。readers にいない人・無効になった人・管理者の承認を待っている人がいれば、公開せずに 404 READERS_NOT_FOUND で data.handles にその人のユーザー名を返す。public に変えるなら、以前全員に見せた版の秘密情報でも、公開する内容と同じように止める。省けば変えない',
+              ),
+            expectedSuccessorId: pickedNoteId
+              .nullish()
+              .describe(
+                'clearOutdated が true なら、確認した案内先のID。省略または null は案内なし。公開時に違えば 409 SUCCESSOR_CHANGED で公開せず、印も残す',
               ),
             clearOutdated: z
               .boolean()

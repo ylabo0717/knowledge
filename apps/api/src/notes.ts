@@ -603,6 +603,8 @@ export function notesRouter(deps: AppDeps) {
           case 'published':
           case 'unchanged':
             return toDraftOutput(result.draft, result.secrets);
+          case 'successor_replaced':
+            throw errors.SUCCESSOR_CHANGED({ data: { reason: 'link' } });
           case 'not_found':
             throw errors.NOT_FOUND();
           case 'forbidden':

@@ -201,6 +201,7 @@ async function send(
           },
           confirmSecrets: request.confirmSecrets,
           clearOutdated: request.clearOutdated,
+          expectedSuccessorId: request.expectedSuccessorId,
         },
       },
       options,

@@ -539,7 +539,7 @@ it('非公開で確定したノートの変更を確認するとき、比べる�
 async function reviewOutdated({ markdown = '直した本文', coEditing = false } = {}) {
   get.mockResolvedValue({
     ...{ title: '題', tags: [], emoji: null, aiGenerated: false, markdown: '本文' },
-    ...{ visibility: 'public', revision: 1, status: 'outdated' },
+    ...{ visibility: 'public', revision: 1, status: 'outdated', successor: { id: 'previous' } },
   });
   const { target, ...state } = unpublished({ markdown });
   const events: AutosaveEvent[] = [];
@@ -569,7 +569,11 @@ it('「情報が古い」としたノートを公開し直すとき、知らせ�
   expect(keepSwitch()?.getAttribute('aria-checked')).toBe('true');
   await act(async () => keepSwitch()?.click());
   await press('全員に公開');
-  expect(events.at(-1)).toMatchObject({ type: 'publish', clearOutdated: true });
+  expect(events.at(-1)).toMatchObject({
+    type: 'publish',
+    clearOutdated: true,
+    expectedSuccessorId: 'previous',
+  });
 });
 
 it('共同編集者には、知らせが残ることだけを出す。公開中の版と同じで公開できないときは、何も聞かない', async () => {

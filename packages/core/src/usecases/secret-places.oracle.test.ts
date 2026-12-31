@@ -100,6 +100,24 @@ interface Scene {
   past: string;
   who: keyof typeof viewers;
   confirmed: boolean;
+  mark?: { clear: boolean; current: string | null; previous: string | null | undefined };
+}
+
+const marks: Scene[] = [];
+for (const clear of [true, false]) {
+  for (const previous of [undefined, null, 'b', 'c']) {
+    for (const current of [null, 'b', 'c']) {
+      marks.push({
+        operation: '公開範囲を変えずに公開する',
+        before: 'public',
+        who: '人',
+        content: 'なし',
+        past: 'ない',
+        confirmed: false,
+        mark: { clear, previous, current },
+      });
+    }
+  }
 }
 
 /** 全員に見える内容が、いまの内容（revision なし）と、これまで全員に見せた版になるか */
@@ -107,6 +125,15 @@ const opens = ({ operation, before }: Scene) =>
   before !== 'public' && operation !== '公開範囲を変えずに公開する';
 
 function expected(scene: Scene) {
+  if (scene.mark) {
+    const { clear, previous, current } = scene.mark;
+    const accepted = !clear || (previous ? previous === current : current === null);
+    return {
+      kind: accepted ? 'published' : 'successor_replaced',
+      wrote: accepted,
+      cleared: accepted && clear,
+    };
+  }
   const { operation, before, content, past, who, confirmed } = scene;
   // 公開ノートの公開範囲を公開にしても、何も変わらない
   if (operation === '公開範囲だけを公開にする' && before === 'public') return { kind: 'updated' };
@@ -146,35 +173,39 @@ oracleProperty({
   ],
   law: {
     statement:
-      '新しく見える題・タグ・本文と、公開に変えると読めるようになる以前の版のどこかに秘密情報があるか、調べきれなければ、人が確かめるまで見せず、AI には見せさせない。見つけた場所はすべて伝える。もう見せている版と、見せない版は調べない。',
+      '新しく見える題・タグ・本文と、公開に変えると読めるようになる以前の版のどこかに秘密情報があるか、調べきれなければ、人が確かめるまで見せず、AI には見せさせない。見つけた場所はすべて伝える。もう見せている版と、見せない版は調べない。印を外して公開するときは、確認した案内先が変わっていれば公開も解除もしない。',
     authority:
       '監査のあとの依頼（題・タグと以前の版も確かめる）と、POST /notes/{id}/publish の説明',
     limits: '調べる間に公開範囲が変わる場合は notes.test.ts で確かめる。',
   },
-  histories: operations.flatMap((operation) =>
-    (['private', 'restricted', 'public'] as const).flatMap((before) =>
-      (Object.keys(contents) as Content[]).flatMap((content) =>
-        Object.keys(pasts).flatMap((past) =>
-          (['人', 'AI'] as const).flatMap((who) =>
-            [false, true].map(
-              (confirmed): Scene => ({
-                operation,
-                before,
-                content,
-                past,
-                who,
-                confirmed,
-              }),
+  histories: operations
+    .flatMap((operation) =>
+      (['private', 'restricted', 'public'] as const).flatMap((before) =>
+        (Object.keys(contents) as Content[]).flatMap((content) =>
+          Object.keys(pasts).flatMap((past) =>
+            (['人', 'AI'] as const).flatMap((who) =>
+              [false, true].map(
+                (confirmed): Scene => ({
+                  operation,
+                  before,
+                  content,
+                  past,
+                  who,
+                  confirmed,
+                }),
+              ),
             ),
           ),
         ),
       ),
-    ),
-  ),
-  label: ({ operation, before, content, past, who, confirmed }) =>
-    `${before} ${operation} いま:${content} 前:${past} ${who}${confirmed ? ' 確かめた' : ''}`,
+    )
+    .concat(marks),
+  label: ({ operation, before, content, past, who, confirmed, mark }) =>
+    mark
+      ? `${mark.clear ? '解除' : '維持'}/${String(mark.previous)}/${String(mark.current)}`
+      : `${before} ${operation} いま:${content} 前:${past} ${who}${confirmed ? ' 確かめた' : ''}`,
   model: expected,
-  driver: async ({ operation, before, content, past, who, confirmed }, observe) => {
+  driver: async ({ operation, before, content, past, who, confirmed, mark }, observe) => {
     const history = pasts[past] ?? [];
     const current = { ...contents[content], emoji: null, aiGenerated: false };
     const publishing = operation !== '公開範囲だけを公開にする';
@@ -215,6 +246,7 @@ oracleProperty({
       publishedRevision: 9,
     } as unknown as NoteDraft;
     let wrote = false;
+    let cleared = false;
     let now = at.getTime();
     const deps = {
       ids: { newId: () => 'id' },
@@ -258,7 +290,8 @@ oracleProperty({
           return { decision, draft };
         },
         publish: async (_: string, decide: Parameters<NoteRepository['publish']>[1]) => {
-          const decision = decide(locked);
+          const decision = decide(locked, mark?.current ?? null);
+          cleared = decision.kind === 'publish' && decision.publication.clearOutdated;
           wrote = decision.kind === 'publish';
           return { decision, draft };
         },
@@ -271,6 +304,7 @@ oracleProperty({
       const result = publishing
         ? await publishNote(deps, viewer, 'n-1', 5, {
             ...target,
+            ...(mark && { clearOutdated: mark.clear, expectedSuccessorId: mark.previous }),
             visibility: before,
             readers: [],
             ...(operation === '公開と一緒に公開にする' && { audience }),
@@ -283,13 +317,21 @@ oracleProperty({
             `${revision === null ? '' : `${revision}/`}${place}${place === 'body' || line !== 1 ? `:${line}` : ''}`,
         );
         observe('結果', { kind: wrote ? '止めたのに書いた' : result.kind, found, complete });
-      } else observe('結果', { kind: result.kind });
+      } else observe('結果', { kind: result.kind, ...(mark && { wrote, cleared }) });
     } catch (error) {
       observe('結果', { kind: String(error) });
     }
   },
   check: (_, trace, model) => differs('結果', '見せる前に止める', trace[0]?.value, model) ?? pass,
   calibrations: [
+    {
+      name: '差し替え後に公開して案内も消す',
+      history: { enumerated: '解除/b/c' },
+      law: '見せる前に止める',
+      corrupt: () => [
+        { checkpoint: '結果', value: { kind: 'published', wrote: true, cleared: true } },
+      ],
+    },
     {
       name: '題を調べない',
       history: { enumerated: 'private 公開範囲を変えずに公開する いま:題 前:ない 人' },

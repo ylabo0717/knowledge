@@ -349,7 +349,7 @@ function setup() {
         return { decision, draft: drafts.get(id) ?? null };
       },
       publish: async (id, decide) => {
-        const decision = decide(lockedRows.get(id) ?? null);
+        const decision = decide(lockedRows.get(id) ?? null, null);
         publications.push(decision);
         if (decision.kind === 'publish') {
           drafts.set(id, draft({ ...drafts.get(id), id, publishedRevision: 9 }));

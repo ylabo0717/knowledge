@@ -111,6 +111,7 @@ export async function readPublication(
       visibility,
       revision,
       outdated: status === 'outdated',
+      ...(result.data.successor && { successorId: result.data.successor.id }),
       content: contentOf({ ...result.data, markdown }),
     };
   }
@@ -482,6 +483,7 @@ function Confirming({
       confirmed: confirmation,
       confirmSecrets: secrets !== null,
       clearOutdated: marked && !keepsOutdated,
+      expectedSuccessorId: marked && !keepsOutdated ? base.publication.successorId : undefined,
     });
     onSubmit(next);
   }
