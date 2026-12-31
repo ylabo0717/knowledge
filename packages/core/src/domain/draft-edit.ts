@@ -22,30 +22,38 @@ function onlyMatch(body: string, range: BodyRange, oldText: string): number | Dr
   return text.indexOf(oldText, first + 1) < 0 ? range.start + first : 'text_not_unique';
 }
 
-/** 節をまるごと替える範囲の終わり。次の見出しの行の始まりから、その前の空行を除いた所まで。空行を残さないと、次の見出しが newText の行につながる */
-function endOfContent(body: string, { start, end }: BodyRange): number {
-  let at = end < body.length ? body.lastIndexOf('\n', end - 1) + 1 : end;
-  while (at > start && body[at - 1] === '\n') at--;
-  return at;
-}
+/** at を含む行の始まり */
+const lineStart = (body: string, at: number) => (at === 0 ? 0 : body.lastIndexOf('\n', at - 1) + 1);
 
-/** 「B」の次の行に「===」を引く見出し。すぐ上の行が空行でなければ、その行ともつながって 1 つの見出しになる */
-const joinsLineAbove = (text: string) => !/^\s*#/.test(text);
+/** 「# B」の形の見出しで始まるか。ほかの行（「B」の次の行に「===」を引く見出しも）は、すぐ上が空行でなければ、上の段落の続きになる */
+const startsWithHeading = (text: string) => /^ {0,3}#{1,6}(?:\s|$)/.test(text);
+
+/** above のすぐ下に follows を置くときに、つながらないよう間に足す空行 */
+const gapAbove = (above: string, follows: string) =>
+  follows !== '' && !startsWithHeading(follows) && /\S[ \t]*\n$/.test(above) ? '\n' : '';
 
 /** 節をまるごと newText に替える。範囲の外の文字は変えず、前後の行とつながって見出しや段落が崩れるところにだけ、空行を足す */
 function replaceSection(body: string, section: BodyRange, newText: string): EditedBody {
   const text = newText.replace(/\n+$/, '');
-  const next = body.slice(section.end);
-  const above = body.slice(0, section.start);
-  const follows = text || next;
-  const joins = follows !== '' && joinsLineAbove(follows) && /[^\n]\n$/.test(above);
-  const before = joins ? `${above}\n` : above;
-  const start = before.length;
-  // 空なら節を消す。前後の空行が重ならないよう、節のあとの空行も消す
-  if (text === '') return { body: before + next, changed: { start, end: start } };
-  const rest = body.slice(endOfContent(body, section));
-  const gap = next !== '' && joinsLineAbove(next) && !rest.startsWith('\n\n') ? '\n' : '';
-  return { body: before + text + gap + rest, changed: { start, end: start + text.length } };
+  const next = body.slice(section.end < body.length ? lineStart(body, section.end) : section.end);
+  const line = lineStart(body, section.start);
+  const prefix = body.slice(line, section.start);
+  const above = body.slice(0, line);
+
+  // 空なら節を消す。前後の空行が重ならないよう、節のあとの空行も消す。見出しの字下げも、次の行に付かないよう消す
+  if (text === '') {
+    const kept = prefix.trim() === '' ? above : body.slice(0, section.start);
+    const before = kept + gapAbove(kept, next);
+    return { body: before + next, changed: { start: before.length, end: before.length } };
+  }
+
+  const before = above + gapAbove(above, prefix + text) + prefix;
+  // 節と次の見出しの間の空行は、そのまま残す。なければ足す（HTML のブロックは空行まで続くので、次の見出しものみ込む）
+  const blank = /\n*$/.exec(body.slice(section.start, body.length - next.length))?.[0] ?? '';
+  return {
+    body: before + text + (next === '' ? blank : blank.padEnd(2, '\n')) + next,
+    changed: { start: before.length, end: before.length + text.length },
+  };
 }
 
 /**
@@ -85,7 +93,11 @@ const REST_OF_REQUEST_BYTES = 24 * 1024;
 export function growsTooLarge(before: string, after: string): boolean {
   const limit = REQUEST_MAX_BYTES - REST_OF_REQUEST_BYTES;
   // 1 文字は JSON で 6 バイトまでなので、短ければ数えなくてよい
-  if (after.length <= before.length || after.length * 6 + 2 <= limit) return false;
-  // 中核の型には TextEncoder がないので、UTF-8 のバイトを %XX（1 バイトずつ）に直して数える
-  return encodeURIComponent(JSON.stringify(after)).replace(/%../g, '-').length > limit;
+  if (after.length * 6 + 2 <= limit) return false;
+  const size = jsonBytes(after);
+  return size > limit && size > jsonBytes(before);
 }
+
+/** JSON の文字列にしたときのバイト数。中核の型には TextEncoder がないので、UTF-8 のバイトを %XX（1 バイトずつ）に直して数える */
+const jsonBytes = (text: string) =>
+  encodeURIComponent(JSON.stringify(text)).replace(/%../g, '-').length;

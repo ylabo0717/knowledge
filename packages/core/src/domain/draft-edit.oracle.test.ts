@@ -32,7 +32,7 @@ oracleProperty({
   owns: ['src/domain/draft-edit.ts#editBody'],
   law: {
     statement:
-      '指定した節か、その中に 1 か所だけある旧文だけを書き換え、ほかの行は変えない。見出しがない、旧文がない、2 か所以上あるときは、理由を返して何も変えない。',
+      '指定した節か、その中に 1 か所だけある旧文だけを書き換え、ほかの行は変えない（節をまるごと替えて次の見出しとつながるところにだけ、空行を足す）。見出しがない、旧文がない、2 か所以上あるときは、理由を返して何も変えない。',
     authority: '#227（動作の表と受け入れ条件）',
     limits:
       '見出しは # で始まるものだけ。下線の見出しと大きさの上限は別のテストで確かめる。5 種類の行を 4 行まで並べた本文。本文から見出しを取り出す処理は別のテストで確かめる。',
@@ -64,7 +64,9 @@ oracleProperty({
       if (starts.length > 1) return 'text_not_unique';
       result = section.slice(0, start) + newText + section.slice(start + oldText.length);
     } else {
-      const blank = /\n*$/.exec(section)?.[0] ?? '';
+      const kept = /\n*$/.exec(section)?.[0] ?? '';
+      // 節のあとに見出しが続くなら、間に空行を 1 つは置く
+      const blank = after === '' ? kept : kept.padEnd(2, '\n');
       result = newText === '' ? '' : newText.trimEnd() + blank;
     }
     return before.join('') + result + after;

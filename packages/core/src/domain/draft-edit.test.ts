@@ -70,6 +70,31 @@ describe('editBody', () => {
     expect(next('前\n# A\n\nB\n===\n', '# A', 'C\n===')).toBe('前\n\nC\n===\n\nB\n===\n');
   });
 
+  it('節を替えるか消しても、前後の行が別のものに変わらない', () => {
+    // 節の見出しは '# A'、次の見出しは next の文字から始まる
+    const replaced = (text: string, next: string | null, newText: string) => {
+      const headings = ['# A', ...(next === null ? [] : [next])].map((name) => ({
+        depth: 1,
+        text: name,
+        anchor: name,
+        offset: text.indexOf(name),
+      }));
+      const result = editBody(text, headings, { heading: '# A', newText });
+      return typeof result === 'string' ? result : result.body;
+    };
+    // HTML のブロックは空行まで続くので、空行がないと次の見出しものみ込む
+    expect(replaced('# A\n文\n# B\n', '# B', '# A\n\n<div>\nx\n</div>')).toBe(
+      '# A\n\n<div>\nx\n</div>\n\n# B\n',
+    );
+    // # のあとに空白がなければ見出しではなく、上の段落の続きになる
+    expect(replaced('前\n# A\n\n#1 の件\n===\n', '#1', '')).toBe('前\n\n#1 の件\n===\n');
+    expect(replaced('前\n# A\n', null, '#1 の件')).toBe('前\n\n#1 の件\n');
+    // 字下げした見出し。消すときは字下げも消し、次の見出しに付けない
+    expect(replaced('前\n  # A\n\nB\n===\n', 'B', '')).toBe('前\n\nB\n===\n');
+    expect(replaced('前\n  # A\n', null, '文')).toBe('前\n\n  文\n');
+    expect(replaced('- 一\n    # A\n# B\n', '# B', '')).toBe('- 一\n# B\n');
+  });
+
   it('ない見出しは断る', () => {
     expect(edited({ heading: 'ない', newText: '' })).toBe('heading_not_found');
   });
@@ -83,4 +108,6 @@ it('growsTooLarge は、自動保存の要求に入らない長さまで増や�
   expect(growsTooLarge('', `${longest}x`)).toBe(true);
   expect(growsTooLarge('', '\n'.repeat(limit / 2))).toBe(true);
   expect(growsTooLarge(`${longest}xx`, `${longest}x`)).toBe(false);
+  // 文字の数が同じでも、バイト数が増えれば止める
+  expect(growsTooLarge('x'.repeat(limit / 2), 'あ'.repeat(limit / 2))).toBe(true);
 });
