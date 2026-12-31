@@ -941,7 +941,9 @@ describe('MCP（/mcp）', () => {
     const s = setup();
     const ai = await s.connect(s.token('alice', ['notes:write', 'usage:read'], 'admin'));
     const { tools } = await ai.listTools();
-    expect(tools.filter(({ description }) => description?.includes('undefined'))).toEqual([]);
+    // 説明は契約の文とツールの文をつないで作るので、つなぎ目が崩れることがある
+    const broken = tools.filter(({ description = '' }) => /undefined|。。/.test(description));
+    expect(broken.map(({ name }) => name)).toEqual([]);
     const tooLong = tools.filter(({ description = '' }) => description.length > 4096);
     expect(tooLong.map(({ name }) => name)).toEqual([]);
   });

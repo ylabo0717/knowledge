@@ -4045,7 +4045,7 @@ export const contract = {
         path: '/notes/title-candidates',
         summary: '題が一致するノートの候補',
         description:
-          '公開中の題が titles のどれかと完全に一致するノートを返す。GET /notes に並ぶ公開済みのノートだけを対象とし、同名の候補もすべて返す。閲覧として記録しない。',
+          '公開中の題が titles のどれかと完全に一致するノートを返す。GET /notes に並ぶ公開済みのノートだけを対象とし、同名の候補もすべて返す。閲覧として記録しない',
         tags: ['notes'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -4167,7 +4167,7 @@ export const contract = {
         path: '/notes/{id}/bookmark/review',
         summary: 'ブックマークを見直し済みにする',
         description:
-          '自分が見直した公開版の番号（revision）とブックマークした日時（bookmarkedAt）を送る。公開中の版が変わっていれば記録せず reviewed は false。外した、付け直した、または読めない場合は 404。保存時の版と順序は変えない。',
+          '自分が見直した公開版の番号（revision）とブックマークした日時（bookmarkedAt）を送る。公開中の版が変わっていれば記録せず reviewed は false。外した、付け直した、または読めない場合は 404。保存時の版と順序は変えない',
         tags: ['notes'],
       })
       .errors({
