@@ -956,7 +956,8 @@ describe('MCP（/mcp）', () => {
     const carol = await s.connect(s.token('carol', ['notes:read']));
     const first = await publishSeen(ai, await newNote(ai, '移行ガイド'));
     const { id } = first;
-    await call(ai, 'change_note_status', { id, status: 'outdated' });
+    const newer = await publishSeen(ai, await newNote(ai, '新しいガイド'));
+    await call(ai, 'change_note_status', { id, status: 'outdated', successorId: newer.id });
     await call(ai, 'change_note_people', { action: 'add_co_editor', id, handle: 'bob' });
     const draft = await call<Draft>(ai, 'update_note', {
       id,
@@ -972,6 +973,7 @@ describe('MCP（/mcp）', () => {
     const changes = {
       audience: { visibility: 'restricted', readers: ['carol'] },
       clearOutdated: true,
+      expectedSuccessorId: newer.id,
     };
     /** 公開中の版・公開範囲・印のどれも変わっていない */
     const unchanged = async () => {
@@ -993,6 +995,12 @@ describe('MCP（/mcp）', () => {
     expect(
       (await callError(ai, 'publish_note', { ...seen, ...changes, version: first.version })).code,
     ).toBe('CONFLICT');
+    await unchanged();
+    // 確かめたあとに案内先が変わっていれば、印を外さず、公開もしない
+    for (const expectedSuccessorId of [undefined, id])
+      expect(
+        (await callError(ai, 'publish_note', { ...seen, ...changes, expectedSuccessorId })).code,
+      ).toBe('SUCCESSOR_CHANGED');
     await unchanged();
     // 知らない項目を捨てて公開すると、頼まれた範囲と違う相手に見せてしまう
     for (const wrong of [

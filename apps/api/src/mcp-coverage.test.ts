@@ -161,6 +161,7 @@ const coverage: Record<string, Coverage> = {
         coEditors: ['carol'],
         audience: { visibility: 'public' },
         clearOutdated: true,
+        expectedSuccessorId: '01936f0e-0000-7000-8000-000000000003',
       },
     ],
     renamed: { 'if-match': 'version' },

@@ -137,6 +137,9 @@ const publishNoteInput = versioned.extend({
       `本人が頼んだときだけ送る、公開と一緒に変える公開範囲と読める人（確かめた値の visibility と readers とは別）。${publishBodyShape.audience.description}`,
     ),
   clearOutdated: publishBodyShape.clearOutdated,
+  expectedSuccessorId: publishBodyShape.expectedSuccessorId.describe(
+    `get_note の successor の id。${publishBodyShape.expectedSuccessorId.description}`,
+  ),
 });
 
 /** 本人の見え方や届く知らせを変えるツールの説明に足す */
