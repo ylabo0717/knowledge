@@ -686,18 +686,25 @@ function startSave(state: AutosaveState, flush = false): Step {
 }
 
 /**
+ * 次に確かめる公開先を next に替える。関係の条件にも秘密情報の検査が及ぶので、付いている関係が変わったら、
+ * 公開で止められたときの一覧を下ろす（いまの一覧は note.secrets にある）。残すと、見せていない場所まで確かめたことにして公開する
+ */
+const targeting = ({ target, secretsFound }: AutosaveState, next: PublishTarget) => ({
+  target: next,
+  secretsFound: sameRelationIds(target, next) ? secretsFound : null,
+});
+
+/**
  * いまの下書き（current）を指す。付いている関係は、版と一緒に変わり、公開の確認に中身を出すので、確かめる公開先にも写す。
  * 写さないと、関係だけが公開中の版と違うときに、確認が「変更はない」として公開できない
- * 関係の条件にも秘密情報の検査が及ぶので、関係が変わったら、公開で止められたときの一覧を下ろす（いまの一覧は note.secrets にある）
  */
-const pointingTo = ({ target, secretsFound }: AutosaveState, current: NoteDraft) => ({
+const pointingTo = (state: AutosaveState, current: NoteDraft) => ({
   note: refOf(current),
-  secretsFound: sameRelationIds(target, current) ? secretsFound : null,
-  target: {
-    ...target,
+  ...targeting(state, {
+    ...state.target,
     relationIds: current.relationIds,
     relationsChanged: current.relationsChanged,
-  },
+  }),
 });
 
 /** 手元の内容と current（ほかで書かれたいまの下書き）の、どちらを残すかを選ばせる */
@@ -790,7 +797,9 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
         ...settlePeople(state, { visibility, readers, coEditors, trashScope: event.trashScope }),
         note: { ...state.note, ...current, trashScope: event.trashScope },
         // 公開範囲は本人が画面で確かめた。公開中の版まで替わっていたら、公開の前に中身も確かめ直させる
-        ...(seen ? { target: current, targetChanged: null } : { targetChanged: current }),
+        ...(seen
+          ? { ...targeting(state, current), targetChanged: null }
+          : { targetChanged: current }),
         // 結果の分からない公開を確かめるときに、公開と一緒に送った前の公開範囲へ戻さない
         publishTrouble:
           state.publishTrouble?.kind === 'unknown'
@@ -922,7 +931,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
     }
     case 'acceptTarget':
       if (state.targetChanged === null) return stay(state);
-      return stay({ ...state, target: state.targetChanged, targetChanged: null });
+      return stay({ ...state, ...targeting(state, state.targetChanged), targetChanged: null });
     case 'publicationSeen': {
       // 公開を送っているあいだは、その応答（409 か成功）に任せる
       if (status.kind === 'publishing' || state.publishWanted !== null) return stay(state);

@@ -200,6 +200,29 @@ export const publications: Scenario[] = [
       },
     }),
   ),
+  ...[[], ['r1']].flatMap((relationIds) => {
+    const secrets = { findings: [], complete: false };
+    const arrives = (publishedRevision: number | null): AutosaveEvent => ({
+      type: 'audienceChanged',
+      current: { ...note(2, '元'), relationIds, publishedRevision },
+      trashScope: 'a'.repeat(64),
+    });
+    const accepted: [string, AutosaveEvent[]][] = [
+      ['公開範囲を変えた応答', [arrives(null)]],
+      ['公開中の版も替わっていて確かめ直した公開先', [arrives(2), { type: 'acceptTarget' }]],
+    ];
+    return accepted.map(
+      ([way, events]): Scenario => ({
+        name: `秘密情報の警告のあと、${way}で関係が${relationIds.length > 0 ? '変わっていたら警告を下ろす' : '同じなら警告を残す'}`,
+        initial: { ...start, secretsFound: secrets },
+        events,
+        expected: {
+          state: { target: { relationIds }, secretsFound: relationIds.length > 0 ? null : secrets },
+          save: null,
+        },
+      }),
+    );
+  }),
   ...[{ ...draft('元'), title: '新題' }, { ...draft('元'), tags: ['新'] }, draft('追記')].map(
     (edited, index): Scenario => ({
       name: `秘密情報の警告のあと、${['題', 'タグ', '本文'][index]}を変えたら、調べ直すまで警告を下ろす`,
