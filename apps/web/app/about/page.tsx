@@ -9,6 +9,7 @@ import { bodyLang } from '../../lib/body-words';
 import { getBodyWords } from '../../lib/get-note-words';
 import { headingTitle } from '../../lib/page-title';
 import { ReadingBody } from '../notes/[id]/reading-body';
+import { PageHeader } from '../page-header';
 import { SkeletonWhenSlow } from '../skeleton-when-slow';
 import { actionLink, noteMeta } from '../styles';
 import { SeenRecorder } from './seen-recorder';
@@ -20,7 +21,7 @@ export default function SiteGuidePage() {
   const t = useTranslations('SiteGuide');
   return (
     <main>
-      <h1>{t('title')}</h1>
+      <PageHeader title={t('title')} />
       <SkeletonWhenSlow kind="page" content={SiteGuideBody()} />
     </main>
   );

@@ -96,7 +96,8 @@ oracleProperty({
     statement:
       '同じ版か末尾追記を確かめられたときだけ二つ目の単価へ移る。位置を特定できるかにかかわらず、引用元の版を読める人だけにリンクを出す。',
     authority: 'GitHub #450、#352 Q01・Q02 と web-comments-quote の引用元リンク',
-    limits: '候補は同文二つ。版への権限は全文の応答で与え、ブラウザーの描画位置は含めない。',
+    limits:
+      '金額とその直前32文字が同じ二つの節で、改訂後に金額や節が消える場合も調べる。版の権限は全文応答で与え、スクロール量は扱わない。',
   },
   histories: [
     '同版',
@@ -105,6 +106,9 @@ oracleProperty({
     '本文なし',
     '末尾追記',
     '前の節の改訂',
+    '元の節を削除',
+    '元の金額を改訂',
+    '同じ位置に別の節',
     '前後の不一致',
     '取消線の不一致',
     '照合後に改訂',
@@ -114,23 +118,29 @@ oracleProperty({
   ].flatMap((page) => [true, false].map((read) => ({ page, read }))),
   label: ({ page, read }) => page + (read ? '・許可' : '・非公開'),
   model: ({ page, read }) => ({
-    移動先: page === '同版' || (page === '末尾追記' && read) ? 'B百円' : null,
+    移動先: page === '同版' || (page === '末尾追記' && read) ? 'B' : null,
     リンク: read,
     引用: '百円',
     案内: page !== '同版' && !(page === '末尾追記' && read),
   }),
   driver: async ({ page, read }, observe) => {
+    // 引用に残る直前32文字も同じにして、移った段落の金額だけでは節を判別できなくする。
+    const prefix = '見積条件'.repeat(8);
+    const price = `${prefix}百円`;
+    const start = `A\n${price}\nB\n${prefix}`.length;
+    const extra = `A\n${price}\nB\n${price}\n${prefix}`.length;
     if (read)
       getRevision.mockResolvedValue({
         number: page === '古い画面' ? 3 : 1,
-        html: page === '改訂' ? undefined : '<p>A百円</p><p>B百円</p>',
+        html: page === '改訂' ? undefined : `<h2>A</h2><p>${price}</p><h2>B</h2><p>${price}</p>`,
       });
     else getRevision.mockRejectedValue(new Error('NOT_FOUND'));
     const quote = {
       exact: '百円',
-      prefix: page === '前後の不一致' ? 'C' : 'B',
+      prefix: page === '前後の不一致' ? 'C' : prefix,
       suffix: '',
-      start: page === '位置のない同文' ? undefined : page === '追記部分にしかない位置' ? 9 : 5,
+      start:
+        page === '位置のない同文' ? undefined : page === '追記部分にしかない位置' ? extra : start,
       revision: page === '古い画面' ? 3 : 1,
       strikes: page === '取消線の不一致' ? [[0, 2] as [number, number]] : [],
     };
@@ -149,9 +159,15 @@ oracleProperty({
             <main data-note-revision={page === '版不明' ? undefined : page === '同版' ? 1 : 2}>
               {page !== '本文なし' && (
                 <div className="note-body" data-heading-links>
-                  <p>{page === '前の節の改訂' ? 'C百円' : 'A百円'}</p>
-                  <p>B百円</p>
-                  <p>{page === '追記部分にしかない位置' ? 'B百円' : '追加'}</p>
+                  <h2>{page === '前の節の改訂' ? 'C' : 'A'}</h2>
+                  <p>{price}</p>
+                  {page !== '元の節を削除' && (
+                    <>
+                      <h2>{page === '同じ位置に別の節' ? 'C' : 'B'}</h2>
+                      <p>{page === '元の金額を改訂' ? `${prefix}千円` : price}</p>
+                    </>
+                  )}
+                  {page !== '同版' && <p>{page === '追記部分にしかない位置' ? price : '追加'}</p>}
                 </div>
               )}
               <QuoteSources noteId="n1" comments={[{ deleted: false, quote }]}>
@@ -164,11 +180,14 @@ oracleProperty({
       if (page === '照合後に改訂')
         holder.querySelector('main')?.setAttribute('data-note-revision', '3');
       await act(async () => holder.querySelector('button')?.click());
+      const target = holder.querySelector('.note-body :focus');
       result = {
-        移動先: holder.querySelector('p:focus')?.textContent ?? null,
+        移動先: target ? (target.previousElementSibling?.textContent ?? '節なし') : null,
         リンク: !!holder.querySelector('a'),
         引用: holder.querySelector('button span:last-child')?.textContent,
-        案内: !!holder.querySelector('[role=status] span'),
+        案内: holder
+          .querySelector('[role=status]')
+          ?.textContent?.includes(wordsIn('Comments')('quoteMissing')),
       };
     } catch (error) {
       result = { 例外: String(error) };
@@ -183,14 +202,17 @@ oracleProperty({
   check: (_, trace, expected) =>
     differs('クリック後', '位置と版', trace[0]?.value, expected) ?? pass,
   calibrations: [
-    {
-      name: '非公開版へのリンクを出す',
-      history: { enumerated: '改訂・非公開' },
-      law: '位置と版',
-      corrupt: (trace) =>
-        trace.map((o) => ({ ...o, value: { ...(o.value as object), リンク: true } })),
-    },
-  ],
+    { name: '追記だけでも移動を止める', page: '末尾追記・許可', wrong: { 移動先: null } },
+    { name: '同じ金額の先の節に移る', page: '末尾追記・許可', wrong: { 移動先: 'A' } },
+    { name: '削除後に残った節へ移る', page: '元の節を削除・許可', wrong: { 移動先: 'A' } },
+    { name: '元の位置を別の節に使う', page: '同じ位置に別の節・許可', wrong: { 移動先: 'C' } },
+    { name: '非公開版へのリンクを出す', page: '改訂・非公開', wrong: { リンク: true } },
+  ].map(({ name, page, wrong }) => ({
+    name,
+    history: { enumerated: page },
+    law: '位置と版',
+    corrupt: (trace) => trace.map((o) => ({ ...o, value: { ...(o.value as object), ...wrong } })),
+  })),
 });
 
 const table =

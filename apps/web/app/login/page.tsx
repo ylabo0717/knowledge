@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { ClientMessages } from '../../i18n/client-messages';
 import { headingTitle } from '../../lib/page-title';
+import { PageHeader } from '../page-header';
 import { hint, textLink } from '../styles';
 import { LanguageSwitch } from './language-switch';
 import { LoginMethods, type LoginSearchParams } from './login-methods';
@@ -18,7 +19,7 @@ export default async function LoginPage({ searchParams }: { searchParams: LoginS
   const t = await getTranslations('Login');
   return (
     <main>
-      <h1>{t('title')}</h1>
+      <PageHeader title={t('title')} />
       <ClientMessages names={['LoginForm']}>
         <LoginMethods searchParams={searchParams} />
       </ClientMessages>

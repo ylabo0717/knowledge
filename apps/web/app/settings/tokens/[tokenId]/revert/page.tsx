@@ -11,6 +11,7 @@ import {
   revertPeriod,
   revertSince,
 } from '../../../../../lib/token-writes';
+import { PageHeader } from '../../../../page-header';
 import { SkeletonWhenSlow } from '../../../../skeleton-when-slow';
 import { actionLink } from '../../../../styles';
 import { RevertWrites } from './revert-writes';
@@ -31,12 +32,7 @@ export default function RevertTokenWritesPage(props: Props) {
   return (
     // 登録を解く前に始まっていたエージェントの操作の結果にも、この画面の部品を出さない
     <main data-agent-hidden="" data-layout="list">
-      <p className="mt-0">
-        <Link href="/settings/tokens" className={actionLink}>
-          {t('back')}
-        </Link>
-      </p>
-      <h1>{t('title')}</h1>
+      <PageHeader title={t('title')} back={{ href: '/settings/tokens', label: t('back') }} />
       <SkeletonWhenSlow kind="list" content={Writes(props)} />
     </main>
   );

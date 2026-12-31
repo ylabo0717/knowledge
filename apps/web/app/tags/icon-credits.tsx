@@ -128,7 +128,7 @@ export function IconCredits() {
   const t = useTranslations('IconCredits');
   return (
     <details className="mt-8 text-meta text-muted">
-      <summary className="cursor-pointer">{t('title')}</summary>
+      <summary>{t('title')}</summary>
       <ul className="mt-2 mb-1 pl-5">
         {CREDITS.map(({ name, author, source, license }) => (
           <li key={source}>

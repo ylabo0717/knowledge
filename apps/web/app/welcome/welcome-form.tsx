@@ -32,7 +32,7 @@ export function WelcomeForm({
       initial={me.displayName}
       submitLabel={
         <>
-          {t('start')}
+          <span>{t('start')}</span>
           <ArrowRightIcon />
         </>
       }

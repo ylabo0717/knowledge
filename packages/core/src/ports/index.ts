@@ -761,6 +761,7 @@ export interface NotePublication {
 
 /** ロックした行を見て決めた、公開の扱い。publish 以外は何も書かない。unchanged は公開するものがない（下書きが公開中の版と同じ） */
 export type NotePublishDecision =
+  | { kind: 'successor_replaced' }
   | { kind: 'publish'; publication: NotePublication }
   | { kind: 'unchanged' }
   /** 題・タグ・本文か、また読めるようになる以前の版に秘密情報があり（調べきれないときも）、公開させない */
@@ -1288,7 +1289,10 @@ export interface NoteRepository {
    */
   publish(
     id: string,
-    decide: (current: NoteForUpdate | null) => NotePublishDecision,
+    decide: (
+      current: NoteForUpdate | null,
+      outdated: { successorId: string | null } | null,
+    ) => NotePublishDecision,
   ): Promise<Decided<NotePublishDecision>>;
   /**
    * ノートの行をロックして読み直し、decide が決めたとおりに公開範囲とゴミ箱を書いて、その決定と書いたあとの下書きを返す。

@@ -640,7 +640,7 @@
     "latestContents": "Open the latest table of contents for “{title}”",
     "missing": "You can’t read {count} of the {total} notes. {count, plural, one {Its position in the editor is} other {Their positions in the editor are}} {positions}.",
     "checkOrder": "Check in the editor",
-    "all": "All books",
+    "all": "Back to all books",
     "updated": "Book details and contents updated {at}",
     "noteUpdated": "Note updated",
     "contents": "Contents",
@@ -1281,6 +1281,8 @@
     "tagsAdded": "Tags added: {tags}",
     "tagsRemoved": "Tags removed: {tags}",
     "title": "Version history",
+    "backToNote": "Back to “{title}”",
+    "backToList": "Back to version history",
     "guide": "Changes are saved as a new version when you publish or stop editing for a while.",
     "none": "No versions yet.",
     "number": "Version {number}",
@@ -1411,7 +1413,7 @@
   },
   "Attachment": {
     "textFailed": "Could not load the text.",
-    "source": "Source note",
+    "source": "Back to the source note",
     "partial": "Only the beginning of the file is shown.",
     "textPending": "Extracting text. Reload this page in a moment.",
     "download": "Download",
@@ -1978,7 +1980,7 @@
   },
   "Help": {
     "title": "Help",
-    "all": "All help pages",
+    "all": "Back to all help pages",
     "none": "The help pages aren't available. Contact your administrator.",
     "section": {
       "start": "Get started",
@@ -2116,7 +2118,7 @@
     "clearDaily": "Clear date",
     "pinScope": "Pins only affect your list. Choose “Read this first” on a note to recommend it to readers.",
     "title": "My notes",
-    "back": "Go to my notes",
+    "back": "Back to my notes",
     "today": "Today's note (JST)",
     "tasks": "Unfinished tasks",
     "search": "Search my notes",
@@ -2166,7 +2168,7 @@
     "continuation": "Continued: {text}",
 
     "line": "Line {line}",
-    "ownNotes": "Go to my notes",
+    "ownNotes": "Back to my notes",
     "title": "Unfinished tasks",
     "more": "Show more tasks",
     "end": "No unfinished tasks in notes updated before this.",
@@ -2382,7 +2384,7 @@
   },
   "RevertTokenWrites": {
     "title": "Undo writes by a token",
-    "back": "Connect AI (MCP)",
+    "back": "Back to Connect AI (MCP)",
     "guide": "Undo writes by “{name}”. Uncheck any notes you want to keep. Comments aren't included.",
     "periods": "Time range",
     "period": {
@@ -2502,6 +2504,7 @@
   "Admin": {
     "userTable": "User table",
     "title": "Admin",
+    "back": "Back to admin",
     "screens": "Admin pages",
     "links": {
       "usage": {

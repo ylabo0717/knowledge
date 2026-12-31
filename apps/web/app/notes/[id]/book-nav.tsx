@@ -80,7 +80,7 @@ export function BookStrip({ book }: { book: OpenBook }) {
   const t = useTranslations('BookNav');
   return (
     <details className="mb-6 rounded-control bg-canvas px-4 py-2 text-meta xl:hidden xl:html-only:block print:hidden">
-      <summary className="cursor-pointer wrap-anywhere">
+      <summary className="wrap-anywhere">
         <span aria-hidden="true">{book.emoji ?? DEFAULT_BOOK_EMOJI} </span>
         <span className="font-semibold">{book.title}</span>{' '}
         <span className="whitespace-nowrap text-muted tabular-nums">

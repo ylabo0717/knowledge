@@ -1,6 +1,7 @@
 import { getTranslations } from 'next-intl/server';
 import { ClientMessages } from '../../../i18n/client-messages';
 import { headingTitle } from '../../../lib/page-title';
+import { PageHeader } from '../../page-header';
 import { LoginLinkForm } from './login-link-form';
 
 export const instant = false;
@@ -12,7 +13,7 @@ export default async function LoginLinkPage() {
   const t = await getTranslations('LoginLink');
   return (
     <main>
-      <h1>{t('title')}</h1>
+      <PageHeader title={t('title')} />
       <ClientMessages names={['LoginLinkForm']}>
         <LoginLinkForm />
       </ClientMessages>

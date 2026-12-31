@@ -466,7 +466,7 @@ function FeedRules({ open, aiGenerated }: { open: boolean } & Pick<HomePosition,
   const t = useTranslations('Home');
   return (
     <details open={open} className={`mb-3 ${hint}`}>
-      <summary className="cursor-pointer">{t('feedRules')}</summary>
+      <summary>{t('feedRules')}</summary>
       <p className="mt-2 mb-1">{t('feedRulesIntro')}</p>
       <ul className="m-0 grid gap-1 pl-5">
         <li>{t('feedRuleNew', { newNoteMinChars: FEED_RULES.newNoteMinChars })}</li>

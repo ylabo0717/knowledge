@@ -7,6 +7,7 @@ import { forPage, serverApi } from '../../lib/api-server';
 import { localeNames } from '../../lib/locale';
 import { safeNextPath } from '../../lib/next-path';
 import { headingTitle } from '../../lib/page-title';
+import { PageHeader } from '../page-header';
 import { hint } from '../styles';
 import { WelcomeForm } from './welcome-form';
 
@@ -22,7 +23,7 @@ export default function WelcomePage({ searchParams }: { searchParams: SearchPara
   const t = useTranslations('Welcome');
   return (
     <main>
-      <h1>{t('title')}</h1>
+      <PageHeader title={t('title')} />
       <Suspense fallback={null}>
         <WelcomeBody searchParams={searchParams} />
       </Suspense>

@@ -43,7 +43,7 @@ async function show(
 
 it('画面の言語の案内を読み、見出しの下に出す。管理者が変えていれば、その日時も出す', async () => {
   const template = await show('member', null);
-  expect(template).toMatch(/<h1>このサイトについて<\/h1>.*Purpose/s);
+  expect(template).toMatch(/<h1[^>]*>このサイトについて<\/h1>.*Purpose/s);
   expect(template).not.toContain('管理者が更新');
   expect(siteGuide).toHaveBeenCalledWith({ locale: 'en' });
   expect(await show('member', '2026-12-27T10:00:00+09:00')).toContain('管理者が更新');

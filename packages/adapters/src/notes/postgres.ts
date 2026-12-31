@@ -240,6 +240,14 @@ const openSession = ({
 >): OpenSession | null =>
   startedAt === null ? null : { editorId: sessionEditorId ?? ownerId, startedAt, lastEditedAt };
 
+async function visibleSuccessor(tx: Tx, id: string, ownerId: string) {
+  const [visible] = await tx
+    .select({ id: notes.id, successorId: notes.successorId })
+    .from(notes)
+    .where(and(eq(notes.id, id), isNotNull(notes.publishedRevisionId), listedFor(ownerId)));
+  return visible;
+}
+
 /**
  * ノートの行を FOR NO KEY UPDATE でロックして読み直す。ノートがなければ null。ID は書き換えないので、同じノートの書き込みと
  * 完全削除（purge の FOR UPDATE）だけを待たせ、このノートへのリンクを書くほかの公開（replaceLinks の FOR KEY SHARE）は待たせない。
@@ -251,6 +259,7 @@ async function lockNote(
   id: string,
 ): Promise<{
   current: NoteForUpdate;
+  outdated: { successorId: string | null } | null;
   draft: DraftContent;
   publishedRevisionId: string | null;
 } | null> {
@@ -306,6 +315,7 @@ async function lockNote(
   };
   return {
     current,
+    outdated: row.status === 'outdated' ? { successorId: row.successorId } : null,
     draft: {
       title: row.title,
       tags: row.tags,
@@ -607,12 +617,21 @@ export class PostgresNoteRepository implements NoteRepository {
 
   async publish(
     id: string,
-    decide: (current: NoteForUpdate | null) => NotePublishDecision,
+    decide: (
+      current: NoteForUpdate | null,
+      outdated: { successorId: string | null } | null,
+    ) => NotePublishDecision,
   ): Promise<Decided<NotePublishDecision>> {
-    if (!isUuid(id)) return { decision: decide(null), draft: null };
+    if (!isUuid(id)) return { decision: decide(null, null), draft: null };
     return this.db.transaction(async (tx) => {
       const locked = await lockNote(tx, id);
-      const decision = decide(locked?.current ?? null);
+      const visible = locked?.outdated?.successorId
+        ? await visibleSuccessor(tx, locked.outdated.successorId, locked.current.ownerId)
+        : null;
+      const decision = decide(
+        locked?.current ?? null,
+        locked?.outdated ? { successorId: visible?.id ?? null } : null,
+      );
       if (decision.kind !== 'publish' || locked === null)
         return { decision, draft: await readDraft(tx, id) };
 
@@ -1238,20 +1257,11 @@ export class PostgresNoteRepository implements NoteRepository {
         }
       }
       if (
-        change.expectedSuccessorId === null &&
+        (change.status === 'normal' || change.expectedSuccessorId === null) &&
         current.successorId &&
         !links.has(current.successorId)
       ) {
-        const [visible] = await tx
-          .select({ id: notes.id, successorId: notes.successorId })
-          .from(notes)
-          .where(
-            and(
-              eq(notes.id, current.successorId),
-              isNotNull(notes.publishedRevisionId),
-              listedFor(ownerId),
-            ),
-          );
+        const visible = await visibleSuccessor(tx, current.successorId, ownerId);
         if (visible) links.set(visible.id, visible);
       }
       const error = checkSuccessor(id.toLowerCase(), current, change, revision, links, (noteId) =>

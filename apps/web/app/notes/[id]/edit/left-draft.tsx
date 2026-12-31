@@ -15,6 +15,7 @@ import {
 import { TrashIcon, XIcon } from '../../../../components/ui/icons';
 import { type EditorSession, unsettledSession } from '../../../../lib/editor-session';
 import { useNoteWords } from '../../../../lib/use-note-words';
+import { PageHeader } from '../../../page-header';
 import { actions, textLink } from '../../../styles';
 import { CopyDraft } from '../../copy-draft';
 import { useWriterNotice } from '../../writer-only';
@@ -60,8 +61,7 @@ function Remains({ session }: { session: EditorSession }) {
 
   return (
     <>
-      <h1 className="wrap-anywhere">{t('title', { title })}</h1>
-      <p>{t('gone')}</p>
+      <PageHeader title={t('title', { title })} guide={t('gone')} />
       <p>
         {t.rich('guide', {
           a: (text) => (

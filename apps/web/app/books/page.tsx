@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
-import { PlusIcon } from '../../components/ui/icons';
+import { BookOpenIcon, PlusIcon } from '../../components/ui/icons';
 import { forPage, serverApi } from '../../lib/api-server';
 import { type BooksQuery, booksPath, booksQuery } from '../../lib/books';
 import { listPage } from '../../lib/list-page';
@@ -31,7 +31,10 @@ export default function BooksPage({ searchParams }: { searchParams: SearchParams
         {/* 名前はすぐ下の切り替えに出るので、見出しは読み上げにだけ出す */}
         <h1 className="sr-only">{t('title')}</h1>
         <SectionSwitch section="books">
-          <Link href="/books/new" className={linkButton('default', 'small')}>
+          <Link
+            href="/books/new"
+            className={`${linkButton('default', 'small')} max-[24rem]:pl-3.5`}
+          >
             <PlusIcon className="max-[24rem]:hidden" />
             {t('create')}
           </Link>
@@ -88,7 +91,11 @@ async function BookList({ query }: { query: BooksQuery }) {
       words={{ label: t('title'), more: t('more'), end: t('end') }}
       firstPath={booksPath(search)}
       nextPath={(next) => booksPath({ ...search, cursor: next })}
-      none={<EmptyState>{t(search.q === undefined ? 'none' : 'noMatch')}</EmptyState>}
+      none={
+        <EmptyState icon={<BookOpenIcon />}>
+          {t(search.q === undefined ? 'none' : 'noMatch')}
+        </EmptyState>
+      }
     >
       {(books) => books.map((book) => <BookItem key={book.id} book={book} />)}
     </PagedList>

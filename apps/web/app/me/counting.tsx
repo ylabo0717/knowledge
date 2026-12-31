@@ -7,7 +7,7 @@ export function Counting({ children }: { children: ReactNode }) {
   const t = useTranslations('MyPage');
   return (
     <details className={`${hint} mt-3`}>
-      <summary className="cursor-pointer">{t('counting')}</summary>
+      <summary>{t('counting')}</summary>
       <p className="mt-2 mb-0">{children}</p>
     </details>
   );

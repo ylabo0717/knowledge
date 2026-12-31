@@ -96,7 +96,7 @@ export function AppendComment({
       }}
     >
       <DialogTrigger size="small">
-        <CommentIcon />
+        <CommentIcon className="max-sm:ml-1" />
         <span className="max-sm:sr-only">{t('append')}</span>
       </DialogTrigger>
       <DialogContent finalFocus={() => (added.current ? body.view?.contentDOM : undefined)}>

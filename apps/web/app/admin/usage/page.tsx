@@ -25,6 +25,7 @@ import {
   rowHeader,
   table,
 } from '../../styles';
+import { AdminHeader } from '../admin-header';
 import { Bars, RateLines, StackedColumns } from './charts';
 import { Cohorts, PeoplePerCount } from './panels';
 import { dayBefore, FixedPeriod, Panel, Periods, periodNames, Tabs, Tile } from './parts';
@@ -41,7 +42,7 @@ export default async function UsagePage({ searchParams }: { searchParams: Search
   const t = await getTranslations('UsageParts');
   return (
     <main data-layout="wide">
-      <h1>{t('title')}</h1>
+      <AdminHeader title={t('title')} />
       <SkeletonWhenSlow kind="page" content={Usage({ searchParams })} />
     </main>
   );

@@ -1,15 +1,13 @@
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import { cache } from 'react';
-import { ArrowLeftIcon } from '../../../../../components/ui/icons';
 import { ClientMessages } from '../../../../../i18n/client-messages';
 import type { MailTemplate } from '../../../../../lib/api';
 import { forAdminPage, serverApi } from '../../../../../lib/api-server';
 import { dataTitle } from '../../../../../lib/page-title';
+import { PageHeader } from '../../../../page-header';
 import { SkeletonWhenSlow } from '../../../../skeleton-when-slow';
-import { actionLink } from '../../../../styles';
 import { SettingsDraft } from '../../settings-draft';
 import { MailTemplateForm } from './mail-template-form';
 
@@ -65,12 +63,11 @@ function TemplateView({ template, userId }: { template: MailTemplate; userId: st
   const t = useTranslations('MailTemplates');
   return (
     <>
-      <Link href="/admin/settings/mail-templates" className={actionLink}>
-        <ArrowLeftIcon />
-        {t('back')}
-      </Link>
-      <h1>{t(`kind.${template.kind}.name`)}</h1>
-      <p>{t(`kind.${template.kind}.guide`)}</p>
+      <PageHeader
+        title={t(`kind.${template.kind}.name`)}
+        back={{ href: '/admin/settings/mail-templates', label: t('back') }}
+        guide={t(`kind.${template.kind}.guide`)}
+      />
       {/* 破棄の確認でフォームを作り直しても、押したリンクは移動するまで残す。 */}
       <SettingsDraft key={`${userId}:${template.kind}`}>
         <MailTemplateForm initial={template} />

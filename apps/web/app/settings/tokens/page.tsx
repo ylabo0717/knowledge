@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
-import { ArrowLeftIcon } from '../../../components/ui/icons';
+import { KeyIcon } from '../../../components/ui/icons';
 import { ClientMessages } from '../../../i18n/client-messages';
 import type { ApiToken, RevokedToken } from '../../../lib/api';
 import { forPage, serverApi } from '../../../lib/api-server';
@@ -12,6 +12,7 @@ import { canWriteNotes, isExpired, permissionLabel } from '../../../lib/token-di
 import { revertPath } from '../../../lib/token-writes';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { EmptyState } from '../../empty-state';
+import { PageHeader } from '../../page-header';
 import { SkeletonWhenSlow } from '../../skeleton-when-slow';
 import { actionLink, card, expiredBadge, noteList, noteMeta } from '../../styles';
 import { IssueToken } from './issue-token';
@@ -28,12 +29,11 @@ export default function TokensPage() {
   return (
     // 登録を解く前に始まっていたエージェントの操作の結果にも、この画面の部品を出さない
     <main data-agent-hidden="">
-      <Link href="/settings" className={actionLink}>
-        <ArrowLeftIcon />
-        {t('back')}
-      </Link>
-      <h1>{t('title')}</h1>
-      <p>{t('guide')}</p>
+      <PageHeader
+        title={t('title')}
+        back={{ href: '/settings', label: t('back') }}
+        guide={t('guide')}
+      />
       <SkeletonWhenSlow kind="page" content={Tokens()} />
     </main>
   );
@@ -61,7 +61,7 @@ async function Tokens() {
           {t('issued')}
         </h2>
         {tokens.length === 0 ? (
-          <EmptyState>{t('none')}</EmptyState>
+          <EmptyState icon={<KeyIcon />}>{t('none')}</EmptyState>
         ) : (
           <>
             <p>{t('revokeUnused')}</p>

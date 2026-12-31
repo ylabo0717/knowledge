@@ -53,6 +53,13 @@ export function checkSuccessor(
   const { successorId, expectedSuccessorId, successorRevision } = change;
   // 別の画面が印を外していれば、リンクだけの操作では何も変えず、照合の失敗も返さない。
   if (current.status === 'normal' && change.status === undefined) return null;
+  // 印の解除はリンクも消す。古い画面が確認した相手を送らなければ、案内なしとして照合する。
+  if (change.status === 'normal') {
+    if (current.status === 'normal') return null;
+    const visible =
+      current.successorId && readable(current.successorId) ? current.successorId : null;
+    return visible === (expectedSuccessorId ?? null) ? null : 'successor_replaced';
+  }
   // 読めない案内先も画面ではリンクなし。存在を知らせず、新しいリンクを選べるようにする。
   if (expectedSuccessorId === null) {
     if (current.successorId !== null && readable(current.successorId)) return 'successor_replaced';

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
+import { BookmarkIcon } from '../../components/ui/icons';
 import { forPage, serverApi } from '../../lib/api-server';
 import { listPage } from '../../lib/list-page';
 import { FULL_TEXT_MATCH } from '../../lib/note-display';
@@ -7,10 +8,11 @@ import { sectionData } from '../../lib/page-failure';
 import { headingTitle } from '../../lib/page-title';
 import { EmptyState } from '../empty-state';
 import { NoteItem } from '../note-item';
+import { PageHeader } from '../page-header';
 import { PagedList } from '../paged-list';
 import { SearchForm } from '../search-form';
 import { SkeletonWhenSlow } from '../skeleton-when-slow';
-import { actionLink, hint } from '../styles';
+import { actionLink } from '../styles';
 import { BookmarkReview } from './bookmark-review';
 import { RefreshChanged } from './refresh-changed';
 
@@ -33,8 +35,7 @@ export default async function BookmarksPage({ searchParams }: { searchParams: Se
   const updated = sort === 'updated';
   return (
     <main data-layout="list">
-      <h1>{t('title')}</h1>
-      <p className={hint}>{t('readableOnly')}</p>
+      <PageHeader title={t('title')} guide={t('readableOnly')} />
       <SearchForm
         scope="bookmarks"
         label={t('search')}
@@ -88,7 +89,7 @@ async function Bookmarks(updated: boolean, cursor?: string) {
         words={{ label: t('title'), more: t('more'), end: t('end') }}
         firstPath={bookmarksPath()}
         nextPath={bookmarksPath}
-        none={<EmptyState>{t('none')}</EmptyState>}
+        none={<EmptyState icon={<BookmarkIcon />}>{t('none')}</EmptyState>}
       >
         {(items) =>
           items.map(({ note, excerpt, ...progress }) => (

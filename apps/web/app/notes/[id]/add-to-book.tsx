@@ -104,7 +104,7 @@ export function AddToBook({
             <Link
               href={newBookPath(noteId)}
               onClick={() => setOpen(false)}
-              className={`${linkButton()} box-border`}
+              className={linkButton()}
             >
               <PlusIcon />
               {t('create')}

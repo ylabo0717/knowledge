@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
-import { CheckIcon, SettingsIcon } from '../../components/ui/icons';
+import { BellIcon, CheckIcon, SettingsIcon } from '../../components/ui/icons';
 import { forPage, serverApi } from '../../lib/api-server';
 import { listPage } from '../../lib/list-page';
 import { isUnread, notificationLines, shownThrough } from '../../lib/notification-display';
@@ -10,6 +10,7 @@ import { headingTitle } from '../../lib/page-title';
 import { EmptyState } from '../empty-state';
 import { NotificationsSeen } from '../notification-bell';
 import { NotificationRow } from '../notification-row';
+import { PageHeader } from '../page-header';
 import { PagedList } from '../paged-list';
 import { SkeletonWhenSlow } from '../skeleton-when-slow';
 import { actionLink, card, linkButton } from '../styles';
@@ -25,15 +26,16 @@ export default function NotificationsPage({ searchParams }: { searchParams: Sear
   const t = useTranslations('NotificationsPage');
   return (
     <main data-layout="list">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-        <h1 id="notifications-title" tabIndex={-1} className="wrap-anywhere">
-          {t('title')}
-        </h1>
-        <Link href="/settings#notification-mails" className={actionLink}>
-          <SettingsIcon />
-          {t('mailSettings')}
-        </Link>
-      </div>
+      <PageHeader
+        title={t('title')}
+        focusId="notifications-title"
+        actions={
+          <Link href="/settings#notification-mails" className={actionLink}>
+            <SettingsIcon />
+            {t('mailSettings')}
+          </Link>
+        }
+      />
       <SkeletonWhenSlow kind="list" content={Notifications({ searchParams })} />
     </main>
   );
@@ -111,7 +113,7 @@ async function Notifications({ searchParams }: { searchParams: SearchParams }) {
         words={{ label: t('title'), more: t('more'), end: t('end') }}
         firstPath={pathOf()}
         nextPath={pathOf}
-        none={<EmptyState>{t(filtered ? 'noMatches' : 'none')}</EmptyState>}
+        none={<EmptyState icon={<BellIcon />}>{t(filtered ? 'noMatches' : 'none')}</EmptyState>}
       >
         {(items) =>
           items.map((item) => (
