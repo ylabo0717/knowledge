@@ -54,7 +54,6 @@ export async function LoginMethods({ searchParams }: { searchParams: LoginSearch
   if (failure.data === 'link_code') return <SsoLinkForm startHref={startHref} />;
   const sso = (
     <div className={form}>
-      {notice}
       {failure.success && (
         <p
           role={failure.data === 'pending' ? 'status' : 'alert'}
@@ -74,5 +73,10 @@ export async function LoginMethods({ searchParams }: { searchParams: LoginSearch
       </div>
     </div>
   );
-  return methods.code ? <LoginForm sso={sso} /> : sso;
+  return (
+    <>
+      {notice}
+      {methods.code ? <LoginForm sso={sso} /> : sso}
+    </>
+  );
 }
