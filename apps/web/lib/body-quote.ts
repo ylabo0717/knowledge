@@ -177,7 +177,8 @@ export function findQuote(
 export function unchangedPrefix(original: Element, current: Element): string | null {
   const before = readBodyText(original);
   const after = readBodyText(current);
-  if (!after.text.startsWith(`${before.text}\n`)) return null;
+  const prefix = before.text.endsWith('\n') ? before.text : `${before.text}\n`;
+  if (after.text.length <= before.text.length || !after.text.startsWith(prefix)) return null;
   const structure = (run: Run) => {
     const element = elementOf(run.node);
     const block = element.closest('h1,h2,h3,h4,h5,h6,p,th,td,li,pre,summary');

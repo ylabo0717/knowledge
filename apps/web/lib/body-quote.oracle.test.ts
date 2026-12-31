@@ -345,7 +345,11 @@ oracleProperty({
 });
 
 const original = '<h2>東</h2><p>百円</p><h2>西</h2><p>百円</p>';
+const withCode = `${original}<pre><code>x\n</code></pre>`;
 const revisions = [
+  ['コードの後に追記', `${withCode}<p>追記</p>`, withCode],
+  ['コードで終わる同じ本文', withCode, withCode],
+  ['コードの変更後に追記', `${withCode.replace('x', 'y')}<p>追記</p>`, withCode],
   ['末尾追記', `${original}<p>追記</p>`],
   ['節を追記', `${original}<h2>北</h2><p>百円</p>`],
   ['同じ本文', original],
@@ -365,6 +369,7 @@ const revisions = [
   [
     '取り消した見出しを段落に変更',
     '<h2>東</h2><p>百円</p><p><del>西</del></p><p>百円</p><p>追記</p>',
+    original.replace('西', '<del>西</del>'),
   ],
   ['本文なし', ''],
 ] as const;
@@ -379,14 +384,16 @@ oracleProperty({
   },
   histories: revisions,
   label: ([name]) => name,
-  model: ([name]) => (name === '末尾追記' || name === '節を追記' ? '東\n百円\n西\n百円' : null),
-  driver: ([name, html], observe) => {
+  model: ([name]) =>
+    name === 'コードの後に追記'
+      ? '東\n百円\n西\n百円\nx\n'
+      : name === '末尾追記' || name === '節を追記'
+        ? '東\n百円\n西\n百円'
+        : null,
+  driver: ([, html, previous = original], observe) => {
     try {
       const old = document.createElement('div');
-      old.innerHTML =
-        name === '取り消した見出しを段落に変更'
-          ? original.replace('西', '<del>西</del>')
-          : original;
+      old.innerHTML = previous;
       const current = document.createElement('div');
       current.innerHTML = html;
       observe('改訂', unchangedPrefix(old, current));

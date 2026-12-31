@@ -24,7 +24,7 @@ Select the part of the note you want to discuss.
 
 After you post, the quote links to the full version you quoted. It also shows the section and table column headings when they can be identified. Readers who cannot access that version see neither the link nor the headings.
 
-If a passage appears more than once, you can still select the quote to jump to the original passage when someone adds paragraphs at the end and the location is clear. If the passage has changed, follow the link to the version you quoted.
+If a passage appears more than once, you can still select the quote to jump to the original passage if the only change is an addition at the end and the original location is clear. If the passage has changed, follow the link to the version you quoted.
 
 ## Reply to a comment
 
