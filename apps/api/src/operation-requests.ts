@@ -487,11 +487,10 @@ function findQuarantined<T extends { nextAttemptAt: string | null }>(
   { failed, quarantined }: { failed: T[]; quarantined: number },
   isTarget: (one: T) => boolean,
 ): T | null {
-  const found = failed.find(isTarget);
-  if (found?.nextAttemptAt === null) return found;
-  const listed = failed.filter(({ nextAttemptAt }) => nextAttemptAt === null).length;
-  if (found === undefined && listed < quarantined) return null;
-  throw noRetry();
+  const listed = failed.filter(({ nextAttemptAt }) => nextAttemptAt === null);
+  const found = listed.find(isTarget);
+  if (!found && listed.length >= quarantined) throw noRetry();
+  return found ?? null;
 }
 const noRetry = () => new ORPCError(nothingToRetry.code, nothingToRetry);
 
@@ -506,7 +505,8 @@ async function findWebhook({ api }: Reviewing, id: string) {
 }
 const webhookReview = async ({ id }: { id: string }, reviewing: Reviewing): Promise<Review> => {
   const { url } = await findWebhook(reviewing, id);
-  return { target: [row('webhook', url)], basis: url };
+  // 同じ URL を 2 つ登録できるので、どちらかを ID で見分ける
+  return { target: [row('webhook', url, id)], basis: url };
 };
 
 /** 操作ごとの、本人に見せる対象の読み方。本人の画面で読めるものだけを読む */
@@ -665,7 +665,7 @@ const REVIEWS: {
   'admin.webhooks.retry': async ({ id }, reviewing) => {
     const { url, nextAttemptAt } = await findWebhook(reviewing, id);
     if (nextAttemptAt === null) throw noRetry();
-    return { target: [row('webhook', url)], basis: url };
+    return { target: [row('webhook', url, id)], basis: url };
   },
   'admin.webhooks.rotateSecret': webhookReview,
   announcement: nothing,

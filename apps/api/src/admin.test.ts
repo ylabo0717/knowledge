@@ -1482,10 +1482,6 @@ describe('管理（/admin）', () => {
         { issuer: 'file:///etc/passwd' },
         { issuer: 'https://user:pass@idp.example.com' },
         { issuer: 'https://idp.example.com/?a=1' },
-        // 見た目と違うサーバーを指す書き方
-        { issuer: 'https://evil.example\\.idp.example.com' },
-        { issuer: 'https://idp.ex\u0430mple.com' },
-        { issuer: 'https://idp.\texample.com' },
         { clientId: ' ' },
         { clientSecret: ' ' },
       ]) {
@@ -1560,7 +1556,6 @@ describe('管理（/admin）', () => {
         { url: 'file:///etc/passwd' },
         { url: 'http://user:pass@tei' },
         { url: 'http://tei/?a=1' },
-        { url: 'http://evil.example\\.tei' },
         { model: ' ' },
         { revision: '' },
         { minSimilarity: 1.1 },

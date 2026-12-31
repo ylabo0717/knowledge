@@ -257,6 +257,21 @@ describe('依頼の内容の見せ方', () => {
     ]);
   });
 
+  it('つなぐ先の URL は、見た目と違うサーバーを指していれば、実際につなぐ形で見せる', () => {
+    const issuer = (value: string) =>
+      requestRows('admin.ssoSettings.update', none, { issuer: value }, words)[0]?.value;
+    expect(issuer('https://IDP.example.com/realms/A')).toBe('https://IDP.example.com/realms/A');
+    expect(issuer('https://idp.example.com:443')).toBe('https://idp.example.com:443');
+    expect(issuer('https://evil.example\\.idp.example.com')).toBe(
+      'https://evil.example/.idp.example.com',
+    );
+    expect(issuer('https://idp.ex\u0430mple.com')).toBe('https://idp.xn--exmple-4nf.com/');
+    expect(issuer('https://idp.\texample.com')).toBe('https://idp.example.com/');
+    expect(
+      requestRows('admin.semanticSearchSettings.update', none, { url: 'http://a\\.tei' }, words),
+    ).toMatchObject([{ value: 'http://a/.tei' }]);
+  });
+
   it('検索の言い換えの組、上限なし、期限なし、なくなるお知らせの終了日時を見分けられる', () => {
     const rows = (
       operation: 'settings' | 'usageRecords' | 'announcement',

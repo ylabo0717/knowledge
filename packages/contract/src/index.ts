@@ -1824,11 +1824,8 @@ export const managedSsoSettings = ssoSettings.extend({
 /** 後ろにパスを続けて使う、サーバーの URL の形。クエリとフラグメントは付かない（発行者の URL は OpenID Connect Discovery 3 の決まり） */
 function isServerUrl(value: string): boolean {
   if (!URL.canParse(value)) return false;
-  const { origin, protocol, username, password, search, hash } = new URL(value);
-  if (!/^https?:$/.test(protocol) || username + password + search + hash !== '') return false;
-  // 「\」やタブ、似た形の文字で見た目と違うサーバーを指せないよう、ホストは実際につなぐ形（日本語なら xn--）で書かせる
-  const written = value.toLowerCase();
-  return written.startsWith(origin) && /^([:/]|$)/.test(written.slice(origin.length));
+  const { protocol, username, password, search, hash } = new URL(value);
+  return /^https?:$/.test(protocol) && username + password + search + hash === '';
 }
 
 /** 入力する SSO の設定。前後の空白は除く。issuer を書いたら、クライアント ID も要る */

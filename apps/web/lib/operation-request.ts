@@ -1,4 +1,3 @@
-import { webhookUrl } from '@knowledge/contract';
 import type { Locale } from 'next-intl';
 import type { Words } from '../i18n/words';
 import type { AdminUsersQuery } from './admin-users';
@@ -96,13 +95,26 @@ const TARGETS: Readonly<Record<string, 'id' | 'reader' | 'newOwner' | 'webhook'>
 /** 対象の値のうち、名前ではなく種類や状態を表すものの見せ方 */
 const TARGET_VALUES: Partial<
   Record<
-    OperationRequestReview['target'][number]['field'],
+    OperationRequestReview['target'][number]['field'] | 'id',
     (value: never, words: RequestWords) => string
   >
 > = {
   userState: (state: 'active' | 'disabled' | 'pending', { t }) => t(`userState.${state}`),
   event: (type: FailedDelivery['type'], { deliveries }) => eventTypeText(type, deliveries),
+  webhook: urlText,
 };
+
+/**
+ * つなぐ先の URL。「\」やタブ、似た形の文字を使うと、見た目と違うホストを指せる。
+ * 書いてあるホストが実際につなぐホストと違えば、実際につなぐ形で見せる
+ */
+function urlText(value: string): string {
+  if (!URL.canParse(value)) return value;
+  const { origin, href } = new URL(value);
+  const written = value.toLowerCase();
+  const asWritten = written.startsWith(origin) && /^([:/]|$)/.test(written.slice(origin.length));
+  return asWritten ? value : href;
+}
 
 /** 変える人が見ていた設定（base）。いまの値は API が読んで見せるので、出さない */
 const isBase = (path: string) => path.startsWith('base.');
@@ -201,7 +213,7 @@ const SETTINGS: Record<string, Field> = {
     },
   }),
   ...fieldsAt(['admin.ssoSettings.update:', 'admin.ssoSettings.check:settings.'], {
-    issuer: { label: ({ settings }) => settings.sso('issuer') },
+    issuer: { label: ({ settings }) => settings.sso('issuer'), value: urlText },
     clientId: { label: ({ settings }) => settings.sso('clientId') },
     trustEmail: {
       label: ({ settings }) => settings.sso('trustEmail'),
@@ -234,7 +246,7 @@ const SETTINGS: Record<string, Field> = {
   ...fieldsAt(
     ['admin.semanticSearchSettings.update:', 'admin.semanticSearchSettings.check:settings.'],
     {
-      url: { label: ({ settings }) => settings.semantic('url') },
+      url: { label: ({ settings }) => settings.semantic('url'), value: urlText },
       model: { label: ({ settings }) => settings.semantic('model') },
       revision: { label: ({ settings }) => settings.semantic('revision') },
       minSimilarity: { label: ({ settings }) => settings.semantic('minSimilarity') },
@@ -397,9 +409,8 @@ export function requestRows(
     const key = keyIn((one) => Object.hasOwn(TARGETS, one), operation, path);
     const field = key && TARGETS[key];
     if (field) {
-      // 送られたままの URL は、見た目と違うホストを指せる
-      const url = field === 'webhook' ? webhookUrl.safeParse(value).data : undefined;
-      rows.push({ label: t(`target.${field}`), value: url ?? String(value) });
+      const shown = TARGET_VALUES[field]?.(value as never, words) ?? String(value);
+      rows.push({ label: t(`target.${field}`), value: shown });
     }
   }
   // 入力になければ、その項目は空になる
