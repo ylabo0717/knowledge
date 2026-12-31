@@ -456,13 +456,14 @@ describe('API', () => {
       );
     });
 
-    it('ノートの更新・公開・完全削除と本の更新・削除だけが If-Match を受け取り、必須と示す', async () => {
+    it('ノートの更新・下書きの一部の書き換え・公開・完全削除と、本の更新・削除だけが If-Match を受け取り、必須と示す', async () => {
       const { operations, namesOf } = await readDocument();
       const names = [
         'DELETE /books/{id}',
         'DELETE /trash/{id}',
         'PATCH /books/{id}',
         'PATCH /notes/{id}',
+        'PATCH /notes/{id}/draft/section',
         'POST /notes/{id}/publish',
       ];
       const ifMatch = ({ parameters }: Operation) =>
