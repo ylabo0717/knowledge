@@ -1460,14 +1460,13 @@ describe('MCP（/mcp）', () => {
     );
   });
 
-  it('tools/list を並びの中に入れて送っても、使えるツールだけを並べる', async () => {
+  it('tools/list を並びの中に入れて送っても、使えるツールだけを並べる。呼び出しも混ぜたときは絞らず、使えないツールを FORBIDDEN で断る', async () => {
     const s = setup();
     const headers = { authorization: `Bearer ${s.token('alice', ['notes:read'])}` };
     const res = await postRaw(s.app, headers, [{ jsonrpc: '2.0', id: 1, method: 'tools/list' }]);
     const body = await res.text();
     expect(body).toContain('"list_notes"');
     expect(body).not.toContain('"create_note"');
-    // 呼び出しも混ぜたときは、使えないツールを「ツールがない」ではなく REST と同じ理由で断る
     const mixed = await postRaw(s.app, headers, [
       { jsonrpc: '2.0', id: 1, method: 'tools/list' },
       {
@@ -1477,7 +1476,9 @@ describe('MCP（/mcp）', () => {
         params: { name: 'create_note', arguments: { idempotencyKey: 'key-1', title: '手順' } },
       },
     ]);
-    expect(await mixed.text()).toContain('FORBIDDEN');
+    const mixedBody = await mixed.text();
+    expect(mixedBody).toContain('FORBIDDEN');
+    expect(mixedBody).toContain('"get_usage_retention"');
   });
 
   it('list_tags に author を渡すと、その人のノートのタグだけを数える', async () => {

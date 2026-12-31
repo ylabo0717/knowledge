@@ -162,13 +162,14 @@ type InputOf<P extends Procedure> =
 
 /**
  * Authorization ヘッダーの持ち主として手続きを呼ぶ MCP のサーバー。
- * ツールの一覧には、このトークンで使えるものだけを並べる。使えないツールの説明まで AI に読ませず、呼んで断られる手間も省く
+ * ツールの一覧には、このトークンで使えるものだけを並べる。使えないツールの説明まで AI に読ませず、呼んで断られる手間も省く。
+ * 例外は、一覧と呼び出しを 1 つの並びにして送る要求で、呼び出しを FORBIDDEN で断れるように、使えないものも並ぶ
  */
 function createServer(
   router: Router<typeof contract, RequestContext>,
   authorization: string,
   scopes: readonly TokenScope[],
-  /** ツールの一覧を返す要求か */
+  /** ツールの一覧を返すだけの要求か。呼び出しも混ざった並びなら false */
   listing: boolean,
 ) {
   const readsUsage = hasScope(scopes, 'usage:read');
@@ -189,7 +190,7 @@ function createServer(
       // 使えるツールが 1 つもないトークンにも、「知らない要求」ではなく空の一覧を返す
       capabilities: { tools: {} },
       instructions: [
-        `このトークンでのノートの読み取り（notes:read）は${permission('notes:read')}、下書きの作成・更新（notes:draft）は${permission('notes:draft')}、公開（notes:write）は${permission('notes:write')}です。ツール一覧には使えるものだけが並びます。`,
+        `このトークンでのノートの読み取り（notes:read）は${permission('notes:read')}、下書きの作成・更新（notes:draft）は${permission('notes:draft')}、公開（notes:write）は${permission('notes:write')}です。ツール一覧だけを求めると、使えるものだけが並びます。`,
         INSTRUCTIONS,
         ...(draftsOnly ? [DRAFT_ONLY_INSTRUCTIONS] : []),
         ...(readsUsage ? [USAGE_INSTRUCTIONS] : []),
@@ -197,7 +198,7 @@ function createServer(
     },
   );
   /**
-   * 手続きを呼ぶツールを足す。一覧を返すときは、権限の足りないものを足さない。それ以外の要求では足しておき、
+   * 手続きを呼ぶツールを足す。一覧を返すだけの要求なら、権限の足りないものを足さない。ほかの要求では足しておき、
    * 権限が変わる前の一覧から呼ばれても、「ツールがない」ではなく REST と同じ FORBIDDEN で断る。
    * 説明と入出力の形は手続きのもので、変えるものだけを指定する。
    */
@@ -425,7 +426,7 @@ export function mcpEndpoint(
       .clone()
       .json()
       .catch(() => undefined);
-    // 2025-03-26 版の仕様では、いくつかの要求を並びにして 1 度に送れる。呼び出しも混ざっていれば、使えないツールも断れるように足しておく
+    // 2025-03-26 版の仕様では、いくつかの要求を並びにして 1 度に送れる。サーバーは要求ごとに 1 つなので、呼び出しも混ざっていれば、一覧を絞るより、使えないツールを FORBIDDEN で断るほうを取る
     const methods = [parsedBody]
       .flat()
       .map((message) => (message as { method?: unknown } | null)?.method);
