@@ -23,6 +23,7 @@ import {
   PopoverTrigger,
 } from '../../../components/ui/popover';
 import { Radio, RadioGroup } from '../../../components/ui/radio';
+import { cookieValue } from '../../../lib/cookie-value';
 import { anchorShift, type ReadingAnchor, readingAnchor } from '../../../lib/reading-position';
 import {
   defaultReadingSettings,
@@ -50,13 +51,7 @@ const readingStore = {
     };
   },
   read(): string {
-    const prefix = `${READING_COOKIE}=`;
-    return (
-      document.cookie
-        .split('; ')
-        .find((item) => item.startsWith(prefix))
-        ?.slice(prefix.length) ?? ''
-    );
+    return cookieValue(document.cookie, READING_COOKIE) ?? '';
   },
   write(settings: ReadingSettings) {
     // biome-ignore lint/suspicious/noDocumentCookie: 同期で書いてすぐ組み直すため。非同期の Cookie Store API では、書き終わる前に組み直して読む位置を戻せない
