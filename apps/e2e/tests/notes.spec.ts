@@ -267,7 +267,8 @@ test('トップからリンクで開いたノートでも、本文の表示を�
 
 test('特大で表を右端まで送っても、申請番号と同じ行の氏名が見える', async ({ writer, reader }) => {
   const id = await published(writer, {
-    title: unique('申請一覧'),
+    // 題の幅が毎回変わると、折り返しの有無で表の位置が変わるので、決まった題にする
+    title: '申請一覧',
     markdown: [
       '| 氏名 | 所属 | 受付年月日 | 研修会場 | 申請状況 | 申請番号 |',
       '| --- | --- | --- | --- | --- | --- |',
@@ -290,11 +291,12 @@ test('特大で表を右端まで送っても、申請番号と同じ行の氏�
       await table.evaluate((el) => el.scrollWidth - el.clientWidth - el.scrollLeft),
     ).toBeLessThan(1);
   }).toPass({ intervals: [100] });
-  await expect(table.getByRole('cell', { name: '1234567' })).toBeInViewport({ ratio: 0.99 });
-  await expect(table.getByRole('columnheader', { name: '申請番号' })).toBeInViewport({
-    ratio: 0.99,
-  });
-  await expect(table.getByRole('cell', { name: '田中' })).toBeInViewport({ ratio: 0.99 });
+  // WebKit は表の枠を画素の単位に丸めてセルと比べるので、送り切っても、表の位置の端数によって 1px ほど欠けたことになる。
+  // 文字はセルの余白の内側にあるので、0.95 でも文字が欠ければ落ちる
+  const visible = { ratio: 0.95 };
+  await expect(table.getByRole('cell', { name: '1234567' })).toBeInViewport(visible);
+  await expect(table.getByRole('columnheader', { name: '申請番号' })).toBeInViewport(visible);
+  await expect(table.getByRole('cell', { name: '田中' })).toBeInViewport(visible);
 });
 
 // 戻る・進むと、隠れて残った前の画面の関わりは本物のブラウザーでしか再現しないので、ここで確かめる
