@@ -508,61 +508,88 @@ oracleProperty({
   ],
 });
 
-const choices = [selected, { ...selected, id: 't-2' }];
-const again = ['同じ入力', '打ち直し'] as const;
-const outcomes = ['成功', '失敗'] as const;
+const choices = [
+  { ...selected, markdown: '先の文' },
+  { ...selected, id: 't-2', markdown: '後の文' },
+];
+const actions = ['同じ入力', '打ち直し', '中止'] as const;
+
+// 最初に選ぶ候補を A に固定し、同じ題から選ぶ回数ごとに応答の順序を全て並べる。
+const sequences = [
+  { picks: ['A'], orders: ['1'] },
+  { picks: ['AA', 'AB'], orders: ['12', '21'] },
+  { picks: ['AAA', 'AAB', 'ABA', 'ABB'], orders: ['123', '132', '213', '231', '312', '321'] },
+];
+const selections = sequences.flatMap(({ picks: paths, orders }) =>
+  paths.flatMap((picks) =>
+    orders.flatMap((order) =>
+      actions.flatMap((action) =>
+        Array.from({ length: 2 ** picks.length }, (_, bits) => ({
+          picks,
+          order,
+          action,
+          failed: Array.from(picks, (_, i) => Boolean(bits & (1 << i))),
+        })),
+      ),
+    ),
+  ),
+);
+
 oracleProperty({
   id: 'template-reselection',
   owns: ['lib/own-templates.ts#insertTemplate'],
   law: {
     statement:
-      '読み込み中に同じ位置で選び直したら、最後の選択だけが本文と案内を変える。同じ文字を打ち直しただけでは挿入しない。',
-    authority: 'ひな形の挿入前に本文が変われば挿入しないという画面の案内と、選択の順序を守る約束',
+      '読み込み中に同じ位置で選び直したら、最後の選択だけが本文と案内を変える。同じ文字を打ち直しただけでも、入力を消して中止しても挿入しない。',
+    authority: 'GitHub #461 と、ひな形の挿入前に本文が変われば挿入しないという画面の案内',
     limits:
-      '同名の2件を同じ位置で選ぶ。打ち直し、選択の有無、成功と失敗、応答順を調べる。自動保存は実画面で確かめる。',
+      '同じ題の2件から1〜3回選んだ後、成功と失敗、全応答順を調べる。打ち直しは最初の選択直後、中止は最後の選択直後。自動保存は実画面で確かめる。',
   },
-  histories: again.flatMap((input) =>
-    outcomes.flatMap((a) => [
-      { input, a, b: null, order: 'A' },
-      ...outcomes.flatMap((b) => ['AB', 'BA'].map((order) => ({ input, a, b, order }))),
-    ]),
-  ),
-  label: ({ input, a, b, order }) => [input, a, b, order].join('・'),
-  model: ({ input, a, b, order }) => {
-    const before = { 本文: '/記号', 案内: [] };
-    const result =
-      (b ?? a) === '失敗'
-        ? { 本文: '/記号', 案内: [['ひな形を読み込めませんでした。もう一度選んでください。']] }
-        : !b && input === '打ち直し'
-          ? {
-              本文: '/記号',
-              案内: [
-                [
-                  'ひな形を挿入する前に本文が変わったため、挿入しませんでした。もう一度選んでください。',
-                ],
+  histories: selections,
+  label: ({ action, picks, failed, order }) =>
+    [action, picks, failed.map((f) => (f ? '失敗' : '成功')).join('・'), order].join('・'),
+  model: ({ action, picks, failed, order }) => {
+    const command = action === '中止' ? '' : '/記号';
+    const before = { 本文: command, 案内: [] };
+    const cancelled = action === '中止' || (picks.length === 1 && action === '打ち直し');
+    const result = failed.at(-1)
+      ? { 本文: command, 案内: [['ひな形を読み込めませんでした。もう一度選んでください。']] }
+      : cancelled
+        ? {
+            本文: command,
+            案内: [
+              [
+                'ひな形を挿入する前に本文が変わったため、挿入しませんでした。もう一度選んでください。',
               ],
-            }
-          : { 本文: b ? '後の文' : '先の文', 案内: [[null]] };
-    return order === 'A' ? [result] : [order === 'AB' ? before : result, result];
+            ],
+          }
+        : { 本文: picks.endsWith('A') ? '先の文' : '後の文', 案内: [[null]] };
+    const arrival = order.indexOf(String(picks.length));
+    return Array.from(order, (_, i) => (i < arrival ? before : result));
   },
-  driver: async ({ input, a, b, order }, observe) => {
+  driver: async ({ action, picks, failed, order }, observe) => {
     try {
       const first = delayedDraft();
-      const last = delayedDraft();
+      const requests = [first];
       const { editor, report, choose, getDraft } = await pick('/記号«»', choices, first.promise);
-      if (input === '打ち直し') {
+      if (action === '打ち直し') {
         editor.dispatch({ changes: { from: 0, to: 3 } });
         editor.dispatch({ changes: { from: 0, insert: '/記号' }, selection: { anchor: 3 } });
       }
-      if (b) {
-        getDraft.mockReturnValueOnce(last.promise);
-        await choose(1);
+      for (const choice of picks.slice(1)) {
+        const request = delayedDraft();
+        requests.push(request);
+        getDraft.mockReturnValueOnce(request.promise);
+        await choose(choice === 'A' ? 0 : 1);
       }
+      if (action === '中止') editor.dispatch({ changes: { from: 0, to: 3 } });
       const steps = [];
-      for (const name of order) {
-        if (name === 'A')
-          await first.send(a === '成功' ? { ...choices[0], markdown: '先の文' } : null);
-        else await last.send(b === '成功' ? { ...choices[1], markdown: '後の文' } : null);
+      for (const position of order) {
+        const i = Number(position) - 1;
+        const request = requests[i];
+        const item = choices.find((choice) => choice.id === getDraft.mock.calls[i]?.[0].id);
+        if (!request || !item) throw new Error('読み込んだひな形が見つからない');
+        await request.send(failed[i] ? null : item);
         steps.push({ 本文: editor.state.doc.toString(), 案内: [...report.mock.calls] });
       }
       observe('応答', steps);
@@ -574,16 +601,24 @@ oracleProperty({
   calibrations: [
     {
       name: '最初に届いたひな形を挿入する',
-      history: { enumerated: '打ち直し・成功・成功・AB' },
+      history: { enumerated: '打ち直し・AB・成功・成功・12' },
       law: '最後の選択',
       corrupt: (trace) =>
-        trace.map((o) => ({
-          ...o,
-          value: [
-            { 本文: '先の文', 案内: [[null]] },
-            { 本文: '先の文', 案内: [[null]] },
-          ],
-        })),
+        trace.map((o) => ({ ...o, value: Array(2).fill({ 本文: '先の文', 案内: [[null]] }) })),
+    },
+    {
+      name: '先に選んだ同じ原稿の応答で早く挿入してしまう',
+      history: { enumerated: '同じ入力・ABA・成功・失敗・成功・123' },
+      law: '最後の選択',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: Array(3).fill({ 本文: '先の文', 案内: [[null]] }) })),
+    },
+    {
+      name: '中止した命令で最後の応答を挿入する',
+      history: { enumerated: '中止・AA・失敗・成功・21' },
+      law: '最後の選択',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: Array(2).fill({ 本文: '先の文', 案内: [[null]] }) })),
     },
   ],
 });
