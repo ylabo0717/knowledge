@@ -1,5 +1,6 @@
 import {
   closeIdleSessions,
+  type DomainEvent,
   defaultRevisionSettings,
   type NewRevision,
   type NoteCreation,
@@ -1697,6 +1698,21 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           });
           expect(await purging).toBe(2);
         });
+      });
+
+      // 一度に消す数（1,000）の区切りをまたぐ数。1 つの SQL に渡せる値の数（65,535）を超えないように分けている
+      it('期限の来たノートがたまっても、分けてすべて完全に消し、ノートごとに記録する', async () => {
+        const count = 2001;
+        const { id: ownerId } = (await insertOwner()).owner;
+        await testDb.sql`insert into notes (id, owner_id, created_by_type, last_edited_by_type, deleted_at, purge_after)
+          select gen_random_uuid(), ${ownerId}, 'human', 'human', '2003-01-01', '2003-01-01' from generate_series(1, ${count})`;
+        const repository = new PostgresNoteRepository(testDb.db);
+        const now = new Date('2003-01-01T00:00:00.000Z');
+        const events = (noteId: string): DomainEvent[] => [{ type: 'note.purged', noteId }];
+        expect(await repository.purgeTrashed(now, events)).toBe(count);
+        const left =
+          await testDb.sql`select count(*)::int as n from notes where owner_id = ${ownerId}`;
+        expect(left).toEqual([{ n: 0 }]);
       });
 
       it('引き継ぐノートへのリンクを書いている公開を待たない', async () => {

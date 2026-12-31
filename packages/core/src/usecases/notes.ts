@@ -13,6 +13,7 @@ import {
   authorSearchText,
   authorTypeOf,
   type Backlink,
+  BODY_START_LENGTH,
   canManage,
   canRead,
   canReadDraft,
@@ -1746,13 +1747,41 @@ export async function listTrash(
   deps: Pick<NoteDeps, 'notes' | 'secrets'>,
   viewer: Viewer,
 ): Promise<TrashListItem[]> {
-  const trashed = await deps.notes.listTrash(viewer.userId);
-  return Promise.all(
-    trashed.map(async (note) => ({ note, ...(await recoveryPreview(deps, viewer, note)) })),
-  );
+  return withRecoveryPreviews(deps, viewer, await deps.notes.listTrash(viewer.userId));
 }
 
-export async function recoveryPreview(
+/** 仮見出しと書き出しを作るために、本文の先頭を一度に読むノートの数 */
+const RECOVERY_PREVIEW_BATCH = 100;
+
+/**
+ * 戻すノートを見分けるための仮見出しと書き出しを、ノートごとに付ける。
+ * 件数に上限のない一覧で使うので、本文は先頭だけを少しずつ読む（全部の本文を一度に読むと、API のメモリーを使い切らせられる）
+ */
+export async function withRecoveryPreviews<T extends { id: string; title: string }>(
+  deps: Pick<NoteDeps, 'notes' | 'secrets'>,
+  viewer: Viewer,
+  notes: readonly T[],
+): Promise<{ note: T; provisionalTitle: string | null; opening: string | null }[]> {
+  const items = [];
+  for (let i = 0; i < notes.length; i += RECOVERY_PREVIEW_BATCH) {
+    const batch = notes.slice(i, i + RECOVERY_PREVIEW_BATCH);
+    const starts = await deps.notes.draftBodyStarts(
+      batch.map((note) => note.id),
+      BODY_START_LENGTH,
+    );
+    items.push(
+      ...(await Promise.all(
+        batch.map(async (note) => {
+          const draft = { title: note.title, body: starts.get(note.id) ?? '' };
+          return { note, ...(await recoveryPreview(deps, viewer, draft)) };
+        }),
+      )),
+    );
+  }
+  return items;
+}
+
+async function recoveryPreview(
   deps: Pick<NoteDeps, 'secrets'>,
   viewer: Viewer,
   note: Pick<NoteDraft, 'title' | 'body'>,

@@ -454,6 +454,12 @@ async function replaceMentions(tx: Tx, noteId: string, mentions: NoteMention[]) 
 }
 
 /**
+ * 1 つのトランザクションで完全に消すノートの数。1 つの SQL に渡せる値は 65,535 個までなので、期限の来たノートを一度に消すと、
+ * たまりすぎたときに失敗し続け、だれのノートも消えなくなる
+ */
+const PURGE_BATCH = 1000;
+
+/**
  * ノートの保存。ノートのモジュールが持つテーブル（notes / note_revisions / tags / note_tags / note_links / note_mentions / note_readers /
  * note_changes / note_attachments / revision_attachments）とアウトボックスを書く
  */
@@ -920,7 +926,6 @@ export class PostgresNoteRepository implements NoteRepository {
       .select({
         id: notes.id,
         title: notes.title,
-        body: notes.body,
         trashGeneration: notes.trashGeneration,
         deletedAt: notes.deletedAt,
         purgeAfter: notes.purgeAfter,
@@ -949,8 +954,21 @@ export class PostgresNoteRepository implements NoteRepository {
     );
   }
 
-  purgeTrashed(now: Date, eventsFor: (noteId: string) => DomainEvent[]): Promise<number> {
-    return this.purge(lte(notes.purgeAfter, now), eventsFor);
+  async draftBodyStarts(ids: readonly string[], length: number): Promise<Map<string, string>> {
+    const rows = await this.db
+      .select({ id: notes.id, start: sql<string>`left(${notes.body}, ${length})` })
+      .from(notes)
+      .where(inArray(notes.id, [...ids]));
+    return new Map(rows.map(({ id, start }) => [id, start]));
+  }
+
+  async purgeTrashed(now: Date, eventsFor: (noteId: string) => DomainEvent[]): Promise<number> {
+    let total = 0;
+    for (;;) {
+      const purged = await this.purge(lte(notes.purgeAfter, now), eventsFor);
+      if (purged === 0) return total;
+      total += purged;
+    }
   }
 
   async purgeTrashedNote(
@@ -968,7 +986,7 @@ export class PostgresNoteRepository implements NoteRepository {
     return result === 'conflict' ? result : result > 0;
   }
 
-  /** ゴミ箱のノートのうち which に当たるものを完全に消し、消した数を返す */
+  /** ゴミ箱のノートのうち which に当たるものを、PURGE_BATCH 件まで完全に消し、消した数を返す */
   private purge(
     which: SQL | undefined,
     eventsFor: (noteId: string) => DomainEvent[],
@@ -992,6 +1010,7 @@ export class PostgresNoteRepository implements NoteRepository {
         .from(notes)
         .where(and(isNotNull(notes.deletedAt), which))
         .orderBy(asc(notes.id))
+        .limit(PURGE_BATCH)
         .for('update');
       if (generation !== undefined && locked.some((row) => row.trashGeneration !== generation))
         return 'conflict';
@@ -1831,7 +1850,6 @@ export class PostgresNoteRepository implements NoteRepository {
       .select({
         id: notes.id,
         title: notes.title,
-        body: notes.body,
         updatedAt: notes.updatedAt,
         createdByType: notes.createdByType,
         editing: sql<boolean>`${notes.sessionStartedAt} is not null`,

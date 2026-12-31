@@ -976,7 +976,7 @@ export interface NoteChange {
 }
 
 /** トークンが版を書いたノート（NoteRepository.listTokenWrites）。「トークンの版」は、そのトークンが since 以降に書いた版 */
-export interface TokenWrittenNote extends Pick<NoteDraft, 'body' | 'updatedAt'> {
+export interface TokenWrittenNote extends Pick<NoteDraft, 'updatedAt'> {
   id: string;
   /** 下書きの題 */
   title: string;
@@ -1340,6 +1340,8 @@ export interface NoteRepository {
    * ゴミ箱のノートは決まった日数で完全に消えて多くはたまらないので、ページ送りはしない
    */
   listTrash(ownerId: string): Promise<TrashedNote[]>;
+  /** 下書きの本文の先頭 length 文字（ID ごと）。ないノートは入らない。だれに見せてよいかは確かめない */
+  draftBodyStarts(ids: readonly string[], length: number): Promise<Map<string, string>>;
   /**
    * 完全に消す予定の日時が now 以前のゴミ箱のノートを、版・タグ・そのノートから出ているリンクとともに消し、消した数を返す。
    * ほかのノートからそのノートへのリンクは残し、リンク先を空（未作成のノートへのリンクと同じ）にする。

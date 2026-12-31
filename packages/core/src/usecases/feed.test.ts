@@ -119,6 +119,7 @@ function setup(
     transferPreview: unused,
     transferNotes: unused,
     listTrash: unused,
+    draftBodyStarts: unused,
     listDrafts: unused,
     countOwn: unused,
     setPinned: unused,

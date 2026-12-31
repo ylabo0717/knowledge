@@ -304,6 +304,9 @@ function setup() {
   /** listTrash が受け取った持ち主と、返すノート */
   const trashQueries: string[] = [];
   const trashed: TrashedNote[] = [];
+  /** draftBodyStarts が返す本文（ID ごと）と、受け取った ID の数 */
+  const trashedBodies = new Map<string, string>();
+  const bodyReads: number[] = [];
   /** listDrafts が受け取った読み方と、返すページ */
   const draftQueries: DraftListQuery[] = [];
   const draftPage: DraftListPage = { drafts: [], next: null };
@@ -469,6 +472,15 @@ function setup() {
       listTrash: async (ownerId) => {
         trashQueries.push(ownerId);
         return trashed;
+      },
+      draftBodyStarts: async (ids, length) => {
+        bodyReads.push(ids.length);
+        return new Map(
+          ids.flatMap((id) => {
+            const body = trashedBodies.get(id);
+            return body === undefined ? [] : [[id, body.slice(0, length)] as const];
+          }),
+        );
       },
       setAcceptsComments: async (id, ownerId, acceptsComments) => {
         commentSettings.push({ id, ownerId, acceptsComments });
@@ -651,6 +663,8 @@ function setup() {
     previews,
     sharers,
     trashQueries,
+    trashedBodies,
+    bodyReads,
     trashed,
     draftQueries,
     draftPage,
@@ -3772,7 +3786,8 @@ describe('公開範囲とゴミ箱', () => {
   describe('listTrash', () => {
     it('リポジトリに持ち主として viewer のユーザー ID を渡し、そのゴミ箱のノートを返す。管理者でも自分のものだけ', async () => {
       for (const viewer of [human, agent, admin]) {
-        const { deps, trashed, trashQueries } = setup();
+        const { deps, trashed, trashedBodies, trashQueries } = setup();
+        trashedBodies.set('n-1', '本文');
         trashed.push({
           trashGeneration: 1,
           visibility: 'public',
@@ -3781,7 +3796,6 @@ describe('公開範囲とゴミ箱', () => {
           publishedRevision: null,
           id: 'n-1',
           title: '題',
-          body: '本文',
           deletedAt: at,
           purgeAfter: new Date('2026-12-26T10:00:00+09:00'),
         });
@@ -3797,18 +3811,19 @@ describe('公開範囲とゴミ箱', () => {
     });
 
     it('題のないノートには、下書きの一覧と同じ仮見出しを付ける。秘密情報のおそれがあれば付けない', async () => {
-      const { deps, trashed } = setup();
+      const { deps, trashed, trashedBodies } = setup();
       const purgeAfter = new Date('2026-12-26T10:00:00+09:00');
-      for (const body of ['# 今日のメモ\n続き', '', '接続のメモ\nSECRET=abcd']) {
+      for (const [i, body] of ['# 今日のメモ\n続き', '', '接続のメモ\nSECRET=abcd'].entries()) {
+        const id = `n-${i}`;
+        trashedBodies.set(id, body);
         trashed.push({
           trashGeneration: 1,
           visibility: 'public',
           readers: [],
           coEditors: [],
           publishedRevision: null,
-          id: 'n-1',
+          id,
           title: ' ',
-          body,
           deletedAt: at,
           purgeAfter,
         });
@@ -3817,6 +3832,32 @@ describe('公開範囲とゴミ箱', () => {
       expect(items.map((item) => item.opening)).toEqual(['続き', null, null]);
       expect(items.map((item) => item.provisionalTitle)).toEqual(['今日のメモ', null, null]);
     });
+
+    it.each([0, 1, 100, 101, 250])(
+      '%i 件でも、本文を 100 件ずつ読み、どのノートにもその書き出しを付ける。読む間に消えたノートには付けない',
+      async (count) => {
+        const { deps, trashed, trashedBodies, bodyReads } = setup();
+        for (let i = 0; i < count; i++) {
+          if (i > 0) trashedBodies.set(`n-${i}`, `本文 ${i}`);
+          trashed.push({
+            trashGeneration: 1,
+            visibility: 'public',
+            readers: [],
+            coEditors: [],
+            publishedRevision: null,
+            id: `n-${i}`,
+            title: '題',
+            deletedAt: at,
+            purgeAfter: at,
+          });
+        }
+        const items = await listTrash(deps, human);
+        expect(items.map((item) => [item.note.id, item.opening])).toEqual(
+          Array.from({ length: count }, (_, i) => [`n-${i}`, i > 0 ? `本文 ${i}` : null]),
+        );
+        expect(Math.max(0, ...bodyReads)).toBeLessThanOrEqual(100);
+      },
+    );
   });
 
   describe('purgeTrash', () => {
@@ -4037,7 +4078,6 @@ describe('版の履歴と復元', () => {
           deps.notes.listTokenWrites = async () => [
             {
               id,
-              body,
               updatedAt: at,
               title: row.title,
               createdByType: 'human',
