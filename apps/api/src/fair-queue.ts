@@ -16,7 +16,7 @@ const MAX_WAITING = 300;
 const REQUESTS = { name: 'requests', running: 6 };
 /** 本文が届き終わるまで続くので、遅い回線で大きなファイルを送っている間に、同じ人の画面を待たせないよう分ける */
 const UPLOADS = { name: 'uploads', running: 3 };
-/** 大きなファイルが順番を待っている間に、同じ人の画面を待たせないよう分ける */
+/** 画像の多いページを開いても、同じ人のほかの要求の順番をふさがないよう分ける */
 const FILES = { name: 'files', running: 6 };
 /** 大きなファイルは送り終えるまで続くので、その間に小さな画像を待たせないよう、送り始める前に FILES を出てここに並ぶ */
 const DOWNLOADS = { name: 'downloads', running: 6 };

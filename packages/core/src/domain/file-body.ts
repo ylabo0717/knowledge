@@ -7,12 +7,12 @@ export interface ByteSpan {
 /** ストレージから 1 回に読む大きさ（バイト） */
 export const PIECE_BYTES = 1024 * 1024;
 
-/** PIECE_BYTES を超えるファイルで、最初に読む大きさ。送る順番を待つ応答が何百あっても、持っている先頭の分でメモリーを使い切らない */
+/** PIECE_BYTES を超えるファイルで、最初に読む大きさ。順番を待つ応答が何百あっても、先に読んだ分でメモリーを使い切らない */
 const FIRST_BYTES = 64 * 1024;
 
 /**
  * 送るファイルの中身。全体をメモリーに置くと、受け取る側が途中で止めた応答の数だけ、大きなファイルがたまる。そのため、受け取る側が
- * 求めるたびに PIECE_BYTES ずつ読む。ストレージから流したままにしないのは、止まった応答がストレージへの接続をふさぐため
+ * 求めるたびに PIECE_BYTES ずつ読む（大きなファイルの最初の分だけは FIRST_BYTES）。ストレージから流したままにしないのは、止まった応答がストレージへの接続をふさぐため
  */
 export interface FileBody {
   size: number;
@@ -28,16 +28,15 @@ export async function openFileBody(
   firstBytes = FIRST_BYTES,
 ): Promise<FileBody> {
   const size = end - start + 1;
-  const isLarge = size > pieceBytes;
   /** 2 つ目の始まり */
-  const second = start + (isLarge ? firstBytes : pieceBytes);
+  const second = start + (size > pieceBytes ? firstBytes : pieceBytes);
   const readUntil = (from: number, next: number) =>
     read({ start: from, end: Math.min(next - 1, end) });
   let first: Uint8Array | null = await readUntil(start, second);
   const takeFirst = () => {
     const piece = first ?? readUntil(start, second);
-    // 続きがあるなら、送り終えた分を最後まで持ち続けない。読み直すときは、もう一度ストレージから読む
-    if (isLarge) first = null;
+    // 渡した分は持ち続けない。2 度目に読むとき（文字コードを確かめてから送る HTML）は、もう一度ストレージから読む
+    first = null;
     return piece;
   };
   return {
