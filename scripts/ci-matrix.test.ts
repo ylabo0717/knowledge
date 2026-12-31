@@ -265,6 +265,7 @@ describe('一度落ちたテストの記録', () => {
     failed = 'E2E テスト',
     { name = 'E2E（flows 1/3）', at = '1' } = {},
   ) => ({
+    id,
     name,
     started_at: at,
     html_url: url(id),
@@ -359,7 +360,7 @@ describe('一度落ちたテストの記録', () => {
     expect(stdout).not.toContain(url(12));
     expect(record([[job(12), job(14, 'E2E テスト', { at: '2' })]], { issues }).status).toBe(1);
     // 再実行しなかったジョブは、次の回にも載る
-    expect(record([[job(12), job(15)]], { issues }).status).toBe(0);
+    expect(record([[job(15), job(12)]], { issues }).status).toBe(0);
   });
 
   it('準備や、外の状態で変わる検査が落ちただけなら、記録を求めない', () => {
@@ -368,6 +369,8 @@ describe('一度落ちたテストの記録', () => {
   });
 
   it('GitHub から読めなければ通さない', () => {
+    // 2 つの実行のうち、先に読むほうだけが失敗する
+    expect(record([[passed], [job(12)]], { broken: 'runs/1/jobs' }).status).not.toBe(0);
     for (const broken of ['workflows/ci.yml', 'jobs?', 'issues?', 'comments?'])
       expect(record([[job(12)]], { issues: [written(url(12))], broken }).status, broken).not.toBe(
         0,

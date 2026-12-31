@@ -405,13 +405,13 @@ jobs:
           runs=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$HEAD_SHA&per_page=100")
           ids=$(jq -r '.workflow_runs[].id' <<< "$runs")
           jobs=$(for id in $ids; do
-            gh api --paginate "repos/$REPO/actions/runs/$id/jobs?filter=all&per_page=100"
+            gh api --paginate "repos/$REPO/actions/runs/$id/jobs?filter=all&per_page=100" || exit 1 # $() の中では set -e が効かない
           done)
-          # 再実行しなかったジョブは次の回にも同じ時刻で載るので、1 つにまとめる
+          # 再実行しなかったジョブは次の回にも同じ時刻で載るので、最初の 1 つにまとめる
           failed=$(jq -rs '
             (env.TEST_STEPS | split("\n")) as $tests
             | [.[].jobs[] | select(any(.steps[]; .conclusion == "failure" and IN(.name; $tests[])))]
-            | unique_by([.name, .started_at])[] | "\(.html_url) \(.name)"' <<< "$jobs")
+            | group_by([.name, .started_at])[] | min_by(.id) | "\(.html_url) \(.name)"' <<< "$jobs")
           if [[ -z "$failed" ]]; then exit 0; fi
           since=$(jq -r '[.workflow_runs[].created_at] | min' <<< "$runs")
           issues=$(gh api --paginate "repos/$REPO/issues?state=all&since=$since&per_page=100")
