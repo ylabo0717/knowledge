@@ -6,7 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
 
 const api = vi.hoisted(() => ({ connections: vi.fn() }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({}) }));
+const router = vi.hoisted(() => ({ bfcacheId: 'first' }));
+vi.mock('next/navigation', () => ({ useRouter: () => router }));
 vi.mock('../../../lib/api', () => ({ browserApi: { notes: api } }));
 
 import { Connections } from './connections';
@@ -135,4 +136,28 @@ it('ほかのノートが付けた関係だけに、ノートの持ち主だけ�
   };
   expect(await buttons(false)).toBe(0);
   expect(await buttons(true)).toBe(1);
+});
+
+it('面を開いたままほかのページへ移り、リンクで開き直すと、面を閉じている', async () => {
+  api.connections.mockResolvedValue({
+    source: { id: 'n-1', title: '入口', url: '/notes/n-1', revision: 1, heading: null },
+    relations: [linked('new', 'normal')],
+    suggestions: [],
+    typedRelations: [],
+    truncated: false,
+  });
+  const render = () =>
+    root.render(
+      <WithMessages>
+        <Connections id="n-1" revision={1} manages={false} />
+      </WithMessages>,
+    );
+  await act(async () => render());
+  await act(async () => document.querySelector<HTMLElement>('.connections-button')?.click());
+  const expanded = () =>
+    document.querySelector('.connections-button')?.getAttribute('aria-expanded');
+  expect(expanded()).toBe('true');
+  router.bfcacheId = 'second';
+  await act(async () => render());
+  expect(expanded()).toBe('false');
 });

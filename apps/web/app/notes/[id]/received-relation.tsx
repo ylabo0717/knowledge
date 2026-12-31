@@ -1,19 +1,47 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Tooltip } from '../../../components/ui/tooltip';
 import { browserApi } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
+import { useReopened } from '../../../lib/server-value';
 import { Failure } from '../../failure-message';
 import { actionButton } from '../../styles';
 
 /**
- * ほかのノートがこのノートに付けた関係を、このノートの持ち主が外すボタン。外したあとは「元に戻す」に替わる。
- * 本文の見出しの下に出ている行も、API が返した状態に合わせて、その場で隠すか出す。画面を読み直すと本文が作り直され、
- * 面を開いたボタンとフォーカスの戻り先がなくなる
+ * 本文の見出しの下に出ている関係の行を、この画面で外したものだけ隠す。返す関数で、外したか戻したかを伝える。
+ * 画面を読み直すと本文が作り直され、面を開いたボタン（trigger）とフォーカスの戻り先がなくなるので、行だけを隠す。
+ * 離れたページも隠れて残り、相手のノートにも同じ関係の行があるので、ボタンのある本文の中だけを変える。
+ * 開き直したら届いた本文に合わせる（ほかの画面で戻していることがある）
  */
-export function ReceivedRelation({ id, relationId }: { id: string; relationId: string }) {
+export function useRemovedLines(trigger: HTMLElement | null) {
+  const [removed, setRemoved] = useState<readonly string[]>([]);
+  useReopened(() => setRemoved([]));
+  useEffect(() => {
+    const lines = trigger
+      ?.closest('.note-body')
+      ?.querySelectorAll<HTMLElement>('.section-relations > [data-relation]');
+    for (const line of lines ?? []) line.hidden = removed.includes(line.dataset.relation ?? '');
+  }, [trigger, removed]);
+  return (relationId: string, hidden: boolean) =>
+    setRemoved((now) => {
+      const others = now.filter((id) => id !== relationId);
+      return hidden ? [...others, relationId] : others;
+    });
+}
+
+/** ほかのノートがこのノートに付けた関係を、このノートの持ち主が外すボタン。外したあとは「元に戻す」に替わる */
+export function ReceivedRelation({
+  id,
+  relationId,
+  onChange,
+}: {
+  id: string;
+  relationId: string;
+  /** API が確定した状態を返したとき */
+  onChange: (relationId: string, hidden: boolean) => void;
+}) {
   const t = useTranslations('Connections.received');
   const errorMessage = useApiErrorMessage();
   const [hidden, setHidden] = useState(false);
@@ -31,10 +59,7 @@ export function ReceivedRelation({ id, relationId }: { id: string; relationId: s
         ? await browserApi.notes.showRelation(relation)
         : await browserApi.notes.hideRelation(relation);
       setHidden(now.hidden);
-      const line = document.querySelector<HTMLElement>(
-        `.section-relations [data-relation="${CSS.escape(relationId)}"]`,
-      );
-      if (line) line.hidden = now.hidden;
+      onChange(relationId, now.hidden);
     } catch (error) {
       setFailure(errorMessage(error, t('failed')));
     } finally {

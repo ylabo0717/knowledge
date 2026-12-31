@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { differs, type Observation, oracleProperty, pass } from '@tanstack/oracles';
-import { act, type ReactElement } from 'react';
+import { act, type ReactElement, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
 
 const notes = vi.hoisted(() => ({ hideRelation: vi.fn(), showRelation: vi.fn() }));
+const router = vi.hoisted(() => ({ bfcacheId: '1' }));
+vi.mock('next/navigation', () => ({ useRouter: () => router }));
 vi.mock('../../../lib/api', () => ({ browserApi: { notes } }));
 // 説明は、重ねるかフォーカスを移して待つと出る。待たずに読めるよう、いつも出す
 vi.mock('../../../components/ui/tooltip', () => ({
@@ -17,9 +19,18 @@ vi.mock('../../../components/ui/tooltip', () => ({
   ),
 }));
 
-import { ReceivedRelation } from './received-relation';
+import { ReceivedRelation, useRemovedLines } from './received-relation';
 
-const MOVES = ['押す', '応答が届く', '応答が届かない'] as const;
+/** 本文のボタンで開いた面（connections.tsx）。開き直すと面は閉じ、開くたびに取り直すので、ボタンを作り直す */
+function Opened({ relationId }: { relationId: string }) {
+  const [trigger] = useState(() => document.querySelector<HTMLElement>('#shown button'));
+  const onChange = useRemovedLines(trigger);
+  return (
+    <ReceivedRelation key={router.bfcacheId} id="n" relationId={relationId} onChange={onChange} />
+  );
+}
+
+const MOVES = ['押す', '応答が届く', '応答が届かない', '開き直す'] as const;
 type Move = (typeof MOVES)[number];
 
 /** 持ち主に見えるものと、サーバーへ送ったもの */
@@ -55,6 +66,7 @@ function sequences(length: number): Move[][] {
         waiting = true;
         return true;
       }
+      if (move === '開き直す') return !waiting;
       const possible = waiting;
       waiting = false;
       return possible;
@@ -68,7 +80,11 @@ function expected({ moves, line }: Given): Seen[] {
   let failed = false;
   const sent: Seen['sent'] = [];
   return moves.map((move) => {
-    if (move !== '押す') {
+    if (move === '開き直す') {
+      // 離れている間に、ほかの画面で戻していて、同じ HTML が届いた
+      hidden = false;
+      failed = false;
+    } else if (move !== '押す') {
       waiting = false;
       failed = move === '応答が届かない';
       if (!failed) hidden = !hidden;
@@ -93,10 +109,15 @@ async function run({ moves, line: listed }: Given): Promise<Seen[]> {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   // 引用符のある ID でも、ほかの行を隠さない
   const relationId = 'r"1';
-  document.body.innerHTML = `<ul class="section-relations"><li data-relation="r2"></li>${
-    listed ? '<li data-relation="r&quot;1"></li>' : ''
-  }</ul>`;
-  const [other, line] = [...document.querySelectorAll<HTMLElement>('li')];
+  const lines = (own: boolean) =>
+    `<ul class="section-relations"><li data-relation="r2"></li>${
+      own ? '<li data-relation="r&quot;1"></li>' : ''
+    }</ul>`;
+  // 先にあるのは、離れて隠れたまま残っている相手のノート。同じ関係の行がある
+  document.body.innerHTML = `<div class="note-body" id="left">${lines(true)}</div><div class="note-body" id="shown"><button></button>${lines(listed)}</div>`;
+  router.bfcacheId = '1';
+  const line = document.querySelector<HTMLElement>('#shown li:not([data-relation="r2"])');
+  const others = [...document.querySelectorAll<HTMLElement>('li')].filter((li) => li !== line);
   const host = document.body.appendChild(document.createElement('div'));
   const root = createRoot(host);
   const sent: Seen['sent'] = [];
@@ -116,21 +137,24 @@ async function run({ moves, line: listed }: Given): Promise<Seen[]> {
   notes.hideRelation.mockReset().mockImplementation(call('外す'));
   notes.showRelation.mockReset().mockImplementation(call('戻す'));
   try {
-    await act(async () =>
+    const render = () =>
       root.render(
         <WithMessages>
-          <ReceivedRelation id="n" relationId={relationId} />
+          <Opened relationId={relationId} />
         </WithMessages>,
-      ),
-    );
+      );
+    await act(async () => render());
     const seen: Seen[] = [];
     for (const move of moves) {
       await act(async () => {
         if (move === '押す') host.querySelector('button')?.click();
         else if (move === '応答が届く') reply.answer();
-        else reply.fail();
+        else if (move === '開き直す') {
+          router.bfcacheId += '1';
+          render();
+        } else reply.fail();
       });
-      if (other?.hidden) throw new Error('ほかの行を隠した');
+      if (others.some((li) => li.hidden)) throw new Error('ほかの行を隠した');
       seen.push({
         sent: [...sent],
         line: line?.hidden === false,
@@ -158,12 +182,16 @@ const PRESSED = `行あり: ${Array.from({ length: 6 }, () => '押す').join(' �
 
 oracleProperty({
   id: 'received-relation',
-  owns: ['app/notes/[id]/received-relation.tsx#ReceivedRelation'],
+  owns: [
+    'app/notes/[id]/received-relation.tsx#ReceivedRelation',
+    'app/notes/[id]/received-relation.tsx#useRemovedLines',
+  ],
   law: {
     statement:
-      '外す・元に戻すは、応答を待つ間に押しても 1 回しか送らない。応答が届くまでは見た目を変えず、届いたら、ボタンと本文の行をどちらも確定した状態にする。届かなければ元のまま知らせ、押し直せる。',
+      '外す・元に戻すは、応答を待つ間に押しても 1 回しか送らない。応答が届くまでは見た目を変えず、届いたら、ボタンと本文の行をどちらも確定した状態にする。届かなければ元のまま知らせ、押し直せる。変えるのは、押したボタンのある本文の行だけ。画面を開き直したら、届いた本文のとおりに行を出す。',
     authority: 'Issue #247、CLAUDE.md の書き込みの原則の 2、received-relation.tsx の注釈',
-    limits: '手は 6 つまで。だれが外せるかは API の検査で確かめる。',
+    limits:
+      '手は 6 つまで。応答を待つ間の開き直しは調べない。だれが外せるかは API の検査で確かめる。',
   },
   histories: [true, false].flatMap((line) => sequences(6).map((moves) => ({ moves, line }))),
   label: ({ moves, line }) => `${line ? '行あり' : '行なし'}: ${moves.join(' → ')}`,
