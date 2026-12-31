@@ -149,3 +149,55 @@ oracleProperty({
     },
   ],
 });
+
+const clearCases = [];
+for (const visible of [undefined, null, 'b', 'c', 'hidden']) {
+  for (const expected of [undefined, null, 'b', 'c']) {
+    clearCases.push({ visible, expected });
+  }
+}
+oracleProperty({
+  id: 'clear-outdated',
+  owns: ['src/domain/note.ts#checkSuccessor'],
+  law: {
+    statement:
+      '印を外す操作で、確認後に付いたり差し替わったりした案内を消さない。案内が読めない場合は「なし」と同じ扱いにする。',
+    authority: '#461、公開中の案内を見てから解除する。',
+    limits:
+      '持ち主が、印を付けたノートから直接解除するか、解除済みの操作を再送。再公開は別に確認する。',
+  },
+  histories: clearCases,
+  label: (h) => `${String(h.visible)}/${String(h.expected)}`,
+  model: ({ visible, expected }) => {
+    if (visible === undefined) return null;
+    const matches =
+      visible === 'b' ? expected === 'b' : visible === 'c' ? expected === 'c' : expected == null;
+    return matches ? null : 'successor_replaced';
+  },
+  driver: ({ visible, expected }, observe) => {
+    try {
+      observe(
+        '解除',
+        checkSuccessor(
+          'a',
+          { status: visible === undefined ? 'normal' : 'outdated', successorId: visible ?? null },
+          { status: 'normal', expectedSuccessorId: expected },
+          null,
+          new Map(),
+          (id) => id !== 'hidden',
+        ),
+      );
+    } catch (e) {
+      observe('解除', String(e));
+    }
+  },
+  check: (_, trace, expected) => differs('解除', '案内を保つ', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '古い印の解除で新しい案内も消す',
+      history: { enumerated: 'c/b' },
+      law: '案内を保つ',
+      corrupt: () => [{ checkpoint: '解除', value: null }],
+    },
+  ],
+});

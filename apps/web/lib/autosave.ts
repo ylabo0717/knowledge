@@ -189,6 +189,7 @@ export type SaveRequest =
       audience?: Audience;
       confirmSecrets?: true;
       clearOutdated?: true;
+      expectedSuccessorId?: string;
     }
   /** 公開の結果を受け取れなかったので、公開中の版を読んで（GET /notes/{id}）公開できていたかを確かめる */
   | { kind: 'check'; id: string }
@@ -264,6 +265,7 @@ export interface Publication {
   revision: number;
   /** 持ち主が「情報が古い」としている */
   outdated: boolean;
+  successorId?: string;
   content: Draft;
 }
 
@@ -286,7 +288,13 @@ export interface AutosaveState {
    * 公開の確認の確定が押され、確かめた題・タグ・本文（draft）の保存が済むのを待っている。
    * confirmSecrets は、見つけた秘密情報を確かめたうえで押した（確かめたのは draft と同じ、保存した題・タグ・本文）
    */
-  publishWanted: (Confirmation & { confirmSecrets: boolean; clearOutdated: boolean }) | null;
+  publishWanted:
+    | (Confirmation & {
+        confirmSecrets: boolean;
+        clearOutdated: boolean;
+        expectedSuccessorId?: string | undefined;
+      })
+    | null;
   /** 秘密情報らしいもの（か、調べきれなかったこと）で公開を止められた。本人が確かめるか題・タグ・本文を書き換えるまで出す */
   secretsFound: SecretScan | null;
   publishTrouble: PublishTrouble | null;
@@ -333,7 +341,13 @@ export type AutosaveEvent =
   /**
    * 公開の確認の確定。confirmed は本人が確かめた内容。confirmSecrets は、確認に出した秘密情報の警告を確かめたうえで押した
    */
-  | { type: 'publish'; confirmed: Confirmation; confirmSecrets?: boolean; clearOutdated?: boolean }
+  | {
+      type: 'publish';
+      confirmed: Confirmation;
+      confirmSecrets?: boolean;
+      clearOutdated?: boolean;
+      expectedSuccessorId?: string | undefined;
+    }
   | { type: 'published'; note: NoteRef }
   /** 秘密情報らしいもので公開を止められた（422 SECRETS_FOUND） */
   | { type: 'secretsFound'; secrets: SecretScan }
@@ -617,7 +631,14 @@ function startSave(state: AutosaveState, flush = false): Step {
         target,
         ...(sameAudience(audience, target) ? {} : { audience }),
         ...(publishWanted.confirmSecrets ? { confirmSecrets: true } : {}),
-        ...(publishWanted.clearOutdated ? { clearOutdated: true } : {}),
+        ...(publishWanted.clearOutdated
+          ? {
+              clearOutdated: true,
+              ...(publishWanted.expectedSuccessorId && {
+                expectedSuccessorId: publishWanted.expectedSuccessorId,
+              }),
+            }
+          : {}),
       },
     };
   }
@@ -810,6 +831,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
           ...confirmed,
           confirmSecrets: event.confirmSecrets === true && secretsToConfirm(pressed) !== null,
           clearOutdated: event.clearOutdated === true,
+          expectedSuccessorId: event.expectedSuccessorId,
         },
         secretsFound: null,
         publishTrouble: null,

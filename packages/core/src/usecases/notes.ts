@@ -947,6 +947,7 @@ function linkedNoteIds(links: NoteLink[]): string[] {
 
 /** 「公開する」の結果。下書きを返すときの secrets は、返す下書きを調べた結果 */
 export type PublishNoteResult =
+  | { kind: 'successor_replaced' }
   | { kind: 'published'; draft: NoteDraft; secrets: ContentScan }
   | { kind: 'unchanged'; draft: NoteDraft; secrets: ContentScan }
   | { kind: 'not_found' }
@@ -1006,6 +1007,7 @@ export async function publishNote(
     confirmSecrets?: boolean;
     audience?: NextAudience;
     clearOutdated?: boolean;
+    expectedSuccessorId?: string | null | undefined;
   } & PublishTarget,
 ): Promise<PublishNoteResult> {
   const at = deps.clock.now();
@@ -1051,7 +1053,7 @@ export async function publishNote(
     findReaders(deps, audience),
   ]);
 
-  const decided = await deps.notes.publish(id, (current): NotePublishDecision => {
+  const decided = await deps.notes.publish(id, (current, mark): NotePublishDecision => {
     const refusal =
       denyWrite(current, viewer) ??
       (audience === undefined && !clearOutdated ? null : denyManage(current, viewer));
@@ -1064,6 +1066,8 @@ export async function publishNote(
     }
     const { session, latestRevision, publishedRevision } = current;
     if (!hasUnpublishedChanges(current)) return { kind: 'unchanged' };
+    if (clearOutdated && mark && mark.successorId !== (options.expectedSuccessorId ?? null))
+      return { kind: 'successor_replaced' };
     const access = audience === undefined ? null : nextAccess(current, audience, found);
     if (access !== null && 'kind' in access) return access;
     if (rendered === null) return { kind: 'too_complex' };
@@ -1130,6 +1134,7 @@ export async function publishNote(
       return refusedBySecrets;
     case 'not_found':
     case 'forbidden':
+    case 'successor_replaced':
     case 'too_complex':
     case 'user_not_found':
       return decision;
