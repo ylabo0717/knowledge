@@ -117,14 +117,15 @@ const compact = (text: string) => text.replaceAll(/\s/gu, '').toLowerCase();
 
 /**
  * 「〜はいつ生まれた」「〜の面積は」の、〜を語に分ける。語ごとに、どれかが書いてあればその語を書いているとみなす文字を並べる。
- * 続く漢字は、名字か名前だけ（「信長」）でも、「都」などを省いてもよいように、2 文字ずつに分ける
+ * 続く漢字は、名字か名前だけ（「信長」）でも、「都」などを省いてもよいように、2 文字ずつに分ける。
+ * 「彼」「妻」のような 1 文字は、名前に言い換えて書くので確かめない
  */
 function subjectOf(question: string): string[][] {
   const [, name = ''] =
     /^(.+?)(?:は|が|の(?:生年|没年|[^の]{0,6}面積))/u.exec(compact(question)) ?? [];
   // 「京都出身の作家の山田花子」のような説明は、節には書いていないことが多いので、最後の名前だけを見る
   const last = name.split(/[のでた、]/u).findLast((part) => part !== '') ?? '';
-  return (last.match(/[一-龥々]+|[ァ-ヴー]+|[a-z0-9]+/gu) ?? []).map((run) =>
+  return (last.match(/[一-龥々]{2,}|[ァ-ヴー]+|[a-z0-9]+/gu) ?? []).map((run) =>
     /^[一-龥々]{3,}$/u.test(run)
       ? Array.from({ length: run.length - 1 }, (_, i) => run.slice(i, i + 2))
       : [run],
