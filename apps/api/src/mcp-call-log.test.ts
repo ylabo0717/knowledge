@@ -165,7 +165,9 @@ describe('MCP のツールの記録', () => {
   it('待ちきれずに切られたら、結果が出る前でも記録する', async () => {
     const res = await setup().call('list_tags', { author: 'hang' });
     await res.body?.cancel();
-    expect(calls()).toMatchObject([{ tool: 'list_tags', outcome: 'CANCELLED' }]);
+    expect(calls()).toMatchObject([
+      { tool: 'list_tags', outcome: 'CANCELLED', requestId: res.headers.get('x-request-id') },
+    ]);
   });
 
   it('params のない要求でも、ツールを呼ぶ要求として記録する', async () => {

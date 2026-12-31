@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { getLogger } from '@knowledge/logger';
 import { getMeter } from '@knowledge/metrics';
 import type { CallToolResult } from '@modelcontextprotocol/server';
@@ -41,7 +42,8 @@ export function toolCallLog() {
       });
       logger.info('{tool} {outcome}', { tool, outcome, ms: Math.round(ms * 10) / 10, bytes });
     };
-    const cancelled = () => record('CANCELLED', 0);
+    // 止めるのは要求の処理の外なので、ログの文脈（要求の ID）をここで持たせておく
+    const cancelled = AsyncLocalStorage.bind(() => record('CANCELLED', 0));
     signal.addEventListener('abort', cancelled);
     try {
       const result = await run();
