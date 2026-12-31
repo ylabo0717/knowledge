@@ -7,6 +7,7 @@ import {
   startCompletion,
 } from '@codemirror/autocomplete';
 import type { EditorState, TransactionSpec } from '@codemirror/state';
+import type { EditorView } from '@codemirror/view';
 import { TEMPLATE_TAG, tagKey, withLf } from '@knowledge/contract';
 import type { Words } from '../i18n/words';
 import type { ApiClient, NoteDraft, OwnNote } from './api';
@@ -123,11 +124,15 @@ export function ownTemplateSource(
   };
 }
 
+// 同じ候補を同じ位置で選び直しても、前の読み込みで本文や案内を変えない。
+const latestPick = new WeakMap<EditorView, symbol>();
+
 /** ひな形を追加する候補。書いている原稿から離れないよう、タグを付けた新しいノートを別のタブで開く */
 const createTemplate = (t: Words<'BodyEditor'>, report: (failure: null) => void): Completion => ({
   label: t('template.create'),
   detail: t('template.createDetail', { tag: TEMPLATE_TAG }),
   apply: (view, completion, from, to) => {
+    latestPick.delete(view);
     view.dispatch({ changes: { from, to }, annotations: pickedCompletion.of(completion) });
     report(null);
     window.open(newNotePath({ tag: TEMPLATE_TAG }), '_blank', 'noopener');
@@ -155,7 +160,7 @@ function currentTemplate(draft: NoteDraft, t: Words<'BodyEditor'>, words: NoteWo
 
 /**
  * 一覧で選んだひな形と下書きの ID・版・題・タグが一致するときだけ、下書きの本文を入れる。
- * 読んでいる間に打った行や、読み取り専用になった本文は変えない
+ * 読んでいる間に本文が変わったり、読み取り専用になったりした場合は挿入しない
  */
 const insertTemplate =
   (
@@ -166,16 +171,18 @@ const insertTemplate =
     words: NoteWords,
   ): Completion['apply'] =>
   (view, completion, from, to) => {
-    const line = view.state.doc.lineAt(from).text;
+    const pick = Symbol();
+    latestPick.set(view, pick);
+    const current = () => latestPick.get(view) === pick && view.dom.isConnected;
+    const { doc } = view.state;
     closeCompletion(view);
     void api.notes
       .getDraft({ id: selected.id })
       .then((draft) => {
-        // 作り直されて画面から消えたエディターには入れない
-        if (!view.dom.isConnected) return;
+        if (!current()) return;
         const { state } = view;
-        const unchanged = from <= state.doc.length && state.doc.lineAt(from).text === line;
-        if (!unchanged || state.doc.lineAt(from).from !== from || state.readOnly) {
+        // 同じ文字を打ち直しても、選んだ時点の本文とは別の原稿として扱う。
+        if (state.doc !== doc || state.readOnly) {
           report(t('template.bodyChanged'));
           return;
         }
@@ -213,7 +220,9 @@ const insertTemplate =
         });
         report(null);
       })
-      .catch(() => report(t('template.failed')));
+      .catch(() => {
+        if (current()) report(t('template.failed'));
+      });
   };
 
 /** from〜to（打った / と絞り込みの文字）をひな形の本文に置き換える。カーソルは、書き始める所として最初の空行に、なければ終わり（表で終わるなら、空行を挟んだ行）に置く */

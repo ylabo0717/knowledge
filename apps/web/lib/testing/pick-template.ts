@@ -62,10 +62,29 @@ export async function pick(
     words: jaNoteWords,
     t: wordsIn('BodyEditor'),
   });
-  const { head } = editor.state.selection.main;
-  const result = await source(new CompletionContext(editor.state, head, false));
-  const option = result?.options[index];
-  if (!result || typeof option?.apply !== 'function') throw new Error('選べる候補がない');
-  option.apply(editor as unknown as EditorView, option, result.from, head);
-  return { editor, getDraft, report, option };
+  async function choose(position: number) {
+    const { head } = editor.state.selection.main;
+    const result = await source(new CompletionContext(editor.state, head, false));
+    const option = result?.options[position];
+    if (!result || typeof option?.apply !== 'function') throw new Error('選べる候補がない');
+    option.apply(editor as unknown as EditorView, option, result.from, head);
+    return option;
+  }
+  const option = await choose(index);
+  return { editor, getDraft, report, option, choose };
+}
+
+/** 通信の結果を指定した順に届け、本文と案内が更新されてから返す */
+export function delayedDraft() {
+  let answer: (value: unknown) => void;
+  const promise = new Promise((resolve) => {
+    answer = resolve;
+  });
+  return {
+    promise,
+    async send(draft: object | null) {
+      answer(draft ?? Promise.reject(new Error('通信失敗')));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    },
+  };
 }

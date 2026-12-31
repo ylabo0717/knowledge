@@ -9,8 +9,9 @@ const include =
   suite === 'autosave' ? [autosave] : suite === 'other' ? [all, `!${autosave}`] : [all];
 
 /**
- * oracle-gaps（本物のコードに 1 か所ずつ誤りを入れ、照合が見つけるかを調べる）のための設定。
- * vitest.config.ts は projects に分けてあり、oracle-gaps が受け付けないので分ける。使い方は .claude/skills/formal-verification
+ * oracle-gaps（本物のコードに 1 か所ずつ誤りを入れ、照合が見つけるかを調べる）と bench の設定。
+ * vitest.config.ts の複数の projects は oracle-gaps が受け付けず、bench では同じ計測が二度走る。
+ * ここでは一つにまとめる。使い方は .claude/skills/formal-verification と pnpm --filter @knowledge/web bench。
  */
 export default defineConfig({
   // vitest.config.ts と同じ理由で、部品（.tsx）をここで変換する
