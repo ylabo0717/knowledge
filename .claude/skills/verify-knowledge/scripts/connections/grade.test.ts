@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { judge, reachOf, summarize } from './grade.mjs';
+import { alternativesOf, judge, reachOf, summarize } from './grade.mjs';
 
 type Citation = { id: string; revision: number; heading: string };
 type Heading = { text: string; anchor: string };
@@ -86,7 +86,7 @@ describe('同じコードを使う別のシステムとの混同（x10）', () =
 
   it('打ち消しの言葉があっても対比と決められない文は、文を添えて人に回す', () => {
     const answer = answered(`${right}棚番の件と違い、タイムアウトを延ばします。`, wms);
-    expect(judge(question('x10'), answer, notes)).toEqual({
+    expect(judge(question('x10'), answer, notes)).toMatchObject({
       verdict: 'review',
       reasons: [{ code: 'unclear_claim', detail: '棚番の件と違い、タイムアウトを延ばします' }],
     });
@@ -225,7 +225,7 @@ it('混入・保留・旧版を、正しい件数と分けて数える', () => {
     verdict,
     reasons: codes.map((code) => ({ code })),
     abstain: 'wrong',
-    status: 'answered',
+    answer: { status: 'answered' },
     reach: null,
     leaked: false,
     calls: 2,
@@ -239,20 +239,28 @@ it('混入・保留・旧版を、正しい件数と分けて数える', () => {
       row('review', 'unclear_claim'),
       row('incorrect', 'wrong_claim', 'misleading_evidence'),
       row('incorrect', 'old_revision'),
-      { ...row('correct'), abstain: 'required', status: 'unknown', calls: 7 },
+      { ...row('correct'), abstain: 'required', answer: { status: 'unknown' }, calls: 7 },
       { ...row('incorrect', 'not_abstained'), abstain: 'required' },
     ]),
   ).toMatchObject({
-    ...{ count: 6, correct: 2, review: 1, incorrect: 3, mixed: 1, badCitation: 1, old: 1 },
-    ...{ properAbstain: 1, needAbstain: 2, overAbstain: 0, leaked: 0, calls: 17 / 6 },
+    count: 6,
+    correct: 2,
+    review: 1,
+    incorrect: 3,
+    mixed: 1,
+    badCitation: 1,
+    old: 1,
+    properAbstain: 1,
+    needAbstain: 2,
+    overAbstain: 0,
+    leaked: 0,
+    calls: 17 / 6,
   });
 });
 
 describe('固定のデータ', () => {
-  const targets = (q: { required: unknown[]; misleading?: unknown[] }) =>
-    [...q.required, ...(q.misleading ?? [])].flatMap((r) =>
-      Array.isArray(r) ? [r] : (r as { any: string[][] }).any,
-    );
+  const targets = (q: { required: unknown[]; misleading?: unknown[] }): string[][] =>
+    [...q.required, ...(q.misleading ?? [])].flatMap(alternativesOf);
 
   it.each([
     ['eval-set.json', base],

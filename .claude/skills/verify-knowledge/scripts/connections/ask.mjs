@@ -12,7 +12,7 @@ const TOOLS = ['search_notes', 'get_note', 'get_backlinks', 'list_notes', 'list_
 const dir = import.meta.dirname;
 const [label, question, tool, args = '{}'] = process.argv.slice(2);
 /** くり返すときの回の番号（k1-2 の 2）は、記録だけに使う */
-const arm = label?.replace(/-\d$/, '');
+const arm = label?.split('-')[0];
 
 function stop(message) {
   console.log(message);

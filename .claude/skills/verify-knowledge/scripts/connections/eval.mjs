@@ -31,18 +31,18 @@ const [command, dir, idsFile] = process.argv.slice(2);
 if (dir === undefined) throw new Error('作業フォルダーを渡す');
 const read = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
-/** 質問の組。番号は、種類が分からないよう、組ごとに順を入れ替えた通し番号にする */
+/** 質問の組。質問ファイルの番号（b1〜）は組をまたいで続ける。質問の番号は、種類が分からないよう、組ごとに順を入れ替えた通し番号にする */
 const suites = [
-  { name: '40 問', prefix: 'q', firstBatch: 1, ...read(join(here, 'eval-set.json')) },
-  { name: 'つながり', prefix: 'g', firstBatch: 9, ...read(join(here, 'graph-set.json')) },
+  { name: '40 問', prefix: 'q', ...read(join(here, 'eval-set.json')) },
+  { name: 'つながり', prefix: 'g', ...read(join(here, 'graph-set.json')) },
   {
     name: '聞かれていない例外',
     prefix: 'u',
-    firstBatch: 13,
     ...read(join(here, 'unasked-set.json')),
   },
-].map((suite) => ({
+].map((suite, index, all) => ({
   ...suite,
+  firstBatch: 1 + all.slice(0, index).flatMap((before) => before.batches).length,
   codes: new Map(
     suite.batches
       .flat()
@@ -192,12 +192,10 @@ function gradeRun(label, { name: suite, batches, firstBatch, codes, questions },
     const sum = (key) => calls.reduce((total, c) => total + c[key], 0);
     return {
       label,
-      arm: label.slice(0, 2),
+      arm: label.split('-')[0],
       suite,
       type: question.type,
       id: question.id,
-      abstain: question.abstain ?? (question.type === 'none' ? 'required' : 'wrong'),
-      status: answer.status,
       answer,
       ...judge(question, answer, notes),
       reach: reachOf(question, calls, notes),

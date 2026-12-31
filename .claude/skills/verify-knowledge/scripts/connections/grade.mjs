@@ -68,7 +68,7 @@ function claimReasons(question, text) {
 }
 
 /** 必須の根拠。[ノート, 見出し] か、どれか 1 つでよいときの { any: [[ノート, 見出し], …] } */
-const alternativesOf = (required) => (Array.isArray(required) ? [required] : required.any);
+export const alternativesOf = (required) => (Array.isArray(required) ? [required] : required.any);
 
 /** notes は、ノートの ID ごとの { name, revision（いまの公開中の版）, headings } */
 export function judge(question, answer, notes) {
@@ -104,7 +104,7 @@ export function judge(question, answer, notes) {
   let verdict = 'correct';
   if (reasons.length > 0)
     verdict = reasons.every((r) => FOR_REVIEW.has(r.code)) ? 'review' : 'incorrect';
-  return { verdict, reasons };
+  return { verdict, reasons, abstain };
 }
 
 /**
@@ -125,8 +125,6 @@ export function reachOf(question, calls, notes) {
   return all ? 'evidence_read' : 'evidence_missed';
 }
 
-const MIXED = new Set(['wrong_claim', 'misleading_evidence']);
-
 /** 採点した行（judge の結果と、方式・種類・呼び出しの数など）を、1 行にまとめる */
 export function summarize(rows) {
   const count = (test) => rows.filter(test).length;
@@ -140,8 +138,8 @@ export function summarize(rows) {
     correct: count((r) => r.verdict === 'correct'),
     review: count((r) => r.verdict === 'review'),
     incorrect: count((r) => r.verdict === 'incorrect'),
-    mixed: count((r) => r.reasons.some(({ code }) => MIXED.has(code))),
-    properAbstain: count((r) => r.abstain === 'required' && r.status !== 'answered'),
+    mixed: count(has('wrong_claim', 'misleading_evidence')),
+    properAbstain: count((r) => r.abstain === 'required' && r.answer.status !== 'answered'),
     needAbstain: count((r) => r.abstain === 'required'),
     overAbstain: count(has('abstained')),
     badCitation: count(has('old_revision', 'unknown_note', 'unknown_heading')),
