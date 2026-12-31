@@ -53,7 +53,8 @@ export function unevenButtons(): string[] {
     parts.push(...icons.map((icon) => icon.getBoundingClientRect()));
     if (parts.length === 0) continue;
     const least = Number.parseFloat(getComputedStyle(button).minHeight);
-    if (textRows <= 1 && box.height > least + 1)
+    // 下限を外して大きさを決め直したボタン（角に浮く「目次」）は、置いた所が決める
+    if (least > 0 && textRows <= 1 && box.height > least + 1)
       found.push(`ボタン「${name}」の高さが ${Math.round(box.height)}px（決まりは ${least}px）`);
     const left = Math.min(...parts.map((part) => part.left)) - box.left;
     const right = box.right - Math.max(...parts.map((part) => part.right));
