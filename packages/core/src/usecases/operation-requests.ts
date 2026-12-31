@@ -1,5 +1,6 @@
 import type { SessionViewer, TokenViewer, Viewer } from '../domain/note.js';
 import {
+  OPERATION_REQUEST_KEPT_MS,
   OPERATION_REQUEST_TTL_MS,
   OPERATION_REQUESTS_PER_TOKEN,
   type OperationOutcome,
@@ -7,7 +8,12 @@ import {
   type OperationRequestState,
   operationRequestState,
 } from '../domain/operation-request.js';
-import type { ApiTokenRepository, Clock, OperationRequestRepository } from '../ports/index.js';
+import type {
+  ApiTokenRepository,
+  Clock,
+  OperationRequestRepository,
+  User,
+} from '../ports/index.js';
 import { usableUntil } from './tokens.js';
 
 interface Deps {
@@ -98,4 +104,27 @@ export async function approveOperationRequest(
   await deps.operationRequests.finish(id, saved);
   // 読み直すと、実行が長引いて掃除（OPERATION_REQUEST_KEPT_MS）のあとになったときに、したことも発行した値も本人に返せない
   return current(deps, { ...start.request, saved });
+}
+
+/**
+ * 本人が実行した依頼と、その人のいまのログインと同じ権限。書き出したファイルのように、結果をあとから受け取るのに使う。
+ * 受け取れるのは、依頼したトークンだけで、依頼を残しておく時間（OPERATION_REQUEST_KEPT_MS）の間だけ。
+ * 掃除はときどきしか動かないので、消えたかではなく時刻で決める。実行していないか、本人がもういなければ null
+ */
+export async function findApprovedRequest(
+  deps: Deps & { users: { findById(id: string): Promise<Pick<User, 'id' | 'role'> | null> } },
+  viewer: TokenViewer,
+  id: string,
+): Promise<{ request: OperationRequest; owner: SessionViewer } | null> {
+  const found = await findOperationRequest(deps, viewer, id);
+  if (found?.state !== 'succeeded' || found.request.token.id !== viewer.tokenId) return null;
+  const keptUntil = found.request.createdAt.getTime() + OPERATION_REQUEST_KEPT_MS;
+  if (deps.clock.now().getTime() >= keptUntil) return null;
+  const user = await deps.users.findById(viewer.userId);
+  return (
+    user && {
+      request: found.request,
+      owner: { kind: 'session', userId: user.id, role: user.role },
+    }
+  );
 }

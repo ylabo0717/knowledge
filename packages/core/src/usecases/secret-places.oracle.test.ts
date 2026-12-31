@@ -1,7 +1,14 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import type { NoteDraft, Viewer } from '../domain/note.js';
 import type { NoteForUpdate, NoteRepository } from '../ports/index.js';
-import { changeVisibility, type NoteDeps, publishNote } from './notes.js';
+import type { ContentScan } from './content-secrets.js';
+import {
+  changeVisibility,
+  type NoteDeps,
+  publishNote,
+  secretsToPublish,
+  secretsToWiden,
+} from './notes.js';
 
 const at = new Date('2026-01-01T00:00:00Z');
 const viewers = {
@@ -168,17 +175,28 @@ function expected(scene: Scene) {
   return { kind: who === 'AI' ? 'secrets_refused' : 'secrets_found', found, complete };
 }
 
+/** 検査の結果を、places と同じ書き方にする */
+const placesOf = ({ findings, complete }: ContentScan) => ({
+  found: findings.map(
+    ({ revision, place, line }) =>
+      `${revision === null ? '' : `${revision}/`}${place}${place === 'body' || line !== 1 ? `:${line}` : ''}`,
+  ),
+  complete,
+});
+
 oracleProperty({
   id: 'secret-places',
   owns: [
     'src/usecases/notes.ts#publishNote',
+    'src/usecases/notes.ts#secretsToPublish',
+    'src/usecases/notes.ts#opensByPublish',
     'src/usecases/notes.ts#changeCheckingSecrets',
     'src/usecases/content-secrets.ts#scanContent',
     'src/usecases/content-secrets.ts#scanSharedRevisions',
   ],
   law: {
     statement:
-      '新しく見える題・タグ・本文と、公開に変えると読めるようになる以前の版のどこかに秘密情報があるか、調べきれなければ、人が確かめるまで見せず、AI には見せさせない。見つけた場所はすべて伝える。もう見せている版と、見せない版は調べない。印を外して公開するときは、確認した案内先が変わっていれば公開も解除もしない。',
+      '新しく見える題・タグ・本文と、公開に変えると読めるようになる以前の版のどこかに秘密情報があるか、調べきれなければ、人が確かめるまで見せず、AI には見せさせない。見つけた場所はすべて伝える。もう見せている版と、見せない版は調べない。操作する前に人に見せる結果は、操作を止めるときの結果と同じ。印を外して公開するときは、確認した案内先が変わっていれば公開も解除もしない。',
     authority:
       '監査のあとの依頼（題・タグと以前の版も確かめる）と、POST /notes/{id}/publish の説明',
     limits: '調べる間に公開範囲が変わる場合は notes.test.ts で確かめる。',
@@ -318,13 +336,26 @@ oracleProperty({
             ...(operation === '公開と一緒に公開にする' && { audience }),
           })
         : await changeVisibility(deps, viewer, 'n-1', audience, target);
-      if (result.kind === 'secrets_found' || result.kind === 'secrets_refused') {
-        const { findings, complete } = result.secrets;
-        const found = findings.map(
-          ({ revision, place, line }) =>
-            `${revision === null ? '' : `${revision}/`}${place}${place === 'body' || line !== 1 ? `:${line}` : ''}`,
-        );
-        observe('結果', { kind: wrote ? '止めたのに書いた' : result.kind, found, complete });
+      // 人が確かめる前に見せるもの。見せる相手が増えない変更では null
+      now = at.getTime();
+      const preview = publishing
+        ? await secretsToPublish(
+            deps,
+            viewer,
+            draft,
+            operation === '公開と一緒に公開にする' ? audience : undefined,
+          )
+        : await secretsToWiden(deps, viewer, draft, audience);
+      const stopped =
+        'secrets' in result ? placesOf(result.secrets) : { found: [], complete: true };
+      const shown = preview === null ? { found: [], complete: true } : placesOf(preview);
+      if (!confirmed && JSON.stringify(shown) !== JSON.stringify(stopped)) {
+        observe('結果', { kind: '先に見せる結果と違う', shown, stopped });
+      } else if (result.kind === 'secrets_found' || result.kind === 'secrets_refused') {
+        observe('結果', {
+          kind: wrote ? '止めたのに書いた' : result.kind,
+          ...placesOf(result.secrets),
+        });
       } else observe('結果', { kind: result.kind, ...(mark && { wrote, cleared }) });
     } catch (error) {
       observe('結果', { kind: String(error) });

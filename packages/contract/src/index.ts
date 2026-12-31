@@ -2986,7 +2986,7 @@ const errors = {
   SECRETS_REFUSED: {
     status: 422,
     message:
-      'ほかの人に見える内容（タイトル・タグ・本文か、公開すると読めるようになる以前のバージョン）に秘密情報の可能性がある文字列があるか、長すぎて最後まで確認できなかったため、AI からは公開することも、読める人を増やすこともできません。本人が画面で確認してから操作してください。',
+      'ほかの人に見える内容（タイトル・タグ・本文か、公開すると読めるようになる以前のバージョン）に秘密情報の可能性がある文字列があるか、長すぎて最後まで確認できなかったため、AI からは公開することも、読める人を増やすこともできません。同じ操作を本人に依頼（MCP の request_operation、API の POST /operation-requests）し、画面で確認してから実行してもらってください。',
     data: z.object({ secrets: secretScan }),
   },
 } as const;
@@ -3524,6 +3524,8 @@ export const requestableOperation = z.enum([
   'announcement',
   'auth.logout',
   'me.avatar.delete',
+  'me.avatar.set',
+  'me.exportZip',
   'me.pickNotes',
   'me.tokens.create',
   'me.tokens.list',
@@ -3531,9 +3533,27 @@ export const requestableOperation = z.enum([
   'me.tokens.revoke',
   'me.tokens.writes',
   'me.update',
+  'notes.addReader',
+  'notes.changeVisibility',
+  'notes.publish',
   'notes.purge',
   'notes.takeOver',
 ]);
+
+/**
+ * 契約の手続きと違う形で依頼する input。
+ * me.avatar.set のファイルは依頼に入れられないので、添付ファイルとしてアップロードした画像の ID を渡す
+ */
+export const ownRequestInputs = {
+  'me.avatar.set': z.object({
+    headers: avatarHeaders,
+    attachmentId: z
+      .string()
+      .describe(
+        `アップロードした画像（/files/{id}/{ファイル名} の id）。PNG・JPEG・GIF・WebP で、${AVATAR_MAX_BYTES / 1024} KiB まで。正方形に切り抜いておく`,
+      ),
+  }),
+} satisfies { [O in z.infer<typeof requestableOperation>]?: z.ZodType };
 
 /** 依頼の状態。expired は実行しないまま期限が切れたか、依頼したトークンが失効したもの、unknown は実行したが結果が分からないもの */
 export const operationRequestState = z.enum([
@@ -3585,11 +3605,18 @@ export const operationRequestTarget = z.object({
     'keptNote',
     'currentPickedNote',
     'pickedNote',
+    'newAvatar',
+    'reader',
+    'removedCoEditor',
   ]),
   /** null は、対象がない */
   value: z.string().nullable(),
   /** 同じ名前のものを見分ける手がかり（書き出しと ID） */
   detail: z.string().nullable(),
+  /** 見て確かめる画像のパス */
+  image: z.string().optional(),
+  /** 実行する前に中身を開いて確かめるページのパス */
+  page: z.string().optional(),
 });
 
 /** 本人が実行する前に確かめるもの */
@@ -3597,6 +3624,10 @@ export const operationRequestReview = z.object({
   target: z.array(operationRequestTarget),
   /** 変更する操作の、いまの値 */
   current: z.record(z.string(), z.unknown()).nullable(),
+  /** ほかの人に見せる操作の、見せる内容の秘密情報の検査の結果 */
+  secrets: secretScan
+    .extend({ past: z.boolean().describe('以前全員に見せた版も調べたか') })
+    .nullable(),
   /** 確かめたものを表す印 */
   seen: z.string().nullable(),
   /** 中身を読めなかったわけ */
@@ -3714,8 +3745,8 @@ const downloadPath = z
   // 日本語の 1 文字は、URL の中で 9 文字になる
   .max(ATTACHMENT_FILENAME_MAX_LENGTH * 9 + 100)
   .regex(
-    /^\/(?:files\/[^/?#]+\/[^/?#]+(?:\?variant=(?:cover|pdf))?|avatars\/[^/?#]+|api\/v1\/notes\/[^/?#]+\.md(?:\?revision=\d+)?)$/,
-    '添付ファイル（/files/…）・ノートの原文（/api/v1/notes/{id}.md）・アイコン（/avatars/…）のパスを渡してください',
+    /^\/(?:files\/[^/?#]+\/[^/?#]+(?:\?variant=(?:cover|pdf))?|avatars\/[^/?#]+|api\/v1\/notes\/[^/?#]+\.md(?:\?revision=\d+)?|api\/v1\/operation-requests\/[^/?#]+\/file)$/,
+    '添付ファイル（/files/…）・ノートの原文（/api/v1/notes/{id}.md）・アイコン（/avatars/…）・本人が許可した書き出し（/api/v1/operation-requests/{id}/file）のパスを渡してください',
   );
 
 export const contract = {
@@ -5267,7 +5298,7 @@ export const contract = {
       path: '/download-urls',
       successStatus: 201,
       summary: 'ダウンロード用の一時 URL の発行',
-      description: `トークンを渡さずにファイルを 1 つ受け取れる一時的な URL（url）を返す。AI が MCP でつないでいて、API のトークンを自分では持っていないときに、大きなファイルや全文を読まずに手元へ保存するのに使う。path には、添付ファイルの url（/files/{id}/{ファイル名}）と、その pdfUrl・coverUrl（?variant=pdf か cover）、ノートの Markdown の原文（/api/v1/notes/{id}.md。?revision=番号 で版も選べる）、人のアイコン（/avatars/{userId}）を渡せる。url には GET を、期限（expiresAt。発行から 10 分か、発行に使ったトークンの期限の早い方）まで何度でも送れる（1 分に ${TOKEN_REQUESTS_PER_MINUTE} 回まで）。応答・Range・閲覧の記録は、path へトークンの持ち主として送ったときと同じ。読めるかは url へ送るたびに確かめるので、発行したあとに読めなくなったファイルは 404 になる。発行に使ったトークンを失効させると、url も使えなくなる。画面のログインのセッションからはできない（path へ直接送る）`,
+      description: `トークンを渡さずにファイルを 1 つ受け取れる一時的な URL（url）を返す。AI が MCP でつないでいて、API のトークンを自分では持っていないときに、大きなファイルや全文を読まずに手元へ保存するのに使う。path には、添付ファイルの url（/files/{id}/{ファイル名}）と、その pdfUrl・coverUrl（?variant=pdf か cover）、ノートの Markdown の原文（/api/v1/notes/{id}.md。?revision=番号 で版も選べる）、人のアイコン（/avatars/{userId}）、依頼（POST /operation-requests）を本人が実行した書き出しの result.path を渡せる。url には GET を、期限（expiresAt。発行から 10 分か、発行に使ったトークンの期限の早い方）まで何度でも送れる（1 分に ${TOKEN_REQUESTS_PER_MINUTE} 回まで）。応答・Range・閲覧の記録は、path へトークンの持ち主として送ったときと同じ。読めるかは url へ送るたびに確かめるので、発行したあとに読めなくなったファイルは 404 になる。発行に使ったトークンを失効させると、url も使えなくなる。画面のログインのセッションからはできない（path へ直接送る）`,
       tags: ['attachments'],
     })
     .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

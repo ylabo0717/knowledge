@@ -126,7 +126,9 @@ describe('1 人の要求が、ほかの人の要求を待たせない', () => {
     const zip = { path: '/api/v1/notes.zip' };
     const first = await s.send('stream1', alice, zip);
     const second = await s.send('stream2', alice, { path: '/api/v1/me/notes.zip', method: 'POST' });
-    await s.send('stream3', alice, zip);
+    // 本人が許した書き出し（一時 URL の中の要求が通るパス）も同じ列に並ぶ
+    const approved = { path: '/api/v1/operation-requests/01a2-b/file' };
+    await s.send('stream3', alice, approved);
     await s.send('page', alice);
     await s.end('stream1');
     const body = (await first.response).text();

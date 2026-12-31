@@ -3,12 +3,14 @@ import { getTranslations } from 'next-intl/server';
 import { Fragment } from 'react';
 import { ClientMessages } from '../../../i18n/client-messages';
 import { forPage, serverApi } from '../../../lib/api-server';
+import { hasSecretWarning } from '../../../lib/autosave';
 import { getNoteWords } from '../../../lib/get-note-words';
 import { type RequestRow, requestRows } from '../../../lib/operation-request';
 import { headingTitle } from '../../../lib/page-title';
+import { SecretWarning } from '../../notes/secret-warning';
 import { PageHeader } from '../../page-header';
 import { SkeletonWhenSlow } from '../../skeleton-when-slow';
-import { hint } from '../../styles';
+import { alert, hint, textLink } from '../../styles';
 import { RequestActions } from './request-actions';
 
 type Props = { params: Promise<{ id: string }> };
@@ -38,12 +40,13 @@ async function Request({ params }: Props) {
   const review =
     request.state === 'pending'
       ? await forPage(path, api.operationRequests.review({ id }))
-      : { target: [], current: null, seen: null, error: null };
-  const [t, permission, editorMode, mails, noteWords] = await Promise.all([
+      : { target: [], current: null, secrets: null, seen: null, error: null };
+  const [t, permission, editorMode, mails, visibility, noteWords] = await Promise.all([
     getTranslations('OperationRequest'),
     getTranslations('TokenPermission'),
     getTranslations('EditorMode'),
     getTranslations('MailSettings'),
+    getTranslations('Visibility'),
     getNoteWords(),
   ]);
   const words = {
@@ -51,10 +54,11 @@ async function Request({ params }: Props) {
     permission,
     editorMode,
     mails,
+    visibility,
     formatDateTime: noteWords.formatDateTime,
     displayTitle: noteWords.displayTitle,
   };
-  const rows = requestRows(review, request.input, words);
+  const rows = requestRows(request.operation, review, request.input, words);
   return (
     <>
       <p className="mt-0 wrap-anywhere">{t('from', { name: request.tokenName })}</p>
@@ -63,6 +67,11 @@ async function Request({ params }: Props) {
         <ClientMessages names={['OperationRequest', 'CopyButton']}>
           <RequestActions key={id} request={request} seen={review.seen} problem={review.error}>
             {rows.length > 0 && <Rows rows={rows} />}
+            {review.secrets && hasSecretWarning(review.secrets) && (
+              <div className={`mb-4 ${alert}`}>
+                <SecretWarning secrets={review.secrets} past={review.secrets.past} />
+              </div>
+            )}
           </RequestActions>
         </ClientMessages>
       </section>
@@ -74,12 +83,22 @@ async function Request({ params }: Props) {
 function Rows({ rows }: { rows: RequestRow[] }) {
   return (
     <dl className="my-4 grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-[13rem_minmax(0,1fr)]">
-      {rows.map(({ label, value, detail }, i) => (
+      {rows.map(({ label, value, detail, image, href }, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: 並べ替えも入力もしない。題の同じノートが並んでも区別する
         <Fragment key={i}>
           {label !== rows[i - 1]?.label && <dt className="mt-2 font-bold sm:mt-0">{label}</dt>}
           <dd className="m-0 min-w-0 wrap-anywhere whitespace-pre-wrap sm:col-start-2">
-            {value}
+            {image && (
+              // biome-ignore lint/performance/noImgElement: 添付ファイルは読む人の権限で配るので、最適化の経路に載せない
+              <img src={image} alt="" className="mb-1 block size-12 rounded-full object-cover" />
+            )}
+            {href ? (
+              <a href={href} target="_blank" rel="noopener" className={textLink}>
+                {value}
+              </a>
+            ) : (
+              value
+            )}
             {detail && <span className={`block ${hint}`}>{detail}</span>}
           </dd>
         </Fragment>

@@ -52,6 +52,9 @@ const IMAGE_SIGNATURES: readonly {
   },
 ];
 
+export const isImageType = (contentType: string): contentType is ImageContentType =>
+  IMAGE_SIGNATURES.some((image) => image.contentType === contentType);
+
 /** 中身の先頭のバイト列から、受け付ける画像の種類を見分ける。どれでもなければ null */
 export function detectImageType(bytes: Uint8Array): ImageContentType | null {
   const found = IMAGE_SIGNATURES.find(

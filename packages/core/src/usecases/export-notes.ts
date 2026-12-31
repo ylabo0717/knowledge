@@ -72,6 +72,40 @@ async function* publicNotes(deps: {
   }
 }
 
+/** ids が 1 件以上で、どれも userId のノートか */
+async function ownsAll(
+  notes: Pick<NoteRepository, 'findSummaries'>,
+  userId: string,
+  ids: string[],
+): Promise<boolean> {
+  const found = await notes.findSummaries(ids, userId);
+  return ids.length > 0 && found.length === ids.length && found.every((n) => n.owner.id === userId);
+}
+
+/**
+ * 書き出しに選んだ、自分のノートの下書きの題とバージョン。持ち主が違うものや消えたものがあれば null、
+ * versions を渡してバージョンが違うものがあれば changed。下書きは一度に 1 ページ分だけ読む
+ */
+export async function findOwnSelection(
+  deps: { notes: Pick<NoteRepository, 'findSummaries' | 'listOwnDraftsAfter'> },
+  userId: string,
+  ids: string[],
+  versions?: ReadonlyMap<string, number>,
+): Promise<Pick<NoteDraft, 'id' | 'title' | 'version'>[] | 'changed' | null> {
+  if (!(await ownsAll(deps.notes, userId, ids))) return null;
+  const selected: Pick<NoteDraft, 'id' | 'title' | 'version'>[] = [];
+  try {
+    for await (const { id, title, version } of ownNotes(deps.notes, userId, ids)) {
+      if (versions && versions.get(id) !== version) return 'changed';
+      selected.push({ id, title, version });
+    }
+  } catch (error) {
+    if (error instanceof MissingDraft) return null;
+    throw error;
+  }
+  return selected;
+}
+
 /** 本人の最新の下書きを書き出す。選んだ中に持ち主が違うものや消えたものがあれば、応答を始める前に断る */
 export async function exportOwnNotes(
   deps: ExportAudit & { notes: Pick<NoteRepository, 'findSummaries' | 'listOwnDraftsAfter'> },
@@ -81,22 +115,11 @@ export async function exportOwnNotes(
 ): Promise<AsyncGenerator<NoteDraft, void, undefined> | 'changed' | null> {
   if (viewer.kind !== 'session') return null;
   const ids = selection === 'all' ? undefined : [...new Set(selection)];
-  if (ids) {
-    if (!ids.length) return null;
-    const notes = await deps.notes.findSummaries(ids, viewer.userId);
-    if (notes.length !== ids.length || notes.some((note) => note.owner.id !== viewer.userId))
-      return null;
-    // ZIP の応答後には選び直しを求められない。下書きは一度に 1 ページ分だけ読む。
-    if (versions) {
-      try {
-        for await (const note of ownNotes(deps.notes, viewer.userId, ids)) {
-          if (versions.get(note.id) !== note.version) return 'changed';
-        }
-      } catch (error) {
-        if (error instanceof MissingDraft) return null;
-        throw error;
-      }
-    }
+  if (ids && !versions && !(await ownsAll(deps.notes, viewer.userId, ids))) return null;
+  if (ids && versions) {
+    // ZIP の応答後には選び直しを求められない
+    const selected = await findOwnSelection(deps, viewer.userId, ids, versions);
+    if (selected === null || selected === 'changed') return selected;
   }
   await recordExport(deps, viewer, 'own');
   return ownNotes(deps.notes, viewer.userId, ids, versions);

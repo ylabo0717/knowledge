@@ -46,7 +46,7 @@ Under **How to create, retry and publish a draft**, you can check which argument
 
 ## Ask for something that needs your approval
 
-An agent can't change your profile, permanently delete a note, take over editing, or create and revoke tokens on its own. When you ask for one of these, it gives you a link.
+An agent can't change your profile or picture, download your notes as a ZIP, permanently delete a note, take over editing, or create and revoke tokens on its own. When you ask for one of these, it gives you a link.
 
 1. Open the link. Log in if you're asked to.
 2. Under **Review request**, check the name of the token that asked, the target, and the new values.
@@ -54,6 +54,8 @@ An agent can't change your profile, permanently delete a note, take over editing
 4. Tell the agent you're done. It picks up the result and continues.
 
 A request expires after 30 minutes. If the target changes while you're reviewing it, nothing happens. Review it again.
+
+If the agent couldn't publish a note because it may contain secrets, you can check the text on the same page and publish it there.
 
 The value of a new token appears only on that page. The agent doesn't receive it.
 

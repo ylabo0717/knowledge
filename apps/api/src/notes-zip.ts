@@ -5,15 +5,43 @@ import {
   ownNotesZip,
   trimBareUrlEnd,
 } from '@knowledge/contract';
-import { exportPublicNotes, FILE_ID_PATTERN, type PublicNote } from '@knowledge/core';
+import { exportPublicNotes, FILE_ID_PATTERN, type PublicNote, type Viewer } from '@knowledge/core';
 import { getLogger } from '@knowledge/logger';
 import { makeZip } from 'client-zip';
 import { Hono } from 'hono';
+import type { z } from 'zod';
 import { authenticateRoute } from './authenticate.js';
 import type { AppDeps } from './context.js';
 import { ownZip } from './own-zip.js';
 import { problemResponse, toProblem } from './problem.js';
 import { MAX_FILES, TokyoClock } from './zip-utils.js';
+
+type OwnExport = z.output<typeof ownExportInput>;
+
+/** 書き出しに選んだノートの ID ごとの、確かめたバージョン。照合しないなら undefined */
+export const exportVersions = (input: OwnExport) =>
+  input.mode === 'selected' && input.version
+    ? new Map(input.id.map((id, i) => [id, Number(input.version?.[i])]))
+    : undefined;
+
+/** 自分のノートの ZIP。応答を始める前に分かる失敗は、契約のエラーで返す */
+export async function ownZipResponse(deps: AppDeps, viewer: Viewer, input: OwnExport) {
+  const { errorMap } = ownNotesZip['~orpc'];
+  const selection = input.mode === 'all' ? 'all' : input.id;
+  const stream = await ownZip(deps, viewer, selection, exportVersions(input));
+  if (stream === 'changed') {
+    return problemResponse(toProblem({ code: 'CONFLICT', ...errorMap.CONFLICT }));
+  }
+  if (stream === null) {
+    return problemResponse(toProblem({ code: 'NOT_FOUND', ...errorMap.NOT_FOUND }));
+  }
+  return new Response(stream, {
+    headers: {
+      'content-type': 'application/zip',
+      'content-disposition': 'attachment; filename="my-notes.zip"',
+    },
+  });
+}
 
 export function notesZipRoute(deps: AppDeps) {
   const app = new Hono();
@@ -50,21 +78,7 @@ export function notesZipRoute(deps: AppDeps) {
       ...(form.has('version') && { version: form.getAll('version') }),
     });
     if (!parsed.success) return badRequest();
-    const input = parsed.data;
-    const versions =
-      input.mode === 'selected' && input.version
-        ? new Map(input.id.map((id, i) => [id, Number(input.version?.[i])]))
-        : undefined;
-    const stream = await ownZip(deps, viewer, input.mode === 'all' ? 'all' : input.id, versions);
-    if (stream === 'changed')
-      return problemResponse(toProblem({ code: 'CONFLICT', ...errorMap.CONFLICT }));
-    if (stream === null) {
-      return problemResponse(toProblem({ code: 'NOT_FOUND', ...errorMap.NOT_FOUND }));
-    }
-    return c.body(stream, 200, {
-      'content-type': 'application/zip',
-      'content-disposition': 'attachment; filename="my-notes.zip"',
-    });
+    return ownZipResponse(deps, viewer, parsed.data);
   });
   return app;
 }
