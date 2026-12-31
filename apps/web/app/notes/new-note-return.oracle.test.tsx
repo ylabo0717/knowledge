@@ -1856,11 +1856,21 @@ oracleProperty({
     const { render, view, close } = page();
     const note = { ...BLANK, id: `n-${++notes}`, version: 7, markdown: '原文' };
     const updated = { ...note, version: 8, markdown: '追記原文' };
-    const save = Promise.withResolvers<NoteDraft>();
-    const publish = Promise.withResolvers<NoteDraft>();
+    let save = (_note: NoteDraft) => {};
+    let publish = (_note: NoteDraft) => {};
     api.getDraft.mockReset().mockResolvedValue(note);
-    api.update.mockReset().mockReturnValue(save.promise);
-    api.publish.mockReset().mockReturnValue(publish.promise);
+    api.update.mockReset().mockImplementation(
+      () =>
+        new Promise<NoteDraft>((resolve) => {
+          save = resolve;
+        }),
+    );
+    api.publish.mockReset().mockImplementation(
+      () =>
+        new Promise<NoteDraft>((resolve) => {
+          publish = resolve;
+        }),
+    );
     api.trash.mockReset().mockRejectedValue(new TypeError('offline'));
     preview.mockReset().mockResolvedValue({ html: edit ? '<p>追記原文</p>' : '<p>原文</p>' });
     const blocked = () => editorButton('ゴミ箱に移す')?.matches('[aria-disabled=true],:disabled');
@@ -1873,11 +1883,11 @@ oracleProperty({
       await pressEditorButton('キャンセル');
       if (edit) {
         result.push(blocked());
-        await act(async () => save.resolve(updated));
+        await act(async () => save(updated));
       }
       result.push(blocked());
       await act(async () =>
-        publish.resolve({
+        publish({
           ...(edit ? updated : note),
           publishedRevision: 1,
           hasUnpublishedChanges: false,
