@@ -2861,6 +2861,10 @@ const errors = {
     message:
       '本文が長すぎるか複雑すぎるため、見出しを取り出せませんでした。heading を付けず、oldText で書き換える場所を指定してください。',
   },
+  BODY_TOO_LARGE: {
+    status: 422,
+    message: '書き換えたあとの本文が長すぎます。ノートを分けてください。',
+  },
   TEXT_NOT_FOUND: {
     status: 422,
     message:
@@ -4123,7 +4127,7 @@ export const contract = {
         inputStructure: 'detailed',
         summary: '下書きの一部の書き換え',
         description:
-          '下書きの本文のうち、指定したところだけを newText に書き換え、ほかの行・題・タグ・公開範囲・公開中の版は変えない。oldText を付けると、それと完全に一致する 1 か所だけを替える（heading を付ければその節の中から、なければ本文全体から探す。1 か所に決まらなければ 422 TEXT_NOT_FOUND か TEXT_NOT_UNIQUE）。oldText を省くと、heading の節（見出しの行から、次の同じかより浅い見出しの前まで。深い見出しも含む）をまるごと替えるので、newText に見出しの行も書く。newText が空なら、そのところを消す。どちらかは要る。heading は GET /notes/{id}/draft/section の headings の anchor。書ける人・If-Match・編集中の人の扱いと、断ったときに何も書かないことは PATCH /notes/{id} と同じ。応答は本文の代わりに、書き換えたところを含む行（changed）を返す',
+          '下書きの本文のうち、指定したところだけを newText に書き換え、ほかの行（つながって崩れるところに足す空行を除く）・題・タグ・公開範囲・公開中の版は変えない。oldText を付けると、それと完全に一致する 1 か所だけを替える（heading を付ければその節の中から、なければ本文全体から探す。1 か所に決まらなければ 422 TEXT_NOT_FOUND か TEXT_NOT_UNIQUE）。oldText を省くと、heading の節（見出しの行から、次の同じかより浅い見出しの前まで。深い見出しも含む）をまるごと替えるので、newText に見出しの行も書く。newText が空なら、そのところを消す。どちらかは要る。heading は GET /notes/{id}/draft/section の headings の anchor。書ける人・If-Match・編集中の人の扱いと、断ったときに何も書かないことは PATCH /notes/{id} と同じ。応答は本文の代わりに、書き換えたところを含む行（changed）を返す',
         tags: ['notes'],
       })
       .errors({
@@ -4135,6 +4139,7 @@ export const contract = {
         PRECONDITION_REQUIRED: errors.PRECONDITION_REQUIRED,
         HEADING_NOT_FOUND: errors.HEADING_NOT_FOUND,
         HEADINGS_UNAVAILABLE: errors.HEADINGS_UNAVAILABLE,
+        BODY_TOO_LARGE: errors.BODY_TOO_LARGE,
         TEXT_NOT_FOUND: errors.TEXT_NOT_FOUND,
         TEXT_NOT_UNIQUE: errors.TEXT_NOT_UNIQUE,
       })
@@ -4148,6 +4153,8 @@ export const contract = {
               oldText: markdownInput.pipe(z.string().min(1)).optional(),
               newText: markdownInput,
             })
+            // oldText の綴りを間違えたときに捨てると、節をまるごと替えてしまうので、知らない項目は入力の誤りにする
+            .strict()
             .refine((b) => b.heading !== undefined || b.oldText !== undefined, {
               message: 'heading か oldText のどちらかを指定してください',
             }),

@@ -651,6 +651,8 @@ export function notesRouter(deps: AppDeps) {
             throw errors.HEADING_NOT_FOUND();
           case 'too_complex':
             throw errors.HEADINGS_UNAVAILABLE();
+          case 'body_too_large':
+            throw errors.BODY_TOO_LARGE();
           case 'text_not_found':
             throw errors.TEXT_NOT_FOUND();
           case 'text_not_unique':

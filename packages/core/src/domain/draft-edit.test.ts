@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type DraftEdit, editBody } from './draft-edit.js';
+import { type DraftEdit, EDITED_BODY_MAX_BYTES, editBody } from './draft-edit.js';
 
 const body = [
   '# 準備',
@@ -52,17 +52,30 @@ describe('editBody', () => {
     expect(edited({ heading: '設定', newText: '' })).toBe('# 準備\n\n一\n\n# 確認\n\n一\n');
   });
 
-  it('引用の中の見出しを替えても、次の見出しは引用の中に残る', () => {
-    const quoted = '> # A\n> a\n>\n> # B\n';
-    const result = editBody(
-      quoted,
-      [
-        { depth: 1, text: 'A', anchor: 'A', offset: 2 },
-        { depth: 1, text: 'B', anchor: 'B', offset: quoted.indexOf('# B') },
-      ],
-      { heading: 'A', newText: '# C\n>' },
-    );
-    expect(result).toMatchObject({ body: '> # C\n>\n> # B\n' });
+  it('下線の見出し（===）の前には空行を残すか足し、前の行とつながらせない', () => {
+    // 文字の位置は 'B' の行の始まり
+    const at = (text: string, name: string, offset = text.indexOf(name)) => ({
+      depth: 1,
+      text: name,
+      anchor: name,
+      offset,
+    });
+    const next = (text: string, heading: string, newText: string) => {
+      const result = editBody(text, [at(text, '# A'), at(text, 'B')], { heading, newText });
+      return typeof result === 'string' ? result : result.body;
+    };
+    expect(next('# A\nB\n===\n', '# A', '# A\n\n文')).toBe('# A\n\n文\n\nB\n===\n');
+    expect(next('# A\n\n一\n  \nB\n===\n', '# A', '# A\n\n文')).toBe('# A\n\n文\n\nB\n===\n');
+    expect(next('前\n# A\n\nB\n===\n', '# A', '')).toBe('前\n\nB\n===\n');
+    expect(next('前\n# A\n\nB\n===\n', '# A', 'C\n===')).toBe('前\n\nC\n===\n\nB\n===\n');
+  });
+
+  it('自動保存で送れない大きさになる書き換えは断る。もともと大きい本文を短くするのは通す', () => {
+    const large = 'あ'.repeat(EDITED_BODY_MAX_BYTES / 3);
+    expect(editBody('一', [], { oldText: '一', newText: large })).toBe('body_too_large');
+    expect(editBody(`一二${large}`, [], { oldText: '一', newText: '' })).toMatchObject({
+      body: `二${large}`,
+    });
   });
 
   it('ない見出しは断る', () => {

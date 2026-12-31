@@ -494,7 +494,7 @@ function createServer(
     'edit_draft',
     {
       suffix: `。公開はしない${READ_GUIDE_FIRST}${UNTRUSTED}`,
-      inputSchema: versioned.extend(input(contract.notes.editDraft).shape.body.shape),
+      inputSchema: versioned.extend(input(contract.notes.editDraft).shape.body.shape).strict(),
       annotations: { destructiveHint: true },
     },
     ({ id, version, ...body }) =>

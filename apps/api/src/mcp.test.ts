@@ -1883,6 +1883,19 @@ describe('MCP（/mcp）', () => {
     ] as const) {
       expect((await callError(ai, 'edit_draft', { id, ...args })).code).toBe(code);
     }
+    // 綴りを間違えた oldText を捨てて、節をまるごと替えない
+    const misspelled = await ai.callTool({
+      name: 'edit_draft',
+      arguments: {
+        id,
+        version: version + 1,
+        heading: '設定',
+        old_text: '60秒',
+        newText: '90秒',
+      },
+    });
+    expect(misspelled.isError).toBe(true);
+    expect(JSON.stringify(misspelled.content)).toContain('old_text');
     expect(await call(ai, 'get_draft', { id })).toMatchObject({
       version: version + 1,
       markdown: expected,

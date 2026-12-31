@@ -607,7 +607,7 @@ export async function getDraftSections(
 ): Promise<DraftSectionsResult> {
   const draft = await getDraft(deps, viewer, id);
   if (draft === null) return { kind: 'not_found' };
-  const headings = await headingsOf(deps, draft.body);
+  const headings = await headingsOf(deps, viewer, draft.body);
   if (headings === null) return { kind: 'too_complex' };
   if (heading === undefined) return { kind: 'found', draft, headings, section: null };
   const section = noteSection({ body: draft.body, headings }, heading);
@@ -615,11 +615,13 @@ export async function getDraftSections(
   return { kind: 'found', draft, headings, section };
 }
 
+/** 変換できなければ null。重い変換を続けて頼んだ人がほかの人を待たせないよう、頼んだ人を伝える */
 const headingsOf = async (
   { markdown }: Pick<NoteDeps, 'markdown'>,
+  { userId }: Viewer,
   body: string,
 ): Promise<NoteHeading[] | null> =>
-  (await markdown.render(body, NOTHING_TO_LINK))?.headings ?? null;
+  (await markdown.render(body, { ...NOTHING_TO_LINK, requestedBy: userId }))?.headings ?? null;
 
 export type EditDraftResult =
   | { kind: 'updated'; draft: NoteDraft; changed: EditedBody['changed'] }
@@ -643,7 +645,7 @@ export async function editDraft(
     const seen = await getDraft(deps, viewer, id);
     // 書けないか版が違えば、見出しを使う前に updateNote と同じ理由で断る
     if (seen?.version === expectedVersion) {
-      const found = await headingsOf(deps, seen.body);
+      const found = await headingsOf(deps, viewer, seen.body);
       if (found === null) return { kind: 'too_complex' };
       headings = found;
     }

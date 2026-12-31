@@ -1386,6 +1386,12 @@ const schema: SanitizeSchema = {
   tagNames: [...(defaultSchema.tagNames ?? []), 'aside', 'figure', 'figcaption'],
 };
 
+/**
+ * 先頭の BOM を改行にする。構文解析は BOM を数えずに読み飛ばすので、そのまま渡すと、見出しやリンクの位置がすべて原文と 1 文字ずれる。
+ * 消すと長さが変わるので、本文の意味を変えない空行にする
+ */
+const countableBom = (markdown: string) => markdown.replace(/^\uFEFF/, '\n');
+
 function noteParser(source?: string) {
   return (
     unified()
@@ -1441,7 +1447,8 @@ export interface AttachmentLink {
   range: { from: number; to: number; bare: boolean } | null;
 }
 
-export function attachmentLinks(markdown: string, origin: string): AttachmentLink[] {
+export function attachmentLinks(original: string, origin: string): AttachmentLink[] {
+  const markdown = countableBom(original);
   const tree = noteParser(markdown).parse(markdown);
   const links: AttachmentLink[] = [];
   visit(tree, (node) => {
@@ -1477,9 +1484,10 @@ export function attachmentLinks(markdown: string, origin: string): AttachmentLin
 }
 
 export async function renderNote(
-  markdown: string,
+  original: string,
   options: RenderOptions = {},
 ): Promise<RenderResult> {
+  const markdown = countableBom(original);
   const collected: Collected = {
     links: [],
     excerpt: '',

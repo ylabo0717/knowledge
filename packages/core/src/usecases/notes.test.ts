@@ -1802,7 +1802,10 @@ describe('getDraftSections と editDraft', () => {
 
   it('見出しは下書きから取り出し、heading があればその節を返す。読めない人には not_found', async () => {
     const { deps } = withDraft();
+    const render = vi.spyOn(deps.markdown, 'render');
     const found = await getDraftSections(deps, human, 'n-1', 'B');
+    // 重い変換は、頼んだ人ごとに順番を待つ
+    expect(render.mock.calls.map(([, resolve]) => resolve.requestedBy)).toEqual([human.userId]);
     expect(found).toMatchObject({ kind: 'found', section: '## B\n\n二\n' });
     expect(await getDraftSections(deps, human, 'n-1', undefined)).toMatchObject({
       headings: [{ anchor: 'A' }, { anchor: 'B' }],
