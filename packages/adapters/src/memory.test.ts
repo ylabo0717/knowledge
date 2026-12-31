@@ -24,6 +24,8 @@ import { describeNoteRepository } from './notes/contract.js';
 import { MemoryNoteRepository } from './notes/memory.js';
 import { describeNotificationRepository } from './notifications/contract.js';
 import { MemoryNotificationRepository } from './notifications/memory.js';
+import { describeOperationRequestRepository } from './operation-requests/contract.js';
+import { MemoryOperationRequestRepository } from './operation-requests/memory.js';
 import { describeEventOutbox } from './outbox/contract.js';
 import { MemoryEventOutbox } from './outbox/memory.js';
 import { describeSearchIndex } from './search/contract.js';
@@ -99,6 +101,23 @@ describeApiTokenRepository('memory', async () => {
     auditLogs: new MemoryAuditLogRepository(users),
     insertUser: async (user) => users.insert({ handle: handle(), ...user }),
     insert: async (token) => repository.insert({ ...token, expiresAt: null, revokedAt: null }),
+  };
+});
+
+describeOperationRequestRepository('memory', async () => {
+  const users = new MemoryUserRepository();
+  const tokens = new MemoryApiTokenRepository(users);
+  return {
+    repository: new MemoryOperationRequestRepository(tokens),
+    insertToken: async () => {
+      const userId = users.insert({ handle: handle() });
+      const secret = `secret-${userId}`;
+      const token = { userId, secret, scopes: [], expiresAt: null, revokedAt: null, name: 'CI' };
+      return { userId, tokenId: tokens.insert(token) };
+    },
+    revoke: async ({ userId, tokenId }) => {
+      await tokens.revoke(userId, tokenId, new Date('2026-12-31T10:00:30+09:00'));
+    },
   };
 });
 

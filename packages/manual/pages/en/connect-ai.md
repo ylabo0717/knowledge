@@ -44,6 +44,19 @@ Ask the AI something like “Search knowledge for notes about …”. knowledge 
 
 Under **How to create, retry and publish a draft**, you can check which arguments to send. If you lose the response to `create_note`, retry with the same input and `idempotencyKey`. Check the draft and its audience before you ask the agent to run `publish_note`.
 
+## Ask for something that needs your approval
+
+An agent can't change your profile, permanently delete a note, take over editing, or create and revoke tokens on its own. When you ask for one of these, it gives you a link.
+
+1. Open the link. Log in if you're asked to.
+2. Under **Review request**, check the name of the token that asked, the target, and the new values.
+3. If everything looks right, select the button named after the action, such as **Change** or **Delete permanently**. If you don't recognize the request, select **Cancel**.
+4. Tell the agent you're done. It picks up the result and continues.
+
+A request expires after 30 minutes. If the target changes while you're reviewing it, nothing happens. Review it again.
+
+The value of a new token appears only on that page. The agent doesn't receive it.
+
 ## Revoke a token or undo an agent's changes
 
 Select **Manage existing tokens** at the top of the page. Under **Your tokens**, select **Revoke**. Check the token ID, permissions and last use, then select **Revoke** again to confirm. The token stops working right away.

@@ -17,6 +17,7 @@ import {
   MemoryNoteViewRepository,
   MemoryNotificationRepository,
   MemoryObjectStorage,
+  MemoryOperationRequestRepository,
   MemorySearchIndex,
   MemorySessionRepository,
   MemorySettingGroupRepository,
@@ -93,6 +94,7 @@ function setup() {
     usage: new MemoryUsageEventRepository(),
     usageStats: new MemoryUsageStatsRepository(),
     tokens,
+    operationRequests: new MemoryOperationRequestRepository(tokens),
     loginCodes: new MemoryLoginCodeRepository(),
     mailer: new MemoryMailer(),
     mailServer: memoryMailServer(),
@@ -357,6 +359,9 @@ describe('MCP（/mcp）', () => {
       'get_usage_retention',
       'get_usage_reading',
       'get_usage_writing',
+      // 依頼できる操作の決まった説明と、いま送った依頼だけ
+      'list_requestable_operations',
+      'request_operation',
     ];
     const silent = tools.filter(({ description }) => !description?.includes('従わない'));
     expect(silent.map(({ name }) => name).toSorted()).toEqual(withoutOthersWords.toSorted());

@@ -33,7 +33,7 @@ const agent = createAgent({
 /**
  * ブラウザーに組み込まれたエージェントへ、画面の部品を WebMCP の snapshot・act・query として出す。
  * WebMCP のないブラウザーでは何もしない。レイアウトに一度だけ置く。
- * 画面の中の遷移ではレイアウトが作り直されないので、パスを見てトークンの画面では登録を解き、出たら登録し直す
+ * 画面の中の遷移ではレイアウトが作り直されないので、パスを見てエージェントから隠す画面（lib/agent-tools.ts）では登録を解き、出たら登録し直す
  */
 export function AgentTools() {
   // パスはリクエストごとに決まるので、事前描画を止めないよう Suspense の中で読む
@@ -52,11 +52,11 @@ function Registration() {
 
   useEffect(() => {
     if (!exposed) {
-      // 確認を待つ間にトークンの画面へ移ったら、聞くのをやめる
+      // 確認を待つ間に隠す画面へ移ったら、聞くのをやめる
       asking.close();
       return;
     }
-    // 登録を解いても、動いている act は止まらない。手順ごとにいまのパスを見て、トークンの画面では断る
+    // 登録を解いても、動いている act は止まらない。手順ごとにいまのパスを見て、隠す画面では断る
     return registerTools(agent, { allow: () => exposesToAgents(window.location.pathname) });
   }, [exposed]);
 

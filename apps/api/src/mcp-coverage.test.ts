@@ -1,5 +1,5 @@
 import { MemoryApiTokenRepository, MemoryUserRepository } from '@knowledge/adapters';
-import { contract, type OperationAuth } from '@knowledge/contract';
+import { contract, type OperationAuth, requestableOperation } from '@knowledge/contract';
 import { hasScope, type TokenScope } from '@knowledge/core';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { implement, ORPCError, type Router, traverseContractProcedures } from '@orpc/server';
@@ -11,14 +11,15 @@ import { documented } from './openapi.js';
 
 /**
  * API の操作と MCP のツールの対応表。API でできることを MCP からもできるようにするため、
- * トークンで呼べる操作とログインの要らない操作に、呼ぶツールか、まだない理由を必ず決める。操作かツールを足すと、ここに書くまでテストが落ちる。
- * ログインのセッションだけの操作は #232、管理者だけの操作は #233 でまとめて扱うので、並べない
+ * どの操作にも、呼ぶツールか、本人への依頼か、ない理由（作るまでの間は担当の issue）を必ず決める。操作かツールを足すと、ここに書くまでテストが落ちる
  */
 type Coverage =
   /** 1 つの操作を、使い方ごとにいくつかのツールに分けたもの */
   | ToolCoverage[]
   /** 作るまでの間だけ。担当の issue */
   | { todo: `#${number}` }
+  /** トークンではできないので、request_operation で本人に依頼する。実行の試験は operation-requests.test.ts */
+  | { requestable: true }
   /** MCP に載せない。理由 */
   | { excluded: string }
   | ToolCoverage;
@@ -53,7 +54,87 @@ const changes = (tool: string, action: string, args: Record<string, unknown>) =>
   calls: [args],
 });
 
+const LOGIN_ON_SCREEN = {
+  excluded:
+    '依頼の URL を開いた本人が、画面でログインしてから元の依頼に戻る。コードと Cookie は AI に渡さない',
+};
+const HUMAN_ACTIVITY = { excluded: '人が画面を見た記録。AI が呼ぶと、見ていない人の閲覧になる' };
+const requestable = { requestable: true } as const;
+const admin = { todo: '#233' } as const;
+
 const coverage: Record<string, Coverage> = {
+  announcement: requestable,
+  recordUsage: HUMAN_ACTIVITY,
+  'notes.recordView': HUMAN_ACTIVITY,
+  'notes.takeOver': requestable,
+  'notes.purge': requestable,
+  'me.update': requestable,
+  'me.avatar.set': { todo: '#232' },
+  'me.avatar.delete': requestable,
+  'me.pickNotes': requestable,
+  'me.exportZip': { todo: '#232' },
+  'me.tokens.list': requestable,
+  'me.tokens.create': requestable,
+  'me.tokens.revoke': requestable,
+  'me.tokens.writes': requestable,
+  'me.tokens.revert': requestable,
+  'operationRequests.operations': {
+    tool: 'list_requestable_operations',
+    calls: [{ operation: 'notes.purge' }],
+  },
+  'operationRequests.create': {
+    tool: 'request_operation',
+    calls: [{ operation: 'me.tokens.revoke', input: { tokenId: id } }],
+  },
+  'operationRequests.get': { tool: 'get_operation_request', calls: [{ id }] },
+  'operationRequests.cancel': { tool: 'cancel_operation_request', calls: [{ id }] },
+  'operationRequests.review': { excluded: '本人の画面が、実行する前に確かめる中身を読む' },
+  'operationRequests.approve': { excluded: '本人が画面で確かめて実行する。AI にはさせない' },
+  'notes.exportZip': admin,
+  'admin.notes.get': admin,
+  'admin.users.list': admin,
+  'admin.users.update': admin,
+  'admin.users.approve': admin,
+  'admin.users.reject': admin,
+  'admin.users.disable': admin,
+  'admin.users.enable': admin,
+  'admin.users.revokeAccess': admin,
+  'admin.users.transferPreview': admin,
+  'admin.users.transferNotes': admin,
+  'admin.settings.get': admin,
+  'admin.settings.update': admin,
+  'admin.loginSettings.get': admin,
+  'admin.loginSettings.update': admin,
+  'admin.mailSettings.get': admin,
+  'admin.mailSettings.update': admin,
+  'admin.mailSettings.test': admin,
+  'admin.ssoSettings.get': admin,
+  'admin.ssoSettings.update': admin,
+  'admin.ssoSettings.check': admin,
+  'admin.semanticSearchSettings.get': admin,
+  'admin.semanticSearchSettings.update': admin,
+  'admin.semanticSearchSettings.check': admin,
+  'admin.announcement.get': admin,
+  'admin.announcement.update': admin,
+  'admin.siteGuide.get': admin,
+  'admin.siteGuide.update': admin,
+  'admin.usageRecords.get': admin,
+  'admin.usageRecords.update': admin,
+  'admin.mailTemplates.list': admin,
+  'admin.mailTemplates.update': admin,
+  'admin.mailTemplates.preview': admin,
+  'admin.attachments.usage': admin,
+  'admin.version': admin,
+  'admin.deliveries.get': admin,
+  'admin.deliveries.retry': admin,
+  'admin.semanticIndex.get': admin,
+  'admin.semanticIndex.retry': admin,
+  'admin.webhooks.list': admin,
+  'admin.webhooks.create': admin,
+  'admin.webhooks.delete': admin,
+  'admin.webhooks.retry': admin,
+  'admin.webhooks.rotateSecret': admin,
+  'admin.auditLogs': admin,
   health: { excluded: '監視が使う。MCP につながれば、動いていると分かる' },
   readiness: { excluded: '監視が使う。MCP につながれば、動いていると分かる' },
   'notes.list': {
@@ -359,11 +440,11 @@ const coverage: Record<string, Coverage> = {
   'usage.writing': { tool: 'get_usage_writing', calls: [range] },
   'usage.content': { tool: 'list_usage_content', calls: [{ ...range, limit: 7 }] },
   usageRecordSettings: { excluded: '画面が、閲覧の記録を送るかを決めるために読む' },
-  'auth.methods': { todo: '#232' },
-  'auth.requestCode': { todo: '#232' },
-  'auth.login': { todo: '#232' },
-  'auth.loginWithLink': { todo: '#232' },
-  'auth.logout': { todo: '#232' },
+  'auth.methods': LOGIN_ON_SCREEN,
+  'auth.requestCode': LOGIN_ON_SCREEN,
+  'auth.login': LOGIN_ON_SCREEN,
+  'auth.loginWithLink': LOGIN_ON_SCREEN,
+  'auth.logout': requestable,
   'users.list': { tool: 'list_users', calls: [{ q: 'ali', limit: 7 }] },
   'users.get': { tool: 'get_user', calls: [{ handle: 'alice' }] },
   'users.commonGround': { tool: 'get_common_ground', calls: [{ handle: 'alice' }] },
@@ -497,6 +578,13 @@ function setup() {
   return { connect, called };
 }
 
+/** 読む権限で使えるが、何かを作るか変える操作 */
+const WRITES_WITH_READ_SCOPE = [
+  'createDownloadUrl',
+  'operationRequests.create',
+  'operationRequests.cancel',
+];
+
 const everything: TokenScope[] = ['notes:write', 'usage:read'];
 
 const scopeOf = (operation: string) => {
@@ -508,9 +596,14 @@ const scopeOf = (operation: string) => {
 };
 
 describe('API と MCP の対応表', () => {
-  it('トークンで呼べる操作とログインの要らない操作は、どれも対応を決めてある', () => {
+  it('依頼できる操作は、契約の一覧と同じ', () => {
+    const marked = Object.keys(coverage).filter((name) => 'requestable' in (coverage[name] ?? {}));
+    expect(marked.toSorted()).toEqual(requestableOperation.options.toSorted());
+  });
+
+  it('画面サーバーだけの操作のほかは、どれも対応を決めてある', () => {
     const needed = [...operations]
-      .filter(([, { auth }]) => !['session', 'admin', 'webServer'].includes(auth.kind))
+      .filter(([, { auth }]) => auth.kind !== 'webServer')
       .map(([name]) => name);
     expect(Object.keys(coverage).toSorted()).toEqual(needed.toSorted());
   });
@@ -541,9 +634,10 @@ describe('API と MCP の対応表', () => {
     for (const { tool, operation } of tools) {
       const scope = scopeOf(operation);
       expect(listed.find(({ name }) => name === tool)?.annotations?.readOnlyHint, tool).toBe(
-        // 権限と合わないのは、下書きを書く権限が要るが何も保存しないものと、読む権限で URL を作るもの
+        // 権限と合わないのは、下書きを書く権限が要るが何も保存しないものと、読む権限で URL か依頼を作るもの
         operation === 'preview' ||
-          (operation !== 'createDownloadUrl' && ['notes:read', 'usage:read', null].includes(scope)),
+          (!WRITES_WITH_READ_SCOPE.includes(operation) &&
+            ['notes:read', 'usage:read', null].includes(scope)),
       );
     }
   });
@@ -560,6 +654,7 @@ describe('API と MCP の対応表', () => {
     expect(
       names(writes.filter(({ description }) => !description?.includes('本人が頼んだときだけ使う'))),
     ).toEqual([
+      'cancel_operation_request',
       'create_attachment_upload_url',
       'create_download_url',
       'create_note',

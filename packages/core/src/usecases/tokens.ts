@@ -37,14 +37,15 @@ export async function authenticateToken(
 /** 一時 URL を使える時間。画像を何枚か続けて送るか、大きなファイルを受け取り始められる長さにする */
 const TEMPORARY_URL_TTL_MS = 10 * 60 * 1000;
 
-/** viewer のトークンで発行する一時 URL の期限。トークンの期限が切れると URL も使えなくなるので、トークンの期限より後にしない */
-async function temporaryUrlExpiry(
+/** viewer のトークンで作るもの（一時 URL・依頼）を、いまから ttlMs のあいだ使えるようにする期限。トークンの期限が切れるとそれも使えなくなるので、トークンの期限より後にしない */
+export async function usableUntil(
   deps: { tokens: Pick<ApiTokenRepository, 'listActive'>; clock: Clock },
   viewer: TokenViewer,
+  ttlMs: number,
 ): Promise<Date> {
   const tokens = await deps.tokens.listActive(viewer.userId);
   const tokenExpiresAt = tokens.find(({ id }) => id === viewer.tokenId)?.expiresAt;
-  const latest = new Date(deps.clock.now().getTime() + TEMPORARY_URL_TTL_MS);
+  const latest = new Date(deps.clock.now().getTime() + ttlMs);
   return tokenExpiresAt && tokenExpiresAt < latest ? tokenExpiresAt : latest;
 }
 
@@ -64,7 +65,7 @@ export async function issueUploadSecret(
   deps: { tokens: Pick<ApiTokenRepository, 'createUploadSecret' | 'listActive'>; clock: Clock },
   viewer: TokenViewer,
 ): Promise<{ secret: string; expiresAt: Date }> {
-  const expiresAt = await temporaryUrlExpiry(deps, viewer);
+  const expiresAt = await usableUntil(deps, viewer, TEMPORARY_URL_TTL_MS);
   return { secret: await deps.tokens.createUploadSecret(viewer.tokenId, expiresAt), expiresAt };
 }
 
@@ -87,7 +88,7 @@ export async function issueDownloadSecret(
   viewer: TokenViewer,
   path: string,
 ): Promise<{ secret: string; expiresAt: Date }> {
-  const expiresAt = await temporaryUrlExpiry(deps, viewer);
+  const expiresAt = await usableUntil(deps, viewer, TEMPORARY_URL_TTL_MS);
   const secret = await deps.tokens.createDownloadSecret(viewer.tokenId, path, expiresAt);
   return { secret, expiresAt };
 }

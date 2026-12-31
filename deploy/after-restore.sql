@@ -23,6 +23,7 @@ begin
   insert into restored (what, count) values ('終わらせたログイン', n);
 
   delete from upload_secrets;
+  delete from operation_requests;
   update api_tokens set revoked_at = now() where revoked_at is null;
   get diagnostics n = row_count;
   insert into restored (what, count) values ('失効させた API トークン', n);

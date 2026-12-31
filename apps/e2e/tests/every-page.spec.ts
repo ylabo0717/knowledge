@@ -76,6 +76,7 @@ const PAGES: Record<string, (places: Places) => string | string[]> = {
   '/notifications': () => '/notifications',
   '/search': () => '/search?q=never_ends_404',
   '/settings': () => '/settings',
+  '/requests/[id]': ({ request }) => `/requests/${request}`,
   '/settings/tokens': () => '/settings/tokens',
   '/settings/tokens/[tokenId]/revert': ({ token }) => `/settings/tokens/${token}/revert`,
   '/tags': () => '/tags',

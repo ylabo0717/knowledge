@@ -217,6 +217,8 @@ export interface Places {
   pdf: string;
   csv: string;
   token: string;
+  /** 本人への依頼（まだ実行していない） */
+  request: string;
   tag: string;
   handle: string;
   /** note を作った年（日本時間） */
@@ -314,7 +316,7 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
   });
   await call(other, 'PUT', `/comments/${reply.id}/like`);
 
-  const token = await call<{ id: string }>(owner, 'POST', '/me/tokens', {
+  const token = await call<{ id: string; secret: string }>(owner, 'POST', '/me/tokens', {
     data: { name: UNBROKEN, scopes: ['notes:write'], expiresInDays: 1 },
   });
   const attachment = await attachHtml(owner, `${UNBROKEN}.html`);
@@ -345,7 +347,19 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
   await rollUpUsage(owner);
 
   const { createdAt } = await call<{ createdAt: string }>(owner, 'GET', `/notes/${note}`);
-  const me = await call<{ handle: string }>(owner, 'GET', '/me');
+  const me = await call<{ handle: string; displayName: string }>(owner, 'GET', '/me');
+  const request = await call<{ id: string }>(owner, 'POST', '/operation-requests', {
+    headers: { authorization: `Bearer ${token.secret}` },
+    data: {
+      operation: 'me.update',
+      // 表示名は 50 文字まで
+      input: {
+        displayName: UNBROKEN.slice(0, 50),
+        baseDisplayName: me.displayName,
+        locale: 'en',
+      },
+    },
+  });
   return {
     book: books[0]?.id ?? '',
     note,
@@ -354,6 +368,7 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
     pdf: pdf.id,
     csv: csv.id,
     token: token.id,
+    request: request.id,
     tag,
     handle: me.handle,
     year: new Date(createdAt).toLocaleDateString('en', {

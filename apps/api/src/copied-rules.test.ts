@@ -4,6 +4,14 @@ import { describe, expect, it } from 'vitest';
 
 // 契約と中核は互いに読み込まない（pnpm depcheck）ので、両方で使う決まりは写している。両方を読める API で突き合わせる
 describe('契約と中核に写した決まり', () => {
+  it('依頼を実行できる時間は同じ', () => {
+    expect(contract.OPERATION_REQUEST_MINUTES * 60_000).toBe(core.OPERATION_REQUEST_TTL_MS);
+  });
+
+  it('1 つのトークンについて残しておく依頼の数は同じ', () => {
+    expect(contract.OPERATION_REQUESTS_PER_TOKEN).toBe(core.OPERATION_REQUESTS_PER_TOKEN);
+  });
+
   it('1 つの * を文字のままにする所（isPlainAsterisk）は、前後がどの種類の文字でも同じ', () => {
     const characters = ['', ' ', '　', '\n', 'a', '1', '１', '①', 'あ', '漢', '𠮷'];
     const symbols = ['.', '(', '$', '*', '_', '~', '「', '。', '・', '…', '→', '￥', '😀'];

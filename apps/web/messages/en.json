@@ -60,7 +60,9 @@
     "HOST_NOT_ALLOWED": "The server's settings (OUTBOUND_ALLOWED_HOSTS) don't allow sending to the host of this URL. If you need it, ask the server operator to add it.",
     "SEMANTIC_SEARCH_NOT_CONFIGURED": "Semantic search isn't set up.",
     "BOOK_TRANSFER_DENIED": "Nothing was transferred because the new owner cannot read the full table of contents. Choose someone who can read the full table of contents. If it needs editing and the original owner is allowed to log in again, enable their account, ask them to edit it, then disable the account before retrying.",
-    "TRANSFER_CHANGED": "The counts changed. Check the transfer again."
+    "TRANSFER_CHANGED": "The counts changed. Check the transfer again.",
+    "REQUEST_NOT_FOUND": "We couldn't find this request. It may have expired.",
+    "REQUEST_TARGET_CHANGED": "Nothing was done because the target changed after you reviewed it. Review it and try again."
   },
   "Login": {
     "title": "Log in",
@@ -2415,6 +2417,125 @@
     "kept": "This note was edited after the token wrote to it. If needed, restore a version from the version history.",
     "stillPublished": "This only changes your draft. The published content stays the same until you publish again.",
     "publishAgain": "The published content is still what the token wrote. Check the draft in the editor and publish it."
+  },
+  "OperationRequest": {
+    "title": "Review request",
+    "from": "This request came from an AI agent or other tool connected with “{name}”. If you don't recognize it, cancel it.",
+    "name": {
+      "announcement": "Share the announcement",
+      "auth": {
+        "logout": "Log out"
+      },
+      "me": {
+        "avatar": {
+          "delete": "Delete your profile picture"
+        },
+        "pickNotes": "Change your “Read first” notes",
+        "tokens": {
+          "create": "Create an API token",
+          "list": "Share your list of API tokens",
+          "revert": "Undo what a token wrote",
+          "revoke": "Revoke an API token",
+          "writes": "Share the list of notes a token wrote"
+        },
+        "update": "Change your profile and settings"
+      },
+      "notes": {
+        "purge": "Permanently delete a note",
+        "takeOver": "Take over editing"
+      }
+    },
+    "effect": {
+      "announcement": "The admin's announcement will be shared with the requester.",
+      "auth": {
+        "logout": "You'll be logged out of this browser."
+      },
+      "me": {
+        "tokens": {
+          "create": "The new token's value appears only on this page. It isn't shared with the requester.",
+          "list": "Token names, permissions, expiration dates, and last-used times will be shared with the requester. Token values won't be.",
+          "revert": "Drafts the token updated go back to what they were before, and notes the token created move to the trash. You can undo both later. Published content stays the same until you publish again.",
+          "revoke": "AI agents and scripts that use this token lose access immediately. You can't undo this.",
+          "writes": "Note titles and opening lines will be shared with the requester."
+        }
+      },
+      "notes": {
+        "purge": "The note's content, version history, and comments will all be deleted. You can't undo this.",
+        "takeOver": "The person editing now won't be able to keep writing. What they saved stays in the draft and in the version history."
+      }
+    },
+    "action": {
+      "announcement": "Share announcement",
+      "auth": {
+        "logout": "Log out"
+      },
+      "me": {
+        "avatar": {
+          "delete": "Delete picture"
+        },
+        "pickNotes": "Change",
+        "tokens": {
+          "create": "Create",
+          "list": "Share list",
+          "revert": "Undo all",
+          "revoke": "Revoke",
+          "writes": "Share list"
+        },
+        "update": "Change"
+      },
+      "notes": {
+        "purge": "Delete permanently",
+        "takeOver": "Take over editing"
+      }
+    },
+    "input": {
+      "name": "Token name",
+      "scopes": "Permission",
+      "expiresInDays": "Expiration",
+      "since": "Period",
+      "displayName": "Display name",
+      "affiliation": "Team or role",
+      "bio": "In a few words",
+      "interests": "Recent interests",
+      "editorMode": "Editor display",
+      "locale": "Language",
+      "siteGuideSeen": "Mark the “About this site” guide as seen"
+    },
+    "target": {
+      "id": "Target ID",
+      "note": "Note",
+      "editing": "Editing now",
+      "token": "Token",
+      "restoredNote": "Draft to restore",
+      "trashedNote": "Note to move to trash",
+      "republishNote": "Needs publishing again",
+      "keptNote": "Note that stays as it is",
+      "currentPickedNote": "Current notes",
+      "pickedNote": "Notes after the change"
+    },
+    "current": "Currently {value}",
+    "none": "None",
+    "separator": ", ",
+    "on": "On",
+    "off": "Off",
+    "never": "No expiration",
+    "days": "{days, plural, one {# day} other {# days}}",
+    "always": "All time",
+    "after": "Since {at}",
+    "cancel": "Cancel",
+    "failed": "We couldn't confirm whether this went through. Check your connection, then reload this page.",
+    "cancelFailed": "Couldn't cancel. Check your connection and try again.",
+    "unsaved": "You weren't logged out because you have unsaved changes or attachments",
+    "secret": "The token's value is shown only this once. Copy it and set it in the AI agent or script that will use it.",
+    "state": {
+      "running": "Working on it. Reload this page in a little while.",
+      "succeeded": "Done. Go back to the requester to continue.",
+      "failed": "This couldn't be done.",
+      "cancelled": "Canceled. This request won't be carried out.",
+      "expired": "This request can't be carried out because it expired or the requester's token no longer works. Ask again if you still need it.",
+      "unknown": "We couldn't confirm whether this went through. Check the affected page to see if it changed."
+    },
+    "lost": "The new token's value can't be shown anymore. If you didn't save it, revoke the token and create a new one."
   },
   "RevokeToken": {
     "failed": "Couldn't revoke the token. Try again.",

@@ -14,8 +14,8 @@ import {
 } from '../../../../lib/api';
 import { ItemName } from '../../../settings/item-name';
 import { RowContent, RowItem } from '../../../settings/row-item';
-import { CopyButton } from '../../../settings/tokens/copy-button';
-import { copyValue, hint, textLink } from '../../../styles';
+import { CopyRow } from '../../../settings/tokens/copy-button';
+import { hint, textLink } from '../../../styles';
 import { SettingsField } from '../settings-field';
 import { SettingsFrame, SettingsList } from '../settings-frame';
 import { TrySettings } from '../try-settings';
@@ -41,10 +41,7 @@ export function SsoSettingsForm({ initial }: { initial: ManagedSsoSettings }) {
       <ItemName label={t('redirectUri')} help={t('redirectHelp')}>
         <p className="m-0 font-bold">{t('redirectUri')}</p>
       </ItemName>
-      <div className="flex flex-wrap items-center gap-2">
-        <code className={copyValue}>{initial.redirectUri}</code>
-        <CopyButton value={initial.redirectUri} label={t('copyRedirectUri')} />
-      </div>
+      <CopyRow value={initial.redirectUri} label={t('copyRedirectUri')} />
     </div>
   );
 

@@ -56,6 +56,10 @@ const WITHOUT_CONFIRM: Record<string, { writes: string[]; why: string }> = {
     writes: ['notifications.seen'],
     why: '自分の通知を見たことにするだけ',
   },
+  'app/requests/[id]/request-actions.tsx': {
+    writes: ['auth.logout', 'operationRequests.approve', 'operationRequests.cancel'],
+    why: '画面ごとエージェントから隠す',
+  },
   'app/settings/editor-mode-form.tsx': {
     writes: ['me.update'],
     why: '自分の画面だけが変わる',
@@ -162,7 +166,7 @@ it('API に書き込む画面は、AI エージェントが操作するときに
   );
 });
 
-it('API トークンの画面は、どれも画面ごとエージェントから隠す（秘密の値を受け取ると、画面を閉じたあとも使い続けられる）', () => {
+it('API トークンの画面と依頼を確かめる画面は、どれも画面ごとエージェントから隠す（秘密の値を受け取ると、画面を閉じたあとも使い続けられる。依頼は本人が確かめる）', () => {
   const pages = sources.filter(
     ({ path }) => path.endsWith('/page.tsx') && !exposesToAgents(dirname(path).replace('app', '')),
   );

@@ -1,0 +1,39 @@
+# 本人への依頼
+
+AI エージェントやスクリプト（API トークン）が、トークンではできない操作を本人に依頼する。依頼しただけでは何も変わらない。本人が `/requests/<ID>` を開き、だれからの依頼か、何をどの対象に行うかを確かめて実行すると、本人のログインで 1 回だけ実行され、依頼した側が結果を受け取る。トークンの権限は広がらない。
+
+## Sub-features
+
+- `requests-list`: `GET /requestable-operations` が、依頼できる操作の名前・書き込むか・最近のログインが要るかを返す。`?operation=` を付けると、入力の JSON Schema と説明も返す。
+- `requests-create`: `POST /operation-requests` に `{"operation","input"}`。201 で `state` が `pending`、`url` が本人の画面。形の違う入力、知らない項目、64 KiB を超える入力は 400、If-Match の要る操作で `headers.if-match` がなければ 428。書き込む操作には `notes:write` が要り、`me.tokens.create` で頼めるのは依頼するトークンが持つ権限まで（どちらも 403）。待っている同じ依頼を送り直すと、同じ `id` が返る。1 つのトークンの依頼が 100 件残っていれば 429 `TOO_MANY_OPERATION_REQUESTS`。
+- `requests-state`: `GET /operation-requests/{id}` の `state` は `pending`・`running`・`succeeded`・`failed`・`cancelled`・`expired`・`unknown`。`input`・`result`・`error` は、依頼したトークンと本人の画面にだけ返す。ほかの人には 404 `REQUEST_NOT_FOUND`。30 分で `expired`、2 時間ほどで消える。
+- `requests-cancel`: `POST /operation-requests/{id}/cancel`。依頼したトークンか本人だけ。
+- `requests-approve`: `GET …/review` の `target`（対象のいまの中身）、`current`（変更する操作のいまの値）、`seen` を確かめ、`POST …/approve` に `{"seen"}`。セッションからだけ。対象が変わったか、なくなっていれば 409 `REQUEST_TARGET_CHANGED`、最近ログインしていなければ 403 `RECENT_LOGIN_REQUIRED` で、どちらも依頼は `pending` のまま。操作が断られたら 200 で `state` が `failed`。もう終わっていれば、実行せずにいまの状態を返す。
+- `web-requests`: 画面の `/requests/<ID>`（`heading "依頼の確認" [level=1]`、操作の名前の `heading [level=2]`、対象と内容、操作の名前のボタンと `button "キャンセル"`）。実行すると `status` に結果が出る。発行したトークンの値は、この画面にだけ、実行した直後にだけ出る。読み直すと、失効させて発行し直す案内が出る。
+
+## How to get to it (user POV)
+
+- 依頼する: MCP の `list_requestable_operations`・`request_operation`・`get_operation_request`・`cancel_operation_request`（[mcp.md](./mcp.md)）か、Bearer トークンで上の REST。
+- 確かめる: 応答の `url` をブラウザーで開く。ログインしていなければログインの画面を通って戻る。ヘッダーのメニューには入口がない。
+
+## Driving it with verify.sh
+
+Preconditions:
+
+- `$V doctor` がすべて `ok`。
+- `W=$($V token alice notes:write)`、`R=$($V token alice notes:read)`。`mcp`・`tool` の関数は [mcp.md](./mcp.md) のもの。
+- [auth.md](./auth.md) の手順で alice の Cookie を用意し、ブラウザーでもログインしておく。
+
+- **依頼する。** `tool requests-create "$W" request_operation '{"operation":"me.tokens.create","input":{"name":"新しい連携","scopes":["notes:read"],"expiresInDays":30}}'`。`structuredContent.state` が `pending`。`$V sql "select count(*) from api_tokens"` は増えていない。もう一度送っても `id` が同じ。
+- **読むだけのトークンでは広げられない。** 同じ依頼を `$R` で送ると `isError: true` と `FORBIDDEN`。
+- **本人が確かめる。** `url` を開く。「有効期限」が「30 日」、「権限」が「読み取りのみ」。「発行する」を押すと、`status` に「実行しました」と値が出る。ログインから 15 分を過ぎていれば、本人確認のリンクが出て、別のタブでログインし直すと同じ依頼を実行できる。
+- **結果を受け取る。** `tool requests-get "$W" get_operation_request '{"id":"<id>"}'`。`state` が `succeeded`、`result` に名前と権限。応答にも `$V sql "select outcome from operation_requests"` にも、画面に出た値はない。
+- **対象が変わる。** `me.update` で `{"locale":"en"}` を依頼し、画面を開いたまま、別のタブの設定で言語を選ぶ。「変更する」を押すと「確認したあとに対象が変わったため」と出て、いまの言語が出し直される。もう一度押すと変わる。
+- **完全に削除する。** ゴミ箱のノートの `trashGeneration`（`list_trash`）を付け、`{"operation":"notes.purge","input":{"params":{"id":"<id>"},"headers":{"if-match":"\"1\""}}}` を依頼する。画面にタイトルと書き出しが出て、「完全に削除」を押すとゴミ箱から消える。
+- **キャンセル。** 別の依頼を画面で「キャンセル」すると、`get_operation_request` が `cancelled`。
+
+## Gotchas
+
+- 依頼したトークンを失効させると、待っている依頼は `expired` になる。`me.tokens.revoke` で自分自身を失効させる依頼は実行でき、結果は同じ人のほかのトークンか画面で読む（ほかのトークンには `state` だけ）。
+- `auth.logout` を実行すると、確かめた画面もログインの画面に移る。
+- WebMCP のエージェントには、この画面の部品を出さない（[web-agent.md](./web-agent.md)）。

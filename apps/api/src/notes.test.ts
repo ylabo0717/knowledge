@@ -19,6 +19,7 @@ import {
   MemoryNoteViewRepository,
   MemoryNotificationRepository,
   MemoryObjectStorage,
+  MemoryOperationRequestRepository,
   MemorySearchIndex,
   MemorySessionRepository,
   MemorySettingGroupRepository,
@@ -103,6 +104,7 @@ function setup() {
     usage: new MemoryUsageEventRepository(),
     usageStats: new MemoryUsageStatsRepository(),
     tokens,
+    operationRequests: new MemoryOperationRequestRepository(tokens),
     // ログインのセッションは auth.test.ts で確かめる。ここではトークンだけを使う
     loginCodes: new MemoryLoginCodeRepository(),
     mailer: new MemoryMailer(),

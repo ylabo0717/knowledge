@@ -1,8 +1,8 @@
 'use client';
 
 import { createContext, type ReactNode, useContext, useState } from 'react';
-import { CopyButton } from '../../settings/tokens/copy-button';
-import { copyValue, noticeBox } from '../../styles';
+import { CopyRow } from '../../settings/tokens/copy-button';
+import { noticeBox } from '../../styles';
 
 type Shown = { secret: string; message: ReactNode };
 
@@ -31,10 +31,7 @@ export function SecretNotices({ form, children }: { form: ReactNode; children: R
       {[...shown].map(([id, { secret, message }]) => (
         <div key={id} role="status" className={`my-4 ${noticeBox}`} data-agent-hidden="">
           <p className="mt-0 mb-2 wrap-anywhere">{message}</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <code className={copyValue}>{secret}</code>
-            <CopyButton key={secret} value={secret} />
-          </div>
+          <CopyRow value={secret} />
         </div>
       ))}
       {children}

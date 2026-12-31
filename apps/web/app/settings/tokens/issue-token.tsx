@@ -19,9 +19,9 @@ import { issueErrorText, PERMISSIONS } from '../../../lib/token-display';
 import { writtenIn } from '../../../lib/written-in';
 import { ClientForm } from '../../client-form';
 import { Failure } from '../../failure-message';
-import { copyValue, hint, notice } from '../../styles';
+import { hint, notice } from '../../styles';
 import { RowContent, RowItem } from '../row-item';
-import { CopyButton } from './copy-button';
+import { CopyRow } from './copy-button';
 import { McpGuide } from './mcp-guide';
 
 /** 発行したトークン。秘密の値は発行の応答でしか受け取れず、この画面を離れると二度と出せない */
@@ -91,10 +91,7 @@ export function IssueToken({ admin }: { admin: boolean }) {
           <div ref={issuedNotice} role="status" tabIndex={-1} className={notice}>
             <p className="mt-0 mb-2">{t('issued', { name: issued.name })}</p>
             <p className="mt-0 mb-2 wrap-anywhere">{t('recordId', { id: issued.id })}</p>
-            <div className="flex flex-wrap items-center gap-2">
-              <code className={copyValue}>{issued.secret}</code>
-              <CopyButton key={issued.secret} value={issued.secret} />
-            </div>
+            <CopyRow value={issued.secret} />
             <Button
               type="button"
               className="mt-3"

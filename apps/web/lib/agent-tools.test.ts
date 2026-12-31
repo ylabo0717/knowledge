@@ -9,7 +9,7 @@ describe('exposesToAgents', () => {
     },
   );
 
-  it.each(['/settings/tokens', '/settings/tokens/', '/settings/tokens/new'])(
+  it.each(['/settings/tokens', '/settings/tokens/', '/settings/tokens/new', '/requests/r-1'])(
     'トークンの画面 %s では出さない',
     (pathname) => {
       expect(exposesToAgents(pathname)).toBe(false);
@@ -49,7 +49,9 @@ describe('answerOf', () => {
   });
 
   it('トークンの画面へ移って画面が閉じたときは、人の答えにせず誤りを投げる', () => {
-    expect(() => answerOf(undefined, '/settings/tokens')).toThrow('トークンの画面へ移った');
+    expect(() => answerOf(undefined, '/settings/tokens')).toThrow(
+      'エージェントに出さない画面へ移った',
+    );
   });
 });
 

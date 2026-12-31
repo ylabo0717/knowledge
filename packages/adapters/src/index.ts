@@ -44,6 +44,8 @@ export {
   GotenbergOfficeConverter,
   officeConverterUrlFromEnv,
 } from './office/gotenberg.js';
+export { MemoryOperationRequestRepository } from './operation-requests/memory.js';
+export { PostgresOperationRequestRepository } from './operation-requests/postgres.js';
 export { MemoryEventOutbox } from './outbox/memory.js';
 export { PostgresEventOutbox } from './outbox/postgres.js';
 export { contentReaderFromEnv } from './pdf/http.js';

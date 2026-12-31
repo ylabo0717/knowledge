@@ -72,6 +72,7 @@ import type {
   NotificationMails,
   NotificationTarget,
 } from '../domain/notification.js';
+import type { OperationOutcome, OperationRequest } from '../domain/operation-request.js';
 import type {
   DiffStats,
   FeedKind,
@@ -157,6 +158,33 @@ export interface ApiTokenRepository {
   ): Promise<{ token: ApiToken; path: string } | null>;
   /** 期限が now 以前の一時 URL（アップロード用とダウンロード用）の秘密の値を消し、消した数を返す */
   deleteExpiredUrlSecrets(now: Date): Promise<number>;
+}
+
+/** トークンからの依頼の保存。ID の形が正しくなければ、ない依頼として扱う */
+export interface OperationRequestRepository {
+  /** 待っている依頼（state が pending）を作って返す。同じトークンの、操作と入力が同じ依頼が待っていて、期限（createdAt で比べる）も切れていなければ、作らずにそれを返す。同じトークンの依頼が（終わったものも含めて）limit 件残っていれば、作らずに null */
+  create(
+    request: Pick<
+      OperationRequest,
+      'userId' | 'operation' | 'input' | 'createdAt' | 'expiresAt'
+    > & {
+      tokenId: string;
+    },
+    limit: number,
+  ): Promise<OperationRequest | null>;
+  /** userId の依頼を探す。ないか、ほかの人のものなら null */
+  find(userId: string, id: string): Promise<OperationRequest | null>;
+  /** 待っている依頼を取り消し、そのあとの依頼を返す。待っていなければ、変えずにいまの依頼を返す。なければ null */
+  cancel(id: string): Promise<OperationRequest | null>;
+  /**
+   * 待っている依頼を running にし、できたら started が true。待っていないか、期限（expiresAt ちょうどから使えない）が切れたか、
+   * 依頼したトークンが失効していれば、変えずに false。request はそのあとの依頼。同時に呼んでも true は 1 回だけ。なければ null
+   */
+  start(id: string, now: Date): Promise<{ started: boolean; request: OperationRequest } | null>;
+  /** running の依頼の結果を書く */
+  finish(id: string, outcome: OperationOutcome): Promise<void>;
+  /** createdAt が before 以前の依頼を消し、消した数を返す */
+  deleteCreatedBefore(before: Date): Promise<number>;
 }
 
 /* ---------- ログイン ---------- */

@@ -189,6 +189,12 @@ export class MemoryApiTokenRepository implements ApiTokenRepository {
     return expired.length;
   }
 
+  /** 依頼（MemoryOperationRequestRepository）が見せる、トークンの名前と失効 */
+  summaryOf(tokenId: string): { name: string; revokedAt: Date | null } {
+    const { name = '', revokedAt = null } = this.byId(tokenId) ?? {};
+    return { name, revokedAt };
+  }
+
   private byId(tokenId: string): TokenRow | undefined {
     // uuid は大文字小文字を区別しない（PostgreSQL の uuid 列と同じ）。作る ID は小文字
     return [...this.rows.values()].find((row) => row.id === tokenId.toLowerCase());
