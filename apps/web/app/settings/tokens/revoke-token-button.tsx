@@ -63,7 +63,7 @@ export function RevokeTokenButton({
           {t('revoke')}
         </AlertDialogTrigger>
         <AlertDialogContent>
-          <AlertDialogTitle>{t('confirmTitle', { name, id: tokenId })}</AlertDialogTitle>
+          <AlertDialogTitle>{t('confirmTitle', { name })}</AlertDialogTitle>
           <AlertDialogDescription>
             {children}
             {t('guide')}

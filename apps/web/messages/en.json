@@ -2317,9 +2317,9 @@
     "title": "2. Set up your AI agent",
     "before": "Add your token to your AI agent. Replace {placeholder} with its value.",
     "after": "Add your new token to your AI agent. It's already filled in in the configuration under “Other MCP clients”.",
-    "plugin": "A plugin is available with skills for searching notes and turning your work into a draft. Run this command in a terminal to install it. Creating drafts requires a token with the “Drafts only” or “Read and write” permission.",
+    "plugin": "Run this command in a terminal to install a plugin that searches notes and creates drafts. Creating drafts requires a token with the “Drafts only” or “Read and write” permission.",
     "copyPlugin": "Copy the plugin command",
-    "pluginConfigure": "Then run this command in Claude Code, enter your token, and restart Claude Code. The command above leaves the token out so that it doesn't stay in your command history.",
+    "pluginConfigure": "Then run this command in Claude Code, enter your token, and restart Claude Code.",
     "copyConfigure": "Copy the command for entering your token",
     "pluginUpdate": "To get plugin updates automatically, open /plugin in Claude Code and turn on auto-update for ylabo0717-knowledge under Marketplaces.",
     "pluginReplace": "If you already added only the connection, run claude mcp remove --scope user knowledge first. Otherwise, the token in that connection is used instead.",
@@ -2328,7 +2328,7 @@
     "others": "Other MCP clients",
     "config": "Copy this configuration into your MCP client's configuration file, such as mcp.json. If the file already has mcpServers, add only the knowledge entry inside it.",
     "copyConfig": "Copy configuration",
-    "configKeys": "Some clients use different key names. If you can't connect, check your client's documentation for how to add an HTTP (Streamable HTTP) server.",
+    "configKeys": "The setting names vary by client. See your client's documentation for how to set up an HTTP (Streamable HTTP) server.",
     "configSecret": "The configuration contains your token, so don't paste it into a file you share with other people.",
     "copyHeader": "Copy header",
     "verify": "Check the connection",
@@ -2338,7 +2338,9 @@
     "api": "The same token also works for the REST API. Add an operation's path to this URL and send the header below it.",
     "copyApiUrl": "Copy API URL",
     "openSpec": "Open the API specification (OpenAPI)",
-    "placeholder": "'<'token'>'"
+    "placeholder": "'<'token'>'",
+    "pluginMore": "Update automatically or connect without the plugin",
+    "trouble": "If you can't connect"
   },
   "Tokens": {
     "title": "Connect AI (MCP)",
@@ -2408,7 +2410,7 @@
     "failed": "Couldn't revoke the token. Try again.",
     "revokeToken": "Revoke “{name}” (token ID {id})",
     "revoke": "Revoke",
-    "confirmTitle": "Revoke “{name}” (token ID {id})?",
+    "confirmTitle": "Revoke “{name}”?",
     "guide": "AI agents and scripts that use this token lose access immediately. You can't undo this.",
     "cancel": "Cancel",
     "confirm": "Revoke"
