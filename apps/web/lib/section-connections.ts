@@ -50,9 +50,9 @@ function connectedSections({
 const LINES_MAX = 3;
 
 /**
- * 節を読むときに知らないと困る関係の、見出しの下の 1 行。節のアンカー（最初の見出しより前なら null）ごとにまとめる。
+ * 節を読むときに知らないと困る関係の、見出しの下の 1 行。節のアンカー（HTML に書いた形。最初の見出しより前なら null）ごとにまとめる。
  * この節の例外、この節の前提、この節の問題への対策だけを出し、読み進めても困らないもの（補足と、この節がほかのノートの例外・前提・対策に
- * なること）は「この節の関連」に任せる
+ * なること）は「この節の関連」に任せる。ノート全体の結果から作るので、ボタンと同じく、件数の上限で欠けた関係の行は出ない
  */
 function relationLines(
   { typedRelations }: NoteConnections,
@@ -66,22 +66,20 @@ function relationLines(
       continue;
     }
     const { own, other } = ownEvidence(relation);
-    const anchor = own.heading?.anchor ?? null;
-    const before = lines.get(anchor) ?? [];
-    if (before.length === LINES_MAX) continue;
+    const anchor = own.heading ? escapeHtml(own.heading.anchor) : null;
+    const found = lines.get(anchor) ?? [];
+    if (found.length === LINES_MAX) continue;
     const parts = [
       `<span class="relation-kind">${escapeHtml(t(`line.${kind}`))}</span>`,
-      condition === null ? '' : escapeHtml(t('line.when', { condition })),
+      ...(condition === null ? [] : [escapeHtml(t('line.when', { condition }))]),
       `<a href="${escapeHtml(notePath(note, other))}">${escapeHtml(words.displayTitle(note.title))}</a>`,
-      note.status === 'outdated'
-        ? `<span class="relation-outdated">${escapeHtml(words.t('outdated'))}</span>`
-        : '',
+      ...(note.status === 'outdated'
+        ? [`<span class="relation-outdated">${escapeHtml(words.t('outdated'))}</span>`]
+        : []),
       `<span class="relation-author">${escapeHtml(words.authorName(note.author))}</span>`,
     ];
-    lines.set(anchor, [
-      ...before,
-      `<li data-relation="${escapeHtml(relation.id)}">${parts.filter((part) => part !== '').join(' ')}</li>`,
-    ]);
+    found.push(`<li data-relation="${escapeHtml(relation.id)}">${parts.join(' ')}</li>`);
+    lines.set(anchor, found);
   }
   return lines;
 }
@@ -127,18 +125,15 @@ export function addSectionConnections(
   if (connections === null) return html;
   const { locale } = words;
   const lines = relationLines(connections, t, words);
-  const byAnchor = new Map(
-    [...lines].map(([a, found]) => [a === null ? null : escapeHtml(a), found]),
-  );
   const sections = connectedSections(connections);
   const anchors = new Set([...sections].filter((a) => a !== null).map(escapeHtml));
-  let out = relationList(byAnchor.get(null), locale);
+  let out = relationList(lines.get(null), locale);
   let done = 0;
   for (const open of html.matchAll(HEADING_OPEN)) {
     const [tag, name = '', anchor = ''] = open;
     if (!anchors.has(anchor)) continue;
     const end = elementEnd(html, open.index + tag.length, name);
-    out += `${html.slice(done, end)}${relationList(byAnchor.get(anchor), locale)}<div class="section-connections">${button(` data-anchor="${anchor}"`, escapeHtml(t('ofSection')), locale)}</div>`;
+    out += `${html.slice(done, end)}${relationList(lines.get(anchor), locale)}<div class="section-connections">${button(` data-anchor="${anchor}"`, escapeHtml(t('ofSection')), locale)}</div>`;
     done = end;
   }
   out += html.slice(done);
