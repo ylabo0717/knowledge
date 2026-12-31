@@ -12,14 +12,14 @@ const TOOLS = ['search_notes', 'get_note', 'get_backlinks', 'list_notes', 'list_
 const dir = import.meta.dirname;
 const [label, question, tool, args = '{}'] = process.argv.slice(2);
 /** くり返すときの回の番号（k1-2 の 2）は、記録だけに使う */
-const arm = label?.split('-')[0];
+const arm = /^(k[123])(?:-\d+)?$/.exec(label)?.[1];
 
 function stop(message) {
   console.log(message);
   process.exit(1);
 }
 
-if (!['k1', 'k2', 'k3'].includes(arm) || !/^[qgu]\d\d$/.test(question)) {
+if (arm === undefined || !/^[qgu]\d\d$/.test(question)) {
   stop('方式か質問の番号が違う');
 }
 const tools = arm === 'k1' ? TOOLS : [...TOOLS, 'get_note_connections'];
