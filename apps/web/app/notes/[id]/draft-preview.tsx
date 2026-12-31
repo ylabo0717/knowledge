@@ -65,7 +65,9 @@ function DraftBody({ id, pageTitle }: Props) {
   const { preview, title } = result;
   return (
     <>
-      {title !== pageTitle && <h2 className="wrap-anywhere">{words.note.displayTitle(title)}</h2>}
+      {title !== pageTitle && (
+        <h2 className="mt-3 wrap-anywhere">{words.note.displayTitle(title)}</h2>
+      )}
       <UnavailableFiles files={preview.unavailable} />
       {preview.converted.trim() ? (
         <BodyHtml className="note-body" lang={bodyLang(preview.converted)} html={preview.html} />

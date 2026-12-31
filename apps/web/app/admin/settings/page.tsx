@@ -6,9 +6,8 @@ import { headingTitle } from '../../../lib/page-title';
 import { addParaphrase, canParaphrase, isParaphrased } from '../../../lib/search-paraphrases';
 import { SkeletonWhenSlow } from '../../skeleton-when-slow';
 import { textLink } from '../../styles';
-import { AdminHeader } from '../admin-header';
 import { SettingsForm } from './settings-form';
-import { SettingsTabs } from './settings-tabs';
+import { SettingsHeader } from './settings-header';
 
 type SearchParams = Promise<{ same?: string | string[] }>;
 
@@ -19,8 +18,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
   const t = await getTranslations('GlobalSettings');
   return (
     <main>
-      <AdminHeader title={t('title')} />
-      <SettingsTabs page="general" />
+      <SettingsHeader page="general" />
       <p>
         {t.rich('guide', {
           a: (label) => (

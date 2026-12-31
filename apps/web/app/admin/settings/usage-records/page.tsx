@@ -5,8 +5,7 @@ import { forAdminPage, serverApi } from '../../../../lib/api-server';
 import { settingsTitle } from '../../../../lib/page-title';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { textLink } from '../../../styles';
-import { AdminHeader } from '../../admin-header';
-import { SettingsTabs } from '../settings-tabs';
+import { SettingsHeader } from '../settings-header';
 import { UsageRecordsForm } from './usage-records-form';
 
 export const generateMetadata = settingsTitle('usageRecords');
@@ -21,8 +20,7 @@ export default async function UsageRecordSettingsPage() {
   );
   return (
     <main>
-      <AdminHeader title={t('title')} />
-      <SettingsTabs page="usageRecords" />
+      <SettingsHeader page="usageRecords" />
       <p>
         {t.rich('usageRecordsGuide', { a: link('/admin/audit-logs'), b: link('/usage-records') })}
       </p>

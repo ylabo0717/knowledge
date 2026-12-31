@@ -5,8 +5,7 @@ import { forAdminPage, serverApi } from '../../../../lib/api-server';
 import { settingsTitle } from '../../../../lib/page-title';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { textLink } from '../../../styles';
-import { AdminHeader } from '../../admin-header';
-import { SettingsTabs } from '../settings-tabs';
+import { SettingsHeader } from '../settings-header';
 import { LoginSettingsForm } from './login-settings-form';
 
 export const generateMetadata = settingsTitle('login');
@@ -16,8 +15,7 @@ export default async function LoginSettingsPage() {
   const t = await getTranslations('GlobalSettings');
   return (
     <main>
-      <AdminHeader title={t('title')} />
-      <SettingsTabs page="login" />
+      <SettingsHeader page="login" />
       <p>
         {t.rich('loginGuide', {
           a: (label) => (

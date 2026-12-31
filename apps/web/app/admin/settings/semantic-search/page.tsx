@@ -5,8 +5,7 @@ import { forAdminPage, serverApi } from '../../../../lib/api-server';
 import { settingsTitle } from '../../../../lib/page-title';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { textLink } from '../../../styles';
-import { AdminHeader } from '../../admin-header';
-import { SettingsTabs } from '../settings-tabs';
+import { SettingsHeader } from '../settings-header';
 import { SemanticSearchSettingsForm } from './semantic-search-settings-form';
 
 export const generateMetadata = settingsTitle('semanticSearch');
@@ -16,8 +15,7 @@ export default async function SemanticSearchSettingsPage() {
   const t = await getTranslations('GlobalSettings');
   return (
     <main>
-      <AdminHeader title={t('title')} />
-      <SettingsTabs page="semanticSearch" />
+      <SettingsHeader page="semanticSearch" />
       <p>
         {t.rich('semanticSearchGuide', {
           a: (label) => (

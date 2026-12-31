@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import { Fragment } from 'react';
-import { ArrowLeftIcon, PenIcon } from '../../../components/ui/icons';
+import { PenIcon } from '../../../components/ui/icons';
 import { ClientMessages } from '../../../i18n/client-messages';
 import type { NoteSummary } from '../../../lib/api';
 import { forPage, serverApi } from '../../../lib/api-server';
@@ -13,9 +13,10 @@ import { bookTitle, dataTitle } from '../../../lib/page-title';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { AuthorLink } from '../../author-link';
 import { OutdatedMark } from '../../outdated-mark';
+import { BackLink } from '../../page-header';
 import { RelativeTime } from '../../relative-time';
 import { SkeletonWhenSlow } from '../../skeleton-when-slow';
-import { actionLink, actions, badge, cardLink, hint, linkButton, noteMeta } from '../../styles';
+import { actions, badge, cardLink, hint, linkButton, noteMeta } from '../../styles';
 import { MissingChapters } from '../book-notices';
 import { DeleteBookButton } from './delete-book-button';
 
@@ -52,11 +53,10 @@ async function BookView({ params }: { params: Params }) {
   const empty = !mine ? 'empty' : book.noteIds?.length === 0 ? 'emptyMine' : 'allUnreadable';
   return (
     <>
-      <Link href="/books" className={`${actionLink} text-meta`}>
-        <ArrowLeftIcon />
-        {t('all')}
-      </Link>
-      <p aria-hidden="true" className="m-0 mt-4 text-emoji leading-none">
+      <div className="mb-3 text-meta">
+        <BackLink href="/books" label={t('all')} />
+      </div>
+      <p aria-hidden="true" className="m-0 text-emoji leading-none">
         {book.emoji ?? DEFAULT_BOOK_EMOJI}
       </p>
       <h1 className="mt-2 mb-4 wrap-anywhere">{book.title}</h1>
@@ -95,9 +95,7 @@ async function BookView({ params }: { params: Params }) {
       ) : (
         bookSections(book).map(({ heading, first, notes }) => (
           <Fragment key={first}>
-            {heading !== null && (
-              <h3 className="mt-8 mb-3 wrap-anywhere text-lead leading-snug">{heading}</h3>
-            )}
+            {heading !== null && <h3 className="wrap-anywhere">{heading}</h3>}
             <ol start={first} className="m-0 list-none border-b border-b-border p-0">
               {notes.map((note) => (
                 <BookNote key={note.id} bookId={book.id} note={note} mine={mine} />

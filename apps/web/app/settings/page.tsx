@@ -114,9 +114,11 @@ function Group({ id, title, children }: { id: string; title: string; children: R
   return (
     <section
       aria-labelledby={id}
-      className="mt-10 border-border border-t pt-2 first-of-type:mt-0 first-of-type:border-t-0 first-of-type:pt-0"
+      className="mt-10 border-border border-t pt-8 first-of-type:mt-0 first-of-type:border-t-0 first-of-type:pt-0"
     >
-      <h2 id={id}>{title}</h2>
+      <h2 id={id} className="mt-0">
+        {title}
+      </h2>
       {children}
     </section>
   );

@@ -25,14 +25,9 @@ export const generateMetadata = headingTitle('Tasks');
  * 項目を押すと元のノートのその行から書ける。本人だけが見る。ログインが要る
  */
 export default function OpenTasksPage({ searchParams }: { searchParams: SearchParams }) {
-  const t = useTranslations('Tasks');
   return (
     <main data-layout="list">
-      <Suspense
-        fallback={
-          <PageHeader title={t('title')} back={{ href: '/me/notes', label: t('ownNotes') }} />
-        }
-      >
+      <Suspense fallback={<TasksHeader />}>
         <Header searchParams={searchParams} />
       </Suspense>
       <SkeletonWhenSlow kind="list" content={OpenTasks({ searchParams })} />
@@ -41,8 +36,11 @@ export default function OpenTasksPage({ searchParams }: { searchParams: SearchPa
 }
 
 async function Header({ searchParams }: { searchParams: SearchParams }) {
-  const t = await getTranslations('Tasks');
-  const { tag } = ownNotesQuery(await searchParams);
+  return <TasksHeader tag={ownNotesQuery(await searchParams).tag} />;
+}
+
+function TasksHeader({ tag }: { tag?: string }) {
+  const t = useTranslations('Tasks');
   return (
     <PageHeader
       title={t('title')}

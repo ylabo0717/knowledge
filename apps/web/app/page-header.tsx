@@ -3,6 +3,18 @@ import type { ReactNode } from 'react';
 import { ArrowLeftIcon } from '../components/ui/icons';
 import { actionLink } from './styles';
 
+type BackTarget = { href: string; label: string };
+
+/** 上の画面へ戻るリンク */
+export function BackLink({ href, label }: BackTarget) {
+  return (
+    <Link href={href} className={`${actionLink} min-w-0`}>
+      <ArrowLeftIcon />
+      <span className="min-w-0 wrap-anywhere">{label}</span>
+    </Link>
+  );
+}
+
 /**
  * 画面の頭。戻るリンク・見出し・右に寄せる操作・案内を、どの画面でも同じ位置と間隔で出す。
  * 見出し（h1）を画面ごとに書くと位置と大きさがずれるので、ここからだけ出す（biome-plugins/page-header.grit が確かめる）。
@@ -17,7 +29,7 @@ export function PageHeader({
   focusId,
 }: {
   title: ReactNode;
-  back?: { href: string; label: ReactNode };
+  back?: BackTarget;
   /** 戻るリンクの右に並べるもの（一覧の絞り込みを外すリンク） */
   backExtra?: ReactNode;
   /** 見出しの右に置く操作 */
@@ -31,10 +43,7 @@ export function PageHeader({
     <header className="mb-6">
       {back && (
         <div className="mb-3 flex flex-wrap items-center gap-x-4 text-meta">
-          <Link href={back.href} className={`${actionLink} min-w-0`}>
-            <ArrowLeftIcon />
-            <span className="min-w-0 wrap-anywhere">{back.label}</span>
-          </Link>
+          <BackLink {...back} />
           {backExtra}
         </div>
       )}
