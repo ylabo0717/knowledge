@@ -2190,6 +2190,7 @@ describe('管理（/admin）', () => {
     }
   });
 });
+
 describe('管理画面を開いた後に別の管理者が操作した場合', () => {
   it.each(['disable', 'enable', 'revoke-access'] as const)(
     '別の管理者が権限を外したら、前の画面からの %s と権限変更は反映しない',
@@ -2223,6 +2224,7 @@ describe('管理画面を開いた後に別の管理者が操作した場合', (
     async (action) => {
       const s = setup();
       const admin = await s.session('admin', 'admin');
+      const other = await s.session('other', 'admin');
       const target = await s.session('target');
       expect((await s.request('/admin/users', admin.cookie)).status).toBe(200);
       const secret = await s.sessions.create({
@@ -2231,7 +2233,7 @@ describe('管理画面を開いた後に別の管理者が操作した場合', (
       });
       const later = `${SESSION_COOKIE}=${secret}`;
       expect((await s.request('/me', later)).status).toBe(200);
-      expect((await s.userAction(action, target.id, admin.cookie)).status).toBe(200);
+      expect((await s.userAction(action, target.id, other.cookie)).status).toBe(200);
       for (const cookie of [target.cookie, later])
         expect((await s.request('/me', cookie)).status).toBe(401);
       expect(await s.users.findById(target.id)).toMatchObject({ disabled: action === 'disable' });
