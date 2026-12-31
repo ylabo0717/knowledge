@@ -4,7 +4,7 @@ import { USAGE_RETENTION_DAYS } from '@knowledge/contract';
 import { useTranslations } from 'next-intl';
 import { Select } from '../../../../components/ui/select';
 import { browserApi, type UsageRecordSettings } from '../../../../lib/api';
-import { SettingsItem } from '../settings-field';
+import { RowItem } from '../../../settings/row-item';
 import { SettingsFrame } from '../settings-frame';
 
 /** 利用の記録の残し方のフォーム */
@@ -33,14 +33,14 @@ export function UsageRecordsForm({ initial }: { initial: UsageRecordSettings }) 
       ]}
       confirm={t('confirm')}
     >
-      <SettingsItem label={t('words')} help={t('wordsHelp')} guide={t('wordsGuide')}>
+      <RowItem label={t('words')} help={t('wordsHelp')} guide={t('wordsGuide')}>
         <Select
           name="keepSearchWords"
           defaultValue={String(initial.keepSearchWords)}
           items={[true, false].map((keep) => ({ value: String(keep), label: wordsText(keep) }))}
         />
-      </SettingsItem>
-      <SettingsItem label={t('period')} help={t('periodHelp')} guide={t('periodGuide')}>
+      </RowItem>
+      <RowItem label={t('period')} help={t('periodHelp')} guide={t('periodGuide')}>
         <Select
           name="retentionDays"
           defaultValue={String(initial.retentionDays)}
@@ -49,7 +49,7 @@ export function UsageRecordsForm({ initial }: { initial: UsageRecordSettings }) 
             label: periodText(days),
           }))}
         />
-      </SettingsItem>
+      </RowItem>
     </SettingsFrame>
   );
 }

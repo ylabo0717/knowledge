@@ -15,15 +15,13 @@ export function ProfileDraft({ children }: { children: string }) {
   );
 }
 
-export const profileDrafts = () =>
-  Array.from(document.querySelectorAll('[data-profile-draft]'), (item) => item.textContent).join(
-    ' ',
-  );
+/** 保存していないプロフィールがあれば、その知らせ */
+export const profileDraft = () => document.querySelector('[data-profile-draft]')?.textContent;
 
 export function ConfirmLeavingProfile() {
   const t = useTranslations('Common');
   useConfirmLeave(() => {
-    const drafts = profileDrafts();
+    const drafts = profileDraft();
     return drafts ? t('leaveProfile', { drafts }) : null;
   });
   return null;

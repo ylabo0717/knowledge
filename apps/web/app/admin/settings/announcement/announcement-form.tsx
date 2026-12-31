@@ -9,8 +9,8 @@ import { siteAnnouncement } from '../../../../lib/announcement';
 import { type AnnouncementSettings, browserApi } from '../../../../lib/api';
 import { UnsavedMark } from '../../../../lib/unsaved-mark';
 import { useAnnouncementExpired } from '../../../../lib/use-announcement-expired';
+import { RowItem } from '../../../settings/row-item';
 import { useDraftLeave } from '../settings-draft';
-import { SettingsItem } from '../settings-field';
 import { SettingsFrame } from '../settings-frame';
 
 // datetime-local に渡す日時は、管理者の端末の時間帯によらず日本時間にそろえる
@@ -70,7 +70,7 @@ export function AnnouncementForm({ initial }: { initial: AnnouncementSettings })
       confirm={t('confirm')}
     >
       {changed && <UnsavedMark />}
-      <SettingsItem
+      <RowItem
         label={t('message')}
         help={t('messageHelp')}
         guide={t('messageGuide', { max: ANNOUNCEMENT_MAX_LENGTH })}
@@ -85,8 +85,8 @@ export function AnnouncementForm({ initial }: { initial: AnnouncementSettings })
           defaultValue={initial.message}
           placeholder={t('example')}
         />
-      </SettingsItem>
-      <SettingsItem label={t('end')} help={t('endHelp')}>
+      </RowItem>
+      <RowItem label={t('end')} help={t('endHelp')}>
         <Input
           ref={endField}
           name="expiresAt"
@@ -96,7 +96,7 @@ export function AnnouncementForm({ initial }: { initial: AnnouncementSettings })
           value={end}
           onValueChange={setEnd}
         />
-      </SettingsItem>
+      </RowItem>
       {expired && (
         <p role="status" className="m-0">
           {t('expired')}

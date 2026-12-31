@@ -4,7 +4,7 @@ import { DISPLAY_NAME_MAX_LENGTH, displayNameInput } from '@knowledge/contract';
 import { safe } from '@orpc/client';
 import { useTranslations } from 'next-intl';
 import { type FormEvent, type ReactNode, useState } from 'react';
-import { Button, type ButtonTone } from '../../components/ui/button';
+import { Button } from '../../components/ui/button';
 import { Field, FieldLabel } from '../../components/ui/field';
 import { Input } from '../../components/ui/input';
 import { browserApi } from '../../lib/api';
@@ -25,15 +25,12 @@ export function DisplayNameForm({
   userId,
   initial,
   submitLabel,
-  submitTone,
   onSaved,
   children,
 }: {
   userId: string;
   initial: string;
   submitLabel: ReactNode;
-  /** 保存のボタンが画面の主役なら primary */
-  submitTone?: ButtonTone;
   onSaved: () => void;
   /** 欄と保存のボタンのあいだに置くもの（初回の画面のアイコンの設定）。中のボタンは type="button" にする */
   children?: ReactNode;
@@ -95,7 +92,7 @@ export function DisplayNameForm({
         {edited && tCommon('editedWhileSaving')}
       </p>
       <div>
-        <Button type="submit" tone={submitTone} disabled={pending} data-agent-confirm={t('agent')}>
+        <Button type="submit" tone="primary" disabled={pending} data-agent-confirm={t('agent')}>
           {submitLabel}
         </Button>
       </div>

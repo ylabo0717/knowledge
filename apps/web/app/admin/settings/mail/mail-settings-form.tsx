@@ -11,8 +11,9 @@ import {
   type MailSettingsInput,
   type ManagedMailSettings,
 } from '../../../../lib/api';
+import { RowItem } from '../../../settings/row-item';
 import { hint } from '../../../styles';
-import { SettingsField, SettingsItem } from '../settings-field';
+import { SettingsField } from '../settings-field';
 import { SettingsFrame, SettingsList } from '../settings-frame';
 import { TrySettings } from '../try-settings';
 
@@ -94,7 +95,7 @@ export function MailSettingsForm({ initial }: { initial: ManagedMailSettings }) 
         placeholder="mail.example.com"
         guide={t('hostGuide')}
       />
-      <SettingsItem label={t('security')}>
+      <RowItem label={t('security')}>
         <Select
           name="security"
           defaultValue={initial.security}
@@ -103,7 +104,7 @@ export function MailSettingsForm({ initial }: { initial: ManagedMailSettings }) 
             label: t(securityLabels[value]),
           }))}
         />
-      </SettingsItem>
+      </RowItem>
       <SettingsField
         label={t('port')}
         name="port"
