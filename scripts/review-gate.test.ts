@@ -78,7 +78,7 @@ const review = (name: string) => {
     [...files, '全体']
       .map((file) => {
         const seen = `${commitId} を ${name} で見た結果`;
-        return `- ${file}: ${name === 'formal-verification' ? `対象外（${seen}）` : seen}\n`;
+        return `- ${file}: ${['formal-verification', 'design'].includes(name) ? `対象外（${seen}）` : seen}\n`;
       })
       .join(''),
   );
@@ -552,6 +552,59 @@ it.each([
   expect(refused.stderr).toContain('「対象外（理由）」');
   expect(refused.stderr).toContain(`- ${LOGIC}`);
 });
+
+const SCREEN = 'apps/web/app/a.tsx';
+
+it('画面の見た目を変えうるコードを変えたら、ほかの見直しとは別にデザインの記録も求める', () => {
+  commit(SCREEN, 'export const a = 2;\n');
+  recordCodeReviews();
+  const result = push();
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('デザインを見直した記録がない');
+  expect(result.stderr).toContain('.claude/skills/design/SKILL.md');
+  review('design');
+  expect(push().status).toBe(0);
+});
+
+it.each([
+  'apps/web/app/a.test.tsx',
+  'apps/web/app/testing/a.bench.tsx',
+  'apps/web/lib/a.ts',
+  'apps/api/src/a.ts',
+])('%s だけを変えたら、デザインの記録は求めない', (path) => {
+  commit(path, 'export const a = 2;\n');
+  recordCodeReviews();
+  expect(push().status).toBe(0);
+});
+
+it.each([
+  'apps/web/app/globals.css',
+  'apps/web/app/styles.ts',
+  'apps/web/components/ui/button.tsx',
+  'apps/web/components/ui/surface.ts',
+])('%s を変えたら、デザインの記録を求める', (path) => {
+  commit(path, 'a {}\n');
+  recordCodeReviews();
+  expect(push().stderr).toContain('デザインを見直した記録がない');
+});
+
+it.each(['画面 /settings（保存は 1 つ。説明なし）', '対象外（読み上げの名前だけの変更）'])(
+  'デザインの結果「%s」を記録する',
+  (result) => {
+    commit(SCREEN, 'export const a = 2;\n');
+    expect(record('design', `- ${SCREEN}: ${result}\n`).status).toBe(0);
+  },
+);
+
+it.each(['問題なし', '画面 /settings', '画面（見た）', '画面 /settings（ ）', '対象外'])(
+  'デザインの結果「%s」は記録せず、書き方を伝える',
+  (result) => {
+    commit(SCREEN, 'export const a = 2;\n');
+    const refused = record('design', `- ${SCREEN}: ${result}\n`);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain('「画面 <開いたパス>（見たことと結果）」');
+  },
+);
 
 it('検査だけを直しても、形式検証の記録は有効のまま', () => {
   commit(LOGIC, 'export const a = 2;\n');

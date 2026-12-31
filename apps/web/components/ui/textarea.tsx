@@ -1,6 +1,7 @@
 import { toStorableText } from '@knowledge/contract';
 import { Textarea as UiTextarea } from '@ui-sdk/react/textarea';
 import { type ComponentProps, useEffect, useEffectEvent, useId, useState } from 'react';
+import { fieldFocus, fieldFrame } from './surface';
 
 /**
  * サーバーの HTML が出てから画面が動き出すまでに、欄へ打った文字。初めから文（text）が入っている複数行の欄は、
@@ -27,7 +28,7 @@ export function Textarea({
   const { typed, early } = useTypedBeforeStart(defaultValue);
   return (
     <UiTextarea
-      className="box-border w-full resize-y rounded-control border-[1.5px] border-border bg-bg px-3 py-2 hover:border-border-strong focus:border-accent focus:outline-hidden focus:ring-3 focus:ring-accent/20"
+      className={`${fieldFrame} ${fieldFocus} w-full resize-y px-3 py-2`}
       {...early}
       defaultValue={typed ?? defaultValue}
       {...props}

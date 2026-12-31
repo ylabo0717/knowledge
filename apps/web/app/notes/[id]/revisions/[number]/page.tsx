@@ -185,7 +185,7 @@ async function RevisionView({
           {revision.markdown === '' ? (
             <p>{t('empty')}</p>
           ) : (
-            <pre className="m-0 rounded-control bg-subtle-bg p-4 font-mono text-code whitespace-pre-wrap wrap-anywhere">
+            <pre className="m-0 rounded-control bg-subtle-bg p-4 whitespace-pre-wrap wrap-anywhere">
               {revision.markdown}
             </pre>
           )}
