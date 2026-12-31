@@ -117,6 +117,7 @@ describe('API', () => {
       transferPreview: untouched,
       transferNotes: untouched,
       listTrash: untouched,
+      draftBodyStarts: untouched,
       listDrafts: untouched,
       countOwn: untouched,
       setPinned: untouched,
