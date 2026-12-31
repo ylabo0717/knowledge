@@ -280,13 +280,7 @@ async function setVisibility(
   id: string,
   body: { visibility: 'public' | 'private'; publishedRevision: number | null },
 ): Promise<Draft> {
-  const res = await app.request(`/api/v1/notes/${id}/visibility`, {
-    method: 'PUT',
-    headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  expect(res.status).toBe(200);
-  return (await res.json()) as Draft;
+  return JSON.parse(await rest(app, secret, 'PUT', `/notes/${id}/visibility`, body)) as Draft;
 }
 
 /** MCP のクライアントを通さずに、/mcp へ要求を 1 つ送る */

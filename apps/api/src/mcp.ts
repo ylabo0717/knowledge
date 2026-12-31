@@ -148,7 +148,7 @@ const comparedInput = z.object({
   from: revisionInput.shape.number.describe('比べる元の版（ふつうは古いほう）'),
   to: revisionInput.shape.number.describe('比べる先の版（ふつうは新しいほう）'),
 });
-const comparedOutput = revisionOutput.omit({ html: true, markdown: true, diff: true }).extend({
+const comparedOutput = revisionOutput.omit({ html: true, markdown: true }).extend({
   diff: revisionOutput.shape.diff.unwrap().extend({
     lines: z.array(nearLine),
   }),
