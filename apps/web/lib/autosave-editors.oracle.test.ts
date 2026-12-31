@@ -280,6 +280,12 @@ const histories: History[] = [
     },
   },
   {
+    name: '下書きの読み直しより先に招待が終わったら、古い応答で招待と確認値を戻さない',
+    events: [invite],
+    loaded: current,
+    expected: { ...invited, loaded: ['public', '', 'a', 'b'.repeat(64)] },
+  },
+  {
     name: '下書きを読み込む間に招待しただけなら、届いた新しい公開範囲は使い、招待は残す',
     events: [invite],
     loaded: { ...limit.current, coEditors: [person], trashScope: 'd'.repeat(64) },
