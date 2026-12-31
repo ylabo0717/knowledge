@@ -57,7 +57,7 @@ const WITHOUT_CONFIRM: Record<string, { writes: string[]; why: string }> = {
     why: '自分の通知を見たことにするだけ',
   },
   'app/requests/[id]/request-actions.tsx': {
-    writes: ['operationRequests.approve', 'operationRequests.cancel'],
+    writes: ['auth.logout', 'operationRequests.approve', 'operationRequests.cancel'],
     why: '画面ごとエージェントから隠す',
   },
   'app/settings/editor-mode-form.tsx': {
