@@ -1,11 +1,9 @@
-import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { ClientMessages } from '../../../i18n/client-messages';
 import { forAdminPage, serverApi } from '../../../lib/api-server';
 import { headingTitle } from '../../../lib/page-title';
 import { addParaphrase, canParaphrase, isParaphrased } from '../../../lib/search-paraphrases';
 import { SkeletonWhenSlow } from '../../skeleton-when-slow';
-import { textLink } from '../../styles';
 import { SettingsForm } from './settings-form';
 import { SettingsHeader } from './settings-header';
 
@@ -14,20 +12,10 @@ type SearchParams = Promise<{ same?: string | string[] }>;
 export const generateMetadata = headingTitle('GlobalSettings');
 
 /** 全体設定。管理者だけが開ける（ほかの人には 404 の画面を出す）。変えた記録は監査ログに残る */
-export default async function SettingsPage({ searchParams }: { searchParams: SearchParams }) {
-  const t = await getTranslations('GlobalSettings');
+export default function SettingsPage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <main>
       <SettingsHeader page="general" />
-      <p>
-        {t.rich('guide', {
-          a: (label) => (
-            <Link href="/admin/audit-logs" className={textLink}>
-              {label}
-            </Link>
-          ),
-        })}
-      </p>
       <ClientMessages
         names={['GlobalSettingsForm', 'SettingsFrame', 'SearchParaphrases', 'EditorMode']}
       >

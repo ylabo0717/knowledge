@@ -11,6 +11,7 @@ import { useApiErrorMessage } from '../../lib/api-error-message';
 import { savedChoice } from '../../lib/saved-choice';
 import { Failure } from '../failure-message';
 import { hint } from '../styles';
+import { SettingRow } from './setting-row';
 
 type Kind = keyof NotificationMails;
 /** 受け取るかどうかだけを選ぶ種類。published は 3 つから選ぶ */
@@ -34,10 +35,8 @@ const PUBLISHED_CHOICES = notificationMails.shape.published.options;
 export function MailForm({ initial }: { initial: NotificationMails }) {
   const t = useTranslations('MailSettings');
   return (
-    <section aria-labelledby="notification-mails">
-      <h3 id="notification-mails">{t('title')}</h3>
-      <p className={`${hint} mt-0`}>{t('guide')}</p>
-      <ul className="m-0 list-none divide-y divide-border p-0">
+    <SettingRow id="notification-mails" label={t('title')} help={t('guide')}>
+      <ul className="m-0 list-none p-0">
         <MailRow kind="published" initial={initial.published}>
           {({ value, change, ...names }) => (
             <Select
@@ -59,7 +58,7 @@ export function MailForm({ initial }: { initial: NotificationMails }) {
           </MailRow>
         ))}
       </ul>
-    </section>
+    </SettingRow>
   );
 }
 
@@ -75,7 +74,6 @@ function MailRow<K extends Kind>({
     value: NotificationMails[K];
     change: (next: NotificationMails[K]) => void;
     'aria-labelledby': string;
-    'aria-describedby': string;
   }) => ReactNode;
 }) {
   const t = useTranslations('MailSettings');
@@ -108,29 +106,19 @@ function MailRow<K extends Kind>({
   const row: Kind = kind;
   const id = `mail-${row}`;
   return (
-    <li className="py-3">
-      <div className="flex items-center justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex items-baseline gap-3">
-            <p id={id} className="m-0 font-bold">
-              {t(`kind.${row}`)}
-            </p>
-            <p aria-live="polite" className={`${hint} m-0`}>
-              {saved && t('saved')}
-            </p>
-          </div>
-          <p id={`${id}-when`} className={`${hint} m-0`}>
-            {t(`when.${row}`)}
+    <li>
+      <div className="flex min-h-11 items-center justify-between gap-4">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+          <p id={id} className="m-0">
+            {t(`kind.${row}`)}
+          </p>
+          <p aria-live="polite" className={`${hint} m-0`}>
+            {saved && t('saved')}
           </p>
         </div>
-        {/* 選ぶ部品が説明に押されて、文字の途中で折り返さないようにする */}
+        {/* 選ぶ部品が名前に押されて、文字の途中で折り返さないようにする */}
         <div className="shrink-0 whitespace-nowrap">
-          {children({
-            value,
-            change,
-            'aria-labelledby': id,
-            'aria-describedby': `${id}-when`,
-          })}
+          {children({ value, change, 'aria-labelledby': id })}
         </div>
       </div>
       {error && <Failure className="m-0 text-meta">{error}</Failure>}

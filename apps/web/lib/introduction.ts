@@ -23,12 +23,15 @@ export const splitInterests = (text: string) =>
 export const interestsText = (interests: readonly string[], locale: Locale): string =>
   interests.join(locale === 'ja' ? '、' : ', ');
 
+/** 送る自己紹介。最近の興味を変えた日時は API が付ける */
+export type SentIntroduction = Omit<Introduction, 'interestsUpdatedAt'>;
+
 /** 欄の文字を、送る自己紹介にする。空の興味は除く。契約に合わなければ、わけを返す */
 export function introductionFromText(
   text: IntroductionText,
   t: Words<'Introduction'>,
   tInput: Words<'InputErrors'>,
-): { introduction: Omit<Introduction, 'interestsUpdatedAt'> } | { error: string } {
+): { introduction: SentIntroduction } | { error: string } {
   const parsed = introductionInput.safeParse({
     ...text,
     interests: splitInterests(text.interests),

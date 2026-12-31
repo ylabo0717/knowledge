@@ -115,7 +115,7 @@
     "changedElsewhere": "This was changed on another screen. Reload the page.",
     "editedWhileSaving": "Changes you made while saving aren't saved yet. Save again.",
     "openLogin": "Open the login page",
-    "leaveProfile": "{drafts} Leave without saving?"
+    "help": "About {label}"
   },
   "NoteWords": {
     "sharedDraft": "Draft shared with {names}",
@@ -772,11 +772,10 @@
     "readsCleared": "Your reading positions were deleted from this device.",
     "feedCleared": "Your feed position was deleted from this device.",
     "title": "Data on this device",
-    "about": "What is recorded",
-    "off": "Don't record reading positions, feed position, or saved searches on this device (for shared devices)",
     "clearReads": "Delete reading positions",
     "clearFeed": "Delete feed position",
-    "aboutText": "Only this device records the last version and section you read in each note. The next time you open the note, you'll see “Resume reading” (the page doesn't jump by itself). Your reading positions aren't sent to the server, and no one else can see them, including the author. They're deleted after 90 days, when you log out, or when someone else logs in on this device. Your “Mark as seen” position in the feed is also recorded only on this device. It's deleted when you log out or someone else logs in. Marking updates as seen doesn't count as reading the notes. The same goes for searches you save on the search results page, including the words you searched for."
+    "on": "Record reading positions and more",
+    "guide": "Your reading positions, your “Mark as seen” position in the feed, and your saved searches are recorded only on this device. They aren't sent to the server, and no one else can see them. They're deleted when you log out or someone else logs in on this device. Reading positions are also deleted after 90 days. Turn this off on shared devices."
   },
   "User": {
     "profile": "Profile",
@@ -1373,7 +1372,6 @@
     "newTitle": "Create “{name}”",
     "openTitle": "Open “{name}”",
     "checkFailed": "Could not check this title. Use the search link next to it.",
-
     "kind": {
       "text": "Text",
       "video": "Video",
@@ -1446,7 +1444,6 @@
     "reopenTask": "Reopen line {line}",
     "taskScope": "Changes are saved to the draft.",
     "taskScopePublished": "Changes are saved to the draft. {closed, select, yes {Save a new version to update the saved note.} other {Publish again to update the published note.}}",
-
     "saveNow": "Save now",
     "signInToSave": "Saving stopped. Copy your draft, sign in again in another tab and retry. If you can’t sign in, contact your administrator.",
     "checkingWriter": "Your draft is hidden while we check who’s signed in. If this takes too long, select Retry.",
@@ -2170,7 +2167,6 @@
     "countOver": "More than {count} unfinished (showing the first {count})",
     "quoted": "Quote",
     "continuation": "Continued: {text}",
-
     "line": "Line {line}",
     "ownNotes": "Back to my notes",
     "title": "Unfinished tasks",
@@ -2195,11 +2191,7 @@
     "agent": "Change your display name. Other people can see it",
     "invalid": "Check your display name",
     "failed": "Couldn't save. Try again.",
-    "label": "Display name",
-    "save": "Save display name",
-    "saved": "Display name saved",
-    "unsaved": "Your display name has unsaved changes.",
-    "discard": "Revert display name"
+    "label": "Display name"
   },
   "Language": {
     "title": "Language",
@@ -2211,11 +2203,11 @@
   },
   "EditorMode": {
     "failed": "Couldn't save. Choose again.",
-    "title": "Editor view",
+    "title": "Editor",
     "guide": "Takes effect the next time you open the editor. You can choose how the body and preview are arranged in the editor.",
     "saved": "Saved",
     "mode": {
-      "live": "Live preview (shows Markdown only on the current line)",
+      "live": "Show Markdown only on the current line",
       "source": "Always show Markdown"
     }
   },
@@ -2240,10 +2232,16 @@
     "nameOf": "{action, select, mute {Mute} other {Follow}} {kind, select, author {{name}} other {“{name}”}}",
     "undoNameOf": "{action, select, mute {Unmute} other {Unfollow}} {kind, select, author {{name}} other {“{name}”}}"
   },
-  "Introduction": {
-    "agent": "Change what you wrote about yourself. Other people can see it",
+  "ProfileForm": {
+    "agent": "Change your display name and what you wrote about yourself. Other people can see both",
     "failed": "Couldn't save. Try again.",
-    "title": "About you",
+    "unsaved": "Your profile has unsaved changes.",
+    "leave": "You have unsaved changes to your profile. Leave without saving?",
+    "save": "Save",
+    "discard": "Revert",
+    "saved": "Profile saved"
+  },
+  "Introduction": {
     "affiliation": "Team or role",
     "affiliationExample": "Data Platform team, Engineering",
     "bio": "In a few words",
@@ -2251,12 +2249,7 @@
     "interests": "Recent interests",
     "interestsExample": "vector search, baking",
     "interestsHint": "Up to {count}, separated by commas",
-    "save": "Save introduction",
-    "saved": "Introduction saved",
     "invalid": "Check what you wrote about yourself",
-    "unsaved": "Your introduction has unsaved changes.",
-    "discard": "Revert introduction",
-    "count": "{count, plural, one {# interest.} other {# interests.}}",
     "duplicates": "Only the first occurrence of each interest counts.",
     "remove": "Remove {item}",
     "over": "Over the limit",
@@ -2264,29 +2257,18 @@
   },
   "MailSettings": {
     "title": "Email notifications",
-    "guide": "If you turn these off, everything except new notes and the weekly summary still appears under the bell.",
+    "guide": "“New notes” are sent when someone else publishes a note for the first time. Choose “Following” to get only notes by people and with tags you follow. The weekly summary is sent only if people read your notes last week. Everything except these two still appears under the bell when turned off.",
     "failed": "Couldn't save. Try again.",
     "kind": {
       "published": "New notes",
-      "comment": "Comments",
-      "reply": "Replies",
-      "mention": "Mentions",
-      "shared": "Shared with you",
-      "invited": "Co-editing",
-      "like": "Likes",
-      "link": "Links",
-      "weekly": "Weekly summary"
-    },
-    "when": {
-      "published": "When someone else publishes a note for the first time. Choose “Following” to get only notes by people and with tags you follow",
-      "comment": "On your notes",
-      "reply": "To your comments",
-      "mention": "When someone writes your @username in a note or comment",
-      "shared": "When someone lets you read a note shown only to specific people",
-      "invited": "When someone adds you as a co-editor of their note",
-      "like": "On your notes and comments",
-      "link": "To your notes from other people's notes",
-      "weekly": "On Monday mornings, if people read your notes last week"
+      "comment": "Comments on your notes",
+      "reply": "Replies to your comments",
+      "mention": "Mentions of you",
+      "shared": "Notes shared with you",
+      "invited": "Being added as a co-editor",
+      "like": "Likes on your notes and comments",
+      "link": "Links to your notes",
+      "weekly": "Weekly summary (Monday mornings)"
     },
     "published": {
       "all": "All",
@@ -2304,10 +2286,8 @@
       "data": "Connections and data"
     },
     "connectAi": "Connect AI (MCP)",
-    "connectAiGuide": "Read and write notes from scripts and AI agents such as Claude Code.",
     "howToConnect": "Setup and API tokens",
     "export": "Export notes",
-    "exportGuide": "Download all your notes or select individual notes with their attachments.",
     "usage": "Usage records",
     "aboutUsage": "What we record and why"
   },
@@ -2343,9 +2323,9 @@
     "title": "2. Set up your AI agent",
     "before": "Add your token to your AI agent. Replace {placeholder} with its value.",
     "after": "Add your new token to your AI agent. It's already filled in in the configuration under “Other MCP clients”.",
-    "plugin": "A plugin is available with skills for searching notes and turning your work into a draft. Run this command in a terminal to install it. Creating drafts requires a token with the “Drafts only” or “Read and write” permission.",
+    "plugin": "Run this command in a terminal to install a plugin that searches notes and creates drafts. Creating drafts requires a token with the “Drafts only” or “Read and write” permission.",
     "copyPlugin": "Copy the plugin command",
-    "pluginConfigure": "Then run this command in Claude Code, enter your token, and restart Claude Code. The command above leaves the token out so that it doesn't stay in your command history.",
+    "pluginConfigure": "Then run this command in Claude Code, enter your token, and restart Claude Code.",
     "copyConfigure": "Copy the command for entering your token",
     "pluginUpdate": "To get plugin updates automatically, open /plugin in Claude Code and turn on auto-update for ylabo0717-knowledge under Marketplaces.",
     "pluginReplace": "If you already added only the connection, run claude mcp remove --scope user knowledge first. Otherwise, the token in that connection is used instead.",
@@ -2354,7 +2334,7 @@
     "others": "Other MCP clients",
     "config": "Copy this configuration into your MCP client's configuration file, such as mcp.json. If the file already has mcpServers, add only the knowledge entry inside it.",
     "copyConfig": "Copy configuration",
-    "configKeys": "Some clients use different key names. If you can't connect, check your client's documentation for how to add an HTTP (Streamable HTTP) server.",
+    "configKeys": "The setting names vary by client. See your client's documentation for how to set up an HTTP (Streamable HTTP) server.",
     "configSecret": "The configuration contains your token, so don't paste it into a file you share with other people.",
     "copyHeader": "Copy header",
     "verify": "Check the connection",
@@ -2364,7 +2344,9 @@
     "api": "The same token also works for the REST API. Add an operation's path to this URL and send the header below it.",
     "copyApiUrl": "Copy API URL",
     "openSpec": "Open the API specification (OpenAPI)",
-    "placeholder": "'<'token'>'"
+    "placeholder": "'<'token'>'",
+    "pluginMore": "Update automatically or connect without the plugin",
+    "trouble": "If you can't connect"
   },
   "Tokens": {
     "title": "Connect AI (MCP)",
@@ -2434,7 +2416,7 @@
     "failed": "Couldn't revoke the token. Try again.",
     "revokeToken": "Revoke “{name}” (token ID {id})",
     "revoke": "Revoke",
-    "confirmTitle": "Revoke “{name}” (token ID {id})?",
+    "confirmTitle": "Revoke “{name}”?",
     "guide": "AI agents and scripts that use this token lose access immediately. You can't undo this.",
     "cancel": "Cancel",
     "confirm": "Revoke"
@@ -2940,18 +2922,15 @@
   },
   "GlobalSettings": {
     "title": "Global settings",
-    "guide": "These settings apply to everyone. Changes are recorded in the <a>audit log</a>.",
     "registered": "“{first}” and “{second}” are already search synonyms",
     "cannotAdd": "Couldn't add “{first}” and “{second}” to the search synonyms. {error}",
     "added": "Added “{first}” and “{second}” to the search synonyms. Not saved yet.",
-    "loginGuide": "These settings control who can log in. Changes apply from the next login and are recorded in the <a>audit log</a>.",
-    "ssoGuide": "These settings let people log in with an identity provider account (Entra ID, Keycloak, and others). Changes apply from the next login and are recorded in the <a>audit log</a>.",
-    "mailGuide": "These settings control the server used to send email. Changes apply from the next email and are recorded in the <a>audit log</a>.",
-    "mailTemplatesGuide": "The subjects and bodies of the emails the app sends. Changes apply from the next email and are recorded in the <a>audit log</a>. Each email uses the language its recipient has chosen.",
-    "semanticSearchGuide": "These settings let people find notes that are similar in meaning even if the words differ. Changes apply from the next search and are recorded in the <a>audit log</a>. You can check whether the index is ready on the <b>delivery status</b> page.",
-    "siteGuideGuide": "The text shown on <about>About this site</about> in the menu. Describe the site's purpose and rules in the same Markdown as notes. Changes are shown to everyone as soon as you save, and are recorded in the <a>audit log</a>.",
-    "announcementGuide": "An announcement shown to everyone who's logged in. Use it for things like planned maintenance. Changes are recorded in the <a>audit log</a>.",
-    "usageRecordsGuide": "These settings decide how records of searches, note views, and other usage are kept. Anyone can see the current settings in <b>About usage records</b>. Changes are recorded in the <a>audit log</a>."
+    "ssoGuide": "Lets people log in with an identity provider account (Entra ID, Keycloak, and others).",
+    "mailTemplatesGuide": "Each email uses the language its recipient has chosen.",
+    "semanticSearchGuide": "Lets people find notes that are similar in meaning even if the words differ. You can check whether the index is ready on the <a>delivery status</a> page.",
+    "siteGuideGuide": "The text shown on <about>About this site</about> in the menu. Changes are shown to everyone as soon as you save.",
+    "announcementGuide": "Shown at the bottom right of the screen to everyone who's logged in.",
+    "usageRecordsGuide": "Anyone can see the current settings in <a>About usage records</a>."
   },
   "GlobalSettingsForm": {
     "noParaphrases": "None",
@@ -2959,16 +2938,19 @@
     "profileEmail": "Profile email addresses",
     "privateEmail": "Only the account holder and admins",
     "everyone": "Everyone signed in",
-    "profileEmailGuide": "This setting also applies to the API. Usernames are based on the part of the email address before the @ sign. Anyone who knows the domain may be able to guess the address from the username.",
-    "editorModeGuide": "Applies to people who haven't chosen a view themselves.",
+    "profileEmailHelp": "This setting also applies to the API. Usernames are based on the part of the email address before the @ sign. Anyone who knows the domain may be able to guess the address from the username.",
+    "editorModeHelp": "Applies to people who haven't chosen a view themselves.",
     "paraphrases": "Search synonyms",
+    "paraphrasesHelp": "When a search contains one of the terms, we suggest the same search with another term from its group. Results for a suggestion appear under “Related results”, separate from the search results. Codes such as ERR_42 aren't replaced.",
     "paraphrasesExample": "leading zeros removed, leading zeros dropped",
-    "paraphrasesGuide": "Enter terms that mean the same thing, one group per line, separated by commas. When a search contains one of the terms, we suggest the same search with another term from its group. Results for a suggestion appear under “Related results”, separate from the search results. Codes such as ERR_42 aren't replaced.",
+    "paraphrasesGuide": "Enter terms that mean the same thing, one group per line, separated by commas.",
     "fileMax": "Size limit for non-image attachments (MB)",
-    "fileMaxGuide": "Enter a whole number from 1 to {max}. This limits the size of each video, PDF, Office, or text file, and people see it when they write notes and comments. Files that are already attached stay even if you lower the limit. The limit for images is {imageMax} MB and can't be changed. While receiving uploads, the server uses about 5 times their total size in memory.",
+    "fileMaxHelp": "This limits the size of each video, PDF, Office, or text file. Files that are already attached stay even if you lower the limit. The limit for images is {imageMax} MB and can't be changed. While receiving uploads, the server uses about 5 times their total size in memory.",
+    "fileMaxGuide": "Enter a whole number from 1 to {max}.",
     "uploadQuota": "Attachment limit per person (GB)",
+    "uploadQuotaHelp": "Files that would take someone over the limit can't be attached. Files that are already attached stay.",
     "noUploadQuota": "No limit",
-    "uploadQuotaGuide": "Enter a whole number from 1 to {max}. Leave it empty for no limit. Files that would take someone over the limit can't be attached. Files that are already attached stay. You can see current totals in <a>Attachment usage</a>.",
+    "uploadQuotaGuide": "Enter a whole number from 1 to {max}. Leave it empty for no limit. You can see current totals in <a>Attachment usage</a>.",
     "confirm": "Change the global settings that apply to everyone (default editor view, who can see profile email addresses, search synonyms, and attachment size limit)"
   },
   "SettingsFrame": {
@@ -2995,14 +2977,15 @@
   },
   "LoginSettingsForm": {
     "domains": "Email domains that can log in",
-    "domainsGuide": "Enter one domain per line. Subdomains aren't included, so add them on their own lines. If you leave this empty, logging in with an email code is turned off when SSO is in use. Otherwise, only people listed in the environment variable ADMIN_EMAILS can log in.",
+    "domainsHelp": "Subdomains aren't included. Add them on their own lines.",
+    "domainsGuide": "Enter one domain per line. If you leave this empty, logging in with an email code is turned off when SSO is in use. Otherwise, only people listed in the environment variable ADMIN_EMAILS can log in.",
     "noDomains": "None",
     "invalidDomain": "“{domain}” isn't a valid domain. Enter it like example.com.",
     "tooManyDomains": "You can add up to {max} domains.",
     "approval": "People logging in for the first time",
     "approvalSkipped": "Can start right away",
     "approvalRequired": "Must be approved by an admin",
-    "approvalGuide": "If approval is required, admins get an email when someone is waiting. They can approve people in the user list on the admin page.",
+    "approvalHelp": "If approval is required, admins get an email when someone is waiting. They can approve people in the user list on the admin page.",
     "confirm": "Change who can log in (email domains and approval for new people)"
   },
   "MailSettingsForm": {
@@ -3013,12 +2996,13 @@
     "securityTls": "TLS (encrypted from the start)",
     "securityStarttls": "STARTTLS (always encrypted after connecting)",
     "securityOpportunistic": "Encrypted if the server supports it",
-    "securityGuide": "The port is usually 465 for TLS, 587 for STARTTLS, and 25 for a relay server inside your organization.",
+    "portHelp": "Usually 465 for TLS, 587 for STARTTLS, and 25 for a relay server inside your organization.",
     "username": "Username",
-    "usernameGuide": "Leave this empty if the server doesn't need authentication.",
+    "usernameHelp": "Leave this empty if the server doesn't need authentication.",
     "password": "Password",
-    "passwordSaved": "A password is saved. Enter one only to change it. You need to enter it again if you change the server, port, encryption, or username.",
-    "passwordGuide": "It's stored encrypted. You can't view it after saving.",
+    "passwordSaved": "A password is saved. Enter one only to change it.",
+    "passwordSavedHelp": "You need to enter it again if you change the server, port, encryption, or username.",
+    "passwordHelp": "It's stored encrypted. You can't view it after saving.",
     "fromAddress": "Sender email address",
     "fromName": "Sender name",
     "empty": "None",
@@ -3032,8 +3016,7 @@
     "test": "Send test email",
     "testing": "Sending…",
     "testConfirm": "Connect to the SMTP server shown and send a test email to yourself",
-    "testGuide": "You can check what you've entered before saving by sending an email to yourself.",
-    "testGuideManaged": "You can check the settings by sending an email to yourself.",
+    "testHelp": "You can check what you've entered before saving by sending an email to yourself.",
     "testSent": "Sent a test email to {to} through {host}. Check that it arrived.",
     "testFailed": "Couldn't send the test email. Try again.",
     "failure": {
@@ -3048,17 +3031,19 @@
   "SsoSettingsForm": {
     "redirectUri": "Redirect URI",
     "copyRedirectUri": "Copy redirect URI",
-    "redirectGuide": "Use this as the redirect URI when you register this app with your identity provider.",
+    "redirectHelp": "Use this as the redirect URI when you register this app with your identity provider.",
     "issuer": "Issuer URL",
     "issuerGuide": "If you leave this empty, SSO isn't used. For Entra ID, it's https://login.microsoftonline.com/(tenant ID)/v2.0.",
     "clientId": "Client ID",
     "clientSecret": "Client secret",
-    "secretSaved": "A client secret is saved. Enter one only to change it. You need to enter it again if you change the issuer URL or client ID.",
-    "secretGuide": "It's stored encrypted. You can't view it after saving.",
+    "secretSaved": "A client secret is saved. Enter one only to change it.",
+    "secretSavedHelp": "You need to enter it again if you change the issuer URL or client ID.",
+    "secretHelp": "It's stored encrypted. You can't view it after saving.",
     "trustEmail": "Email addresses to accept",
     "trustVerified": "Only those the identity provider reports as verified",
     "trustAll": "Also those it doesn't report on",
-    "trustGuide": "Entra ID doesn't report whether an address is verified, so choose “Also those it doesn't report on”. Don't choose it if people can change their own email address at your identity provider. They could log in as someone else by using that person's address.",
+    "trustGuide": "Don't choose “Also those it doesn't report on” if people can change their own email address at your identity provider. They could log in as someone else by using that person's address.",
+    "trustHelp": "Entra ID doesn't report whether an address is verified, so choose “Also those it doesn't report on”.",
     "empty": "None",
     "invalid": {
       "issuer": "Enter the issuer URL like https://idp.example.com.",
@@ -3069,9 +3054,9 @@
     "check": "Check connection",
     "checking": "Checking…",
     "checkConfirm": "Check the connection to the identity provider shown",
-    "checkGuide": "You can check that what you've entered connects to the identity provider before saving. If no domains are set in the login settings, logging in with an email code stops working when you save.",
-    "checkGuideManaged": "You can check that the identity provider can be reached.",
+    "checkHelp": "You can check that what you've entered connects to the identity provider before saving.",
     "checked": "Connected to {issuer} with client ID “{clientId}”. After saving, try logging in with SSO in another browser before you log out.",
+    "saveGuide": "If no domains are set in the <a>login settings</a>, setting up SSO turns off logging in with an email code.",
     "checkFailed": "Couldn't check the connection. Try again.",
     "failure": {
       "unreachable": "Couldn't connect to {issuer}. Check the issuer URL and the server's network.",
@@ -3083,12 +3068,15 @@
   },
   "SemanticSearchSettingsForm": {
     "url": "Inference server URL",
-    "urlGuide": "The URL of the server that converts note text to numbers (text-embeddings-inference). If you leave this empty, semantic search isn't used.",
+    "urlHelp": "The URL of the server that converts note text to numbers (text-embeddings-inference).",
+    "urlGuide": "If you leave this empty, semantic search isn't used. Note text and search terms are sent to this server, so use one you trust.",
     "model": "Model name",
+    "modelHelp": "Enter the model and revision you specified when starting the inference server. If they don't match, the index isn't built.",
     "revision": "Model revision",
-    "modelGuide": "Enter the model and revision you specified when starting the inference server. If they don't match, the index isn't built. If you change them, the index is rebuilt for all notes and attachments. Only full-text search is used until that's done.",
+    "modelGuide": "If you change the model or revision, the index is rebuilt for all notes and attachments. Only full-text search is used until that's done.",
     "minSimilarity": "Minimum similarity",
-    "minSimilarityGuide": "Text less similar in meaning than this value isn't included in search results. Enter a number from -1 to 1. A higher value keeps only closer matches. The right value depends on the model. For ruri-v3-130m, it's 0.82.",
+    "minSimilarityHelp": "Text less similar in meaning than this value isn't included in search results. The right value depends on the model. For ruri-v3-130m, it's 0.82.",
+    "minSimilarityGuide": "Enter a number from -1 to 1. A higher value keeps only closer matches.",
     "empty": "None",
     "unknown": "unknown",
     "invalid": {
@@ -3102,8 +3090,7 @@
     "check": "Check connection",
     "checking": "Checking…",
     "checkConfirm": "Check the connection to the inference server shown",
-    "checkGuide": "You can check that the inference server works with what you've entered before saving. Note text and search terms are sent to this server, so use one you trust.",
-    "checkGuideManaged": "You can check that the inference server works.",
+    "checkHelp": "You can check that the inference server works with what you've entered before saving.",
     "checked": "Checked that model “{model}” is available at {url}.",
     "checkFailed": "Couldn't check the connection. Try again.",
     "failure": {
@@ -3135,30 +3122,33 @@
   },
   "AnnouncementForm": {
     "end": "End date and time (optional, JST)",
-    "endGuide": "The announcement disappears at this time. Leave blank to keep it up until you remove it.",
+    "endHelp": "The announcement disappears at this time. Leave blank to keep it up until you remove it.",
     "expired": "This announcement has ended. To post it again, set a future end time or clear the field and save.",
     "invalidEnd": "Enter the end date and time to the nearest minute.",
     "leave": "You have unsaved changes to the announcement. Leave without saving?",
     "message": "Announcement text",
+    "messageHelp": "If you change the text or post the announcement again after it ends, people who closed it will see it again.",
     "example": "The service will be down for maintenance on Monday, December 28, from 18:00 to 19:00.",
-    "messageGuide": "Shown at the bottom right of every page. You can enter up to {max} characters, and URLs become links. Leave it empty to stop showing the announcement. If you change the text or post the announcement again after it ends, people who closed it will see it again.",
+    "messageGuide": "You can enter up to {max} characters, and URLs become links. Leave it empty to stop showing the announcement.",
     "empty": "None",
     "tooLong": "Enter an announcement of {max} characters or less.",
     "confirm": "Change the announcement shown to everyone"
   },
   "UsageRecordsForm": {
     "words": "Search words",
+    "wordsHelp": "Even if you don't record them, we still keep the fact that someone searched and the number of results.",
     "wordsKept": "Record",
     "wordsNotKept": "Don't record",
-    "wordsGuide": "Even if you don't record them, we still keep the fact that someone searched and the number of results. Words already recorded are deleted within about an hour, and this can't be undone.",
+    "wordsGuide": "If you stop recording them, words already recorded are also deleted within about an hour, and this can't be undone.",
     "period": "How long to keep records",
+    "periodHelp": "How long to keep records of searches, views, days of use, and so on. Usage statistics, the monthly numbers on My page, and the year in review count only the records that remain. Each note's total number of readers is kept, but someone who reads the note again after the period counts as another reader.",
     "unlimited": "No time limit",
     "periods": {
       "90": "90 days",
       "365": "1 year",
       "1095": "3 years"
     },
-    "periodGuide": "Records of searches, views, days of use, and so on are deleted within about an hour after this period ends, and this can't be undone. Usage statistics, the monthly numbers on My page, and the year in review count only the records that remain. Each note's total number of readers is kept, but someone who reads the note again after the period counts as another reader.",
+    "periodGuide": "Records past this period are deleted within about an hour, and this can't be undone.",
     "confirm": "Change how everyone's usage records are kept (search words and how long). Records you choose not to keep are deleted, and this can't be undone"
   },
   "MailTemplates": {

@@ -123,3 +123,38 @@ export function rivalPrimaries(): string[] {
     .map((button) => button.textContent?.trim() || button.getAttribute('aria-label'));
   return names.length > 1 ? [`主なボタンが ${names.length} つある: ${names.join('、')}`] : [];
 }
+
+/**
+ * 重なって、どちらかが押しにくいボタンと入力欄。項目名の横の「?」が、狭い列から隣の欄へはみ出したときなど。ページは横にはみ出さないので、はみ出しの検査では分からない。
+ * 欄の中に置くボタン（検索のアイコンなど）と、画面に貼り付けて本文の上に浮かせるものは、重なっていてよい
+ */
+export function overlappingControls(): string[] {
+  const controls = [...document.querySelectorAll('main :is(button, input, select, textarea)')]
+    .filter((control) => {
+      if (!control.checkVisibility()) return false;
+      for (let box: Element | null = control; box; box = box.parentElement)
+        if (/fixed|sticky/.test(getComputedStyle(box).position)) return false;
+      return true;
+    })
+    .map((control) => ({ control, box: control.getBoundingClientRect() }))
+    .filter(({ box }) => box.width > 1 && box.height > 1);
+  const name = (control: Element) =>
+    `「${(control.getAttribute('aria-label') ?? (control.textContent?.trim() || control.getAttribute('name') || control.tagName)).slice(0, 20)}」`;
+  const inside = (a: DOMRect, b: DOMRect) =>
+    a.left >= b.left - 1 &&
+    a.right <= b.right + 1 &&
+    a.top >= b.top - 1 &&
+    a.bottom <= b.bottom + 1;
+  return controls.flatMap((a, index) =>
+    controls
+      .slice(index + 1)
+      .filter(
+        (b) =>
+          Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left) > 1 &&
+          Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top) > 1 &&
+          !inside(a.box, b.box) &&
+          !inside(b.box, a.box),
+      )
+      .map((b) => `${name(a.control)}と${name(b.control)}が重なる`),
+  );
+}

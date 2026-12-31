@@ -50,9 +50,11 @@ async function Tokens() {
   const revokedWriters = revoked.filter(({ scopes }) => canWriteNotes(scopes));
   return (
     <>
-      <a href="#token-list" className={actionLink}>
-        {t('manage')}
-      </a>
+      {tokens.length > 0 && (
+        <a href="#token-list" className={actionLink}>
+          {t('manage')}
+        </a>
+      )}
       <ClientMessages names={['CopyButton', 'IssueToken', 'McpGuide', 'TokenPermission']}>
         <IssueToken admin={me.role === 'admin'} />
       </ClientMessages>
@@ -98,7 +100,6 @@ function TokenList({ tokens, now }: { tokens: ApiToken[]; now: Date }) {
             name={token.name}
             badge={isExpired(token, now) && <span className={expiredBadge}>{t('expired')}</span>}
             facts={[
-              [t('id'), token.id],
               [t('permission'), permission],
               [t('created'), <DateTime key="created" iso={token.createdAt} />],
               [t('lastUsed'), lastUsed],
@@ -110,6 +111,7 @@ function TokenList({ tokens, now }: { tokens: ApiToken[]; now: Date }) {
                   <DateTime key="expires" iso={token.expiresAt} />
                 ),
               ],
+              [t('id'), token.id],
             ]}
           >
             {canWriteNotes(token.scopes) && <RevertLink token={token} />}
@@ -117,8 +119,11 @@ function TokenList({ tokens, now }: { tokens: ApiToken[]; now: Date }) {
               <span className="block">
                 {t('permission')} {permission}
               </span>
-              <span className="mb-2 block">
+              <span className="block">
                 {t('lastUsed')} {lastUsed}
+              </span>
+              <span className="mb-2 block wrap-anywhere">
+                {t('id')} {token.id}
               </span>
             </RevokeTokenButton>
           </TokenCard>
@@ -138,7 +143,6 @@ function RevokedList({ tokens }: { tokens: RevokedToken[] }) {
           key={token.id}
           name={token.name}
           facts={[
-            [t('id'), token.id],
             [
               t('lastUsed'),
               token.lastUsedAt === null ? (
@@ -148,6 +152,7 @@ function RevokedList({ tokens }: { tokens: RevokedToken[] }) {
               ),
             ],
             [t('revokedAt'), <DateTime key="revoked" iso={token.revokedAt} />],
+            [t('id'), token.id],
           ]}
         >
           <RevertLink token={token} />

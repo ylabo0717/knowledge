@@ -26,7 +26,7 @@ You can still see notifications such as comments under the bell even if you turn
 
 To stop all notifications about a single note, such as replies, mentions, and likes on your comments, open the note and select **Mute**. To see how this differs from muting a tag or a person, and how to unmute, see [Mute notes you don't read](/help/mute).
 
-You can't mute your own notes. If you're getting too many comment emails, turn off **Comments** in the email settings above.
+You can't mute your own notes. If you're getting too many comment emails, turn off **Comments on your notes** in the email settings above.
 
 ## Troubleshooting
 

@@ -18,15 +18,10 @@ export default async function SiteGuideSettingsPage() {
   return (
     <main>
       <SettingsHeader page="siteGuide" />
-      <p>
+      <p className="mt-0">
         {t.rich('siteGuideGuide', {
           about: (label) => (
             <Link href="/about" className={textLink}>
-              {label}
-            </Link>
-          ),
-          a: (label) => (
-            <Link href="/admin/audit-logs" className={textLink}>
               {label}
             </Link>
           ),

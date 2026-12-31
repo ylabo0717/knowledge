@@ -29,24 +29,30 @@ export function McpGuide({ secret }: { secret: string | null }) {
         <CopyRow value={setup.plugin} label={t('copyPlugin')} />
         <p>{t('pluginConfigure')}</p>
         <CopyRow value={setup.pluginConfigure} label={t('copyConfigure')} />
-        <p>{t('pluginReplace')}</p>
-        <p>{t('pluginUpdate')}</p>
-        <p>{t('connectOnly', { variable: TOKEN_VARIABLE })}</p>
-        <CopyRow value={setup.claudeCode} label={t('copyCommand')} />
+        <details className="mt-3 wrap-anywhere">
+          <summary>{t('pluginMore')}</summary>
+          <p>{t('pluginReplace')}</p>
+          <p>{t('pluginUpdate')}</p>
+          <p>{t('connectOnly', { variable: TOKEN_VARIABLE })}</p>
+          <CopyRow value={setup.claudeCode} label={t('copyCommand')} />
+        </details>
         <h3>{t('others')}</h3>
         <p>{t('config')}</p>
         <CopyRow value={setup.config} label={t('copyConfig')} />
-        <p>{t('configKeys')}</p>
         <p>{t('configSecret')}</p>
         <h3>{t('verify')}</h3>
         <p>{t('verifyCall')}</p>
         <p>{t('verifyUsage')}</p>
-        <details className="wrap-anywhere">
+        <details className="mt-3 wrap-anywhere">
           <summary>{t('writing')}</summary>
           <p>{t('createDraft')}</p>
           <p>{t('retryDraft')}</p>
           <p>{t('publishDraft')}</p>
           <p>{t('restricted')}</p>
+        </details>
+        <details className="mt-3 wrap-anywhere">
+          <summary>{t('trouble')}</summary>
+          <p>{t('configKeys')}</p>
         </details>
       </section>
       <section aria-labelledby="api-guide">

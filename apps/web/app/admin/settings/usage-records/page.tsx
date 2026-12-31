@@ -13,16 +13,17 @@ export const generateMetadata = settingsTitle('usageRecords');
 /** 全体設定の「利用状況の記録」。検索した言葉を残すかと、記録の保存期間を決める。管理者だけが開ける（ほかの人には 404 の画面を出す） */
 export default async function UsageRecordSettingsPage() {
   const t = await getTranslations('GlobalSettings');
-  const link = (href: string) => (label: React.ReactNode) => (
-    <Link href={href} className={textLink}>
-      {label}
-    </Link>
-  );
   return (
     <main>
       <SettingsHeader page="usageRecords" />
-      <p>
-        {t.rich('usageRecordsGuide', { a: link('/admin/audit-logs'), b: link('/usage-records') })}
+      <p className="mt-0">
+        {t.rich('usageRecordsGuide', {
+          a: (label) => (
+            <Link href="/usage-records" className={textLink}>
+              {label}
+            </Link>
+          ),
+        })}
       </p>
       <ClientMessages names={['UsageRecordsForm', 'SettingsFrame']}>
         <SkeletonWhenSlow kind="page" content={Settings()} />
