@@ -53,7 +53,7 @@ description: 版の設計（自動保存・編集セッション・版の区切�
 | `apps/web/lib/autosave.ts`                         | 書く画面が確かめる公開先（`target`）を変える場面。`publish-target.ts` のタブの公開先と同じ決まり                                                                                                                                                                                                                                                                                                      |
 | `packages/adapters/src/notes/postgres.ts`          | `PostgresNoteRepository` の `update`（版の復元も通る）・`publish`・`closeSession`（区切りのジョブと引き継ぎ。notes の行を `FOR NO KEY UPDATE` で押さえ、読み直しから書き込みまでを 1 つのトランザクションで行う）                                                                                                                                                                                     |
 | `apps/worker/src/main.ts`                          | `QUEUES.closeIdleSessions` のジョブ（`closeIdleSessions` を呼ぶ）                                                                                                                                                                                                                                                                                                                                     |
-| `packages/core/src/verification/revision-session/` | モデル（`model.ts`・`publish-target.ts`）、探索（`../explore.ts`）と照合（`../conform.ts`）、テスト（`model.test.ts`・`publish-target.test.ts`）                                                                                                                                                                                                                                                      |
+| `packages/core/src/verification/revision-session/` | モデル（`model.ts`・`publish-target.ts`）、探索（`../explore.ts`）と照合（`../conform.ts`）、テスト（`model.test.ts`・`publish-target.test.ts`・`../explore.test.ts`）                                                                                                                                                                                                                                |
 
 **同期したコミット: `d17bb19`**（このコミットの上記のコードを、モデルが表していることを確かめた）。`publish-target.ts` は、公開先の照合を入れたプルリクエストのコードに合わせて書いた
 
@@ -76,6 +76,8 @@ pnpm --filter @knowledge/core exec vitest run src/verification src/usecases/note
 - 「同じ人の 2 つのタブと AI が…」「持ち主と共同編集者が…」: 正しい決まりのモデルで、上限の範囲で到達できるすべての状態で性質が成り立つか。
 - 「〇〇 を守らないと 〇〇 が破れる」（1 人の 7 件と 2 人の 3 件）と「区切りの判定が『編集が止まった』を見落とすと…」: 決まりや判定を壊した版で、検査がちゃんと失敗するか。これが通らなくなったら、検査が何も見なくなっている。
 - 「編集セッションの全操作を照合する」（`notes.test.ts`）は、各状態から人と AI の保存、公開、引き継ぎ、版の復元、トークンの書き込みの取り消し、区切りのジョブを実装に渡す。操作とサーバーの前後の状態が同じ場合だけまとめる。結果と保存先に渡す判定を比べる。タブの開閉、読み取り、時間の経過はモデルだけで進める。
+  - 時間の上限に届かないよう、すべての順番をたどって照合する遷移を集める所（`beforeAll`）と、操作の種類ごとの照合を分けてある。どちらも、集めた遷移を間引かない。
+  - 状態の重複は、項目ごとの値に振った番号の並びで調べる（`explore.ts`）。状態に項目を足すときは、`initial` にも書く（はじめの状態にない項目があると、検査が失敗する）。
   - 復元は人も AI も版 1 を選び、読んだ下書きの番号を If-Match で送る。いまの番号と違えば 409 でノートも履歴も変えない。番号が合うときは次のように照合する。本文番号が下書きと同じなら、モデルでノートと版が変わらず、実装も unchanged で書き込まないことを確かめる。本文番号は書き換えごとの番号なので、異なる番号の本文が実際には同じ文字列になる場合は扱わない。トークンの取り消しは、すべての版を同じトークンが書き、空の下書きに戻す場合を使う。モデルは版ごとの書き手を覚えないため、対象の選び方は別のテストで確かめる。
   - 照合時はモデルのしきい値から区切る理由を独立に求める。実装には無操作と継続の長さをそれぞれ実際のしきい値に合わせた時刻を渡す。
 - 「生成した編集セッション」（同じ人のタブと、別の人のタブ）は、fast-check が固定の seed で作った数列を使い、各状態で選べる操作を順にたどる。全探索の時間と書き換え回数の両方を超える手順も含め、各操作を上と同じ方法で照合する。失敗すると、反例を短くした操作の一覧と、再現に使う seed と path が出る。

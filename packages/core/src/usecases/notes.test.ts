@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { describe, expect, inject, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import type { AttachmentWriter } from '../domain/attachment.js';
 import type { DomainEvent } from '../domain/event.js';
 import type {
@@ -42,7 +42,7 @@ import type {
   User,
   UserRepository,
 } from '../ports/index.js';
-import { conform } from '../verification/conform.js';
+import { type Case, type CaseKey, collectCases, conform } from '../verification/conform.js';
 import { modelCloseReason } from '../verification/revision-session/close-reason.js';
 import {
   correctRules,
@@ -1996,7 +1996,7 @@ describe('publishNote', () => {
   it('公開先モデルの各遷移で、公開の結果と保存する版・公開範囲が合う', async () => {
     const outcomes = new Set<string>();
     await conform(
-      publishTargetSpec(),
+      collectCases(publishTargetSpec()),
       async ({ note, published: publishedBodyNumber }, { publish, state }) => {
         if (!publish) return;
         const { view, audience, result } = publish;
@@ -3913,12 +3913,14 @@ describe('版の履歴と復元', () => {
   describe('編集セッションのモデルと実装', () => {
     const actors = { owner: human, coEditor: { ...human, userId: 'u-bob' }, agent };
     const id = 'n-1';
-    const server = ({ note, revisions, published }: State) => [note, revisions, published];
+    const serverFields = ['note', 'revisions', 'published'] as const;
+    const server = (state: State) => serverFields.map((field) => state[field]);
     // 別のタブの状態が違っても、操作とサーバーの前後の状態が同じなら一度だけ照合する。
-    const key = (before: State, { operation, state }: SessionStep) =>
-      operation
-        ? JSON.stringify([before.now, before.writes, server(before), operation, server(state)])
-        : null;
+    const key: CaseKey<State, SessionStep> = {
+      before: ['now', 'writes', ...serverFields],
+      operation: (step) => step.operation,
+      after: serverFields,
+    };
 
     // モデルの2分の無操作と3分の継続を、それぞれ実装の10分と60分に対応させる。
     function openSession({ note, now }: State) {
@@ -4187,33 +4189,44 @@ describe('版の履歴と復元', () => {
       },
     );
 
-    it.each([samePerson, twoPeople])(
+    describe.each([samePerson, twoPeople])(
       '編集セッションの全操作を照合する（2つ目のタブは $tab2）',
-      { timeout: 120_000 },
-      async (people) => {
-        const covered = new Set<string>();
-        await conform(
-          revisionSessionSpec(correctRules, people, modelCloseReason),
-          async (before, step) => {
-            const op = step.operation;
-            if (!op) throw new Error('照合する操作がない');
-            await checkSession(before, op, step.state);
-            covered.add(op.kind === 'worker' ? (op.reason ?? 'fresh') : op.kind);
-          },
-          key,
-        );
-        expect(covered).toEqual(
-          new Set([
-            'save',
-            'publish',
-            'restore',
-            'revert',
-            'fresh',
-            'idle',
-            'max_duration',
-            ...(people.tab2 === 'coEditor' ? ['takeover', 'refused'] : []),
-          ]),
-        );
+      (people) => {
+        const kindOf = ({ operation }: SessionStep) =>
+          operation?.kind === 'worker' ? (operation.reason ?? 'fresh') : operation?.kind;
+        const kinds = [
+          'save',
+          'publish',
+          'restore',
+          'revert',
+          'fresh',
+          'idle',
+          'max_duration',
+          ...(people.tab2 === 'coEditor' ? ['takeover', 'refused'] : []),
+        ];
+        let cases: Case<State, SessionStep>[] = [];
+
+        // 探索と照合を 1 件のテストで行うと、CPU の割り当てが少ない環境で時間の上限に届く
+        beforeAll(() => {
+          cases = collectCases(revisionSessionSpec(correctRules, people, modelCloseReason), key);
+        }, 120_000);
+        // 数万件の状態を、残りのテストの間も持ち続けない
+        afterAll(() => {
+          cases = [];
+        });
+
+        it('照合する操作の種類に、過不足がない', () => {
+          expect(new Set(cases.map(([, step]) => kindOf(step)))).toEqual(new Set(kinds));
+        });
+
+        it.each(kinds)('%s', { timeout: 120_000 }, async (kind) => {
+          const found = cases.filter(([, step]) => kindOf(step) === kind);
+          expect(found.length).toBeGreaterThan(0);
+          await conform(found, async (before, step) => {
+            if (!step.operation) throw new Error('照合する操作がない');
+            await checkSession(before, step.operation, step.state);
+          });
+        });
       },
     );
   });
