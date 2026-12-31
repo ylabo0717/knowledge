@@ -34,7 +34,7 @@
 - AI エージェントやスクリプトが REST の `/api/v1` を Bearer トークン付きで呼ぶ。
 - ログインのセッションの Cookie でも同じ API を使える（[auth.md](./auth.md)）。
 - 編集画面（`/notes/<id>/edit`）で持ち主にだけ出る、上の行の「公開範囲」と本文の下の「ゴミ箱に移す」と、ヘッダーのメニューの「ゴミ箱」から行く `/trash`。
-- MCP のツールはない。
+- MCP では `change_note_visibility`・`change_note_people`・`list_trash`・`trash_note`・`restore_note`（[mcp.md](./mcp.md) の `mcp-manage`）。完全に削除するツールはない。
 - 完全に消すのは、画面の `/trash` の「完全に削除」（ログインのセッションの Cookie で `DELETE /trash/{id}` を呼んでもよい）と、ジョブ処理の定期実行。
 
 ## Driving it with verify.sh

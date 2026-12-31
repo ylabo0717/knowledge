@@ -29,7 +29,7 @@
 
 ## How to get to it (user POV)
 
-- Bearer トークンか、画面のログインのセッションで `GET` / `POST /api/v1/notes/<id>/comments`、`PATCH` / `DELETE /api/v1/comments/<cid>`。MCP では `list_comments`（書くツールはない）。
+- Bearer トークンか、画面のログインのセッションで `GET` / `POST /api/v1/notes/<id>/comments`、`PATCH` / `DELETE /api/v1/comments/<cid>`。MCP では `list_comments`・`create_comment`・`update_comment`・`delete_comment`。
 - 画面の読む画面（`/notes/<id>`）の「コメント」の欄。
 
 ## Driving it with verify.sh
