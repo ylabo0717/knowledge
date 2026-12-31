@@ -21,6 +21,7 @@ import {
   siteSettings,
   ssoSettings,
   ssoSettingsInput,
+  toStorableText,
   usageRecordSettings,
 } from '@knowledge/contract';
 import {
@@ -769,6 +770,12 @@ const RUNS: {
 /** 本人が確かめた事実を表す印 */
 const seenOf = ({ basis }: Review) => digest(JSON.stringify([basis])).toString('base64url');
 
+/** 結果は DB に残す。つないだ先のサーバーの返事などに混じる、保存できない文字を除く */
+const storable = <T>(outcome: T): T =>
+  JSON.parse(JSON.stringify(outcome), (_, value) =>
+    typeof value === 'string' ? toStorableText(value) : value,
+  );
+
 const toError = ({ code, message, data }: ORPCError<string, unknown>) => ({
   code,
   message,
@@ -1040,9 +1047,10 @@ export function operationRequestsRouter(
               const { data, ...reason } = toError(error);
               // 管理者が許したのは変更だけなので、競合に添えるいまの設定は、依頼した側に渡さず保存もしない
               const { adminOnly } = procedureOf(operation as Operation);
+              const hidden = adminOnly && error.code === 'CONFLICT';
               return {
                 state: 'failed',
-                error: adminOnly || data === undefined ? reason : { ...reason, data },
+                error: hidden || data === undefined ? reason : { ...reason, data },
               };
             }
             logger.error('依頼された {operation} で想定外のエラー', { operation, error });
@@ -1057,7 +1065,7 @@ export function operationRequestsRouter(
         };
         const done = await approveOperationRequest(deps, viewer, input.id, input.seen, {
           current,
-          run,
+          run: async (request) => storable(await run(request)),
         });
         if (done === null) throw errors.REQUEST_NOT_FOUND();
         if (done === 'changed') throw errors.REQUEST_TARGET_CHANGED();

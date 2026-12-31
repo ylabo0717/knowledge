@@ -998,6 +998,32 @@ describe('トークンからの依頼（/operation-requests）', () => {
       expect(await login(written)).toMatchObject({ error: null });
     });
 
+    it('使えない項目のある文面は、どこが違うかを依頼した側にも伝える', async () => {
+      const { s, alice, ask } = await admin();
+      const texts = { subject: '承認しました', text: '{{なし}}' };
+      const { id } = await ask('admin.mailTemplates.preview', {
+        kind: 'approved',
+        ja: texts,
+        en: texts,
+      });
+      await s.ok(s.approve(alice.cookie, id));
+      expect((await s.read(alice.ai, id)).error).toMatchObject({
+        code: 'MAIL_TEMPLATE_INVALID',
+        data: { locale: 'ja', reason: 'unknown_variable', name: 'なし' },
+      });
+    });
+
+    it('つないだ先の返事に保存できない文字があっても、除いて結果に残す', async () => {
+      const { s, alice, ask, mail } = await admin();
+      await mail({ ...MAIL, username: '', base: NO_MAIL });
+      s.mailServer.sender.failure = ['other', 'J\0\0 8.4\ud800', null];
+      const { id } = await ask('admin.mailSettings.test', {});
+      await s.ok(s.approve(alice.cookie, id));
+      expect((await s.read(alice.ai, id)).result).toMatchObject({
+        failure: { reason: 'other', response: 'J 8.4' },
+      });
+    });
+
     it('メールの文面は、日英の変更前と変更後を上限まで書いても依頼できる', async () => {
       const { ask } = await admin();
       const long = { subject: '件'.repeat(200), text: '文'.repeat(10_000) };
