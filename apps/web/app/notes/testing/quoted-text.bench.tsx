@@ -14,6 +14,13 @@ const comments = Array.from({ length: 20 }, (_, index) => ({
   quote: { revision: 1, exact: '10', prefix: '', suffix: '', start: 3 + index * 3 },
 }));
 
+/**
+ * 長文（300段落）に同じ版の別の箇所を指す引用が20件あるとき、出典の一覧を表示する手間を測る。
+ * 同じ版なら追記を確かめる全文照合が要らない。繰り返し測って同じ版のほうが追記後より
+ * 明らかに遅ければ、不要な読み直しを調べる。両者の範囲が重なるときは差を判断しない。
+ * 版の取得を模擬するので、書き込み画面を調べる agent-operations.test.ts と区別して testing に置く。
+ * CI では走らせず pnpm --filter @knowledge/web bench で測る。DOM を毎回作り直すので手元の試行を5回に絞る。
+ */
 test('Quote sources for 20 comments on 300 paragraphs', async ({ bench }) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   getRevision.mockResolvedValue({ number: 1, html });

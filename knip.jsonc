@@ -31,7 +31,7 @@
       "entry": ["src/reader.ts"]
     },
     "apps/web": {
-      // oracle-gaps に渡す設定。formal-verification スキルのコマンドで使う
+      // formal-verification の oracle-gaps と bench が同じ設定を使う
       "vitest": { "config": ["vitest.config.ts", "vitest.oracle.config.ts"] }
     },
     "packages/adapters": {
