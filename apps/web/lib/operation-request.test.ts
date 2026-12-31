@@ -294,6 +294,14 @@ describe('依頼の内容の見せ方', () => {
     expect(server('https://evil.example\\.idp')).toBe('https://evil.example/.idp');
     expect(server('mail.example.com:587')).toBe('mail.example.com:587');
     expect(server(null)).toBe('なし');
+    const lastDelivered = {
+      field: 'lastDelivered' as const,
+      value: '2027-01-01T00:00:00Z',
+      detail: null,
+    };
+    expect(
+      requestRows('admin.webhooks.delete', { ...none, target: [lastDelivered] }, {}, words),
+    ).toMatchObject([{ label: '最後に届いた日時', value: '2027/01/01 9:00 JST' }]);
     expect(
       requestRows('admin.semanticSearchSettings.update', none, { url: 'http://a\\.tei' }, words),
     ).toMatchObject([{ value: 'http://a/.tei' }]);

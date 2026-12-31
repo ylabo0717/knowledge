@@ -401,7 +401,10 @@ const addWebhook = async (s: Setup, { cookie }: Person, { failed = false } = {})
   return {
     id: id as string,
     secret: secret as string,
-    target: [{ field: 'webhook', value: HOOK, detail: id }],
+    target: [
+      { field: 'webhook', value: HOOK, detail: null },
+      { field: 'lastDelivered', value: null, detail: null },
+    ],
   };
 };
 const webhooksOf = async (s: Setup, { cookie }: Person) =>
@@ -1351,6 +1354,24 @@ describe('トークンからの依頼（/operation-requests）', () => {
           'WEBHOOK_NOT_FOUND',
         );
       }
+    });
+
+    it('同じ URL の送り先は最後に届いた日時で見分けられ、確かめたあとに届いても実行できる', async () => {
+      const s = setup();
+      const alice = await s.user('alice', 'admin');
+      const [used, unused] = [await addWebhook(s, alice), await addWebhook(s, alice)];
+      const shown = async ({ id }: { id: string }) => {
+        const asked = await s.ok(s.ask(alice.ai, 'admin.webhooks.delete', { id }));
+        const { target, seen } = await s.review(alice.cookie, asked.id);
+        return { id: asked.id, target, seen };
+      };
+      await s.webhooks.recordDelivered(used.id, 1, now);
+      const [first, second] = [await shown(used), await shown(unused)];
+      const delivered = (value: string | null) => ({ field: 'lastDelivered', value, detail: null });
+      expect(first.target).toContainEqual(delivered(now.toISOString()));
+      expect(second.target).toContainEqual(delivered(null));
+      await s.webhooks.recordDelivered(unused.id, 1, now);
+      expect((await s.review(alice.cookie, second.id)).seen).toBe(second.seen);
     });
 
     it('Webhook の署名の値は、続けて 2 回押しても 1 回だけ発行し、依頼元には渡さない', async () => {

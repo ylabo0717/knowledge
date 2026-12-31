@@ -138,9 +138,23 @@ it.each(['succeeded', 'unknown'] as const)(
   '発行した値を受け取れなかったとき（%s）は、失効させて発行し直すよう伝える',
   async (state) => {
     await render({ ...pending, state }, null);
-    expect(status()).toContain('このトークンを失効させて発行し直してください');
+    expect(status()).toContain('失効させて発行し直してください');
+    // 実行できたか分からなければ、発行された前提では書かない
+    expect(status()?.includes('発行されていた場合は')).toBe(state === 'unknown');
     await render({ ...pending, state, operation: 'me.tokens.list' }, null);
     expect(status()).not.toContain('発行し直して');
+  },
+);
+
+it.each(['admin.webhooks.create', 'admin.webhooks.rotateSecret'] as const)(
+  '%s が実行できたか分からなければ、送り先がある前提では書かない',
+  async (operation) => {
+    const error = { code: 'INTERNAL_SERVER_ERROR', message: '' };
+    for (const result of [{ state: 'unknown' as const }, { state: 'failed' as const, error }]) {
+      await render({ ...pending, operation, ...result }, null);
+      expect(status()).toContain('「Webhook」に送り先があれば、「署名の値を交換」を押すと');
+      expect(status()).not.toContain('もう表示できません');
+    }
   },
 );
 

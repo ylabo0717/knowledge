@@ -2782,7 +2782,8 @@
       "event": "Event",
       "comment": "Comment",
       "attachment": "Attachment",
-      "webhook": "Webhook URL"
+      "webhook": "Webhook URL",
+      "lastDelivered": "Last delivered"
     },
     "current": "Currently {value}",
     "none": "None",
@@ -2814,6 +2815,10 @@
     "lost": {
       "token": "The new token's value can't be shown anymore. If you didn't save it, revoke the token and create a new one.",
       "webhook": "The signing secret can't be shown anymore. If you didn't save it, select “Rotate secret” under “Webhooks” in the admin pages to get a new one."
+    },
+    "unsettled": {
+      "token": "If the token was created, its value can't be shown, so revoke it and create a new one.",
+      "webhook": "If the webhook appears under “Webhooks” in the admin pages, select “Rotate secret” to get a signing secret."
     },
     "exportMode": {
       "all": "All notes",

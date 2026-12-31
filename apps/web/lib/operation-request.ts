@@ -103,6 +103,7 @@ const TARGET_VALUES: Partial<
   event: (type: FailedDelivery['type'], { deliveries }) => eventTypeText(type, deliveries),
   webhook: urlText,
   server: urlText,
+  lastDelivered: (at: string, { formatDateTime }) => formatDateTime(at),
 };
 
 /**

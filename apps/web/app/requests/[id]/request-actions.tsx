@@ -197,7 +197,11 @@ export function RequestActions({
             </>
           )}
           {checkFailed && <p className="mt-3 mb-0">{t('checkFailed')}</p>}
-          {lost && <p className="mt-3 mb-0">{t(`lost.${kind}`)}</p>}
+          {lost && (
+            <p className="mt-3 mb-0">
+              {t(`${current.state === 'succeeded' ? 'lost' : 'unsettled'}.${kind}`)}
+            </p>
+          )}
           {t.has(accepted) && current.state === 'succeeded' && (
             <p className="mt-3 mb-0">{t(accepted as 'accepted.admin.webhooks.retry')}</p>
           )}

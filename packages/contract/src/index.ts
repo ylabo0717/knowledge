@@ -3697,6 +3697,8 @@ export const operationRequestTarget = z.object({
     'attachment',
     /** Webhook の送り先の URL */
     'webhook',
+    /** その送り先に最後に届いた日時 */
+    'lastDelivered',
   ]),
   /** null は、対象がない */
   value: z.string().nullable(),
