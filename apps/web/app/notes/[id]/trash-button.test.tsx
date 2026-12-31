@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ORPCError } from '@orpc/client';
 import { Activity, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
@@ -11,7 +12,7 @@ vi.mock('../../../lib/api', () => ({ browserApi: { notes: { trash } } }));
 
 import type { NoteDraft } from '../../../lib/api';
 import { registerPendingSave } from '../../../lib/pending-saves';
-import { showsTrashedNote } from '../../../lib/trashed-notes';
+import { rememberLeftTrash, showsTrashedNote } from '../../../lib/trashed-notes';
 import { TrashButton } from './trash-button';
 
 let root: Root;
@@ -23,12 +24,15 @@ const page = (
   publishedRevision: number | null = null,
   readers: NoteDraft['readers'] = [],
   coEditors: NoteDraft['coEditors'] = [],
+  savedNote = () => ({ id: 'n-1', version: 3 }),
 ) =>
   act(async () =>
     root.render(
       <WithMessages>
         <Activity mode={shown ? 'visible' : 'hidden'}>
           <TrashButton
+            publishing={false}
+            savedNote={savedNote}
             id="n-1"
             visibility={visibility}
             publishedRevision={publishedRevision}
@@ -44,6 +48,7 @@ const press = () => act(async () => document.querySelector('button')?.click());
 
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  rememberLeftTrash('n-1');
   router.replace.mockReset();
   router.refresh.mockReset();
   trash.mockReset().mockReturnValue(
@@ -148,4 +153,40 @@ it('移し終える前に、リンクで離れて「戻る」で帰ってきた�
   await page();
   await finish();
   expect(router.replace).toHaveBeenCalledExactlyOnceWith('/trash');
+});
+
+it('直前の入力を保存してから、そのバージョンと確認した公開版を送る', async () => {
+  let version = 3;
+  await page(true, 'public', 2, [], [], () => ({ id: 'n-1', version }));
+  onTestFinished(
+    registerPendingSave(
+      async () => {
+        version++;
+        return true;
+      },
+      () => 'n-1',
+    ),
+  );
+  await press();
+  expect(trash).toHaveBeenCalledExactlyOnceWith({
+    params: { id: 'n-1' },
+    headers: { 'if-match': '"4:2"' },
+  });
+  await finish();
+});
+
+it('別の画面で更新されたら、移さずに再読み込みを案内する', async () => {
+  trash.mockRejectedValue(new ORPCError('CONFLICT', { defined: true, status: 409 }));
+  await press();
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('再読み込み');
+  expect(router.replace).not.toHaveBeenCalled();
+  expect(showsTrashedNote('/notes/n-1')).toBe(false);
+});
+
+it('保存後の版が別の原稿なら、どちらも移さない', async () => {
+  await page(true, 'public', 2, [], [], () => ({ id: 'n-2', version: 4 }));
+  await press();
+  expect(trash).not.toHaveBeenCalled();
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('再読み込み');
+  expect(usable()).toBe(true);
 });

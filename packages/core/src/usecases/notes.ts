@@ -825,7 +825,7 @@ export async function restoreRevision(
 
 /**
  * 下書きを前の内容 target で書き換えて restore の版にする、restoreRevision の本体。target が null なら not_found。
- * allowed を渡すと、ロックした行がそれを満たさなければ何も書かずに conflict を返す
+ * ロックした行が allowed の条件を満たさなければ何も書かずに conflict を返す
  */
 export async function overwriteDraft(
   deps: Pick<NoteDeps, 'notes' | 'ids' | 'clock'>,
@@ -1631,30 +1631,35 @@ export async function takeOverEditing(
   return refusal ?? { kind: 'taken_over', draft: decidedDraft(id, draft) };
 }
 
-export type TrashNoteResult = { kind: 'trashed' } | { kind: 'not_found' } | { kind: 'forbidden' };
+export type TrashNoteResult =
+  { kind: 'trashed' } | { kind: 'conflict' } | { kind: 'not_found' } | { kind: 'forbidden' };
 
 /**
  * ノートをゴミ箱に移す（DELETE /notes/{id}）。人も AI も同じ。完全に消す予定の日時は TRASH_RETENTION_DAYS 日後。
  * 公開範囲・下書き・公開中の版はそのまま残し、戻せば元どおりに見える。ゴミ箱のノートは本人にも読めないので、
- * 二度目は not_found。読めるか・書けるかの扱いは updateNote と同じ
+ * 二度目は not_found。管理権限を確かめ、ロックした行の下書きか公開版が確認時と違えば移さず conflict を返す
  */
 export async function trashNote(
   deps: Pick<NoteDeps, 'notes' | 'clock'>,
   viewer: Viewer,
   id: string,
+  seen: Pick<NoteDraft, 'version' | 'publishedRevision'>,
 ): Promise<TrashNoteResult> {
-  const result = await moveToTrash(deps, viewer, id);
-  if (result.kind === 'conflict') throw new Error(`条件なしの移動が食い違いました（ノート ${id}）`);
-  return result;
+  return moveToTrash(
+    deps,
+    viewer,
+    id,
+    (current) => current.version === seen.version && !publishedRevisionChanged(current, seen),
+  );
 }
 
-/** trashNote の本体。allowed を渡すと、ロックした行がそれを満たさなければ何も書かずに conflict を返す */
+/** trashNote の本体。ロックした行が allowed の条件を満たさなければ何も書かずに conflict を返す */
 export async function moveToTrash(
   deps: Pick<NoteDeps, 'notes' | 'clock'>,
   viewer: Viewer,
   id: string,
-  allowed: (current: NoteForUpdate) => boolean = () => true,
-): Promise<TrashNoteResult | { kind: 'conflict' }> {
+  allowed: (current: NoteForUpdate) => boolean,
+): Promise<TrashNoteResult> {
   const at = deps.clock.now();
   const { decision } = await deps.notes.changeAccess(id, (current): NoteAccessDecision => {
     const refusal = denyManage(current, viewer);

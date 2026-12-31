@@ -1,4 +1,4 @@
-import { call } from '../tests/awkward-data.ts';
+import { trashDraft } from '../tests/awkward-data.ts';
 import { shots } from './shots.ts';
 
 shots('edit-and-delete', async ({ page, main, t, sample, publish, shoot }) => {
@@ -28,7 +28,7 @@ shots('edit-and-delete', async ({ page, main, t, sample, publish, shoot }) => {
   const restore = main.getByRole('button', { name: t.RestoreRevision.restore });
   await shoot('restore', page.locator('body'), [restore]);
 
-  await call(page, 'DELETE', `/notes/${id}`);
+  await trashDraft(page, id);
   await page.goto('/trash');
   const row = main.getByRole('listitem').filter({ hasText: title });
   await shoot('trash', page.locator('body'), [

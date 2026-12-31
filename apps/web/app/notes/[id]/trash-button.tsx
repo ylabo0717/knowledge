@@ -27,12 +27,16 @@ import { Failure } from '../../failure-message';
  * どちらでも画面を読み直し、「戻る」で前の一覧に来たときに、移したノートが残らないようにする
  */
 export function TrashButton({
+  publishing,
+  savedNote,
   id,
   visibility,
   publishedRevision,
   people,
   onMovingChange,
 }: Pick<NoteDraft, 'id' | 'visibility' | 'publishedRevision'> & {
+  publishing: boolean;
+  savedNote: () => Pick<NoteDraft, 'id' | 'version'> | { id: null };
   people: ChosenPeople;
   onMovingChange: (moving: boolean) => void;
 }) {
@@ -69,20 +73,30 @@ export function TrashButton({
     move.current = startMove();
     setPending(true);
     setError(null);
-    if (!(await settlePendingSaves(id))) {
+    const saved = (await settlePendingSaves(id)) ? savedNote() : null;
+    if (saved?.id !== id) {
       move.current = null;
       setPending(false);
-      setError(t('unsaved'));
+      setError(t(saved === null ? 'unsaved' : 'changed'));
       return;
     }
-    const result = await safe(browserApi.notes.trash({ id }));
+    const result = await safe(
+      browserApi.notes.trash({
+        params: { id },
+        headers: { 'if-match': `"${saved.version}:${publishedRevision ?? 0}"` },
+      }),
+    );
     const stands = move.current.stands();
     move.current = null;
     // ほかの画面で先に移していても、ゴミ箱の画面に出る
     const gone = isDefinedError(result.error) && result.error.code === 'NOT_FOUND';
     if (result.error !== null && !gone) {
       setPending(false);
-      setError(errorMessage(result.error, t('failed')));
+      setError(
+        isDefinedError(result.error) && result.error.code === 'CONFLICT'
+          ? t('changed')
+          : errorMessage(result.error, t('failed')),
+      );
       return;
     }
     rememberTrashed(id);
@@ -99,7 +113,7 @@ export function TrashButton({
           <Button
             size="small"
             onClick={moveToTrash}
-            disabled={pending}
+            disabled={pending || publishing}
             data-agent-confirm={t('agent')}
           >
             <TrashIcon />

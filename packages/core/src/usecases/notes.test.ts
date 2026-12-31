@@ -3677,7 +3677,7 @@ describe('公開範囲とゴミ箱', () => {
   it('ゴミ箱に移しても戻しても、指定した人は変えない', async () => {
     const row = { visibility: 'restricted', readers: [person('bob')] } as const;
     const kept = withLocked(locked({ ...row, readers: [...row.readers] }));
-    await trashNote(kept.deps, human, 'n-1');
+    await trashNote(kept.deps, human, 'n-1', { version: 3, publishedRevision: null });
     expect(kept.onlyAccessChange()).toMatchObject({ change: { readerIds: ['u-bob'] } });
     const trashed = withLocked(locked({ ...row, readers: [...row.readers], deletedAt: at }));
     await restoreNote(trashed.deps, human, 'n-1', 1);
@@ -3688,7 +3688,9 @@ describe('公開範囲とゴミ箱', () => {
     it('公開範囲はそのままでゴミ箱に移し、完全に消す予定の日時を 30 日後にして、ゴミ箱へ移したイベントを記録する（人も AI も）', async () => {
       for (const viewer of [human, agent]) {
         const { deps, onlyAccessChange } = withLocked(locked({ visibility: 'private' }));
-        expect(await trashNote(deps, viewer, 'n-1')).toEqual({ kind: 'trashed' });
+        expect(
+          await trashNote(deps, viewer, 'n-1', { version: 3, publishedRevision: null }),
+        ).toEqual({ kind: 'trashed' });
         expect(onlyAccessChange()).toEqual({
           kind: 'write',
           change: {
@@ -3707,7 +3709,9 @@ describe('公開範囲とゴミ箱', () => {
     it('ノートがないか読めなければ not_found、持ち主でなければ forbidden で、何も書かない。ゴミ箱のノートは二度は移さない', async () => {
       for (const [row, viewer, kind] of deniedCases) {
         const { deps, onlyAccessChange } = withLocked(row);
-        expect(await trashNote(deps, viewer, 'n-1')).toEqual({ kind });
+        expect(
+          await trashNote(deps, viewer, 'n-1', { version: 3, publishedRevision: null }),
+        ).toEqual({ kind });
         expect(onlyAccessChange()).toEqual({ kind });
       }
     });
@@ -4652,7 +4656,7 @@ describe('共同編集者が交代で書く', () => {
       removeReader(deps, viewer, 'n-1', 'carol'),
       addCoEditor(deps, viewer, 'n-1', 'bob'),
       removeCoEditor(deps, viewer, 'n-1', 'bob'),
-      trashNote(deps, viewer, 'n-1'),
+      trashNote(deps, viewer, 'n-1', { version: 3, publishedRevision: null }),
     ];
     const open = { session: sessionOf(bob) };
     // まだ公開していないノートも、下書きを読める共同編集者には、ないノートとは答えない
