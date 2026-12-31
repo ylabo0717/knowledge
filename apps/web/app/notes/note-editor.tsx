@@ -82,7 +82,7 @@ import { focusesBodyOnOpen } from '../../lib/new-note-focus';
 import { listedAs, sharedDraftText } from '../../lib/own-notes';
 import { renameHere } from '../../lib/pending-move';
 import { readAfterSentSaves } from '../../lib/pending-saves';
-import { publishPlan } from '../../lib/publish-confirm';
+import { publishOutcome, publishPlan } from '../../lib/publish-confirm';
 import { publicationAudience, publicationStatus } from '../../lib/restricted-audience';
 import { createdEvent, refusedEvent, updatedEvent } from '../../lib/save-events';
 import { wasTrashed } from '../../lib/trashed-notes';
@@ -1001,7 +1001,7 @@ function Editor({
             <PublishedActions id={created.id} revision={created.publishedRevision} />
           )}
           <TrashButton
-            publishing={state.publishWanted !== null || state.status.kind === 'publishing'}
+            publishing={publishOutcome(state).kind === 'sending'}
             savedNote={() => session.state.note}
             id={created.id}
             visibility={created.visibility}
