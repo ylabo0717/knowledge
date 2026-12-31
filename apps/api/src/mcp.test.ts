@@ -40,8 +40,7 @@ import {
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
-import { trashDraft } from './testing.js';
-import { startOrder } from './testing.js';
+import { startOrder, trashDraft } from './testing.js';
 
 /**
  * メモリーに持つ依存で API を組み立て、本物の MCP のクライアントで /mcp につなぐ。
@@ -2750,7 +2749,8 @@ describe('MCP（/mcp）', () => {
       const bob = await s.connect(s.token('bob', ['notes:read']));
       const paths = [file.url, `/api/v1/notes/${note.id}.md`];
       const urls = await Promise.all(paths.map(async (path) => (await issue(bob, path)).url));
-      await call(alice, 'trash_note', { id: note.id });
+      const { version, publishedRevision } = await call<Draft>(alice, 'get_draft', { id: note.id });
+      await call(alice, 'trash_note', { id: note.id, version, publishedRevision });
       for (const url of urls) expect(await refused(await open(s, url))).toBe('NOT_FOUND');
       const none = await issue(bob, '/files/none/a.txt');
       expect(await refused(await open(s, none.url))).toBe('NOT_FOUND');
