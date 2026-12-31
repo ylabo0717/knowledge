@@ -521,6 +521,21 @@ describe('API と MCP の対応表', () => {
     }
   });
 
+  it('書き込みのツールは知らない引数を断り、ほかの人に影響するものは、本人が頼んだときだけ使うよう伝える', async () => {
+    const { tools: listed } = await (await setup().connect(everything)).listTools();
+    const writes = listed.filter(({ annotations }) => annotations?.readOnlyHint === false);
+    const names = (picked: typeof listed) => picked.map(({ name }) => name).toSorted();
+    // 捨てて実行すると、頼まれたのと違う書き込みになる
+    expect(names(writes.filter((tool) => tool.inputSchema.additionalProperties !== false))).toEqual(
+      [],
+    );
+    const seenByOthers = writes.filter(({ annotations }) => annotations?.openWorldHint);
+    expect(seenByOthers).not.toEqual([]);
+    expect(
+      names(writes.filter(({ description }) => description?.includes('本人が頼んだときだけ使う'))),
+    ).toEqual(expect.arrayContaining(names(seenByOthers)));
+  });
+
   it.each(tools)(
     '$tool は $operation を呼び、引数がすべて届く',
     async ({ tool, operation, action, calls, renamed = {}, lacks = {} }) => {
