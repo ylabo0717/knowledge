@@ -9,6 +9,7 @@ import { safeNextPath } from '../../lib/next-path';
 import { headingTitle } from '../../lib/page-title';
 import { Entrance } from '../entrance';
 import { hint } from '../styles';
+import { LogOutButton } from './log-out-button';
 import { WelcomeForm } from './welcome-form';
 
 type SearchParams = Promise<{ next?: string | string[] }>;
@@ -22,7 +23,7 @@ export const generateMetadata = headingTitle('Welcome');
 export default function WelcomePage({ searchParams }: { searchParams: SearchParams }) {
   const t = useTranslations('Welcome');
   return (
-    <Entrance title={t('title')}>
+    <Entrance title={t('title')} below={<LogOutButton />}>
       <Suspense fallback={null}>
         <WelcomeBody searchParams={searchParams} />
       </Suspense>

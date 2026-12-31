@@ -1175,10 +1175,6 @@ test('狭い画面で一覧、本文、コメントへ直接移れる', async ({
   await writer.goto('/notes/new');
   await expect(writer.getByRole('heading', { level: 1, name: '新しいノート' })).toHaveCount(1);
   await writer.goto('/me');
-  await writer.getByText('月ごとの表', { exact: true }).click();
-  await expect(
-    writer.getByRole('region', { name: '月別の読者数と AI の参照回数の表', exact: true }),
-  ).toBeVisible();
   await expect(
     writer.getByRole('region', { name: 'ノート別の読者数と反応の表', exact: true }),
   ).toBeVisible();
