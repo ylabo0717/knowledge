@@ -8,7 +8,7 @@ import {
   INTERESTS_INPUT_MAX,
   INTERESTS_MAX,
 } from '@knowledge/contract';
-import { safe } from '@orpc/client';
+import { isDefinedError, safe } from '@orpc/client';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { type FormEvent, useState } from 'react';
@@ -90,16 +90,18 @@ export function ProfileForm({
       return;
     }
     setPending(true);
-    setUnsettled(written.update);
     const result = await safe(browserApi.me.update(written.update, { context: { writer: me.id } }));
     setPending(false);
     if (result.error !== null) {
+      // 断られたと分かれば、何も保存されていない。応答が届かないときは、保存できたか分からない
+      if (!isDefinedError(result.error)) setUnsettled(written.update);
       setError(errorMessage(result.error, t('failed')));
       return;
     }
     if (written.update.displayName !== undefined) announceMeChanged();
     // 送ったものが保存されたことを確かめてから、保存したと出す
     if (!profileStored(written.update, result.data)) {
+      setUnsettled(written.update);
       setError(tCommon('changedElsewhere'));
       return;
     }

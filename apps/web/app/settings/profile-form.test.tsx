@@ -1,18 +1,19 @@
 // @vitest-environment jsdom
 
+import { ORPCError } from '@orpc/client';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../i18n/testing';
 import { asksBeforeUnload } from '../../lib/testing/asks-before-unload';
 
-const api = vi.hoisted(() => ({ sent: [] as unknown[], fail: false, stored: {} }));
+const api = vi.hoisted(() => ({ sent: [] as unknown[], fail: null as Error | null, stored: {} }));
 vi.mock('../../lib/api', () => ({
   browserApi: {
     me: {
       update: async (input: { introduction?: object }, { context }: { context: object }) => {
         api.sent.push({ ...input, ...context });
-        if (api.fail) throw new Error('届かない');
+        if (api.fail) throw api.fail;
         return {
           displayName: '佐藤',
           ...input,
@@ -41,7 +42,7 @@ const write = (name: string, value: string) => {
 
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  Object.assign(api, { sent: [], fail: false, stored: {} });
+  Object.assign(api, { sent: [], fail: null, stored: {} });
   root = createRoot(document.body);
   await act(async () =>
     root.render(
@@ -110,7 +111,7 @@ it('書き換えるまでは保存できず、Enter でも送らない', async (
 it('保存したあとに書き換えて保存に失敗したら、「保存しました」を消してエラーだけを出す', async () => {
   write('displayName', '田中');
   await save();
-  api.fail = true;
+  api.fail = new Error('届かない');
   write('displayName', '高橋');
   await save();
   expect(alert()).toBe('保存できませんでした。もう一度試してください。');
@@ -132,7 +133,7 @@ it('決まりに合わなければ送らず、わけを出す', async () => {
 });
 
 it('保存できなければ知らせる', async () => {
-  api.fail = true;
+  api.fail = new Error('届かない');
   write('bio', 'DB の係');
   await save();
   expect(alert()).toBe('保存できませんでした。もう一度試してください。');
@@ -140,10 +141,10 @@ it('保存できなければ知らせる', async () => {
 });
 
 it('保存できたか分からないときは、前の内容に戻しても、もう一度送れる', async () => {
-  api.fail = true;
+  api.fail = new Error('届かない');
   write('displayName', '田中');
   await save();
-  api.fail = false;
+  api.fail = null;
   write('displayName', '佐藤');
   await save();
   expect(api.sent).toEqual([
@@ -152,6 +153,18 @@ it('保存できたか分からないときは、前の内容に戻しても、�
   ]);
   expect(status()).toBe('プロフィールを保存しました');
   expect(document.querySelector('button[type=submit]')?.getAttribute('aria-disabled')).toBe('true');
+});
+
+it('API に断られたときは保存されていないので、元に戻した自己紹介を、あとの表示名の保存で送り直さない', async () => {
+  api.fail = new ORPCError('UNAUTHORIZED', { defined: true, status: 401 });
+  write('bio', 'DB の係');
+  await save();
+  api.fail = null;
+  write('bio', '');
+  expect(document.querySelector('button[type=submit]')?.getAttribute('aria-disabled')).toBe('true');
+  write('displayName', '田中');
+  await save();
+  expect(api.sent.at(-1)).toEqual({ displayName: '田中', writer: 'u' });
 });
 
 it('送ったものと違う内容が返ったら、保存したとは出さず、書いた文字を残す', async () => {
