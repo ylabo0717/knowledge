@@ -450,13 +450,14 @@ test.describe('どのページも、崩れやすいデータで、エラー・�
   }
 });
 
-test('公開の確認と食い違いの知らせは、崩れやすい題と本文でも横にはみ出さない', async ({
+test('公開の確認と、保存の失敗・食い違いの知らせは、崩れやすい題と本文でも横にはみ出さず、主なボタンを増やさない', async ({
   writer: page,
 }) => {
   await page.setViewportSize({ width: WIDTHS[0] ?? 0, height: HEIGHT });
   const problemsHere = async () => [
     ...(await page.evaluate(overflowing)),
     ...(await page.evaluate(overflowingPanels)),
+    ...(await page.evaluate(rivalPrimaries)),
   ];
   const dialog = page.getByRole('dialog');
   const id = await awkwardDraft(page);
@@ -477,6 +478,19 @@ test('公開の確認と食い違いの知らせは、崩れやすい題と本�
   await expect(dialog.getByRole('region', { name: '下書きの違う行' })).toBeVisible();
   expect(await problemsHere()).toEqual([]);
   await page.keyboard.press('Escape');
+
+  // 保存の失敗
+  await page.route('**/api/v1/notes/**', (route) =>
+    route.request().method() === 'PATCH' ? route.abort() : route.fallback(),
+  );
+  await page.getByRole('textbox', { name: 'タイトル' }).press('End');
+  await page.keyboard.type('失敗');
+  const retry = page.getByRole('button', { name: '再試行' });
+  await expect(retry).toBeVisible();
+  expect(await problemsHere()).toEqual([]);
+  await page.unrouteAll();
+  await retry.click();
+  await expect(retry).toHaveCount(0);
 
   // ほかの画面の変更との食い違い
   await editElsewhere(page, id);

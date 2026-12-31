@@ -566,14 +566,16 @@ it('画面の見た目を変えうるコードを変えたら、ほかの見直�
   expect(push().status).toBe(0);
 });
 
-it.each(['apps/web/app/a.test.tsx', 'apps/web/lib/a.ts', 'apps/api/src/a.ts'])(
-  '%s だけを変えたら、デザインの記録は求めない',
-  (path) => {
-    commit(path, 'export const a = 2;\n');
-    recordCodeReviews();
-    expect(push().status).toBe(0);
-  },
-);
+it.each([
+  'apps/web/app/a.test.tsx',
+  'apps/web/app/testing/a.bench.tsx',
+  'apps/web/lib/a.ts',
+  'apps/api/src/a.ts',
+])('%s だけを変えたら、デザインの記録は求めない', (path) => {
+  commit(path, 'export const a = 2;\n');
+  recordCodeReviews();
+  expect(push().status).toBe(0);
+});
 
 it.each([
   'apps/web/app/globals.css',

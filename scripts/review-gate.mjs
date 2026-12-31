@@ -128,6 +128,7 @@ const DESIGN_PATHS = [
   ':(top)apps/web/app/styles.ts',
   ':(top)apps/web/components/ui/surface.ts',
   ':(top,exclude,glob)**/*.test.tsx',
+  ':(top,exclude,glob)**/testing/**',
 ];
 
 /** 見直しの対象にしない理由を書いた結果か */
