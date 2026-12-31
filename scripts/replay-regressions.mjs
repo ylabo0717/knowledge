@@ -585,6 +585,7 @@ const cases = [
     workspace: 'apps/web',
     pr: 464,
     fix: '46a039b8df41236da569f4afe8666cbe6d5c469f',
+    undoFirst: [504],
     files: ['app/trash/trash-list.tsx'],
     test: 'app/trash/trash-list.test.tsx',
     title: '一覧の再取得で同じノートが移し直されたら、前の確認も復元済みの扱いも引き継がない',
@@ -659,6 +660,168 @@ const cases = [
     ],
     failure: /^AssertionError: expected true to be 'conflict'/,
   },
+  {
+    workspace: 'packages/adapters',
+    pr: 490,
+    fix: 'a93123f1c676ba2892e6a7abf0c8588d62a07ff1',
+    files: ['src/comments/memory.ts'],
+    test: 'src/comments/memory.oracle.test.ts',
+    title: 'A,初稿/false/edit',
+    removeAdded: ['    if (row.version !== baseVersion) {'],
+    instead: '    if (false) {',
+    failure:
+      /^OracleViolation: comment-version violated at checkpoint "確認" \(law: 操作の結果と残る本文と版\)\./,
+  },
+  {
+    workspace: 'packages/adapters',
+    pr: 490,
+    fix: 'a93123f1c676ba2892e6a7abf0c8588d62a07ff1',
+    files: ['src/comments/memory.ts'],
+    test: 'src/comments/memory.oracle.test.ts',
+    title: 'A,初稿/false/delete',
+    removeAdded: ["    if (row.version !== baseVersion) return 'changed';"],
+    failure:
+      /^OracleViolation: comment-version violated at checkpoint "確認" \(law: 操作の結果と残る本文と版\)\./,
+  },
+  {
+    workspace: 'packages/core',
+    pr: 487,
+    fix: 'a75304814aa412273925ec711159f8179d0afc9e',
+    files: ['src/usecases/notes.ts'],
+    test: 'src/usecases/revision-restore.oracle.test.ts',
+    title: '1/false/false',
+    removeAdded: [
+      '  return overwriteDraft(deps, viewer, id, target, (current) => current.version === expectedVersion);',
+    ],
+    instead: '  return overwriteDraft(deps, viewer, id, target, () => true);',
+    failure:
+      /^OracleViolation: revision-restore-confirmed violated at checkpoint "復元" \(law: 結果と書き込み\)\./,
+  },
+  {
+    workspace: 'packages/core',
+    pr: 489,
+    fix: 'ba6c352801cf34e695f1efe123b57cb05258a0e6',
+    files: ['src/usecases/notes.ts'],
+    test: 'src/usecases/trash.oracle.test.ts',
+    title: '1/false/false/復元',
+    removeAdded: ['    note.trashGeneration,'],
+    failure:
+      /^OracleViolation: trash-confirmed violated at checkpoint "移動" \(law: 結果と移動\)\./,
+  },
+  {
+    workspace: 'packages/core',
+    pr: 489,
+    fix: 'ba6c352801cf34e695f1efe123b57cb05258a0e6',
+    files: ['src/usecases/notes.ts'],
+    test: 'src/usecases/trash.oracle.test.ts',
+    title: '1/false/false/範囲',
+    removeAdded: ['    note.visibility,'],
+    failure:
+      /^OracleViolation: trash-confirmed violated at checkpoint "移動" \(law: 結果と移動\)\./,
+  },
+  {
+    workspace: 'packages/core',
+    pr: 489,
+    fix: 'ba6c352801cf34e695f1efe123b57cb05258a0e6',
+    files: ['src/usecases/notes.ts'],
+    test: 'src/usecases/trash.oracle.test.ts',
+    title: '1/false/false/読者',
+    removeAdded: ['    people(note.readers),'],
+    failure:
+      /^OracleViolation: trash-confirmed violated at checkpoint "移動" \(law: 結果と移動\)\./,
+  },
+  {
+    workspace: 'packages/core',
+    pr: 489,
+    fix: 'ba6c352801cf34e695f1efe123b57cb05258a0e6',
+    files: ['src/usecases/notes.ts'],
+    test: 'src/usecases/trash.oracle.test.ts',
+    title: '1/false/false/共同編集者',
+    removeAdded: ['    people(note.coEditors),'],
+    failure:
+      /^OracleViolation: trash-confirmed violated at checkpoint "移動" \(law: 結果と移動\)\./,
+  },
+  {
+    workspace: 'packages/core',
+    pr: 500,
+    fix: 'ff91b21ff3be1c5a6adecd5e30dd6139d707a796',
+    files: ['src/usecases/notes.ts'],
+    test: 'src/usecases/take-over.oracle.test.ts',
+    title: '2/false/true',
+    removeAdded: [
+      '    if (current.sessionGeneration !== sessionGeneration) {',
+      '      changed = true;',
+      '      return null;',
+      '    }',
+    ],
+    failure:
+      /^OracleViolation: take-over-confirmed violated at checkpoint "交代" \(law: 引き継ぎと履歴\)\./,
+  },
+  {
+    workspace: 'packages/adapters',
+    pr: 486,
+    fix: 'e1728ced9edde915a3315760a97b86ae388165e4',
+    files: ['src/users/memory.ts'],
+    test: 'src/users/profile.oracle.test.ts',
+    title: 'sent/other/other/other/both',
+    removeAdded: [
+      '    if (',
+      '      changes.baseIntroduction &&',
+      '      !matches(changes.baseIntroduction) &&',
+      '      !matches(changes.introduction)',
+      '    )',
+      '      return null;',
+    ],
+    failure: /^OracleViolation: profile-base violated at checkpoint "保存" \(law: 更新した項目\)\./,
+  },
+  {
+    workspace: 'packages/adapters',
+    pr: 486,
+    fix: 'e1728ced9edde915a3315760a97b86ae388165e4',
+    files: ['src/users/memory.ts'],
+    test: 'src/users/profile.oracle.test.ts',
+    title: 'other/sent/sent/sent/both',
+    removeAdded: [
+      '    if (',
+      '      changes.baseDisplayName !== undefined &&',
+      '      changes.baseDisplayName !== row.displayName &&',
+      '      changes.displayName !== row.displayName',
+      '    )',
+      '      return null;',
+    ],
+    failure: /^OracleViolation: profile-base violated at checkpoint "保存" \(law: 更新した項目\)\./,
+  },
+  {
+    workspace: 'packages/core',
+    pr: 491,
+    fix: '3ff0b9fa01861d7689f3236478a29f5a7ad979de',
+    files: ['src/usecases/picked-notes.ts'],
+    test: 'src/usecases/picked-notes.oracle.test.ts',
+    title: '同時追加・保存直前',
+    removeAdded: ['      basePickedNoteIds: user.pickedNoteIds,'],
+    failure:
+      /^OracleViolation: picked-notes-confirmed violated at checkpoint "選択" \(law: 結果と保存順\)\./,
+  },
+  {
+    workspace: 'packages/adapters',
+    pr: 493,
+    fix: '18994422a3ade3ea9445640cda7757770e5bb3ac',
+    files: ['src/users/memory.ts'],
+    test: 'src/users/avatar.oracle.test.ts',
+    title: 'old/other/next',
+    removeAdded: ["    if (row.avatarId !== expected) return 'conflict';"],
+    failure: /^OracleViolation: avatar-base violated at checkpoint "結果" \(law: 画像と予約\)\./,
+  },
+  {
+    workspace: 'packages/adapters',
+    pr: 493,
+    fix: '18994422a3ade3ea9445640cda7757770e5bb3ac',
+    files: ['src/users/memory.ts'],
+    test: 'src/users/avatar.oracle.test.ts',
+    title: 'old/other/none',
+    removeAdded: ["    if (row.avatarId !== expected) return 'conflict';"],
+    failure: /^OracleViolation: avatar-base violated at checkpoint "結果" \(law: 画像と予約\)\./,
+  },
 ];
 
 // 再現例に含まれない後続修正も、取り消す対象は各例で指定したファイルに限る。
@@ -669,6 +832,7 @@ for (const { pr, fix } of cases) {
 }
 // SaveIcon と RefreshIcon を使っていた画面では、#495 で削除したアイコンの定義も一緒に戻す。
 fixes.set(495, '512e742593a647711f104faa5c6085960b5925ee');
+fixes.set(504, '778bcdda435e5a995497c7bfc58e0f0299240cab');
 fixes.set(381, '470d60499b988278d26a97fb4088d3f02eeba8b8');
 fixes.set(438, 'd2c9d153b66f66bae8ef677c39cec23075d974e4');
 fixes.set(442, 'c7117f359b187da0fee35ae1fa28b63cece15353');
@@ -709,7 +873,7 @@ function run(dir, { workspace, test, title, failure }, reverted) {
 }
 
 // 同じ製品ファイルの後続修正だけを先に取り消す。検査ファイルは常に HEAD のまま。
-function undo(dir, { workspace, files, removeAdded, removeCondition, fix: target }, fix) {
+function undo(dir, { workspace, files, removeAdded, instead, removeCondition, fix: target }, fix) {
   const parent = git('rev-parse', `${fix}^`).toString().trim();
   console.log(`取り消す修正 ${parent} → ${fix}`);
   const patch = git(
@@ -748,7 +912,11 @@ function undo(dir, { workspace, files, removeAdded, removeCondition, fix: target
     }
     assert.equal(source.split(section).length, 2, `${file} で取り消す箇所を特定できません`);
     console.log('取り消す追加行', removeCondition ?? removeAdded);
-    writeFileSync(file, source.replace(section, '\n'));
+    // 条件が一行の一部なら、構文と呼び出しを残して照合だけを無効にする。
+    writeFileSync(
+      file,
+      source.replace(section, () => (instead ? `\n${instead}\n` : '\n')),
+    );
     return;
   }
   execFileSync('git', ['apply', '--no-index'], { cwd: dir, input: patch });
