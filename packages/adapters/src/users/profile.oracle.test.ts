@@ -16,7 +16,7 @@ const histories = (Object.keys(changes) as (keyof typeof changes)[]).flatMap((ot
 
 oracleProperty({
   id: 'profile-base',
-  owns: ['src/users/memory.ts#updateProfile'],
+  owns: ['src/users/memory.ts#MemoryUserRepository.updateProfile'],
   law: {
     statement:
       '書き換える表示名や自己紹介が確認後に変わったら、どの項目も上書きしない。別の項目だけの変更は妨げない。',
@@ -38,25 +38,29 @@ oracleProperty({
     ];
   },
   driver: async ({ other, write }, observe) => {
-    const users = new MemoryUserRepository();
-    const id = users.insert({ handle: 'alice', displayName: '最初' });
-    await users.updateProfile(id, changes[other]);
-    const result = await users.updateProfile(id, {
-      ...(write !== 'intro' && { displayName: '新しい名前', baseDisplayName: '最初' }),
-      ...(write !== 'name' && {
-        introduction: { ...old, bio: '新しい紹介', savedAt },
-        baseIntroduction: old,
-      }),
-    });
-    const user = await users.findById(id);
-    const after = user?.introduction;
-    observe('保存', [
-      result !== null,
-      user?.displayName,
-      after?.affiliation,
-      after?.bio,
-      after?.interests,
-    ]);
+    try {
+      const users = new MemoryUserRepository();
+      const id = users.insert({ handle: 'alice', displayName: '最初' });
+      await users.updateProfile(id, changes[other]);
+      const result = await users.updateProfile(id, {
+        ...(write !== 'intro' && { displayName: '新しい名前', baseDisplayName: '最初' }),
+        ...(write !== 'name' && {
+          introduction: { ...old, bio: '新しい紹介', savedAt },
+          baseIntroduction: old,
+        }),
+      });
+      const user = await users.findById(id);
+      const after = user?.introduction;
+      observe('保存', [
+        result !== null,
+        user?.displayName,
+        after?.affiliation,
+        after?.bio,
+        after?.interests,
+      ]);
+    } catch (error) {
+      observe('保存', String(error));
+    }
   },
   check: (_, trace, expected) => differs('保存', '更新した項目', trace[0]?.value, expected) ?? pass,
   calibrations: [
