@@ -537,11 +537,14 @@ export async function updateNote(
   return writeDraft<never>(deps, viewer, id, expectedVersion, () => changes);
 }
 
+const isChanges = (value: NoteChanges | string | { kind: string }): value is NoteChanges =>
+  typeof value !== 'string' && !('kind' in value);
+
 /**
- * 下書きを書く。書く内容は、書いてよいことと版が合うことを確かめた本文から changesTo が決める。書けない理由（R）なら、何も書かずにそれを返す。
+ * 下書きを書く。書く内容は、書いてよいことと版が合うことを確かめた本文から changesTo が決める。書けない理由（R。文字か、kind のあるもの）なら、何も書かずにそれを返す。
  * conflict なら、版が合わないときと同じくいまの下書きを返す
  */
-export async function writeDraft<R extends string>(
+export async function writeDraft<R extends string | { kind: string }>(
   deps: Pick<NoteDeps, 'notes' | 'ids' | 'clock'>,
   viewer: Viewer,
   id: string,
@@ -557,7 +560,7 @@ export async function writeDraft<R extends string>(
     if (current.version !== expectedVersion) return { kind: 'conflict' };
     const changes = changesTo(current.body);
     if (changes === 'conflict') return { kind: 'conflict' };
-    if (typeof changes === 'string') {
+    if (!isChanges(changes)) {
       refused = changes;
       return { kind: 'unchanged' };
     }

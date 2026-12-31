@@ -12,6 +12,17 @@ const viewers = {
   ほかの人: { kind: 'session', role: 'member', userId: 'u-2' },
 } satisfies Record<string, Viewer>;
 
+type AddOverride = Partial<{
+  kind: RelationKind;
+  condition: string | null;
+  noteId: string;
+  revision: number;
+  from: string;
+  to: string;
+  sourceHeading: string;
+  targetHeading: string;
+}>;
+
 /** 足す関係。種類・条件・節は、変える所だけを書く */
 const ADDS = {
   正しい例外: {},
@@ -27,19 +38,7 @@ const ADDS = {
   相手にない節: { targetHeading: 'gone' },
   // もう付いている関係と、根拠の文だけが違う
   付いているもの: { noteId: '相手2', kind: 'depends_on', condition: null },
-} satisfies Record<
-  string,
-  Partial<{
-    kind: RelationKind;
-    condition: string | null;
-    noteId: string;
-    revision: number;
-    from: string;
-    to: string;
-    sourceHeading: string;
-    targetHeading: string;
-  }>
->;
+} satisfies Record<string, AddOverride>;
 type Add = keyof typeof ADDS;
 const reasonOf: Partial<Record<Add, string>> = {
   条件のない例外: 'condition_required',
@@ -105,6 +104,8 @@ const histories: Input[] = [
       })),
     ),
   ),
+  // 関係がなければ、変換しきれない本文でも読める
+  ...[true, false].map((renders) => ({ ...base, filled: 0, renders })),
   ...[NOTE_RELATIONS_MAX - 1, NOTE_RELATIONS_MAX].flatMap((filled) =>
     [[], ['R1']].map((remove) => ({ ...base, filled, remove, add: ['正しい例外' as const] })),
   ),
@@ -124,12 +125,13 @@ const published = ['相手', '相手2'].map((id) => ({
 }));
 
 const filler = (count: number): NoteRelation[] =>
-  Array.from({ length: count }, (_, i) => ({
+  Array.from({ length: Math.max(0, count) }, (_, i) => ({
     ...(EXISTING[2] as NoteRelation),
     id: `F${i}`,
     condition: `条件${i}`,
   }));
-const existing = ({ filled }: Input) => [...EXISTING, ...filler(filled - EXISTING.length)];
+const existing = ({ filled }: Input) =>
+  [...EXISTING, ...filler(filled - EXISTING.length)].slice(0, filled);
 
 function toAdd(name: Add): Omit<NoteRelation, 'id'> {
   const {
@@ -141,16 +143,7 @@ function toAdd(name: Add): Omit<NoteRelation, 'id'> {
     to = '**相手**の文',
     sourceHeading = 'here',
     targetHeading = 'there',
-  }: Partial<{
-    kind: RelationKind;
-    condition: string | null;
-    noteId: string;
-    revision: number;
-    from: string;
-    to: string;
-    sourceHeading: string;
-    targetHeading: string;
-  }> = ADDS[name];
+  }: AddOverride = ADDS[name];
   return {
     kind,
     condition,
@@ -169,13 +162,13 @@ function expected(input: Input) {
   const { who, add, remove, version, renders, filled } = input;
   if (who === 'ほかの人') return { kind: 'not_found', written: null };
   if (version !== 'いま') return { kind: 'conflict', written: null };
-  if (!renders) return { kind: 'too_complex', written: null };
   const kept = existing(input)
     .map(({ id }) => id)
     .filter((id) => !remove.includes(id));
   if (filled - remove.filter((id) => id !== 'ない ID').length + add.length > NOTE_RELATIONS_MAX) {
     return { kind: 'too_many', written: null };
   }
+  if (!renders) return { kind: 'too_complex', written: null };
   const problems = add.flatMap((name, index) => {
     // 付いている関係を同じ変更で外すなら、付け直せる
     const reason = name === '付いているもの' && remove.includes('R1') ? undefined : reasonOf[name];
@@ -295,7 +288,11 @@ oracleProperty({
   check: (input, trace, model) => {
     const kept = model.written ?? existing(input).map(({ id }) => id);
     const read =
-      input.who === 'ほかの人' ? 'not_found' : input.renders ? shownOf(kept) : 'too_complex';
+      input.who === 'ほかの人'
+        ? 'not_found'
+        : input.renders || kept.length === 0
+          ? shownOf(kept)
+          : 'too_complex';
     return (
       differs('結果', '確かめた関係だけを付ける', trace[0]?.value, model) ??
       differs('読み直し', '書いたとおりに読める', trace[1]?.value, read) ??

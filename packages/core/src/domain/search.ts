@@ -467,7 +467,7 @@ const pairStart = (body: string, index: number) =>
     : index;
 
 /** 空白と改行の並びを 1 つの空白につめる */
-const squash = (text: string) => text.replace(/\s+/g, ' ');
+export const squash = (text: string) => text.replace(/\s+/g, ' ');
 
 /** 空白文字か。空白と改行の並びは、つめると 1 文字と数える */
 const isSpace = (char: string | undefined) => char !== undefined && /\s/.test(char);

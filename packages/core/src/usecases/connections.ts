@@ -19,6 +19,7 @@ import type { LinkContext, Note, PublishedNote, Viewer } from '../domain/note.js
 import { relationPlacesIn } from '../domain/relation-place.js';
 import type { NoteRepository, SearchCursor, SearchIndex } from '../ports/index.js';
 import { getNote } from './notes.js';
+import { publishedPlaces } from './published-places.js';
 
 /** つながりの操作が使う接続口。同じコードのあるノートは、検索の索引で探す */
 export interface ConnectionDeps {
@@ -128,49 +129,28 @@ async function confirmed(
   declared: readonly PublishedRelation[],
   enough: number,
 ): Promise<TypedRelation[]> {
+  if (declared.length === 0) return [];
   const anchors = anchorsIn(source, range);
   const ownPlace = relationPlacesIn(source);
+  const placesOf = publishedPlaces(notes, viewer);
   const found: TypedRelation[] = [];
-  /** 同じ相手の関係は続けて並ぶとは限らないので、読んだ相手の本文を探す関数を覚えておく */
-  const others = new Map<string, ReturnType<typeof relationPlacesIn> | null>();
   for (const { note, revision, direction, relation } of declared) {
     if (found.length >= enough) break;
-    const outgoing = direction === 'outgoing';
-    const [here, there] = outgoing
-      ? [relation.source, relation.target]
-      : [relation.target, relation.source];
+    const { source: from, target: to, kind, condition } = relation;
+    const [here, there] = direction === 'outgoing' ? [from, to] : [to, from];
     if (heading !== null && !anchors.has(here.heading ?? '')) continue;
-    const own = ownPlace(here);
-    if (own === null) continue;
-    let otherPlace = others.get(note.id);
-    if (otherPlace === undefined) {
-      const [body] = await notes.findPublishedBodies([note.id], viewer.userId);
-      otherPlace = body?.revision === revision ? relationPlacesIn(body) : null;
-      others.set(note.id, otherPlace);
-    }
-    const other = otherPlace?.(there) ?? null;
-    if (other === null) continue;
-    const ownEvidence = {
-      noteId: source.id,
-      revision: source.revision,
-      heading: own.heading,
-      text: own.evidence,
-    };
-    const otherEvidence = {
-      noteId: note.id,
-      revision,
-      heading: other.heading,
-      text: other.evidence,
-    };
-    found.push({
-      note,
-      revision,
-      kind: relation.kind,
-      direction,
-      condition: relation.condition,
-      sourceEvidence: outgoing ? ownEvidence : otherEvidence,
-      targetEvidence: outgoing ? otherEvidence : ownEvidence,
-    });
+    const ownFound = ownPlace(here);
+    if (ownFound === null) continue;
+    const places = await placesOf(note.id);
+    const otherFound = places?.revision === revision ? places.find(there) : null;
+    if (otherFound === null) continue;
+    const own = { noteId: source.id, revision: source.revision, ...ownFound };
+    const other = { noteId: note.id, revision, ...otherFound };
+    const evidence =
+      direction === 'outgoing'
+        ? { sourceEvidence: own, targetEvidence: other }
+        : { sourceEvidence: other, targetEvidence: own };
+    found.push({ note, revision, kind, direction, condition, ...evidence });
   }
   return found;
 }

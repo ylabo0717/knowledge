@@ -908,8 +908,8 @@ export const RELATION_CONDITION_MAX_LENGTH = 200;
 export const RELATION_EVIDENCE_MAX_LENGTH = 500;
 
 /** 関係の根拠があるところ。heading は節の見出しの anchor で、最初の見出しより前なら null */
-const relationPlace = z.object({
-  heading: z.string().nullable(),
+const relationPlace = z.object({ heading: z.string().nullable(), evidence: z.string() });
+const newRelationPlace = relationPlace.extend({
   evidence: z.string().trim().min(1).max(RELATION_EVIDENCE_MAX_LENGTH),
 });
 
@@ -924,20 +924,16 @@ const newRelation = z
       .max(RELATION_CONDITION_MAX_LENGTH)
       .nullable()
       .default(null),
-    source: relationPlace.strict(),
+    source: newRelationPlace.strict(),
     /** revision は、根拠を読んだ相手の公開中の版 */
-    target: relationPlace
+    target: newRelationPlace
       .extend({ noteId: z.string(), revision: z.number().int().min(1) })
       .strict(),
   })
   .strict();
 
 /** 関係の根拠と、それがいまもあるか */
-const placedEvidence = z.object({
-  heading: z.string().nullable(),
-  evidence: z.string(),
-  found: z.boolean(),
-});
+const placedEvidence = relationPlace.extend({ found: z.boolean() });
 
 /**
  * 下書きに付いている関係。id は外すときに送る。source はこの下書き、target は相手（note）の根拠で、found はその節と文が、いまの下書きと

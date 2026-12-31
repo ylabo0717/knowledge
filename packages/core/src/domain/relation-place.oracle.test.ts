@@ -97,7 +97,7 @@ oracleProperty({
     const inside = asked === written || (asked === '節 A' && written === '小さい節');
     if (shown === null || !inside || quote === 'ほかの文' || quote === '空') return null;
     const anchor = ANCHOR[asked];
-    return { heading: anchor === null ? null : { text: asked, anchor }, evidence: shown };
+    return { heading: anchor === null ? null : { text: asked, anchor }, text: shown };
   },
   driver: ({ sentence, quote, written, asked }, observe) => {
     const { source, shown } = SENTENCES[sentence] ?? SENTENCES[0];
