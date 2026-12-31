@@ -352,7 +352,12 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
     headers: { authorization: `Bearer ${token.secret}` },
     data: {
       operation: 'me.update',
-      input: { displayName: UNBROKEN, baseDisplayName: me.displayName, locale: 'en' },
+      // 表示名は 50 文字まで
+      input: {
+        displayName: UNBROKEN.slice(0, 50),
+        baseDisplayName: me.displayName,
+        locale: 'en',
+      },
     },
   });
   return {
