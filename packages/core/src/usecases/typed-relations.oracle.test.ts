@@ -70,6 +70,7 @@ oracleProperty({
     'src/usecases/connections.ts#listConnections',
     'src/usecases/connections.ts#confirmed',
     'src/domain/connection.ts#anchorsIn',
+    'src/usecases/published-places.ts#publishedPlaces',
   ],
   law: {
     statement:

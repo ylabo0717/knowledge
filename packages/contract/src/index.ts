@@ -853,6 +853,21 @@ const fitsInPath = (name: string) => name !== '.' && name !== '..';
 /** タブ・改行・行や段落の区切りなどの空白と制御文字を 1 つの空白にまとめ、前後の空白を除く */
 const toOneLine = (value: string) => value.replace(/[\s\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim();
 
+/** 文字の向きを変える文字や印（なりすましに使える）を含まない */
+const NO_DIRECTION_MARKS = /^[^\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]*$/u;
+
+/** 見える文字が 1 つ以上ある（Unicode の既定で無視する文字や点字の空白だけでは空に見える） */
+const HAS_VISIBLE = /[^\s\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u;
+
+/**
+ * 入力の検証で、issue の code（too_small など）では見分けられないわけ。issue の params.reason に入れ、
+ * 画面はこれで自分の言語の文言を引く。message は API の応答に使う
+ */
+export type InputReason = 'directionMarks' | 'invisible';
+const inputReason = (reason: InputReason, message: string) => ({ message, params: { reason } });
+const DIRECTION_MARKS = inputReason('directionMarks', '文字の向きを変える文字は使えません');
+const INVISIBLE = inputReason('invisible', '見える文字を 1 つ以上入れてください');
+
 /** 1 つのタグの長さの上限と、1 つのノートに付けられるタグの数の上限。書く画面のタグの欄もこれに合わせる */
 export const NOTE_TAG_MAX_LENGTH = 50;
 export const NOTE_TAGS_MAX = 16;
@@ -922,6 +937,8 @@ const newRelation = z
       .overwrite(toOneLine)
       .min(1)
       .max(RELATION_CONDITION_MAX_LENGTH)
+      .refine((value) => NO_DIRECTION_MARKS.test(value), DIRECTION_MARKS)
+      .refine((value) => HAS_VISIBLE.test(value), INVISIBLE)
       .nullable()
       .default(null),
     source: newRelationPlace.strict(),
@@ -1495,21 +1512,6 @@ export const manualEntry = z.object({
 
 /** 表示名として送る値の長さの上限（空白をまとめる前の文字数） */
 export const DISPLAY_NAME_MAX_LENGTH = 50;
-
-/** 文字の向きを変える文字や印（なりすましに使える）を含まない */
-const NO_DIRECTION_MARKS = /^[^\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]*$/u;
-
-/** 見える文字が 1 つ以上ある（Unicode の既定で無視する文字や点字の空白だけでは空に見える） */
-const HAS_VISIBLE = /[^\s\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u;
-
-/**
- * 入力の検証で、issue の code（too_small など）では見分けられないわけ。issue の params.reason に入れ、
- * 画面はこれで自分の言語の文言を引く。message は API の応答に使う
- */
-export type InputReason = 'directionMarks' | 'invisible';
-const inputReason = (reason: InputReason, message: string) => ({ message, params: { reason } });
-const DIRECTION_MARKS = inputReason('directionMarks', '文字の向きを変える文字は使えません');
-const INVISIBLE = inputReason('invisible', '見える文字を 1 つ以上入れてください');
 
 /**
  * 表示名。空白と制御文字を 1 つの空白にまとめてから確かめる

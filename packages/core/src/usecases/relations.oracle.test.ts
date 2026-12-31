@@ -197,6 +197,7 @@ oracleProperty({
     'src/usecases/relations.ts#checked',
     'src/usecases/relations.ts#described',
     'src/usecases/relations.ts#getDraftRelations',
+    'src/usecases/published-places.ts#publishedPlaces',
   ],
   law: {
     statement:

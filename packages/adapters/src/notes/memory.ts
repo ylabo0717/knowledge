@@ -942,10 +942,10 @@ export class MemoryNoteRepository implements NoteRepository {
     const written = {
       title: u.title,
       tags: [...u.tags],
+      relations: structuredClone(u.relations),
       emoji: u.emoji,
       aiGenerated: u.aiGenerated,
       body: u.body,
-      relations: structuredClone(u.relations),
     };
     for (const file of attachmentIdsIn(u.body)) this.users.storageCleanups.unusedSince.delete(file);
     this.rows.set(id, {

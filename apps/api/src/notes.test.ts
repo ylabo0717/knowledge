@@ -2061,6 +2061,17 @@ describe('/notes/{id}/draft/relations', () => {
     expect(await connections(target, 1, bob)).toMatchObject({ typedRelations: [] });
   });
 
+  it('条件は 1 行にまとめ、見えない文字だけのものと、文字の向きを変える文字の入ったものは断る', async () => {
+    const { patch, alice, relation, path } = await withNotes();
+    for (const condition of [' ', '\u200B\u2800', '共有\u202Eブランチ', '\u2066push\u2069']) {
+      const res = await patch(path, alice, '"0"', { add: [{ ...relation, condition }] });
+      await expectProblem(res, 400, 'BAD_REQUEST');
+    }
+    const lines = { ...relation, condition: ' push\n\t済みのとき ' };
+    const res = await patch(path, alice, '"0"', { add: [lines] });
+    expect(await res.json()).toMatchObject({ relations: [{ condition: 'push 済みのとき' }] });
+  });
+
   it('本文を直した後は、直す前の版で関係を付けず、付いている関係も変えない', async () => {
     const { patch, request, alice, source, relation, path } = await withNotes();
     expect((await patch(path, alice, '"0"', { add: [relation] })).status).toBe(200);
