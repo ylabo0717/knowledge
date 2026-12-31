@@ -351,12 +351,16 @@ oracleProperty({
       'ほかのノートとの関係が変わる公開は、いま付いている関係を読んで見せるまで送らず、見せた関係と一緒に送る。変わらなければ読まない。',
     authority: 'knowledge の issue #247。だれかが下書きに付けた関係を、見ないまま公開しない。',
     limits:
-      '全員に公開中のノートの改訂。関係と本文がそれぞれ変わるかと、読んでいる間に、終わる・失敗する・関係が付け替わるのどれかが 1 回起きるか。',
+      '全員に公開中のノートの改訂。関係と本文がそれぞれ変わるかと、読んでいる間に、終わる・失敗する・関係が付け替わる・下書きの保存が済むのどれかが 1 回起きるか。',
   },
   histories: [
     { relations: false, body: true, move: '完了' },
     ...[false, true].flatMap((body) =>
-      ['完了', '失敗', '付け替え', '全部外す'].map((move) => ({ relations: true, body, move })),
+      ['完了', '失敗', '付け替え', '全部外す', '保存'].map((move) => ({
+        relations: true,
+        body,
+        move,
+      })),
     ),
   ],
   label: ({ relations, body, move }) =>
@@ -390,13 +394,13 @@ oracleProperty({
       const answer = (ids: string[] | null) => act(async () => waiting.shift()?.(ids));
       get.mockResolvedValue({ ...note(1, '旧'), revision: 1, status: 'current', successor: null });
       const sent: string[][] = [];
-      const show = (relationIds: string[]) =>
+      const show = (relationIds: string[], version = 2) =>
         act(async () =>
           root.render(
             <WithMessages>
               <PublishControl
                 state={initialAutosave({
-                  ...note(2, body ? '改訂' : '旧'),
+                  ...note(version, body ? '改訂' : '旧'),
                   publishedRevision: 1,
                   relationIds,
                   relationsChanged: relations,
@@ -432,9 +436,9 @@ oracleProperty({
         await press('関係を再確認');
         await confirm();
       } else if (move !== '完了') {
-        last = move === '付け替え' ? ['r2'] : [];
-        await show(last);
-        // 付け替える前の関係の応答が、あとから届く
+        if (move !== '保存') last = move === '付け替え' ? ['r2'] : [];
+        await show(last, move === '保存' ? 3 : 2);
+        // 変わる前の下書きの応答が、あとから届く
         await answer(['r1']);
         await confirm();
       }

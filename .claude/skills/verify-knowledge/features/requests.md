@@ -37,7 +37,7 @@ Preconditions:
 - **対象が変わる。** `me.update` で `{"locale":"en"}` を依頼し、画面を開いたまま、別のタブの設定で言語を選ぶ。「変更する」を押すと「確認したあとに対象が変わったため」と出て、いまの言語が出し直される。もう一度押すと変わる。
 - **完全に削除する。** ゴミ箱のノートの `trashGeneration`（`list_trash`）を付け、`{"operation":"notes.purge","input":{"params":{"id":"<id>"},"headers":{"if-match":"\"1\""}}}` を依頼する。画面にタイトルと書き出しが出て、「完全に削除」を押すとゴミ箱から消える。
 - **自分のノートの ZIP。** `$R` で `{"operation":"me.exportZip","input":{"mode":"all"}}` を依頼し、画面で「ZIP を渡す」を押す。`get_operation_request` の `result.path` を `create_download_url` に渡し、返った `url` を `curl` すると ZIP が届く。キャンセルした依頼のパスでは 404。
-- **警告を確かめて公開する。** 本文に `AKIA` で始まる作り物のキーを書いたノートを `publish_note` すると `SECRETS_REFUSED`。同じ内容で `notes.publish` を依頼すると、画面に「秘密情報（…）の可能性がある文字列が見つかりました」と行が出て、「公開する」で公開される。
+- **警告を確かめて公開する。** 本文に `AKIA` で始まる作り物のキーを書いたノートを `publish_note` すると `SECRETS_REFUSED`。同じ内容で `notes.publish` を依頼すると、画面に「秘密情報（…）の可能性がある文字列が見つかりました」と行が出て、「公開する」で公開される。下書きで[ほかのノートとの関係](links.md)が変わっていれば、公開したあとの関係の相手と条件も画面に出る（すべて外したなら「ほかのノートとの関係」が「なし」）。
 - **管理者の操作。** bob を管理者にし、bob のトークンで `{"operation":"admin.users.disable","input":{"id":"<carol の id>"}}` を依頼する。画面に carol の名前とメールアドレス、いまの状態（有効）が出て、「無効にする」で無効になり、監査ログに残る。alice のトークンでは `FORBIDDEN`。
 - **サイトの設定。** 管理者のトークンで `admin.mailSettings.get` を依頼して実行し、結果の設定を `base` にして `admin.mailSettings.update` を依頼する。画面で、変わる項目にだけ「現在: …」が付く。パスワードの欄を空のまま押すと、理由が出て依頼が残る。入力して押すと変わり、`GET /operation-requests/{id}` にもサーバーのログにも、入力した値が出ない。
 - **Webhook。** 管理者のトークンで `{"operation":"admin.webhooks.create","input":{"url":"https://hooks.example.com/knowledge"}}` を依頼する。「追加する」で `whsec_` で始まる値が画面にだけ出て、`get_operation_request` の `result` にはない。送るのに失敗した送り先の `admin.webhooks.retry` を実行すると「再送を受け付けました」と出て、失敗していない送り先では実行のボタンが出ない。再送・交換・削除の確認には、「追加した日時」と「最後に届いた日時」も出る（同じ URL の送り先を見分けるため）。

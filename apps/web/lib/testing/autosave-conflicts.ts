@@ -43,7 +43,25 @@ const waiting: AutosaveState = {
   status: { kind: 'beingEdited', current: other, takingOver: false, failure: null },
 };
 
+// 食い違った下書きには、ほかで付けた関係もある。題と本文が公開中の版と同じでも、その関係を確認に出して公開できる
+const related = { relationIds: ['r1'], relationsChanged: true };
+const elsewhere = { ...latest, ...related };
+
 export const conflicts: Scenario[] = [
+  ...[{ ...load, current: elsewhere }, overwrite].map(
+    (event): Scenario => ({
+      name: `${event.type} で下書きを選んだら、付いていた関係も公開の確認に出す`,
+      initial: { ...conflict, status: { kind: 'conflict', current: elsewhere, fork: null } },
+      events: [event],
+      expected: { state: { note: related, target: related } },
+    }),
+  ),
+  {
+    name: '前の保存が届いていたと分かったら、そのあとに付いた関係も公開の確認に出す',
+    initial: { ...start, draft: mine },
+    events: [{ type: 'save' }, { type: 'conflicted', current: { ...note(3, '手元'), ...related } }],
+    expected: { state: { draft: mine, note: related, target: related } },
+  },
   {
     name: '別の画面で非公開にしたら手元の原稿も非公開で退避する',
     initial: {

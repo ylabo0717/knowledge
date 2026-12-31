@@ -466,7 +466,7 @@ function Confirming({
     state.note.id,
     shown,
   );
-  const relations = useDraftRelations(state.note.id, target);
+  const relations = useDraftRelations(note, target);
   // 受け付けるかの切り替えが届く前に公開すると、受け付けないつもりのノートに書かれうるので、送り終えるまで待つ
   const confirmable =
     canPublish(state, attachments) &&
@@ -747,20 +747,21 @@ function useCheck<T>(
 
 /**
  * 公開すると変わる関係。だれかが（自分の AI エージェントが）下書きに付けた関係を、見ないまま公開しないよう、読めるまで確定させない。
- * 変わらなければ undefined。確かめた公開先（target）の関係が変われば読み直す
+ * 変わらなければ undefined。確かめた公開先（target）の関係が変われば読み直す。根拠の文が下書きにあるかも出すので、下書きを保存したときも読み直す
  */
 function useDraftRelations(
-  id: string | null,
+  note: { id: string; version: number } | null,
   { relationIds, relationsChanged }: PublishTarget,
 ): Check<DraftRelation[]> | undefined {
+  const id = note?.id;
   const ids = relationIds.join();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 付いている関係（ids）が変わったら読み直す
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 付いている関係（ids）か、保存した下書き（version）が変わったら読み直す
   const read = useMemo(
     () =>
-      id === null || !relationsChanged
+      id === undefined || !relationsChanged
         ? null
         : async () => ({ value: (await browserApi.notes.getDraftRelations({ id })).relations }),
-    [id, relationsChanged, ids],
+    [id, relationsChanged, ids, note?.version],
   );
   return useCheck(read);
 }

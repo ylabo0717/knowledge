@@ -108,6 +108,14 @@ const TARGET_VALUES: Partial<
   lastDelivered: dateTime,
 };
 
+/** 公開したあとの関係の相手。値がないのは、本人に読めなくなったから */
+const RELATED_NOTES: ReadonlySet<OperationRequestReview['target'][number]['field']> = new Set([
+  'exceptedNote',
+  'supplementedNote',
+  'requiredNote',
+  'resolvedNote',
+]);
+
 /**
  * つなぐ先の URL。「\」・制御文字・似た形の文字などで、見た目と違うホストを指せるので、いつも実際につなぐ形で見せる。
  * 送られたままの形で見せるのは、末尾の「/」がないだけのときに限る。前後の空白は、契約と同じく先に除く
@@ -407,7 +415,7 @@ export function requestRows(
     label: t(`target.${field}`),
     value:
       value === null
-        ? t('none')
+        ? t(RELATED_NOTES.has(field) ? 'hiddenNote' : 'none')
         : (TARGET_VALUES[field]?.(value as never, words) ?? words.displayTitle(value)),
     detail,
     image,

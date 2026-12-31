@@ -682,6 +682,19 @@ function startSave(state: AutosaveState, flush = false): Step {
   return sendSave(state, state.draft, false);
 }
 
+/**
+ * いまの下書き（current）を指す。付いている関係は、版と一緒に変わり、公開の確認に中身を出すので、確かめる公開先にも写す。
+ * 写さないと、関係だけが公開中の版と違うときに、確認が「変更はない」として公開できない
+ */
+const pointingTo = ({ target }: AutosaveState, current: NoteDraft) => ({
+  note: refOf(current),
+  target: {
+    ...target,
+    relationIds: current.relationIds,
+    relationsChanged: current.relationsChanged,
+  },
+});
+
 /** 手元の内容と current（ほかで書かれたいまの下書き）の、どちらを残すかを選ばせる */
 const conflictWith = (state: AutosaveState, current: NoteDraft): AutosaveState => ({
   ...state,
@@ -707,7 +720,7 @@ const blocksPublish = ({ kind }: AutosaveState['status']): boolean =>
 function reconcile(state: AutosaveState, current: NoteDraft, sent: Draft, flush: boolean): Step {
   const savedAs = (saved: Draft): AutosaveState => ({
     ...state,
-    note: refOf(current),
+    ...pointingTo(state, current),
     saved,
     lastSavedAt: current.updatedAt,
     status: IDLE,
@@ -809,7 +822,12 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
     case 'created': {
       if (status.kind !== 'saving' || state.note.id !== null) return stay(state);
       const { current } = event;
-      const next = { ...state, note: refOf(current), status: IDLE, updatesInDoubt: [] };
+      const next = {
+        ...state,
+        ...pointingTo(state, current),
+        status: IDLE,
+        updatesInDoubt: [],
+      };
       // 送り直した作成には、先に作ったノートのいまの下書きが返る。送った内容と違えば（作ったあとにほかの画面で書き換えた）、
       // 上書きする前に、ほかの画面での更新との食い違いと同じく選ばせる
       if (!sameContent(contentOf(current), status.sent)) {
@@ -835,7 +853,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       return afterSaved(
         {
           ...state,
-          note: refOf(current),
+          ...pointingTo(state, current),
           saved: status.sent,
           lastSavedAt: current.updatedAt,
           status: IDLE,
@@ -1064,7 +1082,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       const { current } = status;
       return startSave({
         ...state,
-        note: refOf(current),
+        ...pointingTo(state, current),
         saved: contentOf(current),
         status: IDLE,
       });
@@ -1074,10 +1092,10 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       const { since, current } = event;
       // 読んでいる間に書き足していれば、その分を消さない。読んだ内容との差を出して、もう一度選ばせる
       if (!same(state.draft, since)) return stay({ ...state, status: { ...status, current } });
-      // 公開先は本文と別に確かめるので、読み込んでも変えない（違っていれば、次の公開の確認で確かめ直させる）
+      // 関係のほかの公開先は本文と別に確かめるので、読み込んでも変えない（違っていれば、次の公開の確認で確かめ直させる）
       return stay({
         ...state,
-        note: refOf(current),
+        ...pointingTo(state, current),
         saved: contentOf(current),
         draft: contentOf(current),
         status: IDLE,

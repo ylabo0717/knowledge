@@ -60,7 +60,8 @@ export type ListConnectionsResult =
 
 /**
  * ノートか節のつながり（GET /notes/{id}/connections）。求めた節（heading を省けばノート全体）の種類のある関係（どちら向きも）、
- * 中から書いたリンク、候補、残りの関係（このノートへのリンクと、節を特定できないリンク）の順に、合わせて limit 件まで返す。起点を読めるかは getNote と同じで、相手は一覧（listNotes）に並ぶ
+ * 中から書いたリンク、候補、残りの関係（このノートへのリンクと、節を特定できないリンク）の順に、合わせて limit 件まで返す。種類のある関係は、
+ * リンクと候補があれば limit の半分までにする。起点を読めるかは getNote と同じで、相手は一覧（listNotes）に並ぶ
  * 公開済みのノートだけ。truncated も、いま読める相手だけで数えて決める（索引に残った、もう読めないノートがあることを伝えない）。
  * 途中で起点が公開し直されると、読んだ節と新しいリンクが混ざるので、最後にいまの版を確かめ直す。閲覧としては記録しない
  */
@@ -91,8 +92,8 @@ export async function listConnections(
     declared,
     limit + 1,
   );
-  const typedRelations = typed.slice(0, limit);
-  const room = limit - typedRelations.length;
+  // ほかの多くのノートから関係を付けられても、起点から書いたリンクと候補を押し出さないよう、半分は空けておく
+  const room = limit - Math.min(typed.length, Math.ceil(limit / 2));
   const relations = connectionRelations(source, focus, links, backlinks);
   // 起点へのリンクは節によらず同じで数も多いことがあるので、起点の文字から見つけた候補を押し出さないよう後に回す
   const isRequested = (r: ConnectionRelation) =>
@@ -110,7 +111,8 @@ export async function listConnections(
   const candidates = rankCandidates(mentions, found);
 
   const picked = candidates.slice(0, room - first.length);
-  const last = around.slice(0, room - first.length - picked.length);
+  const typedRelations = typed.slice(0, limit - first.length - picked.length);
+  const last = around.slice(0, limit - typedRelations.length - first.length - picked.length);
   const suggestions = await withReasons(deps, viewer, source, mentions, picked, titled);
 
   const [current] = await deps.notes.findSummaries([source.id], viewer.userId);

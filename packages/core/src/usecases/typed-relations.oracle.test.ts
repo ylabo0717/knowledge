@@ -48,7 +48,12 @@ const summary = (id: string, revision: number) =>
   ({ id, title: id, revision, status: 'normal', updatedAt: at }) as NoteSummary;
 const BODY = '# ここ\n起点の文\n# べつ\n別の文\n';
 
-const LINKED = { note: summary('リンク先', 1), revision: 1, context: null };
+/** 節を特定できないリンクの相手。ノート全体を求めたときだけ、種類のある関係と場所を分け合う */
+const LINKED = ['リンク先1', 'リンク先2'].map((id) => ({
+  note: summary(id, 1),
+  revision: 1,
+  context: null,
+}));
 
 function relationOf(state: State, i: number): PublishedRelation {
   const own =
@@ -81,7 +86,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      '種類のある関係は、求めた節にあり、根拠の節と文が両方のノートのいまの公開中の版にあって、相手を読めるものだけを、付いた順にどちら向きも返す。リンクより先に limit 件まで並べ、truncated は返せるものだけで数える。相手の本文と照らすのは 50 件までで、照らさなかった関係が残れば、数えずに truncated で伝える。根拠は、付けた側と付けられた側を取り違えない。',
+      '種類のある関係は、求めた節にあり、根拠の節と文が両方のノートのいまの公開中の版にあって、相手を読めるものだけを、付いた順にどちら向きも返す。リンクより先に並べ、limit の半分（切り上げ）を超える分は、求めた範囲から書いたリンクと候補のあとの空きにだけ入れる。truncated は返せるものだけで数える。相手の本文と照らすのは 50 件までで、照らさなかった関係が残れば、数えずに truncated で伝える。根拠は、付けた側と付けられた側を取り違えない。',
     authority: 'issue #247 の完了条件と、2027-01-01 に承認された設計',
     limits: '相手を読めるかの判定と並びは、接続口の共通テストで確かめる。',
   },
@@ -119,10 +124,12 @@ oracleProperty({
         },
       ];
     });
+    const asked = heading === undefined ? LINKED.length : 0;
+    const typed = valid.slice(0, Math.max(Math.ceil(limit / 2), limit - asked));
     return {
-      typed: valid.slice(0, limit),
-      links: valid.length < limit ? ['リンク先'] : [],
-      truncated: omitted || valid.length + 1 > limit,
+      typed,
+      links: LINKED.map(({ note }) => note.id).slice(0, limit - typed.length),
+      truncated: omitted || valid.length + LINKED.length > limit,
     };
   },
   driver: async ({ states, limit, heading }, observe) => {
@@ -143,7 +150,7 @@ oracleProperty({
           deletedAt: null,
         }),
         listRelations: async () => states.map(relationOf),
-        listOutgoingLinks: async () => [LINKED],
+        listOutgoingLinks: async () => LINKED,
         listBacklinks: async () => [],
         findPublishedByTitles: async () => [],
         findSummaries: async () => [summary('起点', 1)],

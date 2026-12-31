@@ -1827,6 +1827,72 @@ describe('トークンからの依頼（/operation-requests）', () => {
       expect(request).toMatchObject({ state: 'failed', error: { code: 'CONFLICT' } });
     });
 
+    it('公開すると変わる関係を、相手のノートと条件を付けて見せ、確かめた関係だけを公開する', async () => {
+      const s = setup();
+      const alice = await s.user('alice');
+      const bob = await s.user('bob');
+      const id = await publishNote(s, alice, 'push 済みの変更を取り消す');
+      const other = await publishNote(s, bob, '直前のコミットを取り消す');
+      const change = async (version: number, changes: unknown) =>
+        s.ok(s.call('PATCH', `/notes/${id}/draft/relations`, alice.ai, changes, version));
+      const relation = (kind: string, condition: string | null) => ({
+        kind,
+        condition,
+        source: { heading: null, evidence: '本文' },
+        target: { noteId: other, revision: 1, heading: null, evidence: '本文' },
+      });
+      const askFor = async (version: number, publishedRevision: number) => {
+        const headers = { 'if-match': `"${version}"` };
+        const body = { visibility: 'public', publishedRevision };
+        return s.ok(s.ask(alice.ai, 'notes.publish', { params: { id }, headers, body }));
+      };
+      const shown = async (request: { id: string }) =>
+        (await s.review(alice.cookie, request.id)).target.slice(1);
+      const row = (field: string, detail: string | null) => ({
+        field,
+        value: '直前のコミットを取り消す',
+        detail,
+        page: `/notes/${other}`,
+      });
+
+      const added = await change(0, {
+        add: [
+          relation('exception_to', '共有ブランチに push 済みのとき'),
+          relation('supplements', null),
+          relation('depends_on', null),
+          relation('resolves', null),
+        ],
+      });
+      const request = await askFor(added.version, 1);
+      const rows = [
+        row('exceptedNote', '共有ブランチに push 済みのとき'),
+        row('supplementedNote', null),
+        row('requiredNote', null),
+        row('resolvedNote', null),
+      ];
+      expect(await shown(request)).toEqual(rows);
+
+      // 相手が読めなくなれば、題も ID も出さない
+      const close = { visibility: 'private', publishedRevision: 1 };
+      await s.ok(s.call('PUT', `/notes/${other}/visibility`, bob.cookie, close));
+      expect(await shown(request)).toEqual(
+        rows.map(({ field, detail }) => ({ field, value: null, detail })),
+      );
+      const open = { visibility: 'public', publishedRevision: 1 };
+      await s.ok(s.call('PUT', `/notes/${other}/visibility`, bob.cookie, open));
+
+      const { request: done } = await s.ok(s.approve(alice.cookie, request.id));
+      const relationIds = added.relations.map((one: { id: string }) => one.id);
+      expect(done).toMatchObject({ state: 'succeeded', result: { relationIds } });
+
+      // 変わらなければ出さず、すべて外せば「なし」と分かるようにする
+      expect(await shown(await askFor(added.version, 2))).toEqual([]);
+      const emptied = await change(added.version, { remove: relationIds });
+      expect(await shown(await askFor(emptied.version, 2))).toEqual([
+        { field: 'relations', value: null, detail: null },
+      ]);
+    });
+
     it('実行するときの検査だけが終わっても、見つかった文字列が同じなら実行する', async () => {
       const s = setup();
       const alice = await s.user('alice');
