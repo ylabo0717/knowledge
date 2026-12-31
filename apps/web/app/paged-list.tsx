@@ -55,7 +55,7 @@ export function Pager({
     <div className="flex flex-wrap items-center gap-x-4">
       {next !== null && (
         <ListLink href={next} className={pager}>
-          {more}
+          <span>{more}</span>
           <ArrowRightIcon />
         </ListLink>
       )}

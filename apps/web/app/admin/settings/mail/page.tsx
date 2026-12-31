@@ -5,7 +5,7 @@ import { forAdminPage, serverApi } from '../../../../lib/api-server';
 import { settingsTitle } from '../../../../lib/page-title';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { textLink } from '../../../styles';
-import { SettingsTabs } from '../settings-tabs';
+import { SettingsHeader } from '../settings-header';
 import { MailSettingsForm } from './mail-settings-form';
 
 export const generateMetadata = settingsTitle('mail');
@@ -15,8 +15,7 @@ export default async function MailSettingsPage() {
   const t = await getTranslations('GlobalSettings');
   return (
     <main>
-      <h1>{t('title')}</h1>
-      <SettingsTabs page="mail" />
+      <SettingsHeader page="mail" />
       <p>
         {t.rich('mailGuide', {
           a: (label) => (

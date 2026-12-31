@@ -8,6 +8,7 @@ import { editorModeOf } from '../../lib/editor-mode';
 import { sectionData } from '../../lib/page-failure';
 import { headingTitle } from '../../lib/page-title';
 import { DownloadNotes } from '../me/download-notes';
+import { PageHeader } from '../page-header';
 import { SkeletonWhenSlow } from '../skeleton-when-slow';
 import { actionLink, hint } from '../styles';
 import { AvatarForm } from './avatar-form';
@@ -34,7 +35,7 @@ export default function SettingsPage({
   const t = useTranslations('Settings');
   return (
     <main>
-      <h1>{t('title')}</h1>
+      <PageHeader title={t('title')} />
       <SkeletonWhenSlow kind="page" content={Settings(searchParams)} />
     </main>
   );
@@ -113,9 +114,11 @@ function Group({ id, title, children }: { id: string; title: string; children: R
   return (
     <section
       aria-labelledby={id}
-      className="mt-10 border-border border-t pt-2 first-of-type:mt-0 first-of-type:border-t-0 first-of-type:pt-0"
+      className="mt-10 border-border border-t pt-8 first-of-type:mt-0 first-of-type:border-t-0 first-of-type:pt-0"
     >
-      <h2 id={id}>{title}</h2>
+      <h2 id={id} className="mt-0">
+        {title}
+      </h2>
       {children}
     </section>
   );

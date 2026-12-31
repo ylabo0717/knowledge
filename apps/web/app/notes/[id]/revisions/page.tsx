@@ -8,8 +8,9 @@ import { dataTitle, historyTitle } from '../../../../lib/page-title';
 import { publicationAudience } from '../../../../lib/restricted-audience';
 import { historyNoteTitle } from '../../../../lib/revision-display';
 import { EmptyState } from '../../../empty-state';
+import { PageHeader } from '../../../page-header';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
-import { actionLink, card, hint, noteList } from '../../../styles';
+import { card, noteList } from '../../../styles';
 import { RereadIfTrashed } from '../../../trashed-note';
 import { RevisionMeta } from './revision-meta';
 
@@ -49,13 +50,11 @@ async function RevisionList({ params }: { params: Params }) {
   return (
     <>
       <RereadIfTrashed id={id} />
-      <p className="mt-0">
-        <Link href={notePath} className={`${actionLink} wrap-anywhere`}>
-          {displayTitle(title)}
-        </Link>
-      </p>
-      <h1>{t('title')}</h1>
-      {draft && <p className={hint}>{t('guide')}</p>}
+      <PageHeader
+        title={t('title')}
+        back={{ href: notePath, label: t('backToNote', { title: displayTitle(title) }) }}
+        guide={draft && t('guide')}
+      />
       {revisions.length === 0 ? (
         <EmptyState>{t('none')}</EmptyState>
       ) : (

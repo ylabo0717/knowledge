@@ -3,6 +3,7 @@ import { ClientMessages } from '../../../i18n/client-messages';
 import { findForPage, forPage, serverApi } from '../../../lib/api-server';
 import { newBookPath } from '../../../lib/books';
 import { headingTitle } from '../../../lib/page-title';
+import { PageHeader } from '../../page-header';
 import { SkeletonWhenSlow } from '../../skeleton-when-slow';
 import { BookForm } from '../book-form';
 
@@ -15,7 +16,7 @@ export default function NewBookPage({ searchParams }: { searchParams: SearchPara
   const t = useTranslations('BookForm');
   return (
     <main>
-      <h1>{t('title')}</h1>
+      <PageHeader title={t('title')} />
       <SkeletonWhenSlow kind="page" content={NewBook({ searchParams })} />
     </main>
   );

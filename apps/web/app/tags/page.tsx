@@ -1,11 +1,13 @@
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
+import { PriceTagIcon } from '../../components/ui/icons';
 import { TagIcon } from '../../components/ui/tag-icon';
 import { forPage, serverApi } from '../../lib/api-server';
 import { tagPath } from '../../lib/note-display';
 import { headingTitle } from '../../lib/page-title';
 import { EmptyState } from '../empty-state';
+import { PageHeader } from '../page-header';
 import { SkeletonWhenSlow } from '../skeleton-when-slow';
 import { IconCredits } from './icon-credits';
 
@@ -16,7 +18,7 @@ export default function TagsPage() {
   const t = useTranslations('Tags');
   return (
     <main>
-      <h1>{t('title')}</h1>
+      <PageHeader title={t('title')} />
       <SkeletonWhenSlow kind="list" content={TagIndex()} />
       <IconCredits />
     </main>
@@ -34,7 +36,7 @@ async function TagIndex() {
   const api = await serverApi();
   const { tags } = await forPage('/tags', api.tags.list({}));
   if (tags.length === 0) {
-    return <EmptyState>{t('none')}</EmptyState>;
+    return <EmptyState icon={<PriceTagIcon />}>{t('none')}</EmptyState>;
   }
   return (
     <ul

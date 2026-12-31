@@ -19,6 +19,7 @@ import {
 import { EmptyState } from '../../../empty-state';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { columnHeader, numberCell, numberColumnHeader, rowHeader } from '../../../styles';
+import { AdminHeader } from '../../admin-header';
 import { LongTable } from '../long-table';
 import { dayBefore, FixedPeriod, Panel, Periods, Tabs, Tile } from '../parts';
 import { ThemeTable } from './theme-table';
@@ -37,7 +38,7 @@ export default async function UsageNotesPage({ searchParams }: { searchParams: S
   const t = await getTranslations('UsageParts');
   return (
     <main data-layout="wide">
-      <h1>{t('title')}</h1>
+      <AdminHeader title={t('title')} />
       <SkeletonWhenSlow kind="page" content={Notes({ searchParams })} />
     </main>
   );

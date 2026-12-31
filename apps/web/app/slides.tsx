@@ -244,7 +244,7 @@ export function Slides({ frame }: { frame: HTMLElement }) {
           <div className="flex flex-wrap items-center gap-2 @max-xs:gap-1">
             <Button
               size="small"
-              className="touch-manipulation"
+              className="touch-manipulation @max-md:pr-2.5"
               aria-keyshortcuts="ArrowLeft PageUp"
               title={pageCount > 1 ? t('keys') : undefined}
               disabled={number === 1}
@@ -255,7 +255,7 @@ export function Slides({ frame }: { frame: HTMLElement }) {
             </Button>
             <Button
               size="small"
-              className="touch-manipulation"
+              className="touch-manipulation @max-md:px-2.5"
               aria-keyshortcuts="ArrowRight PageDown"
               title={pageCount > 1 ? t('keys') : undefined}
               disabled={number === pageCount}
@@ -275,7 +275,7 @@ export function Slides({ frame }: { frame: HTMLElement }) {
             {document.fullscreenEnabled && (
               <Button
                 size="small"
-                className={link ? undefined : 'ml-auto'}
+                className={`@max-lg:pr-2.5 ${link ? '' : 'ml-auto'}`}
                 onClick={() => {
                   void (full ? document.exitFullscreen() : frame.requestFullscreen());
                 }}

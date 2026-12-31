@@ -100,7 +100,7 @@ export function TrashList({ notes }: { notes: TrashedNote[] }) {
         })}
       </div>
       {remaining.length === 0 ? (
-        <EmptyState>{t('empty')}</EmptyState>
+        <EmptyState icon={<TrashIcon />}>{t('empty')}</EmptyState>
       ) : (
         <ul ref={list} className={noteList}>
           {remaining.map((note) => (

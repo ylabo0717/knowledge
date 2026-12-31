@@ -7,7 +7,7 @@ import { addParaphrase, canParaphrase, isParaphrased } from '../../../lib/search
 import { SkeletonWhenSlow } from '../../skeleton-when-slow';
 import { textLink } from '../../styles';
 import { SettingsForm } from './settings-form';
-import { SettingsTabs } from './settings-tabs';
+import { SettingsHeader } from './settings-header';
 
 type SearchParams = Promise<{ same?: string | string[] }>;
 
@@ -18,8 +18,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Sea
   const t = await getTranslations('GlobalSettings');
   return (
     <main>
-      <h1>{t('title')}</h1>
-      <SettingsTabs page="general" />
+      <SettingsHeader page="general" />
       <p>
         {t.rich('guide', {
           a: (label) => (

@@ -418,6 +418,7 @@ function FollowItem({
             <Button
               key={action}
               size="small"
+              className="max-sm:pl-3.5"
               // いちばん押してほしい操作だけを目立たせ、解除と見分けられるようにする
               tone={want && action === 'follow' ? 'primary' : 'default'}
               disabled={sending}

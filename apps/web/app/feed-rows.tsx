@@ -135,7 +135,7 @@ function FeedHistory({
   const [head] = row.items;
   return (
     <details className="mt-1 text-meta">
-      <summary className="w-fit cursor-pointer text-muted">{feedRowLabel(row, t)}</summary>
+      <summary className="w-fit text-muted">{feedRowLabel(row, t)}</summary>
       <p className={`m-0 mt-1 ${hint}`}>
         {t('historyGuide', { publishedRevision: head.publishedRevision })}
       </p>

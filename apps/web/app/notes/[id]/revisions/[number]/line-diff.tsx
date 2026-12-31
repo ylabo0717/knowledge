@@ -33,7 +33,7 @@ export function LineDiff({ lines }: { lines: DiffLine[] }) {
         ) : (
           // 畳むのは変わっていない行なので、先頭の行の比べた版での番号はまとまりごとに違う
           <details key={`fold-${block.lines[0]?.before}`}>
-            <summary className="cursor-pointer bg-subtle-bg px-2 py-0.5 font-sans text-muted">
+            <summary className="bg-subtle-bg px-2 py-0.5 font-sans text-muted">
               {t('unchanged', { lines: block.lines.length })}
             </summary>
             {block.lines.map((line) => (

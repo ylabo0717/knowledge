@@ -3400,7 +3400,7 @@ describe('指定した人だけのノート（PUT / DELETE /notes/{id}/readers/{
     await json(await publish(`/notes/${id}`, alice, '1', { ...target, publishedRevision: 1 }));
     expect(await mark()).toEqual(['outdated', newer]);
 
-    const clear = { ...target, clearOutdated: true };
+    const clear = { ...target, clearOutdated: true, expectedSuccessorId: newer };
     await json(await publish(`/notes/${id}`, alice, '1', { ...clear, publishedRevision: 2 }));
     expect(await mark()).toEqual(['outdated', newer]);
 
@@ -3409,7 +3409,35 @@ describe('指定した人だけのノート（PUT / DELETE /notes/{id}/readers/{
       (await publish(`/notes/${id}`, alice, '2', { ...clear, publishedRevision: 1 })).status,
     ).toBe(409);
     expect(await mark()).toEqual(['outdated', newer]);
-    await json(await publish(`/notes/${id}`, alice, '2', { ...clear, publishedRevision: 2 }));
+    const latest = await createPublished(alice, { title: 'さらに新しい手順書' });
+    await json(await putStatus(id, alice, undefined, latest, { expectedSuccessorId: newer }));
+    for (const expectedSuccessorId of [undefined, null, newer]) {
+      await expectProblem(
+        await publish(`/notes/${id}`, alice, '2', {
+          ...clear,
+          publishedRevision: 2,
+          expectedSuccessorId,
+        }),
+        409,
+        'SUCCESSOR_CHANGED',
+      );
+      expect(await mark()).toEqual(['outdated', latest]);
+      expect(await json(await request(`/notes/${id}?format=markdown`, alice))).toMatchObject({
+        revision: 2,
+        markdown: '誤字を直した本文',
+      });
+      expect(await json(await request(`/notes/${id}/draft`, alice))).toMatchObject({
+        version: 2,
+        markdown: 'いまの手順に直した本文',
+      });
+    }
+    await json(
+      await publish(`/notes/${id}`, alice, '2', {
+        ...clear,
+        publishedRevision: 2,
+        expectedSuccessorId: latest,
+      }),
+    );
     expect(await mark()).toEqual(['normal', null]);
   });
 
@@ -4333,9 +4361,41 @@ describe('PUT /notes/{id}/status', () => {
     await read(await putStatus(b, bob, 'outdated', c));
     const saved = await read(await putStatus(a, alice, 'outdated', b));
     expect(saved.successor).toMatchObject({ id: b });
-    await read(await putStatus(a, alice, 'normal'));
+    await read(await putStatus(a, alice, 'normal', undefined, { expectedSuccessorId: b }));
     await read(await putStatus(c, bob, 'outdated', a));
     expect(await read(await putStatus(a, alice, 'outdated', b))).toEqual(saved);
+  });
+
+  it('印を外す前に案内先が変わると、古い指定でも省略でも新しい案内を消さない', async () => {
+    const { createPublished, putStatus, request, user } = setup();
+    const alice = user('alice').token();
+    const bob = user('bob').token();
+    const id = await createPublished(alice, { title: '手順' });
+    const first = await createPublished(alice, { title: '案内1' });
+    const second = await createPublished(alice, { title: '案内2' });
+    await read(await putStatus(id, alice, 'outdated', first));
+    await read(await putStatus(id, alice, undefined, second, { expectedSuccessorId: first }));
+    for (const check of [
+      undefined,
+      { expectedSuccessorId: null },
+      { expectedSuccessorId: first },
+    ]) {
+      await expectProblem(
+        await putStatus(id, alice, 'normal', undefined, check),
+        409,
+        'SUCCESSOR_CHANGED',
+      );
+      expect(await read(await request(`/notes/${id}`, bob))).toMatchObject({
+        status: 'outdated',
+        successor: { id: second },
+      });
+    }
+    for (let attempt = 0; attempt < 2; attempt++)
+      expect(
+        await read(
+          await putStatus(id, alice, 'normal', undefined, { expectedSuccessorId: second }),
+        ),
+      ).toEqual({ status: 'normal', successor: null });
   });
 
   it('印がないときはリンクだけを変える要求で版の違い・循環・削除先の違いを返さない', async () => {

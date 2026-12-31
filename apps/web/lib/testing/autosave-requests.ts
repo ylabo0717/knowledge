@@ -69,9 +69,15 @@ export const requests: Scenario[] = [
   {
     name: '同じ公開先なら変更を送らず、「情報が古い」の取り下げだけを送る',
     initial: existing,
-    events: [{ ...publish, clearOutdated: true }],
+    events: [{ ...publish, clearOutdated: true, expectedSuccessorId: 'previous' }],
     expected: {
-      save: { ...request, audience: undefined, clearOutdated: true, confirmSecrets: undefined },
+      save: {
+        ...request,
+        audience: undefined,
+        clearOutdated: true,
+        expectedSuccessorId: 'previous',
+        confirmSecrets: undefined,
+      },
     },
   },
   {

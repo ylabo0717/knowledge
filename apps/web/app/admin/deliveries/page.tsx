@@ -25,6 +25,7 @@ import {
   textLink,
 } from '../../styles';
 import { SummaryTile } from '../../summary-tile';
+import { AdminHeader } from '../admin-header';
 import { RetryButton, type RetryTarget } from './retry-button';
 
 export const generateMetadata = headingTitle('Deliveries');
@@ -39,7 +40,7 @@ export default async function DeliveriesPage() {
   const t = await getTranslations('Deliveries');
   return (
     <main>
-      <h1>{t('title')}</h1>
+      <AdminHeader title={t('title')} />
       <section aria-labelledby="events">
         <h2 id="events" tabIndex={-1}>
           {t('events.title')}

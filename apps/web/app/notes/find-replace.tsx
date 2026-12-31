@@ -73,6 +73,7 @@ export function useFindReplace(area: RefObject<HTMLElement | null>): {
       <Button
         ref={button}
         size="small"
+        className="max-sm:pr-2.5"
         // キーの書き方は機器で違い、サーバーでは分からない
         title={
           shortcut.text === ''

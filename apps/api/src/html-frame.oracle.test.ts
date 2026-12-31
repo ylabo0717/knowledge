@@ -4,6 +4,7 @@ import { htmlFrameResponse } from './html-frame.js';
 const DOCUMENTS = {
   先読み: Buffer.from('a<link rel="x">b'),
   続くタグ: Buffer.from('<a href="x"><set>'),
+  数式: Buffer.from('<mi href="//x">'),
   スクリプト: Buffer.from('<script>1</script'),
   閉じないタグ: Buffer.from('x<iframe'),
   日本語: Buffer.from('<p>あい'),
@@ -69,7 +70,8 @@ oracleProperty({
     const kept = DOCUMENTS[name].toString('latin1').replaceAll('<', '');
     const wrong =
       staticOnly &&
-      ((name === '先読み' && !seen.body.includes('<link rel="stylesheet" rel="x">')) ||
+      (/href=(?!"#)/.test(seen.body) ||
+        (name === '先読み' && !seen.body.includes('<link rel="stylesheet" rel="x">')) ||
         (name === 'スクリプト') !== seen.body.includes('<p style='));
     return (
       differs('応答', '分け方で変わらない', seen, expected) ??

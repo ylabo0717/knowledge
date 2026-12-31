@@ -11,6 +11,7 @@ import { EmptyState } from '../../empty-state';
 import { FollowButtons } from '../../follow-buttons';
 import { ListStart } from '../../list-start';
 import { NoteItem } from '../../note-item';
+import { PageHeader } from '../../page-header';
 import { Pager } from '../../paged-list';
 import { PopularTags } from '../../popular-tags';
 import { SearchForm } from '../../search-form';
@@ -86,9 +87,10 @@ async function TaggedNotes({
   const followable = follows !== null && noteTag.safeParse(tag).success;
   return (
     <>
-      <h1 className="mb-2">{t('title', { tag: name })}</h1>
+      <PageHeader title={t('title', { tag: name })} />
+      {/* 押すと知らせの文が下に出るので、幅の要る見出しの下に置く（人のページと同じ） */}
       {followable && (
-        <div className="mb-4">
+        <div className="-mt-3 mb-4">
           <ClientMessages names={['Follow']}>
             <FollowButtons
               target={{ kind: 'tag', tag: name }}

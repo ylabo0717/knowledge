@@ -7,6 +7,7 @@ import { forPage, serverApi } from '../../../../lib/api-server';
 import { headingTitle } from '../../../../lib/page-title';
 import { FreshOnOpen } from '../../../fresh-on-open';
 import { textLink } from '../../../styles';
+import { AdminHeader } from '../../admin-header';
 import { AdminNoteReader } from './admin-note-reader';
 
 type Params = Promise<{ id: string }>;
@@ -35,16 +36,16 @@ async function Reader({ params }: { params: Params }) {
   const t = await getTranslations('AdminNote');
   return (
     <>
-      <h1>{t('title')}</h1>
-      <p>
-        {t.rich('guide', {
+      <AdminHeader
+        title={t('title')}
+        guide={t.rich('guide', {
           a: (label) => (
             <Link href="/admin/audit-logs" className={textLink}>
               {label}
             </Link>
           ),
         })}
-      </p>
+      />
       <ClientMessages names={['AdminNoteReader', 'BodyWords', 'BodyCards']}>
         {/* 開き直しても、前に読んだ本文は出さず、もう一度確かめさせる */}
         <FreshOnOpen>

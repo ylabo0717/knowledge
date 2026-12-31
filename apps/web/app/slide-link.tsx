@@ -26,7 +26,7 @@ export function SlideLink({
     <>
       <Button
         size="small"
-        className="ml-auto"
+        className="ml-auto @max-2xl:pr-2.5"
         disabled={failed || number !== (drawn ?? 1)}
         title={t('copyPage')}
         onClick={copy}

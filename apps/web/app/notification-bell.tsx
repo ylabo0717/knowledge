@@ -146,7 +146,7 @@ export function NotificationBell() {
               onClick={() => setOpen(false)}
               className={`${linkButton('default', 'small')} justify-self-center`}
             >
-              {t('viewAll')}
+              <span>{t('viewAll')}</span>
               <ArrowRightIcon />
             </Link>
           </div>
