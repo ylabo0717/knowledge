@@ -33,6 +33,10 @@ type Operation = 'restore' | 'purge';
 // 同じノートが再びゴミ箱に入ったら、開いていた確認画面も済んだ操作も引き継がない。
 const entryKey = (note: TrashedNote) => `${note.id}:${note.trashGeneration}`;
 
+/** 一覧で見える題と書き出し */
+const looksOf = (note: TrashedNote, words: ReturnType<typeof useNoteWords>) =>
+  JSON.stringify([draftHeading(note, words).text, note.opening]);
+
 // 非公開でも確定済みの版は管理者が読める。確認を省くのは自分だけの下書きに限る。
 const needsRestoreConfirmation = (note: TrashedNote) =>
   note.publishedRevision !== null || note.coEditors.some((person) => !person.disabled);
@@ -49,6 +53,12 @@ export function TrashList({ notes }: { notes: TrashedNote[] }) {
   const words = useNoteWords();
   const [done, setDone] = useState<{ note: TrashedNote; operation: Operation }[]>([]);
   const remaining = notes.filter((note) => !done.some((d) => entryKey(d.note) === entryKey(note)));
+  /** 題と書き出しの組ごとの数。2 つ以上あるノートは、見分けられるよう ID も出す */
+  const alike = new Map<string, number>();
+  for (const note of notes) {
+    const looks = looksOf(note, words);
+    alike.set(looks, (alike.get(looks) ?? 0) + 1);
+  }
   const notices = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
 
@@ -107,6 +117,7 @@ export function TrashList({ notes }: { notes: TrashedNote[] }) {
             <TrashItem
               key={entryKey(note)}
               note={note}
+              showId={(alike.get(looksOf(note, words)) ?? 0) > 1}
               onRestore={() => {
                 restoring.current = entryKey(note);
               }}
@@ -121,10 +132,13 @@ export function TrashList({ notes }: { notes: TrashedNote[] }) {
 
 function TrashItem({
   note,
+  showId,
   onRestore,
   onDone,
 }: {
   note: TrashedNote;
+  /** 題と書き出しが同じノートがほかにもあるとき */
+  showId: boolean;
   /** 「戻す」を押したとき */
   onRestore: () => void;
   /** 操作が済んだとき */
@@ -221,7 +235,7 @@ function TrashItem({
         </span>
         <div id={`identity-${note.id}`}>
           {note.opening && <p className="m-0 wrap-anywhere">{note.opening}</p>}
-          <span className={`${noteMeta} wrap-anywhere`}>#{note.id}</span>
+          {showId && <span className={`${noteMeta} wrap-anywhere`}>#{note.id}</span>}
         </div>
         <div className={noteMeta}>
           {untitled && title !== words.t('untitled') && (
@@ -256,8 +270,9 @@ function TrashItem({
               <AlertDialogTitle>
                 <span className="wrap-anywhere">{t('restoreTitle', { title })}</span>
               </AlertDialogTitle>
-              <p className="m-0 wrap-anywhere">
-                {note.opening} #{note.id}
+              <p className="m-0 wrap-anywhere empty:hidden">
+                {note.opening}
+                {showId && ` #${note.id}`}
               </p>
               <AlertDialogDescription>
                 <span className="wrap-anywhere">
@@ -295,7 +310,7 @@ function TrashItem({
             {action}
           </Button>
         )}
-        <PurgeButton title={title} note={note} disabled={pending} purge={purge} />
+        <PurgeButton title={title} note={note} showId={showId} disabled={pending} purge={purge} />
       </div>
     </li>
   );
@@ -304,11 +319,13 @@ function TrashItem({
 /** 行の「完全に削除」。元に戻せないので、ダイアログで確かめてから消し、AI エージェントには確かめるダイアログごと出さない */
 function PurgeButton({
   note,
+  showId,
   title,
   disabled,
   purge,
 }: {
   note: TrashedNote;
+  showId: boolean;
   title: string;
   disabled: boolean;
   purge: () => Promise<void>;
@@ -331,8 +348,9 @@ function PurgeButton({
         <AlertDialogTitle>
           <span className="wrap-anywhere">{t('confirmTitle', { title })}</span>
         </AlertDialogTitle>
-        <p className="m-0 wrap-anywhere">
-          {note.opening} #{note.id}
+        <p className="m-0 wrap-anywhere empty:hidden">
+          {note.opening}
+          {showId && ` #${note.id}`}
         </p>
         <AlertDialogDescription>{t('confirmGuide')}</AlertDialogDescription>
         <div className={actions}>

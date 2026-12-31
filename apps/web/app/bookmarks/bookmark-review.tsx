@@ -26,6 +26,7 @@ export function BookmarkReview({
   const [message, setMessage] = useState('');
   const base = reviewedRevision ?? savedRevision;
   const changed = base !== null && currentRevision > base;
+  const needsReview = changed || base === null;
   const toggle = useSyncExternalStore(
     bookmarkStates.subscribe,
     () => bookmarkStates.get(id),
@@ -48,17 +49,21 @@ export function BookmarkReview({
   }
 
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-meta">
+    <div className="mt-2 flex flex-wrap empty:hidden items-center gap-x-3 gap-y-1 text-meta">
       {resumeBook && (
         <Link className={`${textLink} wrap-anywhere`} href={bookNotePath(resumeBook.id, id)}>
           {t('resume', { title: resumeBook.title })}
         </Link>
       )}
-      <span className="text-muted">
-        {savedRevision === null ? t('unknown') : t('savedVersion', { revision: savedRevision })}
-      </span>
-      {reviewedRevision !== null && (
-        <span className="text-muted">{t('reviewed', { revision: reviewedRevision })}</span>
+      {/* 前に読んだバージョンは、いまのものと比べるときにだけ要る */}
+      {needsReview && (
+        <span className="text-muted">
+          {reviewedRevision !== null
+            ? t('reviewed', { revision: reviewedRevision })
+            : savedRevision === null
+              ? t('unknown')
+              : t('savedVersion', { revision: savedRevision })}
+        </span>
       )}
       {changed && <span className={newBadge}>{t('changed', { revision: currentRevision })}</span>}
       {compareFrom !== null && (
@@ -69,7 +74,7 @@ export function BookmarkReview({
           {t('diff', { from: compareFrom, to: currentRevision })}
         </Link>
       )}
-      {(changed || base === null) && (
+      {needsReview && (
         <Button size="small" disabled={toggle?.sending} onClick={review}>
           {t('review', { revision: currentRevision })}
         </Button>
