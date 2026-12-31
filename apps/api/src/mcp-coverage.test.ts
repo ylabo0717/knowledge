@@ -15,25 +15,30 @@ import { documented } from './openapi.js';
  * ログインのセッションだけの操作は #232、管理者だけの操作は #233 でまとめて扱うので、並べない
  */
 type Coverage =
+  /** 1 つの操作を、使い方ごとにいくつかのツールに分けたもの */
+  | ToolCoverage[]
   /** 作るまでの間だけ。担当の issue */
   | { todo: `#${number}` }
   /** MCP に載せない。理由 */
   | { excluded: string }
-  | {
-      tool: string;
-      /** ツールの引数の例。ツールのどの引数も、どれかの例で送る。操作に届くことを確かめる */
-      calls: Record<string, unknown>[];
-      /** 名前を変えて送る操作の入力。操作での名前 → ツールの引数の名前 */
-      renamed?: Record<string, string>;
-      /** ツールで送れない入力と、返さない出力。担当の issue か理由 */
-      lacks?: Record<string, string>;
-    };
+  | ToolCoverage;
+
+interface ToolCoverage {
+  tool: string;
+  /** ツールの引数の例。ツールのどの引数も、どれかの例で送る。操作に届くことを確かめる */
+  calls: Record<string, unknown>[];
+  /** 名前を変えて送る操作の入力。操作での名前 → ツールの引数の名前 */
+  renamed?: Record<string, string>;
+  /** ツールで送れない入力と、返さない出力。担当の issue か理由 */
+  lacks?: Record<string, string>;
+}
 
 const id = '01936f0e-0000-7000-8000-000000000001';
 const page = { cursor: 'cursor-1', limit: 7 };
 const range = { from: '2026-11-02', to: '2026-11-30' };
 const SAME_AS_TOOL =
   'create_attachment_upload_url で受け取った URL へ、AI が手元のファイルを直に送る。中身を MCP で送ると、AI の文脈をファイルで埋める';
+const QUOTE_HTML = '画面が、引用した文を版の本文で探すのに使う';
 
 const coverage: Record<string, Coverage> = {
   health: { excluded: '監視が使う。MCP につながれば、動いていると分かる' },
@@ -134,10 +139,22 @@ const coverage: Record<string, Coverage> = {
   'notes.trash': { todo: '#229' },
   'notes.restore': { todo: '#229' },
   'notes.listTrash': { todo: '#229' },
-  'revisions.list': { todo: '#226' },
-  'revisions.get': { todo: '#226' },
+  'revisions.list': { tool: 'list_revisions', calls: [{ id }] },
+  'revisions.get': [
+    {
+      tool: 'get_revision',
+      calls: [{ id, number: 7 }],
+      lacks: { diff: 'get_revision_diff で読む', render: QUOTE_HTML, html: QUOTE_HTML },
+    },
+    {
+      tool: 'get_revision_diff',
+      calls: [{ id, from: 4, to: 7 }],
+      renamed: { number: 'to', diff: 'from' },
+      lacks: { markdown: 'get_revision で読む', render: QUOTE_HTML, html: QUOTE_HTML },
+    },
+  ],
   'revisions.restore': { todo: '#229' },
-  'comments.list': { todo: '#226' },
+  'comments.list': { tool: 'list_comments', calls: [{ id, ...page }] },
   'comments.create': { todo: '#230' },
   'comments.update': { todo: '#230' },
   'comments.delete': { todo: '#230' },
@@ -282,7 +299,10 @@ traverseContractProcedures({ path: [], router: documented }, ({ contract: proced
 });
 
 const tools = Object.entries(coverage).flatMap(([operation, entry]) =>
-  'tool' in entry ? [{ operation, ...entry }] : [],
+  (Array.isArray(entry) ? entry : 'tool' in entry ? [entry] : []).map((tool) => ({
+    operation,
+    ...tool,
+  })),
 );
 
 /** 手続きを呼ばれた操作と入力の記録に替えた router で MCP の入口を作る。手続きは必ず CALLED のエラーで終わる */
@@ -394,8 +414,10 @@ describe('API と MCP の対応表', () => {
       const returned = fieldsOf(listed?.outputSchema as FieldSchema);
       expect(
         [
-          ...input.filter((field) => !sent.includes(renamed[field] ?? field)),
-          ...output.filter((field) => !returned.includes(field)),
+          ...new Set([
+            ...input.filter((field) => !sent.includes(renamed[field] ?? field)),
+            ...output.filter((field) => !returned.includes(field)),
+          ]),
         ].toSorted(),
       ).toEqual(Object.keys(lacks).toSorted());
     },
