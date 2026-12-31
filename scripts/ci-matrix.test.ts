@@ -255,9 +255,9 @@ describe('CI が 5 分を超えたときの警告', () => {
   });
 });
 
-describe('再実行で通ったテストの記録', () => {
+describe('一度落ちたテストの記録', () => {
   const step = workflowCI.jobs.check.steps.find(
-    ({ name }: { name?: string }) => name === '再実行で通ったテストが記録されているかの確認',
+    ({ name }: { name?: string }) => name === '一度落ちたテストが記録されているかの確認',
   );
   const url = (id: number) => `https://github.com/o/r/actions/runs/7/job/${id}`;
   const job = (
@@ -273,24 +273,26 @@ describe('再実行で通ったテストの記録', () => {
       { name: failed, conclusion: 'failure' },
     ],
   });
-  const written = (body: string | null, { login = 'o', at = 'issues/1', pr = false } = {}) => ({
+  const written = (body: string | null, { login = 'o', at = 'issues/1' } = {}) => ({
     body,
     user: { login },
     html_url: `https://github.com/o/r/${at}`,
-    ...(pr && { pull_request: {} }),
   });
-  /** 最後の回より前の、回ごとのジョブと、issue・コメントを渡して走らせる。GitHub の応答だけを置き換える */
-  function verdict(
-    attempts: object[][],
-    { issues = [], comments = [], broken = '' }: Record<string, object[] | string> = {},
-  ) {
+  type GitHub = { issues?: object[]; comments?: object[]; broken?: string };
+  /** 同じコミットの実行ごとの、すべての回のジョブと、issue・コメントを渡して走らせる。GitHub の応答だけを置き換える */
+  function record(runs: object[][], { issues = [], comments = [], broken = '' }: GitHub = {}) {
     const answers: Record<string, unknown> = {
-      'actions/runs/7': { created_at: '2026-01-01T00:00:00Z' },
+      'actions/workflows/ci.yml/runs?head_sha=abc&per_page=100': {
+        // 新しい実行から並ぶ
+        workflow_runs: runs
+          .map((_, id) => ({ id, created_at: `2026-01-0${id + 1}T00:00:00Z` }))
+          .reverse(),
+      },
       'issues?state=all&since=2026-01-01T00:00:00Z&per_page=100': issues,
       'issues/comments?since=2026-01-01T00:00:00Z&per_page=100': comments,
     };
-    attempts.forEach((jobs, index) => {
-      answers[`actions/runs/7/attempts/${index + 1}/jobs?per_page=100`] = { jobs };
+    runs.forEach((jobs, id) => {
+      answers[`actions/runs/${id}/jobs?filter=all&per_page=100`] = { jobs };
     });
     const gh = `gh() {
       local path="\${@: -1}"
@@ -301,65 +303,73 @@ describe('再実行で通ったテストの記録', () => {
       encoding: 'utf8',
       env: {
         PATH: process.env.PATH,
-        LANG: 'C.UTF-8',
         REPO: 'o/r',
         OWNER: 'o',
-        RUN_ID: '7',
-        ATTEMPT: String(attempts.length + 1),
+        HEAD_SHA: 'abc',
         TEST_STEPS: step.env.TEST_STEPS,
         ANSWERS: JSON.stringify(answers),
-        BROKEN: String(broken),
+        BROKEN: broken,
       },
     });
     return { status, stdout };
   }
+  const passed = { ...job(20), steps: [{ name: 'E2E テスト', conclusion: 'success' }] };
 
-  it('同じコミットの再実行で通っただけでは、マージの条件を満たさない', () => {
-    expect(step.if).toBe('github.run_attempt != 1');
+  it('一度も落ちていなければ通す', () => {
+    expect(record([[passed]])).toEqual({ status: 0, stdout: '' });
+  });
+
+  it('同じコミットの再実行や、ready にし直した新しい実行で通っただけでは、マージの条件を満たさない', () => {
+    expect(step.if).toBeUndefined();
     expect(step['continue-on-error']).toBeUndefined();
-    const { status, stdout } = verdict([[job(12)]]);
-    expect(status).toBe(1);
-    expect(stdout).toContain('E2E（flows 1/3） は同じコミットで一度落ちた');
-    expect(stdout).toContain(url(12));
+    for (const runs of [[[job(12), passed]], [[job(12)], [passed]]]) {
+      const { status, stdout } = record(runs);
+      expect(status).toBe(1);
+      expect(stdout).toContain('E2E（flows 1/3） は同じコミットで一度落ちた');
+      expect(stdout).toContain(url(12));
+    }
   });
 
   it('落ちたジョブの URL を、オーナーが issue の本文かコメントに書けば通す', () => {
     for (const body of [url(12), `落ちた実行は${url(12)}。`, `[ログ](${url(12)}#step:9:1)\n続き`]) {
-      expect(verdict([[job(12)]], { issues: [written(body)] }).status, body).toBe(0);
-      expect(verdict([[job(12)]], { comments: [written(body)] }).status, body).toBe(0);
+      expect(record([[job(12)]], { issues: [written(body)] }).status, body).toBe(0);
+      expect(record([[job(12)]], { comments: [written(body)] }).status, body).toBe(0);
     }
   });
 
   it('ほかの人の書き込み、プルリクエスト、別のジョブの URL は、記録と見なさない', () => {
-    const notRecords = [
+    const notRecords: GitHub[] = [
       { issues: [written(url(12), { login: 'x' })] },
       { comments: [written(url(12), { login: 'x' })] },
-      { issues: [written(url(12), { at: 'pull/2', pr: true })] },
+      { issues: [written(url(12), { at: 'pull/2' })] },
       { comments: [written(url(12), { at: 'pull/2#issuecomment-1' })] },
       { issues: [written(url(123)), written(null)] },
     ];
     for (const input of notRecords)
-      expect(verdict([[job(12)]], input).status, JSON.stringify(input)).toBe(1);
+      expect(record([[job(12)]], input).status, JSON.stringify(input)).toBe(1);
   });
 
   it('落ちたものが複数あれば、すべての記録を求める', () => {
-    const other = job(13, 'テスト', { name: 'テスト（API）' });
     const issues = [written(url(12))];
-    expect(verdict([[job(12), other]], { issues }).stdout).not.toContain(url(12));
-    expect(verdict([[job(12), other]], { issues }).stdout).toContain(url(13));
-    expect(verdict([[job(12)], [job(14, 'E2E テスト', { at: '2' })]], { issues }).status).toBe(1);
+    const { status, stdout } = record([[job(12), job(13, 'テスト', { name: 'テスト（API）' })]], {
+      issues,
+    });
+    expect(status).toBe(1);
+    expect(stdout).toContain(url(13));
+    expect(stdout).not.toContain(url(12));
+    expect(record([[job(12), job(14, 'E2E テスト', { at: '2' })]], { issues }).status).toBe(1);
     // 再実行しなかったジョブは、次の回にも載る
-    expect(verdict([[job(12)], [job(15)]], { issues }).status).toBe(0);
+    expect(record([[job(12), job(15)]], { issues }).status).toBe(0);
   });
 
   it('準備や、外の状態で変わる検査が落ちただけなら、記録を求めない', () => {
     for (const name of ['Run ./.github/actions/setup', '自動レビューが収束しているかの確認'])
-      expect(verdict([[job(12, name)]]).status, name).toBe(0);
+      expect(record([[job(12, name)]]).status, name).toBe(0);
   });
 
   it('GitHub から読めなければ通さない', () => {
-    for (const broken of ['attempts/1', 'issues?', 'comments?'])
-      expect(verdict([[job(12)]], { issues: [written(url(12))], broken }).status, broken).not.toBe(
+    for (const broken of ['workflows/ci.yml', 'jobs?', 'issues?', 'comments?'])
+      expect(record([[job(12)]], { issues: [written(url(12))], broken }).status, broken).not.toBe(
         0,
       );
   });
