@@ -7,7 +7,8 @@ import { WithMessages } from '../../../i18n/testing';
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
 const notes = vi.hoisted(() => ({ get: vi.fn(), changeStatus: vi.fn() }));
 const users = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock('../../../lib/api', () => ({ browserApi: { notes, users } }));
+const me = vi.hoisted(() => ({ pickNotes: vi.fn() }));
+vi.mock('../../../lib/api', () => ({ browserApi: { notes, users, me } }));
 
 import { takeWrites } from '../../../lib/own-writes';
 import { PublishedActions } from './published-actions';
@@ -72,6 +73,24 @@ it('この画面で付けた「情報が古い」を公開と一緒にやめた�
   notes.get.mockResolvedValue({ status: 'normal', author: { handle: 'sato' } });
   await show(2);
   expect(marks()).toContainEqual(['情報が古い', false]);
+});
+
+it('「まず読んでほしい」を外したら、読み直しを待たずに出し、離れて出る画面も合わせる', async () => {
+  await show(1);
+  takeWrites();
+  me.pickNotes.mockReset().mockResolvedValue({ pickedNotes: [] });
+  // 読み直しの応答は、まだ届かない
+  notes.get.mockReturnValue(new Promise(() => {}));
+  const pick = [...document.querySelectorAll('button')].find(
+    (b) => b.textContent === 'まず読んでほしい',
+  );
+  await act(async () => pick?.click());
+  expect(me.pickNotes).toHaveBeenCalledWith({ noteIds: [] });
+  expect(marks()).toEqual([
+    ['まず読んでほしい', false],
+    ['情報が古い', true],
+  ]);
+  expect(takeWrites()).toBe(true);
 });
 
 it('読めなければ、違う状態を見せないよう出さない', async () => {
