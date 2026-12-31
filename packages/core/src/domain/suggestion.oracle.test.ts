@@ -3,6 +3,7 @@ import {
   locate,
   type ParsedBody,
   replacesTextOnly,
+  SUGGESTION_PARAGRAPH_MAX_LENGTH,
   sameSuggestion,
   type TextBlock,
   type TextSuggestion,
@@ -180,6 +181,41 @@ oracleProperty({
       history: { enumerated: '3〜4 の い' },
       law: '節の中だけ',
       corrupt: () => [{ checkpoint: '位置', value: 15 }],
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'suggestion-paragraph-length',
+  owns: ['src/domain/suggestion.ts#targetOf'],
+  law: {
+    statement: '直せるのは 10,000 文字までの段落で、ほかの段落の長さは問わない。',
+    authority: '1 つのノートの案をまとめて読む一覧が、メモリーを使い切らないため',
+    limits: '上限の前後の長さだけ。',
+  },
+  histories: [-1, 0, 1].flatMap((over) =>
+    ['直す段落', 'ほかの段落'].map((which) => ({
+      length: SUGGESTION_PARAGRAPH_MAX_LENGTH + over,
+      which,
+    })),
+  ),
+  label: ({ length, which }) => `${which}が ${length} 文字`,
+  model: ({ length, which }) =>
+    which === 'ほかの段落' ? length + 2 : length > 10_000 ? 'paragraph_too_long' : 0,
+  driver: ({ length, which }, observe) => {
+    const body =
+      which === '直す段落' ? `い${'あ'.repeat(length - 1)}` : `${'あ'.repeat(length)}\n\nい`;
+    const place = targetOf(parsed(body), { start: 0, end: body.length }, 'い');
+    observe('位置', typeof place === 'string' ? place : place.at);
+  },
+  check: (_, trace, expected) =>
+    differs('位置', '長すぎる段落は断る', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '長すぎる段落を預かる',
+      history: { enumerated: '直す段落が 10001 文字' },
+      law: '長すぎる段落は断る',
+      corrupt: () => [{ checkpoint: '位置', value: 0 }],
     },
   ],
 });

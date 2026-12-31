@@ -85,12 +85,16 @@ export const OPEN_SUGGESTIONS_MAX = 100;
 /** 一覧で返す、閉じた修正案の数 */
 export const CLOSED_SUGGESTIONS_LISTED = 100;
 
+/** 案で直せる段落の長さ。案は段落の全文を持ち、一覧はノートの案をまとめて読むので、長い段落でメモリーを使い切らないようにする */
+export const SUGGESTION_PARAGRAPH_MAX_LENGTH = 10_000;
+
 /** 案を預からない、直す文の理由 */
 export type PlaceRefusal =
   | 'text_not_found'
   | 'text_not_unique'
   /** 文はあるが、段落の文字のまま画面に出る所ではない（見出し・表・コード・リンク・装飾の中など） */
-  | 'original_not_plain';
+  | 'original_not_plain'
+  | 'paragraph_too_long';
 
 /** いまの下書きで、案の指す所を見分けられない理由 */
 export type LocateRefusal =
@@ -148,6 +152,7 @@ export function targetOf(
     const written = body.slice(section.start, section.end).includes(original);
     return written ? 'original_not_plain' : 'text_not_found';
   }
+  if (target.paragraph.length > SUGGESTION_PARAGRAPH_MAX_LENGTH) return 'paragraph_too_long';
   const at = locate(parsed, { target, original });
   if (typeof at === 'number') return { target, at };
   return at === 'original_not_plain' ? at : 'text_not_unique';
