@@ -67,6 +67,13 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
       const first = await repository.updateProfile(user.id, save);
       expect(first).toMatchObject({ displayName: '山田', introduction: intro });
       expect(await repository.updateProfile(user.id, save)).toEqual(first);
+      for (const stale of [
+        { ...save, displayName: '別の名前' },
+        { ...save, introduction: { ...save.introduction, bio: '追記' } },
+      ]) {
+        expect(await repository.updateProfile(user.id, stale)).toBeNull();
+        expect(await repository.findById(user.id)).toEqual(first);
+      }
       for (const baseIntroduction of [
         { ...intro, affiliation: '' },
         { ...intro, interests: ['洋食', '和食'] },
