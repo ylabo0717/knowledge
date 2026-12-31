@@ -23,7 +23,7 @@ On a phone, check the username above the buttons. If two people have the same na
 1. Enter a name or email address and select **Search**.
 2. Select **Make admin** to give the user access to the admin pages. They'll also be able to read other people's private notes.
 3. Select **Disable** when someone no longer needs their account. This immediately prevents them from logging in. They also can't create a new account with an address that differs only after a plus sign, such as `taro+work@example.com`. If they already have another account, disable that one too.
-4. If someone loses a device or an API token may have leaked, select **Revoke access**. This logs the user out on every device and invalidates all their existing API tokens.
+4. If someone loses a device or an API token may have leaked, select **Revoke access**. This logs the user out on every device and invalidates all their existing API tokens. It also unlinks any SSO account they linked later. Linking it again requires a verification code sent by email.
 
 Disabling an account leaves the user's published notes and comments in place. Select **Transfer notes** to transfer their notes to someone else. Select **Enable** to let the user log in again.
 
@@ -35,7 +35,7 @@ Disabling an account leaves the user's published notes and comments in place. Se
 
 Selecting a book does not transfer ownership of its chapters. Select the individual notes as well to transfer them. Private books stay with the original owner. Chapter order and access to each note stay the same. If the new owner cannot read the full table of contents, nothing is transferred. Choose someone who can read the full table of contents. If it needs editing and the original owner is allowed to log in again, enable their account, ask them to edit it, then disable the account before retrying.
 
-After you select **Revoke access**, the user can log back in immediately if their account is enabled. If you use SSO, also sign the user out at the identity provider to prevent anyone from logging in again on a lost device.
+After you select **Revoke access**, the user can log back in immediately if their account is enabled. However, if your site has no email settings, anyone who isn't an admin can't log in with an SSO account that was unlinked. They can link it again after you set up email. If you use SSO, also sign the user out at the identity provider to prevent anyone from logging in again on a lost device.
 
 Disabling an account alone leaves its API tokens intact. Any unexpired tokens will work again when you enable the account. To prevent this, select **Revoke access** before you enable it.
 

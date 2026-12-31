@@ -92,8 +92,11 @@ export function describeLoginCodeRepository(
       expect(await repository.consumeLink('no-such-token', t0)).toBeNull();
       expect(await repository.consumeLink(challenge, t0)).toBeNull();
       expect(await repository.consumeLink(token, end)).toBeNull();
+      expect(await repository.findLink(token, end)).toBeNull();
+      expect(await repository.findLink(token, t0)).toBe(e);
       const results = await Promise.all([1, 2, 3].map(() => repository.consumeLink(token, t0)));
       expect(results.filter((r) => r !== null)).toEqual([e]);
+      expect(await repository.findLink(token, t0)).toBeNull();
       expect(await repository.consume(challenge, code, t0)).toBe(e);
     });
 

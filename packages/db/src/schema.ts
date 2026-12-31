@@ -143,6 +143,8 @@ export const users = pgTable('users', {
   /** 人のページの「まず読んでほしいノート」に選んだノートの ID（選んだ順）。ノートはほかのモジュールのものなので外部キーにせず、読むときに確かめる */
   pickedNoteIds: uuid('picked_note_ids').array().notNull().default([]),
   disabledAt: timestamp('disabled_at', { withTimezone: true }),
+  /** 管理者がアクセスを一括で失効させた回数。途中のログインが、失効のあとに終わらないようにする */
+  accessGeneration: integer('access_generation').notNull().default(0),
   createdAt: createdAt(),
 });
 

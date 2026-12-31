@@ -2592,7 +2592,7 @@
     "change": "Revoke access",
     "label": "Revoke access: {displayName} (@{handle})",
     "title": "Revoke all logins and tokens for {displayName} (@{handle})?",
-    "description": "They'll be logged out on every device, and all API tokens they've created will stop working. This can't be undone. Unless the account is disabled, they can log in again and create new API tokens. They won't be notified. This change is recorded in the audit log.",
+    "description": "They'll be logged out on every device, and all API tokens they've created will stop working. Any SSO account they linked later will be unlinked. This can't be undone. Unless the account is disabled, they can log in again and create new API tokens. They won't be notified. This change is recorded in the audit log.",
     "confirm": "Revoke all of {displayName} (@{handle})'s logins and API tokens",
     "cancel": "Cancel",
     "failed": "Couldn't revoke access. Try again.",

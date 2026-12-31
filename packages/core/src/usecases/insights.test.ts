@@ -123,6 +123,7 @@ describe('getMyInsights', () => {
       transferPreview: unused,
       transferNotes: unused,
       listTrash: unused,
+      draftBodyStarts: unused,
       listDrafts: unused,
       setAcceptsComments: unused,
       countOwn: unused,

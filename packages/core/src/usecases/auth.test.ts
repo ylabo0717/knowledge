@@ -95,6 +95,10 @@ function memoryLoginCodes() {
       links.set(`link-${email}`, { email, expiresAt });
       return `link-${email}`;
     },
+    findLink: async (token, at) => {
+      const link = links.get(token);
+      return link !== undefined && at < link.expiresAt ? link.email : null;
+    },
     consumeLink: async (token, at) => {
       const link = links.get(token);
       if (link === undefined || at >= link.expiresAt) return null;
@@ -158,8 +162,8 @@ function setup(
     auditLogs: { add: async (entry: AuditEntry) => void audits.push(entry) },
     users: {
       signIn: async (email: string, at: Date, options?: SignInOptions) => {
-        const { sso, linkConfirmed } = options ?? {};
-        if (exists && sso && sso.subject !== linked?.subject && !linkConfirmed) {
+        const { sso, linkConfirmedAt } = options ?? {};
+        if (exists && sso && sso.subject !== linked?.subject && linkConfirmedAt === undefined) {
           throw new SsoLinkUnconfirmedError();
         }
         signedIn.push({ email, at });
@@ -176,6 +180,7 @@ function setup(
         if (options?.sso) linked = options.sso;
         return user;
       },
+      accessGeneration: async () => 0,
       findBySsoIdentity: async ({ issuer, subject }: SsoIdentity) =>
         linked?.issuer === issuer && linked.subject === subject ? user : null,
       findByEmail: async (email: string) => (exists && email === user.email ? user : null),
@@ -210,7 +215,7 @@ function setup(
     },
     loginCodes: loginCodes.repository,
     sessions: {
-      create: async (s: Parameters<SessionRepository['create']>[0]) => {
+      create: async (s: Parameters<SessionRepository['create']>[0]): Promise<string | null> => {
         created.push(s);
         const secret = `secret-${created.length}`;
         sessions.set(secret, {
@@ -437,7 +442,9 @@ describe('login', () => {
       user: expect.objectContaining({ id: 'u-1', handle: 'alice' }),
     });
     expect(signedIn).toEqual([{ email: 'alice@example.com', at: now }]);
-    expect(created).toEqual([{ userId: 'u-1', createdAt: now, expiresAt, confirmedAt: now }]);
+    expect(created).toEqual([
+      { userId: 'u-1', createdAt: now, expiresAt, confirmedAt: now, accessGeneration: 0 },
+    ]);
   });
 
   it('コードは 1 回しか使えない', async () => {
@@ -783,6 +790,15 @@ describe('loginWithSso', () => {
   const withTrust = (deps: ReturnType<typeof setup>['deps'], trustSsoEmail = false) => ({
     ...deps,
     trustSsoEmail,
+  });
+
+  it('途中で管理者が失効させていたら、アカウントが無効とは伝えず、ログインし直しを求める', async () => {
+    const { deps } = setup();
+    // 失効の回数が、ログインの前に読んだものから進んでいると、セッションは作られない
+    const revoked = { ...deps, sessions: { ...deps.sessions, create: async () => null } };
+    expect(await loginWithSso(withTrust(revoked), account)).toEqual({
+      kind: 'unconfirmed',
+    });
   });
 
   it('初めてなら、確かめてあるアドレスを小文字にした人で 7 日のセッションを作る', async () => {
