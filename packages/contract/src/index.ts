@@ -202,6 +202,8 @@ export const relationKind = z.enum(['exception_to', 'supplements', 'depends_on',
  * kind・condition・sourceEvidence は関係を付けた側から見たもの、targetEvidence は付けられた側の根拠で、どちらの文もいまの公開中の版にある
  */
 export const typedRelation = z.object({
+  /** 関係の ID。direction が incoming なら、求めたノートの持ち主が PUT /notes/{id}/relations/{relationId}/hidden で外せる */
+  id: z.string(),
   kind: relationKind,
   direction: z.enum(['outgoing', 'incoming']),
   condition: z.string().nullable(),
@@ -1257,6 +1259,12 @@ export const bookmarkState = z.object({ bookmarked: z.boolean() });
 
 /** 自分のノートを一覧（GET /me/notes）の先頭に留めているか */
 export const pinState = z.object({ pinned: z.boolean() });
+
+/** id のノートに付けられた関係 */
+const relationRef = z.object({ id: z.string(), relationId: z.string() });
+
+/** ほかのノートが付けた関係を、自分のノートから外しているか */
+export const relationHiddenState = z.object({ hidden: z.boolean() });
 
 /** 「この情報は古い」の印を変えたあとの状態 */
 export const statusState = note.pick({ status: true, successor: true });
@@ -4406,6 +4414,40 @@ export const contract = {
       })
       .input(z.object({ id: z.string() }))
       .output(pinState),
+
+    hideRelation: writer
+      .route({
+        method: 'PUT',
+        path: '/notes/{id}/relations/{relationId}/hidden',
+        summary: 'ほかのノートが付けた関係を自分のノートから外す',
+        description:
+          'ほかの人が自分のノートに付けた関係（GET /notes/{id}/connections の typedRelations で direction が incoming のもの）を、自分のノートのつながりから外す。だれが見ても出なくなる。もう外していれば何もしない。関係を付けたノートの側には残り、付けた人が同じ内容で付け直すと、別の関係としてまた出る。updatedAt とバージョン番号は変わらない。外せるのは持ち主だけで、自分のノートでないとき（管理者でも）、ゴミ箱のノート、付いていない関係、付けたノートを読めないときは 404',
+        tags: ['notes'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        NOT_FOUND: errors.NOT_FOUND,
+      })
+      .input(relationRef)
+      .output(relationHiddenState),
+
+    showRelation: writer
+      .route({
+        method: 'DELETE',
+        path: '/notes/{id}/relations/{relationId}/hidden',
+        summary: '自分のノートから外した関係を元に戻す',
+        description:
+          '自分のノートから外した関係を、また出す。外していなければ何もしない。自分のノートでないとき（管理者でも）とゴミ箱のノートは 404',
+        tags: ['notes'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        NOT_FOUND: errors.NOT_FOUND,
+      })
+      .input(relationRef)
+      .output(relationHiddenState),
 
     changeStatus: writer
       .route({

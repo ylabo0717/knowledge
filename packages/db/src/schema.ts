@@ -314,6 +314,11 @@ export const notes = pgTable(
     body: text('body').notNull().default(''),
     /** 下書きの、ほかのノートとの種類のある関係（付けた順）。公開すると公開する版に写り、note_relations に相手が入る */
     relations: noteRelationList('relations'),
+    /**
+     * ほかのノートがこのノートに付けた関係のうち、持ち主がこのノートから外したもの（関係の ID）。
+     * 付けたノートの版は変えられないので、外したことはこちらに持つ。もうない関係の ID が残っても、どこにも出ない
+     */
+    hiddenRelationIds: text('hidden_relation_ids').array().notNull().default([]),
     visibility: visibilityEnum('visibility').notNull().default('public'),
     status: noteStatusEnum('status').notNull().default('normal'),
     /**

@@ -1267,6 +1267,22 @@ export class PostgresNoteRepository implements NoteRepository {
     return updated.length > 0;
   }
 
+  async setRelationHidden(
+    id: string,
+    ownerId: string,
+    relationId: string,
+    hidden: boolean,
+  ): Promise<boolean> {
+    if (!isUuid(id)) return false;
+    const others = sql`array_remove(${notes.hiddenRelationIds}, ${relationId})`;
+    const updated = await this.db
+      .update(notes)
+      .set({ hiddenRelationIds: hidden ? sql`array_append(${others}, ${relationId})` : others })
+      .where(and(eq(notes.id, id), eq(notes.ownerId, ownerId), isNull(notes.deletedAt)))
+      .returning({ id: notes.id });
+    return updated.length > 0;
+  }
+
   async setStatus(
     id: string,
     ownerId: string,
@@ -1686,14 +1702,16 @@ export class PostgresNoteRepository implements NoteRepository {
         .innerJoin(notes, on)
         .innerJoin(users, eq(users.id, notes.ownerId))
         .innerJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId));
-    const [targets, sources] = await Promise.all([
+    const [targets, sources, [asked]] = await Promise.all([
       others(eq(notes.id, noteRelations.targetNoteId)).where(
         and(eq(noteRelations.sourceNoteId, noteId), listedFor(readableBy)),
       ),
       others(eq(notes.id, noteRelations.sourceNoteId))
         .where(and(eq(noteRelations.targetNoteId, noteId), listedFor(readableBy)))
         .orderBy(desc(listedAt), desc(notes.id)),
+      this.db.select({ hidden: notes.hiddenRelationIds }).from(notes).where(eq(notes.id, noteId)),
     ]);
+    const hidden = new Set(asked?.hidden);
     const byId = new Map(targets.map((row) => [row.id, row]));
     const published = ({
       relations: _,
@@ -1707,12 +1725,19 @@ export class PostgresNoteRepository implements NoteRepository {
       // 相手ごとの行は、どれも起点の同じ版の関係をすべて持つ
       ...(targets[0]?.relations ?? []).flatMap((relation) => {
         const row = byId.get(relation.target.noteId);
-        return row ? [{ ...published(row), direction: 'outgoing' as const, relation }] : [];
+        return row
+          ? [{ ...published(row), direction: 'outgoing' as const, relation, hidden: false }]
+          : [];
       }),
       ...sources.flatMap((row) =>
         row.relations
           .filter(({ target }) => target.noteId === noteId)
-          .map((relation) => ({ ...published(row), direction: 'incoming' as const, relation })),
+          .map((relation) => ({
+            ...published(row),
+            direction: 'incoming' as const,
+            relation,
+            hidden: hidden.has(relation.id),
+          })),
       ),
     ];
   }

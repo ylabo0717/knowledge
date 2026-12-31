@@ -122,6 +122,7 @@ describe('API', () => {
       listDrafts: untouched,
       countOwn: untouched,
       setPinned: untouched,
+      setRelationHidden: untouched,
       setAcceptsComments: untouched,
       findSuccessorStep: untouched,
       setStatus: untouched,

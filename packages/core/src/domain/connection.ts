@@ -51,6 +51,8 @@ export interface ConnectionRelation extends PublishedNote {
 export interface PublishedRelation extends PublishedNote {
   direction: 'outgoing' | 'incoming';
   relation: NoteRelation;
+  /** 付けられた側（incoming の起点）の持ち主が、自分のノートから外したか。outgoing ではいつも false */
+  hidden: boolean;
 }
 
 /**
@@ -58,6 +60,8 @@ export interface PublishedRelation extends PublishedNote {
  * incoming なら相手が付けたノート。sourceEvidence は付けたノートの、targetEvidence は付けられたノートの根拠で、どちらもいまの公開中の版にある
  */
 export interface TypedRelation extends PublishedNote {
+  /** 関係の ID。付けられた側の持ち主が、自分のノートから外すときに指す */
+  id: string;
   kind: RelationKind;
   direction: 'outgoing' | 'incoming';
   condition: string | null;

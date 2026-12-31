@@ -98,6 +98,29 @@ export async function changeRelations(
   return { ...result, relations: await described(deps, viewer, result.draft, next.sourcePlace) };
 }
 
+/**
+ * ほかのノートがこのノートに付けた関係を、このノートから外す（hidden が true）か戻す（false）
+ * （PUT / DELETE /notes/{id}/relations/{relationId}/hidden）。外せるのは持ち主だけで、何度送っても同じ結果になる。
+ * 関係を付けたノートと、その側での見え方は変えない。付いていない関係か、付けたノートを読めなければ null（読めないノートがあることを伝えない）。
+ * 戻すときは、もう付いていない関係でも成功にする
+ */
+export async function hideRelation(
+  { notes }: Pick<NoteDeps, 'notes'>,
+  viewer: Viewer,
+  id: string,
+  relationId: string,
+  hidden: boolean,
+): Promise<{ hidden: boolean } | null> {
+  if (hidden) {
+    const relations = await notes.listRelations(id, viewer.userId);
+    const received = relations.some(
+      ({ direction, relation }) => direction === 'incoming' && relation.id === relationId,
+    );
+    if (!received) return null;
+  }
+  return (await notes.setRelationHidden(id, viewer.userId, relationId, hidden)) ? { hidden } : null;
+}
+
 /** いまの下書きの本文から根拠を探す関数。変換しきれず見出しが分からなければ null */
 async function draftPlaces(
   deps: Pick<NoteDeps, 'markdown'>,
