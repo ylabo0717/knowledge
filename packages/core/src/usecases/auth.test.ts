@@ -288,10 +288,10 @@ describe('requestLoginCode', () => {
       await requestLoginCode(deps, 'alice@example.com', locale);
       return sent[0]?.subject;
     };
-    expect(await subjectOf({}, 'en')).toBe('Login code');
-    expect(await subjectOf({ locale: 'ja' }, 'en')).toBe('ログインコード');
-    expect(await subjectOf({ locale: 'en' }, 'ja')).toBe('Login code');
-    expect(await subjectOf({ locale: null })).toBe('ログインコード');
+    expect(await subjectOf({}, 'en')).toBe('[Knowledge] Login code');
+    expect(await subjectOf({ locale: 'ja' }, 'en')).toBe('[Knowledge] ログインコード');
+    expect(await subjectOf({ locale: 'en' }, 'ja')).toBe('[Knowledge] Login code');
+    expect(await subjectOf({ locale: null })).toBe('[Knowledge] ログインコード');
   });
 
   it('英語のメールにもコードと有効な時間を書き、無効な人にはコードを書かない', async () => {
@@ -301,7 +301,7 @@ describe('requestLoginCode', () => {
     expect(sent[0]?.text).toContain(`valid for ${LOGIN_CODE_LIFETIME_MS / 60_000} minutes`);
     const disabled = setup({ disabled: true, locale: 'en' });
     await requestLoginCode(disabled.deps, 'alice@example.com');
-    expect(disabled.sent[0]?.subject).toBe('Login code');
+    expect(disabled.sent[0]?.subject).toBe('[Knowledge] Login code');
     expect(disabled.sent[0]?.text).toContain('disabled');
     expect(disabled.sent[0]?.text).not.toContain('100001');
   });
@@ -343,7 +343,7 @@ describe('requestLoginCode', () => {
     expect(await requestLoginCode(deps, 'alice@example.com')).toMatchObject({ kind: 'sent' });
     expect(sent).toHaveLength(1);
     expect(sent[0]?.to).toBe('alice@example.com');
-    expect(sent[0]?.subject).toBe('ログインコード');
+    expect(sent[0]?.subject).toBe('[Knowledge] ログインコード');
     expect(sent[0]?.text).toContain('無効');
     expect(sent[0]?.text).not.toContain('100001');
   });
@@ -566,10 +566,10 @@ describe('初回の承認', () => {
     expect(await login(deps, challenge, code)).toEqual({ kind: 'pending' });
     expect(created).toEqual([]);
     expect(sent.map((m) => m.to)).toEqual(['boss@example.com', 'chief@example.com']);
-    expect(sent[0]?.subject).toBe('ログインの承認待ちの人がいます');
+    expect(sent[0]?.subject).toBe('[Knowledge] ログインの承認待ちの人がいます');
     expect(sent[0]?.text).toContain('alice@example.com');
     // 管理者ごとに、その人が選んだ言語で書く
-    expect(sent[1]?.subject).toBe('Someone is waiting for login approval');
+    expect(sent[1]?.subject).toBe('[Knowledge] Someone is waiting for login approval');
     expect(sent[1]?.text).toContain('alice@example.com');
   });
 

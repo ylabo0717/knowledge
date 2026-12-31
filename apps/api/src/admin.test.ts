@@ -397,7 +397,7 @@ describe('管理（/admin）', () => {
       pending: false,
     });
     expect(s.mailer.sent.map((m) => [m.to, m.subject])).toEqual([
-      ['newbie@example.com', 'ログインできるようになりました'],
+      ['newbie@example.com', '[Knowledge] ログインできるようになりました'],
     ]);
     const logs = (await (await s.request('/admin/audit-logs', admin.cookie)).json()).logs;
     expect(logs[0]).toMatchObject({ action: 'user.approved', targetId: id, detail: null });
