@@ -455,11 +455,11 @@ export type UpdateNoteResult =
 
 const idsOf = (people: readonly { id: string }[]) => people.map(({ id }) => id);
 
-/** ロックした行から、読めるか・書けるかの判定に使う情報を取り出す */
 type Shown = Pick<
   NoteForUpdate,
   'ownerId' | 'visibility' | 'readers' | 'coEditors' | 'deletedAt'
 > & { publishedRevision: unknown };
+/** ロックした行から、読めるか・書けるかの判定に使う情報を取り出す */
 const lockedAccess = (current: Shown) => ({
   ownerId: current.ownerId,
   visibility: current.visibility,
@@ -1273,10 +1273,6 @@ export type ChangeVisibilityResult =
   /** 選んだ人の中に、いない人・無効な人・承認待ちの人（handles）がいた。何も書かない */
   | { kind: 'user_not_found'; handles: string[] };
 
-/**
- * 秘密情報が見つかった（または調べきれなかった）ので断る。何も書かない。
- * secrets_found は人の操作で、本人が確かめて confirmSecrets を付ければ通る。secrets_refused は AI の操作で、確かめられないので通さず、本人に任せる
- */
 /** 公開と一緒に、公開ノートへ変えるか。公開範囲を変えられるのは持ち主だけなので、ほかの人が送ったものでは変わらない */
 const opensByPublish = (
   { ownerId, visibility }: Pick<NoteDraft, 'ownerId' | 'visibility'>,
@@ -1316,6 +1312,10 @@ export async function secretsToWiden(
   return { ...scan, past };
 }
 
+/**
+ * 秘密情報が見つかった（または調べきれなかった）ので断る。何も書かない。
+ * secrets_found は人の操作で、本人が確かめて confirmSecrets を付ければ通る。secrets_refused は AI の操作で、確かめられないので通さず、本人に任せる
+ */
 type SecretsRefusal = { kind: 'secrets_found' | 'secrets_refused'; secrets: ContentScan };
 
 /** 秘密情報があれば止める操作か。本人が確かめたと言えば通すが、AI は確かめられないので、言っても通さない */
