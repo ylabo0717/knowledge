@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { createTranslator, NextIntlClientProvider } from 'next-intl';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import en from '../../messages/en.json';
@@ -28,6 +30,10 @@ vi.mock('next/navigation', async (original) => ({
 const me = vi.hoisted(() => ({ current: null as { profileConfirmed: boolean } | null }));
 const locale = vi.hoisted(() => ({ current: 'ja' as 'ja' | 'en' }));
 const messages = { ja, en };
+vi.mock('../../lib/api', async (original) => ({
+  ...(await original<typeof import('../../lib/api')>()),
+  browserApi: { auth: { requestCode: async () => undefined } },
+}));
 vi.mock('next-intl/server', () => ({
   getLocale: async () => locale.current,
   getTranslations: async (namespace: 'Login' | 'LoginForm') =>
@@ -78,6 +84,41 @@ describe('ログインの方式', () => {
     expect(document.body.textContent).toContain(ja.Login.confirm);
     expect(await open({ confirm: '1' }, { sso: false })).toMatchObject({ hasEmail: true });
     expect(document.body.textContent).toContain(ja.Login.confirm);
+    me.current = null;
+  });
+
+  it('本人確認のわけは、コードを送ったあとも残す', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    document.elementFromPoint ??= () => null;
+    me.current = { profileConfirmed: true };
+    await open({ confirm: '1' });
+    document.body.innerHTML = '';
+    const root = createRoot(document.body.appendChild(document.createElement('div')));
+    const page = await LoginMethods({ searchParams: Promise.resolve({ confirm: '1' }) });
+    await act(async () =>
+      root.render(
+        <NextIntlClientProvider locale="ja" messages={ja}>
+          {page}
+        </NextIntlClientProvider>,
+      ),
+    );
+    await act(async () =>
+      document
+        .querySelector('form')
+        ?.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true })),
+    );
+    expect(document.querySelector('input[name=email]')).toBeNull();
+    expect(document.body.textContent).toContain(ja.Login.confirm);
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
     me.current = null;
   });
 

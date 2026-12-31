@@ -108,7 +108,6 @@ export function BeingEditedPanel({
       {status.failure !== null && <Failure className="mt-0 mb-2">{status.failure}</Failure>}
       <div className={actions}>
         <Button
-          tone="primary"
           disabled={status.takingOver}
           data-agent-confirm={t('agent', { name })}
           onClick={onTakeOver}

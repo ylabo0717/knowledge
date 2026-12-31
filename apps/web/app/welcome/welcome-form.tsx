@@ -28,6 +28,7 @@ export function WelcomeForm({
   }, []);
   return (
     <DisplayNameForm
+      submitTone="primary"
       userId={me.id}
       initial={me.displayName}
       submitLabel={

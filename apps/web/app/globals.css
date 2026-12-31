@@ -173,29 +173,30 @@
   --ease-spring: linear(0, 0.44 18%, 0.77 32%, 0.97 40%, 1.01 50%, 1.005 65%, 1);
 
   /*
-   * 文字の大きさもここに並べた段だけを使う。置いた場所の文字に対する比（em）で決め、ダイアログのように置いた場所から切り離すものだけ body を使う。
+   * 文字の大きさもここに並べた段だけを使う。どこに置いても同じ大きさになるよう rem で決める（em だと、小さい文字の中に小さい文字を置いたときに比が重なり、段の外の大きさになる）。
+   * 本文（.note-body）の中だけは、読む人が選んだ文字の大きさに合わせるため em で決め直す。
    * 行間は置いた場所のものを引き継ぐ
    */
   --text-*: initial;
   /* 印（タグ・バッジ）、草の目盛り */
-  --text-label: 0.8em;
+  --text-label: 0.8rem;
   /* コード */
-  --text-code: 0.85em;
+  --text-code: 0.85rem;
   /* 補足（書いた人と日時、ヒント、小さなボタン、表） */
-  --text-meta: 0.9em;
+  --text-meta: 0.9rem;
   --text-body: 1rem;
   /* カードやダイアログの題 */
-  --text-lead: 1.1em;
+  --text-lead: 1.1rem;
   /* 節の見出し */
-  --text-heading: 1.25em;
+  --text-heading: 1.25rem;
   /* 画面の見出しと、書く画面の題の入力欄 */
-  --text-title: 1.6em;
+  --text-title: 1.6rem;
   /* 読む画面のノートのタイトル。画面の見出しより大きくし、記事を主役にする */
-  --text-display: 2em;
+  --text-display: 2rem;
   /* ノートと本の絵文字（一覧のカードの札、本のページの題の上） */
-  --text-emoji: 2em;
+  --text-emoji: 2rem;
   /* 読む画面の題の上に大きく出すノートの絵文字。低い画面や文字を拡大した画面で本文を押し出さないよう、画面の高さの 1 割までにする */
-  --text-emoji-hero: min(4.5em, 10vh);
+  --text-emoji-hero: min(4.5rem, 10vh);
   /* 読む画面で読む人が選ぶ本文の大きさ（標準は置いた場所の大きさのまま、つまりブラウザーと OS の文字の大きさ） */
   --text-reading-small: 0.875em;
   --text-reading-large: 1.125em;
@@ -427,6 +428,12 @@
     font: inherit;
   }
 
+  /* 画面の中の等幅の文字。書体を決めないと、ブラウザーが段の外の 13px に縮める */
+  :where(code, pre):not(.note-body *) {
+    font-family: var(--font-mono);
+    font-size: var(--text-code);
+  }
+
   /*
    * 公開した本文。長い文章を読みやすく組む。
    * 間隔は段落・リスト・コードなどの要素ごとに上下に持たせ、見出しの直後は詰めて、見出しが下の段落の題だとわかるようにする
@@ -434,6 +441,9 @@
    * 上にある作者名や AI の印に重ねて偽れないように切る。フォーカスの枠が切れないよう、切る線は少し外に置く
    */
   .note-body {
+    --text-label: 0.8em;
+    --text-code: 0.85em;
+    --text-meta: 0.9em;
     overflow: clip;
     overflow-clip-margin: 4px;
     overflow-wrap: anywhere;
