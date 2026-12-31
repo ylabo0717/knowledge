@@ -54,19 +54,19 @@ function shownName(key: string, written: Input['written']): string {
 
 const admin: Viewer = { kind: 'session', userId: 'admin', role: 'admin' };
 
-/** 本物の接続口と同じく、鍵で絞られたらその表記だけを返す */
+/** 表記は管理者の一覧のものだけを返す。集計は頼まれた順に、前の期間も同じタグを返す */
 const depsOf = ({ written, counted }: Input) => ({
   clock: { now: () => new Date('2026-12-22T12:00:00+09:00') },
   notes: {
-    countTags: async ({ keys }: { keys?: readonly unknown[] | undefined }) =>
-      written
-        .map(([name, count]): TagNameCount => ({ ...tagOf(name), count }))
-        .filter(({ key }) => keys === undefined || keys.includes(key)),
+    countTags: async ({ readableBy }: { readableBy: string }) =>
+      readableBy === admin.userId
+        ? written.map(([name, count]): TagNameCount => ({ ...tagOf(name), count }))
+        : [],
   },
   stats: {
-    activeRange: async () => ({ from: '2026-12-01', to: '2026-12-21' }),
+    activeRange: async () => ({ from: '2026-10-01', to: '2026-12-21' }),
     content: async (): Promise<ContentSummary> => ({
-      ...{ published: 1, readNotes: 1, reads: 1, likes: 0, averageSeconds: null },
+      ...{ published: 1, readNotes: 1, reads: 7, likes: 3, averageSeconds: 30 },
       tags: {
         total: counted.length,
         items: counted.map((key, i) => ({
@@ -96,7 +96,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      '記事の統計と読まれた数の推移は、集計が返したタグだけを、数と並びを変えずに、一覧でいちばん多い表記で返す。一覧にない表記は鍵のまま',
+      '記事の統計（前の期間も）と読まれた数の推移は、集計が返したタグだけを、数と並びを変えずに、一覧でいちばん多い表記で返す。一覧にない表記は鍵のまま',
     authority: 'issue #272 の完了条件（タグの表記と件数を保つ）、tag-names.ts の sharedNames',
     limits: '表記は同じタグに 3 つまで、集計のタグは 2 つまで。SQL は共通テストで確かめる。',
   },
@@ -122,6 +122,15 @@ oracleProperty({
       }),
     );
     observe(
+      '前の期間',
+      await attempt(async () => {
+        const found = await getUsageContent(depsOf(input), admin, { limit: 5, compare: true });
+        return found === 'forbidden' || found.previous === null
+          ? found
+          : shown(found.previous.tags);
+      }),
+    );
+    observe(
       '推移',
       await attempt(async () => {
         const query = { metric: 'reads', unit: 'week', from: '2026-12-14' } as const;
@@ -136,7 +145,7 @@ oracleProperty({
     trace
       .map(({ checkpoint, value }) => differs(checkpoint, 'names', value, expected))
       .find((difference) => difference !== null && difference !== undefined) ?? pass,
-  calibrations: ['記事', '推移'].map((checkpoint) => ({
+  calibrations: ['記事', '前の期間', '推移'].map((checkpoint) => ({
     name: `${checkpoint}の表記が鍵のまま`,
     // React が 1 つだけで、集計にも React がある場面
     history: { enumerated: histories.findIndex((h) => h.name === '[[["React",2]],["react"]]') },
@@ -176,7 +185,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      '頼まれ、すぐ前の同じ長さの期間の記録がすべてそろうときだけ、その期間を集計して返す。そろわなければ集計もしない',
+      '頼まれ、すぐ前の同じ長さの期間の記録がすべてそろうときだけ、その期間を集計し、集計が返した数のまま返す。そろわなければ集計もしない',
     authority: 'issue #272（全件の集計を省く条件は #494 で決めた）',
     limits: '1 日・28 日・30 日の集計で、記録なし、期間内、境界の前後、うるう日と年をまたぐ日付。',
   },
@@ -184,7 +193,12 @@ oracleProperty({
   label: ({ from, to, since, compare }) => `${from}/${to}/${since}/${compare}`,
   model: ({ from, to, before, compare }) => {
     const previous = compare ? before : null;
-    return { previous, counted: [`${from}/${to}`, ...(previous === null ? [] : [previous])] };
+    const totals = previous && { reads: 7, likes: 3, averageSeconds: 30 };
+    return {
+      previous,
+      totals,
+      counted: [`${from}/${to}`, ...(previous === null ? [] : [previous])],
+    };
   },
   driver: async ({ from, to, since, compare }, observe) => {
     const deps = depsOf({ name: '', written: [], counted: [] });
@@ -201,6 +215,14 @@ oracleProperty({
       observe('比較', {
         previous:
           typeof previous === 'string' ? previous : previous && `${previous.from}/${previous.to}`,
+        totals:
+          typeof previous === 'string'
+            ? previous
+            : previous && {
+                reads: previous.reads,
+                likes: previous.likes,
+                averageSeconds: previous.averageSeconds,
+              },
         counted: counted.toSorted().toReversed(),
       });
     } catch (error) {
@@ -218,6 +240,7 @@ oracleProperty({
           checkpoint: '比較',
           value: {
             previous: '2026-10-28/2026-11-23',
+            totals: { reads: 7, likes: 3, averageSeconds: 30 },
             counted: ['2026-11-24/2026-12-21', '2026-10-28/2026-11-23'],
           },
         },
