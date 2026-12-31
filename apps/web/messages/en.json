@@ -1338,6 +1338,7 @@
     "titleChanged": "Title changed from “<del>{from}</del>” to “<ins>{to}</ins>”."
   },
   "RestoreRevision": {
+    "changed": "The draft changed, so this version was not restored. Check the latest draft and reload this page.",
     "unsaved": "The version wasn't restored because you have unsaved changes or attachments",
     "failed": "Couldn't restore the version. Try again.",
     "restore": "Restore this version",

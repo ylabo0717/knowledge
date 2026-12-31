@@ -102,7 +102,9 @@ export function revisionsRouter(deps: AppDeps) {
       .use(requireScope)
       .handler(async ({ context, input, errors }) => {
         const { id, number } = input.params;
-        const result = await restoreRevision(deps, context.viewer, id, number);
+        const version = input.headers['if-match'];
+        if (version === undefined) throw errors.PRECONDITION_REQUIRED();
+        const result = await restoreRevision(deps, context.viewer, id, number, version);
         switch (result.kind) {
           case 'restored':
           case 'unchanged':
@@ -111,6 +113,10 @@ export function revisionsRouter(deps: AppDeps) {
             throw errors.NOT_FOUND();
           case 'forbidden':
             throw errors.FORBIDDEN();
+          case 'conflict':
+            throw errors.CONFLICT({
+              data: { current: await scanDraftOutput(deps, context.viewer, result.current) },
+            });
           case 'being_edited':
             throw errors.NOTE_BEING_EDITED({
               data: { current: await scanDraftOutput(deps, context.viewer, result.current) },

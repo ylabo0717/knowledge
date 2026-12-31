@@ -26,6 +26,8 @@ Select **History** and choose the version you want to restore.
 
 1. Select **Restore this version**, then select it again to confirm. The selected version replaces your draft.
 
+If the draft changes after you open the version, the restore stops. Review the latest draft in the editor and select the version again from **History**.
+
 Readers still see the published version. To share the restored text, select **Review changes** in the editor and publish the note.
 
 ## Delete a note

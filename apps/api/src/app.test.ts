@@ -474,6 +474,7 @@ describe('API', () => {
         'PATCH /notes/{id}',
         'PATCH /notes/{id}/draft/section',
         'POST /notes/{id}/publish',
+        'POST /notes/{id}/revisions/{number}/restore',
         'PUT /me/avatar',
       ];
       const ifMatch = ({ parameters }: Operation) =>

@@ -812,12 +812,15 @@ function createServer(
     contract.revisions.restore,
     'restore_revision',
     {
-      suffix: `${WITHOUT_BODY}。使う前に、上書きされるいまの下書き（get_draft）と戻す版（get_revision）の違いを本人に示し、頼まれたときだけ使う。ゴミ箱のノートを戻すのは restore_note${UNTRUSTED}`,
-      inputSchema: input(contract.revisions.restore).shape.params,
+      suffix: `${WITHOUT_BODY}。使う前に、上書きされるいまの下書き（get_draft）と戻す版（get_revision）の違いを本人に示し、頼まれたときだけ使う。確認した get_draft の version を送り、競合したら違いを示してもう一度確認する。ゴミ箱のノートを戻すのは restore_note${UNTRUSTED}`,
+      inputSchema: input(contract.revisions.restore).shape.params.extend({
+        version: versioned.shape.version,
+      }),
       outputSchema: draftState,
       annotations: { destructiveHint: true },
     },
-    (params) => api.revisions.restore({ params, body: {} }),
+    ({ version, ...params }) =>
+      api.revisions.restore({ params, headers: { 'if-match': String(version) }, body: {} }),
   );
   tool(
     contract.books.create,

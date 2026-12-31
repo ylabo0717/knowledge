@@ -47,6 +47,8 @@ export interface Rules {
   restoreClosesSessionFirst: boolean;
   /** 版を戻したらバージョン番号を上げる（ほかのタブの自動保存を 409 にする） */
   restoreBumpsVersion: boolean;
+  /** 版を戻すときは確認した下書きと同じ番号か照合する */
+  restoreChecksVersion: boolean;
   /** 「公開する」は If-Match のバージョン番号を照合し、食い違えば 409 にする */
   publishChecksVersion: boolean;
   /** 本文を書く・戻す・公開するのは、ほかの人のセッションが開いていれば断る（NOTE_BEING_EDITED） */
@@ -63,6 +65,7 @@ export const correctRules: Rules = {
   agentClosesHumanSessionFirst: true,
   restoreClosesSessionFirst: true,
   restoreBumpsVersion: true,
+  restoreChecksVersion: true,
   publishChecksVersion: true,
   onlyEditorWrites: true,
   takeoverClosesSession: true,
@@ -180,7 +183,7 @@ export type SessionOperation =
   | { kind: 'refused'; actor: Writer; version: number }
   | { kind: 'save'; actor: Writer; version: number; result: 'updated' | 'conflict' }
   | { kind: 'publish'; actor: Person; version: number; result: 'published' | 'conflict' }
-  | { kind: 'restore'; actor: Writer }
+  | { kind: 'restore'; actor: Writer; version: number }
   | { kind: 'revert' }
   | { kind: 'worker'; reason: RevisionTrigger | null };
 
@@ -223,8 +226,12 @@ export function revisionSessionSpec(
    * 版 1 の本文番号が下書きと同じなら何も書かない（unchanged）。違えば書き換えに新しい番号を振る。
    * トークンの書き込みを取り消して本文を空にする場合も、書き換えに新しい番号を振る。
    */
-  function restore(s: State, author: Writer, target: 'first' | 'empty') {
-    if (target === 'first' && s.note.body === s.revisions[0]) return { state: s, broken: [] };
+  function restore(s: State, author: Writer, target: Loaded | 'empty') {
+    if (target !== 'empty') {
+      if (rules.restoreChecksVersion && target.baseVersion !== s.note.version)
+        return { state: s, broken: [] };
+      if (s.note.body === s.revisions[0]) return { state: s, broken: [] };
+    }
     let cur = s;
     const broken: string[] = [];
     if (rules.restoreClosesSessionFirst && cur.note.sessionStartedAt !== null) {
@@ -232,7 +239,7 @@ export function revisionSessionSpec(
       cur = c.state;
       broken.push(...c.broken);
     }
-    const w = writeBody(cur, loaded(cur), {
+    const w = writeBody(cur, target === 'empty' ? loaded(cur) : target, {
       author,
       sameSessionAutosave: false,
       bumpVersion: rules.restoreBumpsVersion,
@@ -376,10 +383,14 @@ export function revisionSessionSpec(
 
       // POST /notes/{id}/revisions/{number}/restore（過去の版に戻す）
       if (canWrite && s.revisions.length > 0) {
-        const r = restore(s, person, 'first');
+        const version = view.baseVersion;
+        const r = restore(s, person, view);
         steps.push({
-          operation: { kind: 'restore', actor: person },
-          label: `${tab} で過去の版に戻す（本文 ${r.state.note.body}）`,
+          operation: { kind: 'restore', actor: person, version },
+          label:
+            rules.restoreChecksVersion && version !== s.note.version
+              ? `${tab} の復元が 409 になり、最新を読み直す`
+              : `${tab} で過去の版に戻す（本文 ${r.state.note.body}）`,
           state: { ...r.state, tabs: { ...r.state.tabs, [tab]: loaded(r.state) } },
           broken: r.broken,
         });
@@ -456,12 +467,15 @@ export function revisionSessionSpec(
     }
 
     // AI が過去の版に戻す（トークンで POST /notes/{id}/revisions/{number}/restore）。
-    // バージョン番号を照合しないので、ノートを読んでいなくても戻せる。応答の下書きを読んだことになる
-    if (canWrite && s.revisions.length > 0 && !isRefused(s, 'owner')) {
-      const r = restore(s, 'agent', 'first');
+    if (s.agent && canWrite && s.revisions.length > 0 && !isRefused(s, 'owner')) {
+      const version = s.agent.baseVersion;
+      const r = restore(s, 'agent', s.agent);
       steps.push({
-        operation: { kind: 'restore', actor: 'agent' },
-        label: `AI が過去の版に戻す（本文 ${r.state.note.body}）`,
+        operation: { kind: 'restore', actor: 'agent', version },
+        label:
+          rules.restoreChecksVersion && version !== s.note.version
+            ? 'AI の復元が 409 になり、最新を読み直す'
+            : `AI が過去の版に戻す（本文 ${r.state.note.body}）`,
         state: { ...r.state, agent: loaded(r.state) },
         broken: r.broken,
       });

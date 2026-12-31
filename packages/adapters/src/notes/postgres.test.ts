@@ -1391,11 +1391,8 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         {
           first: '保存',
           second: '復元',
-          results: [updated, { kind: 'restored', draft: { body: original, version: 3 } }],
-          body: original,
-          version: 3,
-          session: 'closed',
-          revisions: [{ body: saved.body, trigger: 'interrupted' }, restore],
+          results: [updated, conflict],
+          ...continued,
         },
         {
           first: '復元',
@@ -1445,7 +1442,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
                   { body: written.body },
                 );
               case '復元':
-                return restoreRevision(deps, viewer, id, 1);
+                return restoreRevision(deps, viewer, id, 1, before.version);
               case '引き継ぎ':
                 return takeOverEditing(deps, { ...viewer, userId: coEditor.id }, id);
               case '区切り': {
