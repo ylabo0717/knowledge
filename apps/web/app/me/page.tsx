@@ -148,7 +148,7 @@ async function Insights() {
               {t.rich('readerCount', {
                 count: summary.readersThisMonth,
                 n: (number) => (
-                  <span className="mr-1 text-display leading-tight tabular-nums">{number}</span>
+                  <span className="text-display leading-tight tabular-nums">{number}</span>
                 ),
               })}
             </p>

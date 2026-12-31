@@ -2058,7 +2058,7 @@
     "year": "{year}",
     "yearReviewOf": "Year in review: {year}",
     "publishedGuide": "Notes published at least once, including ones that are now private and ones you inherited. Views and likes include those from before a transfer.",
-    "readerCount": "<n>{count, number}</n>{count, plural, one {reader} other {readers}}",
+    "readerCount": "<n>{count, number}</n> {count, plural, one {reader} other {readers}}",
     "readersByMonth": "Readers by month (daily total)",
     "monthReaders": "{month}: {count, plural, one {# reader} other {# readers}}",
     "monthsAsTable": "Table by month",
