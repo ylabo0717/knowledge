@@ -238,6 +238,16 @@ const histories: History[] = [
     expected: { ...empty, waiting: [4, '新しい本文'] },
   },
   {
+    name: '引き継ぎを断られても、その間に確定した招待とゴミ箱の確認値を残す',
+    events: [wait, take, invite, replaced],
+    expected: { ...invited, waiting: [4, '新しい本文'], trashScope: invite.trashScope },
+  },
+  {
+    name: '引き継ぎを断られても、その間に確定した公開先とゴミ箱の確認値を残す',
+    events: [wait, take, limit, replaced],
+    expected: { ...limited, waiting: [4, '新しい本文'], trashScope: limit.trashScope },
+  },
+  {
     name: '引き継ぐ前に交代しても入力中の原稿は残す',
     events: [...saving, { ...wait, since: null }, take, replaced],
     expected: { ...empty, waiting: [4, '追記'] },
