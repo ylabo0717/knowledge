@@ -224,7 +224,7 @@ export const retries: RetryScenario[] = [
       waiting,
       takeOver,
       { type: 'tookOver', current: waiting.current },
-      { type: 'coEditorsChanged', visibility: 'public', coEditors: [editor] },
+      { type: 'coEditorsChanged', visibility: 'public', readers: [], coEditors: [editor] },
       failed,
       { type: 'saved', current: arrived },
     ],

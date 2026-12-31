@@ -33,6 +33,7 @@ const page = (
             visibility={visibility}
             publishedRevision={publishedRevision}
             people={{ readers, coEditors }}
+            onMovingChange={() => {}}
           />
         </Activity>
       </WithMessages>,

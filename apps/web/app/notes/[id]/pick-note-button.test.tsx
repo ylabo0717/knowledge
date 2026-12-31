@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
 
-import { act } from 'react';
+import { act, type ComponentProps, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
 
-const refresh = vi.hoisted(() => vi.fn());
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({}) }));
 const api = vi.hoisted(() => ({ picked: [] as string[], sent: [] as string[][], lost: false }));
 vi.mock('../../../lib/api', () => ({
   browserApi: {
@@ -28,20 +27,32 @@ vi.mock('../../../lib/api', () => ({
 
 import { PickNoteButton } from './pick-note-button';
 
+const settled = vi.fn();
 let root: Root;
+/** 確定した状態を持つ、親（PublishedActions）の代わり */
+function Shown(props: Omit<ComponentProps<typeof PickNoteButton>, 'onChange'>) {
+  const [now, setNow] = useState(props.picked);
+  const change = (next: boolean) => {
+    settled(next);
+    setNow(next);
+  };
+  return <PickNoteButton {...props} picked={now} onChange={change} />;
+}
 const button = () => document.querySelector('button');
+const description = () =>
+  document.getElementById(button()?.getAttribute('aria-describedby') ?? '')?.textContent;
 const press = () => act(async () => button()?.click());
 const show = (initial: boolean) =>
   act(async () =>
     root.render(
       <WithMessages>
-        <PickNoteButton id="n-1" handle="sato" initial={initial} />
+        <Shown id="n-1" handle="sato" picked={initial} />
       </WithMessages>,
     ),
   );
 
 beforeEach(() => {
-  refresh.mockReset();
+  settled.mockReset();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   Object.assign(api, { picked: [], sent: [], lost: false });
   root = createRoot(document.body);
@@ -56,12 +67,22 @@ it('押すと、ほかの画面で選んだものも残して最後に足し、�
   api.picked = ['n-2'];
   await press();
   expect(button()?.getAttribute('aria-pressed')).toBe('true');
+  expect(settled).toHaveBeenCalledTimes(1);
   await press();
   expect(button()?.getAttribute('aria-pressed')).toBe('false');
   expect(api.sent).toEqual([['n-2', 'n-1'], ['n-2']]);
-  // 前に開いた自分のページにも出るよう、変えるたびに読み直す
-  expect(refresh).toHaveBeenCalledTimes(2);
+  // 前に開いた自分のページにも出るよう、変えるたびに知らせる
+  expect(settled).toHaveBeenCalledTimes(2);
 });
+
+it.each([false, true])(
+  '何が起きるボタンかを、ツールチップと読み上げで伝える（picked: %s）',
+  async (picked) => {
+    await show(picked);
+    // 「自分のページ」のリンクの名前は、ボタンの説明に混ぜない
+    expect(description()).toBe('読者向けに自分のページに表示（3 件まで）');
+  },
+);
 
 it('3件を照合して取り消すか、選んだ1件だけを入れ替える', async () => {
   await show(false);

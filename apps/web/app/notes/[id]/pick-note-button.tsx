@@ -2,16 +2,15 @@
 
 import { PICKED_NOTES_MAX } from '@knowledge/contract';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 import { Button } from '../../../components/ui/button';
 import { PinIcon } from '../../../components/ui/icons';
 import { Toggle } from '../../../components/ui/toggle';
+import { Tooltip } from '../../../components/ui/tooltip';
 import { browserApi, type NoteSummary } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { userPath } from '../../../lib/note-display';
-import { useServerValue } from '../../../lib/server-value';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { FailureMessage } from '../../failure-message';
 import { actions, textLink } from '../../styles';
@@ -23,17 +22,18 @@ import { actions, textLink } from '../../styles';
 export function PickNoteButton({
   id,
   handle,
-  initial,
+  picked,
+  onChange,
 }: {
   id: string;
   /** 持ち主のユーザー名 */
   handle: string;
-  initial: boolean;
+  picked: boolean;
+  /** 確定した、選んでいるかを知らせる */
+  onChange: (picked: boolean) => void;
 }) {
   const t = useTranslations('PickNote');
   const errorMessage = useApiErrorMessage();
-  const router = useRouter();
-  const [picked, setPicked] = useServerValue(initial);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,8 +54,7 @@ export function PickNoteButton({
       const { pickedNotes } = await browserApi.users.get({ handle });
       if (replace !== null && pickedNotes.some((note) => note.id === id)) {
         cancel();
-        setPicked(true);
-        router.refresh();
+        onChange(true);
         return;
       }
       const others = pickedNotes.map((note) => note.id).filter((noteId) => noteId !== id);
@@ -81,9 +80,7 @@ export function PickNoteButton({
       const saved = await browserApi.me.pickNotes({ noteIds });
       cancel();
       // 選んだ状態は、押したときではなく API が返した並びから出す
-      setPicked(saved.pickedNotes.some((note) => note.id === id));
-      // 「戻る」で自分のページに来たときに、選ぶ前の並びを残さない
-      router.refresh();
+      onChange(saved.pickedNotes.some((note) => note.id === id));
     } catch (e) {
       setError(errorMessage(e, t(picked ? 'removeFailed' : 'failed')));
     } finally {
@@ -92,29 +89,26 @@ export function PickNoteButton({
   };
 
   return (
-    <div>
-      <Toggle
-        ref={trigger}
-        tone="accent"
-        pressed={picked}
-        onPressedChange={() => toggle()}
-        disabled={pending || choices.length > 0}
-        title={t('guide', { count: PICKED_NOTES_MAX })}
-        data-agent-confirm={t('agent')}
-      >
-        <PinIcon className={picked ? 'fill-current' : undefined} />
-        {t('pick')}
-      </Toggle>
-      <p className="m-0 text-label text-muted">
-        {t('guide', { count: PICKED_NOTES_MAX })}{' '}
-        {picked && (
-          <Link href={userPath(handle)} className={textLink}>
-            {t('page')}
-          </Link>
-        )}
-      </p>
+    <>
+      <Tooltip
+        tip={t('guide', { count: PICKED_NOTES_MAX })}
+        trigger={
+          <Toggle
+            ref={trigger}
+            tone="accent"
+            size="small"
+            pressed={picked}
+            onPressedChange={() => toggle()}
+            disabled={pending || choices.length > 0}
+            data-agent-confirm={t('agent')}
+          >
+            <PinIcon className={picked ? 'fill-current' : undefined} />
+            {t('pick')}
+          </Toggle>
+        }
+      />
       {choices.length > 0 && (
-        <fieldset className="my-3 grid justify-items-start gap-2">
+        <fieldset className="order-last my-3 grid basis-full justify-items-start gap-2">
           <legend className="mb-2">{t('full', { count: PICKED_NOTES_MAX })}</legend>
           {choices.map((note) => (
             <Toggle
@@ -144,13 +138,13 @@ export function PickNoteButton({
         </fieldset>
       )}
       {error !== null && (
-        <p role="alert" className="m-0 text-danger">
+        <p role="alert" className="order-last m-0 basis-full text-danger">
           <FailureMessage>{error}</FailureMessage>{' '}
           <Link href={userPath(handle)} className={textLink}>
             {t('page')}
           </Link>
         </p>
       )}
-    </div>
+    </>
   );
 }

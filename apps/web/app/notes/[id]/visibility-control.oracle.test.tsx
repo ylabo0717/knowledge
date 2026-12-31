@@ -129,10 +129,16 @@ function sequences(length: number): Move[][] {
 }
 const histories = sequences(6);
 
+const personOf = <N extends string>(name: N) => ({
+  id: name,
+  handle: name,
+  displayName: name,
+  disabled: false,
+});
 const draftOf = (visibility: 'public' | 'private', names: readonly Name[]) => ({
   visibility,
   readers: [],
-  coEditors: names.map((name) => ({ id: name, handle: name, displayName: name, disabled: false })),
+  coEditors: names.map(personOf),
 });
 
 async function run(moves: Move[]): Promise<Seen[]> {
@@ -157,9 +163,10 @@ async function run(moves: Move[]): Promise<Seen[]> {
       <WithMessages>
         <VisibilityControl
           id="n"
-          initial={{ visibility, people: { readers, coEditors } }}
+          initial={{ visibility, readers, coEditors }}
           publishedRevision={null}
           onCoEditorsChange={render}
+          onAudienceChange={render}
         />
       </WithMessages>,
     );
@@ -262,6 +269,90 @@ oracleProperty({
           ...seen,
           value: (seen.value as Seen[]).map((now) => ({ ...now, asked: now.asked.slice(0, 1) })),
         })),
+    },
+  ],
+});
+
+/** 公開範囲のダイアログで、1 つ選んだところ */
+interface Chosen {
+  /** もう選んである、読める人 */
+  readers: readonly string[];
+  coEditors: readonly Name[];
+  choice: '公開' | '指定した人だけ' | '非公開';
+}
+
+/** 選んだあとに、「指定した人だけ」のときに読める人として並ぶ人 */
+async function namesAfter({ readers, coEditors, choice }: Chosen): Promise<string[]> {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const container = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        <WithMessages>
+          <VisibilityControl
+            id="n"
+            initial={{
+              visibility: readers.length > 0 ? 'restricted' : 'public',
+              readers: readers.map(personOf),
+              coEditors: coEditors.map(personOf),
+            }}
+            publishedRevision={null}
+            onCoEditorsChange={() => {}}
+            onAudienceChange={() => {}}
+          />
+        </WithMessages>,
+      ),
+    );
+    await act(async () => container.querySelector('button')?.click());
+    await act(async () => {
+      [...document.querySelectorAll('[role=radio]')]
+        .find((radio) => radio.closest('label')?.textContent === choice)
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    const list = document.querySelector('[role=dialog] section[aria-label="公開先の内訳"]');
+    return [...(list?.querySelectorAll('li') ?? [])].map((li) => li.textContent ?? '');
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+}
+
+oracleProperty({
+  id: 'restricted-names',
+  owns: ['app/notes/[id]/visibility-control.tsx#VisibilityControl'],
+  law: {
+    statement:
+      '公開範囲のダイアログで「指定した人だけ」を選んだときにだけ、共同編集者も読めることを、反映する前に名前で見せる。共同編集者がいなければ、読める人を選ぶ欄と同じ内訳をくり返さない。',
+    authority: 'restricted-audience.tsx と、使い方の「公開範囲」',
+    limits: '共同編集者は 2 人まで。読める人を選ぶ操作は people-picker の検査で見る。',
+  },
+  histories: [[], ['三郎']].flatMap((readers) =>
+    ([[], ['花子'], ['次郎'], PEOPLE] satisfies (readonly Name[])[]).flatMap((coEditors) =>
+      (['指定した人だけ', '公開', '非公開'] as const).map(
+        (choice): Chosen => ({ readers, coEditors, choice }),
+      ),
+    ),
+  ),
+  label: ({ readers, coEditors, choice }) =>
+    `読める人は${readers.join('・') || 'なし'} → 共同編集者は${coEditors.join('・') || 'なし'} → ${choice}`,
+  driver: async (chosen, observe) =>
+    observe('名前', await namesAfter(chosen).catch((error: unknown) => `例外: ${error}`)),
+  model: ({ readers, coEditors, choice }) =>
+    choice === '指定した人だけ' && coEditors.length > 0
+      ? [
+          ...readers.map((name) => `${name} @${name}指定読者`),
+          ...coEditors.map((name) => `${name} @${name}共同編集者`),
+        ]
+      : [],
+  check: (_, trace, answer) => differs('名前', '読める共同編集者', steps(trace), answer) ?? pass,
+  calibrations: [
+    {
+      name: '共同編集者も読めることを見せない',
+      history: { enumerated: '読める人はなし → 共同編集者は花子 → 指定した人だけ' },
+      law: '読める共同編集者',
+      corrupt: (trace: readonly Observation[]) => trace.map((seen) => ({ ...seen, value: [] })),
     },
   ],
 });

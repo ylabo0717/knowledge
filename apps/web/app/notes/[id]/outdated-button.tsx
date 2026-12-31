@@ -1,23 +1,29 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { ClockAlertIcon } from '../../../components/ui/icons';
 import { Toggle } from '../../../components/ui/toggle';
+import { Tooltip } from '../../../components/ui/tooltip';
 import { browserApi } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
-import { useServerValue } from '../../../lib/server-value';
 import { Failure } from '../../failure-message';
 
 /**
- * 持ち主が、このノートに「この情報は古い」の印を付ける・外すボタン。変えたら画面を読み直し、本文の上の知らせを合わせる
+ * 持ち主が、このノートに「この情報は古い」の印を付ける・外すボタン。読む画面と一覧の印は、書く画面を離れたときに合わせる（published-actions.tsx）
  */
-export function OutdatedButton({ id, initial }: { id: string; initial: boolean }) {
+export function OutdatedButton({
+  id,
+  outdated,
+  onChange,
+}: {
+  id: string;
+  outdated: boolean;
+  /** 確定した印の状態を知らせる */
+  onChange: (outdated: boolean) => void;
+}) {
   const t = useTranslations('OutdatedButton');
   const errorMessage = useApiErrorMessage();
-  const router = useRouter();
-  const [outdated, setOutdated] = useServerValue(initial);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,8 +38,7 @@ export function OutdatedButton({ id, initial }: { id: string; initial: boolean }
         status: outdated ? 'normal' : 'outdated',
       });
       // 印の状態は、押したときではなく API の応答から出す
-      setOutdated(saved.status === 'outdated');
-      router.refresh();
+      onChange(saved.status === 'outdated');
     } catch (e) {
       setError(errorMessage(e, t('failed')));
     } finally {
@@ -42,18 +47,23 @@ export function OutdatedButton({ id, initial }: { id: string; initial: boolean }
   };
 
   return (
-    <div>
-      <Toggle
-        tone="accent"
-        pressed={outdated}
-        onPressedChange={toggle}
-        title={t('guide')}
-        data-agent-confirm={t('agent')}
-      >
-        <ClockAlertIcon />
-        {t('mark')}
-      </Toggle>
-      {error !== null && <Failure className="m-0">{error}</Failure>}
-    </div>
+    <>
+      <Tooltip
+        tip={t('guide')}
+        trigger={
+          <Toggle
+            tone="accent"
+            size="small"
+            pressed={outdated}
+            onPressedChange={toggle}
+            data-agent-confirm={t('agent')}
+          >
+            <ClockAlertIcon />
+            {t('mark')}
+          </Toggle>
+        }
+      />
+      {error !== null && <Failure className="order-last m-0 basis-full">{error}</Failure>}
+    </>
   );
 }

@@ -10,37 +10,31 @@ vi.mock('next/navigation', () => ({ useRouter: () => router }));
 const notes = vi.hoisted(() => ({
   like: vi.fn(),
   unlike: vi.fn(),
-  changeVisibility: vi.fn(),
-  changeStatus: vi.fn(),
-  getDraft: vi.fn(async () => ({ hasUnpublishedChanges: false })),
+  mute: vi.fn(),
 }));
 const comments = vi.hoisted(() => ({
   like: vi.fn(),
   list: vi.fn(async () => ({ comments: [] })),
 }));
-vi.mock('../../../lib/api', () => ({ browserApi: { notes, comments } }));
+vi.mock('../../../lib/api', () => ({
+  browserApi: { notes, comments, notifications: { count: async () => ({ count: 0 }) } },
+}));
 
 import type { CommentThread, LikeState } from '../../../lib/api';
 import { FreshOnOpen } from '../../fresh-on-open';
 import { Comments } from './comments';
 import { LikeButton, LikeScope } from './like-button';
-import { OutdatedButton } from './outdated-button';
-import { PickNoteButton } from './pick-note-button';
-import { VisibilityControl } from './visibility-control';
+import { MuteNoteButton } from './mute-note-button';
 
 /** ページを描いたときに、サーバーから届くもの */
 interface Arrived {
-  visibility: 'public' | 'private';
   likes: LikeState;
-  outdated: boolean;
-  picked: boolean;
+  muted: boolean;
   comments: CommentThread[] | null;
 }
 const before: Arrived = {
-  visibility: 'private',
   likes: { count: 0, liked: false },
-  outdated: false,
-  picked: false,
+  muted: false,
   comments: [],
 };
 const comment: CommentThread = {
@@ -61,19 +55,13 @@ const comment: CommentThread = {
 
 let root: Root;
 const show = (arrived: Partial<Arrived>) => {
-  const { visibility, likes, outdated, picked, comments } = { ...before, ...arrived };
+  const { likes, muted, comments } = { ...before, ...arrived };
   return act(async () =>
     root.render(
       <WithMessages>
         <LikeScope id="n-1" initial={likes} canLike hint={null}>
           <FreshOnOpen>
-            <VisibilityControl
-              id="n-1"
-              initial={{ visibility, people: { readers: [], coEditors: [] } }}
-              publishedRevision={1}
-            />
-            <OutdatedButton id="n-1" initial={outdated} />
-            <PickNoteButton id="n-1" handle="sato" initial={picked} />
+            <MuteNoteButton id="n-1" initial={muted} />
           </FreshOnOpen>
           <LikeButton place="bottom" />
           <Comments
@@ -95,8 +83,6 @@ const reopen = (arrived: Partial<Arrived>) => {
 const button = (name: string) =>
   [...document.querySelectorAll('button')].find((b) => b.textContent?.includes(name));
 const pressed = (name: string) => button(name)?.getAttribute('aria-pressed');
-const chosen = () =>
-  document.querySelector('[role=radio][aria-checked=true]')?.closest('label')?.textContent;
 const text = () => document.body.textContent;
 
 beforeEach(async () => {
@@ -121,10 +107,8 @@ afterEach(async () => {
 });
 
 const changed: Arrived = {
-  visibility: 'public',
   likes: { count: 3, liked: true },
-  outdated: true,
-  picked: true,
+  muted: true,
   comments: [comment],
 };
 
@@ -132,13 +116,10 @@ it.each([
   ['開き直した', reopen],
   ['読み直した', show],
 ])('%sら、ほかの画面で変わったあとの値を出す', async (_, arrive) => {
-  expect(chosen()).toContain('非公開');
   await arrive(changed);
-  expect(chosen()).not.toContain('非公開');
   expect(button('いいね')?.textContent).toContain('3');
   expect(pressed('いいね')).toBe('true');
-  expect(pressed('情報が古い')).toBe('true');
-  expect(pressed('まず読んでほしい')).toBe('true');
+  expect(pressed('ミュート')).toBe('true');
   expect(text()).toContain('届いたコメント');
 });
 
@@ -162,25 +143,16 @@ it('コメントに付けたいいねも、ほかの画面で取り消してい�
   expect(like()?.textContent).toBe('いいね 0');
 });
 
-it('前に開いていたときの「変更しました」や、できなかった知らせは、開き直したら消す', async () => {
-  notes.changeVisibility.mockResolvedValue({ visibility: 'public', readers: [], coEditors: [] });
+it('前に開いていたときの「ミュートしました」や、できなかった知らせは、開き直したら消す', async () => {
+  notes.mute.mockResolvedValue({ muted: true });
   notes.like.mockRejectedValue(new TypeError('Failed to fetch'));
-  notes.changeStatus.mockRejectedValue(new TypeError('Failed to fetch'));
-  await act(async () =>
-    [...document.querySelectorAll<HTMLElement>('[role=radio]')]
-      .find((radio) => radio.getAttribute('aria-checked') === 'false')
-      ?.click(),
-  );
+  await act(async () => button('ミュート')?.click());
   await act(async () => button('いいね')?.click());
-  await act(async () => button('情報が古い')?.click());
-  expect(document.querySelectorAll('[role=alert]')).toHaveLength(2);
-  // 共同編集者の欄は、いつも人数を出しているので除く
+  expect(document.querySelectorAll('[role=alert]')).toHaveLength(1);
   const told = () =>
-    [...document.querySelectorAll('[role=status]:not(details *)')]
-      .map((status) => status.textContent)
-      .join('');
+    [...document.querySelectorAll('[role=status]')].map((status) => status.textContent).join('');
   expect(told()).not.toBe('');
-  await reopen({ visibility: 'public' });
+  await reopen({ muted: true });
   expect(document.querySelectorAll('[role=alert]')).toHaveLength(0);
   expect(told()).toBe('');
 });

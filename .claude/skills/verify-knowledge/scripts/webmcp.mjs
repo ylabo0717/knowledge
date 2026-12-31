@@ -127,10 +127,10 @@ await step('publish-allowed', 'act', {
   steps: [{ ref: '全員に公開', action: 'press' }],
 });
 
-// 読む画面: ゴミ箱に移す（人が許可しない）
-await page.goto(`${base}/notes/${noteId}`);
+// 書く画面: ゴミ箱に移す（人が許可しない）
+await page.goto(`${base}/notes/${noteId}/edit`);
 await ready('ゴミ箱に移す');
-await step('read-snapshot', 'snapshot', {});
+await step('trash-snapshot', 'snapshot', {});
 await step('trash-refused', 'act', {
   steps: [{ ref: 'ゴミ箱に移す', action: 'press' }],
 });
@@ -177,8 +177,8 @@ save(`${String(++n).padStart(2, '0')}-registration`, registration);
 console.log('registration', JSON.stringify(registration));
 
 // 確認を待つ act の途中で、画面の中の遷移でトークンの画面へ戻っても、残りの手順は動かない
-await page.evaluate((id) => window.next.router.push(`/notes/${id}`), noteId);
-await page.waitForURL(`${base}/notes/${noteId}`);
+await page.evaluate((id) => window.next.router.push(`/notes/${id}/edit`), noteId);
+await page.waitForURL(`${base}/notes/${noteId}/edit`);
 await ready('ゴミ箱に移す');
 answering = true;
 await page.evaluate(() => {

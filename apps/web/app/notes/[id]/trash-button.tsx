@@ -3,9 +3,10 @@
 import { isDefinedError, safe } from '@orpc/client';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/button';
 import { TrashIcon } from '../../../components/ui/icons';
+import { Tooltip } from '../../../components/ui/tooltip';
 import { browserApi, type NoteDraft } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import type { ChosenPeople } from '../../../lib/audience';
@@ -16,10 +17,10 @@ import { rememberTrashed } from '../../../lib/trashed-notes';
 import { Failure } from '../../failure-message';
 
 /**
- * 読む画面と書く画面の「ゴミ箱へ移す」。ゴミ箱から戻せるので、確かめずに移してゴミ箱の画面へ移る。
+ * 書く画面の「ゴミ箱に移す」。ゴミ箱から戻せるので、確かめずに移してゴミ箱の画面へ移る。
  * 移したノートは書き込めないので、先にこのノートの書く画面の保存が済むのを待つ（lib/pending-saves.ts。ほかのノートの保存は待たない）。
  * 保存できなければ移さない（移したあとの保存は断られ、書いた分がゴミ箱のノートに残らない）。
- * 書く画面に置いたときは、押してから移り終えるまで（移せなければ戻るまで）を onMovingChange で知らせ、書く画面はそのあいだ打たせない。
+ * 押してから移り終えるまで（移せなければ戻るまで）を onMovingChange で知らせ、書く画面はそのあいだ打たせない。
  * 移したノートは戻すまで読めないので、履歴を置き換え、ブラウザーの「戻る」でその画面に戻らないようにする。
  * 前の履歴に残ったそのノートの画面に「戻る」で来たときも、ゴミ箱の画面へ移す（app/trashed-note.tsx）。
  * 待つ間にほかのページへ移っていれば飛ばさない（lib/pending-move.ts）。
@@ -32,14 +33,12 @@ export function TrashButton({
   people,
   onMovingChange,
 }: Pick<NoteDraft, 'id' | 'visibility' | 'publishedRevision'> & {
-  people: ChosenPeople | null;
-  onMovingChange?: (moving: boolean) => void;
+  people: ChosenPeople;
+  onMovingChange: (moving: boolean) => void;
 }) {
   const t = useTranslations('TrashButton');
-  const impact = useId();
-  // 公開前でも共同編集者は下書きを読める。共有先を取得できなかったときは案内を残す。
+  // 公開前でも共同編集者は下書きを読める
   const shared =
-    people === null ||
     people.coEditors.some((person) => !person.disabled) ||
     (publishedRevision !== null && publicationAudience({ ...people, visibility }).closed === 'no');
   const errorMessage = useApiErrorMessage();
@@ -48,7 +47,7 @@ export function TrashButton({
   const [error, setError] = useState<string | null>(null);
   const setPending = (moving: boolean) => {
     setPendingState(moving);
-    onMovingChange?.(moving);
+    onMovingChange(moving);
   };
 
   /** 移し終えるのを待っている間の操作。待っていなければ null */
@@ -93,22 +92,22 @@ export function TrashButton({
   }
 
   return (
-    <div>
-      {shared && (
-        <p id={impact} className="mt-0 mb-1 text-meta">
-          {t('impact')}
-        </p>
-      )}
-      <Button
-        aria-describedby={shared ? impact : undefined}
-        onClick={moveToTrash}
-        disabled={pending}
-        data-agent-confirm={t('agent')}
-      >
-        <TrashIcon />
-        {t('trash')}
-      </Button>
-      {error && <Failure className="m-0">{error}</Failure>}
-    </div>
+    <>
+      <Tooltip
+        tip={shared ? t('impact') : null}
+        trigger={
+          <Button
+            size="small"
+            onClick={moveToTrash}
+            disabled={pending}
+            data-agent-confirm={t('agent')}
+          >
+            <TrashIcon />
+            {t('trash')}
+          </Button>
+        }
+      />
+      {error && <Failure className="order-last m-0 basis-full">{error}</Failure>}
+    </>
   );
 }

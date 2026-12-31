@@ -18,11 +18,12 @@ shots('visibility', async ({ page, main, t, sample, publish, newNote, shoot }) =
 
   await page.setViewportSize({ width: 900, height: 820 });
   const id = await publish({ title, markdown: lead });
-  await page.goto(`/notes/${id}`);
-  const choices = main.getByRole('radiogroup', { name: t.Visibility.title });
+  await page.goto(`/notes/${id}/edit`);
+  await main.getByRole('button', { name: t.Visibility.title }).click();
+  const choices = dialog.getByRole('radiogroup', { name: t.Visibility.title });
   await choices.getByRole('radio', { name: t.Visibility.choice.private }).check();
-  await shoot('change', page.locator('body'), [
+  await shoot('change', dialog, [
     choices,
-    main.getByRole('button', { name: t.Visibility.applyAction }),
+    dialog.getByRole('button', { name: t.Visibility.applyAction }),
   ]);
 });

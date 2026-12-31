@@ -21,7 +21,13 @@ const api = vi.hoisted(() => ({
 vi.mock('../../lib/api', async (original) => ({
   ...(await original<typeof import('../../lib/api')>()),
   browserApi: {
-    notes: { create: api.create, update: api.update, getDraft: api.getDraft },
+    notes: {
+      create: api.create,
+      update: api.update,
+      getDraft: api.getDraft,
+      get: async () => ({ status: 'normal', author: { handle: 'me' } }),
+    },
+    users: { get: async () => ({ pickedNotes: [] }) },
     attachments: { upload: api.upload },
     me: { get: api.me },
   },

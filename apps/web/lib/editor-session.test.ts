@@ -149,7 +149,12 @@ describe('ほかのページへ移ったあとに残った、保存できてい�
       write(session, { markdown: '変更' });
       session.fire({ type: 'save' });
       const invite = () =>
-        session.fire({ type: 'coEditorsChanged', visibility: 'public', coEditors: [bob] });
+        session.fire({
+          type: 'coEditorsChanged',
+          visibility: 'public',
+          readers: [],
+          coEditors: [bob],
+        });
       if (first === '招待') invite();
       await api.sent.at(-1)?.answer({ type: 'conflicted', current: note(id, 2, '別の文') });
       if (first === '競合') invite();
@@ -164,7 +169,7 @@ describe('ほかのページへ移ったあとに残った、保存できてい�
     write(session, { markdown: '変更' });
     session.fire({ type: 'save' });
     takeWrites();
-    session.fire({ type: 'coEditorsChanged', visibility: 'public', coEditors: [bob] });
+    session.fire({ type: 'coEditorsChanged', visibility: 'public', readers: [], coEditors: [bob] });
     const changed = takeWrites();
     await api.accept(2, id);
     expect(session.state.note).toMatchObject({ version: 2, coEditors: [bob] });
@@ -178,7 +183,12 @@ describe('ほかのページへ移ったあとに残った、保存できてい�
       write(session, { markdown: '変更' });
       session.fire({ type: 'save' });
       const invited = () =>
-        session.fire({ type: 'coEditorsChanged', visibility: 'public', coEditors: [bob] });
+        session.fire({
+          type: 'coEditorsChanged',
+          visibility: 'public',
+          readers: [],
+          coEditors: [bob],
+        });
       if (first === '招待') invited();
       await api.sent
         .at(-1)
@@ -193,7 +203,7 @@ describe('ほかのページへ移ったあとに残った、保存できてい�
     const api = heldApi();
     const { session } = open(editorSession(initialAutosave(shared), api.send, 'u'), api);
     session.fire({ type: 'publish', confirmed: confirmationOf(session.state) });
-    session.fire({ type: 'coEditorsChanged', visibility: 'public', coEditors: [] });
+    session.fire({ type: 'coEditorsChanged', visibility: 'public', readers: [], coEditors: [] });
     await api.sent.at(-1)?.answer({ type: 'published', note: { ...shared, publishedRevision: 1 } });
     expect(session.state.note).toMatchObject({ publishedRevision: 1, coEditors: [] });
     expect(session.state.target.coEditors).toEqual([]);

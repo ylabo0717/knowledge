@@ -9,7 +9,6 @@ import { FileCodeIcon, HistoryIcon, InfoIcon, PenIcon } from '../../../component
 import { ClientMessages } from '../../../i18n/client-messages';
 import { API_PREFIX, type Backlink, type CommentThread, type NoteDraft } from '../../../lib/api';
 import { findForPage, forPage, sectionForPage, serverApi } from '../../../lib/api-server';
-import type { ChosenPeople } from '../../../lib/audience';
 import { sharingFiles, withCardsAndPreviews, withCommentCards } from '../../../lib/body-cards';
 import { bodyLang } from '../../../lib/body-words';
 import { bookNotePath, openBook } from '../../../lib/books';
@@ -73,18 +72,14 @@ import { MuteNoteButton } from './mute-note-button';
 import { NoteAuthor, NoteByline } from './note-author';
 import { CopyBookPosition } from './note-links';
 import { MissingSection, NoteToc } from './note-toc';
-import { OutdatedButton } from './outdated-button';
 import { OutdatedNotice } from './outdated-notice';
-import { PickNoteButton } from './pick-note-button';
 import { QuoteButton, QuoteScope } from './quote-comment';
 import { ReadingBody } from './reading-body';
 import { ReadingResume } from './reading-resume';
 import { ReadingSettingsButton, ReadingView } from './reading-view';
 import { SectionLinkLanding } from './section-link-landing';
 import { SideReactions } from './side-reactions';
-import { TrashButton } from './trash-button';
 import { ViewRecorder } from './view-recorder';
-import { VisibilityControl } from './visibility-control';
 
 type Params = Promise<{ id: string }>;
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -96,7 +91,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 /**
  * 読む画面。公開中の版を出す。ログインが要り、編集できる人（持ち主と共同編集者）には編集へのリンクと下書きの状態を出す。
  * 未公開の原稿か未公開の変更があれば、持ち主と共同編集者だけが「下書きを読む」を開くたびに最新の下書きを読める。
- * 持ち主には公開範囲の切り替えと「ゴミ箱へ移す」も出す。
+ * 公開範囲や「ゴミ箱に移す」など、持ち主がノートを変える操作は、読むじゃまにならないよう編集画面だけに置く。
  * 「履歴」はだれにでも出す（ほかの人には、API がほかの人に見せた版だけに絞る）。
  * 持ち主のほかの人には、履歴と並べて「ミュート」を出し、このノートをトップと自分への通知から除けるようにする（MuteNoteButton）。
  * 持ち主が「この情報は古い」とした（OutdatedButton）ノートにはそのことを、なければ最終更新から 1 年以上たったノートに何年以上たって
@@ -157,23 +152,15 @@ export default function NotePage({
           'Interests',
           'Like',
           'LinkPreview',
-          'OutdatedButton',
-          'PickNote',
           'QuoteButton',
           'ReachHints',
-          'PeoplePicker',
-          'Readers',
-          'CoEditors',
           'DraftPreview',
           'ReadingResume',
           'ReadingSettings',
           'SectionLink',
           'Successor',
           'Toc',
-          'TrashButton',
           'UnavailableFiles',
-          'SecretWarning',
-          'Visibility',
         ]}
       >
         <CommentCountScope>
@@ -422,26 +409,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
               <ReadingSettingsButton />
             </span>
           </div>
-          {note.permissions.manage && (
-            <FreshOnOpen>
-              <OwnerActions
-                id={note.id}
-                visibility={note.visibility}
-                publishedRevision={note.revision}
-                people={draft}
-              >
-                {/* 選んでいるかは、持ち主（自分）の情報から分かる。取れなければボタンを出さない */}
-                {author !== null && (
-                  <PickNoteButton
-                    id={note.id}
-                    handle={author.handle}
-                    initial={author.pickedNotes.some((picked) => picked.id === note.id)}
-                  />
-                )}
-                <OutdatedButton id={note.id} initial={note.status === 'outdated'} />
-              </OwnerActions>
-            </FreshOnOpen>
-          )}
+          {note.permissions.manage && <RereadIfTrashed id={note.id} />}
           {draft?.hasUnpublishedChanges && (
             <>
               <p className={`${notice} print:hidden`}>
@@ -701,52 +669,9 @@ function Unpublished({ draft, manages }: { draft: NoteDraft; manages: boolean })
           {t('history')}
         </Link>
       </div>
-      {manages && (
-        <OwnerActions
-          id={draft.id}
-          visibility={draft.visibility}
-          publishedRevision={draft.publishedRevision}
-          people={draft}
-        />
-      )}
+      {manages && <RereadIfTrashed id={draft.id} />}
       <DraftPreview id={draft.id} pageTitle={draft.title} />
       <p className={alert}>{t('unpublished', { audience: publicationAudience(draft).audience })}</p>
     </article>
-  );
-}
-
-/** 持ち主だけが使う操作。公開範囲の切り替えを左に、ほかのボタンを右に寄せる */
-function OwnerActions({
-  id,
-  visibility,
-  publishedRevision,
-  people,
-  children,
-}: Pick<NoteDraft, 'id' | 'visibility' | 'publishedRevision'> & {
-  /** 選んだ人。下書きを取れなければ null */
-  people: ChosenPeople | null;
-  children?: ReactNode;
-}) {
-  return (
-    <div className="my-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-control border border-border px-3 py-2 text-meta print:hidden">
-      <VisibilityControl
-        id={id}
-        initial={{
-          visibility,
-          people: people && { readers: people.readers, coEditors: people.coEditors },
-        }}
-        publishedRevision={publishedRevision}
-      />
-      <div className="flex flex-wrap items-center gap-2">
-        {children}
-        <RereadIfTrashed id={id} />
-        <TrashButton
-          id={id}
-          visibility={visibility}
-          publishedRevision={publishedRevision}
-          people={people && { readers: people.readers, coEditors: people.coEditors }}
-        />
-      </div>
-    </div>
   );
 }

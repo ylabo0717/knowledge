@@ -24,6 +24,11 @@ const again: AutosaveEvent = { type: 'fork', key: '新しい鍵' };
 const changed: AutosaveEvent = { type: 'forked', current: { ...note(2, '別の内容'), id: 'copy' } };
 const oldReply: AutosaveEvent = { type: 'forked', current: { ...latest, id: 'old-copy' } };
 const load: AutosaveEvent = { type: 'loadLatest', since: mine, current: latest };
+/** 食い違いのあいだに、公開範囲のダイアログで非公開にした */
+const hide: AutosaveEvent = {
+  type: 'audienceChanged',
+  current: { ...start.target, visibility: 'private' },
+};
 const overwrite: AutosaveEvent = { type: 'overwrite' };
 const sending = {
   kind: 'conflict',
@@ -101,6 +106,15 @@ export const conflicts: Scenario[] = [
       save: null,
     },
   },
+  ...[
+    { reply: '失って', event: lost, visibility: 'public' as const },
+    { reply: '断られて', event: denied, visibility: 'private' as const },
+  ].map(({ reply, event, visibility }) => ({
+    name: `退避を${reply}から非公開に変えて送り直すと、公開範囲は ${visibility} になる`,
+    initial: conflict,
+    events: [fork, event, hide, retry],
+    expected: { save: { kind: 'fork', key: fork.key, draft: mine, visibility } } as const,
+  })),
   {
     name: '断られた退避は同じ鍵で追記後の原稿を送る',
     initial: conflict,

@@ -18,9 +18,9 @@ If you haven't added any readers or co-editors, select **Save without sharing**.
 
 ## Change visibility after publishing
 
-Open a note you own.
+Open the editor for a note you own, then select **Visibility** at the top.
 
-![Visibility options and Apply changes on a note you own](/manual/en/visibility-change.png)
+![Visibility options and Apply changes, opened from the editor](/manual/en/visibility-change.png)
 
 1. Choose **Public**, **Specific people**, or **Private**. Nothing changes until you apply your choice. You'll see the names of anyone who will lose permission to read or edit the note. If you're expanding access, you'll see which version and how many comments the new readers will be able to see.
 2. Select **Apply changes** to confirm or **Cancel** to keep the current settings.
@@ -42,4 +42,4 @@ When you switch away from **Specific people** and apply the change, the site cle
 - You can’t publish or confirm while the note or its links are being checked. If the check fails, select **Check again**.
 - If someone doesn't appear in the suggestions, try part of their name or their username. Spaces between names are optional. Users who have never logged in, are awaiting approval, or have a disabled account won't appear.
 - If someone can't open a link you sent, check whether the note's visibility settings give them access.
-- If you can't change the visibility, the note belongs to someone else. Only the owner can change who can read it.
+- If the editor doesn't show **Visibility**, the note belongs to someone else. Only the owner can change who can read it.
