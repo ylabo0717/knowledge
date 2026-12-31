@@ -62,6 +62,7 @@ type Status =
   | { kind: 'failed'; message: string }
   /** 公開範囲を変えられたかどうかが分からない。いまの公開範囲が分からないので、選んだものをもう一度反映するまで、元に戻させない */
   | { kind: 'unknown'; message: string };
+const IDLE: Status = { kind: 'idle' };
 
 /**
  * 書く画面の上の行で、公開範囲と読める人（ダイアログ）と、共同編集者（浮かせた面）を選ぶ。変えた結果は自動保存に渡し、あとの公開の照合に使う。
@@ -97,7 +98,7 @@ export function VisibilityControl({
     to: Audience;
     found?: { revision: number | null; secrets: SecretScan };
   } | null>(null);
-  const [status, setStatus] = useState<Status>({ kind: 'idle' });
+  const [status, setStatus] = useState(IDLE);
   /** 公開範囲のダイアログが開いているか */
   const [choosing, setChoosing] = useState(false);
   /** 共同編集者を選ぶ面 */
@@ -197,7 +198,7 @@ export function VisibilityControl({
     if (isDefinedError(result.error)) {
       if (result.error.code === 'COMMENTS_CHANGED') {
         await widening.onCommentsChanged();
-        return finish(wasUnknown ? status : { kind: 'idle' });
+        return finish(wasUnknown ? status : IDLE);
       }
       if (result.error.code === 'PUBLISH_TARGET_CHANGED' || result.error.code === 'NOTE_PRIVATE') {
         setChoice(null);
@@ -206,7 +207,7 @@ export function VisibilityControl({
       if (result.error.code === 'SECRETS_FOUND') {
         const found = { revision: publishedRevision, secrets: result.error.data.secrets };
         setChoice((current) => current && { ...current, found });
-        return finish(wasUnknown ? status : { kind: 'idle' });
+        return finish(wasUnknown ? status : IDLE);
       }
       const message = errorMessage(result.error, failed);
       return finish({ kind: wasUnknown ? 'unknown' : 'failed', message });
@@ -225,7 +226,7 @@ export function VisibilityControl({
   function choose(to: Audience): boolean {
     if (sending.current) return false;
     setChoice({ from: applied, to });
-    if (status.kind !== 'unknown') setStatus({ kind: 'idle' });
+    if (status.kind !== 'unknown') setStatus(IDLE);
     return true;
   }
 
@@ -237,7 +238,7 @@ export function VisibilityControl({
       const same = await widening.recheck();
       sending.current = false;
       // わけは、確かめるもの（WideningCheck）の所に出る
-      if (!same) return setStatus(status.kind === 'unknown' ? status : { kind: 'idle' });
+      if (!same) return setStatus(status.kind === 'unknown' ? status : IDLE);
     }
     const request = browserApi.notes.changeVisibility({
       id,
@@ -274,7 +275,7 @@ export function VisibilityControl({
           now.visibility !== 'private' &&
           now.coEditors.some((person) => person.handle === handle) === add,
         // 一覧と人数が変わるので、文では知らせない
-        onReached: { kind: 'idle' },
+        onReached: IDLE,
         conflict: t('coEditorsConflict'),
         failed: t('coEditorsFailed'),
         canRetry: (now) => now.visibility !== 'private',
@@ -289,7 +290,7 @@ export function VisibilityControl({
   function discard() {
     if (status.kind === 'unknown') return;
     setChoice(null);
-    setStatus({ kind: 'idle' });
+    setStatus(IDLE);
   }
 
   const failed = (status.kind === 'failed' || status.kind === 'unknown') && (

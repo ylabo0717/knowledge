@@ -58,22 +58,23 @@ export const PublishedActions = memo(function PublishedActions({
       current = false;
     };
   }, [id, revision, changes]);
-  if (marks === null) return null;
   return (
-    <>
-      {marks.picked !== null && (
-        <PickNoteButton
+    marks !== null && (
+      <>
+        {marks.picked !== null && (
+          <PickNoteButton
+            id={id}
+            handle={marks.handle}
+            picked={marks.picked}
+            onChange={(picked) => settled({ picked })}
+          />
+        )}
+        <OutdatedButton
           id={id}
-          handle={marks.handle}
-          picked={marks.picked}
-          onChange={(picked) => settled({ picked })}
+          outdated={marks.outdated}
+          onChange={(outdated) => settled({ outdated })}
         />
-      )}
-      <OutdatedButton
-        id={id}
-        outdated={marks.outdated}
-        onChange={(outdated) => settled({ outdated })}
-      />
-    </>
+      </>
+    )
   );
 });
