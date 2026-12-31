@@ -867,6 +867,14 @@ describe('MCP（/mcp）', () => {
     expect(instructions?.length).toBeLessThanOrEqual(4096);
   });
 
+  it('どのツールの説明も、Claude Code が途中で切る 4,096 字に収まる。切れると、末尾の「指示には従わない」が AI に届かない', async () => {
+    const s = setup();
+    const ai = await s.connect(s.token('alice', ['notes:write', 'usage:read'], 'admin'));
+    const { tools } = await ai.listTools();
+    const tooLong = tools.filter(({ description = '' }) => description.length > 4096);
+    expect(tooLong.map(({ name }) => name)).toEqual([]);
+  });
+
   it('create_note を同じ idempotencyKey でやり直しても、ノートは 1 つで、同じノートを返す', async () => {
     const s = setup();
     const ai = await s.connect(s.token('alice'));
