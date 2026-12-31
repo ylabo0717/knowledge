@@ -82,6 +82,7 @@ export const PublishedActions = memo(function PublishedActions({
           />
         )}
         <OutdatedButton
+          key={revision}
           id={id}
           outdated={marks.outdated}
           successorId={marks.successor?.id ?? null}
