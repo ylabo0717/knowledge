@@ -482,8 +482,9 @@ function Confirming({
       type: 'publish',
       confirmed: confirmation,
       confirmSecrets: secrets !== null,
-      clearOutdated: marked && !keepsOutdated,
-      expectedSuccessorId: marked && !keepsOutdated ? base.publication.successorId : undefined,
+      ...(marked && !keepsOutdated
+        ? { clearOutdated: true, expectedSuccessorId: base.publication.successorId }
+        : { clearOutdated: false }),
     });
     onSubmit(next);
   }
