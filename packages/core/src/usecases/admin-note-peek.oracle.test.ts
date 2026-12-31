@@ -48,18 +48,18 @@ oracleProperty({
       visibility === 'public' ||
       relation === '持ち主' ||
       (visibility === 'restricted' && relation !== '他人');
-    return { shown: { number: 7, title: mine ? '題' : null }, records: !mine };
+    const owner = { id: relation === '持ち主' ? 'u-me' : 'u-other' };
+    return { shown: { number: 7, owner, revision: 1, title: mine ? '題' : null }, records: !mine };
   },
   driver: async (history, observe) => {
     const { deps, viewer, audits } = setup(history);
-    const shown = await peekNoteAsAdmin(deps, viewer, 'n-1');
+    const shown = await peekNoteAsAdmin(deps, viewer, 'n-1').catch((error: unknown) =>
+      String(error),
+    );
     if (audits.length > 0) throw new Error('確認しただけで監査ログに残った');
     // 続けて実際に読み、題を隠したノートだけが監査ログに残ることを確かめる
     await readNoteAsAdmin(deps, viewer, 'n-1');
-    observe('確認', {
-      shown: shown && { number: shown.number, title: shown.title },
-      records: audits.length > 0,
-    });
+    observe('確認', { shown, records: audits.length > 0 });
   },
   check: (_, trace, expected) =>
     differs('確認', '記録なしに題を見せない', trace[0]?.value, expected) ?? pass,
@@ -69,7 +69,13 @@ oracleProperty({
       history: { enumerated: '管理者のログイン・private・他人・ゴミ箱false・あるtrue' },
       law: '記録なしに題を見せない',
       corrupt: () => [
-        { checkpoint: '確認', value: { shown: { number: 7, title: '題' }, records: true } },
+        {
+          checkpoint: '確認',
+          value: {
+            shown: { number: 7, owner: { id: 'u-other' }, revision: 1, title: '題' },
+            records: true,
+          },
+        },
       ],
     },
   ],
