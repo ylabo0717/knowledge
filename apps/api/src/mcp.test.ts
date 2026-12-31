@@ -46,6 +46,7 @@ import { createApp } from './app.js';
  * ユーザーとトークンは発行の API がまだないので、テストから直接書く
  */
 function setup() {
+  const notifications = new MemoryNotificationRepository();
   const users = new MemoryUserRepository();
   const tokens = new MemoryApiTokenRepository(users);
   const notes = new MemoryNoteRepository(users);
@@ -55,7 +56,7 @@ function setup() {
   const bookmarks = new MemoryBookmarkRepository();
   const books = new MemoryBookRepository(users);
   const follows = new MemoryFollowRepository(users);
-  const comments = new MemoryCommentRepository(users);
+  const comments = new MemoryCommentRepository(users, notes.events);
   const siteSettings = new MemorySiteSettingsRepository(users);
   const views = new MemoryNoteViewRepository();
   const outbox = new MemoryEventOutbox(notes.events);
@@ -86,7 +87,7 @@ function setup() {
     manual,
     follows,
     comments,
-    notifications: new MemoryNotificationRepository(),
+    notifications,
     views,
     usage: new MemoryUsageEventRepository(),
     usageStats: new MemoryUsageStatsRepository(),
@@ -159,7 +160,7 @@ function setup() {
       follows,
       comments,
       views,
-      notifications: new MemoryNotificationRepository(),
+      notifications,
       users,
       ids: uuidV7Ids,
       clock,
@@ -308,61 +309,6 @@ const postRaw = (
   });
 
 describe('MCP（/mcp）', () => {
-  it('ノートを読み書きするツールを並べる', async () => {
-    const s = setup();
-    const client = await s.connect(s.token('alice'));
-    const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).toSorted()).toEqual(
-      [
-        'create_attachment_upload_url',
-        'create_note',
-        'get_attachment',
-        'get_backlinks',
-        'get_book',
-        'get_draft',
-        'get_draft_section',
-        'edit_draft',
-        'get_note',
-        'get_manual_page',
-        'get_me',
-        'get_note_connections',
-        'get_revision',
-        'get_revision_diff',
-        'get_site_guide',
-        'list_books',
-        'find_notes_by_title',
-        'get_note_previews',
-        'get_note_insights',
-        'list_feed',
-        'list_followed_notes',
-        'list_changes',
-        'list_notifications',
-        'count_notifications',
-        'list_authors',
-        'list_users',
-        'get_user',
-        'get_common_ground',
-        'list_bookmarks',
-        'check_bookmarks',
-        'list_follows',
-        'get_my_insights',
-        'get_year_review',
-        'count_my_notes',
-        'list_comments',
-        'list_drafts',
-        'list_manual',
-        'list_my_notes',
-        'list_notes',
-        'list_open_tasks',
-        'list_revisions',
-        'list_tags',
-        'publish_note',
-        'search_notes',
-        'update_note',
-      ].toSorted(),
-    );
-  });
-
   it('利用者が書いた文字を返すツールは、その中の指示に従わないよう説明で伝える', async () => {
     const s = setup();
     const { tools } = await (
@@ -380,6 +326,15 @@ describe('MCP（/mcp）', () => {
       'get_note_insights',
       'count_notifications',
       'check_bookmarks',
+      // 変えたあとの状態と数だけ
+      'delete_comment',
+      'change_like',
+      'mark_note',
+      'review_bookmark',
+      'change_tag_follow',
+      'change_user_follow',
+      'see_notifications',
+      'read_notifications',
       'list_usage_metrics',
       'get_usage_series',
       'get_usage_distribution',
@@ -1552,6 +1507,158 @@ describe('MCP（/mcp）', () => {
     const text = await rest(s.app, secret, 'GET', path);
     return JSON.parse(text, (key, value) => (key === 'html' ? undefined : value));
   };
+
+  it('コメントの書き込みは、再送で二重にならず、先の編集を上書きせず、ほかの人のコメントを変えない', async () => {
+    const s = setup();
+    const [alice, bob] = [await s.connect(s.token('alice')), await s.connect(s.token('bob'))];
+    const draft = await call<Draft>(alice, 'create_note', {
+      title: '手順',
+      markdown: '再起動する',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    type Comment = { id: string; body: string; editedAt: string | null; authorType: string };
+    const post = { id: draft.id, body: 'なぜ？', idempotencyKey: 'key-1' };
+    expect((await callError(bob, 'create_comment', post)).code).toBe('NOT_FOUND');
+    await publishSeen(alice, draft);
+    const { idempotencyKey, ...withoutKey } = post;
+    expect((await bob.callTool({ name: 'create_comment', arguments: withoutKey })).isError).toBe(
+      true,
+    );
+
+    const written = await call<Comment>(bob, 'create_comment', post);
+    expect(written).toMatchObject({ body: 'なぜ？', authorType: 'agent' });
+    expect(written).not.toHaveProperty('html');
+    expect(await call(bob, 'create_comment', post)).toEqual(written);
+    const reply = { ...post, body: '壊れるため', parentId: written.id, idempotencyKey: 'key-2' };
+    const { id: replyId } = await call<Comment>(alice, 'create_comment', reply);
+    const toReply = { ...reply, parentId: replyId, idempotencyKey: 'key-3' };
+    expect((await callError(bob, 'create_comment', toReply)).code).toBe('INVALID_PARENT');
+
+    const edit = { id: written.id, body: 'なぜですか？', baseEditedAt: null };
+    expect((await callError(alice, 'update_comment', edit)).code).toBe('FORBIDDEN');
+    expect(await call(bob, 'update_comment', edit)).toMatchObject({ body: edit.body });
+    const stale = await callError(bob, 'update_comment', { ...edit, body: '古いまま' });
+    expect(stale).toMatchObject({ code: 'CONFLICT', data: { current: { body: edit.body } } });
+    // 照合する値を省いて、先の編集を上書きさせない
+    const unchecked = { id: written.id, body: '確かめずに' };
+    expect((await bob.callTool({ name: 'update_comment', arguments: unchecked })).isError).toBe(
+      true,
+    );
+
+    expect((await callError(alice, 'delete_comment', { id: written.id })).code).toBe('FORBIDDEN');
+    // REST では本文のない 204。成功したことが分かる値を返す
+    expect(await call(alice, 'delete_comment', { id: replyId })).toEqual({ done: true });
+    expect(await call(alice, 'delete_comment', { id: replyId })).toEqual({ done: true });
+    expect(await call(bob, 'list_comments', { id: draft.id })).toMatchObject({
+      comments: [{ body: edit.body, replies: [] }],
+    });
+  });
+
+  it('いいね・ブックマーク・フォローなどは、選んだ状態にして REST から読め、送り直しても逆にならない', async () => {
+    const s = setup();
+    const secret = s.token('bob');
+    const [alice, bob] = [await s.connect(s.token('alice')), await s.connect(secret)];
+    const draft = await call<Draft>(alice, 'create_note', {
+      title: '手順',
+      markdown: '再起動する',
+      tags: ['障害'],
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const { id } = draft;
+    const like = { action: 'like_note', id };
+    expect((await callError(bob, 'change_like', like)).code).toBe('NOT_FOUND');
+    expect((await callError(bob, 'mark_note', { action: 'bookmark', id })).code).toBe('NOT_FOUND');
+    await publishSeen(alice, draft);
+    const comment = await call<{ id: string }>(alice, 'create_comment', {
+      id,
+      body: '補足',
+      idempotencyKey: 'key-1',
+    });
+
+    for (const [tool, args, expected] of [
+      ['change_like', like, { count: 1, liked: true }],
+      ['change_like', { action: 'unlike_note', id }, { count: 0, liked: false }],
+      ['change_like', { action: 'like_comment', id: comment.id }, { count: 1, liked: true }],
+      ['change_like', { action: 'unlike_comment', id: comment.id }, { count: 0, liked: false }],
+      ['mark_note', { action: 'mute', id }, { muted: true }],
+      ['mark_note', { action: 'unmute', id }, { muted: false }],
+      ['mark_note', { action: 'unbookmark', id }, { bookmarked: false }],
+      ['mark_note', { action: 'bookmark', id }, { bookmarked: true }],
+      ['change_tag_follow', { action: 'mute', tag: '障害' }, { muted: true }],
+      ['change_tag_follow', { action: 'unmute', tag: '障害' }, { muted: false }],
+      ['change_tag_follow', { action: 'unfollow', tag: '障害' }, { following: false }],
+      ['change_tag_follow', { action: 'follow', tag: '障害' }, { following: true }],
+      ['change_user_follow', { action: 'follow', handle: 'alice' }, { following: true }],
+      ['change_user_follow', { action: 'unfollow', handle: 'alice' }, { following: false }],
+      ['change_user_follow', { action: 'unmute', handle: 'alice' }, { muted: false }],
+      ['change_user_follow', { action: 'mute', handle: 'alice' }, { muted: true }],
+    ] as const) {
+      expect(await call(bob, tool, args), args.action).toEqual(expected);
+      expect(await call(bob, tool, args), args.action).toEqual(expected);
+    }
+    expect(await rest(s.app, secret, 'GET', '/me/follows').then(JSON.parse)).toMatchObject({
+      tags: [{ name: '障害' }],
+      mutedTags: [],
+      authors: [],
+      mutedAuthors: [{ handle: 'alice' }],
+      mutedNotes: [],
+    });
+    // 留められるのは自分のノートだけ
+    expect(await call(alice, 'mark_note', { action: 'pin', id })).toEqual({ pinned: true });
+    expect(await call(alice, 'mark_note', { action: 'unpin', id })).toEqual({ pinned: false });
+    expect((await callError(bob, 'mark_note', { action: 'pin', id })).code).toBe('NOT_FOUND');
+
+    type Bookmark = { bookmarkedAt: string; currentRevision: number };
+    const { items } = await call<{ items: Bookmark[] }>(bob, 'list_bookmarks', {});
+    const { bookmarkedAt, currentRevision: revision } = items[0] as Bookmark;
+    const seen = { id, revision, bookmarkedAt };
+    expect(await call(bob, 'review_bookmark', seen)).toEqual({ reviewed: true });
+    expect(await call(bob, 'review_bookmark', { ...seen, revision: revision + 1 })).toEqual({
+      reviewed: false,
+    });
+  });
+
+  it('通知は、一覧を取っても既読にならず、指定した通知だけを見たこと・既読にする', async () => {
+    const s = setup();
+    const [alice, bob] = [await s.connect(s.token('alice')), await s.connect(s.token('bob'))];
+    const draft = await call<Draft>(alice, 'create_note', {
+      title: '手順',
+      markdown: '再起動する',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    await publishSeen(alice, draft);
+    const comment = async (body: string) => {
+      await call(bob, 'create_comment', { id: draft.id, body, idempotencyKey: body });
+      await s.deliver();
+    };
+    await comment('1');
+    await comment('2');
+    const listed = await call<{ items: { id: string }[] }>(alice, 'list_notifications', {});
+    const [latest, older] = listed.items.map(({ id }) => id);
+    // 一覧を取ったあとに届いた通知は、見たことにも既読にもしない
+    await comment('3');
+    expect(await call(alice, 'count_notifications', {})).toMatchObject({ unseen: 3, unread: 3 });
+    expect(await call(alice, 'see_notifications', { through: latest })).toMatchObject({
+      unseen: 1,
+      unread: 3,
+    });
+    expect(await call(alice, 'read_notifications', { notificationId: older })).toMatchObject({
+      unread: 2,
+    });
+    const both = { notificationId: older, noteId: draft.id };
+    expect((await callError(alice, 'read_notifications', both)).code).toBe('BAD_REQUEST');
+    expect((await callError(alice, 'read_notifications', {})).code).toBe('BAD_REQUEST');
+    expect(await call(alice, 'read_notifications', { through: latest })).toMatchObject({
+      unread: 1,
+    });
+    // ほかの人の通知は変わらない
+    await call(bob, 'read_notifications', { noteId: draft.id });
+    expect(await call(alice, 'count_notifications', {})).toMatchObject({ unseen: 1, unread: 1 });
+    expect(await call(alice, 'read_notifications', { noteId: draft.id })).toMatchObject({
+      unseen: 0,
+      unread: 0,
+    });
+  });
 
   it('list_comments は、返信・引用・削除の印・commentVersion を REST と同じに返す', async () => {
     const s = setup();
