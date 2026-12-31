@@ -4,18 +4,18 @@ import { MemoryUserRepository } from './memory.js';
 const savedAt = new Date('2026-12-31T00:00:00Z');
 // 全項目で3者の値を変え、興味は並びの違いも含める。
 const values = {
-  base: { displayName: '最初', affiliation: '営業部', bio: '以前の紹介', interests: ['設計'] },
+  base: { displayName: '最初', affiliation: '', bio: '', interests: [] },
   sent: {
     displayName: '新しい名前',
     affiliation: '研究部',
     bio: '新しい紹介',
-    interests: ['和食', '洋食'],
+    interests: ['和食', '洋食', '写真', 'C++', '設計'],
   },
   other: {
     displayName: '別の名前',
     affiliation: '開発部',
     bio: '紹介',
-    interests: ['洋食', '和食'],
+    interests: ['洋食', '和食', '写真', 'C++', '設計'],
   },
 };
 const sources = ['base', 'sent', 'other'] as const;
@@ -99,7 +99,10 @@ oracleProperty({
       history: { enumerated: 'base/base/sent/base/intro' },
       law: '更新した項目',
       corrupt: () => [
-        { checkpoint: '保存', value: [true, '最初', '研究部', '新しい紹介', ['和食', '洋食']] },
+        {
+          checkpoint: '保存',
+          value: [true, '最初', '研究部', '新しい紹介', ['和食', '洋食', '写真', 'C++', '設計']],
+        },
       ],
     },
     {
@@ -107,7 +110,10 @@ oracleProperty({
       history: { enumerated: 'base/sent/sent/other/intro' },
       law: '更新した項目',
       corrupt: () => [
-        { checkpoint: '保存', value: [true, '最初', '研究部', '新しい紹介', ['和食', '洋食']] },
+        {
+          checkpoint: '保存',
+          value: [true, '最初', '研究部', '新しい紹介', ['和食', '洋食', '写真', 'C++', '設計']],
+        },
       ],
     },
     {
@@ -117,7 +123,13 @@ oracleProperty({
       corrupt: () => [
         {
           checkpoint: '保存',
-          value: [false, '新しい名前', '研究部', '新しい紹介', ['和食', '洋食']],
+          value: [
+            false,
+            '新しい名前',
+            '研究部',
+            '新しい紹介',
+            ['和食', '洋食', '写真', 'C++', '設計'],
+          ],
         },
       ],
     },
@@ -128,7 +140,13 @@ oracleProperty({
       corrupt: () => [
         {
           checkpoint: '保存',
-          value: [true, '新しい名前', '研究部', '新しい紹介', ['和食', '洋食']],
+          value: [
+            true,
+            '新しい名前',
+            '研究部',
+            '新しい紹介',
+            ['和食', '洋食', '写真', 'C++', '設計'],
+          ],
         },
       ],
     },
@@ -139,7 +157,13 @@ oracleProperty({
       corrupt: () => [
         {
           checkpoint: '保存',
-          value: [true, '新しい名前', '研究部', '新しい紹介', ['和食', '洋食']],
+          value: [
+            true,
+            '新しい名前',
+            '研究部',
+            '新しい紹介',
+            ['和食', '洋食', '写真', 'C++', '設計'],
+          ],
         },
       ],
     },
