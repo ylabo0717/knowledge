@@ -26,6 +26,7 @@ const written = ({ body }: Request, over: Partial<NoteComment> = {}): NoteCommen
   quote: body.quote ?? null,
   createdAt: '2026-12-21T10:00:00+09:00',
   editedAt: null,
+  version: 0,
   likes: { count: 0, liked: false },
   permissions: { edit: true },
   ...over,
@@ -182,11 +183,12 @@ describe('コメントの書き直し（commentSaver）', () => {
   type Edit = Parameters<CommentUpdate>[0];
   const opened = written(
     { params: { id: 'n1' }, headers: {}, body: { body: 'もと' } },
-    { editedAt: '2026-12-21T11:00:00.000Z' },
+    { version: 1, editedAt: '2026-12-21T11:00:00.000Z' },
   );
   const edited = (body: string, minute: number): NoteComment => ({
     ...opened,
     body,
+    version: minute + 1,
     editedAt: `2026-12-21T12:0${minute}:00.000Z`,
   });
   const conflict = (current: NoteComment) => fail(problem('CONFLICT', 409, { current }));
@@ -203,10 +205,10 @@ describe('コメントの書き直し（commentSaver）', () => {
     return { save: commentSaver(update, opened, () => 'わけ'), requests };
   }
 
-  it('前後の空白を除いた本文を、編集を始めたときの編集日時と一緒に送り、同じ内容が返れば保存できたとする', async () => {
+  it('前後の空白を除いた本文を、編集を始めたときの版と一緒に送り、同じ内容が返れば保存できたとする', async () => {
     const { save, requests } = saver(({ body }) => edited(body, 1));
     expect(await save(' 直した\n')).toEqual({ kind: 'saved' });
-    expect(requests).toEqual([{ id: 'c1', body: '直した', baseEditedAt: opened.editedAt }]);
+    expect(requests).toEqual([{ id: 'c1', body: '直した', baseVersion: opened.version }]);
   });
 
   it('改行をそろえる前に書いたコメント（CRLF）を変えずに保存しても、LF にそろえて返った自分の保存と食い違わない', async () => {
@@ -233,7 +235,7 @@ describe('コメントの書き直し（commentSaver）', () => {
     const { save, requests } = saver(conflict(other), ({ body }) => edited(body, 2));
     expect(await save('この画面')).toEqual({ kind: 'conflicted', current: other });
     expect(await save('この画面')).toEqual({ kind: 'saved' });
-    expect(requests.map((r) => r.baseEditedAt)).toEqual([opened.editedAt, other.editedAt]);
+    expect(requests.map((r) => r.baseVersion)).toEqual([opened.version, other.version]);
   });
 
   it('知らされたあとにまた書き直されていれば、もう一度知らせる', async () => {
@@ -255,10 +257,10 @@ describe('コメントの書き直し（commentSaver）', () => {
     const { save, requests } = saver(lost, conflict(mine), ({ body }) => edited(body, 2));
     await save('直した');
     expect(await save('直して書き足した')).toEqual({ kind: 'saved' });
-    expect(requests.map((r) => r.baseEditedAt)).toEqual([
-      opened.editedAt,
-      opened.editedAt,
-      mine.editedAt,
+    expect(requests.map((r) => r.baseVersion)).toEqual([
+      opened.version,
+      opened.version,
+      mine.version,
     ]);
   });
 

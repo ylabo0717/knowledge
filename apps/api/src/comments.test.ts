@@ -54,13 +54,14 @@ interface Comment {
   html: string;
   quote: { exact: string; prefix: string; suffix: string; revision: number } | null;
   createdAt: string;
+  version: number;
   editedAt: string | null;
   likes: { count: number; liked: boolean };
   permissions: { edit: boolean };
 }
 
 /** メモリーに持つ依存で API を組み立てる。ユーザーとトークンは、テストから直接書く */
-function setup() {
+function setup(stepMs = 60_000) {
   const users = new MemoryUserRepository();
   const tokens = new MemoryApiTokenRepository(users);
   const sessions = new MemorySessionRepository(users);
@@ -128,7 +129,7 @@ function setup() {
     ids: uuidV7Ids,
     clock: {
       now: () => {
-        current = new Date(current.getTime() + 60_000);
+        current = new Date(current.getTime() + stepMs);
         return current;
       },
     },
@@ -234,10 +235,11 @@ function setup() {
     expect(res.status).toBe(200);
   };
 
-  /** over には、書き直しのもと（baseEditedAt）など、本文のほかに送る値を渡す */
+  /** over には、書き直しのもと（baseVersion）など、本文のほかに送る値を渡す */
   const edit = (id: string, auth: string, body: string, over: Record<string, unknown> = {}) =>
-    send('PATCH', `/comments/${id}`, auth, { body, ...over });
-  const remove = (id: string, auth: string) => send('DELETE', `/comments/${id}`, auth);
+    send('PATCH', `/comments/${id}`, auth, { body, baseVersion: 0, ...over });
+  const remove = (id: string, auth: string, version = 0) =>
+    send('DELETE', `/comments/${id}`, auth, undefined, { 'if-match': `"${version}"` });
 
   return {
     user,
@@ -414,6 +416,7 @@ describe('GET / POST /notes/{id}/comments', () => {
       html: expect.any(String),
       quote: null,
       createdAt: expect.any(String),
+      version: 0,
       editedAt: null,
       likes: { count: 0, liked: false },
       permissions: { edit: true },
@@ -667,7 +670,7 @@ describe('POST /notes/{id}/comments の Idempotency-Key', () => {
     expect(afterEdit.status).toBe(409);
     expect(await afterEdit.json()).toMatchObject({ code: 'CONFLICT', data: { current: edited } });
 
-    expect((await s.remove(comment.id, bob)).status).toBe(204);
+    expect((await s.remove(comment.id, bob, 1)).status).toBe(204);
     const afterDelete = await s.postWithKey(id, bob, key, body);
     expect(afterDelete.status).toBe(409);
     expect(((await afterDelete.json()) as { data: unknown }).data).toEqual({
@@ -813,7 +816,7 @@ describe('コメントを受け付けないノート', () => {
     const { s, reader, id, existing } = await prepare();
     expect((await s.edit(existing.id, reader, '書き直した')).status).toBe(200);
     expect(await s.list(id, reader)).toMatchObject([{ id: existing.id, body: '書き直した' }]);
-    expect((await s.remove(existing.id, reader)).status).toBe(204);
+    expect((await s.remove(existing.id, reader, 1)).status).toBe(204);
     expect(await s.list(id, reader)).toEqual([]);
   });
 
@@ -1034,13 +1037,14 @@ describe('本文から選んだ文（quote）へのコメント', () => {
     ).json()) as Comment;
     const edited = await s.send('PATCH', `/comments/${posted.id}`, bob.token(), {
       body: '書き直した',
+      baseVersion: posted.version,
       quote: { ...quote, exact: '差し替え' },
     });
     expect(edited.status).toBe(200);
     expect(await edited.json()).toMatchObject({ body: '書き直した', quote });
 
     const reply = await s.comment(id, alice.token(), '返信', posted.id);
-    expect((await s.remove(posted.id, bob.token())).status).toBe(204);
+    expect((await s.remove(posted.id, bob.token(), 1)).status).toBe(204);
     expect(await s.list(id, alice.token())).toEqual([
       { id: posted.id, deleted: true, createdAt: posted.createdAt, replies: [reply] },
     ]);
@@ -1062,6 +1066,7 @@ describe('PATCH / DELETE /comments/{id}', () => {
       ...c,
       body: '書き直しました',
       html: `<p id="comment-${c.id}-">書き直しました</p>`,
+      version: 1,
       editedAt: expect.any(String),
     });
     expect(Date.parse(edited.editedAt ?? '')).toBeGreaterThan(Date.parse(c.createdAt));
@@ -1090,7 +1095,39 @@ describe('PATCH / DELETE /comments/{id}', () => {
     expect(await s.list(id, bob)).toEqual([{ ...c, replies: [] }]);
   });
 
-  it('もとにした編集日時（baseEditedAt）がいまと違えば 409 CONFLICT で、何も変えずにいまのコメントを添える', async () => {
+  it('同一時刻に別画面で保存した本文を、古い版で消したり書き換えたりできない', async () => {
+    const s = setup(0);
+    const id = await s.createPublished(s.user('alice').token());
+    const bob = s.user('bob').token();
+    const c = await s.comment(id, bob);
+    const path = `/comments/${c.id}`;
+    const first = (await (await s.edit(c.id, bob, '確認', { baseVersion: 0 })).json()) as Comment;
+    const latest = (await (
+      await s.edit(c.id, bob, '別画面の本文', { baseVersion: 1 })
+    ).json()) as Comment;
+    expect(first.editedAt).toBe(latest.editedAt);
+    await expectProblem(
+      await s.send('DELETE', path, bob, undefined, { 'if-match': '"1"' }),
+      409,
+      'CONFLICT',
+    );
+    await expectProblem(await s.edit(c.id, bob, '古い本文', { baseVersion: 1 }), 409, 'CONFLICT');
+    expect(await s.list(id, bob)).toEqual([
+      { ...latest, version: 2, body: '別画面の本文', replies: [] },
+    ]);
+    await expectProblem(await s.send('DELETE', path, bob), 428, 'PRECONDITION_REQUIRED');
+    await expectProblem(
+      await s.send('DELETE', path, bob, undefined, { 'if-match': '*' }),
+      400,
+      'BAD_REQUEST',
+    );
+    await expectProblem(await s.send('PATCH', path, bob, { body: '上書き' }), 400, 'BAD_REQUEST');
+    expect((await s.remove(c.id, bob, latest.version)).status).toBe(204);
+    expect((await s.remove(c.id, bob, latest.version)).status).toBe(204);
+    expect(await s.list(id, bob)).toEqual([]);
+  });
+
+  it('もとにした版（baseVersion）がいまと違えば 409 CONFLICT で、何も変えずにいまのコメントを添える', async () => {
     const s = setup();
     const id = await s.createPublished(s.user('alice').token());
     const bob = s.user('bob').token();
@@ -1098,25 +1135,24 @@ describe('PATCH / DELETE /comments/{id}', () => {
 
     // 2 つの画面が同じコメントを開き、先の画面が保存する
     const first = (await (
-      await s.edit(c.id, bob, '先の画面', { baseEditedAt: c.editedAt })
+      await s.edit(c.id, bob, '先の画面', { baseVersion: c.version })
     ).json()) as Comment;
-    const second = await s.edit(c.id, bob, 'あとの画面', { baseEditedAt: c.editedAt });
+    const second = await s.edit(c.id, bob, 'あとの画面', { baseVersion: c.version });
     expect(second.status).toBe(409);
     expect(await second.json()).toMatchObject({ code: 'CONFLICT', data: { current: first } });
     expect(await s.list(id, bob)).toEqual([{ ...first, replies: [] }]);
 
-    // いまのコメントをもとにすれば書き直せる。もとを付けなければ、これまでどおり照合せずに書き直す
-    const merged = await s.edit(c.id, bob, 'まとめた', { baseEditedAt: first.editedAt });
+    // いまの版をもとにすれば書き直せる
+    const merged = await s.edit(c.id, bob, 'まとめた', { baseVersion: first.version });
     expect(merged.status).toBe(200);
-    expect(await (await s.edit(c.id, bob, '照合なし')).json()).toMatchObject({ body: '照合なし' });
     await expectProblem(
-      await s.edit(c.id, bob, '形が違う', { baseEditedAt: 'きのう' }),
+      await s.edit(c.id, bob, '形が違う', { baseVersion: 'きのう' }),
       400,
       'BAD_REQUEST',
     );
-    expect((await s.remove(c.id, bob)).status).toBe(204);
+    expect((await s.remove(c.id, bob, 2)).status).toBe(204);
     await expectProblem(
-      await s.edit(c.id, bob, '戻したい', { baseEditedAt: null }),
+      await s.edit(c.id, bob, '戻したい', { baseVersion: 0 }),
       404,
       'COMMENT_NOT_FOUND',
     );
@@ -1251,7 +1287,7 @@ describe('PUT / DELETE /comments/{id}/like', () => {
     const resent = await s.postWithKey(id, bob, 'k-1', { body: '手順' });
     expect(await resent.json()).toMatchObject({ id: comment.id, likes });
     expect(await (await s.edit(comment.id, bob, '直した')).json()).toMatchObject({ likes });
-    const conflict = await s.edit(comment.id, bob, '別の画面', { baseEditedAt: null });
+    const conflict = await s.edit(comment.id, bob, '別の画面', { baseVersion: 0 });
     expect(conflict.status).toBe(409);
     expect(await conflict.json()).toMatchObject({ data: { current: { likes } } });
   });
