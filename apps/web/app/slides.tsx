@@ -5,13 +5,7 @@ import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import { type RefObject, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '../components/ui/button';
-import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  MaximizeIcon,
-  RefreshIcon,
-  XIcon,
-} from '../components/ui/icons';
+import { ArrowLeftIcon, ArrowRightIcon, MaximizeIcon, XIcon } from '../components/ui/icons';
 import { openPdf, pageCanvas } from '../lib/pdf';
 import { pdfPageStep, readPdfPage, savePdfPage, sessionStore } from '../lib/pdf-page';
 import { SlideLink } from './slide-link';
@@ -230,7 +224,6 @@ export function Slides({ frame }: { frame: HTMLElement }) {
                   retry();
                 }}
               >
-                <RefreshIcon />
                 {t('retry')}
               </Button>
             </div>

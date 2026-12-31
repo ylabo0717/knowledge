@@ -3,7 +3,6 @@
 import { useTranslations } from 'next-intl';
 import { type ReactNode, useLayoutEffect, useSyncExternalStore } from 'react';
 import { Button } from '../../components/ui/button';
-import { RefreshIcon } from '../../components/ui/icons';
 import { refreshSignedIn } from '../../lib/refresh-signed-in';
 import { hiddenDraftReason, whenSignedInKnown } from '../../lib/signed-in';
 import { alert } from '../styles';
@@ -46,7 +45,6 @@ export function useWriterNotice(userId: string) {
       <div role="alert" className={alert}>
         <p>{t(hidden)}</p>
         <Button tone="primary" onClick={() => void refreshSignedIn()}>
-          <RefreshIcon />
           {t('retry')}
         </Button>
       </div>

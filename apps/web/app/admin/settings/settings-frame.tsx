@@ -3,7 +3,6 @@
 import { useTranslations } from 'next-intl';
 import { createContext, type FormEvent, type ReactNode, useState } from 'react';
 import { Button } from '../../../components/ui/button';
-import { SaveIcon } from '../../../components/ui/icons';
 import { type ApiErrorMessage, useApiErrorMessage } from '../../../lib/api-error-message';
 import { settingsSaver } from '../../../lib/settings-saver';
 import { writtenIn } from '../../../lib/written-in';
@@ -125,7 +124,6 @@ export function SettingsFrame<Input, S extends Input>({
       </Saving>
       <div>
         <Button type="submit" tone="primary" disabled={pending} data-agent-confirm={confirm}>
-          <SaveIcon />
           {t('save')}
         </Button>
       </div>

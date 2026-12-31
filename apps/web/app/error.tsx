@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { Button } from '../components/ui/button';
-import { HomeIcon, RefreshIcon } from '../components/ui/icons';
+import { HomeIcon } from '../components/ui/icons';
 import { PageHeader } from './page-header';
 import { actions, hint, linkButton } from './styles';
 import { StumbleUsage } from './usage-recorders';
@@ -22,7 +22,6 @@ export default function ErrorPage({ error, retry }: { error: unknown; retry: () 
       <p className="text-muted">{t('description')}</p>
       <div className={`${actions} mt-6`}>
         <Button tone="primary" onClick={retry}>
-          <RefreshIcon />
           {t('reload')}
         </Button>
         <Link href="/" className={linkButton()}>

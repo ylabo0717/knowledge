@@ -4,7 +4,6 @@ import { ssoSettingsInput } from '@knowledge/contract';
 import { useTranslations } from 'next-intl';
 import { useId, useState } from 'react';
 import { Field, FieldLabel } from '../../../../components/ui/field';
-import { CheckIcon } from '../../../../components/ui/icons';
 import { Select } from '../../../../components/ui/select';
 import {
   browserApi,
@@ -155,12 +154,7 @@ function CheckConnection({
         };
       }}
     >
-      {(pending) => (
-        <>
-          <CheckIcon />
-          {t(pending ? 'checking' : 'check')}
-        </>
-      )}
+      {(pending) => <>{t(pending ? 'checking' : 'check')}</>}
     </TrySettings>
   );
 }

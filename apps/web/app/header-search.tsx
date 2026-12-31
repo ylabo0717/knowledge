@@ -20,7 +20,7 @@ import {
   DialogFieldTrigger,
   DialogTitle,
 } from '../components/ui/dialog';
-import { CalendarIcon, PenIcon, SearchIcon, XIcon } from '../components/ui/icons';
+import { CalendarIcon, PenIcon, SearchIcon } from '../components/ui/icons';
 import { useShortcut, useShortcutHint } from '../components/ui/shortcuts';
 import type { Words } from '../i18n/words';
 import { browserApi, type Note, type SearchResult } from '../lib/api';
@@ -198,10 +198,7 @@ function SearchPanel({
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <DialogTitle>{t('search')}</DialogTitle>
-        <DialogClose tone="default">
-          <XIcon />
-          {t('close')}
-        </DialogClose>
+        <DialogClose tone="default">{t('close')}</DialogClose>
       </div>
       <Command
         className="grid min-h-0 grid-rows-[auto_auto_minmax(0,1fr)] gap-2 [@media(max-height:26rem)]:gap-1"

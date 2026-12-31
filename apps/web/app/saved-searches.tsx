@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../components/ui/button';
 import { Field, FieldLabel } from '../components/ui/field';
-import { PenIcon, SaveIcon, TrashIcon, XIcon } from '../components/ui/icons';
+import { PenIcon, TrashIcon } from '../components/ui/icons';
 import { Input } from '../components/ui/input';
 import { Select } from '../components/ui/select';
 import type { Words } from '../i18n/words';
@@ -222,7 +222,6 @@ export function SaveSearch({ query }: { query: SearchQuery }) {
       <div ref={actionRow} className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {current === undefined ? (
           <Button size="small" onClick={save}>
-            <SaveIcon />
             {t('save')}
           </Button>
         ) : (
@@ -304,11 +303,9 @@ function RenameForm({
       </Field>
       <div className={actions}>
         <Button type="submit" size="small">
-          <SaveIcon />
           {t('saveName')}
         </Button>
         <Button size="small" onClick={() => onClose(focusStays())}>
-          <XIcon />
           {t('cancel')}
         </Button>
       </div>
@@ -348,7 +345,6 @@ function ReplaceForm({
           />
         </Field>
         <Button type="submit" size="small">
-          <SaveIcon />
           {t('replaceSubmit')}
         </Button>
       </ClientForm>

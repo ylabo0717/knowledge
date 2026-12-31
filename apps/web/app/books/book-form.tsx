@@ -23,7 +23,7 @@ import {
 import { flushSync } from 'react-dom';
 import { Button } from '../../components/ui/button';
 import { Field, FieldLabel } from '../../components/ui/field';
-import { HeadingIcon, SaveIcon, XIcon } from '../../components/ui/icons';
+import { HeadingIcon } from '../../components/ui/icons';
 import { Input } from '../../components/ui/input';
 import { Radio, RadioGroup } from '../../components/ui/radio';
 import { Textarea } from '../../components/ui/textarea';
@@ -357,7 +357,6 @@ export function BookForm({
         )}
         <div className={actions}>
           <Button type="submit" tone="primary" disabled={pending} data-agent-confirm={t('agent')}>
-            <SaveIcon />
             {pending ? t('saving') : t('save')}
           </Button>
           {/* 保存要求を送ったあとは、画面を離れても取り消せない。 */}
@@ -367,7 +366,6 @@ export function BookForm({
               className={linkButton('default')}
               onNavigate={() => setDiscarded(true)}
             >
-              <XIcon />
               {t('cancel')}
             </Link>
           )}

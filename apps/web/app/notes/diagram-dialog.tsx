@@ -5,7 +5,6 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '../../components/ui/dialog';
-import { CheckIcon, PenIcon, XIcon } from '../../components/ui/icons';
 import {
   type DiagramRequest,
   diagramEditorUrl,
@@ -205,13 +204,9 @@ export function DiagramDialog({
             disabled={phase !== 'ready' || !(changed || asking)}
             onClick={() => onceAnswered(save)}
           >
-            {url === null ? <PenIcon /> : <CheckIcon />}
             {t(url === null ? 'insert' : 'apply')}
           </Button>
-          <Button onClick={close}>
-            <XIcon />
-            {t('cancel')}
-          </Button>
+          <Button onClick={close}>{t('cancel')}</Button>
           {saving && (
             <span role="status" className="text-muted">
               {t('exporting')}

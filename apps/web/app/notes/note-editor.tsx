@@ -24,13 +24,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '../../components/ui/dialog';
-import {
-  FilePlusIcon,
-  HistoryIcon,
-  MaximizeIcon,
-  RefreshIcon,
-  SaveIcon,
-} from '../../components/ui/icons';
+import { FilePlusIcon, HistoryIcon, MaximizeIcon } from '../../components/ui/icons';
 import { useShortcut } from '../../components/ui/shortcuts';
 import { LabeledSwitch } from '../../components/ui/switch';
 import { TitleInput } from '../../components/ui/textarea';
@@ -358,11 +352,9 @@ function ConflictPanel({
           </Button>
         )}
         <Button disabled={busy} onClick={loadLatest}>
-          <RefreshIcon />
           {t('loadLatest')}
         </Button>
         <Button disabled={busy} onClick={onOverwrite}>
-          <SaveIcon />
           {t('overwrite')}
         </Button>
         <CopyDraft draft={draft} />
@@ -750,10 +742,7 @@ function Editor({
         </FailureMessage>
       </p>
       <div className={actions}>
-        <Button onClick={() => fire({ type: 'save' })}>
-          <RefreshIcon />
-          {t('retry')}
-        </Button>
+        <Button onClick={() => fire({ type: 'save' })}>{t('retry')}</Button>
         <CopyDraft draft={state.draft} />
       </div>
     </>
@@ -846,7 +835,6 @@ function Editor({
           {state.publishTrouble.kind === 'unknown' && !state.publishTrouble.checking && (
             <div className={`${actions} mt-2`}>
               <Button onClick={() => fire({ type: 'checkPublication' })}>
-                <RefreshIcon />
                 {tp('check', publicationStatus(state.target, state.publishTrouble.audience))}
               </Button>
             </div>

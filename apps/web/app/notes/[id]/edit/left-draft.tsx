@@ -12,7 +12,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '../../../../components/ui/alert-dialog';
-import { TrashIcon, XIcon } from '../../../../components/ui/icons';
+import { TrashIcon } from '../../../../components/ui/icons';
 import { type EditorSession, unsettledSession } from '../../../../lib/editor-session';
 import { useNoteWords } from '../../../../lib/use-note-words';
 import { PageHeader } from '../../../page-header';
@@ -82,10 +82,7 @@ function Remains({ session }: { session: EditorSession }) {
             <AlertDialogTitle>{t('confirmTitle', { title })}</AlertDialogTitle>
             <AlertDialogDescription>{t('confirmGuide')}</AlertDialogDescription>
             <div className={actions}>
-              <AlertDialogClose>
-                <XIcon />
-                {t('cancel')}
-              </AlertDialogClose>
+              <AlertDialogClose>{t('cancel')}</AlertDialogClose>
               <AlertDialogClose value="confirm" tone="danger" action={discard}>
                 <TrashIcon />
                 {t('confirm')}

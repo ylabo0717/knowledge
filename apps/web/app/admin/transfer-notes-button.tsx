@@ -13,7 +13,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '../../components/ui/dialog';
-import { ArrowRightIcon, UserIcon, XIcon } from '../../components/ui/icons';
+import { ArrowRightIcon, UserIcon } from '../../components/ui/icons';
 import { type AdminUser, browserApi } from '../../lib/api';
 import { useApiErrorMessage } from '../../lib/api-error-message';
 import { requestFailure } from '../../lib/request-failure';
@@ -267,10 +267,7 @@ function TransferForm({
         )}
       </div>
       <div className={actions}>
-        <DialogClose>
-          <XIcon />
-          {t(done === null ? 'cancel' : 'close')}
-        </DialogClose>
+        <DialogClose>{t(done === null ? 'cancel' : 'close')}</DialogClose>
         {done === null && (
           <Button
             tone="primary"

@@ -13,7 +13,6 @@ import { useLocale, useTranslations } from 'next-intl';
 import { type FormEvent, useId, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import { Field, FieldLabel } from '../../components/ui/field';
-import { SaveIcon } from '../../components/ui/icons';
 import { Input } from '../../components/ui/input';
 import { browserApi, type Introduction } from '../../lib/api';
 import { useApiErrorMessage } from '../../lib/api-error-message';
@@ -169,7 +168,6 @@ export function IntroductionForm({ userId, initial }: { userId: string; initial:
         {error !== null && <Failure className="m-0">{error}</Failure>}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={pending} data-agent-confirm={t('agent')}>
-            <SaveIcon />
             {t('save')}
           </Button>
           {dirty && (
