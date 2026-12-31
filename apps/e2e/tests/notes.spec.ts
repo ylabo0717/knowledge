@@ -926,13 +926,15 @@ test('限定コメントを確認後に編集すると、もう一度反映す�
   const otherContext = await browser.newContext(contextOptions);
   const other = await otherContext.newPage();
   await signUpToTop(other);
-  const comment = await call<{ id: string }>(reader, 'POST', `${path}/comments`, {
+  const comment = await call<{ id: string; version: number }>(reader, 'POST', `${path}/comments`, {
     data: { body: '当初の確認です' },
   });
   await (await openVisibility(writer, path)).getByText('公開', { exact: true }).click();
   await expect(writer.getByText('コメント 1 件も見えるようになります。')).toBeVisible();
   const body = '書き換えた打ち合わせ内容です';
-  await call(reader, 'PATCH', `/comments/${comment.id}`, { data: { body } });
+  await call(reader, 'PATCH', `/comments/${comment.id}`, {
+    data: { body, baseVersion: comment.version },
+  });
   const apply = writer.getByRole('button', { name: '変更を反映' });
   await apply.click();
   await expect(writer.getByText('コメントや返信が変わったため', { exact: false })).toBeVisible();
