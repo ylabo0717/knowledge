@@ -1338,6 +1338,7 @@
     "titleChanged": "Title changed from “<del>{from}</del>” to “<ins>{to}</ins>”."
   },
   "RestoreRevision": {
+    "changed": "The draft changed, so this version was not restored. Check the latest draft and reload this page.",
     "unsaved": "The version wasn't restored because you have unsaved changes or attachments",
     "failed": "Couldn't restore the version. Try again.",
     "restore": "Restore this version",
@@ -2927,7 +2928,7 @@
     "registered": "“{first}” and “{second}” are already search synonyms",
     "cannotAdd": "Couldn't add “{first}” and “{second}” to the search synonyms. {error}",
     "added": "Added “{first}” and “{second}” to the search synonyms. Not saved yet.",
-    "ssoGuide": "Lets people log in with an identity provider account (Entra ID, Keycloak, and others). If no domains are set in the <a>login settings</a>, setting up SSO turns off logging in with an email code.",
+    "ssoGuide": "Lets people log in with an identity provider account (Entra ID, Keycloak, and others).",
     "mailTemplatesGuide": "Each email uses the language its recipient has chosen.",
     "semanticSearchGuide": "Lets people find notes that are similar in meaning even if the words differ. You can check whether the index is ready on the <a>delivery status</a> page.",
     "siteGuideGuide": "The text shown on <about>About this site</about> in the menu. Changes are shown to everyone as soon as you save.",
@@ -3058,6 +3059,7 @@
     "checkConfirm": "Check the connection to the identity provider shown",
     "checkHelp": "You can check that what you've entered connects to the identity provider before saving.",
     "checked": "Connected to {issuer} with client ID “{clientId}”. After saving, try logging in with SSO in another browser before you log out.",
+    "saveGuide": "If no domains are set in the <a>login settings</a>, setting up SSO turns off logging in with an email code.",
     "checkFailed": "Couldn't check the connection. Try again.",
     "failure": {
       "unreachable": "Couldn't connect to {issuer}. Check the issuer URL and the server's network.",

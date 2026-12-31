@@ -19,9 +19,9 @@ const stored: ProfileText = { displayName: '佐藤', affiliation: '開発部', b
 /** 欄ごとの書き方。none は書き換えない、space は前後に空白を足すだけ、bad は契約に合わない */
 const edits = {
   displayName: { none: '佐藤', space: '佐藤 ', new: '田中', bad: ' ' },
-  affiliation: { none: '開発部', new: '総務部' },
-  bio: { none: '', new: 'DB の係', bad: 'あ'.repeat(101) },
-  interests: { none: '', new: 'PDF、ｐｄｆ、菓子', bad: 'a、b、c、d、e、f' },
+  affiliation: { none: '開発部', space: '開発部 ', new: '総務部', bad: 'あ'.repeat(51) },
+  bio: { none: '', space: ' ', new: 'DB の係', bad: 'あ'.repeat(101) },
+  interests: { none: '', space: ' ', new: 'PDF、ｐｄｆ、菓子', bad: 'a、b、c、d、e、f' },
 } as const;
 type Edit = { [K in keyof typeof edits]: keyof (typeof edits)[K] };
 
