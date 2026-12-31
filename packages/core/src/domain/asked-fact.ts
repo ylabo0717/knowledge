@@ -1,38 +1,45 @@
 /**
  * おすすめの検索（match が hybrid）の言葉が求めている事実と、それを節が書いているかの読み分け。
  * 意味の近さは話題の近さなので、「いつ生まれた？」に出生地だけを書いた節も近くなる。類似度の下限を上げると、正しいノートも外れる。
- * そこで、言葉の終わりではっきり尋ねている事実について、その答えになり得る文字（日付なら数字など）がまったくない節だけを使わない。
+ * そこで、言葉の終わりではっきり尋ねている事実について、その答えになり得る文字（時期なら数字など）がまったくない節だけを使わない。
  * 答えの書き方はいくらでもあるので、決まった書き方を求めず、迷えば書いているとみなす。何が答えかまでは見ないので、同じ話題の
- * 別の数字を書いた節は残る。種類を足すときは、公開データの評価（scripts/search-benchmark）で、正しいノートが外れないことを確かめる
+ * 別の数字を書いた節は残る。だれの、何の事実かも見ない。名前は言い換え・略し方・表記の違い（彼女、信長、米国）や親の見出しで書かれ、
+ * 確かめると正しいノートが外れるわりに、公開データで減る候補は 2 割に満たなかった。
+ * 種類を足すときは、公開データの評価（scripts/search-benchmark）で、正しいノートが外れないことを確かめる
  */
 
-/** 尋ねられる事実の種類。past は、過去の出来事の時期 */
-type FactKind = 'birth' | 'death' | 'past' | 'area' | 'maximum' | 'minimum' | 'version';
+/** 尋ねられる事実。生まれた日、亡くなった日、過去の出来事の時期、面積、上限、下限、バージョン */
+export type AskedFact = 'birth' | 'death' | 'past' | 'area' | 'maximum' | 'minimum' | 'version';
 
-/** 言葉が求めている事実。subject は、誰の・何の事実か（subjectOf）。対象を確かめない種類では空 */
-export interface AskedFact {
-  kind: FactKind;
-  subject: string[][];
-}
-
-/** 日付や時期になり得る文字。「漢代」「昨年」「春に」「3Q」「v2.1」のように、年月日のないものも含める */
+/** 時期になり得る文字。「漢代」「昨年」「数年前」「今朝」「v2」のように、年月日のないものも含める。「日本」の日は除く */
 const TIME =
-  '(?:[0-9]{4}|[0-9] ?(?:[年月日時週世Q]|[かカヵケヶ箇]月|四半期)|[0-9][/:.][0-9]|FY ?[0-9]|Q[1-4]|[〇一二三四五六七八九十元][年月日]|世紀|年代|時代|[一-龥]代|[昨去今本同翌前先来次][年月日週回]|明日|当[時初]|戦[前後中]|[春夏秋冬](?:に|の|頃)|[月火水木金土日]曜|[ァ-ヴー]紀)';
-/** 人の略歴の初めに書く、生まれた年と亡くなった年（「（1895年7月18日 - 1991年）」）。1 行の中だけを見る */
-const LIFESPAN = '[0-9]{3,4}[^。\\n]{0,60}?[-–〜~—―‐−]';
-/** 日付と event を続けて書いているか。見出しや表の項目名の下に日付だけを書くこともあるので、行はまたいでよい */
+  '(?:[0-9年月週昨今翌朝夜昔春夏秋冬頃]|日(?!本)|おととい|きのう|世紀|時代|[一-龥]代|当[時初]|戦[前後中]|[ァ-ヴー]紀|明治|大正|昭和|平成|令和|江戸|January|February|March|April|May|June|July|August|September|October|November|December)';
+/** 人の略歴の初めに書く、生まれた年と亡くなった年（「（1895年7月18日 - 1991年）」）か、生まれた年だけの括弧。1 行の中だけを見る */
+const LIFESPAN = '[0-9]{3,4}[^。\\n]{0,60}?[-–〜~—―‐−]|\\([^)\\n]*[0-9]{3,4}';
+/** 時期と event を続けて書いているか。見出しや表の項目名の下に日付だけを書くこともあるので、行はまたいでよい */
 const dated = (event: string) =>
-  new RegExp(`${LIFESPAN}|${TIME}[^。]{0,200}?(?:${event})|(?:${event})[^。]{0,200}?${TIME}`, 'u');
+  new RegExp(`${LIFESPAN}|${TIME}[^。]{0,200}?(?:${event})|(?:${event})[^。]{0,200}?${TIME}`, 'iu');
 
 const MAXIMUM = '上限|最大(?!限)|最高|最長|最多';
 const MINIMUM = '下限|最小(?!限)|最低(?!限)|最短|最少';
+const MAXIMUM_WORD = new RegExp(MAXIMUM, 'u');
+const MINIMUM_WORD = new RegExp(MINIMUM, 'u');
+/** 反対の値を書いた語句（「下限は 1KB」） */
+const phrases = (words: string) => new RegExp(`(?:${words})[^。、\\n]{0,20}`, 'gu');
+const MAXIMUM_PHRASES = phrases(MAXIMUM);
+const MINIMUM_PHRASES = phrases(MINIMUM);
+/** 反対の値だけを書いた文字ではないか。尋ねた値の言葉があるか、反対の値の語句がないか、それを除いても数が残れば使う */
+function limited(text: string, wanted: RegExp, opposite: RegExp): boolean {
+  const rest = text.replaceAll(opposite, '');
+  return wanted.test(text) || rest === text || /[0-9一二三四五六七八九十百千万]/u.test(rest);
+}
 
 const END = '(?:です|でし(?:ょう|た))?か?\\?*$';
 const WHEN = '(?:いつ|何年|何世紀)(?:ごろ|頃)?に?';
 /** 項目の名前だけを挙げたか、その値を尋ねた終わり方（「〜は？」「〜はどれくらいですか」「〜を教えて」） */
 const VALUE = `(?:(?:は|って)?(?:${WHEN}|いくつ|どの?くらい|どれくらい|どれ|何[^、。?]{0,10})?${END}|を教えて[^、。?]{0,6}\\??$)`;
-/** ほかの項目と並べて尋ねた言葉（「上限と下限は？」）は、片方の答えだけの節も使うので読まない */
-const ALONE = '(?<![とや・、,/&])';
+/** ほかの項目と並べて尋ねた言葉（「名前と生年月日は？」）は、片方の答えだけの節も使うので読まない */
+const ALONE = '(?<![とやか・、,/&]|および|及び|または|又は|ならびに)';
 
 /** 「最大」などは、値の名前（「最大文字数」）になっているときだけ読み、「日本で最大の湖」のような順位は読まない */
 const asksLimit = (limit: string, words: string) =>
@@ -51,23 +58,25 @@ const asksDate = (verb: string, past: string, label: string) =>
 interface Fact {
   /** 言葉の終わりで、この事実を尋ねているか */
   asked: RegExp;
+  /** この事実を指す言葉。2 つ以上の事実の言葉があれば、片方の答えだけの節も使うので、どちらも読まない */
+  topic?: RegExp;
   /** 節がこの事実を書いているか */
-  written: RegExp;
-  /** あれば、これに一致する節だけを written で確かめる。どちらも書いていない節は、言い方が違うだけかもしれないので使う */
-  opposite?: RegExp;
-  /**
-   * 節が対象の名前を書いているかも確かめるか。人や土地の名前は節にも同じ表記で現れるので、別の人の生年を外せる。
-   * 出来事やソフトウェアは言い換えて書くことが多く、名前を求めると正しいノートが外れるので確かめない
-   */
-  named?: true;
+  written: (text: string) => boolean;
 }
 
-const FACTS: Record<FactKind, Fact> = {
+/** 正規表現を、一致するかを調べる関数にする */
+const has = (pattern: RegExp) => (text: string) => pattern.test(text);
+
+const FACTS: Record<AskedFact, Fact> = {
   birth: {
     asked: asksDate('生まれ', '生まれた', '生年'),
+    topic: /生まれ|生年/u,
     // 「サービスはいつ生まれた？」のように、人のほかにも使う
-    written: dated('生まれ|誕生|生誕|出生|年生|生年|公開|発表|開始|始ま|設立|登場|リリース'),
-    named: true,
+    written: has(
+      dated(
+        '生まれ|誕生|生誕|出生|年生|生年|公開|発表|開始|始ま|設立|登場|リリース|born|birth|founded|released',
+      ),
+    ),
   },
   death: {
     asked: asksDate(
@@ -75,78 +84,62 @@ const FACTS: Record<FactKind, Fact> = {
       '死去した|死んだ|死亡した|亡くなった|没した',
       '没年',
     ),
-    written: dated('死|没|亡|逝|崩御|薨|殺|処刑|生涯|命日|忌日|享年|最期'),
-    named: true,
+    topic: /死|亡くな|没/u,
+    written: has(
+      dated('死|没|亡|逝|崩御|薨|殺|処刑|生涯|命日|忌日|享年|最期|died|dead|death|killed'),
+    ),
   },
   past: {
     asked: new RegExp(
-      `[ただ]のは${WHEN}${END}|いつ(?!も|でも|まで|の間|間|だ|でし|に?なった)[^、。?]{0,20}(?:た|だ|まし)(?:の|ん)?${END}`,
+      `(?:た|[一-龥]んだ)のは${WHEN}${END}|いつ(?!も|でも|まで|の間|間|だ|でし|に?なった)[^、。?]{0,20}(?:た|[一-龥]んだ|まし)(?:の|ん)?${END}`,
       'u',
     ),
-    written: new RegExp(TIME, 'u'),
+    written: has(new RegExp(TIME, 'iu')),
   },
   area: {
     asked: new RegExp(`${ALONE}面積${VALUE}`, 'u'),
-    written: /面積|広さ|平方|平米|m2|ヘクタール|アール|エーカー|[0-9] ?(?:ha|坪|畳|帖|m ?[×x])/iu,
-    named: true,
+    topic: /面積/u,
+    written: has(
+      /面積|広さ|平方|平米|m2|ヘクタール|アール|エーカー|area|sq|acre|hectare|[0-9] ?(?:ha|坪|畳|帖|m ?[×x])/iu,
+    ),
   },
   maximum: {
     asked: asksLimit('上限', MAXIMUM),
-    written: new RegExp(`${MAXIMUM}|まで|以下|以内|未満|超`, 'u'),
-    opposite: new RegExp(MINIMUM, 'u'),
+    topic: MAXIMUM_WORD,
+    written: (text) => limited(text, MAXIMUM_WORD, MINIMUM_PHRASES),
   },
   minimum: {
     asked: asksLimit('下限', MINIMUM),
-    written: new RegExp(`${MINIMUM}|以上|少なくとも|[0-9][^、。\\n]{0,4}から`, 'u'),
-    opposite: new RegExp(MAXIMUM, 'u'),
+    topic: MINIMUM_WORD,
+    written: (text) => limited(text, MINIMUM_WORD, MAXIMUM_PHRASES),
   },
   version: {
     asked: new RegExp(
-      `(?:どの|何の|いくつの)バージョン[^、。?]{0,30}${END}|${ALONE}バージョン${VALUE}`,
+      `(?:どの|何の|いくつの)バージョン[^、。?]{0,30}(?:か|\\?)\\?*$|${ALONE}バージョン${VALUE}`,
       'u',
     ),
-    written: /[0-9]|最新|LTS|latest/iu,
+    topic: /バージョン/u,
+    written: has(/[0-9]|最新|安定|すべて|全|どの|LTS|latest|stable|any/iu),
   },
 };
 
-/** 全角と半角の違いで読み違えないようにそろえる。書き方の一覧は、そろえたあとの文字だけを書く（㎡ は m2 になる） */
+const KINDS = Object.keys(FACTS) as AskedFact[];
+
+/** ほかのことも一緒に尋ねる言葉（「どこでいつ生まれた？」） */
+const OTHER_QUESTION = /誰|だれ|どこ|なぜ|どうして|どうやって/u;
+
+/** 全角と半角の違いで読み違えないようにそろえる。書き方の一覧は、そろえたあとの文字だけを書く（㎡ は m2、（ は ( になる） */
 const normalized = (text: string) => text.normalize('NFKC');
 
-/** 名前は「森 国久」のように空白を入れて書くことがあるので、空白を除いて比べる */
-const compact = (text: string) => text.replaceAll(/\s/gu, '').toLowerCase();
-
-/**
- * 「〜はいつ生まれた」「〜の面積は」の、〜を語に分ける。語ごとに、どれかが書いてあればその語を書いているとみなす文字を並べる。
- * 続く漢字は、名字か名前だけ（「信長」）でも、「都」などを省いてもよいように、2 文字ずつに分ける。
- * 「彼」「妻」のような 1 文字は、名前に言い換えて書くので確かめない
- */
-function subjectOf(question: string): string[][] {
-  const [, name = ''] =
-    /^(.+?)(?:は|が|の(?:生年|没年|[^の]{0,6}面積))/u.exec(compact(question)) ?? [];
-  // 「京都出身の作家の山田花子」のような説明は、節には書いていないことが多いので、最後の名前だけを見る
-  const last = name.split(/[のでた、]/u).findLast((part) => part !== '') ?? '';
-  return (last.match(/[一-龥々]{2,}|[ァ-ヴー]+|[a-z0-9]+/gu) ?? []).map((run) =>
-    /^[一-龥々]{3,}$/u.test(run)
-      ? Array.from({ length: run.length - 1 }, (_, i) => run.slice(i, i + 2))
-      : [run],
-  );
-}
-
-/** 言葉が求めている事実。決まった事実を、言葉の終わりではっきり尋ねていなければ undefined */
+/** 言葉が求めている事実。決まった事実を 1 つだけ、言葉の終わりではっきり尋ねていなければ undefined */
 export function askedFactOf(q: string): AskedFact | undefined {
   const question = normalized(q).trim();
-  const kind = (Object.keys(FACTS) as FactKind[]).find((k) => FACTS[k].asked.test(question));
-  return kind && { kind, subject: FACTS[kind].named ? subjectOf(question) : [] };
+  if (OTHER_QUESTION.test(question)) return undefined;
+  if (KINDS.filter((kind) => FACTS[kind].topic?.test(question)).length > 1) return undefined;
+  return KINDS.find((kind) => FACTS[kind].asked.test(question));
 }
 
-/**
- * 節の文字（題・見出し・ファイル名も入れる）が、求めている事実を書いているか。対象の名前は、略したり一部の表記が違ったりするので、
- * 語の半分があればよい
- */
-export function writesFact({ kind, subject }: AskedFact, text: string): boolean {
-  const { written, opposite } = FACTS[kind];
-  const plain = normalized(text);
-  const words = compact(plain);
-  const names = subject.filter((word) => word.some((part) => words.includes(part))).length;
-  return (written.test(plain) || opposite?.test(plain) === false) && names * 2 >= subject.length;
+/** 節の文字（題・見出し・ファイル名も入れる）が、求めている事実を書いているか */
+export function writesFact(fact: AskedFact, text: string): boolean {
+  return FACTS[fact].written(normalized(text));
 }

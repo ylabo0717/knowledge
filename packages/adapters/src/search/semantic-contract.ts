@@ -385,7 +385,6 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
       const notes = [
         { title: 'a 答え', body: '山田花子は1950年に生まれた' },
         { title: 'b 出生地だけ', body: '山田花子は京都で生まれた' },
-        { title: 'c 別の人', body: '佐藤次郎は1950年に生まれた' },
         { title: 'd 山田花子（1950年 - 2020年）', body: '日本の作家' },
         { title: 'e ほかの節に答え', body: '京都の作家\n\n## 略歴\n\n山田花子は1950年に生まれた' },
         { title: 'f 別の年', body: '山田花子は1951年に生まれた' },
@@ -1161,13 +1160,13 @@ export function describeSemanticIndex(name: string, create: () => Promise<Semant
             }),
           );
         await add('a.docx', [['山田花子は京都で生まれた', near]]);
-        await add('b.docx', [['佐藤次郎は1950年に生まれた', near]]);
+        await add('b.docx', [['山田花子は病院で生まれた', near]]);
         const inText = await add('c.docx', [
           ['山田花子は京都で生まれた', near],
           ['山田花子は1950年に生まれた', far],
         ]);
         expect(found(await search(1))).toEqual([inText]);
-        const inTitle = await add('d.docx', [['1950年に生まれた', near]], '山田花子');
+        const inTitle = await add('d.docx', [['略歴', near]], '山田花子（1950年生まれ）');
         const inFilename = await add('山田花子（1950年生まれ）.docx', [['略歴', near]]);
         expect(found(await search(10)).toSorted()).toEqual(
           [inText, inTitle, inFilename].toSorted(),

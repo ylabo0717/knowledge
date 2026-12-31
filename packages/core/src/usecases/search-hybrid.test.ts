@@ -357,11 +357,7 @@ describe('searchNotesHybrid', () => {
     expect(idsOf(page)).toEqual(['a']);
     await run('山田花子はいつ生まれた？');
     await run('二重の処理の直し方');
-    expect(semanticQueries.map((query) => query.asked)).toEqual([
-      { kind: 'past', subject: [] },
-      { kind: 'birth', subject: [['山田', '田花', '花子']] },
-      undefined,
-    ]);
+    expect(semanticQueries.map((query) => query.asked)).toEqual(['past', 'birth', undefined]);
   });
 
   it('言葉が識別子だけなら意味検索の設定も読まず、識別子全体で照合する全文検索だけで返す', async () => {
