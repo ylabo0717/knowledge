@@ -27,6 +27,8 @@ interface ToolCoverage {
   tool: string;
   /** ツールの引数の例。ツールのどの引数も、どれかの例で送る。操作に届くことを確かめる */
   calls: Record<string, unknown>[];
+  /** いくつかの操作をまとめたツールで、この操作を選ぶ action */
+  action?: string;
   /** 名前を変えて送る操作の入力。操作での名前 → ツールの引数の名前 */
   renamed?: Record<string, string>;
   /** ツールで送れない入力と、返さない出力。担当の issue か理由 */
@@ -34,11 +36,20 @@ interface ToolCoverage {
 }
 
 const id = '01936f0e-0000-7000-8000-000000000001';
+const bookFields = { title: '本', emoji: '📘', description: '紹介', visibility: 'public' };
 const page = { cursor: 'cursor-1', limit: 7 };
 const range = { from: '2026-11-02', to: '2026-11-30' };
 const SAME_AS_TOOL =
   'create_attachment_upload_url で受け取った URL へ、AI が手元のファイルを直に送る。中身を MCP で送ると、AI の文脈をファイルで埋める';
+const BODY_IN_DRAFT = '本文は変わらないので返さない。get_draft で読む';
 const QUOTE_HTML = '画面が、引用した文を版の本文で探すのに使う';
+
+/** 操作を action で選ぶツール */
+const changes = (tool: string, action: string, args: Record<string, unknown>) => ({
+  tool,
+  action,
+  calls: [args],
+});
 
 const coverage: Record<string, Coverage> = {
   health: { excluded: '監視が使う。MCP につながれば、動いていると分かる' },
@@ -80,16 +91,33 @@ const coverage: Record<string, Coverage> = {
   },
   'notes.titleCandidates': { tool: 'find_notes_by_title', calls: [{ titles: ['手順'] }] },
   'notes.linkPreviews': { tool: 'get_note_previews', calls: [{ ids: [id] }] },
-  'notes.like': { todo: '#230' },
-  'notes.unlike': { todo: '#230' },
-  'notes.bookmark': { todo: '#230' },
-  'notes.reviewBookmark': { todo: '#230' },
-  'notes.unbookmark': { todo: '#230' },
-  'notes.mute': { todo: '#230' },
-  'notes.unmute': { todo: '#230' },
-  'notes.pin': { todo: '#230' },
-  'notes.unpin': { todo: '#230' },
-  'notes.changeStatus': { todo: '#229' },
+  'notes.like': changes('change_like', 'like_note', { id }),
+  'notes.unlike': changes('change_like', 'unlike_note', { id }),
+  'notes.bookmark': changes('mark_note', 'bookmark', {
+    id,
+    bookId: '01936f0e-0000-7000-8000-000000000002',
+  }),
+  'notes.reviewBookmark': {
+    tool: 'review_bookmark',
+    calls: [{ id, revision: 3, bookmarkedAt: '2026-12-01T00:00:00.000Z' }],
+  },
+  'notes.unbookmark': changes('mark_note', 'unbookmark', { id }),
+  'notes.mute': changes('mark_note', 'mute', { id }),
+  'notes.unmute': changes('mark_note', 'unmute', { id }),
+  'notes.pin': changes('mark_note', 'pin', { id }),
+  'notes.unpin': changes('mark_note', 'unpin', { id }),
+  'notes.changeStatus': {
+    tool: 'change_note_status',
+    calls: [
+      {
+        id,
+        status: 'outdated',
+        successorId: '01936f0e-0000-7000-8000-000000000002',
+        expectedSuccessorId: '01936f0e-0000-7000-8000-000000000003',
+        successorRevision: 3,
+      },
+    ],
+  },
   'notes.create': {
     tool: 'create_note',
     calls: [
@@ -131,25 +159,59 @@ const coverage: Record<string, Coverage> = {
         publishedRevision: 3,
         readers: ['bob'],
         coEditors: ['carol'],
+        audience: { visibility: 'public' },
+        clearOutdated: true,
+        expectedSuccessorId: '01936f0e-0000-7000-8000-000000000003',
       },
     ],
     renamed: { 'if-match': 'version' },
-    lacks: {
-      audience: '#229',
-      clearOutdated: '#229',
-      expectedSuccessorId: '#229',
-      confirmSecrets: '#232',
-    },
+    lacks: { confirmSecrets: '#232' },
   },
-  'notes.changeVisibility': { todo: '#229' },
-  'notes.addReader': { todo: '#229' },
-  'notes.removeReader': { todo: '#229' },
-  'notes.addCoEditor': { todo: '#229' },
-  'notes.removeCoEditor': { todo: '#229' },
-  'notes.changeAcceptsComments': { todo: '#229' },
-  'notes.trash': { todo: '#229' },
-  'notes.restore': { todo: '#229' },
-  'notes.listTrash': { todo: '#229' },
+  'notes.changeVisibility': {
+    tool: 'change_note_visibility',
+    calls: [
+      {
+        id,
+        visibility: 'restricted',
+        readers: ['bob'],
+        publishedRevision: 3,
+        expectedCommentVersion: 'v-1',
+        confirmed: { visibility: 'public', readers: [], coEditors: ['carol'] },
+      },
+    ],
+    lacks: { confirmSecrets: '#232', markdown: BODY_IN_DRAFT },
+  },
+  'notes.addReader': {
+    ...changes('change_note_people', 'add_reader', { id, handle: 'bob', publishedRevision: 3 }),
+    lacks: { confirmSecrets: '#232', markdown: BODY_IN_DRAFT },
+  },
+  'notes.removeReader': {
+    ...changes('change_note_people', 'remove_reader', { id, handle: 'bob' }),
+    lacks: { markdown: BODY_IN_DRAFT },
+  },
+  'notes.addCoEditor': {
+    ...changes('change_note_people', 'add_co_editor', { id, handle: 'bob' }),
+    lacks: { markdown: BODY_IN_DRAFT },
+  },
+  'notes.removeCoEditor': {
+    ...changes('change_note_people', 'remove_co_editor', { id, handle: 'bob' }),
+    lacks: { markdown: BODY_IN_DRAFT },
+  },
+  'notes.changeAcceptsComments': {
+    tool: 'change_accepts_comments',
+    calls: [{ id, acceptsComments: false }],
+  },
+  'notes.trash': {
+    tool: 'trash_note',
+    calls: [{ id, version: 3, publishedRevision: 2 }],
+    renamed: { 'if-match': 'version' },
+  },
+  'notes.restore': {
+    tool: 'restore_note',
+    calls: [{ id, trashGeneration: 2, dailyDate: '2026-12-30' }],
+    lacks: { markdown: BODY_IN_DRAFT },
+  },
+  'notes.listTrash': { tool: 'list_trash', calls: [{}] },
   'revisions.list': { tool: 'list_revisions', calls: [{ id }] },
   'revisions.get': [
     {
@@ -164,13 +226,34 @@ const coverage: Record<string, Coverage> = {
       lacks: { markdown: 'get_revision で読む', render: QUOTE_HTML, html: QUOTE_HTML },
     },
   ],
-  'revisions.restore': { todo: '#229' },
+  'revisions.restore': {
+    tool: 'restore_revision',
+    calls: [{ id, number: 7 }],
+    lacks: { markdown: 'get_revision の本文と同じ' },
+  },
   'comments.list': { tool: 'list_comments', calls: [{ id, ...page }] },
-  'comments.create': { todo: '#230' },
-  'comments.update': { todo: '#230' },
-  'comments.delete': { todo: '#230' },
-  'comments.like': { todo: '#230' },
-  'comments.unlike': { todo: '#230' },
+  'comments.create': {
+    tool: 'create_comment',
+    calls: [
+      {
+        id,
+        body: '確かめた',
+        parentId: 'c-1',
+        quote: { exact: '手順', prefix: '前', suffix: '後', revision: 3 },
+        idempotencyKey: 'key-1',
+      },
+    ],
+    renamed: { 'idempotency-key': 'idempotencyKey' },
+    lacks: { html: 'body と同じ中身' },
+  },
+  'comments.update': {
+    tool: 'update_comment',
+    calls: [{ id, body: '直した', baseEditedAt: '2026-12-01T00:00:00.000Z' }],
+    lacks: { html: 'body と同じ中身' },
+  },
+  'comments.delete': { tool: 'delete_comment', calls: [{ id }] },
+  'comments.like': changes('change_like', 'like_comment', { id }),
+  'comments.unlike': changes('change_like', 'unlike_comment', { id }),
   'attachments.upload': { excluded: SAME_AS_TOOL },
   'attachments.createUploadUrl': { tool: 'create_attachment_upload_url', calls: [{}] },
   'attachments.uploadToUrl': { excluded: SAME_AS_TOOL },
@@ -181,14 +264,32 @@ const coverage: Record<string, Coverage> = {
     calls: [{ q: '障害', match: 'literal', author: 'bob', note: id, ...page }],
   },
   'books.get': { tool: 'get_book', calls: [{ id }] },
-  'books.create': { todo: '#229' },
-  'books.update': { todo: '#229' },
-  'books.delete': { todo: '#229' },
+  'books.create': {
+    tool: 'create_book',
+    calls: [
+      { ...bookFields, noteIds: [id], idempotencyKey: 'key-1' },
+      { title: '本', outline: [{ kind: 'note', id }], idempotencyKey: 'key-1' },
+    ],
+    renamed: { 'idempotency-key': 'idempotencyKey' },
+  },
+  'books.update': {
+    tool: 'update_book',
+    calls: [
+      { id, version: 7, ...bookFields, noteIds: [id] },
+      { id, version: 7, outline: [{ kind: 'note', id }] },
+    ],
+    renamed: { 'if-match': 'version' },
+  },
+  'books.delete': {
+    tool: 'delete_book',
+    calls: [{ id, version: 7 }],
+    renamed: { 'if-match': 'version' },
+  },
   'tags.list': { tool: 'list_tags', calls: [{ author: 'bob' }] },
-  'tags.follow': { todo: '#230' },
-  'tags.unfollow': { todo: '#230' },
-  'tags.mute': { todo: '#230' },
-  'tags.unmute': { todo: '#230' },
+  'tags.follow': changes('change_tag_follow', 'follow', { tag: '障害' }),
+  'tags.unfollow': changes('change_tag_follow', 'unfollow', { tag: '障害' }),
+  'tags.mute': changes('change_tag_follow', 'mute', { tag: '障害' }),
+  'tags.unmute': changes('change_tag_follow', 'unmute', { tag: '障害' }),
   preview: { todo: '#231' },
   search: {
     tool: 'search_notes',
@@ -214,8 +315,11 @@ const coverage: Record<string, Coverage> = {
     calls: [{ ...page, unread: 'true', comments: 'true' }],
   },
   'notifications.count': { tool: 'count_notifications', calls: [{}] },
-  'notifications.seen': { todo: '#230' },
-  'notifications.read': { todo: '#230' },
+  'notifications.seen': { tool: 'see_notifications', calls: [{ through: id, followedThrough: 9 }] },
+  'notifications.read': {
+    tool: 'read_notifications',
+    calls: [{ notificationId: id }, { noteId: id }, { through: id, followedThrough: 9 }],
+  },
   'manual.list': { tool: 'list_manual', calls: [{ q: 'MCP', match: 'literal', locale: 'en' }] },
   'manual.get': {
     tool: 'get_manual_page',
@@ -243,10 +347,10 @@ const coverage: Record<string, Coverage> = {
   'users.list': { tool: 'list_users', calls: [{ q: 'ali', limit: 7 }] },
   'users.get': { tool: 'get_user', calls: [{ handle: 'alice' }] },
   'users.commonGround': { tool: 'get_common_ground', calls: [{ handle: 'alice' }] },
-  'users.follow': { todo: '#230' },
-  'users.unfollow': { todo: '#230' },
-  'users.mute': { todo: '#230' },
-  'users.unmute': { todo: '#230' },
+  'users.follow': changes('change_user_follow', 'follow', { handle: 'bob' }),
+  'users.unfollow': changes('change_user_follow', 'unfollow', { handle: 'bob' }),
+  'users.mute': changes('change_user_follow', 'mute', { handle: 'bob' }),
+  'users.unmute': changes('change_user_follow', 'unmute', { handle: 'bob' }),
   'authors.list': { tool: 'list_authors', calls: [{ q: 'ali', match: 'exact', limit: 7 }] },
   'me.get': { tool: 'get_me', calls: [{}] },
   'me.insights': { tool: 'get_my_insights', calls: [{}] },
@@ -407,7 +511,7 @@ describe('API と MCP の対応表', () => {
         return scope === null || hasScope(scopes, scope);
       });
       expect(listed.map(({ name }) => name).toSorted()).toEqual(
-        usable.map(({ tool }) => tool).toSorted(),
+        [...new Set(usable.map(({ tool }) => tool))].toSorted(),
       );
     },
   );
@@ -422,13 +526,71 @@ describe('API と MCP の対応表', () => {
     }
   });
 
+  it('書き込みのツールは知らない引数を断り、下書きのほかは、本人が頼んだときだけ使うよう伝える', async () => {
+    const { tools: listed } = await (await setup().connect(everything)).listTools();
+    const writes = listed.filter(({ annotations }) => annotations?.readOnlyHint === false);
+    const names = (picked: typeof listed) => picked.map(({ name }) => name).toSorted();
+    // 捨てて実行すると、頼まれたのと違う書き込みになる
+    expect(names(writes.filter((tool) => tool.inputSchema.additionalProperties !== false))).toEqual(
+      [],
+    );
+    // 下書きと添付は公開するまで本人のもの。見直しと既読は、本人が見たと言ったときに使うよう別の言い方で伝える
+    expect(
+      names(writes.filter(({ description }) => !description?.includes('本人が頼んだときだけ使う'))),
+    ).toEqual([
+      'create_attachment_upload_url',
+      'create_note',
+      'edit_draft',
+      'read_notifications',
+      'restore_revision',
+      'review_bookmark',
+      'see_notifications',
+      'update_note',
+    ]);
+  });
+
+  // 捨てて実行すると、AI は送った値で確かめられたと思い込む
+  it('操作をまとめたツールは、選んだ action で使わない引数を断り、何も呼ばない', async () => {
+    const s = setup();
+    const client = await s.connect(everything);
+    const refused: string[] = [];
+    for (const { tool, action, calls } of tools) {
+      if (action === undefined) continue;
+      const own = new Set(calls.flatMap(Object.keys));
+      const others = tools
+        .filter((other) => other.tool === tool)
+        .flatMap((other) => other.calls.flatMap(Object.entries))
+        .filter(([name]) => !own.has(name));
+      for (const [name, value] of others) {
+        const result = await client.callTool({
+          name: tool,
+          arguments: { ...calls[0], action, [name]: value },
+        });
+        expect(result.isError, `${tool} ${action} ${name}`).toBe(true);
+        expect(JSON.stringify(result.content)).toContain(`${action} では ${name} を使わない`);
+        refused.push(`${action} ${name}`);
+      }
+    }
+    expect(s.called).toEqual([]);
+    expect(refused.toSorted()).toEqual([
+      'add_co_editor publishedRevision',
+      'mute bookId',
+      'pin bookId',
+      'remove_co_editor publishedRevision',
+      'remove_reader publishedRevision',
+      'unbookmark bookId',
+      'unmute bookId',
+      'unpin bookId',
+    ]);
+  });
+
   it.each(tools)(
     '$tool は $operation を呼び、引数がすべて届く',
-    async ({ tool, operation, calls, renamed = {}, lacks = {} }) => {
+    async ({ tool, operation, action, calls, renamed = {}, lacks = {} }) => {
       const s = setup();
       const client = await s.connect(everything);
       for (const args of calls) {
-        const result = await client.callTool({ name: tool, arguments: args });
+        const result = await client.callTool({ name: tool, arguments: { ...args, action } });
         expect(JSON.stringify(result.content)).toContain('CALLED');
         const call = s.called.at(-1);
         expect(call?.operation).toBe(operation);
@@ -437,8 +599,14 @@ describe('API と MCP の対応表', () => {
 
       const listed = (await client.listTools()).tools.find(({ name }) => name === tool);
       const sent = fieldsOf(listed?.inputSchema as FieldSchema);
-      expect([...new Set(calls.flatMap(Object.keys))].toSorted()).toEqual(
-        sent.filter((field) => !field.includes('=')).toSorted(),
+      const examples = tools.filter((other) => other.tool === tool);
+      expect(
+        [...new Set(examples.flatMap((other) => other.calls.flatMap(Object.keys)))].toSorted(),
+      ).toEqual(sent.filter((field) => !field.includes('=') && field !== 'action').toSorted());
+      expect(sent.filter((field) => field.startsWith('action=')).toSorted()).toEqual(
+        examples
+          .flatMap((other) => (other.action === undefined ? [] : [`action=${other.action}`]))
+          .toSorted(),
       );
       const { input = [], output = [] } = operations.get(operation) ?? {};
       const returned = fieldsOf(listed?.outputSchema as FieldSchema);
