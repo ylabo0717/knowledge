@@ -101,6 +101,7 @@ export class GitleaksSecretScanner implements SecretScanner {
       };
       const onError = (error: Error) => {
         done();
+        discardWorker(worker);
         reject(error);
       };
       const timer = this.timers.setTimeout(() => {
