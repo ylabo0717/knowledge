@@ -86,9 +86,13 @@ const SCRIPTS_STOPPED = `
   .replace(/[^\0-\x7f]/gu, (char) => `&#${char.codePointAt(0)};`)}</p>
 `;
 
+/** HTML の決まりの空白。\s は 0xA0 にも当たるので使わない */
+const SPACES = '[\\t\\n\\f\\r ]*';
+
 /**
  * CSP は読み込みを止めるが、その前の接続は止めないので、開くか押すだけで外へ届くタグがある。どれで届くかは Chromium で 1 つずつ測った。
- * 同じ名前の属性は先に書いたものだけが効くので、タグの初めに属性を足して打ち消す。どの文字コードでも当たるよう、1 バイトを 1 文字として読む
+ * 同じ名前の属性は先に書いたものだけが効くので、タグの初めに属性を足して打ち消す。どの文字コードでも当たるよう、1 バイトを 1 文字として読む。
+ * 行き先（href）だけは、どのタグでも消す。Firefox では数式（MathML）のどの要素も、知らない名前の要素まで、href を書けばリンクになる
  */
 const DISARMED: [RegExp | string, string][] = [
   // ESC。ISO-2022-JP では、文字の切り替えをはさんでタグの名前を分けて書ける
@@ -96,13 +100,13 @@ const DISARMED: [RegExp | string, string][] = [
   // 先読み（preconnect・prerender など）をさせない。埋め込んだ（data: の）見た目の指定は残る
   [/<link(?=[\s/>])/gi, '$& rel="stylesheet"'],
   [/<i?frame(?=[\s/>])/gi, '$& src="" srcdoc=""'],
-  // 行き先を消し、sandbox で開けない新しいタブに向けて、押しても何も起きなくする。行き先を残すと、Ctrl を押しながらのクリックで開ける。
-  // ページの中の節へのリンクと分かる書き方だけは残す。空白は HTML の決まりのものだけ（\s は 0xA0 にも当たる）、値の中に < のないもの
-  // だけにする（あとの読み替えが、値の中に属性を足して引用符を閉じる）
-  [
-    /<(?:a|area)(?=[\s/>])(?!(?:[\t\n\f\r ]+(?!href|xlink)[\w-]{1,40}="[^"<]{0,200}"){0,8}[\t\n\f\r ]+href="#)/gi,
-    '$& href="#" target="_blank"',
-  ],
+  // 行き先を残すと、Ctrl を押しながらのクリックで開ける。ページの中の節（#…）と、埋め込んだ（data: の）画像や見た目の指定だけは残す。
+  // f を文字の参照にすると、属性の名前では読み替えられず href でなくなり、文の中では f と表示される。
+  // まだ続くタグの途中（$）で値が分からなければ、消す側に倒す
+  ...['f', 'F'].map((f): [RegExp, string] => [
+    new RegExp(`(?<=[Hh][Rr][Ee])${f}(?=${SPACES}(?:=(?!${SPACES}["']?(?:#|data:))|$))`, 'g'),
+    `&#${f.charCodeAt(0)};`,
+  ]),
   // SVG の動きは、スクリプトがなくてもリンク先を替えられる
   [/<(?:set|animate)(?=[\s/>])/gi, '$& attributename=""'],
 ];
@@ -126,10 +130,10 @@ async function* disarmed(html: Pieces): AsyncGenerator<Uint8Array> {
   let cut = '';
   for await (const piece of html()) {
     const text = cut + latin1(piece);
-    // タグの途中で切らない。長すぎるタグ（名前は初めにある）だけは、ためずに送る
+    // タグの途中で切らない。長すぎるタグ（名前は初めにある）だけは、ためずに送る（href の名前は分けない）
     const lastTag = text.lastIndexOf('<');
     const whole = lastTag < 0 || (lastTag === 0 && text.length >= PIECE_BYTES);
-    const end = whole ? text.length : lastTag;
+    const end = whole ? text.search(/(?:h(?:re?)?)?$/i) : lastTag;
     cut = text.slice(end);
     if (end > 0) yield disarm(text.slice(0, end));
   }

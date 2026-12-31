@@ -787,6 +787,19 @@ describe('トークンごとの回数の上限', () => {
     expect((await app.request(`/files/${crypto.randomUUID()}/a.png`, { headers })).status).toBe(
       429,
     );
+    const framed = { ...headers, 'sec-fetch-dest': 'iframe' };
+    expect((await app.request(`/html/${crypto.randomUUID()}`, { headers: framed })).status).toBe(
+      429,
+    );
+  });
+
+  it('投稿された HTML の表示は、1 回を 1 つと数える', async () => {
+    const { app, call, first, repeat } = await issueTwo();
+    await repeat(first, TOKEN_REQUESTS_PER_MINUTE - 2);
+    const headers = { authorization: first, 'sec-fetch-dest': 'iframe' };
+    expect((await app.request(`/html/${crypto.randomUUID()}`, { headers })).status).toBe(404);
+    expect((await call('GET', '/me', first)).status).toBe(200);
+    expect((await call('GET', '/me', first)).status).toBe(429);
   });
 
   it('アップロード用の一時 URL への要求も、URL ごとに数える', async () => {

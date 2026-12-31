@@ -197,10 +197,11 @@ export function createApp(deps: AppDeps) {
   });
 
   // 投稿された HTML の表示。下の共通の CSP（すべて禁じる）では動かないので、先に受けて専用の CSP を付ける
+  const limited = limitTokenRequests(deps, uploadUrlSecret);
   const fairly = shareFairly(deps, uploadUrlSecret);
   app.use('/html/*', storableUrl);
-  // htmlRoute が答える要求だけに付ける。下の共通の処理まで進む要求にも付けると、1 つの要求が 2 つ分の順番を取り、互いに待って進まなくなる
-  app.get('/html/:id', fairly);
+  // htmlRoute が答える要求だけに付ける。下の共通の処理まで進む要求にも付けると、1 つの要求を 2 回と数え、2 つ分の順番を取って、互いに待って進まなくなる
+  app.get('/html/:id', limited, fairly);
   app.route('/html', htmlRoute(deps));
 
   // API の応答は、開いても何も読み込ませず、ほかのページの枠にも入れさせない
@@ -213,7 +214,7 @@ export function createApp(deps: AppDeps) {
   );
   app.use('*', storableUrl);
   // 断る要求で DB にも本文にも触れないよう、ほかの確かめより先に置く
-  app.use('*', limitTokenRequests(deps, uploadUrlSecret));
+  app.use('*', limited);
   app.use('*', fairly);
   const uploads = limitUploads();
   const jsonBodyLimit = limitBody(MAX_BODY_BYTES, '本文が大きすぎます', countWhileReading);
