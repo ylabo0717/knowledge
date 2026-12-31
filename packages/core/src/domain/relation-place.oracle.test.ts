@@ -131,7 +131,7 @@ oracleProperty({
           ...o,
           value: {
             heading: { text: '節 B', anchor: 'b' },
-            evidence: '共有ブランチでは revert を使う。',
+            text: '共有ブランチでは revert を使う。',
           },
         })),
     },
