@@ -26,10 +26,23 @@ oracleProperty({
   model: ({ expected }) => expected,
   driver: ({ props }, observe) => {
     vi.stubGlobal('window', { innerWidth: 390, innerHeight: 844, ...props });
-    observe('表示', visibleArea());
+    let area: ReturnType<typeof visibleArea>;
+    try {
+      area = visibleArea();
+    } catch (error) {
+      observe('表示', { error: String(error) });
+      return;
+    }
+    observe('表示', area);
   },
   check: (_, trace, expected) => differs('表示', '表示領域', trace[0]?.value, expected) ?? pass,
   calibrations: [
+    {
+      name: '表示領域が未実装のときに例外を返す',
+      history: { enumerated: '未実装' },
+      law: '表示領域',
+      corrupt: () => [{ checkpoint: '表示', value: { error: 'TypeError' } }],
+    },
     {
       name: '拡大してもウィンドウ全体を使う',
       history: { enumerated: '拡大中' },
