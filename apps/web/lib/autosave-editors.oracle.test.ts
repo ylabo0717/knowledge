@@ -30,6 +30,7 @@ const hidden = ({ note: ref, target }: AutosaveState): Pick<AutosaveState, 'note
 const person = { id: 'a', handle: 'a', displayName: '花子', disabled: false };
 const invite = {
   type: 'coEditorsChanged',
+  trashScope: 'b'.repeat(64),
   visibility: 'public',
   readers: [],
   coEditors: [person],
@@ -39,6 +40,7 @@ const reader = { ...person, id: 'b', handle: 'b' };
 /** 公開範囲のダイアログで「変更を反映」を押して、確定した公開先 */
 const limit = {
   type: 'audienceChanged',
+  trashScope: 'a'.repeat(64),
   current: {
     visibility: 'restricted',
     readers: [reader],
@@ -70,6 +72,7 @@ interface History {
   /** events の前に読み始め、あとに届いた最新の下書き */
   loaded?: PublishTarget;
   expected: {
+    trashScope?: string;
     note: (typeof person)[] | null;
     target: (typeof person)[];
     alternative?: (typeof person)[];
@@ -88,7 +91,7 @@ const histories: History[] = [
   {
     name: '保存後にも招待が残る',
     events: [...saving, invite, { type: 'saved', current: note(2, '追記') }],
-    expected: invited,
+    expected: { ...invited, trashScope: 'b'.repeat(64) },
   },
   {
     name: '送信後に外した人を古い応答で戻さない',
@@ -304,6 +307,9 @@ oracleProperty({
       const alternative =
         state.status.kind === 'conflict' ? state.status.current : state.targetChanged;
       result = {
+        ...(expected.trashScope
+          ? { trashScope: state.note.id === null ? null : state.note.trashScope }
+          : {}),
         note: state.note.id === null ? null : state.note.coEditors,
         target: state.target.coEditors,
         ...(state.note.id !== null && state.note.visibility === 'private'

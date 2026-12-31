@@ -55,7 +55,9 @@ export interface Draft {
  * 要求を送ったあとに確定した、だれに見せ、だれに書かせるか。先に送った要求の遅い応答で、元に戻さないために覚える。
  * 応答より優先するものだけを持つ。公開範囲を変えたら全部、共同編集者だけを変えたら共同編集者だけ
  */
-type LaterPeople = Pick<NoteDraft, 'coEditors'> & Partial<Audience>;
+type LaterPeople = Partial<Pick<NoteDraft, 'trashScope'>> &
+  Pick<NoteDraft, 'coEditors'> &
+  Partial<Audience>;
 
 /**
  * 保存したノートを指すものと、公開の状態と、保存した題・タグ・本文で見つけた秘密情報と、保存した時刻。更新と公開の If-Match にバージョン番号を付ける。
@@ -327,9 +329,9 @@ const publishResultOf = (revision: number | null, sent: PublishTarget): PublishR
 export type AutosaveEvent =
   | { type: 'edited'; draft: Draft }
   /** 持ち主がこの画面で共同編集者を変えた。応答で、公開範囲がほかの画面で変わっていたと分かることもある */
-  | ({ type: 'coEditorsChanged' } & Audience & ChosenPeople)
+  | ({ type: 'coEditorsChanged'; trashScope: string } & Audience & ChosenPeople)
   /** 持ち主がこの画面で公開範囲を変えたか、変えようとしてほかの画面での変更が分かった。current は、画面に出した最新の公開先 */
-  | { type: 'audienceChanged'; current: PublishTarget }
+  | { type: 'audienceChanged'; trashScope: string; current: PublishTarget }
   /** 入力が止まった、ページを離れる、または「再試行」。保存するものがあれば送る */
   | { type: 'save' }
   /** アプリやタブを切り替えた。ページは残るので、未送信の入力があるときだけ保存を急ぐ */
@@ -476,10 +478,14 @@ export function withLaterPeople<T extends Audience & ChosenPeople>(
 }
 
 /** 読んでいる下書きが届いたときに優先する、before のあとに確定したもの。何も変えていなければ、届いた下書きのほうが新しい */
-export function laterPeople(before: PublishTarget, now: PublishTarget): LaterPeople | undefined {
+export function laterPeople(
+  before: PublishTarget,
+  now: PublishTarget & Partial<Pick<NoteDraft, 'trashScope'>>,
+): LaterPeople | undefined {
   const { visibility, readers, coEditors } = now;
-  if (!sameAudience(before, now)) return { visibility, readers, coEditors };
-  return peopleKey(before.coEditors) === peopleKey(coEditors) ? undefined : { coEditors };
+  const scope = now.trashScope ? { trashScope: now.trashScope } : {};
+  if (!sameAudience(before, now)) return { visibility, readers, coEditors, ...scope };
+  return peopleKey(before.coEditors) === peopleKey(coEditors) ? undefined : { coEditors, ...scope };
 }
 
 /**
@@ -719,11 +725,11 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
   switch (event.type) {
     case 'coEditorsChanged': {
       if (state.note.id === null || state.note.visibility === 'private') return stay(state);
-      const { visibility, readers, coEditors } = event;
+      const { visibility, readers, coEditors, trashScope } = event;
       // 公開範囲も変わっていたら、画面に出す公開範囲はいまのものにする。公開先（target）は変えず、次の公開で確かめ直させる
       const later: LaterPeople = sameAudience(state.note, event)
-        ? { coEditors }
-        : { visibility, readers, coEditors };
+        ? { coEditors, trashScope }
+        : { visibility, readers, coEditors, trashScope };
       return stay({
         ...settlePeople(state, later),
         note: withLaterPeople(state.note, later),
@@ -737,8 +743,8 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       const { visibility, readers, coEditors } = current;
       const seen = current.publishedRevision === state.target.publishedRevision;
       return stay({
-        ...settlePeople(state, { visibility, readers, coEditors }),
-        note: { ...state.note, ...current },
+        ...settlePeople(state, { visibility, readers, coEditors, trashScope: event.trashScope }),
+        note: { ...state.note, ...current, trashScope: event.trashScope },
         // 公開範囲は本人が画面で確かめた。公開中の版まで替わっていたら、公開の前に中身も確かめ直させる
         ...(seen ? { target: current, targetChanged: null } : { targetChanged: current }),
         // 結果の分からない公開を確かめるときに、公開と一緒に送った前の公開範囲へ戻さない

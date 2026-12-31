@@ -2783,15 +2783,44 @@ describe('ほかの人と交代で書く', () => {
       existing(),
       beingEdited({ ...byHanako(3, '本文'), coEditors: [HANAKO] }),
       { type: 'takeOver' },
-      { type: 'coEditorsChanged', visibility: 'public', readers: [], coEditors: [HANAKO, bob] },
+      {
+        type: 'coEditorsChanged',
+        trashScope: 'a'.repeat(64),
+        visibility: 'public',
+        readers: [],
+        coEditors: [HANAKO, bob],
+      },
       { type: 'takeOverFailed', message: '通信できませんでした' },
-      { type: 'coEditorsChanged', visibility: 'public', readers: [], coEditors: [HANAKO] },
+      {
+        type: 'coEditorsChanged',
+        trashScope: 'a'.repeat(64),
+        visibility: 'public',
+        readers: [],
+        coEditors: [HANAKO],
+      },
       { type: 'takeOver' },
       took(current),
     );
     expect(state.note).toMatchObject({ coEditors: [HANAKO] });
     expect(state.target.coEditors).toEqual([HANAKO]);
     expect(state.status.kind).toBe('idle');
+  });
+
+  it('公開先の変更と招待のたびに移動の確認値も受け取る', () => {
+    const current = { ...existing().target, visibility: 'public' as const };
+    const after = run(existing(), {
+      type: 'audienceChanged',
+      current,
+      trashScope: 'b'.repeat(64),
+    }).state;
+    expect(after.note).toMatchObject({ trashScope: 'b'.repeat(64) });
+    const { state } = run(after, {
+      type: 'coEditorsChanged',
+      ...current,
+      coEditors: [HANAKO],
+      trashScope: 'c'.repeat(64),
+    });
+    expect(state.note).toMatchObject({ trashScope: 'c'.repeat(64) });
   });
 
   it('引き継ぎを待つ間に確定した招待を、引き継いだ原稿と公開先の両方に残す', () => {
@@ -2801,7 +2830,13 @@ describe('ほかの人と交代で書く', () => {
       existing(),
       beingEdited({ ...byHanako(3, '本文'), coEditors: [HANAKO] }),
       { type: 'takeOver' },
-      { type: 'coEditorsChanged', visibility: 'public', readers: [], coEditors },
+      {
+        type: 'coEditorsChanged',
+        trashScope: 'a'.repeat(64),
+        visibility: 'public',
+        readers: [],
+        coEditors,
+      },
       took({ ...latest(3, '題', '本文'), coEditors: [HANAKO] }),
     );
     expect(state).toMatchObject({ note: { coEditors }, target: { coEditors } });
@@ -2810,6 +2845,7 @@ describe('ほかの人と交代で書く', () => {
   it.each(['招待', '公開先の変更'])('%sが先でも確かめ直す公開先に招待を反映する', (first) => {
     const invite: AutosaveEvent = {
       type: 'coEditorsChanged',
+      trashScope: 'a'.repeat(64),
       visibility: 'public',
       readers: [],
       coEditors: [HANAKO],
@@ -2828,7 +2864,13 @@ describe('ほかの人と交代で書く', () => {
     const { state } = run(
       existing(),
       publish,
-      { type: 'coEditorsChanged', visibility: 'public', readers: [], coEditors: [HANAKO] },
+      {
+        type: 'coEditorsChanged',
+        trashScope: 'a'.repeat(64),
+        visibility: 'public',
+        readers: [],
+        coEditors: [HANAKO],
+      },
       beingEdited(byHanako(3, '本文')),
     );
     expect(state.note).toMatchObject({ coEditors: [HANAKO] });
@@ -2840,7 +2882,13 @@ describe('ほかの人と交代で書く', () => {
       existing(),
       edited('題', '私の文'),
       save,
-      { type: 'coEditorsChanged', visibility: 'public', readers: [], coEditors: [HANAKO] },
+      {
+        type: 'coEditorsChanged',
+        trashScope: 'a'.repeat(64),
+        visibility: 'public',
+        readers: [],
+        coEditors: [HANAKO],
+      },
       { type: 'saved', current: latest(4, '題', '別の文') },
       { type: 'overwrite' },
     );
