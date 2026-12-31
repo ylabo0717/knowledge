@@ -10,9 +10,12 @@ import { type PreviewResult, PublishControl } from './publish-dialog';
 
 const get = vi.hoisted(() => vi.fn());
 const linkPreviews = vi.hoisted(() => vi.fn());
+const getDraftRelations = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
 vi.mock('../usage-recorders', () => ({ PublishCheckUsage: () => null }));
-vi.mock('../../lib/api', () => ({ browserApi: { notes: { get, linkPreviews } } }));
+vi.mock('../../lib/api', () => ({
+  browserApi: { notes: { get, linkPreviews, getDraftRelations } },
+}));
 
 const id = '018f305a-5484-7ff4-8f03-7d27d846bb95';
 const self = '018f305a-5484-7ff4-8f03-7d27d846bb96';
@@ -321,6 +324,149 @@ oracleProperty({
           value: [{ clear: true, link: null }, 'true', { clear: true, link: self }],
         },
       ],
+    },
+  ],
+});
+
+const relationsOf = (ids: string[]) =>
+  ids.map((relation) => ({
+    id: relation,
+    kind: 'supplements',
+    condition: null,
+    note: { id, title: relation },
+    source: { found: true },
+    target: { found: true },
+  }));
+
+oracleProperty({
+  id: 'publish-relations',
+  owns: [
+    'app/notes/publish-dialog.tsx#Confirming',
+    'app/notes/publish-dialog.tsx#useDraftRelations',
+    'app/notes/publish-dialog.tsx#Changes',
+    'app/notes/draft-relations.tsx',
+  ],
+  law: {
+    statement:
+      'ほかのノートとの関係が変わる公開は、いま付いている関係を読んで見せるまで送らず、見せた関係と一緒に送る。変わらなければ読まない。',
+    authority: 'knowledge の issue #247。だれかが下書きに付けた関係を、見ないまま公開しない。',
+    limits:
+      '全員に公開中のノートの改訂。関係と本文がそれぞれ変わるかと、読んでいる間に、終わる・失敗する・関係が付け替わるのどれかが 1 回起きるか。',
+  },
+  histories: [
+    { relations: false, body: true, move: '完了' },
+    ...[false, true].flatMap((body) =>
+      ['完了', '失敗', '付け替え', '全部外す'].map((move) => ({ relations: true, body, move })),
+    ),
+  ],
+  label: ({ relations, body, move }) =>
+    `${relations ? '関係' : ''}${body ? '本文' : ''}の変更で${move}`,
+  model: ({ relations, body, move }) => ({
+    送信数: relations ? (move === '完了' ? [0, 1] : [0, 0, 1]) : [1, 2],
+    読んだ数: relations ? (move === '完了' ? 1 : 2) : 0,
+    読み込み中: relations,
+    失敗の案内: relations && move === '失敗',
+    見せた関係:
+      !relations || move === '全部外す'
+        ? []
+        : [move === '付け替え' ? '「r2」の補足' : '「r1」の補足'],
+    なしと出す: relations && move === '全部外す',
+    送った関係: move === '付け替え' ? ['r2'] : move === '全部外す' || !relations ? [] : ['r1'],
+    違いの見出し: body,
+  }),
+  driver: async ({ relations, body, move }, observe) => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    let result: unknown;
+    try {
+      const waiting: ((ids: string[] | null) => void)[] = [];
+      getDraftRelations.mockReset().mockImplementation(async () => {
+        const ids = await new Promise<string[] | null>((resolve) => waiting.push(resolve));
+        if (ids === null) throw new Error('offline');
+        return { relations: relationsOf(ids) };
+      });
+      const answer = (ids: string[] | null) => act(async () => waiting.shift()?.(ids));
+      get.mockResolvedValue({ ...note(1, '旧'), revision: 1, status: 'current', successor: null });
+      const sent: string[][] = [];
+      const show = (relationIds: string[]) =>
+        act(async () =>
+          root.render(
+            <WithMessages>
+              <PublishControl
+                state={initialAutosave({
+                  ...note(2, body ? '改訂' : '旧'),
+                  publishedRevision: 1,
+                  relationIds,
+                  relationsChanged: relations,
+                })}
+                coEditing={false}
+                attachments={{ uploading: 0, failed: 0 }}
+                renderPreview={async () => ({
+                  kind: 'shown',
+                  value: { html: '改訂', converted: '改訂' },
+                })}
+                fire={(event) => {
+                  if (event.type === 'publish') sent.push(event.confirmed.target.relationIds);
+                }}
+              />
+            </WithMessages>,
+          ),
+        );
+      const counts: number[] = [];
+      const confirm = async () => {
+        await press('全員に公開');
+        counts.push(sent.length);
+      };
+      const text = () => document.querySelector('[role=dialog]')?.textContent ?? '';
+      await show(relations ? ['r1'] : []);
+      await press('変更を確認');
+      const loading = text().includes('ほかのノートとの関係を確認中');
+      await confirm();
+      let last = ['r1'];
+      let failed = false;
+      if (move === '失敗') {
+        await answer(null);
+        failed = text().includes('ほかのノートとの関係を確認できませんでした。');
+        await press('関係を再確認');
+        await confirm();
+      } else if (move !== '完了') {
+        last = move === '付け替え' ? ['r2'] : [];
+        await show(last);
+        // 付け替える前の関係の応答が、あとから届く
+        await answer(['r1']);
+        await confirm();
+      }
+      await answer(last);
+      const section = document.querySelector('[role=dialog] [aria-label="ほかのノートとの関係"]');
+      result = {
+        読んだ数: getDraftRelations.mock.calls.length,
+        読み込み中: loading,
+        失敗の案内: failed,
+        見せた関係: [...(section?.querySelectorAll('li') ?? [])].map((row) => row.textContent),
+        なしと出す: section?.textContent?.includes('なし') ?? false,
+        違いの見出し: text().includes('との違い'),
+      };
+      await confirm();
+      result = { ...(result as object), 送信数: counts, 送った関係: sent.at(-1) };
+    } catch (error) {
+      result = { 例外: String(error) };
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+    observe('確認', result);
+  },
+  check: (_, trace, expected) => differs('確認', '見せた関係', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '読む前に公開',
+      history: { enumerated: '関係の変更で完了' },
+      law: '見せた関係',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), 送信数: [1, 2] } })),
     },
   ],
 });

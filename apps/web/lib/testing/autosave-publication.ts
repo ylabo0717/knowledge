@@ -113,6 +113,21 @@ export const publications: Scenario[] = [
     },
   },
   {
+    name: '本文を保存した応答で、関係が付いていたと分かったら、公開先に反映する',
+    initial: start,
+    events: [
+      { type: 'edited', draft: draft('追記') },
+      { type: 'save' },
+      {
+        type: 'saved',
+        current: { ...note(2, '追記'), relationIds: ['r1'], relationsChanged: true },
+      },
+    ],
+    expected: {
+      state: { note: { relationIds: ['r1'], relationsChanged: true } },
+    },
+  },
+  {
     name: '公開だけが拒否されたらその理由を示して自動では送り直さない',
     initial: start,
     events: [publish, { type: 'failed', unknown: false, message: '権限なし' }],
