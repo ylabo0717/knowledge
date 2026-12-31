@@ -115,9 +115,9 @@ describe('依頼の内容の見せ方', () => {
       words,
     );
     expect(rows).toEqual([
-      { label: '所属や役割', value: 'なし', detail: 'いまは 開発' },
-      { label: 'ひとこと', value: '一言', detail: 'いまは なし' },
-      { label: '言語', value: 'English', detail: 'いまは 日本語' },
+      { label: '所属や役割', value: 'なし', detail: '現在: 開発' },
+      { label: 'ひとこと', value: '一言', detail: '現在: なし' },
+      { label: '言語', value: 'English', detail: '現在: 日本語' },
     ]);
   });
 });

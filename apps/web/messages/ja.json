@@ -2509,7 +2509,7 @@
       "trashedNote": "ゴミ箱へ移動するノート",
       "pickedNote": "変更後のノート"
     },
-    "current": "いまは {value}",
+    "current": "現在: {value}",
     "none": "なし",
     "separator": "、",
     "on": "オン",
