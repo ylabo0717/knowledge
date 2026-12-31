@@ -135,7 +135,7 @@ async function run({ moves, line: listed }: Given): Promise<Seen[]> {
         sent: [...sent],
         line: line?.hidden === false,
         button: host.querySelector('button')?.textContent ?? '',
-        guided: host.querySelector('i')?.textContent?.includes('すべての人') === true,
+        guided: host.querySelector('i')?.textContent?.includes('どの人にも') === true,
         confirm:
           host
             .querySelector('button')

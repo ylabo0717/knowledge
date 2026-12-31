@@ -1056,7 +1056,7 @@
     },
     "received": {
       "hide": "Remove from this note",
-      "guide": "Everyone who reads this note stops seeing it. The other note doesn't change. You can undo this only until you close this panel.",
+      "guide": "This relation is hidden from everyone who reads this note. The other note doesn't change. You can undo this only until you close this panel.",
       "confirmHide": "Hide this relation to another note from everyone who reads this note",
       "confirmShow": "Show the relation removed from this note again",
       "hidden": "Removed from this note.",
