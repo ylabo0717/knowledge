@@ -78,6 +78,7 @@ export function LoginForm({ alternative = false }: { alternative?: boolean }) {
   if (sentTo !== null) {
     return (
       <CodeStep
+        alternative={alternative}
         description={t.rich('codeSent', {
           strong: (text) => <strong className="font-semibold">{text}</strong>,
           email: sentTo,
@@ -147,9 +148,11 @@ export function SsoLinkForm({ startHref }: { startHref: string }) {
  * 打ったコードを残し、同じコードでもう一度送れるようにする
  */
 function CodeStep({
+  alternative = false,
   description,
   again,
 }: {
+  alternative?: boolean;
   description: ReactNode;
   /** コードが届かないときにすること。この画面から送り直すか、SSO でログインし直す */
   again: { resend: () => Promise<unknown>; onChangeEmail: () => void } | { startHref: string };
@@ -251,7 +254,11 @@ function CodeStep({
         </p>
       )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Button type="submit" tone="primary" disabled={pending || code.length < LOGIN_CODE_LENGTH}>
+        <Button
+          type="submit"
+          tone={alternative ? 'default' : 'primary'}
+          disabled={pending || code.length < LOGIN_CODE_LENGTH}
+        >
           <LogInIcon />
           {t('submit')}
         </Button>
