@@ -53,6 +53,67 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
     /** ほかのテストと重ならないアドレス */
     const newEmail = () => `user-${crypto.randomUUID().slice(0, 8)}@example.com`;
 
+    it('所属と興味の順を確認し、応答が来なかった同じ変更だけは受け付ける', async () => {
+      const { repository } = await create();
+      const user = await repository.signIn(newEmail(), at);
+      const initial = { affiliation: '', bio: '', interests: [] };
+      const intro = { ...initial, affiliation: '開発部', interests: ['和食', '洋食'] };
+      const save = {
+        baseDisplayName: user.displayName,
+        displayName: '山田',
+        baseIntroduction: initial,
+        introduction: { ...intro, savedAt: at },
+      };
+      const first = await repository.updateProfile(user.id, save);
+      expect(first).toMatchObject({ displayName: '山田', introduction: intro });
+      expect(await repository.updateProfile(user.id, save)).toEqual(first);
+      for (const stale of [
+        { ...save, displayName: '別の名前' },
+        { ...save, introduction: { ...save.introduction, affiliation: '' } },
+        { ...save, introduction: { ...save.introduction, interests: ['洋食', '和食'] } },
+        { ...save, introduction: { ...save.introduction, bio: '追記' } },
+      ]) {
+        expect(await repository.updateProfile(user.id, stale)).toBeNull();
+        expect(await repository.findById(user.id)).toEqual(first);
+      }
+      for (const baseIntroduction of [
+        { ...intro, affiliation: '' },
+        { ...intro, interests: ['洋食', '和食'] },
+      ]) {
+        expect(
+          await repository.updateProfile(user.id, {
+            baseIntroduction,
+            introduction: { ...intro, bio: '追記', savedAt: at },
+          }),
+        ).toBeNull();
+        expect(await repository.findById(user.id)).toEqual(first);
+      }
+    });
+
+    it('同じ自己紹介からの並行保存で、先に確定した内容と表示名が両方残る', async () => {
+      const { repository } = await create();
+      const user = await repository.signIn(newEmail(), at);
+      const results = await Promise.all(
+        ['山田', '加藤'].map((displayName) =>
+          repository.updateProfile(user.id, {
+            displayName,
+            baseIntroduction: { affiliation: '', bio: '', interests: [] },
+            introduction: { affiliation: '', bio: displayName, interests: [], savedAt: at },
+          }),
+        ),
+      );
+      const saved = results.filter((r) => r !== null);
+      expect(saved).toHaveLength(1);
+      expect(await repository.findById(user.id)).toEqual(saved[0]);
+      expect(saved[0]?.introduction.bio).toBe(saved[0]?.displayName);
+      expect(
+        await repository.updateProfile(user.id, {
+          baseDisplayName: user.displayName,
+          displayName: '古い操作',
+        }),
+      ).toBeNull();
+    });
+
     it('初めてログインした人は、@ の前をユーザー名と表示名にして、一般・有効・エディタ未設定のユーザーとして作る', async () => {
       const f = await create();
       const email = newEmail();

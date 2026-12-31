@@ -79,7 +79,13 @@ export default async function setup({ projects: [project] }: FullConfig) {
         await person.goto('/login');
         await (await requestCode(person, address))();
         await person.waitForURL((url) => url.pathname !== '/login');
-        await call(person, 'PATCH', '/me', { data: { displayName: name } });
+        await call(person, 'PATCH', '/me', {
+          data: {
+            baseDisplayName: (await call<{ displayName: string }>(person, 'GET', '/me'))
+              .displayName,
+            displayName: name,
+          },
+        });
         await person.context().storageState({ path: sessionFile(address) });
       }),
     );
