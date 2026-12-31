@@ -31,6 +31,8 @@ interface ToolCoverage {
   action?: string;
   /** 名前を変えて送る操作の入力。操作での名前 → ツールの引数の名前 */
   renamed?: Record<string, string>;
+  /** 操作には送らず、ツールが結果を選ぶのに使う引数 */
+  own?: string[];
   /** ツールで送れない入力と、返さない出力。担当の issue か理由 */
   lacks?: Record<string, string>;
 }
@@ -73,9 +75,10 @@ const coverage: Record<string, Coverage> = {
   'notes.get': {
     tool: 'get_note',
     calls: [{ id, format: 'markdown', heading: '手順' }],
-    lacks: { 'format=html': '#231', 'format=both': '#231' },
   },
-  'notes.getMarkdown': { todo: '#231' },
+  'notes.getMarkdown': {
+    excluded: 'create_download_url の path にこのパスを渡し、ファイルとして受け取る',
+  },
   'notes.getDraft': { tool: 'get_draft', calls: [{ id }] },
   'notes.getDraftSections': { tool: 'get_draft_section', calls: [{ id, heading: '手順' }] },
   'notes.editDraft': {
@@ -261,7 +264,7 @@ const coverage: Record<string, Coverage> = {
   'attachments.upload': { excluded: SAME_AS_TOOL },
   'attachments.createUploadUrl': { tool: 'create_attachment_upload_url', calls: [{}] },
   'attachments.uploadToUrl': { excluded: SAME_AS_TOOL },
-  'attachments.get': { todo: '#231' },
+  'attachments.get': { tool: 'get_attachment_details', calls: [{ id }] },
   'attachments.text': { tool: 'get_attachment', calls: [{ id, offset: 5, limit: 7 }] },
   'books.list': {
     tool: 'list_books',
@@ -294,7 +297,15 @@ const coverage: Record<string, Coverage> = {
   'tags.unfollow': changes('change_tag_follow', 'unfollow', { tag: '障害' }),
   'tags.mute': changes('change_tag_follow', 'mute', { tag: '障害' }),
   'tags.unmute': changes('change_tag_follow', 'unmute', { tag: '障害' }),
-  preview: { todo: '#231' },
+  createDownloadUrl: {
+    tool: 'create_download_url',
+    calls: [{ path: '/files/f-1/a.pdf?variant=cover' }],
+  },
+  downloadFromUrl: { excluded: SAME_AS_TOOL },
+  preview: {
+    tool: 'preview_markdown',
+    calls: [{ markdown: '# 手順', idPrefix: 'p', publicLinks: true, sourceId: id }],
+  },
   search: {
     tool: 'search_notes',
     calls: [
@@ -327,10 +338,14 @@ const coverage: Record<string, Coverage> = {
   'manual.list': { tool: 'list_manual', calls: [{ q: 'MCP', match: 'literal', locale: 'en' }] },
   'manual.get': {
     tool: 'get_manual_page',
-    calls: [{ slug: 'mcp', locale: 'en' }],
-    lacks: { html: '#231' },
+    calls: [{ slug: 'mcp', locale: 'en', includeHtml: true }],
+    own: ['includeHtml'],
   },
-  siteGuide: { tool: 'get_site_guide', calls: [{ locale: 'en' }], lacks: { html: '#231' } },
+  siteGuide: {
+    tool: 'get_site_guide',
+    calls: [{ locale: 'en', includeHtml: true }],
+    own: ['includeHtml'],
+  },
   'usage.metrics': { tool: 'list_usage_metrics', calls: [{}] },
   'usage.series': {
     tool: 'get_usage_series',
@@ -525,7 +540,9 @@ describe('API と MCP の対応表', () => {
     for (const { tool, operation } of tools) {
       const scope = scopeOf(operation);
       expect(listed.find(({ name }) => name === tool)?.annotations?.readOnlyHint, tool).toBe(
-        scope === null || scope === 'notes:read' || scope === 'usage:read',
+        // 権限と合わないのは、下書きを書く権限が要るが何も保存しないものと、読む権限で URL を作るもの
+        operation === 'preview' ||
+          (operation !== 'createDownloadUrl' && ['notes:read', 'usage:read', null].includes(scope)),
       );
     }
   });
@@ -543,6 +560,7 @@ describe('API と MCP の対応表', () => {
       names(writes.filter(({ description }) => !description?.includes('本人が頼んだときだけ使う'))),
     ).toEqual([
       'create_attachment_upload_url',
+      'create_download_url',
       'create_note',
       'edit_draft',
       'read_notifications',
@@ -590,15 +608,17 @@ describe('API と MCP の対応表', () => {
 
   it.each(tools)(
     '$tool は $operation を呼び、引数がすべて届く',
-    async ({ tool, operation, action, calls, renamed = {}, lacks = {} }) => {
+    async ({ tool, operation, action, calls, renamed = {}, own = [], lacks = {} }) => {
       const s = setup();
       const client = await s.connect(everything);
+      const sentTo = (args: Record<string, unknown>) =>
+        Object.fromEntries(Object.entries(args).filter(([name]) => !own.includes(name)));
       for (const args of calls) {
         const result = await client.callTool({ name: tool, arguments: { ...args, action } });
         expect(JSON.stringify(result.content)).toContain('CALLED');
         const call = s.called.at(-1);
         expect(call?.operation).toBe(operation);
-        expect(leavesOf(call?.input)).toEqual(expect.arrayContaining(leavesOf(args)));
+        expect(leavesOf(call?.input)).toEqual(expect.arrayContaining(leavesOf(sentTo(args))));
       }
 
       const listed = (await client.listTools()).tools.find(({ name }) => name === tool);

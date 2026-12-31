@@ -354,13 +354,34 @@ export function describeApiTokenRepository(
       expect(await f.repository.findByUploadSecret('no-such-secret', createdAt)).toBeNull();
     });
 
-    it('期限が now 以前のアップロード用の秘密の値だけを消し、消した数を返す', async () => {
+    it('ダウンロード用の秘密の値で、トークンとパスを読み出せる。期限ちょうどから見つからず、アップロード用・トークンの値と互いの代わりにならない', async () => {
+      const f = await create();
+      const userId = await f.insertUser({ disabled: false });
+      const { id, secret } = await issue(f, userId);
+      const path = '/files/f-1/a.pdf?variant=cover';
+      const download = await f.repository.createDownloadSecret(id, path, uploadExpiresAt);
+      const upload = await f.repository.createUploadSecret(id, uploadExpiresAt);
+      expect(await f.repository.findByDownloadSecret(download, createdAt)).toEqual({
+        token: await f.repository.findBySecret(secret),
+        path,
+      });
+      expect(await f.repository.findByDownloadSecret(download, uploadExpiresAt)).toBeNull();
+      expect(await f.repository.findByUploadSecret(download, createdAt)).toBeNull();
+      expect(await f.repository.findBySecret(download)).toBeNull();
+      for (const other of [upload, secret, 'no-such-secret']) {
+        expect(await f.repository.findByDownloadSecret(other, createdAt)).toBeNull();
+      }
+      await f.repository.deleteExpiredUrlSecrets(uploadExpiresAt);
+      expect(await f.repository.findByDownloadSecret(download, createdAt)).toBeNull();
+    });
+
+    it('期限が now 以前の一時 URL の秘密の値だけを消し、消した数を返す', async () => {
       const f = await create();
       const userId = await f.insertUser({ disabled: false });
       const { id } = await issue(f, userId);
       const expired = await f.repository.createUploadSecret(id, createdAt);
       const alive = await f.repository.createUploadSecret(id, uploadExpiresAt);
-      expect(await f.repository.deleteExpiredUploadSecrets(createdAt)).toBeGreaterThanOrEqual(1);
+      expect(await f.repository.deleteExpiredUrlSecrets(createdAt)).toBeGreaterThanOrEqual(1);
       expect(await f.repository.findByUploadSecret(expired, new Date(0))).toBeNull();
       expect((await f.repository.findByUploadSecret(alive, createdAt))?.id).toBe(id);
     });
