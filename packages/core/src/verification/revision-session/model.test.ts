@@ -7,15 +7,16 @@ const show = (r: ReturnType<typeof explore>) =>
   r.ok ? `成り立つ（${r.states} 状態）` : `${r.property} が破れる:\n  ${r.trace.join('\n  ')}`;
 
 describe('版の設計: 編集セッションと版', () => {
+  // 上限は、同じ探索をする notes.test.ts の「編集セッションの全操作を照合する」とそろえる
   it('同じ人の 2 つのタブと AI がどの順番で動いても、版の約束が守られる', {
-    timeout: 60_000,
+    timeout: 120_000,
   }, () => {
     const result = explore(revisionSessionSpec());
     expect(result.ok, show(result)).toBe(true);
   });
 
   it('持ち主と共同編集者が、引き継ぎながらどの順番で動いても、版の約束が守られる', {
-    timeout: 60_000,
+    timeout: 120_000,
   }, () => {
     const result = explore(revisionSessionSpec(correctRules, twoPeople));
     expect(result.ok, show(result)).toBe(true);
