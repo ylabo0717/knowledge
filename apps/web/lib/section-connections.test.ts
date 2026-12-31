@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { wordsIn } from '../i18n/testing';
 import type { NoteConnections } from './api';
-import { addConnectionButtons, connectionsInTime } from './section-connections';
+import { noteWords } from './note-display';
+import { addSectionConnections, connectionsInTime } from './section-connections';
 
 const t = wordsIn('ConnectionButtons');
+const words = noteWords(wordsIn('NoteWords'), 'ja');
 
 const source = '0190c3a2-1111-7000-8000-00000000000a';
 
@@ -85,13 +87,14 @@ const sectionButton = (anchor: string) =>
 const noteButton =
   '<div class="note-connections"><button type="button" class="connections-button" lang="ja" aria-haspopup="dialog" aria-expanded="false">このノートの関連</button></div>';
 
-describe('addConnectionButtons', () => {
+describe('addSectionConnections', () => {
   it('種類のある関係は、付けた向きでも付けられた向きでも、このノートの側の節にボタンを足す', () => {
     const typed = (direction: 'outgoing' | 'incoming', anchor: string) => {
       const own = evidenceIn(anchor);
       const other = { ...evidenceIn('相手の節'), noteId: note('b').id };
       return {
-        kind: 'exception_to' as const,
+        id: anchor,
+        kind: 'supplements' as const,
         direction,
         condition: null,
         note: note('b'),
@@ -103,7 +106,7 @@ describe('addConnectionButtons', () => {
     const connections = whole({
       typedRelations: [typed('outgoing', '準備'), typed('incoming', '手順')],
     });
-    expect(addConnectionButtons(html, connections, t, 'ja')).toBe(
+    expect(addSectionConnections(html, connections, t, words)).toBe(
       `${heading('準備')}${sectionButton('準備')}${heading('手順')}${sectionButton('手順')}${heading('相手の節')}`,
     );
   });
@@ -114,7 +117,7 @@ describe('addConnectionButtons', () => {
       relations: [outgoing('b', evidenceIn('手順'))],
       suggestions: [{ note: note('c'), reasons: [sameCode('対処')] }],
     });
-    expect(addConnectionButtons(html, connections, t, 'ja')).toBe(
+    expect(addSectionConnections(html, connections, t, words)).toBe(
       `${heading('準備')}<p>a</p>${heading('手順')}${sectionButton('手順')}<p>b</p>` +
         `${heading('対処', '対処', 3)}${sectionButton('対処')}<p>c</p>`,
     );
@@ -126,7 +129,7 @@ describe('addConnectionButtons', () => {
       relations: [outgoing('b', evidenceIn('手順')), outgoing('c', evidenceIn('手順'))],
       suggestions: [{ note: note('d'), reasons: [mention('手順'), sameCode('対処')] }],
     });
-    expect(addConnectionButtons(html, connections, t, 'ja')).toBe(
+    expect(addSectionConnections(html, connections, t, words)).toBe(
       `${heading('手順')}${sectionButton('手順')}<p>a</p>${heading('対処')}${sectionButton('対処')}<p>b</p>`,
     );
   });
@@ -137,7 +140,7 @@ describe('addConnectionButtons', () => {
       relations: [outgoing('b', null), outgoing('c', evidenceIn(null))],
       suggestions: [{ note: note('d'), reasons: [mention(null)] }],
     });
-    expect(addConnectionButtons(html, connections, t, 'ja')).toBe(`${html}${noteButton}`);
+    expect(addSectionConnections(html, connections, t, words)).toBe(`${html}${noteButton}`);
   });
 
   it('このノートへのリンクだけなら何も足さない（本文の下の欄に出ている）', () => {
@@ -146,21 +149,21 @@ describe('addConnectionButtons', () => {
       ...outgoing('b', { ...evidenceIn('手順'), noteId: note('b').id }),
       direction: 'incoming',
     };
-    expect(addConnectionButtons(html, whole({ relations: [incoming] }), t, 'ja')).toBe(html);
+    expect(addSectionConnections(html, whole({ relations: [incoming] }), t, words)).toBe(html);
   });
 
   it('つながりを取れなかったときは、本文をそのまま返す', () => {
     const html = `${heading('手順')}<p>a</p>`;
-    expect(addConnectionButtons(html, null, t, 'ja')).toBe(html);
+    expect(addSectionConnections(html, null, t, words)).toBe(html);
   });
 
   it('リンクのアイコンのない、前に公開した見出しにも付ける', () => {
     expect(
-      addConnectionButtons(
+      addSectionConnections(
         '<h2 id="手順">手順</h2><p>a</p>',
         whole({ relations: [outgoing('b', evidenceIn('手順'))] }),
         t,
-        'ja',
+        words,
       ),
     ).toBe(`<h2 id="手順">手順</h2>${sectionButton('手順')}<p>a</p>`);
   });
@@ -170,11 +173,11 @@ describe('addConnectionButtons', () => {
     const inner = '図 <img src="i.png" alt="a > b" title="</h2><img src=x onerror=alert(1)>">';
     const html = `${heading('図-a--b', inner)}<p>a</p>`;
     expect(
-      addConnectionButtons(
+      addSectionConnections(
         html,
         whole({ relations: [outgoing('b', evidenceIn('図-a--b'))] }),
         t,
-        'ja',
+        words,
       ),
     ).toBe(`${heading('図-a--b', inner)}${sectionButton('図-a--b')}<p>a</p>`);
   });
@@ -185,11 +188,11 @@ describe('addConnectionButtons', () => {
       '<a href="https://e.com" title="<h2 id=">手順</a><a href="https://e.com" title="</h2>">u</a></p>';
     const html = `${forged}${heading('手順')}<p>a</p>`;
     expect(
-      addConnectionButtons(
+      addSectionConnections(
         html,
         whole({ relations: [outgoing('b', evidenceIn('手順'))] }),
         t,
-        'ja',
+        words,
       ),
     ).toBe(`${forged}${heading('手順')}${sectionButton('手順')}<p>a</p>`);
   });

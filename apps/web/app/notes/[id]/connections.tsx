@@ -24,6 +24,7 @@ import { LoadingSkeleton } from '../../loading-skeleton';
 import { OutdatedMark } from '../../outdated-mark';
 import { aiBadge, authorLink, badge, hint, noteMeta } from '../../styles';
 import { UserAvatar } from '../../user-avatar';
+import { ReceivedRelation } from './received-relation';
 import { SectionRetry, useSection } from './section';
 import { landOn } from './section-link-landing';
 
@@ -37,9 +38,18 @@ interface Target {
  * 本文の「この節の関連」「このノートの関連」（lib/section-connections.ts が HTML に書いたもの）を押すと、次に読むノートと、
  * なぜつながるかを、ボタンのそばに出す。開くたびに、読む人のいまの権限で、出している版（revision）のその節のつながりを取る。
  * 面の開き方・閉じ方は内部リンクの「概要」（link-preview.tsx）と同じ。
- * 本文は変換済みの HTML なので、ボタンごとに付けず、ページで押されたボタンを見る
+ * 本文は変換済みの HTML なので、ボタンごとに付けず、ページで押されたボタンを見る。
+ * ほかのノートが付けた関係は、読む人が持ち主（manages）なら、ここから外せる
  */
-export function Connections({ id, revision }: { id: string; revision: number }) {
+export function Connections({
+  id,
+  revision,
+  manages,
+}: {
+  id: string;
+  revision: number;
+  manages: boolean;
+}) {
   const t = useTranslations('Connections');
   const tButton = useTranslations('ConnectionButtons');
   const [target, setTarget] = useState<Target | null>(null);
@@ -98,6 +108,7 @@ export function Connections({ id, revision }: { id: string; revision: number }) 
             id={id}
             revision={revision}
             anchor={target.anchor}
+            manages={manages}
             onChoose={(anchor) => {
               chosen.current = anchor;
               setOpen(false);
@@ -138,11 +149,13 @@ function Found({
   id,
   revision,
   anchor,
+  manages,
   onChoose,
 }: {
   id: string;
   revision: number;
   anchor: string | null;
+  manages: boolean;
   onChoose: (anchor: string) => void;
 }) {
   const t = useTranslations('Connections');
@@ -176,7 +189,7 @@ function Found({
   return (
     <>
       {groups.map((group) => (
-        <Group key={group.kind} group={group} onChoose={onChoose} />
+        <Group key={group.kind} group={group} ownId={manages ? id : null} onChoose={onChoose} />
       ))}
       {data.truncated && <p className={`${hint} m-0`}>{t('more')}</p>}
     </>
@@ -185,9 +198,12 @@ function Found({
 
 function Group({
   group: { kind, items },
+  ownId,
   onChoose,
 }: {
   group: ConnectionGroup;
+  /** 読む人が持ち主なら、このノートの ID */
+  ownId: string | null;
   onChoose: (anchor: string) => void;
 }) {
   const t = useTranslations('Connections');
@@ -198,7 +214,7 @@ function Group({
       {kind === 'suggested' && <p className={`${hint} m-0`}>{t('suggestedGuide')}</p>}
       <ul className="m-0 grid min-w-0 list-none gap-3 p-0">
         {items.map((item) => (
-          <Item key={item.note.id} item={item} onChoose={onChoose} />
+          <Item key={item.note.id} item={item} ownId={ownId} onChoose={onChoose} />
         ))}
       </ul>
     </section>
@@ -211,9 +227,11 @@ const evidenceKey = ({ where, link, text }: EvidenceView) => JSON.stringify([whe
 /** 1 件。相手の題と書いた人（同じ題のノートを見分ける）、なぜつながるか、その根拠 */
 function Item({
   item: { note, href, reasons },
+  ownId,
   onChoose,
 }: {
   item: ConnectionView;
+  ownId: string | null;
   onChoose: (anchor: string) => void;
 }) {
   const { t, aiLabel, displayTitle, authorName } = useNoteWords();
@@ -245,6 +263,9 @@ function Item({
           {reason.evidence.map((evidence) => (
             <Evidence key={evidenceKey(evidence)} evidence={evidence} onChoose={onChoose} />
           ))}
+          {ownId !== null && reason.receivedId !== undefined && (
+            <ReceivedRelation id={ownId} relationId={reason.receivedId} />
+          )}
         </div>
       ))}
     </li>

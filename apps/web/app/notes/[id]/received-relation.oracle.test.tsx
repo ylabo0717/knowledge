@@ -1,0 +1,172 @@
+// @vitest-environment jsdom
+import { differs, type Observation, oracleProperty, pass } from '@tanstack/oracles';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { vi } from 'vitest';
+import { WithMessages } from '../../../i18n/testing';
+
+const notes = vi.hoisted(() => ({ hideRelation: vi.fn(), showRelation: vi.fn() }));
+vi.mock('../../../lib/api', () => ({ browserApi: { notes } }));
+
+import { ReceivedRelation } from './received-relation';
+
+const MOVES = ['押す', '応答が届く', '応答が届かない'] as const;
+type Move = (typeof MOVES)[number];
+
+/** 持ち主に見えるものと、サーバーへ送ったもの */
+interface Seen {
+  sent: ('外す' | '戻す')[];
+  /** 本文の見出しの下の行が見えるか */
+  line: boolean;
+  button: string;
+  removed: boolean;
+  failed: boolean;
+}
+
+function sequences(length: number): Move[][] {
+  let all: Move[][] = [[]];
+  for (let i = 0; i < length; i++) {
+    all = all.flatMap((moves) => MOVES.map((move) => [...moves, move]));
+  }
+  // 送っていないときの応答は起こらない
+  return all.filter((moves) => {
+    let waiting = false;
+    return moves.every((move) => {
+      if (move === '押す') {
+        waiting = true;
+        return true;
+      }
+      const possible = waiting;
+      waiting = false;
+      return possible;
+    });
+  });
+}
+
+function expected(moves: readonly Move[]): Seen[] {
+  let hidden = false;
+  let waiting = false;
+  let failed = false;
+  const sent: Seen['sent'] = [];
+  return moves.map((move) => {
+    if (move !== '押す') {
+      waiting = false;
+      failed = move === '応答が届かない';
+      if (!failed) hidden = !hidden;
+    } else if (!waiting) {
+      waiting = true;
+      failed = false;
+      sent.push(hidden ? '戻す' : '外す');
+    }
+    return {
+      sent: [...sent],
+      line: !hidden,
+      button: hidden ? '元に戻す' : 'このノートから外す',
+      removed: hidden,
+      failed,
+    };
+  });
+}
+
+async function run(moves: readonly Move[]): Promise<Seen[]> {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  // 引用符のある ID でも、ほかの行を隠さない
+  const relationId = 'r"1';
+  document.body.innerHTML =
+    '<ul class="section-relations"><li data-relation="r&quot;1"></li><li data-relation="r2"></li></ul>';
+  const [line, other] = [...document.querySelectorAll<HTMLElement>('li')];
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  const sent: Seen['sent'] = [];
+  let reply = { answer: () => {}, fail: () => {} };
+  const call = (name: '外す' | '戻す') => (input: unknown) => {
+    if (JSON.stringify(input) !== JSON.stringify({ id: 'n', relationId })) {
+      throw new Error('送った相手が違う');
+    }
+    sent.push(name);
+    return new Promise((resolve, reject) => {
+      reply = {
+        answer: () => resolve({ hidden: name === '外す' }),
+        fail: () => reject(new TypeError('Failed to fetch')),
+      };
+    });
+  };
+  notes.hideRelation.mockReset().mockImplementation(call('外す'));
+  notes.showRelation.mockReset().mockImplementation(call('戻す'));
+  try {
+    await act(async () =>
+      root.render(
+        <WithMessages>
+          <ReceivedRelation id="n" relationId={relationId} />
+        </WithMessages>,
+      ),
+    );
+    const seen: Seen[] = [];
+    for (const move of moves) {
+      await act(async () => {
+        if (move === '押す') host.querySelector('button')?.click();
+        else if (move === '応答が届く') reply.answer();
+        else reply.fail();
+      });
+      if (other?.hidden) throw new Error('ほかの行を隠した');
+      seen.push({
+        sent: [...sent],
+        line: line?.hidden === false,
+        button: host.querySelector('button')?.textContent ?? '',
+        removed: host.querySelector('[role=status]')?.textContent === 'このノートから外しました。',
+        failed: host.querySelector('[role=alert]') !== null,
+      });
+    }
+    return seen;
+  } finally {
+    await act(async () => root.unmount());
+    document.body.replaceChildren();
+    vi.unstubAllGlobals();
+  }
+}
+
+/** 応答が届かないまま押し続ける */
+const PRESSED = Array.from({ length: 6 }, () => '押す').join(' → ');
+
+oracleProperty({
+  id: 'received-relation',
+  owns: ['app/notes/[id]/received-relation.tsx#ReceivedRelation'],
+  law: {
+    statement:
+      '外す・元に戻すは、応答を待つ間に押しても 1 回しか送らない。応答が届くまでは見た目を変えず、届いたら、ボタンと本文の行をどちらも確定した状態にする。届かなければ元のまま知らせ、押し直せる。',
+    authority: 'Issue #247、CLAUDE.md の書き込みの原則の 2、received-relation.tsx の注釈',
+    limits: '手は 6 つまで。だれが外せるかは API の検査で確かめる。',
+  },
+  histories: sequences(6),
+  label: (moves) => moves.join(' → '),
+  driver: async (moves, observe) =>
+    observe('画面', await run(moves).catch((error: unknown) => `例外: ${error}`)),
+  model: expected,
+  check: (_, trace, answer) =>
+    differs('画面', '確定した状態だけを見せる', trace[0]?.value, answer) ?? pass,
+  calibrations: [
+    {
+      name: '応答を待たずに行を消す',
+      history: { enumerated: PRESSED },
+      law: '確定した状態だけを見せる',
+      corrupt: (trace: readonly Observation[]) =>
+        trace.map((seen) => ({
+          ...seen,
+          value: (seen.value as Seen[]).map((now) => ({ ...now, line: false })),
+        })),
+    },
+    {
+      name: '待つ間に押した分も送る',
+      history: { enumerated: PRESSED },
+      law: '確定した状態だけを見せる',
+      corrupt: (trace: readonly Observation[]) =>
+        trace.map((seen) => ({
+          ...seen,
+          value: (seen.value as Seen[]).map((now, i) => ({
+            ...now,
+            sent: i === 0 ? now.sent : ['外す', '外す'],
+          })),
+        })),
+    },
+  ],
+});

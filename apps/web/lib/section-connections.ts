@@ -1,8 +1,9 @@
 import type { Locale } from 'next-intl';
 import type { Words } from '../i18n/words';
 import type { NoteConnections } from './api';
-import { ownEvidence } from './connection-display';
+import { notePath, ownEvidence } from './connection-display';
 import { escapeHtml } from './file-cards';
+import type { NoteWords } from './note-display';
 import { settlesWithin } from './settles-within';
 
 /**
@@ -45,6 +46,50 @@ function connectedSections({
   return new Set(evidence.map((e) => e?.heading?.anchor ?? null));
 }
 
+/** 1 つの節の見出しの下に並べる関係の数。残りは「この節の関連」にすべて出る */
+const LINES_MAX = 3;
+
+/**
+ * 節を読むときに知らないと困る関係の、見出しの下の 1 行。節のアンカー（最初の見出しより前なら null）ごとにまとめる。
+ * この節の例外、この節の前提、この節の問題への対策だけを出し、読み進めても困らないもの（補足と、この節がほかのノートの例外・前提・対策に
+ * なること）は「この節の関連」に任せる
+ */
+function relationLines(
+  { typedRelations }: NoteConnections,
+  t: Words<'ConnectionButtons'>,
+  words: NoteWords,
+): Map<string | null, string[]> {
+  const lines = new Map<string | null, string[]>();
+  for (const relation of typedRelations) {
+    const { kind, direction, condition, note } = relation;
+    if (kind === 'supplements' || direction !== (kind === 'depends_on' ? 'outgoing' : 'incoming')) {
+      continue;
+    }
+    const { own, other } = ownEvidence(relation);
+    const anchor = own.heading?.anchor ?? null;
+    const before = lines.get(anchor) ?? [];
+    if (before.length === LINES_MAX) continue;
+    const parts = [
+      `<span class="relation-kind">${escapeHtml(t(`line.${kind}`))}</span>`,
+      condition === null ? '' : escapeHtml(t('line.when', { condition })),
+      `<a href="${escapeHtml(notePath(note, other))}">${escapeHtml(words.displayTitle(note.title))}</a>`,
+      note.status === 'outdated'
+        ? `<span class="relation-outdated">${escapeHtml(words.t('outdated'))}</span>`
+        : '',
+      `<span class="relation-author">${escapeHtml(words.authorName(note.author))}</span>`,
+    ];
+    lines.set(anchor, [
+      ...before,
+      `<li data-relation="${escapeHtml(relation.id)}">${parts.filter((part) => part !== '').join(' ')}</li>`,
+    ]);
+  }
+  return lines;
+}
+
+/** 関係の 1 行を並べたもの。本文の言語ではなく、画面の言語で読み上げる */
+const relationList = (lines: readonly string[] | undefined, locale: Locale): string =>
+  lines ? `<ul class="section-relations" lang="${locale}">${lines.join('')}</ul>` : '';
+
 /**
  * 見出しの開始タグ。属性の値の " は公開時の変換が逃がし、アンカーは空白・>・/ で始まらないので、
  * 求めたアンカーに一致するものは本物の見出しだけ（属性の値の中に偽物を書けない）
@@ -69,25 +114,31 @@ const button = (attributes: string, label: string, locale: Locale): string =>
   `aria-haspopup="dialog" aria-expanded="false">${label}</button>`;
 
 /**
- * 根拠のある節の見出しのすぐ後ろに「この節の関連」を、見出しに属さない根拠があれば本文の終わりに「このノートの関連」を足す。
+ * 根拠のある節の見出しのすぐ後ろに、この節の例外・前提・対策の行と「この節の関連」を、見出しに属さない根拠があれば本文の終わりに「このノートの関連」を足す。
+ * 最初の見出しより前に付いた例外・前提・対策は、本文のはじめに出す。
  * HTML に書くので本文と一緒に出て、後から行が動かない。見出しの外に置き、見出しの読み上げの名前に混ぜない
  */
-export function addConnectionButtons(
+export function addSectionConnections(
   html: string,
   connections: NoteConnections | null,
   t: Words<'ConnectionButtons'>,
-  locale: Locale,
+  words: NoteWords,
 ): string {
   if (connections === null) return html;
+  const { locale } = words;
+  const lines = relationLines(connections, t, words);
+  const byAnchor = new Map(
+    [...lines].map(([a, found]) => [a === null ? null : escapeHtml(a), found]),
+  );
   const sections = connectedSections(connections);
   const anchors = new Set([...sections].filter((a) => a !== null).map(escapeHtml));
-  let out = '';
+  let out = relationList(byAnchor.get(null), locale);
   let done = 0;
   for (const open of html.matchAll(HEADING_OPEN)) {
     const [tag, name = '', anchor = ''] = open;
     if (!anchors.has(anchor)) continue;
     const end = elementEnd(html, open.index + tag.length, name);
-    out += `${html.slice(done, end)}<div class="section-connections">${button(` data-anchor="${anchor}"`, escapeHtml(t('ofSection')), locale)}</div>`;
+    out += `${html.slice(done, end)}${relationList(byAnchor.get(anchor), locale)}<div class="section-connections">${button(` data-anchor="${anchor}"`, escapeHtml(t('ofSection')), locale)}</div>`;
     done = end;
   }
   out += html.slice(done);

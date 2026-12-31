@@ -1464,6 +1464,60 @@
    * 節の見出しの下の「この節の関連」と、本文の終わりの「このノートの関連」（lib/section-connections.ts が足す）。
    * 見出しに続く 1 行に小さく置き、本文の段落とは空ける
    */
+  /*
+   * 節の例外・前提・対策の行（同じく lib/section-connections.ts が足す）。書いた人の本文と見分けられるよう、淡い面に左の線を付け、
+   * 本文より小さい字で出す。持ち主がすべて外したら、面ごと消す
+   */
+  .note-body .section-relations {
+    display: grid;
+    gap: 0.4em;
+    margin: 0 0 0.8em;
+    padding: 0.6em 1em;
+    border-left: 3px solid var(--color-accent);
+    border-radius: 0 var(--radius-control) var(--radius-control) 0;
+    background: var(--color-subtle-bg);
+    font-size: var(--text-meta);
+    line-height: 1.6;
+    list-style: none;
+  }
+
+  .note-body .section-relations:not(:has(> li:not([hidden]))) {
+    display: none;
+  }
+
+  .note-body .section-relations > li {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .note-body .section-relations a {
+    font-weight: 700;
+  }
+
+  .note-body :is(.relation-kind, .relation-outdated) {
+    margin-right: 0.25em;
+    padding: 0.1em 0.5em;
+    border-radius: var(--radius-tag);
+    font-size: var(--text-label);
+    white-space: nowrap;
+  }
+
+  .note-body .relation-kind {
+    background: var(--color-accent-soft);
+    color: var(--color-accent);
+    font-weight: 700;
+  }
+
+  .note-body .relation-outdated {
+    border: 1px solid color-mix(in oklab, var(--color-notice) 30%, transparent);
+    background: var(--color-notice-bg);
+    color: var(--color-fg);
+  }
+
+  .note-body .relation-author {
+    color: var(--color-muted);
+  }
+
   .note-body .section-connections {
     margin-bottom: 0.8em;
   }

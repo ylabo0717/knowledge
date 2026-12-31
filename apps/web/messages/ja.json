@@ -1053,11 +1053,26 @@
         "resolves": "{range, select, note {このノート} other {この節}}の問題への対策"
       },
       "when": "{label}：{condition}"
+    },
+    "received": {
+      "hide": "このノートから外す",
+      "guide": "このノートを読むすべての人に表示されなくなります。相手のノートは変わりません。元に戻せるのは、この画面を閉じるまでです。",
+      "confirmHide": "ほかのノートとの関係を、このノートを読むすべての人に表示しないようにします",
+      "confirmShow": "このノートから外した関係を、もう一度表示します",
+      "hidden": "このノートから外しました。",
+      "undo": "元に戻す",
+      "failed": "変更できませんでした。通信状況を確認して、もう一度押してください。"
     }
   },
   "ConnectionButtons": {
     "ofSection": "この節の関連",
-    "ofNote": "このノートの関連"
+    "ofNote": "このノートの関連",
+    "line": {
+      "exception_to": "例外",
+      "depends_on": "前提",
+      "resolves": "対策",
+      "when": "{condition}："
+    }
   },
   "DraftLinks": {
     "failed": "自分の下書きからのリンクを読み込めませんでした。",

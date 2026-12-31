@@ -1053,11 +1053,26 @@
         "resolves": "Solution to the problem in {range, select, note {this note} other {this section}}"
       },
       "when": "{label}: {condition}"
+    },
+    "received": {
+      "hide": "Remove from this note",
+      "guide": "Everyone who reads this note stops seeing it. The other note doesn't change. You can undo this only until you close this panel.",
+      "confirmHide": "Hide this relation to another note from everyone who reads this note",
+      "confirmShow": "Show the relation removed from this note again",
+      "hidden": "Removed from this note.",
+      "undo": "Undo",
+      "failed": "Couldn't make the change. Check your connection and try again."
     }
   },
   "ConnectionButtons": {
     "ofSection": "Related to this section",
-    "ofNote": "Related to this note"
+    "ofNote": "Related to this note",
+    "line": {
+      "exception_to": "Exception",
+      "depends_on": "Prerequisite",
+      "resolves": "Solution",
+      "when": "{condition}:"
+    }
   },
   "DraftLinks": {
     "failed": "Couldn't load links from your drafts.",
