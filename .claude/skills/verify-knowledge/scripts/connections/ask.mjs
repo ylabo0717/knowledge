@@ -10,19 +10,21 @@ import { join } from 'node:path';
 const LIMIT = 10;
 const TOOLS = ['search_notes', 'get_note', 'get_backlinks', 'list_notes', 'list_tags'];
 const dir = import.meta.dirname;
-const [arm, question, tool, args = '{}'] = process.argv.slice(2);
+const [label, question, tool, args = '{}'] = process.argv.slice(2);
+/** くり返すときの回の番号（k1-2 の 2）は、記録だけに使う */
+const arm = /^(k[123])(?:-\d+)?$/.exec(label)?.[1];
 
 function stop(message) {
   console.log(message);
   process.exit(1);
 }
 
-if (!['k1', 'k2', 'k3'].includes(arm) || !/^q\d\d$/.test(question)) {
+if (arm === undefined || !/^[qgu]\d\d$/.test(question)) {
   stop('方式か質問の番号が違う');
 }
 const tools = arm === 'k1' ? TOOLS : [...TOOLS, 'get_note_connections'];
 if (!tools.includes(tool)) stop(`ツール ${tool} はない。使えるのは ${tools.join(', ')}`);
-const log = join(dir, 'log', `${arm}-${question}.jsonl`);
+const log = join(dir, 'log', `${label}-${question}.jsonl`);
 const used = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').length : 0;
 if (used >= LIMIT) stop(`この質問で使える ${LIMIT} 回を使い切った。ここまでに読んだもので答える`);
 let input;
