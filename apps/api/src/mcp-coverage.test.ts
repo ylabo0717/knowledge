@@ -545,6 +545,41 @@ describe('API と MCP の対応表', () => {
     ]);
   });
 
+  // 捨てて実行すると、AI は送った値で確かめられたと思い込む
+  it('操作をまとめたツールは、選んだ action で使わない引数を断り、何も呼ばない', async () => {
+    const s = setup();
+    const client = await s.connect(everything);
+    const refused: string[] = [];
+    for (const { tool, action, calls } of tools) {
+      if (action === undefined) continue;
+      const own = new Set(calls.flatMap(Object.keys));
+      const others = tools
+        .filter((other) => other.tool === tool)
+        .flatMap((other) => other.calls.flatMap(Object.entries))
+        .filter(([name]) => !own.has(name));
+      for (const [name, value] of others) {
+        const result = await client.callTool({
+          name: tool,
+          arguments: { ...calls[0], action, [name]: value },
+        });
+        expect(result.isError, `${tool} ${action} ${name}`).toBe(true);
+        expect(JSON.stringify(result.content)).toContain(`${action} では ${name} を使わない`);
+        refused.push(`${action} ${name}`);
+      }
+    }
+    expect(s.called).toEqual([]);
+    expect(refused.toSorted()).toEqual([
+      'add_co_editor publishedRevision',
+      'mute bookId',
+      'pin bookId',
+      'remove_co_editor publishedRevision',
+      'remove_reader publishedRevision',
+      'unbookmark bookId',
+      'unmute bookId',
+      'unpin bookId',
+    ]);
+  });
+
   it.each(tools)(
     '$tool は $operation を呼び、引数がすべて届く',
     async ({ tool, operation, action, calls, renamed = {}, lacks = {} }) => {
