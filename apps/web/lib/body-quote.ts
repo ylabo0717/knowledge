@@ -143,7 +143,7 @@ export function passageIn(
 }
 
 /**
- * 同文を区別する位置は選んだ版でだけ使う。他の版で同じ文が一つに減っても、残ったのが選んだ文とは限らない。
+ * 同文を区別する位置は選んだ版か、旧本文がそのまま残ると確かめたときだけ使う。他の版で同じ文が一つに減っても、残ったのが選んだ文とは限らない。
  * 位置のない引用は、版が変わったら前後の文字まで一致する一つの文に限る。旧形式の同点も先頭を選ばない。
  */
 export function findQuote(
@@ -173,6 +173,26 @@ export function findQuote(
   return best?.at ?? null;
 }
 
+/** 旧版の全文を照合する。同じ文字でも、節の見出しや取消線が変わった位置は引き継がない。 */
+export function unchangedPrefix(original: Element, current: Element): string | null {
+  const before = readBodyText(original);
+  const after = readBodyText(current);
+  const prefix = before.text.endsWith('\n') ? before.text : `${before.text}\n`;
+  if (after.text.length <= before.text.length || !after.text.startsWith(prefix)) return null;
+  const structure = (run: Run) => {
+    const element = elementOf(run.node);
+    const block = element.closest('h1,h2,h3,h4,h5,h6,p,th,td,li,pre,summary');
+    return `${block?.tagName}/${!!element.closest('del')}`;
+  };
+  const unchanged = before.runs.every((run, index) => {
+    const next = after.runs[index];
+    return (
+      next?.start === run.start && next.length === run.length && structure(run) === structure(next)
+    );
+  });
+  return unchanged ? before.text : null;
+}
+
 /** 移った先の文を塗っておく時間 */
 export const SHOWN_MS = 3_000;
 /** 塗る文字に付ける名前（globals.css の ::highlight） */
@@ -185,9 +205,14 @@ let clearing: ReturnType<typeof setTimeout> | undefined;
  * 文字は CSS Custom Highlight API で塗り、本文の HTML を書き換えない。使えないブラウザーでは送るだけにする。
  * 読み上げとキーボードが続きから始まるよう、文を囲む要素にフォーカスを置く
  */
-export function showQuote(body: Element, quote: QuoteText, sameRevision = true): boolean {
+export function showQuote(
+  body: Element,
+  quote: QuoteText,
+  sameRevision = true,
+  appended = false,
+): boolean {
   const { text, runs } = readBodyText(body);
-  const at = findQuote(text, quote, sameRevision);
+  const at = findQuote(text, quote, sameRevision || appended);
   if (
     !sameRevision &&
     quote.strikes !== undefined &&
