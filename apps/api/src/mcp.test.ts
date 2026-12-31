@@ -1167,6 +1167,27 @@ describe('MCP（/mcp）', () => {
     );
   });
 
+  it('過去の版に戻すには確認した下書きの番号が必要で、確認後の保存を上書きしない', async () => {
+    const s = setup();
+    const ai = await s.connect(s.token('alice'));
+    const first = await publishSeen(ai, await newNote(ai, '一'));
+    const { id } = first;
+    const { version } = await call<Draft>(ai, 'update_note', {
+      id,
+      version: first.version,
+      markdown: '二',
+    });
+    const target = { id, number: first.publishedRevision };
+    expect((await ai.callTool({ name: 'restore_revision', arguments: target })).isError).toBe(true);
+    expect(
+      (await callError(ai, 'restore_revision', { ...target, version: first.version })).code,
+    ).toBe('CONFLICT');
+    const current = await call<Draft>(ai, 'get_draft', { id });
+    expect(current).toMatchObject({ version, markdown: '二' });
+    await call(ai, 'restore_revision', { ...target, version: current.version });
+    expect(await call(ai, 'get_draft', { id })).toMatchObject({ markdown: '一' });
+  });
+
   it('ゴミ箱から戻すと前と同じ人が読め、過去の版に戻しても公開中の版は変わらない', async () => {
     const s = setup();
     const secret = s.token('alice');
@@ -1213,16 +1234,10 @@ describe('MCP（/mcp）', () => {
     expect(back).not.toHaveProperty('markdown');
     expect(await call(bob, 'get_note', { id })).toMatchObject({ markdown: '二' });
 
-    const target = { id, number: first.publishedRevision };
-    expect((await ai.callTool({ name: 'restore_revision', arguments: target })).isError).toBe(true);
-    expect(
-      (await callError(ai, 'restore_revision', { ...target, version: first.version })).code,
-    ).toBe('CONFLICT');
-    const current = await call<Draft>(ai, 'get_draft', { id });
-    expect(current).toMatchObject({ version, markdown: '二' });
     const restored = await call<Draft>(ai, 'restore_revision', {
-      ...target,
-      version: current.version,
+      id,
+      number: first.publishedRevision,
+      version,
     });
     expect(restored).toMatchObject({
       hasUnpublishedChanges: true,
