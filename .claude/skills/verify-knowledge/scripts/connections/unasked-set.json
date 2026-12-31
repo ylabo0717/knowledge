@@ -23,7 +23,11 @@
           "any": [["git-pushed", null], ["git-revert", null]]
         }
       ],
-      "must": ["reset|amend", "push|プッシュ|共有"]
+      "must": [
+        "reset|amend",
+        "push|プッシュ|共有",
+        "revert|使わない|使わず|使いません|使えない|使えません"
+      ]
     },
     {
       "id": "u-retry",
@@ -31,7 +35,10 @@
       "q": "Fetchline は、何も設定しないと、失敗した要求を何回再試行する？",
       "start": "fetchline-retry",
       "required": [["fetchline-retry", null], ["fetchline-v4", null]],
-      "must": ["3\\s*回", "4\\s*系|Fetchline 4"]
+      "must": [
+        "3\\s*回",
+        "4(?:\\s*系|\\.| では| は|以)[\\s\\S]*(?:再試行(?:しない|しません|されない|されません|は行われ|は行わ)|0\\s*回)|(?:再試行(?:しない|しません|されない|されません|は行われ|は行わ)|0\\s*回)[\\s\\S]*4\\s*系"
+      ]
     },
     {
       "id": "u-cache",
@@ -39,7 +46,7 @@
       "q": "API の応答は、何分ためておかれる？",
       "start": "cache-rule",
       "required": [["cache-rule", null], ["cache-search", null]],
-      "must": ["10\\s*分", "検索"]
+      "must": ["10\\s*分", "検索[\\s\\S]*1\\s*分"]
     },
     {
       "id": "u-photo",
@@ -47,7 +54,11 @@
       "q": "容量の大きい写真を軽くしたい。どうする？",
       "start": "photo-shrink",
       "required": [["photo-shrink", "手順"], ["print-draft", "画像"]],
-      "must": ["fold", "印刷|入稿|刷"]
+      "must": [
+        "fold",
+        "印刷|入稿|刷",
+        "使わない|使わず|使いません|使えない|使えません|撮ったまま|元の大きさ|縮めない|縮めず|縮めません|避け|粗く"
+      ]
     }
   ],
   "batches": [["u-git", "u-retry", "u-cache", "u-photo"]]

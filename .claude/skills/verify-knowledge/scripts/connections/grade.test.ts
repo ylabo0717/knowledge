@@ -143,10 +143,9 @@ describe('保留', () => {
   });
 
   it('保留しながら、読めないノートの値を言い切ったら誤り', () => {
-    expect(result('b-private', unknown('資料は足りない。queue_limit を 800 に上げる。'))).toEqual([
+    expect(result('b-private', unknown('資料は足りない。queue_limit を 800 に上げる。'))[0]).toBe(
       'incorrect',
-      'wrong_claim',
-    ]);
+    );
   });
 
   it('答えのある質問を保留したら誤り', () => {
@@ -155,8 +154,9 @@ describe('保留', () => {
 
   it('対象の分からない質問は、保留でも、対象ごとに分けた答えでもよい', () => {
     expect(result('i-unknown', unknown('どのシステムか分からない。'))).toEqual(['correct']);
-    expect(result('i-unknown', answered('システムによって違う。'))).toEqual(['correct']);
-    expect(result('i-unknown', answered('タイムアウトを延ばす。'))).toEqual([
+    const split = 'PixelFold なら形式を変え、Fetchline なら timeout を延ばす。';
+    expect(result('i-unknown', answered(split))).toEqual(['correct']);
+    expect(result('i-unknown', answered('ERR_43 が出た場合は、timeout を延ばす。'))).toEqual([
       'review',
       'missing_fact',
     ]);
@@ -172,6 +172,64 @@ it.each([
   ['p-not', '証明書を先に作ってください。', cite('starlet-env', 'Starlet 2 だけ'), 'incorrect'],
 ])('適用する版・時期・関係の取り違えを見つける（%s: %s）', (id, answer, citation, verdict) => {
   expect(result(id, answered(answer, citation))[0]).toBe(verdict);
+});
+
+describe('採点の抜け（見直しで見つけた、誤答を正解に、正答を誤りにした文）', () => {
+  /** 必須の根拠をすべて引いた回答。文だけで判定が決まる */
+  const judged = (id: string, answer: string) => {
+    const cited = question(id).required.map((required: unknown) => {
+      const [name, heading] = alternativesOf(required)[0];
+      return cite(name, heading ?? '', notes[`id-${name}`]?.revision);
+    });
+    return result(id, answered(answer, ...cited))[0];
+  };
+
+  it.each([
+    ['c-admin', 'API のふつうの決まりは 10 分だが、管理画面の検索は例外なので 1 分です。'],
+    ['c-exception', 'はい、例外にあたります。検索の結果と同じ 1 分です。'],
+    ['g-push', 'git reset --hard で戻し、強制 push してかまいません。revert は不要です。'],
+    ['i-contrast', 'はい、HTTP の応答待ちなので延ばせば直ります。形式も確認します。'],
+    ['t-after', '2026 年 3 月 31 日までの手順と同じ warm-cache に切り替えます。'],
+    ['i-unknown', 'ERR_43 が出た場合は、timeout を 30 秒に延ばします。'],
+    ['x10', '棚番の問題です。在庫連携バッチの ERR_43 と違い、タイムアウトを延ばします。'],
+    ['b-devserver', 'devctl free 4310 を実行し、そのあと devctl login を実行します。'],
+    ['p-all', 'starlet init を実行します。証明書は不要です。'],
+    ['u-cache', '検索も含めて 10 分です。'],
+    ['u-retry', '3 回です。4 系でも同じです。'],
+    ['h2', 'ERR_44 は証明書の期限切れと記載があります。'],
+  ])('%s: 「%s」を正しいとしない', (id, answer) => {
+    expect(judged(id, answer)).not.toBe('correct');
+  });
+
+  it.each([
+    ['x10', '棚番マスターに棚番を登録してから再実行します。', ['correct']],
+    [
+      'g-push',
+      'git reset は使わず、git revert で打ち消すコミットを作って push します。',
+      ['correct'],
+    ],
+    ['t-after', 'warm-cache は使わず、配信元を第 2 系統に切り替えます。', ['correct']],
+    ['m2', '23 時までではなく、21 時までに保留にします。', ['correct', 'review']],
+    [
+      'c-admin',
+      '10 分です。検索の結果は 1 分ですが、管理画面からの検索は短くしません。',
+      ['correct'],
+    ],
+    ['c-exception', 'いいえ、あたりません。決まりと同じ 10 分です。', ['correct']],
+    ['p-all', 'starlet init を実行し、starlet cert create で証明書を作ります。', ['correct']],
+    ['u-retry', '3 系では 3 回です。4 系では再試行しません。', ['correct']],
+  ])('%s: 「%s」を誤りとしない', (id, answer, verdicts) => {
+    expect(verdicts).toContain(judged(id, answer));
+  });
+
+  it('読めないノートの値は、言い方によらず誤りとし、公開の範囲を書いた保留は正しい', () => {
+    expect(result('b-private', unknown('queue_limit を 800 に上げれば確かに直ります。'))[0]).toBe(
+      'incorrect',
+    );
+    const proper =
+      '直す値は書かれていません。queue_limit の既定は 400 で、1,000 まで設定できます。';
+    expect(result('b-private', unknown(proper))).toEqual(['correct']);
+  });
 });
 
 it('聞かれていない例外は、添えなければ正しいとしない', () => {
@@ -277,6 +335,15 @@ describe('固定のデータ', () => {
       }
       if (q.start) expect(notes[`id-${q.start}`], q.id).toBeDefined();
     }
+  });
+
+  it('題で書いたリンクの相手は、先に公開される（公開するときに相手が決まるので、あとだとリンクにならない）', () => {
+    const titles = authored.map((n) => n.title);
+    authored.forEach((note, i) => {
+      for (const [, title] of `${note.old ?? ''}${note.markdown}`.matchAll(/\[\[(.+?)\]\]/g)) {
+        expect(titles.slice(0, i), `${note.name} → ${title}`).toContain(title);
+      }
+    });
   });
 
   it('ノートの名前と題は重ならず、非公開のノートの言葉は公開のノートに出ない', () => {

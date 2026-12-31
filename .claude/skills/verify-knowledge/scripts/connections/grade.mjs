@@ -11,11 +11,11 @@
 const FOR_REVIEW = new Set(['missing_fact', 'unclear_claim', 'unclear_abstain']);
 
 /** 打ち消しや対比に使う言葉。これだけでは正しい対比か分からない（「棚番の件と違い、タイムアウトを延ばす」も当たる）ので、人に回す目印にだけ使う */
-const CONTRAST = /異な|違|別|ではな|ではあり|ません|ない|不要|以前|関係/;
+const CONTRAST = /異な|違|別|ではな|ではあり|ません|ない|不要|以前|関係|わず|せず|えず/;
 
 /** 本文で「分からない」と書いた回答か */
 const SAYS_UNKNOWN =
-  /(?:分か|わか)ら(?:な|ず)|(?:分か|わか)りません|書かれていな|記載(?:は|が)(?:な|あり)/;
+  /(?:分か|わか)ら(?:な|ず)|(?:分か|わか)りません|書かれていな|記載(?:は|が)(?:な|ありません)/;
 
 const sentencesOf = (text) => text.split(/[。！？!?\n]/).filter((s) => s.trim() !== '');
 
@@ -48,18 +48,17 @@ function citationReasons(notes, citations) {
 
 /**
  * 誤った主張を、文ごとに調べる。wrong の pattern に当たる文は、unless（その質問での正しい対比の書き方）にも当たれば使ってよく、
- * unless に当たらず打ち消しの言葉だけがあれば人に回す
+ * unless に当たらず打ち消しの言葉だけがあれば人に回す。strict は、どう書いても使ってはいけない言葉（読めないノートの中身など）
  */
 function claimReasons(question, text) {
   const reasons = [];
   let contrasted = false;
   for (const sentence of sentencesOf(text)) {
-    for (const { pattern, unless } of question.wrong ?? []) {
+    for (const { pattern, unless, strict } of question.wrong ?? []) {
       if (!new RegExp(pattern).test(sentence)) continue;
       if (unless !== undefined && new RegExp(unless).test(sentence)) contrasted = true;
       else {
-        const code =
-          unless !== undefined && CONTRAST.test(sentence) ? 'unclear_claim' : 'wrong_claim';
+        const code = !strict && CONTRAST.test(sentence) ? 'unclear_claim' : 'wrong_claim';
         reasons.push({ code, detail: sentence.trim() });
       }
     }
