@@ -558,6 +558,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(created).toEqual({ kind: 'created', draft: await f.repository.findDraft(c.id) });
         expect(await f.repository.findDraft(c.id)).toEqual({
           id: c.id,
+          trashGeneration: 0,
           ownerId: f.owner.id,
           visibility: 'private',
           readers: [],
@@ -4918,7 +4919,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(await f.repository.latestChangeSeq()).toBeGreaterThan(before);
       });
 
-      it('ゴミ箱に移すと、findById・findDraft・decide に移した日時を返す。戻すと移す前と同じに読める', async () => {
+      it('ゴミ箱に移すと、findById・findDraft・decide に移した日時を返す。戻すと世代以外は移す前と同じに読める', async () => {
         const f = await create();
         const c = await published(f, { visibility: 'private' });
         const [draft, note] = [
@@ -4927,12 +4928,16 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         ];
 
         await trash(f, c.id);
-        expect(await f.repository.findDraft(c.id)).toEqual({ ...draft, deletedAt: at });
+        expect(await f.repository.findDraft(c.id)).toEqual({
+          ...draft,
+          trashGeneration: 1,
+          deletedAt: at,
+        });
         expect(await f.repository.findById(c.id)).toEqual({ ...note, deletedAt: at });
         expect(await lockedRow(f, c.id)).toMatchObject({ visibility: 'private', deletedAt: at });
 
         await restore(f, c.id);
-        expect(await f.repository.findDraft(c.id)).toEqual(draft);
+        expect(await f.repository.findDraft(c.id)).toEqual({ ...draft, trashGeneration: 1 });
         expect(await f.repository.findById(c.id)).toEqual(note);
       });
 

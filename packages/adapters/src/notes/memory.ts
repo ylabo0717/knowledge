@@ -314,6 +314,7 @@ export class MemoryNoteRepository implements NoteRepository {
 
   private draftOf(row: NoteRow): NoteDraft {
     return {
+      trashGeneration: row.trashGeneration,
       id: row.id,
       ownerId: row.ownerId,
       ...(row.originalOwnerId !== row.ownerId ? { inherited: true } : {}),

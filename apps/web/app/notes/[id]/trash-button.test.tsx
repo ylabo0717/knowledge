@@ -36,6 +36,7 @@ const page = (
             id="n-1"
             visibility={visibility}
             publishedRevision={publishedRevision}
+            trashScope={'a'.repeat(64)}
             people={{ readers, coEditors }}
             onMovingChange={() => {}}
           />
@@ -170,7 +171,7 @@ it('直前の入力を保存してから、そのバージョンと確認した�
   await press();
   expect(trash).toHaveBeenCalledExactlyOnceWith({
     params: { id: 'n-1' },
-    headers: { 'if-match': '"4:2"' },
+    headers: { 'if-match': `"4:2:${'a'.repeat(64)}"` },
   });
   await finish();
 });

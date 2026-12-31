@@ -8,6 +8,7 @@ import {
   publishNote,
   reindexNote,
   trashNote,
+  trashScope,
   updateNote,
   type Viewer,
   type Visibility,
@@ -170,7 +171,7 @@ function setup(renderer?: MarkdownRenderer) {
   const trash = async (owner: Viewer, id: string) => {
     const seen = await notes.findDraft(id);
     if (!seen) throw new Error('下書きがない');
-    return trashNote(deps, owner, id, seen);
+    return trashNote(deps, owner, id, seen, (scope) => scope === trashScope(seen));
   };
 
   const connect = (

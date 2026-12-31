@@ -515,6 +515,7 @@ describe('POST /notes', () => {
     });
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({
+      trashScope: expect.stringMatching(/^[0-9a-f]{64}$/),
       id: expect.any(String),
       title: '手順',
       // 書いた表記のまま、同じタグは最初の 1 つだけを付けた順に残す
@@ -2327,6 +2328,7 @@ describe('PATCH /notes/{id}', () => {
     const res = await patch(`/notes/${id}`, token, '"0"', { markdown: '書き直した本文' });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
+      trashScope: expect.stringMatching(/^[0-9a-f]{64}$/),
       id,
       title: '手順',
       tags: [],
@@ -2538,6 +2540,7 @@ describe('GET /notes/{id}/draft', () => {
     const res = await request(`/notes/${id}/draft`, alice.token({ scopes: ['notes:read'] }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
+      trashScope: expect.stringMatching(/^[0-9a-f]{64}$/),
       id,
       title: '自分用',
       tags: [],
@@ -3097,7 +3100,11 @@ describe('PUT /notes/{id}/visibility', () => {
 
     const res = await putVisibility(id, token, 'private');
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ...before, visibility: 'private' });
+    expect(await res.json()).toEqual({
+      ...before,
+      trashScope: expect.stringMatching(/^[0-9a-f]{64}$/),
+      visibility: 'private',
+    });
     await expectProblem(await request(`/notes/${id}`, bob), 404, 'NOT_FOUND');
     const bobList = (await (await request('/notes', bob)).json()) as { notes: { id: string }[] };
     expect(bobList.notes.map((n) => n.id)).not.toContain(id);
@@ -3220,6 +3227,7 @@ describe('指定した人だけのノート（PUT / DELETE /notes/{id}/readers/{
     const added = await json(await addReader(id, alice, 'bob'));
     expect(added).toEqual({
       ...before,
+      trashScope: expect.stringMatching(/^[0-9a-f]{64}$/),
       readers: [{ id: bob.owner.id, handle: 'bob', displayName: 'bob さん', disabled: false }],
     });
     const read = await json(await request(`/notes/${id}`, bob.token()));
@@ -3501,6 +3509,43 @@ describe('DELETE /notes/{id}', () => {
     return { ...s, alice, token, id };
   };
 
+  it.each(['復元', '共同編集者'] as const)(
+    '%sの変更前の確認では移さず、確認し直したら移せる',
+    async (change) => {
+      const { app, id, token, request, trash, alice, user } = await withNote();
+      const reader = user('bob').token();
+      const path = `/notes/${id}`;
+      const draft = await (await request(`${path}/draft`, token)).json();
+      const tag = `"${draft.version}:${draft.publishedRevision}:${draft.trashScope}"`;
+      const session = await alice.session();
+      if (change === '復元') {
+        expect((await trash(id, token)).status).toBe(204);
+        expect((await request(`${path}/restore`, session, { trashGeneration: 1 })).status).toBe(
+          200,
+        );
+      } else {
+        expect(
+          (
+            await app.request(`/api/v1${path}/co-editors/bob`, {
+              method: 'PUT',
+              headers: { ...credential(session), 'content-type': 'application/json' },
+              body: '{}',
+            })
+          ).status,
+        ).toBe(200);
+      }
+      const stale = () =>
+        app.request(`/api/v1${path}`, {
+          method: 'DELETE',
+          headers: { ...credential(token), 'if-match': tag },
+        });
+      for (let n = 0; n < 2; n++) await expectProblem(await stale(), 409, 'CONFLICT');
+      expect((await request(path, reader)).status).toBe(200);
+      expect((await trash(id, token)).status).toBe(204);
+      expect((await request(path, reader)).status).toBe(404);
+    },
+  );
+
   it('下書きと公開版を両方確認したときだけ移す', async () => {
     const { app, id, token, request } = await withNote();
     const move = (tag?: string) =>
@@ -3508,13 +3553,14 @@ describe('DELETE /notes/{id}', () => {
         method: 'DELETE',
         headers: { ...credential(token), ...(tag && { 'if-match': tag }) },
       });
+    const { trashScope } = await (await request(`/notes/${id}/draft`, token)).json();
     await expectProblem(await move(), 428, 'PRECONDITION_REQUIRED');
     for (const malformed of ['0:1', '"0"', 'W/"0:1"', '"0:1", "0:2"', '"9007199254740992:1"'])
       await expectProblem(await move(malformed), 400, 'BAD_REQUEST');
-    await expectProblem(await move('"0:0"'), 409, 'CONFLICT');
-    await expectProblem(await move('"1:1"'), 409, 'CONFLICT');
+    await expectProblem(await move(`"0:0:${trashScope}"`), 409, 'CONFLICT');
+    await expectProblem(await move(`"1:1:${trashScope}"`), 409, 'CONFLICT');
     expect((await request(`/notes/${id}`, token)).status).toBe(200);
-    expect((await move('"0:1"')).status).toBe(204);
+    expect((await move(`"0:1:${trashScope}"`)).status).toBe(204);
   });
 
   it('持ち主は 204 でゴミ箱に移す。本人にもほかの人にも、取得・下書き・一覧・バックリンク・更新・公開・公開範囲の変更で見つからなくなる', async () => {
@@ -3601,7 +3647,9 @@ describe('POST /notes/{id}/restore', () => {
     const { request, restore, user, token, id, before } = await withTrashed();
     const res = await restore(id, token);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual(before);
+    const restored = await res.json();
+    expect(restored).toEqual({ ...before, trashScope: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(restored.trashScope).not.toBe(before.trashScope);
     expect(await (await request(`/notes/${id}`, user('bob').token())).json()).toMatchObject({
       id,
       title: '戻す',
@@ -3614,7 +3662,9 @@ describe('POST /notes/{id}/restore', () => {
     expect((await restore(id, token)).status).toBe(200);
     const res = await restore(id, token);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual(before);
+    const restored = await res.json();
+    expect(restored).toEqual({ ...before, trashScope: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(restored.trashScope).not.toBe(before.trashScope);
   });
 
   it('持ち主でなければ、ゴミ箱にあってもなくても、管理者でも 404 で、戻さない', async () => {
@@ -5735,7 +5785,11 @@ describe('共同編集者（PUT / DELETE /notes/{id}/co-editors/{handle}、POST 
     await expectProblem(await call('GET', '/insights', cookies.bob), 404, 'NOT_FOUND');
 
     await expectProblem(await add('carol', cookies.bob), 403, 'FORBIDDEN');
-    await expectProblem(await call('DELETE', '', cookies.bob, undefined, '0:0'), 403, 'FORBIDDEN');
+    await expectProblem(
+      await call('DELETE', '', cookies.bob, undefined, `0:0:${'0'.repeat(64)}`),
+      403,
+      'FORBIDDEN',
+    );
     await expectProblem(
       await call('PUT', '/visibility', cookies.bob, {
         visibility: 'public',

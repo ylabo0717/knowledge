@@ -72,6 +72,7 @@ const histories = MOVES.flatMap((moves) =>
 type History = (typeof histories)[number];
 
 const BLANK: NoteDraft = {
+  trashScope: 'a'.repeat(64),
   createdByType: 'human',
   id: '',
   title: '',
@@ -1790,13 +1791,14 @@ oracleProperty({
   id: 'trash-after-save',
   owns: ['app/notes/note-editor.tsx#Editor'],
   law: {
-    statement: '移動時は自分の追記が保存された版と、押したときに表示していた公開版を組み合わせる。',
+    statement:
+      '移動時は自分の追記が保存された版と、押したときの公開版・ゴミ箱の世代・公開先を組み合わせる。',
     authority: 'Issue #461、追記直後のゴミ箱への移動',
     limits: '持ち主の保存済みの原稿と追記1回。競合の判定はCoreと保存先で確認する。',
   },
   histories: [null, 3].flatMap((revision) => [false, true].map((edit) => ({ revision, edit }))),
   label: ({ revision, edit }) => [revision, edit].join('/'),
-  model: ({ revision, edit }) => [`"${edit ? 8 : 7}:${revision ?? 0}"`],
+  model: ({ revision, edit }) => [`"${edit ? 8 : 7}:${revision ?? 0}:${'a'.repeat(64)}"`],
   driver: async ({ revision, edit }, observe) => {
     vi.useFakeTimers();
     const { render, view, close } = page();
@@ -1808,9 +1810,12 @@ oracleProperty({
       markdown: '元の内容',
     };
     api.getDraft.mockReset().mockResolvedValue(note);
-    api.update
-      .mockReset()
-      .mockImplementation(async ({ body }) => ({ ...note, ...body, version: 8 }));
+    api.update.mockReset().mockImplementation(async ({ body }) => ({
+      ...note,
+      ...body,
+      version: 8,
+      trashScope: 'b'.repeat(64),
+    }));
     api.trash.mockReset().mockRejectedValue(new TypeError('offline'));
     try {
       await render(true, 'u', note);
@@ -1835,7 +1840,7 @@ oracleProperty({
       name: '保存前の版で移動する',
       history: { enumerated: '3/true' },
       law: '下書きと公開版',
-      corrupt: () => [{ checkpoint: '移動', value: ['"7:3"'] }],
+      corrupt: () => [{ checkpoint: '移動', value: [`"7:3:${'a'.repeat(64)}"`] }],
     },
   ],
 });
@@ -1850,7 +1855,12 @@ oracleProperty({
   },
   histories: [false, true] as const,
   label: (edit) => (edit ? '保存を待つ' : '保存済み'),
-  model: (edit) => [...(edit ? [true] : []), true, false, [`"${edit ? 8 : 7}:1"`]],
+  model: (edit) => [
+    ...(edit ? [true] : []),
+    true,
+    false,
+    [`"${edit ? 8 : 7}:1:${'a'.repeat(64)}"`],
+  ],
   driver: async (edit, observe) => {
     vi.useFakeTimers();
     const { render, view, close } = page();
@@ -1912,7 +1922,9 @@ oracleProperty({
       name: '公開待ちに移動できる',
       history: { enumerated: '保存を待つ' },
       law: '移動の可否と版',
-      corrupt: () => [{ checkpoint: '公開中の移動', value: [false, true, false, ['"8:1"']] }],
+      corrupt: () => [
+        { checkpoint: '公開中の移動', value: [false, true, false, [`"8:1:${'a'.repeat(64)}"`]] },
+      ],
     },
   ],
 });

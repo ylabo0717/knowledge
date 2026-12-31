@@ -134,10 +134,17 @@ export async function trashDraft(
   const path = `/api/v1/notes/${id}`;
   const response = await app.request(`${path}/draft`, { headers });
   const draft = response.ok
-    ? ((await response.json()) as { version: number; publishedRevision: number | null })
-    : { version: 0, publishedRevision: null };
+    ? ((await response.json()) as {
+        version: number;
+        trashScope: string;
+        publishedRevision: number | null;
+      })
+    : { version: 0, trashScope: '0'.repeat(64), publishedRevision: null };
   return app.request(path, {
     method: 'DELETE',
-    headers: { ...headers, 'if-match': `"${draft.version}:${draft.publishedRevision ?? 0}"` },
+    headers: {
+      ...headers,
+      'if-match': `"${draft.version}:${draft.publishedRevision ?? 0}:${draft.trashScope}"`,
+    },
   });
 }

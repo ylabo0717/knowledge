@@ -235,6 +235,7 @@ async function callError(client: Client_, name: string, args: Record<string, unk
 }
 
 interface Draft {
+  trashScope: string;
   id: string;
   version: number;
   markdown: string;
@@ -395,16 +396,12 @@ describe('MCP（/mcp）', () => {
       markdown: '本文',
       idempotencyKey: crypto.randomUUID(),
     });
-    await call(ai, 'publish_note', {
-      id: created.id,
-      version: created.version,
-      visibility: created.visibility,
-      publishedRevision: created.publishedRevision,
-    });
+    const published = await publishSeen(ai, created);
     await call(ai, 'trash_note', {
       id: created.id,
-      version: created.version,
-      publishedRevision: 1,
+      version: published.version,
+      publishedRevision: published.publishedRevision,
+      trashScope: published.trashScope,
     });
 
     const { id, version } = created;
@@ -1223,15 +1220,18 @@ describe('MCP（/mcp）', () => {
     );
 
     const { version, publishedRevision } = second;
-    const confirmed = { id, version, publishedRevision };
+    const confirmed = { id, version, publishedRevision, trashScope: second.trashScope };
     expect((await callError(bob, 'trash_note', confirmed)).code).toBe('FORBIDDEN');
     // 確かめたあとに書き換えられるか公開されていたら、移さない
     for (const old of [{ version: first.version }, { publishedRevision: null }]) {
       expect((await callError(ai, 'trash_note', { ...confirmed, ...old })).code).toBe('CONFLICT');
     }
-    expect((await ai.callTool({ name: 'trash_note', arguments: { id, version } })).isError).toBe(
-      true,
-    );
+    for (const args of [
+      { id, version, publishedRevision },
+      { id, version, trashScope: second.trashScope },
+    ]) {
+      expect((await ai.callTool({ name: 'trash_note', arguments: args })).isError).toBe(true);
+    }
     expect(await call(bob, 'get_note', { id })).toMatchObject({ markdown: '二' });
     expect(await call(ai, 'trash_note', confirmed)).toEqual({ done: true });
     expect((await callError(bob, 'get_note', { id })).code).toBe('NOT_FOUND');
@@ -1256,6 +1256,8 @@ describe('MCP（/mcp）', () => {
     expect(back).not.toHaveProperty('markdown');
     expect(await call(bob, 'get_note', { id })).toMatchObject({ markdown: '二' });
 
+    expect((await callError(ai, 'trash_note', confirmed)).code).toBe('CONFLICT');
+    expect(await call(bob, 'get_note', { id })).toMatchObject({ markdown: '二' });
     const restored = await call<Draft>(ai, 'restore_revision', {
       id,
       number: first.publishedRevision,
@@ -2441,7 +2443,7 @@ describe('MCP（/mcp）', () => {
         method,
         headers: {
           authorization: `Bearer ${secret}`,
-          'if-match': method === 'DELETE' ? '"0:0"' : String(draft.version),
+          'if-match': method === 'DELETE' ? `"0:0:${'0'.repeat(64)}"` : String(draft.version),
           'content-type': 'application/json',
         },
         body: JSON.stringify(body),
@@ -2778,8 +2780,10 @@ describe('MCP（/mcp）', () => {
       const bob = await s.connect(s.token('bob', ['notes:read']));
       const paths = [file.url, `/api/v1/notes/${note.id}.md`];
       const urls = await Promise.all(paths.map(async (path) => (await issue(bob, path)).url));
-      const { version, publishedRevision } = await call<Draft>(alice, 'get_draft', { id: note.id });
-      await call(alice, 'trash_note', { id: note.id, version, publishedRevision });
+      const { version, publishedRevision, trashScope } = await call<Draft>(alice, 'get_draft', {
+        id: note.id,
+      });
+      await call(alice, 'trash_note', { id: note.id, version, publishedRevision, trashScope });
       for (const url of urls) expect(await refused(await open(s, url))).toBe('NOT_FOUND');
       const none = await issue(bob, '/files/none/a.txt');
       expect(await refused(await open(s, none.url))).toBe('NOT_FOUND');

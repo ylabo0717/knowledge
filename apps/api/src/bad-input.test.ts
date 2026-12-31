@@ -494,19 +494,22 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
   const publishNote = async (owner: typeof alice, title: string, text: string) => {
     const { id, version } = await call(owner.headers, 'POST /notes', { title, markdown: '下書き' });
     let current = version;
+    let trashScope = '';
     let publishedRevision: number | null = null;
     for (const markdown of ['はじめの本文', text]) {
       const ifMatch = { ...owner.headers, 'if-match': `"${current}"` };
       const saved = await call(ifMatch, `PATCH /notes/${id}`, { markdown, tags: ['api'] });
-      const published: { version: number; publishedRevision: number } = await call(
-        { ...owner.headers, 'if-match': `"${saved.version}"` },
-        `POST /notes/${id}/publish`,
-        { visibility: 'public', publishedRevision },
-      );
+      const published: { version: number; publishedRevision: number; trashScope: string } =
+        await call(
+          { ...owner.headers, 'if-match': `"${saved.version}"` },
+          `POST /notes/${id}/publish`,
+          { visibility: 'public', publishedRevision },
+        );
       current = published.version;
+      trashScope = published.trashScope;
       publishedRevision = published.publishedRevision;
     }
-    return { id, version: current, revision: publishedRevision };
+    return { id, version: current, revision: publishedRevision, trashScope };
   };
   const theirs = await publishNote(bob, '検索の手順', '## 見出し\n\n検索の本文');
   const theirSecond = await publishNote(bob, '検索の手順 2', '検索の本文 2');
@@ -518,12 +521,15 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
   }
   // 日付を指定する復元が成功するのは、元のメモと同じ日だけ。
   const dailyDate = '2026-12-01';
-  const trashed = await call(alice.headers, 'POST /notes', {
+  const trashed = await call<{ id: string; trashScope: string }>(alice.headers, 'POST /notes', {
     title: 'ゴミ箱',
     markdown: '本文',
     dailyDate,
   });
-  await call({ ...alice.headers, 'if-match': '"0:0"' }, `DELETE /notes/${trashed.id}`);
+  await call(
+    { ...alice.headers, 'if-match': `"0:0:${trashed.trashScope}"` },
+    `DELETE /notes/${trashed.id}`,
+  );
 
   /** 読める人を足せる、指定した人だけのノート */
   const limited = await call(alice.headers, 'POST /notes', {
@@ -734,7 +740,9 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
       base: semanticSearchSettings,
     },
     'POST /admin/settings/semantic-search/check': { settings: semanticSearchSettings },
-    'DELETE /notes/{id}': { 'if-match': `"${mine.version}:${mine.revision ?? 0}"` },
+    'DELETE /notes/{id}': {
+      'if-match': `"${mine.version}:${mine.revision ?? 0}:${mine.trashScope}"`,
+    },
     'PATCH /notes/{id}/draft/section': { heading: '見出し', oldText: '検索の本文' },
     'POST /notes/{id}/restore': { id: trashed.id, trashGeneration: 1, dailyDate },
     'DELETE /trash/{id}': { id: trashed.id, 'if-match': '1' },

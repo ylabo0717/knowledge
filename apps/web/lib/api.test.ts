@@ -15,6 +15,7 @@ const draft = {
   markdown: '本文',
   visibility: 'public',
   version: 4,
+  trashScope: 'a'.repeat(64),
   publishedRevision: null,
   readers: [],
   coEditors: [],

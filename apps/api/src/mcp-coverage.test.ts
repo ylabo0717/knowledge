@@ -206,7 +206,7 @@ const coverage: Record<string, Coverage> = {
   },
   'notes.trash': {
     tool: 'trash_note',
-    calls: [{ id, version: 3, publishedRevision: 2 }],
+    calls: [{ id, version: 3, publishedRevision: 2, trashScope: 'a'.repeat(64) }],
     renamed: { 'if-match': 'version' },
   },
   'notes.restore': {

@@ -293,7 +293,7 @@ async function send(
       parameters[name] ??
       (path === '/me/avatar' && name === 'if-match' ? '"none"' : undefined) ??
       (method === 'DELETE' && path === '/notes/{id}' && name === 'if-match'
-        ? '"0:0"'
+        ? `"0:0:${'0'.repeat(64)}"`
         : undefined) ??
       PARAMETERS[name.replace(/\[\]$/, '')];
     if (value === undefined) throw new Error(`${method} ${path} の ${name} に入れる値がない`);
@@ -724,7 +724,8 @@ describe('書き込み前の確認条件', () => {
       if (!header) throw new Error(path);
       return z.fromJSONSchema(header.schema).safeParse(tag).success;
     };
-    expect(accepts('/notes/{id}', '"3:2"')).toBe(true);
+    expect(accepts('/notes/{id}', `"3:2:${'0'.repeat(64)}"`)).toBe(true);
+    expect(accepts('/notes/{id}', '"3:2"')).toBe(false);
     expect(accepts('/notes/{id}', '"3"')).toBe(false);
     expect(accepts('/trash/{id}', '"3"')).toBe(true);
     expect(accepts('/trash/{id}', '"3:2"')).toBe(false);
