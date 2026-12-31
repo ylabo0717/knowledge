@@ -14,29 +14,41 @@ interface Written {
   year?: number;
 }
 const NAME = '山田花子';
-const FOREIGN = 'ハンス・ミュラー';
+const FOREIGN = 'ハンス・フォン・ミュラー';
+// 版は数字だけで書くことがあるので、数字のある文はどれも版の答えになり得る
 const sentences: Written[] = [
-  { text: `${NAME}は1950年に京都で生まれた`, answers: ['生', '時期'], named: NAME, year: 1950 },
   {
-    text: `${NAME}（1950年 - 2020年）は作家`,
-    answers: ['生', '没', '時期'],
+    text: `${NAME}は1950年に京都で生まれた`,
+    answers: ['生', '時期', '版'],
     named: NAME,
     year: 1950,
   },
-  { text: '佐藤次郎は1950年に生まれた', answers: ['生', '時期'], year: 1950 },
-  { text: `${FOREIGN}は1950年に生まれた`, answers: ['生', '時期'], named: FOREIGN, year: 1950 },
-  // 名前のちょうど半分では、同じ姓の別の人と見分けられない
-  { text: 'ミュラーは1950年に生まれた', answers: ['生', '時期'], year: 1950 },
+  {
+    text: `${NAME}（1950年 - 2020年）は作家`,
+    answers: ['生', '没', '時期', '版'],
+    named: NAME,
+    year: 1950,
+  },
+  { text: '佐藤次郎は1950年に生まれた', answers: ['生', '時期', '版'], year: 1950 },
+  {
+    text: `${FOREIGN}は1950年に生まれた`,
+    answers: ['生', '時期', '版'],
+    named: FOREIGN,
+    year: 1950,
+  },
+  // 名前は、半分より少ないと別の人と見分けられない。名字か名前だけなら足りる
+  { text: 'ミュラーは1950年に生まれた', answers: ['生', '時期', '版'], year: 1950 },
+  { text: '花子は1950年に生まれた', answers: ['生', '時期', '版'], named: NAME, year: 1950 },
   { text: `${NAME}は京都で生まれた`, answers: [], named: NAME },
-  { text: `${NAME}は2020年に亡くなった`, answers: ['没', '時期'], named: NAME, year: 2020 },
+  { text: `${NAME}は2020年に亡くなった`, answers: ['没', '時期', '版'], named: NAME, year: 2020 },
   { text: `${NAME}は病気で亡くなった`, answers: [], named: NAME },
-  { text: `${NAME}の敷地は300平方メートル`, answers: ['面積'], named: NAME },
-  { text: '上限は20MB', answers: ['上限'], denies: ['下限'] },
-  { text: '20MBまで', answers: ['上限'] },
-  { text: '下限は1KB', answers: ['下限'], denies: ['上限'] },
-  { text: '1KB以上', answers: ['下限'] },
+  { text: `${NAME}の敷地は300平方メートル`, answers: ['面積', '版'], named: NAME },
+  { text: '上限は20MB', answers: ['上限', '版'], denies: ['下限'] },
+  { text: '20MBまで', answers: ['上限', '版'] },
+  { text: '下限は1KB', answers: ['下限', '版'], denies: ['上限'] },
+  { text: '1KB以上', answers: ['下限', '版'] },
   // 時期は、版で答えることもある
-  { text: '本体はバージョン16.2', answers: ['版', '時期'] },
+  { text: '本体はバージョン16.2', answers: ['時期', '版'] },
   { text: '導入の手順を読む', answers: [] },
   { text: '昨年の春に廃止した', answers: ['時期'] },
 ];
@@ -105,12 +117,11 @@ oracleProperty({
     'src/domain/asked-fact.ts#askedFactOf',
     'src/domain/asked-fact.ts#writesFact',
     'src/domain/asked-fact.ts#subjectOf',
-    'src/domain/asked-fact.ts#dateOf',
     'src/domain/embedding.ts#chunkChecker',
   ],
   law: {
     statement:
-      '決まった事実を尋ねる言葉では、その答えの書き方と、要るなら対象の名前の半分より多くが、題・見出し・節のどこかにある節だけを使う。上限と下限は、反対の値だけを書いた節だけを外す。尋ねていない言葉では外さない。日付の条件があれば、両方に合う節だけを使う。',
+      '決まった事実を尋ねる言葉では、その答えの書き方と、要るなら対象の名前の半分が、題・見出し・節のどこかにある節だけを使う。上限と下限は、反対の値だけを書いた節だけを外す。尋ねていない言葉では外さない。日付の条件があれば、両方に合う節だけを使う。',
     authority: '#253 の完了条件（正解がある場合と、同じ話題で答えない候補だけの場合の対）',
     limits:
       '書き方の一覧の網羅と、答えの正しさは対象外（公開データの評価で確かめる）。添付ファイルの照合は semantic-contract.ts が確かめる。',

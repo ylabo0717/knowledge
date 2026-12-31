@@ -359,7 +359,7 @@ describe('searchNotesHybrid', () => {
     await run('二重の処理の直し方');
     expect(semanticQueries.map((query) => query.asked)).toEqual([
       { kind: 'past', subject: [] },
-      { kind: 'birth', subject: ['山田', '田花', '花子'] },
+      { kind: 'birth', subject: [['山田', '田花', '花子']] },
       undefined,
     ]);
   });

@@ -29,7 +29,7 @@ python3 -B -m unittest discover -s "$B"
 | miracl-large |   860 |                          8,066 段落 |
 
 - [JaGovFaqsRetrieval](https://huggingface.co/datasets/mteb/JaGovFaqsRetrieval)（MTEB 配布版、CC BY 4.0）は題名を FAQ に固定し、回答だけを本文にする。質問の前後の空白を除いて NFC にそろえ、200 UTF-16 コード単位超、次に異なる語が 8 個超の質問を除く。対象 ID と理由は入力 JSON の exclusions に残る。同じ質問の正解を統合する。
-- [MIRACL](https://doi.org/10.1162/tacl_a_00595) は [質問・判定](https://huggingface.co/datasets/miracl/miracl)（Apache-2.0）と日本語版 Wikipedia の[本文の利用条件](https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use/ja)を区別する。dev の質問と 8,354 判定を公式 TSV と照合し、元の題名と段落を使う。小規模版は `SHA-256("knowledge-v1/" + 質問ID)` の昇順で先頭 128 問を選ぶ。無関係な段落だけを検索する補助検査はこの採点に含めない。
+- [MIRACL](https://doi.org/10.1162/tacl_a_00595) は [質問・判定](https://huggingface.co/datasets/miracl/miracl)（Apache-2.0）と日本語版 Wikipedia の[本文の利用条件](https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use/ja)を区別する。dev の質問と 8,354 判定を公式 TSV と照合し、元の題名と段落を使う。小規模版は `SHA-256("knowledge-v1/" + 質問ID)` の昇順で先頭 128 問を選ぶ。無関係な段落だけを検索する補助検査は、[別に測る](#答えのない候補だけのときを測る)。
 
 いずれも正解を含むよう検索範囲を絞った Knowledge 用の値で、公式スコアや実運用の成功率には換算できない。
 
@@ -149,6 +149,29 @@ do
 done
 ```
 
+## 答えのない候補だけのときを測る
+
+MIRACL には、質問ごとに、同じ話題で答えていないと判定した段落がある。`--irrelevant-only` を付けると、質問ごとにその段落だけの索引を作り直して検索する。答えがないので、候補が少なく 0 件の質問が多いほどよい。ただし、これだけを良くすると正しいノートも外れるので、上の通常の検索と必ず一緒に比べる。
+
+```bash
+"$S" "$B/search.mts" "$D/miracl-small.json" "$D/miracl-small-none-$label.json" memory hybrid --irrelevant-only
+node -e 'const { rows } = JSON.parse(require("fs").readFileSync(process.argv[1]));
+const found = rows.map((row) => row.candidates.length);
+console.log({ 質問: rows.length, "0件": found.filter((n) => n === 0).length, 候補: found.reduce((a, b) => a + b, 0) });' \
+  "$D/miracl-small-none-$label.json"
+```
+
+尋ねた事実の答えになり得る文字がない節を外すようにしたとき（#253）の、変更前と変更後の値。miracl-small で条件を決め、miracl-large の残りの 678 問は決めたあとの確認に使った。
+
+| 入力                                    | 質問 | 0 件の質問 | 候補の合計（上位 20 件まで） |
+| --------------------------------------- | ---: | ---------: | ---------------------------: |
+| miracl-small                            |  119 |      0 → 2 |                    871 → 789 |
+| miracl-large のうち miracl-small の残り |  678 |      2 → 9 |                4,806 → 4,510 |
+
+同じ変更で、通常の検索では miracl-large の上位 3 件に正解がある質問が 798 から 800 に増え（`3121` と `3697`）、4 つのうち測った faq-small・miracl-small・miracl-large のどれでも、上位 3 件から正解が外れた質問はなかった。faq-large は、この条件が付く質問が 1 問だけなので測り直していない。話題だけが近く、日付や数字を書いた段落は、いまも候補に残る。
+
+類似度の下限を上げる方法と、質問との語の重なりを求める方法は、faq-small の正しい回答を 41 問以上失うので使わない。
+
 ## 上位 10 件と 20 件の再順位付けを比べる
 
 [初回の計測結果と質問 ID](https://github.com/ylabo0717/knowledge/pull/401)。上の手順で 4 入力、Python 3.12 の仮想環境、ローカルの埋め込みサーバーと `VERIFY_EMBEDDING_*` を用意する。以下は Linux CPU 用。モデルを取得したら、推論はローカルで行う。
@@ -180,4 +203,4 @@ do
 done
 ```
 
-`--candidates` はおすすめ検索だけで使える。通常の上位 3 件に加え、閲覧範囲・識別子などの絞り込み後に返った最大 20 件の ID を残す。モデルの 3 ファイルは読み込み前に SHA-256 で照合する。配布元の Python コードは実行しない。質問ごとに推論が失敗した場合は両条件とも元の順位に戻す。失敗した質問の ID を timing の failed に出し、異常終了するので採点に使わない。入力やモデルの読み込みに失敗した場合も処理を中止する。
+`--candidates` と `--irrelevant-only` はおすすめ検索だけで使える。`--candidates` は通常の上位 3 件に加え、閲覧範囲・識別子などの絞り込み後に返った最大 20 件の ID を残す。モデルの 3 ファイルは読み込み前に SHA-256 で照合する。配布元の Python コードは実行しない。質問ごとに推論が失敗した場合は両条件とも元の順位に戻す。失敗した質問の ID を timing の failed に出し、異常終了するので採点に使わない。入力やモデルの読み込みに失敗した場合も処理を中止する。
