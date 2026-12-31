@@ -2738,7 +2738,7 @@ describe('ほかの人と交代で書く', () => {
   /** 花子が書いている下書き */
   const byHanako = (version: number, markdown: string): NoteDraft => ({
     ...latest(version, '題', markdown),
-    editing: { editor: HANAKO, startedAt: SAVED_AT, lastEditedAt: SAVED_AT },
+    editing: { generation: 3, editor: HANAKO, startedAt: SAVED_AT, lastEditedAt: SAVED_AT },
   });
   const beingEdited = (current: NoteDraft): AutosaveEvent => ({
     type: 'beingEdited',
@@ -2784,7 +2784,7 @@ describe('ほかの人と交代で書く', () => {
     const { state } = run(
       existing(),
       beingEdited({ ...byHanako(3, '本文'), coEditors: [HANAKO] }),
-      { type: 'takeOver' },
+      { type: 'takeOver', generation: 3 },
       {
         type: 'coEditorsChanged',
         trashScope: 'a'.repeat(64),
@@ -2800,7 +2800,7 @@ describe('ほかの人と交代で書く', () => {
         readers: [],
         coEditors: [HANAKO],
       },
-      { type: 'takeOver' },
+      { type: 'takeOver', generation: 3 },
       took(current),
     );
     expect(state.note).toMatchObject({ coEditors: [HANAKO] });
@@ -2853,7 +2853,7 @@ describe('ほかの人と交代で書く', () => {
     const { state } = run(
       existing(),
       beingEdited({ ...byHanako(3, '本文'), coEditors: [HANAKO] }),
-      { type: 'takeOver' },
+      { type: 'takeOver', generation: 3 },
       {
         type: 'coEditorsChanged',
         trashScope: 'a'.repeat(64),
@@ -2925,14 +2925,14 @@ describe('ほかの人と交代で書く', () => {
       edited('題', '私の文'),
       save,
       beingEdited(byHanako(3, '本文')),
-      { type: 'takeOver' },
-      { type: 'takeOver' },
+      { type: 'takeOver', generation: 3 },
+      { type: 'takeOver', generation: 3 },
       took(latest(3, '題', '本文')),
       saved(4),
     );
     expect(saves).toMatchObject([
       { kind: 'update', version: 3 },
-      { kind: 'takeOver', id: 'n1' },
+      { kind: 'takeOver', generation: 3, id: 'n1' },
       { kind: 'update', version: 3, draft: { markdown: '私の文' } },
     ]);
     expect(statusLabel(state)).toBe('saved');
@@ -2944,7 +2944,7 @@ describe('ほかの人と交代で書く', () => {
       edited('題', '私の文'),
       save,
       beingEdited(byHanako(3, '本文')),
-      { type: 'takeOver' },
+      { type: 'takeOver', generation: 3 },
       took(latest(4, '題', '花子の文')),
     );
     expect(state.status).toMatchObject({ kind: 'conflict', current: { markdown: '花子の文' } });
@@ -2969,11 +2969,11 @@ describe('ほかの人と交代で書く', () => {
     const { state, saves } = run(
       existing(),
       beingEdited(byHanako(4, '花子の文')),
-      { type: 'takeOver' },
+      { type: 'takeOver', generation: 3 },
       { type: 'takeOverFailed', message: '通信できませんでした' },
     );
     expect(state.status).toMatchObject({ kind: 'beingEdited', failure: '通信できませんでした' });
-    expect(run(state, { type: 'takeOver' }).saves).toHaveLength(1);
+    expect(run(state, { type: 'takeOver', generation: 3 }).saves).toHaveLength(1);
     expect(saves).toHaveLength(1);
   });
 
@@ -3008,7 +3008,7 @@ describe('ほかの人と交代で書く', () => {
     const { state } = run(
       existing(),
       beingEdited(byHanako(4, '花子の文')),
-      { type: 'takeOver' },
+      { type: 'takeOver', generation: 3 },
       { type: 'takeOverFailed', message: '通信できませんでした' },
       read(byHanako(5, '花子の文の続き')),
     );

@@ -246,16 +246,19 @@ export const conflicts: Scenario[] = [
   {
     name: '引き継ぎを要求しても完了まで手元の原稿を送らない',
     initial: waiting,
-    events: [{ type: 'takeOver' }],
+    events: [{ type: 'takeOver', generation: 3 }],
     expected: {
       state: { draft: mine, status: { kind: 'beingEdited', takingOver: true } },
-      save: { kind: 'takeOver', id: other.id },
+      save: { kind: 'takeOver', generation: 3, id: other.id },
     },
   },
   ...(
     [
       [shown],
-      [{ type: 'takeOver' }, { type: 'tookOver', current: latest }],
+      [
+        { type: 'takeOver', generation: 3 },
+        { type: 'tookOver', current: latest },
+      ],
     ] satisfies AutosaveEvent[][]
   ).map<Scenario>((events) => ({
     name: `ほかの人が書き終えたら手元と最新のどちらを残すか選ばせる（${events[0]?.type}）`,

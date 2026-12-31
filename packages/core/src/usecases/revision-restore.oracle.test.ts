@@ -35,6 +35,7 @@ oracleProperty({
       readers: [],
       coEditors: [],
       deletedAt: null,
+      sessionGeneration: 1,
       trashGeneration: 0,
       session: null,
       latestRevision: { id: 'r', number: 1, body: target.body, authorType: 'human' },

@@ -17,6 +17,7 @@ const preview = vi.hoisted(() => vi.fn());
 const api = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
+  takeOver: vi.fn(),
   getDraft: vi.fn(),
   trash: vi.fn(),
   publish: vi.fn(),
@@ -675,7 +676,12 @@ oracleProperty({
       if (action === '別の人が編集する') {
         api.getDraft.mockResolvedValue({
           ...shared,
-          editing: { editor: member, startedAt: note.updatedAt, lastEditedAt: note.updatedAt },
+          editing: {
+            generation: 3,
+            editor: member,
+            startedAt: note.updatedAt,
+            lastEditedAt: note.updatedAt,
+          },
         });
         await act(async () => vi.advanceTimersByTimeAsync(LOOK_INTERVAL_MS));
       } else {
@@ -1158,6 +1164,78 @@ const pressEditorButton = (name: string) =>
     if (!button) throw new Error(name);
     button.click();
   });
+oracleProperty({
+  id: 'editor-take-over',
+  owns: [
+    'app/notes/note-editor.tsx#Editor',
+    'app/notes/note-editor.tsx#send',
+    'app/notes/being-edited.tsx#BeingEditedPanel',
+  ],
+  law: {
+    statement:
+      '確認した編集の番号を送り、別の編集に変わっていれば最新の番号で勝手に送り直さない。本人が送り直して成功したら書ける。',
+    authority: 'Issue #484',
+    limits: '交代または通信失敗の後で、本人がもう一度引き継ぐ。サーバーでの照合は含めない。',
+  },
+  histories: ['交代', '通信失敗'] as const,
+  label: (action) => action,
+  model: (action) => [3, 1, action === '交代', action === '交代' ? 4 : 3, true],
+  driver: async (action, observe) => {
+    vi.useFakeTimers();
+    const { render, close } = page();
+    const editing = {
+      editor: member,
+      startedAt: BLANK.updatedAt,
+      lastEditedAt: null,
+      generation: 3,
+    };
+    const note = { ...BLANK, id: `n-${++notes}`, markdown: '原文', coEditors: [member], editing };
+    const current = { ...note, editing: { ...editing, generation: 4 } };
+    api.getDraft.mockReset().mockResolvedValue(note);
+    api.takeOver
+      .mockReset()
+      .mockRejectedValueOnce(
+        action === '交代'
+          ? new ORPCError('CONFLICT', { defined: true, status: 409, data: { current } })
+          : new TypeError('offline'),
+      )
+      .mockResolvedValue({ ...note, editing: null });
+    try {
+      await render(true, 'u', note);
+      await pressEditorButton('編集を引き継ぐ');
+      const count = api.takeOver.mock.calls.length;
+      const changed = document.body.textContent.includes('編集を引き継ぎませんでした');
+      await pressEditorButton('編集を引き継ぐ');
+      const generation = (i: number) => {
+        const request = api.takeOver.mock.calls[i]?.[0];
+        return request?.params?.id === note.id ? request.body?.sessionGeneration : null;
+      };
+      const writable =
+        document.querySelector<HTMLTextAreaElement>('textarea[aria-label="タイトル"]')?.readOnly ===
+        false;
+      observe('引き継ぎ', [generation(0), count, changed, generation(1), writable]);
+    } catch (e) {
+      observe('引き継ぎ', String(e));
+    } finally {
+      try {
+        await close();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  },
+  check: (_, trace, expected) =>
+    differs('引き継ぎ', '送った番号と案内', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '古い番号で再送する',
+      law: '送った番号と案内',
+      history: { enumerated: '交代' },
+      corrupt: () => [{ checkpoint: '引き継ぎ', value: [3, 1, true, 3, true] }],
+    },
+  ],
+});
+
 const RETRY = '保存の再試行';
 const editorAudiences = ['public', 'private'] as const;
 oracleProperty({

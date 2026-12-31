@@ -218,6 +218,7 @@ const locked = ({
 }: Omit<Partial<NoteForUpdate>, 'publishedRevision'> & {
   publishedRevision?: LockedPublished | null;
 } = {}): NoteForUpdate => ({
+  sessionGeneration: 1,
   trashGeneration: 1,
   ownerId: 'u-owner',
   visibility: 'public',
@@ -4031,7 +4032,7 @@ describe('版の履歴と復元', () => {
               return;
             }
           } else {
-            expect((await takeOverEditing(deps, actors[op.actor], id)).kind).toBe('taken_over');
+            expect((await takeOverEditing(deps, actors[op.actor], id, 1)).kind).toBe('taken_over');
           }
           const closing = s.closed.get(id);
           expect(closing).toMatchObject({
@@ -4656,7 +4657,10 @@ describe('共同編集者が交代で書く', () => {
       const opened = s.drafts.get('n-1');
       if (opened) {
         const editor = person(viewer.userId.replace('u-', ''));
-        s.drafts.set('n-1', { ...opened, editing: { editor, startedAt, lastEditedAt } });
+        s.drafts.set('n-1', {
+          ...opened,
+          editing: { generation: 1, editor, startedAt, lastEditedAt },
+        });
       }
       const result = await publishNote(s.deps, viewer, 'n-1', 3, { ...target, readers: [] });
       expect(result.kind).toBe('published');
@@ -4761,7 +4765,7 @@ describe('共同編集者が交代で書く', () => {
   describe('takeOverEditing', () => {
     it('編集していた人の分をその人の interrupted の版にして閉じ、引き継いだ人のセッションを開く', async () => {
       const { deps, closed } = withLocked({ body: '追記した本文', session: sessionOf(bob) });
-      expect((await takeOverEditing(deps, human, 'n-1')).kind).toBe('taken_over');
+      expect((await takeOverEditing(deps, human, 'n-1', 1)).kind).toBe('taken_over');
       const closing = closed.get('n-1');
       expect(closing).toMatchObject({
         revision: { authorId: 'u-bob', trigger: 'interrupted', number: 3, endedAt: lastEditedAt },
@@ -4773,7 +4777,7 @@ describe('共同編集者が交代で書く', () => {
     it('引き継いだ人がまだ書いていなければ、もう一度引き継いでも、時間で閉じても、版を作らない', async () => {
       const unwritten = { ...sessionOf(human), lastEditedAt: null };
       const again = withLocked({ session: unwritten });
-      await takeOverEditing(again.deps, bob, 'n-1');
+      await takeOverEditing(again.deps, bob, 'n-1', 1);
       expect(again.closed.get('n-1')).toMatchObject({
         revision: null,
         next: { editorId: 'u-bob' },
@@ -4789,7 +4793,7 @@ describe('共同編集者が交代で書く', () => {
     it('だれも編集していないか自分が編集していれば、何も書かずにいまの下書きを返す', async () => {
       for (const session of [null, sessionOf(human)]) {
         const { deps, drafts, closed } = withLocked({ session });
-        expect(await takeOverEditing(deps, human, 'n-1')).toEqual({
+        expect(await takeOverEditing(deps, human, 'n-1', 1)).toEqual({
           kind: 'taken_over',
           draft: drafts.get('n-1'),
         });
@@ -4799,9 +4803,9 @@ describe('共同編集者が交代で書く', () => {
 
     it('書けない人は引き継げない', async () => {
       const { deps, closed } = withLocked({ session: sessionOf(human) });
-      expect(await takeOverEditing(deps, other, 'n-1')).toEqual({ kind: 'not_found' });
+      expect(await takeOverEditing(deps, other, 'n-1', 1)).toEqual({ kind: 'not_found' });
       const readable = withLocked({ ...lockedPublished(), session: sessionOf(human) });
-      expect(await takeOverEditing(readable.deps, other, 'n-1')).toEqual({ kind: 'forbidden' });
+      expect(await takeOverEditing(readable.deps, other, 'n-1', 1)).toEqual({ kind: 'forbidden' });
       expect(closed.size).toBe(0);
     });
   });

@@ -84,7 +84,7 @@ export function BeingEditedPanel({
 }: {
   state: AutosaveState;
   status: BeingEdited;
-  onTakeOver: () => void;
+  onTakeOver: (generation: number) => void;
 }) {
   const t = useTranslations('Editor.beingEdited');
   const { authorName, formatDateTime } = useNoteWords();
@@ -110,7 +110,7 @@ export function BeingEditedPanel({
         <Button
           disabled={status.takingOver}
           data-agent-confirm={t('agent', { name })}
-          onClick={onTakeOver}
+          onClick={() => onTakeOver(editing.generation)}
         >
           <PenIcon />
           {t(status.takingOver ? 'takingOver' : 'takeOver')}

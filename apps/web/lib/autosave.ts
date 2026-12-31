@@ -197,7 +197,7 @@ export type SaveRequest =
   /** 公開の結果を受け取れなかったので、公開中の版を読んで（GET /notes/{id}）公開できていたかを確かめる */
   | { kind: 'check'; id: string }
   /** ほかの人の編集を引き継ぐ（POST /notes/{id}/takeover） */
-  | { kind: 'takeOver'; id: string }
+  | { kind: 'takeOver'; id: string; generation: number }
   /**
    * 食い違いのあいだの「別の下書きに残す」。手元の内容で新しいノートを作る（POST /notes）。key はこの退避の Idempotency-Key。
    * visibility は、もとのノートのいまの公開範囲（食い違いで返った最新のもの）を引き継ぐ。
@@ -394,10 +394,10 @@ export type AutosaveEvent =
    */
   | { type: 'beingEdited'; since: AutosaveState['note'] | null; current: NoteDraft }
   /** 「引き継いで編集する」 */
-  | { type: 'takeOver' }
+  | { type: 'takeOver'; generation: number }
   /** 編集を引き継いだ。current は引き継いだあとの下書き */
   | { type: 'tookOver'; current: NoteDraft }
-  | { type: 'takeOverFailed'; message: string };
+  | { type: 'takeOverFailed'; message: string; current?: NoteDraft };
 
 interface Step {
   state: AutosaveState;
@@ -1115,23 +1115,29 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       if (status.kind !== 'beingEdited' || status.takingOver) return stay(state);
       return {
         state: { ...state, status: { ...status, takingOver: true, failure: null } },
-        save: { kind: 'takeOver', id: status.current.id },
+        save: { kind: 'takeOver', id: status.current.id, generation: event.generation },
       };
     case 'tookOver':
       return status.kind === 'beingEdited'
         ? resumeEditing(state, withLaterPeople(event.current, status.peopleAfterSend))
         : stay(state);
-    case 'takeOverFailed':
+    case 'takeOverFailed': {
       if (status.kind !== 'beingEdited') return stay(state);
+      const current = event.current
+        ? withLaterPeople(event.current, status.peopleAfterSend)
+        : status.current;
+      // 交代が分かったら本文も新しくする。手元に未保存の入力があればそのまま残す。
       return stay({
-        ...state,
+        ...(event.current && !unsaved(state) ? follow(state, current) : state),
         status: {
           ...status,
+          current,
           takingOver: false,
           failure: event.message,
           peopleAfterSend: undefined,
         },
       });
+    }
   }
 }
 

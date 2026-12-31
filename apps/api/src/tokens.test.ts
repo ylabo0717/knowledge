@@ -497,7 +497,9 @@ describe('トークンの書き込みをまとめて戻す（/api/v1/me/tokens/{
     expect((await s.call('PUT', `/notes/${id}/visibility`, bob, visibility)).status).toBe(200);
     expect((await s.call('PUT', `/notes/${id}/co-editors/alice`, bob, {})).status).toBe(200);
     // 作った直後は bob が編集中なので、引き継いでから書く
-    expect((await s.call('POST', `/notes/${id}/takeover`, s.alice, {})).status).toBe(200);
+    expect(
+      (await s.call('POST', `/notes/${id}/takeover`, s.alice, { sessionGeneration: 0 })).status,
+    ).toBe(200);
     await s.write(s.ai, id, { markdown: 'AI の本文' });
 
     const plan = { id, title: '手順', action: 'restore', published: false };

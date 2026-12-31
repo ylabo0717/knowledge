@@ -47,7 +47,8 @@ const person = (id: string, displayName: string) => ({
 const TARO = person('taro', '太郎');
 const HANAKO = person('hanako', '花子');
 /** 書いている人（この画面を見ている人とは限らない） */
-const editing = (editor: typeof TARO): NoteDraft['editing'] => ({
+const editing = (editor: typeof TARO): NonNullable<NoteDraft['editing']> => ({
+  generation: 3,
   editor,
   startedAt: '2026-12-25T10:00:00+09:00',
   lastEditedAt: '2026-12-25T10:05:00+09:00',
@@ -406,6 +407,28 @@ it('書いている間に引き継がれたら、保存できていない入力�
   await press('編集を引き継ぐ');
   await pass(0);
   expect(server.markdown).toBe('本文。太郎の続き');
+});
+
+it('引き継ぐ前に交代していれば、交代後の人を表示して確認し直す', async () => {
+  hanakoWrites('花子の文');
+  await open();
+  const next = {
+    ...server,
+    version: server.version + 1,
+    markdown: '次郎の追記',
+    editing: { ...editing(person('jiro', '次郎')), generation: 4 },
+  };
+  notes.takeOver.mockRejectedValueOnce(
+    new ORPCError('CONFLICT', { defined: true, status: 409, data: { current: next } }),
+  );
+  await press('編集を引き継ぐ');
+  expect(notes.takeOver).toHaveBeenCalledTimes(1);
+  expect(notes.takeOver.mock.calls[0]?.[0].body).toEqual({ sessionGeneration: 3 });
+  expect(doc()).toBe('次郎の追記');
+  expect(shows('次郎さんが編集しています')).toBe(true);
+  expect(shows('編集を引き継ぎませんでした')).toBe(true);
+  await press('編集を引き継ぐ');
+  expect(notes.takeOver.mock.calls[1]?.[0].body).toEqual({ sessionGeneration: 4 });
 });
 
 it('引き継げなければ、わけを出し、もう一度押せる', async () => {

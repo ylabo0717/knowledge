@@ -105,6 +105,8 @@ interface Server {
   othersWrote: boolean;
   /** ほかの人の編集セッションが開いているか */
   otherEditing: boolean;
+  /** ほかの人が同じ本文で編集を始め直しても、前の編集と区別する */
+  generation: number;
   /** 「別の下書きに残す」で作ったノート。鍵と、作ったときに送った内容、いまの内容 */
   forks: Readonly<Record<string, { sent: Content; now: Content }>>;
 }
@@ -118,7 +120,8 @@ interface World {
   late: Write | null;
   fork: Extract<SaveRequest, { kind: 'fork' }> | null;
   checking: boolean;
-  takingOver: boolean;
+  /** 引き継ぎで送った番号と、応答待ちに編集の終了を読み取ったか */
+  takingOver: { generation: number; sawEnd: boolean } | null;
   /** 読んでいる途中の下書き。since は読み始めたときの note */
   looking: { since: AutosaveState['note']; current: NoteDraft } | null;
   /** 「最新の内容を読み込む」で読んでいる途中の下書き。since は押したときの手元の内容 */
@@ -143,6 +146,8 @@ interface Pressed {
 /** 1 手で起きたこと。照合に使うものだけを、内容の名前で書く */
 export interface Fact {
   move: Move;
+  /** 交代で引き継げなかったら、いまの編集を示してもう一度押せるか。それ以外は null */
+  canRetryTakeOver: boolean | null;
   before: Content;
   after: Content;
   /** 手元にあった内容が、一度はサーバーに届いているか */
@@ -232,7 +237,9 @@ function draftOf(server: Server): NoteDraft {
     publishedRevision: published === undefined ? null : server.publications.length,
     readers: [],
     coEditors: [],
-    editing: server.otherEditing ? { editor: OTHER, startedAt: AT, lastEditedAt: AT } : null,
+    editing: server.otherEditing
+      ? { generation: server.generation, editor: OTHER, startedAt: AT, lastEditedAt: AT }
+      : null,
     hasUnpublishedChanges: published !== content,
     lastEditedByType: 'human',
     acceptsComments: true,
@@ -322,7 +329,12 @@ function happen(
     if (!exists || (server.drafts.at(-1) === quoted && !others)) return null;
     // 同じ人のほかの画面も、ほかの人が編集している間は書けない
     if (server.otherEditing && !others) return null;
-    return change({ drafts: [...server.drafts, quoted], otherEditing: others, othersWrote: true });
+    return change({
+      drafts: [...server.drafts, quoted],
+      otherEditing: others,
+      generation: others && !server.otherEditing ? server.generation + 1 : server.generation,
+      othersWrote: true,
+    });
   }
   switch (move) {
     case '入力が止まる（か、ページを離れる）':
@@ -366,7 +378,13 @@ function happen(
         : null;
     case '読んだ下書きが届く':
       return looking
-        ? only(lookedEvent(looking.since, looking.current, ME), { looking: null })
+        ? only(lookedEvent(looking.since, looking.current, ME), {
+            looking: null,
+            takingOver:
+              world.takingOver && looking.current.editing === null
+                ? { ...world.takingOver, sawEnd: true }
+                : world.takingOver,
+          })
         : null;
     case '「上書きする」を押す':
       return choosing ? only({ type: 'overwrite' }) : null;
@@ -473,20 +491,27 @@ function happen(
     case 'ほかの人が編集を終える':
       return server.otherEditing ? change({ otherEditing: false }) : null;
     case '「引き継ぐ」を押す':
-      return status.kind === 'beingEdited' && !status.takingOver
-        ? only({ type: 'takeOver' })
+      return status.kind === 'beingEdited' && !status.takingOver && status.current.editing
+        ? only({ type: 'takeOver', generation: status.current.editing.generation })
         : null;
     case '引き継ぎの結果が返る': {
       if (!world.takingOver) return null;
-      const next = { ...server, otherEditing: false };
-      return only(
-        { type: 'tookOver', current: draftOf(next) },
-        { takingOver: false, server: next },
-      );
+      if (server.otherEditing && server.generation !== world.takingOver.generation) {
+        return only(
+          { type: 'takeOverFailed', message: '交代', current: draftOf(server) },
+          { takingOver: null },
+        );
+      }
+      const next = {
+        ...server,
+        otherEditing: false,
+        generation: server.otherEditing ? server.generation + 1 : server.generation,
+      };
+      return only({ type: 'tookOver', current: draftOf(next) }, { takingOver: null, server: next });
     }
     case '引き継ぎに失敗する':
       return world.takingOver
-        ? only({ type: 'takeOverFailed', message: '失敗' }, { takingOver: false })
+        ? only({ type: 'takeOverFailed', message: '失敗' }, { takingOver: null })
         : null;
   }
   throw new Error(`知らない手: ${move}`);
@@ -501,7 +526,8 @@ function apply(world: World, event: AutosaveEvent, step: Transition, pressed?: P
   let sent: Fact['sent'] = null;
   if (save?.kind === 'fork') next.fork = save;
   else if (save?.kind === 'check') next.checking = true;
-  else if (save?.kind === 'takeOver') next.takingOver = true;
+  else if (save?.kind === 'takeOver')
+    next.takingOver = { generation: save.generation, sawEnd: false };
   else if (save) {
     const { drafts } = world.server;
     const base = save.kind === 'create' ? undefined : drafts[save.version];
@@ -599,6 +625,13 @@ function advance(
     key,
     fact: {
       move,
+      canRetryTakeOver:
+        // 応答待ちに編集の終了を読み取った場合だけ、押し直す必要がなくなる。
+        world.takingOver?.sawEnd === false && event?.type === 'takeOverFailed' && event.current
+          ? status.kind === 'beingEdited' &&
+            !status.takingOver &&
+            status.current.editing?.generation === event.current.editing?.generation
+          : null,
       before,
       after,
       beforeStored:
@@ -629,6 +662,7 @@ function open(opening: Scope['opening']): World {
     visibility: 'public',
     othersWrote: false,
     otherEditing: false,
+    generation: 0,
     forks: {},
   };
   const screen =
@@ -640,7 +674,7 @@ function open(opening: Scope['opening']): World {
     late: null,
     fork: null,
     checking: false,
-    takingOver: false,
+    takingOver: null,
     looking: null,
     loading: null,
     dialog: null,

@@ -27,6 +27,7 @@ const draft = (editing: NoteDraft['editing']): NoteDraft => ({
   updatedAt: '2026-12-25T10:00:00+09:00',
 });
 const byHanako = draft({
+  generation: 3,
   editor: HANAKO,
   startedAt: '2026-12-25T10:00:00+09:00',
   lastEditedAt: null,

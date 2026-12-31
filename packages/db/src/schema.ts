@@ -292,6 +292,8 @@ export const notes = pgTable(
     /** コメントを受け付けるか。持ち主が選ぶ。受け付けなくしても、すでにあるコメントは残る */
     acceptsComments: boolean('accepts_comments').notNull().default(true),
     version: integer('version').notNull().default(0),
+    /** 引き継ぎの照合用。作成時は 0。その後は編集を新しく始めるたびに増やし、同じ編集の保存では変えない */
+    sessionGeneration: integer('session_generation').notNull().default(0),
     /**
      * 編集中のセッションの人・開始・最終編集。セッションが開いていなければ 3 つとも null。最終編集だけが null なら、引き継いでから
      * まだ書いていない。この列を知らない前の版が開いたセッションでは、人だけが null か、前に編集していた人のまま残る

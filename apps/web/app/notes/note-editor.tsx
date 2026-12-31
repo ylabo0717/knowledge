@@ -148,8 +148,18 @@ async function send(
   const options = { context: { keepalive, writer } };
   if (request.kind === 'takeOver') {
     const result = await safe(
-      browserApi.notes.takeOver({ params: { id: request.id }, body: {} }, options),
+      browserApi.notes.takeOver(
+        { params: { id: request.id }, body: { sessionGeneration: request.generation } },
+        options,
+      ),
     );
+    if (isDefinedError(result.error) && result.error.code === 'CONFLICT') {
+      return {
+        type: 'takeOverFailed',
+        message: t('beingEdited.changed'),
+        current: result.error.data.current,
+      };
+    }
     return result.error === null
       ? { type: 'tookOver', current: result.data }
       : {
@@ -865,7 +875,7 @@ function Editor({
         <BeingEditedPanel
           state={state}
           status={state.status}
-          onTakeOver={() => fire({ type: 'takeOver' })}
+          onTakeOver={(generation) => fire({ type: 'takeOver', generation })}
         />
       )}
       {/* 絵文字は題の左に置く。狭い画面でも題の欄が潰れないよう、絵文字のボタンは縮めない。題が折り返しても 1 行目の横に置く */}

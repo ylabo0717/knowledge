@@ -293,6 +293,7 @@ async function lockNote(
     emoji: row.emoji,
     aiGenerated: row.aiGenerated,
     body: row.body,
+    sessionGeneration: row.sessionGeneration,
     session: openSession(row),
     latestRevision: latestRevision && {
       id: latestRevision.id,
@@ -543,6 +544,9 @@ export class PostgresNoteRepository implements NoteRepository {
           ...(history.kind === 'standalone'
             ? { currentRevisionId: history.revision.id, ...closedSession }
             : {
+                ...(locked.current.session === null && {
+                  sessionGeneration: locked.current.sessionGeneration + 1,
+                }),
                 sessionEditorId: history.session.editorId,
                 sessionStartedAt: history.session.startedAt,
                 lastEditedAt: u.at,
@@ -608,7 +612,11 @@ export class PostgresNoteRepository implements NoteRepository {
         .set({
           ...(revision && { currentRevisionId: revision.id }),
           ...closedSession,
-          ...(next && { sessionEditorId: next.editorId, sessionStartedAt: next.startedAt }),
+          ...(next && {
+            sessionGeneration: locked.current.sessionGeneration + 1,
+            sessionEditorId: next.editorId,
+            sessionStartedAt: next.startedAt,
+          }),
         })
         .where(eq(notes.id, id));
       if (revision) {
@@ -2056,6 +2064,8 @@ const draftColumns = {
     from ${users}
     where ${notes.sessionStartedAt} is not null
       and ${users.id} = coalesce(${notes.sessionEditorId}, ${notes.ownerId}))`,
+  sessionGeneration: notes.sessionGeneration,
+
   sessionStartedAt: notes.sessionStartedAt,
   lastEditedAt: notes.lastEditedAt,
   deletedAt: notes.deletedAt,
@@ -2080,6 +2090,7 @@ const noneOf = (ids: string[]) => sql`${notes.id} <> all(${sql.param(ids)}::uuid
 
 type DraftRow = Omit<NoteDraft, 'editing'> & {
   editor: NoteOwner | null;
+  sessionGeneration: number;
   sessionStartedAt: Date | null;
   lastEditedAt: Date | null;
 };
@@ -2088,13 +2099,17 @@ type DraftRow = Omit<NoteDraft, 'editing'> & {
 const toDraft = ({
   inherited,
   editor,
+  sessionGeneration,
   sessionStartedAt: startedAt,
   lastEditedAt,
   ...draft
 }: DraftRow) => ({
   ...draft,
   ...(inherited ? { inherited } : {}),
-  editing: editor === null || startedAt === null ? null : { editor, startedAt, lastEditedAt },
+  editing:
+    editor === null || startedAt === null
+      ? null
+      : { generation: sessionGeneration, editor, startedAt, lastEditedAt },
 });
 
 const includesUserInBulk: typeof includesUser = (table, userId) =>
