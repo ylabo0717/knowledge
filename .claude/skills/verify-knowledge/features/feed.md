@@ -22,7 +22,7 @@
 
 ## How to get to it (user POV)
 
-- Bearer トークン（`notes:read` 以上）か、画面のログインのセッションで `GET /api/v1/feed`。MCP のツールはない。
+- Bearer トークン（`notes:read` 以上）か、画面のログインのセッションで `GET /api/v1/feed`。MCP では `list_feed`。
 - 画面のトップ（`/`）の `link "フィード"`（`/?list=feed`）。
 
 ## Driving it with verify.sh
