@@ -107,9 +107,19 @@ export function unevenFields(): string[] {
     });
 }
 
-/** 一緒に見える主なボタン（青い塗り）が 2 つ以上あるページ。主役が 2 つあると、何をすればよいか分からない。ヘッダーの「書く」は、どの画面にもあるので数えない */
+/**
+ * 一緒に見える主なボタン（青い塗り）が 2 つ以上あるページ。主役が 2 つあると、何をすればよいか分からない。ヘッダーの「書く」は、どの画面にもあるので数えない。
+ * 確認のダイアログが開いている間は、うしろのページは押せないので、ダイアログの中だけを数える
+ */
 export function rivalPrimaries(): string[] {
-  const names = [...document.querySelectorAll('main .bg-primary:is(a, button)')]
+  const modal = [...document.querySelectorAll('[aria-modal=true]')]
+    .filter((panel) => panel.checkVisibility())
+    .at(-1);
+  const names = [
+    ...(modal ?? document).querySelectorAll(
+      modal ? '.bg-primary:is(a, button)' : 'main .bg-primary:is(a, button)',
+    ),
+  ]
     .filter((button) => button.checkVisibility())
     .map((button) => button.textContent?.trim() || button.getAttribute('aria-label'));
   return names.length > 1 ? [`主なボタンが ${names.length} つある: ${names.join('、')}`] : [];
