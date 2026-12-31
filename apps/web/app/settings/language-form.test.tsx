@@ -8,8 +8,7 @@ import { registerPendingSave } from '../../lib/pending-saves';
 import { asksBeforeUnload } from '../../lib/testing/asks-before-unload';
 import { UnsavedMark } from '../../lib/unsaved-mark';
 import { LanguageForm } from './language-form';
-
-import { ConfirmLeavingProfile, ProfileDraft } from './profile-drafts';
+import { ProfileForm } from './profile-form';
 
 const refresh = vi.hoisted(() => vi.fn());
 const update = vi.hoisted(() => vi.fn());
@@ -33,6 +32,8 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
+const introduction = { affiliation: '', bio: '', interests: [], interestsUpdatedAt: null };
+
 /** screen の言語の設定の画面で English を選ぶ。saved は本人が前に選んだ言語 */
 async function chooseEnglish({
   saved = 'ja',
@@ -52,16 +53,16 @@ async function chooseEnglish({
     root.render(
       <WithMessages locale={screen}>
         <LanguageForm saved={saved} />
-        {draft && (
-          <>
-            <ConfirmLeavingProfile />
-            <ProfileDraft>自己紹介の変更は未保存です。</ProfileDraft>
-          </>
-        )}
+        {draft && <ProfileForm me={{ id: 'u', displayName: '佐藤', introduction }} />}
         <UnsavedMark />
       </WithMessages>,
     ),
   );
+  if (draft) {
+    const bio = container.querySelector<HTMLInputElement>('input[name=bio]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(bio, 'DB の係');
+    await act(async () => bio?.dispatchEvent(new Event('input', { bubbles: true })));
+  }
   const radio = (name: string) =>
     [...container.querySelectorAll('label')]
       .find((label) => label.textContent === name)

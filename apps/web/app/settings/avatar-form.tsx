@@ -13,7 +13,6 @@ import { AVATAR_SIZE, centerSquare } from '../../lib/avatar';
 import { focusStays } from '../../lib/focus-stays';
 import { announceMeChanged } from '../../lib/me-changed';
 import { Failure } from '../failure-message';
-import { hint } from '../styles';
 import { UserAvatar } from '../user-avatar';
 
 /** 選んだ画像の真ん中の正方形を AVATAR_SIZE ピクセル四方に縮め、PNG にする */
@@ -32,7 +31,7 @@ async function squared(file: File): Promise<File> {
 }
 
 /**
- * 設定の画面のアイコン。画像を選ぶと真ん中を正方形に切り抜いて上げ、外すと頭文字のアイコンに戻す
+ * アイコンの設定（/settings と /welcome）。見出しは置く側が付ける。画像を選ぶと真ん中を正方形に切り抜いて上げ、外すと頭文字のアイコンに戻す
  */
 export function AvatarForm({ me }: { me: { id: string; displayName: string; disabled: boolean } }) {
   const t = useTranslations('Avatar');
@@ -152,8 +151,7 @@ export function AvatarForm({ me }: { me: { id: string; displayName: string; disa
   }
 
   return (
-    <section aria-labelledby="avatar">
-      <h3 id="avatar">{t('title')}</h3>
+    <>
       <div className="flex flex-wrap items-center gap-4" data-agent-confirm={t('agent')}>
         <UserAvatar
           user={me}
@@ -192,9 +190,8 @@ export function AvatarForm({ me }: { me: { id: string; displayName: string; disa
           </Button>
         )}
       </div>
-      <p className={hint}>{t('guide')}</p>
       {error !== null && (
-        <Failure>
+        <Failure className="mb-0">
           {error === 'conflict'
             ? tCommon('changedElsewhere')
             : typeof error === 'string'
@@ -202,6 +199,6 @@ export function AvatarForm({ me }: { me: { id: string; displayName: string; disa
               : errorMessage(error.cause, t(error.fallback))}
         </Failure>
       )}
-    </section>
+    </>
   );
 }

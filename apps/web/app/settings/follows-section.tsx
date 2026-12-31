@@ -35,6 +35,7 @@ import { useNoteWords } from '../../lib/use-note-words';
 import { FollowAlert } from '../follow-alert';
 import { hint } from '../styles';
 import { UserAvatar } from '../user-avatar';
+import { SettingRow } from './setting-row';
 
 /** 検索の結果に出す、人とタグそれぞれの数 */
 const FOUND_LIMIT = 10;
@@ -77,24 +78,20 @@ export function FollowsSection({
     if (follows !== null) setRows(reconcile(rows ?? [], follows));
   }
   return (
-    <section aria-labelledby="follows">
-      <h3 id="follows">{t('title')}</h3>
+    <SettingRow id="follows" label={t('title')} help={t('guide')}>
       {rows === null ? (
-        <p className={hint}>{t('failed')}</p>
+        <p className={`${hint} m-0`}>{t('failed')}</p>
       ) : (
-        <>
-          <p className={`${hint} mt-0`}>{t('guide')}</p>
-          <SearchOrList
-            rows={rows}
-            initialTab={initialTab}
-            onChosen={(target, choice) => {
-              setRows((now) => applyChoice(now ?? [], target, choice));
-              startRefresh(() => router.refresh());
-            }}
-          />
-        </>
+        <SearchOrList
+          rows={rows}
+          initialTab={initialTab}
+          onChosen={(target, choice) => {
+            setRows((now) => applyChoice(now ?? [], target, choice));
+            startRefresh(() => router.refresh());
+          }}
+        />
       )}
-    </section>
+    </SettingRow>
   );
 }
 

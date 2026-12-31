@@ -15,7 +15,7 @@ shots(
     await shoot('mail', main, [
       host,
       field(t.MailSettingsForm.fromAddress),
-      main.getByRole('button', { name: t.MailSettingsForm.test }),
+      main.getByRole('button', { name: t.MailSettingsForm.test, exact: true }),
       save,
     ]);
 

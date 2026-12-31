@@ -2,15 +2,14 @@
 
 import { ANNOUNCEMENT_MAX_LENGTH, announcementSettingsInput } from '@knowledge/contract';
 import { useTranslations } from 'next-intl';
-import { useId, useRef, useState } from 'react';
-import { Field, FieldLabel } from '../../../../components/ui/field';
+import { useRef, useState } from 'react';
 import { Input } from '../../../../components/ui/input';
 import { Textarea } from '../../../../components/ui/textarea';
 import { siteAnnouncement } from '../../../../lib/announcement';
 import { type AnnouncementSettings, browserApi } from '../../../../lib/api';
 import { UnsavedMark } from '../../../../lib/unsaved-mark';
 import { useAnnouncementExpired } from '../../../../lib/use-announcement-expired';
-import { hint } from '../../../styles';
+import { RowItem } from '../../../settings/row-item';
 import { useDraftLeave } from '../settings-draft';
 import { SettingsFrame } from '../settings-frame';
 
@@ -22,9 +21,7 @@ function japanTime(utc?: string) {
 /** 全員へのお知らせのフォーム */
 export function AnnouncementForm({ initial }: { initial: AnnouncementSettings }) {
   const t = useTranslations('AnnouncementForm');
-  const guide = useId();
   const [written, setWritten] = useState(initial.message);
-  const endGuide = useId();
   const [savedSettings, setSavedSettings] = useState(initial);
   const [end, setEnd] = useState(japanTime(initial.expiresAt));
   const endField = useRef<HTMLInputElement>(null);
@@ -73,8 +70,11 @@ export function AnnouncementForm({ initial }: { initial: AnnouncementSettings })
       confirm={t('confirm')}
     >
       {changed && <UnsavedMark />}
-      <Field>
-        <FieldLabel>{t('message')}</FieldLabel>
+      <RowItem
+        label={t('message')}
+        help={t('messageHelp')}
+        guide={t('messageGuide', { max: ANNOUNCEMENT_MAX_LENGTH })}
+      >
         <Textarea
           name="message"
           rows={5}
@@ -83,15 +83,10 @@ export function AnnouncementForm({ initial }: { initial: AnnouncementSettings })
             if (field) setWritten(field.value);
           }}
           defaultValue={initial.message}
-          aria-describedby={guide}
           placeholder={t('example')}
         />
-      </Field>
-      <p id={guide} className={`${hint} m-0`}>
-        {t('messageGuide', { max: ANNOUNCEMENT_MAX_LENGTH })}
-      </p>
-      <Field>
-        <FieldLabel>{t('end')}</FieldLabel>
+      </RowItem>
+      <RowItem label={t('end')} help={t('endHelp')}>
         <Input
           ref={endField}
           name="expiresAt"
@@ -100,12 +95,8 @@ export function AnnouncementForm({ initial }: { initial: AnnouncementSettings })
           max="9999-12-31T23:59"
           value={end}
           onValueChange={setEnd}
-          aria-describedby={endGuide}
         />
-      </Field>
-      <p id={endGuide} className={`${hint} m-0`}>
-        {t('endGuide')}
-      </p>
+      </RowItem>
       {expired && (
         <p role="status" className="m-0">
           {t('expired')}

@@ -33,10 +33,10 @@ export function SemanticSearchSettingsForm({
 
   if (initial.managedByEnv) {
     return (
-      <div className="grid gap-4">
+      <div className="grid gap-5">
         <SettingsList items={describe(initial)} />
         <p className={`${hint} m-0`}>{tFrame('managedByEnv', { variable: 'EMBEDDING_URL' })}</p>
-        <CheckServer guide={t('checkGuideManaged')} managed={initial} />
+        <CheckServer managed={initial} />
       </div>
     );
   }
@@ -76,6 +76,7 @@ export function SemanticSearchSettingsForm({
         defaultValue={initial.url}
         inputMode="url"
         placeholder="http://tei.example.com:8080"
+        help={t('urlHelp')}
         guide={t('urlGuide')}
       />
       <SettingsField label={t('model')} name="model" defaultValue={initial.model} />
@@ -83,6 +84,7 @@ export function SemanticSearchSettingsForm({
         label={t('revision')}
         name="revision"
         defaultValue={initial.revision}
+        help={t('modelHelp')}
         guide={t('modelGuide')}
       />
       <SettingsField
@@ -90,20 +92,19 @@ export function SemanticSearchSettingsForm({
         name="minSimilarity"
         defaultValue={String(initial.minSimilarity)}
         inputMode="decimal"
+        help={t('minSimilarityHelp')}
         guide={t('minSimilarityGuide')}
       />
-      <CheckServer guide={t('checkGuide')} read={read} />
+      <CheckServer read={read} />
     </SettingsFrame>
   );
 }
 
 /** 推論サーバーを使えるかを確かめる */
 function CheckServer({
-  guide,
   managed,
   read,
 }: {
-  guide: string;
   /** 環境変数で決めた設定。画面で決めるなら省き、欄に書いたものを使う */
   managed?: SemanticSearchSettings;
   /** 欄に書いてある内容。環境変数で決めていれば省く */
@@ -113,7 +114,8 @@ function CheckServer({
   return (
     <TrySettings<SemanticSearchSettings>
       confirm={t('checkConfirm')}
-      guide={guide}
+      label={t('check')}
+      help={t('checkHelp')}
       unavailable={t('checkFailed')}
       read={read}
       run={async (sending) => {

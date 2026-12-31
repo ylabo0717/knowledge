@@ -16,14 +16,9 @@ export default async function SemanticSearchSettingsPage() {
   return (
     <main>
       <SettingsHeader page="semanticSearch" />
-      <p>
+      <p className="mt-0">
         {t.rich('semanticSearchGuide', {
           a: (label) => (
-            <Link href="/admin/audit-logs" className={textLink}>
-              {label}
-            </Link>
-          ),
-          b: (label) => (
             <Link href="/admin/deliveries" className={textLink}>
               {label}
             </Link>
