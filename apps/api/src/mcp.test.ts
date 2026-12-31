@@ -917,6 +917,7 @@ describe('MCP（/mcp）', () => {
     const s = setup();
     const ai = await s.connect(s.token('alice', ['notes:write', 'usage:read'], 'admin'));
     const { tools } = await ai.listTools();
+    expect(tools.filter(({ description }) => description?.includes('undefined'))).toEqual([]);
     const tooLong = tools.filter(({ description = '' }) => description.length > 4096);
     expect(tooLong.map(({ name }) => name)).toEqual([]);
   });
