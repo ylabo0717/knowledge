@@ -117,6 +117,7 @@ const comment = (
   mentionedUserIds: [],
   quote: null,
   createdAt: start,
+  version: 0,
   editedAt: null,
   deletedAt: null,
   ...over,

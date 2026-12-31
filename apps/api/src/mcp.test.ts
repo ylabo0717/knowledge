@@ -259,6 +259,7 @@ async function rest(
   method: string,
   path: string,
   body?: unknown,
+  headers: Record<string, string> = {},
 ): Promise<string> {
   const res = await app.request(`/api/v1${path}`, {
     method,
@@ -266,6 +267,7 @@ async function rest(
       authorization: `Bearer ${secret}`,
       'content-type': 'application/json',
       'idempotency-key': crypto.randomUUID(),
+      ...headers,
     },
     body: body === undefined ? null : JSON.stringify(body),
   });
@@ -1582,7 +1584,7 @@ describe('MCP（/mcp）', () => {
     const kept = await comment({ body: '**なぜ？**', quote });
     const removed = await comment({ body: '取り消す' });
     for (const parentId of [kept, removed]) await comment({ body: '返信', parentId });
-    await rest(s.app, bob, 'DELETE', `/comments/${removed}`);
+    await rest(s.app, bob, 'DELETE', `/comments/${removed}`, undefined, { 'if-match': '"0"' });
 
     const listed = await call<{ comments: { deleted: boolean }[] }>(reader, 'list_comments', {
       id: draft.id,

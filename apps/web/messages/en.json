@@ -943,6 +943,7 @@
     "deleted": "This comment was deleted",
     "reply": "Reply",
     "sendReply": "Reply",
+    "deleteConflict": "The comment changed in another window and wasn't deleted. Review the latest comment.",
     "deleteFailed": "Couldn't delete. Check your connection and try again.",
     "commentBy": "{name}'s comment",
     "editedAt": "Edited {editedAt}",

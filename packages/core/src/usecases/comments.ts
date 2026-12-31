@@ -267,13 +267,13 @@ export type EditCommentResult =
 
 /**
  * 自分のコメントの本文を書き直す（PATCH /comments/{id}）。削除したコメントは not_found。変換しきれなければ too_complex で変えない。
- * baseEditedAt は書き直しのもとにしたコメントの編集日時で、いまと違えば changed で変えない。undefined なら照合しない
+ * baseVersion は書き直しのもとにしたコメントの版で、いまと違えば changed で変えない
  */
 export async function editComment(
   deps: Pick<CommentDeps, 'comments' | 'notes' | 'markdown' | 'users' | 'attachments' | 'clock'>,
   viewer: Viewer,
   id: string,
-  { body, baseEditedAt }: { body: string; baseEditedAt: Date | null | undefined },
+  { body, baseVersion }: { body: string; baseVersion: number },
 ): Promise<EditCommentResult> {
   const own = await checkOwnComment(deps, viewer, id);
   if (own !== 'ok') return { kind: own };
@@ -283,7 +283,7 @@ export async function editComment(
   const stillOwn = await checkOwnComment(deps, viewer, id);
   if (stillOwn !== 'ok') return { kind: stillOwn };
   const at = deps.clock.now();
-  const edited = await deps.comments.edit(id, { body, ...rendered, at, baseEditedAt });
+  const edited = await deps.comments.edit(id, { body, ...rendered, at, baseVersion });
   if (edited === null) return { kind: 'not_found' };
   const comment = edited.kind === 'changed' ? edited.current : edited.comment;
   const live = liveComment(comment, viewer, await likeStateOf(deps, viewer, comment.id));
@@ -293,18 +293,18 @@ export async function editComment(
 }
 
 export type DeleteCommentResult =
-  { kind: 'deleted' } | { kind: 'not_found' } | { kind: 'forbidden' };
+  { kind: 'deleted' } | { kind: 'changed' } | { kind: 'not_found' } | { kind: 'forbidden' };
 
 /** 自分のコメントを削除する（DELETE /comments/{id}）。もう削除していても deleted（何度送っても同じ結果） */
 export async function deleteComment(
   deps: Pick<CommentDeps, 'comments' | 'notes' | 'clock'>,
   viewer: Viewer,
   id: string,
+  baseVersion: number,
 ): Promise<DeleteCommentResult> {
   const own = await checkOwnComment(deps, viewer, id);
   if (own !== 'ok') return { kind: own };
-  await deps.comments.softDelete(id, deps.clock.now());
-  return { kind: 'deleted' };
+  return { kind: await deps.comments.softDelete(id, deps.clock.now(), baseVersion) };
 }
 
 /**

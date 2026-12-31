@@ -72,6 +72,7 @@ export function describeCommentRepository(
       mentionedUserIds: c.mentionedUserIds,
       quote: c.quote,
       createdAt: c.at,
+      version: 0,
       editedAt: null,
       deletedAt: null,
       ...over,
@@ -150,10 +151,10 @@ export function describeCommentRepository(
         html: '<p>書き直した</p>',
         mentionedUserIds: [],
         at: later,
-        baseEditedAt: null,
+        baseVersion: 0,
       });
       expect(edited).toMatchObject({ kind: 'edited', comment: { quote: quoted.quote } });
-      await f.repository.softDelete(quoted.id, later);
+      await f.repository.softDelete(quoted.id, later, 1);
       expect((await f.repository.findById(quoted.id))?.quote).toBeNull();
     });
 
@@ -175,7 +176,7 @@ export function describeCommentRepository(
       const f = await create();
       const [a, b, c] = [comment(f, note()), comment(f, note()), comment(f, note())];
       for (const added of [a, b, c]) await f.repository.add(added);
-      await f.repository.softDelete(b.id, later);
+      await f.repository.softDelete(b.id, later, 0);
       const found = await f.repository.findMany([a.id, b.id, crypto.randomUUID(), 'x']);
       expect(found.map(({ id, deletedAt }) => ({ id, deletedAt }))).toEqual(
         expect.arrayContaining([
@@ -241,14 +242,19 @@ export function describeCommentRepository(
           html: '<p>B</p>',
           mentionedUserIds: [],
           at: later,
-          baseEditedAt: null,
+          baseVersion: 0,
         });
-        const edited = stored(first, f.author, { body: 'B', html: '<p>B</p>', editedAt: later });
+        const edited = stored(first, f.author, {
+          body: 'B',
+          html: '<p>B</p>',
+          editedAt: later,
+          version: 1,
+        });
         expect(await f.repository.add(keyed(f, first.noteId, key))).toMatchObject({
           kind: 'exists',
           comment: edited,
         });
-        await f.repository.softDelete(first.id, later);
+        await f.repository.softDelete(first.id, later, 1);
         const deleted = { ...edited, body: '', html: '', deletedAt: later };
         expect(await f.repository.add(keyed(f, first.noteId, key))).toMatchObject({
           kind: 'exists',
@@ -324,7 +330,7 @@ export function describeCommentRepository(
       const earliest = comment(f, n, { at: new Date(at.getTime() - 60_000) });
       // 書いた順と作成日時の順を変えておく（返信は返信先のあとにしか書けない）
       for (const c of [first, reply, tie, earliest, comment(f, other)]) await f.repository.add(c);
-      await f.repository.softDelete(first.id, later);
+      await f.repository.softDelete(first.id, later, 0);
 
       expect(await listed(f, n)).toEqual([
         stored(earliest, f.author),
@@ -342,7 +348,7 @@ export function describeCommentRepository(
       const top = comment(f, n, { body: 'あa', html: '<p>あa</p>' });
       const reply = comment(f, n, { parentId: top.id, at: later });
       for (const c of [top, reply]) await f.repository.add(c);
-      await f.repository.softDelete(reply.id, later);
+      await f.repository.softDelete(reply.id, later, 0);
       expect(await f.repository.listPlaces(n)).toEqual([
         { id: top.id, parentId: null, deleted: false, size: 4 + 11 },
         { id: reply.id, parentId: top.id, deleted: true, size: 0 },
@@ -356,7 +362,7 @@ export function describeCommentRepository(
       const short = comment(f, n, { body: 'あ' });
       const gone = comment(f, n);
       for (const c of [long, short, gone]) await f.repository.add(c);
-      await f.repository.softDelete(gone.id, later);
+      await f.repository.softDelete(gone.id, later, 0);
       const without = ({ html: _, ...rest }: StoredComment) => rest;
       const heads = await f.repository.findHeads(
         [long.id, short.id, gone.id, crypto.randomUUID(), 'not-a-uuid'],
@@ -385,19 +391,22 @@ export function describeCommentRepository(
       };
       await f.repository.add(c);
       await next();
-      await f.repository.edit(c.id, { ...rewrite('直した'), at: later, baseEditedAt: undefined });
+      await f.repository.edit(c.id, { ...rewrite('直した'), at: later, baseVersion: 0 });
       await next();
       // 同じ時刻に書き直しても、本文で見分ける
       await f.repository.edit(c.id, {
         ...rewrite('また直した'),
         at: later,
-        baseEditedAt: undefined,
+        baseVersion: 1,
       });
+      await next();
+      // 同じ時刻に同じ本文を保存した場合も版が進み、公開範囲を変える前に確認し直す。
+      await f.repository.edit(c.id, { ...rewrite('また直した'), at: later, baseVersion: 2 });
       await next();
       await f.repository.like({ commentId: c.id, userId: f.other.id, at: later });
       await f.repository.add(comment(f, note()));
       expect(await f.repository.versionOf(n)).toBe(seen.at(-1));
-      await f.repository.softDelete(c.id, later);
+      await f.repository.softDelete(c.id, later, 3);
       expect(await f.repository.versionOf(n)).toBe(seen[0]);
       expect(await f.repository.versionOf('not-a-uuid')).toBe(seen[0]);
     });
@@ -412,8 +421,8 @@ export function describeCommentRepository(
         html: '<p>書き直した</p>',
         mentionedUserIds: [f.other.id],
       };
-      const edit = { ...rewritten, at: later, baseEditedAt: null };
-      const edited = stored(c, f.author, { ...rewritten, editedAt: later });
+      const edit = { ...rewritten, at: later, baseVersion: 0 };
+      const edited = stored(c, f.author, { ...rewritten, editedAt: later, version: 1 });
       expect(await f.repository.edit(c.id, edit)).toEqual({ kind: 'edited', comment: edited });
       expect(await f.repository.findById(c.id)).toEqual(edited);
       await delivered(f);
@@ -423,19 +432,19 @@ export function describeCommentRepository(
       expect(await delivered(f)).toEqual([]);
     });
 
-    it('書き直しのもとにした編集日時がいまと違えば、何も変えず、イベントも出さず、いまのコメントを返す', async () => {
+    it('書き直しのもとにした版がいまと違えば、何も変えず、イベントも出さず、いまのコメントを返す', async () => {
       const f = await create();
       const c = comment(f, note());
       await f.repository.add(c);
       await delivered(f);
       const latest = new Date(later.getTime() + 1);
-      const first = { ...rewrite('A'), at: later, baseEditedAt: null };
+      const first = { ...rewrite('A'), at: later, baseVersion: 0 };
       const second = { ...rewrite('B'), mentionedUserIds: [f.other.id], at: latest };
-      const afterFirst = stored(c, f.author, { ...rewrite('A'), editedAt: later });
+      const afterFirst = stored(c, f.author, { ...rewrite('A'), editedAt: later, version: 1 });
 
       await f.repository.edit(c.id, first);
-      for (const baseEditedAt of [null, at]) {
-        expect(await f.repository.edit(c.id, { ...second, baseEditedAt })).toEqual({
+      for (const baseVersion of [0, 2]) {
+        expect(await f.repository.edit(c.id, { ...second, baseVersion })).toEqual({
           kind: 'changed',
           current: afterFirst,
         });
@@ -443,15 +452,48 @@ export function describeCommentRepository(
       expect(await f.repository.findById(c.id)).toEqual(afterFirst);
       expect(await delivered(f)).toEqual([]);
 
-      expect(await f.repository.edit(c.id, { ...second, baseEditedAt: later })).toMatchObject({
+      expect(await f.repository.edit(c.id, { ...second, baseVersion: 1 })).toMatchObject({
         kind: 'edited',
         comment: { body: 'B', editedAt: latest },
       });
-      // もとを渡さなければ照合しない
-      expect(await f.repository.edit(c.id, { ...first, baseEditedAt: undefined })).toEqual({
-        kind: 'edited',
-        comment: afterFirst,
+    });
+
+    it('同じ版を同時に編集と削除に使っても、成功するのは片方だけで、本文と版が結果に合う', async () => {
+      const f = await create();
+      const c = comment(f, note());
+      await f.repository.add(c);
+      const [edit, remove] = await Promise.all([
+        f.repository.edit(c.id, { ...rewrite('更新'), at, baseVersion: 0 }),
+        f.repository.softDelete(c.id, at, 0),
+      ]);
+      const current = await f.repository.findById(c.id);
+      if (remove === 'deleted') {
+        expect(edit).toBeNull();
+        expect(current).toMatchObject({ body: '', version: 0, deletedAt: at });
+      } else {
+        expect(remove).toBe('changed');
+        expect(edit).toEqual({ kind: 'edited', comment: current });
+        expect(current).toMatchObject({ body: '更新', version: 1, deletedAt: null });
+      }
+    });
+
+    it('同時刻に元の本文に戻っても、前の版からの編集と削除を拒む', async () => {
+      const f = await create();
+      const c = comment(f, note());
+      await f.repository.add(c);
+      const edit = (baseVersion: number, body: string) =>
+        f.repository.edit(c.id, { ...rewrite(body), at, baseVersion });
+      await edit(0, '確認');
+      await edit(1, '変更');
+      await edit(2, '確認');
+      expect(await edit(1, '別の本文')).toMatchObject({ kind: 'changed', current: { version: 3 } });
+      expect(await f.repository.softDelete(c.id, at, 1)).toBe('changed');
+      expect(await f.repository.findById(c.id)).toMatchObject({
+        body: '確認',
+        version: 3,
+        deletedAt: null,
       });
+      expect(await f.repository.softDelete(c.id, at, 3)).toBe('deleted');
     });
 
     it('同じコメントを同じもとから 2 つの画面が同時に書き直しても、片方だけが書け、もう片方にはその内容が返る', async () => {
@@ -460,7 +502,7 @@ export function describeCommentRepository(
       await f.repository.add(c);
       const results = await Promise.all(
         ['A', 'B'].map((body) =>
-          f.repository.edit(c.id, { ...rewrite(body), at: later, baseEditedAt: null }),
+          f.repository.edit(c.id, { ...rewrite(body), at: later, baseVersion: 0 }),
         ),
       );
       const now = await f.repository.findById(c.id);
@@ -478,16 +520,16 @@ export function describeCommentRepository(
       const c = comment(f, note(), { mentionedUserIds: [f.other.id] });
       await f.repository.add(c);
       await delivered(f);
-      const edit = (mentionedUserIds: string[]) =>
+      const edit = (mentionedUserIds: string[], baseVersion: number) =>
         f.repository.edit(c.id, {
           ...rewrite('x'),
           mentionedUserIds,
           at: later,
-          baseEditedAt: undefined,
+          baseVersion,
         });
-      await edit([]);
+      await edit([], 0);
       expect(await delivered(f)).toEqual([]);
-      await edit([f.other.id]);
+      await edit([f.other.id], 1);
       expect(await delivered(f)).toEqual([
         { type: 'comment.edited', noteId: c.noteId, commentId: c.id },
       ]);
@@ -500,21 +542,21 @@ export function describeCommentRepository(
       const empty = { body: '', html: '', mentionedUserIds: [] };
       const deleted = stored(c, f.author, { ...empty, deletedAt: at });
 
-      await f.repository.softDelete(c.id, at);
-      await f.repository.softDelete(c.id, later);
+      await f.repository.softDelete(c.id, at, 0);
+      await f.repository.softDelete(c.id, later, 0);
       expect(await f.repository.findById(c.id)).toEqual(deleted);
       const restored = { ...rewrite('戻したい'), mentionedUserIds: [f.other.id], at: later };
-      for (const baseEditedAt of [null, undefined]) {
-        expect(await f.repository.edit(c.id, { ...restored, baseEditedAt })).toBeNull();
+      for (const baseVersion of [0, 1]) {
+        expect(await f.repository.edit(c.id, { ...restored, baseVersion })).toBeNull();
       }
       expect(await f.repository.findById(c.id)).toEqual(deleted);
       // ないコメントの削除は何もしない
-      await f.repository.softDelete(crypto.randomUUID(), at);
-      await f.repository.softDelete('not-a-uuid', at);
+      await f.repository.softDelete(crypto.randomUUID(), at, 0);
+      await f.repository.softDelete('not-a-uuid', at, 0);
     });
 
     describe('書いたあとにほかの画面が同じコメントを書き換えても、応答は自分が書いたコメント', () => {
-      const b = { ...rewrite('B'), at: later, baseEditedAt: undefined };
+      const b = { ...rewrite('B'), at: later, baseVersion: 0 };
       const a = rewrite('A');
 
       it.each([
@@ -522,7 +564,11 @@ export function describeCommentRepository(
           '編集',
           (f: CommentRepositoryFixture, id: string) => f.repository.edit(id, b).then(() => {}),
         ],
-        ['削除', (f: CommentRepositoryFixture, id: string) => f.repository.softDelete(id, later)],
+        [
+          '削除',
+          (f: CommentRepositoryFixture, id: string) =>
+            f.repository.softDelete(id, later, 0).then(() => {}),
+        ],
       ])('投稿のあとの%s', async (_, other) => {
         const f = await create();
         const c = comment(f, note(), a);
@@ -533,17 +579,22 @@ export function describeCommentRepository(
       it.each([
         [
           '編集',
-          (f: CommentRepositoryFixture, id: string) => f.repository.edit(id, b).then(() => {}),
+          (f: CommentRepositoryFixture, id: string) =>
+            f.repository.edit(id, { ...b, baseVersion: 1 }).then(() => {}),
         ],
-        ['削除', (f: CommentRepositoryFixture, id: string) => f.repository.softDelete(id, later)],
+        [
+          '削除',
+          (f: CommentRepositoryFixture, id: string) =>
+            f.repository.softDelete(id, later, 1).then(() => {}),
+        ],
       ])('編集のあとの%s', async (_, other) => {
         const f = await create();
         const c = comment(f, note());
         await f.repository.add(c);
         interleaveOnFindById(f.repository, () => other(f, c.id));
-        expect(await f.repository.edit(c.id, { ...a, at, baseEditedAt: null })).toEqual({
+        expect(await f.repository.edit(c.id, { ...a, at, baseVersion: 0 })).toEqual({
           kind: 'edited',
-          comment: stored(c, f.author, { ...a, editedAt: at }),
+          comment: stored(c, f.author, { ...a, editedAt: at, version: 1 }),
         });
       });
     });
@@ -560,7 +611,7 @@ export function describeCommentRepository(
       await f.repository.add(comment(f, k, { authorId: f.other.id, body: used(file) }));
       const removed = comment(f, gone, { body: used(file) });
       await f.repository.add(removed);
-      await f.repository.softDelete(removed.id, later);
+      await f.repository.softDelete(removed.id, later, 0);
       await f.repository.add(comment(f, k, { body: `/files/${file}` }));
       await f.repository.add(comment(f, k, { body: used(crypto.randomUUID()) }));
 
@@ -586,7 +637,7 @@ export function describeCommentRepository(
       await f.repository.add(comment(f, note(), { authorId: f.other.id, body: used(a) }));
       const gone = comment(f, note(), { body: used(removed) });
       await f.repository.add(gone);
-      await f.repository.softDelete(gone.id, later);
+      await f.repository.softDelete(gone.id, later, 0);
       await f.repository.add(comment(f, note(), { body: `/files/${bare}` }));
 
       const found = await f.repository.usedAttachmentIds([a, b, removed, bare]);
@@ -615,14 +666,14 @@ export function describeCommentRepository(
         await f.repository.edit(edited.id, {
           ...rewrite('書き直した'),
           at: later,
-          baseEditedAt: null,
+          baseVersion: 0,
         });
         // 数えないもの
         await f.repository.add(comment(f, n, { at: new Date(since.getTime() - 1) }));
         await f.repository.add(comment(f, n, { at: startOf26, authorType: 'agent' }));
         const deleted = comment(f, n, { at: startOf26 });
         await f.repository.add(deleted);
-        await f.repository.softDelete(deleted.id, later);
+        await f.repository.softDelete(deleted.id, later, 0);
         await f.repository.add(comment(f, n, { at: since, authorId: f.other.id }));
 
         const counted = await f.repository.countHumanByDay(f.author.id, since);
@@ -651,7 +702,7 @@ export function describeCommentRepository(
       await f.repository.add(comment(f, byAgent, { at: minutes(4), authorType: 'agent' }));
       const deleted = comment(f, removed, { at: minutes(5) });
       await f.repository.add(deleted);
-      await f.repository.softDelete(deleted.id, minutes(6));
+      await f.repository.softDelete(deleted.id, minutes(6), 0);
       await f.repository.add(comment(f, byOther, { at: minutes(7), authorId: f.other.id }));
       expect(await f.repository.noteIdsCommentedBy(f.author.id, 10)).toEqual([n, m]);
       expect(await f.repository.noteIdsCommentedBy(f.author.id, 1)).toEqual([n]);
@@ -668,10 +719,10 @@ export function describeCommentRepository(
       const deleted = comment(f, one);
       await f.repository.add(deleted);
       await f.repository.add(comment(f, one, { parentId: deleted.id }));
-      await f.repository.softDelete(deleted.id, later);
+      await f.repository.softDelete(deleted.id, later, 0);
       const only = comment(f, removed);
       await f.repository.add(only);
-      await f.repository.softDelete(only.id, later);
+      await f.repository.softDelete(only.id, later, 0);
       await f.repository.add(comment(f, notAsked));
 
       expect(await f.repository.countMany([three, one, removed, none])).toEqual(
@@ -764,7 +815,7 @@ export function describeCommentRepository(
         const f = await create();
         const c = comment(f, note());
         await f.repository.add(c);
-        await f.repository.softDelete(c.id, later);
+        await f.repository.softDelete(c.id, later, 0);
         await delivered(f);
         for (const commentId of [c.id, crypto.randomUUID()]) {
           expect(await f.repository.like({ commentId, userId: user(), at })).toBe(false);

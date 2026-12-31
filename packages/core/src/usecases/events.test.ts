@@ -559,6 +559,7 @@ describe('deliverEvents', () => {
         quote: null,
         createdAt: at,
         editedAt: null,
+        version: 0,
         deletedAt: null,
       }),
     };
