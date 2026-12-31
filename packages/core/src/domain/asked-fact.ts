@@ -20,10 +20,11 @@ const YEAR =
   '(?:(?<![0-9])[0-9]{3,4} ?年|(?:明治|大正|昭和|平成|令和) ?(?:[0-9]{1,2}|元) ?年|[〇一二三四五六七八九十]{2,4}年|(?<![0-9])[0-9]{4}[/.-][0-9]|世紀|年代|時代)';
 /** 年か、「5月3日」のような月日。人の紹介では、年を省いて書くことがある */
 const DATE = `(?:${YEAR}|[0-9]{1,2} ?月 ?[0-9]{1,2} ?日)`;
+const HAS_DATE = new RegExp(DATE, 'u');
 /** 出来事の時期を表す言葉。「漢代」「昨年」「4/1」「15:30」のように年のないものと、「v2.1 で直した」のような版も含める */
-const TIME = `(?:${YEAR}|[0-9]{1,2} ?月|[0-9]{1,2}(?:[/:][0-9]{1,2}| ?時)|[月火水木金土日]曜|[0-9]\\.[0-9]|[一-龥]代|[昨去今本同翌前先][年月日週]|昨日|当[時初]|戦[前後中]|[春夏秋冬](?:に|の|頃)|[ァ-ヴー]紀)`;
+const TIME = `(?:${YEAR}|[0-9]{1,2} ?月|[0-9]{1,2}(?:[/:][0-9]{1,2}| ?時)|[月火水木金土日]曜|[0-9]\\.[0-9]|[一-龥]代|[昨去今本同翌前先][年月日週]|当[時初]|戦[前後中]|[春夏秋冬](?:に|の|頃)|[ァ-ヴー]紀)`;
 /** 人の略歴の初めに書く、生まれた年と亡くなった年（「（1895年7月18日 - 1991年）」）。1 行の中だけを見る */
-const LIFESPAN = new RegExp(`${YEAR}[^。\\n]{0,60}?[-–〜～~－—―‐−]`, 'u');
+const LIFESPAN = new RegExp(`${YEAR}[^。\\n]{0,60}?[-–〜~—―‐−]`, 'u');
 
 const MAXIMUM = '最大|最高|最長|最多';
 const MINIMUM = '最小|最低|最短|最少';
@@ -49,16 +50,14 @@ interface Fact {
   named?: true;
 }
 
-/** 日付と words が同じ文にあるか、略歴の年があるか。labels（表や一覧の項目名）があれば、日付がどこにあってもよい */
-const dateOf = (words: string, labels: string) => {
-  const date = new RegExp(DATE, 'u');
-  const event = new RegExp(words, 'u');
-  const label = new RegExp(labels, 'u');
+/** 日付と event が同じ文にあるか、略歴の年があるか。label（表や一覧の項目名）があれば、日付がどこにあってもよい */
+const dateOf = (event: string, label: string) => {
+  const written = new RegExp(event, 'u');
   return (text: string) =>
-    date.test(text) &&
-    (label.test(text) ||
+    HAS_DATE.test(text) &&
+    (text.includes(label) ||
       LIFESPAN.test(text) ||
-      text.split(/[。\n]/u).some((sentence) => date.test(sentence) && event.test(sentence)));
+      text.split(/[。\n]/u).some((sentence) => HAS_DATE.test(sentence) && written.test(sentence)));
 };
 
 const matches = (pattern: string) => {
@@ -75,19 +74,24 @@ const notOnly = (opposite: string, own: string) => {
 const WHEN = '(?:いつ|何年|何世紀)(?:ごろ|頃)?に?';
 const END = '(?:です|でし(?:ょう|た))?か?\\?*$';
 
+/** 生まれたか亡くなった日を尋ねているか。verb は「いつ」に続く形、past は「のは」に続く形、label は「生年」か「没年」 */
+const asksDate = (verb: string, past: string, label: string) =>
+  new RegExp(
+    `${WHEN}(?:${verb})(?:まし)?[ただ]?(?:の|ん)?${END}|(?:${past})のは${WHEN}${END}|${label}(?:月日)?は?(?:${WHEN})?${END}`,
+    'u',
+  );
+
 const FACTS: Record<FactKind, Fact> = {
   birth: {
-    asked: new RegExp(
-      `${WHEN}生まれ(?:まし)?た?(?:の|ん)?${END}|生まれたのは${WHEN}${END}|生年(?:月日)?は?(?:${WHEN})?${END}`,
-      'u',
-    ),
+    asked: asksDate('生まれ', '生まれた', '生年'),
     isWritten: dateOf('生まれ|誕生|生誕|出生|年生', '生年'),
     named: true,
   },
   death: {
-    asked: new RegExp(
-      `${WHEN}(?:死去し|死ん|死亡し|亡くなっ|亡くなり|没し)(?:まし)?[ただ]?(?:の|ん)?${END}|(?:死去した|死んだ|死亡した|亡くなった|没した)のは${WHEN}${END}|没年(?:月日)?は?(?:${WHEN})?${END}`,
-      'u',
+    asked: asksDate(
+      '死去し|死ん|死亡し|亡くなっ|亡くなり|没し',
+      '死去した|死んだ|死亡した|亡くなった|没した',
+      '没年',
     ),
     isWritten: dateOf('死|没|亡|逝|崩御|薨|殺|処刑|生涯', '没年'),
     named: true,
@@ -101,7 +105,7 @@ const FACTS: Record<FactKind, Fact> = {
   },
   area: {
     asked: new RegExp(`面積は?(?:どの?くらい|どれくらい|いくつ|何[^、。?]{0,10})?${END}`, 'u'),
-    isWritten: matches('面積|平方|[kc]?m[2²]|[㎢㎡㌶]|ヘクタール|[0-9] ?(?:ha|坪|畳|m ?[×x])'),
+    isWritten: matches('面積|平方|m2|ヘクタール|[0-9] ?(?:ha|坪|畳|m ?[×x])'),
     named: true,
   },
   maximum: {
@@ -121,20 +125,20 @@ const FACTS: Record<FactKind, Fact> = {
       'u',
     ),
     isWritten: matches(
-      '[0-9]\\.[0-9x]|(?:v|ver|version|バージョン|版|[a-z])[ .:]*[0-9]|[0-9] ?(?:系|以[上降]|版)|最新|LTS',
+      '[0-9]\\.[0-9x]|(?:バージョン|版|[a-z])[ .:]*[0-9]|[0-9] ?(?:系|以[上降]|版)|最新|LTS',
     ),
   },
 };
 
-/** 全角と半角の違いで読み違えないようにそろえる */
+/** 全角と半角の違いで読み違えないようにそろえる。書き方の一覧は、そろえたあとの文字だけを書く（㎡ は m2 になる） */
 const normalized = (text: string) => text.normalize('NFKC');
 
 /** 名前は「森 国久」のように空白を入れて書くことがあるので、空白を除いて比べる */
-const compact = (text: string) => normalized(text).replaceAll(/\s/gu, '').toLowerCase();
+const compact = (text: string) => text.replaceAll(/\s/gu, '').toLowerCase();
 
 /** 「〜はいつ生まれた」「〜の面積は」の、〜を語に分ける。続く漢字は、書き方の一部が違っても比べられるように 2 文字ずつに分ける */
-function subjectOf(q: string): string[] {
-  const [, name = ''] = /^(.+?)(?:は|が|の(?:総?面積|生年|没年))/u.exec(compact(q)) ?? [];
+function subjectOf(question: string): string[] {
+  const [, name = ''] = /^(.+?)(?:は|が|の(?:総?面積|生年|没年))/u.exec(compact(question)) ?? [];
   return (name.match(/[一-龥々]+|[ァ-ヴー]+|[a-z0-9]+/gu) ?? []).flatMap((run) =>
     /^[一-龥々]{3,}$/u.test(run)
       ? Array.from({ length: run.length - 1 }, (_, i) => run.slice(i, i + 2))
@@ -146,7 +150,7 @@ function subjectOf(q: string): string[] {
 export function askedFactOf(q: string): AskedFact | undefined {
   const question = normalized(q).trim();
   const kind = (Object.keys(FACTS) as FactKind[]).find((k) => FACTS[k].asked.test(question));
-  return kind && { kind, subject: FACTS[kind].named ? subjectOf(q) : [] };
+  return kind && { kind, subject: FACTS[kind].named ? subjectOf(question) : [] };
 }
 
 /**
@@ -154,9 +158,8 @@ export function askedFactOf(q: string): AskedFact | undefined {
  * 分けた語の半分より多くあればよい
  */
 export function writesFact({ kind, subject }: AskedFact, text: string): boolean {
-  const words = compact(text);
+  const written = normalized(text);
+  const words = compact(written);
   const names = subject.filter((word) => words.includes(word)).length;
-  return (
-    FACTS[kind].isWritten(normalized(text)) && (subject.length === 0 || names * 2 > subject.length)
-  );
+  return FACTS[kind].isWritten(written) && (subject.length === 0 || names * 2 > subject.length);
 }

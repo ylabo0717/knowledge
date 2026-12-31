@@ -10,6 +10,7 @@ import { nextRetryAt } from './retry.js';
 import {
   meetsTimes,
   type TimeCondition,
+  timesInFilename,
   timesInLabel,
   timesInText,
   type WrittenTime,
@@ -350,6 +351,20 @@ export function chunkChecker(
     }
   }
   return ({ start, end }) => usable.get(start) === end;
+}
+
+/**
+ * 添付ファイルの節の文字が、おすすめの検索の日付・期間と、求めている事実の条件に合うかを調べる関数を作る。ノートの題・ファイル名・
+ * 節の文字で確かめる。識別子は題を見ないので（SemanticQuery の withAttachments）、ここでは確かめない
+ */
+export function attachmentChunkChecker(
+  { title, filename }: { title: string; filename: string },
+  { times = [], asked }: { times?: readonly TimeCondition[]; asked?: AskedFact | undefined },
+): (text: string) => boolean {
+  const named = times.length === 0 ? [] : [...timesInLabel(title), ...timesInFilename(filename)];
+  return (text) =>
+    (times.length === 0 || meetsTimes(times, [...named, ...timesInText(text)])) &&
+    (!asked || writesFact(asked, [title, filename, text].join('\n')));
 }
 
 /** 見出しの行（下線の見出しなら下線の行も）の次の位置 */

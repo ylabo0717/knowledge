@@ -150,6 +150,8 @@ async function connectEmbedder(env: NodeJS.ProcessEnv) {
   return { embedder, minSimilarity };
 }
 
+const connected = method === 'hybrid' ? await connectEmbedder(process.env) : undefined;
+
 async function buildSemantic(
   notes: MemoryNoteRepository,
   index: SemanticIndex,
@@ -176,7 +178,7 @@ async function buildSemantic(
 async function rank(
   search: SearchIndex,
   index: SemanticIndex,
-  { documents, queries }: Pick<Dataset, 'documents' | 'queries'> = data,
+  { documents, queries }: Pick<Dataset, 'documents' | 'queries'>,
 ) {
   const notes = new MemoryNoteRepository(users);
   const ids = await indexNotes(notes, search, documents);
@@ -217,16 +219,17 @@ async function rank(
 
 async function run() {
   if (backend === 'memory') {
-    const rankInMemory = (part?: Pick<Dataset, 'documents' | 'queries'>) => {
-      const search = new MemorySearchIndex(users);
-      return rank(search, new MemorySemanticIndex(search), part);
-    };
-    if (!irrelevantOnly) return rankInMemory();
+    const parts = irrelevantOnly
+      ? data.queries.map((query) => ({
+          documents: data.documents.filter(({ id }) => query.irrelevant.includes(id)),
+          queries: [query],
+        }))
+      : [data];
     const rankings = new Map<string, string[]>();
-    for (const query of data.queries) {
-      const documents = data.documents.filter(({ id }) => query.irrelevant.includes(id));
-      const [ranking] = (await rankInMemory({ documents, queries: [query] })).values();
-      rankings.set(query.id, ranking ?? []);
+    for (const part of parts) {
+      const search = new MemorySearchIndex(users);
+      const ranked = await rank(search, new MemorySemanticIndex(search), part);
+      for (const [id, ranking] of ranked) rankings.set(id, ranking);
     }
     return rankings;
   }
@@ -239,12 +242,11 @@ async function run() {
   const { createTestDatabase } = await import('../../packages/db/src/testing.ts');
   const test = await createTestDatabase(url);
   try {
-    return await rank(new PostgresSearchIndex(test.db), new PostgresSemanticIndex(test.db));
+    return await rank(new PostgresSearchIndex(test.db), new PostgresSemanticIndex(test.db), data);
   } finally {
     await test.drop();
   }
 }
 
-const connected = method === 'hybrid' ? await connectEmbedder(process.env) : undefined;
 const rankings = await run().finally(() => cache?.close());
 writeRun(data, output, backend, method, settings, rankings, Boolean(option));

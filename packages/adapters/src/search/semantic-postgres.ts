@@ -1,21 +1,17 @@
 import {
   type AttachmentSemanticChunk,
+  attachmentChunkChecker,
   chunkChecker,
   type EmbeddingGeneration,
   type EmbeddingReservation,
   type FailedEmbedding,
   type InitialBuild,
-  meetsTimes,
   type PendingAttachment,
   type SemanticDocument,
   type SemanticHit,
   type SemanticIndex,
   type SemanticIndexStatus,
   type SemanticQuery,
-  timesInFilename,
-  timesInLabel,
-  timesInText,
-  writesFact,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
 import {
@@ -542,7 +538,7 @@ export class PostgresSemanticIndex implements SemanticIndex {
 
   /**
    * 添付ファイルの節から、日付・期間の条件に合い、求めている事実を書いたものだけで、nearestAttachments と同じく選ぶ。条件は、ノートの題・
-   * ファイル名・節の文字を中核の meetsTimes と writesFact で確かめるので、nearestMeeting と同じく、近い順に要る分だけの文字を読む
+   * ファイル名・節の文字を中核の attachmentChunkChecker で確かめるので、nearestMeeting と同じく、近い順に要る分だけの文字を読む
    */
   private async nearestAttachmentsMeeting(q: SemanticQuery): Promise<SemanticHit[]> {
     const distance = cosineDistance(attachmentChunks.embedding, q.vector);
@@ -599,15 +595,7 @@ export class PostgresSemanticIndex implements SemanticIndex {
         for (const { attachmentId, idx, text } of read) texts.set(`${attachmentId}/${idx}`, text);
         const meets = (c: Candidate) => {
           const text = textOf(c);
-          return (
-            text !== undefined &&
-            meetsTimes(q.times ?? [], [
-              ...timesInLabel(c.title),
-              ...timesInText(text),
-              ...timesInFilename(c.filename),
-            ]) &&
-            (!q.asked || writesFact(q.asked, [c.title, c.filename, text].join('\n')))
-          );
+          return text !== undefined && attachmentChunkChecker(c, q)(text);
         };
         return batch.map((c) => [c.attachmentId, meets] as const);
       },
