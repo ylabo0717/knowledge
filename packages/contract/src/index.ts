@@ -104,7 +104,7 @@ export const noteSummary = z.object({
 });
 
 /**
- * 更新の If-Match。直前に取得したバージョン番号を、強い entity-tag（"3"）か数字だけ（3）で送る。
+ * 数値を一つ指定する If-Match。直前に取得した版やゴミ箱の世代の番号を、強い entity-tag（"3"）か数字だけ（3）で送る。
  * 弱い entity-tag（W/"3"）、「*」、複数の値は受け付けない
  */
 const numericTag = (field: string) =>
