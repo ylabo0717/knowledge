@@ -578,3 +578,143 @@ describe('GET /openapi.json の文書どおりに送る', () => {
     }
   });
 });
+
+describe('書き込み前の確認条件', () => {
+  // GET 以外にはプレビューなどの照会もある。新しい操作を加えたら、確認時点の状態を必要とするか決める。
+  const required: Record<string, string[]> = {
+    'PATCH /notes/{id}': ['if-match'],
+    'PUT /notes/{id}/bookmark/review': ['bookmarkedAt', 'revision'],
+    'POST /notes/{id}/publish': ['if-match', 'publishedRevision', 'visibility'],
+    'PUT /notes/{id}/visibility': ['publishedRevision', 'visibility'],
+    'PUT /notes/{id}/readers/{handle}': ['publishedRevision'],
+    'PATCH /books/{id}': ['if-match'],
+    'DELETE /books/{id}': ['if-match'],
+    'PATCH /admin/settings': ['base'],
+    'PATCH /admin/settings/login': ['base'],
+    'PATCH /admin/settings/mail': ['base'],
+    'PATCH /admin/settings/sso': ['base'],
+    'PATCH /admin/settings/semantic-search': ['base'],
+    'PATCH /admin/settings/announcement': ['base'],
+    'PATCH /admin/settings/site-guide': ['base'],
+    'PATCH /admin/settings/usage-records': ['base'],
+    'PATCH /admin/settings/mail-templates/{kind}': ['base'],
+  };
+  const operations = {
+    確認した版や比較元を必ず送る操作: Object.keys(required),
+    ゴミ箱に移す前の原稿と移動後の世代: [
+      'DELETE /notes/{id}',
+      'POST /notes/{id}/restore',
+      'DELETE /trash/{id}',
+    ],
+    確認済みの状態や一覧を条件にできる操作: [
+      'PUT /notes/{id}/status',
+      'PATCH /comments/{id}',
+      'POST /me/tokens/{tokenId}/revert',
+      'POST /admin/users/{id}/transfer-notes',
+    ],
+    確認後の変更が失われないか別途検査する操作: [
+      'PUT /notes/{id}/co-editors/{handle}',
+      'POST /notes/{id}/takeover',
+      'POST /notes/{id}/revisions/{number}/restore',
+      'DELETE /comments/{id}',
+      'PATCH /me',
+      'PUT /me/avatar',
+      'DELETE /me/avatar',
+      'PUT /me/picked-notes',
+      'PATCH /admin/users/{id}',
+      'POST /admin/users/{id}/disable',
+      'POST /admin/users/{id}/revoke-access',
+      'POST /admin/webhooks/{id}/rotate-secret',
+    ],
+    現在の対象に対する許可や解除: [
+      'DELETE /notes/{id}/readers/{handle}',
+      'DELETE /notes/{id}/co-editors/{handle}',
+      'PUT /notes/{id}/accepts-comments',
+      'DELETE /me/tokens/{tokenId}',
+      'POST /admin/users/{id}/approve',
+      'POST /admin/users/{id}/reject',
+      'POST /admin/users/{id}/enable',
+      'DELETE /admin/webhooks/{id}',
+    ],
+    本人の選択を反映する操作: [
+      'PUT /notes/{id}/like',
+      'DELETE /notes/{id}/like',
+      'PUT /notes/{id}/bookmark',
+      'DELETE /notes/{id}/bookmark',
+      'PUT /notes/{id}/mute',
+      'DELETE /notes/{id}/mute',
+      'PUT /notes/{id}/pin',
+      'DELETE /notes/{id}/pin',
+      'PUT /comments/{id}/like',
+      'DELETE /comments/{id}/like',
+      'PUT /tags/{tag}/follow',
+      'DELETE /tags/{tag}/follow',
+      'PUT /tags/{tag}/mute',
+      'DELETE /tags/{tag}/mute',
+      'PUT /users/{handle}/follow',
+      'DELETE /users/{handle}/follow',
+      'PUT /users/{handle}/mute',
+      'DELETE /users/{handle}/mute',
+    ],
+    新規作成とアップロード: [
+      'POST /notes',
+      'POST /notes/{id}/comments',
+      'POST /attachments',
+      'POST /attachments/upload-urls',
+      'POST /attachments/uploads/{secret}',
+      'POST /books',
+      'POST /me/tokens',
+      'POST /admin/webhooks',
+    ],
+    閲覧記録や既読の更新: [
+      'POST /notes/{id}/views',
+      'POST /notifications/seen',
+      'POST /notifications/read',
+      'POST /usage-events',
+      'POST /admin/notes/{id}/read',
+    ],
+    ログインとログアウト: [
+      'POST /auth/code',
+      'POST /auth/login',
+      'POST /auth/login-link',
+      'POST /auth/logout',
+    ],
+    再試行と接続の確認: [
+      'POST /admin/settings/mail/test',
+      'POST /admin/settings/sso/check',
+      'POST /admin/settings/semantic-search/check',
+      'POST /admin/deliveries/{id}/retry',
+      'POST /admin/semantic-index/notes/{id}/retry',
+      'POST /admin/webhooks/{id}/retry',
+    ],
+    照会と書き出し: [
+      'POST /notes/title-candidates',
+      'POST /preview',
+      'POST /me/notes.zip',
+      'POST /admin/settings/mail-templates/{kind}/preview',
+    ],
+  };
+  const writes = endpoints.filter(({ method }) => method !== 'GET');
+  it('確認条件を判断していない操作や二重に分類した操作を残さない', () => {
+    expect(Object.values(operations).flat().toSorted()).toEqual(
+      writes.map(({ name }) => name).toSorted(),
+    );
+  });
+
+  for (const [name, fields] of Object.entries(required)) {
+    it(`${name} は確認した値を省略できない`, () => {
+      const operation = writes.find((item) => item.name === name)?.operation;
+      const body = operation?.requestBody?.content['application/json']?.schema;
+      for (const field of fields) {
+        if (field === 'if-match') {
+          expect(operation?.parameters).toContainEqual(
+            expect.objectContaining({ name: field, in: 'header', required: true }),
+          );
+          expect(operation?.responses).toHaveProperty('428');
+        } else expect(body?.required).toContain(field);
+      }
+      if (name !== 'PUT /notes/{id}/bookmark/review')
+        expect(operation?.responses).toHaveProperty('409');
+    });
+  }
+});
