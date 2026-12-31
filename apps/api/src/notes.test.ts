@@ -4880,7 +4880,13 @@ describe('版の履歴と復元', () => {
     id: string,
     number: number | string,
     auth: string | undefined,
-  ) => s.request(`/notes/${id}/revisions/${number}/restore`, auth, {});
+    ifMatch = '2',
+  ) =>
+    s.app.request(`/api/v1/notes/${id}/revisions/${number}/restore`, {
+      method: 'POST',
+      headers: { ...credential(auth), 'content-type': 'application/json', 'if-match': ifMatch },
+      body: '{}',
+    });
 
   describe('GET /notes/{id}/revisions', () => {
     it('本人には、公開中の版より新しい版もすべて、番号の大きい順に公開中の版の番号とともに返す。本文は返さない', async () => {
@@ -5173,7 +5179,8 @@ describe('版の履歴と復元', () => {
     });
 
     it('持ち主には従来どおりすべての版を 1 つ前の版と比べて見せ、どの版にも戻せる', async () => {
-      const { request, cookie, id } = await publishedAtTwoAndFour();
+      const s = await publishedAtTwoAndFour();
+      const { request, cookie, id } = s;
       const list = (await (await request(`/notes/${id}/revisions`, cookie)).json()) as {
         revisions: unknown[];
       };
@@ -5189,7 +5196,7 @@ describe('版の履歴と復元', () => {
           diff: { base: 2 },
         },
       );
-      const restored = await request(`/notes/${id}/revisions/1/restore`, cookie, {});
+      const restored = await restoreRevision(s, id, 1, cookie, '3');
       expect(restored.status).toBe(200);
       expect(await restored.json()).toMatchObject({
         markdown: '原因は担当者の設定ミスの可能性あり',
@@ -5243,6 +5250,32 @@ describe('版の履歴と復元', () => {
   });
 
   describe('POST /notes/{id}/revisions/{number}/restore', () => {
+    it('確認後に保存したら409で原稿と履歴を保つ。確認し直すと復元できる', async () => {
+      const s = await withHistory();
+      const { id, cookie, request, patch } = s;
+      const path = `/notes/${id}`;
+      const read = async (suffix: string) => (await request(path + suffix, cookie)).json();
+      expect((await patch(path, cookie, '2', { markdown: '確認後の原稿' })).status).toBe(200);
+      const before = await read('/revisions');
+      const old = await restoreRevision(s, id, 2, cookie, '2');
+      expect(old.status).toBe(409);
+      expect(await old.json()).toMatchObject({
+        code: 'CONFLICT',
+        data: { current: { version: 3, markdown: '確認後の原稿' } },
+      });
+      expect(await read('/draft')).toMatchObject({ version: 3, markdown: '確認後の原稿' });
+      expect(await read('/revisions')).toEqual(before);
+      const fresh = await restoreRevision(s, id, 2, cookie, '3');
+      expect(fresh.status).toBe(200);
+      expect(await fresh.json()).toMatchObject({ version: 4, markdown: '一行目\n二行目' });
+      expect(await read('/revisions/4')).toMatchObject({
+        trigger: 'interrupted',
+        markdown: '確認後の原稿',
+      });
+      expect((await restoreRevision(s, id, 2, cookie, '3')).status).toBe(409);
+      await expectProblem(await restoreRevision(s, id, 2, cookie, '*'), 400, 'BAD_REQUEST');
+    });
+
     it('持ち主は 200 で版の題と本文に戻し、下書きを返す。戻した内容は restore の版になり、公開中の版は変えない', async () => {
       const s = await withHistory();
       const { request, user, cookie, id } = s;
@@ -5281,7 +5314,7 @@ describe('版の履歴と復元', () => {
       const s = await withHistory();
       const { request, patch, cookie, id } = s;
       expect((await patch(`/notes/${id}`, cookie, '2', { markdown: '書きかけ' })).status).toBe(200);
-      expect((await restoreRevision(s, id, 1, cookie)).status).toBe(200);
+      expect((await restoreRevision(s, id, 1, cookie, '3')).status).toBe(200);
 
       const history = (await (await request(`/notes/${id}/revisions`, cookie)).json()) as {
         revisions: { number: number; trigger: string; authorType: string }[];
@@ -5753,7 +5786,7 @@ describe('共同編集者（PUT / DELETE /notes/{id}/co-editors/{handle}、POST 
       expect(data.current).toMatchObject({ markdown: 'bob の分', editing: { editor: bob.owner } });
       await expectProblem(refused, 409, 'NOTE_BEING_EDITED');
       await expectProblem(
-        await call('POST', '/revisions/1/restore', auth, {}),
+        await call('POST', '/revisions/1/restore', auth, {}, byBob.version),
         409,
         'NOTE_BEING_EDITED',
       );

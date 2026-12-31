@@ -796,6 +796,7 @@ export async function getRevision(
 }
 
 export type RestoreRevisionResult =
+  | { kind: 'conflict'; current: NoteDraft }
   | { kind: 'restored'; draft: NoteDraft }
   | { kind: 'unchanged'; draft: NoteDraft }
   | { kind: 'not_found' }
@@ -807,21 +808,22 @@ export type RestoreRevisionResult =
  * 過去の版に戻す（POST /notes/{id}/revisions/{number}/restore）。版の題・タグ・絵文字・AI 生成の印・本文を下書きに書き、戻した内容を新しい版にする。
  * 人も AI も同じで、トークン経由なら戻した版は AI の版。公開中の版は変えないので、ほかの人に見せるには「公開する」を押す。
  * 編集中の人のセッションがあれば、戻す前の下書きで割り込みの人の版を作って先に閉じるので、上書きする下書きも版に残る。
- * そのためバージョン番号は照合しない。上げたバージョン番号で、ほかのタブや AI の次の書き込みは食い違いになる。
+ * 下書きが確認後に変わっていたら、戻す版と同じ内容でも conflict を返す。上げたバージョン番号で、ほかのタブや AI の次の書き込みは食い違いになる。
  * 下書きの題・タグ・絵文字・AI 生成の印・本文が戻す版と同じなら、何も書かずに unchanged を返す（同じ内容の版を重ねず、草にも数えない）。
  * 読めるか・書けるかの扱いは updateNote と同じで、ない版は not_found
  */
 export async function restoreRevision(
-  deps: Pick<NoteDeps, 'notes' | 'ids' | 'clock'>,
+  deps: Pick<NoteDeps, 'ids' | 'clock'> & {
+    notes: Pick<NoteRepository, 'findRevision' | 'update'>;
+  },
   viewer: Viewer,
   id: string,
   number: number,
+  expectedVersion: number,
 ): Promise<RestoreRevisionResult> {
-  // 版の題・タグ・本文は作ったあと書き換えないので、行をロックする前に読んでよい。戻せるのは持ち主だけなので、すべての版から探す
+  // 版の題・タグ・本文は作ったあと書き換えないので、行をロックする前に読んでよい。戻せるのは持ち主と共同編集者だけなので、すべての版から探す
   const target = await deps.notes.findRevision(id, number, 'all');
-  const result = await overwriteDraft(deps, viewer, id, target);
-  if (result.kind === 'conflict') throw new Error(`条件なしの復元が食い違いました（ノート ${id}）`);
-  return result;
+  return overwriteDraft(deps, viewer, id, target, (current) => current.version === expectedVersion);
 }
 
 /**
@@ -829,12 +831,12 @@ export async function restoreRevision(
  * ロックした行が allowed の条件を満たさなければ何も書かずに conflict を返す
  */
 export async function overwriteDraft(
-  deps: Pick<NoteDeps, 'notes' | 'ids' | 'clock'>,
+  deps: Pick<NoteDeps, 'ids' | 'clock'> & { notes: Pick<NoteRepository, 'update'> },
   viewer: Viewer,
   id: string,
   target: NoteContent | null,
-  allowed: (current: NoteForUpdate) => boolean = () => true,
-): Promise<RestoreRevisionResult | { kind: 'conflict' }> {
+  allowed: (current: NoteForUpdate) => boolean,
+): Promise<RestoreRevisionResult> {
   const at = deps.clock.now();
   const decided = await deps.notes.update(id, (current): NoteUpdateDecision => {
     const refusal = denyWrite(current, viewer);
@@ -866,8 +868,9 @@ export async function overwriteDraft(
 
   const { decision } = decided;
   switch (decision.kind) {
+    case 'conflict':
     case 'being_edited':
-      return { kind: 'being_edited', current: decidedDraft(id, decided.draft) };
+      return { kind: decision.kind, current: decidedDraft(id, decided.draft) };
     case 'unchanged':
       return { kind: 'unchanged', draft: decidedDraft(id, decided.draft) };
     case 'write':
