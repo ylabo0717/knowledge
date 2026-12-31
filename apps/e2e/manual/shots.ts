@@ -79,6 +79,27 @@ async function mark(page: Page, marks: Locator[]) {
   return boxes;
 }
 
+/** setup.ts でログインした人として画面を開く */
+export const openAs = async (browser: Browser, { address }: { address: string }) =>
+  (await browser.newContext({ storageState: sessionFile(address) })).newPage();
+
+/** 次に撮る一覧とゴミ箱に写り込まないよう、その人のノートとトークンをすべて消す */
+export async function cleanUp(owner: Page) {
+  const own = await call<{ notes: { id: string }[] }>(owner, 'GET', '/me/notes');
+  for (const { id } of own.notes) await call(owner, 'DELETE', `/notes/${id}`);
+  const trash = await call<{ notes: { id: string; trashGeneration: number }[] }>(
+    owner,
+    'GET',
+    '/trash',
+  );
+  for (const { id, trashGeneration } of trash.notes)
+    await call(owner, 'DELETE', `/trash/${id}`, {
+      headers: { 'If-Match': String(trashGeneration) },
+    });
+  const { tokens } = await call<{ tokens: { id: string }[] }>(owner, 'GET', '/me/tokens');
+  for (const { id } of tokens) await call(owner, 'DELETE', `/me/tokens/${id}`);
+}
+
 /** 言語ごとに、同じ場面を用意して撮る。who は画像に写る人 */
 export function shots(
   slug: string,
@@ -89,10 +110,8 @@ export function shots(
     base(`${slug}（${locale}）`, async ({ browser }) => {
       const sample = samples[locale];
       const t = words[locale];
-      const open = async ({ address }: { address: string }) =>
-        (await browser.newContext({ storageState: sessionFile(address) })).newPage();
-      const writer = await open(sample.writer);
-      const page = await open(sample[who]);
+      const writer = await openAs(browser, sample.writer);
+      const page = await openAs(browser, sample[who]);
       const main = page.getByRole('main');
       // 管理者は 1 人なので、名前を言語ごとに付け替える
       // トップの「はじめての方へ」は、撮る順番で出たり消えたりしないよう、どの写真にも出さない
@@ -179,22 +198,10 @@ export function shots(
       } finally {
         // 次の撮影でも setup.ts が日本語のログインコードを読めるようにする。
         if (locale === 'en') await call(page, 'PATCH', '/me', { data: { locale: 'ja' } });
-        // 次に撮る一覧とゴミ箱に写り込まないようにし、発行したトークンも残さない。途中で失敗しても片付ける。
+        // 途中で失敗しても片付ける。
         // 管理者だけは手元の本当の人のことがあり、撮るときにノートも作らないので、何も消さない
         for (const owner of who === 'admin' ? [writer] : [writer, page]) {
-          const own = await call<{ notes: { id: string }[] }>(owner, 'GET', '/me/notes');
-          for (const { id } of own.notes) await call(owner, 'DELETE', `/notes/${id}`);
-          const trash = await call<{ notes: { id: string; trashGeneration: number }[] }>(
-            owner,
-            'GET',
-            '/trash',
-          );
-          for (const { id, trashGeneration } of trash.notes)
-            await call(owner, 'DELETE', `/trash/${id}`, {
-              headers: { 'If-Match': String(trashGeneration) },
-            });
-          const { tokens } = await call<{ tokens: { id: string }[] }>(owner, 'GET', '/me/tokens');
-          for (const { id } of tokens) await call(owner, 'DELETE', `/me/tokens/${id}`);
+          await cleanUp(owner);
         }
         await Promise.all([writer, page].map((owner) => owner.context().close()));
       }

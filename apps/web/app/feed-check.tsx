@@ -12,7 +12,7 @@ import {
   useState,
 } from 'react';
 import { Button } from '../components/ui/button';
-import { CheckIcon, UndoIcon } from '../components/ui/icons';
+import { UndoIcon } from '../components/ui/icons';
 import type { Words } from '../i18n/words';
 import {
   arrivedAfterCheck,
@@ -239,7 +239,7 @@ function CheckButton({
         onPress();
       }}
     >
-      {confirmed ? <UndoIcon /> : <CheckIcon />}
+      {confirmed && <UndoIcon />}
       {t(confirmed ? 'undo' : 'confirm')}
     </Button>
   );
