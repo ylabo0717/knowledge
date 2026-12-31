@@ -101,6 +101,40 @@ describe('依頼の内容の見せ方', () => {
     ]);
   });
 
+  it('管理者の操作の値と、相手の状態を、管理の画面と同じ言葉にする', () => {
+    const rows = (
+      operation: Parameters<typeof requestRows>[0],
+      input: unknown,
+      target: Parameters<typeof requestRows>[1]['target'] = [],
+    ) =>
+      requestRows(operation, { ...none, target }, input, words).map(
+        ({ label, value }) => `${label}: ${value}`,
+      );
+    expect(rows('admin.users.update', { role: 'admin' })).toEqual(['役割: 管理者']);
+    expect(rows('admin.users.list', { q: '山', filter: 'disabled' })).toEqual([
+      '検索の言葉: 山',
+      'ユーザーの絞り込み: 無効',
+    ]);
+    expect(rows('admin.auditLogs', { action: 'note.read_by_admin' })).toEqual([
+      '操作の種類: 管理者による閲覧',
+    ]);
+    const states = ['active', 'disabled', 'pending'].map((value) => ({
+      field: 'userState' as const,
+      value,
+      detail: null,
+    }));
+    expect(rows('admin.users.enable', {}, states)).toEqual([
+      'ユーザーの状態: 有効',
+      'ユーザーの状態: 無効',
+      'ユーザーの状態: 承認待ち',
+    ]);
+    // 終わったあとは API が対象を読まないので、依頼の入力で誰のことかを示す
+    expect(rows('admin.users.transferNotes', { id: 'u-1', to: 'carol' })).toEqual([
+      '対象の ID: u-1',
+      '引き継ぐ人: carol',
+    ]);
+  });
+
   it('ID と確認した番号は見せず、知らない項目は隠さずにそのまま見せる', () => {
     expect(
       requestRows(

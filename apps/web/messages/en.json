@@ -2494,7 +2494,7 @@
       "admin": {
         "auditLogs": "Shares who did what, to whom, and when with the requester.",
         "notes": {
-          "get": "Shares the published content with the requester. If it's another person's private note or a note shown only to specific people, the view is recorded in the audit log."
+          "get": "Shares the published content with the requester. If the note isn't shared with you, the view is recorded in the audit log."
         },
         "users": {
           "approve": "They'll be able to log in, and they'll be notified by email. This change is recorded in the audit log.",

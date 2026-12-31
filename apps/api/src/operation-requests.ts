@@ -91,7 +91,7 @@ const ZIP_NOTE =
 
 /** 契約の手続きと違うところ（入力は ownRequestInputs）。note は、説明に足す依頼のしかた */
 const DIFFERENCES: {
-  [O in Operation]?: { writes?: false; note: string };
+  [O in Operation]?: { writes?: false; note?: string };
 } = {
   'me.avatar.set': {
     note: '依頼では、file の代わりに、アップロードした画像の attachmentId を渡す。',
@@ -100,6 +100,8 @@ const DIFFERENCES: {
     writes: false,
     note: `依頼では、フォームではなく JSON で渡す。${ZIP_NOTE}`,
   },
+  // ほかのサイトから監査ログに書かせないために POST なだけで、読む操作
+  'admin.notes.get': { writes: false },
   'admin.users.transferNotes': {
     note: '依頼では、expected を省くと、引き継げるノートと公開中の本をすべて引き継ぐ。本人が画面で確かめたものから増えも減りもしていないときだけ実行する。',
   },

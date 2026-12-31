@@ -5382,7 +5382,7 @@ export const contract = {
         path: '/operation-requests/{id}',
         summary: '依頼の状態と結果',
         description:
-          '自分あての依頼の状態を返す。pending は本人がまだ実行していない、running は実行中、succeeded は実行した（result に応答）、failed は実行したができなかった（error に理由）、cancelled は取り消した、expired は実行しないまま期限が切れたかトークンが失効した、unknown は実行したが結果が分からない。依頼したトークンが失効しても、同じ人のほかのトークンか画面から状態を読める。input・result・error は、依頼したトークンと画面にだけ返す。依頼は 2 時間ほどで消え、そのあとは 404 REQUEST_NOT_FOUND。ほかの人の依頼も 404',
+          '自分あての依頼の状態を返す。pending は本人がまだ実行していない、running は実行中、succeeded は実行した（result に応答）、failed は実行したができなかった（error に理由）、cancelled は取り消した、expired は実行しないまま期限が切れたかトークンが失効した、unknown は実行したが結果が分からない。依頼したトークンが失効しても、同じ人のほかのトークンか画面から状態を読める。input・result・error は、依頼したトークンと画面にだけ返す。管理者だけの操作の result と error は、管理者でなくなると null になる。依頼は 2 時間ほどで消え、そのあとは 404 REQUEST_NOT_FOUND。ほかの人の依頼も 404',
         tags: ['operation-requests'],
       })
       .errors({
