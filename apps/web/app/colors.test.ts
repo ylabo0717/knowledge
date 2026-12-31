@@ -60,18 +60,15 @@ const surfaces: Record<string, string[]> = {
   'avatar-4-fg': ['avatar-4-bg'],
   'avatar-5-fg': ['avatar-5-bg'],
 };
-/** 文字に使わない色 */
-const notForText = [
-  ...plain,
-  ...meaningful,
-  ...['border', 'border-strong', 'brand', 'primary', 'primary-hover', 'notice'],
-  ...['grass-0', 'grass-1', 'grass-2', 'grass-3', 'grass-4', 'chart-1', 'chart-2', 'chart-3'],
-  ...['heat-1', 'heat-2', 'heat-3', 'heat-4'],
-  ...['avatar-1-bg', 'avatar-2-bg', 'avatar-3-bg', 'avatar-4-bg', 'avatar-5-bg'],
+/** 文字にも、文字を載せる面にも使わない色（線・塗り・図） */
+const decorative = [
+  ...['border', 'border-strong', 'brand', 'notice', 'chart-1', 'chart-2', 'chart-3'],
+  ...['grass-0', 'grass-1', 'grass-2', 'grass-3', 'grass-4', 'heat-1', 'heat-2', 'heat-3'],
 ];
 
-it('どの色も、文字に使う色か、使わない色のどちらかに分けてある', () => {
-  expect([...Object.keys(surfaces), ...notForText].sort()).toEqual([...colors.keys()].sort());
+it('どの色も、文字・文字を載せる面・どちらでもない色のどれかに分けてある', () => {
+  const sorted = [...Object.keys(surfaces), ...Object.values(surfaces).flat(), ...decorative];
+  expect(new Set(sorted)).toEqual(new Set(colors.keys()));
 });
 
 it('文字の色は、載せてよいどの面の上でも 4.5:1 以上のコントラストがある', () => {

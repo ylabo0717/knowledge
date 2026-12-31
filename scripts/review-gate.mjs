@@ -120,16 +120,21 @@ const PRODUCT_PATHS = [
   ':(top,exclude,glob)**/vitest.setup.ts',
 ];
 
-/** 見た目が変わりうるコード。文言だけの変更は yomiyasu で見る */
+/** 見た目が変わりうるコード。styles.ts と surface.ts は、多くの画面で使うクラスの置き場。文言だけの変更は yomiyasu で見る */
 const DESIGN_PATHS = [
   ':(top,glob)apps/web/app/**/*.tsx',
   ':(top,glob)apps/web/components/**/*.tsx',
   ':(top,glob)apps/web/**/*.css',
+  ':(top)apps/web/app/styles.ts',
+  ':(top)apps/web/components/ui/surface.ts',
   ':(top,exclude,glob)**/*.test.tsx',
 ];
 
+/** 見直しの対象にしない理由を書いた結果か */
+const isExempt = (result) => /^対象外（.*[^\s）].*）$/.test(result);
+
 /** デザインの結果として読めるか。どの画面で見たかか、見た目が変わらない理由を書かせ、画面を開かずに「問題なし」と記録できないようにする */
-const isDesignReview = (result) => /^(画面 \/\S*|対象外)（.*[^\s）].*）$/.test(result);
+const isDesignReview = (result) => isExempt(result) || /^画面 \/\S*（.*[^\s）].*）$/.test(result);
 
 /** コミットにあるファイルの中身。なければ undefined */
 const contentIn = (commit, path) => {
@@ -151,7 +156,7 @@ const owns = (oracle, content, file) => {
  * 順番のモデルの検査（verification）は、製品のコードを動かさずに写したものなので、対応は人が確かめる
  */
 const isVerification = (result, file, commit) => {
-  if (/^対象外（.*[^\s）].*）$/.test(result)) return true;
+  if (isExempt(result)) return true;
   const path = /^検証 `?([^\s`（]+)`?（.*[^\s）].*）$/.exec(result)?.[1];
   const content = path && contentIn(commit, path);
   if (!content) return false;

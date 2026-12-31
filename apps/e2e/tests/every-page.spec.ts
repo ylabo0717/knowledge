@@ -10,7 +10,7 @@ import {
   editElsewhere,
   type Places,
 } from './awkward-data.ts';
-import { offScaleText, rivalPrimaries, unevenButtons, unevenFields } from './design.ts';
+import { offScaleText, rivalPrimaries, textSteps, unevenButtons, unevenFields } from './design.ts';
 import { overflowing, overflowingPanels, touching } from './layout.ts';
 import { chooseLocale, expect, requestCode, signInAsAdmin, test, unique } from './people.ts';
 import { ADMIN_STATE, SWEEP_TAG, savedPlaces } from './sweep-data.ts';
@@ -211,6 +211,13 @@ async function violations(page: Page): Promise<string[]> {
   );
 }
 
+/** 大きさの決まりから外れた文字・ボタン・入力欄 */
+const outOfShape = async (page: Page): Promise<string[]> => [
+  ...(await page.evaluate(offScaleText, textSteps)),
+  ...(await page.evaluate(unevenButtons)),
+  ...(await page.evaluate(unevenFields)),
+];
+
 /**
  * ページの中のボタンで開くもの（確かめるダイアログなど）を順に開いて見つけた、横のはみ出し。
  * 一覧の行ごとに同じボタンが並ぶので、先頭の行だけを開く
@@ -230,7 +237,7 @@ async function openedProblems(page: Page): Promise<string[]> {
       panel.getByRole('status').filter({ hasText: /^(読み込み中|Loading)/ }),
     ).toHaveCount(0);
     found.push(...(await page.evaluate(overflowingPanels)), ...(await page.evaluate(touching)));
-    found.push(...(await panel.evaluate(repeatedHeadings)));
+    found.push(...(await panel.evaluate(repeatedHeadings)), ...(await outOfShape(page)));
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
   }
@@ -298,9 +305,7 @@ async function inspect(page: Page): Promise<string[]> {
       ...(await page.evaluate(overflowing)),
       ...(await page.evaluate(squeezed)),
       ...(await page.evaluate(touching)),
-      ...(await page.evaluate(offScaleText)),
-      ...(await page.evaluate(unevenButtons)),
-      ...(await page.evaluate(unevenFields)),
+      ...(await outOfShape(page)),
       ...(await page.evaluate(rivalPrimaries)),
     ];
     found.push(...broken.map((problem) => `幅 ${width}px で、${problem}`));

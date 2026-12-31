@@ -575,14 +575,16 @@ it.each(['apps/web/app/a.test.tsx', 'apps/web/lib/a.ts', 'apps/api/src/a.ts'])(
   },
 );
 
-it.each(['apps/web/app/globals.css', 'apps/web/components/ui/button.tsx'])(
-  '%s を変えたら、デザインの記録を求める',
-  (path) => {
-    commit(path, 'a {}\n');
-    recordCodeReviews();
-    expect(push().stderr).toContain('デザインを見直した記録がない');
-  },
-);
+it.each([
+  'apps/web/app/globals.css',
+  'apps/web/app/styles.ts',
+  'apps/web/components/ui/button.tsx',
+  'apps/web/components/ui/surface.ts',
+])('%s を変えたら、デザインの記録を求める', (path) => {
+  commit(path, 'a {}\n');
+  recordCodeReviews();
+  expect(push().stderr).toContain('デザインを見直した記録がない');
+});
 
 it.each(['画面 /settings（保存は 1 つ。説明なし）', '対象外（読み上げの名前だけの変更）'])(
   'デザインの結果「%s」を記録する',

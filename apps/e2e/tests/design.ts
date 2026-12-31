@@ -1,12 +1,22 @@
-// ページの中（page.evaluate）で動かす、デザインの決まりから外れたものを見つける関数。ほかの関数や変数は使えない。
+import { readFileSync } from 'node:fs';
+
+// デザインの決まりから外れたものを見つける関数。ページの中（page.evaluate）で動かすので、ほかの関数や変数は使えない。
 // 書き方で分かる決まり（色・見出しの部品など）は lint が見る。ここでは、重なりや折り返しで変わり、描いてみないと分からないものを測る
 
-/** 決めた大きさでない文字。段は globals.css の --text-*。小さな文字の中に小さな文字を入れると、比が重なって段の外の大きさになる */
-export function offScaleText(): string[] {
+/** 決めた文字の段の名前。本文だけの大きさ（--text-reading-*）は含めない */
+export const textSteps = [
+  ...new Set(
+    readFileSync(new URL('../../web/app/globals.css', import.meta.url), 'utf8').match(
+      /--text-(?!reading-)[a-z-]+(?=:)/g,
+    ),
+  ),
+];
+
+/** 決めた大きさでない文字。steps は globals.css の --text-* の名前（textSteps）。小さな文字の中に小さな文字を入れると、比が重なって段の外の大きさになる */
+export function offScaleText(steps: string[]): string[] {
   const probe = document.body.appendChild(document.createElement('span'));
-  const steps = ['label', 'code', 'meta', 'body', 'lead', 'heading', 'title', 'display', 'emoji'];
-  const sizes = [...steps, 'emoji-hero'].map((step) => {
-    probe.style.fontSize = `var(--text-${step})`;
+  const sizes = steps.map((step) => {
+    probe.style.fontSize = `var(${step})`;
     return Number.parseFloat(getComputedStyle(probe).fontSize);
   });
   probe.remove();
@@ -32,7 +42,10 @@ export function offScaleText(): string[] {
 export function unevenButtons(): string[] {
   const found: string[] = [];
   const range = document.createRange();
-  for (const button of document.querySelectorAll('.rounded-full:is(.min-h-10, .min-h-8)')) {
+  const buttons = document.querySelectorAll('.rounded-full:is(.min-h-10, .min-h-8)');
+  // ヘッダーかログインの欄に必ず 1 つある。クラスの名前を変えて何も測らなくなったら、ここで気づく
+  if (buttons.length === 0) return ['大きさを測るボタンが 1 つもない'];
+  for (const button of buttons) {
     if (!button.checkVisibility()) continue;
     const box = button.getBoundingClientRect();
     if (box.width === 0) continue;
@@ -49,22 +62,22 @@ export function unevenButtons(): string[] {
       textRows = Math.max(textRows, new Set(rects.map(({ top }) => Math.round(top))).size);
       parts.push(...rects);
     }
-    const icons = [...button.querySelectorAll('svg')].filter((icon) => icon.checkVisibility());
-    parts.push(...icons.map((icon) => icon.getBoundingClientRect()));
+    if (textRows > 1) continue;
+    const icons = [...button.querySelectorAll('svg')]
+      .filter((icon) => icon.checkVisibility())
+      .map((icon) => icon.getBoundingClientRect());
+    parts.push(...icons);
     if (parts.length === 0) continue;
     const least = Number.parseFloat(getComputedStyle(button).minHeight);
     // 下限を外して大きさを決め直したボタン（角に浮く「目次」）は、置いた所が決める
-    if (least > 0 && textRows <= 1 && box.height > least + 1)
+    if (least > 0 && box.height > least + 1)
       found.push(`ボタン「${name}」の高さが ${Math.round(box.height)}px（決まりは ${least}px）`);
     const left = Math.min(...parts.map((part) => part.left)) - box.left;
     const right = box.right - Math.max(...parts.map((part) => part.right));
-    const startsWithIcon = icons.some(
-      (icon) => icon.getBoundingClientRect().left - box.left <= left + 1,
-    );
-    const iconOnly = startsWithIcon && textRows === 0;
+    const startsWithIcon = icons.some((icon) => icon.left - box.left <= left + 1);
     // アイコンで始まるボタンだけは、丸い端の中心に合わせるため、左を少し詰める
-    const slack = startsWithIcon && !iconOnly ? 8 : 2;
-    if (textRows <= 1 && (left > right + 2 || right > left + slack))
+    const slack = startsWithIcon && textRows > 0 ? 8 : 2;
+    if (left > right + 2 || right > left + slack)
       found.push(
         `ボタン「${name}」の中身が片側に寄る（左 ${Math.round(left)}px、右 ${Math.round(right)}px）`,
       );
