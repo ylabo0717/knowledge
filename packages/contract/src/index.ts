@@ -3550,6 +3550,8 @@ export const operationRequestState = z.enum([
 export const OPERATION_REQUEST_MINUTES = 30;
 /** 1 つのトークンについて残しておく依頼の数。中核の OPERATION_REQUESTS_PER_TOKEN と同じ */
 export const OPERATION_REQUESTS_PER_TOKEN = 100;
+/** 依頼の input の大きさの上限（JSON にしたときの KiB）。読むだけのトークンでも依頼を書けるので、保存先を埋めさせない */
+export const OPERATION_REQUEST_INPUT_MAX_KIB = 64;
 
 export const operationRequest = z.object({
   id: z.string(),
@@ -3579,6 +3581,8 @@ export const operationRequestTarget = z.object({
     'token',
     'restoredNote',
     'trashedNote',
+    'republishNote',
+    'keptNote',
     'currentPickedNote',
     'pickedNote',
   ]),
@@ -5303,7 +5307,7 @@ export const contract = {
         path: '/operation-requests',
         successStatus: 201,
         summary: '本人への操作の依頼',
-        description: `トークンではできない操作を、本人に依頼する。まだ何も実行しない。url を本人に開いてもらうと、対象と内容を確かめて、本人のログインで実行できる。結果は GET /operation-requests/{id} で読む。operation と input は GET /requestable-operations で調べる。input は操作の入力のとおりに確かめ、形の違うものと知らない項目は 400、If-Match の要る操作で headers.if-match がなければ 428。書き込みの依頼には notes:write が要る（なければ 403）。me.tokens.create で頼めるのは、依頼するトークンが持つ権限のうちのスコープだけ（ほかは 403）。実行できるのは expiresAt（依頼から ${OPERATION_REQUEST_MINUTES} 分か、トークンの期限の早い方）までで、トークンが失効しても実行できなくなる。同じトークンから同じ依頼を送り直すと、待っている依頼をそのまま返す。1 つのトークンの依頼が ${OPERATION_REQUESTS_PER_TOKEN} 件残っていれば（依頼は 2 時間ほどで消える）、新しい依頼は 429 TOO_MANY_OPERATION_REQUESTS。発行したトークンのような秘密の値は、本人の画面にだけ出し、応答には入れない。画面のログインのセッションからはできない`,
+        description: `トークンではできない操作を、本人に依頼する。まだ何も実行しない。url を本人に開いてもらうと、対象と内容を確かめて、本人のログインで実行できる。結果は GET /operation-requests/{id} で読む。operation と input は GET /requestable-operations で調べる。input は操作の入力のとおりに確かめ、形の違うもの、知らない項目、${OPERATION_REQUEST_INPUT_MAX_KIB} KiB を超えるものは 400、If-Match の要る操作で headers.if-match がなければ 428。書き込みの依頼には notes:write が要る（なければ 403）。me.tokens.create で頼めるのは、依頼するトークンが持つ権限のうちのスコープだけ（ほかは 403）。実行できるのは expiresAt（依頼から ${OPERATION_REQUEST_MINUTES} 分か、トークンの期限の早い方）までで、トークンが失効しても実行できなくなる。同じトークンから同じ依頼を送り直すと、待っている依頼をそのまま返す。1 つのトークンの依頼が ${OPERATION_REQUESTS_PER_TOKEN} 件残っていれば（依頼は 2 時間ほどで消える）、新しい依頼は 429 TOO_MANY_OPERATION_REQUESTS。発行したトークンのような秘密の値は、本人の画面にだけ出し、応答には入れない。画面のログインのセッションからはできない`,
         tags: ['operation-requests'],
       })
       .errors({

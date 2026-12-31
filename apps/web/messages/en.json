@@ -2508,6 +2508,8 @@
       "token": "Token",
       "restoredNote": "Draft to restore",
       "trashedNote": "Note to move to trash",
+      "republishNote": "Needs publishing again",
+      "keptNote": "Note that stays as it is",
       "currentPickedNote": "Current notes",
       "pickedNote": "Notes after the change"
     },

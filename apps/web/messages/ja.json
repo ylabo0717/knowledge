@@ -2508,6 +2508,8 @@
       "token": "トークン",
       "restoredNote": "更新前に戻すノート",
       "trashedNote": "ゴミ箱へ移動するノート",
+      "republishNote": "公開し直す必要があるノート",
+      "keptNote": "変更しないノート",
       "currentPickedNote": "現在のノート",
       "pickedNote": "変更後のノート"
     },

@@ -5,17 +5,35 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/button';
-import { browserApi, type OperationRequest } from '../../../lib/api';
+import { browserApi, type OperationRequest, type TokenWrite } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { rememberLocale } from '../../../lib/locale';
+import { announceMeChanged } from '../../../lib/me-changed';
 import { isDangerous } from '../../../lib/operation-request';
 import { settlePendingSaves } from '../../../lib/pending-saves';
+import { rememberLeftTrash, rememberTrashed } from '../../../lib/trashed-notes';
 import { Failure } from '../../failure-message';
 import { CopyRow } from '../../settings/tokens/copy-button';
 import { actions, notice } from '../../styles';
 import { leaveAfterLogout } from '../../use-logout';
 
 type Problem = NonNullable<OperationRequest['error']>;
+
+/** 同じタブのほかの画面とヘッダーに残っている古い表示を直す。それぞれの操作の画面で行うのと同じ */
+function followUp({ operation, input, result }: OperationRequest) {
+  if (operation === 'me.update') {
+    const { locale } = input as { locale?: Parameters<typeof rememberLocale>[0] };
+    if (locale) rememberLocale(locale);
+  }
+  if (operation === 'me.update' || operation === 'me.avatar.delete') announceMeChanged();
+  if (operation === 'me.tokens.revert') {
+    const { notes } = result as { notes: Pick<TokenWrite, 'id' | 'action'>[] };
+    for (const { id, action } of notes) if (action === 'trash') rememberTrashed(id);
+  }
+  if (operation === 'notes.purge') {
+    rememberLeftTrash((input as { params: { id: string } }).params.id);
+  }
+}
 
 /**
  * 依頼の対象と内容を見せ、実行するか、キャンセルする。終わったあとは結果を出す。
@@ -58,6 +76,13 @@ export function RequestActions({
   /** サーバーの問題で失敗したときは、途中まで実行したかもしれない */
   const uncertain = current.error?.code === 'INTERNAL_SERVER_ERROR';
 
+  /** 依頼がほかのブラウザーで実行済みでも、このブラウザーからログアウトしてから移る */
+  async function leave() {
+    const { error: missed } = await safe(browserApi.auth.logout());
+    if (missed === null) leaveAfterLogout();
+    else setError(t('failed'));
+  }
+
   async function approve() {
     if (seen === null) return;
     if (operation === 'auth.logout' && !(await settlePendingSaves())) {
@@ -65,8 +90,15 @@ export function RequestActions({
       return;
     }
     const result = await safe(browserApi.operationRequests.approve({ id, seen }));
+    if (operation === 'auth.logout') {
+      // 応答だけが届かずに押し直したときは、もうログアウトしている
+      const gone = result.error instanceof ORPCError && result.error.code === 'UNAUTHORIZED';
+      if (gone || result.data?.request.state === 'succeeded') return leave();
+    }
     if (result.error !== null) {
       setError(errorMessage(result.error, t('failed')));
+      // ログアウトしたかもしれないときに読み直すと、この端末の記録を片付けずにログインの画面へ移る
+      if (operation === 'auth.logout') return;
       // 対象が変わっていれば、いまの対象を見せ直す
       router.refresh();
       return;
@@ -76,9 +108,7 @@ export function RequestActions({
     setConfirmed(children);
     setAnswered(done);
     if (done.state === 'succeeded') {
-      if (operation === 'auth.logout') return leaveAfterLogout();
-      const { locale } = (done.input ?? {}) as { locale?: Parameters<typeof rememberLocale>[0] };
-      if (operation === 'me.update' && locale) rememberLocale(locale);
+      followUp(done);
     }
     router.refresh();
   }

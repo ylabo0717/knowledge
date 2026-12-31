@@ -5,7 +5,7 @@ AI エージェントやスクリプト（API トークン）が、トークン�
 ## Sub-features
 
 - `requests-list`: `GET /requestable-operations` が、依頼できる操作の名前・書き込むか・最近のログインが要るかを返す。`?operation=` を付けると、入力の JSON Schema と説明も返す。
-- `requests-create`: `POST /operation-requests` に `{"operation","input"}`。201 で `state` が `pending`、`url` が本人の画面。形の違う入力と知らない項目は 400、If-Match の要る操作で `headers.if-match` がなければ 428。書き込む操作には `notes:write` が要り、`me.tokens.create` で頼めるのは依頼するトークンが持つ権限まで（どちらも 403）。待っている同じ依頼を送り直すと、同じ `id` が返る。1 つのトークンの依頼が 100 件残っていれば 429 `TOO_MANY_OPERATION_REQUESTS`。
+- `requests-create`: `POST /operation-requests` に `{"operation","input"}`。201 で `state` が `pending`、`url` が本人の画面。形の違う入力、知らない項目、64 KiB を超える入力は 400、If-Match の要る操作で `headers.if-match` がなければ 428。書き込む操作には `notes:write` が要り、`me.tokens.create` で頼めるのは依頼するトークンが持つ権限まで（どちらも 403）。待っている同じ依頼を送り直すと、同じ `id` が返る。1 つのトークンの依頼が 100 件残っていれば 429 `TOO_MANY_OPERATION_REQUESTS`。
 - `requests-state`: `GET /operation-requests/{id}` の `state` は `pending`・`running`・`succeeded`・`failed`・`cancelled`・`expired`・`unknown`。`input`・`result`・`error` は、依頼したトークンと本人の画面にだけ返す。ほかの人には 404 `REQUEST_NOT_FOUND`。30 分で `expired`、2 時間ほどで消える。
 - `requests-cancel`: `POST /operation-requests/{id}/cancel`。依頼したトークンか本人だけ。
 - `requests-approve`: `GET …/review` の `target`（対象のいまの中身）、`current`（変更する操作のいまの値）、`seen` を確かめ、`POST …/approve` に `{"seen"}`。セッションからだけ。対象が変わったか、なくなっていれば 409 `REQUEST_TARGET_CHANGED`、最近ログインしていなければ 403 `RECENT_LOGIN_REQUIRED` で、どちらも依頼は `pending` のまま。操作が断られたら 200 で `state` が `failed`。もう終わっていれば、実行せずにいまの状態を返す。

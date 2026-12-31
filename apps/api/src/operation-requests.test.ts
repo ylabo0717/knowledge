@@ -31,7 +31,11 @@ import {
   memorySsoServer,
   uuidV7Ids,
 } from '@knowledge/adapters';
-import { OPERATION_REQUESTS_PER_TOKEN, requestableOperation } from '@knowledge/contract';
+import {
+  OPERATION_REQUEST_INPUT_MAX_KIB,
+  OPERATION_REQUESTS_PER_TOKEN,
+  requestableOperation,
+} from '@knowledge/contract';
 import type { UserRole } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
@@ -418,6 +422,8 @@ describe('トークンからの依頼（/operation-requests）', () => {
     expect((await extra.json()).title).toBe(
       'me.tokens.revert の input にない項目です: selected[0].version、force',
     );
+    const large = { tokenId: 'x'.repeat(OPERATION_REQUEST_INPUT_MAX_KIB * 1024) };
+    expect(await s.refused(s.ask(ai, 'me.tokens.writes', large))).toEqual(badRequest);
     expect(await s.refused(s.ask(ai, 'notes.purge', { params: { id: 'n' } }))).toEqual([
       428,
       'PRECONDITION_REQUIRED',
@@ -562,6 +568,9 @@ describe('トークンからの依頼（/operation-requests）', () => {
       { field: 'currentPickedNote', value: '同じ題', detail: b },
       { field: 'pickedNote', value: '同じ題', detail: a },
     ]);
+    // 見せた並びのとおりにする（あとから選んだノートと合わせない）
+    const { request } = await s.ok(s.approve(alice.cookie, id));
+    expect(request.result.pickedNotes.map((note: { id: string }) => note.id)).toEqual([a]);
   });
 
   it('1 つのトークンの依頼が多すぎれば断る', async () => {
@@ -574,6 +583,32 @@ describe('トークンからの依頼（/operation-requests）', () => {
       429,
       'TOO_MANY_OPERATION_REQUESTS',
     ]);
+  });
+
+  it('まとめて戻すとき、変更しないノートと公開し直すノートも、確かめる画面と結果で知らせる', async () => {
+    const s = setup();
+    const alice = await s.user('alice');
+    const published = await publishNote(s, alice, '公開した');
+    const edited = await createNote(s, alice, '本人が直した');
+    const mine = { markdown: '本人の分' };
+    await s.ok(s.call('PATCH', `/notes/${edited.id}`, alice.cookie, mine, edited.version));
+    const input = { tokenId: alice.tokenId, since: null };
+    const { id } = await s.ok(s.ask(alice.ai, 'me.tokens.revert', input));
+    const { target } = await s.review(alice.cookie, id);
+    expect(
+      target.map(({ field, value }: { field: string; value: string }) => [field, value]),
+    ).toEqual([
+      ['token', 'エージェント'],
+      ['trashedNote', '公開した'],
+      ['keptNote', '本人が直した'],
+    ]);
+    const { request } = await s.ok(s.approve(alice.cookie, id));
+    expect(request.result.notes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: published, action: 'trash' }),
+        expect.objectContaining({ id: edited.id, action: 'keep' }),
+      ]),
+    );
   });
 
   it('選んだノートが空なら、全件ではなく何も戻さない', async () => {

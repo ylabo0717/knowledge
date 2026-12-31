@@ -5,9 +5,12 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
 import type { OperationRequest } from '../../../lib/api';
+import { onMeChanged } from '../../../lib/me-changed';
+import { showsTrashedNote } from '../../../lib/trashed-notes';
 
 const operationRequests = vi.hoisted(() => ({ approve: vi.fn(), cancel: vi.fn() }));
-vi.mock('../../../lib/api', () => ({ browserApi: { operationRequests } }));
+const logout = vi.hoisted(() => vi.fn());
+vi.mock('../../../lib/api', () => ({ browserApi: { operationRequests, auth: { logout } } }));
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 const leave = vi.hoisted(() => vi.fn());
@@ -55,7 +58,8 @@ const alert = () => container.querySelector('[role=alert]')?.textContent;
 
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  for (const mock of [refresh, leave, ...Object.values(operationRequests)]) mock.mockReset();
+  for (const mock of [refresh, leave, logout, ...Object.values(operationRequests)])
+    mock.mockReset();
   settle.mockReset().mockResolvedValue(true);
   container = document.createElement('main');
   document.body.append(container);
@@ -162,10 +166,54 @@ it('ログアウトは、待っている保存を済ませてから実行し、�
   expect(alert()).toContain('ログアウトしませんでした');
   expect(operationRequests.approve).not.toHaveBeenCalled();
   settle.mockResolvedValue(true);
+  logout.mockResolvedValue(undefined);
   operationRequests.approve.mockResolvedValue({
     request: { ...request, state: 'succeeded' },
     secret: null,
   });
   await press('ログアウト');
+  // ほかのブラウザーで実行済みのこともあるので、このブラウザーのログインも必ず消す
+  expect(logout).toHaveBeenCalledOnce();
   expect(leave).toHaveBeenCalledOnce();
+});
+
+it('ログアウトの応答だけが届かなければ、移らずに伝え、押し直すと片付ける', async () => {
+  await render({ ...pending, operation: 'auth.logout', input: {} });
+  operationRequests.approve.mockRejectedValueOnce(new Error('届かない'));
+  await press('ログアウト');
+  expect(alert()).toContain('実行できたかどうかを確認できませんでした');
+  expect(refresh).not.toHaveBeenCalled();
+  operationRequests.approve.mockRejectedValueOnce(new ORPCError('UNAUTHORIZED', { defined: true }));
+  logout.mockResolvedValue(undefined);
+  await press('ログアウト');
+  expect(leave).toHaveBeenCalledOnce();
+});
+
+it('実行したあと、同じタブのほかの画面とヘッダーに残る古い表示を直す', async () => {
+  const changed = vi.fn();
+  onMeChanged(changed);
+  const approved = async (request: OperationRequest, name: string, result: unknown = null) => {
+    // 依頼ごとに画面を作り直す
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render(request);
+    operationRequests.approve.mockResolvedValue({
+      request: { ...request, state: 'succeeded', result },
+      secret: null,
+    });
+    await press(name);
+  };
+  await approved({ ...pending, operation: 'me.avatar.delete', input: {} }, '画像を削除');
+  expect(changed).toHaveBeenCalledOnce();
+  const notes = [
+    { id: 'n-1', action: 'trash' },
+    { id: 'n-2', action: 'restore' },
+  ];
+  await approved({ ...pending, operation: 'me.tokens.revert', input: {} }, 'まとめて戻す', {
+    notes,
+  });
+  expect(['n-1', 'n-2'].map((id) => showsTrashedNote(`/notes/${id}`))).toEqual([true, false]);
+  const input = { params: { id: 'n-1' } };
+  await approved({ ...pending, operation: 'notes.purge', input }, '完全に削除');
+  expect(showsTrashedNote('/notes/n-1')).toBe(false);
 });

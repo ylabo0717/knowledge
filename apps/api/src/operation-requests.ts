@@ -1,5 +1,6 @@
 import {
   contract,
+  OPERATION_REQUEST_INPUT_MAX_KIB,
   type OperationAuth,
   type operationRequest,
   type operationRequestTarget,
@@ -121,6 +122,14 @@ const noteRow = (
   note: { id: string; title: string; provisionalTitle?: string | null; opening?: string | null },
 ) => row(field, note.title || note.provisionalTitle || '', note.opening ?? null, note.id);
 
+/** まとめて戻すときにノートごとにすることの、見せ方 */
+const REVERTS = {
+  restore: 'restoredNote',
+  trash: 'trashedNote',
+  republish: 'republishNote',
+  keep: 'keptNote',
+} as const;
+
 const nothing = async (): Promise<Review> => ({ target: [], basis: null });
 
 /** 操作ごとの、本人に見せる対象の読み方。本人の画面で読めるものだけを読む */
@@ -139,6 +148,8 @@ const REVIEWS: { [O in Operation]: (api: Client, input: InputOf<O>) => Promise<R
     return {
       target: [...rows('currentPickedNote', pickedNotes), ...rows('pickedNote', picked)],
       basis: [pickedNotes, picked].map((notes) => notes.map(({ id, title }) => [id, title])),
+      // 依頼したときの並びを元にすると、あとから足したノートと合わさって、見せた並びと違うものになる
+      confirmed: { baseNoteIds: pickedNotes.map(({ id }) => id), noteIds },
     };
   },
   'me.tokens.create': nothing,
@@ -149,25 +160,25 @@ const REVIEWS: { [O in Operation]: (api: Client, input: InputOf<O>) => Promise<R
       tokenId,
       since: since ?? undefined,
     });
-    const reverted = notes.filter(
-      ({ id, revision, action }) =>
-        (action === 'restore' || action === 'trash') &&
-        (selected === undefined ||
-          selected.some((note) => note.id === id && note.revision === revision)),
+    const written = notes.filter(
+      ({ id, revision }) =>
+        selected === undefined ||
+        selected.some((note) => note.id === id && note.revision === revision),
     );
     return {
       target: [
         row('token', tokenName, tokenId),
-        ...(reverted.length === 0 ? [row('restoredNote', null)] : []),
-        ...reverted.map((note) =>
-          noteRow(note.action === 'trash' ? 'trashedNote' : 'restoredNote', note),
+        ...(written.length === 0 ? [row('restoredNote', null)] : []),
+        // 同じ見出しの下にまとまるよう、することの順に並べる
+        ...Object.entries(REVERTS).flatMap(([action, field]) =>
+          written.filter((note) => note.action === action).map((note) => noteRow(field, note)),
         ),
       ],
       basis: [
         tokenName,
-        reverted.map(({ id, title, revision, action }) => [id, title, revision, action]),
+        written.map(({ id, title, revision, action }) => [id, title, revision, action]),
       ],
-      confirmed: { ...input, selected: reverted.map(({ id, revision }) => ({ id, revision })) },
+      confirmed: { ...input, selected: written.map(({ id, revision }) => ({ id, revision })) },
     };
   },
   'me.tokens.revoke': async (api, { tokenId }) => {
@@ -286,6 +297,11 @@ export function operationRequestsRouter(
   /** 入力を確かめる。実行するときも手続きが同じ形で確かめるので、読み替えた値ではなく送られたままを預かる */
   function checkInput(operation: Operation, input: unknown) {
     const { inputSchema } = procedureOf(operation);
+    if (Buffer.byteLength(JSON.stringify(input)) > OPERATION_REQUEST_INPUT_MAX_KIB * 1024) {
+      throw new ORPCError('BAD_REQUEST', {
+        message: `input が大きすぎます（${OPERATION_REQUEST_INPUT_MAX_KIB} KiB まで）`,
+      });
+    }
     const unknown = unknownFields(inputJsonSchema(inputSchema), input);
     if (unknown.length > 0) {
       throw new ORPCError('BAD_REQUEST', {
