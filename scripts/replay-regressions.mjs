@@ -40,7 +40,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 243,
-    undoFirst: [467],
+    undoFirst: [495, 467],
     fix: 'fe22226672b8333813279549e5fcf115c508884e',
     files: ['app/notes/[id]/edit/left-draft.tsx'],
     test: 'app/notes/[id]/edit/left-draft.test.tsx',
@@ -80,7 +80,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 366,
-    undoFirst: [422, 385],
+    undoFirst: [495, 422, 385],
     fix: 'e24648542046446549506627c1f94f691d4b0396',
     files: ['app/me/download-notes.tsx'],
     test: 'app/me/download-notes.test.tsx',
@@ -102,6 +102,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 368,
+    undoFirst: [495],
     fix: '9ec12cd788acaf7870e4d6532cd1e5ac00c8d971',
     files: ['app/books/book-form.tsx'],
     test: 'app/books/book-form.test.tsx',
@@ -111,7 +112,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 369,
-    undoFirst: [454, 394],
+    undoFirst: [495, 454, 394],
     fix: '22a6b762abb4317f95181c6ae219529bb42cbe41',
     files: ['app/notes/[id]/successor-picker.tsx'],
     test: 'app/notes/[id]/outdated-notice.test.tsx',
@@ -164,6 +165,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 384,
+    undoFirst: [495],
     fix: '1bfa29acfa3d12d85af2c7dbf966bc90f7f5bf46',
     files: ['app/notes/publish-dialog.tsx'],
     test: 'app/notes/publish-dialog.test.tsx',
@@ -225,7 +227,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 385,
-    undoFirst: [422],
+    undoFirst: [495, 422],
     fix: '3b31276ae8fb955e8d2d2d807c050afd5491df34',
     files: ['app/me/download-notes.tsx'],
     test: 'app/me/download-notes.test.tsx',
@@ -256,7 +258,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 394,
-    undoFirst: [454],
+    undoFirst: [495, 454],
     fix: 'e83792dbcdb6ea085b1367951256d63f63c8d8e2',
     files: ['app/notes/[id]/successor-picker.tsx'],
     test: 'app/notes/[id]/outdated-notice.test.tsx',
@@ -275,7 +277,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 403,
-    undoFirst: [394],
+    undoFirst: [495, 394],
     fix: '097c12263e432fc5e1d59c31775c2b7a65160143',
     files: ['app/books/book-form.tsx'],
     test: 'app/books/book-form.test.tsx',
@@ -447,7 +449,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 414,
-    undoFirst: [467, 440],
+    undoFirst: [495, 467, 440],
     fix: 'dcb54a06f9a6510af92bd21fec3e6c9835f86e7b',
     files: ['app/slides.tsx'],
     test: 'app/body-html.test.tsx',
@@ -505,6 +507,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 422,
+    undoFirst: [495],
     fix: 'a50cdef1f3c92a68337b79a11dad546c64b5ed8f',
     files: ['app/me/download-notes.tsx'],
     test: 'app/me/download-notes.test.tsx',
@@ -524,7 +527,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 440,
-    undoFirst: [467],
+    undoFirst: [495, 467],
     fix: '1420c26b5df2061791b2820307df87ef36d324b8',
     files: ['app/slides.tsx'],
     test: 'app/body-html.test.tsx',
@@ -664,6 +667,7 @@ for (const { pr, fix } of cases) {
   if (fixes.has(pr)) assert.equal(fixes.get(pr), fix, `#${pr} の修正コミットが一致しません`);
   fixes.set(pr, fix);
 }
+fixes.set(495, '512e742593a647711f104faa5c6085960b5925ee');
 fixes.set(381, '470d60499b988278d26a97fb4088d3f02eeba8b8');
 fixes.set(438, 'd2c9d153b66f66bae8ef677c39cec23075d974e4');
 fixes.set(442, 'c7117f359b187da0fee35ae1fa28b63cece15353');
