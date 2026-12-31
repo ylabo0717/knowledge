@@ -199,6 +199,7 @@ async function send(
             (audience?.visibility ?? target.visibility) === 'restricted'
               ? handlesOf(target.coEditors)
               : undefined,
+          relationIds: target.relationIds,
           audience: audience && {
             visibility: audience.visibility,
             readers: handlesOf(audience.readers),

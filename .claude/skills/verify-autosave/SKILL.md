@@ -229,7 +229,7 @@ pnpm --filter @knowledge/web exec vitest run app/notes/note-editor.test.tsx app/
 
 - 手数と内容は有限。`depth` より長い順番と、`CONTENTS` にない内容は調べていない。場面をまたぐ組み合わせ（交代で書きながら公開するなど）も調べていない。
 - 画面 1 つから見る。ほかの画面とほかの人は、サーバーに書くだけの相手として動く。
-- 共同編集者の変更（`coEditorsChanged`・`peopleAfterSend`）、公開範囲のダイアログで変えた公開範囲（`audienceChanged`。`autosave-editors.oracle.test.ts` で、保存・公開・読み直しとの順番を調べる）、公開と同時に変える公開範囲と読める人（`Confirmation.audience`）、「情報が古い」の知らせをやめる公開（`clearOutdated`）、ノートがなくなったときの `discard`。`autosave.test.ts` で確かめる。
+- 共同編集者の変更（`coEditorsChanged`・`peopleAfterSend`）、公開範囲のダイアログで変えた公開範囲（`audienceChanged`。`autosave-editors.oracle.test.ts` で、保存・公開・読み直しとの順番を調べる）、公開と同時に変える公開範囲と読める人（`Confirmation.audience`）、「情報が古い」の知らせをやめる公開（`clearOutdated`）、下書きに付いた、ほかのノートとの関係の変化（`relationIds`・`relationsChanged`。確認が古くなることは `autosave-access.oracle.test.ts`、応答を失った公開は `autosave-publication.ts` で調べる）、ノートがなくなったときの `discard`。`autosave.test.ts` で確かめる。
 - サーバーが、受け付けた内容と違う下書きを成功として返す場合。API はそう答えないので、画面の備えは `autosave.test.ts` で確かめる。
 - 公開できないままになること（公開先を確かめ直しても確定できない、公開のわけや結果が画面に出ないなど）と、画面を離れるときに残りの入力をすぐ送ること。確かめるのは、確かめていない内容を公開しないことと、公開したと嘘を言わないことだけ。どちらも `autosave.test.ts` で確かめる。
 - 部品の側（保存までの待ち時間、日本語の変換中、画面を離れたあとの見張り `editor-session.ts`、ログアウトの待ち合わせ `logoutStep`、添付）。

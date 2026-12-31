@@ -39,7 +39,10 @@ export interface PublishPlan {
 }
 
 /** 公開先（確かめる公開範囲と、公開中の版）から、操作名と確認の中身を引く。文言は Publish に、状態ごとに置く */
-export function publishPlan(target: PublishTarget, t: Words<'Publish'>): PublishPlan {
+export function publishPlan(
+  target: Omit<PublishTarget, 'relationIds' | 'relationsChanged'>,
+  t: Words<'Publish'>,
+): PublishPlan {
   const first = target.publishedRevision === null;
   const review = first ? 'settings' : 'changes';
   const privately = first ? 'firstPrivate' : 'privateRevision';
@@ -188,15 +191,16 @@ export function publishChanges(published: Draft, draft: Draft): PublishChanges {
 
 /**
  * 確認の中身が確定できる形か。初めての公開（settings）は比べる版がないので確定できる。改訂（changes）は、読者がいま見ている
- * 公開中の版（published）を読めていて、下書きと差があるときだけ確定できる（差がなければ新しい版はできない）
+ * 公開中の版（published）を読めていて、下書きの内容か、ほかのノートとの関係に差があるときだけ確定できる（差がなければ新しい版はできない）
  */
 export function reviewReady(
   review: PublishPlan['review'],
   published: Draft | null,
   draft: Draft,
+  relationsChanged: boolean,
 ): boolean {
   if (review === 'settings') return true;
-  return published !== null && !publishChanges(published, draft).none;
+  return published !== null && (relationsChanged || !publishChanges(published, draft).none);
 }
 
 /**

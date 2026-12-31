@@ -57,7 +57,7 @@ To share a note with everyone who's logged in, choose **Public** in the publish 
 
 ## Troubleshooting
 
-- You can’t publish or confirm while the note or its links are being checked. If the check fails, select **Check again**.
+- You can’t publish or confirm while the note, its links, or its relations to other notes are being checked. If a check fails, select **Check again** or **Check relations again**.
 - If **Couldn't save** appears, check your connection and select **Retry**. Your text is still on the screen.
 - If your draft is hidden because a different user signed in, keep the editor tab open. Sign in as the original user in another tab, then return to the editor and select **Retry** if it appears. Wait for **Saved** before closing the tab.
 - If you can't select **Publish settings**, enter a title or some text first.

@@ -59,6 +59,77 @@ export const publications: Scenario[] = [
     ],
     expected: { state: { lastPublish: null, publishTrouble: { kind: 'notPublished' } } },
   },
+  // 関係だけを変えた公開は、公開中の版の中身が前と同じなので、版が進んだかで届いたかを決める
+  ...[1, 2].map((revision): Scenario => {
+    const target = {
+      ...start.target,
+      publishedRevision: 1,
+      relationIds: ['r1'],
+      relationsChanged: true,
+    };
+    const arrived = revision === 2;
+    return {
+      name: `関係だけを変えた公開の応答を失ったら、公開中の版が${arrived ? '進んでいれば公開したと告げる' : '前のままなら成功と告げない'}`,
+      initial: { ...start, target },
+      events: [
+        { ...publish, confirmed: { ...confirmed, target } },
+        lost,
+        { ...checked, published: { ...published, revision } },
+      ],
+      expected: {
+        state: arrived
+          ? {
+              lastPublish: { kind: 'published', revision: 2 },
+              publishTrouble: null,
+              target: { relationIds: ['r1'], relationsChanged: false },
+              note: { hasUnpublishedChanges: false, relationsChanged: false },
+            }
+          : {
+              lastPublish: null,
+              publishTrouble: { kind: 'notPublished' },
+              target: { relationsChanged: true },
+              note: { hasUnpublishedChanges: true },
+            },
+      },
+    };
+  }),
+  {
+    name: '確認のあとに関係が付いていたと分かったら、確かめ直すまで送らない',
+    initial: start,
+    events: [
+      publish,
+      {
+        type: 'targetChanged',
+        current: { ...note(2, '元'), relationIds: ['r1'], relationsChanged: true },
+      },
+      publish,
+    ],
+    expected: {
+      state: {
+        targetChanged: { relationIds: ['r1'], relationsChanged: true },
+        target: { relationIds: [], relationsChanged: false },
+      },
+      save: null,
+    },
+  },
+  {
+    name: '本文を保存した応答で、関係が付いていたと分かったら、公開先に反映する',
+    initial: start,
+    events: [
+      { type: 'edited', draft: draft('追記') },
+      { type: 'save' },
+      {
+        type: 'saved',
+        current: { ...note(2, '追記'), relationIds: ['r1'], relationsChanged: true },
+      },
+    ],
+    expected: {
+      state: {
+        note: { relationIds: ['r1'], relationsChanged: true },
+        target: { relationIds: ['r1'], relationsChanged: true },
+      },
+    },
+  },
   {
     name: '公開だけが拒否されたらその理由を示して自動では送り直さない',
     initial: start,
@@ -112,6 +183,46 @@ export const publications: Scenario[] = [
       save: null,
     },
   },
+  ...[[], ['r1']].map(
+    (relationIds): Scenario => ({
+      name: `秘密情報の警告のあと、保存の応答で関係が${relationIds.length > 0 ? '変わっていたら警告を下ろす' : '同じなら警告を残す'}`,
+      initial: start,
+      events: [
+        publish,
+        { type: 'secretsFound', secrets: { findings: [], complete: false } },
+        { type: 'edited', draft: { ...draft('元'), emoji: '📝' } },
+        { type: 'save' },
+        { type: 'saved', current: { ...note(2, '元'), emoji: '📝', relationIds } },
+      ],
+      expected: {
+        state: { secretsFound: relationIds.length > 0 ? null : { findings: [], complete: false } },
+        save: null,
+      },
+    }),
+  ),
+  ...[[], ['r1']].flatMap((relationIds) => {
+    const secrets = { findings: [], complete: false };
+    const arrives = (publishedRevision: number | null): AutosaveEvent => ({
+      type: 'audienceChanged',
+      current: { ...note(2, '元'), relationIds, publishedRevision },
+      trashScope: 'a'.repeat(64),
+    });
+    const accepted: [string, AutosaveEvent[]][] = [
+      ['公開範囲を変えた応答', [arrives(null)]],
+      ['公開中の版も替わっていて確かめ直した公開先', [arrives(2), { type: 'acceptTarget' }]],
+    ];
+    return accepted.map(
+      ([way, events]): Scenario => ({
+        name: `秘密情報の警告のあと、${way}で関係が${relationIds.length > 0 ? '変わっていたら警告を下ろす' : '同じなら警告を残す'}`,
+        initial: { ...start, secretsFound: secrets },
+        events,
+        expected: {
+          state: { target: { relationIds }, secretsFound: relationIds.length > 0 ? null : secrets },
+          save: null,
+        },
+      }),
+    );
+  }),
   ...[{ ...draft('元'), title: '新題' }, { ...draft('元'), tags: ['新'] }, draft('追記')].map(
     (edited, index): Scenario => ({
       name: `秘密情報の警告のあと、${['題', 'タグ', '本文'][index]}を変えたら、調べ直すまで警告を下ろす`,

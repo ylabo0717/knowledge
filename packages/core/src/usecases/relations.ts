@@ -1,0 +1,191 @@
+import type { NoteDraft, PublishedNote, Viewer } from '../domain/note.js';
+import { NOTE_RELATIONS_MAX, type NoteRelation, relationKey } from '../domain/relation.js';
+import { type FindPlace, relationPlacesIn } from '../domain/relation-place.js';
+import { getDraft, headingsOf, type NoteDeps, type UpdateNoteResult, writeDraft } from './notes.js';
+import { publishedPlaces } from './published-places.js';
+
+type RelationDeps = Pick<NoteDeps, 'notes' | 'markdown'>;
+
+/** 下書きの関係。根拠の節と文が、起点（いまの下書き）と相手（公開中の版）にいまもあるか。どちらかになければ、公開しても見せない */
+export interface DraftRelation {
+  relation: NoteRelation;
+  sourceFound: boolean;
+  /**
+   * 相手のノート。非公開になった、消えたなどで読めなければ null。相手が分かるもの（題・ID・根拠の文）は伝えないが、
+   * 数の上限に入り、書き手が外せるように、関係があることは伝える
+   */
+  target: (PublishedNote & { found: boolean }) | null;
+}
+
+/** 関係を付けられない理由 */
+export type RelationProblemReason =
+  /** 自分自身への関係 */
+  | 'self'
+  /** 相手のノートがないか、付ける人に読めないか、まだ公開されていない */
+  | 'target_not_found'
+  /** 相手が公開し直されて、付ける人が読んだ版ではなくなった */
+  | 'target_changed'
+  /** 起点の下書きに、その節か文がない */
+  | 'source_evidence_not_found'
+  /** 相手の公開中の版に、その節か文がない */
+  | 'target_evidence_not_found'
+  /** 例外には、当てはまる条件が要る */
+  | 'condition_required'
+  /** 同じ種類・条件・節・相手の関係がもうある */
+  | 'duplicate';
+
+/** 付けようとした関係のうち、付けられないもの。index は渡した並びの添字 */
+export interface RelationProblem {
+  index: number;
+  reason: RelationProblemReason;
+}
+
+export interface RelationChanges {
+  add: readonly Omit<NoteRelation, 'id'>[];
+  /** 外す関係の ID。もうないものは無視する */
+  remove: readonly string[];
+}
+
+type RelationRefusal =
+  { kind: 'refused'; problems: RelationProblem[] } | { kind: 'too_many' } | { kind: 'too_complex' };
+
+export type ChangeRelationsResult =
+  | Exclude<UpdateNoteResult, { kind: 'updated' }>
+  | { kind: 'updated'; draft: NoteDraft; relations: DraftRelation[] }
+  | RelationRefusal;
+
+/** 下書きの関係（GET /notes/{id}/draft/relations）。読めるのは下書きを読める人だけ。変換しきれず見出しが分からなければ too_complex */
+export async function getDraftRelations(
+  deps: RelationDeps,
+  viewer: Viewer,
+  id: string,
+): Promise<
+  | { kind: 'found'; draft: NoteDraft; relations: DraftRelation[] }
+  | { kind: 'not_found' }
+  | { kind: 'too_complex' }
+> {
+  const draft = await getDraft(deps, viewer, id);
+  if (draft === null) return { kind: 'not_found' };
+  if (draft.relations.length === 0) return { kind: 'found', draft, relations: [] };
+  const places = await draftPlaces(deps, viewer, draft);
+  if (places === null) return { kind: 'too_complex' };
+  return { kind: 'found', draft, relations: await described(deps, viewer, draft, places) };
+}
+
+/**
+ * 下書きに関係を付け、外す（PATCH /notes/{id}/draft/relations）。直すときは、外して付け直す変更を 1 度に送る。書き手が付けるときも、
+ * AI の提案を採用するときも、これを使う。1 つでも付けられなければ、何も書かない。版とセッションの扱い、断り方は updateNote と同じ。
+ * 相手のノートは変えず、相手を読める人も増やさない
+ */
+export async function changeRelations(
+  deps: RelationDeps & Pick<NoteDeps, 'clock' | 'ids'>,
+  viewer: Viewer,
+  id: string,
+  expectedVersion: number,
+  changes: RelationChanges,
+): Promise<ChangeRelationsResult> {
+  // 見出しの取り出しと相手の確かめは、行をロックする前に済ませる。ロックした行のバージョン番号が同じなら、本文も付いている関係も同じ
+  const seen = await getDraft(deps, viewer, id);
+  const draft = seen?.version === expectedVersion ? seen : null;
+  const next = draft && (await applied(deps, viewer, draft, changes));
+  const result = await writeDraft<RelationRefusal>(deps, viewer, id, expectedVersion, () => {
+    // 読んだあとに書けるようになったか、版が進んだ
+    if (next === null) return 'conflict';
+    return next.kind === 'ready' ? { relations: next.relations } : next;
+  });
+  if (result.kind !== 'updated') return result;
+  if (next?.kind !== 'ready') throw new Error('確かめていない関係を書きました');
+  return { ...result, relations: await described(deps, viewer, result.draft, next.sourcePlace) };
+}
+
+/** いまの下書きの本文から根拠を探す関数。変換しきれず見出しが分からなければ null */
+async function draftPlaces(
+  deps: Pick<NoteDeps, 'markdown'>,
+  viewer: Viewer,
+  { body }: NoteDraft,
+): Promise<FindPlace | null> {
+  const headings = await headingsOf(deps, viewer, body);
+  return headings && relationPlacesIn({ body, headings });
+}
+
+/**
+ * 下書きに付いている関係に changes を当てたもの。足すものだけを確かめるので、根拠のなくなった関係が残っていても、ほかの関係は変えられる。
+ * 1 つでも付けられなければ、付けられないものをすべて挙げる
+ */
+async function applied(
+  deps: RelationDeps & Pick<NoteDeps, 'ids'>,
+  viewer: Viewer,
+  draft: NoteDraft,
+  { add, remove }: RelationChanges,
+): Promise<{ kind: 'ready'; relations: NoteRelation[]; sourcePlace: FindPlace } | RelationRefusal> {
+  const kept = draft.relations.filter(({ id }) => !remove.includes(id));
+  if (kept.length + add.length > NOTE_RELATIONS_MAX) return { kind: 'too_many' };
+  const sourcePlace = await draftPlaces(deps, viewer, draft);
+  if (sourcePlace === null) return { kind: 'too_complex' };
+  const placesOf = publishedPlaces(deps.notes, viewer);
+  const keys = new Set(kept.map(relationKey));
+  const problems: RelationProblem[] = [];
+  const added: NoteRelation[] = [];
+  for (const [index, relation] of add.entries()) {
+    const places = await checked(draft.id, sourcePlace, placesOf, relation);
+    const key = relationKey(relation);
+    if (typeof places === 'string') problems.push({ index, reason: places });
+    else if (keys.has(key)) problems.push({ index, reason: 'duplicate' });
+    else {
+      keys.add(key);
+      const { kind, condition } = relation;
+      added.push({ id: deps.ids.newId(), kind, condition, ...places });
+    }
+  }
+  if (problems.length > 0) return { kind: 'refused', problems };
+  return { kind: 'ready', relations: [...kept, ...added], sourcePlace };
+}
+
+/** 関係を付けられない理由か、そろえた根拠 */
+async function checked(
+  draftId: string,
+  sourcePlace: FindPlace,
+  placesOf: ReturnType<typeof publishedPlaces>,
+  { kind, condition, source, target }: Omit<NoteRelation, 'id'>,
+): Promise<RelationProblemReason | Pick<NoteRelation, 'source' | 'target'>> {
+  if (target.noteId === draftId) return 'self';
+  if (kind === 'exception_to' && condition === null) return 'condition_required';
+  const from = sourcePlace(source);
+  if (from === null) return 'source_evidence_not_found';
+  const places = await placesOf(target.noteId);
+  if (places === null) return 'target_not_found';
+  if (places.revision !== target.revision) return 'target_changed';
+  const to = places.find(target);
+  if (to === null) return 'target_evidence_not_found';
+  return {
+    source: { heading: source.heading, evidence: from.text },
+    target: { ...target, evidence: to.text },
+  };
+}
+
+/** 下書きの関係に、相手のノートと、根拠がいまもあるかを添える。viewer に読めない相手は target を null にする */
+async function described(
+  { notes }: Pick<NoteDeps, 'notes'>,
+  viewer: Viewer,
+  { relations }: NoteDraft,
+  sourcePlace: FindPlace,
+): Promise<DraftRelation[]> {
+  const ids = [...new Set(relations.map(({ target }) => target.noteId))];
+  const summaries = new Map(
+    (await notes.findSummaries(ids, viewer.userId)).map((note) => [note.id, note]),
+  );
+  const placesOf = publishedPlaces(notes, viewer);
+  const found: DraftRelation[] = [];
+  for (const relation of relations) {
+    const note = summaries.get(relation.target.noteId);
+    const places = note && (await placesOf(note.id));
+    found.push({
+      relation,
+      sourceFound: sourcePlace(relation.source) !== null,
+      target: places
+        ? { note, revision: places.revision, found: places.find(relation.target) !== null }
+        : null,
+    });
+  }
+  return found;
+}

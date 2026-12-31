@@ -7,8 +7,10 @@ import { WithMessages } from '../../i18n/testing';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
 vi.mock('../usage-recorders', () => ({ PublishCheckUsage: () => null }));
-const get = vi.hoisted(() => vi.fn());
-vi.mock('../../lib/api', () => ({ browserApi: { notes: { get }, users: { list: vi.fn() } } }));
+const { get, getDraftRelations } = vi.hoisted(() => ({ get: vi.fn(), getDraftRelations: vi.fn() }));
+vi.mock('../../lib/api', () => ({
+  browserApi: { notes: { get, getDraftRelations }, users: { list: vi.fn() } },
+}));
 
 import {
   type AutosaveEvent,
@@ -56,6 +58,8 @@ const unpublished = (over: Partial<Draft> = {}, createdByType: 'human' | 'agent'
     readers: [],
     coEditors: [],
     hasUnpublishedChanges: true,
+    relationIds: [],
+    relationsChanged: false,
     acceptsComments: true,
     secrets: { findings: [], complete: true },
     updatedAt: '2026-12-23T10:00:00+09:00',
@@ -467,6 +471,8 @@ it.each([null, 1])(
       publishedRevision,
       readers: [hanako],
       coEditors: [taro],
+      relationIds: [],
+      relationsChanged: false,
     };
     get.mockResolvedValue({ ...state.draft, visibility: 'restricted', revision: 1 });
     await show({
@@ -819,4 +825,92 @@ it('公開を断られたら新しい案内を読み直し、確認し直すま�
   await act(async () => keepSwitch()?.click());
   await press('全員に公開');
   expect(sent.at(-1)).toMatchObject({ type: 'publish', expectedSuccessorId: 'after' });
+});
+
+/** 下書きに付いた関係。note を渡さなければ、読めなくなった相手 */
+const related = (over: object = {}) => ({
+  id: 'r1',
+  kind: 'exception_to',
+  condition: '共有ブランチに push 済みのとき',
+  note: { id: 'n-2', title: '直前のコミットを取り消す' },
+  source: { heading: null, evidence: '根拠', found: true },
+  target: { heading: null, evidence: '根拠', found: true, revision: 1 },
+  ...over,
+});
+/** 公開中の版 1 と、関係だけが違うノート */
+const relationOnly = (relationIds: string[]) => {
+  const state = unpublished();
+  const changed = { publishedRevision: 1, relationIds, relationsChanged: true };
+  get.mockResolvedValue({ ...state.draft, visibility: 'private', revision: 1 });
+  return {
+    ...state,
+    note: { ...state.note, ...changed } as AutosaveState['note'],
+    target: { ...state.target, ...changed },
+  };
+};
+const confirmable = () =>
+  dialog()?.querySelector('button[data-agent-confirm]')?.getAttribute('aria-disabled') !== 'true';
+
+it('関係だけを変えたノートは、確認に関係を出し、読めてから、見せた関係と一緒に確定する', async () => {
+  getDraftRelations.mockRejectedValueOnce(new Error('通信が切れた'));
+  const fired: AutosaveEvent[] = [];
+  const state = relationOnly(['r1', 'r2']);
+  await show(state, (event) => fired.push(event));
+  await press('変更を確認');
+  expect(dialog()?.textContent).toContain('ほかのノートとの関係を確認できませんでした。');
+  expect(confirmable()).toBe(false);
+
+  const hidden = related({
+    id: 'r2',
+    kind: 'supplements',
+    condition: null,
+    note: null,
+    target: null,
+  });
+  getDraftRelations.mockResolvedValue({ relations: [related(), hidden] });
+  await press('関係を再確認');
+  const rows = dialog()?.querySelectorAll('[aria-label="ほかのノートとの関係"] li') ?? [];
+  expect([...rows].map((row) => row.textContent)).toEqual([
+    '「直前のコミットを取り消す」の例外：共有ブランチに push 済みのとき',
+    '閲覧できなくなったノートの補足根拠の文を確認できないため、公開しても読者には表示されません',
+  ]);
+  // 中身のない「バージョン 1 との違い」の見出しも、「変更はありません」も出さない
+  expect(dialog()?.textContent).not.toContain('との違い');
+  expect(dialog()?.textContent).not.toContain('確定する変更はありません');
+  await press('非公開のまま確定');
+  expect(fired.at(-1)).toMatchObject({
+    type: 'publish',
+    confirmed: { target: { relationIds: ['r1', 'r2'] } },
+  });
+});
+
+it('関係をすべて外したら「なし」と出して確定できる。関係が変わっていなければ読まず、欄も出さない', async () => {
+  getDraftRelations.mockReset().mockResolvedValue({ relations: [] });
+  await show(relationOnly([]));
+  await press('変更を確認');
+  expect(dialog()?.querySelector('[aria-label="ほかのノートとの関係"]')?.textContent).toContain(
+    'なし',
+  );
+  expect(confirmable()).toBe(true);
+  await press('キャンセル');
+
+  getDraftRelations.mockClear();
+  await show(unpublished());
+  await press('公開設定へ');
+  expect(dialog()?.textContent).not.toContain('ほかのノートとの関係');
+  expect(getDraftRelations).not.toHaveBeenCalled();
+});
+
+it('確定したときに関係が変わっていたら、それを知らせて確かめ直させる', async () => {
+  getDraftRelations.mockResolvedValue({ relations: [related()] });
+  const state = unpublished();
+  await show({
+    ...state,
+    targetChanged: { ...state.target, relationIds: ['r1'], relationsChanged: true },
+  });
+  await press('公開設定へ');
+  expect(dialog()?.querySelector('[role=alert]')?.textContent).toContain(
+    'ほかのノートとの関係が変更されました',
+  );
+  expect(confirmable()).toBe(false);
 });

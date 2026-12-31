@@ -88,6 +88,7 @@ function setup(states: readonly State[]) {
         deletedAt: null,
         acceptsComments: true,
       }),
+      listRelations: async () => [],
       listOutgoingLinks: async () =>
         targets
           .filter((t) => t.state === 'リンク済み')

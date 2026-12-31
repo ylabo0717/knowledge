@@ -36,7 +36,7 @@ import { SecondPressGuard } from '../../components/ui/second-press-guard';
 import { LabeledSwitch } from '../../components/ui/switch';
 import { Tooltip } from '../../components/ui/tooltip';
 import type { Words } from '../../i18n/words';
-import { browserApi } from '../../lib/api';
+import { browserApi, type DraftRelation } from '../../lib/api';
 import {
   type Audience,
   applyAudience,
@@ -59,6 +59,7 @@ import {
   type PublishTarget,
   type PublishTrouble,
   publishWaitReason,
+  sameRelationIds,
   sameTarget,
   secretsToConfirm,
   targetLabel,
@@ -90,6 +91,7 @@ import { FailureMessage } from '../failure-message';
 import { actions, aiBadge, alert, hint, linkButton, plainChip, tagList, textLink } from '../styles';
 import { PublishCheckUsage } from '../usage-recorders';
 import { type CommentsSetting, CommentsSwitch, useCommentsSetting } from './comments-setting';
+import { DraftRelations } from './draft-relations';
 import { LostPeople } from './lost-people';
 import { PeoplePicker } from './people-picker';
 import { RestrictedAudience } from './restricted-audience';
@@ -448,6 +450,7 @@ function Confirming({
     plan.review,
     base.kind === 'loaded' ? base.publication.content : null,
     session.draft,
+    target.relationsChanged,
   );
   // 公開中の版と同じなら公開できないので、知らせを残すかも聞かない
   const marked = ready && base.kind === 'loaded' && base.publication.outdated;
@@ -463,6 +466,7 @@ function Confirming({
     state.note.id,
     shown,
   );
+  const relations = useDraftRelations(note, target);
   // 受け付けるかの切り替えが届く前に公開すると、受け付けないつもりのノートに書かれうるので、送り終えるまで待つ
   const confirmable =
     canPublish(state, attachments) &&
@@ -470,6 +474,7 @@ function Confirming({
     outdated === null &&
     ready &&
     check.kind === 'ready' &&
+    (relations === undefined || relations.kind === 'ready') &&
     !busy &&
     !comments.sending;
 
@@ -582,6 +587,23 @@ function Confirming({
           />
         ) : (
           <Changes base={base} draft={session.draft} target={target} />
+        )}
+        {relations && (
+          <section aria-label={t('relations.label')} className="grid gap-2">
+            <p className={`m-0 ${sectionName}`}>{t('relations.label')}</p>
+            {relations.kind === 'pending' && (
+              <p role="status" className={`m-0 ${hint}`}>
+                {t('relations.loading')}
+              </p>
+            )}
+            {relations.kind === 'failed' && (
+              <div role="alert" className={alert}>
+                <p className="mt-0 mb-2">{t('relations.failed')}</p>
+                <Button onClick={relations.retry}>{t('relations.retry')}</Button>
+              </div>
+            )}
+            {relations.kind === 'ready' && <DraftRelations relations={relations.value} />}
+          </section>
         )}
         {note === null && <p className={`m-0 ${hint}`}>{t('saving')}</p>}
       </section>
@@ -723,6 +745,27 @@ function useCheck<T>(
   return answer?.request === request ? answer.check : { kind: 'pending' };
 }
 
+/**
+ * 公開すると変わる関係。だれかが（自分の AI エージェントが）下書きに付けた関係を、見ないまま公開しないよう、読めるまで確定させない。
+ * 変わらなければ undefined。確かめた公開先（target）の関係が変われば読み直す。根拠の文が下書きにあるかも出すので、下書きを保存したときも読み直す
+ */
+function useDraftRelations(
+  note: { id: string; version: number } | null,
+  { relationIds, relationsChanged }: PublishTarget,
+): Check<DraftRelation[]> | undefined {
+  const id = note?.id;
+  const ids = relationIds.join();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 付いている関係（ids）か、保存した下書き（version）が変わったら読み直す
+  const read = useMemo(
+    () =>
+      id === undefined || !relationsChanged
+        ? null
+        : async () => ({ value: (await browserApi.notes.getDraftRelations({ id })).relations }),
+    [id, relationsChanged, ids, note?.version],
+  );
+  return useCheck(read);
+}
+
 function UnresolvedLinks({ html }: { html: string }) {
   const t = useTranslations('Publish');
   const { titles, sections } = useMemo(() => {
@@ -825,6 +868,7 @@ function Troubles({
                 })}
               </li>
             )}
+            {!sameRelationIds(reviewed, targetChanged) && <li>{t('target.relations')}</li>}
           </ul>
           <Button
             tone="primary"
@@ -1124,10 +1168,13 @@ function Changes({ base, draft, target }: { base: Base; draft: Draft; target: Pu
   const changes = publishChanges(base.publication.content, draft);
   const revision = target.publishedRevision ?? 0;
   const { added, removed } = changes.attachments;
+  const same = changes.none && added.length === 0 && removed.length === 0;
+  // 関係だけを変えたときは、このあとの関係の欄だけで伝わる
+  if (same && target.relationsChanged) return null;
   return (
     <>
       <p className={`m-0 ${sectionName}`}>{t('compared', { revision, ...closed })}</p>
-      {changes.none && added.length === 0 && removed.length === 0 ? (
+      {same ? (
         <p className="m-0">{t('same', closed)}</p>
       ) : (
         <dl className="m-0 grid gap-2">

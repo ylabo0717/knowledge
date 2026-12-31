@@ -251,6 +251,21 @@ export const loginCodes = pgTable('login_codes', {
   ssoIssuer: text('sso_issuer'),
   ssoSubject: text('sso_subject'),
 });
+/** ノートの種類のある関係の並び（中核の NoteRelation と同じ形）。相手は外部キーにせず、読むときに読めるかを必ず確かめる */
+const noteRelationList = (name: string) =>
+  jsonb(name)
+    .$type<
+      {
+        id: string;
+        kind: 'exception_to' | 'supplements' | 'depends_on' | 'resolves';
+        condition: string | null;
+        source: { heading: string | null; evidence: string };
+        target: { noteId: string; revision: number; heading: string | null; evidence: string };
+      }[]
+    >()
+    .notNull()
+    .default([]);
+
 /** サーバーで発行した、1 回限りのログインのリンク。アドレスごとに最新の 1 つだけを持つ */
 export const loginLinks = pgTable('login_links', {
   email: text('email').primaryKey(),
@@ -297,6 +312,8 @@ export const notes = pgTable(
     /** 下書きの「AI 生成の印」（書いた人の申告。本文の半分以上を AI が書いたときの目安）。公開すると公開する版に写る */
     aiGenerated: boolean('ai_generated').notNull().default(false),
     body: text('body').notNull().default(''),
+    /** 下書きの、ほかのノートとの種類のある関係（付けた順）。公開すると公開する版に写り、note_relations に相手が入る */
+    relations: noteRelationList('relations'),
     visibility: visibilityEnum('visibility').notNull().default('public'),
     status: noteStatusEnum('status').notNull().default('normal'),
     /**
@@ -376,6 +393,8 @@ export const noteRevisions = pgTable(
     /** 版を作った時点の下書きの「AI 生成の印」。版を書いたのが人か AI かは author_type */
     aiGenerated: boolean('ai_generated').notNull().default(false),
     body: text('body').notNull(),
+    /** 版を作った時点の下書きの関係 */
+    relations: noteRelationList('relations'),
     /** 公開するときに本文を変換・無害化した HTML。閲覧時はこれを返すだけ。公開したことのない版は null */
     renderedHtml: text('rendered_html'),
     /** 公開するときに本文から取り出した見出し（出現順）。見出しの節を原文から切り出すのに使う。公開したことのない版は null */
@@ -464,6 +483,26 @@ export const noteLinks = pgTable(
   (t) => [
     primaryKey({ columns: [t.sourceNoteId, t.targetNoteId] }),
     index('note_links_target').on(t.targetNoteId),
+  ],
+);
+
+/**
+ * ノートの公開中の版に、種類のある関係が付いている相手。相手の側から探すための索引で、関係の中身は公開中の版（note_revisions.relations）が正本。
+ * note_links と同じく、公開するときに同じトランザクションで作り直し、どちらかのノートを完全に消すときに消す
+ */
+export const noteRelations = pgTable(
+  'note_relations',
+  {
+    sourceNoteId: uuid('source_note_id')
+      .notNull()
+      .references(() => notes.id),
+    targetNoteId: uuid('target_note_id')
+      .notNull()
+      .references(() => notes.id),
+  },
+  (t) => [
+    primaryKey({ columns: [t.sourceNoteId, t.targetNoteId] }),
+    index('note_relations_target').on(t.targetNoteId),
   ],
 );
 

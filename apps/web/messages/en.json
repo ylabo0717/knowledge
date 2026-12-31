@@ -41,7 +41,7 @@
     "NOTE_BEING_EDITED": "Someone else is editing this note. Wait until they finish, or take over editing, and then try again.",
     "NOTE_PRIVATE": "You can't add co-editors to a private note. Change its visibility, and then try again.",
     "NOTE_TRASHED": "This note was already created and then moved to trash. To continue, restore it from the trash.",
-    "PUBLISH_TARGET_CHANGED": "The note wasn't published and its visibility wasn't changed, because the visibility, the people who can read it, the co-editors, or the published version was changed on another screen. Your draft is unchanged. Check the latest settings, then send the request again.",
+    "PUBLISH_TARGET_CHANGED": "The note wasn't published and its visibility wasn't changed, because the visibility, the people who can read it, the co-editors, the published version, or the relations to other notes were changed on another screen. Your draft is unchanged. Check the latest settings, then send the request again.",
     "BODY_TOO_COMPLEX": "Couldn't publish because the body is too long or too complex. Split the note.",
     "IDEMPOTENCY_KEY_REUSED": "This Idempotency-Key was already used for a request with different content. To create something new, use a new value.",
     "PAYLOAD_TOO_LARGE": "The file is too large. Images can be up to {imageMax} MB, and other files up to {fileMax} MB.",
@@ -1017,6 +1017,7 @@
     "none": "No related notes.",
     "more": "There are more.",
     "group": {
+      "typed": "Exceptions, supplements, prerequisites, and solutions",
       "outgoing": "Links to",
       "suggested": "Suggested",
       "incoming": "Linked from"
@@ -1037,7 +1038,22 @@
       "note": "Linked from this note"
     },
     "mention": "Title mentioned in {range, select, note {this note} other {this section}}{sameTitle, select, yes { (other notes have the same title)} other {}}",
-    "identifier": "Same code {identifier} (may be from a different system)"
+    "identifier": "Same code {identifier} (may be from a different system)",
+    "typed": {
+      "outgoing": {
+        "exception_to": "{range, select, note {This note} other {This section}} is an exception to this",
+        "supplements": "{range, select, note {This note} other {This section}} supplements this",
+        "depends_on": "Prerequisite for {range, select, note {this note} other {this section}}",
+        "resolves": "{range, select, note {This note} other {This section}} solves this problem"
+      },
+      "incoming": {
+        "exception_to": "Exception to {range, select, note {this note} other {this section}}",
+        "supplements": "Supplement to {range, select, note {this note} other {this section}}",
+        "depends_on": "Depends on {range, select, note {this note} other {this section}}",
+        "resolves": "Solution to the problem in {range, select, note {this note} other {this section}}"
+      },
+      "when": "{label}: {condition}"
+    }
   },
   "ConnectionButtons": {
     "ofSection": "Related to this section",
@@ -1527,7 +1543,7 @@
   },
   "SecretWarning": {
     "found": "We found text that may contain secrets, such as passwords or access keys. Make sure it's OK for other people to see.",
-    "item": "{count, plural, =0 {} one {Earlier version {revisions}: } other {Earlier versions {revisions}: }}{place, select, title {Title} tags {Tags} other {Body, line {line}}} ({description}): <code>{excerpt}</code>",
+    "item": "{count, plural, =0 {} one {Earlier version {revisions}: } other {Earlier versions {revisions}: }}{place, select, title {Title} tags {Tags} relations {Condition of a relation to another note} other {Body, line {line}}} ({description}): <code>{excerpt}</code>",
     "incomplete": "{past, select, yes {We couldn''t check everything for secrets because there''s too much text or too many earlier versions shared with everyone. Make sure it''s OK for other people to see, including the earlier versions.} other {There''s too much text for us to check all of it for secrets. Make sure it''s OK for other people to see.}}"
   },
   "Publish": {
@@ -1544,7 +1560,7 @@
       "notPublished": "{closed, select, yes {We checked again, but couldn't confirm that this content was saved as a version. Your draft is saved. To save a version, select “{open}” again.} other {We checked, but couldn't confirm that this content was published. Your draft is saved. To publish it, select “{open}” again.}}"
     },
     "current": "{visibility} · <a>Version {publishedRevision}</a> {closed, select, yes {saved} other {published}}",
-    "targetChanged": "The visibility changed on another screen. Select “{open}” and check again.",
+    "targetChanged": "The visibility or the relations to other notes changed on another screen. Select “{open}” and check again.",
     "review": "Review before publishing",
     "unchanged": "No new version was created because the draft is the same as the {closed, select, yes {saved} other {published}} version.",
     "stale": "The title, tags, emoji, AI generated setting, or body changed after you opened this dialog. Review the latest content.",
@@ -1561,12 +1577,13 @@
     "unresolvedLinks": "Choose a destination for {titles}. Retype [[ followed by the title and select a note by number. Otherwise the title will appear as plain text.",
     "closedLinks": "{links, plural, one {Some readers can't open # link} other {Some readers can't open # links}} because the linked notes are unpublished, shown only to some people, or deleted. Everyone who reads this note still sees the link text.",
     "target": {
-      "changed": "The note wasn't published and its visibility wasn't changed, because the visibility or the co-editors were changed on another screen. What you wrote is saved as a draft.",
+      "changed": "The note wasn't published and its visibility wasn't changed, because the visibility, the co-editors, or the relations to other notes were changed on another screen. What you wrote is saved as a draft.",
       "reviewed": "Visibility you reviewed: {target}",
       "current": "Current visibility: {targetChanged}",
       "accept": "Review the latest visibility",
       "coEditors": "Co-editors: {before} → {after}",
-      "nobody": "none"
+      "nobody": "none",
+      "relations": "The relations to other notes changed"
     },
     "conflict": "The note wasn't published because it was updated on another screen. Close this dialog and choose which content to keep.",
     "beingEdited": "The note wasn't published because someone else is editing it. Close this dialog, then wait until they finish or take over editing.",
@@ -1671,6 +1688,22 @@
       "public": "Everyone who logs in",
       "restricted": "People you choose and admins",
       "private": "Only you and admins"
+    },
+    "relations": {
+      "label": "Relations to other notes",
+      "loading": "Checking relations to other notes…",
+      "failed": "Couldn't check the relations to other notes.",
+      "retry": "Check relations again",
+      "title": "“{title}”",
+      "hidden": "a note you can no longer view",
+      "kind": {
+        "exception_to": "Exception to {note}",
+        "supplements": "Supplement to {note}",
+        "depends_on": "Depends on {note}",
+        "resolves": "Solution to {note}"
+      },
+      "when": "{relation}: {condition}",
+      "unseen": "Readers won't see this even after you publish, because the supporting text can't be confirmed"
     }
   },
   "BodyEditor": {
@@ -2771,6 +2804,11 @@
       "newAvatar": "New picture",
       "reader": "Person to add",
       "removedCoEditor": "Removed from co-editors",
+      "relations": "Relations to other notes",
+      "exceptedNote": "Exception to",
+      "supplementedNote": "Supplement to",
+      "requiredNote": "Depends on",
+      "resolvedNote": "Solution to",
       "user": "User",
       "newOwner": "New owner",
       "transferredNote": "Notes to transfer",
@@ -2787,6 +2825,7 @@
       "lastDelivered": "Last delivered"
     },
     "current": "Currently {value}",
+    "hiddenNote": "A note you can no longer view",
     "none": "None",
     "separator": ", ",
     "on": "On",
@@ -3874,7 +3913,7 @@
       "CONFLICT": "Conflicted with an update on another screen",
       "NOTE_BEING_EDITED": "Someone else was editing",
       "NOTE_PRIVATE": "Tried to add a co-editor to a private note",
-      "PUBLISH_TARGET_CHANGED": "Visibility, readers, co-editors, or published version changed on another screen",
+      "PUBLISH_TARGET_CHANGED": "Visibility, readers, co-editors, published version, or relations to other notes changed on another screen",
       "PAYLOAD_TOO_LARGE": "Too large",
       "UPLOAD_QUOTA_EXCEEDED": "Over the attachment limit per person",
       "UNSUPPORTED_MEDIA_TYPE": "File type can't be attached",

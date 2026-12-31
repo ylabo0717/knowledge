@@ -154,6 +154,7 @@ oracleProperty({
       number: 2,
       title: '題',
       tags: [],
+      relations: [],
       body: text,
       authorType: 'human',
     };

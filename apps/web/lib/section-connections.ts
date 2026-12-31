@@ -1,6 +1,7 @@
 import type { Locale } from 'next-intl';
 import type { Words } from '../i18n/words';
 import type { NoteConnections } from './api';
+import { ownEvidence } from './connection-display';
 import { escapeHtml } from './file-cards';
 import { settlesWithin } from './settles-within';
 
@@ -27,9 +28,17 @@ export async function connectionsInTime(
   return (await settlesWithin(connections, CONNECTIONS_WAIT_MS)) ? connections : null;
 }
 
-/** 根拠のある節のアンカー。null は、最初の見出しより前か、節の分からないリンク。このノートへのリンクは本文の下の欄に出すので数えない */
-function connectedSections({ relations, suggestions }: NoteConnections): Set<string | null> {
+/**
+ * 根拠のある節のアンカー。null は、最初の見出しより前か、節の分からないリンク。このノートへのリンクは本文の下の欄に出すので数えない。
+ * 種類のある関係は、付けたノートでも付けられたノートでも節が決まっているので、どちら向きも数える
+ */
+function connectedSections({
+  typedRelations,
+  relations,
+  suggestions,
+}: NoteConnections): Set<string | null> {
   const evidence = [
+    ...typedRelations.map((r) => ownEvidence(r).own),
     ...relations.filter((r) => r.direction === 'outgoing').map((r) => r.evidence),
     ...suggestions.flatMap((s) => s.reasons.map((reason) => reason.evidence)),
   ];

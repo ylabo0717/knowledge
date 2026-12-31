@@ -34,6 +34,7 @@ import {
   type NoteOwner,
   type NotePublishDecision,
   type NoteRef,
+  type NoteRelation,
   type NoteRepository,
   type NoteSummary,
   type NoteTransfer,
@@ -48,6 +49,7 @@ import {
   type PublicNote,
   type PublishedBody,
   type PublishedNote,
+  type PublishedRelation,
   type Revision,
   type RevisionScope,
   type RevisionSummary,
@@ -109,6 +111,7 @@ const {
   tags,
   noteTags,
   noteLinks,
+  noteRelations,
   noteMentions,
   noteCoEditors,
   noteReaders,
@@ -142,6 +145,7 @@ interface DraftContent {
   emoji: string | null;
   aiGenerated: boolean;
   body: string;
+  relations: NoteRelation[];
 }
 
 /** 版の行。版にはその時点の下書きの全文を写す。HTML は公開するときに作る */
@@ -153,6 +157,7 @@ const revisionRow = (noteId: string, revision: NewRevision, content: DraftConten
   emoji: content.emoji,
   aiGenerated: content.aiGenerated,
   body: content.body,
+  relations: content.relations,
   createdAt: at,
 });
 
@@ -191,6 +196,7 @@ async function revisionOf(tx: Tx, id: string | null) {
       emoji: noteRevisions.emoji,
       aiGenerated: noteRevisions.aiGenerated,
       body: noteRevisions.body,
+      relations: noteRevisions.relations,
       authorType: noteRevisions.authorType,
     })
     .from(noteRevisions)
@@ -293,6 +299,7 @@ async function lockNote(
     emoji: row.emoji,
     aiGenerated: row.aiGenerated,
     body: row.body,
+    relations: row.relations,
     sessionGeneration: row.sessionGeneration,
     session: openSession(row),
     latestRevision: latestRevision && {
@@ -309,6 +316,7 @@ async function lockNote(
       emoji: published.emoji,
       aiGenerated: published.aiGenerated,
       body: published.body,
+      relations: published.relations,
       authorType: published.authorType,
     },
     sharedRevision: shared,
@@ -323,6 +331,7 @@ async function lockNote(
       emoji: row.emoji,
       aiGenerated: row.aiGenerated,
       body: row.body,
+      relations: row.relations,
     },
     publishedRevisionId: row.publishedRevisionId,
   };
@@ -420,21 +429,29 @@ async function insertRevisions(tx: Tx, rows: ReturnType<typeof revisionRow>[]) {
  * 行を書き換える前に、前のリンク先と新しいリンク先を ID の順に FOR KEY SHARE で押さえる。完全削除（purge）も消すノートを ID の順に
  * 押さえてからリンクの行を消すので、どちらかが先に全部終わり、互いに待ち合わない。リンク先の公開や編集は待たせない
  */
-async function replaceLinks(tx: Tx, noteId: string, links: OutgoingLink[]) {
-  const before = tx
+async function replaceLinks(
+  tx: Tx,
+  noteId: string,
+  links: OutgoingLink[],
+  relations: NoteRelation[],
+) {
+  const linked = tx
     .select({ id: noteLinks.targetNoteId })
     .from(noteLinks)
     .where(eq(noteLinks.sourceNoteId, noteId));
+  const related = tx
+    .select({ id: noteRelations.targetNoteId })
+    .from(noteRelations)
+    .where(eq(noteRelations.sourceNoteId, noteId));
+  const relatedTo = [...new Set(relations.map(({ target }) => target.noteId))];
   const held = await tx
     .select({ id: notes.id })
     .from(notes)
     .where(
       or(
-        inArray(notes.id, before),
-        inArray(
-          notes.id,
-          links.map((l) => l.targetId),
-        ),
+        inArray(notes.id, linked),
+        inArray(notes.id, related),
+        inArray(notes.id, [...links.map((l) => l.targetId), ...relatedTo]),
       ),
     )
     .orderBy(asc(notes.id))
@@ -445,6 +462,11 @@ async function replaceLinks(tx: Tx, noteId: string, links: OutgoingLink[]) {
     .filter(({ targetId }) => existing.has(targetId))
     .map(({ targetId, context }) => ({ sourceNoteId: noteId, targetNoteId: targetId, context }));
   if (rows.length > 0) await tx.insert(noteLinks).values(rows);
+  await tx.delete(noteRelations).where(eq(noteRelations.sourceNoteId, noteId));
+  const relatedRows = relatedTo
+    .filter((id) => existing.has(id))
+    .map((targetNoteId) => ({ sourceNoteId: noteId, targetNoteId }));
+  if (relatedRows.length > 0) await tx.insert(noteRelations).values(relatedRows);
 }
 
 /** ノートの本文で呼んだ人を、mentions（人と、呼んだ所の一文）に置き換える */
@@ -461,7 +483,7 @@ async function replaceMentions(tx: Tx, noteId: string, mentions: NoteMention[]) 
 const PURGE_BATCH = 1000;
 
 /**
- * ノートの保存。ノートのモジュールが持つテーブル（notes / note_revisions / tags / note_tags / note_links / note_mentions / note_readers /
+ * ノートの保存。ノートのモジュールが持つテーブル（notes / note_revisions / tags / note_tags / note_links / note_relations / note_mentions / note_readers /
  * note_changes / note_attachments / revision_attachments）とアウトボックスを書く
  */
 export class PostgresNoteRepository implements NoteRepository {
@@ -501,7 +523,8 @@ export class PostgresNoteRepository implements NoteRepository {
         .returning({ id: notes.id });
       if (inserted.length === 0) return existingCreation(tx, c);
 
-      if (revision) await insertRevisions(tx, [revisionRow(c.id, revision, c, c.at)]);
+      if (revision)
+        await insertRevisions(tx, [revisionRow(c.id, revision, { ...c, relations: [] }, c.at)]);
       await replaceAttachments(tx, c.id, { draft: c.body, published: null });
       await addAttachmentWriters(tx, c.id, newAttachmentWriters('', c.body, c.ownerId));
       // 公開するまではほかの人に見えないので、タグも外部連携向けの変更履歴も書かない
@@ -532,6 +555,7 @@ export class PostgresNoteRepository implements NoteRepository {
         emoji: u.emoji,
         aiGenerated: u.aiGenerated,
         body: u.body,
+        relations: u.relations,
       };
       await tx
         .update(notes)
@@ -683,10 +707,10 @@ export class PostgresNoteRepository implements NoteRepository {
         })
         .where(eq(noteRevisions.id, revisionId));
       if (p.share) await shareRevision(tx, id, revisionId, p.share, p.at);
-      // 公開する版のタグと本文は、版を作ったなら下書きのもの、作らなければ最新の版のもの
+      // 公開する版のタグと本文と関係は、版を作ったなら下書きのもの、作らなければ最新の版のもの
       const latest = p.revision ? null : await revisionOf(tx, revisionId);
       await replaceTags(tx, id, latest?.tags ?? locked.draft.tags);
-      await replaceLinks(tx, id, p.links);
+      await replaceLinks(tx, id, p.links, latest?.relations ?? locked.draft.relations);
       await replaceMentions(tx, id, p.mentions);
       await replaceAttachments(tx, id, {
         draft: locked.draft.body,
@@ -1037,6 +1061,11 @@ export class PostgresNoteRepository implements NoteRepository {
       await tx.delete(noteLinks).where(inArray(noteLinks.sourceNoteId, ids));
       // ほかのノートからのリンクの行も消す（バックリンクに数えない）。リンク元の公開中の版の HTML のリンクはそのまま残る
       await tx.delete(noteLinks).where(inArray(noteLinks.targetNoteId, ids));
+      await tx
+        .delete(noteRelations)
+        .where(
+          or(inArray(noteRelations.sourceNoteId, ids), inArray(noteRelations.targetNoteId, ids)),
+        );
       await tx.delete(noteRevisions).where(inArray(noteRevisions.noteId, ids));
       // 外部連携向けの変更履歴（note_changes）はノートを外部キーにしていないので、そのまま残す
       await tx.delete(notes).where(inArray(notes.id, ids));
@@ -1643,6 +1672,51 @@ export class PostgresNoteRepository implements NoteRepository {
     }));
   }
 
+  async listRelations(noteId: string, readableBy: string): Promise<PublishedRelation[]> {
+    if (!isUuid(noteId)) return [];
+    const declaring = alias(noteRevisions, 'declaring');
+    const source = alias(notes, 'source_note');
+    const columns = { ...summaryColumns, publishedNumber: publishedRevisions.number };
+    const others = (on: SQL | undefined) =>
+      this.db
+        .select({ ...columns, relations: declaring.relations })
+        .from(noteRelations)
+        .innerJoin(source, eq(source.id, noteRelations.sourceNoteId))
+        .innerJoin(declaring, eq(declaring.id, source.publishedRevisionId))
+        .innerJoin(notes, on)
+        .innerJoin(users, eq(users.id, notes.ownerId))
+        .innerJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId));
+    const [targets, sources] = await Promise.all([
+      others(eq(notes.id, noteRelations.targetNoteId)).where(
+        and(eq(noteRelations.sourceNoteId, noteId), listedFor(readableBy)),
+      ),
+      others(eq(notes.id, noteRelations.sourceNoteId))
+        .where(and(eq(noteRelations.targetNoteId, noteId), listedFor(readableBy)))
+        .orderBy(desc(listedAt), desc(notes.id)),
+    ]);
+    const byId = new Map(targets.map((row) => [row.id, row]));
+    const published = ({
+      relations: _,
+      publishedNumber,
+      ...summary
+    }: (typeof targets)[number]) => ({
+      note: toSummary(summary),
+      revision: publishedNumber,
+    });
+    return [
+      // 相手ごとの行は、どれも起点の同じ版の関係をすべて持つ
+      ...(targets[0]?.relations ?? []).flatMap((relation) => {
+        const row = byId.get(relation.target.noteId);
+        return row ? [{ ...published(row), direction: 'outgoing' as const, relation }] : [];
+      }),
+      ...sources.flatMap((row) =>
+        row.relations
+          .filter(({ target }) => target.noteId === noteId)
+          .map((relation) => ({ ...published(row), direction: 'incoming' as const, relation })),
+      ),
+    ];
+  }
+
   async listMentions(noteId: string): Promise<NoteMention[]> {
     if (!isUuid(noteId)) return [];
     return this.db
@@ -1764,6 +1838,7 @@ export class PostgresNoteRepository implements NoteRepository {
         emoji: noteRevisions.emoji,
         aiGenerated: noteRevisions.aiGenerated,
         body: noteRevisions.body,
+        relations: noteRevisions.relations,
         ...(withHtml ? { renderedHtml: noteRevisions.renderedHtml } : {}),
       })
       .from(noteRevisions)
@@ -1857,6 +1932,7 @@ export class PostgresNoteRepository implements NoteRepository {
       emoji: before.emoji,
       aiGenerated: sql`coalesce(${before.aiGenerated}, false)`,
       body: sql`coalesce(${before.body}, '')`,
+      relations: sql`coalesce(${before.relations}, '[]')`,
     };
     return this.db
       .select({
@@ -1999,17 +2075,21 @@ const toRevision = <T extends { author: OwnerRow }>(row: T) => ({
   author: toOwner(row.author),
 });
 
-type ContentColumns = Record<'title' | 'tags' | 'emoji' | 'aiGenerated' | 'body', SQLWrapper>;
+type ContentColumns = Record<
+  'title' | 'tags' | 'emoji' | 'aiGenerated' | 'body' | 'relations',
+  SQLWrapper
+>;
 
-/** 題・タグ・絵文字・AI 生成の印・本文がすべて同じか。中核の sameContent と同じ決まり */
+/** 題・タグ・絵文字・AI 生成の印・本文・関係がすべて同じか。中核の sameContent と同じ決まり */
 const sameContent = (a: ContentColumns, b: ContentColumns) =>
   sql<boolean>`(${a.title} = ${b.title} and ${a.tags} = ${b.tags}
     and ${a.emoji} is not distinct from ${b.emoji}
-    and ${a.aiGenerated} = ${b.aiGenerated} and ${a.body} = ${b.body})`;
+    and ${a.aiGenerated} = ${b.aiGenerated} and ${a.body} = ${b.body}
+    and ${a.relations} = ${b.relations})`;
 
 /**
  * 下書きに公開中の版と違う内容があるか。notes と公開中の版（publishedRevisions）を結合して読む。
- * 中核の publishNote と同じ決まり。公開したことがあれば題・タグ（並びも）・絵文字・AI 生成の印・本文で比べ、なければ書いたものがあるか
+ * 中核の publishNote と同じ決まり。公開したことがあれば題・タグ（並びも）・絵文字・AI 生成の印・本文・関係（並びも）で比べ、なければ書いたものがあるか
  */
 const hasUnpublishedChanges = sql<boolean>`case when ${notes.publishedRevisionId} is null
   then ${notes.sessionStartedAt} is not null or ${notes.currentRevisionId} is not null
@@ -2074,9 +2154,11 @@ const draftColumns = {
   emoji: notes.emoji,
   aiGenerated: notes.aiGenerated,
   body: notes.body,
+  relations: notes.relations,
   version: notes.version,
   publishedRevision: publishedRevisions.number,
   hasUnpublishedChanges,
+  relationsChanged: sql<boolean>`${notes.relations} <> coalesce(${publishedRevisions.relations}, '[]')`,
   pinned: notes.pinned,
   acceptsComments: notes.acceptsComments,
   status: notes.status,

@@ -59,6 +59,6 @@ The ZIP includes the latest saved version of notes you own across all visibility
 
 ## Troubleshooting
 
-- You can’t publish or confirm while the note or its links are being checked. If the check fails, select **Check again**.
+- You can’t publish or confirm while the note, its links, or its relations to other notes are being checked. If a check fails, select **Check again** or **Check relations again**.
 - If readers can't see your edits, check that you published them from **Review changes**.
 - If **Edit** is missing, the note belongs to someone else. Leave a comment to suggest a change.

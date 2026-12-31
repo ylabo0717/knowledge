@@ -72,6 +72,7 @@ function setup(notes: Note[]) {
     resolveLinks: unused,
     listBacklinks: unused,
     listOutgoingLinks: unused,
+    listRelations: unused,
     listMentions: unused,
     findPublishedByTitles: unused,
     countBacklinks: unused,

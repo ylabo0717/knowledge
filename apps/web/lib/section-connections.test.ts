@@ -58,7 +58,9 @@ const sameCode = (anchor: string | null): Reason => ({
 });
 
 /** ノート全体（見出しなし）で取ったつながり */
-const whole = (found: Partial<Pick<NoteConnections, 'relations' | 'suggestions'>>) => ({
+const whole = (
+  found: Partial<Pick<NoteConnections, 'typedRelations' | 'relations' | 'suggestions'>>,
+) => ({
   source: {
     id: source,
     title: '手順書',
@@ -67,6 +69,7 @@ const whole = (found: Partial<Pick<NoteConnections, 'relations' | 'suggestions'>
     heading: null,
   },
   relations: [],
+  typedRelations: [],
   suggestions: [],
   truncated: false,
   ...found,
@@ -83,6 +86,28 @@ const noteButton =
   '<div class="note-connections"><button type="button" class="connections-button" lang="ja" aria-haspopup="dialog" aria-expanded="false">このノートの関連</button></div>';
 
 describe('addConnectionButtons', () => {
+  it('種類のある関係は、付けた向きでも付けられた向きでも、このノートの側の節にボタンを足す', () => {
+    const typed = (direction: 'outgoing' | 'incoming', anchor: string) => {
+      const own = evidenceIn(anchor);
+      const other = { ...evidenceIn('相手の節'), noteId: note('b').id };
+      return {
+        kind: 'exception_to' as const,
+        direction,
+        condition: null,
+        note: note('b'),
+        sourceEvidence: direction === 'outgoing' ? own : other,
+        targetEvidence: direction === 'outgoing' ? other : own,
+      };
+    };
+    const html = `${heading('準備')}${heading('手順')}${heading('相手の節')}`;
+    const connections = whole({
+      typedRelations: [typed('outgoing', '準備'), typed('incoming', '手順')],
+    });
+    expect(addConnectionButtons(html, connections, t, 'ja')).toBe(
+      `${heading('準備')}${sectionButton('準備')}${heading('手順')}${sectionButton('手順')}${heading('相手の節')}`,
+    );
+  });
+
   it('リンクか候補の根拠がある節の、見出しのすぐ後ろにだけボタンを足す', () => {
     const html = `${heading('準備')}<p>a</p>${heading('手順')}<p>b</p>${heading('対処', '対処', 3)}<p>c</p>`;
     const connections = whole({

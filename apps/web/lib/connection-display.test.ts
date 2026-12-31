@@ -57,7 +57,7 @@ const sameCode: Reason = {
 
 /** 節「対処」（heading が null ならノート全体）を求めた応答 */
 const connections = (
-  found: Partial<Pick<NoteConnections, 'relations' | 'suggestions'>>,
+  found: Partial<Pick<NoteConnections, 'typedRelations' | 'relations' | 'suggestions'>>,
   heading: NoteConnections['source']['heading'] = here.heading,
 ): NoteConnections => ({
   source: {
@@ -68,6 +68,7 @@ const connections = (
     heading,
   },
   relations: [],
+  typedRelations: [],
   suggestions: [],
   truncated: false,
   ...found,
@@ -81,6 +82,63 @@ const labels = (found: NoteConnections) =>
 const otherSection = `/notes/${other}?revision=4&heading=${encodeURIComponent('原因')}`;
 
 describe('connectionGroups', () => {
+  it('種類のある関係は最初に並べ、向きごとに言い分け、条件と両方の根拠を添える。同じ相手は 1 件にまとめる', () => {
+    const typed = (
+      direction: 'outgoing' | 'incoming',
+      kind: NoteConnections['typedRelations'][number]['kind'],
+      condition: string | null = null,
+    ) => ({
+      kind,
+      direction,
+      condition,
+      note,
+      sourceEvidence: direction === 'outgoing' ? here : there,
+      targetEvidence: direction === 'outgoing' ? there : here,
+    });
+    const typedRelations = (['incoming', 'outgoing'] as const).flatMap((direction) =>
+      (['exception_to', 'supplements', 'depends_on', 'resolves'] as const).map((kind) =>
+        typed(direction, kind),
+      ),
+    );
+    expect(labels(connections({ typedRelations }))).toEqual([
+      'この節の例外',
+      'この節の補足',
+      'この節を前提とする内容',
+      'この節の問題への対策',
+      'この節が例外になる内容',
+      'この節が補足する内容',
+      'この節の前提',
+      'この節が対策になる問題',
+    ]);
+    const groups = connectionGroups(
+      connections({
+        typedRelations: [typed('incoming', 'exception_to', '共有ブランチのとき')],
+        relations: [outgoing],
+      }),
+      t,
+    );
+    expect(groups.map(({ kind }) => kind)).toEqual(['typed', 'outgoing']);
+    expect(groups[0]?.items).toEqual([
+      {
+        note,
+        href: otherSection,
+        reasons: [
+          {
+            label: 'この節の例外：共有ブランチのとき',
+            evidence: [
+              { where: null, link: null, text: here.text },
+              {
+                where: '相手のノートの「原因」',
+                link: { kind: 'note', href: otherSection },
+                text: there.text,
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+  });
+
   it('この節から書いたリンク、候補、このノートへのリンクの順に分け、ない組は出さない', () => {
     const titles = (found: NoteConnections) =>
       connectionGroups(found, t).map((group) => group.kind);

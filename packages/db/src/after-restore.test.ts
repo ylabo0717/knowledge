@@ -23,7 +23,7 @@ const [ALICE, BOB, CAROL, DAVE] = [uuid(1), uuid(2), uuid(3), uuid(4)];
 const LEFT_AS_BACKED_UP = `
 attachments attachment_previews attachment_variants note_attachments note_attachment_writers revision_attachments
 author_follows tag_follows follow_news_positions note_mutes bookmarks likes comments comment_likes
-note_links note_mentions note_revisions note_tags tags book_headings book_notes feed_items
+note_links note_relations note_mentions note_revisions note_tags tags book_headings book_notes feed_items
 last_view_rollup note_daily_stats note_reads note_views usage_events user_active_days
 search_attachments search_attachment_chunks search_attachment_embeddings
 search_embedding_chunks search_embedding_generations search_embedding_pending

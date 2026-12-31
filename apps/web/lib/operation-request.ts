@@ -78,6 +78,7 @@ const HIDDEN_INPUT: ReadonlySet<string> = new Set([
   'body.publishedRevision',
   'body.coEditors',
   'body.expectedSuccessorId',
+  'body.relationIds',
   'body.confirmSecrets',
 ]);
 
@@ -106,6 +107,14 @@ const TARGET_VALUES: Partial<
   webhookAdded: dateTime,
   lastDelivered: dateTime,
 };
+
+/** 公開したあとの関係の相手。値がないのは、本人に読めなくなったから */
+const RELATED_NOTES: ReadonlySet<OperationRequestReview['target'][number]['field']> = new Set([
+  'exceptedNote',
+  'supplementedNote',
+  'requiredNote',
+  'resolvedNote',
+]);
 
 /**
  * つなぐ先の URL。「\」・制御文字・似た形の文字などで、見た目と違うホストを指せるので、いつも実際につなぐ形で見せる。
@@ -406,7 +415,7 @@ export function requestRows(
     label: t(`target.${field}`),
     value:
       value === null
-        ? t('none')
+        ? t(RELATED_NOTES.has(field) ? 'hiddenNote' : 'none')
         : (TARGET_VALUES[field]?.(value as never, words) ?? words.displayTitle(value)),
     detail,
     image,

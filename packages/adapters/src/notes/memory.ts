@@ -45,6 +45,7 @@ import {
   type NoteMention,
   type NoteOwner,
   type NotePublishDecision,
+  type NoteRelation,
   type NoteRepository,
   type NoteStatus,
   type NoteSummary,
@@ -61,6 +62,7 @@ import {
   type PublicNote,
   type PublishedBody,
   type PublishedNote,
+  type PublishedRelation,
   type Revision,
   type RevisionScope,
   type RevisionSummary,
@@ -68,6 +70,7 @@ import {
   type StatusChange,
   type SuccessorError,
   sameContent,
+  sameRelations,
   selectedBooks,
   selectedNotes,
   type TagCountQuery,
@@ -113,6 +116,7 @@ interface NoteRow {
   emoji: string | null;
   aiGenerated: boolean;
   body: string;
+  relations: NoteRelation[];
   visibility: Visibility;
   /** 読める人として指定した人の ID。visibility が restricted でなければ空 */
   readerIds: string[];
@@ -221,6 +225,7 @@ export class MemoryNoteRepository implements NoteRepository {
       emoji: c.emoji,
       aiGenerated: c.aiGenerated,
       body: c.body,
+      relations: [],
     };
     this.lastNumber += 1;
     const row: NoteRow = {
@@ -336,17 +341,15 @@ export class MemoryNoteRepository implements NoteRepository {
       emoji: row.emoji,
       aiGenerated: row.aiGenerated,
       body: row.body,
+      relations: structuredClone(row.relations),
       version: row.version,
       publishedRevision: row.published?.revision.number ?? null,
-      // 中核の publishNote と同じ決まり。公開したことがあれば題・タグ（並びも）・絵文字・AI 生成の印・本文で比べ、なければ書いたものがあるか
+      // 中核の publishNote と同じ決まり。公開したことがあれば内容がすべて同じかを比べ、なければ書いたものがあるか
       hasUnpublishedChanges:
         row.published === null
           ? row.session !== null || row.revisions.length > 0
-          : row.title !== row.published.revision.title ||
-            row.tags.join('\n') !== row.published.revision.tags.join('\n') ||
-            row.emoji !== row.published.revision.emoji ||
-            row.aiGenerated !== row.published.revision.aiGenerated ||
-            row.body !== row.published.revision.body,
+          : !sameContent(row, row.published.revision),
+      relationsChanged: !sameRelations(row.relations, row.published?.revision.relations ?? []),
       pinned: row.pinned,
       acceptsComments: row.acceptsComments,
       status: row.status,
@@ -705,6 +708,28 @@ export class MemoryNoteRepository implements NoteRepository {
       .toSorted((a, b) => newestFirst(a.note, b.note));
   }
 
+  async listRelations(noteId: string, readableBy: string): Promise<PublishedRelation[]> {
+    const row = this.lock(noteId);
+    if (!row) return [];
+    const outgoing = (row.published?.revision.relations ?? []).flatMap((relation) => {
+      const target = this.publishedNote(relation.target.noteId, readableBy);
+      return target === null ? [] : [{ ...target, direction: 'outgoing' as const, relation }];
+    });
+    const incoming = [...this.rows.values()].flatMap(({ id, published }) => {
+      const relations = published?.revision.relations.filter((r) => r.target.noteId === noteId);
+      const source = relations?.length ? this.publishedNote(id, readableBy) : null;
+      return source === null || !relations ? [] : [{ source, relations }];
+    });
+    return [
+      ...outgoing,
+      ...incoming
+        .toSorted((a, b) => newestFirst(a.source.note, b.source.note))
+        .flatMap(({ source, relations }) =>
+          relations.map((relation) => ({ ...source, direction: 'incoming' as const, relation })),
+        ),
+    ];
+  }
+
   async listMentions(noteId: string): Promise<NoteMention[]> {
     return (this.lock(noteId)?.published?.mentions ?? []).map((m) => ({ ...m }));
   }
@@ -749,7 +774,7 @@ export class MemoryNoteRepository implements NoteRepository {
 
   async listRevisions(noteId: string, scope: RevisionScope): Promise<RevisionSummary[]> {
     return this.revisionsIn(noteId, scope)
-      .map(({ tags, emoji, aiGenerated, body, ...summary }) => summary)
+      .map(({ tags, emoji, aiGenerated, body, relations, ...summary }) => summary)
       .toReversed();
   }
 
@@ -919,6 +944,7 @@ export class MemoryNoteRepository implements NoteRepository {
     const written = {
       title: u.title,
       tags: [...u.tags],
+      relations: structuredClone(u.relations),
       emoji: u.emoji,
       aiGenerated: u.aiGenerated,
       body: u.body,
@@ -1313,7 +1339,7 @@ export class MemoryNoteRepository implements NoteRepository {
 
 const revisionRow = (
   revision: NewRevision,
-  draft: Pick<NoteDraft, 'title' | 'tags' | 'emoji' | 'aiGenerated' | 'body'>,
+  draft: Pick<NoteDraft, 'title' | 'tags' | 'emoji' | 'aiGenerated' | 'body' | 'relations'>,
   at: Date,
 ): RevisionRow => ({
   id: revision.id,
@@ -1323,6 +1349,7 @@ const revisionRow = (
   emoji: draft.emoji,
   aiGenerated: draft.aiGenerated,
   body: draft.body,
+  relations: structuredClone(draft.relations),
   authorId: revision.authorId,
   tokenId: revision.tokenId,
   authorType: revision.authorType,
@@ -1375,6 +1402,7 @@ const forUpdate = (row: NoteRow): Omit<NoteForUpdate, 'readers' | 'coEditors'> =
     emoji: row.emoji,
     aiGenerated: row.aiGenerated,
     body: row.body,
+    relations: structuredClone(row.relations),
     sessionGeneration: row.sessionGeneration,
     session: row.session,
     latestRevision: latest
@@ -1389,6 +1417,7 @@ const forUpdate = (row: NoteRow): Omit<NoteForUpdate, 'readers' | 'coEditors'> =
           emoji: published.emoji,
           aiGenerated: published.aiGenerated,
           body: published.body,
+          relations: structuredClone(published.relations),
           authorType: published.authorType,
         }
       : null,

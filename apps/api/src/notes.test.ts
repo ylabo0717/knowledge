@@ -517,6 +517,8 @@ describe('POST /notes', () => {
     });
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({
+      relationIds: [],
+      relationsChanged: false,
       trashScope: expect.stringMatching(/^[0-9a-f]{64}$/),
       id: expect.any(String),
       title: '手順',
@@ -1976,6 +1978,225 @@ describe('GET /notes/{id}/backlinks', () => {
   });
 });
 
+describe('/notes/{id}/draft/relations', () => {
+  /** bob の「直前のコミットを取り消す」と、その例外を書いた alice の「push 済みの変更を取り消す」 */
+  const withNotes = async () => {
+    const s = setup();
+    const alice = s.user('alice').token();
+    const bob = s.user('bob').token();
+    const target = await s.createPublished(bob, {
+      title: '直前のコミットを取り消す',
+      markdown: '## 取り消す\ngit reset で取り消す。',
+    });
+    const source = await s.createPublished(alice, {
+      title: 'push 済みの変更を取り消す',
+      markdown: '## 打ち消す\ngit revert で打ち消す。',
+    });
+    const relation = {
+      kind: 'exception_to',
+      condition: '共有ブランチに push 済みのとき',
+      source: { heading: '打ち消す', evidence: 'git revert で打ち消す。' },
+      target: {
+        noteId: target,
+        revision: 1,
+        heading: '取り消す',
+        evidence: 'git reset で取り消す。',
+      },
+    };
+    const path = `/notes/${source}/draft/relations`;
+    return { ...s, alice, bob, source, target, relation, path };
+  };
+
+  it('付けた関係は下書きだけに入り、公開すると両方のノートのつながりに、向きと根拠を付けて出る。外して公開すると消える', async () => {
+    const { patch, publish, request, alice, bob, source, target, relation, path } =
+      await withNotes();
+    const res = await patch(path, alice, '"0"', { add: [relation] });
+    expect(res.status).toBe(200);
+    const changed = await res.json();
+    expect(changed).toMatchObject({
+      version: 1,
+      hasUnpublishedChanges: true,
+      relations: [
+        {
+          kind: 'exception_to',
+          condition: '共有ブランチに push 済みのとき',
+          note: { id: target, url: `/notes/${target}`, revision: 1 },
+          source: { ...relation.source, found: true },
+          target: { heading: '取り消す', revision: 1, found: true },
+        },
+      ],
+    });
+    expect(changed).not.toHaveProperty('markdown');
+    const { id, title, version, relations } = changed;
+    expect(await (await request(path, alice)).json()).toEqual({ id, title, version, relations });
+    const connections = async (note: string, revision: number, authorization: string) =>
+      (await request(`/notes/${note}/connections?revision=${revision}`, authorization)).json();
+    expect(await connections(target, 1, bob)).toMatchObject({ typedRelations: [] });
+
+    // 確かめた関係と違えば公開しない（確かめたあとに、AI が付けたとき）
+    const seen = { visibility: 'public', publishedRevision: 1 };
+    const send = (relationIds: string[]) =>
+      publish(`/notes/${source}`, alice, '"1"', { ...seen, relationIds });
+    const refused = await send([]);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({
+      code: 'PUBLISH_TARGET_CHANGED',
+      data: { current: { relationIds: [relations[0].id], relationsChanged: true } },
+    });
+    const released = await send([relations[0].id]);
+    expect(await released.json()).toMatchObject({
+      relationIds: [relations[0].id],
+      relationsChanged: false,
+    });
+    const evidence = {
+      kind: 'exception_to',
+      condition: '共有ブランチに push 済みのとき',
+      sourceEvidence: {
+        noteId: source,
+        revision: 2,
+        heading: { text: '打ち消す', anchor: '打ち消す' },
+        text: 'git revert で打ち消す。',
+      },
+      targetEvidence: {
+        noteId: target,
+        revision: 1,
+        heading: { text: '取り消す', anchor: '取り消す' },
+        text: 'git reset で取り消す。',
+      },
+    };
+    expect(await connections(target, 1, bob)).toMatchObject({
+      typedRelations: [{ ...evidence, direction: 'incoming', note: { id: source, revision: 2 } }],
+    });
+    expect(await connections(source, 2, alice)).toMatchObject({
+      typedRelations: [{ ...evidence, direction: 'outgoing', note: { id: target, revision: 1 } }],
+    });
+
+    const removed = await patch(path, alice, '"1"', { remove: [relations[0].id] });
+    expect(await removed.json()).toMatchObject({ version: 2, relations: [] });
+    expect((await publish(`/notes/${source}`, alice, '"2"')).status).toBe(200);
+    expect(await connections(target, 1, bob)).toMatchObject({ typedRelations: [] });
+  });
+
+  it('相手の ID は大文字で送っても同じノートに付く。相手を読めなくなったら、相手を伝えずに外せる', async () => {
+    const { patch, putVisibility, request, alice, bob, target, relation, path } = await withNotes();
+    const add = [{ ...relation, target: { ...relation.target, noteId: target.toUpperCase() } }];
+    const added = await (await patch(path, alice, '"0"', { add })).json();
+    expect(added.relations).toMatchObject([{ note: { id: target }, target: { found: true } }]);
+    await expectProblem(
+      await patch(path, alice, '"1"', { add: [relation] }),
+      422,
+      'RELATIONS_REFUSED',
+    );
+
+    expect((await putVisibility(target, bob, 'private')).status).toBe(200);
+    const res = await (await request(path, alice)).text();
+    expect(JSON.parse(res).relations).toMatchObject([
+      { id: added.relations[0].id, note: null, target: null, source: { found: true } },
+    ]);
+    expect(res).not.toContain(target);
+    expect(res).not.toContain('git reset');
+    const remove = [added.relations[0].id];
+    expect(await (await patch(path, alice, '"1"', { remove })).json()).toMatchObject({
+      relations: [],
+    });
+  });
+
+  it('条件は 1 行にまとめ、見えない文字だけのものと、文字の向きを変える文字の入ったものは断る', async () => {
+    const { patch, alice, relation, path } = await withNotes();
+    for (const condition of [' ', '\u200B\u2800', '共有\u202Eブランチ', '\u2066push\u2069']) {
+      const res = await patch(path, alice, '"0"', { add: [{ ...relation, condition }] });
+      await expectProblem(res, 400, 'BAD_REQUEST');
+    }
+    const lines = { ...relation, condition: ' push\n\t済みのとき ' };
+    const res = await patch(path, alice, '"0"', { add: [lines] });
+    expect(await res.json()).toMatchObject({ relations: [{ condition: 'push 済みのとき' }] });
+  });
+
+  it('本文を直した後は、直す前の版で関係を付けず、付いている関係も変えない', async () => {
+    const { patch, request, alice, source, relation, path } = await withNotes();
+    expect((await patch(path, alice, '"0"', { add: [relation] })).status).toBe(200);
+    const markdown = '## 打ち消す\n書き直した。';
+    expect((await patch(`/notes/${source}`, alice, '"1"', { markdown })).status).toBe(200);
+    const { relations } = await (await request(path, alice)).json();
+    expect(relations).toMatchObject([{ source: { found: false }, target: { found: true } }]);
+    const remove = [relations[0].id];
+    await expectProblem(await patch(path, alice, '"1"', { remove }), 409, 'CONFLICT');
+    expect(await (await request(path, alice)).json()).toMatchObject({ version: 2, relations });
+    await expectProblem(
+      await patch(path, alice, undefined, { remove }),
+      428,
+      'PRECONDITION_REQUIRED',
+    );
+  });
+
+  it('付けられないものは理由をすべて挙げて 422 で断り、何も書かない。形の違うものは 400', async () => {
+    const { patch, request, createPublished, alice, bob, source, relation, path } =
+      await withNotes();
+    const hidden = await createPublished(bob, {
+      title: '非公開',
+      markdown: '## 取り消す\ngit reset で取り消す。',
+      visibility: 'private',
+    });
+    const to = (over: object) => ({ ...relation, target: { ...relation.target, ...over } });
+    const add = [
+      relation,
+      relation,
+      to({ noteId: source }),
+      to({ noteId: hidden }),
+      to({ noteId: '00000000-0000-4000-8000-000000000000' }),
+      to({ revision: 2 }),
+      to({ evidence: '書いていない文' }),
+      { ...relation, source: { heading: null, evidence: relation.source.evidence } },
+      { ...relation, condition: null },
+    ];
+    const res = await patch(path, alice, '"0"', { add });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({
+      code: 'RELATIONS_REFUSED',
+      data: {
+        problems: [
+          { index: 1, reason: 'duplicate' },
+          { index: 2, reason: 'self' },
+          { index: 3, reason: 'target_not_found' },
+          { index: 4, reason: 'target_not_found' },
+          { index: 5, reason: 'target_changed' },
+          { index: 6, reason: 'target_evidence_not_found' },
+          { index: 7, reason: 'source_evidence_not_found' },
+          { index: 8, reason: 'condition_required' },
+        ],
+      },
+    });
+    for (const body of [
+      {},
+      { add: [{ ...relation, kind: 'related_to' }] },
+      { add: [{ ...relation, condition: ' ' }] },
+      { add: [{ ...relation, heading: '打ち消す' }] },
+      { add: Array.from({ length: 21 }, () => relation) },
+    ]) {
+      expect((await patch(path, alice, '"0"', body)).status).toBe(400);
+    }
+    expect(await (await request(path, alice)).json()).toMatchObject({ version: 0, relations: [] });
+  });
+
+  it('20 件を超えて付けられない', async () => {
+    const { patch, alice, relation, path } = await withNotes();
+    const add = Array.from({ length: 20 }, (_, i) => ({ ...relation, condition: `条件 ${i}` }));
+    expect((await patch(path, alice, '"0"', { add })).status).toBe(200);
+    await expectProblem(
+      await patch(path, alice, '"1"', { add: [relation] }),
+      422,
+      'TOO_MANY_RELATIONS',
+    );
+  });
+
+  it('ほかの人には、公開ノートでも下書きの関係を読ませず、変えさせない', async () => {
+    const { patch, request, alice, bob, relation, path } = await withNotes();
+    expect((await patch(path, alice, '"0"', { add: [relation] })).status).toBe(200);
+    expect((await request(path, bob)).status).toBe(404);
+    expect((await patch(path, bob, '"1"', { remove: ['x'] })).status).toBe(403);
+  });
+});
+
 describe('GET /notes/{id}/connections', () => {
   /** alice の「入口」。「手順」の節から bob の「設計の方針」へリンクし、bob の非公開ノートからもリンクされている */
   const withConnections = async () => {
@@ -2035,6 +2256,7 @@ describe('GET /notes/{id}/connections', () => {
     const line = { noteId: source, revision: 1, heading };
     expect(await res.json()).toEqual({
       source: { id: source, title: '入口', url: `/notes/${source}`, revision: 1, heading },
+      typedRelations: [],
       relations: [
         {
           kind: 'references',
@@ -2330,6 +2552,8 @@ describe('PATCH /notes/{id}', () => {
     const res = await patch(`/notes/${id}`, token, '"0"', { markdown: '書き直した本文' });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
+      relationIds: [],
+      relationsChanged: false,
       trashScope: expect.stringMatching(/^[0-9a-f]{64}$/),
       id,
       title: '手順',
@@ -2559,6 +2783,8 @@ describe('GET /notes/{id}/draft', () => {
     const res = await request(`/notes/${id}/draft`, alice.token({ scopes: ['notes:read'] }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
+      relationIds: [],
+      relationsChanged: false,
       trashScope: expect.stringMatching(/^[0-9a-f]{64}$/),
       id,
       title: '自分用',

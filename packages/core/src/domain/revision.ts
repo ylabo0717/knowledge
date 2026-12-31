@@ -1,4 +1,5 @@
 import type { AuthorType, NoteOwner } from './note.js';
+import type { NoteRelation } from './relation.js';
 
 /**
  * 版を区切るきっかけ。
@@ -86,6 +87,8 @@ export interface Revision extends RevisionSummary {
   aiGenerated: boolean;
   /** 版を作った時点の下書きの本文（Markdown の原文） */
   body: string;
+  /** 版を作った時点の下書きの関係。相手を読めない人には、あることも見せない */
+  relations: NoteRelation[];
   /** 引用の照合用に指定したときだけ返す、公開時に保存した HTML。未公開の版は null */
   renderedHtml?: string | null;
 }

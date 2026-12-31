@@ -88,6 +88,8 @@ const BLANK: NoteDraft = {
   coEditors: [],
   editing: null,
   hasUnpublishedChanges: true,
+  relationIds: [],
+  relationsChanged: false,
   lastEditedByType: 'human',
   acceptsComments: true,
   secrets: { findings: [], complete: true },
@@ -1271,6 +1273,8 @@ oracleProperty({
       visibility,
       publishedRevision: 1,
       hasUnpublishedChanges: false,
+      relationIds: [],
+      relationsChanged: false,
     };
     const writeText = vi.fn(async (_: string) => {});
     vi.stubGlobal('navigator', {
@@ -1290,6 +1294,8 @@ oracleProperty({
         version: 2,
         markdown: '本文追記',
         hasUnpublishedChanges: true,
+        relationIds: [],
+        relationsChanged: false,
       });
     let result: unknown;
     try {
@@ -1490,6 +1496,8 @@ oracleProperty({
       coEditors: [member],
       publishedRevision: 1,
       hasUnpublishedChanges: false,
+      relationIds: [],
+      relationsChanged: false,
     };
     let saved = note;
     let blocked = false;
@@ -1523,6 +1531,8 @@ oracleProperty({
           markdown: body.markdown,
           version: saved.version + 1,
           hasUnpublishedChanges: true,
+          relationIds: [],
+          relationsChanged: false,
         };
       if (first) {
         await pending;
@@ -1979,6 +1989,8 @@ oracleProperty({
           ...(edit ? updated : note),
           publishedRevision: 1,
           hasUnpublishedChanges: false,
+          relationIds: [],
+          relationsChanged: false,
         }),
       );
       result.push(blocked());

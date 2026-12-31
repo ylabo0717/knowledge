@@ -303,6 +303,7 @@ describe('listConnections の候補', () => {
     const from = { noteId: list, revision: 1, heading };
     expect(await s.connect(alice, list, { heading: 'err_42' })).toEqual({
       kind: 'found',
+      typedRelations: [],
       source: { note: expect.objectContaining({ id: list }), revision: 1, heading },
       relations: [],
       suggestions: [

@@ -116,12 +116,14 @@ describe('API のエラーの説明', () => {
       'HEADING_NOT_FOUND',
       'NOT_READY',
       'PRECONDITION_REQUIRED',
+      'RELATIONS_REFUSED',
       'REVISION_CHANGED',
       'SECRETS_FOUND',
       'SECRETS_REFUSED',
       'TEXT_NOT_FOUND',
       'TEXT_NOT_UNIQUE',
       'TOO_MANY_OPERATION_REQUESTS',
+      'TOO_MANY_RELATIONS',
       'UPLOAD_URL_NOT_FOUND',
     ]);
   });

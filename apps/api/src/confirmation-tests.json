@@ -7,6 +7,10 @@
     "file": "notes.test.ts",
     "titles": ["本文の別の行を保存した後は、同じ語句が残っていても古い版で部分更新しない"]
   },
+  "PATCH /notes/{id}/draft/relations": {
+    "file": "notes.test.ts",
+    "titles": ["本文を直した後は、直す前の版で関係を付けず、付いている関係も変えない"]
+  },
   "DELETE /notes/{id}": {
     "file": "notes.test.ts",
     "titles": [

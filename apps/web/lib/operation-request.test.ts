@@ -187,6 +187,23 @@ describe('依頼の内容の見せ方', () => {
     expect(rows.map(({ value }) => value)).toEqual(['なし', '無題']);
   });
 
+  it('公開する関係の相手が読めなくなったことと、関係をすべて外したことを見分けられる', () => {
+    const fields = ['exceptedNote', 'supplementedNote', 'requiredNote', 'resolvedNote'] as const;
+    const target = [...fields, 'relations' as const].map((field) => ({
+      field,
+      value: null,
+      detail: null,
+    }));
+    const rows = requestRows('notes.publish', { ...none, target }, {}, words);
+    expect(rows.map(({ label, value }) => `${label}: ${value}`)).toEqual([
+      '例外の対象: 閲覧できなくなったノート',
+      '補足の対象: 閲覧できなくなったノート',
+      '前提となるノート: 閲覧できなくなったノート',
+      '対策の対象: 閲覧できなくなったノート',
+      'ほかのノートとの関係: なし',
+    ]);
+  });
+
   it('変更する項目にはいまの値を添え、書かずに空になる項目も見せる', () => {
     const rows = requestRows(
       'me.update',

@@ -1,4 +1,6 @@
 import {
+  anchorsIn,
+  type ConnectionFocus,
   type ConnectionMentions,
   type ConnectionRelation,
   type ConnectionSuggestion,
@@ -9,11 +11,21 @@ import {
   type FoundNote,
   type Mention,
   mentionsIn,
+  type PublishedRelation,
   rankCandidates,
+  type TypedRelation,
 } from '../domain/connection.js';
 import type { LinkContext, Note, PublishedNote, Viewer } from '../domain/note.js';
+import { relationPlacesIn } from '../domain/relation-place.js';
 import type { NoteRepository, SearchCursor, SearchIndex } from '../ports/index.js';
 import { getNote } from './notes.js';
+import { publishedPlaces } from './published-places.js';
+
+/**
+ * 一度に相手の本文と照らす、種類のある関係の数の上限。1 件ずつ相手の本文を読むので、多くのノートから付けられ、根拠のなくなったものが
+ * 続くノートでも、手間を抑える
+ */
+const CHECKED_RELATIONS_MAX = 50;
 
 /** つながりの操作が使う接続口。同じコードのあるノートは、検索の索引で探す */
 export interface ConnectionDeps {
@@ -27,7 +39,7 @@ export interface ConnectionQuery {
   revision: number;
   /** 起点の節の見出しのアンカー。省けばノート全体 */
   heading?: string | undefined;
-  /** relations と suggestions を合わせて返す最大の件数 */
+  /** typedRelations と relations と suggestions を合わせて返す最大の件数 */
   limit: number;
 }
 
@@ -36,6 +48,7 @@ export type ListConnectionsResult =
       kind: 'found';
       /** 起点。heading は求めた節の見出しで、ノート全体なら null */
       source: PublishedNote & { heading: LinkContext['heading'] };
+      typedRelations: TypedRelation[];
       relations: ConnectionRelation[];
       suggestions: ConnectionSuggestion[];
       truncated: boolean;
@@ -46,8 +59,9 @@ export type ListConnectionsResult =
   | { kind: 'heading_not_found' };
 
 /**
- * ノートか節のつながり（GET /notes/{id}/connections）。求めた節（heading を省けばノート全体）の
- * 中から書いたリンク、候補、残りの関係（このノートへのリンクと、節を特定できないリンク）の順に、合わせて limit 件まで返す。起点を読めるかは getNote と同じで、相手は一覧（listNotes）に並ぶ
+ * ノートか節のつながり（GET /notes/{id}/connections）。求めた節（heading を省けばノート全体）の種類のある関係（どちら向きも）、
+ * 中から書いたリンク、候補、残りの関係（このノートへのリンクと、節を特定できないリンク）の順に、合わせて limit 件まで返す。種類のある関係は、
+ * リンクと候補があれば limit の半分までにする。起点を読めるかは getNote と同じで、相手は一覧（listNotes）に並ぶ
  * 公開済みのノートだけ。truncated も、いま読める相手だけで数えて決める（索引に残った、もう読めないノートがあることを伝えない）。
  * 途中で起点が公開し直されると、読んだ節と新しいリンクが混ざるので、最後にいまの版を確かめ直す。閲覧としては記録しない
  */
@@ -63,11 +77,23 @@ export async function listConnections(
   if (focus === null) return { kind: 'heading_not_found' };
 
   const mentions = mentionsIn(source.body, focus.range);
-  const [links, backlinks, titled] = await Promise.all([
+  const [declared, links, backlinks, titled] = await Promise.all([
+    deps.notes.listRelations(source.id, viewer.userId),
     deps.notes.listOutgoingLinks(source.id, viewer.userId),
     deps.notes.listBacklinks(source.id, viewer.userId),
     deps.notes.findPublishedByTitles([...mentions.titles.keys()], viewer.userId),
   ]);
+  // 書き手が確かめた関係は、リンクや候補より先に並べる。残りがあるかを知るために 1 件多く確かめる
+  const { found: typed, omitted } = await confirmed(
+    deps,
+    viewer,
+    source,
+    focus,
+    declared,
+    limit + 1,
+  );
+  // ほかの多くのノートから関係を付けられても、起点から書いたリンクと候補を押し出さないよう、半分は空けておく
+  const room = limit - Math.min(typed.length, Math.ceil(limit / 2));
   const relations = connectionRelations(source, focus, links, backlinks);
   // 起点へのリンクは節によらず同じで数も多いことがあるので、起点の文字から見つけた候補を押し出さないよう後に回す
   const isRequested = (r: ConnectionRelation) =>
@@ -77,15 +103,16 @@ export async function listConnections(
 
   // 位置が分からず、節の中か決められないリンクの相手も、リンクのない候補には入れない
   const linked = relations.filter((r) => r.direction === 'outgoing');
-  const excluded = new Set([source.id, ...linked.map((r) => r.note.id)]);
-  const first = requested.slice(0, limit);
+  const excluded = new Set([source.id, ...[...typed, ...linked].map((r) => r.note.id)]);
+  const first = requested.slice(0, room);
   // 候補を置ける件数と、残りがあるかを知るための 1 件
-  const enough = limit - first.length + 1;
+  const enough = room - first.length + 1;
   const found = await findCandidates(deps, viewer, mentions, titled, excluded, enough);
   const candidates = rankCandidates(mentions, found);
 
-  const picked = candidates.slice(0, limit - first.length);
-  const last = around.slice(0, limit - first.length - picked.length);
+  const picked = candidates.slice(0, room - first.length);
+  const typedRelations = typed.slice(0, limit - first.length - picked.length);
+  const last = around.slice(0, limit - typedRelations.length - first.length - picked.length);
   const suggestions = await withReasons(deps, viewer, source, mentions, picked, titled);
 
   const [current] = await deps.notes.findSummaries([source.id], viewer.userId);
@@ -96,11 +123,56 @@ export async function listConnections(
   return {
     kind: 'found',
     source: { note: current, revision, heading: focus.heading },
+    typedRelations,
     relations: [...first, ...last],
     suggestions,
     truncated:
-      mentions.codesOmitted || requested.length + candidates.length + around.length > limit,
+      omitted ||
+      mentions.codesOmitted ||
+      typed.length + requested.length + candidates.length + around.length > limit,
   };
+}
+
+/**
+ * 公開中の版に付いている関係のうち、focus の節にあって、根拠の節と文がどちらのノートのいまの公開中の版にもあるものを、enough 件そろうまで選ぶ。
+ * 本文が変わって根拠のなくなった関係は、意味が変わったかもしれないので返さない。調べている間に公開し直された相手のものも除く。
+ * 相手の本文と照らすのは CHECKED_RELATIONS_MAX 件までで、omitted は、そろう前に上限に届いて照らさなかった関係があるか
+ */
+async function confirmed(
+  { notes }: Pick<ConnectionDeps, 'notes'>,
+  viewer: Viewer,
+  source: Note,
+  { heading, range }: ConnectionFocus,
+  declared: readonly PublishedRelation[],
+  enough: number,
+): Promise<{ found: TypedRelation[]; omitted: boolean }> {
+  if (declared.length === 0) return { found: [], omitted: false };
+  const anchors = anchorsIn(source, range);
+  const ownPlace = relationPlacesIn(source);
+  const placesOf = publishedPlaces(notes, viewer);
+  const found: TypedRelation[] = [];
+  let checked = 0;
+  for (const { note, revision, direction, relation } of declared) {
+    if (found.length >= enough) break;
+    const { source: from, target: to, kind, condition } = relation;
+    const [here, there] = direction === 'outgoing' ? [from, to] : [to, from];
+    if (heading !== null && !anchors.has(here.heading ?? '')) continue;
+    const ownFound = ownPlace(here);
+    if (ownFound === null) continue;
+    if (checked === CHECKED_RELATIONS_MAX) return { found, omitted: true };
+    checked += 1;
+    const places = await placesOf(note.id);
+    const otherFound = places?.revision === revision ? places.find(there) : null;
+    if (otherFound === null) continue;
+    const own = { noteId: source.id, revision: source.revision, ...ownFound };
+    const other = { noteId: note.id, revision, ...otherFound };
+    const evidence =
+      direction === 'outgoing'
+        ? { sourceEvidence: own, targetEvidence: other }
+        : { sourceEvidence: other, targetEvidence: own };
+    found.push({ note, revision, kind, direction, condition, ...evidence });
+  }
+  return { found, omitted: false };
 }
 
 /**

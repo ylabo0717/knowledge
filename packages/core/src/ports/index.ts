@@ -22,6 +22,7 @@ import type {
   AuditLogRecord,
 } from '../domain/audit.js';
 import type { CommentPlace, CommentQuote, StoredComment } from '../domain/comment.js';
+import type { PublishedRelation } from '../domain/connection.js';
 import type {
   AttachmentChunk,
   EmbeddingChunk,
@@ -74,6 +75,7 @@ import type {
   NotificationTarget,
 } from '../domain/notification.js';
 import type { OperationOutcome, OperationRequest } from '../domain/operation-request.js';
+import type { NoteRelation } from '../domain/relation.js';
 import type {
   DiffStats,
   FeedKind,
@@ -676,6 +678,7 @@ export interface NoteForUpdate {
   emoji: string | null;
   aiGenerated: boolean;
   body: string;
+  relations: NoteRelation[];
   /** 最後に開いた編集の番号。閉じても保持し、次に開くときに増やす */
   sessionGeneration: number;
   /** 編集中の人のセッション。閉じていれば null */
@@ -691,6 +694,7 @@ export interface NoteForUpdate {
     emoji: string | null;
     aiGenerated: boolean;
     body: string;
+    relations: NoteRelation[];
     authorType: AuthorType;
   } | null;
   /**
@@ -737,6 +741,8 @@ export interface NoteUpdate {
   emoji: string | null;
   aiGenerated: boolean;
   body: string;
+  /** ほかのノートとの種類のある関係（付けた順） */
+  relations: NoteRelation[];
   /**
    * 本文に新しく入ったファイルを書き入れた人（listAttachmentWriters）。前の版に戻す書き込みは、戻した人が中のファイルを
    * 書き入れたわけではないので null
@@ -826,7 +832,7 @@ export type NotePublishDecision =
   | { kind: 'successor_replaced' }
   | { kind: 'publish'; publication: NotePublication }
   | { kind: 'unchanged' }
-  /** 題・タグ・本文か、また読めるようになる以前の版に秘密情報があり（調べきれないときも）、公開させない */
+  /** 題・タグ・本文・関係の条件か、また読めるようになる以前の版に秘密情報があり（調べきれないときも）、公開させない */
   | { kind: 'secrets' }
   /** 本文を変換しきれず（MarkdownRenderer.render が null）、HTML を作れないので、公開させない */
   | { kind: 'too_complex' }
@@ -1244,6 +1250,13 @@ export interface NoteRepository {
    * 保存したリンクのまわり（OutgoingLink.context）。sourceId のノートを読めるかは確かめない（中核が決める）。ID の形が正しくなければ空
    */
   listOutgoingLinks(sourceId: string, readableBy: string): Promise<LinkedNote[]>;
+  /**
+   * noteId のノートの公開中の版が付けている関係（outgoing、付けた順）と、ほかのノートの公開中の版が noteId に付けている関係（incoming、
+   * 付けたノートの並びは listBacklinks と同じで、その中では付けた順）を、outgoing を先にすべて返す。相手（outgoing なら関係の相手、incoming なら
+   * 付けたノート）は、公開中の版があって isListedFor(ノート, readableBy) が真のものだけ。revision は相手の公開中の版の番号。
+   * noteId のノートを読めるかも、根拠がいまもあるかも確かめない（中核が決める）。ID の形が正しくなければ空
+   */
+  listRelations(noteId: string, readableBy: string): Promise<PublishedRelation[]>;
   /**
    * noteId のノートの公開中の版の本文で呼んだ人と、呼んだ所の一文（公開したときに保存したもの）をすべて返す。順番は決めない。
    * その人がいまも有効か、ノートを読めるかは確かめない（中核が決める）。ID の形が正しくなければ空

@@ -100,6 +100,24 @@ export const retries: RetryScenario[] = [
     },
   })),
   {
+    name: '作成の応答で、関係が付いていたと分かったら、公開先に反映する',
+    initial: fresh,
+    events: [
+      edit,
+      save,
+      {
+        type: 'created',
+        current: { ...created, relationIds: ['r1'], relationsChanged: true },
+      },
+    ],
+    expected: {
+      state: {
+        note: { relationIds: ['r1'], relationsChanged: true },
+        target: { relationIds: ['r1'], relationsChanged: true },
+      },
+    },
+  },
+  {
     name: '作成の応答が更新中にもう一度届いても追記を保存済みにしない',
     initial: fresh,
     events: [

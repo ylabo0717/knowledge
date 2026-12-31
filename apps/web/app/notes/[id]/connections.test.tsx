@@ -53,6 +53,7 @@ it('書いた人が古いとした相手は、題のリンクの名前に「古�
     source: { id: 'n-1', title: '入口', url: '/notes/n-1', revision: 1, heading: null },
     relations: [linked('old', 'outdated'), linked('new', 'normal')],
     suggestions: [],
+    typedRelations: [],
     truncated: false,
   });
   await act(async () =>
@@ -65,4 +66,37 @@ it('書いた人が古いとした相手は、題のリンクの名前に「古�
   await act(async () => document.querySelector<HTMLElement>('.connections-button')?.click());
   const names = [...document.querySelectorAll('a')].map((a) => a.textContent?.trim());
   expect(names).toEqual(['復旧手順 古い情報', '復旧手順']);
+});
+
+it('同じ題の節が 2 つある相手に、種類・条件・文が同じ関係を付けても、React の key が重ならない', async () => {
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const text = '戻す前に、いまの状態を控える。';
+  const typed = (anchor: string) => ({
+    kind: 'exception_to',
+    direction: 'incoming',
+    condition: null,
+    note: linked('b', 'normal').note,
+    sourceEvidence: { noteId: 'b', revision: 1, heading: { text: '手順', anchor }, text },
+    targetEvidence: { noteId: 'n-1', revision: 1, heading: null, text: '元に戻す。' },
+  });
+  api.connections.mockResolvedValue({
+    source: { id: 'n-1', title: '入口', url: '/notes/n-1', revision: 1, heading: null },
+    relations: [],
+    suggestions: [],
+    typedRelations: [typed('手順'), typed('手順-1')],
+    truncated: false,
+  });
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <Connections id="n-1" revision={1} />
+      </WithMessages>,
+    ),
+  );
+  await act(async () => document.querySelector<HTMLElement>('.connections-button')?.click());
+  const shown = document.body.textContent?.split(text).length;
+  const errors = logged.mock.calls.map(([message]) => String(message));
+  logged.mockRestore();
+  expect(shown).toBe(3);
+  expect(errors.filter((message) => message.includes('same key'))).toEqual([]);
 });

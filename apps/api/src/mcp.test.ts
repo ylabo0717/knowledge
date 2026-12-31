@@ -2644,6 +2644,44 @@ describe('MCP（/mcp）', () => {
     });
   });
 
+  it('change_note_relations で付けた関係は、AI の版の下書きに入り、公開すると相手から get_note_connections でたどれる', async () => {
+    const s = setup();
+    const ai = await s.connect(s.token('alice', ['notes:write']));
+    const other = await s.connect(s.token('bob', ['notes:write']));
+    const common = await newNote(other, 'reset で取り消す');
+    await publishSeen(other, common);
+    const exception = await newNote(ai, 'revert で打ち消す');
+    const relation = {
+      kind: 'exception_to',
+      condition: 'push 済みのとき',
+      source: { heading: null, evidence: 'revert で打ち消す' },
+      target: { noteId: common.id, revision: 1, heading: null, evidence: 'reset で取り消す' },
+    };
+    const { id, version } = exception;
+    const args = { id, version, add: [relation] };
+    const changed = await call<Draft>(ai, 'change_note_relations', args);
+    expect(changed).toMatchObject({
+      lastEditedByType: 'agent',
+      relations: [{ kind: relation.kind }],
+    });
+    expect(changed).not.toHaveProperty('markdown');
+    expect(
+      await callError(ai, 'change_note_relations', { ...args, version: changed.version }),
+    ).toMatchObject({ code: 'RELATIONS_REFUSED', data: { problems: [{ reason: 'duplicate' }] } });
+    expect(await call(ai, 'get_draft_relations', { id })).toMatchObject({
+      relations: [{ source: { found: true }, target: { found: true } }],
+    });
+
+    const seen = { id: common.id, revision: 1 };
+    expect(await call(other, 'get_note_connections', seen)).toMatchObject({ typedRelations: [] });
+    await publishSeen(ai, changed);
+    expect(await call(other, 'get_note_connections', seen)).toMatchObject({
+      typedRelations: [
+        { kind: 'exception_to', direction: 'incoming', condition: 'push 済みのとき', note: { id } },
+      ],
+    });
+  });
+
   it('get_draft_section で見出しと節を読み、edit_draft で一部だけを直す。全文は往復しない', async () => {
     const s = setup();
     const ai = await s.connect(s.token('alice', ['notes:draft']));

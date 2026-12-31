@@ -20,6 +20,8 @@ const draft: NoteDraft = {
   coEditors: [],
   editing: null,
   hasUnpublishedChanges: true,
+  relationIds: [],
+  relationsChanged: false,
   lastEditedByType: 'agent',
   acceptsComments: true,
   secrets: { findings: [], complete: true },

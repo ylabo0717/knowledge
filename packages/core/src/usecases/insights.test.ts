@@ -106,6 +106,7 @@ describe('getMyInsights', () => {
       resolveLinks: unused,
       listBacklinks: unused,
       listOutgoingLinks: unused,
+      listRelations: unused,
       listMentions: unused,
       findPublishedByTitles: unused,
       countBacklinks: ask('countBacklinks', data.backlinks ?? new Map()),

@@ -41,7 +41,7 @@
     "NOTE_BEING_EDITED": "ほかの人が編集しています。編集が終わるのを待つか編集を引き継いでから、もう一度試してください。",
     "NOTE_PRIVATE": "非公開のノートには共同編集者を追加できません。公開範囲を変更してから、もう一度試してください。",
     "NOTE_TRASHED": "このノートはすでに作成され、そのあとゴミ箱に移されました。続けるには、ゴミ箱から元に戻してください。",
-    "PUBLISH_TARGET_CHANGED": "ほかの画面で公開範囲・読める人・共同編集者・公開中のバージョンのどれかが変更されたため、公開も公開範囲の変更もしていません。下書きはそのままです。最新の公開先を確認してから、もう一度送信してください。",
+    "PUBLISH_TARGET_CHANGED": "ほかの画面で公開範囲・読める人・共同編集者・公開中のバージョン・ほかのノートとの関係のどれかが変更されたため、公開も公開範囲の変更もしていません。下書きはそのままです。最新の公開先を確認してから、もう一度送信してください。",
     "BODY_TOO_COMPLEX": "本文が長すぎるか複雑すぎるため、公開できませんでした。ノートを分けてください。",
     "IDEMPOTENCY_KEY_REUSED": "この Idempotency-Key は、内容の違うリクエストですでに使われています。新しく作成するには、新しい値を使ってください。",
     "PAYLOAD_TOO_LARGE": "ファイルが大きすぎます。画像は {imageMax} MB、そのほかのファイルは {fileMax} MB までです。",
@@ -1017,6 +1017,7 @@
     "none": "関連するノートはありません。",
     "more": "ほかにもあります。",
     "group": {
+      "typed": "例外・補足・前提・対策",
       "outgoing": "リンク先",
       "suggested": "候補",
       "incoming": "リンク元"
@@ -1037,7 +1038,22 @@
       "note": "このノートからリンク"
     },
     "mention": "{range, select, note {このノート} other {この節}}でタイトルに言及{sameTitle, select, yes {（同じタイトルのノートがほかにもあります）} other {}}",
-    "identifier": "同じコード {identifier}（同じシステムとは限りません）"
+    "identifier": "同じコード {identifier}（同じシステムとは限りません）",
+    "typed": {
+      "outgoing": {
+        "exception_to": "{range, select, note {このノート} other {この節}}が例外になる内容",
+        "supplements": "{range, select, note {このノート} other {この節}}が補足する内容",
+        "depends_on": "{range, select, note {このノート} other {この節}}の前提",
+        "resolves": "{range, select, note {このノート} other {この節}}が対策になる問題"
+      },
+      "incoming": {
+        "exception_to": "{range, select, note {このノート} other {この節}}の例外",
+        "supplements": "{range, select, note {このノート} other {この節}}の補足",
+        "depends_on": "{range, select, note {このノート} other {この節}}を前提とする内容",
+        "resolves": "{range, select, note {このノート} other {この節}}の問題への対策"
+      },
+      "when": "{label}：{condition}"
+    }
   },
   "ConnectionButtons": {
     "ofSection": "この節の関連",
@@ -1527,7 +1543,7 @@
   },
   "SecretWarning": {
     "found": "秘密情報（パスワードやアクセスキーなど）の可能性がある文字列が見つかりました。ほかの人に見せてよいか確認してください。",
-    "item": "{count, plural, =0 {} other {以前のバージョン {revisions} の}}{place, select, title {タイトル} tags {タグ} other {本文 {line} 行目}}（{description}）: <code>{excerpt}</code>",
+    "item": "{count, plural, =0 {} other {以前のバージョン {revisions} の}}{place, select, title {タイトル} tags {タグ} relations {ほかのノートとの関係の条件} other {本文 {line} 行目}}（{description}）: <code>{excerpt}</code>",
     "incomplete": "{past, select, yes {内容が長いか、以前に全員に公開したバージョンが多いため、秘密情報が含まれていないかを最後まで確認できませんでした。以前のバージョンも含めて、ほかの人に見せてよいか、ご自身で確認してください。} other {内容が長いため、秘密情報が含まれていないかを最後まで確認できませんでした。ほかの人に見せてよいか、ご自身で確認してください。}}"
   },
   "Publish": {
@@ -1544,7 +1560,7 @@
       "notPublished": "{closed, select, yes {もう一度確認しましたが、この内容を確定できたことを確認できませんでした。下書きは保存されています。確定するには、もう一度「{open}」から操作してください。} other {公開状態を確認しましたが、この内容が公開されたことを確認できませんでした。下書きは保存されています。公開するには、もう一度「{open}」から操作してください。}}"
     },
     "current": "公開先: {visibility}・<a>バージョン {publishedRevision}</a> を{closed, select, yes {確定済み} other {公開中}}",
-    "targetChanged": "ほかの画面で公開先が変わりました。「{open}」から、もう一度確認してください。",
+    "targetChanged": "ほかの画面で公開先か、ほかのノートとの関係が変わりました。「{open}」から、もう一度確認してください。",
     "review": "確認する内容",
     "unchanged": "下書きが{closed, select, yes {確定済み} other {公開中}}のバージョンと同じため、新しいバージョンは作成していません。",
     "stale": "確認を開いたあとに、タイトル・タグ・絵文字・AI 生成・本文のいずれかが変更されました。最新の内容をもう一度確認してください。",
@@ -1561,12 +1577,13 @@
     "unresolvedLinks": "{titles}のリンク先を選んでください。本文で [[ に続けてタイトルを打ち直し、候補の番号を確認して選びます。このまま公開すると文字だけになります。",
     "closedLinks": "開けない人がいるリンクが {links} 件あります。リンク先が未公開か、一部の人だけに公開されているか、削除されています。リンクの文字は、このノートを読む全員に表示されます。",
     "target": {
-      "changed": "ほかの画面で公開先か共同編集者が変更されたため、公開も公開範囲の変更もしていません。書いた内容は下書きに保存されています。",
+      "changed": "ほかの画面で公開先・共同編集者・ほかのノートとの関係のどれかが変更されたため、公開も公開範囲の変更もしていません。書いた内容は下書きに保存されています。",
       "reviewed": "確認していた公開先: {target}",
       "current": "いまの公開先: {targetChanged}",
       "accept": "最新の公開先を確認",
       "coEditors": "共同編集者: {before} → {after}",
-      "nobody": "なし"
+      "nobody": "なし",
+      "relations": "ほかのノートとの関係が変更されました"
     },
     "conflict": "ほかの画面で更新されていたため、公開していません。この画面を閉じて、どちらの内容を残すかを選んでください。",
     "beingEdited": "ほかの人が編集しているため、公開していません。この確認を閉じて、編集が終わるのを待つか、編集を引き継いでください。",
@@ -1671,6 +1688,22 @@
       "public": "ログインした人全員",
       "restricted": "選んだ人と管理者",
       "private": "自分と管理者だけ"
+    },
+    "relations": {
+      "label": "ほかのノートとの関係",
+      "loading": "ほかのノートとの関係を確認中…",
+      "failed": "ほかのノートとの関係を確認できませんでした。",
+      "retry": "関係を再確認",
+      "title": "「{title}」",
+      "hidden": "閲覧できなくなったノート",
+      "kind": {
+        "exception_to": "{note}の例外",
+        "supplements": "{note}の補足",
+        "depends_on": "{note}が前提",
+        "resolves": "{note}の対策"
+      },
+      "when": "{relation}：{condition}",
+      "unseen": "根拠の文を確認できないため、公開しても読者には表示されません"
     }
   },
   "BodyEditor": {
@@ -2771,6 +2804,11 @@
       "newAvatar": "新しい画像",
       "reader": "追加する人",
       "removedCoEditor": "共同編集者から外れる人",
+      "relations": "ほかのノートとの関係",
+      "exceptedNote": "例外の対象",
+      "supplementedNote": "補足の対象",
+      "requiredNote": "前提となるノート",
+      "resolvedNote": "対策の対象",
       "user": "ユーザー",
       "newOwner": "引き継ぐ人",
       "transferredNote": "引き継ぐノート",
@@ -2787,6 +2825,7 @@
       "lastDelivered": "最後に届いた日時"
     },
     "current": "現在: {value}",
+    "hiddenNote": "閲覧できなくなったノート",
     "none": "なし",
     "separator": "、",
     "on": "オン",
@@ -3874,7 +3913,7 @@
       "CONFLICT": "ほかの画面の更新と食い違った",
       "NOTE_BEING_EDITED": "ほかの人が編集していた",
       "NOTE_PRIVATE": "非公開のノートに共同編集者を追加しようとした",
-      "PUBLISH_TARGET_CHANGED": "ほかの画面で公開範囲・指定読者・共同編集者・公開中のバージョンのどれかが変わった",
+      "PUBLISH_TARGET_CHANGED": "ほかの画面で公開範囲・指定読者・共同編集者・公開中のバージョン・ほかのノートとの関係のどれかが変わった",
       "PAYLOAD_TOO_LARGE": "大きすぎる",
       "UPLOAD_QUOTA_EXCEEDED": "添付ファイルの合計が 1 人あたりの上限を超える",
       "UNSUPPORTED_MEDIA_TYPE": "添付できない種類のファイル",

@@ -19,7 +19,7 @@ import { publicationAudience } from './restricted-audience';
  * 自動保存は本人だけの下書きで、公開の確認（「公開設定へ」「変更を確認」で開く）で確定を押すと、確かめた題・タグ・本文を保存してから、
  * 保存したバージョン番号で公開を送る。確かめたあとに内容か公開先が変わっていたら、古い確認では公開しない（Confirmation）。
  * 確定のあとの入力は公開せず、公開のあとに次の下書きとして保存する。公開も同じ 1 つの要求の枠を使う。
- * 題・タグ・本文に秘密情報らしいものがあれば（保存したときに見つけたか、公開で止められたら）、見つけた箇所を出し、本人が確かめてから印を付けて送る。
+ * 題・タグ・本文・関係の条件に秘密情報らしいものがあれば（保存したときに見つけたか、公開で止められたら）、見つけた箇所を出し、本人が確かめてから印を付けて送る。
  * 公開の要求には、確かめた公開先（公開範囲と、比べる公開中の版）を付ける。ほかの画面で公開先が変わっていて
  * 止められたら（409 PUBLISH_TARGET_CHANGED）、確かめた公開先といまの公開先を出し、本人がいまの公開先で確かめ直してから送り直す。
  * 初めての公開では、確認で選んだ公開範囲と読める人（Confirmation.audience）も公開の要求に入れ、公開と同時に反映する。
@@ -74,6 +74,8 @@ type NoteRef = Pick<
   | 'readers'
   | 'coEditors'
   | 'hasUnpublishedChanges'
+  | 'relationIds'
+  | 'relationsChanged'
   | 'acceptsComments'
   | 'secrets'
   | 'updatedAt'
@@ -111,15 +113,15 @@ type Fork =
 
 /**
  * 公開の確認で確かめる、いまの公開先。公開範囲と、指定した人（「指定した人だけ」でなければ空）と、共同編集者（非公開なら空）と、
- * 比べる公開中の版の番号（まだ公開していなければ null）。
+ * 比べる公開中の版の番号（まだ公開していなければ null）と、付いているほかのノートとの関係（relationIds。変わっていれば relationsChanged で、確認に中身を出す）。
  * 公開の要求に付け、サーバーはいまのノートと食い違えば公開しない（409 PUBLISH_TARGET_CHANGED）
  */
 export type PublishTarget = Pick<
   NoteDraft,
-  'visibility' | 'publishedRevision' | 'readers' | 'coEditors'
+  'visibility' | 'publishedRevision' | 'readers' | 'coEditors' | 'relationIds' | 'relationsChanged'
 >;
-/** 公開中の版を読んで分かる公開先。指定した人と共同編集者は、ノートを読む API が返さないので分からない */
-export type SeenTarget = Omit<PublishTarget, 'readers' | 'coEditors'>;
+/** 公開中の版を読んで分かる公開先。指定した人・共同編集者・下書きの関係は、ノートを読む API が返さないので分からない */
+export type SeenTarget = Pick<PublishTarget, 'visibility' | 'publishedRevision'>;
 
 /** 公開先だけを取り出す */
 export const targetOf = (note: PublishTarget): PublishTarget => ({
@@ -127,12 +129,14 @@ export const targetOf = (note: PublishTarget): PublishTarget => ({
   publishedRevision: note.publishedRevision,
   readers: note.readers,
   coEditors: note.coEditors,
+  relationIds: note.relationIds,
+  relationsChanged: note.relationsChanged,
 });
 
 const sameSeen = (a: SeenTarget, b: SeenTarget) =>
   a.visibility === b.visibility && a.publishedRevision === b.publishedRevision;
 /**
- * 読んで分かった公開先（seen）に合わせた target。指定した人と共同編集者は分からないので、確かめた人のままにする。
+ * 読んで分かった公開先（seen）に合わせた target。指定した人・共同編集者・関係は分からないので、確かめたもののままにする。
  * 違っていれば、公開したときに照合で止まり、確かめ直せる
  */
 const withSeen = (target: PublishTarget, seen: SeenTarget): PublishTarget => ({
@@ -140,7 +144,15 @@ const withSeen = (target: PublishTarget, seen: SeenTarget): PublishTarget => ({
   publishedRevision: seen.publishedRevision,
 });
 export const sameTarget = (a: PublishTarget, b: PublishTarget): boolean =>
-  sameSeen(a, b) && sameAudience(a, b) && peopleKey(a.coEditors) === peopleKey(b.coEditors);
+  sameSeen(a, b) &&
+  sameAudience(a, b) &&
+  peopleKey(a.coEditors) === peopleKey(b.coEditors) &&
+  sameRelationIds(a, b);
+type WithRelations = Pick<PublishTarget, 'relationIds'>;
+
+/** 付いている関係が同じか。関係は中身を直さず付け替えるので、id と順番が同じなら同じ */
+export const sameRelationIds = (a: WithRelations, b: WithRelations): boolean =>
+  a.relationIds.join() === b.relationIds.join();
 
 /**
  * 公開の確認で、本人が確かめた内容。題・タグ・本文（添付は本文から決まる）と、いまの公開先（target）と、公開と同時に反映する
@@ -298,12 +310,13 @@ export interface AutosaveState {
         expectedSuccessorId?: string | undefined;
       })
     | null;
-  /** 秘密情報らしいもの（か、調べきれなかったこと）で公開を止められた。本人が確かめるか題・タグ・本文を書き換えるまで出す */
+  /** 秘密情報らしいもの（か、調べきれなかったこと）で公開を止められた。本人が確かめるか、題・タグ・本文を書き換えるか、付いている関係が変わるまで出す */
   secretsFound: SecretScan | null;
   publishTrouble: PublishTrouble | null;
   /**
    * 本人が確かめる、いまの公開先。開いたときのノートの値で始め、公開できたとき、食い違いを見て確かめ直したとき、公開範囲のダイアログで
-   * 本人が反映したとき（公開中の版が同じ場合だけ）に変える。共同編集者を変えたときは、共同編集者だけを変える。保存の応答では変えない（ほかの画面で変わった公開先を、本人が見ないまま確かめたことにしない）
+   * 本人が反映したとき（公開中の版が同じ場合だけ）に変える。共同編集者を変えたときは、共同編集者だけを変える。
+   * 付いている関係は、保存・読み直しの応答でも、いまの下書きに合わせる（pointingTo）。ほかの公開先は、保存の応答では変えない（ほかの画面で変わった公開先を、本人が見ないまま確かめたことにしない）
    */
   target: PublishTarget;
   /**
@@ -463,6 +476,8 @@ export const refOf = (note: NoteDraft): NoteRef => ({
   readers: note.readers,
   coEditors: note.coEditors,
   hasUnpublishedChanges: note.hasUnpublishedChanges,
+  relationIds: note.relationIds,
+  relationsChanged: note.relationsChanged,
   acceptsComments: note.acceptsComments,
   secrets: note.secrets,
   updatedAt: note.updatedAt,
@@ -588,6 +603,8 @@ export function newAutosave(key: string, title = '', tags: string[] = []): Autos
       publishedRevision: null,
       readers: [],
       coEditors: [],
+      relationIds: [],
+      relationsChanged: false,
     },
     lastSavedAt: null,
   };
@@ -668,6 +685,28 @@ function startSave(state: AutosaveState, flush = false): Step {
   return sendSave(state, state.draft, false);
 }
 
+/**
+ * 次に確かめる公開先を next に替える。関係の条件にも秘密情報の検査が及ぶので、付いている関係が変わったら、
+ * 公開で止められたときの一覧を下ろす（いまの一覧は note.secrets にある）。残すと、見せていない場所まで確かめたことにして公開する
+ */
+const targeting = ({ target, secretsFound }: AutosaveState, next: PublishTarget) => ({
+  target: next,
+  secretsFound: sameRelationIds(target, next) ? secretsFound : null,
+});
+
+/**
+ * いまの下書き（current）を指す。付いている関係は、版と一緒に変わり、公開の確認に中身を出すので、確かめる公開先にも写す。
+ * 写さないと、関係だけが公開中の版と違うときに、確認が「変更はない」として公開できない
+ */
+const pointingTo = (state: AutosaveState, current: NoteDraft) => ({
+  note: refOf(current),
+  ...targeting(state, {
+    ...state.target,
+    relationIds: current.relationIds,
+    relationsChanged: current.relationsChanged,
+  }),
+});
+
 /** 手元の内容と current（ほかで書かれたいまの下書き）の、どちらを残すかを選ばせる */
 const conflictWith = (state: AutosaveState, current: NoteDraft): AutosaveState => ({
   ...state,
@@ -693,7 +732,7 @@ const blocksPublish = ({ kind }: AutosaveState['status']): boolean =>
 function reconcile(state: AutosaveState, current: NoteDraft, sent: Draft, flush: boolean): Step {
   const savedAs = (saved: Draft): AutosaveState => ({
     ...state,
-    note: refOf(current),
+    ...pointingTo(state, current),
     saved,
     lastSavedAt: current.updatedAt,
     status: IDLE,
@@ -758,7 +797,9 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
         ...settlePeople(state, { visibility, readers, coEditors, trashScope: event.trashScope }),
         note: { ...state.note, ...current, trashScope: event.trashScope },
         // 公開範囲は本人が画面で確かめた。公開中の版まで替わっていたら、公開の前に中身も確かめ直させる
-        ...(seen ? { target: current, targetChanged: null } : { targetChanged: current }),
+        ...(seen
+          ? { ...targeting(state, current), targetChanged: null }
+          : { targetChanged: current }),
         // 結果の分からない公開を確かめるときに、公開と一緒に送った前の公開範囲へ戻さない
         publishTrouble:
           state.publishTrouble?.kind === 'unknown'
@@ -795,7 +836,12 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
     case 'created': {
       if (status.kind !== 'saving' || state.note.id !== null) return stay(state);
       const { current } = event;
-      const next = { ...state, note: refOf(current), status: IDLE, updatesInDoubt: [] };
+      const next = {
+        ...state,
+        ...pointingTo(state, current),
+        status: IDLE,
+        updatesInDoubt: [],
+      };
       // 送り直した作成には、先に作ったノートのいまの下書きが返る。送った内容と違えば（作ったあとにほかの画面で書き換えた）、
       // 上書きする前に、ほかの画面での更新との食い違いと同じく選ばせる
       if (!sameContent(contentOf(current), status.sent)) {
@@ -821,7 +867,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       return afterSaved(
         {
           ...state,
-          note: refOf(current),
+          ...pointingTo(state, current),
           saved: status.sent,
           lastSavedAt: current.updatedAt,
           status: IDLE,
@@ -885,7 +931,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
     }
     case 'acceptTarget':
       if (state.targetChanged === null) return stay(state);
-      return stay({ ...state, target: state.targetChanged, targetChanged: null });
+      return stay({ ...state, ...targeting(state, state.targetChanged), targetChanged: null });
     case 'publicationSeen': {
       // 公開を送っているあいだは、その応答（409 か成功）に任せる
       if (status.kind === 'publishing' || state.publishWanted !== null) return stay(state);
@@ -967,15 +1013,16 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       };
       const { audience } = publishTrouble;
       // 公開中の版が、押したときの内容を選んだ公開範囲で公開したものなら、送った公開は届いていた（公開できたときと同じにする）。
-      // やめるとした「情報が古い」の知らせが残っていれば、送った公開ではない。
+      // やめるとした「情報が古い」の知らせが残っていれば、送った公開ではない。関係を変えた公開は、中身が同じでも、版が進んでいなければ届いていない。
       // 確かめるまでに書き足して保存していれば、書き足した分は公開していない変更として残す
       if (
         published !== null &&
         now?.visibility === audience.visibility &&
         sameContent(published.content, publishTrouble.sent) &&
-        !(publishTrouble.clearOutdated && published.outdated)
+        !(publishTrouble.clearOutdated && published.outdated) &&
+        !(target.relationsChanged && published.revision === target.publishedRevision)
       ) {
-        const arrived = { ...applyAudience(target, audience), ...now };
+        const arrived = { ...applyAudience(target, audience), ...now, relationsChanged: false };
         return stay({
           ...state,
           note: {
@@ -1049,7 +1096,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       const { current } = status;
       return startSave({
         ...state,
-        note: refOf(current),
+        ...pointingTo(state, current),
         saved: contentOf(current),
         status: IDLE,
       });
@@ -1059,10 +1106,10 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       const { since, current } = event;
       // 読んでいる間に書き足していれば、その分を消さない。読んだ内容との差を出して、もう一度選ばせる
       if (!same(state.draft, since)) return stay({ ...state, status: { ...status, current } });
-      // 公開先は本文と別に確かめるので、読み込んでも変えない（違っていれば、次の公開の確認で確かめ直させる）
+      // 関係のほかの公開先は本文と別に確かめるので、読み込んでも変えない（違っていれば、次の公開の確認で確かめ直させる）
       return stay({
         ...state,
-        note: refOf(current),
+        ...pointingTo(state, current),
         saved: contentOf(current),
         draft: contentOf(current),
         status: IDLE,
@@ -1304,7 +1351,7 @@ export function publishWaitReason(
 }
 
 /**
- * 公開の確認で見せる秘密情報の警告。公開で止められた一覧（secretsFound）か、いまの題・タグ・本文を保存したときに見つけたもの
+ * 公開の確認で見せる秘密情報の警告。公開で止められた一覧（secretsFound）か、いまの題・タグ・本文・関係を保存したときに見つけたもの
  * （見つけたか、調べきれなかった）
  */
 export function secretsToConfirm(state: AutosaveState): SecretScan | null {

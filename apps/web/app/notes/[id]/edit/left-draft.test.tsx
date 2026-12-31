@@ -42,6 +42,8 @@ beforeEach(async () => {
       readers: [],
       coEditors: [],
       hasUnpublishedChanges: true,
+      relationIds: [],
+      relationsChanged: false,
       acceptsComments: true,
       secrets: { findings: [], complete: true },
       updatedAt: '2026-12-24T10:00:00+09:00',

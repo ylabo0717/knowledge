@@ -35,6 +35,7 @@ import {
   findOperationRequest,
   findOwnSelection,
   getDraft,
+  getDraftRelations,
   getRevision,
   hasRecentLogin,
   hasScope,
@@ -273,6 +274,14 @@ const REVERTS = {
   keep: 'keptNote',
 } as const;
 
+/** 関係の種類ごとの、相手のノートの見せ方 */
+const RELATED = {
+  exception_to: 'exceptedNote',
+  supplements: 'supplementedNote',
+  depends_on: 'requiredNote',
+  resolves: 'resolvedNote',
+} as const;
+
 const nothing = async (): Promise<Review> => ({ target: [], basis: null });
 
 /** アイコンにする画像。替えるときと同じ種類と大きさかを、本人に見せる前に確かめる */
@@ -319,6 +328,28 @@ const removedCoEditors = ({ coEditors }: NoteDraft, next: NextAudience | undefin
   next?.visibility === 'private'
     ? coEditors.map(({ displayName, handle }) => row('removedCoEditor', displayName, `@${handle}`))
     : [];
+
+/** 公開すると関係が変わるなら、公開したあとの関係。公開すると、相手のノートにも出る */
+async function changedRelations(
+  deps: AppDeps,
+  viewer: Viewer,
+  { id, relationsChanged }: NoteDraft,
+): Promise<Target[]> {
+  if (!relationsChanged) return [];
+  const read = await getDraftRelations(deps, viewer, id);
+  if (read.kind !== 'found') {
+    const { errorMap } = contract.notes.publish['~orpc'];
+    // 見出しを取り出せない本文は、公開しても同じ理由で断られる
+    throw read.kind === 'too_complex'
+      ? new ORPCError('BODY_TOO_COMPLEX', errorMap.BODY_TOO_COMPLEX)
+      : new ORPCError('NOT_FOUND', errorMap.NOT_FOUND);
+  }
+  if (read.relations.length === 0) return [row('relations', null)];
+  return read.relations.map(({ relation: { kind, condition }, target }) => ({
+    ...row(RELATED[kind], target?.note.title ?? null, condition),
+    ...(target && { page: `/notes/${target.note.id}` }),
+  }));
+}
 
 /** 公開範囲か読める人を next に変える操作で、本人に見せるもの。新しく読めるのは公開中の版なので、下書きではなくその版を見せる */
 async function sharing(id: string, next: NextAudience, reviewing: Reviewing) {
@@ -830,10 +861,19 @@ const REVIEWS: {
       target: [
         { ...noteRow('note', draft), page: `/notes/${draft.id}/edit` },
         ...removedCoEditors(draft, audience),
+        ...(await changedRelations(deps, viewer, draft)),
       ],
       secrets,
       basis: [draft.version, draft.title, coEditors, secrets?.findings],
-      confirmed: { ...input, body: { ...input.body, coEditors, ...confirmation(secrets) } },
+      confirmed: {
+        ...input,
+        body: {
+          ...input.body,
+          coEditors,
+          relationIds: draft.relations.map(({ id }) => id),
+          ...confirmation(secrets),
+        },
+      },
     };
   },
   'notes.purge': async ({ params }, { api }) => {

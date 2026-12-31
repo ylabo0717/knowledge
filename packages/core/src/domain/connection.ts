@@ -13,6 +13,7 @@ import {
   type PublishedNote,
   sectionRange,
 } from './note.js';
+import type { NoteRelation, RelationKind } from './relation.js';
 import { lineExcerptAt } from './search.js';
 
 /** 一度に調べるエラーコードの数の上限。コードごとに索引を引くので、コードの一覧のような本文でも引く回数を抑える */
@@ -44,6 +45,24 @@ export interface ConnectionRelation extends PublishedNote {
   direction: 'outgoing' | 'incoming';
   scope: 'section' | 'note';
   evidence: ConnectionEvidence | null;
+}
+
+/** 公開中の版に付いている関係と、相手のノート。direction は、読む起点から相手へ付けた関係（outgoing）か、相手から起点へ付けた関係（incoming）か */
+export interface PublishedRelation extends PublishedNote {
+  direction: 'outgoing' | 'incoming';
+  relation: NoteRelation;
+}
+
+/**
+ * 書き手が確かめて付けた、種類のある関係と、その相手のノート。direction が outgoing なら起点が関係を付けたノート（NoteRelation の起点）、
+ * incoming なら相手が付けたノート。sourceEvidence は付けたノートの、targetEvidence は付けられたノートの根拠で、どちらもいまの公開中の版にある
+ */
+export interface TypedRelation extends PublishedNote {
+  kind: RelationKind;
+  direction: 'outgoing' | 'incoming';
+  condition: string | null;
+  sourceEvidence: ConnectionEvidence;
+  targetEvidence: ConnectionEvidence;
 }
 
 /**
@@ -118,6 +137,15 @@ const linkEvidence = (
     text: context.sentence,
   };
 
+/** 範囲の中で始まる見出しのアンカー */
+export const anchorsIn = (
+  { headings }: Pick<PublishedText, 'headings'>,
+  range: BodyRange,
+): ReadonlySet<string> =>
+  new Set(
+    headings.filter((h) => range.start <= h.offset && h.offset < range.end).map((h) => h.anchor),
+  );
+
 /**
  * 起点からのリンク（links）と起点へのリンク（backlinks）を、参照の関係にする。節を求めたときは、links のうち位置が節の中のものを section、
  * 位置の分からないものを note とし、位置が節の外のものは除く。ノート全体なら、どれも note
@@ -128,11 +156,7 @@ export function connectionRelations(
   links: readonly LinkedNote[],
   backlinks: readonly Backlink[],
 ): ConnectionRelation[] {
-  const anchors = new Set(
-    source.headings
-      .filter((h) => range.start <= h.offset && h.offset < range.end)
-      .map((h) => h.anchor),
-  );
+  const anchors = anchorsIn(source, range);
   const outgoing = links.flatMap(({ note, revision, context }): ConnectionRelation[] => {
     const located = heading !== null && context !== null;
     if (located && !anchors.has(context.heading?.anchor ?? '')) return [];
