@@ -82,6 +82,24 @@ export async function authenticateRequest(
   return session === undefined ? null : authenticateSession(deps, session);
 }
 
+/**
+ * 手続きにしない Hono のルートで、要求の持ち主を確かめる。ダウンロード用の一時 URL から呼ばれたら（downloads.ts）、
+ * 確かめ終えた持ち主が c.env に入っている。外から来た要求の c.env は Node のサーバーが作るので、外からは入れられない
+ */
+export async function routeViewer(
+  deps: Pick<AppDeps, 'tokens' | 'sessions' | 'clock'>,
+  c: Context,
+): Promise<Viewer | null> {
+  const { viewer } = (c.env ?? {}) as { viewer?: Viewer };
+  return (
+    viewer ??
+    authenticateRequest(deps, {
+      authorization: c.req.header('authorization'),
+      session: getCookie(c, SESSION_COOKIE),
+    })
+  );
+}
+
 /** 契約が決めたエラーの status と文言 */
 interface DefinedError {
   status: number;
@@ -107,10 +125,7 @@ export async function authenticateRoute(
   },
 ): Promise<Viewer | Response> {
   const { meta, errorMap } = procedure['~orpc'];
-  const viewer = await authenticateRequest(deps, {
-    authorization: c.req.header('authorization'),
-    session: getCookie(c, SESSION_COOKIE),
-  });
+  const viewer = await routeViewer(deps, c);
   if (viewer === null) {
     const { status, message } = errorMap.UNAUTHORIZED;
     const response = problemResponse(toProblem({ code: 'UNAUTHORIZED', status, message }));

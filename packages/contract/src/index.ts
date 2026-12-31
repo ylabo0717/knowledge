@@ -2817,6 +2817,11 @@ const errors = {
     status: 404,
     message: 'ファイルが見つからないか、閲覧する権限がありません',
   },
+  DOWNLOAD_URL_NOT_FOUND: {
+    status: 404,
+    message:
+      'ダウンロード用の URL の期限が切れているか、正しくありません。新しい URL を発行してください。',
+  },
   UPLOAD_URL_NOT_FOUND: {
     status: 404,
     message:
@@ -3421,6 +3426,7 @@ const reader = withAuth({ kind: 'signedIn', scope: 'notes:read' });
 /** 本人（と共同編集者）にしか見えない下書きを書く操作。ほかの人に見えるもの・読める人・残っているものを変える操作は writer にする */
 const drafter = withAuth({ kind: 'signedIn', scope: 'notes:draft' });
 const tokenDrafter = withAuth({ kind: 'token', scope: 'notes:draft' });
+const tokenReader = withAuth({ kind: 'token', scope: 'notes:read' });
 const writer = withAuth({ kind: 'signedIn', scope: 'notes:write' });
 const AVATAR_RULE =
   'GET /avatars/{ユーザーID} の ETag（画像がなければ "none"）を引用符ごと If-Match に送る。省略は 428、確認後に変わっていれば 409。';
@@ -3474,7 +3480,7 @@ export const otherUser = {
 } as const;
 
 /**
- * 1 つの API トークンか、アップロード用の一時 URL で 1 分に送れる要求の数。止まらなくなったスクリプトや AI エージェントが、ほかの人の画面を遅くするのを防ぐ。
+ * 1 つの API トークンか、一時 URL で 1 分に送れる要求の数。止まらなくなったスクリプトや AI エージェントが、ほかの人の画面を遅くするのを防ぐ。
  * 1 件ずつ順に送るふつうの使い方では届かず、並べて送り続けると届く数にする
  */
 export const TOKEN_REQUESTS_PER_MINUTE = 600;
@@ -3598,6 +3604,16 @@ const mailTemplateChanged = {
 
 const trashTagMessage =
   'If-Match に下書きの version と publishedRevision（未公開は 0）を "3:2" の形で指定してください';
+
+/** 一時 URL で受け取れるファイルのパス。JSON でなくファイルを返すルートだけにする */
+const downloadPath = z
+  .string()
+  // 日本語の 1 文字は、URL の中で 9 文字になる
+  .max(ATTACHMENT_FILENAME_MAX_LENGTH * 9 + 100)
+  .regex(
+    /^\/(?:files\/[^/?#]+\/[^/?#]+(?:\?variant=(?:cover|pdf))?|avatars\/[^/?#]+|api\/v1\/notes\/[^/?#]+\.md(?:\?revision=\d+)?)$/,
+    '添付ファイル（/files/…）・ノートの原文（/api/v1/notes/{id}.md）・アイコン（/avatars/…）のパスを渡してください',
+  );
 
 export const contract = {
   health: anyone
@@ -5132,6 +5148,19 @@ export const contract = {
       .output(muteState),
   },
 
+  createDownloadUrl: tokenReader
+    .route({
+      method: 'POST',
+      path: '/download-urls',
+      successStatus: 201,
+      summary: 'ダウンロード用の一時 URL の発行',
+      description: `トークンを渡さずにファイルを 1 つ受け取れる一時的な URL（url）を返す。AI が MCP でつないでいて、API のトークンを自分では持っていないときに、大きなファイルや全文を読まずに手元へ保存するのに使う。path には、添付ファイルの url（/files/{id}/{ファイル名}）と、その pdfUrl・coverUrl（?variant=pdf か cover）、ノートの Markdown の原文（/api/v1/notes/{id}.md。?revision=番号 で版も選べる）、人のアイコン（/avatars/{userId}）を渡せる。url には GET を、期限（expiresAt。発行から 10 分か、発行に使ったトークンの期限の早い方）まで何度でも送れる（1 分に ${TOKEN_REQUESTS_PER_MINUTE} 回まで）。応答・Range・閲覧の記録は、path へトークンの持ち主として送ったときと同じ。読めるかは url へ送るたびに確かめるので、発行したあとに読めなくなったファイルは 404 になる。発行に使ったトークンを失効させると、url も使えなくなる。画面のログインのセッションからはできない（path へ直接送る）`,
+      tags: ['attachments'],
+    })
+    .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
+    .input(z.object({ path: downloadPath }))
+    .output(z.object({ url: z.url(), expiresAt: z.iso.datetime() })),
+
   preview: drafter
     .route({
       method: 'POST',
@@ -6334,7 +6363,7 @@ export const contract = {
           method: 'POST',
           path: '/admin/users/{id}/revoke-access',
           summary: 'ユーザーのログインとトークンの一括失効（管理）',
-          description: `端末をなくしたときなどに、ユーザーがこれまでに得たログインの手段をすべて使えなくし、ユーザーを返す。使えなくなるのは、ログイン中の画面、API トークンと、それで発行したアップロード用の一時 URL、まだ使っていないログインのコードと 1 回限りのログインのリンク、途中のログイン。あとからつないだ SSO のアカウントも外す（アカウントを作った SSO は残す）。アカウントの状態は変えないので、有効な人は新しくログインでき、トークンも発行し直せる。無効の人は、有効に戻しても前のトークンを使えない。取り消す操作はない。本人には知らせない。呼ぶたびに監査ログ（GET /admin/audit-logs）に残す。自分にも使え、そのときは自分の画面もログアウトになる。いない人は 404 USER_NOT_FOUND。${ADMIN_ONLY}`,
+          description: `端末をなくしたときなどに、ユーザーがこれまでに得たログインの手段をすべて使えなくし、ユーザーを返す。使えなくなるのは、ログイン中の画面、API トークンと、それで発行した一時 URL、まだ使っていないログインのコードと 1 回限りのログインのリンク、途中のログイン。あとからつないだ SSO のアカウントも外す（アカウントを作った SSO は残す）。アカウントの状態は変えないので、有効な人は新しくログインでき、トークンも発行し直せる。無効の人は、有効に戻しても前のトークンを使えない。取り消す操作はない。本人には知らせない。呼ぶたびに監査ログ（GET /admin/audit-logs）に残す。自分にも使え、そのときは自分の画面もログアウトになる。いない人は 404 USER_NOT_FOUND。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({
@@ -6997,6 +7026,23 @@ export const noteMarkdown = reader
   })
   .input(z.object({ id: z.string(), revision: markdownRevision }))
   .output(z.file().mime('text/markdown'));
+
+/** GET /downloads/{secret} の契約。応答がファイルなので、noteMarkdown と同じく oRPC の手続きにしない（apps/api の downloads.ts が受ける） */
+export const downloadFromUrl = anyone
+  .route({
+    method: 'GET',
+    path: '/downloads/{secret}',
+    summary: '一時 URL からのファイルのダウンロード',
+    description:
+      'POST /download-urls が返した url。発行したときの path のファイルを、そのまま返す。URL の秘密の値で持ち主を確かめるので、認証のヘッダーは要らない。期限が切れたか正しくない URL は 404 DOWNLOAD_URL_NOT_FOUND、ファイルがないかいまは読めなければ 404 NOT_FOUND',
+    tags: ['attachments'],
+  })
+  .errors({
+    DOWNLOAD_URL_NOT_FOUND: errors.DOWNLOAD_URL_NOT_FOUND,
+    NOT_FOUND: errors.NOT_FOUND,
+  })
+  .input(z.object({ secret: z.string() }))
+  .output(z.file());
 
 /**
  * GET /notes.zip の契約。応答が ZIP なので、noteMarkdown と同じく oRPC の手続きにしない（apps/api の notes-zip.ts が受ける）

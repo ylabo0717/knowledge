@@ -1,4 +1,10 @@
-import { contract, notesZip, ownNotesZip, tooManyWaiting } from '@knowledge/contract';
+import {
+  contract,
+  downloadFromUrl,
+  notesZip,
+  ownNotesZip,
+  tooManyWaiting,
+} from '@knowledge/contract';
 import { PIECE_BYTES } from '@knowledge/core';
 import type { Context, MiddlewareHandler } from 'hono';
 import { getCookie } from 'hono/cookie';
@@ -32,6 +38,11 @@ export const IDLE_MS = 30_000;
 const pathOf = (procedure: { '~orpc': { route: { path?: string } } }) =>
   `${API_PREFIX}${procedure['~orpc'].route.path}`;
 export const UPLOAD_PATH = pathOf(contract.attachments.upload);
+/** 一時 URL のパスの、秘密の値の前まで */
+const beforeSecret = (procedure: Parameters<typeof pathOf>[0]) =>
+  pathOf(procedure).replace('{secret}', '');
+export const UPLOAD_URL_PREFIX = beforeSecret(contract.attachments.uploadToUrl);
+export const DOWNLOAD_URL_PREFIX = beforeSecret(downloadFromUrl);
 const EXPORT_PATHS = new Set([pathOf(notesZip), pathOf(ownNotesZip)]);
 
 /** 空くのを待つ要求の列。だれも使わなくなったら消すので、たまり続けない */
@@ -47,11 +58,12 @@ interface Lane {
  * なるが、認証で断るだけなので軽い。
  * 何も付けない要求は限らない。1 つの列にまとめると、だれかがふさいだときに全員がログインできなくなり、分けるための手がかりもない。
  * ログインのほかは DB に触れずに断るので軽い。画面サーバーも、読む人みんなの分を 1 つの秘密の値で送るので限らない。
- * API は 1 つのプロセスで動かすので、メモリーで数える
+ * API は 1 つのプロセスで動かすので、メモリーで数える。
+ * ownerOf は、トークンとログインより先に見る列の持ち主（一時 URL の秘密の値）
  */
 export function shareFairly(
   deps: Pick<AppDeps, 'webReaderSecret'>,
-  uploadUrlSecret: (path: string) => string | null,
+  ownerOf: (c: Context) => string | null,
 ): MiddlewareHandler {
   const lanes = new Map<string, Lane>();
 
@@ -70,12 +82,11 @@ export function shareFairly(
   }
 
   return async (c, next) => {
-    const uploadUrl = uploadUrlSecret(c.req.path);
     const bearer = bearerSecret(c.req.header('authorization'));
     if (bearer !== null && isWebReaderSecret(deps, bearer)) return next();
-    const credential = uploadUrl ?? bearer ?? getCookie(c, SESSION_COOKIE);
+    const credential = ownerOf(c) ?? bearer ?? getCookie(c, SESSION_COOKIE);
     if (credential === undefined) return next();
-    const kind = kindOf(c, uploadUrl);
+    const kind = kindOf(c);
     const owner = digest(credential).toString('base64');
     const enterLane = ({ name, running }: typeof REQUESTS) =>
       enter(`${name}:${owner}`, running, c.req.raw.signal);
@@ -126,10 +137,10 @@ async function sendInTurn(
   return tooMany();
 }
 
-function kindOf(c: Context, uploadUrl: string | null) {
-  if (uploadUrl !== null || c.req.path === UPLOAD_PATH) return UPLOADS;
-  if (/^\/(?:files|html)\//.test(c.req.path)) return FILES;
-  return EXPORT_PATHS.has(c.req.path) ? EXPORTS : REQUESTS;
+function kindOf({ req: { path } }: Context) {
+  if (path === UPLOAD_PATH || path.startsWith(UPLOAD_URL_PREFIX)) return UPLOADS;
+  if (/^\/(?:files|html)\//.test(path) || path.startsWith(DOWNLOAD_URL_PREFIX)) return FILES;
+  return EXPORT_PATHS.has(path) ? EXPORTS : REQUESTS;
 }
 
 /** 列に並び、順番が来たら true。その前に接続が切れたら、列から抜けて false */

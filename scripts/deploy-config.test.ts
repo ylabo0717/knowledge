@@ -288,7 +288,7 @@ describe('意味検索の推論サーバーの起動', () => {
 describe('deploy/Caddyfile', () => {
   const caddyfile = read('deploy/Caddyfile');
 
-  it('ログに要求の URL とヘッダーを残さない（検索語・アップロードの一時 URL・SSO のコードが入る）', () => {
+  it('ログに要求の URL とヘッダーを残さない（検索語・ファイルを送受信する一時 URL・SSO のコードが入る）', () => {
     const [, filter] = caddyfile.match(/^\{\n\tlog \{\n\t\tformat filter \{\n([^}]*)\}/m) ?? [];
     expect(filter?.trim().split(/\s*\n\s*/)).toEqual([
       'request>uri delete',

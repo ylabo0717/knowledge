@@ -101,7 +101,7 @@ export interface AppDeps extends NoteDeps {
   settingGroups: SettingGroupRepository;
   /** 環境変数で決めたログインの設定（LOGIN_EMAIL_DOMAINS・LOGIN_REQUIRE_APPROVAL）。管理画面の設定より優先する */
   loginEnv: Partial<LoginSettings>;
-  /** 画面のオリジン（設定 WEB_ORIGIN）。SSO のログインのあとに戻る先と、アップロード用の一時 URL の起点にする */
+  /** 画面のオリジン（設定 WEB_ORIGIN）。SSO のログインのあとに戻る先と、一時 URL の起点にする */
   webOrigin: string;
   sessions: SessionRepository;
   loginCodes: LoginCodeRepository;

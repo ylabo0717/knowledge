@@ -102,7 +102,7 @@ export type Viewer =
 /** 画面のログインのセッションで来た人。トークンからはさせない操作（トークンの発行など）は、これだけを受け取る */
 export type SessionViewer = Extract<Viewer, { kind: 'session' }>;
 
-/** トークンで来た人。トークンを持つ AI やスクリプトだけに要る操作（アップロード用の一時 URL の発行）は、これだけを受け取る */
+/** トークンで来た人。トークンを持つ AI やスクリプトだけに要る操作（一時 URL の発行）は、これだけを受け取る */
 export type TokenViewer = Extract<Viewer, { kind: 'token' }>;
 
 /** viewer が書いたものの、書いた人の種類。画面のログインからなら人、トークン経由なら AI（エージェント） */

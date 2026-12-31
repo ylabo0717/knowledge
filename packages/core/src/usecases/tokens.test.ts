@@ -122,7 +122,9 @@ const repository = (over: Partial<ApiTokenRepository> = {}) => {
     markUsed: async () => {},
     createUploadSecret: async () => 'upload-secret',
     findByUploadSecret: async () => null,
-    deleteExpiredUploadSecrets: async () => 0,
+    createDownloadSecret: async () => 'download-secret',
+    findByDownloadSecret: async () => null,
+    deleteExpiredUrlSecrets: async () => 0,
     ...over,
   };
   return { tokens, clock, created };
