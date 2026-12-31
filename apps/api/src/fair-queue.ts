@@ -44,6 +44,8 @@ const beforeSecret = (procedure: Parameters<typeof pathOf>[0]) =>
 export const UPLOAD_URL_PREFIX = beforeSecret(contract.attachments.uploadToUrl);
 export const DOWNLOAD_URL_PREFIX = beforeSecret(downloadFromUrl);
 const EXPORT_PATHS = new Set([pathOf(notesZip), pathOf(ownNotesZip)]);
+/** 本人が許した書き出しを、一時 URL の中で受け取るパス */
+const APPROVED_EXPORT = new RegExp(`^${API_PREFIX}/operation-requests/[^/]+/file$`);
 
 /** 空くのを待つ要求の列。だれも使わなくなったら消すので、たまり続けない */
 interface Lane {
@@ -140,7 +142,7 @@ async function sendInTurn(
 function kindOf({ req: { path } }: Context) {
   if (path === UPLOAD_PATH || path.startsWith(UPLOAD_URL_PREFIX)) return UPLOADS;
   if (/^\/(?:files|html)\//.test(path) || path.startsWith(DOWNLOAD_URL_PREFIX)) return FILES;
-  return EXPORT_PATHS.has(path) ? EXPORTS : REQUESTS;
+  return EXPORT_PATHS.has(path) || APPROVED_EXPORT.test(path) ? EXPORTS : REQUESTS;
 }
 
 /** 列に並び、順番が来たら true。その前に接続が切れたら、列から抜けて false */

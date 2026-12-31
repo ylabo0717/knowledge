@@ -32,11 +32,12 @@ import {
   uuidV7Ids,
 } from '@knowledge/adapters';
 import {
+  AVATAR_MAX_BYTES,
   OPERATION_REQUEST_INPUT_MAX_KIB,
   OPERATION_REQUESTS_PER_TOKEN,
   requestableOperation,
 } from '@knowledge/contract';
-import type { UserRole } from '@knowledge/core';
+import { OPERATION_REQUEST_KEPT_MS, type UserRole } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
 import { trashDraft } from './testing.js';
@@ -57,9 +58,20 @@ function setup() {
   const notes = new MemoryNoteRepository(users);
   const tokens = new MemoryApiTokenRepository(users);
   const operationRequests = new MemoryOperationRequestRepository(tokens);
+  const scan = {
+    /** 時間の上限までに調べ終わったか */
+    complete: true,
+    /** 本文に「鍵」があれば、秘密情報らしい文字列が見つかったことにする */
+    scan: async (text: string) => ({
+      findings: text.includes('鍵')
+        ? [{ ruleId: 'key', description: 'API キー', line: 1, excerpt: 'ab****' }]
+        : [],
+      complete: scan.complete,
+    }),
+  };
   const app = createApp({
     notes,
-    attachments: new MemoryAttachmentRepository(),
+    attachments: new MemoryAttachmentRepository([], users.storageCleanups),
     storage: new MemoryObjectStorage(),
     storageCleanups: users.storageCleanups,
     search: new MemorySearchIndex(users),
@@ -107,7 +119,7 @@ function setup() {
         mentions: [],
       }),
     },
-    secrets: { scan: async () => ({ findings: [], complete: true }) },
+    secrets: scan,
   });
 
   const call = (method: string, path: string, auth: string, body?: unknown, version?: number) =>
@@ -166,6 +178,7 @@ function setup() {
     tokens,
     operationRequests,
     clock,
+    scan,
     call,
     ok,
     refused,
@@ -202,6 +215,51 @@ const trashNote = async (s: Setup, person: Person, title: string) => {
   return { params: { id }, headers: { 'if-match': `"${trashGeneration}"` } };
 };
 
+/** 1 ピクセルの PNG */
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+/** トークンでファイルを上げる */
+const upload = async (s: Setup, { ai }: Person, name: string, bytes: Uint8Array<ArrayBuffer>) => {
+  const body = new FormData();
+  body.append('file', new File([bytes], name));
+  return s.ok(
+    s.app.request('/api/v1/attachments', { method: 'POST', headers: { authorization: ai }, body }),
+  );
+};
+
+/** 秘密情報らしい文字列のある、まだ公開していないノート。secrets は、それを本人に見せる形 */
+const secretNote = async (s: Setup, { ai }: Person, title = '手順') => {
+  const draft = await s.ok(s.call('POST', '/notes', ai, { title, markdown: '鍵 abcd' }));
+  const secrets = {
+    findings: [
+      {
+        ruleId: 'key',
+        description: 'API キー',
+        line: 1,
+        excerpt: 'ab****',
+        place: 'body',
+        revision: null,
+      },
+    ],
+    complete: true,
+    past: false,
+  };
+  return { ...draft, secrets } as { id: string; version: number; secrets: typeof secrets };
+};
+
+/** 秘密情報らしい文字列のある、本人が非公開で公開（確定）したノート */
+const closedNote = async (s: Setup, person: Person) => {
+  const { id, version, secrets } = await secretNote(s, person);
+  const access = { visibility: 'private', publishedRevision: null };
+  await s.ok(s.call('PUT', `/notes/${id}/visibility`, person.cookie, access));
+  const body = { ...access, confirmSecrets: true };
+  await s.ok(s.call('POST', `/notes/${id}/publish`, person.cookie, body, version));
+  return { id, secrets };
+};
+
 /** 依頼できる操作ごとの、入力の作り方と、本人に見せる対象、実行したあとに確かめること */
 const CASES: Record<
   string,
@@ -212,6 +270,7 @@ const CASES: Record<
     input?: unknown;
     target?: unknown[];
     current?: unknown;
+    secrets?: unknown;
     result?: unknown;
     secret?: unknown;
     after?: () => Promise<void>;
@@ -225,6 +284,27 @@ const CASES: Record<
     },
   }),
   'me.avatar.delete': async () => ({ input: { headers: { 'if-match': '"none"' } }, result: null }),
+  'me.avatar.set': async (s, alice) => {
+    const { id, url } = await upload(s, alice, '顔 写真.png', PNG);
+    return {
+      input: { headers: { 'if-match': '"none"' }, attachmentId: id },
+      target: [{ field: 'newAvatar', value: '顔 写真.png', detail: null, image: url }],
+      result: null,
+      after: async () => {
+        const headers = { cookie: await s.signIn(alice.userId) };
+        const image = await s.app.request(`/avatars/${alice.userId}`, { headers });
+        expect([image.status, image.headers.get('content-type')]).toEqual([200, 'image/png']);
+      },
+    };
+  },
+  'me.exportZip': async (s, alice) => {
+    const { id, version } = await createNote(s, alice, '書き出す');
+    return {
+      input: { mode: 'selected', id: [id], version: [String(version)] },
+      target: [{ field: 'note', value: '書き出す', detail: id }],
+      result: { path: expect.stringMatching(/^\/api\/v1\/operation-requests\/[^/]+\/file$/) },
+    };
+  },
   'me.pickNotes': async (s, alice) => {
     const noteId = await publishNote(s, alice, '手順');
     return {
@@ -289,6 +369,47 @@ const CASES: Record<
     },
     result: expect.objectContaining({ displayName: 'アリス', locale: 'en' }),
   }),
+  'notes.addReader': async (s, alice) => {
+    const bob = await s.user('bob');
+    const { id, secrets } = await closedNote(s, alice);
+    const access = { visibility: 'restricted', readers: [], publishedRevision: 1 };
+    await s.ok(s.call('PUT', `/notes/${id}/visibility`, alice.cookie, access));
+    return {
+      input: { id, handle: 'bob', publishedRevision: 1 },
+      target: [
+        { field: 'note', value: '手順', detail: id, page: `/notes/${id}/revisions/1` },
+        { field: 'reader', value: 'bob', detail: '@bob' },
+      ],
+      secrets,
+      result: expect.objectContaining({ readers: [expect.objectContaining({ handle: 'bob' })] }),
+      after: async () => {
+        await s.ok(s.call('GET', `/notes/${id}`, bob.ai));
+      },
+    };
+  },
+  'notes.changeVisibility': async (s, alice) => {
+    const { id, secrets } = await closedNote(s, alice);
+    return {
+      input: { id, visibility: 'public', publishedRevision: 1 },
+      target: [{ field: 'note', value: '手順', detail: id, page: `/notes/${id}/revisions/1` }],
+      current: { visibility: 'private', readers: [] },
+      secrets: { ...secrets, past: true },
+      result: expect.objectContaining({ visibility: 'public' }),
+    };
+  },
+  'notes.publish': async (s, alice) => {
+    const { id, version, secrets } = await secretNote(s, alice);
+    return {
+      input: {
+        params: { id },
+        headers: { 'if-match': `"${version}"` },
+        body: { visibility: 'public', publishedRevision: null },
+      },
+      target: [{ field: 'note', value: '手順', detail: id, page: `/notes/${id}/edit` }],
+      secrets,
+      result: expect.objectContaining({ publishedRevision: 1 }),
+    };
+  },
   'notes.purge': async (s, alice) => ({
     input: await trashNote(s, alice, '消す'),
     target: [{ field: 'note', value: '消す', detail: expect.stringContaining('本文 · ') }],
@@ -326,7 +447,8 @@ describe('トークンからの依頼（/operation-requests）', () => {
       const s = setup();
       const alice = await s.user('alice');
       const prepared = await prepare(s, alice);
-      const { input, target = [], current = null, result, secret = null } = prepared;
+      const { input, target = [], current = null, secrets = null } = prepared;
+      const { result, secret = null } = prepared;
       const asked = await s.ok(s.ask(alice.ai, operation, input));
       expect(asked).toEqual({
         id: expect.any(String),
@@ -343,6 +465,7 @@ describe('トークンからの依頼（/operation-requests）', () => {
       expect(await s.review(alice.cookie, asked.id)).toEqual({
         target,
         current,
+        secrets,
         seen: expect.any(String),
         error: null,
       });
@@ -571,6 +694,278 @@ describe('トークンからの依頼（/operation-requests）', () => {
     // 見せた並びのとおりにする（あとから選んだノートと合わせない）
     const { request } = await s.ok(s.approve(alice.cookie, id));
     expect(request.result.pickedNotes.map((note: { id: string }) => note.id)).toEqual([a]);
+  });
+
+  describe('自分のノートの書き出し（me.exportZip）', () => {
+    /** 許した書き出しの一時 URL を発行して開く */
+    const download = async (s: Setup, ai: string, path: string) => {
+      const { url } = await s.ok(s.call('POST', '/download-urls', ai, { path }));
+      return s.app.request(new URL(url).pathname);
+    };
+
+    it('本人が許すと、依頼したトークンだけが一時 URL で受け取れる', async () => {
+      const s = setup();
+      const alice = await s.user('alice');
+      const { userId } = alice;
+      const read = { userId, scopes: ['notes:read'], expiresAt: null, revokedAt: null };
+      s.tokens.insert({ ...read, secret: 'read' });
+      await createNote(s, alice, '書き出す');
+      // 読むだけのトークンでも頼める
+      const { id } = await s.ok(s.ask('Bearer read', 'me.exportZip', { mode: 'all' }));
+      const path = `/api/v1/operation-requests/${id}/file`;
+      expect(await s.refused(download(s, 'Bearer read', path))).toEqual([404, 'NOT_FOUND']);
+      const { request } = await s.ok(s.approve(alice.cookie, id));
+      expect(request.result).toEqual({ path });
+      const file = await download(s, 'Bearer read', path);
+      expect([file.status, file.headers.get('content-type')]).toEqual([200, 'application/zip']);
+      const zip = Buffer.from(await file.arrayBuffer());
+      expect([zip.subarray(0, 2).toString(), zip.includes('README.md')]).toEqual(['PK', true]);
+      expect(await s.refused(download(s, alice.ai, path))).toEqual([404, 'NOT_FOUND']);
+      // 一時 URL を通さなければ受け取れない
+      const direct = await s.app.request(path, { headers: { authorization: 'Bearer read' } });
+      expect(direct.status).toBe(404);
+    });
+
+    it('ほかの操作の依頼からは受け取れない', async () => {
+      const s = setup();
+      const alice = await s.user('alice');
+      const { id } = await s.ok(s.ask(alice.ai, 'me.tokens.list'));
+      await s.ok(s.approve(alice.cookie, id));
+      const path = `/api/v1/operation-requests/${id}/file`;
+      expect(await s.refused(download(s, alice.ai, path))).toEqual([404, 'NOT_FOUND']);
+    });
+
+    it('受け取れるのは、依頼から 2 時間の間だけ', async () => {
+      const s = setup();
+      const alice = await s.user('alice');
+      const { id } = await s.ok(s.ask(alice.ai, 'me.exportZip', { mode: 'all' }));
+      const { request } = await s.ok(s.approve(alice.cookie, id));
+      const issue = () =>
+        s.ok(s.call('POST', '/download-urls', alice.ai, { path: request.result.path }));
+      s.clock.current = after(OPERATION_REQUEST_KEPT_MS - 1);
+      const { url } = await issue();
+      s.clock.current = after(OPERATION_REQUEST_KEPT_MS);
+      expect(await s.refused(s.app.request(new URL(url).pathname))).toEqual([404, 'NOT_FOUND']);
+    });
+
+    it('選んだノートの ID が大文字でも、本人が許せる', async () => {
+      const s = setup();
+      const alice = await s.user('alice');
+      const { id: noteId, version } = await createNote(s, alice, '書き出す');
+      const input = { mode: 'selected', id: [noteId.toUpperCase()], version: [String(version)] };
+      const { id } = await s.ok(s.ask(alice.ai, 'me.exportZip', input));
+      expect((await s.review(alice.cookie, id)).target).toEqual([
+        { field: 'note', value: '書き出す', detail: noteId },
+      ]);
+    });
+
+    it('選んだノートが、確かめる前に変わっていれば見せず、許したあとに変わっていれば渡さない', async () => {
+      const s = setup();
+      const alice = await s.user('alice');
+      const { id: noteId, version } = await createNote(s, alice, '書き出す');
+      const input = { mode: 'selected', id: [noteId], version: [String(version)] };
+      const { id } = await s.ok(s.ask(alice.ai, 'me.exportZip', input));
+      const { request } = await s.ok(s.approve(alice.cookie, id));
+      const edit = { markdown: '直した' };
+      await s.ok(s.call('PATCH', `/notes/${noteId}`, alice.cookie, edit, version));
+      expect(await s.refused(download(s, alice.ai, request.result.path))).toEqual([
+        409,
+        'CONFLICT',
+      ]);
+      const again = await s.ok(s.ask(alice.ai, 'me.exportZip', input));
+      expect((await s.review(alice.cookie, again.id)).error.code).toBe('CONFLICT');
+    });
+
+    it('ほかの人のノートは選べない', async () => {
+      const s = setup();
+      const alice = await s.user('alice');
+      const { id: noteId } = await createNote(s, await s.user('bob'), 'bob の');
+      const { id } = await s.ok(
+        s.ask(alice.ai, 'me.exportZip', { mode: 'selected', id: [noteId] }),
+      );
+      expect(await s.review(alice.cookie, id)).toMatchObject({
+        target: [],
+        seen: null,
+        error: { code: 'NOT_FOUND' },
+      });
+    });
+  });
+
+  it('アイコンにできないファイルは、本人が実行する前に分かる', async () => {
+    const s = setup();
+    const alice = await s.user('alice');
+    const bob = await s.user('bob');
+    const text = await upload(s, alice, 'a.txt', Buffer.from('文字'));
+    // 画素のデータだけを大きくした PNG。種類は合っている
+    const pixels = Buffer.alloc(12 + AVATAR_MAX_BYTES);
+    pixels.writeUInt32BE(AVATAR_MAX_BYTES);
+    pixels.write('IDAT', 4);
+    const image = Buffer.concat([PNG.subarray(0, 33), pixels, PNG.subarray(-12)]);
+    const large = await upload(s, alice, 'a.png', image);
+    const others = await upload(s, bob, 'b.png', PNG);
+    const reasonOf = async (attachmentId: string) => {
+      const input = { headers: { 'if-match': '"none"' }, attachmentId };
+      const { id } = await s.ok(s.ask(alice.ai, 'me.avatar.set', input));
+      const { seen, error } = await s.review(alice.cookie, id);
+      return [seen, error.code];
+    };
+    expect(await reasonOf(text.id)).toEqual([null, 'UNSUPPORTED_MEDIA_TYPE']);
+    expect(await reasonOf(large.id)).toEqual([null, 'PAYLOAD_TOO_LARGE']);
+    expect(await reasonOf(others.id)).toEqual([null, 'ATTACHMENT_NOT_FOUND']);
+  });
+
+  describe('秘密情報の警告を確かめたうえでの公開', () => {
+    it('AI の公開を断った内容も、本人が見つかった文字列を見て実行すると公開する', async () => {
+      const s = setup();
+      const alice = await s.user('alice');
+      const { id: noteId, version, secrets } = await secretNote(s, alice);
+      const body = { visibility: 'public', publishedRevision: null };
+      expect(
+        await s.refused(s.call('POST', `/notes/${noteId}/publish`, alice.ai, body, version)),
+      ).toEqual([422, 'SECRETS_REFUSED']);
+      const headers = { 'if-match': `"${version}"` };
+      const input = { params: { id: noteId }, headers, body };
+      const { id } = await s.ok(s.ask(alice.ai, 'notes.publish', input));
+      const { seen, secrets: shown } = await s.review(alice.cookie, id);
+      expect(shown).toEqual(secrets);
+      // 確かめたあとに下書きが変われば、見ていない内容は公開しない
+      const edit = { markdown: '別の鍵 abcd' };
+      await s.ok(s.call('PATCH', `/notes/${noteId}`, alice.cookie, edit, version));
+      expect(await s.refused(s.approve(alice.cookie, id, seen))).toEqual([
+        409,
+        'REQUEST_TARGET_CHANGED',
+      ]);
+      const { request } = await s.ok(s.approve(alice.cookie, id));
+      expect(request).toMatchObject({ state: 'failed', error: { code: 'CONFLICT' } });
+    });
+
+    it('実行するときの検査だけが終わっても、見つかった文字列が同じなら実行する', async () => {
+      const s = setup();
+      const alice = await s.user('alice');
+      const { id: noteId } = await closedNote(s, alice);
+      const input = { id: noteId, visibility: 'public', publishedRevision: 1 };
+      const { id } = await s.ok(s.ask(alice.ai, 'notes.changeVisibility', input));
+      s.scan.complete = false;
+      const { seen, secrets } = await s.review(alice.cookie, id);
+      expect(secrets.complete).toBe(false);
+      s.scan.complete = true;
+      expect((await s.ok(s.approve(alice.cookie, id, seen))).request.state).toBe('succeeded');
+    });
+
+    it('公開にすると読めるようになる、以前のバージョンの文字列も見せる', async () => {
+      const s = setup();
+      const alice = await s.user('alice');
+      const { id: noteId, version } = await secretNote(s, alice);
+      const publish = (from: number, visibility: string, publishedRevision: number | null) => {
+        const body = { visibility, publishedRevision, confirmSecrets: true };
+        return s.ok(s.call('POST', `/notes/${noteId}/publish`, alice.cookie, body, from));
+      };
+      await publish(version, 'public', null);
+      const close = { visibility: 'private', publishedRevision: 1 };
+      await s.ok(s.call('PUT', `/notes/${noteId}/visibility`, alice.cookie, close));
+      const edited = await s.ok(
+        s.call('PATCH', `/notes/${noteId}`, alice.cookie, { markdown: '消した' }, version),
+      );
+      const audience = { visibility: 'public' };
+      const headers = { 'if-match': `"${edited.version}"` };
+      const body = { visibility: 'private', publishedRevision: 1, audience };
+      const asked = await s.ok(
+        s.ask(alice.ai, 'notes.publish', { params: { id: noteId }, headers, body }),
+      );
+      const { secrets } = await s.review(alice.cookie, asked.id);
+      expect(secrets.findings).toEqual([expect.objectContaining({ revision: 1 })]);
+      const { publishedRevision } = await publish(edited.version, 'private', 1);
+      const open = { id: noteId, visibility: 'public', publishedRevision };
+      const widen = await s.ok(s.ask(alice.ai, 'notes.changeVisibility', open));
+      expect((await s.review(alice.cookie, widen.id)).secrets.findings).toEqual([
+        expect.objectContaining({ revision: 1 }),
+      ]);
+    });
+
+    it('見せる相手が増えない変更では、秘密情報を挙げない', async () => {
+      const s = setup();
+      const alice = await s.user('alice');
+      const { id: noteId } = await closedNote(s, alice);
+      const input = { id: noteId, visibility: 'private', publishedRevision: 1 };
+      const { id } = await s.ok(s.ask(alice.ai, 'notes.changeVisibility', input));
+      expect((await s.review(alice.cookie, id)).secrets).toBeNull();
+      // もう読める人だけを指定しても、増えない
+      await s.user('bob');
+      const listed = { visibility: 'restricted', readers: [], publishedRevision: 1 };
+      await s.ok(s.call('PUT', `/notes/${noteId}/visibility`, alice.cookie, listed));
+      const bob = { id: noteId, handle: 'bob', publishedRevision: 1 };
+      const add = async () => s.ok(s.ask(alice.ai, 'notes.addReader', bob));
+      const first = (await add()).id;
+      const { seen, secrets } = await s.review(alice.cookie, first);
+      expect(secrets.findings).toHaveLength(1);
+      expect((await s.ok(s.approve(alice.cookie, first, seen))).request.state).toBe('succeeded');
+      expect((await s.review(alice.cookie, (await add()).id)).secrets).toBeNull();
+    });
+  });
+
+  describe('公開範囲の変更で本人に見せるもの', () => {
+    const addCoEditor = (s: Setup, { cookie }: Person, id: string, handle: string) =>
+      s.ok(s.call('PUT', `/notes/${id}/co-editors/${handle}`, cookie, {}));
+
+    /** bob が共同編集者の、公開中のノート */
+    const sharedNote = async (s: Setup, alice: Person) => {
+      const id = await publishNote(s, alice, '公開した題');
+      await addCoEditor(s, alice, id, 'bob');
+      return id;
+    };
+
+    it('非公開にすると外れる共同編集者を見せ、確かめたあとに増えていれば実行しない', async () => {
+      const s = setup();
+      const alice = await s.user('alice');
+      await s.user('bob');
+      await s.user('carol');
+      const noteId = await sharedNote(s, alice);
+      const input = { id: noteId, visibility: 'private', publishedRevision: 1 };
+      const { id } = await s.ok(s.ask(alice.ai, 'notes.changeVisibility', input));
+      const { target, seen } = await s.review(alice.cookie, id);
+      expect(target.slice(1)).toEqual([expect.objectContaining({ field: 'removedCoEditor' })]);
+      expect(target[1].detail).toBe('@bob');
+      await addCoEditor(s, alice, noteId, 'carol');
+      expect(await s.refused(s.approve(alice.cookie, id, seen))).toEqual([
+        409,
+        'REQUEST_TARGET_CHANGED',
+      ]);
+      expect((await s.ok(s.approve(alice.cookie, id))).request.state).toBe('succeeded');
+    });
+
+    it('新しく読めるようになる、公開中の版の題とページを見せる', async () => {
+      const s = setup();
+      const alice = await s.user('alice');
+      const noteId = await publishNote(s, alice, '公開した題');
+      const { version } = await s.ok(s.call('GET', `/notes/${noteId}/draft`, alice.cookie));
+      await s.ok(
+        s.call('PATCH', `/notes/${noteId}`, alice.cookie, { title: '下書きの題' }, version),
+      );
+      const input = { id: noteId, visibility: 'private', publishedRevision: 1 };
+      const { id } = await s.ok(s.ask(alice.ai, 'notes.changeVisibility', input));
+      expect((await s.review(alice.cookie, id)).target).toEqual([
+        {
+          field: 'note',
+          value: '公開した題',
+          detail: noteId,
+          page: `/notes/${noteId}/revisions/1`,
+        },
+      ]);
+    });
+
+    it('読める人を省いて「指定した人だけ」のままにするときは、いまの人がなくなるようには見せない', async () => {
+      const s = setup();
+      const alice = await s.user('alice');
+      await s.user('bob');
+      const noteId = await publishNote(s, alice, '公開した題');
+      const listed = { visibility: 'restricted', readers: ['bob'], publishedRevision: 1 };
+      await s.ok(s.call('PUT', `/notes/${noteId}/visibility`, alice.cookie, listed));
+      const input = { id: noteId, visibility: 'restricted', publishedRevision: 1 };
+      const { id } = await s.ok(s.ask(alice.ai, 'notes.changeVisibility', input));
+      expect((await s.review(alice.cookie, id)).current).toEqual({ visibility: 'restricted' });
+      const { request } = await s.ok(s.approve(alice.cookie, id));
+      expect(request.result.readers).toEqual([expect.objectContaining({ handle: 'bob' })]);
+    });
   });
 
   it('1 つのトークンの依頼が多すぎれば断る', async () => {

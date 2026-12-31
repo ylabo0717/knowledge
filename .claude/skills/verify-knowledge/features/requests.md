@@ -9,6 +9,9 @@ AI エージェントやスクリプト（API トークン）が、トークン�
 - `requests-state`: `GET /operation-requests/{id}` の `state` は `pending`・`running`・`succeeded`・`failed`・`cancelled`・`expired`・`unknown`。`input`・`result`・`error` は、依頼したトークンと本人の画面にだけ返す。ほかの人には 404 `REQUEST_NOT_FOUND`。30 分で `expired`、2 時間ほどで消える。
 - `requests-cancel`: `POST /operation-requests/{id}/cancel`。依頼したトークンか本人だけ。
 - `requests-approve`: `GET …/review` の `target`（対象のいまの中身）、`current`（変更する操作のいまの値）、`seen` を確かめ、`POST …/approve` に `{"seen"}`。セッションからだけ。対象が変わったか、なくなっていれば 409 `REQUEST_TARGET_CHANGED`、最近ログインしていなければ 403 `RECENT_LOGIN_REQUIRED` で、どちらも依頼は `pending` のまま。操作が断られたら 200 で `state` が `failed`。もう終わっていれば、実行せずにいまの状態を返す。
+- `requests-avatar`: `me.avatar.set` の input は `{"headers":{"if-match"},"attachmentId"}`。画像は、先に添付ファイルとしてアップロードする。種類か大きさが合わなければ、確かめる画面で理由が出て実行できない。
+- `requests-export`: `me.exportZip` は `notes:read` で依頼できる。本人が実行すると、`result.path` が `/api/v1/operation-requests/{id}/file` になる。このパスは `create_download_url` に渡して受け取る（依頼したトークンだけ。依頼から 2 時間以内）。Bearer トークンやログインで直接開いても 404。
+- `requests-share`: `notes.publish`・`notes.changeVisibility`・`notes.addReader` は、秘密情報の可能性がある文字列でトークンが断られた（422 `SECRETS_REFUSED`）ときに依頼する。`review` の `secrets` に見つけたものが入り、画面に警告が出る。実行すると、確かめたものとして扱う。
 - `web-requests`: 画面の `/requests/<ID>`（`heading "依頼の確認" [level=1]`、操作の名前の `heading [level=2]`、対象と内容、操作の名前のボタンと `button "キャンセル"`）。実行すると `status` に結果が出る。発行したトークンの値は、この画面にだけ、実行した直後にだけ出る。読み直すと、失効させて発行し直す案内が出る。
 
 ## How to get to it (user POV)
@@ -30,6 +33,8 @@ Preconditions:
 - **結果を受け取る。** `tool requests-get "$W" get_operation_request '{"id":"<id>"}'`。`state` が `succeeded`、`result` に名前と権限。応答にも `$V sql "select outcome from operation_requests"` にも、画面に出た値はない。
 - **対象が変わる。** `me.update` で `{"locale":"en"}` を依頼し、画面を開いたまま、別のタブの設定で言語を選ぶ。「変更する」を押すと「確認したあとに対象が変わったため」と出て、いまの言語が出し直される。もう一度押すと変わる。
 - **完全に削除する。** ゴミ箱のノートの `trashGeneration`（`list_trash`）を付け、`{"operation":"notes.purge","input":{"params":{"id":"<id>"},"headers":{"if-match":"\"1\""}}}` を依頼する。画面にタイトルと書き出しが出て、「完全に削除」を押すとゴミ箱から消える。
+- **自分のノートの ZIP。** `$R` で `{"operation":"me.exportZip","input":{"mode":"all"}}` を依頼し、画面で「ZIP を渡す」を押す。`get_operation_request` の `result.path` を `create_download_url` に渡し、返った `url` を `curl` すると ZIP が届く。キャンセルした依頼のパスでは 404。
+- **警告を確かめて公開する。** 本文に `AKIA` で始まる作り物のキーを書いたノートを `publish_note` すると `SECRETS_REFUSED`。同じ内容で `notes.publish` を依頼すると、画面に「秘密情報（…）の可能性がある文字列が見つかりました」と行が出て、「公開する」で公開される。
 - **キャンセル。** 別の依頼を画面で「キャンセル」すると、`get_operation_request` が `cancelled`。
 
 ## Gotchas

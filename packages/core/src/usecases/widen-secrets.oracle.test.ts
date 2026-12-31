@@ -1,7 +1,14 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import type { NoteDraft, Viewer } from '../domain/note.js';
 import type { NoteForUpdate, NoteRepository } from '../ports/index.js';
-import { addReader, changeVisibility, type NoteDeps } from './notes.js';
+import { isClean } from './content-secrets.js';
+import {
+  addReader,
+  changeVisibility,
+  type NextAudience,
+  type NoteDeps,
+  secretsToWiden,
+} from './notes.js';
 
 const at = new Date('2026-01-01T00:00:00Z');
 const viewers: Record<'人' | 'AI', Viewer> = {
@@ -71,6 +78,12 @@ function same(before: Before, action: Action): boolean {
   return after.join() === readers.join();
 }
 
+const nextOf = (action: Action): NextAudience => {
+  if (action === '公開にする') return { visibility: 'public' };
+  if (action === '非公開にする') return { visibility: 'private' };
+  return { visibility: 'restricted', readers: [...actions[action].readers] };
+};
+
 const run = (
   deps: NoteDeps,
   viewer: Viewer,
@@ -80,18 +93,7 @@ const run = (
   if (action === 'bを足す' || action === 'cを足す') {
     return addReader(deps, viewer, 'n-1', action[0] ?? '', expected);
   }
-  const { readers } = actions[action];
-  return changeVisibility(
-    deps,
-    viewer,
-    'n-1',
-    action === '公開にする'
-      ? { visibility: 'public' }
-      : action === '非公開にする'
-        ? { visibility: 'private' }
-        : { visibility: 'restricted', readers: [...readers] },
-    expected,
-  );
+  return changeVisibility(deps, viewer, 'n-1', nextOf(action), expected);
 };
 
 oracleProperty({
@@ -100,6 +102,8 @@ oracleProperty({
     'src/usecases/notes.ts#changeVisibility',
     'src/usecases/notes.ts#addReader',
     'src/usecases/notes.ts#changeCheckingSecrets',
+    'src/usecases/notes.ts#secretsToWiden',
+    'src/usecases/notes.ts#scanPublished',
     'src/usecases/notes.ts#secretsRefusal',
     'src/usecases/notes.ts#needsClean',
     'src/usecases/content-secrets.ts#isClean',
@@ -107,7 +111,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      '秘密情報があるか調べきれない公開中の版を、新しく読める人が増える操作は、人が確かめるまで書かず、AI には確かめたと送っても書かせない。人が増えない操作は止めず、版も調べない。以前の版は、それも読めるようになる公開のときだけ調べる。',
+      '秘密情報があるか調べきれない公開中の版を、新しく読める人が増える操作は、人が確かめるまで書かず、AI には確かめたと送っても書かせない。人が増えない操作は止めず、版も調べない。以前の版は、それも読めるようになる公開のときだけ調べる。操作する前に見せる検査の結果は、確かめずに操作したときに止まるかどうかと同じになる。',
     authority: 'changeVisibility のコメントと、PUT /notes/{id}/visibility の説明',
     limits: '公開先が食い違うときと、変えられない人は notes.test.ts で確かめる。',
   },
@@ -126,12 +130,14 @@ oracleProperty({
   label: ({ before, action, body, who, confirmed }) =>
     `${before} ${action} ${body} ${who}${confirmed ? ' 確かめた' : ''}`,
   model: ({ before, action, body, who, confirmed }) => {
-    const unchecked = { checked: false, history: false };
+    const gained = body !== '未公開' && gains(before, action);
+    const shown = !gained ? '見せない' : body === 'なし' ? '問題なし' : '警告';
+    const unchecked = { checked: false, history: false, shown };
     if (same(before, action)) return { kind: '変えるものがない', ...unchecked };
-    if (body === '未公開' || !gains(before, action)) return { kind: 'updated', ...unchecked };
+    if (!gained) return { kind: 'updated', ...unchecked };
     if (who === '人' && confirmed) return { kind: 'updated', ...unchecked };
     // 以前の版を読めるのは公開ノートだけで、指定した人には見せない
-    const checked = { checked: true, history: action === '公開にする' };
+    const checked = { checked: true, history: action === '公開にする', shown };
     if (body === 'なし') return { kind: 'updated', ...checked };
     return { kind: who === 'AI' ? 'secrets_refused' : 'secrets_found', ...checked };
   },
@@ -209,7 +215,11 @@ oracleProperty({
     } catch (error) {
       kind = String(error);
     }
-    observe('結果', { kind, checked, history });
+    const operated = { kind, checked, history };
+    const draft = { ...current, id: 'n-1', publishedRevision } as unknown as NoteDraft;
+    const secrets = await secretsToWiden(deps, viewers[who], draft, nextOf(action));
+    const shown = secrets === null ? '見せない' : isClean(secrets) ? '問題なし' : '警告';
+    observe('結果', { ...operated, shown });
   },
   check: (_, trace, expected) =>
     differs('結果', '広げる前に止める', trace[0]?.value, expected) ?? pass,
@@ -219,7 +229,14 @@ oracleProperty({
       history: { enumerated: '非公開 公開にする あり AI' },
       law: '広げる前に止める',
       corrupt: (trace) =>
-        trace.map((o) => ({ ...o, value: { kind: 'updated', checked: true, history: true } })),
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), kind: 'updated' } })),
+    },
+    {
+      name: '止まる操作を、問題がないように見せる',
+      history: { enumerated: '非公開 公開にする あり 人' },
+      law: '広げる前に止める',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), shown: '問題なし' } })),
     },
   ],
 });

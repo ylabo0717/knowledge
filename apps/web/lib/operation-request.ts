@@ -1,6 +1,7 @@
 import type { Locale } from 'next-intl';
 import type { Words } from '../i18n/words';
 import type { ApiToken, NotificationMails, OperationRequest, OperationRequestReview } from './api';
+import type { PublishTarget } from './autosave';
 import { localeNames } from './locale';
 import { permissionLabel } from './token-display';
 
@@ -22,9 +23,12 @@ export const isDangerous = (operation: Operation) => DANGEROUS.has(operation);
  * 依頼の入力のうち、画面に出さない項目。対象の ID は、API が読んだいまの名前（target）で見せる。
  * 確認したときの番号と変更前の値は、違っていれば API が断る
  */
-export const HIDDEN_INPUT: ReadonlySet<string> = new Set([
+const HIDDEN_INPUT: ReadonlySet<string> = new Set([
+  'id',
   'params.id',
   'tokenId',
+  'attachmentId',
+  'notes.addReader:handle',
   'noteIds',
   'selected.id',
   'selected.revision',
@@ -35,26 +39,63 @@ export const HIDDEN_INPUT: ReadonlySet<string> = new Set([
   'baseIntroduction.affiliation',
   'baseIntroduction.bio',
   'baseIntroduction.interests',
+  'me.exportZip:version',
+  'publishedRevision',
+  'expectedCommentVersion',
+  'confirmSecrets',
+  'confirmed.visibility',
+  'confirmed.readers',
+  'confirmed.coEditors',
+  'body.publishedRevision',
+  'body.coEditors',
+  'body.expectedSuccessorId',
+  'body.confirmSecrets',
 ]);
 
-/** 隠した項目のうち、対象の ID */
-const TARGET_IDS: ReadonlySet<string> = new Set(['params.id', 'tokenId']);
+/** 隠した項目のうち、対象を見分けられるもの。終わったあとや対象を読めないときに、この名前で出す */
+const TARGETS: Readonly<Record<string, 'id' | 'reader'>> = {
+  id: 'id',
+  'params.id': 'id',
+  tokenId: 'id',
+  attachmentId: 'id',
+  'notes.addReader:handle': 'reader',
+};
 
 export interface RequestWords {
   t: Words<'OperationRequest'>;
   permission: Words<'TokenPermission'>;
   editorMode: Words<'EditorMode'>;
   mails: Words<'MailSettings'>;
+  visibility: Words<'Visibility'>;
   formatDateTime: (iso: string) => string;
   displayTitle: (title: string) => string;
 }
+
+const visibility = (label: 'visibility' | 'newVisibility') => ({
+  label: ({ t }: RequestWords) => t(`input.${label}`),
+  value: (value: PublishTarget['visibility'], words: RequestWords) =>
+    words.visibility(`choice.${value}`),
+});
+
+const onOff = (on: boolean, { t }: RequestWords) => t(on ? 'on' : 'off');
 
 /** 入力の項目の名前と、値の見せ方。値の形は、API が依頼を受けたときに確かめている */
 const FIELDS: Record<
   string,
   { label: (words: RequestWords) => string; value?: (value: never, words: RequestWords) => string }
 > = {
-  name: { label: ({ t }) => t('input.name') },
+  'me.tokens.create:name': { label: ({ t }) => t('input.name') },
+  'me.exportZip:mode': {
+    label: ({ t }) => t('input.mode'),
+    value: (mode: 'all' | 'selected', { t }) => t(`exportMode.${mode}`),
+  },
+  visibility: visibility('visibility'),
+  readers: { label: ({ t }) => t('input.readers') },
+  'body.visibility': visibility('visibility'),
+  'body.readers': { label: ({ t }) => t('input.readers') },
+  'body.audience.visibility': visibility('newVisibility'),
+  'body.audience.readers': { label: ({ t }) => t('input.newReaders') },
+  'body.clearOutdated': { label: ({ t }) => t('input.clearOutdated'), value: onOff },
   scopes: {
     label: ({ t }) => t('input.scopes'),
     value: (scopes: ApiToken['scopes'], { permission }) => permissionLabel(scopes, permission),
@@ -91,13 +132,22 @@ const FIELDS: Record<
         `notificationMails.${kind}`,
         {
           label: ({ mails }: RequestWords) => mails(`kind.${kind}`),
-          value: (on: boolean, { t }: RequestWords) => t(on ? 'on' : 'off'),
+          value: onOff,
         },
       ],
     ),
   ),
 };
-export const isLabeled = (path: string) => Object.hasOwn(FIELDS, path);
+/** 操作ごとの場所（操作:項目）があれば、それを使う。同じ名前の項目が、操作によって違う意味になる */
+const keyIn = (known: (key: string) => boolean, operation: Operation, path: string) =>
+  [`${operation}:${path}`, path].find(known);
+const fieldKey = (operation: Operation, path: string) =>
+  keyIn((key) => Object.hasOwn(FIELDS, key), operation, path);
+const isHidden = (operation: Operation, path: string) =>
+  keyIn((key) => HIDDEN_INPUT.has(key), operation, path) !== undefined;
+/** 見せ方を決めた項目か */
+export const isKnown = (operation: Operation, path: string) =>
+  isHidden(operation, path) || fieldKey(operation, path) !== undefined;
 
 /** 入力を、項目の場所と値に分ける。並びの中の項目は、同じ場所として並べる */
 function leaves(value: unknown, path = ''): [path: string, value: unknown][] {
@@ -116,11 +166,15 @@ export interface RequestRow {
   label: string;
   value: string;
   detail?: string | null;
+  /** 見て確かめる画像のパス */
+  image?: string;
+  /** 中身を開いて確かめるページのパス */
+  href?: string;
 }
 
-function shownValue(path: string, value: unknown, words: RequestWords): string {
+function shownValue(key: string | undefined, value: unknown, words: RequestWords): string {
   const shown =
-    FIELDS[path]?.value?.(value as never, words) ??
+    FIELDS[key ?? '']?.value?.(value as never, words) ??
     (typeof value === 'string'
       ? value
       : Array.isArray(value)
@@ -131,38 +185,42 @@ function shownValue(path: string, value: unknown, words: RequestWords): string {
 
 /** 依頼の対象と内容。変更する項目には、いまの値を添える。知らない項目があれば、隠さず、名前と値をそのまま出す */
 export function requestRows(
+  operation: Operation,
   { target, current }: Pick<OperationRequestReview, 'target' | 'current'>,
   input: unknown,
   words: RequestWords,
 ): RequestRow[] {
   const { t } = words;
-  const rows: RequestRow[] = target.map(({ field, value, detail }) => ({
+  const rows: RequestRow[] = target.map(({ field, value, detail, image, page }) => ({
     label: t(`target.${field}`),
     value: value === null ? t('none') : words.displayTitle(value),
     detail,
+    image,
+    href: page,
   }));
   const now = new Map(leaves(current ?? {}));
   const values = new Map(leaves(input));
-  for (const [path, value] of values) {
-    // 終わったあとや対象を読めないときは名前がないので、どれのことかを ID で見分けてもらう
-    if (target.length === 0 && TARGET_IDS.has(path)) {
-      rows.push({ label: t('target.id'), value: String(value) });
-    }
+  for (const [path, value] of target.length === 0 ? values : []) {
+    const key = keyIn((one) => Object.hasOwn(TARGETS, one), operation, path);
+    const field = key && TARGETS[key];
+    if (field) rows.push({ label: t(`target.${field}`), value: String(value) });
   }
   // 入力になければ、その項目は空になる
   for (const path of now.keys()) if (!values.has(path)) values.set(path, '');
   // 保存した入力は順番を覚えていないので、決めた順に並べる。知らない項目は先頭に出す
   const order = Object.keys(FIELDS);
-  const sorted = [...values].toSorted(([a], [b]) => order.indexOf(a) - order.indexOf(b));
-  for (const [path, value] of sorted) {
-    if (HIDDEN_INPUT.has(path)) continue;
+  const sorted = [...values]
+    .map(([path, value]) => ({ path, value, key: fieldKey(operation, path) }))
+    .toSorted((a, b) => order.indexOf(a.key ?? '') - order.indexOf(b.key ?? ''));
+  for (const { path, value, key } of sorted) {
+    if (isHidden(operation, path)) continue;
     const before = now.get(path);
     rows.push({
-      label: FIELDS[path]?.label(words) ?? path,
-      value: shownValue(path, value, words),
+      label: FIELDS[key ?? '']?.label(words) ?? path,
+      value: shownValue(key, value, words),
       ...(before !== undefined && {
         detail: t('current', {
-          value: before === null ? t('none') : shownValue(path, before, words),
+          value: before === null ? t('none') : shownValue(key, before, words),
         }),
       }),
     });

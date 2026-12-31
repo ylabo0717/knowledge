@@ -34,6 +34,8 @@ interface ToolCoverage {
   renamed?: Record<string, string>;
   /** 操作には送らず、ツールが結果を選ぶのに使う引数 */
   own?: string[];
+  /** トークンでは断られることがあり、本人にも依頼できる */
+  requestable?: true;
   /** ツールで送れない入力と、返さない出力。担当の issue か理由 */
   lacks?: Record<string, string>;
 }
@@ -45,6 +47,8 @@ const range = { from: '2026-11-02', to: '2026-11-30' };
 const SAME_AS_TOOL =
   'create_attachment_upload_url で受け取った URL へ、AI が手元のファイルを直に送る。中身を MCP で送ると、AI の文脈をファイルで埋める';
 const BODY_IN_DRAFT = '本文は変わらないので返さない。get_draft で読む';
+const CONFIRMED_ON_SCREEN =
+  '見つかった文字列を確かめるのは本人。同じ操作を request_operation で依頼する';
 const QUOTE_HTML = '画面が、引用した文を版の本文で探すのに使う';
 
 /** 操作を action で選ぶツール */
@@ -69,10 +73,10 @@ const coverage: Record<string, Coverage> = {
   'notes.takeOver': requestable,
   'notes.purge': requestable,
   'me.update': requestable,
-  'me.avatar.set': { todo: '#232' },
+  'me.avatar.set': requestable,
   'me.avatar.delete': requestable,
   'me.pickNotes': requestable,
-  'me.exportZip': { todo: '#232' },
+  'me.exportZip': requestable,
   'me.tokens.list': requestable,
   'me.tokens.create': requestable,
   'me.tokens.revoke': requestable,
@@ -249,7 +253,8 @@ const coverage: Record<string, Coverage> = {
       },
     ],
     renamed: { 'if-match': 'version' },
-    lacks: { confirmSecrets: '#232' },
+    requestable: true,
+    lacks: { confirmSecrets: CONFIRMED_ON_SCREEN },
   },
   'notes.changeVisibility': {
     tool: 'change_note_visibility',
@@ -263,11 +268,13 @@ const coverage: Record<string, Coverage> = {
         confirmed: { visibility: 'public', readers: [], coEditors: ['carol'] },
       },
     ],
-    lacks: { confirmSecrets: '#232', markdown: BODY_IN_DRAFT },
+    requestable: true,
+    lacks: { confirmSecrets: CONFIRMED_ON_SCREEN, markdown: BODY_IN_DRAFT },
   },
   'notes.addReader': {
     ...changes('change_note_people', 'add_reader', { id, handle: 'bob', publishedRevision: 3 }),
-    lacks: { confirmSecrets: '#232', markdown: BODY_IN_DRAFT },
+    requestable: true,
+    lacks: { confirmSecrets: CONFIRMED_ON_SCREEN, markdown: BODY_IN_DRAFT },
   },
   'notes.removeReader': {
     ...changes('change_note_people', 'remove_reader', { id, handle: 'bob' }),

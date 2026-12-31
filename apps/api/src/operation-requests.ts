@@ -1,9 +1,13 @@
 import {
+  AVATAR_MAX_BYTES,
   contract,
   OPERATION_REQUEST_INPUT_MAX_KIB,
   type OperationAuth,
   type operationRequest,
   type operationRequestTarget,
+  ownExportInput,
+  ownNotesZip,
+  ownRequestInputs,
   requestableOperation,
 } from '@knowledge/contract';
 import {
@@ -12,17 +16,32 @@ import {
   cancelOperationRequest,
   createOperationRequest,
   findOperationRequest,
+  findOwnSelection,
+  getDraft,
+  getRevision,
   hasRecentLogin,
   hasScope,
+  isClean,
+  isImageType,
+  type NextAudience,
+  type NoteDraft,
   type OperationOutcome,
   type OperationRequest,
+  readAttachment,
+  type SecretsToConfirm,
+  type SessionViewer,
+  secretsToPublish,
+  secretsToWiden,
   type Viewer,
 } from '@knowledge/core';
 import { getLogger } from '@knowledge/logger';
 import { createRouterClient, ORPCError, type Router, type RouterClient } from '@orpc/server';
 import { z } from 'zod';
 import { digest, requireScope, requireSession, requireToken, signedIn } from './authenticate.js';
-import { type AppDeps, os, type RequestContext } from './context.js';
+import { API_PREFIX, type AppDeps, os, type RequestContext } from './context.js';
+import { exportVersions } from './notes-zip.js';
+import { documented } from './openapi.js';
+import { streamOf } from './stream.js';
 
 /**
  * トークン（AI エージェントなど）が、トークンではできない操作を本人に依頼し、本人が画面で確かめて実行する流れ。
@@ -42,6 +61,8 @@ interface Review {
   current?: Record<string, unknown>;
   /** 本人が確かめた事実。変わっていたら実行せず、確かめ直してもらう。書き出しのように、読むたびに出ないことがあるものは入れない */
   basis: unknown;
+  /** ほかの人に見せる操作の、見せる内容の秘密情報の検査の結果 */
+  secrets?: SecretsToConfirm;
   /** 確かめたものだけを対象にする入力。依頼の入力が、実行するまでに増えたものまで対象にするときに決める */
   confirmed?: unknown;
 }
@@ -58,13 +79,35 @@ interface AnyProcedure {
 const at = (root: unknown, operation: Operation) =>
   operation.split('.').reduce((node, key) => (node as Record<string, unknown>)[key], root);
 
+const PUBLISH_NOTE =
+  'トークンでそのまま呼べる操作だが、秘密情報の可能性がある文字列で断られた（422 SECRETS_REFUSED）ときに依頼する。見つかった文字列は画面で本人に見せるので、confirmSecrets は送らなくてよい。';
+
+/** 契約の手続きと違うところ（入力は ownRequestInputs）。note は、説明に足す依頼のしかた */
+const DIFFERENCES: {
+  [O in Operation]?: { writes?: false; note: string };
+} = {
+  'me.avatar.set': {
+    note: '依頼では、file の代わりに、アップロードした画像の attachmentId を渡す。',
+  },
+  'me.exportZip': {
+    writes: false,
+    note: '依頼では、フォームではなく JSON で渡す。本人が許可すると result.path が返るので、create_download_url（POST /download-urls）の path に渡して、依頼から 2 時間以内に ZIP を受け取る。',
+  },
+  'notes.addReader': { note: PUBLISH_NOTE },
+  'notes.changeVisibility': { note: PUBLISH_NOTE },
+  'notes.publish': { note: PUBLISH_NOTE },
+};
+
 /** 契約のうち、依頼できる操作の手続き */
 const procedureOf = (operation: Operation) => {
-  const { meta, route, inputSchema } = (at(contract, operation) as AnyProcedure)['~orpc'];
+  const { meta, route, inputSchema } = (at(documented, operation) as AnyProcedure)['~orpc'];
+  const differs = DIFFERENCES[operation];
+  const own: Partial<Record<Operation, z.ZodType>> = ownRequestInputs;
   return {
     route,
-    inputSchema: inputSchema ?? z.object({}),
-    writes: route.method !== 'GET',
+    description: [differs?.note, route.description].filter((text) => text).join('\n\n') || null,
+    inputSchema: own[operation] ?? inputSchema ?? z.object({}),
+    writes: differs?.writes ?? route.method !== 'GET',
     recentLogin: 'recentLogin' in meta.auth,
   };
 };
@@ -96,13 +139,18 @@ function unknownFields(schema: JsonSchema, value: unknown, path = ''): string[] 
 }
 
 /** 操作の入力の形。検証は依頼を受けたときに済んでいる */
-type InputOf<O extends string, At = Client> = O extends `${infer Head}.${infer Rest}`
+type InputOf<O extends string> = O extends keyof typeof ownRequestInputs
+  ? z.input<(typeof ownRequestInputs)[O]>
+  : InputAt<O, typeof documented>;
+type InputAt<O extends string, At> = O extends `${infer Head}.${infer Rest}`
   ? Head extends keyof At
-    ? InputOf<Rest, At[Head]>
+    ? InputAt<Rest, At[Head]>
     : never
   : O extends keyof At
-    ? At[O] extends (...args: infer Args) => unknown
-      ? Args[0]
+    ? At[O] extends { '~orpc': { inputSchema?: infer Schema } }
+      ? Schema extends z.ZodType
+        ? z.input<Schema>
+        : undefined
       : never
     : never;
 
@@ -132,12 +180,98 @@ const REVERTS = {
 
 const nothing = async (): Promise<Review> => ({ target: [], basis: null });
 
+/** アイコンにする画像。替えるときと同じ種類と大きさかを、本人に見せる前に確かめる */
+async function avatarImage(api: Client, id: string) {
+  const image = await api.attachments.get({ id });
+  const { PAYLOAD_TOO_LARGE, UNSUPPORTED_MEDIA_TYPE } = contract.me.avatar.set['~orpc'].errorMap;
+  if (!isImageType(image.contentType)) {
+    throw new ORPCError('UNSUPPORTED_MEDIA_TYPE', UNSUPPORTED_MEDIA_TYPE);
+  }
+  if (image.size > AVATAR_MAX_BYTES) throw new ORPCError('PAYLOAD_TOO_LARGE', PAYLOAD_TOO_LARGE);
+  return image;
+}
+
+interface Reviewing {
+  api: Client;
+  deps: AppDeps;
+  viewer: SessionViewer;
+}
+
+async function draftOf({ deps, viewer }: Reviewing, id: string): Promise<NoteDraft> {
+  const draft = await getDraft(deps, viewer, id);
+  if (draft === null) {
+    throw new ORPCError('NOT_FOUND', contract.notes.getDraft['~orpc'].errorMap.NOT_FOUND);
+  }
+  return draft;
+}
+
+/** 警告を見せたときだけ、本人が確かめたことにする。見せていなければ、操作そのものが調べて止める */
+const confirmation = (secrets: SecretsToConfirm | null) => ({
+  confirmSecrets: secrets !== null && !isClean(secrets),
+});
+
+const handles = (people: { handle: string }[]) => people.map(({ handle }) => handle);
+
+/** ノートを見せる相手の、いまの設定。変える操作に添えると、違っていれば何も変えない */
+const audienceOf = ({ visibility, readers, coEditors }: NoteDraft) => ({
+  visibility,
+  readers: handles(readers),
+  coEditors: handles(coEditors),
+});
+
+/** 非公開にすると外れる共同編集者 */
+const removedCoEditors = ({ coEditors }: NoteDraft, next: NextAudience | undefined) =>
+  next?.visibility === 'private'
+    ? coEditors.map(({ displayName, handle }) => row('removedCoEditor', displayName, `@${handle}`))
+    : [];
+
+/** 公開範囲か読める人を next に変える操作で、本人に見せるもの。新しく読めるのは公開中の版なので、下書きではなくその版を見せる */
+async function sharing(id: string, next: NextAudience, reviewing: Reviewing) {
+  const { deps, viewer } = reviewing;
+  const draft = await draftOf(reviewing, id);
+  const number = draft.publishedRevision;
+  const published = number === null ? null : await getRevision(deps, viewer, id, number, null);
+  const secrets = await secretsToWiden(deps, viewer, draft, next);
+  const audience = audienceOf(draft);
+  const { title } = published?.revision ?? draft;
+  return {
+    target: {
+      ...noteRow('note', { id, title }),
+      page: published === null ? `/notes/${id}/edit` : `/notes/${id}/revisions/${number}`,
+    },
+    draft,
+    audience,
+    ...(secrets && { secrets }),
+    basis: [audience, number, title, secrets?.findings],
+    confirmation: confirmation(secrets),
+  };
+}
+
 /** 操作ごとの、本人に見せる対象の読み方。本人の画面で読めるものだけを読む */
-const REVIEWS: { [O in Operation]: (api: Client, input: InputOf<O>) => Promise<Review> } = {
+const REVIEWS: {
+  [O in Operation]: (input: InputOf<O>, reviewing: Reviewing) => Promise<Review>;
+} = {
   announcement: nothing,
   'auth.logout': nothing,
   'me.avatar.delete': nothing,
-  'me.pickNotes': async (api, { noteIds }) => {
+  'me.avatar.set': async ({ attachmentId }, { api }) => {
+    const { id, filename, url } = await avatarImage(api, attachmentId);
+    return { target: [{ ...row('newAvatar', filename), image: url }], basis: id };
+  },
+  'me.exportZip': async (sent, { deps, viewer }) => {
+    // 預かった入力は送られたままなので、ID の大文字と小文字をそろえる
+    const input = ownExportInput.parse(sent);
+    if (input.mode === 'all') return nothing();
+    const { errorMap } = ownNotesZip['~orpc'];
+    const notes = await findOwnSelection(deps, viewer.userId, input.id, exportVersions(input));
+    if (notes === null) throw new ORPCError('NOT_FOUND', errorMap.NOT_FOUND);
+    if (notes === 'changed') throw new ORPCError('CONFLICT', errorMap.CONFLICT);
+    return {
+      target: notes.map((note) => noteRow('note', note)),
+      basis: notes.map(({ id, title }) => [id, title]),
+    };
+  },
+  'me.pickNotes': async ({ noteIds }, { api }) => {
     const { handle } = await api.me.get();
     const [{ pickedNotes }, picked] = await Promise.all([
       api.users.get({ handle }),
@@ -154,7 +288,7 @@ const REVIEWS: { [O in Operation]: (api: Client, input: InputOf<O>) => Promise<R
   },
   'me.tokens.create': nothing,
   'me.tokens.list': nothing,
-  'me.tokens.revert': async (api, input) => {
+  'me.tokens.revert': async (input, { api }) => {
     const { tokenId, since, selected } = input;
     const { tokenName, notes } = await api.me.tokens.writes({
       tokenId,
@@ -181,7 +315,7 @@ const REVIEWS: { [O in Operation]: (api: Client, input: InputOf<O>) => Promise<R
       confirmed: { ...input, selected: written.map(({ id, revision }) => ({ id, revision })) },
     };
   },
-  'me.tokens.revoke': async (api, { tokenId }) => {
+  'me.tokens.revoke': async ({ tokenId }, { api }) => {
     const { tokens, revoked } = await api.me.tokens.list();
     const token = [...tokens, ...revoked].find(({ id }) => id === tokenId);
     if (token === undefined) {
@@ -195,11 +329,11 @@ const REVIEWS: { [O in Operation]: (api: Client, input: InputOf<O>) => Promise<R
       basis: [token.name, 'revokedAt' in token],
     };
   },
-  'me.tokens.writes': async (api, { tokenId }) => {
+  'me.tokens.writes': async ({ tokenId }, { api }) => {
     const { tokenName } = await api.me.tokens.writes({ tokenId });
     return { target: [row('token', tokenName, tokenId)], basis: tokenName };
   },
-  'me.update': async (api, input) => {
+  'me.update': async (input, { api }) => {
     const me = await api.me.get();
     const { displayName, editorMode, locale, notificationMails } = me;
     const { affiliation, bio, interests } = me.introduction;
@@ -222,7 +356,50 @@ const REVIEWS: { [O in Operation]: (api: Client, input: InputOf<O>) => Promise<R
     };
     return { target: [], current, basis: current };
   },
-  'notes.purge': async (api, { params }) => {
+  'notes.addReader': async (input, reviewing) => {
+    const next = { visibility: 'restricted' as const, readers: [input.handle] };
+    const [{ target, secrets, basis, confirmation }, reader] = await Promise.all([
+      sharing(input.id, next, reviewing),
+      reviewing.api.users.get({ handle: input.handle }),
+    ]);
+    return {
+      target: [target, row('reader', reader.displayName, `@${reader.handle}`)],
+      ...(secrets && { secrets }),
+      basis: [basis, reader.id],
+      confirmed: { ...input, ...confirmation },
+    };
+  },
+  'notes.changeVisibility': async (input, reviewing) => {
+    const shared = await sharing(input.id, input, reviewing);
+    const { target, draft, audience, secrets, basis, confirmation } = shared;
+    const { visibility, readers } = audience;
+    // 指定した人だけのままで readers を省けば、いまの人が残る。なくなるようには見せない
+    const keeps = input.visibility === 'restricted' && input.readers === undefined;
+    return {
+      target: [target, ...removedCoEditors(draft, input)],
+      current: { visibility, ...(!keeps && { readers }) },
+      ...(secrets && { secrets }),
+      basis,
+      confirmed: { ...input, confirmed: audience, ...confirmation },
+    };
+  },
+  'notes.publish': async (input, reviewing) => {
+    const { deps, viewer } = reviewing;
+    const draft = await draftOf(reviewing, input.params.id);
+    const { audience } = input.body;
+    const secrets = await secretsToPublish(deps, viewer, draft, audience);
+    const { coEditors } = audienceOf(draft);
+    return {
+      target: [
+        { ...noteRow('note', draft), page: `/notes/${draft.id}/edit` },
+        ...removedCoEditors(draft, audience),
+      ],
+      secrets,
+      basis: [draft.version, draft.title, coEditors, secrets?.findings],
+      confirmed: { ...input, body: { ...input.body, coEditors, ...confirmation(secrets) } },
+    };
+  },
+  'notes.purge': async ({ params }, { api }) => {
     const { notes } = await api.notes.listTrash();
     const note = notes.find(({ id }) => id === params.id);
     if (note === undefined) {
@@ -230,7 +407,7 @@ const REVIEWS: { [O in Operation]: (api: Client, input: InputOf<O>) => Promise<R
     }
     return { target: [noteRow('note', note)], basis: [note.title, note.trashGeneration] };
   },
-  'notes.takeOver': async (api, { params }) => {
+  'notes.takeOver': async ({ params }, { api }) => {
     const { id, title, editing } = await api.notes.getDraft({ id: params.id });
     return {
       target: [
@@ -242,6 +419,28 @@ const REVIEWS: { [O in Operation]: (api: Client, input: InputOf<O>) => Promise<R
       basis: [title, editing?.generation],
     };
   },
+};
+
+/** 手続きをそのまま呼ぶのと違う実行のしかた */
+const RUNS: {
+  [O in Operation]?: (input: InputOf<O>, running: Reviewing & { id: string }) => Promise<unknown>;
+} = {
+  'me.avatar.set': async ({ headers, attachmentId }, { api, deps, viewer }) => {
+    const found = await readAttachment(deps, viewer, attachmentId);
+    if (found === null) {
+      throw new ORPCError(
+        'ATTACHMENT_NOT_FOUND',
+        contract.attachments.get['~orpc'].errorMap.ATTACHMENT_NOT_FOUND,
+      );
+    }
+    const bytes = await new Response(streamOf(found.body.pieces())).arrayBuffer();
+    return api.me.avatar.set({
+      headers,
+      body: { file: new File([bytes], found.attachment.filename) },
+    });
+  },
+  // 書き出しは大きいので、ここでは許すだけにする。依頼したトークンが、一時 URL で受け取るときに作る（downloads.ts）
+  'me.exportZip': async (_, { id }) => ({ path: `${API_PREFIX}/operation-requests/${id}/file` }),
 };
 
 /** 本人が確かめた事実を表す印 */
@@ -270,8 +469,17 @@ export function operationRequestsRouter(
       },
     });
 
-  const review = ({ operation, input }: OperationRequest, session: string) =>
-    REVIEWS[operation as Operation](clientOf(session), input as never);
+  const review = (
+    { operation, input }: OperationRequest,
+    session: string,
+    viewer: SessionViewer,
+  ) => {
+    return REVIEWS[operation as Operation](input as never, {
+      api: clientOf(session),
+      deps,
+      viewer,
+    });
+  };
 
   const toOutput = (
     { request, state }: CurrentOperationRequest,
@@ -324,14 +532,14 @@ export function operationRequestsRouter(
       .handler(({ input }) => ({
         operations: (input.operation ? [input.operation] : requestableOperation.options).map(
           (operation) => {
-            const { route, inputSchema, writes, recentLogin } = procedureOf(operation);
+            const { route, description, inputSchema, writes, recentLogin } = procedureOf(operation);
             const detail = input.operation !== undefined;
             return {
               operation,
               summary: route.summary ?? '',
               writes,
               recentLogin,
-              description: detail ? (route.description ?? null) : null,
+              description: detail ? description : null,
               inputSchema: detail ? inputJsonSchema(inputSchema) : null,
             };
           },
@@ -399,16 +607,17 @@ export function operationRequestsRouter(
         const found = await findOperationRequest(deps, context.viewer, input.id);
         if (found === null) throw errors.REQUEST_NOT_FOUND();
         try {
-          const read = await review(found.request, context.session);
+          const read = await review(found.request, context.session, context.viewer);
           return {
             target: read.target,
             current: read.current ?? null,
+            secrets: read.secrets ?? null,
             seen: seenOf(read),
             error: null,
           };
         } catch (error) {
           if (!(error instanceof ORPCError)) throw error;
-          return { target: [], current: null, seen: null, error: toError(error) };
+          return { target: [], current: null, secrets: null, seen: null, error: toError(error) };
         }
       }),
 
@@ -425,7 +634,7 @@ export function operationRequestsRouter(
             throw errors.RECENT_LOGIN_REQUIRED();
           }
           try {
-            const read = await review(request, session);
+            const read = await review(request, session, viewer);
             confirmed = read.confirmed;
             return seenOf(read);
           } catch (error) {
@@ -438,10 +647,14 @@ export function operationRequestsRouter(
         const run = async (request: OperationRequest): Promise<OperationOutcome> => {
           const { operation } = request;
           try {
-            const call = at(clientOf(session, context.resHeaders), operation as Operation) as (
-              args: unknown,
-            ) => Promise<unknown>;
-            const output = await call(confirmed ?? request.input);
+            const api = clientOf(session, context.resHeaders);
+            const args = confirmed ?? request.input;
+            const own = RUNS[operation as Operation];
+            const output = own
+              ? await own(args as never, { api, deps, viewer, id: request.id })
+              : await (at(api, operation as Operation) as (args: unknown) => Promise<unknown>)(
+                  args,
+                );
             if (output === null || typeof output !== 'object') {
               return { state: 'succeeded', result: output ?? null };
             }

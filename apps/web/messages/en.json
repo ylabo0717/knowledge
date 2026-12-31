@@ -2428,7 +2428,8 @@
       },
       "me": {
         "avatar": {
-          "delete": "Delete your profile picture"
+          "delete": "Delete your profile picture",
+          "set": "Change your profile picture"
         },
         "pickNotes": "Change your “Read first” notes",
         "tokens": {
@@ -2438,11 +2439,15 @@
           "revoke": "Revoke an API token",
           "writes": "Share the list of notes a token wrote"
         },
-        "update": "Change your profile and settings"
+        "update": "Change your profile and settings",
+        "exportZip": "Share a ZIP of your notes"
       },
       "notes": {
         "purge": "Permanently delete a note",
-        "takeOver": "Take over editing"
+        "takeOver": "Take over editing",
+        "addReader": "Add a reader to a note",
+        "changeVisibility": "Change who can read a note",
+        "publish": "Publish a note"
       }
     },
     "effect": {
@@ -2457,11 +2462,15 @@
           "revert": "Drafts the token updated go back to what they were before, and notes the token created move to the trash. You can undo both later. Published content stays the same until you publish again.",
           "revoke": "AI agents and scripts that use this token lose access immediately. You can't undo this.",
           "writes": "Note titles and opening lines will be shared with the requester."
-        }
+        },
+        "exportZip": "The ZIP contains your last saved drafts and the attachments you can view, including unpublished and private notes. The requester can download it as many times as needed within 2 hours of the request."
       },
       "notes": {
         "purge": "The note's content, version history, and comments will all be deleted. You can't undo this.",
-        "takeOver": "The person editing now won't be able to keep writing. What they saved stays in the draft and in the version history."
+        "takeOver": "The person editing now won't be able to keep writing. What they saved stays in the draft and in the version history.",
+        "addReader": "The person you add will also be able to read the note's comments.",
+        "changeVisibility": "Anyone who gains access will also be able to read the note's comments.",
+        "publish": "The draft will become visible to everyone the note is shared with."
       }
     },
     "action": {
@@ -2471,7 +2480,8 @@
       },
       "me": {
         "avatar": {
-          "delete": "Delete picture"
+          "delete": "Delete picture",
+          "set": "Change"
         },
         "pickNotes": "Change",
         "tokens": {
@@ -2481,11 +2491,15 @@
           "revoke": "Revoke",
           "writes": "Share list"
         },
-        "update": "Change"
+        "update": "Change",
+        "exportZip": "Share ZIP"
       },
       "notes": {
         "purge": "Delete permanently",
-        "takeOver": "Take over editing"
+        "takeOver": "Take over editing",
+        "addReader": "Add",
+        "changeVisibility": "Change",
+        "publish": "Publish"
       }
     },
     "input": {
@@ -2499,7 +2513,13 @@
       "interests": "Recent interests",
       "editorMode": "Editor display",
       "locale": "Language",
-      "siteGuideSeen": "Mark the “About this site” guide as seen"
+      "siteGuideSeen": "Mark the “About this site” guide as seen",
+      "mode": "Notes included",
+      "visibility": "Visibility",
+      "readers": "Specific people",
+      "newVisibility": "Visibility after the change",
+      "newReaders": "Specific people after the change",
+      "clearOutdated": "Remove the “outdated” notice"
     },
     "target": {
       "id": "Target ID",
@@ -2511,7 +2531,10 @@
       "republishNote": "Needs publishing again",
       "keptNote": "Note that stays as it is",
       "currentPickedNote": "Current notes",
-      "pickedNote": "Notes after the change"
+      "pickedNote": "Notes after the change",
+      "newAvatar": "New picture",
+      "reader": "Person to add",
+      "removedCoEditor": "Removed from co-editors"
     },
     "current": "Currently {value}",
     "none": "None",
@@ -2535,7 +2558,11 @@
       "expired": "This request can't be carried out because it expired or the requester's token no longer works. Ask again if you still need it.",
       "unknown": "We couldn't confirm whether this went through. Check the affected page to see if it changed."
     },
-    "lost": "The new token's value can't be shown anymore. If you didn't save it, revoke the token and create a new one."
+    "lost": "The new token's value can't be shown anymore. If you didn't save it, revoke the token and create a new one.",
+    "exportMode": {
+      "all": "All notes",
+      "selected": "Selected notes only"
+    }
   },
   "RevokeToken": {
     "failed": "Couldn't revoke the token. Try again.",

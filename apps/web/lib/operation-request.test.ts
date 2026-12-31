@@ -1,14 +1,20 @@
-import { contract, requestableOperation } from '@knowledge/contract';
+import {
+  contract,
+  ownExportInput,
+  ownRequestInputs,
+  requestableOperation,
+} from '@knowledge/contract';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { jaNoteWords, wordsIn } from '../i18n/testing';
-import { HIDDEN_INPUT, isLabeled, type RequestWords, requestRows } from './operation-request';
+import { isKnown, type RequestWords, requestRows } from './operation-request';
 
 const words: RequestWords = {
   t: wordsIn('OperationRequest'),
   permission: wordsIn('TokenPermission'),
   editorMode: wordsIn('EditorMode'),
   mails: wordsIn('MailSettings'),
+  visibility: wordsIn('Visibility'),
   formatDateTime: jaNoteWords.formatDateTime,
   displayTitle: jaNoteWords.displayTitle,
 };
@@ -17,10 +23,18 @@ interface Schema {
   properties?: Record<string, Schema>;
   items?: Schema;
   anyOf?: Schema[];
+  oneOf?: Schema[];
 }
+
+/** 契約の外にある手続きの入力も足す */
+const OWN_INPUTS: Record<string, z.ZodType> = {
+  ...ownRequestInputs,
+  'me.exportZip': ownExportInput,
+};
 
 /** 入力の形にある、すべての項目の場所 */
 function paths(schema: Schema, path = ''): string[] {
+  if (schema.oneOf) return schema.oneOf.flatMap((one) => paths(one, path));
   const { properties, items } =
     [schema, ...(schema.anyOf ?? [])].find((one) => one.properties ?? one.items) ?? {};
   if (properties) {
@@ -39,21 +53,23 @@ describe('依頼の内容の見せ方', () => {
     (operation) => {
       const procedure = operation
         .split('.')
-        .reduce<unknown>((node, key) => (node as Record<string, unknown>)[key], contract);
-      const { inputSchema } = (procedure as { '~orpc': { inputSchema?: z.ZodType } })['~orpc'];
+        .reduce<unknown>(
+          (node, key) => (node as Record<string, unknown> | undefined)?.[key],
+          contract,
+        ) as { '~orpc': { inputSchema?: z.ZodType } } | undefined;
+      const inputSchema = OWN_INPUTS[operation] ?? procedure?.['~orpc'].inputSchema;
       const schema = z.toJSONSchema(inputSchema ?? z.object({}), {
         io: 'input',
         unrepresentable: 'any',
       }) as Schema;
-      const unknown = paths(schema).filter(
-        (path) => path !== '' && !isLabeled(path) && !HIDDEN_INPUT.has(path),
-      );
+      const unknown = paths(schema).filter((path) => path !== '' && !isKnown(operation, path));
       expect(unknown).toEqual([]);
     },
   );
 
   it('選択肢・日数・期間・オンオフを、画面の言葉にする', () => {
     const rows = requestRows(
+      'me.tokens.create',
       none,
       {
         name: '連携',
@@ -85,6 +101,7 @@ describe('依頼の内容の見せ方', () => {
   it('ID と確認した番号は見せず、知らない項目は隠さずにそのまま見せる', () => {
     expect(
       requestRows(
+        'me.update',
         none,
         { baseNoteIds: ['n'], selected: [{ id: 'n', revision: 1 }], force: true, note: 'x' },
         words,
@@ -102,6 +119,7 @@ describe('依頼の内容の見せ方', () => {
       detail: null,
     });
     const rows = requestRows(
+      'me.update',
       { target: [row('restoredNote', null), row('note', '')], current: null },
       { params: { id: 'n' } },
       words,
@@ -111,6 +129,7 @@ describe('依頼の内容の見せ方', () => {
 
   it('変更する項目にはいまの値を添え、書かずに空になる項目も見せる', () => {
     const rows = requestRows(
+      'me.update',
       {
         target: [],
         current: {
@@ -142,8 +161,63 @@ describe('依頼の内容の見せ方', () => {
     ]);
   });
 
+  it('公開と一緒に変える公開範囲を、確かめるだけのいまの公開範囲と見分けられる', () => {
+    const rows = requestRows(
+      'me.update',
+      none,
+      {
+        params: { id: 'n' },
+        body: {
+          visibility: 'private',
+          publishedRevision: 3,
+          audience: { visibility: 'restricted', readers: ['bob', 'carol'] },
+          clearOutdated: true,
+        },
+      },
+      words,
+    );
+    expect(rows.filter(({ label }) => label !== '対象の ID')).toEqual([
+      { label: '公開範囲', value: '非公開' },
+      { label: '変更後の公開範囲', value: '指定した人だけ' },
+      { label: '変更後に指定する人', value: 'bob、carol' },
+      { label: '「情報が古い」の知らせを消す', value: 'オン' },
+    ]);
+  });
+
+  it('公開範囲の変更には、いまの公開範囲と指定した人を添える', () => {
+    const rows = requestRows(
+      'me.update',
+      { target: [], current: { visibility: 'restricted', readers: ['bob'] } },
+      { visibility: 'public', readers: [], publishedRevision: 1, confirmSecrets: true },
+      words,
+    );
+    expect(rows).toEqual([
+      { label: '公開範囲', value: '公開', detail: '現在: 指定した人だけ' },
+      { label: '指定した人', value: 'なし', detail: '現在: bob' },
+    ]);
+  });
+
+  it('画像と、中身を開いて確かめるノートの場所を渡す', () => {
+    const target = [
+      { field: 'newAvatar' as const, value: 'a.png', detail: null, image: '/files/a/a.png' },
+      { field: 'note' as const, value: '手順', detail: null, page: '/notes/n-1/edit' },
+    ];
+    expect(requestRows('me.update', { target, current: null }, {}, words)).toMatchObject([
+      { label: '新しい画像', image: '/files/a/a.png' },
+      { label: 'ノート', href: '/notes/n-1/edit' },
+    ]);
+  });
+
+  it('終わったあとも、追加した人が分かる', () => {
+    const input = { id: 'n-1', handle: 'bob', publishedRevision: 1 };
+    expect(requestRows('notes.addReader', none, input, words)).toEqual([
+      { label: '対象の ID', value: 'n-1' },
+      { label: '追加する人', value: 'bob' },
+    ]);
+  });
+
   it('対象の名前を読めないときは、ID を見せる', () => {
-    expect(requestRows(none, { params: { id: 'n-1' } }, words)).toEqual([
+    expect(requestRows('me.update', none, { params: { id: 'n-1' } }, words)).toEqual([
       { label: '対象の ID', value: 'n-1' },
     ]);
   });

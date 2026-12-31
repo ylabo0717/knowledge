@@ -15,6 +15,7 @@ oracleProperty({
   id: 'selected-draft',
   owns: [
     'src/usecases/export-notes.ts#exportOwnNotes',
+    'src/usecases/export-notes.ts#findOwnSelection',
     'src/usecases/export-notes.ts#ownNotes',
     'src/usecases/export-notes.ts#exportVersion',
   ],

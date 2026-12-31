@@ -1,5 +1,10 @@
-import { downloadFromUrl } from '@knowledge/contract';
-import { authenticateDownloadSecret, issueDownloadSecret, type TokenViewer } from '@knowledge/core';
+import { downloadFromUrl, ownExportInput } from '@knowledge/contract';
+import {
+  authenticateDownloadSecret,
+  findApprovedRequest,
+  issueDownloadSecret,
+  type TokenViewer,
+} from '@knowledge/core';
 import { Hono } from 'hono';
 import { requireScope, requireToken, signedIn } from './authenticate.js';
 import { avatarsRoute } from './avatars.js';
@@ -7,6 +12,7 @@ import { API_PREFIX, type AppDeps, os } from './context.js';
 import { DOWNLOAD_URL_PREFIX, shareFairly } from './fair-queue.js';
 import { filesRoute } from './files.js';
 import { noteMarkdownRoute } from './note-markdown.js';
+import { ownZipResponse } from './notes-zip.js';
 import { problemResponse, toProblem } from './problem.js';
 
 export function createDownloadUrlRouter(deps: AppDeps) {
@@ -24,6 +30,18 @@ export function createDownloadUrlRouter(deps: AppDeps) {
 }
 
 /**
+ * 本人が画面で許した書き出し（me.exportZip の依頼）を返すルート。依頼したトークンが一時 URL で受け取るときにだけ通る。
+ * トークンにはできない操作なので、許した本人として作る。中身は受け取るときのもので、選んだノートのバージョンは書き出しが照合する
+ */
+function approvedExportsRoute(deps: AppDeps) {
+  return new Hono<{ Bindings: { viewer: TokenViewer } }>().get('/:id/file', async (c) => {
+    const approved = await findApprovedRequest(deps, c.env.viewer, c.req.param('id'));
+    if (approved?.request.operation !== 'me.exportZip') return c.notFound();
+    return ownZipResponse(deps, approved.owner, ownExportInput.parse(approved.request.input));
+  });
+}
+
+/**
  * 一時 URL からファイルを返すルート（GET /downloads/{秘密の値}）。
  * ふだんと同じルートを、発行に使ったトークンの持ち主として呼ぶ。読めるかの確かめ・ヘッダー・閲覧の記録を書き直さず、
  * ここに並べたルートのほかは、どんなパスでも呼べないようにするため
@@ -36,7 +54,8 @@ export function downloadsRoute(deps: AppDeps) {
   files
     .route('/files', filesRoute(deps))
     .route('/avatars', avatarsRoute(deps))
-    .route(`${API_PREFIX}/notes`, noteMarkdownRoute(deps));
+    .route(`${API_PREFIX}/notes`, noteMarkdownRoute(deps))
+    .route(`${API_PREFIX}/operation-requests`, approvedExportsRoute(deps));
   files.notFound(() => problemResponse(toProblem({ code: 'NOT_FOUND', ...errorMap.NOT_FOUND })));
   // 想定外のエラーは、ほかのルートと同じように、外側のアプリが記録して応答にする
   files.onError((error) => {

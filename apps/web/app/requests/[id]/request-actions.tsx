@@ -25,7 +25,7 @@ function followUp({ operation, input, result }: OperationRequest) {
     const { locale } = input as { locale?: Parameters<typeof rememberLocale>[0] };
     if (locale) rememberLocale(locale);
   }
-  if (operation === 'me.update' || operation === 'me.avatar.delete') announceMeChanged();
+  if (['me.update', 'me.avatar.delete', 'me.avatar.set'].includes(operation)) announceMeChanged();
   if (operation === 'me.tokens.revert') {
     const { notes } = result as { notes: Pick<TokenWrite, 'id' | 'action'>[] };
     for (const { id, action } of notes) if (action === 'trash') rememberTrashed(id);

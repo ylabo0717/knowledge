@@ -1,7 +1,11 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import type { OperationOutcome, OperationRequest } from '../domain/operation-request.js';
 import type { OperationRequestRepository } from '../ports/index.js';
-import { approveOperationRequest, cancelOperationRequest } from './operation-requests.js';
+import {
+  approveOperationRequest,
+  cancelOperationRequest,
+  findApprovedRequest,
+} from './operation-requests.js';
 
 /**
  * 1 つの依頼に起こりうること。「実行」は本人が押してから対象を確かめ直すまでと、確かめ直してから終わるまでに分け、
@@ -47,6 +51,8 @@ function deferred() {
 const createdAt = new Date('2026-12-31T10:00:00+09:00');
 const expiresAt = new Date('2026-12-31T10:30:00+09:00');
 
+const users = { findById: async (id: string) => ({ id, role: 'member' as const }) };
+
 /** 1 件だけを持つ保存先。約束は packages/adapters の共通テストと同じ */
 function oneRequest(now: () => Date) {
   const request: OperationRequest = {
@@ -87,11 +93,12 @@ oracleProperty({
   owns: [
     'src/usecases/operation-requests.ts#approveOperationRequest',
     'src/usecases/operation-requests.ts#cancelOperationRequest',
+    'src/usecases/operation-requests.ts#findApprovedRequest',
     'src/domain/operation-request.ts#operationRequestState',
   ],
   law: {
     statement:
-      '依頼した操作が動くのは、本人が押し、確かめ直した対象が見たものと同じで、取り消し・失効・期限切れのどれよりも先に始められたときの 1 回だけ。応答と、あとから読む状態は、したことと同じになる。',
+      '依頼した操作が動くのは、本人が押し、確かめ直した対象が見たものと同じで、取り消し・失効・期限切れのどれよりも先に始められたときの 1 回だけ。応答と、あとから読む状態は、したことと同じになる。本人が許したものを受け取れるのは、動いたあとの、依頼したトークンだけ。',
     authority: 'issue #232 の「先に整える共通の流れ」と #225 の「本人の確認を依頼した後に」',
     limits:
       '始めたあとに対象が変わる場合は、実行する操作そのものの照合に任せる。同時に始めたときの DB の動きは保存先の共通テストで確かめる。',
@@ -134,7 +141,7 @@ oracleProperty({
         blocked = true;
       }
     }
-    return { answers, runs, state: shown() };
+    return { answers, runs, state: shown(), receivers: state === 'succeeded' ? ['t-1'] : [] };
   },
   driver: async (steps, observe) => {
     let now = createdAt;
@@ -220,7 +227,16 @@ oracleProperty({
         session('u-1'),
         'r-1',
       );
-      observe('依頼', { answers, runs, state: last?.state });
+      const receivers: string[] = [];
+      for (const tokenId of ['t-1', 't-2']) {
+        const approved = await findApprovedRequest(
+          { ...deps, users },
+          { kind: 'token', userId: 'u-1', tokenId, scopes: ['notes:read'] },
+          'r-1',
+        );
+        if (approved?.owner.userId === 'u-1') receivers.push(tokenId);
+      }
+      observe('依頼', { answers, runs, state: last?.state, receivers });
     } catch (error) {
       observe('依頼', { error: String(error) });
     }
@@ -235,7 +251,28 @@ oracleProperty({
       corrupt: () => [
         {
           checkpoint: '依頼',
-          value: { answers: ['1:succeeded', '2:succeeded'], runs: 2, state: 'succeeded' },
+          value: {
+            answers: ['1:succeeded', '2:succeeded'],
+            runs: 2,
+            state: 'succeeded',
+            receivers: ['t-1'],
+          },
+        },
+      ],
+    },
+    {
+      name: '取り消した依頼の中身を渡す',
+      history: { enumerated: '本人が取り消す' },
+      law: '確かめたとおりに 1 回だけ動かす',
+      corrupt: () => [
+        {
+          checkpoint: '依頼',
+          value: {
+            answers: ['取り消し:cancelled'],
+            runs: 0,
+            state: 'cancelled',
+            receivers: ['t-1'],
+          },
         },
       ],
     },
