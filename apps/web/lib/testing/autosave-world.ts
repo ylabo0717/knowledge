@@ -618,7 +618,11 @@ function advance(
     fact: {
       move,
       canRetryTakeOver:
-        event?.type === 'takeOverFailed' && event.current
+        // 編集の終了を読み取ってボタンが消えたあとは、遅れた応答で押し直させない。
+        world.screen.status.kind === 'beingEdited' &&
+        world.screen.status.takingOver &&
+        event?.type === 'takeOverFailed' &&
+        event.current
           ? status.kind === 'beingEdited' &&
             !status.takingOver &&
             status.current.editing?.generation === event.current.editing?.generation
