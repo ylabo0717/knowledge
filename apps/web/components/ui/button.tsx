@@ -35,7 +35,7 @@ export const press =
  * ボタンの見た目。UI SDK のほかの部品（ダイアログのボタンなど）も同じ見た目にする。
  * 丸ごと丸めた形・太めの枠・太字にして、押せるものだと一目で分かるようにする。主なボタンは塗りの色だけで目立たせる。
  * リンク（linkButton）でもボタンでも同じ高さになるよう、余白と枠を高さに含める（リンクは、何もしないと含めない）。
- * 高さは下限だけを決め、文字を大きくしたときや長い名前が折り返したときは伸ばす。1 語が枠より長ければ、語の途中でも折る。
+ * 高さは下限だけを決め、文字を大きくしたときや長い名前が折り返したときは伸ばす。日本語は文節で折り返し、1 語が枠より長ければ、語の途中でも折る。
  * アイコンで始まるボタンは左の余白を詰める（左右を同じにすると、アイコンが丸い端の中心より内側に入り、中身が右に寄って見える）。
  * 値だけを変数で替えるのは、狭い画面でアイコンだけにする p-0 などが負けないようにするため。
  * :first-child は要素でない文字を数えないので、アイコンを後ろに置くときは、文字を span で包む。
@@ -43,7 +43,7 @@ export const press =
  * 逆に先頭のアイコンを隠すボタンは、その幅だけ左の余白を右と同じ値に戻す（max-sm:pl-3.5。隠したアイコンにも :has は当たる）
  */
 export function buttonClass(tone: ButtonTone = 'default', size: ButtonSize = 'default'): string {
-  return `box-border inline-flex max-w-full cursor-pointer select-none items-center justify-center gap-1.5 rounded-full border-[1.5px] text-center font-bold leading-tight wrap-break-word data-disabled:cursor-default data-disabled:opacity-60 ${press} ${tones[tone]} ${sizes[size]}`;
+  return `box-border inline-flex max-w-full cursor-pointer select-none items-center justify-center gap-1.5 rounded-full border-[1.5px] text-center font-bold leading-tight wrap-break-word [word-break:auto-phrase] data-disabled:cursor-default data-disabled:opacity-60 ${press} ${tones[tone]} ${sizes[size]}`;
 }
 
 /**

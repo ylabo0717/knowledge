@@ -86,7 +86,7 @@ const focusedName = () => document.activeElement?.getAttribute('aria-label');
 const titles = () =>
   [...document.querySelectorAll('li')].map((li) => li.querySelector('span')?.textContent);
 
-it('同じ題と移動日時でも書き出しと ID を照合して佐賀だけを戻せる', async () => {
+it('同じ題と移動日時でも、書き出しを照合して佐賀だけを戻せる', async () => {
   await act(async () =>
     root.render(
       <WithMessages>
@@ -101,10 +101,26 @@ it('同じ題と移動日時でも書き出しと ID を照合して佐賀だけ
     ),
   );
   const row = [...document.querySelectorAll('li')].find((li) => li.textContent.includes('佐賀'));
-  expect(row?.textContent).toContain('#1');
+  expect(document.body.textContent).not.toContain('#1');
   await act(async () => row?.querySelector<HTMLButtonElement>('[data-operation=restore]')?.click());
   expect(document.querySelector('li')?.textContent).toContain('福岡');
   expect(document.querySelectorAll('li')).toHaveLength(1);
+});
+
+it('題も書き出しも同じノートにだけ、見分けるための ID を出す', async () => {
+  const same = { title: '日報', opening: '本日の予定' };
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <TrashList notes={[{ ...note('0'), ...same }, { ...note('1'), ...same }, note('2')]} />
+      </WithMessages>,
+    ),
+  );
+  expect([...document.querySelectorAll('li')].map((li) => /#\d/.exec(li.textContent)?.[0])).toEqual(
+    ['#0', '#1', undefined],
+  );
+  await act(async () => document.querySelector<HTMLElement>('[data-operation=purge]')?.click());
+  expect(document.querySelector('[role=alertdialog]')?.textContent).toContain('#0');
 });
 
 it('指定した読者を確認してキャンセルでき、確かめて戻したときだけ共有が再開する', async () => {

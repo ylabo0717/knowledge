@@ -254,6 +254,8 @@
     /* 読む画面（main[data-layout="note"]）の、記事の面とその右の外の目次を合わせた幅。ヘッダーと「自分のノート」の中身も同じ幅にして、ロゴの左端を面の左端にそろえる。
        画面を移ってもヘッダーが動かないよう、幅は画面ごとに変えない。HTML だけの記事は面を広げて真ん中に置くので、ロゴは面とそろわない */
     --toc-column: 0rem;
+    /* ヘッダーの高さ */
+    --header-height: 4.375rem;
     --page-width: calc(842px + var(--toc-column));
   }
 
@@ -370,7 +372,7 @@
     margin: 32px auto 64px;
   }
 
-  main:where(:not([data-layout="list"], [data-layout="note"])),
+  main:where(:not([data-layout]), [data-layout="wide"]),
   .surface {
     padding: 32px 40px;
     border: 1px solid var(--color-border);
@@ -381,6 +383,12 @@
   /* 一覧の画面は白い面に入れず、地の上にカードを直に並べる（面の中のカードは枠で区切り、地の上のカードは枠を消す。styles.ts の card） */
   main[data-layout="list"] {
     padding: 0 16px;
+  }
+
+  /* 入口ですることは 1 つだけなので、ヘッダーの検索や「書く」を出さない（ログインの前は使えず、初回は表示名が先）。高さは残し、画面を移っても中身を動かさない。
+     移ったあとも、前のページは display: none で残る（cacheComponents の Activity）ので、見えているものだけを数える */
+  body:has(> main[data-layout="entrance"]:not([style*="display: none"])) > header {
+    visibility: hidden;
   }
 
   /* 読む画面は、記事だけを白い面（.surface）に載せ、コメントなどはその下の地に置く。幅は、ほかの画面の面の外の幅（760px + 余白と枠）と同じにする */
@@ -404,11 +412,18 @@
       margin: 0 0 32px;
     }
 
-    main:where(:not([data-layout="list"], [data-layout="note"])),
+    main:where(:not([data-layout]), [data-layout="wide"]),
     .surface {
       padding: 20px 16px;
       border-width: 0 0 1px;
       border-radius: 0;
+    }
+
+    /* 画面いっぱいに広げず、広い画面と同じカードのまま真ん中に置く */
+    main[data-layout="entrance"] > .surface {
+      padding: 28px 20px;
+      border-width: 1px;
+      border-radius: var(--radius-card);
     }
 
     main[data-layout="list"] {

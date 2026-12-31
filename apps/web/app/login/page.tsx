@@ -2,8 +2,7 @@ import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { ClientMessages } from '../../i18n/client-messages';
 import { headingTitle } from '../../lib/page-title';
-import { PageHeader } from '../page-header';
-import { hint, textLink } from '../styles';
+import { Entrance } from '../entrance';
 import { LanguageSwitch } from './language-switch';
 import { LoginMethods, type LoginSearchParams } from './login-methods';
 
@@ -18,23 +17,24 @@ export const generateMetadata = headingTitle('Login');
 export default async function LoginPage({ searchParams }: { searchParams: LoginSearchParams }) {
   const t = await getTranslations('Login');
   return (
-    <main>
-      <PageHeader title={t('title')} />
+    <Entrance
+      title={t('heading')}
+      below={
+        <>
+          <ClientMessages names={['LanguageSwitch']}>
+            <LanguageSwitch />
+          </ClientMessages>
+          <p className="mt-3 mb-0">
+            <Link href="/usage-records" className="text-muted">
+              {t('usageRecords')}
+            </Link>
+          </p>
+        </>
+      }
+    >
       <ClientMessages names={['LoginForm']}>
         <LoginMethods searchParams={searchParams} />
       </ClientMessages>
-      <ClientMessages names={['LanguageSwitch']}>
-        <LanguageSwitch />
-      </ClientMessages>
-      <p className={`${hint} mt-6`}>
-        {t.rich('usageNotice', {
-          a: (text) => (
-            <Link href="/usage-records" className={textLink}>
-              {text}
-            </Link>
-          ),
-        })}
-      </p>
-    </main>
+    </Entrance>
   );
 }

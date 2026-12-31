@@ -12,6 +12,7 @@ import { parseReviewYear, yearReviewPath } from '../../../../lib/year-review';
 import { EmptyState } from '../../../empty-state';
 import { PageHeader } from '../../../page-header';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
+import { hint } from '../../../styles';
 import { SummaryTile } from '../../../summary-tile';
 import { ContributionGraph } from '../../contribution-graph';
 import { Counting } from '../../counting';
@@ -78,8 +79,8 @@ async function Review({ params }: { params: Params }) {
               <SummaryTile key={tile.label} {...tile} />
             ))}
           </dl>
-          {review.notes.length > 0 && (
-            <p className="text-meta">
+          {review.inheritedCount > 0 && (
+            <p className={hint}>
               {tMyPage('ownership', {
                 created: review.notes.length - review.inheritedCount,
                 inherited: review.inheritedCount,
@@ -87,7 +88,6 @@ async function Review({ params }: { params: Params }) {
               })}
             </p>
           )}
-          <p className="text-meta text-muted">{tMyPage('attribution')}</p>
           <Counting>{t('guide')}</Counting>
         </section>
       )}

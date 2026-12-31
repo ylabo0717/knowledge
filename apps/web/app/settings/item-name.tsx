@@ -2,7 +2,7 @@ import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { HelpTip } from '../../components/ui/tooltip';
 
-/** 設定の項目の名前（children）。見れば分からない説明（help）は、横の「?」に入れる */
+/** 項目や節の名前（children）。見れば分からない説明（help）は、横の「?」に入れる */
 export function ItemName({
   label,
   help,

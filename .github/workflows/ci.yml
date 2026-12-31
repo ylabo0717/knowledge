@@ -200,7 +200,12 @@ jobs:
           - { name: 画面 1/3, run: pnpm --filter @knowledge/web test --shard=1/3 }
           - { name: 画面 2/3, run: pnpm --filter @knowledge/web test --shard=2/3 }
           - { name: 画面 3/3, run: pnpm --filter @knowledge/web test --shard=3/3 }
-          - { name: API, run: pnpm --filter @knowledge/api test, middleware: true }
+          # 削除やスキップで確認後の変更を検査しなくなっても、残ったテストだけなら成功する。
+          - name: API
+            middleware: true
+            run: |
+              pnpm --filter @knowledge/api test --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/api.json"
+              node scripts/check-confirmations.mjs "$RUNNER_TEMP/api.json"
           - { name: 接続口の実装, run: pnpm --filter @knowledge/adapters test, middleware: true }
           # 上のほかのすべて。パッケージを足したらここに入る
           - name: ほか

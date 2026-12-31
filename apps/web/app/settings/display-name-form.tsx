@@ -102,11 +102,9 @@ export function DisplayNameForm({
       <p role="status" className="m-0 empty:hidden">
         {edited && tCommon('editedWhileSaving')}
       </p>
-      <div>
-        <Button type="submit" tone="primary" disabled={pending} data-agent-confirm={t('agent')}>
-          {submitLabel}
-        </Button>
-      </div>
+      <Button type="submit" tone="primary" disabled={pending} data-agent-confirm={t('agent')}>
+        {submitLabel}
+      </Button>
     </ClientForm>
   );
 }
