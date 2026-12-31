@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { jaNoteWords, wordsIn } from '../i18n/testing';
 import { insertTemplateSpec, ownTemplateSource, type TemplateApi } from './own-templates';
 import { show, stateOf } from './testing/marked-state';
-import { apiWith, pick } from './testing/pick-template';
+import { apiWith, delayedDraft, pick } from './testing/pick-template';
 import { until } from './testing/until';
 
 async function complete(api: TemplateApi, input: string, explicit = false) {
@@ -168,6 +168,39 @@ describe('候補を選んだとき', () => {
     const current = { ...changed, tags: ['ひな形'], version: 2 };
     const { editor: retry } = await pick('/別件«»', [current], Promise.resolve(current));
     expect(show(retry.state)).toBe('別件の本文«»');
+  });
+
+  it('同じ入力でひな形を選び直すと、先の応答が先着しても後のひな形だけを入れる', async () => {
+    const first = delayedDraft();
+    const last = delayedDraft();
+    const choices = [
+      { id: 'a', title: '議事録' },
+      { id: 'b', title: '議事録' },
+    ];
+    const { editor, report, choose, getDraft } = await pick('/議事«»', choices, first.promise);
+    editor.dispatch({ changes: { from: 0, to: 3 } });
+    editor.dispatch({ changes: { from: 0, insert: '/議事' }, selection: { anchor: 3 } });
+    getDraft.mockReturnValueOnce(last.promise);
+    await choose(1);
+    const common = { title: '議事録', tags: ['ひな形'], version: 0 };
+    await first.send({ ...common, id: 'a', markdown: '最初の議事録' });
+    expect(show(editor.state)).toBe('/議事«»');
+    expect(report).not.toHaveBeenCalled();
+    await last.send({ ...common, id: 'b', markdown: '選び直した議事録' });
+    expect(show(editor.state)).toBe('選び直した議事録«»');
+    expect(report.mock.calls).toEqual([[null]]);
+  });
+
+  it('別のエディターでひな形を選んでもこちらには入り、閉じたエディターの失敗は知らせない', async () => {
+    const first = delayedDraft();
+    const last = delayedDraft();
+    const open = await pick('/議事«»', minutes, first.promise);
+    const closed = await pick('/議事«»', minutes, last.promise);
+    closed.editor.dom.isConnected = false;
+    await last.send(null);
+    await first.send({ ...minutes[0], tags: ['ひな形'], version: 0, markdown: '本日の議題' });
+    expect(show(open.editor.state)).toBe('本日の議題«»');
+    expect(closed.report).not.toHaveBeenCalled();
   });
 
   it('読んでいる間に、選んだ行か行の始まりが変わっていれば、入れずにわけを出す', async () => {
