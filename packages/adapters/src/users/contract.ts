@@ -53,6 +53,67 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
     /** ほかのテストと重ならないアドレス */
     const newEmail = () => `user-${crypto.randomUUID().slice(0, 8)}@example.com`;
 
+    it('所属と興味の順を確認し、応答が来なかった同じ変更だけは受け付ける', async () => {
+      const { repository } = await create();
+      const user = await repository.signIn(newEmail(), at);
+      const initial = { affiliation: '', bio: '', interests: [] };
+      const intro = { ...initial, affiliation: '開発部', interests: ['和食', '洋食'] };
+      const save = {
+        baseDisplayName: user.displayName,
+        displayName: '山田',
+        baseIntroduction: initial,
+        introduction: { ...intro, savedAt: at },
+      };
+      const first = await repository.updateProfile(user.id, save);
+      expect(first).toMatchObject({ displayName: '山田', introduction: intro });
+      expect(await repository.updateProfile(user.id, save)).toEqual(first);
+      for (const stale of [
+        { ...save, displayName: '別の名前' },
+        { ...save, introduction: { ...save.introduction, affiliation: '' } },
+        { ...save, introduction: { ...save.introduction, interests: ['洋食', '和食'] } },
+        { ...save, introduction: { ...save.introduction, bio: '追記' } },
+      ]) {
+        expect(await repository.updateProfile(user.id, stale)).toBeNull();
+        expect(await repository.findById(user.id)).toEqual(first);
+      }
+      for (const baseIntroduction of [
+        { ...intro, affiliation: '' },
+        { ...intro, interests: ['洋食', '和食'] },
+      ]) {
+        expect(
+          await repository.updateProfile(user.id, {
+            baseIntroduction,
+            introduction: { ...intro, bio: '追記', savedAt: at },
+          }),
+        ).toBeNull();
+        expect(await repository.findById(user.id)).toEqual(first);
+      }
+    });
+
+    it('同じ自己紹介からの並行保存で、先に確定した内容と表示名が両方残る', async () => {
+      const { repository } = await create();
+      const user = await repository.signIn(newEmail(), at);
+      const results = await Promise.all(
+        ['山田', '加藤'].map((displayName) =>
+          repository.updateProfile(user.id, {
+            displayName,
+            baseIntroduction: { affiliation: '', bio: '', interests: [] },
+            introduction: { affiliation: '', bio: displayName, interests: [], savedAt: at },
+          }),
+        ),
+      );
+      const saved = results.filter((r) => r !== null);
+      expect(saved).toHaveLength(1);
+      expect(await repository.findById(user.id)).toEqual(saved[0]);
+      expect(saved[0]?.introduction.bio).toBe(saved[0]?.displayName);
+      expect(
+        await repository.updateProfile(user.id, {
+          baseDisplayName: user.displayName,
+          displayName: '古い操作',
+        }),
+      ).toBeNull();
+    });
+
     it('初めてログインした人は、@ の前をユーザー名と表示名にして、一般・有効・エディタ未設定のユーザーとして作る', async () => {
       const f = await create();
       const email = newEmail();
@@ -1030,14 +1091,14 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         const [first, second] = [await reserved(f), await reserved(f)];
         const claim = (now: Date) => f.cleanups.claimDue(now, new Date(now.getTime() + 1));
 
-        expect(await f.repository.setAvatar(user.id, first, at)).toBe(true);
+        expect(await f.repository.setAvatar(user.id, first, at, null)).toBe(true);
         expect((await f.repository.findById(user.id))?.avatarId).toBe(first);
         expect(await claim(at)).toBeNull();
-        expect(await f.repository.setAvatar(user.id, second, at)).toBe(true);
+        expect(await f.repository.setAvatar(user.id, second, at, first)).toBe(true);
         expect((await f.repository.findById(user.id))?.avatarId).toBe(second);
         expect(await claim(at)).toBe(avatarStorageKey(first));
         await f.cleanups.release(avatarStorageKey(first));
-        expect(await f.repository.setAvatar(user.id, null, at)).toBe(true);
+        expect(await f.repository.setAvatar(user.id, null, at, second)).toBe(true);
         expect((await f.repository.findById(user.id))?.avatarId).toBeNull();
         expect(await claim(at)).toBe(avatarStorageKey(second));
         await f.cleanups.release(avatarStorageKey(second));
@@ -1045,22 +1106,41 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         expect(await claim(later)).toBeNull();
       });
 
+      it('同じ画像に対する置き換えと削除のうち片方だけが確定し、予約も一致する', async () => {
+        const f = await create();
+        const user = await f.repository.signIn(newEmail(), at);
+        const old = await reserved(f);
+        const next = await reserved(f);
+        await f.repository.setAvatar(user.id, old, at, null);
+        const [put, remove] = await Promise.all([
+          f.repository.setAvatar(user.id, next, at, old),
+          f.repository.setAvatar(user.id, null, at, old),
+        ]);
+        expect([put, remove]).toEqual(put === true ? [true, 'conflict'] : ['conflict', true]);
+        expect((await f.repository.findById(user.id))?.avatarId).toBe(put === true ? next : null);
+        expect(await f.cleanups.claimDue(at, later)).toBe(avatarStorageKey(old));
+        await f.cleanups.release(avatarStorageKey(old));
+        expect(await f.cleanups.claimDue(later, new Date(later.getTime() + 1))).toBe(
+          put === true ? null : avatarStorageKey(next),
+        );
+      });
+
       it('予約がないか、回収が始まっていれば、替えず、前の画像も予約せず false。いない人も false', async () => {
         const f = await create();
         const user = await f.repository.signIn(newEmail(), at);
         const current = await reserved(f);
-        await f.repository.setAvatar(user.id, current, at);
+        await f.repository.setAvatar(user.id, current, at, null);
 
-        expect(await f.repository.setAvatar(user.id, crypto.randomUUID(), at)).toBe(false);
+        expect(await f.repository.setAvatar(user.id, crypto.randomUUID(), at, current)).toBe(false);
         const collected = await reserved(f);
         const claim = () => f.cleanups.claimDue(later, new Date(later.getTime() + 1));
         expect(await claim()).toBe(avatarStorageKey(collected));
-        expect(await f.repository.setAvatar(user.id, collected, at)).toBe(false);
+        expect(await f.repository.setAvatar(user.id, collected, at, current)).toBe(false);
         expect((await f.repository.findById(user.id))?.avatarId).toBe(current);
         expect(await claim()).toBeNull();
 
         const unused = await reserved(f);
-        expect(await f.repository.setAvatar(crypto.randomUUID(), unused, at)).toBe(false);
+        expect(await f.repository.setAvatar(crypto.randomUUID(), unused, at, null)).toBe(false);
         expect(await claim()).toBe(avatarStorageKey(unused));
       });
 
@@ -1069,7 +1149,7 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         const user = await f.repository.signIn(newEmail(), at);
         const avatarId = await reserved(f);
         expect(await f.repository.usesStorageKey(avatarStorageKey(avatarId))).toBe(false);
-        await f.repository.setAvatar(user.id, avatarId, at);
+        await f.repository.setAvatar(user.id, avatarId, at, null);
         expect(await f.repository.usesStorageKey(avatarStorageKey(avatarId))).toBe(true);
         expect(await f.repository.usesStorageKey(`attachments/${avatarId}`)).toBe(false);
       });

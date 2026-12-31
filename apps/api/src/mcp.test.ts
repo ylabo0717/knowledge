@@ -2806,7 +2806,7 @@ describe('MCP（/mcp）', () => {
       );
       await attach('video', 'a.mp4', 'video/mp4');
       await store('avatars/face', '顔', 'image/png');
-      await s.users.setAvatar(userId, 'face', at);
+      await s.users.setAvatar(userId, 'face', at, null);
       const first = await publishSeen(alice, await newNote(alice, '一つ目の版'));
       const { id, version } = first;
       const edited = await call<Draft>(alice, 'update_note', { id, version, markdown: '二つ目' });

@@ -18,7 +18,7 @@ import { putAndRegister } from './storage-cleanups.js';
 export const avatarStorageKey = (avatarId: string) => `avatars/${avatarId}`;
 
 export type SetAvatarResult =
-  { kind: 'set' } | { kind: 'too_large' } | { kind: 'unsupported_type' };
+  { kind: 'conflict' } | { kind: 'set' } | { kind: 'too_large' } | { kind: 'unsupported_type' };
 
 /** 自分のアイコンを替える。前の画像は切替と一緒に消す予約をし、あとでジョブ（cleanUpStorage）が消す */
 export async function setAvatar(
@@ -32,6 +32,7 @@ export async function setAvatar(
   userId: string,
   bytes: Uint8Array,
   maxBytes: number,
+  expected: string | null,
 ): Promise<SetAvatarResult> {
   const contentType = detectImageType(bytes);
   if (contentType === null) return { kind: 'unsupported_type' };
@@ -39,20 +40,21 @@ export async function setAvatar(
   const stripped = stripImageMetadata(bytes, contentType);
   if (stripped === null) return { kind: 'unsupported_type' };
   const avatarId = deps.ids.newId();
-  await putAndRegister(
+  const result = await putAndRegister(
     deps,
     { storageKey: avatarStorageKey(avatarId), bytes: stripped, contentType },
-    () => deps.users.setAvatar(userId, avatarId, deps.clock.now()),
+    () => deps.users.setAvatar(userId, avatarId, deps.clock.now(), expected),
   );
-  return { kind: 'set' };
+  return { kind: result === 'conflict' ? 'conflict' : 'set' };
 }
 
 /** 自分のアイコンを外す（頭文字のアイコンに戻る）。画像は替えたときと同じく、あとでジョブが消す */
 export async function removeAvatar(
   deps: { users: UserRepository; clock: Clock },
   userId: string,
-): Promise<void> {
-  await deps.users.setAvatar(userId, null, deps.clock.now());
+  expected: string | null,
+) {
+  return deps.users.setAvatar(userId, null, deps.clock.now(), expected);
 }
 
 export type AvatarRead =

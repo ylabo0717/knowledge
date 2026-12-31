@@ -17,19 +17,21 @@ const later = (at: Date, ms: number) => new Date(at.getTime() + ms);
 /**
  * 実体をストレージに置いてから register で DB に登録する。登録されないまま残った実体をジョブ（cleanUpStorage）が見つけられるよう、
  * 置く前に予約を書く。予約は、register が登録と同じトランザクションで消す。
- * register が false（回収が先に始まった）なら例外にする
+ * register が false（回収が先に始まった）なら例外にする。画像の競合は回収を予約して conflict を返す
  */
 export async function putAndRegister(
   deps: { storage: ObjectStorage; storageCleanups: StorageCleanupRepository; clock: Clock },
   object: { storageKey: string; bytes: Uint8Array; contentType: string },
-  register: () => Promise<boolean>,
-): Promise<void> {
+  register: () => Promise<boolean | 'conflict'>,
+): Promise<undefined | 'conflict'> {
   const { storageKey, bytes, contentType } = object;
   await deps.storageCleanups.reserve(storageKey, later(deps.clock.now(), REGISTRATION_LIMIT_MS));
   await deps.storage.put(storageKey, bytes, contentType);
-  if (await register()) return;
+  const result = await register();
+  if (result === true) return;
   // 回収のあとに置き終えたかもしれないので、もう一度回収させる
   await deps.storageCleanups.reserve(storageKey, deps.clock.now());
+  if (result === 'conflict') return result;
   throw new Error(`${storageKey} の登録が、置く前の予約の期限に間に合わなかった`);
 }
 
