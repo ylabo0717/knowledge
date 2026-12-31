@@ -712,6 +712,7 @@ describe('書き込み前の確認条件', () => {
     ],
   };
   const writes = endpoints.filter(({ method }) => method !== 'GET');
+  // 一覧と検査を一緒に消した場合も見逃さないように、操作の分類と突き合わせる。
   it('確認を伴う操作には、確認後の変更を検査するAPIテストがある', () => {
     const checked = [
       ...operations.確認した版や比較元を必ず送る操作,

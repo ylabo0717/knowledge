@@ -5743,14 +5743,24 @@ describe('共同編集者（PUT / DELETE /notes/{id}/co-editors/{handle}、POST 
     return { ...s, alice, bob, carol, cookies, id, call, ok, add };
   };
 
-  it('招待前に非公開に戻したら、以前の画面で共同編集者を追加しても下書きを見せない', async () => {
+  it('公開を確認した後に非公開にすると招待を断り、再公開後は同じ招待で下書きを読める', async () => {
     const { add, call, ok, putVisibility, id, cookies } = await withNote();
+    expect(await ok(await call('GET', '/draft', cookies.alice))).toMatchObject({
+      visibility: 'public',
+      coEditors: [],
+    });
     await ok(await putVisibility(id, cookies.alice, 'private'));
     await expectProblem(await add('bob'), 409, 'NOTE_PRIVATE');
     await expectProblem(await call('GET', '/draft', cookies.bob), 404, 'NOT_FOUND');
     expect(await ok(await call('GET', '/draft', cookies.alice))).toMatchObject({
       visibility: 'private',
       coEditors: [],
+    });
+    await ok(await putVisibility(id, cookies.alice, 'public'));
+    await ok(await add('bob'));
+    expect(await ok(await call('GET', '/draft', cookies.bob))).toMatchObject({
+      visibility: 'public',
+      markdown: '本文',
     });
   });
 

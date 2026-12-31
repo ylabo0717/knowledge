@@ -200,6 +200,7 @@ jobs:
           - { name: 画面 1/3, run: pnpm --filter @knowledge/web test --shard=1/3 }
           - { name: 画面 2/3, run: pnpm --filter @knowledge/web test --shard=2/3 }
           - { name: 画面 3/3, run: pnpm --filter @knowledge/web test --shard=3/3 }
+          # 削除やスキップで確認後の変更を検査しなくなっても、残ったテストだけなら成功する。
           - name: API
             middleware: true
             run: |

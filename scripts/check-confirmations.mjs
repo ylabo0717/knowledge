@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import cases from '../apps/api/src/confirmation-tests.json' with { type: 'json' };
 
-// テストの存在だけでなく、同じファイルでその検査が一度だけ成功したことを確かめる。
+// スキップや同名の別の検査で欠落を見逃さないように、指定したファイルで一度だけ成功したことを確かめる。
 export function missingConfirmations(report, checks = cases) {
   if (Object.keys(checks).length === 0) return ['確認を伴う操作の一覧が空です'];
   const missing = [];

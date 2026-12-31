@@ -123,7 +123,7 @@
   },
   "PUT /notes/{id}/co-editors/{handle}": {
     "file": "notes.test.ts",
-    "titles": ["招待前に非公開に戻したら、以前の画面で共同編集者を追加しても下書きを見せない"]
+    "titles": ["公開を確認した後に非公開にすると招待を断り、再公開後は同じ招待で下書きを読める"]
   },
   "POST /notes/{id}/takeover": {
     "file": "notes.test.ts",
