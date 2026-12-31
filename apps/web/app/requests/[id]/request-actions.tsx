@@ -1,5 +1,6 @@
 'use client';
 
+import { SECRET_INPUT_MAX_LENGTH } from '@knowledge/contract';
 import { ORPCError, safe } from '@orpc/client';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -191,7 +192,7 @@ export function RequestActions({
             guide={!secretInput.required && t('secretInput.saved')}
             name={secretInput.name}
             type="password"
-            maxLength={1000}
+            maxLength={SECRET_INPUT_MAX_LENGTH}
             value={typed}
             onChange={(event) => setTyped(event.target.value)}
           />

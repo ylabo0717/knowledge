@@ -753,6 +753,7 @@ describe('トークンからの依頼（/operation-requests）', () => {
       expect(await s.review(alice.cookie, asked.id)).toEqual({
         target,
         current,
+        next: current && input,
         diffs,
         secrets,
         secretInput,
@@ -995,7 +996,12 @@ describe('トークンからの依頼（/operation-requests）', () => {
       expect(await login({ emailDomains: ['example.org'] })).toMatchObject(blocked);
       // 書き方だけが違うドメインは、変えたことにならない
       const written = { emailDomains: ['@Example.com', 'example.com '], requireApproval: true };
-      expect(await login(written)).toMatchObject({ error: null });
+      // 画面で「変更なし」と分かるよう、保存する形にそろえた値も返す
+      expect(await login(written)).toMatchObject({
+        error: null,
+        current: { emailDomains: ['example.com'], requireApproval: false },
+        next: { emailDomains: ['example.com'], requireApproval: true },
+      });
     });
 
     it('使えない項目のある文面は、どこが違うかを依頼した側にも伝える', async () => {

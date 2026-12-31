@@ -960,9 +960,12 @@ export function operationRequestsRouter(
         if (found === null) throw errors.REQUEST_NOT_FOUND();
         try {
           const read = await review(found.request, context.session, context.viewer);
+          const { inputSchema } = procedureOf(found.request.operation as Operation);
           return {
             target: read.target,
             current: read.current ?? null,
+            // 送られたままの書き方で比べると、変わらない項目まで変わるように見える
+            next: read.current ? inputSchema.parse(found.request.input) : null,
             diffs: read.diffs?.() ?? null,
             secrets: read.secrets ?? null,
             secretInput: read.secretInput ?? null,
@@ -974,6 +977,7 @@ export function operationRequestsRouter(
           return {
             target: [],
             current: null,
+            next: null,
             diffs: null,
             secrets: null,
             secretInput: null,

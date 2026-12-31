@@ -1752,6 +1752,9 @@ export const mailSettings = z.object({
   fromName: z.string(),
 });
 
+/** 本人が打つ秘密の値（SMTP のパスワード、SSO のクライアントシークレット）の文字数の上限 */
+export const SECRET_INPUT_MAX_LENGTH = 1000;
+
 /** 管理者が見るメールの設定。パスワードは返さず、決めてあるかだけを hasPassword で返す */
 export const managedMailSettings = mailSettings.extend({
   hasPassword: z.boolean(),
@@ -1779,7 +1782,7 @@ export const mailSettingsInput = mailSettings
       .max(100)
       .refine((name) => !/[\r\n]/.test(name), '改行は使えません'),
     /** 認証のパスワード。省くと、保存してあるものを使う（サーバー・ポート・暗号化・ユーザー名のどれかを変えるときは省けない） */
-    password: z.string().min(1).max(1000).optional().meta({ writeOnly: true }),
+    password: z.string().min(1).max(SECRET_INPUT_MAX_LENGTH).optional().meta({ writeOnly: true }),
   })
   .refine(({ host, fromAddress }) => host === '' || fromAddress !== '', {
     path: ['fromAddress'],
@@ -1835,7 +1838,13 @@ export const ssoSettingsInput = ssoSettings
       .refine((url) => url === '' || isServerUrl(url), '発行者の URL の形が正しくありません'),
     clientId: z.string().trim().max(500),
     /** 省くと、保存してあるものを使う（issuer か clientId を変えるときは省けない） */
-    clientSecret: z.string().trim().min(1).max(1000).optional().meta({ writeOnly: true }),
+    clientSecret: z
+      .string()
+      .trim()
+      .min(1)
+      .max(SECRET_INPUT_MAX_LENGTH)
+      .optional()
+      .meta({ writeOnly: true }),
   })
   .refine(({ issuer, clientId }) => issuer === '' || clientId !== '', {
     path: ['clientId'],
@@ -3680,6 +3689,8 @@ export const operationRequestReview = z.object({
   target: z.array(operationRequestTarget),
   /** 変更する操作の、いまの値 */
   current: z.record(z.string(), z.unknown()).nullable(),
+  /** 変更する操作の input を、実行したときに保存する形にそろえたもの（大文字と小文字、前後の空白など） */
+  next: z.unknown(),
   /** 長い文章を変える操作の、いまの文章からの行ごとの差分。名前は input の項目の場所（ja.text など） */
   diffs: z.record(z.string(), z.array(diffLine)).nullable(),
   /** ほかの人に見せる操作の、見せる内容の秘密情報の検査の結果 */
@@ -5493,7 +5504,7 @@ export const contract = {
         z.object({
           id: z.string(),
           seen: z.string(),
-          secretInput: z.string().min(1).max(1000).optional(),
+          secretInput: z.string().min(1).max(SECRET_INPUT_MAX_LENGTH).optional(),
         }),
       )
       .output(z.object({ request: operationRequest, secret: z.string().nullable() })),

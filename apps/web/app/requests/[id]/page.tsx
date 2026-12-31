@@ -49,6 +49,7 @@ async function Request({ params }: Props) {
       : {
           target: [],
           current: null,
+          next: null,
           diffs: null,
           secrets: null,
           secretInput: null,
@@ -57,7 +58,7 @@ async function Request({ params }: Props) {
         };
   const words = await getRequestWords();
   const { t } = words;
-  const rows = requestRows(request.operation, review, request.input, words);
+  const rows = requestRows(request.operation, review, review.next ?? request.input, words);
   return (
     <>
       <p className="mt-0 wrap-anywhere">{t('from', { name: request.tokenName })}</p>
