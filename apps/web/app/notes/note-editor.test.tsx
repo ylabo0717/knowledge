@@ -255,8 +255,11 @@ describe('新しいノートの書く画面を PC で開いたとき', () => {
     });
   });
 
-  it('構文をまだ途中までしか読んでいない長い本文でも、「見出し」に終わりまでの見出しを出す', async () => {
+  it('構文を読むのに時間がかかる長い本文でも、「見出し」に終わりまでの見出しを出す', async () => {
     await start();
+    // 見るたびに 1 分進む時計。時間で区切って構文を読む処理は、少し読んだだけで時間切れになる
+    let now = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => (now += 60_000));
     // エディターが開いたときに読むのは、初めの 3,000 文字まで
     const markdown = `# 初め\n\n${'段落の文。\n\n'.repeat(5_000)}# 終わり`;
     const note = { ...saved, title: '', tags: [], emoji: null, aiGenerated: false, markdown };
