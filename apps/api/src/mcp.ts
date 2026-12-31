@@ -21,7 +21,7 @@ import { createRouterClient, ORPCError, type Router } from '@orpc/server';
 import { z } from 'zod';
 import { bearerSecret } from './authenticate.js';
 import type { AppDeps, RequestContext } from './context.js';
-import { type ToolCall, toolCallLog } from './mcp-call-log.js';
+import { toolCallLog } from './mcp-call-log.js';
 import { nearChanges, nearLine } from './near-changes.js';
 import { problemResponse, toProblem } from './problem.js';
 
@@ -277,26 +277,27 @@ const htmlIfAsked = <T extends { html: string }>(
 /** REST で本文のない成功（204）になる操作の結果。undefined のまま渡すと、AI が成功と見分けられない */
 const doneOutput = z.object({ done: z.literal(true) });
 
+/** 想定外のエラー。中身は応答に出さない */
+const UNEXPECTED = {
+  code: 'INTERNAL_SERVER_ERROR',
+  message: 'サーバーでエラーが発生しました',
+};
+
 /** 手続きの結果をツールの結果にする。手続きのエラーは、code と data を AI が読める形で返す */
 async function toolResult(
   run: () => Promise<unknown>,
-  call: ToolCall | undefined,
+  onFailure: (code: string) => void,
 ): Promise<CallToolResult> {
   try {
     const result = (await run()) as Record<string, unknown>;
-    if (call) call.outcome = 'OK';
     return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result };
   } catch (error) {
-    if (call) call.outcome = error instanceof ORPCError ? error.code : 'INTERNAL_SERVER_ERROR';
     if (error instanceof ORPCError) {
+      onFailure(error.code);
       return errorResult({ code: error.code, message: error.message, data: error.data });
     }
-    // 中身は応答に出さず、記録だけする
     logger.error('想定外のエラー', { error });
-    return errorResult({
-      code: 'INTERNAL_SERVER_ERROR',
-      message: 'サーバーでエラーが発生しました',
-    });
+    return errorResult(UNEXPECTED);
   }
 }
 
@@ -330,8 +331,7 @@ function createServer(
   scopes: readonly TokenScope[],
   /** ツールの一覧を返すだけの要求か */
   listing: boolean,
-  /** ツールを呼ぶ要求なら、その結果の記録 */
-  call: ToolCall | undefined,
+  recordCall: ReturnType<typeof toolCallLog>,
 ) {
   const readsUsage = hasScope(scopes, 'usage:read');
   const permission = (scope: TokenScope) => (hasScope(scopes, scope) ? '可' : '不可');
@@ -358,6 +358,20 @@ function createServer(
       ].join('\n'),
     },
   );
+  const names = new Set<string>();
+  // 手続きまで届かずに失敗するのは、ツールがないか、引数の形が違う要求
+  let failure = 'INVALID_REQUEST';
+  server.server.use('tools/call', (request, ctx, next) => {
+    const name = (request.params as { name: string } | undefined)?.name;
+    return recordCall(
+      {
+        tool: name !== undefined && names.has(name) ? name : undefined,
+        signal: ctx.mcpReq.signal,
+        failure: () => failure,
+      },
+      () => next(request, ctx),
+    );
+  });
   /**
    * 手続きを呼ぶツールを足す。一覧を返すだけの要求なら、権限の足りないものを足さない。ほかの要求では足しておき、
    * 権限が変わる前の一覧から呼ばれても、「ツールがない」ではなく REST と同じ FORBIDDEN で断る。
@@ -382,7 +396,7 @@ function createServer(
     const { meta, route } = procedure['~orpc'];
     const { scope } = meta.auth;
     if (listing && scope !== null && !hasScope(scopes, scope)) return;
-    if (call?.requested === name) call.tool = name;
+    names.add(name);
     const {
       description = `${route.description ?? route.summary}${config.suffix ?? ''}`,
       inputSchema = (procedure['~orpc'].inputSchema ?? z.object({})) as z.ZodType,
@@ -407,11 +421,18 @@ function createServer(
           readOnlyHint: readOnly,
         },
       },
-      (args) =>
-        toolResult(async () => {
-          const result = await run(args as z.output<I>);
-          return returnsNothing ? { done: true } : (outputSchema?.parse(result) ?? result);
-        }, call),
+      (args) => {
+        failure = UNEXPECTED.code;
+        return toolResult(
+          async () => {
+            const result = await run(args as z.output<I>);
+            return returnsNothing ? { done: true } : (outputSchema?.parse(result) ?? result);
+          },
+          (code) => {
+            failure = code;
+          },
+        );
+      },
     );
   };
 
@@ -1046,6 +1067,7 @@ export function mcpEndpoint(
   router: Router<typeof contract, RequestContext>,
   deps: Pick<AppDeps, 'tokens' | 'clock' | 'webOrigin'>,
 ) {
+  const recordCall = toolCallLog();
   const handler = createMcpHandler(
     ({ requestInfo, authInfo }) =>
       createServer(
@@ -1053,11 +1075,10 @@ export function mcpEndpoint(
         requestInfo?.headers.get('authorization') ?? '',
         (authInfo?.scopes ?? []).filter(isTokenScope),
         authInfo?.extra?.listing === true,
-        authInfo?.extra?.call as ToolCall | undefined,
+        recordCall,
       ),
     { onerror: (error) => logger.warn('MCP の要求を断った', { error }) },
   );
-  const recordCall = toolCallLog();
   return async (request: Request) => {
     const origin = request.headers.get('origin');
     if (origin !== null && origin !== deps.webOrigin) {
@@ -1093,18 +1114,9 @@ export function mcpEndpoint(
         { status: 400 },
       );
     }
-    const { method, params } = (parsedBody ?? {}) as { method?: unknown; params?: unknown };
-    const call: ToolCall | undefined =
-      method === 'tools/call'
-        ? { requested: (params as { name?: unknown } | null | undefined)?.name }
-        : undefined;
-    const authInfo = {
-      token: secret,
-      clientId,
-      scopes,
-      extra: { listing: method === 'tools/list', call },
-    };
-    const respond = () => handler.fetch(request, { authInfo, parsedBody });
-    return call === undefined ? respond() : recordCall(call, respond);
+    const listing =
+      (parsedBody as { method?: unknown } | null | undefined)?.method === 'tools/list';
+    const authInfo = { token: secret, clientId, scopes, extra: { listing } };
+    return handler.fetch(request, { authInfo, parsedBody });
   };
 }

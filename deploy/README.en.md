@@ -324,19 +324,20 @@ Run Prometheus and Grafana in `monitoring/` on a separate machine so notificatio
 
 Prometheus fetches and saves from `/metrics`, eliminating the need to open an unauthenticated receiving port. Grafana displays charts and notifies `ALERT_EMAILS` when anomalies are detected and recovered. Conditions can be modified in `monitoring/grafana/provisioning/alerting/knowledge.yaml`.
 
-| Notification                                        | Condition                                                                                           |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| [knowledge unavailable](#availability-alerts)       | `/api/v1/health/ready` does not return 200 for 2 minutes                                            |
-| Cannot read knowledge metrics                       | Metrics cannot be collected for 10 minutes                                                          |
-| [API failures persisting](#viewing-logs)            | More than five HTTP 5xx responses in 10 minutes                                                     |
-| Running out of disk space                           | Usage exceeds 85%                                                                                   |
-| [Certificate expiring soon](#changing-certificates) | Remaining validity drops below 14 days                                                              |
-| Undelivered events exist                            | An event that updates search results or feeds remains quarantined                                   |
-| Job failures persisting                             | Same job fails 3+ times in 1 hour                                                                   |
-| Cannot send notification emails                     | Failure to send to SMTP server 3+ times in 10 minutes persists for 10 minutes                       |
-| [Backup missing](#backup)                           | More than 30 hours passed since last backup, or never taken                                         |
-| [Increased login failures](#login-alerts)           | Incorrect codes, post-suspension attempts, or invalid link login rejections exceed 20 in 10 minutes |
-| [Logged in with one-time link](#login-alerts)       | Someone logged in using a [link issued on the server](#logging-in-without-email)                    |
+| Notification                                            | Condition                                                                                           |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| [knowledge unavailable](#availability-alerts)           | `/api/v1/health/ready` does not return 200 for 2 minutes                                            |
+| Cannot read knowledge metrics                           | Metrics cannot be collected for 10 minutes                                                          |
+| [API failures persisting](#viewing-logs)                | More than five HTTP 5xx responses in 10 minutes                                                     |
+| [AI agent operation failures persisting](#viewing-logs) | More than five unexpected MCP tool failures in 10 minutes                                           |
+| Running out of disk space                               | Usage exceeds 85%                                                                                   |
+| [Certificate expiring soon](#changing-certificates)     | Remaining validity drops below 14 days                                                              |
+| Undelivered events exist                                | An event that updates search results or feeds remains quarantined                                   |
+| Job failures persisting                                 | Same job fails 3+ times in 1 hour                                                                   |
+| Cannot send notification emails                         | Failure to send to SMTP server 3+ times in 10 minutes persists for 10 minutes                       |
+| [Backup missing](#backup)                               | More than 30 hours passed since last backup, or never taken                                         |
+| [Increased login failures](#login-alerts)               | Incorrect codes, post-suspension attempts, or invalid link login rejections exceed 20 in 10 minutes |
+| [Logged in with one-time link](#login-alerts)           | Someone logged in using a [link issued on the server](#logging-in-without-email)                    |
 
 #### Configure Prometheus and Grafana
 
@@ -772,6 +773,8 @@ The `x-logging` settings in `compose.yaml` keep up to five 50 MB files per servi
 docker compose logs --no-log-prefix api | grep -F -- '<request-id>'
 # Requests with HTTP status in the 500s
 docker compose logs --no-log-prefix api | jq -c -R 'fromjson? | select(.properties.status >= 500)'
+# Failed MCP tool calls (the HTTP status is 200; outcome is the error code)
+docker compose logs --no-log-prefix api | jq -c -R 'fromjson? | select(.properties.tool and .properties.outcome != "OK")'
 # Requests with response time exceeding 1 second
 docker compose logs --no-log-prefix api | jq -c -R 'fromjson? | select(.properties.ms > 1000)'
 ```

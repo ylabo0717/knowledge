@@ -1093,7 +1093,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (gen_ai_tool_name) ((increase(mcp_server_operation_duration_seconds_count[$__range]) and mcp_server_operation_duration_seconds_count offset $__range) or (max_over_time(mcp_server_operation_duration_seconds_count[$__range]) and on() (up{job=\"knowledge-metrics\"} offset $__range == 1)) or increase(mcp_server_operation_duration_seconds_count[$__range]))",
+          "expr": "sum by (gen_ai_tool_name) ((increase(mcp_server_operation_duration_seconds_count[$__range]) and mcp_server_operation_duration_seconds_count offset $__range) or (max_over_time(mcp_server_operation_duration_seconds_count[$__range]) and on() (up{job=\"knowledge-metrics\"} offset $__range == 1)) or increase(mcp_server_operation_duration_seconds_count[$__range])) > 0",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -1113,7 +1113,10 @@
         }
       ],
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "unit": "locale",
+          "decimals": 0
+        },
         "overrides": [
           {
             "matcher": {
@@ -1124,38 +1127,10 @@
               {
                 "id": "unit",
                 "value": "s"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "回数"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "locale"
               },
               {
                 "id": "decimals",
-                "value": 0
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "失敗"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "locale"
-              },
-              {
-                "id": "decimals",
-                "value": 0
+                "value": 3
               }
             ]
           }
@@ -1194,7 +1169,7 @@
             "match": "any",
             "filters": [
               {
-                "fieldName": "p95",
+                "fieldName": "回数",
                 "config": {
                   "id": "isNull",
                   "options": {}

@@ -119,7 +119,7 @@ groups:
             model:
               refId: value
               instant: true
-              expr: 'sum(((increase(mcp_server_operation_duration_seconds_count{error_type="INTERNAL_SERVER_ERROR"}[10m]) and mcp_server_operation_duration_seconds_count{error_type="INTERNAL_SERVER_ERROR"} offset 10m) or (max_over_time(mcp_server_operation_duration_seconds_count{error_type="INTERNAL_SERVER_ERROR"}[10m]) and on() (up{job="knowledge-metrics"} offset 10m == 1)) or increase(mcp_server_operation_duration_seconds_count{error_type="INTERNAL_SERVER_ERROR"}[10m])))'
+              expr: 'sum((increase(mcp_server_operation_duration_seconds_count{error_type="INTERNAL_SERVER_ERROR"}[10m]) and mcp_server_operation_duration_seconds_count{error_type="INTERNAL_SERVER_ERROR"} offset 10m) or (max_over_time(mcp_server_operation_duration_seconds_count{error_type="INTERNAL_SERVER_ERROR"}[10m]) and on() (up{job="knowledge-metrics"} offset 10m == 1)) or increase(mcp_server_operation_duration_seconds_count{error_type="INTERNAL_SERVER_ERROR"}[10m]))'
           - refId: over
             datasourceUid: __expr__
             model:

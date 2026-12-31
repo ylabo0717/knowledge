@@ -65,7 +65,7 @@ function setup(scopes: TokenScope[] = ['notes:write']) {
   const app = new Hono<RequestLogEnv>();
   app.use('*', requestLog());
   app.all('/mcp', (c) => mcp(c.req.raw));
-  const send = (method: string, params: object, id: number | undefined = 1) =>
+  const send = (method: string, params: object | undefined, id: number | undefined = 1) =>
     app.request('/mcp', {
       method: 'POST',
       headers: {
@@ -87,7 +87,8 @@ const calls = () => lines.map(({ properties }) => properties).filter((line) => '
 describe('MCP のツールの記録', () => {
   it('呼ぶたびに 1 行、ツールの名前・結果・時間・応答の大きさを書き、要求の記録と同じ ID を付ける', async () => {
     const res = await setup().call('list_tags', { author: 'alice' });
-    const body = new Uint8Array(await res.arrayBuffer());
+    const [, data = ''] = (await res.text()).split('data: ');
+    const { result } = JSON.parse(data) as { result: { content: { text: string }[] } };
 
     expect(calls()).toEqual([
       {
@@ -95,7 +96,7 @@ describe('MCP のツールの記録', () => {
         tool: 'list_tags',
         outcome: 'OK',
         ms: expect.any(Number),
-        bytes: body.byteLength,
+        bytes: Buffer.byteLength(result.content[0]?.text ?? ''),
       },
     ]);
   });
@@ -165,6 +166,11 @@ describe('MCP のツールの記録', () => {
     const res = await setup().call('list_tags', { author: 'hang' });
     await res.body?.cancel();
     expect(calls()).toMatchObject([{ tool: 'list_tags', outcome: 'CANCELLED' }]);
+  });
+
+  it('params のない要求でも、ツールを呼ぶ要求として記録する', async () => {
+    await (await setup().send('tools/call', undefined)).text();
+    expect(calls()).toMatchObject([{ tool: 'unknown', outcome: 'INVALID_REQUEST' }]);
   });
 
   it('ツールを呼ばない要求は記録しない', async () => {
