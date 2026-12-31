@@ -1001,6 +1001,7 @@ function Editor({
             <PublishedActions id={created.id} revision={created.publishedRevision} />
           )}
           <TrashButton
+            savedNote={() => session.state.note}
             id={created.id}
             visibility={created.visibility}
             publishedRevision={created.publishedRevision}

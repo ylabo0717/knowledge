@@ -47,7 +47,7 @@ import {
 import { setupLogger } from '@knowledge/logger';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from './app.js';
-import { seenTarget } from './testing.js';
+import { seenTarget, trashDraft } from './testing.js';
 
 const now = new Date('2026-11-26T10:00:00+09:00');
 
@@ -319,8 +319,7 @@ function setup({ semanticSearch = true }: { semanticSearch?: boolean } = {}) {
   };
 
   /** ゴミ箱へ移す */
-  const trash = (id: string, authorization: string) =>
-    app.request(`/api/v1/notes/${id}`, { method: 'DELETE', headers: { authorization } });
+  const trash = (id: string, authorization: string) => trashDraft(app, id, { authorization });
 
   /** PDF をアップロードし、ジョブ処理が読んだ結果（text が null なら読めなかった、undefined ならまだ読んでいない）を記録する */
   const uploadPdf = async (authorization: string, filename: string, text?: string | null) => {

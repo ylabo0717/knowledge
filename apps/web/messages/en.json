@@ -1173,6 +1173,7 @@
     "changes": "See what changed in the <a>version history</a>."
   },
   "TrashButton": {
+    "changed": "This note has changed. Reload the page to check the latest version.",
     "unsaved": "The note wasn't moved to trash because you have unsaved changes or attachments",
     "failed": "Couldn't move the note to trash. Try again.",
     "agent": "Move this note to trash and hide it from other people",

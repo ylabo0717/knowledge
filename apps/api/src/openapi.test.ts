@@ -287,7 +287,12 @@ async function send(
   const query = new URLSearchParams();
   const headers = new Headers(caller);
   for (const { name, in: where } of (operation.parameters ?? []).filter((p) => p.required)) {
-    const value = parameters[name] ?? PARAMETERS[name.replace(/\[\]$/, '')];
+    const value =
+      parameters[name] ??
+      (method === 'DELETE' && path === '/notes/{id}' && name === 'if-match'
+        ? '"0:0"'
+        : undefined) ??
+      PARAMETERS[name.replace(/\[\]$/, '')];
     if (value === undefined) throw new Error(`${method} ${path} の ${name} に入れる値がない`);
     if (where === 'path') url = url.replace(`{${name}}`, encodeURIComponent(String(value)));
     else if (where === 'header') headers.set(name, String(value));
@@ -471,6 +476,7 @@ describe('GET /openapi.json の文書どおりに送る', () => {
     );
     expect(requiring.map(({ name }) => name)).toEqual([
       'PATCH /notes/{id}',
+      'DELETE /notes/{id}',
       'POST /notes/{id}/publish',
       'DELETE /trash/{id}',
       'PATCH /books/{id}',

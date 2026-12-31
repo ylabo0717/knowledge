@@ -517,7 +517,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     markdown: '本文',
     dailyDate,
   });
-  await call(alice.headers, `DELETE /notes/${trashed.id}`);
+  await call({ ...alice.headers, 'if-match': '"0:0"' }, `DELETE /notes/${trashed.id}`);
 
   /** 読める人を足せる、指定した人だけのノート */
   const limited = await call(alice.headers, 'POST /notes', {
@@ -718,6 +718,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
       base: semanticSearchSettings,
     },
     'POST /admin/settings/semantic-search/check': { settings: semanticSearchSettings },
+    'DELETE /notes/{id}': { 'if-match': `"${mine.version}:${mine.revision ?? 0}"` },
     'POST /notes/{id}/restore': { id: trashed.id, trashGeneration: 1, dailyDate },
     'DELETE /trash/{id}': { id: trashed.id, 'if-match': '1' },
     'PUT /notes/{id}/readers/{handle}': { id: limited.id, publishedRevision: null },

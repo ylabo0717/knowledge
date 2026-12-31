@@ -1785,3 +1785,57 @@ oracleProperty({
     },
   ],
 });
+
+oracleProperty({
+  id: 'trash-after-save',
+  owns: ['app/notes/note-editor.tsx#Editor'],
+  law: {
+    statement: '移動時は自分の追記が保存された版と、押したときに表示していた公開版を組み合わせる。',
+    authority: 'Issue #461、追記直後のゴミ箱への移動',
+    limits: '持ち主の保存済みの原稿と追記1回。競合の判定はCoreと保存先で確認する。',
+  },
+  histories: [null, 3].flatMap((revision) => [false, true].map((edit) => ({ revision, edit }))),
+  label: ({ revision, edit }) => [revision, edit].join('/'),
+  model: ({ revision, edit }) => [`"${edit ? 8 : 7}:${revision ?? 0}"`],
+  driver: async ({ revision, edit }, observe) => {
+    vi.useFakeTimers();
+    const { render, view, close } = page();
+    const note = {
+      ...BLANK,
+      id: `n-${++notes}`,
+      version: 7,
+      publishedRevision: revision,
+      markdown: '元の内容',
+    };
+    api.getDraft.mockReset().mockResolvedValue(note);
+    api.update
+      .mockReset()
+      .mockImplementation(async ({ body }) => ({ ...note, ...body, version: 8 }));
+    api.trash.mockReset().mockRejectedValue(new TypeError('offline'));
+    try {
+      await render(true, 'u', note);
+      if (edit) await act(async () => view()?.dispatch({ changes: { from: 0, insert: '追記' } }));
+      await act(async () => editorButton('ゴミ箱に移す')?.click());
+      observe(
+        '移動',
+        api.trash.mock.calls.map(([input]) => input.headers?.['if-match']),
+      );
+    } finally {
+      try {
+        await close();
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  },
+  check: (_, trace, expected) =>
+    differs('移動', '下書きと公開版', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '保存前の版で移動する',
+      history: { enumerated: '3/true' },
+      law: '下書きと公開版',
+      corrupt: () => [{ checkpoint: '移動', value: ['"7:3"'] }],
+    },
+  ],
+});

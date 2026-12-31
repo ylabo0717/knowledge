@@ -767,8 +767,12 @@ export function notesRouter(deps: AppDeps) {
       .use(signedIn(deps))
       .use(requireScope)
       .handler(async ({ context, input, errors }) => {
-        const result = await trashNote(deps, context.viewer, input.id);
+        const seen = input.headers['if-match'];
+        if (!seen) throw errors.PRECONDITION_REQUIRED();
+        const result = await trashNote(deps, context.viewer, input.params.id, seen);
         switch (result.kind) {
+          case 'conflict':
+            throw errors.CONFLICT();
           case 'trashed':
             return;
           case 'not_found':

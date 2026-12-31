@@ -167,7 +167,11 @@ function setup(renderer?: MarkdownRenderer) {
     const publishedRevision = (await notes.findDraft(id))?.publishedRevision ?? null;
     await changeVisibility(deps, owner, id, { visibility: 'private' }, { publishedRevision });
   };
-  const trash = (owner: Viewer, id: string) => trashNote(deps, owner, id);
+  const trash = async (owner: Viewer, id: string) => {
+    const seen = await notes.findDraft(id);
+    if (!seen) throw new Error('下書きがない');
+    return trashNote(deps, owner, id, seen);
+  };
 
   const connect = (
     viewer: Viewer,

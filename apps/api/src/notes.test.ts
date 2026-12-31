@@ -45,7 +45,7 @@ import {
 import { setupLogger } from '@knowledge/logger';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from './app.js';
-import { readZip, seenTarget } from './testing.js';
+import { readZip, seenTarget, trashDraft } from './testing.js';
 
 /** 画面サーバーが公開ノートの本文を読むときの秘密の値 */
 const WEB_READER_SECRET = 'web-reader-secret';
@@ -377,7 +377,7 @@ function setup() {
 
   /** ゴミ箱へ移す（DELETE /notes/{id}）。本文も Content-Type も付けない */
   const trash = (id: string, authorization: string | undefined) =>
-    app.request(`/api/v1/notes/${id}`, { method: 'DELETE', headers: credential(authorization) });
+    trashDraft(app, id, credential(authorization));
 
   /** ゴミ箱のノートを完全に消す（DELETE /trash/{id}）。本文も Content-Type も付けない */
   const purge = (id: string, authorization: string | undefined) =>
@@ -3473,6 +3473,22 @@ describe('DELETE /notes/{id}', () => {
     return { ...s, alice, token, id };
   };
 
+  it('下書きと公開版を両方確認したときだけ移す', async () => {
+    const { app, id, token, request } = await withNote();
+    const move = (tag?: string) =>
+      app.request(`/api/v1/notes/${id}`, {
+        method: 'DELETE',
+        headers: { ...credential(token), ...(tag && { 'if-match': tag }) },
+      });
+    await expectProblem(await move(), 428, 'PRECONDITION_REQUIRED');
+    for (const malformed of ['0:1', '"0"', 'W/"0:1"', '"0:1", "0:2"', '"9007199254740992:1"'])
+      await expectProblem(await move(malformed), 400, 'BAD_REQUEST');
+    await expectProblem(await move('"0:0"'), 409, 'CONFLICT');
+    await expectProblem(await move('"1:1"'), 409, 'CONFLICT');
+    expect((await request(`/notes/${id}`, token)).status).toBe(200);
+    expect((await move('"0:1"')).status).toBe(204);
+  });
+
   it('持ち主は 204 でゴミ箱に移す。本人にもほかの人にも、取得・下書き・一覧・バックリンク・更新・公開・公開範囲の変更で見つからなくなる', async () => {
     const { request, patch, publish, putVisibility, trash, user, token, id } = await withNote();
     const bob = user('bob').token();
@@ -5542,7 +5558,13 @@ describe('共同編集者（PUT / DELETE /notes/{id}/co-editors/{handle}、POST 
       markdown: '本文',
       visibility,
     });
-    const call = (method: string, path: string, auth: string, body?: unknown, version?: number) =>
+    const call = (
+      method: string,
+      path: string,
+      auth: string,
+      body?: unknown,
+      version?: number | string,
+    ) =>
       s.app.request(`/api/v1/notes/${id}${path}`, {
         method,
         headers: {
@@ -5620,7 +5642,7 @@ describe('共同編集者（PUT / DELETE /notes/{id}/co-editors/{handle}、POST 
     await expectProblem(await call('GET', '/insights', cookies.bob), 404, 'NOT_FOUND');
 
     await expectProblem(await add('carol', cookies.bob), 403, 'FORBIDDEN');
-    await expectProblem(await call('DELETE', '', cookies.bob), 403, 'FORBIDDEN');
+    await expectProblem(await call('DELETE', '', cookies.bob, undefined, '0:0'), 403, 'FORBIDDEN');
     await expectProblem(
       await call('PUT', '/visibility', cookies.bob, {
         visibility: 'public',

@@ -33,6 +33,7 @@ import {
 import { REVOKED_TOKEN_LISTED_DAYS, TOKEN_REQUESTS_PER_MINUTE } from '@knowledge/contract';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
+import { trashDraft } from './testing.js';
 
 const now = new Date('2026-11-28T10:00:00+09:00');
 const SESSION_COOKIE = '__Host-knowledge-session';
@@ -104,15 +105,14 @@ function setup() {
   /**
    * auth が Cookie（`__Host-knowledge-session=…`）ならそのまま、ほかは Authorization に付けて送る
    */
+  const credential = (auth: string): Record<string, string> =>
+    auth.startsWith(SESSION_COOKIE) ? { cookie: auth } : { authorization: auth };
+  const trash = (id: string, auth: string) => trashDraft(app, id, credential(auth));
   const call = (method: string, path: string, auth?: string, body?: unknown) =>
     app.request(`/api/v1${path}`, {
       method,
       headers: {
-        ...(auth === undefined
-          ? {}
-          : auth.startsWith(SESSION_COOKIE)
-            ? { cookie: auth }
-            : { authorization: auth }),
+        ...(auth === undefined ? {} : credential(auth)),
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -145,7 +145,7 @@ function setup() {
     return ((await res.json()) as { tokens: { id: string; [key: string]: unknown }[] }).tokens;
   };
 
-  return { app, notes, users, tokens, call, signIn, issue, list, clock };
+  return { app, notes, users, tokens, call, trash, signIn, issue, list, clock };
 }
 
 describe('API トークンの発行（POST /api/v1/me/tokens）', () => {
@@ -681,7 +681,7 @@ describe('トークンの書き込みをまとめて戻す（/api/v1/me/tokens/{
   it('ゴミ箱に移したノートは含めない', async () => {
     const s = await scene();
     const id = await s.create(s.ai, 'AI のノート', '本文');
-    expect((await s.call('DELETE', `/notes/${id}`, s.alice)).status).toBe(204);
+    expect((await s.trash(id, s.alice)).status).toBe(204);
     expect(await s.writes()).toEqual([]);
   });
 

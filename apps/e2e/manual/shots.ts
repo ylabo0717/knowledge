@@ -3,7 +3,7 @@ import type { Browser, Locator, Page } from '@playwright/test';
 import sharp from 'sharp';
 import en from '../../web/messages/en.json' with { type: 'json' };
 import ja from '../../web/messages/ja.json' with { type: 'json' };
-import { call, published } from '../tests/awkward-data.ts';
+import { call, published, trashDraft } from '../tests/awkward-data.ts';
 import { test as base, chooseLocale, requestCode } from '../tests/people.ts';
 import { samples } from './samples.ts';
 import { sessionFile } from './setup.ts';
@@ -183,7 +183,7 @@ export function shots(
         // 管理者だけは手元の本当の人のことがあり、撮るときにノートも作らないので、何も消さない
         for (const owner of who === 'admin' ? [writer] : [writer, page]) {
           const own = await call<{ notes: { id: string }[] }>(owner, 'GET', '/me/notes');
-          for (const { id } of own.notes) await call(owner, 'DELETE', `/notes/${id}`);
+          for (const { id } of own.notes) await trashDraft(owner, id);
           const trash = await call<{ notes: { id: string; trashGeneration: number }[] }>(
             owner,
             'GET',
