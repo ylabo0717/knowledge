@@ -173,7 +173,9 @@ oracleProperty({
     law: 'names',
     corrupt: (trace: readonly Observation[]) =>
       trace.map((one) =>
-        one.checkpoint === checkpoint ? { ...one, value: [['react', 10]] } : one,
+        one.checkpoint === checkpoint
+          ? { ...one, value: (one.value as Shown).map(([, reads]) => ['react', reads]) }
+          : one,
       ),
   })),
 });
