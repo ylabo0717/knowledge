@@ -104,7 +104,7 @@ const cases = [
     pr: 368,
     undoFirst: [495],
     fix: '9ec12cd788acaf7870e4d6532cd1e5ac00c8d971',
-    files: ['app/books/book-form.tsx'],
+    files: ['app/books/book-form.tsx', 'components/ui/icons.tsx'],
     test: 'app/books/book-form.test.tsx',
     title: '保存を待つ間に離れ、保存できたあとに戻ってきたら、続けて編集できる',
     failure: /^AssertionError: expected <a href="\/books\/book-1" .*<\/a> to be undefined/,
@@ -167,7 +167,7 @@ const cases = [
     pr: 384,
     undoFirst: [495],
     fix: '1bfa29acfa3d12d85af2c7dbf966bc90f7f5bf46',
-    files: ['app/notes/publish-dialog.tsx'],
+    files: ['app/notes/publish-dialog.tsx', 'components/ui/icons.tsx'],
     test: 'app/notes/publish-dialog.test.tsx',
     title: '同名のリンク先を調べる間は公開を送らず、結果を知らせてから確定できる',
     failure:
@@ -279,7 +279,7 @@ const cases = [
     pr: 403,
     undoFirst: [495, 394],
     fix: '097c12263e432fc5e1d59c31775c2b7a65160143',
-    files: ['app/books/book-form.tsx'],
+    files: ['app/books/book-form.tsx', 'components/ui/icons.tsx'],
     test: 'app/books/book-form.test.tsx',
     title: '別の画面が先に改題しても、保存しようとした紹介文、見出し、章の順をコピーできる',
     failure: /^AssertionError: expected .* to contain '保存していません'/,
@@ -451,7 +451,7 @@ const cases = [
     pr: 414,
     undoFirst: [495, 467, 440],
     fix: 'dcb54a06f9a6510af92bd21fec3e6c9835f86e7b',
-    files: ['app/slides.tsx'],
+    files: ['app/slides.tsx', 'components/ui/icons.tsx'],
     test: 'app/body-html.test.tsx',
     title: 'PageDown と PageUp は資料の中でだけ使い、ボタンのスペースは横取りしない',
     failure: /^AssertionError: expected false to be true/,
@@ -529,7 +529,7 @@ const cases = [
     pr: 440,
     undoFirst: [495, 467],
     fix: '1420c26b5df2061791b2820307df87ef36d324b8',
-    files: ['app/slides.tsx'],
+    files: ['app/slides.tsx', 'components/ui/icons.tsx'],
     test: 'app/body-html.test.tsx',
     title: '同じ表示名の資料を並べても、描き終えた5ページ目を選んだ枠から共有できる',
     failure: /^Error: 「このページのリンクをコピー」がない/,
@@ -640,7 +640,7 @@ const cases = [
     workspace: 'apps/web',
     pr: 466,
     fix: '064d312d69ad674a0ca3625104aab8b35d2e00c7',
-    files: ['app/notes/publish-dialog.tsx'],
+    files: ['app/notes/publish-dialog.tsx', 'components/ui/icons.tsx'],
     test: 'app/notes/publish-dialog.oracle.test.tsx',
     title: 'あり解除',
     failure:
@@ -667,6 +667,7 @@ for (const { pr, fix } of cases) {
   if (fixes.has(pr)) assert.equal(fixes.get(pr), fix, `#${pr} の修正コミットが一致しません`);
   fixes.set(pr, fix);
 }
+// SaveIcon と RefreshIcon を使っていた画面では、#495 で削除したアイコンの定義も一緒に戻す。
 fixes.set(495, '512e742593a647711f104faa5c6085960b5925ee');
 fixes.set(381, '470d60499b988278d26a97fb4088d3f02eeba8b8');
 fixes.set(438, 'd2c9d153b66f66bae8ef677c39cec23075d974e4');
