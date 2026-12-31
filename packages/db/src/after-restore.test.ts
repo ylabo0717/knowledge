@@ -207,9 +207,20 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
     await addIdentity(restored.sql, uuid(17), ALICE, 'removed');
     await addUser(restored.sql, BOB, 'bob');
     await addIdentity(restored.sql, uuid(18), BOB, 'bob');
-    expect(await run(previous)).toMatchObject({ '外したままにした SSO の紐付け': 1 });
+    // 前の復元で別の ID になった人。アドレスで見つける
+    await addUser(restored.sql, CAROL, 'carol');
+    await addUser(previous.sql, uuid(6), 'carol');
+    await addIdentity(restored.sql, uuid(19), CAROL, 'carol-removed');
+    await addIdentity(restored.sql, uuid(20), CAROL, 'carol-kept');
+    await addIdentity(previous.sql, uuid(21), uuid(6), 'carol-kept');
+    // 外された SSO のアカウントが、そのあと別の人としてログインした
+    await addIdentity(restored.sql, uuid(22), ALICE, 'moved');
+    await addUser(previous.sql, DAVE, 'dave');
+    await addIdentity(previous.sql, uuid(23), DAVE, 'moved');
+
+    expect(await run(previous)).toMatchObject({ '外したままにした SSO の紐付け': 3 });
     const left = await restored.sql`select subject from user_identities order by subject`;
-    expect(left).toEqual([{ subject: 'bob' }, { subject: 'kept' }]);
+    expect(left).toEqual([{ subject: 'bob' }, { subject: 'carol-kept' }, { subject: 'kept' }]);
   });
 
   it('無効にした人が前の復元で別の ID になっていても、ログインに使うアドレスか SSO の人で見つけて無効にする', async () => {

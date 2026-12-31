@@ -76,7 +76,7 @@ begin
     on conflict (recipient_id) do update
       set week = excluded.week, outcome = excluded.outcome, recorded_at = excluded.recorded_at
       where weekly_mails.week < excluded.week or weekly_mails.outcome = 'failed';
-    raise warning '戻す前の DB と比べていないので、バックアップのあとに無効にした人や、狭くした公開範囲は反映していません。README.md の「戻す」で確かめてください';
+    raise warning '戻す前の DB と比べていないので、バックアップのあとに無効にした人や、狭くした公開範囲、失効で外した SSO の連携は反映していません。README.md の「戻す」で確かめてください';
     return;
   end if;
 
@@ -115,11 +115,17 @@ begin
     raise warning '同じユーザー名の人がいて、無効のまま引き継げませんでした。ログインしてきたら管理画面で無効にしてください: %', missed;
   end if;
 
-  -- 「ログインとトークンを失効」で外した SSO の紐付けを戻さない。バックアップのあとに外すのは、この操作だけ
+  -- 「ログインとトークンを失効」で外した SSO の紐付けを戻さない。バックアップのあとに外すのは、この操作だけ。
+  -- 外されたあとに別の人として入っていることもあるので、同じ人かは same_people（SSO でも結び付ける）ではなく、ID かアドレスで決める
   delete from user_identities i
-  where exists (select from previous_users p where p.id = i.user_id)
+  using users u
+  where u.id = i.user_id
+    and i.provider <> 'email'
+    and exists (select from previous_users p where p.id = u.id or p.email = u.email)
     and not exists (
-      select from previous_identities p where p.provider = i.provider and p.subject = i.subject
+      select from previous_identities pi
+      join previous_users p on p.id = pi.user_id and (p.id = u.id or p.email = u.email)
+      where pi.provider = i.provider and pi.subject = i.subject
     );
   get diagnostics n = row_count;
   insert into restored (what, count) values ('外したままにした SSO の紐付け', n);
