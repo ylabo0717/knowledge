@@ -62,6 +62,8 @@ const LISTS = [
   ['r2', TARGET, 'r3', 'r4', 'r5'],
   ['r2', 'r3', 'r4', TARGET],
 ] as const;
+/** 同じ本文の、次の節に書いてある行。上限は節ごとに数えるので、いつもはじめの 3 件が見える */
+const NEXT_SECTION = ['s1', 's2', 's3', 's4'];
 
 function sequences(length: number): Move[][] {
   let all: Move[][] = [[]];
@@ -105,7 +107,10 @@ function expected({ moves, listed }: Given): Seen[] {
     }
     return {
       sent: [...sent],
-      lines: listed.filter((id) => !(hidden && id === TARGET)).slice(0, 3),
+      lines: [
+        ...listed.filter((id) => !(hidden && id === TARGET)).slice(0, 3),
+        ...NEXT_SECTION.slice(0, 3),
+      ],
       button: hidden ? '元に戻す' : 'このノートから外す',
       guided: !hidden,
       confirm: hidden ? '表示します' : '表示しないようにします',
@@ -126,7 +131,7 @@ async function run({ moves, listed }: Given): Promise<Seen[]> {
       )
       .join('')}</ul>`;
   // 先にあるのは、離れて隠れたまま残っている相手のノート。同じ関係の行がある
-  document.body.innerHTML = `<div class="note-body" id="left">${lines(LISTS[0])}</div><div class="note-body" id="shown"><button></button>${lines(listed)}</div>`;
+  document.body.innerHTML = `<div class="note-body" id="left">${lines(LISTS[0])}</div><div class="note-body" id="shown"><button></button>${lines(listed)}${lines(NEXT_SECTION)}</div>`;
   router.bfcacheId = '1';
   const visible = (place: string) =>
     [...document.querySelectorAll<HTMLElement>(`#${place} li:not([hidden])`)].map(
