@@ -1337,7 +1337,7 @@ export interface NoteRepository {
   transferNotes(transfer: NoteTransfer): Promise<number | NoteTransferRefusal>;
   /**
    * ownerId のノートのうちゴミ箱にあるものを、移した日時の新しい順（同じなら ID の大きい順）にすべて返す。
-   * ゴミ箱のノートは決まった日数で完全に消えて多くはたまらないので、ページ送りはしない
+   * 件数に上限はないが、返すのは題などの短い項目だけなので、ページ送りはしない（本文は draftBodyStarts で分けて読む）
    */
   listTrash(ownerId: string): Promise<TrashedNote[]>;
   /**
