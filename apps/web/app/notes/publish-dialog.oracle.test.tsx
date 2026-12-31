@@ -345,6 +345,7 @@ oracleProperty({
     'app/notes/publish-dialog.tsx#useDraftRelations',
     'app/notes/publish-dialog.tsx#Changes',
     'app/notes/draft-relations.tsx',
+    'lib/publish-confirm.ts#reviewReady',
   ],
   law: {
     statement:
