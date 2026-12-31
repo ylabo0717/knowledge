@@ -266,9 +266,38 @@ test('トップからリンクで開いたノートでも、本文の表示を�
   await expect(body).toHaveCSS('font-size', '20px');
 });
 
+/**
+ * 上下左右のうち、いちばん大きく隠れている辺の、隠れた幅（px）。
+ * WebKit は、はみ出しを隠す範囲の大きさを 1px 単位に丸めて答えるので、全部描かれていても 1px 未満は隠れたことになる。
+ * 割合（toBeInViewport の ratio）だと、同じ 1px でも要素の大きさで値が変わり、基準を決められない
+ */
+const hiddenEdge = (target: Locator) =>
+  target.evaluate(
+    (el) =>
+      new Promise<number>((resolve) => {
+        const observer = new IntersectionObserver(([entry]) => {
+          observer.disconnect();
+          if (!entry?.isIntersecting) return resolve(Number.POSITIVE_INFINITY);
+          const { boundingClientRect: all, intersectionRect: seen } = entry;
+          resolve(
+            Math.max(
+              seen.top - all.top,
+              all.right - seen.right,
+              all.bottom - seen.bottom,
+              seen.left - all.left,
+            ),
+          );
+        });
+        observer.observe(el);
+        // Firefox は、描き直すきっかけがないと答えを返さないことがある（Playwright の toBeInViewport も同じことをしている）
+        requestAnimationFrame(() => {});
+      }),
+  );
+
 test('特大で表を右端まで送っても、申請番号と同じ行の氏名が見える', async ({ writer, reader }) => {
   const id = await published(writer, {
-    title: unique('申請一覧'),
+    // 題の折り返しで表の位置の端数が変わるので、固定して毎回同じ配置で確かめる
+    title: '申請一覧',
     markdown: [
       '| 氏名 | 所属 | 受付年月日 | 研修会場 | 申請状況 | 申請番号 |',
       '| --- | --- | --- | --- | --- | --- |',
@@ -279,23 +308,33 @@ test('特大で表を右端まで送っても、申請番号と同じ行の氏�
   await reader.getByRole('button', { name: '表示を調整' }).click();
   await reader.getByRole('radiogroup', { name: '文字の大きさ' }).getByText('特大').click();
   await reader.keyboard.press('Escape');
-  await reader.setViewportSize({ width: 320, height: 640 });
   const table = reader.getByRole('table', { name: /申請番号/ });
-  await expect(table).toHaveCSS('font-size', '19px');
-  await table.scrollIntoViewIfNeeded();
-  await table.focus();
-  // 1 回で進む幅や連続したキー入力の扱いはブラウザーによって違う
-  await expect(async () => {
-    await reader.keyboard.press('ArrowRight');
-    expect(
-      await table.evaluate((el) => el.scrollWidth - el.clientWidth - el.scrollLeft),
-    ).toBeLessThan(1);
-  }).toPass({ intervals: [100] });
-  // 表がはみ出しを隠す位置は 1px 単位に丸められるので、高さ 50px ほどの行では、全部見えていても 2% 近く欠けることがある
-  const seen = { ratio: 0.95 };
-  await expect(table.getByRole('cell', { name: '1234567' })).toBeInViewport(seen);
-  await expect(table.getByRole('columnheader', { name: '申請番号' })).toBeInViewport(seen);
-  await expect(table.getByRole('cell', { name: '田中' })).toBeInViewport(seen);
+  // 表の位置の端数は、画面の幅でも変わる
+  for (const width of [320, 390]) {
+    await reader.setViewportSize({ width, height: 640 });
+    await expect(table).toHaveCSS('font-size', '19px');
+    await table.evaluate((el) => {
+      el.scrollLeft = 0;
+    });
+    await table.scrollIntoViewIfNeeded();
+    await table.focus();
+    // 1 回で進む幅や連続したキー入力の扱いはブラウザーによって違う
+    await expect(async () => {
+      await reader.keyboard.press('ArrowRight');
+      expect(
+        await table.evaluate((el) => el.scrollWidth - el.clientWidth - el.scrollLeft),
+      ).toBeLessThan(1);
+    }).toPass({ intervals: [100] });
+    for (const cell of [
+      table.getByRole('cell', { name: '1234567' }),
+      table.getByRole('columnheader', { name: '申請番号' }),
+      table.getByRole('cell', { name: '田中' }),
+    ]) {
+      await expect
+        .poll(() => hiddenEdge(cell), { message: `幅 ${width}px: ${cell}` })
+        .toBeLessThan(1);
+    }
+  }
 });
 
 // 戻る・進むと、隠れて残った前の画面の関わりは本物のブラウザーでしか再現しないので、ここで確かめる
