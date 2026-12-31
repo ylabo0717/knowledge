@@ -13,7 +13,7 @@ export type AskedFact = 'birth' | 'death' | 'past' | 'area' | 'maximum' | 'minim
 
 /** 時期になり得る文字。「漢代」「昨年」「数年前」「今朝」「v2」のように、年月日のないものも含める。「日本」の日は除く */
 const TIME =
-  '(?:[0-9年月週昨今翌朝夜昔春夏秋冬頃]|日(?!本)|おととい|きのう|世紀|時代|[一-龥]代|当[時初]|戦[前後中]|[ァ-ヴー]紀|明治|大正|昭和|平成|令和|江戸|January|February|March|April|May|June|July|August|September|October|November|December)';
+  '(?:[0-9年月週昨今翌朝夜昔春夏秋冬頃]|日(?!本)|おととい|きのう|世紀|時代|[一-龥]代|当[時初]|直[前後]|以[前降来]|最近|初|まだ|戦[前後中]|[ァ-ヴー]紀|明治|大正|昭和|平成|令和|江戸|January|February|March|April|May|June|July|August|September|October|November|December)';
 /** 人の略歴の初めに書く、生まれた年と亡くなった年（「（1895年7月18日 - 1991年）」）か、生まれた年だけの括弧。1 行の中だけを見る */
 const LIFESPAN = '[0-9]{3,4}[^。\\n]{0,60}?[-–〜~—―‐−]|\\([^)\\n]*[0-9]{3,4}';
 /** 時期と event を続けて書いているか。見出しや表の項目名の下に日付だけを書くこともあるので、行はまたいでよい */
@@ -24,14 +24,14 @@ const MAXIMUM = '上限|最大(?!限)|最高|最長|最多';
 const MINIMUM = '下限|最小(?!限)|最低(?!限)|最短|最少';
 const MAXIMUM_WORD = new RegExp(MAXIMUM, 'u');
 const MINIMUM_WORD = new RegExp(MINIMUM, 'u');
-/** 反対の値を書いた語句（「下限は 1KB」） */
-const phrases = (words: string) => new RegExp(`(?:${words})[^。、\\n]{0,20}`, 'gu');
+/** 反対の値を書いた語句の、初めの数まで（「下限は 1」KB） */
+const phrases = (words: string) => new RegExp(`(?:${words})[^。、\\n0-9]{0,20}[0-9.,]*`, 'gu');
 const MAXIMUM_PHRASES = phrases(MAXIMUM);
 const MINIMUM_PHRASES = phrases(MINIMUM);
-/** 反対の値だけを書いた文字ではないか。尋ねた値の言葉があるか、反対の値の語句がないか、それを除いても数が残れば使う */
+/** 反対の値だけを書いた文字ではないか。尋ねた値の言葉があるか、反対の値の語句がないか、それを除いても数か「無制限」などが残れば使う */
 function limited(text: string, wanted: RegExp, opposite: RegExp): boolean {
   const rest = text.replaceAll(opposite, '');
-  return wanted.test(text) || rest === text || /[0-9一二三四五六七八九十百千万]/u.test(rest);
+  return wanted.test(text) || rest === text || /制限|[0-9一二三四五六七八九十百千万]/u.test(rest);
 }
 
 const END = '(?:です|でし(?:ょう|た))?か?\\?*$';
@@ -91,7 +91,7 @@ const FACTS: Record<AskedFact, Fact> = {
   },
   past: {
     asked: new RegExp(
-      `(?:た|[一-龥]んだ)のは${WHEN}${END}|いつ(?!も|でも|まで|の間|間|だ|でし|に?なった)[^、。?]{0,20}(?:た|[一-龥]んだ|まし)(?:の|ん)?${END}`,
+      `(?:た|[一-龥]んだ)のは${WHEN}${END}|いつ(?!も|か(?!ら)|からか|でも|まで|の間|間|だ|でし|に?なった)[^、。?]{0,20}(?:た|[一-龥]んだ|まし)(?:の|ん)?${END}`,
       'u',
     ),
     written: has(new RegExp(TIME, 'iu')),
@@ -100,7 +100,7 @@ const FACTS: Record<AskedFact, Fact> = {
     asked: new RegExp(`${ALONE}面積${VALUE}`, 'u'),
     topic: /面積/u,
     written: has(
-      /面積|広さ|平方|平米|m2|ヘクタール|アール|エーカー|area|sq|acre|hectare|[0-9] ?(?:ha|坪|畳|帖|m ?[×x])/iu,
+      /面積|広さ|大きさ|平方|平米|m2|ヘクタール|アール|エーカー|area|sq|acre|hectare|[0-9] ?(?:ha|坪|畳|帖|メートル|m(?!b))/iu,
     ),
   },
   maximum: {
@@ -119,7 +119,7 @@ const FACTS: Record<AskedFact, Fact> = {
       'u',
     ),
     topic: /バージョン/u,
-    written: has(/[0-9]|最新|安定|すべて|全|どの|LTS|latest|stable|any/iu),
+    written: has(/[0-9]|最新|安定|すべて|全|どの|以降|以上|LTS|latest|stable|any/iu),
   },
 };
 
