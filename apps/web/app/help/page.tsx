@@ -34,7 +34,7 @@ async function HelpIndex() {
           <h2 id={helpSectionId(section)} className="m-0 text-lead">
             {t(`section.${section}`)}
           </h2>
-          <ul className="m-0 grid list-none gap-x-6 gap-y-3 p-0 md:grid-cols-2">
+          <ul className="m-0 grid list-none gap-x-6 gap-y-3 p-0 [word-break:auto-phrase] md:grid-cols-2">
             {entries.map(({ slug, title }) => (
               <li key={slug}>
                 <Link href={helpPath(slug)} className="wrap-anywhere">

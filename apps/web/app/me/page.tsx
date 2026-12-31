@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getLocale, getTranslations } from 'next-intl/server';
-import { Suspense } from 'react';
+import { type ReactNode, Suspense } from 'react';
 import {
   ArrowRightIcon,
   NotebookIcon,
@@ -32,6 +32,7 @@ import {
   actionLink,
   columnHeader,
   dataCell,
+  hint,
   linkButton,
   numberCell,
   numberColumnHeader,
@@ -160,7 +161,7 @@ async function Insights() {
           <Figure label={t('aiThisMonth')} value={summary.aiReferencesThisMonth} />
         </dl>
         {insights.inheritedCount > 0 && (
-          <p className="mt-3 mb-0 text-meta text-muted">
+          <p className={`${hint} mt-3 mb-0`}>
             {t('ownership', {
               created: insights.notes.length - insights.inheritedCount,
               inherited: insights.inheritedCount,
@@ -302,40 +303,38 @@ function NoteTable({ notes }: { notes: MyInsights['notes'] }) {
   const t = useTranslations('MyPage');
   const { top, rest } = rankedNotes(notes);
   return (
-    <>
-      <RankedTable
-        label={t('noteTable')}
-        head={
-          <thead>
-            <tr>
-              <th scope="col" className={`${columnHeader} sticky left-0 bg-bg`}>
-                {t('note')}
-              </th>
-              <th scope="col" aria-sort="descending" className={numberColumnHeader}>
-                {t('readers')}
-              </th>
-              <th scope="col" className={numberColumnHeader}>
-                {t('views')}
-              </th>
-              <th scope="col" className={numberColumnHeader}>
-                {t('aiReferences')}
-              </th>
-              <th scope="col" className={numberColumnHeader}>
-                {t('likes')}
-              </th>
-              <th scope="col" className={numberColumnHeader}>
-                {t('comments')}
-              </th>
-              <th scope="col" className={numberColumnHeader}>
-                {t('backlinks')}
-              </th>
-            </tr>
-          </thead>
-        }
-        top={<NoteRows notes={top} />}
-        rest={rest.length === 0 ? null : { count: rest.length, rows: <NoteRows notes={rest} /> }}
-      />
-    </>
+    <RankedTable
+      label={t('noteTable')}
+      head={
+        <thead>
+          <tr>
+            <th scope="col" className={`${columnHeader} sticky left-0 bg-bg`}>
+              {t('note')}
+            </th>
+            <th scope="col" aria-sort="descending" className={numberColumnHeader}>
+              {t('readers')}
+            </th>
+            <th scope="col" className={numberColumnHeader}>
+              {t('views')}
+            </th>
+            <th scope="col" className={numberColumnHeader}>
+              {t('aiReferences')}
+            </th>
+            <th scope="col" className={numberColumnHeader}>
+              {t('likes')}
+            </th>
+            <th scope="col" className={numberColumnHeader}>
+              {t('comments')}
+            </th>
+            <th scope="col" className={numberColumnHeader}>
+              {t('backlinks')}
+            </th>
+          </tr>
+        </thead>
+      }
+      top={<NoteRows notes={top} />}
+      rest={rest.length === 0 ? null : { count: rest.length, rows: <NoteRows notes={rest} /> }}
+    />
   );
 }
 
@@ -349,16 +348,12 @@ function NoteRows({ notes }: { notes: MyInsights['notes'] }) {
       >
         <OwnNoteTitle note={note} />
       </th>
-      <td className={note.readersPending ? numberCell : countCell(note.readers)}>
-        {note.readersPending ? t('pending') : formatCount(note.readers)}
-      </td>
-      <td className={note.readersPending ? numberCell : countCell(note.views)}>
-        {note.readersPending ? t('pending') : formatCount(note.views)}
-      </td>
-      <td className={countCell(note.aiReferences)}>{formatCount(note.aiReferences)}</td>
-      <td className={countCell(note.likeCount)}>{formatCount(note.likeCount)}</td>
-      <td className={countCell(note.commentCount)}>
-        {note.commentCount > 0 ? (
+      <CountCell count={note.readersPending ? null : note.readers} />
+      <CountCell count={note.readersPending ? null : note.views} />
+      <CountCell count={note.aiReferences} />
+      <CountCell count={note.likeCount} />
+      <CountCell count={note.commentCount}>
+        {note.commentCount > 0 && (
           <Link
             className={actionLink}
             href={commentsPath(note.id)}
@@ -369,14 +364,20 @@ function NoteRows({ notes }: { notes: MyInsights['notes'] }) {
           >
             {formatCount(note.commentCount)}
           </Link>
-        ) : (
-          formatCount(0)
         )}
-      </td>
-      <td className={countCell(note.backlinks)}>{formatCount(note.backlinks)}</td>
+      </CountCell>
+      <CountCell count={note.backlinks} />
     </tr>
   ));
 }
 
-/** 0 は薄くし、反応のあった数を目に入りやすくする */
-const countCell = (count: number) => `${numberCell} ${count === 0 ? 'text-muted' : 'font-bold'}`;
+/** 反応の数のセル。0 は薄くし、反応のあった数を目に入りやすくする。まだ数え終えていなければ null。children は、数の代わりに出すリンク */
+function CountCell({ count, children }: { count: number | null; children?: ReactNode }) {
+  const t = useTranslations('MyPage');
+  if (count === null) return <td className={numberCell}>{t('pending')}</td>;
+  return (
+    <td className={`${numberCell} ${count === 0 ? 'text-muted' : 'font-bold'}`}>
+      {children || formatCount(count)}
+    </td>
+  );
+}

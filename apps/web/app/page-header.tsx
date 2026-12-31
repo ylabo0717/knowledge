@@ -51,12 +51,13 @@ export function PageHeader({
           {backExtra}
         </div>
       )}
-      {centered && <AppMark />}
+      {centered && <AppMark className="size-16" />}
       <div
         className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${centered ? 'mt-3 justify-center' : 'justify-between'}`}
       >
         <h1
-          className="m-0 min-w-0 wrap-anywhere"
+          // 真ん中に置く題は、折り返しても長さをそろえ、語の途中で切らない
+          className={`m-0 min-w-0 wrap-anywhere ${centered ? 'text-balance [word-break:auto-phrase]' : ''}`}
           {...(focusId !== undefined && { id: focusId, tabIndex: -1 })}
         >
           {title}

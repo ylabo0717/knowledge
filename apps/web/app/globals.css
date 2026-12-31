@@ -254,6 +254,8 @@
     /* 読む画面（main[data-layout="note"]）の、記事の面とその右の外の目次を合わせた幅。ヘッダーと「自分のノート」の中身も同じ幅にして、ロゴの左端を面の左端にそろえる。
        画面を移ってもヘッダーが動かないよう、幅は画面ごとに変えない。HTML だけの記事は面を広げて真ん中に置くので、ロゴは面とそろわない */
     --toc-column: 0rem;
+    /* ヘッダーの高さ */
+    --header-height: 4.375rem;
     --page-width: calc(842px + var(--toc-column));
   }
 
@@ -381,24 +383,6 @@
   /* 一覧の画面は白い面に入れず、地の上にカードを直に並べる（面の中のカードは枠で区切り、地の上のカードは枠を消す。styles.ts の card） */
   main[data-layout="list"] {
     padding: 0 16px;
-  }
-
-  /* 入口の画面（entrance.tsx）は、小さな面を画面の真ん中に置く。引くのは、隠したヘッダーの高さと上下の余白 */
-  main[data-layout="entrance"] {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    box-sizing: border-box;
-    max-width: 440px;
-    min-height: calc(100dvh - 140px);
-    margin: 0 auto 70px;
-    padding: 16px;
-  }
-
-  /* 狭い面で題が折り返しても、語の途中で切らない */
-  main[data-layout="entrance"] h1 {
-    text-wrap: balance;
-    word-break: auto-phrase;
   }
 
   /* 入口ですることは 1 つだけなので、ヘッダーの検索や「書く」を出さない（ログインの前は使えない）。高さは残し、画面を移っても中身を動かさない。
