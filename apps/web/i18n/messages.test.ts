@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { AVOIDED_WORDS, JUDGED_BY_PEOPLE } from '../lib/testing/avoided-words';
 import { flatten, type Messages } from '../lib/testing/message-texts';
 import en from '../messages/en.json';
+import globalError from '../messages/global-error.json';
 import ja from '../messages/ja.json';
 
 /** 文言に差し込む値（{name}）と囲む印（<name>）の名前 */
@@ -32,6 +33,10 @@ const slotsOf = (messages: Messages) =>
 describe('画面の文言', () => {
   it('日本語と英語で、文言の名前と差し込む値がそろっている', () => {
     expect(slotsOf(en)).toEqual(slotsOf(ja));
+  });
+
+  it('画面全体が落ちたときの文言（global-error.json）は、ErrorPage の写しにする', () => {
+    expect(globalError).toEqual({ ja: ja.ErrorPage, en: en.ErrorPage });
   });
 
   it('日本語の文言で、使わない言葉を使わない', () => {
