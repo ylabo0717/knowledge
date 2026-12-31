@@ -7,10 +7,11 @@ import { WithMessages } from '../../i18n/testing';
 
 /** 画像を消す API の応答。テストが respond を呼ぶまで返らない */
 let respond: () => void;
+const upload = vi.hoisted(() => vi.fn());
 const remove = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/api', () => ({
   browserApi: {
-    me: { avatar: { delete: remove } },
+    me: { avatar: { delete: remove, set: upload } },
   },
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
@@ -24,7 +25,11 @@ const deletion = () =>
 
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  vi.stubGlobal('fetch', async () => new Response('png', { headers: { etag: '"original"' } }));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response('png', { headers: { etag: '"original"' } })),
+  );
+  upload.mockReset();
   vi.stubGlobal('URL', { createObjectURL: () => 'blob:original', revokeObjectURL: vi.fn() });
   remove.mockReset().mockReturnValue(new Promise<void>((resolve) => (respond = resolve)));
   root = createRoot(document.body);
@@ -40,6 +45,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await act(async () => root.unmount());
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 it('「画像を削除」は画像を上げているときだけ出す。押すと消え、フォーカスは画像を選ぶ欄に移る', async () => {
@@ -90,4 +96,77 @@ it('画像が壊れていても、取得した画像だけは削除できる', a
     { headers: { 'if-match': '"original"' } },
     { context: { writer: 'u1' } },
   );
+});
+
+it('同じ画面で言語が変わっても表示した画像を取り直さない', async () => {
+  await act(async () =>
+    root.render(
+      <WithMessages locale="en">
+        <AvatarForm me={{ id: 'u1', displayName: '山田', disabled: false }} />
+      </WithMessages>,
+    ),
+  );
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+});
+
+it.each([500, 200])('画像の取得に失敗したかタグがないときは変更できない（%s）', async (status) => {
+  vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status }));
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <AvatarForm key="retry" me={{ id: 'u1', displayName: '山田', disabled: false }} />
+      </WithMessages>,
+    ),
+  );
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('ページを再読み込み');
+  expect(document.querySelector('input')?.disabled).toBe(true);
+  expect(deletion()).toBeUndefined();
+});
+
+async function choose() {
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 2, height: 2, close: () => {} }));
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback) =>
+    callback(new Blob(['pic'])),
+  );
+  const chooser = document.querySelector('input');
+  Object.defineProperty(chooser, 'files', {
+    configurable: true,
+    value: [new File(['pic'], 'a.png')],
+  });
+  await act(async () => chooser?.dispatchEvent(new Event('change', { bubbles: true })));
+}
+
+it('置換の競合では表示中の画像を残し再確認を案内する', async () => {
+  await act(async () => document.querySelector('img')?.dispatchEvent(new Event('load')));
+  upload.mockRejectedValueOnce(new ORPCError('CONFLICT'));
+  await choose();
+  expect(upload).toHaveBeenCalledExactlyOnceWith(
+    { headers: { 'if-match': '"original"' }, body: { file: expect.any(File) } },
+    { context: { writer: 'u1' } },
+  );
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('ページを再読み込み');
+  expect(document.querySelector('img')?.src).toBe('blob:original');
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('画像なしから追加したら取り直した画像のタグで削除する', async () => {
+  vi.mocked(fetch)
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(new Response('new', { headers: { etag: '"uploaded"' } }));
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <AvatarForm key="new" me={{ id: 'u1', displayName: '山田', disabled: false }} />
+      </WithMessages>,
+    ),
+  );
+  upload.mockResolvedValueOnce(undefined);
+  await choose();
+  expect(upload.mock.calls[0]?.[0].headers).toEqual({ 'if-match': '"none"' });
+  expect(fetch).toHaveBeenCalledTimes(3);
+  await act(async () => document.querySelector('img')?.dispatchEvent(new Event('load')));
+  await act(async () => deletion()?.click());
+  expect(remove.mock.calls[0]?.[0].headers).toEqual({ 'if-match': '"uploaded"' });
 });

@@ -41,6 +41,7 @@ export function AvatarForm({ me }: { me: { id: string; displayName: string; disa
   const inputId = useId();
   const tCommon = useTranslations('Common');
   const [version, setVersion] = useState(0);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [image, setImage] = useState<{ tag: string; src: string | null } | null>(null);
   /** 画像を上げているか。上げていない人には外すボタンを出さない */
   const [hasImage, setHasImage] = useState(false);
@@ -71,15 +72,15 @@ export function AvatarForm({ me }: { me: { id: string; displayName: string; disa
       setImage({ tag, src });
     }
     void load().catch(() => {
-      if (!controller.signal.aborted) setError(t('loadFailed'));
+      if (!controller.signal.aborted) setLoadFailed(true);
     });
     return () => {
       controller.abort();
       if (src) URL.revokeObjectURL(src);
     };
-  }, [me.id, version, t]);
+  }, [me.id, version]);
 
-  /** action を呼んで、失敗すれば知らせて false を返す。成功すれば画像を取り直す */
+  /** action を呼んで、失敗すれば知らせて false を返す。成功すれば変更をほかの画面に知らせる */
   async function run(action: () => Promise<unknown>, failure: string): Promise<boolean> {
     setBusy(true);
     setError(null);
@@ -183,6 +184,7 @@ export function AvatarForm({ me }: { me: { id: string; displayName: string; disa
         )}
       </div>
       <p className={hint}>{t('guide')}</p>
+      {loadFailed && <Failure>{t('loadFailed')}</Failure>}
       {error !== null && <Failure>{error}</Failure>}
     </section>
   );
