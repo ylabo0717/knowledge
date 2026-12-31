@@ -1300,15 +1300,18 @@ describe('GET /files/{id}/{ファイル名}', () => {
     expect((await s.app.request(url, { headers: carol })).status).toBe(200);
 
     // コメントから外すか、コメントを消すと読めない
-    expect((await s.send('PATCH', `/comments/${own}`, bob, { body: '外した' })).status).toBe(200);
+    expect(
+      (await s.send('PATCH', `/comments/${own}`, bob, { baseVersion: 0, body: '外した' })).status,
+    ).toBe(200);
     await expectProblem(await s.app.request(url, { headers: carol }), 404, 'NOT_FOUND');
     expect(
-      (await s.send('PATCH', `/comments/${own}`, bob, { body: `[資料](${url})` })).status,
+      (await s.send('PATCH', `/comments/${own}`, bob, { baseVersion: 1, body: `[資料](${url})` }))
+        .status,
     ).toBe(200);
     expect((await s.app.request(url, { headers: carol })).status).toBe(200);
     const removed = await s.app.request(`/api/v1/comments/${own}`, {
       method: 'DELETE',
-      headers: bob,
+      headers: { ...bob, 'if-match': '"2"' },
     });
     expect(removed.status).toBe(204);
     await expectProblem(await s.app.request(url, { headers: carol }), 404, 'NOT_FOUND');
