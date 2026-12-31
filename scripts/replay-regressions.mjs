@@ -466,7 +466,17 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 421,
-    undoFirst: [471, 443],
+    // 共有設定への変更を巻き戻さず、#421 で追加した日付の選択だけを外す。
+    removeAdded: [
+      '      {dailyDate && (',
+      '        <DailyChoice',
+      '          opened={dailyDate}',
+      '          state={state}',
+      '          editing={composing || pendingTag}',
+      '          attachments={attachments}',
+      '        />',
+      '      )}',
+    ],
     fix: 'ed6326a249ed956100355d1ceed074f132be2458',
     files: ['app/notes/note-editor.tsx'],
     test: 'app/notes/note-editor.test.tsx',
@@ -657,7 +667,6 @@ for (const { pr, fix } of cases) {
 fixes.set(381, '470d60499b988278d26a97fb4088d3f02eeba8b8');
 fixes.set(438, 'd2c9d153b66f66bae8ef677c39cec23075d974e4');
 fixes.set(442, 'c7117f359b187da0fee35ae1fa28b63cece15353');
-fixes.set(443, 'dc43448451b6c18639e45b58fadaa2edbaa36396');
 fixes.set(467, '43d253e6c43bf17c54101c6553e140bc3b39c649');
 
 const root = resolve(import.meta.dirname, '..');
