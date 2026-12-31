@@ -11,6 +11,7 @@ const root = import.meta.dirname;
 
 type Task = {
   taskId: string;
+  resolvedTaskDefinition: { env: string[] };
   task: string;
   package: string;
   directory: string;
@@ -66,6 +67,16 @@ describe('前回の合格を使い回す条件', () => {
   it('接続口のテストは、読んで実行するスクリプトが変わればやり直す', () => {
     expect(Object.keys(tasks.get('@knowledge/adapters#test')?.inputs ?? {})).toContain(
       '../../deploy/record-backup.sh',
+    );
+  });
+
+  it('操作列の長さや乱数の種を指定したら、接続口のテストに渡して前回の結果を使わない', () => {
+    expect(tasks.get('@knowledge/adapters#test')?.resolvedTaskDefinition.env).toEqual(
+      expect.arrayContaining([
+        'EXTENDED_SESSION_TEST',
+        'ATTACHMENT_HISTORY_SEED',
+        'TRASH_HISTORY_SEED',
+      ]),
     );
   });
 

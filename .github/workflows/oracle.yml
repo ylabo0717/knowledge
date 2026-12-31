@@ -35,6 +35,11 @@ jobs:
           EXTENDED_SESSION_TEST: "1"
           ATTACHMENT_HISTORY_SEED: ${{ github.run_number }}
         run: pnpm --filter @knowledge/adapters test src/notes/attachment-lifecycle.test.ts
+      - name: ゴミ箱への移動や復元と別画面からの変更を長い操作列で照合する
+        env:
+          EXTENDED_SESSION_TEST: "1"
+          TRASH_HISTORY_SEED: ${{ github.run_number }}
+        run: pnpm --filter @knowledge/adapters test src/notes/trash-history.test.ts
       - name: 過去の不具合を現行の検査で検出できるか確かめる
         run: pnpm test:replay
 
