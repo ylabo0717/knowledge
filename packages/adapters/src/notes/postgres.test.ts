@@ -981,17 +981,16 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       };
       // テストの書き込みごとに別々の接続。testDb.db は接続が 1 本なので、並べて待たせられない。
       // 接続とその直後の SQL は CPU を多く使う。テストごとにつなぎ直すと、CPU が足りない機械では、行を待つ SQL の上限（15 秒）かテストの上限に届くので、使い回す。
-      let gate: ReturnType<typeof open>;
-      let writers: [typeof gate, typeof gate, typeof gate];
+      const openAll = () => [open('gate'), open('first'), open('second'), open('third')] as const;
+      let opened: ReturnType<typeof openAll>;
 
       beforeAll(async () => {
-        gate = open('gate');
-        writers = [open('first'), open('second'), open('third')];
-        await Promise.all([gate, ...writers].map(({ db }) => db.execute(sql`select 1`)));
+        opened = openAll();
+        await Promise.all(opened.map(({ db }) => db.execute(sql`select 1`)));
       });
 
       afterAll(async () => {
-        await Promise.all([gate, ...(writers ?? [])].map((opened) => opened?.close()));
+        await Promise.all((opened ?? []).map((o) => o.close()));
       });
 
       const withConnections = <T>(
@@ -1002,7 +1001,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           third: PostgresNoteRepository,
         ) => Promise<T>,
       ) => {
-        const [first, second, third] = writers;
+        const [gate, first, second, third] = opened;
         return run(
           gate.db,
           new PostgresNoteRepository(first.db),
@@ -1140,7 +1139,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             unusedSince: start,
           });
           const note = creation(owner.id, { body: `![図](/files/${file}/a.png)` });
-          const [a, b] = writers;
+          const [gate, a, b] = opened;
           const saveFirst = first === '保存';
           const notes = new PostgresNoteRepository(saveFirst ? a.db : b.db);
           const files = new PostgresAttachmentRepository(saveFirst ? b.db : a.db);
