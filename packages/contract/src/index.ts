@@ -3621,6 +3621,8 @@ export const operationRequestTarget = z.object({
     'reader',
     'removedCoEditor',
     'user',
+    /** value は active・disabled・pending */
+    'userState',
     'newOwner',
     'transferredNote',
     'transferredBook',

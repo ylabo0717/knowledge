@@ -34,6 +34,8 @@ import {
   type SessionViewer,
   secretsToPublish,
   secretsToWiden,
+  selectedBooks,
+  selectedNotes,
   type Viewer,
 } from '@knowledge/core';
 import { getLogger } from '@knowledge/logger';
@@ -267,14 +269,18 @@ async function userTarget({ deps }: Reviewing, id: string) {
   const { handle, displayName, email, role, disabled, pending } = user;
   return {
     user,
-    target: row('user', displayName, `@${handle} · ${email}`),
+    // いまの状態も見せる。もう無効な人を無効にするような、意味のない依頼に気づけるようにする
+    target: [
+      row('user', displayName, `@${handle} · ${email}`),
+      row('userState', disabled ? 'disabled' : pending ? 'pending' : 'active'),
+    ],
     basis: [id, handle, displayName, email, role, disabled, pending],
   };
 }
 
 const userReview = async ({ id }: { id: string }, reviewing: Reviewing): Promise<Review> => {
   const { target, basis } = await userTarget(reviewing, id);
-  return { target: [target], basis };
+  return { target, basis };
 };
 
 /** 引き継ぐノートと本。見せたものだけを引き継ぐよう、件数と選択をいまの対象から作り直す */
@@ -294,9 +300,11 @@ async function transferReview(
   }
   const to = await userTarget(reviewing, recipient.userId);
   const { expected } = input;
-  const picked = expected?.selection;
-  const notes = preview.notes.filter(({ number }) => picked?.noteNumbers.includes(number) ?? true);
-  const books = preview.publicBooks.filter(({ id }) => picked?.bookIds.includes(id) ?? true);
+  const notes = selectedNotes(preview.notes, expected);
+  const books = expected ? selectedBooks(preview.publicBooks, expected) : preview.publicBooks;
+  if (notes === null || books === null) {
+    throw new ORPCError('TRANSFER_CHANGED', errorMap.TRANSFER_CHANGED);
+  }
   const counts = {
     count: notes.length,
     changed: notes.filter(({ changed }) => changed).length,
@@ -310,7 +318,7 @@ async function transferReview(
   ) {
     throw new ORPCError('TRANSFER_CHANGED', errorMap.TRANSFER_CHANGED);
   }
-  const selection = picked ?? {
+  const selection = expected?.selection ?? {
     noteNumbers: notes.map(({ number }) => number),
     bookIds: books.map(({ id }) => id),
     totalNotes: preview.count,
@@ -319,8 +327,8 @@ async function transferReview(
   const some = notes.length + books.length > 0;
   return {
     target: [
-      from.target,
-      { ...to.target, field: 'newOwner' },
+      ...from.target,
+      row('newOwner', to.user.displayName, `@${to.user.handle} · ${to.user.email}`),
       // 題を読むと監査ログに残すノートは、番号だけで見せる
       ...notes.map(({ number, title }) =>
         row('transferredNote', title ?? `#${number}`, title === null ? null : `#${number}`),
@@ -329,7 +337,10 @@ async function transferReview(
       ...books.map(({ id, title }) => row('transferredBook', title, id)),
     ],
     basis: [from.basis, to.basis, preview],
-    confirmed: { ...input, expected: { ...counts, ...((picked || some) && { selection }) } },
+    confirmed: {
+      ...input,
+      expected: { ...counts, ...((expected?.selection || some) && { selection }) },
+    },
   };
 }
 
@@ -362,7 +373,7 @@ const REVIEWS: {
   'admin.users.transferPreview': userReview,
   'admin.users.update': async ({ id }, reviewing) => {
     const { user, target, basis } = await userTarget(reviewing, id);
-    return { target: [target], current: { role: user.role }, basis };
+    return { target, current: { role: user.role }, basis };
   },
   announcement: nothing,
   'auth.logout': nothing,
@@ -604,11 +615,15 @@ export function operationRequestsRouter(
     });
   };
 
-  const toOutput = (
+  const toOutput = async (
     { request, state }: CurrentOperationRequest,
     viewer: Viewer,
-  ): z.input<typeof operationRequest> => {
+  ): Promise<z.input<typeof operationRequest>> => {
     const { saved } = request;
+    // 管理者でなくなった人には、実行したときの結果も渡さない
+    const allowed =
+      !procedureOf(request.operation as Operation).adminOnly ||
+      (await deps.users.findById(viewer.userId))?.role === 'admin';
     // 同じ人のほかのトークンは、依頼したトークンより権限が狭いことがある
     const shown = viewer.kind === 'session' || viewer.tokenId === request.token.id;
     return {
@@ -620,7 +635,7 @@ export function operationRequestsRouter(
       createdAt: request.createdAt.toISOString(),
       expiresAt: request.expiresAt.toISOString(),
       input: shown ? request.input : null,
-      result: shown && saved.state === 'succeeded' ? saved.result : null,
+      result: shown && allowed && saved.state === 'succeeded' ? saved.result : null,
       error: shown && saved.state === 'failed' ? saved.error : null,
     };
   };
@@ -808,7 +823,7 @@ export function operationRequestsRouter(
         });
         if (done === null) throw errors.REQUEST_NOT_FOUND();
         if (done === 'changed') throw errors.REQUEST_TARGET_CHANGED();
-        return { request: toOutput(done, viewer), secret };
+        return { request: await toOutput(done, viewer), secret };
       }),
   };
 }

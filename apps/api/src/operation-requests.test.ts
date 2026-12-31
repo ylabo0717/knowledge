@@ -261,7 +261,11 @@ const closedNote = async (s: Setup, person: Person) => {
   return { id, secrets };
 };
 
-const BOB = { field: 'user', value: 'bob', detail: '@bob · bob@example.com' };
+/** 対象として見せる bob と、いまの状態 */
+const bobIn = (state: 'active' | 'disabled' | 'pending') => [
+  { field: 'user', value: 'bob', detail: '@bob · bob@example.com' },
+  { field: 'userState', value: state, detail: null },
+];
 
 /** bob の状態を変える操作 */
 const userCase = (
@@ -273,16 +277,17 @@ const userCase = (
   const id = s.users.insert({ handle: 'bob', ...before });
   return {
     input: { id, ...input },
-    target: [BOB],
+    target: bobIn(before.disabled ? 'disabled' : before.pending ? 'pending' : 'active'),
     result: expect.objectContaining({ id, ...changed }),
   };
 };
 
 /** 無効にした bob が残した公開ノートと、引き継ぐ carol。reader はノートを読めるトークン */
-const leftNote = async (s: Setup) => {
+const leftNote = async (s: Setup, more: string[] = []) => {
   const bob = await s.user('bob');
   const carol = await s.user('carol');
   const noteId = await publishNote(s, bob, '残したノート');
+  for (const title of more) await publishNote(s, bob, title);
   const admin = await s.user('root', 'admin');
   await s.ok(s.call('POST', `/admin/users/${bob.userId}/disable`, admin.cookie));
   return { from: { userId: bob.userId, reader: carol.ai }, noteId, admin: admin.cookie };
@@ -356,7 +361,7 @@ const CASES: Record<
     const { ai, userId } = await s.user('bob');
     return {
       input: { id: userId },
-      target: [BOB],
+      target: bobIn('active'),
       result: expect.objectContaining({ id: userId }),
       after: async () => {
         expect(await s.refused(s.call('GET', '/me', ai))).toEqual([401, 'UNAUTHORIZED']);
@@ -368,7 +373,7 @@ const CASES: Record<
     return {
       input: { id: from.userId, to: 'carol' },
       target: [
-        BOB,
+        ...bobIn('disabled'),
         { field: 'newOwner', value: 'carol', detail: '@carol · carol@example.com' },
         { field: 'transferredNote', value: '残したノート', detail: '#1' },
       ],
@@ -383,7 +388,7 @@ const CASES: Record<
     const { from } = await leftNote(s);
     return {
       input: { id: from.userId },
-      target: [BOB],
+      target: bobIn('disabled'),
       result: expect.objectContaining({ count: 1, changed: 0, books: 0 }),
     };
   },
@@ -643,6 +648,21 @@ describe('トークンからの依頼（/operation-requests）', () => {
         ]);
         expect(await s.read(alice.ai, id)).toMatchObject({ state: 'pending', result: null });
       });
+
+      it('実行したあとに管理者でなくなれば、結果も渡さない', async () => {
+        const s = setup();
+        const alice = await s.user('alice', 'admin');
+        const { input } = await prepare(s, alice);
+        const { id } = await s.ok(s.ask(alice.ai, operation, input));
+        const { request } = await s.ok(s.approve(alice.cookie, id));
+        expect((await s.read(alice.ai, id)).result).toEqual(request.result);
+        const admin = await s.user('frank', 'admin');
+        const role = { role: 'member' };
+        await s.ok(s.call('PATCH', `/admin/users/${alice.userId}`, admin.cookie, role));
+        for (const reader of [alice.ai, alice.cookie]) {
+          expect(await s.read(reader, id)).toMatchObject({ state: 'succeeded', result: null });
+        }
+      });
     },
   );
 
@@ -664,7 +684,7 @@ describe('トークンからの依頼（/operation-requests）', () => {
     // 待つ間に、ほかの管理者が引き継いだ
     await s.ok(s.call('POST', `/admin/users/${from.userId}/transfer-notes`, admin, input));
     expect(await s.refused(s.approve(cookie, transfer.id, seen.transfer))).toEqual(changed);
-    expect((await s.review(cookie, transfer.id)).target.slice(2)).toEqual([
+    expect((await s.review(cookie, transfer.id)).target.slice(3)).toEqual([
       { field: 'transferredNote', value: null, detail: null },
     ]);
     const { author } = await s.ok(s.call('GET', `/notes/${noteId}`, from.reader));
@@ -674,20 +694,21 @@ describe('トークンからの依頼（/operation-requests）', () => {
   it('引き継ぐノートを選んだ依頼は、選んだものだけを見せ、件数が合わなければ実行できない', async () => {
     const s = setup();
     const { cookie, ai } = await s.user('alice', 'admin');
-    const { from } = await leftNote(s);
-    const selection = { noteNumbers: [], bookIds: [], totalNotes: 1, totalBooks: 0 };
-    const ask = async (count: number) => {
+    const { from } = await leftNote(s, ['2 つ目']);
+    const review = async (count: number, noteNumbers: number[], totalNotes = 2) => {
+      const selection = { noteNumbers, bookIds: [], totalNotes, totalBooks: 0 };
       const expected = { count, changed: 0, books: 0, selection };
       const input = { id: from.userId, to: 'carol', expected };
-      return (await s.ok(s.ask(ai, 'admin.users.transferNotes', input))).id;
+      const { id } = await s.ok(s.ask(ai, 'admin.users.transferNotes', input));
+      return s.review(cookie, id);
     };
-    expect((await s.review(cookie, await ask(0))).target.slice(2)).toEqual([
-      { field: 'transferredNote', value: null, detail: null },
+    expect((await review(1, [2])).target.slice(3)).toEqual([
+      { field: 'transferredNote', value: '2 つ目', detail: '#2' },
     ]);
-    expect(await s.review(cookie, await ask(1))).toMatchObject({
-      seen: null,
-      error: { code: 'TRANSFER_CHANGED' },
-    });
+    // 件数か全体の数が違う、選んでいない、対象にないノートを選んだ
+    for (const refused of [review(2, [2]), review(1, [2], 1), review(0, []), review(1, [9])]) {
+      expect(await refused).toMatchObject({ seen: null, error: { code: 'TRANSFER_CHANGED' } });
+    }
     const unknown = { id: from.userId, to: 'nobody' };
     const { id } = await s.ok(s.ask(ai, 'admin.users.transferNotes', unknown));
     expect(await s.review(cookie, id)).toMatchObject({

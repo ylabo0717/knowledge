@@ -2595,7 +2595,8 @@
       "newOwner": "引き継ぐ人",
       "transferredNote": "引き継ぐノート",
       "transferredBook": "引き継ぐ本",
-      "noteOwner": "持ち主"
+      "noteOwner": "持ち主",
+      "userState": "ユーザーの状態"
     },
     "current": "現在: {value}",
     "none": "なし",
@@ -2623,6 +2624,11 @@
     "exportMode": {
       "all": "すべて",
       "selected": "選んだノートだけ"
+    },
+    "userState": {
+      "active": "有効",
+      "disabled": "無効",
+      "pending": "承認待ち"
     }
   },
   "RevokeToken": {

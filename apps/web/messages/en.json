@@ -2595,7 +2595,8 @@
       "newOwner": "New owner",
       "transferredNote": "Notes to transfer",
       "transferredBook": "Books to transfer",
-      "noteOwner": "Owner"
+      "noteOwner": "Owner",
+      "userState": "Account status"
     },
     "current": "Currently {value}",
     "none": "None",
@@ -2623,6 +2624,11 @@
     "exportMode": {
       "all": "All notes",
       "selected": "Selected notes only"
+    },
+    "userState": {
+      "active": "Active",
+      "disabled": "Disabled",
+      "pending": "Awaiting approval"
     }
   },
   "RevokeToken": {

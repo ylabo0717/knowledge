@@ -234,7 +234,12 @@ export function requestRows(
   const { t } = words;
   const rows: RequestRow[] = target.map(({ field, value, detail, image, page }) => ({
     label: t(`target.${field}`),
-    value: value === null ? t('none') : words.displayTitle(value),
+    value:
+      field === 'userState'
+        ? t(`userState.${value as 'active' | 'disabled' | 'pending'}`)
+        : value === null
+          ? t('none')
+          : words.displayTitle(value),
     detail,
     image,
     href: page,

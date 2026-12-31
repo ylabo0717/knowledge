@@ -68,6 +68,8 @@ import {
   type StatusChange,
   type SuccessorError,
   sameContent,
+  selectedBooks,
+  selectedNotes,
   type TagCountQuery,
   type TagKey,
   type TagNameCount,
@@ -84,7 +86,6 @@ import { memoryCommentVersion } from '../comments/memory.js';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
 import { isActive, isActiveAdmin, type MemoryUserRepository } from '../users/memory.js';
 import { draftCursor } from './draft-cursor.js';
-import { selectedBooks, selectedNotes } from './transfer.js';
 
 /** 版。作った時点の下書きを写したもの */
 interface RevisionRow extends Omit<Revision, 'author'> {

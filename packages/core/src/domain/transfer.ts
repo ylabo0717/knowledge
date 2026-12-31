@@ -1,6 +1,6 @@
-import type { TransferPreview } from '@knowledge/core';
+import type { TransferPreview } from '../ports/index.js';
 
-/** ロックした対象から選ぶ。指定の重複や対象外が 1 件でもあれば、残りだけを移さずに断る */
+/** 引き継ぐ対象から選ぶ。実行するときはロックした対象から、依頼を確かめるときはいまの対象から選ぶ。指定の重複や対象外が 1 件でもあれば、残りだけを移さずに断る */
 function selected<T, K>(rows: T[], keys: K[], key: (row: T) => K, total: number) {
   const wanted = new Set(keys);
   if (rows.length !== total || wanted.size !== keys.length) return null;

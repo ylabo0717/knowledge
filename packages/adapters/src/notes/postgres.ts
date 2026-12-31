@@ -54,6 +54,7 @@ import {
   type SessionClosing,
   type StatusChange,
   type SuccessorError,
+  selectedNotes,
   type TagCountQuery,
   type TagKey,
   type TagNameCount,
@@ -99,7 +100,6 @@ import { type OwnerRow, ownerColumns, toOwner } from '../users/owner.js';
 import { authorNameMatches, isActiveAdmin } from '../users/postgres.js';
 import { draftCursor } from './draft-cursor.js';
 import { includesUser, listedFor, listedForUsing } from './listed-for.js';
-import { selectedNotes } from './transfer.js';
 
 const {
   auditLogs,
