@@ -7,40 +7,46 @@ import { semanticConditionsOf } from './time-condition.js';
 interface Written {
   text: string;
   answers: string[];
-  /** 答えが対象の名前も求めるときに、対象の名前を書いているか */
-  named?: boolean;
+  /** 対象の名前として足りるだけ書いた名前 */
+  named?: string;
   /** 反対の値だけを書いた文で、合わせて別の文に答えがなければ使わない事実 */
   denies?: string[];
   year?: number;
 }
 const NAME = '山田花子';
+const FOREIGN = 'ハンス・ミュラー';
 const sentences: Written[] = [
-  { text: `${NAME}は1950年に京都で生まれた`, answers: ['生', '時期'], named: true, year: 1950 },
+  { text: `${NAME}は1950年に京都で生まれた`, answers: ['生', '時期'], named: NAME, year: 1950 },
   {
     text: `${NAME}（1950年 - 2020年）は作家`,
     answers: ['生', '没', '時期'],
-    named: true,
+    named: NAME,
     year: 1950,
   },
   { text: '佐藤次郎は1950年に生まれた', answers: ['生', '時期'], year: 1950 },
-  { text: `${NAME}は京都で生まれた`, answers: [], named: true },
-  { text: `${NAME}は2020年に亡くなった`, answers: ['没', '時期'], named: true, year: 2020 },
-  { text: `${NAME}は病気で亡くなった`, answers: [], named: true },
-  { text: `${NAME}の敷地は300平方メートル`, answers: ['面積'], named: true },
+  { text: `${FOREIGN}は1950年に生まれた`, answers: ['生', '時期'], named: FOREIGN, year: 1950 },
+  // 名前のちょうど半分では、同じ姓の別の人と見分けられない
+  { text: 'ミュラーは1950年に生まれた', answers: ['生', '時期'], year: 1950 },
+  { text: `${NAME}は京都で生まれた`, answers: [], named: NAME },
+  { text: `${NAME}は2020年に亡くなった`, answers: ['没', '時期'], named: NAME, year: 2020 },
+  { text: `${NAME}は病気で亡くなった`, answers: [], named: NAME },
+  { text: `${NAME}の敷地は300平方メートル`, answers: ['面積'], named: NAME },
   { text: '上限は20MB', answers: ['上限'], denies: ['下限'] },
   { text: '20MBまで', answers: ['上限'] },
   { text: '下限は1KB', answers: ['下限'], denies: ['上限'] },
   { text: '1KB以上', answers: ['下限'] },
-  { text: '本体はバージョン16.2', answers: ['版'] },
+  // 時期は、版で答えることもある
+  { text: '本体はバージョン16.2', answers: ['版', '時期'] },
   { text: '導入の手順を読む', answers: [] },
   { text: '昨年の春に廃止した', answers: ['時期'] },
 ];
 
-const questions: { q: string; fact?: string; needsName?: boolean; year?: number }[] = [
-  { q: `${NAME}はいつ生まれた？`, fact: '生', needsName: true },
-  { q: `${NAME}の生年月日は?`, fact: '生', needsName: true },
-  { q: `${NAME}が亡くなったのはいつですか？`, fact: '没', needsName: true },
-  { q: `${NAME}の面積はどれくらい？`, fact: '面積', needsName: true },
+const questions: { q: string; fact?: string; needsName?: string; year?: number }[] = [
+  { q: `${NAME}はいつ生まれた？`, fact: '生', needsName: NAME },
+  { q: `${FOREIGN}はいつ生まれた？`, fact: '生', needsName: FOREIGN },
+  { q: `${NAME}の生年月日は?`, fact: '生', needsName: NAME },
+  { q: `${NAME}が亡くなったのはいつですか？`, fact: '没', needsName: NAME },
+  { q: `${NAME}の面積はどれくらい？`, fact: '面積', needsName: NAME },
   { q: '機能を廃止したのはいつ？', fact: '時期' },
   { q: '1950年の機能はいつ廃止された？', fact: '時期', year: 1950 },
   { q: '1950年の容量の上限は？', fact: '上限', year: 1950 },
@@ -98,11 +104,13 @@ oracleProperty({
   owns: [
     'src/domain/asked-fact.ts#askedFactOf',
     'src/domain/asked-fact.ts#writesFact',
+    'src/domain/asked-fact.ts#subjectOf',
+    'src/domain/asked-fact.ts#dateOf',
     'src/domain/embedding.ts#chunkChecker',
   ],
   law: {
     statement:
-      '決まった事実を尋ねる言葉では、その答えの書き方と、要るなら対象の名前が、題・見出し・節のどこかにある節だけを使う。上限と下限は、反対の値だけを書いた節だけを外す。尋ねていない言葉では外さない。日付の条件があれば、両方に合う節だけを使う。',
+      '決まった事実を尋ねる言葉では、その答えの書き方と、要るなら対象の名前の半分より多くが、題・見出し・節のどこかにある節だけを使う。上限と下限は、反対の値だけを書いた節だけを外す。尋ねていない言葉では外さない。日付の条件があれば、両方に合う節だけを使う。',
     authority: '#253 の完了条件（正解がある場合と、同じ話題で答えない候補だけの場合の対）',
     limits:
       '書き方の一覧の網羅と、答えの正しさは対象外（公開データの評価で確かめる）。添付ファイルの照合は semantic-contract.ts が確かめる。',
@@ -119,7 +127,7 @@ oracleProperty({
     if (fact === '上限' || fact === '下限') {
       return answered || !seen.some((w) => w.denies?.includes(fact));
     }
-    return answered && (needsName !== true || seen.some((w) => w.named));
+    return answered && (needsName === undefined || seen.some((w) => w.named === needsName));
   },
   driver: (input, observe) => {
     let result: unknown;

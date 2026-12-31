@@ -18,20 +18,22 @@ export interface AskedFact {
 /** 暦の年か時代。「2年後」のような長さは含めない */
 const YEAR =
   '(?:(?<![0-9])[0-9]{3,4} ?年|(?:明治|大正|昭和|平成|令和) ?(?:[0-9]{1,2}|元) ?年|[〇一二三四五六七八九十]{2,4}年|(?<![0-9])[0-9]{4}[/.-][0-9]|世紀|年代|時代)';
-/** 出来事の時期を表す言葉。「漢代」「昨年」「4月」のように、年のないものも含める */
-const TIME = `(?:${YEAR}|[0-9]{1,2} ?月|[一-龥]代|[昨去今本同翌前先][年月日週]|昨日|当[時初]|戦[前後中]|[春夏秋冬](?:に|の|頃)|[ァ-ヴー]紀)`;
+/** 年か、「5月3日」のような月日。人の紹介では、年を省いて書くことがある */
+const DATE = `(?:${YEAR}|[0-9]{1,2} ?月 ?[0-9]{1,2} ?日)`;
+/** 出来事の時期を表す言葉。「漢代」「昨年」「4/1」「15:30」のように年のないものと、「v2.1 で直した」のような版も含める */
+const TIME = `(?:${YEAR}|[0-9]{1,2} ?月|[0-9]{1,2}(?:[/:][0-9]{1,2}| ?時)|[月火水木金土日]曜|[0-9]\\.[0-9]|[一-龥]代|[昨去今本同翌前先][年月日週]|昨日|当[時初]|戦[前後中]|[春夏秋冬](?:に|の|頃)|[ァ-ヴー]紀)`;
 /** 人の略歴の初めに書く、生まれた年と亡くなった年（「（1895年7月18日 - 1991年）」）。1 行の中だけを見る */
 const LIFESPAN = new RegExp(`${YEAR}[^。\\n]{0,60}?[-–〜～~－—―‐−]`, 'u');
 
-const MAXIMUM = '最大|上限|最高|最長|最多';
-const MINIMUM = '最小|下限|最低|最短|最少';
-/** 値の名前になる言葉。「日本で最大の湖」のような順位と、「上限を超えたとき」のような場面は含めない */
-const LIMIT = (words: string) =>
+const MAXIMUM = '最大|最高|最長|最多';
+const MINIMUM = '最小|最低|最短|最少';
+/**
+ * 値の上限か下限を尋ねているか。「最大」などは、値の名前（「最大文字数」）になっているときだけ読み、「日本で最大の湖」のような順位や、
+ * 「上限を超えたとき」のような場面は読まない
+ */
+const asksLimit = (limit: string, most: string) =>
   new RegExp(
-    `(?:(?:${words})(?:値|数|容量|サイズ|文字|件|人|時間|日数|で?何|でどの|でいくつ)|${words
-      .split('|')
-      .filter((word) => word.endsWith('限'))
-      .join('|')})(?:[^、。?をに]{0,20}|を教えて[^、。?]{0,6})\\??$`,
+    `(?:(?:${limit}|${most})(?:値|数|容量|サイズ|文字|件|人|時間|日数|で?何|でどの|でいくつ)|${limit})(?:[^、。?をに]{0,20}|を教えて[^、。?]{0,6})\\??$`,
     'u',
   );
 
@@ -47,16 +49,16 @@ interface Fact {
   named?: true;
 }
 
-/** 年と words が同じ文にあるか、略歴の年があるか。labels（表や一覧の項目名）があれば、年がどこにあってもよい */
-const yearOf = (words: string, labels: string) => {
-  const year = new RegExp(YEAR, 'u');
+/** 日付と words が同じ文にあるか、略歴の年があるか。labels（表や一覧の項目名）があれば、日付がどこにあってもよい */
+const dateOf = (words: string, labels: string) => {
+  const date = new RegExp(DATE, 'u');
   const event = new RegExp(words, 'u');
   const label = new RegExp(labels, 'u');
   return (text: string) =>
-    year.test(text) &&
+    date.test(text) &&
     (label.test(text) ||
       LIFESPAN.test(text) ||
-      text.split(/[。\n]/u).some((sentence) => year.test(sentence) && event.test(sentence)));
+      text.split(/[。\n]/u).some((sentence) => date.test(sentence) && event.test(sentence)));
 };
 
 const matches = (pattern: string) => {
@@ -79,7 +81,7 @@ const FACTS: Record<FactKind, Fact> = {
       `${WHEN}生まれ(?:まし)?た?(?:の|ん)?${END}|生まれたのは${WHEN}${END}|生年(?:月日)?は?(?:${WHEN})?${END}`,
       'u',
     ),
-    isWritten: yearOf('生まれ|誕生|生誕|出生|年生', '生年'),
+    isWritten: dateOf('生まれ|誕生|生誕|出生|年生', '生年'),
     named: true,
   },
   death: {
@@ -87,7 +89,7 @@ const FACTS: Record<FactKind, Fact> = {
       `${WHEN}(?:死去し|死ん|死亡し|亡くなっ|亡くなり|没し)(?:まし)?[ただ]?(?:の|ん)?${END}|(?:死去した|死んだ|死亡した|亡くなった|没した)のは${WHEN}${END}|没年(?:月日)?は?(?:${WHEN})?${END}`,
       'u',
     ),
-    isWritten: yearOf('死|没|亡|逝|崩御|薨|殺|処刑|生涯', '没年'),
+    isWritten: dateOf('死|没|亡|逝|崩御|薨|殺|処刑|生涯', '没年'),
     named: true,
   },
   past: {
@@ -99,16 +101,19 @@ const FACTS: Record<FactKind, Fact> = {
   },
   area: {
     asked: new RegExp(`面積は?(?:どの?くらい|どれくらい|いくつ|何[^、。?]{0,10})?${END}`, 'u'),
-    isWritten: matches('面積|平方|[kc]?m[2²]|[㎢㎡㌶]|ヘクタール|[0-9] ?(?:ha|坪|畳)'),
+    isWritten: matches('面積|平方|[kc]?m[2²]|[㎢㎡㌶]|ヘクタール|[0-9] ?(?:ha|坪|畳|m ?[×x])'),
     named: true,
   },
   maximum: {
-    asked: LIMIT(MAXIMUM),
-    isWritten: notOnly(MINIMUM, `${MAXIMUM}|まで|以下|以内|未満|超`),
+    asked: asksLimit('上限', MAXIMUM),
+    isWritten: notOnly(`下限|${MINIMUM}`, `上限|${MAXIMUM}|まで|以下|以内|未満|超`),
   },
   minimum: {
-    asked: LIMIT(MINIMUM),
-    isWritten: notOnly(MAXIMUM, `${MINIMUM}|以上|少なくとも|[0-9][^、。\\n]{0,4}から`),
+    asked: asksLimit('下限', MINIMUM),
+    isWritten: notOnly(
+      `上限|${MAXIMUM}`,
+      `下限|${MINIMUM}|以上|少なくとも|[0-9][^、。\\n]{0,4}から`,
+    ),
   },
   version: {
     asked: new RegExp(
@@ -116,7 +121,7 @@ const FACTS: Record<FactKind, Fact> = {
       'u',
     ),
     isWritten: matches(
-      '[0-9]\\.[0-9x]|(?:v|ver|version|バージョン|版|[a-z])[ .:]*[0-9]|[0-9] ?(?:系|以[上降]|版)',
+      '[0-9]\\.[0-9x]|(?:v|ver|version|バージョン|版|[a-z])[ .:]*[0-9]|[0-9] ?(?:系|以[上降]|版)|最新|LTS',
     ),
   },
 };
@@ -149,10 +154,9 @@ export function askedFactOf(q: string): AskedFact | undefined {
  * 分けた語の半分より多くあればよい
  */
 export function writesFact({ kind, subject }: AskedFact, text: string): boolean {
-  if (!FACTS[kind].isWritten(normalized(text))) return false;
   const words = compact(text);
+  const names = subject.filter((word) => words.includes(word)).length;
   return (
-    subject.length === 0 ||
-    subject.filter((word) => words.includes(word)).length * 2 > subject.length
+    FACTS[kind].isWritten(normalized(text)) && (subject.length === 0 || names * 2 > subject.length)
   );
 }

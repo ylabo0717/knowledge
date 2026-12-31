@@ -47,6 +47,7 @@ describe('writesFact', () => {
     expect(answers(q, '山田花子は1950年4月2日に京都で生まれた。')).toBe(true);
     expect(answers(q, '山田 花子（1950年 - 2020年）は、日本の作家。')).toBe(true);
     expect(answers(q, '山田花子\n生年: １９５０年')).toBe(true);
+    expect(answers(q, '山田花子です。5月3日生まれです。')).toBe(true);
     expect(answers(q, '山田花子は京都で生まれた。')).toBe(false);
     expect(answers(q, '山田花子は京都で生まれた。1980年に本を出した。')).toBe(false);
     expect(answers(q, '佐藤次郎は1950年に生まれた。')).toBe(false);
@@ -70,10 +71,19 @@ describe('writesFact', () => {
 
   it('時期・面積・バージョンは、その書き方のない節を外す', () => {
     expect(answers('機能を廃止したのはいつ？', '昨年の春に廃止した')).toBe(true);
+    for (const when of [
+      '4/1 に廃止した',
+      '15:30 に廃止した',
+      '先週の月曜日に廃止した',
+      'v2.1 で廃止した',
+    ]) {
+      expect(answers('機能を廃止したのはいつ？', when)).toBe(true);
+    }
     expect(answers('機能を廃止したのはいつ？', '使われないので廃止した')).toBe(false);
     expect(answers('会議室の面積は？', '会議室は 30 ㎡')).toBe(true);
     expect(answers('会議室の面積は？', '会議室は 2 階にある')).toBe(false);
     expect(answers('DB のバージョンは？', 'DB は 16.2 を使う')).toBe(true);
+    expect(answers('DB のバージョンは？', 'DB は最新版を使う')).toBe(true);
     expect(answers('DB のバージョンは？', 'DB の導入手順')).toBe(false);
   });
 });

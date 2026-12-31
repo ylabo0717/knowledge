@@ -7,39 +7,52 @@ import { MemorySemanticIndex } from '../../packages/adapters/src/search/semantic
 import { MemoryUserRepository } from '../../packages/adapters/src/users/memory.ts';
 import { searchTerms } from '../../packages/contract/src/index.ts';
 import { HYBRID_CANDIDATES, RRF_K } from '../../packages/core/src/domain/hybrid.ts';
-import type { SearchIndex, SemanticIndex } from '../../packages/core/src/ports/index.ts';
+import type { Embedder, SearchIndex, SemanticIndex } from '../../packages/core/src/ports/index.ts';
 import { embedPendingNotes } from '../../packages/core/src/usecases/embeddings.ts';
 import { reindexNote, searchNotesHybrid } from '../../packages/core/src/usecases/search.ts';
 import { cachedEmbedder } from './cache.mts';
 import { readDataset, writeRun } from './run.mts';
+import type { Dataset } from './types.mts';
 
 const [input, output, backend, method, option, extra] = process.argv.slice(2);
 if (
   !input ||
   !output ||
   extra !== undefined ||
-  (option !== undefined && (method !== 'hybrid' || option !== '--candidates')) ||
+  (option !== undefined &&
+    (method !== 'hybrid' || !['--candidates', '--irrelevant-only'].includes(option))) ||
+  (option === '--irrelevant-only' && backend !== 'memory') ||
   (backend !== 'memory' && backend !== 'postgres') ||
   (method !== 'fulltext' && method !== 'hybrid')
 ) {
-  throw new Error('search.mts INPUT OUTPUT memory|postgres fulltext|hybrid [--candidates]');
+  throw new Error(
+    'search.mts INPUT OUTPUT memory|postgres fulltext|hybrid [--candidates|--irrelevant-only]',
+  );
 }
 const data = readDataset(input);
+// 同じ話題で答えない文書だけのときに、候補をどれだけ出すかを測る。質問ごとに、無関係と判定した文書だけの索引を作る。
+const irrelevantOnly = option === '--irrelevant-only';
+if (irrelevantOnly) data.queries = data.queries.filter((query) => query.irrelevant.length > 0);
+if (!data.queries.length) throw new Error('無関係と判定した文書のある質問がありません');
 const users = new MemoryUserRepository();
 const ownerId = users.insert({ handle: 'benchmark' });
-const notes = new MemoryNoteRepository(users);
 const settings: Record<string, string | number> = {
   dictionary: 'none',
   order: 'fixed-time/input-order-uuid',
   target: 'any',
+  ...(irrelevantOnly && { documents: 'irrelevant-only' }),
 };
 
-async function indexNotes(search: SearchIndex) {
+async function indexNotes(
+  notes: MemoryNoteRepository,
+  search: SearchIndex,
+  documents: Dataset['documents'],
+) {
   const ids = new Map<string, string>();
   const at = new Date('2026-01-01T00:00:00Z');
   const empty = async () => null;
   const attachments = { findById: empty, findContent: empty, findText: empty };
-  for (const [i, doc] of data.documents.entries()) {
+  for (const [i, doc] of documents.entries()) {
     // 更新日時が同じときは UUID の降順になる。両方の索引で同じ文書が先に来るようにする。
     const id = `00000000-0000-7000-8000-${(i + 1).toString(16).padStart(12, '0')}`;
     ids.set(id, doc.id);
@@ -109,7 +122,7 @@ function progress(label: string, count: number) {
 
 let cache: ReturnType<typeof cachedEmbedder> | undefined;
 
-async function buildSemantic(index: SemanticIndex, env: NodeJS.ProcessEnv) {
+async function connectEmbedder(env: NodeJS.ProcessEnv) {
   const server = semanticSearchFromEnv({
     EMBEDDING_URL: env.VERIFY_EMBEDDING_URL,
     EMBEDDING_MODEL: env.VERIFY_EMBEDDING_MODEL,
@@ -134,9 +147,18 @@ async function buildSemantic(index: SemanticIndex, env: NodeJS.ProcessEnv) {
     rrfK: RRF_K,
     candidates: HYBRID_CANDIDATES,
   });
-  const report = progress('索引', data.documents.length);
+  return { embedder, minSimilarity };
+}
+
+async function buildSemantic(
+  notes: MemoryNoteRepository,
+  index: SemanticIndex,
+  embedder: Embedder,
+  count: number,
+) {
+  const report = progress('索引', count);
   let total = 0;
-  while (total < data.documents.length) {
+  while (total < count) {
     const run = await embedPendingNotes({
       notes,
       semantic: index,
@@ -144,18 +166,22 @@ async function buildSemantic(index: SemanticIndex, env: NodeJS.ProcessEnv) {
       clock: { now: () => new Date() },
     });
     if (run.failed.length || !run.embedded)
-      throw new Error(`埋め込みに失敗しました (${total}/${data.documents.length})`);
+      throw new Error(`埋め込みに失敗しました (${total}/${count})`);
     total += run.embedded;
     report(total);
-    if (total === data.documents.length && run.state !== 'ready')
-      throw new Error('意味検索の索引が未完成です');
+    if (total === count && run.state !== 'ready') throw new Error('意味検索の索引が未完成です');
   }
-  return { index, embedder, minSimilarity };
 }
 
-async function rank(search: SearchIndex, index: SemanticIndex) {
-  const ids = await indexNotes(search);
-  const semantic = method === 'hybrid' ? await buildSemantic(index, process.env) : undefined;
+async function rank(
+  search: SearchIndex,
+  index: SemanticIndex,
+  { documents, queries }: Pick<Dataset, 'documents' | 'queries'> = data,
+) {
+  const notes = new MemoryNoteRepository(users);
+  const ids = await indexNotes(notes, search, documents);
+  if (connected) await buildSemantic(notes, index, connected.embedder, documents.length);
+  const semantic = connected && { index, ...connected };
   const deps = {
     notes,
     search,
@@ -163,8 +189,8 @@ async function rank(search: SearchIndex, index: SemanticIndex) {
     semanticSearch: async () => semantic,
   };
   const rankings = new Map<string, string[]>();
-  const report = progress('検索', data.queries.length);
-  for (const { id, text } of data.queries) {
+  const report = progress('検索', queries.length);
+  for (const { id, text } of queries) {
     const page = await searchNotesHybrid(
       deps,
       { kind: 'session', userId: ownerId, role: 'member' },
@@ -191,8 +217,18 @@ async function rank(search: SearchIndex, index: SemanticIndex) {
 
 async function run() {
   if (backend === 'memory') {
-    const search = new MemorySearchIndex(users);
-    return rank(search, new MemorySemanticIndex(search));
+    const rankInMemory = (part?: Pick<Dataset, 'documents' | 'queries'>) => {
+      const search = new MemorySearchIndex(users);
+      return rank(search, new MemorySemanticIndex(search), part);
+    };
+    if (!irrelevantOnly) return rankInMemory();
+    const rankings = new Map<string, string[]>();
+    for (const query of data.queries) {
+      const documents = data.documents.filter(({ id }) => query.irrelevant.includes(id));
+      const [ranking] = (await rankInMemory({ documents, queries: [query] })).values();
+      rankings.set(query.id, ranking ?? []);
+    }
+    return rankings;
   }
   const url = process.env.TEST_DATABASE_URL;
   if (!url) throw new Error('postgres には TEST_DATABASE_URL が必要です');
@@ -209,5 +245,6 @@ async function run() {
   }
 }
 
+const connected = method === 'hybrid' ? await connectEmbedder(process.env) : undefined;
 const rankings = await run().finally(() => cache?.close());
 writeRun(data, output, backend, method, settings, rankings, Boolean(option));
