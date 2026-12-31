@@ -555,6 +555,26 @@ describe('書いている間の自動保存', () => {
     expect(document.body.textContent).toContain('保存済み');
   });
 
+  it('追記直後にゴミ箱へ移すと、保存を待って応答の版と画面の公開版を送る', async () => {
+    await start();
+    const sent: (string | null)[] = [];
+    vi.stubGlobal('fetch', async (input: Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (request.method === 'DELETE') {
+        sent.push(request.headers.get('if-match'));
+        return new Response(null, { status: 500 });
+      }
+      if (request.method === 'PATCH')
+        return Response.json({ ...(await request.json()), ...saved, version: 3 });
+      return acceptNote(request);
+    });
+    await type('手順書');
+    await pass(1500);
+    await type('手順書の追記');
+    await act(async () => button('ゴミ箱に移す')?.click());
+    expect(sent).toEqual(['"3:0"']);
+  });
+
   it('ゴミ箱へ移している間は、題・タグ・本文に打たせない（移したノートには保存できず、打った分が消える）', async () => {
     await start();
     vi.stubGlobal('fetch', acceptNote);

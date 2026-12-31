@@ -3569,6 +3569,9 @@ const mailTemplateChanged = {
   data: z.object({ current: mailTemplate }),
 } as const;
 
+const trashTagMessage =
+  'If-Match に下書きの version と publishedRevision（未公開は 0）を "3:2" の形で指定してください';
+
 export const contract = {
   health: anyone
     .route({ method: 'GET', path: '/health', summary: '死活確認', tags: ['system'] })
@@ -4420,19 +4423,45 @@ export const contract = {
     trash: writer
       .route({
         method: 'DELETE',
+        inputStructure: 'detailed',
         path: '/notes/{id}',
         successStatus: 204,
         summary: 'ゴミ箱へ移す',
         description:
-          'ノートをゴミ箱に移す。人も AI も同じ。ゴミ箱のノートは、本人にもほかの人にも、取得・下書き・一覧・検索・フィード・タグ・バックリンクに出ず、更新も公開もできない（404）。本人は GET /trash で見て、POST /notes/{id}/restore で元どおりに戻せる。30 日経つと、版とともに完全に消える。もうゴミ箱にあるノートは 404',
+          'ノートをゴミ箱に移す。If-Match に確認した下書きの version と publishedRevision（未公開は 0）を引用符付きの "3:2" の形で送る。違えば 409、指定しなければ 428。ゴミ箱のノートは、本人にもほかの人にも、取得・下書き・一覧・検索・フィード・タグ・バックリンクに出ず、更新も公開もできない（404）。本人は GET /trash で見て、POST /notes/{id}/restore で元どおりに戻せる。30 日経つと、版とともに完全に消える。もうゴミ箱にあるノートは 404',
         tags: ['notes'],
       })
       .errors({
         UNAUTHORIZED: errors.UNAUTHORIZED,
         FORBIDDEN: errors.FORBIDDEN,
         NOT_FOUND: errors.NOT_FOUND,
+        PRECONDITION_REQUIRED: {
+          status: 428,
+          message: trashTagMessage,
+        },
+        CONFLICT: { status: 409, message: errors.CONFLICT.message },
       })
-      .input(z.object({ id: z.string() }))
+      .input(
+        z.object({
+          params: z.object({ id: z.string() }),
+          headers: z.object({
+            'if-match': z
+              .string()
+              .regex(/^"[0-9]+:[0-9]+"$/, trashTagMessage)
+              .transform((tag) => {
+                const [version, revision] = tag.slice(1, -1).split(':').map(Number);
+                return { version, publishedRevision: revision || null };
+              })
+              .pipe(
+                z.object({
+                  version: z.int().nonnegative(),
+                  publishedRevision: z.int().positive().nullable(),
+                }),
+              )
+              .optional(),
+          }),
+        }),
+      )
       .output(z.void()),
 
     restore: writer

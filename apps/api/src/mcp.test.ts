@@ -40,6 +40,7 @@ import {
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
+import { trashDraft } from './testing.js';
 
 /**
  * メモリーに持つ依存で API を組み立て、本物の MCP のクライアントで /mcp につなぐ。
@@ -431,10 +432,7 @@ describe('MCP（/mcp）', () => {
       publishedRevision: created.publishedRevision,
     });
     // ゴミ箱へ移すツールはないので、REST で移す
-    const trashed = await s.app.request(`/api/v1/notes/${created.id}`, {
-      method: 'DELETE',
-      headers: { authorization: `Bearer ${secret}` },
-    });
+    const trashed = await trashDraft(s.app, created.id, { authorization: `Bearer ${secret}` });
     expect(trashed.status).toBe(204);
 
     const { id, version } = created;
@@ -1980,7 +1978,7 @@ describe('MCP（/mcp）', () => {
         method,
         headers: {
           authorization: `Bearer ${secret}`,
-          'if-match': String(draft.version),
+          'if-match': method === 'DELETE' ? '"0:0"' : String(draft.version),
           'content-type': 'application/json',
         },
         body: JSON.stringify(body),
@@ -2225,7 +2223,7 @@ describe('MCP（/mcp）', () => {
       publishedRevision: 1,
     });
     expect(await everyone()).toEqual([readable, readable, readable]);
-    await send(alice, 'DELETE', `/notes/${original}`);
+    expect((await trashDraft(s.app, original, as(alice))).status).toBe(204);
     expect(await everyone()).toEqual([readable, hidden, hidden]);
     await send(alice, 'POST', `/notes/${original}/restore`, { trashGeneration: 1 });
     expect(await everyone()).toEqual([readable, readable, readable]);

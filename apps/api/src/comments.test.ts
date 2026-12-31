@@ -33,7 +33,7 @@ import {
 import type { MarkdownRenderer, TokenScope } from '@knowledge/core';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from './app.js';
-import { seenTarget } from './testing.js';
+import { seenTarget, trashDraft } from './testing.js';
 
 const start = new Date('2026-11-28T10:00:00+09:00');
 
@@ -156,6 +156,7 @@ function setup() {
     };
   };
 
+  const trash = (id: string, auth: string) => trashDraft(app, id, credential(auth));
   const send = (
     method: string,
     path: string,
@@ -241,6 +242,7 @@ function setup() {
   return {
     user,
     send,
+    trash,
     publish,
     createPublished,
     post,
@@ -539,7 +541,7 @@ describe('GET / POST /notes/{id}/comments', () => {
       id: string;
     };
     const trashed = await s.createPublished(alice);
-    expect((await s.send('DELETE', `/notes/${trashed}`, alice)).status).toBe(204);
+    expect((await s.trash(trashed, alice)).status).toBe(204);
 
     for (const id of [hidden, draft.id, trashed, crypto.randomUUID(), 'not-a-uuid']) {
       await expectProblem(await s.send('GET', `/notes/${id}/comments`, admin), 404, 'NOT_FOUND');
@@ -715,7 +717,7 @@ describe('POST /notes/{id}/comments の Idempotency-Key', () => {
   it('送り直すまでにノートを読めなくなれば 404', async () => {
     const { s, alice, id, bob, key } = await prepare();
     expect((await s.postWithKey(id, bob, key, { body: 'A' })).status).toBe(201);
-    expect((await s.send('DELETE', `/notes/${id}`, alice)).status).toBe(204);
+    expect((await s.trash(id, alice)).status).toBe(204);
     await expectProblem(await s.postWithKey(id, bob, key, { body: 'A' }), 404, 'NOT_FOUND');
   });
 
@@ -770,7 +772,7 @@ describe('コメントを受け付けないノート', () => {
     s.markdown.render = render;
     const trashed = await s.createPublished(owner);
     await expectProblem(
-      await postDuring(trashed, async () => s.send('DELETE', `/notes/${trashed}`, owner)),
+      await postDuring(trashed, async () => s.trash(trashed, owner)),
       404,
       'NOT_FOUND',
     );
@@ -827,7 +829,7 @@ describe('コメントを受け付けないノート', () => {
 
   it('読めないノートは、受け付けないことを知らせず 404', async () => {
     const { s, owner, id } = await prepare();
-    expect((await s.send('DELETE', `/notes/${id}`, owner)).status).toBe(204);
+    expect((await s.trash(id, owner)).status).toBe(204);
     await expectProblem(await s.post(id, owner, { body: '書きたい' }), 404, 'NOT_FOUND');
   });
 });
@@ -1078,7 +1080,7 @@ describe('PATCH / DELETE /comments/{id}', () => {
     const c = await s.comment(id, bob);
     const render = s.markdown.render;
     s.markdown.render = async (...args) => {
-      await s.send('DELETE', `/notes/${id}`, alice);
+      await s.trash(id, alice);
       return render(...args);
     };
     await expectProblem(await s.edit(c.id, bob, '書き直したい'), 404, 'COMMENT_NOT_FOUND');
