@@ -39,7 +39,8 @@ const lines = {};
 for (const row of readFileSync(0, 'utf8').split('\n')) {
   const [added, , path] = row.split('\t');
   const suite = owners.get(path);
-  if (suite) lines[suite] = (lines[suite] ?? 0) + Number(added);
+  // git がバイナリと見なすと、行数が「-」になる。何行か分からないので、多いほうに数える
+  if (suite) lines[suite] = (lines[suite] ?? 0) + (added === '-' ? Infinity : Number(added));
 }
 
 const include = suites.flatMap((suite) => {

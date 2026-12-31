@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
+import { diffShard } from '../node_modules/@tanstack/oracles/oracle-gaps/plan.mjs';
 
 /** 変えた行数から決めた、検査ごとの分け方 */
 function shards(...changed: [lines: number | '-', path: string][]) {
@@ -39,6 +40,8 @@ it('決めた行数を超えて変えた検査だけを、もれなく重なら�
       [9, 'packages/core/src/usecases/notes.ts'],
     ),
   ).toEqual({ ...ONE, other: ['1/2', '2/2'] });
+  // git がバイナリと見なして行数が分からなくても、検査を飛ばさない
+  expect(shards(['-', 'packages/core/src/usecases/notes.ts'])).toEqual(at(5000));
   expect(shards([200, 'apps/web/lib/autosave.ts'])).toEqual({ ...ONE, autosave: ['1/2', '2/2'] });
 });
 
@@ -51,4 +54,21 @@ it('誤りを入れないファイル（どの検査も owns に書いていな�
       ['-', 'apps/web/app/icon.png'],
     ),
   ).toEqual(ONE);
+});
+
+it('分けた変異を合わせると、どの件数でも、もれも重なりもなく元の並びに戻る', () => {
+  for (const total of [1, 2, 3, 4]) {
+    for (let count = 0; count <= 9; count++) {
+      const mutants = Array.from({ length: count }, (_, i) => i);
+      const parts = Array.from({ length: total }, (_, i) =>
+        diffShard(mutants, `${i + 1}/${total}`),
+      );
+      expect(parts.flat(), `${count} 件を ${total} 台`).toEqual(mutants);
+    }
+  }
+});
+
+it('分け方の指定が読めなければ、黙って飛ばさずに断る', () => {
+  for (const shard of ['', '1', '0/4', '5/4', '1.5/4', 'a/4', '1/b'])
+    expect(diffShard([1, 2], shard), shard).toBeUndefined();
 });

@@ -1,35 +1,51 @@
 diff --git a/oracle-gaps/check.mjs b/oracle-gaps/check.mjs
-index 7467811cb75d1c64e63af143358270ccd4c1f97e..5c18af76d3bce665b35dbeaeff7da1c748da8700 100644
+index 7467811cb75d1c64e63af143358270ccd4c1f97e..dc245791f70b1c3500b33106f5bb42c8aaa18766 100644
 --- a/oracle-gaps/check.mjs
 +++ b/oracle-gaps/check.mjs
-@@ -3173,6 +3173,21 @@ export default async (env) => {
+@@ -117,6 +117,7 @@ import {
+   countOnly,
+   cutByTime,
+   cutProgress,
++  diffShard,
+   firstPassFiles,
+   firstPassOwners,
+   judgeSequence,
+@@ -3173,6 +3174,17 @@ export default async (env) => {
            chosen.filter(({ patched }) => patched !== undefined).length,
          all,
        )
-+      // CI で変えた行の変異を何台かに分ける（.github/workflows/oracle.yml）。同じ文の変異は届くテストが同じなので、続いたまとまりで分ける
++      // CI で変えた行の変異を何台かに分ける（.github/workflows/oracle.yml）
 +      if (process.env.DIFF_SHARD) {
-+        const [index, total] = process.env.DIFF_SHARD.split(`/`).map(Number)
-+        if (!(Number.isInteger(total) && index >= 1 && index <= total))
++        const shard = diffShard(queue, process.env.DIFF_SHARD)
++        if (shard === undefined)
 +          throw new Refusal(
 +            `DIFF_SHARD must be <index>/<total>, not "${process.env.DIFF_SHARD}"`,
 +            `Set DIFF_SHARD to such as 1/4, or unset it.`,
 +          )
-+        const changed = queue.length
-+        queue = queue.slice(
-+          Math.floor((changed * (index - 1)) / total),
-+          Math.floor((changed * index) / total),
-+        )
-+        judgedOnly += `; DIFF_SHARD ${index}/${total}: ${queue.length} of those`
++        queue = shard
++        judgedOnly += `; DIFF_SHARD ${process.env.DIFF_SHARD}: ${queue.length} of those`
 +      }
        log(streamLine(`note`, judgedOnly))
      }
      // The ordinary files run only with --ordinary (plan.mjs `firstPassFiles`).
 diff --git a/oracle-gaps/plan.mjs b/oracle-gaps/plan.mjs
-index 7daf1be979d4ab6f99849fe61d063be58538735c..7cbb9b7713285290538ce5dc63f274980a863583 100644
+index 7daf1be979d4ab6f99849fe61d063be58538735c..2de296fad8cdae24d9be5a0182609c4eef873dfb 100644
 --- a/oracle-gaps/plan.mjs
 +++ b/oracle-gaps/plan.mjs
-@@ -369,7 +369,7 @@ export function judgeSequence({
+@@ -367,9 +367,19 @@ export function judgeSequence({
+   )
+ }
  
++// 変異の一覧のうち、shard（「2/4」の形）の分。形が違えば undefined。
++// 同じ文の変異は届くテストが同じなので、続いたまとまりで分ける（確かめるのは scripts/oracle-shards.test.ts）
++export function diffShard(mutants, shard) {
++  const [index, total] = shard.split(`/`).map(Number)
++  if (!(Number.isInteger(index) && Number.isInteger(total) && index >= 1 && index <= total))
++    return undefined
++  const from = (part) => Math.floor((mutants.length * part) / total)
++  return mutants.slice(from(index - 1), from(index))
++}
++
  // A mutant's limit, in ms of its copies' run time (L15, decided by Kyle
  // Mathews, 2026-12-15 and 2026-12-17).
 -export const MUTANT_LIMIT_MS = 10_000
