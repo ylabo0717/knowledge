@@ -433,8 +433,11 @@ export function requestRows(
       continue;
     }
     const before = now.get(path);
-    const shown = shownValue(key, value, words);
-    const was = before === undefined ? undefined : shownValue(key, before, words);
+    let shown = shownValue(key, value, words);
+    let was = before === undefined ? undefined : shownValue(key, before, words);
+    // つなぐ先が同じでも、URL の書き方が変われば別の設定になる（SSO の発行者は文字のまま比べる）。違いが見えるよう、書いたまま並べる
+    const isText = typeof value === 'string' && typeof before === 'string';
+    if (was === shown && isText && value !== before) [shown, was] = [value, before];
     rows.push({
       label,
       value: shown,

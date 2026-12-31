@@ -245,6 +245,18 @@ describe('依頼の内容の見せ方', () => {
       { label: '差出人のメールアドレス', value: 'a@example.com', detail: '変更なし' },
       { label: '差出人の名前', value: 'なし', detail: '変更なし' },
     ]);
+    expect(
+      requestRows(
+        'admin.mailSettings.update',
+        { ...none, current: mail },
+        { security: 'starttls' },
+        words,
+      ),
+    ).toContainEqual({
+      label: '通信の暗号化',
+      value: 'STARTTLS（接続後に必ず暗号化）',
+      detail: '変更なし',
+    });
     const lines = [
       { op: 'delete' as const, text: '前' },
       { op: 'insert' as const, text: '後' },
@@ -257,7 +269,7 @@ describe('依頼の内容の見せ方', () => {
     ]);
   });
 
-  it('つなぐ先の URL は、見た目と違うサーバーを指していれば、実際につなぐ形で見せる', () => {
+  it('つなぐ先の URL は、実際につなぐ形で見せる', () => {
     const issuer = (value: string) =>
       requestRows('admin.ssoSettings.update', none, { issuer: value }, words)[0]?.value;
     expect(issuer('https://idp.example.com')).toBe('https://idp.example.com');
@@ -287,6 +299,23 @@ describe('依頼の内容の見せ方', () => {
     expect(
       requestRows('admin.semanticSearchSettings.update', none, { url: 'http://a\\.tei' }, words),
     ).toMatchObject([{ value: 'http://a/.tei' }]);
+  });
+
+  it('つなぐ先が同じでも、URL の書き方が変わるなら、変更なしとは言わずに両方を見せる', () => {
+    const row = (now: string, next: string) =>
+      requestRows(
+        'admin.ssoSettings.update',
+        { ...none, current: { issuer: now } },
+        { issuer: next },
+        words,
+      )[0];
+    expect(row('https://idp.example.com/', 'https://IDP.example.com:443/')).toMatchObject({
+      value: 'https://IDP.example.com:443/',
+      detail: '現在: https://idp.example.com/',
+    });
+    expect(row('https://idp.example.com/a', 'https://idp.example.com/a')).toMatchObject({
+      detail: '変更なし',
+    });
   });
 
   it('検索の言い換えの組、上限なし、期限なし、なくなるお知らせの終了日時を見分けられる', () => {
