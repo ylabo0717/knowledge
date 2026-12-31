@@ -7,7 +7,7 @@ import {
 } from '@knowledge/core';
 import { getLogger } from '@knowledge/logger';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
-import { ORPCError, onError } from '@orpc/server';
+import { ORPCError, onError, type Router } from '@orpc/server';
 import { ResponseHeadersPlugin } from '@orpc/server/plugins';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -31,7 +31,7 @@ import { bookmarkedRouter, bookmarksRouter } from './bookmarks.js';
 import { booksRouter } from './books.js';
 import { changesRouter } from './changes.js';
 import { commentsRouter } from './comments.js';
-import { API_PREFIX, type AppDeps, os } from './context.js';
+import { API_PREFIX, type AppDeps, os, type RequestContext } from './context.js';
 import { createDownloadUrlRouter, downloadsRoute } from './downloads.js';
 import { draftsRouter, openTasksRouter, ownNotesRouter } from './drafts.js';
 import { DOWNLOAD_URL_PREFIX, shareFairly, UPLOAD_PATH, UPLOAD_URL_PREFIX } from './fair-queue.js';
@@ -46,6 +46,7 @@ import { notesRouter, previewRouter } from './notes.js';
 import { notesZipRoute } from './notes-zip.js';
 import { notificationsRouter } from './notifications.js';
 import { generateOpenApi } from './openapi.js';
+import { operationRequestsRouter } from './operation-requests.js';
 import { PROBLEM_CONTENT_TYPE, problemResponse, toProblem } from './problem.js';
 import { type RequestLogEnv, requestLog } from './request-log.js';
 import { revisionsRouter } from './revisions.js';
@@ -67,7 +68,7 @@ import { pickNotesRouter, usersRouter } from './users.js';
 
 /**
  * API サーバー。画面とは独立して動き、REST（/api/v1）・添付ファイルの本体（/files）・MCP（/mcp）を提供する。
- * 業務ロジックは @knowledge/core に置き、手続きは機能ごとのファイル（notes.ts、drafts.ts、revisions.ts、attachments.ts、comments.ts、books.ts、manual.ts、site-guide.ts、tags.ts、authors.ts、search.ts、feed.ts、notifications.ts、follows.ts、auth.ts、tokens.ts、insights.ts、admin.ts、usage.ts）に置く。
+ * 業務ロジックは @knowledge/core に置き、手続きは機能ごとのファイル（notes.ts、drafts.ts、revisions.ts、attachments.ts、comments.ts、books.ts、manual.ts、site-guide.ts、tags.ts、authors.ts、search.ts、feed.ts、notifications.ts、operation-requests.ts、follows.ts、auth.ts、tokens.ts、insights.ts、admin.ts、usage.ts）に置く。
  * ここでは手続きを束ね、HTTP の共通の処理（ヘッダー・本文の上限・CSRF・エラーの形）をつなぐ。
  */
 
@@ -128,7 +129,7 @@ const noStoreByDefault: MiddlewareHandler = async (c, next) => {
 };
 
 function createRouter(deps: AppDeps) {
-  return os.router({
+  const router: Router<typeof contract, RequestContext> = os.router({
     health: os.health.handler(() => ({ status: 'ok' as const })),
     readiness: os.readiness.handler(async ({ errors }) => {
       const unready = await checkReadiness(deps);
@@ -145,6 +146,8 @@ function createRouter(deps: AppDeps) {
     siteGuide: siteGuideRouter(deps),
     tags: { ...tagsRouter(deps), ...tagFollowRouter(deps) },
     createDownloadUrl: createDownloadUrlRouter(deps),
+    // 依頼された操作は、画面から呼ばれたときと同じ手続きで実行する
+    operationRequests: operationRequestsRouter(deps, () => router),
     preview: previewRouter(deps),
     search: searchRouter(deps),
     changes: changesRouter(deps),
@@ -172,6 +175,7 @@ function createRouter(deps: AppDeps) {
       tokens: tokensRouter(deps),
     },
   });
+  return router;
 }
 
 export function createApp(deps: AppDeps) {

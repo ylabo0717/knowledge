@@ -47,7 +47,7 @@ for (const kind of ['アップロード', 'ダウンロード'] as const) {
 oracleProperty({
   id: 'temporary-url',
   owns: [
-    'src/usecases/tokens.ts#temporaryUrlExpiry',
+    'src/usecases/tokens.ts#usableUntil',
     'src/usecases/tokens.ts#temporaryUrlViewer',
     'src/usecases/tokens.ts#issueUploadSecret',
     'src/usecases/tokens.ts#issueDownloadSecret',

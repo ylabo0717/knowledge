@@ -191,6 +191,37 @@ export const uploadSecrets = pgTable('upload_secrets', {
   downloadPath: text('download_path'),
 });
 
+/**
+ * トークンからの依頼。本人が画面で確かめて実行し、結果をトークンの側が受け取る。
+ * 結果には本人か管理者しか読めない内容が入るので、短い時間で消す（OPERATION_REQUEST_KEPT_MS）
+ */
+export const operationRequests = pgTable(
+  'operation_requests',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    tokenId: uuid('token_id')
+      .notNull()
+      .references(() => apiTokens.id),
+    /** 操作の名前（契約の道を . でつないだもの） */
+    operation: text('operation').notNull(),
+    input: jsonb('input').notNull(),
+    state: text('state', { enum: ['pending', 'running', 'succeeded', 'failed', 'cancelled'] })
+      .notNull()
+      .default('pending'),
+    /** 実行した結果（succeeded なら result、failed なら error） */
+    outcome: jsonb('outcome'),
+    createdAt: createdAt(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    index('operation_requests_token_id_idx').on(t.tokenId),
+    index('operation_requests_created_at_idx').on(t.createdAt),
+  ],
+);
+
 /** 画面のログインのセッション。秘密の値は Cookie にだけ置き、ここにはその SHA-256 を保存する */
 export const sessions = pgTable('sessions', {
   id: id(),

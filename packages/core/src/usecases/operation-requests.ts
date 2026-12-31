@@ -1,0 +1,91 @@
+import type { SessionViewer, TokenViewer, Viewer } from '../domain/note.js';
+import {
+  OPERATION_REQUEST_TTL_MS,
+  type OperationOutcome,
+  type OperationRequest,
+  type OperationRequestState,
+  operationRequestState,
+} from '../domain/operation-request.js';
+import type { ApiTokenRepository, Clock, OperationRequestRepository } from '../ports/index.js';
+import { usableUntil } from './tokens.js';
+
+interface Deps {
+  operationRequests: OperationRequestRepository;
+  clock: Clock;
+}
+
+/** いまの状態を付けた依頼 */
+export interface CurrentOperationRequest {
+  request: OperationRequest;
+  state: OperationRequestState;
+}
+
+/** 依頼を預かる。同じトークンの同じ依頼がまだ待っていれば、それを返す（送り直しで、本人に 2 回確かめさせない） */
+export async function createOperationRequest(
+  deps: Deps & { tokens: Pick<ApiTokenRepository, 'listActive'> },
+  viewer: TokenViewer,
+  { operation, input }: Pick<OperationRequest, 'operation' | 'input'>,
+): Promise<CurrentOperationRequest> {
+  const request = await deps.operationRequests.create({
+    userId: viewer.userId,
+    tokenId: viewer.tokenId,
+    operation,
+    input,
+    createdAt: deps.clock.now(),
+    expiresAt: await usableUntil(deps, viewer, OPERATION_REQUEST_TTL_MS),
+  });
+  return { request, state: operationRequestState(request, deps.clock.now()) };
+}
+
+/** viewer が見てよい依頼を探す。ないか、ほかの人のものなら null */
+export async function findOperationRequest(
+  deps: Deps,
+  viewer: Viewer,
+  id: string,
+): Promise<CurrentOperationRequest | null> {
+  const request = await deps.operationRequests.find(viewer.userId, id);
+  return request && { request, state: operationRequestState(request, deps.clock.now()) };
+}
+
+/**
+ * まだ実行していない依頼を取り消し、いまの状態を返す。もう実行したものは変えない。
+ * トークンが取り消せるのは、自分が出した依頼だけ。ほかは null
+ */
+export async function cancelOperationRequest(
+  deps: Deps,
+  viewer: Viewer,
+  id: string,
+): Promise<CurrentOperationRequest | null> {
+  const found = await findOperationRequest(deps, viewer, id);
+  if (found === null) return null;
+  if (viewer.kind === 'token' && viewer.tokenId !== found.request.token.id) return null;
+  if (found.state !== 'pending') return found;
+  await deps.operationRequests.cancel(id);
+  return findOperationRequest(deps, viewer, id);
+}
+
+/**
+ * 本人が確かめた依頼を 1 回だけ実行し、実行したあとの依頼を返す。もう終わっているか、期限が切れていれば、実行せずにいまの状態を返す。
+ * 対象のいまの中身が、本人が見たもの（seen）と違えば、実行せずに changed を返す（依頼は待っているまま）。
+ * 権限と競合は、実行する操作そのものが、画面から行ったときと同じに確かめる
+ */
+export async function approveOperationRequest(
+  deps: Deps,
+  viewer: SessionViewer,
+  id: string,
+  seen: string,
+  operation: {
+    /** 対象のいまの中身を表す印 */
+    current: (request: OperationRequest) => Promise<string>;
+    run: (request: OperationRequest) => Promise<OperationOutcome>;
+  },
+): Promise<CurrentOperationRequest | 'changed' | null> {
+  const found = await findOperationRequest(deps, viewer, id);
+  if (found === null || found.state !== 'pending') return found;
+  if ((await operation.current(found.request)) !== seen) return 'changed';
+  // 二重に押しても、ほかのタブで取り消しても、始められるのは 1 回だけ
+  if (await deps.operationRequests.start(id, deps.clock.now())) {
+    await deps.operationRequests.finish(id, await operation.run(found.request));
+  }
+  return findOperationRequest(deps, viewer, id);
+}

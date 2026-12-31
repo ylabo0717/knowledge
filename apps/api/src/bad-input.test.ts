@@ -20,6 +20,7 @@ import {
   PostgresNoteRepository,
   PostgresNoteViewRepository,
   PostgresNotificationRepository,
+  PostgresOperationRequestRepository,
   PostgresSearchIndex,
   PostgresSemanticIndex,
   PostgresSessionRepository,
@@ -102,6 +103,7 @@ const compose = (db: Db) => ({
   usage: new ObservedUsageEvents(db),
   usageStats: new PostgresUsageStatsRepository(db),
   tokens: new PostgresApiTokenRepository(db),
+  operationRequests: new PostgresOperationRequestRepository(db),
   users: new PostgresUserRepository(db),
   auditLogs: new PostgresAuditLogRepository(db),
   webhooks: new PostgresWebhookRepository(db, memorySsoServer().cipher),
@@ -636,6 +638,13 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     path: `/api/v1/notes/${mine.id}.md`,
   });
 
+  const request = { operation: 'me.tokens.list', input: {} };
+  const asked = await call<{ id: string }>(token, 'POST /operation-requests', request);
+  const reviewed = await call<{ seen: string }>(
+    alice.headers,
+    `GET /operation-requests/${asked.id}/review`,
+  );
+
   await deliverEvents({ ...deps, semantic: deps.semanticIndex, clock, ids: uuidV7Ids });
   await embedPendingNotes({ ...deps, semantic: deps.semanticIndex, embedder });
   const [event] = await sql`select id from outbox_events limit 1`;
@@ -705,6 +714,11 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
       baseDisplayName: alice.displayName,
       baseIntroduction: { affiliation: '', bio: '', interests: [] },
     },
+    'POST /operation-requests': request,
+    'GET /operation-requests/{id}': { id: asked.id },
+    'POST /operation-requests/{id}/cancel': { id: asked.id },
+    'GET /operation-requests/{id}/review': { id: asked.id },
+    'POST /operation-requests/{id}/approve': { id: asked.id, seen: reviewed.seen },
     'PATCH /admin/settings/login': {
       emailDomains: ['example.com'],
       requireApproval: true,

@@ -295,6 +295,14 @@ describe('API', () => {
       findByDownloadSecret: untouched,
       deleteExpiredUrlSecrets: untouched,
     },
+    operationRequests: {
+      create: untouched,
+      find: untouched,
+      cancel: untouched,
+      start: untouched,
+      finish: untouched,
+      deleteCreatedBefore: untouched,
+    },
     users: {
       signIn: untouched,
       findByEmail: untouched,
@@ -512,12 +520,14 @@ describe('API', () => {
         'GET /announcement',
         'GET /me/tokens',
         'GET /me/tokens/{tokenId}/writes',
+        'GET /operation-requests/{id}/review',
         'PATCH /me',
         'POST /me/notes.zip',
         'POST /me/tokens',
         'POST /me/tokens/{tokenId}/revert',
         'POST /notes/{id}/takeover',
         'POST /notes/{id}/views',
+        'POST /operation-requests/{id}/approve',
         'POST /usage-events',
         'PUT /me/avatar',
         'PUT /me/picked-notes',
@@ -534,7 +544,10 @@ describe('API', () => {
       expect(securityIs([{ bearerAuth: ['notes:draft'] }])).toEqual([
         'POST /attachments/upload-urls',
       ]);
-      expect(securityIs([{ bearerAuth: ['notes:read'] }])).toEqual(['POST /download-urls']);
+      expect(securityIs([{ bearerAuth: ['notes:read'] }])).toEqual([
+        'POST /download-urls',
+        'POST /operation-requests',
+      ]);
     });
 
     it('トークンに要るスコープを、読む操作は notes:read、下書きを書く操作は notes:draft、ほかの書く操作は notes:write と示す', async () => {

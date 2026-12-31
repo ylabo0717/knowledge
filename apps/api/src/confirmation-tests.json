@@ -174,5 +174,9 @@
     "titles": [
       "同じ時刻に二人が署名の値を交換しても移行期間を保ち、削除後の交換では送り先を復活させない"
     ]
+  },
+  "POST /operation-requests/{id}/approve": {
+    "file": "operation-requests.test.ts",
+    "titles": ["確かめたあとに対象が変わっていれば実行せず、確かめ直すと実行できる"]
   }
 }

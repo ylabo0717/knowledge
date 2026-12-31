@@ -23,6 +23,7 @@ import {
   type NoteViewRepository,
   type NotificationRepository,
   type ObjectStorage,
+  type OperationRequestRepository,
   type OutboundPolicy,
   type SearchIndex,
   type SemanticIndex,
@@ -89,6 +90,8 @@ export interface AppDeps extends NoteDeps {
   /** 利用の統計。管理者に見せる */
   usageStats: UsageStatsRepository;
   tokens: ApiTokenRepository;
+  /** トークンからの依頼。本人が画面で確かめて実行する */
+  operationRequests: OperationRequestRepository;
   users: UserRepository;
   /** 監査ログ。API は読むだけで、書くのは各接続口が自分の変更と同じトランザクションで行う */
   auditLogs: AuditLogRepository;

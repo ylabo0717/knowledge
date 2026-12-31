@@ -1,6 +1,6 @@
 # 画面の WebMCP（ブラウザーのエージェント）
 
-画面の部品を、ブラウザーに組み込まれた AI エージェントへ WebMCP のツール（`snapshot`・`act`・`query`）として出す。レイアウトの `AgentTools` が画面全体で一度だけ `registerTools` を呼び、トークンの画面（`/settings/tokens`）では登録を解く。他人に見えるものを変える操作には `data-agent-confirm` が付いていて、エージェントが押すと「AI エージェントの操作を許可しますか？」のダイアログで人に聞く。書く画面の本文（CodeMirror）は `agent-text` の部品で包み、`setValue`・`append` を出す。WebMCP のないブラウザーでは何もしない。
+画面の部品を、ブラウザーに組み込まれた AI エージェントへ WebMCP のツール（`snapshot`・`act`・`query`）として出す。レイアウトの `AgentTools` が画面全体で一度だけ `registerTools` を呼び、トークンの画面（`/settings/tokens`）と、依頼を確かめる画面（`/requests/<ID>`）では登録を解く。他人に見えるものを変える操作には `data-agent-confirm` が付いていて、エージェントが押すと「AI エージェントの操作を許可しますか？」のダイアログで人に聞く。書く画面の本文（CodeMirror）は `agent-text` の部品で包み、`setValue`・`append` を出す。WebMCP のないブラウザーでは何もしない。
 
 ## Sub-features
 
@@ -10,7 +10,7 @@
 - `web-agent-trash-refused`: `ゴミ箱に移す` の `press` でダイアログが出て、人が「許可しない」を押すと `The person said no to "このノートをゴミ箱に移し、ほかの人から見えなくする".` で、`notes.deleted_at` は空のまま。
 - `web-agent-while-asking`: ダイアログが開いている間、`snapshot` にダイアログのボタンは出ず（`data-agent-hidden`）、ページの部品は `disabled`。`許可する` を押す `act` は人が答えるまで返らない。
 - `web-agent-tokens`: 画面の中の遷移で `/settings/tokens` に入るとツールが 0 個になり、出ると 3 つに戻る。`/settings/tokens` を直に開いても 0 個。
-- `web-agent-back-to-tokens`: 確認を待つ `act`（ゴミ箱に移す、トークンの名前を入れる、発行する）の途中で、ブラウザーの「戻る」で画面の中の遷移で `/settings/tokens` に戻ると、ダイアログが閉じて `act` は「トークンの画面へ移ったため、人に聞くのをやめ、この手順を動かさなかった。」で止まり、残りの手順は動かない。結果の `appeared` にトークンの画面の部品は出ず（`data-agent-hidden`）、`api_tokens` は増えない。
+- `web-agent-back-to-tokens`: 確認を待つ `act`（ゴミ箱に移す、トークンの名前を入れる、発行する）の途中で、ブラウザーの「戻る」で画面の中の遷移で `/settings/tokens` に戻ると、ダイアログが閉じて `act` は「エージェントに出さない画面へ移ったため、人に聞くのをやめ、この手順を動かさなかった。」で止まり、残りの手順は動かない。結果の `appeared` にトークンの画面の部品は出ず（`data-agent-hidden`）、`api_tokens` は増えない。
 - `web-agent-held-tool`: 登録を解く前に手にした `act` で、トークンの画面に入ってから確認の印のない手順（名前を入れる、発行する）を送ると、`"名前" isn't available to agents here.` で断られ（`data-agent-hidden`）、名前の欄は空のまま。その奥の守り（`registerTools` の `allow` が手順ごとにパスを見る）は、トークンの画面の `main` から `data-agent-hidden` を一時的に外して同じ台本を動かすと `The app refused setValue on …` で断ることで確かめる（2026-11-29 に確かめた。外したまま commit しない）。
 
 ## How to get to it (user POV)

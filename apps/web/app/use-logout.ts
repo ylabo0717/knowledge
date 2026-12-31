@@ -10,9 +10,23 @@ import { forgetReading } from '../lib/reading-marks';
 import { leaveUnasked } from '../lib/unsaved-mark';
 
 /**
- * ログアウト。書く画面の保存が済むのを待ってから、セッションを消してログインのページへ移る。
+ * セッションが消えたあとの片付け。共有の端末で、次の人に前の人の読んだものと検索語を残さないよう、
  * この端末に残した読み位置・フィードの確認位置・保存した検索（lib/reading-marks.ts の forgetReading）も消す。
  * 前の人の画面が残らないよう、ページごと読み込み直し、履歴も置き換える
+ */
+export function leaveAfterLogout() {
+  try {
+    forgetReading(window.localStorage);
+  } catch {
+    // localStorage を使えなければ、もともと残っていない
+  }
+  forgetClosedAnnouncement();
+  leaveUnasked();
+  window.location.replace('/login');
+}
+
+/**
+ * ログアウト。書く画面の保存が済むのを待ってから、セッションを消してログインのページへ移る
  */
 export function useLogout() {
   const t = useTranslations('AccountMenu');
@@ -30,15 +44,7 @@ export function useLogout() {
     // ログインしていなくても 204 が返るので、失敗は届かなかったときだけ
     const result = await safe(browserApi.auth.logout());
     if (result.error === null) {
-      // この端末に残した読み位置・保存した検索も消す（共有の端末で、次の人に前の人の読んだものと検索語を残さない）
-      try {
-        forgetReading(window.localStorage);
-      } catch {
-        // localStorage を使えなければ、もともと残っていない
-      }
-      forgetClosedAnnouncement();
-      leaveUnasked();
-      window.location.replace('/login');
+      leaveAfterLogout();
       return;
     }
     setPending(false);

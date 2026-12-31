@@ -6,11 +6,12 @@ import { withLf } from '@knowledge/contract';
  */
 
 /**
- * この画面をエージェントに出すか。トークンの画面は出さない。
- * 秘密の値を受け取ったエージェントは、画面を閉じたあとも、その人の権限で API を使い続けられるため
+ * この画面をエージェントに出すか。トークンの画面と、依頼を確かめる画面は出さない。
+ * 秘密の値を受け取ったエージェントは、画面を閉じたあとも、その人の権限で API を使い続けられるため。
+ * 依頼は、出したエージェントが自分で実行できると、本人が確かめたことにならないため
  */
 export function exposesToAgents(pathname: string): boolean {
-  return !/^\/settings\/tokens(\/|$)/.test(pathname);
+  return !/^\/(settings\/tokens|requests)(\/|$)/.test(pathname);
 }
 
 /**
@@ -26,11 +27,13 @@ export function allowStep(
 
 /**
  * 確認のダイアログが閉じたときの returnValue（「許可する」なら 'allow'、「許可しない」や Esc ならない）を、人の答えにする。
- * 答えずに閉じたのがトークンの画面へ移ったせいなら、閉じたのは人ではなく画面なので、「人が断った」と届かないよう誤りを投げる
+ * 答えずに閉じたのがエージェントに出さない画面へ移ったせいなら、閉じたのは人ではなく画面なので、「人が断った」と届かないよう誤りを投げる
  */
 export function answerOf(returnValue: string | undefined, pathname: string): boolean {
   if (returnValue === undefined && !exposesToAgents(pathname)) {
-    throw new Error('トークンの画面へ移ったため、人に聞くのをやめ、この手順を動かさなかった。');
+    throw new Error(
+      'エージェントに出さない画面へ移ったため、人に聞くのをやめ、この手順を動かさなかった。',
+    );
   }
   return returnValue === 'allow';
 }

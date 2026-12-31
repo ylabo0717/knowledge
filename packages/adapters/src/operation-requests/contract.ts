@@ -1,0 +1,119 @@
+import type { OperationRequestRepository } from '@knowledge/core';
+import { describe, expect, it } from 'vitest';
+
+/** 共通テストに渡すもの */
+export interface OperationRequestRepositoryFixture {
+  repository: OperationRequestRepository;
+  /** 名前が CI のトークンと、その持ち主を書く */
+  insertToken(): Promise<{ userId: string; tokenId: string }>;
+  /** トークンを失効させる */
+  revoke(token: { userId: string; tokenId: string }): Promise<void>;
+}
+
+const createdAt = new Date('2026-12-31T10:00:00.123+09:00');
+const expiresAt = new Date('2026-12-31T10:30:00.123+09:00');
+const soon = new Date('2026-12-31T10:01:00+09:00');
+const input = { params: { id: 'n-1' }, body: { b: 1, a: ['x', null] } };
+
+/** トークンからの依頼の保存の接続口に共通のテスト。create はテストごとに呼ぶ */
+export function describeOperationRequestRepository(
+  name: string,
+  create: () => Promise<OperationRequestRepositoryFixture>,
+) {
+  describe(`OperationRequestRepository: ${name}`, () => {
+    const setup = async () => {
+      const fixture = await create();
+      const token = await fixture.insertToken();
+      const asked = { ...token, operation: 'notes.purge', input, createdAt, expiresAt };
+      return { ...fixture, token, asked, request: await fixture.repository.create(asked) };
+    };
+
+    it('作った依頼を、依頼したトークンの名前と一緒に、本人だけに返す', async () => {
+      const { repository, token, request, insertToken } = await setup();
+      expect(request).toEqual({
+        id: expect.any(String),
+        userId: token.userId,
+        token: { id: token.tokenId, name: 'CI', revokedAt: null },
+        operation: 'notes.purge',
+        input,
+        createdAt,
+        expiresAt,
+        saved: { state: 'pending' },
+      });
+      expect(await repository.find(token.userId, request.id)).toEqual(request);
+      expect(await repository.find((await insertToken()).userId, request.id)).toBeNull();
+      expect(await repository.find(token.userId, 'x')).toBeNull();
+    });
+
+    it('同じ依頼を同時に送り直しても 1 つで、違う依頼・違うトークン・終わったあとは別にする', async () => {
+      const { repository, asked, request, insertToken } = await setup();
+      // キーの順が違っても同じ入力
+      const again = { ...asked, input: { body: { a: ['x', null], b: 1 }, params: { id: 'n-1' } } };
+      const same = await Promise.all([repository.create(again), repository.create(again)]);
+      expect(same.map(({ id }) => id)).toEqual([request.id, request.id]);
+      const fresh = [
+        { ...asked, operation: 'notes.takeOver' },
+        { ...asked, input: { params: { id: 'n-2' } } },
+        { ...asked, ...(await insertToken()) },
+        { ...asked, createdAt: expiresAt, expiresAt: new Date('2026-12-31T11:00:00+09:00') },
+      ];
+      for (const other of fresh) {
+        expect((await repository.create(other)).id).not.toBe(request.id);
+      }
+      await repository.cancel(request.id);
+      expect((await repository.create(asked)).id).not.toBe(request.id);
+    });
+
+    it('同時に始めても 1 回だけで、結果を書ける。終わったものは取り消せない', async () => {
+      const { repository, token, request } = await setup();
+      const started = await Promise.all([1, 2, 3].map(() => repository.start(request.id, soon)));
+      expect(started.toSorted()).toEqual([false, false, true]);
+      expect((await repository.find(token.userId, request.id))?.saved).toEqual({
+        state: 'running',
+      });
+      await repository.cancel(request.id);
+      await repository.finish(request.id, { state: 'succeeded', result: undefined });
+      const saved = { state: 'succeeded', result: null };
+      expect((await repository.find(token.userId, request.id))?.saved).toEqual(saved);
+      await repository.finish(request.id, { state: 'failed', error: { code: 'X', message: '' } });
+      expect((await repository.find(token.userId, request.id))?.saved).toEqual(saved);
+      expect(await repository.start(request.id, soon)).toBe(false);
+    });
+
+    it('できなかった理由を残す', async () => {
+      const { repository, token, request } = await setup();
+      const outcome = {
+        state: 'failed' as const,
+        error: { code: 'CONFLICT', message: '変わった', data: { current: { version: 2 } } },
+      };
+      await repository.finish(request.id, outcome);
+      expect((await repository.find(token.userId, request.id))?.saved).toEqual({
+        state: 'pending',
+      });
+      await repository.start(request.id, soon);
+      await repository.finish(request.id, outcome);
+      expect((await repository.find(token.userId, request.id))?.saved).toEqual(outcome);
+    });
+
+    it('取り消したもの、期限ちょうどのもの、トークンが失効したものは始められない', async () => {
+      const cancelled = await setup();
+      await cancelled.repository.cancel(cancelled.request.id);
+      expect(await cancelled.repository.start(cancelled.request.id, soon)).toBe(false);
+      const expired = await setup();
+      expect(await expired.repository.start(expired.request.id, expiresAt)).toBe(false);
+      const revoked = await setup();
+      await revoked.revoke(revoked.token);
+      expect(await revoked.repository.start(revoked.request.id, soon)).toBe(false);
+      const found = await revoked.repository.find(revoked.token.userId, revoked.request.id);
+      expect(found?.token.revokedAt).toEqual(expect.any(Date));
+    });
+
+    it('古い依頼だけを消す', async () => {
+      const { repository, asked, token, request } = await setup();
+      const later = await repository.create({ ...asked, operation: 'x', createdAt: soon });
+      expect(await repository.deleteCreatedBefore(createdAt)).toBeGreaterThanOrEqual(1);
+      expect(await repository.find(token.userId, request.id)).toBeNull();
+      expect(await repository.find(token.userId, later.id)).toEqual(later);
+    });
+  });
+}

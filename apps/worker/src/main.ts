@@ -20,6 +20,7 @@ import {
   PostgresNoteRepository,
   PostgresNoteViewRepository,
   PostgresNotificationRepository,
+  PostgresOperationRequestRepository,
   PostgresSearchIndex,
   PostgresSemanticIndex,
   PostgresSessionRepository,
@@ -53,6 +54,7 @@ import {
   embedPendingAttachments,
   embedPendingNotes,
   eventTarget,
+  OPERATION_REQUEST_KEPT_MS,
   purgeDeliveredEvents,
   purgePublishedNotifications,
   purgeTrash,
@@ -130,6 +132,7 @@ async function main() {
   const loginAttempts = new PostgresLoginAttemptRepository(db);
   const loginCodes = new PostgresLoginCodeRepository(db);
   const tokens = new PostgresApiTokenRepository(db);
+  const operationRequests = new PostgresOperationRequestRepository(db);
   const users = new PostgresUserRepository(db);
   const notifications = new PostgresNotificationRepository(db);
   const weeklyMails = new PostgresWeeklyMailRepository(db);
@@ -286,9 +289,12 @@ async function main() {
       const codeCount = await loginCodes.deleteExpired(now);
       const attemptCount = await loginAttempts.deleteExpired(now);
       const urlCount = await tokens.deleteExpiredUrlSecrets(now);
+      const requestCount = await operationRequests.deleteCreatedBefore(
+        new Date(now.getTime() - OPERATION_REQUEST_KEPT_MS),
+      );
       logger.info(
-        '期限切れのログインのセッションを {sessionCount} 件、コードを {codeCount} 件、終わった試行の回数を {attemptCount} 件、一時 URL を {urlCount} 件消した',
-        { sessionCount, codeCount, attemptCount, urlCount },
+        '期限切れのログインのセッションを {sessionCount} 件、コードを {codeCount} 件、終わった試行の回数を {attemptCount} 件、一時 URL を {urlCount} 件、トークンからの依頼を {requestCount} 件消した',
+        { sessionCount, codeCount, attemptCount, urlCount, requestCount },
       );
     },
     [QUEUES.readContents]: async () => {

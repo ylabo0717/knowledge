@@ -50,6 +50,7 @@ H1 の題と、利用者から見た振る舞いを 1 段落。続けて次の 4
 - [版の履歴と復元](./revisions.md): `GET /notes/{id}/revisions` の一覧（持ち主にはすべて、ほかの人には公開ノートで公開した版だけ、管理者も同じ）、`GET /notes/{id}/revisions/{number}` の全文と `?diff=` の行ごとの差分、`POST /notes/{id}/revisions/{number}/restore` の復元（編集中なら割り込みの版、バージョン番号を上げる、同じ中身なら何も書かない、トークンなら AI の版）、閲覧に数えないこと、画面の版の一覧・差分と全文・「このバージョンに戻す」。
 - [公開範囲の変更とゴミ箱](./visibility-trash.md): `PUT /notes/{id}/visibility`、`DELETE /notes/{id}`、`POST /notes/{id}/restore`、`GET /trash`、`DELETE /trash/{id}`、30 日後に完全に消すジョブ、編集画面の公開範囲の切り替えと「ゴミ箱に移す」、画面の `/trash`。
 - [MCP](./mcp.md): Bearer トークンで `/mcp` につなぎ、ツールでノートを探し・読み・書き・公開する。
+- [本人への依頼](./requests.md): トークンではできない操作を `POST /operation-requests`（MCP の `request_operation`）で依頼し、本人が `/requests/<ID>` で確かめて実行する。
 - [タグ](./tags.md): ノートの項目 `tags` で付けるタグ（本文の `#` はタグにしない）、`GET /tags` の件数・並び・公開範囲、タグの表記と同じタグの見分け方、書く画面のタグの欄、画面の `/tags` と `/tags/<タグ>`。
 - [リンクとバックリンク](./links.md): 公開するときの `[[題]]` の解決（ID で書き込み、改題しても切れない）、`@ユーザー名` の解決と補完、`GET /notes/{id}/backlinks` と MCP の `get_backlinks`（参照元の節と文）、読む画面の「このノートへのリンク」、本文の内部リンクの「概要」（`GET /notes/link-previews`）、見つからなかったリンクから書く画面へ。
 - [フィード](./feed.md): 公開のときの新規・更新の判定と 24 時間の間隔、イベントから作る `feed_items`、`GET /feed` の形・届いた順の並び（`seq`）・公開範囲・ページ送り、AI の版の印、トップの「フィード」と前回の確認位置の線・「ここまで確認」、同じノートの掲載のまとめと時系列への切り替え。
