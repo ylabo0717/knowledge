@@ -102,7 +102,7 @@ const withIfMatch = <T extends { id: string; version: number }>({ id, version, .
   body,
 });
 
-/** 下書きと公開中の版の両方を照合するツールが受け取る値。trash_note はこれだけで、REST では If-Match に "3:2" の形でまとめて送る */
+/** 下書きと公開中の版の両方を照合するツールが受け取る値 */
 const versionedBoth = versioned.extend({
   publishedRevision: noteDraft.shape.publishedRevision.describe(
     'version と同じ下書きで受け取った publishedRevision（まだ公開していなければ null）',
@@ -755,14 +755,18 @@ function createServer(
     'trash_note',
     {
       suffix:
-        '。MCP では If-Match の 2 つの値を version と publishedRevision に分けて送る。戻すには restore_note を使う',
-      inputSchema: versionedBoth,
+        '。MCP では同じ下書きで確認した version、publishedRevision、trashScope を送る。戻すには restore_note を使う',
+      inputSchema: versionedBoth.extend({
+        trashScope: noteDraft.shape.trashScope.describe(
+          'version と同じ下書きで受け取った、ゴミ箱の世代と公開先の確認値',
+        ),
+      }),
       annotations: { destructiveHint: true, openWorldHint: true },
     },
-    ({ id, version, publishedRevision }) =>
+    ({ id, version, publishedRevision, trashScope }) =>
       api.notes.trash({
         params: { id },
-        headers: { 'if-match': `"${version}:${publishedRevision ?? 0}"` },
+        headers: { 'if-match': `"${version}:${publishedRevision ?? 0}:${trashScope}"` },
       }),
   );
   tool(
