@@ -20,6 +20,7 @@ import {
   type SsoIdentity,
   SsoLinkUnconfirmedError,
   type StoredComment,
+  type Suggestion,
   type User,
   type UserProfileChanges,
   type UserRepository,
@@ -58,6 +59,9 @@ export type CommentRow = Omit<StoredComment, 'author'> & {
   idempotency: IdempotencyKey | null;
 };
 
+/** メモリーに持つ修正案の行。出したトークンは ID だけを持ち、読むときに tokens から引く */
+export type SuggestionRow = Omit<Suggestion, 'origin'> & { tokenId: string };
+
 /** メモリーに持つ API トークンの行 */
 export interface TokenRow {
   id: string;
@@ -80,6 +84,8 @@ export class MemoryUserRepository implements UserRepository {
   /** 公開先を変えるときに MemoryNoteRepository が照合するので、同じ利用者の集合でコメントといいねを共有する */
   readonly comments: CommentRow[] = [];
   readonly commentLikes = new Map<string, Set<string>>();
+  /** 下書きと一緒に MemoryNoteRepository が閉じるので、comments と同じくここに持つ */
+  readonly suggestions: SuggestionRow[] = [];
   /** 監査ログ。MemoryAuditLogRepository が読む */
   readonly bookRows = new Map<string, MemoryBookRow>();
   readonly audits: (AuditEntry & { id: string })[] = [];

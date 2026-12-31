@@ -107,7 +107,7 @@ export interface NoteDeps {
   notes: NoteRepository;
   ids: IdGenerator;
   clock: Clock;
-  markdown: MarkdownRenderer;
+  markdown: Pick<MarkdownRenderer, 'render'>;
   secrets: SecretScanner;
   users: Pick<UserRepository, 'findActiveByHandles'>;
   attachments: Pick<AttachmentRepository, 'findUploaded'>;
@@ -452,6 +452,8 @@ export interface NoteChanges {
   body?: string;
   /** 下書きの関係をこれに置き換える。確かめたものだけを渡す（changeRelations） */
   relations?: NoteRelation[];
+  /** この書き込みで下書きに入れる修正案の ID（applySuggestion）。もう開いていなければ、何も書かずに conflict になる */
+  applies?: string;
 }
 
 export type UpdateNoteResult =
@@ -532,7 +534,7 @@ export async function updateNote(
   viewer: Viewer,
   id: string,
   expectedVersion: number,
-  changes: Omit<NoteChanges, 'relations'>,
+  changes: Omit<NoteChanges, 'relations' | 'applies'>,
 ): Promise<UpdateNoteResult> {
   return writeDraft<never>(deps, viewer, id, expectedVersion, () => changes);
 }
@@ -576,6 +578,9 @@ export async function writeDraft<R extends string | { kind: string }>(
       relations: changes.relations ?? current.relations,
       filesWrittenBy: viewer.userId,
       at,
+      ...(changes.applies !== undefined && {
+        applies: { suggestionId: changes.applies, by: viewer.userId },
+      }),
     };
     if (viewer.kind === 'session') {
       return {

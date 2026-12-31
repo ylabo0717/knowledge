@@ -26,6 +26,7 @@ import {
   PostgresSessionRepository,
   PostgresSettingGroupRepository,
   PostgresStorageCleanupRepository,
+  PostgresSuggestionRepository,
   PostgresUsageEventRepository,
   PostgresUsageStatsRepository,
   PostgresUserRepository,
@@ -125,6 +126,7 @@ async function main() {
   const bookmarks = new PostgresBookmarkRepository(db);
   const follows = new PostgresFollowRepository(db);
   const comments = new PostgresCommentRepository(db);
+  const suggestions = new PostgresSuggestionRepository(db);
   const views = new PostgresNoteViewRepository(db);
   const usage = new PostgresUsageEventRepository(db);
   const usageStats = new PostgresUsageStatsRepository(db);
@@ -183,6 +185,7 @@ async function main() {
       bookmarks,
       follows,
       comments,
+      suggestions,
       views,
       notifications,
       users,

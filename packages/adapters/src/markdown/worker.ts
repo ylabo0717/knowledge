@@ -7,6 +7,7 @@ import {
   type RenderedMarkdown,
   type RenderOptions,
   type RenderResolvers,
+  type TextBlock,
 } from '@knowledge/core';
 import { type AttachmentLink, linkRefsIn, mentionHandlesIn } from '@knowledge/markdown';
 import { discardWorker } from '../discard-worker.js';
@@ -112,6 +113,10 @@ export class WorkerMarkdownRenderer implements MarkdownRenderer {
 
   attachmentLinks(markdown: string, origin: string, requestedBy: string) {
     return this.run<AttachmentLink[]>(requestedBy, { markdown, origin });
+  }
+
+  textBlocks(markdown: string, requestedBy: string): Promise<TextBlock[] | null> {
+    return this.run<TextBlock[]>(requestedBy, { blocksOf: markdown });
   }
 
   private run<T>(requestedBy: string | null, request: object): Promise<T | null> {

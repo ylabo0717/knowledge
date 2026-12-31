@@ -97,6 +97,7 @@ import { lockCommentVersion } from '../comments/postgres.js';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
 import { outboxRow } from '../outbox/postgres.js';
 import { containsTerm } from '../search/contains-term.js';
+import { closeApplied } from '../suggestions/apply.js';
 import { auditRow } from '../users/audit-row.js';
 import { type OwnerRow, ownerColumns, toOwner } from '../users/owner.js';
 import { authorNameMatches, isActiveAdmin } from '../users/postgres.js';
@@ -260,7 +261,7 @@ async function visibleSuccessor(tx: Tx, id: string, ownerId: string) {
  * FOR UPDATE にすると、互いにリンクしたノートの公開が待ち合う。
  * 版を写すための下書きの内容と、公開中の版の ID（まだ公開していなければ null）も返す
  */
-async function lockNote(
+export async function lockNote(
   tx: Tx,
   id: string,
 ): Promise<{
@@ -548,6 +549,8 @@ export class PostgresNoteRepository implements NoteRepository {
         return { decision, draft: await readDraft(tx, id) };
 
       const u = decision.update;
+      if (!(await closeApplied(tx, id, u)))
+        return { decision: { kind: 'conflict' }, draft: await readDraft(tx, id) };
       const { history } = u;
       const written: DraftContent = {
         title: u.title,

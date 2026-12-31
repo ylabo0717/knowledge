@@ -20,7 +20,7 @@ function setup() {
   const broken = new Set<string>();
   const askedFiles: unknown[] = [];
   const linksReadableBy: unknown[] = [];
-  const markdown: MarkdownRenderer = {
+  const markdown: Pick<MarkdownRenderer, 'render'> = {
     render: async (body, resolvers) => {
       rendered.push(body);
       if (body.includes(FILE)) await resolvers.files([FILE]);

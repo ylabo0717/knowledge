@@ -32,7 +32,7 @@ const readableText = (html: string): string =>
     .trim();
 
 async function toPage(
-  markdown: MarkdownRenderer,
+  markdown: Pick<MarkdownRenderer, 'render'>,
   { markdown: source, imageSizes, ...entry }: ManualSource,
 ): Promise<SearchableManualPage> {
   const [, title, body] = /^# ([^\n]+)\n+(.*)$/s.exec(source) ?? [];
@@ -57,7 +57,7 @@ async function toPage(
 
 /** 「使い方」のすべてのページを sources に入れ替える。1 ページでも変換できなければ、何も変えずに投げる */
 export async function replaceManual(
-  deps: { manual: ManualRepository; markdown: MarkdownRenderer },
+  deps: { manual: ManualRepository; markdown: Pick<MarkdownRenderer, 'render'> },
   sources: ManualSource[],
 ): Promise<void> {
   await deps.manual.replaceAll(

@@ -1,0 +1,134 @@
+import type {
+  NewSuggestion,
+  NoteForSuggestion,
+  Suggestion,
+  SuggestionClosing,
+  SuggestionContent,
+  SuggestionRepository,
+} from '@knowledge/core';
+import { type Db, schema } from '@knowledge/db';
+import { and, asc, desc, eq, ne, or, type SQL, sql } from 'drizzle-orm';
+import { isUuid } from '../ids/uuidv7.js';
+import { lockNote } from '../notes/postgres.js';
+
+const { apiTokens, noteSuggestions } = schema;
+
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+
+/** 出した側の列。名前と持ち主は、認証のモジュールのトークンから引く */
+const TOKEN = { userId: apiTokens.userId, tokenId: apiTokens.id, tokenName: apiTokens.name };
+
+const select = (db: Db | Tx, where: SQL | undefined) =>
+  db
+    .select({ suggestion: noteSuggestions, token: TOKEN })
+    .from(noteSuggestions)
+    .innerJoin(apiTokens, eq(apiTokens.id, noteSuggestions.tokenId))
+    .where(where);
+
+const toSuggestion = ({
+  suggestion: { tokenId: _, ...suggestion },
+  token,
+}: Awaited<ReturnType<typeof select>>[number]): Suggestion => ({
+  ...suggestion,
+  origin: { kind: 'token', ...token },
+});
+
+/** 下書きへの修正案の保存。修正案のモジュールが持つテーブル（note_suggestions）を読み書きし、ノートをロックして、出したトークンを読む */
+export class PostgresSuggestionRepository implements SuggestionRepository {
+  constructor(private readonly db: Db) {}
+
+  async create<R extends { kind: string }>(
+    noteId: string,
+    content: SuggestionContent,
+    decide: (note: NoteForSuggestion | null, others: Suggestion[]) => NewSuggestion | R,
+  ): Promise<Suggestion | R> {
+    return this.db.transaction(async (tx) => {
+      const note = isUuid(noteId) ? await lockNote(tx, noteId) : null;
+      const others =
+        note &&
+        (await select(
+          tx,
+          and(
+            eq(noteSuggestions.noteId, noteId),
+            or(
+              eq(noteSuggestions.status, 'open'),
+              sql`${noteSuggestions.content} = ${JSON.stringify(content)}::jsonb`,
+            ),
+          ),
+        ));
+      const decided = decide(note?.current ?? null, others?.map(toSuggestion) ?? []);
+      if ('kind' in decided) return decided;
+      await tx.insert(noteSuggestions).values({ ...decided, noteId, content });
+      return read(tx, noteId, decided.id);
+    });
+  }
+
+  async close<R extends { kind: string }>(
+    noteId: string,
+    id: string,
+    decide: (
+      note: NoteForSuggestion | null,
+      suggestion: Suggestion | null,
+    ) => SuggestionClosing | R,
+  ): Promise<Suggestion | R> {
+    return this.db.transaction(async (tx) => {
+      const note = isUuid(noteId) ? await lockNote(tx, noteId) : null;
+      const [found] = note && isUuid(id) ? await select(tx, inNote(noteId, id)) : [];
+      const decided = decide(note?.current ?? null, found ? toSuggestion(found) : null);
+      if ('kind' in decided) return decided;
+      const { outcome, by, at } = decided;
+      await tx
+        .update(noteSuggestions)
+        .set({ status: outcome, closedBy: by, closedAt: at })
+        .where(and(inNote(noteId, id), eq(noteSuggestions.status, 'open')));
+      return read(tx, noteId, id);
+    });
+  }
+
+  async find(noteId: string, id: string): Promise<Suggestion | null> {
+    if (!isUuid(noteId) || !isUuid(id)) return null;
+    const [found] = await select(this.db, inNote(noteId, id));
+    return found ? toSuggestion(found) : null;
+  }
+
+  async listOpen(noteId: string, tokenId: string | null): Promise<Suggestion[]> {
+    if (!isUuid(noteId)) return [];
+    const rows = await select(
+      this.db,
+      and(from(noteId, tokenId), eq(noteSuggestions.status, 'open')),
+    ).orderBy(asc(noteSuggestions.createdAt), asc(noteSuggestions.id));
+    return rows.map(toSuggestion);
+  }
+
+  async listClosed(noteId: string, tokenId: string | null, limit: number): Promise<Suggestion[]> {
+    if (!isUuid(noteId)) return [];
+    const rows = await select(
+      this.db,
+      and(from(noteId, tokenId), ne(noteSuggestions.status, 'open')),
+    )
+      .orderBy(desc(noteSuggestions.closedAt), desc(noteSuggestions.id))
+      .limit(limit);
+    return rows.map(toSuggestion);
+  }
+
+  async removeAll(noteId: string): Promise<void> {
+    if (!isUuid(noteId)) return;
+    await this.db.delete(noteSuggestions).where(eq(noteSuggestions.noteId, noteId));
+  }
+}
+
+const inNote = (noteId: string, id: string) =>
+  and(eq(noteSuggestions.id, id), eq(noteSuggestions.noteId, noteId));
+
+const from = (noteId: string, tokenId: string | null) =>
+  and(
+    eq(noteSuggestions.noteId, noteId),
+    tokenId === null ? undefined : eq(noteSuggestions.tokenId, tokenId),
+  );
+
+/** 書いた案を、同じトランザクションで読む */
+async function read(tx: Tx, noteId: string, id: string): Promise<Suggestion> {
+  const [row] = await select(tx, inNote(noteId, id));
+  if (row === undefined) throw new Error(`書いた修正案 ${id} を読めない`);
+  return toSuggestion(row);
+}

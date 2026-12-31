@@ -38,6 +38,8 @@ import { describeSettingGroupRepository } from './setting-groups/contract.js';
 import { MemorySettingGroupRepository } from './setting-groups/memory.js';
 import { describeStorageCleanupRepository } from './storage-cleanups/contract.js';
 import { MemoryStorageCleanupRepository } from './storage-cleanups/memory.js';
+import { describeSuggestionRepository } from './suggestions/contract.js';
+import { MemorySuggestionRepository } from './suggestions/memory.js';
 import { FakeEmbedder } from './testing/fake-embedder.js';
 import { describeApiTokenRepository } from './tokens/contract.js';
 import { MemoryApiTokenRepository } from './tokens/memory.js';
@@ -170,6 +172,22 @@ describeNoteRepository('memory', async () => {
         displayName,
         disabled,
       };
+    },
+  };
+});
+
+describeSuggestionRepository('memory', async () => {
+  const users = new MemoryUserRepository();
+  const tokens = new MemoryApiTokenRepository(users);
+  const notes = new MemoryNoteRepository(users);
+  return {
+    repository: new MemorySuggestionRepository(users, notes),
+    notes,
+    insertToken: async (name) => {
+      const userId = users.insert({ handle: handle() });
+      const secret = `secret-${userId}`;
+      const token = { userId, secret, scopes: [], expiresAt: null, revokedAt: null, name };
+      return { userId, tokenId: tokens.insert(token) };
     },
   };
 });
