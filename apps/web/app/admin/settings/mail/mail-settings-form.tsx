@@ -11,6 +11,7 @@ import {
   type MailSettingsInput,
   type ManagedMailSettings,
 } from '../../../../lib/api';
+import { securityLabels } from '../../../../lib/mail-security';
 import { RowItem } from '../../../settings/row-item';
 import { hint } from '../../../styles';
 import { SettingsField } from '../settings-field';
@@ -21,12 +22,6 @@ const keyOf = (settings: MailSettings) => {
   const { host, port, security, username, fromAddress, fromName } = settings;
   return JSON.stringify([host, port, security, username, fromAddress, fromName]);
 };
-
-const securityLabels = {
-  tls: 'securityTls',
-  starttls: 'securityStarttls',
-  opportunistic: 'securityOpportunistic',
-} as const satisfies Record<MailSettings['security'], string>;
 
 /** メールの設定のフォーム。環境変数で決めていれば、値とテストメールだけを出す */
 export function MailSettingsForm({ initial }: { initial: ManagedMailSettings }) {

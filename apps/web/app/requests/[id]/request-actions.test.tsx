@@ -45,7 +45,13 @@ const render = (
   act(async () =>
     root.render(
       <WithMessages>
-        <RequestActions request={request} seen={seen} problem={problem} secretInput={secretInput}>
+        <RequestActions
+          request={request}
+          seen={seen}
+          problem={problem}
+          dangerous={false}
+          secretInput={secretInput}
+        >
           <p>{target}</p>
         </RequestActions>
       </WithMessages>,

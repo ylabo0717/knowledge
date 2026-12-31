@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/button';
-import { Input } from '../../../components/ui/input';
 import {
   browserApi,
   type OperationRequest,
@@ -15,11 +14,10 @@ import {
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { rememberLocale } from '../../../lib/locale';
 import { announceMeChanged } from '../../../lib/me-changed';
-import { isDangerous } from '../../../lib/operation-request';
 import { settlePendingSaves } from '../../../lib/pending-saves';
 import { rememberLeftTrash, rememberTrashed } from '../../../lib/trashed-notes';
+import { SettingsField } from '../../admin/settings/settings-field';
 import { Failure } from '../../failure-message';
-import { RowItem } from '../../settings/row-item';
 import { CopyRow } from '../../settings/tokens/copy-button';
 import { actions, notice } from '../../styles';
 import { leaveAfterLogout } from '../../use-logout';
@@ -51,6 +49,7 @@ export function RequestActions({
   request,
   seen,
   problem,
+  dangerous,
   secretInput,
   children,
 }: {
@@ -59,6 +58,8 @@ export function RequestActions({
   seen: string | null;
   /** いま実行できない理由 */
   problem: Problem | null;
+  /** 取り消せないか、いまあるものを書き換える操作か */
+  dangerous: boolean;
   /** 依頼には入れられず、ここで入力する秘密の値。なければ null */
   secretInput: SecretInput | null;
   /** 対象と内容 */
@@ -185,19 +186,15 @@ export function RequestActions({
       {children}
       {secretInput && (
         <div className="mb-4">
-          <RowItem
+          <SettingsField
             label={t(`secretInput.${secretInput.name}`)}
             guide={!secretInput.required && t('secretInput.saved')}
-          >
-            <Input
-              type="password"
-              // 自分のアカウントのために保存したものを、ブラウザーに入れさせない
-              autoComplete="new-password"
-              maxLength={1000}
-              value={typed}
-              onChange={(event) => setTyped(event.target.value)}
-            />
-          </RowItem>
+            name={secretInput.name}
+            type="password"
+            maxLength={1000}
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+          />
         </div>
       )}
       {problem && <Failure className="mb-4">{reason(problem)}</Failure>}
@@ -205,7 +202,7 @@ export function RequestActions({
       <div className={actions}>
         {seen !== null && (
           <Button
-            tone={isDangerous(operation) ? 'danger' : 'primary'}
+            tone={dangerous ? 'danger' : 'primary'}
             disabled={sending}
             onClick={() => send(approve)}
           >

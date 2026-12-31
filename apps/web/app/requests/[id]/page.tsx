@@ -5,7 +5,12 @@ import { ClientMessages } from '../../../i18n/client-messages';
 import { forPage, serverApi } from '../../../lib/api-server';
 import { hasSecretWarning } from '../../../lib/autosave';
 import { getNoteWords } from '../../../lib/get-note-words';
-import { type RequestRow, type RequestWords, requestRows } from '../../../lib/operation-request';
+import {
+  isDangerous,
+  type RequestRow,
+  type RequestWords,
+  requestRows,
+} from '../../../lib/operation-request';
 import { headingTitle } from '../../../lib/page-title';
 import { LineDiff } from '../../notes/[id]/revisions/[number]/line-diff';
 import { SecretWarning } from '../../notes/secret-warning';
@@ -64,6 +69,7 @@ async function Request({ params }: Props) {
             request={request}
             seen={review.seen}
             problem={review.error}
+            dangerous={isDangerous(request.operation)}
             secretInput={review.secretInput}
           >
             {rows.length > 0 && <Rows rows={rows} />}

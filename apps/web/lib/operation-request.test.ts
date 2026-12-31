@@ -34,6 +34,7 @@ const words: RequestWords = {
 };
 
 interface Schema {
+  writeOnly?: boolean;
   properties?: Record<string, Schema>;
   items?: Schema;
   anyOf?: Schema[];
@@ -46,8 +47,9 @@ const OWN_INPUTS: Record<string, z.ZodType> = {
   'me.exportZip': ownExportInput,
 };
 
-/** 入力の形にある、すべての項目の場所 */
+/** 入力の形にある、すべての項目の場所。秘密の値は依頼では受け付けず、別の欄で入力するので除く */
 function paths(schema: Schema, path = ''): string[] {
+  if (schema.writeOnly) return [];
   if (schema.oneOf) return schema.oneOf.flatMap((one) => paths(one, path));
   const { properties, items } =
     [schema, ...(schema.anyOf ?? [])].find((one) => one.properties ?? one.items) ?? {};

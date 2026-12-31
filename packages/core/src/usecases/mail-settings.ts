@@ -130,18 +130,18 @@ function passwordFor(
   stored: StoredMailSettings | null,
   deps: MailSettingsDeps,
 ): string | null {
-  if (next.host === '' || next.username === '') return '';
-  if (written !== undefined) return written;
-  if (stored === null || !sameServer(next, stored)) return null;
-  return storedPassword(stored, deps) || null;
+  const saved = viewOf(stored, deps);
+  const need = mailPasswordNeed({ ...saved.settings, hasPassword: saved.hasPassword }, next);
+  if (need === 'none') return '';
+  return written ?? (need === 'optional' ? storedPassword(stored, deps) : null);
 }
 
-/** saved（いまの設定）から next に変えるか next を試すのに、パスワードを打つ必要があるか。決まりは passwordFor と同じ */
+/** saved（いまの設定）から next に変えるか next を試すのに、パスワードを打つ必要があるか */
 export function mailPasswordNeed(
-  saved: MailSettings & Pick<MailSettingsView, 'hasPassword' | 'managedByEnv'>,
+  saved: MailSettings & Pick<MailSettingsView, 'hasPassword'>,
   next: MailSettings,
 ): SecretNeed {
-  if (saved.managedByEnv || next.host === '' || next.username === '') return 'none';
+  if (next.host === '' || next.username === '') return 'none';
   return saved.hasPassword && sameServer(next, saved) ? 'optional' : 'required';
 }
 

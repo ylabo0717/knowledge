@@ -73,18 +73,18 @@ function secretFor(
   stored: StoredSsoSettings | null,
   deps: SsoSettingsDeps,
 ): string | null {
-  if (next.issuer === '') return '';
-  if (written !== undefined) return written;
-  if (stored === null || !sameClient(next, stored)) return null;
-  return storedSecret(stored, deps) || null;
+  const saved = viewOf(stored, deps);
+  const need = ssoSecretNeed({ ...saved.settings, hasSecret: saved.hasSecret }, next);
+  if (need === 'none') return '';
+  return written ?? (need === 'optional' ? storedSecret(stored, deps) : null);
 }
 
-/** saved（いまの設定）から next に変えるか next を試すのに、クライアントシークレットを打つ必要があるか。決まりは secretFor と同じ */
+/** saved（いまの設定）から next に変えるか next を試すのに、クライアントシークレットを打つ必要があるか */
 export function ssoSecretNeed(
-  saved: SsoSettings & Pick<SsoSettingsView, 'hasSecret' | 'managedByEnv'>,
+  saved: SsoSettings & Pick<SsoSettingsView, 'hasSecret'>,
   next: SsoSettings,
 ): SecretNeed {
-  if (saved.managedByEnv || next.issuer === '') return 'none';
+  if (next.issuer === '') return 'none';
   return saved.hasSecret && sameClient(next, saved) ? 'optional' : 'required';
 }
 

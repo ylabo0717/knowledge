@@ -1771,7 +1771,7 @@ export const mailSettingsInput = mailSettings
       .max(100)
       .refine((name) => !/[\r\n]/.test(name), '改行は使えません'),
     /** 認証のパスワード。省くと、保存してあるものを使う（サーバー・ポート・暗号化・ユーザー名のどれかを変えるときは省けない） */
-    password: z.string().min(1).max(1000).optional(),
+    password: z.string().min(1).max(1000).optional().meta({ writeOnly: true }),
   })
   .refine(({ host, fromAddress }) => host === '' || fromAddress !== '', {
     path: ['fromAddress'],
@@ -1827,7 +1827,7 @@ export const ssoSettingsInput = ssoSettings
       .refine((url) => url === '' || isServerUrl(url), '発行者の URL の形が正しくありません'),
     clientId: z.string().trim().max(500),
     /** 省くと、保存してあるものを使う（issuer か clientId を変えるときは省けない） */
-    clientSecret: z.string().trim().min(1).max(1000).optional(),
+    clientSecret: z.string().trim().min(1).max(1000).optional().meta({ writeOnly: true }),
   })
   .refine(({ issuer, clientId }) => issuer === '' || clientId !== '', {
     path: ['clientId'],

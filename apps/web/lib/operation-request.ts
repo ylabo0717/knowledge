@@ -13,6 +13,8 @@ import type {
 } from './api';
 import type { PublishTarget } from './autosave';
 import { localeNames } from './locale';
+import { securityLabels } from './mail-security';
+import { paraphrasesText } from './search-paraphrases';
 import { permissionLabel } from './token-display';
 
 /** AI エージェントなどからの依頼を、本人が確かめる画面での見せ方 */
@@ -73,11 +75,6 @@ const HIDDEN_INPUT: ReadonlySet<string> = new Set([
   'body.coEditors',
   'body.expectedSuccessorId',
   'body.confirmSecrets',
-  // 依頼では受け付けず、この画面で入力する
-  'password',
-  'settings.password',
-  'clientSecret',
-  'settings.clientSecret',
 ]);
 
 /** 隠した項目のうち、対象を見分けられるもの。終わったあとや対象を読めないときに、この名前で出す */
@@ -140,12 +137,6 @@ const fieldsAt = (places: string[], fields: Record<string, Field>) =>
     ),
   );
 
-const securities = {
-  tls: 'securityTls',
-  starttls: 'securityStarttls',
-  opportunistic: 'securityOpportunistic',
-} as const;
-
 /** 管理画面の設定。名前と値は、設定の画面と同じ言葉にする */
 const SETTINGS: Record<string, Field> = {
   ...fieldsAt(['admin.settings.update:'], {
@@ -160,8 +151,7 @@ const SETTINGS: Record<string, Field> = {
     },
     searchParaphrases: {
       label: ({ settings }) => settings.general('paraphrases'),
-      value: (groups: string[][], { t }) =>
-        groups.map((group) => group.join(t('separator'))).join('\n'),
+      value: (groups: string[][]) => paraphrasesText(groups),
     },
     fileMaxMib: { label: ({ settings }) => settings.general('fileMax') },
     uploadQuotaGib: {
@@ -205,8 +195,8 @@ const SETTINGS: Record<string, Field> = {
     host: { label: ({ settings }) => settings.mail('host') },
     security: {
       label: ({ settings }) => settings.mail('security'),
-      value: (security: keyof typeof securities, { settings }) =>
-        settings.mail(securities[security]),
+      value: (security: keyof typeof securityLabels, { settings }) =>
+        settings.mail(securityLabels[security]),
     },
     port: { label: ({ settings }) => settings.mail('port') },
     username: { label: ({ settings }) => settings.mail('username') },

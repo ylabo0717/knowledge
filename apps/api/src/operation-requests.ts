@@ -83,11 +83,11 @@ interface Review {
   current?: Record<string, unknown>;
   /** 本人が確かめた事実。変わっていたら実行せず、確かめ直してもらう。書き出しのように、読むたびに出ないことがあるものは入れない */
   basis: unknown;
-  /** 長い文章の、いまの値からの行ごとの差分。全文を並べても、どこが変わるかを確かめられない */
-  diffs?: Record<string, DiffLine[]>;
+  /** 長い文章の、いまの値からの行ごとの差分。求めるのに手間がかかるので、見せるときだけ呼ぶ。全文を並べても、どこが変わるかを確かめられない */
+  diffs?: () => Record<string, DiffLine[]>;
   /** ほかの人に見せる操作の、見せる内容の秘密情報の検査の結果 */
   secrets?: SecretsToConfirm;
-  /** 本人に画面で入力してもらう秘密の値（SECRET_INPUTS） */
+  /** 本人に画面で入力してもらう秘密の値（契約の writeOnly の項目） */
   secretInput?: SecretInput | null;
   /** 確かめたものだけを対象にする入力。依頼の入力が、実行するまでに増えたものまで対象にするときに決める */
   confirmed?: unknown;
@@ -133,21 +133,11 @@ const DIFFERENCES: {
   'notes.publish': { note: PUBLISH_NOTE },
 };
 
-/**
- * 秘密の値の入力の場所。依頼に入れると、AI のモデルと、預かった依頼に残る。
- * 依頼では受け付けず、本人が実行する画面で入力してもらう
- */
-const SECRET_INPUTS: { [O in Operation]?: readonly string[] } = {
-  'admin.mailSettings.test': ['settings', 'password'],
-  'admin.mailSettings.update': ['password'],
-  'admin.ssoSettings.check': ['settings', 'clientSecret'],
-  'admin.ssoSettings.update': ['clientSecret'],
-};
-const SECRET_NOTE = (name: string) =>
-  `${name} は依頼に入れられない。必要なら、本人が実行する画面で入力する。`;
+const SECRET_NOTE = (path: string[]) =>
+  `${path.join('.')} は依頼に入れられない。必要なら、本人が実行する画面で入力する。`;
 
 /** args の path に値を入れる。path の途中がなければ、使わない値なので何もしない */
-function withSecret(args: unknown, path: readonly string[], value: string) {
+function withSecret(args: unknown, path: string[], value: string) {
   const copy = structuredClone(args);
   const name = path.at(-1) as string;
   const parent = path
@@ -162,13 +152,9 @@ const procedureOf = (operation: Operation) => {
   const { meta, route, inputSchema } = (at(documented, operation) as AnyProcedure)['~orpc'];
   const differs = DIFFERENCES[operation];
   const own: Partial<Record<Operation, z.ZodType>> = ownRequestInputs;
-  const secret = SECRET_INPUTS[operation]?.join('.');
   return {
     route,
-    description:
-      [differs?.note, secret && SECRET_NOTE(secret), route.description]
-        .filter((text) => text)
-        .join('\n\n') || null,
+    description: [differs?.note, route.description].filter((text) => text).join('\n\n') || null,
     inputSchema: own[operation] ?? inputSchema ?? z.object({}),
     writes: differs?.writes ?? route.method !== 'GET',
     recentLogin: 'recentLogin' in meta.auth,
@@ -176,22 +162,29 @@ const procedureOf = (operation: Operation) => {
   };
 };
 
-/** 依頼の input の形。秘密の値の項目は、ないものとして扱う */
-function inputJsonSchema(operation: Operation) {
-  const schema = z.toJSONSchema(procedureOf(operation).inputSchema, {
+/**
+ * 依頼の input の形と、契約が秘密とした値（writeOnly）の場所。秘密の値を依頼に入れると、AI のモデルと、預かった依頼に残る。
+ * 依頼ではその項目をないものとして断り、本人が実行する画面で入力してもらう
+ */
+function inputForm(inputSchema: z.ZodType) {
+  const schema = z.toJSONSchema(inputSchema, {
     io: 'input',
     unrepresentable: 'any',
   }) as JsonSchema;
-  const path = SECRET_INPUTS[operation];
-  if (path !== undefined) {
-    const parent = path
-      .slice(0, -1)
-      .reduce<JsonSchema | undefined>((node, name) => node?.properties?.[name], schema);
-    const name = path.at(-1) as string;
-    if (parent?.properties?.[name] === undefined) throw new Error(`${operation} の ${name} がない`);
-    delete parent.properties[name];
+  return { secret: takeSecret(schema), schema };
+}
+
+/** schema から秘密の値の項目を取り除き、その場所を返す。1 つの操作に 1 つまで */
+function takeSecret({ properties = {} }: JsonSchema): string[] | null {
+  for (const [name, child] of Object.entries(properties)) {
+    if (child.writeOnly) {
+      delete properties[name];
+      return [name];
+    }
+    const inner = takeSecret(child);
+    if (inner) return [name, ...inner];
   }
-  return schema;
+  return null;
 }
 
 interface JsonSchema {
@@ -495,10 +488,10 @@ const REVIEWS: {
     return {
       target: [],
       current: { ja: { subject: ja.subject }, en: { subject: en.subject } },
-      diffs: {
+      diffs: () => ({
         'ja.text': lineDiff(ja.text, next.ja.text),
         'en.text': lineDiff(en.text, next.en.text),
-      },
+      }),
       basis: [ja, en],
     };
   },
@@ -532,7 +525,7 @@ const REVIEWS: {
     const next = siteGuideInput.parse(input);
     return {
       target: [],
-      diffs: { ja: lineDiff(ja, next.ja), en: lineDiff(en, next.en) },
+      diffs: () => ({ ja: lineDiff(ja, next.ja), en: lineDiff(en, next.en) }),
       basis: [ja, en],
     };
   },
@@ -832,17 +825,20 @@ export function operationRequestsRouter(
   };
 
   /** 入力を確かめる。実行するときも手続きが同じ形で確かめるので、読み替えた値ではなく送られたままを預かる */
-  function checkInput(operation: Operation, input: unknown) {
-    const { inputSchema } = procedureOf(operation);
+  function checkInput(
+    operation: Operation,
+    inputSchema: z.ZodType,
+    { schema, secret }: ReturnType<typeof inputForm>,
+    input: unknown,
+  ) {
     if (Buffer.byteLength(JSON.stringify(input)) > OPERATION_REQUEST_INPUT_MAX_KIB * 1024) {
       throw new ORPCError('BAD_REQUEST', {
         message: `input が大きすぎます（${OPERATION_REQUEST_INPUT_MAX_KIB} KiB まで）`,
       });
     }
-    const secret = SECRET_INPUTS[operation];
-    const unknown = unknownFields(inputJsonSchema(operation), input);
+    const unknown = unknownFields(schema, input);
     if (secret && unknown.includes(secret.join('.'))) {
-      throw new ORPCError('BAD_REQUEST', { message: SECRET_NOTE(secret.join('.')) });
+      throw new ORPCError('BAD_REQUEST', { message: SECRET_NOTE(secret) });
     }
     if (unknown.length > 0) {
       throw new ORPCError('BAD_REQUEST', {
@@ -865,16 +861,19 @@ export function operationRequestsRouter(
       .handler(({ input }) => ({
         operations: (input.operation ? [input.operation] : requestableOperation.options).map(
           (operation) => {
-            const { route, description, writes, recentLogin, adminOnly } = procedureOf(operation);
-            const detail = input.operation !== undefined;
+            const { route, description, inputSchema, writes, recentLogin, adminOnly } =
+              procedureOf(operation);
+            const form = input.operation === undefined ? null : inputForm(inputSchema);
+            const note = form?.secret && SECRET_NOTE(form.secret);
             return {
               operation,
               summary: route.summary ?? '',
               writes,
               recentLogin,
               adminOnly,
-              description: detail ? description : null,
-              inputSchema: detail ? inputJsonSchema(operation) : null,
+              description:
+                form && ([note, description].filter((text) => text).join('\n\n') || null),
+              inputSchema: form && form.schema,
             };
           },
         ),
@@ -885,7 +884,7 @@ export function operationRequestsRouter(
       .use(requireToken)
       .use(requireScope)
       .handler(async ({ context: { viewer }, input: { operation, input = {} }, errors }) => {
-        const { writes, adminOnly } = procedureOf(operation);
+        const { inputSchema, writes, adminOnly } = procedureOf(operation);
         if (adminOnly && (await deps.users.findById(viewer.userId))?.role !== 'admin') {
           throw errors.FORBIDDEN({ message: 'この操作を依頼できるのは管理者だけです。' });
         }
@@ -896,15 +895,15 @@ export function operationRequestsRouter(
           });
         }
         const headers = (input as { headers?: Record<string, unknown> } | null)?.headers;
-        const { properties } = inputJsonSchema(operation);
+        const form = inputForm(inputSchema);
         if (
-          properties?.headers?.properties?.['if-match'] !== undefined &&
+          form.schema.properties?.headers?.properties?.['if-match'] !== undefined &&
           headers?.['if-match'] === undefined
         ) {
           // 本人に確かめてもらってから 428 で終わらないよう、先に断る
           throw errors.PRECONDITION_REQUIRED();
         }
-        checkInput(operation, input);
+        checkInput(operation, inputSchema, form, input);
         if (operation === 'me.tokens.create') {
           // 依頼を通して、持っている権限より広いトークンを作らせない
           const { scopes } = input as InputOf<'me.tokens.create'>;
@@ -948,7 +947,7 @@ export function operationRequestsRouter(
           return {
             target: read.target,
             current: read.current ?? null,
-            diffs: read.diffs ?? null,
+            diffs: read.diffs?.() ?? null,
             secrets: read.secrets ?? null,
             secretInput: read.secretInput ?? null,
             seen: seenOf(read),
@@ -1002,8 +1001,10 @@ export function operationRequestsRouter(
           const { operation } = request;
           try {
             const api = clientOf(session, context.resHeaders);
-            const path = SECRET_INPUTS[operation as Operation];
             const asked = confirmed ?? request.input;
+            const path =
+              input.secretInput &&
+              inputForm(procedureOf(operation as Operation).inputSchema).secret;
             const args =
               path && input.secretInput ? withSecret(asked, path, input.secretInput) : asked;
             const own = RUNS[operation as Operation];
