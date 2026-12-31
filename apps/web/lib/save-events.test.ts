@@ -5,6 +5,7 @@ import type { NoteDraft } from './api';
 import { createdEvent, refusedEvent, updatedEvent } from './save-events';
 
 const draft: NoteDraft = {
+  trashScope: 'a'.repeat(64),
   createdByType: 'human',
   id: 'n1',
   title: '題',

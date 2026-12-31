@@ -1978,7 +1978,7 @@ describe('MCP（/mcp）', () => {
         method,
         headers: {
           authorization: `Bearer ${secret}`,
-          'if-match': method === 'DELETE' ? '"0:0"' : String(draft.version),
+          'if-match': method === 'DELETE' ? `"0:0:${'0'.repeat(64)}"` : String(draft.version),
           'content-type': 'application/json',
         },
         body: JSON.stringify(body),

@@ -1007,6 +1007,7 @@ function Editor({
             id={created.id}
             visibility={created.visibility}
             publishedRevision={created.publishedRevision}
+            trashScope={created.trashScope}
             people={created}
             onMovingChange={setTrashing}
           />

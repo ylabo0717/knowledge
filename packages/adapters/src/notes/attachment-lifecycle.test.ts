@@ -12,6 +12,7 @@ import {
   restoreNote,
   restoreRevision,
   trashNote,
+  trashScope,
   updateNote,
   uploadAttachment,
   type Viewer,
@@ -229,8 +230,22 @@ async function checkHistory(history: Action[]) {
       }
       case 'ゴミ箱':
         expect(
-          (await trashNote(deps, owner, id, { version: m.version, publishedRevision: m.published }))
-            .kind,
+          (
+            await trashNote(
+              deps,
+              owner,
+              id,
+              { version: m.version, publishedRevision: m.published },
+              (scope) =>
+                scope ===
+                trashScope({
+                  trashGeneration: m.generation,
+                  visibility: 'public',
+                  readers: [],
+                  coEditors: [],
+                }),
+            )
+          ).kind,
         ).toBe(live ? 'trashed' : 'not_found');
         if (live) {
           m.generation++;

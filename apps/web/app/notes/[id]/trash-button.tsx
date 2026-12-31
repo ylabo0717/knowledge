@@ -32,9 +32,10 @@ export function TrashButton({
   id,
   visibility,
   publishedRevision,
+  trashScope,
   people,
   onMovingChange,
-}: Pick<NoteDraft, 'id' | 'visibility' | 'publishedRevision'> & {
+}: Pick<NoteDraft, 'id' | 'visibility' | 'publishedRevision' | 'trashScope'> & {
   publishing: boolean;
   savedNote: () => Pick<NoteDraft, 'id' | 'version'> | { id: null };
   people: ChosenPeople;
@@ -83,7 +84,7 @@ export function TrashButton({
     const result = await safe(
       browserApi.notes.trash({
         params: { id },
-        headers: { 'if-match': `"${saved.version}:${publishedRevision ?? 0}"` },
+        headers: { 'if-match': `"${saved.version}:${publishedRevision ?? 0}:${trashScope}"` },
       }),
     );
     const stands = move.current.stands();

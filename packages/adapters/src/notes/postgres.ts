@@ -2021,6 +2021,7 @@ const peopleOf = (table: typeof noteReaders | typeof noteCoEditors) =>
 
 /** 持ち主と共同編集者だけが見る下書き（NoteDraft）を読む列。notes と公開中の版（publishedRevisions）を結合して読む */
 const draftColumns = {
+  trashGeneration: notes.trashGeneration,
   inherited: sql<boolean>`${notes.originalOwnerId} is not null and ${notes.originalOwnerId} <> ${notes.ownerId}`,
   id: notes.id,
   ownerId: notes.ownerId,

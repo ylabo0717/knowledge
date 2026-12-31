@@ -108,6 +108,7 @@ const loadLatest =
 const published = (version: number, revision: number): AutosaveEvent => ({
   type: 'published',
   note: {
+    trashScope: 'a'.repeat(64),
     createdByType: 'human',
     id: 'n1',
     version,
@@ -124,6 +125,7 @@ const published = (version: number, revision: number): AutosaveEvent => ({
 
 /** ほかの画面で保存された、サーバーの最新の下書き */
 const latest = (version: number, title: string, markdown: string): NoteDraft => ({
+  trashScope: 'a'.repeat(64),
   createdByType: 'human',
   id: 'n1',
   title,
@@ -169,6 +171,7 @@ const unpublished: PublishTarget = {
 
 const existing = () =>
   initialAutosave({
+    trashScope: 'a'.repeat(64),
     createdByType: 'human',
     id: 'n1',
     version: 3,
@@ -1892,6 +1895,7 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
   /** 版 2 を非公開で公開中のノートを開いた */
   const shownPrivate = () =>
     initialAutosave({
+      trashScope: 'a'.repeat(64),
       createdByType: 'human',
       id: 'n1',
       version: 3,
@@ -2649,6 +2653,7 @@ describe('この画面での公開の結果（lastPublish）', () => {
   /** 版 3 を公開中で、公開していない変更があるノート */
   const revised = () =>
     initialAutosave({
+      trashScope: 'a'.repeat(64),
       createdByType: 'human',
       id: 'n1',
       version: 3,

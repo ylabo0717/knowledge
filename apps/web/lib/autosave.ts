@@ -64,6 +64,7 @@ type LaterPeople = Pick<NoteDraft, 'coEditors'> & Partial<Audience>;
 type NoteRef = Pick<
   NoteDraft,
   | 'id'
+  | 'trashScope'
   | 'createdByType'
   | 'version'
   | 'visibility'
@@ -453,6 +454,7 @@ const unsaved = (state: Pick<AutosaveState, 'note' | 'draft' | 'saved' | 'update
 export const refOf = (note: NoteDraft): NoteRef => ({
   id: note.id,
   createdByType: note.createdByType,
+  trashScope: note.trashScope,
   version: note.version,
   visibility: note.visibility,
   publishedRevision: note.publishedRevision,

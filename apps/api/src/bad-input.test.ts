@@ -512,12 +512,15 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
   }
   // 日付を指定する復元が成功するのは、元のメモと同じ日だけ。
   const dailyDate = '2026-12-01';
-  const trashed = await call(alice.headers, 'POST /notes', {
+  const trashed = await call<{ id: string; trashScope: string }>(alice.headers, 'POST /notes', {
     title: 'ゴミ箱',
     markdown: '本文',
     dailyDate,
   });
-  await call({ ...alice.headers, 'if-match': '"0:0"' }, `DELETE /notes/${trashed.id}`);
+  await call(
+    { ...alice.headers, 'if-match': `"0:0:${trashed.trashScope}"` },
+    `DELETE /notes/${trashed.id}`,
+  );
 
   /** 読める人を足せる、指定した人だけのノート */
   const limited = await call(alice.headers, 'POST /notes', {

@@ -396,8 +396,12 @@ export const secretScan = z.object({
   complete: z.boolean(),
 });
 
+const trashScope = z.string().regex(/^[0-9a-f]{64}$/);
+
 /** 持ち主と共同編集者だけが見る下書き。書く画面と AI の書き込みはこれを読み、version を If-Match で送り返す */
 export const noteDraft = z.object({
+  /** ゴミ箱に移すときに送る、世代と公開先の確認値 */
+  trashScope,
   id: z.string(),
   title: z.string(),
   /** 下書きのタグ（付けた人の表記、付けた順）。公開するとほかの人に見え、一覧・絞り込みに使われる */
@@ -3570,7 +3574,7 @@ const mailTemplateChanged = {
 } as const;
 
 const trashTagMessage =
-  'If-Match に下書きの version と publishedRevision（未公開は 0）を "3:2" の形で指定してください';
+  'If-Match に下書きの version、publishedRevision（未公開は 0）、trashScope をコロンでつないで引用符で囲んだ形で指定してください';
 
 export const contract = {
   health: anyone
@@ -4428,7 +4432,7 @@ export const contract = {
         successStatus: 204,
         summary: 'ゴミ箱へ移す',
         description:
-          'ノートをゴミ箱に移す。If-Match に確認した下書きの version と publishedRevision（未公開は 0）を引用符付きの "3:2" の形で送る。違えば 409、指定しなければ 428。ゴミ箱のノートは、本人にもほかの人にも、取得・下書き・一覧・検索・フィード・タグ・バックリンクに出ず、更新も公開もできない（404）。本人は GET /trash で見て、POST /notes/{id}/restore で元どおりに戻せる。30 日経つと、版とともに完全に消える。もうゴミ箱にあるノートは 404',
+          'ノートをゴミ箱に移す。If-Match に確認した下書きの version、publishedRevision（未公開は 0）、trashScope（ゴミ箱の世代と公開先の確認値）をコロンでつないで引用符で囲んだ形で送る。違えば 409、指定しなければ 428。ゴミ箱のノートは、本人にもほかの人にも、取得・下書き・一覧・検索・フィード・タグ・バックリンクに出ず、更新も公開もできない（404）。本人は GET /trash で見て、POST /notes/{id}/restore で元どおりに戻せる。30 日経つと、版とともに完全に消える。もうゴミ箱にあるノートは 404',
         tags: ['notes'],
       })
       .errors({
@@ -4447,14 +4451,19 @@ export const contract = {
           headers: z.object({
             'if-match': z
               .string()
-              .regex(/^"[0-9]+:[0-9]+"$/, trashTagMessage)
+              .regex(/^"[0-9]+:[0-9]+:[0-9a-f]{64}"$/, trashTagMessage)
               .transform((tag) => {
-                const [version, revision] = tag.slice(1, -1).split(':').map(Number);
-                return { version, publishedRevision: revision || null };
+                const [version, revision, trashScope] = tag.slice(1, -1).split(':');
+                return {
+                  version: Number(version),
+                  publishedRevision: Number(revision) || null,
+                  trashScope,
+                };
               })
               .pipe(
                 z.object({
                   version: z.int().nonnegative(),
+                  trashScope,
                   publishedRevision: z.int().positive().nullable(),
                 }),
               )

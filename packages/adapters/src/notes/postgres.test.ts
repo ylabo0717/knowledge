@@ -13,6 +13,7 @@ import {
   restoreRevision,
   takeOverEditing,
   trashNote,
+  trashScope,
   updateNote,
 } from '@knowledge/core';
 import { createDb, type Db, schema } from '@knowledge/db';
@@ -1176,7 +1177,20 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
               case '保存':
                 return updateNote(deps, viewer, id, 0, { body: body(index) });
               case 'ゴミ箱へ':
-                return trashNote(deps, viewer, id, { version: 0, publishedRevision: null });
+                return trashNote(
+                  deps,
+                  viewer,
+                  id,
+                  { version: 0, publishedRevision: null },
+                  (scope) =>
+                    scope ===
+                    trashScope({
+                      trashGeneration: 0,
+                      visibility: 'public',
+                      readers: [],
+                      coEditors: [],
+                    }),
+                );
               case '戻す':
                 return restoreNote(deps, viewer, id, 1);
             }
@@ -1222,7 +1236,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
               }
               if (deletedAt) return { kind: 'not_found' };
               if (operation === 'ゴミ箱へ') {
-                if (kept !== 0) return { kind: 'conflict' };
+                if (kept !== 0 || events.includes('note.restored')) return { kind: 'conflict' };
                 deletedAt = at;
                 events.push('note.trashed');
                 return { kind: 'trashed' };
@@ -1258,10 +1272,23 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           const { id } = note;
           await repository.create(note);
           expect(
-            await trashNote({ notes: repository, clock: { now: () => start } }, viewer, id, {
-              version: 0,
-              publishedRevision: null,
-            }),
+            await trashNote(
+              { notes: repository, clock: { now: () => start } },
+              viewer,
+              id,
+              {
+                version: 0,
+                publishedRevision: null,
+              },
+              (scope) =>
+                scope ===
+                trashScope({
+                  trashGeneration: 0,
+                  visibility: 'public',
+                  readers: [],
+                  coEditors: [],
+                }),
+            ),
           ).toEqual({ kind: 'trashed' });
           expect(await repository.usedAttachmentIds([file])).toEqual([file]);
           const restore = (notes: PostgresNoteRepository) =>

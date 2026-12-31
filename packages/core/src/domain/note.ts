@@ -286,6 +286,7 @@ export interface NoteEditing {
 
 /** 持ち主と共同編集者だけが見る下書き（ノート本体の最新の内容）。書く画面と AI の書き込みはこれを読む */
 export interface NoteDraft {
+  trashGeneration: number;
   inherited?: boolean;
   id: string;
   ownerId: string;

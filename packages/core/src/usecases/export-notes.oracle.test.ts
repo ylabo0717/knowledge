@@ -54,6 +54,7 @@ oracleProperty({
   driver: async ({ state, when }, observe) => {
     const ids = ['b', 'a'];
     const common: Omit<NoteDraft, 'id' | 'version' | 'body'> = {
+      trashGeneration: 0,
       ownerId: viewer.userId,
       visibility: 'public',
       title: '議事録',
