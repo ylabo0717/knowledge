@@ -1600,7 +1600,8 @@ export function removeCoEditor(
   return removePerson(deps, viewer, id, handle, 'coEditors');
 }
 
-export type TakeOverResult = { kind: 'taken_over'; draft: NoteDraft } | Denied;
+export type TakeOverResult =
+  { kind: 'conflict'; current: NoteDraft } | { kind: 'taken_over'; draft: NoteDraft } | Denied;
 
 /**
  * ほかの人が編集しているノートを引き継ぐ（POST /notes/{id}/takeover）。編集していた人のセッションを、いまの下書きでその人の割り込みの版に
@@ -1610,11 +1611,13 @@ export type TakeOverResult = { kind: 'taken_over'; draft: NoteDraft } | Denied;
  * 書く画面を開いている人のための操作なので、トークンからは受け付けない（SessionViewer しか受け取らない）。受け付けると、AI が人の編集を続けて中断できる
  */
 export async function takeOverEditing(
-  deps: Pick<NoteDeps, 'notes' | 'ids' | 'clock'>,
+  deps: Pick<NoteDeps, 'ids' | 'clock'> & { notes: Pick<NoteRepository, 'closeSession'> },
   viewer: SessionViewer,
   id: string,
+  sessionGeneration: number,
 ): Promise<TakeOverResult> {
   const at = deps.clock.now();
+  let changed = false;
   let refusal: Denied | null = null;
   const { draft } = await deps.notes.closeSession(id, (current): SessionClosing | null => {
     const answer = denyWrite(current, viewer);
@@ -1624,6 +1627,11 @@ export async function takeOverEditing(
     }
     // ここに来るのはほかの人のセッションが開いているときだけで、型を絞るために確かめる
     if (current === null || current.session === null) return null;
+    // 本文の番号は引き継ぎでは変わらず、同じ人が編集を始め直すこともある。
+    if (current.sessionGeneration !== sessionGeneration) {
+      changed = true;
+      return null;
+    }
     const revision = sessionRevision(deps.ids, current, current.session, 'interrupted');
     return {
       revision,
@@ -1632,6 +1640,7 @@ export async function takeOverEditing(
       events: createdEvents(id, [revision]),
     };
   });
+  if (changed) return { kind: 'conflict', current: decidedDraft(id, draft) };
   return refusal ?? { kind: 'taken_over', draft: decidedDraft(id, draft) };
 }
 

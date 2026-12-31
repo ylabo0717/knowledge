@@ -647,6 +647,8 @@ export interface NoteForUpdate {
   emoji: string | null;
   aiGenerated: boolean;
   body: string;
+  /** 最後に開いた編集の番号。閉じても保持し、次に開くときに増やす */
+  sessionGeneration: number;
   /** 編集中の人のセッション。閉じていれば null */
   session: OpenSession | null;
   /** 最新の版。まだ版がなければ null */

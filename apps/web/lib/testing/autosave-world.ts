@@ -232,7 +232,9 @@ function draftOf(server: Server): NoteDraft {
     publishedRevision: published === undefined ? null : server.publications.length,
     readers: [],
     coEditors: [],
-    editing: server.otherEditing ? { editor: OTHER, startedAt: AT, lastEditedAt: AT } : null,
+    editing: server.otherEditing
+      ? { generation: 3, editor: OTHER, startedAt: AT, lastEditedAt: AT }
+      : null,
     hasUnpublishedChanges: published !== content,
     lastEditedByType: 'human',
     acceptsComments: true,
@@ -474,7 +476,7 @@ function happen(
       return server.otherEditing ? change({ otherEditing: false }) : null;
     case '「引き継ぐ」を押す':
       return status.kind === 'beingEdited' && !status.takingOver
-        ? only({ type: 'takeOver' })
+        ? only({ type: 'takeOver', generation: 3 })
         : null;
     case '引き継ぎの結果が返る': {
       if (!world.takingOver) return null;

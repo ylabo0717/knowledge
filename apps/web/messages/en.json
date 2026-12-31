@@ -1464,6 +1464,7 @@
       "guide": "You can write here once they finish. To write now, take over editing. What {name} saved stays in the draft and in the version history.",
       "unsaved": "This screen has text that isn't saved yet. We'll save it once you can write. If the draft changes in the meantime, you can choose which content to keep.",
       "takeOver": "Take over editing",
+      "changed": "Another editing session started. You didn’t take over. Check who is editing now.",
       "takingOver": "Taking over…",
       "failed": "Couldn't take over editing. Check your connection and try again.",
       "agent": "Stop {name}'s editing and take over"

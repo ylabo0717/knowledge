@@ -399,6 +399,7 @@ export const secretScan = z.object({
 });
 
 const trashScope = z.string().regex(/^[0-9a-f]{64}$/);
+const sessionGeneration = z.number().int().nonnegative();
 
 /** 持ち主と共同編集者だけが見る下書き。書く画面と AI の書き込みはこれを読み、version を If-Match で送り返す */
 export const noteDraft = z.object({
@@ -421,6 +422,8 @@ export const noteDraft = z.object({
   /** いま編集している人。だれも編集していなければ null。自分でない人が入っている間は、書き込みと公開は 409 NOTE_BEING_EDITED になる */
   editing: z
     .object({
+      /** 引き継ぐときに sessionGeneration として送る。人が交代すると変わる */
+      generation: sessionGeneration,
       editor: userSummary,
       /** 書き始めたか、引き継いだ日時 */
       startedAt: z.iso.datetime({ offset: true }),
@@ -4434,19 +4437,21 @@ export const contract = {
       .route({
         method: 'POST',
         path: '/notes/{id}/takeover',
-        // 本文を空の JSON で送らせるため、パスと本文を分けて受け取る
         inputStructure: 'detailed',
         summary: '編集を引き継ぐ',
         description:
-          'ほかの共同編集者か持ち主が編集しているノートを引き継ぎ、引き継いだあとの下書きを返す（editing が自分になる）。編集していた人の書いた分は、その人の版（trigger: interrupted）として残る。編集していた人の次の保存は 409 NOTE_BEING_EDITED になる。下書きの内容とバージョン番号は変えない。引き継いだまま書かなければ、しばらくして版を作らずに編集を終えた扱いになる。だれも編集していないか、自分が編集していれば、何もせずに 200 で下書きを返す。持ち主と共同編集者だけで、ほかの人は読めれば 403、読めなければ 404。画面のログインのセッションからだけ送れ、Bearer トークンで呼ぶと 403。本文は Content-Type: application/json の空の JSON（{}）を送る（本文のない POST はフォームの送信と区別できない）',
+          'ほかの共同編集者か持ち主が編集しているノートを引き継ぎ、引き継いだあとの下書きを返す（editing が自分になる）。編集していた人の書いた分は、その人の版（trigger: interrupted）として残る。編集していた人の次の保存は 409 NOTE_BEING_EDITED になる。下書きの内容とバージョン番号は変えない。引き継いだまま書かなければ、しばらくして版を作らずに編集を終えた扱いになる。だれも編集していないか、自分が編集していれば、何もせずに 200 で下書きを返す。持ち主と共同編集者だけで、ほかの人は読めれば 403、読めなければ 404。画面のログインのセッションからだけ送れ、Bearer トークンで呼ぶと 403。本文の sessionGeneration に、確認した editing.generation を送る。その後に別の編集が始まっていれば中断せず 409 CONFLICT で最新の下書きを返す',
         tags: ['notes'],
       })
       .errors({
         UNAUTHORIZED: errors.UNAUTHORIZED,
         FORBIDDEN: errors.FORBIDDEN,
         NOT_FOUND: errors.NOT_FOUND,
+        CONFLICT: errors.CONFLICT,
       })
-      .input(z.object({ params: z.object({ id: z.string() }), body: z.object({}) }))
+      .input(
+        z.object({ params: z.object({ id: z.string() }), body: z.object({ sessionGeneration }) }),
+      )
       .output(noteDraft),
 
     changeAcceptsComments: writer

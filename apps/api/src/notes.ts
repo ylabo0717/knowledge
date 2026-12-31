@@ -196,6 +196,7 @@ function toDraftOutput(draft: NoteDraft, secrets: ContentScan): z.input<typeof n
     readers: draft.readers,
     coEditors: draft.coEditors,
     editing: draft.editing && {
+      generation: draft.editing.generation,
       editor: draft.editing.editor,
       startedAt: draft.editing.startedAt.toISOString(),
       lastEditedAt: draft.editing.lastEditedAt?.toISOString() ?? null,
@@ -823,8 +824,17 @@ export function notesRouter(deps: AppDeps) {
       .use(signedIn(deps))
       .use(requireSession)
       .handler(async ({ context, input, errors }) => {
-        const result = await takeOverEditing(deps, context.viewer, input.params.id);
+        const result = await takeOverEditing(
+          deps,
+          context.viewer,
+          input.params.id,
+          input.body.sessionGeneration,
+        );
         switch (result.kind) {
+          case 'conflict':
+            throw errors.CONFLICT({
+              data: { current: await draftOutput(context.viewer, result.current) },
+            });
           case 'taken_over':
             return draftOutput(context.viewer, result.draft);
           case 'not_found':

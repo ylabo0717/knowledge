@@ -62,7 +62,15 @@ const changed: AutosaveEvent = {
 };
 const taken: AutosaveEvent = { type: 'tookOver', current };
 const wait: AutosaveEvent = { type: 'beingEdited', since: start.note, current };
-const take: AutosaveEvent = { type: 'takeOver' };
+const take: AutosaveEvent = { type: 'takeOver', generation: 3 };
+const replaced: AutosaveEvent = {
+  type: 'takeOverFailed',
+  message: '交代',
+  current: {
+    ...note(3, '新しい本文'),
+    editing: { editor: person, generation: 4, startedAt: current.updatedAt, lastEditedAt: null },
+  },
+};
 const saving: AutosaveEvent[] = [{ type: 'edited', draft: draft('追記') }, { type: 'save' }];
 const conflict: AutosaveEvent = { type: 'conflicted', current };
 const invited = { note: [person], target: [person] };
@@ -84,6 +92,7 @@ interface History {
     /** 届いた下書きを画面に合わせたもの。公開範囲、読める人、共同編集者、移動の確認値の順 */
     loaded?: string[];
     /** 結果の分からない公開を確かめ終えたあとの、公開のわけ */
+    waiting?: [number, string];
     trouble?: AutosaveState['publishTrouble'];
   };
 }
@@ -222,6 +231,16 @@ const histories: History[] = [
       { type: 'saved', current: { ...note(2, '追記'), coEditors: [person] } },
     ],
     expected: { ...limited, trashScope: 'c'.repeat(64) },
+  },
+  {
+    name: '引き継ぐ前に交代したら新しい編集を表示する',
+    events: [wait, take, replaced],
+    expected: { ...empty, waiting: [4, '新しい本文'] },
+  },
+  {
+    name: '引き継ぐ前に交代しても入力中の原稿は残す',
+    events: [...saving, { ...wait, since: null }, take, replaced],
+    expected: { ...empty, waiting: [4, '追記'] },
   },
   {
     name: '変えた公開範囲は、引き継ぎの古い応答で戻さない',
@@ -365,6 +384,12 @@ oracleProperty({
         ...(expected.audience && state.note.id !== null
           ? { audience: audienceOf(state.note) }
           : {}),
+        ...('waiting' in expected && {
+          waiting:
+            state.status.kind === 'beingEdited'
+              ? [state.status.current.editing?.generation, state.draft.markdown]
+              : null,
+        }),
         ...('trouble' in expected ? { trouble: state.publishTrouble } : {}),
         ...(loaded && initial.note.id !== null && state.note.id !== null
           ? { loaded: loadedPeople(loaded, initial.note, state.note) }

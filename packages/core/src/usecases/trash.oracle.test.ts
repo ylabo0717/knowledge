@@ -70,6 +70,7 @@ oracleProperty({
       ...after,
       ownerId: 'owner',
       deletedAt: null,
+      sessionGeneration: 1,
       version: save ? 1 : 0,
       title: '原稿',
       tags: [],

@@ -120,6 +120,7 @@ interface NoteRow {
   createdByType: AuthorType;
   lastEditedByType: AuthorType;
   version: number;
+  sessionGeneration: number;
   session: OpenSession | null;
   /** 古い順 */
   revisions: RevisionRow[];
@@ -245,6 +246,7 @@ export class MemoryNoteRepository implements NoteRepository {
       pinned: false,
       acceptsComments: true,
       ...NOT_OUTDATED,
+      sessionGeneration: 0,
       trashGeneration: 0,
       trash: null,
       idempotency: c.idempotency,
@@ -298,10 +300,15 @@ export class MemoryNoteRepository implements NoteRepository {
       .toSorted((a, b) => (a.handle < b.handle ? -1 : 1));
   }
 
-  private editingOf({ session }: NoteRow): NoteDraft['editing'] {
+  private editingOf({ session, sessionGeneration }: NoteRow): NoteDraft['editing'] {
     const editor = session && this.users.owner(session.editorId);
     if (!editor) return null;
-    return { editor, startedAt: session.startedAt, lastEditedAt: session.lastEditedAt };
+    return {
+      generation: sessionGeneration,
+      editor,
+      startedAt: session.startedAt,
+      lastEditedAt: session.lastEditedAt,
+    };
   }
 
   private forUpdate(row: NoteRow): NoteForUpdate {
@@ -932,7 +939,11 @@ export class MemoryNoteRepository implements NoteRepository {
               revisionRow(history.revision, written, u.at),
             ],
           }
-        : { session: { ...history.session, lastEditedAt: u.at } }),
+        : {
+            sessionGeneration:
+              row.session === null ? row.sessionGeneration + 1 : row.sessionGeneration,
+            session: { ...history.session, lastEditedAt: u.at },
+          }),
       attachmentWriters: [
         ...row.attachmentWriters,
         ...(u.filesWrittenBy === null
@@ -969,6 +980,7 @@ export class MemoryNoteRepository implements NoteRepository {
     // 本文は変えないので、バージョン番号・更新日時・最後に書いた人・タグ・公開中の版はそのまま
     this.rows.set(id, {
       ...row,
+      sessionGeneration: closing.next ? row.sessionGeneration + 1 : row.sessionGeneration,
       session: closing.next && { ...closing.next, lastEditedAt: null },
       revisions: closing.revision
         ? [...row.revisions, revisionRow(closing.revision, row, closing.at)]
@@ -1362,6 +1374,7 @@ const forUpdate = (row: NoteRow): Omit<NoteForUpdate, 'readers' | 'coEditors'> =
     emoji: row.emoji,
     aiGenerated: row.aiGenerated,
     body: row.body,
+    sessionGeneration: row.sessionGeneration,
     session: row.session,
     latestRevision: latest
       ? { id: latest.id, number: latest.number, body: latest.body, authorType: latest.authorType }

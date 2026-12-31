@@ -563,7 +563,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           visibility: 'private',
           readers: [],
           coEditors: [],
-          editing: { editor: f.owner, startedAt: at, lastEditedAt: at },
+          editing: { generation: 0, editor: f.owner, startedAt: at, lastEditedAt: at },
           deletedAt: null,
           title: '設計メモ',
           tags: ['設計', 'api'],
@@ -774,6 +774,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         });
         await f.repository.create(c);
         expect(await lockedRow(f, c.id)).toEqual({
+          sessionGeneration: 0,
           trashGeneration: 0,
           ownerId: f.owner.id,
           visibility: 'private',
@@ -1657,6 +1658,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         const c = creation(f, { body: '書きかけ', history: { kind: 'session' } });
         await f.repository.create(c);
         expect((await f.repository.findDraft(c.id))?.editing).toEqual({
+          generation: 0,
           editor: f.owner,
           startedAt: at,
           lastEditedAt: at,
@@ -1669,7 +1671,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(draft).toMatchObject({
           version: 0,
           body: '書きかけ',
-          editing: { editor: f.other, startedAt: later, lastEditedAt: null },
+          editing: { generation: 1, editor: f.other, startedAt: later, lastEditedAt: null },
         });
         expect(await f.repository.findDraft(c.id)).toEqual(draft);
         const session = { ...next, lastEditedAt: null };
