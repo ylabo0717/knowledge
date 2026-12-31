@@ -68,6 +68,13 @@ describe('スクリプトを止めた HTML', () => {
     return new JSDOM(text).window.document;
   };
 
+  /** 外を指したままの行き先 */
+  const outside = (document: { querySelectorAll(selector: string): Iterable<Element> }) =>
+    [...document.querySelectorAll('*')]
+      .flatMap((element) => [...element.attributes])
+      .filter(({ name, value }) => /^(?:xlink:)?href$/.test(name) && !value.startsWith('#'))
+      .map(({ value }) => value);
+
   it.each([
     ['先読み', '<link rel="prerender" href="//example.com">'],
     ['大文字の先読み', '<LINK/rel="preconnect" href="//example.com">'],
@@ -97,10 +104,67 @@ describe('スクリプトを止めた HTML', () => {
     ['属性の値に書いた節', `<a title=' href="#end' href="//example.com">x</a>`],
     ['ほかの読み替えで引用符を閉じる', '<a title="<set href=//example.com " href="#end">x</a>'],
     ['HTML では空白でない 0xA0', '<a \xa0href="#end" href="//example.com">x</a>'],
-  ])('リンクの行き先を消す: %s', async (_, tag) => {
+    ['埋め込んだ文書', '<a href="data:text/html,x">x</a>'],
+    ['引用符の中の <', '<a title="<" href="//example.com">x</a>'],
+    ['大文字と、= の前後の空白', '<a HREF\n=\t//example.com>x</a>'],
+    ['Firefox でリンクになる数式', '<math><mtext href="//example.com">x</mtext></math>'],
+    ['数式の中の知らない名前', '<math><foo href="//example.com">x</foo></math>'],
+  ])('どのタグのリンクの行き先も消す: %s', async (_, tag) => {
     const html = Buffer.from(`<!doctype html>${tag}`, 'latin1');
-    const link = (await opened(html, 'windows-1252')).querySelector('a, area');
-    expect([link.getAttribute('href'), link.getAttribute('target')]).toEqual(['#', '_blank']);
+    expect(outside(await opened(html, 'windows-1252'))).toEqual([]);
+  });
+
+  it('とても長いタグの途中で分けても、リンクの行き先を消す', async () => {
+    const tail = ' href = "//example.com">x</a>';
+    for (let before = 0; before <= tail.length; before++) {
+      const tag = '<a title="'.padEnd(PIECE_BYTES - 1 - before, 'A');
+      const document = await opened(Buffer.from(`${tag}"${tail}`));
+      expect(outside(document), `境目は ${before} 文字目`).toEqual([]);
+    }
+  });
+
+  it.each([
+    ['文の中', '<pre>&lt;a href="https://example.com/"></pre>'],
+    ['属性の値', `<p title='href="https://example.com/"'>`],
+  ])('リンクでない href の文字は、見た目を変えない: %s', async (_, tag) => {
+    const document = await opened(Buffer.from(`<!doctype html>${tag}`));
+    const { textContent, title } = document.querySelector('pre, p');
+    expect(textContent + title).toContain('href="https://example.com/"');
+  });
+
+  it.each([
+    [
+      '属性で選ぶ書き方',
+      'a[href="https://example.com/"], a[xlink|href="https://example.com/"], .b {}',
+    ],
+    [
+      '埋め込んだ SVG',
+      `.b { background: url("data:image/svg+xml,<svg><use xlink:href='%23a'/></svg>") }`,
+    ],
+  ])('CSS の属性セレクターと、CSS に埋め込んだ SVG の中の節は変えない: %s', async (_, css) => {
+    const document = await opened(Buffer.from(`<!doctype html><style>${css}</style>`));
+    expect(document.querySelector('style').textContent).toBe(css);
+  });
+
+  it('長い CSS を分ける境目が属性セレクターのどこに来ても、変えない', async () => {
+    const selector = 'a[href="//example.com"],a[xlink|href="//example.com"]{}';
+    for (let before = 0; before <= selector.length; before++) {
+      const css = `${'x'.repeat(PIECE_BYTES - before)}${selector}`;
+      // <style> までを先の分にし、CSS だけを 1 MiB の境目で分ける
+      const pieces = async function* () {
+        yield Buffer.from('<!doctype html><style>');
+        yield Buffer.from(css.slice(0, PIECE_BYTES));
+        yield Buffer.from(css.slice(PIECE_BYTES));
+      };
+      const body = await (await htmlFrameResponse({ size: css.length, pieces }, true)).text();
+      expect(body.endsWith(selector), `境目は ${before} 文字目`).toBe(true);
+    }
+  });
+
+  it('埋め込んだ（data: の）画像と見た目の指定は残す', async () => {
+    const html = '<link href="data:text/css,"><svg><image href="data:image/png;base64,AA"/></svg>';
+    const document = await opened(Buffer.from(`<!doctype html>${html}`));
+    expect(document.querySelectorAll('[href^="data:"]')).toHaveLength(2);
   });
 
   it('ページの中の節へのリンクは残す', async () => {
@@ -124,7 +188,7 @@ describe('スクリプトを止めた HTML', () => {
       const body = await (await frameOf(html, true)).text();
       const sent = body.slice(doctype.length).replaceAll(text, '');
       expect(sent, `境目は tags の ${before} 文字目`).toMatch(
-        /^<link rel="stylesheet" rel="prerender" href="\/\/example.com"><script><\/script>\n<p style="[^"]*">[^<]*<br>[^<]*<\/p>\n$/,
+        /^<link rel="stylesheet" rel="prerender" hre&#102;="\/\/example.com"><script><\/script>\n<p style="[^"]*">[^<]*<br>[^<]*<\/p>\n$/,
       );
     }
   });
