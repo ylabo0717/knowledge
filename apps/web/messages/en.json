@@ -2178,6 +2178,8 @@
     "secrets": "The tasks aren't shown because the note may contain secrets."
   },
   "Avatar": {
+    "loadFailed": "Could not load your profile picture. Reload the page.",
+    "damaged": "The current picture cannot be displayed. Choose another picture or delete it.",
     "agent": "Change your picture. Other people can see it",
     "unreadable": "Couldn't load this image. Choose a PNG, JPEG, GIF, or WebP image.",
     "failed": "Couldn't change your picture. Try again.",

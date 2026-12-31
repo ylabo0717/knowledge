@@ -1087,14 +1087,14 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         const [first, second] = [await reserved(f), await reserved(f)];
         const claim = (now: Date) => f.cleanups.claimDue(now, new Date(now.getTime() + 1));
 
-        expect(await f.repository.setAvatar(user.id, first, at)).toBe(true);
+        expect(await f.repository.setAvatar(user.id, first, at, null)).toBe(true);
         expect((await f.repository.findById(user.id))?.avatarId).toBe(first);
         expect(await claim(at)).toBeNull();
-        expect(await f.repository.setAvatar(user.id, second, at)).toBe(true);
+        expect(await f.repository.setAvatar(user.id, second, at, first)).toBe(true);
         expect((await f.repository.findById(user.id))?.avatarId).toBe(second);
         expect(await claim(at)).toBe(avatarStorageKey(first));
         await f.cleanups.release(avatarStorageKey(first));
-        expect(await f.repository.setAvatar(user.id, null, at)).toBe(true);
+        expect(await f.repository.setAvatar(user.id, null, at, second)).toBe(true);
         expect((await f.repository.findById(user.id))?.avatarId).toBeNull();
         expect(await claim(at)).toBe(avatarStorageKey(second));
         await f.cleanups.release(avatarStorageKey(second));
@@ -1102,22 +1102,41 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         expect(await claim(later)).toBeNull();
       });
 
+      it('同じ画像に対する置き換えと削除のうち片方だけが確定し、予約も一致する', async () => {
+        const f = await create();
+        const user = await f.repository.signIn(newEmail(), at);
+        const old = await reserved(f);
+        const next = await reserved(f);
+        await f.repository.setAvatar(user.id, old, at, null);
+        const [put, remove] = await Promise.all([
+          f.repository.setAvatar(user.id, next, at, old),
+          f.repository.setAvatar(user.id, null, at, old),
+        ]);
+        expect([put, remove]).toEqual(put === true ? [true, 'conflict'] : ['conflict', true]);
+        expect((await f.repository.findById(user.id))?.avatarId).toBe(put === true ? next : null);
+        expect(await f.cleanups.claimDue(at, later)).toBe(avatarStorageKey(old));
+        await f.cleanups.release(avatarStorageKey(old));
+        expect(await f.cleanups.claimDue(later, new Date(later.getTime() + 1))).toBe(
+          put === true ? null : avatarStorageKey(next),
+        );
+      });
+
       it('予約がないか、回収が始まっていれば、替えず、前の画像も予約せず false。いない人も false', async () => {
         const f = await create();
         const user = await f.repository.signIn(newEmail(), at);
         const current = await reserved(f);
-        await f.repository.setAvatar(user.id, current, at);
+        await f.repository.setAvatar(user.id, current, at, null);
 
-        expect(await f.repository.setAvatar(user.id, crypto.randomUUID(), at)).toBe(false);
+        expect(await f.repository.setAvatar(user.id, crypto.randomUUID(), at, current)).toBe(false);
         const collected = await reserved(f);
         const claim = () => f.cleanups.claimDue(later, new Date(later.getTime() + 1));
         expect(await claim()).toBe(avatarStorageKey(collected));
-        expect(await f.repository.setAvatar(user.id, collected, at)).toBe(false);
+        expect(await f.repository.setAvatar(user.id, collected, at, current)).toBe(false);
         expect((await f.repository.findById(user.id))?.avatarId).toBe(current);
         expect(await claim()).toBeNull();
 
         const unused = await reserved(f);
-        expect(await f.repository.setAvatar(crypto.randomUUID(), unused, at)).toBe(false);
+        expect(await f.repository.setAvatar(crypto.randomUUID(), unused, at, null)).toBe(false);
         expect(await claim()).toBe(avatarStorageKey(unused));
       });
 
@@ -1126,7 +1145,7 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         const user = await f.repository.signIn(newEmail(), at);
         const avatarId = await reserved(f);
         expect(await f.repository.usesStorageKey(avatarStorageKey(avatarId))).toBe(false);
-        await f.repository.setAvatar(user.id, avatarId, at);
+        await f.repository.setAvatar(user.id, avatarId, at, null);
         expect(await f.repository.usesStorageKey(avatarStorageKey(avatarId))).toBe(true);
         expect(await f.repository.usesStorageKey(`attachments/${avatarId}`)).toBe(false);
       });

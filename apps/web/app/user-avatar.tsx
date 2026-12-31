@@ -28,11 +28,16 @@ export function UserAvatar({
   user,
   size = 'small',
   version,
+  source,
+  onImageFailed,
   onImageShown,
 }: {
   user: { id: string; displayName: string; disabled: boolean };
   size?: keyof typeof SIZES;
   version?: number;
+  /** 設定では比較に使う ETag と一緒に取った画像を渡す。null は画像なし */
+  source?: string | null;
+  onImageFailed?: () => void;
   onImageShown?: () => void;
 }) {
   const { authorName } = useNoteWords();
@@ -43,11 +48,12 @@ export function UserAvatar({
       className={`relative inline-grid shrink-0 select-none place-items-center overflow-hidden rounded-full font-bold leading-none ${SIZES[size]} ${tone}`}
     >
       {avatarInitial(authorName(user))}
-      {!user.disabled && (
+      {!user.disabled && source !== null && (
         <AvatarImage
-          key={version}
-          src={`/avatars/${user.id}${version === undefined ? '' : `?v=${version}`}`}
+          key={source ?? version}
+          src={source ?? `/avatars/${user.id}${version === undefined ? '' : `?v=${version}`}`}
           onShown={onImageShown}
+          onFailed={onImageFailed}
         />
       )}
     </span>
