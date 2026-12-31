@@ -510,7 +510,12 @@ export function notesRouter(deps: AppDeps) {
         const { id, ...change } = input;
         const result = await setNoteStatus(deps, context.viewer, id, change);
         if (result.kind === 'not_found') throw errors.NOT_FOUND();
-        if (result.kind === 'successor_changed') throw errors.SUCCESSOR_CHANGED();
+        if (result.kind === 'successor_replaced' || result.kind === 'successor_republished')
+          throw errors.SUCCESSOR_CHANGED({
+            data: {
+              reason: result.kind === 'successor_replaced' ? 'link' : 'revision',
+            },
+          });
         if (result.kind === 'successor_cycle') throw errors.SUCCESSOR_CYCLE();
         if (result.kind !== 'changed') throw errors.SUCCESSOR_UNAVAILABLE();
         return { status: result.status, successor: result.successor };

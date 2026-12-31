@@ -8,8 +8,7 @@ import { XIcon } from '../../../components/ui/icons';
 import { browserApi, type SearchResult } from '../../../lib/api';
 import { useApiErrorMessage } from '../../../lib/api-error-message';
 import { focusStays } from '../../../lib/focus-stays';
-import { latestOnly } from '../../../lib/latest-only';
-import { type SuccessorChoice, saveSuccessor } from '../../../lib/successor';
+import { successorQueue } from '../../../lib/successor';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { Failure } from '../../failure-message';
 import { NoteFinder, numberedTitle, SelectionLink } from '../../note-finder';
@@ -25,9 +24,7 @@ export function SuccessorPicker({ id, successorId }: { id: string; successorId: 
   const errorMessage = useApiErrorMessage();
   const router = useRouter();
   const box = useRef<HTMLDivElement>(null);
-  const [save] = useState(() =>
-    latestOnly((choice: SuccessorChoice) => saveSuccessor(browserApi.notes, id, choice)),
-  );
+  const [save] = useState(() => successorQueue(browserApi.notes, id));
   const [candidate, setCandidate] = useState<SearchResult | 'saving' | null>(null);
   const [result, setResult] = useState<{ done: string } | { error: string } | null>(null);
 
@@ -36,14 +33,20 @@ export function SuccessorPicker({ id, successorId }: { id: string; successorId: 
     setCandidate('saving');
     const stays = focusStays();
     setResult(null);
-    const saved = await save(next);
+    const saved = await save(
+      typeof next === 'string'
+        ? next
+        : { id: next.id, revision: next.revision, expectedSuccessorId: successorId },
+    );
     // 待つ間に選び直したら、最後に選んだものの結果だけを出す。
     if (saved === undefined) return;
-    // 通信が切れたら同じ候補で試せるようにする。待つ間に選び直した候補は上書きしない。
+    // 案内先が変わったときや通信が切れたときは同じ候補で試せるようにする。待つ間に選び直した候補は上書きしない。
     const retry =
-      typeof next !== 'string' && saved.kind === 'failed' && saved.error instanceof TypeError;
+      typeof next !== 'string' &&
+      (saved.kind === 'replaced' || (saved.kind === 'failed' && saved.error instanceof TypeError));
     setCandidate((current) => (current === 'saving' ? (retry ? next : null) : current));
     switch (saved.kind) {
+      case 'replaced':
       case 'failed':
         setResult({ error: errorMessage(saved.error, t('failed')) });
         break;
