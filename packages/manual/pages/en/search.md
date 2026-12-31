@@ -1,6 +1,6 @@
 # Find a note
 
-You can find notes by words, tags, or people's names. You can also search by filename or by text extracted from an attachment.
+You can find notes by words, tags, or people's names. You can also find books by words in their titles or descriptions. You can also search by filename or by text extracted from an attachment.
 
 When text in a PDF matches your search, open the filename in the same tab to jump to the first matching page. Follow the links to the previous or next matching page. You can select and copy text below each page. For CSV and other plain text files, the viewer shows up to the first 100,000 characters. Choose “Source note” to return to the note that links to the file.
 
@@ -12,7 +12,7 @@ Select **Search** at the top of the page or press Ctrl+K (⌘K on a Mac).
 
 1. Enter a word or phrase, a tag, or a person's name.
 2. To see all notes containing the text you entered, select “Search all notes for” followed by your search text.
-3. If you see the note you want in the suggestions, select it to open it directly.
+3. If you see the note or book you want in the suggestions, select it to open it directly.
 
 Suggestions don’t include the contents of attachments. Even if there are no suggestions, press Enter to search attachments too.
 

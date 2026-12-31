@@ -80,7 +80,7 @@ export function noteLinkClick(target: Element, page: URL): NoteLinkClick | null 
 }
 
 /**
- * ヘッダーの検索から、記事の候補を開かずに用を済ませたか（タグ・人・自分の下書きを開いた、検索のページで探し直した）。
+ * ヘッダーの検索から、記事の候補を開かずに用を済ませたか（本・タグ・人・自分の下書きを開いた、検索のページで探し直した）。
  * 「書く」は、探した記事がなかったので書くのだから、済ませたことにしない
  */
 export function leavesHeaderSearch(target: Element): boolean {

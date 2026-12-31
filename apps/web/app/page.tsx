@@ -42,37 +42,41 @@ import { RereadAfterReading } from './reread-after-reading';
 import { SavedSearchLinks } from './saved-searches';
 import { SectionSwitch } from './section-switch';
 import { SkeletonWhenSlow } from './skeleton-when-slow';
-import { currentTab, hint, otherTab, textLink } from './styles';
+import { currentTab, hint, homeColumns, otherTab, textLink } from './styles';
 import { WelcomeCard } from './welcome-card';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 /**
- * トップ。人気のタグの下で、「すべての更新」（初め）・「未読」・「フィード」・「フォロー中」を切り替え、一度に 1 つの一覧を出す（どの一覧があるかは lib/home-lists.ts の表）。
+ * トップ。人気のタグ（広い画面では一覧の右、狭い画面では一覧の上）のほかに、「すべての更新」（初め）・「未読」・「フィード」・「フォロー中」を切り替え、一度に 1 つの一覧を出す（どの一覧があるかは lib/home-lists.ts の表）。
  * どれもログインが要る。出している一覧だけを取り、カードのブックマークの初期の状態はその一覧の分をまとめて 1 回で取る（本人の Cookie で取り、共有のキャッシュには載せない）。
  * どの一覧でも、ほかの人のノートはカードの上でミュートできる（home-note-item.tsx）。自分のノートかを見分けるため、だれが見ているかも取る。
  * 一覧を取れなければ一覧の場所に再試行を出し、人気のタグ・切り替えはそのまま使える。ノートを探す・新しいノートを書く・タグの一覧へはヘッダーから移る
  */
 export default function Home({ searchParams }: { searchParams: SearchParams }) {
   return (
-    <main data-layout="list">
-      {/* 名前はヘッダーにあるので、見出しは読み上げにだけ出す */}
-      <h1 className="sr-only">knowledge</h1>
-      <SectionSwitch section="notes" />
-      <Suspense fallback={null}>
-        <HomeWelcome searchParams={searchParams} />
-      </Suspense>
+    <main data-layout="list" className={homeColumns}>
+      <div>
+        {/* 名前はヘッダーにあるので、見出しは読み上げにだけ出す */}
+        <h1 className="sr-only">knowledge</h1>
+        <SectionSwitch section="notes" />
+        <Suspense fallback={null}>
+          <HomeWelcome searchParams={searchParams} />
+        </Suspense>
+      </div>
       {/* 検索はどの画面でも同じヘッダーの検索を使い、トップに入力欄を二重に置かない */}
-      <div className="min-h-6">
+      <div className="min-h-6 xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:pt-2">
         <Suspense fallback={null}>
           <HomePopularTags searchParams={searchParams} />
         </Suspense>
       </div>
-      {/* この端末に保存した検索。保存がなければ何も出さない */}
-      <ClientMessages names={['SavedSearches', 'SearchConditions', 'CopyLink']}>
-        <SavedSearchLinks />
-      </ClientMessages>
-      <HomeLists searchParams={searchParams} />
+      <div>
+        {/* この端末に保存した検索。保存がなければ何も出さない */}
+        <ClientMessages names={['SavedSearches', 'SearchConditions', 'CopyLink']}>
+          <SavedSearchLinks />
+        </ClientMessages>
+        <HomeLists searchParams={searchParams} />
+      </div>
     </main>
   );
 }
@@ -97,7 +101,7 @@ async function HomeWelcome({ searchParams }: { searchParams: SearchParams }) {
 
 /** トップの人気のタグ。ログインが切れたときは、一覧と同じく送った位置のまま戻る */
 async function HomePopularTags({ searchParams }: { searchParams: SearchParams }) {
-  return <PopularTags path={await herePath(searchParams)} />;
+  return <PopularTags path={await herePath(searchParams)} beside />;
 }
 
 /** 一覧の中身が受け取るもの。cursor はその一覧の続きの位置で、ほかの一覧の位置は受け取らない */
@@ -119,7 +123,7 @@ async function HomeLists({ searchParams }: { searchParams: SearchParams }) {
   return (
     <>
       {/* スマートフォンでは一覧の切り替えだけで 1 行を使うので、AI 生成の切り替えは次の行に折り返す */}
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 xl:first:mt-0">
         <nav aria-label={t('switchLists')}>
           <ul className="m-0 flex list-none flex-wrap gap-1 p-0">
             {homeTabs(position).map((item) => (

@@ -63,7 +63,7 @@ export function CommandList(props: Omit<ComponentProps<typeof UiCommandList>, 'c
   );
 }
 
-/** 名前を付けた候補のまとまり（記事・タグ・人など） */
+/** 名前を付けた候補のまとまり（記事・本・タグ・人など） */
 export function CommandGroup({ label, children }: { label: string; children: ReactNode }) {
   return (
     <UiCommandGroup className="py-1">

@@ -10,50 +10,45 @@ import { sectionData } from '../../lib/page-failure';
 import { headingTitle } from '../../lib/page-title';
 import { DEFAULT_TEXT_MATCH } from '../../lib/text-search';
 import { EmptyState } from '../empty-state';
-import { ListForm, ListLink, ListStart } from '../list-start';
+import { ListLink, ListStart } from '../list-start';
 import { PagedList } from '../paged-list';
 import { RefusedQuery } from '../refused-query';
-import { SearchField } from '../search-form';
 import { SectionSwitch } from '../section-switch';
 import { SkeletonWhenSlow } from '../skeleton-when-slow';
-import { hint, linkButton, textLink } from '../styles';
+import { homeColumns, linkButton, textLink } from '../styles';
 import { BookItem } from './book-item';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 export const generateMetadata = headingTitle('Books');
 
-/** 本の一覧。公開の本と自分の本を、更新の新しい順に並べ、題か紹介文の言葉で絞れる（中身は GET /books）。ログインが要る */
+/** 本の一覧。公開の本と自分の本を、更新の新しい順に並べる（中身は GET /books）。ログインが要る */
 export default function BooksPage({ searchParams }: { searchParams: SearchParams }) {
   const t = useTranslations('Books');
   return (
-    <main data-layout="list">
-      {/* 名前はすぐ下の切り替えに出るので、見出しは読み上げにだけ出す */}
-      <h1 className="sr-only">{t('title')}</h1>
-      <SectionSwitch section="books" />
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <p className={`${hint} m-0`}>{t('guide')}</p>
-        <Link href="/books/new" className={linkButton('primary')}>
-          <PlusIcon />
-          {t('create')}
-        </Link>
+    <main data-layout="list" className={homeColumns}>
+      <div>
+        {/* 名前はすぐ下の切り替えに出るので、見出しは読み上げにだけ出す */}
+        <h1 className="sr-only">{t('title')}</h1>
+        <SectionSwitch section="books">
+          <Link href="/books/new" className={linkButton('default', 'small')}>
+            <PlusIcon className="max-[24rem]:hidden" />
+            {t('create')}
+          </Link>
+        </SectionSwitch>
+        <SkeletonWhenSlow kind="list" content={Books({ searchParams })} />
       </div>
-      <SkeletonWhenSlow kind="list" content={Books({ searchParams })} />
     </main>
   );
 }
 
-/** 検索欄と、言葉に一致する本（言葉がなければ全部）の一覧 */
+/** 言葉に一致する本（言葉がなければ全部）の一覧。言葉は検索の結果の「一致する本をすべて見る」から渡る。検索欄は、ヘッダーの検索と二重になるので置かない */
 async function Books({ searchParams }: { searchParams: SearchParams }) {
   const t = await getTranslations('Books');
   const query = booksQuery(await searchParams);
   const { q } = query;
   return (
     <>
-      {/* 言葉が替わったら欄を作り直す（言葉を外したのに欄に残らないように）。前の言葉の一致のしかたは送らず、既定（DEFAULT_TEXT_MATCH）で探す */}
-      <ListForm key={q} action="/books" role="search" className="mb-4 max-w-120">
-        <SearchField q={q ?? ''} label={t('search')} />
-      </ListForm>
       {q !== undefined && (
         <p className="wrap-anywhere mt-0">
           {t.rich('containing', {

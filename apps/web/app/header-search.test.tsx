@@ -8,6 +8,9 @@ import { WithMessages } from '../i18n/testing';
 vi.mock('next/navigation', () => ({ useRouter: () => ({}), usePathname: () => '/' }));
 const daily = vi.hoisted(() => vi.fn(async () => ({ notes: [] as unknown[] })));
 const search = vi.hoisted(() => vi.fn());
+const books = vi.hoisted(() =>
+  vi.fn(async () => ({ books: [] as unknown[], nextCursor: null as string | null })),
+);
 vi.mock('../lib/api', () => ({
   browserApi: {
     search,
@@ -17,6 +20,7 @@ vi.mock('../lib/api', () => ({
       get: async () => ({ id: 'u-1' }),
       drafts: async () => ({ drafts: [] }),
     },
+    books: { list: books },
     tags: { list: async () => ({ tags: [] }) },
     authors: { list: async () => ({ authors: [] }) },
   },
@@ -59,6 +63,62 @@ it('書いた人が古いとしたノートの候補は、名前に「古い情�
     (a) => [...a.querySelectorAll('span:not(:has(*))')].map((part) => part.textContent).join(' '),
   );
   expect(names).toEqual(['ERR_42 復旧手順 古い情報 佐藤', 'ERR_42 復旧手順 佐藤']);
+});
+
+it('一致した本も候補に出て、本のページを直接開ける', async () => {
+  search.mockResolvedValue({
+    results: [],
+    hasIdentifierTerms: false,
+    highlights: [],
+    nextCursor: null,
+  });
+  books.mockResolvedValueOnce({
+    books: [{ id: 'b-1', title: '復旧の手順集', emoji: null, author }],
+    nextCursor: null,
+  });
+  await show('復旧');
+  const book = document.querySelector('a[href="/books/b-1"]');
+  expect(book?.textContent).toContain('復旧の手順集');
+  expect(book?.closest('[role=group]')?.getAttribute('aria-labelledby')).toBeTruthy();
+  expect(document.querySelector('[role=status]')?.textContent).toContain('本 1 件');
+  expect(document.querySelector('a[href^="/books?"]')).toBeNull();
+});
+
+it.each([
+  ['ERR_42', '/books?q=ERR_42'],
+  // 語が多くて連続一致で探したときは、開いた一覧でも同じ探し方にする
+  ['a b c d e f g h i', '/books?q=a+b+c+d+e+f+g+h+i&match=literal'],
+])('候補に出しきれない本があれば、同じ探し方の本の一覧を開ける: %s', async (q, href) => {
+  search.mockResolvedValue({
+    results: [],
+    hasIdentifierTerms: false,
+    highlights: [],
+    nextCursor: null,
+  });
+  books.mockResolvedValueOnce({
+    books: [{ id: 'b-1', title: '復旧の手順集', emoji: null, author }],
+    nextCursor: 'next',
+  });
+  await show(q);
+  expect(document.querySelector('a[href^="/books?"]')?.getAttribute('href')).toBe(href);
+});
+
+it('本の候補だけを読み込めなければ、そのことを本の群の場所に出し、ほかの候補は出す', async () => {
+  search.mockResolvedValue({
+    results: [found('n-1', 'normal')],
+    hasIdentifierTerms: false,
+    highlights: [],
+    nextCursor: null,
+  });
+  books.mockRejectedValueOnce(new Error('届かない'));
+  await show('復旧');
+  expect(document.querySelector('a[href="/notes/n-1"]')).not.toBeNull();
+  expect(document.querySelector('[role=dialog]')?.textContent).toContain(
+    '本の候補を読み込めませんでした。上の「すべてのノートから検索」は使えます。',
+  );
+  expect(document.querySelector('[role=status]')?.textContent).toContain(
+    '本の候補は読み込めませんでした',
+  );
 });
 
 it('検索を開いたまま日付をまたいでも、画面に戻ると日本時間の今日のメモを選べる', async () => {
