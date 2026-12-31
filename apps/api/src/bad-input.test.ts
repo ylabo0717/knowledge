@@ -720,6 +720,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     'POST /admin/settings/semantic-search/check': { settings: semanticSearchSettings },
     'POST /notes/{id}/restore': { id: trashed.id, dailyDate },
     'DELETE /trash/{id}': { id: trashed.id },
+    'PATCH /notes/{id}/draft/section': { heading: '見出し', oldText: '検索の本文' },
     'PUT /notes/{id}/readers/{handle}': { id: limited.id, publishedRevision: null },
     'DELETE /notes/{id}/readers/{handle}': { id: limited.id },
     'PUT /notes/{id}/bookmark/review': {
