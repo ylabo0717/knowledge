@@ -110,7 +110,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 369,
-    undoFirst: [394],
+    undoFirst: [454, 394],
     fix: '22a6b762abb4317f95181c6ae219529bb42cbe41',
     files: ['app/notes/[id]/successor-picker.tsx'],
     test: 'app/notes/[id]/outdated-notice.test.tsx',
@@ -120,6 +120,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 370,
+    undoFirst: [453],
     fix: 'c4c09019f875eca74bcf36531582831e59c64d60',
     files: ['lib/body-quote.ts'],
     test: 'lib/body-quote.test.ts',
@@ -151,7 +152,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 374,
-    undoFirst: [423, 389, 382],
+    undoFirst: [452, 423, 389, 382],
     fix: '4788f6b7a2ad5998637c6ffec718c2ae5e3fbb82',
     files: ['lib/own-templates.ts'],
     test: 'lib/own-templates.test.ts',
@@ -183,7 +184,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 382,
-    undoFirst: [423, 389],
+    undoFirst: [452, 423, 389],
     fix: '699f17d30f5c2917cd42dc33da7b4e8dd25f61a0',
     files: ['lib/own-templates.ts'],
     test: 'lib/own-templates.test.ts',
@@ -194,7 +195,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 389,
-    undoFirst: [423],
+    undoFirst: [452, 423],
     fix: '19e59011adcb6e7865b4276d48ec53f9461b1632',
     files: ['lib/own-templates.ts'],
     test: 'lib/own-templates.test.ts',
@@ -254,6 +255,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 394,
+    undoFirst: [454],
     fix: 'e83792dbcdb6ea085b1367951256d63f63c8d8e2',
     files: ['app/notes/[id]/successor-picker.tsx'],
     test: 'app/notes/[id]/outdated-notice.test.tsx',
@@ -291,7 +293,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 398,
-    undoFirst: [440],
+    undoFirst: [453, 442, 440],
     fix: 'a4abc6abace69ac005063d7cd81d506ab8c35d3f',
     files: [
       'app/notes/[id]/comment-link.tsx',
@@ -410,6 +412,7 @@ const cases = [
   {
     workspace: 'apps/web',
     pr: 423,
+    undoFirst: [452],
     fix: '6336dfb1eb8a90d70e61bc67fd030ed4e2edca31',
     files: ['lib/own-templates.ts'],
     test: 'lib/own-templates.oracle.test.ts',
@@ -521,12 +524,40 @@ const cases = [
     failure:
       /^AssertionError: expected '半角の「162000」で検索' to be '半角の「162000」で検索（ノート 2 件）'/,
   },
+  {
+    workspace: 'apps/web',
+    pr: 454,
+    fix: 'a6466a68104dc6d639c1752d713ae0a1686c9592',
+    files: ['app/notes/[id]/successor-picker.tsx'],
+    test: 'app/notes/[id]/outdated-notice.test.tsx',
+    title: '差し替えが競合したら候補を保ち、最新の案内を確認してから保存する',
+    failure: /^AssertionError: expected '' to contain '確認'/,
+  },
+  {
+    workspace: 'apps/web',
+    pr: 452,
+    fix: '546cfb1677014c768b2bf45b0208b89121179188',
+    files: ['lib/own-templates.ts'],
+    test: 'lib/own-templates.test.ts',
+    title: '候補を表示した後に別件の文に変わり、ひな形から外れたら今の題と書き出しと編集先が分かる',
+    failure: /^AssertionError: expected "vi\.fn\(\)" to be called with arguments: .*t-1/,
+  },
+  {
+    workspace: 'apps/web',
+    pr: 453,
+    fix: '9b6d82820fc6a928d9e311e62cf719f6f32a8ec0',
+    files: ['app/notes/[id]/quote-comment.tsx'],
+    test: 'app/notes/[id]/quote-comment.test.tsx',
+    title: '同文の2つ目を引用後、末尾に段落を足しただけなら後の節へ戻る',
+    failure: /^AssertionError: expected <body>.* to be <p><\/p>/,
+  },
 ];
 
 // 再現例に含まれない後続修正も、取り消す対象は各例で指定したファイルに限る。
 const fixes = new Map(cases.map(({ pr, fix }) => [pr, fix]));
 fixes.set(381, '470d60499b988278d26a97fb4088d3f02eeba8b8');
 fixes.set(438, 'd2c9d153b66f66bae8ef677c39cec23075d974e4');
+fixes.set(442, 'c7117f359b187da0fee35ae1fa28b63cece15353');
 
 const root = resolve(import.meta.dirname, '..');
 const git = (...args) => execFileSync('git', args, { cwd: root, maxBuffer: 64 * 1024 * 1024 });
