@@ -4229,7 +4229,6 @@ export const contract = {
               .describe(
                 '同じ下書きの coEditors 全員のユーザー名（handle）。いなければ空の配列。順番を問わず照合し、いまと違えば公開せずに 409 PUBLISH_TARGET_CHANGED。省けば照合しない',
               ),
-            // MCP の publish_note は audience と clearOutdated を受け取らないので、ツールの説明にもなる上の description ではなく、ここで説明する
             audience: nextAudience
               .optional()
               .describe(

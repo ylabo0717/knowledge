@@ -29,7 +29,7 @@
 
 ## How to get to it (user POV)
 
-- Bearer トークンか、画面のログインのセッションで `GET` / `POST /api/v1/notes/<id>/comments`、`PATCH` / `DELETE /api/v1/comments/<cid>`。以下の操作では、一覧か投稿・編集の応答で確認した `version` を、編集は `baseVersion`、削除は `If-Match` に必ず付ける。MCP では `list_comments`（書くツールはない）。
+- Bearer トークンか、画面のログインのセッションで `GET` / `POST /api/v1/notes/<id>/comments`、`PATCH` / `DELETE /api/v1/comments/<cid>`。以下の操作では、一覧か投稿・編集の応答で確認した `version` を、編集は `baseVersion`、削除は `If-Match` に必ず付ける。MCP では `list_comments`・`create_comment`・`update_comment`・`delete_comment`。編集は `baseVersion`、削除は `version` に確認した版を指定する。
 - 画面の読む画面（`/notes/<id>`）の「コメント」の欄。
 
 ## Driving it with verify.sh
