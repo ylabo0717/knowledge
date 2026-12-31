@@ -1,5 +1,5 @@
 import { call } from './awkward-data.ts';
-import { expect, test } from './people.ts';
+import { expect, openAt, test } from './people.ts';
 
 for (const useToday of [true, false]) {
   test(`日付変更後の最初の入力を選んだ${useToday ? '当日' : '前日'}のメモだけに保存する`, async ({
@@ -7,9 +7,7 @@ for (const useToday of [true, false]) {
   }) => {
     const previous = '2026-12-31';
     const current = '2027-01-01';
-    await writer.clock.install({ time: new Date('2026-12-31T14:30:00Z') });
-    await writer.clock.pauseAt(new Date('2026-12-31T14:59:00Z'));
-    await writer.goto('/notes/new?dailyDate=2026-12-31');
+    await openAt(writer, '/notes/new?dailyDate=2026-12-31', new Date('2026-12-31T14:59:00Z'));
     const title = writer.getByRole('textbox', { name: 'タイトル' });
     await expect(writer.getByRole('textbox', { name: '本文' })).toBeVisible();
     await expect(title).toHaveValue(previous);
@@ -32,9 +30,7 @@ for (const useToday of [true, false]) {
 }
 
 test('日付変更後も打ちかけのタグを確定せず、入力を消したら保存先を選べる', async ({ writer }) => {
-  await writer.clock.install({ time: new Date('2026-12-31T14:30:00Z') });
-  await writer.clock.pauseAt(new Date('2026-12-31T14:59:00Z'));
-  await writer.goto('/notes/new?dailyDate=2026-12-31');
+  await openAt(writer, '/notes/new?dailyDate=2026-12-31', new Date('2026-12-31T14:59:00Z'));
   await expect(writer.getByRole('textbox', { name: '本文' })).toBeVisible();
   await writer.getByRole('button', { name: 'タグを追加', exact: true }).click();
   const tag = writer.getByPlaceholder('タグを追加（Enter で確定）');
@@ -49,9 +45,7 @@ test('日付変更後も打ちかけのタグを確定せず、入力を消し�
 });
 
 test('日付変更後はタグの警告が残っていても保存先を選べる', async ({ writer }) => {
-  await writer.clock.install({ time: new Date('2026-12-31T14:30:00Z') });
-  await writer.clock.pauseAt(new Date('2026-12-31T14:59:00Z'));
-  await writer.goto('/notes/new?dailyDate=2026-12-31');
+  await openAt(writer, '/notes/new?dailyDate=2026-12-31', new Date('2026-12-31T14:59:00Z'));
   await expect(writer.getByRole('textbox', { name: '本文' })).toBeVisible();
   await writer.getByRole('button', { name: 'タグを追加', exact: true }).click();
   const tag = writer.getByPlaceholder('タグを追加（Enter で確定）');

@@ -35,7 +35,7 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import remarkParse from 'remark-parse';
 import remarkRehype from 'remark-rehype';
-import { unified } from 'unified';
+import { type Processor, unified } from 'unified';
 import { SKIP, visit } from 'unist-util-visit';
 import { remarkBareUrls, sourceLength } from './bare-url.ts';
 import { remarkCjkEmphasis, STRIKETHROUGH } from './cjk-emphasis.ts';
@@ -1386,10 +1386,20 @@ const schema: SanitizeSchema = {
   tagNames: [...(defaultSchema.tagNames ?? []), 'aside', 'figure', 'figcaption'],
 };
 
+/**
+ * 先頭の BOM を改行にして読む。構文解析は BOM を数えずに読み飛ばすので、そのままだと、見出しやリンクの位置がすべて原文と 1 文字ずれる。
+ * 消すと長さが変わるので、本文の意味を変えない空行にする
+ */
+function remarkCountBom(this: Processor) {
+  const { parser } = this;
+  if (parser) this.parser = (markdown, file) => parser(markdown.replace(/^\uFEFF/, '\n'), file);
+}
+
 function noteParser(source?: string) {
   return (
     unified()
       .use(remarkParse)
+      .use(remarkCountBom)
       .use(remarkGfm, STRIKETHROUGH)
       // 日本語の文は空白を挟まずに書くので、強調の端と URL の終わりを読み分ける
       .use(remarkCjkEmphasis)

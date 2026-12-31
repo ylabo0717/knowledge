@@ -173,6 +173,7 @@ const BODIES: Record<string, Record<string, unknown>> = {
   'POST /notes/title-candidates': { titles: ['環境構築'] },
   'POST /notes': { title: '題', markdown: '本文' },
   'PATCH /notes/{id}': { markdown: '書き直した本文' },
+  'PATCH /notes/{id}/draft/section': { heading: '手順', newText: '書き直した節' },
   'POST /notes/{id}/views': {},
   'POST /notes/{id}/publish': { visibility: 'public', publishedRevision: null },
   'PUT /notes/{id}/visibility': { visibility: 'private', publishedRevision: null },
@@ -381,6 +382,7 @@ describe('GET /openapi.json の文書どおりに送る', () => {
     );
     expect(drafting.map(({ name }) => name).toSorted()).toEqual([
       'PATCH /notes/{id}',
+      'PATCH /notes/{id}/draft/section',
       'POST /attachments',
       'POST /attachments/upload-urls',
       'POST /notes',
@@ -471,6 +473,7 @@ describe('GET /openapi.json の文書どおりに送る', () => {
     );
     expect(requiring.map(({ name }) => name)).toEqual([
       'PATCH /notes/{id}',
+      'PATCH /notes/{id}/draft/section',
       'POST /notes/{id}/publish',
       'DELETE /trash/{id}',
       'PATCH /books/{id}',
@@ -584,6 +587,7 @@ describe('書き込み前の確認条件', () => {
   // GET 以外にはプレビューなどの照会もある。新しい操作を加えたら、確認時点の状態を必要とするか決める。
   const required: Record<string, string[]> = {
     'PATCH /notes/{id}': ['if-match'],
+    'PATCH /notes/{id}/draft/section': ['if-match'],
     'PUT /notes/{id}/bookmark/review': ['bookmarkedAt', 'revision'],
     'POST /notes/{id}/publish': ['if-match', 'publishedRevision', 'visibility'],
     'PUT /notes/{id}/visibility': ['publishedRevision', 'visibility'],

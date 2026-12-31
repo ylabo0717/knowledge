@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  attachmentLinks,
   HEADING_MAX_LENGTH,
   HTML_MAX_LENGTH,
   linkRefsIn,
@@ -583,6 +584,16 @@ describe('renderNote', () => {
       ['B', markdown.indexOf('## B')],
     ]);
     expect(r.html).toContain('<h2 id="引用">');
+  });
+
+  it('先頭に BOM があっても、見出しと添付のリンクの位置は原文と同じ', async () => {
+    const id = '00000000-0000-4000-8000-000000000001';
+    const markdown = `\uFEFF# A\n\n[a](/files/${id}/a.pdf)\n\n# B\n`;
+    const { headings, html } = await renderNote(markdown);
+    expect(headings.map((h) => h.offset)).toEqual([1, markdown.indexOf('# B')]);
+    expect(html).toBe((await renderNote(markdown.slice(1))).html);
+    const [link] = attachmentLinks(markdown, 'https://example.com');
+    expect(markdown.slice(link?.range?.from, link?.range?.to)).toBe(`/files/${id}/a.pdf`);
   });
 
   it('見出しごとに、原文で見出しが始まる位置を返す。脚注の見出しのように原文にないものは含めない', async () => {

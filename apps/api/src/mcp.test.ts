@@ -320,6 +320,8 @@ describe('MCP（/mcp）', () => {
         'get_backlinks',
         'get_book',
         'get_draft',
+        'get_draft_section',
+        'edit_draft',
         'get_note',
         'get_manual_page',
         'get_me',
@@ -909,7 +911,11 @@ describe('MCP（/mcp）', () => {
     // 案内を AI に渡さないクライアントもあるので、ツールの説明でも伝える
     const { tools } = await ai.listTools();
     const telling = tools.filter(({ description }) => description?.includes('get_site_guide'));
-    expect(telling.map(({ name }) => name).toSorted()).toEqual(['create_note', 'update_note']);
+    expect(telling.map(({ name }) => name).toSorted()).toEqual([
+      'create_note',
+      'edit_draft',
+      'update_note',
+    ]);
   });
 
   it('案内は、足せる分をすべて足しても、Claude Code が途中で切る 4,096 字に収まる', async () => {
@@ -1825,6 +1831,94 @@ describe('MCP（/mcp）', () => {
       await restWithoutHtml(s, bobSecret, `/notes/${shown}/insights`),
     );
     expect((await callError(alice, 'get_note_insights', { id: shown })).code).toBe('NOT_FOUND');
+  });
+
+  it.each([
+    // 改行で終わる文に替えても、書き換えていない次の行は入れない
+    ['x\n', 'y\n', { startLine: 1, endLine: 1, markdown: 'y' }],
+    ['x\nA', 'y\nB', { startLine: 1, endLine: 2, markdown: 'y\nB' }],
+    ['A', '', { startLine: 2, endLine: 2, markdown: '' }],
+    ['B', 'C\n', { startLine: 3, endLine: 3, markdown: 'C' }],
+  ])('edit_draft で %j を %j にすると、変わった行だけを返す', async (oldText, newText, changed) => {
+    const s = setup();
+    const ai = await s.connect(s.token('alice'));
+    const { id, version } = await call<Draft>(ai, 'create_note', {
+      title: '題',
+      markdown: 'x\nA\nB',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    expect(await call(ai, 'edit_draft', { id, version, oldText, newText })).toMatchObject({
+      changed,
+    });
+  });
+
+  it('get_draft_section で見出しと節を読み、edit_draft で一部だけを直す。全文は往復しない', async () => {
+    const s = setup();
+    const ai = await s.connect(s.token('alice', ['notes:draft']));
+    const markdown = '# 準備\n\n一\n\n# 設定\n\n待つのは30秒。\n\n# 確認\n\n一\n';
+    const { id, version } = await call<Draft>(ai, 'create_note', {
+      title: '手順',
+      markdown,
+      tags: ['障害'],
+      idempotencyKey: crypto.randomUUID(),
+    });
+
+    const outline = await call<{ headings: { anchor: string }[]; markdown: null }>(
+      ai,
+      'get_draft_section',
+      { id },
+    );
+    expect(outline).toMatchObject({ version, markdown: null });
+    expect(outline.headings.map(({ anchor }) => anchor)).toEqual(['準備', '設定', '確認']);
+    expect(await call(ai, 'get_draft_section', { id, heading: '設定' })).toMatchObject({
+      markdown: '# 設定\n\n待つのは30秒。\n\n',
+    });
+
+    const edited = await call(ai, 'edit_draft', {
+      id,
+      version,
+      heading: '設定',
+      oldText: '30秒',
+      newText: '60秒',
+    });
+    expect(edited).toMatchObject({
+      version: version + 1,
+      title: '手順',
+      tags: ['障害'],
+      publishedRevision: null,
+      changed: { startLine: 7, endLine: 7, markdown: '待つのは60秒。' },
+    });
+    expect(edited).not.toHaveProperty('markdown');
+    const expected = markdown.replace('30秒', '60秒');
+    expect(await call(ai, 'get_draft', { id })).toMatchObject({ markdown: expected });
+
+    // 断ったときは、本文も版も変わらない
+    for (const [args, code] of [
+      [{ version, oldText: '60秒', newText: '' }, 'CONFLICT'],
+      [{ version: version + 1, oldText: '一', newText: '二' }, 'TEXT_NOT_UNIQUE'],
+      [{ version: version + 1, oldText: '90秒', newText: '二' }, 'TEXT_NOT_FOUND'],
+      [{ version: version + 1, heading: 'ない', newText: '二' }, 'HEADING_NOT_FOUND'],
+      [{ version: version + 1, newText: '二' }, 'BAD_REQUEST'],
+    ] as const) {
+      expect((await callError(ai, 'edit_draft', { id, ...args })).code).toBe(code);
+    }
+    // 綴りを間違えた oldText を捨てて、節をまるごと替えない
+    const misspelled = await ai.callTool({
+      name: 'edit_draft',
+      arguments: {
+        id,
+        version: version + 1,
+        heading: '設定',
+        old_text: '60秒',
+        newText: '90秒',
+      },
+    });
+    expect(misspelled.isError).toBe(true);
+    expect(JSON.stringify(misspelled.content)).toContain('old_text');
+    expect(await call(ai, 'get_draft', { id })).toMatchObject({
+      version: version + 1,
+      markdown: expected,
+    });
   });
 
   it('list_tags に author を渡すと、その人のノートのタグだけを数える', async () => {
