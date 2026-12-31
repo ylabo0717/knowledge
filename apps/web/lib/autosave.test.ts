@@ -17,6 +17,7 @@ import {
   forkKeepsDraft,
   initialAutosave,
   keptAfter,
+  laterPeople,
   logoutStep,
   newAutosave,
   type Publication,
@@ -31,6 +32,7 @@ import {
   transition,
   type WaitingAttachments,
   waitingToSave,
+  withLaterPeople,
 } from './autosave';
 
 /** 当てるイベント。関数なら、そのときの状態から作る（そのとき画面に出ている内容を確かめて公開する、など） */
@@ -2804,6 +2806,28 @@ describe('ほかの人と交代で書く', () => {
     expect(state.note).toMatchObject({ coEditors: [HANAKO] });
     expect(state.target.coEditors).toEqual([HANAKO]);
     expect(state.status.kind).toBe('idle');
+  });
+
+  it('読み直しの応答に招待した人がいれば、届いた読者と確認値を一緒に使う', () => {
+    const before = latest(1, '題', '本文');
+    const now = { ...before, coEditors: [HANAKO], trashScope: 'b'.repeat(64) };
+    const response = {
+      ...now,
+      visibility: 'restricted' as const,
+      readers: [{ ...HANAKO, id: 'u-bob', handle: 'bob' }],
+      trashScope: 'c'.repeat(64),
+    };
+    expect(withLaterPeople(response, laterPeople(before, now))).toEqual(response);
+    for (const other of [
+      { ...HANAKO, id: 'u-other' },
+      { ...HANAKO, disabled: !HANAKO.disabled },
+    ]) {
+      const old = { ...before, coEditors: [other] };
+      expect(withLaterPeople(old, laterPeople(before, now))).toMatchObject({
+        coEditors: [HANAKO],
+        trashScope: now.trashScope,
+      });
+    }
   });
 
   it('公開先の変更と招待のたびに移動の確認値も受け取る', () => {

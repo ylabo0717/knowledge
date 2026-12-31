@@ -40,7 +40,7 @@ const reader = { ...person, id: 'b', handle: 'b' };
 /** 公開範囲のダイアログで「変更を反映」を押して、確定した公開先 */
 const limit = {
   type: 'audienceChanged',
-  trashScope: 'a'.repeat(64),
+  trashScope: 'c'.repeat(64),
   current: {
     visibility: 'restricted',
     readers: [reader],
@@ -163,6 +163,24 @@ const histories: History[] = [
     expected: { ...invited, audience: ['restricted', 'b'] },
   },
   {
+    name: '招待を反映した保存の応答で別の画面が変えた公開先と移動の確認値を一緒に受け取る',
+    events: [
+      ...saving,
+      invite,
+      {
+        type: 'saved',
+        current: {
+          ...note(2, '追記'),
+          visibility: 'restricted',
+          readers: [reader],
+          coEditors: [person],
+          trashScope: 'd'.repeat(64),
+        },
+      },
+    ],
+    expected: { ...invited, audience: ['restricted', 'b'], trashScope: 'd'.repeat(64) },
+  },
+  {
     name: '公開後にも招待が残る',
     events: [publish, invite, { type: 'published', note: { ...current, publishedRevision: 1 } }],
     expected: invited,
@@ -192,7 +210,7 @@ const histories: History[] = [
       limit,
       { type: 'saved', current: { ...note(2, '追記'), coEditors: [person] } },
     ],
-    expected: limited,
+    expected: { ...limited, trashScope: 'c'.repeat(64) },
   },
   {
     name: '変えた公開範囲は、引き継ぎの古い応答で戻さない',

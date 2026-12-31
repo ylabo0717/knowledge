@@ -472,8 +472,19 @@ export function withLaterPeople<T extends Audience & ChosenPeople>(
   note: T,
   change?: LaterPeople,
 ): T {
-  // 非公開のノートに共同編集者はいない
-  if (!change || (change.visibility === undefined && note.visibility === 'private')) return note;
+  if (!change) return note;
+  // 公開範囲も自分で変えた場合は、選んだ相手と確認値の全部を優先する。
+  if (change.visibility === undefined) {
+    // 非公開のノートに共同編集者はいない
+    if (note.visibility === 'private') return note;
+    // 応答がすでに招待や解除を反映していれば、応答で届いた読者と確認値を一緒に使う。
+    const editors = new Map(note.coEditors.map(({ id, disabled }) => [id, disabled]));
+    if (
+      editors.size === change.coEditors.length &&
+      change.coEditors.every(({ id, disabled }) => editors.get(id) === disabled)
+    )
+      return note;
+  }
   return { ...note, ...change };
 }
 
@@ -732,7 +743,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
         : { visibility, readers, coEditors, trashScope };
       return stay({
         ...settlePeople(state, later),
-        note: withLaterPeople(state.note, later),
+        note: { ...state.note, ...later },
         target: { ...state.target, coEditors },
         targetChanged: state.targetChanged && withLaterPeople(state.targetChanged, later),
       });
