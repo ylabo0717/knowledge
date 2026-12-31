@@ -837,7 +837,13 @@ describe('自分の設定の変更（PATCH /api/v1/me）', () => {
       displayName: 'alice',
       introduction: first,
     });
-    expect((await save({ ...name, baseIntroduction: first, introduction: next })).status).toBe(200);
+    // 応答だけが届かなかったときは同じ要求を送り直せる
+    for (const attempt of [1, 2]) {
+      expect(
+        (await save({ ...name, baseIntroduction: first, introduction: next })).status,
+        String(attempt),
+      ).toBe(200);
+    }
     expect((await save({ ...name, displayName: '古い操作' })).status).toBe(409);
     expect(await (await app.request('/api/v1/me', { headers: { cookie } })).json()).toMatchObject({
       displayName: '新しい名前',

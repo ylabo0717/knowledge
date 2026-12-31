@@ -511,6 +511,14 @@ export class PostgresUserRepository implements UserRepository {
     const mails = changes.notificationMails;
     const intro = changes.introduction;
     const base = changes.baseIntroduction;
+    // 応答だけ失って同じ要求を送ることがある。自己紹介は3項目まとめて同じ場合だけ保存済み。
+    const matches = (value: UserProfileChanges['baseIntroduction']) =>
+      value &&
+      and(
+        eq(users.affiliation, value.affiliation),
+        eq(users.bio, value.bio),
+        eq(users.interests, value.interests),
+      );
     const [row] = await this.db
       .update(users)
       .set({
@@ -550,10 +558,13 @@ export class PostgresUserRepository implements UserRepository {
           eq(users.id, id),
           changes.baseDisplayName === undefined
             ? undefined
-            : eq(users.displayName, changes.baseDisplayName),
-          base && eq(users.affiliation, base.affiliation),
-          base && eq(users.bio, base.bio),
-          base && eq(users.interests, base.interests),
+            : or(
+                eq(users.displayName, changes.baseDisplayName),
+                changes.displayName === undefined
+                  ? undefined
+                  : eq(users.displayName, changes.displayName),
+              ),
+          base && or(matches(base), matches(intro)),
         ),
       )
       .returning(columns);

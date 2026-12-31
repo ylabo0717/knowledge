@@ -463,7 +463,7 @@ export interface UserRepository {
   setAvatar(id: string, avatarId: string | null, at: Date): Promise<boolean>;
   /** 保存先のキーが storageKey の画像を、アイコンにしている人がいるか */
   usesStorageKey(storageKey: string): Promise<boolean>;
-  /** 自分の設定を変え、変えたユーザーを返す。見つからないか確認した値と違えば、何も変えず null */
+  /** 自分の設定を変え、変えたユーザーを返す。見つからないか確認した値にも保存する値にも一致しなければ、何も変えず null */
   updateProfile(id: string, changes: UserProfileChanges): Promise<User | null>;
   /**
    * 役割を変え、変えたユーザーを返す。見つからなければ何もせず null。

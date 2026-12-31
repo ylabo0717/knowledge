@@ -5,6 +5,7 @@ const savedAt = new Date('2026-12-31T00:00:00Z');
 const old = { affiliation: '', bio: '', interests: [] };
 const changes = {
   none: {},
+  retry: { displayName: '新しい名前', introduction: { ...old, bio: '新しい紹介', savedAt } },
   name: { displayName: '別の名前' },
   affiliation: { introduction: { ...old, affiliation: '開発部', savedAt } },
   bio: { introduction: { ...old, bio: '紹介', savedAt } },
@@ -26,6 +27,7 @@ oracleProperty({
   histories,
   label: ({ other, write }) => `${other}/${write}`,
   model: ({ other, write }) => {
+    if (other === 'retry') return [true, '新しい名前', '', '新しい紹介', []];
     const name = other === 'name';
     const intro = other !== 'none' && !name;
     const ok = !(name && write !== 'intro') && !(intro && write !== 'name');
