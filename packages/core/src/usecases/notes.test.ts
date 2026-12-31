@@ -97,6 +97,7 @@ import {
   takeOverEditing,
   titleCandidates,
   trashNote,
+  trashScope,
   updateNote,
 } from './notes.js';
 import { revertTokenWrites } from './token-writes.js';
@@ -160,6 +161,7 @@ const note = (over: Partial<Note> = {}): Note => ({
 });
 
 const draft = (over: Partial<NoteDraft> = {}): NoteDraft => ({
+  trashGeneration: 0,
   createdByType: 'human',
   id: 'n-1',
   ownerId: 'u-owner',
@@ -3691,7 +3693,13 @@ describe('公開範囲とゴミ箱', () => {
   it('ゴミ箱に移しても戻しても、指定した人は変えない', async () => {
     const row = { visibility: 'restricted', readers: [person('bob')] } as const;
     const kept = withLocked(locked({ ...row, readers: [...row.readers] }));
-    await trashNote(kept.deps, human, 'n-1', { version: 3, publishedRevision: null });
+    await trashNote(
+      kept.deps,
+      human,
+      'n-1',
+      { version: 3, publishedRevision: null },
+      (scope) => scope === trashScope(locked({ ...row, readers: [...row.readers] })),
+    );
     expect(kept.onlyAccessChange()).toMatchObject({ change: { readerIds: ['u-bob'] } });
     const trashed = withLocked(locked({ ...row, readers: [...row.readers], deletedAt: at }));
     await restoreNote(trashed.deps, human, 'n-1', 1);
@@ -3703,7 +3711,13 @@ describe('公開範囲とゴミ箱', () => {
       for (const viewer of [human, agent]) {
         const { deps, onlyAccessChange } = withLocked(locked({ visibility: 'private' }));
         expect(
-          await trashNote(deps, viewer, 'n-1', { version: 3, publishedRevision: null }),
+          await trashNote(
+            deps,
+            viewer,
+            'n-1',
+            { version: 3, publishedRevision: null },
+            (scope) => scope === trashScope(locked({ visibility: 'private' })),
+          ),
         ).toEqual({ kind: 'trashed' });
         expect(onlyAccessChange()).toEqual({
           kind: 'write',
@@ -3724,7 +3738,13 @@ describe('公開範囲とゴミ箱', () => {
       for (const [row, viewer, kind] of deniedCases) {
         const { deps, onlyAccessChange } = withLocked(row);
         expect(
-          await trashNote(deps, viewer, 'n-1', { version: 3, publishedRevision: null }),
+          await trashNote(
+            deps,
+            viewer,
+            'n-1',
+            { version: 3, publishedRevision: null },
+            (scope) => scope === trashScope(locked({ visibility: 'private' })),
+          ),
         ).toEqual({ kind });
         expect(onlyAccessChange()).toEqual({ kind });
       }
@@ -4683,7 +4703,13 @@ describe('共同編集者が交代で書く', () => {
       removeReader(deps, viewer, 'n-1', 'carol'),
       addCoEditor(deps, viewer, 'n-1', 'bob'),
       removeCoEditor(deps, viewer, 'n-1', 'bob'),
-      trashNote(deps, viewer, 'n-1', { version: 3, publishedRevision: null }),
+      trashNote(
+        deps,
+        viewer,
+        'n-1',
+        { version: 3, publishedRevision: null },
+        (scope) => scope === trashScope(locked({ coEditors: [person('bob')] })),
+      ),
     ];
     const open = { session: sessionOf(bob) };
     // まだ公開していないノートも、下書きを読める共同編集者には、ないノートとは答えない

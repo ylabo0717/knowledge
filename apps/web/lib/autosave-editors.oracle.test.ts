@@ -17,9 +17,10 @@ const audienceOf = ({ visibility, readers }: AutosaveState['target']) => [
   peopleKey(readers),
 ];
 /** note-editor.tsx の loadLatest と同じく、読み始め（before）といま（now）の差を、届いた下書きに重ねる */
-const loadedPeople = (loaded: PublishTarget, before: PublishTarget, now: PublishTarget) => {
+type Loaded = PublishTarget & { trashScope: string };
+const loadedPeople = (loaded: Loaded, before: PublishTarget, now: Loaded) => {
   const shown = withLaterPeople(loaded, laterPeople(before, now));
-  return [...audienceOf(shown), peopleKey(shown.coEditors)];
+  return [...audienceOf(shown), peopleKey(shown.coEditors), shown.trashScope];
 };
 /** 非公開のノートを開いた */
 const hidden = ({ note: ref, target }: AutosaveState): Pick<AutosaveState, 'note' | 'target'> => ({
@@ -30,6 +31,7 @@ const hidden = ({ note: ref, target }: AutosaveState): Pick<AutosaveState, 'note
 const person = { id: 'a', handle: 'a', displayName: '花子', disabled: false };
 const invite = {
   type: 'coEditorsChanged',
+  trashScope: 'b'.repeat(64),
   visibility: 'public',
   readers: [],
   coEditors: [person],
@@ -39,6 +41,7 @@ const reader = { ...person, id: 'b', handle: 'b' };
 /** 公開範囲のダイアログで「変更を反映」を押して、確定した公開先 */
 const limit = {
   type: 'audienceChanged',
+  trashScope: 'c'.repeat(64),
   current: {
     visibility: 'restricted',
     readers: [reader],
@@ -68,8 +71,9 @@ interface History {
   initial?: AutosaveState;
   events: AutosaveEvent[];
   /** events の前に読み始め、あとに届いた最新の下書き */
-  loaded?: PublishTarget;
+  loaded?: Loaded;
   expected: {
+    trashScope?: string;
     note: (typeof person)[] | null;
     target: (typeof person)[];
     alternative?: (typeof person)[];
@@ -77,7 +81,7 @@ interface History {
     /** 公開範囲と読める人。画面に出すもの（audience）と、次の公開で確かめたことにするもの（confirmed） */
     audience?: string[];
     confirmed?: string[];
-    /** 届いた下書きを画面に合わせたもの。公開範囲、読める人、共同編集者の順 */
+    /** 届いた下書きを画面に合わせたもの。公開範囲、読める人、共同編集者、移動の確認値の順 */
     loaded?: string[];
     /** 結果の分からない公開を確かめ終えたあとの、公開のわけ */
     trouble?: AutosaveState['publishTrouble'];
@@ -86,9 +90,14 @@ interface History {
 
 const histories: History[] = [
   {
+    name: '共同編集者を確定したら同じ顔ぶれでも移動の確認値は新しいものを使う',
+    events: [invite, { ...invite, trashScope: 'e'.repeat(64) }],
+    expected: { ...invited, trashScope: 'e'.repeat(64) },
+  },
+  {
     name: '保存後にも招待が残る',
     events: [...saving, invite, { type: 'saved', current: note(2, '追記') }],
-    expected: invited,
+    expected: { ...invited, trashScope: 'b'.repeat(64) },
   },
   {
     name: '送信後に外した人を古い応答で戻さない',
@@ -125,7 +134,12 @@ const histories: History[] = [
   {
     name: '招待の応答で公開範囲も変わっていたら、画面にはいまの範囲を出し、公開先は確かめ直すまで変えない',
     events: [{ ...invite, visibility: 'restricted', readers: [reader] }],
-    expected: { ...invited, audience: ['restricted', 'b'], confirmed: ['public', ''] },
+    expected: {
+      ...invited,
+      audience: ['restricted', 'b'],
+      confirmed: ['public', ''],
+      trashScope: 'b'.repeat(64),
+    },
   },
   {
     name: '結果の分からない公開を確かめても、そのあとに変えた公開範囲を戻さない',
@@ -160,6 +174,24 @@ const histories: History[] = [
     expected: { ...invited, audience: ['restricted', 'b'] },
   },
   {
+    name: '招待を反映した保存の応答で別の画面が変えた公開先と移動の確認値を一緒に受け取る',
+    events: [
+      ...saving,
+      invite,
+      {
+        type: 'saved',
+        current: {
+          ...note(2, '追記'),
+          visibility: 'restricted',
+          readers: [reader],
+          coEditors: [person],
+          trashScope: 'd'.repeat(64),
+        },
+      },
+    ],
+    expected: { ...invited, audience: ['restricted', 'b'], trashScope: 'd'.repeat(64) },
+  },
+  {
     name: '公開後にも招待が残る',
     events: [publish, invite, { type: 'published', note: { ...current, publishedRevision: 1 } }],
     expected: invited,
@@ -189,7 +221,7 @@ const histories: History[] = [
       limit,
       { type: 'saved', current: { ...note(2, '追記'), coEditors: [person] } },
     ],
-    expected: limited,
+    expected: { ...limited, trashScope: 'c'.repeat(64) },
   },
   {
     name: '変えた公開範囲は、引き継ぎの古い応答で戻さない',
@@ -232,6 +264,11 @@ const histories: History[] = [
     expected: { ...limited, confirmed: ['public', ''], alternative: [] },
   },
   {
+    name: '画面で公開範囲を確定したら移動の確認値も同時に変える',
+    events: [limit],
+    expected: { ...limited, trashScope: 'c'.repeat(64) },
+  },
+  {
     name: '作成前は公開範囲の変更を受け付けない',
     initial: newAutosave('新規'),
     events: [limit],
@@ -241,25 +278,35 @@ const histories: History[] = [
     name: '下書きを読み込む間に公開範囲を変えたら、届いた古い公開範囲と共同編集者に戻さない',
     events: [limit],
     loaded: { ...current, coEditors: [person] },
-    expected: { ...limited, loaded: ['restricted', 'b', ''] },
+    expected: {
+      ...limited,
+      trashScope: 'c'.repeat(64),
+      loaded: ['restricted', 'b', '', 'c'.repeat(64)],
+    },
+  },
+  {
+    name: '下書きの読み直しより先に招待が終わったら、古い応答で招待と確認値を戻さない',
+    events: [invite],
+    loaded: current,
+    expected: { ...invited, loaded: ['public', '', 'a', 'b'.repeat(64)] },
   },
   {
     name: '下書きを読み込む間に招待しただけなら、届いた新しい公開範囲は使い、招待は残す',
     events: [invite],
-    loaded: limit.current,
-    expected: { ...invited, loaded: ['restricted', 'b', 'a'] },
+    loaded: { ...limit.current, coEditors: [person], trashScope: 'd'.repeat(64) },
+    expected: { ...invited, loaded: ['restricted', 'b', 'a', 'd'.repeat(64)] },
   },
   {
     name: '下書きを読み込む間に招待しても、届いた下書きが非公開なら共同編集者を付けない',
     events: [invite],
     loaded: { ...current, visibility: 'private' },
-    expected: { ...invited, loaded: ['private', '', ''] },
+    expected: { ...invited, loaded: ['private', '', '', 'a'.repeat(64)] },
   },
   {
     name: '最新の下書きを読んでいる間に、保存だけが済んだ（ほかの画面での変更を残す）',
     events: [...saving, { type: 'saved', current: note(2, '追記') }],
-    loaded: { ...limit.current, coEditors: [person] },
-    expected: { ...empty, loaded: ['restricted', 'b', 'a'] },
+    loaded: { ...limit.current, coEditors: [person], trashScope: 'd'.repeat(64) },
+    expected: { ...empty, loaded: ['restricted', 'b', 'a', 'd'.repeat(64)] },
   },
   ...[true, false].flatMap<History>((first) => {
     const order = first ? '招待が先' : '招待が後';
@@ -304,6 +351,9 @@ oracleProperty({
       const alternative =
         state.status.kind === 'conflict' ? state.status.current : state.targetChanged;
       result = {
+        ...(expected.trashScope
+          ? { trashScope: state.note.id === null ? null : state.note.trashScope }
+          : {}),
         note: state.note.id === null ? null : state.note.coEditors,
         target: state.target.coEditors,
         ...(state.note.id !== null && state.note.visibility === 'private'

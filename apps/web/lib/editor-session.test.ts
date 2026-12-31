@@ -29,6 +29,7 @@ import { asksBeforeUnload } from './testing/asks-before-unload';
 import { until } from './testing/until';
 
 const note = (id: string, version: number, markdown: string): NoteDraft => ({
+  trashScope: 'a'.repeat(64),
   createdByType: 'human',
   id,
   title: '手順書',
@@ -151,6 +152,7 @@ describe('ほかのページへ移ったあとに残った、保存できてい�
       const invite = () =>
         session.fire({
           type: 'coEditorsChanged',
+          trashScope: 'a'.repeat(64),
           visibility: 'public',
           readers: [],
           coEditors: [bob],
@@ -169,7 +171,13 @@ describe('ほかのページへ移ったあとに残った、保存できてい�
     write(session, { markdown: '変更' });
     session.fire({ type: 'save' });
     takeWrites();
-    session.fire({ type: 'coEditorsChanged', visibility: 'public', readers: [], coEditors: [bob] });
+    session.fire({
+      type: 'coEditorsChanged',
+      trashScope: 'a'.repeat(64),
+      visibility: 'public',
+      readers: [],
+      coEditors: [bob],
+    });
     const changed = takeWrites();
     await api.accept(2, id);
     expect(session.state.note).toMatchObject({ version: 2, coEditors: [bob] });
@@ -185,6 +193,7 @@ describe('ほかのページへ移ったあとに残った、保存できてい�
       const invited = () =>
         session.fire({
           type: 'coEditorsChanged',
+          trashScope: 'a'.repeat(64),
           visibility: 'public',
           readers: [],
           coEditors: [bob],
@@ -203,7 +212,13 @@ describe('ほかのページへ移ったあとに残った、保存できてい�
     const api = heldApi();
     const { session } = open(editorSession(initialAutosave(shared), api.send, 'u'), api);
     session.fire({ type: 'publish', confirmed: confirmationOf(session.state) });
-    session.fire({ type: 'coEditorsChanged', visibility: 'public', readers: [], coEditors: [] });
+    session.fire({
+      type: 'coEditorsChanged',
+      trashScope: 'a'.repeat(64),
+      visibility: 'public',
+      readers: [],
+      coEditors: [],
+    });
     await api.sent.at(-1)?.answer({ type: 'published', note: { ...shared, publishedRevision: 1 } });
     expect(session.state.note).toMatchObject({ publishedRevision: 1, coEditors: [] });
     expect(session.state.target.coEditors).toEqual([]);

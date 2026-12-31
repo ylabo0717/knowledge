@@ -122,6 +122,7 @@ beforeEach(() => {
   Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
   count += 1;
   server = {
+    trashScope: 'a'.repeat(64),
     createdByType: 'human',
     id: `n-${count}`,
     title: '手順書',

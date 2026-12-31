@@ -1638,22 +1638,41 @@ export async function takeOverEditing(
 export type TrashNoteResult =
   { kind: 'trashed' } | { kind: 'conflict' } | { kind: 'not_found' } | { kind: 'forbidden' };
 
+// 同じ内容のまま復元した場合も、前に開いた画面から移せないようにする。
+// 人の並びと表示名は確認の対象にしない。無効になった人は読めなくなるため区別する。
+export function trashScope(
+  note: Pick<NoteDraft, 'trashGeneration' | 'visibility' | 'readers' | 'coEditors'>,
+): string {
+  const people = (users: NoteDraft['readers']) =>
+    users.map(({ id, disabled }) => JSON.stringify([id, disabled])).toSorted();
+  return JSON.stringify([
+    note.trashGeneration,
+    note.visibility,
+    people(note.readers),
+    people(note.coEditors),
+  ]);
+}
+
 /**
  * ノートをゴミ箱に移す（DELETE /notes/{id}）。人も AI も同じ。完全に消す予定の日時は TRASH_RETENTION_DAYS 日後。
  * 公開範囲・下書き・公開中の版はそのまま残し、戻せば元どおりに見える。ゴミ箱のノートは本人にも読めないので、
- * 二度目は not_found。管理権限を確かめ、ロックした行の下書きか公開版が確認時と違えば移さず conflict を返す
+ * 二度目は not_found。管理権限を確かめ、ロックした行の下書き・公開版・世代・公開先のいずれかが確認時と違えば移さず conflict を返す
  */
 export async function trashNote(
   deps: Pick<NoteDeps, 'notes' | 'clock'>,
   viewer: Viewer,
   id: string,
   seen: Pick<NoteDraft, 'version' | 'publishedRevision'>,
+  matchesScope: (scope: string) => boolean,
 ): Promise<TrashNoteResult> {
   return moveToTrash(
     deps,
     viewer,
     id,
-    (current) => current.version === seen.version && !publishedRevisionChanged(current, seen),
+    (current) =>
+      current.version === seen.version &&
+      !publishedRevisionChanged(current, seen) &&
+      matchesScope(trashScope(current)),
   );
 }
 

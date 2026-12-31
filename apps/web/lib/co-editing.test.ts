@@ -6,6 +6,7 @@ import { isCoEditor, lookedEvent, openedAutosave } from './co-editing';
 const HANAKO = { id: 'u-hanako', handle: 'hanako', displayName: '花子', disabled: false };
 /** 太郎のノートの下書き。花子が共同編集者 */
 const draft = (editing: NoteDraft['editing']): NoteDraft => ({
+  trashScope: 'a'.repeat(64),
   createdByType: 'human',
   id: 'n1',
   title: '題',

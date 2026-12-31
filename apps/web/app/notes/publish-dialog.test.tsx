@@ -47,6 +47,7 @@ const press = (name: string) =>
 /** まだ公開していないノートの書く画面の状態 */
 const unpublished = (over: Partial<Draft> = {}, createdByType: 'human' | 'agent' = 'human') =>
   initialAutosave({
+    trashScope: 'a'.repeat(64),
     id: 'n-1',
     createdByType,
     version: 1,

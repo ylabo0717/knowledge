@@ -95,6 +95,7 @@ describe('exportOwnNotes', () => {
     const { deps, stored, audits } = setup(count);
     const drafts: NoteDraft[] = stored
       .map((note) => ({
+        trashGeneration: 0,
         ...note,
         ownerId: alice.userId,
         readers: [],
