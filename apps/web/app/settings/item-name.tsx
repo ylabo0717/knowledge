@@ -15,7 +15,7 @@ export function ItemName({
 }) {
   const t = useTranslations('Common');
   return (
-    <div className="flex items-center gap-1 [word-break:auto-phrase]">
+    <div className="flex items-center gap-1">
       {children}
       {help !== undefined && <HelpTip label={t('help', { label })}>{help}</HelpTip>}
     </div>
