@@ -1516,35 +1516,33 @@ describe('MCP（/mcp）', () => {
     );
   });
 
-  it.each([
-    ['0 個', 0],
-    ['1 個', 1],
-    ['2 個', 2],
-    ['100 個', 100],
-  ])('要求を並びにして 1 度に送ると、どれも実行せずに 400 で断る: %s', async (_, length) => {
-    const s = setup();
-    const secret = s.token('alice', ['notes:read', 'notes:write']);
-    const headers = { authorization: `Bearer ${secret}` };
-    const call = (id: number) => ({
-      jsonrpc: '2.0',
-      id,
-      method: 'tools/call',
-      params: { name: 'create_note', arguments: { idempotencyKey: `key-${id}`, title: '手順' } },
-    });
-    const drafts = async () => JSON.parse(await rest(s.app, secret, 'GET', '/me/notes/counts'));
-    const before = await drafts();
-    const res = await postRaw(
-      s.app,
-      headers,
-      Array.from({ length }, (_, id) => call(id)),
-    );
-    expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ jsonrpc: '2.0', error: { code: -32600 }, id: null });
-    expect(await drafts()).toEqual(before);
-    // 並びにしなければ、同じ要求が通る
-    expect((await postRaw(s.app, headers, call(1))).status).toBe(200);
-    expect(await drafts()).not.toEqual(before);
-  });
+  it.each([0, 1, 2, 100])(
+    '要求を並びにして 1 度に送ると、どれも実行せずに 400 で断る: %i 個',
+    async (length) => {
+      const s = setup();
+      const secret = s.token('alice', ['notes:read', 'notes:write']);
+      const headers = { authorization: `Bearer ${secret}` };
+      const call = (id: number) => ({
+        jsonrpc: '2.0',
+        id,
+        method: 'tools/call',
+        params: { name: 'create_note', arguments: { idempotencyKey: `key-${id}`, title: '手順' } },
+      });
+      const drafts = async () => JSON.parse(await rest(s.app, secret, 'GET', '/me/notes/counts'));
+      const before = await drafts();
+      const res = await postRaw(
+        s.app,
+        headers,
+        Array.from({ length }, (_, id) => call(id)),
+      );
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ jsonrpc: '2.0', error: { code: -32600 }, id: null });
+      expect(await drafts()).toEqual(before);
+      // 並びにしなければ、同じ要求が通る
+      expect((await postRaw(s.app, headers, call(1))).status).toBe(200);
+      expect(await drafts()).not.toEqual(before);
+    },
+  );
 
   /** REST の GET と同じ形の、AI には送らない html を除いた応答 */
   const restWithoutHtml = async (
