@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import playwright from '../apps/e2e/playwright.config.ts';
 import manual from '../apps/e2e/playwright.manual.config.ts';
@@ -14,6 +14,7 @@ const workflow = (file: string) =>
     // コメントに書いたもの（行末のコメントも）は走らない
     .replace(/(^|\s)#.*$/gm, '$1');
 const ci = workflow('ci.yml');
+const workflowCI = parse(readFileSync(new URL('ci.yml', workflows), 'utf8'));
 const all = (pattern: RegExp) => [...ci.matchAll(pattern)].map((match) => match.slice(1));
 
 /** 「1/3」の形で分けたテストの、分けた数だけの番号がそろっているか */
@@ -182,7 +183,7 @@ it.each([
   '%s で検査を省ける場合（same=%s）も、秘密情報とワークフローの検査は必須',
   (event, same, skipped) => {
     // check のシェルをそのまま実行して、GitHub に返す終了コードを見る
-    const command = check.split('run: |')[1] ?? '';
+    const command = workflowCI.jobs.check.steps[0].run;
     function verdict(target = '', result = '') {
       const omit: readonly string[] = skipped;
       const outcomes = results.map((job) => {
@@ -199,6 +200,64 @@ it.each([
         expect(verdict(job, result), `${job} ${result}`).toBe(1);
   },
 );
+
+describe('CI が 5 分を超えたときの警告', () => {
+  const slow = workflowCI.jobs.check.steps[1];
+  const at = (seconds: number) => new Date(seconds * 1000).toISOString().replace('.000', '');
+  const job = (name: string, created: number, started: number, completed: number) => ({
+    name,
+    conclusion: 'success',
+    created_at: at(created),
+    started_at: at(started),
+    completed_at: at(completed),
+  });
+  /** 実行の開始から `total` 秒で check が始まったときの出力。GitHub の応答だけを置き換える */
+  function output(total: number) {
+    const jobs = [
+      job('速い', 0, 5, 60),
+      job('待った', 10, 130, total - 1),
+      job('長い', 0, 5, total - 2),
+      { ...job('飛ばした', 0, total, total), conclusion: 'skipped' },
+      { ...job('check', total, total, 0), conclusion: null, completed_at: null },
+    ];
+    const gh = `gh() {
+      case "$2" in
+        repos/o/r/actions/runs/7) jq -r "$4" <<< "$RUN";;
+        "repos/o/r/actions/runs/7/jobs?per_page=100") echo "$JOBS";;
+        *) return 1;;
+      esac
+    }`;
+    const { status, stdout, stderr } = spawnSync('bash', ['-c', `${gh}\n${slow.run}`], {
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH,
+        REPO: 'o/r',
+        RUN_ID: '7',
+        RUN: JSON.stringify({ run_started_at: at(0) }),
+        JOBS: JSON.stringify({ jobs }),
+      },
+    });
+    expect(stderr).toBe('');
+    expect(status).toBe(0);
+    return stdout;
+  }
+
+  it('ちょうど 5 分までは警告しない', () => {
+    expect(output(300)).not.toContain('::warning');
+  });
+
+  it('5 分を超えたら、かかった時間と、遅く終わったジョブの実行と空き待ちの時間を警告する', () => {
+    expect(output(301).trim()).toBe(
+      '::warning title=CI が 5 分を超えた::5 分 1 秒かかった。遅く終わった順に、' +
+        '待った: 実行 2 分 50 秒・空き待ち 2 分 0 秒、長い: 実行 4 分 54 秒・空き待ち 0 分 5 秒、速い: 実行 0 分 55 秒・空き待ち 0 分 5 秒。' +
+        '対応は CLAUDE.md「プルリクエストの流れ」の 7',
+    );
+  });
+
+  it('混み具合で変わる時間を、マージの合否に使わない', () => {
+    expect(slow['continue-on-error']).toBe(true);
+  });
+});
 
 it('センサーの比較はオーナーが main で手動実行し、読み取りだけで同じ条件を試す', () => {
   const source = workflow('sensor-trial.yml');
@@ -246,7 +305,6 @@ it('main の push はその回のコミットを調べきり、同じ PR の古�
   );
 });
 
-const workflowCI = parse(readFileSync(new URL('ci.yml', workflows), 'utf8'));
 const [checkout] = workflowCI.jobs.static.steps;
 const gate = workflowCI.jobs.static.steps.find(
   (step: { name?: string }) => step.name === '自動レビューが収束しているかの確認',
