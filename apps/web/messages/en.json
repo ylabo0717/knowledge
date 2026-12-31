@@ -2840,7 +2840,7 @@
           "retry": "The retry was accepted. Check “Delivery status” in the admin pages in about a minute to see if it worked."
         },
         "webhooks": {
-          "retry": "The resend was accepted. Check “Webhooks” in the admin pages in a few seconds to see if it was delivered."
+          "retry": "The resend was accepted. Check “Webhooks” in the admin pages in about 15 seconds to see if it was delivered."
         }
       }
     }

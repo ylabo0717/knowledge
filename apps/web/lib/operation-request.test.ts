@@ -267,6 +267,19 @@ describe('依頼の内容の見せ方', () => {
     );
     expect(issuer('https://idp.ex\u0430mple.com')).toBe('https://idp.xn--exmple-4nf.com/');
     expect(issuer('https://idp.\texample.com')).toBe('https://idp.example.com/');
+    for (const sent of ['https://evil.example:443\\.idp', 'https://evil.example:\\.idp']) {
+      expect(issuer(sent)).toBe('https://evil.example/.idp');
+    }
+    expect(issuer('\ufeffhttps://evil.example\\.idp')).toBe('https://evil.example/.idp');
+    const server = (value: string) =>
+      requestRows(
+        'admin.ssoSettings.check',
+        { ...none, target: [{ field: 'server', value, detail: null }] },
+        {},
+        words,
+      )[0]?.value;
+    expect(server('https://evil.example\\.idp')).toBe('https://evil.example/.idp');
+    expect(server('mail.example.com:587')).toBe('mail.example.com:587');
     expect(
       requestRows('admin.semanticSearchSettings.update', none, { url: 'http://a\\.tei' }, words),
     ).toMatchObject([{ value: 'http://a/.tei' }]);

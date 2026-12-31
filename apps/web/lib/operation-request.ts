@@ -102,17 +102,22 @@ const TARGET_VALUES: Partial<
   userState: (state: 'active' | 'disabled' | 'pending', { t }) => t(`userState.${state}`),
   event: (type: FailedDelivery['type'], { deliveries }) => eventTypeText(type, deliveries),
   webhook: urlText,
+  server: urlText,
 };
 
 /**
  * つなぐ先の URL。「\」やタブ、似た形の文字を使うと、見た目と違うホストを指せる。
  * 書いてあるホストが実際につなぐホストと違えば、実際につなぐ形で見せる
  */
-function urlText(value: string): string {
-  if (!URL.canParse(value)) return value;
+function urlText(sent: string): string {
+  // 契約と同じく前後の空白を除く。URL が除かない空白（全角など）が付いていると、読めずに素通しになる
+  const value = sent.trim();
+  // メールサーバーは「ホスト:ポート」で、URL ではない
+  if (!/^https?:/i.test(value) || !URL.canParse(value)) return value;
   const { origin, href } = new URL(value);
   const written = value.toLowerCase();
-  const asWritten = written.startsWith(origin) && /^([:/]|$)/.test(written.slice(origin.length));
+  const asWritten =
+    written.startsWith(origin) && /^(:\d+)?(\/|$)/.test(written.slice(origin.length));
   return asWritten ? value : href;
 }
 
