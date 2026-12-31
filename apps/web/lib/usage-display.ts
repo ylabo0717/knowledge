@@ -187,3 +187,8 @@ export function sortThemes(themes: Theme[], key: ThemeSortKey): Theme[] {
   const value = (theme: Theme) => theme[key] ?? Number.NEGATIVE_INFINITY;
   return themes.toSorted((a, b) => value(b) - value(a) || b.reads - a.reads);
 }
+
+/** API が返した今期の初日を基準に、直前の28日間がすべて記録に含まれるか。 */
+export function canCompareContent(from: string, recordedSince: string | null): boolean {
+  return recordedSince !== null && Date.parse(from) - Date.parse(recordedSince) >= 28 * 86_400_000;
+}
