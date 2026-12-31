@@ -299,7 +299,7 @@ describe('受け取る側が失敗したときの配信', () => {
     await s.deps.comments.edit('c-1', {
       ...comment,
       mentionedUserIds: [first, added, s.owner],
-      baseEditedAt: null,
+      baseVersion: 0,
     });
     expect(await s.deliver()).toEqual({ delivered: 1, failed: [] });
 

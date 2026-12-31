@@ -269,6 +269,7 @@ async function rest(
   method: string,
   path: string,
   body?: unknown,
+  headers: Record<string, string> = {},
 ): Promise<string> {
   const res = await app.request(`/api/v1${path}`, {
     method,
@@ -276,6 +277,7 @@ async function rest(
       authorization: `Bearer ${secret}`,
       'content-type': 'application/json',
       'idempotency-key': crypto.randomUUID(),
+      ...headers,
     },
     body: body === undefined ? null : JSON.stringify(body),
   });
@@ -1838,7 +1840,7 @@ describe('MCP（/mcp）', () => {
     const s = setup();
     const [alice, bob] = [await s.connect(s.token('alice')), await s.connect(s.token('bob'))];
     const draft = await newNote(alice, '手順');
-    type Comment = { id: string; body: string; editedAt: string | null; authorType: string };
+    type Comment = { id: string; body: string; version: number; authorType: string };
     const post = { id: draft.id, body: 'なぜ？', idempotencyKey: 'key-1' };
     expect((await callError(bob, 'create_comment', post)).code).toBe('NOT_FOUND');
     await publishSeen(alice, draft);
@@ -1852,13 +1854,13 @@ describe('MCP（/mcp）', () => {
     expect(written).not.toHaveProperty('html');
     expect(await call(bob, 'create_comment', post)).toEqual(written);
     const reply = { ...post, body: '壊れるため', parentId: written.id, idempotencyKey: 'key-2' };
-    const { id: replyId } = await call<Comment>(alice, 'create_comment', reply);
+    const { id: replyId, version } = await call<Comment>(alice, 'create_comment', reply);
     const toReply = { ...reply, parentId: replyId, idempotencyKey: 'key-3' };
     expect((await callError(bob, 'create_comment', toReply)).code).toBe('INVALID_PARENT');
 
-    const edit = { id: written.id, body: 'なぜですか？', baseEditedAt: null };
+    const edit = { id: written.id, body: 'なぜですか？', baseVersion: written.version };
     expect((await callError(alice, 'update_comment', edit)).code).toBe('FORBIDDEN');
-    expect(await call(bob, 'update_comment', edit)).toMatchObject({ body: edit.body });
+    expect(await call(bob, 'update_comment', edit)).toMatchObject({ body: edit.body, version: 1 });
     const stale = await callError(bob, 'update_comment', { ...edit, body: '古いまま' });
     expect(stale).toMatchObject({ code: 'CONFLICT', data: { current: { body: edit.body } } });
     // 照合する値を省いて、先の編集を上書きさせない
@@ -1867,12 +1869,17 @@ describe('MCP（/mcp）', () => {
       true,
     );
 
-    expect((await callError(alice, 'delete_comment', { id: written.id })).code).toBe('FORBIDDEN');
+    const beforeEdit = { id: written.id, version: written.version };
+    expect((await callError(alice, 'delete_comment', beforeEdit)).code).toBe('FORBIDDEN');
+    expect((await callError(bob, 'delete_comment', beforeEdit)).code).toBe('CONFLICT');
+    expect(
+      (await bob.callTool({ name: 'delete_comment', arguments: { id: written.id } })).isError,
+    ).toBe(true);
     // REST では本文のない 204。成功したことが分かる値を返す
-    expect(await call(alice, 'delete_comment', { id: replyId })).toEqual({ done: true });
-    expect(await call(alice, 'delete_comment', { id: replyId })).toEqual({ done: true });
+    expect(await call(alice, 'delete_comment', { id: replyId, version })).toEqual({ done: true });
+    expect(await call(alice, 'delete_comment', { id: replyId, version })).toEqual({ done: true });
     expect(await call(bob, 'list_comments', { id: draft.id })).toMatchObject({
-      comments: [{ body: edit.body, replies: [] }],
+      comments: [{ body: edit.body, version: 1, replies: [] }],
     });
   });
 
@@ -1996,7 +2003,7 @@ describe('MCP（/mcp）', () => {
     const kept = await comment({ body: '**なぜ？**', quote });
     const removed = await comment({ body: '取り消す' });
     for (const parentId of [kept, removed]) await comment({ body: '返信', parentId });
-    await rest(s.app, bob, 'DELETE', `/comments/${removed}`);
+    await rest(s.app, bob, 'DELETE', `/comments/${removed}`, undefined, { 'if-match': '"0"' });
 
     const listed = await call<{ comments: { deleted: boolean }[] }>(reader, 'list_comments', {
       id: draft.id,

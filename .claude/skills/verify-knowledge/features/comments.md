@@ -4,17 +4,17 @@
 
 ## Sub-features
 
-- `comments-post`: `POST /notes/<id>/comments`（`{"body":"…"}`）は 201 で、書いたコメント（`deleted:false`、`parentId:null`、書いた人、`authorType`、前後の空白を除いた `body`、`createdAt`、`editedAt:null`、`permissions.edit:true`）。
+- `comments-post`: `POST /notes/<id>/comments`（`{"body":"…"}`）は 201 で、書いたコメント（`deleted:false`、`parentId:null`、書いた人、`authorType`、前後の空白を除いた `body`、`createdAt`、`editedAt:null`、`version:0`、`permissions.edit:true`）。
 - `comments-list`: `GET /notes/<id>/comments` は 200 で `{"comments":[…]}`。返信でないコメントを古い順に並べ、返信はそれぞれの `replies` に古い順。`permissions.edit` は要求した人のコメントだけ `true`。ページ送りはしない。
 - `comments-list-count`: 一覧と同じ見出し（`GET /notes`・`/search`・`/feed`・`/me/follows/notes`・`/me/bookmarks`・`/notes/<id>/backlinks`・`/notes/link-previews`・`/me/insights`）に `commentCount`（返信と AI のコメントも含む、削除していないコメントのいまの数。なければ 0。まだ公開していないノートも 0）。削除して印だけが残ったコメントは数えない。`GET /notes/<id>` と、`GET /changes` の `note` は `commentCount` を持たない（コメントは変更にならない）。`$V sql "select note_id, count(*) from comments where deleted_at is null group by 1"` と合う。
 - `comments-reply`: `parentId` に返信でないコメントを付けると返信になる。返信への返信、ほかのノートのコメント、削除したコメント、ないコメントは 422 `INVALID_PARENT`。
 - `comments-quote`: 投稿に `quote`（`{"exact":"選んだ文","prefix":"すぐ前の文字","suffix":"すぐ後の文字","revision":<読んでいた版の番号>}`）を付けると、本文の文を引用したコメントになり、201 の応答と一覧に同じ形で返る（付けなければ `quote:null`）。`exact` は前後の空白を除いて 1〜1000 文字、`prefix`・`suffix` は 32 文字までで、外れるか値が欠ければ 400。`parentId` と一緒に付けるか、`revision` が自分に読める公開した版でなければ 422 `INVALID_QUOTE`（編集の区切りでできただけの版は持ち主でも、非公開のうちに公開した版は持ち主のほかの人が）。持ち主が非公開のうちに公開した版を引用したコメントは、公開したあとほかの人の一覧では `prefix` と `suffix` が空で `start` は返さない。同文の位置 `start` と、選択した文字の中での取消線の範囲 `strikes` は任意。取消線なしは空配列、旧形式で不明なら省略。引用した文が本文にあるかは調べない。`PATCH` に `quote` を付けても変わらず、削除すると `comments` の `quote_exact`・`quote_prefix`・`quote_suffix`・`quote_revision`・`quote_start`・`quote_strikes` が空になる。
 - `comments-idempotency`: `POST` に `Idempotency-Key` ヘッダー（空白を除く ASCII の 1〜255 文字）を付けると、同じ人が同じ値で同じ中身（ノート・`parentId`・前後の空白を除いた `body`・`quote`）を送り直しても 201 で先のコメントを返し、`comments` の行も `outbox_events` の `comment.posted` も増えない（書いたあとに返信先が削除されていても）。書いたあとに編集・削除していれば 409 `CONFLICT` で、`data.current` にいまのコメント（削除したなら `{"id","deleted":true,"createdAt"}`）。中身が違えば 422 `IDEMPOTENCY_KEY_REUSED`。ほかの人の同じ値と、新しい値の同じ本文は、別のコメントになる。付けなければ送るたびに増える。形の正しくない値は 400。
 - `comments-closed`: 持ち主が `PUT /notes/<id>/accepts-comments` に `{"acceptsComments":false}` を送ると、持ち主も含めてだれの `POST /notes/<id>/comments` も（`parentId` を付けた返信も、トークンでも画面のセッションでも）403 `COMMENTS_CLOSED` で、`comments` の行も `outbox_events` も増えない。すでにあるコメントは一覧に残り、書いた人は `PATCH`・`DELETE` できる。先に書けていた投稿を同じ `Idempotency-Key` で送り直すと、これまでどおり 201 で先のコメント。`{"acceptsComments":true}` に戻すと書ける。設定そのものは [notes.md](./notes.md) の `notes-accepts-comments`。
-- `comments-edit`: `PATCH /comments/<cid>`（`{"body":"…"}`）は 200 で、`body` と `editedAt` が変わる。ほかの人は持ち主や管理者でも 403 `FORBIDDEN`。削除したコメントは 404 `COMMENT_NOT_FOUND`。`baseEditedAt`（もとにしたコメントの `editedAt`。編集していなければ `null`）を付けると、いまの `editedAt` と違うときは 409 `CONFLICT` で何も変わらず、`data.current` にいまのコメント。付けなければ照合せずに上書きする。
+- `comments-edit`: `PATCH /comments/<cid>` に `{"body":"…","baseVersion":0}` のように確認した `version` を付けると 200 で、`version` が 1 つ進む。本文や編集日時が同じでも進む。版が違えば 409 `CONFLICT` で何も変わらず、`data.current` にいまのコメント。省略は 400。ほかの人は持ち主や管理者でも 403 `FORBIDDEN`。削除したコメントは 404 `COMMENT_NOT_FOUND`。
 - `comments-mention`: 本文に `@bob` と書くと、`html` に `<a href="/users/bob" class="mention">@bob</a>`、`comments.mentioned_user_ids` に bob の ID。いない人・無効な人の `@…` は文字のまま。投稿も編集も同じで、人を呼ぶ本文に編集したときだけ `outbox_events` に `comment.edited` が増える（人を呼ばない編集では増えない）。画面の `textbox "コメント"` で `@` のあとに候補が出るのは [links.md](./links.md) の `web-mention-complete` と同じ。
 - `comments-pages`: 一覧は 1 ページに `limit`（1〜100、既定 100）件までで、返信も数え、削除したコメントの印は数えない。本文と HTML が合わせて 4 MiB を超えるときは、`limit` より少なく返す。続きがあれば `nextCursor` を `cursor` に付けて読む。返信の途中から続くページは、返信先のコメントをもう一度先頭に入れ、これも数えない。`commentCount` はどのページでも全体の数、`commentVersion` は先頭のページだけで、続きは `null`。ほかのノートのコメントから作った `cursor` は 400。画面は先頭のページを出したまま続きをすべて読み、その間は一覧の下に「読み込み中」を出して見出しに件数を出さない。`?comment=<id>` の先が続きにあっても、読み終えると移る。
-- `comments-delete`: `DELETE /comments/<cid>` は 204。何度送っても 204。返信が残っていれば一覧に `{"id","deleted":true,"createdAt","replies":[…]}` で残り、なければ一覧から消える。削除した返信は返さない。`comments` の行は残り、`body` と `mentioned_user_ids` は空、`deleted_at` が入る。
+- `comments-delete`: `DELETE /comments/<cid>` に確認した `version` を `If-Match: "0"` のように付けると 204。省略は 428。版が違えば 409 でコメントは残る。何度送っても 204。返信が残っていれば一覧に `{"id","deleted":true,"createdAt","replies":[…]}` で残り、なければ一覧から消える。削除した返信は返さない。`comments` の行は残り、`body` と `mentioned_user_ids` は空、`deleted_at` が入る。
 - `comments-validation`: 本文が空か空白だけなら 400 `BAD_REQUEST`。
 - `comments-not-found`: ない・他人の非公開・まだ公開していない・ゴミ箱のノートは、一覧と投稿が 404 `NOT_FOUND`。そういうノートのコメントと、ないコメントの編集・削除は 404 `COMMENT_NOT_FOUND`。
 - `comments-auth`: トークンなしは 401。一覧は `notes:read`、投稿・編集・削除は `notes:write` が要り、足りなければ 403。
@@ -29,7 +29,7 @@
 
 ## How to get to it (user POV)
 
-- Bearer トークンか、画面のログインのセッションで `GET` / `POST /api/v1/notes/<id>/comments`、`PATCH` / `DELETE /api/v1/comments/<cid>`。MCP では `list_comments`・`create_comment`・`update_comment`・`delete_comment`。
+- Bearer トークンか、画面のログインのセッションで `GET` / `POST /api/v1/notes/<id>/comments`、`PATCH` / `DELETE /api/v1/comments/<cid>`。以下の操作では、一覧か投稿・編集の応答で確認した `version` を、編集は `baseVersion`、削除は `If-Match` に必ず付ける。MCP では `list_comments`・`create_comment`・`update_comment`・`delete_comment`。編集は `baseVersion`、削除は `version` に確認した版を指定する。
 - 画面の読む画面（`/notes/<id>`）の「コメント」の欄。
 
 ## Driving it with verify.sh
@@ -49,9 +49,10 @@ Preconditions:
 - **本文の文を引用する。** `$V capture comments-quote -X POST -H "authorization: Bearer $B" -H 'content-type: application/json' -d '{"body":"木曜では？","quote":{"exact":"金曜に出す","prefix":"次の版は","suffix":"。","revision":1}}' …/notes/<id>/comments`。201 で `quote` が送ったとおり。`"revision":9` に変えるか、`"parentId":"<cid>"` を足すと 422 `INVALID_QUOTE`。`$V sql "select quote_exact, quote_prefix, quote_suffix, quote_revision, quote_start, quote_strikes from comments"`。
 - **画面で引用する。** bob でログインして開き、本文の文を `page.mouse` で端から端まで引いて選ぶ（`Shift+矢印` で広げてもよい。`selectionchange` は次の描画で届くので、押す前に少し待つ）。`button "コメント"` を押し、打って「コメントする」。alice でその文を書き直して公開し、bob で開き直して引用を押すと「いまの本文では引用した箇所を特定できません」と版のリンクが出る。前に別の文を足しただけなら、元の文が一つで前後も一致する場合はその文へ移る。前後が同じ二つの文を置き、後の文を引用すると、同じ版では後の文に移る。末尾に段落を一つ足して公開する。再読み込みして引用元の版へのリンクが出たら、引用を押し、後の文に移ることを確かめる。後の文だけを直して公開したら、先の文へ移らず、元の版へのリンクを出す。本文や表の取消線は引用にも残る。
 - **送り直し（Idempotency-Key）。** `K=$(node -e 'console.log(crypto.randomUUID())')` で値を作り、`$V capture comments-idem -X POST -H "authorization: Bearer $B" -H 'content-type: application/json' -H "idempotency-key: $K" -d '{"body":"送り直し"}' …/notes/<id>/comments` を 2 回送る。どちらも 201 で同じ `id`。`$V sql "select count(*) from comments where idempotency_key = '$K'"` が 1、`$V sql "select count(*) from outbox_events where type = 'comment.posted' and payload->>'commentId' = '<cid>'"` も 1。`{"body":"別の本文"}` に変えると 422 `IDEMPOTENCY_KEY_REUSED`。`PATCH /comments/<cid>` で書き換えてから元の要求を送ると 409 `CONFLICT` で、`data.current.body` が書き換えた本文。`DELETE` してから送ると 409 で `data.current.deleted` が `true`。
-- **ほかの人の編集。** その返信の id に `$B` で `PATCH`。403 `FORBIDDEN`。
+- **ほかの人の編集。** その返信の id に `$B` で `baseVersion` を付けて `PATCH`。403 `FORBIDDEN`。
 - **編集する。** bob の画面で自分のコメントの `button "編集 <書いた人>のコメント <冒頭> #<順番>"`。`textbox "コメントを編集"` に本文が入ってフォーカスが移る。書き換えて `button "保存する"` を押すと、本文が変わり「編集済み」が出る。`$V sql "select body, edited_at is not null from comments where parent_id is null"`。
 - **2 つの画面で編集する。** bob の画面を 2 つ開き、どちらも同じコメントの「編集」を押す。先の画面で保存し、あとの画面で別の内容を保存すると、409 で「保存していません」と先の画面の内容が出て、欄の文は残る。もう一度「保存する」を押すと上書きする。
+- **削除を確かめる間の変更。** bob が自分のコメントの「削除」を押し、別の画面でそのコメントを編集して保存する。最初の画面で「削除する」を押すと 409 で「削除していません」と最新の本文が出る。alice にも最新の本文が見える。確かめ直すと削除できる。
 - **人を呼ぶ。** `$B` で `{"body":"@alice さん、`@alice` と @nobody はそのまま"}` を `POST`。`html` のリンクは初めの `@alice` だけで、コードの中と `@nobody` は文字のまま。`$V sql "select cardinality(mentioned_user_ids) from comments where id = '<cid>'"` が 1。
 - **削除する。** bob の画面で、返信のあるコメントの `button "削除 <書いた人>のコメント <冒頭> #<順番>"` を押すと `alertdialog "このコメントを削除しますか？"` が開き、フォーカスが `button "キャンセル"` に移る。`button "キャンセル"` か Esc なら何も変わらず、フォーカスが「削除」に戻る。`button "削除する"` を押すと削除する。「このコメントは削除されました」の印が残り、alice の返信は残る。返信のない AI のコメントを削除すると一覧から消える。`$V sql "select body, deleted_at is not null from comments order by created_at"` で、消した行の `body` が空で `t`。
 - **何度でも 204。** `$B` で書いたコメントを `DELETE` すると 204、もう一度でも 204。続けて `PATCH` すると 404 `COMMENT_NOT_FOUND`。

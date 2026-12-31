@@ -171,17 +171,6 @@ const createCommentInput = commentShape.params.extend({
   idempotencyKey: createNoteInput.shape.idempotencyKey,
 });
 
-/** update_comment の入力。REST では baseEditedAt を省くと先の編集を上書きするが、AI は画面での編集に気づけないので、必ず送らせる */
-const commentEditShape = input(contract.comments.update).shape;
-const updateCommentInput = z.object({
-  ...commentEditShape,
-  baseEditedAt: commentEditShape.baseEditedAt
-    .unwrap()
-    .describe(
-      '書き直すもとにしたコメントの editedAt（list_comments で受け取った値。null なら null）',
-    ),
-});
-
 /** read_notifications の入力。REST ではどれか 1 つの形（union）で、ツールの入力は外側が object でなければならないので項目を並べる。組み合わせは API が確かめる */
 const [readOne, readNote, readShown] = input(contract.notifications.read).options;
 const readNotificationsInput = z.object({
@@ -843,7 +832,6 @@ function createServer(
     'update_comment',
     {
       suffix: UNTRUSTED,
-      inputSchema: updateCommentInput,
       outputSchema: commentMarkdown,
       annotations: { destructiveHint: true, openWorldHint: true },
     },
@@ -852,8 +840,16 @@ function createServer(
   tool(
     contract.comments.delete,
     'delete_comment',
-    { annotations: { destructiveHint: true, openWorldHint: true } },
-    (args) => api.comments.delete(args),
+    {
+      inputSchema: comment.pick({ id: true }).extend({
+        version: comment.shape.version.describe(
+          'list_comments などで削除前に確認したコメントの version',
+        ),
+      }),
+      annotations: { destructiveHint: true, openWorldHint: true },
+    },
+    ({ id, version }) =>
+      api.comments.delete({ params: { id }, headers: { 'if-match': String(version) } }),
   );
   actionTool(
     'change_like',

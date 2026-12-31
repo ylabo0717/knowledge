@@ -7,6 +7,7 @@ import type { UsageContent } from '../../../../lib/api';
 import { forAdminPage, serverApi } from '../../../../lib/api-server';
 import { usageTitle } from '../../../../lib/page-title';
 import {
+  canCompareContent,
   duration,
   FEW_WRITERS,
   percent,
@@ -49,24 +50,22 @@ async function Notes({ searchParams }: { searchParams: SearchParams }) {
   const view = usageView(await searchParams);
   const path = usagePath(PAGE, view);
   const api = await serverApi();
-  // 前の 28 日は、今回の始まりの日が分かりしだい読む
-  const content = forAdminPage(path, api.usage.content({ limit: USAGE_ITEMS_MAX }));
-  const contentBefore = content.then(({ from }) =>
-    forAdminPage(path, api.usage.content({ to: dayBefore(from), limit: USAGE_ITEMS_MAX })),
-  );
-  const [series, now, earlier] = await Promise.all([
+  const [series, now] = await Promise.all([
     forAdminPage(
       path,
       api.usage.series({ metric: 'reads', unit: view.unit, ...seriesRange(view) }),
     ),
-    content,
-    contentBefore,
+    forAdminPage(path, api.usage.content({ limit: USAGE_ITEMS_MAX })),
   ]);
   // biome-ignore lint/plugin: 開発者に向けた文で、画面には出ない
   if (series.metric !== 'reads') throw new Error('頼んだ指標と違う推移が返った');
-  // 前の 28 日がまるごと記録にあるときだけ比べる
-  const before =
-    series.recordedSince !== null && earlier.from >= series.recordedSince ? earlier : null;
+  // 前期の記録がそろわないときは、表示しない比較のために全ノートを集計しない。
+  const before = canCompareContent(now, series.recordedSince)
+    ? await forAdminPage(
+        path,
+        api.usage.content({ to: dayBefore(now.from), limit: USAGE_ITEMS_MAX }),
+      )
+    : null;
   const readsBefore = new Map(before?.tags.items.map(({ tag, reads }) => [tag, reads]));
   // 途中の期間は少なく見えるので、推移には終わった期間だけを使う
   const trends = series.points

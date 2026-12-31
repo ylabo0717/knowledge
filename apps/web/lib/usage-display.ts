@@ -187,3 +187,15 @@ export function sortThemes(themes: Theme[], key: ThemeSortKey): Theme[] {
   const value = (theme: Theme) => theme[key] ?? Number.NEGATIVE_INFINITY;
   return themes.toSorted((a, b) => value(b) - value(a) || b.reads - a.reads);
 }
+
+/**
+ * 今期と同じ長さの前期がすべて記録に含まれるか。
+ * API の日付は両端を含むので、今期の初日までの差が初日から末日までの差を超えれば足りる。
+ */
+export function canCompareContent(
+  { from, to }: Pick<UsageContent, 'from' | 'to'>,
+  recordedSince: string | null,
+): boolean {
+  const start = Date.parse(from);
+  return recordedSince !== null && start - Date.parse(recordedSince) > Date.parse(to) - start;
+}

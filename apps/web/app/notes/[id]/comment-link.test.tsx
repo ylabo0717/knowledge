@@ -31,6 +31,7 @@ const comment = (id: string, parentId: string | null = null): NoteComment => ({
   quote: null,
   createdAt: '2026-12-23T10:00:00+09:00',
   editedAt: null,
+  version: 0,
   likes: { count: 0, liked: false },
   permissions: { edit: false },
 });
