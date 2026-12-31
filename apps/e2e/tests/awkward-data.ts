@@ -272,7 +272,7 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
           target: {
             noteId: note,
             revision: 1,
-            heading: `${UNBROKEN} の使い方`,
+            heading: `${UNBROKEN}-の使い方`,
             evidence: '2 つめのタスク',
           },
         },
