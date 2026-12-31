@@ -21,9 +21,11 @@ import { interestsText, splitInterests } from '../../lib/introduction';
 import { announceMeChanged } from '../../lib/me-changed';
 import {
   type ProfileText,
+  type ProfileUpdate,
   profileChanged,
   profileStored,
   profileUpdate,
+  unsettledProfile,
 } from '../../lib/profile-update';
 import { ClientForm } from '../client-form';
 import { Failure } from '../failure-message';
@@ -52,7 +54,11 @@ export function ProfileForm({
     interests: interestsText(me.introduction.interests, locale),
   }));
   const [draft, setDraft] = useState(stored);
+  /** 送ったが、保存できたか分からない分 */
+  const [unsettled, setUnsettled] = useState<ProfileUpdate>({});
+  const base = unsettledProfile(stored, unsettled);
   const dirty = profileChanged(stored, draft);
+  const savable = profileChanged(base, draft);
   const [pending, setPending] = useState(false);
   /** 保存できたあとの知らせを出す。応答を待つ間に書き換えていれば（dirty）、その分がまだだと知らせる */
   const [saved, setSaved] = useState(false);
@@ -66,10 +72,10 @@ export function ProfileForm({
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || !dirty) return;
+    if (pending || !savable) return;
     setSaved(false);
     setError(null);
-    const written = profileUpdate(stored, draft, {
+    const written = profileUpdate(base, draft, {
       displayName: tName,
       introduction: tIntroduction,
       input: tInput,
@@ -79,6 +85,7 @@ export function ProfileForm({
       return;
     }
     setPending(true);
+    setUnsettled(written.update);
     const result = await safe(browserApi.me.update(written.update, { context: { writer: me.id } }));
     setPending(false);
     if (result.error !== null) {
@@ -92,6 +99,7 @@ export function ProfileForm({
       return;
     }
     setStored(draft);
+    setUnsettled({});
     setSaved(true);
     // ヘッダーの名前と人のページを、書き換えたあとの内容にする
     router.refresh();
@@ -149,7 +157,7 @@ export function ProfileForm({
           <Button
             type="submit"
             tone="primary"
-            disabled={pending || !dirty}
+            disabled={pending || !savable}
             data-agent-confirm={t('agent')}
           >
             {t('save')}
