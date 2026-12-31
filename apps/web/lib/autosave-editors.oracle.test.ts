@@ -91,8 +91,9 @@ interface History {
     confirmed?: string[];
     /** 届いた下書きを画面に合わせたもの。公開範囲、読める人、共同編集者、移動の確認値の順 */
     loaded?: string[];
-    /** 結果の分からない公開を確かめ終えたあとの、公開のわけ */
+    /** 引き継ぎを断られたあとに表示している編集の番号と、画面の本文 */
     waiting?: [number, string];
+    /** 結果の分からない公開を確かめ終えたあとの、公開のわけ */
     trouble?: AutosaveState['publishTrouble'];
   };
 }

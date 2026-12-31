@@ -422,7 +422,7 @@ export const noteDraft = z.object({
   /** いま編集している人。だれも編集していなければ null。自分でない人が入っている間は、書き込みと公開は 409 NOTE_BEING_EDITED になる */
   editing: z
     .object({
-      /** 引き継ぐときに sessionGeneration として送る。人が交代すると変わる */
+      /** 引き継ぐときに sessionGeneration として送る。同じ人でも、編集を新しく始めるたびに変わる */
       generation: sessionGeneration,
       editor: userSummary,
       /** 書き始めたか、引き継いだ日時 */

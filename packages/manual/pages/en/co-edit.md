@@ -32,7 +32,7 @@ When someone else is editing, their name appears in the editor.
 
 1. Wait for the other person to finish, or select **Take over editing** if you need to edit right away.
 
-If someone else takes over first, your request stops. Check who is editing now before trying again.
+If a new editing session starts, even with the same person, you won’t take over. Check who is editing now before trying again.
 
 Let the other person know before taking over so you don't interrupt their work. When you take over, your name appears in their editor. Their saved changes remain, and they can select **Copy your text** to keep a copy of any unsaved work.
 

@@ -22,6 +22,7 @@ const LAWS: Record<string, (fact: Fact) => boolean> = {
   // ほかで書かれていないのに、自分の保存と食い違ったとして止めない
   食い違いは本当: ({ label, othersWrote }) => othersWrote || label !== 'stopped',
   見ていない内容を上書きしない: ({ sent }) => sent?.baseSeen !== false,
+  交代した編集を見て引き継ぎ直せる: ({ canRetryTakeOver }) => canRetryTakeOver !== false,
   書き込みは一度に1つ: ({ sent }) => sent?.overlaps !== true,
   同じ鍵で違うノートを作らない: ({ keyReused }) => !keyReused,
   // 公開を送るのは、確定を押したときに画面で見せていた内容・公開先・秘密情報の警告のとおりのときだけ
@@ -235,6 +236,7 @@ const REACH: Record<string, (fact: Fact) => boolean> = {
     announced !== null && move === '公開中の版の確認が返る',
   秘密情報を確かめて公開した: ({ sent }) => sent?.confirmsSecrets === true,
   変わった公開先を確かめ直して公開した: ({ sent }) => sent?.target?.startsWith('private:') === true,
+  新たな編集を引き継がずに止まった: ({ canRetryTakeOver }) => canRetryTakeOver !== null,
   引き継いで続きを書いた: ({ move, label }) => move === '引き継ぎの結果が返る' && label === 'saved',
 };
 
@@ -347,6 +349,17 @@ oracleProperty({
           ? transition(next.state, { type: 'overwrite' })
           : next;
       }),
+    },
+    {
+      name: '交代の応答を受けても古い編集を見せる',
+      law: '交代した編集を見て引き継ぎ直せる',
+      history: { enumerated: 'ほかの人と交代で書く' },
+      driver: broken((state, event) =>
+        transition(
+          state,
+          event.type === 'takeOverFailed' ? { type: event.type, message: event.message } : event,
+        ),
+      ),
     },
     {
       name: '引き継いだら、食い違いを見せずに上書きする',
