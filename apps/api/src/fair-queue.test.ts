@@ -18,7 +18,8 @@ function setup() {
     started.push(name);
     await new Promise<void>((resolve) => finish.set(name, resolve));
     if (name.startsWith('fail')) throw new Error('失敗');
-    if (!name.startsWith('stream')) return c.text(name);
+    if (!name.startsWith('stream'))
+      return c.text(name, 200, { 'content-length': `${name.length}` });
     let close = () => {};
     const body = new ReadableStream({
       start(controller) {
@@ -148,6 +149,61 @@ describe('1 人の要求が、ほかの人の要求を待たせない', () => {
     expect(s.started).toEqual(['stream1']);
     await s.end('stream1');
     expect(s.started).toEqual(['stream1', 'stream2']);
+  });
+
+  it('大きなファイルは 6 件まで同時に送り、残りは順番に送り始める。その間も、小さな画像とほかの要求は待たない', async () => {
+    const s = setup();
+    const sent: { got: Promise<Response>; begun: () => boolean }[] = [];
+    // 長さの分からないものも、大きいとみなす。送っている数と待っている数のどちらも、小さな画像を並べて進める数に届かせる
+    for (const [i, name] of names('stream', 13).entries()) {
+      const { response } = await s.send(name, alice, {
+        path: i % 2 ? '/html/h1' : '/files/f1/a.mp4',
+      });
+      let headers = false;
+      const got = response.then((res) => {
+        headers = true;
+        return res;
+      });
+      sent.push({ got, begun: () => headers });
+      await s.end(name);
+    }
+    const begun = () => sent.filter((one) => one.begun()).length;
+    expect(begun()).toBe(6);
+    await s.send('image', alice, { path: '/files/f2/b.png' });
+    await s.send('page', alice);
+    expect(s.started.slice(13)).toEqual(['image', 'page']);
+
+    const body = (await sent[0]?.got)?.text();
+    await s.end('stream1:end');
+    await body;
+    await s.settle();
+    expect(begun()).toBe(7);
+    expect(sent[6]?.begun()).toBe(true);
+  });
+
+  it('大きなファイルの HEAD は、本文を送らないので、送る順番を待たない', async () => {
+    const s = setup();
+    const path = '/files/f1/a.mp4';
+    for (const name of names('stream', 6)) {
+      await s.send(name, alice, { path });
+      await s.end(name);
+    }
+    const { response } = await s.send('stream-head', alice, { path, method: 'HEAD' });
+    let status = 0;
+    void response.then((res) => {
+      status = res.status;
+    });
+    await s.end('stream-head');
+    expect(status).toBe(200);
+  });
+
+  it('小さなファイルは、送り終えるのを待たずに次に譲る', async () => {
+    const s = setup();
+    const path = '/files/f1/a.png';
+    for (const name of names('a', 7)) await s.send(name, alice, { path });
+    expect(s.started).toEqual(names('a', 6));
+    await s.end('a1');
+    expect(s.started.at(-1)).toBe('a7');
   });
 
   it('大きなファイルのアップロードが続いても、同じ人のほかの要求は待たない', async () => {

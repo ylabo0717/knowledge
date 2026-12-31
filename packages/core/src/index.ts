@@ -6,6 +6,7 @@ export * from './domain/embedding.js';
 export * from './domain/embedding-server.js';
 export * from './domain/event.js';
 export * from './domain/failure.js';
+export * from './domain/file-body.js';
 export * from './domain/hybrid.js';
 export * from './domain/identifier.js';
 export { imageSize } from './domain/image-size.js';

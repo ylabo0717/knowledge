@@ -30,6 +30,7 @@ import type {
 } from '../domain/embedding.js';
 import type { EmbeddingServer, SemanticSearchSettings } from '../domain/embedding-server.js';
 import type { DomainEvent } from '../domain/event.js';
+import type { ByteSpan } from '../domain/file-body.js';
 import type {
   DailyViewTotals,
   DayCount,
@@ -2696,12 +2697,6 @@ export interface StoredObject {
   key: string;
   size: number;
   contentType: string;
-}
-
-/** 中身の一部。start から end まで（0 から数えたバイトの位置で、end も含む） */
-export interface ByteSpan {
-  start: number;
-  end: number;
 }
 
 export interface ObjectStorage {

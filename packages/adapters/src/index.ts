@@ -18,6 +18,7 @@ export {
   requiredFromEnv,
   webOriginFromEnv,
 } from './env.js';
+export { FairTurns } from './fair-turns.js';
 export { MemoryFeedRepository } from './feed/memory.js';
 export { PostgresFeedRepository } from './feed/postgres.js';
 export { MemoryFollowRepository } from './follows/memory.js';

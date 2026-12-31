@@ -32,6 +32,15 @@ export function describeObjectStorage(name: string, create: () => ObjectStorage)
       await s.delete(key);
     });
 
+    it('空のファイルも保存して取り出せる', async () => {
+      const s = create();
+      const key = `test/${crypto.randomUUID()}.txt`;
+      await s.put(key, new Uint8Array(), 'text/plain');
+      expect((await s.get(key))?.body.byteLength).toBe(0);
+      expect((await s.head(key))?.size).toBe(0);
+      await s.delete(key);
+    });
+
     it('存在しないキーは null を返す', async () => {
       const s = create();
       expect(await s.get(`missing/${crypto.randomUUID()}`)).toBeNull();

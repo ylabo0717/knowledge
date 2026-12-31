@@ -50,6 +50,7 @@ import { storableUrl } from './storable-text.js';
 import { tagsRouter } from './tags.js';
 import { limitTokenRequests } from './token-rate-limit.js';
 import { tokensRouter } from './tokens.js';
+import { type BodyLimit, limitUploads, MULTIPART_OVERHEAD_BYTES } from './uploads.js';
 import {
   recordStumbles,
   usageRecordSettingsRouter,
@@ -80,16 +81,28 @@ const uploadUrlSecret = (path: string) =>
 
 const logger = getLogger(['api']);
 
+/** 長さの分からない本文だけを、数えながら読む。bodyLimit は長さが分かっていても本文のストリームに触れる */
+const countWhileReading = (limit: BodyLimit): MiddlewareHandler => {
+  const read = bodyLimit(limit);
+  return (c, next) => (c.req.header('content-length') === undefined ? read(c, next) : next());
+};
+
 /**
  * 本文が maxSize バイトを超える要求を 413 で断る。
  * 長さ（Content-Length）が分かれば、本文に触れずに決める。本文のストリームに触れてから読み切らずに答えると（413 だけでなく、あとの処理が返す
  * 403 や 404 も）、あとで接続が切れ、同じ接続を使い回していたほかの人の要求が失敗する。触れなければ、Node のサーバーが残りを読み捨てる。
- * 長さを偽った要求は Node のサーバーが断る。長さが分からなければ数えながら読むしかないので、超えたら接続を閉じると知らせて使い回させない
+ * 長さを偽った要求は Node のサーバーが断る。長さが分からなければ receive が数えながら読むしかないので、超えたら接続を閉じると知らせて
+ * 使い回させない
  */
-function limitBody(maxSize: number, message: string, data?: unknown): MiddlewareHandler {
+function limitBody(
+  maxSize: number,
+  message: string,
+  receive: (limit: BodyLimit) => MiddlewareHandler,
+  data?: unknown,
+): MiddlewareHandler {
   const refuse = () =>
     problemResponse(toProblem({ code: 'PAYLOAD_TOO_LARGE', status: 413, message, data }));
-  const countWhileReading = bodyLimit({
+  const received = receive({
     maxSize,
     onError: () => {
       const response = refuse();
@@ -99,8 +112,7 @@ function limitBody(maxSize: number, message: string, data?: unknown): Middleware
   });
   return async (c, next) => {
     const length = c.req.header('content-length');
-    if (length === undefined) return countWhileReading(c, next);
-    return Number(length) > maxSize ? refuse() : next();
+    return Number(length ?? 0) > maxSize ? refuse() : received(c, next);
   };
 }
 
@@ -203,19 +215,21 @@ export function createApp(deps: AppDeps) {
   // 断る要求で DB にも本文にも触れないよう、ほかの確かめより先に置く
   app.use('*', limitTokenRequests(deps, uploadUrlSecret));
   app.use('*', fairly);
-  const jsonBodyLimit = limitBody(MAX_BODY_BYTES, '本文が大きすぎます');
+  const uploads = limitUploads();
+  const jsonBodyLimit = limitBody(MAX_BODY_BYTES, '本文が大きすぎます', countWhileReading);
   const uploadBodyLimit: MiddlewareHandler = async (c, next) => {
     const { fileMaxMib } = await siteSettings(deps);
     const { message } = contract.attachments.upload['~orpc'].errorMap.PAYLOAD_TOO_LARGE;
-    // いちばん大きいファイル（画像か、管理者が決めた上限のそのほかのファイル）に、multipart の区切りとヘッダーの分を足す
-    const maxSize = Math.max(IMAGE_MAX_BYTES, fileMaxMib * MIB) + 64 * 1024;
-    return limitBody(maxSize, message, { fileMaxMib })(c, next);
+    // いちばん大きいファイルは、画像か、管理者が決めた上限のそのほかのファイル
+    const maxSize = Math.max(IMAGE_MAX_BYTES, fileMaxMib * MIB) + MULTIPART_OVERHEAD_BYTES;
+    return limitBody(maxSize, message, uploads.receive, { fileMaxMib })(c, next);
   };
   // ログインなしで大きな本文を読ませないよう、一時 URL の秘密の値は本文を読む前に確かめる。
   // 手続きの照合は末尾の / を見ないので、パスの形で絞らず、この前置きの要求をすべて確かめる
   app.post(`${UPLOAD_URL_PREFIX}*`, async (c, next) => {
     const secret = uploadUrlSecret(c.req.path) ?? '';
-    if ((await authenticateUploadSecret(deps, secret)) !== null) return next();
+    const viewer = await authenticateUploadSecret(deps, secret);
+    if (viewer !== null) return uploads.enter(viewer.userId, c, next);
     const { status, message } =
       contract.attachments.uploadToUrl['~orpc'].errorMap.UPLOAD_URL_NOT_FOUND;
     return problemResponse(toProblem({ code: 'UPLOAD_URL_NOT_FOUND', status, message }));
@@ -226,17 +240,12 @@ export function createApp(deps: AppDeps) {
       authorization: c.req.header('authorization'),
       session: getCookie(c, SESSION_COOKIE),
     });
-    if (viewer !== null) return next();
+    if (viewer !== null) return uploads.enter(viewer.userId, c, next);
     const { message } = contract.attachments.upload['~orpc'].errorMap.UNAUTHORIZED;
     const res = problemResponse(toProblem({ code: 'UNAUTHORIZED', status: 401, message }));
     res.headers.set('www-authenticate', 'Bearer');
     return res;
   });
-  app.use('*', (c, next) =>
-    c.req.path === UPLOAD_PATH || c.req.path.startsWith(UPLOAD_URL_PREFIX)
-      ? uploadBodyLimit(c, next)
-      : jsonBodyLimit(c, next),
-  );
 
   // セッションの Cookie で認証するので、ほかのサイトからのフォーム送信（CORS の事前確認がない要求）を断る。
   // JSON の要求と、PUT・DELETE・PATCH はほかのサイトからは事前確認が要り、CORS を許していないので届かない。
@@ -251,6 +260,12 @@ export function createApp(deps: AppDeps) {
     !c.req.path.startsWith(UPLOAD_URL_PREFIX)
       ? rejectCrossSiteForm(c, next)
       : next(),
+  );
+  // 本文はここで初めて読むので、本文を見ない確かめをすべて終えたあとに置く
+  app.use('*', (c, next) =>
+    c.req.path === UPLOAD_PATH || c.req.path.startsWith(UPLOAD_URL_PREFIX)
+      ? uploadBodyLimit(c, next)
+      : jsonBodyLimit(c, next),
   );
 
   // だれでも読める口なので、要求のたびに作り直さず、JSON の文字にしたものを使い回す。契約だけから作るので、動いている間は変わらない。

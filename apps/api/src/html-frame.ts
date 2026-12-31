@@ -1,4 +1,5 @@
-import { isUtf8 } from 'node:buffer';
+import { type FileBody, PIECE_BYTES } from '@knowledge/core';
+import { streamOf } from './stream.js';
 
 /**
  * 投稿された HTML を、画面から切り離して表示するための応答。
@@ -106,63 +107,88 @@ const DISARMED: [RegExp | string, string][] = [
   [/<(?:set|animate)(?=[\s/>])/gi, '$& attributename=""'],
 ];
 
-const CHUNK_BYTES = 1024 * 1024;
+type Pieces = FileBody['pieces'];
 
-/** 大きな HTML でもほかの要求を待たせずメモリーも増やさないよう、少しずつ読み替えて送る */
-function* disarmed(html: Uint8Array): Generator<Uint8Array> {
-  const source = Buffer.from(html.buffer, html.byteOffset, html.byteLength);
+const latin1 = (bytes: Uint8Array) =>
+  Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('latin1');
+
+/** ほかの要求を待たせずメモリーも増やさないよう、届いた分ずつ読み替えて送る */
+async function* disarmed(html: Pieces): AsyncGenerator<Uint8Array> {
   let hasScript = false;
-  for (let start = 0; start < source.length; ) {
-    const rest = source.subarray(start, start + CHUNK_BYTES);
-    // タグの途中で切らない
-    const lastTag = start + rest.length < source.length ? rest.lastIndexOf('<') : 0;
-    const chunk = lastTag > 0 ? rest.subarray(0, lastTag) : rest;
-    start += chunk.length;
-    const text = chunk.toString('latin1');
+  const disarm = (text: string) => {
     hasScript ||= /<script\b/i.test(text);
-    yield Buffer.from(
+    return Buffer.from(
       DISARMED.reduce((replaced, [tag, by]) => replaced.replaceAll(tag, by), text),
       'latin1',
     );
+  };
+  /** 続きが次の分にあるかもしれないタグ */
+  let cut = '';
+  for await (const piece of html()) {
+    const text = cut + latin1(piece);
+    // タグの途中で切らない。長すぎるタグ（名前は初めにある）だけは、ためずに送る
+    const lastTag = text.lastIndexOf('<');
+    const whole = lastTag < 0 || (lastTag === 0 && text.length >= PIECE_BYTES);
+    const end = whole ? text.length : lastTag;
+    cut = text.slice(end);
+    if (end > 0) yield disarm(text.slice(0, end));
   }
+  if (cut !== '') yield disarm(cut);
   if (hasScript) yield Buffer.from(SCRIPTS_STOPPED);
 }
 
+/** 外部へのリンクを新しいタブで開くスクリプトを足す */
+async function* withLinks(html: Pieces): AsyncGenerator<Uint8Array> {
+  yield* html();
+  yield Buffer.from(OPEN_LINKS_IN_NEW_TAB);
+}
+
 /** スクリプトを動かし、外部へのリンクを新しいタブで開く表示 */
-const interactive = (html: Uint8Array) => ({
-  body: new Blob([html as Uint8Array<ArrayBuffer>, OPEN_LINKS_IN_NEW_TAB]),
-  headers: { 'content-security-policy': INTERACTIVE_POLICY },
+const interactive = ({ size, pieces }: FileBody) => ({
+  body: withLinks(pieces),
+  headers: {
+    'content-length': `${size + Buffer.byteLength(OPEN_LINKS_IN_NEW_TAB)}`,
+    'content-security-policy': INTERACTIVE_POLICY,
+  },
 });
 
 /** スクリプトを動かさず、外から何も読み込まない表示 */
-function contained(html: Uint8Array) {
-  const chunks = disarmed(html);
-  return {
-    body: new ReadableStream<Uint8Array>({
-      pull(controller) {
-        const { done, value } = chunks.next();
-        if (done) controller.close();
-        else controller.enqueue(value);
-      },
-    }),
-    headers: {
-      'content-security-policy': STATIC_POLICY,
-      // リンク先の名前を、押す前に引かせない
-      'x-dns-prefetch-control': 'off',
-    },
+const contained = (html: Pieces) => ({
+  body: disarmed(html),
+  headers: {
+    'content-security-policy': STATIC_POLICY,
+    // リンク先の名前を、押す前に引かせない
+    'x-dns-prefetch-control': 'off',
+  },
+});
+
+async function isUtf8(html: Pieces): Promise<boolean> {
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  /** UTF-8 として読めるか。piece を渡さなければ、文字の途中で終わっていないか */
+  const reads = (piece?: Uint8Array) => {
+    try {
+      decoder.decode(piece, { stream: piece !== undefined });
+      return true;
+    } catch {
+      return false;
+    }
   };
+  for await (const piece of html()) if (!reads(piece)) return false;
+  return reads();
 }
 
 /**
  * Cache-Control は付けず、初期値の no-store のままにする。読む権限が外れたあとや、スクリプトを止めたあとに、前の応答で開かせない。
- * 正しい UTF-8 でなければ文字コードを示さず、HTML の meta とブラウザーの判定に任せる（Shift_JIS のファイルもある）
+ * 正しい UTF-8 でなければ文字コードを示さず、HTML の meta とブラウザーの判定に任せる（Shift_JIS のファイルもある）。
+ * 文字コードは送る前に示すので、終わりまで 1 度読んで確かめてから、先頭から読み直して送る
  */
-export function htmlFrameResponse(html: Uint8Array, staticOnly = false): Response {
-  const { body, headers } = staticOnly ? contained(html) : interactive(html);
-  return new Response(body, {
+export async function htmlFrameResponse(html: FileBody, staticOnly = false): Promise<Response> {
+  const { body, headers } = staticOnly ? contained(html.pieces) : interactive(html);
+  const utf8 = await isUtf8(html.pieces);
+  return new Response(streamOf(body), {
     headers: {
       ...headers,
-      'content-type': isUtf8(html) ? 'text/html; charset=utf-8' : 'text/html',
+      'content-type': utf8 ? 'text/html; charset=utf-8' : 'text/html',
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer',
     },

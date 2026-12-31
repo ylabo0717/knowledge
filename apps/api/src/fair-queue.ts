@@ -1,4 +1,5 @@
 import { contract, notesZip, ownNotesZip, tooManyWaiting } from '@knowledge/contract';
+import { PIECE_BYTES } from '@knowledge/core';
 import type { Context, MiddlewareHandler } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { bearerSecret, digest, isWebReaderSecret, SESSION_COOKIE } from './authenticate.js';
@@ -15,6 +16,10 @@ const MAX_WAITING = 300;
 const REQUESTS = { name: 'requests', running: 6 };
 /** 本文が届き終わるまで続くので、遅い回線で大きなファイルを送っている間に、同じ人の画面を待たせないよう分ける */
 const UPLOADS = { name: 'uploads', running: 3 };
+/** 画像の多いページを開いても、同じ人のほかの要求の順番をふさがないよう分ける */
+const FILES = { name: 'files', running: 6 };
+/** 大きなファイルは送り終えるまで続くので、その間に小さな画像を待たせないよう、送り始める前に FILES を出てここに並ぶ */
+const DOWNLOADS = { name: 'downloads', running: 6 };
 /** すべてのノートを読みながら送るので重い */
 const EXPORTS = { name: 'exports', running: 1 };
 
@@ -71,13 +76,11 @@ export function shareFairly(
     const credential = uploadUrl ?? bearer ?? getCookie(c, SESSION_COOKIE);
     if (credential === undefined) return next();
     const kind = kindOf(c, uploadUrl);
-    const key = `${kind.name}:${digest(credential).toString('base64')}`;
-    const leave = await enter(key, kind.running, c.req.raw.signal);
-    if (leave === null) {
-      const res = problemResponse(toProblem(tooManyWaiting));
-      res.headers.set('retry-after', '1');
-      return res;
-    }
+    const owner = digest(credential).toString('base64');
+    const enterLane = ({ name, running }: typeof REQUESTS) =>
+      enter(`${name}:${owner}`, running, c.req.raw.signal);
+    const leave = await enterLane(kind);
+    if (leave === null) return tooMany();
     try {
       await next();
     } finally {
@@ -85,13 +88,47 @@ export function shareFairly(
       const streams =
         kind === EXPORTS || c.res.headers.get('content-type')?.startsWith('text/event-stream');
       if (streams && c.res.body) c.res = new Response(whenDone(c.res.body, leave), c.res);
-      else leave();
+      else {
+        leave();
+        // HEAD は本文を送らないので、順番を待たない
+        if (kind === FILES && c.req.method !== 'HEAD' && isLargeFile(c.res)) {
+          const res = await sendInTurn(c.res, enterLane);
+          // 空にしてから入れないと、断る応答にも、ファイルの長さなどのヘッダーが写る
+          c.res = undefined;
+          c.res = res;
+        }
+      }
     }
   };
 }
 
+function tooMany() {
+  const res = problemResponse(toProblem(tooManyWaiting));
+  res.headers.set('retry-after', '1');
+  return res;
+}
+
+/** 続きをストレージから読みながら送るファイルか。長さの分からないもの（読み替えて送る HTML）も入れる */
+const isLargeFile = (res: Response) => {
+  const length = res.headers.get('content-length');
+  return res.ok && (length === null || Number(length) > PIECE_BYTES);
+};
+
+/** 大きなファイルを、順番が来てから送り始める */
+async function sendInTurn(
+  res: Response,
+  enterLane: (lane: typeof DOWNLOADS) => Promise<(() => void) | null>,
+) {
+  if (res.body === null) return res;
+  const leave = await enterLane(DOWNLOADS);
+  if (leave !== null) return new Response(whenDone(res.body, leave), res);
+  await res.body.cancel();
+  return tooMany();
+}
+
 function kindOf(c: Context, uploadUrl: string | null) {
   if (uploadUrl !== null || c.req.path === UPLOAD_PATH) return UPLOADS;
+  if (/^\/(?:files|html)\//.test(c.req.path)) return FILES;
   return EXPORT_PATHS.has(c.req.path) ? EXPORTS : REQUESTS;
 }
 

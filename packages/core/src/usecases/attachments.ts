@@ -10,13 +10,13 @@ import {
   type PdfCover,
   type PreviewState,
 } from '../domain/attachment.js';
+import { type ByteSpan, type FileBody, openFileBody } from '../domain/file-body.js';
 import { stripImageMetadata } from '../domain/image-metadata.js';
 import { imageSize } from '../domain/image-size.js';
 import type { Viewer } from '../domain/note.js';
 import { isVideoType, stripVideoMetadata, videoSize } from '../domain/video.js';
 import {
   type AttachmentRepository,
-  type ByteSpan,
   type Clock,
   type CommentRepository,
   type ContentReader,
@@ -172,7 +172,7 @@ function spanOf(range: RequestedRange, size: number): ByteSpan | null {
 }
 
 export type ReadVideoPartResult =
-  | { kind: 'part'; attachment: Attachment; body: Uint8Array; span: ByteSpan }
+  | { kind: 'part'; attachment: Attachment; body: FileBody; span: ByteSpan }
   /** 求められた部分がファイルの外 */
   | { kind: 'out_of_range'; attachment: Attachment };
 
@@ -193,19 +193,22 @@ export async function readVideoPart(
   return {
     kind: 'part',
     attachment,
-    body: await readBody(deps.storage, id, attachment.storageKey, span),
+    body: await openBody(deps.storage, id, attachment.storageKey, span),
     span,
   };
 }
 
-/** 記録のあるファイルには必ず実体があるはずなので、ないのは失敗として扱う */
-async function readBody(storage: ObjectStorage, id: string, storageKey: string, span?: ByteSpan) {
-  const stored = await storage.get(storageKey, span);
-  if (stored === null) {
-    throw new Error(`添付ファイル ${id} の ${storageKey} がストレージにありません`);
-  }
-  return stored.body;
-}
+const missingBody = (id: string, storageKey: string) =>
+  new Error(`添付ファイル ${id} の ${storageKey} がストレージにありません`);
+
+/** span の部分の中身。記録のあるファイルには必ず実体があるはずなので、ないのは失敗とする */
+const openBody = (storage: ObjectStorage, id: string, storageKey: string, span: ByteSpan) =>
+  openFileBody(async (piece) => {
+    // 空のファイルには、指定できる部分がない
+    const stored = await storage.get(storageKey, piece.start <= piece.end ? piece : undefined);
+    if (stored === null) throw missingBody(id, storageKey);
+    return stored.body;
+  }, span);
 
 /**
  * ファイルを読む（GET /files/{id}/{ファイル名}）。読めるのは、アップロードした人と、アップロードした人が自分で書き入れたノートのうち、
@@ -222,11 +225,15 @@ export async function readAttachment(
   viewer: Viewer,
   id: string,
   variant?: AttachmentVariant,
-): Promise<{ attachment: Attachment; contentType: string; body: Uint8Array } | null> {
+): Promise<{ attachment: Attachment; contentType: string; body: FileBody } | null> {
   const found = await findSource(deps, viewer, id, variant);
   if (found === null) return null;
   const { attachment, source } = found;
-  const body = await readBody(deps.storage, id, source.storageKey);
+  const { storageKey } = source;
+  const size =
+    variant === undefined ? attachment.size : (await deps.storage.head(storageKey))?.size;
+  if (size === undefined) throw missingBody(id, storageKey);
+  const body = await openBody(deps.storage, id, storageKey, { start: 0, end: size - 1 });
   return { attachment, contentType: source.contentType, body };
 }
 
