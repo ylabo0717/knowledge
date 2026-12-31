@@ -228,7 +228,8 @@ const coverage: Record<string, Coverage> = {
   ],
   'revisions.restore': {
     tool: 'restore_revision',
-    calls: [{ id, number: 7 }],
+    calls: [{ id, number: 7, version: 3 }],
+    renamed: { 'if-match': 'version' },
     lacks: { markdown: 'get_revision の本文と同じ' },
   },
   'comments.list': { tool: 'list_comments', calls: [{ id, ...page }] },

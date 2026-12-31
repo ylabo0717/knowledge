@@ -1211,9 +1211,16 @@ describe('MCP（/mcp）', () => {
     expect(back).not.toHaveProperty('markdown');
     expect(await call(bob, 'get_note', { id })).toMatchObject({ markdown: '二' });
 
+    const target = { id, number: first.publishedRevision };
+    expect((await ai.callTool({ name: 'restore_revision', arguments: target })).isError).toBe(true);
+    expect(
+      (await callError(ai, 'restore_revision', { ...target, version: first.version })).code,
+    ).toBe('CONFLICT');
+    const current = await call<Draft>(ai, 'get_draft', { id });
+    expect(current).toMatchObject({ version, markdown: '二' });
     const restored = await call<Draft>(ai, 'restore_revision', {
-      id,
-      number: first.publishedRevision,
+      ...target,
+      version: current.version,
     });
     expect(restored).toMatchObject({
       hasUnpublishedChanges: true,
