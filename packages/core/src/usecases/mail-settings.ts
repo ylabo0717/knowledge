@@ -7,6 +7,7 @@ import {
   type MailSettings,
   mailConnectionOf,
 } from '../domain/mail-server.js';
+import { SUBJECT_TAG } from '../domain/mail-template.js';
 import type { Viewer } from '../domain/note.js';
 import type {
   Clock,
@@ -194,11 +195,11 @@ export function testMail(to: string, locale: Locale): Mail {
     to,
     ...{
       ja: {
-        subject: 'メールの設定の確認',
+        subject: `${SUBJECT_TAG} メールの設定の確認`,
         text: 'このメールが届いていれば、メールの設定は正しく動いています。',
       },
       en: {
-        subject: 'Checking your email settings',
+        subject: `${SUBJECT_TAG} Checking your email settings`,
         text: 'If you received this email, your email settings are working.',
       },
     }[locale],

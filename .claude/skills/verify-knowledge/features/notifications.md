@@ -2,6 +2,8 @@
 
 ほかの人がノートを初めて公開したら、メールだけで知らせる（`notifications-published`）。自分のノートにコメントやいいねが付いたら、自分のコメントに返信やいいねが付いたら、本文かコメントで `@ユーザー名` で呼ばれたら、ほかの人のノートから自分のノートへリンクされたら、画面のヘッダーのベルとメールで知らせる。コメント・いいねと同じトランザクションでイベント（`comment.posted`・`note.liked`・`comment.liked`。人を呼ぶ本文に編集したときは `comment.edited`）を記録し（リンクとノートの本文のメンションは `note.published`・`note.visibility_changed`・`note.restored` を使う）、1 秒おきの配信で `notifications` の行を作り、1 分ごとの `notifications.send` が SMTP サーバーへ渡す。検証では Mailpit が受け取り、どこにも送らない。
 
+初期の文面の件名は、どの種類も先頭に `[Knowledge] ` が付く（下では省く。本文の 1 行目には付かない）。管理画面で文面を変えた種類は、書いたとおりの件名になる。
+
 ## Sub-features
 
 - `notifications-comment`: ほかの人のコメントは、ノートの持ち主に「<名前>さんが「<題>」にコメントしました」。トークン（AI）のコメントは名前に「（AI）」を添える。本文にコメントの引用（先頭 400 字）と `<WEB_ORIGIN>/notes/<id>?comment=<commentId>`。

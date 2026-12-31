@@ -166,7 +166,7 @@ describe('ユーザーの承認', () => {
       { actorId: 'u-admin', action: 'user.approved', targetId: bob.id, detail: null, at: now },
     ]);
     expect(sent.map((m) => [m.to, m.subject])).toEqual([
-      ['bob@example.com', 'ログインできるようになりました'],
+      ['bob@example.com', '[Knowledge] ログインできるようになりました'],
     ]);
   });
 
@@ -174,7 +174,7 @@ describe('ユーザーの承認', () => {
     const { deps, users, sent } = setup();
     users.set(bob.id, { ...bob, pending: true, locale: 'en' });
     await approveUser(deps, admin, bob.id);
-    expect(sent.map((m) => m.subject)).toEqual(['You can now log in']);
+    expect(sent.map((m) => m.subject)).toEqual(['[Knowledge] You can now log in']);
   });
 
   it('管理画面で文面を変えていれば、知らせのメールをその文面で送る', async () => {

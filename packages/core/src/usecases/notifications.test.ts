@@ -411,7 +411,10 @@ describe('コメントのメンション', () => {
     );
     expect(await sendNotifications(s.deps)).toEqual(result({ sent: 1, dropped: 1 }));
     expect(s.sent.map((m) => [m.to, m.subject])).toEqual([
-      ['carol@mail.example.com', 'aliceさん（AI）が「デプロイの手順」であなたにメンションしました'],
+      [
+        'carol@mail.example.com',
+        '[Knowledge] aliceさん（AI）が「デプロイの手順」であなたにメンションしました',
+      ],
     ]);
     expect(s.sent[0]?.text).toContain('> @carol 見てください');
     expect(s.sent[0]?.text).toContain('https://knowledge.example.com/notes/n-1?comment=c-1\n');
@@ -510,7 +513,10 @@ describe('notifyMentions', () => {
     s.mention('bob');
     expect(await sendNotifications(s.deps)).toEqual(result({ sent: 1, dropped: 1 }));
     expect(s.sent.map((m) => [m.to, m.subject])).toEqual([
-      ['bob@mail.example.com', 'aliceさんが「デプロイの手順」であなたにメンションしました'],
+      [
+        'bob@mail.example.com',
+        '[Knowledge] aliceさんが「デプロイの手順」であなたにメンションしました',
+      ],
     ]);
     expect(s.sent[0]?.text).toContain('> bob に聞く');
     expect(s.sent[0]?.text).toContain('https://knowledge.example.com/notes/n-1\n');
@@ -527,7 +533,7 @@ describe('notifyMentions', () => {
     await notifyMentions(s.deps, 'n-1');
     await sendNotifications(s.deps);
     expect(s.sent.map((m) => m.subject)).toEqual([
-      'aliceさん（AI）が「デプロイの手順」であなたにメンションしました',
+      '[Knowledge] aliceさん（AI）が「デプロイの手順」であなたにメンションしました',
     ]);
     expect(s.rows.map((r) => r.outcome)).toEqual(['sent', 'mail_off']);
   });
@@ -552,8 +558,8 @@ describe('ほかの人が書いた版の通知', () => {
     await sendNotifications(s.deps);
     expect(s.sent.map((m) => m.to)).toEqual(['carol@mail.example.com', 'alice@mail.example.com']);
     expect(s.sent.map((m) => m.subject)).toEqual([
-      'bobさんが「デプロイの手順」から、あなたのノート「障害の記録」にリンクしました',
-      'bobさんが「デプロイの手順」であなたにメンションしました',
+      '[Knowledge] bobさんが「デプロイの手順」から、あなたのノート「障害の記録」にリンクしました',
+      '[Knowledge] bobさんが「デプロイの手順」であなたにメンションしました',
     ]);
   });
 });
@@ -597,8 +603,14 @@ describe('notifyCoEditors', () => {
     ]);
     await sendNotifications(s.deps);
     expect(s.sent.map((m) => [m.to, m.subject])).toEqual([
-      ['bob@mail.example.com', 'aliceさんがあなたを「引き継ぎ」の共同編集者に追加しました'],
-      ['carol@mail.example.com', 'aliceさんがあなたを「引き継ぎ」の共同編集者に追加しました'],
+      [
+        'bob@mail.example.com',
+        '[Knowledge] aliceさんがあなたを「引き継ぎ」の共同編集者に追加しました',
+      ],
+      [
+        'carol@mail.example.com',
+        '[Knowledge] aliceさんがあなたを「引き継ぎ」の共同編集者に追加しました',
+      ],
     ]);
     expect(s.sent[0]?.text).toContain('https://knowledge.example.com/notes/n-9');
   });
@@ -650,7 +662,10 @@ describe('notifyCoEditors', () => {
     await notifyFromNote(s.deps, 'n-1');
     await sendNotifications(s.deps);
     expect(s.sent.map((m) => [m.to, m.subject])).toEqual([
-      ['bob@mail.example.com', 'aliceさんが「デプロイの手順」を読める人にあなたを指定しました'],
+      [
+        'bob@mail.example.com',
+        '[Knowledge] aliceさんが「デプロイの手順」を読める人にあなたを指定しました',
+      ],
     ]);
   });
 });
@@ -718,7 +733,10 @@ describe('notifyReaders', () => {
     s.choose('bob');
     expect(await sendNotifications(s.deps)).toEqual(result({ sent: 1, dropped: 1 }));
     expect(s.sent.map((m) => [m.to, m.subject])).toEqual([
-      ['bob@mail.example.com', 'aliceさんが「デプロイの手順」を読める人にあなたを指定しました'],
+      [
+        'bob@mail.example.com',
+        '[Knowledge] aliceさんが「デプロイの手順」を読める人にあなたを指定しました',
+      ],
     ]);
     expect(s.sent[0]?.text).toContain('https://knowledge.example.com/notes/n-1\n');
 
@@ -736,7 +754,7 @@ describe('notifyReaders', () => {
     await notifyReaders(s.deps, 'n-1');
     await sendNotifications(s.deps);
     expect(s.sent.map((m) => [m.to, m.subject])).toEqual([
-      ['carol@mail.example.com', 'alice gave you access to “デプロイの手順”'],
+      ['carol@mail.example.com', '[Knowledge] alice gave you access to “デプロイの手順”'],
     ]);
   });
 });
@@ -749,8 +767,11 @@ describe('メールの言語', () => {
     await notifyComment(s.deps, 'c-1');
     await sendNotifications(s.deps);
     expect(s.sent.map((m) => [m.to, m.subject])).toEqual([
-      ['alice@mail.example.com', 'bob commented on “デプロイの手順”'],
-      ['carol@mail.example.com', 'bobさんが「デプロイの手順」であなたにメンションしました'],
+      ['alice@mail.example.com', '[Knowledge] bob commented on “デプロイの手順”'],
+      [
+        'carol@mail.example.com',
+        '[Knowledge] bobさんが「デプロイの手順」であなたにメンションしました',
+      ],
     ]);
   });
 });
@@ -789,7 +810,10 @@ describe('notifyCommentLike', () => {
     await notifyCommentLike(s.deps, 'c-1', 'carol');
     await sendNotifications(s.deps);
     expect(s.sent.map((m) => [m.to, m.subject])).toEqual([
-      ['bob@mail.example.com', '「デプロイの手順」へのあなたのコメントにいいねが付きました'],
+      [
+        'bob@mail.example.com',
+        '[Knowledge] 「デプロイの手順」へのあなたのコメントにいいねが付きました',
+      ],
     ]);
     expect(s.sent[0]?.text).toContain('> 3 番目は古いです');
     expect(s.sent[0]?.text).toContain('/notes/n-1?comment=c-1');
@@ -879,7 +903,7 @@ describe('notifyLinks', () => {
     expect(s.sent.map((m) => [m.to, m.subject])).toEqual([
       [
         'alice@mail.example.com',
-        'bobさんが「障害対応のまとめ」から、あなたのノート「新しい戻し方」にリンクしました',
+        '[Knowledge] bobさんが「障害対応のまとめ」から、あなたのノート「新しい戻し方」にリンクしました',
       ],
     ]);
     expect(s.sent[0]?.text).toContain('> n-2 を見る');
@@ -947,7 +971,7 @@ describe('notifyLinks', () => {
     await notifyLinks(s.deps, 'n-9');
     await sendNotifications(s.deps);
     expect(s.sent[0]?.subject).toBe(
-      '退職者さん（AI）が「障害対応のまとめ」から、あなたのノート「デプロイの手順」にリンクしました',
+      '[Knowledge] 退職者さん（AI）が「障害対応のまとめ」から、あなたのノート「デプロイの手順」にリンクしました',
     );
   });
 });
@@ -961,8 +985,11 @@ describe('sendNotifications', () => {
 
     expect(await sendNotifications(s.deps)).toEqual(result({ sent: 2 }));
     expect(s.sent.map((m) => [m.to, m.subject])).toEqual([
-      ['alice@mail.example.com', 'bobさんが「デプロイの手順」にコメントしました'],
-      ['alice@mail.example.com', 'あなたのノート「デプロイの手順」にいいねが付きました'],
+      ['alice@mail.example.com', '[Knowledge] bobさんが「デプロイの手順」にコメントしました'],
+      [
+        'alice@mail.example.com',
+        '[Knowledge] あなたのノート「デプロイの手順」にいいねが付きました',
+      ],
     ]);
     expect(s.sent[0]?.text).toContain('https://knowledge.example.com/notes/n-1?comment=c-1');
     expect(s.sent[1]?.text).toContain('https://knowledge.example.com/notes/n-1\n');
@@ -985,7 +1012,7 @@ describe('sendNotifications', () => {
     );
 
     await sendNotifications(s.deps);
-    expect(s.sent[0]?.subject).toBe('退職者さんが「新しい題」にコメントしました');
+    expect(s.sent[0]?.subject).toBe('[Knowledge] 退職者さんが「新しい題」にコメントしました');
     expect(s.sent[0]?.text).toContain('> 書き直した');
   });
 
@@ -1225,7 +1252,9 @@ describe('sendNotifications', () => {
     await notifyLike(s.deps, 'n-1', 'bob');
     await notifyComment(s.deps, 'c-1');
     expect(await sendNotifications(s.deps)).toEqual(result({ sent: 1, dropped: 1 }));
-    expect(s.sent.map((m) => m.subject)).toEqual(['bobさんが「デプロイの手順」にコメントしました']);
+    expect(s.sent.map((m) => m.subject)).toEqual([
+      '[Knowledge] bobさんが「デプロイの手順」にコメントしました',
+    ]);
     expect(s.rows.map((r) => r.outcome)).toEqual(['mail_off', 'sent']);
   });
 
@@ -1397,8 +1426,8 @@ describe('初めて公開したノートの知らせ', () => {
     await notifyFirstShared(s.deps, 'n-1');
     await sendNotifications(s.deps);
     expect(s.sent.map((m) => [m.to, m.subject])).toEqual([
-      ['bob@mail.example.com', 'aliceさんが「デプロイの手順」を公開しました'],
-      ['carol@mail.example.com', 'aliceさんが「デプロイの手順」を公開しました'],
+      ['bob@mail.example.com', '[Knowledge] aliceさんが「デプロイの手順」を公開しました'],
+      ['carol@mail.example.com', '[Knowledge] aliceさんが「デプロイの手順」を公開しました'],
     ]);
   });
 
@@ -1484,7 +1513,7 @@ describe('初めて公開したノートの知らせ', () => {
     expect(s.sent).toEqual([
       {
         to: 'bob@mail.example.com',
-        subject: 'aliceさんが「デプロイの手順」を公開しました',
+        subject: '[Knowledge] aliceさんが「デプロイの手順」を公開しました',
         text: `aliceさんが「デプロイの手順」を公開しました。
 
 > まずタグを打ちます。
@@ -1498,7 +1527,7 @@ describe('初めて公開したノートの知らせ', () => {
       },
       {
         to: 'bob@mail.example.com',
-        subject: 'aliceさん（AI）が「無題」を公開しました',
+        subject: '[Knowledge] aliceさん（AI）が「無題」を公開しました',
         text: `aliceさん（AI）が「無題」を公開しました。
 
 ノートを開く: https://knowledge.example.com/notes/n-2
