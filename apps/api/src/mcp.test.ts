@@ -1544,8 +1544,10 @@ describe('MCP（/mcp）', () => {
       expect(res.status).toBe(400);
       expect(await res.json()).toMatchObject({ jsonrpc: '2.0', error: { code: -32600 }, id: null });
       expect(await drafts()).toEqual(before);
-      // 並びにしなければ、同じ要求が通る
-      expect((await postRaw(s.app, headers, call(1))).status).toBe(200);
+      // 並びにしなければ、同じ要求が通る。ツールの結果は本文で流れるので、読み終えてから数を見る
+      const single = await postRaw(s.app, headers, call(1));
+      expect(single.status).toBe(200);
+      expect(await single.text()).toContain('"result"');
       expect(await drafts()).not.toEqual(before);
     },
   );
