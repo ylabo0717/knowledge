@@ -290,6 +290,7 @@ async function send(
   for (const { name, in: where } of (operation.parameters ?? []).filter((p) => p.required)) {
     const value =
       parameters[name] ??
+      (path === '/me/avatar' && name === 'if-match' ? '"none"' : undefined) ??
       (method === 'DELETE' && path === '/notes/{id}' && name === 'if-match'
         ? '"0:0"'
         : undefined) ??
@@ -485,6 +486,8 @@ describe('GET /openapi.json の文書どおりに送る', () => {
       'DELETE /comments/{id}',
       'PATCH /books/{id}',
       'DELETE /books/{id}',
+      'PUT /me/avatar',
+      'DELETE /me/avatar',
     ]);
     for (const endpoint of requiring) {
       const { operation } = endpoint;
@@ -606,6 +609,8 @@ describe('書き込み前の確認条件', () => {
     'PUT /notes/{id}/readers/{handle}': ['publishedRevision'],
     'PATCH /books/{id}': ['if-match'],
     'DELETE /books/{id}': ['if-match'],
+    'PUT /me/avatar': ['if-match'],
+    'DELETE /me/avatar': ['if-match'],
     'PATCH /admin/settings': ['base'],
     'PATCH /admin/settings/login': ['base'],
     'PATCH /admin/settings/mail': ['base'],
@@ -628,8 +633,7 @@ describe('書き込み前の確認条件', () => {
       'POST /notes/{id}/takeover',
       'POST /notes/{id}/revisions/{number}/restore',
       'PATCH /me',
-      'PUT /me/avatar',
-      'DELETE /me/avatar',
+
       'PUT /me/picked-notes',
       'PATCH /admin/users/{id}',
       'POST /admin/users/{id}/disable',
