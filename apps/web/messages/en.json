@@ -2622,7 +2622,7 @@
         "webhooks": {
           "create": "This URL will be notified when notes change (note content isn't sent). The signing secret is shown only on this page and isn't shared with the requester. The change is recorded in the audit log.",
           "delete": "This URL will no longer be notified of changes. You can't undo this. If you add the same URL again, its signing secret will be different. The change is recorded in the audit log.",
-          "list": "Shares the webhook URLs, when each was last delivered, and failure reasons with the requester. Signing secrets aren't shared.",
+          "list": "Shares the webhook URLs, when each was last delivered, and failure reasons with the requester. URLs are shared in full, including any keys in them. Signing secrets aren't shared.",
           "retry": "This URL is notified of changes without waiting for the next attempt.",
           "rotateSecret": "Webhooks sent to this URL will be signed with a new secret. The previous secret keeps working for a while, but you need to update the receiving system before it expires. The new secret is shown only on this page and isn't shared with the requester. The change is recorded in the audit log."
         }

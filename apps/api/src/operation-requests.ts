@@ -24,6 +24,7 @@ import {
   ssoSettingsInput,
   toStorableText,
   usageRecordSettings,
+  webhookUrl,
 } from '@knowledge/contract';
 import {
   approveOperationRequest,
@@ -129,11 +130,11 @@ const DIFFERENCES: {
   },
   'admin.deliveries.retry': {
     accepted:
-      '数秒待ってから admin.deliveries.get を依頼し、failed にこの ID がなく、pending が 0 なら配り終えている。',
+      '数秒待ってから admin.deliveries.get を依頼し、failed にこの ID がなければ、また失敗してはいない。pending が 0 なら配り終えている（ほかのイベントも数えるので、0 でなくても終わっていることがある）。',
   },
   'admin.semanticIndex.retry': {
     accepted:
-      '1 分ほど待ってから admin.semanticIndex.get を依頼し、failed にこの ID がなく、pending が 0 なら作り終えている。',
+      '1 分ほど待ってから admin.semanticIndex.get を依頼し、failed にこの ID がなければ、また失敗してはいない。pending が 0 なら作り終えている（ほかのノートも数えるので、0 でなくても終わっていることがある）。',
   },
   'admin.webhooks.retry': {
     accepted: '数秒待ってから admin.webhooks.list を依頼し、lastError が null なら届いている。',
@@ -642,12 +643,14 @@ const REVIEWS: {
     return { target, current: { role: user.role }, basis };
   },
   'admin.version': nothing,
-  'admin.webhooks.create': async ({ url }, { deps }) => {
+  'admin.webhooks.create': async (sent, { deps }) => {
+    // 預かった入力は送られたままなので、見た目と違うホストに送る書き方がある。登録する形にそろえて見せる
+    const url = webhookUrl.parse(sent.url);
     if (!deps.outbound.allows(url)) {
       const { HOST_NOT_ALLOWED } = contract.admin.webhooks.create['~orpc'].errorMap;
       throw new ORPCError('HOST_NOT_ALLOWED', HOST_NOT_ALLOWED);
     }
-    return nothing();
+    return { target: [row('webhook', url)], basis: url };
   },
   'admin.webhooks.delete': webhookReview,
   'admin.webhooks.list': nothing,
@@ -837,6 +840,11 @@ const allowFile = async (_: unknown, { id }: { id: string }) => ({
 const RUNS: {
   [O in Operation]?: (input: InputOf<O>, running: Reviewing & { id: string }) => Promise<unknown>;
 } = {
+  'admin.webhooks.rotateSecret': async (input, { api }) => {
+    // URL には受け取る側の合言葉が入ることがある。頼まれたのは値の交換だけなので、依頼した側に渡さない
+    const { webhook: _, ...rotated } = await api.admin.webhooks.rotateSecret(input);
+    return rotated;
+  },
   'me.avatar.set': async ({ headers, attachmentId }, { api, deps, viewer }) => {
     const found = await readAttachment(deps, viewer, attachmentId);
     if (found === null) {

@@ -676,6 +676,7 @@ const CASES: Record<
   'admin.version': async () => ({ result: expect.objectContaining({ version: 'dev' }) }),
   'admin.webhooks.create': async (s, alice) => ({
     input: { url: HOOK },
+    target: [{ field: 'webhook', value: HOOK, detail: null }],
     result: { webhook: expect.objectContaining({ url: HOOK }) },
     secret: WEBHOOK_SECRET,
     after: async () => {
@@ -711,10 +712,8 @@ const CASES: Record<
     return {
       input: { id },
       target,
-      result: {
-        webhook: expect.objectContaining({ id }),
-        previousUntil: expect.any(String),
-      },
+      // URL には合言葉が入ることがあり、依頼した側は ID しか知らないので、渡さない
+      result: { previousUntil: expect.any(String) },
       secret: WEBHOOK_SECRET,
       after: async () => {
         const [due] = await s.webhooks.listDue(1, s.clock.now());
@@ -1281,6 +1280,17 @@ describe('トークンからの依頼（/operation-requests）', () => {
         { field: 'attachment', value: 'a-1', detail: null },
         { field: 'note', value: 'n-1', detail: null },
       ]);
+    });
+
+    it('追加する URL は、書き方をごまかせないよう、実際に送る形で見せる', async () => {
+      const s = setup();
+      const alice = await s.user('alice', 'admin');
+      const url = 'https://evil.example\\.hooks.example.com/k';
+      const { id } = await s.ok(s.ask(alice.ai, 'admin.webhooks.create', { url }));
+      const { target } = await s.review(alice.cookie, id);
+      expect(target).toMatchObject([{ value: 'https://evil.example/.hooks.example.com/k' }]);
+      await s.ok(s.approve(alice.cookie, id));
+      expect(await webhooksOf(s, alice)).toMatchObject([{ url: target[0].value }]);
     });
 
     it('送信を許していないホストと、もうない送り先は、実行する前に知らせる', async () => {

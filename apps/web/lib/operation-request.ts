@@ -60,6 +60,7 @@ const HIDDEN_INPUT: ReadonlySet<string> = new Set([
   'baseIntroduction.interests',
   'me.exportZip:version',
   'cursor',
+  'admin.webhooks.create:url',
   'admin.users.transferNotes:to',
   'admin.users.transferNotes:expected.count',
   'admin.users.transferNotes:expected.changed',
@@ -81,7 +82,8 @@ const HIDDEN_INPUT: ReadonlySet<string> = new Set([
 ]);
 
 /** 隠した項目のうち、対象を見分けられるもの。終わったあとや対象を読めないときに、この名前で出す */
-const TARGETS: Readonly<Record<string, 'id' | 'reader' | 'newOwner'>> = {
+const TARGETS: Readonly<Record<string, 'id' | 'reader' | 'newOwner' | 'webhook'>> = {
+  'admin.webhooks.create:url': 'webhook',
   id: 'id',
   'params.id': 'id',
   tokenId: 'id',
@@ -267,7 +269,6 @@ const FIELDS: Record<string, Field> = {
     label: ({ users }) => users('filters'),
     value: (filter: NonNullable<AdminUsersQuery['filter']>, { users }) => users(`filter.${filter}`),
   },
-  'admin.webhooks.create:url': { label: ({ t }) => t('target.webhook') },
   'admin.auditLogs:handle': { label: ({ audit }) => audit('person') },
   'admin.auditLogs:action': {
     label: ({ audit }) => audit('kind'),

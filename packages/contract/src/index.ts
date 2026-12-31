@@ -1823,7 +1823,8 @@ export const managedSsoSettings = ssoSettings.extend({
 
 /** 後ろにパスを続けて使う、サーバーの URL の形。クエリとフラグメントは付かない（発行者の URL は OpenID Connect Discovery 3 の決まり） */
 function isServerUrl(value: string): boolean {
-  if (!URL.canParse(value)) return false;
+  // 「\」は「/」として読まれるので、https://evil.example\.idp.example.com のように、見た目と違うサーバーを指せる
+  if (!URL.canParse(value) || value.includes('\\')) return false;
   const { protocol, username, password, search, hash } = new URL(value);
   return /^https?:$/.test(protocol) && username + password + search + hash === '';
 }
@@ -2195,7 +2196,7 @@ export const failedEmbedding = z.object({
 export const WEBHOOK_URL_MAX_LENGTH = 2000;
 
 /** 登録する Webhook の送り先。表記は URL の標準の形にそろえる（ホスト名を小文字にするなど） */
-const webhookUrl = z
+export const webhookUrl = z
   .url({
     protocol: /^https?$/,
     normalize: true,
