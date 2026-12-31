@@ -3074,6 +3074,28 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         ]);
       });
 
+      it('ノートを引き継いでも、前の持ち主が外した関係は外したまま', async () => {
+        const f = await create();
+        const left = await f.addUser({ displayName: '退職した人', disabled: true });
+        const [target, source] = [await published(f, { ownerId: left.id }), await published(f)];
+        const relation = relationTo(target.id);
+        await relate(f, source.id, [relation]);
+        await f.repository.setRelationHidden(target.id, left.id, relation.id, true);
+        await f.repository.transferNotes({
+          fromId: left.id,
+          toId: f.other.id,
+          audit: {
+            actorId: null,
+            action: 'user.notes_transferred',
+            targetId: left.id,
+            at: later,
+          },
+          detail: () => '',
+        });
+        expect((await f.repository.findDraft(target.id))?.ownerId).toBe(f.other.id);
+        expect((await f.repository.listRelations(target.id, f.owner.id))[0]?.hidden).toBe(true);
+      });
+
       it('ほかの人のノート・ゴミ箱のノート・ないノートは変えずに false を返す', async () => {
         const f = await create();
         const [target, source] = [await published(f), await published(f)];
@@ -3085,19 +3107,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(await hide(crypto.randomUUID())).toBe(false);
         expect(await hide('no-such-note')).toBe(false);
         expect((await f.repository.listRelations(target.id, f.owner.id))[0]?.hidden).toBe(false);
-        const at = new Date('2026-12-02T09:00:00.000+09:00');
-        await f.repository.changeAccess(target.id, () => ({
-          kind: 'write',
-          change: {
-            visibility: 'public',
-            readerIds: [],
-            coEditorIds: [],
-            at,
-            trash: { deletedAt: at, purgeAfter: at },
-            share: null,
-            events: [],
-          },
-        }));
+        await discard(f, target.id);
         expect(await hide(target.id)).toBe(false);
       });
     });

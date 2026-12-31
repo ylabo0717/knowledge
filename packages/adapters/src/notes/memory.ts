@@ -1231,7 +1231,6 @@ export class MemoryNoteRepository implements NoteRepository {
         readerIds: row.readerIds.filter((id) => id !== toId),
         coEditorIds: row.coEditorIds.filter((id) => id !== toId),
         pinned: false,
-        hiddenRelationIds: [],
         idempotency: null,
       });
       this.recordChange(row.id, 'visibility', at);
