@@ -256,7 +256,33 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
   });
   await trashDraft(owner, trashed);
 
-  const theirs = await published(other, { title: LONG_TITLE, markdown: `[[${LONG_TITLE}]]` });
+  const theirs = await published(other, {
+    title: LONG_TITLE,
+    markdown: `[[${LONG_TITLE}]]\n\n控えを取る。`,
+  });
+  // 節の見出しのすぐ下に、切れ目のない条件・長い題・「古い情報」の印・名前が 1 行に並ぶ
+  await call(other, 'PATCH', `/notes/${theirs}/draft/relations`, {
+    headers: { 'if-match': '"0"' },
+    data: {
+      add: [
+        {
+          kind: 'exception_to',
+          condition: `${UNBROKEN} のとき`,
+          source: { heading: null, evidence: '控えを取る。' },
+          target: {
+            noteId: note,
+            revision: 1,
+            heading: `${UNBROKEN} の使い方`,
+            evidence: '2 つめのタスク',
+          },
+        },
+      ],
+    },
+  });
+  await call(other, 'POST', `/notes/${theirs}/publish`, {
+    headers: { 'if-match': '"1"' },
+    data: { visibility: 'public', publishedRevision: 1 },
+  });
   // 「古い情報」の印は、一覧・検索の候補・本の目次で、長い題と並ぶ
   await call(other, 'PUT', `/notes/${theirs}/status`, { data: { status: 'outdated' } });
   await call(owner, 'PUT', `/notes/${theirs}/bookmark`);
