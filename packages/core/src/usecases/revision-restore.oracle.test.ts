@@ -18,7 +18,11 @@ oracleProperty({
   ),
   label: ({ saves, same, reviewed }) => [saves, same, reviewed].join('/'),
   model: ({ saves, same, reviewed }) =>
-    saves > 0 && !reviewed ? ['conflict', false] : same ? ['unchanged', false] : ['restored', true],
+    saves > 0 && !reviewed
+      ? ['conflict', false, saves + 1]
+      : same
+        ? ['unchanged', false]
+        : ['restored', true],
   driver: async ({ saves, same, reviewed }, observe) => {
     const target = { title: '原稿', tags: [], emoji: null, aiGenerated: false, body: '初版' };
     const version = 1 + saves;
@@ -80,7 +84,12 @@ oracleProperty({
         1,
         reviewed ? version : 1,
       );
-      observe('復元', [result.kind, written]);
+      observe(
+        '復元',
+        result.kind === 'conflict'
+          ? [result.kind, written, result.current?.version]
+          : [result.kind, written],
+      );
     } catch (e) {
       observe('復元', String(e));
     }
