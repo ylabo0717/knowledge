@@ -237,8 +237,8 @@ describe('CI が 5 分を超えたときの警告', () => {
     return stdout;
   }
 
-  it('ちょうど 5 分までは警告しない', () => {
-    expect(output(300)).not.toContain('::warning');
+  it('ちょうど 5 分までは、時間だけを知らせる', () => {
+    expect(output(300).trim()).toBe('::notice title=CI の時間::5 分 0 秒');
   });
 
   it('5 分を超えたら、かかった時間と、遅く終わったジョブの実行と空き待ちの時間を警告する', () => {

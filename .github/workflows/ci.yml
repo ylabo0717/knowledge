@@ -350,8 +350,8 @@ jobs:
             expected="success success success skipped"
           fi
           [[ "$RESULTS" == "$expected success success success" ]]
-      # 時間は機械の混み具合で変わるので、合否には使わず警告だけを出す。対応の手順は CLAUDE.md「プルリクエストの流れ」の 7。
-      # 失敗した実行と一部のジョブの再実行では、全体の時間にならないので測らない。
+      # 時間は機械の混み具合で変わるので、合否には使わず、時間を知らせ、超えたら警告にする。対応の手順は CLAUDE.md「プルリクエストの流れ」の 7。
+      # 失敗した実行と一部のジョブの再実行では、全体の時間にならないので測らない（知らせも警告も付かない）。
       # プルリクエスト 1 回のジョブは同時に走れる 20 を超えるので、空き待ちも CI の作りによる遅さとして含める
       - name: 5 分を超えたかの確認
         if: github.event_name == 'pull_request' && github.run_attempt == 1
@@ -372,7 +372,7 @@ jobs:
             | map("\(.name): 実行 \(seconds(.started_at; .completed_at) | time)・空き待ち \(seconds(.created_at; .started_at) | time)")
             | if $total > 300 then
                 "::warning title=CI が 5 分を超えた::\($total | time)かかった。遅く終わった順に、\(.[:3] | join("、"))。対応は CLAUDE.md「プルリクエストの流れ」の 7"
-              else "\($total | time)" end'
+              else "::notice title=CI の時間::\($total | time)" end'
 
   # プルリクエストの CI が読むキャッシュを作る。プルリクエストで保存したキャッシュはほかのプルリクエストから読めないので、main で作る
   cache:
