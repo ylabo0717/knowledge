@@ -60,6 +60,9 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
   const addUser = (sql: postgres.Sql, id: string, handle: string, state: object = {}) =>
     sql`insert into users ${sql({ id, handle, display_name: handle, email: `${handle}@example.com`, ...state })}`;
 
+  const addIdentity = (sql: postgres.Sql, id: string, user: string, subject: string) =>
+    sql`insert into user_identities (id, user_id, provider, subject) values (${id}, ${user}, 'https://sso.example.com', ${subject})`;
+
   const addNote = (
     sql: postgres.Sql,
     id: string,
@@ -179,7 +182,7 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
     await addUser(previous.sql, CAROL, 'carol', { status: 'disabled', disabled_at: LONG_AGO });
     // バックアップのあとに初めてログインして、無効になった人
     await addUser(previous.sql, DAVE, 'dave', { status: 'disabled', disabled_at: LONG_AGO });
-    await previous.sql`insert into user_identities (id, user_id, provider, subject) values (${uuid(15)}, ${DAVE}, 'https://sso.example.com', 'dave')`;
+    await addIdentity(previous.sql, uuid(15), DAVE, 'dave');
 
     expect(await run(previous)).toMatchObject({
       無効のままにした人: 2,
@@ -197,15 +200,13 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
   });
 
   it('バックアップのあとに外した SSO の紐付けは戻さない。戻す前の DB にいない人のものは変えない', async () => {
-    const identity = (sql: postgres.Sql, id: string, user: string, subject: string) =>
-      sql`insert into user_identities (id, user_id, provider, subject) values (${id}, ${user}, 'https://sso.example.com', ${subject})`;
     for (const { sql } of [restored, previous]) {
       await addUser(sql, ALICE, 'alice');
-      await identity(sql, uuid(16), ALICE, 'kept');
+      await addIdentity(sql, uuid(16), ALICE, 'kept');
     }
-    await identity(restored.sql, uuid(17), ALICE, 'removed');
+    await addIdentity(restored.sql, uuid(17), ALICE, 'removed');
     await addUser(restored.sql, BOB, 'bob');
-    await identity(restored.sql, uuid(18), BOB, 'bob');
+    await addIdentity(restored.sql, uuid(18), BOB, 'bob');
     expect(await run(previous)).toMatchObject({ '外したままにした SSO の紐付け': 1 });
     const left = await restored.sql`select subject from user_identities order by subject`;
     expect(left).toEqual([{ subject: 'bob' }, { subject: 'kept' }]);
@@ -214,16 +215,14 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
   it('無効にした人が前の復元で別の ID になっていても、ログインに使うアドレスか SSO の人で見つけて無効にする', async () => {
     await addUser(restored.sql, ALICE, 'alice');
     await addUser(previous.sql, ALICE, 'alice');
-    const identity = (sql: postgres.Sql, id: string, user: string) =>
-      sql`insert into user_identities (id, user_id, provider, subject) values (${id}, ${user}, 'https://sso.example.com', 'carol')`;
     // 同じアドレス
     await addUser(restored.sql, BOB, 'bob');
     await addUser(previous.sql, uuid(5), 'bob', { status: 'disabled' });
     // アドレスは変わったが、SSO では同じ人
     await addUser(restored.sql, CAROL, 'carol');
-    await identity(restored.sql, uuid(16), CAROL);
+    await addIdentity(restored.sql, uuid(16), CAROL, 'carol');
     await addUser(previous.sql, uuid(6), 'carol2', { status: 'disabled' });
-    await identity(previous.sql, uuid(17), uuid(6));
+    await addIdentity(previous.sql, uuid(17), uuid(6), 'carol');
 
     // 管理者だったが、別の ID で入り直してからは一般の人
     await addUser(restored.sql, DAVE, 'dave', { role: 'admin' });

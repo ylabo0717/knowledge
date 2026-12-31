@@ -11,13 +11,13 @@ export async function deleteLoginCodes(tx: Pick<Db, 'delete'>, email: string) {
   await tx.delete(loginLinks).where(eq(loginLinks.email, email));
 }
 
+const usableLink = (token: string, now: Date) =>
+  and(eq(loginLinks.tokenHash, sha256(token)), gt(loginLinks.expiresAt, now));
+
 /**
  * ログインのコード。認証のモジュールが持つテーブル（login_codes）を読み書きする。
  * コードも秘密の値もハッシュ値だけを保存し、アドレスを主キーにして最新の 1 つだけを持つ
  */
-const usableLink = (token: string, now: Date) =>
-  and(eq(loginLinks.tokenHash, sha256(token)), gt(loginLinks.expiresAt, now));
-
 export class PostgresLoginCodeRepository implements LoginCodeRepository {
   constructor(private readonly db: Db) {}
 

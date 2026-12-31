@@ -236,7 +236,7 @@ export async function login(
   const result = await startSession(deps, email, now, accessGeneration, {
     // SSO だけにした構成では、メールのコードを重要な操作の前の本人確認にも使わせない
     confirmedAt: admitsCode ? now : null,
-    ...(sso && { sso, linkConfirmedAt: accessGeneration }),
+    ...(sso && { sso, linkConfirmed: true }),
     ...(locale && { locale }),
   });
   if (result.kind !== 'ok' && result.kind !== 'pending') return { kind: 'failed' };
@@ -351,11 +351,15 @@ async function startSession(
   now: Date,
   /** ログインの手段を確かめる前に読んだ、一括の失効の回数。そのあとに失効していれば入れない */
   accessGeneration: number,
-  /** confirmedAt は本人だと確かめた時刻。ほかは signIn と同じ */
+  /** confirmedAt は本人だと確かめた時刻、linkConfirmed は sso の人が email の人だと確かめたか。ほかは signIn と同じ */
   {
     confirmedAt,
+    linkConfirmed = false,
     ...options
-  }: { confirmedAt: Date | null } & Omit<SignInOptions, 'pending' | 'admin'>,
+  }: { confirmedAt: Date | null; linkConfirmed?: boolean } & Omit<
+    SignInOptions,
+    'pending' | 'admin' | 'linkConfirmedAt'
+  >,
 ): Promise<
   | { kind: 'ok'; secret: string; expiresAt: Date; user: User }
   | { kind: 'disabled' }
@@ -392,7 +396,12 @@ async function startSession(
     }
   }
   const signedIn = await deps.users
-    .signIn(email, now, { pending: mustWait, admin: listedAdmin, ...options })
+    .signIn(email, now, {
+      pending: mustWait,
+      admin: listedAdmin,
+      ...(linkConfirmed && { linkConfirmedAt: accessGeneration }),
+      ...options,
+    })
     .catch((error) => {
       if (error instanceof SsoLinkUnconfirmedError) return null;
       throw error;
@@ -508,7 +517,7 @@ export async function loginWithSso(
       : account.authenticatedAt;
   const result = await startSession(deps, email, now, accessGeneration, {
     sso,
-    ...(linkConfirmed && { linkConfirmedAt: accessGeneration }),
+    linkConfirmed,
     // 前のセッションは新しいものに替わるので、つないだせいで本人確認が済んでいないことにならないよう、新しいほうを使う
     confirmedAt:
       bySession !== null && (byProvider === null || bySession > byProvider)

@@ -47,6 +47,8 @@ export interface UserRepositoryFixture {
  */
 export function describeUserRepository(name: string, create: () => Promise<UserRepositoryFixture>) {
   describe(`UserRepository: ${name}`, () => {
+    /** ほかのテストと重ならない SSO の ID */
+    const newSso = () => ({ issuer: 'https://idp.example.com', subject: crypto.randomUUID() });
     const at = new Date('2026-11-27T10:00:00.123+09:00');
     /** ほかのテストと重ならないアドレス */
     const newEmail = () => `user-${crypto.randomUUID().slice(0, 8)}@example.com`;
@@ -125,9 +127,6 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
     });
 
     describe('SSO の ID との紐付け', () => {
-      /** ほかのテストと重ならない ID */
-      const newSso = () => ({ issuer: 'https://idp.example.com', subject: crypto.randomUUID() });
-
       it('もういる人には、本人だと確かめたときだけ紐付ける。確かめていなければ何も変えずに投げる', async () => {
         const f = await create();
         const existing = await f.repository.signIn(newEmail(), at);
@@ -934,7 +933,7 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
       it('呼ぶたびに失効の回数が増え、前の回数で確かめた人は、セッションを作れず SSO も紐付けられない', async () => {
         const f = await create();
         const user = await f.repository.signIn(newEmail(), at);
-        const sso = { issuer: 'https://idp.example.com', subject: crypto.randomUUID() };
+        const sso = newSso();
         const session = { userId: user.id, createdAt: at, expiresAt, confirmedAt: null };
         for (const before of [0, 1]) {
           expect(await f.repository.accessGeneration(user.email)).toBe(before);
@@ -955,10 +954,6 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         '%sで作った人は、作ったときの手段だけを残し、あとから紐付けた SSO を外す。最終ログインは変えない',
         async (_, bySso) => {
           const f = await create();
-          const newSso = () => ({
-            issuer: 'https://idp.example.com',
-            subject: crypto.randomUUID(),
-          });
           const [first, ...later] = [newSso(), newSso(), newSso()];
           const user = await f.repository.signIn(newEmail(), at, bySso ? { sso: first } : {});
           // SSO で作った人のメールのコードは、その人のアドレスでしか使えないので、失効のあとも使える
