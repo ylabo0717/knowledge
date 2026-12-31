@@ -273,6 +273,13 @@ const postMcp = (
   headers: Record<string, string>,
   method: string,
   params?: object,
+) => postRaw(app, headers, { jsonrpc: '2.0', id: 1, method, params });
+
+/** /mcp へ、JSON-RPC の本文をそのまま送る */
+const postRaw = (
+  app: ReturnType<typeof setup>['app'],
+  headers: Record<string, string>,
+  body: unknown,
 ) =>
   app.request('/mcp', {
     method: 'POST',
@@ -281,7 +288,7 @@ const postMcp = (
       accept: 'application/json, text/event-stream',
       ...headers,
     },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    body: JSON.stringify(body),
   });
 
 describe('MCP（/mcp）', () => {
@@ -1455,15 +1462,8 @@ describe('MCP（/mcp）', () => {
 
   it('tools/list を並びの中に入れて送っても、使えるツールだけを並べる', async () => {
     const s = setup();
-    const res = await s.app.request('/mcp', {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${s.token('alice', ['notes:read'])}`,
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-      },
-      body: JSON.stringify([{ jsonrpc: '2.0', id: 1, method: 'tools/list' }]),
-    });
+    const headers = { authorization: `Bearer ${s.token('alice', ['notes:read'])}` };
+    const res = await postRaw(s.app, headers, [{ jsonrpc: '2.0', id: 1, method: 'tools/list' }]);
     const body = await res.text();
     expect(body).toContain('"list_notes"');
     expect(body).not.toContain('"create_note"');

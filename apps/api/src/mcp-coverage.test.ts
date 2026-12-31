@@ -230,16 +230,16 @@ const coverage: Record<string, Coverage> = {
   'me.tasks': { todo: '#228' },
 };
 
-type JsonSchema = {
-  properties?: Record<string, JsonSchema>;
+type FieldSchema = {
+  properties?: Record<string, FieldSchema>;
   enum?: unknown[];
-  anyOf?: JsonSchema[];
-  oneOf?: JsonSchema[];
-  allOf?: JsonSchema[];
+  anyOf?: FieldSchema[];
+  oneOf?: FieldSchema[];
+  allOf?: FieldSchema[];
 };
 
 /** スキーマの一番外の項目の名前。決まった値から選ぶ項目は、「名前=値」も並べる。どれか 1 つの形（union）なら、どの形の項目も集める */
-const fieldsOf = (schema: JsonSchema | undefined): string[] => [
+const fieldsOf = (schema: FieldSchema | undefined): string[] => [
   ...Object.entries(schema?.properties ?? {}).flatMap(([name, { enum: values = [] }]) => [
     name,
     ...values.map((value) => `${name}=${value}`),
@@ -252,10 +252,10 @@ const fieldsOf = (schema: JsonSchema | undefined): string[] => [
 const jsonSchema = (schema: unknown, io: 'input' | 'output') =>
   schema === undefined
     ? undefined
-    : (z.toJSONSchema(schema as z.ZodType, { io, unrepresentable: 'any' }) as JsonSchema);
+    : (z.toJSONSchema(schema as z.ZodType, { io, unrepresentable: 'any' }) as FieldSchema);
 
 /** 操作の入力の項目。REST で params・query・headers・body に分かれている項目は、中の項目を並べる */
-const inputFieldsOf = (schema: JsonSchema | undefined) =>
+const inputFieldsOf = (schema: FieldSchema | undefined) =>
   fieldsOf(schema).flatMap((field) =>
     ['params', 'query', 'headers', 'body'].includes(field)
       ? fieldsOf(schema?.properties?.[field])
@@ -288,23 +288,17 @@ const tools = Object.entries(coverage).flatMap(([operation, entry]) =>
 /** 手続きを呼ばれた操作と入力の記録に替えた router で MCP の入口を作る。手続きは必ず CALLED のエラーで終わる */
 function setup() {
   const called: { operation: string; input: unknown }[] = [];
-  const os = implement(contract).$context<RequestContext>();
   const router: Record<string, unknown> = {};
-  traverseContractProcedures({ path: [], router: contract }, ({ path }) => {
-    let builder: unknown = os;
+  traverseContractProcedures({ path: [], router: contract }, ({ contract: procedure, path }) => {
     let at = router;
-    for (const [i, key] of path.entries()) {
-      builder = (builder as Record<string, unknown>)[key];
-      if (i === path.length - 1) {
-        at[key] = (builder as (typeof os)['health']).handler(({ input }) => {
-          called.push({ operation: path.join('.'), input });
-          throw new ORPCError('CALLED');
-        });
-      } else {
-        at[key] ??= {};
-        at = at[key] as Record<string, unknown>;
-      }
+    for (const key of path.slice(0, -1)) {
+      at[key] ??= {};
+      at = at[key] as Record<string, unknown>;
     }
+    at[path.at(-1) ?? ''] = implement(procedure).handler(({ input }) => {
+      called.push({ operation: path.join('.'), input });
+      throw new ORPCError('CALLED');
+    });
   });
   const users = new MemoryUserRepository();
   const tokens = new MemoryApiTokenRepository(users);
@@ -392,12 +386,12 @@ describe('API と MCP の対応表', () => {
       }
 
       const listed = (await client.listTools()).tools.find(({ name }) => name === tool);
-      const sent = fieldsOf(listed?.inputSchema as JsonSchema);
+      const sent = fieldsOf(listed?.inputSchema as FieldSchema);
       expect([...new Set(calls.flatMap(Object.keys))].toSorted()).toEqual(
         sent.filter((field) => !field.includes('=')).toSorted(),
       );
       const { input = [], output = [] } = operations.get(operation) ?? {};
-      const returned = fieldsOf(listed?.outputSchema as JsonSchema);
+      const returned = fieldsOf(listed?.outputSchema as FieldSchema);
       expect(
         [
           ...input.filter((field) => !sent.includes(renamed[field] ?? field)),
