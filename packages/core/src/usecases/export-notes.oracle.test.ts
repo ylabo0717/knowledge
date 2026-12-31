@@ -28,7 +28,7 @@ oracleProperty({
     statement:
       '選んだ下書きだけを、確認したバージョンと公開状況を付けて返す。書き出す前に変われば断り、途中で変わっても新しい内容は返さない。確認に見せる題とバージョンも、選んだ下書きのものになる。',
     authority: 'Issue #351 P14・P15',
-    limits: '本人の下書き2件。取得順と選択順は逆。添付と実際のZIPはAPIで確かめる。',
+    limits: '本人の下書き3件のうち2件を選ぶ。取得順と選択順は逆。添付と実際のZIPはAPIで確かめる。',
   },
   histories: states.flatMap((state) =>
     (
@@ -76,6 +76,8 @@ oracleProperty({
         return { seen, zip: [first, '中断'] };
       case '番号の指定なしで読み出し中に削除':
         return { seen: null, zip: [first, 'Error: 選んだノートを書き出せなくなった'] };
+      case 'すべて':
+        return { seen, zip: [...all, ['選ばない本文', { draft_version: 2, ...status }]] };
       default:
         return { seen, zip: all };
     }
@@ -107,6 +109,8 @@ oracleProperty({
     const drafts: NoteDraft[] = [
       { id: 'a', version: 0, body: '元の本文', ...common },
       { id: 'b', version: 1, body: '別の本文', ...common, title: '決定事項' },
+      // 選ばない下書き。「すべて」でだけ返る
+      { id: 'c', version: 2, body: '選ばない本文', ...common },
     ];
     const edit = () => {
       drafts[0] = { ...common, id: 'a', version: 1, body: '原価メモ' };
@@ -123,9 +127,16 @@ oracleProperty({
                 owner: others && id === 'b' ? { ...owner, id: 'bob' } : owner,
               }) as NoteSummary,
           ),
-        listOwnDraftsAfter: async () => {
+        listOwnDraftsAfter: async (
+          _: string,
+          __: string | null,
+          ___: number,
+          picked?: string[],
+        ) => {
           if (when === '照合中に取得失敗') throw new Error('DB取得失敗');
-          return when === '何も選ばない' ? [] : missing ? drafts.slice(0, 1) : drafts;
+          return drafts.filter(
+            ({ id }) => (picked?.includes(id) ?? true) && !(missing && id === 'b'),
+          );
         },
       },
     };
