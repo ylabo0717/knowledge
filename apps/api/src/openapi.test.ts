@@ -586,6 +586,7 @@ describe('書き込み前の確認条件', () => {
   // GET 以外にはプレビューなどの照会もある。新しい操作を加えたら、確認時点の状態を必要とするか決める。
   const required: Record<string, string[]> = {
     'PATCH /notes/{id}': ['if-match'],
+    'PATCH /notes/{id}/draft/section': ['if-match'],
     'PUT /notes/{id}/bookmark/review': ['bookmarkedAt', 'revision'],
     'POST /notes/{id}/publish': ['if-match', 'publishedRevision', 'visibility'],
     'PUT /notes/{id}/visibility': ['publishedRevision', 'visibility'],
