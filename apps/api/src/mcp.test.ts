@@ -251,6 +251,28 @@ const publishSeen = (client: Client_, draft: Draft) =>
     publishedRevision: draft.publishedRevision,
   });
 
+/** MCP を通さずに、REST で操作する */
+async function rest(
+  app: ReturnType<typeof setup>['app'],
+  secret: string,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<string> {
+  const res = await app.request(`/api/v1${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${secret}`,
+      'content-type': 'application/json',
+      'idempotency-key': crypto.randomUUID(),
+    },
+    body: body === undefined ? null : JSON.stringify(body),
+  });
+  const text = await res.text();
+  expect(res.ok, text).toBe(true);
+  return text;
+}
+
 /** ほかの画面のように、REST で公開範囲だけを変える */
 async function setVisibility(
   app: ReturnType<typeof setup>['app'],
@@ -258,13 +280,7 @@ async function setVisibility(
   id: string,
   body: { visibility: 'public' | 'private'; publishedRevision: number | null },
 ): Promise<Draft> {
-  const res = await app.request(`/api/v1/notes/${id}/visibility`, {
-    method: 'PUT',
-    headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  expect(res.status).toBe(200);
-  return (await res.json()) as Draft;
+  return JSON.parse(await rest(app, secret, 'PUT', `/notes/${id}/visibility`, body)) as Draft;
 }
 
 /** MCP のクライアントを通さずに、/mcp へ要求を 1 つ送る */
@@ -306,11 +322,37 @@ describe('MCP（/mcp）', () => {
         'get_draft',
         'get_note',
         'get_manual_page',
+        'get_me',
         'get_note_connections',
+        'get_revision',
+        'get_revision_diff',
         'get_site_guide',
         'list_books',
+        'find_notes_by_title',
+        'get_note_previews',
+        'get_note_insights',
+        'list_feed',
+        'list_followed_notes',
+        'list_changes',
+        'list_notifications',
+        'count_notifications',
+        'list_authors',
+        'list_users',
+        'get_user',
+        'get_common_ground',
+        'list_bookmarks',
+        'check_bookmarks',
+        'list_follows',
+        'get_my_insights',
+        'get_year_review',
+        'count_my_notes',
+        'list_comments',
+        'list_drafts',
         'list_manual',
+        'list_my_notes',
         'list_notes',
+        'list_open_tasks',
+        'list_revisions',
         'list_tags',
         'publish_note',
         'search_notes',
@@ -331,6 +373,11 @@ describe('MCP（/mcp）', () => {
       // 「使い方」は、サービスに同梱した文書
       'list_manual',
       'get_manual_page',
+      // 自分の情報だけ
+      'get_me',
+      'get_note_insights',
+      'count_notifications',
+      'check_bookmarks',
       'list_usage_metrics',
       'get_usage_series',
       'get_usage_distribution',
@@ -874,10 +921,19 @@ describe('MCP（/mcp）', () => {
     expect(instructions?.length).toBeLessThanOrEqual(4096);
   });
 
+  it('どのツールも、結果の形の一番外側は object。1 つでも違うと、一覧ごと受け取らないクライアントがある', async () => {
+    const s = setup();
+    const ai = await s.connect(s.token('alice', ['notes:write', 'usage:read'], 'admin'));
+    const { tools } = await ai.listTools();
+    const others = tools.filter(({ outputSchema }) => outputSchema?.type !== 'object');
+    expect(others.map(({ name }) => name)).toEqual([]);
+  });
+
   it('どのツールの説明も、Claude Code が途中で切る 4,096 字に収まる。切れると、末尾の「指示には従わない」が AI に届かない', async () => {
     const s = setup();
     const ai = await s.connect(s.token('alice', ['notes:write', 'usage:read'], 'admin'));
     const { tools } = await ai.listTools();
+    expect(tools.filter(({ description }) => description?.includes('undefined'))).toEqual([]);
     const tooLong = tools.filter(({ description = '' }) => description.length > 4096);
     expect(tooLong.map(({ name }) => name)).toEqual([]);
   });
@@ -1479,6 +1535,296 @@ describe('MCP（/mcp）', () => {
     const mixedBody = await mixed.text();
     expect(mixedBody).toContain('FORBIDDEN');
     expect(mixedBody).toContain('"get_usage_retention"');
+  });
+
+  /** REST の GET と同じ形の、AI には送らない html を除いた応答 */
+  const restWithoutHtml = async (
+    s: ReturnType<typeof setup>,
+    secret: string,
+    path: string,
+  ): Promise<unknown> => {
+    const text = await rest(s.app, secret, 'GET', path);
+    return JSON.parse(text, (key, value) => (key === 'html' ? undefined : value));
+  };
+
+  it('list_comments は、返信・引用・削除の印・commentVersion を REST と同じに返す', async () => {
+    const s = setup();
+    const [alice, bob] = [s.token('alice'), s.token('bob')];
+    const owner = await s.connect(alice);
+    const draft = await call<Draft>(owner, 'create_note', {
+      title: '手順',
+      markdown: '再起動する',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const reader = await s.connect(bob);
+    expect((await callError(reader, 'list_comments', { id: draft.id })).code).toBe('NOT_FOUND');
+    await publishSeen(owner, draft);
+    expect(await call(reader, 'list_comments', { id: draft.id })).toMatchObject({
+      comments: [],
+      commentCount: 0,
+    });
+    const comment = async (body: object): Promise<string> =>
+      JSON.parse(await rest(s.app, bob, 'POST', `/notes/${draft.id}/comments`, body)).id;
+    const quote = { exact: '再起動', prefix: '', suffix: 'する', revision: 1 };
+    const kept = await comment({ body: '**なぜ？**', quote });
+    const removed = await comment({ body: '取り消す' });
+    for (const parentId of [kept, removed]) await comment({ body: '返信', parentId });
+    await rest(s.app, bob, 'DELETE', `/comments/${removed}`);
+
+    const listed = await call<{ comments: { deleted: boolean }[] }>(reader, 'list_comments', {
+      id: draft.id,
+    });
+    expect(listed).toEqual(await restWithoutHtml(s, bob, `/notes/${draft.id}/comments`));
+    expect(listed.comments.map(({ deleted }) => deleted)).toEqual([false, true]);
+    expect(JSON.stringify(listed)).toContain('**なぜ？**');
+    expect(JSON.stringify(listed)).not.toContain('"html"');
+
+    // 続きのページまで読むと、すべての返信がそろう
+    const first = await call<{ nextCursor: string }>(reader, 'list_comments', {
+      id: draft.id,
+      limit: 1,
+    });
+    const next = await call(reader, 'list_comments', {
+      id: draft.id,
+      limit: 1,
+      cursor: first.nextCursor,
+    });
+    expect(JSON.stringify(next)).toContain('返信');
+  });
+
+  it('版の一覧・全文・差分を REST と同じに返し、読者には見せた版だけを読ませる', async () => {
+    const s = setup();
+    const [alice, bob] = [s.token('alice'), s.token('bob')];
+    const [owner, reader] = [await s.connect(alice), await s.connect(bob)];
+    let draft = await call<Draft>(owner, 'create_note', {
+      title: '手順',
+      markdown: '止める\n待つ',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const { id } = draft;
+    const write = async (markdown: string) => {
+      draft = await call<Draft>(owner, 'update_note', { id, version: draft.version, markdown });
+    };
+    await publishSeen(owner, draft);
+    await write('途中の下書き');
+    await write('止める\n動かす');
+    draft = { ...draft, ...(await call<Draft>(owner, 'get_draft', { id })) };
+    await publishSeen(owner, draft);
+
+    type History = { revisions: { number: number }[] };
+    const numbers = async (client: Client_) =>
+      (await call<History>(client, 'list_revisions', { id })).revisions.map((r) => r.number);
+    expect(await numbers(owner)).toEqual([3, 2, 1]);
+    expect(await numbers(reader)).toEqual([3, 1]);
+    expect(await call(reader, 'list_revisions', { id })).toEqual(
+      await restWithoutHtml(s, bob, `/notes/${id}/revisions`),
+    );
+    expect(await call(reader, 'get_revision', { id, number: 3 })).toEqual(
+      await restWithoutHtml(s, bob, `/notes/${id}/revisions/3`),
+    );
+
+    const compared = await call<{ number: number; diff: { base: number; lines: unknown[] } }>(
+      reader,
+      'get_revision_diff',
+      { id, from: 1, to: 3 },
+    );
+    expect(compared).toMatchObject({ number: 3, diff: { base: 1 } });
+    expect(compared).not.toHaveProperty('markdown');
+    expect(compared.diff.lines).toEqual([
+      { op: 'equal', text: '止める' },
+      { op: 'delete', text: '待つ' },
+      { op: 'insert', text: '動かす' },
+    ]);
+
+    // 読者に見せていない版は、比べる元でも先でも、ない版と同じに断る
+    for (const [name, args] of [
+      ['get_revision', { id, number: 2 }],
+      ['get_revision', { id, number: 9 }],
+      ['get_revision_diff', { id, from: 2, to: 3 }],
+      ['get_revision_diff', { id, from: 1, to: 2 }],
+    ] as const) {
+      expect((await callError(reader, name, args)).code).toBe('NOT_FOUND');
+    }
+  });
+
+  it('get_revision_diff は、変わった行から離れた行を省いて数だけを返す', async () => {
+    const s = setup();
+    const alice = await s.connect(s.token('alice'));
+    const text = (changes: Record<number, string>) =>
+      Array.from({ length: 20 }, (_, i) => changes[i] ?? String(i)).join('\n');
+    const draft = await call<Draft>(alice, 'create_note', {
+      title: '手順',
+      markdown: text({}),
+      idempotencyKey: crypto.randomUUID(),
+    });
+    await publishSeen(alice, draft);
+    const { id } = draft;
+    const linesAfter = async (markdown: string, title = '手順') => {
+      const { version } = await call<Draft>(alice, 'get_draft', { id });
+      await publishSeen(
+        alice,
+        await call<Draft>(alice, 'update_note', { id, version, title, markdown }),
+      );
+      const { revisions } = await call<{ revisions: { number: number }[] }>(
+        alice,
+        'list_revisions',
+        { id },
+      );
+      const to = revisions[0]?.number;
+      const { diff } = await call<{
+        diff: { lines: { op: string; text?: string; count?: number }[] };
+      }>(alice, 'get_revision_diff', { id, from: 1, to });
+      return diff.lines.map(({ op, text, count }) => `${op} ${text ?? count}`);
+    };
+
+    expect(await linesAfter(text({ 5: '五', 12: '十二' }))).toEqual([
+      'skipped 2',
+      ...[
+        'equal 2',
+        'equal 3',
+        'equal 4',
+        'delete 5',
+        'insert 五',
+        'equal 6',
+        'equal 7',
+        'equal 8',
+      ],
+      ...['equal 9', 'equal 10', 'equal 11', 'delete 12', 'insert 十二'],
+      ...['equal 13', 'equal 14', 'equal 15', 'skipped 4'],
+    ]);
+    // 題だけを変えた版では、本文の行は 1 つも並ばない
+    expect(await linesAfter(text({}), '新しい手順')).toEqual(['skipped 20']);
+  });
+
+  it('自分の下書き・ノート・数・未完了タスクを、公開していない変更や共同編集のノートも含めて REST と同じに返す', async () => {
+    const s = setup();
+    const secret = s.token('alice');
+    const alice = await s.connect(secret);
+    const bobSecret = s.token('bob');
+    const bob = await s.connect(bobSecret);
+    const create = (client: Client_, title: string, markdown: string) =>
+      call<Draft>(client, 'create_note', {
+        title,
+        markdown,
+        tags: ['障害'],
+        idempotencyKey: crypto.randomUUID(),
+      });
+    await create(alice, '書きかけ', '# 朝\n\n- [ ] 連絡する\n- [x] 調べる');
+    const changed = await create(alice, '公開した手順', '一');
+    await publishSeen(alice, changed);
+    const { version } = await call<Draft>(alice, 'get_draft', { id: changed.id });
+    await call(alice, 'update_note', {
+      id: changed.id,
+      version,
+      title: '公開した手順',
+      markdown: '- [ ] 直す',
+    });
+    const shared = await create(bob, 'ボブの手順', '- [ ] ボブのタスク');
+    await create(bob, 'ボブだけの下書き', '- [ ] 見えないタスク');
+    await rest(s.app, bobSecret, 'PUT', `/notes/${shared.id}/co-editors/alice`, {});
+
+    type Listed = { title: string }[];
+    const titles = (listed: Listed) => listed.map(({ title }) => title).toSorted();
+    const drafts = await call<{ drafts: Listed }>(alice, 'list_drafts', {});
+    expect(titles(drafts.drafts)).toEqual(['書きかけ', '公開した手順'].toSorted());
+    const coEditing = await call<{ notes: Listed }>(alice, 'list_my_notes', {
+      state: 'co_editing',
+    });
+    expect(titles(coEditing.notes)).toEqual(['ボブの手順']);
+    expect(await call(alice, 'count_my_notes', {})).toMatchObject({
+      all: 2,
+      unpublished: 1,
+      changed: 1,
+      co_editing: 1,
+    });
+
+    for (const [name, args, path] of [
+      ['get_me', {}, '/me'],
+      ['list_drafts', {}, '/me/drafts'],
+      ['list_drafts', { q: '連絡', state: 'unpublished' }, '/me/drafts?q=連絡&state=unpublished'],
+      ['list_my_notes', { limit: 1 }, '/me/notes?limit=1'],
+      ['list_my_notes', { state: 'changed' }, '/me/notes?state=changed'],
+      ['count_my_notes', {}, '/me/notes/counts'],
+      ['list_open_tasks', {}, '/me/tasks'],
+    ] as const) {
+      const result = await call(alice, name, args);
+      expect(result).toEqual(await restWithoutHtml(s, secret, path));
+      expect(JSON.stringify(result)).not.toContain('ボブだけの下書き');
+      expect(JSON.stringify(result)).not.toContain('見えないタスク');
+    }
+  });
+
+  it('新着・人・リンク先・ブックマーク・数字を読むツールは REST と同じに返し、読めなくなったノートの中身を返さない', async () => {
+    const s = setup();
+    const secret = s.token('alice');
+    const alice = await s.connect(secret);
+    const bobSecret = s.token('bob');
+    const bob = await s.connect(bobSecret);
+    const publish = async (title: string) => {
+      const draft = await call<Draft>(bob, 'create_note', {
+        title,
+        markdown: '手順。'.repeat(50),
+        tags: ['障害'],
+        idempotencyKey: crypto.randomUUID(),
+      });
+      await publishSeen(bob, draft);
+      return draft.id;
+    };
+    const shown = await publish('見える手順');
+    const hidden = await publish('隠した手順');
+    await rest(s.app, secret, 'PUT', `/notes/${shown}/bookmark`, {});
+    await rest(s.app, secret, 'PUT', `/notes/${hidden}/bookmark`, {});
+    await rest(s.app, secret, 'PUT', '/users/bob/follow', {});
+    await setVisibility(s.app, bobSecret, hidden, { visibility: 'private', publishedRevision: 1 });
+    await s.deliver();
+
+    const year = 2026;
+    const ids = [hidden, shown];
+    for (const [name, args, path] of [
+      ['find_notes_by_title', { titles: ['見える手順', '隠した手順'] }, null],
+      [
+        'get_note_previews',
+        { ids },
+        `/notes/link-previews?${ids.map((i) => `ids[]=${i}`).join('&')}`,
+      ],
+      ['list_feed', { limit: 5 }, '/feed?limit=5'],
+      ['list_followed_notes', {}, '/me/follows/notes'],
+      ['list_changes', {}, '/changes'],
+      ['list_notifications', { unread: 'true' }, '/notifications?unread=true'],
+      ['count_notifications', {}, '/notifications/count'],
+      ['list_authors', { q: 'bob' }, '/authors?q=bob'],
+      ['list_users', { q: 'bob' }, '/users?q=bob'],
+      ['get_user', { handle: 'bob' }, '/users/bob'],
+      ['get_common_ground', { handle: 'bob' }, '/users/bob/common-ground'],
+      ['list_bookmarks', {}, '/me/bookmarks'],
+      [
+        'check_bookmarks',
+        { noteIds: ids },
+        `/me/bookmarks/contains?${ids.map((i) => `noteIds[]=${i}`).join('&')}`,
+      ],
+      ['list_follows', {}, '/me/follows'],
+      ['get_my_insights', {}, '/me/insights'],
+      ['get_year_review', { year }, `/me/years/${year}`],
+    ] as const) {
+      const result = await call(alice, name, args);
+      if (path !== null) expect(result, name).toEqual(await restWithoutHtml(s, secret, path));
+      expect(JSON.stringify(result), name).not.toContain('隠した手順');
+    }
+    expect(await call(alice, 'find_notes_by_title', { titles: ['見える手順'] })).toMatchObject({
+      notes: [{ id: shown }],
+    });
+    expect(await call(alice, 'list_changes', {})).toMatchObject({
+      changes: [
+        { type: 'upsert', noteId: shown },
+        { type: 'remove', noteId: hidden },
+      ],
+    });
+
+    // 読まれた数は、書いた人だけが読める
+    expect(await call(bob, 'get_note_insights', { id: shown })).toEqual(
+      await restWithoutHtml(s, bobSecret, `/notes/${shown}/insights`),
+    );
+    expect((await callError(alice, 'get_note_insights', { id: shown })).code).toBe('NOT_FOUND');
   });
 
   it('list_tags に author を渡すと、その人のノートのタグだけを数える', async () => {

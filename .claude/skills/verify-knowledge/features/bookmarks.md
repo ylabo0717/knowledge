@@ -22,7 +22,7 @@
 ## How to get to it (user POV)
 
 - 読む画面（`/notes/<id>`）の「ブックマーク」と、ヘッダーのメニューの「ブックマーク」。
-- Bearer トークンか画面のセッションで `PUT` / `DELETE /api/v1/notes/<id>/bookmark`、`GET /api/v1/me/bookmarks`。MCP のツールはない。
+- Bearer トークンか画面のセッションで `PUT` / `DELETE /api/v1/notes/<id>/bookmark`、`GET /api/v1/me/bookmarks`。MCP では `list_bookmarks`。
 
 ## Driving it with verify.sh
 
