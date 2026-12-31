@@ -186,6 +186,8 @@ function createServer(
   const server = new McpServer(
     { name: 'knowledge', version: '0.1.0' },
     {
+      // 使えるツールが 1 つもないトークンにも、「知らない要求」ではなく空の一覧を返す
+      capabilities: { tools: {} },
       instructions: [
         `このトークンでのノートの読み取り（notes:read）は${permission('notes:read')}、下書きの作成・更新（notes:draft）は${permission('notes:draft')}、公開（notes:write）は${permission('notes:write')}です。ツール一覧には使えるものだけが並びます。`,
         INSTRUCTIONS,
