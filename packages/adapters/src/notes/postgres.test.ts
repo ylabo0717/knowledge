@@ -1417,6 +1417,17 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         },
         {
           first: '引き継ぎ',
+          second: '別の引き継ぎ',
+          results: [
+            { kind: 'taken_over', draft: before },
+            { kind: 'conflict', current: before },
+          ],
+          ...before,
+          session: 'taken',
+          revisions: [interrupted],
+        },
+        {
+          first: '引き継ぎ',
           second: '保存',
           results: [
             { kind: 'taken_over', draft: before },
@@ -1460,11 +1471,14 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         async ({ first, second, results, body, version, session, revisions }) => {
           const { owner, tokenId } = await insertOwner();
           const coEditor = (await insertOwner()).owner;
+          const another = (await insertOwner()).owner;
           const note = { ...agentCreation(owner, tokenId), body: original };
           const { id } = note;
           const repository = new PostgresNoteRepository(testDb.db);
           await repository.create(note);
-          await testDb.db.insert(schema.noteCoEditors).values({ noteId: id, userId: coEditor.id });
+          await testDb.db
+            .insert(schema.noteCoEditors)
+            .values([coEditor, another].map((person) => ({ noteId: id, userId: person.id })));
           const viewer = { kind: 'session', userId: owner.id, role: 'member' } as const;
           const setup = { notes: repository, ids: uuidV7Ids, clock: { now: () => at } };
           expect(await updateNote(setup, viewer, id, 0, { body: before.body })).toMatchObject({
@@ -1493,8 +1507,10 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
                 );
               case '復元':
                 return restoreRevision(deps, viewer, id, 1, before.version);
+              case '別の引き継ぎ':
+                return takeOverEditing(deps, { ...viewer, userId: another.id }, id, 1);
               case '引き継ぎ':
-                return takeOverEditing(deps, { ...viewer, userId: coEditor.id }, id);
+                return takeOverEditing(deps, { ...viewer, userId: coEditor.id }, id, 1);
               case '区切り': {
                 // この接続のジョブはこのテストのノートだけを担当する。候補の取得にも実際の DB を使う。
                 const list = notes.listOpenSessions.bind(notes);

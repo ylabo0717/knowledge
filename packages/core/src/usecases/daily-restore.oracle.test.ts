@@ -46,6 +46,7 @@ oracleProperty({
     let requested: string | null = null;
     const current = {
       ownerId: 'owner',
+      sessionGeneration: 1,
       trashGeneration: stale ? 2 : 1,
       deletedAt: trashed ? now : null,
       dailyDate: date,

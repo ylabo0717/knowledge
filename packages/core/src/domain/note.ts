@@ -277,6 +277,8 @@ export function noteSection(note: Pick<Note, 'body' | 'headings'>, anchor: strin
 
 /** いま編集している人。人の編集セッションが開いている間だけある */
 export interface NoteEditing {
+  /** 同じ人が同時刻に編集を始め直しても、前の編集と区別する番号 */
+  generation: number;
   editor: NoteOwner;
   /** 書き始めたか、引き継いだ日時 */
   startedAt: Date;

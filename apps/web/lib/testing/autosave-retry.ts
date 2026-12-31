@@ -23,7 +23,7 @@ const publish = {
 } as const;
 const conflict = { kind: 'conflict', current: other, fork: null } as const;
 const waiting = { type: 'beingEdited', since: null, current: note(1, '元') } as const;
-const takeOver = { type: 'takeOver' } as const;
+const takeOver = { type: 'takeOver', generation: 3 } as const;
 const editor = { id: 'b', handle: 'b', displayName: '乙', disabled: false };
 const failed = { type: 'takeOverFailed', message: '切断' } as const;
 
@@ -282,7 +282,7 @@ export const retries: RetryScenario[] = [
     events: [edit, save, waiting, takeOver, failed, takeOver],
     expected: {
       state: { status: { kind: 'beingEdited', takingOver: true, failure: null } },
-      save: { kind: 'takeOver', id: 'n1' },
+      save: { kind: 'takeOver', generation: 3, id: 'n1' },
     },
   },
   {

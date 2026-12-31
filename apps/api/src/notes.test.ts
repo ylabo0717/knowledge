@@ -5866,6 +5866,32 @@ describe('共同編集者（PUT / DELETE /notes/{id}/co-editors/{handle}、POST 
     },
   );
 
+  it('別の人に交代した後や、同じ時刻に同じ人へ戻った後には、確認したときの引き継ぎを断る', async () => {
+    const { call, ok, add, cookies, carol } = await withNote();
+    await ok(await add('bob'));
+    const { version } = await ok(await add('carol'));
+    const third = await carol.session();
+    const take = (auth: string, generation: number) =>
+      call('POST', '/takeover', auth, { sessionGeneration: generation });
+    const first = await ok(await call('PATCH', '', cookies.bob, { markdown: '追記' }, version));
+    const seen = first.editing.generation;
+    const changed = await ok(await take(third, seen));
+    const old = await take(cookies.alice, seen);
+    expect(old.status).toBe(409);
+    expect(await old.json()).toMatchObject({ code: 'CONFLICT', data: { current: changed } });
+    const again = await ok(await take(cookies.bob, changed.editing.generation));
+    expect(again.editing.startedAt).toBe(first.editing.startedAt);
+    expect(again.version).toBe(first.version);
+    const before = await ok(await call('GET', '/revisions', cookies.alice));
+    await expectProblem(await take(cookies.alice, seen), 409, 'CONFLICT');
+    expect(await ok(await call('GET', '/draft', cookies.alice))).toEqual(again);
+    expect(await ok(await call('GET', '/revisions', cookies.alice))).toEqual(before);
+    const taken = await ok(await take(cookies.alice, again.editing.generation));
+    expect(taken.markdown).toBe('追記');
+    expect(await ok(await take(cookies.alice, again.editing.generation))).toEqual(taken);
+    await expectProblem(await call('POST', '/takeover', cookies.alice, {}), 400, 'BAD_REQUEST');
+  });
+
   it('編集中の人がいれば、ほかの人の書き込みは 409 NOTE_BEING_EDITED。引き継ぐと入れ替わり、書いた分は版に残る', async () => {
     const { call, ok, add, alice, bob, cookies, id, request } = await withNote();
     const { version } = await ok(await add('bob'));
@@ -5883,9 +5909,19 @@ describe('共同編集者（PUT / DELETE /notes/{id}/co-editors/{handle}、POST 
         'NOTE_BEING_EDITED',
       );
     }
-    await expectProblem(await call('POST', '/takeover', alice.token(), {}), 403, 'FORBIDDEN');
+    await expectProblem(
+      await call('POST', '/takeover', alice.token(), {
+        sessionGeneration: byBob.editing.generation,
+      }),
+      403,
+      'FORBIDDEN',
+    );
 
-    const taken = await ok(await call('POST', '/takeover', cookies.alice, {}));
+    const taken = await ok(
+      await call('POST', '/takeover', cookies.alice, {
+        sessionGeneration: byBob.editing.generation,
+      }),
+    );
     expect(taken).toMatchObject({
       markdown: 'bob の分',
       version: byBob.version,

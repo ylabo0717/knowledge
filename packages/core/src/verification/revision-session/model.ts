@@ -269,7 +269,7 @@ export function revisionSessionSpec(
 
       const person = people[tab];
 
-      // POST /notes/{id}/takeover（「引き継ぐ」）。バージョン番号は照合しない。応答の下書きを読んだことになる。
+      // POST /notes/{id}/takeover（「引き継ぐ」）。いまの編集を確認してから送る場合を扱う。交代を挟む場合は take-over.oracle.test.ts で調べる。
       // だれも編集していないか自分が編集中なら何も書かない。読み直しと同じなので遷移にしない
       if (s.note.editor !== null && s.note.editor !== person) {
         const c = rules.takeoverClosesSession
