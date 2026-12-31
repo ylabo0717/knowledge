@@ -30,6 +30,7 @@ export function CopyCommentLink({
     <>
       <Button
         size="small"
+        className="max-sm:pr-2.5"
         aria-label={t(copied ? 'copiedTarget' : 'copyTarget', { target })}
         title={t('copyLink')}
         onClick={copy}

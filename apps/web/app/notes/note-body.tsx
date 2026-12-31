@@ -463,7 +463,7 @@ export function NoteBody({
               onOpenChange={(open) => open && loadHeadings()}
               onOpenChangeComplete={(open) => !open && jump()}
             >
-              <MenuTrigger className={buttonClass('default', 'small')}>
+              <MenuTrigger className={`${buttonClass('default', 'small')} max-sm:pr-2.5`}>
                 <TocIcon />
                 <span className="max-sm:sr-only">{t('headings')}</span>
                 <svg aria-hidden="true" viewBox="0 0 12 12" className="size-3 max-sm:hidden">

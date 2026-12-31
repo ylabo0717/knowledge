@@ -19,8 +19,10 @@ const tones: Record<ButtonTone, string> = {
   ghost: 'border-transparent bg-transparent text-fg hover:bg-canvas',
 };
 const sizes: Record<ButtonSize, string> = {
-  default: 'min-h-10 px-5 py-2 has-[>svg:first-child]:pl-3.5',
-  small: 'min-h-8 px-3.5 py-1.5 text-meta has-[>svg:first-child]:pl-2.5',
+  default:
+    'min-h-10 py-2 pr-5 pl-(--icon-start,--spacing(5)) has-[>svg:first-child]:[--icon-start:--spacing(3.5)]',
+  small:
+    'min-h-8 py-1.5 pr-3.5 pl-(--icon-start,--spacing(3.5)) text-meta has-[>svg:first-child]:[--icon-start:--spacing(2.5)]',
   icon: 'size-9 shrink-0 p-0',
   'icon-large': 'size-11 shrink-0 p-0 text-lead',
 };
@@ -34,7 +36,10 @@ export const press =
  * 丸ごと丸めた形・太めの枠・太字にして、押せるものだと一目で分かるようにする。主なボタンは塗りの色だけで目立たせる。
  * リンク（linkButton）でもボタンでも同じ高さになるよう、余白と枠を高さに含める（リンクは、何もしないと含めない）。
  * 高さは下限だけを決め、文字を大きくしたときや長い名前が折り返したときは伸ばす。1 語が枠より長ければ、語の途中でも折る。
- * アイコンで始まるボタンは左の余白を詰める（左右を同じにすると、アイコンが丸い端の中心より内側に入り、中身が右に寄って見える）
+ * アイコンで始まるボタンは左の余白を詰める（左右を同じにすると、アイコンが丸い端の中心より内側に入り、中身が右に寄って見える）。
+ * 値だけを変数で替えるのは、狭い画面でアイコンだけにする p-0 などが負けないようにするため。
+ * :first-child は要素でない文字を数えないので、アイコンを後ろに置くときは、文字を span で包む。
+ * 狭い画面で名前を読み上げだけにするボタンは、その幅だけ右の余白も同じ値に詰める（max-sm:pr-2.5 など）
  */
 export function buttonClass(tone: ButtonTone = 'default', size: ButtonSize = 'default'): string {
   return `box-border inline-flex max-w-full cursor-pointer select-none items-center justify-center gap-1.5 rounded-full border-[1.5px] text-center font-bold leading-tight wrap-break-word data-disabled:cursor-default data-disabled:opacity-60 ${press} ${tones[tone]} ${sizes[size]}`;
