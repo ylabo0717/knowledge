@@ -260,6 +260,35 @@ const closedNote = async (s: Setup, person: Person) => {
   return { id, secrets };
 };
 
+/** bob の状態を変える操作 */
+const userCase = (
+  s: Setup,
+  before: { disabled?: boolean; pending?: boolean },
+  changed: Record<string, unknown>,
+  input: Record<string, unknown> = {},
+) => {
+  const id = s.users.insert({ handle: 'bob', ...before });
+  return {
+    input: { id, ...input },
+    target: [{ field: 'user', value: 'bob', detail: '@bob · bob@example.com' }],
+    result: expect.objectContaining({ id, ...changed }),
+  };
+};
+
+/** 無効にした bob が残した公開ノートと、引き継ぐ carol。reader はノートを読めるトークン */
+const leftNote = async (s: Setup) => {
+  const bob = await s.user('bob');
+  const carol = await s.user('carol');
+  const noteId = await publishNote(s, bob, '残したノート');
+  const admin = await s.user('root', 'admin');
+  await s.ok(s.call('POST', `/admin/users/${bob.userId}/disable`, admin.cookie));
+  return { from: { userId: bob.userId, reader: carol.ai }, noteId, admin: admin.cookie };
+};
+
+/** 管理者だけの操作か */
+const isAdminOnly = (operation: string) =>
+  operation.startsWith('admin.') || operation === 'notes.exportZip';
+
 /** 依頼できる操作ごとの、入力の作り方と、本人に見せる対象、実行したあとに確かめること */
 const CASES: Record<
   string,
@@ -276,6 +305,83 @@ const CASES: Record<
     after?: () => Promise<void>;
   }>
 > = {
+  'admin.auditLogs': async (s, alice) => {
+    const bob = await s.user('bob');
+    await s.ok(s.call('POST', `/admin/users/${bob.userId}/disable`, alice.cookie));
+    return {
+      input: { action: 'user.disabled', limit: 1 },
+      result: { logs: [expect.objectContaining({ targetId: bob.userId })], nextCursor: null },
+    };
+  },
+  'admin.notes.get': async (s, alice) => {
+    const { id } = await closedNote(s, await s.user('bob'));
+    return {
+      input: { id },
+      target: [
+        // 題も、監査ログに残すまで見せない
+        { field: 'note', value: '#1', detail: id },
+        { field: 'noteOwner', value: 'bob', detail: '@bob' },
+      ],
+      result: expect.objectContaining({ id, title: '手順', markdown: '鍵 abcd' }),
+      after: async () => {
+        const { logs } = await s.ok(s.call('GET', '/admin/audit-logs', alice.cookie));
+        expect(logs).toEqual([
+          expect.objectContaining({ action: 'note.read_by_admin', targetId: id }),
+        ]);
+      },
+    };
+  },
+  'admin.users.approve': async (s) => userCase(s, { pending: true }, { pending: false }),
+  'admin.users.disable': async (s) => userCase(s, {}, { disabled: true }),
+  'admin.users.enable': async (s) => userCase(s, { disabled: true }, { disabled: false }),
+  'admin.users.list': async (s) => {
+    s.users.insert({ handle: 'bob', disabled: true });
+    return {
+      input: { filter: 'disabled' },
+      result: { users: [expect.objectContaining({ handle: 'bob' })], nextCursor: null },
+    };
+  },
+  'admin.users.reject': async (s) =>
+    userCase(s, { pending: true }, { disabled: true, pending: false }),
+  'admin.users.revokeAccess': async (s) => {
+    const { ai, userId } = await s.user('bob');
+    return {
+      input: { id: userId },
+      target: [{ field: 'user', value: 'bob', detail: '@bob · bob@example.com' }],
+      result: expect.objectContaining({ id: userId }),
+      after: async () => {
+        expect(await s.refused(s.call('GET', '/me', ai))).toEqual([401, 'UNAUTHORIZED']);
+      },
+    };
+  },
+  'admin.users.transferNotes': async (s) => {
+    const { from, noteId } = await leftNote(s);
+    return {
+      input: { id: from.userId, to: 'carol' },
+      target: [
+        { field: 'user', value: 'bob', detail: '@bob · bob@example.com' },
+        { field: 'newOwner', value: 'carol', detail: '@carol · carol@example.com' },
+        { field: 'transferredNote', value: '残したノート', detail: '#1' },
+      ],
+      result: { count: 1, books: 0 },
+      after: async () => {
+        const note = await s.ok(s.call('GET', `/notes/${noteId}`, from.reader));
+        expect(note.author.handle).toBe('carol');
+      },
+    };
+  },
+  'admin.users.transferPreview': async (s) => {
+    const { from } = await leftNote(s);
+    return {
+      input: { id: from.userId },
+      target: [{ field: 'user', value: 'bob', detail: '@bob · bob@example.com' }],
+      result: expect.objectContaining({ count: 1, changed: 0, books: 0 }),
+    };
+  },
+  'admin.users.update': async (s) => ({
+    ...userCase(s, {}, { role: 'admin' }, { role: 'admin' }),
+    current: { role: 'member' },
+  }),
   announcement: async () => ({ result: { announcement: null } }),
   'auth.logout': async (s, { cookie }) => ({
     result: null,
@@ -397,6 +503,12 @@ const CASES: Record<
       result: expect.objectContaining({ visibility: 'public' }),
     };
   },
+  'notes.exportZip': async (s, alice) => {
+    await publishNote(s, alice, '公開');
+    return {
+      result: { path: expect.stringMatching(/^\/api\/v1\/operation-requests\/[^/]+\/file$/) },
+    };
+  },
   'notes.publish': async (s, alice) => {
     const { id, version, secrets } = await secretNote(s, alice);
     return {
@@ -445,7 +557,7 @@ describe('トークンからの依頼（/operation-requests）', () => {
   describe.each(Object.entries(CASES))('%s', (operation, prepare) => {
     it('依頼しただけでは実行せず、本人が画面で実行すると、トークンが結果を受け取る', async () => {
       const s = setup();
-      const alice = await s.user('alice');
+      const alice = await s.user('alice', isAdminOnly(operation) ? 'admin' : 'member');
       const prepared = await prepare(s, alice);
       const { input, target = [], current = null, secrets = null } = prepared;
       const { result, secret = null } = prepared;
@@ -482,15 +594,12 @@ describe('トークンからの依頼（/operation-requests）', () => {
 
     it('ほかの人とトークンは実行できず、本人が取り消したら実行しない', async () => {
       const s = setup();
-      const alice = await s.user('alice');
-      const carol = await s.user('carol');
+      const alice = await s.user('alice', isAdminOnly(operation) ? 'admin' : 'member');
+      const dave = await s.user('dave', 'admin');
       const { input } = await prepare(s, alice);
       const { id } = await s.ok(s.ask(alice.ai, operation, input));
       const { seen } = await s.review(alice.cookie, id);
-      expect(await s.refused(s.approve(carol.cookie, id, seen))).toEqual([
-        404,
-        'REQUEST_NOT_FOUND',
-      ]);
+      expect(await s.refused(s.approve(dave.cookie, id, seen))).toEqual([404, 'REQUEST_NOT_FOUND']);
       expect(await s.refused(s.approve(alice.ai, id, seen))).toEqual([403, 'FORBIDDEN']);
       expect(
         (await s.ok(s.call('POST', `/operation-requests/${id}/cancel`, alice.cookie))).state,
@@ -498,6 +607,115 @@ describe('トークンからの依頼（/operation-requests）', () => {
       const done = await s.ok(s.approve(alice.cookie, id, seen));
       expect(done).toMatchObject({ request: { state: 'cancelled', result: null }, secret: null });
     });
+  });
+
+  describe.each(Object.entries(CASES).filter(([operation]) => isAdminOnly(operation)))(
+    '%s（管理者だけの操作）',
+    (operation, prepare) => {
+      it('管理者でない人は依頼できず、頼んだあとに管理者でなくなれば、対象も見せず実行もしない', async () => {
+        const s = setup();
+        const alice = await s.user('alice', 'admin');
+        const bob = await s.user('erin');
+        const { input } = await prepare(s, alice);
+        expect(await s.refused(s.ask(bob.ai, operation, input))).toEqual([403, 'FORBIDDEN']);
+        const { id } = await s.ok(s.ask(alice.ai, operation, input));
+        const { seen } = await s.review(alice.cookie, id);
+        const admin = await s.user('frank', 'admin');
+        const role = { role: 'member' };
+        await s.ok(s.call('PATCH', `/admin/users/${alice.userId}`, admin.cookie, role));
+        expect(await s.review(alice.cookie, id)).toMatchObject({
+          target: [],
+          seen: null,
+          error: { code: 'FORBIDDEN' },
+        });
+        expect(await s.refused(s.approve(alice.cookie, id, seen))).toEqual([
+          409,
+          'REQUEST_TARGET_CHANGED',
+        ]);
+        expect(await s.read(alice.ai, id)).toMatchObject({ state: 'pending', result: null });
+      });
+    },
+  );
+
+  it('頼んだあとに相手の状態か、引き継ぐノートが変わったら、確かめ直すまで実行しない', async () => {
+    const s = setup();
+    const { userId, cookie, ai } = await s.user('alice', 'admin');
+    const { from, noteId, admin } = await leftNote(s);
+    const enable = await s.ok(s.ask(ai, 'admin.users.enable', { id: from.userId }));
+    const input = { id: from.userId, to: 'carol' };
+    const transfer = await s.ok(s.ask(ai, 'admin.users.transferNotes', input));
+    const seen = {
+      enable: (await s.review(cookie, enable.id)).seen,
+      transfer: (await s.review(cookie, transfer.id)).seen,
+    };
+    const changed = [409, 'REQUEST_TARGET_CHANGED'];
+    await s.ok(s.call('PATCH', `/admin/users/${from.userId}`, admin, { role: 'admin' }));
+    expect(await s.refused(s.approve(cookie, enable.id, seen.enable))).toEqual(changed);
+    await s.ok(s.call('PATCH', `/admin/users/${from.userId}`, admin, { role: 'member' }));
+    // 待つ間に、ほかの管理者が引き継いだ
+    await s.ok(s.call('POST', `/admin/users/${from.userId}/transfer-notes`, admin, input));
+    expect(await s.refused(s.approve(cookie, transfer.id, seen.transfer))).toEqual(changed);
+    expect((await s.review(cookie, transfer.id)).target.slice(2)).toEqual([
+      { field: 'transferredNote', value: null, detail: null },
+    ]);
+    const { author } = await s.ok(s.call('GET', `/notes/${noteId}`, from.reader));
+    expect([author.handle, userId === from.userId]).toEqual(['carol', false]);
+  });
+
+  it('引き継ぐノートを選んだ依頼は、選んだものだけを見せ、件数が合わなければ実行できない', async () => {
+    const s = setup();
+    const { cookie, ai } = await s.user('alice', 'admin');
+    const { from } = await leftNote(s);
+    const selection = { noteNumbers: [], bookIds: [], totalNotes: 1, totalBooks: 0 };
+    const ask = async (count: number) => {
+      const expected = { count, changed: 0, books: 0, selection };
+      const input = { id: from.userId, to: 'carol', expected };
+      return (await s.ok(s.ask(ai, 'admin.users.transferNotes', input))).id;
+    };
+    expect((await s.review(cookie, await ask(0))).target.slice(2)).toEqual([
+      { field: 'transferredNote', value: null, detail: null },
+    ]);
+    expect(await s.review(cookie, await ask(1))).toMatchObject({
+      seen: null,
+      error: { code: 'TRANSFER_CHANGED' },
+    });
+    const unknown = { id: from.userId, to: 'nobody' };
+    const { id } = await s.ok(s.ask(ai, 'admin.users.transferNotes', unknown));
+    expect(await s.review(cookie, id)).toMatchObject({
+      seen: null,
+      error: { code: 'NEW_OWNER_NOT_FOUND' },
+    });
+  });
+
+  it('ノートの引き継ぎは、最近ログインしていなければ実行しない', async () => {
+    const s = setup();
+    const { userId, ai } = await s.user('alice', 'admin');
+    const { from } = await leftNote(s);
+    const old = await s.signIn(userId, null);
+    const input = { id: from.userId, to: 'carol' };
+    const { id } = await s.ok(s.ask(ai, 'admin.users.transferNotes', input));
+    expect(await s.refused(s.approve(old, id))).toEqual([403, 'RECENT_LOGIN_REQUIRED']);
+    expect((await s.read(ai, id)).state).toBe('pending');
+  });
+
+  it('全員の公開ノートの ZIP は、許した管理者が管理者でなくなると受け取れない', async () => {
+    const s = setup();
+    const alice = await s.user('alice', 'admin');
+    await publishNote(s, alice, '公開');
+    const { id } = await s.ok(s.ask(alice.ai, 'notes.exportZip'));
+    const { path } = (await s.ok(s.approve(alice.cookie, id))).request.result;
+    const download = async () => {
+      const { url } = await s.ok(s.call('POST', '/download-urls', alice.ai, { path }));
+      return s.app.request(new URL(url).pathname);
+    };
+    const file = await download();
+    expect(file.headers.get('content-type')).toBe('application/zip');
+    // 読み終えるまで、次の書き出しは待たされる
+    await file.arrayBuffer();
+    const admin = await s.user('root', 'admin');
+    const role = { role: 'member' };
+    await s.ok(s.call('PATCH', `/admin/users/${alice.userId}`, admin.cookie, role));
+    expect(await s.refused(download())).toEqual([403, 'FORBIDDEN']);
   });
 
   it('依頼できる操作の一覧と、1 つを選んだときの入力の形を返す', async () => {
@@ -514,6 +732,7 @@ describe('トークンからの依頼（/operation-requests）', () => {
       summary: 'API トークンの発行',
       writes: true,
       recentLogin: true,
+      adminOnly: false,
       description: null,
       inputSchema: null,
     });

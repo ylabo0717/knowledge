@@ -27,6 +27,7 @@ import {
   type NoteDraft,
   type OperationOutcome,
   type OperationRequest,
+  peekNoteAsAdmin,
   readAttachment,
   type SecretsToConfirm,
   type SessionViewer,
@@ -93,6 +94,12 @@ const DIFFERENCES: {
     writes: false,
     note: '依頼では、フォームではなく JSON で渡す。本人が許可すると result.path が返るので、create_download_url（POST /download-urls）の path に渡して、依頼から 2 時間以内に ZIP を受け取る。',
   },
+  'admin.users.transferNotes': {
+    note: '依頼では、expected を省くと、引き継げるノートと公開中の本をすべて引き継ぐ。本人が画面で確かめたものから増えも減りもしていないときだけ実行する。',
+  },
+  'notes.exportZip': {
+    note: '本人が許可すると result.path が返るので、create_download_url（POST /download-urls）の path に渡して、依頼から 2 時間以内に ZIP を受け取る。',
+  },
   'notes.addReader': { note: PUBLISH_NOTE },
   'notes.changeVisibility': { note: PUBLISH_NOTE },
   'notes.publish': { note: PUBLISH_NOTE },
@@ -109,6 +116,7 @@ const procedureOf = (operation: Operation) => {
     inputSchema: own[operation] ?? inputSchema ?? z.object({}),
     writes: differs?.writes ?? route.method !== 'GET',
     recentLogin: 'recentLogin' in meta.auth,
+    adminOnly: meta.auth.kind === 'admin',
   };
 };
 
@@ -247,10 +255,115 @@ async function sharing(id: string, next: NextAudience, reviewing: Reviewing) {
   };
 }
 
+/** 操作の対象のユーザー。状態も照合するので、確かめたあとに役割や有効・無効が変わっていれば、確かめ直してもらう */
+async function userTarget({ deps }: Reviewing, id: string) {
+  const user = await deps.users.findById(id);
+  if (user === null) {
+    const { USER_NOT_FOUND } = contract.admin.users.update['~orpc'].errorMap;
+    throw new ORPCError('USER_NOT_FOUND', USER_NOT_FOUND);
+  }
+  const { handle, displayName, email, role, disabled, pending } = user;
+  return {
+    user,
+    target: row('user', displayName, `@${handle} · ${email}`),
+    basis: [id, handle, displayName, email, role, disabled, pending],
+  };
+}
+
+const userReview = async ({ id }: { id: string }, reviewing: Reviewing): Promise<Review> => {
+  const { target, basis } = await userTarget(reviewing, id);
+  return { target: [target], basis };
+};
+
+/** 引き継ぐノートと本。見せたものだけを引き継ぐよう、件数と選択をいまの対象から作り直す */
+async function transferReview(
+  input: InputOf<'admin.users.transferNotes'>,
+  reviewing: Reviewing,
+): Promise<Review> {
+  const { errorMap } = contract.admin.users.transferNotes['~orpc'];
+  const { deps, api } = reviewing;
+  const [from, [recipient], preview] = await Promise.all([
+    userTarget(reviewing, input.id),
+    deps.users.findActiveByHandles([input.to]),
+    api.admin.users.transferPreview({ id: input.id }),
+  ]);
+  if (recipient === undefined) {
+    throw new ORPCError('NEW_OWNER_NOT_FOUND', errorMap.NEW_OWNER_NOT_FOUND);
+  }
+  const to = await userTarget(reviewing, recipient.userId);
+  const { expected } = input;
+  const picked = expected?.selection;
+  const notes = preview.notes.filter(({ number }) => picked?.noteNumbers.includes(number) ?? true);
+  const books = preview.publicBooks.filter(({ id }) => picked?.bookIds.includes(id) ?? true);
+  const counts = {
+    count: notes.length,
+    changed: notes.filter(({ changed }) => changed).length,
+    books: books.length,
+  };
+  if (
+    expected &&
+    (expected.count !== counts.count ||
+      expected.changed !== counts.changed ||
+      expected.books !== counts.books)
+  ) {
+    throw new ORPCError('TRANSFER_CHANGED', errorMap.TRANSFER_CHANGED);
+  }
+  const selection = picked ?? {
+    noteNumbers: notes.map(({ number }) => number),
+    bookIds: books.map(({ id }) => id),
+    totalNotes: preview.count,
+    totalBooks: preview.books,
+  };
+  const some = notes.length + books.length > 0;
+  return {
+    target: [
+      from.target,
+      { ...to.target, field: 'newOwner' },
+      // 題を読むと監査ログに残すノートは、番号だけで見せる
+      ...notes.map(({ number, title }) =>
+        title === null
+          ? row('transferredNote', `#${number}`)
+          : row('transferredNote', title, `#${number}`),
+      ),
+      ...(notes.length === 0 ? [row('transferredNote', null)] : []),
+      ...books.map(({ id, title }) => row('transferredBook', title, id)),
+    ],
+    basis: [from.basis, to.basis, preview],
+    confirmed: { ...input, expected: { ...counts, ...((picked || some) && { selection }) } },
+  };
+}
+
 /** 操作ごとの、本人に見せる対象の読み方。本人の画面で読めるものだけを読む */
 const REVIEWS: {
   [O in Operation]: (input: InputOf<O>, reviewing: Reviewing) => Promise<Review>;
 } = {
+  'admin.auditLogs': nothing,
+  'admin.notes.get': async ({ id }, { deps, viewer }) => {
+    const note = await peekNoteAsAdmin(deps, viewer, id);
+    if (note === null) {
+      throw new ORPCError('NOT_FOUND', contract.admin.notes.get['~orpc'].errorMap.NOT_FOUND);
+    }
+    const { number, title, owner, revision } = note;
+    return {
+      target: [
+        row('note', title ?? `#${number}`, id),
+        row('noteOwner', owner.displayName, `@${owner.handle}`),
+      ],
+      basis: [number, title, owner.id, revision],
+    };
+  },
+  'admin.users.approve': userReview,
+  'admin.users.disable': userReview,
+  'admin.users.enable': userReview,
+  'admin.users.list': nothing,
+  'admin.users.reject': userReview,
+  'admin.users.revokeAccess': userReview,
+  'admin.users.transferNotes': transferReview,
+  'admin.users.transferPreview': userReview,
+  'admin.users.update': async ({ id }, reviewing) => {
+    const { user, target, basis } = await userTarget(reviewing, id);
+    return { target: [target], current: { role: user.role }, basis };
+  },
   announcement: nothing,
   'auth.logout': nothing,
   'me.avatar.delete': nothing,
@@ -383,6 +496,7 @@ const REVIEWS: {
       confirmed: { ...input, confirmed: audience, ...confirmation },
     };
   },
+  'notes.exportZip': nothing,
   'notes.publish': async (input, reviewing) => {
     const { deps, viewer } = reviewing;
     const draft = await draftOf(reviewing, input.params.id);
@@ -421,6 +535,11 @@ const REVIEWS: {
   },
 };
 
+/** 書き出しは大きいので、実行では許すだけにする。依頼したトークンが、一時 URL で受け取るときに作る（downloads.ts） */
+const allowFile = async (_: unknown, { id }: { id: string }) => ({
+  path: `${API_PREFIX}/operation-requests/${id}/file`,
+});
+
 /** 手続きをそのまま呼ぶのと違う実行のしかた */
 const RUNS: {
   [O in Operation]?: (input: InputOf<O>, running: Reviewing & { id: string }) => Promise<unknown>;
@@ -439,8 +558,8 @@ const RUNS: {
       body: { file: new File([bytes], found.attachment.filename) },
     });
   },
-  // 書き出しは大きいので、ここでは許すだけにする。依頼したトークンが、一時 URL で受け取るときに作る（downloads.ts）
-  'me.exportZip': async (_, { id }) => ({ path: `${API_PREFIX}/operation-requests/${id}/file` }),
+  'me.exportZip': allowFile,
+  'notes.exportZip': allowFile,
 };
 
 /** 本人が確かめた事実を表す印 */
@@ -469,11 +588,15 @@ export function operationRequestsRouter(
       },
     });
 
-  const review = (
+  const review = async (
     { operation, input }: OperationRequest,
     session: string,
     viewer: SessionViewer,
   ) => {
+    // 管理者でなくなっていれば、対象も見せず、実行もしない
+    if (procedureOf(operation as Operation).adminOnly && viewer.role !== 'admin') {
+      throw new ORPCError('FORBIDDEN', contract.admin.users.list['~orpc'].errorMap.FORBIDDEN);
+    }
     return REVIEWS[operation as Operation](input as never, {
       api: clientOf(session),
       deps,
@@ -532,13 +655,15 @@ export function operationRequestsRouter(
       .handler(({ input }) => ({
         operations: (input.operation ? [input.operation] : requestableOperation.options).map(
           (operation) => {
-            const { route, description, inputSchema, writes, recentLogin } = procedureOf(operation);
+            const { route, description, inputSchema, writes, recentLogin, adminOnly } =
+              procedureOf(operation);
             const detail = input.operation !== undefined;
             return {
               operation,
               summary: route.summary ?? '',
               writes,
               recentLogin,
+              adminOnly,
               description: detail ? description : null,
               inputSchema: detail ? inputJsonSchema(inputSchema) : null,
             };
@@ -551,7 +676,10 @@ export function operationRequestsRouter(
       .use(requireToken)
       .use(requireScope)
       .handler(async ({ context: { viewer }, input: { operation, input = {} }, errors }) => {
-        const { inputSchema, writes } = procedureOf(operation);
+        const { inputSchema, writes, adminOnly } = procedureOf(operation);
+        if (adminOnly && (await deps.users.findById(viewer.userId))?.role !== 'admin') {
+          throw errors.FORBIDDEN({ message: 'この操作を依頼できるのは管理者だけです。' });
+        }
         if (writes && !hasScope(viewer.scopes, 'notes:write')) {
           throw errors.FORBIDDEN({
             message:

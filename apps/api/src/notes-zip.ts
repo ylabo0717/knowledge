@@ -43,21 +43,28 @@ export async function ownZipResponse(deps: AppDeps, viewer: Viewer, input: OwnEx
   });
 }
 
+/** 全員の公開ノートの ZIP。管理者でなければ 403 */
+export async function publicZipResponse(deps: AppDeps, viewer: Viewer) {
+  const notes = await exportPublicNotes(deps, viewer);
+  if (notes === null) {
+    return problemResponse(
+      toProblem({ code: 'FORBIDDEN', ...notesZip['~orpc'].errorMap.FORBIDDEN }),
+    );
+  }
+  return new Response(makeZip(zipFiles(notes, deps.webOrigin)), {
+    headers: {
+      'content-type': 'application/zip',
+      'content-disposition': 'attachment; filename="knowledge-notes.zip"',
+    },
+  });
+}
+
 export function notesZipRoute(deps: AppDeps) {
   const app = new Hono();
   app.get('/notes.zip', async (c) => {
     const viewer = await authenticateRoute(deps, c, notesZip);
     if (viewer instanceof Response) return viewer;
-    const notes = await exportPublicNotes(deps, viewer);
-    if (notes === null) {
-      return problemResponse(
-        toProblem({ code: 'FORBIDDEN', ...notesZip['~orpc'].errorMap.FORBIDDEN }),
-      );
-    }
-    return c.body(makeZip(zipFiles(notes, deps.webOrigin)), 200, {
-      'content-type': 'application/zip',
-      'content-disposition': 'attachment; filename="knowledge-notes.zip"',
-    });
+    return publicZipResponse(deps, viewer);
   });
   app.post('/me/notes.zip', async (c) => {
     const viewer = await authenticateRoute(deps, c, ownNotesZip);

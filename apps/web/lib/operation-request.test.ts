@@ -15,6 +15,9 @@ const words: RequestWords = {
   editorMode: wordsIn('EditorMode'),
   mails: wordsIn('MailSettings'),
   visibility: wordsIn('Visibility'),
+  role: wordsIn('UserRole'),
+  users: wordsIn('Admin'),
+  audit: wordsIn('AuditLogs'),
   formatDateTime: jaNoteWords.formatDateTime,
   displayTitle: jaNoteWords.displayTitle,
 };
