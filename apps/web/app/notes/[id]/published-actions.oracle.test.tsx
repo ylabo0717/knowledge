@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ORPCError } from '@orpc/client';
 import { differs, type Observation, oracleProperty, pass } from '@tanstack/oracles';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -219,6 +220,108 @@ oracleProperty({
           ...seen,
           value: (seen.value as World['shown'][]).map((_, i, all) => (i > 3 ? true : all[i])),
         })),
+    },
+  ],
+});
+
+const changes = [
+  { before: 'a', latest: 'b' },
+  { before: null, latest: 'b' },
+  { before: 'a', latest: null },
+  // 競合してから読み直すまでに、案内が元に戻った場合
+  { before: 'a', latest: 'a' },
+];
+
+oracleProperty({
+  id: 'published-actions-conflict',
+  owns: ['app/notes/[id]/published-actions.tsx#PublishedActions'],
+  law: {
+    statement:
+      '印の解除が競合したら、失敗を知らせ、読み直せた新しい案内だけを表示する。利用者が改めて解除するときだけ、その時の案内を送る。成功後は別の印に競合を持ち越さない。',
+    authority: '#461、案内の競合を確認してから解除する。',
+    limits:
+      '同じ公開版で解除を試み、競合後に読み直しを一度まで失敗する。ボタンをもう一度押す操作と、別の画面で印を付け直す操作を含む。',
+  },
+  histories: changes.flatMap((change) => [false, true].map((lost) => ({ ...change, lost }))),
+  label: ({ before, latest, lost }) => [before, latest, lost ? '失敗' : '成功'].join('/'),
+  model: ({ before, latest, lost }) => {
+    const rejected = { sent: before, alert: true, link: null, title: null };
+    return [
+      ...(lost ? [rejected] : []),
+      latest === before || latest === null
+        ? rejected
+        : { ...rejected, link: `/notes/${latest}`, title: latest },
+      { sent: latest, alert: false, link: null, title: null },
+    ];
+  },
+  driver: async ({ before, latest, lost }, observe) => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    const linked = (id: string | null) => ({
+      status: 'outdated',
+      author: { handle: 'sato' },
+      successor: id ? { id, title: id } : null,
+    });
+    const conflict = new ORPCError('SUCCESSOR_CHANGED', {
+      defined: true,
+      status: 409,
+      data: { reason: 'link' },
+    });
+    users.get.mockReset().mockResolvedValue({ pickedNotes: [] });
+    notes.get.mockReset().mockResolvedValueOnce(linked(before));
+    notes.changeStatus.mockReset();
+    if (lost) {
+      notes.changeStatus.mockRejectedValueOnce(conflict);
+      notes.get.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    }
+    notes.get.mockResolvedValueOnce(linked(latest)).mockResolvedValue(linked('c'));
+    notes.changeStatus.mockRejectedValueOnce(conflict).mockResolvedValue({ status: 'normal' });
+    const seen: unknown[] = [];
+    try {
+      await act(async () =>
+        root.render(
+          <WithMessages>
+            <PublishedActions id="n" revision={1} />
+          </WithMessages>,
+        ),
+      );
+      for (let i = 0; i < (lost ? 3 : 2); i++) {
+        await act(async () =>
+          [...host.querySelectorAll('button')].find((b) => b.textContent === '情報が古い')?.click(),
+        );
+        const link = host.querySelector('a');
+        seen.push({
+          sent: notes.changeStatus.mock.calls[i]?.[0].expectedSuccessorId,
+          alert: !!host.querySelector('[role=alert]'),
+          link: link?.getAttribute('href') ?? null,
+          title: link?.textContent ?? null,
+        });
+      }
+    } catch (error) {
+      seen.push(String(error));
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+    observe('解除', seen);
+  },
+  check: (_, trace, answer) => differs('解除', '再確認した案内', trace[0]?.value, answer) ?? pass,
+  calibrations: [
+    {
+      name: '解除の再送でも古い案内を送る',
+      history: { enumerated: 'a/b/成功' },
+      law: '再確認した案内',
+      corrupt: () => [
+        {
+          checkpoint: '解除',
+          value: [
+            { sent: 'a', alert: true, link: '/notes/b', title: 'b' },
+            { sent: 'a', alert: false, link: null, title: null },
+          ],
+        },
+      ],
     },
   ],
 });
