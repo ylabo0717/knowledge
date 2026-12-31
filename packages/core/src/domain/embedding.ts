@@ -3,6 +3,7 @@
  * このパッケージは外部の製品（DB、検索、ストレージ、認証など）を一切 import しない。
  */
 
+import { type AskedFact, writesFact } from './asked-fact.js';
 import { IDENTIFIER_CHARACTER, wholeTermPattern } from './identifier.js';
 import type { NoteHeading } from './note.js';
 import { nextRetryAt } from './retry.js';
@@ -295,8 +296,9 @@ function inOrder<T extends Range>(items: readonly T[]): (range: Range) => T[] {
  * 公開中の版の節（chunk。その版の原文の範囲）が、おすすめの検索の条件に合うかを調べる関数を作る。1 つの版の節をいくつ調べても、
  * 節に分けるのと、識別子と日付を探すのは 1 回だけ。
  * 識別子は、埋め込んだ文字（題・見出しの階層・節の本文）にどれも識別子全体で含むか（identifier.ts。同じノートのほかの節にある
- * 識別子は使わない）、日付と期間も、埋め込んだ文字だけを meetsTimes（time-condition.ts）で確かめる。
- * 節の本文は、どちらも、本文全体の中で一致したところが節の範囲に収まるかで確かめる（長い節を上限で切った境目が識別子の
+ * 識別子は使わない）、日付と期間は meetsTimes（time-condition.ts）、求めている事実は writesFact（asked-fact.ts）で、どれも埋め込んだ文字
+ * だけで確かめる。
+ * 節の本文の識別子と日付は、本文全体の中で一致したところが節の範囲に収まるかで確かめる（長い節を上限で切った境目が識別子の
  * 途中にあっても、ERR_420 の ERR_42 までを ERR_42 と読まない。境目をまたぐ識別子は、どちらの節にもないとみなす）。
  * 範囲がその版の節のどれとも合わなければ false
  */
@@ -305,9 +307,14 @@ export function chunkChecker(
   {
     identifiers = [],
     times = [],
-  }: { identifiers?: readonly string[]; times?: readonly TimeCondition[] },
+    asked,
+  }: {
+    identifiers?: readonly string[];
+    times?: readonly TimeCondition[];
+    asked?: AskedFact | undefined;
+  },
 ): (chunk: { start: number; end: number }) => boolean {
-  if (identifiers.length === 0 && times.length === 0) return () => true;
+  if (identifiers.length === 0 && times.length === 0 && !asked) return () => true;
   const { body } = published;
   const found = identifiers.map((identifier) => {
     const pattern = wholeTermPattern(identifier);
@@ -333,7 +340,11 @@ export function chunkChecker(
     if (
       found.every(({ whole, within }) => within(range).length > 0 || whole.test(head)) &&
       (times.length === 0 ||
-        meetsTimes(times, [...[title, ...path].flatMap(timesOfLabel), ...bodyTimesWithin(range)]))
+        meetsTimes(times, [
+          ...[title, ...path].flatMap(timesOfLabel),
+          ...bodyTimesWithin(range),
+        ])) &&
+      (!asked || writesFact(asked, [title, ...path, body.slice(start, end)].join('\n')))
     ) {
       usable.set(start, end);
     }

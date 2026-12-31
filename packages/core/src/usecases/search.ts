@@ -1,3 +1,4 @@
+import { askedFactOf } from '../domain/asked-fact.js';
 import { attachmentIdsIn, isReadableContentType, writtenIn } from '../domain/attachment.js';
 import { errorCodeKeysIn } from '../domain/connection.js';
 import { embeddingGeneration, embeddingQueryText } from '../domain/embedding.js';
@@ -523,6 +524,7 @@ async function semanticHits(
       vector,
       minSimilarity: semantic.minSimilarity,
       ...semanticConditionsOf(q),
+      asked: askedFactOf(q),
       withAttachments,
       limit: HYBRID_CANDIDATES,
     });
