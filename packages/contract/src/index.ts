@@ -2859,7 +2859,7 @@ const errors = {
   HEADINGS_UNAVAILABLE: {
     status: 422,
     message:
-      '本文が長すぎるか複雑すぎるため、見出しを取り出せませんでした。heading を付けず、oldText で書き換える場所を指定してください。',
+      '本文が長すぎるか複雑すぎるため、見出しを取り出せませんでした。書き換えるときは、heading を付けず、oldText で場所を指定してください。',
   },
   BODY_TOO_LARGE: {
     status: 422,
@@ -2868,12 +2868,12 @@ const errors = {
   TEXT_NOT_FOUND: {
     status: 422,
     message:
-      'oldText と一致する文がありません。空白や改行も含めて、下書きの Markdown のとおりに指定してください。',
+      'oldText と一致する文がありません。oldText は空白や改行も含めて下書きの Markdown のとおりに指定してください。',
   },
   TEXT_NOT_UNIQUE: {
     status: 422,
     message:
-      'oldText と一致する文が 2 か所以上あります。前後の文も含めるか、heading で節を絞ってください。',
+      'oldText と一致する文が 2 か所以上あります。oldText に前後の文も含めるか、heading で節を絞ってください。',
   },
   REVISION_CHANGED: {
     status: 409,
