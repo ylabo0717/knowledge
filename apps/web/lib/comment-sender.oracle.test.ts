@@ -18,15 +18,19 @@ oracleProperty({
   label: ({ start, count, same }) => [start, count, same].join('/'),
   model: ({ start, count, same }) => [
     same && count === 1 ? 'saved' : 'conflicted',
-    [start, start, start + count],
+    [
+      ['c', start, 'A'],
+      ['c', start, 'A＋追記'],
+      ['c', start + count, 'A＋追記'],
+    ],
     'saved',
   ],
   driver: async ({ start, count, same }, observe) => {
-    const requests: number[] = [];
+    const requests: [string, number, string][] = [];
     const comment = (version: number, body: string) =>
       ({ id: 'c', version, body, editedAt: '2026-12-21T00:00:00Z' }) as NoteComment;
-    const update = (async ({ baseVersion, body }) => {
-      requests.push(baseVersion);
+    const update = (async ({ id, baseVersion, body }) => {
+      requests.push([id, baseVersion, body]);
       if (requests.length === 1) throw new Error('通信断');
       if (requests.length === 2)
         throw new ORPCError('CONFLICT', {
@@ -47,13 +51,26 @@ oracleProperty({
     }
   },
   check: (_, trace, expected) =>
-    differs('保存', '再確認と送信した版', trace[0]?.value, expected) ?? pass,
+    differs('保存', '再確認と送信したコメント、版、本文', trace[0]?.value, expected) ?? pass,
   calibrations: [
     {
       name: '別画面が同じ本文に戻したのを自分の送信と取り違える',
       history: { enumerated: '0/2/true' },
-      law: '再確認と送信した版',
-      corrupt: () => [{ checkpoint: '保存', value: ['saved', [0, 0, 2], 'saved'] }],
+      law: '再確認と送信したコメント、版、本文',
+      corrupt: () => [
+        {
+          checkpoint: '保存',
+          value: [
+            'saved',
+            [
+              ['c', 0, 'A'],
+              ['c', 0, 'A＋追記'],
+              ['c', 2, 'A＋追記'],
+            ],
+            'saved',
+          ],
+        },
+      ],
     },
   ],
 });
