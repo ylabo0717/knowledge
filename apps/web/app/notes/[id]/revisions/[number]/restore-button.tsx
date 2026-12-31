@@ -47,7 +47,7 @@ export function RestoreButton({
   async function restore() {
     const move = startMove();
     setError(null);
-    // 保存の途中で戻すと、置き換える前の下書きがどの版にも残らない。離れた書く画面に残った入力も保存する
+    // 前の編集画面に残った入力も保存する。待つ間に保存が進めば、確認した番号と異なるので復元は 409 で止まる
     if (!(await settlePendingSaves(id))) {
       setError(t('unsaved'));
       return;
