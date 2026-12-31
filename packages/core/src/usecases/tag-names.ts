@@ -10,15 +10,19 @@ export interface TagNameDeps {
 /**
  * タグを集めて見せる表記。viewer の一覧に並ぶ公開済みのノートでいちばん多いもの（mergeTagNames）で、ノートを離れてタグを集めて見せるところは
  * これを通し、同じタグを 1 つの表記で見せる。公開ノートだけを使う「あなたとの接点」（commonGround）は、公開でないノートの表記が出ないよう、通さない。ノートに付いたタグとして見せるときは、付けた人の表記のまま出すので使わない。
- * どのノートにも付いていないタグ（まだノートのないタグのフォローなど）は入らない
+ * どのノートにも付いていないタグ（まだノートのないタグのフォローなど）は入らない。
+ * keys を省くと、すべてのタグを返す。鍵が決まるのを待たずに集計と並べて読め、鍵が多ければ絞るより速い
  */
 export async function sharedNames(
   { notes }: TagNameDeps,
   viewer: Pick<Viewer, 'userId'>,
-  keys: readonly TagKey[],
+  keys?: readonly TagKey[],
 ): Promise<Map<TagKey, string>> {
-  if (keys.length === 0) return new Map();
-  const counts = await notes.countTags({ readableBy: viewer.userId, keys: [...new Set(keys)] });
+  if (keys?.length === 0) return new Map();
+  const counts = await notes.countTags({
+    readableBy: viewer.userId,
+    keys: keys && [...new Set(keys)],
+  });
   return new Map(mergeTagNames(counts).map(({ key, name }) => [key, name]));
 }
 

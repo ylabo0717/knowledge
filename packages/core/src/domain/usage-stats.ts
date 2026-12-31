@@ -237,6 +237,10 @@ export const earlierDay = (a: string, b: string): string => (a <= b ? a : b);
 /** 2 つの日の、遅いほう */
 export const laterDay = (a: string, b: string): string => (a <= b ? b : a);
 
+/** 両端を含む日数 */
+export const daysIn = ({ from, to }: DayRange): number =>
+  (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1;
+
 /** to までの days 日 */
 export const lastDays = (to: string, days: number): DayRange => ({
   from: shiftDay(to, -(days - 1)),

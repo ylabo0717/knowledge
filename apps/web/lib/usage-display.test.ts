@@ -180,7 +180,7 @@ it('1 記事あたり平均より読まれ、書いた人が 3 人までのタ�
   });
   const content = {
     ...{ from: '2026-11-24', to: '2026-12-21', published: 20, readNotes: 15, reads: 60 },
-    ...{ likes: 0, averageSeconds: null, notes: { total: 0, items: [] } },
+    ...{ likes: 0, averageSeconds: null, notes: { total: 0, items: [] }, previous: null },
     tags: {
       total: 4,
       items: [

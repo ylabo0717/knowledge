@@ -111,7 +111,10 @@ export function usageStatsRouter(deps: AppDeps) {
       .use(signedIn(deps))
       .use(requireScope)
       .handler(async ({ context, input, errors }) => {
-        const content = await getUsageContent(stats, context.viewer, input);
+        const content = await getUsageContent(stats, context.viewer, {
+          ...input,
+          compare: input.compare === 'true',
+        });
         if (content === 'forbidden') throw errors.FORBIDDEN();
         return content;
       }),

@@ -175,9 +175,10 @@ export async function getUsageSeries(
   }
 
   if (metric === 'reads') {
-    const counts = await deps.stats.readCounts(unit, { from: first.from, to: last.to });
-    const keys = [...counts.values()].flatMap(({ tags }) => tags.map((t) => t.key));
-    const names = await sharedNames(deps, viewer, keys);
+    const [counts, names] = await Promise.all([
+      deps.stats.readCounts(unit, { from: first.from, to: last.to }),
+      sharedNames(deps, viewer),
+    ]);
     return {
       ...base,
       metric,

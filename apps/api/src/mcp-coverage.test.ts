@@ -442,7 +442,7 @@ const coverage: Record<string, Coverage> = {
   'usage.searches': { tool: 'list_usage_searches', calls: [{ ...range, limit: 7 }] },
   'usage.reading': { tool: 'get_usage_reading', calls: [range] },
   'usage.writing': { tool: 'get_usage_writing', calls: [range] },
-  'usage.content': { tool: 'list_usage_content', calls: [{ ...range, limit: 7 }] },
+  'usage.content': { tool: 'list_usage_content', calls: [{ ...range, limit: 7, compare: 'true' }] },
   usageRecordSettings: { excluded: '画面が、閲覧の記録を送るかを決めるために読む' },
   'auth.methods': LOGIN_ON_SCREEN,
   'auth.requestCode': LOGIN_ON_SCREEN,

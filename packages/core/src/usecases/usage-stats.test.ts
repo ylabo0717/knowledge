@@ -482,6 +482,23 @@ describe('getUsageDistribution', () => {
     });
   });
 
+  it('読まれた数の推移でも、タグの表記は、集計が終わるのを待たずに読み始める', async () => {
+    const order: string[] = [];
+    const deps = setup({
+      readCounts: async () => {
+        await Promise.resolve();
+        order.push('集計が終わった');
+        return new Map();
+      },
+    });
+    deps.notes.countTags = async () => {
+      order.push('表記を読み始めた');
+      return [];
+    };
+    await getUsageSeries(deps, admin, { metric: 'reads', unit: 'week' });
+    expect(order).toEqual(['表記を読み始めた', '集計が終わった']);
+  });
+
   it('期間ごとの探しものの数を返す。なかった期間は 0', async () => {
     const deps = setup({
       questCounts: async () => new Map([['2026-12-14', { quests: 4, found: 3 }]]),

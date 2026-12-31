@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import type { Viewer } from '../domain/note.js';
 import { type TagNameCount, tagKey, tagOf } from '../domain/tag.js';
+import type { DayRange } from '../domain/usage-stats.js';
 import type { ContentSummary, UsageStatsRepository } from '../ports/index.js';
 import { getUsageContent } from './usage-content.js';
 
@@ -28,7 +29,13 @@ const setup = () => {
   return {
     asked,
     deps: {
-      stats: { content } as UsageStatsRepository,
+      stats: {
+        content,
+        activeRange: async (): Promise<DayRange | null> => ({
+          from: '2026-10-27',
+          to: '2026-12-21',
+        }),
+      } as UsageStatsRepository,
       clock: { now: () => now },
       notes: { countTags: async (): Promise<TagNameCount[]> => [{ ...tagOf('LLM'), count: 3 }] },
     },
@@ -49,8 +56,46 @@ it('管理者には、昨日までの 28 日の記事の読まれ方を返す。
         { tag: '社内', reads: 1, notes: 1, writers: 1, averageSeconds: null },
       ],
     },
+    previous: null,
   });
   expect(asked).toEqual([[recent, 5]]);
+});
+
+it('compare を付けると、すぐ前の 28 日の、比べる数だけを同じ表記で添える', async () => {
+  const { deps, asked } = setup();
+  const admin: Viewer = { kind: 'session', userId: 'admin', role: 'admin' };
+  const before = { from: '2026-10-27', to: '2026-11-23' };
+  expect(await getUsageContent(deps, admin, { limit: 5, compare: true })).toMatchObject({
+    from: '2026-11-24',
+    previous: {
+      ...before,
+      ...{ reads: 2, likes: 1, averageSeconds: 30 },
+      tags: [
+        { tag: 'LLM', reads: 2 },
+        { tag: '社内', reads: 1 },
+      ],
+    },
+  });
+  expect(asked).toHaveLength(2);
+  expect(asked).toContainEqual([before, 5]);
+});
+
+it('タグの表記は、集計が終わるのを待たずに読み始める', async () => {
+  const { deps } = setup();
+  const order: string[] = [];
+  const { content } = deps.stats;
+  const { countTags } = deps.notes;
+  deps.stats.content = async (...args) => {
+    await Promise.resolve();
+    order.push('集計が終わった');
+    return content(...args);
+  };
+  deps.notes.countTags = () => {
+    order.push('表記を読み始めた');
+    return countTags();
+  };
+  await getUsageContent(deps, { kind: 'session', userId: 'admin', role: 'admin' }, { limit: 5 });
+  expect(order).toEqual(['表記を読み始めた', '集計が終わった']);
 });
 
 it('管理者の画面のセッションでなければ返さない', async () => {
