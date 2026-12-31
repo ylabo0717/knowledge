@@ -36,6 +36,7 @@ interface UserRow extends User {
   /** ログイン方式とその側の ID（`${provider}:${subject}`） */
   identities: Set<string>;
   lastLoginAt: Date | null;
+  accessGeneration: number;
 }
 
 const ALL_MAILS: User['notificationMails'] = {
@@ -127,6 +128,7 @@ export class MemoryUserRepository implements UserRepository {
       pickedNoteIds: [],
       identities: new Set(),
       lastLoginAt: null,
+      accessGeneration: 0,
     });
     return id;
   }
@@ -137,7 +139,12 @@ export class MemoryUserRepository implements UserRepository {
     const local = email.slice(0, email.lastIndexOf('@'));
     const linked = rows.find((r) => options.sso && r.identities.has(identity));
     const existing = linked ?? rows.find((r) => r.email === email);
-    if (options.sso && !options.linkConfirmed && !linked && existing) {
+    if (
+      options.sso &&
+      !linked &&
+      existing &&
+      options.linkConfirmedAt !== existing.accessGeneration
+    ) {
       throw new SsoLinkUnconfirmedError();
     }
     const row =
@@ -176,6 +183,15 @@ export class MemoryUserRepository implements UserRepository {
     row.lastLoginAt = at;
     row.locale ??= options.locale ?? null;
     return toUser(row);
+  }
+
+  async accessGeneration(email: string): Promise<number> {
+    return [...this.rows.values()].find((r) => r.email === email)?.accessGeneration ?? 0;
+  }
+
+  /** ID の人の accessGeneration。セッションを作るときに使う */
+  generationOf(id: string): number | undefined {
+    return this.rows.get(id)?.accessGeneration;
   }
 
   async findByEmail(email: string): Promise<User | null> {
@@ -296,14 +312,17 @@ export class MemoryUserRepository implements UserRepository {
   }
 
   async revokeAccess(id: string, audit: AuditEntry): Promise<User | null | 'actor_not_admin'> {
-    return this.changeAsAdmin(id, audit, ({ email }) => {
+    return this.changeAsAdmin(id, audit, ({ email, identities, accessGeneration }) => {
       this.deleteSessions(id);
       this.loginCodes.delete(email);
       this.loginLinks.delete(email);
       for (const token of this.tokens.values()) {
         if (token.userId === id) token.revokedAt ??= audit.at;
       }
-      return {};
+      return {
+        identities: new Set([...identities].filter((v, i) => i === 0 || v.startsWith('email:'))),
+        accessGeneration: accessGeneration + 1,
+      };
     });
   }
 

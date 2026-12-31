@@ -13,6 +13,7 @@ import {
   authorSearchText,
   authorTypeOf,
   type Backlink,
+  BODY_START_LENGTH,
   canManage,
   canRead,
   canReadDraft,
@@ -1743,16 +1744,63 @@ export interface TrashListItem {
  * 題のないノートには、どれを戻すか見分けられるよう、listDrafts と同じ決まりで仮見出しを付ける
  */
 export async function listTrash(
-  deps: Pick<NoteDeps, 'notes' | 'secrets'>,
+  deps: Pick<NoteDeps, 'notes' | 'secrets' | 'clock'>,
   viewer: Viewer,
 ): Promise<TrashListItem[]> {
-  const trashed = await deps.notes.listTrash(viewer.userId);
-  return Promise.all(
-    trashed.map(async (note) => ({ note, ...(await recoveryPreview(deps, viewer, note)) })),
-  );
+  return withRecoveryPreviews(deps, viewer, await deps.notes.listTrash(viewer.userId));
 }
 
-export async function recoveryPreview(
+/** 仮見出しと書き出しを作るために、本文の先頭を一度に読むノートの数 */
+const RECOVERY_PREVIEW_BATCH = 100;
+
+/**
+ * 仮見出しと書き出しを作るのにかける時間の上限（ミリ秒）。過ぎたら、残りは本文を読まずに付けない。
+ * 分けて調べると、秘密情報の検査の時間の上限が分けた数だけ延び、多くのノートをためた人の一覧が返らず、その人の公開の検査も待たせる
+ */
+const RECOVERY_PREVIEW_TIME_MS = 3000;
+
+/** 秘密の鍵の始まりの行。検査は終わりの行まで見て秘密の鍵とみなすので、途中で切った本文からは見つけられない */
+const PRIVATE_KEY_START = /-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY/i;
+
+/**
+ * 戻すノートを見分けるための仮見出しと書き出しを、ノートごとに付ける。
+ * 件数に上限のない一覧で使うので、本文は先頭だけを少しずつ読む（全部の本文を一度に読むと、API のメモリーを使い切らせられる）
+ */
+export async function withRecoveryPreviews<T extends { id: string; title: string }>(
+  deps: Pick<NoteDeps, 'notes' | 'secrets' | 'clock'>,
+  viewer: Viewer,
+  notes: readonly T[],
+): Promise<{ note: T; provisionalTitle: string | null; opening: string | null }[]> {
+  const items = [];
+  const deadline = deps.clock.now().getTime() + RECOVERY_PREVIEW_TIME_MS;
+  for (let i = 0; i < notes.length; i += RECOVERY_PREVIEW_BATCH) {
+    const batch = notes.slice(i, i + RECOVERY_PREVIEW_BATCH);
+    if (deps.clock.now().getTime() >= deadline) {
+      items.push(...batch.map((note) => ({ note, provisionalTitle: null, opening: null })));
+      continue;
+    }
+    const starts = await deps.notes.draftBodyStarts(
+      viewer.userId,
+      batch.map((note) => note.id),
+      BODY_START_LENGTH,
+    );
+    items.push(
+      ...(await Promise.all(
+        batch.map(async (note) => {
+          const body = starts.get(note.id) ?? '';
+          if (body.length >= BODY_START_LENGTH && PRIVATE_KEY_START.test(body)) {
+            return { note, provisionalTitle: null, opening: null };
+          }
+          const draft = { title: note.title, body };
+          return { note, ...(await recoveryPreview(deps, viewer, draft)) };
+        }),
+      )),
+    );
+  }
+  return items;
+}
+
+async function recoveryPreview(
   deps: Pick<NoteDeps, 'secrets'>,
   viewer: Viewer,
   note: Pick<NoteDraft, 'title' | 'body'>,

@@ -594,6 +594,9 @@ describe('書き込み前の確認条件', () => {
   const required: Record<string, string[]> = {
     'PATCH /notes/{id}': ['if-match'],
     'PATCH /notes/{id}/draft/section': ['if-match'],
+    'DELETE /notes/{id}': ['if-match'],
+    'POST /notes/{id}/restore': ['trashGeneration'],
+    'DELETE /trash/{id}': ['if-match'],
     'PUT /notes/{id}/bookmark/review': ['bookmarkedAt', 'revision'],
     'POST /notes/{id}/publish': ['if-match', 'publishedRevision', 'visibility'],
     'PUT /notes/{id}/visibility': ['publishedRevision', 'visibility'],
@@ -612,11 +615,6 @@ describe('書き込み前の確認条件', () => {
   };
   const operations = {
     確認した版や比較元を必ず送る操作: Object.keys(required),
-    ゴミ箱に移す前の原稿と移動後の世代: [
-      'DELETE /notes/{id}',
-      'POST /notes/{id}/restore',
-      'DELETE /trash/{id}',
-    ],
     確認済みの状態や一覧を条件にできる操作: [
       'PUT /notes/{id}/status',
       'PATCH /comments/{id}',
@@ -710,6 +708,19 @@ describe('書き込み前の確認条件', () => {
     expect(Object.values(operations).flat().toSorted()).toEqual(
       writes.map(({ name }) => name).toSorted(),
     );
+  });
+
+  it('ゴミ箱へ移すときの二つの版と、完全に消すときの世代を取り違えない', () => {
+    const accepts = (path: string, tag: string) => {
+      const operation = writes.find((item) => item.name === `DELETE ${path}`)?.operation;
+      const header = operation?.parameters?.find((p) => p.name === 'if-match');
+      if (!header) throw new Error(path);
+      return z.fromJSONSchema(header.schema).safeParse(tag).success;
+    };
+    expect(accepts('/notes/{id}', '"3:2"')).toBe(true);
+    expect(accepts('/notes/{id}', '"3"')).toBe(false);
+    expect(accepts('/trash/{id}', '"3"')).toBe(true);
+    expect(accepts('/trash/{id}', '"3:2"')).toBe(false);
   });
 
   for (const [name, fields] of Object.entries(required)) {

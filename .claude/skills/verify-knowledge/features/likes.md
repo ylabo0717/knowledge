@@ -20,7 +20,7 @@
 
 ## How to get to it (user POV)
 
-- Bearer トークン（`notes:write`）か、画面のログインのセッションで `PUT` / `DELETE /api/v1/notes/<id>/like`。MCP のツールはない。
+- Bearer トークン（`notes:write`）か、画面のログインのセッションで `PUT` / `DELETE /api/v1/notes/<id>/like`。MCP では `change_like`（ノートとコメント）。
 - 画面の読む画面（`/notes/<id>`）の本文の下のボタン。
 
 ## Driving it with verify.sh
