@@ -1205,7 +1205,10 @@ oracleProperty({
       const count = api.takeOver.mock.calls.length;
       const changed = document.body.textContent.includes('編集を引き継ぎませんでした');
       await pressEditorButton('編集を引き継ぐ');
-      const generation = (i: number) => api.takeOver.mock.calls[i]?.[0].body.sessionGeneration;
+      const generation = (i: number) => {
+        const request = api.takeOver.mock.calls[i]?.[0];
+        return request?.params?.id === note.id ? request.body?.sessionGeneration : null;
+      };
       observe('引き継ぎ', [generation(0), count, changed, generation(1)]);
     } catch (e) {
       observe('引き継ぎ', String(e));

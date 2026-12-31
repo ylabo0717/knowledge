@@ -54,7 +54,8 @@ oracleProperty({
     const notes = {
       closeSession: async (_id, decide) => {
         const decision = decide(current);
-        next = decision?.next?.editorId ?? null;
+        // 保存先が書き込みを止めるのは null のときだけ。閉じるだけの判断とも区別する。
+        next = decision === null ? null : (decision.next?.editorId ?? 'closed');
         trigger = decision?.revision?.trigger ?? null;
         const generation = decision?.next ? turns + 1 : turns;
         return {
