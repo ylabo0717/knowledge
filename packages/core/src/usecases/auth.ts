@@ -175,7 +175,7 @@ async function isDisabledAccount(
 /**
  * ログインの結果。
  * - ok: セッションを作った
- * - failed: コードが違う、切れている、ほかのブラウザーで頼んだ、頼んだあとにドメインを許さなくなったか SSO をやめた、またはアカウントが無効
+ * - failed: コードが違う、切れている、ほかのブラウザーで頼んだ、頼んだあとにドメインを許さなくなったか SSO をやめた、確かめたあとに管理者が一括で失効させた、またはアカウントが無効
  * - pending: コードは合ったが、管理者の承認を待っている（初回の承認の設定）。セッションは作らない
  * - throttled: 同じアドレスの照合が多すぎるので照合しなかった。retryAt から試せる
  */
@@ -230,17 +230,19 @@ export async function login(
     }
     return { kind: 'throttled', retryAt: attempt.expiresAt };
   }
+  const accessGeneration = await deps.users.accessGeneration(email);
   if ((await deps.loginCodes.consume(challenge, code, now)) === null) return { kind: 'failed' };
 
-  const result = await startSession(deps, email, now, {
+  const result = await startSession(deps, email, now, accessGeneration, {
     // SSO だけにした構成では、メールのコードを重要な操作の前の本人確認にも使わせない
     confirmedAt: admitsCode ? now : null,
     ...(sso && { sso, linkConfirmed: true }),
     ...(locale && { locale }),
   });
+  if (result.kind !== 'ok' && result.kind !== 'pending') return { kind: 'failed' };
   // コードは合ったので、承認待ちでも数え直す
-  if (result.kind !== 'disabled') await deps.loginAttempts.clear(key);
-  return result.kind === 'disabled' ? { kind: 'failed' } : result;
+  await deps.loginAttempts.clear(key);
+  return result;
 }
 
 async function recordLoginBlocked(
@@ -295,7 +297,7 @@ export async function issueLoginLink(
 /**
  * リンクの秘密の値でログインする。秘密の値は推測できないので、回数は数えない。
  * サーバーを扱える人ならだれのリンクでも作れるので、使ったことを監査ログに残し、残せなければログインさせない。
- * 使えないリンクか、発行したあとに無効になった人・管理者でなくなった人なら null
+ * 使えないリンクか、発行したあとに無効になった人・管理者でなくなった人か、確かめたあとに管理者が一括で失効させたなら null
  */
 export async function loginWithLink(
   deps: StartSessionDeps & {
@@ -306,10 +308,12 @@ export async function loginWithLink(
   locale?: Locale,
 ): Promise<{ secret: string; expiresAt: Date; user: User } | null> {
   const now = deps.clock.now();
-  const email = await deps.loginCodes.consumeLink(token, now);
+  const email = await deps.loginCodes.findLink(token, now);
   if (email === null) return null;
+  const accessGeneration = await deps.users.accessGeneration(email);
+  if ((await deps.loginCodes.consumeLink(token, now)) === null) return null;
   if (!admitsLoginLink(await deps.users.findByEmail(email), email, deps.adminEmails)) return null;
-  const result = await startSession(deps, email, now, {
+  const result = await startSession(deps, email, now, accessGeneration, {
     confirmedAt: now,
     ...(locale && { locale }),
   });
@@ -345,15 +349,25 @@ async function startSession(
   deps: StartSessionDeps,
   email: string,
   now: Date,
-  /** confirmedAt は本人だと確かめた時刻。ほかは signIn と同じ */
+  /** ログインの手段を確かめる前に読んだ、一括の失効の回数。そのあとに失効していれば入れない */
+  accessGeneration: number,
+  /** confirmedAt は本人だと確かめた時刻、linkConfirmed は sso の人が email の人だと確かめたか。ほかは signIn と同じ */
   {
     confirmedAt,
+    linkConfirmed,
     ...options
-  }: { confirmedAt: Date | null } & Omit<SignInOptions, 'pending' | 'admin'>,
+  }: { confirmedAt: Date | null; linkConfirmed?: boolean } & Omit<
+    SignInOptions,
+    'pending' | 'admin' | 'linkConfirmedAt'
+  >,
 ): Promise<
   | { kind: 'ok'; secret: string; expiresAt: Date; user: User }
   | { kind: 'disabled' }
   | { kind: 'pending' }
+  /** 手段を確かめたあとに、管理者が一括で失効させた */
+  | { kind: 'revoked' }
+  /** SSO の ID を紐付けるには、本人がその人だと確かめる必要がある */
+  | { kind: 'link_unconfirmed' }
 > {
   const { requireApproval } = await loginSettings(deps);
   const listedAdmin = deps.adminEmails.has(email);
@@ -381,11 +395,19 @@ async function startSession(
       throw failure.reason;
     }
   }
-  let user = await deps.users.signIn(email, now, {
-    pending: mustWait,
-    admin: listedAdmin,
-    ...options,
-  });
+  const signedIn = await deps.users
+    .signIn(email, now, {
+      pending: mustWait,
+      admin: listedAdmin,
+      ...(linkConfirmed && { linkConfirmedAt: accessGeneration }),
+      ...options,
+    })
+    .catch((error) => {
+      if (error instanceof SsoLinkUnconfirmedError) return null;
+      throw error;
+    });
+  if (signedIn === null) return { kind: 'link_unconfirmed' };
+  let user = signedIn;
   if (user.disabled) return { kind: 'disabled' };
   if (user.pending) {
     if (mustWait) return { kind: 'pending' };
@@ -424,14 +446,16 @@ async function startSession(
     createdAt: now,
     expiresAt,
     confirmedAt,
+    accessGeneration,
   });
+  if (secret === null) return { kind: 'revoked' };
   return { kind: 'ok', secret, expiresAt, user };
 }
 
 /**
  * SSO のログインの結果。
  * - ok: セッションを作った
- * - unconfirmed: 重要な操作の前の本人確認なのに、ID プロバイダーが、いま本人を確かめたと知らせなかった
+ * - unconfirmed: 重要な操作の前の本人確認なのに、ID プロバイダーが、いま本人を確かめたと知らせなかった。または、途中で管理者がアクセスを一括で失効させた
  * - email_unusable: 初めての SSO のログインで、アドレスが届かないか、信用できないか、受け付ける形でない
  * - disabled: アカウントが無効
  * - pending: 管理者の承認を待っている（初回の承認の設定）
@@ -478,6 +502,7 @@ export async function loginWithSso(
   const linked = await deps.users.findBySsoIdentity(sso);
   const email = linked?.email ?? usableSsoEmail(account, deps.trustSsoEmail);
   if (email === null) return { kind: 'email_unusable' };
+  const accessGeneration = await deps.users.accessGeneration(email);
   // コードを求めずにつなげるよう、同じ人がこのブラウザーで本人だと確かめた時刻
   const bySession = linked === null ? await recentlyConfirmedAt(deps, session, email) : null;
   const linkConfirmed = bySession !== null;
@@ -490,7 +515,7 @@ export async function loginWithSso(
     account.authenticatedAt !== null && account.authenticatedAt > now
       ? now
       : account.authenticatedAt;
-  return startSession(deps, email, now, {
+  const result = await startSession(deps, email, now, accessGeneration, {
     sso,
     linkConfirmed,
     // 前のセッションは新しいものに替わるので、つないだせいで本人確認が済んでいないことにならないよう、新しいほうを使う
@@ -500,10 +525,9 @@ export async function loginWithSso(
         : byProvider,
     ...(account.name !== null && { displayName: account.name }),
     ...(locale && { locale }),
-  }).catch((error) => {
-    if (error instanceof SsoLinkUnconfirmedError) return sendLinkCode(deps, email, sso, locale);
-    throw error;
   });
+  if (result.kind === 'link_unconfirmed') return sendLinkCode(deps, email, sso, locale);
+  return result.kind === 'revoked' ? { kind: 'unconfirmed' } : result;
 }
 
 /** いるユーザーに SSO のアカウントをつなぐ前に、本人か確かめるコードを送る */

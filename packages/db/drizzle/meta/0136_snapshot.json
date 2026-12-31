@@ -1,5 +1,5 @@
 {
-  "id": "73bd6533-c354-435d-a31b-01577a63060b",
+  "id": "c8c4acbb-cae0-492c-a160-4d9563903622",
   "prevId": "f7a62d48-a01e-410f-b992-8ce8165dabb1",
   "version": "7",
   "dialect": "postgresql",
@@ -1083,13 +1083,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "version": {
-          "name": "version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
         },
         "edited_at": {
           "name": "edited_at",
@@ -4806,6 +4799,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "access_generation": {
+          "name": "access_generation",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "created_at": {
           "name": "created_at",

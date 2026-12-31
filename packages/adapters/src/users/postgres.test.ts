@@ -1,3 +1,4 @@
+import { SsoLinkUnconfirmedError } from '@knowledge/core';
 import { createDb, schema } from '@knowledge/db';
 import { createTestDatabase, type TestDatabase } from '@knowledge/db/testing';
 import { eq } from 'drizzle-orm';
@@ -10,6 +11,7 @@ import { PostgresLoginCodeRepository } from '../login-codes/postgres.js';
 import { describeSessionRepository } from '../sessions/contract.js';
 import { PostgresSessionRepository } from '../sessions/postgres.js';
 import { PostgresStorageCleanupRepository } from '../storage-cleanups/postgres.js';
+import { newSession } from '../testing/new-session.js';
 import { PostgresApiTokenRepository } from '../tokens/postgres.js';
 import { describeUserRepository } from './contract.js';
 import {
@@ -168,10 +170,9 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     const at = new Date('2026-12-15T10:00:00+09:00');
     const session = { createdAt: at, expiresAt: new Date('2026-12-22T10:00:00+09:00') };
     const userId = await insertUser({ role: 'member', disabled: false });
-    const secret = await new PostgresSessionRepository(testDb.db).create({
+    const secret = await newSession(new PostgresSessionRepository(testDb.db), {
       userId,
       ...session,
-      confirmedAt: null,
     });
     const email = `user-${crypto.randomUUID().slice(0, 8)}@example.com`;
     const link = await new PostgresLoginCodeRepository(testDb.db).issueLink(
@@ -221,6 +222,48 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         await second.close();
       }
     });
+
+    it.each(['セッション', 'SSO の紐付け'])(
+      '一括の失効の途中に終えようとしたログインは、%sを残さない',
+      async (kind) => {
+        const users = new PostgresUserRepository(testDb.db);
+        const at = new Date('2026-11-27T10:00:00+09:00');
+        const user = await users.signIn(`user-${crypto.randomUUID().slice(0, 8)}@example.com`, at);
+        const sso = { issuer: 'https://idp.example.com', subject: crypto.randomUUID() };
+        const gate = createDb(testDb.url);
+        const login = createDb(testDb.url);
+        try {
+          let ending: Promise<unknown> | undefined;
+          await gate.db.transaction(async (tx) => {
+            // revokeAccess と同じ順
+            const own = eq(schema.users.id, user.id);
+            await tx.select().from(schema.users).where(own).for('update');
+            ending = (
+              kind === 'セッション'
+                ? new PostgresSessionRepository(login.db).create({
+                    userId: user.id,
+                    createdAt: at,
+                    expiresAt: at,
+                    confirmedAt: null,
+                    accessGeneration: 0,
+                  })
+                : new PostgresUserRepository(login.db).signIn(user.email, at, {
+                    sso,
+                    linkConfirmedAt: 0,
+                  })
+            ).catch((error) => error);
+            await testDb.untilWaiting(1);
+            await tx.update(schema.users).set({ accessGeneration: 1 }).where(own);
+          });
+          expect(await ending).toEqual(
+            kind === 'セッション' ? null : new SsoLinkUnconfirmedError(),
+          );
+          expect(await users.findBySsoIdentity(sso)).toBeNull();
+        } finally {
+          await Promise.all([gate.close(), login.close()]);
+        }
+      },
+    );
 
     it('ログイン方式（email とアドレス）との紐付けに最終ログインを記録する', async () => {
       const repository = new PostgresUserRepository(testDb.db);

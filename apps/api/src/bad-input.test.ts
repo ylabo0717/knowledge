@@ -455,6 +455,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
       createdAt: now,
       expiresAt,
       confirmedAt: now,
+      accessGeneration: 0,
     });
     return { id: user.id, headers: { ...anyone, cookie: `${SESSION_COOKIE}=${secret}` } };
   };

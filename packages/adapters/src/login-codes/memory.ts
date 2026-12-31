@@ -52,12 +52,15 @@ export class MemoryLoginCodeRepository implements LoginCodeRepository {
     return token;
   }
 
-  async consumeLink(token: string, now: Date): Promise<string | null> {
+  async findLink(token: string, now: Date): Promise<string | null> {
     const hash = sha256(token);
     const found = [...this.links].find(([, row]) => row.tokenHash === hash && now < row.expiresAt);
-    if (found === undefined) return null;
-    this.links.delete(found[0]);
-    return found[0];
+    return found?.[0] ?? null;
+  }
+
+  async consumeLink(token: string, now: Date): Promise<string | null> {
+    const email = await this.findLink(token, now);
+    return email !== null && this.links.delete(email) ? email : null;
   }
 
   async deleteExpired(now: Date): Promise<number> {
