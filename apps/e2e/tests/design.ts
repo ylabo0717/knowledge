@@ -116,9 +116,8 @@ export function rivalPrimaries(): string[] {
     .filter((panel) => panel.checkVisibility())
     .at(-1);
   const names = [
-    ...(modal ?? document).querySelectorAll(
-      modal ? '.bg-primary:is(a, button)' : 'main .bg-primary:is(a, button)',
-    ),
+    ...((modal ?? document.querySelector('main'))?.querySelectorAll('.bg-primary:is(a, button)') ??
+      []),
   ]
     .filter((button) => button.checkVisibility())
     .map((button) => button.textContent?.trim() || button.getAttribute('aria-label'));

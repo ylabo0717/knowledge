@@ -211,15 +211,16 @@ async function violations(page: Page): Promise<string[]> {
   );
 }
 
-/** 大きさの決まりから外れた文字・ボタン・入力欄 */
+/** デザインの決まりから外れた文字・ボタン・入力欄 */
 const outOfShape = async (page: Page): Promise<string[]> => [
   ...(await page.evaluate(offScaleText, textSteps)),
   ...(await page.evaluate(unevenButtons)),
   ...(await page.evaluate(unevenFields)),
+  ...(await page.evaluate(rivalPrimaries)),
 ];
 
 /**
- * ページの中のボタンで開くもの（確かめるダイアログなど）を順に開いて見つけた、横のはみ出し。
+ * ページの中のボタンで開くもの（確かめるダイアログなど）を順に開いて見つけた、崩れ。
  * 一覧の行ごとに同じボタンが並ぶので、先頭の行だけを開く
  */
 async function openedProblems(page: Page): Promise<string[]> {
@@ -306,7 +307,6 @@ async function inspect(page: Page): Promise<string[]> {
       ...(await page.evaluate(squeezed)),
       ...(await page.evaluate(touching)),
       ...(await outOfShape(page)),
-      ...(await page.evaluate(rivalPrimaries)),
     ];
     found.push(...broken.map((problem) => `幅 ${width}px で、${problem}`));
   }
@@ -490,7 +490,7 @@ test('公開の確認と、保存の失敗・食い違いの知らせは、崩�
   expect(await problemsHere()).toEqual([]);
   await page.unrouteAll();
   await retry.click();
-  await expect(retry).toHaveCount(0);
+  await expect(page.getByRole('status').filter({ hasText: /^保存済み/ })).toBeVisible();
 
   // ほかの画面の変更との食い違い
   await editElsewhere(page, id);
