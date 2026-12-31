@@ -105,6 +105,11 @@ it('週次の検査は読み取りに限り、失敗時の通知だけを別の�
   expect(jobs.notify.steps[0].uses).toBeUndefined();
 });
 
+it('週次の検査が登録する issue に、種類のラベルを付ける', () => {
+  const { jobs } = parse(workflow('dependency-check.yml'));
+  expect(jobs.notify.steps[0].run).toMatch(/gh issue create .*--label bug\b/);
+});
+
 it('リポジトリ全体のテスト（test:repo）を、どれかのジョブが走らせる', () => {
   expect(all(/\bpnpm test:repo\b/g)).toHaveLength(1);
 });
