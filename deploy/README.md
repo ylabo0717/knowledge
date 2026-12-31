@@ -329,6 +329,7 @@ Prometheus が `/metrics` から取得・保存するため、認証なしの受
 | [knowledge が使えない](#knowledge-が使えないと通知されたとき)   | `/api/v1/health/ready` が 2 分間 200 を返さない                                          |
 | knowledge の計測が読めない                                      | 10 分間メトリクスを取得できない                                                          |
 | [API の失敗が続いている](#ログを見る)                           | 500 番台の応答が 10 分間に 5 回を超える                                                  |
+| [AI エージェントの操作の失敗が続いている](#ログを見る)          | MCP のツールの想定外の失敗が 10 分間に 5 回を超える                                      |
 | ディスクが足りなくなる                                          | 使用率が 85% を超える                                                                    |
 | [証明書の期限が近い](#証明書を替える)                           | 有効期限まで 14 日を切る                                                                 |
 | 配れなかったイベントがある                                      | 検索やフィードへの反映処理が隔離されたまま残っている                                     |
@@ -772,6 +773,8 @@ docker compose logs -f api worker web
 docker compose logs --no-log-prefix api | grep -F -- '<request-id>'
 # HTTP ステータスが 500 番台のリクエスト
 docker compose logs --no-log-prefix api | jq -c -R 'fromjson? | select(.properties.status >= 500)'
+# 失敗した MCP のツールの呼び出し（HTTP ステータスは 200 になる。outcome がエラーコード）
+docker compose logs --no-log-prefix api | jq -c -R 'fromjson? | select(.properties.tool and .properties.outcome != "OK")'
 # 応答時間が 1 秒を超えたリクエスト
 docker compose logs --no-log-prefix api | jq -c -R 'fromjson? | select(.properties.ms > 1000)'
 ```

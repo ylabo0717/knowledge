@@ -1058,6 +1058,138 @@
           "sort": "desc"
         }
       }
+    },
+    {
+      "id": 15,
+      "title": "AI エージェントの操作（表示中の期間）",
+      "description": "MCP のツールごとの回数・失敗・時間。断った要求（権限がない、版が古いなど）も失敗に数える。失敗の種類は API のログの outcome で見る",
+      "type": "table",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 44,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (gen_ai_tool_name, le) (rate(mcp_server_operation_duration_seconds_bucket[$__range]))) >= 0",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (gen_ai_tool_name) ((increase(mcp_server_operation_duration_seconds_count[$__range]) and mcp_server_operation_duration_seconds_count offset $__range) or (max_over_time(mcp_server_operation_duration_seconds_count[$__range]) and on() (up{job=\"knowledge-metrics\"} offset $__range == 1)) or increase(mcp_server_operation_duration_seconds_count[$__range])) > 0",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (gen_ai_tool_name) ((increase(mcp_server_operation_duration_seconds_count{error_type!=\"\"}[$__range]) and mcp_server_operation_duration_seconds_count{error_type!=\"\"} offset $__range) or (max_over_time(mcp_server_operation_duration_seconds_count{error_type!=\"\"}[$__range]) and on() (up{job=\"knowledge-metrics\"} offset $__range == 1)) or increase(mcp_server_operation_duration_seconds_count{error_type!=\"\"}[$__range]))",
+          "legendFormat": "",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "p95"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      "options": {},
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "gen_ai_tool_name": 0,
+              "Value #B": 1,
+              "Value #C": 2,
+              "Value #A": 3
+            },
+            "renameByName": {
+              "gen_ai_tool_name": "ツール",
+              "Value #A": "p95",
+              "Value #B": "回数",
+              "Value #C": "失敗"
+            }
+          }
+        },
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "exclude",
+            "match": "any",
+            "filters": [
+              {
+                "fieldName": "回数",
+                "config": {
+                  "id": "isNull",
+                  "options": {}
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "回数",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ]
     }
   ]
 }

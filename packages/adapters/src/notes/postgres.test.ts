@@ -979,8 +979,21 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         url.searchParams.set('application_name', name);
         return createDb(url.toString(), { statementTimeoutMs: 15_000 });
       };
-      /** テストと書き込みごとに別々の接続。testDb.db は接続が 1 本なので、並べて待たせられない */
-      const withConnections = async <T>(
+      // テストの書き込みごとに別々の接続。testDb.db は接続が 1 本なので、並べて待たせられない。
+      // 接続とその直後の SQL は CPU を多く使う。テストごとにつなぎ直すと、CPU が足りない機械では、行を待つ SQL の上限（15 秒）かテストの上限に届くので、使い回す。
+      const openAll = () => [open('gate'), open('first'), open('second'), open('third')] as const;
+      let opened: ReturnType<typeof openAll>;
+
+      beforeAll(async () => {
+        opened = openAll();
+        await Promise.all(opened.map(({ db }) => db.execute(sql`select 1`)));
+      });
+
+      afterAll(async () => {
+        await Promise.all((opened ?? []).map((o) => o.close()));
+      });
+
+      const withConnections = <T>(
         run: (
           gate: Db,
           first: PostgresNoteRepository,
@@ -988,18 +1001,13 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           third: PostgresNoteRepository,
         ) => Promise<T>,
       ) => {
-        const opened = [open('gate'), open('first'), open('second'), open('third')] as const;
         const [gate, first, second, third] = opened;
-        try {
-          return await run(
-            gate.db,
-            new PostgresNoteRepository(first.db),
-            new PostgresNoteRepository(second.db),
-            new PostgresNoteRepository(third.db),
-          );
-        } finally {
-          await Promise.all(opened.map((o) => o.close()));
-        }
+        return run(
+          gate.db,
+          new PostgresNoteRepository(first.db),
+          new PostgresNoteRepository(second.db),
+          new PostgresNoteRepository(third.db),
+        );
       };
 
       /** まだ公開していないノートを n 件作り、ID の順に返す */
@@ -1131,29 +1139,23 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             unusedSince: start,
           });
           const note = creation(owner.id, { body: `![図](/files/${file}/a.png)` });
-          const gate = open('gate');
-          const a = open('first');
-          const b = open('second');
+          const [gate, a, b] = opened;
           const saveFirst = first === '保存';
           const notes = new PostgresNoteRepository(saveFirst ? a.db : b.db);
           const files = new PostgresAttachmentRepository(saveFirst ? b.db : a.db);
           const save = () => notes.create(note);
           const clean = () => files.deleteUnused([file], start, at);
-          try {
-            const results = await queued(
-              gate.db,
-              schema.attachments,
-              file,
-              saveFirst ? save : clean,
-              saveFirst ? clean : save,
-            );
-            expect(results[saveFirst ? 1 : 0]).toBe(saveFirst ? 0 : 1);
-            expect(await notes.findDraft(note.id)).toMatchObject({ body: note.body });
-            // 整理が先に確定した場合、本文には存在しないファイルの URL も書ける。
-            expect((await files.findById(file))?.id).toBe(saveFirst ? file : undefined);
-          } finally {
-            await Promise.all([gate.close(), a.close(), b.close()]);
-          }
+          const results = await queued(
+            gate.db,
+            schema.attachments,
+            file,
+            saveFirst ? save : clean,
+            saveFirst ? clean : save,
+          );
+          expect(results[saveFirst ? 1 : 0]).toBe(saveFirst ? 0 : 1);
+          expect(await notes.findDraft(note.id)).toMatchObject({ body: note.body });
+          // 整理が先に確定した場合、本文には存在しないファイルの URL も書ける。
+          expect((await files.findById(file))?.id).toBe(saveFirst ? file : undefined);
         },
       );
 
