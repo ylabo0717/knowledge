@@ -424,7 +424,7 @@ function Confirming({
   /** 確定すると反映される公開先 */
   const next = applyAudience(target, audience);
   // 気づかずに消さないよう、残すで始める。確認を閉じると捨てる
-  const [keepsOutdated, setKeepsOutdated] = useState(true);
+  const [clearFrom, setClearFrom] = useState<Base | null>(null);
   const lostId = useId();
   const plan = publishPlan(next, t);
   const { closed } = plan;
@@ -438,7 +438,13 @@ function Confirming({
   useLayoutEffect(() => {
     if (state.secretsFound !== null) warning.current?.focus();
   }, [state.secretsFound]);
-  const base = useBase(plan.review === 'changes' ? note?.id : undefined, target, fire);
+  const base = useBase(
+    plan.review === 'changes' ? note?.id : undefined,
+    target,
+    fire,
+    state.publishTrouble?.kind === 'failed' ? state.publishTrouble : null,
+  );
+  const keepsOutdated = clearFrom !== base;
   const busy = sending === 'sending' || sending === 'checking';
   const ready = reviewReady(
     plan.review,
@@ -566,7 +572,7 @@ function Confirming({
             closed={closed}
             busy={busy}
             coEditing={coEditing}
-            onKeep={setKeepsOutdated}
+            onKeep={(keep) => setClearFrom(keep ? null : base)}
           />
         )}
         {plan.review === 'settings' ? (
@@ -1073,11 +1079,13 @@ function useBase(
   id: string | undefined,
   target: PublishTarget,
   fire: (event: AutosaveEvent) => void,
+  failure: PublishTrouble | null,
 ): Base {
   const t = useTranslations('Publish');
   const [base, setBase] = useState<Base>({ kind: 'loading' });
   const { visibility, publishedRevision } = target;
   const { closed } = publicationAudience(target);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 公開が断られたら比較する版と案内を読み直す
   useEffect(() => {
     if (id === undefined) return;
     let current = true;
@@ -1109,7 +1117,7 @@ function useBase(
     return () => {
       current = false;
     };
-  }, [id, visibility, publishedRevision, closed, fire, t]);
+  }, [id, visibility, publishedRevision, closed, fire, t, failure]);
   return base;
 }
 

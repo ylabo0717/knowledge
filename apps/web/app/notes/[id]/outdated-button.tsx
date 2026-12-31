@@ -1,5 +1,6 @@
 'use client';
 
+import { ORPCError } from '@orpc/client';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { ClockAlertIcon } from '../../../components/ui/icons';
@@ -16,11 +17,13 @@ export function OutdatedButton({
   id,
   outdated,
   successorId,
+  onConflict,
   onChange,
 }: {
   id: string;
   outdated: boolean;
   successorId: string | null;
+  onConflict: () => void;
   /** 確定した印の状態を知らせる */
   onChange: (outdated: boolean) => void;
 }) {
@@ -43,6 +46,7 @@ export function OutdatedButton({
       // 印の状態は、押したときではなく API の応答から出す
       onChange(saved.status === 'outdated');
     } catch (e) {
+      if (e instanceof ORPCError && e.code === 'SUCCESSOR_CHANGED') onConflict();
       setError(errorMessage(e, t('failed')));
     } finally {
       setSending(false);

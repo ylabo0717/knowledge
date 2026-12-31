@@ -1289,7 +1289,7 @@ export interface NoteRepository {
     id: string,
     decide: (
       current: NoteForUpdate | null,
-      visibleSuccessorId: string | null,
+      outdated: { successorId: string | null } | null,
     ) => NotePublishDecision,
   ): Promise<Decided<NotePublishDecision>>;
   /**

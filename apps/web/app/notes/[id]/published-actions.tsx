@@ -2,15 +2,17 @@
 
 import { safe } from '@orpc/client';
 import { memo, useEffect, useState } from 'react';
-import { browserApi } from '../../../lib/api';
+import { browserApi, type Note } from '../../../lib/api';
 import { rememberWrite } from '../../../lib/own-writes';
+import { useNoteWords } from '../../../lib/use-note-words';
+import { textLink } from '../../styles';
 import { OutdatedButton } from './outdated-button';
 import { PickNoteButton } from './pick-note-button';
 
 interface Marks {
   handle: string;
   outdated: boolean;
-  successorId: string | null;
+  successor: Note['successor'];
   /** 自分の情報を取れなければ null（選んでいるかが分からないので、選ぶボタンを出さない） */
   picked: boolean | null;
 }
@@ -22,7 +24,7 @@ async function readMarks(id: string): Promise<Marks | null> {
   const owner = await safe(browserApi.users.get({ handle }));
   return {
     handle,
-    successorId: note.data.successor?.id ?? null,
+    successor: note.data.successor,
     outdated: note.data.status === 'outdated',
     picked: owner.error === null ? owner.data.pickedNotes.some((picked) => picked.id === id) : null,
   };
@@ -41,6 +43,8 @@ export const PublishedActions = memo(function PublishedActions({
   id: string;
   revision: number;
 }) {
+  const { displayTitle } = useNoteWords();
+  const [conflict, setConflict] = useState<Marks | null>(null);
   const [marks, setMarks] = useState<Marks | null>(null);
   /** この画面で変えた回数。変える前に読み始めた遅い応答で戻さないよう、変えたら読み直す */
   const [changes, setChanges] = useState(0);
@@ -74,9 +78,26 @@ export const PublishedActions = memo(function PublishedActions({
         <OutdatedButton
           id={id}
           outdated={marks.outdated}
-          successorId={marks.successorId}
-          onChange={(outdated) => settled({ outdated })}
+          successorId={marks.successor?.id ?? null}
+          onConflict={() => {
+            setConflict(marks);
+            setChanges((count) => count + 1);
+          }}
+          onChange={(outdated) => {
+            setConflict(null);
+            settled({ outdated });
+          }}
         />
+        {conflict && conflict !== marks && marks.outdated && marks.successor && (
+          <a
+            className={`${textLink} wrap-anywhere`}
+            href={`/notes/${marks.successor.id}`}
+            target="_blank"
+            rel="noopener"
+          >
+            {displayTitle(marks.successor.title)}
+          </a>
+        )}
       </>
     )
   );

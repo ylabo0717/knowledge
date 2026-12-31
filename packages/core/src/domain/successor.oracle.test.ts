@@ -151,7 +151,7 @@ oracleProperty({
 });
 
 const clearCases = [];
-for (const visible of [null, 'b', 'c', 'hidden']) {
+for (const visible of [undefined, null, 'b', 'c', 'hidden']) {
   for (const expected of [undefined, null, 'b', 'c']) {
     clearCases.push({ visible, expected });
   }
@@ -163,11 +163,13 @@ oracleProperty({
     statement:
       '印を外す操作で、確認後に付いたり差し替わったりした案内を消さない。案内が読めない場合は「なし」と同じ扱いにする。',
     authority: '#461、公開中の案内を見てから解除する。',
-    limits: '持ち主が、印を付けたノートから直接解除。再公開は別に確認する。',
+    limits:
+      '持ち主が、印を付けたノートから直接解除するか、解除済みの操作を再送。再公開は別に確認する。',
   },
   histories: clearCases,
   label: (h) => `${String(h.visible)}/${String(h.expected)}`,
   model: ({ visible, expected }) => {
+    if (visible === undefined) return null;
     const matches =
       visible === 'b' ? expected === 'b' : visible === 'c' ? expected === 'c' : expected == null;
     return matches ? null : 'successor_replaced';
@@ -178,7 +180,7 @@ oracleProperty({
         '解除',
         checkSuccessor(
           'a',
-          { status: 'outdated', successorId: visible },
+          { status: visible === undefined ? 'normal' : 'outdated', successorId: visible ?? null },
           { status: 'normal', expectedSuccessorId: expected },
           null,
           new Map(),

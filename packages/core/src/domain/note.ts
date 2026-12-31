@@ -55,6 +55,7 @@ export function checkSuccessor(
   if (current.status === 'normal' && change.status === undefined) return null;
   // 印の解除はリンクも消す。古い画面が確認した相手を送らなければ、案内なしとして照合する。
   if (change.status === 'normal') {
+    if (current.status === 'normal') return null;
     const visible =
       current.successorId && readable(current.successorId) ? current.successorId : null;
     return visible === (expectedSuccessorId ?? null) ? null : 'successor_replaced';

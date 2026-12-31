@@ -782,3 +782,40 @@ it.each([
     expect(dialog()?.textContent?.includes('外したタグ')).toBe(warn);
   },
 );
+
+it('公開を断られたら新しい案内を読み直し、確認し直すまで知らせを消さない', async () => {
+  const source = unpublished({ markdown: '直した本文' });
+  const state = {
+    ...source,
+    target: { ...source.target, visibility: 'public' as const, publishedRevision: 1 },
+  };
+  const sent: AutosaveEvent[] = [];
+  const fire = (e: AutosaveEvent) => sent.push(e);
+  const linked = (id: string) => ({
+    title: '題',
+    tags: [],
+    emoji: null,
+    aiGenerated: false,
+    markdown: '本文',
+    visibility: 'public',
+    revision: 1,
+    status: 'outdated',
+    successor: { id, title: id },
+  });
+  get.mockResolvedValue(linked('before'));
+  await show(state, fire);
+  await press('変更を確認');
+  await act(async () => keepSwitch()?.click());
+  await press('全員に公開');
+  expect(sent.at(-1)).toMatchObject({ type: 'publish', expectedSuccessorId: 'before' });
+  get.mockResolvedValue(linked('after'));
+  await show(
+    { ...state, publishTrouble: { kind: 'failed', message: 'リンク先が変わりました' } },
+    fire,
+  );
+  expect(keepSwitch()?.getAttribute('aria-checked')).toBe('true');
+  expect(sent.filter((e) => e.type === 'publish')).toHaveLength(1);
+  await act(async () => keepSwitch()?.click());
+  await press('全員に公開');
+  expect(sent.at(-1)).toMatchObject({ type: 'publish', expectedSuccessorId: 'after' });
+});

@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { vi } from 'vitest';
 import { WithMessages } from '../../i18n/testing';
-import { initialAutosave } from '../../lib/autosave';
+import { type AutosaveEvent, initialAutosave } from '../../lib/autosave';
 import { note } from '../../lib/testing/autosave-scenario';
 import { type PreviewResult, PublishControl } from './publish-dialog';
 
@@ -222,7 +222,7 @@ oracleProperty({
   owns: ['app/notes/publish-dialog.tsx#Confirming', 'app/notes/publish-dialog.tsx#readPublication'],
   law: {
     statement:
-      '公開を確定したとき、印を外すなら確認画面を開いたときの案内先を送り、印を残すなら送らない。',
+      '公開を確定したとき、印を外すなら確認画面を開いたときの案内先を送り、印を残すなら送らない。失敗後は最新の案内を残す状態に戻す。',
     authority: '#461、公開の確定後に他の操作の案内先を消さない。',
     limits: '変更のある公開済みノート。保存先の照合は別に検査する。',
   },
@@ -230,13 +230,24 @@ oracleProperty({
     [false, true].map((clear) => ({ successor, clear })),
   ),
   label: ({ successor, clear }) => (successor ? 'あり' : 'なし') + (clear ? '解除' : '維持'),
-  model: ({ successor, clear }) => ({ clear, link: clear ? successor : null }),
+  model: ({ successor, clear }) => [
+    { clear, link: clear ? successor : null },
+    'true',
+    { clear: true, link: self },
+  ],
   driver: async ({ successor, clear }, observe) => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');
     document.body.append(host);
     const root = createRoot(host);
     const sent: unknown[] = [];
+    const fire = (event: AutosaveEvent) => {
+      if (event.type === 'publish')
+        sent.push({
+          clear: event.clearOutdated,
+          link: event.expectedSuccessorId ?? null,
+        });
+    };
     try {
       get.mockResolvedValue({
         ...note(1, '旧'),
@@ -244,33 +255,43 @@ oracleProperty({
         status: 'outdated',
         successor: successor ? { id: successor } : null,
       });
-      await act(async () =>
-        root.render(
-          <WithMessages>
-            <PublishControl
-              state={initialAutosave({ ...note(2, '改訂'), publishedRevision: 1 })}
-              coEditing={false}
-              attachments={{ uploading: 0, failed: 0 }}
-              renderPreview={async () => ({
-                kind: 'shown',
-                value: { html: '改訂', converted: '改訂' },
-              })}
-              fire={(event) => {
-                if (event.type === 'publish')
-                  sent.push({
-                    clear: event.clearOutdated,
-                    link: event.expectedSuccessorId ?? null,
-                  });
-              }}
-            />
-          </WithMessages>,
-        ),
-      );
+      const show = (failed = false) =>
+        act(async () =>
+          root.render(
+            <WithMessages>
+              <PublishControl
+                state={{
+                  ...initialAutosave({ ...note(2, '改訂'), publishedRevision: 1 }),
+                  publishTrouble: failed ? { kind: 'failed', message: '案内が変わりました' } : null,
+                }}
+                coEditing={false}
+                attachments={{ uploading: 0, failed: 0 }}
+                renderPreview={async () => ({
+                  kind: 'shown',
+                  value: { html: '改訂', converted: '改訂' },
+                })}
+                fire={fire}
+              />
+            </WithMessages>,
+          ),
+        );
+      await show();
       await press('変更を確認');
       if (clear)
         await act(async () =>
           document.querySelector<HTMLElement>('[role=dialog] [role=switch]')?.click(),
         );
+      await press('全員に公開');
+      get.mockResolvedValue({
+        ...note(1, '旧'),
+        revision: 1,
+        status: 'outdated',
+        successor: { id: self },
+      });
+      await show(true);
+      const toggle = document.querySelector<HTMLElement>('[role=dialog] [role=switch]');
+      sent.push(toggle?.getAttribute('aria-checked'));
+      await act(async () => toggle?.click());
       await press('全員に公開');
     } catch (error) {
       sent.push(String(error));
@@ -282,13 +303,18 @@ oracleProperty({
     observe('公開', sent);
   },
   check: (_, trace, expected) =>
-    differs('公開', '解除する案内先', trace[0]?.value, [expected]) ?? pass,
+    differs('公開', '解除する案内先', trace[0]?.value, expected) ?? pass,
   calibrations: [
     {
       name: '案内先を送らず解除',
       history: { enumerated: 'あり解除' },
       law: '解除する案内先',
-      corrupt: () => [{ checkpoint: '公開', value: [{ clear: true, link: null }] }],
+      corrupt: () => [
+        {
+          checkpoint: '公開',
+          value: [{ clear: true, link: null }, 'true', { clear: true, link: self }],
+        },
+      ],
     },
   ],
 });

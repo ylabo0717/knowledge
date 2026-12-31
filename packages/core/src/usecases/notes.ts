@@ -1053,7 +1053,7 @@ export async function publishNote(
     findReaders(deps, audience),
   ]);
 
-  const decided = await deps.notes.publish(id, (current, linkId): NotePublishDecision => {
+  const decided = await deps.notes.publish(id, (current, mark): NotePublishDecision => {
     const refusal =
       denyWrite(current, viewer) ??
       (audience === undefined && !clearOutdated ? null : denyManage(current, viewer));
@@ -1066,7 +1066,7 @@ export async function publishNote(
     }
     const { session, latestRevision, publishedRevision } = current;
     if (!hasUnpublishedChanges(current)) return { kind: 'unchanged' };
-    if (clearOutdated && linkId !== (options.expectedSuccessorId ?? null))
+    if (clearOutdated && mark && mark.successorId !== (options.expectedSuccessorId ?? null))
       return { kind: 'successor_replaced' };
     const access = audience === undefined ? null : nextAccess(current, audience, found);
     if (access !== null && 'kind' in access) return access;

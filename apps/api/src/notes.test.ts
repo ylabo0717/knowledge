@@ -4346,9 +4346,12 @@ describe('PUT /notes/{id}/status', () => {
         successor: { id: second },
       });
     }
-    expect(
-      await read(await putStatus(id, alice, 'normal', undefined, { expectedSuccessorId: second })),
-    ).toEqual({ status: 'normal', successor: null });
+    for (let attempt = 0; attempt < 2; attempt++)
+      expect(
+        await read(
+          await putStatus(id, alice, 'normal', undefined, { expectedSuccessorId: second }),
+        ),
+      ).toEqual({ status: 'normal', successor: null });
   });
 
   it('印がないときはリンクだけを変える要求で版の違い・循環・削除先の違いを返さない', async () => {

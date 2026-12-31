@@ -36,7 +36,7 @@ beforeEach(async () => {
   await act(async () =>
     root.render(
       <WithMessages>
-        <Shown id="n-1" outdated={false} successorId={null} />
+        <Shown onConflict={vi.fn()} id="n-1" outdated={false} successorId={null} />
       </WithMessages>,
     ),
   );
@@ -76,7 +76,7 @@ it('印を消すときは、読み込んだ案内先を送る。競合しても�
   await act(async () =>
     root.render(
       <WithMessages>
-        <Shown key="shown" id="n-1" outdated successorId="previous" />
+        <Shown onConflict={vi.fn()} key="shown" id="n-1" outdated successorId="previous" />
       </WithMessages>,
     ),
   );

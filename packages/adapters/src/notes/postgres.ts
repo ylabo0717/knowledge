@@ -259,7 +259,7 @@ async function lockNote(
   id: string,
 ): Promise<{
   current: NoteForUpdate;
-  successorId: string | null;
+  outdated: { successorId: string | null } | null;
   draft: DraftContent;
   publishedRevisionId: string | null;
 } | null> {
@@ -314,7 +314,7 @@ async function lockNote(
   };
   return {
     current,
-    successorId: row.successorId,
+    outdated: row.status === 'outdated' ? { successorId: row.successorId } : null,
     draft: {
       title: row.title,
       tags: row.tags,
@@ -618,16 +618,19 @@ export class PostgresNoteRepository implements NoteRepository {
     id: string,
     decide: (
       current: NoteForUpdate | null,
-      visibleSuccessorId: string | null,
+      outdated: { successorId: string | null } | null,
     ) => NotePublishDecision,
   ): Promise<Decided<NotePublishDecision>> {
     if (!isUuid(id)) return { decision: decide(null, null), draft: null };
     return this.db.transaction(async (tx) => {
       const locked = await lockNote(tx, id);
-      const visible = locked?.successorId
-        ? await visibleSuccessor(tx, locked.successorId, locked.current.ownerId)
+      const visible = locked?.outdated?.successorId
+        ? await visibleSuccessor(tx, locked.outdated.successorId, locked.current.ownerId)
         : null;
-      const decision = decide(locked?.current ?? null, visible?.id ?? null);
+      const decision = decide(
+        locked?.current ?? null,
+        locked?.outdated ? { successorId: visible?.id ?? null } : null,
+      );
       if (decision.kind !== 'publish' || locked === null)
         return { decision, draft: await readDraft(tx, id) };
 

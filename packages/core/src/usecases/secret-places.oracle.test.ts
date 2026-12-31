@@ -100,13 +100,17 @@ interface Scene {
   past: string;
   who: keyof typeof viewers;
   confirmed: boolean;
-  mark?: { clear: boolean; current: string | null; previous: string | null | undefined };
+  mark?: {
+    clear: boolean;
+    current: string | null | undefined;
+    previous: string | null | undefined;
+  };
 }
 
 const marks: Scene[] = [];
 for (const clear of [true, false]) {
   for (const previous of [undefined, null, 'b', 'c']) {
-    for (const current of [null, 'b', 'c']) {
+    for (const current of [undefined, null, 'b', 'c']) {
       marks.push({
         operation: '公開範囲を変えずに公開する',
         before: 'public',
@@ -127,7 +131,8 @@ const opens = ({ operation, before }: Scene) =>
 function expected(scene: Scene) {
   if (scene.mark) {
     const { clear, previous, current } = scene.mark;
-    const accepted = !clear || (previous ? previous === current : current === null);
+    const accepted =
+      current === undefined || !clear || (previous ? previous === current : current === null);
     return {
       kind: accepted ? 'published' : 'successor_replaced',
       wrote: accepted,
@@ -290,7 +295,10 @@ oracleProperty({
           return { decision, draft };
         },
         publish: async (_: string, decide: Parameters<NoteRepository['publish']>[1]) => {
-          const decision = decide(locked, mark?.current ?? null);
+          const decision = decide(
+            locked,
+            mark?.current === undefined ? null : { successorId: mark.current },
+          );
           cleared = decision.kind === 'publish' && decision.publication.clearOutdated;
           wrote = decision.kind === 'publish';
           return { decision, draft };

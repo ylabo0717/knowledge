@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ORPCError } from '@orpc/client';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -113,5 +114,36 @@ it('公開し直して続けて読んだとき、前の版の遅い応答で戻�
   notes.get.mockResolvedValue({ status: 'normal', author: { handle: 'sato' } });
   await show(2);
   await act(async () => answer({ status: 'outdated', author: { handle: 'sato' } }));
+  expect(marks()).toContainEqual(['情報が古い', false]);
+});
+
+it('解除が競合したら案内を読み直し、押し直したときだけ新しい相手を送る', async () => {
+  const linked = (id: string) => ({
+    status: 'outdated',
+    author: { handle: 'sato' },
+    successor: { id, title: id },
+  });
+  notes.get.mockResolvedValueOnce(linked('before')).mockResolvedValue(linked('after'));
+  notes.changeStatus
+    .mockReset()
+    .mockRejectedValueOnce(
+      new ORPCError('SUCCESSOR_CHANGED', { defined: true, status: 409, data: { reason: 'link' } }),
+    )
+    .mockResolvedValue({ status: 'normal', successor: null });
+  await show(1);
+  const press = () =>
+    act(async () =>
+      [...document.querySelectorAll('button')].find((b) => b.textContent === '情報が古い')?.click(),
+    );
+  await press();
+  expect(notes.changeStatus).toHaveBeenCalledTimes(1);
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('リンク先が変わった');
+  expect(document.querySelector('a[href="/notes/after"]')?.textContent).toBe('after');
+  notes.get.mockResolvedValue({ status: 'normal', author: { handle: 'sato' } });
+  await press();
+  expect(notes.changeStatus.mock.calls.map(([r]) => r.expectedSuccessorId)).toEqual([
+    'before',
+    'after',
+  ]);
   expect(marks()).toContainEqual(['情報が古い', false]);
 });
