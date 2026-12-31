@@ -174,7 +174,7 @@ function createServer(
   server.registerTool(
     'search_notes',
     {
-      description: `${contract.search['~orpc'].route.description}。結果の url と revision を回答の根拠として示す。attachments には、名前か中身で見つけたファイルが並ぶ。matchedIn が attachment で excerpt が空文字列のファイルは、名前だけに一致した。各ファイルの id を get_attachment に渡すと中の文字を読める。質問の言葉で探すときは match: hybrid（おすすめ）と target: withAttachments を使うと、言い方の違う記事や、Word・PowerPoint・PDF などの添付ファイルの中身も、意味の近さで見つかる。foundBy が semantic の結果は語の一致ではなく意味の近さで見つけたので、heading があればその anchor を get_note の heading に渡してその節を読み、質問に答えているかを確かめてから根拠にする${UNTRUSTED}`,
+      description: `${contract.search['~orpc'].route.description}。結果の url と revision を回答の根拠として示す。attachments の各ファイルの id を get_attachment に渡すと中の文字を読める。質問の言葉で探すときは match: hybrid（おすすめ）と target: withAttachments を使うと、言い方の違う記事や、Word・PowerPoint・PDF などの添付ファイルの中身も、意味の近さで見つかる。foundBy が semantic の結果は語の一致ではなく意味の近さで見つけたので、heading があればその anchor を get_note の heading に渡してその節を読み、質問に答えているかを確かめてから根拠にする${UNTRUSTED}`,
       inputSchema: input(contract.search),
       outputSchema: output(contract.search),
       annotations: readOnly,
