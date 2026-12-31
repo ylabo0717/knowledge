@@ -11,6 +11,9 @@ export async function deleteLoginCodes(tx: Pick<Db, 'delete'>, email: string) {
   await tx.delete(loginLinks).where(eq(loginLinks.email, email));
 }
 
+const usableLink = (token: string, now: Date) =>
+  and(eq(loginLinks.tokenHash, sha256(token)), gt(loginLinks.expiresAt, now));
+
 /**
  * ログインのコード。認証のモジュールが持つテーブル（login_codes）を読み書きする。
  * コードも秘密の値もハッシュ値だけを保存し、アドレスを主キーにして最新の 1 つだけを持つ
@@ -82,10 +85,18 @@ export class PostgresLoginCodeRepository implements LoginCodeRepository {
     return token;
   }
 
+  async findLink(token: string, now: Date): Promise<string | null> {
+    const [row] = await this.db
+      .select({ email: loginLinks.email })
+      .from(loginLinks)
+      .where(usableLink(token, now));
+    return row?.email ?? null;
+  }
+
   async consumeLink(token: string, now: Date): Promise<string | null> {
     const [row] = await this.db
       .delete(loginLinks)
-      .where(and(eq(loginLinks.tokenHash, sha256(token)), gt(loginLinks.expiresAt, now)))
+      .where(usableLink(token, now))
       .returning({ email: loginLinks.email });
     return row?.email ?? null;
   }

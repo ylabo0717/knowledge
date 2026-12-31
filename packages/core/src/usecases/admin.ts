@@ -193,7 +193,7 @@ export type RevokeUserAccessResult =
   { kind: 'revoked'; user: User } | { kind: 'forbidden' } | { kind: 'not_found' };
 
 /**
- * 端末をなくしたときなどに、ユーザーがこれまでに得たログインの手段（セッション・トークン・コード・リンク・一時 URL）をすべて使えなくする。
+ * 端末をなくしたときなどに、ユーザーがこれまでに得たログインの手段（セッション・トークン・コード・リンク・一時 URL・あとからつないだ SSO のアカウント）をすべて使えなくする。途中のログインも終えられない。
  * アカウントの状態は変えないので、有効な人はログインし直せる。無効の人は、有効に戻しても前のトークンを使えない。監査ログに残す
  */
 export async function revokeUserAccess(

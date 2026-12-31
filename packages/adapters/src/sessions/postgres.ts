@@ -18,18 +18,32 @@ export async function deleteSessions(tx: Pick<Db, 'delete'>, userId: string) {
 export class PostgresSessionRepository implements SessionRepository {
   constructor(private readonly db: Db) {}
 
-  async create(session: {
+  async create({
+    accessGeneration,
+    ...session
+  }: {
     userId: string;
     createdAt: Date;
     expiresAt: Date;
     confirmedAt: Date | null;
-  }): Promise<string> {
+    accessGeneration: number;
+  }): Promise<string | null> {
     // 256 ビットの乱数。推測できないことだけが、Cookie を持たない人にセッションを使わせない根拠になる
     const secret = randomBytes(32).toString('base64url');
-    await this.db
-      .insert(sessions)
-      .values({ id: uuidV7Ids.newId(), tokenHash: hashSecret(secret), ...session });
-    return secret;
+    return this.db.transaction(async (tx) => {
+      // 一括の失効は、ユーザーの行をロックしてからセッションを消す。先に同じ行を押さえるので、失効が先なら作らず、
+      // こちらが先なら、作ったセッションも消える
+      const [user] = await tx
+        .select({ accessGeneration: users.accessGeneration })
+        .from(users)
+        .where(eq(users.id, session.userId))
+        .for('key share');
+      if (user?.accessGeneration !== accessGeneration) return null;
+      await tx
+        .insert(sessions)
+        .values({ id: uuidV7Ids.newId(), tokenHash: hashSecret(secret), ...session });
+      return secret;
+    });
   }
 
   async findBySecret(secret: string): Promise<LoginSession | null> {
