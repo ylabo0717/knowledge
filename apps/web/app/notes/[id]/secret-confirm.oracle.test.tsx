@@ -297,7 +297,9 @@ async function run(moves: Move[]): Promise<Seen[]> {
   const told: string[] = [];
   let answer: { resolve: (draft: object) => void; reject: (error: Error) => void } | null = null;
   let requested = '';
-  comments.list.mockReset().mockResolvedValue({ comments: [], commentVersion: 'empty' });
+  comments.list
+    .mockReset()
+    .mockResolvedValue({ comments: [], commentCount: 0, commentVersion: 'empty' });
   api.getDraft.mockReset().mockResolvedValue({ hasUnpublishedChanges: false });
   api.changeVisibility.mockReset().mockImplementation((input) => {
     requested = input.visibility;

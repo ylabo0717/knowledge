@@ -507,6 +507,8 @@ export const ownNote = noteDraft
     owner: userSummary.nullable(),
     /** これまでに画面で読んだ人の数（GET /notes/{id}/insights の readers と同じ）。持ち主だけに見せるので、共同編集のノートでは null */
     readers: z.number().int().nullable(),
+    /** これまでに画面で読まれた回数（GET /notes/{id}/insights の views と同じ）。共同編集のノートでは null */
+    views: z.number().int().nullable(),
   });
 
 /** 済んでいないタスク（リストの項目の `[ ]`）のある自分のノート（GET /me/tasks） */
@@ -2256,12 +2258,14 @@ export const myInsights = z.object({
       aiReferences: z.number().int(),
     }),
   ),
-  /** 公開したノートごとの数。一覧と同じ見出し（いいねの数は likeCount、コメントの数は commentCount）と並び。readers と aiReferences は全期間 */
+  /** 公開したノートごとの数。一覧と同じ見出し（いいねの数は likeCount、コメントの数は commentCount）と並び。readers・views・aiReferences は全期間 */
   notes: z.array(
     noteSummary.extend({
       /** 集計値は0だが、昨日か今日に読まれた記録がある */
       readersPending: z.boolean(),
       readers: z.number().int(),
+      /** 画面で読まれた回数。同じ人が読み返すたびに数える */
+      views: z.number().int(),
       aiReferences: z.number().int(),
       /** 読む画面の「このノートへのリンク」（GET /notes/{id}/backlinks）と同じ数 */
       backlinks: z.number().int(),
@@ -2307,6 +2311,8 @@ export const noteInsight = z.object({
   readers: z.number().int(),
   /** readers のうち、日本時間の今日初めて読んだ人の数 */
   readersToday: z.number().int(),
+  /** これまでに画面で読まれた回数。同じ人が読み返すたびに数えるので、いつも readers 以上 */
+  views: z.number().int(),
   aiReferences: z.number().int(),
   likeCount: z.number().int(),
   backlinks: z.number().int(),
@@ -3640,7 +3646,7 @@ export const contract = {
         method: 'GET',
         path: '/notes/{id}/insights',
         summary: '自分のノートの読まれた数（本人だけ）',
-        description: `自分のノートの数を返す。ほかの人と管理者には 404。ゴミ箱のノートは、戻すまで本人にも 404。readers はこれまでに画面で読んだ人の数で、同じ人が何度読んでも 1 人（${READ_AGAIN}）。readersToday はそのうち日本時間の今日初めて読んだ人の数。aiReferences はトークン（API・MCP）での取得の数で、同じ人が同じ日に同じ経路で何度取得しても 1 回。どれも本人の閲覧は数えない。likeCount はいまのいいねの数、backlinks は GET /notes/{id}/backlinks と同じ数。読まれた数は 10 分ごとに集計し、集計が成功すると反映する。応答には Cache-Control: private, no-store を付ける`,
+        description: `自分のノートの数を返す。ほかの人と管理者には 404。ゴミ箱のノートは、戻すまで本人にも 404。readers はこれまでに画面で読んだ人の数で、同じ人が何度読んでも 1 人（${READ_AGAIN}）。readersToday はそのうち日本時間の今日初めて読んだ人の数。views は画面で読まれた回数で、同じ人が読み返すたびに数える。aiReferences はトークン（API・MCP）での取得の数で、同じ人が同じ日に同じ経路で何度取得しても 1 回。どれも本人の閲覧は数えない（引き継いだノートでは、持ち主になる前に自分が読んだ分は readers と views に残る）。likeCount はいまのいいねの数、backlinks は GET /notes/{id}/backlinks と同じ数。読まれた数は 10 分ごとに集計し、集計が成功すると反映する。応答には Cache-Control: private, no-store を付ける`,
         tags: ['notes'],
       })
       .errors({
@@ -3748,7 +3754,7 @@ export const contract = {
         successStatus: 204,
         summary: '閲覧の記録',
         description:
-          '画面がノートを数秒表示したら送り、閲覧として記録し、自分の既読にする（GET /notes の unread=only から除く）。同じ人・同じ日（日本時間）の閲覧は 1 回に数える。指定した人だけのノートは、閲覧には数えずに既読にする。既読は本人の一覧だけに使い、だれが読んだかはどの API も返さない。自分のノートは記録しないが、読めるので 204 を返す。このノートを読めなければ GET /notes/{id} と同じく 404。画面のログインのセッションからだけ送れ、Bearer トークンで呼ぶと 403（トークンでの取得は GET /notes/{id} で記録するので、二重に数えない）。本文は Content-Type: application/json の空の JSON（{}）を送る（本文のない POST はフォームの送信と区別できない）',
+          '画面がノートを数秒表示したら送り、閲覧として記録し、自分の既読にする（GET /notes の unread=only から除く）。読んだ人の数には同じ人を重ねて数えず、読まれた回数（GET /notes/{id}/insights の views）には送るたびに 1 回と数える。指定した人だけのノートは、閲覧には数えずに既読にする。既読は本人の一覧だけに使い、だれが読んだかはどの API も返さない。自分のノートは記録しないが、読めるので 204 を返す。このノートを読めなければ GET /notes/{id} と同じく 404。画面のログインのセッションからだけ送れ、Bearer トークンで呼ぶと 403（トークンでの取得は GET /notes/{id} で記録するので、二重に数えない）。本文は Content-Type: application/json の空の JSON（{}）を送る（本文のない POST はフォームの送信と区別できない）',
         tags: ['notes'],
       })
       .errors({
@@ -4477,7 +4483,7 @@ export const contract = {
         path: '/notes/{id}/comments',
         summary: 'ノートのコメントの一覧',
         description:
-          '返信でないコメントを作成日時の古い順にすべて返し、返信はそれぞれの replies に古い順に入れる。返信は 1 段だけ。ページ送りはしない。削除したコメントは、返信が残っていれば本文と書いた人と quote のない印（deleted: true）で残し、なければ返さない。削除した返信は返さない。quote の版が要求した人に読めない（持ち主が、非公開のうちに公開した版から選んだ）なら、quote の prefix と suffix を空にし、start を省いて返す。likes はそのコメントのいいねの数と、要求した人が付けているか。permissions.edit は要求した人が書いたコメントだけ true。このノートを読めなければ GET /notes/{id} と同じく 404',
+          '返信でないコメントを作成日時の古い順に返し、返信はそれぞれの replies に古い順に入れる。返信は 1 段だけ。1 ページに、返信も数えて limit 件まで入れる。削除したコメントの印は、返信に添えるだけで数えない。長いコメントが多ければ、limit 件より少なく返すことがある。続きは、応答の nextCursor を cursor に付けて読む。返信の途中から続くページでは、返信先のコメントをもう一度先頭に入れ（これも数えない）、残りの返信をその replies に入れる。削除したコメントは、返信が残っていれば本文と書いた人と quote のない印（deleted: true）で残し、なければ返さない。削除した返信は返さない。quote の版が要求した人に読めない（持ち主が、非公開のうちに公開した版から選んだ）なら、quote の prefix と suffix を空にし、start を省いて返す。likes はそのコメントのいいねの数と、要求した人が付けているか。permissions.edit は要求した人が書いたコメントだけ true。このノートを読めなければ GET /notes/{id} と同じく 404',
         tags: ['comments'],
       })
       .errors({
@@ -4485,14 +4491,28 @@ export const contract = {
         FORBIDDEN: errors.FORBIDDEN,
         NOT_FOUND: errors.NOT_FOUND,
       })
-      .input(z.object({ id: z.string() }))
+      .input(
+        z.object({
+          id: z.string(),
+          limit: z.coerce.number().int().min(1).max(100).default(100),
+          /** 前の応答の nextCursor。中身の形は決めないので、受け取ったまま送る */
+          cursor: z.string().optional(),
+        }),
+      )
       .output(
         z.object({
           comments: z.array(commentThread),
+          /** 続きを読むときに cursor に付ける。続きがなければ null */
+          nextCursor: z.string().nullable(),
+          commentCount: z
+            .number()
+            .int()
+            .describe('削除していないコメントと返信の数。ほかのページのものも含む'),
           commentVersion: z
             .string()
+            .nullable()
             .describe(
-              '公開範囲の変更時に expectedCommentVersion として送る値。いいねの変更は含まない',
+              '公開範囲の変更時に expectedCommentVersion として送る値。ほかのページのコメントの変更も含み、いいねの変更は含まない。cursor を付けたときは null',
             ),
         }),
       ),
@@ -5674,7 +5694,7 @@ export const contract = {
         method: 'GET',
         path: '/me/insights',
         summary: 'マイページの数字',
-        description: `自分の数字だけを返す。管理者でも、ほかの人の数字は返さない。contributions は草で、自分が人として作った版（区切った編集セッション）と、画面で書いた削除していないコメントの数を日ごとに合わせ、日本時間の今日を含む 365 日について日の古い順に返す。どちらもない日は含めず、AI の版とコメント（トークンでの書き込み）は数えない。コメントは書いた日に数え、編集しても増えない。contributionPeriod はその期間（from から to まで、日本時間の日で両端を含む。to が日本時間の今日）。months は読者数の推移で、自分のノートの数を月ごとに合わせ、日本時間の今月を含む 12 か月を古い順にすべて返す。ゴミ箱に移したノートの数も、完全に消すまでは含める。notes は自分の公開したことのあるノート（非公開も含む。まだ公開していないものとゴミ箱のものは除く）を、一覧（GET /notes）と同じ並びですべて返す。readers は画面で読んだ人の数を日ごとに数えて合わせたもの（同じ人が同じ日にいくつのノートを読んでも 1 人で、別の日に読めば、その日数だけ数える）、aiReferences はトークン（API・MCP）での取得の数で、同じ人が同じ日に同じ経路で何度取得しても 1 回。どちらも本人の閲覧は数えない。notes の readers と aiReferences は全期間で、notes の readers だけは同じ人が何度読んでも 1 人と数える（${READ_AGAIN}。GET /notes/{id}/insights の readers と同じ）。likeCount はいまのいいねの数、backlinks は GET /notes/{id}/backlinks と同じ数。notes の readers と aiReferences は 10 分ごとに集計する。rollupStartedAt は最後に成功した集計の開始時刻（記録がなければ null）。readersPending は集計が 0 人でも昨日か今日に読まれた記録があれば true`,
+        description: `自分の数字だけを返す。管理者でも、ほかの人の数字は返さない。contributions は草で、自分が人として作った版（区切った編集セッション）と、画面で書いた削除していないコメントの数を日ごとに合わせ、日本時間の今日を含む 365 日について日の古い順に返す。どちらもない日は含めず、AI の版とコメント（トークンでの書き込み）は数えない。コメントは書いた日に数え、編集しても増えない。contributionPeriod はその期間（from から to まで、日本時間の日で両端を含む。to が日本時間の今日）。months は読者数の推移で、自分のノートの数を月ごとに合わせ、日本時間の今月を含む 12 か月を古い順にすべて返す。ゴミ箱に移したノートの数も、完全に消すまでは含める。notes は自分の公開したことのあるノート（非公開も含む。まだ公開していないものとゴミ箱のものは除く）を、一覧（GET /notes）と同じ並びですべて返す。readers は画面で読んだ人の数を日ごとに数えて合わせたもの（同じ人が同じ日にいくつのノートを読んでも 1 人で、別の日に読めば、その日数だけ数える）、aiReferences はトークン（API・MCP）での取得の数で、同じ人が同じ日に同じ経路で何度取得しても 1 回。どちらも本人の閲覧は数えない。notes の readers・views・aiReferences は全期間で、notes の readers だけは同じ人が何度読んでも 1 人と数える（${READ_AGAIN}。GET /notes/{id}/insights の readers と同じ）。notes の views は画面で読まれた回数で、同じ人が読み返すたびに数える（引き継いだノートでは、持ち主になる前に自分が読んだ分は notes の readers と views に残る）。likeCount はいまのいいねの数、backlinks は GET /notes/{id}/backlinks と同じ数。notes の readers・views・aiReferences は 10 分ごとに集計する。rollupStartedAt は最後に成功した集計の開始時刻（記録がなければ null）。readersPending は集計が 0 人でも昨日か今日に読まれた記録があれば true`,
         tags: ['me'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

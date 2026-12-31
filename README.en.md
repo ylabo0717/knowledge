@@ -14,7 +14,7 @@ knowledge is a self-hosted Markdown notebook. Write everyday notes and share the
 - **Markdown.** Write alongside a live preview with support for math, Mermaid diagrams, tables, and syntax highlighting.
 - **Japanese search.** Search notes and text in Word, PowerPoint, and PDF files. Run an embedding model to find related notes even when the wording differs.
 - **AI agents.** MCP clients such as Claude Code can search, read, and write notes with your permissions. AI contributions are labeled.
-- **Feedback.** See reader counts, likes, comments, and links from other notes.
+- **Feedback.** See reader and view counts, likes, comments, and links from other notes.
 - **Version history.** Compare changes and restore an earlier version at any time.
 
 ![Note writing screen. Draft on the left, preview on the right](./docs/images/write.en.png)

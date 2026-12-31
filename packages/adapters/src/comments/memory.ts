@@ -4,6 +4,8 @@ import {
   type CommentAddResult,
   type CommentEdit,
   type CommentEditResult,
+  type CommentHead,
+  type CommentPlace,
   type CommentRepository,
   type DayCount,
   type DomainEvent,
@@ -14,6 +16,15 @@ import {
   tokyoDay,
 } from '@knowledge/core';
 import type { CommentRow, MemoryUserRepository } from '../users/memory.js';
+import { bodyHash, commentVersion } from './version.js';
+
+/** noteId の削除していないコメントの versionOf */
+export const memoryCommentVersion = (rows: readonly CommentRow[], noteId: string): string =>
+  commentVersion(
+    rows
+      .filter((r) => r.noteId === noteId && r.deletedAt === null)
+      .map(({ id, editedAt, body }) => ({ id, editedAt, bodyHash: bodyHash(body) })),
+  );
 
 /** メモリーに持つコメント。テストや手元の試行で使う */
 export class MemoryCommentRepository implements CommentRepository {
@@ -58,11 +69,27 @@ export class MemoryCommentRepository implements CommentRepository {
     return this.rows.filter((r) => ids.includes(r.id)).map((r) => this.toStored(r));
   }
 
-  async listByNote(noteId: string): Promise<StoredComment[]> {
+  async findHeads(ids: string[], length: number): Promise<CommentHead[]> {
+    return (await this.findMany(ids)).map(({ html: _, ...c }) => ({
+      ...c,
+      body: [...c.body].slice(0, length).join(''),
+    }));
+  }
+
+  async listPlaces(noteId: string): Promise<CommentPlace[]> {
     return this.rows
       .filter((r) => r.noteId === noteId)
       .toSorted((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1))
-      .map((r) => this.toStored(r));
+      .map(({ id, parentId, deletedAt, body, html }) => ({
+        id,
+        parentId,
+        deleted: deletedAt !== null,
+        size: Buffer.byteLength(body) + Buffer.byteLength(html),
+      }));
+  }
+
+  async versionOf(noteId: string): Promise<string> {
+    return memoryCommentVersion(this.rows, noteId);
   }
 
   async edit(

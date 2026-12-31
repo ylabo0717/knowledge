@@ -4,7 +4,7 @@ import { safe } from '@orpc/client';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
-import { browserApi, type CommentThread } from '../../../lib/api';
+import { browserApi } from '../../../lib/api';
 import type { Audience, ChosenPeople } from '../../../lib/audience';
 import { commentsPath } from '../../../lib/note-sections';
 import { publicationAudience } from '../../../lib/restricted-audience';
@@ -35,19 +35,18 @@ type Found =
       retrying?: boolean;
     };
 
-const countComments = (threads: readonly CommentThread[]): number =>
-  threads.reduce((sum, { deleted, replies }) => sum + (deleted ? 0 : 1) + replies.length, 0);
-
 async function read(id: string): Promise<Exclude<Found, { kind: 'loading' }>> {
   const [list, draft] = await Promise.all([
-    safe(browserApi.comments.list({ id })),
+    // 使うのは全体の件数と照合の値だけ
+    safe(browserApi.comments.list({ id, limit: 1 })),
     safe(browserApi.notes.getDraft({ id })),
   ]);
-  if (list.error !== null || draft.error !== null) return { kind: 'failed', message: 'failed' };
+  if (list.error !== null || draft.error !== null || list.data.commentVersion === null)
+    return { kind: 'failed', message: 'failed' };
   return {
     kind: 'loaded',
     commentVersion: list.data.commentVersion,
-    comments: countComments(list.data.comments),
+    comments: list.data.commentCount,
     changed: draft.data.hasUnpublishedChanges,
   };
 }

@@ -1352,7 +1352,8 @@
   },
   "NoteReach": {
     "readers": "Read by {readers, plural, one {# person} other {# people}}",
-    "readersToday": "+{readersToday, number} today",
+    "reread": "Read {views, number} times by {readers, plural, one {# person} other {# people}}",
+    "readersToday": "+{readersToday, plural, one {# person} other {# people}} today",
     "aiReferences": "{aiReferences, plural, one {# AI reference} other {# AI references}}"
   },
   "BodyCards": {
@@ -2032,7 +2033,7 @@
     "readerDays": "Reader-days",
     "rollupTime": "Last successful rollup started at {time}.",
     "rollupUnknown": "No rollup time has been recorded yet.",
-    "update": "Readers and AI references update every 10 minutes. A zero with views today or yesterday appears as pending.",
+    "update": "Readers, views, and AI references update every 10 minutes. A note with zero readers that was viewed today or yesterday appears as pending.",
     "pending": "Pending",
     "comments": "Comments",
     "conversation": "Read {count, plural, one {# comment} other {# comments}} on #{number}",
@@ -2041,10 +2042,11 @@
     "none": "No published notes yet.",
     "counting": "How we count",
     "readers": "Readers",
+    "views": "Views",
     "aiReferences": "AI references",
     "note": "Notes",
     "backlinks": "Backlinks",
-    "byNoteGuide": "Notes are listed by number of readers. Readers is the number of people who have read the note so far (each person counts once). AI references is the total so far. Likes is the current number. Backlinks is the number of notes that link to the note. Readers and AI references are updated every 10 minutes. If an admin has set how long records are kept, someone who reads a note again after that period counts as another reader.",
+    "byNoteGuide": "Notes are listed by number of readers. Readers is the number of people who have read the note so far (each person counts once). Views is the number of times it has been read, including repeat reads by the same person. AI references is the total so far. Likes is the current number. Backlinks is the number of notes that link to the note. Readers, views, and AI references are updated every 10 minutes. If an admin has set how long records are kept, someone who reads a note again after that period counts as another reader.",
     "likes": "Likes",
     "month": "Month",
     "yearReviewReady": "Your {year} year in review is ready",

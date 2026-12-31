@@ -13,12 +13,16 @@ export function cursorCodec<S extends z.ZodType>(schema: S) {
     decode: (cursor: string): z.output<S> => {
       const parsed = schema.safeParse(jsonOf(cursor));
       if (parsed.success && unstorableIssues(parsed.data).length === 0) return parsed.data;
-      throw new ORPCError('BAD_REQUEST', {
-        message: 'cursor が正しくありません。前の応答の nextCursor をそのまま送ってください',
-      });
+      throw invalidCursor();
     },
   };
 }
+
+/** 送られた cursor が、前の応答の nextCursor でない */
+export const invalidCursor = () =>
+  new ORPCError('BAD_REQUEST', {
+    message: 'cursor が正しくありません。前の応答の nextCursor をそのまま送ってください',
+  });
 
 /** base64url の JSON を読む。JSON でなければ、どの schema にも合わない undefined */
 function jsonOf(cursor: string): unknown {

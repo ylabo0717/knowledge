@@ -236,7 +236,7 @@ function setup() {
       findRevision: async (id: string) => ({
         author: person(writers.get(id) ?? notes.get(id)?.owner.id ?? ''),
       }),
-      findDraft: async (id: string) => {
+      findDraftHead: async (id: string) => {
         const draft = drafts.get(id);
         if (draft === undefined) return null;
         return { ...draft, coEditors: (coEditors.get(id) ?? []).map(person) };

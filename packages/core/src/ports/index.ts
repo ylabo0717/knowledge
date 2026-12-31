@@ -20,7 +20,7 @@ import type {
   AuditFilter,
   AuditLogRecord,
 } from '../domain/audit.js';
-import type { CommentQuote, StoredComment } from '../domain/comment.js';
+import type { CommentPlace, CommentQuote, StoredComment } from '../domain/comment.js';
 import type {
   AttachmentChunk,
   EmbeddingChunk,
@@ -45,6 +45,7 @@ import type {
   AuthorCount,
   AuthorType,
   Backlink,
+  DraftHead,
   LinkContext,
   LinkedNote,
   LinkPreview,
@@ -1031,6 +1032,8 @@ export interface NoteRepository {
   findById(id: string): Promise<Note | null>;
   /** 下書きを返す。見つからなければ null。ID の形が正しくないときも null を返す */
   findDraft(id: string): Promise<NoteDraft | null>;
+  /** 下書きのうち、題と、読める人を決めるものだけを返す。本文を使わない所で、長い本文を読み込まないために使う。ほかは findDraft と同じ */
+  findDraftHead(id: string): Promise<DraftHead | null>;
   /** 絞り込んだノートを、更新日時の新しい順（同じなら ID の大きい順）に limit 件まで返す */
   list(query: NoteListQuery): Promise<NoteListPage>;
   /**
@@ -2141,6 +2144,9 @@ export type CommentEdit = Pick<NewComment, 'body' | 'html' | 'mentionedUserIds' 
 export type CommentEditResult =
   { kind: 'edited'; comment: StoredComment } | { kind: 'changed'; current: StoredComment };
 
+/** 本文の先頭だけのコメント */
+export type CommentHead = Omit<StoredComment, 'html'>;
+
 /**
  * コメントと、コメントへのいいねの保存。書いた人は users から引く。
  * 書いてよいかはノートの公開範囲で決まるので、書く前にノートのモジュールで確かめる
@@ -2160,10 +2166,20 @@ export interface CommentRepository {
   /** ids のコメントを返す。削除したものも返す。見つからないものと、ID の形が正しくないものは含めない。順番は決めない */
   findMany(ids: string[]): Promise<StoredComment[]>;
   /**
-   * noteId のコメントを、返信も削除したものも含めてすべて、作成日時の古い順（同じなら ID の小さい順）に返す。
-   * ID の形が正しくなければ空
+   * ids のコメントを、本文を先頭の length 文字までにし、HTML を除いて返す。ほかは findMany と同じ。
+   * 抜粋だけを見せる所で、長い本文を何件も読み込まないために使う
    */
-  listByNote(noteId: string): Promise<StoredComment[]>;
+  findHeads(ids: string[], length: number): Promise<CommentHead[]>;
+  /**
+   * noteId のコメントの場所を、返信も削除したものも含めてすべて、作成日時の古い順（同じなら ID の小さい順）に返す。
+   * 本文は読み込まない。ID の形が正しくなければ空
+   */
+  listPlaces(noteId: string): Promise<CommentPlace[]>;
+  /**
+   * noteId の削除していないコメントの内容を表す値。書く・編集する・削除するのどれかがあれば変わり、いいねでは変わらない。
+   * 公開範囲を変えるときに、確かめたコメントから変わっていないかの照合に使う（AccessChange の expectedCommentVersion）
+   */
+  versionOf(noteId: string): Promise<string>;
   /**
    * 削除していないコメントの本文と HTML と呼んだ人を変え（本文から選んだ文は変えない）、編集日時を at にして、変えたコメントを返す。見つからないか、削除したものなら null。
    * だれかを呼んでいれば、同じトランザクションでコメントを編集したイベント（comment.edited）を記録する。
@@ -2352,7 +2368,7 @@ export interface ContentReading {
 
 /**
  * 閲覧の記録と、その日ごとの集計と、人ごとの既読の保存（note_views・note_daily_stats・note_reads）。計測のモジュールのもの。
- * 記録はノート・閲覧者・日・経路の組で 1 つ。数えるかはノートの公開範囲と持ち主で決まるので、記録する前に確かめる。
+ * 記録はノート・閲覧者・日・経路の組で 1 つで、画面で読んだ回数を持つ。数えるかはノートの公開範囲と持ち主で決まるので、記録する前に確かめる。
  * 集計はノートと日の組で 1 つ。記録は設定（UsageRecordSettings）の保存期間を過ぎたら消すが、集計は残す。
  * 既読は人とノートの組で 1 つ。本人の未読の絞り込みにだけ使い、数には入れない
  */
@@ -2370,7 +2386,7 @@ export interface ReadNote {
 }
 
 export interface NoteViewRepository {
-  /** 閲覧を記録する。同じノート・閲覧者・日・経路の記録がもうあれば何もしない（最初の記録のまま） */
+  /** 閲覧を記録する。同じノート・閲覧者・日・経路の記録がもうあれば増やさず、画面（web）で読んだときだけ、その記録の回数を 1 増やす */
   record(view: NoteView): Promise<void>;
   /** userId が noteId を画面で読んだことを残す。もう読んでいれば何もしない */
   markRead(userId: string, noteId: string): Promise<void>;
@@ -2383,11 +2399,11 @@ export interface NoteViewRepository {
   /**
    * noteId の閲覧の記録を、すべて ownerId のノートのものにする（ノートを引き継いだとき）。前の持ち主の数からは外れる。
    * ownerId が前に読んだ記録は残すが、持ち主に見せる読者（ownerDailyTotals・periodTotals・listReadNotes）には数えない。
-   * これまでに読んだ人の累計（noteTotals）には、前に読んだ人として残る
+   * これまでに読まれた累計（noteTotals の人数と回数）には、前に読んだ人の分として残る
    */
   changeOwner(noteId: string, ownerId: string): Promise<void>;
   /**
-   * days の日の集計を、その日の記録から作り直す。ノートと日の組ごとに、readers は画面（web）で読んだ人の数、
+   * days の日の集計を、その日の記録から作り直す。ノートと日の組ごとに、readers は画面（web）で読んだ人の数、views は画面で読んだ回数、
    * aiReferences はトークン（api・mcp）での取得の記録の数。その日に初めて画面で読んだ人（前の日までに web の記録がない人）の数も作り、noteTotals に使う。何度呼んでも、記録が同じなら同じ集計になる。
    * days にない日の集計と、その日の記録がないノートの集計は変えない。成功したときだけ開始時刻を残す
    */
@@ -2398,7 +2414,7 @@ export interface NoteViewRepository {
    */
   ownerDailyTotals(ownerId: string, since: string): Promise<DailyViewTotals[]>;
   /**
-   * noteIds のノートごとに、集計を全期間で合わせた数。readers は初めて読んだ人の数を合わせたもので、readersToday は today の日の分。
+   * noteIds のノートごとに、集計を全期間で合わせた数。readers は初めて読んだ人の数を合わせたもので、readersToday は today の日の分。views は画面で読んだ回数。
    * 集計のないノートは含めない。最後に成功した集計の開始時刻を一緒に返す（まだ記録がなければ null）
    */
   noteTotals(noteIds: string[], today: string): Promise<NoteRollup>;

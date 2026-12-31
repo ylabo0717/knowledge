@@ -115,6 +115,7 @@ const healthy = {
     insights: async () => ({
       readers: 12,
       readersToday: 0,
+      views: 34,
       aiReferences: 0,
       likeCount: 0,
       commentCount: 0,
@@ -283,7 +284,7 @@ it('自分のノートを読む画面で、読まれた数か未公開の変更�
   const text = async () =>
     (await render(<NotePage params={params({ id: 'n-1' })} searchParams={params({})} />)).body
       .textContent;
-  const reach = '12 人に読まれました';
+  const reach = '12 人に計 34 回読まれました';
   const unpublished = wordsIn('Note')('unpublishedChanges', { closed: 'yes' });
   for (const part of [reach, unpublished, '本文の文章']) expect(await text()).toContain(part);
   fail('notes.insights');

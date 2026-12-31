@@ -14,6 +14,7 @@ import {
 } from '../../components/ui/dialog';
 import { CommentIcon } from '../../components/ui/icons';
 import { browserApi, type NoteComment } from '../../lib/api';
+import { allComments } from '../../lib/comment-pages';
 import type { EditorBody } from '../../lib/editor-body';
 import { commentAiLabel } from '../../lib/note-display';
 import { attachmentsIn } from '../../lib/publish-confirm';
@@ -53,14 +54,16 @@ export function AppendComment({
     request.current = new AbortController();
     const { signal } = request.current;
     const result = await safe(
-      browserApi.comments.list({ id: noteId }, { context: { writer }, signal }),
+      allComments((cursor) =>
+        browserApi.comments.list({ id: noteId, cursor }, { context: { writer }, signal }),
+      ),
     );
     if (signal.aborted) return;
     if (result.error !== null) {
       setList('failed');
       return;
     }
-    const comments = result.data.comments.flatMap((thread) =>
+    const comments = result.data.flatMap((thread) =>
       thread.deleted ? thread.replies : [thread, ...thread.replies],
     );
     if (!selected || !comments.some((c) => c.id === selected.id && c.body === selected.body)) {

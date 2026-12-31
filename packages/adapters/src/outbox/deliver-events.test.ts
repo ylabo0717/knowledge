@@ -59,7 +59,7 @@ function setup() {
     notes: {
       findById: async (id: string) => notes.get(id) ?? null,
       // 共同編集者への通知は、この配信のテストでは作らない
-      findDraft: async () => null,
+      findDraftHead: async () => null,
       listAttachmentWriters: async () => [],
       listWriters: async () => [],
       listOutgoingLinks: async () => [],

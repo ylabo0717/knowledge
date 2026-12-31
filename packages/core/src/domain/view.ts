@@ -10,7 +10,7 @@ export type ApiEntry = 'api' | 'mcp';
 /** 閲覧の経路。画面の閲覧はログインのセッションなのでトークンを持たず、API・MCP の取得は使ったトークンを持つ */
 export type ViewChannel = { channel: 'web' } | { channel: ApiEntry; tokenId: string };
 
-/** 1 件の閲覧。ノート・閲覧者・日・経路の組で 1 つだけ記録する */
+/** 1 件の閲覧。ノート・閲覧者・日・経路の組で 1 つだけ記録し、画面で読み返した分はその記録の回数に足す */
 export type NoteView = {
   noteId: string;
   /** ノートの持ち主。引き継いだら、いまの持ち主に直す。人ごとの読者数を、ノートのモジュールを読まずに数えるために持つ */

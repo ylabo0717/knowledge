@@ -5,6 +5,8 @@ import {
   type CommentAddResult,
   type CommentEdit,
   type CommentEditResult,
+  type CommentHead,
+  type CommentPlace,
   type CommentQuote,
   type CommentRepository,
   type DayCount,
@@ -64,7 +66,7 @@ type QuoteColumns = Pick<
   'quoteExact' | 'quotePrefix' | 'quoteSuffix' | 'quoteRevision' | 'quoteStart' | 'quoteStrikes'
 >;
 
-type CommentRow = Omit<StoredComment, 'author' | 'quote'> &
+type HeadRow = Omit<CommentHead, 'author' | 'quote'> &
   QuoteColumns & {
     author: OwnerRow;
   };
@@ -78,7 +80,7 @@ const quoteColumns = (quote: CommentQuote | null): QuoteColumns => ({
   quoteStrikes: quote?.strikes ?? null,
 });
 
-const toStored = ({
+const toHead = ({
   author,
   quoteExact: exact,
   quotePrefix: prefix,
@@ -87,7 +89,7 @@ const toStored = ({
   quoteStart: start,
   quoteStrikes: strikes,
   ...row
-}: CommentRow): StoredComment => ({
+}: HeadRow): CommentHead => ({
   ...row,
   author: toOwner(author),
   // 必須の4列は全部入っているか全部 null（制約 comments_quote_whole）
@@ -102,6 +104,11 @@ const toStored = ({
           ...(start === null ? {} : { start }),
           ...(strikes === null ? {} : { strikes }),
         },
+});
+
+const toStored = ({ html, ...row }: HeadRow & Pick<StoredComment, 'html'>): StoredComment => ({
+  ...toHead(row),
+  html,
 });
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -136,14 +143,18 @@ async function selectKeyed(
 
 /** ノートをロックしたあとに呼ぶ。追加はノートのロックで、編集と削除はここの行ロックで待たせる */
 export async function lockCommentVersion(tx: Tx, noteId: string): Promise<string> {
-  const { id, body, editedAt, deletedAt } = comments;
-  const rows = await tx
-    .select({ id, body, editedAt })
-    .from(comments)
-    .where(and(eq(comments.noteId, noteId), isNull(deletedAt)))
-    .for('share');
-  return commentVersion(rows);
+  return commentVersion(await versionRows(tx, noteId).for('share'));
 }
+
+const versionRows = (db: Db | Tx, noteId: string) =>
+  db
+    .select({
+      id: comments.id,
+      editedAt: comments.editedAt,
+      bodyHash: sql<string>`encode(sha256(convert_to(${comments.body}, 'UTF8')), 'hex')`,
+    })
+    .from(comments)
+    .where(and(eq(comments.noteId, noteId), isNull(comments.deletedAt)));
 
 /** コメント。反応のモジュールが持つテーブル（comments と comment_likes）を読み書きし、書いた人だけ users から読む。イベントは共通のアウトボックスに書く */
 export class PostgresCommentRepository implements CommentRepository {
@@ -219,9 +230,35 @@ export class PostgresCommentRepository implements CommentRepository {
     return valid.length === 0 ? [] : select(this.db, inArray(comments.id, valid));
   }
 
-  async listByNote(noteId: string): Promise<StoredComment[]> {
+  async findHeads(ids: string[], length: number): Promise<CommentHead[]> {
+    const valid = ids.filter(isUuid);
+    if (valid.length === 0) return [];
+    const { html: _, ...rest } = columns;
+    const rows = await this.db
+      .select({ ...rest, body: sql<string>`left(${comments.body}, ${length})` })
+      .from(comments)
+      .innerJoin(users, eq(users.id, comments.authorId))
+      .where(inArray(comments.id, valid));
+    return rows.map(toHead);
+  }
+
+  async listPlaces(noteId: string): Promise<CommentPlace[]> {
     if (!isUuid(noteId)) return [];
-    return select(this.db, eq(comments.noteId, noteId));
+    // octet_length は、行の外に置かれた長い本文を読まずに答える
+    return this.db
+      .select({
+        id: comments.id,
+        parentId: comments.parentId,
+        deleted: sql<boolean>`${comments.deletedAt} is not null`,
+        size: sql<number>`octet_length(${comments.body}) + octet_length(${comments.html})`,
+      })
+      .from(comments)
+      .where(eq(comments.noteId, noteId))
+      .orderBy(asc(comments.createdAt), asc(comments.id));
+  }
+
+  async versionOf(noteId: string): Promise<string> {
+    return commentVersion(isUuid(noteId) ? await versionRows(this.db, noteId) : []);
   }
 
   /**
