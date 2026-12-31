@@ -9,7 +9,9 @@ import {
 import type { NoteForUpdate, NoteRepository, SuggestionRepository } from '../ports/index.js';
 import { updateNote } from './notes.js';
 import {
+  type ApplySuggestionResult,
   applySuggestion,
+  type CloseSuggestionResult,
   closeSuggestion,
   createSuggestion,
   listSuggestions,
@@ -18,6 +20,8 @@ import {
 } from './suggestions.js';
 
 const at = new Date('2026-12-31T10:00:00+09:00');
+/** もう預けてある案の日時 */
+const earlier = new Date('2026-12-30T10:00:00+09:00');
 const NOTE = 'n-1';
 
 const session = (userId: string, role: SessionViewer['role'] = 'member'): SessionViewer => ({
@@ -38,6 +42,9 @@ const ai = token('u-1', 't-1');
 const TARGET = 'これをを使う';
 const OTHER = 'ほかの段落';
 const START = `# 手順\n\n${TARGET}\n\n# 補足\n\n${OTHER}\n\n\`コード\``;
+
+/** これが入った本文は、変換しきれないことにする */
+const COMPLEX = '複雑';
 
 /** 見出し・段落・コードだけの本文の読み取り。番号と、コードは文字として扱わない（本物は packages/adapters の例で確かめる） */
 function blocksOf(body: string): TextBlock[] {
@@ -75,7 +82,7 @@ const suggested = (over: Partial<Suggestion> = {}): Suggestion => ({
   evidence: null,
   origin: { kind: 'token', userId: 'u-1', tokenId: 't-1', tokenName: 'AI' },
   baseVersion: 0,
-  createdAt: at,
+  createdAt: earlier,
   status: 'open',
   closedBy: null,
   closedAt: null,
@@ -180,7 +187,8 @@ function world(
     ids: { newId: () => `new-${++count}` },
     clock: { now: () => at },
     markdown: {
-      textBlocks: async (body: string) => (renders ? blocksOf(body) : null),
+      textBlocks: async (body: string) =>
+        renders && !body.includes(COMPLEX) ? blocksOf(body) : null,
       render: async (body: string) => (renders ? { headings: headingsIn(body) } : null),
     } as unknown as Parameters<typeof createSuggestion>[0]['markdown'],
   };
@@ -326,7 +334,7 @@ oracleProperty({
     const run = async () => {
       if (action === '一覧') {
         const list = await listSuggestions(deps, viewer, NOTE, { withClosed: true });
-        return list?.suggestions.map(({ suggestion: { id } }) => id) ?? null;
+        return list === null ? null : list.suggestions.map(({ suggestion: { id } }) => id);
       }
       if (viewer.kind === 'token') {
         if (action === '登録') {
@@ -385,7 +393,10 @@ const OPERATIONS = [
   '編集を区切る',
   'ゴミ箱に入れる',
 ] as const;
-type Operation = (typeof OPERATIONS)[number];
+/** 確かめた版が、いまの版からどれだけずれているか。先の版は、読んだあとに書かれたほうを確かめていた場合 */
+const APPLIES = { 反映: 0, 前の版で反映: -1, 先の版で反映: 1 } as const;
+type Operation = (typeof OPERATIONS)[number] | keyof typeof APPLIES;
+const isApply = (run: Operation): run is keyof typeof APPLIES => run in APPLIES;
 /** during は、反映が読んだあと、行をロックするまでに割り込むこと */
 interface Step {
   run: Operation;
@@ -393,7 +404,10 @@ interface Step {
 }
 
 const single = OPERATIONS.map((run): Step => ({ run }));
-const interrupted = OPERATIONS.map((during): Step => ({ run: '反映', during }));
+const interrupted = [
+  ...OPERATIONS.map((during): Step => ({ run: '反映', during })),
+  { run: '先の版で反映', during: 'ほかの段落を書く' } satisfies Step,
+];
 const steps = [...single, ...interrupted];
 const orders: Step[][] = [
   ...steps.map((a) => [a]),
@@ -423,7 +437,7 @@ function stepOf(state: State, { run, during }: Step): { state: State; answers: s
     if (status === 'open') return said('closed', { ...state, status: outcome });
     return said(status === outcome ? 'closed' : 'already_closed');
   }
-  if (run !== '反映' && run !== '前の版で反映') {
+  if (!isApply(run)) {
     const by = run === '共同編集者が書く' ? 'u-2' : 'u-1';
     if (state.editor !== null && state.editor !== by) return said('being_edited');
     const edit = run === '共同編集者が書く' ? EDITS.ほかの段落を書く : EDITS[run];
@@ -451,7 +465,7 @@ function stepOf(state: State, { run, during }: Step): { state: State; answers: s
   const lost = settled(now);
   if (lost !== null) return say(lost);
   if (now.editor === 'u-2') return say('being_edited');
-  if (run === '前の版で反映' || now.version !== state.version) return say('conflict');
+  if (run !== '反映' || now.version !== state.version) return say('conflict');
   const lines = now.body.split('\n');
   const places = lines.filter((line) => line === TARGET).length;
   if (places !== 1) return say(places === 0 ? 'changed' : 'ambiguous');
@@ -509,30 +523,36 @@ oracleProperty({
   driver: async (list, observe) => {
     const { deps, current, suggestions, interrupt } = world({}, [suggested()]);
     const answers: string[] = [];
+    /** 応答に案と下書きがあれば、いま残っているものと同じか */
+    const kindOf = (result: ApplySuggestionResult | CloseSuggestionResult): string => {
+      const { kind } = result;
+      if (kind === 'applied' || kind === 'closed' || kind === 'already_closed') {
+        const { suggestion } = result;
+        const same = JSON.stringify(suggestion) === JSON.stringify(suggestions[0]);
+        if (!same) return '残っているものと違う案';
+      }
+      if (kind === 'applied') {
+        const { body, version } = result.draft;
+        if (body !== current.body || version !== current.version)
+          return '残っているものと違う下書き';
+      }
+      return kind;
+    };
     const operate = async (operation: Operation): Promise<string> => {
       const { version } = current;
       switch (operation) {
         case '反映':
-        case '前の版で反映': {
-          const seen = operation === '反映' ? version : version - 1;
-          const result = await applySuggestion(deps, owner, NOTE, 's-1', seen);
-          if (result.kind === 'applied') {
-            // 応答の案と下書きは、いま残っているものと同じ
-            const { suggestion, draft } = result;
-            const same =
-              JSON.stringify(suggestion) === JSON.stringify(suggestions[0]) &&
-              draft.body === current.body &&
-              draft.version === current.version;
-            if (!same) return '残っているものと違う応答';
-          }
-          return result.kind;
-        }
+        case '前の版で反映':
+        case '先の版で反映':
+          return kindOf(
+            await applySuggestion(deps, owner, NOTE, 's-1', version + APPLIES[operation]),
+          );
         case '見送り':
-          return (await closeSuggestion(deps, owner, NOTE, 's-1', 'declined')).kind;
+          return kindOf(await closeSuggestion(deps, owner, NOTE, 's-1', 'declined'));
         case '別の形で直した':
-          return (await closeSuggestion(deps, coEditor, NOTE, 's-1', 'handled')).kind;
+          return kindOf(await closeSuggestion(deps, coEditor, NOTE, 's-1', 'handled'));
         case '取り下げ':
-          return (await withdrawSuggestion(deps, ai, NOTE, 's-1')).kind;
+          return kindOf(await withdrawSuggestion(deps, ai, NOTE, 's-1'));
         case '編集を区切る':
           current.session = null;
           return 'ok';
@@ -586,6 +606,113 @@ oracleProperty({
   ],
 });
 
+/* ---------- 下書きに入れられない案 ---------- */
+
+/** 自動保存で送れる下書きの、JSON にしたときの大きさの上限（バイト） */
+const LONGEST = 1024 * 1024 - 24 * 1024;
+
+/** 入れる前の下書きの大きさと、入れると増える大きさ */
+interface Growth {
+  size: number;
+  grows: number;
+}
+const REPLACED: Record<number, string> = { [-1]: 'b', 0: 'cb', 1: 'aab' };
+const REFUSALS: Record<string, { body?: string; replacement?: string; answer: string }> = {
+  ない案: { answer: 'not_found' },
+  変換しきれない下書き: { body: `${START}\n\n${COMPLEX}`, answer: 'too_complex' },
+  入れると変換しきれない: { replacement: COMPLEX, answer: 'too_complex' },
+  入れると番号になる: { replacement: 'を#1', answer: 'replacement_not_plain' },
+  // 外してすぐ、また加えた
+  書く間だけ共同編集者でない: { answer: 'not_found' },
+};
+
+oracleProperty({
+  id: 'suggestion-refusal',
+  owns: [
+    'src/usecases/suggestions.ts#applySuggestion',
+    'src/usecases/suggestions.ts#applied',
+    'src/usecases/suggestions.ts#openSuggestion',
+  ],
+  law: {
+    statement:
+      '下書きに入れられない案は、理由を返し、下書きも案も変えない。自動保存で送れない長さにはしないが、もともと長い下書きを長くしない案は入れられる。',
+    authority: 'issue #207 の「下書きへの反映」と、下書きの部分更新（growsTooLarge）の決まり',
+    limits: '段落が変わった場合とほかの人の書き込みは suggestion-order で確かめる。',
+  },
+  histories: [
+    ...Object.keys(REFUSALS),
+    ...[-1, 0, 1].flatMap((over) =>
+      [-1, 0, 1].map((grows): Growth => ({ size: LONGEST + over, grows })),
+    ),
+  ],
+  label: (why) =>
+    typeof why === 'string' ? why : `${why.size} バイトの下書きが ${why.grows} 増える`,
+  model: (why) => {
+    if (typeof why === 'string') {
+      return { answer: REFUSALS[why]?.answer, changed: false, status: 'open' };
+    }
+    const fits = why.size + why.grows <= LONGEST || why.grows <= 0;
+    return fits
+      ? { answer: 'applied', changed: true, status: 'applied' }
+      : { answer: 'body_too_large', changed: false, status: 'open' };
+  },
+  driver: async (why, observe) => {
+    const { content } = suggested();
+    const refusal = typeof why === 'string' ? REFUSALS[why] : undefined;
+    // ab と、改行 2 つ（JSON では 4 バイト）と、引用符 2 つで 8 バイト
+    const body =
+      typeof why === 'string' ? (refusal?.body ?? START) : `ab\n\n${'x'.repeat(why.size - 8)}`;
+    const { deps, current, suggestions, interrupt } = world({ body }, [
+      suggested({
+        content:
+          typeof why === 'string'
+            ? { ...content, replacement: refusal?.replacement ?? content.replacement }
+            : {
+                kind: 'text',
+                target: { heading: null, paragraph: 'ab', start: 0 },
+                original: 'ab',
+                replacement: REPLACED[why.grows] ?? '',
+              },
+      }),
+    ]);
+    if (why === '書く間だけ共同編集者でない') {
+      const { coEditors } = current;
+      interrupt(async () => {
+        const { findDraft } = deps.notes;
+        // 読者としては読めるノートなので、書けない答えは forbidden になる
+        Object.assign(current, { coEditors: [], publishedRevision: { number: 1 } });
+        deps.notes.findDraft = async (id) => {
+          Object.assign(current, { coEditors });
+          return findDraft(id);
+        };
+      });
+    }
+    try {
+      const id = why === 'ない案' ? 's-9' : 's-1';
+      const { kind } = await applySuggestion(deps, coEditor, NOTE, id, 5);
+      observe('反映', {
+        answer: kind,
+        changed: current.body !== body,
+        status: suggestions[0]?.status,
+      });
+    } catch (error) {
+      observe('反映', String(error));
+    }
+  },
+  check: (_, trace, model) =>
+    differs('反映', '入れられなければ何も変えない', trace[0]?.value, model) ?? pass,
+  calibrations: [
+    {
+      name: '自動保存で送れない長さにする',
+      history: { enumerated: `${LONGEST} バイトの下書きが 1 増える` },
+      law: '入れられなければ何も変えない',
+      corrupt: () => [
+        { checkpoint: '反映', value: { answer: 'applied', changed: true, status: 'applied' } },
+      ],
+    },
+  ],
+});
+
 /* ---------- 預かるときの決まり ---------- */
 
 /** 登録する文と節。どれも、いまの本文と照らして預かれるか、断る理由が決まる */
@@ -601,6 +728,7 @@ const PLACES = {
   '2 つの節にある文': { input: { original: '。' }, answer: 'text_not_unique' },
   '2 つの節にある文の節を選ぶ': { input: { original: '。', heading: '補足' } },
   番号になる文: { input: { replacement: 'を#1' }, answer: 'replacement_not_plain' },
+  入れると変換しきれない文: { input: { replacement: COMPLEX }, answer: 'too_complex' },
 } satisfies Record<string, { input?: Partial<NewSuggestionInput>; answer?: string }>;
 type Place = keyof typeof PLACES;
 const placeOf = (place: Place): { input?: Partial<NewSuggestionInput>; answer?: string } =>
@@ -613,9 +741,16 @@ interface Existing {
   tokenId: 't-1' | 't-2';
   status: SuggestionStatus;
 }
+const VERSIONS = [
+  'いま',
+  '前',
+  '読んだあとに進んだ',
+  '読んだあとに読めなくなった',
+  '読んだあとに進んで、消えた',
+] as const;
 interface Creation {
   place: Place;
-  version: 'いま' | '前' | '読んだあとに進んだ' | '読んだあとに読めなくなった';
+  version: (typeof VERSIONS)[number];
   renders: boolean;
   existing: Existing | null;
   /** ほかに開いている案の数 */
@@ -635,7 +770,6 @@ const existings = [true, false].flatMap((same) =>
     ),
   ),
 );
-const VERSIONS = ['いま', '前', '読んだあとに進んだ', '読んだあとに読めなくなった'] as const;
 
 oracleProperty({
   id: 'create-suggestion',
@@ -672,7 +806,7 @@ oracleProperty({
     if (!renders) return refused('too_complex');
     if (answer !== undefined) return refused(answer);
     if (version === '読んだあとに進んだ') return refused('conflict');
-    if (version === '読んだあとに読めなくなった') return refused('not_found');
+    if (version !== 'いま') return refused('not_found');
     if (existing?.same && existing.tokenId === 't-1' && existing.status !== 'withdrawn') {
       return { kind: 'saved', id: 's-1', added: null };
     }
@@ -695,6 +829,7 @@ oracleProperty({
         evidence: '用語集',
         tokenId: 't-1',
         baseVersion: 5,
+        createdAt: at.toISOString(),
         status: 'open',
       },
     };
@@ -723,8 +858,9 @@ oracleProperty({
     const { deps, current, suggestions, interrupt } = world({ body: CREATE_BODY }, rows, renders);
     let others = 0;
     interrupt(async () => {
-      if (version === '読んだあとに進んだ') others = 1;
+      if (version === '読んだあとに進んだ' || version === '読んだあとに進んで、消えた') others = 1;
       current.version += others;
+      if (version === '読んだあとに進んで、消えた') deps.notes.findDraft = async () => null;
       if (version === '読んだあとに読めなくなった') current.ownerId = 'u-9';
     });
     try {
@@ -746,6 +882,7 @@ oracleProperty({
         evidence: s.evidence,
         tokenId: origin.tokenId,
         baseVersion: s.baseVersion,
+        createdAt: s.createdAt.toISOString(),
         status: s.status,
       }));
       observe('登録', {

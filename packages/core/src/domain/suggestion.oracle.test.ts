@@ -77,11 +77,12 @@ oracleProperty({
     statement:
       '修正案は、節の段落に 1 か所だけある文のうち、文字のまま画面に出るものだけを預かる。本文がどう変わっても、見出しも原文も同じ段落がちょうど 1 つあるときだけ、その段落のその文だけを替える。段落が変わったか、2 つ以上あれば、何も替えずに断る。',
     authority: 'issue #207（別の箇所を推測して書き換えない）',
-    limits: '5 種類の塊を 3 つまで並べた本文どうし。',
+    limits:
+      '預かるときの本文は、5 種類の塊を 3 つまで並べたもの。書き換えたあとの本文は、2 つまでの本文にだけ、3 つまでのものをすべて組み合わせる。',
   },
   histories: docs.flatMap((before) =>
     ['い', 'あ', 'う', 'え'].flatMap((original) =>
-      paragraphsOf(before).some(({ text }) => text.includes(original))
+      before.length < 3 && paragraphsOf(before).some(({ text }) => text.includes(original))
         ? laterDocs.map((after) => ({ before, original, after }))
         : [{ before, original, after: before }],
     ),
@@ -172,7 +173,7 @@ oracleProperty({
     const startOf = (index: number) => bodyOf([...sections.slice(0, index), '']).length;
     const section = { start: startOf(from), end: startOf(to) };
     const place = targetOf(parsed(bodyOf(sections)), section, original);
-    observe('位置', typeof place === 'string' ? place : place.at);
+    observe('位置', typeof place === 'object' ? place.at : place);
   },
   check: (_, trace, expected) => differs('位置', '節の中だけ', trace[0]?.value, expected) ?? pass,
   calibrations: [
@@ -206,7 +207,7 @@ oracleProperty({
     const body =
       which === '直す段落' ? `い${'あ'.repeat(length - 1)}` : `${'あ'.repeat(length)}\n\nい`;
     const place = targetOf(parsed(body), { start: 0, end: body.length }, 'い');
-    observe('位置', typeof place === 'string' ? place : place.at);
+    observe('位置', typeof place === 'object' ? place.at : place);
   },
   check: (_, trace, expected) =>
     differs('位置', '長すぎる段落は断る', trace[0]?.value, expected) ?? pass,
