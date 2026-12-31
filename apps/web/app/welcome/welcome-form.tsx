@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'react';
 import { ArrowRightIcon } from '../../components/ui/icons';
 import { AvatarForm } from '../settings/avatar-form';
 import { DisplayNameForm } from '../settings/display-name-form';
-import { hint } from '../styles';
+import { ItemName } from '../settings/item-name';
 
 /**
  * 表示名とアイコン（任意。上げるとすぐ保存する）。表示名を保存したら、
@@ -43,9 +43,12 @@ export function WelcomeForm({
       }}
     >
       <section aria-labelledby="avatar">
-        <h3 id="avatar">{tAvatar('title')}</h3>
+        <ItemName label={tAvatar('title')} help={tAvatar('guide')}>
+          <h3 id="avatar" className="m-0 font-normal text-body">
+            {tAvatar('title')}
+          </h3>
+        </ItemName>
         <AvatarForm me={me} />
-        <p className={hint}>{tAvatar('guide')}</p>
       </section>
     </DisplayNameForm>
   );

@@ -12,10 +12,6 @@ import { exposesToAgents } from '../lib/agent-tools';
  * 印のあるファイルに、印のない書き込みを足しても見つけられない
  */
 const WITHOUT_CONFIRM: Record<string, { writes: string[]; why: string }> = {
-  'app/account-menu.tsx': {
-    writes: ['auth.logout'],
-    why: 'ログアウトは、エージェントから隠す（hiddenFromAgents）',
-  },
   'app/bookmarks/bookmark-review.tsx': {
     writes: ['notes.reviewBookmark'],
     why: '自分のブックマークの確認版だけを変える',
@@ -123,6 +119,10 @@ const WITHOUT_CONFIRM: Record<string, { writes: string[]; why: string }> = {
   'lib/usage-recorder.ts': {
     writes: ['recordUsage'],
     why: '使った記録だけを送る',
+  },
+  'app/use-logout.ts': {
+    writes: ['auth.logout'],
+    why: 'ログアウトのボタンは、どれもエージェントから隠す（hiddenFromAgents・data-agent-hidden）',
   },
 };
 

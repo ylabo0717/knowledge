@@ -137,7 +137,7 @@ export function formatCount(n: number): string {
   return countFormat.format(n);
 }
 
-/** マイページの上に並べる 4 つの数。今月（API の months の最後の月）の読者数と AI 参照回数、公開したノートの数、いまのいいねの合計 */
+/** マイページの上に出す 4 つの数。今月（API の months の最後の月）の読者数と AI 参照回数、公開したノートの数、いまのいいねの合計 */
 export function insightSummary(insights: {
   months: Pick<MyInsights['months'][number], 'readers' | 'aiReferences'>[];
   notes: Pick<MyInsights['notes'][number], 'likeCount'>[];
@@ -151,7 +151,7 @@ export function insightSummary(insights: {
   };
 }
 
-/** 「ノートごとの集計」で初めから見せる本数 */
+/** 「ノートごとの反応」で初めから見せる本数 */
 const TOP_NOTES = 10;
 
 /** 読者数の多い順に並べ、初めから見せるもの（top）と、開いて見る残り（rest）に分ける。同じ数なら AI 参照回数の多い順、それも同じなら元の順 */

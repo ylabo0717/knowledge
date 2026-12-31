@@ -18,7 +18,7 @@ test('同じ題と書き出しのノートを見分け、見つからないも�
     if (request.url().endsWith('/me/notes.zip')) submissions.push(request.postData() ?? '');
     if (request.url().endsWith('/draft')) reads.push(request.url());
   });
-  await writer.goto('/me');
+  await writer.goto('/settings');
   await writer.getByRole('button', { name: '自分のノートをダウンロード' }).click();
   const dialog = writer.getByRole('dialog');
   await dialog.getByText('ノートを選ぶ', { exact: true }).click();
@@ -61,7 +61,7 @@ test('書き出しで次のページの案件を検索し、選んだ対象を�
   await writer.setViewportSize({ width: 390, height: 844 });
   await draft(writer, { title: '離島見積', tags: ['見積'], markdown: '来月納品' });
   for (let i = 0; i < 20; i++) await draft(writer, { title: `別の案件 ${i}`, markdown: '下書き' });
-  await writer.goto('/me');
+  await writer.goto('/settings');
   await writer.getByRole('button', { name: '自分のノートをダウンロード' }).click();
   const dialog = writer.getByRole('dialog');
   await dialog.getByText('ノートを選ぶ', { exact: true }).click();

@@ -7,8 +7,9 @@ import { forPage, serverApi } from '../../lib/api-server';
 import { localeNames } from '../../lib/locale';
 import { safeNextPath } from '../../lib/next-path';
 import { headingTitle } from '../../lib/page-title';
-import { PageHeader } from '../page-header';
+import { Entrance } from '../entrance';
 import { hint } from '../styles';
+import { LogOutButton } from './log-out-button';
 import { WelcomeForm } from './welcome-form';
 
 type SearchParams = Promise<{ next?: string | string[] }>;
@@ -22,12 +23,11 @@ export const generateMetadata = headingTitle('Welcome');
 export default function WelcomePage({ searchParams }: { searchParams: SearchParams }) {
   const t = useTranslations('Welcome');
   return (
-    <main>
-      <PageHeader title={t('title')} />
+    <Entrance title={t('title')} below={<LogOutButton />}>
       <Suspense fallback={null}>
         <WelcomeBody searchParams={searchParams} />
       </Suspense>
-    </main>
+    </Entrance>
   );
 }
 
@@ -44,13 +44,13 @@ async function WelcomeBody({ searchParams }: { searchParams: SearchParams }) {
   if (me.profileConfirmed) redirect(target);
   return (
     <>
-      <p>{t('guide')}</p>
+      <p className="mt-0">{t('guide')}</p>
       <ClientMessages names={['Avatar', 'DisplayName', 'InputErrors', 'WelcomeForm']}>
         <WelcomeForm key={me.id} me={me} next={target} />
       </ClientMessages>
       <div className={`${hint} mt-6 wrap-anywhere`}>
-        <p>{t('mail', { language: localeNames[me.locale ?? 'ja'] })}</p>
         <p>{t('profileVisibility', { handle: me.handle })}</p>
+        <p>{t('mail', { language: localeNames[me.locale ?? 'ja'] })}</p>
       </div>
     </>
   );

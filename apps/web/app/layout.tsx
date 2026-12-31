@@ -10,9 +10,9 @@ import { AgentTools } from '../components/ui/agent-tools';
 import { NotebookIcon, PenIcon } from '../components/ui/icons';
 import { ClientMessages } from '../i18n/client-messages';
 import { AccountMenu } from './account-menu';
+import { AppMark } from './app-mark';
 import { BodyCopy } from './body-copy';
 import { CornerNotices } from './corner-notices';
-import icon from './icon.svg';
 import { RereadAfterWriting } from './reread-after-writing';
 import './globals.css';
 import { HeaderSearch } from './header-search';
@@ -65,20 +65,18 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                 <SkipToNotes label={t('skipNotes')} />
               </Suspense>
               {/*
-                高さは、この下に残す行（NoteBody）の位置に使う。ロゴ・自分のノート・検索・通知・メニュー・「書く」だけを 1 行に並べる。ほかのページはメニューにまとめる。
+                高さ（globals.css の --header-height）は、この下に残す行（NoteBody）の位置にも使う。ロゴ・自分のノート・検索・通知・メニュー・「書く」だけを 1 行に並べる。ほかのページはメニューにまとめる。
                 幅は読む画面に合わせ、ロゴの左端を記事の面の左端にそろえる（globals.css の --page-width）。
                 ブラウザーの設定で文字を 2 倍ほどにしたスマホ（文字に対する幅が 13.5rem 未満）では 1 行に収まらないので、ロゴとほかの 4 つを 2 行に分ける。
                 NoteBody の行を残すのは広い画面だけなので、このときは高さを決めない
               */}
-              <div className="mx-auto flex h-17.5 max-w-(--page-width) items-center gap-2 px-4 max-[18rem]:gap-1 max-[18rem]:px-2 max-[13.5rem]:h-auto max-[13.5rem]:flex-wrap max-[13.5rem]:justify-end max-[13.5rem]:py-2 sm:gap-3">
+              <div className="mx-auto flex h-(--header-height) max-w-(--page-width) items-center gap-2 px-4 max-[18rem]:gap-1 max-[18rem]:px-2 max-[13.5rem]:h-auto max-[13.5rem]:flex-wrap max-[13.5rem]:justify-end max-[13.5rem]:py-2 sm:gap-3">
                 <div className="mr-auto flex items-center gap-2 max-[13.5rem]:w-full sm:gap-3">
                   <Link
                     href="/"
                     className="inline-flex items-center gap-2 font-bold text-fg text-lead no-underline hover:no-underline"
                   >
-                    {/* タブのアイコンと同じファイル。絵を変えたら、ここから描き出した favicon.ico と apple-icon.png も作り直す */}
-                    {/* biome-ignore lint/performance/noImgElement: 小さな SVG で、next/image で縮める意味がない */}
-                    <img src={icon.src} alt="" className="size-8" />
+                    <AppMark className="size-8" />
                     {/* 幅 400px 未満では 5 つを 1 行に収めるため、名前は読み上げだけにして印だけを見せる */}
                     <span className="max-[25rem]:sr-only">knowledge</span>
                   </Link>
