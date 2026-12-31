@@ -73,7 +73,9 @@ describe('プラグインの定義', () => {
   it.each(skills)('%s の名前がフォルダーと合い、挙げたツールと設定がすべてある', (name) => {
     const text = skill(name);
     expect(text).toMatch(new RegExp(`^---\\n+name: ${name}\\ndescription: \\S`));
-    const tools = [...read('apps/api/src/mcp.ts').matchAll(/registerTool\(\s*'(\w+)'/g)];
+    const tools = [
+      ...read('apps/api/src/mcp.ts').matchAll(/\btool\(\s*contract[\w.]+,\s*'(\w+)'/g),
+    ];
     expect(tools.map(([, tool]) => tool)).toEqual(
       expect.arrayContaining([...text.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map(([, tool]) => tool)),
     );
