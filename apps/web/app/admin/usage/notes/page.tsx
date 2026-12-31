@@ -58,8 +58,7 @@ async function Notes({ searchParams }: { searchParams: SearchParams }) {
   ]);
   // biome-ignore lint/plugin: 開発者に向けた文で、画面には出ない
   if (series.metric !== 'reads') throw new Error('頼んだ指標と違う推移が返った');
-  const before = now.previous;
-  const readsBefore = new Map(before?.tags.map(({ tag, reads }) => [tag, reads]));
+  const readsBefore = new Map(now.previous?.tags.map(({ tag, reads }) => [tag, reads]));
   // 途中の期間は少なく見えるので、推移には終わった期間だけを使う
   const trends = series.points
     .filter((p) => p.complete)
@@ -68,7 +67,7 @@ async function Notes({ searchParams }: { searchParams: SearchParams }) {
     <>
       <Tabs page={PAGE} view={view} />
       <FixedPeriod range={now} />
-      <Tiles content={now} before={before} />
+      <Tiles content={now} />
 
       <Periods cutoff={now.to} page={PAGE} view={view} series={series} />
       <Panel title={t('themes.title')} note={t('themes.note')}>
@@ -100,8 +99,8 @@ async function Notes({ searchParams }: { searchParams: SearchParams }) {
   );
 }
 
-function Tiles({ content, before }: { content: UsageContent; before: UsageContent['previous'] }) {
-  const { published, readNotes, reads, likes, averageSeconds } = content;
+function Tiles({ content }: { content: UsageContent }) {
+  const { published, readNotes, reads, likes, averageSeconds, previous: before } = content;
   const t = useTranslations('UsageNotes');
   const tTable = useTranslations('UsageTable');
   return (

@@ -1,7 +1,8 @@
 import { differs, type Observation, oracleProperty, pass } from '@tanstack/oracles';
 import type { Viewer } from '../domain/note.js';
-import { type TagNameCount, tagKey, tagOf } from '../domain/tag.js';
+import { type TagKey, type TagNameCount, tagKey, tagOf } from '../domain/tag.js';
 import type { ContentSummary, UsageStatsRepository } from '../ports/index.js';
+import { withSharedNames } from './tag-names.js';
 import { getUsageContent } from './usage-content.js';
 import { getUsageSeries } from './usage-stats.js';
 
@@ -75,13 +76,17 @@ const depsOf = ({ written, counted }: Input) => ({
       },
       notes: { total: 0, items: [] },
     }),
-    readCounts: async () =>
-      new Map([
-        [
-          '2026-12-14',
-          { reads: 1, tags: counted.map((key, i) => ({ key: tagKey(key), reads: 10 - i })) },
-        ],
-      ]),
+    readCounts: async (_, { from, to }) =>
+      new Map(
+        from === '2026-12-14' && to === '2026-12-20'
+          ? [
+              [
+                from,
+                { reads: 1, tags: counted.map((key, i) => ({ key: tagKey(key), reads: 10 - i })) },
+              ],
+            ]
+          : [],
+      ),
   } as Partial<UsageStatsRepository> as UsageStatsRepository,
 });
 
@@ -92,7 +97,6 @@ oracleProperty({
   owns: [
     'src/usecases/usage-content.ts#getUsageContent',
     'src/usecases/usage-stats.ts#getUsageSeries',
-    'src/usecases/tag-names.ts#allSharedNames',
   ],
   law: {
     statement:
@@ -155,6 +159,50 @@ oracleProperty({
         one.checkpoint === checkpoint ? { ...one, value: [['react', 10]] } : one,
       ),
   })),
+});
+
+oracleProperty({
+  id: 'tag-names-of-keys',
+  owns: ['src/usecases/tag-names.ts#sharedNames', 'src/usecases/tag-names.ts#withSharedNames'],
+  law: {
+    statement:
+      'タグを渡すと、その鍵だけを重なりなく 1 度で読み、いちばん多い表記にする。一覧になければ渡した表記のまま。タグがなければ読まない',
+    authority: 'tag-names.ts の sharedNames',
+    limits: '表記は同じタグに 3 つまで、渡すタグは 2 つまでと、同じタグの重なり。',
+  },
+  histories,
+  label: ({ name }) => name,
+  model: ({ written, counted }) => ({
+    names: [...counted, ...counted].map((key) => shownName(key, written)),
+    asked: counted.length === 0 ? [] : [counted],
+  }),
+  driver: async ({ written, counted }, observe) => {
+    const asked: (readonly TagKey[] | undefined)[] = [];
+    const notes = {
+      countTags: async ({ keys }: { keys?: readonly TagKey[] | undefined }) => {
+        asked.push(keys);
+        return written
+          .map(([name, count]): TagNameCount => ({ ...tagOf(name), count }))
+          .filter(({ key }) => keys?.includes(key));
+      },
+    };
+    const tags = [...counted, ...counted].map((key) => ({ key: tagKey(key), name: key }));
+    try {
+      const named = await withSharedNames({ notes }, admin, tags);
+      observe('表記', { names: named.map(({ name }) => name), asked });
+    } catch (error) {
+      observe('表記', { error: String(error) });
+    }
+  },
+  check: (_, trace, expected) => differs('表記', 'names', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: 'タグがないのに読む',
+      history: { enumerated: '[[],[]]' },
+      law: 'names',
+      corrupt: () => [{ checkpoint: '表記', value: { names: [], asked: [[]] } }],
+    },
+  ],
 });
 
 const comparisons = [

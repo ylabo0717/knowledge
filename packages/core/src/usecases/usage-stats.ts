@@ -34,7 +34,7 @@ import type {
   UsageOverlap,
   UsageStatsRepository,
 } from '../ports/index.js';
-import { allSharedNames, type TagNameDeps } from './tag-names.js';
+import { sharedNames, type TagNameDeps } from './tag-names.js';
 import { canReadUsage } from './usage-parts.js';
 
 /*
@@ -177,7 +177,7 @@ export async function getUsageSeries(
   if (metric === 'reads') {
     const [counts, names] = await Promise.all([
       deps.stats.readCounts(unit, { from: first.from, to: last.to }),
-      allSharedNames(deps, viewer),
+      sharedNames(deps, viewer),
     ]);
     return {
       ...base,

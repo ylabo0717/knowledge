@@ -3,7 +3,7 @@ import type { Viewer } from '../domain/note.js';
 import { type TagKey, tagKeyText } from '../domain/tag.js';
 import { type DayRange, daysIn, lastDays } from '../domain/usage-stats.js';
 import type { ContentSummary } from '../ports/index.js';
-import { allSharedNames, type TagNameDeps } from './tag-names.js';
+import { sharedNames, type TagNameDeps } from './tag-names.js';
 import { canReadUsage, type ItemsQuery, rangeOf } from './usage-parts.js';
 import type { UsageStatsDeps } from './usage-stats.js';
 
@@ -37,7 +37,7 @@ export async function getUsageContent(
   const [{ tags, ...content }, previous, names] = await Promise.all([
     deps.stats.content(range, query.limit),
     query.compare ? previousContent(deps, range, query.limit) : null,
-    allSharedNames(deps, viewer),
+    sharedNames(deps, viewer),
   ]);
   const nameOf = (key: TagKey) => names.get(key) ?? tagKeyText(key);
   return {
@@ -48,11 +48,8 @@ export async function getUsageContent(
       items: tags.items.map(({ key, ...counts }) => ({ tag: nameOf(key), ...counts })),
     },
     previous: previous && {
-      ...previous.range,
-      reads: previous.reads,
-      likes: previous.likes,
-      averageSeconds: previous.averageSeconds,
-      tags: previous.tags.items.map(({ key, reads }) => ({ tag: nameOf(key), reads })),
+      ...previous,
+      tags: previous.tags.map(({ key, reads }) => ({ tag: nameOf(key), reads })),
     },
   };
 }
@@ -62,5 +59,6 @@ async function previousContent({ stats }: UsageStatsDeps, range: DayRange, limit
   const before = lastDays(shiftDay(range.from, -1), daysIn(range));
   const recorded = await stats.activeRange();
   if (recorded === null || before.from < recorded.from) return null;
-  return { range: before, ...(await stats.content(before, limit)) };
+  const { reads, likes, averageSeconds, tags } = await stats.content(before, limit);
+  return { ...before, reads, likes, averageSeconds, tags: tags.items };
 }

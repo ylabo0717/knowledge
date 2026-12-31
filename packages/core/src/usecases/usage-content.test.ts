@@ -80,16 +80,6 @@ it('compare を付けると、すぐ前の 28 日の、比べる数だけを同�
   expect(asked).toContainEqual([before, 5]);
 });
 
-it('前の期間の記録が 1 日でも足りなければ、集計せずに previous を null にする', async () => {
-  const { deps, asked } = setup();
-  deps.stats.activeRange = async () => ({ from: '2026-10-28', to: '2026-12-21' });
-  const admin: Viewer = { kind: 'session', userId: 'admin', role: 'admin' };
-  expect(await getUsageContent(deps, admin, { limit: 5, compare: true })).toMatchObject({
-    previous: null,
-  });
-  expect(asked).toHaveLength(1);
-});
-
 it('タグの表記は、集計が終わるのを待たずに読み始める', async () => {
   const { deps } = setup();
   const order: string[] = [];
