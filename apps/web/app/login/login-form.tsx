@@ -52,10 +52,11 @@ function useLoginError() {
 /**
  * メールアドレスにコードを送り、届いたコードでログインする 2 段階のフォーム。
  * コードはこのブラウザーの Cookie と結びつくので、メールを開いた端末ではなくこの画面に入力する。
- * alternative は SSO のボタンの下に置くとき。主なボタンを SSO に譲り、入力欄に最初の焦点を当てない。
+ * sso は SSO でログインするボタンのまとまり。アドレスを入れる段だけ上に置き、主なボタンを譲って、入力欄に最初の焦点を当てない。
+ * コードを送ったあとは、入力する欄だけを出す（主なボタンを 2 つ並べない）。
  * 本人の言語が未設定なら、API がログイン時に画面の言語を保存する
  */
-export function LoginForm({ alternative = false }: { alternative?: boolean }) {
+export function LoginForm({ sso }: { sso?: ReactNode }) {
   const t = useTranslations('LoginForm');
   const locale = useLocale();
   const errorMessage = useLoginError();
@@ -95,7 +96,7 @@ export function LoginForm({ alternative = false }: { alternative?: boolean }) {
     );
   }
 
-  return (
+  const byEmail = (
     <ClientForm className={form} onSubmit={requestCode}>
       <p>{t('description')}</p>
       <Field>
@@ -106,7 +107,7 @@ export function LoginForm({ alternative = false }: { alternative?: boolean }) {
           autoComplete="email"
           required
           maxLength={EMAIL_MAX_LENGTH}
-          autoFocus={!alternative}
+          autoFocus={sso === undefined}
         />
       </Field>
       {error && (
@@ -115,12 +116,19 @@ export function LoginForm({ alternative = false }: { alternative?: boolean }) {
         </p>
       )}
       <div>
-        <Button type="submit" tone={alternative ? 'default' : 'primary'} disabled={pending}>
+        <Button type="submit" tone={sso === undefined ? 'primary' : 'default'} disabled={pending}>
           <SendIcon />
           {t('sendCode')}
         </Button>
       </div>
     </ClientForm>
+  );
+  if (sso === undefined) return byEmail;
+  return (
+    <div className="flex flex-col gap-6">
+      {sso}
+      <section className="flex flex-col gap-3 border-border border-t pt-6">{byEmail}</section>
+    </div>
   );
 }
 
