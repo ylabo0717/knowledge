@@ -365,12 +365,12 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
 
 export async function trashDraft(page: Page, id: string) {
   const path = `/notes/${id}`;
-  const note = await call<{ version: number; publishedRevision: number | null }>(
-    page,
-    'GET',
-    `${path}/draft`,
-  );
+  const note = await call<{
+    version: number;
+    trashScope: string;
+    publishedRevision: number | null;
+  }>(page, 'GET', `${path}/draft`);
   await call(page, 'DELETE', path, {
-    headers: { 'if-match': `"${note.version}:${note.publishedRevision ?? 0}"` },
+    headers: { 'if-match': `"${note.version}:${note.publishedRevision ?? 0}:${note.trashScope}"` },
   });
 }

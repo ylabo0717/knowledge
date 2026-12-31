@@ -110,6 +110,7 @@ const start = () =>
     root = hydrateRoot(container, page);
   });
 const saved = {
+  trashScope: 'a'.repeat(64),
   id: '0197f000-0000-7000-8000-000000000001',
   visibility: 'public',
   version: 2,
@@ -572,7 +573,7 @@ describe('書いている間の自動保存', () => {
     await pass(1500);
     await type('手順書の追記');
     await act(async () => button('ゴミ箱に移す')?.click());
-    expect(sent).toEqual(['"3:0"']);
+    expect(sent).toEqual([`"3:0:${'a'.repeat(64)}"`]);
   });
 
   it('ゴミ箱へ移している間は、題・タグ・本文に打たせない（移したノートには保存できず、打った分が消える）', async () => {

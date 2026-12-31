@@ -153,6 +153,7 @@ beforeEach(() => {
   api.getDraft.mockImplementation(async () => server);
   api.me.mockResolvedValue({ id: 'u' });
   server = {
+    trashScope: 'a'.repeat(64),
     createdByType: 'human',
     // 離れたあとに残る入力がテストの間で混ざらないよう、別のノートにする
     id: `n-${++notes}`,

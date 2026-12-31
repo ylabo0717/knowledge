@@ -34,6 +34,8 @@ Readers still see the published version. To share the restored text, select **Re
 
 When you select **Move to trash** below the body in the editor, the note goes to the trash and others can no longer see it. Open the trash from the menu. Use the opening line to tell notes with the same title apart. If the opening lines also match, an ID appears.
 
+If someone restores the note or changes its readers or co-editors in another window, reload the page and check the note again before moving it to the trash.
+
 ![Restore and Permanently delete options in the trash](/manual/en/edit-and-delete-trash.png)
 
 Moving a daily note to the trash frees up its date. If the original date appears, select the checkbox next to it before you select **Restore** to restore it as your daily note. If another note already has that date, leave the checkbox cleared to restore the old note as a regular note.

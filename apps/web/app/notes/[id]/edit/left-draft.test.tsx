@@ -33,6 +33,7 @@ beforeEach(async () => {
   id = `n-${++notes}`;
   session = editorSession(
     initialAutosave({
+      trashScope: 'a'.repeat(64),
       createdByType: 'human',
       id,
       version: 1,

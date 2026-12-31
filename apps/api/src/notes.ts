@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   type connectedNote,
   dateTimeInput,
@@ -60,6 +61,7 @@ import {
   takeOverEditing,
   titleCandidates,
   trashNote,
+  trashScope,
   updateNote,
   type Viewer,
 } from '@knowledge/core';
@@ -199,6 +201,7 @@ function toDraftOutput(draft: NoteDraft, secrets: ContentScan): z.input<typeof n
       lastEditedAt: draft.editing.lastEditedAt?.toISOString() ?? null,
     },
     version: draft.version,
+    trashScope: scopeTag(trashScope(draft)),
     publishedRevision: draft.publishedRevision,
     hasUnpublishedChanges: draft.hasUnpublishedChanges,
     createdByType: draft.createdByType,
@@ -208,6 +211,9 @@ function toDraftOutput(draft: NoteDraft, secrets: ContentScan): z.input<typeof n
     updatedAt: draft.updatedAt.toISOString(),
   };
 }
+
+// 人数が増えても If-Match の長さが変わらないようにする。
+const scopeTag = (scope: string) => createHash('sha256').update(scope).digest('hex');
 
 /** 下書きを調べてから応答の形にする。調べた結果を持たない操作（公開のほか）が使う */
 export async function scanDraftOutput(
@@ -846,7 +852,13 @@ export function notesRouter(deps: AppDeps) {
       .handler(async ({ context, input, errors }) => {
         const seen = input.headers['if-match'];
         if (!seen) throw errors.PRECONDITION_REQUIRED();
-        const result = await trashNote(deps, context.viewer, input.params.id, seen);
+        const result = await trashNote(
+          deps,
+          context.viewer,
+          input.params.id,
+          seen,
+          (scope) => scopeTag(scope) === seen.trashScope,
+        );
         switch (result.kind) {
           case 'conflict':
             throw errors.CONFLICT();

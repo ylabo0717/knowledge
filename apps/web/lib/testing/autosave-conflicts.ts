@@ -27,6 +27,7 @@ const load: AutosaveEvent = { type: 'loadLatest', since: mine, current: latest }
 /** 食い違いのあいだに、公開範囲のダイアログで非公開にした */
 const hide: AutosaveEvent = {
   type: 'audienceChanged',
+  trashScope: 'a'.repeat(64),
   current: { ...start.target, visibility: 'private' },
 };
 const overwrite: AutosaveEvent = { type: 'overwrite' };

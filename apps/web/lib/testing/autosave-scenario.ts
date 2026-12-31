@@ -38,6 +38,7 @@ export const draft = (markdown: string): Draft => ({
 });
 
 export const note = (version: number, markdown: string): NoteDraft => ({
+  trashScope: 'a'.repeat(64),
   ...draft(markdown),
   createdByType: 'human',
   id: 'n1',

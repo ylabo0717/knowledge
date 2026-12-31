@@ -1,7 +1,10 @@
 import {
+  addCoEditor,
   closeIdleSessions,
   type DomainEvent,
   defaultRevisionSettings,
+  getDraft,
+  getNote,
   type NewRevision,
   type NoteCreation,
   type NoteCreationResult,
@@ -14,6 +17,7 @@ import {
   restoreRevision,
   takeOverEditing,
   trashNote,
+  trashScope,
   updateNote,
 } from '@knowledge/core';
 import { createDb, type Db, schema } from '@knowledge/db';
@@ -25,6 +29,7 @@ import { PostgresBookRepository } from '../books/postgres.js';
 import { PostgresCommentRepository } from '../comments/postgres.js';
 import { uuidV7Ids } from '../ids/uuidv7.js';
 import { PostgresUsageStatsRepository } from '../usage/stats-postgres.js';
+import { PostgresUserRepository } from '../users/postgres.js';
 import { describeNoteRepository, purgeWays } from './contract.js';
 import { PostgresNoteRepository } from './postgres.js';
 
@@ -1152,6 +1157,52 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         },
       );
 
+      it.each(['追加', '移動'])(
+        '共同編集者の追加と移動で%sが先なら、後の操作は変更を残さない',
+        async (first) => {
+          const {
+            owner,
+            repository,
+            notes: [{ id }],
+          } = await drafts(1);
+          const { owner: other } = await insertOwner();
+          const viewer = { kind: 'session', userId: owner.id, role: 'member' } as const;
+          const reader = { ...viewer, userId: other.id };
+          await publishFirst(repository, owner.id, id);
+          const seen = await repository.findDraft(id);
+          if (!seen) throw new Error('初版の下書きがない');
+          const clock = { now: () => at };
+          const users = new PostgresUserRepository(testDb.db);
+          const add = async (notes: PostgresNoteRepository) =>
+            (await addCoEditor({ notes, users, clock }, viewer, id, other.handle)).kind;
+          const move = async (notes: PostgresNoteRepository) =>
+            (
+              await trashNote(
+                { notes, clock },
+                viewer,
+                id,
+                seen,
+                (scope) => scope === trashScope(seen),
+              )
+            ).kind;
+          const adding = first === '追加';
+          expect(await inOrder(id, adding ? add : move, adding ? move : add)).toEqual(
+            adding ? ['updated', 'conflict'] : ['trashed', 'not_found'],
+          );
+          const current = await repository.findDraft(id);
+          expect(current?.coEditors.map((person) => person.id)).toEqual(adding ? [other.id] : []);
+          expect((await getNote({ notes: repository }, reader, id))?.body).toBe(
+            adding ? seen.body : undefined,
+          );
+          expect((await getDraft({ notes: repository }, reader, id))?.body).toBe(
+            adding ? seen.body : undefined,
+          );
+          expect((await repository.listTrash(owner.id)).map((row) => row.id)).toEqual(
+            adding ? [] : [id],
+          );
+        },
+      );
+
       const operations = ['保存', 'ゴミ箱へ', '戻す'] as const;
       type Operation = (typeof operations)[number];
       const orders = operations.flatMap((first) =>
@@ -1177,7 +1228,20 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
               case '保存':
                 return updateNote(deps, viewer, id, 0, { body: body(index) });
               case 'ゴミ箱へ':
-                return trashNote(deps, viewer, id, { version: 0, publishedRevision: null });
+                return trashNote(
+                  deps,
+                  viewer,
+                  id,
+                  { version: 0, publishedRevision: null },
+                  (scope) =>
+                    scope ===
+                    trashScope({
+                      trashGeneration: 0,
+                      visibility: 'public',
+                      readers: [],
+                      coEditors: [],
+                    }),
+                );
               case '戻す':
                 return restoreNote(deps, viewer, id, 1);
             }
@@ -1223,7 +1287,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
               }
               if (deletedAt) return { kind: 'not_found' };
               if (operation === 'ゴミ箱へ') {
-                if (kept !== 0) return { kind: 'conflict' };
+                if (kept !== 0 || events.includes('note.restored')) return { kind: 'conflict' };
                 deletedAt = at;
                 events.push('note.trashed');
                 return { kind: 'trashed' };
@@ -1259,10 +1323,23 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           const { id } = note;
           await repository.create(note);
           expect(
-            await trashNote({ notes: repository, clock: { now: () => start } }, viewer, id, {
-              version: 0,
-              publishedRevision: null,
-            }),
+            await trashNote(
+              { notes: repository, clock: { now: () => start } },
+              viewer,
+              id,
+              {
+                version: 0,
+                publishedRevision: null,
+              },
+              (scope) =>
+                scope ===
+                trashScope({
+                  trashGeneration: 0,
+                  visibility: 'public',
+                  readers: [],
+                  coEditors: [],
+                }),
+            ),
           ).toEqual({ kind: 'trashed' });
           expect(await repository.usedAttachmentIds([file])).toEqual([file]);
           const restore = (notes: PostgresNoteRepository) =>

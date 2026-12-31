@@ -223,6 +223,7 @@ function draftOf(server: Server): NoteDraft {
   if (content === undefined) throw new Error('まだ作っていないノートを読んだ');
   const published = server.publications.at(-1);
   return {
+    trashScope: 'a'.repeat(64),
     ...CONTENTS[content],
     id: 'n1',
     createdByType: 'human',
