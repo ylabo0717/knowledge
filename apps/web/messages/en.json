@@ -66,7 +66,7 @@
     "title": "Log in",
     "heading": "Log in to knowledge",
     "confirm": "For security, log in again to confirm it's you. Then go back to the original tab and try again.",
-    "usageRecords": "About usage records",
+    "usageRecords": "We record how the service is used",
     "sso": "Log in with SSO",
     "ssoFailures": {
       "failed": "Couldn't log in with SSO. Try again.",

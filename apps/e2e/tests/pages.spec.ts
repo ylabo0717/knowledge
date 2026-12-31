@@ -86,7 +86,7 @@ test('ログインの画面は真ん中に出し、そこから移った先で�
   await expect(header).toBeHidden();
   const box = await page.getByRole('main').boundingBox();
   expect(box && box.x * 2 + box.width).toBe(600);
-  await page.getByRole('link', { name: '利用状況の記録について' }).click();
+  await page.getByRole('link', { name: '利用状況を記録しています' }).click();
   await page.waitForURL('/usage-records');
   await expect(header).toBeVisible();
   await page.goBack();

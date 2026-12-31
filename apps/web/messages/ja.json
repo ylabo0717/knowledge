@@ -66,7 +66,7 @@
     "title": "ログイン",
     "heading": "knowledge にログイン",
     "confirm": "安全のため、もう一度ログインして本人確認をしてください。終わったら元のタブに戻り、操作をやり直してください。",
-    "usageRecords": "利用状況の記録について",
+    "usageRecords": "利用状況を記録しています",
     "sso": "SSO でログイン",
     "ssoFailures": {
       "failed": "SSO でログインできませんでした。もう一度試してください。",
