@@ -4,7 +4,14 @@
  */
 
 import { escapeRegExp, identifierBoundaries } from './identifier.js';
-import { type BodyRange, type Markup, markupOf, type PlainText, plainRange } from './markup.js';
+import {
+  type BodyRange,
+  lineAround,
+  type Markup,
+  markupOf,
+  type PlainText,
+  plainRange,
+} from './markup.js';
 import type { NoteHeading } from './note.js';
 import { type TagKey, tagKey } from './tag.js';
 
@@ -496,13 +503,6 @@ function flagStart(body: string, index: number): number {
   let before = 0;
   while (isRegionalIndicator(body, index - 2 * (before + 1))) before++;
   return before % 2 === 1 ? index - 2 : index;
-}
-
-/** at を含む行の範囲 */
-function lineAround(body: string, at: number): BodyRange {
-  const start = at === 0 ? 0 : body.lastIndexOf('\n', at - 1) + 1;
-  const end = body.indexOf('\n', at);
-  return { start, end: end < 0 ? body.length : end };
 }
 
 /** 一致したところ（found）のうち、いちばん前の始まり。なければ本文の先頭 */

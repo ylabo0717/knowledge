@@ -1,12 +1,10 @@
 import { call, draft, published } from './awkward-data.ts';
-import { expect, test } from './people.ts';
+import { expect, openAt, test } from './people.ts';
 
 test('開いたまま日本時間の午前 0 時を過ぎると、今日のメモの予告と行き先が一緒に変わる', async ({
   writer,
 }) => {
-  await writer.clock.install({ time: new Date('2026-12-21T14:00:00Z') });
-  await writer.clock.pauseAt(new Date('2026-12-21T14:59:59Z'));
-  await writer.goto('/me/notes');
+  await openAt(writer, '/me/notes', new Date('2026-12-21T14:59:59Z'));
   const link = writer.getByRole('link', { name: /今日のメモ/ });
   await expect(link).toContainText('2026-12-21');
   await writer.clock.fastForward(1000);

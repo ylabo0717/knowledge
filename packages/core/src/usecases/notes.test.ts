@@ -66,7 +66,9 @@ import {
   closeIdleSessions,
   countOwnNotes,
   createNote,
+  editDraft,
   getDraft,
+  getDraftSections,
   getNote,
   getPublicNote,
   getRevision,
@@ -1787,6 +1789,110 @@ describe('updateNote', () => {
     const result = await updateNote(deps, agent, 'n-1', 3, { body: '新しい本文' });
     expect(written).toMatchObject({ version: 4 });
     expect(result).toEqual({ kind: 'updated', draft: written });
+  });
+});
+
+describe('getDraftSections と editDraft', () => {
+  const body = '## A\n\n一\n\n## B\n\n二\n';
+  const withDraft = (text = body, row: Partial<NoteForUpdate> = {}) => {
+    const s = setup();
+    s.lockedRows.set('n-1', locked({ body: text, ...row }));
+    s.drafts.set('n-1', draft({ body: text, version: 3 }));
+    return s;
+  };
+
+  it('見出しは下書きから取り出し、heading があればその節を返す。読めない人には not_found', async () => {
+    const { deps } = withDraft();
+    const render = vi.spyOn(deps.markdown, 'render');
+    const found = await getDraftSections(deps, human, 'n-1', 'B');
+    // 重い変換は、頼んだ人ごとに順番を待つ
+    expect(render.mock.calls.map(([, resolve]) => resolve.requestedBy)).toEqual([human.userId]);
+    expect(found).toMatchObject({ kind: 'found', section: '## B\n\n二\n' });
+    expect(await getDraftSections(deps, human, 'n-1', undefined)).toMatchObject({
+      headings: [{ anchor: 'A' }, { anchor: 'B' }],
+      section: null,
+    });
+    expect(await getDraftSections(deps, human, 'n-1', 'C')).toEqual({ kind: 'heading_not_found' });
+    for (const viewer of [other, admin, adminToken]) {
+      expect(await getDraftSections(deps, viewer, 'n-1', undefined)).toEqual({ kind: 'not_found' });
+    }
+    const complex = withDraft('TOO_COMPLEX');
+    expect(await getDraftSections(complex.deps, human, 'n-1', undefined)).toEqual({
+      kind: 'too_complex',
+    });
+  });
+
+  it('決めた範囲だけを替えた本文を、updateNote と同じ形で 1 回だけ書く', async () => {
+    for (const viewer of [human, agent]) {
+      const { deps, onlyDecision } = withDraft();
+      const whole = withDraft();
+      const next = '## A\n\n一\n\n## B\n\n三\n';
+      const result = await editDraft(deps, viewer, 'n-1', 3, {
+        heading: 'B',
+        oldText: '二',
+        newText: '三',
+      });
+      await updateNote(whole.deps, viewer, 'n-1', 3, { body: next });
+      const at = next.indexOf('三');
+      expect(result).toMatchObject({ kind: 'updated', changed: { start: at, end: at + 1 } });
+      // 版の ID だけは、作るたびに違う
+      const withoutIds = (decision: NoteUpdateDecision) =>
+        JSON.stringify(decision, (key, value) => (/^(id|revisionId)$/.test(key) ? '' : value));
+      expect(withoutIds(onlyDecision())).toBe(withoutIds(whole.onlyDecision()));
+    }
+  });
+
+  it('範囲が決まらないか、見出しを取り出せなければ、理由を返して何も書かない', async () => {
+    const { deps, onlyDecision } = withDraft();
+    expect(await editDraft(deps, human, 'n-1', 3, { heading: 'C', newText: '' })).toEqual({
+      kind: 'heading_not_found',
+    });
+    expect(onlyDecision()).toEqual({ kind: 'unchanged' });
+    const large = { oldText: '一', newText: 'あ'.repeat(400_000) };
+    expect(await editDraft(deps, human, 'n-1', 3, large)).toEqual({ kind: 'body_too_large' });
+    const complex = withDraft('TOO_COMPLEX 一');
+    const edit = { oldText: '一', newText: '二' };
+    expect(await editDraft(complex.deps, human, 'n-1', 3, { heading: 'A', ...edit })).toEqual({
+      kind: 'too_complex',
+    });
+    // ほかの人が編集していれば、見出しを取り出せないことより先に、updateNote と同じく伝える
+    const session = { editorId: 'u-other', startedAt: at, lastEditedAt: at };
+    const busy = withDraft('TOO_COMPLEX 一', { session });
+    expect(await editDraft(busy.deps, human, 'n-1', 3, { heading: 'A', ...edit })).toMatchObject({
+      kind: 'being_edited',
+    });
+    // 見出しを使わなければ、変換できない本文でも直せる
+    expect(await editDraft(complex.deps, human, 'n-1', 3, edit)).toMatchObject({ kind: 'updated' });
+  });
+
+  it('書けないか、編集中か、版が古ければ、範囲より先に updateNote と同じ理由で断る', async () => {
+    const edit = { heading: 'C', newText: '' };
+    const session = { editorId: 'u-other', startedAt: at, lastEditedAt: at };
+    const shown = {
+      id: 'r-2',
+      number: 2,
+      title: '',
+      tags: [] as string[],
+      emoji: null,
+      aiGenerated: false,
+      body,
+      authorType: 'human' as const,
+    };
+    const cases: [Viewer, number, Partial<NoteForUpdate>][] = [
+      [other, 3, { visibility: 'private' }],
+      [other, 3, { publishedRevision: shown }],
+      [human, 2, {}],
+      [agent, 3, { session }],
+    ];
+    for (const [viewer, version, row] of cases) {
+      const { deps, onlyDecision } = withDraft(body, row);
+      const result = await editDraft(deps, viewer, 'n-1', version, edit);
+      const whole = withDraft(body, row);
+      const refused = await updateNote(whole.deps, viewer, 'n-1', version, { body: '' });
+      expect(result.kind).not.toBe('updated');
+      expect(result).toEqual(refused);
+      expect(onlyDecision()).toEqual(whole.onlyDecision());
+    }
   });
 });
 
