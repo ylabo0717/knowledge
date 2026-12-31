@@ -1527,7 +1527,7 @@
   },
   "SecretWarning": {
     "found": "秘密情報（パスワードやアクセスキーなど）の可能性がある文字列が見つかりました。ほかの人に見せてよいか確認してください。",
-    "item": "{count, plural, =0 {} other {以前のバージョン {revisions} の}}{place, select, title {タイトル} tags {タグ} other {本文 {line} 行目}}（{description}）: <code>{excerpt}</code>",
+    "item": "{count, plural, =0 {} other {以前のバージョン {revisions} の}}{place, select, title {タイトル} tags {タグ} relations {関係の条件} other {本文 {line} 行目}}（{description}）: <code>{excerpt}</code>",
     "incomplete": "{past, select, yes {内容が長いか、以前に全員に公開したバージョンが多いため、秘密情報が含まれていないかを最後まで確認できませんでした。以前のバージョンも含めて、ほかの人に見せてよいか、ご自身で確認してください。} other {内容が長いため、秘密情報が含まれていないかを最後まで確認できませんでした。ほかの人に見せてよいか、ご自身で確認してください。}}"
   },
   "Publish": {

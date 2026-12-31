@@ -94,6 +94,7 @@ oracleProperty({
       tags: [],
       emoji: null,
       aiGenerated: false,
+      relations: [],
       readers: [],
       coEditors: [],
       editing: null,

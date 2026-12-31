@@ -16,6 +16,7 @@ import type {
   Viewer,
 } from '../domain/note.js';
 import { changedStatus, OPEN_TASKS_MAX } from '../domain/note.js';
+import type { NoteRelation } from '../domain/relation.js';
 import {
   type DiffStats,
   defaultRevisionSettings,
@@ -175,6 +176,7 @@ const draft = (over: Partial<NoteDraft> = {}): NoteDraft => ({
   emoji: null,
   aiGenerated: false,
   body: '下書きの本文',
+  relations: [],
   version: 0,
   publishedRevision: null,
   hasUnpublishedChanges: false,
@@ -194,6 +196,14 @@ const person = (handle: string): NoteOwner => ({
   disabled: false,
 });
 
+const relation: NoteRelation = {
+  id: 'rel-1',
+  kind: 'exception_to',
+  condition: 'push 済みのとき',
+  source: { heading: 'a', evidence: '起点の文' },
+  target: { noteId: 'n-2', revision: 1, heading: 'b', evidence: '相手の文' },
+};
+
 /** 最後まで調べて、何も見つからなかった検査の結果 */
 const clean: SecretScan = { findings: [], complete: true };
 
@@ -207,8 +217,11 @@ const secretFinding = (over: Partial<ContentSecret> = {}): ContentSecret => ({
   ...over,
 });
 
-/** ロックした行の公開中の版。ID と書いた人の種類は、テストで見るときだけ書く */
-type LockedPublished = Omit<NonNullable<NoteForUpdate['publishedRevision']>, 'id' | 'authorType'> &
+/** ロックした行の公開中の版。ID と書いた人の種類と関係は、テストで見るときだけ書く */
+type LockedPublished = Omit<
+  NonNullable<NoteForUpdate['publishedRevision']>,
+  'id' | 'authorType' | 'relations'
+> &
   Partial<NonNullable<NoteForUpdate['publishedRevision']>>;
 
 /** 更新や区切りのジョブがロックして読む行 */
@@ -231,11 +244,13 @@ const locked = ({
   emoji: null,
   aiGenerated: false,
   body: '前の本文',
+  relations: [],
   session: null,
   latestRevision: { id: 'r-2', number: 2, body: '前の本文', authorType: 'human' },
   publishedRevision: publishedRevision && {
     id: 'r-published',
     authorType: 'human',
+    relations: [],
     ...publishedRevision,
   },
   sharedRevision: null,
@@ -408,6 +423,9 @@ function setup() {
       listMentions: async () => {
         throw new Error('ノートの操作では使わない');
       },
+      listRelations: async () => {
+        throw new Error('使わない');
+      },
       listOutgoingLinks: async () => {
         throw new Error('ノートの操作では使わない');
       },
@@ -426,7 +444,7 @@ function setup() {
       listRevisions: async (noteId, scope) =>
         inScope(noteId, scope)
           .toSorted((a, b) => b.number - a.number)
-          .map(({ body, tags, emoji, aiGenerated, ...summary }) => summary),
+          .map(({ body, tags, emoji, aiGenerated, relations, ...summary }) => summary),
       findRevision: async (noteId, number, scope) =>
         inScope(noteId, scope).find((r) => r.number === number) ?? null,
       sharedPublishedRevisions: async () => new Set<string>(),
@@ -1623,6 +1641,7 @@ describe('updateNote', () => {
       emoji: null,
       aiGenerated: false,
       body: '新しい本文 #a',
+      relations: [],
       filesWrittenBy: human.userId,
       at,
       history: { kind: 'autosave', session: { editorId: human.userId, startedAt: at } },
@@ -1653,6 +1672,7 @@ describe('updateNote', () => {
       emoji: '📘',
       aiGenerated: true,
       body: '前の本文',
+      relations: [relation],
     };
     for (const changes of [
       { title: '題だけ' },
@@ -1892,6 +1912,7 @@ describe('getDraftSections と editDraft', () => {
       tags: [] as string[],
       emoji: null,
       aiGenerated: false,
+      relations: [],
       body,
       authorType: 'human' as const,
     };
@@ -2499,6 +2520,44 @@ describe('publishNote', () => {
       );
       expect((await publishNote(deps, human, 'n-1', 3, seen)).kind).toBe('published');
       expect(published(onlyPublication()).feedWorthy).toBe(false);
+    }
+  });
+
+  it('本文などが公開中の版と同じでも、付けた関係が 1 か所でも違えば公開する。同じなら何も書かない', async () => {
+    const { source, target } = relation;
+    for (const [relations, before, kind] of [
+      [[relation], [], 'published'],
+      [[], [relation], 'published'],
+      [[relation], [{ ...relation, source: { ...source }, target: { ...target } }], 'unchanged'],
+      ...(
+        [
+          { id: 'rel-2' },
+          { kind: 'resolves' },
+          { condition: 'ほかの条件' },
+          { source: { ...source, heading: null } },
+          { source: { ...source, evidence: 'ほかの文' } },
+          { target: { ...target, noteId: 'n-3' } },
+          { target: { ...target, revision: 2 } },
+          { target: { ...target, heading: null } },
+          { target: { ...target, evidence: 'ほかの文' } },
+        ] satisfies Partial<NoteRelation>[]
+      ).map((over) => [[relation], [{ ...relation, ...over }], 'published'] as const),
+    ] as const) {
+      const { deps, seen } = withLocked(
+        locked({
+          relations: [...relations],
+          publishedRevision: {
+            number: 2,
+            title: '前のタイトル',
+            tags: [],
+            emoji: null,
+            aiGenerated: false,
+            body: '前の本文',
+            relations: [...before],
+          },
+        }),
+      );
+      expect((await publishNote(deps, human, 'n-1', 3, seen)).kind).toBe(kind);
     }
   });
 
@@ -3898,6 +3957,7 @@ describe('版の履歴と復元', () => {
     tags: [],
     emoji: null,
     aiGenerated: false,
+    relations: [],
     body: `${number} の本文`,
     author: { id: human.userId, handle: 'owner', displayName: '持ち主', disabled: false },
     authorType: 'human',
@@ -4231,7 +4291,7 @@ describe('版の履歴と復元', () => {
     );
   });
 
-  const summary = ({ body, tags, emoji, aiGenerated, ...rest }: Revision) => rest;
+  const summary = ({ body, tags, emoji, aiGenerated, relations, ...rest }: Revision) => rest;
 
   /**
    * 版 1〜3 を持ち、版 2 を公開しているノート n-1。ロックして読む行は版 3 と同じ下書き。
@@ -4449,6 +4509,7 @@ describe('版の履歴と復元', () => {
           emoji: '📘',
           aiGenerated: true,
           body: '戻す本文\n二行目',
+          relations: [relation],
         }),
       ]);
       const result = await restoreRevision(deps, human, 'n-1', 1, 3);
@@ -4461,6 +4522,7 @@ describe('版の履歴と復元', () => {
         emoji: '📘',
         aiGenerated: true,
         body: '戻す本文\n二行目',
+        relations: [relation],
         filesWrittenBy: null,
         at,
         history: {
@@ -4552,13 +4614,14 @@ describe('版の履歴と復元', () => {
       expect(onlyDecision()).toEqual({ kind: 'unchanged' });
     });
 
-    it('題・タグ・絵文字・AI 生成の印・本文の 1 つでも違えば戻す', async () => {
+    it('題・タグ・絵文字・AI 生成の印・本文・関係の 1 つでも違えば戻す', async () => {
       for (const row of [
         { title: '1 の題', body: '違う本文' },
         { title: '違う題', body: '1 の本文' },
         { title: '1 の題', tags: ['違うタグ'], emoji: null, aiGenerated: false, body: '1 の本文' },
         { title: '1 の題', emoji: '📘', body: '1 の本文' },
         { title: '1 の題', aiGenerated: true, body: '1 の本文' },
+        { title: '1 の題', body: '1 の本文', relations: [relation] },
       ]) {
         const { deps, lockedRows, onlyDecision } = withHistory();
         lockedRows.set('n-1', locked(row));
@@ -4569,6 +4632,7 @@ describe('版の履歴と復元', () => {
           emoji: null,
           aiGenerated: false,
           body: '1 の本文',
+          relations: [],
         });
       }
     });

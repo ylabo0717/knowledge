@@ -67,6 +67,7 @@ const whole = (found: Partial<Pick<NoteConnections, 'relations' | 'suggestions'>
     heading: null,
   },
   relations: [],
+  typedRelations: [],
   suggestions: [],
   truncated: false,
   ...found,

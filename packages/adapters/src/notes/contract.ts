@@ -15,6 +15,7 @@ import type {
   NoteListQuery,
   NoteOwner,
   NotePublication,
+  NoteRelation,
   NoteRepository,
   NoteStatus,
   NoteSummary,
@@ -137,6 +138,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         emoji: null,
         aiGenerated: false,
         body: '',
+        relations: [],
         filesWrittenBy: f.owner.id,
         at: later,
         history: autosaveBy(f.owner.id, later),
@@ -232,6 +234,38 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
       await publish(f, c.id, publication(f, c.id, p));
       return c;
     };
+
+    /** noteId の、公開中の版に付ける関係 */
+    const relationTo = (
+      noteId: string,
+      over: Partial<Pick<NoteRelation, 'kind' | 'condition'>> = {},
+    ): NoteRelation => ({
+      id: crypto.randomUUID(),
+      kind: 'exception_to',
+      condition: '共有ブランチに push 済みのとき',
+      source: { heading: '取り消す', evidence: '打ち消すコミットを作る' },
+      target: { noteId, revision: 1, heading: null, evidence: 'reset で取り消す' },
+      ...over,
+    });
+
+    /** 公開したばかりのノートに関係を付けて、2 つ目の版で公開する */
+    const relate = async (
+      f: NoteRepositoryFixture,
+      id: string,
+      relations: NoteRelation[],
+      p: Partial<NotePublication> = {},
+    ) => {
+      await f.repository.update(id, (current) => {
+        if (current === null) throw new Error(`ノート ${id} がない`);
+        const { title, tags, body } = current;
+        return write(f, { title, tags, body, relations });
+      });
+      await publish(f, id, publication(f, id, { number: 2, ...p }));
+    };
+
+    /** ゴミ箱に入れる */
+    const discard = (f: NoteRepositoryFixture, id: string) =>
+      share(f, id, 'public', [], { deletedAt: later, purgeAfter: later });
 
     describe('transferNotes', () => {
       const transfer = (
@@ -570,6 +604,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           emoji: '📘',
           aiGenerated: true,
           body: '# 見出し',
+          relations: [],
           version: 0,
           publishedRevision: null,
           hasUnpublishedChanges: true,
@@ -787,6 +822,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           emoji: null,
           aiGenerated: false,
           body: '本文',
+          relations: [],
           session: { editorId: f.owner.id, startedAt: at, lastEditedAt: at },
           latestRevision: null,
           publishedRevision: null,
@@ -1318,6 +1354,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           emoji: '🧪',
           aiGenerated: true,
           body: '二の本文',
+          relations: [],
         });
         expect(await f.repository.findRevision(c.id, 1, 'all')).toMatchObject({
           title: '一の題',
@@ -4156,6 +4193,134 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
       });
     });
 
+    describe('listRelations', () => {
+      const day = (d: number) => new Date(`2026-11-2${d}T09:00:00.000+09:00`);
+      const briefOf = async (f: NoteRepositoryFixture, id: string, readableBy = f.owner.id) =>
+        (await f.repository.listRelations(id, readableBy)).map((r) => [
+          r.direction,
+          r.note.id,
+          r.revision,
+          r.relation.id,
+        ]);
+
+      it('公開中の版の関係を付けた順に、付けられた関係を付けたノートの公開した日時の新しい順に返す。相手は一覧と同じ形で、公開中の版の番号を添える', async () => {
+        const f = await create();
+        const [a, b, old, recent] = [
+          await published(f, {}, { at: day(1) }),
+          await published(f, {}, { at: day(2) }),
+          await published(f),
+          await published(f),
+        ];
+        const center = await published(f);
+        const relations = [
+          relationTo(a.id),
+          relationTo(b.id),
+          relationTo(a.id, { condition: null, kind: 'resolves' as const }),
+        ];
+        await relate(f, center.id, relations);
+        const [fromOld, first, second] = [
+          relationTo(center.id),
+          relationTo(center.id),
+          relationTo(center.id, { kind: 'depends_on' as const }),
+        ];
+        await relate(f, old.id, [fromOld], { at: day(3) });
+        await relate(f, recent.id, [first, relationTo(a.id), second], { at: day(4) });
+
+        const found = await f.repository.listRelations(center.id, f.owner.id);
+        expect(found.slice(0, 3).map((r) => r.relation)).toEqual(relations);
+        expect(found.slice(0, 3).map((r) => [r.direction, r.note.id, r.revision])).toEqual([
+          ['outgoing', a.id, 1],
+          ['outgoing', b.id, 1],
+          ['outgoing', a.id, 1],
+        ]);
+        expect(found.slice(3).map((r) => [r.direction, r.note.id, r.revision, r.relation])).toEqual(
+          [
+            ['incoming', recent.id, 2, first],
+            ['incoming', recent.id, 2, second],
+            ['incoming', old.id, 2, fromOld],
+          ],
+        );
+        const [summary] = await f.repository.findSummaries([a.id], f.owner.id);
+        expect(found[0]?.note).toEqual(summary);
+      });
+
+      it('下書きで付けても外しても、公開するまで変わらない。版から戻せる', async () => {
+        const f = await create();
+        const target = await published(f);
+        const source = await published(f);
+        const relation = relationTo(target.id);
+        const draft = { version: 5, relations: [relation] };
+        const { draft: written } = await f.repository.update(source.id, () => write(f, draft));
+        expect(written).toMatchObject({ relations: [relation], hasUnpublishedChanges: true });
+        expect(await briefOf(f, source.id)).toEqual([]);
+        expect(await briefOf(f, target.id)).toEqual([]);
+
+        const shown = await publish(f, source.id, publication(f, source.id, { number: 2 }));
+        expect(shown.draft).toMatchObject({ relations: [relation], hasUnpublishedChanges: false });
+        await f.repository.update(source.id, () => write(f, { version: 6, relations: [] }));
+        expect(await lockedRow(f, source.id)).toMatchObject({
+          relations: [],
+          publishedRevision: { relations: [relation] },
+        });
+        expect(await briefOf(f, source.id)).toEqual([['outgoing', target.id, 1, relation.id]]);
+        expect(await briefOf(f, target.id)).toEqual([['incoming', source.id, 2, relation.id]]);
+
+        await publish(f, source.id, publication(f, source.id, { number: 3 }));
+        expect(await briefOf(f, source.id)).toEqual([]);
+        expect(await briefOf(f, target.id)).toEqual([]);
+        expect(await f.repository.findRevision(source.id, 2, 'all')).toMatchObject({
+          relations: [relation],
+        });
+      });
+
+      it('相手が読めないか公開していないか、ゴミ箱にあれば、どちら向きも返さない。戻すとまた返す', async () => {
+        const f = await create();
+        const target = await published(f);
+        const source = await published(f);
+        const relation = relationTo(target.id);
+        await relate(f, source.id, [relation, relationTo(crypto.randomUUID())]);
+        const both = async (readableBy: string) => [
+          ...(await briefOf(f, source.id, readableBy)),
+          ...(await briefOf(f, target.id, readableBy)),
+        ];
+        const outgoing = ['outgoing', target.id, 1, relation.id];
+        const incoming = ['incoming', source.id, 2, relation.id];
+        expect(await both(f.other.id)).toEqual([outgoing, incoming]);
+
+        await share(f, target.id, 'private', []);
+        expect(await both(f.other.id)).toEqual([incoming]);
+        expect(await both(f.owner.id)).toEqual([outgoing, incoming]);
+        await share(f, target.id, 'public', []);
+        await share(f, source.id, 'private', []);
+        expect(await both(f.other.id)).toEqual([outgoing]);
+        await share(f, source.id, 'public', []);
+        await discard(f, source.id);
+        expect(await both(f.owner.id)).toEqual([outgoing]);
+      });
+
+      it.each(purgeWays)(
+        '%s でどちらのノートも完全に消せて、残ったノートの関係には出なくなる',
+        async (_, purge) => {
+          const f = await create();
+          for (const gone of ['source', 'target'] as const) {
+            const notes = { target: await published(f), source: await published(f) };
+            await relate(f, notes.source.id, [relationTo(notes.target.id)]);
+            await discard(f, notes[gone].id);
+            expect(await purge(f.repository, notes[gone], later)).toBeGreaterThan(0);
+            expect(await briefOf(f, notes.source.id)).toEqual([]);
+            expect(await briefOf(f, notes.target.id)).toEqual([]);
+          }
+        },
+      );
+
+      it('関係がないか、ID の形が正しくなければ空', async () => {
+        const f = await create();
+        const note = await published(f);
+        expect(await briefOf(f, note.id)).toEqual([]);
+        expect(await briefOf(f, 'not-a-uuid')).toEqual([]);
+      });
+    });
+
     describe('listMentions', () => {
       it('公開した本文で呼んだ人を一文と一緒に返し、公開し直すたびに置き換える', async () => {
         const f = await create();
@@ -4643,7 +4808,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         });
       });
 
-      it('draftAsBefore と publishedAsBefore は、下書きと公開中の版の題・タグ・絵文字・AI 生成の印・本文が、すべて前の版（なければ空）と同じか', async () => {
+      it('draftAsBefore と publishedAsBefore は、下書きと公開中の版の題・タグ・絵文字・AI 生成の印・本文・関係が、すべて前の版（なければ空）と同じか', async () => {
         const f = await create();
         const c = creation(f);
         await f.repository.create(c);
@@ -4653,6 +4818,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           emoji: '📝',
           aiGenerated: true,
           body: '本文',
+          relations: [relationTo(c.id)],
         };
         const same = async (draft: Partial<NoteUpdate>, number: number) => {
           await append(f, c.id, number, minutes(number), {}, { ...content, ...draft });
@@ -4660,7 +4826,14 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           return [note?.draftAsBefore, note?.publishedAsBefore];
         };
         const release = () => publish(f, c.id, publication(f, c.id, { revision: null }));
-        const empty = { title: '', tags: [], emoji: null, aiGenerated: false, body: '' };
+        const empty = {
+          title: '',
+          tags: [],
+          emoji: null,
+          aiGenerated: false,
+          body: '',
+          relations: [],
+        };
         expect(await same({}, 1)).toEqual([false, false]);
         expect(await same(empty, 2)).toEqual([true, false]);
         await release();
@@ -4672,9 +4845,10 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(await same({ emoji: '🎉' }, 8)).toEqual([false, false]);
         expect(await same({ aiGenerated: false }, 9)).toEqual([false, false]);
         expect(await same({ body: '別の本文' }, 10)).toEqual([false, false]);
-        expect(await same({}, 11)).toEqual([true, false]);
+        expect(await same({ relations: [] }, 11)).toEqual([false, false]);
+        expect(await same({}, 12)).toEqual([true, false]);
         await release();
-        expect(await same({ title: '別の題' }, 12)).toEqual([false, true]);
+        expect(await same({ title: '別の題' }, 13)).toEqual([false, true]);
       });
 
       it('ゴミ箱のノートと、ほかの人のノートは含めない。形の正しくない ID では空', async () => {
@@ -5484,6 +5658,8 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           { links: linksTo(target.id) },
         );
         const linking = await published(f, {}, { links: linksTo(c.id) });
+        await relate(f, c.id, [relationTo(target.id)], { links: linksTo(target.id) });
+        await relate(f, linking.id, [relationTo(c.id)], { links: linksTo(c.id) });
         await share(f, c.id, 'restricted', [f.other.id]);
 
         /** 読む人 userId に、どの操作がノート c を返すか */
@@ -5509,6 +5685,12 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
             listOutgoingLinks: has(
               (await r.listOutgoingLinks(linking.id, userId)).map((l) => l.note.id),
             ),
+            listRelationsIncoming: has(
+              (await r.listRelations(target.id, userId)).map((p) => p.note.id),
+            ),
+            listRelationsOutgoing: has(
+              (await r.listRelations(linking.id, userId)).map((p) => p.note.id),
+            ),
             findPublishedByTitles: has(
               (await r.findPublishedByTitles([title], userId)).map((p) => p.note.id),
             ),
@@ -5528,6 +5710,8 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           listBacklinks: shown,
           countBacklinks: shown,
           listOutgoingLinks: shown,
+          listRelationsIncoming: shown,
+          listRelationsOutgoing: shown,
           findPublishedByTitles: shown,
           isAttachmentListedFor: shown,
         });

@@ -178,6 +178,7 @@ const BODIES: Record<string, Record<string, unknown>> = {
   'POST /notes': { title: '題', markdown: '本文' },
   'PATCH /notes/{id}': { markdown: '書き直した本文' },
   'PATCH /notes/{id}/draft/section': { heading: '手順', newText: '書き直した節' },
+  'PATCH /notes/{id}/draft/relations': { remove: ['relation-1'] },
   'POST /notes/{id}/views': {},
   'POST /notes/{id}/publish': { visibility: 'public', publishedRevision: null },
   'PUT /notes/{id}/visibility': { visibility: 'private', publishedRevision: null },
@@ -394,6 +395,7 @@ describe('GET /openapi.json の文書どおりに送る', () => {
     );
     expect(drafting.map(({ name }) => name).toSorted()).toEqual([
       'PATCH /notes/{id}',
+      'PATCH /notes/{id}/draft/relations',
       'PATCH /notes/{id}/draft/section',
       'POST /attachments',
       'POST /attachments/upload-urls',
@@ -487,6 +489,7 @@ describe('GET /openapi.json の文書どおりに送る', () => {
       'PATCH /notes/{id}',
       'DELETE /notes/{id}',
       'PATCH /notes/{id}/draft/section',
+      'PATCH /notes/{id}/draft/relations',
       'POST /notes/{id}/publish',
       'DELETE /trash/{id}',
       'POST /notes/{id}/revisions/{number}/restore',
@@ -605,6 +608,7 @@ describe('書き込み前の確認条件', () => {
   const required: Record<string, string[]> = {
     'PATCH /notes/{id}': ['if-match'],
     'PATCH /notes/{id}/draft/section': ['if-match'],
+    'PATCH /notes/{id}/draft/relations': ['if-match'],
     'DELETE /notes/{id}': ['if-match'],
     'POST /notes/{id}/revisions/{number}/restore': ['if-match'],
     'POST /notes/{id}/restore': ['trashGeneration'],

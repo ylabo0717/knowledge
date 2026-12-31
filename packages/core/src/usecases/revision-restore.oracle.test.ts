@@ -24,7 +24,14 @@ oracleProperty({
         ? ['unchanged', false]
         : ['restored', true],
   driver: async ({ saves, same, reviewed }, observe) => {
-    const target = { title: '原稿', tags: [], emoji: null, aiGenerated: false, body: '初版' };
+    const target = {
+      title: '原稿',
+      tags: [],
+      emoji: null,
+      aiGenerated: false,
+      body: '初版',
+      relations: [],
+    };
     const version = 1 + saves;
     const current = {
       ...target,

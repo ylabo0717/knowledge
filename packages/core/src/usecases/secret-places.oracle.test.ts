@@ -1,5 +1,6 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import type { NoteDraft, Viewer } from '../domain/note.js';
+import type { NoteRelation } from '../domain/relation.js';
 import type { NoteForUpdate, NoteRepository } from '../ports/index.js';
 import type { ContentScan } from './content-secrets.js';
 import {
@@ -16,7 +17,7 @@ const viewers = {
   AI: { kind: 'token', userId: 'u-owner', tokenId: 't-1', scopes: ['notes:write'] } as Viewer,
 } satisfies Record<string, Viewer>;
 
-/** 題・タグ・本文のどこに秘密情報があるか。長いは、本文を調べきれない */
+/** 題・タグ・関係の条件・本文のどこに秘密情報があるか。長いは、本文を調べきれない */
 const contents = {
   なし: { title: '題', tags: ['手順', '共有'], body: '本文' },
   題: { title: '秘密', tags: ['手順', '共有'], body: '本文' },
@@ -24,13 +25,42 @@ const contents = {
   改行のある題: { title: '題\n秘密', tags: ['手順', '秘密'], body: '本文' },
   タグ: { title: '題', tags: ['手順', '秘密'], body: '本文' },
   本文: { title: '題', tags: [], body: '本文\n秘密' },
-  全部: { title: '秘密', tags: ['秘密', '秘密'], body: '秘密\n秘密' },
+  関係の条件: {
+    title: '題\n二行目',
+    tags: ['手順'],
+    body: '本文',
+    conditions: ['共有のとき', '秘密'],
+  },
+  全部: {
+    title: '秘密',
+    tags: ['秘密', '秘密'],
+    body: '秘密\n秘密',
+    conditions: ['秘密'],
+  },
   長い: { title: '題', tags: [], body: '長い' },
   題と長い本文: { title: '秘密', tags: [], body: '長い' },
   // 調べると、以前の版にかけてよい時間（5 秒）をちょうど使い切る
   遅い: { title: '題', tags: [], body: '遅い' },
-} as const;
+} satisfies Record<string, { title: string; tags: string[]; body: string; conditions?: string[] }>;
 type Content = keyof typeof contents;
+
+const place = { heading: null, evidence: '根拠' };
+const relation: NoteRelation = {
+  id: 'rel-1',
+  kind: 'exception_to',
+  condition: null,
+  source: place,
+  target: { ...place, noteId: 'n-2', revision: 1 },
+};
+/** その内容の下書きか版。条件のない関係は、調べるものがない */
+const written = (content: Content) => {
+  const { conditions = [], ...rest }: (typeof contents)[Content] & { conditions?: string[] } =
+    contents[content];
+  return {
+    ...rest,
+    relations: [null, ...conditions].map((condition) => ({ ...relation, condition })),
+  };
+};
 
 /** その内容で見つかるはずの場所。どの版かと、本文なら何行目かを添える */
 const places: Record<Content, string[]> = {
@@ -39,7 +69,8 @@ const places: Record<Content, string[]> = {
   改行のある題: ['title', 'tags'],
   タグ: ['tags'],
   本文: ['body:2'],
-  全部: ['title', 'tags', 'tags', 'body:1', 'body:2'],
+  関係の条件: ['relations'],
+  全部: ['title', 'tags', 'tags', 'relations', 'body:1', 'body:2'],
   長い: [],
   題と長い本文: ['title'],
   遅い: [],
@@ -196,7 +227,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      '新しく見える題・タグ・本文と、公開に変えると読めるようになる以前の版のどこかに秘密情報があるか、調べきれなければ、人が確かめるまで見せず、AI には見せさせない。見つけた場所はすべて伝える。もう見せている版と、見せない版は調べない。操作する前に人に見せる結果は、操作を止めるときの結果と同じ。印を外して公開するときは、確認した案内先が変わっていれば公開も解除もしない。',
+      '新しく見える題・タグ・関係の条件・本文と、公開に変えると読めるようになる以前の版のどこかに秘密情報があるか、調べきれなければ、人が確かめるまで見せず、AI には見せさせない。見つけた場所はすべて伝える。もう見せている版と、見せない版は調べない。操作する前に人に見せる結果は、操作を止めるときの結果と同じ。印を外して公開するときは、確認した案内先が変わっていれば公開も解除もしない。',
     authority:
       '監査のあとの依頼（題・タグと以前の版も確かめる）と、POST /notes/{id}/publish の説明',
     limits: '調べる間に公開範囲が変わる場合は notes.test.ts で確かめる。',
@@ -230,7 +261,7 @@ oracleProperty({
   model: expected,
   driver: async ({ operation, before, content, past, who, confirmed, mark }, observe) => {
     const history = pasts[past] ?? [];
-    const current = { ...contents[content], emoji: null, aiGenerated: false };
+    const current = { ...written(content), emoji: null, aiGenerated: false };
     const publishing = operation !== '公開範囲だけを公開にする';
     const publishedRevision = {
       ...(publishing ? { ...current, body: '前の公開' } : current),
@@ -305,7 +336,7 @@ oracleProperty({
         findRevision: async (_: string, number: number, scope: string) => {
           if (number === 9) return publishedRevision;
           const found = history.find((r) => r.number === number && (scope === 'all' || r.shared));
-          return found && !found.gone ? { ...contents[found.content], number } : null;
+          return found && !found.gone ? { ...written(found.content), number } : null;
         },
         changeAccess: async (_: string, decide: Parameters<NoteRepository['changeAccess']>[1]) => {
           const decision = decide(locked);

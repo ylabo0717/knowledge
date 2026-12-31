@@ -150,6 +150,12 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           .select({ targetId: schema.noteLinks.targetNoteId })
           .from(schema.noteLinks)
           .where(eq(schema.noteLinks.sourceNoteId, noteId)),
+        relations: (
+          await db
+            .select({ targetId: schema.noteRelations.targetNoteId })
+            .from(schema.noteRelations)
+            .where(eq(schema.noteRelations.sourceNoteId, noteId))
+        ).map((r) => r.targetId),
         mentions: await db
           .select({ userId: schema.noteMentions.userId, sentence: schema.noteMentions.sentence })
           .from(schema.noteMentions)
@@ -192,6 +198,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           renderedHtml: null,
           headings: null,
           excerpt: null,
+          relations: [],
           feedWorthy: false,
           sharedCharsAdded: null,
           sharedCharsRemoved: null,
@@ -343,6 +350,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         revisions: [],
         changes: [],
         links: [],
+        relations: [],
         mentions: [],
         events: [],
       });
@@ -435,6 +443,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         emoji: null,
         aiGenerated: false,
         body: '新しい本文',
+        relations: [],
         filesWrittenBy: null,
         at: later,
         events: [],
@@ -492,6 +501,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             renderedHtml: null,
             headings: null,
             excerpt: null,
+            relations: [],
             feedWorthy: false,
             sharedCharsAdded: null,
             sharedCharsRemoved: null,
@@ -508,6 +518,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             renderedHtml: null,
             headings: null,
             excerpt: null,
+            relations: [],
             feedWorthy: false,
             sharedCharsAdded: null,
             sharedCharsRemoved: null,
@@ -633,6 +644,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             renderedHtml: null,
             headings: null,
             excerpt: null,
+            relations: [],
             feedWorthy: false,
             sharedCharsAdded: null,
             sharedCharsRemoved: null,
@@ -736,6 +748,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             renderedHtml: '<p>公開した本文</p>',
             headings: [{ depth: 1, text: '題', anchor: '題', offset: 0 }],
             excerpt: '公開した本文',
+            relations: [],
             feedWorthy: true,
             // ほかの人に見せた版として、渡された文字数を書く
             sharedCharsAdded: 4,
@@ -1022,6 +1035,21 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       };
       const linksTo = (...notes: { id: string }[]) =>
         notes.map(({ id }) => ({ targetId: id, context: null }));
+
+      /** noteId の下書きの関係の相手を、notes にする */
+      const relateTo = (noteId: string, ...notes: { id: string }[]) =>
+        testDb.db
+          .update(schema.notes)
+          .set({
+            relations: notes.map(({ id }) => ({
+              id: uuidV7Ids.newId(),
+              kind: 'supplements' as const,
+              condition: null,
+              source: { heading: null, evidence: '本文' },
+              target: { noteId: id, revision: 1, heading: null, evidence: '本文' },
+            })),
+          })
+          .where(eq(schema.notes.id, noteId));
 
       /** 同じ行を待つ順を確認する。1 件目はテストの接続を、以降は直前に並んだ接続を待つ。 */
       async function waitingFor(
@@ -1735,6 +1763,69 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         expect((await rowsOf(source.id)).links).toHaveLength(2);
       });
 
+      it('関係の相手も、リンク先と一緒に ID の順に押さえ、途中で完全に消えた相手は索引に書かない', async () => {
+        const { owner, notes } = await drafts(4);
+        const [low, gone, high, source] = notes as [
+          NoteCreation,
+          NoteCreation,
+          NoteCreation,
+          NoteCreation,
+        ];
+        await relateTo(source.id, high, gone, low, high);
+        await withConnections(async (gate, first) => {
+          let publishing: Promise<unknown> | undefined;
+          await gate.transaction(async (tx) => {
+            await tx.select().from(schema.notes).where(eq(schema.notes.id, low.id)).for('update');
+            publishing = publishFirst(first, owner.id, source.id, { links: linksTo(high) });
+            await testDb.untilWaiting(1);
+            await tx.delete(schema.notes).where(inArray(schema.notes.id, [gone.id]));
+            await tx.select().from(schema.notes).where(eq(schema.notes.id, high.id)).for('update');
+          });
+          await publishing;
+        });
+        const rows = await rowsOf(source.id);
+        expect(rows.links).toEqual([{ targetId: high.id }]);
+        expect(rows.relations.toSorted()).toEqual([low.id, high.id]);
+      });
+
+      it('公開し直して外した関係の相手が、同じ時に完全に消えても、待ち合わない', async () => {
+        const { owner, repository, notes } = await drafts(3);
+        const [low, high, source] = notes as [NoteCreation, NoteCreation, NoteCreation];
+        await relateTo(source.id, low, high);
+        await publishFirst(repository, owner.id, source.id);
+        await relateTo(source.id);
+        await withConnections(async (gate, first) => {
+          let publishing: Promise<unknown> | undefined;
+          await gate.transaction(async (tx) => {
+            for (const { id } of [low, high]) {
+              await tx.select().from(schema.notes).where(eq(schema.notes.id, id)).for('update');
+            }
+            const unrelate = (id: string) =>
+              tx.delete(schema.noteRelations).where(eq(schema.noteRelations.targetNoteId, id));
+            await unrelate(high.id);
+            publishing = publishFirst(first, owner.id, source.id, {
+              revision: {
+                id: uuidV7Ids.newId(),
+                number: 2,
+                authorId: owner.id,
+                authorType: 'human',
+                tokenId: null,
+                startedAt: at,
+                endedAt: at,
+                charsAdded: 0,
+                charsRemoved: 0,
+                trigger: 'publish',
+              },
+            });
+            await testDb.untilWaiting(1);
+            await unrelate(low.id);
+            await tx.delete(schema.notes).where(inArray(schema.notes.id, [low.id, high.id]));
+          });
+          await publishing;
+        });
+        expect((await rowsOf(source.id)).relations).toEqual([]);
+      });
+
       it('公開し直して外したリンク先のノートが、同じ時にまとめて完全に消えても、待ち合わない', async () => {
         const { owner, repository, notes } = await drafts(3);
         const [low, high, source] = notes as [NoteCreation, NoteCreation, NoteCreation];
@@ -2083,6 +2174,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           revisions: [],
           changes,
           links: [],
+          relations: [],
           mentions: [],
           events: undefined,
         });

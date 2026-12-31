@@ -108,6 +108,7 @@ describe('exportOwnNotes', () => {
         pinned: false,
         acceptsComments: true,
         body: '最新の下書き',
+        relations: [],
       }))
       .sort((a, b) => (a.id < b.id ? -1 : 1));
     const notes = {

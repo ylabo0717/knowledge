@@ -163,6 +163,26 @@ const coverage: Record<string, Coverage> = {
   },
   'notes.getDraft': { tool: 'get_draft', calls: [{ id }] },
   'notes.getDraftSections': { tool: 'get_draft_section', calls: [{ id, heading: '手順' }] },
+  'notes.getDraftRelations': { tool: 'get_draft_relations', calls: [{ id }] },
+  'notes.changeDraftRelations': {
+    tool: 'change_note_relations',
+    calls: [
+      {
+        id,
+        version: 4,
+        add: [
+          {
+            kind: 'exception_to',
+            condition: 'push 済みのとき',
+            source: { heading: '手順', evidence: '一' },
+            target: { noteId: id, revision: 2, heading: null, evidence: '二' },
+          },
+        ],
+        remove: [id],
+      },
+    ],
+    renamed: { 'if-match': 'version' },
+  },
   'notes.editDraft': {
     tool: 'edit_draft',
     calls: [{ id, version: 4, heading: '手順', oldText: '一', newText: '二' }],

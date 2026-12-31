@@ -166,6 +166,7 @@ function setup(
     listAuthors: unused,
     resolveLinks: unused,
     listBacklinks: unused,
+    listRelations: async () => [],
     listOutgoingLinks: async () => linked.map((n) => ({ note: n, revision: 1, context: null })),
     listMentions: async () => mentioned.map((userId) => ({ userId, sentence: '' })),
     findPublishedByTitles: unused,

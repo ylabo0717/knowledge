@@ -58,6 +58,7 @@ oracleProperty({
       tags: [],
       emoji: null,
       aiGenerated: false,
+      relations: [],
       body: '原稿',
       session: null,
       latestRevision: null,

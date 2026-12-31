@@ -42,6 +42,7 @@ oracleProperty({
       tags: [],
       emoji: null,
       aiGenerated: false,
+      relations: [],
       body: '追記',
       session: { editorId: editor.id, startedAt: at, lastEditedAt: written ? at : null },
       latestRevision: null,

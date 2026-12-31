@@ -194,6 +194,22 @@ export const connectionRelation = z.object({
   evidence: connectionEvidence.nullable(),
 });
 
+/** 書き手が確かめて付けた関係の種類。関係を付けたノート（起点）から見た、相手との関係 */
+export const relationKind = z.enum(['exception_to', 'supplements', 'depends_on', 'resolves']);
+
+/**
+ * 書き手が確かめて付けた、種類のある関係。direction が outgoing なら求めたノートが付けた関係、incoming なら note が付けた関係。
+ * kind・condition・sourceEvidence は関係を付けた側から見たもの、targetEvidence は付けられた側の根拠で、どちらの文もいまの公開中の版にある
+ */
+export const typedRelation = z.object({
+  kind: relationKind,
+  direction: z.enum(['outgoing', 'incoming']),
+  condition: z.string().nullable(),
+  note: connectedNote,
+  sourceEvidence: connectionEvidence,
+  targetEvidence: connectionEvidence,
+});
+
 /**
  * 候補に挙げた理由。evidence は起点のノートで言及しているところ。
  * title_mention: かぎ括弧の中の文字が note の題とそのまま同じ。sameTitle が true なら、同じ題のノートがほかにもあり、どれを指すかは分からない。
@@ -229,6 +245,7 @@ export const noteConnections = z.object({
     revision: z.number().int(),
     heading: linkContext.shape.heading,
   }),
+  typedRelations: z.array(typedRelation),
   relations: z.array(connectionRelation),
   suggestions: z.array(connectionSuggestion),
   /** limit か、一度に調べるコードの数の上限のために、返していないものがあるか */
@@ -380,11 +397,11 @@ export const secretFinding = z.object({
   /** 当たった Gitleaks のルールの ID（aws-access-token など） */
   ruleId: z.string(),
   description: z.string(),
-  /** タイトル・タグ・本文のどれで見つけたか */
-  place: z.enum(['title', 'tags', 'body']),
+  /** タイトル・タグ・本文・ほかのノートとの関係の条件のどれで見つけたか */
+  place: z.enum(['title', 'tags', 'body', 'relations']),
   /** 公開にすると読めるようになる以前の版で見つけたなら、その番号。いまの内容で見つけたなら null */
   revision: z.number().int().nullable(),
-  /** 本文の何行目か（1 から）。タイトルとタグでは 1 */
+  /** 本文の何行目か（1 から）。本文のほかでは 1 */
   line: z.number().int(),
   /** その行。見つけた値は先頭の 4 文字だけを残して伏せる */
   excerpt: z.string(),
@@ -442,7 +459,7 @@ export const noteDraft = z.object({
   lastEditedByType: authorType,
   /** コメントを受け付けるか。note の acceptsComments と同じ */
   acceptsComments: z.boolean(),
-  /** 下書きのタイトル・タグ・本文の秘密情報の検査の結果。保存は止めず、書く画面が警告に使う */
+  /** 下書きのタイトル・タグ・関係の条件・本文の秘密情報の検査の結果。保存は止めず、書く画面が警告に使う */
   secrets: secretScan,
   updatedAt: z.iso.datetime({ offset: true }),
 });
@@ -883,6 +900,58 @@ export const noteTag = z
  * API は書いた表記のまま保存し、同じタグ（tagKey が同じもの）は最初の 1 つだけを残す
  */
 export const noteTags = z.array(noteTag).max(NOTE_TAGS_MAX);
+
+/** 1 つのノートに付けられる関係の数の上限。中核の NOTE_RELATIONS_MAX と同じ（apps/api の copied-rules.test.ts で突き合わせる） */
+export const NOTE_RELATIONS_MAX = 20;
+/** 関係の条件と、根拠の文の長さの上限 */
+export const RELATION_CONDITION_MAX_LENGTH = 200;
+export const RELATION_EVIDENCE_MAX_LENGTH = 500;
+
+/** 関係の根拠があるところ。heading は節の見出しの anchor で、最初の見出しより前なら null */
+const relationPlace = z.object({
+  heading: z.string().nullable(),
+  evidence: z.string().trim().min(1).max(RELATION_EVIDENCE_MAX_LENGTH),
+});
+
+/** 付ける関係 */
+const newRelation = z
+  .object({
+    kind: relationKind,
+    condition: z
+      .string()
+      .overwrite(toOneLine)
+      .min(1)
+      .max(RELATION_CONDITION_MAX_LENGTH)
+      .nullable()
+      .default(null),
+    source: relationPlace.strict(),
+    /** revision は、根拠を読んだ相手の公開中の版 */
+    target: relationPlace
+      .extend({ noteId: z.string(), revision: z.number().int().min(1) })
+      .strict(),
+  })
+  .strict();
+
+/** 関係の根拠と、それがいまもあるか */
+const placedEvidence = z.object({
+  heading: z.string().nullable(),
+  evidence: z.string(),
+  found: z.boolean(),
+});
+
+/**
+ * 下書きに付いている関係。id は外すときに送る。source はこの下書き、target は相手（note）の根拠で、found はその節と文が、いまの下書きと
+ * 相手の公開中の版にあるか。どちらかが false の関係は、公開してもつながりに出さない。target.revision は付けたときに確かめた版で、
+ * いまの公開中の版は note.revision
+ */
+export const draftRelation = z.object({
+  id: z.string(),
+  kind: relationKind,
+  condition: z.string().nullable(),
+  note: connectedNote,
+  source: placedEvidence,
+  target: placedEvidence.extend({ revision: z.number().int() }),
+});
 
 /** 自分のひな形にするノートに付けるタグ。書く画面の挿入の候補に並び、未完了タスク（GET /me/tasks）には出ない */
 export const TEMPLATE_TAG = 'ひな形';
@@ -2918,6 +2987,32 @@ const errors = {
     message:
       '本文が長すぎるか複雑すぎるため、見出しを取り出せませんでした。書き換えるときは、heading を付けず、oldText で場所を指定してください。',
   },
+  RELATIONS_REFUSED: {
+    status: 422,
+    message:
+      '付けられない関係があるため、変更しませんでした。problems の reason を確認してください。',
+    data: z.object({
+      problems: z.array(
+        z.object({
+          /** add の何番目か（0 から） */
+          index: z.number().int(),
+          reason: z.enum([
+            'self',
+            'target_not_found',
+            'target_changed',
+            'source_evidence_not_found',
+            'target_evidence_not_found',
+            'condition_required',
+            'duplicate',
+          ]),
+        }),
+      ),
+    }),
+  },
+  TOO_MANY_RELATIONS: {
+    status: 422,
+    message: `1 つのノートに付けられる関係は ${NOTE_RELATIONS_MAX} 件までです。要らない関係を外してください。`,
+  },
   BODY_TOO_LARGE: {
     status: 422,
     message: '書き換えたあとの本文が長すぎます。ノートを分けてください。',
@@ -3973,6 +4068,28 @@ export const contract = {
         }),
       ),
 
+    getDraftRelations: reader
+      .route({
+        method: 'GET',
+        path: '/notes/{id}/draft/relations',
+        summary: '下書きに付けた関係の取得（持ち主と共同編集者だけ）',
+        description:
+          '下書きに付けた、ほかのノートとの種類のある関係を、付けた順に返す。source はこの下書きの、target は相手の公開中の版の根拠で、本文を直して節か文がなくなったものは found が false になる。どちらかが false の関係は、公開してもつながり（GET /notes/{id}/connections）に出さない。相手をあなたが読めない関係は返さない。読める人と 404 になる場合は GET /notes/{id}/draft と同じ',
+        tags: ['notes'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        NOT_FOUND: errors.NOT_FOUND,
+        HEADINGS_UNAVAILABLE: errors.HEADINGS_UNAVAILABLE,
+      })
+      .input(z.object({ id: z.string() }))
+      .output(
+        noteDraft
+          .pick({ id: true, title: true, version: true })
+          .extend({ relations: z.array(draftRelation) }),
+      ),
+
     insights: reader
       .route({
         method: 'GET',
@@ -4012,7 +4129,7 @@ export const contract = {
         path: '/notes/{id}/connections',
         summary: 'ノートか節のつながり（参照と候補）',
         description:
-          'このノート（heading を付ければその節）から次に読むノートを、理由と根拠を付けて返す。relations は本文の内部リンクによる参照で、このノートからのリンク（outgoing）とこのノートへのリンク（incoming）を返す。scope が section のものは求めた節の中のリンク、note のものは節を特定できないノートどうしの関係。リンクの位置はリンク先ごとに最初の 1 か所だけを保存しているので、ほかの節で先にリンクしているノートは、節を求めると返さない（heading を省くと返す）。suggestions はリンクのない候補で、かぎ括弧の中の文字が題と同じノート（title_mention）と、同じ表記のエラーコード（ERR_数字）があるノート（same_identifier）。エラーコードは検索の索引から探すので、公開し直した直後のノートは、索引が更新されるまで返さない。候補の理由は言及しているという事実だけで、原因や対処が当てはまることは示さない。使う前に GET /notes/{id} で相手の節を読み、対象と条件を確かめる。根拠として示すのは、実際に読んだ版と見出し。どちらも 1 段だけで、合わせて limit 件まで。求めた節（heading を省けばノート全体）の中から書いたリンク、候補、残りの関係（このノートへのリンクと、節を特定できないリンク）の順に選び、残りがあれば truncated が true。revision には読んだ版の番号を渡し、いまの公開中の版でなければ 409 でいまの番号を返す。返すのは公開中の版があるノートのうち、一覧（GET /notes）と同じく公開ノート・自分の非公開ノート・自分が読める人に指定されたノートだけで、読めないノートは件数にも truncated にも表れない。閲覧（AI 参照）としては記録しない。このノートを読めなければ GET /notes/{id} と同じく 404',
+          'このノート（heading を付ければその節）から次に読むノートを、理由と根拠を付けて返す。typedRelations は、書いた人が確かめて付けた、種類のある関係。kind は関係を付けたノートから見た相手との関係で、exception_to は相手の例外（condition のとき）、supplements は相手の補足、depends_on は相手が前提として要る、resolves は相手に書いた問題への対策。direction が incoming なら、note がこのノートに付けた関係（このノートの例外・補足・対策か、このノートを前提とするもの）。節を求めれば、その節に根拠があるものだけを返す。relations は本文の内部リンクによる参照で、このノートからのリンク（outgoing）とこのノートへのリンク（incoming）を返す。scope が section のものは求めた節の中のリンク、note のものは節を特定できないノートどうしの関係。リンクの位置はリンク先ごとに最初の 1 か所だけを保存しているので、ほかの節で先にリンクしているノートは、節を求めると返さない（heading を省くと返す）。suggestions はリンクのない候補で、かぎ括弧の中の文字が題と同じノート（title_mention）と、同じ表記のエラーコード（ERR_数字）があるノート（same_identifier）。エラーコードは検索の索引から探すので、公開し直した直後のノートは、索引が更新されるまで返さない。候補の理由は言及しているという事実だけで、原因や対処が当てはまることは示さない。使う前に GET /notes/{id} で相手の節を読み、対象と条件を確かめる。根拠として示すのは、実際に読んだ版と見出し。どれも 1 段だけで、合わせて limit 件まで。種類のある関係、求めた節（heading を省けばノート全体）の中から書いたリンク、候補、残りの関係（このノートへのリンクと、節を特定できないリンク）の順に選び、残りがあれば truncated が true。revision には読んだ版の番号を渡し、いまの公開中の版でなければ 409 でいまの番号を返す。返すのは公開中の版があるノートのうち、一覧（GET /notes）と同じく公開ノート・自分の非公開ノート・自分が読める人に指定されたノートだけで、読めないノートは件数にも truncated にも表れない。閲覧（AI 参照）としては記録しない。このノートを読めなければ GET /notes/{id} と同じく 404',
         tags: ['notes'],
       })
       .errors({
@@ -4459,6 +4576,43 @@ export const contract = {
         }),
       ),
 
+    changeDraftRelations: drafter
+      .route({
+        method: 'PATCH',
+        path: '/notes/{id}/draft/relations',
+        inputStructure: 'detailed',
+        summary: '下書きに付ける関係の変更',
+        description: `下書きに、ほかのノートとの種類のある関係を付け（add）、外す（remove に関係の id）。直すときは、外して付け直す変更を 1 度に送る。もうない id は無視する。公開するまでほかの人には見えず、公開すると両方のノートのつながりに出る。相手のノートの内容と読める人は変えない。kind は、このノートから見た相手との関係で、exception_to は、condition のときの相手の例外（condition が要る）、supplements は相手の補足、depends_on は相手が前提として要る、resolves は相手に書いた問題への対策。新しいノートに置き換わったことは、関係ではなく PUT /notes/{id}/status で示す。source にはこの下書きの、target には相手の、根拠になる節（heading は見出しの anchor。最初の見出しより前なら null）と、その節にそのままある文（evidence。${RELATION_EVIDENCE_MAX_LENGTH} 文字まで）を送る。target.revision は、読んだ相手の公開中の版。付けられないものが 1 つでもあれば、何も書かずに 422 RELATIONS_REFUSED を返し、problems に理由をすべて挙げる。同じ種類・条件・節・相手の関係がもうあれば duplicate。書ける人・If-Match・編集中の人の扱いは PATCH /notes/{id} と同じ。応答は本文の代わりに、変えたあとの関係（relations）を返す`,
+        tags: ['notes'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        NOT_FOUND: errors.NOT_FOUND,
+        CONFLICT: errors.CONFLICT,
+        NOTE_BEING_EDITED: errors.NOTE_BEING_EDITED,
+        PRECONDITION_REQUIRED: errors.PRECONDITION_REQUIRED,
+        HEADINGS_UNAVAILABLE: errors.HEADINGS_UNAVAILABLE,
+        RELATIONS_REFUSED: errors.RELATIONS_REFUSED,
+        TOO_MANY_RELATIONS: errors.TOO_MANY_RELATIONS,
+      })
+      .input(
+        z.object({
+          params: z.object({ id: z.string() }),
+          headers: z.object({ 'if-match': versionTag.optional() }),
+          body: z
+            .object({
+              add: z.array(newRelation).max(NOTE_RELATIONS_MAX).default([]),
+              remove: z.array(z.string()).max(NOTE_RELATIONS_MAX).default([]),
+            })
+            .strict()
+            .refine((b) => b.add.length + b.remove.length > 0, {
+              message: 'add か remove に 1 つ以上を送ってください',
+            }),
+        }),
+      )
+      .output(noteDraft.omit({ markdown: true }).extend({ relations: z.array(draftRelation) })),
+
     publish: writer
       .route({
         method: 'POST',
@@ -4467,7 +4621,7 @@ export const contract = {
         inputStructure: 'detailed',
         summary: '公開する',
         description:
-          'いまの下書きを公開中の版にし、ほかの人に見せる。持ち主と共同編集者ができる。人も AI も同じ。ほかの共同編集者か持ち主が編集している間は、何も書かずに 409 NOTE_BEING_EDITED を返し、data.current にいまの下書き（編集している人は editing）を添える（If-Match の食い違いより先に確かめる。トークンでも同じ）。If-Match に、見ている下書きのバージョン番号を送る。本文の visibility と publishedRevision には、公開する人が確かめた公開範囲と、比べた公開中の版の番号（まだ公開していなければ null）を、下書きの値のまま必ず送る（AI も、直前に受け取った下書きの値を送る）。visibility が restricted なら、readers に下書きの readers のユーザー名（handle）をすべて送る（省くと、だれも指定していないと確かめたことになる）。共同編集者も確かめたときは、coEditors に同じ下書きの共同編集者全員のユーザー名を送る（いなければ空の配列。省けば共同編集者は照合しない）。If-Match と一緒に照合し、どれかがいまと違えば（ほかの画面で公開範囲か読める人を変えた・公開した）何もせずに 409 PUBLISH_TARGET_CHANGED を返し、data.current にいまの下書きを添える。まだ公開していなくても同じに照合する。visibility は確かめた値で、公開範囲は変えない（いまと違う値を送ると 409）。バージョン番号・公開範囲・公開中の版のどれかを省くと、照合しない公開になるので受け付けない（If-Match は 428、visibility と publishedRevision は 400）。If-Match も食い違えば、先に 409 CONFLICT を返す。下書きが公開中の版と同じ（まだ何も書いていないノートも含む）なら何もせずに 200 を返す。フィードに流すかは前に公開した版との差で決める。タイトル・タグ・本文に秘密情報らしいもの（Gitleaks の既定のルール）があるか、長すぎて時間の上限までに調べきれなければ、人の公開は 422 SECRETS_FOUND で止め、確かめて confirmSecrets: true を付ければ公開する。トークン（AI）の公開は confirmSecrets を付けても 422 SECRETS_REFUSED で断る。本文はここで HTML に変換する（作成と下書きの更新では変換しない）。本文の @ユーザー名 で呼んだ有効な人のうち、このノートを読める人に知らせる（同じノートからは 1 人 1 回だけ）。下書きのタグ・絵文字・AI 生成の印もここでほかの人に見えるようになる。変換が時間の上限までに終わらないか、メモリーを使いすぎるか、変換した HTML が大きくなりすぎれば、人も AI も 422 BODY_TOO_COMPLEX で断る。本文は Content-Type: application/json の JSON で送る（本文のない POST はフォームの送信と区別できない）',
+          'いまの下書きを公開中の版にし、ほかの人に見せる。持ち主と共同編集者ができる。人も AI も同じ。ほかの共同編集者か持ち主が編集している間は、何も書かずに 409 NOTE_BEING_EDITED を返し、data.current にいまの下書き（編集している人は editing）を添える（If-Match の食い違いより先に確かめる。トークンでも同じ）。If-Match に、見ている下書きのバージョン番号を送る。本文の visibility と publishedRevision には、公開する人が確かめた公開範囲と、比べた公開中の版の番号（まだ公開していなければ null）を、下書きの値のまま必ず送る（AI も、直前に受け取った下書きの値を送る）。visibility が restricted なら、readers に下書きの readers のユーザー名（handle）をすべて送る（省くと、だれも指定していないと確かめたことになる）。共同編集者も確かめたときは、coEditors に同じ下書きの共同編集者全員のユーザー名を送る（いなければ空の配列。省けば共同編集者は照合しない）。If-Match と一緒に照合し、どれかがいまと違えば（ほかの画面で公開範囲か読める人を変えた・公開した）何もせずに 409 PUBLISH_TARGET_CHANGED を返し、data.current にいまの下書きを添える。まだ公開していなくても同じに照合する。visibility は確かめた値で、公開範囲は変えない（いまと違う値を送ると 409）。バージョン番号・公開範囲・公開中の版のどれかを省くと、照合しない公開になるので受け付けない（If-Match は 428、visibility と publishedRevision は 400）。If-Match も食い違えば、先に 409 CONFLICT を返す。下書きが公開中の版と同じ（まだ何も書いていないノートも含む）なら何もせずに 200 を返す。フィードに流すかは前に公開した版との差で決める。タイトル・タグ・関係の条件・本文に秘密情報らしいもの（Gitleaks の既定のルール）があるか、長すぎて時間の上限までに調べきれなければ、人の公開は 422 SECRETS_FOUND で止め、確かめて confirmSecrets: true を付ければ公開する。トークン（AI）の公開は confirmSecrets を付けても 422 SECRETS_REFUSED で断る。本文はここで HTML に変換する（作成と下書きの更新では変換しない）。本文の @ユーザー名 で呼んだ有効な人のうち、このノートを読める人に知らせる（同じノートからは 1 人 1 回だけ）。下書きのタグ・絵文字・AI 生成の印・ほかのノートとの関係もここでほかの人に見えるようになる。変換が時間の上限までに終わらないか、メモリーを使いすぎるか、変換した HTML が大きくなりすぎれば、人も AI も 422 BODY_TOO_COMPLEX で断る。本文は Content-Type: application/json の JSON で送る（本文のない POST はフォームの送信と区別できない）',
         tags: ['notes'],
       })
       .errors({

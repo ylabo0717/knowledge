@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import {
   type connectedNote,
   dateTimeInput,
+  type draftRelation,
   type noteConnections,
   type noteDraft,
   type noteFormat,
@@ -14,13 +15,16 @@ import {
   addCoEditor,
   addReader,
   type ContentScan,
+  changeRelations,
   changeVisibility,
   createNote,
   type DraftEdit,
+  type DraftRelation,
   type EditedBody,
   editDraft,
   findSuccessor,
   getDraft,
+  getDraftRelations,
   getDraftSections,
   getNote,
   getPublicNote,
@@ -254,14 +258,44 @@ function toConnectedNoteOutput({ note, revision }: PublishedNote): z.input<typeo
   };
 }
 
+const toDraftRelationOutput = ({
+  relation: { id, kind, condition, source, target },
+  sourceFound,
+  targetFound,
+  ...connected
+}: DraftRelation): z.input<typeof draftRelation> => ({
+  id,
+  kind,
+  condition,
+  note: toConnectedNoteOutput(connected),
+  source: { ...source, found: sourceFound },
+  target: {
+    revision: target.revision,
+    heading: target.heading,
+    evidence: target.evidence,
+    found: targetFound,
+  },
+});
+
 function toConnectionsOutput({
   source: { note, revision, heading },
+  typedRelations,
   relations,
   suggestions,
   truncated,
 }: Extract<ListConnectionsResult, { kind: 'found' }>): z.input<typeof noteConnections> {
   return {
     source: { id: note.id, title: note.title, url: notePath(note.id), revision, heading },
+    typedRelations: typedRelations.map(
+      ({ kind, direction, condition, sourceEvidence, targetEvidence, ...connected }) => ({
+        kind,
+        direction,
+        condition,
+        note: toConnectedNoteOutput(connected),
+        sourceEvidence,
+        targetEvidence,
+      }),
+    ),
     relations: relations.map(({ direction, scope, evidence, ...connected }) => ({
       kind: 'references',
       direction,
@@ -398,6 +432,22 @@ export function notesRouter(deps: AppDeps) {
             throw errors.NOT_FOUND();
           case 'heading_not_found':
             throw errors.HEADING_NOT_FOUND();
+          case 'too_complex':
+            throw errors.HEADINGS_UNAVAILABLE();
+        }
+      }),
+    getDraftRelations: os.notes.getDraftRelations
+      .use(signedIn(deps))
+      .use(requireScope)
+      .handler(async ({ context, input, errors }) => {
+        const result = await getDraftRelations(deps, context.viewer, input.id);
+        switch (result.kind) {
+          case 'found': {
+            const { id, title, version } = result.draft;
+            return { id, title, version, relations: result.relations.map(toDraftRelationOutput) };
+          }
+          case 'not_found':
+            throw errors.NOT_FOUND();
           case 'too_complex':
             throw errors.HEADINGS_UNAVAILABLE();
         }
@@ -667,6 +717,44 @@ export function notesRouter(deps: AppDeps) {
             throw errors.TEXT_NOT_FOUND();
           case 'text_not_unique':
             throw errors.TEXT_NOT_UNIQUE();
+        }
+      }),
+    changeDraftRelations: os.notes.changeDraftRelations
+      .use(signedIn(deps))
+      .use(requireScope)
+      .handler(async ({ context, input, errors }) => {
+        const expectedVersion = input.headers['if-match'];
+        if (expectedVersion === undefined) throw errors.PRECONDITION_REQUIRED();
+        const result = await changeRelations(
+          deps,
+          context.viewer,
+          input.params.id,
+          expectedVersion,
+          input.body,
+        );
+        switch (result.kind) {
+          case 'updated': {
+            const { markdown: _, ...draft } = await draftOutput(context.viewer, result.draft);
+            return { ...draft, relations: result.relations.map(toDraftRelationOutput) };
+          }
+          case 'not_found':
+            throw errors.NOT_FOUND();
+          case 'forbidden':
+            throw errors.FORBIDDEN();
+          case 'conflict':
+            throw errors.CONFLICT({
+              data: { current: await draftOutput(context.viewer, result.current) },
+            });
+          case 'being_edited':
+            throw errors.NOTE_BEING_EDITED({
+              data: { current: await draftOutput(context.viewer, result.current) },
+            });
+          case 'too_complex':
+            throw errors.HEADINGS_UNAVAILABLE();
+          case 'refused':
+            throw errors.RELATIONS_REFUSED({ data: { problems: result.problems } });
+          case 'too_many':
+            throw errors.TOO_MANY_RELATIONS();
         }
       }),
     publish: os.notes.publish

@@ -68,6 +68,7 @@ const connections = (
     heading,
   },
   relations: [],
+  typedRelations: [],
   suggestions: [],
   truncated: false,
   ...found,

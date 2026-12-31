@@ -42,6 +42,7 @@ import {
   type Viewer,
   type Visibility,
 } from '../domain/note.js';
+import { type NoteRelation, sameRelations } from '../domain/relation.js';
 import {
   type DiffLine,
   type DiffStats,
@@ -151,7 +152,10 @@ function newRevision(
 }
 
 /** 下書きに書き、版に写す内容 */
-type NoteContent = Pick<NoteDraft, 'title' | 'tags' | 'emoji' | 'aiGenerated' | 'body'>;
+type NoteContent = Pick<
+  NoteDraft,
+  'title' | 'tags' | 'emoji' | 'aiGenerated' | 'body' | 'relations'
+>;
 /** 何も書いていないノートの内容 */
 export const EMPTY_CONTENT: NoteContent = {
   title: '',
@@ -159,19 +163,21 @@ export const EMPTY_CONTENT: NoteContent = {
   emoji: null,
   aiGenerated: false,
   body: '',
+  relations: [],
 };
 
-/** 題・タグ・絵文字・AI 生成の印・本文がすべて同じか。タグは付けた順も比べる */
+/** 題・タグ・絵文字・AI 生成の印・本文・関係がすべて同じか。タグと関係は付けた順も比べる */
 export const sameContent = (a: NoteContent, b: NoteContent): boolean =>
   a.title === b.title &&
   a.body === b.body &&
   a.emoji === b.emoji &&
   a.aiGenerated === b.aiGenerated &&
   a.tags.length === b.tags.length &&
-  a.tags.every((tag, i) => tag === b.tags[i]);
+  a.tags.every((tag, i) => tag === b.tags[i]) &&
+  sameRelations(a.relations, b.relations);
 
 /**
- * 下書きに、公開中の版と違う内容があるか。公開したことがあれば題・タグ・絵文字・AI 生成の印・本文で比べる。
+ * 下書きに、公開中の版と違う内容があるか。公開したことがあれば題・タグ・絵文字・AI 生成の印・本文・関係で比べる。
  * まだ公開していなければ、書いたもの（セッションか版）があるか。findDraft の hasUnpublishedChanges も同じ決まり
  */
 const hasUnpublishedChanges = (n: NoteForUpdate): boolean =>
@@ -221,7 +227,7 @@ export type CreateNoteResult =
  * 作った時点の版とセッションの扱いは NoteHistory のとおり。作ったノートは下書きで、「公開する」までは本人にしか見えない。
  * idempotency の key で同じ人がすでにノートを作っていれば、新しく作らない。中身の指紋が違えば key_reused を返す。
  * 同じでも、そのノートがゴミ箱にあれば、戻すまで読むことも公開することもできないので trashed を返す。
- * なければ、そのノートのいまの下書きの題・タグ・絵文字・AI 生成の印・本文が送った中身のままのときだけ created で返し、作ったあとに書き換わって
+ * なければ、そのノートのいまの下書きの題・タグ・絵文字・AI 生成の印・本文・関係が送った中身のままのときだけ created で返し、作ったあとに書き換わって
  * いれば changed を返す。書き換わった下書きを作成の結果として返すと、受け取った側は確かめていない内容をそのバージョン番号で
  * 公開できてしまう
  */
@@ -240,6 +246,7 @@ export async function createNote(
     emoji: input.emoji,
     aiGenerated: input.aiGenerated ?? false,
     body: input.body,
+    relations: [],
   };
 
   let history: NoteHistory;
@@ -443,6 +450,8 @@ export interface NoteChanges {
   /** 送ると下書きの AI 生成の印をこれにする */
   aiGenerated?: boolean;
   body?: string;
+  /** 下書きの関係をこれに置き換える。確かめたものだけを渡す（changeRelations） */
+  relations?: NoteRelation[];
 }
 
 export type UpdateNoteResult =
@@ -523,18 +532,21 @@ export async function updateNote(
   viewer: Viewer,
   id: string,
   expectedVersion: number,
-  changes: NoteChanges,
+  changes: Omit<NoteChanges, 'relations'>,
 ): Promise<UpdateNoteResult> {
   return writeDraft<never>(deps, viewer, id, expectedVersion, () => changes);
 }
 
-/** 下書きを書く。書く内容は、書いてよいことと版が合うことを確かめた本文から changesTo が決める。書けない理由（R）なら、何も書かずにそれを返す */
-async function writeDraft<R extends DraftEditRefusal | 'body_too_large' | 'too_complex'>(
+/**
+ * 下書きを書く。書く内容は、書いてよいことと版が合うことを確かめた本文から changesTo が決める。書けない理由（R）なら、何も書かずにそれを返す。
+ * conflict なら、版が合わないときと同じくいまの下書きを返す
+ */
+export async function writeDraft<R extends string>(
   deps: Pick<NoteDeps, 'notes' | 'ids' | 'clock'>,
   viewer: Viewer,
   id: string,
   expectedVersion: number,
-  changesTo: (body: string) => NoteChanges | R,
+  changesTo: (body: string) => NoteChanges | R | 'conflict',
 ): Promise<UpdateNoteResult | R> {
   const at = deps.clock.now();
   let refused: R | undefined;
@@ -544,6 +556,7 @@ async function writeDraft<R extends DraftEditRefusal | 'body_too_large' | 'too_c
     if (refusal !== null || current === null) return refusal ?? { kind: 'not_found' };
     if (current.version !== expectedVersion) return { kind: 'conflict' };
     const changes = changesTo(current.body);
+    if (changes === 'conflict') return { kind: 'conflict' };
     if (typeof changes === 'string') {
       refused = changes;
       return { kind: 'unchanged' };
@@ -557,6 +570,7 @@ async function writeDraft<R extends DraftEditRefusal | 'body_too_large' | 'too_c
       emoji: changes.emoji === undefined ? current.emoji : changes.emoji,
       aiGenerated: changes.aiGenerated ?? current.aiGenerated,
       body,
+      relations: changes.relations ?? current.relations,
       filesWrittenBy: viewer.userId,
       at,
     };
@@ -626,7 +640,7 @@ export async function getDraftSections(
 }
 
 /** 変換できなければ null。重い変換を続けて頼んだ人がほかの人を待たせないよう、頼んだ人を伝える */
-const headingsOf = async (
+export const headingsOf = async (
   { markdown }: Pick<NoteDeps, 'markdown'>,
   { userId }: Viewer,
   body: string,
@@ -658,14 +672,20 @@ export async function editDraft(
     if (seen?.version === expectedVersion) headings = await headingsOf(deps, viewer, seen.body);
   }
   let changed: EditedBody['changed'] = { start: 0, end: 0 };
-  const result = await writeDraft(deps, viewer, id, expectedVersion, (body) => {
-    if (headings === null) return 'too_complex';
-    const edited = editBody(body, headings, edit);
-    if (typeof edited === 'string') return edited;
-    if (growsTooLarge(body, edited.body)) return 'body_too_large';
-    changed = edited.changed;
-    return { body: edited.body };
-  });
+  const result = await writeDraft<DraftEditRefusal | 'body_too_large' | 'too_complex'>(
+    deps,
+    viewer,
+    id,
+    expectedVersion,
+    (body) => {
+      if (headings === null) return 'too_complex';
+      const edited = editBody(body, headings, edit);
+      if (typeof edited === 'string') return edited;
+      if (growsTooLarge(body, edited.body)) return 'body_too_large';
+      changed = edited.changed;
+      return { body: edited.body };
+    },
+  );
   if (typeof result === 'string') return { kind: result };
   return result.kind === 'updated' ? { ...result, changed } : result;
 }
@@ -739,7 +759,14 @@ export async function listRevisions(
   }
   const published = await revisionIn(deps.notes, id, publishedRevision, access);
   if (published === null) return { publishedRevision, revisions: [] };
-  const { tags: _tags, emoji: _emoji, aiGenerated: _ai, body: _body, ...summary } = published;
+  const {
+    tags: _tags,
+    emoji: _emoji,
+    aiGenerated: _ai,
+    body: _body,
+    relations: _relations,
+    ...summary
+  } = published;
   return { publishedRevision, revisions: [summary] };
 }
 
@@ -809,11 +836,11 @@ export type RestoreRevisionResult =
   | { kind: 'being_edited'; current: NoteDraft };
 
 /**
- * 過去の版に戻す（POST /notes/{id}/revisions/{number}/restore）。版の題・タグ・絵文字・AI 生成の印・本文を下書きに書き、戻した内容を新しい版にする。
+ * 過去の版に戻す（POST /notes/{id}/revisions/{number}/restore）。版の題・タグ・絵文字・AI 生成の印・本文・関係を下書きに書き、戻した内容を新しい版にする。
  * 人も AI も同じで、トークン経由なら戻した版は AI の版。公開中の版は変えないので、ほかの人に見せるには「公開する」を押す。
  * 編集中の人のセッションがあれば、戻す前の下書きで割り込みの人の版を作って先に閉じるので、上書きする下書きも版に残る。
  * 下書きが確認後に変わっていたら、戻す版と同じ内容でも conflict を返す。上げたバージョン番号で、ほかのタブや AI の次の書き込みは食い違いになる。
- * 下書きの題・タグ・絵文字・AI 生成の印・本文が戻す版と同じなら、何も書かずに unchanged を返す（同じ内容の版を重ねず、草にも数えない）。
+ * 下書きの題・タグ・絵文字・AI 生成の印・本文・関係が戻す版と同じなら、何も書かずに unchanged を返す（同じ内容の版を重ねず、草にも数えない）。
  * 読めるか・書けるかの扱いは updateNote と同じで、ない版は not_found
  */
 export async function restoreRevision(
@@ -825,7 +852,7 @@ export async function restoreRevision(
   number: number,
   expectedVersion: number,
 ): Promise<RestoreRevisionResult> {
-  // 版の題・タグ・本文は作ったあと書き換えないので、行をロックする前に読んでよい。戻せるのは持ち主と共同編集者だけなので、すべての版から探す
+  // 版の内容は作ったあと書き換えないので、行をロックする前に読んでよい。戻せるのは持ち主と共同編集者だけなので、すべての版から探す
   const target = await deps.notes.findRevision(id, number, 'all');
   return overwriteDraft(deps, viewer, id, target, (current) => current.version === expectedVersion);
 }
@@ -857,6 +884,7 @@ export async function overwriteDraft(
         emoji: target.emoji,
         aiGenerated: target.aiGenerated,
         body: target.body,
+        relations: target.relations,
         filesWrittenBy: null,
         at,
         ...standaloneRevisions(deps.ids, current, {
@@ -1074,7 +1102,7 @@ export type PublishNoteResult =
 /**
  * ノートを公開する（POST /notes/{id}/publish、「公開する」）。人も AI も同じ。
  * 編集中のセッションがあれば、いまの下書きで版を作って閉じ、その版を公開中の版にする。なければ最新の版を公開中の版にする。
- * 下書きの題・タグ・絵文字・AI 生成の印・本文が公開中の版と同じ（まだ何も書いていないノートも含む）なら何も書かずに unchanged を返す。
+ * 下書きの題・タグ・絵文字・AI 生成の印・本文・関係が公開中の版と同じ（まだ何も書いていないノートも含む）なら何も書かずに unchanged を返す。
  * 打って消しただけのセッションや、中身の同じ版があっても、公開し直さない。
  * 見ている下書きを公開するために、バージョン番号を照合する。読めるか・書けるか・バージョン番号の扱いは updateNote と同じ。
  * 題・タグ・本文に秘密情報があるか、長すぎて調べきれなければ、人の公開は confirmSecrets を付けるまで止め、AI の公開は断る。
