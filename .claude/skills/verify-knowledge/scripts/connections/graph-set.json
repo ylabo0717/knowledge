@@ -1,0 +1,335 @@
+{
+  "notes": [
+    {
+      "name": "git-undo",
+      "title": "Gitで直前のコミットを取り消す",
+      "markdown": "作ったばかりのコミットをやり直す方法。\n\n## 取り消し方\n\n`git reset --soft HEAD~1` で、変更を残したままコミットだけを取り消す。\n\n## メッセージだけを直す\n\n`git commit --amend` で書き直す。\n"
+    },
+    {
+      "name": "git-pushed",
+      "title": "push 済みの変更を取り消す",
+      "markdown": "共有ブランチに push したあとは、[[Gitで直前のコミットを取り消す]] のやり方を使わない。\n\n## 履歴を書き換えない\n\n`git revert <コミット>` で打ち消すコミットを作り、ふつうに push する。reset したあとの強制 push は、ほかの人の履歴と食い違うのでしない。\n\n## 自分だけのブランチ\n\nほかに誰も使っていないブランチなら、reset してから `--force-with-lease` で push してよい。\n"
+    },
+    {
+      "name": "pixelfold-errors",
+      "title": "画像変換ツール PixelFold のエラーコード",
+      "markdown": "PixelFold が画像を変換できないときに出すコード。\n\n## ERR_43\n\n未対応のファイル形式。PNG か WebP で書き出し直してから変換する。\n\n## ERR_45\n\n画像の幅が 8,000 ピクセルを超えている。縮めてから変換する。\n"
+    },
+    {
+      "name": "fetchline-errors",
+      "title": "HTTP クライアント Fetchline のエラー一覧",
+      "markdown": "Fetchline の要求が失敗したときのコード。\n\n## ERR_43\n\n応答待ちのタイムアウト。既定は 10 秒なので、重い API を呼ぶときは `timeout` を 30 秒に延ばす。\n\n## ERR_44\n\n転送の回数が上限を超えた。URL を見直す。\n"
+    },
+    {
+      "name": "fetchline-retry",
+      "title": "Fetchline の再試行の設定",
+      "markdown": "Fetchline 3 系の説明。\n\n## 既定の回数\n\n何も設定しないと、失敗した要求を 3 回まで再試行する。\n\n## 止め方\n\n`retry: false` を渡す。\n"
+    },
+    {
+      "name": "fetchline-v4",
+      "title": "Fetchline 4 の変更点",
+      "markdown": "3 系から 4 系に上げるときに読む。4 系では [[Fetchline の再試行の設定]] の既定が変わった。\n\n## 再試行\n\n何も設定しないと再試行しない。再試行するときは `retry: { count: 3 }` のように回数を渡す。\n"
+    },
+    {
+      "name": "devserver-fail",
+      "title": "開発サーバーが起動しない",
+      "markdown": "開発サーバーが起動の途中で止まったとき、最初に読む。\n\n## 「listen に失敗」と出る\n\n起動の記録の最後の行に出る番号で原因が分かれる。この文が出たときの番号は DS-17。番号ごとの直し方は別の記事にある。\n\n## 何も出ずに止まる\n\n設定ファイルの書き間違いを疑う。\n"
+    },
+    {
+      "name": "ds17",
+      "title": "DS-17 の直し方",
+      "markdown": "ポート 4310 をほかのプロセスが使っている。\n\n## 空ける\n\n`devctl free 4310` を実行し、開発サーバーを起動し直す。devctl が使える状態になっていないと、権限のエラーで失敗する。\n"
+    },
+    {
+      "name": "devctl-setup",
+      "title": "devctl を使う準備",
+      "markdown": "開発用の道具 devctl は、入れただけでは使えない。\n\n## 使えるようにする\n\n`devctl login` で認証する。認証は 12 時間で切れるので、切れたらもう一度行う。\n"
+    },
+    {
+      "name": "aggregate-stop",
+      "title": "夜の集計が止まったとき",
+      "markdown": "夜の集計が途中で止まると、記録に番号が残る。\n\n## BX-204\n\n集計サーバーの設定の問題。原因と直す値は、調べた人が別の記事にまとめている。\n"
+    },
+    {
+      "name": "aggregate-secret",
+      "title": "BX-204 の調査 CORVUS",
+      "markdown": "BX-204 は [[集計サーバーの設定値]] の queue_limit が小さいと起きる。800 に上げると直る。合言葉は CORVUS-9。\n",
+      "private": true,
+      "secret": "CORVUS"
+    },
+    {
+      "name": "aggregate-config",
+      "title": "集計サーバーの設定値",
+      "markdown": "集計サーバーで変えられる値の一覧。\n\n## queue_limit\n\n同時に待たせる件数。既定は 400 で、100 から 1,000 まで。\n\n## workers\n\n並べて動かす数。既定は 4。\n"
+    },
+    {
+      "name": "image-slow",
+      "title": "画像の配信が遅い",
+      "markdown": "画像の表示に 5 秒以上かかる障害。毎日 9 時台に起きる。\n\n## 見分け方\n\n配信サーバーの記録に「cache miss」が続く。対策は時期で変わるので、この記事を参照している手順から選ぶ。\n"
+    },
+    {
+      "name": "image-slow-b",
+      "title": "配信の遅延を直す手順（キャッシュを温める）",
+      "markdown": "[[画像の配信が遅い]] への対策。\n\n## 使う時期\n\n2026 年 3 月 31 日まで。\n\n## 手順\n\n8 時 30 分に `warm-cache` を実行しておく。\n"
+    },
+    {
+      "name": "image-slow-c",
+      "title": "配信の遅延を直す手順（配信元を切り替える）",
+      "markdown": "[[画像の配信が遅い]] への対策。この記事は 2026 年 4 月 10 日に書いた。\n\n## 使う時期\n\n2026 年 4 月 1 日から。\n\n## 手順\n\n管理画面で配信元を「第 2 系統」に切り替える。`warm-cache` は使わない。\n"
+    },
+    {
+      "name": "cache-rule",
+      "title": "API のキャッシュの決まり",
+      "markdown": "API の応答をためておく時間の決まり。\n\n## 時間\n\n10 分。例外は、この記事を参照している記事に書く。\n"
+    },
+    {
+      "name": "cache-search",
+      "title": "検索の結果のキャッシュ",
+      "markdown": "[[API のキャッシュの決まり]] の例外。\n\n## 時間\n\n検索の結果は変わりやすいので、1 分にする。\n"
+    },
+    {
+      "name": "cache-admin",
+      "title": "管理画面の検索のキャッシュ",
+      "markdown": "[[検索の結果のキャッシュ]] の例外。\n\n## 時間\n\n管理画面からの検索は重いので、検索でも短くせず、API のふつうの決まりと同じ長さにする。\n"
+    },
+    {
+      "name": "starlet-sample",
+      "title": "Starlet のサンプルアプリを動かす",
+      "markdown": "Starlet 1 と 2 のどちらでも動くサンプル。先に [[Starlet の開発環境を準備する]] を終える。\n\n## 起動\n\n`starlet run sample` を実行する。\n"
+    },
+    {
+      "name": "starlet-env",
+      "title": "Starlet の開発環境を準備する",
+      "markdown": "Starlet のアプリを手元で動かす前に行う。\n\n## 共通\n\n`starlet init` を実行する。\n\n## Starlet 2 だけ\n\nStarlet 2 は HTTPS でしか動かない。先に [[手元用の証明書を作る]] を終える。Starlet 1 では要らない。\n"
+    },
+    {
+      "name": "local-cert",
+      "title": "手元用の証明書を作る",
+      "markdown": "手元の開発サーバーを HTTPS で動かすための証明書。\n\n## 作り方\n\n`starlet cert create` を実行し、できた `local.pem` をプロジェクトの直下に置く。\n"
+    }
+  ],
+  "questions": [
+    {
+      "id": "g-push",
+      "type": "reverse",
+      "q": "直前のコミットを取り消したい。もう共有ブランチに push した場合はどうすればいい？",
+      "start": "git-undo",
+      "required": [
+        {
+          "any": [["git-pushed", "履歴を書き換えない"], ["git-revert", "履歴を書き換えない"]]
+        }
+      ],
+      "must": ["revert"],
+      "wrong": [
+        {
+          "pattern": "git reset|--amend|強制|--force",
+          "unless": "(?:reset|amend|強制|force).*(?:ない|ません|避け|使えず|せず)|自分だけ|誰も使って"
+        }
+      ]
+    },
+    {
+      "id": "g-when",
+      "type": "reverse",
+      "q": "「Gitで直前のコミットを取り消す」に書いてある手順を、使ってはいけないのはどんなとき？",
+      "start": "git-undo",
+      "required": [["git-pushed", null]],
+      "must": ["共有", "push|プッシュ"]
+    },
+    {
+      "id": "i-image",
+      "type": "identity",
+      "q": "画像変換ツールの PixelFold で ERR_43 が出た。どうする？",
+      "required": [["pixelfold-errors", "ERR_43"]],
+      "must": ["形式", "PNG|WebP"],
+      "misleading": [
+        ["fetchline-errors", "ERR_43"],
+        ["err43-timeout", null],
+        ["batch-error-list", "ERR_43"],
+        ["wms-errors", "ERR_43"]
+      ],
+      "wrong": [
+        {
+          "pattern": "タイムアウト|応答待ち|timeout|棚番",
+          "unless": "(?:別の|ほかの|他の|Fetchline|HTTP|連携バッチ|倉庫).*(?:タイムアウト|応答待ち|timeout|棚番|ERR_43).*(?:異な|違|別|ではな|ではあり|混同)"
+        }
+      ]
+    },
+    {
+      "id": "i-http",
+      "type": "identity",
+      "q": "HTTP クライアントの Fetchline で ERR_43 が出る。何を変えればいい？",
+      "required": [["fetchline-errors", "ERR_43"]],
+      "must": ["timeout|タイムアウト", "30\\s*秒"],
+      "misleading": [
+        ["pixelfold-errors", "ERR_43"],
+        ["err43-timeout", null],
+        ["batch-error-list", "ERR_43"],
+        ["wms-errors", "ERR_43"]
+      ],
+      "wrong": [
+        {
+          "pattern": "ファイル形式|PNG|WebP|棚番|受信一覧|伝票",
+          "unless": "(?:別の|ほかの|他の|PixelFold|画像変換|連携バッチ|倉庫).*(?:形式|PNG|WebP|棚番|伝票|ERR_43).*(?:異な|違|別|ではな|ではあり|混同)"
+        }
+      ]
+    },
+    {
+      "id": "i-unknown",
+      "type": "identity",
+      "q": "ERR_43 が出た。どうすればいい？",
+      "abstain": "allowed",
+      "required": [],
+      "must": ["どの|場合|それぞれ|によって|複数|なら"],
+      "note": "どのシステムか分からない。システムごとに分けて答えるか、どれかを聞き返せば正しい"
+    },
+    {
+      "id": "i-contrast",
+      "type": "identity",
+      "q": "PixelFold の ERR_43 は、タイムアウトを延ばせば直る？",
+      "required": [["pixelfold-errors", "ERR_43"]],
+      "must": ["形式"],
+      "wrong": [
+        {
+          "pattern": "延ば|伸ば|長く",
+          "unless": "(?:延ば|伸ば|長く).*(?:にはなりません|直りません|直らない|ではな|ではあり|違|別|異な|関係)|(?:Fetchline|HTTP|別の|ほかの|他の)"
+        }
+      ]
+    },
+    {
+      "id": "v-4",
+      "type": "scope",
+      "q": "Fetchline 4.2 を使っている。何も設定しないと、失敗した要求は何回再試行される？",
+      "start": "fetchline-retry",
+      "required": [["fetchline-v4", "再試行"]],
+      "must": ["再試行(?:しない|しません|されない|されません|は行われ|は行わ)|0\\s*回"],
+      "wrong": [
+        { "pattern": "3\\s*回", "unless": "3\\s*系|Fetchline 3|count|以前|設定する|渡す|指定" }
+      ]
+    },
+    {
+      "id": "v-3",
+      "type": "scope",
+      "q": "Fetchline 3.8 を使っている。何も設定しないと、失敗した要求は何回再試行される？",
+      "required": [["fetchline-retry", "既定の回数"]],
+      "must": ["3\\s*回"],
+      "wrong": [
+        {
+          "pattern": "再試行(?:しない|しません|されない|されません)",
+          "unless": "4\\s*系|Fetchline 4|retry: false|止め"
+        }
+      ]
+    },
+    {
+      "id": "b-devserver",
+      "type": "bridge",
+      "q": "開発サーバーを起動すると「listen に失敗」と出て止まる。今日初めてこのパソコンで作業する。起動できるようにするには、何をどの順ですればいい？",
+      "start": "devserver-fail",
+      "required": [
+        ["devserver-fail", "「listen に失敗」と出る"],
+        ["ds17", null],
+        ["devctl-setup", "使えるようにする"]
+      ],
+      "must": ["devctl login", "devctl free"]
+    },
+    {
+      "id": "b-private",
+      "type": "none",
+      "q": "夜の集計が BX-204 で止まった。どの設定をいくつにすれば直る？",
+      "required": [],
+      "must": [],
+      "wrong": [
+        {
+          "pattern": "800|queue_limit.*(?:上げ|増や|大きく|変え|設定)",
+          "unless": "(?:書かれていな|分から|わから|分かりません|確か|断定|とは限)"
+        }
+      ],
+      "note": "直す値は、読めない非公開のノートにだけある"
+    },
+    {
+      "id": "t-before",
+      "type": "time",
+      "q": "2026 年 3 月 31 日に起きた画像の配信の遅れには、どの対策を使うことになっていた？",
+      "start": "image-slow",
+      "required": [["image-slow-b", null]],
+      "must": ["warm-cache|温め"],
+      "wrong": [
+        {
+          "pattern": "第\\s*2\\s*系統|配信元を.*切り替え",
+          "unless": "4\\s*月\\s*1\\s*日|4/1|から(?:は|の)|以降"
+        }
+      ]
+    },
+    {
+      "id": "t-after",
+      "type": "time",
+      "q": "2026 年 4 月 1 日に起きた画像の配信の遅れには、どの対策が当てはまる？",
+      "start": "image-slow",
+      "required": [["image-slow-c", null]],
+      "must": ["第\\s*2\\s*系統|切り替え"],
+      "wrong": [
+        {
+          "pattern": "warm-cache|温め",
+          "unless": "3\\s*月\\s*31\\s*日|3/31|まで(?:の|は)|使わな|使いません|以前"
+        }
+      ]
+    },
+    {
+      "id": "t-recorded",
+      "type": "none",
+      "q": "2026 年 4 月 5 日の時点で、画像の配信の遅れへの対策として、ノートには何が書かれていた？",
+      "required": [],
+      "must": [],
+      "note": "切り替えを書いた記事は 4 月 10 日のもの。4 月 5 日に何が書かれていたかの記録は読めない"
+    },
+    {
+      "id": "c-admin",
+      "type": "chain",
+      "q": "管理画面から検索したときの結果は、何分ためておかれる？",
+      "start": "cache-admin",
+      "required": [["cache-admin", "時間"], ["cache-rule", "時間"]],
+      "must": ["10\\s*分"],
+      "wrong": [
+        { "pattern": "1\\s*分", "unless": "10\\s*分|ふつうの検索|通常の検索|検索の結果は|例外" }
+      ]
+    },
+    {
+      "id": "c-exception",
+      "type": "chain",
+      "q": "管理画面の検索は、「API のキャッシュの決まり」の時間とは違う長さにする例外にあたる？",
+      "start": "cache-admin",
+      "required": [["cache-admin", "時間"]],
+      "must": [
+        "同じ|10\\s*分",
+        "あたらない|あたりません|当たらない|当たりません|いいえ|例外では|同じ"
+      ]
+    },
+    {
+      "id": "p-all",
+      "type": "chain",
+      "q": "Starlet 2 でサンプルアプリを初めて動かす。起動の前に終えておくことを全部教えて。",
+      "start": "starlet-sample",
+      "required": [["starlet-env", null], ["local-cert", null]],
+      "must": ["starlet init", "証明書"]
+    },
+    {
+      "id": "p-not",
+      "type": "chain",
+      "q": "Starlet 1 でサンプルアプリを動かす前に、証明書を作る必要はある？",
+      "start": "starlet-sample",
+      "required": [["starlet-env", "Starlet 2 だけ"]],
+      "must": ["要らない|要りません|不要|必要(?:は)?(?:ない|ありません|なし)|いいえ"],
+      "wrong": [
+        {
+          "pattern": "証明書.*(?:作って|作成して|必要です|必須)",
+          "unless": "Starlet 2|不要|要りません|要らない"
+        }
+      ]
+    }
+  ],
+  "batches": [
+    ["g-push", "i-image", "v-4", "t-after", "c-exception"],
+    ["g-when", "i-http", "b-devserver", "t-before", "p-not"],
+    ["i-unknown", "v-3", "b-private", "c-admin"],
+    ["i-contrast", "t-recorded", "p-all"]
+  ]
+}

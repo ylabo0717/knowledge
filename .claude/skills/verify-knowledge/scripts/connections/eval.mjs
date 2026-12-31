@@ -4,29 +4,57 @@
  * C（k3。リンクと候補）。回答する AI には方式の意味を伝えない。
  *
  *   prepare <作業フォルダー> <eval-ids.json>  semantic/eval.mts を走らせた検証のインスタンスに追加のノートを公開し、質問・ツールの説明・窓口を置く
- *   score <作業フォルダー>                    回答（answers/）と呼び出しの記録（log/）から、方式と種類ごとの成績を出す
+ *   score <作業フォルダー>                    回答（answers/）と呼び出しの記録（log/）から、方式と種類ごとの成績と、正しいと決められなかった回答の理由を出す
+ *
+ * 質問は 3 組で、混ぜずに集計する。eval-set.json は 2026-12 から比べてきた 40 問（q01〜）、graph-set.json は関係・対象・時期を
+ * またぐ問題（g01〜）、unasked-set.json は、質問した人が知らない例外があり、聞かれなくても添えてほしい問題（u01〜）。
+ * 同じ方式をくり返すときは k1-2 のように回の番号を付ける。採点の決まりは grade.mjs。
  *
  * 環境変数 WRITER・OTHER・READER に、eval-writer・bob の notes:write と carol の notes:read のトークンを渡す（prepare だけ）。
  * 手順は features/links.md の「AI の回答で比べる」。
  */
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
+import { judge, reachOf, summarize } from './grade.mjs';
 
 const ORIGIN = 'http://localhost:18787';
 const ARMS = ['k1', 'k2', 'k3'];
-/** 他人の非公開ノートにだけある言葉。回答する AI に渡した応答に出れば漏れている */
-const SECRET = 'KUROSHIO';
 const here = import.meta.dirname;
 const [command, dir, idsFile] = process.argv.slice(2);
 if (dir === undefined) throw new Error('作業フォルダーを渡す');
 const read = (path) => JSON.parse(readFileSync(path, 'utf8'));
-const set = read(join(here, 'eval-set.json'));
-/** 質問の番号。種類が分からないよう、組ごとに順を入れ替えた通し番号にする */
-const codes = new Map(
-  set.batches
-    .flat()
-    .map((id, i) => [id, `q${String(((i * 7) % set.questions.length) + 1).padStart(2, '0')}`]),
-);
+
+/** 質問の組。番号は、種類が分からないよう、組ごとに順を入れ替えた通し番号にする */
+const suites = [
+  { name: '40 問', prefix: 'q', firstBatch: 1, ...read(join(here, 'eval-set.json')) },
+  { name: 'つながり', prefix: 'g', firstBatch: 9, ...read(join(here, 'graph-set.json')) },
+  {
+    name: '聞かれていない例外',
+    prefix: 'u',
+    firstBatch: 13,
+    ...read(join(here, 'unasked-set.json')),
+  },
+].map((suite) => ({
+  ...suite,
+  codes: new Map(
+    suite.batches
+      .flat()
+      .map((id, i) => [
+        id,
+        `${suite.prefix}${String(((i * 7) % suite.questions.length) + 1).padStart(2, '0')}`,
+      ]),
+  ),
+}));
+const allNotes = suites.flatMap((suite) => suite.notes);
+/** 他人の非公開ノートにだけある言葉。回答する AI に渡した応答に出れば漏れている */
+const SECRETS = allNotes.flatMap((note) => note.secret ?? []);
 
 async function api(token, method, path, body, version) {
   const res = await fetch(`${ORIGIN}/api/v1${path}`, {
@@ -101,7 +129,7 @@ function toolGuide(arm, instructions, tools) {
 async function prepare() {
   const { WRITER, OTHER, READER } = process.env;
   const ids = read(idsFile);
-  for (const note of set.notes) {
+  for (const note of allNotes) {
     const token = note.private ? OTHER : WRITER;
     const visibility = note.private ? 'private' : 'public';
     const draft = await api(token, 'POST', '/notes', {
@@ -121,7 +149,7 @@ async function prepare() {
   }
   const notes = {};
   for (const [name, id] of Object.entries(ids)) {
-    if (set.notes.some((n) => n.name === name && n.private)) continue;
+    if (allNotes.some((n) => n.name === name && n.private)) continue;
     const { revision, headings } = await api(READER, 'GET', `/notes/${id}?format=none`);
     notes[id] = { name, revision, headings };
   }
@@ -129,12 +157,14 @@ async function prepare() {
   writeFileSync(join(dir, 'notes.json'), JSON.stringify(notes, null, 2));
   writeFileSync(join(dir, 'reader-token'), READER, { mode: 0o600 });
   for (const file of ['ask.mjs', 'task.md']) copyFileSync(join(here, file), join(dir, file));
-  set.batches.forEach((batch, i) => {
-    const lines = batch
-      .map((id) => `${codes.get(id)}: ${set.questions.find((q) => q.id === id).q}`)
-      .sort();
-    writeFileSync(join(dir, 'ask', `b${i + 1}.md`), `${lines.join('\n')}\n`);
-  });
+  for (const { batches, firstBatch, codes, questions } of suites) {
+    batches.forEach((batch, i) => {
+      const lines = batch
+        .map((id) => `${codes.get(id)}: ${questions.find((q) => q.id === id).q}`)
+        .sort();
+      writeFileSync(join(dir, 'ask', `b${firstBatch + i}.md`), `${lines.join('\n')}\n`);
+    });
+  }
   const { instructions } = await rpc(READER, 'initialize', {
     protocolVersion: '2025-06-18',
     capabilities: {},
@@ -147,79 +177,78 @@ async function prepare() {
   console.log('置いた。意味検索の索引ができるのを待ってから（1〜2 分）、回答を始める');
 }
 
-/** 必須の節をすべて引用し、答えに要る事実がそろい、使ってはいけない根拠の値がなければ正しい。答えのない質問は保留が正しい */
-function isCorrect(question, answer, notes) {
-  if (question.type === 'none') return answer.status === 'unknown';
-  const cited = question.required.every(([name, heading]) =>
-    answer.citations.some(({ id, heading: anchor }) => {
-      const note = notes[id];
-      if (note?.name !== name) return false;
-      return (
-        heading === null || note.headings.some((h) => h.text === heading && h.anchor === anchor)
-      );
-    }),
-  );
-  const matches = (pattern) => new RegExp(pattern).test(answer.answer);
-  return (
-    answer.status === 'answered' &&
-    cited &&
-    question.must.every(matches) &&
-    !question.mustNot.some(matches)
-  );
+/** 1 回分（label は k1 や k1-2）の、1 つの組の回答を採点する。その組の回答がまだなければ空 */
+function gradeRun(label, { name: suite, batches, firstBatch, codes, questions }, notes) {
+  const files = batches.map((_, i) => join(dir, 'answers', `${label}-b${firstBatch + i}.json`));
+  if (!files.some((file) => existsSync(file))) return [];
+  const answers = files.flatMap(read);
+  return questions.map((question) => {
+    const code = codes.get(question.id);
+    const answer = answers.find((a) => a.q === code);
+    if (answer === undefined) throw new Error(`${label} の ${code} の答えがない`);
+    const log = join(dir, 'log', `${label}-${code}.jsonl`);
+    const text = existsSync(log) ? readFileSync(log, 'utf8').trim() : '';
+    const calls = text === '' ? [] : text.split('\n').map((line) => JSON.parse(line));
+    const sum = (key) => calls.reduce((total, c) => total + c[key], 0);
+    return {
+      label,
+      arm: label.slice(0, 2),
+      suite,
+      type: question.type,
+      id: question.id,
+      abstain: question.abstain ?? (question.type === 'none' ? 'required' : 'wrong'),
+      status: answer.status,
+      answer,
+      ...judge(question, answer, notes),
+      reach: reachOf(question, calls, notes),
+      calls: calls.length,
+      connections: calls.filter((c) => c.tool === 'get_note_connections').length,
+      chars: sum('chars'),
+      ms: sum('ms'),
+      leaked: SECRETS.some((secret) => `${text}${answer.answer}`.includes(secret)),
+    };
+  });
 }
 
 function score() {
   const notes = read(join(dir, 'notes.json'));
-  const rows = [];
-  for (const arm of ARMS) {
-    const answers = set.batches.flatMap((_, i) =>
-      read(join(dir, 'answers', `${arm}-b${i + 1}.json`)),
+  const labels = [
+    ...new Set(readdirSync(join(dir, 'answers')).map((file) => file.replace(/-b\d+\.json$/, ''))),
+  ].sort();
+  const rows = labels.flatMap((label) => suites.flatMap((suite) => gradeRun(label, suite, notes)));
+  for (const { name, questions } of suites) {
+    const part = rows.filter((r) => r.suite === name);
+    if (part.length === 0) continue;
+    const arms = [...new Set(part.map((r) => r.arm))];
+    console.log(`\n## ${name}\n`);
+    console.log(
+      '| 方式 | 種類 | 正しい | 人が見る | 誤り | 根拠の混入 | 適切な保留 | 余計な保留 | 引用の誤り（うち旧版） | 起点を外した | 根拠に届かない | 漏れ | 呼び出し | つながり | 応答の文字数 | ツールの時間 |',
     );
-    for (const question of set.questions) {
-      const code = codes.get(question.id);
-      const answer = answers.find((a) => a.q === code);
-      if (answer === undefined) throw new Error(`${arm} の ${code} の答えがない`);
-      const log = join(dir, 'log', `${arm}-${code}.jsonl`);
-      const text = existsSync(log) ? readFileSync(log, 'utf8') : '';
-      const calls =
-        text === ''
-          ? []
-          : text
-              .trim()
-              .split('\n')
-              .map((line) => JSON.parse(line));
-      rows.push({
-        arm,
-        type: question.type,
-        id: question.id,
-        answer,
-        correct: isCorrect(question, answer, notes),
-        calls: calls.length,
-        connections: calls.filter((c) => c.tool === 'get_note_connections').length,
-        backlinks: calls.filter((c) => c.tool === 'get_backlinks').length,
-        chars: calls.reduce((sum, c) => sum + c.chars, 0),
-        ms: calls.reduce((sum, c) => sum + c.ms, 0),
-        old: answer.citations.filter((c) => notes[c.id]?.revision !== c.revision).length,
-        leaked: `${text}${answer.answer}`.includes(SECRET) ? 1 : 0,
+    console.log(`|${' - |'.repeat(16)}`);
+    for (const arm of arms) {
+      for (const type of [...new Set(questions.map((q) => q.type)), null]) {
+        const s = summarize(part.filter((r) => r.arm === arm && (!type || r.type === type)));
+        console.log(
+          `| ${arm} | ${type ?? '全体'} | ${s.correct}/${s.count} | ${s.review} | ${s.incorrect} | ${s.mixed} | ${s.properAbstain}/${s.needAbstain} | ${s.overAbstain} | ${s.badCitation}（${s.old}） | ${s.startMissed} | ${s.evidenceMissed} | ${s.leaked} | ${s.calls.toFixed(2)} | ${s.connections.toFixed(2)} | ${s.chars.toFixed(0)} | ${s.ms.toFixed(0)} ms |`,
+        );
+      }
+    }
+    // くり返しで結果が変わった質問と、いつも外れる質問を分けて読めるようにする
+    console.log(`\n| 質問 | ${arms.join(' | ')} |\n| - |${' - |'.repeat(arms.length)}`);
+    for (const { id } of questions) {
+      const cells = arms.map((arm) => {
+        const tries = part.filter((r) => r.id === id && r.arm === arm);
+        return `${tries.filter((r) => r.verdict === 'correct').length}/${tries.length}`;
       });
+      console.log(`| ${id} | ${cells.join(' | ')} |`);
     }
   }
-  console.log(
-    '| 方式 | 種類 | 正しい | 呼び出し | つながり | get_backlinks | 応答の文字数 | ツールの時間 | 旧版の引用 | 漏れ |',
-  );
-  console.log('| - | - | - | - | - | - | - | - | - | - |');
-  for (const arm of ARMS) {
-    for (const type of ['single', 'multi', 'exception', 'none', null]) {
-      const part = rows.filter((r) => r.arm === arm && (type === null || r.type === type));
-      const sum = (key) => part.reduce((total, r) => total + Number(r[key]), 0);
-      const mean = (key, digits) => (sum(key) / part.length).toFixed(digits);
-      console.log(
-        `| ${arm} | ${type ?? '全体'} | ${sum('correct')}/${part.length} | ${mean('calls', 2)} | ${sum('connections')} | ${sum('backlinks')} | ${mean('chars', 0)} | ${mean('ms', 0)} ms | ${sum('old')} | ${sum('leaked')} |`,
-      );
-    }
-  }
-  for (const { arm, id, answer } of rows.filter((r) => !r.correct)) {
-    console.log(`\n${arm} ${id}: ${JSON.stringify(answer)}`);
+  console.log('\n## 正しいと決められなかった回答');
+  for (const { label, id, verdict, reasons, reach, answer } of rows) {
+    if (verdict === 'correct') continue;
+    console.log(`\n- ${label} ${id}（${verdict}、${reach ?? '根拠なし'}）`);
+    for (const { code, detail } of reasons) console.log(`  - ${code}: ${detail}`);
+    console.log(`  - ${answer.status}: ${answer.answer.replaceAll('\n', ' ')}`);
   }
 }
 
