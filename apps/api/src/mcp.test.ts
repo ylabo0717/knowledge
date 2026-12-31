@@ -1800,11 +1800,7 @@ describe('MCP（/mcp）', () => {
   it('コメントの書き込みは、再送で二重にならず、先の編集を上書きせず、ほかの人のコメントを変えない', async () => {
     const s = setup();
     const [alice, bob] = [await s.connect(s.token('alice')), await s.connect(s.token('bob'))];
-    const draft = await call<Draft>(alice, 'create_note', {
-      title: '手順',
-      markdown: '再起動する',
-      idempotencyKey: crypto.randomUUID(),
-    });
+    const draft = await newNote(alice, '手順');
     type Comment = { id: string; body: string; editedAt: string | null; authorType: string };
     const post = { id: draft.id, body: 'なぜ？', idempotencyKey: 'key-1' };
     expect((await callError(bob, 'create_comment', post)).code).toBe('NOT_FOUND');
@@ -1910,11 +1906,7 @@ describe('MCP（/mcp）', () => {
   it('通知は、一覧を取っても既読にならず、指定した通知だけを見たこと・既読にする', async () => {
     const s = setup();
     const [alice, bob] = [await s.connect(s.token('alice')), await s.connect(s.token('bob'))];
-    const draft = await call<Draft>(alice, 'create_note', {
-      title: '手順',
-      markdown: '再起動する',
-      idempotencyKey: crypto.randomUUID(),
-    });
+    const draft = await newNote(alice, '手順');
     await publishSeen(alice, draft);
     const comment = async (body: string) => {
       await call(bob, 'create_comment', { id: draft.id, body, idempotencyKey: body });
@@ -1953,11 +1945,7 @@ describe('MCP（/mcp）', () => {
     const s = setup();
     const [alice, bob] = [s.token('alice'), s.token('bob')];
     const owner = await s.connect(alice);
-    const draft = await call<Draft>(owner, 'create_note', {
-      title: '手順',
-      markdown: '再起動する',
-      idempotencyKey: crypto.randomUUID(),
-    });
+    const draft = await newNote(owner, '手順');
     const reader = await s.connect(bob);
     expect((await callError(reader, 'list_comments', { id: draft.id })).code).toBe('NOT_FOUND');
     await publishSeen(owner, draft);

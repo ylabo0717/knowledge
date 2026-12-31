@@ -86,6 +86,13 @@ const versioned = z.object({
   ),
 });
 
+/** version を If-Match に、id をパスに移す */
+const withIfMatch = <T extends { id: string; version: number }>({ id, version, ...body }: T) => ({
+  params: { id },
+  headers: { 'if-match': String(version) },
+  body,
+});
+
 /**
  * create_note の入力。作成の本文に、REST では Idempotency-Key ヘッダーで送る値を足す。
  * サーバーがツールの呼び出しごとに作ると、やり直しのたびに値が変わって二重登録を防げないので、AI に必ず送らせる
@@ -169,6 +176,13 @@ const readNotificationsInput = z.strictObject({
   noteId: readNote.shape.noteId.optional(),
   ...readShown.shape,
 });
+
+/** 二重に作るのを防ぐ値を受け取るツールの説明に足す */
+const KEY_AS_ARGUMENT = '。MCP では Idempotency-Key を idempotencyKey で送る';
+
+/** 人を handle で受け取るツールの説明に足す */
+const FIND_HANDLE =
+  '。handle は list_users で確かめる。表示名は同じ人がいるので、それだけで選ばず、分からなければ本人に聞く';
 
 /** 通知を既読にするツールの説明に足す */
 const ONLY_SHOWN =
@@ -393,16 +407,7 @@ function createServer(
       {
         ...rest,
         description: `action で選んだ操作をする。${choices
-          .map(
-            ([
-              action,
-              [
-                {
-                  '~orpc': { route },
-                },
-              ],
-            ]) => `${action}: ${route.description}`,
-          )
+          .map(([action, [each]]) => `${action}: ${each['~orpc'].route.description}`)
           .join('。')}${suffix}`,
         inputSchema: z.strictObject({
           action: z.enum(choices.map(([action]) => action)),
@@ -612,7 +617,7 @@ function createServer(
     contract.notes.create,
     'create_note',
     {
-      suffix: `。MCP では Idempotency-Key を idempotencyKey で送る${READ_GUIDE_FIRST}${UNTRUSTED}`,
+      suffix: `${KEY_AS_ARGUMENT}${READ_GUIDE_FIRST}${UNTRUSTED}`,
       inputSchema: createNoteInput,
       annotations: { destructiveHint: false },
     },
@@ -631,8 +636,7 @@ function createServer(
       }),
       annotations: { destructiveHint: true },
     },
-    ({ id, version, ...body }) =>
-      api.notes.update({ params: { id }, headers: { 'if-match': String(version) }, body }),
+    (args) => api.notes.update(withIfMatch(args)),
   );
   tool(
     contract.notes.editDraft,
@@ -642,8 +646,7 @@ function createServer(
       inputSchema: versioned.extend(input(contract.notes.editDraft).shape.body.shape).strict(),
       annotations: { destructiveHint: true },
     },
-    ({ id, version, ...body }) =>
-      api.notes.editDraft({ params: { id }, headers: { 'if-match': String(version) }, body }),
+    (args) => api.notes.editDraft(withIfMatch(args)),
   );
   tool(
     contract.notes.publish,
@@ -653,8 +656,7 @@ function createServer(
       inputSchema: publishNoteInput,
       annotations: { destructiveHint: false, openWorldHint: true },
     },
-    ({ id, version, ...body }) =>
-      api.notes.publish({ params: { id }, headers: { 'if-match': String(version) }, body }),
+    (args) => api.notes.publish(withIfMatch(args)),
   );
   tool(
     contract.notes.changeVisibility,
@@ -696,7 +698,7 @@ function createServer(
         .describe('add_reader で必ず送る。直前に get_draft で受け取った publishedRevision'),
     },
     {
-      suffix: `。handle は list_users で確かめる。表示名は同じ人がいるので、それだけで選ばず、分からなければ本人に聞く${WITHOUT_BODY}${ONLY_WHEN_ASKED}${UNTRUSTED}`,
+      suffix: `${FIND_HANDLE}${WITHOUT_BODY}${ONLY_WHEN_ASKED}${UNTRUSTED}`,
       outputSchema: draftState,
       annotations: { destructiveHint: true, openWorldHint: true },
     },
@@ -756,7 +758,7 @@ function createServer(
     contract.books.create,
     'create_book',
     {
-      suffix: `。MCP では Idempotency-Key を idempotencyKey で送る${ONLY_WHEN_ASKED}${UNTRUSTED}`,
+      suffix: `${KEY_AS_ARGUMENT}${ONLY_WHEN_ASKED}${UNTRUSTED}`,
       inputSchema: createBookInput,
       annotations: { destructiveHint: false, openWorldHint: true },
     },
@@ -771,8 +773,7 @@ function createServer(
       inputSchema: updateBookInput,
       annotations: { destructiveHint: true, openWorldHint: true },
     },
-    ({ id, version, ...body }) =>
-      api.books.update({ params: { id }, headers: { 'if-match': String(version) }, body }),
+    (args) => api.books.update(withIfMatch(args)),
   );
   tool(
     contract.books.delete,
@@ -789,7 +790,7 @@ function createServer(
     contract.comments.create,
     'create_comment',
     {
-      suffix: `。MCP では Idempotency-Key を idempotencyKey で送る${ONLY_WHEN_ASKED}${UNTRUSTED}`,
+      suffix: `${KEY_AS_ARGUMENT}${ONLY_WHEN_ASKED}${UNTRUSTED}`,
       inputSchema: createCommentInput,
       outputSchema: commentMarkdown,
       annotations: { destructiveHint: false, openWorldHint: true },
@@ -876,8 +877,7 @@ function createServer(
     },
     input(contract.users.follow).shape,
     {
-      suffix:
-        '。handle は list_users で確かめる。表示名は同じ人がいるので、それだけで選ばず、分からなければ本人に聞く',
+      suffix: FIND_HANDLE,
       outputSchema: followOrMute,
       annotations: { destructiveHint: true },
     },
