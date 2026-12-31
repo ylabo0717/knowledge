@@ -787,7 +787,6 @@ export class MemoryNoteRepository implements NoteRepository {
         const note: TokenWrittenNote = {
           id: row.id,
           title: row.title,
-          body: row.body,
           updatedAt: row.updatedAt,
           createdByType: row.createdByType,
           editing: row.session !== null,
@@ -1192,7 +1191,6 @@ export class MemoryNoteRepository implements NoteRepository {
               {
                 id: row.id,
                 title: row.title,
-                body: row.body,
                 visibility: row.visibility,
                 readers: this.peopleOf(row.readerIds),
                 coEditors: this.peopleOf(row.coEditorIds),
@@ -1208,6 +1206,21 @@ export class MemoryNoteRepository implements NoteRepository {
         (a, b) =>
           b.deletedAt.getTime() - a.deletedAt.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
       );
+  }
+
+  async draftBodyStarts(
+    userId: string,
+    ids: readonly string[],
+    length: number,
+  ): Promise<Map<string, string>> {
+    return new Map(
+      ids.flatMap((id) => {
+        const row = this.rows.get(id);
+        return row && (row.ownerId === userId || isDraftShownTo(accessOf(row), userId))
+          ? [[id, Array.from(row.body).slice(0, length).join('')] as const]
+          : [];
+      }),
+    );
   }
 
   async purgeTrashed(now: Date, eventsFor: (noteId: string) => DomainEvent[]): Promise<number> {

@@ -12,7 +12,7 @@ import {
   moveToTrash,
   type NoteDeps,
   overwriteDraft,
-  recoveryPreview,
+  withRecoveryPreviews,
 } from './notes.js';
 
 /*
@@ -75,7 +75,7 @@ const targets = async (
  * 失効したトークンでも読める。ないか、ほかの人のトークンなら null
  */
 export async function listTokenWrites(
-  deps: TokenWriteDeps & Pick<NoteDeps, 'secrets'>,
+  deps: TokenWriteDeps & Pick<NoteDeps, 'secrets' | 'clock'>,
   viewer: SessionViewer,
   tokenId: string,
   since: Date | null,
@@ -90,18 +90,17 @@ export async function listTokenWrites(
 } | null> {
   const tokenName = await deps.tokens.findName(viewer.userId, tokenId);
   if (tokenName === null) return null;
+  const found = (await targets(deps, viewer, tokenId, since)).map(({ note, plan }) => ({
+    ...plan,
+    revision: note.latestRevision,
+    updatedAt: note.updatedAt,
+  }));
   return {
     tokenName,
-    notes: await Promise.all(
-      (await targets(deps, viewer, tokenId, since)).map(async ({ note, plan }) => {
-        return {
-          ...plan,
-          revision: note.latestRevision,
-          updatedAt: note.updatedAt,
-          ...(await recoveryPreview(deps, viewer, note)),
-        };
-      }),
-    ),
+    notes: (await withRecoveryPreviews(deps, viewer, found)).map(({ note, ...preview }) => ({
+      ...note,
+      ...preview,
+    })),
   };
 }
 

@@ -94,6 +94,7 @@ function setup(notes: Note[]) {
     transferPreview: unused,
     transferNotes: unused,
     listTrash: unused,
+    draftBodyStarts: unused,
     listDrafts: unused,
     countOwn: unused,
     setPinned: unused,
