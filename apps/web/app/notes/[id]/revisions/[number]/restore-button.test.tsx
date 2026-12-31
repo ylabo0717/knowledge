@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ORPCError } from '@orpc/client';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -40,7 +41,7 @@ beforeEach(async () => {
   await act(async () =>
     root.render(
       <WithMessages>
-        <RestoreButton id="n-1" number={3} state="published" />
+        <RestoreButton id="n-1" number={3} version={0} state="published" />
       </WithMessages>,
     ),
   );
@@ -65,10 +66,23 @@ it('いまの下書きが変更履歴に残るよう、書く画面の保存が�
   await confirmRestore();
   expect(restore).not.toHaveBeenCalled();
   await act(async () => finish(true));
-  expect(restore).toHaveBeenCalledWith({ params: { id: 'n-1', number: 3 }, body: {} });
+  expect(restore).toHaveBeenCalledWith({
+    params: { id: 'n-1', number: 3 },
+    headers: { 'if-match': '"0"' },
+    body: {},
+  });
   expect(push).toHaveBeenCalledWith('/notes/n-1/edit');
   // 「戻る」で開く変更履歴を、戻す前のまま出さない
   expect(refresh).toHaveBeenCalledOnce();
+});
+
+it('下書きが変わったら、古い版を再送せずに確認を促す', async () => {
+  restore.mockRejectedValue(new ORPCError('CONFLICT', { defined: true, status: 409 }));
+  await confirmRestore();
+  expect(restore).toHaveBeenCalledOnce();
+  expect(push).not.toHaveBeenCalled();
+  expect(refresh).not.toHaveBeenCalled();
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('下書き');
 });
 
 it('戻し終える前にほかのページへ移っていたら、あとから書く画面へ飛ばさない', async () => {
@@ -126,7 +140,7 @@ it.each([
   await act(async () =>
     root.render(
       <WithMessages>
-        <RestoreButton id="n-1" number={3} state={state} />
+        <RestoreButton id="n-1" number={3} version={0} state={state} />
       </WithMessages>,
     ),
   );

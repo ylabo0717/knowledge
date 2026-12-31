@@ -28,6 +28,7 @@ describe('版の設計: 編集セッションと版', () => {
     ['agentClosesHumanSessionFirst', 'NoMixedRevision'],
     ['restoreClosesSessionFirst', 'NoLostHistory'],
     ['restoreBumpsVersion', 'NoLostUpdate'],
+    ['restoreChecksVersion', 'NoLostUpdate'],
     ['publishChecksVersion', 'NoUnseenPublish'],
   ];
   it.each(broken)('%s を守らないと %s が破れる', (rule, property) => {
