@@ -122,7 +122,8 @@ export function FollowButtons({
             : t(mode === 'release' ? 'unmuted' : 'afterUnmute'))}
       </span>
       {switchingTo && (
-        <span id={descriptionId} className="w-0 basis-full text-meta text-muted">
+        // 押すと「フォローを解除してミュートしました」と出て、すぐ戻せる。先に画面へは出さず、読み上げにだけ添える
+        <span id={descriptionId} className="sr-only">
           {t(switchingTo === 'mute' ? 'beforeMute' : 'beforeFollow')}
         </span>
       )}

@@ -2444,6 +2444,23 @@ describe('PATCH /notes/{id}', () => {
     expect(await res.json()).toMatchObject({ title: '二', markdown: '最初の本文', version: 2 });
   });
 
+  it('本文の別の行を保存した後は、同じ語句が残っていても古い版で部分更新しない', async () => {
+    const { patch, request, token, id } = await withNote();
+    const path = `/notes/${id}`;
+    const markdown = '最初の本文\n別の行';
+    expect((await patch(path, token, '"0"', { markdown })).status).toBe(200);
+    const change = { oldText: '最初の本文', newText: '変更した本文' };
+    await expectProblem(
+      await patch(`${path}/draft/section`, token, '"0"', change),
+      409,
+      'CONFLICT',
+    );
+    const read = async () => (await request(`${path}/draft`, token)).json();
+    expect(await read()).toMatchObject({ version: 1, markdown });
+    expect((await patch(`${path}/draft/section`, token, '"1"', change)).status).toBe(200);
+    expect(await read()).toMatchObject({ version: 2, markdown: '変更した本文\n別の行' });
+  });
+
   it('If-Match が古ければ 409 で、data.current に最新の下書きを添え、書き込まない', async () => {
     const { patch, request, token, id } = await withNote();
     await patch(`/notes/${id}`, token, '"0"', { markdown: '先に書いた本文' });
@@ -5725,6 +5742,27 @@ describe('共同編集者（PUT / DELETE /notes/{id}/co-editors/{handle}、POST 
       call('PUT', `/co-editors/${handle}`, auth, {});
     return { ...s, alice, bob, carol, cookies, id, call, ok, add };
   };
+
+  it('公開を確認した後に非公開にすると招待を断り、再公開後は同じ招待で下書きを読める', async () => {
+    const { add, call, ok, putVisibility, id, cookies } = await withNote();
+    expect(await ok(await call('GET', '/draft', cookies.alice))).toMatchObject({
+      visibility: 'public',
+      coEditors: [],
+    });
+    await ok(await putVisibility(id, cookies.alice, 'private'));
+    await expectProblem(await add('bob'), 409, 'NOTE_PRIVATE');
+    await expectProblem(await call('GET', '/draft', cookies.bob), 404, 'NOT_FOUND');
+    expect(await ok(await call('GET', '/draft', cookies.alice))).toMatchObject({
+      visibility: 'private',
+      coEditors: [],
+    });
+    await ok(await putVisibility(id, cookies.alice, 'public'));
+    await ok(await add('bob'));
+    expect(await ok(await call('GET', '/draft', cookies.bob))).toMatchObject({
+      visibility: 'public',
+      markdown: '本文',
+    });
+  });
 
   it('足した人は GET /me/notes?state=co_editing で、持ち主の付いたノートを読む。自分のノートの一覧と件数には混ざらず、読んだ人の数とピン留めは見えない', async () => {
     const { id, ok, add, call, request, createNote, alice, bob, cookies } = await withNote();

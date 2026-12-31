@@ -6,6 +6,7 @@ import { expect, it } from 'vitest';
 import { parse } from 'yaml';
 import playwright from '../apps/e2e/playwright.config.ts';
 import manual from '../apps/e2e/playwright.manual.config.ts';
+import { missingConfirmations } from './check-confirmations.mjs';
 
 /** CI は、テストを分けて別々のジョブで走らせる。分け方を変えたときに、どのジョブでも走らないテストが出ないことを確かめる */
 const workflows = new URL('../.github/workflows/', import.meta.url);
@@ -558,4 +559,35 @@ it('判定情報が取れない場合やオーナーの再実行でも通常の�
     expect(verdict({ actor: owner, review: 'success', error })).toBe(1);
   expect(verdict({ trigger: owner.login, review: 'success' })).toBe(0);
   expect(verdict({ error: 'compare', review: 'success' })).toBe(0);
+});
+
+it('APIの実行結果から、確認を伴う操作の検査漏れを見つける', () => {
+  const api = parse(ci).jobs.test.strategy.matrix.include.find(
+    (job: { name: string }) => job.name === 'API',
+  );
+  expect(api.run.trim()).toBe(
+    'pnpm --filter @knowledge/api test --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/api.json"\nnode scripts/check-confirmations.mjs "$RUNNER_TEMP/api.json"',
+  );
+  const file = 'notes.test.ts';
+  const checks = { 'DELETE /notes/{id}': { file, titles: ['移動', '復元'] } };
+  const result = (...statuses: string[]) => ({
+    name: join(process.cwd(), 'apps/api/src', file),
+    assertionResults: statuses.map((status, i) => ({ title: i ? '復元' : '移動', status })),
+  });
+  expect(missingConfirmations({ testResults: [] }, {})).not.toEqual([]);
+  expect(
+    missingConfirmations({ testResults: [] }, { 'DELETE /notes/{id}': { file, titles: [] } }),
+  ).not.toEqual([]);
+  const pass = result('passed', 'passed');
+  expect(missingConfirmations({ testResults: [pass] }, checks)).toEqual([]);
+  for (const suite of [
+    result('passed'),
+    result('passed', 'pending'),
+    result('passed', 'todo'),
+    result('passed', 'failed'),
+    result('passed', 'passed', 'passed'),
+    { ...pass, name: 'other.test.ts' },
+  ]) {
+    expect(missingConfirmations({ testResults: [suite] }, checks).length).toBeGreaterThan(0);
+  }
 });

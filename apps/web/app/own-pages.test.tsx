@@ -34,6 +34,17 @@ const api = {
       months: [],
       notes: [],
     }),
+    yearReview: async () => ({
+      period: { from: '2025-01-01', to: '2025-12-31' },
+      notes: [],
+      inheritedCount: 0,
+      readers: 0,
+      likes: 0,
+      aiReferences: 0,
+      contributions: [],
+      topNotes: [],
+      longRead: null,
+    }),
     follows: {
       list: async () => ({
         tags: [],
@@ -103,6 +114,7 @@ vi.mock('next/navigation', async (original) => ({
 
 import OpenTasksPage from './me/notes/tasks/page';
 import MyPage from './me/page';
+import YearReviewPage from './me/years/[year]/page';
 import UserPage from './users/[handle]/page';
 
 async function htmlOf(page: ReactNode) {
@@ -146,8 +158,29 @@ it('担当する4件のうち引き継ぎ3件と現在全員に公開してい�
   });
   const html = await htmlOf(<MyPage />);
   expect(html).toContain('2026/11/26 0:20 JST');
-  expect(html).toContain('自分が作成 1 件、引き継ぎ 3 件。現在、全員に公開中 3 件。');
+  expect(html).toContain('自分で作成 1 件、引き継ぎ 3 件。いま全員に公開中 3 件。');
 });
+
+it.each([
+  ['読まれた月', { readers: 2, aiReferences: 0 }, { bars: true, table: true }],
+  ['AI だけが参照した月', { readers: 0, aiReferences: 4 }, { bars: false, table: true }],
+  ['反応のない月', { readers: 0, aiReferences: 0 }, { bars: false, table: false }],
+])(
+  'マイページは、%sだけなら、中身のある棒と表だけを出し、引き継ぎがなければ内訳を出さない',
+  async (_, counts, shown) => {
+    const insights = await api.me.insights();
+    vi.spyOn(api.me, 'insights').mockResolvedValueOnce({
+      ...insights,
+      months: [{ month: '2026-11-01', ...counts }] as never[],
+    });
+    const html = await htmlOf(<MyPage />);
+    expect({
+      bars: html.includes('aria-label="月ごとの読者（延べ）"'),
+      table: html.includes('月ごとの表'),
+    }).toEqual(shown);
+    expect(html).not.toContain('引き継ぎ 0 件');
+  },
+);
 
 it('ノートごとの集計に、読者数と閲覧回数を並べる。集計待ちなら、どちらも 0 とは書かない', async () => {
   const insights = await api.me.insights();
@@ -166,7 +199,9 @@ it('ノートごとの集計に、読者数と閲覧回数を並べる。集計�
   });
   const html = await htmlOf(<MyPage />);
   const rows = (html.split('id="note-insights"')[1]?.match(/<tr>.*?<\/tr>/gs) ?? []).map((row) =>
-    [...row.matchAll(/<t[hd][^>]*>(.*?)<\/t[hd]>/gs)].slice(1, 3).map(([, cell]) => cell),
+    [...row.matchAll(/<t[hd][^>]*>(.*?)<\/t[hd]>/gs)]
+      .slice(1, 3)
+      .map(([, cell]) => cell?.replaceAll(/<[^>]*>/g, '')),
   );
   expect(rows).toEqual([
     ['読者数', '閲覧回数'],
@@ -199,6 +234,27 @@ it('12 月と 1 月に上で知らせている年のふりかえりは、下の�
   expect(await reviewLinks('2026-12-27', thisYear)).toEqual(['2026']);
   expect(await reviewLinks('2026-11-26', thisYear, lastYear)).toEqual(['2026', '2025']);
 });
+
+it.each([
+  [0, null],
+  [3, '自分で作成 1 件、引き継ぎ 3 件。いま全員に公開中 3 件。'],
+])(
+  '年間ふりかえりは、引き継ぎが %i 件のとき、内訳を引き継ぎがある人にだけ出す',
+  async (inheritedCount, breakdown) => {
+    const review = await api.me.yearReview();
+    vi.spyOn(api.me, 'yearReview').mockResolvedValueOnce({
+      ...review,
+      inheritedCount,
+      notes: [1, 2, 3, 4].map((number) => ({
+        ...untitled(`n-${number}`),
+        visibility: number === 1 ? 'private' : 'public',
+      })) as never[],
+    });
+    const html = await htmlOf(<YearReviewPage params={Promise.resolve({ year: '2025' })} />);
+    expect(html).toContain('作成されたノート');
+    expect(/自分で作成[^<]*/.exec(html)?.[0] ?? null).toBe(breakdown);
+  },
+);
 
 const userPage = (handle: string) => (
   <UserPage params={Promise.resolve({ handle })} searchParams={Promise.resolve({})} />

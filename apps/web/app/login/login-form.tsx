@@ -98,7 +98,7 @@ export function LoginForm({ sso }: { sso?: ReactNode }) {
 
   const byEmail = (
     <ClientForm className={form} onSubmit={requestCode}>
-      <p>{t('description')}</p>
+      <p className="m-0">{t('description')}</p>
       <Field>
         <FieldLabel>{t('email')}</FieldLabel>
         <Input
@@ -115,12 +115,10 @@ export function LoginForm({ sso }: { sso?: ReactNode }) {
           {error}
         </p>
       )}
-      <div>
-        <Button type="submit" tone={sso === undefined ? 'primary' : 'default'} disabled={pending}>
-          <SendIcon />
-          {t('sendCode')}
-        </Button>
-      </div>
+      <Button type="submit" tone={sso === undefined ? 'primary' : 'default'} disabled={pending}>
+        <SendIcon />
+        {t('sendCode')}
+      </Button>
     </ClientForm>
   );
   if (sso === undefined) return byEmail;
@@ -233,7 +231,7 @@ function CodeStep({
         void login(code);
       }}
     >
-      <p>{description}</p>
+      <p className="m-0">{description}</p>
       <div key={failures}>
         <CodeInput
           length={LOGIN_CODE_LENGTH}
@@ -258,15 +256,13 @@ function CodeStep({
           {requestLimit}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Button type="submit" tone="primary" disabled={pending || code.length < LOGIN_CODE_LENGTH}>
-          <LogInIcon />
-          {t('submit')}
-        </Button>
-        <p aria-live="polite" className="text-meta text-muted">
-          {pending ? t('checking') : (notice ?? '')}
-        </p>
-      </div>
+      <Button type="submit" tone="primary" disabled={pending || code.length < LOGIN_CODE_LENGTH}>
+        <LogInIcon />
+        {t('submit')}
+      </Button>
+      <p aria-live="polite" className="m-0 text-meta text-muted empty:hidden">
+        {pending ? t('checking') : (notice ?? '')}
+      </p>
       <div className="flex flex-col gap-1 text-meta">
         <p className="text-muted">{t('spamHint')}</p>
         <div className="flex flex-wrap gap-x-4 gap-y-1">

@@ -33,18 +33,16 @@ export function LoginLinkForm() {
 
   return (
     <div className={form}>
-      <p>{t('description')}</p>
+      <p className="m-0">{t('description')}</p>
       {error && (
         <p role="alert" className="text-danger">
           {error}
         </p>
       )}
-      <div>
-        <Button tone="primary" disabled={pending} onClick={() => void login()}>
-          <LogInIcon />
-          {t('submit')}
-        </Button>
-      </div>
+      <Button tone="primary" disabled={pending} onClick={() => void login()}>
+        <LogInIcon />
+        {t('submit')}
+      </Button>
     </div>
   );
 }

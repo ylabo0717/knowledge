@@ -432,14 +432,14 @@ export function NoteBody({
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
       {/*
-        広い画面ではヘッダー（layout.tsx の h-17.5）の下に、狭い画面ではヘッダーが残らないので画面の上端に残す。
+        広い画面ではヘッダー（高さは globals.css の --header-height）の下に、狭い画面ではヘッダーが残らないので画面の上端に残す。
         プレビューの操作もこの行に置き、プレビューの欄の上には置かない（並べている間は 2 列にしてプレビューの上に置く）。
         こうして本文とプレビューの欄を同じ高さから始める
       */}
       <div
         ref={toolbar}
         data-body-bar=""
-        className={`sticky top-0 z-5 bg-bg py-1 sm:top-17.5 ${side ? 'grid grid-cols-2 gap-6' : 'flex flex-wrap items-center justify-between gap-2'}`}
+        className={`sticky top-0 z-5 bg-bg py-1 sm:top-(--header-height) ${side ? 'grid grid-cols-2 gap-6' : 'flex flex-wrap items-center justify-between gap-2'}`}
       >
         <div className="flex flex-wrap items-center gap-2 max-sm:gap-1">
           {!side && (

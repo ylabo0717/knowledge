@@ -32,7 +32,7 @@ Readers still see the published version. To share the restored text, select **Re
 
 ## Delete a note
 
-When you select **Move to trash** below the body in the editor, the note goes to the trash and others can no longer see it. Open the trash from the menu. Use the opening line and ID to tell notes with the same title apart.
+When you select **Move to trash** below the body in the editor, the note goes to the trash and others can no longer see it. Open the trash from the menu. Use the opening line to tell notes with the same title apart. If the opening lines also match, an ID appears.
 
 If someone restores the note or changes its readers or co-editors in another window, reload the page and check the note again before moving it to the trash.
 
@@ -47,7 +47,7 @@ After 30 days in the trash, the site permanently deletes the note.
 
 ## Download your notes
 
-On My page, select **Download my notes**. Choose **All my notes** or **Select notes**, check the notes you want, then select **Download**.
+In Settings, select **Download my notes**. Choose **All my notes** or **Select notes**, check the notes you want, then select **Download**.
 
 Filter by title and body, tag, or publication status. Changing filters keeps your selection. You can uncheck selected notes even when they are outside the current list.
 

@@ -1,0 +1,178 @@
+{
+  "PATCH /notes/{id}": {
+    "file": "notes.test.ts",
+    "titles": ["If-Match が古ければ 409 で、data.current に最新の下書きを添え、書き込まない"]
+  },
+  "PATCH /notes/{id}/draft/section": {
+    "file": "notes.test.ts",
+    "titles": ["本文の別の行を保存した後は、同じ語句が残っていても古い版で部分更新しない"]
+  },
+  "DELETE /notes/{id}": {
+    "file": "notes.test.ts",
+    "titles": [
+      "下書きと公開版を両方確認したときだけ移す",
+      "共同編集者の変更前の確認では移さず、確認し直したら移せる",
+      "復元の変更前の確認では移さず、確認し直したら移せる"
+    ]
+  },
+  "POST /notes/{id}/restore": {
+    "file": "notes.test.ts",
+    "titles": ["同じノートを再び移したら、古い要求でも世代を省いた要求でも復元・完全削除できない"]
+  },
+  "DELETE /trash/{id}": {
+    "file": "notes.test.ts",
+    "titles": ["同じノートを再び移したら、古い要求でも世代を省いた要求でも復元・完全削除できない"]
+  },
+  "PUT /notes/{id}/bookmark/review": {
+    "file": "bookmarks.test.ts",
+    "titles": ["同じ題の3件のうち改訂した1件だけを保存版と比較し、見直し中の再改訂を消さない"]
+  },
+  "POST /notes/{id}/publish": {
+    "file": "notes.test.ts",
+    "titles": [
+      "公開範囲が同じでも、比べた公開中の版がほかの画面で変わっていれば 409 で止まる。まだ公開していないと見ていた場合も"
+    ]
+  },
+  "PUT /notes/{id}/visibility": {
+    "file": "notes.test.ts",
+    "titles": [
+      "比べた公開中の版（publishedRevision）を送ると照合し、ほかの画面で公開されていれば 409 PUBLISH_TARGET_CHANGED で公開範囲を変えない"
+    ]
+  },
+  "PUT /notes/{id}/readers/{handle}": {
+    "file": "notes.test.ts",
+    "titles": [
+      "足せないときは理由を分けて返す。いない人・無効な人は 404 USER_NOT_FOUND、範囲か公開中の版が違えば 409"
+    ]
+  },
+  "PATCH /books/{id}": {
+    "file": "books.test.ts",
+    "titles": ["更新の If-Match がなければ 428、食い違えば 409 で、いまの本を添えて何も書かない"]
+  },
+  "DELETE /books/{id}": {
+    "file": "books.test.ts",
+    "titles": ["確認後に公開した本は古い確認では消せず、読者にも目次が残る"]
+  },
+  "PATCH /admin/settings": {
+    "file": "admin.test.ts",
+    "titles": [
+      "開いたあとにほかの管理者が全体設定を変えていたら、409 で何も変えず、いまの設定を返す。base を省くと 400"
+    ]
+  },
+  "PATCH /admin/settings/login": {
+    "file": "admin.test.ts",
+    "titles": [
+      "ほかの管理者が先に変えていたら 409 でいまの設定を返す。自分が入れなくなるドメインは 422、ドメインの形でなければ 400"
+    ]
+  },
+  "PATCH /admin/settings/mail": {
+    "file": "admin.test.ts",
+    "titles": [
+      "ほかの管理者が先に変えていたら 409。URL に混ざる記号を含むサーバーの名前と、差出人のアドレスのない設定は 400"
+    ]
+  },
+  "PATCH /admin/settings/sso": {
+    "file": "admin.test.ts",
+    "titles": [
+      "ほかの管理者が先に変えていたら 409。発行者にならない URL と、クライアント ID のない設定は 400"
+    ]
+  },
+  "PATCH /admin/settings/semantic-search": {
+    "file": "admin.test.ts",
+    "titles": [
+      "ほかの管理者が先に変えていたら 409。サーバーの URL の形でないものと、モデルのない設定は 400。環境変数で決めていれば 409"
+    ]
+  },
+  "PATCH /admin/settings/announcement": {
+    "file": "admin.test.ts",
+    "titles": [
+      "管理者が出すと、ログインしている人が読める。空にするとやめる。先に変わっていれば 409"
+    ]
+  },
+  "PATCH /admin/settings/site-guide": {
+    "file": "admin.test.ts",
+    "titles": [
+      "管理者が変えると、ログインしている人が読める。初期の文面に戻せる。先に変わっていれば 409、空なら 400"
+    ]
+  },
+  "PATCH /admin/settings/usage-records": {
+    "file": "usage.test.ts",
+    "titles": [
+      "管理者が変えると、ログインしていない人にも見え、次の検索から言葉を残さない。先に変わっていれば 409"
+    ]
+  },
+  "PATCH /admin/settings/mail-templates/{kind}": {
+    "file": "admin.test.ts",
+    "titles": ["管理者が変えると、次に送るメールから使う。監査ログに残り、プレビューでは保存しない"]
+  },
+  "PUT /notes/{id}/status": {
+    "file": "notes.test.ts",
+    "titles": ["案内の差し替え、候補の再公開、元に戻る案内を検知し、読者には直前の案内が残る"]
+  },
+  "PATCH /comments/{id}": {
+    "file": "comments.test.ts",
+    "titles": ["同一時刻に別画面で保存した本文を、古い版で消したり書き換えたりできない"]
+  },
+  "POST /me/tokens/{tokenId}/revert": {
+    "file": "tokens.test.ts",
+    "titles": ["同時刻の同名の下書きから選んだ版だけを戻す。別トークンと確認後に変わった版は残す"]
+  },
+  "POST /admin/users/{id}/transfer-notes": {
+    "file": "admin.test.ts",
+    "titles": ["確認した番号だけを移し、同じ要求を再送しても別のノートは移らない"]
+  },
+  "PUT /notes/{id}/co-editors/{handle}": {
+    "file": "notes.test.ts",
+    "titles": ["公開を確認した後に非公開にすると招待を断り、再公開後は同じ招待で下書きを読める"]
+  },
+  "POST /notes/{id}/takeover": {
+    "file": "notes.test.ts",
+    "titles": ["別の人に交代した後や、同じ時刻に同じ人へ戻った後には、確認したときの引き継ぎを断る"]
+  },
+  "POST /notes/{id}/revisions/{number}/restore": {
+    "file": "notes.test.ts",
+    "titles": ["確認後に保存したら409で原稿と履歴を保つ。確認し直すと復元できる"]
+  },
+  "DELETE /comments/{id}": {
+    "file": "comments.test.ts",
+    "titles": ["同一時刻に別画面で保存した本文を、古い版で消したり書き換えたりできない"]
+  },
+  "PATCH /me": {
+    "file": "auth.test.ts",
+    "titles": ["確認後に所属を変えたら古い自己紹介と名前をまとめて拒否し、確認し直せば保存できる"]
+  },
+  "PUT /me/avatar": {
+    "file": "attachments.test.ts",
+    "titles": [
+      "アイコンはログインした人ならだれでも読める。置換後は古い確認では消せず、再確認して消すと 404 に戻る"
+    ]
+  },
+  "DELETE /me/avatar": {
+    "file": "attachments.test.ts",
+    "titles": [
+      "アイコンはログインした人ならだれでも読める。置換後は古い確認では消せず、再確認して消すと 404 に戻る"
+    ]
+  },
+  "PUT /me/picked-notes": {
+    "file": "users.test.ts",
+    "titles": ["別画面からの追加を残し、古い並びで入れ替えない"]
+  },
+  "PATCH /admin/users/{id}": {
+    "file": "admin.test.ts",
+    "titles": ["別の管理者が権限を外したら、前の画面からの disable と権限変更は反映しない"]
+  },
+  "POST /admin/users/{id}/disable": {
+    "file": "admin.test.ts",
+    "titles": ["別の管理者が disable すると、一覧を開いた後に作ったセッションも止まる"]
+  },
+  "POST /admin/users/{id}/revoke-access": {
+    "file": "admin.test.ts",
+    "titles": ["別の管理者が revoke-access すると、一覧を開いた後に作ったセッションも止まる"]
+  },
+  "POST /admin/webhooks/{id}/rotate-secret": {
+    "file": "admin.test.ts",
+    "titles": [
+      "同じ時刻に二人が署名の値を交換しても移行期間を保ち、削除後の交換では送り先を復活させない"
+    ]
+  }
+}

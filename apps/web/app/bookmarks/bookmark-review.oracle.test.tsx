@@ -26,7 +26,7 @@ oracleProperty({
   owns: ['app/bookmarks/bookmark-review.tsx#BookmarkReview'],
   law: {
     statement:
-      '更新の印は保存か見直しの後の改訂だけに付け、読める比較元だけにリンクする。確認は表示版と保存日時を送り、失敗や再改訂では完了としない。',
+      '更新の印は保存か見直しの後の改訂だけに付け、前に読んだ版は見直しが要るときだけ示し、読める比較元だけにリンクする。確認は表示版と保存日時を送り、失敗や再改訂では完了としない。',
     authority: '#353 Q08、ブックマーク一覧の保存版と確認版',
     limits:
       '現在版は5。比較可否と送信の成否はAPIの応答を指定。実際の差分と別端末への反映はブラウザーで確認。',
@@ -40,8 +40,11 @@ oracleProperty({
     const sent = item.canReview && action !== '解除';
     return {
       labels: [
-        item.saved ? `保存時はバージョン ${item.saved}` : '保存時のバージョンは不明',
-        ...(item.reviewed ? [`バージョン ${item.reviewed} まで見直し済み`] : []),
+        ...(!item.canReview
+          ? []
+          : item.reviewed
+            ? [`バージョン ${item.reviewed} まで見直し済み`]
+            : [item.saved ? `保存時はバージョン ${item.saved}` : '保存時のバージョンは不明']),
         ...(item.changed ? ['更新あり（バージョン 5）'] : []),
       ],
       resume: item.saved ? [`/notes/${id}?book=course`, '「新学期」で続きを読む'] : null,

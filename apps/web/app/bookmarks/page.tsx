@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { BookmarkIcon } from '../../components/ui/icons';
+import { HelpTip } from '../../components/ui/tooltip';
 import { forPage, serverApi } from '../../lib/api-server';
 import { listPage } from '../../lib/list-page';
 import { FULL_TEXT_MATCH } from '../../lib/note-display';
@@ -30,18 +31,18 @@ export const generateMetadata = headingTitle('Bookmarks');
  * 本人だけが見る。ほかの人の非公開ノートとゴミ箱のノートは API が除く。ログインが要る。
  */
 export default async function BookmarksPage({ searchParams }: { searchParams: SearchParams }) {
-  const t = await getTranslations('Bookmarks');
+  const [t, tCommon] = await Promise.all([getTranslations('Bookmarks'), getTranslations('Common')]);
   const { sort, cursor } = await searchParams;
   const updated = sort === 'updated';
   return (
     <main data-layout="list">
-      <PageHeader title={t('title')} guide={t('readableOnly')} />
+      <PageHeader title={t('title')} />
       <SearchForm
         scope="bookmarks"
         label={t('search')}
         {...(updated && { sort: 'updated', match: FULL_TEXT_MATCH })}
       />
-      <div className="mt-2 flex flex-wrap gap-x-4 text-meta">
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 text-meta">
         <Link className={orderLink} href="/bookmarks" aria-current={!updated ? 'page' : undefined}>
           {t('saved')}
         </Link>
@@ -52,6 +53,7 @@ export default async function BookmarksPage({ searchParams }: { searchParams: Se
         >
           {t('updated')}
         </Link>
+        <HelpTip label={tCommon('help', { label: t('title') })}>{t('readableOnly')}</HelpTip>
       </div>
       {/* 欄の名前で用は足りるので、探し方の説明は読み上げにだけ出す */}
       <p className="sr-only">{t('searchGuide')}</p>
