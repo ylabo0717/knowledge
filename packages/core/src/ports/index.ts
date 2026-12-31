@@ -4,6 +4,7 @@
  * 接続口の形はこちらの言葉で定義し、製品固有の型（SQL、OpenSearch のクエリ、S3 の型など）を漏らさない。
  */
 
+import type { AskedFact } from '../domain/asked-fact.js';
 import type {
   Attachment,
   AttachmentContent,
@@ -1766,6 +1767,11 @@ export interface SemanticQuery extends SearchFilter {
    * 同じ値があるか、同じ種類の値がなければ合う。添付ファイルの節なら、ノートの題・ファイル名・節の文字で確かめる。上限を切る前に絞る
    */
   times?: TimeCondition[];
+  /**
+   * 渡せば、求めている事実を書いた節だけを使う（中核の writesFact）。節の埋め込んだ文字（題・見出しの階層・節の本文）で確かめる。
+   * 添付ファイルの節なら、ノートの題・ファイル名・節の文字で確かめる。上限を切る前に絞る
+   */
+  asked?: AskedFact | undefined;
   /**
    * true なら、ノートの添付ファイル（全文検索の索引の attachmentIds）の節も探し、ノートごとに本文と添付ファイルの中で一番近い節を選ぶ。
    * 添付ファイルの節の識別子は、ファイル名か節の文字に識別子全体で含むかで確かめる
