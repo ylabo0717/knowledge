@@ -585,6 +585,7 @@ const cases = [
     workspace: 'apps/web',
     pr: 464,
     fix: '46a039b8df41236da569f4afe8666cbe6d5c469f',
+    undoFirst: [504],
     files: ['app/trash/trash-list.tsx'],
     test: 'app/trash/trash-list.test.tsx',
     title: '一覧の再取得で同じノートが移し直されたら、前の確認も復元済みの扱いも引き継がない',
@@ -831,6 +832,7 @@ for (const { pr, fix } of cases) {
 }
 // SaveIcon と RefreshIcon を使っていた画面では、#495 で削除したアイコンの定義も一緒に戻す。
 fixes.set(495, '512e742593a647711f104faa5c6085960b5925ee');
+fixes.set(504, '778bcdda435e5a995497c7bfc58e0f0299240cab');
 fixes.set(381, '470d60499b988278d26a97fb4088d3f02eeba8b8');
 fixes.set(438, 'd2c9d153b66f66bae8ef677c39cec23075d974e4');
 fixes.set(442, 'c7117f359b187da0fee35ae1fa28b63cece15353');
