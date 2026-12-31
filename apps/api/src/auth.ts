@@ -127,7 +127,11 @@ export function meRouter(deps: AppDeps) {
           ...changes,
           ...(introduction && { introduction: { ...introduction, savedAt: deps.clock.now() } }),
         });
-        if (user === null) throw errors.UNAUTHORIZED();
+        if (user === null) {
+          if (input.baseDisplayName !== undefined || input.baseIntroduction)
+            throw errors.CONFLICT();
+          throw errors.UNAUTHORIZED();
+        }
         return toMeOutput(user, await siteSettings(deps));
       }),
     avatar: {

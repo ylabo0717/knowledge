@@ -63,7 +63,7 @@ it('保存処理が動くまでは表示名を入力・送信できず、動き�
 it('表示名を保存できたら、開こうとしていたページへ移る', async () => {
   await submit();
   expect(update).toHaveBeenCalledExactlyOnceWith(
-    { displayName: '山田' },
+    { baseDisplayName: '山田', displayName: '山田' },
     { context: { writer: 'u' } },
   );
   await finish();
