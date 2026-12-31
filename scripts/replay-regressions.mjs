@@ -598,6 +598,7 @@ const cases = [
     files: ['src/usecases/notes.ts'],
     test: 'src/usecases/trash.oracle.test.ts',
     title: '/false/true',
+    removeCondition: '!publishedRevisionChanged(current, seen)',
     failure:
       /^OracleViolation: trash-confirmed violated at checkpoint "移動" \(law: 結果と移動\)\./,
   },
@@ -608,6 +609,7 @@ const cases = [
     files: ['src/usecases/notes.ts'],
     test: 'src/usecases/trash.oracle.test.ts',
     title: '/true/false',
+    removeCondition: 'current.version === seen.version',
     failure:
       /^OracleViolation: trash-confirmed violated at checkpoint "移動" \(law: 結果と移動\)\./,
   },
@@ -693,7 +695,7 @@ function run(dir, { workspace, test, title, failure }, reverted) {
 }
 
 // 同じ製品ファイルの後続修正だけを先に取り消す。検査ファイルは常に HEAD のまま。
-function undo(dir, { workspace, files, removeAdded, fix: target }, fix) {
+function undo(dir, { workspace, files, removeAdded, removeCondition, fix: target }, fix) {
   const parent = git('rev-parse', `${fix}^`).toString().trim();
   console.log(`取り消す修正 ${parent} → ${fix}`);
   const patch = git(
@@ -708,18 +710,30 @@ function undo(dir, { workspace, files, removeAdded, fix: target }, fix) {
     ...files.map((file) => `${workspace}/${file}`),
   );
   // 引数の追加まで戻すと、今の呼び出しでは別の理由で落ちる。指定した追加行だけを戻す。
-  if (fix === target && removeAdded) {
+  if (fix === target && (removeAdded || removeCondition)) {
     assert.equal(files.length, 1);
     const file = join(dir, workspace, files[0]);
-    const reversed = removeAdded.map((line) => `-${line}`).join('\n');
-    assert.ok(
-      patch.toString().includes(`\n${reversed}\n`),
-      `指定した行は ${fix} の追加行ではありません`,
-    );
     const source = readFileSync(file, 'utf8');
-    const section = `\n${removeAdded.join('\n')}\n`;
+    // #471 の二つの比較は、新しい照合を加えたときに別々の行になった。
+    // 当時の追加行にも存在する比較だけを一つ外し、ほかの条件は残す。
+    let section;
+    if (removeCondition) {
+      const added = patch
+        .toString()
+        .split('\n')
+        .filter((line) => line.startsWith('-') && line.includes(removeCondition));
+      assert.equal(added.length, 1, `${fix} に追加された条件を特定できません`);
+      section = `\n      ${removeCondition} &&\n`;
+    } else {
+      const reversed = removeAdded.map((line) => `-${line}`).join('\n');
+      assert.ok(
+        patch.toString().includes(`\n${reversed}\n`),
+        `指定した行は ${fix} の追加行ではありません`,
+      );
+      section = `\n${removeAdded.join('\n')}\n`;
+    }
     assert.equal(source.split(section).length, 2, `${file} で取り消す箇所を特定できません`);
-    console.log('取り消す追加行', removeAdded);
+    console.log('取り消す追加行', removeCondition ?? removeAdded);
     writeFileSync(file, source.replace(section, '\n'));
     return;
   }
