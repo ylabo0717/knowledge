@@ -203,7 +203,7 @@ const coverage: Record<string, Coverage> = {
   'notes.trash': { tool: 'trash_note', calls: [{ id }] },
   'notes.restore': {
     tool: 'restore_note',
-    calls: [{ id, dailyDate: '2026-12-30' }],
+    calls: [{ id, trashGeneration: 2, dailyDate: '2026-12-30' }],
     lacks: { markdown: BODY_IN_DRAFT },
   },
   'notes.listTrash': { tool: 'list_trash', calls: [{}] },

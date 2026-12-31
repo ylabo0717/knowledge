@@ -734,7 +734,7 @@ function createServer(
     contract.notes.restore,
     'restore_note',
     {
-      suffix: `${WITHOUT_BODY}。公開中の版があれば、戻すとすぐに前と同じ人が読めるので、使う前に list_trash の visibility・readers・coEditors で、だれが読めるようになるかを本人に示す。過去の版に戻すのは restore_revision${UNTRUSTED}`,
+      suffix: `${WITHOUT_BODY}。公開中の版があれば、戻すとすぐに前と同じ人が読めるので、使う前に list_trash の visibility・readers・coEditors で、だれが読めるようになるかを本人に示し、同じ結果の trashGeneration を送る。過去の版に戻すのは restore_revision${UNTRUSTED}`,
       inputSchema: z.object({
         id: input(contract.notes.restore).shape.params.shape.id,
         ...input(contract.notes.restore).shape.body.shape,

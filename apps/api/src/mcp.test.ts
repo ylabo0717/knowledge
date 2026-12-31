@@ -1173,11 +1173,18 @@ describe('MCP（/mcp）', () => {
     expect(await call(ai, 'trash_note', { id })).toEqual({ done: true });
     expect((await callError(bob, 'get_note', { id })).code).toBe('NOT_FOUND');
     expect(await call(bob, 'list_trash', {})).toEqual({ notes: [] });
-    expect(await call(ai, 'list_trash', {})).toMatchObject({
+    const trash = await call<{ notes: { trashGeneration: number }[] }>(ai, 'list_trash', {});
+    expect(trash).toMatchObject({
       notes: [{ id, visibility: 'public', readers: [], coEditors: [] }],
     });
-    expect((await callError(bob, 'restore_note', { id })).code).toBe('NOT_FOUND');
-    const back = await call(ai, 'restore_note', { id });
+    const trashGeneration = trash.notes[0]?.trashGeneration as number;
+    const seen = { id, trashGeneration };
+    expect((await callError(bob, 'restore_note', seen)).code).toBe('NOT_FOUND');
+    // 確かめたあとに戻して移し直されていたら、古い確認では戻さない
+    const older = { id, trashGeneration: trashGeneration - 1 };
+    expect((await callError(ai, 'restore_note', older)).code).toBe('CONFLICT');
+    expect((await callError(bob, 'get_note', { id })).code).toBe('NOT_FOUND');
+    const back = await call(ai, 'restore_note', seen);
     expect(back).toMatchObject({
       id,
       visibility: 'public',
