@@ -6,6 +6,7 @@
       "apps/web/lib/save-events.ts#createdEvent": "740469e75eac",
       "apps/web/lib/save-events.ts#updatedEvent": "7c05502117cb",
       "apps/web/lib/save-events.ts#relationsChangedEvent": "21397cd65384",
+      "apps/web/lib/save-events.ts#notWrittenEvent": "847487da7185",
       "apps/web/app/notes/note-editor.tsx#send": "052f7e68d4b0",
       "apps/web/app/notes/note-editor.tsx#Editor.loadLatest": "75d1240d4dd1",
       "apps/web/app/notes/note-editor.tsx#Editor.catchUp": "80ae92f34773",
@@ -31,6 +32,8 @@
     "model": "packages/core/src/verification/revision-session/",
     "mirrors": {
       "packages/core/src/domain/revision.ts#defaultRevisionSettings": "9746e7be2bc0",
+      "packages/core/src/usecases/notes.ts#updateNote": "caf1029a0d5c",
+      "packages/core/src/usecases/notes.ts#editDraft": "75797b91c5e1",
       "packages/core/src/usecases/notes.ts#writeDraft": "4bfcb36c93bb",
       "packages/core/src/usecases/notes.ts#denyWrite": "188c663590b7",
       "packages/core/src/usecases/notes.ts#standaloneRevisions": "33d70578209a",
@@ -48,7 +51,8 @@
       "packages/core/src/usecases/notes.ts#closeIdleSessions": "8211933df8d2",
       "packages/adapters/src/notes/postgres.ts#PostgresNoteRepository.update": "bab75da26fdd",
       "packages/adapters/src/notes/postgres.ts#PostgresNoteRepository.publish": "1b07aa1e7542",
-      "packages/adapters/src/notes/postgres.ts#PostgresNoteRepository.closeSession": "aafa31d1b80c"
+      "packages/adapters/src/notes/postgres.ts#PostgresNoteRepository.closeSession": "aafa31d1b80c",
+      "packages/core/src/usecases/suggestions.ts#applySuggestion": "2d3b0a179264"
     }
   }
 }

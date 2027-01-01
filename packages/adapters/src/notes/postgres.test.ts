@@ -2058,18 +2058,16 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         await repository.create(c);
         const earlierNoteId = uuidV7Ids.newId();
         const other = createDb(testDb.url);
+        const waiting = createDb(testDb.url);
         try {
-          let settled = false;
-          let pending: Promise<unknown> | undefined;
-          let seenWhileOpen: string[] = [];
-          await other.db.transaction(async (tx) => {
+          const pending = await other.db.transaction(async (tx) => {
             // 先に seq を取ったがまだコミットしていない書き込み
             await tx.execute(sql`select pg_advisory_xact_lock(hashtext('note_changes'), 0)`);
             await tx
               .insert(schema.noteChanges)
               .values({ noteId: earlierNoteId, kind: 'visibility', at });
-            pending = repository
-              .changeAccess(c.id, () => ({
+            return testDb.untilQueued(() =>
+              new PostgresNoteRepository(waiting.db).changeAccess(c.id, () => ({
                 kind: 'write',
                 change: {
                   visibility: 'private',
@@ -2080,26 +2078,10 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
                   share: null,
                   events: [],
                 },
-              }))
-              .finally(() => {
-                settled = true;
-              });
-            // 後の書き込みがロックを待ち始めるか、待たずに終わるまで見る
-            for (;;) {
-              const [waiting] = await tx.execute<{ n: number }>(
-                sql`select count(*)::int as n from pg_locks
-                    where locktype = 'advisory' and not granted`,
-              );
-              if (settled || (waiting?.n ?? 0) > 0) break;
-              await new Promise((resolve) => setTimeout(resolve, 20));
-            }
-            // READ COMMITTED なので、後の書き込みがコミットしていればここから見える
-            seenWhileOpen = (
-              await tx.select({ noteId: schema.noteChanges.noteId }).from(schema.noteChanges)
-            ).map((row) => row.noteId);
+              })),
+            );
           });
-          await pending;
-          expect(seenWhileOpen).not.toContain(c.id);
+          await pending.finished;
           const changes = await testDb.db
             .select({ noteId: schema.noteChanges.noteId })
             .from(schema.noteChanges)
@@ -2107,6 +2089,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             .orderBy(asc(schema.noteChanges.seq));
           expect(changes.map((row) => row.noteId)).toEqual([earlierNoteId, c.id]);
         } finally {
+          await waiting.close();
           await other.close();
         }
       });

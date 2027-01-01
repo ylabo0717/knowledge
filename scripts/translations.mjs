@@ -38,13 +38,15 @@ export const oneSidedChanges = (file, before, after) => {
   const [from, to] = COUNTERPARTS.find(([path]) => path.test(file)) ?? [];
   if (from === undefined) return [];
   const other = file.replace(from, to);
-  if (after(file) === undefined || after(other) === undefined) return [];
+  const [text, otherText] = [after(file), after(other)];
+  if (text === undefined || otherText === undefined) return [];
+  const empty = file.endsWith('.json') ? '{}' : '';
   const [was, now, otherWas, otherNow] = [
-    [file, before],
-    [file, after],
-    [other, before],
-    [other, after],
-  ].map(([path, read]) => unitsOf(path, read(path) ?? (path.endsWith('.json') ? '{}' : '')));
+    before(file) ?? empty,
+    text,
+    before(other) ?? empty,
+    otherText,
+  ].map((content) => unitsOf(file, content));
   const added = now.length - was.length;
   if (file.endsWith('.md') && (added !== 0 || otherNow.length !== otherWas.length)) {
     return added === otherNow.length - otherWas.length ? [] : ['見出しの数'];

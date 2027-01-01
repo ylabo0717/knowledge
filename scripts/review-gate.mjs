@@ -23,11 +23,14 @@ import { oneSidedChanges } from './translations.mjs';
 const git = (...args) =>
   execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024 });
 
+/** 比べる元にする main のコミット。main を取り込んでいれば、取り込んだ所 */
+const baseOf = (commit) => git('merge-base', 'origin/main', commit).trim();
+
 const hash = (lines) => createHash('sha256').update(lines.join('\n')).digest('hex');
 
 /** main から変えたファイルと、その差分。ファイルが多くても git を呼ぶ回数が増えないよう、まとめて取ってから分ける */
 const changedFiles = (commit, options, paths) => {
-  const base = git('merge-base', 'origin/main', commit).trim();
+  const base = baseOf(commit);
   const diff = (...more) =>
     git(
       ...['diff', '--no-renames', '--no-ext-diff', '--no-color', ...more, base, commit],
@@ -136,6 +139,9 @@ const DESIGN_PATHS = [
 /** 見直しの対象にしない理由を書いた結果か */
 const isExempt = (result) => /^対象外（.*[^\s）].*）$/.test(result);
 
+/** 「使い方」の写真の置き場 */
+const PHOTOS = 'packages/manual/images/';
+
 /**
  * デザインの結果として読めるか。どの画面で見たかか、見た目が変わらない理由を書かせ、画面を開かずに「問題なし」と記録できないようにする。
  * 「使い方」に写っている画面を変えて写真を撮り忘れることが続いたので、撮り直した写真か、撮り直さない理由も書かせる。
@@ -146,12 +152,8 @@ const isDesignReview = (result, _file, commit) => {
   const photos = /^画面 \/\S*（.*[^\s）].*）写真 (.+)$/.exec(result)?.[1];
   if (photos === undefined) return false;
   if (/^なし（.*[^\s）].*）$/.test(photos)) return true;
-  return photos
-    .split('、')
-    .every(
-      (photo) =>
-        changedFiles(commit, [], [`:(top,literal)packages/manual/images/${photo}`]).length === 1,
-    );
+  const retaken = changedFiles(commit, [], [`:(top)${PHOTOS}`]).map(({ file }) => file);
+  return photos.split('、').every((photo) => retaken.includes(PHOTOS + photo));
 };
 
 /** コミットにあるファイルの中身。なければ undefined */
@@ -165,7 +167,7 @@ const TRANSLATED_PATHS = [':(top)apps/web/messages', ':(top,glob)**/*.md', ':(to
 
 /** そのコミットで、日本語と英語の片方だけを変えた所 */
 const untranslated = (file, commit) => {
-  const base = git('merge-base', 'origin/main', commit).trim();
+  const base = baseOf(commit);
   return oneSidedChanges(
     file,
     (path) => contentIn(base, path),

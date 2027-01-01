@@ -50,7 +50,7 @@ export async function createEmptyTestDatabase(baseUrl: string): Promise<TestData
     }
     queueing = true;
     try {
-      const before = await countWaiting();
+      const before = unfinished;
       const finished = start();
       unfinished += 1;
       let settled = false;
