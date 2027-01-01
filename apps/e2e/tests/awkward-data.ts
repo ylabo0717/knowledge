@@ -106,11 +106,23 @@ export async function published(page: Page, note: Parameters<typeof draft>[1]): 
 export const awkwardDraft = async (page: Page): Promise<string> =>
   (await draft(page, { title: UNBROKEN, markdown: BODY })).id;
 
-/** 崩れやすい下書き（BODY）へ、切れ目のない文の修正提案を、その人の AI から出す */
-export async function suggestAwkwardEdit(page: Page, id: string, secret: string): Promise<void> {
+/** 崩れやすい下書き（BODY）へ、切れ目のない文の修正提案と、切れ目のない題のノートとの関係の提案を、その人の AI から出す */
+export async function suggestAwkwardly(page: Page, id: string, secret: string): Promise<void> {
   const { version } = await call<Draft>(page, 'GET', `/notes/${id}/draft`);
+  const headers = { authorization: `Bearer ${secret}`, 'If-Match': String(version) };
+  const noteId = await published(page, { title: UNBROKEN, markdown: LONG_URL });
+  await call(page, 'POST', `/notes/${id}/relation-suggestions`, {
+    headers,
+    data: {
+      kind: 'exception_to',
+      condition: UNBROKEN,
+      source: { evidence: `${UNBROKEN} のタスク` },
+      target: { noteId, revision: 1, evidence: LONG_URL },
+      reason: LONG_URL,
+    },
+  });
   await call(page, 'POST', `/notes/${id}/edit-suggestions`, {
-    headers: { authorization: `Bearer ${secret}`, 'If-Match': String(version) },
+    headers,
     data: {
       original: `${UNBROKEN} のタスク`,
       replacement: `${UNBROKEN}_${UNBROKEN} の作業`,
