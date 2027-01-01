@@ -323,7 +323,8 @@ async function inspect(page: Page): Promise<string[]> {
     ];
     found.push(...broken.map((problem) => `幅 ${width}px で、${problem}`));
   }
-  found.push(...(await asTouchDevice(page, () => page.evaluate(unevenNumbers))));
+  if ((await page.locator('main td').count()) > 0)
+    found.push(...(await asTouchDevice(page, () => page.evaluate(unevenNumbers))));
   found.push(...(await vanishing(page)));
   return found;
 }
