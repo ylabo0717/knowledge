@@ -342,16 +342,17 @@ export async function seeNotifications(
   return countUnseenNotifications(deps, viewer);
 }
 
-/** 既読にする（POST /notifications/read）。notificationId は指定の行だけ、noteId はそのノートの通知だけ、ほかは画面に出したところまで */
+/** 既読にする（POST /notifications/read）。notificationId は指定の行だけ、noteId はそのノートの通知だけ、commentIds はそのコメントの通知だけ、ほかは画面に出したところまで */
 export async function readNotifications(
   deps: NotificationListDeps,
   viewer: Viewer,
-  target: { notificationId: string } | { noteId: string } | ShownNotifications,
+  target: Exclude<NotificationReadTarget, { throughId: string }> | ShownNotifications,
 ): Promise<Unseen> {
   const read = (t: NotificationReadTarget) =>
     deps.notifications.markRead(viewer.userId, t, deps.clock.now());
-  if ('notificationId' in target || 'noteId' in target) await read(target);
-  else {
+  if ('notificationId' in target || 'noteId' in target || 'commentIds' in target) {
+    await read(target);
+  } else {
     const { throughId, followedSeq } = target;
     await Promise.all([
       throughId !== undefined && read({ throughId }),

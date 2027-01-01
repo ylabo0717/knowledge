@@ -179,10 +179,11 @@ const createCommentInput = commentShape.params.extend({
 });
 
 /** read_notifications の入力。REST ではどれか 1 つの形（union）で、ツールの入力は外側が object でなければならないので項目を並べる。組み合わせは API が確かめる */
-const [readOne, readNote, readShown] = input(contract.notifications.read).options;
+const [readOne, readNote, readComments, readShown] = input(contract.notifications.read).options;
 const readNotificationsInput = z.object({
   notificationId: readOne.shape.notificationId.optional(),
   noteId: readNote.shape.noteId.optional(),
+  commentIds: readComments.shape.commentIds.optional(),
   ...readShown.shape,
 });
 

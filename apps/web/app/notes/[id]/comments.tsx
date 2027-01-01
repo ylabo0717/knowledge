@@ -64,6 +64,7 @@ import { CommentLanding, CopyCommentLink, CopyLinkFailed } from './comment-link'
 import { CommentLikeButton, useCommentLikes } from './like-button';
 import { CommentQuotation, QuotedText, QuoteSources, useQuote } from './quote-comment';
 import { SectionRetry, useSection } from './section';
+import { SeenComments } from './seen-comments';
 
 /** 書く欄の上に出す、選んだ文と、食い違ったときの最新の内容。Markdown の原文のまま、改行も出す */
 const quoted =
@@ -298,6 +299,7 @@ function CommentsOf({
   return (
     <>
       {landing}
+      <SeenComments threads={threads} userId={writer.userId} />
       <CommentWriter value={writer}>
         <OpenForms value={{ forms, setForms }}>
           <p role="status" className="sr-only">

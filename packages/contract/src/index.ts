@@ -6713,7 +6713,7 @@ export const contract = {
         path: '/notifications/read',
         summary: '通知を既読にする',
         description:
-          'notificationId を送るとその通知（まとめたいいねは指定した通知までの同じ行の分）を、noteId を送るとそのノートの通知を、through を送るとその通知と一覧でそれより後ろに並ぶ通知（すべて既読にするとき）を既読にし、まだ見ていない通知の数（unseen）と未読の通知の数（unread）を返す。既読にした通知は、見たことにもなる。followedThrough は一覧の followed の through で、フォロー中の新着をそこまで既読にする（まとめが消える）。through とは一緒に送れ、notificationId や noteId とは送れない。自分への通知でなければ何も変えない',
+          'notificationId を送るとその通知（まとめたいいねは指定した通知までの同じ行の分）を、noteId を送るとそのノートの通知を、commentIds を送るとそのコメントの通知を（コメントに付いたいいねは除く）、through を送るとその通知と一覧でそれより後ろに並ぶ通知（すべて既読にするとき）を既読にし、まだ見ていない通知の数（unseen）と未読の通知の数（unread）を返す。既読にした通知は、見たことにもなる。followedThrough は一覧の followed の through で、フォロー中の新着をそこまで既読にする（まとめが消える）。through とは一緒に送れ、notificationId・noteId・commentIds とは送れない。自分への通知でなければ何も変えない',
         tags: ['notifications'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -6721,6 +6721,7 @@ export const contract = {
         z.union([
           z.strictObject({ notificationId: z.guid() }),
           z.strictObject({ noteId: z.guid() }),
+          z.strictObject({ commentIds: z.array(z.guid()).min(1).max(100) }),
           shownNotifications,
         ]),
       )

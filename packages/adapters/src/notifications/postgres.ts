@@ -60,6 +60,27 @@ const upTo = (recipientId: string, id: string): SQL =>
     select n.created_at, n.id from ${notifications} n where n.id = ${id}::uuid and n.recipient_id = ${recipientId}::uuid
   )`;
 
+/** 既読にする通知の条件。ID の形が正しくなければ null */
+function readRange(recipientId: string, target: NotificationReadTarget): SQL[] | null {
+  if ('commentIds' in target) {
+    return [
+      ne(notifications.kind, 'like'),
+      inArray(notifications.commentId, target.commentIds.filter(isUuid)),
+    ];
+  }
+  if ('noteId' in target) {
+    return isUuid(target.noteId) ? [eq(notifications.noteId, target.noteId)] : null;
+  }
+  const id = 'throughId' in target ? target.throughId : target.notificationId;
+  if (!isUuid(id)) return null;
+  return 'throughId' in target
+    ? [upTo(recipientId, id)]
+    : [
+        upTo(recipientId, id),
+        sql`${inboxKey} = (select ${inboxKey} from ${notifications} where id = ${id}::uuid)`,
+      ];
+}
+
 /** 通知の記録。通知のモジュールが持つテーブル（notifications）だけを読み書きする */
 export class PostgresNotificationRepository implements NotificationRepository {
   constructor(private readonly db: Db) {}
@@ -239,23 +260,11 @@ export class PostgresNotificationRepository implements NotificationRepository {
   }
 
   async markRead(recipientId: string, target: NotificationReadTarget, at: Date): Promise<void> {
-    const id =
-      'noteId' in target
-        ? target.noteId
-        : 'notificationId' in target
-          ? target.notificationId
-          : target.throughId;
-    if (!isUuid(id)) return;
+    const where = readRange(recipientId, target);
+    if (where === null) return;
     await this.mark(
       { seenAt: sql`coalesce(${notifications.seenAt}, ${at.toISOString()})`, readAt: at },
-      [
-        eq(notifications.recipientId, recipientId),
-        isNull(notifications.readAt),
-        'noteId' in target ? eq(notifications.noteId, id) : upTo(recipientId, id),
-        ...('notificationId' in target
-          ? [sql`${inboxKey} = (select ${inboxKey} from ${notifications} where id = ${id}::uuid)`]
-          : []),
-      ],
+      [eq(notifications.recipientId, recipientId), isNull(notifications.readAt), ...where],
     );
   }
 

@@ -177,9 +177,17 @@ export class MemoryNotificationRepository implements NotificationRepository {
     const rows =
       'noteId' in target
         ? this.rows.filter((r) => r.recipientId === recipientId && r.noteId === target.noteId)
-        : 'throughId' in target
-          ? this.through(recipientId, target.throughId)
-          : this.through(recipientId, target.notificationId, true);
+        : 'commentIds' in target
+          ? this.rows.filter(
+              (r) =>
+                r.recipientId === recipientId &&
+                r.kind !== 'like' &&
+                r.commentId !== null &&
+                target.commentIds.includes(r.commentId),
+            )
+          : 'throughId' in target
+            ? this.through(recipientId, target.throughId)
+            : this.through(recipientId, target.notificationId, true);
     for (const row of rows) {
       row.seenAt ??= at;
       row.readAt ??= at;
