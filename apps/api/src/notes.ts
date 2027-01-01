@@ -693,7 +693,7 @@ export function notesRouter(deps: AppDeps) {
             // 省いた要求の指紋は変えない。印ができる前に作ったノートの送り直しと比べられるようにする
             ...(aiGenerated === undefined ? [] : [aiGenerated]),
             ...(dailyDate === undefined ? [] : [dailyDate]),
-            ...(sourceId === undefined ? [] : [{ sourceId }]),
+            ...(sourceId === undefined ? [] : [sourceId]),
           ]),
         );
         if (result.kind === 'key_reused') throw errors.IDEMPOTENCY_KEY_REUSED();

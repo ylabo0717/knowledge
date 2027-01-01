@@ -1,4 +1,4 @@
-import { attachmentIdsIn, writersOf } from '../domain/attachment.js';
+import { attachmentIdsIn, newAttachmentWriters, writersOf } from '../domain/attachment.js';
 import {
   type DraftEdit,
   type DraftEditRefusal,
@@ -279,9 +279,13 @@ export async function createNote(
   // もとのノートが消えたか編集できなくなっていても断らない。手元にしかない本文を残すほうが大事
   const { sourceId } = input;
   const source = sourceId === undefined ? null : await getDraft(deps, viewer, sourceId);
-  const writers = await inheritedWriters(deps.notes, viewer, source, input.body);
-  // 誰が書いた本文かを調べられないときは、誰でも読めるノートにだけリンクさせる。利用者でない ID は、公開のノートしか読めない
-  if (sourceId !== undefined && source === null) writers.inheritedWriterIds = [sourceId];
+  const writers = source
+    ? await inheritedWriters(deps.notes, viewer, source, input.body)
+    : {
+        attachmentWriters: newAttachmentWriters('', input.body, viewer.userId),
+        // 誰が書いた本文かを調べられないときは、誰でも読めるノートにだけリンクさせる。利用者でない ID は、公開のノートしか読めない
+        inheritedWriterIds: sourceId === undefined ? [] : [sourceId],
+      };
   const created = await deps.notes.create({
     id,
     ownerId: viewer.userId,
@@ -1022,26 +1026,24 @@ async function draftWriters(
   ];
 }
 
-/** viewer が本文 body のノートを作るときの、書いた人の記録。source は本文のもとにした下書きで、なければ本文はすべて viewer が書いた */
+/** viewer が、下書き source をもとにした本文 body でノートを作るときの、書いた人の記録 */
 async function inheritedWriters(
   notes: Pick<NoteRepository, 'listWriters' | 'listAttachmentWriters'>,
   viewer: Viewer,
-  source: NoteDraft | null,
+  source: NoteDraft,
   body: string,
 ): Promise<Pick<NoteCreation, 'attachmentWriters' | 'inheritedWriterIds'>> {
+  const [writers, inheritedWriterIds] = await Promise.all([
+    notes.listAttachmentWriters(source.id),
+    draftWriters(notes, source),
+  ]);
   return {
     // ファイルを読めるのは、上げた本人が書き入れたノートだけ。作る人の記録にすると、共同編集者の入れた画像が、もとのノートを完全に
     // 消したあと読めなくなる
-    attachmentWriters: writersOf(
-      {
-        ownerId: viewer.userId,
-        writers: source === null ? [] : await notes.listAttachmentWriters(source.id),
-      },
-      attachmentIdsIn(body),
-    ),
+    attachmentWriters: writersOf({ ownerId: viewer.userId, writers }, attachmentIdsIn(body)),
     // 公開するときも、内部リンクは、もとの本文に書いた人の全員に読めるノートだけにする。引き継がないと、共同編集者が書いた
     // `#番号` や `[[題]]` から、持ち主だけが読めるノートがあることが分かる
-    inheritedWriterIds: source === null ? [] : await draftWriters(notes, source),
+    inheritedWriterIds,
   };
 }
 

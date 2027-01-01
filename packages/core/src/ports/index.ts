@@ -657,9 +657,9 @@ export interface NoteCreation {
   idempotency: IdempotencyKey | null;
   /** 読める人として指定する人。visibility が restricted でなければ空 */
   readerIds: string[];
-  /** 本文にあるファイルを書き入れた人。初めから書いたものなら作る人、複製ならもとのノートに書き入れた人 */
+  /** 本文にあるファイルを書き入れた人。もとのノートがなければ作る人、あればもとのノートに書き入れた人 */
   attachmentWriters: AttachmentWriter[];
-  /** 複製なら、もとのノートの下書きに書いた人（持ち主も入る）。初めから書いたものなら空。listWriters が、版を書いた人と合わせて返す */
+  /** もとのノートがあれば、その下書きに書いた人（持ち主も入る）。なければ空。誰が書いたかを調べられなければ、利用者でない ID を 1 つ入れて、公開のノートにだけリンクさせる。listWriters が、版を書いた人と合わせて返す */
   inheritedWriterIds: string[];
 }
 
@@ -1388,7 +1388,7 @@ export interface NoteRepository {
    * 本文から外しても、完全に消すまで残す。だれの記録もないファイルの扱いは writtenIn に従う。ノートがないか、ID の形が正しくなければ空
    */
   listAttachmentWriters(noteId: string): Promise<AttachmentWriter[]>;
-  /** noteId のノートの版を書いた人の ID（AI の版はトークンの持ち主）。複製なら、もとのノートに書いた人（inheritedWriterIds）も入る。重なりなしで、順は決めない。ないか、ID の形が正しくなければ空 */
+  /** noteId のノートの版を書いた人の ID（AI の版はトークンの持ち主）。もとのノートがあれば、作るときに渡した inheritedWriterIds も入る。重なりなしで、順は決めない。ないか、ID の形が正しくなければ空 */
   listWriters(noteId: string): Promise<string[]>;
   /**
    * ids のファイルのうち、どれかのノートの下書き・公開中の版・過去の版の本文が使うもの（attachmentIdsIn）を、重なりなしで返す。

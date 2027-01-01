@@ -918,6 +918,18 @@ describe('食い違い（409）で、手元とサーバーの両方を残す', (
       current: latest(7, '別の題', '別の画面の本文'),
     }).state;
   const fork = (key: string): AutosaveEvent => ({ type: 'fork', key });
+  /** もとのノート n1 の手元の内容 draft を、新しいノートにする要求 */
+  const forkSave = (
+    key: string,
+    draft: Draft,
+    visibility: PublishTarget['visibility'] = 'public',
+  ): SaveRequest => ({
+    kind: 'fork',
+    key,
+    draft,
+    visibility,
+    sourceId: 'n1',
+  });
   /** 退避の応答。サーバーにある退避先 id のいまの下書き（作ったばかりなら送った内容） */
   const forked = (id: string, draft: Draft, version = 0): AutosaveEvent => ({
     type: 'forked',
@@ -926,9 +938,7 @@ describe('食い違い（409）で、手元とサーバーの両方を残す', (
 
   it('「別の下書きに残す」で手元の内容を新しい鍵で作り、残せたらその下書きを出す。そのあと最新の内容を読み込める', () => {
     const forking = run(conflicted(), fork('f1'));
-    expect(forking.saves).toEqual([
-      { kind: 'fork', key: 'f1', draft: local, visibility: 'public', sourceId: 'n1' },
-    ]);
+    expect(forking.saves).toEqual([forkSave('f1', local)]);
     expect(forking.state.status).toMatchObject({ kind: 'conflict', fork: { kind: 'sending' } });
     expect(confirmLeave(forking.state, noAttachments)).toBe(true);
 
@@ -964,9 +974,7 @@ describe('食い違い（409）で、手元とサーバーの両方を残す', (
     });
     expect(lostFork.state.draft).toEqual(appended);
 
-    expect(run(lostFork.state, fork('f2')).saves).toEqual([
-      { kind: 'fork', key: 'f1', draft: local, visibility: 'public', sourceId: 'n1' },
-    ]);
+    expect(run(lostFork.state, fork('f2')).saves).toEqual([forkSave('f1', local)]);
   });
 
   it('ログインが切れて退避できなかったら、ログインが必要なことを残す', () => {
@@ -990,10 +998,7 @@ describe('食い違い（409）で、手元とサーバーの両方を残す', (
       edited(appended.title, appended.markdown),
       fork('f2'),
     );
-    expect(saves).toEqual([
-      { kind: 'fork', key: 'f1', draft: local, visibility: 'public', sourceId: 'n1' },
-      { kind: 'fork', key: 'f1', draft: appended, visibility: 'public', sourceId: 'n1' },
-    ]);
+    expect(saves).toEqual([forkSave('f1', local), forkSave('f1', appended)]);
   });
 
   it('残したあとに書き足したら（送り直しで残したのが前の内容だったときも）、残っていないと分かるようにし、もう一度新しい鍵で残せる', () => {
@@ -1005,16 +1010,11 @@ describe('食い違い（409）で、手元とサーバーの両方を残す', (
       fork('f2'),
       forked('n2', local),
     );
-    expect(kept.saves).toEqual([
-      { kind: 'fork', key: 'f1', draft: local, visibility: 'public', sourceId: 'n1' },
-      { kind: 'fork', key: 'f1', draft: local, visibility: 'public', sourceId: 'n1' },
-    ]);
+    expect(kept.saves).toEqual([forkSave('f1', local), forkSave('f1', local)]);
     expect(forkKeepsDraft(kept.state)).toBe(false);
 
     const again = run(kept.state, fork('f3'), forked('n3', appended));
-    expect(again.saves).toEqual([
-      { kind: 'fork', key: 'f3', draft: appended, visibility: 'public', sourceId: 'n1' },
-    ]);
+    expect(again.saves).toEqual([forkSave('f3', appended)]);
     expect(forkKeepsDraft(again.state)).toBe(true);
     expect(run(again.state, fork('f4')).saves).toEqual([]);
   });
@@ -1033,10 +1033,7 @@ describe('食い違い（409）で、手元とサーバーの両方を残す', (
 
     it('残せたことにせず、手元の原稿をそのまま残し、退避先が書き換わったと分かるようにする', () => {
       const { state, saves } = retried();
-      expect(saves).toEqual([
-        { kind: 'fork', key: 'f1', draft: local, visibility: 'public', sourceId: 'n1' },
-        { kind: 'fork', key: 'f1', draft: local, visibility: 'public', sourceId: 'n1' },
-      ]);
+      expect(saves).toEqual([forkSave('f1', local), forkSave('f1', local)]);
       expect(forkKeepsDraft(state)).toBe(false);
       expect(state.status).toMatchObject({
         kind: 'conflict',
@@ -1048,9 +1045,7 @@ describe('食い違い（409）で、手元とサーバーの両方を残す', (
 
     it('もう一度押すと、書き換わった退避先には送らず、新しい鍵で手元の原稿を別に残す', () => {
       const again = run(retried().state, fork('f3'), forked('n3', local));
-      expect(again.saves).toEqual([
-        { kind: 'fork', key: 'f3', draft: local, visibility: 'public', sourceId: 'n1' },
-      ]);
+      expect(again.saves).toEqual([forkSave('f3', local)]);
       expect(forkKeepsDraft(again.state)).toBe(true);
       expect(again.state.status).toMatchObject({ fork: { kind: 'done', id: 'n3' } });
     });
@@ -1081,20 +1076,14 @@ describe('食い違い（409）で、手元とサーバーの両方を残す', (
       message: '通信できませんでした',
       unknown: true,
     });
-    expect(lostFork.saves).toEqual([
-      { kind: 'fork', key: 'f1', draft: local, visibility: 'private', sourceId: 'n1' },
-    ]);
+    expect(lostFork.saves).toEqual([forkSave('f1', local, 'private')]);
     // 送り直しも同じ鍵・同じ内容・同じ公開範囲
-    expect(run(lostFork.state, fork('f2')).saves).toEqual([
-      { kind: 'fork', key: 'f1', draft: local, visibility: 'private', sourceId: 'n1' },
-    ]);
+    expect(run(lostFork.state, fork('f2')).saves).toEqual([forkSave('f1', local, 'private')]);
   });
 
   it('退避を送っているあいだは、上書きも読み込みもしない（退避の結果を取りこぼさない）', () => {
     const { state, saves } = run(conflicted(), fork('f1'), { type: 'overwrite' }, loadLatest());
-    expect(saves).toEqual([
-      { kind: 'fork', key: 'f1', draft: local, visibility: 'public', sourceId: 'n1' },
-    ]);
+    expect(saves).toEqual([forkSave('f1', local)]);
     expect(state.status).toMatchObject({ kind: 'conflict', fork: { kind: 'sending' } });
     expect(state.draft).toEqual(local);
   });
