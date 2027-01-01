@@ -182,7 +182,7 @@ async function checkTitle(button: HTMLButtonElement, t: Words<'BodyCards'>) {
 const BUTTON = 'figure-zoom-button';
 
 /** 画像のうち、拡大しないもの（カードとめくる資料の表紙と、見出しの中の画像。見出しの中にボタンを置かない） */
-const NOT_FIGURE = '.file-card, .file-embed, .note-card, :is(h1, h2, h3, h4, h5, h6)';
+const NOT_FIGURE = '.file-card, .file-embed, .note-card, .link-card, :is(h1, h2, h3, h4, h5, h6)';
 
 /**
  * 本文の図に「拡大」のボタンを付ける。小さな画像や 1 つのリンクに複数の画像があるときは、画像に重ねず下に置く。縦横の書いてある画像には、読み込みを待たずに付け、読み込めなくても外さない。

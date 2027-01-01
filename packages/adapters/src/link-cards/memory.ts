@@ -1,5 +1,6 @@
 import {
   type DueLinkCard,
+  type LinkCard,
   type LinkCardContent,
   type LinkCardRepository,
   type LinkCardRetry,
@@ -44,6 +45,13 @@ export class MemoryLinkCardRepository implements LinkCardRepository {
       this.cards.delete(url);
       await this.cleanUp(content, now);
     }
+  }
+
+  async listForNote(noteId: string): Promise<LinkCard[]> {
+    return (this.used.get(noteId) ?? []).flatMap((url) => {
+      const content = this.cards.get(url)?.content;
+      return content ? [{ url, ...content }] : [];
+    });
   }
 
   async listDue(now: Date, limit: number): Promise<DueLinkCard[]> {

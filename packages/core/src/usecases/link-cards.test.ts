@@ -11,6 +11,7 @@ function setup(urls: string[]) {
     read,
     stopping,
     deps: {
+      siteSettings: { get: async () => null, update: async () => false },
       linkCards: {
         listDue: async (_now: Date, limit: number) =>
           due.slice(0, limit).map((url) => ({ url, attempts: 0 })),

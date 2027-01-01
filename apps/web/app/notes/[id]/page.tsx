@@ -17,6 +17,7 @@ import { commentLinkPath, parseCommentLink } from '../../../lib/comment-link';
 import { firstComments } from '../../../lib/comment-pages';
 import { editorModeOf } from '../../../lib/editor-mode';
 import { getBodyWords } from '../../../lib/get-note-words';
+import { withLinkCards } from '../../../lib/link-cards';
 import { refreshMissingLinks } from '../../../lib/missing-links';
 import { ageNotice } from '../../../lib/note-age';
 import { commentHint, likeHint } from '../../../lib/note-display';
@@ -229,7 +230,12 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
   // カードと下見のノートはまとめて取る（閲覧に数えない）
   const body = published.then(async (shown) =>
     withCardsAndPreviews(
-      await refreshMissingLinks(shown.html, api.notes, words.cards, words.locale),
+      await refreshMissingLinks(
+        await withLinkCards(shown.html, api.notes, id),
+        api.notes,
+        words.cards,
+        words.locale,
+      ),
       cardApi,
       words,
       shown.id,

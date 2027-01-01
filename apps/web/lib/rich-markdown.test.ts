@@ -7,6 +7,7 @@ import { fillBodyWords } from './body-words';
 import { fillExternalVideos } from './external-video';
 import { fillFileCards } from './file-cards';
 import { attachmentMarkdown } from './file-paste';
+import { fillLinkCards } from './link-cards';
 import { addLinkPreviewButtons } from './link-previews';
 import { fillNoteCards } from './note-cards';
 import { richMarkdown } from './rich-markdown';
@@ -481,7 +482,9 @@ describe('このサービスの読む画面からのコピー', () => {
   async function shown(markdown: string): Promise<string> {
     const words = fillBodyWords(await published(markdown), wordsIn('BodyWords'), 'ja');
     const carded = fillFileCards(
-      fillNoteCards(words, new Map([[NOTE, note]]), jaNoteWords),
+      fillLinkCards(fillNoteCards(words, new Map([[NOTE, note]]), jaNoteWords), [
+        { url: 'https://a.example.com/?a=1&b=2', title: '題', description: null, image: null },
+      ]),
       new Map([
         [PDF, pdf],
         [HTML, html],
@@ -554,6 +557,7 @@ describe('このサービスの読む画面からのコピー', () => {
       '続けたファイルのカード',
       `## 資料\n\n[会計](/files/${HTML}/report.html)\n\n[会計](/files/${HTML}/report.html)`,
     ],
+    ['外のサイトのリンク', '## 参考\n\nhttps://a.example.com/?a=1&b=2#c\n\n後'],
     ['別名の HTML', `[会計](/files/${HTML}/report.html)`],
     ['埋め込んだ別名の HTML', `![会計](/files/${HTML}/report.html)`],
     [

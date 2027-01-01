@@ -27,7 +27,7 @@ function diagramEditorPolicy() {
 }
 
 /**
- * ブラウザーからの /api/v1・/files・/avatars・/html と、AI エージェントからの /mcp を API サーバーへ中継する。
+ * ブラウザーからの /api/v1・/files・/avatars・/link-cards・/html と、AI エージェントからの /mcp を API サーバーへ中継する。
  * /drawio は中継せず、図のエディターに CSP を付ける。
  * next.config の rewrites と headers はビルド時に決まるので、起動時の API_URL と WEB_ORIGIN をここで読む。
  * NextResponse.rewrite は応答の x-middleware-rewrite に中継先の URL を書くので使わず、自分で取ってきて返す
@@ -69,7 +69,7 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // /api/v1 は lib/api.ts の API_PREFIX と同じ。/files は本文に貼った添付ファイルの本体。/avatars は人のアイコンの画像。
+  // /api/v1 は lib/api.ts の API_PREFIX と同じ。/files は本文に貼った添付ファイルの本体。/avatars は人のアイコンの画像。/link-cards は外のサイトのリンクのカードの画像。
   // /html は投稿された HTML を枠の中で表示する応答。
   // /mcp は、本番では前段の Caddy が API へ直接渡すので、ここを通るのは前段のない手元の起動だけ
   // matcher はビルド時に読むので、定数を参照できない
@@ -77,6 +77,7 @@ export const config = {
     '/api/v1/:path*',
     '/files/:path*',
     '/avatars/:path*',
+    '/link-cards/:path*',
     '/html/:path*',
     '/mcp',
     '/drawio/:path*',

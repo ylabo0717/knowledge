@@ -10,11 +10,13 @@ import {
   staleLinkCardsBefore,
   urlHost,
 } from '../domain/link-card.js';
+import type { Viewer } from '../domain/note.js';
 import { urlOrigin } from '../domain/webhook.js';
 import type {
   Clock,
   DueLinkCard,
   IdGenerator,
+  LinkCard,
   LinkCardContent,
   LinkCardImage,
   LinkCardRepository,
@@ -22,8 +24,11 @@ import type {
   LinkPageResult,
   NoteRepository,
   ObjectStorage,
+  SiteSettingsRepository,
   StorageCleanupRepository,
 } from '../ports/index.js';
+import { siteSettings } from './admin.js';
+import { getNote, type NoteDeps } from './notes.js';
 import type { Stoppable } from './stoppable.js';
 import { putAndRegister } from './storage-cleanups.js';
 
@@ -52,8 +57,27 @@ export async function reserveLinkCards(
   await deps.linkCards.replaceNote(noteId, urls, { now, staleBefore: staleLinkCardsBefore(now) });
 }
 
+/**
+ * 読む画面が本文のリンクをカードにするのに使う、ノートのカード。読めないノートなら null。
+ * カードはノートを通してだけ返す。URL から引けると、ほかの人の非公開ノートにその URL があると分かる。
+ * 読めなかったわけも返さない。返すと、社内のどのサーバーが動いているかを調べるのに使える
+ */
+export async function noteLinkCards(
+  deps: {
+    notes: NoteDeps['notes'];
+    linkCards: Pick<LinkCardRepository, 'listForNote'>;
+    siteSettings: SiteSettingsRepository;
+  },
+  viewer: Viewer,
+  noteId: string,
+): Promise<LinkCard[] | null> {
+  if ((await getNote(deps, viewer, noteId)) === null) return null;
+  return (await siteSettings(deps)).linkCards ? deps.linkCards.listForNote(noteId) : [];
+}
+
 export interface LinkPageDeps extends Stoppable {
   linkCards: Pick<LinkCardRepository, 'listDue' | 'recordRead' | 'recordFailed'>;
+  siteSettings: SiteSettingsRepository;
   reader: LinkPageReader;
   storage: ObjectStorage;
   storageCleanups: StorageCleanupRepository;
@@ -93,7 +117,8 @@ export async function readLinkPages(
   const silent = new Set<string>();
   while (!deps.stopping?.aborted) {
     const due = await deps.linkCards.listDue(now, PAGE_BATCH_SIZE);
-    if (due.length === 0) break;
+    // 管理者が止めている間は読まず、予約だけを残す。また使い始めたら、そこから読む
+    if (due.length === 0 || !(await siteSettings(deps)).linkCards) break;
     const rest = due.values();
     const readRest = async () => {
       for (const card of rest) {

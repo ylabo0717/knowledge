@@ -254,6 +254,8 @@ export interface SiteSettings {
   uploadQuotaGib: number | null;
   /** 本人と管理者以外にもプロフィールでメールアドレスを見せるか */
   showProfileEmail: boolean;
+  /** 外のサイトのリンクをカードで見せるか。false の間は、ジョブ処理もリンク先のページを読まない */
+  linkCards: boolean;
 }
 
 /** 全体設定の保存 */
@@ -3325,6 +3327,11 @@ export interface LinkCardContent {
   image: LinkCardImage | null;
 }
 
+/** ノートの本文に出すカード。url は本文のリンク先から # の先を除いたもの */
+export interface LinkCard extends LinkCardContent {
+  url: string;
+}
+
 /** 読めなかったときに残すもの。nextAttemptAt が null なら、もう読まない */
 export interface LinkCardRetry {
   /** 続けて失敗した回数 */
@@ -3349,6 +3356,8 @@ export interface LinkCardRepository {
    * now に読むよう予約する。もう予約のある URL の予約は変えない
    */
   replaceNote(noteId: string, urls: string[], at: { now: Date; staleBefore: Date }): Promise<void>;
+  /** noteId のノートが使うカードのうち、ページを読めたもの。順は決めない */
+  listForNote(noteId: string): Promise<LinkCard[]>;
   /** 読む時刻が now までのページを、古い順に limit 件まで返す */
   listDue(now: Date, limit: number): Promise<DueLinkCard[]>;
   /**

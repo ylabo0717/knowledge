@@ -75,6 +75,41 @@ export function describeLinkCardRepository(
       expect(await dueUrls(f)).toEqual([B]);
     });
 
+    it('ノートのカードは、そのノートが使う URL の、読めたものだけを返す', async () => {
+      const f = await create();
+      const [n1, n2] = [note(), note()];
+      await f.repository.replaceNote(n1, [B, A], first);
+      await f.repository.replaceNote(n2, [A], first);
+      expect(await f.repository.listForNote(n1)).toEqual([]);
+      const { key } = await read(f, A);
+      const card = {
+        url: A,
+        title: '題',
+        description: null,
+        image: {
+          id: key.replace('link-cards/', ''),
+          contentType: 'image/png',
+          width: 1200,
+          height: 630,
+        },
+      };
+      expect(await f.repository.listForNote(n2)).toEqual([card]);
+      await read(f, B, { title: '画像なし', image: false });
+      const both = await f.repository.listForNote(n1);
+      expect(both).toHaveLength(2);
+      expect(both).toEqual(
+        expect.arrayContaining([
+          { url: B, title: '画像なし', description: null, image: null },
+          card,
+        ]),
+      );
+      // 読み直しに失敗しても、前に読んだものを見せる
+      await f.repository.recordFailed(A, { attempts: 1, nextAttemptAt: null });
+      expect(await f.repository.listForNote(n2)).toEqual([card]);
+      await f.repository.replaceNote(n2, [], first);
+      expect(await f.repository.listForNote(n2)).toEqual([]);
+    });
+
     it('前に読んだのが staleBefore より前なら、公開したときに読み直す', async () => {
       const f = await create();
       const n = note();

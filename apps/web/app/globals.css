@@ -482,7 +482,7 @@
   }
 
   /* 文中のリンクは色だけに頼らず、下線でも見分けられるようにする */
-  .note-body a:not(.heading-anchor, .note-card, .file-card) {
+  .note-body a:not(.heading-anchor, .note-card, .file-card, .link-card) {
     text-decoration: underline;
     text-underline-offset: 0.2em;
   }
@@ -1227,6 +1227,77 @@
     margin-top: 0.25em;
     color: var(--color-muted);
     font-size: var(--text-meta);
+  }
+
+  /*
+   * 外のサイトのリンクのカード（lib/link-cards.ts）。ノートのカードと同じ面に、題・説明・サイトの名前を載せ、画像は右に置く。
+   * 長さの分からない相手の文字なので、題は 2 行、説明は 1 行で切り、どのカードも同じくらいの高さにする
+   */
+  .note-body a.link-card {
+    display: flex;
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-bg);
+    color: var(--color-fg);
+    line-height: 1.5;
+    text-decoration: none;
+    transition: border-color 150ms;
+  }
+
+  .note-body a.link-card:hover {
+    border-color: var(--color-accent);
+  }
+
+  .note-body .link-card-text {
+    flex: 1;
+    align-self: center;
+    min-width: 0;
+    padding: 0.75em 1em;
+    overflow-wrap: anywhere;
+  }
+
+  .note-body :is(.link-card-title, .link-card-description, .link-card-site) {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+  }
+
+  .note-body .link-card-title {
+    font-weight: 600;
+    -webkit-line-clamp: 2;
+  }
+
+  .note-body a.link-card:hover .link-card-title {
+    color: var(--color-accent);
+  }
+
+  .note-body :is(.link-card-description, .link-card-site) {
+    margin-top: 0.25em;
+    color: var(--color-muted);
+    font-size: var(--text-meta);
+  }
+
+  /* 横に長い画像は、文字の高さに合わせて左右を切る。本文の画像の決まり（縦横の比を保つ高さ）を受けない */
+  .note-body img.link-card-image {
+    flex: none;
+    width: 36%;
+    height: auto;
+    min-height: 7em;
+    max-height: 9em;
+    object-fit: cover;
+  }
+
+  /* 正方形のアイコンや縦長の画像は、切らずに小さく出す */
+  .note-body img.link-card-icon {
+    flex: none;
+    align-self: center;
+    width: 4.5em;
+    height: 4.5em;
+    margin: 1em;
+    border-radius: var(--radius-control);
+    object-fit: contain;
   }
 
   /* 本文の中に表示するファイル（lib/file-cards.ts）。どの種類にも共通 */
@@ -2037,7 +2108,18 @@
   .note-body .code-filename + pre {
     break-before: avoid;
   }
-  .note-body :is(figure, img, .mermaid, .katex-display, tr, .note-card, .file-card, .file-embed) {
+  .note-body
+    :is(
+      figure,
+      img,
+      .mermaid,
+      .katex-display,
+      tr,
+      .note-card,
+      .file-card,
+      .link-card,
+      .file-embed
+    ) {
     break-inside: avoid;
   }
 }

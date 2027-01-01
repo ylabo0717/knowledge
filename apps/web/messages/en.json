@@ -3659,7 +3659,11 @@
     "uploadQuotaHelp": "Files that would take someone over the limit can't be attached. Files that are already attached stay.",
     "noUploadQuota": "No limit",
     "uploadQuotaGuide": "Enter a whole number from 1 to {max}. Leave it empty for no limit. You can see current totals in <a>Attachment usage</a>.",
-    "confirm": "Change the global settings that apply to everyone (default editor view, who can see profile email addresses, search synonyms, and attachment size limit)"
+    "linkCards": "Links to other sites",
+    "linkCardsShown": "Show as cards",
+    "linkCardsOff": "Show as URLs",
+    "linkCardsHelp": "A line in a note with only a URL appears as a card with the title, description, and image of the linked page. To create the card, the server reads the linked page after the note is published or saved as private. If you choose “Show as URLs”, it doesn't.",
+    "confirm": "Change the global settings that apply to everyone (default editor view, who can see profile email addresses, search synonyms, attachment size limit, and how links to other sites are shown)"
   },
   "SettingsFrame": {
     "failed": "Couldn't save. Try again.",

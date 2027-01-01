@@ -93,6 +93,7 @@ const settings = {
   fileMaxMib: 100,
   uploadQuotaGib: null,
   showProfileEmail: false,
+  linkCards: true,
 };
 const forms = [
   {

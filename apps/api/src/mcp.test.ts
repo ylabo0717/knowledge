@@ -9,6 +9,7 @@ import {
   MemoryFeedRepository,
   MemoryFollowRepository,
   MemoryLikeRepository,
+  MemoryLinkCardRepository,
   MemoryLoginAttemptRepository,
   MemoryLoginCodeRepository,
   MemoryMailer,
@@ -85,6 +86,7 @@ function setup() {
     outbox,
     jobs: { lastCompletedAt: async () => null },
     feed,
+    linkCards: new MemoryLinkCardRepository(),
     likes,
     bookmarks,
     books,
@@ -994,6 +996,8 @@ describe('MCP（/mcp）', () => {
       'GET /files/:id/:name': byUrl,
       'GET /html/:id':
         '画面の枠で HTML を動かすための形。元の HTML は /files を create_download_url で受け取る',
+      'GET /link-cards/:imageId':
+        '画面のカードに出す、外のサイトの画像の写し。元のページは本文の URL で開ける',
       'POST /api/v1/attachments': inContract,
       'POST /api/v1/attachments/uploads/*': inContract,
       'POST /api/v1/me/notes.zip': inContract,
@@ -1657,6 +1661,7 @@ describe('MCP（/mcp）', () => {
         fileMaxMib: 100,
         uploadQuotaGib: null,
         showProfileEmail: false,
+        linkCards: true,
       },
       null,
       {

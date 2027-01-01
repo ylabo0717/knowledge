@@ -1187,6 +1187,7 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         fileMaxMib: 100,
         uploadQuotaGib: null,
         showProfileEmail: false,
+        linkCards: true,
       };
       expect(await f.siteSettings.update(first, first, { ...audit, detail: 'x' })).toBe(false);
       expect(await f.siteSettings.get()).toBeNull();
@@ -1199,6 +1200,7 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         fileMaxMib: 250,
         uploadQuotaGib: 20,
         showProfileEmail: true,
+        linkCards: true,
       };
       expect(await f.siteSettings.update(second, first, { ...audit, detail: 'b' })).toBe(true);
       expect(await f.siteSettings.get()).toEqual(second);

@@ -1,5 +1,7 @@
 import {
   type DueLinkCard,
+  type LinkCard,
+  type LinkCardImage,
   type LinkCardRepository,
   type LinkCardRetry,
   linkCardImageKey,
@@ -10,6 +12,7 @@ import {
   asc,
   eq,
   inArray,
+  isNotNull,
   isNull,
   lt,
   lte,
@@ -80,6 +83,29 @@ export class PostgresLinkCardRepository implements LinkCardRepository {
         if (imageId !== null) await reserveCleanup(tx, linkCardImageKey(imageId), now);
       }
     });
+  }
+
+  async listForNote(noteId: string): Promise<LinkCard[]> {
+    const rows = await this.db
+      .select({
+        url: linkCards.url,
+        title: linkCards.title,
+        description: linkCards.description,
+        imageId: linkCards.imageId,
+        contentType: linkCards.imageContentType,
+        width: linkCards.imageWidth,
+        height: linkCards.imageHeight,
+      })
+      .from(noteLinkCards)
+      .innerJoin(linkCards, eq(linkCards.url, noteLinkCards.url))
+      .where(and(eq(noteLinkCards.noteId, noteId), isNotNull(linkCards.title)));
+    return rows.map(({ url, title, description, imageId, contentType, width, height }) => ({
+      url,
+      title: title ?? '',
+      description,
+      image:
+        imageId === null ? null : ({ id: imageId, contentType, width, height } as LinkCardImage),
+    }));
   }
 
   listDue(now: Date, limit: number): Promise<DueLinkCard[]> {

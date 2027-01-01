@@ -39,6 +39,7 @@ import { feedRouter } from './feed.js';
 import { filesRoute, htmlRoute } from './files.js';
 import { myFollowsRouter, tagFollowRouter, userFollowRouter } from './follows.js';
 import { insightsRouter, noteInsightRouter, yearReviewRouter } from './insights.js';
+import { linkCardsRoute } from './link-cards.js';
 import { manualRouter } from './manual.js';
 import { mcpEndpoint } from './mcp.js';
 import { noteMarkdownRoute } from './note-markdown.js';
@@ -331,6 +332,9 @@ export function createApp(deps: AppDeps) {
   app.route('/files', filesRoute(deps));
   // 人のアイコンの画像。画面が <img> で読むので /files と同じく /api/v1 の外に置く
   app.route('/avatars', avatarsRoute(deps));
+
+  // 外のサイトのリンクのカードの画像。同じく画面が <img> で読む
+  app.route('/link-cards', linkCardsRoute(deps));
 
   // MCP は同じサーバーの /mcp に載せ、REST と同じ手続きを呼ぶ
   const mcp = mcpEndpoint(router, deps);

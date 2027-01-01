@@ -79,6 +79,7 @@ describe('proxy', () => {
     ['/api/v1/notes/n1', true],
     ['/files/01234567-89ab-7def-8123-456789abcdef/%E5%9B%B3.png', true],
     ['/avatars/01234567-89ab-7def-8123-456789abcdef', true],
+    ['/link-cards/01234567-89ab-7def-8123-456789abcdef', true],
     ['/html/01234567-89ab-7def-8123-456789abcdef', true],
     ['/drawio/1/index.html', true],
     ['/mcp', true],

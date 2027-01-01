@@ -50,6 +50,7 @@ const settingsOf = (...searchParaphrases: string[][]): SiteSettings => ({
   fileMaxMib: 100,
   uploadQuotaGib: null,
   showProfileEmail: false,
+  linkCards: true,
 });
 const opened = settingsOf(['見積', '見積り']);
 const others: SiteSettings = {
@@ -61,6 +62,7 @@ const others: SiteSettings = {
   fileMaxMib: 200,
   uploadQuotaGib: null,
   showProfileEmail: false,
+  linkCards: true,
 };
 
 const show = (form: ReactNode) => act(async () => root.render(<WithMessages>{form}</WithMessages>));

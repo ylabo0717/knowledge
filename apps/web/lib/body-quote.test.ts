@@ -86,7 +86,7 @@ describe('本文の文字の取り出し（readBodyText）', () => {
 
   it('画面が足した部品（ボタン・カード・脚注の番号と戻るリンク・読み上げだけの文字）は読まない', () => {
     const body = bodyOf(
-      '<p>前<button class="link-preview">概要</button>の文<sup><a href="#fn-1" data-footnote-ref>1</a></sup>。</p>\n<div class="note-card-slot"><a class="note-card">カードの題</a></div>\n<ul class="section-relations"><li>例外 控えを取る</li></ul><button class="section-connections">この節の関連</button>\n<section data-footnotes><h2 class="sr-only">脚注</h2>\n<ol>\n<li id="fn-1">\n<p>脚注の文 <a href="#fnref-1" data-footnote-backref>↩</a></p>\n</li>\n</ol>\n</section>',
+      '<p>前<button class="link-preview">概要</button>の文<sup><a href="#fn-1" data-footnote-ref>1</a></sup>。</p>\n<div class="note-card-slot"><a class="note-card">カードの題</a></div>\n<p class="link-card-slot"><a class="link-card">外のページの題</a></p>\n<ul class="section-relations"><li>例外 控えを取る</li></ul><button class="section-connections">この節の関連</button>\n<section data-footnotes><h2 class="sr-only">脚注</h2>\n<ol>\n<li id="fn-1">\n<p>脚注の文 <a href="#fnref-1" data-footnote-backref>↩</a></p>\n</li>\n</ol>\n</section>',
     );
     expect(readBodyText(body).text).toBe('前の文。\n脚注の文 ');
   });

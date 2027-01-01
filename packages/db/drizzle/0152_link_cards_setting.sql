@@ -1,0 +1,1 @@
+ALTER TABLE "site_settings" ADD COLUMN "link_cards" boolean DEFAULT true NOT NULL;
