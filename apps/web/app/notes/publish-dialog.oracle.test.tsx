@@ -374,36 +374,31 @@ oracleProperty({
     relations === 'そのまま'
       ? `${found ? '付いたままの' : '根拠のなくなった'}関係と本文の変更で${move}`
       : `${relations === '変更' ? '関係' : ''}${body ? '本文' : ''}の変更で${move}`,
-  model: ({ relations, body, move, found }) => ({
-    送信数:
-      relations === 'なし'
-        ? [1, 2]
-        : move === '完了'
-          ? [0, 1]
-          : move === '失敗' && relations === 'そのまま'
-            ? [0, 1, 2]
-            : [0, 0, 1],
-    読んだ数:
-      relations === 'なし'
-        ? 0
-        : move === '完了' || (move === '失敗' && relations === 'そのまま')
-          ? 1
-          : 2,
-    読み込み中: relations === '変更',
-    失敗の案内: relations === '変更' && move === '失敗',
-    見せた関係:
-      relations === '変更'
-        ? move === '全部外す'
-          ? []
-          : [move === '付け替え' ? '「r2」の補足' : '「r1」の補足']
-        : found || move === '失敗'
-          ? []
-          : [`「r1」の補足${UNSEEN}`],
-    なしと出す: move === '全部外す',
-    送った関係:
-      move === '付け替え' ? ['r2'] : move === '全部外す' || relations === 'なし' ? [] : ['r1'],
-    違いの見出し: body,
-  }),
+  model: ({ relations, body, move, found }) => {
+    const seen = { 読み込み中: false, 失敗の案内: false, なしと出す: false, 違いの見出し: body };
+    // 知らせるだけなので、読み終わるのを待たずに公開できる
+    if (relations !== '変更') {
+      const read = relations === 'そのまま' ? (move === '保存' ? 2 : 1) : 0;
+      return {
+        ...seen,
+        送信数: move === '完了' ? [1, 2] : [1, 2, 3],
+        読んだ数: read,
+        見せた関係: found || move === '失敗' ? [] : [`「r1」の補足${UNSEEN}`],
+        送った関係: read > 0 ? ['r1'] : [],
+      };
+    }
+    const left = move === '付け替え' ? ['r2'] : move === '全部外す' ? [] : ['r1'];
+    return {
+      ...seen,
+      送信数: move === '完了' ? [0, 1] : move === '全部外す' ? [0, 1, 2] : [0, 0, 1],
+      読んだ数: move === '完了' || move === '全部外す' ? 1 : 2,
+      読み込み中: true,
+      失敗の案内: move === '失敗',
+      見せた関係: left.map((id) => `「${id}」の補足`),
+      なしと出す: left.length === 0,
+      送った関係: left,
+    };
+  },
   driver: async ({ relations, body, move, found }, observe) => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');
