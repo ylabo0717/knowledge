@@ -6,7 +6,7 @@
     {
       "name": "knowledge",
       "source": "./plugins/knowledge",
-      "description": "knowledge のノートを探して出典つきで答え、作業の結果をノートの下書きにまとめる"
+      "description": "knowledge のノートを探して出典つきで答え、作業の結果をノートの下書きにまとめ、下書きの修正を提案する"
     }
   ]
 }

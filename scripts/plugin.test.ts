@@ -65,6 +65,16 @@ describe('プラグインの定義', () => {
     },
   );
 
+  it.each([
+    'plugins/knowledge/README.md',
+    'plugins/knowledge/README.en.md',
+    'packages/manual/pages/ja/claude-code.md',
+    'packages/manual/pages/en/claude-code.md',
+  ])('%s の表に、ある Skill がすべて載っている', (path) => {
+    const listed = Array.from(read(path).matchAll(/^\| `\/knowledge:(\w+)`/gm), ([, name]) => name);
+    expect(listed.toSorted()).toEqual(skills.toSorted());
+  });
+
   it('トークンは秘密の値として受け取り、Skill の文に埋め込まない', () => {
     expect(manifest.userConfig.token.sensitive).toBe(true);
     for (const name of skills) expect(skill(name)).not.toContain('user_config.token');

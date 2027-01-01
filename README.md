@@ -46,7 +46,7 @@ Linux サーバー 1 台に Docker Compose で導入します。ホスト名、�
 
 ## AI とつなぐ
 
-「AI とつなぐ（MCP）」で API トークンを発行し、接続設定をコピーします。Claude Code では[検索・作成用プラグイン](./plugins/knowledge/README.md)も使えます。
+「AI とつなぐ（MCP）」で API トークンを発行し、接続設定をコピーします。Claude Code では[検索・作成・レビュー用プラグイン](./plugins/knowledge/README.md)も使えます。
 
 REST API も同じトークンで使えます。仕様は `/api/v1/openapi.json` をご覧ください。
 

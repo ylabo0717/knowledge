@@ -46,7 +46,7 @@ Users can sign in with an emailed code or OpenID Connect SSO. SSO with Entra ID 
 
 ## Connecting with AI
 
-Open **Connect AI (MCP)**, create an API token, and copy the connection settings. The [Claude Code plugin](./plugins/knowledge/README.en.md) includes skills for searching notes and creating drafts.
+Open **Connect AI (MCP)**, create an API token, and copy the connection settings. The [Claude Code plugin](./plugins/knowledge/README.en.md) includes skills for searching notes, creating drafts, and reviewing drafts.
 
 Use the same token for the REST API. The OpenAPI specification is at `/api/v1/openapi.json`.
 

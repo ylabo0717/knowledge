@@ -1,13 +1,14 @@
-# Search notes and create drafts with Claude Code
+# Search notes, create drafts, and get them reviewed with Claude Code
 
-Add the knowledge plugin to Claude Code, and you can ask it in your terminal to search notes or turn your work into a draft.
+Add the knowledge plugin to Claude Code, and you can ask it in your terminal to search notes, turn your work into a draft, or review a draft you wrote.
 
-The plugin contains the connection that lets the AI use knowledge (MCP) and two Skills. A Skill is a set of instructions that the AI follows.
+The plugin contains the connection that lets the AI use knowledge (MCP) and three Skills. A Skill is a set of instructions that the AI follows.
 
 | Skill               | What it does                                                                          |
 | ------------------- | ------------------------------------------------------------------------------------- |
 | `/knowledge:search` | Searches and reads notes, then answers and tells you which note the answer came from. |
 | `/knowledge:write`  | Turns your work, or a Markdown or HTML file on your computer, into a draft note.      |
+| `/knowledge:review` | Reads your draft and suggests edits one at a time. It doesn't change the draft.       |
 
 ## What you need
 
@@ -83,6 +84,14 @@ Open the address of the draft and check what it says.
 2. If AI wrote at least half of the body, turn on **AI generated (self-reported)**.
 3. Select **Publish settings** and choose who can read the note. The rest is the same as in [Write and publish a note](/help/publish).
 
+## Have your draft reviewed
+
+Before you publish a draft you wrote, you can have the AI read it. If you only want reviews, a token with the permission **Suggestions only (can also read drafts and suggest edits, but not change them)** is enough.
+
+Type `/knowledge:review` followed by the address of the editor and what you want checked. For example, ask “Look for typos and anything a first-time reader wouldn't understand”. If you don't say what to check, the AI looks for typos and hard-to-read sentences.
+
+Select **Suggested edits** in the editor to see each edit, and apply or decline it. The rest is the same as in [Get suggested edits for a draft](/help/connect-ai).
+
 ## Keep the plugin up to date
 
 To get new versions of the plugin automatically, run `/plugin` in Claude Code, open `ylabo0717-knowledge` under `Marketplaces`, and select `Turn on auto-update`.
@@ -92,4 +101,5 @@ To get new versions of the plugin automatically, run `/plugin` in Claude Code, o
 - If `/mcp` shows a `✘`, run `/plugin configure knowledge@ylabo0717-knowledge` again, check that the MCP URL ends with `/mcp`, and enter the token again. Also check whether the token has expired.
 - If your old token is still used, a connection you added before the plugin may still be there. Run `claude mcp remove --scope user knowledge` in a terminal, and then restart Claude Code.
 - If the AI can search but can't create drafts, check whether the token is read-only.
+- If the results of a review don't appear in the editor, create a new token. Read-only tokens and tokens created before **Suggestions only** became available can't suggest edits, so the results appear in the Claude Code conversation instead.
 - If `/knowledge:search` doesn't appear in the suggestions, restart Claude Code.

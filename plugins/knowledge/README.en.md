@@ -2,16 +2,17 @@
 
 [日本語](./README.md) | English
 
-Search and create [knowledge](https://github.com/ylabo0717/knowledge) notes from Claude Code. The connection endpoint is `/mcp`, shared with other MCP clients.
+Search and create [knowledge](https://github.com/ylabo0717/knowledge) notes, and have your drafts reviewed, from Claude Code. The connection endpoint is `/mcp`, shared with other MCP clients.
 
 | Skill               | What it does                                                                                    |
 | ------------------- | ----------------------------------------------------------------------------------------------- |
 | `/knowledge:search` | Answers with sources. Automatically searches when asked about procedures or background details. |
 | `/knowledge:write`  | Creates drafts from work results, Markdown, or HTML. Publishes only when explicitly requested.  |
+| `/knowledge:review` | Reads your draft and suggests edits one at a time. Doesn't change the draft.                    |
 
 ## Install and connect
 
-In knowledge, open **Connect AI (MCP)** and create an API token.
+In knowledge, open **Connect AI (MCP)** and create an API token. If you only want draft reviews, **Suggestions only** access is enough.
 
 If you already registered the same URL with `claude mcp add`, run `claude mcp remove --scope user knowledge` first. Otherwise, Claude Code will keep using the old token.
 

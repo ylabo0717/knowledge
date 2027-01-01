@@ -2602,7 +2602,7 @@
     "title": "2. Set up your AI agent",
     "before": "Add your token to your AI agent. Replace {placeholder} with its value.",
     "after": "Add your new token to your AI agent. It's already filled in in the configuration under “Other MCP clients”.",
-    "plugin": "Run this command in a terminal to install a plugin that searches notes and creates drafts. Creating drafts requires a token with the “Drafts only” or “Read and write” permission.",
+    "plugin": "Run this command in a terminal to install a plugin that searches notes, creates drafts, and reviews them. Creating drafts requires a token with the “Drafts only” or “Read and write” permission. For reviews alone, “Suggestions only” is enough.",
     "copyPlugin": "Copy the plugin command",
     "pluginConfigure": "Then run this command in Claude Code, enter your token, and restart Claude Code.",
     "copyConfigure": "Copy the command for entering your token",
