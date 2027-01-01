@@ -6,7 +6,7 @@ import { countUnread, markAllRead, type UnreadDeps, undoReadAll } from './unread
 const STARTED = 10;
 const viewer = { kind: 'session', userId: 'me', role: 'member' } as const;
 
-/** 初めからあるノート。time は最後に公開したか、公開範囲を変えた時刻。hidden は、まだ me が読めないもの */
+/** 初めからあるノート。time は最後に公開したか、読める人を増やした時刻。hidden は、まだ me が読めないもの */
 const first: { id: string; owner: string; time: number; ai: boolean; hidden?: boolean }[] = [
   { id: '前から', owner: 'you', time: STARTED - 1, ai: false },
   { id: '同時', owner: 'you', time: STARTED, ai: false },
