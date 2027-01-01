@@ -236,8 +236,9 @@ export function targetOfRead(
   /** ありうる所。block がなければ、文字のまま画面に出る所ではない */
   const possible: { at: number; block?: TextBlock }[] = [];
   for (const at of starts) {
-    const block = blocks.find(({ range }) => range.start <= at && at < range.end);
-    const range = block?.plain.find(({ start, end }) => start <= at && at + exact.length <= end);
+    const shows = ({ start, end }: BodyRange) => start <= at && at + exact.length <= end;
+    const block = blocks.find(({ plain }) => plain.some(shows));
+    const range = block?.plain.find(shows);
     if (block !== undefined && range !== undefined) {
       if (mayBeRead(body, range, at, read)) possible.push({ at, block });
     } else if (
@@ -248,8 +249,9 @@ export function targetOfRead(
     }
   }
   if (possible.every(({ block }) => block === undefined)) return 'original_not_plain';
-  const [{ at, block } = { at: -1 }, another] = possible;
-  if (block === undefined || another !== undefined) return 'text_not_unique';
+  const [found, another] = possible;
+  if (found?.block === undefined || another !== undefined) return 'text_not_unique';
+  const { at, block } = found;
   const { heading, range } = block;
   const target = {
     heading,

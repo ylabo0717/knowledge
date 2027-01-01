@@ -333,7 +333,7 @@ interface Reading {
   length: number;
   context: number;
 }
-const READ_CHUNKS = ['# い', 'い', 'いう', 'ああい', 'い*う*', 'あ*い*い', '```\nい'];
+const READ_CHUNKS = ['# い', '# あい', 'い', 'いう', 'ああい', 'い*う*', 'あ*い*い', '```\nい'];
 const readDocs = READ_CHUNKS.flatMap((a) => [
   [a],
   ...READ_CHUNKS.flatMap((b) => [[a, b], ...READ_CHUNKS.map((c) => [a, b, c])]),
@@ -354,15 +354,15 @@ oracleProperty({
   owns: ['src/domain/suggestion.ts#targetOfRead', 'src/domain/suggestion.ts#mayBeRead'],
   law: {
     statement:
-      '読者が画面で選んだ文は、選んだ所そのものだけを指す。文字のまま画面に出ない所か、ほかの同じ文と見分けられなければ、推測せずに断る。画面に 1 か所しかない文で、文字のまま出ていれば、必ず預かる。',
+      '読者が画面で選んだ文は、選んだ所そのものだけを指す。文字のまま画面に出ない所か、ほかの同じ文と見分けられなければ、推測せずに断る。文字のまま出ている文は、画面に 1 か所しかないか、ほかの同じ文がどれも隣の文字で見分けられるなら、必ず預かる。',
     authority: 'issue #207（引用を画面で強調する処理を、そのまま置換先の決定に使わない）',
     limits:
-      '本文は 7 種類の塊を 3 つまで並べたもので、選ぶのは 2 字まで。前後の字は 32 字・1 字・なしの 3 通り。表・リンク・HTML は packages/adapters の例で確かめる。',
+      '本文は 8 種類の塊を 3 つまで並べたもので、選ぶのは 2 字まで。前後の字は 32 字・1 字・なしの 3 通り。表・リンク・HTML は packages/adapters の例で確かめる。',
   },
   histories: readings,
   label: ({ doc, from, length, context }) =>
     `${JSON.stringify(bodyOf(doc))} の ${from} から ${length} 字（前後 ${context} 字）`,
-  model: ({ doc, from, length }) => {
+  model: ({ doc, from, length, context }) => {
     const shown = shownOf(doc);
     const text = textOf(shown);
     const part = shown.slice(from, from + length);
@@ -372,8 +372,21 @@ oracleProperty({
       block.plain.some((range) => range.start <= start && start + length <= range.end),
     );
     const contiguous = part.every(({ at }, i) => at === start + i);
-    const once = startsIn(text, text.slice(from, from + length)).length === 1;
-    return { at: start, pointable: plain && contiguous, once };
+    // 隣の字まで届いた前後の文字が、もう 1 つの所の、原文でも隣にある文字と違う
+    const apart = (other: number, offset: number) => {
+      const read = context > 0 ? shown[from + offset]?.char : undefined;
+      const near = shown[other + offset];
+      const next = shown[other + (offset < 0 ? 0 : offset - 1)]?.at;
+      const adjacent = near?.at === (next ?? Number.NaN) + (offset < 0 ? -1 : 1);
+      return read !== undefined && adjacent && near?.char !== read;
+    };
+    const told = startsIn(text, text.slice(from, from + length)).every((other) => {
+      if (other === from) return true;
+      const first = shown[other]?.at ?? Number.NaN;
+      const whole = shown.slice(other, other + length).every(({ at }, i) => at === first + i);
+      return whole && (apart(other, -1) || apart(other, length));
+    });
+    return { at: start, pointable: plain && contiguous, told };
   },
   driver: ({ doc, from, length, context }, observe) => {
     const text = textOf(shownOf(doc));
@@ -388,12 +401,12 @@ oracleProperty({
       observe('指す所', String(error));
     }
   },
-  check: (_, trace, { at, pointable, once }) => {
+  check: (_, trace, { at, pointable, told }) => {
     const law = '選んだ所だけを指す';
     const actual = trace[0]?.value;
     // 預かるべき所か、見分けられなければ断ってよい所かで、答えを 1 つに決める
     const refused = actual === 'original_not_plain' || actual === 'text_not_unique';
-    const expected = pointable && (once || !refused) ? at : refused ? actual : '断る';
+    const expected = pointable && (told || !refused) ? at : refused ? actual : '断る';
     return differs('指す所', law, actual, expected) ?? pass;
   },
   calibrations: [
