@@ -159,12 +159,26 @@ function expected({ kind, condition, selected, lacks, answer }: Given) {
       form(UNSURE),
     ],
   };
+  const items = [
+    'このノートは',
+    '当てはまる条件（任意）',
+    'このノートの文',
+    '相手のノートの文',
+    '相手の補足',
+    '根拠になる文を貼り付け',
+    '根拠になる文を貼り付け',
+  ];
   return {
     候補: '探す（n1 を除く）',
     // 押したものが画面から消えても、フォーカスは相手の欄に残る
     開いたときのフォーカス: '探す（n1 を除く）',
     選んだあとのフォーカス: lacks === '相手' ? '探す（n1 を除く）' : '選び直す',
     初めの文: first,
+    選ぶ前: ['相手のノート探す（n1 を除く）', ...items],
+    選んだあと: [
+      lacks === '相手' ? '相手のノート探す（n1 を除く）' : '相手のノート#12 相手の題選び直す',
+      ...items,
+    ],
     種類: Object.values(KINDS),
     送った: answer === '送らずに、やめる' ? null : sent,
     相手を選ぶ前に送れる: false,
@@ -172,6 +186,9 @@ function expected({ kind, condition, selected, lacks, answer }: Given) {
     待つ間に送った: null,
     待つ間に送れる: sent === null && lacks !== '相手',
     あと: sent ? after[answer] : [form(null)],
+    // 送っても画面を移らない。部品の使い方の誤り（React の警告）も出さない
+    画面を移る: false,
+    警告: [],
   };
 }
 
@@ -183,6 +200,12 @@ async function run({ kind, condition, selected, lacks, answer }: Given) {
     await act(async () => change());
     await act(async () => void vi.advanceTimersByTime(16));
   };
+  const warnings = vi.spyOn(console, 'error').mockImplementation(() => {});
+  let leaves = false;
+  const onSubmit = (event: Event) => {
+    leaves ||= !event.defaultPrevented;
+  };
+  window.addEventListener('submit', onSubmit);
   const host = document.body.appendChild(document.createElement('div'));
   const root = createRoot(host);
   let state: AutosaveState = initialAutosave(note(1, '元'));
@@ -233,6 +256,15 @@ async function run({ kind, condition, selected, lacks, answer }: Given) {
     outside: alertOf(false),
     here: field('このノートの文')?.value ?? null,
   });
+  /** フォームの相手の欄、項目名、初めの種類、写し方の案内 */
+  const items = () => [
+    dialog()?.querySelector('form div:has(> span)')?.textContent,
+    ...[...(dialog()?.querySelectorAll('label') ?? [])].map((at) => at.textContent),
+    dialog()?.querySelector('[role=combobox]')?.textContent,
+    ...[...(dialog()?.querySelectorAll('textarea[placeholder]') ?? [])].map((at) =>
+      at.getAttribute('placeholder'),
+    ),
+  ];
   const taken = () => {
     const asked = request;
     request = null;
@@ -253,6 +285,7 @@ async function run({ kind, condition, selected, lacks, answer }: Given) {
     await press('関係を付ける');
     const focused = () => document.activeElement?.textContent ?? null;
     const openedAt = focused();
+    const before = items();
     const here = field('このノートの文')?.value;
     const finder = [...document.querySelectorAll('button')].find((b) =>
       b.textContent?.startsWith('探す'),
@@ -262,6 +295,7 @@ async function run({ kind, condition, selected, lacks, answer }: Given) {
     const sendable = canSend();
     if (lacks !== '相手') await settle(() => finder?.click());
     const chosenAt = focused();
+    const chosen = items();
     const select = dialog()?.querySelector<HTMLElement>('[role=combobox]');
     await settle(() => select?.click());
     const options = [...document.querySelectorAll<HTMLElement>('[role=option]')];
@@ -271,8 +305,7 @@ async function run({ kind, condition, selected, lacks, answer }: Given) {
     else if (here === '') await type('このノートの文', '写した文');
     if (lacks !== '相手のノートの文') await type('相手のノートの文', '相手の文');
     request = null;
-    const leaves = answer === '送らずに、やめる';
-    await press(leaves ? 'やめる' : '付ける');
+    await press(answer === '送らずに、やめる' ? 'やめる' : '付ける');
     const sent = taken();
     const waiting = canSend();
     await press('付ける');
@@ -337,15 +370,21 @@ async function run({ kind, condition, selected, lacks, answer }: Given) {
       開いたときのフォーカス: openedAt,
       選んだあとのフォーカス: chosenAt,
       初めの文: here,
+      選ぶ前: before,
+      選んだあと: chosen,
       種類: options.map((o) => o.textContent),
       送った: sent,
       相手を選ぶ前に送れる: sendable,
       待つ間に送った: again,
       待つ間に送れる: waiting,
       あと: steps,
+      画面を移る: leaves,
+      警告: warnings.mock.calls.map(([first]) => String(first)),
     };
   } finally {
     await settle(() => root.unmount());
+    window.removeEventListener('submit', onSubmit);
+    warnings.mockRestore();
     vi.useRealTimers();
     host.remove();
     vi.unstubAllGlobals();

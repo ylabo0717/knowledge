@@ -63,11 +63,10 @@ export function RelationForm({
   const { note, kind } = input;
   // 開いたとき、相手を選んだとき、選び直すときは、押したものが画面から消えるので、相手の欄にフォーカスを移す
   const noteField = useRef<HTMLDivElement>(null);
-  const chosen = note !== null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: 欄とボタンが入れ替わったときにも移す
   useEffect(() => {
     noteField.current?.querySelector<HTMLElement>('input, button')?.focus();
-  }, [chosen]);
+  }, [note]);
   const change = (changes: Partial<RelationInput>) => onChange({ ...input, ...changes });
   return (
     <ClientForm
