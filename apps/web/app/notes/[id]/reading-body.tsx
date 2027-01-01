@@ -258,10 +258,10 @@ function zoomButton(label: string, t: Words<'Figure'>, locale: Locale): HTMLButt
  * ほかは読み込んだ縦横を使い、まだ読み込んでいなければ書いてある縦横を使う（「使い方」の写真には、画素の半分の縦横が書いてある）
  */
 function originalSize(image: HTMLImageElement): { width: number; height: number } {
-  const loaded = image.srcset === '';
+  const onlyOriginal = image.srcset === '';
   return {
-    width: (loaded && image.naturalWidth) || Number(image.getAttribute('width')),
-    height: (loaded && image.naturalHeight) || Number(image.getAttribute('height')),
+    width: (onlyOriginal && image.naturalWidth) || Number(image.getAttribute('width')),
+    height: (onlyOriginal && image.naturalHeight) || Number(image.getAttribute('height')),
   };
 }
 
