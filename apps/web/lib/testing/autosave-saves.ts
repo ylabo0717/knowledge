@@ -146,6 +146,16 @@ export const saves: Scenario[] = [
     [apply, { type: 'beingEdited', since: null, current: note(2, '他') }],
     { state: { draft: draft('他'), status: { kind: 'beingEdited' } }, save: null, label: null },
   ),
+  sequence('反映を待っていないときに届いた断りでは、何も変えない', [refusal], {
+    state: { draft: start.draft, status: { kind: 'idle' }, lastSuggestion: undefined },
+    save: null,
+    label: 'saved',
+  }),
+  sequence('保存を待つ間に届いた断りでは、保存を取り消さない', [edit, save, refusal], {
+    state: { draft: first, status: { kind: 'saving' }, lastSuggestion: undefined },
+    save: null,
+    label: 'saving',
+  }),
   ...(
     [
       ['ほかのバージョンで決めた', [], { ...apply, version: 2 }],
