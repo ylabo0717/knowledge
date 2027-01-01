@@ -99,20 +99,12 @@ async function play({ kind, chosen, later, edited, reader }: History) {
   return { choice: choice.kind, shown };
 }
 
-const readable: Record<State, Person[]> = {
-  公開: ['管理者', '持ち主', '読める人', 'ほかの人'],
-  指定した人だけ: ['持ち主', '読める人'],
-  非公開: ['持ち主'],
-  ゴミ箱: [],
-  ない: [],
-};
-
 oracleProperty({
   id: 'guide-start',
   owns: ['src/usecases/site-guide.ts#startHereFor', 'src/usecases/site-guide.ts#updateSiteGuide'],
   law: {
     statement:
-      '管理者が選べるのは、ログインした誰もが読めるノートか本だけ。選んだあとに読めなくなった人には、題もあることも知らせない（管理者にも、持ち主が見せていないものは出さない）。選んだものが読めなくなっても、案内の文は直せて、選んだものも変わらない。',
+      '管理者が選べるのは、ログインした誰もが読めるノートか本だけ。選んだあとに「公開」でなくなれば、題もあることも、読める人も含めて誰にも出さない。そのあとでも、案内の文は直せて、選んだものも変わらない。',
     authority: 'issue #539 の完了条件',
     limits:
       'ノートと本、選ぶときと読むときの状態、読む人 4 通り。画面の出し方は web のテストで確かめる。',
@@ -120,12 +112,11 @@ oracleProperty({
   histories,
   label: ({ kind, chosen, later, edited, reader }) =>
     `${kind} ${chosen}→${later} ${edited ? '直す ' : ''}${reader}`,
-  model: ({ kind, chosen, later, reader }) => {
+  model: ({ kind, chosen, later }) => {
     const accepted = chosen === '公開';
     return {
       choice: accepted ? 'saved' : 'start_unavailable',
-      shown:
-        accepted && readable[later].includes(reader) ? { kind, id: ID, title: '最初に読む' } : null,
+      shown: accepted && later === '公開' ? { kind, id: ID, title: '最初に読む' } : null,
     };
   },
   driver: async (history, observe) => {
@@ -136,12 +127,12 @@ oracleProperty({
     }
   },
   check: (_, trace, expected) =>
-    differs('結果', '読める人にだけ出す', trace[0]?.value, expected) ?? pass,
+    differs('結果', '「公開」の間だけ出す', trace[0]?.value, expected) ?? pass,
   calibrations: [
     {
-      name: '読めない人に題を見せる',
+      name: '「公開」でなくなったものの題を見せる',
       history: { enumerated: 'note 公開→非公開 ほかの人' },
-      law: '読める人にだけ出す',
+      law: '「公開」の間だけ出す',
       corrupt: () => [
         {
           checkpoint: '結果',

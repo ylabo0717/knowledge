@@ -231,6 +231,32 @@ describe('SiteGuideForm', () => {
       expect(asksBeforeUnload()).toBe(false);
     });
 
+    it('保存中に URL を書き換えたら、まだ保存していないと知らせる', async () => {
+      let finish = () => {};
+      update.mockImplementationOnce(
+        ({ base: _, ...sent }) =>
+          new Promise((resolve) => {
+            finish = () => resolve({ ...sent, startHereTitle: '', defaults });
+          }),
+      );
+      await fill(`/notes/${ID}`);
+      await press('保存する');
+      await fill('');
+      await act(async () => finish());
+      expect(document.body.textContent).toContain('保存中に変更した内容は、まだ保存されていません');
+    });
+
+    it('タイトルのないノートでも、リンクの文字が空にならない', async () => {
+      update.mockImplementationOnce(async ({ base: _, ...sent }) => ({
+        ...sent,
+        startHereTitle: '',
+        defaults,
+      }));
+      await fill(`/notes/${ID}`);
+      await press('保存する');
+      expect(document.querySelector(`a[href="/notes/${ID}"]`)?.textContent).toBe('無題');
+    });
+
     it('ノートか本のページでなければ、送らずに直し方を知らせる', async () => {
       await fill('https://knowledge.example/users/alice');
       await press('保存する');

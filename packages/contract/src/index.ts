@@ -2165,7 +2165,7 @@ const siteGuideContent = siteGuideTexts.extend({ startHere: startHere.nullable()
 
 /** 管理画面で変える案内。defaults は初期の文面（ひな形） */
 export const siteGuideSettings = siteGuideContent.extend({
-  /** startHere の題。自分に読めなければ null */
+  /** startHere の題。いま「公開」でなければ null */
   startHereTitle: z.string().nullable(),
   defaults: siteGuideTexts,
 });
@@ -6383,7 +6383,7 @@ export const contract = {
       path: '/site-guide',
       summary: 'このサイトについて',
       description:
-        'このサイトの目的、書いてほしいこと、書かないことなどの案内を、画面に出す html と、管理者が入力したままの markdown（画面に出ないコメントも含む）で返す。どちらも題を含まない。updatedAt は管理者が最後に変えた日時で、その言語が初期の文面のままなら null。startHere は、使い始めた人に最初に読んでもらうために管理者が選んだノートか本で、選んでいないか、自分に読めなければ null',
+        'このサイトの目的、書いてほしいこと、書かないことなどの案内を、画面に出す html と、管理者が入力したままの markdown（画面に出ないコメントも含む）で返す。どちらも題を含まない。updatedAt は管理者が最後に変えた日時で、その言語が初期の文面のままなら null。startHere は、使い始めた人に最初に読んでもらうために管理者が選んだノートか本で、選んでいないか、いま「公開」でなければ null',
       tags: ['manual'],
     })
     .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -7638,7 +7638,7 @@ export const contract = {
           method: 'GET',
           path: '/admin/settings/site-guide',
           summary: '案内（このサイトについて）の本文（管理）',
-          description: `「このサイトについて」（GET /site-guide）に出す案内の、日本語と英語の Markdown を返す。変えていない言語は初期の文面。defaults はどちらの言語も初期の文面。startHere は、使い始めた人のトップに出すノートか本で、選んでいなければ null。startHereTitle はその題で、消されたか自分に読めなくなっていれば null。${ADMIN_ONLY}`,
+          description: `「このサイトについて」（GET /site-guide）に出す案内の、日本語と英語の Markdown を返す。変えていない言語は初期の文面。defaults はどちらの言語も初期の文面。startHere は、使い始めた人のトップに出すノートか本で、選んでいなければ null。startHereTitle はその題で、消されたか「公開」でなくなっていれば null。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

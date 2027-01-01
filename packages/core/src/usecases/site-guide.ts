@@ -90,10 +90,7 @@ const same = (a: SiteGuideContent, b: SiteGuideContent) =>
 
 type StartHereDeps = { books: BookRepository } & Pick<NoteDeps, 'notes'>;
 
-const openStartHere = (deps: StartHereDeps, viewer: Viewer, { kind, id }: StartHere) =>
-  kind === 'note' ? getNote(deps, viewer, id) : readableBook(deps, viewer, id);
-
-/** 使い始めた人に最初に読んでもらうノートか本。選んでいないか、viewer に読めなければ null */
+/** 使い始めた人に最初に読んでもらうノートか本。選んでいないか、いま「公開」でなければ null */
 export async function startHereFor(
   deps: SiteGuideDeps & StartHereDeps,
   viewer: Viewer,
@@ -104,13 +101,21 @@ export async function startHereFor(
   return title === null ? null : { ...chosen, title };
 }
 
-/** 選んだもの（chosen）の題。選んでいないか、viewer に読めなければ null */
+/**
+ * 選んだもの（chosen）の題。選んでいないか、いま「公開」でなければ null。
+ * 持ち主にだけ読めるものも null にする。題を返すと、ほかの人に出ていないことに、管理画面を見た持ち主が気づけない
+ */
 export async function startHereTitle(
   deps: StartHereDeps,
   viewer: Viewer,
   chosen: StartHere | null,
 ): Promise<string | null> {
-  return (chosen && (await openStartHere(deps, viewer, chosen))?.title) ?? null;
+  if (chosen === null) return null;
+  const { kind, id } = chosen;
+  const found = await (kind === 'note'
+    ? getNote(deps, viewer, id)
+    : readableBook(deps, viewer, id));
+  return found?.visibility === 'public' ? found.title : null;
 }
 
 /** 管理画面で見る案内 */
@@ -149,8 +154,8 @@ export async function updateSiteGuide(
     const { startHere } = next;
     // 前に選んだものがあとで読めなくなっていても、案内の文は直せる
     if (startHere !== null && !sameStart(startHere, current.startHere)) {
-      const found = await openStartHere(deps, viewer, startHere);
-      if (found?.visibility !== 'public') return { kind: 'start_unavailable' };
+      const title = await startHereTitle(deps, viewer, startHere);
+      if (title === null) return { kind: 'start_unavailable' };
     }
     const at = deps.clock.now();
     const files = filesAfter(stored, current, next, viewer.userId);

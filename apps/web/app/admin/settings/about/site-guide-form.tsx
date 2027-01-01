@@ -19,6 +19,7 @@ import { type ApiErrorMessage, useApiErrorMessage } from '../../../../lib/api-er
 import { attachmentsSettled, type WaitingAttachments } from '../../../../lib/autosave';
 import { startHereIn, startHerePath } from '../../../../lib/start-here';
 import { UnsavedMark } from '../../../../lib/unsaved-mark';
+import { useNoteWords } from '../../../../lib/use-note-words';
 import { MarkdownEditor } from '../../../notes/markdown-editor';
 import { NoteBody } from '../../../notes/note-body';
 import { RowItem } from '../../../settings/row-item';
@@ -47,6 +48,7 @@ const SETTLED: WaitingAttachments = { uploading: 0, failed: 0 };
 export function SiteGuideForm({ initial, writer }: { initial: SiteGuideSettings; writer: Writer }) {
   const t = useTranslations('SiteGuideForm');
   const errorMessage = useApiErrorMessage();
+  const { displayTitle } = useNoteWords();
   const [locale, setLocale] = useState<Locale>(useLocale());
   const [texts, setTexts] = useState({ ja: initial.ja, en: initial.en });
   /** 使い始めた人に出すノートか本の URL */
@@ -103,7 +105,10 @@ export function SiteGuideForm({ initial, writer }: { initial: SiteGuideSettings;
         ...locales.map((l) => ({ label: t(`body.${l}`), value: latest[l] })),
         {
           label: t('start'),
-          value: latest.startHereTitle ?? (pathOf(latest.startHere) || t('startNone')),
+          value:
+            latest.startHereTitle === null
+              ? pathOf(latest.startHere) || t('startNone')
+              : displayTitle(latest.startHereTitle),
         },
       ]}
       confirm={t('confirm')}
@@ -164,12 +169,17 @@ export function SiteGuideForm({ initial, writer }: { initial: SiteGuideSettings;
                 t('startMissing')
               ) : (
                 <Link href={pathOf(saved.startHere)} className={textLink}>
-                  {saved.startHereTitle}
+                  {displayTitle(saved.startHereTitle)}
                 </Link>
               ))
             }
           >
-            <Input value={start} onValueChange={setStart} placeholder={t('startExample')} />
+            <Input
+              name="startHere"
+              value={start}
+              onValueChange={setStart}
+              placeholder={t('startExample')}
+            />
           </RowItem>
         </>
       )}
