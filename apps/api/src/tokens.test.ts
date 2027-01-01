@@ -462,7 +462,7 @@ describe('トークンの書き込みをまとめて戻す（/api/v1/me/tokens/{
     const { number } = listed.notes[0];
     const preview = { id, number, provisionalTitle: '西日本週報', opening: '佐賀' };
     expect(await s.writes()).toMatchObject([preview]);
-    await s.revert();
+    expect(await s.revert()).toMatchObject([{ id, number }]);
     const trash = await s.call('GET', '/trash', s.alice);
     expect(await trash.json()).toMatchObject({ notes: [preview] });
   });
