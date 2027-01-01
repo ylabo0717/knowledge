@@ -41,6 +41,17 @@ Here are some common Markdown examples.
 | `[[`                               | Choose a note to link to  |
 | `@`                                | Choose a person to notify |
 
+## Add a YouTube or SharePoint video
+
+Readers can play videos right in the note. For each video, leave a blank line before and after, and paste only the URL or code:
+
+- YouTube: The video's URL, or the code from Share > Embed. The start position is kept.
+- SharePoint or OneDrive for work or school: The URL in the address bar when the video is open (it contains `stream.aspx?id=`), or the code from Share > Embed code. URLs from Copy link can't be played in a note, so they stay as links. Open that URL first, then paste the one in the address bar.
+
+Nothing is loaded from the video site until a reader selects the button. To watch a SharePoint video, readers need to be signed in to Microsoft 365 and have access to the video. If the video doesn't appear, select "Open in SharePoint" below it, sign in, and reload the note.
+
+To keep a URL as a link, write `[video name](URL)`. Embed codes from personal OneDrive or other sites aren't played and appear as the text you pasted.
+
 ## Choose between notes with the same title
 
 Type `[[` followed by the title. Check the note numbers. To read a note in a new tab, click **Read** beside its number or highlight the suggestion and press Alt+Enter. Select the suggestion in the original tab to insert the link.

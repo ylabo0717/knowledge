@@ -1477,6 +1477,12 @@
       "failed": "Couldn't show the file. Check your connection, then try again.",
       "retry": "Retry"
     },
+    "video": {
+      "youtube": "Play YouTube video",
+      "sharepoint": "Show SharePoint video",
+      "title": "{site} video",
+      "open": "Open in {site}"
+    },
     "overview": "Overview",
     "overviewOf": "Overview of “{label}”",
     "unavailableImage": "Image that can't be shown: “{name}”",

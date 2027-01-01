@@ -98,16 +98,27 @@ function restoreSources(body: HTMLElement): void {
   }
 }
 
-/** このサービスの本文のカードと埋め込み。ノートは URL だけの行に、ファイルは名前のリンクに、画像の書き方で本文の中に表示したもの（data-src を持つ）は画像の書き方に戻す（どれも公開すると同じ見た目になる） */
+/** このサービスの本文のカードと埋め込み。ノートと外部の動画は URL だけの行（動画の名前は title）に、ファイルは名前のリンクに、画像の書き方で本文の中に表示したもの（data-src を持つ）は画像の書き方に戻す（どれも公開すると同じ見た目になる） */
 function restoreCards(body: HTMLElement, origin: string): void {
   const link = (href: string, text: string) => {
     const a = create(body.ownerDocument, 'a', text);
     a.setAttribute('href', href);
     return a;
   };
-  for (const card of body.querySelectorAll('a.note-card')) {
-    const href = card.getAttribute('href') ?? '';
-    card.replaceWith(link(href, href));
+  /** カードは塊なので、並びの中では段落にする。リンクだけを置くと、続けて並んだカードが 1 つの段落につながり、公開してもカードや動画にならない */
+  const restore = (card: Element, a: HTMLElement) =>
+    card.replaceWith(
+      card.parentElement?.childElementCount === 1 ? a : create(body.ownerDocument, 'p', a),
+    );
+  for (const card of body.querySelectorAll('a.note-card, .external-video')) {
+    const href = card.getAttribute('href') ?? card.querySelector('a')?.getAttribute('href');
+    // 名前の途中で選び終えると、リンクは入らない。選んだ文字を残す
+    if (href == null) continue;
+    const a = link(href, href);
+    // 動画の名前は、公開の変換がリンクの title から読む（packages/markdown の rehypeBareLinkSlots）
+    const name = card.querySelector('.embed-name')?.textContent;
+    if (name !== undefined) a.title = name.replace(/\s+/g, ' ');
+    restore(card, a);
   }
   for (const anchor of body.querySelectorAll('a[data-file-href]')) {
     const href = anchor.getAttribute('data-file-href');
@@ -127,7 +138,7 @@ function restoreCards(body: HTMLElement, origin: string): void {
       image.setAttribute('src', url);
       image.setAttribute('alt', label);
       card.replaceWith(create(body.ownerDocument, 'p', image));
-    } else card.replaceWith(link(url, label));
+    } else restore(card, link(url, label));
   }
   // ファイル名の付いたコードブロック（```ts:src/app.ts）。名前は言語のあとに戻す（rich-markdown.ts が読む）
   for (const filename of body.querySelectorAll('.code-block > .code-filename')) {
@@ -217,7 +228,6 @@ function settleLinks(body: HTMLElement, origin: string): void {
       // URL をそのまま書いたリンクは、公開するとノートのカードになるので、相対の形にせずに残す
       const bare = link.textContent.trim() === value && /^[^\s|\\<>]+$/.test(value);
       link.setAttribute('href', bare ? value : href);
-      link.removeAttribute('title');
     }
   }
 }
@@ -321,6 +331,8 @@ function settleText(body: HTMLElement): void {
 /** 貼り付けた HTML の body を整える。origin はこのサービスのオリジン */
 export function settleHtml(body: HTMLElement, origin: string): void {
   restoreSources(body);
+  // コピー元のリンクの題は残さない。restoreCards が付ける動画の名前だけを書き出す
+  for (const link of body.querySelectorAll('a[title]')) link.removeAttribute('title');
   restoreCards(body, origin);
   // 見出しの文字を持つボタン（開け閉めする見出し）は、文字を残す
   for (const button of body.querySelectorAll('button')) {

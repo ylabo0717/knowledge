@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { wordsIn } from '../i18n/testing';
 import { findQuote, passageIn, readBodyText, SHOWN_MS, showQuote } from './body-quote';
+import { fillExternalVideos } from './external-video';
 
 /** 本文の要素。html は API が変換した HTML に、読む画面の部品を足したもの */
 function bodyOf(html: string): HTMLElement {
@@ -69,6 +71,18 @@ describe('本文の文字の取り出し（readBodyText）', () => {
     );
     expect(readBodyText(body).text).toBe('前\n後');
   });
+
+  it.each(['https://www.youtube.com/watch?v=aaaaaaaaaaa', '手順の動画'])(
+    '動画「%s」は、画面が再生の枠を作る前も後も読まない',
+    (name) => {
+      const source = `<p>前</p>\n<p class="external-video-slot"><a href="https://www.youtube.com/watch?v=aaaaaaaaaaa">${name}</a></p>\n<p>後</p>`;
+      const filled = fillExternalVideos(source, wordsIn('BodyCards'), 'ja');
+      expect(filled).not.toBe(source);
+      for (const html of [source, filled]) {
+        expect(readBodyText(bodyOf(html)).text).toBe('前\n後');
+      }
+    },
+  );
 
   it('画面が足した部品（ボタン・カード・脚注の番号と戻るリンク・読み上げだけの文字）は読まない', () => {
     const body = bodyOf(
