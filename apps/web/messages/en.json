@@ -1065,7 +1065,7 @@
     },
     "received": {
       "hide": "Remove from this note",
-      "guide": "This relation is hidden from everyone who reads this note. The other note doesn't change. You can undo this only until you close this panel.",
+      "guide": "This relation is hidden from everyone who reads this note. The other note doesn't change. To undo this later, open “Relations to other notes” in the editor for this note.",
       "confirmHide": "Hide this relation to another note from everyone who reads this note",
       "confirmShow": "Show the relation removed from this note again",
       "hidden": "Removed from this note.",
@@ -1750,6 +1750,7 @@
     "failed": "Couldn't load the relations to other notes.",
     "retry": "Try again",
     "none": "No relations",
+    "removedHere": "Relations removed from this note",
     "remove": "Remove: {relation}",
     "removeShort": "Remove",
     "removeFailed": "Couldn't remove the relation. Try removing it again.",

@@ -36,20 +36,22 @@ export function useRemovedLines(trigger: HTMLElement | null) {
     });
 }
 
-/** ほかのノートがこのノートに付けた関係を、このノートの持ち主が外すボタン。外したあとは「元に戻す」に替わる */
+/** ほかのノートがこのノートに付けた関係を、このノートの持ち主が外すボタン。外したあとは「元に戻す」に替わる。もう外してあれば initiallyHidden で「元に戻す」から始める */
 export function ReceivedRelation({
   id,
   relationId,
+  initiallyHidden = false,
   onChange,
 }: {
   id: string;
   relationId: string;
+  initiallyHidden?: boolean;
   /** API が確定した状態を返したとき */
-  onChange: (relationId: string, hidden: boolean) => void;
+  onChange?: (relationId: string, hidden: boolean) => void;
 }) {
   const t = useTranslations('Connections.received');
   const errorMessage = useApiErrorMessage();
-  const [hidden, setHidden] = useState(false);
+  const [hidden, setHidden] = useState(initiallyHidden);
   const [failure, setFailure] = useState<string | null>(null);
   const sending = useRef(false);
 
@@ -64,7 +66,7 @@ export function ReceivedRelation({
         ? await browserApi.notes.showRelation(relation)
         : await browserApi.notes.hideRelation(relation);
       setHidden(now.hidden);
-      onChange(relationId, now.hidden);
+      onChange?.(relationId, now.hidden);
     } catch (error) {
       setFailure(errorMessage(error, t('failed')));
     } finally {

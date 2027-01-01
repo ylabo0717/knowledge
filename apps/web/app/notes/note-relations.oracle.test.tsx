@@ -242,7 +242,7 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
       failing = false;
       throw new Error('offline');
     }
-    return { relations: server.ids.map(relation) };
+    return { relations: server.ids.map(relation), hiddenRelations: [] };
   });
   let state: AutosaveState = newAutosave('新規');
   let request: SaveRequest | null = null;

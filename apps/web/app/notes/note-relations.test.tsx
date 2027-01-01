@@ -86,7 +86,7 @@ it('編集画面で関係を外すと、その関係と見ていたバージョ�
       source: { heading: null, evidence: '根拠', found: true },
       target: null,
     }));
-    return { ...draft, relations };
+    return { ...draft, relations, hiddenRelations: [] };
   };
   notes.getDraft.mockImplementation(async () => server);
   notes.getDraftRelations.mockImplementation(async () => answer());

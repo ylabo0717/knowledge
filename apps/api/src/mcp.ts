@@ -852,7 +852,7 @@ function createServer(
     {
       ...input(contract.notes.hideRelation).shape,
       relationId: input(contract.notes.hideRelation).shape.relationId.describe(
-        'get_note_connections の typedRelations で受け取った id',
+        '外すなら get_note_connections の typedRelations、元に戻すなら get_draft_relations の hiddenRelations で受け取った id',
       ),
     },
     { annotations: { destructiveHint: true, openWorldHint: true } },

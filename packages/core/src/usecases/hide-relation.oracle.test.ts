@@ -1,6 +1,6 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import type { NoteRepository } from '../ports/index.js';
-import { hideRelation } from './relations.js';
+import { hiddenRelations, hideRelation } from './relations.js';
 
 const OWNER = '持ち主';
 const WHO = [OWNER, 'ほかの人'] as const;
@@ -22,10 +22,10 @@ const label = (steps: Step[]) =>
 
 oracleProperty({
   id: 'hide-relation',
-  owns: ['src/usecases/relations.ts#hideRelation'],
+  owns: ['src/usecases/relations.ts#hideRelation', 'src/usecases/relations.ts#hiddenRelations'],
   law: {
     statement:
-      'ほかのノートが付けた関係を外せるのは、付けられたノートの持ち主だけ。自分が付けた関係と、ない関係は外せない。何度送っても、最後に送った状態になり、返す状態は確定した状態と同じ。',
+      'ほかのノートが付けた関係を外せるのは、付けられたノートの持ち主だけ。自分が付けた関係と、ない関係は外せない。何度送っても、最後に送った状態になり、返す状態は確定した状態と同じ。外したままのものは、あとから戻せるように持ち主にだけ挙げる。',
     authority: 'issue #247 の設計（相手の持ち主は、自分のノートから外せる）',
     limits: '保存と持ち主の照合は、接続口の共通テストで確かめる。',
   },
@@ -36,7 +36,12 @@ oracleProperty({
     return steps.map(({ who, target, hidden: wanted }) => {
       const allowed = who === OWNER && (!wanted || target === '付けられた');
       if (allowed) hidden[wanted ? 'add' : 'delete'](target);
-      return { result: allowed ? { hidden: wanted } : null, hidden: [...hidden] };
+      const left = [...hidden];
+      return {
+        result: allowed ? { hidden: wanted } : null,
+        hidden: left,
+        listed: { 持ち主: left, ほかの人: [] },
+      };
     });
   },
   driver: async (steps, observe) => {
@@ -57,7 +62,15 @@ oracleProperty({
     for (const { who, target, hidden: wanted } of steps) {
       const viewer = { kind: 'session', role: 'member', userId: who } as const;
       const result = await hideRelation({ notes }, viewer, '起点', target, wanted);
-      observe('結果', { result, hidden: [...hidden] });
+      const listedTo = async (userId: string) =>
+        (
+          await hiddenRelations({ notes }, { ...viewer, userId }, { id: '起点', ownerId: OWNER })
+        ).map(({ relation }) => relation.id);
+      observe('結果', {
+        result,
+        hidden: [...hidden],
+        listed: { 持ち主: await listedTo(OWNER), ほかの人: await listedTo('ほかの人') },
+      });
     }
   },
   check: (_, trace, expected) =>

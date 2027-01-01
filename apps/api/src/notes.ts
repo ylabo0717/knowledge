@@ -28,6 +28,7 @@ import {
   getDraftSections,
   getNote,
   getPublicNote,
+  hiddenRelations,
   hideRelation,
   type LikeState,
   type ListConnectionsResult,
@@ -449,7 +450,21 @@ export function notesRouter(deps: AppDeps) {
         switch (result.kind) {
           case 'found': {
             const { id, title, version } = result.draft;
-            return { id, title, version, relations: result.relations.map(toDraftRelationOutput) };
+            const hidden = await hiddenRelations(deps, context.viewer, result.draft);
+            return {
+              id,
+              title,
+              version,
+              relations: result.relations.map(toDraftRelationOutput),
+              hiddenRelations: hidden.map(
+                ({ relation: { id, kind, condition }, ...connected }) => ({
+                  id,
+                  kind,
+                  condition,
+                  note: toConnectedNoteOutput(connected),
+                }),
+              ),
+            };
           }
           case 'not_found':
             throw errors.NOT_FOUND();

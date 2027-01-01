@@ -12,7 +12,7 @@ import {
   DialogTitle,
 } from '../../components/ui/dialog';
 import { LinkIcon, PlusIcon } from '../../components/ui/icons';
-import type { DraftRelation } from '../../lib/api';
+import type { DraftRelation, HiddenRelation } from '../../lib/api';
 import {
   type AutosaveEvent,
   type AutosaveState,
@@ -22,7 +22,10 @@ import {
   removalFailed,
 } from '../../lib/autosave';
 import { wholeChars } from '../../lib/body-quote';
+import { typedLabel } from '../../lib/connection-display';
+import { useNoteWords } from '../../lib/use-note-words';
 import { actionButton, actions, alert, hint } from '../styles';
+import { ReceivedRelation } from './[id]/received-relation';
 import { isUnseen, useRelationText } from './draft-relations';
 import { useDraftRelations } from './publish-dialog';
 import { RelationForm, type RelationInput, relationOf } from './relation-form';
@@ -32,7 +35,8 @@ import { RelationForm, type RelationInput, relationOf } from './relation-form';
  * 根拠の文は、いまの下書きと相手の公開中の版にあるかを照らして出すので、開いたときに保存していない入力を保存する。
  * 変えるのは下書きだけで、公開するまで読者の見え方は変わらない。変更は保存と同じ枠で送る（lib/autosave.ts の changeRelations）。
  * 保存に失敗したか、ほかの画面で書かれていたら、わけと次の操作を画面に出すので、ダイアログは閉じる。
- * 付ける関係の書きかけは、閉じても残す（根拠の文を本文から写すために閉じることがある）
+ * 付ける関係の書きかけは、閉じても残す（根拠の文を本文から写すために閉じることがある）。
+ * ほかのノートが付けた関係のうち、持ち主がこのノートから外したものも、ここで元に戻せる。こちらは下書きではないので、すぐ読者に見える
  */
 export function NoteRelations({
   state,
@@ -113,7 +117,7 @@ export function NoteRelations({
               }}
             />
           ) : (
-            <RelationList state={state} fire={fire} />
+            <RelationList noteId={noteId} state={state} fire={fire} />
           )}
         </div>
         {input ? (
@@ -163,9 +167,11 @@ export function NoteRelations({
 }
 
 function RelationList({
+  noteId,
   state,
   fire,
 }: {
+  noteId: string;
   state: AutosaveState;
   fire: (event: AutosaveEvent) => void;
 }) {
@@ -176,16 +182,18 @@ function RelationList({
   // 外したあとの読み直しを待つ間も、残りの一覧を見せておく。画面を開いたあとにほかで付いた関係は relationIds にまだないので、
   // relationIds にないだけでは隠さず、読んだときの relationIds（ids）にあって、なくなったものだけを除く
   const [shown, setShown] = useState<{
-    relations: readonly DraftRelation[];
+    read: { relations: readonly DraftRelation[]; hiddenRelations: readonly HiddenRelation[] };
     ids: readonly string[];
   } | null>(null);
-  if (read?.kind === 'ready' && read.value !== shown?.relations)
-    setShown({ relations: read.value, ids: relationIds });
+  if (read?.kind === 'ready' && read.value !== shown?.read)
+    setShown({ read: read.value, ids: relationIds });
   const count = relationIds.length;
   const rows =
     count === 0
       ? []
-      : shown?.relations.filter(({ id }) => relationIds.includes(id) || !shown.ids.includes(id));
+      : shown?.read.relations.filter(
+          ({ id }) => relationIds.includes(id) || !shown.ids.includes(id),
+        );
 
   // 外すと押したボタンが消えるので、次の「外す」に、なければ前の「外す」か一覧にフォーカスを移す
   const root = useRef<HTMLDivElement>(null);
@@ -197,57 +205,90 @@ function RelationList({
   }, [count]);
 
   return (
-    <div
-      ref={root}
-      tabIndex={-1}
-      className="grid min-h-0 content-start gap-4 overflow-y-auto overscroll-contain"
-    >
-      {read?.kind === 'failed' ? (
-        <div role="alert" className={alert}>
-          <p className="mt-0 mb-2">{t('failed')}</p>
-          <Button onClick={read.retry}>{t('retry')}</Button>
-        </div>
-      ) : rows === undefined ? (
-        <p role="status" className={`m-0 ${hint}`}>
-          {t('loading')}
-        </p>
-      ) : rows.length === 0 ? (
-        <p className="m-0">{t('none')}</p>
-      ) : (
-        <ul className="m-0 grid list-none gap-5 p-0">
-          {rows.map((relation, index) => {
-            const { id, source, target } = relation;
-            const text = relationText(relation);
-            return (
-              <li
-                key={id}
-                className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1"
-              >
-                <p className="wrap-anywhere m-0 self-center font-semibold">{text}</p>
-                <Button
-                  size="small"
-                  aria-label={t('remove', { relation: text })}
-                  disabled={!canChangeRelations(state)}
-                  onClick={() => {
-                    removed.current = index;
-                    fire({ type: 'removeRelation', id });
-                  }}
+    <div className="grid min-h-0 content-start gap-6 overflow-y-auto overscroll-contain">
+      <div ref={root} tabIndex={-1}>
+        {read?.kind === 'failed' ? (
+          <div role="alert" className={alert}>
+            <p className="mt-0 mb-2">{t('failed')}</p>
+            <Button onClick={read.retry}>{t('retry')}</Button>
+          </div>
+        ) : rows === undefined ? (
+          <p role="status" className={`m-0 ${hint}`}>
+            {t('loading')}
+          </p>
+        ) : rows.length === 0 ? (
+          <p className="m-0">{t('none')}</p>
+        ) : (
+          <ul className="m-0 grid list-none gap-5 p-0">
+            {rows.map((relation, index) => {
+              const { id, source, target } = relation;
+              const text = relationText(relation);
+              return (
+                <li
+                  key={id}
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1"
                 >
-                  {t('removeShort')}
-                </Button>
-                <dl className="col-span-2 m-0 grid gap-1 text-meta">
-                  <Evidence name={t('here')} {...source} />
-                  {target && <Evidence name={t('other')} {...target} />}
-                </dl>
-                {isUnseen(relation) && (
-                  <p className="col-span-2 m-0 text-meta text-danger">{t('unseen')}</p>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                  <p className="wrap-anywhere m-0 self-center font-semibold">{text}</p>
+                  <Button
+                    size="small"
+                    aria-label={t('remove', { relation: text })}
+                    disabled={!canChangeRelations(state)}
+                    onClick={() => {
+                      removed.current = index;
+                      fire({ type: 'removeRelation', id });
+                    }}
+                  >
+                    {t('removeShort')}
+                  </Button>
+                  <dl className="col-span-2 m-0 grid gap-1 text-meta">
+                    <Evidence name={t('here')} {...source} />
+                    {target && <Evidence name={t('other')} {...target} />}
+                  </dl>
+                  {isUnseen(relation) && (
+                    <p className="col-span-2 m-0 text-meta text-danger">{t('unseen')}</p>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+      {shown && shown.read.hiddenRelations.length > 0 && (
+        <HiddenRelations noteId={noteId} relations={shown.read.hiddenRelations} />
       )}
     </div>
+  );
+}
+
+/** ほかのノートが付けた関係のうち、このノートから外してあるもの。元に戻しても一覧に残し、押し間違えたらその場でまた外せる */
+function HiddenRelations({
+  noteId,
+  relations,
+}: {
+  noteId: string;
+  relations: readonly HiddenRelation[];
+}) {
+  const t = useTranslations('Relations');
+  const tConnections = useTranslations('Connections');
+  const { displayTitle } = useNoteWords();
+  const heading = useId();
+  return (
+    <section aria-labelledby={heading} className="grid gap-3 border-t border-t-border pt-4">
+      <h3 id={heading} className="m-0 text-meta font-bold text-muted">
+        {t('removedHere')}
+      </h3>
+      <ul className="m-0 grid list-none gap-4 p-0">
+        {relations.map(({ id, kind, condition, note }) => (
+          <li key={id} className="grid gap-1">
+            <p className="wrap-anywhere m-0 font-semibold">{displayTitle(note.title)}</p>
+            <p className="wrap-anywhere m-0 text-meta">
+              {typedLabel({ kind, condition, direction: 'incoming' }, 'note', tConnections)}
+            </p>
+            <ReceivedRelation id={noteId} relationId={id} initiallyHidden />
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

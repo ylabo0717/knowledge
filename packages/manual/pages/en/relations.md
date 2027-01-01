@@ -23,7 +23,7 @@ Readers see the relation after you publish your note.
 1. Exceptions, prerequisites, and solutions appear right below the heading of the section that contains the supporting text.
 2. To see supplements, select **Related to this section**.
 
-The relation appears as soon as you publish your note, even if the other note belongs to someone else. That note's owner can open **Related to this section** and select **Remove from this note** to hide the relation from their note.
+The relation appears as soon as you publish your note, even if the other note belongs to someone else. That note's owner can open **Related to this section** and select **Remove from this note** to hide the relation from their note. To bring it back, they can open **Relations to other notes** in the editor for their note and select **Undo**.
 
 ## Remove a relation
 

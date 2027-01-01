@@ -1,3 +1,4 @@
+import type { PublishedRelation } from '../domain/connection.js';
 import type { NoteDraft, PublishedNote, Viewer } from '../domain/note.js';
 import { NOTE_RELATIONS_MAX, type NoteRelation, relationKey } from '../domain/relation.js';
 import {
@@ -133,6 +134,19 @@ export async function hideRelation(
     if (!received) return null;
   }
   return (await notes.setRelationHidden(id, viewer.userId, relationId, hidden)) ? { hidden } : null;
+}
+
+/**
+ * ほかのノートが付けた関係のうち、持ち主がこのノートから外したもの（戻す関係を選べるようにする）。戻せるのは持ち主だけなので、
+ * ほかの人には何も挙げない。付けたノートを持ち主が読めなくなったものと、もう付いていないものも挙げない
+ */
+export async function hiddenRelations(
+  { notes }: Pick<NoteDeps, 'notes'>,
+  viewer: Viewer,
+  { id, ownerId }: Pick<NoteDraft, 'id' | 'ownerId'>,
+): Promise<PublishedRelation[]> {
+  if (viewer.userId !== ownerId) return [];
+  return (await notes.listRelations(id, viewer.userId)).filter(({ hidden }) => hidden);
 }
 
 /** いまの下書きの本文から根拠を探す関数。変換しきれず見出しが分からなければ null */
