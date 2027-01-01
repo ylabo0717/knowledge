@@ -23,6 +23,7 @@ import { bearerSecret } from './authenticate.js';
 import type { AppDeps, RequestContext } from './context.js';
 import { toolCallLog } from './mcp-call-log.js';
 import { nearChanges, nearLine } from './near-changes.js';
+import { notePath } from './notes.js';
 import { problemResponse, toProblem } from './problem.js';
 import { screenOf } from './screens.js';
 
@@ -209,8 +210,10 @@ const SHOW_WHO =
 const draftState = noteDraft.omit({ markdown: true });
 const WITHOUT_BODY = '。返すのは本文を除いた下書き';
 
-/** 下書きを書き換えたツールの結果に足す、本人が続きを確かめて公開する画面。足すのは MCP だけで、REST の下書きの形は変えない */
-const editUrl = z.url().describe('下書きを開く画面の URL。本人に伝え、確認と公開を頼む');
+/** 下書きを書き換えたツールの結果に足す項目。足すのは MCP だけで、REST の下書きの形は変えない */
+const draftLink = {
+  editUrl: z.url().describe('下書きを開く画面の URL。本人に伝え、確認と公開を頼む'),
+};
 
 /** change_note_visibility の入力。REST では省ける、いまの相手の照合を必ず送らせる。だれが読めなくなるかを、古い一覧で判断させないため */
 const visibilityShape = input(contract.notes.changeVisibility).shape;
@@ -341,10 +344,6 @@ function createServer(
   recordCall: ReturnType<typeof toolCallLog>,
   webOrigin: string,
 ) {
-  const withEditUrl = <T extends { id: string }>(draft: T) => ({
-    ...draft,
-    editUrl: new URL(`/notes/${draft.id}/edit`, webOrigin).href,
-  });
   const readsUsage = hasScope(scopes, 'usage:read');
   const permission = (scope: TokenScope) => (hasScope(scopes, scope) ? '可' : '不可');
   const draftsOnly = hasScope(scopes, 'notes:draft') && !hasScope(scopes, 'notes:write');
@@ -370,6 +369,19 @@ function createServer(
       ].join('\n'),
     },
   );
+  /** トークンの権限が足りずに断った操作を、本人に頼めるよう言い直す。トークンでしかできない操作には画面がない */
+  const missingScope = (scope: TokenScope, { '~orpc': { meta, route } }: Procedure, args: object) =>
+    new ORPCError('FORBIDDEN', {
+      message: `このトークンには、この操作に要る権限（${scope}）がありません。${
+        meta.auth.kind === 'token'
+          ? '本人に、この権限のあるトークンが要ると伝えてください'
+          : 'この操作をしようとしたことと url を本人に伝えてください。本人ができる操作なら、ログインして url の画面で行えます'
+      }`,
+      data: {
+        requiredScope: scope,
+        ...(meta.auth.kind !== 'token' && { url: `${webOrigin}${screenOf(route, args)}` }),
+      },
+    });
   const names = new Set<string>();
   // 手続きまで届かずに失敗するのは、ツールがないか、引数の形が違う要求
   let failure = 'INVALID_REQUEST';
@@ -402,6 +414,8 @@ function createServer(
       outputSchema?: z.ZodType;
       /** 書き込みのツールの、消すか・外に見えるか。下書きを書く権限が要るだけで何も変えないものは、読み取り専用にする */
       annotations?: Pick<ToolAnnotations, 'destructiveHint' | 'openWorldHint' | 'readOnlyHint'>;
+      /** 下書きを書き換えて返すツール。結果に、本人が続きを確かめて公開する画面の URL を足す */
+      returnsDraft?: true;
       /** 引数で手続きを選ぶツールの、選んだ手続き */
       chosen?: (args: z.output<I>) => Procedure;
     },
@@ -414,10 +428,15 @@ function createServer(
     const {
       description = `${route.description ?? route.summary}${config.suffix ?? ''}`,
       inputSchema = (procedure['~orpc'].inputSchema ?? z.object({})) as z.ZodType,
-      outputSchema,
       annotations,
+      returnsDraft,
       chosen = () => procedure,
     } = config;
+    const outputSchema = returnsDraft
+      ? ((config.outputSchema ?? procedure['~orpc'].outputSchema) as typeof noteDraft).extend(
+          draftLink,
+        )
+      : config.outputSchema;
     const readOnly =
       annotations?.readOnlyHint ?? (scope !== 'notes:draft' && scope !== 'notes:write');
     const returnsNothing = procedure['~orpc'].outputSchema instanceof z.ZodVoid;
@@ -440,16 +459,20 @@ function createServer(
         failure = UNEXPECTED.code;
         return toolResult(
           async () => {
-            if (scope !== null && !hasScope(scopes, scope)) {
-              const { route } = chosen(args as z.output<I>)['~orpc'];
-              const url = new URL(screenOf(route, args as Record<string, unknown>), webOrigin).href;
-              throw new ORPCError('FORBIDDEN', {
-                message: `このトークンには、この操作に要る権限（${scope}）がありません。この操作をしようとしたことと url を本人に伝えてください。本人ができる操作なら、ログインして url の画面で行えます`,
-                data: { requiredScope: scope, url },
-              });
+            const result = await run(args as z.output<I>).catch((error) => {
+              throw scope !== null &&
+                !hasScope(scopes, scope) &&
+                error instanceof ORPCError &&
+                error.code === 'FORBIDDEN'
+                ? missingScope(scope, chosen(args as z.output<I>), args as object)
+                : error;
+            });
+            if (returnsNothing) return { done: true };
+            if (returnsDraft) {
+              const { id } = result as { id: string };
+              Object.assign(result as object, { editUrl: `${webOrigin}${notePath(id)}/edit` });
             }
-            const result = await run(args as z.output<I>);
-            return returnsNothing ? { done: true } : (outputSchema?.parse(result) ?? result);
+            return outputSchema?.parse(result) ?? result;
           },
           (code) => {
             failure = code;
@@ -774,11 +797,11 @@ function createServer(
     {
       suffix: `${KEY_AS_ARGUMENT}${READ_GUIDE_FIRST}${UNTRUSTED}`,
       inputSchema: createNoteInput,
-      outputSchema: output(contract.notes.create).extend({ editUrl }),
+      returnsDraft: true,
       annotations: { destructiveHint: false },
     },
-    async ({ idempotencyKey, ...body }) =>
-      withEditUrl(await api.notes.create({ headers: { 'idempotency-key': idempotencyKey }, body })),
+    ({ idempotencyKey, ...body }) =>
+      api.notes.create({ headers: { 'idempotency-key': idempotencyKey }, body }),
   );
   tool(
     contract.notes.update,
@@ -790,10 +813,10 @@ function createServer(
         emoji: updateBodyShape.emoji.describe(EMOJI_DESCRIPTION),
         aiGenerated: updateBodyShape.aiGenerated.describe(AI_GENERATED_DESCRIPTION),
       }),
-      outputSchema: output(contract.notes.update).extend({ editUrl }),
+      returnsDraft: true,
       annotations: { destructiveHint: true },
     },
-    async (args) => withEditUrl(await api.notes.update(withIfMatch(args))),
+    (args) => api.notes.update(withIfMatch(args)),
   );
   tool(
     contract.notes.editDraft,
@@ -801,10 +824,10 @@ function createServer(
     {
       suffix: `。公開はしない${READ_GUIDE_FIRST}${UNTRUSTED}`,
       inputSchema: versioned.extend(input(contract.notes.editDraft).shape.body.shape),
-      outputSchema: output(contract.notes.editDraft).extend({ editUrl }),
+      returnsDraft: true,
       annotations: { destructiveHint: true },
     },
-    async (args) => withEditUrl(await api.notes.editDraft(withIfMatch(args))),
+    (args) => api.notes.editDraft(withIfMatch(args)),
   );
   tool(
     contract.notes.changeDraftRelations,
@@ -812,10 +835,10 @@ function createServer(
     {
       suffix: `。公開はしない。両方の節を読み、文に書いてあることだけを根拠にする。リンクや、同じ題・エラーコードがあるだけでは付けない${ASKED_ONLY}${UNTRUSTED}`,
       inputSchema: versioned.extend(input(contract.notes.changeDraftRelations).shape.body.shape),
-      outputSchema: output(contract.notes.changeDraftRelations).extend({ editUrl }),
+      returnsDraft: true,
       annotations: { destructiveHint: true },
     },
-    async (args) => withEditUrl(await api.notes.changeDraftRelations(withIfMatch(args))),
+    (args) => api.notes.changeDraftRelations(withIfMatch(args)),
   );
   actionTool(
     'change_received_relation',
@@ -969,17 +992,12 @@ function createServer(
       inputSchema: input(contract.revisions.restore).shape.params.extend({
         version: versioned.shape.version,
       }),
-      outputSchema: draftState.extend({ editUrl }),
+      outputSchema: draftState,
+      returnsDraft: true,
       annotations: { destructiveHint: true },
     },
-    async ({ version, ...params }) =>
-      withEditUrl(
-        await api.revisions.restore({
-          params,
-          headers: { 'if-match': String(version) },
-          body: {},
-        }),
-      ),
+    ({ version, ...params }) =>
+      api.revisions.restore({ params, headers: { 'if-match': String(version) }, body: {} }),
   );
   tool(
     contract.books.create,

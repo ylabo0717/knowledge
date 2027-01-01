@@ -2976,6 +2976,9 @@ describe('MCP（/mcp）', () => {
     // まとめたツールでは、選んだ操作の画面になる
     expect(await refused('mark_note', { action: 'pin', id: 'n1' })).toMatchObject(at('/me/notes'));
     expect(await refused('mark_note', { action: 'mute', id: 'n1' })).toMatchObject(at('/notes/n1'));
+    // トークンでしかできない操作には、画面がない
+    const suggestion = await refused('withdraw_suggestion', { id: 'n1', suggestionId: 's1' });
+    expect(suggestion.data).toEqual({ requiredScope: 'notes:suggest' });
     // コメントの ID をノートの ID と取り違えない
     expect(await refused('change_like', { action: 'like_comment', id: 'c1' })).toMatchObject(
       at('/'),

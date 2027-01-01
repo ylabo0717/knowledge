@@ -1,11 +1,11 @@
 /**
- * トークンで断った操作を、本人が行える画面のパス。操作は「メソッド 契約のパス」で、先に当たったものを使う。
+ * 権限の足りないトークンで断った操作を、本人が行える画面のパス。操作は「メソッド 契約のパス」で、先に当たったものを使う。
  * { } の中は、ツールの引数の同じ名前の値で埋める
  */
 const SCREENS: readonly [operation: RegExp, screen: string][] = [
-  [/^POST \/(notes|preview|attachments\/upload-urls)$/, '/notes/new'],
+  [/^POST \/(notes|preview)$/, '/notes/new'],
   [/^PATCH \/notes\/\{id\}$/, '/notes/{id}/edit'],
-  [/ \/notes\/\{id\}\/(draft|publish|edit-suggestions)\b/, '/notes/{id}/edit'],
+  [/ \/notes\/\{id\}\/(draft|publish)\b/, '/notes/{id}/edit'],
   [/ \/notes\/\{id\}\/revisions\/\{number\}\/restore$/, '/notes/{id}/revisions/{number}'],
   [/ \/notes\/\{id\}\/revisions\b/, '/notes/{id}/revisions'],
   [/ \/(trash|notes\/\{id\}\/restore)$/, '/trash'],
@@ -23,8 +23,10 @@ const SCREENS: readonly [operation: RegExp, screen: string][] = [
 
 export function screenOf(
   { method, path }: { method?: string | undefined; path?: string | undefined },
-  args: Record<string, unknown>,
+  args: object,
 ): string {
   const screen = SCREENS.find(([operation]) => operation.test(`${method} ${path}`))?.[1] ?? '/';
-  return screen.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(String(args[name])));
+  return screen.replace(/\{(\w+)\}/g, (_, name: string) =>
+    encodeURIComponent(String((args as Record<string, unknown>)[name])),
+  );
 }
