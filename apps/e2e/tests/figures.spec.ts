@@ -32,3 +32,39 @@ test('長い説明でも図の全体表示を保ち、説明の末尾まで読�
     ).toBe(true);
   }
 });
+
+test('図を拡大したまま次の図へ移り、閉じると最後に見た図の所に戻る', async ({ writer }) => {
+  const { url } = await call<{ url: string }>(writer, 'POST', '/attachments', {
+    headers: { 'Sec-Fetch-Site': 'same-origin' },
+    multipart: {
+      file: {
+        name: '例.png',
+        mimeType: 'image/png',
+        buffer: await writer.screenshot({ scale: 'css' }),
+      },
+    },
+  });
+  const between = '手順を読みます。\n\n'.repeat(30);
+  const id = await published(writer, {
+    title: unique('写真の手順'),
+    markdown: ['電源', '運転', '停止'].map((name) => `![${name}](${url})`).join(`\n\n${between}`),
+  });
+  await writer.goto(`/notes/${id}`);
+  await writer.getByRole('button', { name: '「電源」を拡大' }).click();
+  const dialog = writer.getByRole('dialog');
+  const next = dialog.getByRole('button', { name: '次へ' });
+  await expect(dialog.getByRole('img', { name: '電源' })).toBeVisible();
+  await next.click();
+  await expect(dialog.getByRole('img', { name: '運転' })).toBeVisible();
+  // 押したボタンにフォーカスが残り、続けてキーでも移れる
+  await expect(next).toBeFocused();
+  await writer.keyboard.press('ArrowRight');
+  await expect(dialog.getByRole('img', { name: '停止' })).toBeVisible();
+  await expect(dialog.getByText('3 / 3')).toBeVisible();
+  await expect(next).toBeDisabled();
+  await writer.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  const last = writer.getByRole('button', { name: '「停止」を拡大' });
+  await expect(last).toBeFocused();
+  await expect(writer.getByRole('article').getByRole('img', { name: '停止' })).toBeInViewport();
+});
