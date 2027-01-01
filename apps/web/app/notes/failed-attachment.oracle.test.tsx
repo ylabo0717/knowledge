@@ -22,6 +22,11 @@ const states: Record<string, AutosaveState> = {
   }),
   ほかで更新: { ...written, status: { kind: 'conflict', current: note(2, '他'), fork: null } },
 };
+/** 押せないわけのうち、失敗のほか（失敗は画面の文字で出すので、ボタンの説明には出さない） */
+const otherReason = (name: string, uploading: number) => {
+  if (name === '空の原稿') return 'タイトルか本文を入力すると、公開設定に進めます';
+  return name === '書いた原稿' && uploading > 0 ? '添付をアップロード中（残り 1 件）' : '';
+};
 const failedText = 'アップロードできなかった添付があります。再試行するか、取り消してください。';
 
 oracleProperty({
@@ -29,7 +34,7 @@ oracleProperty({
   owns: ['app/notes/publish-dialog.tsx#PublishControl'],
   law: {
     statement:
-      '送れなかった添付が残っている間は、原稿の状態や送っている途中の添付の数によらず、公開へ進めないわけと、その添付へ移るボタンが画面の文字で見え、わけはボタンの説明にもなる。残っていなければ出さない',
+      '送れなかった添付が残っている間は、原稿の状態や送っている途中の添付の数によらず、公開へ進めないわけと、その添付へ移るボタンが画面の文字で見え、わけはボタンの説明にもなる。残っていなければ出さず、ほかのわけで押せないときは、押すとそのわけを出す',
     authority: 'issue #532 の完了条件（V05）',
     limits:
       '編集の状態 4 通りと、送っている途中 0〜1 件・送れなかった 0〜2 件。移った先は note-editor.test.tsx で確かめる',
@@ -43,6 +48,7 @@ oracleProperty({
     ボタンの説明がそのわけ: failed > 0,
     移った回数: failed > 0 ? 1 : 0,
     押せる: failed === 0 && uploading === 0 && name === '書いた原稿',
+    ほかのわけ: failed > 0 ? '' : otherReason(name, uploading),
   }),
   driver: async ({ name, uploading, failed }, observe) => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -71,11 +77,15 @@ oracleProperty({
         (b) => b.textContent === '失敗した添付へ移動',
       );
       await act(async () => jump?.click());
+      const closed = open?.getAttribute('aria-disabled') === 'true';
+      if (closed) await act(async () => (open as HTMLElement).click());
+      const tip = document.querySelector('[role=tooltip]');
       observe('公開のボタンのまわり', {
         画面のわけ: [...host.querySelectorAll('p')].some((p) => p.textContent === failedText),
         ボタンの説明がそのわけ: described?.textContent === failedText,
         移った回数: moved,
-        押せる: open?.getAttribute('aria-disabled') !== 'true',
+        押せる: open !== null && !closed,
+        ほかのわけ: tip?.textContent ?? '',
       });
     } catch (error) {
       observe('公開のボタンのまわり', { 例外: String(error) });

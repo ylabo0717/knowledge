@@ -20,7 +20,7 @@ const upTo = (length: number): Choice[][] =>
 const waiting = [[], ['image.jpg'], ['image.jpg（2 つ目）'], ['image.jpg', 'image.jpg（2 つ目）']];
 
 interface Shown {
-  uploads: { name: string; file: string }[];
+  uploads: { name: string; file: string; key: string }[];
   rejected: { reason: string; message: string }[];
 }
 
@@ -55,17 +55,19 @@ oracleProperty({
       .map((f) => (f.size === 0 ? ['empty', '空です'] : ['tooLarge', '1 MB まで'])),
   }),
   driver: ({ shown, files }, observe) => {
+    let keys = 0;
     try {
       const plan = planFilePaste(
         files.map(({ name, size }) => ({ name, size, type: '' }) as File),
-        () => 'k',
+        () => `k${++keys}`,
         1,
         shown,
         t,
       );
       observe('名前', {
-        uploads: plan?.uploads.map(({ name, file }) => ({ name, file: file.name })) ?? [],
-        rejected: plan?.rejected ?? [],
+        uploads: plan?.uploads.map(({ name, file, key }) => ({ name, file: file.name, key })) ?? [],
+        rejected:
+          plan?.rejected.map(({ reason, message }) => ({ reason, message: String(message) })) ?? [],
       } satisfies Shown);
     } catch (error) {
       observe('名前', { threw: String(error) });
@@ -82,6 +84,7 @@ oracleProperty({
     if (uploads.map((u) => u.file).join() !== sent.join() || !refusedFor(rejected, refused)) {
       return broken('選んだ順にすべて扱う');
     }
+    if (uploads.some((u, i) => u.key !== `k${i + 1}`)) return broken('印を 1 つずつ分ける');
     if (uploads.some((u) => !u.name.startsWith(u.file))) return broken('ファイル名で始める');
     const before = [...shown];
     for (const file of files) {
