@@ -1464,7 +1464,11 @@ export class PostgresNoteRepository implements NoteRepository {
         : and(
             ne(notes.ownerId, q.readableBy),
             noneOf(q.unread.readNoteIds),
-            sql`${sharedAt} >= ${q.unread.since.toISOString()}::timestamptz`,
+            // sharedAt >= since と同じ意味。同じ式に sharedUntil の上限も付くと、PostgreSQL は残る行を 1/200 と見積もり、利用者の表をノートの数だけ読み直す
+            or(
+              sql`${listedAt} >= ${q.unread.since.toISOString()}::timestamptz`,
+              gte(notes.audienceWidenedAt, q.unread.since),
+            ),
           ),
       q.excludeAiGenerated ? not(summaryColumns.aiGenerated) : undefined,
     );
