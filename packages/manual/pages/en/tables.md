@@ -29,5 +29,5 @@ To start from scratch, select **Insert** on an empty line and choose the table.
 ## Troubleshooting
 
 - To show symbols such as `*` and `#` as they are, select **Convert to code** right after you paste.
-- **Paste as Markdown** can turn symbols into bold text or links, and can notify people mentioned with `@`.
+- If you select **Paste as Markdown** or close the prompt and publish, symbols can become bold text or links, and people mentioned with `@` can be notified.
 - Right after converting to a table, select **Restore unformatted text** to choose again.

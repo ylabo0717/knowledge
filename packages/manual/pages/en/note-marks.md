@@ -13,6 +13,8 @@ Show readers at a glance what kind of note it is.
 
 **Read this first** and **Outdated** appear on your own published notes. Select them again to remove the mark.
 
+If you change the emoji or **AI generated (self-reported)** on a published note, readers see the change after you publish again.
+
 ## Point readers to a newer note
 
 After you select **Outdated**, open the note.
