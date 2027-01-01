@@ -22,7 +22,7 @@ export interface UnreadScope {
   excludeAiGenerated: boolean;
 }
 
-/** viewer にとっての未読の決まり。使い始める前に公開したきりのノートは、初めて開いた日に未読が並びきらないよう含めない */
+/** viewer にとっての未読の決まり。使い始める前に公開したきりのノートは、初めて開いた日に未読が並びきらないよう含めない。あとから読めるようになったものは、古くても含める */
 export async function unreadFilter(
   deps: Pick<UnreadDeps, 'views' | 'users'>,
   viewer: Viewer,
@@ -34,12 +34,12 @@ export async function unreadFilter(
   return { readNoteIds, since: startedAt };
 }
 
-/** トップの「未読」に並ぶノートの ID。publishedUntil を付けると、その時刻までに公開したものだけ */
+/** トップの「未読」に並ぶノートの ID。sharedUntil を付けると、その時刻のあとに公開したか公開範囲を変えたものを除く */
 async function unreadIds(
   deps: UnreadDeps,
   viewer: SessionViewer,
   { excludeAiGenerated }: UnreadScope,
-  range: { publishedUntil?: Date; limit?: number },
+  range: { sharedUntil?: Date; limit?: number },
 ): Promise<string[]> {
   const [unread, muted] = await Promise.all([unreadFilter(deps, viewer), listMuted(deps, viewer)]);
   return deps.notes.listIds({
@@ -63,15 +63,15 @@ export async function countUnread(
 
 /**
  * 未読をまとめて既読にし（PUT /me/read-batches/{batchId}）、この batchId で既読にした数を返す。
- * through は画面の一覧の先頭のノートを公開した日時で、一覧を開いたあとに公開されたノートは未読のまま残す。
+ * openedAt は画面が一覧を開いた日時で、そのあとに公開されたか読めるようになったノートは、一覧に出ていないので未読のまま残す。
  * 応答が届かずに同じ batchId で送り直しても、初めに既読にした分を含めて数える
  */
 export async function markAllRead(
   deps: UnreadDeps,
   viewer: SessionViewer,
-  { batchId, through, ...scope }: UnreadScope & { batchId: string; through: Date },
+  { batchId, openedAt, ...scope }: UnreadScope & { batchId: string; openedAt: Date },
 ): Promise<number> {
-  const noteIds = await unreadIds(deps, viewer, scope, { publishedUntil: through });
+  const noteIds = await unreadIds(deps, viewer, scope, { sharedUntil: openedAt });
   return deps.views.markAllRead(viewer.userId, noteIds, batchId);
 }
 

@@ -1434,9 +1434,12 @@ export class PostgresNoteRepository implements NoteRepository {
       .where(
         and(
           this.listedBy(q),
-          q.publishedUntil === undefined
+          q.sharedUntil === undefined
             ? undefined
-            : sql`${listedAt} <= ${q.publishedUntil.toISOString()}::timestamptz`,
+            : and(
+                sql`${listedAt} <= ${q.sharedUntil.toISOString()}::timestamptz`,
+                notInArray(notes.id, this.accessChanged(gt(noteChanges.at, q.sharedUntil))),
+              ),
         ),
       )
       .orderBy(desc(listedAt), desc(notes.id));
@@ -1462,10 +1465,21 @@ export class PostgresNoteRepository implements NoteRepository {
         : and(
             ne(notes.ownerId, q.readableBy),
             noneOf(q.unread.readNoteIds),
-            sql`${listedAt} >= ${q.unread.since.toISOString()}::timestamptz`,
+            or(
+              sql`${listedAt} >= ${q.unread.since.toISOString()}::timestamptz`,
+              inArray(notes.id, this.accessChanged(gte(noteChanges.at, q.unread.since))),
+            ),
           ),
       q.excludeAiGenerated ? not(summaryColumns.aiGenerated) : undefined,
     );
+  }
+
+  /** 公開範囲（読める人・共同編集者・ゴミ箱から戻すことも含む）を、at のときに変えたノートの ID */
+  private accessChanged(at: SQL) {
+    return this.db
+      .select({ id: noteChanges.noteId })
+      .from(noteChanges)
+      .where(and(eq(noteChanges.kind, 'visibility'), at));
   }
 
   /** 持ち主が ownerIds のだれかか、公開中の版のタグ（note_tags）に tags のどれかがあるノート。どちらも空なら偽 */

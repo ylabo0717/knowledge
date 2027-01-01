@@ -1,18 +1,24 @@
 /** まとめて既読にする要求と、それを戻す要求 */
 export interface ReadBatchApi {
-  /** through までに公開した未読を batchId で既読にし、その数を返す。同じ batchId で送り直しても、初めに既読にした分を含めて数える */
-  mark(batchId: string, through: string): Promise<number>;
+  /** 一覧を開いた日時（openedAt）までに公開した未読を batchId で既読にし、その数を返す。同じ batchId で送り直しても、初めに既読にした分を含めて数える */
+  mark(batchId: string, openedAt: string): Promise<number>;
   undo(batchId: string): Promise<void>;
 }
 
-/** 一覧の上に出すもの。done は既読にした数と、元に戻すときに送る batchId。failed は済まなかった操作とわけ */
+/** 一覧の上に出すもの。done は既読にした数と、元に戻すときに送る batchId。failed は済まなかった操作とわけ。unanswered は答えが届いていない既読の batchId で、ある間は一覧が空でも押し直せるようにする */
 export interface ReadAllState {
   sending: boolean;
   result: { kind: 'done'; batchId: string; count: number } | { kind: 'undone' } | null;
   failed: { action: 'mark' | 'undo'; error: unknown } | null;
+  unanswered: string | null;
 }
 
-export const nothingSent: ReadAllState = { sending: false, result: null, failed: null };
+export const nothingSent: ReadAllState = {
+  sending: false,
+  result: null,
+  failed: null,
+  unanswered: null,
+};
 
 /**
  * 未読をまとめて既読にし、元に戻す操作。済んだことは、API が答えてから伝える。済めば true を返す。
@@ -25,8 +31,6 @@ export function createReadAll(
   show: (state: ReadAllState) => void,
 ) {
   let state = nothingSent;
-  /** 答えが届いていない既読の batchId */
-  let unanswered: string | undefined;
   const update = (next: Partial<ReadAllState>) => {
     state = { ...state, ...next };
     show(state);
@@ -34,14 +38,14 @@ export function createReadAll(
   const send = async (
     action: 'mark' | 'undo',
     beforeShown: () => void,
-    request: () => Promise<ReadAllState['result']>,
+    request: () => Promise<Partial<ReadAllState>>,
   ) => {
     if (state.sending) return false;
     update({ sending: true, failed: null });
     try {
-      const result = await request();
+      const answered = await request();
       beforeShown();
-      update({ sending: false, result });
+      update({ sending: false, ...answered });
       return true;
     } catch (error) {
       update({ sending: false, failed: { action, error } });
@@ -49,18 +53,17 @@ export function createReadAll(
     }
   };
   return {
-    markAll: (through: string, beforeShown: () => void) =>
+    markAll: (openedAt: string, beforeShown: () => void) =>
       send('mark', beforeShown, async () => {
-        unanswered ??= newBatchId();
-        const batchId = unanswered;
-        const count = await api.mark(batchId, through);
-        unanswered = undefined;
-        return { kind: 'done', batchId, count };
+        const batchId = state.unanswered ?? newBatchId();
+        update({ unanswered: batchId });
+        const count = await api.mark(batchId, openedAt);
+        return { result: { kind: 'done', batchId, count }, unanswered: null };
       }),
     undo: (batchId: string, beforeShown: () => void) =>
       send('undo', beforeShown, async () => {
         await api.undo(batchId);
-        return { kind: 'undone' };
+        return { result: { kind: 'undone' } };
       }),
   };
 }

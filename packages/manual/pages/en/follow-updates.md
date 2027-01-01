@@ -9,7 +9,7 @@ The home page shows the most recently updated notes first. You can filter the li
 1. Select **Unread** to see notes by other people that you haven't read yet. The number beside it is how many are unread.
 2. Select **Following** to see notes by people you follow and notes with tags you follow.
 
-Notes published before you started using the site don't appear in **Unread** until they're updated. You can find them in **All updates**.
+Notes published before you started using the site don't appear in **Unread** until they're updated or their visibility changes. You can find them in **All updates**.
 
 To clear a long list, select **Mark all as read** above the **Unread** list. Notes published after you opened the list stay unread. If you selected it by mistake, select **Undo** before you leave the page.
 

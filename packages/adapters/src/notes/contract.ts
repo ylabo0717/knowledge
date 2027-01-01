@@ -184,10 +184,11 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
       readerIds: string[],
       trash: NoteAccessChange['trash'] = null,
       coEditorIds: string[] = [],
+      at = later,
     ) =>
       f.repository.changeAccess(id, () => ({
         kind: 'write',
-        change: { visibility, readerIds, coEditorIds, at: later, trash, share: null, events: [] },
+        change: { visibility, readerIds, coEditorIds, at, trash, share: null, events: [] },
       }));
 
     /** 開いているセッションがあれば number の人の版にして、なければ最新の版を公開する */
@@ -2446,7 +2447,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(await listed({})).toEqual([ai.id, ownAi.id, kept.id].toSorted());
       });
 
-      it('unread の since は、その前に公開したきりのノートを除き、そのあとに公開し直したノートは含める', async () => {
+      it('unread の since は、その前に公開したきりのノートを除き、そのあとに公開し直したか公開範囲を変えたノートは含める', async () => {
         const f = await create();
         const tag = ownTag();
         const from = (publishedAt: Date) =>
@@ -2456,15 +2457,20 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         const onTime = await from(before(1));
         const again = await from(before(3));
         await publish(f, again.id, publication(f, again.id, { number: 2, at: later }));
+        const opened = await from(before(4));
+        await share(f, opened.id, 'restricted', [f.owner.id], null, [], before(1));
+        const openedBefore = await from(before(5));
+        await share(f, openedBefore.id, 'restricted', [f.owner.id], null, [], before(2));
 
         const unread = { readNoteIds: [], since: before(1) };
         expect(idsOf(await f.repository.list(query(f, { tag, unread })))).toEqual([
           again.id,
           onTime.id,
+          opened.id,
         ]);
       });
 
-      it('listIds は、list と同じ絞り込みと並びの ID を、publishedUntil までに公開したものだけ limit 件まで返す', async () => {
+      it('listIds は、list と同じ絞り込みと並びの ID を、sharedUntil までに公開し、公開範囲も変えていないものだけ limit 件まで返す', async () => {
         const f = await create();
         const tag = ownTag();
         const notes = [];
@@ -2477,10 +2483,14 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         const { limit, ...q } = query(f, { tag });
         expect(await f.repository.listIds(q)).toEqual(ids);
         expect(await f.repository.listIds({ ...q, limit: 2 })).toEqual(ids.slice(0, 2));
-        const publishedUntil = new Date(later.getTime() - 1);
-        expect(await f.repository.listIds({ ...q, publishedUntil })).toEqual(ids.slice(1));
+        const sharedUntil = new Date(later.getTime() - 1);
+        expect(await f.repository.listIds({ ...q, sharedUntil })).toEqual(ids.slice(1));
         const unread = { readNoteIds: ids.slice(0, 1), since: new Date(0) };
         expect(await f.repository.listIds({ ...q, unread })).toEqual(ids.slice(1));
+        const [, justInTime = '', tooLate = '', oldest] = ids;
+        await share(f, justInTime, 'public', [], null, [], sharedUntil);
+        await share(f, tooLate, 'public', []);
+        expect(await f.repository.listIds({ ...q, sharedUntil })).toEqual([justInTime, oldest]);
       });
 
       it('unread は、ミュートや続きの位置と合わせて使える', async () => {

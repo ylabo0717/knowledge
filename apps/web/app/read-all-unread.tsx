@@ -15,25 +15,27 @@ import { hint } from './styles';
 
 /**
  * 「未読」の先頭のページの上に置く、「すべて既読にする」と「元に戻す」。
- * through は一覧の先頭のノートを公開した日時で、一覧を開いたあとに公開されたノートは未読のまま残す。
- * 既読にすると一覧が空になるので、何も並んでいないとき（through が undefined）も、数と「元に戻す」を出せるように置いておく
+ * openedAt は一覧を読む直前の日時で、そのあとに公開されたか読めるようになったノートは未読のまま残す。
+ * 既読にすると一覧が空になるので、何も並んでいないとき（listed が false）も、数と「元に戻す」を出せるように置いておく
  */
 export function ReadAllUnread({
-  through,
+  listed,
+  openedAt,
   aiGenerated,
 }: {
-  through: string | undefined;
+  listed: boolean;
+  openedAt: string;
   aiGenerated: AiGeneratedFilter | undefined;
 }) {
   const t = useTranslations('UnreadNotes');
   const router = useRouter();
   const errorMessage = useApiErrorMessage();
-  const [{ sending, result, failed }, show] = useState(nothingSent);
+  const [{ sending, result, failed, unanswered }, show] = useState(nothingSent);
   const [readAll] = useState(() =>
     createReadAll(
       {
         mark: async (batchId, until) =>
-          (await browserApi.me.readBatches.create({ batchId, through: until, aiGenerated })).count,
+          (await browserApi.me.readBatches.create({ batchId, openedAt: until, aiGenerated })).count,
         undo: (batchId) => browserApi.me.readBatches.delete({ batchId }),
       },
       () => crypto.randomUUID(),
@@ -59,10 +61,10 @@ export function ReadAllUnread({
           {t('undo')}
         </LeavingButton>
       )}
-      {through !== undefined && (
+      {(listed || unanswered !== null) && (
         <LeavingButton
           disabled={sending}
-          onPress={(gone) => readAll.markAll(through, gone).then(reread)}
+          onPress={(gone) => readAll.markAll(openedAt, gone).then(reread)}
         >
           {t('readAll')}
         </LeavingButton>

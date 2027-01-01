@@ -1,9 +1,11 @@
 import { differs, type Observation, oracleProperty, pass } from '@tanstack/oracles';
 import { createReadAll, nothingSent, type ReadAllState } from './read-all-unread';
 
-/** lost は API では済んだのに応答だけが届かない。refused は API まで届かない。twice は答えを待つ間にもう一度押す */
+/** reread は、既読にしないまま一覧を読み直す（読んで戻る、タブに戻る）。readElsewhere は、ほかのタブで残りをすべて読む。lost は API では済んだのに応答だけが届かない。refused は API まで届かない。twice は答えを待つ間にもう一度押す */
 const ACTIONS = [
   'arrive',
+  'reread',
+  'readElsewhere',
   'mark',
   'markLost',
   'markRefused',
@@ -31,26 +33,33 @@ interface Seen {
   unread: number[];
 }
 
-/** batchId を知らない、約束だけの手本。ノートは公開した順の番号。一覧は、済んだ操作のあとにだけ読み直す */
+/** batchId を知らない、約束だけの手本。ノートは公開した順の番号で、一覧を開いた時刻はそのとき最後に公開されていた番号 */
 function expected(history: readonly Action[]): Seen[] {
   const unread = new Set([1, 2]);
-  let through: number | undefined = 2;
+  let openedAt = 2;
+  let listed = true;
+  /** 答えが届いていない既読。届いたかが分からない間は、一覧が空でもボタンを残す */
+  let waiting = false;
   let pending: number[] = [];
   let undoable: number[] = [];
   let shown = '';
   let failed: string | null = null;
   const reread = () => {
-    through = unread.size === 0 ? undefined : Math.max(...unread);
+    openedAt = newest;
+    listed = unread.size > 0;
   };
   let newest = 2;
   return history.map((action) => {
     let done: boolean[] = [];
     if (action === 'arrive') unread.add(++newest);
-    else if (action.startsWith('mark') && through !== undefined) {
+    else if (action === 'reread') reread();
+    else if (action === 'readElsewhere') unread.clear();
+    else if (action.startsWith('mark') && (listed || waiting)) {
       failed = null;
+      waiting = true;
       if (action !== 'markRefused') {
         for (const note of [...unread]) {
-          if (note > through) continue;
+          if (note > openedAt) continue;
           unread.delete(note);
           pending.push(note);
         }
@@ -58,6 +67,7 @@ function expected(history: readonly Action[]): Seen[] {
       if (action === 'mark' || action === 'markTwice') {
         undoable = pending;
         pending = [];
+        waiting = false;
         shown = `done ${undoable.length}`;
         done = action === 'markTwice' ? [true, false] : [true];
         reread();
@@ -91,11 +101,12 @@ function server() {
   let newest = 2;
   return {
     unread,
+    newest: () => newest,
     arrive: () => unread.add(++newest),
-    mark(batchId: string, through: number) {
+    mark(batchId: string, openedAt: number) {
       const batch = batches.get(batchId) ?? [];
       for (const note of [...unread]) {
-        if (note > through) continue;
+        if (note > openedAt) continue;
         unread.delete(note);
         batch.push(note);
       }
@@ -114,9 +125,9 @@ oracleProperty({
   owns: ['lib/read-all-unread.ts#createReadAll'],
   law: {
     statement:
-      '未読をまとめて既読にした数と、元に戻したことは、API が答えてから出す。応答が届かずに押し直しても、初めに既読にした分まで数え、元に戻すとすべて未読に戻る。答えを待つ間にもう一度押しても、二重に送らない。',
+      '未読をまとめて既読にした数と、元に戻したことは、API が答えてから出す。応答が届かずに押し直しても、初めに既読にした分まで数え、元に戻すとすべて未読に戻る。押し直す前に一覧が空になっても、ボタンは残る。答えを待つ間にもう一度押しても、二重に送らない。',
     authority: 'Issue #540',
-    limits: `初めの未読は 2 件。${STEPS} 手まで。ほかのタブで読むことと、画面で読むことは API の検査（unread.oracle.test.ts）で調べる。`,
+    limits: `初めの未読は 2 件。${STEPS} 手まで。まとめて既読にしたあとに画面で読むことは API の検査（unread.oracle.test.ts）で調べる。`,
   },
   histories,
   label: (history) => history.join(' → '),
@@ -125,7 +136,12 @@ oracleProperty({
     const api = server();
     let ids = 0;
     let state: ReadAllState = nothingSent;
-    let through: string | undefined = '2';
+    let openedAt = '2';
+    let listed = true;
+    const reread = () => {
+      openedAt = String(api.newest());
+      listed = api.unread.size > 0;
+    };
     /** この操作で API か応答が落ちるか */
     let action: Action = 'arrive';
     const answer = async <T>(run: () => T): Promise<T> => {
@@ -146,7 +162,7 @@ oracleProperty({
     );
     const press = async (sent: Promise<boolean>) => {
       const done = await sent;
-      if (done) through = api.unread.size === 0 ? undefined : String(Math.max(...api.unread));
+      if (done) reread();
       return done;
     };
     try {
@@ -155,9 +171,11 @@ oracleProperty({
         const { result } = state;
         let done: boolean[] = [];
         if (next === 'arrive') api.arrive();
-        else if (next.startsWith('mark') && through !== undefined) {
-          const sent = [press(readAll.markAll(through, () => {}))];
-          if (next === 'markTwice') sent.push(press(readAll.markAll(through, () => {})));
+        else if (next === 'reread') reread();
+        else if (next === 'readElsewhere') api.unread.clear();
+        else if (next.startsWith('mark') && (listed || state.unanswered !== null)) {
+          const sent = [press(readAll.markAll(openedAt, () => {}))];
+          if (next === 'markTwice') sent.push(press(readAll.markAll(openedAt, () => {})));
           done = await Promise.all(sent);
         } else if (next.startsWith('undo') && result?.kind === 'done') {
           done = [await press(readAll.undo(result.batchId, () => {}))];

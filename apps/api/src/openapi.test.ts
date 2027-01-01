@@ -180,7 +180,7 @@ const siteGuide = { ja: 'a', en: 'b', startHere: null };
 
 /** 本文を送る操作の本文 */
 const BODIES: Record<string, Record<string, unknown>> = {
-  'PUT /me/read-batches/{batchId}': { through: '2026-12-01T00:00:00.000Z' },
+  'PUT /me/read-batches/{batchId}': { openedAt: '2026-12-01T00:00:00.000Z' },
   'POST /me/notes.zip': { mode: 'all' },
   'POST /download-urls': { path: '/files/f-1/a.png' },
   'POST /notes/title-candidates': { titles: ['環境構築'] },

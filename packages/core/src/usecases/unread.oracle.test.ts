@@ -6,14 +6,15 @@ import { countUnread, markAllRead, type UnreadDeps, undoReadAll } from './unread
 const STARTED = 10;
 const viewer = { kind: 'session', userId: 'me', role: 'member' } as const;
 
-/** 初めからあるノート。time は公開した時刻 */
-const first = [
+/** 初めからあるノート。time は最後に公開したか、公開範囲を変えた時刻。hidden は、まだ me が読めないもの */
+const first: { id: string; owner: string; time: number; ai: boolean; hidden?: boolean }[] = [
   { id: '前から', owner: 'you', time: STARTED - 1, ai: false },
   { id: '同時', owner: 'you', time: STARTED, ai: false },
   { id: 'あと', owner: 'you', time: STARTED + 1, ai: false },
   { id: 'AI', owner: 'you', time: STARTED + 1, ai: true },
   { id: '自分', owner: 'me', time: STARTED + 1, ai: false },
   { id: 'ミュート', owner: 'muted', time: STARTED + 1, ai: false },
+  { id: '限定', owner: 'you', time: STARTED - 1, ai: false, hidden: true },
 ];
 
 /**
@@ -28,6 +29,7 @@ const steps = [
   '「あと」を読む',
   '新しく公開',
   '「前から」を更新',
+  '「限定」を見せる',
 ] as const;
 type Step = (typeof steps)[number];
 
@@ -56,14 +58,15 @@ function store() {
   const listIds = async (q: NoteIdsQuery) =>
     notes
       .filter(
-        ({ id, owner, time, ai }) =>
+        ({ id, owner, time, ai, hidden }) =>
+          !hidden &&
           q.unread !== undefined &&
           owner !== q.readableBy &&
           !q.unread.readNoteIds.includes(id) &&
           time >= q.unread.since.getTime() &&
           !q.muted?.authorIds.includes(owner) &&
           !(q.excludeAiGenerated && ai) &&
-          (q.publishedUntil === undefined || time <= q.publishedUntil.getTime()),
+          (q.sharedUntil === undefined || time <= q.sharedUntil.getTime()),
       )
       .toSorted((a, b) => b.time - a.time)
       .slice(0, q.limit)
@@ -97,15 +100,16 @@ async function play({ hideAi, run }: History) {
   const scope = { excludeAiGenerated: hideAi };
   let now = STARTED + 1;
   let batch = 0;
-  let head: number | undefined;
+  /** 一覧を開いた時刻。何も並んでいなければ、ボタンが出ない */
+  let openedAt: number | undefined;
   const list = async () => {
     const counted = await countUnread(deps, viewer, scope);
     // 「未読」の一覧（GET /notes）と同じ絞り込み
     const unread = notes.filter(
-      ({ id, owner, time, ai }) =>
-        owner === 'you' && !reads.has(id) && time >= STARTED && !(hideAi && ai),
+      ({ id, owner, time, ai, hidden }) =>
+        !hidden && owner === 'you' && !reads.has(id) && time >= STARTED && !(hideAi && ai),
     );
-    head = unread.length === 0 ? undefined : Math.max(...unread.map(({ time }) => time));
+    openedAt = unread.length === 0 ? undefined : now;
     return { counted, unread: unread.map(({ id }) => id).toSorted() };
   };
   const marked: number[] = [];
@@ -119,10 +123,15 @@ async function play({ hideAi, run }: History) {
       now += 1;
       for (const note of notes) if (note.id === '前から') note.time = now;
     }
+    if (step === '「限定」を見せる') {
+      now += 1;
+      for (const note of notes)
+        if (note.id === '限定') Object.assign(note, { time: now, hidden: false });
+    }
     if (step === '「あと」を読む') reads.set('あと', null);
-    if ((step === 'まとめて' || step === '届かない') && head !== undefined) {
+    if ((step === 'まとめて' || step === '届かない') && openedAt !== undefined) {
       batch += 1;
-      const input = { ...scope, batchId: `${batch}`, through: new Date(head) };
+      const input = { ...scope, batchId: `${batch}`, openedAt: new Date(openedAt) };
       if (step === '届かない') await markAllRead(deps, viewer, input);
       marked.push(await markAllRead(deps, viewer, input));
       await list();
@@ -147,6 +156,11 @@ function expected({ hideAi, run }: History) {
   };
   let batch: Set<string> | null = null;
   const settled = new Set<string>();
+  /** 既読にしてあれば、更新しても見せ直しても未読に戻らない。開いたあとに変わったものは、まだ見ていない */
+  const appear = (id: string) => {
+    if (!batch?.has(id) && !settled.has(id)) unread.add(id);
+    opened.delete(id);
+  };
   const marked: number[] = [];
   let published = STARTED + 1;
   for (const step of run) {
@@ -157,9 +171,11 @@ function expected({ hideAi, run }: History) {
     }
     if (step === '「前から」を更新') {
       published += 1;
-      // 既読にしてあれば、更新しても未読に戻らない。開いたあとの更新は、まだ見ていない
-      if (!batch?.has('前から') && !settled.has('前から')) unread.add('前から');
-      opened.delete('前から');
+      appear('前から');
+    }
+    if (step === '「限定」を見せる') {
+      published += 1;
+      appear('限定');
     }
     if (step === '「あと」を読む') {
       unread.delete('あと');
@@ -192,7 +208,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      'どんな順番でも、使い始める前に公開したきりのノートは未読に入らない。まとめて既読にするのは、いちばんあとに一覧を開いたときに並んでいたノートだけで、そのあとに公開・更新されたものは未読のまま残る。戻すとその分だけが未読に戻り、そのあとに読んだものは既読のまま残る。数は一覧の中身と合う。',
+      'どんな順番でも、使い始める前に公開したきりのノートは未読に入らず、使い始めたあとに読めるようになった古いノートは入る。まとめて既読にするのは、いちばんあとに一覧を開いたときに並んでいたノートだけで、そのあとに公開・更新されたか、読めるようになったものは未読のまま残る。戻すとその分だけが未読に戻り、そのあとに読んだものは既読のまま残る。数は一覧の中身と合う。',
     authority: 'issue #540 の完了条件',
     limits:
       '4 手まで。SQL の絞り込みは共通テスト、100 件を超える未読と、ミュートしたタグ・ノートは API のテストで確かめる。',

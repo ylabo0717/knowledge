@@ -21,7 +21,7 @@ export const readBatchesRouter = (deps: AppDeps) => ({
     .handler(async ({ context, input }) => ({
       count: await markAllRead(deps, context.viewer, {
         batchId: input.batchId,
-        through: new Date(input.through),
+        openedAt: new Date(input.openedAt),
         excludeAiGenerated: input.aiGenerated === 'hide',
       }),
     })),

@@ -536,15 +536,15 @@ describe('GET /notes?unread=only', () => {
     expect(await s.unread(s.session, '&muted=hide')).toHaveLength(2);
   });
 
-  it('まとめて既読にすると、先頭のノートまでが既読になり、あとから公開されたノートは残る。送り直しても同じで、戻せる', async () => {
+  it('まとめて既読にすると、一覧を開くまでのノートが既読になり、あとから公開されたノートは残る。送り直しても同じで、戻せる', async () => {
     const s = await withReader();
     const [a, b] = [await s.createPublished(s.alice), await s.createPublished(s.alice)];
-    const through = now.toISOString();
+    const openedAt = now.toISOString();
     s.advance();
     const fresh = await s.createPublished(s.alice);
     const batch = `/me/read-batches/${crypto.randomUUID()}`;
     for (let i = 0; i < 2; i++) {
-      const res = await s.send('PUT', batch, s.session, { through });
+      const res = await s.send('PUT', batch, s.session, { openedAt });
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ count: 2 });
     }
@@ -560,13 +560,13 @@ describe('GET /notes?unread=only', () => {
     const s = await withReader();
     await s.createPublished(s.alice);
     const batch = `/me/read-batches/${crypto.randomUUID()}`;
-    await s.send('PUT', batch, s.session, { through: now.toISOString() });
+    await s.send('PUT', batch, s.session, { openedAt: now.toISOString() });
     await s.send('DELETE', batch, await s.user('carol').session());
     expect(await s.unread(s.session)).toEqual([]);
 
     const token = s.bob.token().auth;
     expect((await s.send('GET', '/me/unread-count', token)).status).toBe(403);
-    expect((await s.send('PUT', batch, token, { through: now.toISOString() })).status).toBe(403);
+    expect((await s.send('PUT', batch, token, { openedAt: now.toISOString() })).status).toBe(403);
     expect((await s.send('DELETE', batch, token)).status).toBe(403);
   });
 

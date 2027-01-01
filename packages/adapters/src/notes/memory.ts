@@ -384,11 +384,17 @@ export class MemoryNoteRepository implements NoteRepository {
   }
 
   async listIds(q: NoteIdsQuery): Promise<string[]> {
-    const until = q.publishedUntil;
+    const until = q.sharedUntil;
     return this.listed(q)
-      .filter((note) => until === undefined || note.updatedAt <= until)
+      .filter((note) => until === undefined || this.lastShared(note) <= until)
       .slice(0, q.limit)
       .map((note) => note.id);
+  }
+
+  /** 最後に公開したか、公開範囲を変えた日時 */
+  private lastShared({ id, updatedAt }: NoteSummary): Date {
+    const accessChanges = this.changes.filter((c) => c.noteId === id && c.kind === 'visibility');
+    return new Date(Math.max(...[updatedAt, ...accessChanges.map((c) => c.at)].map(Number)));
   }
 
   /** 絞り込んだノートの見出しを、一覧の並びで返す */
@@ -409,7 +415,7 @@ export class MemoryNoteRepository implements NoteRepository {
           (q.unread === undefined ||
             (note.owner.id !== q.readableBy &&
               !q.unread.readNoteIds.includes(note.id) &&
-              note.updatedAt >= q.unread.since)) &&
+              this.lastShared(note) >= q.unread.since)) &&
           (q.updatedSince === undefined || note.updatedAt >= q.updatedSince) &&
           !(q.excludeAiGenerated && note.aiGenerated),
       )

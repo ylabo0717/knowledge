@@ -251,6 +251,7 @@ async function PublishedNotes({
   const here = pathAt(cursor);
   const unread = list === 'unread' ? 'only' : undefined;
   const api = await serverApi();
+  const openedAt = new Date().toISOString();
   const [data, me] = await Promise.all([
     forPage(
       here,
@@ -269,7 +270,11 @@ async function PublishedNotes({
       {unread && <RereadAfterReading ids={data?.notes.map((note) => note.id) ?? []} />}
       {unread && cursor === undefined && (
         <ClientMessages names={['UnreadNotes']}>
-          <ReadAllUnread through={data?.notes[0]?.updatedAt} aiGenerated={aiGenerated} />
+          <ReadAllUnread
+            listed={(data?.notes.length ?? 0) > 0}
+            openedAt={openedAt}
+            aiGenerated={aiGenerated}
+          />
         </ClientMessages>
       )}
       <PagedList

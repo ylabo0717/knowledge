@@ -29,12 +29,12 @@ const press = (name: string) =>
     button(name)?.click();
   });
 const status = () => document.querySelector('[role=status]')?.textContent;
-const show = (through: string | undefined) =>
+const show = (listed: boolean) =>
   root.render(
     <WithMessages>
       <UnreadCount initial={0} aiGenerated="hide" />
       <section id="notes-list" tabIndex={-1}>
-        <ReadAllUnread through={through} aiGenerated="hide" />
+        <ReadAllUnread listed={listed} openedAt={AT} aiGenerated="hide" />
       </section>
     </WithMessages>,
   );
@@ -46,7 +46,7 @@ beforeEach(async () => {
   api.delete.mockReset().mockResolvedValue(undefined);
   api.unreadCount.mockReset().mockResolvedValue({ count: 2 });
   root = createRoot(document.body.appendChild(document.createElement('div')));
-  await act(async () => show(AT));
+  await act(async () => show(true));
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -55,13 +55,13 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it('一覧に出ている絞り込みと位置までを既読にし、一覧が空になっても、数と「元に戻す」を残す', async () => {
-  router.refresh = () => show(undefined);
+it('一覧に出ている絞り込みで、開いたときまでを既読にし、一覧が空になっても、数と「元に戻す」を残す', async () => {
+  router.refresh = () => show(false);
   api.unreadCount.mockResolvedValue({ count: 0 });
   await press('すべて既読にする');
   expect(api.create).toHaveBeenCalledWith({
     batchId: expect.any(String),
-    through: AT,
+    openedAt: AT,
     aiGenerated: 'hide',
   });
   expect(status()).toBe('2 件を既読にしました。');
@@ -69,7 +69,7 @@ it('一覧に出ている絞り込みと位置までを既読にし、一覧が�
   expect(document.activeElement?.id).toBe('notes-list');
   expect(document.body.textContent).not.toContain('（');
 
-  router.refresh = () => show(AT);
+  router.refresh = () => show(true);
   api.unreadCount.mockResolvedValue({ count: 2 });
   await press('元に戻す');
   expect(api.delete).toHaveBeenCalledWith({ batchId: api.create.mock.calls[0]?.[0].batchId });
@@ -102,6 +102,17 @@ it('できなければ、どちらの操作かが分かるわけを出し、一�
   expect(alert()).toContain('未読に戻せませんでした');
   expect(button('元に戻す')).toBeDefined();
   expect(refresh).toHaveBeenCalledOnce();
+});
+
+it('応答が届かないまま一覧が空になっても、押し直して初めの分まで元に戻せる', async () => {
+  api.create.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  await press('すべて既読にする');
+  await act(async () => show(false));
+  await press('すべて既読にする');
+  const [first, second] = api.create.mock.calls.map(([sent]) => sent.batchId);
+  expect(second).toBe(first);
+  expect(button('すべて既読にする')).toBeUndefined();
+  expect(button('元に戻す')).toBeDefined();
 });
 
 it('未読の数は 1 分ごとに数え直し、100 件からは 99+ と出す。数えられなければ前の数を残す', async () => {
