@@ -249,7 +249,7 @@ Cosine similarity of 0.9999999 or higher compared to default values and Sentence
 
 ### Restrict Destinations
 
-knowledge notifies configured Webhook destinations of changes in the admin dashboard and sends note content and search terms to the semantic search inference server. When a published note has a line that contains only a URL, knowledge also reads that page. Destinations can be restricted in `.env` as needed. This setting prevents third parties who hijack an admin session from exfiltrating note content externally or sending requests to internal networks.
+knowledge notifies configured Webhook destinations of changes in the admin dashboard and sends note content and search terms to the semantic search inference server. When a published note or a comment has a line that contains only a URL, knowledge also reads that page. Destinations can be restricted in `.env` as needed. This setting prevents third parties who hijack an admin session from exfiltrating note content externally or sending requests to internal networks.
 
 ```bash
 OUTBOUND_ALLOWED_HOSTS=search.example.com,tei.internal
@@ -267,9 +267,9 @@ If Webhook destinations are not configured, change notifications are not sent. I
 
 #### Reading Linked Pages
 
-When you publish a note that has lines containing only a URL, `worker` reads those pages and saves their title, description, and image. It reads up to 30 pages per note and does not read the same page again for 30 days.
+When you publish a note or post a comment that has lines containing only a URL, `worker` reads those pages and saves their title, description, and image. For each note, it reads up to 30 pages from the body and 100 from all comments, and does not read the same page again for 30 days.
 
-- The linked site learns only the URL, the address of this server, and that knowledge is reading the page. It does not learn the note content or who wrote it. Pages are also read for private notes, so if a URL contains a secret value, that value reaches the site.
+- The linked site learns only the URL, the address of this server, and that knowledge is reading the page. It does not learn the content of the note or comment, or who wrote it. Pages are also read for private notes, so if a URL contains a secret value, that value reaches the site.
 - knowledge connects only to ports 80 and 443 on public internet addresses. It does not connect to internal networks or to this server itself.
 - To stop knowledge from reading external pages, set “Links to other sites” to “Show as URLs” in the global settings of the admin screen. To limit which sites are read, set `OUTBOUND_ALLOWED_HOSTS`.
 - HTTP proxies are not supported. If `worker` cannot connect directly to the internet, pages cannot be read and links are shown as URLs.

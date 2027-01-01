@@ -59,6 +59,7 @@ const note = (id: string): LinkPreview => ({
 const countingApi = ({ failing }: { failing?: string } = {}) => {
   const noteRequests: string[][] = [];
   const fileRequests: string[] = [];
+  const linkRequests: string[] = [];
   const api: CardApi = {
     notes: {
       linkPreviews: async ({ ids }) => {
@@ -66,6 +67,14 @@ const countingApi = ({ failing }: { failing?: string } = {}) => {
         if (ids.length > LINK_PREVIEW_MAX) throw new Error('400');
         if (failing !== undefined && ids.includes(failing)) throw new Error('通信の失敗');
         return { notes: ids.filter((id) => id !== unreadable).map(note) };
+      },
+      linkCards: async ({ id }) => {
+        linkRequests.push(id);
+        return {
+          cards: [
+            { url: 'https://a.example.com/', title: 'A の題', description: null, image: null },
+          ],
+        };
       },
     },
     attachments: {
@@ -86,7 +95,7 @@ const countingApi = ({ failing }: { failing?: string } = {}) => {
       },
     },
   };
-  return { api, noteRequests, fileRequests };
+  return { api, noteRequests, fileRequests, linkRequests };
 };
 
 const comment = (id: string, html: string): Comment => ({
@@ -264,13 +273,33 @@ describe('withCardsAndPreviews', () => {
 });
 
 describe('withCommentCards', () => {
+  it('コメントと返信の外のサイトのリンクを、まとめて 1 回で取ってカードにする', async () => {
+    const { api, linkRequests } = countingApi();
+    const linkSlot = (url: string) => `<p class="link-card-slot"><a href="${url}">${url}</a></p>`;
+    const [a, b] = ['https://a.example.com/', 'https://b.example.com/'] as const;
+    const [thread] = await withCommentCards(
+      [
+        {
+          ...comment('c1', linkSlot(a)),
+          replies: [{ ...comment('r1', linkSlot(b)), parentId: 'c1' }],
+        },
+      ],
+      api,
+      jaBodyWords,
+      'n-1',
+    );
+    expect(linkRequests).toEqual(['n-1']);
+    expect(htmlOf(thread)).toContain('A の題');
+    expect(thread?.replies[0]?.html).toBe(linkSlot(b));
+  });
+
   it('10 件のコメントと返信が同じノートを指しても、まとめて 1 回で取って全部をカードにする', async () => {
     const { api, noteRequests } = countingApi();
     const threads: CommentThread[] = Array.from({ length: 10 }, (_, i) => ({
       ...comment(`c${i}`, slot(readable)),
       replies: [{ ...comment(`r${i}`, slot(readable) + slot(idOf(2))), parentId: `c${i}` }],
     }));
-    const shown = await withCommentCards(threads, api, jaBodyWords);
+    const shown = await withCommentCards(threads, api, jaBodyWords, 'n-1');
     expect(noteRequests).toEqual([[readable, idOf(2)]]);
     for (const thread of shown) {
       expect(cardedIds(htmlOf(thread))).toEqual([readable]);
@@ -285,6 +314,7 @@ describe('withCommentCards', () => {
       [{ ...comment('c1', copy), replies: [{ ...comment('r1', copy), parentId: 'c1' }] }],
       api,
       jaBodyWords,
+      'n-1',
     );
     expect(htmlOf(thread)).toContain('>コピー</button>');
     expect(thread?.replies[0]?.html).toContain('>コピー</button>');
@@ -294,7 +324,7 @@ describe('withCommentCards', () => {
     const ids = idsFrom(1, LINK_PREVIEW_MAX + 2);
     const { api, noteRequests } = countingApi({ failing: ids[0] });
     const threads = ids.map((id) => ({ ...comment(id, slot(id)), replies: [] }));
-    const shown = await withCommentCards(threads, api, jaBodyWords);
+    const shown = await withCommentCards(threads, api, jaBodyWords, 'n-1');
     expect(noteRequests).toEqual([ids.slice(0, LINK_PREVIEW_MAX), ids.slice(LINK_PREVIEW_MAX)]);
     expect(shown.map((thread) => cardedIds(htmlOf(thread)))).toEqual(
       ids.map((id, i) => (i < LINK_PREVIEW_MAX ? [] : [id])),
@@ -310,7 +340,7 @@ describe('withCommentCards', () => {
       { ...comment('c1', ids.map(slot).join('')), replies: [] },
       { ...comment('c2', slot(over)), replies: [] },
     ];
-    const [long, short] = await withCommentCards(threads, api, jaBodyWords);
+    const [long, short] = await withCommentCards(threads, api, jaBodyWords, 'n-1');
     expect(cardedIds(htmlOf(long))).toEqual(ids.slice(0, NOTE_CARD_MAX));
     expect(htmlOf(long)).toContain(slot(over));
     expect(cardedIds(htmlOf(short))).toEqual([over]);
@@ -326,7 +356,7 @@ describe('withCommentCards', () => {
         replies: [{ ...comment('c2', slot(readable)), parentId: 'c1' }],
       },
     ];
-    const [thread] = await withCommentCards(threads, api, jaBodyWords);
+    const [thread] = await withCommentCards(threads, api, jaBodyWords, 'n-1');
     expect(thread).toEqual({
       id: 'c1',
       deleted: true,
@@ -339,7 +369,9 @@ describe('withCommentCards', () => {
   it('読めないノートの印は URL のリンクのまま残す', async () => {
     const { api } = countingApi();
     const threads = [{ ...comment('c1', slot(unreadable)), replies: [] }];
-    expect(htmlOf((await withCommentCards(threads, api, jaBodyWords))[0])).toBe(slot(unreadable));
+    expect(htmlOf((await withCommentCards(threads, api, jaBodyWords, 'n-1'))[0])).toBe(
+      slot(unreadable),
+    );
   });
 });
 
@@ -353,7 +385,12 @@ describe('sharingFiles', () => {
     const [shown, unavailable, comments] = await Promise.all([
       withCards(html, api, jaBodyWords),
       unavailableFiles(html, (id) => api.attachments.get({ id })),
-      withCommentCards([{ ...comment('c1', fileSlot(idOf(1))), replies: [] }], api, jaBodyWords),
+      withCommentCards(
+        [{ ...comment('c1', fileSlot(idOf(1))), replies: [] }],
+        api,
+        jaBodyWords,
+        'n-1',
+      ),
     ]);
 
     expect(counting.fileRequests.toSorted()).toEqual(files);
@@ -363,6 +400,20 @@ describe('sharingFiles', () => {
     expect(shown).toContain(fileSlot(idOf(3)));
     expect(shown).toContain(fileSlot(unreadable));
     expect(unavailable).toEqual([{ id: unreadable, name: 'memo.txt' }]);
+  });
+
+  it('本文とコメントに外のサイトのリンクがあっても、ノートのカードを 1 度だけ取る', async () => {
+    const counting = countingApi();
+    const api = sharingFiles(counting.api);
+    const url = 'https://a.example.com/';
+    const html = `<p class="link-card-slot"><a href="${url}">${url}</a></p>`;
+    const [body, comments] = await Promise.all([
+      withCards(html, api, jaBodyWords, 'n-1'),
+      withCommentCards([{ ...comment('c1', html), replies: [] }], api, jaBodyWords, 'n-1'),
+    ]);
+    expect(counting.linkRequests).toEqual(['n-1']);
+    expect(body).toContain('A の題');
+    expect(htmlOf(comments[0])).toContain('A の題');
   });
 
   it('ほかの表示とは使い回さず、表示ごとに取り直す', async () => {

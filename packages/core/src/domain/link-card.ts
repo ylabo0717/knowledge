@@ -2,7 +2,7 @@ import { cutTo } from './note.js';
 import { nextRetryAt } from './retry.js';
 
 /**
- * 外のサイトのリンクのカード。公開したノートに URL だけを書いた行があれば、ジョブ処理がそのページを 1 回読み、
+ * 外のサイトのリンクのカード。公開したノートかコメントに URL だけを書いた行があれば、ジョブ処理がそのページを 1 回読み、
  * 題・説明・画像を URL ごとに保存する。読む人のブラウザーは外のサイトにつながないので、だれが読んだかは相手に伝わらない
  */
 
@@ -25,6 +25,8 @@ export type LinkPageFailure =
 
 /** 1 つのノートでカードにする URL の数の上限。本文にいくら書いても、1 回の公開で読みに行くページの数を抑える */
 export const LINK_CARD_MAX = 30;
+/** 1 つのノートのコメント全体でカードにする URL の数の上限。リンクのあるコメントも、古い順にこの件数までしか見ない。超えた分は、リンクのまま見せる */
+export const COMMENT_LINK_CARD_MAX = 100;
 /** カードにする URL の長さの上限。DB の索引に収まる長さにする */
 const URL_MAX_LENGTH = 2000;
 /** カードにする URL。利用者名とパスワード（@ の前）のあるものは除く。変換はどの文字も % の形にするので、ほかの文字の混ざるものは普通のリンクではない */
@@ -47,8 +49,9 @@ export function linkCardUrl(href: string, webOrigin: string): string | null {
   return host.includes('@') || host === urlHost(webOrigin) ? null : url;
 }
 
-/** 公開時の変換（packages/markdown）が書く印 */
-const SLOT = /<p class="link-card-slot"><a href="([^"]*)">[^<]*<\/a><\/p>/g;
+/** 公開時の変換（packages/markdown）が書く印の始まり */
+export const LINK_CARD_SLOT = '<p class="link-card-slot">';
+const SLOT = new RegExp(`${LINK_CARD_SLOT}<a href="([^"]*)">[^<]*</a></p>`, 'g');
 
 /** 変換した HTML の属性の値を、書いた文字に戻す。変換が参照にするのは記号だけで、どれも 16 進の番号で書く（& は &#x26;、' は &#x27;） */
 const unescapeAttribute = (value: string): string =>
@@ -56,13 +59,13 @@ const unescapeAttribute = (value: string): string =>
     String.fromCodePoint(Number.parseInt(code, 16)),
   );
 
-/** 変換した HTML の中の、カードにする URL（重複なし、出現順）。先頭の LINK_CARD_MAX 件まで */
-export function linkCardUrlsIn(html: string, webOrigin: string): string[] {
+/** 変換した HTML の中の、カードにする URL（重複なし、出現順）。先頭の max 件まで */
+export function linkCardUrlsIn(html: string, webOrigin: string, max = LINK_CARD_MAX): string[] {
   const urls = new Set<string>();
   for (const [, href = ''] of html.matchAll(SLOT)) {
     const url = linkCardUrl(unescapeAttribute(href), webOrigin);
     if (url !== null) urls.add(url);
-    if (urls.size === LINK_CARD_MAX) break;
+    if (urls.size === max) break;
   }
   return [...urls];
 }

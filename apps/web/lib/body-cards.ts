@@ -3,7 +3,7 @@ import { fillBodyWords } from './body-words';
 import { writtenComments } from './comment-pages';
 import { fillExternalVideos } from './external-video';
 import { withFileCards } from './file-cards';
-import { fillLinkCards } from './link-cards';
+import { fillLinkCards, findLinkCards } from './link-cards';
 import {
   addLinkPreviewButtons,
   fetchLinkPreviews,
@@ -15,18 +15,26 @@ import type { BodyWords } from './note-display';
 
 /** カードを埋めるのに使う API。読む人ごとに読めるかが違うので、本人の Cookie で呼ぶもの（サーバーなら serverApi、ブラウザーなら browserApi） */
 export type CardApi = {
-  notes: Pick<ApiClient['notes'], 'linkPreviews'>;
+  notes: Pick<ApiClient['notes'], 'linkPreviews' | 'linkCards'>;
   attachments: Pick<ApiClient['attachments'], 'get'>;
 };
 
 /**
- * 同じファイルを 1 度だけ取り、失敗も含めて使い回す api。本文・コメントのファイルのカードと、持ち主向けの表示できない添付の確認
+ * 同じファイルと、ノートの外のサイトのリンクのカードを 1 度だけ取り、失敗も含めて使い回す api。本文・コメントのカードと、持ち主向けの表示できない添付の確認
  * （unavailableFiles）で共有する。読めるかは人ごとに違い、あとから変わるので、1 回の表示（読む画面の 1 要求・1 回のプレビュー）ごとに作る
  */
 export function sharingFiles(api: CardApi): CardApi {
   const files = new Map<string, ReturnType<CardApi['attachments']['get']>>();
+  const links = new Map<string, ReturnType<CardApi['notes']['linkCards']>>();
   return {
-    notes: api.notes,
+    notes: {
+      linkPreviews: (input) => api.notes.linkPreviews(input),
+      linkCards: ({ id }) => {
+        const found = links.get(id) ?? api.notes.linkCards({ id });
+        links.set(id, found);
+        return found;
+      },
+    },
     attachments: {
       get: ({ id }) => {
         const file = files.get(id) ?? api.attachments.get({ id });
@@ -47,8 +55,8 @@ async function fillCards(
   notes: Promise<LinkPreview[]>,
   api: CardApi,
   words: BodyWords,
+  links: Promise<LinkCard[]> | undefined,
   source?: string,
-  links?: Promise<LinkCard[]>,
 ): Promise<string> {
   const [readable, linkCards, withFiles] = await Promise.all([
     notes,
@@ -68,10 +76,16 @@ async function fillCards(
 
 /**
  * 公開時（コメントは書いたとき）に変換した HTML に、画面の言語でボタンなどの名前を入れ、ノートとファイルのカードの印を、api で読めるものだけ埋める。
- * 読む画面の本文・コメントと、書く欄のプレビューで同じに使う
+ * 読む画面の本文・コメントと、書く欄のプレビューで同じに使う。noteId は、外のサイトのリンクのカードを持つノート（なければリンクのまま）
  */
-export async function withCards(html: string, api: CardApi, words: BodyWords): Promise<string> {
-  return fillCards(html, findNotes(noteCardIds(html), api), api, words);
+export async function withCards(
+  html: string,
+  api: CardApi,
+  words: BodyWords,
+  noteId?: string,
+): Promise<string> {
+  const links = noteId === undefined ? undefined : findLinkCards(html, api.notes, noteId);
+  return fillCards(html, findNotes(noteCardIds(html), api), api, words, links);
 }
 
 /**
@@ -93,7 +107,7 @@ export async function withCardsAndPreviews(
     return response.notes;
   });
   const [carded, readable] = await Promise.all([
-    fillCards(html, notes, api, words, source, links),
+    fillCards(html, notes, api, words, links, source),
     notes,
   ]);
   const previews = readable.filter((note) => linked.includes(note.id));
@@ -116,14 +130,17 @@ export async function withCommentCards(
   threads: CommentThread[],
   api: CardApi,
   words: BodyWords,
+  noteId: string,
 ): Promise<CommentThread[]> {
+  const written = writtenComments(threads);
   const notes = findNotes(
-    writtenComments(threads).flatMap((comment) => noteCardIds(comment.html)),
+    written.flatMap((comment) => noteCardIds(comment.html)),
     api,
   );
+  const links = findLinkCards(written.map((comment) => comment.html).join(''), api.notes, noteId);
   const carded = async <T extends { html: string }>(c: T): Promise<T> => ({
     ...c,
-    html: await fillCards(c.html, notes, api, words),
+    html: await fillCards(c.html, notes, api, words, links),
   });
   return Promise.all(
     threads.map(async (thread) => {

@@ -46,6 +46,10 @@ export const samples = {
       added: '使わなくなったら、早めに取り消します。',
       markdown:
         '## 予約する前に\n\n- 人数を確認します。\n- 使う道具を確認します。\n\n## 部屋の一覧\n\n| 部屋 | 人数 |\n| --- | --- |\n| 大会議室 | 20 人 |\n| 小会議室 | 6 人 |',
+      link: {
+        title: '短い会議の進め方',
+        description: '始める前に決めておくことと、時間どおりに終えるための工夫を紹介します。',
+      },
     },
     comments: {
       question: '種類は、いくつくらいに分けるとよいですか？',
@@ -132,6 +136,10 @@ export const samples = {
       added: "Cancel early if you don't need the room anymore.",
       markdown:
         '## Before you book\n\n- Check how many people will come.\n- Check what equipment you need.\n\n## Rooms\n\n| Room | People |\n| --- | --- |\n| Large room | 20 |\n| Small room | 6 |',
+      link: {
+        title: 'How to run a short meeting',
+        description: 'What to decide before you start, and how to finish on time.',
+      },
     },
     comments: {
       question: 'How many types do you usually sort them into?',

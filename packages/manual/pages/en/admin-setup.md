@@ -36,6 +36,12 @@ Ask someone else to try logging in to check your settings.
 - If you see values instead of text fields, they're set on the server. Clear the environment variable named on the page to change the values here.
 - If you can no longer log in yourself, create a one-time login link on the server. The steps are in the server guide (`deploy/README.en.md`).
 
+## Choose how links to other sites appear
+
+In notes and comments, a line with only a URL appears as a card with the linked page's title and image. To create the card, the server opens the linked page.
+
+If you don't want the server to connect to other sites, set **Links to other sites** under **General** to **Show as URLs**, then select **Save**. Existing cards also go back to plain URLs.
+
 ## Choose who can see email addresses
 
 Under **General**, set **Profile email addresses** to **Only the account holder and admins** or **Everyone signed in**, then select **Save**. This also applies to the API. It does not affect sign-in or email notifications.

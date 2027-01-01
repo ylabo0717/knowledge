@@ -1546,7 +1546,7 @@ export const webhooks = pgTable('webhooks', {
 });
 
 /**
- * 外のサイトのリンクのカード。URL ごとに 1 つで、公開したノートが使うあいだだけ残す（note_link_cards）。
+ * 外のサイトのリンクのカード。URL ごとに 1 つで、公開したノートとそのコメントが使うあいだだけ残す（note_link_cards）。
  * 読む時刻（next_attempt_at）が入っていれば、ジョブ処理が相手のページを読む。read_at が null なら、まだ読めていない
  */
 export const linkCards = pgTable(
@@ -1573,7 +1573,7 @@ export const linkCards = pgTable(
   ],
 );
 
-/** ノートの公開中の版が使うリンクのカード。ノートは外部キーにせず、完全に消したイベントを受けて消す */
+/** ノートの公開中の版とコメントが使うリンクのカード。ノートは外部キーにせず、完全に消したイベントを受けて消す */
 export const noteLinkCards = pgTable(
   'note_link_cards',
   {

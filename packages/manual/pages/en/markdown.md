@@ -41,6 +41,20 @@ Here are some common Markdown examples.
 | `[[`                               | Choose a note to link to  |
 | `@`                                | Choose a person to notify |
 
+## Show a link to another site as a card
+
+Put the URL on its own line with a blank line before and after, and publish the note.
+
+![A URL from another site shown as a card, with the card numbered](/manual/en/markdown-card.png)
+
+1. The card shows the page's title, description, site name, and image. Select it to open the page.
+
+URLs in comments become cards in the same way. Right after you publish or post, you'll see the plain URL. Reload after a few seconds to see the card. In the editor's **Preview**, only URLs already in the published note or its comments appear as cards.
+
+The server opens the URL to read the page, even for private notes. If the URL contains a password or key, the linked site receives it. To keep the server from opening a URL, write it as `[link text](URL)`. It then stays a regular link.
+
+Pages the server can't read, such as those that need a login or are on a private network, stay as plain URLs.
+
 ## Add a YouTube or SharePoint video
 
 Readers can play videos right in the note. For each video, leave a blank line before and after, and paste only the URL or code:

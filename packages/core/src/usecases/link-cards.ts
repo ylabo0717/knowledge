@@ -1,6 +1,7 @@
 import { detectImageType } from '../domain/attachment.js';
 import { imageSize } from '../domain/image-size.js';
 import {
+  COMMENT_LINK_CARD_MAX,
   isTemporary,
   type LinkPageFailure,
   linkCardDescription,
@@ -14,6 +15,7 @@ import type { Viewer } from '../domain/note.js';
 import { urlOrigin } from '../domain/webhook.js';
 import type {
   Clock,
+  CommentRepository,
   DueLinkCard,
   IdGenerator,
   LinkCard,
@@ -39,26 +41,38 @@ export const linkCardImageKey = (imageId: string) => `link-cards/${imageId}`;
 const IMAGE_MAX_PIXELS = 40_000_000;
 
 /**
- * ノートのカードを、いまの公開中の版に合わせる（公開と完全削除のイベントを受けて呼ぶ）。ノートがなければ、カードもなくす。
- * 初めての URL と古くなった URL は、ジョブ（readLinkPages）が読む
+ * ノートのカードを、いまの公開中の版とコメントに合わせる（公開・完全削除と、コメントの書き込み・編集・削除のイベントを受けて呼ぶ）。ノートがなければ、カードもなくす。
+ * 初めての URL は、ジョブ（readLinkPages）が読む。古くなった URL と、あきらめた URL を読み直すのは、ノートが変わったときだけ。
+ * コメントのたびに読み直すと、読めないページを何度も開きに行く
  */
 export async function reserveLinkCards(
   deps: {
     notes: Pick<NoteRepository, 'findById'>;
+    comments: Pick<CommentRepository, 'listHtmlWithLinkCards'>;
     linkCards: Pick<LinkCardRepository, 'replaceNote'>;
     webOrigin: string;
     clock: Clock;
   },
   noteId: string,
+  cause: 'note' | 'comment',
 ): Promise<void> {
   const note = await deps.notes.findById(noteId);
   const now = deps.clock.now();
-  const urls = note === null ? [] : linkCardUrlsIn(note.renderedHtml, deps.webOrigin);
-  await deps.linkCards.replaceNote(noteId, urls, { now, staleBefore: staleLinkCardsBefore(now) });
+  const urls = new Set<string>();
+  if (note !== null) {
+    const comments = await deps.comments.listHtmlWithLinkCards(noteId, COMMENT_LINK_CARD_MAX);
+    const inComments = comments.join('');
+    for (const url of linkCardUrlsIn(note.renderedHtml, deps.webOrigin)) urls.add(url);
+    for (const url of linkCardUrlsIn(inComments, deps.webOrigin, COMMENT_LINK_CARD_MAX)) {
+      urls.add(url);
+    }
+  }
+  const staleBefore = cause === 'note' ? staleLinkCardsBefore(now) : null;
+  await deps.linkCards.replaceNote(noteId, [...urls], { now, staleBefore });
 }
 
 /**
- * 読む画面が本文のリンクをカードにするのに使う、ノートのカード。読めないノートなら null。
+ * 読む画面が本文とコメントのリンクをカードにするのに使う、ノートのカード。読めないノートなら null。
  * カードはノートを通してだけ返す。URL から引けると、ほかの人の非公開ノートにその URL があると分かる。
  * 読めなかったわけも返さない。返すと、社内のどのサーバーが動いているかを調べるのに使える
  */
@@ -113,7 +127,7 @@ export async function readLinkPages(
   const result: { read: number; failed: FailedLinkPage[] } = { read: 0, failed: [] };
   /**
    * この回にページが時間切れになったホスト。同じホストへのリンクがほかにもたくさんあるとき、ほかのカードを 10 秒ずつ待たせないよう、
-   * 残りは読まずに時間切れとする。名前の違うホストと、画像だけの時間切れは見分けない（1 つのノートで待つのは LINK_CARD_MAX 件まで）
+   * 残りは読まずに時間切れとする。名前の違うホストと、画像だけの時間切れは見分けない（1 つのノートで待つのは LINK_CARD_MAX 件と COMMENT_LINK_CARD_MAX 件まで）
    */
   const silent = new Set<string>();
   // 管理者が止めている間は読まず、予約だけを残す。また使い始めたら、そこから読む。止めたあとにつながないよう、1 ページごとに見る

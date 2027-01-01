@@ -164,6 +164,7 @@ describe('getMyInsights', () => {
       findHeads: unused,
       listPlaces: unused,
       versionOf: unused,
+      listHtmlWithLinkCards: unused,
       noteIdsUsingAttachment: unused,
       usedAttachmentIds: unused,
       edit: unused,

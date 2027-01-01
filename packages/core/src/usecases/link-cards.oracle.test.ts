@@ -373,11 +373,27 @@ oracleProperty({
   ],
 });
 
-const slot = `<p class="link-card-slot"><a href="${URL_A}">x</a></p>`;
-const notes: Record<string, { renderedHtml: string } | null> = {
-  カードあり: { renderedHtml: slot },
-  カードなし: { renderedHtml: '<p>本文</p>' },
+const slot = (url: string) => `<p class="link-card-slot"><a href="${url}">x</a></p>`;
+const urlsFrom = (site: string, count: number) =>
+  Array.from({ length: count }, (_, i) => `https://${site}.example.com/${i}`);
+/** 公開中の版にある URL。null はノートがない */
+const bodyUrls: Record<string, string[] | null> = {
   消えた: null,
+  なし: [],
+  '1 つ': [URL_A],
+  上限を超える: urlsFrom('body', 31),
+};
+/** コメントごとの URL */
+const commentUrls: Record<string, string[][]> = {
+  なし: [],
+  本文と同じ: [[URL_A]],
+  '2 件': [[URL_A, 'https://b.example.com/'], ['https://c.example.com/']],
+  上限を超える: [urlsFrom('c1', 60), urlsFrom('c2', 41)],
+  重なりを除くと上限ちょうど: [[URL_A, URL_A], urlsFrom('c', 99)],
+  同じURLのコメントが多い: [
+    ...Array.from({ length: 100 }, () => [URL_A]),
+    ['https://c.example.com/'],
+  ],
 };
 
 oracleProperty({
@@ -385,31 +401,54 @@ oracleProperty({
   owns: ['src/usecases/link-cards.ts#reserveLinkCards'],
   law: {
     statement:
-      '公開を受けたら、そのノートのカードを、いまの公開中の版にある URL だけにする。ノートがなければ、カードもなくす。30 日より前に読んだものは読み直す。',
-    authority: 'reserveLinkCards と FRESH_MS のコメント',
+      '公開かコメントの書き込み・編集・削除を受けたら、そのノートのカードを、いまの公開中の版とコメントにある URL だけにする。本文は先頭の 30 件、コメントはリンクのある先頭の 100 件から、全体で 100 件まで。ノートがなければ、コメントが残っていてもカードをなくす。30 日より前に読んだものは、公開を受けたときだけ読み直す。',
+    authority: 'reserveLinkCards・COMMENT_LINK_CARD_MAX・FRESH_MS のコメント',
     limits: 'URL の選び方は link-card.oracle.test.ts で確かめる。',
   },
-  histories: Object.keys(notes),
-  label: (name) => name,
-  model: (name) => [
-    ['n-1', name === 'カードあり' ? [URL_A] : [], now.toISOString(), '2026-12-02T01:00:00.000Z'],
-  ],
-  driver: async (name, observe) => {
+  histories: Object.keys(bodyUrls).flatMap((body) =>
+    Object.keys(commentUrls).flatMap((comments) =>
+      (['note', 'comment'] as const).map((cause) => ({ body, comments, cause })),
+    ),
+  ),
+  label: ({ body, comments, cause }) => `本文${body}・コメント${comments}・${cause}`,
+  model: ({ body, comments, cause }) => {
+    const inBody = bodyUrls[body];
+    const inComments = (commentUrls[comments] ?? []).slice(0, 100).flat();
+    const urls = inBody ? [...inBody.slice(0, 30), ...[...new Set(inComments)].slice(0, 100)] : [];
+    return [
+      [
+        'n-1',
+        [...new Set(urls)],
+        now.toISOString(),
+        cause === 'note' ? '2026-12-02T01:00:00.000Z' : null,
+      ],
+    ];
+  },
+  driver: async ({ body, comments, cause }, observe) => {
     const calls: unknown[] = [];
+    const inBody = bodyUrls[body];
     await reserveLinkCards(
       {
         notes: {
-          findById: async () => notes[name] as Awaited<ReturnType<NoteRepository['findById']>>,
+          findById: async () =>
+            (inBody ? { renderedHtml: inBody.map(slot).join('') } : null) as Awaited<
+              ReturnType<NoteRepository['findById']>
+            >,
+        },
+        comments: {
+          listHtmlWithLinkCards: async (_id, limit) =>
+            (commentUrls[comments] ?? []).map((urls) => urls.map(slot).join('')).slice(0, limit),
         },
         linkCards: {
           replaceNote: async (id, urls, at) => {
-            calls.push([id, urls, at.now.toISOString(), at.staleBefore.toISOString()]);
+            calls.push([id, urls, at.now.toISOString(), at.staleBefore?.toISOString() ?? null]);
           },
         },
         webOrigin: 'https://knowledge.example.com',
         clock: { now: () => now },
       },
       'n-1',
+      cause,
     ).catch((error: unknown) => calls.push(String(error)));
     observe('予約', calls);
   },
@@ -417,7 +456,7 @@ oracleProperty({
   calibrations: [
     {
       name: 'なくなった URL を残す',
-      history: { enumerated: 'カードなし' },
+      history: { enumerated: '本文なし・コメントなし・note' },
       law: 'カードの予約',
       corrupt: () => [{ checkpoint: '予約', value: [['n-1', [URL_A], now.toISOString()]] }],
     },

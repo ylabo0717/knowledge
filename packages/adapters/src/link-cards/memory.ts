@@ -30,7 +30,7 @@ export class MemoryLinkCardRepository implements LinkCardRepository {
   async replaceNote(
     noteId: string,
     urls: string[],
-    { now, staleBefore }: { now: Date; staleBefore: Date },
+    { now, staleBefore }: { now: Date; staleBefore: Date | null },
   ): Promise<void> {
     const before = this.used.get(noteId);
     const used = new Map(urls.map((url) => [url, before?.get(url) ?? now]));
@@ -40,7 +40,8 @@ export class MemoryLinkCardRepository implements LinkCardRepository {
         this.cards.set(url, { content: null, readAt: null, attempts: 0, nextAttemptAt: now });
       } else if (
         !before?.has(url) ||
-        (card.nextAttemptAt === null &&
+        (staleBefore !== null &&
+          card.nextAttemptAt === null &&
           (card.readAt === null || card.readAt < staleBefore || card.readAt < addedAt))
       ) {
         this.cards.set(url, { ...card, attempts: 0, nextAttemptAt: now });

@@ -2596,6 +2596,7 @@ export const failedDelivery = z.object({
     'note.liked',
     'comment.posted',
     'comment.edited',
+    'comment.deleted',
     'comment.liked',
     'suggestion.changed',
     'attachment.content_read',
@@ -4692,7 +4693,7 @@ export const contract = {
         path: '/notes/{id}/link-cards',
         summary: '外のサイトのリンクのカード',
         description:
-          '公開中の版に URL だけを書いた行のうち、リンク先のページを読めたものの題・説明・画像を返す。url は本文のリンク先から # の先を除いたもの。画面が本文のリンクをカードにするのに使う。ページは公開のあとにサーバーが読むので、公開してすぐや読めなかったものは入らない。全体設定の linkCards が false なら空。画像は GET /link-cards/{画像の ID}（/api/v1 の外）で読む。このノートを読めなければ GET /notes/{id} と同じく 404。画面のログインのセッションからだけ使え、Bearer トークンで呼ぶと 403',
+          '公開中の版とコメントに URL だけを書いた行のうち、リンク先のページを読めたものの題・説明・画像を返す。url はリンク先から # の先を除いたもの。画面が本文とコメントのリンクをカードにするのに使う。ページは公開か投稿のあとにサーバーが読むので、書いてすぐや読めなかったものは入らない。全体設定の linkCards が false なら空。画像は GET /link-cards/{画像の ID}（/api/v1 の外）で読む。このノートを読めなければ GET /notes/{id} と同じく 404。画面のログインのセッションからだけ使え、Bearer トークンで呼ぶと 403',
         tags: ['notes'],
       })
       .errors({
@@ -7900,7 +7901,7 @@ export const contract = {
           method: 'PATCH',
           path: '/admin/settings',
           summary: '全体設定の変更（管理）',
-          description: `全体設定を変え、変えたあとの全体設定を返す。base に、変えるもとにした全体設定（GET /admin/settings の応答）をそのまま必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの全体設定を添える。もう送った内容になっていれば、base が違っても 200。値が変わったときだけ監査ログ（GET /admin/audit-logs）に残す。showProfileEmail は、プロフィールのメールアドレスをログインした全員に公開するかどうか。新規環境では非公開、既存環境では公開。linkCards は、公開したノートに URL だけを書いた行を、リンク先の題・説明・画像のカードで見せるかどうかで、false の間はサーバーがリンク先を読みに行かない。エディタの既定値は、自分で選んでいない人（GET /me の editorMode が null）に効く。言い換えの辞書（searchParaphrases）は、変えたあとの検索（GET /search の paraphrases）から、画像でないファイルの上限（fileMaxMib、1〜${FILE_MAX_MIB_LIMIT} MiB）は変えたあとのアップロードからすぐ効く。1 人あたりの添付ファイルの合計の上限（uploadQuotaGib、1〜${UPLOAD_QUOTA_GIB_LIMIT} GiB。null なら上限なし）も同じ。上限を下げても、前にアップロードしたファイルは残る。${ADMIN_ONLY}`,
+          description: `全体設定を変え、変えたあとの全体設定を返す。base に、変えるもとにした全体設定（GET /admin/settings の応答）をそのまま必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの全体設定を添える。もう送った内容になっていれば、base が違っても 200。値が変わったときだけ監査ログ（GET /admin/audit-logs）に残す。showProfileEmail は、プロフィールのメールアドレスをログインした全員に公開するかどうか。新規環境では非公開、既存環境では公開。linkCards は、公開したノートかコメントに URL だけを書いた行を、リンク先の題・説明・画像のカードで見せるかどうかで、false の間はサーバーがリンク先を読みに行かない。エディタの既定値は、自分で選んでいない人（GET /me の editorMode が null）に効く。言い換えの辞書（searchParaphrases）は、変えたあとの検索（GET /search の paraphrases）から、画像でないファイルの上限（fileMaxMib、1〜${FILE_MAX_MIB_LIMIT} MiB）は変えたあとのアップロードからすぐ効く。1 人あたりの添付ファイルの合計の上限（uploadQuotaGib、1〜${UPLOAD_QUOTA_GIB_LIMIT} GiB。null なら上限なし）も同じ。上限を下げても、前にアップロードしたファイルは残る。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({
