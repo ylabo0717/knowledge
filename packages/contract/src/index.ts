@@ -1049,8 +1049,8 @@ export const RELATION_EVIDENCE_MAX_LENGTH = 500;
 /** 付ける関係の項目の意味。使える操作だけを読む AI にも伝わるよう、関係を受け取るどの操作の説明にも入れる */
 const RELATION_FIELDS = `kind は、このノートから見た相手との関係で、exception_to は、condition のときの相手の例外（condition が要る）、supplements は相手の補足、depends_on は相手が前提として要る、resolves は相手に書いた問題への対策。新しいノートに置き換わったことは、関係ではなく PUT /notes/{id}/status で示す。source にはこの下書きの、target には相手の、根拠になる節（heading は見出しの anchor。最初の見出しより前なら null、省けば文がすぐ下にある節。見出しをまたぐ文は、それを含む節を指す。同じ文がいくつかの節にあれば source_evidence_ambiguous か target_evidence_ambiguous で断る）と、その節にそのままある文（evidence。${RELATION_EVIDENCE_MAX_LENGTH} 文字まで）を送る。target.revision は、読んだ相手の公開中の版。`;
 
-/** 選んだノートか本の ID。どの書き方で送っても、同じものなら同じ ID にする */
-const pickedId = z.guid().toLowerCase();
+/** 選んだノートの ID。どの書き方で送っても、同じノートなら同じ ID にする */
+const pickedNoteId = z.guid().toLowerCase();
 
 /** 関係の根拠があるところ。heading は節の見出しの anchor で、最初の見出しより前なら null */
 const relationPlace = z.object({ heading: z.string().nullable(), evidence: z.string() });
@@ -1074,7 +1074,7 @@ export const newRelation = z
     source: newRelationPlace.strict(),
     /** revision は、根拠を読んだ相手の公開中の版 */
     target: newRelationPlace
-      .extend({ noteId: pickedId, revision: z.number().int().min(1) })
+      .extend({ noteId: pickedNoteId, revision: z.number().int().min(1) })
       .strict(),
   })
   .strict();
@@ -2070,10 +2070,7 @@ export const me = userSummary.extend({
   role: z.enum(['member', 'admin']),
   /** 表示名を自分で決めたか。false ならログインのあとに初回の画面（/welcome）で決めてもらう */
   profileConfirmed: z.boolean(),
-  /**
-   * トップの案内のカードを閉じたか、最初に読むもの（startHere）がないときに「このサイトについて」を開いたか。
-   * false の間、トップにカードを出す
-   */
+  /** 「このサイトについて」を開いたか、トップの案内のカードを閉じたか。false の間、トップにカードを出す */
   siteGuideSeen: z.boolean(),
   editorMode: editorMode.nullable(),
   /** 自分で選んだ表示する言語。選んでいなければ null */
@@ -2413,31 +2410,17 @@ export const announcementSettingsInput = z.object({
     .max(ANNOUNCEMENT_MAX_LENGTH, `お知らせは ${ANNOUNCEMENT_MAX_LENGTH} 文字までです`),
 });
 
-/** 使い始めた人に、最初に読んでもらうノートか本 */
-const startHere = z.object({ kind: z.enum(['note', 'book']), id: pickedId });
-
 /** 入力する案内（「このサイトについて」）の、1 つの言語の本文。空にすると何も書いていないページになるので断る */
 const siteGuideMarkdown = markdownInput.refine((text) => text.trim() !== '', '本文が空です');
 
 /** 入力する案内。日本語と英語をまとめて送る */
-export const siteGuideInput = z.object({
-  ja: siteGuideMarkdown,
-  en: siteGuideMarkdown,
-  startHere: startHere.nullable(),
-});
+export const siteGuideInput = z.object({ ja: siteGuideMarkdown, en: siteGuideMarkdown });
 
 /** 案内の本文（Markdown） */
 const siteGuideTexts = z.object({ ja: z.string(), en: z.string() });
 
-/** 案内のうち、管理者が変えるもの */
-const siteGuideContent = siteGuideTexts.extend({ startHere: startHere.nullable() });
-
 /** 管理画面で変える案内。defaults は初期の文面（ひな形） */
-export const siteGuideSettings = siteGuideContent.extend({
-  /** startHere の題。いま「公開」でなければ null */
-  startHereTitle: z.string().nullable(),
-  defaults: siteGuideTexts,
-});
+export const siteGuideSettings = siteGuideTexts.extend({ defaults: siteGuideTexts });
 
 /** 全員に出すお知らせ */
 export const announcement = z.object({
@@ -3153,14 +3136,14 @@ const bookTitle = z.string().trim().min(1).max(NOTE_TITLE_MAX_LENGTH);
 const bookDescription = z.string().max(BOOK_DESCRIPTION_MAX_LENGTH).transform(withLf);
 const isDistinct = (ids: string[]) => new Set(ids).size === ids.length;
 const DISTINCT_NOTES = { message: '同じノートは 1 回だけ入れられます' };
-const bookNoteIds = z.array(pickedId).max(BOOK_NOTES_MAX).refine(isDistinct, DISTINCT_NOTES);
+const bookNoteIds = z.array(pickedNoteId).max(BOOK_NOTES_MAX).refine(isDistinct, DISTINCT_NOTES);
 const bookOutline = z
   .array(
     z.discriminatedUnion('kind', [
       z.object({ kind: z.literal('heading'), title: bookTitle }),
       z.object({
         kind: z.literal('note'),
-        id: pickedId,
+        id: pickedNoteId,
         revision: z.number().int().positive().optional(),
       }),
     ]),
@@ -3369,11 +3352,6 @@ const errors = {
   SUCCESSOR_CYCLE: {
     status: 422,
     message: 'このリンクをたどると、同じノートに戻ります。別のノートを選んでください。',
-  },
-  START_HERE_UNAVAILABLE: {
-    status: 422,
-    message:
-      'このノートか本は選べません。選べるのは、公開範囲が「公開」で、公開したことのあるノートか本だけです。',
   },
   SUCCESSOR_UNAVAILABLE: {
     status: 422,
@@ -4299,8 +4277,6 @@ export const operationRequestTarget = z.object({
     'event',
     'comment',
     'attachment',
-    /** 使い始めた人のトップに出すノートか本。value が null なら、detail に ID があれば今は出ていないもの、なければ出すのをやめる */
-    'startHere',
     /** Webhook の送り先の URL */
     'webhook',
     /** その送り先を追加した日時と、最後に届いた日時 */
@@ -5032,8 +5008,8 @@ export const contract = {
           .object({
             id: z.string(),
             status: noteStatus.optional(),
-            successorId: pickedId.nullish(),
-            expectedSuccessorId: pickedId.nullish(),
+            successorId: pickedNoteId.nullish(),
+            expectedSuccessorId: pickedNoteId.nullish(),
             successorRevision: z.number().int().positive().optional(),
           })
           .refine(
@@ -5328,7 +5304,7 @@ export const contract = {
               .describe(
                 '公開と一緒に見せる相手を変えるなら、変えたあとの公開範囲と読める人（持ち主だけ。共同編集者が送ると 403）。公開と同時に変わり、公開しなければ（200 で何もしないときも）相手も変わらない。readers にいない人・無効になった人・管理者の承認を待っている人がいれば、公開せずに 404 READERS_NOT_FOUND で data.handles にその人のユーザー名を返す。public に変えるなら、以前全員に見せた版の秘密情報でも、公開する内容と同じように止める。省けば変えない',
               ),
-            expectedSuccessorId: pickedId
+            expectedSuccessorId: pickedNoteId
               .nullish()
               .describe(
                 'clearOutdated が true なら、確認した案内先のID。省略または null は案内なし。公開時に違えば 409 SUCCESSOR_CHANGED で公開せず、印も残す',
@@ -6926,7 +6902,7 @@ export const contract = {
       path: '/site-guide',
       summary: 'このサイトについて',
       description:
-        'このサイトの目的、書いてほしいこと、書かないことなどの案内を、画面に出す html と、管理者が入力したままの markdown（画面に出ないコメントも含む）で返す。どちらも題を含まない。updatedAt は管理者が最後に変えた日時で、その言語が初期の文面のままなら null。startHere は、使い始めた人に最初に読んでもらうために管理者が選んだノートか本で、選んでいないか、いま「公開」でなければ null',
+        'このサイトの目的、書いてほしいこと、書かないことなどの案内を、画面に出す html と、管理者が入力したままの markdown（画面に出ないコメントも含む）で返す。どちらも題を含まない。updatedAt は管理者が最後に変えた日時で、その言語が初期の文面のままなら null',
       tags: ['manual'],
     })
     .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -6936,7 +6912,6 @@ export const contract = {
         html: z.string(),
         markdown: z.string(),
         updatedAt: z.iso.datetime({ offset: true }).nullable(),
-        startHere: startHere.extend({ title: z.string() }).nullable(),
       }),
     ),
 
@@ -8294,7 +8269,7 @@ export const contract = {
           method: 'GET',
           path: '/admin/settings/site-guide',
           summary: '案内（このサイトについて）の本文（管理）',
-          description: `「このサイトについて」（GET /site-guide）に出す案内の、日本語と英語の Markdown を返す。変えていない言語は初期の文面。defaults はどちらの言語も初期の文面。startHere は、使い始めた人のトップに出すノートか本で、選んでいなければ null。startHereTitle はその題で、消されたか「公開」でなくなっていれば null。${ADMIN_ONLY}`,
+          description: `「このサイトについて」（GET /site-guide）に出す案内の、日本語と英語の Markdown を返す。変えていない言語は初期の文面。defaults はどちらの言語も初期の文面。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -8305,7 +8280,7 @@ export const contract = {
           method: 'PATCH',
           path: '/admin/settings/site-guide',
           summary: '案内（このサイトについて）の変更（管理）',
-          description: `「このサイトについて」に出す案内を、日本語と英語をまとめて変え、変えたあとの本文を返す。ノートと同じ Markdown で、保存したときにノートの公開と同じ変換で HTML にする（@ユーザー名 のリンクも同じだが、呼んだ人には知らせない。[[タイトル]] などのノートへのリンクは、だれでも読める公開したノートだけを指す）。初期の文面（defaults）と同じ本文を送った言語は、初期の文面に戻る。空の本文は 400。本文に書いたファイル（/files/{id}/…）は、変える人が自分でアップロードしたものなら、ログインした全員が読めるようになる。startHere には、「このサイトについて」をまだ開いていない人のトップに出すノートか本を 1 つ選ぶ（出さないなら null）。選べるのは公開範囲が「公開」のものだけで、ほかは何も変えずに 422 START_HERE_UNAVAILABLE。あとで読めなくなった人には出さない。base に、変えるもとにした本文と startHere を必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの本文を添える。もう送った内容になっていれば、base が違っても 200。変換が時間の上限までに終わらないか、メモリーを使いすぎるか、変換した HTML が大きくなりすぎれば 422 BODY_TOO_COMPLEX で、何も変えない。変わったときだけ監査ログ（GET /admin/audit-logs）に残す。${ADMIN_ONLY}`,
+          description: `「このサイトについて」に出す案内を、日本語と英語をまとめて変え、変えたあとの本文を返す。ノートと同じ Markdown で、保存したときにノートの公開と同じ変換で HTML にする（@ユーザー名 のリンクも同じだが、呼んだ人には知らせない。[[タイトル]] などのノートへのリンクは、だれでも読める公開したノートだけを指す）。初期の文面（defaults）と同じ本文を送った言語は、初期の文面に戻る。空の本文は 400。本文に書いたファイル（/files/{id}/…）は、変える人が自分でアップロードしたものなら、ログインした全員が読めるようになる。base に、変えるもとにした本文を必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの本文を添える。もう送った内容になっていれば、base が違っても 200。変換が時間の上限までに終わらないか、メモリーを使いすぎるか、変換した HTML が大きくなりすぎれば 422 BODY_TOO_COMPLEX で、何も変えない。変わったときだけ監査ログ（GET /admin/audit-logs）に残す。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({
@@ -8313,13 +8288,8 @@ export const contract = {
           FORBIDDEN: errors.FORBIDDEN,
           CONFLICT: siteGuideChanged,
           BODY_TOO_COMPLEX: siteGuideTooComplex,
-          START_HERE_UNAVAILABLE: errors.START_HERE_UNAVAILABLE,
         })
-        .input(
-          siteGuideInput.extend({
-            base: siteGuideContent,
-          }),
-        )
+        .input(siteGuideInput.extend({ base: siteGuideTexts }))
         .output(siteGuideSettings),
     },
 

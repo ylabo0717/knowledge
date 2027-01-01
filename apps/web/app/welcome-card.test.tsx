@@ -32,7 +32,7 @@ it('閉じると、記録を待たずに消えてフォーカスを上の切り�
   await show(
     <main>
       <SectionSwitch section="notes" />
-      <WelcomeCard startHere={null} />
+      <WelcomeCard />
     </main>,
   );
   expect(box.textContent).toContain('はじめての方へ');
@@ -50,10 +50,10 @@ it('閉じると、記録を待たずに消えてフォーカスを上の切り�
 it('案内を開くと見たことを記録し、隠れて残っているトップからも消える', async () => {
   const { WelcomeCard } = await import('./welcome-card');
   const { SeenRecorder } = await import('./about/seen-recorder');
-  await show(<WelcomeCard startHere={null} />);
+  await show(<WelcomeCard />);
   await show(
     <>
-      <WelcomeCard startHere={null} />
+      <WelcomeCard />
       <SeenRecorder recorded={false} />
     </>,
   );
@@ -67,28 +67,13 @@ it('案内を開くと見たことを記録し、隠れて残っているトッ�
 it('ほかのタブで見た記録があるときに案内を開くと、送らずに、このタブのトップからも消える', async () => {
   const { WelcomeCard } = await import('./welcome-card');
   const { SeenRecorder } = await import('./about/seen-recorder');
-  await show(<WelcomeCard startHere={null} />);
+  await show(<WelcomeCard />);
   await show(
     <>
-      <WelcomeCard startHere={null} />
+      <WelcomeCard />
       <SeenRecorder recorded />
     </>,
   );
   expect(box.textContent).not.toContain('はじめての方へ');
-  expect(update).not.toHaveBeenCalled();
-});
-
-it('管理者が選んだ本があれば、その題で先に案内し、「このサイトについて」も残す', async () => {
-  const { WelcomeCard } = await import('./welcome-card');
-  const id = '018f0000-0000-7000-8000-000000000001';
-  await show(<WelcomeCard startHere={{ kind: 'book', id, title: '入社したら読む本' }} />);
-  expect(
-    [...box.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')]),
-  ).toEqual([
-    ['入社したら読む本', `/books/${id}`],
-    ['このサイトについて読む', '/about'],
-    ['使い方', '/help'],
-  ]);
-  expect(box.textContent).toContain('次の本を読んでみてください');
   expect(update).not.toHaveBeenCalled();
 });
