@@ -648,8 +648,8 @@ test('公開したノートを、ほかの人が検索で見つけて開ける',
   await write(writer, title, '検索で見つけてほしい本文です。');
   await publish(writer, '公開設定へ');
 
-  // 索引にはジョブ処理が少し遅れて入れるので、出るまで探し直す
-  const found = reader.getByRole('main').getByRole('link', { name: title });
+  // 索引にはジョブ処理が少し遅れて入れるので、出るまで探し直す。索引に入る前の画面に出る「「題」を書く」のリンクを結果と取り違えないよう、名前の全体で照らす
+  const found = reader.getByRole('main').getByRole('link', { name: title, exact: true });
   await expect(async () => {
     await reader.goto(`/search?q=${encodeURIComponent(title)}`);
     await expect(found).toBeVisible({ timeout: 1_000 });
