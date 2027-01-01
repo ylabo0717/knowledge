@@ -36,7 +36,8 @@ export function CopyButton({
         <CopyIcon />
         {children ?? t('copy')}
       </Button>
-      <span aria-live="polite">
+      {/* 空の間は並びから外す（右のボタンとの間が、2 つ分あく） */}
+      <span aria-live="polite" className="empty:absolute">
         {state === 'copied' && t('copied')}
         {state === 'failed' && t('failed')}
       </span>
