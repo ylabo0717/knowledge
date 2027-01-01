@@ -33,7 +33,12 @@ const steps: Step[] = [
 ];
 const sequences = (length: number): Step[][] =>
   length === 0 ? [[]] : sequences(length - 1).flatMap((rest) => steps.map((s) => [...rest, s]));
-const histories = [1, 2, 3, 4].flatMap(sequences);
+/** 完了にして保存したタスクを、戻せたか分からなくなるところまで進めた手順。4 手では、そのあとの操作まで届かない */
+const undoing: Step[] = [1, '待つ', '応答も確認も届かない', 1, '待つ'];
+const histories = [
+  ...[1, 2, 3, 4].flatMap(sequences),
+  ...[1, 2].flatMap(sequences).map((rest) => [...undoing, ...rest]),
+];
 
 /** 終わったあとの、保存された本文と、画面に出ているチェック。押した人に見えるものと、本当の状態 */
 interface Seen {
@@ -41,7 +46,12 @@ interface Seen {
   checked: number[];
   /** 最後に押したものが失敗を出している */
   failed: boolean;
+  /** 保存した本文で、チェックの変わった行。変わった順に並べる */
+  flipped: number[];
 }
+
+/** 本文のタスクのチェックを、上から順に並べたもの */
+const boxes = (markdown: string) => markdown.match(/(?<=^(?:-|> 1\.) \[)./gm) ?? [];
 
 async function play(history: readonly Step[]) {
   let server: TaskDraft = { version: 7, markdown: body };
@@ -49,6 +59,7 @@ async function play(history: readonly Step[]) {
   let lose: '応答' | '要求' | '応答と確認' | null = null;
   let unreadable = false;
   let calls = 0;
+  const flipped: number[] = [];
   /** 同じ要求を送り続ける誤りで検査が止まらないよう、4 手では届かない回数から先は答えない */
   const answer = async () => {
     calls++;
@@ -73,6 +84,8 @@ async function play(history: readonly Step[]) {
         lose = null;
         if (lost === '要求') throw new TypeError('通信断');
         if (version !== server.version) throw new TaskChanged();
+        const before = boxes(server.markdown);
+        flipped.push(...lines.filter((_, i) => boxes(markdown)[i] !== before[i]));
         server = { version: version + 1, markdown };
         if (lost === '応答と確認') unreadable = true;
         if (lost !== null) throw new TypeError('通信断');
@@ -102,6 +115,7 @@ async function play(history: readonly Step[]) {
     markdown: own(),
     checked: [...state.done].sort(),
     failed: state.failure !== null,
+    flipped,
   } satisfies Seen;
 }
 
@@ -116,10 +130,10 @@ oracleProperty({
   owns: ['lib/task-checks.ts#createTaskChecks'],
   law: {
     statement:
-      '保存した本文は、押したことのあるタスクのチェックのほかは、一覧を読んだときのまま変わらない。最後に押したものが失敗を出していなければ、画面のチェックは保存した本文と同じ。ほかの変更も、届かない通信もなければ、最後に押したとおりになる。',
+      '保存した本文は、押したことのあるタスクのチェックのほかは、一覧を読んだときのまま変わらない。押した回数より多くは、チェックを変えない。最後に押したものが失敗を出していなければ、画面のチェックは保存した本文と同じ。ほかの変更も、届かない通信もなければ、最後に押したとおりになる。',
     authority: 'issue #543 の T07 と、CLAUDE.md の「書き込みの原則」の 2',
     limits:
-      '押す・待つ・ほかの画面の変更・通信の失敗を 4 手まで並べる。行番号の決め方は openTasksOf の検査に任せる。',
+      '押す・待つ・ほかの画面の変更・通信の失敗を 4 手まで並べる。完了を戻せたか分からないところからは、そのあとの 2 手までを並べる。行番号の決め方は openTasksOf の検査に任せる。',
   },
   histories,
   label: (history) => history.join('・'),
@@ -134,6 +148,7 @@ oracleProperty({
         [[]],
       ),
       exact: undisturbed(history) ? last.sort() : null,
+      presses: lines.map((line) => history.filter((step) => step === line).length),
     };
   },
   driver: async (history, observe) => {
@@ -143,14 +158,19 @@ oracleProperty({
       observe('終わり', String(error));
     }
   },
-  check: (_, trace, { allowed, exact }) => {
+  check: (_, trace, { allowed, exact, presses }) => {
     const seen = trace[0]?.value as Seen;
     const saved = allowed.find((done) => shown(done) === seen.markdown);
     if (saved === undefined)
       return differs('終わり', 'ほかの行を変えない', seen, '押した行だけの変更') ?? pass;
+    const { flipped, ...end } = seen;
+    const extra = lines.filter(
+      (line, i) => flipped.filter((each) => each === line).length > (presses[i] ?? 0),
+    );
     return (
+      differs('終わり', '押していない変更を保存しない', extra, []) ||
       (exact &&
-        differs('終わり', '押したとおりに保存する', seen, {
+        differs('終わり', '押したとおりに保存する', end, {
           markdown: shown(exact),
           checked: exact,
           failed: false,
@@ -161,11 +181,25 @@ oracleProperty({
   },
   calibrations: [
     {
+      name: '確かめられた保存を、次に押したときに戻す',
+      history: { enumerated: '応答も確認も届かない・1・待つ・3' },
+      law: '押していない変更を保存しない',
+      corrupt: () => [
+        {
+          checkpoint: '終わり',
+          value: { markdown: shown([3]), checked: [3], failed: false, flipped: [1, 1, 3] },
+        },
+      ],
+    },
+    {
       name: '行がずれて、ほかのタスクを完了にする',
       history: { enumerated: 'ほかで行を足す・1' },
       law: 'ほかの行を変えない',
       corrupt: () => [
-        { checkpoint: '終わり', value: { markdown: shown([3]), checked: [1], failed: false } },
+        {
+          checkpoint: '終わり',
+          value: { markdown: shown([3]), checked: [1], failed: false, flipped: [] },
+        },
       ],
     },
     {
@@ -173,7 +207,10 @@ oracleProperty({
       history: { enumerated: '1・3' },
       law: '押したとおりに保存する',
       corrupt: () => [
-        { checkpoint: '終わり', value: { markdown: shown([1]), checked: [1, 3], failed: false } },
+        {
+          checkpoint: '終わり',
+          value: { markdown: shown([1]), checked: [1, 3], failed: false, flipped: [] },
+        },
       ],
     },
     {
@@ -181,7 +218,10 @@ oracleProperty({
       history: { enumerated: '届かない・1' },
       law: '画面と保存が同じ',
       corrupt: () => [
-        { checkpoint: '終わり', value: { markdown: shown([]), checked: [1], failed: false } },
+        {
+          checkpoint: '終わり',
+          value: { markdown: shown([]), checked: [1], failed: false, flipped: [] },
+        },
       ],
     },
   ],
