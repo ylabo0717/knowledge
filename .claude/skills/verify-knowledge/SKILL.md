@@ -24,7 +24,7 @@ PostgreSQL・VersityGW（S3 互換）・Mailpit（SMTP）をコンテナで、�
 2. TCP で `knowledge` DB に `select 1` が通るまで待つ。ヘルスチェック（`pg_isready`）は初期化中の一時サーバーでも通るので、それだけでは待たない。
 3. バケット `knowledge` を作る（`create-bucket` サービス）。
 4. `pnpm --filter @knowledge/db db:migrate` でマイグレーションを当てる（拡張 pg_bigm と vector もここで入る）。
-5. 偽物の TEI（`scripts/fake-tei.mts`。`POST /embed` に文字の 2-gram で決まる 512 次元のベクトルを返す。本物のモデルはクラウドのコンテナから取りに行けないため）、API（`NODE_ENV=production`、ログは 1 行 1 件の JSON）、ジョブ処理（同じく JSON。`EMBEDDING_URL` に偽物の TEI を渡す）、画面（`next dev`。`API_URL` に検証の API を渡し、ブラウザーからの `/api/v1` と `/files` をそこへ中継させる）を、それぞれ新しいプロセスグループで起動し、グループの番号を `.verify/run/<名前>.pid` に記録する。
+5. 偽物の TEI（`scripts/fake-tei.mts`。`POST /embed` に文字の 2-gram で決まる 512 次元のベクトルを返す。起動を速くするためで、意味の近さは確かめられない）、API（`NODE_ENV=production`、ログは 1 行 1 件の JSON）、ジョブ処理（同じく JSON。`EMBEDDING_URL` に偽物の TEI を渡す）、画面（`next dev`。`API_URL` に検証の API を渡し、ブラウザーからの `/api/v1` と `/files` をそこへ中継させる）を、それぞれ新しいプロセスグループで起動し、グループの番号を `.verify/run/<名前>.pid` に記録する。
 6. 使える状態になるまで待つ。偽物の TEI は `POST /embed` がベクトルを返すこと、API は `GET /api/v1/health` が `{"status":"ok"}`、ジョブ処理は `pgboss.schedule` に定期実行（[worker-queues.md](./features/worker-queues.md)）がすべて入ったこと、画面はトップに「ナレッジ共有サービス」が出ること。
 
 最後に次の行が出れば準備完了（初回はイメージのビルドとダウンロードで数分、2 回目以降は 30 秒ほど）:
@@ -44,7 +44,7 @@ PostgreSQL・VersityGW（S3 互換）・Mailpit（SMTP）をコンテナで、�
 | API                                                    | 18787        | 8787                 | `VERIFY_API_PORT`  |
 | 画面                                                   | 13000        | 3000                 | `VERIFY_WEB_PORT`  |
 
-本物のモデルの TEI（ruri-v3）で確かめるときは、その TEI を先に起動し、`VERIFY_EMBEDDING_URL`・`VERIFY_EMBEDDING_MODEL`・`VERIFY_EMBEDDING_MODEL_REVISION`・`VERIFY_EMBEDDING_MIN_SIMILARITY` を付けて `up` する（偽物の TEI は起動しない。手順と照合・評価・計測のスクリプトは [features/semantic-index.md](./features/semantic-index.md) の「本物のモデル（ruri-v3）」）。
+おすすめの検索で何が見つかるか（0 件になる、提案が出る、並び順）を確かめるときは、偽物の TEI ではなく、必ず本物のモデルの TEI（ruri-v3）を使う。偽物では、本番なら見つかるノートが 0 件になる。クラウドのコンテナでも動く。その TEI を先に起動し、`VERIFY_EMBEDDING_URL`・`VERIFY_EMBEDDING_MODEL`・`VERIFY_EMBEDDING_MODEL_REVISION`・`VERIFY_EMBEDDING_MIN_SIMILARITY` を付けて `up` する（偽物の TEI は起動しない。手順と照合・評価・計測のスクリプトは [features/semantic-index.md](./features/semantic-index.md) の「本物のモデル（ruri-v3）」）。
 
 ポートを変えたら、`doctor`・`capture`・`down` にも同じ環境変数を渡す。
 

@@ -75,6 +75,20 @@ CH='select c.note_id, c.revision, c.idx, c.anchor, c.start, c."end", vector_dims
 - **添付ファイルの節は 300 文字まで。** 記事を 13 のファイルにまとめて比べると、正解のファイルが上位 3 件に入った質問は、800 文字で 24、400 文字で 27、300 文字で 29、200 文字で 29（どれも 30 のうち）。正解のない質問で何か出たものは、200 文字だけが 1 つ多かった
 
 - **TEI を起動する。** deploy/README.md の `docker run` を、ポートだけ変えて（例 `-p 127.0.0.1:18081:80`）動かす。モデルを取得済みなら `-v <モデルのディレクトリ>:/model:ro --model-id /model`。`--max-batch-tokens 1024` を付けるので、ログに `Ready` が出るまで数秒、メモリーは約 0.9 GB（付けないと約 80 秒、9〜11 GB）。
+- **クラウドのコンテナで起動する。** リポジトリのルートで、モデルを手元に取得してから渡す（約 530 MB。続けて何度も取ると 429 で断られるので、要るファイルだけを取る）。`safetensors` しかないので、ログに `Could not start ORT backend` が出るが、そのあと `Ready` になれば使える。
+
+  ```bash
+  REV=e3114c6ee10dbab8b4b235fbc6dcf9dd4d5ac1a6 M=$HOME/models/ruri-v3-130m; mkdir -p "$M/1_Pooling"
+  for f in 1_Pooling/config.json config.json config_sentence_transformers.json model.safetensors modules.json \
+    sentence_bert_config.json special_tokens_map.json tokenizer.json tokenizer.model tokenizer_config.json; do
+    curl -fsSL --retry 3 -o "$M/$f" "https://huggingface.co/cl-nagoya/ruri-v3-130m/resolve/$REV/$f" || break
+  done
+  echo "1c342581efc23d0b50b92fb11ac1eeb02719691bcc59bdc0dc0b09a36b4fc6d1  $M/model.safetensors" | sha256sum -c
+  docker run -d --name tei-ruri -p 127.0.0.1:18081:80 -v "$M:/model:ro" \
+    "$(grep -o 'ghcr.io/huggingface/text-embeddings-inference:[^ ]*' deploy/README.md | head -1)" \
+    --model-id /model --max-batch-tokens 1024 --json-output
+  ```
+
 - **添付ファイルの当たり方。** 評価セットの記事を 4 件ずつファイルにまとめて探す。docx・PDF・pptx・HTML・txt と CSV・記録のファイルを作り、1 件ずつノートに付けて公開し、`search_attachment_chunks` が増えなくなってから 58 個の質問をおすすめで探す。2026-12 には、言い換えの質問 30 個のうち、正解のファイルが先頭のものが 26、上位 3 件のものが 30。
 - **つなぐ。** `up` から `down` まで、どのコマンドにも同じ値を付ける。偽物の TEI は起動せず、`doctor` は「TEI（…）が POST /embed にベクトルを返す」を確かめる。
 
