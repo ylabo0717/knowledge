@@ -10,7 +10,10 @@ import { press } from './button';
 
 export { createToolbarController, type ToolbarController };
 
-/** ボタンを 1 列に並べ、矢印のキーで移る小さな面。文字の上に浮かせて出すので影を付ける（文字を選んだときの書式のツールバー） */
+/**
+ * ボタンを並べ、矢印のキーで移る小さな面。文字や画像の上に浮かせて出すので影を付ける（文字を選んだときの書式と、画像の編集の道具）。
+ * ふだんは 1 列で、wrap を付けると狭い画面で折り返す
+ */
 export function Toolbar({
   wrap = false,
   ...props

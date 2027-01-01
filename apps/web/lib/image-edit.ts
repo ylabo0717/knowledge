@@ -96,9 +96,12 @@ const turnShape = (shape: Shape, height: number): Shape =>
     ? { ...shape, from: turnPoint(shape.from, height), to: turnPoint(shape.to, height) }
     : { ...shape, area: turnArea(shape.area, height) };
 
-/** 編集を順に当てる。回すと、それまでに描いたものも一緒に回る。印は位置だけが移り、文字はいつも読める向きに描く */
+/**
+ * 編集を順に当てる。回すと、それまでに描いたものも一緒に回る。印は位置だけが移り、文字はいつも読める向きに描く。
+ * 印は、残る範囲の端で文字が切れない所に寄せて返す。寄せた位置は次の編集に引き継がないので、回して元の向きに戻すと元の所に戻る
+ */
 export function pictureOf({ width, height }: Size, edits: readonly ImageEdit[]): Picture {
-  return edits.reduce(applyEdit, {
+  const picture = edits.reduce(applyEdit, {
     width,
     height,
     turns: 0,
@@ -107,36 +110,35 @@ export function pictureOf({ width, height }: Size, edits: readonly ImageEdit[]):
     labels: [],
     numbers: 0,
   });
+  const { labels, visible } = picture;
+  return {
+    ...picture,
+    labels: labels.map((label) => ({ ...label, at: keepInside(label, visible) })),
+  };
 }
 
 function applyEdit(picture: Picture, edit: ImageEdit): Picture {
   const { width, height, visible, labels } = picture;
   switch (edit.tool) {
     case 'rotate': {
-      const turned = turnArea(visible, height);
       return {
         ...picture,
         width: height,
         height: width,
         turns: (picture.turns + 1) % 4,
-        visible: turned,
+        visible: turnArea(visible, height),
         shapes: picture.shapes.map((shape) => turnShape(shape, height)),
-        labels: labels.map(({ at, text }) =>
-          insideLabel({ at: turnPoint(at, height), text }, turned),
-        ),
+        labels: labels.map(({ at, text }) => ({ at: turnPoint(at, height), text })),
       };
     }
     case 'crop': {
       const left = intersect(visible, edit.area);
-      // 中心が切り落とされた印は、なくなる。残る印は、端で文字が切れないように中へ寄せる
-      const kept = labels.filter(
-        ({ at }) =>
-          at.x >= left.x &&
-          at.x <= left.x + left.width &&
-          at.y >= left.y &&
-          at.y <= left.y + left.height,
-      );
-      return { ...picture, visible: left, labels: kept.map((label) => insideLabel(label, left)) };
+      // 見えている所の中心が切り落とされた印は、なくなる
+      const kept = labels.filter((label) => {
+        const { x, y } = keepInside(label, visible);
+        return x >= left.x && x <= left.x + left.width && y >= left.y && y <= left.y + left.height;
+      });
+      return { ...picture, visible: left, labels: kept };
     }
     case 'move':
       return {
@@ -368,11 +370,6 @@ export function keepInside(label: Label, visible: Area): Point {
     y: along(label.at.y, visible.y, visible.height, height),
   };
 }
-
-const insideLabel = (label: Label, visible: Area): Label => ({
-  ...label,
-  at: keepInside(label, visible),
-});
 
 /** point にある印が何番目か。なければ null。小さな印も指でつかめるよう、中心から reach までは印の上とみなす。重なれば、中心が近いほう */
 export function labelAt(

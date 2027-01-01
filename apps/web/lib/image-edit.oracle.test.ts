@@ -23,10 +23,18 @@ const steps: Record<string, ImageEdit> = {
   回す: { tool: 'rotate' },
   番号: { tool: 'number', at: at(100, 140) },
   文字: { tool: 'text', at: at(220, 60), text: 'ここ' },
+  端に長い文字: { tool: 'text', at: at(400, 26), text: 'ここを押してください' },
   '1 つ目を動かす': { tool: 'move', label: 0, at: at(60, 180) },
   '2 つ目を動かす': { tool: 'move', label: 1, at: at(400, 60) },
   枠: { tool: 'rect', area: { x: 20, y: 40, width: 200, height: 80 } },
   矢印: { tool: 'arrow', from: at(60, 80), to: at(260, 160) },
+};
+
+/** 印を置く手で、置く位置と文字。番号の文字は、置いた順で決まる */
+const written: Record<string, { at: Point; text: string | null }> = {
+  番号: { at: at(100, 140), text: null },
+  文字: { at: at(220, 60), text: 'ここ' },
+  端に長い文字: { at: at(400, 26), text: 'ここを押してください' },
 };
 
 /** 縦横が size の画像の点が、右に 90 度ずつ turns 回したあとに移る位置 */
@@ -36,6 +44,14 @@ function turned({ x, y }: Point, { width, height }: typeof image, turns: number)
   return turns === 3 ? at(y, width - x) : at(x, y);
 }
 
+/** 文字の大きさが 32 画素になる 800×600 の画像での、印の半分の大きさだけ端から離した位置 */
+const clear = (point: Point, text: string, { width, height }: typeof image): Point => {
+  const half = { ここ: 44.8, ここを押してください: 172.8 }[text] ?? 25.6;
+  const along = (value: number, size: number, gap: number) =>
+    Math.round(Math.max(gap, Math.min(size - gap, value)));
+  return at(along(point.x, width, half), along(point.y, height, 25.6));
+};
+
 const pointText = ({ x, y }: Point) => `${x},${y}`;
 
 oracleProperty({
@@ -43,9 +59,10 @@ oracleProperty({
   owns: ['lib/image-edit.ts#pictureOf'],
   law: {
     statement:
-      '右に 90 度回すと、それまでに描いたものは、画像の同じ所に付いたまま回る。動かした印は最後に動かした所にあり、ほかの印は動かない。番号は置いた順に 1 から振り、動かしても変わらない。',
+      '右に 90 度回すと、それまでに描いたものは、画像の同じ所に付いたまま回る。動かした印は最後に動かした所にあり、ほかの印は動かない。番号は置いた順に 1 から振り、動かしても変わらない。文字が端で切れる所では、いちばん近い切れない所に見せ、寄せた分は次に回したときに残さない。',
     authority: 'issue #558（写真を 90 度ずつ回せる。番号と短い文字を置いて動かせる）',
-    limits: '回す・番号・文字・1 つ目と 2 つ目の印を動かす・枠・矢印を、4 手まで並べる。',
+    limits:
+      '回す・番号・文字・端に置いた長い文字・1 つ目と 2 つ目の印を動かす・枠・矢印を、4 手まで並べる。',
   },
   histories: [0, 1, 2, 3, 4].flatMap((length) => sequences(length, Object.keys(steps))),
   label: (history) => history.join('・') || 'なし',
@@ -57,7 +74,7 @@ oracleProperty({
       turns % 2 === 1 ? { width: image.height, height: image.width } : image;
     const moved = (point: Point, i: number) =>
       turned(point, sizeAt(turnsBefore(i)), (total - turnsBefore(i)) % 4);
-    const labels = history.flatMap((name, i) => (name === '番号' || name === '文字' ? [i] : []));
+    const labels = history.flatMap((name, i) => (name in written ? [i] : []));
     const shapes = history.flatMap((name, i) => {
       if (name === '枠') {
         const a = moved(at(20, 40), i);
@@ -71,16 +88,16 @@ oracleProperty({
       return [];
     });
     const marks = labels.map((i, order) => {
+      const name = history[i] ?? '';
+      const { at: own, text: fixed } = written[name] as (typeof written)[string];
       const text =
-        history[i] === '文字'
-          ? 'ここ'
-          : labels.slice(0, order + 1).filter((l) => history[l] === '番号').length;
+        fixed ?? `${labels.slice(0, order + 1).filter((l) => history[l] === '番号').length}`;
       const move = history.findLastIndex(
         (other, j) => j > i && other === ['1 つ目を動かす', '2 つ目を動かす'][order],
       );
       const last = order === 0 ? at(60, 180) : at(400, 60);
-      const own = history[i] === '文字' ? at(220, 60) : at(100, 140);
-      return `${text} ${pointText(move === -1 ? moved(own, i) : moved(last, move))}`;
+      const point = move === -1 ? moved(own, i) : moved(last, move);
+      return `${text} ${pointText(clear(point, text, sizeAt(total)))}`;
     });
     const { width, height } = sizeAt(total);
     return [`${width}×${height}`, `${total % 4} 回`, ...shapes, ...marks];
@@ -131,12 +148,18 @@ const areas: Record<string, Area> = {
 const texts = ['1', '12', '電源', 'Wi-Fi の設定', 'あいうえおかきくけこさしすせそたちつてと'];
 const ratios = [-0.2, 0, 0.3, 0.5, 1, 1.4];
 
+/** 縦か横の 1 方向で、押した所 pressed のままか、印の端が範囲の端に付く所か。位置は画素に丸めるので、1 画素までの差は許す */
+const isNearest = (placed: number, pressed: number, start: number, size: number, half: number) => {
+  const target = Math.max(start + half, Math.min(start + size - half, pressed));
+  return Math.abs(placed - target) <= 1;
+};
+
 oracleProperty({
   id: 'photo-label-inside',
   owns: ['lib/image-edit.ts#keepInside', 'lib/image-edit.ts#labelBox'],
   law: {
     statement:
-      '画像のどこを押しても、印の全体が残る範囲に入る。初めから入っている印は動かさない。文字は全角 1 文字分の幅を持ち、画像の幅いっぱいに見ている画面でも読める大きさになる。',
+      '画像のどこを押しても、印の全体が残る範囲に入る。入らない向きにだけ、押した所にいちばん近い、印が端に付く所まで寄せる。文字は全角 1 文字分の幅を持ち、画像の幅いっぱいに見ている画面でも読める大きさになる。',
     authority: 'issue #558（番号と短い文字を、写真の上に置いて動かせる）',
     limits:
       '5 種類の大きさの画像と、1〜20 文字の 5 つの文字と、縦横 6 つずつの位置。読める大きさは、長い文字を幅に収めるときを除く。',
@@ -145,7 +168,7 @@ oracleProperty({
     texts.flatMap((text) => ratios.flatMap((x) => ratios.map((y) => ({ area, text, x, y })))),
   ),
   label: ({ area, text, x, y }) => `${area}・${text}・${x}・${y}`,
-  model: () => ({ inside: true, still: true, fits: true, readable: true }),
+  model: () => ({ inside: true, nearest: true, fits: true, readable: true }),
   driver: ({ area: name, text, x, y }, observe) => {
     let result: unknown;
     try {
@@ -170,9 +193,9 @@ oracleProperty({
       const center = at(box.x + box.width / 2, box.y + box.height / 2);
       result = {
         inside: isInside(placed),
-        still:
-          !isInside({ ...pressed, at: pressed.at }) ||
-          Math.hypot(placed.at.x - pressed.at.x, placed.at.y - pressed.at.y) <= 2,
+        nearest:
+          isNearest(placed.at.x, pressed.at.x, area.x, area.width, box.width / 2) &&
+          isNearest(placed.at.y, pressed.at.y, area.y, area.height, box.height / 2),
         fits:
           box.width > widest &&
           box.width >= box.height &&
@@ -194,6 +217,13 @@ oracleProperty({
       law: '範囲の中に、読める大きさで出る',
       corrupt: (trace) =>
         trace.map((o) => ({ ...o, value: { ...(o.value as object), inside: false } })),
+    },
+    {
+      name: '端を押すと、真ん中に置く',
+      history: { enumerated: '横長・1・0・0' },
+      law: '範囲の中に、読める大きさで出る',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), nearest: false } })),
     },
   ],
 });
@@ -305,7 +335,7 @@ oracleProperty({
 /* ---------- 印をつかむ ---------- */
 
 /** 1000×800 の画像での、印の半分の幅と高さ。文字の大きさは 40 画素になる */
-const halves = { '1': { x: 36, y: 32 }, 電源を切る: { x: 116, y: 32 } } as const;
+const halves = { '1': { x: 32, y: 32 }, 電源を切る: { x: 116, y: 32 } } as const;
 const positions = [at(300, 300), at(340, 300), at(340, 340), at(600, 300)];
 type Placed = { at: Point; text: keyof typeof halves };
 const placed: Placed[] = positions.flatMap((point) =>
@@ -319,7 +349,8 @@ oracleProperty({
     statement:
       '押した所にある印をつかむ。印が小さくても、中心から指の幅までは印の上とみなす。いくつもあれば中心が近いほうで、同じ近さならあとに置いたもの。印のない所では何もつかまない。',
     authority: 'issue #558（スマホの指の操作で置ける）',
-    limits: '2 種類の印を 0〜2 個、重なる所と離れた所に置き、縦横 20 画素おきに押す。',
+    limits:
+      '2 種類の印を 0〜2 個、重なる所と離れた所に置き、縦横 20 画素おきと、印の縁と指の幅の 1 画素内と外を押す。',
   },
   histories: [[], ...placed.map((one) => [one]), ...sequences(2, placed)].flatMap((labels) =>
     [0, 60].map((reach) => ({ labels, reach })),
@@ -361,10 +392,17 @@ oracleProperty({
   ],
 });
 
-/** 格子の点ごとに、つかむ印の番号を並べる。つかまなければ「-」 */
-function grabs(grab: (point: Point) => number | null): string {
-  let result = '';
-  for (let y = 200; y <= 420; y += 20)
-    for (let x = 160; x <= 720; x += 20) result += grab(at(x, y)) ?? '-';
-  return result;
-}
+/** 印の中心から、印の縁と指の幅の 1 画素内と外までの長さ */
+const edges = [32, 60, 116].flatMap((half) => [half - 1, half + 1]);
+const pressed = [
+  ...Array.from({ length: 12 }, (_, row) =>
+    Array.from({ length: 29 }, (_, column) => at(160 + column * 20, 200 + row * 20)),
+  ).flat(),
+  ...positions.flatMap(({ x, y }) =>
+    edges.flatMap((edge) => [at(x - edge, y), at(x + edge, y), at(x, y - edge), at(x, y + edge)]),
+  ),
+];
+
+/** 押す点ごとに、つかむ印の番号を並べる。つかまなければ「-」 */
+const grabs = (grab: (point: Point) => number | null) =>
+  pressed.map((point) => grab(point) ?? '-').join('');
