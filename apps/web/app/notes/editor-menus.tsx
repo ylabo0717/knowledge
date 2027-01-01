@@ -216,21 +216,25 @@ export const insertButton = (t: Words<'BodyEditor'>): Extension => {
   );
 };
 
-/** 画面に出ている範囲（from〜to）ごとに、widgets が返す部品を本文の間に置く拡張 */
+/** 画面に出ている範囲（from〜to）ごとに、widgets が返す部品を本文の間に置く拡張。null なら、出ている部品をそのまま残す */
 function visibleWidgets(
-  widgets: (view: EditorView, from: number, to: number) => Range<Decoration>[],
+  widgets: (view: EditorView, from: number, to: number) => Range<Decoration>[] | null,
 ): Extension {
-  const decorations = (view: EditorView): DecorationSet =>
-    Decoration.set(
-      view.visibleRanges.flatMap(({ from, to }) => widgets(view, from, to)),
-      true,
-    );
+  const decorations = (view: EditorView, shown: DecorationSet): DecorationSet => {
+    const found = view.visibleRanges.map(({ from, to }) => widgets(view, from, to));
+    return found.includes(null)
+      ? shown
+      : Decoration.set(
+          found.flatMap((w) => w ?? []),
+          true,
+        );
+  };
   return ViewPlugin.fromClass(
     class {
       decorations: DecorationSet;
 
       constructor(view: EditorView) {
-        this.decorations = decorations(view);
+        this.decorations = decorations(view, Decoration.none);
       }
 
       update(update: ViewUpdate) {
@@ -241,12 +245,7 @@ function visibleWidgets(
           treeGrew(update) ||
           !samePending(update.startState, update.state)
         ) {
-          // 解析が間に合わなければ、いまの部品を残して続きを待つ。消すと、小さな写真の行の高さの分だけ、打っている行が上下に動く
-          this.decorations = update.view.visibleRanges.every(
-            ({ to }) => treeIfReady(update.state, to) !== null,
-          )
-            ? decorations(update.view)
-            : this.decorations.map(update.changes);
+          this.decorations = decorations(update.view, this.decorations.map(update.changes));
         }
       }
     },
@@ -354,8 +353,10 @@ export function imageTools(
     },
     { className: 'cm-edit-photo', label: t('photo.edit'), find: photoImages, edit: edit.photo },
   ];
-  return visibleWidgets((view, from, to) =>
-    kinds.flatMap((kind) =>
+  return visibleWidgets((view, from, to) => {
+    // 解析が間に合わなければ、いまの写真を残して続きを待つ。消すと、写真の行の高さの分だけ、打っている行が上下に動く
+    if (treeIfReady(view.state, to) === null) return null;
+    return kinds.flatMap((kind) =>
       kind.find(view.state, from, to).flatMap((image) => {
         const waiting = replacing(view.state, image);
         const tool = waiting
@@ -366,8 +367,8 @@ export function imageTools(
           Decoration.widget({ widget, side }).range(image.at),
         );
       }),
-    ),
-  );
+    );
+  });
 }
 
 /** 本文の表の区切りの行（| --- | --- |）の後ろの「表を編集」。押すと、その表の升目の画面を開く */

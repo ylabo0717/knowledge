@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { history, undo } from '@codemirror/commands';
-import { markdown } from '@codemirror/lang-markdown';
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { describe, expect, it, vi } from 'vitest';
@@ -15,7 +15,7 @@ import {
   startImageUploads,
 } from '../../lib/pending-images';
 import { parseView } from '../../lib/testing/parsed-state';
-import { imageTools, toggleEmbedButtons } from './editor-menus';
+import { editTableButtons, imageTools, toggleEmbedButtons } from './editor-menus';
 
 const t = wordsIn('BodyEditor');
 
@@ -30,6 +30,24 @@ it('本文の解析が後から終わったときも、図の後ろに「図を�
   view.dispatch({ effects: language.reconfigure(markdown()) });
   parseView(view);
   expect(view.dom.querySelector('.cm-edit-diagram')).not.toBeNull();
+  view.destroy();
+});
+
+it('打った直後に本文の解析が間に合わない間、表とファイルの行のボタンは、読めた所にだけ出す', () => {
+  const language = new Compartment();
+  const view = new EditorView({
+    doc: '前\n\n| a |\n| --- |\n| 1 |\n\n![資料](/files/0190c3a2-1111-7000-8000-00000000000a/a.pdf)\n',
+    extensions: [
+      language.of(markdown({ base: markdownLanguage })),
+      editTableButtons(() => {}, t),
+      toggleEmbedButtons(t),
+    ],
+  });
+  const buttons = () => view.dom.querySelectorAll('.cm-edit-table, .cm-toggle-embed').length;
+  parseView(view);
+  expect(buttons()).toBe(2);
+  view.dispatch({ changes: { from: 0, insert: '手順' }, effects: language.reconfigure([]) });
+  expect(buttons()).toBe(0);
   view.destroy();
 });
 
