@@ -65,8 +65,10 @@ const ANSWERS = [
   '断られて、もう一度送ると付く',
   '断られて、閉じて開き直す',
   '断られて、やめる',
+  '送らずに、やめる',
   '応答を待つ間にやめて、断られる',
   '断られて、画面が作り直されたあとに付け始める',
+  '画面が作り直されて付け始めてから、断られる',
   '分からない',
 ] as const;
 interface Given {
@@ -138,7 +140,12 @@ function expected({ kind, condition, selected, lacks, answer }: Given) {
       form(REFUSED),
     ],
     '断られて、やめる': [list],
+    '送らずに、やめる': [list],
     '応答を待つ間にやめて、断られる': [list],
+    // 前に送った関係が付かなかったことを、書いている間でも知らせる
+    '画面が作り直されて付け始めてから、断られる': [
+      { shown: FORM, inside: REFUSED, outside: null, here: first },
+    ],
     // 書きかけはなくなるので、わけは新しく書くフォームに出さない
     '断られて、画面が作り直されたあとに付け始める': [
       { shown: null, inside: null, outside: REFUSED, here: null },
@@ -159,9 +166,11 @@ function expected({ kind, condition, selected, lacks, answer }: Given) {
     選んだあとのフォーカス: lacks === '相手' ? '探す（n1 を除く）' : '選び直す',
     初めの文: first,
     種類: Object.values(KINDS),
-    送った: sent,
+    送った: answer === '送らずに、やめる' ? null : sent,
+    相手を選ぶ前に送れる: false,
     // 応答を待つ間は、続けて送らない
     待つ間に送った: null,
+    待つ間に送れる: sent === null && lacks !== '相手',
     あと: sent ? after[answer] : [form(null)],
   };
 }
@@ -248,6 +257,9 @@ async function run({ kind, condition, selected, lacks, answer }: Given) {
     const finder = [...document.querySelectorAll('button')].find((b) =>
       b.textContent?.startsWith('探す'),
     );
+    const canSend = () =>
+      button('付ける')?.matches(':not(:disabled, [aria-disabled=true])') ?? false;
+    const sendable = canSend();
     if (lacks !== '相手') await settle(() => finder?.click());
     const chosenAt = focused();
     const select = dialog()?.querySelector<HTMLElement>('[role=combobox]');
@@ -259,13 +271,22 @@ async function run({ kind, condition, selected, lacks, answer }: Given) {
     else if (here === '') await type('このノートの文', '写した文');
     if (lacks !== '相手のノートの文') await type('相手のノートの文', '相手の文');
     request = null;
-    await press('付ける');
+    const leaves = answer === '送らずに、やめる';
+    await press(leaves ? 'やめる' : '付ける');
     const sent = taken();
+    const waiting = canSend();
     await press('付ける');
     const again = taken();
     const steps: Seen[] = [];
     if (sent === null) steps.push(seen());
-    else if (answer === '付く') {
+    else if (answer === '画面が作り直されて付け始めてから、断られる') {
+      screen += 1;
+      await settle(render);
+      await open();
+      await press('関係を付ける');
+      await refuse();
+      steps.push(seen());
+    } else if (answer === '付く') {
       await attach();
       steps.push(seen());
     } else if (answer === '分からない') {
@@ -318,7 +339,9 @@ async function run({ kind, condition, selected, lacks, answer }: Given) {
       初めの文: here,
       種類: options.map((o) => o.textContent),
       送った: sent,
+      相手を選ぶ前に送れる: sendable,
       待つ間に送った: again,
+      待つ間に送れる: waiting,
       あと: steps,
     };
   } finally {
