@@ -24,7 +24,7 @@ const SCREENS: readonly [operation: RegExp, screen: string][] = [
   [/^GET \/usage\//, '/admin/usage'],
 ];
 
-/** 画面が決まらない操作（どのノートのコメントか分からないときなど）と、読むだけの操作（利用状況の統計は除く）では undefined */
+/** SCREENS にない操作では undefined。どのノートのコメントか分からない操作のように画面が決まらないものと、読むためだけのものの多くは載せていない */
 export function screenOf(
   { method, path }: { method?: string | undefined; path?: string | undefined },
   args: object,
