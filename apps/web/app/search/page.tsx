@@ -13,7 +13,7 @@ import { forPage, sectionForPage, serverApi } from '../../lib/api-server';
 import { booksPath } from '../../lib/books';
 import { draftSearchOf, draftsBesideResults } from '../../lib/draft-display';
 import { getNoteWords } from '../../lib/get-note-words';
-import { SUGGESTION_LIMIT } from '../../lib/header-search';
+import { listsTitle, SUGGESTION_LIMIT } from '../../lib/header-search';
 import { type ListPage, type ListWords, listPage } from '../../lib/list-page';
 import { listedBookmarks } from '../../lib/listed-bookmarks';
 import {
@@ -30,6 +30,7 @@ import { ownNotesPath } from '../../lib/own-notes';
 import { sectionData } from '../../lib/page-failure';
 import {
   firstFoundPage,
+  foundShorter,
   fullTextOnlyNotice,
   hybridUnsupportedText,
   paraphraseOptions,
@@ -43,7 +44,6 @@ import {
   type SearchResponse,
   type SearchRetry,
   type SearchWords,
-  SHORTER_SEARCHES_SHOWN,
   searchOptions,
   searchRetries,
   searchStatus,
@@ -624,8 +624,7 @@ async function SearchResults({
             )}
             <RetryLinks query={query} hasIdentifierTerms={data?.hasIdentifierTerms ?? false} />
             <p className="my-3 flex flex-wrap gap-x-4 gap-y-1">
-              {/* 同じ題の自分の下書きが上に出ていれば、それを開けばよい */}
-              {!drafts?.items.some((draft) => draft.title.trim() === q) && (
+              {!listsTitle(drafts?.items ?? [], q) && (
                 <NewNoteLink title={q} className={`${actionLink} wrap-anywhere`}>
                   <PenIcon />
                   <span className="min-w-0">{t('write', { q })}</span>
@@ -892,15 +891,11 @@ async function FoundRetries({ query, hasIdentifierTerms }: RetryLinksProps) {
     );
     return tried.filter((retry) => retry.count !== null);
   };
-  const foundShorter = async () => {
-    for (const candidates of shorterSearches(query, words)) {
-      const shorter = await found(candidates);
-      if (shorter.length > 0) return shorter.slice(0, SHORTER_SEARCHES_SHOWN);
-    }
-    return [];
-  };
   const retries = (
-    await Promise.all([foundShorter(), found(searchRetries(query, words, hasIdentifierTerms))])
+    await Promise.all([
+      foundShorter(shorterSearches(query, words), found),
+      found(searchRetries(query, words, hasIdentifierTerms)),
+    ])
   ).flat();
   if (retries.length === 0) return null;
   return (

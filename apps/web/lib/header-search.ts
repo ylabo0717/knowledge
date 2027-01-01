@@ -179,6 +179,10 @@ async function noteSuggestions(
   };
 }
 
+/** 探した言葉と同じ題のノートが並んでいるか。並んでいれば、それを開けばよいので、その題で書き始めることを勧めない */
+export const listsTitle = (listed: readonly { title: string }[], q: string): boolean =>
+  listed.some((note) => note.title.trim() === q);
+
 /**
  * 「『…』を書く」で新しいノートに入れる題（入力した文字）。同じ題の記事か自分の下書きが候補にあれば、それを開けばよいので null。
  * 題の上限より長い入力も null
@@ -189,7 +193,7 @@ export function newNoteTitle({ q, notes, drafts }: Suggestions): string | null {
     ...(notes.kind === 'shown' ? [...notes.items, ...(notes.otherNumbers ?? [])] : []),
     ...(drafts.kind === 'shown' ? drafts.items : []),
   ];
-  return listed.some((note) => note.title.trim() === q) ? null : q;
+  return listsTitle(listed, q) ? null : q;
 }
 
 /** 一度読めた結果を覚えて使い回す関数を作る。失敗したら覚えず、次に呼んだときに読み直す（検索を開いている間のタグの一覧） */
