@@ -1,5 +1,6 @@
 import type { ApiClient, CommentThread, LinkPreview } from './api';
 import { fillBodyWords } from './body-words';
+import { fillExternalVideos } from './external-video';
 import { withFileCards } from './file-cards';
 import {
   addLinkPreviewButtons,
@@ -38,7 +39,7 @@ export function sharingFiles(api: CardApi): CardApi {
 const findNotes = (ids: string[], api: CardApi): Promise<LinkPreview[]> =>
   fetchLinkPreviews(ids, async (chunk) => (await api.notes.linkPreviews({ ids: chunk })).notes);
 
-/** html にボタンなどの名前を入れ、ノートのカードを notes で、ファイルのカードを api で取って埋める。ノートとファイルは並べて取る */
+/** html にボタンなどの名前と外部の動画の枠を入れ、ノートのカードを notes で、ファイルのカードを api で取って埋める。ノートとファイルは並べて取る */
 async function fillCards(
   html: string,
   notes: Promise<LinkPreview[]>,
@@ -56,7 +57,8 @@ async function fillCards(
       source,
     ),
   ]);
-  return fillNoteCards(withFiles, new Map(readable.map((note) => [note.id, note])), words.note);
+  const withVideos = fillExternalVideos(withFiles, words.cards, words.locale);
+  return fillNoteCards(withVideos, new Map(readable.map((note) => [note.id, note])), words.note);
 }
 
 /**

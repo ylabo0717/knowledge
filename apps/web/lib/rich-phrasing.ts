@@ -15,10 +15,12 @@ type Format = Emphasized['type'];
 const isEmphasized = (node: PhrasingContent): node is Emphasized =>
   node.type === 'strong' || node.type === 'emphasis' || node.type === 'delete';
 
-/** URL かメールアドレスをそのまま書いたリンクなら、その文字 */
-export function bareUrl({ url, children: [label, ...rest] }: Link): string | null {
+/** URL かメールアドレスをそのまま書いたリンクなら、その文字。題（動画の名前）のあるものは、そのままでは題を書けない */
+export function bareUrl({ url, title, children: [label, ...rest] }: Link): string | null {
   const shown = /^(?:https?|mailto):/i.test(url) ? url.replace(/^mailto:/i, '') : null;
-  return rest.length === 0 && label?.type === 'text' && label.value === shown ? shown : null;
+  return !title && rest.length === 0 && label?.type === 'text' && label.value === shown
+    ? shown
+    : null;
 }
 
 /** 文字のまま書いた URL。空白・<・|・角かっこ・日本語までで、終わりの句読点と括弧は除く（公開の変換の自動のリンクとほぼ同じ） */

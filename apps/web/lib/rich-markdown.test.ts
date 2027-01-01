@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { jaNoteWords, wordsIn } from '../i18n/testing';
 import type { AttachmentDetail, LinkPreview } from './api';
 import { fillBodyWords } from './body-words';
+import { fillExternalVideos } from './external-video';
 import { fillFileCards } from './file-cards';
 import { attachmentMarkdown } from './file-paste';
 import { addLinkPreviewButtons } from './link-previews';
@@ -488,7 +489,8 @@ describe('このサービスの読む画面からのコピー', () => {
       wordsIn('BodyCards'),
       'ja',
     );
-    return addLinkPreviewButtons(carded, [note as LinkPreview], wordsIn('BodyCards'), 'ja');
+    const videos = fillExternalVideos(carded, wordsIn('BodyCards'), 'ja');
+    return addLinkPreviewButtons(videos, [note as LinkPreview], wordsIn('BodyCards'), 'ja');
   }
 
   it.each([
@@ -531,6 +533,27 @@ describe('このサービスの読む画面からのコピー', () => {
       '別名でめくる資料',
       `前\n\n![青版](/files/${PDF}/%E8%A6%8B%E7%A9%8D%E3%82%82%E3%82%8A%20\\(%E6%A1%88\\).pdf)\n\n後`,
     ],
+    ['YouTube の動画', '## 手順\n\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ&t=30\n\n後'],
+    [
+      'SharePoint の動画',
+      '## 手順\n\nhttps://contoso.sharepoint.com/sites/Team/_layouts/15/embed.aspx?UniqueId=c47b25e8-1111-4000-8000-00000000abcd',
+    ],
+    [
+      'SharePoint の動画のページ',
+      '## 手順\n\nhttps://contoso.sharepoint.com/sites/Team/_layouts/15/stream.aspx?id=%2Fsites%2FTeam%2FShared%20Documents%2Fa.mp4',
+    ],
+    [
+      '続けた動画',
+      '## 手順\n\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ\n\nhttps://www.youtube.com/watch?v=aaaaaaaaaaa',
+    ],
+    [
+      '続けたノートのカード',
+      `## 手順\n\nhttps://knowledge.example/notes/${NOTE}\n\nhttps://knowledge.example/notes/${NOTE}`,
+    ],
+    [
+      '続けたファイルのカード',
+      `## 資料\n\n[会計](/files/${HTML}/report.html)\n\n[会計](/files/${HTML}/report.html)`,
+    ],
     ['別名の HTML', `[会計](/files/${HTML}/report.html)`],
     ['埋め込んだ別名の HTML', `![会計](/files/${HTML}/report.html)`],
     [
@@ -547,6 +570,39 @@ describe('このサービスの読む画面からのコピー', () => {
     const html = copiedFrom(await shown(markdown), ORIGIN);
     const rich = convert(html);
     expect(decodeURI(rich?.markdown ?? '')).toBe(decodeURI(markdown));
+  });
+
+  it.each(['手順.mp4', '手順 (1) "案" [北]_v2_*.mp4', 'A &amp; B \\ <b>.mp4', "l'eau"])(
+    '名前が %s の動画は、コピーして公開しても名前が変わらない',
+    async (name) => {
+      const code = `<iframe src="https://contoso.sharepoint.com/_layouts/15/embed.aspx?UniqueId=c47b25e8-1111-4000-8000-00000000abcd" title="${name.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"></iframe>`;
+      const source = await published(`前\n\n${code}\n\n後`);
+      const page = new DOMParser().parseFromString(source, 'text/html');
+      expect(page.querySelector('.external-video-slot')?.textContent).toBe(name);
+      const copy = mustConvert(
+        copiedFrom(fillExternalVideos(source, wordsIn('BodyCards'), 'ja'), ORIGIN),
+      );
+      expect(await published(copy)).toBe(source);
+    },
+  );
+
+  it('動画の名前の改行は空白にし、名前の後半が本文にならない', async () => {
+    const url = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+    const source = await published(
+      '<iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ" title="手順&#10;&#10;@sato 確認"></iframe>',
+    );
+    expect(source).toBe(`<p class="external-video-slot"><a href="${url}">手順 @sato 確認</a></p>`);
+    const filled = fillExternalVideos(source, wordsIn('BodyCards'), 'ja');
+    const broken = filled.replace('手順 @sato', '手順\n\n@sato');
+    for (const html of [filled, broken]) {
+      expect(await published(mustConvert(copiedFrom(html, ORIGIN)))).toBe(source);
+    }
+  });
+
+  it('動画の名前の途中で選び終えても、選んだ文字を残す', () => {
+    const html =
+      '<h2>手順</h2><div class="file-embed external-video"><p class="embed-meta"><span class="embed-name">手順の動</span></p></div>';
+    expect(mustConvert(html)).toBe('## 手順\n\n手順の動');
   });
 
   it('[[題]]・#番号・@ユーザー名は、同じ行き先へのふつうのリンクになる', async () => {

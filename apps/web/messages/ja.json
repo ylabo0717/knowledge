@@ -1477,6 +1477,12 @@
       "failed": "資料を表示できませんでした。通信状況を確認して、もう一度試してください。",
       "retry": "再試行"
     },
+    "video": {
+      "youtube": "YouTube の動画を再生",
+      "sharepoint": "SharePoint の動画を表示",
+      "title": "{site} の動画",
+      "open": "{site} で開く"
+    },
     "overview": "概要",
     "overviewOf": "「{label}」の概要",
     "unavailableImage": "表示できない画像「{name}」",

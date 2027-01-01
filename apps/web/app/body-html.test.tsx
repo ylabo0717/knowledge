@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 
 import type { Locale } from 'next-intl';
-import { act } from 'react';
+import { Activity, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WithMessages, wordsIn } from '../i18n/testing';
 import type { AttachmentDetail } from '../lib/api';
+import { fillExternalVideos } from '../lib/external-video';
 import { fillFileCards } from '../lib/file-cards';
 import { savePdfPage } from '../lib/pdf-page';
 import { BodyHtml } from './body-html';
@@ -509,6 +510,63 @@ describe('本文の中の動画', () => {
     const before = player();
     await show(`<p>書き足した</p>${videoEmbed(1)}`);
     expect(player()).toBe(before);
+  });
+});
+
+describe('外部の動画', () => {
+  const slot = (id: string) =>
+    fillExternalVideos(
+      `<p class="external-video-slot"><a href="https://www.youtube.com/watch?v=${id}">手順</a></p>`,
+      wordsIn('BodyCards'),
+      'ja',
+    );
+  const players = () => [...place.querySelectorAll<HTMLIFrameElement>('.external-video iframe')];
+  const plays = () => [...place.querySelectorAll<HTMLElement>('.external-video-play')];
+  const pressPlay = (index = 0) => act(async () => plays()[index]?.click());
+
+  it('押すまで外のサイトを読み込まず、押した動画だけをプレーヤーに替えて、フォーカスを移す', async () => {
+    await show(slot('aaaaaaaaaaa') + slot('bbbbbbbbbbb'));
+    expect(players()).toEqual([]);
+    await pressPlay(1);
+    const [player] = players();
+    expect(players()).toHaveLength(1);
+    expect(player?.getAttribute('src')).toBe(
+      'https://www.youtube-nocookie.com/embed/bbbbbbbbbbb?autoplay=1&playsinline=1',
+    );
+    expect(player?.title).toBe('手順');
+    expect(player?.referrerPolicy).toBe('strict-origin-when-cross-origin');
+    expect(document.activeElement).toBe(player);
+    expect(plays()).toHaveLength(1);
+  });
+
+  it('画面を離れるとボタンに戻って音が止まり、戻ってからまた押せる', async () => {
+    const at = (mode: 'visible' | 'hidden') =>
+      act(async () =>
+        root.render(
+          <WithMessages locale="ja">
+            <Activity mode={mode}>
+              <BodyHtml html={slot('aaaaaaaaaaa')} />
+            </Activity>
+          </WithMessages>,
+        ),
+      );
+    await at('visible');
+    await pressPlay();
+    expect(players()).toHaveLength(1);
+    await at('hidden');
+    expect(players()).toEqual([]);
+    await at('visible');
+    await pressPlay();
+    expect(players()).toHaveLength(1);
+  });
+
+  it('プレビューを作り直したらボタンに戻し、書くたびに初めから再生し始めない', async () => {
+    await show(slot('aaaaaaaaaaa'));
+    await pressPlay();
+    await show(`<p>足した文</p>${slot('aaaaaaaaaaa')}`);
+    expect(players()).toEqual([]);
+    await pressPlay();
+    expect(players()).toHaveLength(1);
   });
 });
 
