@@ -35,7 +35,14 @@ const many = Array.from({ length: 51 }, (_, i) => `reader${i}`);
 type Reply =
   '届く' | '断られる' | '待つ間に健太を外す' | '待つ間に閉じて開く' | '待つ間にもう一度押す';
 /** そのあとの手 */
-type After = 'なし' | '佐藤を選ぶ' | '佐藤を消す' | '前と同じ人を足す';
+type After =
+  | 'なし'
+  | '佐藤を選ぶ'
+  | '佐藤を消す'
+  | '前と同じ人を足す'
+  // 姓かもしれない名前が残ったあと
+  | 'もう一度追加する'
+  | '残りを消す';
 interface History {
   names: string[];
   /** names を「、」で並べずに、このとおりに入れる */
@@ -72,13 +79,13 @@ const histories: History[] = [
   { names: many, reply: '届く', after: 'なし', recent: '失敗' },
   { names: ['一平', MAIL], reply: '届く', after: 'なし', recent: '失敗' },
   // 「姓, 名 <アドレス>」。健太は別の人なので、消さずに欄に残す。ip は ippei の姓だと分かる
-  {
+  ...(['なし', 'もう一度追加する', '残りを消す'] as const).map((after) => ({
     names: [UNSURE, MAIL],
     typed: `健太, 一平 <${MAIL}>`,
-    reply: '届く',
-    after: 'なし',
-    recent: '失敗',
-  },
+    reply: '届く' as const,
+    after,
+    recent: '失敗' as const,
+  })),
   { names: [MAIL], typed: `ip, pei <${MAIL}>`, reply: '届く', after: 'なし', recent: '失敗' },
   { names: ['一平', TOO_LONG], reply: '届く', after: 'なし', recent: '失敗' },
 ];
@@ -97,8 +104,9 @@ const expected = ({ names, reply, after, recent }: History) => {
   for (const handle of found) chosen.add(handle);
   if (after === '佐藤を選ぶ') chosen.add('satoko');
   if (after === '前と同じ人を足す') for (const h of ['kenta', 'ippei', 'yui', 'mei']) chosen.add(h);
+  const cleared = after === 'もう一度追加する' || after === '残りを消す';
   const left = (failed ? names : names.filter((name) => !settled.includes(name))).filter(
-    (name) => name !== '佐藤' || after === 'なし' || after === '前と同じ人を足す',
+    (name) => !cleared && (name !== '佐藤' || after === 'なし' || after === '前と同じ人を足す'),
   );
   const missing = left.filter((name) => answerOf(name)[0] === 'none' && name !== UNSURE);
   return {
@@ -117,7 +125,7 @@ const expected = ({ names, reply, after, recent }: History) => {
                   `見つからなかった人: ${missing.join('、')}。入力を直して、もう一度追加してください。`,
                 ]
               : []),
-            ...(names.includes(UNSURE)
+            ...(left.includes(UNSURE)
               ? [
                   'まだ追加していない名前: 健太。次に入力したメールアドレスの人の姓かもしれません。別の人なら、もう一度追加してください。',
                 ]
@@ -127,7 +135,9 @@ const expected = ({ names, reply, after, recent }: History) => {
               : []),
           ]),
     ],
-    足した人数: addedText(found, reply),
+    // 健太はもう選んである
+    足した人数:
+      after === 'もう一度追加する' ? '新しく追加した人はいません' : addedText(found, reply),
     // 押したボタンが消えても、キーボードで続けられる
     欄の近くにフォーカス: after === '佐藤を選ぶ' || after === '前と同じ人を足す',
     前と同じ人: recent === 'ある' && after !== '前と同じ人を足す',
@@ -136,7 +146,10 @@ const expected = ({ names, reply, after, recent }: History) => {
         ? []
         : names.length > 50
           ? [50, 1]
-          : [names.filter((n) => n !== TOO_LONG && n !== UNSURE).length],
+          : [
+              names.filter((n) => n !== TOO_LONG && n !== UNSURE).length,
+              ...(after === 'もう一度追加する' ? [1] : []),
+            ],
   };
 };
 
@@ -217,6 +230,8 @@ async function play({ names, typed, reply, after, recent }: History) {
         .join('\n'),
     );
   }
+  if (after === 'もう一度追加する') await click(ADD);
+  if (after === '残りを消す') await write('');
   if (after === '前と同じ人を足す') await click(PREVIOUS);
   const handlesIn = (selector: string) =>
     [...document.querySelectorAll(selector)].map((e) => e.textContent?.match(/@\w+/)?.[0]);
