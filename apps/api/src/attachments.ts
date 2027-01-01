@@ -80,6 +80,7 @@ export function attachmentsRouter(deps: AppDeps) {
     file: File,
     errors: {
       UNSUPPORTED_MEDIA_TYPE: () => Error;
+      HEIC_NOT_SUPPORTED: () => Error;
       PAYLOAD_TOO_LARGE: (options: { data: { fileMaxMib: number } }) => Error;
       UPLOAD_QUOTA_EXCEEDED: (options: {
         data: { uploadQuotaGib: number; usedBytes: number };
@@ -101,6 +102,7 @@ export function attachmentsRouter(deps: AppDeps) {
       },
     );
     if (result.kind === 'unsupported_type') throw errors.UNSUPPORTED_MEDIA_TYPE();
+    if (result.kind === 'heic_photo') throw errors.HEIC_NOT_SUPPORTED();
     if (result.kind === 'too_large') throw errors.PAYLOAD_TOO_LARGE({ data: { fileMaxMib } });
     if (result.kind === 'over_quota') {
       throw errors.UPLOAD_QUOTA_EXCEEDED({
