@@ -50,15 +50,23 @@ async function play(history: readonly Press[]): Promise<Told[]> {
   let press: Press | undefined;
   let unreadable = false;
   let state: TaskChecksState = { done: new Set(), version: 1, sending: false, failure: null };
+  let calls = 0;
+  /** 同じ要求を送り続ける誤りで検査が止まらないよう、2 回押すだけでは届かない回数から先は答えない */
+  const answer = async () => {
+    calls++;
+    if (calls > 50) await new Promise(() => {});
+  };
   const checks = createTaskChecks({
     version: 1,
     lines: [1, 2],
     store: {
       read: async () => {
+        await answer();
         if (unreadable) throw new TypeError('通信断');
         return server;
       },
       write: async ({ version, markdown }) => {
+        await answer();
         if (press?.write === '断られる') throw new TaskRefused();
         if (press?.write !== '届かない') {
           if (version !== server.version) throw new TaskChanged();
