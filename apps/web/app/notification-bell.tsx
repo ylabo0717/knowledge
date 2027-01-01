@@ -55,8 +55,8 @@ export function NotificationBell() {
   const { error, clearError, readAll } = useReadAll();
   useEffect(
     () =>
-      onNotificationsRead(() => {
-        unseenNotifications.track(browserApi.notifications.count());
+      onNotificationsRead((elsewhere) => {
+        if (elsewhere) unseenNotifications.track(browserApi.notifications.count());
         if (open) load();
       }),
     [open, load],

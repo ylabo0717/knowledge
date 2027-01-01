@@ -144,6 +144,9 @@ export const backlink = noteSummary.extend({
 /** 内部リンクの下見（GET /notes/link-previews）で 1 回に送れるノートの ID の数 */
 export const LINK_PREVIEW_MAX = 30;
 
+/** 通知を既読にする要求（POST /notifications/read）で、1 回に送れるコメントの数 */
+export const READ_COMMENTS_MAX = 100;
+
 /**
  * 内部リンクの下見。excerpt は公開中の版の本文の書き出しの平文（見出し・コード・画像・カードを除き、長ければ「…」で縮める）。
  * 書き出しを作る前に公開したままのノートは null
@@ -6721,7 +6724,7 @@ export const contract = {
         z.union([
           z.strictObject({ notificationId: z.guid() }),
           z.strictObject({ noteId: z.guid() }),
-          z.strictObject({ commentIds: z.array(z.guid()).min(1).max(100) }),
+          z.strictObject({ commentIds: z.array(z.guid()).min(1).max(READ_COMMENTS_MAX) }),
           shownNotifications,
         ]),
       )

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { CommentThread } from '../../../lib/api';
+import { writtenComments } from '../../../lib/comment-pages';
 import { commentAnchor } from '../../../lib/note-sections';
 import { readNotifications } from '../../../lib/notification-reads';
 import { createSeenComments } from '../../../lib/seen-comments';
@@ -23,11 +24,9 @@ export function SeenComments({ threads, userId }: { threads: CommentThread[]; us
   );
   useEffect(() => {
     const ids = new Map<Element, string>();
-    for (const thread of threads) {
-      for (const comment of thread.deleted ? thread.replies : [thread, ...thread.replies]) {
-        const time = document.getElementById(commentAnchor(comment.id))?.querySelector('time');
-        if (time && comment.author.id !== userId) ids.set(time, comment.id);
-      }
+    for (const comment of writtenComments(threads)) {
+      const time = document.getElementById(commentAnchor(comment.id))?.querySelector('time');
+      if (time && comment.author.id !== userId) ids.set(time, comment.id);
     }
     if (ids.size === 0) return;
     const observer = new IntersectionObserver((entries) => {

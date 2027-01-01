@@ -99,12 +99,15 @@ beforeEach(() => {
   vi.stubGlobal(
     'IntersectionObserver',
     class {
+      // 書く欄も同じ仕組みで見張るので、やめるときは自分の分だけを消す
+      private readonly targets: Element[] = [];
       constructor(private readonly seen: (entries: object[]) => void) {}
       observe(target: Element) {
+        this.targets.push(target);
         watched.set(target, (isIntersecting) => this.seen([{ target, isIntersecting }]));
       }
       disconnect() {
-        watched.clear();
+        for (const target of this.targets) watched.delete(target);
       }
     },
   );

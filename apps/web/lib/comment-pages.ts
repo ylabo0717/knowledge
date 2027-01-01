@@ -20,6 +20,10 @@ export async function firstComments(
   return { threads: await embed(list.comments), continues: list.nextCursor !== null };
 }
 
+/** 一覧のコメントと返信を、上から順に並べたもの。削除の印は除く */
+export const writtenComments = (threads: CommentThread[]) =>
+  threads.flatMap((thread) => (thread.deleted ? thread.replies : [thread, ...thread.replies]));
+
 /**
  * コメントの一覧を、続きのページもすべて読む。1 度に返せる大きさには上限がある（GET /notes/{id}/comments）。
  * read は cursor（先頭なら undefined）のページを読む

@@ -73,12 +73,13 @@ function readRange(recipientId: string, target: NotificationReadTarget): SQL[] |
   }
   const id = 'throughId' in target ? target.throughId : target.notificationId;
   if (!isUuid(id)) return null;
-  return 'throughId' in target
-    ? [upTo(recipientId, id)]
-    : [
-        upTo(recipientId, id),
-        sql`${inboxKey} = (select ${inboxKey} from ${notifications} where id = ${id}::uuid)`,
-      ];
+  const range = [upTo(recipientId, id)];
+  if ('notificationId' in target) {
+    range.push(
+      sql`${inboxKey} = (select ${inboxKey} from ${notifications} where id = ${id}::uuid)`,
+    );
+  }
+  return range;
 }
 
 /** 通知の記録。通知のモジュールが持つテーブル（notifications）だけを読み書きする */

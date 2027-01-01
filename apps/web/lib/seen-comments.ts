@@ -1,5 +1,4 @@
-/** 1 回に送れるコメントの数（POST /notifications/read の commentIds の上限） */
-const MAX_IDS = 100;
+import { READ_COMMENTS_MAX } from '@knowledge/contract';
 
 /**
  * 画面に出たコメントの通知を既読にする。出たばかりのものは、スクロールで通り過ぎただけかもしれないので、しばらく見え続けてから送る。
@@ -12,20 +11,18 @@ export function createSeenComments(
 ) {
   /** 見え始めたコメントと、数えるのをやめる関数 */
   const waiting = new Map<string, () => void>();
-  const unsent = new Set<string>();
+  /** しばらく見え続けたコメント。届いたら sent にも入れる */
+  const seen = new Set<string>();
   const sent = new Set<string>();
   let sending = false;
   const send = async (): Promise<void> => {
-    const ids = [...unsent].slice(0, MAX_IDS);
+    const ids = [...seen].filter((id) => !sent.has(id)).slice(0, READ_COMMENTS_MAX);
     if (sending || ids.length === 0) return;
     sending = true;
     const done = await read(ids);
     sending = false;
     if (!done) return;
-    for (const id of ids) {
-      unsent.delete(id);
-      sent.add(id);
-    }
+    for (const id of ids) sent.add(id);
     return send();
   };
   return {
@@ -36,8 +33,7 @@ export function createSeenComments(
       const cancel = afterVisible(() => {
         for (const id of fresh) {
           waiting.delete(id);
-          // 送っている間に隠れてまた見え、数えている間に届いていることがある
-          if (!sent.has(id)) unsent.add(id);
+          seen.add(id);
         }
         void send();
       });
