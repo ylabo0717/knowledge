@@ -116,7 +116,8 @@ export async function suggestAwkwardly(page: Page, id: string, secret: string): 
     data: {
       kind: 'exception_to',
       condition: UNBROKEN,
-      source: { evidence: `${UNBROKEN} のタスク` },
+      // 修正提案で替わる文を根拠にすると、反映したあとは付けられなくなる
+      source: { evidence: `引用した ${LONG_URL}` },
       target: { noteId, revision: 1, evidence: LONG_URL },
       reason: LONG_URL,
     },
