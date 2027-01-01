@@ -865,8 +865,8 @@ function originalImageUrl(src: string): string {
     : src;
 }
 
-/** 本文の画像が画面に占める幅。狭い画面では画面の幅、広い画面では本文の幅（画面の globals.css の note-body）までになる */
-const BODY_SIZES = '(max-width: 48rem) 100vw, 48rem';
+/** 本文の画像が画面に占める幅。狭い画面では画面の幅、広い画面では本文の幅（画面の globals.css で、読む画面の幅 842px から面の余白と枠を引いた 760px）までになる */
+const BODY_SIZES = '(max-width: 760px) 100vw, 760px';
 
 /**
  * 添付の画像に縦横を書き、小さくした写真があれば、画面の細かさに合うほうをブラウザーに選ばせる（拡大するときは画面が src の本体を読む）。ブラウザーが、画像が届く前にその場所を空け、下の文章が動かない（幅に収めるのは画面の CSS）。

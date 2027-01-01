@@ -1153,7 +1153,7 @@ describe('renderNote', () => {
 
     it('幅の広い写真は、小さくした写真と本体を並べ、ブラウザーに選ばせる。src は本体のまま', async () => {
       expect(await html(`![配線](${src})`, 1600)).toBe(
-        `<p><img src="${src}" alt="配線" width="4000" height="3000" loading="lazy" srcset="${src}?variant=small 1600w, ${src} 4000w" sizes="(max-width: 48rem) 100vw, 48rem"></p>`,
+        `<p><img src="${src}" alt="配線" width="4000" height="3000" loading="lazy" srcset="${src}?variant=small 1600w, ${src} 4000w" sizes="(max-width: 760px) 100vw, 760px"></p>`,
       );
     });
 

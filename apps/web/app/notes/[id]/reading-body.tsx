@@ -254,6 +254,18 @@ function zoomButton(label: string, t: Words<'Figure'>, locale: Locale): HTMLButt
 }
 
 /**
+ * 画像の本体の縦横。小さくした写真も並べた画像（srcset）は、読み込んだ縦横が本体のものではないので、書いてある縦横（本体のもの）を使う。
+ * ほかは読み込んだ縦横を使い、まだ読み込んでいなければ書いてある縦横を使う（「使い方」の写真には、画素の半分の縦横が書いてある）
+ */
+function originalSize(image: HTMLImageElement): { width: number; height: number } {
+  const loaded = image.srcset === '';
+  return {
+    width: (loaded && image.naturalWidth) || Number(image.getAttribute('width')),
+    height: (loaded && image.naturalHeight) || Number(image.getAttribute('height')),
+  };
+}
+
+/**
  * 押された所（clicked）が図か「拡大」なら、拡大して見せる図。リンク付きの画像そのものはリンクに任せる（null）
  */
 function zoomTargetOf(clicked: Element, t: Words<'Figure'>): ZoomTarget | null {
@@ -268,11 +280,7 @@ function zoomTargetOf(clicked: Element, t: Words<'Figure'>): ZoomTarget | null {
       trigger: imageButton,
       title: image.alt || t('image'),
       caption: image.closest('figure')?.querySelector('figcaption')?.textContent ?? null,
-      // 書いてある縦横は本体のもの。本文に出ているのは小さくした写真かもしれないので、書いてあればそちらを使う
-      natural: {
-        width: Number(image.getAttribute('width')) || image.naturalWidth,
-        height: Number(image.getAttribute('height')) || image.naturalHeight,
-      },
+      natural: originalSize(image),
       figure: { kind: 'image', src: image.src, alt: image.alt },
     };
   }

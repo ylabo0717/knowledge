@@ -127,6 +127,18 @@ it('小さくした写真で出ている画像も、「拡大」では本体を�
   expect(enlarged?.getAttribute('height')).toBe('3000');
 });
 
+it('縦横を画素より小さく書いた画像（「使い方」の写真）は、「拡大」で画素の縦横まで大きくできる', async () => {
+  vi.stubGlobal('fetch', async () => new Response());
+  await show('<p><img src="/help/a.png" alt="画面" width="1280" height="800"></p>');
+  const shown = document.querySelector('img');
+  if (!shown) throw new Error('画像がない');
+  Object.defineProperties(shown, { naturalWidth: { value: 2560 }, naturalHeight: { value: 1600 } });
+  await act(async () => document.querySelector<HTMLElement>('.figure-zoom > button')?.click());
+  const enlarged = document.querySelector('[role="dialog"] img');
+  expect(enlarged?.getAttribute('width')).toBe('2560');
+  expect(enlarged?.getAttribute('height')).toBe('1600');
+});
+
 it('読み込めなかった画像の「拡大」を押すと、画像の代わりに、表示できないことを出す', async () => {
   vi.stubGlobal('fetch', async () => new Response(null, { status: 404 }));
   await show('<p><img src="/files/1/a.png" alt="構成" width="640" height="480"></p>');
