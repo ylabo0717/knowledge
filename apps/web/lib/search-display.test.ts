@@ -22,6 +22,10 @@ import {
 
 const t = { condition: wordsIn('SearchConditions'), text: wordsIn('SearchDisplay') };
 
+/** 提案の文とリンク先 */
+const retryLinks = (...args: Parameters<typeof searchRetries>) =>
+  searchRetries(...args).map(({ label, path }) => ({ label, path }));
+
 describe('検索の結果の見せ方', () => {
   it('API が返した正規表現（highlights）に一致したところを、英字の大文字と小文字を区別せずに印を付けて分ける', () => {
     expect(highlightParts('測定CSVの取込で、csv を確認する', ['Csv'])).toEqual([
@@ -205,7 +209,7 @@ describe('検索の結果の見せ方', () => {
     // 変えない条件はそのまま URL に残す（並び順は結果の有無を変えないので、提案では変えない）
     const url = (params: Record<string, string>) => `/search?${new URLSearchParams(params)}`;
     const kept = { sort: 'updated', target: 'title', period: '7d', scope: 'bookmarks' };
-    expect(searchRetries(query, t, false)).toEqual([
+    expect(retryLinks(query, t, false)).toEqual([
       {
         label: '検索対象を「ブックマーク内」から「すべてのノート」に変更',
         path: url({
@@ -261,7 +265,7 @@ describe('検索の結果の見せ方', () => {
 
   /** 言葉だけを変える提案の、変えたあとの言葉。検索範囲はいちばん広い（添付ファイルも含む）ので、広げる提案は出ない */
   const changedWords = (q: string, match: SearchMatch = 'all') =>
-    searchRetries({ q, match, sort: 'relevance', target: 'withAttachments' }, t, false).map(
+    retryLinks({ q, match, sort: 'relevance', target: 'withAttachments' }, t, false).map(
       ({ label, path }) => [new URL(path, 'http://localhost').searchParams.get('q'), label],
     );
 
@@ -308,7 +312,7 @@ describe('検索の結果の見せ方', () => {
   it('番号の途中にも一致させる提案は、識別子の語があって、一致が広くなるときだけ出す。ほかの条件は変えない', () => {
     const base = { q: 'ERR_4 復旧', sort: 'updated', target: 'withAttachments' } as const;
     const partial = (match: SearchMatch, hasIdentifierTerms = true) =>
-      searchRetries({ ...base, match }, t, hasIdentifierTerms);
+      retryLinks({ ...base, match }, t, hasIdentifierTerms);
     const path = `/search?${new URLSearchParams({ q: 'ERR_4 復旧', match: 'partial', sort: 'updated', target: 'withAttachments' })}`;
     expect(partial('all')).toEqual([
       {
@@ -322,13 +326,13 @@ describe('検索の結果の見せ方', () => {
     expect(partial('all', false)).toEqual([]);
     // 連続一致は番号の途中にも一致するので、語に分けるときも、番号全体で照合するすべての語ではなくこちらに変える
     expect(partial('literal')).toMatchObject([{ path }]);
-    expect(searchRetries({ ...base, q: 'ERR_4', match: 'literal' }, t, true)).toEqual([]);
+    expect(retryLinks({ ...base, q: 'ERR_4', match: 'literal' }, t, true)).toEqual([]);
   });
 
   it('すべての語に変える提案は、連続一致で言葉に空白があり、すべての語で探せる数（上限まで）のときだけ出す', () => {
     const base = { sort: 'relevance', target: 'withAttachments' } as const;
     const labels = (q: string, match: 'all' | 'literal') =>
-      searchRetries({ ...base, q, match }, t, false).map((retry) => retry.label);
+      retryLinks({ ...base, q, match }, t, false).map((retry) => retry.label);
     const toAll = '検索方法を「連続一致」から「すべての語」に変更';
     expect(labels('CSV　先頭ゼロ', 'literal')).toEqual([toAll]);
     expect(labels('a b c d e f g h', 'literal')).toEqual([toAll]);
@@ -345,7 +349,7 @@ describe('検索の結果の見せ方', () => {
   it('言葉なしで書いた人・タグで絞った一覧の提案は、残りの絞り込みがあるときだけ、書いた人かタグを 1 つ外す', () => {
     const base = { q: '', match: 'literal', sort: 'relevance', target: 'any' } as const;
     // # で始まるタグは、URL で同じタグを指す形（tagParam）にして残す
-    expect(searchRetries({ ...base, author: 'alice', tag: '#csv' }, t, false)).toEqual([
+    expect(retryLinks({ ...base, author: 'alice', tag: '#csv' }, t, false)).toEqual([
       {
         label: '書いた人「@alice」の絞り込みを外す',
         path: `/search?${new URLSearchParams({ q: '', tag: '##csv' })}`,
@@ -355,18 +359,18 @@ describe('検索の結果の見せ方', () => {
         path: `/search?${new URLSearchParams({ q: '', author: 'alice' })}`,
       },
     ]);
-    expect(searchRetries({ ...base, author: 'alice', scope: 'bookmarks' }, t, false)).toEqual([
+    expect(retryLinks({ ...base, author: 'alice', scope: 'bookmarks' }, t, false)).toEqual([
       {
         label: '検索対象を「ブックマーク内」から「すべてのノート」に変更',
         path: '/search?q=&author=alice',
       },
     ]);
     // 1 つしか絞っていなければ、外すと探すものがなくなるので出さない
-    expect(searchRetries({ ...base, author: 'alice' }, t, false)).toEqual([]);
-    expect(searchRetries({ ...base, tag: '#csv' }, t, false)).toEqual([]);
+    expect(retryLinks({ ...base, author: 'alice' }, t, false)).toEqual([]);
+    expect(retryLinks({ ...base, tag: '#csv' }, t, false)).toEqual([]);
     // 言葉で探すときだけの条件（一致のしかた・探すところ・期間）は、言葉がなければ提案しない
     expect(
-      searchRetries(
+      retryLinks(
         {
           ...base,
           target: 'title',
@@ -388,18 +392,18 @@ describe('検索の結果の見せ方', () => {
   it('AI 生成を除いていて一致がなければ、除くのをやめる提案を出す。言葉なしの一覧でも、書いた人かタグが残れば出す', () => {
     const base = { match: 'all', sort: 'relevance', target: 'withAttachments' } as const;
     const label = '「AI 生成を除く」の絞り込みを外す';
-    expect(searchRetries({ ...base, q: '設計', aiGenerated: 'hide' }, t, false)).toEqual([
+    expect(retryLinks({ ...base, q: '設計', aiGenerated: 'hide' }, t, false)).toEqual([
       { label, path: searchPath({ ...base, q: '設計' }) },
     ]);
-    expect(
-      searchRetries({ ...base, q: '', author: 'alice', aiGenerated: 'hide' }, t, false),
-    ).toEqual([{ label, path: searchPath({ ...base, q: '', author: 'alice' }) }]);
+    expect(retryLinks({ ...base, q: '', author: 'alice', aiGenerated: 'hide' }, t, false)).toEqual([
+      { label, path: searchPath({ ...base, q: '', author: 'alice' }) },
+    ]);
   });
 
   it('探すところの提案は 1 段だけ広げる（タイトルのみはタイトルと本文へ、タイトルと本文は添付ファイルも含むへ）。添付ファイルも含むなら出さない', () => {
     const base = { q: '設計', match: 'all', sort: 'relevance' } as const;
     const targetRetries = (target: 'any' | 'title' | 'withAttachments') =>
-      searchRetries({ ...base, target }, t, false).filter((retry) =>
+      retryLinks({ ...base, target }, t, false).filter((retry) =>
         retry.label.startsWith('検索範囲'),
       );
     expect(targetRetries('title')).toEqual([
@@ -419,7 +423,7 @@ describe('検索の結果の見せ方', () => {
 
   it('言葉で探すときの提案も、残すタグは URL で同じタグを指す形にする', () => {
     expect(
-      searchRetries(
+      retryLinks(
         {
           q: '設計',
           match: 'all',
@@ -724,7 +728,7 @@ describe('検索の結果の見せ方', () => {
     });
 
     it('一致がないときに探すところを広げる提案は、おすすめのまま添付ファイルも含める', () => {
-      const targetRetries = searchRetries(query, t, false).filter((retry) =>
+      const targetRetries = retryLinks(query, t, false).filter((retry) =>
         retry.label.startsWith('検索範囲'),
       );
       expect(targetRetries).toEqual([
@@ -740,7 +744,7 @@ describe('検索の結果の見せ方', () => {
         },
       ]);
       expect(
-        searchRetries(query, t, false).find((retry) => retry.label.startsWith('期間'))?.path,
+        retryLinks(query, t, false).find((retry) => retry.label.startsWith('期間'))?.path,
       ).toBe(url({ q: 'CSV 先頭ゼロ', match: 'hybrid', tag: 'db' }));
     });
 
@@ -768,7 +772,7 @@ describe('検索の結果の見せ方', () => {
 it.each(['all', 'hybrid'] as const)(
   'ブックマーク内の「162,000」が0件なら桁区切りなしで再検索できる（%s）',
   (match) => {
-    const retries = searchRetries(
+    const retries = retryLinks(
       { q: '162,000', match, scope: 'bookmarks', sort: 'relevance', target: 'withAttachments' },
       t,
       false,
