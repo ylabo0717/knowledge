@@ -305,8 +305,8 @@ export type DuplicateNoteResult =
 
 /**
  * 自分のノートの下書きと同じ内容（タイトル・タグ・絵文字・AI 生成の印・本文・公開範囲・読める人）で、新しい下書きを作る
- * （POST /notes/{id}/duplicate）。もとの公開状態・反応・コメント・版・関係・共同編集者は引き継がない。できるのは持ち主だけ。
- * 画面のログインからだけなので、作った下書きは人が書いているものとして扱う。
+ * （POST /notes/{id}/duplicate）。公開していない AI の編集があることも引き継ぐ。もとの公開状態・反応・コメント・版・関係・共同編集者は引き継がない。できるのは持ち主だけ。
+ * 画面のログインからだけなので、作ったのは人とする。
  * 同じ key の送り直しには、もとか複製をあとで書き換えていても、先に作った複製を返す（作るのは 1 つで、本人がその複製を開く）
  */
 export async function duplicateNote(
@@ -328,15 +328,38 @@ export async function duplicateNote(
     body: source.body,
     relations: [],
   };
+  const id = deps.ids.newId();
+  const at = deps.clock.now();
+  let history: NoteHistory = {
+    kind: sameContent(content, EMPTY_CONTENT) ? 'empty' : 'session',
+  };
+  if (source.hasUnpublishedAgentEdits) {
+    // AI が書いた内容を、確かめないまま公開しないよう、複製でも公開の確認で知らせる。印は版が持つので、初めから版 1 を作る
+    const revision = newRevision(
+      {
+        id: deps.ids.newId(),
+        number: 1,
+        authorId: viewer.userId,
+        authorType: 'human',
+        tokenId: null,
+        startedAt: at,
+        endedAt: at,
+        trigger: 'leave',
+        agentRevision: 1,
+      },
+      { before: '', body: content.body },
+    );
+    history = { kind: 'revision', revision };
+  }
   const result = await deps.notes.create({
-    id: deps.ids.newId(),
+    id,
     ownerId: viewer.userId,
     authorType: 'human',
     ...content,
     visibility: source.visibility,
-    at: deps.clock.now(),
-    history: { kind: sameContent(content, EMPTY_CONTENT) ? 'empty' : 'session' },
-    events: [],
+    at,
+    history,
+    events: history.kind === 'revision' ? [revisionCreated(id, history.revision)] : [],
     idempotency,
     readerIds: access.readerIds,
     // ファイルを読めるのは、上げた本人が書き入れたノートだけ。作る人の記録にすると、共同編集者の入れた画像が、もとのノートを完全に

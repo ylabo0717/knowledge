@@ -24,11 +24,15 @@ export function DuplicateNoteButton({ id }: { id: string }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** 作ろうとしている複製の Idempotency-Key。できたと分かるまで変えず、応答が届かずに押し直しても 2 つ作らない */
+  /**
+   * 作ろうとしている複製の Idempotency-Key。できたと分かるまで変えず、応答が届かずに押し直しても 2 つ作らない。
+   * ほかの画面へ移って戻ったら捨てる。その間にこのノートを書き換えていると、同じ key では書き換える前の複製が開くため
+   */
   const key = useRef<string | null>(null);
   const move = useRef<PendingMove | null>(null);
   // 複製したあとか、待つ間に離れたこの画面に「戻る」で来たとき（effect がやり直される）に呼ぶ
   const shownAgain = useEffectEvent(() => {
+    key.current = null;
     if (move.current === null) setPending(false);
     else move.current = startMove();
   });

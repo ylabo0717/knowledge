@@ -6130,6 +6130,31 @@ describe('自分のノートの複製（POST /notes/{id}/duplicate）', () => {
     );
   });
 
+  it('公開していない AI の編集があれば、複製した人が続きを書いても、公開の前に分かる', async () => {
+    const { send, duplicate, cookies, alice, id } = await withNote();
+    const copied = async () => (await duplicate(cookies.alice)).json();
+    expect((await copied()).hasUnpublishedAgentEdits).toBe(false);
+    const before = await (await send('GET', `/notes/${id}/draft`, cookies.alice)).json();
+    const written = await send(
+      'PATCH',
+      `/notes/${id}`,
+      alice.token(),
+      { markdown: '決まったこと\n\nAI が書き足した' },
+      { 'if-match': `"${before.version}"` },
+    );
+    expect(written.status).toBe(200);
+    const copy = await copied();
+    expect(copy.hasUnpublishedAgentEdits).toBe(true);
+    const edited = await send(
+      'PATCH',
+      `/notes/${copy.id}`,
+      cookies.alice,
+      { title: '第 2 回の議事録' },
+      { 'if-match': `"${copy.version}"` },
+    );
+    expect(await edited.json()).toMatchObject({ hasUnpublishedAgentEdits: true });
+  });
+
   it('同じ key の送り直しでは 1 つだけ作り、複製を書き換えたあとでもその複製を返す。key をほかに使えば 422', async () => {
     const { send, duplicate, cookies, id } = await withNote();
     const first = await (await duplicate(cookies.alice, 'copy-1')).json();

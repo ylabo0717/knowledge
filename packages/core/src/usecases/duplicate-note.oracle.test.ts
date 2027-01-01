@@ -26,6 +26,8 @@ const contents = {
   画像: { body: [EDITED, UNRECORDED].map((id) => `![図](/files/${id}/a.png)`).join('\n') },
   全部: { title: '議事録', tags: ['定例'], emoji: '📝', aiGenerated: true, body: '決まったこと' },
 } as const;
+/** 公開していない AI の編集があるか */
+const agentEdits = [false, true];
 const keep = <K extends string>(o: Record<K, unknown>) => Object.keys(o) as K[];
 
 const histories = keep(viewers).flatMap((viewer) =>
@@ -34,14 +36,17 @@ const histories = keep(viewers).flatMap((viewer) =>
       (['公開した', '未公開', 'ゴミ箱', 'ない'] as const).flatMap((state) =>
         keep(contents).flatMap((content) =>
           // 同じ key で先に作ったノート。同じ複製・ゴミ箱に移した複製・ほかの要求で作ったもの
-          (['ない', '複製', 'ゴミ箱の複製', 'ほかの要求'] as const).map((earlier) => ({
-            viewer,
-            role,
-            visibility,
-            state,
-            content,
-            earlier,
-          })),
+          (['ない', '複製', 'ゴミ箱の複製', 'ほかの要求'] as const).flatMap((earlier) =>
+            agentEdits.map((agent) => ({
+              viewer,
+              role,
+              visibility,
+              state,
+              content,
+              earlier,
+              agent,
+            })),
+          ),
         ),
       ),
     ),
@@ -69,6 +74,7 @@ const sourceOf = (history: History) =>
     deletedAt: history.state === 'ゴミ箱' ? new Date(0) : null,
     publishedRevision: history.state === '公開した' ? 2 : null,
     ...filled(history.content),
+    hasUnpublishedAgentEdits: history.agent,
     relations: [{ target: 'n-9' }],
     version: 7,
     pinned: true,
@@ -108,7 +114,14 @@ async function duplicate(history: History) {
   });
   return {
     答え: 'draft' in result ? { kind: result.kind, id: result.draft.id } : result,
-    作ったもの: made.map((creation) => ({ ...creation, at: creation.at.getTime() })),
+    作ったもの: made.map(({ at, history: first, events, ...creation }) => ({
+      ...creation,
+      at: at.getTime(),
+      history: first.kind,
+      agentRevision: first.kind === 'revision' ? first.revision.agentRevision : null,
+      author: first.kind === 'revision' ? first.revision.authorType : null,
+      events: events.map(({ type }) => type),
+    })),
   };
 }
 
@@ -132,14 +145,14 @@ oracleProperty({
   owns: ['src/usecases/notes.ts#duplicateNote'],
   law: {
     statement:
-      '複製できるのは、ゴミ箱にない自分のノートだけ。下書きの内容・公開範囲・読める人と、本文にあるファイルを書き入れた人をそのまま引き継いだ、関係も版もイベントもない新しい下書きを 1 つだけ作る。送り直しでは作らず、先に作った複製を返す。',
+      '複製できるのは、ゴミ箱にない自分のノートだけ。下書きの内容・公開範囲・読める人と、本文にあるファイルを書き入れた人をそのまま引き継いだ、関係のない新しい下書きを 1 つだけ作る。公開していない AI の編集があるときだけ、その印を持つ版も作る。送り直しでは作らず、先に作った複製を返す。',
     authority: 'issue #548 の完了条件',
     limits:
       'もとを消しても画像が残るかと、読める人の保存は adapters の共通テスト、key の照合は API のテストで確かめる。',
   },
   histories,
-  label: ({ viewer, role, visibility, state, content, earlier }) =>
-    `${viewer}（${role}）・${visibility}・${state}・${content}・先に作ったもの${earlier}`,
+  label: ({ viewer, role, visibility, state, content, earlier, agent }) =>
+    `${viewer}（${role}）・${visibility}・${state}・${content}・先に作ったもの${earlier}${agent ? '・AI の編集あり' : ''}`,
   model: (history) => {
     const answer = answerOf(history);
     return {
@@ -155,8 +168,14 @@ oracleProperty({
                 relations: [],
                 visibility: history.visibility,
                 at: 0,
-                history: { kind: history.content === '空' ? 'empty' : 'session' },
-                events: [],
+                history: history.agent
+                  ? 'revision'
+                  : history.content === '空'
+                    ? 'empty'
+                    : 'session',
+                agentRevision: history.agent ? 1 : null,
+                author: history.agent ? 'human' : null,
+                events: history.agent ? ['note.revision_created'] : [],
                 idempotency: { key: 'k', fingerprint: 'same' },
                 readerIds: history.visibility === 'restricted' ? ['u-reader'] : [],
                 attachmentWriters:

@@ -618,7 +618,7 @@ export interface LoginAttemptRepository {
  * 作った時点の版とセッションの状態。
  * - empty: タイトルも本文も空。版もセッションもない
  * - session: 人が中身を書いて作った。持ち主の編集セッションを開き、版は区切りのきっかけで作る
- * - revision: AI が中身を書いて作った。人の編集と混ぜないよう、セッションを開かずに版 1 を作る
+ * - revision: AI が中身を書いて作ったか、公開していない AI の編集があるノートを人が複製した。セッションを開かずに版 1 を作る
  */
 export type NoteHistory =
   { kind: 'empty' } | { kind: 'session' } | { kind: 'revision'; revision: NewRevision };

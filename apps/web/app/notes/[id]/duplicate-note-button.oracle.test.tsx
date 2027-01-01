@@ -41,8 +41,11 @@ function walk({ saved, moves }: Given): Seen[] | null {
     if (move === '離れる' || move === '押す' ? away : move === '戻る' ? !away : !waiting)
       return null;
     if (move === '離れる') away = true;
-    else if (move === '戻る') away = false;
-    else if (move === '押す') {
+    else if (move === '戻る') {
+      // 離れている間に書き換えたかもしれないので、次は新しい複製にする
+      away = false;
+      unsettled = false;
+    } else if (move === '押す') {
       if (!waiting) {
         notice = saved ? '' : '保存できない';
         if (saved) {
@@ -165,7 +168,7 @@ oracleProperty({
   owns: ['app/notes/[id]/duplicate-note-button.tsx'],
   law: {
     statement:
-      '「複製」は、保存できた内容だけを 1 回送り、応答が届かずに押し直したときだけ同じ key で送る。できたら、画面を離れていなければ複製の書く画面へ移る。失敗したら理由を出し、また押せる。',
+      '「複製」は、保存できた内容だけを 1 回送り、応答が届かず、画面を離れずに押し直したときだけ同じ key で送る。できたら、画面を離れていなければ複製の書く画面へ移る。失敗したら理由を出し、また押せる。',
     authority: 'issue #548 と、CLAUDE.md の書き込みの原則',
     limits: `画面での操作と応答を ${LENGTH} 手まで。何を写すかは core と API のテストで確かめる。`,
   },
