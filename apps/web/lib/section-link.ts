@@ -16,11 +16,16 @@ export interface SectionLink {
 
 /**
  * 最新のこの節のリンク（/notes/{ID}?revision={版}&heading={アンカー}）。開くといつも最新の公開版を出し、版が変わっていれば知らせる。
- * ページの中の位置（#）は付けない。ブラウザーが先に移らないようにし、着いた画面が版を比べてから移るかを決める
+ * ページの中の位置（#）は付けない。ブラウザーが先に移らないようにし、着いた画面が版を比べてから移るかを決める。
+ * 節が分からなければ（heading が null）、ノートのパス
  */
-export function sectionLinkPath(id: string, link: SectionLink): string {
-  const query = new URLSearchParams({ revision: String(link.revision), heading: link.heading });
-  return `/notes/${encodeURIComponent(id)}?${query}`;
+export function sectionLinkPath(
+  id: string,
+  { revision, heading }: { revision: number; heading: string | null },
+): string {
+  const note = `/notes/${encodeURIComponent(id)}`;
+  if (heading === null) return note;
+  return `${note}?${new URLSearchParams({ revision: String(revision), heading })}`;
 }
 
 /** この版の全文のリンク（版の画面の Markdown の全文）。版はあとで変わらないが、節の位置へは移らない */

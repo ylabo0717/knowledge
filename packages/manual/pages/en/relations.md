@@ -16,6 +16,17 @@ In the editor for your note, select the supporting text, then select **Relations
 
 Readers see the relation after you publish your note.
 
+## Get suggested relations from an agent
+
+You don't have to look for related notes yourself. An agent can suggest relations, and you review them one at a time.
+
+1. Follow [Connect an AI agent](/help/connect-ai) and use a token with **Suggestions only** access.
+2. Give the agent the address of the editor and ask something like “Find notes that this note is an exception to or supplements, and suggest the relations.”
+3. Go back to the editor and select **Suggested relations** near the tags.
+4. Check the text from both notes and the reason. Select **Accept** to add the relation or **Decline** if you don't want it. To read the whole other note, select **Open the other note**.
+
+Readers see an accepted relation after you publish your note. You can keep editing and publishing while suggestions are waiting.
+
 ## Follow relations
 
 ![A note with a relation. The exception under the heading and Related to this section are numbered](/manual/en/relations-read.png)

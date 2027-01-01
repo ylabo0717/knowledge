@@ -148,12 +148,13 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             .insert(siteSettings)
             .values(values)
             .onConflictDoUpdate({ target: siteSettings.id, set: values });
-          saving = new PostgresSiteSettingsRepository(second.db).update(
-            settingsOf(['PC', 'パソコン']),
-            base,
-            audit,
-          );
-          await testDb.untilWaiting(1);
+          ({ finished: saving } = await testDb.untilQueued(() =>
+            new PostgresSiteSettingsRepository(second.db).update(
+              settingsOf(['PC', 'パソコン']),
+              base,
+              audit,
+            ),
+          ));
         });
         expect(await saving).toBe(false);
         expect(await new PostgresSiteSettingsRepository(testDb.db).get()).toEqual(
@@ -210,8 +211,9 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         // alice が bob を外すトランザクションが終わる前に、bob が alice を外しに来る
         await first.db.transaction(async (tx) => {
           await tx.update(schema.users).set({ role: 'member' }).where(eq(schema.users.id, bob));
-          answer = new PostgresUserRepository(second.db).setRole(alice, 'member', audit);
-          await testDb.untilWaiting(1);
+          ({ finished: answer } = await testDb.untilQueued(() =>
+            new PostgresUserRepository(second.db).setRole(alice, 'member', audit),
+          ));
         });
         expect(await answer).toBe('actor_not_admin');
         expect(await new PostgresUserRepository(testDb.db).findById(alice)).toMatchObject({
@@ -238,8 +240,8 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             // revokeAccess と同じ順
             const own = eq(schema.users.id, user.id);
             await tx.select().from(schema.users).where(own).for('update');
-            ending = (
-              kind === 'セッション'
+            ({ finished: ending } = await testDb.untilQueued(() =>
+              (kind === 'セッション'
                 ? new PostgresSessionRepository(login.db).create({
                     userId: user.id,
                     createdAt: at,
@@ -251,8 +253,8 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
                     sso,
                     linkConfirmedAt: 0,
                   })
-            ).catch((error) => error);
-            await testDb.untilWaiting(1);
+              ).catch((error) => error),
+            ));
             await tx.update(schema.users).set({ accessGeneration: 1 }).where(own);
           });
           expect(await ending).toEqual(

@@ -335,7 +335,7 @@ describe('ほかのページへ移ったあとに残った、保存できてい�
 
   it('離れたあとで修正提案の反映を断られたと分かったら、見終えるまで、同じ版を開き直したときに続けて知らせる', async () => {
     const { session, hide, api, id } = openNote();
-    const suggestion = { id: 's1', at: 0, original: '一', replacement: '二' };
+    const suggestion = { id: 's1', fix: { at: 0, original: '一', replacement: '二' } };
     session.fire({ type: 'applySuggestion', suggestion, version: 1 });
     hide();
     await api.sent

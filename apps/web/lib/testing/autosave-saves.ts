@@ -1,3 +1,5 @@
+/** 離れるときの保存と確認、保存中の追記、応答を失った更新、関係の付け外し、修正提案の反映の場面 */
+
 import type { AutosaveEvent } from '../autosave';
 import { initialAutosave, targetOf } from '../autosave';
 import { draft, note, relation, type Scenario, start } from './autosave-scenario';
@@ -59,8 +61,10 @@ const relations = (
 });
 
 /** 「元」を「案」に直す修正提案 */
-const suggestion = { id: 's1', at: 0, original: '元', replacement: '案' };
+const suggestion = { id: 's1', fix: { at: 0, original: '元', replacement: '案' } };
 const apply = { type: 'applySuggestion', suggestion, version: 1 } as const;
+/** 関係を 1 つ付ける提案。本文は変えない */
+const adopt = { ...apply, suggestion: { id: 's1', fix: null } };
 const fixed = draft('案');
 const failure = { message: 'ログインが切れた', loginRequired: true };
 const refusal = { type: 'suggestionRefused', ...failure, current: null } as const;
@@ -79,6 +83,73 @@ export const saves: Scenario[] = [
     save: { kind: 'applySuggestion', id: 'n1', version: 1, suggestionId: 's1', draft: fixed },
     label: 'saving',
   }),
+  sequence('関係の提案の反映は、本文を変えずに送る', [adopt], {
+    state: {
+      draft: start.draft,
+      status: { kind: 'saving', sent: start.draft, applying: 's1', relation: 'adopting' },
+    },
+    save: { kind: 'applySuggestion', suggestionId: 's1', version: 1, draft: start.draft },
+    label: 'saving',
+  }),
+  sequence('反映できた関係の提案は、付いた関係を公開先に加える', [adopt, added], {
+    state: {
+      note: { version: 2 },
+      target: { relationIds: all.relationIds },
+      draft: start.draft,
+      lastSuggestion: { id: 's1', failure: null },
+    },
+    save: null,
+    label: 'saved',
+  }),
+  sequence(
+    '関係の提案の反映を待つ間に書いた分は、付いたあとに続けて保存する',
+    [adopt, append, save, added],
+    {
+      state: { draft: next, target: { relationIds: all.relationIds } },
+      save: { ...update, version: 2 },
+    },
+  ),
+  sequence(
+    '採用の応答を失い、保存し直しても付いていなければ、確認できなかったと知らせる',
+    [adopt, lost, save, { type: 'saved', current: note(2, '元') }],
+    {
+      state: { draft: start.draft, lastSuggestion: { id: 's1', failure: 'unconfirmed' } },
+      label: 'saved',
+    },
+  ),
+  sequence('採用を断られたら、待つ間に書き足していても、わけを残す', [adopt, append, refusal], {
+    state: { draft: next, lastSuggestion: { id: 's1', failure } },
+  }),
+  sequence(
+    '採用を断られたら、待つ間に押した公開は続けない',
+    [adopt, append, { ...publish, confirmed: { ...publish.confirmed, draft: next } }, refusal],
+    { state: { publishWanted: null }, save: null },
+  ),
+  sequence(
+    '採用を断られたときにほかの画面が先に書いていて、手元の入力が残れば、読み直したとは言わない',
+    [adopt, append, { ...refusal, current: note(2, '他') }],
+    {
+      state: {
+        status: { kind: 'conflict' },
+        lastSuggestion: { id: 's1', failure: 'unconfirmed' },
+      },
+    },
+  ),
+  sequence(
+    '採用する間にほかの人が編集を始めていたら、確認できなかったと知らせる',
+    [adopt, { type: 'beingEdited', since: null, current: note(2, '他') }],
+    { state: { lastSuggestion: { id: 's1', failure: 'unconfirmed' } } },
+  ),
+  sequence(
+    '採用できたか分からないことは、手元の入力を捨てても忘れない',
+    [
+      adopt,
+      append,
+      { ...refusal, current: note(2, '他') },
+      { type: 'loadLatest', since: next, current: note(2, '他') },
+    ],
+    { state: { draft: draft('他'), lastSuggestion: { id: 's1', failure: 'unconfirmed' } } },
+  ),
   sequence(
     '反映できた修正提案は、次の版に保存したものとして続ける',
     [apply, { type: 'saved', current: note(2, '案') }],
@@ -212,7 +283,11 @@ export const saves: Scenario[] = [
   ...(
     [
       ['ほかのバージョンで決めた', [], { ...apply, version: 2 }],
-      ['直す文がその場所にない', [], { ...apply, suggestion: { ...suggestion, at: 1 } }],
+      [
+        '直す文がその場所にない',
+        [],
+        { ...apply, suggestion: { ...suggestion, fix: { ...suggestion.fix, at: 1 } } },
+      ],
       ['保存していない入力がある', [edit], apply],
     ] satisfies [string, AutosaveEvent[], AutosaveEvent][]
   ).map(([name, before, event]) =>

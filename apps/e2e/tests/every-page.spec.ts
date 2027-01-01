@@ -9,7 +9,7 @@ import {
   draft,
   editElsewhere,
   type Places,
-  suggestAwkwardEdit,
+  suggestAwkwardly,
 } from './awkward-data.ts';
 import {
   offScaleText,
@@ -532,7 +532,7 @@ test('公開の確認と、保存の失敗・食い違いの知らせは、崩�
   expect(await problemsHere()).toEqual([]);
 });
 
-test('編集画面の修正提案は、切れ目のない文でも横にはみ出さず、反映すると下書きの 1 か所だけが変わる', async ({
+test('編集画面の提案は、切れ目のない文でも横にはみ出さず、反映すると選んだ 1 件だけが下書きに入る', async ({
   writer: page,
 }) => {
   await page.setViewportSize({ width: WIDTHS[0] ?? 0, height: HEIGHT });
@@ -544,7 +544,7 @@ test('編集画面の修正提案は、切れ目のない文でも横にはみ�
   await page.goto(`/notes/${id}/edit`);
   await expect(page.getByRole('textbox', { name: 'タイトル' })).toBeVisible();
   // AI は、書き手がほかの画面を見ている間に出す
-  await suggestAwkwardEdit(page, id, secret);
+  await suggestAwkwardly(page, id, secret);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await page.getByRole('button', { name: '修正提案（1 件）' }).click();
   const dialog = page.getByRole('dialog');
@@ -560,6 +560,13 @@ test('編集画面の修正提案は、切れ目のない文でも横にはみ�
   expect(await problems()).toEqual([]);
   await dialog.getByRole('button', { name: '閉じる' }).click();
   await expect(page.getByRole('textbox', { name: '本文' })).toBeFocused();
+  await page.getByRole('button', { name: '関係の提案（1 件）' }).click();
+  await expect(dialog.getByRole('button', { name: /^採用する/ })).toBeEnabled();
+  expect(await problems()).toEqual([]);
+  await dialog.getByRole('button', { name: /^採用する/ }).click();
+  await expect(dialog.getByText('下書きに付けました')).toBeFocused();
+  await dialog.getByRole('button', { name: '閉じる' }).click();
+  await expect(page.getByRole('button', { name: 'ほかのノートとの関係（1 件）' })).toBeVisible();
   const after = await call<{ markdown: string }>(page, 'GET', `/notes/${id}/draft`);
   const lines = (markdown: string) => markdown.split('\n');
   const changed = lines(after.markdown).filter((line, at) => line !== lines(before.markdown)[at]);

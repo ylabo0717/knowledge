@@ -588,23 +588,43 @@ it.each([
   expect(push().stderr).toContain('デザインを見直した記録がない');
 });
 
-it.each(['画面 /settings（保存は 1 つ。説明なし）', '対象外（読み上げの名前だけの変更）'])(
-  'デザインの結果「%s」を記録する',
-  (result) => {
-    commit(SCREEN, 'export const a = 2;\n');
-    expect(record('design', `- ${SCREEN}: ${result}\n`).status).toBe(0);
-  },
-);
+it.each([
+  '画面 /settings（保存は 1 つ。説明なし）写真 なし（「使い方」に写っていない）',
+  '画面 /settings（保存は 1 つ。説明なし）写真 ja/a.png、en/a.png',
+  '対象外（読み上げの名前だけの変更）',
+])('デザインの結果「%s」を記録する', (result) => {
+  commit('packages/manual/images/ja/a.png', '1');
+  commit('packages/manual/images/en/a.png', '1');
+  commit(SCREEN, 'export const a = 2;\n');
+  expect(record('design', `- ${SCREEN}: ${result}\n`).status).toBe(0);
+});
 
-it.each(['問題なし', '画面 /settings', '画面（見た）', '画面 /settings（ ）', '対象外'])(
-  'デザインの結果「%s」は記録せず、書き方を伝える',
-  (result) => {
-    commit(SCREEN, 'export const a = 2;\n');
-    const refused = record('design', `- ${SCREEN}: ${result}\n`);
-    expect(refused.status).toBe(1);
-    expect(refused.stderr).toContain('「画面 <開いたパス>（見たことと結果）」');
-  },
-);
+it.each([
+  '問題なし',
+  '画面 /settings',
+  '画面（見た）写真 なし（写っていない）',
+  '画面 /settings（ ）写真 なし（写っていない）',
+  '対象外',
+  // 「使い方」の写真を撮り直したかを書いていない、理由がない、撮り直していない
+  '画面 /settings（保存は 1 つ）',
+  '画面 /settings（保存は 1 つ）写真 なし',
+  '画面 /settings（保存は 1 つ）写真 ja/a.png、ja/b.png',
+])('デザインの結果「%s」は記録せず、書き方を伝える', (result) => {
+  commit('packages/manual/images/ja/a.png', '1');
+  commit(SCREEN, 'export const a = 2;\n');
+  const refused = record('design', `- ${SCREEN}: ${result}\n`);
+  expect(refused.status).toBe(1);
+  expect(refused.stderr).toContain('「画面 <開いたパス>（見たことと結果）写真 ');
+});
+
+it('「使い方」の写真を消しただけでは、撮り直したと記録できない', () => {
+  commit('packages/manual/images/ja/a.png', '1');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('rm', '-q', 'packages/manual/images/ja/a.png');
+  commit(SCREEN, 'export const a = 2;\n');
+  const report = `- ${SCREEN}: 画面 /settings（保存は 1 つ）写真 ja/a.png\n`;
+  expect(record('design', report).status).toBe(1);
+});
 
 it('検査だけを直しても、形式検証の記録は有効のまま', () => {
   commit(LOGIC, 'export const a = 2;\n');
@@ -646,4 +666,19 @@ it.each([
 ])('製品のコードでない %s では、形式検証を求めない', (path) => {
   commit(path, 'export const a = 1;\n');
   expect(push().stderr).not.toContain('形式検証の記録がない');
+});
+
+it('英語を直し忘れた文章の push を止め、所を示す。直さなくてよい理由があれば通す', () => {
+  git('switch', 'main');
+  commit('README.en.md', '# About\n');
+  commit('README.md', '# 説明\n');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('switch', '-C', 'work');
+  commit('README.md', '# 使い方\n');
+  expect(push().stderr).toContain('片方だけを変えた文章がある');
+  expect(run(['translation']).stdout).toBe('README.md: 使い方\nREADME.md: 説明\n');
+  expect(record('translation', '- README.md: 問題なし\n').status).toBe(1);
+  const reason = '- README.md: 対象外（言い換えただけで、英語の意味は変わらない）\n';
+  expect(record('translation', reason).status).toBe(0);
+  expect(push().status).toBe(0);
 });

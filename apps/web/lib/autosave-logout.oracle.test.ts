@@ -1,3 +1,5 @@
+/** 添付や未保存の編集があるときのログアウトを調べる */
+
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { type AutosaveState, keptAfter, logoutStep, waitingToSave } from './autosave';
 import { draft, note, start } from './testing/autosave-scenario';

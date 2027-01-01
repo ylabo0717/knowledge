@@ -19,6 +19,7 @@ import {
   type SaveRequest,
   secretsToConfirm,
   statusLabel,
+  suggestionFailure,
   transition,
 } from '../autosave';
 import { lookedEvent, openedAutosave } from '../co-editing';
@@ -57,8 +58,12 @@ function nameOf(draft: Draft): Content {
   return name;
 }
 
+/** 「元」に関係を 1 つ付ける提案。本文は変わらない */
+const RELATION_SUGGESTION = { id: 's2', fix: null };
+/** RELATION_SUGGESTION を採用すると付く関係 */
+const SUGGESTED = 'suggested';
 /** 「元」の本文の 1 か所を直す修正提案。反映すると「庚」になる */
-const SUGGESTION = { id: 's1', at: 1, original: '文', replacement: '案' };
+const SUGGESTION = { id: 's1', fix: { at: 1, original: '文', replacement: '案' } };
 
 /** この画面で付ける関係に、サーバーが付ける ID */
 const ADDED = 'added';
@@ -94,6 +99,7 @@ export type Move =
   | '関係を付ける'
   | 'ほかの画面が、関係を付ける'
   | '修正提案を反映する'
+  | '関係の提案を採用する'
   | 'ほかの画面が、修正提案を反映する'
   | 'ほかの画面が、修正提案を見送る'
   | '公開の確認を開く'
@@ -131,7 +137,7 @@ interface Server {
   generation: number;
   /** 「別の下書きに残す」で作ったノート。鍵と、作ったときに送った内容、いまの内容 */
   forks: Readonly<Record<string, { sent: Content; now: Content }>>;
-  /** 預かっている修正提案（SUGGESTION） */
+  /** 預かっている提案。場面ごとに、SUGGESTION か RELATION_SUGGESTION のどちらか 1 件 */
   suggestion: 'open' | 'applied' | 'closed';
 }
 
@@ -158,6 +164,8 @@ interface World {
   applied: boolean;
   /** 付けると選んだ関係（ADDED）を、もう付けたと分かっていないか */
   adding: boolean;
+  /** 関係の提案を採用すると選び、まだ付いたと見せていないか */
+  adopting: boolean;
   /** 確定を押して、まだ公開の要求を送っていないもの */
   pressed: Pressed | null;
   /** 最後に送った公開で、確定した内容 */
@@ -197,12 +205,16 @@ export interface Fact {
   removalUntold: boolean;
   /** この手で反映を断られた修正提案の、反映したあとの内容が、画面に残っていたか */
   refusedApplied: boolean;
+  /** 採用した提案の関係を、付いているとして見せているか */
+  adopted: boolean;
   /** 「反映した」と見せている修正提案が、サーバーでも反映済みか。見せていなければ null */
   appliedTrue: boolean | null;
   /** 修正提案を反映したあと何も書いていないのに、反映する前の内容を送ったか */
   sentBeforeApplied: boolean;
   /** 付けると選んだ関係が、画面が指すバージョンに付いていないのに、付いたか確かめられなかったと知らせていないか */
   additionUntold: boolean;
+  /** 採用すると選んだ関係が、画面が指すバージョンに付いていないのに、採用できなかったか確かめられなかったと知らせていないか */
+  adoptionUntold: boolean;
   /** この手で送った保存か公開 */
   sent: null | {
     kind: Write['kind'];
@@ -376,7 +388,12 @@ function receive(server: Server, request: Write): { server: Server; answer: Auto
     return { server: next, answer: { type: 'saved', current: draftOf(next) } };
   }
   if (request.kind === 'applySuggestion') {
-    const next = { ...written(server, '庚'), suggestion: 'applied' as const };
+    const next = {
+      ...(request.suggestionId === RELATION_SUGGESTION.id
+        ? written(server, nameOf(current), [...current.relationIds, SUGGESTED])
+        : written(server, '庚')),
+      suggestion: 'applied' as const,
+    };
     return { server: next, answer: { type: 'saved', current: draftOf(next) } };
   }
   if (targetText(request.target) !== targetText(current)) {
@@ -497,6 +514,17 @@ function happen(
             suggestion: SUGGESTION,
             version: screen.note.version,
           })
+        : null;
+    case '関係の提案を採用する':
+      return screen.note.id !== null && canApplySuggestion(screen, screen.note.version)
+        ? only(
+            {
+              type: 'applySuggestion',
+              suggestion: RELATION_SUGGESTION,
+              version: screen.note.version,
+            },
+            { adopting: true },
+          )
         : null;
     case 'ほかの画面が、修正提案を反映する':
       return server.drafts.at(-1) === '元' && server.suggestion === 'open' && !server.otherEditing
@@ -742,8 +770,9 @@ function advance(
     settled.set(key, settles);
   }
   if (screen.target.relationIds.includes(ADDED)) next = { ...next, adding: false };
+  if (screen.target.relationIds.includes(SUGGESTED)) next = { ...next, adopting: false };
   const before = nameOf(world.screen.draft);
-  if (event?.type === 'applySuggestion') next.applied = true;
+  if (event?.type === 'applySuggestion' && event.suggestion === SUGGESTION) next.applied = true;
   // 書き足したか、反映したあとの内容でなくなったら、もう反映だけをした画面ではない
   else if (event?.type === 'edited' || nameOf(screen.draft) !== '庚') next.applied = false;
   const after = nameOf(screen.draft);
@@ -795,6 +824,7 @@ function advance(
         (event?.type === 'suggestionRefused' || event?.type === 'beingEdited') &&
         world.write?.request.kind === 'applySuggestion' &&
         before === '庚',
+      adopted: screen.target.relationIds.includes(SUGGESTED),
       appliedTrue: screen.lastSuggestion?.failure === null ? server.suggestion === 'applied' : null,
       sentBeforeApplied: world.applied && sent?.kind === 'update' && sent.content !== '庚',
       additionUntold:
@@ -802,6 +832,11 @@ function advance(
         next.adding &&
         screen.note.id !== null &&
         server.relations[screen.note.version]?.includes(ADDED) === false,
+      adoptionUntold:
+        suggestionFailure(screen) === null &&
+        next.adopting &&
+        screen.note.id !== null &&
+        server.relations[screen.note.version]?.includes(SUGGESTED) === false,
       relationsTrue:
         screen.note.id === null
           ? null
@@ -848,6 +883,7 @@ function open(opening: Scope['opening']): World {
     removing: null,
     applied: false,
     adding: false,
+    adopting: false,
     pressed: null,
     publishing: null,
     seen: [nameOf(screen.draft)],

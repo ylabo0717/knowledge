@@ -89,8 +89,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             .where(eq(schema.notes.id, noteId))
             .for('update');
           for (const operation of operations) {
-            running.push(operation());
-            await testDb.untilWaiting(running.length);
+            running.push((await testDb.untilQueued(operation)).finished);
           }
         });
         const results = await Promise.all(running);

@@ -47,7 +47,7 @@ const SERVED = {
   relation: null,
 } as const;
 const place = { heading: null, evidence: '一ア' };
-/** 一覧にいつも混ざっている、ほかのノートとの関係の提案。数にも並びにも出ない */
+/** 一覧にいつも混ざっている、ほかのノートとの関係の提案。別のボタンから開くので、数にも並びにも出ない（relation-suggestions.oracle.test.tsx） */
 const RELATION: ListedSuggestion = {
   ...SERVED,
   id: 'r1',
@@ -350,7 +350,9 @@ async function run({ typed, uploading, fails, late, behind, emptied, moves }: Gi
     );
   const dialog = () => document.querySelector<HTMLElement>('[role=dialog]');
   const trigger = () =>
-    [...host.querySelectorAll('button')].find((button) => !dialog()?.contains(button));
+    [...host.querySelectorAll('button')].find(({ textContent }) =>
+      textContent?.startsWith('修正提案（'),
+    );
   const enabled = (button: Element) => button.getAttribute('aria-disabled') !== 'true';
   const idOf = (row: Element) =>
     IDS.find((id) => row.querySelector('ins')?.textContent === SUGGESTED[id].replacement) as Id;

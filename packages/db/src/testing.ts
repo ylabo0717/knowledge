@@ -15,10 +15,17 @@ export interface TestDatabase {
   /** SQL を直接書いて確かめるための接続。db と同じ接続を使う */
   sql: postgres.Sql;
   /**
-   * この DB で、ほかのトランザクションの終わりを待っている接続が n 本になるまで待つ。別々の接続の書き込みの順番を、テストが決めるのに使う。
+   * start を始め、ほかのトランザクションの終わりを待つところまで進んでから、終わりを待つ約束を返す。
+   * 別々の接続の書き込みは、これを 1 つずつ呼んだ順に済む。2 つ目が 1 つ目を待たない（別々の行を待つ、まだ確定していない同じ挿入を待つ）と、
+   * 待たせた側が終わったとき同時に進むので断る。どちらが先でも同じ結果になることを確かめるときだけ、anyOrder を渡す。並べられるのは 2 つまで。1 つ目が行を書き換えると、
+   * 残りは新しい行を取り直すので、3 つ目からは並んだ順に進むとは限らない。「n 本が待つまで」と本数で待つ口は、並ぶ順が決まらないまま
+   * 結果を確かめるテストを書けてしまうので置かない。約束を包んで返すのは、await が終わりまで待ってしまうため。
    * db と同じ接続で見るので、待たせる側と待つ側は別の接続（createDb）にする
    */
-  untilWaiting(n: number): Promise<void>;
+  untilQueued<T>(
+    start: () => Promise<T>,
+    options?: { anyOrder: true },
+  ): Promise<{ finished: Promise<T> }>;
   /** 接続を閉じ、DB を消す */
   drop(): Promise<void>;
 }
@@ -32,13 +39,45 @@ export async function createEmptyTestDatabase(baseUrl: string): Promise<TestData
   url.pathname = `/${dbName}`;
   const sql = postgres(url.toString(), { max: 1, onnotice: () => {} });
   const db = drizzle(sql, { schema });
-  const untilWaiting = async (n: number) => {
-    for (;;) {
-      const [waiting] = await sql<{ n: number }[]>`
-        select count(*)::int as n from pg_stat_activity
-        where datname = current_database() and wait_event_type = 'Lock'`;
-      if ((waiting?.n ?? 0) >= n) return;
-      await new Promise((resolve) => setTimeout(resolve, 20));
+  const waiting = () => sql<{ pid: number; blockers: number[] }[]>`
+    select pid, pg_blocking_pids(pid) as blockers from pg_stat_activity
+    where datname = current_database() and wait_event_type = 'Lock'`;
+  let queueing = false;
+  let unfinished = 0;
+  const untilQueued = async <T>(start: () => Promise<T>, options?: { anyOrder: true }) => {
+    if (queueing) throw new Error('untilQueued は、前の呼び出しを await してから呼ぶ');
+    if (unfinished === 2) {
+      throw new Error('untilQueued で並べられるのは 2 つまで。3 つ目からは、進む順が決まらない');
+    }
+    queueing = true;
+    try {
+      const before = unfinished;
+      const finished = start();
+      unfinished += 1;
+      let settled = false;
+      const settle = () => {
+        settled = true;
+        unfinished -= 1;
+      };
+      finished.then(settle, settle);
+      let waiters = await waiting();
+      while (waiters.length <= before) {
+        if (settled) {
+          await finished;
+          throw new Error('ほかのトランザクションを待たずに終わった');
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        waiters = await waiting();
+      }
+      const inLine = waiters.some(({ pid }) =>
+        waiters.some(({ blockers }) => blockers.includes(pid)),
+      );
+      if (before > 0 && !inLine && !options?.anyOrder) {
+        throw new Error('1 つ目を待っていないので、進む順が決まらない');
+      }
+      return { finished };
+    } finally {
+      queueing = false;
     }
   };
   const drop = async () => {
@@ -46,7 +85,7 @@ export async function createEmptyTestDatabase(baseUrl: string): Promise<TestData
     await admin.unsafe(`drop database if exists ${dbName}`);
     await admin.end();
   };
-  return { db, url: url.toString(), sql, untilWaiting, drop };
+  return { db, url: url.toString(), sql, untilQueued, drop };
 }
 
 /** 空の使い捨ての DB を作り、マイグレーションを最新まで当てて返す */

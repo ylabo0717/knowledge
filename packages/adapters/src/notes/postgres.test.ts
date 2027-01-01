@@ -238,16 +238,9 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             idempotencyKey: key,
             idempotencyFingerprint: 'fp-first',
           });
-          pending = new PostgresNoteRepository(testDb.db).create(again);
-          // create が先の書き込みの終わりを待ち始めるまで待つ（待たない実装なら、2 秒で先へ進む）
-          for (let i = 0; i < 100; i++) {
-            const [waiting] = await tx.execute<{ n: number }>(
-              sql`select count(*)::int as n from pg_stat_activity
-                  where datname = current_database() and wait_event_type = 'Lock'`,
-            );
-            if ((waiting?.n ?? 0) > 0) break;
-            await new Promise((resolve) => setTimeout(resolve, 20));
-          }
+          ({ finished: pending } = await testDb.untilQueued(() =>
+            new PostgresNoteRepository(other.db).create(again),
+          ));
         });
         // コミットしたので、待っていた create が進む
         expect(await pending).toMatchObject({
@@ -378,18 +371,11 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       try {
         await other.db.transaction(async (tx) => {
           await tx.select().from(schema.notes).where(eq(schema.notes.id, c.id)).for('update');
-          pending = read(repository, c.id, (current) => {
-            seen = current;
-          });
-          // read がロックを待ち始めるまで待つ（待たずに読む実装なら、待つ相手がいないまま 2 秒で先へ進む）
-          for (let i = 0; i < 100; i++) {
-            const [waiting] = await tx.execute<{ n: number }>(
-              sql`select count(*)::int as n from pg_stat_activity
-                  where datname = current_database() and wait_event_type = 'Lock'`,
-            );
-            if ((waiting?.n ?? 0) > 0) break;
-            await new Promise((resolve) => setTimeout(resolve, 20));
-          }
+          ({ finished: pending } = await testDb.untilQueued(() =>
+            read(new PostgresNoteRepository(other.db), c.id, (current) => {
+              seen = current;
+            }),
+          ));
           const r = {
             id: uuidV7Ids.newId(),
             number: 1,
@@ -893,8 +879,9 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             .from(schema.books)
             .where(inArray(schema.books.id, ids))
             .for('update');
-          result = Promise.allSettled([move(a.owner.id), move(b.owner.id)]);
-          await testDb.untilWaiting(2);
+          const one = await testDb.untilQueued(() => move(a.owner.id));
+          const two = await testDb.untilQueued(() => move(b.owner.id));
+          result = Promise.allSettled([one.finished, two.finished]);
         });
         expect(await result).toEqual([
           { status: 'fulfilled', value: 1 },
@@ -1669,15 +1656,15 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
                   .from(schema.comments)
                   .where(eq(schema.comments.id, id))
                   .for('update');
-                replying = new PostgresCommentRepository(gate).add({
-                  ...parent,
-                  id: uuidV7Ids.newId(),
-                  parentId: id,
-                });
-                await testDb.untilWaiting(1);
+                ({ finished: replying } = await testDb.untilQueued(() =>
+                  new PostgresCommentRepository(gate).add({
+                    ...parent,
+                    id: uuidV7Ids.newId(),
+                    parentId: id,
+                  }),
+                ));
               }
-              changing = widen(first, confirmed);
-              await testDb.untilWaiting(replying ? 2 : 1);
+              ({ finished: changing } = await testDb.untilQueued(() => widen(first, confirmed)));
             });
             if (replying) expect((await replying).kind).toBe('added');
             expect((await changing)?.draft?.visibility).toBe('restricted');
@@ -1696,11 +1683,14 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           await gate.transaction(async (tx) => {
             // どちらの公開も、自分のノートを押さえたあと、リンクを書く前に、このタグを待つ
             await tx.insert(schema.tags).values({ id: uuidV7Ids.newId(), key: tag });
-            publishing = Promise.all([
+            const one = await testDb.untilQueued(() =>
               publishFirst(first, owner.id, a.id, { links: linksTo(b) }),
-              publishFirst(second, owner.id, b.id, { links: linksTo(a) }),
-            ]);
-            await testDb.untilWaiting(2);
+            );
+            const two = await testDb.untilQueued(
+              () => publishFirst(second, owner.id, b.id, { links: linksTo(a) }),
+              { anyOrder: true },
+            );
+            publishing = Promise.all([one.finished, two.finished]);
           });
           await publishing;
         });
@@ -1718,11 +1708,11 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           let publishing: Promise<unknown> | undefined;
           await gate.transaction(async (tx) => {
             await tx.insert(schema.tags).values({ id: uuidV7Ids.newId(), key: gated });
-            publishing = Promise.all([
-              publishFirst(first, owner.id, a.id),
-              publishFirst(second, owner.id, b.id),
-            ]);
-            await testDb.untilWaiting(2);
+            const one = await testDb.untilQueued(() => publishFirst(first, owner.id, a.id));
+            const two = await testDb.untilQueued(() => publishFirst(second, owner.id, b.id), {
+              anyOrder: true,
+            });
+            publishing = Promise.all([one.finished, two.finished]);
           });
           await publishing;
         });
@@ -1737,11 +1727,12 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           let publishing: Promise<unknown> | undefined;
           await gate.transaction(async (tx) => {
             await tx.delete(schema.notes).where(eq(schema.notes.id, gone.id));
-            publishing = publishFirst(first, owner.id, source.id, {
-              // 前から消えているノートへのリンクも、同じように書かない
-              links: linksTo(gone, kept, { id: uuidV7Ids.newId() }),
-            });
-            await testDb.untilWaiting(1);
+            ({ finished: publishing } = await testDb.untilQueued(() =>
+              publishFirst(first, owner.id, source.id, {
+                // 前から消えているノートへのリンクも、同じように書かない
+                links: linksTo(gone, kept, { id: uuidV7Ids.newId() }),
+              }),
+            ));
           });
           await publishing;
         });
@@ -1759,8 +1750,9 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             const hold = (id: string) =>
               tx.select().from(schema.notes).where(eq(schema.notes.id, id)).for('update');
             await hold(low.id);
-            publishing = publishFirst(first, owner.id, source.id, { links: linksTo(high, low) });
-            await testDb.untilWaiting(1);
+            ({ finished: publishing } = await testDb.untilQueued(() =>
+              publishFirst(first, owner.id, source.id, { links: linksTo(high, low) }),
+            ));
             await hold(high.id);
           });
           await publishing;
@@ -1781,8 +1773,9 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           let publishing: Promise<unknown> | undefined;
           await gate.transaction(async (tx) => {
             await tx.select().from(schema.notes).where(eq(schema.notes.id, low.id)).for('update');
-            publishing = publishFirst(first, owner.id, source.id, { links: linksTo(high) });
-            await testDb.untilWaiting(1);
+            ({ finished: publishing } = await testDb.untilQueued(() =>
+              publishFirst(first, owner.id, source.id, { links: linksTo(high) }),
+            ));
             await tx.delete(schema.notes).where(inArray(schema.notes.id, [gone.id]));
             await tx.select().from(schema.notes).where(eq(schema.notes.id, high.id)).for('update');
           });
@@ -1808,22 +1801,23 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             const unrelate = (id: string) =>
               tx.delete(schema.noteRelations).where(eq(schema.noteRelations.targetNoteId, id));
             await unrelate(high.id);
-            publishing = publishFirst(first, owner.id, source.id, {
-              revision: {
-                id: uuidV7Ids.newId(),
-                number: 2,
-                authorId: owner.id,
-                authorType: 'human',
-                tokenId: null,
-                startedAt: at,
-                endedAt: at,
-                charsAdded: 0,
-                charsRemoved: 0,
-                trigger: 'publish',
-                agentRevision: null,
-              },
-            });
-            await testDb.untilWaiting(1);
+            ({ finished: publishing } = await testDb.untilQueued(() =>
+              publishFirst(first, owner.id, source.id, {
+                revision: {
+                  id: uuidV7Ids.newId(),
+                  number: 2,
+                  authorId: owner.id,
+                  authorType: 'human',
+                  tokenId: null,
+                  startedAt: at,
+                  endedAt: at,
+                  charsAdded: 0,
+                  charsRemoved: 0,
+                  trigger: 'publish',
+                  agentRevision: null,
+                },
+              }),
+            ));
             await unrelate(low.id);
             await tx.delete(schema.notes).where(inArray(schema.notes.id, [low.id, high.id]));
           });
@@ -1846,8 +1840,9 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
               tx.delete(schema.noteLinks).where(eq(schema.noteLinks.targetNoteId, id));
             // 消す側がリンクの行をどの順に消すかは、DB の実行計画しだいで決まらない
             await unlink(high.id);
-            publishing = publishFirst(first, owner.id, source.id, { revision: null, links: [] });
-            await testDb.untilWaiting(1);
+            ({ finished: publishing } = await testDb.untilQueued(() =>
+              publishFirst(first, owner.id, source.id, { revision: null, links: [] }),
+            ));
             await unlink(low.id);
             await tx.delete(schema.notes).where(inArray(schema.notes.id, [low.id, high.id]));
           });
@@ -1881,8 +1876,9 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             const refer = (id: string) =>
               tx.select().from(schema.notes).where(eq(schema.notes.id, id)).for('key share');
             await refer(low.id);
-            purging = first.purgeTrashed(now, () => []);
-            await testDb.untilWaiting(1);
+            ({ finished: purging } = await testDb.untilQueued(() =>
+              first.purgeTrashed(now, () => []),
+            ));
             await refer(high.id);
           });
           expect(await purging).toBe(2);
@@ -2065,18 +2061,16 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         await repository.create(c);
         const earlierNoteId = uuidV7Ids.newId();
         const other = createDb(testDb.url);
+        const waiting = createDb(testDb.url);
         try {
-          let settled = false;
-          let pending: Promise<unknown> | undefined;
-          let seenWhileOpen: string[] = [];
-          await other.db.transaction(async (tx) => {
+          const pending = await other.db.transaction(async (tx) => {
             // 先に seq を取ったがまだコミットしていない書き込み
             await tx.execute(sql`select pg_advisory_xact_lock(hashtext('note_changes'), 0)`);
             await tx
               .insert(schema.noteChanges)
               .values({ noteId: earlierNoteId, kind: 'visibility', at });
-            pending = repository
-              .changeAccess(c.id, () => ({
+            return testDb.untilQueued(() =>
+              new PostgresNoteRepository(waiting.db).changeAccess(c.id, () => ({
                 kind: 'write',
                 change: {
                   visibility: 'private',
@@ -2087,26 +2081,10 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
                   share: null,
                   events: [],
                 },
-              }))
-              .finally(() => {
-                settled = true;
-              });
-            // 後の書き込みがロックを待ち始めるか、待たずに終わるまで見る
-            for (;;) {
-              const [waiting] = await tx.execute<{ n: number }>(
-                sql`select count(*)::int as n from pg_locks
-                    where locktype = 'advisory' and not granted`,
-              );
-              if (settled || (waiting?.n ?? 0) > 0) break;
-              await new Promise((resolve) => setTimeout(resolve, 20));
-            }
-            // READ COMMITTED なので、後の書き込みがコミットしていればここから見える
-            seenWhileOpen = (
-              await tx.select({ noteId: schema.noteChanges.noteId }).from(schema.noteChanges)
-            ).map((row) => row.noteId);
+              })),
+            );
           });
-          await pending;
-          expect(seenWhileOpen).not.toContain(c.id);
+          await pending.finished;
           const changes = await testDb.db
             .select({ noteId: schema.noteChanges.noteId })
             .from(schema.noteChanges)
@@ -2114,6 +2092,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             .orderBy(asc(schema.noteChanges.seq));
           expect(changes.map((row) => row.noteId)).toEqual([earlierNoteId, c.id]);
         } finally {
+          await waiting.close();
           await other.close();
         }
       });
