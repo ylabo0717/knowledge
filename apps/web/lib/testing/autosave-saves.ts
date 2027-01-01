@@ -53,8 +53,8 @@ const relations = (
 const suggestion = { id: 's1', at: 0, original: '元', replacement: '案' };
 const apply = { type: 'applySuggestion', suggestion, version: 1 } as const;
 const fixed = draft('案');
-const refusal = { type: 'suggestionRefused', message: '見送り済み', current: null } as const;
-const failure = { message: '見送り済み', loginRequired: undefined };
+const failure = { message: 'ログインが切れた', loginRequired: true };
+const refusal = { type: 'suggestionRefused', ...failure, current: null } as const;
 
 export const saves: Scenario[] = [
   sequence('修正提案の反映は、直した本文を画面に出し、保存と同じ枠で送る', [apply], {
@@ -144,7 +144,11 @@ export const saves: Scenario[] = [
     ] satisfies [string, AutosaveEvent[], AutosaveEvent][]
   ).map(([name, before, event]) =>
     sequence(`${name}修正提案は反映しない`, [...before, event], {
-      state: { draft: before.length === 0 ? start.draft : first, status: { kind: 'idle' } },
+      state: {
+        draft: before.length === 0 ? start.draft : first,
+        status: { kind: 'idle' },
+        lastSuggestion: null,
+      },
       save: null,
     }),
   ),
