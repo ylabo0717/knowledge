@@ -26,6 +26,7 @@ const PIECES = {
   HTML: '<b>「中」</b>',
   HTMLのコメント: '「あ」<!-- 見えない -->',
   逃がした記号のある行: '\n逃がし\\*\n',
+  逃がした番号と名前のある行: '\n\\#1と\\@a\n',
   文字参照のある行: '\n&amp;\n',
   改行: '\n「行の頭」',
   強い改行: '  \n「行の頭」',
@@ -110,9 +111,8 @@ oracleProperty({
   owns: [
     'src/index.ts#textBlocks',
     'src/text-blocks.ts#paragraphsIn',
-    'src/text-blocks.ts#plainIn',
     'src/text-blocks.ts#refsIn',
-    'src/text-blocks.ts#plainLines',
+    'src/text-blocks.ts#linesIn',
     'src/text-blocks.ts#linesOf',
   ],
   law: {
@@ -120,7 +120,7 @@ oracleProperty({
       '本文の段落のうち、文字のまま画面に出る所だけを、原文の位置で返す。装飾・リンク・番号・名前・URL・コードなどの中と、段落でない所は返さない。返した所の文字を替えると、読む画面でもその文字だけが替わる。',
     authority: 'issue #207（修正提案は、確かめた 1 か所だけを書き換える）',
     limits:
-      '段落の中に並べる 22 種類の書き方を、手前の書き方を替えて 4 つまで。見出しの文字は text-blocks.test.ts で確かめる。',
+      '段落の中に並べる 23 種類の書き方を、手前の書き方を替えて 4 つまで。見出しの文字は text-blocks.test.ts で確かめる。',
   },
   histories,
   label: ({ place, pieces }: Input) => `${place}: ${pieces.join('・')}`,
@@ -206,6 +206,14 @@ const BLOCKS: Record<string, [markdown: string, known: string]> = {
   リスト: ['- [ ] する\n- **した**\n  1. 中の項目', 'するした中の項目'],
   引用: ['> 引用の文\n> 続き', '引用の文続き'],
   区切り線: ['---', ''],
+  升目の多い表: ['| あ |\n| - |\n| い | 出ない |\n|', 'あい'],
+  逃がした記号: ['# \\#1\n\n\\@a と *\\#2*', '#1@aと#2'],
+  名前を変えたファイル: ['[仕様書](/files/01890000-0000-7000-8000-000000000001/a.pdf)', ''],
+  記号で書いた名前のファイル: [
+    '[資料.pdf](/files/01890000-0000-7000-8000-000000000001/%E8%B3%87%E6%96%99.pdf)',
+    '',
+  ],
+  参照のファイル: ['[別の名][f]\n\n[f]: /files/01890000-0000-7000-8000-000000000001/a.pdf', ''],
   HTML: ['<div>\n箱の中\n</div>', ''],
   ファイル: ['[資料.pdf](/files/01890000-0000-7000-8000-000000000001/資料.pdf)', ''],
   脚注: ['注のある文[^1]\n\n[^1]: 注の文', '注のある文'],
@@ -232,6 +240,12 @@ const documents = [
 ];
 const withoutSpaces = (text: string) => text.replace(/\s/g, '');
 
+/** 画面が本文の文字として読まない、変換した HTML の所 */
+const SKIPPED = [
+  ...['mermaid', 'sr-only', 'details-untitled'],
+  ...['note-card-slot', 'file-card-slot', 'file-embed-slot'],
+];
+
 /** 読む画面の本文の文字として、画面が読むもの（apps/web/lib/body-quote.ts の readBodyText と同じものを除く） */
 async function readText(body: string): Promise<string> {
   let text = '';
@@ -243,7 +257,7 @@ async function readText(body: string): Promise<string> {
       const classes = Array.isArray(className) ? className : [];
       if (dataFootnoteRef !== undefined || dataFootnoteBackref !== undefined) return;
       if (['button', 'svg'].includes(node.tagName)) return;
-      if (['mermaid', 'sr-only', 'details-untitled'].some((name) => classes.includes(name))) return;
+      if (SKIPPED.some((name) => classes.includes(name))) return;
     }
     node.children.forEach(read);
   };
@@ -256,7 +270,7 @@ oracleProperty({
   owns: [
     'src/index.ts#textBlocks',
     'src/text-blocks.ts#paragraphsIn',
-    'src/text-blocks.ts#isBareUrl',
+    'src/text-blocks.ts#mayBeCard',
     'src/text-blocks.ts#leafParts',
     'src/text-blocks.ts#textParts',
     'src/text-blocks.ts#linesIn',
@@ -266,7 +280,7 @@ oracleProperty({
       '画面に出る文字を、読む画面と同じ順に、余りも抜けもなく返す。決められない所だけを null にし、違う文字を返さない。段落の文字は、書いた所を返す。',
     authority: 'issue #207（読者が画面で選んだ 1 か所を、推測せずに決める）',
     limits:
-      '段落の中の書き方の並びと、18 種類の塊を 2 つずつ。空白の違いは見ない。リンク先のカードと、画面が足す部品は画面の側の検査で確かめる。',
+      '段落の中の書き方の並びと、23 種類の塊を 2 つずつ。空白の違いは見ない。リンク先のカードと、画面が足す部品は画面の側の検査で確かめる。',
   },
   histories: documents,
   label: ({ label }) => label,

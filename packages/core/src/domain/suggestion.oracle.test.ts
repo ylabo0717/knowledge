@@ -387,6 +387,7 @@ oracleProperty({
   owns: [
     'src/domain/suggestion.ts#targetOfRead',
     'src/domain/suggestion.ts#surroundedBy',
+    'src/domain/suggestion.ts#placesOf',
     'src/domain/suggestion.ts#nthLetter',
     'src/domain/suggestion.ts#confirmed',
   ],

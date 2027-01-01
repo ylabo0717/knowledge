@@ -219,15 +219,17 @@ function nthLetter(text: string, from: number, n: number): number {
 }
 /** 画面に何が出るか分からない所に置く、文字ではない字 */
 const UNKNOWN = '\uFFFF';
+/** 本文の先頭と末尾に置く、文字ではない字。前後が空なのは、本文の先頭か末尾のときだけにする */
+const EDGE = '\uFFFE';
 
 /**
- * 画面に出る文字をつないだものの at にある length 字の前後が、読んだ前後と合うか。前後が空なのは、本文の先頭か末尾のときだけ。
+ * 画面に出る文字をつないだもの（shown）の at にある length 字の前後が、読んだ前後と合うか。
  * 分からない所から先は比べられないので、前も後ろもすぐに分からない所なら、合うとはしない
  */
 function surroundedBy(shown: string, at: number, length: number, { prefix, suffix }: ReadText) {
   const end = at + length;
-  const before = shown.slice(Math.max(0, at - Math.max(1, prefix.length)), at);
-  const after = shown.slice(end, end + Math.max(1, suffix.length));
+  const before = shown.slice(Math.max(0, at - prefix.length), at);
+  const after = shown.slice(end, end + suffix.length);
   const from = before.lastIndexOf(UNKNOWN) + 1;
   const to = after.indexOf(UNKNOWN);
   if (from > 0 && from === before.length && to === 0) return false;
@@ -235,6 +237,34 @@ function surroundedBy(shown: string, at: number, length: number, { prefix, suffi
     (from > 0 ? prefix.endsWith(before.slice(from)) : prefix === before) &&
     (to >= 0 ? suffix.startsWith(after.slice(0, to)) : suffix === after)
   );
+}
+
+/**
+ * shown の中で、読んだ文が前後まで合う所。2 つ見つけたら、もう決まらないので探すのをやめる。
+ * 同じ文のある所を 1 つずつ比べると、同じ字の続く長い本文で時間がかかりすぎるので、前後までつないだ文字で探す。
+ * それで見つからないのは分からない所の近くだけなので、そこは 1 つずつ比べる
+ */
+function placesOf(shown: string, read: ReadText): Set<number> {
+  const { exact, prefix, suffix } = read;
+  const places = new Set<number>();
+  const whole = prefix + exact + suffix;
+  for (let at = shown.indexOf(whole); at >= 0 && places.size < 2; ) {
+    places.add(at + prefix.length);
+    at = shown.indexOf(whole, at + 1);
+  }
+  const compare = (from: number, to: number) => {
+    for (let at = Math.max(0, from); at <= to && places.size < 2; at++) {
+      if (shown.startsWith(exact, at) && surroundedBy(shown, at, exact.length, read)) {
+        places.add(at);
+      }
+    }
+  };
+  for (let at = shown.indexOf(UNKNOWN); at >= 0 && places.size < 2; ) {
+    compare(at - exact.length - suffix.length + 1, at - exact.length);
+    compare(at + 1, at + prefix.length);
+    at = shown.indexOf(UNKNOWN, at + 1);
+  }
+  return places;
 }
 
 /**
@@ -248,15 +278,13 @@ export function targetOfRead(
   const { body, blocks, shown } = parsed;
   const read = {
     exact: withoutSpaces(exact),
-    prefix: withoutSpaces(prefix),
-    suffix: withoutSpaces(suffix),
+    prefix: prefix === '' ? EDGE : withoutSpaces(prefix),
+    suffix: suffix === '' ? EDGE : withoutSpaces(suffix),
   };
   if (read.exact === '') return 'original_not_plain';
-  // 前後を 1 字も比べられないのに、先頭か末尾の文と取り違えない
-  if ((prefix !== '' && read.prefix === '') || (suffix !== '' && read.suffix === '')) {
-    return 'text_not_unique';
-  }
-  let text = '';
+  // 空白だけの前後では、1 字も比べられない
+  if (read.prefix === '' || read.suffix === '') return 'text_not_unique';
+  let text = EDGE;
   /** 原文の範囲と、つないだ文字の中の位置 */
   const written: { range: BodyRange; start: number; end: number }[] = [];
   for (const part of shown) {
@@ -268,12 +296,9 @@ export function targetOfRead(
       written.push({ range: part, start, end: text.length });
     }
   }
-  let found: number | undefined;
-  for (let at = text.indexOf(read.exact); at >= 0; at = text.indexOf(read.exact, at + 1)) {
-    if (!surroundedBy(text, at, read.exact.length, read)) continue;
-    if (found !== undefined) return 'text_not_unique';
-    found = at;
-  }
+  text += EDGE;
+  const [found, another] = placesOf(text, read);
+  if (another !== undefined) return 'text_not_unique';
   const holds = ({ start, end }: BodyRange) =>
     found !== undefined && start <= found && found + read.exact.length <= end;
   const part = written.find(holds);

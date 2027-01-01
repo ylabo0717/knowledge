@@ -2,6 +2,7 @@ import { MENTION_REF, NOTE_NUMBER_REF } from '@knowledge/contract';
 import type { Root as MdastRoot, Nodes, Paragraph, PhrasingContent, Text } from 'mdast';
 import type { Processor } from 'unified';
 import { visit } from 'unist-util-visit';
+import { restoreMarks } from './escaped-marks.ts';
 
 /** 原文の中の範囲。start から end の手前まで（UTF-16 の添字） */
 export interface SourceRange {
@@ -49,8 +50,7 @@ export type ShownPart = SourceRange | string | null;
 /** 画面に出る文字が、中の節の文字だけの節 */
 const TRANSPARENT = new Set([
   ...['root', 'blockquote', 'list', 'listItem', 'containerBlock', 'detailsContent'],
-  ...['heading', 'table', 'tableRow', 'tableCell'],
-  ...['emphasis', 'strong', 'delete', 'link', 'linkReference'],
+  ...['heading', 'tableCell', 'emphasis', 'strong', 'delete', 'link'],
 ]);
 /** 本文の文字としては何も出ない節 */
 const SILENT = new Set(['definition', 'thematicBreak', 'break', 'footnoteReference']);
@@ -74,7 +74,11 @@ export function paragraphsIn(
       const range = rangeOf(node);
       if (range) paragraphs.push({ range, plain: shown.slice(from).filter(isRange) });
     } else if (node.type === 'footnoteDefinition') hasFootnotes = true;
-    else if (TRANSPARENT.has(node.type) && 'children' in node && !isBareUrl(node)) {
+    else if (node.type === 'table') {
+      // 見出しの行より多い升目は、画面に出ない
+      const columns = node.children[0]?.children.length;
+      for (const row of node.children) row.children.slice(0, columns).forEach(read);
+    } else if (TRANSPARENT.has(node.type) && 'children' in node && !mayBeCard(node)) {
       for (const child of node.children) read(child);
     } else if (!SILENT.has(node.type)) {
       for (const part of leafParts(node)) shown.push(part);
@@ -105,13 +109,17 @@ export function paragraphsIn(
   read(tree);
   // 脚注は、書いた所ではなく本文の終わりに出る
   if (hasFootnotes) shown.push(null);
-  return { paragraphs, shown };
+  return {
+    paragraphs,
+    shown: shown.map((part) => (typeof part === 'string' ? restoreMarks(part) : part)),
+  };
 }
 
 const isRange = (part: ShownPart): part is SourceRange => part !== null && typeof part === 'object';
 
-/** 文字が行き先の一部のリンク。画面がカードにすることがある */
-const isBareUrl = (node: Nodes) => node.type === 'link' && node.url.includes(textIn(node));
+/** 画面がカードにすることがあるリンク（URL をそのまま書いたものと、添付ファイル） */
+const mayBeCard = (node: Nodes) =>
+  node.type === 'link' && (node.url.includes(textIn(node)) || node.url.startsWith('/files/'));
 
 /** 中に節を持たない節の、画面に出る文字 */
 function leafParts(node: Nodes): ShownPart[] {
