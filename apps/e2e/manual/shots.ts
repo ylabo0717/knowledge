@@ -31,8 +31,26 @@ interface Stage {
   newNote(title: string): Promise<Locator>;
   /** 書く画面の、保存の状態の知らせ */
   status(state: keyof (typeof ja)['Editor']['status']): Locator;
-  /** 画面の area の範囲を撮って packages/manual/images に置く。marks の場所を枠で囲み、並んだ順の番号を付ける */
-  shoot(name: string, area: Locator, marks: Locator[]): Promise<void>;
+  /**
+   * 画面の area の範囲を撮って packages/manual/images に置く。marks の場所を枠で囲み、並んだ順の番号を付ける。
+   * margin は area の周りに残す余白の px。すぐ隣に別の部品があるときは、その切れ端が入らないよう小さくする
+   */
+  shoot(name: string, area: Locator, marks: Locator[], margin?: number): Promise<void>;
+}
+
+/** エディターの案内は、送ったあと少し遅れて動く。10 フレーム続けて同じ場所にあるまで待ってから測る */
+async function settled(element: Element): Promise<void> {
+  const place = () => {
+    const { x, y } = element.getBoundingClientRect();
+    return `${x},${y}`;
+  };
+  let last = place();
+  for (let same = 0; same < 10; ) {
+    await new Promise(requestAnimationFrame);
+    const now = place();
+    same = now === last ? same + 1 : 0;
+    last = now;
+  }
 }
 
 /** 番号の丸が、印を付けるものの左上から外へ出る長さ。枠の 5px と、枠から外へ出る 14px */
@@ -136,13 +154,14 @@ export function shots(
           },
           status: (state) =>
             page.getByRole('status').filter({ hasText: new RegExp(`^${t.Editor.status[state]}`) }),
-          async shoot(name, area, marks) {
+          async shoot(name, area, marks, margin = 20) {
             await Promise.all(marks.map((target) => target.waitFor()));
             // 周りの余白に、上に貼り付くヘッダーの切れ端が入らない所まで送る
-            await area.evaluate((element) => {
+            await area.evaluate((element, above) => {
               element.scrollIntoView();
-              window.scrollBy(0, -20);
-            });
+              window.scrollBy(0, -above);
+            }, margin);
+            await Promise.all(marks.map((target) => target.evaluate(settled)));
             const targets = await mark(page, marks);
             const box = await area.boundingBox();
             if (box === null) throw new Error(`${name} に撮る範囲がない`);
@@ -150,11 +169,11 @@ export function shots(
             // 撮る範囲の左の外に浮くものは、番号まで入るように広げる
             const x = Math.max(
               0,
-              Math.min(box.x - 20, ...targets.map((at) => at.x - NUMBER_OUTSET)),
+              Math.min(box.x - margin, ...targets.map((at) => at.x - NUMBER_OUTSET)),
             );
-            const y = Math.max(0, box.y - 20);
-            const right = Math.min(width, box.x + box.width + 20);
-            const bottom = Math.min(height, box.y + box.height + 20);
+            const y = Math.max(0, box.y - margin);
+            const right = Math.min(width, box.x + box.width + margin);
+            const bottom = Math.min(height, box.y + box.height + margin);
             // 本文の欄のように大きなものは、下が切れていてもよい。左上の番号と始まりは写す
             for (const [index, at] of targets.entries()) {
               if (

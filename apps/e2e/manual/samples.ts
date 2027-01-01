@@ -51,6 +51,24 @@ export const samples = {
         description: '始める前に決めておくことと、時間どおりに終えるための工夫を紹介します。',
       },
     },
+    /** 編集画面の書き方のページで、本文に入れるもの */
+    writing: {
+      list: '## 予約する前に\n\n- 人数を確認します。\n- 会議室の設備を確認します。\n\n## 予約する\n\n1. 会議室を選びます。\n2. 時間を選びます。\n\n## 使い終わったら\n\n会議室の電気を消します。',
+      find: '会議室',
+      replace: 'ミーティングルーム',
+      cells: [
+        ['部屋', '人数', '設備'],
+        ['大会議室', '20 人', 'プロジェクター'],
+        ['小会議室', '6 人', 'モニター'],
+      ],
+      blocks:
+        ':::message\n予約は 2 週間前からできます。\n:::\n\n:::message alert\n飲食はできません。\n:::\n\n:::details 予約を取り消すには\n予約の画面で「取り消す」を押します。\n:::',
+      code: '```ts:rate.ts\nconst used = 15;\nconst rate = used / 20;\n```\n\n利用率は $r = u / n$ で求めます。\n\n$$\nr = \\frac{15}{20} = 0.75\n$$\n\n集計は週に 1 回です[^1]。\n\n[^1]: 毎週月曜の朝に集計します。',
+      mermaid:
+        '```mermaid\nflowchart TD\n  A[空きを確認] --> B{空いている?}\n  B -->|はい| C[予約する]\n  B -->|いいえ| D[別の時間を探す]\n```',
+      shapes: ['申し込み', '確認'],
+      imageText: 'ここを押す',
+    },
     comments: {
       question: '種類は、いくつくらいに分けるとよいですか？',
       welcome: '分からないところがあれば、ここで聞いてください。',
@@ -140,6 +158,23 @@ export const samples = {
         title: 'How to run a short meeting',
         description: 'What to decide before you start, and how to finish on time.',
       },
+    },
+    writing: {
+      list: '## Before you book\n\n- Check how many people will come.\n- Check what the room has.\n\n## Book it\n\n1. Choose a room.\n2. Choose a time.\n\n## When you finish\n\nTurn off the lights in the room.',
+      find: 'room',
+      replace: 'space',
+      cells: [
+        ['Room', 'People', 'Equipment'],
+        ['Large room', '20', 'Projector'],
+        ['Small room', '6', 'Monitor'],
+      ],
+      blocks:
+        ':::message\nYou can book up to two weeks ahead.\n:::\n\n:::message alert\nNo food or drinks.\n:::\n\n:::details How to cancel a booking\nSelect Cancel on the booking page.\n:::',
+      code: '```ts:rate.ts\nconst used = 15;\nconst rate = used / 20;\n```\n\nThe usage rate is $r = u / n$.\n\n$$\nr = \\frac{15}{20} = 0.75\n$$\n\nWe count once a week[^1].\n\n[^1]: Every Monday morning.',
+      mermaid:
+        '```mermaid\nflowchart TD\n  A[Check the calendar] --> B{Is it free?}\n  B -->|Yes| C[Book it]\n  B -->|No| D[Find another time]\n```',
+      shapes: ['Request', 'Review'],
+      imageText: 'Select this',
     },
     comments: {
       question: 'How many types do you usually sort them into?',
