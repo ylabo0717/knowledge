@@ -10,6 +10,8 @@ test('ほかの人のチェックリストに自分用のチェックを付け�
     markdown: '- [ ] 鍵を借りる\n- [x] 席を決める\n- [ ] 端末を受け取る',
   });
   const body = (page: typeof reader) => page.locator('.note-body');
+  const errors: string[] = [];
+  reader.on('pageerror', (error) => errors.push(error.message));
   await reader.goto(`/notes/${id}`);
   const key = body(reader).getByRole('checkbox', { name: '鍵を借りる' });
   const saved = reader.waitForResponse(
@@ -25,4 +27,6 @@ test('ほかの人のチェックリストに自分用のチェックを付け�
   await expect(body(writer).getByRole('checkbox')).toHaveCount(3);
   await expect(body(writer).locator('input:checked')).toHaveCount(1);
   await expect(writer.getByText('自分用のチェック')).toHaveCount(0);
+  // サーバーの HTML と食い違うと、React が画面を描き直して例外を出す
+  expect(errors).toEqual([]);
 });
