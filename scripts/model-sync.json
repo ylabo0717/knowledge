@@ -23,8 +23,8 @@
       "packages/core/src/usecases/notes.ts#relationsReplaced": "0735aa5e8454",
       "packages/core/src/usecases/notes.ts#hasUnpublishedChanges": "43aadaa2478e",
       "packages/core/src/usecases/notes.ts#takeOverEditing": "c92cbf75bb51",
-      "packages/core/src/usecases/relations.ts#changeRelations": "335615a9b5ea",
-      "packages/core/src/usecases/relations.ts#applied": "bd9784ab2d35"
+      "packages/core/src/usecases/relations.ts#changeRelations": "5351def8dc98",
+      "packages/core/src/usecases/relations.ts#withRelations": "e5ae53949ee5"
     }
   },
   "verify-revision-sessions": {
