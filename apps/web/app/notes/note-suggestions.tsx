@@ -2,7 +2,7 @@
 
 import { isDefinedError, safe } from '@orpc/client';
 import { useTranslations } from 'next-intl';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import {
   Dialog,
@@ -20,6 +20,7 @@ import {
   canApplySuggestion,
   createdNote,
 } from '../../lib/autosave';
+import { lookedEvent } from '../../lib/co-editing';
 import {
   aroundOriginal,
   type DecidedSuggestion,
@@ -75,7 +76,30 @@ export function NoteSuggestions({
 
   const note = createdNote(state);
   const last = state.lastSuggestion === ignored ? null : state.lastSuggestion;
-  const { list, failed } = useSuggestionList(note?.id, writer, opening, open && kind === 'saving');
+  const { list, failed, reread } = useSuggestionList(
+    note?.id,
+    writer,
+    opening,
+    open && kind === 'saving',
+  );
+
+  // ほかの画面か AI が下書きを書いていて、一覧のほうが新しい。この画面はほかの人と交代で書くノートしか読み直さないので、合わせないと、
+  // どの提案も反映できず、そのわけも出ない。保存していない入力があれば、開いたときの保存が食い違いとして選ばせる
+  const behind =
+    open && list !== null && note !== null && kind === 'idle' && list.version > note.version;
+  const catchUp = useEffectEvent(async () => {
+    if (note === null || list === null) return;
+    const { error, data } = await safe(browserApi.notes.getDraft({ id: note.id }));
+    // 読めなければそのままにし、一覧を読み直したときにまた合わせる
+    if (error !== null) return;
+    fire(lookedEvent(state.note, data, writer));
+    // 一覧のあとにも書かれていた。直す所は下書きごとに決まるので、一覧も合わせる
+    if (data.version > list.version) reread();
+  });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 合わせられないまま一覧を読み直したら、もう一度合わせる
+  useEffect(() => {
+    if (behind) void catchUp();
+  }, [behind, list]);
 
   const decide = (suggestion: ListedSuggestion, outcome: SuggestionOutcome) =>
     setDecided((rows) => [...rows, { suggestion, outcome, opening }]);
@@ -213,13 +237,13 @@ function useSuggestionList(
   opening: number,
   saving: boolean,
 ) {
-  const [returns, setReturns] = useState(0);
+  const [reads, setReads] = useState(0);
   useEffect(() => {
-    const returned = () => setReturns((n) => n + 1);
+    const returned = () => setReads((n) => n + 1);
     window.addEventListener('focus', returned);
     return () => window.removeEventListener('focus', returned);
   }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 画面に戻ったときと、開いたときに読み直す
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 画面に戻ったときと、開いたときと、下書きに合わせたときに読み直す
   const read = useMemo(
     () =>
       id === undefined
@@ -227,14 +251,18 @@ function useSuggestionList(
         : async () => ({
             value: await browserApi.suggestions.list({ id }, { context: { writer } }),
           }),
-    [id, writer, returns, opening],
+    [id, writer, reads, opening],
   );
   const check = useCheck(saving ? null : read);
   const [list, setList] = useState<Awaited<ReturnType<typeof browserApi.suggestions.list>> | null>(
     null,
   );
   if (check?.kind === 'ready' && check.value !== list) setList(check.value);
-  return { list, failed: check?.kind === 'failed' ? check : null };
+  return {
+    list,
+    failed: check?.kind === 'failed' ? check : null,
+    reread: () => setReads((n) => n + 1),
+  };
 }
 
 /** 修正提案 1 件。どこを、どう直すか、なぜかと、決める操作。決めたら操作の代わりに結果を出す */

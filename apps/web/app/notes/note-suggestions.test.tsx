@@ -31,7 +31,31 @@ import { NoteEditor } from './note-editor';
 const button = (name: string) =>
   [...document.querySelectorAll('button')].find((b) => b.textContent === name);
 
-it('編集画面で修正提案を反映すると、見ていたバージョンと選んだ提案だけを送り、本文の 1 か所を替えて件数を減らす', async () => {
+const suggestion = (id: string, at: number): ListedSuggestion => ({
+  id,
+  status: 'open',
+  content: {
+    kind: 'text',
+    headingText: null,
+    paragraph: '鍵をを回す。鍵をを抜く。',
+    start: at,
+    original: 'をを',
+    replacement: 'を',
+  },
+  reason: '重なっている',
+  category: 'typo',
+  priority: 'high',
+  evidence: 'https://example.com/style',
+  origin: { kind: 'token', tokenName: '点検用の AI' },
+  baseVersion: 2,
+  createdAt: '2027-01-01T00:00:00.000Z',
+  closedAt: null,
+  appliedVersion: null,
+  state: 'ready',
+  at,
+});
+
+async function openEditor(opened: NoteDraft) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   // jsdom にはない
   vi.stubGlobal('matchMedia', () => ({
@@ -41,30 +65,26 @@ it('編集画面で修正提案を反映すると、見ていたバージョン�
   }));
   Element.prototype.checkVisibility ??= () => false;
   Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
-  let server: NoteDraft = { ...note(2, '鍵をを回す。鍵をを抜く。'), publishedRevision: 1 };
-  const suggestion = (id: string, at: number): ListedSuggestion => ({
-    id,
-    status: 'open',
-    content: {
-      kind: 'text',
-      headingText: null,
-      paragraph: '鍵をを回す。鍵をを抜く。',
-      start: at,
-      original: 'をを',
-      replacement: 'を',
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <NoteEditor note={opened} fileMaxMib={100} editorMode="source" userId="me" />
+      </WithMessages>,
+    ),
+  );
+  return {
+    close: async () => {
+      await act(async () => root.unmount());
+      host.remove();
+      vi.unstubAllGlobals();
     },
-    reason: '重なっている',
-    category: 'typo',
-    priority: 'high',
-    evidence: 'https://example.com/style',
-    origin: { kind: 'token', tokenName: '点検用の AI' },
-    baseVersion: 2,
-    createdAt: '2027-01-01T00:00:00.000Z',
-    closedAt: null,
-    appliedVersion: null,
-    state: 'ready',
-    at,
-  });
+  };
+}
+
+it('編集画面で修正提案を反映すると、見ていたバージョンと選んだ提案だけを送り、本文の 1 か所を替えて件数を減らす', async () => {
+  let server: NoteDraft = { ...note(2, '鍵をを回す。鍵をを抜く。'), publishedRevision: 1 };
   let open = [suggestion('s1', 1), suggestion('s2', 7)];
   api.notes.getDraft.mockImplementation(async () => server);
   api.suggestions.list.mockImplementation(async () => ({
@@ -76,15 +96,7 @@ it('編集画面で修正提案を反映すると、見ていたバージョン�
     open = [{ ...suggestion('s1', 1), state: 'needs_review', at: null }];
     return { suggestion: { ...suggestion('s2', 7), status: 'applied' }, draft: server };
   });
-  const host = document.body.appendChild(document.createElement('div'));
-  const root = createRoot(host);
-  await act(async () =>
-    root.render(
-      <WithMessages>
-        <NoteEditor note={server} fileMaxMib={100} editorMode="source" userId="me" />
-      </WithMessages>,
-    ),
-  );
+  const screen = await openEditor(server);
   await act(async () => button('修正提案（2 件）')?.click());
   const rows = () => [...document.querySelectorAll('[role=dialog] li')];
   const [, second] = rows();
@@ -113,7 +125,48 @@ it('編集画面で修正提案を反映すると、見ていたバージョン�
   expect(decided?.textContent).toContain(
     '下書きに反映しました。公開中のノートは変わっていません。',
   );
-  await act(async () => root.unmount());
-  host.remove();
-  vi.unstubAllGlobals();
+  await screen.close();
 });
+
+it.each([
+  ['合わせられる', []],
+  ['合わせる間にも書かれる', ['書かれる']],
+  ['1 度は読めず、画面に戻る', ['読めない']],
+])(
+  '開いている間に AI が下書きを書き換えて提案を足していたら、いまの下書きに合わせて反映できるようにする: %s',
+  async (_, troubles) => {
+    let server: NoteDraft = {
+      ...note(2, '鍵を回す。'),
+      id: `n-${troubles}`,
+      publishedRevision: 1,
+    };
+    const left = [...troubles];
+    api.notes.getDraft.mockImplementation(async () => {
+      const trouble = left.shift();
+      if (trouble === '読めない') throw new TypeError('Failed to fetch');
+      if (trouble === '書かれる') {
+        server = { ...server, version: 4, markdown: `（${server.markdown}` };
+      }
+      return server;
+    });
+    api.suggestions.list.mockImplementation(async () => ({
+      version: server.version,
+      suggestions: server.version === 2 ? [] : [suggestion('s1', server.markdown.indexOf('をを'))],
+    }));
+    const screen = await openEditor(server);
+    server = { ...server, version: 3, markdown: '鍵をを回す。鍵をを抜く。' };
+    await act(async () => window.dispatchEvent(new Event('focus')));
+    expect(document.querySelector('.cm-content')?.textContent).toBe('鍵を回す。');
+    await act(async () => button('修正提案（1 件）')?.click());
+    if (left.length === 0 && troubles.includes('読めない')) {
+      await act(async () => window.dispatchEvent(new Event('focus')));
+    }
+    expect(document.querySelector('.cm-content')?.textContent).toBe(server.markdown);
+    api.suggestions.apply.mockClear();
+    await act(async () => button('下書きに反映')?.click());
+    expect(api.suggestions.apply.mock.calls.map(([{ headers }]) => headers)).toEqual([
+      { 'if-match': `"${server.version}"` },
+    ]);
+    await screen.close();
+  },
+);

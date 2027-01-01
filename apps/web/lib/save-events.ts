@@ -87,7 +87,8 @@ export function relationsChangedEvent(
 
 /**
  * 修正提案の反映の結果を、状態遷移のイベントにする。断られたら提案を本文に残さないので、保存の失敗とは分けて伝える。
- * 届いたかが分からないときは保存と同じに扱い、反映したあとの内容を保存し直す
+ * 届いたかが分からないときは保存と同じに扱い、反映したあとの内容を保存し直す。届いていなければ、本文は直り、提案は要確認として残る
+ * （同じ反映を送り直すと、続けて書いた文を離れるときに送れず、断られたときに直した文も戻ってしまう）
  */
 export function suggestionAppliedEvent(
   result: Settled<ReturnType<typeof browserApi.suggestions.apply>>,
