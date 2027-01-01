@@ -3,13 +3,18 @@ import type { EditorView } from '@codemirror/view';
 import type { BodyImage } from './body-images';
 import type { EditHistory } from './image-edit';
 import { mapBodyImage } from './pending-images';
+import type { Reconnect } from './reconnect';
 import type { TableGrid, TableSource } from './table-grid';
 
-/** 本文に入るのを待っている添付の、送るファイル。name は画面に出す名前（同じ名前のファイルも見分けられる）、separator は、隣り合う添付の間に挟む文字 */
+/**
+ * 本文に入るのを待っている添付の、送るファイル。name は画面に出す名前（同じ名前のファイルも見分けられる）、separator は、隣り合う添付の間に挟む文字、
+ * reconnect は、いちばん新しい送信の、通信が戻るのを待つ見張り
+ */
 export interface WaitingFile {
   file: File;
   name: string;
   separator: string;
+  reconnect?: Reconnect;
 }
 
 interface Range {
@@ -36,6 +41,8 @@ export interface EditorBody {
   view: EditorView | null;
   left: EditorState | null;
   readonly waiting: Map<string, WaitingFile>;
+  /** 送れなかった添付を送り直す。開き直した画面に結果を知らせられるよう、いちばん新しいエディターのものを使い、離れたあとも残す */
+  resend: ((key: string) => void) | null;
   dialog: OpenDialog | null;
 }
 
@@ -43,6 +50,7 @@ export const editorBody = (): EditorBody => ({
   view: null,
   left: null,
   waiting: new Map(),
+  resend: null,
   dialog: null,
 });
 

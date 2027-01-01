@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { IMAGE_MAX_BYTES } from '@knowledge/contract';
 import { renderNote } from '@knowledge/markdown';
+import { ORPCError } from '@orpc/client';
 import { EditorView } from 'codemirror';
-import { act } from 'react';
+import { Activity, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -139,6 +140,119 @@ describe('まとめて添付した写真のうち、送れないものがある�
     expect(line?.textContent).toBe(
       '![IMG_1001](/files/01/IMG_1001.jpg)画像を編集「IMG_2000.HEIC」をアップロードできませんでした',
     );
+  });
+
+  it('通信が戻ったら、届かなかった写真だけを送り直す。ほかの人が編集している間に戻ったら、書けるようになってから送る', async () => {
+    const online = () => step(() => window.dispatchEvent(new Event('online')));
+    upload.mockImplementation(async ({ file }: { file: File }) => {
+      if (file.name === '大きい.jpg') throw new ORPCError('PAYLOAD_TOO_LARGE', { status: 413 });
+      throw new TypeError('Failed to fetch');
+    });
+    await pasteFiles([photo('圏外.jpg'), photo('大きい.jpg')]);
+    upload.mockImplementation(async ({ file }: { file: File }) => ({
+      filename: file.name,
+      url: `/files/01/${file.name}`,
+      contentType: 'image/jpeg',
+    }));
+    await step(() => root.render(editorOf('本文です', true)));
+    await online();
+    expect(upload).toHaveBeenCalledTimes(2);
+    await step(() => root.render(editorOf('本文です')));
+    await online();
+    expect(upload).toHaveBeenCalledTimes(3);
+    expect(editorView().state.doc.toString()).toContain('![圏外](/files/01/圏外.jpg)');
+    expect(marks()).toEqual(['「大きい.jpg」をアップロードできませんでした']);
+  });
+
+  it('閉じたコメントなどの欄の写真は、通信が戻っても送らず、戻るのを待つ見張りも残さない', async () => {
+    const watches = new Set<unknown>();
+    const { addEventListener, removeEventListener } = window;
+    vi.stubGlobal('addEventListener', (...args: Parameters<typeof addEventListener>) => {
+      if (args[0] === 'online') watches.add(args[1]);
+      addEventListener.apply(window, args);
+    });
+    vi.stubGlobal('removeEventListener', (...args: Parameters<typeof removeEventListener>) => {
+      if (args[0] === 'online') watches.delete(args[1]);
+      removeEventListener.apply(window, args);
+    });
+    let fail = (_: Error) => {};
+    upload.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockReturnValueOnce(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    await pasteFiles([photo('圏外.jpg'), photo('送信中.jpg')]);
+    expect(watches.size).toBe(2);
+    await act(async () => root.render(null));
+    await act(async () => fail(new TypeError('Failed to fetch')));
+    await act(async () => window.dispatchEvent(new Event('online')));
+    expect(upload).toHaveBeenCalledTimes(2);
+    expect(watches.size).toBe(0);
+  });
+
+  describe('コメントなどの欄が、ページごと隠れてまた出たとき', () => {
+    const show = (shown: boolean) =>
+      act(async () =>
+        root.render(
+          <Activity mode={shown ? 'visible' : 'hidden'}>{editorOf('本文です')}</Activity>,
+        ),
+      );
+    const online = () => act(async () => window.dispatchEvent(new Event('online')));
+    let fail: () => Promise<void>;
+    beforeEach(async () => {
+      await show(true);
+      upload.mockReturnValueOnce(
+        new Promise((_, reject) => {
+          fail = () => act(async () => reject(new TypeError('Failed to fetch')));
+        }),
+      );
+      await pasteFiles([photo('圏外.jpg')]);
+      upload.mockResolvedValue({
+        filename: '圏外.jpg',
+        url: '/files/01/圏外.jpg',
+        contentType: 'image/jpeg',
+      });
+    });
+    const inserted = () =>
+      editorView().state.doc.toString().includes('![圏外](/files/01/圏外.jpg)');
+
+    it.each(['隠れる前', '隠れている間', 'また出たあと'])(
+      '%sに失敗した写真は、隠れている間に通信が戻っていれば送り直す',
+      async (failed) => {
+        if (failed === '隠れる前') await fail();
+        await show(false);
+        if (failed === '隠れている間') await fail();
+        await online();
+        expect(upload).toHaveBeenCalledTimes(1);
+        await show(true);
+        if (failed === 'また出たあと') await fail();
+        expect(upload).toHaveBeenCalledTimes(2);
+        expect(inserted()).toBe(true);
+      },
+    );
+
+    it.each(['隠れる前', '隠れている間', 'また出たあと'])(
+      '%sに失敗した写真は、通信が戻るまで送り直さない',
+      async (failed) => {
+        if (failed === '隠れる前') await fail();
+        await show(false);
+        if (failed === '隠れている間') await fail();
+        await show(true);
+        if (failed === 'また出たあと') await fail();
+        expect(upload).toHaveBeenCalledTimes(1);
+        await online();
+        expect(upload).toHaveBeenCalledTimes(2);
+        expect(inserted()).toBe(true);
+      },
+    );
+  });
+
+  it('API の手前の中継が止まっているときは、通信が戻るのを待たずに、人に再試行してもらう', async () => {
+    upload.mockRejectedValue(new Error('HTTP 502'));
+    await pasteFiles([photo('現場.jpg')]);
+    expect(container.textContent).not.toContain('自動で再試行します');
+    await step(() => window.dispatchEvent(new Event('online')));
+    expect(upload).toHaveBeenCalledTimes(1);
   });
 
   it('同じ名前の写真がいくつも送れなくても、何つ目かで見分けられ、選んだ 1 つだけを取り消せる', async () => {
@@ -438,6 +552,31 @@ describe('表を編集', () => {
   });
 });
 describe('画像を編集して確定したとき', () => {
+  it('ページごと隠れたあとに届かなかった画像は、隠れている間に通信が戻っても送らず、また出たときに送る', async () => {
+    const show = (shown: boolean) =>
+      act(async () =>
+        root.render(
+          <Activity mode={shown ? 'visible' : 'hidden'}>
+            {editorOf('![画面](/files/01/a.png)')}
+          </Activity>,
+        ),
+      );
+    await show(true);
+    await step(() => {});
+    await press('画像を編集');
+    const save = [...document.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('の編集を反映'),
+    );
+    await show(false);
+    upload.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await act(async () => save?.click());
+    expect(upload).toHaveBeenCalledTimes(1);
+    await act(async () => window.dispatchEvent(new Event('online')));
+    expect(upload).toHaveBeenCalledTimes(1);
+    await show(true);
+    expect(upload).toHaveBeenCalledTimes(2);
+  });
+
   const photo = '![画面](/files/01/a.png)';
   /** 画像を編集して確定し、アップロードの応答を待つ所まで進める */
   async function editPhoto() {

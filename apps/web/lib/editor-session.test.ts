@@ -24,6 +24,7 @@ import {
 import { leftEditors, watchLeftEditors } from './left-editors';
 import { takeWrites, watchLateWrites } from './own-writes';
 import { settleOpenEditors, settlePendingSaves } from './pending-saves';
+import { watchReconnect } from './reconnect';
 import { tellSignedIn, writerSignedIn } from './signed-in';
 import { asksBeforeUnload } from './testing/asks-before-unload';
 import { relation } from './testing/autosave-scenario';
@@ -143,6 +144,33 @@ describe('ほかのページへ移ったあとに残った、保存できてい�
     expect(asksBeforeUnload()).toBe(false);
     window.dispatchEvent(new Event('online'));
     expect(api.sent).toHaveLength(2);
+  });
+
+  it('届かなかったと分かる前に通信が戻っていても、分かったときに一度だけ保存し直す', async () => {
+    const { session, api, id } = openNote();
+    write(session, { markdown: '一二' });
+    session.fire({ type: 'save' });
+    window.dispatchEvent(new Event('online'));
+    expect(api.sent).toHaveLength(1);
+    await api.lose();
+    expect(api.sent).toHaveLength(2);
+    await api.lose();
+    expect(api.sent).toHaveLength(2);
+    window.dispatchEvent(new Event('online'));
+    await api.accept(2, id);
+    expect(session.state.status.kind).toBe('idle');
+  });
+
+  it('捨てた原稿の、届かなかった写真は、通信が戻っても送らず、ファイルも持ち続けない', () => {
+    const { session } = openNote();
+    const again = vi.fn();
+    const reconnect = watchReconnect(again);
+    const file = new File([''], '現場.jpg');
+    session.body.waiting.set('a', { file, name: file.name, separator: '', reconnect });
+    session.discard();
+    window.dispatchEvent(new Event('online'));
+    expect(again).not.toHaveBeenCalled();
+    expect(session.body.waiting.size).toBe(0);
   });
 
   const bob = { id: 'u-bob', handle: 'bob', displayName: 'Bob', disabled: false };

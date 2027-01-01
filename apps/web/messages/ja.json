@@ -1561,7 +1561,9 @@
       "failed": "保存できていません",
       "stopped": "自動保存を停止中",
       "unsaved": "未保存",
-      "saved": "保存済み"
+      "saved": "保存済み",
+      "attachmentFailed": "添付は未保存",
+      "attachmentUploading": "添付中…"
     },
     "publication": {
       "unpublished": "未公開",
@@ -1780,6 +1782,7 @@
     "attachmentHint": "名前と表示サイズが同じ添付ファイルがあります。本文の [ ] 内のリンク名に「修正前」「修正後」などを加えると、読む人が見分けられます。",
     "beingEdited": "ほかの人が編集しているため、本文に反映できませんでした。この画面を閉じずに編集が終わるのを待って、もう一度試してください。",
     "body": "本文",
+    "reconnect": "通信の復帰を検知すると、自動で再試行します",
     "offline": "通信状況を確認して、もう一度試してください",
     "placeholder": "本文を Markdown で書く",
     "singleColumn": "1 列のため文字のまま貼り付けました",
