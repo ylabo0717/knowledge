@@ -129,6 +129,7 @@ oracleProperty({
                 })}
                 coEditing={false}
                 attachments={{ uploading: 0, failed: 0 }}
+                onShowFailed={() => {}}
                 renderPreview={renderPreview}
                 fire={(event) => {
                   if (event.type === 'publish') sent.push(event.confirmed.draft.markdown);
@@ -275,6 +276,7 @@ oracleProperty({
                 }}
                 coEditing={false}
                 attachments={{ uploading: 0, failed: 0 }}
+                onShowFailed={() => {}}
                 renderPreview={async () => ({
                   kind: 'shown',
                   value: { html: '改訂', converted: '改訂' },
@@ -408,6 +410,7 @@ oracleProperty({
                 })}
                 coEditing={false}
                 attachments={{ uploading: 0, failed: 0 }}
+                onShowFailed={() => {}}
                 renderPreview={async () => ({
                   kind: 'shown',
                   value: { html: '改訂', converted: '改訂' },

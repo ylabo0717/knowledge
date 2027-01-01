@@ -18,6 +18,7 @@ vi.mock('../new-note-link', () => ({
 
 import { WithMessages } from '../../i18n/testing';
 import type { NoteDraft } from '../../lib/api';
+import { failImageUpload, startImageUploads } from '../../lib/pending-images';
 import { settlePendingSaves } from '../../lib/pending-saves';
 import { beginSignInCheck, writerSignedIn } from '../../lib/signed-in';
 import { parseView } from '../../lib/testing/parsed-state';
@@ -732,4 +733,31 @@ describe('本文のリスト', () => {
     });
     expect(view.state.doc.toString()).toBe(`${kept}\n`);
   });
+});
+
+it('送れなかった添付があれば、公開のボタンの下のわけから、プレビューを開いていてもその添付の行へ 1 回で移れる', async () => {
+  vi.stubGlobal('fetch', acceptNote);
+  await start();
+  const view = EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement);
+  if (view === null) throw new Error('エディターがない');
+  await act(async () => {
+    view.dispatch({ changes: { from: 0, insert: '手順' } });
+    view.dispatch(startImageUploads(['a', 'b'], 2, 2, 'input'));
+  });
+  expect(button('失敗した添付へ移動')).toBeUndefined();
+  await act(async () => view.dispatch(failImageUpload(view.state, 'b', '通信が切れました') ?? {}));
+  expect(document.body.textContent).toContain('アップロードできなかった添付があります');
+  await act(async () => view.dispatch(failImageUpload(view.state, 'a', '形式が違います') ?? {}));
+  const preview = [...document.querySelectorAll<HTMLElement>('[role=tab]')][1];
+  await act(async () => preview?.click());
+  const pane = view.dom.closest('[hidden]');
+  expect(pane).not.toBeNull();
+  await act(async () => button('失敗した添付へ移動')?.click());
+  expect(pane?.hasAttribute('hidden')).toBe(false);
+  expect(document.activeElement?.textContent).toContain('形式が違います');
+  const cancels = () =>
+    [...document.querySelectorAll('button')].filter((b) => b.textContent === '添付を取り消す');
+  await act(async () => cancels()[0]?.click());
+  await act(async () => cancels()[0]?.click());
+  expect(button('失敗した添付へ移動')).toBeUndefined();
 });

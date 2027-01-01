@@ -57,6 +57,7 @@ import {
   attachmentMarkdown,
   carriesFiles,
   carriesText,
+  distinctName,
   type FilesTarget,
   filesTarget,
   htmlTitle,
@@ -147,6 +148,8 @@ const dropTargets: symbol[] = [];
 export interface MarkdownEditorHandle {
   /** 本文にカーソルを置く */
   focus(): void;
+  /** 送れなかった添付の行（再試行と取り消しのボタンがある）へ移る。いくつもあれば最初の行 */
+  showFailedUpload(): void;
 }
 
 /** 本文の右に並べる丸いボタン（添付と図） */
@@ -341,6 +344,7 @@ export function MarkdownEditor({
   }>({ messages: [] });
   // 本文に入るのを待っている添付（エディターの状態から作る）
   const [uploads, setUploads] = useState<readonly UploadRow[]>([]);
+  const uploadList = useRef<HTMLUListElement>(null);
   const shownUploads = useRef<readonly UploadRow[]>([]);
   const [ownBody] = useState(editorBody);
   const body = givenBody ?? ownBody;
@@ -414,6 +418,7 @@ export function MarkdownEditor({
   useEffect(() => {
     if (parent.current === null) return;
     const { t, locale, errorMessage, words } = texts();
+    const nameOf = (key: string) => body.waiting.get(key)?.name ?? '';
 
     /**
      * 本文に入るのを待っている添付が変わったら、本文の下の行と、書く画面（公開の確認を開けるか）に同じ変更の中で知らせる。
@@ -422,7 +427,7 @@ export function MarkdownEditor({
     const showUploads = (state: EditorState) => {
       const rows = pendingUploads(state).map((pending) => ({
         ...pending,
-        name: body.waiting.get(pending.key)?.file.name ?? '',
+        name: nameOf(pending.key),
       }));
       for (const key of body.waiting.keys()) {
         if (!rows.some((row) => row.key === key)) body.waiting.delete(key);
@@ -446,6 +451,9 @@ export function MarkdownEditor({
       // 届いた添付は、入れた本文を先に伝える。先に待っている添付が減ると、添付を待っていたログアウトなどが、その本文を保存せずに進む
       showUploads(state);
     };
+
+    /** 本文に入るのを待っている添付の、画面に出している名前 */
+    const shownNames = () => new Set([...body.waiting.values()].map(({ name }) => name));
 
     /** 送っている添付の変更を当てる。画面を離れていれば、残した中身に当てて、書く画面に同じように知らせる */
     const settleUpload = (change: (state: EditorState) => TransactionSpec | null) => {
@@ -507,14 +515,14 @@ export function MarkdownEditor({
     ) => {
       // 読み取り専用のあいだに貼った・落としたファイルは、受け取って捨てる（ブラウザーにファイルを開かせない）
       if (editor.state.readOnly) return true;
-      const plan = planFilePaste(files, () => crypto.randomUUID(), maxMib(), t);
+      const plan = planFilePaste(files, () => crypto.randomUUID(), maxMib(), shownNames(), t);
       if (plan === null) return false;
       setInsertError({ messages: plan.rejected.map(({ message }) => message) });
       if (plan.rejected.some(({ reason }) => reason === 'tooLarge')) {
         sendUsage({ id: newUsageId(), kind: 'stumble', code: 'FILE_TOO_LARGE' });
       }
-      for (const { file, key } of plan.uploads) {
-        body.waiting.set(key, { file, separator });
+      for (const { file, name, key } of plan.uploads) {
+        body.waiting.set(key, { file, name, separator });
       }
       if (plan.uploads.length > 0) {
         editor.dispatch(
@@ -583,7 +591,7 @@ export function MarkdownEditor({
         tableColumns,
         markdownKeymap,
         cursorMargins,
-        pendingImages(t),
+        pendingImages(nameOf, t),
         readOnlyGuard,
         storableDoc,
         // Firefox は別のタブで全文を開いても本文に blur を送る。元のタブの入力先が本文のままなら、候補を閉じずに残す
@@ -620,7 +628,11 @@ export function MarkdownEditor({
         visibleTooltipSpace,
         selectionToolbar(setToolbarHost),
         insertButton(t),
-        editImageButtons({ diagram: ({ url }) => openDiagram.current?.(url), photo: openPhoto }, t),
+        editImageButtons(
+          { diagram: ({ url }) => openDiagram.current?.(url), photo: openPhoto },
+          nameOf,
+          t,
+        ),
         editTableButtons(
           (source) => open({ kind: 'table', source, range: source, unsaved: null }),
           t,
@@ -710,7 +722,11 @@ export function MarkdownEditor({
     };
     sendDrawn.current = (file, start) => {
       const key = crypto.randomUUID();
-      body.waiting.set(key, { file, separator: '' });
+      body.waiting.set(key, {
+        file,
+        name: distinctName(file.name, shownNames(), t),
+        separator: '',
+      });
       settleUpload((state) => start(state, key));
       send(key);
     };
@@ -863,6 +879,12 @@ export function MarkdownEditor({
       focus() {
         body.view?.focus();
         body.view?.dispatch({ scrollIntoView: true });
+      },
+      showFailedUpload() {
+        const row = uploadList.current?.querySelector<HTMLElement>('[data-failed]');
+        // 上に残る操作の行に隠れないよう、行を画面の中ほどに出す
+        row?.focus({ preventScroll: true });
+        row?.scrollIntoView({ block: 'center' });
       },
     }),
     [body],
@@ -1030,9 +1052,16 @@ export function MarkdownEditor({
         <ul
           aria-label={t('attachments', { label: name })}
           className="m-0 grid list-none gap-1.5 p-0"
+          ref={uploadList}
         >
           {uploads.map(({ key, name, failure, percent }) => (
-            <li key={key} className="flex flex-wrap items-center gap-2">
+            <li
+              key={key}
+              // 公開のボタンの下の「失敗した添付へ移動」から移る先（showFailedUpload）
+              data-failed={failure === null ? undefined : ''}
+              tabIndex={failure === null ? undefined : -1}
+              className="flex flex-wrap items-center gap-2"
+            >
               {failure === null ? (
                 <span className="text-muted tabular-nums">
                   {percent === null

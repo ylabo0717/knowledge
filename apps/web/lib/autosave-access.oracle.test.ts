@@ -91,8 +91,9 @@ const buttons: [string, AutosaveState, '空白' | '不可' | '確認' | '確定'
 const attachments = [
   { uploading: 0, failed: 0, wait: null },
   { uploading: 1, failed: 0, wait: words('wait.uploading', { uploading: 1 }) },
-  { uploading: 0, failed: 1, wait: words('wait.failed') },
-  { uploading: 2, failed: 1, wait: words('wait.uploading', { uploading: 2 }) },
+  // 送れなかった添付のわけは、ボタンの下に出し続ける（failed-attachment.oracle.test.tsx）
+  { uploading: 0, failed: 1, wait: null },
+  { uploading: 2, failed: 1, wait: null },
 ];
 
 oracleProperty({
@@ -122,10 +123,11 @@ oracleProperty({
     })),
   ),
   label: ({ name }) => name,
-  model: ({ mode, wait }) => {
+  model: ({ mode, uploading, failed, wait }) => {
+    if (failed > 0) return [false, false, null];
     if (mode === '空白') return [false, false, words('wait.blank')];
     if (mode === '不可') return [false, false, null];
-    if (wait !== null) return [false, false, wait];
+    if (uploading > 0) return [false, false, wait];
     return [true, mode === '確定', null];
   },
   driver: ({ state, uploading, failed }, observe) => {

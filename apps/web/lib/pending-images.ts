@@ -165,24 +165,31 @@ class MarkWidget extends WidgetType {
   }
 }
 
-/** 送っている最中か送れなかった添付の印 */
-export const pendingMark = ({ failure, percent }: Waiting, t: Words<'BodyEditor'>): WidgetType =>
+/** 待っている添付の key から、画面に出すファイルの名前を引く */
+export type NameOf = (key: string) => string;
+
+/** 送っている最中か送れなかった添付の印。送れなかった印は、隣の添付が失敗したと読めないよう、名前を入れて独立した行に出す（globals.css） */
+export const pendingMark = (
+  { key, failure, percent }: Waiting,
+  nameOf: NameOf,
+  t: Words<'BodyEditor'>,
+): WidgetType =>
   failure === null
     ? new MarkWidget(
         'cm-uploading',
         percent === null ? t('pending') : t('pendingPercent', { percent }),
       )
-    : new MarkWidget('cm-uploading cm-upload-failed', t('pendingFailed'));
+    : new MarkWidget('cm-uploading cm-upload-failed', t('pendingFailed', { name: nameOf(key) }));
 
 const insertions = (state: EditorState) =>
   state.field(pendingField, false)?.filter((p) => p.kind === 'insert') ?? [];
 
 /** 入れるのを待っている添付の場所に、印を出す。替えるのを待っている画像の印は、画像の後ろのボタン（editor-menus.tsx）の代わりに出す */
-function pendingMarks(t: Words<'BodyEditor'>): Extension {
+function pendingMarks(nameOf: NameOf, t: Words<'BodyEditor'>): Extension {
   return EditorView.decorations.compute([pendingField], (state) =>
     Decoration.set(
       insertions(state).map((p) =>
-        Decoration.widget({ widget: pendingMark(p, t), side: -1 }).range(p.pos),
+        Decoration.widget({ widget: pendingMark(p, nameOf, t), side: -1 }).range(p.pos),
       ),
       true,
     ),
@@ -190,9 +197,9 @@ function pendingMarks(t: Words<'BodyEditor'>): Extension {
 }
 
 /** エディターに足す拡張。貼り付けを取り消したら、その画像を待つのもやめる（送り終えても入れない） */
-export const pendingImages = (t: Words<'BodyEditor'>): Extension => [
+export const pendingImages = (nameOf: NameOf, t: Words<'BodyEditor'>): Extension => [
   pendingField,
-  pendingMarks(t),
+  pendingMarks(nameOf, t),
   invertedEffects.of((tr) =>
     tr.effects.flatMap((e): StateEffect<unknown>[] => {
       if (e.is(added)) return [settled.of(e.value.key)];
@@ -310,6 +317,13 @@ export const replacing = (state: EditorState, image: BodyImage) =>
   state
     .field(pendingField, false)
     ?.find((p) => replacedBy(state, p).some(({ from }) => from === image.from));
+
+/**
+ * 本文の at の後ろに置くボタンの side。ふだんは、そこで書き足す文字の後ろ（1）。at で待つ添付の印（side は -1）があれば、
+ * その前（-2）。印の後ろだと、送れなかった添付のボタンに見える
+ */
+export const buttonSide = (state: EditorState, at: number): 1 | -2 =>
+  insertions(state).some((p) => p.pos === at) ? -2 : 1;
 
 /** 待っている添付が、前の状態から変わっていないか */
 export const samePending = (before: EditorState, after: EditorState): boolean =>

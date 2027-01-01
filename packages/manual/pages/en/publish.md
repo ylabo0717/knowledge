@@ -34,7 +34,7 @@ The first time you publish a note to everyone, users who subscribe to new note e
 
 ## Troubleshooting
 
-- If **Publish settings** is unavailable, enter a title or some text. If an attachment is uploading, wait for the upload to finish.
+- If **Publish settings** is unavailable, enter a title or some text. If an attachment is uploading, wait for the upload to finish. If an attachment couldn't be uploaded, select **Go to failed attachment**, then retry or remove it.
 - You can’t publish or confirm while the note, its links, or its relations to other notes are being checked. If a check fails, select **Check again** or **Check relations again**.
 - If you see a warning about possible secrets, check the note for passwords or access keys.
 - To share the note with a smaller audience, see [Choose who can read a note](/help/visibility).
