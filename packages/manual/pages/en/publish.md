@@ -16,6 +16,12 @@ Select **Write** in the upper right corner.
 
 Your work is saved automatically. If you close the page, open **Recent drafts** from the menu to pick up where you left off.
 
+## Start from an earlier note
+
+For notes that follow the same format, such as weekly meeting minutes, open one of your notes and select **Duplicate** below the title. A new draft opens with the same title, tags, body, visibility, and readers. The original note stays as it is, and its likes, comments, and history aren't copied. If the original had unpublished AI edits, check its version history to see what AI wrote.
+
+Before you publish, check who can read the note in **Publish settings**. Images in the new draft remain even if you delete the original note.
+
 ## Publish to everyone
 
 ![Publish settings with Public selected and the Publish to everyone button highlighted](/manual/en/publish-settings.png)

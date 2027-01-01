@@ -1,4 +1,4 @@
-import { writersOf } from '../domain/attachment.js';
+import { attachmentIdsIn, newAttachmentWriters, writersOf } from '../domain/attachment.js';
 import {
   type DraftEdit,
   type DraftEditRefusal,
@@ -284,6 +284,9 @@ export async function createNote(
     history,
     events: history.kind === 'revision' ? [revisionCreated(id, history.revision)] : [],
     idempotency,
+    readerIds: [],
+    attachmentWriters: newAttachmentWriters('', input.body, viewer.userId),
+    inheritedWriterIds: [],
   });
   if (created.kind === 'created') return { kind: 'created', draft: created.draft };
   if (created.kind === 'daily_exists') return { kind: 'changed', current: created.draft };
@@ -293,6 +296,88 @@ export async function createNote(
   return sameContent(draft, content)
     ? { kind: 'created', draft }
     : { kind: 'changed', current: draft };
+}
+
+export type DuplicateNoteResult =
+  | { kind: 'created'; draft: NoteDraft }
+  | { kind: 'key_reused' }
+  | { kind: 'trashed'; id: string }
+  | Denied;
+
+/**
+ * 自分のノートの下書きと同じ内容（タイトル・タグ・絵文字・AI 生成の印・本文・公開範囲・読める人）で、新しい下書きを作る
+ * （POST /notes/{id}/duplicate）。公開していない AI の編集があることも引き継ぐ。もとの公開状態・反応・コメント・版・関係・共同編集者は引き継がない。できるのは持ち主だけ。
+ * 画面のログインからだけなので、作ったのは人とする。
+ * 同じ key の送り直しには、もとか複製をあとで書き換えていても、先に作った複製を返す（作るのは 1 つで、本人がその複製を開く）
+ */
+export async function duplicateNote(
+  deps: Pick<NoteDeps, 'notes' | 'ids' | 'clock'>,
+  viewer: Viewer,
+  sourceId: string,
+  idempotency: IdempotencyKey | null,
+): Promise<DuplicateNoteResult> {
+  const source = await deps.notes.findDraft(sourceId);
+  if (source === null) return { kind: 'not_found' };
+  const access = lockedAccess(source);
+  if (!canManage(access, viewer)) return denied(access, viewer);
+
+  const content: NoteContent = {
+    title: source.title,
+    tags: source.tags,
+    emoji: source.emoji,
+    aiGenerated: source.aiGenerated,
+    body: source.body,
+    relations: [],
+  };
+  const id = deps.ids.newId();
+  const at = deps.clock.now();
+  let history: NoteHistory = {
+    kind: sameContent(content, EMPTY_CONTENT) ? 'empty' : 'session',
+  };
+  if (source.hasUnpublishedAgentEdits) {
+    // AI が書いた内容を、確かめないまま公開しないよう、複製でも公開の確認で知らせる。印は版が持つので、初めから版 1 を作る
+    const revision = newRevision(
+      {
+        id: deps.ids.newId(),
+        number: 1,
+        authorId: viewer.userId,
+        authorType: 'human',
+        tokenId: null,
+        startedAt: at,
+        endedAt: at,
+        trigger: 'leave',
+        agentRevision: 1,
+      },
+      { before: '', body: content.body },
+    );
+    history = { kind: 'revision', revision };
+  }
+  const result = await deps.notes.create({
+    id,
+    ownerId: viewer.userId,
+    authorType: 'human',
+    ...content,
+    visibility: source.visibility,
+    at,
+    history,
+    events: history.kind === 'revision' ? [revisionCreated(id, history.revision)] : [],
+    idempotency,
+    readerIds: access.readerIds,
+    // ファイルを読めるのは、上げた本人が書き入れたノートだけ。作る人の記録にすると、共同編集者の入れた画像が、もとのノートを完全に
+    // 消したあと読めなくなる
+    attachmentWriters: writersOf(
+      { ownerId: viewer.userId, writers: await deps.notes.listAttachmentWriters(source.id) },
+      attachmentIdsIn(source.body),
+    ),
+    // 複製を公開するときも、内部リンクは、もとの本文に書いた人の全員に読めるノートだけにする。引き継がないと、共同編集者が書いた
+    // `#番号` や `[[題]]` から、持ち主だけが読めるノートがあることが分かる
+    inheritedWriterIds: await draftWriters(deps.notes, source),
+  });
+  if (result.kind === 'exists') {
+    if (result.fingerprint !== idempotency?.fingerprint) return { kind: 'key_reused' };
+    if (result.trashed) return { kind: 'trashed', id: result.draft.id };
+  }
+  return { kind: 'created', draft: result.draft };
 }
 
 /**
@@ -923,6 +1008,20 @@ export async function overwriteDraft(
   }
 }
 
+/**
+ * 下書きに書いた人（書いている途中の人も入る）。編集を引き継いだだけで、まだ何も書いていない人は入れない。入れると、複製では
+ * その人の記録がずっと残り、持ち主が自分で書いた非公開ノートへのリンクが切れたままになる
+ */
+async function draftWriters(
+  notes: Pick<NoteRepository, 'listWriters'>,
+  draft: NoteDraft,
+): Promise<string[]> {
+  return [
+    ...(await notes.listWriters(draft.id)),
+    ...(draft.editing?.lastEditedAt ? [draft.editing.editor.id] : []),
+  ];
+}
+
 type DraftLinks = Pick<NoteRepository, 'findById' | 'resolveLinks' | 'listWriters'>;
 
 function draftLinks(
@@ -937,10 +1036,7 @@ function draftLinks(
       return note && canWrite(accessOf(note), viewer) ? note : null;
     },
     links: async (refs) =>
-      notes.resolveLinks(refs, viewer.userId, [
-        ...(await notes.listWriters(draft.id)),
-        ...(draft.editing === null ? [] : [draft.editing.editor.id]),
-      ]),
+      notes.resolveLinks(refs, viewer.userId, await draftWriters(notes, draft)),
   };
 }
 

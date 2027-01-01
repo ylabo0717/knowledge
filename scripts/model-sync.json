@@ -16,7 +16,7 @@
       "apps/web/app/notes/publish-dialog.tsx#useBase": "2cb7fa8539a1",
       "apps/web/app/notes/publish-dialog.tsx#readPublication": "584d70c9977a",
       "apps/web/app/notes/publish-dialog.tsx#Confirming.confirm": "09597badf386",
-      "packages/core/src/usecases/notes.ts#createNote": "854ebe3f16f3",
+      "packages/core/src/usecases/notes.ts#createNote": "5de397e8efac",
       "packages/core/src/usecases/notes.ts#updateNote": "caf1029a0d5c",
       "packages/core/src/usecases/notes.ts#writeDraft": "4bfcb36c93bb",
       "packages/core/src/usecases/notes.ts#denyWrite": "188c663590b7",

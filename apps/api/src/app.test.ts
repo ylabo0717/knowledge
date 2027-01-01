@@ -545,6 +545,7 @@ describe('API', () => {
         'POST /me/notes.zip',
         'POST /me/tokens',
         'POST /me/tokens/{tokenId}/revert',
+        'POST /notes/{id}/duplicate',
         'POST /notes/{id}/edit-suggestions/{suggestionId}/apply',
         'POST /notes/{id}/edit-suggestions/{suggestionId}/close',
         'POST /notes/{id}/takeover',

@@ -544,6 +544,7 @@ export class PostgresNoteRepository implements NoteRepository {
           sessionEditorId: sessionAt && c.ownerId,
           sessionStartedAt: sessionAt,
           lastEditedAt: sessionAt,
+          inheritedWriterIds: c.inheritedWriterIds,
           idempotencyKey: c.idempotency?.key ?? null,
           idempotencyFingerprint: c.idempotency?.fingerprint ?? null,
           createdAt: c.at,
@@ -556,7 +557,8 @@ export class PostgresNoteRepository implements NoteRepository {
       if (revision)
         await insertRevisions(tx, [revisionRow(c.id, revision, { ...c, relations: [] }, c.at)]);
       await replaceAttachments(tx, c.id, { draft: c.body, published: null });
-      await addAttachmentWriters(tx, c.id, newAttachmentWriters('', c.body, c.ownerId));
+      await addAttachmentWriters(tx, c.id, c.attachmentWriters);
+      if (c.readerIds.length > 0) await replacePeople(tx, noteReaders, c.id, c.readerIds);
       // 公開するまではほかの人に見えないので、タグも外部連携向けの変更履歴も書かない
       if (c.events.length > 0) await tx.insert(outboxEvents).values(c.events.map(outboxRow));
       // 応答の下書きも同じトランザクションで読む。終えてから読み直すと、ほかの画面の保存が混ざる
@@ -1929,7 +1931,6 @@ export class PostgresNoteRepository implements NoteRepository {
         aiGenerated: noteRevisions.aiGenerated,
         body: noteRevisions.body,
         relations: noteRevisions.relations,
-        agentRevision: noteRevisions.agentRevision,
         ...(withHtml ? { renderedHtml: noteRevisions.renderedHtml } : {}),
       })
       .from(noteRevisions)
@@ -2100,12 +2101,17 @@ export class PostgresNoteRepository implements NoteRepository {
 
   async listWriters(noteId: string): Promise<string[]> {
     if (!isUuid(noteId)) return [];
-    const { authorId } = noteRevisions;
     const rows = await this.db
-      .selectDistinct({ authorId })
+      .select({ id: noteRevisions.authorId })
       .from(noteRevisions)
-      .where(eq(noteRevisions.noteId, noteId));
-    return rows.map((row) => row.authorId);
+      .where(eq(noteRevisions.noteId, noteId))
+      .union(
+        this.db
+          .select({ id: sql<string>`unnest(${notes.inheritedWriterIds})` })
+          .from(notes)
+          .where(eq(notes.id, noteId)),
+      );
+    return rows.map((row) => row.id);
   }
 
   async listPublished(ownerId: string): Promise<(NoteSummary & { inherited: boolean })[]> {
@@ -2159,6 +2165,7 @@ const revisionSummaryColumns = (scope: RevisionScope) => ({
   startedAt: noteRevisions.startedAt,
   endedAt: noteRevisions.endedAt,
   createdAt: noteRevisions.createdAt,
+  agentRevision: noteRevisions.agentRevision,
 });
 
 /** revisionSummaryColumns で読んだ行の、書いた人を直す */

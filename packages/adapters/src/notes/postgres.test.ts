@@ -12,6 +12,7 @@ import {
   type NoteOwner,
   type NotePublication,
   type NoteUpdate,
+  newAttachmentWriters,
   publishNote,
   restoreNote,
   restoreRevision,
@@ -104,6 +105,9 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         history: { kind: 'session' },
         events: [],
         idempotency: null,
+        readerIds: [],
+        attachmentWriters: newAttachmentWriters('', over.body ?? '', ownerId),
+        inheritedWriterIds: [],
         ...over,
       };
     };

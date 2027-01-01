@@ -51,10 +51,15 @@ export interface NewRevision {
   trigger: RevisionTrigger;
   /**
    * この版の内容に残っている、いちばん新しい AI の書き込みの版の番号。AI の版は自分の番号、人が続きを書いた版は前の版と同じ、
-   * 人が戻した版は戻した先の版と同じ。AI が書いていなければ null。公開中の版の番号より大きければ、公開のあとに AI が書いた内容がある
+   * 人が戻した版は戻した先の版と同じ。AI が編集した下書きを複製してできた人の版は自分の番号。AI が書いていなければ null。公開中の版の番号より大きければ、公開のあとに AI が書いた内容がある
    */
   agentRevision: number | null;
 }
+
+/** AI が編集した下書きを複製してできた版か。人がふつうに書いた版は、ほかの版の番号を引き継ぐ */
+export const copiesAgentEdits = (
+  revision: Pick<NewRevision, 'number' | 'authorType' | 'agentRevision'>,
+): boolean => revision.authorType === 'human' && revision.agentRevision === revision.number;
 
 /** 版の一覧に並べる版 */
 export interface RevisionSummary {
@@ -73,6 +78,8 @@ export interface RevisionSummary {
   endedAt: Date;
   /** 版を作った時刻 */
   createdAt: Date;
+  /** NewRevision の agentRevision と同じ */
+  agentRevision: number | null;
 }
 
 /**
@@ -94,8 +101,6 @@ export interface Revision extends RevisionSummary {
   body: string;
   /** 版を作った時点の下書きの関係。相手を読めない人には、あることも見せない */
   relations: NoteRelation[];
-  /** NewRevision の agentRevision と同じ */
-  agentRevision: number | null;
   /** 引用の照合用に指定したときだけ返す、公開時に保存した HTML。未公開の版は null */
   renderedHtml?: string | null;
 }

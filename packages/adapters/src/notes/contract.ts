@@ -31,7 +31,13 @@ import type {
   Viewer,
   Visibility,
 } from '@knowledge/core';
-import { authorSearchText, getAttachment, tagKey, tagOf } from '@knowledge/core';
+import {
+  authorSearchText,
+  getAttachment,
+  newAttachmentWriters,
+  tagKey,
+  tagOf,
+} from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 import { MemoryAttachmentRepository } from '../attachments/memory.js';
 import { MemorySettingGroupRepository } from '../setting-groups/memory.js';
@@ -106,6 +112,9 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
       history: { kind: 'empty' },
       events: [],
       idempotency: null,
+      readerIds: [],
+      attachmentWriters: newAttachmentWriters('', over.body ?? '', over.ownerId ?? f.owner.id),
+      inheritedWriterIds: [],
       ...over,
     });
 
@@ -1350,6 +1359,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           trigger: 'interrupted',
         });
         const agentRevision = revision(f, {
+          agentRevision: 3,
           number: 3,
           startedAt: writtenAt,
           endedAt: writtenAt,
@@ -1381,6 +1391,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           startedAt: writtenAt,
           endedAt: writtenAt,
           createdAt: writtenAt,
+          agentRevision: 3,
         },
         {
           number: 2,
@@ -1393,6 +1404,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           startedAt: later,
           endedAt: later,
           createdAt: writtenAt,
+          agentRevision: null,
         },
         {
           number: 1,
@@ -1405,6 +1417,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           startedAt: at,
           endedAt: later,
           createdAt: publishedAt,
+          agentRevision: null,
         },
       ];
 
@@ -1436,7 +1449,6 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           aiGenerated: true,
           body: '二の本文',
           relations: [],
-          agentRevision: null,
         });
         expect(await f.repository.findRevision(c.id, 1, 'all')).toMatchObject({
           title: '一の題',
@@ -6202,6 +6214,40 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           expect(await listed(f, a, f.other.id)).toBe(false);
         });
 
+        it('ほかの人が書き入れたファイルのあるノートを写して作ると、もとのノートを完全に消しても、その人の画像を読める', async () => {
+          const f = await create();
+          const a = file();
+          const source = creation(f, { title: '題' });
+          await f.repository.create(source);
+          await save(f, source.id, { body: image(a), filesWrittenBy: f.other.id });
+          const copy = creation(f, {
+            title: '題',
+            body: image(a),
+            attachmentWriters: [{ attachmentId: a, writerId: f.other.id }],
+          });
+          await f.repository.create(copy);
+          expect(await writersOf(f, copy.id, a)).toEqual([f.other.id]);
+
+          await share(f, source.id, 'public', [], { deletedAt: at, purgeAfter: at });
+          expect(await f.repository.purgeTrashed(publishedAt, () => [])).toBe(1);
+          expect(await listed(f, a, f.owner.id, f.other.id)).toBe(true);
+        });
+
+        it('作るときに指定した人を、読める人にする', async () => {
+          const f = await create();
+          const c = creation(f, {
+            title: '題',
+            visibility: 'restricted',
+            readerIds: [f.other.id],
+          });
+          const made = await f.repository.create(c);
+          expect(made.draft).toMatchObject({
+            visibility: 'restricted',
+            readers: [{ id: f.other.id }],
+            coEditors: [],
+          });
+        });
+
         it('持ち主の上げたファイルの ID を別の人が書き入れても false。そのあとに持ち主が保存・公開しても false', async () => {
           const f = await create();
           const a = file();
@@ -6253,6 +6299,19 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         );
         expect(await f.repository.listWriters(crypto.randomUUID())).toEqual([]);
         expect(await f.repository.listWriters('not-a-uuid')).toEqual([]);
+      });
+
+      it('複製のもとに書いた人も、listWriters に 1 人ずつ入る。版がないうちから、版を重ねたあとまで変わらない', async () => {
+        const f = await create();
+        const c = creation(f, {
+          title: '題',
+          inheritedWriterIds: [f.other.id, f.owner.id, f.other.id],
+        });
+        await f.repository.create(c);
+        const both = [f.owner.id, f.other.id].toSorted();
+        expect((await f.repository.listWriters(c.id)).toSorted()).toEqual(both);
+        await publish(f, c.id, publication(f, c.id, { number: 1 }));
+        expect((await f.repository.listWriters(c.id)).toSorted()).toEqual(both);
       });
 
       it('listAttachmentWriters は、ノートがないか ID の形が正しくなければ空', async () => {

@@ -65,6 +65,7 @@ import { Comments } from './comments';
 import { Connections } from './connections';
 import { DraftLinks, draftLinksForPage } from './draft-links';
 import { DraftPreview } from './draft-preview';
+import { DuplicateNoteButton } from './duplicate-note-button';
 import { HeadingLinks } from './heading-links';
 import { HoldingBooks } from './holding-books';
 import { LikeButton, LikeScope } from './like-button';
@@ -156,6 +157,7 @@ export default function NotePage({
           'QuoteButton',
           'ReachHints',
           'DraftPreview',
+          'DuplicateNote',
           'ReadingResume',
           'ReadingSettings',
           'SectionLink',
@@ -397,7 +399,9 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
               <FileCodeIcon />
               Markdown
             </a>
-            {!note.permissions.manage && (
+            {note.permissions.manage ? (
+              <DuplicateNoteButton id={note.id} />
+            ) : (
               <FreshOnOpen>
                 <MuteNoteButton id={note.id} initial={note.muted} />
               </FreshOnOpen>
@@ -669,6 +673,7 @@ function Unpublished({ draft, manages }: { draft: NoteDraft; manages: boolean })
           <HistoryIcon />
           {t('history')}
         </Link>
+        {manages && <DuplicateNoteButton id={draft.id} />}
       </div>
       {manages && <RereadIfTrashed id={draft.id} />}
       <DraftPreview id={draft.id} pageTitle={draft.title} />

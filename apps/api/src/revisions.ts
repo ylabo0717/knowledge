@@ -1,5 +1,6 @@
 import type { revision as revisionSchema, revisionSummary } from '@knowledge/contract';
 import {
+  copiesAgentEdits,
   getRevision,
   listRevisions,
   type Revision,
@@ -19,6 +20,7 @@ function toSummaryOutput(r: RevisionSummary): z.input<typeof revisionSummary> {
     title: r.title,
     author: r.author,
     authorType: r.authorType,
+    copiedAgentEdits: copiesAgentEdits(r),
     trigger: r.trigger,
     charsAdded: r.charsAdded,
     charsRemoved: r.charsRemoved,
