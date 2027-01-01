@@ -145,7 +145,7 @@ async function send(
     // 作るノートごとの Idempotency-Key を付けるので、結果を受け取れずに送り直してもノートは 1 つ
     const body =
       request.kind === 'fork'
-        ? { ...request.draft, visibility: request.visibility }
+        ? { ...request.draft, visibility: request.visibility, sourceId: request.sourceId }
         : { ...request.draft, dailyDate };
     const result = await safe(
       browserApi.notes.create(

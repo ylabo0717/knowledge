@@ -116,7 +116,7 @@ const versionedBoth = versioned.extend({
 });
 
 /**
- * create_note の入力。作成の本文に、REST では Idempotency-Key ヘッダーで送る値を足す。
+ * create_note の入力。作成の本文に、REST では Idempotency-Key ヘッダーで送る値を足す。編集画面の「別の下書きに残す」だけが使う sourceId は除く。
  * サーバーがツールの呼び出しごとに作ると、やり直しのたびに値が変わって二重登録を防げないので、AI に必ず送らせる
  */
 const createShape = input(contract.notes.create).shape;
@@ -129,7 +129,7 @@ const AI_GENERATED_DESCRIPTION =
 const idempotencyKey = createShape.headers.shape['idempotency-key'].unwrap();
 const keyGuide =
   '二重作成を防ぐため、新しい依頼には新しい UUID などを作り、同じ依頼の再送には同じ値を使います。例: "idempotencyKey": "00000000-0000-4000-8000-000000000001"（例の値は使わないでください）';
-const createNoteInput = createShape.body.extend({
+const createNoteInput = createShape.body.omit({ sourceId: true }).extend({
   emoji: createShape.body.shape.emoji.describe(EMOJI_DESCRIPTION),
   aiGenerated: createShape.body.shape.aiGenerated.describe(AI_GENERATED_DESCRIPTION),
   idempotencyKey: idempotencyKey

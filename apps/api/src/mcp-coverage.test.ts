@@ -300,6 +300,10 @@ const coverage: Record<string, Coverage> = {
       },
     ],
     renamed: { 'idempotency-key': 'idempotencyKey' },
+    lacks: {
+      sourceId:
+        '書く画面の「別の下書きに残す」が、手元の本文のもとのノートを伝える値。AI は自分で書いた本文を送る',
+    },
   },
   'notes.update': {
     tool: 'update_note',

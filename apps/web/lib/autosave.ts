@@ -226,10 +226,16 @@ export type SaveRequest =
   | { kind: 'takeOver'; id: string; generation: number }
   /**
    * 食い違いのあいだの「別の下書きに残す」。手元の内容で新しいノートを作る（POST /notes）。key はこの退避の Idempotency-Key。
-   * visibility は、もとのノートのいまの公開範囲（食い違いで返った最新のもの）を引き継ぐ。
+   * visibility は、もとのノートのいまの公開範囲（食い違いで返った最新のもの）を引き継ぐ。sourceId はもとのノート。
    * 結果が分からない退避の送り直しでは、そのあとに公開範囲を変えていても、前に送った公開範囲にする
    */
-  | { kind: 'fork'; key: string; draft: Draft; visibility: PublishTarget['visibility'] };
+  | {
+      kind: 'fork';
+      key: string;
+      draft: Draft;
+      visibility: PublishTarget['visibility'];
+      sourceId: string;
+    };
 
 export type AutosaveStatus =
   /** 送っている要求がない */
@@ -1302,6 +1308,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
           key: creation.key,
           draft: sent,
           visibility: creation.visibility,
+          sourceId: status.current.id,
         },
       };
     }
