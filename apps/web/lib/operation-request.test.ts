@@ -284,6 +284,20 @@ describe('依頼の内容の見せ方', () => {
     ]);
   });
 
+  it('「はじめての方へ」に表示するものは、いまの題で見せ、読めなければ ID で見せる', () => {
+    const label = '「はじめての方へ」に表示するノートか本';
+    const rows = (startHere: unknown, target: Parameters<typeof requestRows>[1]['target'] = []) =>
+      requestRows('admin.siteGuide.update', { ...none, target }, { startHere }, words);
+    const row = { field: 'startHere', value: '最初に読む本', detail: 'b-1' } as const;
+    expect(rows({ kind: 'book', id: 'b-1' }, [row])).toEqual([
+      expect.objectContaining({ label, value: '最初に読む本' }),
+    ]);
+    expect(rows(null, [{ ...row, value: null, detail: null }])).toEqual([
+      expect.objectContaining({ label, value: 'なし' }),
+    ]);
+    expect(rows({ kind: 'book', id: 'b-1' })).toEqual([{ label, value: 'b-1' }]);
+  });
+
   it('つなぐ先の URL は、実際につなぐ形で見せる', () => {
     const issuer = (value: string) =>
       requestRows('admin.ssoSettings.update', none, { issuer: value }, words)[0]?.value;

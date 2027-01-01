@@ -4,10 +4,11 @@
 
 ## Sub-features
 
-- `site-guide-api`: `GET /site-guide?locale=` が、その言語の `{html, markdown, updatedAt}` を返す。ひな形のままの言語は `updatedAt` が `null`。
-- `site-guide-mcp`: MCP の `get_site_guide`（引数は `locale`）は `{markdown, updatedAt}`（`includeHtml: true` なら `html` も）。`/mcp` の案内と、`create_note`・`update_note` の説明が、書く前に読むよう伝える。
+- `site-guide-api`: `GET /site-guide?locale=` が、その言語の `{html, markdown, updatedAt, startHere}` を返す。ひな形のままの言語は `updatedAt` が `null`。
+- `site-guide-mcp`: MCP の `get_site_guide`（引数は `locale`）は `{markdown, updatedAt, startHere}`（`includeHtml: true` なら `html` も）。`/mcp` の案内と、`create_note`・`update_note` の説明が、書く前に読むよう伝える。
 - `site-guide-page`: `/about` が、画面の言語の案内を出す。書き換えた言語には更新した日時、管理者には `link "編集する"` も出る。
-- `site-guide-edit`: `GET /admin/settings/site-guide` は `{ja, en, defaults}`。`PATCH` は `{ja, en, base: {ja, en}}` で、すぐ `/about` に出る。先に変わっていれば 409 `CONFLICT`、変換できない長さなら 422 `BODY_TOO_COMPLEX`。`defaults` と同じ文を送ると、その言語はひな形に戻る。監査ログは `settings.site_guide_changed`。トークンは 403。画面は `/admin/settings` のタブ `link "このサイトについて"`。
+- `site-guide-edit`: `GET /admin/settings/site-guide` は `{ja, en, startHere, startHereTitle, defaults}`。`PATCH` は `{ja, en, startHere, base: {ja, en, startHere}}` で、すぐ `/about` に出る。先に変わっていれば 409 `CONFLICT`、変換できない長さなら 422 `BODY_TOO_COMPLEX`。`defaults` と同じ文を送ると、その言語はひな形に戻る。監査ログは `settings.site_guide_changed`。トークンは 403。画面は `/admin/settings` のタブ `link "このサイトについて"`。
+- `site-guide-start`: 最初に読むノートか本（`startHere` の `{kind, id}`）を、`textbox "「はじめての方へ」に表示するノートか本"` に URL で入れて選ぶ。「公開」で公開したことのあるもの以外は 422 `START_HERE_UNAVAILABLE`。`GET /site-guide` は、読む人に見えるときだけ題を付けて返し、見えなければ `null`。選んだあとに見えなくなると、設定の画面に「削除されたか、公開範囲が変わったため、表示されていません。」と出る。
 - `site-guide-links`: 案内の `[[タイトル]]` は、だれでも読める公開したノートだけにリンクする。保存した管理者の非公開ノートには、題が同じでもつながらない。管理画面の「プレビュー」も同じ（`POST /preview` の `publicLinks`）。
 - `site-guide-files`: 案内に入れた画像とファイルは、上げた人が書き入れたものだけを、ログインした全員が読める。案内から消すと読めなくなり、24 時間後に片付く。
 

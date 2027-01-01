@@ -596,10 +596,24 @@ const CASES: Record<
   }),
   'admin.siteGuide.update': async (s, alice) => {
     const { ja, en } = await s.ok(s.call('GET', '/admin/settings/site-guide', alice.cookie));
+    const note = await publishNote(s, alice, '最初に読むノート');
+    const startHere = { kind: 'note', id: note };
     const lines = (op: string, text: string) =>
       text.split('\n').map((line) => ({ op, text: line }));
     return {
-      ...(await settingsCase(s, alice, '/site-guide', { ja: `${ja}\n追記`, en: '# Purpose' })),
+      ...(await settingsCase(s, alice, '/site-guide', {
+        ja: `${ja}\n追記`,
+        en: '# Purpose',
+        startHere,
+      })),
+      target: [
+        {
+          field: 'startHere',
+          value: '最初に読むノート',
+          detail: note,
+          page: `/notes/${note}`,
+        },
+      ],
       current: undefined,
       diffs: {
         ja: [...lines('equal', ja), ...lines('insert', '追記')],

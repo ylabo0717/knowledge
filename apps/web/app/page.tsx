@@ -2,7 +2,7 @@ import { FEED_RULES } from '@knowledge/contract';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import { type ReactElement, Suspense } from 'react';
 import { PenIcon, SearchIcon } from '../components/ui/icons';
 import { ClientMessages } from '../i18n/client-messages';
@@ -89,12 +89,13 @@ async function herePath(searchParams: SearchParams): Promise<string> {
 
 /** 「このサイトについて」をまだ見ていない人への案内。見たか分からないとき（取れないとき）は出さない */
 async function HomeWelcome({ searchParams }: { searchParams: SearchParams }) {
-  const api = await serverApi();
-  const me = await sectionForPage(await herePath(searchParams), api.me.get());
+  const [api, here, locale] = await Promise.all([serverApi(), herePath(searchParams), getLocale()]);
+  const me = await sectionForPage(here, api.me.get());
   if (me === null || me.siteGuideSeen) return null;
+  const guide = await sectionForPage(here, api.siteGuide({ locale }));
   return (
     <ClientMessages names={['WelcomeCard']}>
-      <WelcomeCard />
+      <WelcomeCard startHere={guide?.startHere ?? null} />
     </ClientMessages>
   );
 }

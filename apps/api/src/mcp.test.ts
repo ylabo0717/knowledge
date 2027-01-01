@@ -912,10 +912,12 @@ describe('MCP（/mcp）', () => {
     expect(await call(ai, 'get_site_guide', { locale: 'ja' })).toEqual({
       markdown: '## 書かないこと\n\n- 顧客の名前',
       updatedAt: at.toISOString(),
+      startHere: null,
     });
     expect(await call(ai, 'get_site_guide', { locale: 'en' })).toEqual({
       markdown: SITE_GUIDE_TEMPLATES.en,
       updatedAt: null,
+      startHere: null,
     });
   });
 

@@ -33,7 +33,13 @@ const noFollows: MyFollows = {
   mutedAuthors: [],
   mutedNotes: [],
 };
-const state = { follows: noFollows, knownViewer: true, noNotes: false, seen: true };
+const state = {
+  follows: noFollows,
+  knownViewer: true,
+  noNotes: false,
+  seen: true,
+  guide: async () => ({ startHere: null as { kind: string; id: string; title: string } | null }),
+};
 const api = {
   notes: {
     list: vi.fn(async (_query: { unread?: 'only' }) => ({
@@ -57,6 +63,7 @@ const api = {
     nextCursor: null,
   })),
   tags: { list: async () => ({ tags: [] }) },
+  siteGuide: () => state.guide(),
   notifications: { list: vi.fn(async () => ({ items: [], followed: null, nextCursor: null })) },
   me: {
     get: async () => {
@@ -200,6 +207,20 @@ describe('トップの「はじめての方へ」', () => {
     const html = await home();
     expect(shown(html)).toBe(false);
     expect(html).toContain('ほかの人のノート');
+  });
+
+  it('管理者が選んだノートを出す。取れなければ、「このサイトについて」だけを案内する', async () => {
+    state.seen = false;
+    state.guide = async () => ({
+      startHere: { kind: 'note', id: 'n-9', title: '最初に読むノート' },
+    });
+    expect(await home()).toContain('最初に読むノート');
+    state.guide = async () => {
+      throw new TypeError('Failed to fetch');
+    };
+    const html = await home();
+    expect(html).toContain('はじめての方へ');
+    expect(html).toContain('このサイトについて読む');
   });
 });
 
