@@ -1557,7 +1557,7 @@ export const linkCards = pgTable(
     imageContentType: text('image_content_type'),
     imageWidth: integer('image_width'),
     imageHeight: integer('image_height'),
-    /** 最後に読めたときの、読み始めた日時 */
+    /** 最後に読めたときの、読むために取り出した日時 */
     readAt: timestamp('read_at', { withTimezone: true }),
     /** 続けて失敗した回数 */
     attempts: integer('attempts').notNull().default(0),

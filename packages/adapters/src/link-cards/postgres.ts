@@ -146,7 +146,7 @@ export class PostgresLinkCardRepository implements LinkCardRepository {
   recordRead(
     url: string,
     { title, description, image }: Parameters<LinkCardRepository['recordRead']>[1],
-    { startedAt, retry }: { startedAt: Date; retry: LinkCardRetry | null },
+    { listedAt, retry }: { listedAt: Date; retry: LinkCardRetry | null },
   ): Promise<boolean | 'conflict'> {
     return this.db.transaction(async (tx) => {
       const [before] = await tx
@@ -161,10 +161,10 @@ export class PostgresLinkCardRepository implements LinkCardRepository {
       if (before === undefined) return 'conflict';
       const { attempts, nextAttemptAt } = before;
       const next =
-        nextAttemptAt && nextAttemptAt > startedAt
+        nextAttemptAt && nextAttemptAt > listedAt
           ? { attempts, nextAttemptAt }
           : (retry ?? { attempts: 0, nextAttemptAt: null });
-      const read = { title, description, readAt: startedAt, ...next };
+      const read = { title, description, readAt: listedAt, ...next };
       if (image === 'keep') {
         await tx.update(linkCards).set(read).where(eq(linkCards.url, url));
         return true;
@@ -181,7 +181,7 @@ export class PostgresLinkCardRepository implements LinkCardRepository {
         })
         .where(eq(linkCards.url, url));
       if (before.imageId !== null)
-        await reserveCleanup(tx, linkCardImageKey(before.imageId), startedAt);
+        await reserveCleanup(tx, linkCardImageKey(before.imageId), listedAt);
       return true;
     });
   }
@@ -189,7 +189,7 @@ export class PostgresLinkCardRepository implements LinkCardRepository {
   async recordFailed(
     url: string,
     { attempts, nextAttemptAt }: LinkCardRetry,
-    startedAt: Date,
+    listedAt: Date,
   ): Promise<void> {
     await this.db
       .update(linkCards)
@@ -197,7 +197,7 @@ export class PostgresLinkCardRepository implements LinkCardRepository {
       .where(
         and(
           eq(linkCards.url, url),
-          or(isNull(linkCards.nextAttemptAt), lte(linkCards.nextAttemptAt, startedAt)),
+          or(isNull(linkCards.nextAttemptAt), lte(linkCards.nextAttemptAt, listedAt)),
         ),
       );
   }

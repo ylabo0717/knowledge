@@ -125,7 +125,7 @@ export async function readLinkPages(
     const readRest = async () => {
       for (const card of rest) {
         if (!(await shows())) return;
-        const failure = await readLinkPage(deps, card, silent);
+        const failure = await readLinkPage(deps, card, now, silent);
         if (failure === null) result.read++;
         else result.failed.push(failure);
         if (deps.stopping?.aborted) return;
@@ -143,10 +143,10 @@ export async function readLinkPages(
 async function readLinkPage(
   deps: LinkPageDeps,
   { url, attempts: before }: DueLinkCard,
+  listedAt: Date,
   silent: Set<string>,
 ): Promise<FailedLinkPage | null> {
   const host = urlHost(url);
-  const startedAt = deps.clock.now();
   const page: LinkPageResult = silent.has(host)
     ? { kind: 'failed', reason: 'TIMEOUT' }
     : await deps.reader.read(url);
@@ -162,7 +162,7 @@ async function readLinkPage(
   };
   const giveUp = async (failed: FailedLinkPage) => {
     const { attempts, nextAttemptAt } = failed;
-    await deps.linkCards.recordFailed(url, { attempts, nextAttemptAt }, startedAt);
+    await deps.linkCards.recordFailed(url, { attempts, nextAttemptAt }, listedAt);
     return failed;
   };
   if (page.kind === 'failed') {
@@ -177,10 +177,10 @@ async function readLinkPage(
       const failed = failure(page.image);
       const { attempts, nextAttemptAt } = failed;
       const retry = { attempts, nextAttemptAt };
-      await deps.linkCards.recordRead(url, { ...card, image: 'keep' }, { startedAt, retry });
+      await deps.linkCards.recordRead(url, { ...card, image: 'keep' }, { listedAt, retry });
       return failed;
     }
-    await saveCard(deps, url, card, typeof page.image === 'string' ? null : page.image, startedAt);
+    await saveCard(deps, url, card, typeof page.image === 'string' ? null : page.image, listedAt);
     return null;
   } catch (error) {
     // ここで待ち時間を空けないと、ストレージが止まっている間、相手のページを 1 分おきに読み続ける
@@ -194,9 +194,9 @@ async function saveCard(
   url: string,
   card: Omit<LinkCardContent, 'image'>,
   bytes: Uint8Array | null,
-  startedAt: Date,
+  listedAt: Date,
 ): Promise<void> {
-  const at = { startedAt, retry: null };
+  const at = { listedAt, retry: null };
   const found = bytes && usableImage(bytes);
   if (!bytes || !found) {
     await deps.linkCards.recordRead(url, { ...card, image: null }, at);

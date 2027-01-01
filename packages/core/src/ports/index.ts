@@ -3374,18 +3374,18 @@ export interface LinkCardRepository {
   /** 読む時刻が now までのページを、古い順に limit 件まで返す */
   listDue(now: Date, limit: number): Promise<DueLinkCard[]>;
   /**
-   * 読んだものを保存する。startedAt は相手のページを読み始めた時刻で、カードを読んだ日時になる。画像があれば、その置く前の予約を同じトランザクションで消し、前の画像の回収を予約する。
+   * 読んだものを保存する。listedAt は、この URL を取り出した listDue に渡した時刻で、カードを読んだ日時になる。画像があれば、その置く前の予約を同じトランザクションで消し、前の画像の回収を予約する。
    * image が 'keep' なら、前の画像を残す。retry があれば（画像だけを読めなかった）、その時刻に読み直し、なければ読む予約を消す。
-   * 読んでいる間にほかのノートが使い始めて入った予約（startedAt より後のもの）は、どちらの場合も残す。読み始めたあとに使い始めたノートに、前に読み始めた内容を見せないため。
+   * 取り出したあとにほかのノートが使い始めて入った予約（listedAt より後のもの）は、どちらの場合も残す。使い始める前に読んだ内容を見せず、読み直す回数も 0 から数えるため。
    * 読んでいる間にどのノートも使わなくなっていれば、何も保存せずに conflict。画像の回収がもう始まっていれば、何も保存せずに false
    */
   recordRead(
     url: string,
     content: Omit<LinkCardContent, 'image'> & { image: LinkCardImage | 'keep' | null },
-    at: { startedAt: Date; retry: LinkCardRetry | null },
+    at: { listedAt: Date; retry: LinkCardRetry | null },
   ): Promise<boolean | 'conflict'>;
-  /** startedAt に読み始めて、読めなかったことを記録する。前に読めたものは残す。読んでいる間に入った予約があれば、何も変えない */
-  recordFailed(url: string, retry: LinkCardRetry, startedAt: Date): Promise<void>;
+  /** 読めなかったことを記録する。前に読めたものは残す。取り出したあと（listedAt より後）に入った予約があれば、何も変えない */
+  recordFailed(url: string, retry: LinkCardRetry, listedAt: Date): Promise<void>;
   /** storageKey の実体を、いまのカードが使っているか */
   usesStorageKey(storageKey: string): Promise<boolean>;
 }

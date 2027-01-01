@@ -3,7 +3,7 @@ import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { MemoryStorageCleanupRepository } from '../storage-cleanups/memory.js';
 import { MemoryLinkCardRepository } from './memory.js';
 
-/** 手。1+ はノート 1 に URL を書いて公開、1- は URL を外して公開。「間に 2+」は、読み始めてから結果を保存するまでにノート 2 が使い始める。読むのは、読む時刻の来ているときだけ */
+/** 手。1+ はノート 1 に URL を書いて公開、1- は URL を外して公開。「間に 2+」は、読む URL を取り出してから結果を保存するまでにノート 2 が使い始める。読むのは、読む時刻の来ているときだけ */
 const MOVES = [
   '1+',
   '1-',
@@ -119,7 +119,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      'カードは、使うノートが 1 つでもある間だけ残る。相手のページを読むのは、ノートが使い始めたとき・使い始めてから読めていないとき・古くなってから公開したときだけで、前から使うノートの公開では、待っている間の予約を早めない。ノートには、使い始めてから読み始めて、読めたものだけを見せ、ほかのノートが先に使っていたかを分からせない。使っている画像は消さず、使わなくなった画像はすべて回収する。読み直しに失敗しても前の画像を残す。',
+      'カードは、使うノートが 1 つでもある間だけ残る。相手のページを読むのは、ノートが使い始めたとき・使い始めてから読めていないとき・古くなってから公開したときだけで、前から使うノートの公開では、待っている間の予約を早めない。ノートには、使い始めてから取り出して、読めたものだけを見せ、ほかのノートが先に使っていたかを分からせない。使っている画像は消さず、使わなくなった画像はすべて回収する。読み直しに失敗しても前の画像を残す。',
     authority: 'LinkCardRepository のコメント',
     limits: `2 つのノートが同じ 1 つの URL を使う、${LENGTH} 手の順番。読む間に割り込むのは、ノート 2 の使い始めだけ。PostgreSQL は共通テストで確かめる。`,
   },
@@ -136,7 +136,7 @@ oracleProperty({
     /** 最後に読んだ時刻。「古くなる」は、これより後を境目にして作る */
     let staleBefore = new Date(0);
     const keyOf = (image: number) => linkCardImageKey(String(image));
-    /** ノート 2 が、now に読み始めてから結果を保存するまでの間に使い始める */
+    /** ノート 2 が、now に取り出してから結果を保存するまでの間に使い始める */
     const use2 = (now: Date) =>
       cards.replaceNote('2', [URL_A], { now: new Date(now.getTime() + HOUR / 2), staleBefore });
     const step = async (i: number, move: Move) => {
@@ -158,7 +158,7 @@ oracleProperty({
           due.url,
           { title: '題', description: null, image: 'keep' },
           {
-            startedAt: now,
+            listedAt: now,
             retry: { attempts: due.attempts + 1, nextAttemptAt: new Date(now.getTime() + WAIT) },
           },
         );
@@ -172,7 +172,7 @@ oracleProperty({
         }
         const content = { title: '題', description: null, image: withImage ? image : null };
         if (move === '読む間に 2+') await use2(now);
-        await cards.recordRead(due.url, content, { startedAt: now, retry: null });
+        await cards.recordRead(due.url, content, { listedAt: now, retry: null });
       }
       for (;;) {
         const key = await cleanups.claimDue(now, far);

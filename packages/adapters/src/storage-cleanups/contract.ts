@@ -298,7 +298,7 @@ export function describeStorageCleanupRepository(
           description: null,
           image: { id: imageId, contentType: 'image/png', width: 1, height: 1 },
         },
-        { startedAt: start, retry: null },
+        { listedAt: start, retry: null },
       );
       await storageCleanups.reserve(key, start);
       expect(await s.cleanUp()).toEqual({ removed: 0, failed: [] });

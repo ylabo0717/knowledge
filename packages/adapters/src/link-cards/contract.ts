@@ -44,7 +44,7 @@ export function describeLinkCardRepository(
       };
       return {
         key: linkCardImageKey(id),
-        result: await f.repository.recordRead(url, content, { startedAt: time, retry: null }),
+        result: await f.repository.recordRead(url, content, { listedAt: time, retry: null }),
       };
     }
     const dueUrls = async (f: LinkCardRepositoryFixture, time = now) =>
@@ -124,7 +124,7 @@ export function describeLinkCardRepository(
       await f.repository.replaceNote(n, [A, B], later);
       await f.repository.recordFailed(A, retry, now);
       const text = { title: '題', description: null, image: 'keep' } as const;
-      await f.repository.recordRead(B, text, { startedAt: now, retry });
+      await f.repository.recordRead(B, text, { listedAt: now, retry });
       expect(await f.repository.listDue(later.now, 10)).toEqual([
         { url: A, attempts: 0 },
         { url: B, attempts: 0 },
@@ -216,12 +216,12 @@ export function describeLinkCardRepository(
       const old = await read(f, A);
       const text = { title: '新', description: null, image: 'keep' } as const;
       const retry = { attempts: 1, nextAttemptAt: at('10:10:00') };
-      expect(await f.repository.recordRead(A, text, { startedAt: now, retry })).toBe(true);
+      expect(await f.repository.recordRead(A, text, { listedAt: now, retry })).toBe(true);
       expect(await f.repository.usesStorageKey(old.key)).toBe(true);
       expect(await cleaned(f)).toEqual([]);
       expect(await f.repository.listDue(at('10:10:00'), 10)).toEqual([{ url: A, attempts: 1 }]);
       const last = { attempts: 2, nextAttemptAt: null };
-      await f.repository.recordRead(A, text, { startedAt: at('10:10:00'), retry: last });
+      await f.repository.recordRead(A, text, { listedAt: at('10:10:00'), retry: last });
       await f.repository.replaceNote(n, [A], first);
       expect(await dueUrls(f, at('20:00:00'))).toEqual([]);
     });
@@ -237,9 +237,7 @@ export function describeLinkCardRepository(
         height: 1,
       } as const;
       const content = { title: '新', description: null, image };
-      expect(await f.repository.recordRead(A, content, { startedAt: now, retry: null })).toBe(
-        false,
-      );
+      expect(await f.repository.recordRead(A, content, { listedAt: now, retry: null })).toBe(false);
       expect(await f.repository.usesStorageKey(old.key)).toBe(true);
       expect(await cleaned(f)).toEqual([]);
     });

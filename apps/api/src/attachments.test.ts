@@ -1704,7 +1704,7 @@ describe('外のサイトのリンクのカード', () => {
         description: '説明',
         image: { id: imageId, contentType: 'image/png', width: 1200, height: 630 },
       },
-      { startedAt: now, retry: null },
+      { listedAt: now, retry: null },
     );
     await s.storage.put(`link-cards/${imageId}`, pngBytes(64), 'image/png');
     const cards = (headers: Record<string, string>) =>
