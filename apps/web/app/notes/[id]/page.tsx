@@ -40,6 +40,7 @@ import { publicationAudience } from '../../../lib/restricted-audience';
 import { republished } from '../../../lib/revision-diff';
 import { addSectionConnections, connectionsInTime } from '../../../lib/section-connections';
 import { parseSectionLink, sectionLinkPath } from '../../../lib/section-link';
+import { openTaskCount } from '../../../lib/task-marks';
 import { tocItems } from '../../../lib/toc';
 import { markUnavailableImages, unavailableFiles } from '../../../lib/unavailable-files';
 import { useNoteWords } from '../../../lib/use-note-words';
@@ -90,6 +91,7 @@ import { ReadingSettingsButton, ReadingView } from './reading-view';
 import { SectionLinkLanding } from './section-link-landing';
 import { SentSuggestions } from './sent-suggestions';
 import { SideReactions } from './side-reactions';
+import { TaskMarks } from './task-marks';
 import { ViewRecorder } from './view-recorder';
 
 type Params = Promise<{ id: string }>;
@@ -327,6 +329,12 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
   const target = { title: displayTitle(note.title), number: note.number };
   const posted = formatDateTime(note.firstPublishedAt);
   const updated = formatDateTime(note.updatedAt);
+  const shownHtml = addSectionConnections(
+    markUnavailableImages(html, unavailable, words.cards, words.locale),
+    note.revision === current.revision ? found : null,
+    tConnections,
+    words.note,
+  );
   const toc = tocItems(note.headings);
   /** 右の外に目次（NoteToc）を置くか。目次の下には本文の表示の調整もある */
   const sideToc = toc.length > 0 || book !== null;
@@ -544,17 +552,14 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
               )
             }
           >
+            {/* 書ける人は、元のチェックリストを直して公開する */}
+            {!note.permissions.edit && openTaskCount(shownHtml) > 0 && (
+              <TaskMarks id={note.id} html={shownHtml} />
+            )}
             <ReadingBody
               id={BODY_ID}
               headingLinks
-              // 書ける人は、元のチェックリストを直して公開する
-              taskMarksOf={note.permissions.edit ? null : note.id}
-              html={addSectionConnections(
-                markUnavailableImages(html, unavailable, words.cards, words.locale),
-                note.revision === current.revision ? found : null,
-                tConnections,
-                words.note,
-              )}
+              html={shownHtml}
               lang={bodyLang((await published).html)}
               previews={previews}
             />

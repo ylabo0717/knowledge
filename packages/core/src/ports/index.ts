@@ -2235,7 +2235,7 @@ export interface BookmarkRepository {
   /** userId が noteId のチェックリストに付けた自分用のチェックの印を、付けた順に返す */
   taskMarks(userId: string, noteId: string): Promise<string[]>;
   /**
-   * 自分用のチェックから remove を外し、add を足して、確定した印を付けた順に返す。add にある印は、もう付いていても最後に付けたことにする。
+   * 自分用のチェックから remove を外し、add を足して、確定した印を付けた順に返す。同じ印が両方にあれば付ける。add にある印は、もう付いていても最後に付けたことにする。
    * max を超えたら、先に付けたものから捨てる。同時に変えても、どちらの変更も残る
    */
   changeTaskMarks(
@@ -2248,7 +2248,7 @@ export interface BookmarkRepository {
   removeAll(noteId: string): Promise<void>;
 }
 
-/** 自分用のチェックの変更。同じ印が両方にあれば付ける */
+/** 自分用のチェックの変更 */
 export interface TaskMarkChange {
   add: string[];
   remove: string[];

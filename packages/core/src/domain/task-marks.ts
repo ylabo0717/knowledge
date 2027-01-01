@@ -1,8 +1,6 @@
 import type { TaskMarkChange } from '../ports/index.js';
 
-/**
- * 自分用のチェックの印から remove を外し、add を最後に足す。同じ印が両方にあれば付ける。max を超えたら、先に付けたものから捨てる
- */
+/** 自分用のチェックの印を、BookmarkRepository.changeTaskMarks の約束どおりに変える。どの保存先もこれを使う */
 export function applyTaskMarks(
   keys: readonly string[],
   { add, remove }: TaskMarkChange,

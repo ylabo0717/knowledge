@@ -62,7 +62,7 @@ async function SiteGuideBody() {
           )}
         </p>
       )}
-      <ClientMessages names={['BodyCards', 'Figure', 'LinkPreview', 'TaskMarks']}>
+      <ClientMessages names={['BodyCards', 'Figure', 'LinkPreview']}>
         <ReadingBody html={html} lang={bodyLang(guide.html)} previews={previews} />
       </ClientMessages>
     </>

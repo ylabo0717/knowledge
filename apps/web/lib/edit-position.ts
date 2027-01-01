@@ -1,3 +1,5 @@
+import { fingerprintOf } from './fingerprint';
+
 /**
  * 書く画面の編集位置（カーソルと、そのときの画面の中でのカーソルの高さ）を同じ端末の localStorage に残し、次に開いたときに戻す。
  * 利用者・ノート・本文で照合し、離れたときと同じ本文のときだけ戻す。
@@ -27,25 +29,6 @@ interface StoredPosition extends EditPosition {
 }
 
 const keyOf = (userId: string) => `knowledge:edit-positions:${userId}`;
-
-/**
- * 本文の指紋。長さと 53 ビットのハッシュ（cyrb53）を並べたもの。暗号のためではなく、同じ本文か（lib/task-marks.ts では同じ項目か）を見分けるためだけに使う
- */
-export function fingerprintOf(markdown: string): string {
-  let h1 = 0xdeadbeef;
-  let h2 = 0x41c6ce57;
-  for (let i = 0; i < markdown.length; i++) {
-    const ch = markdown.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 2654435761);
-    h2 = Math.imul(h2 ^ ch, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507);
-  h1 ^= Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507);
-  h2 ^= Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  const hash = 4294967296 * (2097151 & h2) + (h1 >>> 0);
-  return `${markdown.length}:${hash.toString(36)}`;
-}
 
 const isPosition = (value: unknown): value is StoredPosition => {
   if (typeof value !== 'object' || value === null) return false;

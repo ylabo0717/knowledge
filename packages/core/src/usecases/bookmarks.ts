@@ -60,9 +60,7 @@ export async function reviewBookmark(
   return (await deps.bookmarks.review(viewer.userId, entry, revision)) ? { reviewed: true } : null;
 }
 
-/**
- * 1 つのノートに残す自分用のチェックの数。書き換わった項目の印も残るので上限を設け、超えたら先に付けたものから捨てる
- */
+/** 1 つのノートに残す自分用のチェックの数。書き換わった項目の印も残るので、上限を設ける */
 export const TASK_MARKS_MAX = 1000;
 
 /** ノートのチェックリストに付けた自分用のチェック（GET /notes/{id}/task-marks）。読めないノートは null */

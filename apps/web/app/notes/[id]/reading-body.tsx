@@ -11,7 +11,6 @@ import { hiddenSides, pinsFirstColumn } from '../../../lib/scroll-area';
 import { BodyHtml } from '../../body-html';
 import { FigureZoom, type ZoomTarget } from './figure-zoom';
 import { LinkPreviewPopover, type PreviewTarget } from './link-preview';
-import { TaskMarks } from './task-marks';
 
 /**
  * 読む画面の本文。公開時に変換して保存した HTML（変換も無害化も API が公開時に済ませたもの）を出し、読む画面で次を足す。
@@ -22,7 +21,6 @@ import { TaskMarks } from './task-marks';
  *   表は、項目名がそろった細い先頭列を左に固定する
  * - 内部リンクの後ろの「概要」（読む画面が読めたリンク先にだけ HTML に足したもの。lib/link-previews.ts）を押すと、
  *   previews（そのとき読む人の権限でまとめて取ったリンク先）からそのノートの下見を出す
- * - チェックリストに、読む人だけに見えるチェックを付けられるようにする（TaskMarks）
  * 本文の中の資料をめくる操作は、ほかの本文と同じ BodyHtml が足す
  */
 export function ReadingBody({
@@ -31,7 +29,6 @@ export function ReadingBody({
   lang,
   previews = [],
   headingLinks = false,
-  taskMarksOf = null,
 }: {
   id?: string;
   html: string;
@@ -39,8 +36,6 @@ export function ReadingBody({
   previews?: LinkPreview[];
   /** 見出しのリンクのアイコンを出すか。押したときに写すのは heading-links.tsx なので、一緒に置くページだけが付ける */
   headingLinks?: boolean;
-  /** チェックリストに自分用のチェックを付けるノートの ID。付けられない人と、ノートを読む画面のほかでは null */
-  taskMarksOf?: string | null;
 }) {
   const t = useTranslations('Figure');
   const cards = useTranslations('BodyCards');
@@ -115,7 +110,6 @@ export function ReadingBody({
 
   return (
     <>
-      {taskMarksOf !== null && <TaskMarks id={taskMarksOf} body={body} html={html} />}
       <BodyHtml
         ref={body}
         id={id}

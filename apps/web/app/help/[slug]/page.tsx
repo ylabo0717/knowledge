@@ -37,7 +37,7 @@ async function HelpArticle({ params }: { params: Params }) {
     <>
       <article className="[&_.note-body_img]:rounded-control [&_.note-body_img]:border [&_.note-body_img]:border-border">
         <PageHeader title={page.title} back={{ href: HELP_PATH, label: t('all') }} />
-        <ClientMessages names={['BodyCards', 'Figure', 'LinkPreview', 'TaskMarks']}>
+        <ClientMessages names={['BodyCards', 'Figure', 'LinkPreview']}>
           <ReadingBody html={fillBodyWords(page.html, words, locale)} lang={locale} />
         </ClientMessages>
       </article>

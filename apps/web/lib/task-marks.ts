@@ -1,5 +1,5 @@
 import type { TaskMarks } from './api';
-import { fingerprintOf } from './edit-position';
+import { fingerprintOf } from './fingerprint';
 
 /**
  * チェックリストの項目を見分ける印。項目の文の指紋と、その文が何番目に出たか（同じ文の項目を区別する）を並べる。
@@ -15,6 +15,12 @@ export function taskKeys(texts: readonly string[]): string[] {
   });
 }
 
+/** 変換した本文の、まだ済んでいない項目のチェックボックス（packages/markdown） */
+const OPEN_BOX = '<input type="checkbox" disabled';
+
+/** 本文の、まだ済んでいないチェックリストの項目の数 */
+export const openTaskCount = (html: string) => html.split(OPEN_BOX).length - 1;
+
 export interface TaskMarkStore {
   read(): Promise<TaskMarks>;
   /** add を付け、remove を外して、確定した印を返す */
@@ -25,7 +31,7 @@ export interface TaskMarksState {
   /** 付いている印。送っている間は、押したとおりに見せる。まだ読めていなければ null */
   keys: ReadonlySet<string> | null;
   /** できなかったこと。送り終えるまでは、あとの変更が保存できても残し、次に押すか読めたら消える */
-  failed: 'load' | 'save' | null;
+  failed: { at: 'load' | 'save'; error: unknown } | null;
 }
 
 /**
@@ -57,19 +63,17 @@ export function createTaskMarks(store: TaskMarkStore, onChange: (state: TaskMark
       waiting = new Map();
       const wanted = (on: boolean) =>
         [...sending].filter(([, value]) => value === on).map(([key]) => key);
+      let error: unknown;
       try {
         const { keys } = await store.change({ add: wanted(true), remove: wanted(false) });
         saved = new Set(keys);
-      } catch {
-        let lost = true;
+      } catch (caught) {
+        error = caught;
         const read = await store.read().catch(() => null);
-        if (read !== null) {
-          saved = new Set(read.keys);
-          // 応答だけが届かず、変更は残っていた
-          lost = [...sending].some(([key, on]) => saved?.has(key) !== on);
-        }
-        if (lost) failed = 'save';
+        if (read !== null) saved = new Set(read.keys);
       }
+      // 応答だけが届かず、変更は残っていたのなら、できなかったとは言わない
+      if ([...sending].some(([key, on]) => saved?.has(key) !== on)) failed = { at: 'save', error };
       sending = new Map();
       notify();
     }
@@ -84,8 +88,8 @@ export function createTaskMarks(store: TaskMarkStore, onChange: (state: TaskMark
       try {
         saved = new Set((await store.read()).keys);
         failed = null;
-      } catch {
-        failed = 'load';
+      } catch (error) {
+        failed = { at: 'load', error };
       }
       busy = false;
       notify();

@@ -8,8 +8,11 @@ import { WithMessages } from '../../../i18n/testing';
 const notes = vi.hoisted(() => ({ taskMarks: vi.fn(), changeTaskMarks: vi.fn() }));
 vi.mock('../../../lib/api', () => ({ browserApi: { notes } }));
 
-import { taskKeys } from '../../../lib/task-marks';
-import { ReadingBody } from './reading-body';
+import { ORPCError } from '@orpc/client';
+import { BODY_ID } from '../../../lib/note-sections';
+import { openTaskCount, taskKeys } from '../../../lib/task-marks';
+import { BodyHtml } from '../../body-html';
+import { TaskMarks } from './task-marks';
 
 const box = (checked = '') =>
   `<input type="checkbox"${checked} disabled aria-label="項目" lang="ja">`;
@@ -30,10 +33,6 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  Object.defineProperty(document, 'fonts', {
-    value: { ready: Promise.resolve() },
-    configurable: true,
-  });
   server = [];
   notes.taskMarks.mockReset().mockImplementation(async () => ({ keys: [...server] }));
   notes.changeTaskMarks
@@ -46,15 +45,15 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
-  Reflect.deleteProperty(document, 'fonts');
   vi.unstubAllGlobals();
 });
 
-const show = (html: string, id: string | null = 'n') =>
+const show = (html: string) =>
   act(async () =>
     root.render(
       <WithMessages>
-        <ReadingBody html={html} lang="ja" previews={[]} taskMarksOf={id} />
+        <TaskMarks id="n" html={html} />
+        <BodyHtml id={BODY_ID} className="note-body" html={html} />
       </WithMessages>,
     ),
   );
@@ -119,11 +118,28 @@ it('読み込めなければ押せないままにして読み直せる。保存�
   expect(document.querySelector('[role="alert"]')?.textContent).toContain('保存できませんでした');
 });
 
-it('済んでいない項目がないノートと、付けられない人には、何も出さず読みにも行かない', async () => {
-  await show(`<ul><li class="task-list-item">${box(' checked')} 済み</li></ul>`);
-  expect(bar()).not.toContain('自分用');
-  await show(list(item('掃除')), null);
-  expect(bar()).not.toContain('自分用');
-  expect(boxes()[0]?.disabled).toBe(true);
-  expect(notes.taskMarks).not.toHaveBeenCalled();
+it('脚注の番号や、画面が足した文言が変わっても、同じ項目とみなす', async () => {
+  const text = (number: number, note: string) =>
+    `鍵を返す<sup><a data-footnote-ref>${number}</a></sup><span class="external-image-note">${note}</span>`;
+  await show(list(item(text(1, '外部の画像'))));
+  await act(async () => boxes()[0]?.click());
+  await show(list(item(text(2, 'External image'))));
+  expect(boxes()[0]?.checked).toBe(true);
+  expect(boxes()[0]?.getAttribute('aria-label')).toBe('鍵を返す');
+});
+
+it('読めなくなったノートとログイン切れでは、そのわけを出す', async () => {
+  await show(list(item('掃除')));
+  const expired = new ORPCError('UNAUTHORIZED', { defined: true });
+  notes.changeTaskMarks.mockRejectedValueOnce(expired);
+  notes.taskMarks.mockRejectedValueOnce(expired);
+  await act(async () => boxes()[0]?.click());
+  const alert = document.querySelector('[role="alert"]');
+  expect(alert?.querySelector('a')?.getAttribute('href')).toBe('/login');
+  expect(alert?.textContent).not.toContain('保存できませんでした');
+});
+
+it('書いた人が済みにした項目は、付けられる項目に数えない', () => {
+  expect(openTaskCount(list(item('掃除'), item('換気')) + box(' checked'))).toBe(2);
+  expect(openTaskCount('<p>本文</p>')).toBe(0);
 });
