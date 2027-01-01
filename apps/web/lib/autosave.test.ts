@@ -2895,6 +2895,7 @@ describe('ほかの人と交代で書く', () => {
     const current = { ...existing().target, visibility: 'public' as const };
     const after = run(existing(), {
       type: 'audienceChanged',
+      version: 1,
       current,
       trashScope: 'b'.repeat(64),
     }).state;

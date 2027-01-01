@@ -23,6 +23,7 @@ export function EditorMessages({ children }: { children: ReactNode }) {
         'Publish',
         'SecretWarning',
         'Readers',
+        'Relations',
         'TagInput',
         'TrashButton',
         'UnavailableFiles',

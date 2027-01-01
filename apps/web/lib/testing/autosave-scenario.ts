@@ -26,6 +26,7 @@ export interface Scenario {
     save?: Fields<SaveRequest> | null;
     label?: ReturnType<typeof statusLabel>;
     confirmLeave?: boolean;
+    removalFailed?: boolean;
   };
 }
 
