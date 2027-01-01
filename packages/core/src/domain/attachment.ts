@@ -1,3 +1,4 @@
+import { uint } from './bytes.js';
 import type { ImageSize } from './size.js';
 import { detectVideoType, type VideoContentType } from './video.js';
 
@@ -232,6 +233,22 @@ export function detectAttachmentType(bytes: Uint8Array): AttachmentContentType |
   return diagramAttributes(bytes) === null ? 'text/plain' : DIAGRAM_CONTENT_TYPE;
 }
 
+/** HEIC の写真が、先頭の箱（ftyp）に書く形式の名前。HEIF の共通の名前（mif1）は AVIF も書くので数えない */
+const HEIC_BRANDS = ['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx'];
+
+/**
+ * iPhone などが撮る HEIC の写真か。見られないブラウザーが多いので受け付けず、JPEG で書き出してもらう案内に使う。
+ * 形式の名前は、箱の長さ・種類（4 バイトずつ）のあとに主な形式、版の番号をはさんで、互換の形式が 4 バイトずつ並ぶ
+ */
+export function isHeicPhoto(bytes: Uint8Array): boolean {
+  if (!startsWith(bytes.subarray(4), FTYP_SIGNATURE)) return false;
+  const end = Math.min(uint(bytes, 0, 4), bytes.length, HEAD_BYTES);
+  for (let at = 8; at + 4 <= end; at += at === 8 ? 8 : 4) {
+    if (HEIC_BRANDS.includes(String.fromCharCode(...bytes.subarray(at, at + 4)))) return true;
+  }
+  return false;
+}
+
 /** 図（DIAGRAM_START）の svg の属性のうち、編集用のデータより前に書いたもの。図でなければ null */
 export function diagramAttributes(bytes: Uint8Array): string | null {
   return DIAGRAM_START.exec(headOf(bytes))?.[1] ?? null;
@@ -247,6 +264,7 @@ const HTML_START = /^(?:\xef\xbb\xbf)?(?:\s|<!--(?:(?!-->).)*-->)*<(?:!doctype\s
 const DIAGRAM_START =
   /^(?:\xef\xbb\xbf)?(?:\s|<\?xml[^>]*>|<!--(?:(?!-->).)*-->|<!doctype[^>]*>)*<svg(\s[^>]*?)\bcontent="(?:&lt;|<)mx(?:file|graphmodel)\b/is;
 
+const FTYP_SIGNATURE = ascii('ftyp');
 const PDF_SIGNATURE = ascii('%PDF-');
 const ZIP_SIGNATURE = [...ascii('PK'), 0x03, 0x04];
 const CFB_SIGNATURE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
