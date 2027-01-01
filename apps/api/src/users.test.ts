@@ -256,7 +256,8 @@ describe('POST /users/match', () => {
       s.users.insert({ handle, displayName, email: `${handle}@example.com` });
     const suzuki = insert('bob', '鈴木 ボブ');
     const sato = ['sato1', 'sato2'].map((handle) => insert(handle, '佐藤'));
-    const entries = ['BOB@example.com', '鈴木ボブ', '佐藤', '高橋', 'alice'];
+    s.users.insert({ handle: 'retired', disabled: true });
+    const entries = ['BOB@example.com', '鈴木ボブ', '佐藤', '高橋', 'alice', 'retired'];
     const res = await s.fromScreen('alice', 'POST', '/users/match', { entries });
     expect(res.status).toBe(200);
     const text = await res.text();
@@ -270,7 +271,17 @@ describe('POST /users/match', () => {
       ['佐藤', 'some', sato],
       ['高橋', 'none', []],
       ['alice', 'self', []],
+      ['retired', 'none', []],
     ]);
+  });
+
+  it('無効になった人は、メールアドレスがすべて同じでも返さない', async () => {
+    const s = setup();
+    s.token('alice');
+    s.users.insert({ handle: 'retired', email: 'retired@example.com', disabled: true });
+    const entry = 'retired@example.com';
+    const res = await s.fromScreen('alice', 'POST', '/users/match', { entries: [entry] });
+    expect(await res.json()).toEqual({ matches: [{ entry, kind: 'none', users: [] }] });
   });
 
   it('1 件もない、51 件以上、空白だけのものが混ざれば 400。トークンでは 403', async () => {
