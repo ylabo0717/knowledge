@@ -10,6 +10,7 @@ import {
   searchScope,
   searchSort,
   searchTarget,
+  searchTerms,
 } from '@knowledge/contract';
 import type { Words } from '../i18n/words';
 import type { ApiClient, SearchParaphrase, SearchResult } from './api';
@@ -432,6 +433,16 @@ const filterRules: readonly RetryRule[] = [
     aiGenerated ? { label: t.text('retryAiGenerated'), change: { aiGenerated: undefined } } : null,
 ];
 
+const retryOf = (
+  query: SearchQuery,
+  label: string,
+  change: Partial<SearchQuery>,
+  showsCount?: true,
+): SearchRetry => {
+  const changed = { ...query, ...change, cursor: undefined };
+  return { label, path: searchPath(changed), query: changed, showsCount };
+};
+
 /**
  * 検索全体で一致がないとき（lib/list-page.ts の none）に勧める候補。どれもいまの条件から 1 つだけを変え、押すまで条件は変えない。
  * 条件と、言葉に識別子の語があるか（hasIdentifierTerms）だけから決めるので、変えても 0 件のことがある。
@@ -447,19 +458,48 @@ export function searchRetries(
 ): SearchRetry[] {
   const rules = [retryScope, ...(query.q === '' ? [] : wordRules), ...filterRules];
   return rules.flatMap((rule) => {
-    const retry = rule(query, t, hasIdentifierTerms);
-    if (retry === null) return [];
-    const changed = { ...query, ...retry.change, cursor: undefined };
-    if (changed.q === '' && !changed.author && !changed.tag) return [];
-    return [
-      {
-        label: retry.label,
-        path: searchPath(changed),
-        query: changed,
-        showsCount: retry.count,
-      },
-    ];
+    const rewrite = rule(query, t, hasIdentifierTerms);
+    if (rewrite === null) return [];
+    const retry = retryOf(query, rewrite.label, rewrite.change, rewrite.count);
+    return retry.query.q === '' && !retry.query.author && !retry.query.tag ? [] : [retry];
   });
+}
+
+/** 語を減らした検索のうち、見つかったものを並べる数 */
+const SHORTER_SEARCHES_SHOWN = 3;
+
+/**
+ * 2 語以上で 0 件のときに試す、語を減らした検索。どの語が余分かは探した人にも分からないので、外した語か残した語を文に書き、件数とともに勧める。
+ * 組ごとに試し、見つかったらあとの組は試さない（試す検索の数は、組ごとに語の数の上限（契約の SEARCH_TERMS_MAX）まで）。
+ * 最初の組は 1 語だけを外す。補足の言葉はあとに書くことが多いので、後ろの語を外すものから並べる。次の組は 1 語だけで探し、前の語から並べる。
+ * 連続一致は言葉の全体を続けて探すと決めて選ぶものなので、語を減らさず、語に分けて探す提案（searchRetries）に任せる
+ */
+export function shorterSearches(query: SearchQuery, t: SearchWords): SearchRetry[][] {
+  // API と同じく、濁点が分かれた文字をまとめてから語の重複を除く
+  const terms = searchTerms(query.q.normalize('NFC'), query.match);
+  if (terms.length < 2) return [];
+  const retry = (label: string, q: string) =>
+    retryOf(query, label, { q, related: undefined }, true);
+  const withoutOne = terms
+    .map((term, i) => {
+      const words = terms.toSpliced(i, 1).join(' ');
+      return retry(t.text('retryWithout', { term, words }), words);
+    })
+    .reverse();
+  if (terms.length === 2) return [withoutOne];
+  return [withoutOne, terms.map((term) => retry(t.text('retryOnly', { term }), term))];
+}
+
+/** shorterSearches の組を順に試し、最初に見つかった組のうち、先の SHORTER_SEARCHES_SHOWN 件。find は、渡した検索のうちノートが見つかるものを返す */
+export async function foundShorter<Found>(
+  rounds: readonly SearchRetry[][],
+  find: (candidates: readonly SearchRetry[]) => Promise<Found[]>,
+): Promise<Found[]> {
+  for (const candidates of rounds) {
+    const found = await find(candidates);
+    if (found.length > 0) return found.slice(0, SHORTER_SEARCHES_SHOWN);
+  }
+  return [];
 }
 
 /**

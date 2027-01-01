@@ -2,6 +2,7 @@
 
 import { type ReactNode, useSyncExternalStore } from 'react';
 import { type Arrival, watchArrival } from '../lib/new-note-focus';
+import { newNotePath } from '../lib/note-display';
 import { SettledLink } from './settled-link';
 
 // 「書く」で新しい原稿を開いた回数。新しいノートの書く画面は、これが変わると原稿を作り直す（note-editor.tsx の NoteEditor）
@@ -46,10 +47,18 @@ export const newNoteMove = {
   },
 };
 
-/** 新しいノートを書き始めるリンク（ヘッダーの「書く」） */
-export function NewNoteLink({ className, children }: { className: string; children: ReactNode }) {
+/** 新しいノートを書き始めるリンク（ヘッダーの「書く」）。title を渡すと題に入れて開く */
+export function NewNoteLink({
+  title,
+  className,
+  children,
+}: {
+  title?: string;
+  className: string;
+  children: ReactNode;
+}) {
   return (
-    <SettledLink href="/notes/new" className={className} {...newNoteMove}>
+    <SettledLink href={newNotePath({ title })} className={className} {...newNoteMove}>
       {children}
     </SettledLink>
   );
