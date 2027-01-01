@@ -19,8 +19,10 @@ When you attach an image, the editor inserts Markdown for it. Deleting that Mark
 ![Image Markdown in the editor, with a small copy of the image below it and Edit image and Preview highlighted](/manual/en/attachments-added.png)
 
 1. To move the image, cut its Markdown and paste it in the new location.
-2. Select **Edit image** to crop the image, add arrows, or pixelate part of it.
+2. Select **Edit image** to crop or rotate the image, add arrows, numbers, or short text, or pixelate part of it.
 3. Select **Preview** to see the image at the size readers see.
+
+If a photo is sideways, select **Rotate 90° right** in the editing window. To add step numbers, select **Number**, then select each spot on the image in order. To add a short label, select **Text**, enter the text in the box, then select a spot on the image. Drag a number or label to move it.
 
 Animated PNG and WebP images can't be edited here because editing would remove the animation. Keep the original image to preserve the motion.
 

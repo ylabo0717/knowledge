@@ -5,22 +5,21 @@ import {
   averageColor,
   drawnEdit,
   framePath,
-  type ImageEdit,
   mosaicBlocks,
   noEdits,
+  pictureOf,
   redoEdit,
   strokeWidth,
   toImagePoint,
   undoEdit,
-  visibleArea,
 } from './image-edit';
 
 const area = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
-const crop = (...rect: Parameters<typeof area>): ImageEdit => ({
-  tool: 'crop',
+const crop = (...rect: Parameters<typeof area>) => ({
+  tool: 'crop' as const,
   area: area(...rect),
 });
-const mosaic: ImageEdit = { tool: 'mosaic', area: area(0, 0, 50, 50) };
+const mosaic = { tool: 'mosaic' as const, area: area(0, 0, 50, 50) };
 
 describe('編集の並び', () => {
   it('元に戻すと最後の編集が外れ、やり直すと戻る', () => {
@@ -45,11 +44,11 @@ describe('visibleArea（切り抜いて残る範囲）', () => {
   const size = { width: 100, height: 80 };
 
   it('切り抜きがなければ、画像の全体', () => {
-    expect(visibleArea(size, [mosaic])).toEqual(area(0, 0, 100, 80));
+    expect(pictureOf(size, [mosaic]).visible).toEqual(area(0, 0, 100, 80));
   });
 
   it('切り抜きを重ねると、すべてに入る範囲だけが残る', () => {
-    expect(visibleArea(size, [crop(10, 10, 60, 60), mosaic, crop(40, 0, 60, 30)])).toEqual(
+    expect(pictureOf(size, [crop(10, 10, 60, 60), mosaic, crop(40, 0, 60, 30)]).visible).toEqual(
       area(40, 10, 30, 20),
     );
   });
