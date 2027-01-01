@@ -226,19 +226,28 @@ oracleProperty({
 /* ---------- 種類と向きで絞る ---------- */
 
 const KINDS = ['exception_to', 'supplements'] as const;
-type Declared = { kind: (typeof KINDS)[number]; direction: 'outgoing' | 'incoming' };
+type Declared = { kind: (typeof KINDS)[number]; state: State };
 const DECLARED = KINDS.flatMap((kind) =>
-  (['outgoing', 'incoming'] as const).map((direction): Declared => ({ kind, direction })),
+  (['付けた', '付けられた'] as const).map((state): Declared => ({ kind, state })),
 );
+/** 種類が合っても返せないものと、節を求めると返せないもの */
+const UNSURE = STATES.slice(2).map((state): Declared => ({ kind: 'exception_to', state }));
+const directionOf = ({ state }: Declared) =>
+  state === '付けられた' || state === '付けられて外した' ? 'incoming' : 'outgoing';
 interface Filtered {
   declared: Declared[];
   kinds: RelationKind[] | undefined;
   direction: 'outgoing' | 'incoming' | undefined;
   limit: number;
+  heading: 'here' | undefined;
 }
-const declaredLists = (length: number): Declared[][] =>
-  length === 0 ? [[]] : declaredLists(length - 1).flatMap((s) => DECLARED.map((d) => [...s, d]));
-const wanted: Declared = { kind: 'exception_to', direction: 'incoming' };
+const listsOf = (each: readonly Declared[], length: number): Declared[][] =>
+  length === 0 ? [[]] : listsOf(each, length - 1).flatMap((s) => each.map((d) => [...s, d]));
+const declaredLists = [
+  ...[0, 1, 2].flatMap((length) => listsOf([...DECLARED, ...UNSURE], length)),
+  ...listsOf(DECLARED, 3),
+];
+const wanted: Declared = { kind: 'exception_to', state: '付けられた' };
 /** 求めていない関係が、相手の本文と照らす数の上限を超えて先に並ぶ */
 const buried = DECLARED.slice(1).map((d) => [...Array<Declared>(CHECKED + 1).fill(d), wanted]);
 
@@ -247,37 +256,50 @@ oracleProperty({
   owns: ['src/usecases/connections.ts#listConnections', 'src/usecases/connections.ts#confirmed'],
   law: {
     statement:
-      '種類か向きを指定すると、両方に合う種類のある関係だけを limit 件まで返し、リンクと候補は返さない。truncated は、合う関係だけで数える。合わない関係は、相手の本文と照らす数にも入れない。',
+      '種類か向きを指定すると、両方に合う種類のある関係のうち、求めた節にあり、根拠が両方のノートにあって、相手を読めて、外されていないものだけを limit 件まで返し、リンクと候補は返さない。truncated は、返せる関係だけで数える。合わない関係は、相手の本文と照らす数にも入れない。',
     authority: 'issue #249 の完了条件（無関係な種類の関係で上限が埋まらない）',
     limits: '指定がないときの約束は typed-relations で確かめる。',
   },
-  histories: [...[0, 1, 2, 3].flatMap(declaredLists), ...buried].flatMap((declared) =>
+  histories: [...declaredLists, ...buried].flatMap((declared) =>
     ([undefined, ['exception_to'], ['supplements', 'exception_to'], ['resolves']] as const).flatMap(
       (kinds) =>
         ([undefined, 'outgoing', 'incoming'] as const)
           .filter((direction) => kinds !== undefined || direction !== undefined)
           .flatMap((direction) =>
-            [1, 2].map(
-              (limit): Filtered => ({ declared, kinds: kinds && [...kinds], direction, limit }),
+            [1, 2].flatMap((limit) =>
+              (['here', undefined] as const).map(
+                (heading): Filtered => ({
+                  declared,
+                  kinds: kinds && [...kinds],
+                  direction,
+                  limit,
+                  heading,
+                }),
+              ),
             ),
           ),
     ),
   ),
-  label: ({ declared, kinds, direction, limit }) =>
+  label: ({ declared, kinds, direction, limit, heading }) =>
     `${declared.length > 3 ? `${declared.length} 件の最初が` : ''}${
       declared
         .slice(0, declared.length > 3 ? 1 : 3)
-        .map((d) => `${d.kind} ${d.direction}`)
+        .map((d) => `${d.kind} ${d.state}`)
         .join('・') || '関係なし'
-    }（${kinds?.join('か') ?? 'どの種類も'}、${direction ?? 'どちら向きも'}、limit ${limit}）`,
-  model: ({ declared, kinds, direction, limit }) => {
-    const matching = declared.flatMap((d, i) =>
-      (kinds === undefined || kinds.includes(d.kind)) &&
-      (direction === undefined || direction === d.direction)
-        ? [{ relation: `R${i}`, ...d }]
-        : [],
-    );
-    // 合う関係はどれも根拠があるので、limit 件そろった先は照らさない
+    }（${kinds?.join('か') ?? 'どの種類も'}、${direction ?? 'どちら向きも'}、limit ${limit}、${heading ?? 'ノート全体'}）`,
+  model: ({ declared, kinds, direction, limit, heading }) => {
+    const matching = declared.flatMap((d, i) => {
+      const own = directionOf(d);
+      const isSure =
+        d.state === '付けた' ||
+        d.state === '付けられた' ||
+        (d.state === '別の節' && heading === undefined);
+      return isSure &&
+        (kinds === undefined || kinds.includes(d.kind)) &&
+        (direction === undefined || direction === own)
+        ? [{ relation: `R${i}`, kind: d.kind, direction: own }]
+        : [];
+    });
     return {
       typed: matching.slice(0, limit),
       links: [],
@@ -285,9 +307,9 @@ oracleProperty({
       truncated: matching.length > limit,
     };
   },
-  driver: async ({ declared, kinds, direction, limit }, observe) => {
+  driver: async ({ declared, kinds, direction, limit, heading }, observe) => {
     const deps = worldOf(
-      declared.map((d) => (d.direction === 'incoming' ? '付けられた' : '付けた')),
+      declared.map(({ state }) => state),
       { kindOf: (i) => declared[i]?.kind ?? 'resolves', suggested: true },
     );
     try {
@@ -295,6 +317,7 @@ oracleProperty({
         id: '起点',
         revision: 1,
         limit,
+        heading,
         relationKinds: kinds,
         direction,
       });
@@ -318,7 +341,7 @@ oracleProperty({
   calibrations: [
     {
       name: '合わない関係があることを truncated に表す',
-      history: { enumerated: '関係なし（exception_to、incoming、limit 1）' },
+      history: { enumerated: '関係なし（exception_to、incoming、limit 1、ノート全体）' },
       law: '求めた関係だけ',
       corrupt: (trace) =>
         trace.map((o) => ({ ...o, value: { ...(o.value as object), truncated: true } })),
