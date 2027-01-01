@@ -268,6 +268,8 @@ export interface LoginSettings {
   emailDomains: string[];
   /** 初めてログインした人を、管理者が承認するまで待たせるか */
   requireApproval: boolean;
+  /** 使えないメールアドレスを断るときに、ログインの画面に添える案内。空なら添えない。ログインしていない人に見える */
+  emailGuide: string;
 }
 
 /** 管理者が全員に出すお知らせ */

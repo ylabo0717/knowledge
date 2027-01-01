@@ -108,6 +108,34 @@ it('SSO と並ぶときは SSO を主なボタンにし、コードを送った�
   expect(primary()).toBe(1);
 });
 
+describe('使えないアドレスを断られたとき', () => {
+  const refuse = async (guide: string) => {
+    auth.requestCode.mockRejectedValueOnce(
+      new ORPCError('EMAIL_DOMAIN_NOT_ALLOWED', { status: 422, defined: true, data: { guide } }),
+    );
+    await show(<LoginForm />);
+    await type('alice@other.example');
+    await act(async () => document.querySelector('form')?.requestSubmit());
+  };
+  const alertLines = () =>
+    [...document.querySelectorAll('[role=alert] p')].map((line) => line.textContent);
+  const refused = 'Enter an email address from an allowed domain';
+
+  it('管理者が決めた案内を、書いたとおりの文字で添える。送り直すと消える', async () => {
+    const guide = 'Use <b>@example.com</b>.\nAsk the help desk.';
+    await refuse(guide);
+    expect(alertLines()).toEqual([refused, guide]);
+    auth.requestCode.mockRejectedValueOnce(new Error('HTTP 502'));
+    await act(async () => document.querySelector('form')?.requestSubmit());
+    expect(alertLines()).toEqual(["Couldn't log in. Wait a while, then try again."]);
+  });
+
+  it('決めるまでは、いままでどおりの知らせだけを出す', async () => {
+    await refuse('');
+    expect(alertLines()).toEqual([refused]);
+  });
+});
+
 describe('ログインの画面の言語', () => {
   it('選ぶと、この端末に残してからページごと読み込み直す。いまの言語も記録し、読み込み直さない', async () => {
     await show(<LanguageSwitch />);

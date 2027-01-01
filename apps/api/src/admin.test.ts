@@ -38,7 +38,7 @@ import {
   type DomainEvent,
   type Embedder,
   embedPendingNotes,
-  type LoginSettings,
+  type LoginEnv,
   type MailTemplateView,
   reindexNote,
   type TokenScope,
@@ -63,7 +63,7 @@ function setup({
   allowedHosts = '',
 }: {
   semanticSearch?: boolean;
-  loginEnv?: Partial<LoginSettings>;
+  loginEnv?: LoginEnv;
   /** OUTBOUND_ALLOWED_HOSTS */
   allowedHosts?: string;
 } = {}) {
@@ -1135,7 +1135,7 @@ describe('管理（/admin）', () => {
   });
 
   describe('ログインの設定', () => {
-    const initial = { emailDomains: [], requireApproval: false };
+    const initial = { emailDomains: [], requireApproval: false, emailGuide: '' };
 
     it('管理者が変えると、次のログインからすぐ効き、監査ログに残る。ドメインの大文字・全角・先頭の @・重なりはまとめる', async () => {
       const s = setup();
@@ -1151,10 +1151,15 @@ describe('管理（/admin）', () => {
         managedByEnv: [],
       });
       expect((await requestCode('new@example.com')).status).toBe(422);
-      const next = { emailDomains: ['example.com', 'b.example'], requireApproval: true };
+      const next = {
+        emailDomains: ['example.com', 'b.example'],
+        requireApproval: true,
+        emailGuide: '',
+      };
       const changed = await s.request('/admin/settings/login', admin.cookie, {
         emailDomains: [' ＠Example.com ', 'b.example', 'example.com'],
         requireApproval: true,
+        emailGuide: '',
         base: initial,
       });
       expect(await changed.json()).toEqual({ ...next, managedByEnv: [] });
@@ -1177,6 +1182,7 @@ describe('管理（/admin）', () => {
         s.request('/admin/settings/login', admin.cookie, {
           emailDomains,
           requireApproval: false,
+          emailGuide: '',
           base,
         });
       const blocked = await save(['b.example']);
@@ -1191,15 +1197,42 @@ describe('管理（/admin）', () => {
       expect(await conflicted.json()).toMatchObject({
         code: 'CONFLICT',
         data: {
-          current: { emailDomains: ['example.com'], requireApproval: false, managedByEnv: [] },
+          current: {
+            emailDomains: ['example.com'],
+            requireApproval: false,
+            emailGuide: '',
+            managedByEnv: [],
+          },
         },
       });
+    });
+
+    it('断るときの案内は、書き方をそろえて保存し、次に断られた人からすぐに見える', async () => {
+      const s = setup();
+      const admin = await s.session('admin', 'admin');
+      const refused = async () => {
+        const res = await s.app.request('/api/v1/auth/code', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ email: 'new@example.org' }),
+        });
+        return [res.status, (await res.json()).data];
+      };
+      expect(await refused()).toEqual([422, { guide: '' }]);
+      const save = (emailGuide: string) =>
+        s.request('/admin/settings/login', admin.cookie, { ...initial, emailGuide, base: initial });
+      expect((await save('あ'.repeat(501))).status).toBe(400);
+      const saved = await save(' @example.com を使う\r\n困ったら総務へ \r\n');
+      expect(await saved.json()).toMatchObject({
+        emailGuide: '@example.com を使う\n困ったら総務へ',
+      });
+      expect(await refused()).toEqual([422, { guide: '@example.com を使う\n困ったら総務へ' }]);
     });
 
     it('環境変数で決めた項目は managedByEnv に並び、変えようとすると 409', async () => {
       const s = setup({ loginEnv: { requireApproval: true } });
       const admin = await s.session('admin', 'admin');
-      const base = { emailDomains: [], requireApproval: true };
+      const base = { emailDomains: [], requireApproval: true, emailGuide: '' };
       expect(await (await s.request('/admin/settings/login', admin.cookie)).json()).toEqual({
         ...base,
         managedByEnv: ['requireApproval'],
@@ -1207,6 +1240,7 @@ describe('管理（/admin）', () => {
       const res = await s.request('/admin/settings/login', admin.cookie, {
         emailDomains: ['example.com'],
         requireApproval: false,
+        emailGuide: '',
         base,
       });
       expect(res.status).toBe(409);

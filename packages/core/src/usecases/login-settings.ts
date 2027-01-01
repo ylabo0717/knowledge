@@ -10,13 +10,22 @@ import { isAdmin } from './admin.js';
 import { type SsoSettingsDeps, usesSso } from './current-sso.js';
 
 /** ログインの設定の初期値（環境変数でも画面でも決めていないとき） */
-const INITIAL_LOGIN_SETTINGS: LoginSettings = { emailDomains: [], requireApproval: false };
+const INITIAL_LOGIN_SETTINGS: LoginSettings = {
+  emailDomains: [],
+  requireApproval: false,
+  emailGuide: '',
+};
+
+/** 環境変数で決められる項目 */
+const ENV_KEYS = ['emailDomains', 'requireApproval'] as const;
+/** 環境変数で決めたログインの設定 */
+export type LoginEnv = Partial<Pick<LoginSettings, (typeof ENV_KEYS)[number]>>;
 
 /** ログインの設定を読むのに要るもの */
 export interface LoginSettingsDeps {
   settingGroups: SettingGroupRepository;
   /** 環境変数で決めたログインの設定。ある項目は画面の設定より優先し、画面では変えられない */
-  loginEnv: Partial<LoginSettings>;
+  loginEnv: LoginEnv;
 }
 
 /** 環境変数で決めた項目、管理画面で決めた項目（stored）、初期値の順に優先する */
@@ -35,9 +44,7 @@ export const loginSettings = async (deps: LoginSettingsDeps): Promise<LoginSetti
 
 /** 環境変数で決めていて、画面では変えられない項目 */
 const managedKeys = ({ loginEnv }: LoginSettingsDeps) =>
-  (Object.keys(INITIAL_LOGIN_SETTINGS) as (keyof LoginSettings)[]).filter(
-    (key) => loginEnv[key] !== undefined,
-  );
+  ENV_KEYS.filter((key) => loginEnv[key] !== undefined);
 
 /** コードのログインを受け付ける相手を決めるもの */
 export interface CodeLoginDeps {
@@ -95,7 +102,7 @@ export const anyoneCanLogin = (
 /** 管理画面で見るログインの設定。managedByEnv は、環境変数で決めていて画面では変えられない項目 */
 export interface LoginSettingsView {
   settings: LoginSettings;
-  managedByEnv: (keyof LoginSettings)[];
+  managedByEnv: (keyof LoginEnv)[];
 }
 
 const viewOf = (settings: LoginSettings, deps: LoginSettingsDeps): LoginSettingsView => ({
@@ -114,7 +121,7 @@ export async function getLoginSettings(
 const sameDomains = (a: LoginSettings, b: LoginSettings) =>
   JSON.stringify(a.emailDomains) === JSON.stringify(b.emailDomains);
 const sameSettings = (a: LoginSettings, b: LoginSettings) =>
-  sameDomains(a, b) && a.requireApproval === b.requireApproval;
+  sameDomains(a, b) && a.requireApproval === b.requireApproval && a.emailGuide === b.emailGuide;
 
 /**
  * - changed: base を見たあとにほかの管理者が変えていて、何も変えなかった。current はいまの設定

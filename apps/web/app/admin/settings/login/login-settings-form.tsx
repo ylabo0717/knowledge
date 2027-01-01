@@ -1,6 +1,11 @@
 'use client';
 
-import { emailDomainInput, LOGIN_EMAIL_DOMAINS_MAX } from '@knowledge/contract';
+import {
+  emailDomainInput,
+  LOGIN_EMAIL_DOMAINS_MAX,
+  LOGIN_EMAIL_GUIDE_MAX_LENGTH,
+  loginSettingsInput,
+} from '@knowledge/contract';
 import { useTranslations } from 'next-intl';
 import { labeledRow } from '../../../../components/ui/field';
 import { Select } from '../../../../components/ui/select';
@@ -10,8 +15,8 @@ import { RowItem } from '../../../settings/row-item';
 import { hint } from '../../../styles';
 import { SettingsFrame } from '../settings-frame';
 
-const keyOf = ({ emailDomains, requireApproval }: LoginSettings) =>
-  JSON.stringify([emailDomains, requireApproval]);
+const keyOf = ({ emailDomains, requireApproval, emailGuide }: LoginSettings) =>
+  JSON.stringify([emailDomains, requireApproval, emailGuide]);
 
 /** ログインの設定のフォーム。環境変数で決めた項目は、値だけを見せて変えさせない */
 export function LoginSettingsForm({ initial }: { initial: ManagedLoginSettings }) {
@@ -28,18 +33,32 @@ export function LoginSettingsForm({ initial }: { initial: ManagedLoginSettings }
     if (domains.domains.length > LOGIN_EMAIL_DOMAINS_MAX) {
       return { error: t('tooManyDomains', { max: LOGIN_EMAIL_DOMAINS_MAX }) };
     }
+    const guide = loginSettingsInput.shape.emailGuide.safeParse(data.get('emailGuide'));
+    if (!guide.success) return { error: t('guideTooLong', { max: LOGIN_EMAIL_GUIDE_MAX_LENGTH }) };
     return {
       settings: {
         emailDomains: domains.domains,
         requireApproval: managed('requireApproval')
           ? initial.requireApproval
           : data.get('requireApproval') === 'true',
+        emailGuide: guide.data,
       },
     };
   };
 
-  const fields = (
-    <>
+  return (
+    <SettingsFrame<LoginSettings, ManagedLoginSettings>
+      initial={initial}
+      update={browserApi.admin.loginSettings.update}
+      keyOf={keyOf}
+      read={read}
+      describe={(latest) => [
+        { label: t('domains'), value: latest.emailDomains.join('\n') || t('noDomains') },
+        { label: t('approval'), value: approvalText(latest.requireApproval) },
+        { label: t('guide'), value: latest.emailGuide || t('noGuide') },
+      ]}
+      confirm={t('confirm')}
+    >
       {managed('emailDomains') ? (
         <ManagedByEnv
           label={t('domains')}
@@ -74,26 +93,18 @@ export function LoginSettingsForm({ initial }: { initial: ManagedLoginSettings }
           />
         </RowItem>
       )}
-    </>
-  );
-
-  // すべて環境変数で決めていれば、保存するものがない
-  if (managed('emailDomains') && managed('requireApproval')) {
-    return <div className="grid gap-5">{fields}</div>;
-  }
-  return (
-    <SettingsFrame<LoginSettings, ManagedLoginSettings>
-      initial={initial}
-      update={browserApi.admin.loginSettings.update}
-      keyOf={keyOf}
-      read={read}
-      describe={(latest) => [
-        { label: t('domains'), value: latest.emailDomains.join('\n') || t('noDomains') },
-        { label: t('approval'), value: approvalText(latest.requireApproval) },
-      ]}
-      confirm={t('confirm')}
-    >
-      {fields}
+      <RowItem
+        label={t('guide')}
+        help={t('guideHelp')}
+        guide={t('guideGuide', { max: LOGIN_EMAIL_GUIDE_MAX_LENGTH })}
+      >
+        <Textarea
+          name="emailGuide"
+          rows={3}
+          defaultValue={initial.emailGuide}
+          placeholder={t('guideExample')}
+        />
+      </RowItem>
     </SettingsFrame>
   );
 }

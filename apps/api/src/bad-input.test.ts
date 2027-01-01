@@ -607,6 +607,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
   const loginSettings = await call(alice.headers, 'PATCH /admin/settings/login', {
     emailDomains: ['example.com'],
     requireApproval: false,
+    emailGuide: '',
     base: await call(alice.headers, 'GET /admin/settings/login'),
   });
   const mailSettings = {
@@ -778,6 +779,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     'PATCH /admin/settings/login': {
       emailDomains: ['example.com'],
       requireApproval: true,
+      emailGuide: '',
       base: loginSettings,
     },
     'PATCH /admin/settings/mail': { ...mailSettings, password: 'p', base: mailSettings },

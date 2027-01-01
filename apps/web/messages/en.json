@@ -3642,11 +3642,17 @@
     "noDomains": "None",
     "invalidDomain": "“{domain}” isn't a valid domain. Enter it like example.com.",
     "tooManyDomains": "You can add up to {max} domains.",
+    "guide": "Message shown when an email address is rejected",
+    "guideHelp": "Explain which email addresses work, or who to ask. Leave this empty to show no message.",
+    "guideGuide": "People who aren't logged in can see this. Up to {max} characters.",
+    "guideExample": "Example: Use an email address ending in @example.com. If you're not sure, ask an admin.",
+    "guideTooLong": "The message shown when an email address is rejected can be up to {max} characters.",
+    "noGuide": "None",
     "approval": "People logging in for the first time",
     "approvalSkipped": "Can start right away",
     "approvalRequired": "Must be approved by an admin",
     "approvalHelp": "If approval is required, admins get an email when someone is waiting. They can approve people in the user list on the admin page.",
-    "confirm": "Change who can log in (email domains and approval for new people)"
+    "confirm": "Change the login settings (email domains, approval for new people, and the rejection message)"
   },
   "MailSettingsForm": {
     "host": "SMTP server",

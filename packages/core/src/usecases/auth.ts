@@ -45,12 +45,13 @@ import { sendIfConfigured } from './send-if-configured.js';
  * ログインのコードを頼んだ結果。
  * - sent: コードを作った。challenge はコードを頼んだブラウザーの Cookie に入れる秘密の値
  *   （無効だと断るアドレス（isDisabledAccount）には、コードの代わりに無効だと知らせるメールを送って同じ結果を返し、無効かどうかを知らせない）
- * - domain_not_allowed: ログインを許すドメイン（loginSettings）のアドレスでも ADMIN_EMAILS のアドレスでもないか、受け付ける形のアドレスでない
+ * - domain_not_allowed: ログインを許すドメイン（loginSettings）のアドレスでも ADMIN_EMAILS のアドレスでもないか、受け付ける形のアドレスでない。
+ *   guide は管理者が決めた案内で、どのアドレスでも同じ（アカウントがあるかを知らせない）。決めていなければ空
  * - throttled: 同じ受信箱（mailboxOf）に送りすぎたので送らなかった。retryAt から頼める
  */
 export type LoginCodeRequestResult =
   | { kind: 'sent'; challenge: string; expiresAt: Date }
-  | { kind: 'domain_not_allowed' }
+  | { kind: 'domain_not_allowed'; guide: string }
   | { kind: 'throttled'; retryAt: Date };
 
 /** ログインのコードか、SSO のアカウントをつなぐ前に本人か確かめるコードのメール */
@@ -99,7 +100,7 @@ export async function requestLoginCode(
 ): Promise<LoginCodeRequestResult> {
   const email = normalizeEmail(input);
   if (!(await admitsCodeLoginNow(deps, email))) {
-    return { kind: 'domain_not_allowed' };
+    return { kind: 'domain_not_allowed', guide: (await loginSettings(deps)).emailGuide };
   }
   return sendCode(deps, email, { ...(locale && { locale }) });
 }

@@ -62,7 +62,8 @@ export function LoginForm({ sso }: { sso?: ReactNode }) {
   const errorMessage = useLoginError();
   /** コードを送ったアドレス。null ならまだ送っていない */
   const [sentTo, setSentTo] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  /** guide は、使えないアドレスを断られたときの、管理者が決めた案内。なければ空 */
+  const [error, setError] = useState<{ message: string; guide: string } | null>(null);
   const [pending, setPending] = useState(false);
 
   async function requestCode(event: FormEvent<HTMLFormElement>) {
@@ -73,7 +74,13 @@ export function LoginForm({ sso }: { sso?: ReactNode }) {
     const result = await safe(browserApi.auth.requestCode({ email, locale }));
     setPending(false);
     if (result.error === null) setSentTo(email);
-    else setError(errorMessage(result.error, 'requestLimit'));
+    else {
+      const { error } = result;
+      const message = errorMessage(error, 'requestLimit');
+      const guide =
+        isDefinedError(error) && error.code === 'EMAIL_DOMAIN_NOT_ALLOWED' ? error.data.guide : '';
+      setError({ message, guide });
+    }
   }
 
   if (sentTo !== null) {
@@ -111,9 +118,10 @@ export function LoginForm({ sso }: { sso?: ReactNode }) {
         />
       </Field>
       {error && (
-        <p role="alert" className="text-danger">
-          {error}
-        </p>
+        <div role="alert" className="flex flex-col gap-2">
+          <p className="m-0 text-danger">{error.message}</p>
+          {error.guide && <p className="wrap-anywhere m-0 whitespace-pre-line">{error.guide}</p>}
+        </div>
       )}
       <Button type="submit" tone={sso === undefined ? 'primary' : 'default'} disabled={pending}>
         <SendIcon />

@@ -22,14 +22,18 @@ export function describeSettingGroupRepository(
         targetId: null,
         at: new Date('2026-12-25T10:00:00+09:00'),
       };
-      const first = { emailDomains: ['example.com'], requireApproval: false };
+      const first = { emailDomains: ['example.com'], requireApproval: false, emailGuide: '' };
       expect(await repository.get('login')).toBeNull();
       expect(await repository.update('login', first, first, { ...audit, detail: 'x' })).toBe(false);
       expect(await repository.get('login')).toBeNull();
       expect(await repository.update('login', first, null, { ...audit, detail: 'a' })).toBe(true);
       expect(await repository.get('login')).toEqual(first);
 
-      const second = { emailDomains: ['b.example', 'a.example'], requireApproval: true };
+      const second = {
+        emailDomains: ['b.example', 'a.example'],
+        requireApproval: true,
+        emailGuide: '使えるアドレス\n@b.example',
+      };
       expect(await repository.update('login', second, first, { ...audit, detail: 'b' })).toBe(true);
       for (const stale of [
         null,

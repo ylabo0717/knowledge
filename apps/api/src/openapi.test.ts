@@ -260,7 +260,8 @@ const BODIES: Record<string, Record<string, unknown>> = {
   'PATCH /admin/settings/login': {
     emailDomains: ['example.com'],
     requireApproval: false,
-    base: { emailDomains: ['example.com'], requireApproval: false },
+    emailGuide: '',
+    base: { emailDomains: ['example.com'], requireApproval: false, emailGuide: '' },
   },
   'PATCH /admin/settings/mail': { ...mailSettings, base: mailSettings },
   'PATCH /admin/settings/sso': { ...ssoSettings, base: ssoSettings },

@@ -2112,7 +2112,12 @@ export const loginSettings = z.object({
   emailDomains: z.array(z.string()),
   /** 初めてログインした人を、管理者が承認するまで待たせるか */
   requireApproval: z.boolean(),
+  /** 使えないメールアドレスを断るときに、ログインの画面に添える案内。空なら添えない。ログインしていない人に見える */
+  emailGuide: z.string(),
 });
+
+/** 使えないメールアドレスを断るときの案内の長さの上限 */
+export const LOGIN_EMAIL_GUIDE_MAX_LENGTH = 500;
 
 /** 変えるときに受け付けるログインの設定。ドメインは書き方をそろえ、重なりをなくす */
 export const loginSettingsInput = loginSettings.extend({
@@ -2120,6 +2125,15 @@ export const loginSettingsInput = loginSettings.extend({
     .array(emailDomainInput)
     .max(LOGIN_EMAIL_DOMAINS_MAX, `ドメインは ${LOGIN_EMAIL_DOMAINS_MAX} 個までです`)
     .transform((domains) => [...new Set(domains)]),
+  /** 前後の空白は除き、改行を LF にそろえる（フォームは CRLF で送る） */
+  emailGuide: z
+    .string()
+    .trim()
+    .overwrite(withLf)
+    .max(
+      LOGIN_EMAIL_GUIDE_MAX_LENGTH,
+      `使えないメールアドレスを断るときの案内は ${LOGIN_EMAIL_GUIDE_MAX_LENGTH} 文字までです`,
+    ),
 });
 
 /** 管理者が見るログインの設定。managedByEnv は、環境変数で決めていて API では変えられない項目 */
@@ -3151,6 +3165,8 @@ const errors = {
   EMAIL_DOMAIN_NOT_ALLOWED: {
     status: 422,
     message: '許可されたドメインのメールアドレスを入力してください',
+    /** guide は、使えるアドレスや問い合わせ先の案内（ログインの設定の emailGuide）。決めていなければ空 */
+    data: z.object({ guide: z.string() }),
   },
   TOO_MANY_LOGIN_ATTEMPTS: {
     status: 429,
@@ -6932,7 +6948,7 @@ export const contract = {
         method: 'POST',
         path: '/auth/code',
         summary: 'ログインのコードを送る（画面用）',
-        description: `許可されたメールアドレス（ログインの設定で許したドメインと、設定 ADMIN_EMAILS のアドレス）に ${LOGIN_CODE_LENGTH} 桁のログインのコードを送り、コードを頼んだブラウザーを表す Cookie（${LOGIN_CODE_LIFETIME_MINUTES} 分）を返す。コードは ${LOGIN_CODE_LIFETIME_MINUTES} 分で切れ、同じアドレスにもう一度送ると前のコードは使えなくなる。許可されたドメインでないか、アドレスに英数字と ._%+- 以外（, ; 空白など）や 2 つ目の @ があれば 422。同じ受信箱（アドレスの + から @ の前までを除いて同じもの）に 15 分に 5 回を超えて送ろうとすると、送らずに 429 と Retry-After を返す。メールのサーバーを設定していなければ 409 MAIL_NOT_CONFIGURED。アドレスの人が無効か、まだいない人か承認待ちの人で、同じ受信箱に無効な人がいれば（ADMIN_EMAILS のアドレスを除く）、コードの代わりに無効だと知らせるメールを送り、同じ応答を返す。メールは本人が選んだ言語で書き、選んでいなければ locale（コードを頼んだ画面の言語。省けば日本語）で書く`,
+        description: `許可されたメールアドレス（ログインの設定で許したドメインと、設定 ADMIN_EMAILS のアドレス）に ${LOGIN_CODE_LENGTH} 桁のログインのコードを送り、コードを頼んだブラウザーを表す Cookie（${LOGIN_CODE_LIFETIME_MINUTES} 分）を返す。コードは ${LOGIN_CODE_LIFETIME_MINUTES} 分で切れ、同じアドレスにもう一度送ると前のコードは使えなくなる。許可されたドメインでないか、アドレスに英数字と ._%+- 以外（, ; 空白など）や 2 つ目の @ があれば 422 で、管理者が決めた案内（ログインの設定の emailGuide。なければ空）を data.guide に付ける。同じ受信箱（アドレスの + から @ の前までを除いて同じもの）に 15 分に 5 回を超えて送ろうとすると、送らずに 429 と Retry-After を返す。メールのサーバーを設定していなければ 409 MAIL_NOT_CONFIGURED。アドレスの人が無効か、まだいない人か承認待ちの人で、同じ受信箱に無効な人がいれば（ADMIN_EMAILS のアドレスを除く）、コードの代わりに無効だと知らせるメールを送り、同じ応答を返す。メールは本人が選んだ言語で書き、選んでいなければ locale（コードを頼んだ画面の言語。省けば日本語）で書く`,
         tags: ['auth'],
         successStatus: 204,
       })

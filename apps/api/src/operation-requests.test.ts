@@ -40,7 +40,7 @@ import {
 } from '@knowledge/contract';
 import {
   type DomainEvent,
-  type LoginSettings,
+  type LoginEnv,
   type MailConnection,
   OPERATION_REQUEST_KEPT_MS,
   type UserRole,
@@ -77,7 +77,7 @@ function setup() {
       complete: scan.complete,
     }),
   };
-  const loginEnv: Partial<LoginSettings> = {};
+  const loginEnv: LoginEnv = {};
   const mailServer = memoryMailServer();
   const ssoServer = memorySsoServer();
   const model = { name: 'test', revision: '1', dimensions: 1 };
@@ -484,10 +484,14 @@ const CASES: Record<
     };
   },
   'admin.loginSettings.get': async () => ({
-    result: { emailDomains: [], requireApproval: false, managedByEnv: [] },
+    result: { emailDomains: [], requireApproval: false, emailGuide: '', managedByEnv: [] },
   }),
   'admin.loginSettings.update': async (s, alice) =>
-    settingsCase(s, alice, '/login', { emailDomains: ['example.com'], requireApproval: true }),
+    settingsCase(s, alice, '/login', {
+      emailDomains: ['example.com'],
+      requireApproval: true,
+      emailGuide: '',
+    }),
   'admin.mailSettings.get': async () => ({
     result: { ...NO_MAIL, hasPassword: false, managedByEnv: false },
   }),
@@ -1176,16 +1180,20 @@ describe('トークンからの依頼（/operation-requests）', () => {
       });
       // ログインの設定は、環境変数で決めた項目を変えるときだけ断る
       s.loginEnv.emailDomains = ['example.com'];
-      const base = { emailDomains: ['example.com'], requireApproval: false };
+      const base = { emailDomains: ['example.com'], requireApproval: false, emailGuide: '' };
       const login = (next: object) => ask('admin.loginSettings.update', { ...base, ...next, base });
       expect(await login({ emailDomains: ['example.org'] })).toMatchObject(blocked);
       // 書き方だけが違うドメインは、変えたことにならない
-      const written = { emailDomains: ['@Example.com', 'example.com '], requireApproval: true };
+      const written = {
+        emailDomains: ['@Example.com', 'example.com '],
+        requireApproval: true,
+        emailGuide: '',
+      };
       // 画面で「変更なし」と分かるよう、保存する形にそろえた値も返す
       expect(await login(written)).toMatchObject({
         error: null,
-        current: { emailDomains: ['example.com'], requireApproval: false },
-        next: { emailDomains: ['example.com'], requireApproval: true },
+        current: { emailDomains: ['example.com'], requireApproval: false, emailGuide: '' },
+        next: { emailDomains: ['example.com'], requireApproval: true, emailGuide: '' },
       });
     });
 

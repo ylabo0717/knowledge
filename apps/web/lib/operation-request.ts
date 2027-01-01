@@ -232,6 +232,7 @@ const SETTINGS: Record<string, Field> = {
       value: (required: boolean, { settings }) =>
         settings.login(required ? 'approvalRequired' : 'approvalSkipped'),
     },
+    emailGuide: { label: ({ settings }) => settings.login('guide') },
   }),
   ...fieldsAt(['admin.ssoSettings.update:', 'admin.ssoSettings.check:settings.'], {
     issuer: { label: ({ settings }) => settings.sso('issuer'), value: urlText },

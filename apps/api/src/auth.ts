@@ -75,7 +75,9 @@ export function authRouter(deps: AppDeps) {
       const result = await requestLoginCode(deps, input.email, input.locale).catch((error) => {
         throw error instanceof MailNotConfiguredError ? errors.MAIL_NOT_CONFIGURED() : error;
       });
-      if (result.kind === 'domain_not_allowed') throw errors.EMAIL_DOMAIN_NOT_ALLOWED();
+      if (result.kind === 'domain_not_allowed') {
+        throw errors.EMAIL_DOMAIN_NOT_ALLOWED({ data: { guide: result.guide } });
+      }
       if (result.kind === 'throttled') {
         context.resHeaders?.set('retry-after', String(secondsUntil(deps.clock, result.retryAt)));
         throw errors.TOO_MANY_LOGIN_ATTEMPTS();
