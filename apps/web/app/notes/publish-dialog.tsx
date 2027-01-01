@@ -68,7 +68,7 @@ import {
 } from '../../lib/autosave';
 import { bodyLang } from '../../lib/body-words';
 import { endSentence } from '../../lib/end-sentence';
-import { distinctName, noteTitleFromHtml } from '../../lib/file-paste';
+import { distinctNames, noteTitleFromHtml } from '../../lib/file-paste';
 import type { Rendered } from '../../lib/preview-updates';
 import {
   type AttachmentRef,
@@ -292,7 +292,7 @@ export function PublishControl({
   }
 
   /**
-   * 閉じたときのフォーカスの戻り先（最後に書いていた欄）。UI SDK は戻すときにスクロールしないので、カーソルを画面に出す。
+   * 閉じたときのフォーカスの戻り先（最後に書いていた欄。画像の説明を書きに戻るときは本文）。UI SDK は戻すときにスクロールしないので、カーソルを画面に出す。
    * 本文は画面より大きく、キーボードで上の「公開設定へ」まで戻って開いたときなどは、欄にフォーカスが戻っても
    * カーソルの行が画面の外に残る。本文のカーソルは CodeMirror が持っているので、CodeMirror に出させる
    */
@@ -872,28 +872,29 @@ function UndescribedImages({
 }) {
   const t = useTranslations('Publish');
   const tBody = useTranslations('BodyEditor');
-  const images = useMemo(() => undescribedImages(markdown), [markdown]);
+  const images = useMemo(() => {
+    const distinct = distinctNames([], tBody);
+    return undescribedImages(markdown).map((image) => ({
+      image,
+      name: distinct(image.description),
+    }));
+  }, [markdown, tBody]);
   if (images.length === 0) return null;
-  const names = new Set<string>();
   return (
     <div role="note" className={noticeBox}>
       <p className="mt-0 mb-2">{t('undescribedImages')}</p>
       <div className={actions}>
-        {images.map((image) => {
-          const name = distinctName(image.description, names, tBody);
-          names.add(name);
-          return (
-            <Button
-              key={image.from}
-              size="small"
-              disabled={busy}
-              aria-label={t('describeImage', { name })}
-              onClick={() => onDescribe(image)}
-            >
-              {name}
-            </Button>
-          );
-        })}
+        {images.map(({ image, name }) => (
+          <Button
+            key={image.from}
+            size="small"
+            disabled={busy}
+            aria-label={t('describeImage', { name })}
+            onClick={() => onDescribe(image)}
+          >
+            {name}
+          </Button>
+        ))}
       </div>
     </div>
   );

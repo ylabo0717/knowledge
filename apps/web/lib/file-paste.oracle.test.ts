@@ -37,7 +37,7 @@ const broken = (law: string) => violation('名前', law, law);
 
 oracleProperty({
   id: 'attachment-names',
-  owns: ['lib/file-paste.ts#planFilePaste', 'lib/file-paste.ts#distinctName'],
+  owns: ['lib/file-paste.ts#planFilePaste', 'lib/file-paste.ts#distinctNames'],
   law: {
     statement:
       'どんな名前のファイルをまとめて選んでも、待っている添付も含めて、画面に出す名前は 1 つも重ならない。待っている名前とも、それより前に選んだファイルの名前とも重ならなければ、ファイル名のまま出す',
