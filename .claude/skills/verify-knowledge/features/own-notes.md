@@ -5,7 +5,7 @@
 ## Sub-features
 
 - `own-notes-list`: `GET /me/notes` は `{"notes":[…],"nextCursor"}`。`pinned` のものが先で、それぞれ `notes.updated_at` の新しい順。題・タグは下書きのもの。`?state=unpublished|changed|public|private`（`changed` は公開したあとに公開していない変更があるもの）、`?tag=`（大文字と小文字、全角と半角を区別しない）、`?title=`（下書きの題と完全に一致。空と 201 文字以上は 400）、`?q=` と `?match=all|partial|literal`（`GET /me/drafts` と同じ決まりで下書きの題か本文を探し、`excerpt` と `highlights` を返す。公開中の版にだけある言葉では見つからない。すべての語で 9 語以上は 400）、`limit`、`cursor`。どの条件も重ねて絞れる。知らない `state` と壊れた `cursor` は 400。
-- `own-notes-opening`: 題のないノートは `provisionalTitle` と、その次の行の `opening`。題があれば `opening` は最初の行。`q` で探すと、一致したところの `excerpt` も付く。秘密情報のおそれがあるか調べきれなければどれも `null`。
+- `own-notes-opening`: 題のないノートは `provisionalTitle` と、その次の行からの `opening`。題があれば `opening` は最初の行から。`opening` は見出しやコードの記号を除いた行を空白でつないだ 80 文字までの文で、見出しだけで終わらずに続く本文も入る。行には時刻の横にノートの番号（`#12`）が出るので、同じ題が並んでも見分けられる。`q` で探すと、一致したところの `excerpt` も付く。秘密情報のおそれがあるか調べきれなければどれも `null`。
 - `own-notes-counts`: `GET /me/notes/counts` は `{"all","unpublished","changed","public","restricted","private","co_editing","tags":[{"name","count"}]}`。`all` は `unpublished`・`public`・`private` の和で、`changed` は `public` と `private` のうちの数。
 - `own-notes-co-editing`: `?state=co_editing` は、自分が共同編集者になっているほかの人のノートを、公開したかによらず `updated_at` の新しい順で、`owner` を付けて返す（`readers` は `null`、`pinned` は `false`）。`counts` の `co_editing` がその数で、`all` とタグには入らない。画面では「共同編集」の絞り込みが、1 件でもあるか選んでいるときだけ出て、行に「持ち主: <名前>」、ピン留めのボタンはない。外されるかゴミ箱に移ると消える。
 - `own-notes-pin`: `PUT` / `DELETE /notes/<id>/pin` は `{"pinned":true|false}` で、何度送っても同じ。`notes.updated_at` と `version` は変わらない。ほかの人のノート（管理者でも）とゴミ箱のノートは 404、トークンは `notes:write`。

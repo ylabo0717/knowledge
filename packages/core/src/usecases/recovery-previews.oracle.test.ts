@@ -15,7 +15,13 @@ const bodies = {
   消えた: null,
 };
 const kinds = Object.keys(bodies) as (keyof typeof bodies)[];
-const SHOWN = new Set<string>(['ふつう', '長い', '鍵の説明']);
+/** 一覧に出る書き出し。ないものは出さない */
+const SHOWN: Partial<Record<keyof typeof bodies, string>> = {
+  ふつう: '書き出し',
+  // 読む範囲の終わりで切れた行は出さない
+  長い: '書き出し',
+  鍵の説明: `書き出し ${KEY} で始まる`,
+};
 
 oracleProperty({
   id: 'recovery-previews',
@@ -34,8 +40,8 @@ oracleProperty({
   model: ({ count, elapsed }) => {
     const items = Array.from({ length: count }, (_, i) => {
       const read = Math.floor(i / 100) * elapsed < LIMIT;
-      const shown = read && SHOWN.has(kinds[i % kinds.length] ?? '');
-      return [`n-${i}`, shown ? '書き出し' : null];
+      const shown = read ? SHOWN[kinds[i % kinds.length] ?? '消えた'] : undefined;
+      return [`n-${i}`, shown ?? null];
     });
     const reads = Array.from({ length: Math.ceil(count / 100) }, (_, batch) =>
       batch * elapsed < LIMIT ? [['owner', Math.min(100, count - batch * 100)]] : [],

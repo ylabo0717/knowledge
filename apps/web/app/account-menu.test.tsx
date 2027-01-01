@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../i18n/testing';
+import type { DraftItem } from '../lib/api';
 import { registerPendingSave } from '../lib/pending-saves';
 import { READING_KEY } from '../lib/reading-marks';
 import { asksBeforeUnload } from '../lib/testing/asks-before-unload';
@@ -15,13 +16,14 @@ const me = vi.hoisted(() => ({
   locale: null as 'ja' | 'en' | null,
   role: 'member' as 'member' | 'admin',
 }));
+const recent = vi.hoisted(() => ({ drafts: [] as DraftItem[] }));
 vi.mock('../lib/api', () => ({
   browserApi: {
     announcement: async () => ({ announcement: null }),
     auth: { logout: async () => undefined },
     me: {
       get: async () => ({ id: 'u-1', displayName: '佐藤 美紀', disabled: false, ...me }),
-      drafts: async () => ({ drafts: [] }),
+      drafts: async () => recent,
     },
   },
 }));
@@ -34,6 +36,7 @@ beforeEach(() => {
   root = createRoot(document.body.appendChild(document.createElement('div')));
 });
 afterEach(async () => {
+  recent.drafts = [];
   await act(async () => root.unmount());
   document.body.replaceChildren();
   vi.unstubAllGlobals();
@@ -57,6 +60,40 @@ it.each([
   );
   expect(document.querySelector('button')?.getAttribute('aria-label')).toContain('佐藤 美紀');
   expect(document.cookie).toBe(cookie);
+});
+
+it('同じ題の下書きが並んでも、それぞれのノートの番号で見分けられる', async () => {
+  const draft: DraftItem = {
+    id: 'n-1',
+    number: 12,
+    title: '定例',
+    aiGenerated: false,
+    provisionalTitle: null,
+    excerpt: null,
+    publishedRevision: null,
+    lastEditedByType: 'human',
+    updatedAt: '2026-11-26T01:00:00Z',
+  };
+  recent.drafts = [draft, { ...draft, id: 'n-2', number: 34 }];
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <AccountMenu />
+      </WithMessages>,
+    ),
+  );
+  await act(async () => document.querySelector('button')?.click());
+  const numbers = [...document.querySelectorAll('[role=menuitem]')]
+    .filter((item) => item.textContent?.startsWith('定例'))
+    .map((item) => [
+      item.getAttribute('href'),
+      [...item.querySelectorAll('span')].find((el) => /^#\d+$/.test(el.textContent ?? ''))
+        ?.textContent,
+    ]);
+  expect(numbers).toEqual([
+    ['/notes/n-1/edit', '#12'],
+    ['/notes/n-2/edit', '#34'],
+  ]);
 });
 
 it.each([

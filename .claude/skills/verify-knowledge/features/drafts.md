@@ -4,14 +4,14 @@
 
 ## Sub-features
 
-- `drafts-list`: `GET /me/drafts` は `{"drafts":[{"id","title","provisionalTitle","excerpt","aiGenerated","publishedRevision","lastEditedByType","updatedAt"}],"nextCursor","highlights"}`。下書きの更新日時（`notes.updated_at`）の新しい順、同じ日時なら ID の降順。`limit`（1〜100、既定 20）と `cursor` で続き。壊れた `cursor` は 400。
+- `drafts-list`: `GET /me/drafts` は `{"drafts":[{"id","number","title","provisionalTitle","excerpt","aiGenerated","publishedRevision","lastEditedByType","updatedAt"}],"nextCursor","highlights"}`。下書きの更新日時（`notes.updated_at`）の新しい順、同じ日時なら ID の降順。`limit`（1〜100、既定 20）と `cursor` で続き。壊れた `cursor` は 400。
 - `drafts-exclusions`: ゴミ箱のノート、ほかの人のノート（管理者でも）、公開したまま変えていないノート（変えて元に戻したものも）は並ばない。公開し直すと消える。
 - `drafts-provisional-title`: 題が空なら、本文の最初の意味のある行（見出しや箇条書きの印、コードブロックを除く）を 30 文字までの仮の見出しにして `provisionalTitle` で返す。秘密情報の疑いがあるか検査が終わらなかった本文は `null`。題があれば `null`。
 - `drafts-search`: `?q=` で自分の下書きの題か本文を探し、本文の一致したところの `excerpt` を付ける（`q` がないとき・秘密情報の疑いがあるときは `null`）。`match` は `all`（既定。空白で区切ったどの語も含む、8 語まで。`ERR_42` は番号全体で照合し `ERR_420` に一致しない）・`partial`（番号の途中にも一致）・`literal`。保存した直後から見つかる。空白だけ・201 文字以上・9 語以上の `all` は 400。ほかの人（管理者も）の検索には出ない。
 - `web-drafts-search`: ヘッダーの検索の `group "自分の下書き"`（5 件まで。押すと書く画面）、`/search` の先頭の `region "自分の下書き"`（3 件まで。多ければ `link "一致する自分のノートをすべて見る"` で `/me/notes?q=…&match=…`。`match` は結果のページと同じ（おすすめなら `all`。`partial` なら付かない）。移った先には、一致する公開したノートも並ぶ）。記事に並んだノートは重ねない。タグ・期間・ブックマーク内・タイトルのみ・ほかの人で絞った検索と、2 ページ目からは出ない。
 - `drafts-auth`: なしは 401。トークンは `notes:read`。
 - `drafts-no-store`: 応答に `cache-control: private, no-store`（画面の `/api/v1` の中継を通しても同じ）。
-- `web-recent-drafts`: ヘッダー（`banner`）の `button "メニュー"` を押すと `menu` の先頭に「最近の下書き」として直近 3 件の `menuitem`（題か仮の見出しか「無題」、日時、「未公開」か「未公開の変更」、下書きに AI 生成の印があれば `AI`（`title` が「AI が半分以上を書いたノート」））、その下に `menuitem "自分のノート"`（`/me/notes`）。下書きがなければ「下書きはありません」。キーボードで選べ、Esc で閉じるとボタンにフォーカスが戻る。`link "書く"` はこれまでどおり `/notes/new`。
+- `web-recent-drafts`: ヘッダー（`banner`）の `button "メニュー"` を押すと `menu` の先頭に「最近の下書き」として直近 3 件の `menuitem`（題か仮の見出しか「無題」、日時、番号（`#12`）、「未公開」か「未公開の変更」、下書きに AI 生成の印があれば `AI`（`title` が「AI が半分以上を書いたノート」））、その下に `menuitem "自分のノート"`（`/me/notes`）。下書きがなければ「下書きはありません」。キーボードで選べ、Esc で閉じるとボタンにフォーカスが戻る。`link "書く"` はこれまでどおり `/notes/new`。
 - `web-drafts-redirect`: 前にあった一覧の `/drafts` は 307 で `/me/notes` へ移す。`q` と `match` は引き継ぎ、`cursor` は捨てる。
 - `web-edit-position`: 書く画面で離れたときの位置を `localStorage` の `knowledge:edit-positions:<利用者の ID>` に残す（ノートの ID、本文の指紋、`anchor`・`head`・`top`。本文そのものは残さない）。次に開いて本文が同じなら、カーソルを戻してエディターにフォーカスし、カーソルの行を同じ高さに見せる。本文が違えば（ほかの端末で書き換えた）先頭からで、フォーカスもしない。カーソルが先頭のまま離れたら何も残さない。
 

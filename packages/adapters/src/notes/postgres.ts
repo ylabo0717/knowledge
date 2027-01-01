@@ -1210,7 +1210,7 @@ export class PostgresNoteRepository implements NoteRepository {
     const pinned = sql`(${q.pinnedFirst ?? false}::boolean and ${notes.pinned})`;
     // 続きがあるかを知るために 1 件多く読む
     const rows = await this.db
-      .select({ ...draftColumns, dailyDate: notes.dailyDate })
+      .select({ ...draftColumns, number: notes.number, dailyDate: notes.dailyDate })
       .from(notes)
       .leftJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
       .where(
@@ -1236,8 +1236,9 @@ export class PostgresNoteRepository implements NoteRepository {
       )
       .orderBy(desc(pinned), desc(notes.updatedAt), desc(notes.id))
       .limit(q.limit + 1);
-    const drafts = rows.slice(0, q.limit).map(({ dailyDate, ...row }) => ({
+    const drafts = rows.slice(0, q.limit).map(({ number, dailyDate, ...row }) => ({
       ...toDraft(row),
+      number,
       ...(dailyDate && row.ownerId === q.userId ? { dailyDate } : {}),
     }));
     const last = drafts.at(-1);

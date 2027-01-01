@@ -31,6 +31,7 @@ function toDraftItemOutput({
 }: DraftListItem): z.input<typeof draftItem> {
   return {
     id: draft.id,
+    number: draft.number,
     title: draft.title,
     provisionalTitle,
     excerpt,
@@ -72,6 +73,7 @@ function toOwnNoteOutput(
 ): z.input<typeof ownNote> {
   return {
     id: draft.id,
+    number: draft.number,
     version: draft.version,
     title: draft.title,
     tags: draft.tags,

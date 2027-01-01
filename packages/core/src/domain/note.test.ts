@@ -245,10 +245,10 @@ describe('noteSection', () => {
 });
 
 describe('openingOf', () => {
-  it('題があれば本文の最初の行、なければ仮見出しに使った行の次の行を、仮見出しと同じく記法とコードを除いて返す', () => {
+  it('題があれば本文の最初から、なければ仮見出しに使った行の次から、仮見出しと同じく記法とコードを除いてつなぐ', () => {
     const body = '# 定例\n\n```\nls\n```\n- [ ] 予算を決める\n続き';
-    expect(openingOf({ title: '12/21 のメモ', body })).toBe('定例');
-    expect(openingOf({ title: ' ', body })).toBe('予算を決める');
+    expect(openingOf({ title: '12/21 のメモ', body })).toBe('定例 予算を決める 続き');
+    expect(openingOf({ title: ' ', body })).toBe('予算を決める 続き');
   });
 
   it('出せる行がなければ null。長い行は切って「…」を付ける', () => {
