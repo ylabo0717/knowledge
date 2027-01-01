@@ -240,29 +240,27 @@ function surroundedBy(shown: string, at: number, length: number, { prefix, suffi
 }
 
 /**
- * shown の中で、読んだ文が前後まで合う所。2 つ見つけたら、もう決まらないので探すのをやめる。
+ * shown の中で、読んだ文が前後まで合う所。1 つに決まるかが分かればよいので、3 つ以上あっても、すべては返さない。
  * 同じ文のある所を 1 つずつ比べると、同じ字の続く長い本文で時間がかかりすぎるので、前後までつないだ文字で探す。
  * それで見つからないのは分からない所の近くだけなので、そこは 1 つずつ比べる
  */
 function placesOf(shown: string, read: ReadText): Set<number> {
   const { exact, prefix, suffix } = read;
-  const places = new Set<number>();
   const whole = prefix + exact + suffix;
-  for (let at = shown.indexOf(whole); at >= 0 && places.size < 2; ) {
-    places.add(at + prefix.length);
-    at = shown.indexOf(whole, at + 1);
+  const places = new Set<number>();
+  for (const at of [shown.indexOf(whole), shown.lastIndexOf(whole)]) {
+    if (at >= 0) places.add(at + prefix.length);
   }
   const compare = (from: number, to: number) => {
-    for (let at = Math.max(0, from); at <= to && places.size < 2; at++) {
+    for (let at = Math.max(0, from); at <= to; at++) {
       if (shown.startsWith(exact, at) && surroundedBy(shown, at, exact.length, read)) {
         places.add(at);
       }
     }
   };
-  for (let at = shown.indexOf(UNKNOWN); at >= 0 && places.size < 2; ) {
-    compare(at - exact.length - suffix.length + 1, at - exact.length);
-    compare(at + 1, at + prefix.length);
-    at = shown.indexOf(UNKNOWN, at + 1);
+  for (const { index } of shown.matchAll(new RegExp(UNKNOWN, 'g'))) {
+    compare(index - exact.length - suffix.length + 1, index - exact.length);
+    compare(index + 1, index + prefix.length);
   }
   return places;
 }
