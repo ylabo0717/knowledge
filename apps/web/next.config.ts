@@ -9,6 +9,10 @@ import createNextIntlPlugin from 'next-intl/plugin';
 
 const isDev = process.env.NODE_ENV === 'development';
 
+// Next.js は、ビルドと next dev を動かした機械の OS・CPU・メモリーと設定を、利用統計として開発元へ送る。手元でイメージを作る人からも集めてしまうので止める。
+// Next.js は設定を読んだあとにこの値を見るので、環境変数を渡し忘れようのないここで決める
+process.env.NEXT_TELEMETRY_DISABLED = '1';
+
 // 'unsafe-inline' は、Next.js が描画のデータをインラインの script で送るので許す。nonce にすると全ページが動的な描画になり、タグ単位のキャッシュと合わない。
 // Next.js の実験機能 experimental.sri は、インラインの script を許さないので画面が動かない（16.4 で確認）
 const contentSecurityPolicy = [
@@ -31,6 +35,9 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   poweredByHeader: false,
   experimental: {
+    // ビルドと next dev のたびに、使っている版の脆弱性を npm へ問い合わせるのを止める。依存の更新は Dependabot で知る。
+    // next dev をブラウザーで開いたときの、最新の版の問い合わせだけは、止める設定が Next.js にない（ビルドと本番のサーバーにはない）
+    agentUpgrade: false,
     // proxy（/api/v1 の中継）が溜める本文の上限。既定の 10 MB を超えた分は切り捨てられるので、
     // ビルドのときに決まるので、管理者が決められるいちばん大きいファイルの上限（fileMaxMib）に、multipart の区切りとヘッダーの分（1 MiB）を足す
     proxyClientMaxBodySize: (FILE_MAX_MIB_LIMIT + 1) * MIB,

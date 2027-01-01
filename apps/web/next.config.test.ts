@@ -1,5 +1,21 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Telemetry } from 'next/dist/telemetry/storage';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import nextConfig from './next.config';
+
+describe('Next.js から開発元への通信', () => {
+  it('ビルドと開発用のサーバーを動かした人の環境を、利用統計として送らせない', () => {
+    const distDir = mkdtempSync(join(tmpdir(), 'next-telemetry-'));
+    onTestFinished(() => rmSync(distDir, { recursive: true }));
+    expect(new Telemetry({ distDir }).isEnabled).toBe(false);
+  });
+
+  it('使っている版の脆弱性を、ビルドのたびに黙って問い合わせさせない', () => {
+    expect(nextConfig.experimental?.agentUpgrade).toBe(false);
+  });
+});
 
 describe('画面の応答ヘッダー', () => {
   it('投稿された HTML が開いたタブから、ノートを読んでいるタブを触らせない', async () => {
