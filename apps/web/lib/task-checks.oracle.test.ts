@@ -48,6 +48,12 @@ async function play(history: readonly Step[]) {
   let others = 0;
   let lose: '応答' | '要求' | '応答と確認' | null = null;
   let unreadable = false;
+  let calls = 0;
+  /** 同じ要求を送り続ける誤りで検査が止まらないよう、4 手では届かない回数から先は答えない */
+  const answer = async () => {
+    calls++;
+    if (calls > 50) await new Promise(() => {});
+  };
   let state: TaskChecksState = { done: new Set(), version: 7, sending: false, failure: null };
   /** ほかの画面が足した行を除いた本文 */
   const own = () => server.markdown.slice('先頭の行\n'.length * others);
@@ -56,11 +62,13 @@ async function play(history: readonly Step[]) {
     lines,
     store: {
       read: async () => {
+        await answer();
         if (!unreadable) return { ...server };
         unreadable = false;
         throw new TypeError('通信断');
       },
       write: async ({ version, markdown }) => {
+        await answer();
         const lost = lose;
         lose = null;
         if (lost === '要求') throw new TypeError('通信断');

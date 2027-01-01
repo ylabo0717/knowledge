@@ -83,7 +83,7 @@ export function createTaskChecks({
     );
   }
 
-  async function reread(): Promise<TaskDraft> {
+  async function reread() {
     const read = await store.read();
     // 応答だけが届かなかった前の保存なら、本文は送ったものと同じ
     if (read.version !== version && read.markdown !== unsure) throw new TaskChanged();
@@ -93,14 +93,11 @@ export function createTaskChecks({
       else wanted.delete(unsureLine);
       unsureLine = null;
     }
-    return read;
   }
 
-  async function save(line: number, done: boolean) {
-    const from = draft ?? (await reread());
+  async function save(from: TaskDraft, line: number, done: boolean) {
     const markdown = withTask(from.markdown, line, done);
     if (markdown === null) throw new TaskChanged();
-    if (markdown === from.markdown) return;
     draft = null;
     unsure = markdown;
     try {
@@ -129,7 +126,9 @@ export function createTaskChecks({
       const line = lines.find((each) => wanted.has(each) !== saved.has(each));
       if (line === undefined) break;
       try {
-        await save(line, wanted.has(line));
+        // 読み直すと、保存してある状態も押したものも変わることがあるので、送るものを選び直す
+        if (draft === null) await reread();
+        else await save(draft, line, wanted.has(line));
       } catch (error) {
         failure = error;
         wanted = new Set(saved);
