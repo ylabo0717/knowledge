@@ -307,6 +307,45 @@ describe('PUT / DELETE /notes/{id}/bookmark', () => {
     expect((await s.send('PUT', `/notes/${id}/bookmark`)).status).toBe(401);
   });
 
+  it('自分用のチェックは本人のログインだけで読み書きし、ほかの人とノートには現れない。読めなくなったら 404', async () => {
+    const s = setup();
+    const alice = s.user('alice');
+    const [token, bob, owner] = [
+      alice.token(),
+      await s.user('bob').session(),
+      await alice.session(),
+    ];
+    const id = await s.createPublished(token);
+    const path = `/notes/${id}/task-marks`;
+    const keysOf = async (res: Response) => {
+      expect(res.status).toBe(200);
+      const { keys, revision } = (await res.json()) as { keys: string[]; revision: number };
+      expect(revision).toBe(1);
+      return keys;
+    };
+    const note = async () => (await s.send('GET', `/notes/${id}`, token)).text();
+    const before = await note();
+    expect(await keysOf(await s.send('GET', path, bob))).toEqual([]);
+    expect(await keysOf(await s.send('PATCH', path, bob, { add: ['3:a#1', '3:b#1'] }))).toEqual([
+      '3:a#1',
+      '3:b#1',
+    ]);
+    for (let i = 0; i < 2; i++) {
+      expect(await keysOf(await s.send('PATCH', path, bob, { remove: ['3:a#1'] }))).toEqual([
+        '3:b#1',
+      ]);
+    }
+    expect(await keysOf(await s.send('GET', path, bob))).toEqual(['3:b#1']);
+    expect(await keysOf(await s.send('GET', path, owner))).toEqual([]);
+    expect(await note()).toBe(before);
+    expect((await s.send('PATCH', path, bob, { add: ['<b>'] })).status).toBe(400);
+    expect((await s.send('GET', path, token)).status).toBe(403);
+    expect((await s.send('GET', path)).status).toBe(401);
+    const hidden = `/notes/${await s.createPublished(token, 'private')}/task-marks`;
+    expect((await s.send('GET', hidden, bob)).status).toBe(404);
+    expect((await s.send('PATCH', hidden, bob, { add: ['3:a#1'] })).status).toBe(404);
+  });
+
   it('ブックマークしても、閲覧にもいいねにも数えない', async () => {
     const s = setup();
     const alice = s.user('alice');

@@ -68,6 +68,7 @@ import type {
   ssoSettingsInput,
   tagCount,
   taskAssignee,
+  taskMarks,
   tokenWrite,
   tokenWritePreview,
   trashedNote,
@@ -114,6 +115,8 @@ interface ApiContext {
 export type ApiClient = ContractRouterClient<Contract, ApiContext>;
 export type AttachmentDetail = InferSchemaOutput<typeof attachmentDetail>;
 export type Note = InferSchemaOutput<typeof note>;
+/** 自分用のチェックの印 */
+export type TaskMarks = InferSchemaOutput<typeof taskMarks>;
 export type Book = InferSchemaOutput<typeof book>;
 export type BookmarkItem = InferSchemaOutput<typeof bookmarkItem>;
 export type BookSummary = InferSchemaOutput<typeof bookSummary>;

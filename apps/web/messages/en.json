@@ -1161,6 +1161,17 @@
   "NoteAuthor": {
     "title": "Author"
   },
+  "TaskMarks": {
+    "title": "Your own checks",
+    "count": "{done}/{total}",
+    "help": "Only you can see these checks, and the original note doesn't change. You can pick up where you left off on another device. If an update changes an item's text, its check is cleared.",
+    "loadFailed": "Couldn't load your checks.",
+    "saveFailed": "Couldn't save your check. Please try again.",
+    "retry": "Reload",
+    "dropped": "{count, plural, one {# check was} other {# checks were}} cleared because the note was updated.",
+    "close": "Close",
+    "item": "Item {number}"
+  },
   "Toc": {
     "title": "Contents",
     "close": "Close",

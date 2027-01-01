@@ -47,6 +47,19 @@ When you reopen a note you were reading, the heading of the section you last rea
 
 Your reading position is saved only on the device you used. To stop saving it, open **Settings** from the menu and turn off **Record reading positions and more** under **Data on this device**.
 
+## Work through a checklist on your own
+
+When someone else's note has a checklist, such as steps to follow or things to bring, you can check items off for yourself.
+
+1. Select an item in the checklist. **Your own checks** above the text shows how many you have done.
+2. To continue later, open the same note again. You can also continue on another device.
+
+Only you can see your checks. The original note doesn't change, and the author won't receive a notification.
+
+If an update changes an item's text, its check is cleared, and the number of cleared checks appears above the text. Review the change and check the item again if needed.
+
+You can't use your own checks on notes you wrote or co-edit. Change the item to `- [x]` in the editor and publish the note instead.
+
 ## Troubleshooting
 
 - If a bookmarked note disappears from your list, the author has deleted it or changed its visibility so you no longer have access.

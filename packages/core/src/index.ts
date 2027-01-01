@@ -34,6 +34,7 @@ export * from './domain/small-image.js';
 export * from './domain/sso-server.js';
 export * from './domain/suggestion.js';
 export * from './domain/tag.js';
+export * from './domain/task-marks.js';
 export * from './domain/time-condition.js';
 export * from './domain/token.js';
 export * from './domain/transfer.js';

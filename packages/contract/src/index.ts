@@ -1700,6 +1700,16 @@ export const PEOPLE_NAMES_MAX = 100;
 /** フォローした・やめたあとの状態 */
 export const followState = z.object({ following: z.boolean() });
 
+/** 1 つのノートに残す自分用のチェックの数（中核の TASK_MARKS_MAX と同じ） */
+export const TASK_MARKS_MAX = 1000;
+/** チェックリストの自分用のチェック。revision は、いま公開中の版の番号（画面が古い版を出していれば、印が当たらないだけかもしれない） */
+export const taskMarks = z.object({ keys: z.array(z.string()), revision: z.number().int() });
+/** 画面が項目の文から作る、項目を見分ける印（apps/web/lib/task-marks.ts） */
+const taskMarkKeys = z
+  .array(z.string().regex(/^[0-9a-z:#]{1,64}$/))
+  .max(TASK_MARKS_MAX)
+  .default([]);
+
 /** ミュートした・やめたあとの状態 */
 export const muteState = z.object({ muted: z.boolean() });
 
@@ -4847,6 +4857,39 @@ export const contract = {
       })
       .input(z.object({ id: z.string() }))
       .output(bookmarkState),
+
+    taskMarks: sessionOnly
+      .route({
+        method: 'GET',
+        path: '/notes/{id}/task-marks',
+        summary: 'チェックリストの自分用のチェック',
+        description:
+          '読む画面のチェックリストに自分が付けたチェックの印（keys）を、付けた順に返す。ノートの本文は変わらず、本人だけが見る（持ち主と管理者にも見せない）。revision は、いま公開中の版の番号。印は画面が項目の文から作るので、ノートが更新されて文が変わった項目の印は、どの項目にも当たらなくなる。このノートを読めなければ GET /notes/{id} と同じく 404。ログインしている画面からだけ使える',
+        tags: ['notes'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        NOT_FOUND: errors.NOT_FOUND,
+      })
+      .input(z.object({ id: z.string() }))
+      .output(taskMarks),
+
+    changeTaskMarks: sessionOnly
+      .route({
+        method: 'PATCH',
+        path: '/notes/{id}/task-marks',
+        summary: 'チェックリストの自分用のチェックを変える',
+        description: `add の印を付け、remove の印を外して、確定した印を返す。同じ印が両方にあれば付ける。何度送っても同じ結果になる。1 つのノートに残るのは ${TASK_MARKS_MAX} 件までで、超えたら先に付けたものから捨てる。ほかは GET /notes/{id}/task-marks と同じ`,
+        tags: ['notes'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        NOT_FOUND: errors.NOT_FOUND,
+      })
+      .input(z.object({ id: z.string(), add: taskMarkKeys, remove: taskMarkKeys }))
+      .output(taskMarks),
 
     mute: writer
       .route({

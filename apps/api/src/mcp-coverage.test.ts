@@ -69,6 +69,10 @@ const DECIDED_BY_WRITER = { excluded: '書き手が画面で決めるので、�
 const SENT_BY_READER = {
   excluded: '読んだ人が画面で選んで送るもので、API の口もログインのセッションだけ',
 };
+const OWN_TASK_MARKS = {
+  excluded:
+    '読む人が画面で、自分のためだけに付ける印。AI が付けると、済んでいないことが済んだように見える',
+};
 const requestable = { requestable: true } as const;
 
 const coverage: Record<string, Coverage> = {
@@ -78,6 +82,8 @@ const coverage: Record<string, Coverage> = {
     excluded: '画面が本文のリンクをカードにするのに使う。URL は get_note の本文で読める',
   },
   'notes.recordView': HUMAN_ACTIVITY,
+  'notes.taskMarks': OWN_TASK_MARKS,
+  'notes.changeTaskMarks': OWN_TASK_MARKS,
   'me.unreadCount': { excluded: 'トップの切り替えに出す数。中身は list_notes の unread で読める' },
   'me.readBatches.create': READ_BY_HUMAN,
   'me.readBatches.delete': READ_BY_HUMAN,

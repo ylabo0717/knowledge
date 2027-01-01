@@ -22,6 +22,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
 
   describeBookmarkRepository('postgres', async () => {
     await testDb.db.delete(schema.bookmarks);
+    await testDb.db.delete(schema.taskMarks);
     return { repository: new PostgresBookmarkRepository(testDb.db) };
   });
 });

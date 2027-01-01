@@ -73,6 +73,12 @@ function setup(notes: Note[]) {
       next: null,
     }),
     removeAll: async () => {},
+    taskMarks: async () => {
+      throw new Error('使わない');
+    },
+    changeTaskMarks: async () => {
+      throw new Error('使わない');
+    },
   };
   const repository = {
     sharedPublishedRevisions: async () => new Set<string>(),
