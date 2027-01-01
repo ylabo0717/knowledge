@@ -141,10 +141,10 @@ function setup(renderer?: Pick<MarkdownRenderer, 'render'>) {
   };
   const draft = async (
     owner: Viewer,
-    content: { title: string; markdown: string; visibility?: Visibility },
+    content: { title: string; markdown: string; visibility?: Visibility; tags?: string[] },
   ) => {
-    const { title, markdown: body, visibility = 'public' } = content;
-    const note = { title, tags: [], emoji: null, aiGenerated: false, body, visibility };
+    const { title, markdown: body, visibility = 'public', tags = [] } = content;
+    const note = { title, tags, emoji: null, aiGenerated: false, body, visibility };
     const created = await createNote(deps, owner, note, null);
     if (created.kind !== 'created') throw new Error(created.kind);
     return created.draft.id;
@@ -310,6 +310,7 @@ describe('listConnections の候補', () => {
         {
           note: expect.objectContaining({ id: duplicate, title: DUPLICATE.title }),
           revision: 1,
+          sharedTags: [],
           reasons: [
             {
               kind: 'title_mention',
@@ -335,6 +336,51 @@ describe('listConnections の候補', () => {
       ],
       truncated: false,
     });
+  });
+
+  it('同じコードの記事がいくつもあれば、共通のタグがあるものを先に選ぶ。なくても外さず、コードの途中までの一致は候補にしない', async () => {
+    const s = setup();
+    const alice = s.user('alice');
+    const bob = s.user('bob');
+    const note = (title: string, tags: string[], markdown = 'ERR_43 が出る。') => ({
+      title,
+      tags,
+      markdown,
+    });
+    const image = await s.write(alice, note('画像変換ツールのエラー', ['画像', 'ImgConv']));
+    await s.write(bob, note('縦長の写真を変換できない', ['imgconv'], 'err_43 が出る。'));
+    await s.write(bob, note('向きの情報を読めない', ['ImgConv']));
+    await s.write(bob, { ...note('自分だけの記録', ['ImgConv']), visibility: 'private' });
+    await s.write(bob, note('待ち時間の決め方', ['通信']));
+    await s.write(bob, note('覚え書き', []));
+    await s.write(bob, note('別の番号', ['ImgConv'], 'ERR_430 が出る。'));
+    const reasonsOf = async (query = {}) => {
+      const result = await s.connect(alice, image, query);
+      if (result.kind !== 'found') throw new Error(result.kind);
+      return result.suggestions.map(({ note: { title }, sharedTags }) => [title, ...sharedTags]);
+    };
+    const all = [
+      ['向きの情報を読めない', 'ImgConv'],
+      ['縦長の写真を変換できない', 'ImgConv'],
+      ['覚え書き'],
+      ['待ち時間の決め方'],
+    ];
+    expect(await reasonsOf()).toEqual(all);
+    expect(await reasonsOf({ limit: 1 })).toEqual(all.slice(0, 1));
+  });
+
+  it('同じコードの新しい記事が返せる件数より多くても、共通のタグがある古い記事を漏らさない', async () => {
+    const s = setup();
+    const alice = s.user('alice');
+    const write = (title: string, tags: string[]) =>
+      s.write(alice, { title, tags, markdown: 'ERR_43 が出る。' });
+    const image = await write('画像変換ツールのエラー', ['ImgConv']);
+    await write('向きの情報を読めない', ['ImgConv']);
+    for (let i = 0; i < 25; i++) await write(`ほかの記事 ${i}`, []);
+    const result = await s.connect(alice, image, { limit: 20 });
+    if (result.kind !== 'found') throw new Error(result.kind);
+    expect(result.suggestions).toHaveLength(20);
+    expect(result.suggestions[0]?.note.title).toBe('向きの情報を読めない');
   });
 
   it('対処の記事がない ERR_41 の節からは何も返さず、ERR_42 と ERR_420 の記事は混ぜない（件数にも数えない）', async () => {

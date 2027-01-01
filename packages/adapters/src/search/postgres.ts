@@ -144,6 +144,8 @@ export class PostgresSearchIndex implements SearchIndex {
         and(
           sql`${searchDocuments.errorCodes} @> array[${q.code}::text]`,
           sql`${searchDocuments.noteId} <> all(${sql.param(q.excluding)}::uuid[])`,
+          q.anyTagOf &&
+            sql`${searchDocuments.tagKeys} && ${sql.param(q.anyTagOf.map(tagKeyText))}::text[]`,
           searchFilter(this.db, q),
           q.after && isRankedAfter(inTitle, q.after),
         ),

@@ -1063,7 +1063,8 @@
       "note": "このノートからリンク"
     },
     "mention": "{range, select, note {このノート} other {この節}}でタイトルに言及{sameTitle, select, yes {（同じタイトルのノートがほかにもあります）} other {}}",
-    "identifier": "同じコード {identifier}（同じシステムとは限りません）",
+    "identifier": "同じコード {identifier}{first, select, true {（{count, plural, =0 {同じシステムとは限りません} other {共通のタグ{tags}}}）} other {}}",
+    "tag": "「{name}」",
     "typed": {
       "outgoing": {
         "exception_to": "{range, select, note {このノート} other {この節}}が例外になる内容",
