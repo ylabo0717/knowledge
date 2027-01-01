@@ -3989,6 +3989,7 @@ describe('GET /trash', () => {
       notes: [
         {
           id: second,
+          number: 2,
           title: 'あとで捨てる',
           provisionalTitle: null,
           opening: null,
@@ -4002,6 +4003,7 @@ describe('GET /trash', () => {
         },
         {
           id: first,
+          number: 1,
           title: '下書きの題',
           provisionalTitle: null,
           opening: null,
