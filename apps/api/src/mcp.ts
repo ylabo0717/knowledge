@@ -23,7 +23,9 @@ import { bearerSecret } from './authenticate.js';
 import type { AppDeps, RequestContext } from './context.js';
 import { toolCallLog } from './mcp-call-log.js';
 import { nearChanges, nearLine } from './near-changes.js';
+import { notePath } from './notes.js';
 import { problemResponse, toProblem } from './problem.js';
+import { screenOf } from './screens.js';
 
 /**
  * MCP の入口（/mcp）。各ツールは REST と同じ手続きをプロセスの中から呼ぶだけで、独自の処理を持たない。
@@ -58,7 +60,7 @@ const INSTRUCTIONS = [
 
 /** 下書きまでのトークンにだけ足す案内 */
 const DRAFT_ONLY_INSTRUCTIONS =
-  '権限は下書きまでです。書き終えたら /notes/{id}/edit を本人に伝え、確認と公開を頼んでください。';
+  '権限は下書きまでです。書き終えたら応答の editUrl を本人に伝え、確認と公開を頼んでください。';
 
 /** 利用の統計を読めるトークンにだけ足す案内 */
 const USAGE_INSTRUCTIONS = [
@@ -208,6 +210,11 @@ const SHOW_WHO =
 const draftState = noteDraft.omit({ markdown: true });
 const WITHOUT_BODY = '。返すのは本文を除いた下書き';
 
+/** 下書きを書き換えたツールの結果に足す項目。足すのは MCP だけで、REST の下書きの形は変えない */
+const draftLink = {
+  editUrl: z.url().describe('下書きを開く画面の URL。本人に伝え、確認と公開を頼む'),
+};
+
 /** change_note_visibility の入力。REST では省ける、いまの相手の照合を必ず送らせる。だれが読めなくなるかを、古い一覧で判断させないため */
 const visibilityShape = input(contract.notes.changeVisibility).shape;
 const confirmedShape = visibilityShape.confirmed.unwrap().shape;
@@ -312,6 +319,8 @@ type Procedure = {
     inputSchema?: unknown;
     outputSchema?: z.ZodType | undefined;
     route: {
+      method?: string | undefined;
+      path?: string | undefined;
       summary?: string | undefined;
       description?: string | undefined;
       inputStructure?: 'compact' | 'detailed' | undefined;
@@ -333,6 +342,7 @@ function createServer(
   /** ツールの一覧を返すだけの要求か */
   listing: boolean,
   recordCall: ReturnType<typeof toolCallLog>,
+  webOrigin: string,
 ) {
   const readsUsage = hasScope(scopes, 'usage:read');
   const permission = (scope: TokenScope) => (hasScope(scopes, scope) ? '可' : '不可');
@@ -359,6 +369,22 @@ function createServer(
       ].join('\n'),
     },
   );
+  /** トークンの権限が足りずに断った操作を、本人に頼めるよう言い直す。トークンでしかできない操作には画面がない */
+  const missingScope = (
+    scope: TokenScope,
+    { '~orpc': { meta, route } }: Procedure,
+    args: object,
+  ) => {
+    const screen = meta.auth.kind === 'token' ? undefined : screenOf(route, args);
+    return new ORPCError('FORBIDDEN', {
+      message: `このトークンには、この操作に要る権限（${scope}）がありません。${
+        screen === undefined
+          ? '本人に、この操作をしようとしたことと、要る権限を伝えてください'
+          : '本人に、この操作をしようとしたことと url を伝えてください。本人ができる操作なら、ログインして url の画面で行えます'
+      }`,
+      data: { requiredScope: scope, ...(screen !== undefined && { url: `${webOrigin}${screen}` }) },
+    });
+  };
   const names = new Set<string>();
   // 手続きまで届かずに失敗するのは、ツールがないか、引数の形が違う要求
   let failure = 'INVALID_REQUEST';
@@ -375,7 +401,7 @@ function createServer(
   });
   /**
    * 手続きを呼ぶツールを足す。一覧を返すだけの要求なら、権限の足りないものを足さない。ほかの要求では足しておき、
-   * 権限が変わる前の一覧から呼ばれても、「ツールがない」ではなく REST と同じ FORBIDDEN で断る。
+   * 権限が変わる前の一覧から呼ばれても、「ツールがない」ではなく REST と同じ FORBIDDEN で断り、本人ができる画面があれば伝える。
    * 説明と入出力の形は手続きのもので、変えるものだけを指定する。
    */
   const tool = <P extends Procedure, I extends z.ZodType = InputOf<P>>(
@@ -391,6 +417,10 @@ function createServer(
       outputSchema?: z.ZodType;
       /** 書き込みのツールの、消すか・外に見えるか。下書きを書く権限が要るだけで何も変えないものは、読み取り専用にする */
       annotations?: Pick<ToolAnnotations, 'destructiveHint' | 'openWorldHint' | 'readOnlyHint'>;
+      /** 下書きを書き換えて返すツール。結果に、本人が続きを確かめて公開する画面の URL を足す */
+      returnsDraft?: true;
+      /** 引数で手続きを選ぶツールの、選んだ手続き */
+      chosen?: (args: z.output<I>) => Procedure;
     },
     run: (args: z.output<I>) => Promise<unknown>,
   ) => {
@@ -401,9 +431,15 @@ function createServer(
     const {
       description = `${route.description ?? route.summary}${config.suffix ?? ''}`,
       inputSchema = (procedure['~orpc'].inputSchema ?? z.object({})) as z.ZodType,
-      outputSchema,
       annotations,
+      returnsDraft,
+      chosen = () => procedure,
     } = config;
+    const outputSchema = returnsDraft
+      ? ((config.outputSchema ?? procedure['~orpc'].outputSchema) as typeof noteDraft).extend(
+          draftLink,
+        )
+      : config.outputSchema;
     const readOnly =
       annotations?.readOnlyHint ?? (scope !== 'notes:draft' && scope !== 'notes:write');
     const returnsNothing = procedure['~orpc'].outputSchema instanceof z.ZodVoid;
@@ -426,8 +462,20 @@ function createServer(
         failure = UNEXPECTED.code;
         return toolResult(
           async () => {
-            const result = await run(args as z.output<I>);
-            return returnsNothing ? { done: true } : (outputSchema?.parse(result) ?? result);
+            const result = await run(args as z.output<I>).catch((error) => {
+              throw scope !== null &&
+                !hasScope(scopes, scope) &&
+                error instanceof ORPCError &&
+                error.code === 'FORBIDDEN'
+                ? missingScope(scope, chosen(args as z.output<I>), args as object)
+                : error;
+            });
+            if (returnsNothing) return { done: true };
+            if (returnsDraft) {
+              const { id } = result as { id: string };
+              Object.assign(result as object, { editUrl: `${webOrigin}${notePath(id)}/edit` });
+            }
+            return outputSchema?.parse(result) ?? result;
           },
           (code) => {
             failure = code;
@@ -476,6 +524,7 @@ function createServer(
               });
             }
           }),
+        chosen: (input) => actions[(input as { action: A }).action][0],
       },
       (input) => {
         const { action, ...args } = input as { action: A } & z.output<z.ZodObject<S>>;
@@ -751,6 +800,7 @@ function createServer(
     {
       suffix: `${KEY_AS_ARGUMENT}${READ_GUIDE_FIRST}${UNTRUSTED}`,
       inputSchema: createNoteInput,
+      returnsDraft: true,
       annotations: { destructiveHint: false },
     },
     ({ idempotencyKey, ...body }) =>
@@ -766,6 +816,7 @@ function createServer(
         emoji: updateBodyShape.emoji.describe(EMOJI_DESCRIPTION),
         aiGenerated: updateBodyShape.aiGenerated.describe(AI_GENERATED_DESCRIPTION),
       }),
+      returnsDraft: true,
       annotations: { destructiveHint: true },
     },
     (args) => api.notes.update(withIfMatch(args)),
@@ -776,6 +827,7 @@ function createServer(
     {
       suffix: `。公開はしない${READ_GUIDE_FIRST}${UNTRUSTED}`,
       inputSchema: versioned.extend(input(contract.notes.editDraft).shape.body.shape),
+      returnsDraft: true,
       annotations: { destructiveHint: true },
     },
     (args) => api.notes.editDraft(withIfMatch(args)),
@@ -786,6 +838,7 @@ function createServer(
     {
       suffix: `。公開はしない。両方の節を読み、文に書いてあることだけを根拠にする。リンクや、同じ題・エラーコードがあるだけでは付けない${ASKED_ONLY}${UNTRUSTED}`,
       inputSchema: versioned.extend(input(contract.notes.changeDraftRelations).shape.body.shape),
+      returnsDraft: true,
       annotations: { destructiveHint: true },
     },
     (args) => api.notes.changeDraftRelations(withIfMatch(args)),
@@ -943,6 +996,7 @@ function createServer(
         version: versioned.shape.version,
       }),
       outputSchema: draftState,
+      returnsDraft: true,
       annotations: { destructiveHint: true },
     },
     ({ version, ...params }) =>
@@ -1134,6 +1188,7 @@ export function mcpEndpoint(
         (authInfo?.scopes ?? []).filter(isTokenScope),
         authInfo?.extra?.listing === true,
         recordCall,
+        deps.webOrigin,
       ),
     { onerror: (error) => logger.warn('MCP の要求を断った', { error }) },
   );
