@@ -495,6 +495,7 @@ describe('API', () => {
         'POST /notes/{id}/edit-suggestions',
         'POST /notes/{id}/edit-suggestions/{suggestionId}/apply',
         'POST /notes/{id}/publish',
+        'POST /notes/{id}/relation-suggestions',
         'POST /notes/{id}/revisions/{number}/restore',
         'PUT /me/avatar',
       ];
@@ -562,6 +563,7 @@ describe('API', () => {
       expect(securityIs([{ bearerAuth: ['notes:suggest'] }])).toEqual([
         'POST /notes/{id}/edit-suggestions',
         'POST /notes/{id}/edit-suggestions/{suggestionId}/withdraw',
+        'POST /notes/{id}/relation-suggestions',
       ]);
       expect(securityIs([{ bearerAuth: ['notes:read'] }])).toEqual([
         'POST /download-urls',

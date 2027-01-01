@@ -207,6 +207,21 @@ const coverage: Record<string, Coverage> = {
     ],
     renamed: { 'if-match': 'version' },
   },
+  'suggestions.createRelation': {
+    tool: 'create_relation_suggestion',
+    calls: [
+      {
+        id,
+        version: 4,
+        kind: 'exception_to',
+        condition: '共有しているとき',
+        source: { heading: null, evidence: '一' },
+        target: { noteId: id, revision: 1, evidence: '二' },
+        reason: '条件が違う',
+      },
+    ],
+    renamed: { 'if-match': 'version' },
+  },
   'suggestions.list': { tool: 'list_suggestions', calls: [{ id, status: 'all' }] },
   'suggestions.withdraw': { tool: 'withdraw_suggestion', calls: [{ id, suggestionId: id }] },
   'suggestions.apply': DECIDED_BY_WRITER,
@@ -631,6 +646,7 @@ function setup() {
 /** ノートを書けない権限で使えるが、何かを作るか変える操作 */
 const WRITES_WITHOUT_WRITING_NOTES = [
   'suggestions.create',
+  'suggestions.createRelation',
   'suggestions.withdraw',
   'createDownloadUrl',
   'operationRequests.create',

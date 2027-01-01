@@ -1,6 +1,6 @@
 # 下書きへの修正提案
 
-書き手の AI（`notes:suggest` のトークン）が、下書きを変えずに「この文をこう直す」を 1 か所ずつ預ける。下書きに入れるか、見送るかは、書き手（持ち主と共同編集者）がログインして 1 件ずつ決める。入れると、その 1 か所だけが下書きで変わり、公開はされない。いまは API と MCP だけで、画面はまだない。
+書き手の AI（`notes:suggest` のトークン）が、下書きを変えずに「この文をこう直す」か「ほかのノートとこの関係を付ける」を 1 件ずつ預ける。下書きに入れるか、見送るかは、書き手（持ち主と共同編集者）がログインして 1 件ずつ決める。入れると、その 1 か所か、その関係だけが下書きで変わり、公開はされない。いまは API と MCP だけで、画面はまだない。
 
 ## Sub-features
 
@@ -11,11 +11,12 @@
 - `edit-suggestions-apply`: `POST …/{suggestionId}/apply`（ログインだけ。`If-Match` と `{}`）。`{"suggestion","draft"}` を返し、`draft.version` が 1 つ進む。送り直しても書き直さない。段落が変わっていれば 409 `SUGGESTION_OUTDATED`、ほかの人の編集中は 409 `NOTE_BEING_EDITED` で、どちらも下書きは変わらない。
 - `edit-suggestions-close`: `POST …/close`（ログインだけ。`{"outcome":"declined"}` か `"handled"`）と `POST …/withdraw`（出したトークンだけ）。違う閉じ方で送り直すと 409 `SUGGESTION_CLOSED`。
 - `edit-suggestions-hidden`: 下書きを読めない人（読者・管理者・外された共同編集者）には、ノートが公開でも 404。コメント・検索・フィード・変更の一覧・通知のどれにも出ない。
-- `edit-suggestions-mcp`: `create_suggestion`・`list_suggestions`・`withdraw_suggestion`。入れる操作と見送る操作は、ツールにも、本人への依頼（[requests.md](./requests.md)）にもない。
+- `edit-suggestions-relation`: `POST /notes/{id}/relation-suggestions` に、`PATCH /notes/{id}/draft/relations` の `add` の 1 件と同じ形に `reason` を足して送る（[links.md](./links.md) の `typed-relations`）。付けられない関係は 422 `RELATION_REFUSED` で `reason` を返す。一覧・反映・見送り・取り下げは修正提案と同じ口で、`content.kind` が `relation`。一覧の `relation` は、相手のノートと、反映できない理由（`problem`）。反映すると下書きの関係が 1 つ増え、本文は変わらない。公開するまで `connections` には出ない。相手のノートを読めなくなった人には、その案を一覧に出さず、反映・見送り・取り下げも 404。
+- `edit-suggestions-mcp`: `create_suggestion`・`create_relation_suggestion`・`list_suggestions`・`withdraw_suggestion`。入れる操作と見送る操作は、ツールにも、本人への依頼（[requests.md](./requests.md)）にもない。
 
 ## How to get to it (user POV)
 
-- 出す: MCP の上の 3 つのツール（[mcp.md](./mcp.md)）か、`notes:suggest` の Bearer トークンで REST。
+- 出す: MCP の上の 4 つのツール（[mcp.md](./mcp.md)）か、`notes:suggest` の Bearer トークンで REST。
 - 決める: ログインのセッションの Cookie で REST。
 
 ## Driving it with verify.sh
@@ -33,6 +34,7 @@ Preconditions:
 - **ほかの人とトークンからは決められない。** `$R` で一覧を読むと 404。`$S` で `apply` を送ると 403。
 - **確かめて入れる。** `$V capture edit-suggestions-list -H "$C" $A/notes/$N/edit-suggestions` で `state` が `ready`。`$V capture edit-suggestions-apply -X POST -H "$C" -H "$J" -H 'if-match: "0"' -d '{}' $A/notes/$N/edit-suggestions/$G/apply` が 200 で、`draft.version` が `1`、`draft.markdown` は「をを」だけが「を」に変わり、`draft.publishedRevision` は `null` のまま。同じ要求をもう一度送っても同じ応答。
 - **段落が変わった案。** `回す` を `回します` にする案を `if-match: "1"` で出してから、下書きの「鍵を回す。」を「鍵を右に回す。」に書き換える（`PATCH /notes/$N`）。一覧の `state` が `needs_review` になり、いまの `version` で `apply` しても 409 `SUGGESTION_OUTDATED` で、下書きは変わらない。`{"outcome":"handled"}` で `close` すると 200。
+- **関係を出して入れる。** bob で「# 手順\n\ngit reset で戻す。」のノートを公開し、`id` を `T` に入れる。`$V capture edit-suggestions-relation -X POST -H "authorization: Bearer $S" -H "$J" -H 'if-match: "<いまの version>"' -d '{"kind":"supplements","source":{"evidence":"<alice の下書きにある文>"},"target":{"noteId":"'$T'","revision":1,"evidence":"git reset で戻す。"},"reason":"戻し方が書いてある"}' $A/notes/$N/relation-suggestions` が 201。`apply` すると、`GET /notes/$N/draft/relations` に 1 件出て、`draft.markdown` は変わらない。もう 1 件出してから bob がノートを非公開にすると、一覧から消える。
 - **MCP。** `tool edit-suggestions-mcp "$S" create_suggestion "{\"id\":\"$N\",\"version\":2,\"original\":\"右に\",\"replacement\":\"左に\",\"reason\":\"向きが逆\"}"` のあと、返った `id` を `withdraw_suggestion` に渡すと `status` が `withdrawn`。`$V sql "select status, closed_at is not null from note_suggestions order by id"` が `applied`・`handled`・`withdrawn` で、どれも閉じている。
 
 ## Gotchas

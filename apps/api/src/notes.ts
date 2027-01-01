@@ -236,7 +236,10 @@ export async function scanDraftOutput(
   return toDraftOutput(draft, await scanContent(deps.secrets, viewer.userId, draft));
 }
 
-function toConnectedNoteOutput({ note, revision }: PublishedNote): z.input<typeof connectedNote> {
+export function toConnectedNoteOutput({
+  note,
+  revision,
+}: PublishedNote): z.input<typeof connectedNote> {
   const {
     id,
     number,

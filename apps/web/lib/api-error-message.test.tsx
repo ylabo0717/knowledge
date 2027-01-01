@@ -145,6 +145,7 @@ describe('API のエラーの説明', () => {
       'ORIGINAL_NOT_PLAIN',
       'PARAGRAPH_TOO_LONG',
       'PRECONDITION_REQUIRED',
+      'RELATION_REFUSED',
       'REPLACEMENT_NOT_PLAIN',
       'REVISION_CHANGED',
       'SECRETS_FOUND',

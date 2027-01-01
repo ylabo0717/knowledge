@@ -93,7 +93,19 @@ export function describeSuggestionRepository(
           body: 'これを使う🍣',
           applies: suggestionId,
         }));
-      return { repository, notes, insertToken, token, viewer, noteId, newNote, add, close, apply };
+      return {
+        repository,
+        notes,
+        insertToken,
+        token,
+        viewer,
+        noteId,
+        newNote,
+        suggestion,
+        add,
+        close,
+        apply,
+      };
     };
 
     it('ID の英字が大文字でも、同じ案として入れる', async () => {
@@ -101,6 +113,46 @@ export function describeSuggestionRepository(
       const { id } = await add('を');
       expect(await apply(id.toUpperCase())).toMatchObject({ kind: 'updated' });
       expect((await repository.find(noteId, id))?.status).toBe('applied');
+    });
+
+    it('関係の案も、相手の版を除いて同じ中身なら見つけ、下書きに関係を付けるのと同時に閉じる', async () => {
+      const { repository, notes, viewer, noteId, newNote, suggestion } = await setup();
+      const relation = {
+        kind: 'exception_to' as const,
+        condition: '共有しているとき 🍣',
+        source: { heading: null, evidence: 'これをを使う🍣' },
+        target: { noteId: await newNote(), revision: 1, heading: '手順', evidence: '文' },
+      };
+      const content: SuggestionContent = { kind: 'relation', relation };
+      const saved = await repository.create<{ kind: string }>(noteId, content, () => suggestion());
+      if ('kind' in saved) throw new Error('関係の案を足せない');
+      expect(saved.content).toEqual(content);
+      let seen: ExistingSuggestions | undefined;
+      // 相手が公開し直されただけなら、見送った案をまた出させない。根拠の文が違えば別の案
+      const republished = { ...relation.target, revision: 2 };
+      for (const [target, same] of [
+        [republished, [saved]],
+        [{ ...republished, evidence: '別の文' }, []],
+      ] as const) {
+        const again: SuggestionContent = { kind: 'relation', relation: { ...relation, target } };
+        await repository.create(noteId, again, (_, existing) => {
+          seen = existing;
+          return { kind: 'stop' };
+        });
+        expect(seen?.same).toEqual(same);
+      }
+
+      const relations = [{ id: uuidV7Ids.newId(), ...relation }];
+      const deps = { notes, ids: uuidV7Ids, clock: { now: () => at(9) } };
+      const written = await writeDraft(deps, viewer, noteId, 0, () => ({
+        relations,
+        applies: saved.id,
+      }));
+      expect(written).toMatchObject({ kind: 'updated', draft: { relations, version: 1 } });
+      expect(await repository.find(noteId, saved.id)).toMatchObject({
+        status: 'applied',
+        appliedVersion: 1,
+      });
     });
 
     it('足した案を、出したトークンの持ち主と名前と一緒に返す', async () => {
@@ -152,7 +204,7 @@ export function describeSuggestionRepository(
       });
       expect(seen?.existing).toEqual({
         same: [await repository.find(noteId, same.id)],
-        open: 1,
+        open: [await repository.find(noteId, open.id)],
       });
       // 断れば何も足さない
       expect((await repository.listOpen(noteId, null)).map(({ id }) => id)).toEqual([open.id]);
@@ -183,7 +235,7 @@ export function describeSuggestionRepository(
         };
         expect(await repository.create(id, content('を'), refuse)).toEqual({ kind: 'not_found' });
         expect(await repository.close(id, added.id, refuse)).toEqual({ kind: 'not_found' });
-        expect(seen).toEqual([null, { same: [], open: 0 }, null, null]);
+        expect(seen).toEqual([null, { same: [], open: [] }, null, null]);
         expect(await repository.listOpen(id, null)).toEqual([]);
         expect(await repository.listClosed(id, null, 10)).toEqual([]);
       }

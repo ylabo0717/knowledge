@@ -662,6 +662,17 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     path: `/api/v1/notes/${mine.id}.md`,
   });
 
+  const relation = {
+    kind: 'supplements',
+    condition: '検索するとき',
+    source: { heading: '見出し', evidence: '検索の本文' },
+    target: {
+      noteId: theirs.id,
+      revision: theirs.revision,
+      heading: '見出し',
+      evidence: '検索の本文',
+    },
+  };
   const suggestion = { heading: '見出し', original: '検索の本文', replacement: '別の本文' };
   const suggested = await call<{ id: string }>(
     { ...token, 'if-match': `"${mine.version}"` },
@@ -793,23 +804,9 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
       'if-match': `"${mine.version}:${mine.revision ?? 0}:${mine.trashScope}"`,
     },
     'PATCH /notes/{id}/draft/section': { heading: '見出し', oldText: '検索の本文' },
-    'PATCH /notes/{id}/draft/relations': {
-      add: [
-        {
-          kind: 'supplements',
-          condition: '検索するとき',
-          source: { heading: '見出し', evidence: '検索の本文' },
-          target: {
-            noteId: theirs.id,
-            revision: theirs.revision,
-            heading: '見出し',
-            evidence: '検索の本文',
-          },
-        },
-      ],
-      remove: ['relation-1'],
-    },
+    'PATCH /notes/{id}/draft/relations': { add: [relation], remove: ['relation-1'] },
     'POST /notes/{id}/edit-suggestions': suggestion,
+    'POST /notes/{id}/relation-suggestions': { ...relation, reason: '理由' },
     'POST /notes/{id}/restore': { id: trashed.id, trashGeneration: 1, dailyDate },
     'DELETE /trash/{id}': { id: trashed.id, 'if-match': '1' },
     'PUT /notes/{id}/readers/{handle}': { id: limited.id, publishedRevision: null },

@@ -21,10 +21,8 @@ export interface RelationPlace {
   evidence: string;
 }
 
-/** 付けた関係。相手の題や公開範囲は変わるので持たず、読むときに確かめる */
-export interface NoteRelation {
-  /** 外すときに指す ID。版に写しても変わらない */
-  id: string;
+/** 関係の中身。相手の題や公開範囲は変わるので持たず、読むときに確かめる */
+export interface RelationContent {
   kind: RelationKind;
   /** この関係が当てはまる条件。exception_to には必ずあり、ほかは条件がなければ null */
   condition: string | null;
@@ -32,6 +30,12 @@ export interface NoteRelation {
   source: RelationPlace;
   /** 相手のノートの根拠。revision は、付けた人が確かめた公開中の版 */
   target: RelationPlace & { noteId: string; revision: number };
+}
+
+/** ノートに付けた関係 */
+export interface NoteRelation extends RelationContent {
+  /** 外すときに指す ID。版に写しても変わらない */
+  id: string;
 }
 
 /** 1 つのノートに付けられる関係の数。読むたびに相手の本文と照らすので、多すぎると遅くなる */
@@ -58,5 +62,5 @@ export const sameRelations = (a: readonly NoteRelation[], b: readonly NoteRelati
   });
 
 /** 同じ関係を二重に付けていないかを比べる鍵。根拠の文だけを変えても、同じ節どうしの同じ種類の関係は 1 つ */
-export const relationKey = ({ kind, condition, source, target }: Omit<NoteRelation, 'id'>) =>
+export const relationKey = ({ kind, condition, source, target }: RelationContent) =>
   JSON.stringify([kind, condition, source.heading, target.noteId, target.heading]);
