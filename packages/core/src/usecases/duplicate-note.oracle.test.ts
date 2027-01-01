@@ -29,6 +29,8 @@ const contents = {
 } as const;
 /** 公開していない AI の編集があるか */
 const agentEdits = [false, true];
+/** 共同編集者が編集中か。「まだ」は、編集を引き継いだだけで何も書いていない */
+const editings = ['いない', 'まだ', '書いた'] as const;
 const keep = <K extends string>(o: Record<K, unknown>) => Object.keys(o) as K[];
 
 const histories = keep(viewers).flatMap((viewer) =>
@@ -39,8 +41,8 @@ const histories = keep(viewers).flatMap((viewer) =>
           // 同じ key で先に作ったノート。同じ複製・ゴミ箱に移した複製・ほかの要求で作ったもの
           (['ない', '複製', 'ゴミ箱の複製', 'ほかの要求'] as const).flatMap((earlier) =>
             agentEdits.flatMap((agent) =>
-              // だれが書いている途中かは、複製を作るときだけ使う
-              (earlier === 'ない' ? [false, true] : [false]).map((editing) => ({
+              // 編集中の共同編集者は、複製を作るときだけ使う
+              (earlier === 'ない' ? editings : editings.slice(0, 1)).map((editing) => ({
                 viewer,
                 role,
                 visibility,
@@ -81,7 +83,13 @@ const sourceOf = (history: History) =>
     ...filled(history.content),
     hasUnpublishedAgentEdits: history.agent,
     relations: [{ target: 'n-9' }],
-    editing: history.editing ? { editor: person('u-editor') } : null,
+    editing:
+      history.editing === 'いない'
+        ? null
+        : {
+            editor: person('u-editor'),
+            lastEditedAt: history.editing === '書いた' ? new Date(0) : null,
+          },
     version: 7,
     pinned: true,
   }) as unknown as NoteDraft;
@@ -160,7 +168,7 @@ oracleProperty({
   },
   histories,
   label: ({ viewer, role, visibility, state, content, earlier, agent, editing }) =>
-    `${viewer}（${role}）・${visibility}・${state}・${content}・先に作ったもの${earlier}${agent ? '・AI の編集あり' : ''}${editing ? '・共同編集者が編集中' : ''}`,
+    `${viewer}（${role}）・${visibility}・${state}・${content}・先に作ったもの${earlier}${agent ? '・AI の編集あり' : ''}・編集中の共同編集者${editing}`,
   model: (history) => {
     const answer = answerOf(history);
     return {
@@ -195,11 +203,11 @@ oracleProperty({
                         { attachmentId: UNRECORDED, writerId: 'u-owner' },
                       ]
                     : [],
-                // 外した共同編集者が書いた分も、書いている途中の人の分も残る
+                // 外した共同編集者が書いた分も、書いている途中の人の分も残る。編集を引き継いだだけの人は入れない
                 inheritedWriterIds: [
                   'u-owner',
                   'u-former',
-                  ...(history.editing ? ['u-editor'] : []),
+                  ...(history.editing === '書いた' ? ['u-editor'] : []),
                 ],
               },
             ]
@@ -220,7 +228,8 @@ oracleProperty({
     {
       name: '送り直しで 2 つ目を作る',
       history: {
-        enumerated: '持ち主（session）・public・公開した・全部・先に作ったもの複製',
+        enumerated:
+          '持ち主（session）・public・公開した・全部・先に作ったもの複製・編集中の共同編集者いない',
       },
       law: '自分のノートだけを、内容を変えずに 1 つ複製する',
       corrupt: () => [

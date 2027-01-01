@@ -1008,14 +1008,17 @@ export async function overwriteDraft(
   }
 }
 
-/** 下書きに書いた人（書いている途中の人も入る） */
+/**
+ * 下書きに書いた人（書いている途中の人も入る）。編集を引き継いだだけで、まだ何も書いていない人は入れない。入れると、複製では
+ * その人の記録がずっと残り、持ち主が自分で書いた非公開ノートへのリンクが切れたままになる
+ */
 async function draftWriters(
   notes: Pick<NoteRepository, 'listWriters'>,
   draft: NoteDraft,
 ): Promise<string[]> {
   return [
     ...(await notes.listWriters(draft.id)),
-    ...(draft.editing === null ? [] : [draft.editing.editor.id]),
+    ...(draft.editing?.lastEditedAt ? [draft.editing.editor.id] : []),
   ];
 }
 
