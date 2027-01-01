@@ -20,7 +20,7 @@ import {
   removalFailed,
 } from '../../lib/autosave';
 import { actionButton, actions, alert, hint } from '../styles';
-import { useRelationText } from './draft-relations';
+import { isUnseen, useRelationText } from './draft-relations';
 import { useDraftRelations } from './publish-dialog';
 
 /**
@@ -57,7 +57,12 @@ export function NoteRelations({
       }}
     >
       {count > 0 && (
-        <DialogTextTrigger className={actionButton} disabled={disabled}>
+        <DialogTextTrigger
+          className={`${actionButton} data-disabled:cursor-default data-disabled:opacity-60`}
+          // 食い違いのわけを出して閉じたときに、フォーカスを失わない
+          focusableWhenDisabled
+          disabled={disabled || kind === 'conflict'}
+        >
           <LinkIcon />
           {t('open', { count })}
         </DialogTextTrigger>
@@ -163,6 +168,9 @@ function RelationList({
                   <Evidence name={t('here')} {...source} />
                   {target && <Evidence name={t('other')} {...target} />}
                 </dl>
+                {isUnseen(relation) && (
+                  <p className="col-span-2 m-0 text-meta text-danger">{t('unseen')}</p>
+                )}
               </li>
             );
           })}

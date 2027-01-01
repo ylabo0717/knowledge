@@ -98,7 +98,7 @@ export type Move =
 type Write = Extract<SaveRequest, { kind: 'create' | 'update' | 'removeRelation' | 'publish' }>;
 type Visibility = NoteDraft['visibility'];
 
-/** サーバーにあるノート。約束は packages/core/src/usecases/notes.ts の createNote・updateNote・publishNote・takeOverEditing */
+/** サーバーにあるノート。約束は packages/core/src/usecases/notes.ts の createNote・updateNote・publishNote・takeOverEditing と、relations.ts の changeRelations */
 interface Server {
   /** 添字がバージョン番号。空なら、まだ作っていない */
   drafts: readonly Content[];

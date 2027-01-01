@@ -29,6 +29,7 @@ const ATTACHED = {
   r2: 'sourceLost',
   r3: 'targetLost',
   r4: 'none',
+  r5: 'bothLost',
 } as const;
 type Id = keyof typeof ATTACHED;
 const IDS = Object.keys(ATTACHED) as Id[];
@@ -40,11 +41,20 @@ const relation = (id: Id) => {
     kind: 'supplements',
     condition: null,
     note: place === 'none' ? null : { id: `n-${id}`, title: id },
-    source: { heading: null, evidence: `${id}の文`, found: place !== 'sourceLost' },
+    source: {
+      heading: null,
+      evidence: `${id}の文`,
+      found: place !== 'sourceLost' && place !== 'bothLost',
+    },
     target:
       place === 'none'
         ? null
-        : { heading: null, evidence: `${id}の相手`, found: place !== 'targetLost', revision: 1 },
+        : {
+            heading: null,
+            evidence: `${id}の相手`,
+            found: place !== 'targetLost' && place !== 'bothLost',
+            revision: 1,
+          },
   };
 };
 const NAME: Record<Id, string> = {
@@ -52,16 +62,20 @@ const NAME: Record<Id, string> = {
   r2: '「r2」の補足',
   r3: '「r3」の補足',
   r4: '閲覧できなくなったノートの補足',
+  r5: '「r5」の補足',
 };
-const LOST = 'この文はいまの本文にありません。公開しても、この関係は読者に表示されません。';
+const LOST = 'この文はいまの本文にありません';
+/** 根拠がどこでなくなっても、読者に見えないことは 1 つの関係に 1 度だけ言う */
+const UNSEEN = '公開しても、この関係は読者に表示されません';
 const HERE = 'このノートの文';
 const OTHER = '相手のノートの文';
 /** 1 件ごとに見せる根拠の文 */
 const EVIDENCE: Record<Id, string> = {
   r1: `${HERE}「r1の文」${OTHER}「r1の相手」`,
-  r2: `${HERE}「r2の文」${LOST}${OTHER}「r2の相手」`,
-  r3: `${HERE}「r3の文」${OTHER}「r3の相手」${LOST}`,
-  r4: `${HERE}「r4の文」`,
+  r2: `${HERE}「r2の文」${LOST}${OTHER}「r2の相手」${UNSEEN}`,
+  r3: `${HERE}「r3の文」${OTHER}「r3の相手」${LOST}${UNSEEN}`,
+  r4: `${HERE}「r4の文」${UNSEEN}`,
+  r5: `${HERE}「r5の文」${LOST}${OTHER}「r5の相手」${LOST}${UNSEEN}`,
 };
 const dialogText = (body: string) => `ほかのノートとの関係${body}閉じる`;
 const FAILED = '関係を外せませんでした。もう一度外してください。';
@@ -100,6 +114,8 @@ const indexOf = (remove: Given['moves'][number]['remove'], length: number) =>
 interface Seen {
   /** 開くボタンの文。なければ null */
   trigger: string | null;
+  /** 開くボタンを押せるか */
+  opens: boolean;
   /** ダイアログの文。閉じていれば null */
   text: string | null;
   /** ダイアログの外に出した知らせ。なければ null */
@@ -160,6 +176,8 @@ function expected({ attached, now = attached, moves, fails, typed }: Given) {
     const next = left[Math.min(at, left.length - 1)];
     steps.push({
       trigger: triggerOf(left),
+      // 食い違いの間に押しても、どちらを残すかを選ぶまで開けない
+      opens: triggerOf(left) !== null && answer !== 'ほかで書かれていた',
       text: open ? listText(left, failed) : null,
       // 届いたか分からなければ、まだ外せなかったと言わない
       notice: open || answer === '分からない' ? null : FAILED,
@@ -167,7 +185,13 @@ function expected({ attached, now = attached, moves, fails, typed }: Given) {
     });
   }
   return {
-    閉じている: { trigger: triggerOf(attached), text: null, notice: null, focus: '' },
+    閉じている: {
+      trigger: triggerOf(attached),
+      opens: attached.length > 0,
+      text: null,
+      notice: null,
+      focus: '',
+    },
     読み込み中: dialogText('読み込み中…'),
     入力を保存してから: typed,
     // 保存すると読み直すので、保存する前の下書きを読めなかったことは知らせない
@@ -254,6 +278,7 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
   };
   const seen = (): Seen => ({
     trigger: trigger()?.textContent ?? null,
+    opens: trigger()?.matches(':disabled, [aria-disabled=true]') === false,
     text: text(),
     notice:
       [...host.querySelectorAll('[role=alert]')].find((at) => !dialog()?.contains(at))
@@ -365,7 +390,7 @@ oracleProperty({
     authority:
       'knowledge の issue #247（書き手が関係を解除でき、根拠がなくなった関係を確かめ直せる）',
     limits:
-      '4 件までの関係。保存していない入力、読み込みの失敗、外す操作の応答 5 通りを 1 回ずつと、続けて 2 件。状態遷移は本物で、サーバーは写し。',
+      '5 件までの関係。保存していない入力、読み込みの失敗、外す操作の応答 5 通りを 1 回ずつと、続けて 2 件。状態遷移は本物で、サーバーは写し。',
   },
   histories: HISTORIES,
   label,
@@ -383,7 +408,7 @@ oracleProperty({
   calibrations: [
     {
       name: '根拠がなくなったことを知らせない',
-      history: { enumerated: '4 件' },
+      history: { enumerated: '5 件' },
       law: '付いている関係',
       corrupt: corrupt(({ 開いた }) => ({
         開いた: 開いた?.replaceAll(LOST, '') ?? null,
@@ -391,7 +416,7 @@ oracleProperty({
     },
     {
       name: '違う関係を外す',
-      history: { enumerated: '4 件、1 つ目を外すと届く' },
+      history: { enumerated: '5 件、1 つ目を外すと届く' },
       law: '付いている関係',
       corrupt: corrupt(() => ({ 外した: ['r2'] })),
     },

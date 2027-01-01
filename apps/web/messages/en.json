@@ -1736,7 +1736,8 @@
     "here": "From this note",
     "other": "From the other note",
     "evidence": "“{evidence}”",
-    "lost": "This text is no longer in the note, so readers won't see this relation even after you publish.",
+    "lost": "This text is no longer in the note",
+    "unseen": "Readers won't see this relation even after you publish",
     "close": "Close"
   },
   "BodyEditor": {
