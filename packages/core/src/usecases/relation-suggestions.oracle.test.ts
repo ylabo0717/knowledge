@@ -1,6 +1,6 @@
 import { differs, type Observation, oracleProperty, pass } from '@tanstack/oracles';
 import type { NoteDraft, SessionViewer, TokenViewer } from '../domain/note.js';
-import { NOTE_RELATIONS_MAX, type NoteRelation } from '../domain/relation.js';
+import { NOTE_RELATIONS_MAX, type NoteRelation, type RelationContent } from '../domain/relation.js';
 import type { Suggestion } from '../domain/suggestion.js';
 import type { NoteForUpdate, NoteRepository, SuggestionRepository } from '../ports/index.js';
 import {
@@ -32,19 +32,19 @@ const headingsIn = (body: string) =>
     offset,
   }));
 
-const EXCEPTION: Omit<NoteRelation, 'id'> = {
+const EXCEPTION: RelationContent = {
   kind: 'exception_to',
   condition: '共有しているとき',
   source: SOURCE,
   target: { ...TARGET, noteId: '入門', revision: 3 },
 };
-const SUPPLEMENT: Omit<NoteRelation, 'id'> = {
+const SUPPLEMENT: RelationContent = {
   kind: 'supplements',
   condition: null,
   source: SOURCE,
   target: { ...TARGET, noteId: '履歴', revision: 3 },
 };
-const suggested = (id: string, relation: Omit<NoteRelation, 'id'>): Suggestion => ({
+const suggested = (id: string, relation: RelationContent): Suggestion => ({
   id,
   noteId: NOTE,
   content: { kind: 'relation', relation },
@@ -275,10 +275,11 @@ oracleProperty({
     'src/usecases/suggestions.ts#suggestRelation',
     'src/usecases/suggestions.ts#listSuggestions',
     'src/usecases/suggestions.ts#applied',
-    'src/usecases/suggestions.ts#refusedFor',
+    'src/usecases/suggestions.ts#withRelation',
     'src/usecases/suggestions.ts#isShown',
     'src/usecases/suggestions.ts#close',
     'src/usecases/relations.ts#reviewRelations',
+    'src/usecases/relations.ts#atPublished',
   ],
   law: {
     statement:

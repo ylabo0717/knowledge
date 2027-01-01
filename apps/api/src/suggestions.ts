@@ -107,7 +107,7 @@ export function suggestionsRouter(deps: AppDeps) {
           case 'too_many_relations':
             throw errors.TOO_MANY_RELATIONS();
           case 'too_complex':
-            throw errors.HEADINGS_UNAVAILABLE();
+            throw errors.PARAGRAPHS_UNAVAILABLE();
           case 'too_many':
             throw errors.TOO_MANY_SUGGESTIONS();
         }

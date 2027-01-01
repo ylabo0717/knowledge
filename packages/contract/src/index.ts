@@ -3237,7 +3237,8 @@ const errors = {
   },
   PARAGRAPHS_UNAVAILABLE: {
     status: 422,
-    message: '本文が長すぎるか複雑すぎるため、段落を読み取れませんでした。何も変更していません。',
+    message:
+      '本文が長すぎるか複雑すぎるため、段落や見出しを読み取れず、提案を確かめられませんでした。何も変更していません。',
   },
   TOO_MANY_SUGGESTIONS: {
     status: 422,
@@ -5624,11 +5625,7 @@ export const contract = {
         NOT_FOUND: errors.NOT_FOUND,
         CONFLICT: errors.CONFLICT,
         PRECONDITION_REQUIRED: errors.PRECONDITION_REQUIRED,
-        HEADINGS_UNAVAILABLE: {
-          status: 422,
-          message:
-            '本文が長すぎるか複雑すぎるため、見出しを取り出せず、関係を確かめられませんでした。本人に伝えてください。',
-        },
+        PARAGRAPHS_UNAVAILABLE: errors.PARAGRAPHS_UNAVAILABLE,
         RELATION_REFUSED: errors.RELATION_REFUSED,
         TOO_MANY_RELATIONS: errors.TOO_MANY_RELATIONS,
         TOO_MANY_SUGGESTIONS: errors.TOO_MANY_SUGGESTIONS,
@@ -5647,7 +5644,7 @@ export const contract = {
         method: 'GET',
         path: '/notes/{id}/edit-suggestions',
         summary: '下書きへの提案の一覧',
-        description: `まだ決めていない案（status が open）を、登録した順にすべて返す。status=all なら、続けて閉じた案を閉じた日時の新しい順に ${CLOSED_SUGGESTIONS_LISTED} 件まで返す。画面のログインのセッションにはすべての案を、トークンにはそのトークンが出したものだけを返す。state は、いまの下書き（version）と照らした結果で、ready はそのまま反映できる、needs_review は、直す所の見出しか段落が変わったか、関係の根拠の文がなくなったなどで、反映できない。閉じた案は null。content.kind が text なら本文の修正、relation ならほかのノートとの関係。関係の案には relation に、相手のノート（note）と、反映できない理由（problem）を添える。相手のノートを読めなくなった人には、その案があることを返さず、反映・見送り・取り下げも 404 にする。下書きを読めるのは持ち主と共同編集者だけで、ほかの人とゴミ箱のノートは 404。トークンにはスコープ notes:suggest が要る`,
+        description: `まだ決めていない案（status が open）を、登録した順にすべて返す。status=all なら、続けて閉じた案を閉じた日時の新しい順に ${CLOSED_SUGGESTIONS_LISTED} 件まで返す。画面のログインのセッションにはすべての案を、トークンにはそのトークンが出したものだけを返す。state は、いまの下書き（version）と照らした結果で、ready はそのまま反映できる、needs_review は、直す所の見出しか段落が変わったか、関係の根拠の文がなくなったなどで、反映できない。閉じた案は null。関係が上限まで付いているかは照らさない。content.kind が text なら本文の修正、relation ならほかのノートとの関係。関係の案には relation に、相手のノート（note）と、反映できない理由（problem）を添える。相手のノートを読めなくなった人には、その案があることを返さず、反映・見送り・取り下げも 404 にする。下書きを読めるのは持ち主と共同編集者だけで、ほかの人とゴミ箱のノートは 404。トークンにはスコープ notes:suggest が要る`,
         tags: ['suggestions'],
       })
       .errors({

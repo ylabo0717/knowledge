@@ -1,6 +1,6 @@
 import { newAttachmentIds } from './attachment.js';
 import type { BodyRange } from './markup.js';
-import type { NoteRelation } from './relation.js';
+import type { RelationContent } from './relation.js';
 
 /**
  * 下書きへの提案。出した側（書き手の外部の AI）は下書きを変えず、「ここをこう直す」か「この関係を付ける」を 1 件ずつ預ける。
@@ -57,7 +57,7 @@ export interface TextSuggestion {
 /** ほかのノートとの関係を 1 つ付ける案。本文は変えない。根拠は、出したときに確かめてそろえたもの */
 export interface RelationSuggestion {
   kind: 'relation';
-  relation: Omit<NoteRelation, 'id'>;
+  relation: RelationContent;
 }
 
 /** 案の中身。種類ごとに別の形 */

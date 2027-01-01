@@ -23,11 +23,10 @@ import {
 } from '../domain/suggestion.js';
 import type { MarkdownRenderer, SuggestionClosing, SuggestionRepository } from '../ports/index.js';
 import { getDraft, headingsOf, type NoteDeps, type UpdateNoteResult, writeDraft } from './notes.js';
-import { publishedPlaces } from './published-places.js';
 import {
+  atPublished,
   type NewRelation,
   type RelationProblemReason,
-  type RelationRefusal,
   type ReviewedRelation,
   reviewRelations,
   withRelations,
@@ -112,10 +111,8 @@ export async function suggestRelation(
   const draft = await getDraft(deps, viewer, noteId);
   if (draft === null) return { kind: 'not_found' };
   if (draft.version !== expectedVersion) return { kind: 'conflict', current: draft };
-  const next = await withRelations(deps, viewer, draft, { add: [relation], remove: [] });
-  if (next.kind === 'too_many') return { kind: 'too_many_relations' };
-  if (next.kind === 'too_complex') return { kind: 'too_complex' };
-  if (next.kind === 'refused') return refusedFor(next);
+  const next = await withRelation(deps, viewer, draft, relation);
+  if (next.kind !== 'related') return next;
   const added = next.relations.at(-1);
   if (added === undefined) throw new Error('確かめた関係がない');
   const { id: _, ...checked } = added;
@@ -227,25 +224,23 @@ export async function listSuggestions(
   const all = [...open, ...closed];
   const needsText = open.some(({ content }) => content.kind === 'text');
   const parsed = needsText ? await parse(deps, viewer, draft.body) : null;
-  const relations = all.flatMap(({ content }) =>
-    content.kind === 'relation' ? [content.relation] : [],
-  );
-  const reviewed = await reviewRelations(deps, viewer, draft, relations);
+  const reviewed = await reviewRelations(deps, viewer, draft, {
+    open: relationsIn(open),
+    closed: relationsIn(closed),
+  });
   const suggestions: ListedSuggestion[] = [];
   for (const suggestion of all) {
     const { content, status } = suggestion;
-    const isOpen = status === 'open';
-    const stateOf = (ready: boolean) => (isOpen ? (ready ? 'ready' : 'needs_review') : null);
+    const stateOf = (ready: boolean) =>
+      status !== 'open' ? null : ready ? 'ready' : 'needs_review';
     if (content.kind === 'text') {
       const ready = parsed !== null && typeof locate(parsed, content) === 'number';
       suggestions.push({ suggestion, state: stateOf(ready), relation: null });
       continue;
     }
-    const relation = reviewed.shift();
+    const relation = reviewed.get(content.relation);
     if (!relation) continue;
-    const state = stateOf(relation.problem === null);
-    const problem = isOpen ? relation.problem : null;
-    suggestions.push({ suggestion, state, relation: { ...relation, problem } });
+    suggestions.push({ suggestion, state: stateOf(relation.problem === null), relation });
   }
   return { version: draft.version, suggestions };
 }
@@ -333,25 +328,33 @@ async function applied(
     const at = locate(parsed, content);
     return typeof at === 'string' ? { kind: at } : replaced(deps, viewer, parsed, at, content);
   }
-  const { target } = content.relation;
-  // 相手が公開し直されていても、根拠の文が残っていれば付ける。付けた版は、いま確かめた版にする
-  const places = await publishedPlaces(deps.notes, viewer)(target.noteId);
-  if (places === null) return { kind: 'refused', reason: 'target_not_found' };
-  const relation = { ...content.relation, target: { ...target, revision: places.revision } };
-  const next = await withRelations(deps, viewer, draft, { add: [relation], remove: [] });
-  if (next.kind === 'ready') return { kind: 'related', relations: next.relations };
-  if (next.kind === 'refused') return refusedFor(next);
-  return { kind: next.kind === 'too_many' ? 'too_many_relations' : 'too_complex' };
+  // 相手が公開し直されていても、根拠の文が残っていれば付ける
+  return withRelation(deps, viewer, draft, atPublished(content.relation));
 }
 
-/** 1 つだけ足そうとした関係を、付けられない理由 */
-function refusedFor({ problems: [problem] }: Extract<RelationRefusal, { kind: 'refused' }>): {
-  kind: 'refused';
-  reason: RelationProblemReason;
-} {
+/** 下書きの関係に relation を 1 つだけ足したもの */
+async function withRelation(
+  deps: Pick<SuggestionDeps, 'markdown' | 'notes' | 'ids'>,
+  viewer: Viewer,
+  draft: NoteDraft,
+  relation: NewRelation,
+): Promise<
+  | { kind: 'related'; relations: NoteDraft['relations'] }
+  | { kind: 'refused'; reason: RelationProblemReason }
+  | { kind: 'too_many_relations' | 'too_complex' }
+> {
+  const next = await withRelations(deps, viewer, draft, { add: [relation], remove: [] });
+  if (next.kind === 'ready') return { kind: 'related', relations: next.relations };
+  if (next.kind !== 'refused') {
+    return { kind: next.kind === 'too_many' ? 'too_many_relations' : 'too_complex' };
+  }
+  const [problem] = next.problems;
   if (problem === undefined) throw new Error('付けられない理由がない');
   return { kind: 'refused', reason: problem.reason };
 }
+
+const relationsIn = (suggestions: readonly Suggestion[]) =>
+  suggestions.flatMap(({ content }) => (content.kind === 'relation' ? [content.relation] : []));
 
 /** 案が、viewer に読めない相手との関係でないか */
 async function isShown(

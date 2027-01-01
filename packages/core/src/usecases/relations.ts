@@ -1,5 +1,10 @@
 import { canManage, type NoteDraft, type PublishedNote, type Viewer } from '../domain/note.js';
-import { NOTE_RELATIONS_MAX, type NoteRelation, relationKey } from '../domain/relation.js';
+import {
+  NOTE_RELATIONS_MAX,
+  type NoteRelation,
+  type RelationContent,
+  relationKey,
+} from '../domain/relation.js';
 import {
   type AskedPlace,
   type RelationPlaces,
@@ -55,10 +60,10 @@ export interface RelationProblem {
   reason: RelationProblemReason;
 }
 
-/** 付ける関係。根拠の節を省けば、文のある節にする */
-export type NewRelation = Pick<NoteRelation, 'kind' | 'condition'> & {
+/** 付ける関係。根拠の節を省けば、文のある節にする。相手の revision は付ける人が読んだ版で、null なら公開中の版が何でもよい */
+export type NewRelation = Pick<RelationContent, 'kind' | 'condition'> & {
   source: AskedPlace;
-  target: AskedPlace & Pick<NoteRelation['target'], 'noteId' | 'revision'>;
+  target: AskedPlace & { noteId: string; revision: number | null };
 };
 
 export interface RelationChanges {
@@ -94,8 +99,7 @@ export async function getDraftRelations(
 }
 
 /**
- * 下書きに関係を付け、外す（PATCH /notes/{id}/draft/relations）。直すときは、外して付け直す変更を 1 度に送る。書き手が付けるときも、
- * AI の提案を採用するときも、これを使う。1 つでも付けられなければ、何も書かない。版とセッションの扱い、断り方は updateNote と同じ。
+ * 下書きに関係を付け、外す（PATCH /notes/{id}/draft/relations）。直すときは、外して付け直す変更を 1 度に送る。1 つでも付けられなければ、何も書かない。版とセッションの扱い、断り方は updateNote と同じ。
  * 相手のノートは変えず、相手を読める人も増やさない
  */
 export async function changeRelations(
@@ -179,45 +183,41 @@ export interface ReviewedRelation extends PublishedNote {
 }
 
 /**
- * 提案された関係を 1 つずつ、いまの下書きに付けられるか確かめる。相手が公開し直されていても、根拠の文が残っていれば付けられる。
- * viewer が相手を読めなくなったものは null（相手の題も根拠も伝えない）
+ * 提案された関係を、いまの下書きと相手に照らす。付けられるかは open だけを確かめ、閉じた案の closed には相手だけを添える。
+ * viewer が相手を読めなくなったものは返さない（相手の題も根拠も伝えない）
  */
 export async function reviewRelations(
   deps: RelationDeps,
   viewer: Viewer,
   draft: NoteDraft,
-  suggested: readonly Omit<NoteRelation, 'id'>[],
-): Promise<(ReviewedRelation | null)[]> {
-  if (suggested.length === 0) return [];
-  const ids = [...new Set(suggested.map(({ target }) => target.noteId))];
-  const summaries = new Map(
-    (await deps.notes.findSummaries(ids, viewer.userId)).map((note) => [note.id, note]),
-  );
-  const sourcePlaces = await draftPlaces(deps, viewer, draft);
-  const placesOf = publishedPlaces(deps.notes, viewer);
-  const keys = new Set(draft.relations.map(relationKey));
-  const review = async (relation: Omit<NoteRelation, 'id'>): Promise<ReviewedRelation | null> => {
-    const { target } = relation;
-    const note = summaries.get(target.noteId);
-    const places = note && (await placesOf(target.noteId));
-    if (!places) return null;
-    const { revision } = places;
-    const reviewed = { note, revision };
-    if (sourcePlaces === null) return { ...reviewed, problem: 'too_complex' };
-    const asked = { ...relation, target: { ...target, revision } };
-    const found = await checked(draft.id, sourcePlaces, placesOf, asked);
-    if (typeof found === 'string') return { ...reviewed, problem: found };
-    return { ...reviewed, problem: keys.has(relationKey(relation)) ? 'duplicate' : null };
-  };
-  // 同じ相手の本文を読み直さないよう、相手ごとにまとめて確かめる
-  const results = new Map<Omit<NoteRelation, 'id'>, ReviewedRelation | null>();
-  for (const id of ids) {
-    for (const relation of suggested) {
-      if (relation.target.noteId === id) results.set(relation, await review(relation));
+  { open, closed }: Record<'open' | 'closed', readonly RelationContent[]>,
+): Promise<Map<RelationContent, ReviewedRelation>> {
+  const ids = [...new Set([...open, ...closed].map(({ target }) => target.noteId))];
+  const reviewed = new Map<RelationContent, ReviewedRelation>();
+  if (ids.length === 0) return reviewed;
+  const check = open.length > 0 ? await relationCheck(deps, viewer, draft, draft.relations) : null;
+  for (const note of await deps.notes.findSummaries(ids, viewer.userId)) {
+    const { revision } = note;
+    if (revision === null) continue;
+    const isTarget = ({ target }: RelationContent) => target.noteId === note.id;
+    // 相手ごとに確かめるので、同じ相手の本文は 1 度だけ読む
+    for (const relation of open.filter(isTarget)) {
+      const found = check && (await check.place(atPublished(relation)));
+      const problem = found === null ? 'too_complex' : typeof found === 'string' ? found : null;
+      reviewed.set(relation, { note, revision, problem });
+    }
+    for (const relation of closed.filter(isTarget)) {
+      reviewed.set(relation, { note, revision, problem: null });
     }
   }
-  return suggested.map((relation) => results.get(relation) ?? null);
+  return reviewed;
 }
+
+/** 提案を出したときの版ではなく、いま公開中の版の相手に付ける関係 */
+export const atPublished = (relation: RelationContent): NewRelation => ({
+  ...relation,
+  target: { ...relation.target, revision: null },
+});
 
 /** いまの下書きの本文から根拠を探す関数。変換しきれず見出しが分からなければ null */
 async function draftPlaces(
@@ -227,6 +227,27 @@ async function draftPlaces(
 ): Promise<RelationPlaces | null> {
   const headings = await headingsOf(deps, viewer, body);
   return headings && relationPlacesIn({ body, headings });
+}
+
+/** kept が付いている下書きに、関係を付けられるかを確かめる関数。書き手が付けるときも、提案を出すとき・見るとき・反映するときも、同じ決まりにする */
+async function relationCheck(
+  deps: RelationDeps,
+  viewer: Viewer,
+  draft: NoteDraft,
+  kept: readonly NoteRelation[],
+) {
+  const sourcePlaces = await draftPlaces(deps, viewer, draft);
+  if (sourcePlaces === null) return null;
+  const placesOf = publishedPlaces(deps.notes, viewer);
+  const keys = new Set(kept.map(relationKey));
+  /** 付けられない理由か、根拠をそろえた関係 */
+  const place = async (relation: NewRelation): Promise<RelationProblemReason | RelationContent> => {
+    const places = await checked(draft.id, sourcePlaces, placesOf, relation);
+    if (typeof places === 'string') return places;
+    const placed = { kind: relation.kind, condition: relation.condition, ...places };
+    return keys.has(relationKey(placed)) ? 'duplicate' : placed;
+  };
+  return { sourcePlaces, keys, place };
 }
 
 /**
@@ -243,29 +264,21 @@ export async function withRelations(
 > {
   const kept = draft.relations.filter(({ id }) => !remove.includes(id));
   if (kept.length + add.length > NOTE_RELATIONS_MAX) return { kind: 'too_many' };
-  const sourcePlaces = await draftPlaces(deps, viewer, draft);
-  if (sourcePlaces === null) return { kind: 'too_complex' };
-  const placesOf = publishedPlaces(deps.notes, viewer);
-  const keys = new Set(kept.map(relationKey));
+  const check = await relationCheck(deps, viewer, draft, kept);
+  if (check === null) return { kind: 'too_complex' };
   const problems: RelationProblem[] = [];
   const added: NoteRelation[] = [];
   for (const [index, relation] of add.entries()) {
-    const places = await checked(draft.id, sourcePlaces, placesOf, relation);
-    if (typeof places === 'string') {
-      problems.push({ index, reason: places });
+    const placed = await check.place(relation);
+    if (typeof placed === 'string') {
+      problems.push({ index, reason: placed });
       continue;
     }
-    const { kind, condition } = relation;
-    const placed = { kind, condition, ...places };
-    const key = relationKey(placed);
-    if (keys.has(key)) problems.push({ index, reason: 'duplicate' });
-    else {
-      keys.add(key);
-      added.push({ id: deps.ids.newId(), ...placed });
-    }
+    check.keys.add(relationKey(placed));
+    added.push({ id: deps.ids.newId(), ...placed });
   }
   if (problems.length > 0) return { kind: 'refused', problems };
-  return { kind: 'ready', relations: [...kept, ...added], sourcePlaces };
+  return { kind: 'ready', relations: [...kept, ...added], sourcePlaces: check.sourcePlaces };
 }
 
 /** 関係を付けられない理由か、そろえた根拠 */
@@ -281,12 +294,18 @@ async function checked(
   if (typeof from === 'string') return `source_evidence_${from}`;
   const places = await placesOf(target.noteId);
   if (places === null) return 'target_not_found';
-  if (places.revision !== target.revision) return 'target_changed';
+  const { revision } = places;
+  if (target.revision !== null && target.revision !== revision) return 'target_changed';
   const to = places.locate(target);
   if (typeof to === 'string') return `target_evidence_${to}`;
   return {
     source: { heading: from.heading?.anchor ?? null, evidence: from.text },
-    target: { ...target, heading: to.heading?.anchor ?? null, evidence: to.text },
+    target: {
+      noteId: target.noteId,
+      revision,
+      heading: to.heading?.anchor ?? null,
+      evidence: to.text,
+    },
   };
 }
 
