@@ -161,7 +161,7 @@ export function describeSuggestionRepository(
     it('ノートの共同編集者も渡す', async () => {
       const { repository, notes, viewer, noteId, insertToken } = await setup();
       const { userId } = await insertToken('共同編集者');
-      const user = { userId, handle: 'co' };
+      const user = { userId, handle: 'co', displayName: '共同編集者' };
       const users = { findActiveByHandles: async () => [user] };
       await addCoEditor({ notes, clock: { now: () => at(0) }, users }, viewer, noteId, 'co');
       let coEditors: string[] = [];

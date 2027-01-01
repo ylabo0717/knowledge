@@ -145,7 +145,7 @@ describe('公開の確認の「コメントを受け付ける」', () => {
     });
   const renderPreview = async () => ({
     kind: 'shown' as const,
-    value: { html: '<p>本文</p>', converted: '<p>本文</p>' },
+    value: { html: '<p>本文</p>', converted: '<p>本文</p>', mentions: [] },
   });
   /** state を出す。押した操作で状態を進めるが、保存や公開の要求には答えない */
   const show = (state: AutosaveState) =>

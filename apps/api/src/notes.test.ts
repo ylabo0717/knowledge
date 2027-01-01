@@ -127,7 +127,7 @@ function setup() {
     webReaderSecret: WEB_READER_SECRET,
     version: 'dev',
     webOrigin: 'https://knowledge.example.com',
-    // [[ ]] で囲んだ語を題のリンク、](/notes/{ID}) を ID のリンクとして、resolve で解決したリンクとして取り出す。
+    // [[ ]] で囲んだ語を題のリンク、](/notes/{ID}) を ID のリンクとして、resolve で解決したリンクとして取り出す。@ と英小文字は、人を呼んだものとする。
     // 「TOO_COMPLEX」を含む本文は、時間の上限までに変換しきれなかったとする。
     // 抜粋は見出しでない最初の行、リンクのまわりは最初の見出しと、リンクを書いた最初の行とする（変換そのものは markdown のテストで確かめる）
     markdown: {
@@ -165,6 +165,8 @@ function setup() {
                   : `/notes/${ref.id}`,
             ),
           ) ?? '';
+        const handles = distinct(/@([a-z]+)/g);
+        const called = handles.length === 0 ? [] : await resolve.mentions(handles);
         // 解決した題のリンクだけを <a> にする
         const linked = markdown.replace(/\[\[(.+?)\]\]/g, (written, title) => {
           const id = links.find((l) => l.kind === 'title' && l.title === title)?.targetId;
@@ -178,7 +180,7 @@ function setup() {
           links,
           headings,
           excerpt: lines.find((line) => !line.startsWith('#')) ?? '',
-          mentions: [],
+          mentions: called.map(({ userId }) => ({ userId, sentence: '' })),
           linkContexts: new Map(
             links.flatMap((link) =>
               link.targetId === null ? [] : [[link.targetId, { heading, sentence: lineOf(link) }]],
@@ -5812,16 +5814,31 @@ describe('本文のプレビュー（POST /preview）', () => {
     for (const auth of [await alice.session(), alice.token()]) {
       const res = await request('/preview', auth, { markdown: '# 見出し' });
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ html: '<p># 見出し</p>' });
+      expect(await res.json()).toEqual({ html: '<p># 見出し</p>', mentions: [] });
     }
     expect(await (await request('/notes', alice.token())).json()).toMatchObject({ notes: [] });
+  });
+
+  it('本文で呼んだ人を、sourceId のノートの持ち主（送らなければ本人）を除いて返す', async () => {
+    const { request, user } = setup();
+    const [alice, bob] = [user('alice'), user('bob')];
+    const created = await request('/notes', alice.token(), { title: '題', markdown: '' });
+    const { id } = (await created.json()) as { id: string };
+    const markdown = '@alice と @bob と @nobody';
+    const preview = async (auth: string, body: object) =>
+      (await request('/preview', auth, { markdown, ...body })).json();
+
+    expect(await preview(alice.token(), { sourceId: id })).toMatchObject({ mentions: [bob.owner] });
+    // ノートを編集できない人には、そのノートの持ち主を基準にしない
+    expect(await preview(bob.token(), { sourceId: id })).toMatchObject({ mentions: [alice.owner] });
+    expect(await preview(bob.token(), {})).toMatchObject({ mentions: [alice.owner] });
   });
 
   it('idPrefix を送ると、HTML の id の前に付ける（コメントの書く欄のように、ほかの本文と同じページに出すとき）。使えない文字は 400', async () => {
     const { request, user } = setup();
     const token = user('alice').token();
     const res = await request('/preview', token, { markdown: 'a', idPrefix: 'comment-preview-1-' });
-    expect(await res.json()).toEqual({ html: '<p id="comment-preview-1-">a</p>' });
+    expect(await res.json()).toMatchObject({ html: '<p id="comment-preview-1-">a</p>' });
     await expectProblem(
       await request('/preview', token, { markdown: 'a', idPrefix: '"><script>' }),
       400,

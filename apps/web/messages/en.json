@@ -1290,7 +1290,16 @@
       "coEditors": "Removed from co-editors: {count} ({names})"
     },
     "agentRemove": "Stop {name} from editing this note",
-    "agentAdd": "Let {name} edit this note"
+    "agentAdd": "Let {name} edit this note",
+    "mentions": {
+      "summary": "{count, plural, one {This person is} other {These # people are}} mentioned in the note but can't read it, and won't be notified.",
+      "add": "Let them read",
+      "addPerson": "Let them read: {name}",
+      "addFromVisibility": "To let them read this note, open Visibility.",
+      "allIncluded": "Everyone mentioned in the note can read it.",
+      "checking": "Checking who is mentioned…",
+      "failed": "Couldn't check whether the people mentioned can read this note."
+    }
   },
   "Readers": {
     "title": "Designated readers",
@@ -1612,6 +1621,7 @@
     "empty": "(None)",
     "visibility": "Visibility",
     "ownerChooses": "Only the owner of this note can change who can see it",
+    "ownerAddsReaders": "Only the owner of this note can add people who can read it.",
     "title": "Title",
     "tags": "Tags",
     "emoji": "Emoji",

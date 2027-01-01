@@ -942,7 +942,8 @@ function draftLinks(
 }
 
 export type PreviewMarkdownResult =
-  | { kind: 'rendered'; html: string }
+  /** mentions は本文で呼んだ人（呼んだ順、1 人 1 回）。いつも読める持ち主（編集できるノートの sourceId を使わないときは見る人）は入れない */
+  | { kind: 'rendered'; html: string; mentions: NoteOwner[] }
   /** 本文を変換しきれなかった（MarkdownRenderer.render が null） */
   | { kind: 'too_complex' };
 
@@ -951,7 +952,8 @@ export type PreviewMarkdownResult =
  * 公開したときの見た目を、公開する前に確かめるためのもの。結果はどこにも保存しない。
  * 内部リンクは、見る人に読める公開したノートに解決する。見る人だけが書いたノートなら、その人が公開したときと同じリンクになる。
  * 編集中の sourceId があれば、公開と同じく前のリンク先を引き継ぎ、書いた全員の閲覧権限を確かめる。
- * publicLinks なら、「このサイトについて」を保存するとき（updateSiteGuide）と同じく、だれでも読めるノートだけに解決する
+ * publicLinks なら、「このサイトについて」を保存するとき（updateSiteGuide）と同じく、だれでも読めるノートだけに解決する。
+ * 呼んだ人も返す。読めない人を呼んでも本人には何も知らせない（notifyMentions）ので、書いている人が公開する前に気づけるようにする
  */
 export async function previewMarkdown(
   deps: Pick<NoteDeps, 'notes' | 'markdown' | 'users' | 'attachments'>,
@@ -964,14 +966,29 @@ export async function previewMarkdown(
   }: RenderOptions & { publicLinks?: boolean; sourceId?: string } = {},
 ): Promise<PreviewMarkdownResult> {
   const linkReader = publicLinks ? null : viewer.userId;
-  const resolvers = resolversFor(deps, viewer.userId, linkReader);
+  let called: MentionTarget[] = [];
+  const resolvers: RenderResolvers = {
+    ...resolversFor(deps, viewer.userId, linkReader),
+    mentions: async (handles) => {
+      called = await deps.users.findActiveByHandles(handles);
+      return called;
+    },
+  };
   const draft = sourceId && !publicLinks ? await getDraft(deps, viewer, sourceId) : null;
   const rendered = await deps.markdown.render(
     markdown,
     draft ? { ...resolvers, ...draftLinks(deps.notes, viewer, draft) } : resolvers,
     options,
   );
-  return rendered === null ? { kind: 'too_complex' } : { kind: 'rendered', html: rendered.html };
+  if (rendered === null) return { kind: 'too_complex' };
+  const ownerId = draft?.ownerId ?? viewer.userId;
+  const people = new Map(called.map((user) => [user.userId, user]));
+  const mentions = rendered.mentions.flatMap(({ userId }) => {
+    const user = userId === ownerId ? undefined : people.get(userId);
+    if (!user) return [];
+    return [{ id: userId, handle: user.handle, displayName: user.displayName, disabled: false }];
+  });
+  return { kind: 'rendered', html: rendered.html, mentions };
 }
 
 /** 公開するか相手を変える人が確かめた、いまの相手 */

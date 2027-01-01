@@ -79,7 +79,7 @@ const show = (
   html = '<p>本文</p>',
   renderPreview: (markdown: string) => Promise<PreviewResult> = async () => ({
     kind: 'shown',
-    value: { html, converted: html },
+    value: { html, converted: html, mentions: [] },
   }),
 ) =>
   act(async () =>
@@ -701,7 +701,7 @@ it('同名のリンク先を調べる間は公開を送らず、結果を知ら�
   await press('全員に公開');
   expect(events.filter((event) => event.type === 'publish')).toHaveLength(0);
   const html = '<span class="wikilink-ambiguous">見積参照</span>';
-  await act(async () => finish({ kind: 'shown', value: { html, converted: html } }));
+  await act(async () => finish({ kind: 'shown', value: { html, converted: html, mentions: [] } }));
   expect(dialog()?.textContent).toContain('見積参照のリンク先を選んでください');
   await press('全員に公開');
   expect(events.filter((event) => event.type === 'publish')).toHaveLength(1);
@@ -713,7 +713,7 @@ it('公開先だけを選び直したときは本文を変換し直さず、見�
   const render = vi.fn(
     async (): Promise<PreviewResult> => ({
       kind: 'shown',
-      value: { html, converted: html },
+      value: { html, converted: html, mentions: [] },
     }),
   );
   await show(
@@ -743,7 +743,10 @@ it('公開し直すときも本文の確認中と失敗後には送らず、再�
   const render = vi
     .fn<() => Promise<PreviewResult>>()
     .mockReturnValueOnce(held)
-    .mockResolvedValue({ kind: 'shown', value: { html: '変更後', converted: '変更後' } });
+    .mockResolvedValue({
+      kind: 'shown',
+      value: { html: '変更後', converted: '変更後', mentions: [] },
+    });
   await show(
     { ...state, target: { ...state.target, publishedRevision: 1, visibility: 'public' } },
     (event) => events.push(event),
@@ -936,4 +939,29 @@ it('確定したときに関係が変わっていたら、それを知らせて�
     'ほかのノートとの関係が変更されました',
   );
   expect(confirmable()).toBe(false);
+});
+
+it('担当にした人が読める人にいなければ、公開の前に名前を出し、その場で読める人に足して公開できる（#531）', async () => {
+  const kenta = { id: 'u-kenta', handle: 'kenta', displayName: '鈴木 健太', disabled: false };
+  const events: AutosaveEvent[] = [];
+  const state = unpublished({ markdown: '- [ ] @kenta 手順書を直す' });
+  await show(
+    { ...state, target: { ...shared().target, publishedRevision: null } },
+    (event) => events.push(event),
+    false,
+    undefined,
+    async () => ({
+      kind: 'shown',
+      value: { html: '宿題', converted: '宿題', mentions: [kenta] },
+    }),
+  );
+  await press('公開設定へ');
+  const note = () => document.querySelector('[role=dialog] [role=note]')?.textContent;
+  expect(note()).toContain('本文で呼んだ次の 1 人はこのノートを読めず');
+  expect(note()).toContain('鈴木 健太 @kenta');
+  await press('読める人に追加');
+  expect(note()).toBeUndefined();
+  await press('指定した人だけに公開');
+  const sent = events.find((event) => event.type === 'publish');
+  expect(sent?.confirmed.audience.readers).toContainEqual(kenta);
 });

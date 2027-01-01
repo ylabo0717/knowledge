@@ -43,6 +43,7 @@ import {
   lostPeople,
   peopleKey,
   settledAudience,
+  unreadableMentions,
   withPerson,
 } from '../../lib/audience';
 import {
@@ -84,6 +85,7 @@ import {
 } from '../../lib/publish-confirm';
 import { publicationAudience, publicationStatus } from '../../lib/restricted-audience';
 import { losesTag } from '../../lib/revision-diff';
+import { type Check, useCheck } from '../../lib/use-check';
 import { useNoteWords } from '../../lib/use-note-words';
 import { BodyHtml } from '../body-html';
 import { CopyLink } from '../copy-link';
@@ -94,8 +96,10 @@ import { type CommentsSetting, CommentsSwitch, useCommentsSetting } from './comm
 import { DraftRelations, isUnseen } from './draft-relations';
 import { LostPeople } from './lost-people';
 import { PeoplePicker } from './people-picker';
+import type { Shown } from './render-preview';
 import { RestrictedAudience } from './restricted-audience';
 import { SecretWarning } from './secret-warning';
+import { UnreadableMentions } from './unreadable-mentions';
 
 /** 公開中の版を読む（GET /notes/{id}?format=markdown）。まだ公開していなければ（404）null、読めなければ failed */
 export async function readPublication(
@@ -141,7 +145,7 @@ export function publishTroubleText(
 }
 
 /** 公開の確認に出す、見た目（POST /preview で公開するときと同じに変換したもの。書く画面のプレビューと同じ変換を使う） */
-type Preview = { html: string; converted: string };
+type Preview = Pick<Shown, 'html' | 'converted' | 'mentions'>;
 export type PreviewResult = Rendered<Preview>;
 
 /** 改訂の確認で比べる、読者がいま見ている公開中の版 */
@@ -433,6 +437,7 @@ function Confirming({
   sending: PublishOutcome['kind'] | null;
 }) {
   const t = useTranslations('Publish');
+  const tMentions = useTranslations('PeoplePicker.mentions');
   const { target } = state;
   const { choice } = session;
   const note = createdNote(state);
@@ -484,6 +489,19 @@ function Confirming({
     renderPreview,
     state.note.id,
     shown,
+  );
+  const unreadable = next.visibility === 'restricted' && preview && (
+    <UnreadableMentions
+      people={unreadableMentions(preview.mentions, next)}
+      busy={busy || outdated !== null}
+      // 公開したあとに読める人を増やすと、コメントも見えるようになる。その件数を確かめて照合する「公開範囲」で足させる
+      {...(choosing
+        ? {
+            onAdd: (person) =>
+              onChoose({ ...chosen, readers: withPerson(chosen.readers, person, true) }),
+          }
+        : { guide: coEditing ? t('ownerAddsReaders') : tMentions('addFromVisibility') })}
+    />
   );
   const relations = useDraftRelations(note, target.relationIds);
   const attached = relations?.kind === 'ready' ? relations.value : [];
@@ -582,6 +600,7 @@ function Confirming({
           </div>
         )}
         {check.kind === 'ready' && <ClosedLinks links={check.value} />}
+        {!choosing && unreadable}
         {next.visibility === 'restricted' && plan.share && !choosing && (
           <RestrictedAudience readers={next.readers} coEditors={next.coEditors} />
         )}
@@ -617,6 +636,7 @@ function Confirming({
             onTitle={confirmable ? adoptTitle : null}
             preview={preview}
             coEditing={coEditing}
+            unreadable={choosing && unreadable}
           />
         ) : (
           <Changes base={base} draft={session.draft} target={target} />
@@ -705,11 +725,6 @@ function AudienceIcon({ visibility }: Pick<PublishTarget, 'visibility'>) {
   return visibility === 'restricted' ? <PeopleIcon /> : <LockIcon />;
 }
 
-type Check<T> =
-  | { kind: 'pending' }
-  | { kind: 'failed'; message?: string; retry: () => void }
-  | { kind: 'ready'; value: T };
-
 /**
  * 本文の変換は公開先によらない。公開先を選び直しても見た目を残し、必要なときにリンクを調べる。
  * 変換や照会が失敗したり時間切れになったりすると、書き手は見た目やリンク先を確認できない。
@@ -744,40 +759,6 @@ function usePreview(
   const check =
     body && body.kind !== 'ready' ? body : (links ?? { kind: 'ready' as const, value: [] });
   return { preview, check };
-}
-
-function useCheck<T>(
-  run: (() => Promise<{ value: T } | { message: string }>) | null,
-): Check<T> | undefined {
-  const [attempt, setAttempt] = useState(0);
-  // 本文を戻したときや再試行でも、前の確認結果で一瞬でも確定できてはいけない。
-  const request = useMemo(() => ({ run, retry: () => setAttempt(attempt + 1) }), [run, attempt]);
-  const [answer, setAnswer] = useState<{ request: typeof request; check: Check<T> } | null>(null);
-  useEffect(() => {
-    const { run, retry } = request;
-    if (!run) return;
-    let current = true;
-    const stop = () => {
-      current = false;
-      clearTimeout(timer);
-    };
-    const finish = (check: Check<T>) => {
-      if (!current) return;
-      stop();
-      setAnswer({ request, check });
-    };
-    // 通信が終わらなくても再試行できるようにし、期限を過ぎて届いた応答は捨てる。
-    const timer = setTimeout(() => finish({ kind: 'failed', retry }), 30_000);
-    void run()
-      .then((result) => {
-        if ('value' in result) finish({ kind: 'ready', value: result.value });
-        else finish({ kind: 'failed', message: result.message, retry });
-      })
-      .catch(() => finish({ kind: 'failed', retry }));
-    return stop;
-  }, [request]);
-  if (!run) return;
-  return answer?.request === request ? answer.check : { kind: 'pending' };
 }
 
 /**
@@ -1005,6 +986,7 @@ function Settings({
   onTitle,
   preview,
   coEditing,
+  unreadable,
 }: {
   state: AutosaveState;
   draft: Draft;
@@ -1019,6 +1001,8 @@ function Settings({
   onTitle: ((title: string) => void) | null;
   preview: Preview | null;
   coEditing: boolean;
+  /** 本文で呼んだのに読めない人の知らせ。出たり消えたりしても選ぶ欄が動かないよう、欄の下に出す */
+  unreadable: ReactNode;
 }) {
   const t = useTranslations('Publish');
   const tVisibility = useTranslations('Visibility');
@@ -1081,6 +1065,7 @@ function Settings({
           <div id={lostId} className="empty:hidden">
             <LostPeople {...lostPeople(state.target, chosen)} />
           </div>
+          {unreadable}
           <CommentsSwitch setting={comments} disabled={state.note.id === null || busy} />
         </>
       )}
