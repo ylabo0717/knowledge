@@ -1307,7 +1307,10 @@ describe('MCP（/mcp）', () => {
 
     const { version, publishedRevision } = second;
     const confirmed = { id, version, publishedRevision, trashScope: second.trashScope };
-    expect((await callError(bob, 'trash_note', confirmed)).code).toBe('FORBIDDEN');
+    const refused = await callError(bob, 'trash_note', confirmed);
+    expect(refused.code).toBe('FORBIDDEN');
+    // トークンの権限は足りているので、足りないときの案内は付けない
+    expect(refused.data).toBeUndefined();
     // 確かめたあとに書き換えられるか公開されていたら、移さない
     for (const old of [{ version: first.version }, { publishedRevision: null }]) {
       expect((await callError(ai, 'trash_note', { ...confirmed, ...old })).code).toBe('CONFLICT');
@@ -2925,6 +2928,58 @@ describe('MCP（/mcp）', () => {
       version: draft.version,
       publishedRevision: null,
     });
+  });
+
+  it('下書きを書き換えるツールはどれも、本人が続きを開く画面の URL を返す', async () => {
+    const s = setup();
+    const ai = await s.connect(s.token('alice'));
+    const draft = await call<Draft>(ai, 'create_note', {
+      title: '手順',
+      markdown: '一',
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const editUrl = `https://knowledge.example.com/notes/${draft.id}/edit`;
+    expect(draft).toMatchObject({ editUrl });
+    const { id } = draft;
+    const updated = await call<Draft>(ai, 'update_note', { id, version: 0, markdown: '二' });
+    expect(updated).toMatchObject({ editUrl });
+    const edited = await call<Draft>(ai, 'edit_draft', {
+      id,
+      version: updated.version,
+      oldText: '二',
+      newText: '三',
+    });
+    expect(edited).toMatchObject({ editUrl });
+    const related = await call<Draft>(ai, 'change_note_relations', {
+      id,
+      version: edited.version,
+      remove: ['ない関係'],
+    });
+    expect(related).toMatchObject({ editUrl });
+    expect(
+      await call(ai, 'restore_revision', { id, number: 1, version: related.version }),
+    ).toMatchObject({ editUrl });
+  });
+
+  it('権限が足りないと断るときは、要る権限と、本人が同じことをできる画面の URL を伝える', async () => {
+    const s = setup();
+    const drafter = await s.connect(s.token('alice', ['notes:draft']));
+    const refused = (name: string, args: Record<string, unknown>) => callError(drafter, name, args);
+    const at = (path: string) => ({
+      code: 'FORBIDDEN',
+      data: { requiredScope: 'notes:write', url: `https://knowledge.example.com${path}` },
+    });
+    const publish = { id: 'n1', version: 0, visibility: 'public', publishedRevision: null };
+    const error = await refused('publish_note', publish);
+    expect(error).toMatchObject(at('/notes/n1/edit'));
+    expect(error.message).toContain('notes:write');
+    // まとめたツールでは、選んだ操作の画面になる
+    expect(await refused('mark_note', { action: 'pin', id: 'n1' })).toMatchObject(at('/me/notes'));
+    expect(await refused('mark_note', { action: 'mute', id: 'n1' })).toMatchObject(at('/notes/n1'));
+    // コメントの ID をノートの ID と取り違えない
+    expect(await refused('change_like', { action: 'like_comment', id: 'c1' })).toMatchObject(
+      at('/'),
+    );
   });
 
   it('下書きまでのトークンで公開中のノートを直しても、読む人には公開中の版が見えたまま', async () => {

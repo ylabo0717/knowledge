@@ -46,7 +46,7 @@ node "${CLAUDE_PLUGIN_ROOT}/skills/write/scripts/inline-html.mjs" input.html out
 
 1. `list_tags` で、使われているタグから合うものを 1〜3 個選ぶ。
 2. `create_note` か `update_note` で下書きに書く。既存のノートの一部だけを直すときは、`edit_draft` を使う。
-3. タイトル、タグ、内容の要約、下書きの URL を示す。URL は `${user_config.url}` の末尾の `/mcp` を `/notes/{id}/edit` に置き換えて作る。既存のノートを編集した場合は変更点も書く。公開するまでは本人と共同編集者だけが下書きを読めることを伝える。
+3. タイトル、タグ、内容の要約、下書きの URL（書き込みの応答の `editUrl`）を示す。既存のノートを編集した場合は変更点も書く。公開するまでは本人と共同編集者だけが下書きを読めることを伝える。
 
 ## 5. 公開する
 
