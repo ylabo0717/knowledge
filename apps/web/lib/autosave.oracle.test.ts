@@ -32,6 +32,7 @@ const LAWS: Record<string, (fact: Fact) => boolean> = {
   // 修正提案を反映したら、何も書いていないのに、反映する前の内容で上書きしない
   反映を書き戻さない: ({ sentBeforeApplied }) => !sentBeforeApplied,
   付ける操作を失わない: ({ label, additionUntold }) => label !== 'saved' || !additionUntold,
+  採用を失わない: ({ label, adoptionUntold }) => label !== 'saved' || !adoptionUntold,
   // ほかで書かれていないのに、自分の保存と食い違ったとして止めない
   食い違いは本当: ({ label, othersWrote }) => othersWrote || label !== 'stopped',
   見ていない内容を上書きしない: ({ sent }) => sent?.baseSeen !== false,
@@ -569,6 +570,17 @@ oracleProperty({
               state: { ...next.state, relationToAdd: undefined, status: { kind: 'idle' } },
               save: null,
             }
+          : next;
+      }),
+    },
+    {
+      name: '応答を失った関係の提案の採用を忘れる',
+      law: '採用を失わない',
+      history: { enumerated: '関係の提案を採用しながら書く' },
+      driver: broken((state, event) => {
+        const next = transition(state, event);
+        return event.type === 'failed'
+          ? { ...next, state: { ...next.state, lastSuggestion: undefined } }
           : next;
       }),
     },

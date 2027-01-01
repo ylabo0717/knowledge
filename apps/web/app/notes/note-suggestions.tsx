@@ -17,10 +17,10 @@ import { useApiErrorText } from '../../lib/api-error-message';
 import {
   type AutosaveEvent,
   type AutosaveState,
-  type BodyChange,
   canApplySuggestion,
   createdNote,
-  NO_BODY_CHANGE,
+  type PlacedSuggestion,
+  suggestionFailure,
 } from '../../lib/autosave';
 import { lookedEvent } from '../../lib/co-editing';
 import {
@@ -153,14 +153,16 @@ export function NoteSuggestions({
     }
   };
 
-  const failure = last?.failure === 'kept' ? { message: t('kept') } : (last?.failure ?? null);
-  // 断られたあとに一覧を読み直すと、もう閉じていた提案は消えるので、わけは一覧の上に出す
-  const lost = failure !== null && !rows.some(({ suggestion }) => suggestion.id === last?.id);
+  const why = suggestionFailure(state);
+  const failure = typeof why === 'string' ? { message: t(why) } : why;
   return (
     <>
       {KINDS.map(({ kind: of, Icon }) => {
         const shown = rows.filter(({ suggestion }) => suggestion.content.kind === of);
         const count = shown.filter(({ outcome }) => outcome === null).length;
+        // 断られたあとに一覧を読み直すと、もう閉じていた提案は消える。閉じてほかの種類のほうを開くと、そこにはない。どちらも、わけは一覧の上に出す
+        const lost =
+          failure !== null && !shown.some(({ suggestion }) => suggestion.id === last?.id);
         return (
           <Dialog
             key={of}
@@ -219,12 +221,12 @@ export function NoteSuggestions({
                           }
                           onApply={
                             list !== null && !uploading && canApplySuggestion(state, list.version)
-                              ? (change) => {
+                              ? (fix) => {
                                   setClosing(({ [id]: _, ...rest }) => rest);
                                   fire({
                                     type: 'applySuggestion',
                                     version: list.version,
-                                    suggestion: { id, ...change },
+                                    suggestion: { id, fix },
                                   });
                                 }
                               : undefined
@@ -325,7 +327,7 @@ function Suggestion({
   busy: boolean;
   failure: { message: string; loginRequired?: boolean } | null;
   /** 下書きに入れる。いま入れられなければ undefined */
-  onApply: ((change: BodyChange) => void) | undefined;
+  onApply: ((fix: PlacedSuggestion['fix']) => void) | undefined;
   onClose: (outcome: 'declined' | 'handled') => void;
 }) {
   const t = useTranslations('Suggestions');
@@ -337,11 +339,11 @@ function Suggestion({
   const name = isText
     ? content.original
     : relationText({ ...content.relation, note: relation?.note ?? null });
-  // 関係は本文の外に付く
-  const change = !isText
-    ? NO_BODY_CHANGE
-    : at !== null && { at, original: content.original, replacement: content.replacement };
-  const ready = state === 'ready' && change;
+  const fix =
+    isText && at !== null
+      ? { at, original: content.original, replacement: content.replacement }
+      : null;
+  const ready = state === 'ready' && (!isText || fix !== null);
   const named = (action: string) => t('of', { action, text: name });
   return (
     <li className="grid grid-cols-[minmax(0,1fr)] gap-2">
@@ -382,7 +384,7 @@ function Suggestion({
               size="small"
               aria-label={named(t(`${kind}.apply`))}
               disabled={busy || onApply === undefined}
-              onClick={() => onApply?.(ready)}
+              onClick={() => onApply?.(fix)}
             >
               {t(`${kind}.apply`)}
             </Button>

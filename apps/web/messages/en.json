@@ -1846,7 +1846,8 @@
       "handled": "Marked as done",
       "withdrawn": "Already withdrawn by its sender"
     },
-    "kept": "Couldn't apply the suggestion. You kept writing while it was being applied, so the text wasn't changed back. Check the text.",
+    "kept": "Couldn't apply the suggested edit. You kept writing while it was being applied, so the text wasn't changed back. Check the text.",
+    "unconfirmed": "Couldn't confirm whether the suggested relation was accepted. If the suggestion is still there, accept it again.",
     "unsettled": "Couldn't confirm whether this was completed. Check your connection, and then try again.",
     "close": "Close"
   },

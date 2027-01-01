@@ -13,13 +13,13 @@ import {
   confirms,
   type Draft,
   forkKeepsDraft,
-  NO_BODY_CHANGE,
   newAutosave,
   refOf,
   removalFailed,
   type SaveRequest,
   secretsToConfirm,
   statusLabel,
+  suggestionFailure,
   transition,
 } from '../autosave';
 import { lookedEvent, openedAutosave } from '../co-editing';
@@ -59,11 +59,11 @@ function nameOf(draft: Draft): Content {
 }
 
 /** 「元」に関係を 1 つ付ける提案。本文は変わらない */
-const RELATION_SUGGESTION = { id: 's2', ...NO_BODY_CHANGE };
+const RELATION_SUGGESTION = { id: 's2', fix: null };
 /** RELATION_SUGGESTION を採用すると付く関係 */
 const SUGGESTED = 'suggested';
 /** 「元」の本文の 1 か所を直す修正提案。反映すると「庚」になる */
-const SUGGESTION = { id: 's1', at: 1, original: '文', replacement: '案' };
+const SUGGESTION = { id: 's1', fix: { at: 1, original: '文', replacement: '案' } };
 
 /** この画面で付ける関係に、サーバーが付ける ID */
 const ADDED = 'added';
@@ -164,6 +164,8 @@ interface World {
   applied: boolean;
   /** 付けると選んだ関係（ADDED）を、もう付けたと分かっていないか */
   adding: boolean;
+  /** 関係の提案を採用すると選び、まだ付いたと見せていないか */
+  adopting: boolean;
   /** 確定を押して、まだ公開の要求を送っていないもの */
   pressed: Pressed | null;
   /** 最後に送った公開で、確定した内容 */
@@ -211,6 +213,8 @@ export interface Fact {
   sentBeforeApplied: boolean;
   /** 付けると選んだ関係が、画面が指すバージョンに付いていないのに、付いたか確かめられなかったと知らせていないか */
   additionUntold: boolean;
+  /** 採用すると選んだ関係が、画面が指すバージョンに付いていないのに、採用できなかったか確かめられなかったと知らせていないか */
+  adoptionUntold: boolean;
   /** この手で送った保存か公開 */
   sent: null | {
     kind: Write['kind'];
@@ -513,11 +517,14 @@ function happen(
         : null;
     case '関係の提案を採用する':
       return screen.note.id !== null && canApplySuggestion(screen, screen.note.version)
-        ? only({
-            type: 'applySuggestion',
-            suggestion: RELATION_SUGGESTION,
-            version: screen.note.version,
-          })
+        ? only(
+            {
+              type: 'applySuggestion',
+              suggestion: RELATION_SUGGESTION,
+              version: screen.note.version,
+            },
+            { adopting: true },
+          )
         : null;
     case 'ほかの画面が、修正提案を反映する':
       return server.drafts.at(-1) === '元' && server.suggestion === 'open' && !server.otherEditing
@@ -763,6 +770,7 @@ function advance(
     settled.set(key, settles);
   }
   if (screen.target.relationIds.includes(ADDED)) next = { ...next, adding: false };
+  if (screen.target.relationIds.includes(SUGGESTED)) next = { ...next, adopting: false };
   const before = nameOf(world.screen.draft);
   if (event?.type === 'applySuggestion' && event.suggestion === SUGGESTION) next.applied = true;
   // 書き足したか、反映したあとの内容でなくなったら、もう反映だけをした画面ではない
@@ -824,6 +832,11 @@ function advance(
         next.adding &&
         screen.note.id !== null &&
         server.relations[screen.note.version]?.includes(ADDED) === false,
+      adoptionUntold:
+        suggestionFailure(screen) === null &&
+        next.adopting &&
+        screen.note.id !== null &&
+        server.relations[screen.note.version]?.includes(SUGGESTED) === false,
       relationsTrue:
         screen.note.id === null
           ? null
@@ -870,6 +883,7 @@ function open(opening: Scope['opening']): World {
     removing: null,
     applied: false,
     adding: false,
+    adopting: false,
     pressed: null,
     publishing: null,
     seen: [nameOf(screen.draft)],

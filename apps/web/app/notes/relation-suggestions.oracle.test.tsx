@@ -46,7 +46,14 @@ const KINDS = {
 type Kind = keyof typeof KINDS;
 
 const ANSWERS = {
-  採用する: ['届く', '断られる', '書き足してから断られる', '分からない'],
+  採用する: [
+    '届く',
+    '断られる',
+    '書き足してから断られる',
+    '修正提案に移ってから断られる',
+    '分からない',
+    '分からず、保存し直しても付いていない',
+  ],
   見送る: ['届く', '取り下げられていた', '断られる'],
 } as const;
 interface Given {
@@ -112,7 +119,8 @@ const TEXT: ListedSuggestion = {
   relation: null,
 };
 const REFUSED = '提案は断られた';
-const KEPT = '本文は元に戻していません';
+const UNCONFIRMED =
+  '関係の提案を採用できたか確認できませんでした。提案が残っていれば、もう一度採用してください。';
 const FORBIDDEN = 'この操作を行う権限がありません';
 
 const textOf = ({ kind, condition }: Given) =>
@@ -120,6 +128,8 @@ const textOf = ({ kind, condition }: Given) =>
 
 function expected(given: Given) {
   const { heading, problem, published, move } = given;
+  const unknown = move?.answer.startsWith('分から') ?? false;
+  const moved = move?.answer === '修正提案に移ってから断られる';
   const settled = move !== null && ['届く', '取り下げられていた'].includes(move.answer);
   const buttons = problem === null ? ['採用する', '見送る'] : ['見送る'];
   const shows = (decided: string | null) =>
@@ -152,15 +162,15 @@ function expected(given: Given) {
           ? { kind: 'applySuggestion', id: 'r1', version: 1, markdown: '本文' }
           : { id: 'n1', suggestionId: 'r1', outcome: 'declined' },
     // 結果が分からなければ、保存の失敗の案内を出すので、ダイアログを閉じる
-    決めたあと: move === null || move.answer === '分からない' ? null : shows(outcome),
+    決めたあと: move === null || unknown || moved ? null : shows(outcome),
     わけ:
       move === null || settled || move.answer === '分からない'
         ? null
         : move.action === '見送る'
           ? FORBIDDEN
-          : move.answer === '断られる'
-            ? REFUSED
-            : KEPT,
+          : unknown
+            ? UNCONFIRMED
+            : REFUSED,
     残りのボタン: ['修正提案（1 件）', ...(settled ? [] : ['関係の提案（1 件）'])],
     本文: move?.answer === '書き足してから断られる' ? '本文。' : '本文',
   };
@@ -290,23 +300,32 @@ async function run(given: Given) {
           open = [TEXT];
           version = 2;
         }
+        if (move.answer === '修正提案に移ってから断られる') {
+          await act(async () => buttonIn(dialog(), '閉じる')?.click());
+          await act(async () => buttonIn(host, '修正提案')?.click());
+        }
         await act(async () =>
           fire(
             move.answer === '届く'
               ? { type: 'saved', current: current(2, ['added']) }
-              : move.answer === '分からない'
+              : move.answer.startsWith('分から')
                 ? { type: 'failed', message: '失敗', unknown: true }
                 : { type: 'suggestionRefused', message: REFUSED, current: null },
           ),
         );
+        if (move.answer === '分からず、保存し直しても付いていない') {
+          await act(async () => fire({ type: 'saveNow' }));
+          await act(async () => fire({ type: 'saved', current: current(2, []) }));
+        }
       } else await act(async () => answerClose());
     }
-    const failure = texts('[role=alert]')[0] ?? null;
+    const alerts = [...document.querySelectorAll('[role=alert]')].map((found) => found.textContent);
     return {
       ...seen,
       送った: sent,
-      決めたあと: move && dialog() ? shows() : null,
-      わけ: failure?.includes(KEPT) ? KEPT : failure,
+      決めたあと:
+        move && dialog()?.querySelector('h2')?.textContent === '関係の提案' ? shows() : null,
+      わけ: alerts.length > 1 ? alerts : (alerts[0] ?? null),
       残りのボタン: triggers(),
       本文: state.draft.markdown,
     };
