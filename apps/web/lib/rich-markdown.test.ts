@@ -568,6 +568,26 @@ describe('このサービスの読む画面からのコピー', () => {
     expect(decodeURI(rich?.markdown ?? '')).toBe(decodeURI(markdown));
   });
 
+  it.each(['手順.mp4', '手順 (1) "案" [北]_v2_*.mp4', 'A &amp; B \\ <b>.mp4', "l'eau"])(
+    '名前が %s の動画は、コピーして公開しても名前が変わらない',
+    async (name) => {
+      const code = `<iframe src="https://contoso.sharepoint.com/_layouts/15/embed.aspx?UniqueId=c47b25e8-1111-4000-8000-00000000abcd" title="${name.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"></iframe>`;
+      const source = await published(`前\n\n${code}\n\n後`);
+      const page = new DOMParser().parseFromString(source, 'text/html');
+      expect(page.querySelector('.external-video-slot')?.textContent).toBe(name);
+      const copy = mustConvert(
+        copiedFrom(fillExternalVideos(source, wordsIn('BodyCards'), 'ja'), ORIGIN),
+      );
+      expect(await published(copy)).toBe(source);
+    },
+  );
+
+  it('動画の名前の途中で選び終えても、選んだ文字を残す', () => {
+    const html =
+      '<h2>手順</h2><div class="file-embed external-video"><p class="embed-meta"><span class="embed-name">手順の動</span></p></div>';
+    expect(mustConvert(html)).toBe('## 手順\n\n手順の動');
+  });
+
   it('[[題]]・#番号・@ユーザー名は、同じ行き先へのふつうのリンクになる', async () => {
     const html = copiedFrom(await shown('[[検索の設計]] と #12 と @sato'), ORIGIN);
     expect(mustConvert(html)).toBe(
