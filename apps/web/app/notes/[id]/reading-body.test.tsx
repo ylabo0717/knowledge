@@ -7,6 +7,12 @@ import { WithMessages } from '../../../i18n/testing';
 import { until } from '../../../lib/testing/until';
 import { ReadingBody } from './reading-body';
 
+// jsdom は SVG の長さを計算しない
+vi.mock('../../../lib/diagram-image', async (original) => ({
+  ...(await original<typeof import('../../../lib/diagram-image')>()),
+  diagramSize: () => ({ width: 1200, height: 800 }),
+}));
+
 let root: Root;
 let resized: () => void;
 
@@ -265,6 +271,28 @@ describe('拡大したまま前後の図へ移る', () => {
     await arrow();
     expect(dialog()?.querySelector('h2')?.textContent).toBe('完了');
   });
+
+  it.each([
+    { name: '指 1 本で払うと次へ移る', fingers: [1], scale: 1, title: '完了' },
+    { name: '2 本指では移らない', fingers: [2], scale: 1, title: '電源' },
+    { name: '途中で 2 本目を置くと移らない', fingers: [1, 2], scale: 1, title: '電源' },
+    { name: 'ページを拡大している間は移らない', fingers: [1], scale: 2, title: '電源' },
+  ])('$name', async ({ fingers, scale, title }) => {
+    vi.stubGlobal('visualViewport', Object.assign(new EventTarget(), { scale }));
+    await open('電源', '完了');
+    const touch = (type: string, x: number, touches: number) =>
+      act(async () => {
+        const at = { clientX: x, clientY: 200 };
+        const init = { touches: Array(touches).fill(at), changedTouches: [at] };
+        dialog()
+          ?.querySelector('section')
+          ?.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), init));
+      });
+    for (const count of fingers) await touch('touchstart', 300, count);
+    await touch('touchend', 100, 0);
+    expect(dialog()?.querySelector('h2')?.textContent).toBe(title);
+  });
+
   it('タイトルを押してフォーカスがダイアログ自身に移っても、矢印のキーで移れる', async () => {
     await open('電源', '完了');
     await act(async () =>
@@ -298,17 +326,36 @@ describe('拡大したまま前後の図へ移る', () => {
     expect(dialog()?.querySelector('h2')?.textContent).toBe('後ろの図');
   });
 
-  it('移ってから閉じると、最後に見た図を見せ、その「拡大」にフォーカスを戻す', async () => {
-    const shown = vi.fn();
-    vi.stubGlobal('scrollBy', vi.fn());
-    Element.prototype.scrollIntoView = function (this: Element) {
-      shown(this.querySelector('img')?.alt);
-    };
-    await open('電源', '完了');
-    await act(async () => button('次へ')?.click());
-    await act(async () => button('閉じる')?.click());
-    await until(() => expect(shown).toHaveBeenCalledWith('完了'));
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('「完了」を拡大');
-    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
-  });
+  it.each([
+    { name: '画像', figure: photo('完了'), focused: '「完了」を拡大' },
+    {
+      name: 'Mermaid の図',
+      figure: '<div class="mermaid"><svg viewBox="0 0 40 30"></svg></div>',
+      focused: '図 1 を拡大',
+    },
+  ])(
+    '$nameへ移ってから閉じると、その図を見せ、フォーカスの戻る「拡大」を画面の中に残す',
+    async ({ figure, focused }) => {
+      const shown: [string | null, ScrollLogicalPosition | undefined][] = [];
+      vi.stubGlobal('scrollBy', vi.fn());
+      Element.prototype.scrollIntoView = function (this: Element, arg) {
+        const { block } = arg as ScrollIntoViewOptions;
+        shown.push([this.getAttribute('aria-label') ?? this.className, block]);
+      };
+      vi.stubGlobal('fetch', async () => new Response());
+      await show(photo('電源') + figure);
+      await act(async () => document.querySelector<HTMLElement>('.figure-zoom > button')?.click());
+      await act(async () => button('次へ')?.click());
+      await act(async () => button('閉じる')?.click());
+      // 図を真ん中に見せたあと、図の上か下にある「拡大」が画面の外なら、見える所まで送る
+      await until(() =>
+        expect(shown).toEqual([
+          [expect.stringMatching(/^(figure-zoom|mermaid)/), 'center'],
+          [focused, 'nearest'],
+        ]),
+      );
+      expect(document.activeElement?.getAttribute('aria-label')).toBe(focused);
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    },
+  );
 });

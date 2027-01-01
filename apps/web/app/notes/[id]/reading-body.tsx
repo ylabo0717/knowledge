@@ -151,10 +151,9 @@ export function ReadingBody({
           if (target.trigger === trigger)
             window.scrollBy(0, trigger.getBoundingClientRect().top - top);
           else {
-            const figure = target.trigger.closest('.figure-zoom, .mermaid');
-            // 画面より縦に長い図は、フォーカスの戻る「拡大」と頭が見えるように上からそろえる
-            const tall = figure !== null && figure.clientHeight > window.innerHeight;
-            figure?.scrollIntoView({ block: tall ? 'start' : 'center' });
+            target.trigger.closest('.figure-zoom, .mermaid')?.scrollIntoView({ block: 'center' });
+            // 画面より縦に長い図では、フォーカスの戻る「拡大」（画像は上、Mermaid の図は下）が外に出るので、見える所まで送る
+            target.trigger.scrollIntoView({ block: 'nearest' });
           }
         }}
       />
