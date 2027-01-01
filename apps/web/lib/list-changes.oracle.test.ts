@@ -2,7 +2,7 @@ import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { wordsIn } from '../i18n/testing';
 import { sameBookOrder } from './books';
 import { changedTags } from './revision-diff';
-import { digitCount, searchRetries } from './search-display';
+import { firstFoundPage, retryCount, searchRetries } from './search-display';
 import { createSharedToggles } from './shared-toggles';
 
 const t = { text: wordsIn('SearchDisplay'), condition: wordsIn('SearchConditions') };
@@ -208,7 +208,8 @@ oracleProperty({
   id: 'digit-retry',
   owns: ['lib/search-display.ts#widthRetry', 'lib/search-display.ts#searchRetries'],
   law: {
-    statement: '半角にする数字だけの候補を、検索条件を変えずに1件だけ数える。品番などは数えない。',
+    statement:
+      '言葉を半角にする候補は、ほかの条件を変えずに確かめる。件数を見せるのは数字だけの候補で、品番などには見せない。',
     authority: 'Issue #354 Q13',
     limits:
       '数字の混在、記号、カナ、空文字、4つの照合方法とブックマーク。実際の閲覧権限はAPIと実画面で調べる。',
@@ -228,20 +229,19 @@ oracleProperty({
             label: count
               ? `半角の「${expected}」で検索`
               : `言葉を「${q}」から「${expected}」に変更（英数字は半角、カタカナは全角に統一）`,
-            query: count
-              ? {
-                  q: expected,
-                  cursor: undefined,
-                  match,
-                  scope,
-                  tag: '料金',
-                  aiGenerated: 'hide',
-                  author: 'taro',
-                  period: '7d',
-                  sort: 'relevance',
-                  target: 'withAttachments',
-                }
-              : null,
+            showsCount: count,
+            query: {
+              q: expected,
+              cursor: undefined,
+              match,
+              scope,
+              tag: '料金',
+              aiGenerated: 'hide',
+              author: 'taro',
+              period: '7d',
+              sort: 'relevance',
+              target: 'withAttachments',
+            },
           },
         ],
   driver: ({ q, match, scope }, observe) => {
@@ -264,9 +264,9 @@ oracleProperty({
       );
       observe(
         '再検索',
-        links.flatMap(({ label, path, countQuery }) => {
+        links.flatMap(({ label, path, query, showsCount }) => {
           const term = new URL(path, 'https://example.org').searchParams.get('q') ?? '';
-          return term === q && !countQuery ? [] : [{ term, label, query: countQuery ?? null }];
+          return term === q ? [] : [{ term, label, query, showsCount: showsCount ?? false }];
         }),
       );
     } catch (error) {
@@ -286,19 +286,20 @@ oracleProperty({
 });
 
 const counts = [
-  [0, null, '（ノート 0 件）'],
+  [0, null, null],
   [1, null, '（ノート 1 件）'],
   [20, null, '（ノート 20 件）'],
   [20, 'next', '（ノート 20 件以上）'],
   [1, 'next', '（ノート 1 件以上）'],
-  [0, 'next', ''],
+  [0, 'next', null],
 ] as const;
 oracleProperty({
-  id: 'digit-retry-count',
-  owns: ['lib/search-display.ts#digitCount'],
+  id: 'retry-count',
+  owns: ['lib/search-display.ts#retryCount'],
   law: {
-    statement: '読み切れば件数、続きがあれば確認できた下限だけを示す。件数不明を0件と表示しない。',
-    authority: 'Issue #354 Q13',
+    statement:
+      '読めるノートが1件以上見つかった条件だけを勧める。件数は、読み切れば総数、続きがあれば確かめた下限を示し、確かでなければ書かない。',
+    authority: 'Issue #533、#354 Q13',
     limits: '先頭ページ0・1・20件と続き、通信・添付検索・意味検索の一時的な失敗。',
   },
   histories: counts.flatMap(([size, nextCursor, label]) =>
@@ -310,7 +311,10 @@ oracleProperty({
     })),
   ),
   label: ({ size, nextCursor, status }) => [size, nextCursor, status].join('/'),
-  model: ({ status, label }) => (status === 'ok' || status === 'notConfigured' ? label : ''),
+  model: ({ status, label }) => {
+    if (label === null || status === 'failed') return null;
+    return status === 'ok' || status === 'notConfigured' ? label : '';
+  },
   driver: ({ size, nextCursor, status }, observe) => {
     try {
       const result =
@@ -324,7 +328,7 @@ oracleProperty({
               semanticReason:
                 status === 'temporary' || status === 'notConfigured' ? status : undefined,
             };
-      observe('表示', digitCount(result, wordsIn('Search')));
+      observe('表示', retryCount(result, wordsIn('Search')));
     } catch (error) {
       observe('表示', String(error));
     }
@@ -336,6 +340,67 @@ oracleProperty({
       history: { enumerated: '20/next/ok' },
       law: '件数の確かさ',
       corrupt: (trace) => trace.map((o) => ({ ...o, value: '（ノート 20 件）' })),
+    },
+    {
+      name: '0件の条件を勧める',
+      history: { enumerated: '0//ok' },
+      law: '件数の確かさ',
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: '（ノート 0 件）' })),
+    },
+  ],
+});
+
+const pageSizes = [null, 0, 1, 2] as const;
+oracleProperty({
+  id: 'first-found-page',
+  owns: ['lib/search-display.ts#firstFoundPage'],
+  law: {
+    statement:
+      '続きをたどればノートが見つかる条件は、先頭のページが0件でも見つける。見つけたら、その先は読まない。',
+    authority: 'Issue #533',
+    limits: '3ページまでの、0・1・2件と読み込みの失敗のすべての並び。',
+  },
+  histories: pageSizes.flatMap((first) => [
+    [first],
+    ...pageSizes.flatMap((second) => [
+      [first, second],
+      ...pageSizes.map((third) => [first, second, third]),
+    ]),
+  ]),
+  label: (sizes) => sizes.map((size) => size ?? '失敗').join('/'),
+  model: (sizes) => {
+    const stop = sizes.findIndex((size) => size !== 0);
+    const last = stop === -1 ? sizes.length - 1 : stop;
+    return { size: sizes[last] ?? null, reads: last + 1 };
+  },
+  driver: async (sizes, observe) => {
+    let reads = 0;
+    try {
+      const page = await firstFoundPage(async (cursor) => {
+        reads += 1;
+        // 終わりを越えて読み続ける誤りでも、検査が終わるようにする
+        if (reads > sizes.length) throw new Error('読みすぎた');
+        const at = Number(cursor ?? 0);
+        const size = sizes[at] ?? null;
+        if (size === null) return null;
+        return {
+          results: Array.from({ length: size }),
+          nextCursor: at + 1 < sizes.length ? String(at + 1) : null,
+        };
+      });
+      observe('ページ', { size: page?.results.length ?? null, reads });
+    } catch (error) {
+      observe('ページ', String(error));
+    }
+  },
+  check: (_, trace, expected) =>
+    differs('ページ', '見つかるページまで読む', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '先頭の0件のページであきらめる',
+      history: { enumerated: '0/1' },
+      law: '見つかるページまで読む',
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: { size: 0, reads: 1 } })),
     },
   ],
 });

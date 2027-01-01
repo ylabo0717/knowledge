@@ -1,5 +1,6 @@
+import { renderToReadableStream } from 'react-dom/server';
 import { prerender } from 'react-dom/static';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WithMessages, wordsIn } from '../../i18n/testing';
 import ja from '../../messages/ja.json';
 
@@ -15,11 +16,24 @@ const nothing = {
   paraphrases: [],
   nextCursor: null,
 };
-type Query = { q?: string; aiGenerated?: 'hide' };
+type Query = {
+  q?: string | undefined;
+  match?: string | undefined;
+  author?: string | undefined;
+  tag?: string | undefined;
+  aiGenerated?: 'hide' | undefined;
+  cursor?: string | undefined;
+};
 /** 一致するノートが何もない API */
 const search = vi.fn(async (_query: Query) => nothing);
 const listNotes = vi.fn(async (_query: Query) => nothing);
 const drafts = vi.fn(async () => nothing);
+/** 1 件だけ一致した応答 */
+const one = {
+  ...nothing,
+  results: [{ id: 'found' }],
+  notes: [{ id: 'found' }],
+} as unknown as typeof nothing;
 const list = async () => nothing;
 const api = {
   search,
@@ -32,6 +46,8 @@ const api = {
   users: { get: async () => ({ handle: 'bob', displayName: 'Bob', disabled: false }) },
 };
 vi.mock('server-only', () => ({}));
+const settlesWithin = vi.hoisted(() => vi.fn<(work: Promise<unknown>) => Promise<boolean>>());
+vi.mock('../../lib/settles-within', () => ({ settlesWithin }));
 vi.mock('../../lib/api-server', async (original) => ({
   ...(await original<typeof import('../../lib/api-server')>()),
   serverApi: async () => api,
@@ -49,15 +65,24 @@ vi.mock('next/navigation', async (original) => ({
 import SearchPage from './page';
 
 beforeEach(() => {
-  for (const read of [search, listNotes, drafts]) read.mockClear();
+  for (const read of [search, listNotes, drafts]) read.mockReset().mockResolvedValue(nothing);
+  // 中身が終わるまで待つ
+  settlesWithin.mockReset().mockImplementation((work) =>
+    work.then(
+      () => true,
+      () => true,
+    ),
+  );
 });
 
+const page = (query: Record<string, string>) => (
+  <WithMessages>
+    <SearchPage searchParams={Promise.resolve(query)} />
+  </WithMessages>
+);
+
 async function htmlOf(query: Record<string, string>) {
-  const { prelude } = await prerender(
-    <WithMessages>
-      <SearchPage searchParams={Promise.resolve(query)} />
-    </WithMessages>,
-  );
+  const { prelude } = await prerender(page(query));
   return (await new Response(prelude).text()).replaceAll('<!-- -->', '');
 }
 
@@ -76,11 +101,16 @@ it.each([
     expect(off).not.toContain('cursor=');
     expect(off).not.toContain('aria-current');
     expect(read.mock.lastCall?.[0].aiGenerated).toBeUndefined();
+    read.mockClear();
+    // 印のあるノートだけが一致する
+    read.mockImplementation(async ({ q, aiGenerated }) =>
+      aiGenerated || (q ?? '') !== query.q ? nothing : one,
+    );
     const html = await htmlOf({ ...query, aiGenerated: 'hide' });
     const [on] = toggle(html);
     expect(on).not.toContain('aiGenerated=hide');
     expect(on).toContain('aria-current="true"');
-    expect(read.mock.lastCall?.[0].aiGenerated).toBe('hide');
+    expect(read.mock.calls[0]?.[0].aiGenerated).toBe('hide');
     expect(html).toContain('<input type="hidden" name="aiGenerated" value="hide"/>');
     // 除いたから 0 件なのだと分かり、その場で戻せる
     expect(html).toContain('「AI 生成を除く」の絞り込みを外す');
@@ -101,4 +131,93 @@ it('長すぎる言葉の URL を開くと、API を呼ばずに短くするよ�
   expect(html).not.toContain('再読み込み');
   expect(search).not.toHaveBeenCalled();
   expect(drafts).not.toHaveBeenCalled();
+});
+
+describe('0 件のときの「条件を 1 つ変えて検索」', () => {
+  const heading = '条件を 1 つ変えて検索';
+  /** 勧めたリンク先の検索の条件 */
+  const suggested = (html: string) => {
+    const [, block] = html.split(heading);
+    const links = block?.match(/<ul aria-labelledby="search-retries".*?<\/ul>/s)?.[0] ?? '';
+    return [...links.matchAll(/href="([^"]+)"/g)].map(([, href = '']) =>
+      Object.fromEntries(new URL(href.replaceAll('&amp;', '&'), 'http://localhost').searchParams),
+    );
+  };
+
+  it('助詞を除いても 0 件なら、除いた言葉を勧めず、欄も出さない（#533）', async () => {
+    const html = await htmlOf({
+      q: '有給の取り方',
+      match: 'hybrid',
+      target: 'withAttachments',
+    });
+    expect(html).toContain('一致するノートはありません。');
+    expect(search.mock.calls.map(([query]) => query.q)).toEqual(['有給の取り方', '有給 取り方']);
+    expect(html).not.toContain(heading);
+  });
+
+  it('変えると見つかる条件だけを勧める。確かめられなかった条件は勧めず、ほかの提案は残す', async () => {
+    search.mockImplementation(async ({ q, author, tag }) => {
+      if (author === undefined) throw new Error('一時的な失敗');
+      return q === '有給 取り方' && tag === '人事' ? one : nothing;
+    });
+    const html = await htmlOf({ q: '有給の取り方', match: 'all', author: 'bob', tag: '人事' });
+    expect(suggested(html)).toEqual([
+      { q: '有給 取り方', match: 'all', author: 'bob', tag: '人事' },
+    ]);
+  });
+
+  it('先頭のページが 0 件でも、続きのページで見つかる条件は勧める。続きも 0 件なら勧めない', async () => {
+    const more = { ...nothing, nextCursor: 'c2' } as unknown as typeof nothing;
+    search.mockImplementation(async ({ q, tag, cursor }) => {
+      if (q === '有給の取り方' && tag === '人事') return nothing;
+      if (cursor === undefined) return more;
+      return tag === undefined ? nothing : one;
+    });
+    const html = await htmlOf({ q: '有給の取り方', match: 'all', tag: '人事' });
+    expect(suggested(html)).toEqual([{ q: '有給 取り方', match: 'all', tag: '人事' }]);
+  });
+
+  it('候補を確かめる検索が終わらなくても、0 件の案内は先に出し、終わったら見つかる条件を足す', async () => {
+    // 時間を待たずに、すぐには終わらないことにする（150ms の境目は skeleton-when-slow.test.tsx で確かめる）
+    settlesWithin.mockResolvedValue(false);
+    let finish = (_found: typeof nothing) => {};
+    const probe = new Promise<typeof nothing>((resolve) => {
+      finish = resolve;
+    });
+    search.mockImplementation(({ q }) => (q === '有給の取り方' ? Promise.resolve(nothing) : probe));
+    const stream = await renderToReadableStream(
+      page({ q: '有給の取り方', match: 'all', target: 'withAttachments' }),
+    );
+    const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
+    let html = '';
+    const readUntil = async (text: string) => {
+      while (!html.includes(text)) {
+        const { done, value } = await reader.read();
+        if (done) throw new Error(`「${text}」が出ないまま終わった`);
+        html += value;
+      }
+    };
+    await readUntil('一致するノートはありません。');
+    await readUntil('自分のノート');
+    // 候補の場所に出す、読み込み中の形（rows）
+    await readUntil('<div class="border-t border-t-border py-3">');
+    expect(html).not.toContain(heading);
+    finish(one);
+    await readUntil(heading);
+  });
+
+  it('言葉なしで絞った一覧でも、外すと見つかる絞り込みだけを勧める', async () => {
+    listNotes.mockImplementation(async ({ author }) => (author === 'bob' ? one : nothing));
+    listNotes.mockResolvedValueOnce(nothing);
+    const html = await htmlOf({ q: '', author: 'bob', tag: '人事' });
+    expect(suggested(html)).toEqual([expect.objectContaining({ author: 'bob' })]);
+    expect(suggested(html)[0]).not.toHaveProperty('tag');
+    expect(search).not.toHaveBeenCalled();
+  });
+
+  it('まだ 0 件と決まっていない（続きのページがある）ときは、ほかの条件を確かめない', async () => {
+    search.mockResolvedValue({ ...nothing, nextCursor: 'c2' } as unknown as typeof nothing);
+    await htmlOf({ q: '有給の取り方', match: 'all' });
+    expect(search).toHaveBeenCalledTimes(1);
+  });
 });

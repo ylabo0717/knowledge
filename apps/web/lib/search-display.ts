@@ -261,12 +261,13 @@ export function searchOptions(
   };
 }
 
-/** 一致がないときに出す、いまの条件から 1 つだけ変えた検索。label は何をどう変えるか（変える前と後）、path はその検索のパス */
+/** いまの条件から 1 つだけ変えた検索。label は何をどう変えるか（変える前と後）、query は変えた条件、path はその検索のパス */
 export interface SearchRetry {
   label: string;
   path: string;
+  query: SearchQuery;
   /** クリックする前に、条件を変えた先のノートの件数を示す提案だけに付ける。 */
-  countQuery?: SearchQuery | undefined;
+  showsCount?: true | undefined;
 }
 
 /**
@@ -329,21 +330,37 @@ const widthRetry: RetryRule = ({ q }, t) => {
   return { label: t.text('retryWidth', { q, width }), change: { q: width } };
 };
 
-/** 件数のために続きのページまでは読まない。添付や意味の検索が一時的に失敗した場合は件数を出さない。 */
-export function digitCount(
+/** 検索の応答 */
+export type SearchResponse = Awaited<ReturnType<ApiClient['search']>>;
+
+/**
+ * ノートが見つかる最初のページまで読む。1 件も見つからなければ最後のページ、途中で読めなければ null。
+ * 索引が古いと、読めるノートが続きのページにあっても、先頭のページが 0 件になることがあるため
+ */
+export async function firstFoundPage<
+  Page extends Pick<SearchResponse, 'nextCursor'> & { results: readonly unknown[] },
+>(read: (cursor?: string) => Promise<Page | null>) {
+  let page = await read();
+  while (page?.results.length === 0 && page.nextCursor !== null) page = await read(page.nextCursor);
+  return page;
+}
+
+/**
+ * 条件を変えた先で見つかったノートの件数の文。1 件も見つからないか、確かめられなければ null（勧めると、また 0 件の画面に行き着く）。
+ * ノートが見つかったページの続きは読まない。添付や意味の検索が一時的に失敗した場合は件数を書かない
+ */
+export function retryCount(
   result:
-    | (Pick<
-        Awaited<ReturnType<ApiClient['search']>>,
-        'nextCursor' | 'attachmentSearch' | 'semanticReason'
-      > & { results: readonly unknown[] })
+    | (Pick<SearchResponse, 'nextCursor' | 'attachmentSearch' | 'semanticReason'> & {
+        results: readonly unknown[];
+      })
     | null,
   t: Words<'Search'>,
 ) {
-  if (!result || result.attachmentSearch === 'failed' || result.semanticReason === 'temporary')
-    return '';
-  const count = result.results.length;
-  if (result.nextCursor === null) return t('noteTotal', { count });
-  return count ? t('noteMinimum', { count }) : '';
+  const count = result?.results.length;
+  if (!count) return null;
+  if (result.attachmentSearch === 'failed' || result.semanticReason === 'temporary') return '';
+  return t(result.nextCursor === null ? 'noteTotal' : 'noteMinimum', { count });
 }
 
 /** 言葉で探すときだけの条件（言葉・一致のしかた・期間・探すところ）を変える提案 */
@@ -416,8 +433,9 @@ const filterRules: readonly RetryRule[] = [
 ];
 
 /**
- * 検索全体で一致がないとき（lib/list-page.ts の none）に出す提案。どれもいまの条件から 1 つだけを変え、押すまで条件は変えない。
- * 条件と、言葉に識別子の語があるか（hasIdentifierTerms）だけから決める。数字だけを半角にする場合に限り、同じ条件で件数を調べる。
+ * 検索全体で一致がないとき（lib/list-page.ts の none）に勧める候補。どれもいまの条件から 1 つだけを変え、押すまで条件は変えない。
+ * 条件と、言葉に識別子の語があるか（hasIdentifierTerms）だけから決めるので、変えても 0 件のことがある。
+ * 結果のページは、候補ごとに検索し、見つかったもの（retryCount）だけを出す。
  * 言葉なしで書いた人・タグで絞った一覧（searchPageStart の filtered）では、ブックマーク内・書いた人・タグ・AI 生成を除く絞り込みのいずれかを外す提案だけを出し、
  * 外すと絞り込みが残らない（言葉も絞り込みもない案内だけのページになる）ものは出さない。
  * 一致のしかたを変えないものは条件を広げるだけなので、おすすめで探していれば、変えたあともおすすめで使える
@@ -437,7 +455,8 @@ export function searchRetries(
       {
         label: retry.label,
         path: searchPath(changed),
-        countQuery: retry.count ? changed : undefined,
+        query: changed,
+        showsCount: retry.count,
       },
     ];
   });

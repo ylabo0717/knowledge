@@ -24,7 +24,9 @@ test('全角数字の再検索は、選んだ範囲で読める半角のノー�
   await reader.goto(path('１６２０００'));
   await expect(retry(2)).toBeVisible();
   await reader.goto(path('１６２０００', 'bookmarks'));
-  await expect(retry(0)).toBeVisible();
+  // 半角にしても 0 件の範囲では、勧めない
+  await expect(reader.getByRole('region', { name: /検索結果/ })).toContainText('ノート 0 件');
+  await expect(reader.getByRole('link', { name: /半角の「162000」で検索/ })).toHaveCount(0);
   await call(reader, 'PUT', `/notes/${first}/bookmark`);
   await reader.reload();
   await expect(retry(1)).toBeVisible();
