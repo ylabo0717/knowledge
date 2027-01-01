@@ -52,7 +52,7 @@ import {
   samePending,
 } from '../../lib/pending-images';
 import { HANDLE_SPACE, visibleArea } from '../../lib/selection-place';
-import { treeGrew, treeSoFar, treeUpTo } from '../../lib/syntax-tree';
+import { treeGrew, treeIfReady, treeSoFar, treeUpTo } from '../../lib/syntax-tree';
 import { readTableSource, type TableSource } from '../../lib/table-grid';
 
 /**
@@ -241,7 +241,12 @@ function visibleWidgets(
           treeGrew(update) ||
           !samePending(update.startState, update.state)
         ) {
-          this.decorations = decorations(update.view);
+          // 解析が間に合わなければ、いまの部品を残して続きを待つ。消すと、小さな写真の行の高さの分だけ、打っている行が上下に動く
+          this.decorations = update.view.visibleRanges.every(
+            ({ to }) => treeIfReady(update.state, to) !== null,
+          )
+            ? decorations(update.view)
+            : this.decorations.map(update.changes);
         }
       }
     },

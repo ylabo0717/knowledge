@@ -91,6 +91,24 @@ describe('画像の後ろの「画像を編集」', () => {
     expect(shown(view)).toEqual(['/files/02/b.png']);
   });
 
+  it('打った直後に本文の解析が間に合わなくても、出ている写真とボタンを消さない', () => {
+    const language = new Compartment();
+    const view = new EditorView({
+      doc: `${photo}\n`,
+      extensions: [
+        language.of(markdown()),
+        imageTools({ diagram: () => {}, photo: () => {} }, () => '', t),
+      ],
+    });
+    parseView(view);
+    const before = thumbnails(view);
+    expect(before).toHaveLength(1);
+    // 構文木が読めない間の入力。長い本文で、決めた時間までに解析が終わらないときと同じ
+    view.dispatch({ changes: { from: 0, insert: '手順 1 ' }, effects: language.reconfigure([]) });
+    expect(thumbnails(view)).toEqual(before);
+    expect(view.dom.querySelectorAll('.cm-edit-photo')).toHaveLength(1);
+  });
+
   it('読み込めない写真は、壊れた画像の印を出さずに消し、ほかの写真と編集のボタンは残す', () => {
     const { view, buttons } = create(`${photo}\n![次](/files/02/b.png)`);
     thumbnails(view)[0]?.dispatchEvent(new Event('error'));
