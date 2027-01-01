@@ -33,6 +33,9 @@ export const escapeHtml = (text: string): string =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c,
   );
 
+/** 公開時の変換が文字として逃がした（" だけはそのままの）文字を、属性の値にする。そのまま入れると、属性を足せてしまう */
+export const escapedAttribute = (text: string): string => text.replaceAll('"', '&quot;');
+
 /** 種類の短い名前。Office と PDF はなじみのある名前 */
 const KIND_LABELS: Record<string, string> = {
   'application/pdf': 'PDF',
@@ -164,7 +167,7 @@ function embedMeta(
  * 本文の中に表示したものの、どの種類にも共通の始まりの属性。引用・貼り付け・印刷・位置の対応は .file-embed で見る。
  * data-src は画像の書き方（![名前](/files/…)）で書いた行き先で、貼り付けたときに書き方を戻し、プレビューを原稿の画像と対応づけるために持つ
  */
-const embedAttributes = (kind: string, src: string | null): string =>
+export const embedAttributes = (kind: string, src: string | null): string =>
   `class="file-embed ${kind}"${src === null ? '' : ` data-src="${src}"`}`;
 
 /** 本文の中に表示する HTML。src は、画像の書き方で書いたときの行き先 */
@@ -208,7 +211,7 @@ function embedName(file: AttachmentDetail, labelHtml: string) {
   const filename = escapeHtml(file.filename);
   return {
     label: alias,
-    name: alias ? `${alias.replaceAll('"', '&quot;')} · ${filename}` : filename,
+    name: alias ? `${escapedAttribute(alias)} · ${filename}` : filename,
   };
 }
 
@@ -349,8 +352,7 @@ export function fillFileCards(
       if (pages !== null) return slides(file, pages, href, text, t, locale, source);
       if (file.contentType.startsWith('video/')) return video(file, href, text, t, locale);
       if (file.contentType.startsWith('image/')) {
-        // text は文字として逃がしてあり、" がそのまま入っている。属性の値にすると、属性を足せてしまう
-        return `<p><img src="${href}" alt="${text.replaceAll('"', '&quot;')}"></p>`;
+        return `<p><img src="${href}" alt="${escapedAttribute(text)}"></p>`;
       }
     }
     return fileCard(file, pages, href, t, locale, text, numbers.get(id), source);

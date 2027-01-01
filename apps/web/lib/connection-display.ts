@@ -108,10 +108,16 @@ export function connectionGroups(
     reasons: [{ label: relationLabel(relation), evidence: evidenceViews([relation.evidence]) }],
   });
 
-  const reasonLabel = (reason: Reason): string =>
+  /** 共通のタグは候補に 1 組なので、同じコードがいくつあっても、最初の 1 つ（first）にだけ添える */
+  const reasonLabel = (reason: Reason, sharedTags: string[], first: boolean): string =>
     reason.kind === 'title_mention'
       ? t('mention', { range, sameTitle: reason.sameTitle ? 'yes' : 'no' })
-      : t('identifier', { identifier: reason.identifier });
+      : t('identifier', {
+          identifier: reason.identifier,
+          first: String(first),
+          count: sharedTags.length,
+          tags: sharedTags.map((name) => t('tag', { name })).join(''),
+        });
   const targetOf = (reason: Reason) =>
     reason.kind === 'same_identifier' ? reason.targetEvidence : null;
 
@@ -143,11 +149,15 @@ export function connectionGroups(
     },
     {
       kind: 'suggested',
-      items: suggestions.map(({ note, reasons }) => ({
+      items: suggestions.map(({ note, sharedTags, reasons }) => ({
         note,
         href: notePath(note, reasons.map(targetOf).find((e) => e?.heading) ?? null),
         reasons: reasons.map((reason) => ({
-          label: reasonLabel(reason),
+          label: reasonLabel(
+            reason,
+            sharedTags,
+            reason === reasons.find(({ kind }) => kind === 'same_identifier'),
+          ),
           evidence: evidenceViews([reason.evidence, targetOf(reason)]),
         })),
       })),

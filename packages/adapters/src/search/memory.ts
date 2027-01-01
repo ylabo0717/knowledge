@@ -96,6 +96,7 @@ export class MemorySearchIndex implements SearchIndex {
         (d) =>
           d.errorCodes.includes(q.code) &&
           !q.excluding.includes(d.noteId) &&
+          (q.anyTagOf?.some((tag) => d.tagKeys.includes(tag)) ?? true) &&
           this.matchesFilter(d, q),
       )
       .map((d) => ({

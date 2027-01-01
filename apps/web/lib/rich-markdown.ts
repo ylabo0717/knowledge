@@ -111,7 +111,11 @@ const link: ToMarkdownHandle = (node: Link, _parent, state: State, info: Info) =
     const label = state.containerPhrasing(node, { ...info, before: '[', after: ']' });
     // 行き先の &lt; なども文字参照と読まれるので、& を逃がす
     const url = node.url.replace(/&(?=#?\w+;)/g, '&amp;');
-    return `[${label}](${linkDestination(url)})`;
+    if (!node.title) return `[${label}](${linkDestination(url)})`;
+    const exit = state.enter('titleQuote');
+    const title = state.safe(node.title, { ...info, before: '"', after: '"' });
+    exit();
+    return `[${label}](${linkDestination(url)} "${title}")`;
   }
   const apart = !/[A-Za-z*~]$/.test(info.before) && /^(?:\s|$)/.test(info.after);
   // 日本語を含む URL は、公開の変換がその手前で終わらせる

@@ -1,6 +1,7 @@
 import {
   attachmentLabel,
   decodedFilename,
+  externalVideo,
   FILE_PATH,
   linkedNoteId,
   MENTION_HANDLE,
@@ -557,6 +558,59 @@ const joinParagraphs = (blocks: RootContent[]): RootContent[] => {
   return joined;
 };
 
+/** 動画の埋め込みコードとして読む HTML の長さの上限。SharePoint のコードは 1,000 文字ほど。長い HTML を丸ごと木にしない */
+const VIDEO_CODE_MAX_LENGTH = 4000;
+
+/** 同じく、タグの数の上限。SharePoint のコードは 6 個。閉じていないタグを重ねた HTML は、短くても何万もの節の木になる */
+const VIDEO_CODE_MAX_TAGS = 10;
+
+/** 埋め込みコードが iframe を包む要素 */
+const VIDEO_CODE_WRAPPERS = new Set(['div', 'p', 'span']);
+
+/** YouTube の埋め込みコードが、どの動画にも付ける名前 */
+const YOUTUBE_DEFAULT_TITLE = 'YouTube video player';
+
+/** HTML が、外部の動画の iframe 1 つだけの埋め込みコードなら、その動画のページの URL と名前。ほかの文字や画像などがあれば、消さないよう動画にしない */
+function videoCode(source: string): { url: string; title: string } | undefined {
+  if (source.length > VIDEO_CODE_MAX_LENGTH || !/<iframe\s/i.test(source)) return undefined;
+  if (source.split('<').length > VIDEO_CODE_MAX_TAGS + 1) return undefined;
+  const frames: Element[] = [];
+  let hasOther = false;
+  visit(fromHtml(source, { fragment: true }), (node) => {
+    // iframe の中は、枠を出せないブラウザーのための文字
+    if (node.type === 'element' && node.tagName === 'iframe') {
+      frames.push(node);
+      return SKIP;
+    }
+    if (node.type === 'text') hasOther ||= node.value.trim() !== '';
+    if (node.type === 'element') hasOther ||= !VIDEO_CODE_WRAPPERS.has(node.tagName);
+  });
+  const [frame] = frames;
+  if (frame === undefined || frames.length > 1 || hasOther) return undefined;
+  const video = externalVideo(String(frame.properties.src ?? ''));
+  if (video === undefined) return undefined;
+  const title = String(frame.properties.title ?? '').trim();
+  return { url: video.pageUrl, title: title === YOUTUBE_DEFAULT_TITLE ? '' : title };
+}
+
+/**
+ * 最上位に書いた外部の動画の埋め込みコード（YouTube や SharePoint の「埋め込む」でコピーする iframe）を、URL だけの段落に直す。
+ * 書いた HTML は動かさず、動画の URL と名前だけを取り出す。動画の印にするのは、URL だけを書いた行と同じ rehypeBareLinkSlots。
+ * HTML を文字にする（remarkHtmlAsText）より先に使う
+ */
+function remarkVideoCodes() {
+  return (tree: MdastRoot) => {
+    for (const [index, node] of tree.children.entries()) {
+      const video = node.type === 'html' ? videoCode(node.value) : undefined;
+      if (video === undefined) continue;
+      tree.children[index] = {
+        type: 'paragraph',
+        children: [{ type: 'link', ...video, children: [{ type: 'text', value: video.url }] }],
+      };
+    }
+  };
+}
+
 /**
  * HTML として読まれたところを、動かさずに書いた文字のまま出す。捨てると、コードの印を付けずに書いた「T<string>」の <string> などが
  * 知らせなしに消えて意味が変わるため。コメントは出さず、<br> は改行にする（表のセルには改行を書く記法がない）。
@@ -647,36 +701,61 @@ function rehypeNoteLinks(collected: Collected) {
   };
 }
 
+/** 説明を付けずに URL をそのまま書いたリンクだけの段落なら、そのリンク */
+function bareLinkIn(node: HastContent): { href: string; title: string } | undefined {
+  // 要素でないもの（文字）に tagName はない
+  const { tagName, children } = node as Element;
+  if (tagName !== 'p') return undefined;
+  let link: ElementContent | undefined;
+  for (const child of children) {
+    if (child.type === 'text' && child.value.trim() === '') continue;
+    // 2 つ目があればリンクだけではない。長い段落を終わりまで調べない
+    if (link !== undefined) return undefined;
+    link = child;
+  }
+  if (link?.type !== 'element' || link.tagName !== 'a') return undefined;
+  const href = String(link.properties.href ?? '');
+  if (lowerScheme(textOf(link)) !== href) return undefined;
+  // 名前の改行は空白にする。空行があると、コピーして貼った先のリンクの題がそこで切れ、後半が本文になる
+  const title = String(link.properties.title ?? '').replace(/\s+/g, ' ');
+  return { href, title: title.trim() };
+}
+
+/** 画面が読むときに埋める印の段落。中はリンク 1 つ */
+const slotOf = (className: string, href: string, text: string): Element => ({
+  type: 'element',
+  tagName: 'p',
+  properties: { className: [className] },
+  children: [
+    {
+      type: 'element',
+      tagName: 'a',
+      properties: { href },
+      children: [{ type: 'text', value: text }],
+    },
+  ],
+});
+
 /**
- * 最上位の段落にノートの URL だけを書いたもの（説明を付けずに URL をそのまま書いたリンク）を、ノートのカードの印にする。
- * 題や書いた人は読む人ごとに読めるかが違い、あとから変わるので、ここでは書き込まず、画面が読むときに埋める。
- * リンクはこのサービスの /notes/{ID} に向け、別のホストを書いてもカードと行き先が食い違わないようにする。
- * 無害化の後に足すので、本文に書いた class で印を偽れない
+ * 最上位の段落に、ノートか外部の動画の URL だけを書いたもの（説明を付けずに URL をそのまま書いたリンク）を、画面が読むときに埋める印にする。
+ * 無害化の後に足すので、本文に書いた class で印を偽れない。埋められなければ、ふつうのリンクに見える
+ * - ノート：カードにする。題や書いた人は読む人ごとに読めるかが違い、あとから変わるので、ここでは書き込まない。
+ *   リンクはこのサービスの /notes/{ID} に向け、別のホストを書いてもカードと行き先が食い違わないようにする
+ * - 外部の動画：本文の中で再生する枠にする（apps/web/lib/external-video.ts）。枠の中の文言は、読む人の言語で違う
  */
-function rehypeNoteCardSlots() {
+function rehypeBareLinkSlots() {
   return (tree: HastRoot) => {
     for (const [index, node] of tree.children.entries()) {
-      if (node.type !== 'element' || node.tagName !== 'p') continue;
-      const [link, ...rest] = node.children.filter(
-        (child) => !(child.type === 'text' && child.value.trim() === ''),
-      );
-      if (rest.length > 0 || link?.type !== 'element' || link.tagName !== 'a') continue;
-      const href = String(link.properties.href ?? '');
-      const id = noteIdOf(href);
-      if (id === undefined || lowerScheme(textOf(link)) !== href) continue;
-      tree.children[index] = {
-        type: 'element',
-        tagName: 'p',
-        properties: { className: ['note-card-slot'] },
-        children: [
-          {
-            type: 'element',
-            tagName: 'a',
-            properties: { href: `/notes/${id}` },
-            children: [{ type: 'text', value: href }],
-          },
-        ],
-      };
+      const link = bareLinkIn(node);
+      if (link === undefined) continue;
+      const id = noteIdOf(link.href);
+      const video = externalVideo(link.href);
+      if (id !== undefined) {
+        tree.children[index] = slotOf('note-card-slot', `/notes/${id}`, link.href);
+      } else if (video !== undefined) {
+        const text = link.title || video.pageUrl;
+        tree.children[index] = slotOf('external-video-slot', video.pageUrl, text);
+      }
     }
   };
 }
@@ -1339,9 +1418,9 @@ function rehypeTextContexts(headings: Heading[], collected: Collected) {
 }
 
 /** 画面が読むときに埋める印 */
-const SLOTS = ['note-card-slot', 'file-card-slot', 'file-embed-slot'];
+const SLOTS = ['note-card-slot', 'file-card-slot', 'file-embed-slot', 'external-video-slot'];
 
-/** 抜粋に入れない最上位のブロック。ノートとファイルのカードと埋め込み（題や名前は読むときに埋める）と脚注 */
+/** 抜粋に入れない最上位のブロック。ノートとファイルのカード、ファイルと動画の埋め込み（題や名前は読むときに埋める）と脚注 */
 function isExcerptOmitted(node: Element): boolean {
   const className = node.properties.className;
   return (
@@ -1507,6 +1586,7 @@ function noteTree(options: RenderOptions, collected: Collected) {
     .use(remarkRestoreMarks)
     .use(remarkCodeFilename)
     .use(remarkImageCaptions)
+    .use(remarkVideoCodes)
     .use(remarkHtmlAsText)
     .use(remarkLineBreaks)
     .use(remarkExpansionGuard)
@@ -1547,7 +1627,7 @@ export async function renderNote(
   const file = await noteTree(options, collected)
     .use(rehypeNoteLinks(collected))
     .use(rehypeHeadingAnchors(headings))
-    .use(rehypeNoteCardSlots)
+    .use(rehypeBareLinkSlots)
     .use(rehypeFileSlots(options, markdown))
     .use(rehypeFileImages(options))
     .use(rehypeTextContexts(headings, collected))

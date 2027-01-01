@@ -232,9 +232,10 @@ export const connectionReason = z.discriminatedUnion('kind', [
   }),
 ]);
 
-/** リンクはないが、起点の文字から見つけた候補。同じノートの理由は 1 件にまとめる */
+/** リンクはないが、起点の文字から見つけた候補。同じノートの理由は 1 件にまとめる。sharedTags は両方のノートに付いているタグ */
 export const connectionSuggestion = z.object({
   note: connectedNote,
+  sharedTags: z.array(z.string()),
   reasons: z.array(connectionReason).min(1),
 });
 
@@ -855,6 +856,86 @@ export function linkedNoteId(href: string): string | undefined {
   if (!href.startsWith('/') && !/^https?:/i.test(href)) return undefined;
   if (!URL.canParse(href, PATH_BASE)) return undefined;
   return NOTE_PATH.exec(new URL(href, PATH_BASE).pathname)?.[1];
+}
+
+/** 本文の中で再生できる、外部のサイトの動画 */
+export interface ExternalVideo {
+  site: 'youtube' | 'sharepoint';
+  /** 動画のページ。新しいタブで開くリンクに使う。これを externalVideo に渡しても同じ動画になる */
+  pageUrl: string;
+  /** 再生する枠（iframe）に入れる URL */
+  frameUrl: string;
+}
+
+/**
+ * 動画の枠（externalVideo の frameUrl）が開くオリジン。画面の CSP（apps/web/next.config.ts）が、枠に入れてよい外のサイトをこれだけに絞る。
+ * YouTube は、再生するまで閲覧の記録の Cookie を置かないドメインを使う。
+ * login.microsoftonline.com は、SharePoint がサインイン済みかを確かめるために、枠の中で行き来する
+ */
+export const EXTERNAL_VIDEO_ORIGINS = [
+  'https://www.youtube-nocookie.com',
+  'https://*.sharepoint.com',
+  'https://login.microsoftonline.com',
+] as const;
+
+const YOUTUBE_HOSTS = ['www.youtube.com', 'youtube.com', 'm.youtube.com', 'music.youtube.com'];
+/** 動画の ID。videoseries（再生リスト）と live_stream（チャンネルの配信）は、同じ長さの別の機能の名前 */
+const YOUTUBE_ID = /^(?!videoseries$|live_stream$)[\w-]{11}$/;
+/** 動画の ID を区間に持つパス */
+const YOUTUBE_PATH = /^\/(?:embed|shorts|live)\/([^/]+)\/?$/;
+/** 再生を始める秒数。90・90s・1m30s・1h2m3s */
+const YOUTUBE_START = /^(?:(\d{1,3})h)?(?:(\d{1,4})m)?(?:(\d{1,6})s?)?$/;
+
+function youtubeId({ host, pathname, searchParams }: URL): string | undefined {
+  if (host === 'youtu.be') return pathname.slice(1);
+  const embedded = YOUTUBE_PATH.exec(pathname)?.[1];
+  if (host === 'www.youtube-nocookie.com') return embedded;
+  if (!YOUTUBE_HOSTS.includes(host)) return undefined;
+  return pathname === '/watch' ? (searchParams.get('v') ?? undefined) : embedded;
+}
+
+const SHAREPOINT_HOST = /^[a-z0-9-]+\.sharepoint\.com$/;
+/** SharePoint の動画のページ（stream.aspx）と、枠に入れられるプレーヤーのページ（embed.aspx。「埋め込みコード」が開く） */
+const SHAREPOINT_PLAYER = /^((?:\/[\w.%~-]+)*\/_layouts\/15\/)(embed|stream)\.aspx$/i;
+const SHAREPOINT_ID = /^\{?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\}?$/i;
+
+/**
+ * URL が、本文の中で再生できる動画（YouTube の動画と、SharePoint・OneDrive の動画のページと埋め込みコードの行き先）を指していれば、その動画。
+ * 公開するときの変換（packages/markdown）がどの行を動画の印にするかと、画面がどの URL を枠に入れるかの正本。枠に入れる URL は書いた文字のままにせず、ここで組み立てる。
+ * SharePoint の動画のページは枠に入れられないので、同じファイルのパス（id）を開くプレーヤーのページに直す（Microsoft は、プレーヤーがファイルの ID とパスの両方をずっと受け付けると答えている）。
+ * 共有のリンク（/:v:/…）は、ファイルの ID もパスも読み取れないので、動画にしない
+ */
+export function externalVideo(href: string): ExternalVideo | undefined {
+  if (!/^https?:/i.test(href) || !URL.canParse(href)) return undefined;
+  const url = new URL(href);
+  const id = youtubeId(url);
+  if (id !== undefined) {
+    if (!YOUTUBE_ID.test(id)) return undefined;
+    const at = url.searchParams.get('t') ?? url.searchParams.get('start') ?? '';
+    const [, hours = 0, minutes = 0, seconds = 0] = YOUTUBE_START.exec(at) ?? [];
+    const start = Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds);
+    return {
+      site: 'youtube',
+      pageUrl: `https://www.youtube.com/watch?v=${id}${start > 0 ? `&t=${start}` : ''}`,
+      frameUrl: `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&playsinline=1${start > 0 ? `&start=${start}` : ''}`,
+    };
+  }
+  if (url.protocol !== 'https:' || !SHAREPOINT_HOST.test(url.host)) return undefined;
+  const [, folder, player] = SHAREPOINT_PLAYER.exec(url.pathname) ?? [];
+  if (folder === undefined) return undefined;
+  const filePath = url.searchParams.get('id');
+  if (filePath?.startsWith('/')) {
+    const at = (name: string) =>
+      `https://${url.host}${folder}${name}.aspx?id=${encodeURIComponent(filePath)}`;
+    return { site: 'sharepoint', pageUrl: at('stream'), frameUrl: at('embed') };
+  }
+  if (player?.toLowerCase() !== 'embed') return undefined;
+  const fileId = [...url.searchParams].find(([name]) => name.toLowerCase() === 'uniqueid')?.[1];
+  if (fileId === undefined || !SHAREPOINT_ID.test(fileId)) return undefined;
+  // 開始の時刻などの設定も持つので、ほかの値は残す。Markdown の行き先に書いても変わらないよう、記号は符号にそろえる
+  const query = url.search.replace(/[^\w!$%&'()*+,./:;=?@~-]/g, encodeURIComponent);
+  const pageUrl = `https://${url.host}${url.pathname}${query}`;
+  return { site: 'sharepoint', pageUrl, frameUrl: pageUrl };
 }
 
 /**
@@ -4463,7 +4544,7 @@ export const contract = {
         path: '/notes/{id}/connections',
         summary: 'ノートか節のつながり（参照と候補）',
         description:
-          'このノート（heading を付ければその節）から次に読むノートを、理由と根拠を付けて返す。typedRelations は、書いた人が確かめて付けた、種類のある関係。kind は関係を付けたノートから見た相手との関係で、exception_to は相手の例外（condition のとき）、supplements は相手の補足、depends_on は相手が前提として要る、resolves は相手に書いた問題への対策。direction が incoming なら、note がこのノートに付けた関係（このノートの例外・補足・対策か、このノートを前提とするもの）。節を求めれば、その節に根拠があるものだけを返す。relations は本文の内部リンクによる参照で、このノートからのリンク（outgoing）とこのノートへのリンク（incoming）を返す。scope が section のものは求めた節の中のリンク、note のものは節を特定できないノートどうしの関係。リンクの位置はリンク先ごとに最初の 1 か所だけを保存しているので、ほかの節で先にリンクしているノートは、節を求めると返さない（heading を省くと返す）。suggestions はリンクのない候補で、かぎ括弧の中の文字が題と同じノート（title_mention）と、同じ表記のエラーコード（ERR_数字）があるノート（same_identifier）。エラーコードは検索の索引から探すので、公開し直した直後のノートは、索引が更新されるまで返さない。候補の理由は言及しているという事実だけで、原因や対処が当てはまることは示さない。使う前に GET /notes/{id} で相手の節を読み、対象と条件を確かめる。根拠として示すのは、実際に読んだ版と見出し。どれも 1 段だけで、合わせて limit 件まで。種類のある関係、求めた節（heading を省けばノート全体）の中から書いたリンク、候補、残りの関係（このノートへのリンクと、節を特定できないリンク）の順に選ぶ。種類のある関係は、求めた節からのリンクか候補があれば limit の半分までにする。relationKinds（種類。いくつでも）か direction（このノートから見た向き）を指定すれば、両方に合う種類のある関係だけを limit 件まで返し、relations と suggestions は空にする。たとえば、このノートの例外は relationKinds に exception_to、direction に incoming で探す。残りがあれば truncated が true。revision には読んだ版の番号を渡し、いまの公開中の版でなければ 409 でいまの番号を返す。返すのは公開中の版があるノートのうち、一覧（GET /notes）と同じく公開ノート・自分の非公開ノート・自分が読める人に指定されたノートだけで、読めないノートは件数にも truncated にも表れない。閲覧（AI 参照）としては記録しない。このノートを読めなければ GET /notes/{id} と同じく 404',
+          'このノート（heading を付ければその節）から次に読むノートを、理由と根拠を付けて返す。typedRelations は、書いた人が確かめて付けた、種類のある関係。kind は関係を付けたノートから見た相手との関係で、exception_to は相手の例外（condition のとき）、supplements は相手の補足、depends_on は相手が前提として要る、resolves は相手に書いた問題への対策。direction が incoming なら、note がこのノートに付けた関係（このノートの例外・補足・対策か、このノートを前提とするもの）。節を求めれば、その節に根拠があるものだけを返す。relations は本文の内部リンクによる参照で、このノートからのリンクは outgoing、このノートへのリンクは incoming。scope が section のものは求めた節の中のリンク、note のものは節を特定できない関係。リンクの位置は最初の 1 か所だけを保存するので、ほかの節で先にリンクしているノートは、heading を省かないと返さない。suggestions はリンクのない候補で、かぎ括弧の中の文字が題と同じノート（title_mention）と、同じ表記のエラーコード（ERR_数字）があるノート（same_identifier）。どちらにも、両方のノートに付いたタグを sharedTags で添え、コードだけが同じ候補は、これがあるものを先に並べる。sharedTags が空でも、タグを付けていないだけのことがある。エラーコードは検索の索引から探すので、公開し直した直後のノートは返さないことがある。候補の理由は言及しているという事実だけなので、使う前に GET /notes/{id} で相手の節を読み、対象と条件が当てはまるかを確かめる。根拠として示すのは、実際に読んだ版と見出し。どれも 1 段だけで、合わせて limit 件まで。種類のある関係、求めた節（heading を省けばノート全体）の中から書いたリンク、候補、残りの関係（このノートへのリンクと、節を特定できないリンク）の順に選ぶ。種類のある関係は、求めた節からのリンクか候補があれば limit の半分までにする。relationKinds（種類。いくつでも）か direction（このノートから見た向き）を指定すれば、両方に合う種類のある関係だけを limit 件まで返し、relations と suggestions は空にする。たとえば、このノートの例外は relationKinds に exception_to、direction に incoming で探す。残りがあれば truncated が true。revision には読んだ版の番号を渡し、いまの公開中の版でなければ 409 でいまの番号を返す。返すのは、公開中の版があり、自分が一覧（GET /notes）で見えるノートだけで、ほかは件数にも truncated にも表れない。閲覧としては記録しない。このノートを読めなければ 404',
         tags: ['notes'],
       })
       .errors({
