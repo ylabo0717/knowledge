@@ -44,7 +44,7 @@ export function describeLinkCardRepository(
       };
       return {
         key: linkCardImageKey(id),
-        result: await f.repository.recordRead(url, content, time),
+        result: await f.repository.recordRead(url, content, { now: time, retry: null }),
       };
     }
     const dueUrls = async (f: LinkCardRepositoryFixture, time = now) =>
@@ -117,6 +117,23 @@ export function describeLinkCardRepository(
       expect(await cleaned(f)).toEqual([next.key]);
     });
 
+    it('画像だけを読めなければ、前の画像を残して、読み直す時刻を入れる。読み直しは、あきらめたあとも古くなるまで予約しない', async () => {
+      const f = await create();
+      const n = note();
+      await f.repository.replaceNote(n, [A], first);
+      const old = await read(f, A);
+      const text = { title: '新', description: null, image: 'keep' } as const;
+      const retry = { attempts: 1, nextAttemptAt: at('10:10:00') };
+      expect(await f.repository.recordRead(A, text, { now, retry })).toBe(true);
+      expect(await f.repository.usesStorageKey(old.key)).toBe(true);
+      expect(await cleaned(f)).toEqual([]);
+      expect(await f.repository.listDue(at('10:10:00'), 10)).toEqual([{ url: A, attempts: 1 }]);
+      const last = { attempts: 2, nextAttemptAt: null };
+      await f.repository.recordRead(A, text, { now, retry: last });
+      await f.repository.replaceNote(n, [A], first);
+      expect(await dueUrls(f, at('20:00:00'))).toEqual([]);
+    });
+
     it('画像の回収がもう始まっていれば、何も保存せずに false を返す', async () => {
       const f = await create();
       await f.repository.replaceNote(note(), [A], first);
@@ -128,7 +145,7 @@ export function describeLinkCardRepository(
         height: 1,
       } as const;
       const content = { title: '新', description: null, image };
-      expect(await f.repository.recordRead(A, content, now)).toBe(false);
+      expect(await f.repository.recordRead(A, content, { now, retry: null })).toBe(false);
       expect(await f.repository.usesStorageKey(old.key)).toBe(true);
       expect(await cleaned(f)).toEqual([]);
     });

@@ -1,5 +1,5 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import type { NoteRepository, ObjectStorage } from '../ports/index.js';
+import type { LinkCardRetry, NoteRepository, ObjectStorage } from '../ports/index.js';
 import { readLinkPages, reserveLinkCards } from './link-cards.js';
 
 const URL_A = 'https://a.example.com/x?key=s3cret';
@@ -18,7 +18,10 @@ function png(width: number, height: number): Uint8Array {
 const ascii = (text: string) => Uint8Array.from(text, (char) => char.charCodeAt(0));
 
 /** 届いた画像と、カードに出す大きさ。出さないなら null */
-const images: Record<string, { bytes: Uint8Array | null; size: [number, number] | null }> = {
+const images: Record<
+  string,
+  { bytes: Uint8Array | 'HTTP_503' | 'HTTP_403' | null; size: [number, number] | null }
+> = {
   なし: { bytes: null, size: null },
   PNG: { bytes: png(1200, 630), size: [1200, 630] },
   上限ちょうどの広さ: { bytes: png(8000, 5000), size: [8000, 5000] },
@@ -26,6 +29,8 @@ const images: Record<string, { bytes: Uint8Array | null; size: [number, number] 
   SVG: { bytes: ascii('<svg xmlns="http://www.w3.org/2000/svg"/>'), size: null },
   HTML: { bytes: ascii('<!doctype html>'), size: null },
   空: { bytes: new Uint8Array(), size: null },
+  待てば読める: { bytes: 'HTTP_503', size: null },
+  断られた: { bytes: 'HTTP_403', size: null },
 };
 
 /** 読んだ結果。失敗のわけか、書かれた題と画像 */
@@ -49,7 +54,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      '題を読めたページだけをカードにする。画像は、中身が画像で 4,000 万画素までのものだけを付け、使えなくても題は保存する。読めなければ回数とわけを残し、待てば読めるものだけを読み直す。ログに渡すのはオリジンだけ。使われなかった画像は回収する。',
+      '題を読めたページだけをカードにする。画像は、中身が画像で 4,000 万画素までのものだけを付け、使えなくても題は保存する。待てば読めるかもしれない画像なら、前の画像を残して読み直す。読めないか保存できなければ回数とわけを残し、待てば済むものだけを読み直す。ログに渡すのはオリジンだけ。使われなかった画像は回収する。',
     authority: 'readLinkPages・usableImage・FailedLinkPage のコメント、依頼「画像付きで作る」',
     limits: '読む時刻の来た URL は 1 つ。保存先の動きは接続口の共通テストで確かめる。',
   },
@@ -62,22 +67,29 @@ oracleProperty({
   model: ({ page, attempts, save }) => {
     const title = 'failure' in page ? null : page.title?.trim() || null;
     const size = 'failure' in page ? null : (images[page.image]?.size ?? null);
+    const failed = (reason: string) => {
+      const next =
+        attempts === 0 && reason !== 'NO_TITLE' && reason !== 'HTTP_404'
+          ? '2027-01-01T01:10:00.000Z'
+          : null;
+      const mark = { attempts: attempts + 1, next };
+      return { mark, result: [0, [['https://a.example.com', attempts + 1, reason, next]]] };
+    };
     if (title === null) {
-      const reason = 'failure' in page ? page.failure : 'NO_TITLE';
-      const next = reason === 'TIMEOUT' && attempts === 0 ? '2027-01-01T01:10:00.000Z' : null;
-      return {
-        recorded: [{ attempts: attempts + 1, next }],
-        result: [0, [['https://a.example.com', attempts + 1, reason, next]]],
-        stored: [],
-        reserved: [],
-      };
+      const { mark, result } = failed('failure' in page ? page.failure : 'NO_TITLE');
+      return { recorded: [mark], result, stored: [], reserved: [] };
+    }
+    const text = { title, description: '説明' };
+    if ('image' in page && page.image === '待てば読める') {
+      const { mark, result } = failed('HTTP_503');
+      return { recorded: [{ ...text, image: 'keep' }, mark], result, stored: [], reserved: [] };
     }
     const image = size && { id: 'i-1', contentType: 'image/png', width: size[0], height: size[1] };
     const lost = size !== null && save !== 'used';
+    const expired = size !== null && save === 'expired' ? failed('SAVE_FAILED') : null;
     return {
-      recorded: [{ title, description: '説明', image }],
-      // 置いた画像を登録できないのは、読む間に止まるなどの異常なので、投げて次の回に読み直す
-      result: size !== null && save === 'expired' ? 'error' : [1, []],
+      recorded: [{ ...text, image }, null, ...(expired ? [expired.mark] : [])],
+      result: expired?.result ?? [1, []],
       stored: size ? [['link-cards/i-1', 45, 'image/png']] : [],
       reserved: size ? [false, ...(lost ? [true] : [])] : [],
     };
@@ -86,20 +98,21 @@ oracleProperty({
     const recorded: unknown[] = [];
     const stored: unknown[] = [];
     const reserved: boolean[] = [];
+    const markOf = (retry: LinkCardRetry) => ({
+      attempts: retry.attempts,
+      next: retry.nextAttemptAt?.toISOString() ?? null,
+    });
     let due = [{ url: URL_A, attempts }];
     const result = await readLinkPages({
       linkCards: {
         listDue: async (at) => (at === now ? due : []),
-        recordRead: async (_url, content) => {
-          recorded.push(content);
+        recordRead: async (_url, content, { retry }) => {
+          recorded.push(content, retry && markOf(retry));
           due = [];
           return saves[save];
         },
-        recordFailed: async (_url, failure) => {
-          recorded.push({
-            attempts: failure.attempts,
-            next: failure.nextAttemptAt?.toISOString() ?? null,
-          });
+        recordFailed: async (_url, retry) => {
+          recorded.push(markOf(retry));
           due = [];
         },
       },
@@ -134,8 +147,7 @@ oracleProperty({
         read,
         failed.map((f) => [f.origin, f.attempts, f.reason, f.nextAttemptAt?.toISOString() ?? null]),
       ])
-      // 登録できなかったことのほかの例外は、そのまま見せる
-      .catch((error) => (String(error).includes('登録が') ? 'error' : String(error)));
+      .catch(String);
     observe('保存', { recorded, result, stored, reserved });
   },
   check: (_, trace, expected) => differs('保存', 'カードの保存', trace[0]?.value, expected) ?? pass,

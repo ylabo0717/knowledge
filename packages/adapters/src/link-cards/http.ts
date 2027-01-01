@@ -69,12 +69,13 @@ export class HttpLinkPageReader implements LinkPageReader {
     };
   }
 
-  /** 画像のバイト列。読めないか大きすぎれば null（カードは画像なしで出せる）。種類は中身で決めるので、Content-Type は見ない */
-  private async image(src: string, page: URL): Promise<Uint8Array | null> {
+  /** 画像のバイト列か、読めなかったわけ。URL として読めないか大きすぎれば null。種類は中身で決めるので、Content-Type は見ない */
+  private async image(src: string, page: URL): Promise<Uint8Array | LinkPageFailure | null> {
     const url = URL.parse(src, page);
     if (url === null) return null;
     const got = await this.get(url, 'image/png,image/jpeg,image/webp,image/gif', IMAGE_MAX_BYTES);
-    return got.kind === 'got' && !got.cut ? got.bytes : null;
+    if (got.kind === 'failed') return got.reason;
+    return got.cut ? null : got.bytes;
   }
 
   /** accepts が断った応答は、本文を読まずに NOT_HTML にする */

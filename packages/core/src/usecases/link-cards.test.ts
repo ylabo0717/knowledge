@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import type { ObjectStorage } from '../ports/index.js';
+import type { LinkPageResult, ObjectStorage } from '../ports/index.js';
 import { readLinkPages } from './link-cards.js';
 
 /** urls を読む時刻の来たページとして持つ保存先と、読んだ順 */
@@ -18,12 +18,14 @@ function setup(urls: string[]) {
           due = due.filter((u) => u !== url);
           return true;
         },
-        recordFailed: async () => {},
+        recordFailed: async (url: string) => {
+          due = due.filter((u) => u !== url);
+        },
       },
       reader: {
-        read: async (url: string) => {
+        read: async (url: string): Promise<LinkPageResult> => {
           read.push(url);
-          return { kind: 'page', title: '題', description: null, image: null } as const;
+          return { kind: 'page', title: '題', description: null, image: null };
         },
       },
       storage: {} as ObjectStorage,
@@ -75,4 +77,39 @@ it('止めるよう頼まれたら、読み始めたものを終えてやめる'
     },
   };
   expect(await readLinkPages(s.deps)).toEqual({ read: 5, failed: [] });
+});
+
+it('応答しないサイトは、その回の残りのページを読みに行かない。ほかのサイトは読む', async () => {
+  const silent = urls.map((url) => url.replace('a.example', 'silent.example'));
+  const s = setup([...silent, ...urls]);
+  const { reader } = s.deps;
+  s.deps.reader = {
+    read: async (url) => {
+      const page = await reader.read(url);
+      return url.includes('silent') ? { kind: 'failed', reason: 'TIMEOUT' } : page;
+    },
+  };
+  const { read, failed } = await readLinkPages(s.deps);
+  expect([read, failed.length]).toEqual([120, 120]);
+  // 並べて読み始めた 5 件だけ
+  expect(s.read.filter((url) => url.includes('silent'))).toHaveLength(5);
+});
+
+it('失敗を記録することもできなければ、読み始めたものを終えてから投げる', async () => {
+  const s = setup(urls);
+  const lost = new Error('接続が切れた');
+  let reading = 0;
+  const { reader } = s.deps;
+  s.deps.reader = {
+    read: async (url) => {
+      reading++;
+      const page = await reader.read(url);
+      reading--;
+      return page;
+    },
+  };
+  s.deps.linkCards.recordRead = async () => Promise.reject(lost);
+  s.deps.linkCards.recordFailed = async () => Promise.reject(lost);
+  await expect(readLinkPages(s.deps)).rejects.toBe(lost);
+  expect([s.read.length, reading]).toEqual([5, 0]);
 });

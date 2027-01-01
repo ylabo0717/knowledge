@@ -1,6 +1,7 @@
 import { detectImageType } from '../domain/attachment.js';
 import { imageSize } from '../domain/image-size.js';
 import {
+  isTemporary,
   type LinkPageFailure,
   linkCardDescription,
   linkCardTitle,
@@ -13,9 +14,11 @@ import type {
   Clock,
   DueLinkCard,
   IdGenerator,
+  LinkCardContent,
   LinkCardImage,
   LinkCardRepository,
   LinkPageReader,
+  LinkPageResult,
   NoteRepository,
   ObjectStorage,
   StorageCleanupRepository,
@@ -63,6 +66,8 @@ export interface FailedLinkPage {
   attempts: number;
   reason: LinkPageFailure;
   nextAttemptAt: Date | null;
+  /** 保存できなかったとき（SAVE_FAILED）の誤り */
+  error?: unknown;
 }
 
 /** 並べて読むページの数。遅いサイトがあっても、ほかのページは残りの枠で読み進める */
@@ -80,52 +85,96 @@ export async function readLinkPages(
 ): Promise<{ read: number; failed: FailedLinkPage[] }> {
   const now = deps.clock.now();
   const result: { read: number; failed: FailedLinkPage[] } = { read: 0, failed: [] };
+  /** この回に時間切れになったサイト。応答しないサイトへのリンクを大量に公開されても、ほかの人のカードを待たせないよう、残りは読まずに時間切れとする */
+  const silent = new Set<string>();
   while (!deps.stopping?.aborted) {
     const due = await deps.linkCards.listDue(now, PAGE_BATCH_SIZE);
     if (due.length === 0) break;
     const rest = due.values();
     const readRest = async () => {
       for (const card of rest) {
-        const failure = await readLinkPage(deps, card);
+        const failure = await readLinkPage(deps, card, silent);
         if (failure === null) result.read++;
         else result.failed.push(failure);
         if (deps.stopping?.aborted) return;
       }
     };
-    await Promise.all(Array.from({ length: READ_TOGETHER }, readRest));
+    // 1 つが誤りを投げても、ほかが読み終えるのを待つ。待たないと、次の回の読み取りと重なる
+    const settled = await Promise.allSettled(Array.from({ length: READ_TOGETHER }, readRest));
+    const broken = settled.find((outcome) => outcome.status === 'rejected');
+    if (broken !== undefined) throw broken.reason;
   }
   return result;
 }
 
-/** 1 つのページを読んで記録する。読めれば null */
+/** 1 つのページを読んで記録する。読めれば null。画像だけを読めなかったときは、題と説明を保存してから失敗として返す */
 async function readLinkPage(
   deps: LinkPageDeps,
   { url, attempts: before }: DueLinkCard,
+  silent: Set<string>,
 ): Promise<FailedLinkPage | null> {
-  const page = await deps.reader.read(url);
+  const origin = urlOrigin(url);
+  const page: LinkPageResult = silent.has(origin)
+    ? { kind: 'failed', reason: 'TIMEOUT' }
+    : await deps.reader.read(url);
   const now = deps.clock.now();
-  const title = page.kind === 'page' ? linkCardTitle(page.title) : null;
-  if (page.kind === 'failed' || title === null) {
-    const reason = page.kind === 'failed' ? page.reason : 'NO_TITLE';
+  const failure = (reason: LinkPageFailure): FailedLinkPage => {
     const attempts = before + 1;
-    const nextAttemptAt = nextLinkPageAttemptAt(reason, attempts, now);
+    return {
+      origin,
+      attempts,
+      reason,
+      nextAttemptAt: nextLinkPageAttemptAt(reason, attempts, now),
+    };
+  };
+  const giveUp = async (failed: FailedLinkPage) => {
+    const { attempts, nextAttemptAt } = failed;
     await deps.linkCards.recordFailed(url, { attempts, nextAttemptAt });
-    return { origin: urlOrigin(url), attempts, reason, nextAttemptAt };
+    return failed;
+  };
+  if (page.kind === 'failed') {
+    if (page.reason === 'TIMEOUT') silent.add(origin);
+    return giveUp(failure(page.reason));
   }
+  const title = linkCardTitle(page.title);
+  if (title === null) return giveUp(failure('NO_TITLE'));
   const card = { title, description: linkCardDescription(page.description) };
-  const bytes = page.image;
+  try {
+    if (typeof page.image === 'string' && isTemporary(page.image)) {
+      const failed = failure(page.image);
+      const { attempts, nextAttemptAt } = failed;
+      const retry = { attempts, nextAttemptAt };
+      await deps.linkCards.recordRead(url, { ...card, image: 'keep' }, { now, retry });
+      return failed;
+    }
+    await saveCard(deps, url, card, typeof page.image === 'string' ? null : page.image, now);
+    return null;
+  } catch (error) {
+    // ここで待ち時間を空けないと、ストレージが止まっている間、相手のページを 1 分おきに読み続ける
+    return giveUp({ ...failure('SAVE_FAILED'), error });
+  }
+}
+
+/** 読めたカードを保存する。bytes が画像として使えなければ、画像なしにする */
+async function saveCard(
+  deps: LinkPageDeps,
+  url: string,
+  card: Omit<LinkCardContent, 'image'>,
+  bytes: Uint8Array | null,
+  now: Date,
+): Promise<void> {
+  const at = { now, retry: null };
   const found = bytes && usableImage(bytes);
   if (!bytes || !found) {
-    await deps.linkCards.recordRead(url, { ...card, image: null }, now);
-    return null;
+    await deps.linkCards.recordRead(url, { ...card, image: null }, at);
+    return;
   }
   const image: LinkCardImage = { id: deps.ids.newId(), ...found };
   await putAndRegister(
     deps,
     { storageKey: linkCardImageKey(image.id), bytes, contentType: image.contentType },
-    () => deps.linkCards.recordRead(url, { ...card, image }, now),
+    () => deps.linkCards.recordRead(url, { ...card, image }, at),
   );
-  return null;
 }
 
 /** カードに出せる画像の種類と大きさ。種類は中身で決める。縦横を読めないものと広すぎるものは使わない */

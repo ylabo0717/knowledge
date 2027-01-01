@@ -250,7 +250,13 @@ async function main() {
     if (read > 0) logger.info('リンク先のページを {read} 件読んだ', { read });
     // 相手のサイトの都合で読めないことは普通にあり、リンクのまま見せるだけなので、警告にはしない
     for (const failure of failed) {
-      logger.info('リンク先のページ（{origin}）を読めなかった（{reason}）', { ...failure });
+      if (failure.reason === 'SAVE_FAILED') {
+        logger.error('リンク先のページ（{origin}）から読んだものを保存できなかった', {
+          ...failure,
+        });
+      } else {
+        logger.info('リンク先のページ（{origin}）か画像を読めなかった（{reason}）', { ...failure });
+      }
     }
   };
 

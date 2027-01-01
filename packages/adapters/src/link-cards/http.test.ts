@@ -82,12 +82,22 @@ describe('HttpLinkPageReader', () => {
     }
   });
 
-  it('画像を読めないか大きすぎても、ページは読めたことにする', async () => {
-    const page = { kind: 'page', title: '題', description: null, image: null };
-    for (const image of ['/none.png', '/big.png', 'ftp://a.example.com/a.png', 'http://[']) {
+  it('画像を読めないか大きすぎても、ページは読めたことにし、読めなかったわけを返す', async () => {
+    const images = {
+      '/none.png': 'HTTP_404',
+      'ftp://a.example.com/a.png': 'ADDRESS_NOT_ALLOWED',
+      '/big.png': null,
+      'http://[': null,
+    };
+    for (const [image, read] of Object.entries(images)) {
       routes['/'] = html(`<title>題</title><meta property="og:image" content="${image}">`);
       routes['/big.png'] = bytes(Buffer.alloc(IMAGE_MAX_BYTES + 1));
-      expect(await local().read(`${origin}/`), image).toEqual(page);
+      expect(await local().read(`${origin}/`), image).toEqual({
+        kind: 'page',
+        title: '題',
+        description: null,
+        image: read,
+      });
     }
     routes['/big.png'] = bytes(Buffer.alloc(IMAGE_MAX_BYTES));
     routes['/'] = html('<title>題</title><meta property="og:image" content="/big.png">');
@@ -110,11 +120,13 @@ describe('HttpLinkPageReader', () => {
     await closed;
   });
 
-  it('画像も、つなぐ前に確かめる。許していないホストにはつながず、画像なしにする（転送先は http.oracle.test.ts）', async () => {
+  it('画像も、つなぐ前に確かめる。許していないホストにはつながない（転送先は http.oracle.test.ts）', async () => {
     const inside = `http://localhost:${new URL(origin).port}/secret.png`;
     routes['/page'] = html(`<title>題</title><meta property="og:image" content="${inside}">`);
     const outbound = { allows: (url: string) => new URL(url).hostname === '127.0.0.1' };
-    expect(await local({ outbound }).read(`${origin}/page`)).toMatchObject({ image: null });
+    expect(await local({ outbound }).read(`${origin}/page`)).toMatchObject({
+      image: 'HOST_NOT_ALLOWED',
+    });
     expect(paths()).toEqual(['/page']);
   });
 

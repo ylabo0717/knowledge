@@ -2,6 +2,7 @@ import {
   type DueLinkCard,
   type LinkCardContent,
   type LinkCardRepository,
+  type LinkCardRetry,
   linkCardImageKey,
 } from '@knowledge/core';
 import { MemoryStorageCleanupRepository } from '../storage-cleanups/memory.js';
@@ -57,24 +58,25 @@ export class MemoryLinkCardRepository implements LinkCardRepository {
 
   async recordRead(
     url: string,
-    content: LinkCardContent,
-    now: Date,
+    { image, ...text }: Parameters<LinkCardRepository['recordRead']>[1],
+    { now, retry }: { now: Date; retry: LinkCardRetry | null },
   ): Promise<boolean | 'conflict'> {
     const before = this.cards.get(url);
     if (before === undefined) return 'conflict';
-    const { image } = content;
+    const card = { readAt: now, ...(retry ?? { attempts: 0, nextAttemptAt: null }) };
+    if (image === 'keep') {
+      this.cards.set(url, { ...card, content: { ...text, image: before.content?.image ?? null } });
+      return true;
+    }
     if (image !== null && !this.storageCleanups.take(linkCardImageKey(image.id))) return false;
-    this.cards.set(url, { content, readAt: now, attempts: 0, nextAttemptAt: null });
+    this.cards.set(url, { ...card, content: { ...text, image } });
     await this.cleanUp(before.content, now);
     return true;
   }
 
-  async recordFailed(
-    url: string,
-    failure: { attempts: number; nextAttemptAt: Date | null },
-  ): Promise<void> {
+  async recordFailed(url: string, { attempts, nextAttemptAt }: LinkCardRetry): Promise<void> {
     const card = this.cards.get(url);
-    if (card !== undefined) this.cards.set(url, { ...card, ...failure });
+    if (card !== undefined) this.cards.set(url, { ...card, attempts, nextAttemptAt });
   }
 
   async usesStorageKey(storageKey: string): Promise<boolean> {

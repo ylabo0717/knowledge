@@ -10,7 +10,8 @@ import { urlOrigin } from './webhook.js';
 /**
  * ページを読めなかったわけの分類。HTTP_ は 200 でない応答の状態、TIMEOUT は時間の上限までに読み終わらない、
  * CONNECTION_FAILED は名前を引けない・つながらない・証明書を確かめられない、ADDRESS_NOT_ALLOWED は公開されていないアドレス、
- * HOST_NOT_ALLOWED は運用者が送信を許していないホスト（OutboundPolicy）、NOT_HTML は HTML でない、NO_TITLE は題がない
+ * HOST_NOT_ALLOWED は運用者が送信を許していないホスト（OutboundPolicy）、NOT_HTML は HTML でない、NO_TITLE は題がない、
+ * SAVE_FAILED は読んだものをこちらが保存できない
  */
 export type LinkPageFailure =
   | `HTTP_${number}`
@@ -20,7 +21,8 @@ export type LinkPageFailure =
   | 'HOST_NOT_ALLOWED'
   | 'TOO_MANY_REDIRECTS'
   | 'NOT_HTML'
-  | 'NO_TITLE';
+  | 'NO_TITLE'
+  | 'SAVE_FAILED';
 
 /** 1 つのノートでカードにする URL の数の上限。本文にいくら書いても、1 回の公開で読みに行くページの数を抑える */
 export const LINK_CARD_MAX = 30;
@@ -60,9 +62,10 @@ export function linkCardUrlsIn(html: string, webOrigin: string): string[] {
 const RETRY_MINUTES = [10, 60, 360];
 
 /** 待てば読めるかもしれない失敗か */
-const isTemporary = (reason: LinkPageFailure): boolean =>
+export const isTemporary = (reason: LinkPageFailure): boolean =>
   reason === 'TIMEOUT' ||
   reason === 'CONNECTION_FAILED' ||
+  reason === 'SAVE_FAILED' ||
   reason === 'HTTP_429' ||
   reason.startsWith('HTTP_5');
 

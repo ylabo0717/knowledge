@@ -11,6 +11,7 @@ const MOVES = [
   '2-',
   '読む',
   '画像なしで読む',
+  '画像だけ失敗',
   '失敗',
   'あきらめる',
   '古くなる',
@@ -58,8 +59,10 @@ function expectedOf(moves: Move[]) {
     } else if (move === '古くなる') {
       if (card !== null) card.stale = true;
     } else if (isDue && card !== null) {
-      if (move === '失敗' || move === 'あきらめる') card.attempts++;
-      if (move === '失敗') card.due = i * HOUR + WAIT;
+      if (!move.endsWith('読む')) card.attempts++;
+      if (move === '画像だけ失敗') {
+        card = { ...card, read: true, stale: false, due: i * HOUR + WAIT };
+      } else if (move === '失敗') card.due = i * HOUR + WAIT;
       else if (move === 'あきらめる') card.due = null;
       else {
         if (card.image !== null) dropped.add(card.image);
@@ -124,6 +127,15 @@ oracleProperty({
           attempts: due.attempts + 1,
           nextAttemptAt: move === '失敗' ? new Date(now.getTime() + WAIT) : null,
         });
+      } else if (move === '画像だけ失敗') {
+        await cards.recordRead(
+          due.url,
+          { title: '題', description: null, image: 'keep' },
+          {
+            now,
+            retry: { attempts: due.attempts + 1, nextAttemptAt: new Date(now.getTime() + WAIT) },
+          },
+        );
       } else {
         const id = String(images);
         const image = { id, contentType: 'image/png', width: 1, height: 1 } as const;
@@ -132,7 +144,7 @@ oracleProperty({
           await cleanups.reserve(linkCardImageKey(id), far);
         }
         const content = { title: '題', description: null, image: move === '読む' ? image : null };
-        await cards.recordRead(due.url, content, now);
+        await cards.recordRead(due.url, content, { now, retry: null });
       }
       for (;;) {
         const key = await cleanups.claimDue(now, far);

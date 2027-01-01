@@ -1,7 +1,7 @@
 import {
   type DueLinkCard,
-  type LinkCardContent,
   type LinkCardRepository,
+  type LinkCardRetry,
   linkCardImageKey,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
@@ -93,8 +93,8 @@ export class PostgresLinkCardRepository implements LinkCardRepository {
 
   recordRead(
     url: string,
-    { title, description, image }: LinkCardContent,
-    now: Date,
+    { title, description, image }: Parameters<LinkCardRepository['recordRead']>[1],
+    { now, retry }: { now: Date; retry: LinkCardRetry | null },
   ): Promise<boolean | 'conflict'> {
     return this.db.transaction(async (tx) => {
       const [before] = await tx
@@ -103,19 +103,26 @@ export class PostgresLinkCardRepository implements LinkCardRepository {
         .where(eq(linkCards.url, url))
         .for('update');
       if (before === undefined) return 'conflict';
+      const read = {
+        title,
+        description,
+        readAt: now,
+        attempts: retry?.attempts ?? 0,
+        nextAttemptAt: retry?.nextAttemptAt ?? null,
+      };
+      if (image === 'keep') {
+        await tx.update(linkCards).set(read).where(eq(linkCards.url, url));
+        return true;
+      }
       if (image !== null && !(await takeReservation(tx, linkCardImageKey(image.id)))) return false;
       await tx
         .update(linkCards)
         .set({
-          title,
-          description,
+          ...read,
           imageId: image?.id ?? null,
           imageContentType: image?.contentType ?? null,
           imageWidth: image?.width ?? null,
           imageHeight: image?.height ?? null,
-          readAt: now,
-          attempts: 0,
-          nextAttemptAt: null,
         })
         .where(eq(linkCards.url, url));
       if (before.imageId !== null) await reserveCleanup(tx, linkCardImageKey(before.imageId), now);
@@ -123,11 +130,8 @@ export class PostgresLinkCardRepository implements LinkCardRepository {
     });
   }
 
-  async recordFailed(
-    url: string,
-    failure: { attempts: number; nextAttemptAt: Date | null },
-  ): Promise<void> {
-    await this.db.update(linkCards).set(failure).where(eq(linkCards.url, url));
+  async recordFailed(url: string, { attempts, nextAttemptAt }: LinkCardRetry): Promise<void> {
+    await this.db.update(linkCards).set({ attempts, nextAttemptAt }).where(eq(linkCards.url, url));
   }
 
   async usesStorageKey(storageKey: string): Promise<boolean> {

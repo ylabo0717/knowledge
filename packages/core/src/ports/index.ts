@@ -3291,6 +3291,13 @@ export interface LinkCardContent {
   image: LinkCardImage | null;
 }
 
+/** 読めなかったときに残すもの。nextAttemptAt が null なら、もう読まない */
+export interface LinkCardRetry {
+  /** 続けて失敗した回数 */
+  attempts: number;
+  nextAttemptAt: Date | null;
+}
+
 /** 読む時刻の来たページ */
 export interface DueLinkCard {
   url: string;
@@ -3311,26 +3318,28 @@ export interface LinkCardRepository {
   /** 読む時刻が now までのページを、古い順に limit 件まで返す */
   listDue(now: Date, limit: number): Promise<DueLinkCard[]>;
   /**
-   * 読んだものを保存し、予約を消す。画像があれば、その置く前の予約を同じトランザクションで消し、前の画像の回収を予約する。
+   * 読んだものを保存する。画像があれば、その置く前の予約を同じトランザクションで消し、前の画像の回収を予約する。
+   * image が 'keep' なら、前の画像を残す。retry があれば（画像だけを読めなかった）、その時刻に読み直し、なければ読む予約を消す。
    * 読んでいる間にどのノートも使わなくなっていれば、何も保存せずに conflict。画像の回収がもう始まっていれば、何も保存せずに false
    */
-  recordRead(url: string, content: LinkCardContent, now: Date): Promise<boolean | 'conflict'>;
-  /** 読めなかったことを記録する。前に読めたものは残す。nextAttemptAt が null なら、もう読まない */
-  recordFailed(
+  recordRead(
     url: string,
-    failure: { attempts: number; nextAttemptAt: Date | null },
-  ): Promise<void>;
+    content: Omit<LinkCardContent, 'image'> & { image: LinkCardImage | 'keep' | null },
+    at: { now: Date; retry: LinkCardRetry | null },
+  ): Promise<boolean | 'conflict'>;
+  /** 読めなかったことを記録する。前に読めたものは残す */
+  recordFailed(url: string, retry: LinkCardRetry): Promise<void>;
   /** storageKey の実体を、いまのカードが使っているか */
   usesStorageKey(storageKey: string): Promise<boolean>;
 }
 
-/** ページを読んだ結果。文字は相手の書いたままで、image は画像とは限らないバイト列 */
+/** ページを読んだ結果。文字は相手の書いたままで、image は画像とは限らないバイト列か、画像を読めなかったわけ（なければ null） */
 export type LinkPageResult =
   | {
       kind: 'page';
       title: string | null;
       description: string | null;
-      image: Uint8Array | null;
+      image: Uint8Array | LinkPageFailure | null;
     }
   | { kind: 'failed'; reason: LinkPageFailure };
 

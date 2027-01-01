@@ -101,6 +101,7 @@ oracleProperty({
 const reasons: Record<LinkPageFailure, boolean> = {
   TIMEOUT: true,
   CONNECTION_FAILED: true,
+  SAVE_FAILED: true,
   HTTP_429: true,
   HTTP_500: true,
   HTTP_503: true,
