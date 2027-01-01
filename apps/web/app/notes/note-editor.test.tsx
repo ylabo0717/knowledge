@@ -562,7 +562,7 @@ describe('書いている間の自動保存', () => {
     await pass(1500);
     expect(creations()).toBe(1);
     expect(document.body.textContent).toContain('保存できていません');
-    expect(document.body.textContent).toContain('通信の復帰');
+    expect(document.body.textContent).toContain('通信が戻ると自動で保存');
     expect(document.querySelector('a[href="/login"]')).toBeNull();
     await act(async () => button('保存できていません')?.click());
     await pass(500);

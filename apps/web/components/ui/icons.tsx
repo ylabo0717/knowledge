@@ -512,6 +512,14 @@ export function ArrowRightIcon(props: IconProps) {
 }
 
 /** ページの中の続きへ移る */
+export function ChevronDownIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="m6 9 6 6 6-6" />
+    </Svg>
+  );
+}
+
 export function ArrowDownIcon(props: IconProps) {
   return (
     <Svg {...props}>

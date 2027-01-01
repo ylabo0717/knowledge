@@ -33,9 +33,9 @@ const shapes = {
   ),
   note: (
     <div aria-hidden="true" className="surface">
-      <div className="grid justify-items-center border-b border-b-border pb-6">
+      <div className="grid justify-items-center border-b border-b-border pb-6 max-sm:pb-4">
         <div className={`${bar} size-[1em] text-emoji-hero`} />
-        <div className={`${bar} my-5 h-10 w-1/2`} />
+        <div className={`${bar} my-5 h-10 max-sm:my-3 w-1/2`} />
         <div className={`${bar} h-3.5 w-1/3`} />
       </div>
       {paragraphs}

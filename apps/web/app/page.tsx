@@ -131,10 +131,10 @@ async function HomeLists({ searchParams }: { searchParams: SearchParams }) {
   const unreadCount = await quickUnreadCount(aiGenerated, content);
   return (
     <>
-      {/* スマートフォンでは一覧の切り替えだけで 1 行を使うので、AI 生成の切り替えは次の行に折り返す */}
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 xl:first:mt-0">
-        <nav aria-label={t('switchLists')}>
-          <ul className="m-0 flex list-none flex-wrap gap-1 p-0">
+      {/* スマートフォンでは一覧の切り替えが 1 行に収まらないので、折り返した行の空きに AI 生成の切り替えを並べる */}
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 max-sm:mt-4 max-sm:justify-start max-sm:gap-1 xl:first:mt-0">
+        <nav aria-label={t('switchLists')} className="max-sm:contents">
+          <ul className="m-0 flex list-none flex-wrap gap-1 p-0 max-sm:contents">
             {homeTabs(position).map((item) => (
               <li key={item.list}>
                 <Link

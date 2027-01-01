@@ -3,8 +3,8 @@ import type { TagCount } from './api';
 
 /** トップとタグのページに並べる人気のタグの数 */
 export const POPULAR_TAG_LIMIT = 10;
-/** 狭い画面（スマホ）で並べる人気のタグの数。10 個だと 3〜4 行になり、最初のノートが下がる。続きは隣の「すべてのタグ」で見る */
-export const POPULAR_TAG_PHONE_LIMIT = 5;
+/** 狭い画面（スマホ）で並べる人気のタグの数。「すべてのタグ」と合わせてほぼ 1 行に収め、最初のノートを下げない。続きは「すべてのタグ」で見る */
+export const POPULAR_TAG_PHONE_LIMIT = 3;
 
 /** 人気のタグの 1 つ。selected はいま絞り込んでいるタグ */
 export interface TagBarItem extends TagCount {

@@ -165,8 +165,7 @@ it('ノートの候補がなくても、書く前に添付ファイルの中ま�
   });
   await show('WAREHOUSEJADE67890');
   const [all, write] = document.querySelectorAll('a');
-  expect(all?.textContent).toContain('候補には添付ファイルの中身を含みません');
-  expect(all?.textContent).toContain('Enter キーで添付ファイルの中も検索');
+  expect(all?.textContent).toContain('候補には出ない、添付ファイルの中身も検索します');
   expect(new URL(all?.href ?? '').searchParams.get('target')).toBe('withAttachments');
   expect(write?.textContent).toContain('を書く');
 });
