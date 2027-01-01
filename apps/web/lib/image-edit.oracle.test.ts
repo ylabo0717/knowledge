@@ -189,6 +189,7 @@ const pulls: [width: number, height: number, diameter?: number][] = [
   [3, 100],
   [3, 3],
   [2, 3],
+  [4, 0],
   [50, 0],
   [0, 50],
   [0, 0],
@@ -207,7 +208,7 @@ oracleProperty({
       'どの向きに引いても、引き始めの点を角にして囲んだ範囲になる。丸は、短い辺が長い辺の 0.85 倍以上なら、短い辺を直径にした円になり、円も引き始めの点を角にして、囲んだ範囲の外に出ない。矢印は、引き始めから引き終わりへ向く。線で描く形だけが、引いたときに選んであった色と太さを持つ。矢印は長さが、ほかは短い辺が 4 画素より小さければ、押しただけとみなして何も作らない。',
     authority:
       '線の色と太さを選べて、円と楕円を描けるようにする依頼と、画像の編集を始めたときからの決まり',
-    limits: '4 つの向きと、22 通りの長さと、2 通りの線の色と太さ。',
+    limits: '4 つの向きと、23 通りの長さと、2 通りの線の色と太さ。',
   },
   histories: tools.flatMap((tool) =>
     lines.flatMap((line) =>
@@ -564,6 +565,13 @@ const tiled = (start: Point, widths: readonly number[], heights: readonly number
   ),
 });
 
+/** 区切りと、1 行目の幅の並びと、1 列目の高さの並び */
+const measured = (split: ReturnType<typeof blurBlocks>) => ({
+  split,
+  widths: split.blocks.slice(0, split.columns).map((block) => block.width),
+  heights: split.blocks.filter((_, i) => i % split.columns === 0).map((block) => block.height),
+});
+
 oracleProperty({
   id: 'photo-blur-blocks',
   owns: ['lib/image-edit.ts#blurBlocks'],
@@ -586,19 +594,16 @@ oracleProperty({
   driver: ({ photo, area }, observe) => {
     let result: unknown;
     try {
-      result = blurBlocks(photo, area);
+      result = measured(blurBlocks(photo, area));
     } catch (error) {
       result = String(error);
     }
     observe('区切り', result);
   },
   check: ({ area }, trace, smallest) => {
-    const split = trace[0]?.value as ReturnType<typeof blurBlocks> | string;
-    if (typeof split === 'string') return violation('区切り', split, '隙間なく行ごとに並ぶ');
-    const widths = split.blocks.slice(0, split.columns).map((block) => block.width);
-    const heights = split.blocks
-      .filter((_, i) => i % split.columns === 0)
-      .map((block) => block.height);
+    const seen = trace[0]?.value as ReturnType<typeof measured> | string;
+    if (typeof seen === 'string') return violation('区切り', seen, '隙間なく行ごとに並ぶ');
+    const { split, widths, heights } = seen;
     const wrong =
       differs('区切り', '隙間なく行ごとに並ぶ', split, tiled(area, widths, heights)) ??
       differs(
@@ -627,34 +632,36 @@ oracleProperty({
         trace.map((o) => {
           const split = tiled(at(0, 0), [33, 33], [43, 44, 43]);
           split.blocks.sort((a, b) => a.x - b.x || a.y - b.y);
-          return { ...o, value: split };
+          return { ...o, value: measured(split) };
         }),
     },
     {
       name: '端の余りをぼかさない',
       history: { enumerated: '1280×800・0,0・66×66' },
       law: '範囲をちょうど覆う',
-      corrupt: (trace) => trace.map((o) => ({ ...o, value: tiled(at(0, 0), [32, 32], [33, 33]) })),
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: measured(tiled(at(0, 0), [32, 32], [33, 33])) })),
     },
     {
       name: '端に細い余りを残す',
       history: { enumerated: '1280×800・0,0・66×66' },
       law: '同じ大きさに分ける',
       corrupt: (trace) =>
-        trace.map((o) => ({ ...o, value: tiled(at(0, 0), [32, 32, 2], [33, 33]) })),
+        trace.map((o) => ({ ...o, value: measured(tiled(at(0, 0), [32, 32, 2], [33, 33])) })),
     },
     {
       name: '文字が読める細かさに分ける',
       history: { enumerated: '1280×800・0,0・66×66' },
       law: '下限より小さくしない',
       corrupt: (trace) =>
-        trace.map((o) => ({ ...o, value: tiled(at(0, 0), [22, 22, 22], [33, 33]) })),
+        trace.map((o) => ({ ...o, value: measured(tiled(at(0, 0), [22, 22, 22], [33, 33])) })),
     },
     {
       name: '広い範囲を分けない',
       history: { enumerated: '1280×800・0,0・333×66' },
       law: '粗いままにしない',
-      corrupt: (trace) => trace.map((o) => ({ ...o, value: tiled(at(0, 0), [333], [33, 33]) })),
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: measured(tiled(at(0, 0), [333], [33, 33])) })),
     },
   ],
 });

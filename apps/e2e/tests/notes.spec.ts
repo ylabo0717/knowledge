@@ -969,7 +969,9 @@ test('横向きの写真を回し、選んだ色で丸を描き、番号と文�
       [x, y] as const,
     );
   // 直径 150 の円の左と右の端の線（太さ 6）の中ほど。囲んだ範囲いっぱいの楕円なら、右の端は 10 画素先になる
-  expect([await colorAt(43, 115), await colorAt(187, 115)]).toEqual(Array(2).fill('26,127,55,255'));
+  await expect
+    .poll(async () => [await colorAt(43, 115), await colorAt(187, 115)])
+    .toEqual(Array(2).fill('26,127,55,255'));
   await dialog.getByRole('button', { name: '番号' }).click();
   await writer.mouse.click(...(await at(0.5, 0.2)));
   await dialog.getByRole('button', { name: '文字' }).click();
