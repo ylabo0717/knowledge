@@ -179,10 +179,11 @@ const createCommentInput = commentShape.params.extend({
 });
 
 /** read_notifications の入力。REST ではどれか 1 つの形（union）で、ツールの入力は外側が object でなければならないので項目を並べる。組み合わせは API が確かめる */
-const [readOne, readNote, readShown] = input(contract.notifications.read).options;
+const [readOne, readNote, readComments, readShown] = input(contract.notifications.read).options;
 const readNotificationsInput = z.object({
   notificationId: readOne.shape.notificationId.optional(),
   noteId: readNote.shape.noteId.optional(),
+  commentIds: readComments.shape.commentIds.optional(),
   ...readShown.shape,
 });
 
@@ -195,7 +196,7 @@ const FIND_HANDLE =
 
 /** 通知を既読にするツールの説明に足す */
 const ONLY_SHOWN =
-  '。list_notifications で受け取った値だけを渡す。一覧を取っただけでは使わず、本人が確認したと言った通知にだけ使う';
+  '。list_notifications で受け取った値だけを渡し、本人が確認したと言った通知にだけ使う';
 
 /** フォローとミュートのツールの出力。返すのは変えた項目だけ */
 const followOrMute = output(contract.tags.follow)

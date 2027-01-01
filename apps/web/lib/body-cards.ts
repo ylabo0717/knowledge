@@ -1,5 +1,6 @@
 import type { ApiClient, CommentThread, LinkPreview } from './api';
 import { fillBodyWords } from './body-words';
+import { writtenComments } from './comment-pages';
 import { fillExternalVideos } from './external-video';
 import { withFileCards } from './file-cards';
 import {
@@ -108,12 +109,8 @@ export async function withCommentCards(
   api: CardApi,
   words: BodyWords,
 ): Promise<CommentThread[]> {
-  const comments = threads.flatMap((thread) => [
-    ...(thread.deleted ? [] : [thread]),
-    ...thread.replies,
-  ]);
   const notes = findNotes(
-    comments.flatMap((comment) => noteCardIds(comment.html)),
+    writtenComments(threads).flatMap((comment) => noteCardIds(comment.html)),
     api,
   );
   const carded = async <T extends { html: string }>(c: T): Promise<T> => ({

@@ -14,7 +14,7 @@ import {
 } from '../../components/ui/dialog';
 import { CommentIcon } from '../../components/ui/icons';
 import { browserApi, type NoteComment } from '../../lib/api';
-import { allComments } from '../../lib/comment-pages';
+import { allComments, writtenComments } from '../../lib/comment-pages';
 import type { EditorBody } from '../../lib/editor-body';
 import { commentAiLabel } from '../../lib/note-display';
 import { attachmentsIn } from '../../lib/publish-confirm';
@@ -63,9 +63,7 @@ export function AppendComment({
       setList('failed');
       return;
     }
-    const comments = result.data.flatMap((thread) =>
-      thread.deleted ? thread.replies : [thread, ...thread.replies],
-    );
+    const comments = writtenComments(result.data);
     if (!selected || !comments.some((c) => c.id === selected.id && c.body === selected.body)) {
       setList({ comments, changed: selected !== undefined, checking: false });
       return;

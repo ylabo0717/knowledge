@@ -144,6 +144,9 @@ export const backlink = noteSummary.extend({
 /** 内部リンクの下見（GET /notes/link-previews）で 1 回に送れるノートの ID の数 */
 export const LINK_PREVIEW_MAX = 30;
 
+/** 通知を既読にする要求（POST /notifications/read）で、1 回に送れるコメントの数 */
+export const READ_COMMENTS_MAX = 100;
+
 /**
  * 内部リンクの下見。excerpt は公開中の版の本文の書き出しの平文（見出し・コード・画像・カードを除き、長ければ「…」で縮める）。
  * 書き出しを作る前に公開したままのノートは null
@@ -6716,7 +6719,7 @@ export const contract = {
         path: '/notifications/read',
         summary: '通知を既読にする',
         description:
-          'notificationId を送るとその通知（まとめたいいねは指定した通知までの同じ行の分）を、noteId を送るとそのノートの通知を、through を送るとその通知と一覧でそれより後ろに並ぶ通知（すべて既読にするとき）を既読にし、まだ見ていない通知の数（unseen）と未読の通知の数（unread）を返す。既読にした通知は、見たことにもなる。followedThrough は一覧の followed の through で、フォロー中の新着をそこまで既読にする（まとめが消える）。through とは一緒に送れ、notificationId や noteId とは送れない。自分への通知でなければ何も変えない',
+          'notificationId でその通知（まとめたいいねはそこまでの同じ行の分）、noteId でそのノートの通知、commentIds でそのコメントの通知（付いたいいねは除く）、through で一覧のその通知から後ろ（すべて既読にするとき）を既読にし（見たことにもなる）、まだ見ていない数（unseen）と未読の数（unread）を返す。followedThrough は一覧の followed の through で、フォロー中の新着のまとめをそこまで既読にし、through とだけ一緒に送れる。ほかの人の通知は変えない',
         tags: ['notifications'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -6724,6 +6727,7 @@ export const contract = {
         z.union([
           z.strictObject({ notificationId: z.guid() }),
           z.strictObject({ noteId: z.guid() }),
+          z.strictObject({ commentIds: z.array(z.guid()).min(1).max(READ_COMMENTS_MAX) }),
           shownNotifications,
         ]),
       )
