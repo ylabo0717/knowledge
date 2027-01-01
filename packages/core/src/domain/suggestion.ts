@@ -198,9 +198,27 @@ const startsOf = (text: string, part: string): number[] => {
 const withoutMarks = (text: string) => text.replace(/<[^<>]*>|\]\([^()]*\)|[*_~`\\[]/g, '');
 
 const LETTER = /^[\p{L}\p{N}]$/u;
-/** 原文で隣の字 written と、画面で隣の字 shown が食い違うか。記法の字は画面に出ないので、文字と数字だけで決める */
-const differs = (written: string | undefined, shown: string | undefined) =>
-  written !== undefined && shown !== undefined && LETTER.test(written) && written !== shown;
+/** 行を改める所。画面に出ない行頭の記法と、表のセルの境も、画面では行を改める */
+const LINE_START = /(?:\||\n[ \t]*(?:(?:#{1,6}|[-*+]|\d{1,9}[.)])[ \t]+|>[ \t]*)*)[ \t]*$/;
+const LINE_END = /^[ \t]*(?:\r?\n|\|)/;
+/** 行を改める所かを見分けるのに読む文字の数。1 行が長い本文でも、手間が行の長さによらないようにする */
+const NEAR = 64;
+
+/** 原文の at にある文の隣の字が、画面で読んだ文の隣の字と食い違うか。ほかの記法の字は画面に出ないので、食い違うとはしない */
+function differsNearby(body: string, at: number, { exact, prefix, suffix }: ReadText): boolean {
+  const end = at + exact.length;
+  const before = (at <= NEAR ? '\n' : '') + body.slice(Math.max(0, at - NEAR), at);
+  const after = body.slice(end, end + NEAR) + (body.length <= end + NEAR ? '\n' : '');
+  const differs = (written: string | undefined, shown: string | undefined, breaks: boolean) =>
+    shown !== undefined &&
+    (breaks
+      ? LETTER.test(shown)
+      : written !== undefined && LETTER.test(written) && written !== shown);
+  return (
+    differs(before.at(-1), prefix.at(-1), LINE_START.test(before)) ||
+    differs(after[0], suffix[0], LINE_END.test(after))
+  );
+}
 
 /** 文字のまま画面に出る range の中の at にある文が、読んだ文でありうるか。前後の字を、分かる所まで比べる */
 function mayBeRead(
@@ -226,7 +244,7 @@ export function targetOfRead(
   read: ReadText,
 ): { target: TextTarget; at: number } | Exclude<PlaceRefusal, 'text_not_found'> {
   const { body, blocks } = parsed;
-  const { exact, prefix, suffix } = read;
+  const { exact } = read;
   const starts = startsOf(body, exact);
   if (starts.length === 0) return 'original_not_plain';
   // 装飾やリンクをまたいで同じ文に見える所は、原文では続いていないので比べられない
@@ -234,19 +252,13 @@ export function targetOfRead(
     return 'text_not_unique';
   }
   /** ありうる所。block がなければ、文字のまま画面に出る所ではない */
-  const possible: { at: number; block?: TextBlock }[] = [];
+  const possible: { at: number; block: TextBlock | undefined }[] = [];
   for (const at of starts) {
+    if (differsNearby(body, at, read)) continue;
     const shows = ({ start, end }: BodyRange) => start <= at && at + exact.length <= end;
     const block = blocks.find(({ plain }) => plain.some(shows));
     const range = block?.plain.find(shows);
-    if (block !== undefined && range !== undefined) {
-      if (mayBeRead(body, range, at, read)) possible.push({ at, block });
-    } else if (
-      !differs(body[at - 1], prefix.at(-1)) &&
-      !differs(body[at + exact.length], suffix[0])
-    ) {
-      possible.push({ at });
-    }
+    if (range === undefined || mayBeRead(body, range, at, read)) possible.push({ at, block });
   }
   if (possible.every(({ block }) => block === undefined)) return 'original_not_plain';
   const [found, another] = possible;

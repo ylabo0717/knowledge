@@ -378,13 +378,14 @@ oracleProperty({
       block.plain.some((range) => range.start <= start && start + length <= range.end),
     );
     const contiguous = part.every(({ at }, i) => at === start + i);
-    // 隣の字まで届いた前後の文字が、もう 1 つの所の、原文でも隣にある文字と違う
+    // 隣の字まで届いた前後の文字が、もう 1 つの所の、原文でも隣にある文字か行の切れ目と違う
     const apart = (other: number, offset: number) => {
       const read = context > 0 ? shown[from + offset]?.char : undefined;
+      if (read === undefined) return false;
       const near = shown[other + offset];
-      const next = shown[other + (offset < 0 ? 0 : offset - 1)]?.at;
-      const adjacent = near?.at === (next ?? Number.NaN) + (offset < 0 ? -1 : 1);
-      return read !== undefined && adjacent && near?.char !== read;
+      if (near === undefined || near.at === null) return read !== '\n';
+      const edge = shown[other + (offset < 0 ? 0 : offset - 1)]?.at ?? Number.NaN;
+      return near.at === edge + (offset < 0 ? -1 : 1) && near.char !== read;
     };
     const told = startsIn(text, text.slice(from, from + length)).every((other) => {
       if (other === from) return true;
