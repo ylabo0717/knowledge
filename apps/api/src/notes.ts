@@ -210,6 +210,7 @@ function toDraftOutput(draft: NoteDraft, secrets: ContentScan): z.input<typeof n
     trashScope: scopeTag(trashScope(draft)),
     publishedRevision: draft.publishedRevision,
     hasUnpublishedChanges: draft.hasUnpublishedChanges,
+    hasUnpublishedAgentEdits: draft.hasUnpublishedAgentEdits,
     relationIds: draft.relations.map(({ id }) => id),
     relationsChanged: draft.relationsChanged,
     createdByType: draft.createdByType,

@@ -265,6 +265,7 @@ export async function createNote(
         startedAt: at,
         endedAt: at,
         trigger: 'agent',
+        agentRevision: 1,
       },
       { before: '', body: input.body },
     );
@@ -873,7 +874,7 @@ export async function overwriteDraft(
   deps: Pick<NoteDeps, 'ids' | 'clock'> & { notes: Pick<NoteRepository, 'update'> },
   viewer: Viewer,
   id: string,
-  target: NoteContent | null,
+  target: (NoteContent & Pick<Revision, 'agentRevision'>) | null,
   allowed: (current: NoteForUpdate) => boolean,
 ): Promise<RestoreRevisionResult> {
   const at = deps.clock.now();
@@ -899,6 +900,7 @@ export async function overwriteDraft(
           noteId: id,
           viewer,
           trigger: 'restore',
+          agentRevision: target.agentRevision,
           body: target.body,
           at,
         }),
@@ -2352,6 +2354,7 @@ function sessionRevision(
       startedAt: session.startedAt,
       endedAt: session.lastEditedAt,
       trigger,
+      agentRevision: latest?.agentRevision ?? null,
     },
     { before: latest?.body ?? '', body: current.body },
   );
@@ -2364,23 +2367,33 @@ function sessionRevision(
 function standaloneRevisions(
   ids: IdGenerator,
   current: NoteForUpdate,
-  write: { noteId: string; viewer: Viewer; trigger: RevisionTrigger; body: string; at: Date },
+  write: {
+    noteId: string;
+    viewer: Viewer;
+    trigger: RevisionTrigger;
+    /** 人が前の版に戻すときの、戻した先の版の agentRevision */
+    agentRevision?: number | null;
+    body: string;
+    at: Date;
+  },
 ): Pick<NoteUpdate, 'history' | 'events'> {
-  const { noteId, viewer, trigger, body, at } = write;
+  const { noteId, viewer, trigger, agentRevision = null, body, at } = write;
   const { session } = current;
   const interrupted =
     session === null ? null : sessionRevision(ids, current, session, 'interrupted');
-  const latestNumber = interrupted?.number ?? current.latestRevision?.number ?? 0;
+  const number = (interrupted?.number ?? current.latestRevision?.number ?? 0) + 1;
   const revision = newRevision(
     {
       id: ids.newId(),
-      number: latestNumber + 1,
+      number,
       authorId: viewer.userId,
       authorType: authorTypeOf(viewer),
       tokenId: viewer.kind === 'token' ? viewer.tokenId : null,
       startedAt: at,
       endedAt: at,
       trigger,
+      // AI が戻したときも、人の続きを消していることがあるので、AI の書き込みとして扱う
+      agentRevision: viewer.kind === 'token' ? number : agentRevision,
     },
     { before: current.body, body },
   );

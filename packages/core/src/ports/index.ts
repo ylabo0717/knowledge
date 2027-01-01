@@ -691,7 +691,13 @@ export interface NoteForUpdate {
   /** 編集中の人のセッション。閉じていれば null */
   session: OpenSession | null;
   /** 最新の版。まだ版がなければ null */
-  latestRevision: { id: string; number: number; body: string; authorType: AuthorType } | null;
+  latestRevision: {
+    id: string;
+    number: number;
+    body: string;
+    authorType: AuthorType;
+    agentRevision: number | null;
+  } | null;
   /** 公開中の版。まだ公開していなければ null */
   publishedRevision: {
     id: string;

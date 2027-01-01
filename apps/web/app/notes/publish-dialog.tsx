@@ -613,6 +613,17 @@ function Confirming({
             onKeep={(keep) => setClearFrom(keep ? null : base)}
           />
         )}
+        {note?.hasUnpublishedAgentEdits && (
+          <p className="m-0" role="note">
+            {t.rich('agentEdits', {
+              a: (text) => (
+                <Link href={`/notes/${note.id}/revisions`} className={textLink}>
+                  {text}
+                </Link>
+              ),
+            })}
+          </p>
+        )}
         {plan.review === 'settings' ? (
           <Settings
             state={state}

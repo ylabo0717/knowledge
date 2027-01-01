@@ -55,6 +55,7 @@ export async function publishChapter(
         charsAdded: 2,
         charsRemoved: 0,
         trigger: 'publish',
+        agentRevision: null,
       },
       renderedHtml: '<p>本文</p>',
       excerpt: '本文',

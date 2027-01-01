@@ -74,6 +74,7 @@ type NoteRef = Pick<
   | 'readers'
   | 'coEditors'
   | 'hasUnpublishedChanges'
+  | 'hasUnpublishedAgentEdits'
   | 'relationIds'
   | 'relationsChanged'
   | 'acceptsComments'
@@ -499,6 +500,7 @@ export const refOf = (note: NoteDraft): NoteRef => ({
   readers: note.readers,
   coEditors: note.coEditors,
   hasUnpublishedChanges: note.hasUnpublishedChanges,
+  hasUnpublishedAgentEdits: note.hasUnpublishedAgentEdits,
   relationIds: note.relationIds,
   relationsChanged: note.relationsChanged,
   acceptsComments: note.acceptsComments,
@@ -1080,6 +1082,9 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
             ...note,
             ...arrived,
             hasUnpublishedChanges: !sameContent(state.saved, published.content),
+            // 公開した内容と違う下書きは、公開のあとにサーバーから受け取ったもの。AI の編集が残っているかも、そのときの答えが正しい
+            hasUnpublishedAgentEdits:
+              note.hasUnpublishedAgentEdits && !sameContent(state.saved, published.content),
           },
           target: arrived,
           targetChanged: null,

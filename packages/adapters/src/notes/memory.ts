@@ -331,6 +331,11 @@ export class MemoryNoteRepository implements NoteRepository {
   }
 
   private draftOf(row: NoteRow): NoteDraft {
+    // 中核の publishNote と同じ決まり。公開したことがあれば内容がすべて同じかを比べ、なければ書いたものがあるか
+    const hasUnpublishedChanges =
+      row.published === null
+        ? row.session !== null || row.revisions.length > 0
+        : !sameContent(row, row.published.revision);
     return {
       trashGeneration: row.trashGeneration,
       id: row.id,
@@ -349,11 +354,10 @@ export class MemoryNoteRepository implements NoteRepository {
       relations: structuredClone(row.relations),
       version: row.version,
       publishedRevision: row.published?.revision.number ?? null,
-      // 中核の publishNote と同じ決まり。公開したことがあれば内容がすべて同じかを比べ、なければ書いたものがあるか
-      hasUnpublishedChanges:
-        row.published === null
-          ? row.session !== null || row.revisions.length > 0
-          : !sameContent(row, row.published.revision),
+      hasUnpublishedChanges,
+      hasUnpublishedAgentEdits:
+        hasUnpublishedChanges &&
+        (row.revisions.at(-1)?.agentRevision ?? 0) > (row.published?.revision.number ?? 0),
       relationsChanged: !sameRelations(row.relations, row.published?.revision.relations ?? []),
       pinned: row.pinned,
       acceptsComments: row.acceptsComments,
@@ -799,7 +803,7 @@ export class MemoryNoteRepository implements NoteRepository {
 
   async listRevisions(noteId: string, scope: RevisionScope): Promise<RevisionSummary[]> {
     return this.revisionsIn(noteId, scope)
-      .map(({ tags, emoji, aiGenerated, body, relations, ...summary }) => summary)
+      .map(({ tags, emoji, aiGenerated, body, relations, agentRevision, ...summary }) => summary)
       .toReversed();
   }
 
@@ -1387,6 +1391,7 @@ const revisionRow = (
   tokenId: revision.tokenId,
   authorType: revision.authorType,
   trigger: revision.trigger,
+  agentRevision: revision.agentRevision,
   charsAdded: revision.charsAdded,
   charsRemoved: revision.charsRemoved,
   startedAt: revision.startedAt,
@@ -1439,7 +1444,13 @@ const forUpdate = (row: NoteRow): Omit<NoteForUpdate, 'readers' | 'coEditors'> =
     sessionGeneration: row.sessionGeneration,
     session: row.session,
     latestRevision: latest
-      ? { id: latest.id, number: latest.number, body: latest.body, authorType: latest.authorType }
+      ? {
+          id: latest.id,
+          number: latest.number,
+          body: latest.body,
+          authorType: latest.authorType,
+          agentRevision: latest.agentRevision,
+        }
       : null,
     publishedRevision: published
       ? {

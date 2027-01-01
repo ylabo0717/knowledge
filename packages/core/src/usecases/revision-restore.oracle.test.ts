@@ -67,7 +67,13 @@ oracleProperty({
       sessionGeneration: 1,
       trashGeneration: 0,
       session: null,
-      latestRevision: { id: 'r', number: 1, body: target.body, authorType: 'human' },
+      latestRevision: {
+        id: 'r',
+        number: 1,
+        body: target.body,
+        authorType: 'human',
+        agentRevision: null,
+      },
       publishedRevision: null,
       sharedRevision: null,
       lastFeedAt: null,
@@ -85,6 +91,7 @@ oracleProperty({
         createdAt: at,
         startedAt: at,
         endedAt: at,
+        agentRevision: null,
       }),
       update: async (_id, decide) => {
         const decision = decide(current);
@@ -100,6 +107,7 @@ oracleProperty({
             createdByType: 'human',
             editing: null,
             hasUnpublishedChanges: true,
+            hasUnpublishedAgentEdits: false,
             relationsChanged: false,
             pinned: false,
             acceptsComments: true,

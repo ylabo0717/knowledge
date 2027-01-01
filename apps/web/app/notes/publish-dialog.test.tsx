@@ -58,6 +58,7 @@ const unpublished = (over: Partial<Draft> = {}, createdByType: 'human' | 'agent'
     readers: [],
     coEditors: [],
     hasUnpublishedChanges: true,
+    hasUnpublishedAgentEdits: false,
     relationIds: [],
     relationsChanged: false,
     acceptsComments: true,
@@ -190,6 +191,27 @@ it.each([
     expect(appearance()?.querySelector('[title="AI が半分以上を書いたノート"]') !== null).toBe(
       aiGenerated,
     );
+  },
+);
+
+it.each([
+  { edited: true, publishedRevision: null },
+  { edited: true, publishedRevision: 1 },
+  { edited: false, publishedRevision: null },
+  { edited: false, publishedRevision: 1 },
+])(
+  '下書きに AI の編集が入っていれば、確定する前に伝え、変更履歴へ案内する（%o）',
+  async ({ edited, publishedRevision }) => {
+    const { target, ...state } = unpublished();
+    if (state.note.id === null) throw new Error('まだ作っていない');
+    await show({
+      ...state,
+      note: { ...state.note, publishedRevision, hasUnpublishedAgentEdits: edited },
+      target: { ...target, publishedRevision },
+    });
+    await press(publishedRevision === null ? '公開設定へ' : '変更を確認');
+    expect(dialog()?.textContent?.includes('AI が編集した内容')).toBe(edited);
+    expect(dialog()?.querySelector('a[href="/notes/n-1/revisions"]') !== null).toBe(edited);
   },
 );
 

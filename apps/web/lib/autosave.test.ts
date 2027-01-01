@@ -119,6 +119,7 @@ const published = (version: number, revision: number): AutosaveEvent => ({
     readers: [],
     coEditors: [],
     hasUnpublishedChanges: false,
+    hasUnpublishedAgentEdits: false,
     relationIds: [],
     relationsChanged: false,
     acceptsComments: true,
@@ -144,6 +145,7 @@ const latest = (version: number, title: string, markdown: string): NoteDraft => 
   coEditors: [],
   editing: null,
   hasUnpublishedChanges: true,
+  hasUnpublishedAgentEdits: false,
   relationIds: [],
   relationsChanged: false,
   lastEditedByType: 'agent',
@@ -188,6 +190,7 @@ const existing = () =>
     readers: [],
     coEditors: [],
     hasUnpublishedChanges: true,
+    hasUnpublishedAgentEdits: false,
     relationIds: [],
     relationsChanged: false,
     acceptsComments: true,
@@ -1548,6 +1551,18 @@ describe('保存はできて、公開の結果だけが分からない', () => {
     expect(state.targetChanged).toBeNull();
   });
 
+  it('公開が届いていたと分かったら、AI の編集は公開したことにする', () => {
+    const edited = initialAutosave({
+      ...latest(3, '題', '本文'),
+      hasUnpublishedAgentEdits: true,
+    });
+    const { state } = run(edited, publish, lost, checked());
+    expect(state.note).toMatchObject({ hasUnpublishedAgentEdits: false });
+    // 届いていなければ、まだ公開していない
+    const { state: kept } = run(edited, publish, lost, notYetPublished);
+    expect(kept.note).toMatchObject({ hasUnpublishedAgentEdits: true });
+  });
+
   it('公開中の版のタグは表記をそろえてあるので、そろえて比べる', () => {
     const tagged = initialAutosave({
       ...refOf(latest(3, '題', '本文')),
@@ -1924,6 +1939,7 @@ describe('公開先（公開範囲と、比べる公開中の版）を確かめ�
       readers: [],
       coEditors: [],
       hasUnpublishedChanges: false,
+      hasUnpublishedAgentEdits: false,
       relationIds: [],
       relationsChanged: false,
       acceptsComments: true,
@@ -2706,6 +2722,7 @@ describe('この画面での公開の結果（lastPublish）', () => {
       readers: [],
       coEditors: [],
       hasUnpublishedChanges: true,
+      hasUnpublishedAgentEdits: false,
       relationIds: [],
       relationsChanged: false,
       acceptsComments: true,
