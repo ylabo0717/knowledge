@@ -176,19 +176,17 @@ export class PostgresNotificationRepository implements NotificationRepository {
           isNull(notifications.readAt),
           eq(notifications.recipientId, recipientId),
           eq(notifications.noteId, noteId),
-          commentId === null
-            ? isNull(notifications.commentId)
-            : eq(notifications.commentId, commentId),
+          sql`${notifications.commentId} is not distinct from ${commentId}`,
         ),
       );
     return rows.map(({ id }) => id);
   }
 
-  async postpone(id: string, at: Date): Promise<void> {
-    await this.db
-      .update(notifications)
-      .set({ postponedAt: at })
-      .where(and(eq(notifications.id, id), isNull(notifications.outcome)));
+  async postpone(ids: string[], at: Date): Promise<void> {
+    await this.mark({ postponedAt: at }, [
+      inArray(notifications.id, ids),
+      isNull(notifications.outcome),
+    ]);
   }
 
   async expirePending(before: Date, at: Date): Promise<number> {
@@ -207,10 +205,10 @@ export class PostgresNotificationRepository implements NotificationRepository {
   }
 
   async finish(ids: string[], outcome: NotificationOutcome, at: Date): Promise<void> {
-    await this.db
-      .update(notifications)
-      .set({ outcome, finishedAt: at })
-      .where(and(inArray(notifications.id, ids), isNull(notifications.outcome)));
+    await this.mark({ outcome, finishedAt: at }, [
+      inArray(notifications.id, ids),
+      isNull(notifications.outcome),
+    ]);
   }
 
   async list(
@@ -300,7 +298,7 @@ export class PostgresNotificationRepository implements NotificationRepository {
   }
 
   /**
-   * where のどれにも当たる通知をまとめて書き換える。同じ通知を別の順に押さえると、同時に届いた「見た」と「読んだ」が互いに待ち合うので、
+   * where のどれにも当たる通知をまとめて書き換える。同じ通知を別の順に押さえると、同時に届いた「見た」「読んだ」や、メールの結果の記録が互いに待ち合うので、
    * ID の順に押さえてから書く（1 つの update が行を押さえる順は、DB の実行計画しだいで決まらない）
    */
   private async mark(set: PgUpdateSetSource<typeof notifications>, where: SQL[]): Promise<void> {

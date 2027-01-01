@@ -173,9 +173,8 @@ function memoryNotifications() {
         .filter((r) => r.recipientId === target.recipientId && r.noteId === target.noteId)
         .filter((r) => r.commentId === target.commentId)
         .map((r) => r.id),
-    postpone: async (id, at) => {
-      const row = rows.find((r) => r.id === id);
-      if (row) row.postponedAt = at;
+    postpone: async (ids, at) => {
+      for (const row of rows) if (ids.includes(row.id)) row.postponedAt = at;
     },
     expirePending: async (before) => {
       const old = rows.filter((r) => r.outcome === null && r.createdAt < before);
@@ -825,6 +824,35 @@ describe('notifyLike', () => {
     s.refused.clear();
     expect(await sendNotifications(s.deps)).toEqual(result({ sent: 1 }));
     expect(s.sent[0]?.subject).toContain('2 件');
+  });
+
+  it('1 度に読む数より多いいいねをまとめたメールを送れなくても、ほかの人への知らせを同じ回に送る', async () => {
+    const s = setup();
+    for (let i = 0; i < 250; i++) await notifyLike(s.deps, 'n-1', `u-${i}`);
+    s.advance(LIKE_MAIL_WAIT_MS);
+    s.notes.set('n-2', note('n-2', 'carol'));
+    s.comments.set('c-2', comment('c-2', 'bob', { noteId: 'n-2' }));
+    await notifyComment(s.deps, 'c-2');
+    s.refused.add('alice@mail.example.com');
+    const { sent, failed } = await sendNotifications(s.deps);
+    expect([sent, failed.length]).toEqual([1, 1]);
+    expect(s.sent[0]?.to).toBe('carol@mail.example.com');
+  });
+
+  it('送る直前に読まれたら送らず、次の回に読んだものとして片付ける', async () => {
+    const s = setup();
+    await waitedLike(s, 'n-1', 'bob');
+    const notifications = {
+      ...s.deps.notifications,
+      listPendingLikes: async (target: PendingNotification) => {
+        for (const row of s.rows) row.read = true;
+        return s.deps.notifications.listPendingLikes(target);
+      },
+    };
+    expect(await sendNotifications({ ...s.deps, notifications })).toEqual(result());
+    expect(s.sent).toEqual([]);
+    expect(await sendNotifications(s.deps)).toEqual(result({ dropped: 1 }));
+    expect(s.rows.map((r) => r.outcome)).toEqual(['read']);
   });
 });
 

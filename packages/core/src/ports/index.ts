@@ -3113,8 +3113,8 @@ export interface NotificationRepository {
   listPendingLikes(
     target: Pick<NotificationTarget, 'recipientId' | 'noteId' | 'commentId'>,
   ): Promise<string[]>;
-  /** 送れなかったことを記録し、次から listPending の後ろへ回す */
-  postpone(id: string, at: Date): Promise<void>;
+  /** ids の通知を送れなかったことを記録し、次から listPending の後ろへ回す */
+  postpone(ids: string[], at: Date): Promise<void>;
   /** before より前に作った、まだ送っていない通知をすべて時間切れ（expired）にし、その数を返す */
   expirePending(before: Date, at: Date): Promise<number>;
   /** before までにメールの結果を記録した、初めて公開した知らせ（published）を消し、消した数を返す。ほかの種類と、まだ送っていないものは消さない */

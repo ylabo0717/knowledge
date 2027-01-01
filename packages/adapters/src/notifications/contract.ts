@@ -86,7 +86,7 @@ export function describeNotificationRepository(
     it('大勢に送る初めて公開した知らせは、あとからできたほかの通知のあとに返す。送れなかった通知よりは先に返す', async () => {
       const f = await create();
       const failed = await add(f, target());
-      await f.repository.postpone(failed, later(500));
+      await f.repository.postpone([failed], later(500));
       const published = await add(f, target({ kind: 'published', commentId: null }));
       const comment = await add(f, target(), later(1000));
       expect((await f.repository.listPending(10)).map((n) => n.id)).toEqual([
@@ -195,8 +195,8 @@ export function describeNotificationRepository(
         await add(f, target()),
         await add(f, target(), later(5000)),
       ];
-      await f.repository.postpone(b, later(2000));
-      await f.repository.postpone(a, later(3000));
+      await f.repository.postpone([b], later(2000));
+      await f.repository.postpone([a], later(3000));
       expect((await f.repository.listPending(10)).map((n) => n.id)).toEqual([c, d, b, a]);
       expect((await f.repository.listPending(2)).map((n) => n.id)).toEqual([c, d]);
     });
@@ -242,7 +242,7 @@ export function describeNotificationRepository(
       const sent = await add(f, target());
       await f.repository.finish([sent], 'sent', later(500));
       await add(f, target());
-      await f.repository.postpone(await add(f, target()), later(500));
+      await f.repository.postpone([await add(f, target())], later(500));
       const kept = await add(f, target(), later(1000));
       expect(await f.repository.expirePending(later(1000), later(2000))).toBe(2);
       expect((await f.repository.listPending(10)).map((n) => n.id)).toEqual([kept]);
@@ -270,7 +270,7 @@ export function describeNotificationRepository(
       const id = await add(f, n);
       await add(f, target());
       expect(await f.repository.findPending(id)).toEqual((await f.repository.listPending(1))[0]);
-      await f.repository.postpone(id, later(500));
+      await f.repository.postpone([id], later(500));
       await f.repository.markRead(n.recipientId, { noteId: n.noteId }, later(1000));
       expect(await f.repository.findPending(id)).toMatchObject({ id, read: true });
       await f.repository.finish([id], 'read', later(2000));

@@ -376,7 +376,8 @@ const MAX_FAILURES = 100;
 
 /**
  * いいねのメールを、付いてから待つ時間。この間に同じノートかコメントに付いたほかのいいねと、1 通にまとめる。
- * いちばん古いいいねから数えるので、付き続けても、これより長くは待たない
+ * いちばん古いいいねから数えるので、付き続けても、これより長くは待たない。
+ * 待つ間に取り消されたいいねも数える。付いたことはベルにも残り、取り消しても消えないので、数をそろえる
  */
 export const LIKE_MAIL_WAIT_MS = 30 * 60 * 1000;
 
@@ -414,7 +415,6 @@ async function mailContent(
   deps: SendNotificationDeps,
   n: PendingNotification,
   recipient: User,
-  likes: number,
 ): Promise<NotificationMailContent | null> {
   if (recipient.disabled) return null;
   const noteUrl = `${deps.webOrigin}/notes/${n.noteId}`;
@@ -440,7 +440,8 @@ async function mailContent(
       settingsUrl,
       url,
       comment: comment?.body ?? null,
-      count: likes,
+      // まとめる数は、送ると決めてから数える
+      count: 1,
     };
   }
   if (n.kind === 'shared') {
@@ -586,10 +587,10 @@ export async function sendNotifications(
     new Date(startedAt),
   );
   let templates: Awaited<ReturnType<typeof mailTemplates>> | undefined;
-  /** この回に送れなかったメールにまとめた通知。同じメールを、まとめた数だけ送り直さない */
-  const failed = new Set<string>();
+  /** この回に送ったか送れなかったメールにまとめた通知。同じメールを、まとめた数だけ送り直さない */
+  const mailed = new Set<string>();
   for await (const id of pendingIds(deps)) {
-    if (failed.has(id)) continue;
+    if (mailed.has(id)) continue;
     const now = deps.clock.now();
     if (deps.stopping?.aborted || now.getTime() - startedAt >= MAIL_RUN_LIMIT_MS) break;
     // メールのサーバーが止まっている間に、たまった通知の数だけ失敗とログを重ねない
@@ -597,10 +598,7 @@ export async function sendNotifications(
     const n = await deps.notifications.findPending(id);
     if (n === null) continue;
     const recipient = await deps.users.findById(n.recipientId);
-    // 読まれた n は送らずに片付けるので、ほかのいいねを道連れにしない
-    const ids =
-      n.kind === 'like' && !n.read ? await deps.notifications.listPendingLikes(n) : [n.id];
-    const content = recipient && (await mailContent(deps, n, recipient, ids.length));
+    const content = recipient && (await mailContent(deps, n, recipient));
     if (!content) {
       await deps.notifications.finish([n.id], 'dropped', now);
       result.dropped++;
@@ -618,14 +616,19 @@ export async function sendNotifications(
       result.dropped++;
       continue;
     }
+    const ids = content.kind === 'like' ? await deps.notifications.listPendingLikes(n) : [n.id];
+    // 確かめている間に読まれた。次の回に、読んだものとして片付ける
+    if (!ids.includes(n.id)) continue;
+    for (const merged of ids) mailed.add(merged);
+    const counted = content.kind === 'like' ? { ...content, count: ids.length } : content;
     templates ??= await mailTemplates(deps);
     try {
-      const mail = notificationMail(content, mailLocale(recipient), templates);
+      const mail = notificationMail(counted, mailLocale(recipient), templates);
       await deps.mailer.send({ to: recipient.email, ...mail });
     } catch (error) {
-      await deps.notifications.postpone(n.id, deps.clock.now());
+      // まとめたものもすべて後ろへ回す。残すと列の先頭を埋め、ほかの通知まで止める
+      await deps.notifications.postpone(ids, deps.clock.now());
       result.failed.push({ id: n.id, error });
-      for (const merged of ids) failed.add(merged);
       continue;
     }
     await deps.notifications.finish(ids, 'sent', deps.clock.now());

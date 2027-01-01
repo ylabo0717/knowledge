@@ -121,8 +121,8 @@ async function play(history: Step[]): Promise<Sent[]> {
           .filter((r) => !r.read && r.noteId === n.noteId && r.commentId === n.commentId)
           .map((r) => r.id),
       findPending: async (id: string) => pending().find((r) => r.id === id) ?? null,
-      postpone: async (id: string, at: Date) => {
-        for (const row of rows) if (row.id === id) row.postponed = at.getTime();
+      postpone: async (postponed: string[], at: Date) => {
+        for (const row of rows) if (postponed.includes(row.id)) row.postponed = at.getTime();
       },
       expirePending: async () => 0,
       finish: async (finished: string[]) => {

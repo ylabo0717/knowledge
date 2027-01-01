@@ -109,9 +109,9 @@ export class MemoryNotificationRepository implements NotificationRepository {
       .map((r) => r.id);
   }
 
-  async postpone(id: string, at: Date): Promise<void> {
-    const row = this.rows.find((r) => r.id === id && r.outcome === null);
-    if (row) row.postponedAt = at;
+  async postpone(ids: string[], at: Date): Promise<void> {
+    const pending = this.rows.filter((r) => ids.includes(r.id) && r.outcome === null);
+    for (const row of pending) row.postponedAt = at;
   }
 
   async expirePending(before: Date, at: Date): Promise<number> {
