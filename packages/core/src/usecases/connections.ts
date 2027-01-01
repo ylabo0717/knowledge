@@ -18,7 +18,7 @@ import {
 import type { LinkContext, Note, PublishedNote, Viewer } from '../domain/note.js';
 import type { RelationKind } from '../domain/relation.js';
 import { relationPlacesIn } from '../domain/relation-place.js';
-import { sharedTagNames } from '../domain/tag.js';
+import { sharedTagNames, type TagKey, tagKey } from '../domain/tag.js';
 import type { NoteRepository, SearchCursor, SearchIndex } from '../ports/index.js';
 import { getNote } from './notes.js';
 import { publishedPlaces } from './published-places.js';
@@ -28,12 +28,6 @@ import { publishedPlaces } from './published-places.js';
  * 続くノートでも、手間を抑える
  */
 const CHECKED_RELATIONS_MAX = 50;
-
-/**
- * 起点にタグがあるときに、コードごとに探す件数。共通のタグがあるものを、返す件数より多くから選ぶ。契約の CONNECTIONS_MAX_LIMIT より 1 件多くし、
- * 変えるときは一緒に変える。返す件数によらず同じにして、limit を変えても並びが変わらないようにする
- */
-const TAGGED_CANDIDATES = 21;
 
 const NO_MENTIONS: ConnectionMentions = { titles: new Map(), codes: [], codesOmitted: false };
 
@@ -124,13 +118,12 @@ export async function listConnections(
   const linked = relations.filter((r) => r.direction === 'outgoing');
   const excluded = new Set([source.id, ...[...typed, ...linked].map((r) => r.note.id)]);
   const first = requested.slice(0, room);
-  // 候補を置ける件数。残りがあるかを知るために、少なくとも 1 件多く探す
-  const slots = room - first.length;
-  const enough = source.tags.length > 0 && slots > 0 ? TAGGED_CANDIDATES : slots + 1;
-  const found = await findCandidates(deps, viewer, mentions, titled, excluded, enough);
+  // 候補を置ける件数と、残りがあるかを知るための 1 件
+  const enough = room - first.length + 1;
+  const found = await findCandidates(deps, viewer, source, mentions, titled, excluded, enough);
   const candidates = rankCandidates(source.tags, mentions, found);
 
-  const picked = candidates.slice(0, slots);
+  const picked = candidates.slice(0, room - first.length);
   const typedRelations = typed.slice(0, limit - first.length - picked.length);
   const last = around.slice(0, limit - typedRelations.length - first.length - picked.length);
   const suggestions = await withReasons(deps, viewer, source, mentions, picked, titled);
@@ -199,11 +192,12 @@ async function confirmed(
 
 /**
  * 起点の言及から、excluded を除いた候補を集める。題で言及したノートはすべて、同じコードのあるノートはコードごとに、候補の並び
- * （rankCandidates）の先頭から enough 件そろうところまで
+ * （rankCandidates）の先頭から enough 件そろうところまで。共通のタグがあるものは先に並ぶので、同じコードのノートが多くても漏れないよう別に探す
  */
 async function findCandidates(
   deps: ConnectionDeps,
   viewer: Viewer,
+  source: Note,
   { titles, codes }: ConnectionMentions,
   titled: readonly PublishedNote[],
   excluded: ReadonlySet<string>,
@@ -215,15 +209,18 @@ async function findCandidates(
       const text = target.note.title;
       return { ...target, mention: { text, at: titles.get(text) ?? 0 } };
     });
+  const tagFilters = source.tags.length > 0 ? [source.tags.map(tagKey), undefined] : [undefined];
   const byCode = await Promise.all(
-    codes.map((code) => findByCode(deps, viewer, code, excluded, enough)),
+    codes.flatMap((code) =>
+      tagFilters.map((anyTagOf) => findByCode(deps, viewer, code, anyTagOf, excluded, enough)),
+    ),
   );
   return [...byTitle, ...byCode.flat()];
 }
 
 /**
  * コードを題か、本文の読む画面に出るところに持つノートを、題にあるもの、古いとしていないものが先の、公開した日時の新しい順に、excluded を除いて enough 件そろうか
- * 尽きるまで索引から引く。索引に残った、もう読めないノートは除くので、1 ページの件数がそろわなくても続きを読む。
+ * 尽きるまで索引から引く。anyTagOf を渡せば、そのタグのどれかが付いたものだけ。索引に残った、もう読めないノートは除くので、1 ページの件数がそろわなくても続きを読む。
  * 索引の版が公開中の版と違うノートは、コードがいまもあるか分からないので、索引が追いつくまで候補にしない（本文を読んで確かめると、コードと候補の数だけ
  * 長い本文を読むことになる）
  */
@@ -231,6 +228,7 @@ async function findByCode(
   deps: ConnectionDeps,
   viewer: Viewer,
   code: Mention,
+  anyTagOf: readonly TagKey[] | undefined,
   excluded: ReadonlySet<string>,
   enough: number,
 ): Promise<FoundNote[]> {
@@ -241,6 +239,7 @@ async function findByCode(
       code: codeKey(code.text),
       readableBy: viewer.userId,
       excluding: [...excluded],
+      anyTagOf,
       after,
       limit: enough,
     });

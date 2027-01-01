@@ -1,6 +1,7 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import type { NoteSummary, Viewer } from '../domain/note.js';
-import type { SearchCursor } from '../ports/index.js';
+import { tagKey } from '../domain/tag.js';
+import type { ErrorCodeQuery } from '../ports/index.js';
 import { type ConnectionDeps, listConnections } from './connections.js';
 
 /** 索引に並ぶ、起点と同じコードを持つノートの状態 */
@@ -120,11 +121,17 @@ function setup({ states, tagged }: Input) {
       },
     },
     search: {
-      findByErrorCode: async (q: { excluding: string[]; after?: SearchCursor; limit: number }) => {
+      findByErrorCode: async (q: ErrorCodeQuery) => {
         asked.add(q.limit);
         const from =
           q.after === undefined ? 0 : index.findIndex((e) => e.note.id === q.after?.id) + 1;
-        const rest = index.slice(from).filter(({ note }) => !q.excluding.includes(note.id));
+        const rest = index
+          .slice(from)
+          .filter(
+            ({ note }) =>
+              !q.excluding.includes(note.id) &&
+              (q.anyTagOf?.some((key) => note.tags.some((name) => tagKey(name) === key)) ?? true),
+          );
         const page = rest.slice(0, q.limit);
         const last = page.at(-1);
         return {
@@ -170,8 +177,8 @@ function model({ states, limit, tagged }: Input) {
       })),
     truncated: linked + candidates.length > limit,
     bodiesRead: picked.length,
-    // 返せる件数（起点にタグがあれば、並べ直す 20 件）と、残りがあるかを知るための 1 件
-    asked: [(tagged && room > 0 ? 20 : room) + 1],
+    // 返せる件数と、残りがあるかを知るための 1 件
+    asked: [room + 1],
   };
 }
 
@@ -185,7 +192,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      '索引に何がどの順に残っていても、同じコードのあるノートは、いま読めて索引の版が公開中の版と同じもので、まだリンクしていないものを起点と共通のタグがあるもの、ないものの順に、それぞれ索引の順に limit 件まで選び、理由を確かめられたものだけを返す。truncated もそのノートだけで数え、本文は選んだ候補の分だけ読む。索引に頼むのは、返せる件数（起点にタグがあれば 20 件）と、残りがあるかを知るための 1 件だけ。',
+      '索引に何がどの順に残っていても、同じコードのあるノートは、いま読めて索引の版が公開中の版と同じもので、まだリンクしていないものを起点と共通のタグがあるもの、ないものの順に、それぞれ索引の順に limit 件まで選び、理由を確かめられたものだけを返す。truncated もそのノートだけで数え、本文は選んだ候補の分だけ読む。索引に頼むのは、返せる件数と、残りがあるかを知るための 1 件だけ。',
     authority: 'listConnections・findByCode・withReasons のコメント、connections.test.ts',
     limits:
       'コードは 1 つ、相手は 3 件まで。コードごとの並びのまとめ方は connection.test.ts で、索引の並びは接続口の共通テストで確かめる。',

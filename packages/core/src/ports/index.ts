@@ -1735,6 +1735,8 @@ export interface ErrorCodeQuery {
   readableBy: string;
   /** 返さないノートの ID */
   excluding: string[];
+  /** 渡せば、このタグのどれかが付いたノートだけを返す。省けばタグで絞らない */
+  anyTagOf?: readonly TagKey[] | undefined;
   /** この位置より後ろから返す。省けば先頭から */
   after?: SearchCursor | undefined;
   limit: number;

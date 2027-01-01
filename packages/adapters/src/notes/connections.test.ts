@@ -369,6 +369,20 @@ describe('listConnections の候補', () => {
     expect(await reasonsOf({ limit: 1 })).toEqual(all.slice(0, 1));
   });
 
+  it('同じコードの新しい記事が返せる件数より多くても、共通のタグがある古い記事を漏らさない', async () => {
+    const s = setup();
+    const alice = s.user('alice');
+    const write = (title: string, tags: string[]) =>
+      s.write(alice, { title, tags, markdown: 'ERR_43 が出る。' });
+    const image = await write('画像変換ツールのエラー', ['ImgConv']);
+    await write('向きの情報を読めない', ['ImgConv']);
+    for (let i = 0; i < 25; i++) await write(`ほかの記事 ${i}`, []);
+    const result = await s.connect(alice, image, { limit: 20 });
+    if (result.kind !== 'found') throw new Error(result.kind);
+    expect(result.suggestions).toHaveLength(20);
+    expect(result.suggestions[0]?.note.title).toBe('向きの情報を読めない');
+  });
+
   it('対処の記事がない ERR_41 の節からは何も返さず、ERR_42 と ERR_420 の記事は混ぜない（件数にも数えない）', async () => {
     const s = setup();
     const alice = s.user('alice');
