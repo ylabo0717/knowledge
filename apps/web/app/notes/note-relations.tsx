@@ -48,7 +48,6 @@ export function NoteRelations({
   if (open && (disabled || kind === 'error' || kind === 'conflict')) setOpen(false);
   const count = relationIds.length;
   const failed = removalFailed(state);
-  if (count === 0 && !open) return null;
   return (
     <Dialog
       open={open}
