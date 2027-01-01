@@ -4,7 +4,6 @@ import {
   type ParsedBody,
   replacesTextOnly,
   SUGGESTION_PARAGRAPH_MAX_LENGTH,
-  sameSuggestion,
   type TextBlock,
   type TextSuggestion,
   targetOf,
@@ -302,44 +301,6 @@ oracleProperty({
       history: { enumerated: '["前#あ"] あ → "1"' },
       law: '文字だけを替える',
       corrupt: () => [{ checkpoint: '認める', value: true }],
-    },
-  ],
-});
-
-const SAME: TextSuggestion = {
-  kind: 'text',
-  target: { heading: 'A', paragraph: 'ああ', start: 0 },
-  original: 'あ',
-  replacement: 'い',
-};
-const VARIANTS: Record<string, TextSuggestion> = {
-  同じ案: { ...SAME, target: { ...SAME.target } },
-  違う見出し: { ...SAME, target: { ...SAME.target, heading: null } },
-  違う段落: { ...SAME, target: { ...SAME.target, paragraph: 'ああ。' } },
-  違う位置: { ...SAME, target: { ...SAME.target, start: 1 } },
-  違う原文: { ...SAME, original: 'ああ' },
-  違う文: { ...SAME, replacement: 'う' },
-};
-oracleProperty({
-  id: 'same-suggestion',
-  owns: ['src/domain/suggestion.ts#sameSuggestion', 'src/domain/suggestion.ts#sameTarget'],
-  law: {
-    statement: '同じ所を同じ文に替える案だけを、同じ案とみなす。',
-    authority: 'issue #207（送り直しと再レビューで、同じ案を重ねない）',
-    limits: '1 項目だけが違う案。',
-  },
-  histories: Object.keys(VARIANTS),
-  label: (name) => name,
-  model: (name) => name === '同じ案',
-  driver: (name, observe) =>
-    observe('同じ', sameSuggestion(SAME, VARIANTS[name] as TextSuggestion)),
-  check: (_, trace, expected) => differs('同じ', '同じ案', trace[0]?.value, expected) ?? pass,
-  calibrations: [
-    {
-      name: '位置が違う案を同じとみなす',
-      history: { enumerated: '違う位置' },
-      law: '同じ案',
-      corrupt: () => [{ checkpoint: '同じ', value: true }],
     },
   ],
 });

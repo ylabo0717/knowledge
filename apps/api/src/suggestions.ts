@@ -38,6 +38,11 @@ function toSuggestionOutput({
   };
 }
 
+/** もう閉じた案だったときのエラーの中身 */
+const closedData = (suggestion: Suggestion) => ({
+  data: { suggestion: toSuggestionOutput(suggestion) },
+});
+
 /** 下書きへの修正提案の手続き */
 export function suggestionsRouter(deps: AppDeps) {
   const draftOutput = (viewer: Viewer, draft: NoteDraft) => scanDraftOutput(deps, viewer, draft);
@@ -114,9 +119,7 @@ export function suggestionsRouter(deps: AppDeps) {
               data: { current: await draftOutput(viewer, result.current) },
             });
           case 'already_closed':
-            throw errors.SUGGESTION_CLOSED({
-              data: { suggestion: toSuggestionOutput(result.suggestion) },
-            });
+            throw errors.SUGGESTION_CLOSED(closedData(result.suggestion));
           case 'changed':
           case 'ambiguous':
             throw errors.SUGGESTION_OUTDATED({ data: { reason: result.kind } });
@@ -141,9 +144,7 @@ export function suggestionsRouter(deps: AppDeps) {
           case 'not_found':
             throw errors.SUGGESTION_NOT_FOUND();
           case 'already_closed':
-            throw errors.SUGGESTION_CLOSED({
-              data: { suggestion: toSuggestionOutput(result.suggestion) },
-            });
+            throw errors.SUGGESTION_CLOSED(closedData(result.suggestion));
         }
       }),
     withdraw: os.suggestions.withdraw
@@ -158,9 +159,7 @@ export function suggestionsRouter(deps: AppDeps) {
           case 'not_found':
             throw errors.SUGGESTION_NOT_FOUND();
           case 'already_closed':
-            throw errors.SUGGESTION_CLOSED({
-              data: { suggestion: toSuggestionOutput(result.suggestion) },
-            });
+            throw errors.SUGGESTION_CLOSED(closedData(result.suggestion));
         }
       }),
   };

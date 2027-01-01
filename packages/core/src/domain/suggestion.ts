@@ -1,4 +1,4 @@
-import { attachmentIdsIn } from './attachment.js';
+import { newAttachmentIds } from './attachment.js';
 import type { BodyRange } from './markup.js';
 
 /**
@@ -177,8 +177,7 @@ export function replacesTextOnly(
   { original, replacement }: Pick<TextSuggestion, 'original' | 'replacement'>,
 ): boolean {
   // 入れた人がファイルを書き入れたことになり、その人のほかのファイルをノートの読者が読めてしまう
-  const files = new Set(attachmentIdsIn(before.body));
-  if (attachmentIdsIn(after.body).some((id) => !files.has(id))) return false;
+  if (newAttachmentIds(before.body, after.body).length > 0) return false;
 
   const end = start + original.length;
   const moved = (at: number) => (at >= end ? at + replacement.length - original.length : at);
@@ -198,10 +197,3 @@ export function replacesTextOnly(
     })
   );
 }
-
-const sameTarget = (a: TextTarget, b: TextTarget) =>
-  a.heading === b.heading && a.paragraph === b.paragraph && a.start === b.start;
-
-/** 同じ所を同じ文に替える案か */
-export const sameSuggestion = (a: SuggestionContent, b: SuggestionContent): boolean =>
-  a.original === b.original && a.replacement === b.replacement && sameTarget(a.target, b.target);

@@ -25,6 +25,7 @@ import {
   type NoteCreation,
   type NoteCreationResult,
   type NoteDraft,
+  type NoteForSuggestion,
   type NoteForUpdate,
   type NoteLink,
   type NoteLinkRef,
@@ -255,13 +256,44 @@ async function visibleSuccessor(tx: Tx, id: string, ownerId: string) {
   return visible;
 }
 
+/** ノートの読める人と共同編集者。指定できるのは、非公開でないノートだけ */
+async function peopleOfNote(tx: Tx, id: string, { visibility }: Pick<Note, 'visibility'>) {
+  const [people] =
+    visibility === 'private'
+      ? []
+      : await tx
+          .select({ readers: peopleOf(noteReaders), coEditors: peopleOf(noteCoEditors) })
+          .from(notes)
+          .innerJoin(users, eq(users.id, notes.ownerId))
+          .where(eq(notes.id, id));
+  return people ?? { readers: [], coEditors: [] };
+}
+
+/** lockNote と同じ強さでロックし、修正提案を足すか閉じるかを決めるのに要るものだけを読む（本文や版を、ロックしている間に読まない） */
+export async function lockNoteForSuggestion(tx: Tx, id: string): Promise<NoteForSuggestion | null> {
+  const [row] = await tx
+    .select({
+      ownerId: notes.ownerId,
+      visibility: notes.visibility,
+      deletedAt: notes.deletedAt,
+      version: notes.version,
+    })
+    .from(notes)
+    .where(eq(notes.id, id))
+    .for('no key update');
+  if (!row) return null;
+  const { visibility, ...note } = row;
+  const { coEditors } = await peopleOfNote(tx, id, { visibility });
+  return { ...note, coEditors };
+}
+
 /**
  * ノートの行を FOR NO KEY UPDATE でロックして読み直す。ノートがなければ null。ID は書き換えないので、同じノートの書き込みと
  * 完全削除（purge の FOR UPDATE）だけを待たせ、このノートへのリンクを書くほかの公開（replaceLinks の FOR KEY SHARE）は待たせない。
  * FOR UPDATE にすると、互いにリンクしたノートの公開が待ち合う。
  * 版を写すための下書きの内容と、公開中の版の ID（まだ公開していなければ null）も返す
  */
-export async function lockNote(
+async function lockNote(
   tx: Tx,
   id: string,
 ): Promise<{
@@ -277,20 +309,12 @@ export async function lockNote(
   const latestRevision = await revisionOf(tx, row.currentRevisionId);
   const published = await revisionOf(tx, row.publishedRevisionId);
   const shared = await sharedRevisionOf(tx, id);
-  // 読める人か共同編集者を指定できるのは、非公開でないノートだけ
-  const [people] =
-    row.visibility === 'private'
-      ? []
-      : await tx
-          .select({ readers: peopleOf(noteReaders), coEditors: peopleOf(noteCoEditors) })
-          .from(notes)
-          .innerJoin(users, eq(users.id, notes.ownerId))
-          .where(eq(notes.id, id));
+  const people = await peopleOfNote(tx, id, row);
   const current: NoteForUpdate = {
     ownerId: row.ownerId,
     visibility: row.visibility,
-    readers: people?.readers ?? [],
-    coEditors: people?.coEditors ?? [],
+    readers: people.readers,
+    coEditors: people.coEditors,
     trashGeneration: row.trashGeneration,
     deletedAt: row.deletedAt,
     dailyDate: row.trashedDailyDate ?? row.dailyDate ?? undefined,

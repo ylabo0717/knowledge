@@ -1551,19 +1551,27 @@ export type NewSuggestion = Pick<
   'id' | 'reason' | 'category' | 'priority' | 'evidence' | 'baseVersion' | 'createdAt'
 > & { tokenId: string };
 
+/** 修正提案を足すかを決めるための、そのノートにもうある案 */
+export interface ExistingSuggestions {
+  /** 中身（種類・指す所・替える文）がすべて同じ案。出した側と状態は問わない */
+  same: Suggestion[];
+  /** 開いている案の数 */
+  open: number;
+}
+
 /**
  * 下書きへの修正提案の保存。ID の形が正しくなければ、ない案として扱う。
  * applied に閉じるのは、下書きと同じトランザクションで書くため、NoteRepository の update（NoteUpdate の applies）だけ
  */
 export interface SuggestionRepository {
   /**
-   * ノートの行をロックし、そのノート（なければ null）と、ノートの開いている案か中身が content と同じ案（出した側と状態は問わない）を渡して decide に決めさせる。
+   * ノートの行をロックし、そのノート（なければ null）と、もうある案を渡して decide に決めさせる。
    * NewSuggestion なら content の案を足して返し、ほかなら何も書かずにそれを返す。同じノートの案と下書きの書き込みは 1 件ずつ進む
    */
   create<R extends { kind: string }>(
     noteId: string,
     content: SuggestionContent,
-    decide: (note: NoteForSuggestion | null, others: Suggestion[]) => NewSuggestion | R,
+    decide: (note: NoteForSuggestion | null, existing: ExistingSuggestions) => NewSuggestion | R,
   ): Promise<Suggestion | R>;
   /**
    * ノートの行をロックし、そのノートと案（なければ null）を渡して decide に決めさせる。

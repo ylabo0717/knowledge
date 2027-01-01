@@ -1,4 +1,5 @@
 import type {
+  ExistingSuggestions,
   NewSuggestion,
   NoteForSuggestion,
   Suggestion,
@@ -7,9 +8,9 @@ import type {
   SuggestionRepository,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
-import { and, asc, desc, eq, ne, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ne, type SQL, sql } from 'drizzle-orm';
 import { isUuid } from '../ids/uuidv7.js';
-import { lockNote } from '../notes/postgres.js';
+import { lockNoteForSuggestion } from '../notes/postgres.js';
 
 const { apiTokens, noteSuggestions } = schema;
 
@@ -40,23 +41,17 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
   async create<R extends { kind: string }>(
     noteId: string,
     content: SuggestionContent,
-    decide: (note: NoteForSuggestion | null, others: Suggestion[]) => NewSuggestion | R,
+    decide: (note: NoteForSuggestion | null, existing: ExistingSuggestions) => NewSuggestion | R,
   ): Promise<Suggestion | R> {
     return this.db.transaction(async (tx) => {
-      const note = isUuid(noteId) ? await lockNote(tx, noteId) : null;
-      const others =
-        note &&
-        (await select(
-          tx,
-          and(
-            eq(noteSuggestions.noteId, noteId),
-            or(
-              eq(noteSuggestions.status, 'open'),
-              sql`${noteSuggestions.content} = ${JSON.stringify(content)}::jsonb`,
-            ),
-          ),
-        ));
-      const decided = decide(note?.current ?? null, others?.map(toSuggestion) ?? []);
+      const note = isUuid(noteId) ? await lockNoteForSuggestion(tx, noteId) : null;
+      const inThisNote = eq(noteSuggestions.noteId, noteId);
+      const sameContent = sql`${noteSuggestions.content} = ${JSON.stringify(content)}::jsonb`;
+      const same = note ? await select(tx, and(inThisNote, sameContent)) : [];
+      const open = note
+        ? await tx.$count(noteSuggestions, and(inThisNote, eq(noteSuggestions.status, 'open')))
+        : 0;
+      const decided = decide(note, { same: same.map(toSuggestion), open });
       if ('kind' in decided) return decided;
       await tx.insert(noteSuggestions).values({ ...decided, noteId, content });
       return read(tx, noteId, decided.id);
@@ -72,9 +67,9 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
     ) => SuggestionClosing | R,
   ): Promise<Suggestion | R> {
     return this.db.transaction(async (tx) => {
-      const note = isUuid(noteId) ? await lockNote(tx, noteId) : null;
+      const note = isUuid(noteId) ? await lockNoteForSuggestion(tx, noteId) : null;
       const [found] = note && isUuid(id) ? await select(tx, inNote(noteId, id)) : [];
-      const decided = decide(note?.current ?? null, found ? toSuggestion(found) : null);
+      const decided = decide(note, found ? toSuggestion(found) : null);
       if ('kind' in decided) return decided;
       const { outcome, by, at } = decided;
       await tx

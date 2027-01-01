@@ -145,8 +145,8 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           new PostgresSuggestionRepository(db).create<{ kind: string }>(
             noteId,
             other,
-            (_, others) =>
-              others.some((s) => s.content.replacement === '別の字')
+            (_, { same }) =>
+              same.length > 0
                 ? { kind: 'exists' }
                 : {
                     id: uuidV7Ids.newId(),

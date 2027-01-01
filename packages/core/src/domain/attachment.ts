@@ -427,6 +427,12 @@ export function attachmentIdsIn(markdown: string): string[] {
   ];
 }
 
+/** 本文を before から after に書き換えたときに、新しく入ったファイルの ID */
+export function newAttachmentIds(before: string, after: string): string[] {
+  const already = new Set(attachmentIdsIn(before));
+  return attachmentIdsIn(after).filter((id) => !already.has(id));
+}
+
 /** ノートの本文に、ファイル attachmentId を書き入れた人 */
 export interface AttachmentWriter {
   attachmentId: string;
@@ -442,10 +448,7 @@ export function newAttachmentWriters(
   after: string,
   writerId: string,
 ): AttachmentWriter[] {
-  const already = new Set(attachmentIdsIn(before));
-  return attachmentIdsIn(after)
-    .filter((id) => !already.has(id))
-    .map((attachmentId) => ({ attachmentId, writerId }));
+  return newAttachmentIds(before, after).map((attachmentId) => ({ attachmentId, writerId }));
 }
 
 /** ノートの持ち主と、本文にファイルを書き入れた人の記録 */

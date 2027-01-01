@@ -1,6 +1,7 @@
 import {
   addCoEditor,
   createNote,
+  type ExistingSuggestions,
   type NewSuggestion,
   type NoteForSuggestion,
   type NoteRepository,
@@ -122,7 +123,7 @@ export function describeSuggestionRepository(
       expect(plain).toMatchObject({ category: null, priority: null, evidence: '用語集' });
     });
 
-    it('足すときは、いまのノートと、開いている案と、中身が同じ案を渡して決めさせる', async () => {
+    it('足すときは、いまのノートと、中身が同じ案と、開いている案の数を渡して決めさせる', async () => {
       const { repository, token, noteId, newNote, insertToken, add, close } = await setup();
       const other = await insertToken('ほかの人');
       const open = await add('に');
@@ -130,9 +131,9 @@ export function describeSuggestionRepository(
       await close(same.id, 'withdrawn');
       await close((await add('は')).id);
       await add('を', { noteId: await newNote() });
-      let seen: { note: NoteForSuggestion | null; others: Suggestion[] } | undefined;
-      const refused = await repository.create(noteId, content('を'), (note, others) => {
-        seen = { note, others };
+      let seen: { note: NoteForSuggestion | null; existing: ExistingSuggestions } | undefined;
+      const refused = await repository.create(noteId, content('を'), (note, existing) => {
+        seen = { note, existing };
         return { kind: 'too_many' as const };
       });
       expect(refused).toEqual({ kind: 'too_many' });
@@ -142,13 +143,10 @@ export function describeSuggestionRepository(
         deletedAt: null,
         version: 0,
       });
-      expect(seen?.others.map(({ id, status }) => ({ id, status }))).toEqual(
-        expect.arrayContaining([
-          { id: open.id, status: 'open' },
-          { id: same.id, status: 'withdrawn' },
-        ]),
-      );
-      expect(seen?.others).toHaveLength(2);
+      expect(seen?.existing).toEqual({
+        same: [await repository.find(noteId, same.id)],
+        open: 1,
+      });
       // 断れば何も足さない
       expect((await repository.listOpen(noteId, null)).map(({ id }) => id)).toEqual([open.id]);
     });
@@ -178,7 +176,7 @@ export function describeSuggestionRepository(
         };
         expect(await repository.create(id, content('を'), refuse)).toEqual({ kind: 'not_found' });
         expect(await repository.close(id, added.id, refuse)).toEqual({ kind: 'not_found' });
-        expect(seen).toEqual([null, [], null, null]);
+        expect(seen).toEqual([null, { same: [], open: 0 }, null, null]);
         expect(await repository.listOpen(id, null)).toEqual([]);
         expect(await repository.listClosed(id, null, 10)).toEqual([]);
       }

@@ -154,10 +154,9 @@ function world(
   const repository: SuggestionRepository = {
     create: async (_, content, decide) => {
       await locked();
-      const others = suggestions.filter(
-        (s) => s.status === 'open' || JSON.stringify(s.content) === JSON.stringify(content),
-      );
-      const decided = decide({ ...current }, others);
+      const same = suggestions.filter((s) => JSON.stringify(s.content) === JSON.stringify(content));
+      const open = suggestions.filter(({ status }) => status === 'open').length;
+      const decided = decide({ ...current }, { same, open });
       if ('kind' in decided) return decided;
       const { tokenId, ...rest } = decided;
       const origin = { kind: 'token', userId: 'u-1', tokenId, tokenName: 'AI' } as const;

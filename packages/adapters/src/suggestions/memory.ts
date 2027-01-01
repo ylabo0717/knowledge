@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type {
+  ExistingSuggestions,
   NewSuggestion,
   NoteForSuggestion,
   Suggestion,
@@ -24,16 +25,13 @@ export class MemorySuggestionRepository implements SuggestionRepository {
   async create<R extends { kind: string }>(
     noteId: string,
     content: SuggestionContent,
-    decide: (note: NoteForSuggestion | null, others: Suggestion[]) => NewSuggestion | R,
+    decide: (note: NoteForSuggestion | null, existing: ExistingSuggestions) => NewSuggestion | R,
   ): Promise<Suggestion | R> {
-    const others = this.rows.filter(
-      (row) =>
-        row.noteId === noteId && (row.status === 'open' || isDeepStrictEqual(row.content, content)),
-    );
-    const decided = decide(
-      this.notes.forSuggestion(noteId),
-      others.map((row) => this.toSuggestion(row)),
-    );
+    const all = this.from(noteId, null);
+    const decided = decide(this.notes.forSuggestion(noteId), {
+      same: all.filter((suggestion) => isDeepStrictEqual(suggestion.content, content)),
+      open: all.filter(({ status }) => status === 'open').length,
+    });
     if ('kind' in decided) return decided;
     const row: SuggestionRow = {
       ...decided,

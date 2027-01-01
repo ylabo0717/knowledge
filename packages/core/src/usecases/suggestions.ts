@@ -16,7 +16,6 @@ import {
   type PlaceRefusal,
   replacesTextOnly,
   type Suggestion,
-  sameSuggestion,
   type TextSuggestion,
   targetOf,
   withReplacement,
@@ -83,19 +82,14 @@ export async function createSuggestion(
 
   type Decision =
     { kind: 'saved'; suggestion: Suggestion } | { kind: 'not_found' | 'conflict' | 'too_many' };
-  const saved = await deps.suggestions.create<Decision>(noteId, content, (note, others) => {
+  const saved = await deps.suggestions.create<Decision>(noteId, content, (note, { same, open }) => {
     if (note === null || !canReadDraft(note, viewer)) return { kind: 'not_found' };
     if (note.version !== expectedVersion) return { kind: 'conflict' };
-    const same = others.find(
-      (other) =>
-        other.origin.tokenId === viewer.tokenId &&
-        other.status !== 'withdrawn' &&
-        sameSuggestion(other.content, content),
+    const mine = same.find(
+      ({ origin, status }) => origin.tokenId === viewer.tokenId && status !== 'withdrawn',
     );
-    if (same !== undefined) return { kind: 'saved', suggestion: same };
-    if (others.filter(({ status }) => status === 'open').length >= OPEN_SUGGESTIONS_MAX) {
-      return { kind: 'too_many' };
-    }
+    if (mine !== undefined) return { kind: 'saved', suggestion: mine };
+    if (open >= OPEN_SUGGESTIONS_MAX) return { kind: 'too_many' };
     return {
       ...about,
       id: deps.ids.newId(),
