@@ -5813,7 +5813,7 @@ export const contract = {
         path: '/notes/{id}/reader-suggestions',
         successStatus: 201,
         summary: '公開中のノートへの、読者からの修正提案',
-        description: `公開中の版（revision）を読んで選んだ 1 か所の文（exact）を、別の文（replacement）に替える案を書き手に送り、送った案を返す。下書きも公開中の版も変えない。読めるノートなら、共同編集者も送れる。自分のノートには送れない（403）。コメントを受け付けないノート（acceptsComments が false）も 403 COMMENTS_CLOSED。revision が公開中の版でなければ 409 REVISION_CHANGED。exact は 1 つの段落の、書いた文字がそのまま表示される所にあり、prefix と suffix（前後の文字）で 1 か所に決まるものにする。決まらなければ、推測せずに 422 で断る。同じ人が同じ所に同じ案をもう送っていれば、新しく作らずにそれを返すので、送り直しても増えない。取り下げた案は、また送れる。まだ決めていない案は、1 つのノートに 1 人 ${OPEN_READER_SUGGESTIONS_MAX} 件、読者の合計で ${OPEN_SUGGESTIONS_MAX} 件まで。画面のログインのセッションだけで使え、Bearer トークンは 403。このノートを読めなければ 404`,
+        description: `公開中の版（revision）を読んで選んだ 1 か所の文（exact）を、別の文（replacement）に替える案を書き手に送り、送った案を返す。下書きも公開中の版も変えない。読めるノートなら、共同編集者も送れる。自分のノートには送れない（403）。コメントを受け付けないノート（acceptsComments が false）も 403 COMMENTS_CLOSED。revision が公開中の版でなければ 409 REVISION_CHANGED。exact は 1 つの段落の、書いた文字がそのまま表示される所にあり、prefix と suffix（すぐ前とすぐ後に表示される文字。${COMMENT_QUOTE_LIMITS.context} 文字まで。空にするのは、本文の先頭と末尾だけ）で 1 か所に決まるものにする。決まらなければ、推測せずに 422 で断る。同じ人が同じ所に同じ案をもう送っていれば、新しく作らずにそれを返すので、送り直しても増えない。取り下げた案は、また送れる。まだ決めていない案は、1 つのノートに 1 人 ${OPEN_READER_SUGGESTIONS_MAX} 件、読者の合計で ${OPEN_SUGGESTIONS_MAX} 件まで。画面のログインのセッションだけで使え、Bearer トークンは 403。このノートを読めなければ 404`,
         tags: ['suggestions'],
       })
       .errors({
