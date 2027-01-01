@@ -1,30 +1,26 @@
 import type { EditSuggestion, ListedSuggestion } from './api';
 
-/** 修正提案を閉じた形。withdrawn は、確かめている間に提案元が取り下げた */
+/** 提案を閉じた形。withdrawn は、確かめている間に提案元が取り下げた */
 export type SuggestionOutcome = Exclude<EditSuggestion['status'], 'open'>;
 
-/** 本文の修正提案。一覧には、ほかのノートとの関係の提案も混ざる */
-export type TextSuggestion = ListedSuggestion & {
-  content: Extract<EditSuggestion['content'], { kind: 'text' }>;
-};
-
-const isText = (suggestion: ListedSuggestion): suggestion is TextSuggestion =>
-  suggestion.content.kind === 'text';
+/** 提案の種類。本文の修正（text）か、ほかのノートとの関係（relation） */
+export type SuggestionKind = EditSuggestion['content']['kind'];
+export type ContentOf<K extends SuggestionKind> = Extract<EditSuggestion['content'], { kind: K }>;
 
 export interface SuggestionRow {
-  suggestion: TextSuggestion;
+  suggestion: ListedSuggestion;
   /** 決めた結果。まだ決めていなければ null */
   outcome: SuggestionOutcome | null;
 }
 
-/** この画面で決めた（か、決めようとして、もう閉じていると分かった）修正提案。opening は、決めたときが何回目に開いたダイアログか */
+/** この画面で決めた（か、決めようとして、もう閉じていると分かった）提案。opening は、決めたときが何回目に開いたダイアログか */
 export interface DecidedSuggestion extends SuggestionRow {
   outcome: SuggestionOutcome;
   opening: number;
 }
 
 /**
- * ダイアログに並べる修正提案。見比べるのは本文の前後なので、関係の提案は並べない。決めたものは、読み直した一覧にもうなくても、ダイアログを閉じるまで同じ所に結果を出しておく
+ * ダイアログに並べる提案。決めたものは、読み直した一覧にもうなくても、ダイアログを閉じるまで同じ所に結果を出しておく
  * （押したとたんに消えると、どうなったかが分からず、続きを読んでいた所も動く）。
  * 一覧を読み直せないか、決める前に読んだ一覧が遅れて届いても、決めたものをまだ決めていないようには見せない
  */
@@ -37,7 +33,6 @@ export function suggestionRows(
   const place = ({ suggestion: { createdAt, id } }: SuggestionRow) => createdAt + id;
   return [
     ...listed
-      .filter(isText)
       .filter(({ id }) => !closed.has(id))
       .map((suggestion) => ({ suggestion, outcome: null })),
     ...decided.filter((row) => row.opening === opening),
@@ -48,7 +43,7 @@ export function suggestionRows(
 const AROUND = 40;
 
 /** 直す文の前後。長い段落は途中で切って「…」を付け、どこを直すかを見失わせない。絵文字は割らない */
-export function aroundOriginal({ paragraph, start, original }: TextSuggestion['content']): {
+export function aroundOriginal({ paragraph, start, original }: ContentOf<'text'>): {
   before: string;
   after: string;
 } {
