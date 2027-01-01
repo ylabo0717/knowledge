@@ -8,15 +8,19 @@ import { requestFailure } from './request-failure';
 
 type Scopes = ApiToken['scopes'];
 
-/** 発行の画面で選ぶ権限（説明の文言は TokenPermission の full）。admin は、管理者にだけ出す */
+/**
+ * 発行の画面で選ぶ権限（説明の文言は TokenPermission の full）。admin は、管理者にだけ出す。
+ * 修正提案（notes:suggest）は notes:draft と notes:write に含まれないので、広い権限を選んだら一緒に付ける
+ */
 export const PERMISSIONS: {
-  value: 'read' | 'draft' | 'write' | 'usage' | 'usage-read';
+  value: 'read' | 'suggest' | 'draft' | 'write' | 'usage' | 'usage-read';
   scopes: Scopes;
   admin?: true;
 }[] = [
   { value: 'read', scopes: ['notes:read'] },
-  { value: 'draft', scopes: ['notes:draft'] },
-  { value: 'write', scopes: ['notes:write'] },
+  { value: 'suggest', scopes: ['notes:suggest'] },
+  { value: 'draft', scopes: ['notes:draft', 'notes:suggest'] },
+  { value: 'write', scopes: ['notes:write', 'notes:suggest'] },
   { value: 'usage', scopes: ['usage:read'], admin: true },
   { value: 'usage-read', scopes: ['usage:read', 'notes:read'], admin: true },
 ];
@@ -33,7 +37,7 @@ export function issueErrorText(
   }).message;
 }
 
-/** 権限の表示。書き込み可（notes:write）は下書きまで（notes:draft）を、下書きまでと提案まで（notes:suggest）は読み取りを含む */
+/** 権限の表示。書き込み可（notes:write）は下書きまで（notes:draft）を、下書きまでと修正提案まで（notes:suggest）は読み取りを含む */
 export function permissionLabel(scopes: Scopes, t: Words<'TokenPermission'>): string {
   const usage = scopes.includes('usage:read');
   if (scopes.includes('notes:write')) return t(usage ? 'short.write-usage' : 'short.write');

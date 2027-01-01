@@ -110,6 +110,22 @@ export async function published(page: Page, note: Parameters<typeof draft>[1]): 
 export const awkwardDraft = async (page: Page): Promise<string> =>
   (await draft(page, { title: UNBROKEN, markdown: BODY })).id;
 
+/** 崩れやすい下書き（BODY）へ、切れ目のない文の修正提案を、その人の AI から出す */
+export async function suggestAwkwardEdit(page: Page, id: string, secret: string): Promise<void> {
+  const { version } = await call<Draft>(page, 'GET', `/notes/${id}/draft`);
+  await call(page, 'POST', `/notes/${id}/edit-suggestions`, {
+    headers: { authorization: `Bearer ${secret}`, 'If-Match': String(version) },
+    data: {
+      original: `${UNBROKEN} のタスク`,
+      replacement: `${UNBROKEN}_${UNBROKEN} の作業`,
+      reason: LONG_URL,
+      category: 'consistency',
+      priority: 'high',
+      evidence: LONG_URL,
+    },
+  });
+}
+
 /** 下書きの題と本文の先頭を、ほかの画面で書き換えたことにする */
 export async function editElsewhere(page: Page, id: string): Promise<void> {
   const current = await call<Draft & { title: string; markdown: string }>(
@@ -385,8 +401,9 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
   await call(other, 'PUT', `/comments/${reply.id}/like`);
 
   const token = await call<{ id: string; secret: string }>(owner, 'POST', '/me/tokens', {
-    data: { name: UNBROKEN, scopes: ['notes:write'], expiresInDays: 1 },
+    data: { name: UNBROKEN, scopes: ['notes:write', 'notes:suggest'], expiresInDays: 1 },
   });
+  await suggestAwkwardEdit(owner, note, token.secret);
   const attachment = await attachHtml(owner, `${UNBROKEN}.html`);
   // 検索・フィード・通知にはジョブ処理があとから入れるので、すべて出るまで待つ
   await expect(async () => {

@@ -333,6 +333,20 @@ describe('ほかのページへ移ったあとに残った、保存できてい�
     expect(sessionToContinue({ id, version: 2 }, 'u')).toBeNull();
   });
 
+  it('離れたあとで修正提案の反映を断られたと分かったら、見終えるまで、同じ版を開き直したときに続けて知らせる', async () => {
+    const { session, hide, api, id } = openNote();
+    const suggestion = { id: 's1', at: 0, original: '一', replacement: '二' };
+    session.fire({ type: 'applySuggestion', suggestion, version: 1 });
+    hide();
+    await api.sent
+      .at(-1)
+      ?.answer({ type: 'suggestionRefused', message: '変わった', current: null });
+    expect(sessionToContinue({ id, version: 1 }, 'u')).toBe(session);
+    expect(sessionToContinue({ id, version: 2 }, 'u')).toBeNull();
+    session.fire({ type: 'suggestionNoted' });
+    expect(sessionToContinue({ id, version: 1 }, 'u')).toBeNull();
+  });
+
   it('作れていない新しいノートも、新しいノートの画面を開き直したら続きから書ける', async () => {
     const api = heldApi();
     const { session, hide } = open(editorSession(newAutosave('k-1'), api.send, 'u'), api);

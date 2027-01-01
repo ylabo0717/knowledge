@@ -67,6 +67,29 @@ export const samples = {
     },
     book: 'はじめての仕事の進め方',
     token: 'Claude Code（自分の PC）',
+    /** 下書きと、AI の修正提案 */
+    review: {
+      heading: '予約する前に',
+      markdown:
+        '会議室はは、予約の画面から取ります。\n\n使う人数を、なるべく早めに確認をしておきます。',
+      token: 'Claude Code（点検用）',
+      edits: [
+        {
+          original: '会議室はは',
+          replacement: '会議室は',
+          reason: '「は」が重なっています。',
+          category: 'typo',
+          priority: 'high',
+        },
+        {
+          original: '確認をしておきます',
+          replacement: '確認します',
+          reason: '短くすると、することがはっきりします。',
+          category: 'readability',
+          priority: 'low',
+        },
+      ],
+    },
   },
   en: {
     reader: { name: 'Emma Clark', address: 'emma.clark@example.com' },
@@ -124,5 +147,27 @@ export const samples = {
     },
     book: 'Getting started at work',
     token: 'Claude Code (my PC)',
+    review: {
+      heading: 'Before you book',
+      markdown:
+        'You can book a a meeting room on the booking page.\n\nMake sure that you check how many people are coming.',
+      token: 'Claude Code (reviewer)',
+      edits: [
+        {
+          original: 'book a a meeting room',
+          replacement: 'book a meeting room',
+          reason: 'The word “a” is repeated.',
+          category: 'typo',
+          priority: 'high',
+        },
+        {
+          original: 'Make sure that you check',
+          replacement: 'Check',
+          reason: 'Shorter and easier to follow.',
+          category: 'readability',
+          priority: 'low',
+        },
+      ],
+    },
   },
 };

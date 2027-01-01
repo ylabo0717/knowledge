@@ -4,6 +4,7 @@ import {
   type AutosaveState,
   additionFailed,
   type Confirmation,
+  canApplySuggestion,
   canChangeRelations,
   canOpenPublish,
   canPublish,
@@ -41,6 +42,7 @@ export const CONTENTS = {
   丁: { ...BASE, tags: ['丁'] },
   戊: { ...BASE, aiGenerated: true },
   己: { ...BASE, markdown: '己' },
+  庚: { ...BASE, markdown: '本案' },
 } satisfies Record<string, Draft>;
 export type Content = keyof typeof CONTENTS;
 
@@ -54,6 +56,9 @@ function nameOf(draft: Draft): Content {
   if (name === undefined) throw new Error(`知らない内容: ${textOf(draft)}`);
   return name;
 }
+
+/** 「元」の本文の 1 か所を直す修正提案。反映すると「庚」になる */
+const SUGGESTION = { id: 's1', at: 1, original: '文', replacement: '案' };
 
 /** この画面で付ける関係に、サーバーが付ける ID */
 const ADDED = 'added';
@@ -88,6 +93,9 @@ export type Move =
   | '付いている関係を外す'
   | '関係を付ける'
   | 'ほかの画面が、関係を付ける'
+  | '修正提案を反映する'
+  | 'ほかの画面が、修正提案を反映する'
+  | 'ほかの画面が、修正提案を見送る'
   | '公開の確認を開く'
   | '公開の確認が、公開中の版を読む'
   | '公開を確定する'
@@ -101,7 +109,7 @@ export type Move =
   | '引き継ぎの結果が返る'
   | '引き継ぎに失敗する';
 
-type Write = Extract<SaveRequest, { kind: 'create' | 'update' | 'changeRelations' | 'publish' }>;
+type Write = Exclude<SaveRequest, { kind: 'fork' | 'check' | 'takeOver' }>;
 type Visibility = NoteDraft['visibility'];
 
 /** サーバーにあるノート。約束は packages/core/src/usecases/notes.ts の createNote・updateNote・publishNote・takeOverEditing と、relations.ts の changeRelations */
@@ -123,6 +131,8 @@ interface Server {
   generation: number;
   /** 「別の下書きに残す」で作ったノート。鍵と、作ったときに送った内容、いまの内容 */
   forks: Readonly<Record<string, { sent: Content; now: Content }>>;
+  /** 預かっている修正提案（SUGGESTION） */
+  suggestion: 'open' | 'applied' | 'closed';
 }
 
 interface World {
@@ -144,6 +154,8 @@ interface World {
   dialog: Draft | null;
   /** 最後に外すと選んだ関係 */
   removing: string | null;
+  /** 修正提案を反映したあと、まだ何も書いていないか */
+  applied: boolean;
   /** 付けると選んだ関係（ADDED）を、もう付けたと分かっていないか */
   adding: boolean;
   /** 確定を押して、まだ公開の要求を送っていないもの */
@@ -183,6 +195,12 @@ export interface Fact {
   relationsAnswered: boolean;
   /** 外すと選んだ関係が、画面が指すバージョンに付いたままなのに、外せなかったと知らせていないか */
   removalUntold: boolean;
+  /** この手で反映を断られた修正提案の、反映したあとの内容が、画面に残っていたか */
+  refusedApplied: boolean;
+  /** 「反映した」と見せている修正提案が、サーバーでも反映済みか。見せていなければ null */
+  appliedTrue: boolean | null;
+  /** 修正提案を反映したあと何も書いていないのに、反映する前の内容を送ったか */
+  sentBeforeApplied: boolean;
   /** 付けると選んだ関係が、画面が指すバージョンに付いていないのに、付いたか確かめられなかったと知らせていないか */
   additionUntold: boolean;
   /** この手で送った保存か公開 */
@@ -303,6 +321,8 @@ const publishedNow = (server: Server): Server => ({
 const failed = (unknown: boolean): AutosaveEvent => ({ type: 'failed', message: '失敗', unknown });
 /** 422 IDEMPOTENCY_KEY_REUSED */
 const KEY_REUSED = failed(false);
+/** 修正提案の反映を断る（lib/save-events.ts の suggestionAppliedEvent） */
+const refusedSuggestion = { type: 'suggestionRefused', message: '失敗', current: null } as const;
 const FORK_KEY_REUSED: AutosaveEvent = { type: 'forkFailed', message: '失敗', unknown: false };
 
 /** 保存か公開がサーバーに届いた。1 つのトランザクションで決まり、応答はその時点の下書き */
@@ -319,9 +339,22 @@ function receive(server: Server, request: Write): { server: Server; answer: Auto
     return { server: next, answer: { type: 'created', current: draftOf(next) } };
   }
   const current = draftOf(server);
+  // 案の状態を先に見る。もう反映してあれば、版が違っても成功にする（packages/core/src/usecases/suggestions.ts の applySuggestion）
+  if (request.kind === 'applySuggestion' && server.suggestion !== 'open') {
+    return {
+      server,
+      answer: server.suggestion === 'applied' ? { type: 'saved', current } : refusedSuggestion,
+    };
+  }
   if (server.otherEditing) return { server, answer: { type: 'beingEdited', since: null, current } };
   if (request.version !== current.version) {
-    return { server, answer: { type: 'conflicted', current } };
+    return {
+      server,
+      answer:
+        request.kind === 'applySuggestion'
+          ? { ...refusedSuggestion, current }
+          : { type: 'conflicted', current },
+    };
   }
   if (request.kind === 'update') {
     const next = written(server, nameOf(request.draft));
@@ -340,6 +373,10 @@ function receive(server: Server, request: Write): { server: Server; answer: Auto
         ? [...current.relationIds, ADDED]
         : current.relationIds.filter((id) => !change.remove.includes(id)),
     );
+    return { server: next, answer: { type: 'saved', current: draftOf(next) } };
+  }
+  if (request.kind === 'applySuggestion') {
+    const next = { ...written(server, '庚'), suggestion: 'applied' as const };
     return { server: next, answer: { type: 'saved', current: draftOf(next) } };
   }
   if (targetText(request.target) !== targetText(current)) {
@@ -424,7 +461,11 @@ function happen(
         ? only(null, { late: null, server: receive(server, world.late).server })
         : null;
     case 'サーバーが保存か公開を断る':
-      return write && write.answer === null ? only(failed(false), { write: null }) : null;
+      return write && write.answer === null
+        ? only(write.request.kind === 'applySuggestion' ? refusedSuggestion : failed(false), {
+            write: null,
+          })
+        : null;
     case 'ほかの画面が公開する':
       return exists && !server.otherEditing && draftOf(server).hasUnpublishedChanges
         ? change(publishedNow(server))
@@ -446,6 +487,23 @@ function happen(
         ? change({ ...written(server, content, [...attached, 'r2']), othersWrote: true })
         : null;
     }
+    case '修正提案を反映する':
+      // 画面は、いまの下書きで直す所が決まる案だけを反映させる（note-suggestions.tsx）
+      return screen.note.id !== null &&
+        server.drafts[screen.note.version] === '元' &&
+        canApplySuggestion(screen, screen.note.version)
+        ? only({
+            type: 'applySuggestion',
+            suggestion: SUGGESTION,
+            version: screen.note.version,
+          })
+        : null;
+    case 'ほかの画面が、修正提案を反映する':
+      return server.drafts.at(-1) === '元' && server.suggestion === 'open' && !server.otherEditing
+        ? change({ ...written(server, '庚'), suggestion: 'applied', othersWrote: true })
+        : null;
+    case 'ほかの画面が、修正提案を見送る':
+      return server.suggestion === 'open' ? change({ suggestion: 'closed' }) : null;
     case 'ほかの画面が公開範囲を変える':
       return exists
         ? change({ visibility: server.visibility === 'public' ? 'private' : 'public' })
@@ -685,6 +743,9 @@ function advance(
   }
   if (screen.target.relationIds.includes(ADDED)) next = { ...next, adding: false };
   const before = nameOf(world.screen.draft);
+  if (event?.type === 'applySuggestion') next.applied = true;
+  // 書き足したか、反映したあとの内容でなくなったら、もう反映だけをした画面ではない
+  else if (event?.type === 'edited' || nameOf(screen.draft) !== '庚') next.applied = false;
   const after = nameOf(screen.draft);
   const { lastPublish, status } = screen;
   const announced =
@@ -730,6 +791,12 @@ function advance(
         next.removing !== null &&
         screen.note.id !== null &&
         server.relations[screen.note.version]?.includes(next.removing) === true,
+      refusedApplied:
+        (event?.type === 'suggestionRefused' || event?.type === 'beingEdited') &&
+        world.write?.request.kind === 'applySuggestion' &&
+        before === '庚',
+      appliedTrue: screen.lastSuggestion?.failure === null ? server.suggestion === 'applied' : null,
+      sentBeforeApplied: world.applied && sent?.kind === 'update' && sent.content !== '庚',
       additionUntold:
         !additionFailed(screen) &&
         next.adding &&
@@ -763,6 +830,7 @@ function open(opening: Scope['opening']): World {
     otherEditing: false,
     generation: 0,
     forks: {},
+    suggestion: 'open',
   };
   const screen =
     opening === '新しいノート' ? newAutosave('作成') : openedAutosave(draftOf(server), ME);
@@ -778,6 +846,7 @@ function open(opening: Scope['opening']): World {
     loading: null,
     dialog: null,
     removing: null,
+    applied: false,
     adding: false,
     pressed: null,
     publishing: null,

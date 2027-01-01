@@ -121,9 +121,10 @@ export function suggestionsRouter(deps: AppDeps) {
         if (list === null) throw errors.NOT_FOUND();
         return {
           version: list.version,
-          suggestions: list.suggestions.map(({ suggestion, state, relation }) => ({
+          suggestions: list.suggestions.map(({ suggestion, state, at, relation }) => ({
             ...toSuggestionOutput(suggestion),
             state,
+            at,
             relation: relation && {
               note: toConnectedNoteOutput(relation),
               problem: relation.problem,

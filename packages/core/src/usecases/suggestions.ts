@@ -226,6 +226,8 @@ export interface ListedSuggestion {
   suggestion: Suggestion;
   /** ready は、指す所がいまの下書きに 1 つだけある。needs_review は、変わったかどれか分からない。閉じた案は null */
   state: 'ready' | 'needs_review' | null;
+  /** 本文の修正が ready なら、いまの下書きで直す文が始まる位置。改行を LF にそろえて数える（画面が持つ本文の位置）。ほかは null */
+  at: number | null;
   /** 関係の案の、相手のノートと、付けられない理由（閉じた案では null）。本文の修正なら null */
   relation: ReviewedRelation | null;
 }
@@ -260,13 +262,15 @@ export async function listSuggestions(
     const stateOf = (ready: boolean) =>
       status !== 'open' ? null : ready ? 'ready' : 'needs_review';
     if (content.kind === 'text') {
-      const ready = parsed !== null && typeof locate(parsed, content) === 'number';
-      suggestions.push({ suggestion, state: stateOf(ready), relation: null });
+      const found = status === 'open' && parsed !== null ? locate(parsed, content) : null;
+      const at =
+        typeof found === 'number' ? draft.body.slice(0, found).replace(/\r\n/g, '\n').length : null;
+      suggestions.push({ suggestion, state: stateOf(at !== null), at, relation: null });
       continue;
     }
     const relation = reviewed.get(content.relation);
     if (!relation) continue;
-    suggestions.push({ suggestion, state: stateOf(relation.problem === null), relation });
+    suggestions.push({ suggestion, state: stateOf(relation.problem === null), at: null, relation });
   }
   return { version: draft.version, suggestions };
 }

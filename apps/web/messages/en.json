@@ -43,9 +43,14 @@
     "FORBIDDEN": "You don't have permission to do this",
     "CONFLICT": "This was updated on another screen. Check the latest content.",
     "NOTE_BEING_EDITED": "Someone else is editing this note. Wait until they finish, or take over editing, and then try again.",
+    "PARAGRAPHS_UNAVAILABLE": "Couldn't check the suggestion because the note is too long or too complex to read its paragraphs and headings. Nothing was changed.",
+    "SUGGESTION_NOT_FOUND": "This suggested edit doesn't exist, or you don't have permission to view it",
+    "SUGGESTION_CLOSED": "This suggestion was already applied, declined, or withdrawn.",
+    "SUGGESTION_OUTDATED": "The draft or the other note changed after this suggestion was made, so it can't be applied as is. Nothing was changed. Check the current draft.",
     "NOTE_PRIVATE": "You can't add co-editors to a private note. Change its visibility, and then try again.",
     "NOTE_TRASHED": "This note was already created and then moved to trash. To continue, restore it from the trash.",
     "PUBLISH_TARGET_CHANGED": "The note wasn't published and its visibility wasn't changed, because the visibility, the people who can read it, the co-editors, the published version, or the relations to other notes were changed on another screen. Your draft is unchanged. Check the latest settings, then send the request again.",
+    "BODY_TOO_LARGE": "The body would be too long after this change. Split the note.",
     "BODY_TOO_COMPLEX": "Couldn't publish because the body is too long or too complex. Split the note.",
     "IDEMPOTENCY_KEY_REUSED": "This Idempotency-Key was already used for a request with different content. To create something new, use a new value.",
     "PAYLOAD_TOO_LARGE": "The file is too large. Images can be up to {imageMax} MB, and other files up to {fileMax} MB.",
@@ -1583,7 +1588,8 @@
       "aiGenerated": "AI generated: yes"
     },
     "unsettled": "Couldn't confirm whether your changes were saved (the connection was lost or there was a server problem)",
-    "aiGeneratedHelp": "About AI generated"
+    "aiGeneratedHelp": "About AI generated",
+    "suggestionChanged": "The draft changed on another screen while the suggestion was being applied. The current draft is now loaded, so check the suggestion again."
   },
   "SecretWarning": {
     "found": "We found text that may contain secrets, such as passwords or access keys. Make sure it's OK for other people to see.",
@@ -1783,6 +1789,48 @@
     "evidence": "“{evidence}”",
     "lost": "This text is no longer in the note",
     "unseen": "Readers won't see this relation even after you publish",
+    "close": "Close"
+  },
+  "Suggestions": {
+    "open": "Suggested edits ({count})",
+    "title": "Suggested edits",
+    "loading": "Loading…",
+    "failed": "Couldn't load the suggested edits.",
+    "none": "No suggested edits to review",
+    "noHeading": "Before the first heading",
+    "category": {
+      "typo": "Typo",
+      "readability": "Readability",
+      "beginner": "For beginners",
+      "accuracy": "Accuracy",
+      "consistency": "Consistency",
+      "link": "Link",
+      "other": "Other"
+    },
+    "priority": {
+      "high": "High priority",
+      "medium": "Medium priority",
+      "low": "Low priority"
+    },
+    "needsReview": "Needs review",
+    "before": "Before: ",
+    "after": "After: ",
+    "from": "Via {name}",
+    "evidence": "Source: ",
+    "of": "{action}: {text}",
+    "agent": "Apply a suggested edit to the draft, decline it, or mark it as done",
+    "apply": "Apply to draft",
+    "copy": "Copy suggestion",
+    "decline": "Decline",
+    "handle": "Mark as done",
+    "outcome": {
+      "applied": "{published, select, true {Applied to the draft. The published note hasn't changed.} other {Applied to the draft}}",
+      "declined": "Declined",
+      "handled": "Marked as done",
+      "withdrawn": "Already withdrawn by its sender"
+    },
+    "kept": "Couldn't apply the suggested edit. You kept writing while it was being applied, so the text wasn't changed back. Check the text.",
+    "unsettled": "Couldn't confirm whether this was completed. Check your connection, and then try again.",
     "close": "Close"
   },
   "BodyEditor": {
@@ -3004,6 +3052,7 @@
   "TokenPermission": {
     "full": {
       "read": "Read only (search and view notes)",
+      "suggest": "Suggestions only (can also read drafts and suggest edits, but not change them)",
       "draft": "Drafts only (can also create and update drafts, but not publish)",
       "write": "Read and write (can also publish, change visibility, and delete)",
       "usage": "Usage statistics only",

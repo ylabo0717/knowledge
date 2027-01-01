@@ -248,6 +248,7 @@ function expected(given: Given) {
           {
             id: 's-1',
             state: problem === null ? 'ready' : 'needs_review',
+            at: null,
             title: '入門の題',
             revision: OTHER[other].revision,
             problem,
@@ -332,9 +333,10 @@ oracleProperty({
           return said(await withdrawSuggestion(deps, ai, NOTE, 's-1'));
         case '一覧': {
           const list = await listSuggestions(deps, owner, NOTE, { withClosed: true });
-          return list?.suggestions.map(({ suggestion, state, relation }) => ({
+          return list?.suggestions.map(({ suggestion, state, at, relation }) => ({
             id: suggestion.id,
             state,
+            at,
             title: relation?.note.title,
             revision: relation?.revision,
             problem: relation?.problem,

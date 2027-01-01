@@ -9,6 +9,7 @@ import {
   draft,
   editElsewhere,
   type Places,
+  suggestAwkwardEdit,
 } from './awkward-data.ts';
 import {
   offScaleText,
@@ -529,6 +530,40 @@ test('公開の確認と、保存の失敗・食い違いの知らせは、崩�
   await page.keyboard.type('手元');
   await page.getByText('最新の内容「').click();
   expect(await problemsHere()).toEqual([]);
+});
+
+test('編集画面の修正提案は、切れ目のない文でも横にはみ出さず、反映すると下書きの 1 か所だけが変わる', async ({
+  writer: page,
+}) => {
+  await page.setViewportSize({ width: WIDTHS[0] ?? 0, height: HEIGHT });
+  const id = await awkwardDraft(page);
+  const { secret } = await call<{ secret: string }>(page, 'POST', '/me/tokens', {
+    data: { name: unique('token'), scopes: ['notes:suggest'], expiresInDays: 1 },
+  });
+  const before = await call<{ markdown: string }>(page, 'GET', `/notes/${id}/draft`);
+  await page.goto(`/notes/${id}/edit`);
+  await expect(page.getByRole('textbox', { name: 'タイトル' })).toBeVisible();
+  // AI は、書き手がほかの画面を見ている間に出す
+  await suggestAwkwardEdit(page, id, secret);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.getByRole('button', { name: '修正提案（1 件）' }).click();
+  const dialog = page.getByRole('dialog');
+  const apply = dialog.getByRole('button', { name: /^下書きに反映/ });
+  await expect(apply).toBeEnabled();
+  const problems = async () => [
+    ...(await page.evaluate(overflowing)),
+    ...(await page.evaluate(overflowingPanels)),
+  ];
+  expect(await problems()).toEqual([]);
+  await apply.click();
+  await expect(dialog.getByText('下書きに反映しました')).toBeFocused();
+  expect(await problems()).toEqual([]);
+  await dialog.getByRole('button', { name: '閉じる' }).click();
+  await expect(page.getByRole('textbox', { name: '本文' })).toBeFocused();
+  const after = await call<{ markdown: string }>(page, 'GET', `/notes/${id}/draft`);
+  const lines = (markdown: string) => markdown.split('\n');
+  const changed = lines(after.markdown).filter((line, at) => line !== lines(before.markdown)[at]);
+  expect(changed).toEqual([expect.stringMatching(/^- \[ \] .* の作業$/)]);
 });
 
 test('ヘッダーと見出しのメニューは、低い画面でも最後の項目まで送れる', async ({ writer }) => {

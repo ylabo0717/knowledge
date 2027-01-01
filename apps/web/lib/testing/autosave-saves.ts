@@ -58,7 +58,173 @@ const relations = (
   expected,
 });
 
+/** 「元」を「案」に直す修正提案 */
+const suggestion = { id: 's1', at: 0, original: '元', replacement: '案' };
+const apply = { type: 'applySuggestion', suggestion, version: 1 } as const;
+const fixed = draft('案');
+const failure = { message: 'ログインが切れた', loginRequired: true };
+const refusal = { type: 'suggestionRefused', ...failure, current: null } as const;
+/** 書き足した分と一緒に、反映したあとの文も本文に残した */
+const kept = { id: 's1', failure: 'kept' } as const;
+const shown = { type: 'shownAgain', since: start.note, current: note(2, '他') } as const;
+
 export const saves: Scenario[] = [
+  sequence('修正提案の反映は、直した本文を画面に出し、保存と同じ枠で送る', [apply], {
+    state: {
+      draft: fixed,
+      saved: start.draft,
+      status: { kind: 'saving', sent: fixed, flush: false, applying: 's1' },
+      lastSuggestion: undefined,
+    },
+    save: { kind: 'applySuggestion', id: 'n1', version: 1, suggestionId: 's1', draft: fixed },
+    label: 'saving',
+  }),
+  sequence(
+    '反映できた修正提案は、次の版に保存したものとして続ける',
+    [apply, { type: 'saved', current: note(2, '案') }],
+    {
+      state: {
+        note: { version: 2 },
+        saved: fixed,
+        draft: fixed,
+        lastSuggestion: { id: 's1', failure: null },
+      },
+      save: null,
+      label: 'saved',
+    },
+  ),
+  sequence(
+    'ほかの画面が先に反映して続きを書いていれば、その続きを出す',
+    [apply, { type: 'saved', current: note(3, '案の続き') }],
+    {
+      state: {
+        note: { version: 3 },
+        draft: draft('案の続き'),
+        lastSuggestion: { id: 's1', failure: null },
+      },
+      save: null,
+      label: 'saved',
+    },
+  ),
+  sequence('反映を断られたら、本文を元に戻してわけを出す', [apply, refusal], {
+    state: { draft: start.draft, lastSuggestion: { id: 's1', failure } },
+    save: null,
+    label: 'saved',
+  }),
+  sequence(
+    '下書きがほかの画面で変わっていて断られたら、いまの下書きを出す',
+    [apply, { ...refusal, current: note(2, '他') }],
+    {
+      state: {
+        note: { version: 2 },
+        draft: draft('他'),
+        lastSuggestion: { id: 's1', failure },
+      },
+      save: null,
+      label: 'saved',
+    },
+  ),
+  sequence(
+    '反映を待つ間に元に戻し、ほかの画面で変わっていて断られたら、いまの下書きを出す',
+    [apply, { type: 'edited', draft: start.draft }, { ...refusal, current: note(2, '他') }],
+    { state: { draft: draft('他'), status: { kind: 'idle' } }, save: null, label: 'saved' },
+  ),
+  sequence(
+    '断られたあとにほかの画面で書かれた下書きへ合わせても、わけを残す',
+    [apply, refusal, shown],
+    {
+      state: {
+        draft: draft('他'),
+        publishTrouble: null,
+        lastSuggestion: { id: 's1', failure },
+      },
+      label: 'saved',
+    },
+  ),
+  sequence(
+    '公開できなかったあとにほかの画面で書かれた下書きを読んだら、その続きから書く',
+    [publish, { ...lost, unknown: false }, shown],
+    {
+      state: { draft: draft('他'), publishTrouble: { kind: 'failed', message: lost.message } },
+      label: 'saved',
+    },
+  ),
+  sequence(
+    '公開できたか分からない間は、ほかの画面で書かれた下書きに合わせない',
+    [publish, lost, shown],
+    { state: { draft: start.draft, publishTrouble: unknown } },
+  ),
+  sequence(
+    '反映を待つ間に書き足して断られたら、書いた分を消さず、本文を元に戻していないと知らせる',
+    [apply, append, refusal],
+    { state: { draft: next, lastSuggestion: kept }, label: 'unsaved' },
+  ),
+  sequence(
+    '反映を待つ間に書き足し、ほかの画面で変わっていて断られたら、どちらを残すか選ばせる',
+    [apply, append, { ...refusal, current: note(2, '他') }],
+    { state: { draft: next, status: { kind: 'conflict' }, lastSuggestion: kept }, save: null },
+  ),
+  sequence(
+    '断られたときに残した本文を捨てて読み直したら、元に戻していないとは、もう知らせない',
+    [
+      apply,
+      append,
+      { ...refusal, current: note(2, '他') },
+      { type: 'loadLatest', since: next, current: note(2, '他') },
+    ],
+    { state: { draft: draft('他'), status: { kind: 'idle' }, lastSuggestion: undefined } },
+  ),
+  sequence(
+    '断られたときに残した本文の変更を破棄したら、元に戻していないとは、もう知らせない',
+    [apply, append, refusal, { type: 'discard' }],
+    { state: { draft: start.draft, lastSuggestion: undefined }, save: null, label: 'saved' },
+  ),
+  sequence(
+    '断られたわけを見終えたら、もう知らせない',
+    [apply, refusal, { type: 'suggestionNoted' }],
+    { state: { draft: start.draft, lastSuggestion: undefined }, save: null, label: 'saved' },
+  ),
+  sequence(
+    '反映を待つ間にページを離れて断られたら、書き足した分をすぐ保存する',
+    [apply, append, save, refusal],
+    { save: { ...update, version: 1 } },
+  ),
+  sequence(
+    '反映の応答を失ったら、直した本文を保存し直し、届いていれば続ける',
+    [apply, lost, save, { type: 'conflicted', current: note(2, '案') }],
+    { state: { note: { version: 2 }, saved: fixed, draft: fixed }, save: null, label: 'saved' },
+  ),
+  sequence(
+    '反映しようとしてほかの人の編集が分かったら、その人の書いた内容を映す',
+    [apply, { type: 'beingEdited', since: null, current: note(2, '他') }],
+    { state: { draft: draft('他'), status: { kind: 'beingEdited' } }, save: null, label: null },
+  ),
+  sequence('反映を待っていないときに届いた断りでは、何も変えない', [refusal], {
+    state: { draft: start.draft, status: { kind: 'idle' }, lastSuggestion: undefined },
+    save: null,
+    label: 'saved',
+  }),
+  sequence('保存を待つ間に届いた断りでは、保存を取り消さない', [edit, save, refusal], {
+    state: { draft: first, status: { kind: 'saving' }, lastSuggestion: undefined },
+    save: null,
+    label: 'saving',
+  }),
+  ...(
+    [
+      ['ほかのバージョンで決めた', [], { ...apply, version: 2 }],
+      ['直す文がその場所にない', [], { ...apply, suggestion: { ...suggestion, at: 1 } }],
+      ['保存していない入力がある', [edit], apply],
+    ] satisfies [string, AutosaveEvent[], AutosaveEvent][]
+  ).map(([name, before, event]) =>
+    sequence(`${name}修正提案は反映しない`, [...before, event], {
+      state: {
+        draft: before.length === 0 ? start.draft : first,
+        status: { kind: 'idle' },
+        lastSuggestion: undefined,
+      },
+      save: null,
+    }),
+  ),
   relations('関係の追加は、保存した版に付けて、保存と同じ枠で送る', [add], {
     state: { status: { kind: 'saving', relation: 'adding' }, relationToAdd: {} },
     save: {
