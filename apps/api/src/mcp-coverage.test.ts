@@ -368,7 +368,7 @@ const coverage: Record<string, Coverage> = {
   },
   'notes.duplicate': {
     excluded:
-      'get_draft で読んだ内容を create_note で下書きにすれば、共同編集者が入れた画像と添付を、もとのノートを完全に消したあとも読めるようにすることのほかは、同じことができる',
+      'get_draft で読んだ内容を create_note で下書きにすれば、同じ内容の下書きができる。引き継げないのは書いた人の記録だけで、共同編集者が入れた画像と添付がもとのノートを完全に消したあとに開けなくなり、共同編集者が書いた内部リンクを自分が書いたものとして扱う',
   },
   'notes.trash': {
     tool: 'trash_note',
