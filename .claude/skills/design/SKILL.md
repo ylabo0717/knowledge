@@ -51,8 +51,11 @@ description: 画面（apps/web の tsx・css）を足すか見た目を変える
 コミットしたあと、ファイルごとの結果を書いて `node scripts/review-gate.mjs record design <結果のファイル>` で記録する。
 
 ```
-- apps/web/app/settings/page.tsx: 画面 /settings（1280px と 375px。保存は 1 つ。説明 2 つを「?」に入れた）
+- apps/web/app/settings/page.tsx: 画面 /settings（1280px と 375px。保存は 1 つ。説明 2 つを「?」に入れた）写真 ja/notifications-mail.png、en/notifications-mail.png
+- apps/web/app/offline/page.tsx: 画面 /offline（1280px と 375px。次の一歩が 1 つ）写真 なし（「使い方」に写っていない）
 - apps/web/app/agent-tools.tsx: 対象外（読み上げと AI の操作の名前だけの変更）
 ```
+
+「写真」には、「使い方」に写っている画面なら撮り直した写真（`packages/manual/images/` からの道）を、撮り直さないなら理由を書く。どの写真に写るかは、`apps/e2e/manual/` の撮影のスクリプトが開く画面と撮る範囲で調べる。撮り方は verify-knowledge スキルの [features/help.md](../verify-knowledge/features/help.md)。main から変わっていない写真を書くと、記録できない。
 
 開いて見た画面と、見て分かったことだけを書く。変更前と変更後を並べた画像は、verify-knowledge スキルの「画面の変更を見せる」で作る。

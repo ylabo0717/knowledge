@@ -136,8 +136,23 @@ const DESIGN_PATHS = [
 /** 見直しの対象にしない理由を書いた結果か */
 const isExempt = (result) => /^対象外（.*[^\s）].*）$/.test(result);
 
-/** デザインの結果として読めるか。どの画面で見たかか、見た目が変わらない理由を書かせ、画面を開かずに「問題なし」と記録できないようにする */
-const isDesignReview = (result) => isExempt(result) || /^画面 \/\S*（.*[^\s）].*）$/.test(result);
+/**
+ * デザインの結果として読めるか。どの画面で見たかか、見た目が変わらない理由を書かせ、画面を開かずに「問題なし」と記録できないようにする。
+ * 「使い方」に写っている画面を変えて写真を撮り忘れることが続いたので、撮り直した写真か、撮り直さない理由も書かせる。
+ * 撮り直したと書くだけで済まないよう、その写真が main から変わっていることも確かめる
+ */
+const isDesignReview = (result, _file, commit) => {
+  if (isExempt(result)) return true;
+  const photos = /^画面 \/\S*（.*[^\s）].*）写真 (.+)$/.exec(result)?.[1];
+  if (photos === undefined) return false;
+  if (/^なし（.*[^\s）].*）$/.test(photos)) return true;
+  return photos
+    .split('、')
+    .every(
+      (photo) =>
+        changedFiles(commit, [], [`:(top,literal)packages/manual/images/${photo}`]).length === 1,
+    );
+};
 
 /** コミットにあるファイルの中身。なければ undefined */
 const contentIn = (commit, path) => {
@@ -221,11 +236,11 @@ const REVIEWS = {
     ...CODE,
     paths: DESIGN_PATHS,
     accepts: isDesignReview,
-    form: '「画面 <開いたパス>（見たことと結果）」か「対象外（見た目が変わらない理由）」',
+    form: '「画面 <開いたパス>（見たことと結果）写真 <撮り直した「使い方」の写真。例 ja/edit.png、en/edit.png>」か「画面 <開いたパス>（見たことと結果）写真 なし（撮り直さなくてよい理由）」か「対象外（見た目が変わらない理由）」',
     steps: [
       '画面のデザインを見直した記録がないので、push を止めました。',
       '1. 変えた画面を開き、.claude/skills/design/SKILL.md の「目で見て確かめること」に 1 つずつ答える',
-      '2. 当てはまるものを直してコミットし、直した画面をもう一度見る',
+      '2. 当てはまるものを直してコミットし、直した画面をもう一度見る。「使い方」（packages/manual/images）に写っている画面なら、写真を撮り直す',
       `3. ファイルごとの結果をファイルに書き、${recordCommand('design')} で記録する`,
     ],
   },

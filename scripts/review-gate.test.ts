@@ -588,23 +588,34 @@ it.each([
   expect(push().stderr).toContain('デザインを見直した記録がない');
 });
 
-it.each(['画面 /settings（保存は 1 つ。説明なし）', '対象外（読み上げの名前だけの変更）'])(
-  'デザインの結果「%s」を記録する',
-  (result) => {
-    commit(SCREEN, 'export const a = 2;\n');
-    expect(record('design', `- ${SCREEN}: ${result}\n`).status).toBe(0);
-  },
-);
+it.each([
+  '画面 /settings（保存は 1 つ。説明なし）写真 なし（「使い方」に写っていない）',
+  '画面 /settings（保存は 1 つ。説明なし）写真 ja/a.png、en/a.png',
+  '対象外（読み上げの名前だけの変更）',
+])('デザインの結果「%s」を記録する', (result) => {
+  commit('packages/manual/images/ja/a.png', '1');
+  commit('packages/manual/images/en/a.png', '1');
+  commit(SCREEN, 'export const a = 2;\n');
+  expect(record('design', `- ${SCREEN}: ${result}\n`).status).toBe(0);
+});
 
-it.each(['問題なし', '画面 /settings', '画面（見た）', '画面 /settings（ ）', '対象外'])(
-  'デザインの結果「%s」は記録せず、書き方を伝える',
-  (result) => {
-    commit(SCREEN, 'export const a = 2;\n');
-    const refused = record('design', `- ${SCREEN}: ${result}\n`);
-    expect(refused.status).toBe(1);
-    expect(refused.stderr).toContain('「画面 <開いたパス>（見たことと結果）」');
-  },
-);
+it.each([
+  '問題なし',
+  '画面 /settings',
+  '画面（見た）写真 なし（写っていない）',
+  '画面 /settings（ ）写真 なし（写っていない）',
+  '対象外',
+  // 「使い方」の写真を撮り直したかを書いていない、理由がない、撮り直していない
+  '画面 /settings（保存は 1 つ）',
+  '画面 /settings（保存は 1 つ）写真 なし',
+  '画面 /settings（保存は 1 つ）写真 ja/a.png、ja/b.png',
+])('デザインの結果「%s」は記録せず、書き方を伝える', (result) => {
+  commit('packages/manual/images/ja/a.png', '1');
+  commit(SCREEN, 'export const a = 2;\n');
+  const refused = record('design', `- ${SCREEN}: ${result}\n`);
+  expect(refused.status).toBe(1);
+  expect(refused.stderr).toContain('「画面 <開いたパス>（見たことと結果）写真 ');
+});
 
 it('検査だけを直しても、形式検証の記録は有効のまま', () => {
   commit(LOGIC, 'export const a = 2;\n');
