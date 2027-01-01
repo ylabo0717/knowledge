@@ -187,25 +187,31 @@ oracleProperty({
 
 oracleProperty({
   id: 'suggestion-paragraph-length',
-  owns: ['src/domain/suggestion.ts#targetOf'],
+  owns: ['src/domain/suggestion.ts#targetOf', 'src/domain/suggestion.ts#targetOfRead'],
   law: {
     statement: '直せるのは 10,000 文字までの段落で、ほかの段落の長さは問わない。',
     authority: '1 つのノートの案をまとめて読む一覧が、メモリーを使い切らないため',
     limits: '上限の前後の長さだけ。',
   },
   histories: [-1, 0, 1].flatMap((over) =>
-    ['直す段落', 'ほかの段落'].map((which) => ({
-      length: SUGGESTION_PARAGRAPH_MAX_LENGTH + over,
-      which,
-    })),
+    ['直す段落', 'ほかの段落'].flatMap((which) =>
+      ['トークン', '読者'].map((sender) => ({
+        length: SUGGESTION_PARAGRAPH_MAX_LENGTH + over,
+        which,
+        sender,
+      })),
+    ),
   ),
-  label: ({ length, which }) => `${which}が ${length} 文字`,
+  label: ({ length, which, sender }) => `${which}が ${length} 文字で、${sender}が出す`,
   model: ({ length, which }) =>
     which === 'ほかの段落' ? length + 2 : length > 10_000 ? 'paragraph_too_long' : 0,
-  driver: ({ length, which }, observe) => {
+  driver: ({ length, which, sender }, observe) => {
     const body =
       which === '直す段落' ? `い${'あ'.repeat(length - 1)}` : `${'あ'.repeat(length)}\n\nい`;
-    const place = targetOf(parsed(body), { start: 0, end: body.length }, 'い');
+    const place =
+      sender === '読者'
+        ? targetOfRead(parsed(body), { exact: 'い', prefix: '', suffix: '' })
+        : targetOf(parsed(body), { start: 0, end: body.length }, 'い');
     observe('位置', typeof place === 'object' ? place.at : place);
   },
   check: (_, trace, expected) =>
@@ -213,7 +219,7 @@ oracleProperty({
   calibrations: [
     {
       name: '長すぎる段落を預かる',
-      history: { enumerated: '直す段落が 10001 文字' },
+      history: { enumerated: '直す段落が 10001 文字で、読者が出す' },
       law: '長すぎる段落は断る',
       corrupt: () => [{ checkpoint: '位置', value: 0 }],
     },
