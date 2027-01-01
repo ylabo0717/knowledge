@@ -466,11 +466,13 @@ docker compose restart caddy gotenberg otel-collector
 
 Because data immediately after shutdown is restored, invalidating sessions or tokens is unnecessary, so `restore.sh` is not used. After verifying operation, delete unencrypted `$backup` or retake an encrypted backup.
 
-When reverting to a previous version, similarly extract previous distribution files, delete and recreate volumes, and restore pre-update backups.
+When reverting to a previous version, similarly extract previous distribution files, delete and recreate volumes, and restore pre-update backups. For settings to fix before startup, see [Reverting to a Previous Version](#reverting-to-a-previous-version).
 
 #### Reverting to a Previous Version
 
 Overwrite and extract previous distribution files, and compare that version's `.env.example` with current `.env`. Restore deleted settings before startup if any exist. For example, versions prior to separating storage admin keys require `S3_ACCESS_KEY_ID=knowledge`. Startup fails if configuration is insufficient.
+
+When reverting to v0.2.0 or earlier, remove `inside` and `outside` from `compose.override.yaml` before startup. The previous `compose.yaml` does not have these networks, and startup fails if they are still specified.
 
 Run `docker compose up -d` followed by `docker compose restart caddy gotenberg otel-collector`. The database retains the updated schema. If the previous version cannot use this schema, leave the old release files in place and [restore from the pre-update backup](#restore-from-a-backup). **You will lose all data written since the update.**
 
