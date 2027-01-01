@@ -258,7 +258,7 @@ describe('createApiClient', () => {
   });
 
   it('渡したヘッダーを付けて送る', async () => {
-    const sent = respond(() => Response.json(draft));
+    const sent = respond(() => Response.json({ ...draft, openSuggestions: 0 }));
 
     await createApiClient('http://api.test/api/v1', { cookie: 'session=s' }).notes.getDraft({
       id: 'n1',

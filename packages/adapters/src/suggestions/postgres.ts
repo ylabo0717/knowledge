@@ -93,10 +93,10 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
       const [found] = note && isUuid(id) ? await select(tx, inNote(noteId, id)) : [];
       const decided = decide(note, found ? toSuggestion(found) : null);
       if ('kind' in decided) return decided;
-      const { outcome, by, at } = decided;
+      const { outcome, by, at, reply } = decided;
       const [closed] = await tx
         .update(noteSuggestions)
-        .set({ status: outcome, closedBy: by, closedAt: at })
+        .set({ status: outcome, closedBy: by, closedAt: at, reply })
         .where(and(inNote(noteId, id), eq(noteSuggestions.status, 'open')))
         .returning({ id: noteSuggestions.id });
       if (closed) await recordChange(tx, noteId, closed.id);
@@ -126,6 +126,18 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
       and(from(noteId, sender), eq(noteSuggestions.status, 'open')),
     ).orderBy(asc(noteSuggestions.createdAt), asc(noteSuggestions.id));
     return rows.map(toSuggestion);
+  }
+
+  async countOpenTexts(noteId: string, sender: SuggestionSender | null): Promise<number> {
+    if (!isUuid(noteId)) return 0;
+    return this.db.$count(
+      noteSuggestions,
+      and(
+        from(noteId, sender),
+        eq(noteSuggestions.status, 'open'),
+        sql`${noteSuggestions.content} ->> 'kind' = 'text'`,
+      ),
+    );
   }
 
   async listClosed(

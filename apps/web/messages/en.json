@@ -927,6 +927,7 @@
     "revision": "Version {revision}",
     "reads": "Reads",
     "edit": "Edit",
+    "suggestions": "Suggested edits ({count})",
     "history": "History",
     "unpublishedChanges": "{closed, select, yes {You have changes that aren't in the saved version. This page shows the saved version.} other {You have unpublished changes. Other people see the published version.}}",
     "tags": "Tags",
@@ -1865,11 +1866,18 @@
     "kept": "Couldn't apply the suggested edit. You kept writing while it was being applied, so the text wasn't changed back. Check the text.",
     "unconfirmed": "Couldn't confirm whether the suggested relation was accepted. If the suggestion is still there, accept it again.",
     "unsettled": "Couldn't confirm whether this was completed. Check your connection, and then try again.",
-    "close": "Close"
+    "close": "Close",
+    "reply": "Reply to the sender (optional)",
+    "cancel": "Cancel",
+    "replyUnsent": "Your reply wasn't sent because this suggested edit had already been decided.",
+    "privateNote": "You can't apply a reader's suggestion while the note is private"
   },
   "TextChange": {
     "before": "Before: ",
     "after": "After: "
+  },
+  "Decided": {
+    "reply": "Reply: {text}"
   },
   "SuggestEdit": {
     "open": "Suggest edit",

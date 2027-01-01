@@ -135,7 +135,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           const withdraw = () =>
             new PostgresSuggestionRepository(db).close<{ kind: string }>(noteId, id, (_note, s) =>
               s?.status === 'open'
-                ? { outcome: 'withdrawn', by: viewer.userId, at }
+                ? { outcome: 'withdrawn', reply: null, by: viewer.userId, at }
                 : { kind: 'already_closed' },
             );
           return order === '反映が先' ? [apply, withdraw] : [withdraw, apply];

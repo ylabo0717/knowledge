@@ -220,10 +220,11 @@ describe('下書きへの修正提案（/api/v1/notes/{id}/edit-suggestions）',
         origin: { kind: 'token', tokenName: 'テスト用', baseVersion: 0 },
         createdAt: expect.any(String),
         closedAt: null,
+        reply: null,
         appliedVersion: null,
       },
     });
-    expect(await n.draft()).toEqual(before);
+    expect(await n.draft()).toEqual({ ...before, openSuggestions: 1 });
     expect(await n.list(n.alice.session)).toEqual({
       version: 0,
       suggestions: [
@@ -239,7 +240,7 @@ describe('下書きへの修正提案（/api/v1/notes/{id}/edit-suggestions）',
         draft: { version: 1, markdown: BODY.replace('をを', 'を'), hasUnpublishedChanges: true },
       },
     });
-    expect(applied.body.draft).toEqual(await n.draft());
+    expect(await n.draft()).toMatchObject(applied.body.draft as object);
     // 公開はしない
     const { body: read } = await send(n.alice.session, `GET /notes/${n.id}?format=markdown`);
     expect(read).toMatchObject({ markdown: BODY });
@@ -417,7 +418,7 @@ describe('下書きへの修正提案（/api/v1/notes/{id}/edit-suggestions）',
   });
 
   it('一覧は、画面のログインにはすべてを、トークンには自分が出したものだけを返す。閉じた案は status=all のときだけ', async () => {
-    const { note } = setup();
+    const { note, send } = setup();
     const n = await note(BODY);
     const other = n.alice.token();
     const mine = (await n.suggest('をを', 'を')).body.id;
@@ -437,6 +438,13 @@ describe('下書きへの修正提案（/api/v1/notes/{id}/edit-suggestions）',
     ]);
     expect(await shown(other, '?status=all')).toEqual([[theirs, 'open', 'ready']]);
     expect(await shown(n.ai)).toEqual([[mine, 'open', 'ready']]);
+    // 読む画面に出す件数
+    const count = async (auth: Auth) =>
+      (await send<{ openSuggestions: number }>(auth, `GET /notes/${n.id}/draft`)).body
+        .openSuggestions;
+    expect([await count(n.alice.session), await count(other), await count(n.ai)]).toEqual([
+      2, 1, 1,
+    ]);
   });
 
   it('案を出したあとで段落が変わると needs_review になり、入れようとしても 409 で何も書かない', async () => {
@@ -483,6 +491,33 @@ describe('下書きへの修正提案（/api/v1/notes/{id}/edit-suggestions）',
     expect(await n.act(n.ai, id, 'withdraw')).toMatchObject(refused);
     expect(await n.apply(id)).toMatchObject(refused);
     expect(await n.draft()).toMatchObject({ version: 0, markdown: BODY });
+  });
+
+  it('見送るときだけ返事を書ける。同じ返事の送り直しには同じ案を、違う返事には 409 で残っている案を返す', async () => {
+    const { note } = setup();
+    const n = await note(BODY);
+    const { id } = (await n.suggest('をを', 'を')).body;
+    const close = (body: object) => n.act(n.alice.session, id, 'close', body);
+    for (const refused of [
+      { outcome: 'handled', reply: '直した' },
+      { outcome: 'declined', reply: ' ' },
+      { outcome: 'declined', reply: 'あ'.repeat(501) },
+      { outcome: 'declined', reply: '向きを\u202e変える' },
+    ]) {
+      expect((await close(refused)).status).toBe(400);
+    }
+    const declined = await close({ outcome: 'declined', reply: ' 用語集に合わせています ' });
+    expect(declined).toMatchObject({
+      status: 200,
+      body: { status: 'declined', reply: '用語集に合わせています' },
+    });
+    expect(await close({ outcome: 'declined', reply: '用語集に合わせています' })).toEqual(declined);
+    for (const other of [{ outcome: 'declined' }, { outcome: 'declined', reply: '別の返事' }]) {
+      expect(await close(other)).toMatchObject({
+        status: 409,
+        body: { code: 'SUGGESTION_CLOSED', data: { suggestion: declined.body } },
+      });
+    }
   });
 
   it('ほかの人が編集している間は、下書きに入れられないが、見送れる', async () => {
@@ -622,6 +657,7 @@ describe('ほかのノートとの関係の提案（/api/v1/notes/{id}/relation-
     // 応答だけが届かずに送り直しても、増えない
     expect(await s.suggest(exception)).toEqual(first);
     const second = await s.suggest(supplement);
+    // 件数は本文の修正だけを数える
     expect(await n.draft()).toEqual(before);
     const listed = (await n.list(n.alice.session)).suggestions;
     expect(listed).toMatchObject([
@@ -799,7 +835,7 @@ describe('読者からの修正提案（/api/v1/notes/{id}/reader-suggestions）
         ...{ revision: 1, closedAt: null },
       },
     });
-    expect(await n.draft()).toEqual(before);
+    expect(await n.draft()).toEqual({ ...before, openSuggestions: 1 });
     const { id } = created.body;
     expect((await n.list(n.alice.session)).suggestions).toMatchObject([
       {
@@ -924,7 +960,13 @@ describe('読者からの修正提案（/api/v1/notes/{id}/reader-suggestions）
     expect((await withdraw(first.body.id)).status).toBe(200);
     const again = await suggest('をを', 'を');
     expect(again.body.id).not.toBe(first.body.id);
-    await n.act(n.alice.session, again.body.id, 'close', { outcome: 'declined' });
+    await n.act(n.alice.session, again.body.id, 'close', {
+      outcome: 'declined',
+      reply: '意図した表記です',
+    });
+    expect(await sent()).toContainEqual(
+      expect.objectContaining({ id: again.body.id, status: 'declined', reply: '意図した表記です' }),
+    );
     const refused = await withdraw(again.body.id);
     expect(refused).toMatchObject({ status: 409, body: { code: 'SUGGESTION_CLOSED' } });
     expect((refused.body as { data: unknown }).data).toEqual({

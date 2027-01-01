@@ -16,6 +16,7 @@ export function EditorMessages({ children }: { children: ReactNode }) {
         'Connections',
         'CopyButton',
         'CopyLink',
+        'Decided',
         'Editor',
         'EmojiPicker',
         'LeftDraft',

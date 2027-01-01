@@ -1,8 +1,10 @@
 'use client';
 
+import { SUGGESTION_REASON_MAX_LENGTH } from '@knowledge/contract';
 import { isDefinedError, safe } from '@orpc/client';
 import { useTranslations } from 'next-intl';
-import { useEffect, useEffectEvent, useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Button } from '../../components/ui/button';
 import {
   Dialog,
@@ -11,7 +13,9 @@ import {
   DialogTextTrigger,
   DialogTitle,
 } from '../../components/ui/dialog';
+import { Field, FieldLabel } from '../../components/ui/field';
 import { CompareIcon, LinkIcon } from '../../components/ui/icons';
+import { Textarea } from '../../components/ui/textarea';
 import { browserApi, type ListedSuggestion } from '../../lib/api';
 import { useApiErrorText } from '../../lib/api-error-message';
 import {
@@ -33,6 +37,7 @@ import {
   type SuggestionRow,
   suggestionRows,
 } from '../../lib/edit-suggestions';
+import { rememberWrite } from '../../lib/own-writes';
 import { requestFailure } from '../../lib/request-failure';
 import { sectionLinkPath } from '../../lib/section-link';
 import { useCheck } from '../../lib/use-check';
@@ -83,6 +88,10 @@ export function NoteSuggestions({
   const [opening, setOpening] = useState(0);
   const [decided, setDecided] = useState<readonly DecidedSuggestion[]>([]);
   const [closing, setClosing] = useState<Readonly<Record<string, Closing>>>({});
+  /** 読者の案を見送るときの返事の書きかけ。返事の欄を開いている案だけにある。ダイアログを閉じても残す */
+  const [replies, setReplies] = useState<
+    Readonly<Record<string, { suggestion: ListedSuggestion; text: string }>>
+  >({});
   const { kind } = state.status;
   if (open !== null && (disabled || kind === 'error' || kind === 'conflict')) setOpen(null);
 
@@ -124,7 +133,12 @@ export function NoteSuggestions({
 
   const decide = (suggestion: ListedSuggestion, outcome: SuggestionOutcome) =>
     setDecided((rows) => [...rows, { suggestion, outcome, opening }]);
-  const listed = list?.suggestions ?? [];
+  const served = list?.suggestions ?? [];
+  // 返事を書く間にほかで決まると、読み直した一覧から消える。書いた返事ごと消さずに残し、見送ると結果が分かる
+  const answering = Object.values(replies).filter(
+    ({ suggestion, text }) => text.trim() !== '' && !served.some(({ id }) => id === suggestion.id),
+  );
+  const listed = [...served, ...answering.map(({ suggestion }) => suggestion)];
   const rows = suggestionRows(listed, decided, opening);
   const applied =
     last?.failure === null &&
@@ -134,20 +148,27 @@ export function NoteSuggestions({
   const close = async (suggestion: ListedSuggestion, outcome: 'declined' | 'handled') => {
     if (note === null) return;
     const { id } = suggestion;
+    const reply = (outcome === 'declined' && replies[id]?.text.trim()) || null;
     setClosing((now) => ({ ...now, [id]: 'sending' }));
-    const { error } = await safe(
+    const { error, data } = await safe(
       browserApi.suggestions.close(
-        { id: note.id, suggestionId: id, outcome },
+        { id: note.id, suggestionId: id, outcome, reply },
         { context: { writer } },
       ),
     );
-    if (error === null) decide(suggestion, outcome);
-    else if (
+    const settle = (reply: string | null, outcome: SuggestionOutcome) => {
+      decide({ ...suggestion, reply }, outcome);
+      // 「戻る」で開く読む画面にも、決めていない件数が出ている
+      rememberWrite(false);
+    };
+    if (data?.status === outcome && data.reply === reply) {
+      settle(reply, outcome);
+    } else if (
       isDefinedError(error) &&
       error.code === 'SUGGESTION_CLOSED' &&
       error.data.suggestion.status !== 'open'
     ) {
-      decide(suggestion, error.data.suggestion.status);
+      settle(error.data.suggestion.reply, error.data.suggestion.status);
     } else {
       const failure = requestFailure(error, t('unsettled'), errorText);
       setClosing((now) => ({ ...now, [id]: failure }));
@@ -233,6 +254,15 @@ export function NoteSuggestions({
                               : undefined
                           }
                           onClose={(outcome) => void close(row.suggestion, outcome)}
+                          privateNote={note?.visibility === 'private'}
+                          reply={replies[id]?.text ?? null}
+                          onReply={(text) =>
+                            setReplies(({ [id]: _, ...rest }) =>
+                              text === null
+                                ? rest
+                                : { ...rest, [id]: { suggestion: row.suggestion, text } },
+                            )
+                          }
                         />
                       );
                     })}
@@ -321,6 +351,9 @@ function Suggestion({
   failure,
   onApply,
   onClose,
+  privateNote,
+  reply,
+  onReply,
 }: {
   row: SuggestionRow;
   published: boolean;
@@ -330,6 +363,10 @@ function Suggestion({
   /** 下書きに入れる。いま入れられなければ undefined */
   onApply: ((fix: PlacedSuggestion['fix']) => void) | undefined;
   onClose: (outcome: 'declined' | 'handled') => void;
+  privateNote: boolean;
+  /** 見送るときの返事の書きかけ。欄を開いていなければ null */
+  reply: string | null;
+  onReply: (text: string | null) => void;
 }) {
   const t = useTranslations('Suggestions');
   const relationText = useRelationText();
@@ -347,6 +384,9 @@ function Suggestion({
       : null;
   const ready = state === 'ready' && (!isText || fix !== null);
   const named = (action: string) => t('of', { action, text: name });
+  const fromReader = origin.kind === 'reader';
+  const decline = useRef<HTMLButtonElement>(null);
+  const replyField = useRef<HTMLTextAreaElement>(null);
   return (
     <li className="grid grid-cols-[minmax(0,1fr)] gap-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -367,6 +407,9 @@ function Suggestion({
       {outcome === null && relation?.problem && (
         <p className="m-0 text-danger">{t('problem', { reason: relation.problem })}</p>
       )}
+      {outcome === null && fromReader && privateNote && (
+        <p className="m-0 text-danger">{t('privateNote')}</p>
+      )}
       {reason !== null && <p className="wrap-anywhere m-0">{reason}</p>}
       <p className={`wrap-anywhere m-0 ${hint}`}>
         {origin.kind === 'token' ? t('from', { name: origin.tokenName }) : origin.displayName}
@@ -384,16 +427,33 @@ function Suggestion({
         )}
       </p>
       {outcome !== null && (
-        <Decided>
+        <Decided reply={suggestion.reply}>
           {outcome === 'applied'
             ? t(`${kind}.applied`, { published: String(published) })
             : t(`outcome.${outcome}`)}
         </Decided>
       )}
+      {/* 先に決まっていて、書いた返事が届いていない */}
+      {outcome !== null && reply?.trim() && reply.trim() !== suggestion.reply && (
+        <Failure className="m-0">{t('replyUnsent')}</Failure>
+      )}
+      {outcome === null && reply !== null && (
+        <Field>
+          <FieldLabel>{t('reply')}</FieldLabel>
+          <Textarea
+            ref={replyField}
+            value={reply}
+            onValueChange={onReply}
+            rows={2}
+            maxLength={SUGGESTION_REASON_MAX_LENGTH}
+            readOnly={busy}
+          />
+        </Field>
+      )}
       {/* 自分が送った案は、自分では決められない（API が断る） */}
       {outcome === null && !own && (
         <div className={actions} data-agent-confirm={t(`${kind}.agent`)}>
-          {ready && (
+          {ready && reply === null && (
             <Button
               size="small"
               aria-label={named(t(`${kind}.apply`))}
@@ -403,20 +463,26 @@ function Suggestion({
               {t(`${kind}.apply`)}
             </Button>
           )}
-          {isText && !ready && (
+          {isText && !ready && reply === null && (
             <CopyButton size="small" value={content.replacement} label={named(t('copy'))}>
               {t('copy')}
             </CopyButton>
           )}
           <Button
+            ref={decline}
             size="small"
             aria-label={named(t('decline'))}
             disabled={busy}
-            onClick={() => onClose('declined')}
+            // 読者には返事を書ける。自分の AI への返事はいらないので、押すだけで見送る
+            onClick={() => {
+              if (!fromReader || reply !== null) return onClose('declined');
+              flushSync(() => onReply(''));
+              replyField.current?.focus();
+            }}
           >
             {t('decline')}
           </Button>
-          {isText && (
+          {isText && reply === null && (
             <Button
               size="small"
               aria-label={named(t('handle'))}
@@ -424,6 +490,18 @@ function Suggestion({
               onClick={() => onClose('handled')}
             >
               {t('handle')}
+            </Button>
+          )}
+          {reply !== null && (
+            <Button
+              size="small"
+              disabled={busy}
+              onClick={() => {
+                onReply(null);
+                decline.current?.focus();
+              }}
+            >
+              {t('cancel')}
             </Button>
           )}
         </div>

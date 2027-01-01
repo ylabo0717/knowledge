@@ -88,7 +88,7 @@ function Sent({ noteId, writer, initial }: SuggestionTarget & { initial: ReaderS
   const [sending, setSending] = useState<'idle' | 'sending' | ReturnType<typeof requestFailure>>(
     'idle',
   );
-  const { id, status, original, replacement, reason, createdAt } = suggestion;
+  const { id, status, original, replacement, reason, reply, createdAt } = suggestion;
 
   const withdraw = async () => {
     setSending('sending');
@@ -129,7 +129,7 @@ function Sent({ noteId, writer, initial }: SuggestionTarget & { initial: ReaderS
           </Button>
         </div>
       ) : (
-        <Decided>{t(`status.${status}`)}</Decided>
+        <Decided reply={reply}>{t(`status.${status}`)}</Decided>
       )}
       {typeof sending === 'object' && (
         <Failure className="m-0" loginRequired={sending.loginRequired}>

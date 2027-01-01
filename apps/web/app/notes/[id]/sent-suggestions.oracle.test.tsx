@@ -59,8 +59,11 @@ const HISTORIES: Given[] = [
   ]),
 ];
 
+const REPLY = '意図した表記です。';
+const replyOf = (status: Status) => (status === 'declined' ? REPLY : null);
 const row = (status: Status, failure: string | null = null) => ({
   状態: STATUS[status],
+  返事: replyOf(status),
   取り下げられる: status === 'open',
   わけ: failure,
 });
@@ -114,6 +117,7 @@ async function run({ listed, fails, answers }: Given) {
       revision: 1,
       createdAt: '2027-01-01T00:00:00.000Z',
       closedAt: null,
+      reply: replyOf(status),
     }),
   );
   let failing = fails;
@@ -133,6 +137,7 @@ async function run({ listed, fails, answers }: Given) {
         answer = (kind) => {
           const target = server.find(({ id }) => id === input.suggestionId) as ReaderSuggestion;
           target.status = outcomeOf(kind);
+          target.reply = replyOf(target.status);
           if (kind === '届く') resolve({ ...target });
           else if (kind === '断られる')
             reject(new ORPCError('FORBIDDEN', { defined: true, status: 403 }));
@@ -163,6 +168,10 @@ async function run({ listed, fails, answers }: Given) {
         .map((status) => STATUS[status])
         .filter((text) => item.textContent?.includes(text))
         .join(),
+      返事:
+        [...item.querySelectorAll('p')]
+          .find(({ textContent }) => textContent?.startsWith('返事：'))
+          ?.textContent?.slice('返事：'.length) ?? null,
       取り下げられる: item.querySelector('button') !== null,
       わけ: item.querySelector('[role=alert]')?.textContent ?? null,
     }));
@@ -214,7 +223,7 @@ oracleProperty({
   owns: ['app/notes/[id]/sent-suggestions.tsx'],
   law: {
     statement:
-      '送った案のいまの結果を、開くたびに読んで見せ、まだ決められていない案だけを取り下げられる。取り下げたと言うのは API が確かめたときだけで、書き手がもう決めていれば、その結果を出す。断られたか分からなければ、わけを出して、もう一度押せる。',
+      '送った案のいまの結果を、開くたびに読んで見せ、まだ決められていない案だけを取り下げられる。取り下げたと言うのは API が確かめたときだけで、書き手がもう決めていれば、その結果と返事を出す。断られたか分からなければ、わけを出して、もう一度押せる。',
     authority: 'knowledge の issue #207（送った人が、自分の案の状態を見て、取り下げられる）',
     limits: '取り下げるのは 2 件のうちの 1 件で、応答は 2 回まで。サーバーは写し。',
   },

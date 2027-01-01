@@ -53,3 +53,36 @@ test('読者が本文から選んだ文の直し方を送ると、書き手の�
   await expect(sent.getByRole('listitem')).toContainText('下書きに反映されました');
   await expect(sent.getByRole('button', { name: /^取り下げる/ })).toHaveCount(0);
 });
+
+test('書き手は、読む画面から届いた修正提案を開いて返事を書いて見送り、読者は返事を読める', async ({
+  writer,
+  reader,
+}) => {
+  const id = await published(writer, { title: '返事のノート', markdown: '鍵を棚に置きます。' });
+  await writer.goto(`/notes/${id}`);
+  await expect(writer.getByRole('link', { name: '編集する' })).toBeVisible();
+  await expect(writer.getByRole('link', { name: /^修正提案/ })).toHaveCount(0);
+  await call(reader, 'POST', `/notes/${id}/reader-suggestions`, {
+    data: { exact: '棚', prefix: '鍵を', suffix: 'に置きます。', revision: 1, replacement: '箱' },
+  });
+
+  await writer.setViewportSize({ width: 320, height: 800 });
+  await writer.reload();
+  await writer.getByRole('link', { name: '修正提案（1 件）' }).click();
+  await writer.getByRole('button', { name: '修正提案（1 件）' }).click();
+  const dialog = writer.getByRole('dialog', { name: '修正提案' });
+  await dialog.getByRole('button', { name: /^見送る/ }).click();
+  const reply = dialog.getByRole('textbox', { name: '提案した人への返事（任意）' });
+  await expect(reply).toBeFocused();
+  await reply.fill('棚は備え付けです。');
+  await dialog.getByRole('button', { name: /^見送る/ }).click();
+  await expect(dialog.getByRole('listitem')).toContainText('返事：棚は備え付けです。');
+  // 押したボタンがなくなっても、キーボードの位置は結果に残る
+  await expect(dialog.getByText('見送りました')).toBeFocused();
+
+  await reader.goto(`/notes/${id}`);
+  await reader.getByRole('button', { name: '送った修正提案' }).click();
+  const sent = reader.getByRole('dialog', { name: '送った修正提案' }).getByRole('listitem');
+  await expect(sent).toContainText('見送られました');
+  await expect(sent).toContainText('返事：棚は備え付けです。');
+});

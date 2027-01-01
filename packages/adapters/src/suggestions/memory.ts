@@ -57,6 +57,7 @@ export class MemorySuggestionRepository implements SuggestionRepository {
       status: 'open',
       closedBy: null,
       closedAt: null,
+      reply: null,
       appliedVersion: null,
     };
     this.rows.push(row);
@@ -77,7 +78,13 @@ export class MemorySuggestionRepository implements SuggestionRepository {
     if ('kind' in decided) return decided;
     if (row === undefined) throw new Error(`ない修正提案 ${id} を閉じようとした`);
     if (row.status === 'open') {
-      Object.assign(row, { status: decided.outcome, closedBy: decided.by, closedAt: decided.at });
+      const { outcome, by, at, reply } = decided;
+      Object.assign(row, {
+        status: outcome,
+        closedBy: by,
+        closedAt: at,
+        reply,
+      } satisfies Partial<SuggestionRow>);
       this.events.push(changeOf(row));
     }
     return this.toSuggestion(row);
@@ -90,6 +97,11 @@ export class MemorySuggestionRepository implements SuggestionRepository {
 
   async findStatuses(ids: string[]): Promise<Pick<Suggestion, 'id' | 'status'>[]> {
     return this.rows.filter(({ id }) => ids.includes(id)).map(({ id, status }) => ({ id, status }));
+  }
+
+  async countOpenTexts(noteId: string, sender: SuggestionSender | null): Promise<number> {
+    return (await this.listOpen(noteId, sender)).filter(({ content }) => content.kind === 'text')
+      .length;
   }
 
   async listOpen(noteId: string, sender: SuggestionSender | null): Promise<Suggestion[]> {

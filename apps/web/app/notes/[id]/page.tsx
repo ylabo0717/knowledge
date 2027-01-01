@@ -5,7 +5,13 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import { type ComponentProps, type ReactNode, Suspense } from 'react';
-import { FileCodeIcon, HistoryIcon, InfoIcon, PenIcon } from '../../../components/ui/icons';
+import {
+  CompareIcon,
+  FileCodeIcon,
+  HistoryIcon,
+  InfoIcon,
+  PenIcon,
+} from '../../../components/ui/icons';
 import { ClientMessages } from '../../../i18n/client-messages';
 import { API_PREFIX, type Backlink, type CommentThread, type NoteDraft } from '../../../lib/api';
 import { findForPage, forPage, sectionForPage, serverApi } from '../../../lib/api-server';
@@ -159,6 +165,7 @@ export default function NotePage({
           'LinkPreview',
           'QuoteButton',
           'ReachHints',
+          'Decided',
           'DraftPreview',
           'DuplicateNote',
           'ReadingResume',
@@ -394,6 +401,12 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
               <Link href={`${path}/edit`} className={`${actionLink} text-meta`}>
                 <PenIcon />
                 {t('edit')}
+              </Link>
+            )}
+            {draft !== null && draft.openSuggestions > 0 && (
+              <Link href={`${path}/edit`} className={`${actionLink} text-meta`}>
+                <CompareIcon />
+                {t('suggestions', { count: draft.openSuggestions })}
               </Link>
             )}
             <Link href={`${path}/revisions`} className={`${actionLink} text-meta`}>

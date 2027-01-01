@@ -1007,7 +1007,7 @@ describe('MCP（/mcp）', () => {
   // 一覧と案内は、つなぐたびに AI へ送る。大きくするときは、その分だけ AI が読める本文が減ると分かったうえで上限を上げる
   it.each<[TokenScope[], { tools: number; readKib: number; sentKib: number }]>([
     [['notes:read'], { tools: 52, readKib: 100, sentKib: 220 }],
-    [['notes:suggest'], { tools: 56, readKib: 110, sentKib: 240 }],
+    [['notes:suggest'], { tools: 56, readKib: 110, sentKib: 250 }],
     [['notes:draft'], { tools: 57, readKib: 115, sentKib: 250 }],
     [['notes:write'], { tools: 80, readKib: 170, sentKib: 345 }],
     [['usage:read'], { tools: 10, readKib: 25, sentKib: 55 }],
@@ -2258,7 +2258,7 @@ describe('MCP（/mcp）', () => {
     const created = await call<Suggestion>(ai, 'create_suggestion', sent);
     expect(created).toMatchObject({ status: 'open', reason: '重なっている' });
     expect(await call(ai, 'create_suggestion', sent)).toEqual(created);
-    expect(await call(ai, 'get_draft', { id })).toEqual(draft);
+    expect(await call(ai, 'get_draft', { id })).toEqual({ ...draft, openSuggestions: 1 });
     expect(await call(ai, 'list_suggestions', { id })).toEqual({
       version: draft.version,
       suggestions: [{ ...created, own: false, state: 'ready', at: 1, relation: null }],

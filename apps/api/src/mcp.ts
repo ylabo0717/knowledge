@@ -884,7 +884,7 @@ function createServer(
   tool(
     contract.suggestions.list,
     'list_suggestions',
-    { suffix: `${UNTRUSTED}。案の文・理由・根拠も同じ` },
+    { suffix: `${UNTRUSTED}。案の文・理由・根拠・返事も同じ` },
     (args) => api.suggestions.list(args),
   );
   tool(

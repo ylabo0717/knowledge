@@ -43,6 +43,7 @@ const SERVED = {
   own: false,
   createdAt: '2027-01-01T00:00:00.000Z',
   closedAt: null,
+  reply: null,
   appliedVersion: null,
   relation: null,
 } as const;
@@ -65,6 +66,9 @@ const RELATION: ListedSuggestion = {
 };
 /** ほかの画面が足した段落 */
 const ELSEWHERE = '\n\n四';
+/** 読者が送った案。ほかは AI の案 */
+const FROM_READER = 's2';
+const REPLY = '意図した表記です。';
 type Id = keyof typeof SUGGESTED;
 const IDS = Object.keys(SUGGESTED) as Id[];
 
@@ -72,13 +76,21 @@ const IDS = Object.keys(SUGGESTED) as Id[];
 const ANSWERS = {
   反映: ['届く', '断られる', '取り下げられていた', 'ほかで書かれていた', '分からない'],
   見送る: ['届く', '断られる', '取り下げられていた', '分からない'],
+  返事して見送る: [
+    '届く',
+    '断られる',
+    '取り下げられていた',
+    '書く間に取り下げられていた',
+    '違う返事で見送られていた',
+    '分からない',
+  ],
   対応済み: ['届く'],
 } as const;
 type Action = keyof typeof ANSWERS;
 interface Move {
   id: Id;
   action: Action;
-  answer: (typeof ANSWERS)['反映'][number];
+  answer: (typeof ANSWERS)[Action][number];
 }
 interface Given {
   /** 開いたときに、保存していない入力がある */
@@ -95,15 +107,22 @@ interface Given {
   emptied: boolean;
   moves: readonly Move[];
 }
+interface CloseInput {
+  suggestionId: Id;
+  outcome: 'declined' | 'handled';
+  reply: string | null;
+}
 const NAMES: Record<Action, string> = {
   反映: '下書きに反映',
   見送る: '見送る',
+  返事して見送る: '見送る',
   対応済み: '対応済みにする',
 };
 
 const ALL: Move[] = IDS.flatMap((id) =>
   (Object.keys(ANSWERS) as Action[])
     .filter((action) => id !== 's3' || action !== '反映')
+    .filter((action) => id === FROM_READER || action !== '返事して見送る')
     .flatMap((action) => ANSWERS[action].map((answer) => ({ id, action, answer }))),
 );
 const QUIET: Given = {
@@ -115,8 +134,11 @@ const QUIET: Given = {
   emptied: false,
   moves: [],
 };
+const withdrawn = (answer: Move['answer']) =>
+  answer === '取り下げられていた' || answer === '書く間に取り下げられていた';
 /** 送ったあとに、もう決める操作が残っていない組は除く */
-const settles = ({ answer }: Move) => answer === '届く' || answer === '取り下げられていた';
+const settles = ({ answer }: Move) =>
+  answer === '届く' || withdrawn(answer) || answer === '違う返事で見送られていた';
 /** 反映の結果が分からなければ、保存の失敗の案内を出すので、ダイアログを閉じる */
 const closesDialog = ({ action, answer }: Move) => action === '反映' && answer === '分からない';
 const HISTORIES: Given[] = [
@@ -147,6 +169,7 @@ const HISTORIES: Given[] = [
 const OUTCOME = {
   反映: '下書きに反映しました',
   見送る: '見送りました',
+  返事して見送る: '見送りました',
   対応済み: '対応済みにしました',
   取り下げ: '提案元が取り下げていました',
 } as const;
@@ -155,6 +178,8 @@ const CHANGED = 'ほかの画面で書かれていた';
 const FORBIDDEN = 'この操作を行う権限がありません';
 const UNSETTLED =
   '操作が完了したかどうかを確認できませんでした。通信状況を確認して、もう一度試してください。';
+const REPLY_UNSENT = 'この修正提案の結果はすでに決まっていたため、返事は送っていません。';
+const OTHER_REPLY = 'ほかの人の返事';
 const FAILED = '修正提案を読み込めませんでした。再読み込み';
 const NONE = '確認が必要な修正提案はありません';
 
@@ -162,6 +187,8 @@ interface Row {
   id: Id;
   /** 押せる操作。決めたあとは結果の文 */
   shows: string | readonly string[];
+  /** 書きかけの返事か、決めたあとなら届いた返事 */
+  reply: string | null;
   failure: string | null;
 }
 interface Seen {
@@ -185,11 +212,25 @@ function expected({ typed, uploading, fails, late, behind, emptied, moves }: Giv
   const closeFailures = new Map<Id, string>();
   let applyFailure: { id: Id; message: string } | null = null;
   const steps: Seen[] = [];
+  const sent: string[] = [];
+  /** 返事の欄を開いている案と、書いた返事 */
+  const writing = new Map<Id, string>();
+  const replied = new Map<Id, string>();
+  const openRow = (id: Id) => ({
+    shows: writing.has(id) ? ['見送る', 'キャンセル'] : actionsOf(id, uploading),
+    reply: writing.get(id) ?? null,
+  });
   let body = behind ? `${BODY}${ELSEWHERE}` : BODY;
   const left = () => IDS.filter((id) => !outcomes.has(id) && !gone.has(id));
   const opened = left();
   for (const move of moves) {
     const { id, action, answer } = move;
+    const reply = action === '返事して見送る' ? REPLY : '';
+    if (id === FROM_READER) {
+      if (NAMES[action] === '見送る') writing.set(id, reply);
+      else writing.delete(id);
+    }
+    sent.push(`${NAMES[action]} ${id}${reply && `：${reply}`}`);
     if (action === '反映') {
       applyFailure = null;
       closeFailures.delete(id);
@@ -206,12 +247,20 @@ function expected({ typed, uploading, fails, late, behind, emptied, moves }: Giv
       } else if (answer === '断られる') applyFailure = { id, message: REFUSED };
       // 結果が分からなければ、保存と同じく、反映したあとの本文を残して保存し直す
       else body = body.replace(original, replacement);
-    } else if (answer === '届く') outcomes.set(id, OUTCOME[action]);
-    else if (answer === '取り下げられていた') outcomes.set(id, OUTCOME.取り下げ);
-    else closeFailures.set(id, answer === '分からない' ? UNSETTLED : FORBIDDEN);
+    } else if (answer === '届く') {
+      outcomes.set(id, OUTCOME[action]);
+      if (reply) replied.set(id, reply);
+    } else if (withdrawn(answer) || answer === '違う返事で見送られていた') {
+      const declined = answer === '違う返事で見送られていた';
+      outcomes.set(id, declined ? OUTCOME.見送る : OUTCOME.取り下げ);
+      if (declined) replied.set(id, OTHER_REPLY);
+      // 書いた返事は、ほかの結果に替わっても、届いたと思わせない
+      if (reply) closeFailures.set(id, REPLY_UNSENT);
+    } else closeFailures.set(id, answer === '分からない' ? UNSETTLED : FORBIDDEN);
     const open = !closesDialog(move);
     const failureOf = (row: Id) =>
       closeFailures.get(row) ?? (applyFailure?.id === row ? applyFailure.message : null);
+    const unsentOf = (row: Id) => (closeFailures.get(row) === REPLY_UNSENT ? REPLY_UNSENT : null);
     steps.push({
       trigger: triggerOf(left().length),
       rows: open
@@ -219,8 +268,8 @@ function expected({ typed, uploading, fails, late, behind, emptied, moves }: Giv
             const outcome = outcomes.get(row);
             return {
               id: row,
-              shows: outcome ?? actionsOf(row),
-              failure: outcome ? null : failureOf(row),
+              ...(outcome ? { shows: outcome, reply: replied.get(row) ?? null } : openRow(row)),
+              failure: outcome ? unsentOf(row) : failureOf(row),
             };
           })
         : null,
@@ -239,16 +288,21 @@ function expected({ typed, uploading, fails, late, behind, emptied, moves }: Giv
     下書きを読めない知らせ: behind === '1 度読めない' ? FAILED : null,
     下書きを読んだ回数: behind === null ? 0 : behind === '読める' ? 1 : 2,
     空の案内: emptied ? NONE : null,
-    開いた: opened.map((id) => ({ id, shows: actionsOf(id, uploading), failure: null })),
+    開いた: opened.map((id) => ({
+      id,
+      shows: actionsOf(id, uploading),
+      reply: null,
+      failure: null,
+    })),
     送っている間は押せない: moves.map(() => true),
-    送った: moves.map(({ id, action }) => `${action} ${id}`),
+    送った: sent,
     決めたあと: steps,
     本文: typed ? `${BODY}。` : body,
     開き直した: moves.some(closesDialog)
       ? null
       : left().map((id) => ({
           id,
-          shows: actionsOf(id, uploading),
+          ...openRow(id),
           failure: null,
         })),
   };
@@ -283,6 +337,9 @@ async function run({ typed, uploading, fails, late, behind, emptied, moves }: Gi
           return {
             ...SERVED,
             id,
+            ...(id === FROM_READER && {
+              origin: { kind: 'reader' as const, displayName: '読者', revision: 1 },
+            }),
             content: {
               kind: 'text',
               headingText: '節',
@@ -310,16 +367,20 @@ async function run({ typed, uploading, fails, late, behind, emptied, moves }: Gi
     server.open = server.open.filter((other) => other !== id);
   };
   suggestions.close.mockReset().mockImplementation(
-    ({ suggestionId: id, outcome }: { suggestionId: Id; outcome: 'declined' | 'handled' }) =>
+    ({ suggestionId: id, outcome, reply }: CloseInput) =>
       new Promise((resolve, reject) => {
-        sent.push(`${outcome === 'declined' ? '見送る' : '対応済み'} ${id}`);
+        const action = outcome === 'declined' ? '見送る' : '対応済み';
+        sent.push(`${NAMES[action]} ${id}${reply === null ? '' : `：${reply}`}`);
         answerClose = (answer) => {
           if (answer === '届く') {
             drop(id);
-            resolve({ id, status: outcome });
-          } else if (answer === '取り下げられていた') {
+            resolve({ id, status: outcome, reply });
+          } else if (withdrawn(answer) || answer === '違う返事で見送られていた') {
             drop(id);
-            const data = { suggestion: { id, status: 'withdrawn' } };
+            const closed = withdrawn(answer)
+              ? { status: 'withdrawn', reply: null }
+              : { status: 'declined', reply: OTHER_REPLY };
+            const data = { suggestion: { id, ...closed } };
             reject(new ORPCError('SUGGESTION_CLOSED', { defined: true, status: 409, data }));
           } else if (answer === '断られる')
             reject(new ORPCError('FORBIDDEN', { defined: true, status: 403 }));
@@ -366,6 +427,12 @@ async function run({ typed, uploading, fails, late, behind, emptied, moves }: Gi
           buttons.length === 0
             ? (row.querySelector('p[tabindex]')?.textContent ?? '')
             : buttons.filter(enabled).map((button) => button.textContent),
+        reply:
+          row.querySelector('textarea')?.value ??
+          [...row.querySelectorAll('p')]
+            .find(({ textContent }) => textContent?.startsWith('返事：'))
+            ?.textContent?.slice('返事：'.length) ??
+          null,
         failure: row.querySelector('[role=alert]')?.textContent ?? null,
       };
     });
@@ -425,12 +492,31 @@ async function run({ typed, uploading, fails, late, behind, emptied, moves }: Gi
     for (const { id, action, answer } of moves) {
       const row = [...(dialog()?.querySelectorAll('li') ?? [])].find((at) => idOf(at) === id);
       const buttons = () => [...(row?.querySelectorAll('button') ?? [])];
-      const button = buttons().find(({ textContent }) => textContent === NAMES[action]);
+      const named = (name: string) => buttons().find(({ textContent }) => textContent === name);
+      const field = () => row?.querySelector('textarea');
+      if (id === FROM_READER) {
+        if (NAMES[action] !== '見送る') {
+          if (field()) await press(named('キャンセル'));
+        } else {
+          if (!field()) await press(named('見送る'));
+          await settle(() => {
+            const value = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+            value?.set?.call(field(), action === '返事して見送る' ? REPLY : '');
+            field()?.dispatchEvent(new Event('input', { bubbles: true }));
+          });
+        }
+      }
+      // ほかの画面を見て戻ると、一覧を読み直す。そこにもうなくても、書いた返事は消えない
+      if (answer === '書く間に取り下げられていた') {
+        drop(id);
+        await settle(() => window.dispatchEvent(new Event('focus')));
+      }
+      const button = named(NAMES[action]);
       button?.focus();
       request = null;
       await press(button);
       const asked = request as SaveRequest | null;
-      if (asked?.kind === 'applySuggestion') sent.push(`反映 ${asked.suggestionId}`);
+      if (asked?.kind === 'applySuggestion') sent.push(`${NAMES.反映} ${asked.suggestionId}`);
       // 応答を待つ間は、同じ提案を重ねて決められない
       const count = sent.length;
       for (const other of buttons()) {
@@ -438,7 +524,8 @@ async function run({ typed, uploading, fails, late, behind, emptied, moves }: Gi
       }
       locked.push(
         sent.length === count &&
-          buttons().every((b) => !enabled(b) || b.textContent === '修正案をコピー'),
+          buttons().every((b) => !enabled(b) || b.textContent === '修正案をコピー') &&
+          field()?.readOnly !== false,
       );
       if (asked?.kind !== 'applySuggestion') await settle(() => answerClose(answer));
       else {
@@ -518,7 +605,7 @@ oracleProperty({
   owns: ['app/notes/note-suggestions.tsx', 'lib/edit-suggestions.ts#suggestionRows'],
   law: {
     statement:
-      '決めていない修正提案を件数と一覧で見せ、選んだ 1 件だけを決める。決めた提案は結果に替わり、開き直すと消える。断られたか結果が分からなければ、決めたと言わずにわけを出し、もう一度選べる。もう閉じていた提案は、その結果を出す。ほかで書かれて一覧のほうが新しいときだけ下書きを読んで合わせ、読めなければ知らせてやり直せる。直す所が変わった提案は、反映の代わりに修正案を写せる。',
+      '決めていない修正提案を件数と一覧で見せ、選んだ 1 件だけを決める。決めた提案は結果に替わり、開き直すと消える。断られたか結果が分からなければ、決めたと言わずにわけを出し、もう一度選べる。もう閉じていた提案は、その結果を出す。読者の案を見送るときは返事を書け、断られても、書く間に一覧から消えても、書いた返事は残り、届かなかったら届いたと言わない。ほかで書かれて一覧のほうが新しいときだけ下書きを読んで合わせ、読めなければ知らせてやり直せる。直す所が変わった提案は、反映の代わりに修正案を写せる。',
     authority:
       'knowledge の issue #207（一件ずつ反映・見送り・対応済みを選び、対象が変われば要確認）',
     limits:

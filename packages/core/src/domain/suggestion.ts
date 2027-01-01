@@ -105,6 +105,8 @@ export interface Suggestion {
   /** 閉じた人（取り下げなら、出したトークンの持ち主か、送った読者）。開いていれば null */
   closedBy: string | null;
   closedAt: Date | null;
+  /** 見送ったときに、出した側への返事。declined でなければ null */
+  reply: string | null;
   /** 下書きに入れたときの、書いたあとのバージョン番号。applied でなければ null */
   appliedVersion: number | null;
 }

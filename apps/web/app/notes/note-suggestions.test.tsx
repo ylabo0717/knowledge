@@ -22,7 +22,7 @@ const api = vi.hoisted(() => ({
       throw new Error('offline');
     },
   },
-  suggestions: { list: vi.fn(), apply: vi.fn() },
+  suggestions: { list: vi.fn(), apply: vi.fn(), close: vi.fn() },
 }));
 vi.mock('../../lib/api', async (original) => ({
   ...(await original<typeof import('../../lib/api')>()),
@@ -30,7 +30,9 @@ vi.mock('../../lib/api', async (original) => ({
 }));
 
 import { WithMessages } from '../../i18n/testing';
+import { takeWrites } from '../../lib/own-writes';
 import { note } from '../../lib/testing/autosave-scenario';
+import { showPopoversInJsdom } from '../../lib/testing/shown-popovers';
 import { NoteEditor } from './note-editor';
 
 const button = (name: string) =>
@@ -55,6 +57,7 @@ const suggestion = (id: string, at: number): ListedSuggestion => ({
   own: false,
   createdAt: '2027-01-01T00:00:00.000Z',
   closedAt: null,
+  reply: null,
   appliedVersion: null,
   state: 'ready',
   at,
@@ -83,7 +86,8 @@ async function openEditor(opened: NoteDraft) {
     addEventListener: () => {},
     removeEventListener: () => {},
   }));
-  Element.prototype.checkVisibility ??= () => false;
+  Element.prototype.checkVisibility ??= () => true;
+  showPopoversInJsdom();
   Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
   const host = document.body.appendChild(document.createElement('div'));
   const root = createRoot(host);
@@ -171,6 +175,68 @@ it('読者が送った修正提案は、送った人の名前を出す。自分�
     { sender: '読者 花子', buttons: ['下書きに反映', '見送る', '対応済みにする'] },
     { sender: '共同編集者 太郎', buttons: [] },
   ]);
+  await screen.close();
+});
+
+it('読者の修正提案は、見送る前に返事を書ける。返事の欄を開くと欄へ、やめると「見送る」へフォーカスを移す', async () => {
+  const opened = { ...note(2, '鍵をを回す。'), id: 'n-reply', publishedRevision: 1 };
+  api.notes.getDraft.mockResolvedValue(opened);
+  const origin = { kind: 'reader' as const, displayName: '読者 花子', revision: 1 };
+  api.suggestions.list.mockResolvedValue({
+    version: 2,
+    suggestions: [{ ...suggestion('s1', 1), origin }],
+  });
+  const screen = await openEditor(opened);
+  await act(async () => button('修正提案（1 件）')?.click());
+  const field = () => document.querySelector<HTMLTextAreaElement>('[role=dialog] textarea');
+  await act(async () => button('見送る')?.click());
+  expect(api.suggestions.close).not.toHaveBeenCalled();
+  expect(field()?.labels[0]?.textContent).toBe('提案した人への返事（任意）');
+  expect(document.activeElement).toBe(field());
+  await act(async () => button('キャンセル')?.click());
+  expect(field()).toBeNull();
+  expect(document.activeElement).toBe(button('見送る'));
+  await screen.close();
+});
+
+it('見送ると、「戻る」で開く読む画面に、件数を読み直させる', async () => {
+  api.notes.getDraft.mockResolvedValue({ ...note(2, '鍵をを回す。'), id: 'n-back' });
+  api.suggestions.list.mockResolvedValue({ version: 2, suggestions: [suggestion('s1', 1)] });
+  api.suggestions.close.mockResolvedValue({
+    ...suggestion('s1', 1),
+    status: 'declined',
+  });
+  const screen = await openEditor({ ...note(2, '鍵をを回す。'), id: 'n-back' });
+  await act(async () => button('修正提案（1 件）')?.click());
+  takeWrites();
+  await act(async () => button('見送る')?.click());
+  expect(takeWrites()).toBe(true);
+  await screen.close();
+});
+
+it('ノートを非公開にしている間は、読者の修正提案だけに、反映できないわけを出す', async () => {
+  const opened: NoteDraft = {
+    ...note(2, '鍵をを回す。'),
+    id: 'n-private',
+    publishedRevision: 1,
+    visibility: 'private',
+  };
+  api.notes.getDraft.mockResolvedValue(opened);
+  const origin = { kind: 'reader' as const, displayName: '読者 花子', revision: 1 };
+  const review = { state: 'needs_review' as const, at: null };
+  api.suggestions.list.mockResolvedValue({
+    version: 2,
+    suggestions: [
+      { ...suggestion('s1', 1), ...review, origin },
+      { ...suggestion('s2', 1), ...review },
+    ],
+  });
+  const screen = await openEditor(opened);
+  await act(async () => button('修正提案（2 件）')?.click());
+  const told = [...document.querySelectorAll('[role=dialog] li')].map((row) =>
+    row.textContent?.includes('ノートを非公開にしている間は、読者からの修正提案を反映できません'),
+  );
+  expect(told).toEqual([true, false]);
   await screen.close();
 });
 

@@ -445,7 +445,7 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
   await suggest(`${UNBROKEN}_${UNBROKEN}`);
   const declined = await suggest(UNBROKEN.slice(1));
   await call(other, 'POST', `/notes/${theirs}/edit-suggestions/${declined.id}/close`, {
-    data: { outcome: 'declined' },
+    data: { outcome: 'declined', reply: `${UNBROKEN}\n${LONG_URL}` },
   });
   const attachment = await attachHtml(owner, `${UNBROKEN}.html`);
   // 検索・フィード・通知にはジョブ処理があとから入れるので、すべて出るまで待つ

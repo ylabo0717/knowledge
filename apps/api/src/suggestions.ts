@@ -187,8 +187,8 @@ export function suggestionsRouter(deps: AppDeps) {
       .use(signedIn(deps))
       .use(requireSession)
       .handler(async ({ context: { viewer }, input, errors }) => {
-        const { id, suggestionId, outcome } = input;
-        const result = await closeSuggestion(deps, viewer, id, suggestionId, outcome);
+        const { id, suggestionId, ...closing } = input;
+        const result = await closeSuggestion(deps, viewer, id, suggestionId, closing);
         switch (result.kind) {
           case 'closed':
             return toSuggestionOutput(result.suggestion);
@@ -227,6 +227,7 @@ function toReaderOutput({
   origin,
   createdAt,
   closedAt,
+  reply,
 }: Suggestion): z.input<typeof readerSuggestion> {
   if (origin.kind !== 'reader' || content.kind !== 'text') {
     throw new Error(`修正提案 ${id} は読者が送ったものではない`);
@@ -241,6 +242,7 @@ function toReaderOutput({
     revision: origin.revision,
     createdAt: createdAt.toISOString(),
     closedAt: closedAt?.toISOString() ?? null,
+    reply,
   };
 }
 

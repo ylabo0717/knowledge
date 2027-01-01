@@ -90,6 +90,7 @@ export function describeSuggestionRepository(
       ) =>
         repository.close<{ kind: string }>(noteId, id, () => ({
           outcome,
+          reply: null,
           by: token.userId,
           at: at(minute),
         }));
@@ -179,6 +180,7 @@ export function describeSuggestionRepository(
       const saved = await repository.create<{ kind: string }>(noteId, content, () => suggestion());
       if ('kind' in saved) throw new Error('関係の案を足せない');
       expect(saved.content).toEqual(content);
+      expect(await repository.countOpenTexts(noteId, null)).toBe(0);
       let seen: ExistingSuggestions | undefined;
       // 相手が公開し直されただけなら、見送った案をまた出させない。根拠の文が違えば別の案
       const republished = { ...relation.target, revision: 2 };
@@ -223,6 +225,7 @@ export function describeSuggestionRepository(
         status: 'open',
         closedBy: null,
         closedAt: null,
+        reply: null,
         appliedVersion: null,
       });
       expect(await repository.find(noteId, added.id)).toEqual(added);
@@ -389,19 +392,20 @@ export function describeSuggestionRepository(
       }
     });
 
-    it('閉じるときは、いまのノートと案を渡して決めさせ、閉じた形・人・時刻を残す', async () => {
+    it('閉じるときは、いまのノートと案を渡して決めさせ、閉じた形・人・時刻・返事を残す', async () => {
       const { repository, token, noteId, newNote, add } = await setup();
       const added = await add('を');
       const closed = await repository.close(noteId, added.id, (note, suggestion) => {
         expect(note).toMatchObject({ ownerId: token.userId, version: 0 });
         expect(suggestion).toEqual(added);
-        return { outcome: 'handled', by: token.userId, at: at(5) };
+        return { outcome: 'declined', reply: '用語集に\n合わせる🍣', by: token.userId, at: at(5) };
       });
       expect(closed).toEqual({
         ...added,
-        status: 'handled',
+        status: 'declined',
         closedBy: token.userId,
         closedAt: at(5),
+        reply: '用語集に\n合わせる🍣',
       });
       expect(await repository.find(noteId, added.id)).toEqual(closed);
 
@@ -409,7 +413,7 @@ export function describeSuggestionRepository(
       const refuse = (_: unknown, suggestion: Suggestion | null) => ({
         kind: suggestion?.status ?? 'none',
       });
-      expect(await repository.close(noteId, added.id, refuse)).toEqual({ kind: 'handled' });
+      expect(await repository.close(noteId, added.id, refuse)).toEqual({ kind: 'declined' });
       expect(await repository.close(await newNote(), added.id, refuse)).toEqual({ kind: 'none' });
       expect(await repository.close(noteId, 'x', refuse)).toEqual({ kind: 'none' });
       expect(await repository.find(noteId, added.id)).toEqual(closed);
@@ -424,12 +428,16 @@ export function describeSuggestionRepository(
       const ids = (rows: Suggestion[]) => rows.map(({ id }) => id);
       expect(ids(await repository.listOpen(noteId, null))).toEqual([first.id, second.id, third.id]);
       expect(ids(await repository.listOpen(noteId, from(other.tokenId)))).toEqual([second.id]);
+      expect(await repository.countOpenTexts(noteId, null)).toBe(3);
+      expect(await repository.countOpenTexts(noteId, from(other.tokenId))).toBe(1);
+      expect(await repository.countOpenTexts('x', null)).toBe(0);
       expect(await repository.listClosed(noteId, null, 10)).toEqual([]);
 
       await close(third.id, 'declined', 5);
       await close(first.id, 'withdrawn', 7);
       await close(second.id, 'handled', 6);
       expect(await repository.listOpen(noteId, null)).toEqual([]);
+      expect(await repository.countOpenTexts(noteId, null)).toBe(0);
       const closed = await repository.listClosed(noteId, null, 10);
       expect(ids(closed)).toEqual([first.id, second.id, third.id]);
       expect(ids(await repository.listClosed(noteId, null, 2))).toEqual([first.id, second.id]);

@@ -1200,6 +1200,8 @@ export const noteSuggestions = pgTable(
       .default('open'),
     closedBy: uuid('closed_by'),
     closedAt: timestamp('closed_at', { withTimezone: true }),
+    /** 見送ったときの、出した側への返事 */
+    reply: text('reply'),
     /** 下書きに入れたときの、書いたあとのバージョン番号 */
     appliedVersion: integer('applied_version'),
   },
@@ -1213,6 +1215,7 @@ export const noteSuggestions = pgTable(
       'note_suggestions_closed',
       sql`num_nulls(${t.closedBy}, ${t.closedAt}) = case when ${t.status} = 'open' then 2 else 0 end`,
     ),
+    check('note_suggestions_reply', sql`${t.reply} is null or ${t.status} = 'declined'`),
     check(
       'note_suggestions_applied_version',
       sql`(${t.status} = 'applied') = (${t.appliedVersion} is not null)`,
