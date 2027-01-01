@@ -1358,6 +1358,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           trigger: 'interrupted',
         });
         const agentRevision = revision(f, {
+          agentRevision: 3,
           number: 3,
           startedAt: writtenAt,
           endedAt: writtenAt,
@@ -1389,6 +1390,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           startedAt: writtenAt,
           endedAt: writtenAt,
           createdAt: writtenAt,
+          agentRevision: 3,
         },
         {
           number: 2,
@@ -1401,6 +1403,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           startedAt: later,
           endedAt: later,
           createdAt: writtenAt,
+          agentRevision: null,
         },
         {
           number: 1,
@@ -1413,6 +1416,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           startedAt: at,
           endedAt: later,
           createdAt: publishedAt,
+          agentRevision: null,
         },
       ];
 
@@ -1444,7 +1448,6 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           aiGenerated: true,
           body: '二の本文',
           relations: [],
-          agentRevision: null,
         });
         expect(await f.repository.findRevision(c.id, 1, 'all')).toMatchObject({
           title: '一の題',

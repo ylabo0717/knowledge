@@ -1930,7 +1930,6 @@ export class PostgresNoteRepository implements NoteRepository {
         aiGenerated: noteRevisions.aiGenerated,
         body: noteRevisions.body,
         relations: noteRevisions.relations,
-        agentRevision: noteRevisions.agentRevision,
         ...(withHtml ? { renderedHtml: noteRevisions.renderedHtml } : {}),
       })
       .from(noteRevisions)
@@ -2160,6 +2159,7 @@ const revisionSummaryColumns = (scope: RevisionScope) => ({
   startedAt: noteRevisions.startedAt,
   endedAt: noteRevisions.endedAt,
   createdAt: noteRevisions.createdAt,
+  agentRevision: noteRevisions.agentRevision,
 });
 
 /** revisionSummaryColumns で読んだ行の、書いた人を直す */

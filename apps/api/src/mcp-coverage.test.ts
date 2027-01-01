@@ -367,7 +367,8 @@ const coverage: Record<string, Coverage> = {
     calls: [{ id, acceptsComments: false }],
   },
   'notes.duplicate': {
-    excluded: 'get_draft で読んだ内容を create_note で下書きにすれば、同じことができる',
+    excluded:
+      'get_draft で読んだ内容を create_note で下書きにすれば、共同編集者が入れた画像と添付を、もとのノートを完全に消したあとも読めるようにすることのほかは、同じことができる',
   },
   'notes.trash': {
     tool: 'trash_note',

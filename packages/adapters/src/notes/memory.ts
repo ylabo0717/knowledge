@@ -830,7 +830,7 @@ export class MemoryNoteRepository implements NoteRepository {
 
   async listRevisions(noteId: string, scope: RevisionScope): Promise<RevisionSummary[]> {
     return this.revisionsIn(noteId, scope)
-      .map(({ tags, emoji, aiGenerated, body, relations, agentRevision, ...summary }) => summary)
+      .map(({ tags, emoji, aiGenerated, body, relations, ...summary }) => summary)
       .toReversed();
   }
 

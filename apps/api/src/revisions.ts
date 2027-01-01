@@ -19,6 +19,7 @@ function toSummaryOutput(r: RevisionSummary): z.input<typeof revisionSummary> {
     title: r.title,
     author: r.author,
     authorType: r.authorType,
+    copiedAgentEdits: r.authorType === 'human' && r.agentRevision === r.number,
     trigger: r.trigger,
     charsAdded: r.charsAdded,
     charsRemoved: r.charsRemoved,

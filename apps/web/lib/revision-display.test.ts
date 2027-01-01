@@ -30,9 +30,12 @@ describe('版のきっかけの見せ方', () => {
     });
   });
 
-  it('AI が書いた版にだけ AI の印の説明がある', () => {
-    expect(revisionAiLabel({ authorType: 'agent' }, t)).toBe('AI が書いたバージョン');
-    expect(revisionAiLabel({ authorType: 'human' }, t)).toBeNull();
+  it('AI が書いた版と、AI の編集を複製した版にだけ AI の印の説明がある', () => {
+    const label = (authorType: 'agent' | 'human', copiedAgentEdits = false) =>
+      revisionAiLabel({ authorType, copiedAgentEdits }, t);
+    expect(label('agent')).toBe('AI が書いたバージョン');
+    expect(label('human', true)).toBe('もとのノートで AI が編集した内容を含むバージョン');
+    expect(label('human')).toBeNull();
   });
 });
 

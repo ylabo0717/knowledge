@@ -9,6 +9,7 @@ const revision: ComponentProps<typeof RevisionMeta>['revision'] = {
   title: '題',
   author: { id: 'u1', handle: 'taro', displayName: '太郎', disabled: false },
   authorType: 'human',
+  copiedAgentEdits: false,
   trigger: 'publish',
   createdAt: '2026-12-01T00:00:00Z',
   startedAt: '2026-12-01T00:00:00Z',

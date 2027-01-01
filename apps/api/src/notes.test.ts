@@ -5226,6 +5226,7 @@ describe('版の履歴と復元', () => {
       number: 3,
       title: 'AI が直した手順',
       authorType: 'agent',
+      copiedAgentEdits: false,
       trigger: 'agent',
       charsAdded: 4,
       charsRemoved: 3,
@@ -5238,6 +5239,7 @@ describe('版の履歴と復元', () => {
       number: 2,
       title: '手順',
       authorType: 'human',
+      copiedAgentEdits: false,
       trigger: 'interrupted',
       charsAdded: 3,
       charsRemoved: 0,
@@ -5250,6 +5252,7 @@ describe('版の履歴と復元', () => {
       number: 1,
       title: '手順',
       authorType: 'human',
+      copiedAgentEdits: false,
       trigger: 'publish',
       charsAdded: 3,
       charsRemoved: 0,
@@ -5511,6 +5514,7 @@ describe('版の履歴と復元', () => {
               title: '原因',
               author: writtenBy('alice'),
               authorType: 'human',
+              copiedAgentEdits: false,
               trigger: 'publish',
               // 最初に見せた版なので、空の本文と比べる
               charsAdded: 13,
@@ -5704,6 +5708,7 @@ describe('版の履歴と復元', () => {
         title: '手順',
         author: writtenBy('alice'),
         authorType: 'human',
+        copiedAgentEdits: false,
         trigger: 'restore',
         charsAdded: 3,
         charsRemoved: 4,
@@ -6153,6 +6158,17 @@ describe('自分のノートの複製（POST /notes/{id}/duplicate）', () => {
       { 'if-match': `"${copy.version}"` },
     );
     expect(await edited.json()).toMatchObject({ hasUnpublishedAgentEdits: true });
+    // AI の版を引き継がないので、公開の確認から開く変更履歴では、複製した版で AI の編集と分かる
+    const marks = async (of: string) => {
+      const res = await send('GET', `/notes/${of}/revisions`, cookies.alice);
+      const { revisions } = await res.json();
+      return revisions.map((r: { authorType: string; copiedAgentEdits: boolean }) => [
+        r.authorType,
+        r.copiedAgentEdits,
+      ]);
+    };
+    expect(await marks(copy.id)).toEqual([['human', true]]);
+    expect((await marks(id))[0]).toEqual(['agent', false]);
   });
 
   it('同じ key の送り直しでは 1 つだけ作り、複製を書き換えたあとでもその複製を返す。key をほかに使えば 422', async () => {
