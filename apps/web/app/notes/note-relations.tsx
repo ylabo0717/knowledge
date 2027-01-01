@@ -70,12 +70,15 @@ export function NoteRelations({
       )}
       <DialogContent {...(count === 0 && { finalFocus })}>
         <DialogTitle>{t('title')}</DialogTitle>
-        {failed && (
-          <p role="alert" className={`m-0 ${alert}`}>
-            {t('removeFailed')}
-          </p>
-        )}
-        <RelationList state={state} fire={fire} />
+        {/* ダイアログで縮むのは真ん中の 1 段だけなので、知らせと一覧を 1 段にまとめ、一覧だけをスクロールさせる */}
+        <div className="flex min-h-0 flex-col gap-3">
+          {failed && (
+            <p role="alert" className={`m-0 shrink-0 ${alert}`}>
+              {t('removeFailed')}
+            </p>
+          )}
+          <RelationList state={state} fire={fire} />
+        </div>
         <div className={`${actions} justify-end`}>
           <DialogClose>{t('close')}</DialogClose>
         </div>
