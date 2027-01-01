@@ -5,7 +5,7 @@ import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { mentionCompletionSource, singleMentionSpace } from './mention-completion';
-import { optionsAt } from './testing/complete';
+import { optionsAt, typeInto } from './testing/complete';
 import { show } from './testing/marked-state';
 
 /** 選んだあとの操作。打つ文字、← キー、本文を変えない画面の更新（添付の進み具合など） */
@@ -28,16 +28,8 @@ const people = {
   },
 };
 
-/** 画面で文字を打ったときと同じく、受け持つものがなければ、そのまま入れる */
-function type(view: EditorView, text: string) {
-  const { from, to } = view.state.selection.main;
-  const insert = () =>
-    view.state.update(view.state.replaceSelection(text), { userEvent: 'input.type' });
-  const taken = view.state
-    .facet(EditorView.inputHandler)
-    .some((handle) => handle(view, from, to, text, insert));
-  if (!taken) view.dispatch(insert());
-}
+/** 選ぶ候補。ノートやひな形など、人以外の候補は空白を足さない */
+const PICKS = ['人', '人以外'] as const;
 
 oracleProperty({
   id: 'mention-space',
@@ -47,18 +39,21 @@ oracleProperty({
   ],
   law: {
     statement:
-      '@ の候補を選ぶと、ユーザー名のあとに空白が 1 つある。選んだ直後に空白を打っても増えず、その空白のあとから続けて書ける。ほかの文字を打つか、カーソルを動かしたあとの空白は、打ったとおりに入る',
+      '@ の候補を選ぶと、ユーザー名のあとに空白が 1 つある。選んだ直後に空白を打っても増えず、その空白のあとから続けて書ける。ほかの文字を打つか、カーソルを動かしたあとの空白と、人以外の候補を選んだあとの空白は、打ったとおりに入る',
     authority:
       'issue #536 の完了条件「直後に空白を打っても、空白は 1 つのまま」「空白を打たずに続けて書いても、メンションとして正しく読まれる」',
     limits: '選んだあとの操作は 3 手まで。変換中の入力はブラウザーに任せる',
   },
-  histories: AFTER.flatMap((after) => upTo(3).map((steps) => ({ after, steps }))),
-  label: ({ after, steps }) => `[${after.replace('\n', '↵')}]の前で[${steps.join()}]`,
-  model: ({ after, steps }) => {
+  histories: PICKS.flatMap((pick) =>
+    AFTER.flatMap((after) => upTo(3).map((steps) => ({ pick, after, steps }))),
+  ),
+  label: ({ pick, after, steps }) =>
+    `${pick}を[${after.replace('\n', '↵')}]の前で[${steps.join()}]`,
+  model: ({ pick, after, steps }) => {
     const spaced = /^[ 　]/.test(after);
-    let left = spaced ? MENTION : `${MENTION} `;
+    let left = spaced || pick === '人以外' ? MENTION : `${MENTION} `;
     let right = after;
-    let justPicked = true;
+    let justPicked = pick === '人';
     const shownAt = [`${left}«»${right}`];
     for (const step of steps) {
       if (step === '←') {
@@ -76,7 +71,7 @@ oracleProperty({
     }
     return shownAt;
   },
-  driver: async ({ after, steps }, observe) => {
+  driver: async ({ pick, after, steps }, observe) => {
     let view: EditorView | undefined;
     try {
       view = new EditorView({
@@ -87,10 +82,12 @@ oracleProperty({
         }),
       });
       const result = await optionsAt(mentionCompletionSource(people), view.state);
-      const option = result?.options[0];
-      if (!result || typeof option?.apply !== 'string') throw new Error('候補が出ない');
+      const person = result?.options[0];
+      if (!result || typeof person?.apply !== 'string') throw new Error('候補が出ない');
+      const apply = pick === '人' ? person.apply : MENTION;
+      const option = pick === '人' ? person : { label: 'ひな形', type: 'template' };
       view.dispatch({
-        ...insertCompletionText(view.state, option.apply, result.from, 1),
+        ...insertCompletionText(view.state, apply, result.from, 1),
         annotations: pickedCompletion.of(option),
       });
       observe('本文', show(view.state));
@@ -98,7 +95,7 @@ oracleProperty({
         if (step === '更新') view.dispatch({});
         else if (step === '←')
           view.dispatch({ selection: { anchor: view.state.selection.main.head - 1 } });
-        else type(view, step);
+        else typeInto(view, step);
         observe('本文', show(view.state));
       }
     } catch (error) {
@@ -117,7 +114,7 @@ oracleProperty({
   calibrations: [
     {
       name: '選んだ直後の空白を、そのまま入れる',
-      history: { enumerated: '[]の前で[ ]' },
+      history: { enumerated: '人を[]の前で[ ]' },
       law: LAW,
       corrupt: (trace) => trace.map((o, i) => (i === 1 ? { ...o, value: `${MENTION}  «»` } : o)),
     },

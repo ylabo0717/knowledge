@@ -1,6 +1,11 @@
+// @vitest-environment jsdom
+
+import { insertCompletionText, pickedCompletion } from '@codemirror/autocomplete';
+import { EditorView } from '@codemirror/view';
 import { describe, expect, it, vi } from 'vitest';
-import { type MentionApi, mentionCompletionSource } from './mention-completion';
-import { complete } from './testing/complete';
+import { type MentionApi, mentionCompletionSource, singleMentionSpace } from './mention-completion';
+import { complete, typeInto } from './testing/complete';
+import { show } from './testing/marked-state';
 
 type Person = Awaited<ReturnType<MentionApi['users']['list']>>['users'][number];
 
@@ -49,6 +54,26 @@ describe('@ で呼ぶ人を補完する', () => {
     expect((await complete(sources, '@ya«»\n次の行'))?.pick('山田 太郎')).toBe(
       '@yamada «»\n次の行',
     );
+  });
+
+  it('候補を選んだ直後に空白を打っても、空白は 1 つのまま', async () => {
+    const completed = await complete([mentionCompletionSource(fakeApi())], '@ya«»');
+    const option = completed?.result.options[0];
+    if (typeof option?.apply !== 'string') throw new Error('候補が出ない');
+    const view = new EditorView({
+      doc: '@ya',
+      selection: { anchor: 3 },
+      extensions: singleMentionSpace,
+    });
+    view.dispatch({
+      ...insertCompletionText(view.state, option.apply, 0, 3),
+      annotations: pickedCompletion.of(option),
+    });
+    typeInto(view, ' ');
+    expect(show(view.state)).toBe('@yamada «»');
+    typeInto(view, 'さん');
+    expect(show(view.state)).toBe('@yamada さん«»');
+    view.destroy();
   });
 
   it('@ で呼べない形のユーザー名の人は出さない', async () => {

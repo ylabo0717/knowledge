@@ -6,6 +6,7 @@ import {
 } from '@codemirror/autocomplete';
 import { markdown } from '@codemirror/lang-markdown';
 import { EditorState } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
 import { expect } from 'vitest';
 import { noteSyntax } from '../markdown-syntax';
 import { parsed } from './parsed-state';
@@ -16,6 +17,17 @@ interface Completed {
   options: [string, string | undefined][];
   /** label の候補（detail を渡せば、それを添えた候補）を選んだあとの文書。カーソルを「«»」で書く */
   pick(label: string, detail?: string): string;
+}
+
+/** 画面で文字を打ったときと同じく、受け持つものがなければ、そのまま入れる */
+export function typeInto(view: EditorView, text: string) {
+  const { from, to } = view.state.selection.main;
+  const insert = () =>
+    view.state.update(view.state.replaceSelection(text), { userEvent: 'input.type' });
+  const taken = view.state
+    .facet(EditorView.inputHandler)
+    .some((handle) => handle(view, from, to, text, insert));
+  if (!taken) view.dispatch(insert());
 }
 
 /** state のカーソルの位置で、打ち込んだときと同じく補完を求める */
