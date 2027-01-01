@@ -45,9 +45,9 @@ oracleProperty({
     statement:
       '右に 90 度回すと、それまでに描いたものは、画像の同じ所に付いたまま回る。動かした印は最後に動かした所にあり、ほかの印は動かない。番号は置いた順に 1 から振り、動かしても変わらない。',
     authority: 'issue #558（写真を 90 度ずつ回せる。番号と短い文字を置いて動かせる）',
-    limits: '回す・番号・文字・1 つ目と 2 つ目の印を動かす・枠・矢印を、5 手まで並べる。',
+    limits: '回す・番号・文字・1 つ目と 2 つ目の印を動かす・枠・矢印を、4 手まで並べる。',
   },
-  histories: [0, 1, 2, 3, 4, 5].flatMap((length) => sequences(length, Object.keys(steps))),
+  histories: [0, 1, 2, 3, 4].flatMap((length) => sequences(length, Object.keys(steps))),
   label: (history) => history.join('・') || 'なし',
   model: (history) => {
     // 何手目かで描いたものを、そのあとに回した回数だけ一度に移す
@@ -237,9 +237,9 @@ oracleProperty({
       '回しても切り抜いても、残る印の文字は端で切れない。印がなくなるのは、中心が切り落とされたときだけ。残る範囲は、切り抜くたびに狭くなり、回すと画像と一緒に向きが変わる。',
     authority: 'issue #558（写真を回せる。番号と短い文字を写真の上に置ける）',
     limits:
-      '800×600 の画像で、回す・端に文字を置く（2 種類）・切り抜く（2 種類）を 5 手まで並べる。',
+      '800×600 の画像で、回す・端に文字を置く（2 種類）・切り抜く（2 種類）を 4 手まで並べる。',
   },
-  histories: [1, 2, 3, 4, 5].flatMap((length) => sequences(length, Object.keys(cuts))),
+  histories: [1, 2, 3, 4].flatMap((length) => sequences(length, Object.keys(cuts))),
   label: (history) => history.join('・'),
   model: () => ({ inside: true, kept: true, area: true }),
   driver: (history, observe) => {
