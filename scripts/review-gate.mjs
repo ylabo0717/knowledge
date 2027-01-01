@@ -10,6 +10,7 @@
  *   node scripts/review-gate.mjs record <見直しの名前> <結果のファイル>   見直しを終えて、問題がないことを確かめたあとに記録する
  *   node scripts/review-gate.mjs results                             プルリクエストの説明に貼る、記録した結果を出す
  *   node scripts/review-gate.mjs wording                             /yomiyasu で見直す文章（足した行と変えた行）を出す
+ *   node scripts/review-gate.mjs translation                         日本語と英語の片方だけを変えた所を出す
  *   node scripts/review-gate.mjs check                               pre-push が呼ぶ。標準入力は git が pre-push に渡す行
  */
 import { execFileSync } from 'node:child_process';
@@ -17,6 +18,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { declarationsOf } from '@tanstack/oracles/declarations';
+import { oneSidedChanges } from './translations.mjs';
 
 const git = (...args) =>
   execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024 });
@@ -143,6 +145,19 @@ const contentIn = (commit, path) => {
   return exists ? git('show', `${commit}:${path}`) : undefined;
 };
 
+/** 日本語と英語でそろえる文書。スキルなど、対になる言語のないものは translations.mjs が除く */
+const TRANSLATED_PATHS = [':(top)apps/web/messages', ':(top,glob)**/*.md', ':(top,exclude).claude'];
+
+/** そのコミットで、日本語と英語の片方だけを変えた所 */
+const untranslated = (file, commit) => {
+  const base = git('merge-base', 'origin/main', commit).trim();
+  return oneSidedChanges(
+    file,
+    (path) => contentIn(base, path),
+    (path) => contentIn(commit, path),
+  );
+};
+
 /** 検査の owns（確かめる関数。パッケージからの道で「lib/x.ts#関数名」か「lib/x.ts」）に、そのファイルがあるか */
 const owns = (oracle, content, file) => {
   const root = oracle.split('/').slice(0, 2).join('/');
@@ -187,6 +202,19 @@ const REVIEWS = {
       '1. node scripts/review-gate.mjs wording が出す文章を、/yomiyasu（Skill ツールの yomiyasu:yomiyasu）で精査する',
       '2. .claude/skills/wording/SKILL.md の決まりと用語を優先して直し、日英をそろえてコミットする',
       `3. 結果をファイルに書き、${recordCommand('yomiyasu')} で記録してから push し直す`,
+    ],
+  },
+  translation: {
+    options: [],
+    paths: TRANSLATED_PATHS,
+    fingerprint: ({ file, diff }, commit) =>
+      untranslated(file, commit).length > 0 ? codeFingerprint({ diff }) : undefined,
+    accepts: isExempt,
+    form: '「対象外（もう片方の言語を変えなくてよい理由）」',
+    steps: [
+      '日本語と英語の片方だけを変えた文章があるので、push を止めました。',
+      '1. node scripts/review-gate.mjs translation が出す所の、もう片方の言語も直してコミットする。両方を変えた所は、記録が要らない',
+      `2. 意味が変わらず直さなくてよい所（誤字の直しなど）は、理由をファイルに書き、${recordCommand('translation')} で記録する`,
     ],
   },
   design: {
@@ -271,7 +299,7 @@ const readRecords = (name) => {
 const filesToReview = (name, commit) => {
   const { options, paths, fingerprint } = REVIEWS[name];
   const files = changedFiles(commit, options, paths)
-    .map((changed) => ({ file: changed.file, print: fingerprint(changed) }))
+    .map((changed) => ({ file: changed.file, print: fingerprint(changed, commit) }))
     .filter(({ print }) => print);
   return { files, commit, whole: { file: WHOLE, print: hash(files.map(({ print }) => print)) } };
 };
@@ -325,7 +353,7 @@ const hasOpenPull = (branch) => {
 
 const usage = () => {
   console.error(
-    `使い方: node scripts/review-gate.mjs <record <${Object.keys(REVIEWS).join('|')}> <結果のファイル>|results|wording|check>`,
+    `使い方: node scripts/review-gate.mjs <record <${Object.keys(REVIEWS).join('|')}> <結果のファイル>|results|wording|translation|check>`,
   );
   return 2;
 };
@@ -406,6 +434,13 @@ const wording = () => {
   return 0;
 };
 
+const translation = () => {
+  const { options, paths } = REVIEWS.translation;
+  for (const { file } of changedFiles('HEAD', options, paths))
+    for (const place of untranslated(file, 'HEAD')) console.log(`${file}: ${place}`);
+  return 0;
+};
+
 const check = () => {
   // 人が手で push するときは対象にしない
   // biome-ignore lint/suspicious/noUndeclaredEnvVars: Turborepo のタスクではなく Git フックから呼ぶ
@@ -441,6 +476,6 @@ const check = () => {
   return 1;
 };
 
-const commands = { record, results, wording, check };
+const commands = { record, results, wording, translation, check };
 const [name, ...args] = process.argv.slice(2);
 process.exit(Object.hasOwn(commands, name ?? '') ? commands[name](...args) : usage());

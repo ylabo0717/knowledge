@@ -647,3 +647,18 @@ it.each([
   commit(path, 'export const a = 1;\n');
   expect(push().stderr).not.toContain('形式検証の記録がない');
 });
+
+it('英語を直し忘れた文章の push を止め、所を示す。直さなくてよい理由があれば通す', () => {
+  git('switch', 'main');
+  commit('README.en.md', '# About\n');
+  commit('README.md', '# 説明\n');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('switch', '-C', 'work');
+  commit('README.md', '# 使い方\n');
+  expect(push().stderr).toContain('片方だけを変えた文章がある');
+  expect(run(['translation']).stdout).toBe('README.md: 使い方\n');
+  expect(record('translation', '- README.md: 問題なし\n').status).toBe(1);
+  const reason = '- README.md: 対象外（言い換えただけで、英語の意味は変わらない）\n';
+  expect(record('translation', reason).status).toBe(0);
+  expect(push().status).toBe(0);
+});
