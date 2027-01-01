@@ -5,7 +5,6 @@ import {
   replacesTextOnly,
   SUGGESTION_PARAGRAPH_MAX_LENGTH,
   type TextBlock,
-  type TextSuggestion,
   targetOf,
   withReplacement,
 } from './suggestion.js';
@@ -260,7 +259,7 @@ const REPLACEMENTS = [
 ];
 oracleProperty({
   id: 'suggestion-replacement',
-  owns: ['src/domain/suggestion.ts#replacesTextOnly'],
+  owns: ['src/domain/suggestion.ts#replacesTextOnly', 'src/domain/attachment.ts#newAttachmentIds'],
   law: {
     statement:
       '入れる文は、文字のまま画面に出て、ほかの段落・見出し・装飾・番号を増やしも減らしも変えもせず、新しいファイルを本文に足さないときだけ認める。',

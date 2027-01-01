@@ -266,6 +266,7 @@ oracleProperty({
     'src/usecases/suggestions.ts#openSuggestion',
     'src/usecases/suggestions.ts#mayClose',
     'src/usecases/suggestions.ts#close',
+    'src/usecases/notes.ts#writeDraft',
   ],
   law: {
     statement:
@@ -503,6 +504,7 @@ oracleProperty({
     'src/usecases/suggestions.ts#closeSuggestion',
     'src/usecases/suggestions.ts#withdrawSuggestion',
     'src/usecases/suggestions.ts#close',
+    'src/usecases/notes.ts#writeDraft',
   ],
   law: {
     statement:
