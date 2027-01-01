@@ -74,7 +74,13 @@ export const conflicts: Scenario[] = [
     events: [fork],
     expected: {
       state: { status: sending },
-      save: { kind: 'fork', key: fork.key, draft: mine, visibility: 'private' },
+      save: {
+        kind: 'fork',
+        key: fork.key,
+        draft: mine,
+        visibility: 'private',
+        sourceId: other.id,
+      },
     },
   },
   ...[retry, overwrite, load].map((event) => ({

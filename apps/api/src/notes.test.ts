@@ -6124,6 +6124,19 @@ describe('自分のノートの複製（POST /notes/{id}/duplicate）', () => {
       expect(html).not.toContain(secret);
     }
 
+    // 書く画面の「別の下書きに残す」でも同じ。もとのノートを渡すと、書いた人の記録を引き継ぐ。ノートではない ID（利用者の ID）を
+    // 渡しても、その人に読めるノートかどうかは分からない。誰でも読めるノートにはリンクする
+    const open = await createPublished(alice.token(), { title: '公開の手順', markdown: '手順' });
+    for (const sourceId of [id, alice.owner.id]) {
+      const fork = { title: '残した', markdown: '[[人事の検討]] [[公開の手順]]', sourceId };
+      const kept = await (await send('POST', '/notes', cookies.alice, fork)).json();
+      expect((await publish(`/notes/${kept.id}`, cookies.alice, '"0"')).status).toBe(200);
+      const { html } = await (await send('GET', `/notes/${kept.id}`, cookies.alice)).json();
+      expect(html).toContain('人事の検討');
+      expect(html).not.toContain(secret);
+      expect(html).toContain(open);
+    }
+
     // 持ち主だけが書いたノートの複製では、これまでどおりリンクになる
     const own = await createPublished(alice.token(), {
       title: '自分だけで書いた',

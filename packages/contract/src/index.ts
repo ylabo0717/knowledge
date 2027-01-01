@@ -4941,6 +4941,11 @@ export const contract = {
             aiGenerated: z.boolean().optional(),
             markdown: markdownInput.default(''),
             visibility: visibility.default(DEFAULT_VISIBILITY),
+            /**
+             * 本文のもとにした、編集中のノートの ID。送ると、もとの下書きに書いた人の記録を引き継ぎ、公開するとき、内部リンクを
+             * もとのノートと同じ人たちに読めるノートだけにする。編集できないノートなら、誰でも読めるノートだけにする
+             */
+            sourceId: z.guid().optional(),
           }),
         }),
       )

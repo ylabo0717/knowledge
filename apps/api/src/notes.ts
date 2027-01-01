@@ -678,11 +678,12 @@ export function notesRouter(deps: AppDeps) {
       .use(signedIn(deps))
       .use(requireScope)
       .handler(async ({ context, input, errors }) => {
-        const { title, tags, emoji, aiGenerated, markdown, visibility, dailyDate } = input.body;
+        const { title, tags, emoji, aiGenerated, markdown, visibility, dailyDate, sourceId } =
+          input.body;
         const result = await createNote(
           deps,
           context.viewer,
-          { title, tags, emoji, aiGenerated, body: markdown, visibility, dailyDate },
+          { title, tags, emoji, aiGenerated, body: markdown, visibility, dailyDate, sourceId },
           idempotencyOf(input.headers['idempotency-key'], [
             title,
             markdown,
@@ -692,6 +693,7 @@ export function notesRouter(deps: AppDeps) {
             // 省いた要求の指紋は変えない。印ができる前に作ったノートの送り直しと比べられるようにする
             ...(aiGenerated === undefined ? [] : [aiGenerated]),
             ...(dailyDate === undefined ? [] : [dailyDate]),
+            ...(sourceId === undefined ? [] : [sourceId]),
           ]),
         );
         if (result.kind === 'key_reused') throw errors.IDEMPOTENCY_KEY_REUSED();
