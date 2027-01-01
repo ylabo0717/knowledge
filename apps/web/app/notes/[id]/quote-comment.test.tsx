@@ -102,11 +102,16 @@ const show = (
   );
 
 /** node の中を選び、ブラウザーが知らせるのと同じく selectionchange を送る。null なら選択を解く */
-const select = (node: Node | null) =>
+/** node の文をすべて選ぶ。range を渡せば、その中の start 文字目から end 文字目の前まで */
+const select = (node: Node | null, range: readonly number[] = []) =>
   act(async () => {
     const selection = document.getSelection();
     selection?.removeAllRanges();
     if (node) selection?.selectAllChildren(node);
+    const [start, end] = range;
+    if (node?.firstChild && start !== undefined && end !== undefined) {
+      selection?.setBaseAndExtent(node.firstChild, start, node.firstChild, end);
+    }
     document.dispatchEvent(new Event('selectionchange'));
   });
 const pointer = (type: string, target: Element = document.body) =>
@@ -474,11 +479,47 @@ it('選んだ文が公開し直しで消え、別の文の一部にだけ残っ�
   await write(field(), '点検する');
   await press('閉じる');
 
-  await show([], true, body('別の。', '確認'), 'visible', { revision: 5 });
-  await select(paragraph(1));
+  // 前の文字が違い、自動では付け替えない所
+  await show([], true, body('別の。', '再確認'), 'visible', { revision: 5 });
+  await select(paragraph(1), [1, 3]);
   await press('修正を提案');
   expect(field()?.value).toBe('点検する');
 });
+
+it.each([
+  ['どちらも分からなくなる', ['別。', '再確認が要る。'], [1, 1, 3]],
+  ['どちらも同じ所だけが残る', ['前。', '確認', '後。'], [1]],
+] as const)(
+  '同じ文の 2 か所に書いたものは、公開し直されて場所を見分けられなくなっても、どちらも残る: %s',
+  async (_, left, chosen) => {
+    const body = (texts: readonly string[]) => texts.map((t) => `<p>${t}</p>`).join('\n');
+    await show([], true, body(['前。', '確認', '中。', '確認', '後。']));
+    const field = () => document.querySelector<HTMLTextAreaElement>('[role=dialog] textarea');
+    for (const [at, text] of [
+      [1, '点検 1'],
+      [3, '点検 2'],
+    ] as const) {
+      await select(paragraph(at));
+      await press('修正を提案');
+      await write(field(), text);
+      await press('閉じる');
+    }
+    await show([], true, body(left), 'visible', { revision: 4 });
+    api.suggest.mockImplementation(async ({ exact, replacement, reason }) => ({
+      ...{ original: exact, replacement, reason, status: 'open' },
+    }));
+    const [at, ...range] = chosen;
+    const seen: (string | undefined)[] = [];
+    for (let i = 0; i < 2; i++) {
+      await select(paragraph(at), range);
+      await press('修正を提案');
+      seen.push(field()?.value);
+      await press('修正提案を送る');
+      await press('閉じる');
+    }
+    expect(seen.sort()).toEqual(['点検 1', '点検 2']);
+  },
+);
 
 it('公開し直された本文で前後の文が変わっても、書いたものを同じ文に付けたまま、いまの前後の文字で送り直す', async () => {
   api.suggest.mockRejectedValue(

@@ -88,18 +88,17 @@ export function QuoteButton({
   const layer = useRef<HTMLDivElement>(null);
   const [selected, setPassage] = useState<ReturnType<typeof passageIn>>(null);
   const passage = acceptsComments ? selected : null;
-  const [suggesting, setSuggesting] = useState<{
-    passage: SuggestedPassage;
-    /** 書きかけの鍵（inputs） */
-    place: string;
-    to: SuggestionTarget;
-    /** 閉じたときに読んでいた所へ戻る、選んだ文の段落 */
-    block: HTMLElement | null;
-  } | null>(null);
-  /** 送っていない修正提案（鍵は placeOf）。同じ所の文を選び直せば続きを書ける。公開し直されてどこか分からなくなったもの（鍵は lostOf）は、同じ文を選べば続きを書ける */
-  const [inputs, setInputs] = useState<
-    ReadonlyMap<string, { passage: SuggestedPassage; input: EditInput }>
-  >(new Map());
+  const [suggesting, setSuggesting] = useState<
+    | (ChosenText & {
+        to: SuggestionTarget;
+        /** 閉じたときに読んでいた所へ戻る、選んだ文の段落 */
+        block: HTMLElement | null;
+      })
+    | null
+  >(null);
+  /** 送っていない修正提案。同じ所の文を選び直せば続きを書ける。どこか分からなくなったもの（lost）は、同じ文を選べば続きを書ける */
+  const [unsent, setUnsent] = useState<readonly (ChosenText & { input: EditInput })[]>([]);
+  const nextId = useRef(0);
   // 押している所。マウスで本文を選んでいる間はボタンを出さず、ボタンを押している間は選択が解けても消さない（iPhone の Safari は、ボタンに触れると選択を解く）
   const pressing = useRef<'page' | 'button' | null>(null);
 
@@ -169,22 +168,16 @@ export function QuoteButton({
   const followBody = useEffectEvent(() => {
     const body = bodyBeside(layer.current);
     if (body === null) return;
-    const move = (passage: SuggestedPassage) => {
-      const found = findPassage(body, passage);
-      const moved = found && suggestedPassage(found);
-      return moved
-        ? { passage: moved, place: placeOf(moved), block: blockOf(found) }
-        : { passage, place: lostOf(passage) };
+    const moved = <T extends ChosenText>(chosen: T): T => {
+      const found = findPassage(body, chosen.passage);
+      const passage = found && suggestedPassage(found);
+      return { ...chosen, lost: passage === null, ...(passage && { passage }) };
     };
-    if (suggesting) setSuggesting({ ...suggesting, ...move(suggesting.passage) });
-    setInputs(
-      new Map(
-        [...inputs.values()].map(({ passage, input }) => {
-          const now = move(passage);
-          return [now.place, { passage: now.passage, input }];
-        }),
-      ),
-    );
+    if (suggesting) {
+      const block = blockOf(findPassage(body, suggesting.passage)) ?? suggesting.block;
+      setSuggesting({ ...moved(suggesting), block });
+    }
+    setUnsent(unsent.map(moved));
   });
   // 公開し直された本文を読み直したら、書いている文と書きかけを、いまの本文の同じ文に付け替える。前後が変わっても、送り直すか選び直して続けられる
   // biome-ignore lint/correctness/useExhaustiveDependencies: 版が変わったときだけ動かす
@@ -205,14 +198,13 @@ export function QuoteButton({
   const suggestable = passage && suggestsTo !== null ? suggestedPassage(passage) : null;
   const suggest = (chosen: SuggestedPassage, to: SuggestionTarget) => {
     const block = blockOf(passage);
-    const place = placeOf(chosen);
-    const lost = inputs.get(lostOf(chosen));
-    if (lost && !inputs.has(place)) {
-      const rest = [...inputs].filter(([key]) => key !== lostOf(chosen));
-      setInputs(new Map([...rest, [place, { ...lost, passage: chosen }]]));
-    }
+    const kept =
+      unsent.find(({ passage, lost }) => !lost && isSamePlace(passage, chosen)) ??
+      unsent.find(({ passage, lost }) => lost && passage.exact === chosen.exact);
+    const now = { id: kept?.id ?? nextId.current++, passage: chosen, lost: false };
+    setUnsent((all) => all.map((one) => (one.id === now.id ? { ...one, ...now } : one)));
     leaveSelection();
-    setSuggesting({ passage: chosen, place, to, block });
+    setSuggesting({ ...now, to, block });
   };
 
   const tooLong = t('tooLong', { max: COMMENT_QUOTE_LIMITS.exact });
@@ -261,23 +253,16 @@ export function QuoteButton({
           revision={revision}
           passage={suggesting.passage}
           input={
-            inputs.get(suggesting.place)?.input ?? {
+            unsent.find(({ id }) => id === suggesting.id)?.input ?? {
               replacement: suggesting.passage.exact,
               reason: '',
             }
           }
-          onInput={(input) =>
-            setInputs((all) =>
-              new Map(all).set(suggesting.place, { passage: suggesting.passage, input }),
-            )
-          }
-          onSent={() =>
-            setInputs((all) => {
-              const rest = new Map(all);
-              rest.delete(suggesting.place);
-              return rest;
-            })
-          }
+          onInput={(input) => {
+            const { id, passage, lost } = suggesting;
+            setUnsent((all) => [...without(all, id), { id, passage, lost, input }]);
+          }}
+          onSent={() => setUnsent((all) => without(all, suggesting.id))}
           onClose={() => setSuggesting(null)}
           finalFocus={() => {
             const { block } = suggesting;
@@ -290,12 +275,20 @@ export function QuoteButton({
   );
 }
 
-/** 本文のどこの文か。同じ文がほかの所にもあれば、前後の文字で見分ける */
-const placeOf = ({ exact, prefix, suffix }: SuggestedPassage) =>
-  JSON.stringify([prefix, exact, suffix]);
+/** 修正を提案する、本文から選んだ文 */
+interface ChosenText {
+  id: number;
+  passage: SuggestedPassage;
+  /** 公開し直された本文の、どこにあるか分からない */
+  lost: boolean;
+}
 
-/** どこにあるか分からなくなった文の、書きかけの鍵 */
-const lostOf = ({ exact }: SuggestedPassage) => JSON.stringify([exact]);
+/** 本文の同じ所の文か。同じ文がほかの所にもあれば、前後の文字で見分ける */
+const isSamePlace = (a: SuggestedPassage, b: SuggestedPassage) =>
+  a.exact === b.exact && a.prefix === b.prefix && a.suffix === b.suffix;
+
+const without = <T extends ChosenText>(all: readonly T[], id: number) =>
+  all.filter((one) => one.id !== id);
 
 /** 選んだ文のある段落 */
 const blockOf = (passage: ReturnType<typeof passageIn>) =>
