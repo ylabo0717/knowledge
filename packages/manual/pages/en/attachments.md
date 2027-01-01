@@ -48,5 +48,6 @@ Select **Show as a card** next to a video or document to display just that file 
 
 - If the button next to a file is missing, check for extra spaces or tabs at the start of the file or description line. The button stays hidden if a blank line would turn that line into code or a list.
 - If the file is too large, check the size limit below the editor and reduce the file size.
+- HEIC photos, such as those taken on an iPhone, can't be attached. Export them as JPEG first, for example from Preview on a Mac or Photos on Windows. On an iPhone, go to Settings > Camera > Formats and select Most Compatible to take JPEG photos from now on.
 - If an upload fails, select **Retry**. If the connection was lost, keep the editor tab open and the upload retries automatically when the connection returns.
 - If an image contains information you don't want to share, pixelate that area before publishing.

@@ -1,3 +1,4 @@
+import { uint } from './bytes.js';
 import type { ImageSize } from './size.js';
 import { detectVideoType, type VideoContentType } from './video.js';
 
@@ -230,6 +231,20 @@ export function detectAttachmentType(bytes: Uint8Array): AttachmentContentType |
   if (!isPlainText(bytes)) return null;
   if (HTML_START.test(headOf(bytes))) return HTML_CONTENT_TYPE;
   return diagramAttributes(bytes) === null ? 'text/plain' : DIAGRAM_CONTENT_TYPE;
+}
+
+/** HEIC の写真が、先頭の箱（ftyp）に書く形式の名前。HEIF の共通の名前（mif1）は AVIF も書くので数えない */
+const HEIC_BRANDS = ['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx'];
+
+/**
+ * iPhone などが撮る HEIC の写真か。見られないブラウザーが多いので受け付けず、JPEG で書き出してもらう案内に使う。
+ * 形式の名前は、箱の長さ・種類（4 バイトずつ）のあとに主な形式、版の番号をはさんで、互換の形式が 4 バイトずつ並ぶ
+ */
+export function isHeicPhoto(bytes: Uint8Array): boolean {
+  const head = headOf(bytes);
+  if (!head.startsWith('ftyp', 4)) return false;
+  const [major = '', , ...compatible] = head.slice(8, uint(bytes, 0, 4)).match(/.{4}/gs) ?? [];
+  return [major, ...compatible].some((brand) => HEIC_BRANDS.includes(brand));
 }
 
 /** 図（DIAGRAM_START）の svg の属性のうち、編集用のデータより前に書いたもの。図でなければ null */

@@ -385,6 +385,16 @@ describe('uploadAttachment', () => {
     expect(s.objects.size).toBe(0);
   });
 
+  it('HEIC の写真は heic_photo を返し、何も置かず記録もしない', async () => {
+    const heic = Uint8Array.from([0, 0, 0, 24, ...ascii('ftypheic\0\0\0\0mif1heic')]);
+    const s = setup();
+    expect(
+      await uploadAttachment(s.deps, alice, { filename: 'a.heic', bytes: heic }, sha256, limits),
+    ).toEqual({ kind: 'heic_photo' });
+    expect(s.rows.size).toBe(0);
+    expect(s.objects.size).toBe(0);
+  });
+
   it('途中で切れていてメタデータを除ききれない画像も unsupported_type を返し、何も置かず記録もしない', async () => {
     const s = setup();
     const truncated = Uint8Array.from([0xff, 0xd8, ...gpsExif, ...jpegImage.slice(0, -2)]);
