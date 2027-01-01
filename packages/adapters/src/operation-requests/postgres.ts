@@ -5,7 +5,7 @@ import {
   operationRequestState,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
-import { and, eq, gt, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, lte, sql } from 'drizzle-orm';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
 
 const { operationRequests, apiTokens } = schema;
@@ -80,6 +80,27 @@ export class PostgresOperationRequestRepository implements OperationRequestRepos
       .innerJoin(apiTokens, eq(apiTokens.id, operationRequests.tokenId))
       .where(and(eq(operationRequests.id, id), eq(operationRequests.userId, userId)));
     return row ? toRequest(row) : null;
+  }
+
+  async listWaiting(userId: string, now: Date, limit: number) {
+    return this.db
+      .select({
+        id: operationRequests.id,
+        token: TOKEN,
+        expiresAt: operationRequests.expiresAt,
+      })
+      .from(operationRequests)
+      .innerJoin(apiTokens, eq(apiTokens.id, operationRequests.tokenId))
+      .where(
+        and(
+          eq(operationRequests.userId, userId),
+          eq(operationRequests.state, 'pending'),
+          gt(operationRequests.expiresAt, now),
+          isNull(apiTokens.revokedAt),
+        ),
+      )
+      .orderBy(desc(operationRequests.createdAt), desc(operationRequests.id))
+      .limit(limit);
   }
 
   async cancel(id: string): Promise<OperationRequest | null> {

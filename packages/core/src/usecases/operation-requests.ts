@@ -7,6 +7,7 @@ import {
   type OperationRequest,
   type OperationRequestState,
   operationRequestState,
+  type WaitingOperationRequest,
 } from '../domain/operation-request.js';
 import type {
   ApiTokenRepository,
@@ -61,6 +62,16 @@ export async function findOperationRequest(
 ): Promise<CurrentOperationRequest | null> {
   return current(deps, await deps.operationRequests.find(viewer.userId, id));
 }
+
+/** 一度に見せる、待っている依頼の数 */
+const WAITING_LIMIT = 100;
+
+/** 本人がまだ実行していない、いま実行できる依頼。新しい順。見せるのは本人の画面だけで、トークンには渡さない */
+export const listWaitingRequests = (
+  { operationRequests, clock }: Deps,
+  viewer: SessionViewer,
+): Promise<WaitingOperationRequest[]> =>
+  operationRequests.listWaiting(viewer.userId, clock.now(), WAITING_LIMIT);
 
 /**
  * まだ実行していない依頼を取り消し、いまの状態を返す。もう実行したものは変えない。

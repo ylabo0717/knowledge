@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button } from '../components/ui/button';
 import { ArrowRightIcon, BellIcon } from '../components/ui/icons';
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '../components/ui/popover';
-import { browserApi, type ShownNotifications } from '../lib/api';
+import { browserApi, type ShownNotifications, type WaitingRequest } from '../lib/api';
 import { newestRead } from '../lib/newest-read';
 import {
   isUnread,
@@ -18,7 +18,9 @@ import {
 import { onNotificationsRead, readNotifications } from '../lib/notification-reads';
 import { unseenNotifications } from '../lib/unseen-notifications';
 import { usageFrom } from '../lib/usage';
+import { useNoteWords } from '../lib/use-note-words';
 import { afterVisibleFor, whileVisible } from '../lib/visible-time';
+import { waitingRequests } from '../lib/waiting-requests';
 import { Failure } from './failure-message';
 import { NotificationRow } from './notification-row';
 import { hint, linkButton } from './styles';
@@ -29,6 +31,8 @@ const BELL_LIMIT = 8;
 /** 画面が見えている間、数を数え直す間隔 */
 export const RECOUNT_MS = 60_000;
 
+const NO_REQUESTS: readonly WaitingRequest[] = [];
+
 type Items =
   | { kind: 'loading' }
   | { kind: 'shown'; lines: NotificationLine[]; shown: ShownNotifications | undefined }
@@ -37,11 +41,17 @@ type Items =
 /**
  * ヘッダーのベル。未読の通知の数を（フォロー中の新着だけなら青い点を）重ね、押すと新しい通知を並べる。通知を選ぶか「すべて既読にする」まで数を残す。
  * 通知はポインターを載せたときとフォーカスしたときに先に読み始め、開くたびに読み直す（ヘッダーのメニューと同じ）。
+ * AI からの依頼が本人の実行を待っていれば、その数も足し、一覧の上に並べる。「すべて既読にする」では消えず、実行か取り消しを終えるか、期限が切れると消える。
  * ログインしていなければ（数えられなければ）出さない。数えるまでは場所だけを取り、出たときに並びをずらさない
  */
 export function NotificationBell() {
   const t = useTranslations('Notifications');
   const unseen = useUnseen();
+  const waiting = useSyncExternalStore(
+    waitingRequests.subscribe,
+    waitingRequests.get,
+    () => NO_REQUESTS,
+  );
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<Items>({ kind: 'loading' });
   const [load] = useState(() =>
@@ -65,7 +75,8 @@ export function NotificationBell() {
   useSeen(open ? shown : undefined);
 
   if (unseen === 'unavailable') return null;
-  const badge = unseen === 'loading' ? null : unseenBadge(unseen.unread);
+  const unread = unseen === 'loading' ? null : unseenBadge(unseen.unread);
+  const badge = unseen === 'loading' ? null : unseenBadge(unseen.unread + waiting.length);
   // 自分宛てではないので数にせず、自分宛ての通知がないときだけ点で示す
   const dot = badge === null && unseen !== 'loading' && unseen.followed;
 
@@ -76,14 +87,23 @@ export function NotificationBell() {
         onOpenChange={(next) => {
           setOpen(next);
           clearError();
-          if (next) load();
+          if (next) {
+            load();
+            waitingRequests.reload();
+          }
         }}
       >
         <PopoverTrigger
           tone="ghost"
           size="icon"
           aria-label={
-            badge !== null ? t('bellUnread', { badge }) : dot ? t('bellFollowed') : t('title')
+            waiting.length > 0
+              ? t('bellRequests', { unread: unread ?? 'none', requests: waiting.length })
+              : unread !== null
+                ? t('bellUnread', { badge: unread })
+                : dot
+                  ? t('bellFollowed')
+                  : t('title')
           }
           onPointerEnter={load}
           onFocus={load}
@@ -97,13 +117,16 @@ export function NotificationBell() {
           initialFocus={list.kind === 'loading' ? 'content' : 'auto'}
         >
           <div {...usageFrom('notifications')} className="grid min-w-0 grid-cols-1 gap-2">
+            {waiting.length > 0 && (
+              <WaitingRequests requests={waiting} onOpen={() => setOpen(false)} />
+            )}
             <div className="flex min-h-8 flex-wrap items-center justify-between gap-2">
               <PopoverTitle>
-                {badge === null ? t('title') : t('bellUnread', { badge })}
+                {unread === null ? t('title') : t('bellUnread', { badge: unread })}
               </PopoverTitle>
               {shown !== undefined &&
                 list.kind === 'shown' &&
-                (badge !== null || list.lines.some(isUnread)) && (
+                (unread !== null || list.lines.some(isUnread)) && (
                   <Button
                     tone="ghost"
                     size="small"
@@ -170,13 +193,47 @@ export function NotificationBell() {
   );
 }
 
+/** 本人の実行を待っている AI からの依頼。30 分ほどで期限が切れるので、通知より上に出す */
+function WaitingRequests({
+  requests,
+  onOpen,
+}: {
+  requests: readonly WaitingRequest[];
+  onOpen: () => void;
+}) {
+  const t = useTranslations('Notifications');
+  const { formatDateTime } = useNoteWords();
+  return (
+    <section aria-labelledby="waiting-requests" className="grid min-w-0 grid-cols-1 gap-1">
+      <h2 id="waiting-requests" className="m-0 text-body">
+        {t('requests')}
+      </h2>
+      <ul className="-mx-2 my-0 grid list-none grid-cols-1 p-0">
+        {requests.map(({ id, tokenName, expiresAt }) => (
+          <li key={id}>
+            <Link
+              href={`/requests/${encodeURIComponent(id)}`}
+              onClick={onOpen}
+              className="grid rounded-card p-2 text-fg no-underline hover:bg-subtle-bg hover:no-underline"
+            >
+              <span className="wrap-anywhere font-bold">{t('request', { name: tokenName })}</span>
+              <span className={hint}>{t('requestUntil', { at: formatDateTime(expiresAt) })}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** ベルの数。開いたときと、タブに戻ったときと、タブが見えている間は 1 分ごとに数え直す */
 function useUnseen() {
   useEffect(
     () =>
-      whileVisible(document, RECOUNT_MS, () =>
-        unseenNotifications.track(browserApi.notifications.count()),
-      ),
+      whileVisible(document, RECOUNT_MS, () => {
+        unseenNotifications.track(browserApi.notifications.count());
+        waitingRequests.reload();
+      }),
     [],
   );
   return useSyncExternalStore(

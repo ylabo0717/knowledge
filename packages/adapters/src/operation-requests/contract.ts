@@ -149,6 +149,24 @@ export function describeOperationRequestRepository(
       });
     });
 
+    it('待っている依頼を、本人の分だけ新しい順に並べる。始めたもの、終わったもの、期限ちょうどのもの、トークンが失効したものは並べない', async () => {
+      const { repository, asked, make, token, request, insertToken, revoke } = await setup();
+      const newer = await make({ ...asked, operation: 'me.exportZip', createdAt: soon });
+      const waiting = ({ id, token, expiresAt }: typeof newer) => ({ id, token, expiresAt });
+      const list = (at = soon, limit = PLENTY) => repository.listWaiting(token.userId, at, limit);
+      expect(await list()).toEqual([waiting(newer), waiting(request)]);
+      expect(await list(soon, 1)).toEqual([waiting(newer)]);
+      expect(await list(expiresAt)).toEqual([]);
+      expect(await repository.listWaiting((await insertToken()).userId, soon, PLENTY)).toEqual([]);
+      await repository.start(newer.id, soon);
+      expect(await list()).toEqual([waiting(request)]);
+      const cancelled = await make({ ...asked, operation: 'notes.takeOver' });
+      await repository.cancel(cancelled.id);
+      expect(await list()).toEqual([waiting(request)]);
+      await revoke(token);
+      expect(await list()).toEqual([]);
+    });
+
     it('ない依頼は、取り消すことも始めることもできない', async () => {
       const { repository, request } = await setup();
       await repository.deleteCreatedBefore(createdAt);

@@ -44,6 +44,7 @@ import {
   isClean,
   isImageType,
   lineDiff,
+  listWaitingRequests,
   mailPasswordNeed,
   type NextAudience,
   type NoteDraft,
@@ -1074,6 +1075,19 @@ export function operationRequestsRouter(
               inputSchema: form?.schema ?? null,
             };
           },
+        ),
+      })),
+
+    waiting: os.operationRequests.waiting
+      .use(signedIn(deps))
+      .use(requireSession)
+      .handler(async ({ context }) => ({
+        requests: (await listWaitingRequests(deps, context.viewer)).map(
+          ({ id, token, expiresAt }) => ({
+            id,
+            tokenName: token.name,
+            expiresAt: expiresAt.toISOString(),
+          }),
         ),
       })),
 

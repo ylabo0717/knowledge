@@ -323,6 +323,7 @@ describe('API', () => {
     operationRequests: {
       create: untouched,
       find: untouched,
+      listWaiting: untouched,
       cancel: untouched,
       start: untouched,
       finish: untouched,

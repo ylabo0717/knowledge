@@ -47,6 +47,16 @@ export class MemoryOperationRequestRepository implements OperationRequestReposit
     return row?.userId === userId ? this.toRequest(row) : null;
   }
 
+  async listWaiting(userId: string, now: Date, limit: number) {
+    return [...this.rows.values()]
+      .filter((row) => row.userId === userId)
+      .map((row) => this.toRequest(row))
+      .filter((request) => operationRequestState(request, now) === 'pending')
+      .toSorted((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : -1))
+      .slice(0, limit)
+      .map(({ id, token, expiresAt }) => ({ id, token, expiresAt }));
+  }
+
   async cancel(id: string): Promise<OperationRequest | null> {
     const row = this.byId(id);
     if (!row) return null;

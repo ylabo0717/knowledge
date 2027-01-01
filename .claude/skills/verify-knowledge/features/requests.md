@@ -7,6 +7,7 @@ AI エージェントやスクリプト（API トークン）が、トークン�
 - `requests-list`: `GET /requestable-operations` が、依頼できる操作の名前・書き込むか・最近のログインが要るかを返す。`?operation=` を付けると、入力の JSON Schema と説明も返す。
 - `requests-create`: `POST /operation-requests` に `{"operation","input"}`。201 で `state` が `pending`、`url` が本人の画面。形の違う入力、知らない項目、64 KiB を超える入力は 400、If-Match の要る操作で `headers.if-match` がなければ 428。書き込む操作には `notes:write` が要り、`me.tokens.create` で頼めるのは依頼するトークンが持つ権限まで（どちらも 403）。待っている同じ依頼を送り直すと、同じ `id` が返る。1 つのトークンの依頼が 100 件残っていれば 429 `TOO_MANY_OPERATION_REQUESTS`。
 - `requests-state`: `GET /operation-requests/{id}` の `state` は `pending`・`running`・`succeeded`・`failed`・`cancelled`・`expired`・`unknown`。`input`・`result`・`error` は、依頼したトークンと本人の画面にだけ返す。ほかの人には 404 `REQUEST_NOT_FOUND`。30 分で `expired`、2 時間ほどで消える。
+- `requests-waiting`: `GET /operation-requests` が、本人の画面にだけ、いま実行できる依頼を新しい順に返す（トークンには 403）。画面では、ヘッダーのベルに数が足され（`button "通知（AI からの依頼 1 件）"`）、開くと通知の上の `region "確認を待っている AI からの依頼"` のリンクから依頼の画面へ移れる。「すべて既読にする」では消えず、実行かキャンセルをするとすぐ、期限が切れるか失効すると次の読み直し（1 分以内）で消える。
 - `requests-cancel`: `POST /operation-requests/{id}/cancel`。依頼したトークンか本人だけ。
 - `requests-approve`: `GET …/review` の `target`（対象のいまの中身）、`current`（変更する操作のいまの値）、`seen` を確かめ、`POST …/approve` に `{"seen"}`。セッションからだけ。対象が変わったか、なくなっていれば 409 `REQUEST_TARGET_CHANGED`、最近ログインしていなければ 403 `RECENT_LOGIN_REQUIRED` で、どちらも依頼は `pending` のまま。操作が断られたら 200 で `state` が `failed`。もう終わっていれば、実行せずにいまの状態を返す。
 - `requests-avatar`: `me.avatar.set` の input は `{"headers":{"if-match"},"attachmentId"}`。画像は、先に添付ファイルとしてアップロードする。種類か大きさが合わなければ、確かめる画面で理由が出て実行できない。

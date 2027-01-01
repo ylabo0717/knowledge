@@ -942,6 +942,15 @@ describe('トークンからの依頼（/operation-requests）', () => {
         result: null,
         error: null,
       });
+      const waiting = (who: string) => s.ok(s.call('GET', '/operation-requests', who));
+      const { id, tokenName, expiresAt } = asked;
+      expect(await waiting(alice.cookie)).toEqual({ requests: [{ id, tokenName, expiresAt }] });
+      const other = await s.user('dave', 'admin');
+      expect(await waiting(other.cookie)).toEqual({ requests: [] });
+      expect(await s.refused(s.call('GET', '/operation-requests', alice.ai))).toEqual([
+        403,
+        'FORBIDDEN',
+      ]);
       expect(await s.review(alice.cookie, asked.id)).toEqual({
         target,
         current,
@@ -957,6 +966,7 @@ describe('トークンからの依頼（/operation-requests）', () => {
       // 失効とログアウトのあとも、ログインし直した本人が結果を見分けられる
       const again = await s.signIn(alice.userId);
       expect(await s.read(again, asked.id)).toEqual(done.request);
+      expect(await waiting(again)).toEqual({ requests: [] });
       if (operation !== 'me.tokens.revoke') {
         expect(await s.read(alice.ai, asked.id)).toEqual(done.request);
       }

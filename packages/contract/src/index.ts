@@ -4239,6 +4239,13 @@ export const operationRequest = z.object({
     .nullable(),
 });
 
+/** 本人がまだ実行していない依頼。どの画面からも気づいて開けるよう、画面が並べる */
+export const waitingOperationRequest = operationRequest.pick({
+  id: true,
+  tokenName: true,
+  expiresAt: true,
+});
+
 /** 本人に見せる、依頼の対象のいまの中身の 1 行 */
 export const operationRequestTarget = z.object({
   field: z.enum([
@@ -6491,6 +6498,17 @@ export const contract = {
       })
       .input(z.object({ operation: requestableOperation, input: z.unknown().optional() }))
       .output(operationRequest),
+
+    waiting: sessionOnly
+      .route({
+        method: 'GET',
+        path: '/operation-requests',
+        summary: '待っている依頼',
+        description: `自分あての依頼のうち、いま実行できるもの（pending）を、新しい順に 100 件まで返す。実行したもの、取り消したもの、期限が切れたもの、依頼したトークンが失効したものは入れない。${SESSION_ONLY}`,
+        tags: ['operation-requests'],
+      })
+      .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
+      .output(z.object({ requests: z.array(waitingOperationRequest) })),
 
     get: reader
       .route({

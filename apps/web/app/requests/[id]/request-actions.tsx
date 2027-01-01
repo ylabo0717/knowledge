@@ -18,6 +18,7 @@ import { announceMeChanged } from '../../../lib/me-changed';
 import { settlePendingSaves } from '../../../lib/pending-saves';
 import { rememberLeftTrash, rememberTrashed } from '../../../lib/trashed-notes';
 import { useNoteWords } from '../../../lib/use-note-words';
+import { waitingRequests } from '../../../lib/waiting-requests';
 import { SettingsField } from '../../admin/settings/settings-field';
 import { Failure } from '../../failure-message';
 import { CopyRow } from '../../settings/tokens/copy-button';
@@ -137,6 +138,7 @@ export function RequestActions({
     setSecret(issued);
     setConfirmed(children);
     setAnswered(done);
+    waitingRequests.reload();
     if (done.state === 'succeeded') {
       followUp(done);
     }
@@ -149,6 +151,7 @@ export function RequestActions({
     else {
       setConfirmed(children);
       setAnswered(result.data);
+      waitingRequests.reload();
     }
   }
 

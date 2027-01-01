@@ -77,7 +77,11 @@ import type {
   NotificationMails,
   NotificationTarget,
 } from '../domain/notification.js';
-import type { OperationOutcome, OperationRequest } from '../domain/operation-request.js';
+import type {
+  OperationOutcome,
+  OperationRequest,
+  WaitingOperationRequest,
+} from '../domain/operation-request.js';
 import type { NoteRelation } from '../domain/relation.js';
 import type {
   DiffStats,
@@ -189,6 +193,8 @@ export interface OperationRequestRepository {
   ): Promise<OperationRequest | null>;
   /** userId の依頼を探す。ないか、ほかの人のものなら null */
   find(userId: string, id: string): Promise<OperationRequest | null>;
+  /** userId あての待っている依頼のうち、いま（now）始められるものを、新しい順に limit 件まで返す */
+  listWaiting(userId: string, now: Date, limit: number): Promise<WaitingOperationRequest[]>;
   /** 待っている依頼を取り消し、そのあとの依頼を返す。待っていなければ、変えずにいまの依頼を返す。なければ null */
   cancel(id: string): Promise<OperationRequest | null>;
   /**

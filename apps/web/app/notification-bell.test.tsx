@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../i18n/testing';
-import type { FollowNews, Notification } from '../lib/api';
+import type { FollowNews, Notification, WaitingRequest } from '../lib/api';
 
 const api = vi.hoisted(() => ({
   unread: 0,
@@ -12,9 +12,11 @@ const api = vi.hoisted(() => ({
   items: [] as Notification[],
   sent: [] as unknown[],
   lost: false,
+  requests: [] as WaitingRequest[],
 }));
 vi.mock('../lib/api', () => ({
   browserApi: {
+    operationRequests: { waiting: async () => ({ requests: api.requests }) },
     notifications: {
       count: async () => ({
         unseen: api.unread,
@@ -65,7 +67,14 @@ beforeEach(async () => {
   vi.useFakeTimers({
     toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance'],
   });
-  Object.assign(api, { unread: 1, items: [like], followed: null, sent: [], lost: false });
+  Object.assign(api, {
+    unread: 1,
+    items: [like],
+    followed: null,
+    sent: [],
+    lost: false,
+    requests: [],
+  });
   const container = document.createElement('div');
   document.body.replaceChildren(container);
   root = createRoot(container);
@@ -224,4 +233,20 @@ it('同じノートの通知が複数あっても、押した行だけ既読に�
   second?.addEventListener('click', (event) => event.preventDefault());
   await act(async () => second?.click());
   expect(api.sent).toEqual([{ seen: { through: 'nt-1' } }, { read: { notificationId: 'nt-2' } }]);
+});
+
+it('待っている AI からの依頼を、すべて既読にしても残し、開いたときと 1 分ごとに読み直す', async () => {
+  api.requests = [{ id: 'r-1', tokenName: 'エージェント', expiresAt: '2026-12-22T01:30:00Z' }];
+  await act(async () => vi.advanceTimersByTime(RECOUNT_MS));
+  expect(bell()?.getAttribute('aria-label')).toBe('通知（未読 1 件、AI からの依頼 1 件）');
+  await act(async () => bell()?.click());
+  const request = () => document.querySelector('a[href="/requests/r-1"]')?.textContent;
+  expect(request()).toContain('「エージェント」からの依頼');
+  await act(async () => button('すべて既読にする')?.click());
+  expect(bell()?.getAttribute('aria-label')).toBe('通知（AI からの依頼 1 件）');
+  expect(request()).toBeDefined();
+  api.requests = [];
+  await act(async () => vi.advanceTimersByTime(RECOUNT_MS));
+  expect(bell()?.getAttribute('aria-label')).toBe('通知');
+  expect(request()).toBeUndefined();
 });

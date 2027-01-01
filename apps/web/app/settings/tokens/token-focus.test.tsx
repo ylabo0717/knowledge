@@ -12,6 +12,7 @@ const tokens = vi.hoisted(() => ({
     secret: 'issued-secret',
   })),
   revoke: async () => ({}),
+  list: vi.fn(async () => ({ tokens: [] as { id: string; lastUsedAt: string | null }[] })),
 }));
 vi.mock('../../../lib/api', () => ({ API_PREFIX: '/api/v1', browserApi: { me: { tokens } } }));
 /** 一覧の読み直し。失効した行が消える */
@@ -156,4 +157,41 @@ it('前の値を隠すまで次を発行せず、隠したら設定例からも�
   await act(async () => name.form?.requestSubmit());
   expect(document.querySelector('[role=status]')?.textContent).toContain('branch-2');
   expect(document.body.textContent).toContain('second-secret');
+});
+
+it('発行した画面を開いたままつなぐと、読み直さなくても「接続できました」と出て、調べるのをやめる', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const reread = vi.fn();
+  refresh.current = reread;
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <IssueToken admin={false} />
+      </WithMessages>,
+    ),
+  );
+  const name = document.querySelector<HTMLInputElement>('input[name=name]');
+  if (name === null) throw new Error('名前の欄がない');
+  name.value = '連携';
+  const used = (id: string, lastUsedAt: string | null) =>
+    tokens.list.mockResolvedValue({ tokens: [{ id, lastUsedAt }] });
+  used('branch-1', null);
+  await act(async () => name.form?.requestSubmit());
+  const text = () => document.querySelector('[role=status]')?.textContent;
+  expect(text()).toContain('接続を待っています');
+  used('other', '2026-12-22T01:00:00Z');
+  await act(async () => vi.advanceTimersByTime(5_000));
+  expect(text()).not.toContain('接続できました');
+  tokens.list.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  await act(async () => vi.advanceTimersByTime(5_000));
+  expect(text()).toContain('接続を待っています');
+  reread.mockClear();
+  used('branch-1', '2026-12-22T01:00:00Z');
+  await act(async () => vi.advanceTimersByTime(5_000));
+  expect(text()).toContain('接続できました');
+  expect(reread).toHaveBeenCalledOnce();
+  const asked = tokens.list.mock.calls.length;
+  await act(async () => vi.advanceTimersByTime(60_000));
+  expect(tokens.list).toHaveBeenCalledTimes(asked);
+  vi.useRealTimers();
 });
