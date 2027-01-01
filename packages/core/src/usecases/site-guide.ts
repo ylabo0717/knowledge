@@ -28,7 +28,7 @@ export interface SiteGuidePage {
  * ひな形はコードにあって変わらないので、一度変換したら使い回す。変換できなかったら、次に読むときにやり直す
  */
 export function siteGuideReader(
-  deps: SiteGuideDeps & { markdown: MarkdownRenderer },
+  deps: SiteGuideDeps & { markdown: Pick<MarkdownRenderer, 'render'> },
 ): (locale: Locale) => Promise<SiteGuidePage> {
   const templates = new Map<Locale, SiteGuidePage>();
   return async (locale) => {

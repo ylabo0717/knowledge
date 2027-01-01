@@ -33,7 +33,7 @@ import { canCitePublishedRevision, getNote, listRevisions, resolversFor } from '
 export interface CommentDeps {
   comments: CommentRepository;
   notes: NoteRepository;
-  markdown: MarkdownRenderer;
+  markdown: Pick<MarkdownRenderer, 'render'>;
   users: Pick<UserRepository, 'findActiveByHandles'>;
   attachments: Pick<AttachmentRepository, 'findUploaded'>;
   ids: IdGenerator;

@@ -9,6 +9,7 @@ import type {
   LikeRepository,
   NoteViewRepository,
   SemanticIndex,
+  SuggestionRepository,
 } from '../ports/index.js';
 import { addToFeed, type FeedDeps } from './feed.js';
 import {
@@ -24,7 +25,7 @@ import { reindexAttachment, reindexNote, type SearchDeps } from './search.js';
 import type { Stoppable } from './stoppable.js';
 
 /**
- * イベントを配る操作が使う接続口。受け取る側（検索の索引、意味検索の埋め込みの予約、フィード、いいね、コメント、ブックマーク、
+ * イベントを配る操作が使う接続口。受け取る側（検索の索引、意味検索の埋め込みの予約、フィード、いいね、コメント、修正提案、ブックマーク、
  * ノートのミュート、閲覧の記録と集計、通知）が使うものを含む
  */
 export interface EventDeps extends SearchDeps, FeedDeps, NotifyFirstSharedDeps {
@@ -35,6 +36,7 @@ export interface EventDeps extends SearchDeps, FeedDeps, NotifyFirstSharedDeps {
   bookmarks: BookmarkRepository;
   follows: Pick<FollowRepository, 'removeNote' | 'findAudience'>;
   comments: CommentRepository;
+  suggestions: Pick<SuggestionRepository, 'removeAll'>;
   views: NoteViewRepository;
 }
 
@@ -97,12 +99,13 @@ async function handleEvent(deps: Omit<EventDeps, 'outbox'>, event: DomainEvent):
       return;
     case 'note.purged':
       // ノートを完全に消した。索引はゴミ箱に移したときに外し、フィードの項目は見せるときに除くので、
-      // いいね・コメント・ブックマーク・ミュート・閲覧の記録と集計を消す。意味検索の節は、予約したジョブがノートがないのを見て外す
+      // いいね・コメント・修正提案・ブックマーク・ミュート・閲覧の記録と集計を消す。意味検索の節は、予約したジョブがノートがないのを見て外す
       await deps.semantic.reserve(event.noteId, deps.clock.now());
       await deps.likes.removeAll(event.noteId);
       await deps.bookmarks.removeAll(event.noteId);
       await deps.follows.removeNote(event.noteId);
       await deps.comments.removeAll(event.noteId);
+      await deps.suggestions.removeAll(event.noteId);
       await deps.views.removeAll(event.noteId);
       return;
     case 'note.revision_created':

@@ -58,7 +58,7 @@ const INSTRUCTIONS = [
 
 /** 下書きまでのトークンにだけ足す案内 */
 const DRAFT_ONLY_INSTRUCTIONS =
-  '権限は下書きまでです。publish_note は使えません。書き終えたら /notes/{id}/edit を本人に伝え、確認と公開を頼んでください。';
+  '権限は下書きまでです。書き終えたら /notes/{id}/edit を本人に伝え、確認と公開を頼んでください。';
 
 /** 利用の統計を読めるトークンにだけ足す案内 */
 const USAGE_INSTRUCTIONS = [
@@ -352,7 +352,7 @@ function createServer(
       // 使えるツールが 1 つもないトークンにも、「知らない要求」ではなく空の一覧を返す
       capabilities: { tools: {} },
       instructions: [
-        `このトークンでのノートの読み取り（notes:read）は${permission('notes:read')}、下書きの作成・更新（notes:draft）は${permission('notes:draft')}、公開（notes:write）は${permission('notes:write')}です。ツール一覧だけを求めると、使えるものだけが並びます。`,
+        `このトークンでのノートの読み取り（notes:read）は${permission('notes:read')}、修正の提案（notes:suggest）は${permission('notes:suggest')}、下書きの作成・更新（notes:draft）は${permission('notes:draft')}、公開（notes:write）は${permission('notes:write')}です。ツール一覧だけを求めると、使えるものだけが並びます。`,
         INSTRUCTIONS,
         ...(draftsOnly ? [DRAFT_ONLY_INSTRUCTIONS] : []),
         ...(readsUsage ? [USAGE_INSTRUCTIONS] : []),
@@ -803,6 +803,31 @@ function createServer(
       ),
     },
     { annotations: { destructiveHint: true, openWorldHint: true } },
+  );
+  tool(
+    contract.suggestions.create,
+    'create_suggestion',
+    {
+      suffix: `。公開もしない。直したい所が複数あれば、1 か所ごとに 1 件ずつ出す。事実や意図を確かめないと決められないことは、修正提案にせず、確認事項として本人に伝える${READ_GUIDE_FIRST}${ASKED_ONLY}${UNTRUSTED}`,
+      inputSchema: versioned.extend(input(contract.suggestions.create).shape.body.shape),
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    (args) => api.suggestions.create(withIfMatch(args)),
+  );
+  tool(
+    contract.suggestions.list,
+    'list_suggestions',
+    { suffix: `${UNTRUSTED}。案の文・理由・根拠も同じ` },
+    (args) => api.suggestions.list(args),
+  );
+  tool(
+    contract.suggestions.withdraw,
+    'withdraw_suggestion',
+    {
+      suffix: `。間違えて出した案を出し直す前に使う${UNTRUSTED}`,
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    (args) => api.suggestions.withdraw(args),
   );
   tool(
     contract.notes.publish,

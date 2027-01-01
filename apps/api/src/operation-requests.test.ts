@@ -22,6 +22,7 @@ import {
   MemorySessionRepository,
   MemorySettingGroupRepository,
   MemorySiteSettingsRepository,
+  MemorySuggestionRepository,
   MemoryUsageEventRepository,
   MemoryUsageStatsRepository,
   MemoryUserRepository,
@@ -103,6 +104,7 @@ function setup() {
     manual: new MemoryManualRepository(),
     follows: new MemoryFollowRepository(users),
     comments: new MemoryCommentRepository(users),
+    suggestions: new MemorySuggestionRepository(users, notes),
     notifications: new MemoryNotificationRepository(),
     views: new MemoryNoteViewRepository(),
     usage: new MemoryUsageEventRepository(),
@@ -130,6 +132,7 @@ function setup() {
     version: 'dev',
     webOrigin: 'https://knowledge.example.com',
     markdown: {
+      textBlocks: async () => [],
       render: async (markdown) => ({
         html: markdown,
         links: [],

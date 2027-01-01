@@ -2945,6 +2945,8 @@
       "draft": "Drafts only",
       "write-usage": "Read and write, statistics",
       "write": "Read and write",
+      "suggest-usage": "Suggestions only, statistics",
+      "suggest": "Suggestions only",
       "read-usage": "Read only, statistics",
       "read": "Read only",
       "usage": "Statistics only"

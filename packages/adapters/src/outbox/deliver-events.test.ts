@@ -16,6 +16,7 @@ import { MemoryLikeRepository } from '../likes/memory.js';
 import { MemoryNotificationRepository } from '../notifications/memory.js';
 import { MemorySearchIndex } from '../search/memory.js';
 import { MemorySemanticIndex } from '../search/semantic-memory.js';
+import { MemorySuggestionRepository } from '../suggestions/memory.js';
 import { MemoryUserRepository } from '../users/memory.js';
 import { MemoryNoteViewRepository } from '../views/memory.js';
 import { MemoryEventOutbox } from './memory.js';
@@ -73,6 +74,7 @@ function setup() {
     bookmarks: new MemoryBookmarkRepository(),
     follows: new MemoryFollowRepository(users),
     comments,
+    suggestions: new MemorySuggestionRepository(users, { forSuggestion: () => null }),
     views: new MemoryNoteViewRepository(),
     notifications,
     users,

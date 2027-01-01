@@ -169,7 +169,7 @@ export const apiTokens = pgTable('api_tokens', {
     .references(() => users.id),
   name: text('name').notNull(),
   tokenHash: text('token_hash').notNull().unique(),
-  scopes: text('scopes').array().notNull(), // 'notes:read' | 'notes:draft' | 'notes:write' | 'usage:read'
+  scopes: text('scopes').array().notNull(), // 'notes:read' | 'notes:suggest' | 'notes:draft' | 'notes:write' | 'usage:read'
   lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
   expiresAt: timestamp('expires_at', { withTimezone: true }),
   revokedAt: timestamp('revoked_at', { withTimezone: true }),
@@ -1149,6 +1149,57 @@ export const commentLikes = pgTable(
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.commentId, t.userId] })],
+);
+
+/**
+ * 下書きへの修正提案。出したのはトークンの持ち主の外部の AI で、名前と持ち主はトークンから引く。
+ * ノートはほかのモジュールのものなので外部キーにせず、完全に消したときのイベントで消す。閉じた案も、送り直しと再レビューで重ねないために残す
+ */
+export const noteSuggestions = pgTable(
+  'note_suggestions',
+  {
+    id: id(),
+    noteId: uuid('note_id').notNull(),
+    tokenId: uuid('token_id')
+      .notNull()
+      .references(() => apiTokens.id),
+    /** 種類（kind）ごとの中身（中核の SuggestionContent と同じ形） */
+    content: jsonb('content')
+      .$type<{
+        kind: 'text';
+        target: { heading: string | null; paragraph: string; start: number };
+        original: string;
+        replacement: string;
+      }>()
+      .notNull(),
+    reason: text('reason').notNull(),
+    category: text('category', {
+      enum: ['typo', 'readability', 'beginner', 'accuracy', 'consistency', 'link', 'other'],
+    }),
+    priority: text('priority', { enum: ['high', 'medium', 'low'] }),
+    evidence: text('evidence'),
+    /** 出した側が読んだ下書きのバージョン番号 */
+    baseVersion: integer('base_version').notNull(),
+    createdAt: createdAt(),
+    status: text('status', { enum: ['open', 'applied', 'declined', 'handled', 'withdrawn'] })
+      .notNull()
+      .default('open'),
+    closedBy: uuid('closed_by'),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    /** 下書きに入れたときの、書いたあとのバージョン番号 */
+    appliedVersion: integer('applied_version'),
+  },
+  (t) => [
+    index('note_suggestions_note_status').on(t.noteId, t.status),
+    check(
+      'note_suggestions_closed',
+      sql`num_nulls(${t.closedBy}, ${t.closedAt}) = case when ${t.status} = 'open' then 2 else 0 end`,
+    ),
+    check(
+      'note_suggestions_applied_version',
+      sql`(${t.status} = 'applied') = (${t.appliedVersion} is not null)`,
+    ),
+  ],
 );
 
 /* ---------- 本 ---------- */

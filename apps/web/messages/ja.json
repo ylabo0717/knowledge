@@ -2945,6 +2945,8 @@
       "draft": "下書きまで",
       "write-usage": "書き込み可・統計",
       "write": "書き込み可",
+      "suggest-usage": "提案まで・統計",
+      "suggest": "提案まで",
       "read-usage": "読み取り・統計",
       "read": "読み取りのみ",
       "usage": "統計のみ"

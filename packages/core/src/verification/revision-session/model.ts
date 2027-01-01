@@ -304,7 +304,7 @@ export function revisionSessionSpec(
         continue;
       }
 
-      // PATCH /notes/{id}（自動保存）。バージョン番号が食い違えば 409 で、画面は最新を読み直す
+      // PATCH /notes/{id}（自動保存）と、修正提案の反映（applySuggestion）。バージョン番号が食い違えば 409 で、画面は最新を読み直す
       if (canWrite) {
         if (view.baseVersion !== s.note.version) {
           steps.push({

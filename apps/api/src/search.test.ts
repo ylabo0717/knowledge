@@ -24,6 +24,7 @@ import {
   MemorySessionRepository,
   MemorySettingGroupRepository,
   MemorySiteSettingsRepository,
+  MemorySuggestionRepository,
   MemoryUsageEventRepository,
   MemoryUsageStatsRepository,
   MemoryUserRepository,
@@ -121,6 +122,7 @@ function setup({ semanticSearch = true }: { semanticSearch?: boolean } = {}) {
   const books = new MemoryBookRepository(users);
   const follows = new MemoryFollowRepository(users);
   const comments = new MemoryCommentRepository(users);
+  const suggestions = new MemorySuggestionRepository(users, notes);
   const views = new MemoryNoteViewRepository();
   // PDF を読めたイベントも、ノートのイベントと同じ列に記録して配る
   const attachments = new MemoryAttachmentRepository(notes.events, users.storageCleanups);
@@ -164,6 +166,7 @@ function setup({ semanticSearch = true }: { semanticSearch?: boolean } = {}) {
     manual: new MemoryManualRepository(),
     follows,
     comments,
+    suggestions,
     notifications: new MemoryNotificationRepository(),
     views,
     usage: new MemoryUsageEventRepository(),
@@ -189,6 +192,7 @@ function setup({ semanticSearch = true }: { semanticSearch?: boolean } = {}) {
     version: 'dev',
     webOrigin: 'https://knowledge.example.com',
     markdown: {
+      textBlocks: async () => [],
       render: async (markdown) => ({
         html: `<p>${markdown}</p>`,
         links: [],
@@ -232,6 +236,7 @@ function setup({ semanticSearch = true }: { semanticSearch?: boolean } = {}) {
       bookmarks,
       follows,
       comments,
+      suggestions,
       views,
       notifications: new MemoryNotificationRepository(),
       users,

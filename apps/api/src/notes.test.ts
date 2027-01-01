@@ -24,6 +24,7 @@ import {
   MemorySessionRepository,
   MemorySettingGroupRepository,
   MemorySiteSettingsRepository,
+  MemorySuggestionRepository,
   MemoryUsageEventRepository,
   MemoryUsageStatsRepository,
   MemoryUserRepository,
@@ -99,6 +100,7 @@ function setup() {
     manual: new MemoryManualRepository(),
     follows: new MemoryFollowRepository(users),
     comments: new MemoryCommentRepository(users),
+    suggestions: new MemorySuggestionRepository(users, notes),
     notifications: new MemoryNotificationRepository(),
     views: new MemoryNoteViewRepository(),
     usage: new MemoryUsageEventRepository(),
@@ -129,6 +131,7 @@ function setup() {
     // 「TOO_COMPLEX」を含む本文は、時間の上限までに変換しきれなかったとする。
     // 抜粋は見出しでない最初の行、リンクのまわりは最初の見出しと、リンクを書いた最初の行とする（変換そのものは markdown のテストで確かめる）
     markdown: {
+      textBlocks: async () => [],
       render: async (markdown, resolve, options) => {
         rendered.push(markdown);
         if (markdown.includes('TOO_COMPLEX')) return null;

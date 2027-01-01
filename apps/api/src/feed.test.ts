@@ -22,6 +22,7 @@ import {
   MemorySessionRepository,
   MemorySettingGroupRepository,
   MemorySiteSettingsRepository,
+  MemorySuggestionRepository,
   MemoryUsageEventRepository,
   MemoryUsageStatsRepository,
   MemoryUserRepository,
@@ -85,6 +86,7 @@ function setup() {
   const books = new MemoryBookRepository(users);
   const follows = new MemoryFollowRepository(users);
   const comments = new MemoryCommentRepository(users);
+  const suggestions = new MemorySuggestionRepository(users, notes);
   const views = new MemoryNoteViewRepository();
   const outbox = new MemoryEventOutbox(notes.events);
   /** いまの時刻。setNow で進める */
@@ -104,6 +106,7 @@ function setup() {
     manual: new MemoryManualRepository(),
     follows,
     comments,
+    suggestions,
     notifications: new MemoryNotificationRepository(),
     views,
     usage: new MemoryUsageEventRepository(),
@@ -130,6 +133,7 @@ function setup() {
     version: 'dev',
     webOrigin: 'https://knowledge.example.com',
     markdown: {
+      textBlocks: async () => [],
       render: async (markdown) => ({
         html: `<p>${markdown}</p>`,
         links: [],
@@ -162,6 +166,7 @@ function setup() {
       bookmarks,
       follows,
       comments,
+      suggestions,
       views,
       notifications: new MemoryNotificationRepository(),
       users,
