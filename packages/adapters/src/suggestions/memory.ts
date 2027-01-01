@@ -42,16 +42,33 @@ export class MemorySuggestionRepository implements SuggestionRepository {
     content: SuggestionContent,
     decide: (note: NoteForSuggestion | null, existing: ExistingSuggestions) => NewSuggestion | R,
   ): Promise<Suggestion | R> {
-    const all = this.from(noteId, null);
     const decided = decide(this.notes.forSuggestion(noteId), {
-      same: all.filter((suggestion) =>
-        isDeepStrictEqual(withoutRevision(suggestion.content), withoutRevision(content)),
-      ),
-      open: all.filter(({ status }) => status === 'open'),
+      same: this.findSame(noteId, content),
+      open: this.findOpen(noteId),
     });
     if ('kind' in decided) return decided;
+    return this.insert(noteId, { ...decided, content });
+  }
+
+  /** ノートにもうある、中身が同じ案。レビューの結果を預ける MemoryReviewRepository も使う */
+  findSame(noteId: string, content: SuggestionContent): Suggestion[] {
+    return this.from(noteId, null).filter((suggestion) =>
+      isDeepStrictEqual(withoutRevision(suggestion.content), withoutRevision(content)),
+    );
+  }
+
+  /** ノートの開いている案のすべて */
+  findOpen(noteId: string): Suggestion[] {
+    return this.from(noteId, null).filter(({ status }) => status === 'open');
+  }
+
+  /** 案を 1 件足し、イベントを記録する */
+  insert(
+    noteId: string,
+    { content, ...suggestion }: NewSuggestion & Pick<Suggestion, 'content'>,
+  ): Suggestion {
     const row: SuggestionRow = {
-      ...decided,
+      ...suggestion,
       noteId,
       content: structuredClone(content),
       status: 'open',

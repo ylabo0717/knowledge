@@ -1249,6 +1249,60 @@ export const noteSuggestions = pgTable(
   ],
 );
 
+/**
+ * 書き手が編集画面から、自分の PC の AI に頼んだレビュー。PC の側に渡す秘密の値は、その SHA-256 だけを保存する。
+ * 本文の写しは、結果を待つ間（running）だけ持つ。結果の届かないまま期限の切れた行は、ジョブが消す。
+ * ノートはほかのモジュールのものなので外部キーにせず、完全に消したときのイベントで消す
+ */
+export const noteReviews = pgTable(
+  'note_reviews',
+  {
+    id: id(),
+    noteId: uuid('note_id').notNull(),
+    requesterId: uuid('requester_id')
+      .notNull()
+      .references(() => users.id),
+    secretHash: text('secret_hash').notNull().unique(),
+    agent: text('agent', { enum: REVIEW_AGENTS }).notNull(),
+    focus: text('focus', { enum: ['typo', 'readability', 'beginner', 'accuracy'] })
+      .array()
+      .notNull(),
+    instruction: text('instruction'),
+    /** 頼んだときの下書きのバージョン番号 */
+    baseVersion: integer('base_version').notNull(),
+    /** 頼んだ範囲（改行を LF にそろえて数えた、UTF-16 の位置）。全文ならどちらも null */
+    scopeStart: integer('scope_start'),
+    scopeEnd: integer('scope_end'),
+    /** 頼んだときの下書きの本文 */
+    body: text('body'),
+    createdAt: createdAt(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    state: text('state', { enum: ['running', 'done', 'failed', 'canceled'] })
+      .notNull()
+      .default('running'),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+    /** 案として一覧に出した指摘の数と、出さなかった指摘の数 */
+    suggested: integer('suggested'),
+    refused: integer('refused'),
+    failure: text('failure', {
+      enum: ['cli_not_found', 'signed_out', 'usage_limit', 'timed_out', 'invalid_output', 'failed'],
+    }),
+  },
+  (t) => [
+    index('note_reviews_latest').on(t.noteId, t.requesterId, t.createdAt, t.id),
+    // 1 人が 1 つのノートで動かせるのは 1 つだけ。二重に頼んでも、AI の使用量を 2 回分使わせない
+    uniqueIndex('note_reviews_running').on(t.noteId, t.requesterId).where(sql`state = 'running'`),
+    check('note_reviews_scope', sql`(${t.scopeStart} is null) = (${t.scopeEnd} is null)`),
+    // 終わった依頼に、下書きの本文を残さない
+    check('note_reviews_body', sql`(${t.state} = 'running') = (${t.body} is not null)`),
+    check('note_reviews_ended', sql`(${t.state} = 'running') = (${t.endedAt} is null)`),
+    check(
+      'note_reviews_outcome',
+      sql`num_nonnulls(${t.suggested}, ${t.refused}) = case when ${t.state} = 'done' then 2 else 0 end and (${t.state} = 'failed') = (${t.failure} is not null)`,
+    ),
+  ],
+);
+
 /* ---------- 本 ---------- */
 
 /**

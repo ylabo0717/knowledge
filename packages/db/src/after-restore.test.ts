@@ -102,6 +102,7 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
     await sql`insert into api_tokens (id, user_id, name, token_hash, scopes) values (${uuid(11)}, ${ALICE}, 't', 'h', '{notes:read}')`;
     await sql`insert into api_tokens (id, user_id, name, token_hash, scopes, revoked_at) values (${uuid(12)}, ${ALICE}, 't', 'i', '{notes:read}', '2026-01-01T00:00:00Z')`;
     await sql`insert into operation_requests (id, user_id, token_id, operation, input, expires_at) values (${uuid(15)}, ${ALICE}, ${uuid(11)}, 'me.tokens.create', '{}', 'infinity')`;
+    await sql`insert into note_reviews (id, note_id, requester_id, secret_hash, agent, focus, base_version, body, expires_at) values (${uuid(16)}, ${uuid(20)}, ${ALICE}, 'h', 'codex', '{}', 0, '本文', 'infinity')`;
     await sql`insert into upload_secrets (secret_hash, token_id, expires_at) values ('h', ${uuid(11)}, 'infinity')`;
     await sql`insert into webhooks (id, url, secret, created_by) values (${uuid(13)}, 'https://hooks.example.com', 's', ${ALICE})`;
     await sql`insert into notifications (id, key, recipient_id, kind, note_id, actor_id) values (${uuid(14)}, 'k', ${ALICE}, 'like', ${uuid(20)}, ${BOB})`;
@@ -121,6 +122,7 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
       'sessions',
       'login_codes',
       'login_links',
+      'note_reviews',
       'operation_requests',
       'upload_secrets',
       'webhooks',

@@ -56,6 +56,34 @@ function toSuggestion({
   throw new Error(`修正提案 ${suggestion.id} を出した側がない`);
 }
 
+/** ノートにもうある、中身が同じ案。ノートの行をロックしてから読む */
+export async function findSame(
+  tx: Tx,
+  noteId: string,
+  content: SuggestionContent,
+): Promise<Suggestion[]> {
+  // 関係の案は、相手が公開し直されただけなら同じ案とみなす。本文の案にはこの場所がないので、そのまま比べる
+  const revision = sql`'{relation,target,revision}'`;
+  const sameContent = sql`${noteSuggestions.content} #- ${revision} = ${JSON.stringify(content)}::jsonb #- ${revision}`;
+  return (await select(tx, and(eq(noteSuggestions.noteId, noteId), sameContent))).map(toSuggestion);
+}
+
+/** ノートの開いている案のすべて。ノートの行をロックしてから読む */
+export async function findOpen(tx: Tx, noteId: string): Promise<Suggestion[]> {
+  const open = and(eq(noteSuggestions.noteId, noteId), eq(noteSuggestions.status, 'open'));
+  return (await select(tx, open)).map(toSuggestion);
+}
+
+/** 案を 1 件足し、イベントを記録する。ノートの行をロックしてから呼ぶ */
+export async function insertSuggestion(
+  tx: Tx,
+  noteId: string,
+  { sender, ...suggestion }: NewSuggestion & Pick<Suggestion, 'content'>,
+): Promise<void> {
+  await tx.insert(noteSuggestions).values({ ...suggestion, ...senderColumns(sender), noteId });
+  await recordChange(tx, noteId, suggestion.id);
+}
+
 /** 下書きへの修正提案の保存。修正提案のモジュールが持つテーブル（note_suggestions）を読み書きし、ノートをロックして、出したトークンか人を読む */
 export class PostgresSuggestionRepository implements SuggestionRepository {
   constructor(private readonly db: Db) {}
@@ -67,24 +95,12 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
   ): Promise<Suggestion | R> {
     return this.db.transaction(async (tx) => {
       const note = isUuid(noteId) ? await lockNoteForSuggestion(tx, noteId) : null;
-      const inThisNote = eq(noteSuggestions.noteId, noteId);
-      // 関係の案は、相手が公開し直されただけなら同じ案とみなす。本文の修正にはこの場所がないので、そのまま比べる
-      const revision = sql`'{relation,target,revision}'`;
-      const sameContent = sql`${noteSuggestions.content} #- ${revision} = ${JSON.stringify(content)}::jsonb #- ${revision}`;
-      const same = note ? await select(tx, and(inThisNote, sameContent)) : [];
-      const open = note
-        ? await select(tx, and(inThisNote, eq(noteSuggestions.status, 'open')))
-        : [];
       const decided = decide(note, {
-        same: same.map(toSuggestion),
-        open: open.map(toSuggestion),
+        same: note ? await findSame(tx, noteId, content) : [],
+        open: note ? await findOpen(tx, noteId) : [],
       });
       if ('kind' in decided) return decided;
-      const { sender, ...suggestion } = decided;
-      await tx
-        .insert(noteSuggestions)
-        .values({ ...suggestion, ...senderColumns(sender), noteId, content });
-      await recordChange(tx, noteId, decided.id);
+      await insertSuggestion(tx, noteId, { ...decided, content });
       return read(tx, noteId, decided.id);
     });
   }

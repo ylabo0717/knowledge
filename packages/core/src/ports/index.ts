@@ -1728,6 +1728,16 @@ export interface GrantedReview {
   requesterDisabled: boolean;
 }
 
+/** 依頼を終えるときに、ロックした行で読んだもの */
+export interface LockedReview {
+  note: NoteForSuggestion | null;
+  review: Review | null;
+  /** 預けようとしている案の順に、中身が同じ、もうある案 */
+  same: Suggestion[][];
+  /** 開いている案のすべて。出した側は問わない */
+  open: Suggestion[];
+}
+
 /** 依頼の終え方と、一緒に預ける案 */
 export interface ReviewFinish {
   state: Extract<ReviewState, { kind: 'done' | 'failed' }>;
@@ -1754,19 +1764,14 @@ export interface ReviewRepository {
   /** 秘密の値（Bearer に付いてきた文字列）で探す。終わった依頼と、期限の切れた依頼も返す（使えるかは中核が決める） */
   findBySecret(secret: string): Promise<GrantedReview | null>;
   /**
-   * ノートの行、依頼の行の順にロックし、そのノートと依頼（なければ null）、contents と中身が同じ案（contents の順）、開いている案を渡して
-   * decide に決めさせる。ReviewFinish なら、案を足して依頼を終え、その依頼を返す。ほかなら何も書かずにそれを返す。
+   * ノートの行、依頼の行の順にロックし、読んだもの（same は contents の順）を渡して decide に決めさせる。
+   * ReviewFinish なら、案を足して依頼を終え、その依頼を返す。ほかなら何も書かずにそれを返す。
    * 終えるのは running の依頼だけにする（decide が確かめる）
    */
   finish<R extends { kind: string }>(
     review: Pick<Review, 'id' | 'noteId'>,
     contents: readonly SuggestionContent[],
-    decide: (now: {
-      note: NoteForSuggestion | null;
-      review: Review | null;
-      same: Suggestion[][];
-      open: Suggestion[];
-    }) => ReviewFinish | R,
+    decide: (locked: LockedReview) => ReviewFinish | R,
   ): Promise<Review | R>;
   /** now までに期限の切れた、running のままの依頼を、本文の写しと秘密の値ごと消し、その数を返す */
   deleteExpired(now: Date): Promise<number>;
