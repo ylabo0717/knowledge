@@ -1054,7 +1054,7 @@
       "note": "Linked from this note"
     },
     "mention": "Title mentioned in {range, select, note {this note} other {this section}}{sameTitle, select, yes { (other notes have the same title)} other {}}",
-    "identifier": "Same code {identifier} ({count, plural, =0 {may be from a different system} other {shared tags:{tags}}})",
+    "identifier": "Same code {identifier}{first, select, true { ({count, plural, =0 {may be from a different system} other {shared tags:{tags}}})} other {}}",
     "tag": " “{name}”",
     "typed": {
       "outgoing": {

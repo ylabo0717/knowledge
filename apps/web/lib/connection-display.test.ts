@@ -195,6 +195,18 @@ describe('connectionGroups', () => {
     ]);
   });
 
+  it.each([
+    { sharedTags: ['画像変換'], first: '同じコード ERR_42（共通のタグ「画像変換」）' },
+    { sharedTags: [], first: '同じコード ERR_42（同じシステムとは限りません）' },
+  ])(
+    '同じコードが 2 つある候補でも、共通のタグ（$sharedTags）のことは 1 度だけ言う',
+    ({ sharedTags, first }) => {
+      const reasons = [mention, sameCode, { ...sameCode, identifier: 'ERR_43' }];
+      const found = connections({ suggestions: [{ note, sharedTags, reasons }] });
+      expect(labels(found).slice(1)).toEqual([first, '同じコード ERR_43']);
+    },
+  );
+
   it('題は、相手の節が分かればその節へ、分からなければ記事へ移る', () => {
     const href = (found: NoteConnections) => connectionGroups(found, t)[0]?.items[0]?.href;
     expect(href(connections({ relations: [outgoing] }))).toBe(`/notes/${other}`);
