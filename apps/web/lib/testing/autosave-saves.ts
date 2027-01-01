@@ -37,7 +37,7 @@ const related = (version: number, relationIds: string[]) => ({
 });
 const both = related(1, ['r1', 'r2']);
 const removed: AutosaveEvent = { type: 'removeRelation', id: 'r1' };
-const removing = { kind: 'saving', sent: start.draft, flush: false } as const;
+const removing = { kind: 'saving', sent: start.draft, flush: false, removing: true } as const;
 const relations = (
   name: string,
   events: AutosaveEvent[],
@@ -53,10 +53,10 @@ export const saves: Scenario[] = [
   relations('関係の解除は、保存した版に付けて、保存と同じ枠で送る', [removed], {
     state: { status: removing },
     save: {
-      kind: 'removeRelations',
+      kind: 'removeRelation',
       id: 'n1',
       version: 1,
-      relationIds: ['r1'],
+      relationId: 'r1',
       draft: start.draft,
     },
     label: 'saving',
@@ -79,35 +79,55 @@ export const saves: Scenario[] = [
     [removed, lost, append, save, { type: 'conflicted', current: related(2, ['r2']) }],
     { state: { target: { relationIds: ['r2'] } }, save: { ...update, version: 2 } },
   ),
-  relations('断られた関係の解除は、再試行で送り直す', [removed, refused, save], {
-    state: { status: removing },
-    save: { kind: 'removeRelations', version: 1, relationIds: ['r1'] },
-  }),
+  ...(
+    [
+      ['断られたら', [removed, refused], { ...both, version: 1 }],
+      [
+        '応答を失い、届いていなければ',
+        [removed, lost, save, { type: 'saved', current: related(2, ['r1', 'r2']) }],
+        related(2, ['r1', 'r2']),
+      ],
+      [
+        'ほかの画面が本文を変えずに先に書いていれば',
+        [removed, { type: 'conflicted', current: related(2, ['r1', 'r2', 'r3']) }],
+        related(2, ['r1', 'r2', 'r3']),
+      ],
+    ] satisfies [string, AutosaveEvent[], ReturnType<typeof related>][]
+  ).flatMap(([name, events, { version, relationIds }]) => [
+    relations(`関係の解除は、${name}、付いたままにして外せなかったと知らせる`, events, {
+      state: { note: { version }, target: { relationIds }, relationToRemove: 'r1' },
+      save: null,
+      removalFailed: true,
+    }),
+    relations(
+      `関係の解除は、${name}、知らせたあとの保存でも自動では外し直さない`,
+      [...events, append, save],
+      {
+        save: { ...update, version },
+        removalFailed: true,
+      },
+    ),
+  ]),
   relations(
-    '応答を失った関係の解除が届いていなければ、本文を確かめてから送り直す',
-    [removed, lost, save, { type: 'saved', current: related(2, ['r1', 'r2']) }],
-    { save: { kind: 'removeRelations', version: 2, relationIds: ['r1'] } },
-  ),
-  relations(
-    'ほかの画面が本文を変えずに先に書いていれば、いまの下書きから外し直す',
-    [removed, { type: 'conflicted', current: related(2, ['r1', 'r2', 'r3']) }],
-    {
-      state: { target: { relationIds: ['r1', 'r2', 'r3'] } },
-      save: { kind: 'removeRelations', version: 2, relationIds: ['r1'] },
-    },
-  ),
-  relations(
-    '外すと選んだあとに最新の内容を読み込んだら、外さない',
+    '関係を外そうとしてほかの人の編集が分かったら、入力はないので、その人の書いた内容を映す',
     [
       removed,
-      { type: 'conflicted', current: { ...related(2, ['r1']), ...draft('他') } },
       {
-        type: 'loadLatest',
-        since: start.draft,
-        current: { ...related(2, ['r1']), ...draft('他') },
+        type: 'beingEdited',
+        since: null,
+        current: { ...related(2, ['r1', 'r2']), ...draft('他') },
       },
     ],
-    { state: { relationsToRemove: [] }, save: null, label: 'saved' },
+    { state: { draft: draft('他'), status: { kind: 'beingEdited' } }, removalFailed: true },
+  ),
+  relations('外せたかが分からない間は、外せなかったと言わない', [removed, lost], {
+    removalFailed: false,
+  }),
+  relations('外している間は、外せなかったと言わない', [removed], { removalFailed: false }),
+  relations(
+    '外せなかったと知らせたあとに外せたら、知らせを下ろす',
+    [removed, refused, save, removed, { type: 'saved', current: related(2, ['r2']) }],
+    { state: { relationToRemove: null }, label: 'saved', removalFailed: false },
   ),
   relations(
     'ほかの画面で公開先が変わったあとに外した関係は、確かめ直しても戻らない',

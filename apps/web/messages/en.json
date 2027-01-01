@@ -1730,6 +1730,7 @@
     "none": "No relations",
     "remove": "Remove: {relation}",
     "removeShort": "Remove",
+    "removeFailed": "Couldn't remove the relation. Try removing it again.",
     "here": "From this note",
     "other": "From the other note",
     "evidence": "“{evidence}”",

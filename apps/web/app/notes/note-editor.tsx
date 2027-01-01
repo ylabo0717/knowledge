@@ -190,10 +190,10 @@ async function send(
     );
     return updatedEvent(result, t, errorText);
   }
-  if (request.kind === 'removeRelations') {
+  if (request.kind === 'removeRelation') {
     const result = await safe(
       browserApi.notes.changeDraftRelations(
-        { ...versioned, body: { remove: [...request.relationIds] } },
+        { ...versioned, body: { remove: [request.relationId] } },
         options,
       ),
     );

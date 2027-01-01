@@ -13,6 +13,7 @@ import {
   forkKeepsDraft,
   newAutosave,
   refOf,
+  removalFailed,
   type SaveRequest,
   secretsToConfirm,
   statusLabel,
@@ -94,7 +95,7 @@ export type Move =
   | '引き継ぎの結果が返る'
   | '引き継ぎに失敗する';
 
-type Write = Extract<SaveRequest, { kind: 'create' | 'update' | 'removeRelations' | 'publish' }>;
+type Write = Extract<SaveRequest, { kind: 'create' | 'update' | 'removeRelation' | 'publish' }>;
 type Visibility = NoteDraft['visibility'];
 
 /** サーバーにあるノート。約束は packages/core/src/usecases/notes.ts の createNote・updateNote・publishNote・takeOverEditing */
@@ -135,7 +136,7 @@ interface World {
   loading: { since: Draft; current: NoteDraft } | null;
   /** 開いている公開の確認が見せている内容。公開先は、固定せずいまのものを見せる（publish-dialog.tsx の Session） */
   dialog: Draft | null;
-  /** 外すと選び、そのあと最新の内容を読み込んでもいない関係 */
+  /** 最後に外すと選んだ関係 */
   removing: string | null;
   /** 確定を押して、まだ公開の要求を送っていないもの */
   pressed: Pressed | null;
@@ -172,8 +173,8 @@ export interface Fact {
   relationsTrue: boolean | null;
   /** この手で応答が返った、関係の変更 */
   relationsAnswered: boolean;
-  /** 外すと選び、そのあと最新の内容を読み込んでもいない関係が、画面が指すバージョンに付いたままか */
-  removalPending: boolean;
+  /** 外すと選んだ関係が、画面が指すバージョンに付いたままなのに、外せなかったと知らせていないか */
+  removalUntold: boolean;
   /** この手で送った保存か公開 */
   sent: null | {
     kind: Write['kind'];
@@ -315,12 +316,12 @@ function receive(server: Server, request: Write): { server: Server; answer: Auto
     const next = written(server, nameOf(request.draft));
     return { server: next, answer: { type: 'saved', current: draftOf(next) } };
   }
-  if (request.kind === 'removeRelations') {
+  if (request.kind === 'removeRelation') {
     // 関係だけを変え、版を進める。もうない関係を外しても成功する（packages/core/src/usecases/relations.ts の changeRelations）
     const next = written(
       server,
       nameOf(current),
-      current.relationIds.filter((id) => !request.relationIds.includes(id)),
+      current.relationIds.filter((id) => id !== request.relationId),
     );
     return { server: next, answer: { type: 'saved', current: draftOf(next) } };
   }
@@ -453,7 +454,7 @@ function happen(
       // 読み込んだあと、ほかの人が編集していれば待つ（NoteEditor の loadLatest）
       return loading
         ? {
-            ...only({ type: 'loadLatest', ...loading }, { loading: null, removing: null }),
+            ...only({ type: 'loadLatest', ...loading }, { loading: null }),
             followUp: (note) => lookedEvent(note, loading.current, ME),
           }
         : null;
@@ -701,8 +702,9 @@ function advance(
       storedAtVersion:
         screen.note.id === null ? null : (server.drafts[screen.note.version] ?? null),
       relationsAnswered:
-        move === '保存か公開の応答が返る' && world.write?.request.kind === 'removeRelations',
-      removalPending:
+        move === '保存か公開の応答が返る' && world.write?.request.kind === 'removeRelation',
+      removalUntold:
+        !removalFailed(screen) &&
         next.removing !== null &&
         screen.note.id !== null &&
         server.relations[screen.note.version]?.includes(next.removing) === true,

@@ -64,15 +64,24 @@ const EVIDENCE: Record<Id, string> = {
   r4: `${HERE}「r4の文」`,
 };
 const dialogText = (body: string) => `ほかのノートとの関係${body}閉じる`;
-const listText = (left: readonly Id[]) =>
+const FAILED = '関係を外せませんでした。もう一度外してください。';
+const listText = (left: readonly Id[], failed = false) =>
   dialogText(
-    left.length === 0
-      ? '関係はありません'
-      : left.map((id) => `${NAME[id]}外す${EVIDENCE[id]}`).join(''),
+    (failed ? FAILED : '') +
+      (left.length === 0
+        ? '関係はありません'
+        : left.map((id) => `${NAME[id]}外す${EVIDENCE[id]}`).join('')),
   );
 
 const REMOVE = ['1 つ目を外す', '2 つ目を外す', '最後を外す'] as const;
-const ANSWERS = ['届く', '断られる', '分からない', 'ほかで書かれていた'] as const;
+/** 先に関係だけが変わっていたら、本文は食い違わない */
+const ANSWERS = [
+  '届く',
+  '断られる',
+  '分からない',
+  'ほかで書かれていた',
+  'ほかで関係だけが変わっていた',
+] as const;
 interface Given {
   attached: readonly Id[];
   /** 画面を開いたあとに、ほかの画面が付け替えた関係。なければ attached のまま */
@@ -93,6 +102,8 @@ interface Seen {
   trigger: string | null;
   /** ダイアログの文。閉じていれば null */
   text: string | null;
+  /** ダイアログの外に出した知らせ。なければ null */
+  notice: string | null;
   /** フォーカスのあるところ */
   focus: string;
 }
@@ -111,6 +122,17 @@ const HISTORIES: Given[] = [
     fails: false,
     moves: [],
   })),
+  // ほかの画面が付けた関係を外すと、初めは食い違い、もう一度で外れる
+  {
+    attached: ['r1'],
+    now: ['r3', 'r1'],
+    typed: false,
+    fails: false,
+    moves: [
+      { remove: '1 つ目を外す', answer: 'ほかで関係だけが変わっていた' },
+      { remove: '1 つ目を外す', answer: '届く' },
+    ],
+  },
   ...([IDS, ['r1'], ['r2', 'r4']] satisfies Id[][]).flatMap((attached) =>
     REMOVE.filter((remove) => indexOf(remove, attached.length) < attached.length).flatMap(
       (remove) =>
@@ -126,23 +148,26 @@ const HISTORIES: Given[] = [
 ];
 
 function expected({ attached, now = attached, moves, fails, typed }: Given) {
-  let left: readonly Id[] = attached;
+  let left: readonly Id[] = now;
   const sent: string[] = [];
   const steps: Seen[] = [];
   for (const { remove, answer } of moves) {
     const at = indexOf(remove, left.length);
     sent.push(left[at] as string);
     if (answer === '届く') left = left.filter((_, i) => i !== at);
-    const open = answer === '届く';
+    const failed = answer === 'ほかで関係だけが変わっていた';
+    const open = answer === '届く' || failed;
     const next = left[Math.min(at, left.length - 1)];
     steps.push({
       trigger: triggerOf(left),
-      text: open ? listText(left) : null,
+      text: open ? listText(left, failed) : null,
+      // 届いたか分からなければ、まだ外せなかったと言わない
+      notice: open || answer === '分からない' ? null : FAILED,
       focus: open ? (next ? `外す：${NAME[next]}` : '一覧') : (triggerOf(left) as string),
     });
   }
   return {
-    閉じている: { trigger: triggerOf(attached), text: null, focus: '' },
+    閉じている: { trigger: triggerOf(attached), text: null, notice: null, focus: '' },
     読み込み中: dialogText('読み込み中…'),
     入力を保存してから: typed,
     // 保存すると読み直すので、保存する前の下書きを読めなかったことは知らせない
@@ -156,7 +181,7 @@ function expected({ attached, now = attached, moves, fails, typed }: Given) {
     外した: sent,
     外したあと: steps,
     // 開くボタンが消えていれば、本文の欄へ移す
-    閉じたあと: triggerOf(left) ?? '本文',
+    閉じたあと: triggerOf(moves.length > 0 ? left : attached) ?? '本文',
   };
 }
 
@@ -186,7 +211,10 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
     return { relations: server.ids.map(relation) };
   });
   let state: AutosaveState = initialAutosave(current('元'));
-  server.ids = now;
+  if (now !== attached) {
+    server.version++;
+    server.ids = now;
+  }
   let request: SaveRequest | null = null;
   const sent: string[] = [];
   const fire = (event: AutosaveEvent) => {
@@ -215,6 +243,9 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
   const seen = (): Seen => ({
     trigger: trigger()?.textContent ?? null,
     text: text(),
+    notice:
+      [...host.querySelectorAll('[role=alert]')].find((at) => !dialog()?.contains(at))
+        ?.textContent ?? null,
     focus: focused(),
   });
   const press = (button: Element | null | undefined) =>
@@ -245,8 +276,8 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
       request = null;
       await press(button);
       const asked = request as SaveRequest | null;
-      if (asked?.kind !== 'removeRelations') throw new Error('送っていない');
-      const ids = asked.relationIds;
+      if (asked?.kind !== 'removeRelation') throw new Error('送っていない');
+      const ids = [asked.relationId];
       sent.push(...ids);
       request = null;
       // 応答を待つ間に、ほかの関係を続けて外せない
@@ -257,15 +288,18 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
       if (answer === '届く') {
         server.version++;
         server.ids = server.ids.filter((id) => !ids.includes(id));
-      } else if (answer === 'ほかで書かれていた') {
+      } else if (answer.startsWith('ほかで')) {
         server.version++;
       }
       await act(async () =>
         fire(
           answer === '届く'
             ? { type: 'saved', current: current('元') }
-            : answer === 'ほかで書かれていた'
-              ? { type: 'conflicted', current: current('他') }
+            : answer === 'ほかで書かれていた' || answer === 'ほかで関係だけが変わっていた'
+              ? {
+                  type: 'conflicted',
+                  current: current(answer === 'ほかで書かれていた' ? '他' : '元'),
+                }
               : { type: 'failed', message: '失敗', unknown: answer === '分からない' },
         ),
       );
@@ -312,11 +346,11 @@ oracleProperty({
   owns: ['app/notes/note-relations.tsx', 'app/notes/publish-dialog.tsx#useDraftRelations'],
   law: {
     statement:
-      '下書きに付いている関係を、根拠の文がいまもあるかと一緒に出し、選んだ 1 件だけを外す。外せなければ閉じて、わけと次の操作を隠さない。',
+      '下書きに付いている関係を、根拠の文がいまもあるかと一緒に出し、選んだ 1 件だけを外す。外せなければ、付いたままにして外せなかったと知らせる。保存の失敗か食い違いなら閉じて、わけと次の操作を隠さない。',
     authority:
       'knowledge の issue #247（書き手が関係を解除でき、根拠がなくなった関係を確かめ直せる）',
     limits:
-      '4 件までの関係。保存していない入力、読み込みの失敗、外す操作の応答 4 通りを 1 回ずつと、続けて 2 件。状態遷移は本物で、サーバーは写し。',
+      '4 件までの関係。保存していない入力、読み込みの失敗、外す操作の応答 5 通りを 1 回ずつと、続けて 2 件。状態遷移は本物で、サーバーは写し。',
   },
   histories: HISTORIES,
   label,

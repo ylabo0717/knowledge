@@ -21,8 +21,8 @@ const LAWS: Record<string, (fact: Fact) => boolean> = {
     (label === null && storedAtVersion === null && after === '空'),
   // 「保存済み」と出すなら、付いているとする関係も、画面が指すバージョンのとおり
   付いている関係は本当: ({ label, relationsTrue }) => label !== 'saved' || relationsTrue !== false,
-  // 外すと選んだ関係が付いたままなら、「保存済み」と出さない
-  外す操作を失わない: ({ label, removalPending }) => label !== 'saved' || !removalPending,
+  // 外すと選んだ関係が付いたままなら、外せなかったと知らせずに「保存済み」と出さない
+  外す操作を失わない: ({ label, removalUntold }) => label !== 'saved' || !removalUntold,
   // ほかで書かれていないのに、自分の保存と食い違ったとして止めない
   食い違いは本当: ({ label, othersWrote }) => othersWrote || label !== 'stopped',
   見ていない内容を上書きしない: ({ sent }) => sent?.baseSeen !== false,
@@ -444,7 +444,7 @@ oracleProperty({
         const next = transition(state, event);
         return event.type === 'conflicted' || event.type === 'failed'
           ? {
-              state: { ...next.state, relationsToRemove: [], status: { kind: 'idle' } },
+              state: { ...next.state, relationToRemove: null, status: { kind: 'idle' } },
               save: null,
             }
           : next;

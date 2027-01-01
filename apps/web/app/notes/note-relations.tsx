@@ -17,6 +17,7 @@ import {
   type AutosaveState,
   canRemoveRelation,
   createdNote,
+  removalFailed,
 } from '../../lib/autosave';
 import { actionButton, actions, alert, hint } from '../styles';
 import { useRelationText } from './draft-relations';
@@ -46,6 +47,7 @@ export function NoteRelations({
   const { kind } = state.status;
   if (open && (disabled || kind === 'error' || kind === 'conflict')) setOpen(false);
   const count = relationIds.length;
+  const failed = removalFailed(state);
   if (count === 0 && !open) return null;
   return (
     <Dialog
@@ -61,8 +63,18 @@ export function NoteRelations({
           {t('open', { count })}
         </DialogTextTrigger>
       )}
+      {failed && !open && (
+        <p role="alert" className="m-0 text-danger">
+          {t('removeFailed')}
+        </p>
+      )}
       <DialogContent {...(count === 0 && { finalFocus })}>
         <DialogTitle>{t('title')}</DialogTitle>
+        {failed && (
+          <p role="alert" className={`m-0 ${alert}`}>
+            {t('removeFailed')}
+          </p>
+        )}
         <RelationList state={state} fire={fire} />
         <div className={`${actions} justify-end`}>
           <DialogClose>{t('close')}</DialogClose>
@@ -84,13 +96,15 @@ function RelationList({
   const { relationIds } = state.target;
   const read = useDraftRelations(createdNote(state), relationIds);
   // 外したあとの読み直しを待つ間も、残りの一覧を見せておく。画面を開いたあとにほかで付いた関係は relationIds にまだないので、
-  // relationIds にないだけでは隠さず、読んだあとに relationIds からなくなったものだけを除く
+  // relationIds にないだけでは隠さず、relationIds に一度あって（ids）、なくなったものだけを除く
   const [shown, setShown] = useState<{
     relations: readonly DraftRelation[];
     ids: readonly string[];
   } | null>(null);
   if (read?.kind === 'ready' && read.value !== shown?.relations)
     setShown({ relations: read.value, ids: relationIds });
+  else if (shown && !relationIds.every((id) => shown.ids.includes(id)))
+    setShown({ ...shown, ids: [...shown.ids, ...relationIds] });
   const count = relationIds.length;
   const rows =
     count === 0

@@ -1730,6 +1730,7 @@
     "none": "関係はありません",
     "remove": "外す：{relation}",
     "removeShort": "外す",
+    "removeFailed": "関係を外せませんでした。もう一度外してください。",
     "here": "このノートの文",
     "other": "相手のノートの文",
     "evidence": "「{evidence}」",
