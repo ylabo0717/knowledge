@@ -358,11 +358,12 @@ const READ_CHUNKS = [
   '# い',
   '# あい',
   'い',
-  'いう',
+  'い う',
   'ああい',
   'い*う*',
   'あ*い*い',
   'い#1い',
+  '#1い#1',
   '```\nい',
 ];
 const readDocs = READ_CHUNKS.flatMap((a) => [
@@ -374,7 +375,7 @@ const readings = readDocs.flatMap((doc) => {
   return [1, 2].flatMap((length) =>
     shown.flatMap((_, from): Reading[] => {
       const part = shown.slice(from, from + length);
-      if (part.length < length || part.some(({ char }) => char === '\n')) return [];
+      if (part.length < length || /\s/.test(textOf(part))) return [];
       // 番号の隣は、前後が短いと、番号の所に出た字と見分けられない
       const contexts = bodyOf(doc).includes('#1') ? [32] : [32, 2, 1];
       return contexts.map((context) => ({ doc, from, length, context }));
@@ -396,7 +397,7 @@ oracleProperty({
       '読者が画面で選んだ文は、選んだ所そのものだけを指す。文字のまま画面に出ない所か、ほかの同じ文と見分けられなければ、推測せずに断る。文字のまま出ている文は、前後 32 字まで同じ所も、見出しと原文が同じ段落もほかになければ、必ず預かる（番号のある本文を除く）。',
     authority: 'issue #207（引用を画面で強調する処理を、そのまま置換先の決定に使わない）',
     limits:
-      '本文は 9 種類の塊を 3 つまで並べたもので、選ぶのは 2 字まで。前後の字は 32 字・2 字・1 字の 3 通り（番号のある本文は 32 字だけで、番号は 1 つまで）。画面に出る文字の読み取りは packages/markdown の検査で、合わせた動きは packages/adapters の例で確かめる。',
+      '本文は 10 種類の塊を 3 つまで並べたもので、選ぶのは 2 字まで。前後の字は 32 字・2 字・1 字の 3 通り（番号のある本文は 32 字だけで、番号のある塊は 1 つまで）。画面に出る文字の読み取りは packages/markdown の検査で、合わせた動きは packages/adapters の例で確かめる。',
   },
   histories: readings,
   label: ({ doc, from, length, context }) =>
@@ -413,8 +414,8 @@ oracleProperty({
     const contiguous = part.every(({ at }, i) => at === start + i);
     const around = (at: number) =>
       JSON.stringify([
-        text.slice(Math.max(0, at - 32), at).replaceAll('\n', ''),
-        text.slice(at + length, at + length + 32).replaceAll('\n', ''),
+        text.slice(Math.max(0, at - 32), at).replace(/\s/g, ''),
+        text.slice(at + length, at + length + 32).replace(/\s/g, ''),
       ]);
     const same = startsIn(text, text.slice(from, from + length)).filter(
       (other) => around(other) === around(from),
