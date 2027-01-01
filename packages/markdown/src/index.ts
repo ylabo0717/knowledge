@@ -703,9 +703,11 @@ function rehypeNoteLinks(collected: Collected) {
 
 /** 説明を付けずに URL をそのまま書いたリンクだけの段落なら、そのリンク */
 function bareLinkIn(node: HastContent): { href: string; title: string } | undefined {
-  if (node.type !== 'element' || node.tagName !== 'p') return undefined;
+  // 要素でないもの（文字）に tagName はない
+  const { tagName, children } = node as Element;
+  if (tagName !== 'p') return undefined;
   let link: ElementContent | undefined;
-  for (const child of node.children) {
+  for (const child of children) {
     if (child.type === 'text' && child.value.trim() === '') continue;
     // 2 つ目があればリンクだけではない。長い段落を終わりまで調べない
     if (link !== undefined) return undefined;
