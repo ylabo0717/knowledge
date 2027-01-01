@@ -360,6 +360,7 @@ export interface User {
 export interface MentionTarget {
   userId: string;
   handle: string;
+  displayName: string;
 }
 
 /** 読者・共同編集者・メンションの候補。同姓同名の人を見分けるため、公開している所属も返す */

@@ -311,7 +311,7 @@ export class PostgresUserRepository implements UserRepository {
     if (handles.length === 0) return [];
     // 名前ごとに引数を作る in (…) は引数の数の上限（65535）に当たるので、配列 1 つで渡す
     return this.db
-      .select({ userId: users.id, handle: users.handle })
+      .select({ userId: users.id, handle: users.handle, displayName: users.displayName })
       .from(users)
       .where(
         and(sql`${users.handle} = any(${sql.param(handles)}::text[])`, eq(users.status, 'active')),

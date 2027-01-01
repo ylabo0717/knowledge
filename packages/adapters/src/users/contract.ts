@@ -642,8 +642,8 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
           'no-such-user',
         ]);
         expect(found.toSorted((a, b) => (a.handle < b.handle ? -1 : 1))).toEqual([
-          { userId: abe.id, handle: abe.handle },
-          { userId: ito.id, handle: ito.handle },
+          { userId: abe.id, handle: abe.handle, displayName: abe.displayName },
+          { userId: ito.id, handle: ito.handle, displayName: ito.displayName },
         ]);
         expect(await f.repository.findActiveByHandles([ito.handle.toUpperCase()])).toEqual([]);
         expect(await f.repository.findActiveByHandles([])).toEqual([]);
@@ -654,7 +654,7 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         const { ito } = await people(f);
         const many = Array.from({ length: 70_000 }, (_, i) => `nobody-${i}`);
         expect(await f.repository.findActiveByHandles([...many, ito.handle])).toEqual([
-          { userId: ito.id, handle: ito.handle },
+          { userId: ito.id, handle: ito.handle, displayName: ito.displayName },
         ]);
       });
 

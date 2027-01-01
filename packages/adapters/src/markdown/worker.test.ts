@@ -167,7 +167,7 @@ describe('WorkerMarkdownRenderer', () => {
 
   it('@ユーザー名 は、mentions で見つかった人へのリンクにし、呼んだ人と一文を返す。見つからなければ書いたままの文字にする', async () => {
     const asked: string[][] = [];
-    const people: MentionTarget[] = [{ userId: 'u-1', handle: 'yamada' }];
+    const people: MentionTarget[] = [{ userId: 'u-1', handle: 'yamada', displayName: '山田' }];
     const rendered = await renderer.render('`@code` と @Yamada に聞く。@nobody にも。', {
       ...noLinks,
       mentions: async (handles) => {

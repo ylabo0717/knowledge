@@ -65,7 +65,10 @@ oracleProperty({
               attachments={{ uploading, failed }}
               onShowFailed={() => moved++}
               fire={() => {}}
-              renderPreview={async () => ({ kind: 'shown', value: { html: '', converted: '' } })}
+              renderPreview={async () => ({
+                kind: 'shown',
+                value: { html: '', converted: '', mentions: [] },
+              })}
               coEditing={false}
             />
           </WithMessages>,

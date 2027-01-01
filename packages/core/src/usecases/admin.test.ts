@@ -281,7 +281,7 @@ describe('ログインとトークンの一括失効', () => {
 });
 
 describe('無効のユーザーのノートの引き継ぎ', () => {
-  const alice = { userId: 'u-alice', handle: 'alice' };
+  const alice = { userId: 'u-alice', handle: 'alice', displayName: 'アリス' };
   const transferSetup = (result: number | NoteTransferRefusal = 3) => {
     const { deps } = setup();
     const transfers: NoteTransfer[] = [];

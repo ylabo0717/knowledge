@@ -72,3 +72,9 @@ export function gainedReaders(
   const gained = without(settledAudience(to).readers, [...from.readers, ...from.coEditors]);
   return gained.length === 0 ? null : gained;
 }
+
+/** 本文で呼んだ人（mentions）のうち、audience では読めない人。「指定した人だけ」のときだけ調べる（全員に公開すれば全員が読め、非公開ならだれにも見せないと分かって選んでいる） */
+export const unreadableMentions = (
+  mentions: readonly Person[],
+  { visibility, readers, coEditors }: Audience & ChosenPeople,
+): Person[] => (visibility === 'restricted' ? without(mentions, [...readers, ...coEditors]) : []);

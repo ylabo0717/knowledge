@@ -12,10 +12,12 @@ const api = vi.hoisted(() => ({
   getDraft: vi.fn(),
   addCoEditor: vi.fn(),
   removeCoEditor: vi.fn(),
+  get: vi.fn(),
 }));
+const preview = vi.hoisted(() => vi.fn());
 const users = vi.hoisted(() => ({ list: vi.fn() }));
 const comments = vi.hoisted(() => ({ list: vi.fn() }));
-vi.mock('../../../lib/api', () => ({ browserApi: { notes: api, users, comments } }));
+vi.mock('../../../lib/api', () => ({ browserApi: { notes: api, users, comments, preview } }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ bfcacheId: 'opened' }) }));
 
 import { VisibilityControl } from './visibility-control';
@@ -51,10 +53,18 @@ const show = async (initial: Initial, publishedRevision: number | null = 1) => {
 };
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  for (const mock of [...Object.values(api), users.list, comments.list, ...Object.values(settled)])
+  for (const mock of [
+    ...Object.values(api),
+    preview,
+    users.list,
+    comments.list,
+    ...Object.values(settled),
+  ])
     mock.mockReset();
   comments.list.mockResolvedValue({ comments: [], commentCount: 0, commentVersion: 'empty' });
   api.getDraft.mockResolvedValue({ hasUnpublishedChanges: false });
+  api.get.mockResolvedValue({ markdown: '本文' });
+  preview.mockResolvedValue({ html: '', mentions: [] });
   const container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -1017,4 +1027,19 @@ it('秘密情報を見たあとに選び直すか、公開中の版が替わっ�
   await apply();
   expect(sentConfirm()).toEqual([undefined, undefined, undefined]);
   expect(api.changeVisibility.mock.lastCall?.[0].publishedRevision).toBe(2);
+});
+
+it('本文で呼んだ人を共同編集者から外して読めなくなると、共同編集者の面で知らせ、足せる場所を案内する（#531）', async () => {
+  preview.mockResolvedValue({ html: '', mentions: [taro] });
+  await show({ ...restricted(hanako), coEditors: [taro] });
+  await click(button('閉じる'));
+  const unreadable = () => document.querySelector('[role=note]')?.textContent;
+  await click(button('共同編集者: 1 人'));
+  expect(preview).toHaveBeenLastCalledWith({ markdown: '本文', sourceId: 'n-1' });
+  expect(unreadable()).toBeUndefined();
+  api.removeCoEditor.mockResolvedValue(restricted(hanako));
+  await click(document.querySelector('[aria-label="太郎さんを外す"]'));
+  expect(unreadable()).toContain('太郎 @taro');
+  expect(unreadable()).toContain('「公開範囲」を開いてください');
+  expect(document.querySelector('[role=note] button')).toBeNull();
 });

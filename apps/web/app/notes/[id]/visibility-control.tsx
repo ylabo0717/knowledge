@@ -40,6 +40,7 @@ import { LostPeople } from '../lost-people';
 import { PeoplePicker } from '../people-picker';
 import { RestrictedAudience } from '../restricted-audience';
 import { SecretWarning } from '../secret-warning';
+import { PublishedMentions, usePublishedMentions } from './published-mentions';
 import { useWideningCheck, WideningCheck } from './widening-check';
 
 /** 公開範囲・読める人・共同編集者を変える要求 */
@@ -146,6 +147,14 @@ export function VisibilityControl({
   const gained = pending && !unpublished ? gainedReaders(applied, next) : null;
   const widening = useWideningCheck(id, gained !== null);
 
+  // 気づくためだけの確認なので、調べ終わらなくても反映は止めない（公開したものを急いで狭めることがある）
+  const mentions = usePublishedMentions({
+    id,
+    publishedRevision,
+    visibility: chosen.visibility,
+    picking: choosing || picker === 'open',
+  });
+
   // 反映するかキャンセルすると、押したボタンは消える。フォーカスを、いまの公開範囲へ戻す
   const wasPending = useRef(pending);
   useLayoutEffect(() => {
@@ -232,6 +241,9 @@ export function VisibilityControl({
     if (status.kind !== 'unknown') setStatus(IDLE);
     return true;
   }
+
+  const chooseReader = (person: NoteDraft['readers'][number], reads: boolean) =>
+    choose({ ...chosen, readers: withPerson(chosen.readers, person, reads) });
 
   async function apply() {
     if (sending.current) return;
@@ -348,11 +360,16 @@ export function VisibilityControl({
                 kind="Readers"
                 people={chosen.readers}
                 busy={busy}
-                onChoose={(person, reads) =>
-                  choose({ ...chosen, readers: withPerson(chosen.readers, person, reads) })
-                }
+                onChoose={chooseReader}
               />
             )}
+            <PublishedMentions
+              mentions={mentions}
+              audience={chosen}
+              coEditors={coEditors}
+              busy={busy}
+              onAdd={(person) => chooseReader(person, true)}
+            />
             {pending && (
               // 確かめるものの「再読み込み」（SectionRetry）が消えるとき、フォーカスをこの欄の初めの文へ移せるよう、名前のある section にする
               <section aria-labelledby={applyId} className={`grid gap-2 ${noticeBox}`}>
@@ -420,6 +437,14 @@ export function VisibilityControl({
               busy={busy}
               onChoose={({ handle }, writes) => changeCoEditor(handle, writes)}
             />
+            {picker === 'open' && (
+              <PublishedMentions
+                mentions={mentions}
+                audience={chosen}
+                coEditors={coEditors}
+                busy={busy}
+              />
+            )}
             {picker === 'open' && failed}
           </PopoverContent>
         </Popover>
