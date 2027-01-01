@@ -35,10 +35,10 @@ it('決めた行数を超えて変えた検査だけを、もれなく重なら�
   expect(at(151)).toEqual({ ...ONE, core: ['1/2', '2/2'] });
   expect(at(5000)).toEqual({ ...ONE, core: ['1/4', '2/4', '3/4', '4/4'] });
   // 画面の検査は 1 行が重いので、少ない行数から分ける。2 つのファイルの行は合わせて数える
-  const screen = (...lines: [number, number]) =>
+  const screen = (links: number, books: number) =>
     shards(
-      [lines[0], 'apps/web/app/notes/[id]/note-links.tsx'],
-      [lines[1], 'apps/web/lib/book-saver.ts'],
+      [links, 'apps/web/app/notes/[id]/note-links.tsx'],
+      [books, 'apps/web/lib/book-saver.ts'],
       [9, 'packages/core/src/usecases/notes.ts'],
     );
   expect(screen(20, 10)).toEqual(ONE);

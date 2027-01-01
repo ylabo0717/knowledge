@@ -9,7 +9,8 @@ import { join } from 'node:path';
 const JOBS_MAX = 4;
 
 // lines は、1 台が 4 分ほどで終わる行数。core は、476 行の変更で、準備に約 100 秒と、1 行あたり約 0.9 秒かかった。
-// 画面（other）は画面ごと動かす検査があって 1 行が重く、92 行の変更で、準備を除いて約 480 秒（1 行あたり約 5 秒）かかった
+// 画面（other）は画面ごと動かす検査があって 1 行が重く、92 行の変更で、準備を除いて約 480 秒（1 行あたり約 5 秒）かかった。
+// autosave は 1 行の重さを測っていないので、core と同じにしておく
 const suites = [
   { package: 'packages/core', config: 'vitest.config.ts', suite: 'core', lines: 150 },
   { package: 'apps/web', config: 'vitest.oracle.config.ts', suite: 'autosave', lines: 150 },
