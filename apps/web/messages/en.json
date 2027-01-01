@@ -1593,7 +1593,7 @@
     },
     "unsettled": "Couldn't confirm whether your changes were saved (the connection was lost or there was a server problem)",
     "aiGeneratedHelp": "About AI generated",
-    "suggestionChanged": "The draft changed on another screen while the suggestion was being applied. The current draft is now loaded, so check the suggestion again."
+    "suggestionChanged": "The draft changed on another screen before the suggestion was added. The current draft is now loaded, so check the suggestion again."
   },
   "SecretWarning": {
     "found": "We found text that may contain secrets, such as passwords or access keys. Make sure it's OK for other people to see.",
