@@ -313,7 +313,7 @@ oracleProperty({
     'src/usecases/suggestions.ts#listSuggestions',
     'src/usecases/suggestions.ts#applySuggestion',
     'src/usecases/suggestions.ts#openSuggestion',
-    'src/usecases/suggestions.ts#mayClose',
+    'src/usecases/suggestions.ts#isOwn',
     'src/usecases/suggestions.ts#close',
     'src/usecases/notes.ts#writeDraft',
   ],
