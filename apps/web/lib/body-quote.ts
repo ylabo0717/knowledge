@@ -180,7 +180,8 @@ export function findQuote(
 
 /**
  * 公開し直された本文（body）で、前の本文から選んだ文がいまある所。同じ文がいくつもあれば、前後の文字がいちばん近い所にし、決められなければ null。
- * 選んだときに同じ文がほかにもあったなら（repeated）、選んだほうが消えて別の所だけが残ったのかもしれないので、前か後ろの文字がそのまま残っている所に限る
+ * 選んだほうが消えて、別の文の一部だけが残ったのかもしれないので、前か後ろの文字がそのまま残っている所に限る。
+ * 選んだときに同じ文がほかになかったなら（repeated が false）、前後の段落が書き換わっただけの所も、すぐ前とすぐ後の 1 文字が同じなら同じ文とみなす
  */
 export function findPassage(
   body: Element,
@@ -197,7 +198,11 @@ export function findPassage(
   const kept =
     (prefix !== '' && read.text.endsWith(prefix, at)) ||
     (suffix !== '' && read.text.startsWith(suffix, at + exact.length));
-  return repeated && !kept ? null : passageAt(read, at, exact);
+  // 本文の端は、段落の境と同じに扱う
+  const beside =
+    (prefix.at(-1) ?? '\n') === (read.text[at - 1] ?? '\n') &&
+    (suffix[0] ?? '\n') === (read.text[at + exact.length] ?? '\n');
+  return kept || (beside && !repeated) ? passageAt(read, at, exact) : null;
 }
 
 /** 旧版の全文を照合する。同じ文字でも、節の見出しや取消線が変わった位置は引き継がない。 */

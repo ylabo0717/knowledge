@@ -135,7 +135,9 @@ const REPUBLISHED = {
   変わらない: { html: '<p>前の段落。</p><p id="a">直したい文。</p><p>後の段落。</p>', at: 'a' },
   前を直した: { html: '<p>別の段落！</p><p id="a">直したい文。</p><p>後の段落。</p>', at: 'a' },
   後を直した: { html: '<p>前の段落。</p><p id="a">直したい文。</p><p>別の段落！</p>', at: 'a' },
-  前も後も直した: { html: '<p>新しい。</p><p id="a">直したい文！</p><p>別の。</p>', at: 'a' },
+  前も後も直した: { html: '<p>新しい。</p><p id="a">直したい文。</p><p>別の。</p>', at: 'a' },
+  前後の段落を消した: { html: '<p id="a">直したい文。</p>', at: 'a' },
+  別の文の一部だけに残った: { html: '<p>新しい。</p><p id="b">直したい文が要る。</p>', at: null },
   同じ文を離れた所に足した: {
     html: '<p id="b">直したい文！</p><p>前の段落。</p><p id="a">直したい文。</p><p>後の段落。</p>',
     at: 'a',
@@ -170,7 +172,10 @@ oracleProperty({
     `${change}、選んだ本文に同じ文が${repeated ? 'ほかにもあった' : 'ほかになかった'}`,
   model: ({ change, repeated }) => {
     // 前後とも変わった所は、選んだほうが消えて残った別の所かもしれない
-    const at = repeated && change === '前も後も直した' ? null : REPUBLISHED[change].at;
+    const at =
+      repeated && ['前も後も直した', '前後の段落を消した'].includes(change)
+        ? null
+        : REPUBLISHED[change].at;
     return at && { 段落: at, いまの版から選んだときと同じ: true };
   },
   driver: ({ change, repeated }, observe) => {
