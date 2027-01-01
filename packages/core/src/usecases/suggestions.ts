@@ -17,17 +17,14 @@ import {
   locate,
   OPEN_READER_SUGGESTIONS_MAX,
   OPEN_SUGGESTIONS_MAX,
-  type ParsedBody,
   type PlaceRefusal,
   type ReadText,
-  replacesTextOnly,
   type Suggestion,
   type SuggestionContent,
   type SuggestionSender,
   type TextSuggestion,
   targetOf,
   targetOfRead,
-  withReplacement,
 } from '../domain/suggestion.js';
 import type {
   MarkdownRenderer,
@@ -53,6 +50,13 @@ import {
   reviewRelations,
   withRelations,
 } from './relations.js';
+import {
+  openCounter,
+  parse,
+  type ReplacementRefusal,
+  relationsIn,
+  replaced,
+} from './suggestion-drafting.js';
 
 /**
  * 下書きへの提案（本文の修正と、ほかのノートとの関係）。出すのはトークン（書き手の外部の AI）と、本文の修正なら公開中の版を読んだ人、
@@ -64,9 +68,6 @@ interface SuggestionDeps extends Pick<NoteDeps, 'notes' | 'ids' | 'clock'> {
   suggestions: SuggestionRepository;
   markdown: MarkdownRenderer;
 }
-
-/** 入れる文が、文字のまま画面に出ないか、ほかの所の見え方を変える */
-type ReplacementRefusal = 'replacement_not_plain' | 'too_complex';
 
 /** 出した側が書く修正提案 */
 export interface NewSuggestionInput
@@ -169,9 +170,7 @@ async function register(
   content: SuggestionContent,
   about: Pick<Suggestion, 'reason' | 'category' | 'priority' | 'evidence'>,
 ): Promise<RegisterResult> {
-  const hidden = await hiddenTargets(deps, viewer, noteId);
-  const counts = ({ content }: Suggestion) =>
-    content.kind !== 'relation' || !hidden.has(content.relation.target.noteId);
+  const count = await openCounter(deps, viewer, noteId);
   const sender = { kind: 'token', tokenId: viewer.tokenId, baseVersion: expectedVersion } as const;
   type Refusal = { kind: 'not_found' | 'conflict' | 'too_many' };
   const saved = await save<Refusal>(
@@ -184,33 +183,13 @@ async function register(
         if (!canReadDraft(note, viewer)) return { kind: 'not_found' };
         return note.version === expectedVersion ? null : { kind: 'conflict' };
       },
-      after: (_, open) =>
-        open.filter(counts).length >= OPEN_SUGGESTIONS_MAX ? { kind: 'too_many' } : null,
+      after: (_, open) => (count(open) >= OPEN_SUGGESTIONS_MAX ? { kind: 'too_many' } : null),
     },
   );
   if (saved.kind === 'saved') return saved;
   if (saved.kind !== 'conflict') return { kind: saved.kind };
   const current = await getDraft(deps, viewer, noteId);
   return current === null ? { kind: 'not_found' } : { kind: 'conflict', current };
-}
-
-/**
- * 開いている関係の案の相手のうち、viewer が読めないノート。その案は見えず、取り下げられないので、上限を埋めないようにする。数ではなくノートを返すのは、
- * ノートをロックするまでに案が閉じられても、残っている案だけを数えるため
- */
-async function hiddenTargets(
-  deps: Pick<SuggestionDeps, 'notes' | 'suggestions'>,
-  viewer: Viewer,
-  noteId: string,
-): Promise<ReadonlySet<string>> {
-  const targets = new Set(
-    relationsIn(await deps.suggestions.listOpen(noteId, null)).map(({ target }) => target.noteId),
-  );
-  if (targets.size === 0) return targets;
-  for (const { id } of await deps.notes.findSummaries([...targets], viewer.userId)) {
-    targets.delete(id);
-  }
-  return targets;
 }
 
 /** 読者が公開中の本文から選んだ文と、替える文 */
@@ -313,30 +292,6 @@ async function save<R extends { kind: string }>(
     return { ...suggestion, id: deps.ids.newId(), createdAt: deps.clock.now() };
   });
   return 'kind' in saved ? saved : { kind: 'saved', suggestion: saved };
-}
-
-async function parse(
-  { markdown }: Pick<SuggestionDeps, 'markdown'>,
-  { userId }: Viewer,
-  body: string,
-): Promise<ParsedBody | null> {
-  const text = await markdown.textBlocks(body, userId);
-  return text && { body, ...text };
-}
-
-/** at にある文だけを替えた本文。文字だけの置き換えにならなければ、理由を返す */
-async function replaced(
-  deps: Pick<SuggestionDeps, 'markdown'>,
-  viewer: Viewer,
-  before: ParsedBody,
-  at: number,
-  content: TextSuggestion,
-): Promise<{ kind: 'replaced'; body: string } | { kind: ReplacementRefusal }> {
-  const after = await parse(deps, viewer, withReplacement(before.body, at, content));
-  if (after === null) return { kind: 'too_complex' };
-  return replacesTextOnly(before, after, at, content)
-    ? { kind: 'replaced', body: after.body }
-    : { kind: 'replacement_not_plain' };
 }
 
 /** 案と、いまの下書きと照らした状態 */
@@ -582,9 +537,6 @@ async function withRelation(
   if (problem === undefined) throw new Error('付けられない理由がない');
   return { kind: 'refused', reason: problem.reason };
 }
-
-const relationsIn = (suggestions: readonly Suggestion[]) =>
-  suggestions.flatMap(({ content }) => (content.kind === 'relation' ? [content.relation] : []));
 
 /** 案が、viewer に読めない相手との関係でないか */
 async function isShown(

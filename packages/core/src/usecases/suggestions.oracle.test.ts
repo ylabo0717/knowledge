@@ -706,7 +706,7 @@ oracleProperty({
   owns: [
     'src/usecases/suggestions.ts#applySuggestion',
     'src/usecases/suggestions.ts#applied',
-    'src/usecases/suggestions.ts#replaced',
+    'src/usecases/suggestion-drafting.ts#replaced',
     'src/usecases/suggestions.ts#openSuggestion',
     'src/usecases/suggestions.ts#closeSuggestion',
     'src/usecases/suggestions.ts#withdrawSuggestion',
@@ -1014,8 +1014,8 @@ oracleProperty({
   id: 'create-suggestion',
   owns: [
     'src/usecases/suggestions.ts#createSuggestion',
-    'src/usecases/suggestions.ts#replaced',
-    'src/usecases/suggestions.ts#parse',
+    'src/usecases/suggestion-drafting.ts#replaced',
+    'src/usecases/suggestion-drafting.ts#parse',
   ],
   law: {
     statement:
@@ -1190,7 +1190,7 @@ oracleProperty({
   id: 'list-suggestions',
   owns: [
     'src/usecases/suggestions.ts#listSuggestions',
-    'src/usecases/suggestions.ts#parse',
+    'src/usecases/suggestion-drafting.ts#parse',
     'src/usecases/suggestions.ts#countOpenTextSuggestions',
     'src/usecases/suggestions.ts#listedFrom',
   ],

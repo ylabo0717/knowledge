@@ -605,7 +605,10 @@ interface Full {
 
 oracleProperty({
   id: 'relation-suggestion-limit',
-  owns: ['src/usecases/suggestions.ts#hiddenTargets', 'src/usecases/suggestions.ts#relationsIn'],
+  owns: [
+    'src/usecases/suggestion-drafting.ts#openCounter',
+    'src/usecases/suggestion-drafting.ts#relationsIn',
+  ],
   law: {
     statement:
       '開いている案の上限は、出す人に見える案だけで数える。相手を読めなくなった案は、見えず取り下げられないので、数えない。確かめている間に閉じられた案も数えない。',
