@@ -1,5 +1,5 @@
 {
-  "id": "8fc5b7ec-a4fe-4440-8ca7-4359c2fb0207",
+  "id": "03d46b09-340e-437f-beee-adfa775c503d",
   "prevId": "5d4d4f11-0455-458f-9663-34c5f5f3be79",
   "version": "7",
   "dialect": "postgresql",
@@ -163,7 +163,7 @@
       "checkConstraints": {
         "attachment_previews_converted": {
           "name": "attachment_previews_converted",
-          "value": "num_nulls(\"attachment_previews\".\"cover_storage_key\", \"attachment_previews\".\"cover_width\", \"attachment_previews\".\"cover_height\") in (0, 3) and num_nulls(\"attachment_previews\".\"pdf_storage_key\", \"attachment_previews\".\"page_count\") in (0, 2) and (\"attachment_previews\".\"pdf_storage_key\" is null or \"attachment_previews\".\"cover_storage_key\" is not null)"
+          "value": "num_nulls(\"attachment_previews\".\"pdf_storage_key\", \"attachment_previews\".\"page_count\", \"attachment_previews\".\"cover_storage_key\", \"attachment_previews\".\"cover_width\", \"attachment_previews\".\"cover_height\") in (0, 5)"
         }
       },
       "isRLSEnabled": false
@@ -1426,6 +1426,112 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.link_cards": {
+      "name": "link_cards",
+      "schema": "",
+      "columns": {
+        "url": {
+          "name": "url",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "image_id": {
+          "name": "image_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "image_content_type": {
+          "name": "image_content_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "image_width": {
+          "name": "image_width",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "image_height": {
+          "name": "image_height",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "read_at": {
+          "name": "read_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "next_attempt_at": {
+          "name": "next_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "link_cards_due": {
+          "name": "link_cards_due",
+          "columns": [
+            {
+              "expression": "next_attempt_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"link_cards\".\"next_attempt_at\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "link_cards_image": {
+          "name": "link_cards_image",
+          "columns": [
+            {
+              "expression": "image_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.login_attempts": {
       "name": "login_attempts",
       "schema": "",
@@ -1913,6 +2019,69 @@
           "columns": [
             "note_id",
             "day"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.note_link_cards": {
+      "name": "note_link_cards",
+      "schema": "",
+      "columns": {
+        "note_id": {
+          "name": "note_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "url": {
+          "name": "url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "note_link_cards_url": {
+          "name": "note_link_cards_url",
+          "columns": [
+            {
+              "expression": "url",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "note_link_cards_url_link_cards_url_fk": {
+          "name": "note_link_cards_url_link_cards_url_fk",
+          "tableFrom": "note_link_cards",
+          "tableTo": "link_cards",
+          "columnsFrom": [
+            "url"
+          ],
+          "columnsTo": [
+            "url"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "note_link_cards_note_id_url_pk": {
+          "name": "note_link_cards_note_id_url_pk",
+          "columns": [
+            "note_id",
+            "url"
           ]
         }
       },

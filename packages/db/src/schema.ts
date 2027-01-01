@@ -1538,6 +1538,50 @@ export const webhooks = pgTable('webhooks', {
   lastError: text('last_error'),
 });
 
+/**
+ * 外のサイトのリンクのカード。URL ごとに 1 つで、公開したノートが使うあいだだけ残す（note_link_cards）。
+ * 読む時刻（next_attempt_at）が入っていれば、ジョブ処理が相手のページを読む。read_at が null なら、まだ読めていない
+ */
+export const linkCards = pgTable(
+  'link_cards',
+  {
+    url: text('url').primaryKey(),
+    title: text('title'),
+    description: text('description'),
+    /** 画像の ID（ストレージの link-cards/{ID}）。次の 3 つと一緒に入る */
+    imageId: uuid('image_id'),
+    imageContentType: text('image_content_type'),
+    imageWidth: integer('image_width'),
+    imageHeight: integer('image_height'),
+    /** 最後に読めた日時 */
+    readAt: timestamp('read_at', { withTimezone: true }),
+    /** 続けて失敗した回数 */
+    attempts: integer('attempts').notNull().default(0),
+    /** 次に読む時刻。読み終えたか、あきらめたら null */
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('link_cards_due').on(t.nextAttemptAt).where(sql`${t.nextAttemptAt} is not null`),
+    uniqueIndex('link_cards_image').on(t.imageId),
+  ],
+);
+
+/** ノートの公開中の版が使うリンクのカード。ノートは外部キーにせず、完全に消したイベントを受けて消す */
+export const noteLinkCards = pgTable(
+  'note_link_cards',
+  {
+    noteId: uuid('note_id').notNull(),
+    url: text('url')
+      .notNull()
+      .references(() => linkCards.url),
+  },
+  (t) => [
+    primaryKey({ columns: [t.noteId, t.url] }),
+    // カードを使うノートが残っているかを調べる
+    index('note_link_cards_url').on(t.url),
+  ],
+);
+
 /* ---------- 共通 ---------- */
 
 /**
@@ -1567,7 +1611,7 @@ export const outboxEvents = pgTable(
 
 /**
  * ストレージの、消してよいかもしれない実体の予約。
- * 添付とアイコンのモジュールが、登録・切替と同じトランザクションで書く共通のテーブル
+ * 添付とアイコンとリンクのカードのモジュールが、登録・切替と同じトランザクションで書く共通のテーブル
  */
 export const storageCleanups = pgTable('storage_cleanups', {
   storageKey: text('storage_key').primaryKey(),
