@@ -1,4 +1,4 @@
-# Search notes and create drafts with Claude Code
+# Search notes, create drafts, and get them reviewed with Claude Code
 
 Add the knowledge plugin to Claude Code, and you can ask it in your terminal to search notes, turn your work into a draft, or review a draft you wrote.
 
