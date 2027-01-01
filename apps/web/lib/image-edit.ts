@@ -13,11 +13,11 @@ export interface Point {
 
 export interface Area extends Point, Size {}
 
+/** 線で描く形 */
+type LineShape = { tool: 'arrow'; from: Point; to: Point } | { tool: 'rect'; area: Area };
+
 /** 引いて描く形 */
-type Shape =
-  | { tool: 'arrow'; from: Point; to: Point }
-  | { tool: 'rect'; area: Area }
-  | { tool: 'mosaic'; area: Area };
+type Shape = LineShape | { tool: 'mosaic'; area: Area };
 
 /** 引いて作る編集 */
 export type DrawnEdit = Shape | { tool: 'crop'; area: Area };
@@ -185,25 +185,24 @@ export function toImagePoint(
   };
 }
 
-/** from から to まで引いた線で囲む範囲 */
-export const areaBetween = (from: Point, to: Point): Area => ({
-  x: Math.min(from.x, to.x),
-  y: Math.min(from.y, to.y),
-  width: Math.abs(from.x - to.x),
-  height: Math.abs(from.y - to.y),
-});
+/** 画像の上を from から to まで引いた操作 */
+export interface Drag {
+  tool: DrawnEdit['tool'];
+  from: Point;
+  to: Point;
+}
 
-/** from から to まで引いて作る編集。minimum（画像の画素）より小さければ、押しただけとみなして null */
-export function drawnEdit(
-  tool: DrawnEdit['tool'],
-  from: Point,
-  to: Point,
-  minimum: number,
-): ImageEdit | null {
+/** 引いて作る編集。minimum（画像の画素）より小さければ、押しただけとみなして null */
+export function drawnEdit({ tool, from, to }: Drag, minimum: number): DrawnEdit | null {
+  const area: Area = {
+    x: Math.min(from.x, to.x),
+    y: Math.min(from.y, to.y),
+    width: Math.abs(from.x - to.x),
+    height: Math.abs(from.y - to.y),
+  };
   if (tool === 'arrow') {
-    return Math.hypot(to.x - from.x, to.y - from.y) < minimum ? null : { tool, from, to };
+    return Math.hypot(area.width, area.height) < minimum ? null : { tool, from, to };
   }
-  const area = areaBetween(from, to);
   return Math.min(area.width, area.height) < minimum ? null : { tool, area };
 }
 
@@ -264,12 +263,20 @@ export function averageColor(pixels: Uint8ClampedArray) {
 
 /* ---------- 線 ---------- */
 
-/** 矢印と枠の線の太さ（画素）。残る範囲の短い辺に合わせる */
-export const strokeWidth = ({ width, height }: Size) =>
+/** 線の太さ（画素）。残る範囲の短い辺に合わせる */
+const strokeWidth = ({ width, height }: Size) =>
   Math.max(3, Math.round(Math.min(width, height) / 160));
 
-/** 矢印の形（SVG のパス。canvas でも同じものを塗る）。先は to に届き、短い矢印では先の三角を線に合わせて小さくする */
-export function arrowPath(from: Point, to: Point, width: number): string {
+/** 線で描く形の SVG のパス。canvas でも画面に重ねる SVG でも、同じものを evenodd で塗る */
+export function linePath(shape: LineShape, visible: Area): string {
+  const width = strokeWidth(visible);
+  return shape.tool === 'arrow'
+    ? arrowPath(shape.from, shape.to, width)
+    : framePath(shape.area, width);
+}
+
+/** 矢印の形。先は to に届き、短い矢印では先の三角を線に合わせて小さくする */
+function arrowPath(from: Point, to: Point, width: number): string {
   const length = Math.hypot(to.x - from.x, to.y - from.y);
   const along = { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
   const head = Math.min(length, width * 5);
@@ -296,8 +303,8 @@ export function arrowPath(from: Point, to: Point, width: number): string {
 export const outline = ({ x, y, width, height }: Area) =>
   `M${x} ${y}L${x + width} ${y}L${x + width} ${y + height}L${x} ${y + height}Z`;
 
-/** 枠の形（外と内の四角のパス。evenodd で塗る）。線は範囲の内側に引く */
-export function framePath(area: Area, width: number): string {
+/** 枠の形（外と内の四角）。線は範囲の内側に引く */
+function framePath(area: Area, width: number): string {
   const inset = Math.min(width, area.width / 2, area.height / 2);
   return (
     outline(area) +

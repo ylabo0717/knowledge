@@ -1,15 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   addEdit,
-  arrowPath,
   averageColor,
   drawnEdit,
-  framePath,
+  linePath,
   mosaicBlocks,
   noEdits,
   pictureOf,
   redoEdit,
-  strokeWidth,
   toImagePoint,
   undoEdit,
 } from './image-edit';
@@ -70,14 +68,14 @@ describe('toImagePoint（画面の座標から画像の座標へ）', () => {
 
 describe('drawnEdit（引いた線から作る編集）', () => {
   it('どの向きに引いても、囲んだ範囲になる', () => {
-    expect(drawnEdit('mosaic', { x: 60, y: 10 }, { x: 20, y: 40 }, 4)).toEqual({
+    expect(drawnEdit({ tool: 'mosaic', from: { x: 60, y: 10 }, to: { x: 20, y: 40 } }, 4)).toEqual({
       tool: 'mosaic',
       area: area(20, 10, 40, 30),
     });
   });
 
   it('矢印は、引き始めから引き終わりへ向く', () => {
-    expect(drawnEdit('arrow', { x: 60, y: 10 }, { x: 20, y: 10 }, 4)).toEqual({
+    expect(drawnEdit({ tool: 'arrow', from: { x: 60, y: 10 }, to: { x: 20, y: 10 } }, 4)).toEqual({
       tool: 'arrow',
       from: { x: 60, y: 10 },
       to: { x: 20, y: 10 },
@@ -85,10 +83,10 @@ describe('drawnEdit（引いた線から作る編集）', () => {
   });
 
   it('押しただけの小さなずれでは、何も作らない', () => {
-    const at = { x: 10, y: 10 };
-    expect(drawnEdit('crop', at, { x: 40, y: 13 }, 4)).toBeNull();
-    expect(drawnEdit('rect', at, at, 4)).toBeNull();
-    expect(drawnEdit('arrow', at, { x: 12, y: 12 }, 4)).toBeNull();
+    const from = { x: 10, y: 10 };
+    expect(drawnEdit({ tool: 'crop', from, to: { x: 40, y: 13 } }, 4)).toBeNull();
+    expect(drawnEdit({ tool: 'rect', from, to: from }, 4)).toBeNull();
+    expect(drawnEdit({ tool: 'arrow', from, to: { x: 12, y: 12 } }, 4)).toBeNull();
   });
 });
 
@@ -155,13 +153,8 @@ describe('モザイク', () => {
 });
 
 describe('線', () => {
-  it('太さは、残る範囲の短い辺に合わせ、細くなりすぎない', () => {
-    expect(strokeWidth({ width: 1280, height: 800 })).toBe(5);
-    expect(strokeWidth({ width: 2560, height: 1600 })).toBe(10);
-    // 縦に長いページの写真でも、太くしすぎない
-    expect(strokeWidth({ width: 1280, height: 10_000 })).toBe(8);
-    expect(strokeWidth({ width: 200, height: 100 })).toBe(3);
-  });
+  /** 短い辺が 800 画素の画面の写真。線の太さは 5 画素になる */
+  const screen = area(0, 0, 1280, 800);
 
   /** パスに出てくる点 */
   const points = (path: string) =>
@@ -170,20 +163,33 @@ describe('線', () => {
       y: Number(y),
     }));
 
+  it.each([
+    [area(0, 0, 1280, 800), 5],
+    [area(0, 0, 2560, 1600), 10],
+    // 縦に長いページの写真でも、太くしすぎない
+    [area(0, 0, 1280, 10_000), 8],
+    [area(0, 0, 200, 100), 3],
+  ])('太さは、残る範囲（%o）の短い辺に合わせ、細くなりすぎない', (visible, width) => {
+    const drawn = points(linePath({ tool: 'rect', area: area(0, 0, 100, 60) }, visible));
+    expect(new Set(drawn.map(({ x }) => x))).toEqual(new Set([0, 100, width, 100 - width]));
+  });
+
   it('矢印の先は、引き終わりに届いて越えない', () => {
-    const drawn = points(arrowPath({ x: 10, y: 50 }, { x: 110, y: 50 }, 5));
+    const arrow = { tool: 'arrow' as const, from: { x: 10, y: 50 }, to: { x: 110, y: 50 } };
+    const drawn = points(linePath(arrow, screen));
     expect(Math.max(...drawn.map(({ x }) => x))).toBe(110);
     expect(Math.min(...drawn.map(({ x }) => x))).toBe(10);
     expect(drawn).toContainEqual({ x: 110, y: 50 });
   });
 
   it('短い矢印でも、引き始めより後ろに出ない', () => {
-    const drawn = points(arrowPath({ x: 10, y: 50 }, { x: 18, y: 50 }, 5));
+    const arrow = { tool: 'arrow' as const, from: { x: 10, y: 50 }, to: { x: 18, y: 50 } };
+    const drawn = points(linePath(arrow, screen));
     expect(Math.min(...drawn.map(({ x }) => x))).toBe(10);
   });
 
   it('枠は、囲んだ範囲の内側に描く', () => {
-    const drawn = points(framePath(area(10, 20, 100, 60), 5));
+    const drawn = points(linePath({ tool: 'rect', area: area(10, 20, 100, 60) }, screen));
     expect(new Set(drawn.map(({ x }) => x))).toEqual(new Set([10, 110, 15, 105]));
     expect(new Set(drawn.map(({ y }) => y))).toEqual(new Set([20, 80, 25, 75]));
   });

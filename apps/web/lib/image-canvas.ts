@@ -2,15 +2,13 @@ import type { Size } from './figure-zoom';
 import { animatedImage } from './image-animation';
 import {
   type Area,
-  arrowPath,
   averageColor,
-  framePath,
   type Label,
   labelBox,
+  linePath,
   mosaicBlocks,
   type Picture,
   pillPath,
-  strokeWidth,
 } from './image-edit';
 
 /** 画像を編集して書き出す canvas の処理。編集の並びと座標の計算は lib/image-edit.ts */
@@ -105,7 +103,6 @@ export function drawEdits(
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (context === null) return;
   const { width, height, turns, visible, shapes, labels } = picture;
-  const stroke = strokeWidth(visible);
   const fillPath = (path: string) => {
     context.fillStyle = colors.line;
     context.fill(new Path2D(path), 'evenodd');
@@ -118,15 +115,10 @@ export function drawEdits(
   context.drawImage(image.source, -image.width / 2, -image.height / 2);
   context.restore();
   for (const shape of shapes) {
-    switch (shape.tool) {
-      case 'mosaic':
-        for (const block of mosaicBlocks(picture, shape.area)) fillAverage(context, block);
-        break;
-      case 'rect':
-        fillPath(framePath(shape.area, stroke));
-        break;
-      case 'arrow':
-        fillPath(arrowPath(shape.from, shape.to, stroke));
+    if (shape.tool === 'mosaic') {
+      for (const block of mosaicBlocks(picture, shape.area)) fillAverage(context, block);
+    } else {
+      fillPath(linePath(shape, visible));
     }
   }
   context.textAlign = 'center';

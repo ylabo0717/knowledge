@@ -40,12 +40,9 @@ import {
 import {
   type Area,
   addEdit,
-  areaBetween,
-  arrowPath,
-  type DrawnEdit,
+  type Drag,
   drawnEdit,
   type EditHistory,
-  framePath,
   type ImageEdit,
   type ImageTool,
   inspectionCenter,
@@ -54,6 +51,7 @@ import {
   type Label,
   labelAt,
   labelBox,
+  linePath,
   noEdits,
   outline,
   type Picture,
@@ -62,7 +60,6 @@ import {
   pictureOf,
   pillPath,
   redoEdit,
-  strokeWidth,
   toImagePoint,
   undoEdit,
 } from '../../lib/image-edit';
@@ -330,16 +327,9 @@ function editedFilename(url: string, from: string, to: string): string {
   return from === to ? name : `${name.replace(/\.[^.]*$/, '')}.${to.split('/')[1]}`;
 }
 
-/** 引いている途中の線 */
-interface Line {
-  tool: DrawnEdit['tool'];
-  from: Point;
-  to: Point;
-}
-
 /** 画像の上を押してから離すまで */
 type Hold = { picture: Picture } & (
-  | Line
+  | Drag
   /** 置く前か、動かしている印。離すと、edit の at をいまの位置にして確定する。grip は押した所から中心までのずれ */
   | { label: Label; edit: PlacedEdit; grip: Point; moved: boolean }
 );
@@ -469,7 +459,7 @@ function Stage({
     if (disabled || hold === null) return;
     const done = dragged(hold, event);
     if (!('label' in done)) {
-      const drawn = drawnEdit(done.tool, done.from, done.to, MINIMUM_DRAG * pixelsPerPx(event));
+      const drawn = drawnEdit(done, MINIMUM_DRAG * pixelsPerPx(event));
       if (drawn !== null) onDraw(drawn);
       return;
     }
@@ -533,7 +523,7 @@ function Stage({
             {'label' in hold ? (
               <DraftLabel label={hold.label} visible={visible} />
             ) : (
-              <DraftLine line={hold} visible={visible} />
+              <DraftEdit drag={hold} visible={visible} />
             )}
           </svg>
         )}
@@ -562,30 +552,25 @@ function DraftLabel({ label, visible }: { label: Label; visible: Area }) {
   );
 }
 
-/** 引いている途中の線。矢印と枠はできあがりと同じ形で、切り抜きとモザイクは囲んでいる範囲を見せる */
-function DraftLine({ line: { tool, from, to }, visible }: { line: Line; visible: Area }) {
-  const area = areaBetween(from, to);
-  const width = strokeWidth(visible);
+/** 引いている途中の編集。線はできあがりと同じ形で、切り抜きとモザイクは囲んでいる範囲を見せる */
+function DraftEdit({ drag, visible }: { drag: Drag; visible: Area }) {
+  const edit = drawnEdit(drag, 1);
+  if (edit === null) return null;
+  if (edit.tool !== 'crop' && edit.tool !== 'mosaic') {
+    return <path d={linePath(edit, visible)} fillRule="evenodd" className="fill-danger" />;
+  }
   return (
     <>
-      {tool === 'arrow' && (from.x !== to.x || from.y !== to.y) && (
-        <path d={arrowPath(from, to, width)} className="fill-danger" />
-      )}
-      {tool === 'rect' && (
-        <path d={framePath(area, width)} fillRule="evenodd" className="fill-danger" />
-      )}
-      {tool === 'crop' && (
+      {edit.tool === 'crop' && (
         // 残らない所を暗くする
-        <path d={outline(visible) + outline(area)} fillRule="evenodd" className="fill-fg/40" />
+        <path d={outline(visible) + outline(edit.area)} fillRule="evenodd" className="fill-fg/40" />
       )}
-      {(tool === 'crop' || tool === 'mosaic') && (
-        <rect
-          {...area}
-          className={`stroke-accent ${tool === 'mosaic' ? 'fill-fg/40' : 'fill-none'}`}
-          strokeWidth={2}
-          vectorEffect="non-scaling-stroke"
-        />
-      )}
+      <rect
+        {...edit.area}
+        className={`stroke-accent ${edit.tool === 'mosaic' ? 'fill-fg/40' : 'fill-none'}`}
+        strokeWidth={2}
+        vectorEffect="non-scaling-stroke"
+      />
     </>
   );
 }
