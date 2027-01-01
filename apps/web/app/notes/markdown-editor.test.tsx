@@ -142,13 +142,8 @@ describe('まとめて添付した写真のうち、送れないものがある�
     );
   });
 
-  it('通信が戻ったら、届かなかった写真だけを送り直す。ほかの人が編集している間は送らない', async () => {
+  it('通信が戻ったら、届かなかった写真だけを送り直す。ほかの人が編集している間に戻ったら、書けるようになってから送る', async () => {
     const online = () => step(() => window.dispatchEvent(new Event('online')));
-    /** 送ったファイル。前のテストの、送れないまま閉じたエディターの分は数えない */
-    const sent = () =>
-      upload.mock.calls
-        .map(([{ file }]) => file.name)
-        .filter((name) => ['圏外.jpg', '大きい.jpg'].includes(name));
     upload.mockImplementation(async ({ file }: { file: File }) => {
       if (file.name === '大きい.jpg') throw new ORPCError('PAYLOAD_TOO_LARGE', { status: 413 });
       throw new TypeError('Failed to fetch');
@@ -161,13 +156,28 @@ describe('まとめて添付した写真のうち、送れないものがある�
     }));
     await step(() => root.render(editorOf('本文です', true)));
     await online();
-    expect(sent()).toEqual(['圏外.jpg', '大きい.jpg']);
+    expect(upload).toHaveBeenCalledTimes(2);
     await step(() => root.render(editorOf('本文です')));
     await online();
-    await online();
-    expect(sent()).toEqual(['圏外.jpg', '大きい.jpg', '圏外.jpg']);
+    expect(upload).toHaveBeenCalledTimes(3);
     expect(editorView().state.doc.toString()).toContain('![圏外](/files/01/圏外.jpg)');
     expect(marks()).toEqual(['「大きい.jpg」をアップロードできませんでした']);
+  });
+
+  it('閉じたコメントなどの欄の写真は、通信が戻っても送らない', async () => {
+    upload.mockRejectedValue(new TypeError('Failed to fetch'));
+    await pasteFiles([photo('圏外.jpg')]);
+    await act(async () => root.render(null));
+    await act(async () => window.dispatchEvent(new Event('online')));
+    expect(upload).toHaveBeenCalledTimes(1);
+  });
+
+  it('API の手前の中継が止まっているときは、通信が戻るのを待たずに、人に再試行してもらう', async () => {
+    upload.mockRejectedValue(new Error('HTTP 502'));
+    await pasteFiles([photo('現場.jpg')]);
+    expect(container.textContent).not.toContain('自動で再試行します');
+    await step(() => window.dispatchEvent(new Event('online')));
+    expect(upload).toHaveBeenCalledTimes(1);
   });
 
   it('同じ名前の写真がいくつも送れなくても、何つ目かで見分けられ、選んだ 1 つだけを取り消せる', async () => {

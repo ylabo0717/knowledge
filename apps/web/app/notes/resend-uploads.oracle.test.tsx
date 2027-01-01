@@ -21,6 +21,8 @@ const STEPS = [
   '再試行',
   '取り消す',
   '離れる',
+  '書けなくなる',
+  '書けるようになる',
 ] as const;
 type Step = (typeof STEPS)[number];
 type Photo = '送信中' | '届かず失敗' | '断られて失敗' | '入った' | '取り消した';
@@ -41,6 +43,7 @@ function follow(steps: readonly Step[]): Shown[] | null {
   /** いまの送信を始めてから、通信が戻ったか。届かなかったと分かるのが、戻ったあとになることがある */
   let back = false;
   let left = false;
+  let locked = false;
   const shown = (): Shown => ({
     送った回数: sent,
     写真: photo,
@@ -55,22 +58,26 @@ function follow(steps: readonly Step[]): Shown[] | null {
   const trace = [shown()];
   for (const step of steps) {
     if (step === '通信が戻る') {
-      if (photo === '届かず失敗') send();
+      if (photo === '届かず失敗' && !locked) send();
       else back = true;
+    } else if (step === '書けなくなる' || step === '書けるようになる') {
+      if (left || locked === (step === '書けなくなる')) return null;
+      locked = !locked;
+      if (!locked && photo === '届かず失敗' && back) send();
     } else if (step === '離れる') {
       if (left) return null;
       left = true;
     } else if (step === '再試行') {
-      if (left || !WAITS.includes(photo)) return null;
+      if (left || locked || !WAITS.includes(photo)) return null;
       send();
     } else if (step === '取り消す') {
-      if (left || photo === '入った' || photo === '取り消した') return null;
+      if (left || locked || photo === '入った' || photo === '取り消した') return null;
       photo = '取り消した';
     } else {
       if (photo !== '送信中') return null;
       if (step === '送れた') photo = '入った';
       else if (step === '断られる') photo = '断られて失敗';
-      else if (back) send();
+      else if (back && !locked) send();
       else photo = '届かず失敗';
     }
     trace.push(shown());
@@ -78,10 +85,13 @@ function follow(steps: readonly Step[]): Shown[] | null {
   return trace;
 }
 
-const upTo = (length: number): Step[][] =>
+/** 手数が length の順番。途中の場面も 1 手ごとに見るので、短い順番は別に調べない */
+const histories = (length: number): Step[][] =>
   length === 0
     ? [[]]
-    : [[], ...STEPS.flatMap((step) => upTo(length - 1).map((rest) => [step, ...rest]))];
+    : histories(length - 1)
+        .flatMap((steps) => STEPS.map((step) => [...steps, step]))
+        .filter((steps) => follow(steps) !== null);
 const LAW = '届かなかった写真だけを送り直す';
 
 oracleProperty({
@@ -93,12 +103,13 @@ oracleProperty({
   ],
   law: {
     statement:
-      '通信が届かずに失敗した写真は、通信が戻るたびに 1 回だけ送り直し、どの順番でも本文に 1 枚しか入らない。API が断った写真と、取り消した写真は、通信が戻っても送らない。ほかのページへ移ったあとでも同じ',
+      '通信が届かずに失敗した写真は、通信が戻るたびに 1 回だけ送り直し、どの順番でも本文に 1 枚しか入らない。読み取り専用のあいだに通信が戻ったら、書けるようになってから送り直す。API が断った写真と、取り消した写真は、通信が戻っても送らない。ほかのページへ移ったあとでも同じ',
     authority: 'issue #534 の完了条件',
-    limits: '写真 1 枚で 5 手まで。読み取り専用のあいだは markdown-editor.test.tsx で確かめる',
+    limits:
+      '写真 1 枚で 5 手まで。離れても本文を残すノートの欄だけで、コメントなどの欄は markdown-editor.test.tsx で確かめる',
   },
-  histories: upTo(5).filter((steps) => follow(steps) !== null),
-  label: (steps) => steps.join('→') || '貼っただけ',
+  histories: histories(5),
+  label: (steps) => steps.join('→'),
   model: (steps) => follow(steps) ?? [],
   driver: async (steps, observe) => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -138,7 +149,7 @@ oracleProperty({
     const press = (name: string) =>
       [...host.querySelectorAll('button')].find((b) => b.textContent === name)?.click();
     try {
-      await act(async () =>
+      const show = (readOnly: boolean) =>
         root.render(
           <WithMessages>
             <MarkdownEditor
@@ -147,14 +158,14 @@ oracleProperty({
               initialDoc="手順"
               body={body}
               mode="source"
-              readOnly={false}
+              readOnly={readOnly}
               onChange={() => {}}
               onUploadsChange={() => {}}
               ref={null}
             />
           </WithMessages>,
-        ),
-      );
+        );
+      await act(async () => show(false));
       await act(async () => {
         const paste = new Event('paste', { bubbles: true, cancelable: true });
         const files = [new File(['写真'], '現場.jpg', { type: 'image/jpeg' })];
@@ -176,6 +187,8 @@ oracleProperty({
               contentType: 'image/jpeg',
             });
           else if (step === '離れる') root.unmount();
+          else if (step === '書けなくなる') show(true);
+          else if (step === '書けるようになる') show(false);
           else if (step === '再試行') press('再試行');
           else {
             press('添付を取り消す');
@@ -189,8 +202,7 @@ oracleProperty({
     } finally {
       await act(async () => root.unmount());
       // 次の場面へ、通信が戻るのを待つ見張りを残さない
-      body.left = null;
-      await act(async () => window.dispatchEvent(new Event('online')));
+      for (const { reconnect } of body.waiting.values()) reconnect?.stop();
       host.remove();
       vi.unstubAllGlobals();
     }
@@ -205,7 +217,7 @@ oracleProperty({
   calibrations: [
     {
       name: '通信が戻っても送り直さない',
-      history: { enumerated: '届かない→通信が戻る' },
+      history: { enumerated: '届かない→通信が戻る→送れた→通信が戻る→離れる' },
       law: LAW,
       corrupt: (trace) => trace.map((o, i) => (i === 2 ? { ...o, value: trace[1]?.value } : o)),
     },

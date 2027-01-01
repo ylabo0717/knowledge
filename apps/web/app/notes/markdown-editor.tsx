@@ -319,6 +319,7 @@ export function MarkdownEditor({
     return onSubmit !== undefined;
   });
   const currentWriter = useEffectEvent(() => writer);
+  const outlivesScreen = useEffectEvent(() => givenBody !== undefined);
   const maxMib = useEffectEvent(() => fileMaxMib);
   const editingId = useEffectEvent(() => editing?.id ?? null);
   const editsNote = useEffectEvent(() => editing !== null);
@@ -473,7 +474,10 @@ export function MarkdownEditor({
       const entry = body.waiting.get(key);
       if (entry === undefined) return;
       entry.reconnect?.stop();
-      const reconnect = watchReconnect(() => sendAgain(key));
+      const reconnect = watchReconnect(() => {
+        // コメントなどの書く欄は、閉じたら中身を捨てる。離れても本文を残すノートだけは、見えない間も送り直す
+        if (outlivesScreen() || body.view !== null) sendAgain(key);
+      });
       entry.reconnect = reconnect;
       const onUploadProgress = (ratio: number) =>
         settleUpload((state) => progressImageUpload(state, key, ratio));
@@ -483,6 +487,11 @@ export function MarkdownEditor({
           { context: { onUploadProgress, writer: currentWriter() } },
         ),
       ).then(({ error, data }) => {
+        const lost = error !== null && unreached(error);
+        if (!lost) {
+          reconnect.stop();
+          delete entry.reconnect;
+        }
         const state = bodyState(body);
         if (state === null) return;
         const pending = findPending(state, key);
@@ -501,14 +510,9 @@ export function MarkdownEditor({
                 separator: entry.separator,
                 url: data.url,
               })
-            : failImageUpload(
-                now,
-                key,
-                errorMessage(error, t(unreached(error) ? 'reconnect' : 'offline')),
-              ),
+            : failImageUpload(now, key, errorMessage(error, t(lost ? 'reconnect' : 'offline'))),
         );
-        if (error !== null && unreached(error)) reconnect.lost();
-        else reconnect.stop();
+        if (lost) reconnect.lost();
         if (data?.contentType === 'text/html') {
           void htmlTitle(entry.file).then((title) => {
             if (title !== null) htmlTitled(title);
@@ -517,15 +521,13 @@ export function MarkdownEditor({
       });
     };
 
-    /** 送れなかった key のファイルを送り直す。送っている最中のものは二重に送らない。読み取り専用のあいだは見張りが断るので、送りもしない */
+    /** 送れなかった key のファイルを送り直す。送っている最中のものは二重に送らない。読み取り専用のあいだは、見張りが本文の変更を断るので、送りもしない */
     const sendAgain = (key: string) => {
-      const failure = () => {
-        const state = bodyState(body);
-        return (state && findPending(state, key)?.failure) ?? null;
-      };
-      if (failure() === null) return;
-      settleUpload((state) => retryImageUpload(state, key));
-      if (failure() === null) send(key);
+      const state = bodyState(body);
+      if (state === null || state.readOnly) return;
+      if ((findPending(state, key)?.failure ?? null) === null) return;
+      settleUpload((now) => retryImageUpload(now, key));
+      send(key);
     };
 
     /**
@@ -775,6 +777,10 @@ export function MarkdownEditor({
     body.view?.dispatch({
       effects: readOnlyCompartment.current.reconfigure(readOnlyExtension(readOnly)),
     });
+    // 書けない間か、画面を隠している間に通信が戻っていた添付を送り直す
+    if (readOnly) return;
+    for (const [key, { reconnect }] of [...body.waiting])
+      if (body.view && findPending(body.view.state, key)?.failure) reconnect?.lost();
   }, [body, readOnly]);
 
   /** 「添付を取り消す」。送っている最中なら、あとで応答が届いても入れない */

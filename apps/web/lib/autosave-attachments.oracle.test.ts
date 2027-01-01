@@ -23,8 +23,8 @@ const states: Record<string, { state: AutosaveState; alone: string | null }> = {
   ほかの人が編集中: {
     state: {
       ...start,
-      status: { kind: 'beingEdited', current: start.note, takingOver: false, failure: null },
-    } as unknown as AutosaveState,
+      status: { kind: 'beingEdited', current, takingOver: false, failure: null },
+    },
     alone: null,
   },
 };
