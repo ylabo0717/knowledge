@@ -65,6 +65,7 @@ import {
   rollupViews,
   sendNotifications,
   sendWeeklyMails,
+  shrinkPendingImages,
 } from '@knowledge/core';
 import { createDb, schema } from '@knowledge/db';
 import { getLogger, setupLogger } from '@knowledge/logger';
@@ -324,6 +325,18 @@ async function main() {
       if (converted > 0) {
         logger.info('添付の Word・PowerPoint を {converted} 件変換した', { converted });
       }
+    },
+    [QUEUES.shrinkImages]: async () => {
+      const shrunk = await shrinkPendingImages({
+        attachments,
+        storage,
+        storageCleanups,
+        images: contents,
+        ids: uuidV7Ids,
+        clock: systemClock,
+        stopping: stopping.signal,
+      });
+      if (shrunk > 0) logger.info('添付の写真を {shrunk} 枚調べて小さくした', { shrunk });
     },
     [QUEUES.purgeTrash]: async () => {
       const purged = await purgeTrash({ notes, clock: systemClock });

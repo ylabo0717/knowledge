@@ -10,10 +10,10 @@ import {
 import { afterEach, describe, expect, it } from 'vitest';
 import { ManualTimers } from '../testing/manual-timers.js';
 import { retryingAtOnce, stoppedServer } from '../testing/stopped-server.js';
-import { describeContentReader } from './contract.js';
+import { describeContentReader, describeImageShrinker } from './contract.js';
 import { contentReaderFromEnv, HttpContentReader, READER_TIMEOUT_MS } from './http.js';
 import { WorkerContentReader } from './pdf.js';
-import { createReaderServer } from './reader-server.js';
+import { createReaderServer, SHRINK_WIDTH_HEADER } from './reader-server.js';
 
 const servers: Server[] = [];
 afterEach(() => {
@@ -31,21 +31,24 @@ async function listen(server: Server): Promise<string> {
 const utf8 = (text: string) => new TextEncoder().encode(text);
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 
-describeContentReader(
-  '別のコンテナのサーバー',
-  async () =>
-    new HttpContentReader(
-      await listen(
-        createReaderServer(new WorkerContentReader(), (error) => {
-          throw error;
-        }),
-      ),
+const throughServer = async () =>
+  new HttpContentReader(
+    await listen(
+      createReaderServer(new WorkerContentReader(), (error) => {
+        throw error;
+      }),
     ),
-);
+  );
+describeContentReader('別のコンテナのサーバー', throughServer);
+describeImageShrinker('別のコンテナのサーバー', throughServer);
 
 describe('createReaderServer', () => {
   /** reader で読むサーバーにつなぐ。サーバーに残った失敗は errors に入る */
-  const connect = async (reader: Pick<WorkerContentReader, 'read'>) => {
+  const connect = async ({ read, shrink }: Partial<WorkerContentReader>) => {
+    const unused = async () => {
+      throw new Error('使わない');
+    };
+    const reader = { read: read ?? unused, shrink: shrink ?? unused };
     const errors: unknown[] = [];
     const server = createReaderServer(reader, (error) => errors.push(error));
     const url = await listen(server);
@@ -105,8 +108,16 @@ describe('createReaderServer', () => {
   it('読まない種類と、送る以外の要求は断る', async () => {
     const { url } = await connect({ read: async () => null });
     expect((await fetch(url)).status).toBe(400);
-    const image = { method: 'POST', headers: { 'content-type': 'image/png' }, body: 'x' };
-    expect((await fetch(url, image)).status).toBe(400);
+    // 写真には幅が要る。動く画像は小さくしない
+    const refused: Record<string, string>[] = [
+      { 'content-type': 'image/png' },
+      { 'content-type': 'image/png', [SHRINK_WIDTH_HEADER]: '0' },
+      { 'content-type': 'image/png', [SHRINK_WIDTH_HEADER]: '1.5' },
+      { 'content-type': 'image/gif', [SHRINK_WIDTH_HEADER]: '1600' },
+    ];
+    for (const headers of refused) {
+      expect((await fetch(url, { method: 'POST', headers, body: 'x' })).status).toBe(400);
+    }
   });
 });
 
@@ -198,6 +209,17 @@ describe('HttpContentReader', () => {
     JSON.stringify({ text: 'a', pdf: { pageCount: 1, cover: { ...cover, base64: null } } }),
   ])('決めた形でない応答（%s）は使わない', async (body) => {
     expect(await read(await connect((_, response) => response.end(body)))).toBe('interrupted');
+  });
+
+  it.each([
+    '',
+    'null',
+    '[]',
+    JSON.stringify({ ...cover, width: 0 }),
+    JSON.stringify({ ...cover, base64: 1 }),
+  ])('小さくした写真が決めた形でない応答（%s）も使わない', async (body) => {
+    const shrinker = await connect((_, response) => response.end(body));
+    expect(await shrinker.shrink(utf8('写真'), 'image/jpeg', 1600)).toBe('interrupted');
   });
 });
 

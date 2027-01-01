@@ -74,6 +74,8 @@ export interface BodyFile {
   kind: 'image' | 'file';
   /** 画像の縦横（ピクセル）。画像でないか、分からなければ null */
   imageSize: { width: number; height: number } | null;
+  /** 小さくした写真（URL に ?variant=small を付けたもの）の幅。なければ null か省く */
+  smallWidth?: number | null;
 }
 
 export interface Heading {
@@ -849,8 +851,11 @@ function rehypeFileSlots(options: RenderOptions, markdown: string) {
   };
 }
 
+/** 本文の画像が画面に占める幅。狭い画面では画面の幅、広い画面では本文の幅（画面の globals.css の note-body）までになる */
+const BODY_SIZES = '(max-width: 48rem) 100vw, 48rem';
+
 /**
- * 添付の画像に縦横を書く。ブラウザーが、画像が届く前にその場所を空け、下の文章が動かない（幅に収めるのは画面の CSS）。
+ * 添付の画像に縦横を書き、小さくした写真があれば、画面の細かさに合うほうをブラウザーに選ばせる（拡大するときは画面が src の本体を読む）。ブラウザーが、画像が届く前にその場所を空け、下の文章が動かない（幅に収めるのは画面の CSS）。
  * 場所を空けられる画像は、画面に近づいてから読み込ませる。縦横の分からない画像をあとから読み込むと、読んでいる所が動く
  * 画像でないファイルは、印（rehypeFileSlots）にならない所（文の途中、リスト、キャプションの付いたもの）では壊れた画像になるので、リンクにする
  */
@@ -864,6 +869,10 @@ function rehypeFileImages(options: RenderOptions) {
         const known = options.resolveFile?.(file.id);
         if (known?.kind === 'image' && known.imageSize !== null) {
           Object.assign(node.properties, known.imageSize, { loading: 'lazy' });
+          if (known.smallWidth) {
+            node.properties.srcSet = `${file.path}?variant=small ${known.smallWidth}w, ${file.path} ${known.imageSize.width}w`;
+            node.properties.sizes = BODY_SIZES;
+          }
         }
       }
       // リンクの中では、リンクを入れ子にしない

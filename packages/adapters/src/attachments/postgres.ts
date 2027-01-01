@@ -10,6 +10,10 @@ import {
   PREVIEWABLE_CONTENT_TYPES,
   type PreviewState,
   READABLE_CONTENT_TYPES,
+  SHRINKABLE_CONTENT_TYPES,
+  SMALL_IMAGE_WIDTH,
+  type SmallImage,
+  smallImageWidth,
   writerLookup,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
@@ -26,6 +30,7 @@ import {
   lte,
   notInArray,
   or,
+  type SQL,
   sql,
 } from 'drizzle-orm';
 import { isUuid } from '../ids/uuidv7.js';
@@ -50,6 +55,15 @@ export async function keepAttachments(tx: Pick<Db, 'select' | 'update'>, ids: st
 /** 中身を読む種類（中核の READABLE_CONTENT_TYPES）か */
 const readable = inArray(attachments.contentType, [...READABLE_CONTENT_TYPES]);
 
+/** PDF に変換する種類（中核の isPreviewable）か */
+const previewable = inArray(attachments.contentType, [...PREVIEWABLE_CONTENT_TYPES]);
+
+/** 小さくする写真（中核の smallImageWidth）か */
+const shrinkable = and(
+  inArray(attachments.contentType, [...SHRINKABLE_CONTENT_TYPES]),
+  gt(attachments.width, SMALL_IMAGE_WIDTH),
+);
+
 /** 本体の大きさの合計（バイト）。行がなければ 0 */
 const totalBytes = sql<number>`coalesce(sum(${attachments.size}), 0)`.mapWith(Number);
 
@@ -72,6 +86,13 @@ type Row = Omit<Attachment, 'imageSize'> & { width: number | null; height: numbe
 const toAttachment = ({ width, height, ...row }: Row): Attachment => ({
   ...row,
   imageSize: width === null || height === null ? null : { width, height },
+});
+
+/** 表紙か、小さくした写真の列 */
+const coverColumns = (image: SmallImage | null) => ({
+  coverStorageKey: image?.storageKey ?? null,
+  coverWidth: image?.width ?? null,
+  coverHeight: image?.height ?? null,
 });
 
 /**
@@ -125,10 +146,11 @@ export class PostgresAttachmentRepository implements AttachmentRepository {
     return rows
       .map(toAttachment)
       .filter((a) => hasWritten({ attachmentId: a.id, writerId: a.uploaderId }))
-      .map(({ id, contentType, imageSize }) => ({
-        attachmentId: id,
-        kind: attachmentKind(contentType),
-        imageSize,
+      .map((a) => ({
+        attachmentId: a.id,
+        kind: attachmentKind(a.contentType),
+        imageSize: a.imageSize,
+        smallWidth: smallImageWidth(a),
       }));
   }
 
@@ -269,17 +291,21 @@ export class PostgresAttachmentRepository implements AttachmentRepository {
     return row?.text ?? null;
   }
 
-  async listPendingPreviews(limit: number): Promise<Attachment[]> {
+  listPendingPreviews(limit: number): Promise<Attachment[]> {
+    return this.pendingPreviews(previewable, limit);
+  }
+
+  listPendingSmallImages(limit: number): Promise<Attachment[]> {
+    return this.pendingPreviews(shrinkable, limit);
+  }
+
+  /** target のうち、attachment_previews に行がないもの */
+  private async pendingPreviews(target: SQL | undefined, limit: number): Promise<Attachment[]> {
     const rows = await this.db
       .select(attachmentColumns)
       .from(attachments)
       .leftJoin(attachmentPreviews, eq(attachmentPreviews.attachmentId, attachments.id))
-      .where(
-        and(
-          inArray(attachments.contentType, [...PREVIEWABLE_CONTENT_TYPES]),
-          isNull(attachmentPreviews.attachmentId),
-        ),
-      )
+      .where(and(target, isNull(attachmentPreviews.attachmentId)))
       .orderBy(
         sql`${attachments.previewPostponedAt} asc nulls first`,
         asc(attachments.createdAt),
@@ -302,44 +328,51 @@ export class PostgresAttachmentRepository implements AttachmentRepository {
     return row?.count ?? 0;
   }
 
-  async savePreview(
+  savePreview(
     id: string,
     result: Exclude<PreviewState, { status: 'pending' }>,
     at: Date,
   ): Promise<boolean> {
+    const ready = result.status === 'ready' ? result : null;
+    return this.insertPreview(previewable, {
+      attachmentId: id,
+      convertedAt: at,
+      pdfStorageKey: ready?.pdfStorageKey ?? null,
+      pageCount: ready?.pageCount ?? null,
+      ...coverColumns(ready?.cover ?? null),
+    });
+  }
+
+  saveSmallImage(id: string, image: SmallImage | null, at: Date): Promise<boolean> {
+    return this.insertPreview(shrinkable, {
+      attachmentId: id,
+      convertedAt: at,
+      ...coverColumns(image),
+    });
+  }
+
+  private async insertPreview(
+    target: SQL | undefined,
+    row: typeof attachmentPreviews.$inferInsert,
+  ): Promise<boolean> {
+    const id = row.attachmentId;
     return this.db.transaction(async (tx) => {
       // deleteUnused と同じ行をロックし、消されたファイルには記録しない
-      const [target] = await tx
+      const [found] = await tx
         .select({ id: attachments.id })
         .from(attachments)
-        .where(
-          and(
-            eq(attachments.id, id),
-            inArray(attachments.contentType, [...PREVIEWABLE_CONTENT_TYPES]),
-          ),
-        )
+        .where(and(eq(attachments.id, id), target))
         .for('update');
-      if (target === undefined) return false;
+      if (found === undefined) return false;
       const recorded = await tx
         .select({ id: attachmentPreviews.attachmentId })
         .from(attachmentPreviews)
         .where(eq(attachmentPreviews.attachmentId, id));
       if (recorded.length > 0) return false;
-      const ready = result.status === 'ready' ? result : null;
-      if (ready !== null) {
-        for (const key of [ready.pdfStorageKey, ready.cover.storageKey]) {
-          if (!(await takeReservation(tx, key))) return false;
-        }
+      for (const key of [row.pdfStorageKey, row.coverStorageKey]) {
+        if (key && !(await takeReservation(tx, key))) return false;
       }
-      await tx.insert(attachmentPreviews).values({
-        attachmentId: id,
-        convertedAt: at,
-        pdfStorageKey: ready?.pdfStorageKey ?? null,
-        pageCount: ready?.pageCount ?? null,
-        coverStorageKey: ready?.cover.storageKey ?? null,
-        coverWidth: ready?.cover.width ?? null,
-        coverHeight: ready?.cover.height ?? null,
-      });
+      await tx.insert(attachmentPreviews).values(row);
       return true;
     });
   }
@@ -350,12 +383,7 @@ export class PostgresAttachmentRepository implements AttachmentRepository {
       .select({ preview: attachmentPreviews })
       .from(attachments)
       .leftJoin(attachmentPreviews, eq(attachmentPreviews.attachmentId, attachments.id))
-      .where(
-        and(
-          eq(attachments.id, id),
-          inArray(attachments.contentType, [...PREVIEWABLE_CONTENT_TYPES]),
-        ),
-      );
+      .where(and(eq(attachments.id, id), previewable));
     if (row === undefined) return null;
     if (row.preview === null) return { status: 'pending' };
     const { pdfStorageKey, pageCount, coverStorageKey, coverWidth, coverHeight } = row.preview;
@@ -372,6 +400,26 @@ export class PostgresAttachmentRepository implements AttachmentRepository {
         width: coverWidth ?? 0,
         height: coverHeight ?? 0,
       },
+    };
+  }
+
+  async findSmallImage(id: string): Promise<SmallImage | null> {
+    if (!isUuid(id)) return null;
+    const [row] = await this.db
+      .select({
+        storageKey: attachmentPreviews.coverStorageKey,
+        width: attachmentPreviews.coverWidth,
+        height: attachmentPreviews.coverHeight,
+      })
+      .from(attachmentPreviews)
+      .innerJoin(attachments, eq(attachments.id, attachmentPreviews.attachmentId))
+      .where(and(eq(attachments.id, id), shrinkable));
+    if (!row || row.storageKey === null) return null;
+    return {
+      storageKey: row.storageKey,
+      contentType: 'image/webp',
+      width: row.width ?? 0,
+      height: row.height ?? 0,
     };
   }
 

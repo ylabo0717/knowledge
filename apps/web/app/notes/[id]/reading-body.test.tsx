@@ -107,6 +107,26 @@ it('まだ読み込んでいない画像の「拡大」を押すと、書いて�
   expect(enlarged?.getAttribute('height')).toBe('480');
 });
 
+it('小さくした写真で出ている画像も、「拡大」では本体を本体の縦横で開く', async () => {
+  vi.stubGlobal('fetch', async () => new Response());
+  await show(
+    '<p><img src="/files/1/a.jpg" alt="配線" width="4000" height="3000" srcset="/files/1/a.jpg?variant=small 1600w, /files/1/a.jpg 4000w"></p>',
+  );
+  const shown = document.querySelector('img');
+  if (!shown) throw new Error('画像がない');
+  // ブラウザーが小さいほうを選んで読み込んだところ
+  Object.defineProperties(shown, {
+    currentSrc: { value: '/files/1/a.jpg?variant=small' },
+    naturalWidth: { value: 1600 },
+    naturalHeight: { value: 960 },
+  });
+  await act(async () => document.querySelector<HTMLElement>('.figure-zoom > button')?.click());
+  const enlarged = document.querySelector('[role="dialog"] img');
+  expect(enlarged?.getAttribute('src')).toMatch(/\/files\/1\/a\.jpg$/);
+  expect(enlarged?.getAttribute('width')).toBe('4000');
+  expect(enlarged?.getAttribute('height')).toBe('3000');
+});
+
 it('読み込めなかった画像の「拡大」を押すと、画像の代わりに、表示できないことを出す', async () => {
   vi.stubGlobal('fetch', async () => new Response(null, { status: 404 }));
   await show('<p><img src="/files/1/a.png" alt="構成" width="640" height="480"></p>');

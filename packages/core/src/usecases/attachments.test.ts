@@ -177,6 +177,10 @@ function setup(listedFor: [attachmentId: string, readableBy: string][] = []) {
       if (a === undefined || !isOffice(a)) return null;
       return previews.get(id) ?? { status: 'pending' };
     },
+    // 小さくした写真は small-images.oracle.test.ts で確かめる
+    listPendingSmallImages: unused,
+    saveSmallImage: unused,
+    findSmallImage: unused,
   };
   /** ストレージから一部だけ読んだところ */
   const spans: [number, number][] = [];

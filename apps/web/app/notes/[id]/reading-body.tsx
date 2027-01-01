@@ -268,12 +268,12 @@ function zoomTargetOf(clicked: Element, t: Words<'Figure'>): ZoomTarget | null {
       trigger: imageButton,
       title: image.alt || t('image'),
       caption: image.closest('figure')?.querySelector('figcaption')?.textContent ?? null,
-      // まだ読み込んでいない画像は、書いてある縦横を使う
+      // 書いてある縦横は本体のもの。本文に出ているのは小さくした写真かもしれないので、書いてあればそちらを使う
       natural: {
-        width: image.naturalWidth || Number(image.getAttribute('width')),
-        height: image.naturalHeight || Number(image.getAttribute('height')),
+        width: Number(image.getAttribute('width')) || image.naturalWidth,
+        height: Number(image.getAttribute('height')) || image.naturalHeight,
       },
-      figure: { kind: 'image', src: image.currentSrc || image.src, alt: image.alt },
+      figure: { kind: 'image', src: image.src, alt: image.alt },
     };
   }
   // Mermaid の図。図の中のリンクはリンクに任せる
