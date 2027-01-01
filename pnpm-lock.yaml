@@ -24,7 +24,7 @@ patchedDependencies:
     hash: e95c62f17add268af937989415013fac6eac60a2bb6880b4487b4048388d91d1
     path: patches/@logtape__logtape@2.4.2.patch
   '@tanstack/oracles@0.0.11':
-    hash: 8aeb1c5e7078785cf247da09127ec407f828f49c24d9b85da0ab46582142bd7e
+    hash: 630ef5c5fef95a21497d2d59d405502ee0aec93004e77f1db10aa7506e63373f
     path: patches/@tanstack__oracles@0.0.11.patch
   next@16.5.3:
     hash: 2f02a24febc359f4ea8ad917a57bf78c495b9249044369857e473aefc62a63d1
@@ -39,7 +39,7 @@ importers:
         version: 2.6.12
       '@tanstack/oracles':
         specifier: 'catalog:'
-        version: 0.0.11(patch_hash=8aeb1c5e7078785cf247da09127ec407f828f49c24d9b85da0ab46582142bd7e)(fast-check@4.11.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@napi-rs/canvas@1.2.1))(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))
+        version: 0.0.11(patch_hash=630ef5c5fef95a21497d2d59d405502ee0aec93004e77f1db10aa7506e63373f)(fast-check@4.11.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@napi-rs/canvas@1.2.1))(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
@@ -130,7 +130,7 @@ importers:
         version: 2.6.0
       '@tanstack/oracles':
         specifier: 'catalog:'
-        version: 0.0.11(patch_hash=8aeb1c5e7078785cf247da09127ec407f828f49c24d9b85da0ab46582142bd7e)(fast-check@4.11.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@napi-rs/canvas@1.2.1))(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))
+        version: 0.0.11(patch_hash=630ef5c5fef95a21497d2d59d405502ee0aec93004e77f1db10aa7506e63373f)(fast-check@4.11.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@napi-rs/canvas@1.2.1))(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))
       jsdom:
         specifier: ^31.3.0
         version: 31.3.0(@napi-rs/canvas@1.2.1)
@@ -266,7 +266,7 @@ importers:
         version: 4.3.5
       '@tanstack/oracles':
         specifier: 'catalog:'
-        version: 0.0.11(patch_hash=8aeb1c5e7078785cf247da09127ec407f828f49c24d9b85da0ab46582142bd7e)(fast-check@4.11.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@napi-rs/canvas@1.2.1))(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))
+        version: 0.0.11(patch_hash=630ef5c5fef95a21497d2d59d405502ee0aec93004e77f1db10aa7506e63373f)(fast-check@4.11.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@napi-rs/canvas@1.2.1))(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))
       '@types/mdast':
         specifier: ^4.0.4
         version: 4.0.4
@@ -354,7 +354,7 @@ importers:
     devDependencies:
       '@tanstack/oracles':
         specifier: 'catalog:'
-        version: 0.0.11(patch_hash=8aeb1c5e7078785cf247da09127ec407f828f49c24d9b85da0ab46582142bd7e)(fast-check@4.11.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@napi-rs/canvas@1.2.1))(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))
+        version: 0.0.11(patch_hash=630ef5c5fef95a21497d2d59d405502ee0aec93004e77f1db10aa7506e63373f)(fast-check@4.11.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@napi-rs/canvas@1.2.1))(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))
       '@types/nodemailer':
         specifier: ^8.0.2
         version: 8.0.2
@@ -390,7 +390,7 @@ importers:
     devDependencies:
       '@tanstack/oracles':
         specifier: 'catalog:'
-        version: 0.0.11(patch_hash=8aeb1c5e7078785cf247da09127ec407f828f49c24d9b85da0ab46582142bd7e)(fast-check@4.11.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@napi-rs/canvas@1.2.1))(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))
+        version: 0.0.11(patch_hash=630ef5c5fef95a21497d2d59d405502ee0aec93004e77f1db10aa7506e63373f)(fast-check@4.11.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@napi-rs/canvas@1.2.1))(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))
       fast-check:
         specifier: 'catalog:'
         version: 4.11.1
@@ -497,7 +497,7 @@ importers:
     devDependencies:
       '@tanstack/oracles':
         specifier: 'catalog:'
-        version: 0.0.11(patch_hash=8aeb1c5e7078785cf247da09127ec407f828f49c24d9b85da0ab46582142bd7e)(fast-check@4.11.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@napi-rs/canvas@1.2.1))(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))
+        version: 0.0.11(patch_hash=630ef5c5fef95a21497d2d59d405502ee0aec93004e77f1db10aa7506e63373f)(fast-check@4.11.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@napi-rs/canvas@1.2.1))(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))
       '@types/hast':
         specifier: ^3.0.4
         version: 3.0.5
@@ -6075,7 +6075,7 @@ snapshots:
       postcss: 8.5.33
       tailwindcss: 4.3.5
 
-  '@tanstack/oracles@0.0.11(patch_hash=8aeb1c5e7078785cf247da09127ec407f828f49c24d9b85da0ab46582142bd7e)(fast-check@4.11.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@napi-rs/canvas@1.2.1))(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))':
+  '@tanstack/oracles@0.0.11(patch_hash=630ef5c5fef95a21497d2d59d405502ee0aec93004e77f1db10aa7506e63373f)(fast-check@4.11.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@napi-rs/canvas@1.2.1))(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))':
     dependencies:
       fast-check: 4.11.1
       vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@napi-rs/canvas@1.2.1))(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))

@@ -1,19 +1,18 @@
 diff --git a/oracle-gaps/check.mjs b/oracle-gaps/check.mjs
-index 7467811cb75d1c64e63af143358270ccd4c1f97e..58cad0b5ed888f0f7ee989b3c8a639277e6ced4f 100644
+index 7467811cb75d1c64e63af143358270ccd4c1f97e..005a5f7b7e2aa929b3da89caa0cd0ab06c2169cb 100644
 --- a/oracle-gaps/check.mjs
 +++ b/oracle-gaps/check.mjs
-@@ -117,6 +117,10 @@ import {
+@@ -117,6 +117,9 @@ import {
    countOnly,
    cutByTime,
    cutProgress,
 +  diffShard,
 +  quickestFirst,
 +  ranIn,
-+  startsWith,
    firstPassFiles,
    firstPassOwners,
    judgeSequence,
-@@ -3014,43 +3018,35 @@ export default async (env) => {
+@@ -3014,43 +3017,35 @@ export default async (env) => {
        for (const end of ends) if (end.status === `rejected`) throw end.reason
        return ends.map((end) => end.value)
      }
@@ -72,7 +71,7 @@ index 7467811cb75d1c64e63af143358270ccd4c1f97e..58cad0b5ed888f0f7ee989b3c8a63927
        }
        return {
          rows,
-@@ -3173,6 +3169,17 @@ export default async (env) => {
+@@ -3173,6 +3168,17 @@ export default async (env) => {
            chosen.filter(({ patched }) => patched !== undefined).length,
          all,
        )
@@ -90,7 +89,7 @@ index 7467811cb75d1c64e63af143358270ccd4c1f97e..58cad0b5ed888f0f7ee989b3c8a63927
        log(streamLine(`note`, judgedOnly))
      }
      // The ordinary files run only with --ordinary (plan.mjs `firstPassFiles`).
-@@ -3188,8 +3195,12 @@ export default async (env) => {
+@@ -3188,8 +3194,12 @@ export default async (env) => {
        judgedOnly = `--no-mutants: the oracles run once, and no mutant tests their coverage`
        log(streamLine(`note`, judgedOnly))
      }
@@ -105,28 +104,36 @@ index 7467811cb75d1c64e63af143358270ccd4c1f97e..58cad0b5ed888f0f7ee989b3c8a63927
      if (profileFile)
        for (const [key, row] of first.rows)
          if (row.histories)
-@@ -3329,13 +3340,18 @@ export default async (env) => {
+@@ -3329,13 +3339,21 @@ export default async (env) => {
      // test's missing setup (decision by Kyle Mathews, 2026-12-17). Their
      // work may differ from the full run's (a cache that an earlier test warmed),
      // which judges no kill here.
-+    // 確かめ終えた選び方。続きのあるものが通っていれば、その途中までも通ると分かるので、走らせ直さない
-+    const confirmed = new Map()
-     const confirmsKill = async (slot, file, selection) => {
-+      const passed = confirmed.get(file) ?? []
-+      if (passed.some((longer) => startsWith(longer, selection))) return true
-       const run = await selectionRun(slot, file, selection)
+-    const confirmsKill = async (slot, file, selection) => {
+-      const run = await selectionRun(slot, file, selection)
 -      return (
-+      const stands =
-         !run.timedOut &&
-         outcomeOf([run], new Set([...first.failing.values()].flat()))
-           .outcome === `survived`
+-        !run.timedOut &&
+-        outcomeOf([run], new Set([...first.failing.values()].flat()))
+-          .outcome === `survived`
 -      )
-+      if (stands) confirmed.set(file, [...(confirmed.get(file) ?? []), selection])
-+      return stands
++    // まず、見つけるまでに走ったテスト（ran）だけで確かめる。同じ chunk の確かめが 3 度目になったら、chunk を 1 度だけ
++    // 走らせて、あとはその結果を使い回す。見つける所が変異ごとに違うと、ran を走らせるほうが長くなる
++    const asked = new Map()
++    const confirmsKill = async (slot, file, chunk, ran) => {
++      const stands = async (selection) => {
++        const run = await selectionRun(slot, file, selection)
++        return (
++          !run.timedOut &&
++          outcomeOf([run], new Set([...first.failing.values()].flat()))
++            .outcome === `survived`
++        )
++      }
++      const id = selectionId(file, chunk)
++      asked.set(id, (asked.get(id) ?? 0) + 1)
++      return (asked.get(id) > 2 && (await stands(chunk))) || stands(ran)
      }
      // Each file's tests in file order, with their unmutated times.
      const testsIn = new Map()
-@@ -3359,8 +3375,7 @@ export default async (env) => {
+@@ -3359,8 +3377,7 @@ export default async (env) => {
      // With --no-mutants there is nothing to judge, so no second observation.
      const second = options.noMutants
        ? { ...first, seconds: 0 }
@@ -136,7 +143,7 @@ index 7467811cb75d1c64e63af143358270ccd4c1f97e..58cad0b5ed888f0f7ee989b3c8a63927
      const baseline = baselineOf(
        first.rows,
        second.rows,
-@@ -3448,12 +3463,14 @@ export default async (env) => {
+@@ -3448,12 +3465,14 @@ export default async (env) => {
          st.budget ??= { spentMs: 0 }
          const keys = keysOf(st)
          const mine = []
@@ -154,7 +161,7 @@ index 7467811cb75d1c64e63af143358270ccd4c1f97e..58cad0b5ed888f0f7ee989b3c8a63927
          steps.set(st, mine)
        }
        const requests = []
-@@ -3531,7 +3548,11 @@ export default async (env) => {
+@@ -3531,7 +3550,12 @@ export default async (env) => {
            ending?.select &&
            !st.legacy &&
            kills(counted.units[last]) &&
@@ -162,6 +169,7 @@ index 7467811cb75d1c64e63af143358270ccd4c1f97e..58cad0b5ed888f0f7ee989b3c8a63927
 +          !(await confirmsKill(
 +            slot,
 +            ending.file,
++            ending.select,
 +            ranIn(ending.select, counted.units[last]),
 +          ))
          ) {
@@ -185,10 +193,10 @@ index 4e3c3faa93ca2b7c281a8b2dd9b1bd56090e383f..d00b2a4b7f9385b55c3e638561f2d3dd
      (k) => !baseline.leftOut.has(k),
    )
 diff --git a/oracle-gaps/plan.mjs b/oracle-gaps/plan.mjs
-index 7daf1be979d4ab6f99849fe61d063be58538735c..2735730c13283b34634a750f595a07c1629508dc 100644
+index 7daf1be979d4ab6f99849fe61d063be58538735c..a8b8b0bf580bbf94df9d3a8c58bb535e6510accb 100644
 --- a/oracle-gaps/plan.mjs
 +++ b/oracle-gaps/plan.mjs
-@@ -75,6 +75,38 @@ export function firstPassFiles({ testFiles, oracleFiles, owners, ordinary }) {
+@@ -75,6 +75,34 @@ export function firstPassFiles({ testFiles, oracleFiles, owners, ordinary }) {
      .sort()
  }
  
@@ -220,14 +228,10 @@ index 7daf1be979d4ab6f99849fe61d063be58538735c..2735730c13283b34634a750f595a07c1
 +  return mine.length > 0 ? mine : selection
 +}
 +
-+// longer の初めが selection と同じか。テストは並びの順に走るので、longer が通っていれば、selection だけを走らせても通る
-+export const startsWith = (longer, selection) =>
-+  selection.every((key, i) => key === longer[i])
-+
  /**
   * The files that run again after the first pass, in its order: every oracle
   * file but one that failed outside its tests (it cannot judge), and an
-@@ -367,9 +399,19 @@ export function judgeSequence({
+@@ -367,9 +395,19 @@ export function judgeSequence({
    )
  }
  
