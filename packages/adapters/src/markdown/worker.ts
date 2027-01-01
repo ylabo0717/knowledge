@@ -2,12 +2,12 @@ import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
 import {
   attachmentIdsIn,
+  type BodyText,
   type MarkdownRenderer,
   type NoteLink,
   type RenderedMarkdown,
   type RenderOptions,
   type RenderResolvers,
-  type TextBlock,
 } from '@knowledge/core';
 import { type AttachmentLink, linkRefsIn, mentionHandlesIn } from '@knowledge/markdown';
 import { discardWorker } from '../discard-worker.js';
@@ -115,8 +115,8 @@ export class WorkerMarkdownRenderer implements MarkdownRenderer {
     return this.run<AttachmentLink[]>(requestedBy, { markdown, origin });
   }
 
-  textBlocks(markdown: string, requestedBy: string): Promise<TextBlock[] | null> {
-    return this.run<TextBlock[]>(requestedBy, { blocksOf: markdown });
+  textBlocks(markdown: string, requestedBy: string): Promise<BodyText | null> {
+    return this.run<BodyText>(requestedBy, { blocksOf: markdown });
   }
 
   private run<T>(requestedBy: string | null, request: object): Promise<T | null> {

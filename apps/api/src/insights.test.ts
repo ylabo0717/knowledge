@@ -131,7 +131,7 @@ function setup() {
     webOrigin: 'https://knowledge.example.com',
     // [[ ]] で囲んだ語を resolve で解決したリンクとして取り出す（変換そのものは markdown のテストで確かめる）
     markdown: {
-      textBlocks: async () => [],
+      textBlocks: async () => ({ blocks: [], shown: [] }),
       render: async (markdown, resolve) => {
         const refs = [
           ...new Set([...markdown.matchAll(/\[\[(.+?)\]\]/g)].map((m) => m[1] ?? '')),

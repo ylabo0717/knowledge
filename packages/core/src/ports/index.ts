@@ -90,11 +90,11 @@ import type { LoginSession } from '../domain/session.js';
 import type { SiteGuide } from '../domain/site-guide.js';
 import type { SsoConnection, SsoSettings } from '../domain/sso-server.js';
 import type {
+  BodyText,
   Suggestion,
   SuggestionContent,
   SuggestionOutcome,
   SuggestionSender,
-  TextBlock,
 } from '../domain/suggestion.js';
 import type { Tag, TagKey, TagNameCount } from '../domain/tag.js';
 import type { TimeCondition } from '../domain/time-condition.js';
@@ -1533,10 +1533,10 @@ export interface MarkdownRenderer {
     options?: RenderOptions,
   ): Promise<RenderedMarkdown | null>;
   /**
-   * 本文の段落と、文字のまま画面に出る所を、render と同じ読み方で返す（原文の順）。
+   * 本文の段落と、文字のまま画面に出る所と、画面に出る文字を、render と同じ読み方で返す（原文の順）。
    * requestedBy は頼んだ人の ID で、render の RenderResolvers と同じく順番に使う。変換しきれなければ、render と同じく null
    */
-  textBlocks(markdown: string, requestedBy: string): Promise<TextBlock[] | null>;
+  textBlocks(markdown: string, requestedBy: string): Promise<BodyText | null>;
 }
 
 export interface RenderOptions {

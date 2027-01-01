@@ -72,7 +72,7 @@ function setup(stepMs = 60_000) {
   // @ユーザー名 はいる人なら「@{ユーザーの ID}」にする。
   // 「TOO_COMPLEX」を含む本文は、時間の上限までに変換しきれなかったとする（変換そのものは markdown のテストで確かめる）
   const markdown: MarkdownRenderer = {
-    textBlocks: async () => [],
+    textBlocks: async () => ({ blocks: [], shown: [] }),
     render: async (source, resolve, options) => {
       if (source.includes('TOO_COMPLEX')) return null;
       const titles = [...source.matchAll(/\[\[(.+?)\]\]/g)].map((m) => m[1] ?? '');

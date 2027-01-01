@@ -123,7 +123,7 @@ function setup() {
       // 本文の全体を、どこも文字のまま表示される 1 つの段落とする
       textBlocks: async (markdown) => {
         const all = { start: 0, end: markdown.length };
-        return [{ heading: null, range: all, plain: [all] }];
+        return { blocks: [{ heading: null, range: all, plain: [all] }], shown: [all] };
       },
       render: async (markdown, resolve) => {
         const refs = [

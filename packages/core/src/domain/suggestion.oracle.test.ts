@@ -3,6 +3,7 @@ import {
   locate,
   type ParsedBody,
   replacesTextOnly,
+  type ShownPart,
   SUGGESTION_PARAGRAPH_MAX_LENGTH,
   type TextBlock,
   targetOf,
@@ -23,24 +24,31 @@ const MARKS = /\*[^*]+\*|#\d+|\n/g;
 /** 本文を塊に分けて読む */
 function parsed(body: string): ParsedBody {
   const blocks: TextBlock[] = [];
+  const shown: ShownPart[] = [];
   let heading: string | null = null;
   let start = 0;
   for (const chunk of body.split('\n\n')) {
     const end = start + chunk.length;
+    if (isHeading(chunk) || isCode(chunk)) shown.push(chunk.slice(isCode(chunk) ? 4 : 2));
     if (isHeading(chunk)) heading = chunk.slice(2);
     else if (chunk !== '' && !isCode(chunk)) {
       const plain: { start: number; end: number }[] = [];
       let from = start;
+      const add = (to: number) => {
+        if (from < to) plain.push({ start: from, end: to });
+        if (from < to) shown.push({ start: from, end: to });
+      };
       for (const m of chunk.matchAll(MARKS)) {
-        if (from < start + m.index) plain.push({ start: from, end: start + m.index });
+        add(start + m.index);
         from = start + m.index + m[0].length;
+        if (m[0] !== '\n') shown.push(m[0].startsWith('#') ? null : m[0].slice(1, -1));
       }
-      if (from < end) plain.push({ start: from, end });
+      add(end);
       blocks.push({ heading, range: { start, end }, plain });
     }
     start = end + 2;
   }
-  return { body, blocks };
+  return { body, blocks, shown };
 }
 
 /** 段落と、そのすぐ上の見出し */
@@ -208,9 +216,11 @@ oracleProperty({
   driver: ({ length, which, sender }, observe) => {
     const body =
       which === '直す段落' ? `い${'あ'.repeat(length - 1)}` : `${'あ'.repeat(length)}\n\nい`;
+    const at = body.indexOf('い');
+    const around = { prefix: body.slice(Math.max(0, at - 32), at), suffix: body.slice(at + 1, 33) };
     const place =
       sender === '読者'
-        ? targetOfRead(parsed(body), { exact: 'い', prefix: '', suffix: '' })
+        ? targetOfRead(parsed(body), { exact: 'い', ...around })
         : targetOf(parsed(body), { start: 0, end: body.length }, 'い');
     observe('位置', typeof place === 'object' ? place.at : place);
   },
@@ -313,10 +323,10 @@ oracleProperty({
 
 /* ---------- 読者が選んだ文 ---------- */
 
-/** 画面に出る 1 字と、原文でのその字の位置。行の切れ目の位置は null */
+/** 画面に出る 1 字と、原文でのその字の位置。行の切れ目と、番号の所に出る字の位置は null */
 type Shown = { char: string; at: number | null }[];
 
-/** 塊ごとに、記法の字（見出しの「# 」、装飾の「*」、コードの「```」の行）を除いた字を、改行でつないだもの */
+/** 塊ごとに、記法の字（見出しの「# 」、装飾の「*」、コードの「```」の行）を除いた字を、改行でつないだもの。「#1」の所には「い」が出る */
 function shownOf(doc: Doc): Shown {
   let start = 0;
   return doc.flatMap((chunk, index) => {
@@ -324,12 +334,17 @@ function shownOf(doc: Doc): Shown {
     const shown: Shown = index === 0 ? [] : [{ char: '\n', at: null }];
     for (let i = from; i < chunk.length; i++) {
       const char = chunk[i] ?? '';
-      if (char !== '*') shown.push({ char, at: start + i });
+      if (char === '#') shown.push({ char: 'い', at: null });
+      else if (char !== '*' && chunk[i - 1] !== '#') shown.push({ char, at: start + i });
     }
     start += chunk.length + 2;
     return shown;
   });
 }
+
+/** 本文の at の字がある塊 */
+const indexOf = (doc: Doc, at: number) =>
+  doc.findIndex((_, i) => at < bodyOf(doc.slice(0, i + 1)).length);
 
 const textOf = (shown: Shown) => shown.map(({ char }) => char).join('');
 
@@ -339,31 +354,48 @@ interface Reading {
   length: number;
   context: number;
 }
-const READ_CHUNKS = ['# い', '# あい', 'い', 'いう', 'ああい', 'い*う*', 'あ*い*い', '```\nい'];
+const READ_CHUNKS = [
+  '# い',
+  '# あい',
+  'い',
+  'いう',
+  'ああい',
+  'い*う*',
+  'あ*い*い',
+  'い#1い',
+  '```\nい',
+];
 const readDocs = READ_CHUNKS.flatMap((a) => [
   [a],
   ...READ_CHUNKS.flatMap((b) => [[a, b], ...READ_CHUNKS.map((c) => [a, b, c])]),
-]);
+]).filter((doc) => doc.filter((chunk) => chunk.includes('#1')).length < 2);
 const readings = readDocs.flatMap((doc) => {
   const shown = shownOf(doc);
   return [1, 2].flatMap((length) =>
     shown.flatMap((_, from): Reading[] => {
       const part = shown.slice(from, from + length);
-      if (part.length < length || part.some(({ at }) => at === null)) return [];
-      return [32, 1, 0].map((context) => ({ doc, from, length, context }));
+      if (part.length < length || part.some(({ char }) => char === '\n')) return [];
+      // 番号の隣は、前後が短いと、番号の所に出た字と見分けられない
+      const contexts = bodyOf(doc).includes('#1') ? [32] : [32, 2, 1];
+      return contexts.map((context) => ({ doc, from, length, context }));
     }),
   );
 });
 
 oracleProperty({
   id: 'suggestion-read-text',
-  owns: ['src/domain/suggestion.ts#targetOfRead', 'src/domain/suggestion.ts#mayBeRead'],
+  owns: [
+    'src/domain/suggestion.ts#targetOfRead',
+    'src/domain/suggestion.ts#surroundedBy',
+    'src/domain/suggestion.ts#nthLetter',
+    'src/domain/suggestion.ts#confirmed',
+  ],
   law: {
     statement:
-      '読者が画面で選んだ文は、選んだ所そのものだけを指す。文字のまま画面に出ない所か、ほかの同じ文と見分けられなければ、推測せずに断る。文字のまま出ている文は、画面に 1 か所しかないか、ほかの同じ文がどれも隣の文字で見分けられるなら、必ず預かる。',
+      '読者が画面で選んだ文は、選んだ所そのものだけを指す。文字のまま画面に出ない所か、ほかの同じ文と見分けられなければ、推測せずに断る。文字のまま出ている文は、前後 32 字まで同じ所も、見出しと原文が同じ段落もほかになければ、必ず預かる（番号のある本文を除く）。',
     authority: 'issue #207（引用を画面で強調する処理を、そのまま置換先の決定に使わない）',
     limits:
-      '本文は 8 種類の塊を 3 つまで並べたもので、選ぶのは 2 字まで。前後の字は 32 字・1 字・なしの 3 通り。表・リンク・HTML は packages/adapters の例で確かめる。',
+      '本文は 9 種類の塊を 3 つまで並べたもので、選ぶのは 2 字まで。前後の字は 32 字・2 字・1 字の 3 通り（番号のある本文は 32 字だけで、番号は 1 つまで）。画面に出る文字の読み取りは packages/markdown の検査で、合わせた動きは packages/adapters の例で確かめる。',
   },
   histories: readings,
   label: ({ doc, from, length, context }) =>
@@ -378,21 +410,21 @@ oracleProperty({
       block.plain.some((range) => range.start <= start && start + length <= range.end),
     );
     const contiguous = part.every(({ at }, i) => at === start + i);
-    // 隣の字まで届いた前後の文字が、もう 1 つの所の、原文でも隣にある文字か行の切れ目と違う
-    const apart = (other: number, offset: number) => {
-      const read = context > 0 ? shown[from + offset]?.char : undefined;
-      if (read === undefined) return false;
-      const near = shown[other + offset];
-      if (near === undefined || near.at === null) return read !== '\n';
-      const edge = shown[other + (offset < 0 ? 0 : offset - 1)]?.at ?? Number.NaN;
-      return near.at === edge + (offset < 0 ? -1 : 1) && near.char !== read;
-    };
-    const told = startsIn(text, text.slice(from, from + length)).every((other) => {
-      if (other === from) return true;
-      const first = shown[other]?.at ?? Number.NaN;
-      const whole = shown.slice(other, other + length).every(({ at }, i) => at === first + i);
-      return whole && (apart(other, -1) || apart(other, length));
+    const around = (at: number) =>
+      JSON.stringify([
+        text.slice(Math.max(0, at - 32), at).replaceAll('\n', ''),
+        text.slice(at + length, at + length + 32).replaceAll('\n', ''),
+      ]);
+    const same = startsIn(text, text.slice(from, from + length)).filter(
+      (other) => around(other) === around(from),
+    );
+    // 番号の所に何が出るかは原文から分からないので、番号のある本文では断ってもよい
+    const paragraph = paragraphsOf(doc).filter(({ text, heading, index }) => {
+      const own = paragraphsOf(doc).find((p) => p.index === indexOf(doc, start));
+      return index === own?.index || (text === own?.text && heading === own?.heading);
     });
+    const told =
+      context === 32 && same.length === 1 && paragraph.length === 1 && !body.includes('#1');
     return { at: start, pointable: plain && contiguous, told };
   },
   driver: ({ doc, from, length, context }, observe) => {
@@ -419,7 +451,7 @@ oracleProperty({
   calibrations: [
     {
       name: '同じ文の先頭を選ぶ',
-      history: { enumerated: '"い\\n\\nい" の 2 から 1 字（前後 0 字）' },
+      history: { enumerated: '"い\\n\\nい" の 2 から 1 字（前後 1 字）' },
       law: '選んだ所だけを指す',
       corrupt: () => [{ checkpoint: '指す所', value: 0 }],
     },

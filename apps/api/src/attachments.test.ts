@@ -193,7 +193,7 @@ function setup(overrides: Pick<AppDeps, 'staticHtml'> = {}) {
     version: 'dev',
     webOrigin: 'https://knowledge.example.com',
     markdown: {
-      textBlocks: async () => [],
+      textBlocks: async () => ({ blocks: [], shown: [] }),
       render: async (markdown) => ({
         html: `<p>${markdown}</p>`,
         links: [],

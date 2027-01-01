@@ -342,10 +342,11 @@ function Suggestion({
           </span>
         )}
       </p>
-      {outcome !== null ? (
+      {outcome !== null && (
         <Decided>{t(`outcome.${outcome}`, { published: String(published) })}</Decided>
-      ) : own ? null : (
-        // 自分が送った案は、自分では決められない（API が断る）
+      )}
+      {/* 自分が送った案は、自分では決められない（API が断る） */}
+      {outcome === null && !own && (
         <div className={actions} data-agent-confirm={t('agent')}>
           {state === 'ready' && at !== null ? (
             <Button

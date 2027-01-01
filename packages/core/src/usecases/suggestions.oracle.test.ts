@@ -1,8 +1,10 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import type { Note, NoteDraft, SessionViewer, TokenViewer, Visibility } from '../domain/note.js';
 import {
+  type BodyText,
   OPEN_READER_SUGGESTIONS_MAX,
   OPEN_SUGGESTIONS_MAX,
+  type ShownPart,
   type Suggestion,
   type SuggestionSender,
   type SuggestionStatus,
@@ -54,17 +56,20 @@ const START = `# 手順\n\n${TARGET}\n\n# 補足\n\n${OTHER}\n\n\`コード\``;
 const COMPLEX = '複雑';
 
 /** 見出し・段落・コードだけの本文の読み取り。番号と、コードは文字として扱わない（本物は packages/adapters の例で確かめる） */
-function blocksOf(body: string): TextBlock[] {
+function textOf(body: string): BodyText {
   const blocks: TextBlock[] = [];
+  const shown: ShownPart[] = [];
   let heading: string | null = null;
   let start = 0;
   for (const line of body.split('\n')) {
     const range = { start, end: start + line.length };
     start = range.end + 1;
+    const plain = /[`#]/.test(line) ? [] : [range];
     if (line.startsWith('# ')) heading = line.slice(2);
-    else if (line !== '') blocks.push({ heading, range, plain: /[`#]/.test(line) ? [] : [range] });
+    else if (line !== '') blocks.push({ heading, range, plain });
+    shown.push(plain[0] ?? line.replace(/^# |`/g, ''));
   }
-  return blocks;
+  return { blocks, shown };
 }
 const headingsIn = (body: string) =>
   [...body.matchAll(/^# (.*)$/gm)].map(({ 1: text = '', index: offset }) => ({
@@ -251,7 +256,7 @@ function world(
     clock: { now: () => at },
     markdown: {
       textBlocks: async (body: string) =>
-        renders && !body.includes(COMPLEX) ? blocksOf(body) : null,
+        renders && !body.includes(COMPLEX) ? textOf(body) : null,
       render: async (body: string) => (renders ? { headings: headingsIn(body) } : null),
     } as unknown as Parameters<typeof createSuggestion>[0]['markdown'],
   };
@@ -1350,7 +1355,7 @@ const SELECTIONS = {
     answer: 'original_not_plain',
   },
   どれか分からない文: {
-    input: { exact: '段落', prefix: '', suffix: '' },
+    input: { exact: '段落', prefix: 'の', suffix: '。' },
     answer: 'text_not_unique',
   },
   番号になる文: { input: { replacement: 'を#1' }, answer: 'replacement_not_plain' },
@@ -1373,7 +1378,7 @@ const sending: Sending = {
   open: { mine: 0, others: 0, tokens: 0 },
 };
 /** 読者 u-4 が読んだ、公開中の本文。下書きは別の段落が書きかけ */
-const PUBLISHED = `${START}\n\nこの段落`;
+const PUBLISHED = `${START}\n\nこの段落。\n\nその段落。`;
 const DRAFT = START.replace(OTHER, '書きかけ');
 const MINE = OPEN_READER_SUGGESTIONS_MAX;
 const ALL = OPEN_SUGGESTIONS_MAX;

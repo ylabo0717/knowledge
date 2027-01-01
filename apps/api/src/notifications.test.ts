@@ -100,7 +100,7 @@ function setup() {
     version: 'dev',
     webOrigin: 'https://knowledge.example.com',
     markdown: {
-      textBlocks: async () => [],
+      textBlocks: async () => ({ blocks: [], shown: [] }),
       // 本文の @ユーザー名 を読み、行を一文とする
       render: async (markdown, resolve) => {
         const handles = [...markdown.matchAll(/@([a-z]+)/g)].map((m) => m[1] ?? '');

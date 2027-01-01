@@ -43,7 +43,7 @@ import { remarkContainerBlock } from './container-block.ts';
 import { remarkEscapedMarks, remarkRestoreMarks } from './escaped-marks.ts';
 import { remarkMathText } from './math-text.ts';
 import { rehypeMermaid } from './mermaid.ts';
-import { paragraphsIn, remarkKeepChildren, type TextBlock } from './text-blocks.ts';
+import { paragraphsIn, remarkKeepChildren, type ShownPart, type TextBlock } from './text-blocks.ts';
 import { remarkWikiLinkSyntax, titleOf, type WikiLink } from './wiki-link.ts';
 
 /**
@@ -1515,26 +1515,27 @@ function noteTree(options: RenderOptions, collected: Collected) {
 }
 
 /**
- * 本文の段落（原文の順）と、そのまま画面に出る所。公開するときと同じ読み方で、画面と違う所を文字と見なさない。
+ * 本文の段落（原文の順）と、そのまま画面に出る所と、画面に出る文字。公開するときと同じ読み方で、画面と違う所を文字と見なさない。
  * リンク先は解決しない（どこが文字かは、リンク先の有無によらない）
  */
-export function textBlocks(markdown: string): TextBlock[] {
+export function textBlocks(markdown: string): { blocks: TextBlock[]; shown: ShownPart[] } {
   const headings: Heading[] = [];
   const kept = new Map();
   const note = noteTree({}, emptyCollected())
     .use(rehypeHeadingAnchors(headings))
     .use(remarkKeepChildren, kept);
   const tree = note.parse(markdown);
-  const paragraphs = paragraphsIn(tree, markdown, kept);
+  const { paragraphs, shown } = paragraphsIn(tree, markdown, kept);
   // 見出しの文字は、公開するときと同じ手順で見出しだけを変換して読む。参照の形のリンクと画像には定義が要る
   const parts = tree.children.filter(({ type }) => type === 'heading' || type === 'definition');
   note.runSync({ ...tree, children: parts });
   let next = 0;
-  return paragraphs.map((paragraph) => {
+  const blocks = paragraphs.map((paragraph) => {
     while ((headings[next]?.offset ?? Number.POSITIVE_INFINITY) < paragraph.range.start) next++;
     const heading = headings[next - 1]?.text ?? '';
     return { heading: heading.trim() === '' ? null : heading, ...paragraph };
   });
+  return { blocks, shown };
 }
 
 export async function renderNote(

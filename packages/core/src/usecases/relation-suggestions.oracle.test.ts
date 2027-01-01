@@ -145,7 +145,7 @@ function world(body: string, relations: NoteRelation[], suggestions: Suggestion[
         rendered.push(text);
         return text.includes(COMPLEX) ? null : { headings: headingsIn(text) };
       },
-      textBlocks: async () => [],
+      textBlocks: async () => ({ blocks: [], shown: [] }),
     } as unknown as Parameters<typeof applySuggestion>[0]['markdown'],
   };
   return { deps, current, suggestions, rendered };

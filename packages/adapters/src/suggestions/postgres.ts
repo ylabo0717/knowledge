@@ -149,17 +149,6 @@ const from = (noteId: string, sender: SuggestionSender | null) =>
         : eq(noteSuggestions.readerId, sender.userId),
   );
 
-const toSender = ({
-  tokenId,
-  readerId,
-}: {
-  tokenId: string | null;
-  readerId: string | null;
-}): SuggestionSender[] => [
-  ...(tokenId === null ? [] : [{ kind: 'token' as const, tokenId }]),
-  ...(readerId === null ? [] : [{ kind: 'reader' as const, userId: readerId }]),
-];
-
 /** 書いた案を、同じトランザクションで読む */
 async function read(tx: Tx, noteId: string, id: string): Promise<Suggestion> {
   const [row] = await select(tx, inNote(noteId, id));

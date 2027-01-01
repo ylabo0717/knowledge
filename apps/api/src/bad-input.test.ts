@@ -682,7 +682,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
 
   // 自分のノートには送れないので、読むだけのノートに送る
   const correction = {
-    ...{ exact: '検索の本文', prefix: '', suffix: '', revision: theirs.revision },
+    ...{ exact: '検索の本文', prefix: '見出し\n', suffix: '', revision: theirs.revision },
     ...{ replacement: '別の本文', reason: '理由' },
   };
   const corrected = await call<{ id: string }>(

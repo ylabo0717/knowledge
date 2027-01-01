@@ -1,4 +1,5 @@
 import { differs, oracleProperty, pass, violation } from '@tanstack/oracles';
+import type { Nodes as HastNodes } from 'hast';
 import { fromHtml } from 'hast-util-from-html';
 import { visit } from 'unist-util-visit';
 import { renderNote, textBlocks } from './index.js';
@@ -127,7 +128,7 @@ oracleProperty({
   driver: async (input, observe) => {
     const { body } = written(input);
     try {
-      const found = textBlocks(body).flatMap(({ plain }) => plain);
+      const found = textBlocks(body).blocks.flatMap(({ plain }) => plain);
       observe(
         '文字',
         found.map(({ start, end }) => [start, end]),
@@ -184,6 +185,126 @@ oracleProperty({
               }
             : o,
         ),
+    },
+  ],
+});
+
+/** 段落のほかの、本文に並べる書き方と、画面に出ると分かる文字 */
+const BLOCKS: Record<string, [markdown: string, known: string]> = {
+  見出し: ['## 見出し **強い** #12', '見出し強い'],
+  下線の見出し: ['下線の見出し\n===', '下線の見出し'],
+  表: ['| 列 | **太** |\n| --- | --- |\n| 値 a | `b` |', '列太値ab'],
+  コード: ['```ts\nconst a = 1;\n\n終わり\n```', 'consta=1;終わり'],
+  名前のあるコード: ['```ts:名前.ts\nconst b = 2;\n```', 'constb=2;'],
+  字下げのコード: ['    字下げ\n    続き', '字下げ続き'],
+  図: ['```mermaid\ngraph TD;\nA-->B;\n```', ''],
+  数式: ['$$\nx + y\n$$', ''],
+  キャプションのある画像: ['![代わりの文](https://example.com/a.png)\n*説明の文*', '説明の文'],
+  折りたたみ: [':::details 題の文\n中の文\n:::', '中の文'],
+  題のない折りたたみ: [':::details\n中の文\n:::', '中の文'],
+  メッセージ: [':::message\n補足の文\n:::', '補足の文'],
+  リスト: ['- [ ] する\n- **した**\n  1. 中の項目', 'するした中の項目'],
+  引用: ['> 引用の文\n> 続き', '引用の文続き'],
+  区切り線: ['---', ''],
+  HTML: ['<div>\n箱の中\n</div>', ''],
+  ファイル: ['[資料.pdf](/files/01890000-0000-7000-8000-000000000001/資料.pdf)', ''],
+  脚注: ['注のある文[^1]\n\n[^1]: 注の文', '注のある文'],
+};
+const blocks = Object.keys(BLOCKS);
+const documents = [
+  ...histories.map((input) => ({
+    label: `${input.place}: ${input.pieces.join('・')}`,
+    body: written(input).body,
+    known: null,
+  })),
+  ...blocks.flatMap((a) =>
+    blocks.map((b) => {
+      const [first, known] = BLOCKS[a] ?? ['', ''];
+      // 脚注を 2 回書くと、あとの定義は読まれない
+      const [second, rest] = (a === '脚注' && b === a ? null : BLOCKS[b]) ?? ['', ''];
+      return {
+        label: `${a}・${b}`,
+        body: [first, '間の文', second, '終わりの文'].join('\n\n'),
+        known: `${known}間の文${rest}終わりの文`,
+      };
+    }),
+  ),
+];
+const withoutSpaces = (text: string) => text.replace(/\s/g, '');
+
+/** 読む画面の本文の文字として、画面が読むもの（apps/web/lib/body-quote.ts の readBodyText と同じものを除く） */
+async function readText(body: string): Promise<string> {
+  let text = '';
+  const read = (node: HastNodes) => {
+    if (node.type === 'text') text += node.value;
+    if (!('children' in node)) return;
+    if (node.type === 'element') {
+      const { className, dataFootnoteRef, dataFootnoteBackref } = node.properties;
+      const classes = Array.isArray(className) ? className : [];
+      if (dataFootnoteRef !== undefined || dataFootnoteBackref !== undefined) return;
+      if (['button', 'svg'].includes(node.tagName)) return;
+      if (['mermaid', 'sr-only', 'details-untitled'].some((name) => classes.includes(name))) return;
+    }
+    node.children.forEach(read);
+  };
+  read(fromHtml((await renderNote(body)).html, { fragment: true }));
+  return withoutSpaces(text);
+}
+
+oracleProperty({
+  id: 'shown-text',
+  owns: [
+    'src/index.ts#textBlocks',
+    'src/text-blocks.ts#paragraphsIn',
+    'src/text-blocks.ts#isBareUrl',
+    'src/text-blocks.ts#leafParts',
+    'src/text-blocks.ts#textParts',
+    'src/text-blocks.ts#linesIn',
+  ],
+  law: {
+    statement:
+      '画面に出る文字を、読む画面と同じ順に、余りも抜けもなく返す。決められない所だけを null にし、違う文字を返さない。段落の文字は、書いた所を返す。',
+    authority: 'issue #207（読者が画面で選んだ 1 か所を、推測せずに決める）',
+    limits:
+      '段落の中の書き方の並びと、18 種類の塊を 2 つずつ。空白の違いは見ない。リンク先のカードと、画面が足す部品は画面の側の検査で確かめる。',
+  },
+  histories: documents,
+  label: ({ label }) => label,
+  model: ({ known }) => known,
+  driver: async ({ body }, observe) => {
+    const page = await readText(body);
+    const { shown: parts, blocks: paragraphs } = textBlocks(body);
+    const texts = parts.map((part) =>
+      part === null
+        ? null
+        : withoutSpaces(typeof part === 'string' ? part : body.slice(part.start, part.end)),
+    );
+    // null の所を好きな長さの文字とみなして、画面の文字の初めから終わりまで合わせる
+    let ends = new Set([0]);
+    for (const text of texts) {
+      const next = new Set<number>();
+      for (const end of ends) {
+        if (text === null) for (let i = end; i <= page.length; i++) next.add(i);
+        else if (page.startsWith(text, end)) next.add(end + text.length);
+      }
+      ends = next;
+    }
+    observe('画面', ends.has(page.length) ? '同じ' : { page, texts });
+    observe('分かる文字', texts.join(''));
+    const ranges = parts.filter((part) => part !== null && typeof part === 'object');
+    observe('段落', JSON.stringify(ranges) === JSON.stringify(paragraphs.flatMap((p) => p.plain)));
+  },
+  check: (_, [page, texts, ranges], known) =>
+    differs('画面', '画面と同じ文字', page?.value, '同じ') ??
+    (known === null ? null : differs('分かる文字', '分かる文字を返す', texts?.value, known)) ??
+    differs('段落', '段落の文字は書いた所', ranges?.value, true) ??
+    pass,
+  calibrations: [
+    {
+      name: '見出しの文字が抜ける',
+      history: { enumerated: '見出し・見出し' },
+      law: '画面と同じ文字',
+      corrupt: ([, ...rest]) => [{ checkpoint: '画面', value: { texts: ['間の文'] } }, ...rest],
     },
   ],
 });

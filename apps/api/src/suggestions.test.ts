@@ -756,6 +756,13 @@ describe('読者からの修正提案（/api/v1/notes/{id}/reader-suggestions）
     reason: string | null;
     revision: number;
   }
+  /** 画面で読んだ文字の中の、最初の exact の前後 */
+  const around = (body: string, exact: string) => {
+    const shown = body.replace(/^# |^\| - \|\n|^\| | \|$|\]\([^)]*\)|[`[]/gm, '').trimEnd();
+    const at = shown.indexOf(exact);
+    const end = at + exact.length;
+    return { prefix: shown.slice(Math.max(0, at - 32), at), suffix: shown.slice(end, end + 32) };
+  };
   /** 公開中のノートと、それを読む bob。suggest は、公開中の 1 版目を読んで送る */
   const published = async (body = BODY) => {
     const api = setup();
@@ -764,7 +771,7 @@ describe('読者からの修正提案（/api/v1/notes/{id}/reader-suggestions）
     const path = `/notes/${n.id}/reader-suggestions`;
     const suggest = (exact: string, replacement: string, more = {}, by = bob.session) =>
       api.send<Sent>(by, `POST ${path}`, {
-        ...{ exact, prefix: '', suffix: '', revision: 1, replacement },
+        ...{ exact, ...around(body, exact), revision: 1, replacement },
         ...more,
       });
     const sent = async (by = bob.session) =>
@@ -811,12 +818,19 @@ describe('読者からの修正提案（/api/v1/notes/{id}/reader-suggestions）
   });
 
   it('同じ文がいくつもあっても、前後の文字で選んだ所を決め、決まらなければ断る', async () => {
-    const { n, suggest } = await published('鍵を回す。\n\n鍵を抜く。\n');
-    expect((await suggest('鍵を', 'かぎを')).body).toMatchObject({ code: 'TEXT_NOT_UNIQUE' });
-    const second = await suggest('鍵を', 'かぎを', { suffix: '抜く。' });
+    const { n, suggest } = await published(
+      '鍵を回す。\n\n鍵を抜く。\n\n鍵を置く。\n\n鍵を置く。\n',
+    );
+    const unclear = { prefix: '。\n', suffix: '置く。' };
+    expect((await suggest('鍵を', 'かぎを', unclear)).body).toMatchObject({
+      code: 'TEXT_NOT_UNIQUE',
+    });
+    const second = await suggest('鍵を', 'かぎを', { prefix: '。\n', suffix: '抜く。' });
     expect(second.status).toBe(201);
     expect((await n.apply(second.body.id)).status).toBe(200);
-    expect((await n.draft()).markdown).toBe('鍵を回す。\n\nかぎを抜く。\n');
+    expect((await n.draft()).markdown).toBe(
+      '鍵を回す。\n\nかぎを抜く。\n\n鍵を置く。\n\n鍵を置く。\n',
+    );
   });
 
   it.each([

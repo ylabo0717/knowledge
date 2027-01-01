@@ -259,16 +259,16 @@ describe('公開中の版を読んだ人が選んだ文と、本物の Markdown'
       '鍵を回す。\n\n★を抜く。',
     ],
     [
-      '同じ文がリンクにもあり、前の字まで広げて選んだ所',
+      '同じ文がリンクにもある所',
       '[鍵](https://example.com/)と鍵の話',
-      ['鍵', 'と鍵', 'の話'],
-      '[鍵](https://example.com/)★の話',
+      ['鍵と', '鍵', 'の話'],
+      '[鍵](https://example.com/)と★の話',
     ],
     [
-      '同じ文が表にもあり、前の字まで広げて選んだ所',
-      '| 列 |\n| --- |\n| 鍵 |\n\n箱の鍵の話',
-      ['箱', 'の鍵', 'の話'],
-      '| 列 |\n| --- |\n| 鍵 |\n\n箱★の話',
+      '同じ文の一部がコードにもある所',
+      '`foo_bar` と foobar と 2 * 3',
+      ['foo_bar と ', 'foobar', ' と 2 * 3'],
+      '`foo_bar` と ★ と 2 * 3',
     ],
     [
       '同じ文が見出しにもある所',
@@ -292,11 +292,19 @@ describe('公開中の版を読んだ人が選んだ文と、本物の Markdown'
 
   it.each<[string, string, [string, string, string], string]>([
     [
-      'リンクの文字と同じ文が、ほかにもある所',
-      '[鍵](https://example.com/)と鍵の話',
-      ['鍵と', '鍵', 'の話'],
-      'text_not_unique',
+      '文字参照で書いた同じ文の所',
+      '手順\n\n手&#38918;\n\n終',
+      ['手順\n', '手順', '\n終'],
+      'original_not_plain',
     ],
+    [
+      '同じ文が前にある、装飾をまたぐ文',
+      '手順\n\n[x](手順a)\n\n手**順**\n\n終',
+      ['手順\nx\n', '手順', '\n終'],
+      'original_not_plain',
+    ],
+    ['記法の記号だけ', '*あ* と 2 * 3', ['あ と 2 ', '*', ' 4'], 'original_not_plain'],
+    ['見えない文字だけ', 'あ\n\nい', ['あ', '\n', 'い'], 'original_not_plain'],
     [
       'リンクだけにある文',
       '[鍵](https://example.com/)の話',
@@ -306,7 +314,7 @@ describe('公開中の版を読んだ人が選んだ文と、本物の Markdown'
     ['表のセル', '| 列 |\n| --- |\n| 鍵 |', ['列\n', '鍵', ''], 'original_not_plain'],
     ['HTML の中', '<details><summary>鍵</summary></details>', ['', '鍵', ''], 'original_not_plain'],
     ['装飾をまたぐ文', 'とても**大事**な鍵', ['とて', 'も大事', 'な'], 'original_not_plain'],
-    ['見分けられない 2 か所', '鍵の話\n\n鍵の話', ['', '鍵の話', ''], 'text_not_unique'],
+    ['見分けられない 2 か所', '鍵の話\n\n鍵の話', ['', '鍵の話', '\n鍵の話'], 'text_not_unique'],
   ])('%s は、推測せずに断る', async (_, body, selected, kind) => {
     const note = await setup(body);
     expect(await note.read(selected, '★')).toEqual({ kind });

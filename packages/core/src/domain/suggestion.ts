@@ -30,10 +30,20 @@ export interface TextBlock {
   plain: readonly BodyRange[];
 }
 
-/** 本文と、その段落（MarkdownRenderer.textBlocks） */
-export interface ParsedBody {
-  body: string;
+/**
+ * 画面に出る文字を、出る順に分けたもの。原文の範囲は、TextBlock の plain の所。文字列は、画面には出るが原文とそろわない文字
+ * （装飾・コード・見出し・表の中など）。null は、画面に何が出るか分からない所（番号・名前・URL・数式・画像・図など）
+ */
+export type ShownPart = BodyRange | string | null;
+
+/** 本文の段落と、画面に出る文字（MarkdownRenderer.textBlocks） */
+export interface BodyText {
   blocks: readonly TextBlock[];
+  shown: readonly ShownPart[];
+}
+
+export interface ParsedBody extends BodyText {
+  body: string;
 }
 
 /** 直す文がある所。版が進んでも同じ所を見分けられるよう、位置ではなく、見出しと段落の全文で指す */
@@ -175,6 +185,15 @@ export function targetOf(
     const written = body.slice(section.start, section.end).includes(original);
     return written ? 'original_not_plain' : 'text_not_found';
   }
+  return confirmed(parsed, target, original);
+}
+
+/** 下書きに入れるときと同じ見分け方（locate）で決まるなら、指し方と、いまの位置 */
+function confirmed(
+  parsed: ParsedBody,
+  target: TextTarget,
+  original: string,
+): { target: TextTarget; at: number } | Exclude<PlaceRefusal, 'text_not_found'> {
   if (target.paragraph.length > SUGGESTION_PARAGRAPH_MAX_LENGTH) return 'paragraph_too_long';
   const at = locate(parsed, { target, original });
   if (typeof at === 'number') return { target, at };
@@ -188,90 +207,83 @@ export interface ReadText {
   suffix: string;
 }
 
-const startsOf = (text: string, part: string): number[] => {
-  const starts: number[] = [];
-  for (let at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + 1)) starts.push(at);
-  return starts;
-};
-
-/** 画面に出ない記法の字。続けて読むと、装飾やリンクをまたぐ文が現れる */
-const withoutMarks = (text: string) => text.replace(/<[^<>]*>|\]\([^()]*\)|[*_~`\\[]/g, '');
-
-const LETTER = /^[\p{L}\p{N}]$/u;
-/** 行を改める所。画面に出ない行頭の記法と、表のセルの境も、画面では行を改める */
-const LINE_START = /(?:\||\n[ \t]*(?:(?:#{1,6}|[-*+]|\d{1,9}[.)])[ \t]+|>[ \t]*)*)[ \t]*$/;
-const LINE_END = /^[ \t]*(?:\r?\n|\|)/;
-/** 行を改める所かを見分けるのに読む文字の数。1 行が長い本文でも、手間が行の長さによらないようにする */
-const NEAR = 64;
-
-/** 原文の at にある文の隣の字が、画面で読んだ文の隣の字と食い違うか。ほかの記法の字は画面に出ないので、食い違うとはしない */
-function differsNearby(body: string, at: number, { exact, prefix, suffix }: ReadText): boolean {
-  const end = at + exact.length;
-  const before = (at <= NEAR ? '\n' : '') + body.slice(Math.max(0, at - NEAR), at);
-  const after = body.slice(end, end + NEAR) + (body.length <= end + NEAR ? '\n' : '');
-  const differs = (written: string | undefined, shown: string | undefined, breaks: boolean) =>
-    shown !== undefined &&
-    (breaks
-      ? LETTER.test(shown)
-      : written !== undefined && LETTER.test(written) && written !== shown);
-  return (
-    differs(before.at(-1), prefix.at(-1), LINE_START.test(before)) ||
-    differs(after[0], suffix[0], LINE_END.test(after))
-  );
+/** 画面と原文では、行の改め方も、間に入る空白も違うので、比べるときは空白を除く */
+const withoutSpaces = (text: string) => text.replace(/\s+/g, '');
+/** from から先の、空白を除いて数えて n 番目の字の位置 */
+function nthLetter(text: string, from: number, n: number): number {
+  let at = from;
+  for (let rest = n; at < text.length; at++) {
+    if (!/\s/.test(text[at] ?? '') && rest-- === 0) break;
+  }
+  return at;
 }
+/** 画面に何が出るか分からない所に置く、文字ではない字 */
+const UNKNOWN = '\uFFFF';
 
-/** 文字のまま画面に出る range の中の at にある文が、読んだ文でありうるか。前後の字を、分かる所まで比べる */
-function mayBeRead(
-  body: string,
-  range: BodyRange,
-  at: number,
-  { exact, prefix, suffix }: ReadText,
-): boolean {
-  const before = body.slice(range.start, at);
-  const after = body.slice(at + exact.length, range.end);
+/**
+ * 画面に出る文字をつないだものの at にある length 字の前後が、読んだ前後と合うか。前後が空なのは、本文の先頭か末尾のときだけ。
+ * 分からない所から先は比べられないので、前も後ろもすぐに分からない所なら、合うとはしない
+ */
+function surroundedBy(shown: string, at: number, length: number, { prefix, suffix }: ReadText) {
+  const end = at + length;
+  const before = shown.slice(Math.max(0, at - Math.max(1, prefix.length)), at);
+  const after = shown.slice(end, end + Math.max(1, suffix.length));
+  const from = before.lastIndexOf(UNKNOWN) + 1;
+  const to = after.indexOf(UNKNOWN);
+  if (from > 0 && from === before.length && to === 0) return false;
   return (
-    (before.endsWith(prefix) || prefix.endsWith(before)) &&
-    (after.startsWith(suffix) || suffix.startsWith(after))
+    (from > 0 ? prefix.endsWith(before.slice(from)) : prefix === before) &&
+    (to >= 0 ? suffix.startsWith(after.slice(0, to)) : suffix === after)
   );
 }
 
 /**
- * 公開中の本文で読んだ文の、指し方と、位置。原文には同じ文がほかにもあるので、前後の字と食い違うものを除き、残りがちょうど 1 つで、
- * 下書きに入れるときと同じ見分け方（locate）でも 1 つに決まるときだけ預かる。どれか分からなければ、推測せずに断る
+ * 公開中の本文で読んだ文の、指し方と、位置。画面に出る文字の中で、前後の文字まで合う所がちょうど 1 つあり、そこが文字のまま画面に出る所で、
+ * 下書きに入れるときと同じ見分け方でも 1 つに決まるときだけ預かる。どれか分からなければ、推測せずに断る
  */
 export function targetOfRead(
   parsed: ParsedBody,
-  read: ReadText,
+  { exact, prefix, suffix }: ReadText,
 ): { target: TextTarget; at: number } | Exclude<PlaceRefusal, 'text_not_found'> {
-  const { body, blocks } = parsed;
-  const { exact } = read;
-  const starts = startsOf(body, exact);
-  if (starts.length === 0) return 'original_not_plain';
-  // 装飾やリンクをまたいで同じ文に見える所は、原文では続いていないので比べられない
-  if (startsOf(withoutMarks(body), withoutMarks(exact)).length > starts.length) {
+  const { body, blocks, shown } = parsed;
+  const read = {
+    exact: withoutSpaces(exact),
+    prefix: withoutSpaces(prefix),
+    suffix: withoutSpaces(suffix),
+  };
+  if (read.exact === '') return 'original_not_plain';
+  // 前後を 1 字も比べられないのに、先頭か末尾の文と取り違えない
+  if ((prefix !== '' && read.prefix === '') || (suffix !== '' && read.suffix === '')) {
     return 'text_not_unique';
   }
-  /** ありうる所。block がなければ、文字のまま画面に出る所ではない */
-  const possible: { at: number; block: TextBlock | undefined }[] = [];
-  for (const at of starts) {
-    if (differsNearby(body, at, read)) continue;
-    const shows = ({ start, end }: BodyRange) => start <= at && at + exact.length <= end;
-    const block = blocks.find(({ plain }) => plain.some(shows));
-    const range = block?.plain.find(shows);
-    if (range === undefined || mayBeRead(body, range, at, read)) possible.push({ at, block });
+  let text = '';
+  /** 原文の範囲と、つないだ文字の中の位置 */
+  const written: { range: BodyRange; start: number; end: number }[] = [];
+  for (const part of shown) {
+    const start = text.length;
+    if (part === null) text += UNKNOWN;
+    else if (typeof part === 'string') text += withoutSpaces(part);
+    else {
+      text += withoutSpaces(body.slice(part.start, part.end));
+      written.push({ range: part, start, end: text.length });
+    }
   }
-  if (possible.every(({ block }) => block === undefined)) return 'original_not_plain';
-  const [found, another] = possible;
-  if (found?.block === undefined || another !== undefined) return 'text_not_unique';
-  const { at, block } = found;
-  const { heading, range } = block;
-  const target = {
-    heading,
-    paragraph: body.slice(range.start, range.end),
-    start: at - range.start,
-  };
-  if (target.paragraph.length > SUGGESTION_PARAGRAPH_MAX_LENGTH) return 'paragraph_too_long';
-  return locate(parsed, { target, original: exact }) === at ? { target, at } : 'text_not_unique';
+  let found: number | undefined;
+  for (let at = text.indexOf(read.exact); at >= 0; at = text.indexOf(read.exact, at + 1)) {
+    if (!surroundedBy(text, at, read.exact.length, read)) continue;
+    if (found !== undefined) return 'text_not_unique';
+    found = at;
+  }
+  const holds = ({ start, end }: BodyRange) =>
+    found !== undefined && start <= found && found + read.exact.length <= end;
+  const part = written.find(holds);
+  if (found === undefined || part === undefined) return 'original_not_plain';
+  const at = nthLetter(body, part.range.start, found - part.start);
+  const block = blocks.find(({ range: { end } }) => at < end);
+  if (block === undefined || !body.startsWith(exact, at)) return 'original_not_plain';
+  const { heading, range: whole } = block;
+  const paragraph = body.slice(whole.start, whole.end);
+  return confirmed(parsed, { heading, paragraph, start: at - whole.start }, exact);
 }
 
 /** start にある original を replacement に替えた本文 */

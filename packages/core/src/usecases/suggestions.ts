@@ -319,8 +319,8 @@ async function parse(
   { userId }: Viewer,
   body: string,
 ): Promise<ParsedBody | null> {
-  const blocks = await markdown.textBlocks(body, userId);
-  return blocks && { body, blocks };
+  const text = await markdown.textBlocks(body, userId);
+  return text && { body, ...text };
 }
 
 /** at にある文だけを替えた本文。文字だけの置き換えにならなければ、理由を返す */
@@ -615,9 +615,9 @@ export const closeSuggestion = (
   id: string,
   outcome: 'declined' | 'handled',
 ): Promise<CloseSuggestionResult | OwnSuggestion> =>
-  close<'own_suggestion'>(deps, viewer, noteId, id, outcome, (note, suggestion) => {
-    if (!canReadDraft(note, viewer)) return 'not_found';
-    return isOwn(viewer, suggestion) ? 'own_suggestion' : null;
+  close<OwnSuggestion>(deps, viewer, noteId, id, outcome, (note, suggestion) => {
+    if (!canReadDraft(note, viewer)) return { kind: 'not_found' };
+    return isOwn(viewer, suggestion) ? { kind: 'own_suggestion' } : null;
   });
 
 /**
@@ -631,7 +631,9 @@ export const withdrawSuggestion = (
   id: string,
 ): Promise<CloseSuggestionResult> =>
   close<never>(deps, viewer, noteId, id, 'withdrawn', (note, { origin }) =>
-    canReadDraft(note, viewer) && isSameSender(origin, senderOf(viewer)) ? null : 'not_found',
+    canReadDraft(note, viewer) && isSameSender(origin, senderOf(viewer))
+      ? null
+      : { kind: 'not_found' },
   );
 
 /** 読者として送った修正提案を取り下げる（POST /notes/{id}/reader-suggestions/{sid}/withdraw）。いまノートを読めなければ not_found */
@@ -642,29 +644,29 @@ export const withdrawReaderSuggestion = (
   id: string,
 ): Promise<CloseSuggestionResult> =>
   close<never>(deps, viewer, noteId, id, 'withdrawn', (note, suggestion) =>
-    isReadBy(note, viewer) && isOwn(viewer, suggestion) ? null : 'not_found',
+    isReadBy(note, viewer) && isOwn(viewer, suggestion) ? null : { kind: 'not_found' },
   );
 
 /** 案を outcome で閉じる。もう同じ形で閉じていれば、変えずに成功にする（応答だけが届かなかった送り直し） */
-async function close<R extends string>(
+async function close<R extends { kind: string }>(
   deps: Pick<SuggestionDeps, 'suggestions' | 'notes' | 'clock'>,
   viewer: Viewer,
   noteId: string,
   id: string,
   outcome: SuggestionClosing['outcome'],
   /** 閉じてよければ null。だめなら、その理由 */
-  deny: (note: NoteForSuggestion, suggestion: Suggestion) => R | 'not_found' | null,
-): Promise<CloseSuggestionResult | { kind: R }> {
+  deny: (note: NoteForSuggestion, suggestion: Suggestion) => R | { kind: 'not_found' } | null,
+): Promise<CloseSuggestionResult | R> {
   const seen = await deps.suggestions.find(noteId, id);
   if (seen === null || !(await isShown(deps, viewer, seen))) return { kind: 'not_found' };
-  type Decision = CloseSuggestionResult | { kind: R };
+  type Decision = CloseSuggestionResult | R;
   const closed = await deps.suggestions.close<Decision>(
     noteId,
     id,
     (note, suggestion): SuggestionClosing | Decision => {
       if (note === null || suggestion === null) return { kind: 'not_found' };
       const denied = deny(note, suggestion);
-      if (denied !== null) return { kind: denied } as { kind: R };
+      if (denied !== null) return denied;
       const { status } = suggestion;
       if (status === 'open') return { outcome, by: viewer.userId, at: deps.clock.now() };
       if (status === outcome) return { kind: 'closed', suggestion };
