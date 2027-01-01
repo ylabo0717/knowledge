@@ -187,6 +187,12 @@ const BODIES: Record<string, Record<string, unknown>> = {
   'PATCH /notes/{id}/draft/section': { heading: '手順', newText: '書き直した節' },
   'PATCH /notes/{id}/draft/relations': { remove: ['relation-1'] },
   'POST /notes/{id}/edit-suggestions': { original: '本文', replacement: '文', reason: '短くする' },
+  'POST /notes/{id}/relation-suggestions': {
+    kind: 'supplements',
+    source: { evidence: '一' },
+    target: { noteId: '019b0000-0000-7000-8000-000000000000', revision: 1, evidence: '二' },
+    reason: '詳しい手順がある',
+  },
   'POST /notes/{id}/edit-suggestions/{suggestionId}/apply': {},
   'POST /notes/{id}/edit-suggestions/{suggestionId}/close': { outcome: 'declined' },
   'POST /notes/{id}/views': {},
@@ -427,6 +433,7 @@ describe('GET /openapi.json の文書どおりに送る', () => {
       'GET /notes/{id}/edit-suggestions',
       'POST /notes/{id}/edit-suggestions',
       'POST /notes/{id}/edit-suggestions/{suggestionId}/withdraw',
+      'POST /notes/{id}/relation-suggestions',
     ]);
   });
 
@@ -522,6 +529,7 @@ describe('GET /openapi.json の文書どおりに送る', () => {
       'POST /notes/{id}/revisions/{number}/restore',
       'DELETE /comments/{id}',
       'POST /notes/{id}/edit-suggestions',
+      'POST /notes/{id}/relation-suggestions',
       'POST /notes/{id}/edit-suggestions/{suggestionId}/apply',
       'PATCH /books/{id}',
       'DELETE /books/{id}',
@@ -648,6 +656,7 @@ describe('書き込み前の確認条件', () => {
     'PUT /notes/{id}/bookmark/review': ['bookmarkedAt', 'revision'],
     'POST /notes/{id}/takeover': ['sessionGeneration'],
     'POST /notes/{id}/edit-suggestions': ['if-match'],
+    'POST /notes/{id}/relation-suggestions': ['if-match'],
     'POST /notes/{id}/edit-suggestions/{suggestionId}/apply': ['if-match'],
     'POST /notes/{id}/publish': ['if-match', 'publishedRevision', 'visibility'],
     'PUT /notes/{id}/visibility': ['publishedRevision', 'visibility'],

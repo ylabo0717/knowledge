@@ -6,19 +6,28 @@ import {
   listSuggestions,
   type NoteDraft,
   type Suggestion,
+  type SuggestionContent,
+  suggestRelation,
   type Viewer,
   withdrawSuggestion,
 } from '@knowledge/core';
 import type { z } from 'zod';
 import { requireScope, requireSession, requireToken, signedIn } from './authenticate.js';
 import { type AppDeps, os } from './context.js';
-import { scanDraftOutput } from './notes.js';
+import { scanDraftOutput, toConnectedNoteOutput } from './notes.js';
 
-/** 中核の修正提案を応答の形にする */
+function toContentOutput(content: SuggestionContent): z.input<typeof editSuggestion>['content'] {
+  if (content.kind === 'relation') return content;
+  const { target, ...text } = content;
+  const { heading: headingText, paragraph, start } = target;
+  return { ...text, headingText, paragraph, start };
+}
+
+/** 中核の提案を応答の形にする */
 function toSuggestionOutput({
   noteId: _,
   closedBy: _closedBy,
-  content: { target, ...content },
+  content,
   origin,
   createdAt,
   closedAt,
@@ -26,12 +35,7 @@ function toSuggestionOutput({
 }: Suggestion): z.input<typeof editSuggestion> {
   return {
     ...suggestion,
-    content: {
-      ...content,
-      headingText: target.heading,
-      paragraph: target.paragraph,
-      start: target.start,
-    },
+    content: toContentOutput(content),
     origin: { kind: origin.kind, tokenName: origin.tokenName },
     createdAt: createdAt.toISOString(),
     closedAt: closedAt?.toISOString() ?? null,
@@ -43,7 +47,7 @@ const closedData = (suggestion: Suggestion) => ({
   data: { suggestion: toSuggestionOutput(suggestion) },
 });
 
-/** 下書きへの修正提案の手続き */
+/** 下書きへの提案の手続き */
 export function suggestionsRouter(deps: AppDeps) {
   const draftOutput = (viewer: Viewer, draft: NoteDraft) => scanDraftOutput(deps, viewer, draft);
   return {
@@ -81,6 +85,33 @@ export function suggestionsRouter(deps: AppDeps) {
             throw errors.TOO_MANY_SUGGESTIONS();
         }
       }),
+    createRelation: os.suggestions.createRelation
+      .use(signedIn(deps))
+      .use(requireScope)
+      .use(requireToken)
+      .handler(async ({ context: { viewer }, input, errors }) => {
+        const version = input.headers['if-match'];
+        if (version === undefined) throw errors.PRECONDITION_REQUIRED();
+        const { reason, ...relation } = input.body;
+        const { id } = input.params;
+        const result = await suggestRelation(deps, viewer, id, version, relation, reason);
+        switch (result.kind) {
+          case 'saved':
+            return toSuggestionOutput(result.suggestion);
+          case 'not_found':
+            throw errors.NOT_FOUND();
+          case 'conflict':
+            throw errors.CONFLICT({ data: { current: await draftOutput(viewer, result.current) } });
+          case 'refused':
+            throw errors.RELATION_REFUSED({ data: { reason: result.reason } });
+          case 'too_many_relations':
+            throw errors.TOO_MANY_RELATIONS();
+          case 'too_complex':
+            throw errors.HEADINGS_UNAVAILABLE();
+          case 'too_many':
+            throw errors.TOO_MANY_SUGGESTIONS();
+        }
+      }),
     list: os.suggestions.list
       .use(signedIn(deps))
       .use(requireScope)
@@ -90,9 +121,13 @@ export function suggestionsRouter(deps: AppDeps) {
         if (list === null) throw errors.NOT_FOUND();
         return {
           version: list.version,
-          suggestions: list.suggestions.map(({ suggestion, state }) => ({
+          suggestions: list.suggestions.map(({ suggestion, state, relation }) => ({
             ...toSuggestionOutput(suggestion),
             state,
+            relation: relation && {
+              note: toConnectedNoteOutput(relation),
+              problem: relation.problem,
+            },
           })),
         };
       }),
@@ -126,6 +161,10 @@ export function suggestionsRouter(deps: AppDeps) {
           case 'original_not_plain':
           case 'replacement_not_plain':
             throw errors.SUGGESTION_OUTDATED({ data: { reason: 'not_plain' } });
+          case 'refused':
+            throw errors.SUGGESTION_OUTDATED({ data: { reason: result.reason } });
+          case 'too_many_relations':
+            throw errors.TOO_MANY_RELATIONS();
           case 'too_complex':
             throw errors.PARAGRAPHS_UNAVAILABLE();
           case 'body_too_large':

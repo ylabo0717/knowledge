@@ -16,16 +16,27 @@ import {
   type PlaceRefusal,
   replacesTextOnly,
   type Suggestion,
+  type SuggestionContent,
   type TextSuggestion,
   targetOf,
   withReplacement,
 } from '../domain/suggestion.js';
 import type { MarkdownRenderer, SuggestionClosing, SuggestionRepository } from '../ports/index.js';
 import { getDraft, headingsOf, type NoteDeps, type UpdateNoteResult, writeDraft } from './notes.js';
+import { publishedPlaces } from './published-places.js';
+import {
+  type NewRelation,
+  type RelationProblemReason,
+  type RelationRefusal,
+  type ReviewedRelation,
+  reviewRelations,
+  withRelations,
+} from './relations.js';
 
 /**
- * 下書きへの修正提案。出すのはトークン（書き手の外部の AI）、下書きに入れるか見送るかを決めるのは画面のログインだけ。
- * 案も、件数も、下書きを読める人にだけ見せる
+ * 下書きへの提案（本文の修正と、ほかのノートとの関係）。出すのはトークン（書き手の外部の AI）、下書きに入れるか見送るかを決めるのは
+ * 画面のログインだけ。案も、件数も、下書きを読める人にだけ見せる。関係の案は、相手のノートを読めない人には、ないものとして扱う
+ * （相手の根拠の文を持ち、理由にも相手のことを書いてあるため）
  */
 
 interface SuggestionDeps extends Pick<NoteDeps, 'notes' | 'ids' | 'clock'> {
@@ -45,10 +56,7 @@ export interface NewSuggestionInput
 }
 
 export type CreateSuggestionResult =
-  | { kind: 'saved'; suggestion: Suggestion }
-  | { kind: 'not_found' }
-  | { kind: 'conflict'; current: NoteDraft }
-  | { kind: 'heading_not_found' | 'too_many' | PlaceRefusal | ReplacementRefusal };
+  RegisterResult | { kind: 'heading_not_found' | PlaceRefusal | ReplacementRefusal };
 
 /**
  * 修正提案を 1 件預かる（POST /notes/{id}/edit-suggestions）。下書きは変えず、バージョン番号も進めない。
@@ -80,6 +88,67 @@ export async function createSuggestion(
   const next = await replaced(deps, viewer, parsed, place.at, content);
   if (next.kind !== 'replaced') return next;
 
+  return register(deps, viewer, noteId, expectedVersion, content, about);
+}
+
+/** 提案された関係を預かれない理由。too_many_relations は、もう上限まで関係が付いている */
+export type SuggestRelationResult =
+  | RegisterResult
+  | { kind: 'refused'; reason: RelationProblemReason }
+  | { kind: 'too_many_relations' | 'too_complex' };
+
+/**
+ * ほかのノートとの関係の案を 1 件預かる（POST /notes/{id}/relation-suggestions）。下書きは変えない。付けられるかは、書き手が付けるとき
+ * （changeRelations）と同じ決まりで確かめ、付けられない案は預からない
+ */
+export async function suggestRelation(
+  deps: SuggestionDeps,
+  viewer: TokenViewer,
+  noteId: string,
+  expectedVersion: number,
+  relation: NewRelation,
+  reason: string,
+): Promise<SuggestRelationResult> {
+  const draft = await getDraft(deps, viewer, noteId);
+  if (draft === null) return { kind: 'not_found' };
+  if (draft.version !== expectedVersion) return { kind: 'conflict', current: draft };
+  const next = await withRelations(deps, viewer, draft, { add: [relation], remove: [] });
+  if (next.kind === 'too_many') return { kind: 'too_many_relations' };
+  if (next.kind === 'too_complex') return { kind: 'too_complex' };
+  if (next.kind === 'refused') return refusedFor(next);
+  const added = next.relations.at(-1);
+  if (added === undefined) throw new Error('確かめた関係がない');
+  const { id: _, ...checked } = added;
+  return register(
+    deps,
+    viewer,
+    noteId,
+    expectedVersion,
+    { kind: 'relation', relation: checked },
+    {
+      reason,
+      category: null,
+      priority: null,
+      evidence: null,
+    },
+  );
+}
+
+type RegisterResult =
+  | { kind: 'saved'; suggestion: Suggestion }
+  | { kind: 'not_found' }
+  | { kind: 'conflict'; current: NoteDraft }
+  | { kind: 'too_many' };
+
+/** 確かめた案を預ける。案の種類によらず、読める人・バージョン番号・重なり・件数を、行をロックしてから確かめる */
+async function register(
+  deps: SuggestionDeps,
+  viewer: TokenViewer,
+  noteId: string,
+  expectedVersion: number,
+  content: SuggestionContent,
+  about: Pick<Suggestion, 'reason' | 'category' | 'priority' | 'evidence'>,
+): Promise<RegisterResult> {
   type Decision =
     { kind: 'saved'; suggestion: Suggestion } | { kind: 'not_found' | 'conflict' | 'too_many' };
   const saved = await deps.suggestions.create<Decision>(noteId, content, (note, { same, open }) => {
@@ -134,6 +203,8 @@ export interface ListedSuggestion {
   suggestion: Suggestion;
   /** ready は、指す所がいまの下書きに 1 つだけある。needs_review は、変わったかどれか分からない。閉じた案は null */
   state: 'ready' | 'needs_review' | null;
+  /** 関係の案の、相手のノートと、付けられない理由（閉じた案では null）。本文の修正なら null */
+  relation: ReviewedRelation | null;
 }
 
 /**
@@ -153,16 +224,30 @@ export async function listSuggestions(
   const closed = withClosed
     ? await deps.suggestions.listClosed(noteId, tokenId, CLOSED_SUGGESTIONS_LISTED)
     : [];
-  const parsed = open.length === 0 ? null : await parse(deps, viewer, draft.body);
-  const stateOf = ({ content }: Suggestion) =>
-    parsed !== null && typeof locate(parsed, content) === 'number' ? 'ready' : 'needs_review';
-  return {
-    version: draft.version,
-    suggestions: [
-      ...open.map((suggestion) => ({ suggestion, state: stateOf(suggestion) }) as const),
-      ...closed.map((suggestion) => ({ suggestion, state: null })),
-    ],
-  };
+  const all = [...open, ...closed];
+  const needsText = open.some(({ content }) => content.kind === 'text');
+  const parsed = needsText ? await parse(deps, viewer, draft.body) : null;
+  const relations = all.flatMap(({ content }) =>
+    content.kind === 'relation' ? [content.relation] : [],
+  );
+  const reviewed = await reviewRelations(deps, viewer, draft, relations);
+  const suggestions: ListedSuggestion[] = [];
+  for (const suggestion of all) {
+    const { content, status } = suggestion;
+    const isOpen = status === 'open';
+    const stateOf = (ready: boolean) => (isOpen ? (ready ? 'ready' : 'needs_review') : null);
+    if (content.kind === 'text') {
+      const ready = parsed !== null && typeof locate(parsed, content) === 'number';
+      suggestions.push({ suggestion, state: stateOf(ready), relation: null });
+      continue;
+    }
+    const relation = reviewed.shift();
+    if (!relation) continue;
+    const state = stateOf(relation.problem === null);
+    const problem = isOpen ? relation.problem : null;
+    suggestions.push({ suggestion, state, relation: { ...relation, problem } });
+  }
+  return { version: draft.version, suggestions };
 }
 
 /** 案がもう別の形で閉じていて、変えられない */
@@ -177,12 +262,13 @@ export type ApplySuggestionResult =
   | AlreadyClosed
   | ApplyRefusal;
 
-interface ApplyRefusal {
-  kind: LocateRefusal | ReplacementRefusal | 'body_too_large';
-}
+type ApplyRefusal =
+  | { kind: LocateRefusal | ReplacementRefusal | 'body_too_large' | 'too_many_relations' }
+  /** 関係を、いまの下書きと相手には付けられない */
+  | { kind: 'refused'; reason: RelationProblemReason };
 
 /**
- * 修正提案を下書きに入れる（POST /notes/{id}/edit-suggestions/{sid}/apply）。替えるのは案の指す 1 か所だけで、公開はしない。
+ * 修正提案を下書きに入れる（POST /notes/{id}/edit-suggestions/{sid}/apply）。替えるのは案の指す 1 か所か、関係 1 つだけで、公開はしない。
  * 版と編集のセッションの扱いは、書き手の自動保存と同じ。もう入れた案の送り直しは、書き直さずに成功にする。
  * 指す所がいまの下書きで決まらなければ、何も書かずに理由を返す
  */
@@ -200,11 +286,12 @@ export async function applySuggestion(
   // 書き換える所は、行をロックする前に決める。ロックした行のバージョン番号が同じなら、本文も同じ
   const next =
     draft.version === expectedVersion
-      ? await applied(deps, viewer, draft.body, suggestion.content)
+      ? await applied(deps, viewer, draft, suggestion.content)
       : null;
   const result = await writeDraft<ApplyRefusal>(deps, viewer, noteId, expectedVersion, (body) => {
     // 読んだあとに版が進んだ
     if (next === null) return 'conflict';
+    if (next.kind === 'related') return { relations: next.relations, applies: id };
     if (next.kind !== 'replaced') return next;
     if (growsTooLarge(body, next.body)) return { kind: 'body_too_large' };
     return { body: next.body, applies: id };
@@ -229,17 +316,51 @@ export async function applySuggestion(
   return result.kind === 'forbidden' ? { kind: 'not_found' } : result;
 }
 
-/** 案の指す 1 か所だけを替えた、いまの本文 */
+/** 案の指す 1 か所だけを替えた、いまの本文か、案の関係を足した、いまの関係 */
 async function applied(
-  deps: Pick<SuggestionDeps, 'markdown'>,
+  deps: Pick<SuggestionDeps, 'markdown' | 'notes' | 'ids'>,
   viewer: Viewer,
-  body: string,
-  content: TextSuggestion,
-): Promise<{ kind: 'replaced'; body: string } | ApplyRefusal> {
-  const parsed = await parse(deps, viewer, body);
-  if (parsed === null) return { kind: 'too_complex' };
-  const at = locate(parsed, content);
-  return typeof at === 'string' ? { kind: at } : replaced(deps, viewer, parsed, at, content);
+  draft: NoteDraft,
+  content: SuggestionContent,
+): Promise<
+  | { kind: 'replaced'; body: string }
+  | { kind: 'related'; relations: NoteDraft['relations'] }
+  | ApplyRefusal
+> {
+  if (content.kind === 'text') {
+    const parsed = await parse(deps, viewer, draft.body);
+    if (parsed === null) return { kind: 'too_complex' };
+    const at = locate(parsed, content);
+    return typeof at === 'string' ? { kind: at } : replaced(deps, viewer, parsed, at, content);
+  }
+  const { target } = content.relation;
+  // 相手が公開し直されていても、根拠の文が残っていれば付ける。付けた版は、いま確かめた版にする
+  const places = await publishedPlaces(deps.notes, viewer)(target.noteId);
+  if (places === null) return { kind: 'refused', reason: 'target_not_found' };
+  const relation = { ...content.relation, target: { ...target, revision: places.revision } };
+  const next = await withRelations(deps, viewer, draft, { add: [relation], remove: [] });
+  if (next.kind === 'ready') return { kind: 'related', relations: next.relations };
+  if (next.kind === 'refused') return refusedFor(next);
+  return { kind: next.kind === 'too_many' ? 'too_many_relations' : 'too_complex' };
+}
+
+/** 1 つだけ足そうとした関係を、付けられない理由 */
+function refusedFor({ problems: [problem] }: Extract<RelationRefusal, { kind: 'refused' }>): {
+  kind: 'refused';
+  reason: RelationProblemReason;
+} {
+  if (problem === undefined) throw new Error('付けられない理由がない');
+  return { kind: 'refused', reason: problem.reason };
+}
+
+/** 案が、viewer に読めない相手との関係でないか */
+async function isShown(
+  { notes }: Pick<SuggestionDeps, 'notes'>,
+  viewer: Viewer,
+  { content }: Suggestion,
+): Promise<boolean> {
+  if (content.kind === 'text') return true;
+  return (await notes.findSummaries([content.relation.target.noteId], viewer.userId)).length > 0;
 }
 
 /** 開いている案と下書き。もう閉じた案なら、反映の答え */
@@ -257,7 +378,9 @@ async function openSuggestion(
   // 案を先に読む。逆に読むと、間に入った反映のあとの案に、反映の前の下書きを付けて返してしまう
   const suggestion = await deps.suggestions.find(noteId, id);
   const draft = await getDraft(deps, viewer, noteId);
-  if (suggestion === null || draft === null) return { kind: 'not_found' };
+  if (suggestion === null || draft === null || !(await isShown(deps, viewer, suggestion))) {
+    return { kind: 'not_found' };
+  }
   const { status } = suggestion;
   if (status === 'open' || status === 'applied') return { kind: status, suggestion, draft };
   return { kind: 'already_closed', suggestion };
@@ -271,7 +394,7 @@ export type CloseSuggestionResult =
  * 下書きは変えないので、ほかの人が編集していても閉じられる
  */
 export const closeSuggestion = (
-  deps: Pick<SuggestionDeps, 'suggestions' | 'clock'>,
+  deps: Pick<SuggestionDeps, 'suggestions' | 'notes' | 'clock'>,
   viewer: SessionViewer,
   noteId: string,
   id: string,
@@ -283,7 +406,7 @@ export const closeSuggestion = (
  * 同じ人のものでも、ほかのトークンが出した案は、ないときと同じ not_found
  */
 export const withdrawSuggestion = (
-  deps: Pick<SuggestionDeps, 'suggestions' | 'clock'>,
+  deps: Pick<SuggestionDeps, 'suggestions' | 'notes' | 'clock'>,
   viewer: TokenViewer,
   noteId: string,
   id: string,
@@ -295,12 +418,14 @@ const mayClose = (viewer: Viewer, { origin }: Suggestion) =>
 
 /** 案を outcome で閉じる。もう同じ形で閉じていれば、変えずに成功にする（応答だけが届かなかった送り直し） */
 async function close(
-  deps: Pick<SuggestionDeps, 'suggestions' | 'clock'>,
+  deps: Pick<SuggestionDeps, 'suggestions' | 'notes' | 'clock'>,
   viewer: Viewer,
   noteId: string,
   id: string,
   outcome: SuggestionClosing['outcome'],
 ): Promise<CloseSuggestionResult> {
+  const seen = await deps.suggestions.find(noteId, id);
+  if (seen === null || !(await isShown(deps, viewer, seen))) return { kind: 'not_found' };
   const closed = await deps.suggestions.close<CloseSuggestionResult>(
     noteId,
     id,

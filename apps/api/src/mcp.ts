@@ -871,6 +871,16 @@ function createServer(
     (args) => api.suggestions.create(withIfMatch(args)),
   );
   tool(
+    contract.suggestions.createRelation,
+    'create_relation_suggestion',
+    {
+      suffix: `。公開もしない。get_note で相手の節を読み、両方の文に書いてあることだけを根拠にする。リンクや、同じ題・エラーコードがあるだけでは出さず、どのノートか決められなければ本人に確かめる${ASKED_ONLY}${UNTRUSTED}`,
+      inputSchema: versioned.extend(input(contract.suggestions.createRelation).shape.body.shape),
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    (args) => api.suggestions.createRelation(withIfMatch(args)),
+  );
+  tool(
     contract.suggestions.list,
     'list_suggestions',
     { suffix: `${UNTRUSTED}。案の文・理由・根拠も同じ` },

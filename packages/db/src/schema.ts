@@ -235,6 +235,14 @@ export const sessions = pgTable('sessions', {
   createdAt: createdAt(),
 });
 
+/** 種類のある関係の中身（中核の NoteRelation と同じ形） */
+interface NoteRelationColumn {
+  kind: 'exception_to' | 'supplements' | 'depends_on' | 'resolves';
+  condition: string | null;
+  source: { heading: string | null; evidence: string };
+  target: { noteId: string; revision: number; heading: string | null; evidence: string };
+}
+
 /**
  * ログインの試行の回数（回数制限）。ユーザー名の欄にパスワードを打つ人もいるので、
  * 数える単位（まとめたユーザー名）はそのまま置かず SHA-256 を保存する
@@ -253,18 +261,7 @@ export const loginCodes = pgTable('login_codes', {
 });
 /** ノートの種類のある関係の並び（中核の NoteRelation と同じ形）。相手は外部キーにせず、読むときに読めるかを必ず確かめる */
 const noteRelationList = (name: string) =>
-  jsonb(name)
-    .$type<
-      {
-        id: string;
-        kind: 'exception_to' | 'supplements' | 'depends_on' | 'resolves';
-        condition: string | null;
-        source: { heading: string | null; evidence: string };
-        target: { noteId: string; revision: number; heading: string | null; evidence: string };
-      }[]
-    >()
-    .notNull()
-    .default([]);
+  jsonb(name).$type<(NoteRelationColumn & { id: string })[]>().notNull().default([]);
 
 /** サーバーで発行した、1 回限りのログインのリンク。アドレスごとに最新の 1 つだけを持つ */
 export const loginLinks = pgTable('login_links', {
@@ -1167,12 +1164,15 @@ export const noteSuggestions = pgTable(
       .references(() => apiTokens.id),
     /** 種類（kind）ごとの中身（中核の SuggestionContent と同じ形） */
     content: jsonb('content')
-      .$type<{
-        kind: 'text';
-        target: { heading: string | null; paragraph: string; start: number };
-        original: string;
-        replacement: string;
-      }>()
+      .$type<
+        | {
+            kind: 'text';
+            target: { heading: string | null; paragraph: string; start: number };
+            original: string;
+            replacement: string;
+          }
+        | { kind: 'relation'; relation: NoteRelationColumn }
+      >()
       .notNull(),
     reason: text('reason').notNull(),
     category: text('category', {

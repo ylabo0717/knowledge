@@ -93,7 +93,19 @@ export function describeSuggestionRepository(
           body: 'これを使う🍣',
           applies: suggestionId,
         }));
-      return { repository, notes, insertToken, token, viewer, noteId, newNote, add, close, apply };
+      return {
+        repository,
+        notes,
+        insertToken,
+        token,
+        viewer,
+        noteId,
+        newNote,
+        suggestion,
+        add,
+        close,
+        apply,
+      };
     };
 
     it('ID の英字が大文字でも、同じ案として入れる', async () => {
@@ -101,6 +113,38 @@ export function describeSuggestionRepository(
       const { id } = await add('を');
       expect(await apply(id.toUpperCase())).toMatchObject({ kind: 'updated' });
       expect((await repository.find(noteId, id))?.status).toBe('applied');
+    });
+
+    it('関係の案も同じ中身なら見つけ、下書きに関係を付けるのと同時に閉じる', async () => {
+      const { repository, notes, viewer, noteId, newNote, suggestion } = await setup();
+      const relation = {
+        kind: 'exception_to' as const,
+        condition: '共有しているとき 🍣',
+        source: { heading: null, evidence: 'これをを使う🍣' },
+        target: { noteId: await newNote(), revision: 1, heading: '手順', evidence: '文' },
+      };
+      const content: SuggestionContent = { kind: 'relation', relation };
+      const saved = await repository.create<{ kind: string }>(noteId, content, () => suggestion());
+      if ('kind' in saved) throw new Error('関係の案を足せない');
+      expect(saved.content).toEqual(content);
+      let seen: ExistingSuggestions | undefined;
+      await repository.create(noteId, structuredClone(content), (_, existing) => {
+        seen = existing;
+        return { kind: 'stop' };
+      });
+      expect(seen?.same).toEqual([saved]);
+
+      const relations = [{ id: uuidV7Ids.newId(), ...relation }];
+      const deps = { notes, ids: uuidV7Ids, clock: { now: () => at(9) } };
+      const written = await writeDraft(deps, viewer, noteId, 0, () => ({
+        relations,
+        applies: saved.id,
+      }));
+      expect(written).toMatchObject({ kind: 'updated', draft: { relations, version: 1 } });
+      expect(await repository.find(noteId, saved.id)).toMatchObject({
+        status: 'applied',
+        appliedVersion: 1,
+      });
     });
 
     it('足した案を、出したトークンの持ち主と名前と一緒に返す', async () => {

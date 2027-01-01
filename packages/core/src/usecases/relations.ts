@@ -67,7 +67,7 @@ export interface RelationChanges {
   remove: readonly string[];
 }
 
-type RelationRefusal =
+export type RelationRefusal =
   { kind: 'refused'; problems: RelationProblem[] } | { kind: 'too_many' } | { kind: 'too_complex' };
 
 export type ChangeRelationsResult =
@@ -108,7 +108,7 @@ export async function changeRelations(
   // 見出しの取り出しと相手の確かめは、行をロックする前に済ませる。ロックした行のバージョン番号が同じなら、本文も付いている関係も同じ
   const seen = await getDraft(deps, viewer, id);
   const draft = seen?.version === expectedVersion ? seen : null;
-  const next = draft && (await applied(deps, viewer, draft, changes));
+  const next = draft && (await withRelations(deps, viewer, draft, changes));
   const result = await writeDraft<RelationRefusal>(deps, viewer, id, expectedVersion, () => {
     // 読んだあとに書けるようになったか、版が進んだ
     if (next === null) return 'conflict';
@@ -172,6 +172,53 @@ export async function listHiddenRelations(
   return hidden;
 }
 
+/** 提案された関係を、いまの下書きと相手に照らした結果。note は相手のノート */
+export interface ReviewedRelation extends PublishedNote {
+  /** いま付けられない理由。付けられれば null。too_complex は、下書きの見出しが分からず確かめられない */
+  problem: RelationProblemReason | 'too_complex' | null;
+}
+
+/**
+ * 提案された関係を 1 つずつ、いまの下書きに付けられるか確かめる。相手が公開し直されていても、根拠の文が残っていれば付けられる。
+ * viewer が相手を読めなくなったものは null（相手の題も根拠も伝えない）
+ */
+export async function reviewRelations(
+  deps: RelationDeps,
+  viewer: Viewer,
+  draft: NoteDraft,
+  suggested: readonly Omit<NoteRelation, 'id'>[],
+): Promise<(ReviewedRelation | null)[]> {
+  if (suggested.length === 0) return [];
+  const ids = [...new Set(suggested.map(({ target }) => target.noteId))];
+  const summaries = new Map(
+    (await deps.notes.findSummaries(ids, viewer.userId)).map((note) => [note.id, note]),
+  );
+  const sourcePlaces = await draftPlaces(deps, viewer, draft);
+  const placesOf = publishedPlaces(deps.notes, viewer);
+  const keys = new Set(draft.relations.map(relationKey));
+  const review = async (relation: Omit<NoteRelation, 'id'>): Promise<ReviewedRelation | null> => {
+    const { target } = relation;
+    const note = summaries.get(target.noteId);
+    const places = note && (await placesOf(target.noteId));
+    if (!places) return null;
+    const { revision } = places;
+    const reviewed = { note, revision };
+    if (sourcePlaces === null) return { ...reviewed, problem: 'too_complex' };
+    const asked = { ...relation, target: { ...target, revision } };
+    const found = await checked(draft.id, sourcePlaces, placesOf, asked);
+    if (typeof found === 'string') return { ...reviewed, problem: found };
+    return { ...reviewed, problem: keys.has(relationKey(relation)) ? 'duplicate' : null };
+  };
+  // 同じ相手の本文を読み直さないよう、相手ごとにまとめて確かめる
+  const results = new Map<Omit<NoteRelation, 'id'>, ReviewedRelation | null>();
+  for (const id of ids) {
+    for (const relation of suggested) {
+      if (relation.target.noteId === id) results.set(relation, await review(relation));
+    }
+  }
+  return suggested.map((relation) => results.get(relation) ?? null);
+}
+
 /** いまの下書きの本文から根拠を探す関数。変換しきれず見出しが分からなければ null */
 async function draftPlaces(
   deps: Pick<NoteDeps, 'markdown'>,
@@ -186,7 +233,7 @@ async function draftPlaces(
  * 下書きに付いている関係に changes を当てたもの。足すものだけを確かめるので、根拠のなくなった関係が残っていても、ほかの関係は変えられる。
  * 1 つでも付けられなければ、付けられないものをすべて挙げる
  */
-async function applied(
+export async function withRelations(
   deps: RelationDeps & Pick<NoteDeps, 'ids'>,
   viewer: Viewer,
   draft: NoteDraft,
