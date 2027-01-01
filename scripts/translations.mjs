@@ -21,18 +21,22 @@ const leavesOf = (value, path) =>
 /** 両方の言語で対応する単位（対応の印、示すときの名前、中身）。文言はキーごと、Markdown は見出しごと */
 const unitsOf = (file, content) => {
   if (file.endsWith('.json')) {
-    return leavesOf(JSON.parse(content), '').map(([key, text]) => ({ key, name: key, text }));
+    return leavesOf(JSON.parse(content), '').map(([name, text]) => ({ key: name, name, text }));
   }
   // 見出しの文は言語で違うので、並びの番号で対応させる。コードの中の # は見出しではない
   return content
     .replace(/^```[\s\S]*?^```$/gm, (code) => code.replace(/^#/gm, ' #'))
     .split(/^(?=#{1,6} )/m)
-    .map((text, key) => ({ key, name: /^#+ (.*)/.exec(text)?.[1] ?? 'はじめの部分', text }));
+    .map((text, key) => ({
+      key,
+      name: /^#+ (.*)/.exec(text)?.[1] ?? 'はじめの部分',
+      text: text.trimEnd(),
+    }));
 };
 
 /**
  * file で変えたのに、もう片方の言語では変えていない所の名前。before と after は、変える前と後の文書を読む関数（なければ undefined）。
- * 見出しの数が変わると番号で対応させられないので、両方の言語で同じだけ増減したかを見る
+ * 節を片方の言語だけで足すか消すと番号で対応させられないので、見出しの数だけを伝える
  */
 export const oneSidedChanges = (file, before, after) => {
   const [from, to] = COUNTERPARTS.find(([path]) => path.test(file)) ?? [];
@@ -47,13 +51,13 @@ export const oneSidedChanges = (file, before, after) => {
     before(other) ?? empty,
     otherText,
   ].map((content) => unitsOf(file, content));
-  const added = now.length - was.length;
-  if (file.endsWith('.md') && (added !== 0 || otherNow.length !== otherWas.length)) {
-    return added === otherNow.length - otherWas.length ? [] : ['見出しの数'];
+  if (now.length - was.length !== otherNow.length - otherWas.length && file.endsWith('.md')) {
+    return ['見出しの数'];
   }
+  // 節を足すか消すと番号がずれるので、変える前と比べるときは番号を使わず、同じ名前で同じ中身のものがなければ変えたとみなす
   const changed = (units, old) => {
-    const texts = new Map(old.map(({ key, text }) => [key, text]));
-    return units.filter(({ key, text }) => texts.get(key) !== text);
+    const before = new Set(old.map(({ name, text }) => `${name}\n${text}`));
+    return units.filter(({ name, text }) => !before.has(`${name}\n${text}`));
   };
   const translated = new Set(changed(otherNow, otherWas).map(({ key }) => key));
   return changed(now, was).flatMap(({ key, name }) => (translated.has(key) ? [] : [name]));

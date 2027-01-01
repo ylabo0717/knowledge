@@ -43,11 +43,12 @@ it('「使い方」で、片方の言語だけを変えた節を示す。コー�
   expect(placesIn(HELP_JA, help, { [HELP_JA]: moved, [HELP_EN]: both })).toEqual([]);
 });
 
-it('節を片方の言語だけに足したら示し、両方に足したら示さない', () => {
+it('節を片方の言語だけに足したら示す。両方に足しても、ほかの節を片方だけ直していれば示す', () => {
   const added = { [HELP_JA]: `${moved}\n## 戻す\n` };
   expect(placesIn(HELP_JA, help, added)).toEqual(['見出しの数']);
   const both = { ...added, [HELP_EN]: `${help[HELP_EN]}\n## Restore\n` };
-  expect(placesIn(HELP_JA, help, both)).toEqual([]);
+  expect(placesIn(HELP_JA, help, both)).toEqual(['削除する']);
+  expect(placesIn(HELP_EN, help, both)).toEqual([]);
 });
 
 it.each(['CONTRIBUTING.md', 'CONTRIBUTING.en.md', 'apps/web/lib/a.ts'])(
