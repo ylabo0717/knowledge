@@ -284,7 +284,7 @@ describe('依頼の内容の見せ方', () => {
     ]);
   });
 
-  it('「はじめての方へ」に表示するものは、いまの題で見せ、読めなければ ID で見せる', () => {
+  it('「はじめての方へ」に表示するものは、いまの題で見せ、出ていなければわけを ID と一緒に見せる', () => {
     const label = '「はじめての方へ」に表示するノートか本';
     const rows = (startHere: unknown, target: Parameters<typeof requestRows>[1]['target'] = []) =>
       requestRows('admin.siteGuide.update', { ...none, target }, { startHere }, words);
@@ -296,7 +296,11 @@ describe('依頼の内容の見せ方', () => {
       expect.objectContaining({ label, value: 'なし' }),
     ]);
     expect(rows({ kind: 'book', id: 'b-1' }, [{ ...row, value: null }])).toEqual([
-      expect.objectContaining({ label, value: '表示されていないノートか本', detail: 'b-1' }),
+      expect.objectContaining({
+        label,
+        value: '削除されたか、公開範囲が変わったため、表示されていません。',
+        detail: 'b-1',
+      }),
     ]);
     expect(rows({ kind: 'book', id: 'b-1' })).toEqual([{ label, value: 'b-1' }]);
   });

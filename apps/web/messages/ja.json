@@ -2899,7 +2899,7 @@
     },
     "current": "現在: {value}",
     "hiddenNote": "閲覧できなくなったノート",
-    "hiddenStartHere": "表示されていないノートか本",
+    "hiddenStartHere": "削除されたか、公開範囲が変わったため、表示されていません。",
     "none": "なし",
     "separator": "、",
     "on": "オン",
