@@ -982,6 +982,14 @@ export const draftRelation = z.object({
   target: placedEvidence.extend({ revision: z.number().int() }).nullable(),
 });
 
+/**
+ * ほかのノートが付けた関係のうち、持ち主が自分のノートから外したもの。id は元に戻すときに送る。note は付けたノート、source はその、target は
+ * 持ち主のノートの根拠で、found はいまの公開中の版にあるか。どちらかが false の関係は、戻してもつながりに出さない
+ */
+export const hiddenRelation = draftRelation
+  .pick({ id: true, kind: true, condition: true })
+  .extend({ note: connectedNote, source: placedEvidence, target: placedEvidence });
+
 /** 1 つのノートに預かる、開いている修正提案の数の上限。中核の OPEN_SUGGESTIONS_MAX と同じ（apps/api の copied-rules.test.ts で突き合わせる） */
 export const OPEN_SUGGESTIONS_MAX = 100;
 /** 一覧で返す、閉じた修正提案の数。中核の CLOSED_SUGGESTIONS_LISTED と同じ */
@@ -4284,9 +4292,9 @@ export const contract = {
       })
       .input(z.object({ id: z.string() }))
       .output(
-        noteDraft
-          .pick({ id: true, title: true, version: true })
-          .extend({ relations: z.array(draftRelation) }),
+        noteDraft.pick({ id: true, title: true, version: true }).extend({
+          relations: z.array(draftRelation),
+        }),
       ),
 
     insights: reader
@@ -4584,6 +4592,23 @@ export const contract = {
       })
       .input(z.object({ id: z.string() }))
       .output(pinState),
+
+    listHiddenRelations: reader
+      .route({
+        method: 'GET',
+        path: '/notes/{id}/relations/hidden',
+        summary: '自分のノートから外した関係の一覧',
+        description:
+          'ほかのノートが自分のノートに付けた関係のうち、外したものを返す。DELETE /notes/{id}/relations/{relationId}/hidden で元に戻せる。source は付けたノートの、target は自分のノートの根拠で、どちらかの公開中の版から節か文がなくなったものは found が false になり、元に戻してもつながりに出ない。付けたノートを読めなくなったものと、もう付いていないものは返さない。戻せるのは持ち主だけなので、共同編集者には空で返す。読める人と 404 になる場合は GET /notes/{id}/draft と同じ',
+        tags: ['notes'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        NOT_FOUND: errors.NOT_FOUND,
+      })
+      .input(z.object({ id: z.string() }))
+      .output(z.object({ relations: z.array(hiddenRelation) })),
 
     hideRelation: writer
       .route({

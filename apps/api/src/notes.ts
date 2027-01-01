@@ -3,6 +3,7 @@ import {
   type connectedNote,
   dateTimeInput,
   type draftRelation,
+  type hiddenRelation,
   type noteConnections,
   type noteDraft,
   type noteFormat,
@@ -28,12 +29,14 @@ import {
   getDraftSections,
   getNote,
   getPublicNote,
+  type HiddenRelation,
   hideRelation,
   type LikeState,
   type ListConnectionsResult,
   lineAround,
   listBacklinks,
   listConnections,
+  listHiddenRelations,
   listMuted,
   listNotes,
   listTrash,
@@ -280,6 +283,20 @@ const toDraftRelationOutput = ({
   },
 });
 
+const toHiddenRelationOutput = ({
+  relation: { id, kind, condition, source, target },
+  sourceFound,
+  targetFound,
+  ...connected
+}: HiddenRelation): z.input<typeof hiddenRelation> => ({
+  id,
+  kind,
+  condition,
+  note: toConnectedNoteOutput(connected),
+  source: { ...source, found: sourceFound },
+  target: { heading: target.heading, evidence: target.evidence, found: targetFound },
+});
+
 function toConnectionsOutput({
   source: { note, revision, heading },
   typedRelations,
@@ -449,7 +466,12 @@ export function notesRouter(deps: AppDeps) {
         switch (result.kind) {
           case 'found': {
             const { id, title, version } = result.draft;
-            return { id, title, version, relations: result.relations.map(toDraftRelationOutput) };
+            return {
+              id,
+              title,
+              version,
+              relations: result.relations.map(toDraftRelationOutput),
+            };
           }
           case 'not_found':
             throw errors.NOT_FOUND();
@@ -597,6 +619,14 @@ export function notesRouter(deps: AppDeps) {
         const result = await setPin(deps, context.viewer, input.id, false);
         if (result === null) throw errors.NOT_FOUND();
         return result;
+      }),
+    listHiddenRelations: os.notes.listHiddenRelations
+      .use(signedIn(deps))
+      .use(requireScope)
+      .handler(async ({ context, input, errors }) => {
+        const hidden = await listHiddenRelations(deps, context.viewer, input.id);
+        if (hidden === null) throw errors.NOT_FOUND();
+        return { relations: hidden.map(toHiddenRelationOutput) };
       }),
     hideRelation: os.notes.hideRelation
       .use(signedIn(deps))

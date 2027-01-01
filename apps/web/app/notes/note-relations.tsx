@@ -2,7 +2,7 @@
 
 import { RELATION_EVIDENCE_MAX_LENGTH } from '@knowledge/contract';
 import { useTranslations } from 'next-intl';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import {
   Dialog,
@@ -12,7 +12,7 @@ import {
   DialogTitle,
 } from '../../components/ui/dialog';
 import { LinkIcon, PlusIcon } from '../../components/ui/icons';
-import type { DraftRelation } from '../../lib/api';
+import { browserApi, type DraftRelation } from '../../lib/api';
 import {
   type AutosaveEvent,
   type AutosaveState,
@@ -22,7 +22,11 @@ import {
   removalFailed,
 } from '../../lib/autosave';
 import { wholeChars } from '../../lib/body-quote';
+import { typedLabel } from '../../lib/connection-display';
+import { useCheck } from '../../lib/use-check';
+import { useNoteWords } from '../../lib/use-note-words';
 import { actionButton, actions, alert, hint } from '../styles';
+import { ReceivedRelation } from './[id]/received-relation';
 import { isUnseen, useRelationText } from './draft-relations';
 import { useDraftRelations } from './publish-dialog';
 import { RelationForm, type RelationInput, relationOf } from './relation-form';
@@ -32,7 +36,8 @@ import { RelationForm, type RelationInput, relationOf } from './relation-form';
  * 根拠の文は、いまの下書きと相手の公開中の版にあるかを照らして出すので、開いたときに保存していない入力を保存する。
  * 変えるのは下書きだけで、公開するまで読者の見え方は変わらない。変更は保存と同じ枠で送る（lib/autosave.ts の changeRelations）。
  * 保存に失敗したか、ほかの画面で書かれていたら、わけと次の操作を画面に出すので、ダイアログは閉じる。
- * 付ける関係の書きかけは、閉じても残す（根拠の文を本文から写すために閉じることがある）
+ * 付ける関係の書きかけは、閉じても残す（根拠の文を本文から写すために閉じることがある）。
+ * ほかのノートが付けた関係のうち、持ち主がこのノートから外したものも、ここで元に戻せる。こちらは下書きではないので、すぐ読者に見える
  */
 export function NoteRelations({
   state,
@@ -98,7 +103,7 @@ export function NoteRelations({
               {told}
             </p>
           )}
-          {input ? (
+          {input && (
             <RelationForm
               id={form}
               noteId={noteId}
@@ -112,9 +117,14 @@ export function NoteRelations({
                 }
               }}
             />
-          ) : (
-            <RelationList state={state} fire={fire} />
           )}
+          {/* 付けるフォームに替えて戻っても、元に戻した関係が一覧から消えないよう、読んだ一覧は残して隠す */}
+          <div
+            className={`${input ? 'hidden' : 'grid'} min-h-0 content-start gap-6 overflow-y-auto overscroll-contain`}
+          >
+            {!input && <RelationList state={state} fire={fire} />}
+            <HiddenRelations noteId={noteId} />
+          </div>
         </div>
         {input ? (
           <div className={`${actions} justify-end`}>
@@ -197,11 +207,7 @@ function RelationList({
   }, [count]);
 
   return (
-    <div
-      ref={root}
-      tabIndex={-1}
-      className="grid min-h-0 content-start gap-4 overflow-y-auto overscroll-contain"
-    >
+    <div ref={root} tabIndex={-1}>
       {read?.kind === 'failed' ? (
         <div role="alert" className={alert}>
           <p className="mt-0 mb-2">{t('failed')}</p>
@@ -236,8 +242,8 @@ function RelationList({
                   {t('removeShort')}
                 </Button>
                 <dl className="col-span-2 m-0 grid gap-1 text-meta">
-                  <Evidence name={t('here')} {...source} />
-                  {target && <Evidence name={t('other')} {...target} />}
+                  <Evidence name={t('here')} lost={t('lost')} {...source} />
+                  {target && <Evidence name={t('other')} lost={t('lost')} {...target} />}
                 </dl>
                 {isUnseen(relation) && (
                   <p className="col-span-2 m-0 text-meta text-danger">{t('unseen')}</p>
@@ -251,15 +257,93 @@ function RelationList({
   );
 }
 
-/** 関係の根拠の文と、いまは本文にないことの知らせ */
-function Evidence({ name, evidence, found }: { name: string; evidence: string; found: boolean }) {
+/**
+ * ほかのノートが付けた関係のうち、このノートから外してあるもの。付いている関係とは別に、開いたときに 1 度だけ読む。
+ * 付いている関係を変えても読み直さないので、元に戻した関係も一覧に残り、押し間違えたらその場でまた外せる。
+ * 題と種類が同じものも見分けられるよう、書いた人と、両方のノートの根拠の文を添える
+ */
+function HiddenRelations({ noteId }: { noteId: string }) {
+  const t = useTranslations('Relations');
+  const tConnections = useTranslations('Connections');
+  const { displayTitle, authorName } = useNoteWords();
+  const heading = useId();
+  const read = useCheck(
+    useCallback(
+      async () => ({
+        value: (await browserApi.notes.listHiddenRelations({ id: noteId })).relations,
+      }),
+      [noteId],
+    ),
+  );
+  if (read?.kind === 'failed')
+    return (
+      <div role="alert" className={alert}>
+        <p className="mt-0 mb-2">{t('removedFailed')}</p>
+        <Button onClick={read.retry}>{t('retry')}</Button>
+      </div>
+    );
+  // ほとんどのノートでは何も出さないので、読み込み中は目に見せず、読み上げだけで伝える
+  if (read?.kind !== 'ready')
+    return (
+      <p role="status" className="sr-only">
+        {t('loading')}
+      </p>
+    );
+  if (read.value.length === 0) return null;
+  return (
+    <section aria-labelledby={heading} className="grid gap-3 border-t border-t-border pt-4">
+      <h3 id={heading} className="m-0 text-meta font-bold text-muted">
+        {t('removedHere')}
+      </h3>
+      <ul className="m-0 grid list-none gap-4 p-0">
+        {read.value.map(({ id, kind, condition, note, source, target }) => (
+          <li key={id} className="grid gap-1">
+            <a
+              href={`/notes/${encodeURIComponent(note.id)}`}
+              target="_blank"
+              rel="noopener"
+              className="w-fit wrap-anywhere font-semibold"
+            >
+              {displayTitle(note.title)}
+            </a>
+            <p className="wrap-anywhere m-0 text-meta text-muted">{authorName(note.author)}</p>
+            <p className="wrap-anywhere m-0 text-meta">
+              {typedLabel({ kind, condition, direction: 'incoming' }, 'note', tConnections)}
+            </p>
+            <dl className="m-0 grid gap-1 text-meta">
+              <Evidence name={t('here')} lost={t('removedLost')} {...target} />
+              <Evidence name={t('other')} lost={t('removedLost')} {...source} />
+            </dl>
+            {!(source.found && target.found) && (
+              <p className="m-0 text-meta text-danger">{t('removedUnseen')}</p>
+            )}
+            <ReceivedRelation id={noteId} relationId={id} initiallyHidden />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** 関係の根拠の文と、いまはないことの知らせ（lost） */
+function Evidence({
+  name,
+  evidence,
+  found,
+  lost,
+}: {
+  name: string;
+  evidence: string;
+  found: boolean;
+  lost: string;
+}) {
   const t = useTranslations('Relations');
   return (
     <div>
       <dt className="text-muted">{name}</dt>
       <dd className="wrap-anywhere m-0">
         {t('evidence', { evidence })}
-        {!found && <span className="block text-danger">{t('lost')}</span>}
+        {!found && <span className="block text-danger">{lost}</span>}
       </dd>
     </div>
   );

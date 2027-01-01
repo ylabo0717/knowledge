@@ -36,20 +36,24 @@ export function useRemovedLines(trigger: HTMLElement | null) {
     });
 }
 
-/** ほかのノートがこのノートに付けた関係を、このノートの持ち主が外すボタン。外したあとは「元に戻す」に替わる */
+/** ほかのノートがこのノートに付けた関係を、このノートの持ち主が外すボタン。外したあとは「元に戻す」に替わる。もう外してあれば initiallyHidden で「元に戻す」から始める */
 export function ReceivedRelation({
   id,
   relationId,
+  initiallyHidden = false,
   onChange,
 }: {
   id: string;
   relationId: string;
+  initiallyHidden?: boolean;
   /** API が確定した状態を返したとき */
-  onChange: (relationId: string, hidden: boolean) => void;
+  onChange?: (relationId: string, hidden: boolean) => void;
 }) {
   const t = useTranslations('Connections.received');
   const errorMessage = useApiErrorMessage();
-  const [hidden, setHidden] = useState(false);
+  /** ここで押して確定した状態。まだ押していなければ null */
+  const [changed, setChanged] = useState<boolean | null>(null);
+  const hidden = changed ?? initiallyHidden;
   const [failure, setFailure] = useState<string | null>(null);
   const sending = useRef(false);
 
@@ -63,8 +67,8 @@ export function ReceivedRelation({
       const now = hidden
         ? await browserApi.notes.showRelation(relation)
         : await browserApi.notes.hideRelation(relation);
-      setHidden(now.hidden);
-      onChange(relationId, now.hidden);
+      setChanged(now.hidden);
+      onChange?.(relationId, now.hidden);
     } catch (error) {
       setFailure(errorMessage(error, t('failed')));
     } finally {
@@ -75,7 +79,7 @@ export function ReceivedRelation({
   return (
     <div className="flex flex-wrap items-center gap-x-3 text-meta">
       <span role="status" className="text-muted empty:hidden">
-        {hidden && t('hidden')}
+        {changed && t('hidden')}
       </span>
       <Tooltip
         tip={hidden ? null : t('guide')}

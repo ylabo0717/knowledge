@@ -14,6 +14,7 @@ const notes = vi.hoisted(() => ({
   getDraft: vi.fn(),
   getDraftRelations: vi.fn(),
   changeDraftRelations: vi.fn(),
+  listHiddenRelations: async () => ({ relations: [] }),
 }));
 vi.mock('../../lib/api', async (original) => ({
   ...(await original<typeof import('../../lib/api')>()),
