@@ -16,6 +16,7 @@ const PEOPLE = {
   記号のある名前: { shown: 'k+1', displayName: '<b>$1&"', disabled: false, name: '<b>$1&"' },
   名前を決めていない人: { shown: 'ken', displayName: 'Ken', disabled: false, name: null },
   やめた人: { shown: 'mori', displayName: '森', disabled: true, name: '退職者' },
+  名前を決めずにやめた人: { shown: 'aki', displayName: 'aki', disabled: true, name: '退職者' },
   いない人: { shown: 'gone', displayName: null, disabled: false, name: null },
 } as const;
 type Who = keyof typeof PEOPLE;

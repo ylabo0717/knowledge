@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { startCompletion } from '@codemirror/autocomplete';
 import { EditorView } from '@codemirror/view';
 import { ORPCError } from '@orpc/client';
 import { act } from 'react';
@@ -19,11 +20,13 @@ const comments = vi.hoisted(() => ({
 }));
 const { create } = comments;
 const read = vi.hoisted(() => vi.fn());
-vi.mock('../../../lib/api', () => ({ browserApi: { comments, notifications: { read } } }));
+const users = vi.hoisted(() => ({ list: vi.fn() }));
+vi.mock('../../../lib/api', () => ({ browserApi: { comments, notifications: { read }, users } }));
 
 import type { CommentThread, NoteComment } from '../../../lib/api';
 import { commentAnchor } from '../../../lib/note-sections';
 import { asksBeforeUnload } from '../../../lib/testing/asks-before-unload';
+import { until } from '../../../lib/testing/until';
 import { leaveUnasked } from '../../../lib/unsaved-mark';
 import { Comments } from './comments';
 import { CLOCK_AHEAD_MS, DELIVERED_MS, SEEN_MS } from './seen-comments';
@@ -792,6 +795,33 @@ it('同じ人が同時刻に同じ内容を書いても返信先とコピー先�
       `${action} 佐藤のコメント 先に書いた #2`,
     ]);
   }
+});
+
+it('操作の名前に入れる抜粋では、@ユーザー名 に添えた名前を読まない', async () => {
+  const name = '<span class="mention-name">（鈴木 健）</span>';
+  const html = `<p><a href="/users/ken" class="mention">@ken${name}</a> 見てください</p>`;
+  await show([{ ...mine, html }], true);
+  const reply = [...document.querySelectorAll('button')].find((b) => b.textContent === '返信');
+  expect(reply?.getAttribute('aria-label')).toBe('返信 佐藤のコメント @ken 見てください #1');
+});
+
+it.each([
+  ['コメントを書く欄', null, 'コメント'],
+  ['返信の欄', '返信', '返信'],
+  ['編集の欄', '編集', 'コメントを編集'],
+])('%sで @ を打つと、そのノートを読めるかを付けた候補を頼む', async (_, open, label) => {
+  users.list.mockReset().mockResolvedValue({ users: [] });
+  await show([mine], true);
+  if (open !== null) await press(open);
+  const view = editor(label);
+  if (!view) throw new Error(`${label}がない`);
+  await act(async () => {
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: '@' } });
+    view.dispatch({ selection: { anchor: 1 } });
+    startCompletion(view);
+  });
+  await until(() => expect(users.list).toHaveBeenCalled());
+  expect(users.list.mock.calls[0]?.[0]).toMatchObject({ noteId: 'n-1' });
 });
 
 describe('続きのあるコメントの一覧', () => {

@@ -183,6 +183,13 @@ describe('withCards', () => {
 });
 
 describe('withCardsAndPreviews', () => {
+  it('@ユーザー名 に、いまの表示名を添える', async () => {
+    const { api, nameRequests } = countingApi();
+    const { html } = await withCardsAndPreviews(`<p>${mention('ken')}へ</p>`, api, jaBodyWords);
+    expect(nameRequests).toEqual([['ken']]);
+    expect(html).toContain('@ken<span class="mention-name">（名前 ken）</span></a>');
+  });
+
   it('外のサイトのリンクのカードを待つ間も、ノートを取り始め、そろったら両方を埋める', async () => {
     const { api, noteRequests } = countingApi();
     const url = 'https://example.com/';
@@ -297,6 +304,18 @@ describe('withCardsAndPreviews', () => {
 });
 
 describe('withCommentCards', () => {
+  it('コメントと返信で呼んだ人の名前を、まとめて 1 回で取って全部に添える', async () => {
+    const { api, nameRequests } = countingApi();
+    const threads: CommentThread[] = ['ken', 'mori'].map((handle) => ({
+      ...comment(handle, mention(handle)),
+      replies: [{ ...comment(`r-${handle}`, mention('ken')), parentId: handle }],
+    }));
+    const shown = await withCommentCards(threads, api, jaBodyWords, 'n-1');
+    expect(nameRequests).toEqual([['ken', 'mori']]);
+    expect(shown.map(htmlOf).join('')).toMatch(/（名前 ken）.*（名前 mori）/);
+    for (const { replies } of shown) expect(replies[0]?.html).toContain('（名前 ken）');
+  });
+
   it('コメントと返信の外のサイトのリンクを、まとめて 1 回で取ってカードにする', async () => {
     const { api, linkRequests } = countingApi();
     const linkSlot = (url: string) => `<p class="link-card-slot"><a href="${url}">${url}</a></p>`;
