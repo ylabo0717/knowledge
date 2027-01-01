@@ -59,18 +59,22 @@ oracleProperty({
         return true;
       },
     } as unknown as NoteRepository;
-    for (const { who, target, hidden: wanted } of steps) {
-      const viewer = { kind: 'session', role: 'member', userId: who } as const;
-      const result = await hideRelation({ notes }, viewer, '起点', target, wanted);
-      const listedTo = async (userId: string) =>
-        (
-          await hiddenRelations({ notes }, { ...viewer, userId }, { id: '起点', ownerId: OWNER })
-        ).map(({ relation }) => relation.id);
-      observe('結果', {
-        result,
-        hidden: [...hidden],
-        listed: { 持ち主: await listedTo(OWNER), ほかの人: await listedTo('ほかの人') },
-      });
+    try {
+      for (const { who, target, hidden: wanted } of steps) {
+        const viewer = { kind: 'session', role: 'member', userId: who } as const;
+        const result = await hideRelation({ notes }, viewer, '起点', target, wanted);
+        const listedTo = async (userId: string) =>
+          (
+            await hiddenRelations({ notes }, { ...viewer, userId }, { id: '起点', ownerId: OWNER })
+          ).map(({ relation }) => relation.id);
+        observe('結果', {
+          result,
+          hidden: [...hidden],
+          listed: { 持ち主: await listedTo(OWNER), ほかの人: await listedTo('ほかの人') },
+        });
+      }
+    } catch (error) {
+      observe('結果', String(error));
     }
   },
   check: (_, trace, expected) =>

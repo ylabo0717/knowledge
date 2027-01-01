@@ -188,12 +188,9 @@ function RelationList({
   if (read?.kind === 'ready' && read.value !== shown?.read)
     setShown({ read: read.value, ids: relationIds });
   const count = relationIds.length;
-  const rows =
-    count === 0
-      ? []
-      : shown?.read.relations.filter(
-          ({ id }) => relationIds.includes(id) || !shown.ids.includes(id),
-        );
+  const rows = shown?.read.relations.filter(
+    ({ id }) => relationIds.includes(id) || !shown.ids.includes(id),
+  );
 
   // 外すと押したボタンが消えるので、次の「外す」に、なければ前の「外す」か一覧にフォーカスを移す
   const root = useRef<HTMLDivElement>(null);
