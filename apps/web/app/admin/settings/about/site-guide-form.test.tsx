@@ -171,6 +171,17 @@ describe('SiteGuideForm', () => {
     expect(alertText()).toContain('英語の案内が空です。');
   });
 
+  it('先に変えられて断られたあと、開いたときの文に書き戻しても、まだ保存していないと知らせる', async () => {
+    const current = { ...opened, ja: '先の変更', defaults };
+    update.mockRejectedValueOnce(
+      new ORPCError('CONFLICT', { status: 409, defined: true, data: { current } }),
+    );
+    await write('日本語の案内', 'あとの変更');
+    await press('保存する');
+    await write('日本語の案内', opened.ja);
+    expect(asksBeforeUnload()).toBe(true);
+  });
+
   it('ほかの管理者が先に変えていれば、最新の案内を見せ、書いたものは残す', async () => {
     const current = { ja: '先の変更', en: 'Template', defaults };
     update.mockRejectedValueOnce(

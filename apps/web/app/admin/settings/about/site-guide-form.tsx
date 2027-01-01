@@ -79,6 +79,7 @@ export function SiteGuideForm({ initial, writer }: { initial: SiteGuideSettings;
         setSaved(keyOf(guide));
         return guide;
       }}
+      onConflict={(current) => setSaved(keyOf(current))}
       keyOf={keyOf}
       read={read}
       failureText={failureText}
