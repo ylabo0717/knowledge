@@ -75,6 +75,8 @@ const WORDING_PATHS = [
   ':(top)apps/web/messages/ja.json',
   ':(top)packages/core/src',
   ':(top)apps/api/src',
+  // 利用者の PC で動くので messages を読めず、日英の文を自分で持つ
+  ':(top)apps/web/public/claude-desktop',
   ':(top,exclude)apps/api/src/mcp.ts',
   ':(top,exclude)apps/api/src/openapi.ts',
   ':(top,exclude)packages/core/src/verification',
@@ -112,6 +114,7 @@ const PRODUCT_PATHS = [
   ':(top,glob)apps/**/*.ts',
   ':(top,glob)apps/**/*.tsx',
   ':(top,glob)packages/**/*.ts',
+  ':(top)apps/web/public/claude-desktop',
   ':(top,exclude)apps/e2e',
   ':(top,exclude)packages/core/src/verification',
   ':(top,exclude,glob)**/*.test.ts',

@@ -55,7 +55,9 @@ async function Tokens() {
           {t('manage')}
         </a>
       )}
-      <ClientMessages names={['CopyButton', 'IssueToken', 'McpGuide', 'TokenPermission']}>
+      <ClientMessages
+        names={['CopyButton', 'IssueToken', 'ClaudeDesktop', 'McpGuide', 'TokenPermission']}
+      >
         <IssueToken admin={me.role === 'admin'} />
       </ClientMessages>
       <section aria-labelledby="token-list">

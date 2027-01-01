@@ -5,6 +5,7 @@ import { useSyncExternalStore } from 'react';
 import { API_PREFIX } from '../../../lib/api';
 import { mcpSetup, TOKEN_VARIABLE } from '../../../lib/mcp-setup';
 import { actionLink } from '../../styles';
+import { ClaudeDesktop } from './claude-desktop';
 import { CopyRow } from './copy-button';
 
 const subscribe = () => () => {};
@@ -36,6 +37,7 @@ export function McpGuide({ secret }: { secret: string | null }) {
           <p>{t('connectOnly', { variable: TOKEN_VARIABLE })}</p>
           <CopyRow value={setup.claudeCode} label={t('copyCommand')} />
         </details>
+        <ClaudeDesktop url={setup.url} />
         <h3>{t('others')}</h3>
         <p>{t('config')}</p>
         <CopyRow value={setup.config} label={t('copyConfig')} />

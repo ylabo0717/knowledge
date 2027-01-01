@@ -2614,6 +2614,18 @@
     "days": "{days} 日",
     "never": "無期限"
   },
+  "ClaudeDesktop": {
+    "install": "次のファイルを入れると、Claude Desktop がこのパソコンから直接 knowledge に接続します。インターネットに公開していない knowledge でも使えます。",
+    "download": "拡張ファイルをダウンロード",
+    "failed": "拡張ファイルを用意できませんでした。通信状況を確認して、もう一度お試しください。",
+    "configure": "Claude Desktop の設定（Settings）で拡張機能（Extensions）の画面を開き、ファイルをドラッグしてインストールします。続けて、発行したトークンを入力してください。拡張機能の画面がない場合は、Claude の管理者が使用を制限しています。",
+    "data": "Claude が読んだノートの内容は、回答を作るために Claude のサーバーへ送られます。",
+    "description": "knowledge のノートを検索し、下書きの作成や修正の提案を行います",
+    "urlTitle": "接続先の URL",
+    "urlDescription": "ダウンロードした画面のアドレスが入っています。通常は変更しません。",
+    "tokenTitle": "トークン",
+    "tokenDescription": "knowledge の「AI とつなぐ（MCP）」で発行したトークンを入力します。"
+  },
   "McpGuide": {
     "writing": "下書きの作成・再送・公開の手順",
     "createDraft": "たとえば、会議のメモを下書きにするよう AI に頼みます。「下書きまで」か「書き込み可」の権限で、create_note にタイトル（title）と本文（markdown）を渡すと、公開せずに保存します。ノートごとに新しい idempotencyKey を指定します。",

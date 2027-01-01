@@ -2611,6 +2611,18 @@
     "days": "{days} days",
     "never": "No expiration"
   },
+  "ClaudeDesktop": {
+    "install": "Install this file to connect Claude Desktop to knowledge directly from this computer. It works even if knowledge isn't open to the internet.",
+    "download": "Download the extension file",
+    "failed": "Couldn't prepare the extension file. Check your connection and try again.",
+    "configure": "In Claude Desktop, open Settings, go to Extensions, and drag the file onto the page to install it. Then enter your token. If you don't see Extensions, your Claude administrator has restricted them.",
+    "data": "The content of notes that Claude reads is sent to Claude's servers to generate answers.",
+    "description": "Search notes in knowledge, create drafts, and suggest edits",
+    "urlTitle": "Server URL",
+    "urlDescription": "Filled in with the address of the page you downloaded this from. You usually don't need to change it.",
+    "tokenTitle": "Token",
+    "tokenDescription": "Enter a token you created under “Connect AI (MCP)” in knowledge."
+  },
   "McpGuide": {
     "writing": "How to create, retry and publish a draft",
     "createDraft": "For example, ask your agent to save meeting notes as a draft. With Drafts only or Read and write access, create_note saves the title and Markdown body (markdown) as an unpublished draft. Use a new idempotencyKey for each note.",
