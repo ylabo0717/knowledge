@@ -71,7 +71,7 @@ export const reviewStateAt = (
 ): CurrentReviewState =>
   state.kind === 'running' && now >= expiresAt ? { kind: 'expired' } : state;
 
-const withLf = (text: string) => text.replace(/\r\n/g, '\n');
+export const withLf = (text: string) => text.replace(/\r\n/g, '\n');
 
 /** 改行を LF にそろえて数えた位置の、原文の添字。下書きには、API から CRLF の改行が入ることがある */
 function indexAt(body: string, position: number): number {

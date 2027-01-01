@@ -9,6 +9,7 @@ import {
   type ReviewFailure,
   reviewStateAt,
   scopeIn,
+  withLf,
 } from '../domain/review.js';
 import {
   hasDirectionMarks,
@@ -288,14 +289,19 @@ async function place(
   if (body === null || items.length === 0) return [];
   const viewer = requesterOf(review);
   const parsed = await parse(deps, viewer, body);
-  const placed: { item: ReviewItem; content: SuggestionContent }[] = [];
-  for (const item of items) {
-    const remark = remarkOf(manuscriptOf(body, review.scope), item);
-    if (remark === null) continue;
-    const content = parsed && (await textOf(deps, viewer, parsed, review.scope, remark));
-    placed.push({ item, content: content ?? remark });
-  }
-  return placed;
+  const manuscript = manuscriptOf(body, review.scope);
+  const range = scopeIn(body, review.scope);
+  const remarks = items.flatMap((item) => {
+    const remark = remarkOf(manuscript, item);
+    return remark === null ? [] : [{ item, remark }];
+  });
+  // 1 件ごとに本文を変換するので、まとめて頼む。同時に動く数は、変換する側が 1 人ずつ抑える
+  return Promise.all(
+    remarks.map(async ({ item, remark }) => {
+      const content = parsed && (await textOf(deps, viewer, parsed, range, remark));
+      return { item, content: content ?? remark };
+    }),
+  );
 }
 
 /**
@@ -306,7 +312,6 @@ function remarkOf(
   manuscript: string,
   { original, replacement }: ReviewItem,
 ): RemarkSuggestion | null {
-  const withLf = (text: string) => text.replace(/\r\n/g, '\n');
   // 空白だけの文は、どこを指しているか分からない
   const quote = original?.trim() ? withLf(original) : null;
   const rewritten = replacement === null ? null : withLf(replacement);
@@ -324,12 +329,11 @@ async function textOf(
   deps: Pick<ReviewDeps, 'markdown'>,
   viewer: SessionViewer,
   parsed: ParsedBody,
-  scope: BodyRange | null,
+  { start, end }: BodyRange,
   { original, replacement }: RemarkSuggestion,
 ): Promise<TextSuggestion | null> {
   if (original === null || replacement === null) return null;
   if (!isSuggestedText(original) || !isSuggestedText(replacement)) return null;
-  const { start, end } = scopeIn(parsed.body, scope);
   const inside = parsed.body.slice(start, end);
   if (inside.includes(original, inside.indexOf(original) + 1)) return null;
   const found = targetOf(parsed, { start, end }, original);

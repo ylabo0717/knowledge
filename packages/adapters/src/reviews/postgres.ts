@@ -10,7 +10,7 @@ import type {
   SuggestionContent,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
-import { and, desc, eq, gt, lte, type SQL } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, gt, lte, type SQL } from 'drizzle-orm';
 import { isUuid } from '../ids/uuidv7.js';
 import { lockNoteForSuggestion } from '../notes/postgres.js';
 import { findOpen, findSame, insertSuggestion } from '../suggestions/postgres.js';
@@ -18,7 +18,10 @@ import { hashReviewSecret, newReviewSecret } from './secret.js';
 
 const { noteReviews, users } = schema;
 
-type Row = typeof noteReviews.$inferSelect;
+// 編集画面が数秒おきに読むので、大きくなる本文の写しは、原稿を渡すときだけ読む
+const { body: _body, secretHash: _secretHash, ...columns } = getTableColumns(noteReviews);
+
+type Row = Omit<typeof noteReviews.$inferSelect, 'body' | 'secretHash'>;
 
 function stateOf({ id, state, endedAt: at, suggested, refused, failure }: Row): ReviewState {
   if (state === 'running') return { kind: state };
@@ -77,7 +80,7 @@ export class PostgresReviewRepository implements ReviewRepository {
           scopeEnd: scope?.end,
           secretHash: hashReviewSecret(secret),
         })
-        .returning();
+        .returning(columns);
       if (row === undefined) throw new Error('レビューの依頼を足せない');
       return { review: toReview(row), secret };
     });
@@ -86,7 +89,7 @@ export class PostgresReviewRepository implements ReviewRepository {
   async findLatest(noteId: string, requesterId: string): Promise<Review | null> {
     if (!isUuid(noteId)) return null;
     const [row] = await this.db
-      .select()
+      .select(columns)
       .from(noteReviews)
       .where(ofRequester(noteId, requesterId))
       .orderBy(desc(noteReviews.createdAt), desc(noteReviews.id))
@@ -102,8 +105,10 @@ export class PostgresReviewRepository implements ReviewRepository {
       .update(noteReviews)
       .set(ended({ kind: 'canceled', at }))
       .where(and(own, eq(noteReviews.state, 'running'), gt(noteReviews.expiresAt, at)))
-      .returning();
-    const [row] = canceled ? [canceled] : await this.db.select().from(noteReviews).where(own);
+      .returning(columns);
+    const [row] = canceled
+      ? [canceled]
+      : await this.db.select(columns).from(noteReviews).where(own);
     return row ? toReview(row) : null;
   }
 
@@ -129,7 +134,11 @@ export class PostgresReviewRepository implements ReviewRepository {
   ): Promise<Review | R> {
     return this.db.transaction(async (tx) => {
       const note = await lockNoteForSuggestion(tx, noteId);
-      const [row] = await tx.select().from(noteReviews).where(eq(noteReviews.id, id)).for('update');
+      const [row] = await tx
+        .select(columns)
+        .from(noteReviews)
+        .where(eq(noteReviews.id, id))
+        .for('update');
       const same = [];
       for (const content of contents) same.push(await findSame(tx, noteId, content));
       const decided = decide({
@@ -143,7 +152,7 @@ export class PostgresReviewRepository implements ReviewRepository {
         .update(noteReviews)
         .set(ended(decided.state))
         .where(and(eq(noteReviews.id, id), eq(noteReviews.state, 'running')))
-        .returning();
+        .returning(columns);
       if (finished === undefined) throw new Error(`終わった依頼 ${id} を終えようとした`);
       for (const suggestion of decided.suggestions) await insertSuggestion(tx, noteId, suggestion);
       return toReview(finished);
