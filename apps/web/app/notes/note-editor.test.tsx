@@ -152,7 +152,6 @@ it('公開中のバージョンから変えていなければ、公開の状態�
     visibility: 'restricted',
     publishedRevision: 1,
     hasUnpublishedChanges: false,
-    hasUnpublishedAgentEdits: false,
     relationIds: [],
     relationsChanged: false,
   };

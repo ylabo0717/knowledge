@@ -2147,12 +2147,15 @@ const hasUnpublishedChanges = sql<boolean>`case when ${notes.publishedRevisionId
   then ${notes.sessionStartedAt} is not null or ${notes.currentRevisionId} is not null
   else not ${sameContent(notes, publishedRevisions)} end`;
 
-/** 公開中の版と違う内容を、公開のあとに AI が書いたか。AI の書き込みは 1 回ごとに版になるので、公開中の版より新しい AI の版で分かる */
-const hasUnpublishedAgentEdits = sql<boolean>`(${hasUnpublishedChanges} and exists (
+/**
+ * 公開中の版と違う内容を、公開のあとに AI が書いたか。AI の書き込みは 1 回ごとに版になるので、公開中の版より新しい AI の版で分かる。
+ * 本文の比較は長いほど重いので、索引で引ける版のほうを先に見る
+ */
+const hasUnpublishedAgentEdits = sql<boolean>`(exists (
   select 1 from ${noteRevisions}
   where ${noteRevisions.noteId} = ${notes.id}
     and ${noteRevisions.number} > coalesce(${publishedRevisions.number}, 0)
-    and ${noteRevisions.authorType} = 'agent'))`;
+    and ${noteRevisions.authorType} = 'agent') and ${hasUnpublishedChanges})`;
 
 /** listDrafts の state に当たるノートか。notes と公開中の版（publishedRevisions）を結合して読む */
 const inDraftState = (state: DraftState): SQL | undefined => {

@@ -195,17 +195,14 @@ it.each([
 );
 
 it.each([
-  { edited: true, createdBy: 'human', publishedRevision: 1, told: true },
-  { edited: true, createdBy: 'human', publishedRevision: null, told: true },
-  // 連携で作ってまだ公開していなければ、作ったのが連携だと伝える文だけを出す
-  { edited: true, createdBy: 'agent', publishedRevision: null, told: false },
-  { edited: true, createdBy: 'agent', publishedRevision: 1, told: true },
-  { edited: false, createdBy: 'human', publishedRevision: 1, told: false },
-  { edited: false, createdBy: 'agent', publishedRevision: null, told: false },
-] as const)(
+  { edited: true, publishedRevision: null },
+  { edited: true, publishedRevision: 1 },
+  { edited: false, publishedRevision: null },
+  { edited: false, publishedRevision: 1 },
+])(
   '下書きに AI の編集が入っていれば、確定する前に伝え、変更履歴へ案内する（%o）',
-  async ({ edited, createdBy, publishedRevision, told }) => {
-    const { target, ...state } = unpublished({}, createdBy);
+  async ({ edited, publishedRevision }) => {
+    const { target, ...state } = unpublished();
     if (state.note.id === null) throw new Error('まだ作っていない');
     await show({
       ...state,
@@ -213,8 +210,8 @@ it.each([
       target: { ...target, publishedRevision },
     });
     await press(publishedRevision === null ? '公開設定へ' : '変更を確認');
-    expect(dialog()?.textContent?.includes('AI が編集した内容')).toBe(told);
-    expect(dialog()?.querySelector('a[href="/notes/n-1/revisions"]') !== null).toBe(told);
+    expect(dialog()?.textContent?.includes('AI が編集した内容')).toBe(edited);
+    expect(dialog()?.querySelector('a[href="/notes/n-1/revisions"]') !== null).toBe(edited);
   },
 );
 

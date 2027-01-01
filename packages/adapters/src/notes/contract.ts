@@ -135,18 +135,14 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
       current: NoteForUpdate | null,
     ): NoteUpdateHistory => {
       const number = (current?.latestRevision?.number ?? 0) + 1;
-      return current?.session
-        ? {
-            kind: 'standalone',
-            interrupted: revision(f, {
-              number,
-              authorType: 'human',
-              tokenId: null,
-              trigger: 'interrupted',
-            }),
-            revision: revision(f, { number: number + 1 }),
-          }
-        : { kind: 'standalone', interrupted: null, revision: revision(f, { number }) };
+      const interrupted = current?.session
+        ? revision(f, { number, authorType: 'human', tokenId: null, trigger: 'interrupted' })
+        : null;
+      return {
+        kind: 'standalone',
+        interrupted,
+        revision: revision(f, { number: interrupted ? number + 1 : number }),
+      };
     };
 
     const write = (f: NoteRepositoryFixture, over: Partial<NoteUpdate>): NoteUpdateDecision => ({
