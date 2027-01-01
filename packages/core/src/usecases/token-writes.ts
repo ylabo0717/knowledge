@@ -28,6 +28,8 @@ export type TokenWriteAction = 'restore' | 'trash' | 'republish' | 'keep';
 
 export interface TokenWrite {
   id: string;
+  /** ノートの通し番号 */
+  number: number;
   title: string;
   action: TokenWriteAction;
   /** 公開中の版が戻す分に入っていて、戻す先と内容が違うか。戻しても公開中の版は変わらないので、公開し直すまで読む人に見え続ける */
@@ -46,9 +48,10 @@ function actionFor(note: TokenWrittenNote): TokenWriteAction {
 }
 
 function planned(note: TokenWrittenNote): TokenWrite {
-  const { id, title, publishedRevision, publishedAsBefore, revisionBefore } = note;
+  const { id, number, title, publishedRevision, publishedAsBefore, revisionBefore } = note;
   return {
     id,
+    number,
     title,
     action: actionFor(note),
     published:

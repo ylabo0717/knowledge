@@ -46,6 +46,7 @@ afterEach(async () => {
 });
 
 const dates = {
+  number: 1,
   opening: null,
   visibility: 'public' as const,
   readers: [],
@@ -107,20 +108,26 @@ it('同じ題と移動日時でも、書き出しを照合して佐賀だけを�
   expect(document.querySelectorAll('li')).toHaveLength(1);
 });
 
-it('題も書き出しも同じノートにだけ、見分けるための ID を出す', async () => {
+it('題も書き出しも同じノートにだけ、見分けるための番号を出す', async () => {
   const same = { title: '日報', opening: '本日の予定' };
   await act(async () =>
     root.render(
       <WithMessages>
-        <TrashList notes={[{ ...note('0'), ...same }, { ...note('1'), ...same }, note('2')]} />
+        <TrashList
+          notes={[
+            { ...note('0'), ...same, number: 56 },
+            { ...note('1'), ...same, number: 57 },
+            note('2'),
+          ]}
+        />
       </WithMessages>,
     ),
   );
-  expect([...document.querySelectorAll('li')].map((li) => /#\d/.exec(li.textContent)?.[0])).toEqual(
-    ['#0', '#1', undefined],
-  );
+  expect(
+    [...document.querySelectorAll('li')].map((li) => /#\d\d/.exec(li.textContent)?.[0]),
+  ).toEqual(['#56', '#57', undefined]);
   await act(async () => document.querySelector<HTMLElement>('[data-operation=purge]')?.click());
-  expect(document.querySelector('[role=alertdialog]')?.textContent).toContain('#0');
+  expect(document.querySelector('[role=alertdialog]')?.textContent).toContain('#56');
 });
 
 it('指定した読者を確認してキャンセルでき、確かめて戻したときだけ共有が再開する', async () => {

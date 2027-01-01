@@ -714,6 +714,8 @@ export interface NoteTrash {
 export interface TrashedNote
   extends NoteTrash,
     Pick<NoteDraft, 'id' | 'title' | 'visibility' | 'readers' | 'coEditors' | 'publishedRevision'> {
+  /** ノートの通し番号 */
+  number: number;
   trashGeneration: number;
   dailyDate?: string;
 }

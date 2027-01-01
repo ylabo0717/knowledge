@@ -643,6 +643,7 @@ export const trashedNote = noteDraft
     publishedRevision: true,
   })
   .extend({
+    number: noteSummary.shape.number,
     /** 題が空のときの仮見出し。決まりは GET /me/drafts と同じ */
     provisionalTitle: draftItem.shape.provisionalTitle,
     opening: ownNote.shape.opening,
@@ -2730,6 +2731,7 @@ export const revokedToken = apiToken.extend({ revokedAt: z.iso.datetime({ offset
 /** トークンの書き込みを戻すときに、ノートをどうするか（したか）。中核の TokenWrite */
 export const tokenWrite = z.object({
   id: z.string(),
+  number: noteSummary.shape.number,
   title: z.string(),
   /** restore は書く前の版に下書きを戻す。trash はトークンが作ったノートをゴミ箱に移す。republish は下書きはもう戻っているが、トークンの書いた内容が公開中なので公開し直す。keep はあとから書き込みがあるので変えない */
   action: z.enum(['restore', 'trash', 'republish', 'keep']),

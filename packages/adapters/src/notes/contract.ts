@@ -241,6 +241,13 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
     const publish = (f: NoteRepositoryFixture, noteId: string, p: NotePublication) =>
       f.repository.publish(noteId, () => ({ kind: 'publish', publication: p }));
 
+    /** ノートの通し番号。まだ公開していないノートは、owner のものだけ引ける */
+    const numberOf = async (f: NoteRepositoryFixture, id: string) => {
+      const [summary] = await f.repository.findSummaries([id], f.owner.id);
+      if (summary === undefined) throw new Error('作ったノートが読めない');
+      return summary.number;
+    };
+
     /** 人が中身を書いて作り、そのまま公開したノート */
     const published = async (
       f: NoteRepositoryFixture,
@@ -3997,21 +4004,16 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
 
       it('#番号 のリンクは、その番号の公開中の版があって読む人に並べるノートに解決する。まだ公開していないノートとない番号は解決しない', async () => {
         const f = await create();
-        const numberOf = async (id: string) => {
-          const [summary] = await f.repository.findSummaries([id], f.owner.id);
-          if (summary === undefined) throw new Error('作ったノートが読めない');
-          return summary.number;
-        };
         const mine = await published(f);
         const minePrivate = await published(f, { visibility: 'private' });
         const others = await published(f, { ownerId: f.other.id });
         const unpublished = creation(f, { body: '本文', history: { kind: 'session' } });
         await f.repository.create(unpublished);
         const numbers = {
-          mine: await numberOf(mine.id),
-          minePrivate: await numberOf(minePrivate.id),
-          others: await numberOf(others.id),
-          unpublished: await numberOf(unpublished.id),
+          mine: await numberOf(f, mine.id),
+          minePrivate: await numberOf(f, minePrivate.id),
+          others: await numberOf(f, others.id),
+          unpublished: await numberOf(f, unpublished.id),
         };
         const refs: NoteLinkRef[] = [
           ...Object.values(numbers),
@@ -4870,6 +4872,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(await f.repository.listTokenWrites(f.owner.id, f.tokenId, null)).toEqual([
           {
             id: made.id,
+            number: await numberOf(f, made.id),
             title: 'AI が作った',
             updatedAt: minutes(6),
             createdByType: 'agent',
@@ -4883,6 +4886,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           },
           {
             id: edited.id,
+            number: await numberOf(f, edited.id),
             title: '版 5 の題',
             updatedAt: minutes(5),
             createdByType: 'human',
@@ -5387,6 +5391,10 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         // ゴミ箱にないノートと、ほかの人のゴミ箱のノートは含めない
         await published(f);
         const others = await published(f, { ownerId: f.other.id });
+        // 移すと番号を引けないので、先に引いておく
+        const [largeNumber, smallNumber, oldestNumber] = await Promise.all(
+          [large, small, oldest.id].map((id) => numberOf(f, id)),
+        );
         await trash(f, others.id, newer);
         await trash(f, oldest.id, older);
         for (const id of [small, large]) await trash(f, id, newer);
@@ -5394,6 +5402,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(await f.repository.listTrash(f.owner.id)).toEqual([
           {
             id: large,
+            number: largeNumber,
             visibility: 'public',
             readers: [],
             coEditors: [],
@@ -5405,6 +5414,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           },
           {
             id: small,
+            number: smallNumber,
             visibility: 'public',
             readers: [],
             coEditors: [],
@@ -5416,6 +5426,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           },
           {
             id: oldest.id,
+            number: oldestNumber,
             visibility: 'public',
             readers: [],
             coEditors: [],

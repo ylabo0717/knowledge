@@ -1050,6 +1050,8 @@ export interface NoteChange {
 /** トークンが版を書いたノート（NoteRepository.listTokenWrites）。「トークンの版」は、そのトークンが since 以降に書いた版 */
 export interface TokenWrittenNote extends Pick<NoteDraft, 'updatedAt'> {
   id: string;
+  /** ノートの通し番号 */
+  number: number;
   /** 下書きの題 */
   title: string;
   createdByType: AuthorType;

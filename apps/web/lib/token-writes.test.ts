@@ -27,6 +27,7 @@ describe('トークンの書き込みを戻す期間', () => {
 it('どうするかごとにノートを数える', () => {
   const note = (action: 'restore' | 'trash' | 'keep') => ({
     id: action,
+    number: 1,
     title: '',
     action,
     published: false,

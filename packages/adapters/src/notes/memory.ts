@@ -849,6 +849,7 @@ export class MemoryNoteRepository implements NoteRepository {
         if (!isDraftShownTo(accessOf(row), userId) || !last || !latest) return [];
         const note: TokenWrittenNote = {
           id: row.id,
+          number: row.number,
           title: row.title,
           updatedAt: row.updatedAt,
           createdByType: row.createdByType,
@@ -1261,6 +1262,7 @@ export class MemoryNoteRepository implements NoteRepository {
           ? [
               {
                 id: row.id,
+                number: row.number,
                 title: row.title,
                 visibility: row.visibility,
                 readers: this.peopleOf(row.readerIds),

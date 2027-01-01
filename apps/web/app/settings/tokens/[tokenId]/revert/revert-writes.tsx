@@ -140,8 +140,8 @@ export function RevertWrites({
               <ul className="m-0 ps-5 wrap-anywhere">
                 {selected.map((note) => (
                   <li key={note.id}>
-                    {displayTitle(note.provisionalTitle ?? note.title)} · {note.opening} #{note.id}{' '}
-                    · {t(`will.${note.action}`)}
+                    {displayTitle(note.provisionalTitle ?? note.title)} #{note.number}
+                    {note.opening && ` · ${note.opening}`} · {t(`will.${note.action}`)}
                   </li>
                 ))}
               </ul>
@@ -175,7 +175,7 @@ export function RevertWrites({
                         aria-label={t('include', {
                           title: displayTitle(note.provisionalTitle ?? note.title),
                           opening: note.opening ?? '',
-                          id: note.id,
+                          number: String(note.number),
                         })}
                       />
                       {t('target')}
@@ -224,7 +224,7 @@ function WrittenNote({
       {children}
       {note.opening && <p className="m-0 wrap-anywhere">{note.opening}</p>}
       <p className={`m-0 wrap-anywhere ${hint}`}>
-        #{id}
+        #{note.number}
         {updatedAt && (
           <>
             {' '}

@@ -455,12 +455,14 @@ describe('トークンの書き込みをまとめて戻す（/api/v1/me/tokens/{
     };
   }
 
-  it('無題の下書きも、取り消し前とゴミ箱で同じ仮見出しと書き出しを返す', async () => {
+  it('無題の下書きも、取り消し前とゴミ箱で、ほかの一覧と同じ番号と、同じ仮見出しと書き出しを返す', async () => {
     const s = await scene();
     const id = await s.create(s.ai, '', '# 西日本週報\n佐賀');
-    const preview = { id, provisionalTitle: '西日本週報', opening: '佐賀' };
+    const listed = await (await s.call('GET', '/notes', s.alice)).json();
+    const { number } = listed.notes[0];
+    const preview = { id, number, provisionalTitle: '西日本週報', opening: '佐賀' };
     expect(await s.writes()).toMatchObject([preview]);
-    await s.revert();
+    expect(await s.revert()).toMatchObject([{ id, number }]);
     const trash = await s.call('GET', '/trash', s.alice);
     expect(await trash.json()).toMatchObject({ notes: [preview] });
   });
@@ -513,7 +515,7 @@ describe('トークンの書き込みをまとめて戻す（/api/v1/me/tokens/{
     expect(await s.writes()).toEqual([]);
     expect(await s.revert()).toEqual([]);
     expect((await s.call('PUT', `/notes/${id}/co-editors/alice`, bob, {})).status).toBe(200);
-    expect(await s.revert()).toEqual([plan]);
+    expect(await s.revert()).toMatchObject([plan]);
     expect(await s.draft(id)).toMatchObject({ markdown: 'bob の本文' });
   });
 
@@ -535,7 +537,7 @@ describe('トークンの書き込みをまとめて戻す（/api/v1/me/tokens/{
     expect(await s.writes()).toMatchObject(planned);
     expect(await s.draft(mine)).toMatchObject({ markdown: 'AI の本文 2' });
 
-    expect(await s.revert()).toEqual([planned[0], { ...planned[1], title: '手順' }]);
+    expect(await s.revert()).toMatchObject([planned[0], { ...planned[1], title: '手順' }]);
     expect(await s.draft(mine)).toMatchObject({
       title: '手順',
       tags: ['運用'],
@@ -618,7 +620,7 @@ describe('トークンの書き込みをまとめて戻す（/api/v1/me/tokens/{
       { id: editing, title: '人が編集中', action: 'keep', published: false },
     ];
     expect(await s.writes()).toMatchObject(kept);
-    expect(await s.revert()).toEqual(kept);
+    expect(await s.revert()).toMatchObject(kept);
     expect(await s.draft(editing)).toMatchObject({ markdown: 'AI の本文に人が足した' });
     expect(await s.draft(byAnother)).toMatchObject({ markdown: '別の AI の本文' });
   });
@@ -680,7 +682,7 @@ describe('トークンの書き込みをまとめて戻す（/api/v1/me/tokens/{
     await s.write(s.ai, id, { markdown: '人の本文' });
     const left = [{ id, title: '手順', action: 'republish', published: true }];
     expect(await s.writes()).toMatchObject(left);
-    expect(await s.revert()).toEqual(left);
+    expect(await s.revert()).toMatchObject(left);
     await s.publish(id);
     expect(await s.writes()).toEqual([]);
   });

@@ -4,7 +4,7 @@ type TrashLooks = { title: string; opening: string | null };
 /** 画面では続いた空白が 1 つになり、前後の空白は見えない */
 const asSeen = (text: string) => text.replace(/\s+/g, ' ').trim();
 
-/** 見え方が同じものがほかにもあるもの。題と書き出しでは見分けられないので、この行にだけ ID を出す */
+/** 見え方が同じものがほかにもあるもの。題と書き出しでは見分けられないので、この行にだけ番号を出す */
 export function alikeItems<T>(items: readonly T[], looksOf: (item: T) => TrashLooks): Set<T> {
   const first = new Map<string, T>();
   const alike = new Set<T>();

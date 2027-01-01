@@ -2476,7 +2476,7 @@
   },
   "RevertWrites": {
     "changed": "選んだノートはもう対象にありません。一覧を確認してください。",
-    "include": "戻す対象 {title} {opening} #{id}",
+    "include": "戻す対象 {title} #{number} {opening}",
     "target": "戻す対象",
     "selected": "選んだノートを戻す",
     "failed": "書き込みを戻せませんでした。もう一度試してください。",
