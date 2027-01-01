@@ -1,5 +1,5 @@
 diff --git a/oracle-gaps/check.mjs b/oracle-gaps/check.mjs
-index 7467811cb75d1c64e63af143358270ccd4c1f97e..7739c822f3878ef4e94815d7f2098afb3b0b71e6 100644
+index 7467811cb75d1c64e63af143358270ccd4c1f97e..58cad0b5ed888f0f7ee989b3c8a639277e6ced4f 100644
 --- a/oracle-gaps/check.mjs
 +++ b/oracle-gaps/check.mjs
 @@ -117,6 +117,10 @@ import {
@@ -13,24 +13,32 @@ index 7467811cb75d1c64e63af143358270ccd4c1f97e..7739c822f3878ef4e94815d7f2098afb
    firstPassFiles,
    firstPassOwners,
    judgeSequence,
-@@ -3020,31 +3024,35 @@ export default async (env) => {
-     // only (schedule.mjs): the file's run time in the first pass, else its
-     // newest stored run's, else unknown; a file's selection checks, that time
-     // for each of them.
--    const expectedSeconds = (pass) => (item) => {
-+    const expectedSeconds = (item) => {
-       const seconds =
-         lastSeconds.get(item.file) ??
--        store.get(idOf(item.file, `unmutated:${pass}`))?.variants[0]?.unit
-+        store.get(idOf(item.file, `unmutated:${item.pass}`))?.variants[0]?.unit
-           ?.seconds
-       return seconds
+@@ -3014,43 +3018,35 @@ export default async (env) => {
+       for (const end of ends) if (end.status === `rejected`) throw end.reason
+       return ends.map((end) => end.value)
      }
-     // One pass over the contexts: each file run unmutated. A free context
-     // takes the next file, so none waits while work does; the results keep
-     // the files' order (runPacked).
+-    // Each file's last measured run time, in seconds, from the first pass.
+-    const lastSeconds = new Map()
+     // What an item of a pass is expected to take, for the order of the work
+-    // only (schedule.mjs): the file's run time in the first pass, else its
+-    // newest stored run's, else unknown; a file's selection checks, that time
+-    // for each of them.
+-    const expectedSeconds = (pass) => (item) => {
+-      const seconds =
+-        lastSeconds.get(item.file) ??
+-        store.get(idOf(item.file, `unmutated:${pass}`))?.variants[0]?.unit
+-          ?.seconds
+-      return seconds
+-    }
+-    // One pass over the contexts: each file run unmutated. A free context
+-    // takes the next file, so none waits while work does; the results keep
+-    // the files' order (runPacked).
 -    const runAcross = async (files, pass) => {
-+    // passes の回をまとめて走らせる。1 回ずつ待つと、長いファイルが 1 つあるだけで、ほかの文脈が空いたまま待つ
++    // only (schedule.mjs): its newest stored run's time, else unknown.
++    const expectedSeconds = ({ file, pass }) =>
++      store.get(idOf(file, `unmutated:${pass}`))?.variants[0]?.unit?.seconds
++    // passes の回を、どのファイルも誤りなしで走らせる。回ごとに待つと、長いファイルが 1 つあるだけで、ほかの文脈が
++    // 空いたまま待つので、まとめて詰める。結果は回ごとに、files の並びで返す
 +    const runAcross = async (files, passes) => {
        const done = await runPacked(
 -        files.map((file) => ({ file })),
@@ -58,7 +66,13 @@ index 7467811cb75d1c64e63af143358270ccd4c1f97e..7739c822f3878ef4e94815d7f2098afb
        for (const u of units) {
          fileSeconds.set(
            u.file,
-@@ -3173,6 +3181,17 @@ export default async (env) => {
+           Math.max(fileSeconds.get(u.file) ?? 0, u.duration ?? 0),
+         )
+-        lastSeconds.set(u.file, u.seconds)
+       }
+       return {
+         rows,
+@@ -3173,6 +3169,17 @@ export default async (env) => {
            chosen.filter(({ patched }) => patched !== undefined).length,
          all,
        )
@@ -76,20 +90,22 @@ index 7467811cb75d1c64e63af143358270ccd4c1f97e..7739c822f3878ef4e94815d7f2098afb
        log(streamLine(`note`, judgedOnly))
      }
      // The ordinary files run only with --ordinary (plan.mjs `firstPassFiles`).
-@@ -3188,7 +3207,11 @@ export default async (env) => {
+@@ -3188,8 +3195,12 @@ export default async (env) => {
        judgedOnly = `--no-mutants: the oracles run once, and no mutant tests their coverage`
        log(streamLine(`note`, judgedOnly))
      }
 -    const first = await runAcross(firstFiles, 1)
+-    endPhase(`unmutated pass 1`, { files: firstFiles.length })
 +    const [firstDone, secondDone] = await runAcross(
 +      firstFiles,
 +      options.noMutants ? [1] : [1, 2],
 +    )
 +    const first = resultOfPass(firstDone)
-     endPhase(`unmutated pass 1`, { files: firstFiles.length })
++    endPhase(`unmutated passes`, { files: firstFiles.length })
      if (profileFile)
        for (const [key, row] of first.rows)
-@@ -3329,13 +3352,18 @@ export default async (env) => {
+         if (row.histories)
+@@ -3329,13 +3340,18 @@ export default async (env) => {
      // test's missing setup (decision by Kyle Mathews, 2026-12-17). Their
      // work may differ from the full run's (a cache that an earlier test warmed),
      // which judges no kill here.
@@ -110,16 +126,17 @@ index 7467811cb75d1c64e63af143358270ccd4c1f97e..7739c822f3878ef4e94815d7f2098afb
      }
      // Each file's tests in file order, with their unmutated times.
      const testsIn = new Map()
-@@ -3359,7 +3387,7 @@ export default async (env) => {
+@@ -3359,8 +3375,7 @@ export default async (env) => {
      // With --no-mutants there is nothing to judge, so no second observation.
      const second = options.noMutants
        ? { ...first, seconds: 0 }
 -      : await runAcross(files, 2)
+-    endPhase(`unmutated pass 2`, { files: files.length })
 +      : resultOfPass(secondDone.filter((u) => files.includes(u.file)))
-     endPhase(`unmutated pass 2`, { files: files.length })
      const baseline = baselineOf(
        first.rows,
-@@ -3448,12 +3476,14 @@ export default async (env) => {
+       second.rows,
+@@ -3448,12 +3463,14 @@ export default async (env) => {
          st.budget ??= { spentMs: 0 }
          const keys = keysOf(st)
          const mine = []
@@ -137,7 +154,7 @@ index 7467811cb75d1c64e63af143358270ccd4c1f97e..7739c822f3878ef4e94815d7f2098afb
          steps.set(st, mine)
        }
        const requests = []
-@@ -3531,7 +3561,11 @@ export default async (env) => {
+@@ -3531,7 +3548,11 @@ export default async (env) => {
            ending?.select &&
            !st.legacy &&
            kills(counted.units[last]) &&
