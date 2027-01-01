@@ -31,5 +31,5 @@ Open the list of relations in the editor and select **Remove** next to the relat
 
 ## Troubleshooting
 
-- You can't add a relation if the supporting text can't be found. Copy it from a single section without changing any words.
+- You can't add a relation if the supporting text can't be found. Copy it from a single section without changing any words. If the same text appears in other sections, include the heading too.
 - If the supporting text is later removed from either note, readers no longer see the relation. When the list shows “This text is no longer in the note”, remove the relation and add it again with the current text.
