@@ -102,14 +102,17 @@ export interface Suggestion {
   origin: SuggestionOrigin;
   createdAt: Date;
   status: SuggestionStatus;
-  /** 閉じた人（取り下げなら、トークンの持ち主）。開いていれば null */
+  /** 閉じた人（取り下げなら、出したトークンの持ち主か、送った読者）。開いていれば null */
   closedBy: string | null;
   closedAt: Date | null;
   /** 下書きに入れたときの、書いたあとのバージョン番号。applied でなければ null */
   appliedVersion: number | null;
 }
 
-/** 1 つのノートに預かる、開いている修正提案の数。書き手が 1 件ずつ読んで決められる量にとどめる */
+/**
+ * 1 つのノートに預かる、開いている案の数。書き手が 1 件ずつ読んで決められる量にとどめる。AI の案と読者の案は分けて数え、
+ * それぞれこの数まで預かる（読者がたくさん送っても、書き手が自分の AI に頼めなくならないようにする）
+ */
 export const OPEN_SUGGESTIONS_MAX = 100;
 
 /** 1 人の読者が 1 つのノートに預けておける、開いている修正提案の数。1 人で、ほかの読者の分を使い切れないようにする */

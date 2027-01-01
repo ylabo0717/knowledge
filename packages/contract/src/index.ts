@@ -1087,7 +1087,7 @@ export const hiddenRelation = draftRelation
   .pick({ id: true, kind: true, condition: true })
   .extend({ note: connectedNote, source: placedEvidence, target: placedEvidence });
 
-/** 1 つのノートに預かる、開いている修正提案の数の上限。中核の OPEN_SUGGESTIONS_MAX と同じ（apps/api の copied-rules.test.ts で突き合わせる） */
+/** 1 つのノートに預かる、開いている提案の数の上限。AI の案と読者の案のそれぞれに当てる。中核の OPEN_SUGGESTIONS_MAX と同じ（apps/api の copied-rules.test.ts で突き合わせる） */
 export const OPEN_SUGGESTIONS_MAX = 100;
 /** 一覧で返す、閉じた修正提案の数。中核の CLOSED_SUGGESTIONS_LISTED と同じ */
 export const CLOSED_SUGGESTIONS_LISTED = 100;
@@ -3385,7 +3385,7 @@ const errors = {
   },
   TOO_MANY_SUGGESTIONS: {
     status: 422,
-    message: `1 つのノートに登録できる、まだ決めていない提案は、修正と関係を合わせて ${OPEN_SUGGESTIONS_MAX} 件までです。書き手が確認するのを待つか、要らない提案を取り下げてください。`,
+    message: `AI が 1 つのノートに登録できる、まだ決めていない提案は、修正と関係を合わせて ${OPEN_SUGGESTIONS_MAX} 件までです（読者からの修正提案は数えません）。書き手が確認するのを待つか、要らない提案を取り下げてください。`,
   },
   SUGGESTION_CLOSED: {
     status: 409,
@@ -5724,7 +5724,7 @@ export const contract = {
         inputStructure: 'detailed',
         successStatus: 201,
         summary: '下書きへの修正提案の登録',
-        description: `下書きの 1 か所の文（original）を別の文（replacement）に替える案を預け、案を返す。下書きは変えず、version も進めない。下書きに入れるかは、書き手（持ち主と共同編集者）が画面で 1 件ずつ決める。original は 1 つの段落（引用とリストの中も含む。見出し・表・コード・脚注の説明は除く）の中で、書いた文字がそのまま表示される所にあり、heading の節に（省けば本文全体に）1 か所だけあるものにする。同じ見出しの下にまったく同じ段落が 2 つあると、どちらか見分けられないので 422 TEXT_NOT_UNIQUE。heading は GET /notes/{id}/draft/section の headings の anchor。If-Match に、読んだ下書きの version を付ける。なければ 428、下書きが変わっていれば 409 CONFLICT で data.current にいまの下書きを返す。同じトークンが同じ所に同じ案をもう出していれば、新しく作らずにそれを返すので、送り直しても増えない（status が declined なら見送られた案）。取り下げた案は、また出せる。まだ決めていない案は 1 つのノートに ${OPEN_SUGGESTIONS_MAX} 件まで。スコープ notes:suggest の Bearer トークンだけで使え、画面のログインのセッションは 403。下書きを読めるのは持ち主と共同編集者だけで、ほかの人とゴミ箱のノートは 404`,
+        description: `下書きの 1 か所の文（original）を別の文（replacement）に替える案を預け、案を返す。下書きは変えず、version も進めない。下書きに入れるかは、書き手（持ち主と共同編集者）が画面で 1 件ずつ決める。original は 1 つの段落（引用とリストの中も含む。見出し・表・コード・脚注の説明は除く）の中で、書いた文字がそのまま表示される所にあり、heading の節に（省けば本文全体に）1 か所だけあるものにする。同じ見出しの下にまったく同じ段落が 2 つあると、どちらか見分けられないので 422 TEXT_NOT_UNIQUE。heading は GET /notes/{id}/draft/section の headings の anchor。If-Match に、読んだ下書きの version を付ける。なければ 428、下書きが変わっていれば 409 CONFLICT で data.current にいまの下書きを返す。同じトークンが同じ所に同じ案をもう出していれば、新しく作らずにそれを返すので、送り直しても増えない（status が declined なら見送られた案）。取り下げた案は、また出せる。まだ決めていない AI の案は、1 つのノートに、関係の提案と合わせて ${OPEN_SUGGESTIONS_MAX} 件まで（読者の案は数えない）。スコープ notes:suggest の Bearer トークンだけで使え、画面のログインのセッションは 403。下書きを読めるのは持ち主と共同編集者だけで、ほかの人とゴミ箱のノートは 404`,
         tags: ['suggestions'],
       })
       .errors({
