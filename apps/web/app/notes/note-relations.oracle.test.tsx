@@ -189,6 +189,14 @@ function expected({ attached, now = attached, moves, fails, typed }: Given) {
 
 async function run({ attached, now = attached, typed, fails, moves }: Given) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  // 部品は、開いたあとと閉じたあとのフォーカスを、次の描画までのタイマーで確かめ直す。操作のたびにそこまで進め、
+  // 次の操作や次の履歴に残さない。読み込みの時間の上限までは進めない
+  const FRAME = 16;
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame'] });
+  const settle = async (change: () => void) => {
+    await act(async () => change());
+    await act(async () => void vi.advanceTimersByTime(FRAME));
+  };
   const host = document.body.appendChild(document.createElement('div'));
   const body = document.body.appendChild(document.createElement('textarea'));
   body.setAttribute('aria-label', '本文');
@@ -253,10 +261,10 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
     focus: focused(),
   });
   const press = (button: Element | null | undefined) =>
-    act(async () => (button as HTMLElement).click());
+    settle(() => (button as HTMLElement).click());
   try {
     if (typed) state = transition(state, { type: 'edited', draft: draft('続き') }).state;
-    await act(async () => render());
+    await settle(render);
     const closed = seen();
     trigger()?.focus();
     await press(trigger());
@@ -265,9 +273,9 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
     const saves = (request as SaveRequest | null)?.kind === 'update';
     if (saves) {
       server.version++;
-      await act(async () => fire({ type: 'saved', current: current('続き') }));
+      await settle(() => fire({ type: 'saved', current: current('続き') }));
     }
-    await act(async () => respond());
+    await settle(() => respond());
     const failed = dialog()?.querySelector('[role=alert]') ?? null;
     const failedText = failed && text();
     if (failed) await press(failed.querySelector('button'));
@@ -295,7 +303,7 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
       } else if (answer.startsWith('ほかで')) {
         server.version++;
       }
-      await act(async () =>
+      await settle(() =>
         fire(
           answer === '届く'
             ? { type: 'saved', current: current('元') }
@@ -326,7 +334,8 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
       閉じたあと: focused(),
     };
   } finally {
-    await act(async () => root.unmount());
+    await settle(() => root.unmount());
+    vi.useRealTimers();
     host.remove();
     body.remove();
     vi.unstubAllGlobals();
