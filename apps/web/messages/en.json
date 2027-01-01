@@ -30,6 +30,7 @@
     "BOOK_NOTES_UNAVAILABLE": "A note has changed or can't be added right now. Select a published note you can read and check its revision.",
     "SUCCESSOR_CHANGED": "The link changed. Check the current link and try again.",
     "SUCCESSOR_CYCLE": "This link leads back to a note you already visited. Choose a different note.",
+    "START_HERE_UNAVAILABLE": "You can't choose this note or book. You can choose only books and published notes with “Public” visibility.",
     "SUCCESSOR_UNAVAILABLE": "You can't choose this note. You can choose only other notes that have been published and that you can read.",
     "COMMENT_NOT_FOUND": "The comment doesn't exist, was deleted, or you don't have permission to view it",
     "INVALID_QUOTE": "This text can't be quoted. You can only quote from a published version of this note, and not in a reply.",
@@ -1566,7 +1567,9 @@
       "failed": "Couldn't save",
       "stopped": "Autosave paused",
       "unsaved": "Unsaved",
-      "saved": "Saved"
+      "saved": "Saved",
+      "attachmentFailed": "Files not saved",
+      "attachmentUploading": "Attaching…"
     },
     "publication": {
       "unpublished": "Unpublished",
@@ -1828,6 +1831,7 @@
     "attachmentHint": "Some attachments have the same name and displayed size. Add “original” or “revised” to the link text inside [ ] so readers can tell them apart.",
     "beingEdited": "Couldn't apply this to the body because someone else is editing. Keep this open, wait until they finish, then try again.",
     "body": "Body",
+    "reconnect": "We'll retry automatically when your connection returns.",
     "offline": "Check your connection and try again.",
     "placeholder": "Write the body in Markdown",
     "singleColumn": "Pasted as text because there is only one column",
@@ -2124,6 +2128,7 @@
     "audience": "{audience, select, public {All signed-in users} restricted {You, selected people ({names}) and administrators} private {This note stays private. Only you and administrators} other {No selected readers are active. Only you and administrators}} can immediately reopen version {revision} using the original URL or a bookmark."
   },
   "WelcomeCard": {
+    "start": { "note": "Start by reading this note.", "book": "Start by reading this book." },
     "title": "New here?",
     "body": "Find out what this site is for, what to write, and what not to write. It’s a good place to start.",
     "read": "Read about this site",
@@ -2938,6 +2943,7 @@
       "server": "Server",
       "event": "Event",
       "comment": "Comment",
+      "startHere": "Note or book in “New here?”",
       "attachment": "Attachment",
       "webhook": "Webhook URL",
       "webhookAdded": "Added",
@@ -2945,6 +2951,7 @@
     },
     "current": "Currently {value}",
     "hiddenNote": "A note you can no longer view",
+    "hiddenStartHere": "It isn't shown because it was deleted or its visibility changed.",
     "none": "None",
     "separator": ", ",
     "on": "On",
@@ -3702,6 +3709,12 @@
     }
   },
   "SiteGuideForm": {
+    "start": "Note or book in “New here?”",
+    "startHelp": "Shown on the home page to people who have just started, as the first thing to read. It stays until they close it.",
+    "startExample": "URL of a note or book",
+    "startInvalid": "For the note or book in “New here?”, enter the URL of a note or book page.",
+    "startMissing": "It isn't shown because it was deleted or its visibility changed.",
+    "startNone": "None",
     "leave": "You have unsaved changes. Leave this page?",
     "language": "Language to edit",
     "name": {
@@ -4027,6 +4040,7 @@
       "BOOK_NOTES_UNAVAILABLE": "Some notes can't be added to the book",
       "SUCCESSOR_CHANGED": "The link changed",
       "SUCCESSOR_CYCLE": "The link creates a cycle",
+      "START_HERE_UNAVAILABLE": "The note or book can't be chosen for “New here?”",
       "SUCCESSOR_UNAVAILABLE": "The note can't be chosen as the newer note",
       "COMMENT_NOT_FOUND": "Comment not found",
       "COMMENTS_CLOSED": "Comments are turned off for the note",

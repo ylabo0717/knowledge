@@ -695,6 +695,42 @@ describe('添付を送っている間に、ほかのページへ移った', () =
     expect(doc()).toContain(LINK);
   });
 
+  it('圏外で送れなかった編集後の写真を、リンクで開き直したあとに自動で送り直しても、残っている元の画像をいまの画面で知らせる', async () => {
+    const picture = '![現場](/files/01/a.png)';
+    server = { ...server, markdown: `${picture}\n\n${picture}` };
+    await page(server);
+    await act(async () => parseView(view()));
+    await press('画像を編集');
+    api.upload.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await act(async () => photo.exported(new File(['x'], '現場.png')));
+    await reopen(server);
+    api.upload.mockResolvedValueOnce({
+      id: 'a-2',
+      url: '/files/02/b.png',
+      filename: '現場.png',
+      contentType: 'image/png',
+    });
+    await act(async () => window.dispatchEvent(new Event('online')));
+    expect(doc()).toBe(`![現場](/files/02/b.png)\n\n${picture}`);
+    expect(document.body.textContent).toContain('元画像のパスが本文に 1 か所残っています');
+  });
+
+  it('圏外で送れなかった写真を、ほかのページにいる間に通信が戻っても自動で送り直し、本文に 1 枚だけ入れて保存する', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValueOnce(false);
+    api.upload.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await page(server);
+    await attach('現場.jpg');
+    expect(document.body.textContent).toContain('添付は未保存');
+    expect(document.body.textContent).toContain('通信の復帰を検知すると、自動で再試行します');
+    await page(server, false);
+    await act(async () => window.dispatchEvent(new Event('online')));
+    expect(api.upload).toHaveBeenCalledTimes(2);
+    await finish();
+    expect(server.markdown.split(LINK)).toHaveLength(2);
+    await page(server);
+    expect(status()).toEqual(['保存済み']);
+  });
+
   /** ほかの画面（ほかのタブや端末）が書いて保存した */
   const writeElsewhere = (change: (markdown: string) => string) => {
     server = { ...server, markdown: change(server.markdown), version: server.version + 1 };
@@ -728,7 +764,9 @@ describe('添付を送っている間に、ほかのページへ移った', () =
     writeElsewhere(() => '一');
     await reopen(server);
     expect(doc()).toBe('一');
-    expect(status()).toEqual(['保存済み']);
+    // 文字は保存してあっても、写真が残っていれば「保存済み」とだけは出さない
+    expect(document.body.textContent).toContain('添付は未保存');
+    expect(status()).not.toContain('保存済み');
     expect(rows()).toHaveLength(1);
 
     await press('再試行');

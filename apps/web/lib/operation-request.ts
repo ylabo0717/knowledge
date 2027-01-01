@@ -80,10 +80,13 @@ const HIDDEN_INPUT: ReadonlySet<string> = new Set([
   'body.expectedSuccessorId',
   'body.relationIds',
   'body.confirmSecrets',
+  'admin.siteGuide.update:startHere',
+  'admin.siteGuide.update:startHere.kind',
+  'admin.siteGuide.update:startHere.id',
 ]);
 
 /** 隠した項目のうち、対象を見分けられるもの。終わったあとや対象を読めないときに、この名前で出す */
-const TARGETS: Readonly<Record<string, 'id' | 'reader' | 'newOwner' | 'webhook'>> = {
+const TARGETS: Readonly<Record<string, 'id' | 'reader' | 'newOwner' | 'startHere' | 'webhook'>> = {
   'admin.webhooks.create:url': 'webhook',
   id: 'id',
   'params.id': 'id',
@@ -91,6 +94,7 @@ const TARGETS: Readonly<Record<string, 'id' | 'reader' | 'newOwner' | 'webhook'>
   attachmentId: 'id',
   'notes.addReader:handle': 'reader',
   'admin.users.transferNotes:to': 'newOwner',
+  'admin.siteGuide.update:startHere.id': 'startHere',
 };
 
 /** 対象の値のうち、名前ではなく種類や状態を表すものの見せ方 */
@@ -415,7 +419,14 @@ export function requestRows(
     label: t(`target.${field}`),
     value:
       value === null
-        ? t(RELATED_NOTES.has(field) ? 'hiddenNote' : 'none')
+        ? t(
+            RELATED_NOTES.has(field)
+              ? 'hiddenNote'
+              : // ID だけがあるのは、選んだまま、削除されたか公開範囲が変わったもの
+                field === 'startHere' && detail !== null
+                ? 'hiddenStartHere'
+                : 'none',
+          )
         : (TARGET_VALUES[field]?.(value as never, words) ?? words.displayTitle(value)),
     detail,
     image,

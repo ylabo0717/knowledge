@@ -30,8 +30,9 @@ async function show(
   updatedAt: string | null,
   html = '<h2>Purpose</h2>',
   siteGuideSeen = false,
+  startHere: unknown = null,
 ) {
-  siteGuide.mockResolvedValue({ html, updatedAt });
+  siteGuide.mockResolvedValue({ html, updatedAt, startHere });
   me.get.mockResolvedValue({ role, siteGuideSeen });
   const { prelude } = await prerender(
     <WithMessages>
@@ -64,4 +65,11 @@ it('本文の言語は、画面の言葉を埋める前の案内で決める', a
 it('ほかのタブや端末で見た記録があっても、開いたことをこのタブに伝える（「戻る」で出るトップからもカードを消す）', async () => {
   expect(await show('member', null)).toContain('data-recorded="false"');
   expect(await show('member', null, '<h2>Purpose</h2>', true)).toContain('data-recorded="true"');
+});
+
+it('最初に読むノートか本がある間は、開いただけではトップのカードを消さない。閉じた記録があれば、このタブからも消す', async () => {
+  const start = { kind: 'book', id: 'b-1', title: '最初に読む本' };
+  const html = '<h2>Purpose</h2>';
+  expect(await show('member', null, html, false, start)).not.toContain('data-recorded');
+  expect(await show('member', null, html, true, start)).toContain('data-recorded="true"');
 });

@@ -38,7 +38,7 @@ description: 書く画面の自動保存と公開（apps/web/lib/autosave.ts の
 
 | ファイル                                                            | 対象                                                                                                                                                                                                                                                                                                                    |
 | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web/lib/autosave.ts`                                          | `transition` と、そこから呼ぶ関数、`statusLabel`・`confirmLeave`・`canOpenPublish`・`canPublish`・`secretsToConfirm`・`forkKeepsDraft`。本物を動かす                                                                                                                                                                    |
+| `apps/web/lib/autosave.ts`                                          | `transition` と、そこから呼ぶ関数、`statusLabel`・`shownStatus`・`confirmLeave`・`canOpenPublish`・`canPublish`・`secretsToConfirm`・`forkKeepsDraft`。本物を動かす                                                                                                                                                     |
 | `apps/web/lib/co-editing.ts`                                        | `lookedEvent`・`openedAutosave`。本物を動かす                                                                                                                                                                                                                                                                           |
 | `apps/web/lib/save-events.ts`、`apps/web/app/notes/note-editor.tsx` | API の答えをイベントにする所（`createdEvent`・`updatedEvent`・`relationsChangedEvent`・`suggestionAppliedEvent`・`refusedEvent`・`send`）と、「最新の内容を読み込む」「いまの下書きを読む」の読み始めと届いたとき（`loadLatest`、画面がまた出たときの effect）。`autosave-world.ts` の `receive`・`happen` に写してある |
 | `apps/web/app/notes/note-suggestions.tsx`                           | 一覧のほうが新しいときに下書きを読んで合わせる所（`catchUp`）。`happen` の「いまの下書きを読み始める」に写してある                                                                                                                                                                                                      |
@@ -70,6 +70,7 @@ git diff --stat 59cf7f0 -- apps/web/lib/autosave.ts apps/web/lib/co-editing.ts a
 別の検査では状態の組み合わせを調べる。`autosave-editors.oracle.test.ts` は古い応答で共同編集者が戻らないこと、`autosave-logout.oracle.test.ts` は添付と未保存の編集があるときのログアウト、`autosave-access.oracle.test.ts` は公開の可否、秘密情報の警告と公開先の変更を扱う。
 
 - `autosave-navigation.oracle.test.ts` は作成の応答と移動先の組み合わせで、別のノートの URL を書き換えないことを確かめる。
+- `autosave-attachments.oracle.test.ts` は、本文に入っていない添付が残っている間、画面の状態が「保存済み」にならないことを、保存の状態と添付の数の組み合わせで確かめる。
 - `autosave-draft.oracle.test.ts` は原稿の写し、開いた直後の保存状態、保存までの待ち時間とタグの比較を調べる。
 
 操作の途中でも守るべき約束は、その手を最後にした例を足す。期待する値は仕様から決め、実装の戻り値から作らない。画面で押せなくても、遅れて届いた応答や二重の要求を状態遷移が無視することも調べる。
@@ -240,5 +241,5 @@ pnpm --filter @knowledge/web exec vitest run app/notes/note-editor.test.tsx app/
 - 共同編集者の変更（`coEditorsChanged`・`peopleAfterSend`）、公開範囲のダイアログで変えた公開範囲（`audienceChanged`。`autosave-editors.oracle.test.ts` で、保存・公開・読み直しとの順番を調べる）、公開と同時に変える公開範囲と読める人（`Confirmation.audience`）、「情報が古い」の知らせをやめる公開（`clearOutdated`）、この画面の外で変わる、下書きに付いたほかのノートとの関係（`relationIds`・`relationsChanged`。確認が古くなることは `autosave-access.oracle.test.ts`、応答を失った公開は `autosave-publication.ts` で調べる。この画面で外す操作は「付いている関係を外しながら書く」、付ける操作は「関係を付けながら書く」の場面でたどる）、ノートがなくなったときの `discard`。`autosave.test.ts` で確かめる。
 - サーバーが、受け付けた内容と違う下書きを成功として返す場合。API はそう答えないので、画面の備えは `autosave.test.ts` で確かめる。
 - 公開できないままになること（公開先を確かめ直しても確定できない、公開のわけや結果が画面に出ないなど）と、画面を離れるときに残りの入力をすぐ送ること。確かめるのは、確かめていない内容を公開しないことと、公開したと嘘を言わないことだけ。どちらも `autosave.test.ts` で確かめる。
-- 部品の側（保存までの待ち時間、日本語の変換中、画面を離れたあとの見張り `editor-session.ts`、ログアウトの待ち合わせ `logoutStep`、添付）。
+- 部品の側（保存までの待ち時間、日本語の変換中、画面を離れたあとの見張り `editor-session.ts`、ログアウトの待ち合わせ `logoutStep`、添付の送信）。添付の送り直しは `apps/web/app/notes/resend-uploads.oracle.test.tsx` で確かめる。
 - タグの表記と改行のそろえ方（サーバーがそろえて返す内容との比べ方）。内容はどれも、そろえても変わらないものにしてある。

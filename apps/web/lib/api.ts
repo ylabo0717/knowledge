@@ -171,8 +171,8 @@ export type SsoSettingsInput = InferSchemaInput<typeof ssoSettingsInput>;
 export type ManagedSsoSettings = InferSchemaOutput<typeof managedSsoSettings>;
 export type Announcement = InferSchemaOutput<typeof announcement>;
 export type SiteGuideSettings = InferSchemaOutput<typeof siteGuideSettings>;
-/** 案内の、言語ごとの本文 */
-export type SiteGuideMarkdown = Omit<SiteGuideSettings, 'defaults'>;
+/** 案内の、管理者が変えるもの */
+export type SiteGuideMarkdown = Omit<SiteGuideSettings, 'defaults' | 'startHereTitle'>;
 export type AnnouncementSettings = InferSchemaOutput<typeof announcementSettings>;
 export type SemanticSearchSettings = InferSchemaOutput<typeof semanticSearchSettings>;
 export type ManagedSemanticSearchSettings = InferSchemaOutput<typeof managedSemanticSearchSettings>;

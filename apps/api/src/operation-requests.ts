@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   AVATAR_MAX_BYTES,
   announcementSettings,
@@ -527,6 +528,19 @@ function findQuarantined<T extends { nextAttemptAt: string | null }>(
 }
 const noRetry = () => new ORPCError(nothingToRetry.code, nothingToRetry);
 
+/** 使い始めた人のトップに出すものを、題と、開いて確かめるページで見せる */
+async function startHereRow(
+  api: Client,
+  chosen: z.infer<typeof siteGuideInput>['startHere'],
+): Promise<Target> {
+  if (chosen === null) return row('startHere', null);
+  const { kind, id } = chosen;
+  const opened = await (kind === 'note'
+    ? api.notes.get({ id, format: 'none' })
+    : api.books.get({ id }));
+  return { ...noteRow('startHere', opened), page: `/${kind}s/${id}` };
+}
+
 async function findWebhook({ api }: Reviewing, id: string) {
   const { webhooks } = await api.admin.webhooks.list();
   const webhook = webhooks.find((one) => one.id === id);
@@ -662,12 +676,17 @@ const REVIEWS: {
     settingsReview(siteSettings, await api.admin.settings.get()),
   'admin.siteGuide.get': nothing,
   'admin.siteGuide.update': async (input, { api }) => {
-    const { ja, en } = await api.admin.siteGuide.get();
+    const { ja, en, startHere, startHereTitle } = await api.admin.siteGuide.get();
     const next = siteGuideInput.parse(input);
     return {
-      target: [],
+      // 変えないときは、あとで読めなくなったものでも案内の文を直せるよう、開かない
+      target: isDeepStrictEqual(startHere, next.startHere)
+        ? startHere === null
+          ? []
+          : [row('startHere', startHereTitle, startHere.id)]
+        : [await startHereRow(api, next.startHere)],
       diffs: () => ({ ja: lineDiff(ja, next.ja), en: lineDiff(en, next.en) }),
-      basis: [ja, en],
+      basis: [ja, en, startHere],
     };
   },
   'admin.ssoSettings.check': async ({ settings }, { api }) => {

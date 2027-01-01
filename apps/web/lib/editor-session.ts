@@ -177,6 +177,8 @@ export function editorSession(
   /** この原稿を出している書く画面の数。開き直すと、前の画面が隠れる前に次の画面が出ることがある */
   let screens = 0;
   let unwatch: (() => void) | null = null;
+  /** いちばん新しい保存を送ったあとに、通信が戻ったか。届かなかったと分かるのが、戻ったあとになることがある */
+  let back = false;
   /** ログアウトやゴミ箱へ移す操作が、保存が済むのを待っている（lib/pending-saves.ts）。引数は保存できたか */
   let settling: ((saved: boolean) => void)[] = [];
   /** 待っている間に、エラーから保存し直したか（logoutStep） */
@@ -211,6 +213,8 @@ export function editorSession(
     discard() {
       session.body.left = null;
       session.body.dialog = null;
+      for (const { reconnect } of session.body.waiting.values()) reconnect?.stop();
+      session.body.waiting.clear();
       attachments = { uploading: 0, failed: 0 };
       fire({ type: 'discard' });
     },
@@ -245,16 +249,23 @@ export function editorSession(
     }
     const request = step.save;
     if (request !== null) {
+      back = false;
       // 画面を離れたあとに返っても、ログアウトがこの保存（と続けて送る保存）を待てるようにする
       trackSave(
         send(request, keepalive).then((result) => {
           fire(result);
+          if (back) saveAgain();
           return keptAfter(state) || abandoned();
         }),
         'id' in request ? request.id : null,
       );
     }
     changed();
+  }
+
+  /** 通信が切れて保存できなかった原稿は、通信が戻ったら保存し直す */
+  function saveAgain() {
+    if (state.status.kind === 'error') fire({ type: 'save' });
   }
 
   /**
@@ -332,9 +343,9 @@ export function editorSession(
       if (unsettled(session)) event.preventDefault();
     };
     const pagehide = () => fire({ type: 'save' }, true);
-    // 通信が切れて保存できなかった原稿は、通信が戻ったら保存し直す
     const online = () => {
-      if (state.status.kind === 'error') fire({ type: 'save' });
+      back = true;
+      saveAgain();
     };
     window.addEventListener('beforeunload', beforeunload);
     window.addEventListener('pagehide', pagehide);

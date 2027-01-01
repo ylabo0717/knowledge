@@ -6,11 +6,17 @@ import {
 } from '../domain/attachment.js';
 import { type Locale, locales } from '../domain/locale.js';
 import type { Viewer } from '../domain/note.js';
-import { SITE_GUIDE_TEMPLATES, type SiteGuide } from '../domain/site-guide.js';
-import type { Clock, MarkdownRenderer, SettingGroupRepository } from '../ports/index.js';
+import { SITE_GUIDE_TEMPLATES, type SiteGuide, type StartHere } from '../domain/site-guide.js';
+import type {
+  BookRepository,
+  Clock,
+  MarkdownRenderer,
+  SettingGroupRepository,
+} from '../ports/index.js';
 import { isAdmin } from './admin.js';
+import { readableBook } from './books.js';
 import { NOTHING_TO_LINK } from './manual.js';
-import { type NoteDeps, resolversFor } from './notes.js';
+import { getNote, type NoteDeps, resolversFor } from './notes.js';
 
 interface SiteGuideDeps {
   settingGroups: SettingGroupRepository;
@@ -58,8 +64,11 @@ export async function siteGuideFiles(deps: SiteGuideDeps): Promise<AttachmentWri
 /** 言語ごとの本文（Markdown） */
 export type SiteGuideMarkdown = Record<Locale, string>;
 
+/** 管理者が変えるもの。startHere は、選んでいなければ null */
+export type SiteGuideContent = SiteGuideMarkdown & { startHere: StartHere | null };
+
 /** 管理画面で見る案内。defaults はひな形 */
-export type SiteGuideView = SiteGuideMarkdown & { defaults: SiteGuideMarkdown };
+export type SiteGuideView = SiteGuideContent & { defaults: SiteGuideMarkdown };
 
 const markdownOf = (stored: SiteGuide | null, locale: Locale): string =>
   stored?.texts[locale]?.markdown ?? SITE_GUIDE_TEMPLATES[locale];
@@ -67,12 +76,47 @@ const markdownOf = (stored: SiteGuide | null, locale: Locale): string =>
 const viewOf = (stored: SiteGuide | null): SiteGuideView => ({
   ja: markdownOf(stored, 'ja'),
   en: markdownOf(stored, 'en'),
+  startHere: stored?.startHere ?? null,
   defaults: SITE_GUIDE_TEMPLATES,
 });
 
 const joined = (texts: SiteGuideMarkdown) => locales.map((l) => texts[l]).join('\n');
 
-const same = (a: SiteGuideMarkdown, b: SiteGuideMarkdown) => locales.every((l) => a[l] === b[l]);
+const sameStart = (a: StartHere | null, b: StartHere | null) =>
+  a?.kind === b?.kind && a?.id === b?.id;
+
+const same = (a: SiteGuideContent, b: SiteGuideContent) =>
+  locales.every((l) => a[l] === b[l]) && sameStart(a.startHere, b.startHere);
+
+type StartHereDeps = { books: BookRepository } & Pick<NoteDeps, 'notes'>;
+
+/** 使い始めた人に最初に読んでもらうノートか本。選んでいないか、いま「公開」でなければ null */
+export async function startHereFor(
+  deps: SiteGuideDeps & StartHereDeps,
+  viewer: Viewer,
+): Promise<(StartHere & { title: string }) | null> {
+  const chosen = (await deps.settingGroups.get('siteGuide'))?.startHere;
+  if (chosen === undefined) return null;
+  const title = await startHereTitle(deps, viewer, chosen);
+  return title === null ? null : { ...chosen, title };
+}
+
+/**
+ * 選んだもの（chosen）の題。選んでいないか、いま「公開」でなければ null。
+ * 持ち主にだけ読めるものも null にする。題を返すと、ほかの人に出ていないことに、管理画面を見た持ち主が気づけない
+ */
+export async function startHereTitle(
+  deps: StartHereDeps,
+  viewer: Viewer,
+  chosen: StartHere | null,
+): Promise<string | null> {
+  if (chosen === null) return null;
+  const { kind, id } = chosen;
+  const found = await (kind === 'note'
+    ? getNote(deps, viewer, id)
+    : readableBook(deps, viewer, id));
+  return found?.visibility === 'public' ? found.title : null;
+}
 
 /** 管理画面で見る案内 */
 export async function getSiteGuide(
@@ -88,15 +132,18 @@ export type SiteGuideUpdateResult =
   | { kind: 'saved'; view: SiteGuideView }
   | { kind: 'changed'; current: SiteGuideView }
   | { kind: 'too_complex' }
+  /** 選んだものがないか、だれでも読めるものではなく、何も変えなかった */
+  | { kind: 'start_unavailable' }
   | { kind: 'forbidden' };
 
 /** 案内を next に変える。base は変える人が見ていた本文で、ほかの設定と同じく、いまの本文と照合する */
 export async function updateSiteGuide(
   deps: SiteGuideDeps &
-    Pick<NoteDeps, 'notes' | 'users' | 'attachments' | 'markdown'> & { clock: Clock },
+    StartHereDeps &
+    Pick<NoteDeps, 'users' | 'attachments' | 'markdown'> & { clock: Clock },
   viewer: Viewer,
-  next: SiteGuideMarkdown,
-  base: SiteGuideMarkdown,
+  next: SiteGuideContent,
+  base: SiteGuideContent,
 ): Promise<SiteGuideUpdateResult> {
   if (!isAdmin(viewer)) return { kind: 'forbidden' };
   for (;;) {
@@ -104,6 +151,12 @@ export async function updateSiteGuide(
     const current = viewOf(stored);
     if (same(current, next)) return { kind: 'saved', view: current };
     if (!same(current, base)) return { kind: 'changed', current };
+    const { startHere } = next;
+    // 前に選んだものがあとで読めなくなっていても、案内の文は直せる
+    if (startHere !== null && !sameStart(startHere, current.startHere)) {
+      const title = await startHereTitle(deps, viewer, startHere);
+      if (title === null) return { kind: 'start_unavailable' };
+    }
     const at = deps.clock.now();
     const files = filesAfter(stored, current, next, viewer.userId);
     const texts: SiteGuide['texts'] = {};
@@ -127,12 +180,12 @@ export async function updateSiteGuide(
       if (rendered === null) return { kind: 'too_complex' };
       texts[locale] = { markdown, html: rendered.html, updatedAt: at.toISOString() };
     }
-    const value = { texts, files };
+    const value: SiteGuide = { texts, files, ...(startHere && { startHere }) };
     const updated = await deps.settingGroups.update('siteGuide', value, stored, {
       actorId: viewer.userId,
       action: 'settings.site_guide_changed',
       targetId: null,
-      detail: JSON.stringify({ ja: next.ja, en: next.en }),
+      detail: JSON.stringify({ ja: next.ja, en: next.en, startHere }),
       at,
     });
     if (updated) return { kind: 'saved', view: viewOf(value) };

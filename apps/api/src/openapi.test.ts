@@ -175,6 +175,8 @@ const ssoSettings = { issuer: '', clientId: '', trustEmail: false };
 
 const semanticSearchSettings = { url: '', model: '', revision: '', minSimilarity: 0.5 };
 
+const siteGuide = { ja: 'a', en: 'b', startHere: null };
+
 /** 本文を送る操作の本文 */
 const BODIES: Record<string, Record<string, unknown>> = {
   'POST /me/notes.zip': { mode: 'all' },
@@ -253,7 +255,7 @@ const BODIES: Record<string, Record<string, unknown>> = {
     retentionDays: null,
     base: { keepSearchWords: true, retentionDays: null },
   },
-  'PATCH /admin/settings/site-guide': { ja: 'a', en: 'b', base: { ja: 'a', en: 'b' } },
+  'PATCH /admin/settings/site-guide': { ...siteGuide, base: siteGuide },
   'PATCH /admin/settings/announcement': { message: '', base: { message: '' } },
   'PATCH /admin/settings/semantic-search': {
     ...semanticSearchSettings,

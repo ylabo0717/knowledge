@@ -22,7 +22,12 @@ import { asksBeforeUnload } from '../../../../lib/testing/asks-before-unload';
 import { SiteGuideForm } from './site-guide-form';
 
 const defaults = { ja: 'ひな形', en: 'Template' };
-const opened = { ja: '私たちの決まり', en: 'Template' };
+const opened = {
+  ja: '私たちの決まり',
+  en: 'Template',
+  startHere: null,
+  startHereTitle: null,
+};
 
 let root: Root;
 const open = (locale: 'ja' | 'en') =>
@@ -47,7 +52,11 @@ beforeEach(async () => {
     removeEventListener: () => {},
   }));
   router.bfcacheId = 'first';
-  update.mockReset().mockImplementation(async ({ ja, en }) => ({ ja, en, defaults }));
+  update.mockReset().mockImplementation(async ({ base: _, ...sent }) => ({
+    ...sent,
+    startHereTitle: sent.startHere && '入社したら読む本',
+    defaults,
+  }));
   root = createRoot(document.body.appendChild(document.createElement('div')));
   await open('ja');
 });
@@ -147,6 +156,7 @@ describe('SiteGuideForm', () => {
     expect(update).toHaveBeenCalledWith({
       ja: '新しい決まり',
       en: 'New rules',
+      startHere: null,
       base: { ...opened, defaults },
     });
     expect(document.body.textContent).toContain('保存しました');
@@ -172,7 +182,7 @@ describe('SiteGuideForm', () => {
   });
 
   it('ほかの管理者が先に変えていれば、最新の案内を見せ、書いたものは残す', async () => {
-    const current = { ja: '先の変更', en: 'Template', defaults };
+    const current = { ...opened, ja: '先の変更', defaults };
     update.mockRejectedValueOnce(
       new ORPCError('CONFLICT', { status: 409, defined: true, data: { current } }),
     );
@@ -188,5 +198,97 @@ describe('SiteGuideForm', () => {
     await write('日本語の案内', '長い案内');
     await press('保存する');
     expect(alertText()).toContain('案内が長すぎるか複雑すぎるため、保存できませんでした。');
+  });
+
+  describe('「はじめての方へ」に表示するノートか本', () => {
+    const ID = '018f0000-0000-7000-8000-000000000001';
+    const field = () =>
+      document.querySelector<HTMLInputElement>('input[placeholder="ノートか本のページの URL"]');
+    const fill = (value: string) =>
+      act(async () => {
+        const input = field();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
+          input,
+          value,
+        );
+        input?.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+
+    it('ページの URL で選び、保存すると題のリンクが出る。空にすると外れる', async () => {
+      await fill(`https://knowledge.example/books/${ID}`);
+      expect(asksBeforeUnload()).toBe(true);
+      await press('保存する');
+      expect(update).toHaveBeenLastCalledWith(
+        expect.objectContaining({ startHere: { kind: 'book', id: ID } }),
+      );
+      expect(document.querySelector(`a[href="/books/${ID}"]`)?.textContent).toBe(
+        '入社したら読む本',
+      );
+      expect(asksBeforeUnload()).toBe(false);
+      await fill('');
+      await press('保存する');
+      expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ startHere: null }));
+      expect(asksBeforeUnload()).toBe(false);
+    });
+
+    it('保存中に URL を書き換えたら、まだ保存していないと知らせる', async () => {
+      let finish = () => {};
+      update.mockImplementationOnce(
+        ({ base: _, ...sent }) =>
+          new Promise((resolve) => {
+            finish = () => resolve({ ...sent, startHereTitle: '', defaults });
+          }),
+      );
+      await fill(`/notes/${ID}`);
+      await press('保存する');
+      await fill('');
+      await act(async () => finish());
+      expect(document.body.textContent).toContain('保存中に変更した内容は、まだ保存されていません');
+    });
+
+    it('タイトルのないノートでも、リンクの文字が空にならない', async () => {
+      update.mockImplementationOnce(async ({ base: _, ...sent }) => ({
+        ...sent,
+        startHereTitle: '',
+        defaults,
+      }));
+      await fill(`/notes/${ID}`);
+      await press('保存する');
+      expect(document.querySelector(`a[href="/notes/${ID}"]`)?.textContent).toBe('無題');
+    });
+
+    it('ほかの管理者が先に外していたら、外れたもののリンクを残さない', async () => {
+      await fill(`/notes/${ID}`);
+      await press('保存する');
+      const link = () => document.querySelector(`a[href="/notes/${ID}"]`);
+      expect(link()).not.toBeNull();
+      const current = { ...opened, defaults };
+      update.mockRejectedValueOnce(
+        new ORPCError('CONFLICT', { status: 409, defined: true, data: { current } }),
+      );
+      await write('日本語の案内', 'あとの変更');
+      await press('保存する');
+      expect(document.querySelector('dl')?.textContent).toContain('なし');
+      expect(link()).toBeNull();
+      expect(field()?.value).toBe(`/notes/${ID}`);
+      expect(asksBeforeUnload()).toBe(true);
+    });
+
+    it('ノートか本のページでなければ、送らずに直し方を知らせる', async () => {
+      await fill('https://knowledge.example/users/alice');
+      await press('保存する');
+      expect(update).not.toHaveBeenCalled();
+      expect(alertText()).toContain('ノートか本のページの URL を入力してください');
+    });
+
+    it('選べないものは、選べるものを知らせ、入力を残す', async () => {
+      update.mockRejectedValueOnce(
+        new ORPCError('START_HERE_UNAVAILABLE', { status: 422, defined: true }),
+      );
+      await fill(`/notes/${ID}`);
+      await press('保存する');
+      expect(alertText()).toContain('このノートか本は選べません。');
+      expect(field()?.value).toBe(`/notes/${ID}`);
+    });
   });
 });

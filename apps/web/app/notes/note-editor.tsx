@@ -54,7 +54,7 @@ import {
   publicationLabel,
   refOf,
   type SaveRequest,
-  statusLabel,
+  shownStatus,
   targetOf,
   type WaitingAttachments,
   waitingToSave,
@@ -645,7 +645,7 @@ function Editor({
   // 離れたら残りの入力をすぐ保存し、保存できるまで見張りを続ける（lib/editor-session.ts）
   useEffect(() => session.show(), [session]);
 
-  const label = statusLabel(state);
+  const label = shownStatus(state, attachments);
   const publication = publicationLabel(state);
   // 公開を送っている間は、一緒に反映する公開範囲で書く
   const closed =
@@ -1031,7 +1031,7 @@ function Editor({
           ) : (
             <p
               role="status"
-              className={`m-0 text-meta ${label === 'failed' || label === 'stopped' ? 'font-semibold text-danger' : 'text-muted'}`}
+              className={`m-0 text-meta ${label === 'stopped' || label === 'attachmentFailed' ? 'font-semibold text-danger' : 'text-muted'}`}
             >
               {label && t(`status.${label}`, closed)}
             </p>
