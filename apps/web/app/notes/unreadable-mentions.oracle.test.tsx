@@ -60,15 +60,15 @@ oracleProperty({
   ],
   law: {
     statement:
-      '公開を確定する前に、本文で呼んだのに読めない人を挙げる。初めての公開でも公開し直すときでも、持ち主はその場で読める人に足せ、足した人だけが公開と一緒に読める人になる。足さずに公開もできる。共同編集者には足すボタンを出さず、公開先も変えない。全員に公開するノートでは何も出さない。選んだあとに公開先がほかの画面で変わったら、確かめ直すまで足せない。足したボタンが消えても、フォーカスは次の人か、足し終えた知らせへ移る。',
+      '公開を確定する前に、本文で呼んだのに読めない人を挙げる。初めての公開では、持ち主はその場で読める人に足せ、足した人だけが公開と一緒に読める人になる。足さずに公開もできる。公開し直すときは、読める人を増やすとコメントも見えるようになるので、その件数を確かめる「公開範囲」へ案内する。共同編集者には足すボタンを出さない。公開し直すときと共同編集者の公開では、公開先を変えない。全員に公開するノートでは何も出さない。選んだあとに公開先がほかの画面で変わったら、確かめ直すまで足せない。足したボタンが消えても、フォーカスは次の人か、足し終えた知らせへ移る。',
     authority: 'issue #531 の完了条件 1〜4',
     limits:
-      '読める人 1 人と読めない人 2 人を呼んだノート。初回と再公開、持ち主と共同編集者、限定公開と全員への公開、足す順番 5 通りの組み合わせ。',
+      '読める人 1 人と読めない人 2 人を呼んだノート。初回と再公開、持ち主と共同編集者、限定公開と全員への公開、初めての公開で足す順番 5 通りの組み合わせ。',
   },
   histories: ['初回', '再公開']
     .flatMap((stage) =>
       (['restricted', 'public'] as const).flatMap((visibility) => [
-        ...(visibility === 'public' ? [[]] : ADDS).map((adds) => ({
+        ...(visibility === 'restricted' && stage === '初回' ? ADDS : [[]]).map((adds) => ({
           stage,
           visibility,
           adds,
@@ -79,7 +79,7 @@ oracleProperty({
       ]),
     )
     .concat({
-      stage: '再公開',
+      stage: '初回',
       visibility: 'restricted',
       adds: ['kentaを追加'],
       writer: '持ち主',
@@ -89,23 +89,25 @@ oracleProperty({
     `${stage}・${visibility}・${writer}・${adds.join('、')}${moved ? '・公開先が変わる' : ''}`,
   model: ({ stage, visibility, adds, writer, moved }) => {
     const warned = visibility === 'restricted';
+    const addable = warned && stage === '初回' && writer === '持ち主';
     return {
       開いただけでフォーカスを奪う: false,
       はじめ: warned ? CALLED : [],
-      足すボタン: warned && writer === '持ち主' ? CALLED.map(label) : [],
+      足すボタン: addable ? CALLED.map(label) : [],
       知らせの文: warned
         ? noticeOf(
             CALLED,
-            writer === '持ち主'
+            addable
               ? 'ボタン'
-              : { 案内: '読める人を追加できるのは、ノートの持ち主だけです。' },
+              : {
+                  案内:
+                    writer === '持ち主'
+                      ? '読める人に追加するには、「公開範囲」を開いてください。'
+                      : '読める人を追加できるのは、ノートの持ち主だけです。',
+                },
           )
         : null,
       手: afterAdds(adds),
-      増える人の知らせ:
-        stage === '再公開' && adds.length > 0
-          ? `新しく読めるようになる人: ${adds.length} 人（${adds.map(handleOf).join('、')}）。コメントがあれば、それも見えるようになります。`
-          : null,
       次を足せる: moved ? false : null,
       送った公開先: moved
         ? null
@@ -177,9 +179,6 @@ oracleProperty({
       };
       const steps = [];
       for (const move of adds) steps.push(await step(move));
-      const gained = [...document.querySelectorAll('[role=dialog] p')]
-        .map((p) => p.textContent)
-        .find((text) => text?.startsWith('新しく読めるようになる人'));
       let addable: boolean | null = null;
       if (moved) {
         await show(screen([...readers, person('other')]));
@@ -189,7 +188,6 @@ oracleProperty({
       return {
         ...first,
         手: steps,
-        増える人の知らせ: gained ?? null,
         次を足せる: addable,
         送った公開先: sent[0] ?? null,
       };
@@ -212,7 +210,6 @@ oracleProperty({
             足すボタン: [],
             知らせの文: null,
             手: [],
-            増える人の知らせ: null,
             次を足せる: null,
             送った公開先: { visibility: 'restricted', readers: ['reader'] },
           },

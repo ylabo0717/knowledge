@@ -9,6 +9,7 @@ import {
   label,
   mentions,
   mounted,
+  named,
   notice,
   noticeOf,
   person,
@@ -64,7 +65,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      '公開したあとに読める人を減らすと、反映する前に、公開中の版の本文で呼んだ人のうち読めなくなる人を挙げる。調べ終えるまでは反映させず、調べられなければそのことを知らせ、調べ直すか、そのまま反映するかを選ばせる。まだ公開していないノートと、限定公開でないノートでは調べない。',
+      '公開したあとに読める人を減らすと、反映する前に、公開中の版の本文で呼んだ人のうち読めなくなる人を挙げる。急いで狭めることもあるので、調べている間も反映は止めない。調べられなければそのことを知らせ、調べ直すか、そのまま反映するかを選ばせる。まだ公開していないノートと、限定公開でないノートでは調べない。',
     authority: 'issue #531 の完了条件 2〜4',
     limits:
       '読める人を 1 人外す操作。応答の成り行き 3 通りと、調べ直すか・外した人を足し直すかの組み合わせ。30 秒で届かない場合は publish-body-check の検査で確かめる。',
@@ -98,8 +99,8 @@ oracleProperty({
     const fails = checks && load !== '届く';
     return {
       調べる間: checks
-        ? { 知らせ: true, 反映した数: 0 }
-        : { 知らせ: false, 反映した数: visibility === 'restricted' ? 1 : 0 },
+        ? { 知らせ: true, 反映できる: true }
+        : { 知らせ: false, 反映できる: visibility === 'restricted' },
       失敗の知らせ: fails,
       読んだ本文: !checks
         ? []
@@ -155,9 +156,10 @@ oracleProperty({
       async () => {
         await click('公開範囲');
         await click('kentaさんを外す');
-        const notice = text().includes(CHECKING);
-        await click('変更を反映');
-        const waiting = { 知らせ: notice, 反映した数: applied().length };
+        const waiting = {
+          知らせ: text().includes(CHECKING),
+          反映できる: named('変更を反映')?.disabled === false,
+        };
         await act(async () => release());
         const failed = text().includes(FAILED);
         if (failed) await click('再読み込み');
@@ -184,14 +186,14 @@ oracleProperty({
     differs('反映', '反映する前に読めない人を知らせる', trace[0]?.value, expected) ?? pass,
   calibrations: [
     {
-      name: '調べ終える前に反映する',
+      name: '調べ終えるまで反映を止める',
       history: { enumerated: 'restricted・公開済み・届く' },
       law: '反映する前に読めない人を知らせる',
       corrupt: () => [
         {
           checkpoint: '反映',
           value: {
-            調べる間: { 知らせ: true, 反映した数: 1 },
+            調べる間: { 知らせ: true, 反映できる: false },
             失敗の知らせ: false,
             読んだ本文: [READ],
             読めない人: ['kenta'],

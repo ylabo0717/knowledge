@@ -40,7 +40,6 @@ import { browserApi, type DraftRelation } from '../../lib/api';
 import {
   type Audience,
   applyAudience,
-  gainedReaders,
   lostPeople,
   peopleKey,
   settledAudience,
@@ -157,7 +156,7 @@ type Base =
 
 /**
  * 開いている公開の確認。draft は開いたとき（か「いまの内容で確かめ直す」を押したとき）の題・タグ・絵文字・AI 生成の印・本文で、確かめる内容として固定する。見出しを題に選んだときだけ題を差し替える。
- * choice は、確認の中で選んだ公開範囲と読める人（to。公開し直すときに選べるのは、本文で呼んだ人を読める人に足すことだけ）と、選んだときに見ていた公開先（from）。確定するまでは画面の中だけの選択で、
+ * choice は、初めての公開で選んだ公開範囲と読める人（to）と、選んだときに見ていた公開先（from）。確定するまでは画面の中だけの選択で、
  * 確認を閉じると捨てる。ほかの画面で公開先が変わり、確かめ直したら、前の公開先を見て選んだものは使わない。
  * submitted は確定を押したときの、反映する公開先（反映できたときの文をそのときの状態で決める）
  */
@@ -419,7 +418,7 @@ function Confirming({
   sending: PublishOutcome['kind'] | null;
 }) {
   const t = useTranslations('Publish');
-  const words = useNoteWords();
+  const tMentions = useTranslations('PeoplePicker.mentions');
   const { target } = state;
   const { choice } = session;
   const note = createdNote(state);
@@ -429,7 +428,6 @@ function Confirming({
   const audience = settledAudience(chosen);
   /** 確定すると反映される公開先 */
   const next = applyAudience(target, audience);
-  const gained = gainedReaders(target, audience);
   // 気づかずに消さないよう、残すで始める。確認を閉じると捨てる
   const [clearFrom, setClearFrom] = useState<Base | null>(null);
   const lostId = useId();
@@ -477,12 +475,13 @@ function Confirming({
     <UnreadableMentions
       people={unreadableMentions(preview.mentions, next)}
       busy={busy || outdated !== null}
-      {...(coEditing
-        ? { guide: t('ownerAddsReaders') }
-        : {
+      // 公開したあとに読める人を増やすと、コメントも見えるようになる。その件数を確かめて照合する「公開範囲」で足させる
+      {...(choosing
+        ? {
             onAdd: (person) =>
               onChoose({ ...chosen, readers: withPerson(chosen.readers, person, true) }),
-          })}
+          }
+        : { guide: coEditing ? t('ownerAddsReaders') : tMentions('addFromVisibility') })}
     />
   );
   const relations = useDraftRelations(note, target);
@@ -582,12 +581,6 @@ function Confirming({
         {!choosing && unreadable}
         {next.visibility === 'restricted' && plan.share && !choosing && (
           <RestrictedAudience readers={next.readers} coEditors={next.coEditors} />
-        )}
-        {/* 公開したあとのノートには、もうコメントが付いていることがある */}
-        {plan.review === 'changes' && Array.isArray(gained) && (
-          <p className="wrap-anywhere m-0">
-            {t('gained', { count: gained.length, names: words.joinNames(gained) })}
-          </p>
         )}
         {marked && (
           <OutdatedChoice

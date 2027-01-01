@@ -147,6 +147,7 @@ export function VisibilityControl({
   const gained = pending && !unpublished ? gainedReaders(applied, next) : null;
   const widening = useWideningCheck(id, gained !== null);
 
+  // 気づくためだけの確認なので、調べ終わらなくても反映は止めない（公開したものを急いで狭めることがある）
   const mentions = usePublishedMentions({
     id,
     publishedRevision,
@@ -399,9 +400,7 @@ export function VisibilityControl({
             {pending && (
               <Button
                 tone="primary"
-                disabled={
-                  busy || (gained !== null && widening.blocked) || mentions?.kind === 'pending'
-                }
+                disabled={busy || (gained !== null && widening.blocked)}
                 aria-describedby={pendingId}
                 data-agent-confirm={t('agent', { visibility: next.visibility })}
                 onClick={() => void apply()}
