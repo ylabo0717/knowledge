@@ -110,6 +110,8 @@ const expected = ({ names, reply, after, recent }: History) => {
           ]),
     ],
     足した人数: found.size > 0 ? `${found.size} 人を追加しました` : '',
+    // 押したボタンが消えても、キーボードで続けられる
+    欄の近くにフォーカス: after === '佐藤を選ぶ' || after === '前と同じ人を足す',
     前と同じ人: recent === 'ある' && after !== '前と同じ人を足す',
     送ったもの:
       names.length === 0
@@ -205,6 +207,9 @@ async function play({ names, reply, after, recent }: History) {
         : [...alert.children].map((line) => line.textContent),
     ),
     足した人数: [...document.querySelectorAll('[role=status]')].at(-1)?.textContent,
+    欄の近くにフォーカス:
+      document.activeElement !== document.body &&
+      document.activeElement?.contains(field()) === true,
     前と同じ人: named(PREVIOUS) !== undefined,
     送ったもの: api.match.mock.calls.map(([{ entries }]) => entries.length),
   };

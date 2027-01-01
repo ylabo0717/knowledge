@@ -9,10 +9,11 @@ const people = {
   sato: { displayName: 'tanaka', email: 'sato@example.com' },
   gone: { displayName: '退職した人', email: 'gone@example.com', disabled: true },
   twin: { displayName: '山本', email: 'twin@example.com' },
+  shop: { displayName: '山田@営業', email: 'shop@example.com' },
   me: { displayName: '山本', email: 'me@example.com' },
 } as const;
 type Handle = keyof typeof people;
-const others = ['tanaka', 'tanaka2', 'sato', 'gone', 'twin'] as const;
+const others = ['tanaka', 'tanaka2', 'sato', 'gone', 'twin', 'shop'] as const;
 const crowds = [...Array(2 ** others.length).keys()].map((bits): Handle[] => [
   'me',
   ...others.filter((_, i) => bits & (1 << i)),
@@ -27,6 +28,9 @@ const entries: Record<string, { exact: Handle[]; part: Handle[] }> = {
   ＴＡＮＡＫＡ２: { exact: ['tanaka2'], part: [] },
   sato: { exact: ['sato'], part: [] },
   'TARO@example.com': { exact: ['tanaka2'], part: [] },
+  'ｔａｒｏ＠example.com': { exact: ['tanaka2'], part: [] },
+  '山田@営業': { exact: ['shop'], part: [] },
+  '山田＠': { exact: [], part: ['shop'] },
   'sato@example.co': { exact: [], part: [] },
   'gone@example.com': { exact: [], part: [] },
   退職した人: { exact: [], part: [] },
@@ -98,7 +102,7 @@ oracleProperty({
   model: ({ crowd, entry, crowded }) => {
     const here = (handles: Handle[]) => handles.filter((handle) => crowd.includes(handle));
     const { exact = [], part = [] } = entries[entry] ?? {};
-    const mail = /.@/.test(entry);
+    const mail = /[@＠]example/.test(entry);
     const exacts = here(exact).filter((handle) => handle !== 'me');
     // 自分と同じ名前の人がいれば、自分だと決めない
     if (exact.includes('me')) {

@@ -39,6 +39,7 @@ export function ManyReaders({
   const t = useTranslations('PeoplePicker.many');
   const [open, setOpen] = useState(false);
   const panel = useId();
+  const inside = useRef<HTMLDivElement>(null);
   return (
     <div className="grid justify-items-start gap-2">
       <button
@@ -52,8 +53,17 @@ export function ManyReaders({
       </button>
       {/* 閉じても、入れた文字と選びかけの候補を残す */}
       <div id={panel} hidden={!open} className="w-full">
-        <div className="grid gap-3">
-          {open && <RecentReaders isChosen={isChosen} onAdd={onAdd} />}
+        <div ref={inside} tabIndex={-1} className="grid gap-3">
+          {open && (
+            <RecentReaders
+              isChosen={isChosen}
+              onAdd={(people) => {
+                onAdd(people);
+                // 押したボタンは消えるので、残る所へフォーカスを移す
+                inside.current?.focus();
+              }}
+            />
+          )}
           <PastedReaders onAdd={onAdd} />
         </div>
       </div>
@@ -67,7 +77,6 @@ function RecentReaders({ isChosen, onAdd }: Parameters<typeof ManyReaders>[0]) {
   const format = useFormatter();
   const { authorName, displayTitle } = useNoteWords();
   const title = useId();
-  const root = useRef<HTMLDivElement>(null);
   const [groups, setGroups] = useState<Group[] | 'failed'>([]);
   useEffect(() => {
     const leaving = new AbortController();
@@ -85,8 +94,7 @@ function RecentReaders({ isChosen, onAdd }: Parameters<typeof ManyReaders>[0]) {
   }
   const rest = groups.filter(({ readers }) => readers.some(({ handle }) => !isChosen(handle)));
   return (
-    // 押したボタンは消えるので、フォーカスを受け取れるようにしておく
-    <div ref={root} tabIndex={-1} className="grid gap-2 empty:hidden">
+    <div className="grid gap-2 empty:hidden">
       {rest.length > 0 && (
         <>
           <p id={title} className="m-0 text-meta">
@@ -98,13 +106,7 @@ function RecentReaders({ isChosen, onAdd }: Parameters<typeof ManyReaders>[0]) {
               const more = readers.length - names.length;
               return (
                 <li key={id}>
-                  <Button
-                    size="small"
-                    onClick={() => {
-                      onAdd(readers);
-                      root.current?.focus();
-                    }}
-                  >
+                  <Button size="small" onClick={() => onAdd(readers)}>
                     <span className="wrap-anywhere grid min-w-0 text-left">
                       <span>{displayTitle(title)}</span>
                       <span className="font-normal text-muted">

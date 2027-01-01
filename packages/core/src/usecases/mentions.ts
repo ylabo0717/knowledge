@@ -1,5 +1,5 @@
 import { authorSearchText, foldName, type Viewer, withoutSpaces } from '../domain/note.js';
-import { normalizeEmail } from '../domain/session.js';
+import { emailDomain, normalizeEmail } from '../domain/session.js';
 import type { MentionCandidate, User, UserRepository } from '../ports/index.js';
 import { personOf } from './people.js';
 
@@ -55,8 +55,10 @@ async function matchPerson(
   me: User | null,
   entry: string,
 ): Promise<Omit<PersonMatch, 'entry'>> {
-  if (/.@/.test(entry)) {
-    const found = await users.findByEmail(normalizeEmail(entry));
+  // 表示名に @ が入っている人もいるので、アドレスの形のものだけをアドレスとして探す
+  const email = normalizeEmail(entry);
+  if (emailDomain(email) !== null) {
+    const found = await users.findByEmail(email);
     if (found === null || found.disabled || found.pending) return { kind: 'none', users: [] };
     if (found.id === viewer.userId) return { kind: 'self', users: [] };
     const { affiliation } = found.introduction;
