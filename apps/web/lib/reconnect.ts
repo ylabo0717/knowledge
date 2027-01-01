@@ -12,20 +12,19 @@ export interface Reconnect {
 }
 
 /**
- * 送り始めたときに作る見張り。届かなかったと分かるのが、通信が戻ったあとになることもあるので、送っている間から見張る。
- * その場合はすぐに again を呼ぶ。again で送り直すときは、次の見張りを作ってこれを止める
+ * 送り始めたときに作る見張り。届かなかったと分かるのが、通信が戻ったあとになることもあるので、送っている間から見張り、
+ * その場合は分かったときに again を呼ぶ。again は送っている最中にも呼ばれるので、失敗しているときだけ送り直し、
+ * 送り直すときは次の見張りを作ってこれを止める
  */
 export function watchReconnect(again: () => void): Reconnect {
   let back = false;
-  let waiting = false;
   const online = () => {
     back = true;
-    if (waiting) again();
+    again();
   };
   window.addEventListener('online', online);
   return {
     lost() {
-      waiting = true;
       if (back) again();
     },
     stop() {

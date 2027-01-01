@@ -29,6 +29,8 @@ interface Shown {
   写真: Photo;
   /** 本文に入った枚数 */
   枚数: number;
+  /** 送り直しのために、ファイルを持ち続けているか。済んだ写真まで持つと、書いている間ずっとメモリーに残る */
+  ファイルを持つ: boolean;
 }
 const WAITS: readonly Photo[] = ['届かず失敗', '断られて失敗'];
 
@@ -39,7 +41,12 @@ function follow(steps: readonly Step[]): Shown[] | null {
   /** いまの送信を始めてから、通信が戻ったか。届かなかったと分かるのが、戻ったあとになることがある */
   let back = false;
   let left = false;
-  const shown = (): Shown => ({ 送った回数: sent, 写真: photo, 枚数: photo === '入った' ? 1 : 0 });
+  const shown = (): Shown => ({
+    送った回数: sent,
+    写真: photo,
+    枚数: photo === '入った' ? 1 : 0,
+    ファイルを持つ: photo !== '入った' && photo !== '取り消した',
+  });
   const send = () => {
     photo = '送信中';
     sent += 1;
@@ -125,6 +132,7 @@ oracleProperty({
                 ? '届かず失敗'
                 : '断られて失敗',
         枚数: count - 1,
+        ファイルを持つ: body.waiting.size > 0,
       });
     };
     const press = (name: string) =>
