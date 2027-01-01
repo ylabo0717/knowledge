@@ -2178,6 +2178,20 @@
       "blur": "Blur",
       "rotate": "Rotate 90° right",
       "label": "Text to add",
+      "line": "Line style",
+      "lineWidth": {
+        "thin": "Thin line",
+        "medium": "Medium line",
+        "thick": "Thick line"
+      },
+      "lineColor": {
+        "red": "Red",
+        "yellow": "Yellow",
+        "green": "Green",
+        "blue": "Blue",
+        "black": "Black",
+        "white": "White"
+      },
       "undo": "Undo",
       "redo": "Redo",
       "guide": "For Crop, Arrow, Box, and Blur, drag over the image with a mouse or finger. For Number and Text, tap the image to add a label, then drag it to move it.",

@@ -4,6 +4,7 @@ import {
   averageColor,
   blurBlocks,
   drawnEdit,
+  type LineStyle,
   linePath,
   noEdits,
   pictureOf,
@@ -17,6 +18,7 @@ const crop = (...rect: Parameters<typeof area>) => ({
   tool: 'crop' as const,
   area: area(...rect),
 });
+const line: LineStyle = { color: 'red', width: 'medium' };
 const blur = { tool: 'blur' as const, area: area(0, 0, 50, 50) };
 
 describe('編集の並び', () => {
@@ -68,15 +70,20 @@ describe('toImagePoint（画面の座標から画像の座標へ）', () => {
 
 describe('drawnEdit（引いた線から作る編集）', () => {
   it('どの向きに引いても、囲んだ範囲になる', () => {
-    expect(drawnEdit({ tool: 'blur', from: { x: 60, y: 10 }, to: { x: 20, y: 40 } }, 4)).toEqual({
+    expect(
+      drawnEdit({ tool: 'blur', line, from: { x: 60, y: 10 }, to: { x: 20, y: 40 } }, 4),
+    ).toEqual({
       tool: 'blur',
       area: area(20, 10, 40, 30),
     });
   });
 
-  it('矢印は、引き始めから引き終わりへ向く', () => {
-    expect(drawnEdit({ tool: 'arrow', from: { x: 60, y: 10 }, to: { x: 20, y: 10 } }, 4)).toEqual({
+  it('矢印は、引き始めから引き終わりへ向き、選んだ色と太さを持つ', () => {
+    const line: LineStyle = { color: 'blue', width: 'thick' };
+    const drag = { tool: 'arrow' as const, line, from: { x: 60, y: 10 }, to: { x: 20, y: 10 } };
+    expect(drawnEdit(drag, 4)).toEqual({
       tool: 'arrow',
+      line,
       from: { x: 60, y: 10 },
       to: { x: 20, y: 10 },
     });
@@ -84,9 +91,9 @@ describe('drawnEdit（引いた線から作る編集）', () => {
 
   it('押しただけの小さなずれでは、何も作らない', () => {
     const from = { x: 10, y: 10 };
-    expect(drawnEdit({ tool: 'crop', from, to: { x: 40, y: 13 } }, 4)).toBeNull();
-    expect(drawnEdit({ tool: 'rect', from, to: from }, 4)).toBeNull();
-    expect(drawnEdit({ tool: 'arrow', from, to: { x: 12, y: 12 } }, 4)).toBeNull();
+    expect(drawnEdit({ tool: 'crop', line, from, to: { x: 40, y: 13 } }, 4)).toBeNull();
+    expect(drawnEdit({ tool: 'rect', line, from, to: from }, 4)).toBeNull();
+    expect(drawnEdit({ tool: 'arrow', line, from, to: { x: 12, y: 12 } }, 4)).toBeNull();
   });
 });
 
@@ -178,18 +185,25 @@ describe('線', () => {
     }));
 
   it.each([
-    [area(0, 0, 1280, 800), 5],
-    [area(0, 0, 2560, 1600), 10],
+    [area(0, 0, 1280, 800), 3, 5, 10],
+    [area(0, 0, 2560, 1600), 5, 10, 20],
     // 縦に長いページの写真でも、太くしすぎない
-    [area(0, 0, 1280, 10_000), 8],
-    [area(0, 0, 200, 100), 3],
-  ])('太さは、残る範囲（%o）の短い辺に合わせ、細くなりすぎない', (visible, width) => {
-    const drawn = points(linePath({ tool: 'rect', area: area(0, 0, 100, 60) }, visible));
-    expect(new Set(drawn.map(({ x }) => x))).toEqual(new Set([0, 100, width, 100 - width]));
-  });
+    [area(0, 0, 1280, 10_000), 4, 8, 16],
+    [area(0, 0, 200, 100), 2, 3, 6],
+  ])(
+    '太さは、残る範囲（%o）の短い辺に合わせて 3 段から選べ、細くなりすぎない',
+    (visible, thin, medium, thick) => {
+      for (const [width, expected] of Object.entries({ thin, medium, thick })) {
+        const style = { color: 'red', width } as LineStyle;
+        const path = linePath({ tool: 'rect', line: style, area: area(0, 0, 100, 60) }, visible);
+        const edges = new Set(points(path).map(({ x }) => x));
+        expect(edges).toEqual(new Set([0, 100, expected, 100 - expected]));
+      }
+    },
+  );
 
   it('矢印の先は、引き終わりに届いて越えない', () => {
-    const arrow = { tool: 'arrow' as const, from: { x: 10, y: 50 }, to: { x: 110, y: 50 } };
+    const arrow = { tool: 'arrow' as const, line, from: { x: 10, y: 50 }, to: { x: 110, y: 50 } };
     const drawn = points(linePath(arrow, screen));
     expect(Math.max(...drawn.map(({ x }) => x))).toBe(110);
     expect(Math.min(...drawn.map(({ x }) => x))).toBe(10);
@@ -197,13 +211,13 @@ describe('線', () => {
   });
 
   it('短い矢印でも、引き始めより後ろに出ない', () => {
-    const arrow = { tool: 'arrow' as const, from: { x: 10, y: 50 }, to: { x: 18, y: 50 } };
+    const arrow = { tool: 'arrow' as const, line, from: { x: 10, y: 50 }, to: { x: 18, y: 50 } };
     const drawn = points(linePath(arrow, screen));
     expect(Math.min(...drawn.map(({ x }) => x))).toBe(10);
   });
 
   it('枠は、囲んだ範囲の内側に描く', () => {
-    const drawn = points(linePath({ tool: 'rect', area: area(10, 20, 100, 60) }, screen));
+    const drawn = points(linePath({ tool: 'rect', line, area: area(10, 20, 100, 60) }, screen));
     expect(new Set(drawn.map(({ x }) => x))).toEqual(new Set([10, 110, 15, 105]));
     expect(new Set(drawn.map(({ y }) => y))).toEqual(new Set([20, 80, 25, 75]));
   });

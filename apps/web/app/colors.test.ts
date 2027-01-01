@@ -65,6 +65,7 @@ const surfaces: Record<string, string[]> = {
 const decorative = [
   ...['border', 'border-strong', 'brand', 'notice', 'chart-1', 'chart-2', 'chart-3'],
   ...['grass-0', 'grass-1', 'grass-2', 'grass-3', 'grass-4'],
+  ...['mark-red', 'mark-yellow', 'mark-green', 'mark-blue', 'mark-black', 'mark-white'],
 ];
 
 it('どの色も、文字・文字を載せる面・どちらでもない色のどれかに分けてある', () => {

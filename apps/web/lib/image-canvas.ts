@@ -93,18 +93,16 @@ function fitsCanvas({ width, height }: Size): boolean {
 }
 
 /** 画像と編集を、元の解像度で canvas（回したあとの画像と同じ大きさ）に描き直す。切り抜きは描かず、見せる側と書き出しで行う */
-export function drawEdits(
-  canvas: HTMLCanvasElement,
-  image: OpenedImage,
-  picture: Picture,
-  colors: { line: string; text: string },
-): void {
+export function drawEdits(canvas: HTMLCanvasElement, image: OpenedImage, picture: Picture): void {
   // ぼかしで画素を何度も読むので、読みやすい置き場にする
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (context === null) return;
   const { width, height, turns, visible, shapes, labels } = picture;
-  const fillPath = (path: string) => {
-    context.fillStyle = colors.line;
+  // 色は globals.css の @theme の値を使う
+  const style = getComputedStyle(canvas);
+  const color = (name: string) => style.getPropertyValue(`--color-${name}`).trim();
+  const fillPath = (path: string, name: string) => {
+    context.fillStyle = color(name);
     context.fill(new Path2D(path), 'evenodd');
   };
   context.clearRect(0, 0, width, height);
@@ -118,14 +116,14 @@ export function drawEdits(
     if (shape.tool === 'blur') {
       blurArea(context, picture, shape.area);
     } else {
-      fillPath(linePath(shape, visible));
+      fillPath(linePath(shape, visible), `mark-${shape.line.color}`);
     }
   }
   context.textAlign = 'center';
   for (const label of labels) {
     const box = labelBox(label, visible);
-    fillPath(pillPath(box));
-    context.fillStyle = colors.text;
+    fillPath(pillPath(box), 'danger');
+    context.fillStyle = color('on-primary');
     context.font = labelFont(canvas, box.font);
     context.fillText(label.text, label.at.x, box.baseline, box.textWidth);
   }

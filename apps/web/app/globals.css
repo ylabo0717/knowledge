@@ -148,6 +148,14 @@
   --color-heat-3: var(--sky-300);
   --color-heat-4: var(--sky-600);
 
+  /* 画像に描く線の色。写真の上に重ねるので、はっきりした色と、明るい所と暗い所で使う黒と白にする */
+  --color-mark-red: var(--red-600);
+  --color-mark-yellow: var(--yellow-500);
+  --color-mark-green: var(--green-700);
+  --color-mark-blue: var(--sky-600);
+  --color-mark-black: var(--gray-900);
+  --color-mark-white: var(--gray-0);
+
   /* 人のアイコン（頭文字）の色。人ごとに ID から 1 つ選ぶ（lib/avatar.ts の AVATAR_TONES と数を揃える） */
   --color-avatar-1-bg: var(--blue-50);
   --color-avatar-1-fg: var(--blue-700);

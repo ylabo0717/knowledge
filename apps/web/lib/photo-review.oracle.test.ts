@@ -83,7 +83,7 @@ oracleProperty({
       tool: 'blur',
       area: { x, y, width: w, height: h },
     }));
-    shapes.push({ tool: 'rect', area: visible });
+    shapes.push({ tool: 'rect', line: { color: 'red', width: 'medium' }, area: visible });
     let result: unknown;
     try {
       result = inspectionCenter({ visible, shapes });

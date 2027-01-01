@@ -2,8 +2,11 @@ import { differs, oracleProperty, pass, violation } from '@tanstack/oracles';
 import {
   type Area,
   blurBlocks,
+  type Drag,
+  drawnEdit,
   type ImageEdit,
   keepInside,
+  type LineStyle,
   labelAt,
   labelBox,
   type Picture,
@@ -27,8 +30,17 @@ const steps: Record<string, ImageEdit> = {
   端に長い文字: { tool: 'text', at: at(400, 26), text: 'ここを押してください' },
   '1 つ目を動かす': { tool: 'move', label: 0, at: at(60, 180) },
   '2 つ目を動かす': { tool: 'move', label: 1, at: at(400, 60) },
-  枠: { tool: 'rect', area: { x: 20, y: 40, width: 200, height: 80 } },
-  矢印: { tool: 'arrow', from: at(60, 80), to: at(260, 160) },
+  枠: {
+    tool: 'rect',
+    line: { color: 'blue', width: 'thick' },
+    area: { x: 20, y: 40, width: 200, height: 80 },
+  },
+  矢印: {
+    tool: 'arrow',
+    line: { color: 'white', width: 'thin' },
+    from: at(60, 80),
+    to: at(260, 160),
+  },
 };
 
 /** 印を置く手で、置く位置と文字。番号の文字は、置いた順で決まる */
@@ -60,8 +72,9 @@ oracleProperty({
   owns: ['lib/image-edit.ts#pictureOf'],
   law: {
     statement:
-      '右に 90 度回すと、それまでに描いたものは、画像の同じ所に付いたまま回る。動かした印は最後に動かした所にあり、ほかの印は動かない。番号は置いた順に 1 から振り、動かしても変わらない。文字が端で切れる所では、いちばん近い切れない所に見せ、寄せた分は次に回したときに残さない。',
-    authority: 'issue #558（写真を 90 度ずつ回せる。番号と短い文字を置いて動かせる）',
+      '右に 90 度回すと、それまでに描いたものは、画像の同じ所に付いたまま、描いたときの線の色と太さで回る。動かした印は最後に動かした所にあり、ほかの印は動かない。番号は置いた順に 1 から振り、動かしても変わらない。文字が端で切れる所では、いちばん近い切れない所に見せ、寄せた分は次に回したときに残さない。',
+    authority:
+      'issue #558（写真を 90 度ずつ回せる。番号と短い文字を置いて動かせる）と、線の色と太さを選べるようにする依頼',
     limits:
       '回す・番号・文字・端に置いた長い文字・1 つ目と 2 つ目の印を動かす・枠・矢印を、4 手まで並べる。',
   },
@@ -81,11 +94,13 @@ oracleProperty({
         const a = moved(at(20, 40), i);
         const b = moved(at(220, 120), i);
         return [
-          `枠 ${Math.min(a.x, b.x)},${Math.min(a.y, b.y)} ${Math.abs(a.x - b.x)}×${Math.abs(a.y - b.y)}`,
+          `枠 blue thick ${Math.min(a.x, b.x)},${Math.min(a.y, b.y)} ${Math.abs(a.x - b.x)}×${Math.abs(a.y - b.y)}`,
         ];
       }
       if (name === '矢印')
-        return [`矢印 ${pointText(moved(at(60, 80), i))} ${pointText(moved(at(260, 160), i))}`];
+        return [
+          `矢印 white thin ${pointText(moved(at(60, 80), i))} ${pointText(moved(at(260, 160), i))}`,
+        ];
       return [];
     });
     const marks = labels.map((i, order) => {
@@ -113,11 +128,13 @@ oracleProperty({
       result = [
         `${width}×${height}`,
         `${turns} 回`,
-        ...shapes.map((shape) =>
-          shape.tool === 'arrow'
-            ? `矢印 ${pointText(shape.from)} ${pointText(shape.to)}`
-            : `枠 ${pointText(shape.area)} ${shape.area.width}×${shape.area.height}`,
-        ),
+        ...shapes.map((shape) => {
+          if (shape.tool === 'blur') return shape.tool;
+          const style = `${shape.line.color} ${shape.line.width}`;
+          return shape.tool === 'arrow'
+            ? `矢印 ${style} ${pointText(shape.from)} ${pointText(shape.to)}`
+            : `枠 ${style} ${pointText(shape.area)} ${shape.area.width}×${shape.area.height}`;
+        }),
         ...labels.map((label) => `${label.text} ${pointText(label.at)}`),
       ];
     } catch (error) {
@@ -133,6 +150,86 @@ oracleProperty({
       history: { enumerated: '番号・回す' },
       law: '画像に付いたまま回る',
       corrupt: (trace) => trace.map((o) => ({ ...o, value: ['600×800', '1 回', '1 100,140'] })),
+    },
+  ],
+});
+
+/* ---------- 引いて作る編集 ---------- */
+
+const start = at(500, 400);
+/** 引いた横と縦の長さ。4 画素の前後と、まっすぐな線を入れる */
+const pulls = [
+  [100, 60],
+  [60, 100],
+  [100, 4],
+  [4, 100],
+  [100, 3],
+  [3, 100],
+  [3, 3],
+  [2, 3],
+  [50, 0],
+  [0, 50],
+  [0, 0],
+] as const;
+const tools: Drag['tool'][] = ['crop', 'arrow', 'rect', 'blur'];
+const lines: LineStyle[] = [
+  { color: 'red', width: 'medium' },
+  { color: 'blue', width: 'thick' },
+];
+
+oracleProperty({
+  id: 'photo-drawn',
+  owns: ['lib/image-edit.ts#drawnEdit'],
+  law: {
+    statement:
+      'どの向きに引いても、引き始めの点を角にして囲んだ範囲になる。矢印は、引き始めから引き終わりへ向く。線で描く形だけが、引いたときに選んであった色と太さを持つ。矢印は長さが、ほかは短い辺が 4 画素より小さければ、押しただけとみなして何も作らない。',
+    authority: '線の色と太さを選べるようにする依頼と、画像の編集を始めたときからの決まり',
+    limits: '4 つの向きと、11 通りの長さと、2 通りの線の色と太さ。',
+  },
+  histories: tools.flatMap((tool) =>
+    lines.flatMap((line) =>
+      pulls.flatMap(([width, height]) =>
+        [1, -1].flatMap((right) =>
+          [1, -1].map((down) => ({ tool, line, width, height, right, down })),
+        ),
+      ),
+    ),
+  ),
+  label: ({ tool, line, width, height, right, down }) =>
+    `${tool}・${line.color}・${width * right},${height * down}`,
+  model: ({ tool, line, width, height, right, down }) => {
+    if (tool === 'arrow') {
+      const to = at(500 + width * right, 400 + height * down);
+      return width ** 2 + height ** 2 < 16 ? null : { tool, line, from: start, to };
+    }
+    if (width < 4 || height < 4) return null;
+    const area = {
+      x: right === 1 ? 500 : 500 - width,
+      y: down === 1 ? 400 : 400 - height,
+      width,
+      height,
+    };
+    return tool === 'rect' ? { tool, line, area } : { tool, area };
+  },
+  driver: ({ tool, line, width, height, right, down }, observe) => {
+    let result: unknown;
+    try {
+      const to = at(start.x + width * right, start.y + height * down);
+      result = drawnEdit({ tool, line, from: start, to }, 4);
+    } catch (error) {
+      result = String(error);
+    }
+    observe('編集', result);
+  },
+  check: (_, trace, expected) =>
+    differs('編集', '引いたとおりに描く', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '選んだ色と太さを使わない',
+      history: { enumerated: 'arrow・blue・100,60' },
+      law: '引いたとおりに描く',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), line: lines[0] } })),
     },
   ],
 });

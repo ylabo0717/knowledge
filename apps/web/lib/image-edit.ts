@@ -13,8 +13,22 @@ export interface Point {
 
 export interface Area extends Point, Size {}
 
-/** 線で描く形 */
-type LineShape = { tool: 'arrow'; from: Point; to: Point } | { tool: 'rect'; area: Area };
+/** 選べる線の色。値は globals.css の --color-mark-* */
+export const LINE_COLORS = ['red', 'yellow', 'green', 'blue', 'black', 'white'] as const;
+
+/** 選べる線の太さと、残る範囲に合わせた太さにかける倍率 */
+export const LINE_WIDTHS = { thin: 0.5, medium: 1, thick: 2 };
+
+export interface LineStyle {
+  color: (typeof LINE_COLORS)[number];
+  width: keyof typeof LINE_WIDTHS;
+}
+
+/** 線で描く形。描いたときに選んであった色と太さを持ち続ける */
+type LineShape = { line: LineStyle } & (
+  | { tool: 'arrow'; from: Point; to: Point }
+  | { tool: 'rect'; area: Area }
+);
 
 /** 引いて描く形 */
 type Shape = LineShape | { tool: 'blur'; area: Area };
@@ -185,15 +199,16 @@ export function toImagePoint(
   };
 }
 
-/** 画像の上を from から to まで引いた操作 */
+/** 画像の上を from から to まで引いた操作。line は、引き始めたときに選んであった線の色と太さ */
 export interface Drag {
   tool: DrawnEdit['tool'];
+  line: LineStyle;
   from: Point;
   to: Point;
 }
 
 /** 引いて作る編集。minimum（画像の画素）より小さければ、押しただけとみなして null */
-export function drawnEdit({ tool, from, to }: Drag, minimum: number): DrawnEdit | null {
+export function drawnEdit({ tool, line, from, to }: Drag, minimum: number): DrawnEdit | null {
   const area: Area = {
     x: Math.min(from.x, to.x),
     y: Math.min(from.y, to.y),
@@ -201,9 +216,10 @@ export function drawnEdit({ tool, from, to }: Drag, minimum: number): DrawnEdit 
     height: Math.abs(from.y - to.y),
   };
   if (tool === 'arrow') {
-    return Math.hypot(area.width, area.height) < minimum ? null : { tool, from, to };
+    return Math.hypot(area.width, area.height) < minimum ? null : { tool, line, from, to };
   }
-  return Math.min(area.width, area.height) < minimum ? null : { tool, area };
+  if (Math.min(area.width, area.height) < minimum) return null;
+  return tool === 'rect' ? { tool, line, area } : { tool, area };
 }
 
 /* ---------- ぼかし ---------- */
@@ -272,13 +288,13 @@ export function averageColor(pixels: Uint8ClampedArray) {
 
 /* ---------- 線 ---------- */
 
-/** 線の太さ（画素）。残る範囲の短い辺に合わせる */
+/** 普通の太さの線の幅（画素）。残る範囲の短い辺に合わせる */
 const strokeWidth = ({ width, height }: Size) =>
   Math.max(3, Math.round(Math.min(width, height) / 160));
 
 /** 線で描く形の SVG のパス。canvas でも画面に重ねる SVG でも、同じものを evenodd で塗る */
 export function linePath(shape: LineShape, visible: Area): string {
-  const width = strokeWidth(visible);
+  const width = Math.round(strokeWidth(visible) * LINE_WIDTHS[shape.line.width]);
   return shape.tool === 'arrow'
     ? arrowPath(shape.from, shape.to, width)
     : framePath(shape.area, width);
@@ -350,7 +366,7 @@ interface LabelBox extends Area {
   textWidth: number;
 }
 
-/** 文字の大きさは矢印の太さに合わせ、長い文でも細い画像でも、残る範囲に収める */
+/** 文字の大きさは普通の太さの線に合わせ、長い文でも細い画像でも、残る範囲に収める */
 export function labelBox({ at, text }: Label, visible: Area): LabelBox {
   // 半角を全角の 0.6 と数えた長さ。描くときは、この幅に収める
   const length = [...text].reduce((sum, char) => sum + (char <= '\u007e' ? 0.6 : 1), 0);

@@ -19,10 +19,12 @@ import {
   ArrowUpRightIcon,
   CropIcon,
   DropletIcon,
+  LineIcon,
   NumberIcon,
   RedoIcon,
   RotateIcon,
   SquareIcon,
+  Svg,
   TextIcon,
   UndoIcon,
 } from '../../components/ui/icons';
@@ -49,6 +51,9 @@ import {
   keepInside,
   LABEL_MAX,
   type Label,
+  LINE_COLORS,
+  LINE_WIDTHS,
+  type LineStyle,
   labelAt,
   labelBox,
   linePath,
@@ -74,6 +79,21 @@ const TOOLS = [
   { tool: 'text', icon: TextIcon },
   { tool: 'blur', icon: DropletIcon },
 ] as const satisfies { tool: ImageTool; icon: unknown }[];
+
+/** 線の色と太さを選べるツール */
+const LINE_TOOLS: ImageTool[] = ['arrow', 'rect'];
+
+const WIDTHS = Object.keys(LINE_WIDTHS) as LineStyle['width'][];
+
+/** 色を選ぶボタンと、引いている途中の線の塗り */
+const FILLS: Record<LineStyle['color'], string> = {
+  red: 'fill-mark-red',
+  yellow: 'fill-mark-yellow',
+  green: 'fill-mark-green',
+  blue: 'fill-mark-blue',
+  black: 'fill-mark-black',
+  white: 'fill-mark-white',
+};
 
 /** これより小さなドラッグ（画面の px）は、押しただけとみなす */
 const MINIMUM_DRAG = 4;
@@ -112,6 +132,8 @@ export function PhotoDialog({
   const [opened, setOpened] = useState<OpenedImage | OpenFailure | null>(null);
   const [history, setHistory] = useState(initial ?? noEdits);
   const [tool, setTool] = useState<ImageTool>('crop');
+  /** 次に描く線の色と太さ */
+  const [line, setLine] = useState<LineStyle>({ color: 'red', width: 'medium' });
   /** 次に置く文字 */
   const [text, setText] = useState('');
   const [inspect, setInspect] = useState(false);
@@ -242,6 +264,45 @@ export function PhotoDialog({
               </ToolbarButton>
             </Toolbar>
           )}
+          {!inspect && LINE_TOOLS.includes(tool) && (
+            <Toolbar wrap aria-label={t('line')}>
+              {/* 狭い画面では、太さと色の間で折り返す */}
+              <div className="flex gap-0.5">
+                {WIDTHS.map((width) => (
+                  <ToolbarToggle
+                    key={width}
+                    aria-label={t(`lineWidth.${width}`)}
+                    title={t(`lineWidth.${width}`)}
+                    pressed={line.width === width}
+                    onPressedChange={() => setLine({ ...line, width })}
+                  >
+                    <LineIcon strokeWidth={LINE_WIDTHS[width] * 4} />
+                  </ToolbarToggle>
+                ))}
+              </div>
+              <div className="flex gap-0.5">
+                {LINE_COLORS.map((color) => (
+                  <ToolbarToggle
+                    key={color}
+                    aria-label={t(`lineColor.${color}`)}
+                    title={t(`lineColor.${color}`)}
+                    pressed={line.color === color}
+                    onPressedChange={() => setLine({ ...line, color })}
+                  >
+                    <Svg>
+                      <circle
+                        cx="12"
+                        cy="12"
+                        r="10"
+                        strokeWidth={1}
+                        className={`stroke-muted ${FILLS[color]}`}
+                      />
+                    </Svg>
+                  </ToolbarToggle>
+                ))}
+              </div>
+            </Toolbar>
+          )}
           {!inspect && tool === 'text' && (
             <Input
               ref={textInput}
@@ -273,6 +334,7 @@ export function PhotoDialog({
               image={image}
               picture={picture}
               tool={tool}
+              line={line}
               text={text.trim()}
               inspect={inspect}
               disabled={saving || inspect}
@@ -343,6 +405,7 @@ function Stage({
   image,
   picture,
   tool,
+  line,
   text,
   disabled,
   inspect,
@@ -353,6 +416,8 @@ function Stage({
   image: OpenedImage;
   picture: Picture;
   tool: ImageTool;
+  /** これから描く線の色と太さ */
+  line: LineStyle;
   /** 文字のツールで置く文字 */
   text: string;
   disabled: boolean;
@@ -388,12 +453,9 @@ function Stage({
   useLayoutEffect(() => {
     const canvas = ref.current;
     if (canvas === null) return;
-    const style = getComputedStyle(canvas);
-    const color = (name: string) => style.getPropertyValue(name).trim();
-    const colors = { line: color('--color-danger'), text: color('--color-on-primary') };
     // 動かしている印は、上に重ねたほうだけを見せる
     const labels = picture.labels.filter((_, index) => index !== moving);
-    const draw = () => drawEdits(canvas, image, { ...picture, labels }, colors);
+    const draw = () => drawEdits(canvas, image, { ...picture, labels });
     draw();
     let stale = false;
     void loadLabelFont(canvas, labels).then((loaded) => {
@@ -416,7 +478,7 @@ function Stage({
   function press(event: PointerEvent) {
     const from = pointAt(event);
     if (tool !== 'number' && tool !== 'text') {
-      setHeld({ picture, tool, from, to: from });
+      setHeld({ picture, tool, line, from, to: from });
       return;
     }
     const index = pressedLabel(event);
@@ -556,8 +618,10 @@ function DraftLabel({ label, visible }: { label: Label; visible: Area }) {
 function DraftEdit({ drag, visible }: { drag: Drag; visible: Area }) {
   const edit = drawnEdit(drag, 1);
   if (edit === null) return null;
-  if (edit.tool !== 'crop' && edit.tool !== 'blur') {
-    return <path d={linePath(edit, visible)} fillRule="evenodd" className="fill-danger" />;
+  if ('line' in edit) {
+    return (
+      <path d={linePath(edit, visible)} fillRule="evenodd" className={FILLS[edit.line.color]} />
+    );
   }
   return (
     <>

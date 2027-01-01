@@ -845,6 +845,15 @@ export function SquareIcon(props: IconProps) {
   );
 }
 
+/** 線の太さ。strokeWidth で太さを変えて並べる */
+export function LineIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M5 12h14" />
+    </Svg>
+  );
+}
+
 /** ぼかし */
 export function DropletIcon(props: IconProps) {
   return (

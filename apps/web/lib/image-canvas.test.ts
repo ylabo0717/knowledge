@@ -144,10 +144,7 @@ describe('ぼかし', () => {
     } as HTMLCanvasElement['getContext']);
     const canvas = document.createElement('canvas');
     const image = { ...size, type: 'image/png', source: document.createElement('img') };
-    drawEdits(canvas, image satisfies OpenedImage, pictureOf(size, [blur]), {
-      line: '',
-      text: '',
-    });
+    drawEdits(canvas, image satisfies OpenedImage, pictureOf(size, [blur]));
     return [...(papers.get(canvas) ?? [])].map(([key, pixel]) => {
       const [x = 0, y = 0] = key.split(',').map(Number);
       return { x, y, pixel };
@@ -182,4 +179,49 @@ describe('ぼかし', () => {
     const half = blurred((x, y) => ((x + y) % 2 === 0 ? [200, 0, 0, 255] : [0, 0, 0, 0]));
     expect(colors(half)).toEqual(new Set(['200,0,0,127.5']));
   });
+});
+
+it('線は 1 本ずつ描いたときの色で塗り、番号は選んだ色によらず赤い地に白い字で描く', () => {
+  const fills: string[] = [];
+  const context = {
+    fillStyle: '',
+    save() {},
+    restore() {},
+    translate() {},
+    rotate() {},
+    clearRect() {},
+    drawImage() {},
+    fill() {
+      fills.push(this.fillStyle);
+    },
+    fillText(text: string) {
+      fills.push(`${text} ${this.fillStyle}`);
+    },
+  };
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+    context as unknown as CanvasRenderingContext2D,
+  );
+  vi.stubGlobal('Path2D', class {});
+  const canvas = document.createElement('canvas');
+  for (const name of ['mark-blue', 'mark-white', 'danger', 'on-primary'])
+    canvas.style.setProperty(`--color-${name}`, `<${name}>`);
+  document.body.append(canvas);
+  const size = { width: 400, height: 300 };
+  const area = { x: 10, y: 20, width: 100, height: 60 };
+  drawEdits(
+    canvas,
+    { ...size, type: 'image/png', source: document.createElement('img') },
+    pictureOf(size, [
+      { tool: 'rect', line: { color: 'blue', width: 'thick' }, area },
+      { tool: 'number', at: { x: 200, y: 100 } },
+      {
+        tool: 'arrow',
+        line: { color: 'white', width: 'thin' },
+        from: { x: 0, y: 0 },
+        to: { x: 90, y: 90 },
+      },
+    ]),
+  );
+  canvas.remove();
+  expect(fills).toEqual(['<mark-blue>', '<mark-white>', '<danger>', '1 <on-primary>']);
 });

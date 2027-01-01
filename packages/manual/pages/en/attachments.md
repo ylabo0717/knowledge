@@ -24,6 +24,8 @@ When you attach an image, the editor inserts Markdown for it. Deleting that Mark
 
 If a photo is sideways, select **Rotate 90° right** in the editing window. To add step numbers, select **Number**, then select each spot on the image in order. To add a short label, select **Text**, enter the text in the box, then select a spot on the image. Drag a number or label to move it.
 
+When you select **Arrow** or **Box**, you can choose the line width and color. Your choice applies to what you draw next, not to lines already on the image.
+
 Animated PNG and WebP images can't be edited here because editing would remove the animation. Keep the original image to preserve the motion.
 
 After blurring part of an image, select **View actual size**. The view centers on the last area you blurred. Scroll around it to check for any text you meant to hide. To adjust the area, select **Back to editing**.
