@@ -130,7 +130,11 @@ function outboxOf(events: DomainEvent[]): Pick<EventOutbox, 'deliver'> {
 function setup(
   notes: Note[],
   events: DomainEvent[],
-  { linked = [], mentioned = [] }: { linked?: Note[]; mentioned?: string[] } = {},
+  {
+    linked = [],
+    mentioned = [],
+    commentHtml = [],
+  }: { linked?: Note[]; mentioned?: string[]; commentHtml?: string[] } = {},
 ) {
   const indexed: string[] = [];
   const removed: string[] = [];
@@ -275,6 +279,7 @@ function setup(
     findHeads: unused,
     listPlaces: unused,
     versionOf: unused,
+    listHtmlWithLinkCards: async () => commentHtml,
     noteIdsUsingAttachment: unused,
     usedAttachmentIds: unused,
     edit: unused,
@@ -544,6 +549,20 @@ describe('deliverEvents', () => {
       ['n-1', ['https://a.example.com/?q=1&r=2']],
       ['n-gone', []],
     ]);
+  });
+
+  it('コメントの書き込み・編集・削除のイベントを受けて、そのノートのリンクのカードを、本文といまのコメントにある URL に合わせる', async () => {
+    const slot = (url: string) => `<p class="link-card-slot"><a href="${url}">${url}</a></p>`;
+    for (const type of ['comment.posted', 'comment.edited', 'comment.deleted'] as const) {
+      const s = setup(
+        [{ ...note('n-1'), renderedHtml: slot('https://a.example.com/') }],
+        [{ type, noteId: 'n-1', commentId: 'c-1' }],
+        { commentHtml: [slot('https://b.example.com/')] },
+      );
+      const comments = { ...s.deps.comments, findById: async () => null };
+      expect(await deliverEvents({ ...s.deps, comments })).toEqual({ delivered: 1, failed: [] });
+      expect(s.linkCards).toEqual([['n-1', ['https://a.example.com/', 'https://b.example.com/']]]);
+    }
   });
 
   it('1 回で配りきれないほどたまっていても、尽きるまで配る', async () => {

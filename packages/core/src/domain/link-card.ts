@@ -25,6 +25,8 @@ export type LinkPageFailure =
 
 /** 1 つのノートでカードにする URL の数の上限。本文にいくら書いても、1 回の公開で読みに行くページの数を抑える */
 export const LINK_CARD_MAX = 30;
+/** 1 つのノートのコメント全体でカードにする URL の数の上限。超えた分は、リンクのまま見せる */
+export const COMMENT_LINK_CARD_MAX = 100;
 /** カードにする URL の長さの上限。DB の索引に収まる長さにする */
 const URL_MAX_LENGTH = 2000;
 /** カードにする URL。利用者名とパスワード（@ の前）のあるものは除く。変換はどの文字も % の形にするので、ほかの文字の混ざるものは普通のリンクではない */
@@ -56,13 +58,13 @@ const unescapeAttribute = (value: string): string =>
     String.fromCodePoint(Number.parseInt(code, 16)),
   );
 
-/** 変換した HTML の中の、カードにする URL（重複なし、出現順）。先頭の LINK_CARD_MAX 件まで */
-export function linkCardUrlsIn(html: string, webOrigin: string): string[] {
+/** 変換した HTML の中の、カードにする URL（重複なし、出現順）。先頭の max 件まで */
+export function linkCardUrlsIn(html: string, webOrigin: string, max = LINK_CARD_MAX): string[] {
   const urls = new Set<string>();
   for (const [, href = ''] of html.matchAll(SLOT)) {
     const url = linkCardUrl(unescapeAttribute(href), webOrigin);
     if (url !== null) urls.add(url);
-    if (urls.size === LINK_CARD_MAX) break;
+    if (urls.size === max) break;
   }
   return [...urls];
 }

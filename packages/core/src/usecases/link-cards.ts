@@ -1,6 +1,7 @@
 import { detectImageType } from '../domain/attachment.js';
 import { imageSize } from '../domain/image-size.js';
 import {
+  COMMENT_LINK_CARD_MAX,
   isTemporary,
   type LinkPageFailure,
   linkCardDescription,
@@ -14,6 +15,7 @@ import type { Viewer } from '../domain/note.js';
 import { urlOrigin } from '../domain/webhook.js';
 import type {
   Clock,
+  CommentRepository,
   DueLinkCard,
   IdGenerator,
   LinkCard,
@@ -39,12 +41,13 @@ export const linkCardImageKey = (imageId: string) => `link-cards/${imageId}`;
 const IMAGE_MAX_PIXELS = 40_000_000;
 
 /**
- * ノートのカードを、いまの公開中の版に合わせる（公開と完全削除のイベントを受けて呼ぶ）。ノートがなければ、カードもなくす。
+ * ノートのカードを、いまの公開中の版とコメントに合わせる（公開・完全削除と、コメントの書き込み・編集・削除のイベントを受けて呼ぶ）。ノートがなければ、カードもなくす。
  * 初めての URL と古くなった URL は、ジョブ（readLinkPages）が読む
  */
 export async function reserveLinkCards(
   deps: {
     notes: Pick<NoteRepository, 'findById'>;
+    comments: Pick<CommentRepository, 'listHtmlWithLinkCards'>;
     linkCards: Pick<LinkCardRepository, 'replaceNote'>;
     webOrigin: string;
     clock: Clock;
@@ -53,12 +56,24 @@ export async function reserveLinkCards(
 ): Promise<void> {
   const note = await deps.notes.findById(noteId);
   const now = deps.clock.now();
-  const urls = note === null ? [] : linkCardUrlsIn(note.renderedHtml, deps.webOrigin);
-  await deps.linkCards.replaceNote(noteId, urls, { now, staleBefore: staleLinkCardsBefore(now) });
+  const urls = new Set<string>();
+  if (note !== null) {
+    const comments = await deps.comments.listHtmlWithLinkCards(noteId, COMMENT_LINK_CARD_MAX);
+    for (const url of [
+      ...linkCardUrlsIn(note.renderedHtml, deps.webOrigin),
+      ...linkCardUrlsIn(comments.join(''), deps.webOrigin, COMMENT_LINK_CARD_MAX),
+    ]) {
+      urls.add(url);
+    }
+  }
+  await deps.linkCards.replaceNote(noteId, [...urls], {
+    now,
+    staleBefore: staleLinkCardsBefore(now),
+  });
 }
 
 /**
- * 読む画面が本文のリンクをカードにするのに使う、ノートのカード。読めないノートなら null。
+ * 読む画面が本文とコメントのリンクをカードにするのに使う、ノートのカード。読めないノートなら null。
  * カードはノートを通してだけ返す。URL から引けると、ほかの人の非公開ノートにその URL があると分かる。
  * 読めなかったわけも返さない。返すと、社内のどのサーバーが動いているかを調べるのに使える
  */

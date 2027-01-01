@@ -684,7 +684,7 @@ describe('POST /notes/{id}/comments の Idempotency-Key', () => {
       current: { id: comment.id, deleted: true, createdAt: comment.createdAt },
     });
     expect(await ids(p)).toEqual([top.id]);
-    expect(s.events).toHaveLength(2);
+    expect(s.events.filter((event) => event.type === 'comment.posted')).toHaveLength(2);
   });
 
   it('同じ値で本文・返信先・ノートの違う要求は 422 IDEMPOTENCY_KEY_REUSED で、何も書かない', async () => {

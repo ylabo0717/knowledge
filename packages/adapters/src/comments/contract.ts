@@ -443,6 +443,7 @@ export function describeCommentRepository(
       const afterFirst = stored(c, f.author, { ...rewrite('A'), editedAt: later, version: 1 });
 
       await f.repository.edit(c.id, first);
+      await delivered(f);
       for (const baseVersion of [0, 2]) {
         expect(await f.repository.edit(c.id, { ...second, baseVersion })).toEqual({
           kind: 'changed',
@@ -515,24 +516,51 @@ export function describeCommentRepository(
       );
     });
 
-    it('人を呼ぶ本文に編集したら、コメントを編集したイベントを記録する。だれも呼んでいなければ記録しない', async () => {
+    it('編集したら、コメントを編集したイベントを記録する。版が古くて書かなかったときは記録しない', async () => {
       const f = await create();
       const c = comment(f, note(), { mentionedUserIds: [f.other.id] });
       await f.repository.add(c);
       await delivered(f);
-      const edit = (mentionedUserIds: string[], baseVersion: number) =>
-        f.repository.edit(c.id, {
-          ...rewrite('x'),
-          mentionedUserIds,
-          at: later,
-          baseVersion,
-        });
-      await edit([], 0);
-      expect(await delivered(f)).toEqual([]);
-      await edit([f.other.id], 1);
+      const edit = (baseVersion: number) =>
+        f.repository.edit(c.id, { ...rewrite('x'), at: later, baseVersion });
+      await edit(0);
       expect(await delivered(f)).toEqual([
         { type: 'comment.edited', noteId: c.noteId, commentId: c.id },
       ]);
+      await edit(0);
+      expect(await delivered(f)).toEqual([]);
+    });
+
+    it('削除したら、コメントを削除したイベントを 1 度だけ記録する。版が古くて消さなかったときは記録しない', async () => {
+      const f = await create();
+      const c = comment(f, note());
+      await f.repository.add(c);
+      await delivered(f);
+      await f.repository.softDelete(c.id, later, 1);
+      expect(await delivered(f)).toEqual([]);
+      await f.repository.softDelete(c.id, later, 0);
+      await f.repository.softDelete(c.id, later, 0);
+      expect(await delivered(f)).toEqual([
+        { type: 'comment.deleted', noteId: c.noteId, commentId: c.id },
+      ]);
+    });
+
+    it('リンクのカードの印がある HTML だけを、古い順に limit 件まで返す。削除したもの・ほかのノートのものは返さない', async () => {
+      const f = await create();
+      const n = note();
+      const slot = (name: string) =>
+        `<p class="link-card-slot"><a href="https://${name}.example.com/">x</a></p>`;
+      const [b, a, gone] = [
+        comment(f, n, { html: slot('b'), at: later }),
+        comment(f, n, { html: slot('a') }),
+        comment(f, n, { html: slot('gone') }),
+      ];
+      for (const c of [b, a, gone, comment(f, n), comment(f, note(), { html: slot('other') })]) {
+        await f.repository.add(c);
+      }
+      await f.repository.softDelete(gone.id, later, 0);
+      expect(await f.repository.listHtmlWithLinkCards(n, 10)).toEqual([slot('a'), slot('b')]);
+      expect(await f.repository.listHtmlWithLinkCards(n, 1)).toEqual([slot('a')]);
     });
 
     it('削除すると本文と HTML と呼んだ人が空になって削除日時が入る。もう一度削除しても最初の日時のままで、削除したものは編集できない', async () => {

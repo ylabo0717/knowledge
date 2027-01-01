@@ -122,9 +122,14 @@ async function handleEvent(deps: Omit<EventDeps, 'outbox'>, event: DomainEvent):
       return;
     case 'comment.posted':
       await notifyComment(deps, event.commentId);
+      await reserveLinkCards(deps, event.noteId);
       return;
     case 'comment.edited':
       await notifyEditedComment(deps, event.commentId);
+      await reserveLinkCards(deps, event.noteId);
+      return;
+    case 'comment.deleted':
+      await reserveLinkCards(deps, event.noteId);
       return;
     case 'note.liked':
       await notifyLike(deps, event.noteId, event.userId);

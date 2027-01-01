@@ -98,6 +98,19 @@ export class MemoryCommentRepository implements CommentRepository {
     return memoryCommentVersion(this.rows, noteId);
   }
 
+  async listHtmlWithLinkCards(noteId: string, limit: number): Promise<string[]> {
+    return this.rows
+      .filter(
+        (r) =>
+          r.noteId === noteId &&
+          r.deletedAt === null &&
+          r.html.includes('<p class="link-card-slot">'),
+      )
+      .toSorted((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1))
+      .slice(0, limit)
+      .map(({ html }) => html);
+  }
+
   async edit(
     id: string,
     { at, baseVersion, ...edit }: CommentEdit,
@@ -110,9 +123,7 @@ export class MemoryCommentRepository implements CommentRepository {
     for (const file of attachmentIdsIn(edit.body))
       this.users.storageCleanups.unusedSince.delete(file);
     Object.assign(row, { ...edit, editedAt: at, version: row.version + 1 });
-    if (row.mentionedUserIds.length > 0) {
-      this.events.push({ type: 'comment.edited', noteId: row.noteId, commentId: row.id });
-    }
+    this.events.push({ type: 'comment.edited', noteId: row.noteId, commentId: row.id });
     return { kind: 'edited', comment: this.toStored(row) };
   }
 
@@ -125,6 +136,7 @@ export class MemoryCommentRepository implements CommentRepository {
     row.mentionedUserIds = [];
     row.quote = null;
     row.deletedAt = at;
+    this.events.push({ type: 'comment.deleted', noteId: row.noteId, commentId: id });
     return 'deleted';
   }
 

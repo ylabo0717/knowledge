@@ -258,7 +258,9 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
     api.comments
       .list({ id })
       .then((list) =>
-        firstComments(list, (comments) => withCommentCards(comments, cardApi, words)),
+        firstComments(list, (comments) =>
+          withCommentCards(comments, cardApi, words, (html) => findLinkCards(html, api.notes, id)),
+        ),
       ),
   );
   const backlinks = sectionForPage(

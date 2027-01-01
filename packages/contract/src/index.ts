@@ -2594,6 +2594,7 @@ export const failedDelivery = z.object({
     'note.liked',
     'comment.posted',
     'comment.edited',
+    'comment.deleted',
     'comment.liked',
     'suggestion.changed',
     'attachment.content_read',
@@ -4681,7 +4682,7 @@ export const contract = {
         path: '/notes/{id}/link-cards',
         summary: '外のサイトのリンクのカード',
         description:
-          '公開中の版に URL だけを書いた行のうち、リンク先のページを読めたものの題・説明・画像を返す。url は本文のリンク先から # の先を除いたもの。画面が本文のリンクをカードにするのに使う。ページは公開のあとにサーバーが読むので、公開してすぐや読めなかったものは入らない。全体設定の linkCards が false なら空。画像は GET /link-cards/{画像の ID}（/api/v1 の外）で読む。このノートを読めなければ GET /notes/{id} と同じく 404。画面のログインのセッションからだけ使え、Bearer トークンで呼ぶと 403',
+          '公開中の版とコメントに URL だけを書いた行のうち、リンク先のページを読めたものの題・説明・画像を返す。url はリンク先から # の先を除いたもの。画面が本文とコメントのリンクをカードにするのに使う。ページは公開か投稿のあとにサーバーが読むので、書いてすぐや読めなかったものは入らない。全体設定の linkCards が false なら空。画像は GET /link-cards/{画像の ID}（/api/v1 の外）で読む。このノートを読めなければ GET /notes/{id} と同じく 404。画面のログインのセッションからだけ使え、Bearer トークンで呼ぶと 403',
         tags: ['notes'],
       })
       .errors({

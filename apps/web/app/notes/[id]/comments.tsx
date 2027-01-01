@@ -46,6 +46,7 @@ import { type OpenForm, withOpenForms } from '../../../lib/comment-forms';
 import { commentLinkPath } from '../../../lib/comment-link';
 import { allComments } from '../../../lib/comment-pages';
 import { commentErrorText, commentSaver, commentSender } from '../../../lib/comment-sender';
+import { findLinkCards } from '../../../lib/link-cards';
 import { commentAiLabel, userPath } from '../../../lib/note-display';
 import { commentAnchor } from '../../../lib/note-sections';
 import { UnsavedMark } from '../../../lib/unsaved-mark';
@@ -247,6 +248,7 @@ function CommentsOf({
       await allComments((cursor) => browserApi.comments.list({ id: noteId, cursor })),
       sharingFiles(browserApi),
       words,
+      (html) => findLinkCards(html, browserApi.notes, noteId),
     ),
     complete: true,
   }));

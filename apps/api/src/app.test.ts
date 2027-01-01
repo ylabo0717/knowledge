@@ -224,6 +224,7 @@ describe('API', () => {
       findHeads: untouched,
       listPlaces: untouched,
       versionOf: untouched,
+      listHtmlWithLinkCards: untouched,
       noteIdsUsingAttachment: untouched,
       usedAttachmentIds: untouched,
       edit: untouched,

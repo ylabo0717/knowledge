@@ -36,6 +36,7 @@ describe('orderKeyOf', () => {
         { type: 'comment.posted', noteId: 'n-1', commentId: 'c-2' },
         // 編集のイベントは、同じコメントを書いたイベントのあとに配る
         { type: 'comment.edited', noteId: 'n-1', commentId: 'c-2' },
+        { type: 'comment.deleted', noteId: 'n-1', commentId: 'c-2' },
         { type: 'note.liked', noteId: 'n-1', userId: 'u-1' },
         { type: 'note.liked', noteId: 'n-1', userId: 'u-2' },
         { type: 'comment.liked', noteId: 'n-1', commentId: 'c-2', userId: 'u-1' },
@@ -49,6 +50,7 @@ describe('orderKeyOf', () => {
       ].map((event) => orderKeyOf(event as DomainEvent)),
     ).toEqual([
       'comment:c-1',
+      'comment:c-2',
       'comment:c-2',
       'comment:c-2',
       'like:n-1:u-1',

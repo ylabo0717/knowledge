@@ -68,10 +68,15 @@ async function fillCards(
 
 /**
  * 公開時（コメントは書いたとき）に変換した HTML に、画面の言語でボタンなどの名前を入れ、ノートとファイルのカードの印を、api で読めるものだけ埋める。
- * 読む画面の本文・コメントと、書く欄のプレビューで同じに使う
+ * 読む画面の本文・コメントと、書く欄のプレビューで同じに使う。links は外のサイトのリンクのカード
  */
-export async function withCards(html: string, api: CardApi, words: BodyWords): Promise<string> {
-  return fillCards(html, findNotes(noteCardIds(html), api), api, words);
+export async function withCards(
+  html: string,
+  api: CardApi,
+  words: BodyWords,
+  links?: Promise<LinkCard[]>,
+): Promise<string> {
+  return fillCards(html, findNotes(noteCardIds(html), api), api, words, undefined, links);
 }
 
 /**
@@ -110,20 +115,23 @@ export async function withCardsAndPreviews(
 
 /**
  * コメントの一覧の、各コメントの HTML のカードを埋める（withCards）。ノートは全部のコメントの分をまとめて取る。
- * 削除の印は HTML を持たないのでそのまま
+ * 削除の印は HTML を持たないのでそのまま。findLinks は、渡した HTML の外のサイトのリンクのカードを取る
  */
 export async function withCommentCards(
   threads: CommentThread[],
   api: CardApi,
   words: BodyWords,
+  findLinks: (html: string) => Promise<LinkCard[]>,
 ): Promise<CommentThread[]> {
+  const written = writtenComments(threads);
   const notes = findNotes(
-    writtenComments(threads).flatMap((comment) => noteCardIds(comment.html)),
+    written.flatMap((comment) => noteCardIds(comment.html)),
     api,
   );
+  const links = findLinks(written.map((comment) => comment.html).join(''));
   const carded = async <T extends { html: string }>(c: T): Promise<T> => ({
     ...c,
-    html: await fillCards(c.html, notes, api, words),
+    html: await fillCards(c.html, notes, api, words, undefined, links),
   });
   return Promise.all(
     threads.map(async (thread) => {

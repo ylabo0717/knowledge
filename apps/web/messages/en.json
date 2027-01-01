@@ -3520,6 +3520,7 @@
       "liked": "Like",
       "commentPosted": "Comment",
       "commentEdited": "Comment edited",
+      "commentDeleted": "Comment deleted",
       "commentLiked": "Comment liked",
       "suggestionChanged": "Suggested edit sent or reviewed",
       "contentRead": "Attachment text extraction",
@@ -3669,7 +3670,7 @@
     "linkCards": "Links to other sites",
     "linkCardsShown": "Show as cards",
     "linkCardsOff": "Show as URLs",
-    "linkCardsHelp": "A line in a note with only a URL appears as a card with the title, description, and image of the linked page. To create the card, the server reads the linked page after the note is published or saved as private. If you choose “Show as URLs”, it doesn't.",
+    "linkCardsHelp": "A line with only a URL in a note or comment appears as a card with the title, description, and image of the linked page. To create the card, the server reads the linked page after the note is published or saved as private, or the comment is posted. If you choose “Show as URLs”, it doesn't.",
     "confirm": "Change the global settings that apply to everyone (default editor view, who can see profile email addresses, search synonyms, attachment size limit, and how links to other sites are shown)"
   },
   "SettingsFrame": {

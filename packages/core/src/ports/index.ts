@@ -2488,13 +2488,15 @@ export interface CommentRepository {
    * 公開範囲を変えるときに、確かめたコメントから変わっていないかの照合に使う（AccessChange の expectedCommentVersion）
    */
   versionOf(noteId: string): Promise<string>;
+  /** noteId の削除していないコメントのうち、外のサイトのリンクのカードの印がある HTML を、作成日時の古い順に limit 件まで返す */
+  listHtmlWithLinkCards(noteId: string, limit: number): Promise<string[]>;
   /**
    * 削除していないコメントの本文と HTML と呼んだ人を変え（本文から選んだ文は変えない）、編集日時を at にして、変えたコメントを返す。見つからないか、削除したものなら null。
-   * だれかを呼んでいれば、同じトランザクションでコメントを編集したイベント（comment.edited）を記録する。
+   * 同じトランザクションでコメントを編集したイベント（comment.edited）を記録する。
    * いまの版が edit.baseVersion と違えば、変えずに changed を返す。同じもとからの書き直しが同時に届いても、書くのは 1 つだけ
    */
   edit(id: string, edit: CommentEdit): Promise<CommentEditResult | null>;
-  /** 本文と HTML と呼んだ人と本文から選んだ文を空にし、削除日時を at にする。もう削除していれば何もしない（削除日時も最初のまま）。見つからなければ何もしない。残っている版が違うときだけ changed を返す */
+  /** 本文と HTML と呼んだ人と本文から選んだ文を空にし、削除日時を at にして、同じトランザクションでコメントを削除したイベント（comment.deleted）を記録する。もう削除していれば何もしない（削除日時も最初のまま）。見つからなければ何もしない。残っている版が違うときだけ changed を返す */
   softDelete(id: string, at: Date, baseVersion: number): Promise<'deleted' | 'changed'>;
   /**
    * authorId が人として書いた、削除していないコメント（AI のコメントは除く）の数を、書いた日（Asia/Tokyo の暦の日。tokyoDay と同じ）ごとに返す。
@@ -3360,7 +3362,7 @@ export interface DueLinkCard {
 
 /**
  * 外のサイトのリンクのカードの保存（link_cards・note_link_cards）。カードは URL ごとに 1 つで、同じ URL を書いたノートが共有する。
- * どのノートも使わなくなったカードは、使うのをやめる変更と一緒に消し、画像の回収を予約する
+ * ノートが使うカードには、そのノートのコメントのリンクも含む。どのノートも使わなくなったカードは、使うのをやめる変更と一緒に消し、画像の回収を予約する
  */
 export interface LinkCardRepository {
   /**
