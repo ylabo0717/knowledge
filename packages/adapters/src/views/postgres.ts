@@ -16,6 +16,7 @@ import {
   gte,
   inArray,
   isNotNull,
+  isNull,
   lt,
   lte,
   ne,
@@ -100,6 +101,20 @@ export class PostgresNoteViewRepository implements NoteViewRepository {
       .select({ noteId: noteReads.noteId })
       .from(noteReads)
       .where(eq(noteReads.userId, userId));
+    return rows.map((row) => row.noteId);
+  }
+
+  async openedNoteIds(userId: string, noteIds: string[]): Promise<string[]> {
+    const rows = await this.db
+      .select({ noteId: noteReads.noteId })
+      .from(noteReads)
+      .where(
+        and(
+          eq(noteReads.userId, userId),
+          inArray(noteReads.noteId, noteIds),
+          isNull(noteReads.batchId),
+        ),
+      );
     return rows.map((row) => row.noteId);
   }
 

@@ -39,6 +39,18 @@ export function sameBookOrder(before: Pick<NoteSummary, 'id'>[], after: Pick<Not
   return before.length === ids.length && before.every((note, i) => note.id === ids[i]);
 }
 
+/**
+ * 本を「続きから」開くノート。読む順でまだ読んでいない最初のもので、飛ばして読んだ本でも、抜けた所に戻れる。
+ * 1 件も読んでいない、すべて読んだ、最初のノートが抜けている、のどれかなら「最初から」と行き先が同じなので null
+ */
+export function resumeNoteId(
+  notes: readonly Pick<NoteSummary, 'id'>[],
+  readNoteIds: ReadonlySet<string>,
+): string | null {
+  const index = notes.findIndex((note) => !readNoteIds.has(note.id));
+  return index > 0 ? (notes[index]?.id ?? null) : null;
+}
+
 /** 読む画面に出す、開いている本。index は、いま読んでいるノートの notes での位置 */
 export interface OpenBook extends Pick<Book, 'id' | 'title' | 'emoji' | 'headings'> {
   notes: Pick<NoteSummary, 'id' | 'number' | 'title' | 'status'>[];

@@ -7,10 +7,11 @@ import { WithMessages, wordsIn } from '../../../i18n/testing';
 import ja from '../../../messages/ja.json';
 
 const get = vi.hoisted(() => vi.fn());
+const reads = vi.hoisted(() => vi.fn(async () => ({ noteIds: [] as string[] })));
 const redirect = vi.hoisted(() => vi.fn());
 vi.mock('server-only', () => ({}));
 vi.mock('../../../lib/api-server', () => ({
-  serverApi: async () => ({ books: { get } }),
+  serverApi: async () => ({ books: { get, reads } }),
   forPage: (_: string, result: Promise<unknown>) => result,
 }));
 vi.mock('next-intl/server', () => ({
@@ -176,7 +177,7 @@ it('書いた人が古いとしたノートは、開く前に分かるよう、�
   const html = await textOf(<BookPage params={params} />, theirsOf({ ...book, notes }));
   const links = new DOMParser()
     .parseFromString(html, 'text/html')
-    .querySelectorAll('a[href*="?book="]');
+    .querySelectorAll('li a[href*="?book="]');
   expect([...links].map((a) => a.textContent?.trim())).toEqual([
     '#51 手順',
     '#32 前の手順 古い情報',
@@ -211,4 +212,31 @@ it('一覧と収録先で使う本のカードは、更新日時が本の情報�
   expect(
     doc.querySelector(`time[datetime="${book.updatedAt}"]`)?.parentElement?.textContent,
   ).toContain('本の情報と目次の更新');
+});
+
+it('読んだノートに印を付け、途中まで読んだ本では続きから読める。印を読み込めなくても、最初から読める', async () => {
+  const notes = ['n-1', 'n-2', 'n-3'].map((id) => ({ ...note, id, title: id }));
+  const shown = theirsOf({ ...book, notes });
+  const seen = async () => {
+    const html = await textOf(<BookPage params={params} />, shown);
+    const page = new DOMParser().parseFromString(html, 'text/html');
+    return {
+      read: [...page.querySelectorAll('li')].map((row) => row.textContent.includes('既読')),
+      starts: [...page.querySelectorAll('a[href*="?book="]:not(li a)')].map((a) => [
+        a.textContent,
+        a.getAttribute('href'),
+      ]),
+    };
+  };
+  const start = ['最初から読む', '/notes/n-1?book=b-1'];
+  expect(await seen()).toEqual({ read: [false, false, false], starts: [start] });
+  reads.mockResolvedValueOnce({ noteIds: ['n-1', 'n-3'] });
+  expect(await seen()).toEqual({
+    read: [true, false, true],
+    starts: [['続きから読む', '/notes/n-2?book=b-1'], start],
+  });
+  reads.mockResolvedValueOnce({ noteIds: ['n-1', 'n-2', 'n-3'] });
+  expect(await seen()).toEqual({ read: [true, true, true], starts: [start] });
+  reads.mockRejectedValueOnce(new Error('つながらない'));
+  expect(await seen()).toEqual({ read: [false, false, false], starts: [start] });
 });

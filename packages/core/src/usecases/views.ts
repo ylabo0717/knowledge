@@ -33,8 +33,8 @@ async function record(
 }
 
 /**
- * 画面で読んだことを記録し、ほかの人のノートなら本人の既読にする（POST /notes/{id}/views）。画面がノートを数秒表示してから送る。
- * 既読は本人の未読の一覧だけに使うので、閲覧に数えない「指定した人だけ」のノートも残す。
+ * 画面で読んだことを記録し、本人の既読にする（POST /notes/{id}/views）。画面がノートを数秒表示してから送る。
+ * 既読は本人の未読の一覧と本の目次だけに使うので、閲覧に数えない「指定した人だけ」のノートと自分のノートも残す。
  * 読めないノート（getNote が null）は not_found。読めれば、自分のノートで記録しないときも ok にし、画面に場合分けをさせない
  */
 export async function recordView(
@@ -46,7 +46,7 @@ export async function recordView(
   if (note === null) return { kind: 'not_found' };
   await Promise.all([
     record(deps, viewer, note, { channel: 'web' }),
-    note.owner.id !== viewer.userId && deps.views.markRead(viewer.userId, note.id),
+    deps.views.markRead(viewer.userId, note.id),
   ]);
   return { kind: 'ok' };
 }

@@ -2731,6 +2731,8 @@ export interface NoteViewRepository {
   undoReadAll(userId: string, batchId: string): Promise<void>;
   /** userId が既読にしたノートの ID をすべて返す。順番は決めない */
   readNoteIds(userId: string): Promise<string[]>;
+  /** noteIds のうち、userId が画面で読んだノートの ID を返す。まとめて既読にしただけのものは含めない。順番は決めない */
+  openedNoteIds(userId: string, noteIds: string[]): Promise<string[]>;
   /** day より前の閲覧の記録をすべて消し、消した数を返す。だれが読んだか分からない日ごとの集計と、既読は残す */
   deleteBefore(day: string): Promise<number>;
   /** noteId の閲覧の記録と集計と既読をすべて消す（ノートを完全に消したとき）。なければ何もしない */
