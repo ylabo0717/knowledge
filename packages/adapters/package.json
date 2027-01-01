@@ -28,9 +28,9 @@
   },
   "devDependencies": {
     "@tanstack/oracles": "catalog:",
+    "fast-check": "catalog:",
     "@types/nodemailer": "^8.0.2",
     "@types/oidc-provider": "^9.16.1",
-    "fast-check": "catalog:",
     "mailparser": "^3.15.12",
     "oidc-provider": "^9.16.3",
     "pg-boss": "^12.43.0",
