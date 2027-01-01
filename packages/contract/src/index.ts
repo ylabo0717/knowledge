@@ -1223,12 +1223,15 @@ const relationSuggestion = z.object({
 });
 
 /**
- * 下書きへの提案（本文の修正か、ほかのノートとの関係）。status は open（まだ決めていない）から一度だけ、applied（下書きに入れた）・declined（見送った）・
+ * open（まだ決めていない）から一度だけ、applied（下書きに入れた）・declined（見送った）・
  * handled（書き手が別の形で直した）・withdrawn（出した側が取り下げた）のどれかに進む
  */
+const suggestionStatus = z.enum(['open', 'applied', 'declined', 'handled', 'withdrawn']);
+
+/** 下書きへの提案（本文の修正か、ほかのノートとの関係） */
 export const editSuggestion = z.object({
   id: z.string(),
-  status: z.enum(['open', 'applied', 'declined', 'handled', 'withdrawn']),
+  status: suggestionStatus,
   /** 何をどう直すか、どの関係を付けるか。kind ごとに形が違う */
   content: z.discriminatedUnion('kind', [textSuggestion, relationSuggestion]),
   /** 直すか付ける理由。読者が書かなければ null */
@@ -1757,10 +1760,21 @@ export const notification = z.discriminatedUnion('kind', [
   }),
   z.object({
     ...notificationCommon,
-    /** shared は「指定した人だけ」のノートを読める人に選ばれた、invited は共同編集者に選ばれた */
-    kind: z.enum(['shared', 'invited']),
-    /** ノートの持ち主 */
+    /**
+     * shared は「指定した人だけ」のノートを読める人に選ばれた、invited は共同編集者に選ばれた、suggested は自分のノートに読者から修正提案が届いた
+     * （決めるか取り下げられるまで返す）。
+     * 修正提案を知らせる相手は、コメントと同じく、通知を作ったときの持ち主。ノートを譲っても、新しい持ち主に同じ知らせは作り直さない。
+     * コメントと違い、持ち主でなくなった人には suggested を返さない（まだ決まっていない提案は、GET /notes/{id}/edit-suggestions で読める）
+     */
+    kind: z.enum(['shared', 'invited', 'suggested']),
+    /** ノートの持ち主。suggested なら送った人 */
     actor: userSummary,
+  }),
+  z.object({
+    ...notificationCommon,
+    /** 自分が読者として送った修正提案を、書き手が決めた。だれが決めたかは返さない */
+    kind: z.literal('suggestion_decided'),
+    outcome: suggestionStatus.exclude(['open', 'withdrawn']),
   }),
   z.object({
     ...notificationCommon,
@@ -2581,6 +2595,7 @@ export const failedDelivery = z.object({
     'comment.posted',
     'comment.edited',
     'comment.liked',
+    'suggestion.changed',
     'attachment.content_read',
     'attachment.deleted',
   ]),
@@ -6696,7 +6711,7 @@ export const contract = {
         path: '/notifications',
         summary: '自分への通知',
         description:
-          '自分のノートへのコメント（comment）、自分のノートか自分のコメントへのいいね（like）、自分のコメントへの返信（reply）、ノートの本文かコメントで @ユーザー名 で呼ばれたこと（mention）、ほかの人のノートから自分のノートへのリンク（link）、ほかの人のノートを読める人に指定されたこと（shared）を、新しい順に返す。メールを送ったかによらない。unread=true で未読だけに、comments=true でコメントと返信だけに絞る。両方指定できる。同じノートか同じコメントに同じ日（日本時間）に付いたいいねは 1 件にまとめ、だれが押したかは返さない。題・名前・抜粋は読むときのもので、いま読めないノート（非公開にされた、ゴミ箱にある）と消されたコメントの通知と、ミュートしているノート（PUT /notes/{id}/mute）の通知は、件数に数える前に除く（link ならリンク元のノートで決める。読めるように戻すかミュートをやめれば、また返す）。管理者でも、ほかの人の通知は返さない。応答には Cache-Control: private, no-store を付ける。続きは、応答の nextCursor を cursor に付けて読む。followed は、フォローしているタグと人の新着を 1 つにまとめたもの。最後に読んだあと、フォローしてからフィードに流れたノートのうち、いま読めるものを数える（自分のノートと、ミュートしているノートと、ミュートしている人とタグのノートは除き、フィードの新しい 100 件までを見る）。続きのページ（cursor を付けたとき）、comments=true のとき、新着がないときは null',
+          '自分のノートへのコメント（comment）、自分のノートか自分のコメントへのいいね（like）、自分のコメントへの返信（reply）、ノートの本文かコメントで @ユーザー名 で呼ばれたこと（mention）、自分のノートへのリンク（link）、ノートを読める人に指定されたこと（shared）、読者から届いた修正提案（suggested）、送った修正提案の結果（suggestion_decided）を、新しい順に返す。unread=true で未読だけに、comments=true でコメントと返信だけに絞る。同じノートか同じコメントに同じ日（日本時間）に付いたいいねは 1 件にまとめ、だれが押したかは返さない。題・名前・抜粋は読むときのもので、いま読めないノートと消されたコメントの通知、決まったか取り下げられた修正提案と、譲ったノートへの修正提案が届いた通知、ミュートしているノート（PUT /notes/{id}/mute）の通知は、件数に数える前に除く（link ならリンク元のノートで決める）。続きは、応答の nextCursor を cursor に付けて読む。followed は、フォローしているタグと人の新着を 1 つにまとめたもの。最後に読んだあと、フォローしてからフィードに流れたノートのうち、いま読めるものを数える（自分のノートと、ミュートしているノート・人・タグは除き、フィードの新しい 100 件までを見る）。続きのページ（cursor を付けたとき）、comments=true のとき、新着がないときは null',
         tags: ['notifications'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

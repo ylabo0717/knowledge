@@ -1482,10 +1482,10 @@ describe.skipIf(!baseUrl)('マイグレーション 0146（読める人が増え
   });
 });
 
-describe.skipIf(!baseUrl)('マイグレーション 0152（カードを使い始めた日時）のデータの移行', () => {
+describe.skipIf(!baseUrl)('マイグレーション 0153（カードを使い始めた日時）のデータの移行', () => {
   it('前から使っているカードは、読んだ日時から使っていたことにして見せ続ける。まだ読めていなければ、いまから使い始めたことにする', async () => {
     await acrossMigration(
-      151,
+      152,
       async (sql) => {
         await sql`
           insert into link_cards (url, title, read_at)

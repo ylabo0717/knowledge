@@ -240,6 +240,7 @@ describe('API', () => {
       create: untouched,
       close: untouched,
       find: untouched,
+      findStatuses: untouched,
       listOpen: untouched,
       listClosed: untouched,
       removeAll: untouched,
@@ -249,6 +250,7 @@ describe('API', () => {
       listNotifiedLinks: untouched,
       listNotified: async () => [],
       listPending: untouched,
+      listPendingLikes: untouched,
       findPending: untouched,
       postpone: untouched,
       expirePending: untouched,
@@ -257,6 +259,7 @@ describe('API', () => {
       list: untouched,
       markSeen: untouched,
       markRead: untouched,
+      markKeyRead: untouched,
     },
     views: {
       record: untouched,

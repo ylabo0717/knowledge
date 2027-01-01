@@ -251,6 +251,8 @@
     "shared": "{actor} chose you as someone who can read {note}",
     "invited": "{actor} added you as a co-editor of {note}",
     "link": "{actor} linked to {linked} from {note}",
+    "suggested": "{actor} suggested an edit to {note}",
+    "suggestionDecided": "Your suggested edit to {note} was {outcome, select, applied {applied to the draft} declined {declined} other {marked as done}}",
     "joinLinks": "{first}, {second}",
     "joinBreakdown": "{first}, {second}"
   },
@@ -3515,6 +3517,7 @@
       "commentPosted": "Comment",
       "commentEdited": "Comment edited",
       "commentLiked": "Comment liked",
+      "suggestionChanged": "Suggested edit sent or reviewed",
       "contentRead": "Attachment text extraction",
       "attachmentDeleted": "Attachment deletion"
     },
@@ -3952,6 +3955,7 @@
       "actor": "The name of the person who took the action.",
       "note": "The note title.",
       "linked": "The title of your linked note, or the number of notes if there's more than one.",
+      "likes": "The number of likes, such as “a like” or “4 likes”.",
       "quote": "A quote, such as the comment. If there's nothing to quote, this line is removed.",
       "url": "The URL of the page to open.",
       "settingsUrl": "The URL of the email notification settings.",

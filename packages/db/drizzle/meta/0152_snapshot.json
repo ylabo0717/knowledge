@@ -1,5 +1,5 @@
 {
-  "id": "cd3cc03c-de56-4681-b9e1-ec4c208f4bc7",
+  "id": "68d05aae-8ea3-4d48-9624-6ff759f142e1",
   "prevId": "c8c0a9d1-fbd7-41c5-aeb4-360452fc1d87",
   "version": "7",
   "dialect": "postgresql",
@@ -2042,12 +2042,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "added_at": {
-          "name": "added_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
         }
       },
       "indexes": {
@@ -3617,6 +3611,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "suggestion_id": {
+          "name": "suggestion_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -4814,13 +4814,6 @@
           "notNull": true,
           "default": false
         },
-        "link_cards": {
-          "name": "link_cards",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",
@@ -5730,7 +5723,9 @@
         "invited",
         "like",
         "link",
-        "published"
+        "published",
+        "suggested",
+        "suggestion_decided"
       ]
     },
     "public.notification_outcome": {

@@ -16,6 +16,7 @@ const EVENT_TYPES = {
   'comment.posted': 'commentPosted',
   'comment.edited': 'commentEdited',
   'comment.liked': 'commentLiked',
+  'suggestion.changed': 'suggestionChanged',
   'attachment.content_read': 'contentRead',
   'attachment.deleted': 'attachmentDeleted',
 } as const satisfies Record<FailedDelivery['type'], string>;

@@ -30,6 +30,7 @@ export function describeNotificationRepository(
       actorId: uuid(),
       commentId: uuid(),
       linkedNoteIds: null,
+      suggestionId: null,
       ...over,
     });
     const add = async (f: NotificationRepositoryFixture, t: NotificationTarget, when = at) => {
@@ -86,7 +87,7 @@ export function describeNotificationRepository(
     it('大勢に送る初めて公開した知らせは、あとからできたほかの通知のあとに返す。送れなかった通知よりは先に返す', async () => {
       const f = await create();
       const failed = await add(f, target());
-      await f.repository.postpone(failed, later(500));
+      await f.repository.postpone([failed], later(500));
       const published = await add(f, target({ kind: 'published', commentId: null }));
       const comment = await add(f, target(), later(1000));
       expect((await f.repository.listPending(10)).map((n) => n.id)).toEqual([
@@ -101,12 +102,12 @@ export function describeNotificationRepository(
       const published = () => add(f, target({ kind: 'published', commentId: null }));
       const noteId = uuid();
       const recipientId = uuid();
-      await f.repository.finish(await published(), 'sent', later(1000));
-      await f.repository.finish(await published(), 'mail_off', later(2000));
-      await f.repository.finish(await published(), 'sent', later(3000));
+      await f.repository.finish([await published()], 'sent', later(1000));
+      await f.repository.finish([await published()], 'mail_off', later(2000));
+      await f.repository.finish([await published()], 'sent', later(3000));
       const pending = await published();
       const shared = target({ kind: 'shared', commentId: null, noteId, recipientId });
-      await f.repository.finish(await add(f, shared), 'sent', later(1000));
+      await f.repository.finish([await add(f, shared)], 'sent', later(1000));
       expect(await f.repository.deletePublished(later(999))).toBe(0);
       expect(await f.repository.deletePublished(later(2000))).toBe(2);
       expect(await f.repository.deletePublished(later(9000))).toBe(1);
@@ -120,13 +121,13 @@ export function describeNotificationRepository(
       const [a, b, c, d] = [uuid(), uuid(), uuid(), uuid()];
       const link = { kind: 'link', commentId: null } as const;
       const sent = await add(f, target({ ...link, noteId, linkedNoteIds: [a, b] }));
-      await f.repository.finish(sent, 'sent', later(1000));
+      await f.repository.finish([sent], 'sent', later(1000));
       await add(f, target({ ...link, noteId, linkedNoteIds: [c] }));
       const expired = await add(f, target({ ...link, noteId, linkedNoteIds: [d] }));
-      await f.repository.finish(expired, 'expired', later(1000));
+      await f.repository.finish([expired], 'expired', later(1000));
       await add(f, target({ ...link, linkedNoteIds: [uuid()] }));
       const dropped = await add(f, target({ ...link, noteId, linkedNoteIds: [uuid()] }));
-      await f.repository.finish(dropped, 'dropped', later(1000));
+      await f.repository.finish([dropped], 'dropped', later(1000));
       await add(f, target({ noteId }));
       expect((await f.repository.listNotifiedLinks(noteId)).toSorted()).toEqual(
         [a, b, c, d].toSorted(),
@@ -145,8 +146,8 @@ export function describeNotificationRepository(
       const mention = (recipientId: string, over: Partial<NotificationTarget> = {}) =>
         add(f, target({ kind: 'mention', noteId, recipientId, commentId: null, actorId, ...over }));
       await mention(pending);
-      await f.repository.finish(await mention(sent), 'sent', later(1000));
-      await f.repository.finish(await mention(dropped), 'dropped', later(1000));
+      await f.repository.finish([await mention(sent)], 'sent', later(1000));
+      await f.repository.finish([await mention(dropped)], 'dropped', later(1000));
       await mention(inComment, { commentId: uuid() });
       await mention(byLink, { kind: 'link', linkedNoteIds: [uuid()] });
       await mention(elsewhere, { noteId: uuid() });
@@ -173,8 +174,8 @@ export function describeNotificationRepository(
       const share = (recipientId: string, over: Partial<NotificationTarget> = {}) =>
         add(f, target({ kind: 'shared', noteId, recipientId, commentId: null, ...over }));
       await share(pending);
-      await f.repository.finish(await share(sent), 'sent', later(1000));
-      await f.repository.finish(await share(dropped), 'dropped', later(1000));
+      await f.repository.finish([await share(sent)], 'sent', later(1000));
+      await f.repository.finish([await share(dropped)], 'dropped', later(1000));
       await share(mentioned, { kind: 'mention' });
       await share(elsewhere, { noteId: uuid() });
       await share(notAsked);
@@ -195,8 +196,8 @@ export function describeNotificationRepository(
         await add(f, target()),
         await add(f, target(), later(5000)),
       ];
-      await f.repository.postpone(b, later(2000));
-      await f.repository.postpone(a, later(3000));
+      await f.repository.postpone([b], later(2000));
+      await f.repository.postpone([a], later(3000));
       expect((await f.repository.listPending(10)).map((n) => n.id)).toEqual([c, d, b, a]);
       expect((await f.repository.listPending(2)).map((n) => n.id)).toEqual([c, d]);
     });
@@ -207,12 +208,42 @@ export function describeNotificationRepository(
       expect((await f.repository.listPending(2)).map((n) => n.id)).toEqual(ids.slice(0, 2));
     });
 
+    it('決めた日時よりあとに付いたいいねを除いて返す。ほかの種類は除かない', async () => {
+      const f = await create();
+      const old = await add(f, target({ kind: 'like' }));
+      await add(f, target({ kind: 'like' }), later(1));
+      const comment = await add(f, target(), later(2));
+      expect((await f.repository.listPending(10, at)).map((n) => n.id)).toEqual([old, comment]);
+      expect(await f.repository.listPending(10)).toHaveLength(3);
+    });
+
+    it('同じ人の同じノートかコメントに付いた、まだ送らず読まれてもいないいいねをすべて返し、まとめて終える', async () => {
+      const f = await create();
+      const onNote = target({ kind: 'like', commentId: null });
+      const onComment = { ...onNote, commentId: uuid() };
+      const by = (like: NotificationTarget) => add(f, { ...like, actorId: uuid() });
+      const [first, second, sent] = [await by(onNote), await by(onNote), await by(onNote)];
+      await f.repository.finish([sent], 'sent', later(1));
+      const commented = await by(onComment);
+      await by({ ...onNote, noteId: uuid() });
+      await by({ ...onNote, recipientId: uuid() });
+      await by({ ...onNote, kind: 'link' });
+
+      const likes = await f.repository.listPendingLikes(onNote);
+      expect(likes.toSorted()).toEqual([first, second].toSorted());
+      expect(await f.repository.listPendingLikes(onComment)).toEqual([commented]);
+      await f.repository.finish(likes, 'sent', later(2));
+      expect(await f.repository.listPendingLikes(onNote)).toEqual([]);
+      await f.repository.markRead(onComment.recipientId, { noteId: onComment.noteId }, later(3));
+      expect(await f.repository.listPendingLikes(onComment)).toEqual([]);
+    });
+
     it('決めた日時より前に作った、まだ送っていないものだけをまとめて時間切れにし、その数を返す', async () => {
       const f = await create();
       const sent = await add(f, target());
-      await f.repository.finish(sent, 'sent', later(500));
+      await f.repository.finish([sent], 'sent', later(500));
       await add(f, target());
-      await f.repository.postpone(await add(f, target()), later(500));
+      await f.repository.postpone([await add(f, target())], later(500));
       const kept = await add(f, target(), later(1000));
       expect(await f.repository.expirePending(later(1000), later(2000))).toBe(2);
       expect((await f.repository.listPending(10)).map((n) => n.id)).toEqual([kept]);
@@ -227,9 +258,9 @@ export function describeNotificationRepository(
         await add(f, target()),
         await add(f, target()),
       ];
-      await f.repository.finish(sent, 'sent', later(1000));
-      await f.repository.finish(dropped, 'dropped', later(1000));
-      await f.repository.finish(sent, 'dropped', later(2000));
+      await f.repository.finish([sent], 'sent', later(1000));
+      await f.repository.finish([dropped], 'dropped', later(1000));
+      await f.repository.finish([sent], 'dropped', later(2000));
       await add(f, t, later(3000));
       expect((await f.repository.listPending(10)).map((n) => n.id)).toEqual([pending]);
     });
@@ -240,10 +271,10 @@ export function describeNotificationRepository(
       const id = await add(f, n);
       await add(f, target());
       expect(await f.repository.findPending(id)).toEqual((await f.repository.listPending(1))[0]);
-      await f.repository.postpone(id, later(500));
+      await f.repository.postpone([id], later(500));
       await f.repository.markRead(n.recipientId, { noteId: n.noteId }, later(1000));
       expect(await f.repository.findPending(id)).toMatchObject({ id, read: true });
-      await f.repository.finish(id, 'read', later(2000));
+      await f.repository.finish([id], 'read', later(2000));
       expect(await f.repository.findPending(id)).toBeNull();
     });
 
@@ -283,6 +314,7 @@ export function describeNotificationRepository(
               actorId: link.actorId,
               commentId: null,
               linkedNoteIds: link.linkedNoteIds,
+              suggestionId: null,
               createdAt: later(1000),
               count: 1,
               read: false,
@@ -355,13 +387,13 @@ export function describeNotificationRepository(
           await add(f, to()),
           await add(f, to()),
         ];
-        await f.repository.finish(sent, 'sent', at);
-        await f.repository.finish(expired, 'expired', at);
-        await f.repository.finish(dropped, 'dropped', at);
+        await f.repository.finish([sent], 'sent', at);
+        await f.repository.finish([expired], 'expired', at);
+        await f.repository.finish([dropped], 'dropped', at);
         const off = await add(f, to());
-        await f.repository.finish(off, 'mail_off', at);
+        await f.repository.finish([off], 'mail_off', at);
         const read = await add(f, to());
-        await f.repository.finish(read, 'read', at);
+        await f.repository.finish([read], 'read', at);
         expect(await ids(f)).toEqual([read, off, expired, sent, pending]);
       });
 
@@ -501,6 +533,28 @@ export function describeNotificationRepository(
         expect(await f.repository.findPending(published)).toMatchObject({ read: false });
         await f.repository.markRead(me, { noteId }, later(4000));
         expect(await f.repository.findPending(published)).toMatchObject({ read: true });
+      });
+
+      it('画面だけで知らせる修正提案の通知は、送る順番に入れずに一覧に出し、鍵の通知だけを既読にする', async () => {
+        const f = await create();
+        const suggestionId = uuid();
+        const about = { commentId: null, suggestionId };
+        const suggested = await add(f, to({ ...about, kind: 'suggested' }));
+        const decided = { ...about, kind: 'suggestion_decided' } as const;
+        const theirs = await add(f, target(decided), later(1000));
+        const other = await add(f, to({ ...decided, suggestionId: uuid() }), later(2000));
+        expect(await f.repository.findPending(suggested)).toBeNull();
+        expect(await f.repository.findPending(theirs)).toBeNull();
+        // ほかのテストの通知が残っていることがあるので、ここで足したものだけを見る
+        const pending = (await f.repository.listPending(1000)).map(({ id }) => id);
+        expect(pending).not.toContain(other);
+
+        await f.repository.markKeyRead(`suggested:${suggestionId}`, later(3000));
+        await f.repository.markKeyRead('ない鍵', later(3000));
+        expect((await list(f)).items.map(({ id, read }) => [id, read])).toEqual([
+          [other, false],
+          [suggested, true],
+        ]);
       });
 
       it('ほかの人への通知は、その ID を渡しても変えない。ID の形でなければ何もしない', async () => {

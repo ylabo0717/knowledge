@@ -86,6 +86,9 @@ export function notificationText(
   if (item.kind === 'like') {
     return t(item.onComment ? 'likeComment' : 'like', { note, count: item.count });
   }
+  if (item.kind === 'suggestion_decided') {
+    return t('suggestionDecided', { note, outcome: item.outcome });
+  }
   const actor = t('actorType' in item && item.actorType === 'agent' ? 'actorAgent' : 'actor', {
     actor: authorName(item.actor),
   });
@@ -98,12 +101,15 @@ export function notificationText(
   return t(item.kind, { actor, note });
 }
 
-/** 通知を押したときに開く所。コメントに付いた通知は共有リンクでその発言へ。フォロー中の新着はトップの「フォロー中」へ */
+/**
+ * 通知を押したときに開く所。コメントに付いた通知は共有リンクでその発言へ。届いた修正提案は、確かめて決められる編集画面へ。
+ * フォロー中の新着はトップの「フォロー中」へ
+ */
 export function notificationPath(item: NotificationLine): string {
   if (item.kind === 'followed') return homeListPath('following');
   return 'commentId' in item && item.commentId !== null
     ? commentLinkPath(item.note.id, item.commentId)
-    : `/notes/${encodeURIComponent(item.note.id)}`;
+    : `/notes/${encodeURIComponent(item.note.id)}${item.kind === 'suggested' ? '/edit' : ''}`;
 }
 
 /** ベルに重ねる数。まだ見ていない通知がなければ null */

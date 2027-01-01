@@ -1,9 +1,10 @@
 import {
   type InboxKind,
+  isInAppKind,
   isInboxKind,
+  type MailedKind,
   type NotificationCursor,
   type NotificationEntry,
-  type NotificationKind,
   type NotificationOutcome,
   type NotificationReadTarget,
   type NotificationRepository,
@@ -21,6 +22,7 @@ import {
   lt,
   lte,
   ne,
+  or,
   type SQL,
   sql,
 } from 'drizzle-orm';
@@ -45,11 +47,13 @@ const inboxKey = sql`case when ${notifications.kind} = 'like'
 const pendingColumns = {
   id: notifications.id,
   recipientId: notifications.recipientId,
-  kind: notifications.kind,
+  // 画面だけで知らせる種類は、作るときに結果を決めるので、まだ送っていないものには入らない
+  kind: sql<MailedKind>`${notifications.kind}`,
   noteId: notifications.noteId,
   actorId: notifications.actorId,
   commentId: notifications.commentId,
   linkedNoteIds: notifications.linkedNoteIds,
+  suggestionId: notifications.suggestionId,
   createdAt: notifications.createdAt,
   read: sql<boolean>`${notifications.readAt} is not null`,
 };
@@ -59,6 +63,12 @@ const upTo = (recipientId: string, id: string): SQL =>
   sql`${inInbox} and (${notifications.createdAt}, ${notifications.id}) <= (
     select n.created_at, n.id from ${notifications} n where n.id = ${id}::uuid and n.recipient_id = ${recipientId}::uuid
   )`;
+
+/** at に既読にする。まだ見ていなければ、見たことにもする */
+const readSince = (at: Date) => ({
+  seenAt: sql`coalesce(${notifications.seenAt}, ${at.toISOString()})`,
+  readAt: at,
+});
 
 /** 既読にする通知の条件。ID の形が正しくなければ null */
 function readRange(recipientId: string, target: NotificationReadTarget): SQL[] | null {
@@ -93,6 +103,7 @@ export class PostgresNotificationRepository implements NotificationRepository {
         createdAt: at,
         // 一覧に出さないものは初めから見たことにし、ベルの数の索引（notifications_unseen）に溜めない
         seenAt: isInboxKind(n.kind) ? null : at,
+        ...(isInAppKind(n.kind) ? { outcome: 'mail_off' as const, finishedAt: at } : {}),
       }));
       await this.db
         .insert(notifications)
@@ -111,12 +122,12 @@ export class PostgresNotificationRepository implements NotificationRepository {
     return rows.flatMap((r) => r.linkedNoteIds ?? []);
   }
 
-  async listNotified(noteId: string, kinds: NotificationKind[], recipientIds: string[]) {
+  async listNotified(noteId: string, kinds: MailedKind[], recipientIds: string[]) {
     if (recipientIds.length === 0) return [];
     // ノートと受け取る人の索引（notifications_note）で引く
     return this.db
       .select({
-        kind: notifications.kind,
+        kind: sql<MailedKind>`${notifications.kind}`,
         recipientId: notifications.recipientId,
         actorId: notifications.actorId,
       })
@@ -132,11 +143,17 @@ export class PostgresNotificationRepository implements NotificationRepository {
       );
   }
 
-  async listPending(limit: number): Promise<PendingNotification[]> {
+  async listPending(limit: number, likesUntil?: Date): Promise<PendingNotification[]> {
     return this.db
       .select(pendingColumns)
       .from(notifications)
-      .where(isNull(notifications.outcome))
+      .where(
+        and(
+          isNull(notifications.outcome),
+          likesUntil &&
+            or(ne(notifications.kind, 'like'), lte(notifications.createdAt, likesUntil)),
+        ),
+      )
       .orderBy(
         sql`${notifications.postponedAt} asc nulls first`,
         sql`${notifications.kind} = 'published'`,
@@ -154,11 +171,32 @@ export class PostgresNotificationRepository implements NotificationRepository {
     return row ?? null;
   }
 
-  async postpone(id: string, at: Date): Promise<void> {
-    await this.db
-      .update(notifications)
-      .set({ postponedAt: at })
-      .where(and(eq(notifications.id, id), isNull(notifications.outcome)));
+  async listPendingLikes({
+    recipientId,
+    noteId,
+    commentId,
+  }: Parameters<NotificationRepository['listPendingLikes']>[0]): Promise<string[]> {
+    const rows = await this.db
+      .select({ id: notifications.id })
+      .from(notifications)
+      .where(
+        and(
+          eq(notifications.kind, 'like'),
+          isNull(notifications.outcome),
+          isNull(notifications.readAt),
+          eq(notifications.recipientId, recipientId),
+          eq(notifications.noteId, noteId),
+          sql`${notifications.commentId} is not distinct from ${commentId}`,
+        ),
+      );
+    return rows.map(({ id }) => id);
+  }
+
+  async postpone(ids: string[], at: Date): Promise<void> {
+    await this.mark({ postponedAt: at }, [
+      inArray(notifications.id, ids),
+      isNull(notifications.outcome),
+    ]);
   }
 
   async expirePending(before: Date, at: Date): Promise<number> {
@@ -176,11 +214,11 @@ export class PostgresNotificationRepository implements NotificationRepository {
     return count;
   }
 
-  async finish(id: string, outcome: NotificationOutcome, at: Date): Promise<void> {
-    await this.db
-      .update(notifications)
-      .set({ outcome, finishedAt: at })
-      .where(and(eq(notifications.id, id), isNull(notifications.outcome)));
+  async finish(ids: string[], outcome: NotificationOutcome, at: Date): Promise<void> {
+    await this.mark({ outcome, finishedAt: at }, [
+      inArray(notifications.id, ids),
+      isNull(notifications.outcome),
+    ]);
   }
 
   async list(
@@ -204,6 +242,7 @@ export class PostgresNotificationRepository implements NotificationRepository {
           actorId: notifications.actorId,
           commentId: notifications.commentId,
           linkedNoteIds: notifications.linkedNoteIds,
+          suggestionId: notifications.suggestionId,
           createdAt: notifications.createdAt,
           count: sql<number>`(count(*) over (${group}))::int`.as('count'),
           read: sql<boolean>`bool_and(${notifications.readAt} is not null) over (${group})`.as(
@@ -263,14 +302,22 @@ export class PostgresNotificationRepository implements NotificationRepository {
   async markRead(recipientId: string, target: NotificationReadTarget, at: Date): Promise<void> {
     const where = readRange(recipientId, target);
     if (where === null) return;
-    await this.mark(
-      { seenAt: sql`coalesce(${notifications.seenAt}, ${at.toISOString()})`, readAt: at },
-      [eq(notifications.recipientId, recipientId), isNull(notifications.readAt), ...where],
-    );
+    await this.mark(readSince(at), [
+      eq(notifications.recipientId, recipientId),
+      isNull(notifications.readAt),
+      ...where,
+    ]);
+  }
+
+  async markKeyRead(key: string, at: Date): Promise<void> {
+    await this.db
+      .update(notifications)
+      .set(readSince(at))
+      .where(and(eq(notifications.key, key), isNull(notifications.readAt)));
   }
 
   /**
-   * where のどれにも当たる通知をまとめて書き換える。同じ通知を別の順に押さえると、同時に届いた「見た」と「読んだ」が互いに待ち合うので、
+   * where のどれにも当たる通知をまとめて書き換える。同じ通知を別の順に押さえると、同時に届いた「見た」「読んだ」や、メールの結果の記録が互いに待ち合うので、
    * ID の順に押さえてから書く（1 つの update が行を押さえる順は、DB の実行計画しだいで決まらない）
    */
   private async mark(set: PgUpdateSetSource<typeof notifications>, where: SQL[]): Promise<void> {

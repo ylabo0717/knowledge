@@ -42,7 +42,7 @@ Select the text you want to fix, then select **Suggest edit**.
 
 Only the note's owner and co-editors can see your suggested edit, along with your display name. They decide whether to apply it in the editor, under **Suggested edits**.
 
-To see the result, open **Your suggested edits** under the note's title. Until the author decides, you can select **Withdraw** to take it back.
+You get a notification under the bell when the author decides. To see the result, open **Your suggested edits** under the note's title. Until the author decides, you can select **Withdraw** to take it back.
 
 You can suggest edits to text inside a single paragraph or list item, without formatting or links. For headings, tables, and code, leave a comment instead.
 
