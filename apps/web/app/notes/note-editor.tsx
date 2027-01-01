@@ -789,17 +789,13 @@ function Editor({
               state.lastSavedAt === null
                 ? t('neverSaved')
                 : t('lastSavedAt', { at: formatDateTime(state.lastSavedAt) }),
+            inDoubt: state.note.id === null && state.note.inDoubt !== null ? 'yes' : 'no',
           })}
         </FailureMessage>
       </p>
       <div className={actions}>
         <Button onClick={() => fire({ type: 'save' })}>{t('retry')}</Button>
         <CopyDraft draft={state.draft} />
-        <HelpTip label={t('saveFailedHelp')}>
-          {t('saveFailedGuide', {
-            inDoubt: state.note.id === null && state.note.inDoubt !== null ? 'yes' : 'no',
-          })}
-        </HelpTip>
       </div>
     </>
   );
