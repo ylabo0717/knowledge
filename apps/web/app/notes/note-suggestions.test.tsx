@@ -219,7 +219,11 @@ it.each([
     expect(body()).toBe('鍵を回す。');
     if (closes) await act(async () => button('閉じる')?.click());
     await act(async () => refuse());
-    if (closes) await act(async () => button('修正提案（1 件）')?.click());
+    if (closes) {
+      expect(document.querySelector('[role=dialog]')).toBeNull();
+      expect(document.body.textContent).toContain('ほかの画面で下書きが変わりました');
+      await act(async () => button('修正提案（1 件）')?.click());
+    }
     expect(body()).toBe('ほかの文。鍵をを回す。');
     const refusal = () => document.querySelector('[role=dialog] li [role=alert]')?.textContent;
     expect(refusal()).toContain('ほかの画面で下書きが変わりました');

@@ -973,7 +973,8 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       if (current === null) {
         return afterSaved({ ...before, status: IDLE, lastSuggestion }, status.flush);
       }
-      return before === state
+      // 待つ間に元に戻していても、残す入力はない
+      return unsaved(before)
         ? reconcile({ ...state, lastSuggestion }, current, status.sent, status.flush)
         : stay({ ...follow(before, current), lastSuggestion });
     }

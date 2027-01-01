@@ -69,7 +69,7 @@ export function NoteSuggestions({
   const [opening, setOpening] = useState(0);
   const [decided, setDecided] = useState<readonly DecidedSuggestion[]>([]);
   const [closing, setClosing] = useState<Readonly<Record<string, Closing>>>({});
-  // 閉じる前に見せた失敗は、開き直したら出さない。閉じたあとに断られたら、本文が戻ったわけを、開き直したときに出す
+  // 閉じる前に見せた失敗は、もう出さない。閉じたあとに断られたわけは、ボタンの横と、開き直したときに出す
   const [ignored, setIgnored] = useState(state.lastSuggestion);
   const { kind } = state.status;
   if (open && (disabled || kind === 'error' || kind === 'conflict')) setOpen(false);
@@ -164,6 +164,12 @@ export function NoteSuggestions({
           <CompareIcon />
           {t('open', { count })}
         </DialogTextTrigger>
+      )}
+      {/* 閉じたあとに断られると、反映した文が本文から消えるので、わけを外にも出す。食い違いなら、その案内に任せる */}
+      {failure && !open && kind !== 'conflict' && (
+        <p role="alert" className="m-0 text-danger">
+          <FailureMessage loginRequired={failure.loginRequired}>{failure.message}</FailureMessage>
+        </p>
       )}
       <DialogContent {...(count === 0 && { finalFocus })}>
         <DialogTitle>{t('title')}</DialogTitle>

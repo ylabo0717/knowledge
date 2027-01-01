@@ -112,6 +112,11 @@ export const saves: Scenario[] = [
       label: 'saved',
     },
   ),
+  sequence(
+    '反映を待つ間に元に戻し、ほかの画面で変わっていて断られたら、いまの下書きを出す',
+    [apply, { type: 'edited', draft: start.draft }, { ...refusal, current: note(2, '他') }],
+    { state: { draft: draft('他'), status: { kind: 'idle' } }, save: null, label: 'saved' },
+  ),
   sequence('反映を待つ間に書き足して断られたら、書いた分を消さない', [apply, append, refusal], {
     state: { draft: next, lastSuggestion: { id: 's1', failure } },
     label: 'unsaved',
