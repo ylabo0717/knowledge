@@ -1273,8 +1273,10 @@ oracleProperty({
       switch (action) {
         case '送る':
           return (await createReaderSuggestion(deps, viewer, NOTE, reading())).kind;
-        case '送った提案を見る':
-          return (await listReaderSuggestions(deps, viewer, NOTE))?.map(({ id }) => id) ?? null;
+        case '送った提案を見る': {
+          const list = await listReaderSuggestions(deps, viewer, NOTE);
+          return list === null ? null : list.map(({ id }) => id);
+        }
         case '取り下げる':
           return (await withdrawReaderSuggestion(deps, viewer, NOTE, 'own')).kind;
         case 'ほかの読者の案を取り下げる':
