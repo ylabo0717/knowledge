@@ -4,6 +4,7 @@ import { peopleKey } from './audience';
 import {
   type AutosaveEvent,
   type AutosaveState,
+  additionFailed,
   confirmLeave,
   createdNote,
   keptAfter,
@@ -156,7 +157,7 @@ export function sessionToContinue(
         note !== null &&
         state.note.id !== null &&
         (state.note.version > note.version ||
-          (state.note.version === note.version && removalFailed(state))),
+          (state.note.version === note.version && (removalFailed(state) || additionFailed(state)))),
     ) ??
     null
   );

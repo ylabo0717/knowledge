@@ -1,3 +1,4 @@
+import type { NewRelation } from '../api';
 import type { AutosaveEvent } from '../autosave';
 import { initialAutosave, targetOf } from '../autosave';
 import { draft, note, type Scenario, start } from './autosave-scenario';
@@ -37,7 +38,16 @@ const related = (version: number, relationIds: string[]) => ({
 });
 const both = related(1, ['r1', 'r2']);
 const removed: AutosaveEvent = { type: 'removeRelation', id: 'r1' };
-const removing = { kind: 'saving', sent: start.draft, flush: false, removing: true } as const;
+const removing = { kind: 'saving', sent: start.draft, flush: false, relation: 'removing' } as const;
+const relation: NewRelation = {
+  kind: 'supplements',
+  source: { evidence: '文' },
+  target: { noteId: 'n2', revision: 1, evidence: '相手' },
+};
+const add: AutosaveEvent = { type: 'addRelation', relation };
+const notFound: AutosaveEvent = { type: 'relationRefused', message: '文がない' };
+const all = related(2, ['r1', 'r2', 'r3']);
+const added: AutosaveEvent = { type: 'saved', current: all };
 const relations = (
   name: string,
   events: AutosaveEvent[],
@@ -50,13 +60,117 @@ const relations = (
 });
 
 export const saves: Scenario[] = [
+  relations('関係の追加は、保存した版に付けて、保存と同じ枠で送る', [add], {
+    state: { status: { kind: 'saving', relation: 'adding' }, relationToAdd: {} },
+    save: {
+      kind: 'changeRelations',
+      id: 'n1',
+      version: 1,
+      change: { add: [relation] },
+      draft: start.draft,
+    },
+    additionFailed: false,
+  }),
+  relations('付いた関係は、公開の確認に出し、付けようとしたことを忘れる', [add, added], {
+    state: { target: { relationIds: ['r1', 'r2', 'r3'] }, relationToAdd: undefined },
+    label: 'saved',
+    additionFailed: false,
+  }),
+  relations('保存していない入力があるときは、関係を付けない', [edit, add], {
+    state: { relationToAdd: undefined, status: { kind: 'idle' } },
+    save: null,
+  }),
+  relations('断られた関係は、わけを知らせ、保存の失敗にはしない', [add, notFound], {
+    state: { relationToAdd: { refused: '文がない' }, note: { version: 1 } },
+    save: null,
+    label: 'saved',
+    additionFailed: true,
+  }),
+  relations('断られた関係を直して送ると、前のわけを下ろす', [add, notFound, add], {
+    state: { relationToAdd: { refused: undefined } },
+    save: { kind: 'changeRelations', version: 1 },
+    additionFailed: false,
+  }),
+  relations(
+    '断られた関係を付けるのをやめると、知らせを下ろす',
+    [add, notFound, { type: 'additionDropped' }],
+    {
+      state: { relationToAdd: undefined },
+      save: null,
+      additionFailed: false,
+    },
+  ),
+  relations(
+    '送っている間に付けるのをやめたら、断られても知らせず、次の保存を送れる',
+    [add, { type: 'additionDropped' }, notFound, append, save],
+    {
+      state: { relationToAdd: undefined, status: { kind: 'saving' } },
+      save: { ...update, version: 1 },
+      additionFailed: false,
+    },
+  ),
+  relations('関係を断られたら、付けるのを待っていた公開は送らない', [add, publish, notFound], {
+    state: { publishWanted: null, status: { kind: 'idle' } },
+    save: null,
+  }),
+  relations(
+    '関係を送る間にページを離れたら、断られても残りの入力を送る',
+    [add, append, save, notFound],
+    {
+      save: { ...update, version: 1 },
+    },
+  ),
+  relations('関係を断られても、送る間の入力は止まるのを待つ', [add, append, notFound], {
+    state: { status: { kind: 'idle' }, draft: next },
+    save: null,
+  }),
+  relations('関係を付けていないときの断りは、気にしない', [edit, save, notFound], {
+    state: { status: { kind: 'saving' }, relationToAdd: undefined },
+  }),
+  relations(
+    '届いてから断りが重なっても、状態を変えない',
+    [add, notFound, edit, { ...notFound, message: '別' }],
+    {
+      state: { relationToAdd: { refused: '文がない' } },
+    },
+  ),
+  relations('付けたかが分からない間は、付けられなかったと言わない', [add, lost], {
+    additionFailed: false,
+  }),
+  relations(
+    '応答を失った関係の追加が届いていれば、入力を続けて保存する',
+    [add, lost, append, save, { type: 'conflicted', current: all }],
+    { state: { target: { relationIds: ['r1', 'r2', 'r3'] } }, save: { ...update, version: 2 } },
+  ),
+  relations(
+    '応答を失った関係の追加が届いていなければ、知らせる',
+    [add, lost, save, { type: 'saved', current: related(2, ['r1', 'r2']) }],
+    { label: 'saved', additionFailed: true },
+  ),
+  relations(
+    'ほかの画面がほかの関係を付けたために付けられなければ、付いたと取り違えない',
+    [add, { type: 'conflicted', current: related(2, ['r1', 'r2', 'r9']) }],
+    { state: { target: { relationIds: ['r1', 'r2', 'r9'] } }, additionFailed: true },
+  ),
+  relations(
+    'ほかの画面が先に書いていて付けられなければ、読み直しても知らせる',
+    [
+      add,
+      {
+        type: 'beingEdited',
+        since: null,
+        current: { ...related(3, ['r1', 'r2', 'r9']), ...draft('他') },
+      },
+    ],
+    { state: { target: { relationIds: ['r1', 'r2', 'r9'] } }, additionFailed: true },
+  ),
   relations('関係の解除は、保存した版に付けて、保存と同じ枠で送る', [removed], {
     state: { status: removing },
     save: {
-      kind: 'removeRelation',
+      kind: 'changeRelations',
       id: 'n1',
       version: 1,
-      relationId: 'r1',
+      change: { remove: ['r1'] },
       draft: start.draft,
     },
     label: 'saving',

@@ -17,6 +17,7 @@ const MANUAL_PAGES = [
   { slug: 'publish', section: 'write' },
   { slug: 'markdown', section: 'write' },
   { slug: 'attachments', section: 'write' },
+  { slug: 'relations', section: 'write' },
   { slug: 'visibility', section: 'write' },
   { slug: 'co-edit', section: 'write' },
   { slug: 'edit-and-delete', section: 'write' },

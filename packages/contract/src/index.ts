@@ -939,12 +939,12 @@ const pickedNoteId = z.guid().toLowerCase();
 
 /** 関係の根拠があるところ。heading は節の見出しの anchor で、最初の見出しより前なら null */
 const relationPlace = z.object({ heading: z.string().nullable(), evidence: z.string() });
-const newRelationPlace = relationPlace.extend({
+const newRelationPlace = relationPlace.partial({ heading: true }).extend({
   evidence: z.string().trim().min(1).max(RELATION_EVIDENCE_MAX_LENGTH),
 });
 
 /** 付ける関係 */
-const newRelation = z
+export const newRelation = z
   .object({
     kind: relationKind,
     condition: z
@@ -4806,7 +4806,7 @@ export const contract = {
         path: '/notes/{id}/draft/relations',
         inputStructure: 'detailed',
         summary: '下書きに付ける関係の変更',
-        description: `下書きに、ほかのノートとの種類のある関係を付け（add）、外す（remove に関係の id）。直すときは、外して付け直す変更を 1 度に送る。もうない id は無視する。公開するまでほかの人には見えず、公開すると両方のノートのつながりに出る。相手のノートの内容と読める人は変えない。kind は、このノートから見た相手との関係で、exception_to は、condition のときの相手の例外（condition が要る）、supplements は相手の補足、depends_on は相手が前提として要る、resolves は相手に書いた問題への対策。新しいノートに置き換わったことは、関係ではなく PUT /notes/{id}/status で示す。source にはこの下書きの、target には相手の、根拠になる節（heading は見出しの anchor。最初の見出しより前なら null）と、その節にそのままある文（evidence。${RELATION_EVIDENCE_MAX_LENGTH} 文字まで）を送る。target.revision は、読んだ相手の公開中の版。付けられないものが 1 つでもあれば、何も書かずに 422 RELATIONS_REFUSED を返し、problems に理由をすべて挙げる。同じ種類・条件・節・相手の関係がもうあれば duplicate。書ける人・If-Match・編集中の人の扱いは PATCH /notes/{id} と同じ。応答は本文の代わりに、変えたあとの関係（relations）を返す`,
+        description: `下書きに、ほかのノートとの種類のある関係を付け（add）、外す（remove に関係の id）。直すときは、外して付け直す変更を 1 度に送る。もうない id は無視する。公開するまでほかの人には見えず、公開すると両方のノートのつながりに出る。相手のノートの内容と読める人は変えない。kind は、このノートから見た相手との関係で、exception_to は、condition のときの相手の例外（condition が要る）、supplements は相手の補足、depends_on は相手が前提として要る、resolves は相手に書いた問題への対策。新しいノートに置き換わったことは、関係ではなく PUT /notes/{id}/status で示す。source にはこの下書きの、target には相手の、根拠になる節（heading は見出しの anchor。最初の見出しより前なら null、省けば文のある節）と、その節にそのままある文（evidence。${RELATION_EVIDENCE_MAX_LENGTH} 文字まで）を送る。target.revision は、読んだ相手の公開中の版。付けられないものが 1 つでもあれば、何も書かずに 422 RELATIONS_REFUSED を返し、problems に理由をすべて挙げる。同じ種類・条件・節・相手の関係がもうあれば duplicate。書ける人・If-Match・編集中の人の扱いは PATCH /notes/{id} と同じ。応答は本文の代わりに、変えたあとの関係（relations）を返す`,
         tags: ['notes'],
       })
       .errors({

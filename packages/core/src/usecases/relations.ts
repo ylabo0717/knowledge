@@ -1,6 +1,6 @@
 import type { NoteDraft, PublishedNote, Viewer } from '../domain/note.js';
 import { NOTE_RELATIONS_MAX, type NoteRelation, relationKey } from '../domain/relation.js';
-import { type FindPlace, relationPlacesIn } from '../domain/relation-place.js';
+import { type AskedPlace, type FindPlace, relationPlacesIn } from '../domain/relation-place.js';
 import { getDraft, headingsOf, type NoteDeps, type UpdateNoteResult, writeDraft } from './notes.js';
 import { publishedPlaces } from './published-places.js';
 
@@ -40,8 +40,14 @@ export interface RelationProblem {
   reason: RelationProblemReason;
 }
 
+/** 付ける関係。根拠の節を省けば、文のある節にする */
+export type NewRelation = Pick<NoteRelation, 'kind' | 'condition'> & {
+  source: AskedPlace;
+  target: AskedPlace & Pick<NoteRelation['target'], 'noteId' | 'revision'>;
+};
+
 export interface RelationChanges {
-  add: readonly Omit<NoteRelation, 'id'>[];
+  add: readonly NewRelation[];
   /** 外す関係の ID。もうないものは無視する */
   remove: readonly string[];
 }
@@ -151,13 +157,17 @@ async function applied(
   const added: NoteRelation[] = [];
   for (const [index, relation] of add.entries()) {
     const places = await checked(draft.id, sourcePlace, placesOf, relation);
-    const key = relationKey(relation);
-    if (typeof places === 'string') problems.push({ index, reason: places });
-    else if (keys.has(key)) problems.push({ index, reason: 'duplicate' });
+    if (typeof places === 'string') {
+      problems.push({ index, reason: places });
+      continue;
+    }
+    const { kind, condition } = relation;
+    const placed = { kind, condition, ...places };
+    const key = relationKey(placed);
+    if (keys.has(key)) problems.push({ index, reason: 'duplicate' });
     else {
       keys.add(key);
-      const { kind, condition } = relation;
-      added.push({ id: deps.ids.newId(), kind, condition, ...places });
+      added.push({ id: deps.ids.newId(), ...placed });
     }
   }
   if (problems.length > 0) return { kind: 'refused', problems };
@@ -169,7 +179,7 @@ async function checked(
   draftId: string,
   sourcePlace: FindPlace,
   placesOf: ReturnType<typeof publishedPlaces>,
-  { kind, condition, source, target }: Omit<NoteRelation, 'id'>,
+  { kind, condition, source, target }: NewRelation,
 ): Promise<RelationProblemReason | Pick<NoteRelation, 'source' | 'target'>> {
   if (target.noteId === draftId) return 'self';
   if (kind === 'exception_to' && condition === null) return 'condition_required';
@@ -181,8 +191,8 @@ async function checked(
   const to = places.find(target);
   if (to === null) return 'target_evidence_not_found';
   return {
-    source: { heading: source.heading, evidence: from.text },
-    target: { ...target, evidence: to.text },
+    source: { heading: from.heading?.anchor ?? null, evidence: from.text },
+    target: { ...target, heading: to.heading?.anchor ?? null, evidence: to.text },
   };
 }
 

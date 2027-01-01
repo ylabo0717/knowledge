@@ -77,7 +77,7 @@ const EVIDENCE: Record<Id, string> = {
   r4: `${HERE}「r4の文」${UNSEEN}`,
   r5: `${HERE}「r5の文」${LOST}${OTHER}「r5の相手」${LOST}${UNSEEN}`,
 };
-const dialogText = (body: string) => `ほかのノートとの関係${body}閉じる`;
+const dialogText = (body: string) => `ほかのノートとの関係${body}関係を付ける閉じる`;
 const FAILED = '関係を外せませんでした。もう一度外してください。';
 const listText = (left: readonly Id[], failed = false) =>
   dialogText(
@@ -125,7 +125,7 @@ interface Seen {
 }
 
 const triggerOf = (left: readonly Id[]) =>
-  left.length === 0 ? null : `ほかのノートとの関係（${left.length} 件）`;
+  left.length === 0 ? 'ほかのノートとの関係' : `ほかのノートとの関係（${left.length} 件）`;
 
 const HISTORIES: Given[] = [
   ...[false, true].flatMap((typed) =>
@@ -181,7 +181,7 @@ function expected({ attached, now = attached, moves, fails, typed }: Given) {
       text: open ? listText(left, failed) : null,
       // 届いたか分からなければ、まだ外せなかったと言わない
       notice: open || answer === '分からない' ? null : FAILED,
-      focus: open ? (next ? `外す：${NAME[next]}` : '一覧') : (triggerOf(left) as string),
+      focus: open ? (next ? `外す：${NAME[next]}` : '一覧') : triggerOf(left),
     });
   }
   return {
@@ -206,8 +206,7 @@ function expected({ attached, now = attached, moves, fails, typed }: Given) {
     外したあと: steps,
     // 保存を頼むのは、開いたときの 1 回だけ
     閉じるときに頼む: [],
-    // 開くボタンが消えていれば、本文の欄へ移す
-    閉じたあと: triggerOf(moves.length > 0 ? left : attached) ?? '本文',
+    閉じたあと: triggerOf(moves.length > 0 ? left : attached),
   };
 }
 
@@ -222,8 +221,6 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
     await act(async () => void vi.advanceTimersByTime(FRAME));
   };
   const host = document.body.appendChild(document.createElement('div'));
-  const body = document.body.appendChild(document.createElement('textarea'));
-  body.setAttribute('aria-label', '本文');
   const root = createRoot(host);
   const server: { version: number; ids: readonly Id[] } = { version: 1, ids: attached };
   const current = (markdown: string): NoteDraft => ({
@@ -262,7 +259,7 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
   const render = () =>
     root.render(
       <WithMessages>
-        <NoteRelations state={state} disabled={false} fire={fire} finalFocus={() => body} />
+        <NoteRelations state={state} disabled={false} fire={fire} selectedText={() => ''} />
       </WithMessages>,
     );
   const dialog = () => document.querySelector<HTMLElement>('[role=dialog]');
@@ -313,8 +310,9 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
       request = null;
       await press(button);
       const asked = request as SaveRequest | null;
-      if (asked?.kind !== 'removeRelation') throw new Error('送っていない');
-      const ids = [asked.relationId];
+      if (asked?.kind !== 'changeRelations' || !('remove' in asked.change))
+        throw new Error('送っていない');
+      const ids = asked.change.remove;
       sent.push(...ids);
       request = null;
       // 応答を待つ間に、ほかの関係を続けて外せない
@@ -362,7 +360,6 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
     await settle(() => root.unmount());
     vi.useRealTimers();
     host.remove();
-    body.remove();
     vi.unstubAllGlobals();
   }
 }

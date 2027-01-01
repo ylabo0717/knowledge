@@ -1,7 +1,8 @@
 'use client';
 
+import { RELATION_EVIDENCE_MAX_LENGTH } from '@knowledge/contract';
 import { useTranslations } from 'next-intl';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import {
   Dialog,
@@ -10,44 +11,58 @@ import {
   DialogTextTrigger,
   DialogTitle,
 } from '../../components/ui/dialog';
-import { LinkIcon } from '../../components/ui/icons';
+import { LinkIcon, PlusIcon } from '../../components/ui/icons';
 import type { DraftRelation } from '../../lib/api';
 import {
   type AutosaveEvent,
   type AutosaveState,
-  canRemoveRelation,
+  additionFailed,
+  canChangeRelations,
   createdNote,
   removalFailed,
 } from '../../lib/autosave';
 import { actionButton, actions, alert, hint } from '../styles';
 import { isUnseen, useRelationText } from './draft-relations';
 import { useDraftRelations } from './publish-dialog';
+import { RelationForm, type RelationInput, relationOf } from './relation-form';
 
 /**
- * 書く画面で、下書きに付いているほかのノートとの関係を確かめて外すダイアログ。関係がなければ、開くボタンも出さない。
+ * 書く画面で、下書きに付いているほかのノートとの関係を確かめて、付け、外すダイアログ。まだ作っていないノートでは、開くボタンも出さない。
  * 根拠の文は、いまの下書きと相手の公開中の版にあるかを照らして出すので、開いたときに保存していない入力を保存する。
- * 外すのは下書きだけで、公開するまで読者の見え方は変わらない。変更は保存と同じ枠で送る（lib/autosave.ts の removeRelation）。
- * 保存に失敗したか、ほかの画面で書かれていたら、わけと次の操作を画面に出すので、ダイアログは閉じる
+ * 変えるのは下書きだけで、公開するまで読者の見え方は変わらない。変更は保存と同じ枠で送る（lib/autosave.ts の changeRelations）。
+ * 保存に失敗したか、ほかの画面で書かれていたら、わけと次の操作を画面に出すので、ダイアログは閉じる。
+ * 付ける関係の書きかけは、閉じても残す（根拠の文を本文から写すために閉じることがある）
  */
 export function NoteRelations({
   state,
   disabled,
   fire,
-  finalFocus,
+  selectedText,
 }: {
   state: AutosaveState;
   disabled: boolean;
   fire: (event: AutosaveEvent) => void;
-  /** 関係がなくなって開くボタンが消えたときに、フォーカスを移す所 */
-  finalFocus: () => HTMLElement | null | undefined;
+  /** 本文で選んでいる文。付ける関係の根拠の初めの値にする */
+  selectedText: () => string;
 }) {
   const t = useTranslations('Relations');
   const [open, setOpen] = useState(false);
   const { relationIds } = state.target;
   const { kind } = state.status;
   if (open && (disabled || kind === 'error' || kind === 'conflict')) setOpen(false);
-  const count = relationIds.length;
   const failed = removalFailed(state);
+  const { relationToAdd } = state;
+  const [input, setInput] = useState<RelationInput | null>(null);
+  // 付けようとして（relationToAdd）、付いたので、書きかけを消して一覧に戻す
+  const [adding, setAdding] = useState(false);
+  if (adding !== (relationToAdd !== undefined)) {
+    setAdding(!adding);
+    if (adding) setInput(null);
+  }
+  const notAdded = additionFailed(state) && (relationToAdd?.refused ?? t('addFailed'));
+  const form = useId();
+  const noteId = state.note.id;
+  if (noteId === null) return null;
   return (
     <Dialog
       open={open}
@@ -56,36 +71,88 @@ export function NoteRelations({
         setOpen(next);
       }}
     >
-      {count > 0 && (
-        <DialogTextTrigger
-          className={`${actionButton} data-disabled:cursor-default data-disabled:opacity-60`}
-          // 食い違いのわけを出して閉じたときに、フォーカスを失わない
-          focusableWhenDisabled
-          disabled={disabled || kind === 'conflict'}
-        >
-          <LinkIcon />
-          {t('open', { count })}
-        </DialogTextTrigger>
-      )}
-      {failed && !open && (
+      <DialogTextTrigger
+        className={`${actionButton} data-disabled:cursor-default data-disabled:opacity-60`}
+        // 食い違いのわけを出して閉じたときに、フォーカスを失わない
+        focusableWhenDisabled
+        disabled={disabled || kind === 'conflict'}
+      >
+        <LinkIcon />
+        {t('open', { count: relationIds.length })}
+      </DialogTextTrigger>
+      {(failed || notAdded) && !open && (
         <p role="alert" className="m-0 text-danger">
-          {t('removeFailed')}
+          {failed ? t('removeFailed') : notAdded}
         </p>
       )}
-      <DialogContent {...(count === 0 && { finalFocus })}>
-        <DialogTitle>{t('title')}</DialogTitle>
+      <DialogContent>
+        <DialogTitle>{t(input ? 'add' : 'title')}</DialogTitle>
         {/* ダイアログで縮むのは真ん中の 1 段だけなので、知らせと一覧を 1 段にまとめ、一覧だけをスクロールさせる */}
         <div className="flex min-h-0 flex-col gap-3">
-          {failed && (
+          {(notAdded || (failed && !input)) && (
             <p role="alert" className={`m-0 shrink-0 ${alert}`}>
-              {t('removeFailed')}
+              {failed && !input ? t('removeFailed') : notAdded}
             </p>
           )}
-          <RelationList state={state} fire={fire} />
+          {input ? (
+            <RelationForm
+              id={form}
+              noteId={noteId}
+              input={input}
+              onChange={setInput}
+              onSubmit={() => {
+                const relation = relationOf(input);
+                if (relation) fire({ type: 'addRelation', relation });
+              }}
+            />
+          ) : (
+            <RelationList state={state} fire={fire} />
+          )}
         </div>
-        <div className={`${actions} justify-end`}>
-          <DialogClose>{t('close')}</DialogClose>
-        </div>
+        {input ? (
+          <div className={`${actions} justify-end`}>
+            <Button
+              onClick={() => {
+                setInput(null);
+                fire({ type: 'additionDropped' });
+              }}
+            >
+              {t('cancel')}
+            </Button>
+            <Button
+              type="submit"
+              form={form}
+              tone="primary"
+              disabled={input.note === null || !canChangeRelations(state)}
+            >
+              {t('apply')}
+            </Button>
+          </div>
+        ) : (
+          <div className={`${actions} justify-between`}>
+            <Button
+              onClick={() => {
+                // 画面が作り直されて書きかけがなくなり、付けられなかったわけだけが残っていた。新しく書く関係のことではない
+                if (notAdded) {
+                  setAdding(false);
+                  fire({ type: 'additionDropped' });
+                }
+                setInput({
+                  note: null,
+                  kind: 'supplements',
+                  condition: '',
+                  // 行ごと選ぶと、後ろの改行も入る
+                  here: selectedText().trim().slice(0, RELATION_EVIDENCE_MAX_LENGTH),
+                  other: '',
+                });
+              }}
+            >
+              <PlusIcon />
+              {t('add')}
+            </Button>
+            <DialogClose>{t('close')}</DialogClose>
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -156,7 +223,7 @@ function RelationList({
                 <Button
                   size="small"
                   aria-label={t('remove', { relation: text })}
-                  disabled={!canRemoveRelation(state)}
+                  disabled={!canChangeRelations(state)}
                   onClick={() => {
                     removed.current = index;
                     fire({ type: 'removeRelation', id });

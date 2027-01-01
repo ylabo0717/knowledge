@@ -51,6 +51,20 @@ export const samples = {
       question: '種類は、いくつくらいに分けるとよいですか？',
       welcome: '分からないところがあれば、ここで聞いてください。',
     },
+    /** ほかの人のノート（target）と、その例外を書いた自分のノート（source） */
+    relation: {
+      target: {
+        title: '直前のコミットを取り消す',
+        heading: '取り消す',
+        evidence: 'git reset で直前のコミットを取り消します。',
+      },
+      source: {
+        title: 'push 済みのコミットを取り消す',
+        heading: '打ち消す',
+        evidence: 'git revert で、変更を打ち消すコミットを作ります。',
+      },
+      condition: '共有ブランチに push 済みのとき',
+    },
     book: 'はじめての仕事の進め方',
     token: 'Claude Code（自分の PC）',
   },
@@ -94,6 +108,19 @@ export const samples = {
     comments: {
       question: 'How many types do you usually sort them into?',
       welcome: 'If anything is unclear, ask here.',
+    },
+    relation: {
+      target: {
+        title: 'Undo the last commit',
+        heading: 'Undo it',
+        evidence: 'Undo the last commit with git reset.',
+      },
+      source: {
+        title: 'Undo a pushed commit',
+        heading: 'Revert it',
+        evidence: 'Use git revert to create a commit that undoes the change.',
+      },
+      condition: 'The commit is already on a shared branch',
     },
     book: 'Getting started at work',
     token: 'Claude Code (my PC)',

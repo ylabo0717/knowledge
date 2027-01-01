@@ -192,14 +192,11 @@ async function send(
     );
     return updatedEvent(result, t, errorText);
   }
-  if (request.kind === 'removeRelation') {
+  if (request.kind === 'changeRelations') {
     const result = await safe(
-      browserApi.notes.changeDraftRelations(
-        { ...versioned, body: { remove: [request.relationId] } },
-        options,
-      ),
+      browserApi.notes.changeDraftRelations({ ...versioned, body: request.change }, options),
     );
-    return relationsChangedEvent(result, request.draft.markdown, t, errorText);
+    return relationsChangedEvent(result, request, t, errorText);
   }
   const { target, audience } = request;
   const result = await safe(
@@ -937,7 +934,10 @@ function Editor({
             state={state}
             disabled={locked}
             fire={fire}
-            finalFocus={() => session.body.view?.contentDOM}
+            selectedText={() => {
+              const state = session.body.view?.state;
+              return state?.sliceDoc(state.selection.main.from, state.selection.main.to) ?? '';
+            }}
           />
           {/* 自己申告なので、オンにしなくても保存も公開もできる。目安は、読みたい人が「?」で読む */}
           <div className="flex items-center gap-1">

@@ -37,17 +37,18 @@ const QUOTES = ['原文', '画面', 'ほかの文', '空'] as const;
 /** 文のある節。小さい節は「節 A」の中にある */
 const SECTIONS = ['先頭', '節 A', '小さい節', '節 B'] as const;
 const ANCHOR = { 先頭: null, '節 A': 'a', 小さい節: 'a-1', '節 B': 'b', ない節: 'x' } as const;
+const ASKED = ['先頭', '節 A', '小さい節', '節 B', 'ない節', '指さない'] as const;
 
 interface Input {
   sentence: number;
   quote: (typeof QUOTES)[number];
   written: (typeof SECTIONS)[number];
-  asked: keyof typeof ANCHOR;
+  asked: (typeof ASKED)[number];
 }
 const histories = SENTENCES.flatMap((_, sentence) =>
   QUOTES.flatMap((quote) =>
     SECTIONS.flatMap((written) =>
-      (Object.keys(ANCHOR) as Input['asked'][]).map(
+      ASKED.map(
         (asked): Input => ({
           sentence,
           quote,
@@ -84,7 +85,7 @@ oracleProperty({
   owns: ['src/domain/relation-place.ts#relationPlacesIn'],
   law: {
     statement:
-      '根拠は、指した節（中の深い節を含む）の、読む画面に出る文字の中にあるときだけ見つかる。原文の Markdown で渡しても画面の文字で渡しても同じで、見つけた文は画面の文字にそろう。ほかの節にだけある文、画面に出ない文、ない節では見つからない。',
+      '根拠は、指した節（中の深い節を含む）の、読む画面に出る文字の中にあるときだけ見つかる。原文の Markdown で渡しても画面の文字で渡しても同じで、見つけた文は画面の文字にそろう。ほかの節にだけある文、画面に出ない文、ない節では見つからない。節を指さなければ、文がすぐ下にある節で見つかる。',
     authority:
       'issue #247（根拠の変更や見出しの消失時は再照合し、曖昧になった関係を確定情報として返さない）',
     limits: '記法を外す決まりそのものは markup のテストで確かめる。',
@@ -95,9 +96,11 @@ oracleProperty({
   model: ({ sentence, quote, written, asked }) => {
     const shown = SENTENCES[sentence]?.shown ?? null;
     const inside = asked === written || (asked === '節 A' && written === '小さい節');
-    if (shown === null || !inside || quote === 'ほかの文' || quote === '空') return null;
-    const anchor = ANCHOR[asked];
-    return { heading: anchor === null ? null : { text: asked, anchor }, text: shown };
+    if (shown === null || quote === 'ほかの文' || quote === '空') return null;
+    if (asked !== '指さない' && !inside) return null;
+    const name = asked === '指さない' ? written : asked;
+    const anchor = ANCHOR[name];
+    return { heading: anchor === null ? null : { text: name, anchor }, text: shown };
   },
   driver: ({ sentence, quote, written, asked }, observe) => {
     const { source, shown } = SENTENCES[sentence] ?? SENTENCES[0];
@@ -109,7 +112,10 @@ oracleProperty({
     };
     try {
       const find = relationPlacesIn(noteOf(written, source));
-      const place = { heading: ANCHOR[asked], evidence: evidence[quote] };
+      const place = {
+        ...(asked !== '指さない' && { heading: ANCHOR[asked] }),
+        evidence: evidence[quote],
+      };
       observe('1 度目', find(place));
       // 同じ節を続けて調べても変わらない
       observe('2 度目', find(place));

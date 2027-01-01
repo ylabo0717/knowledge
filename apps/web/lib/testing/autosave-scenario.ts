@@ -27,6 +27,7 @@ export interface Scenario {
     label?: ReturnType<typeof statusLabel>;
     confirmLeave?: boolean;
     removalFailed?: boolean;
+    additionFailed?: boolean;
   };
 }
 
