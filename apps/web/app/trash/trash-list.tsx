@@ -238,7 +238,7 @@ function TrashItem({
         </span>
         <div id={`identity-${note.id}`}>
           {note.opening && <p className="m-0 wrap-anywhere">{note.opening}</p>}
-          {showNumber && <span className={`${noteMeta} wrap-anywhere`}>#{note.number}</span>}
+          {showNumber && <span className={noteMeta}>#{note.number}</span>}
         </div>
         <div className={noteMeta}>
           {untitled && title !== words.t('untitled') && (
