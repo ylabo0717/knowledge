@@ -67,7 +67,7 @@ The value of a new token appears only on that page. The agent doesn't receive it
 
 Select **Manage existing tokens** at the top of the page. Under **Your tokens**, select **Revoke**. Check the token ID, permissions and last use, then select **Revoke** again to confirm. The token stops working right away.
 
-To undo what the AI wrote, select **Undo writes**, choose a period, and check the opening lines and note IDs. Uncheck the notes you want to keep and select **Undo selected writes**. To undo everything, select **Undo all**.
+To undo what the AI wrote, select **Undo writes**, choose a period, and check each note's title and number (such as `#56`). Uncheck the notes you want to keep and select **Undo selected writes**. To undo everything, select **Undo all**.
 
 For notes the agent edited, the draft returns to its previous state. If a note is already published, review the restored draft and publish it again so readers see the restored text.
 

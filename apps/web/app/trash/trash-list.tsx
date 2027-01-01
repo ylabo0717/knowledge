@@ -112,7 +112,7 @@ export function TrashList({ notes }: { notes: TrashedNote[] }) {
             <TrashItem
               key={entryKey(note)}
               note={note}
-              showId={alike.has(note)}
+              showNumber={alike.has(note)}
               onRestore={() => {
                 restoring.current = entryKey(note);
               }}
@@ -127,13 +127,13 @@ export function TrashList({ notes }: { notes: TrashedNote[] }) {
 
 function TrashItem({
   note,
-  showId,
+  showNumber,
   onRestore,
   onDone,
 }: {
   note: TrashedNote;
   /** 題と書き出しが同じノートがほかにもあるとき */
-  showId: boolean;
+  showNumber: boolean;
   /** 「戻す」を押したとき */
   onRestore: () => void;
   /** 操作が済んだとき */
@@ -222,7 +222,7 @@ function TrashItem({
   const identity = (
     <p className="m-0 wrap-anywhere empty:hidden">
       {note.opening}
-      {showId && ` #${note.id}`}
+      {showNumber && ` #${note.number}`}
     </p>
   );
 
@@ -238,7 +238,7 @@ function TrashItem({
         </span>
         <div id={`identity-${note.id}`}>
           {note.opening && <p className="m-0 wrap-anywhere">{note.opening}</p>}
-          {showId && <span className={`${noteMeta} wrap-anywhere`}>#{note.id}</span>}
+          {showNumber && <span className={`${noteMeta} wrap-anywhere`}>#{note.number}</span>}
         </div>
         <div className={noteMeta}>
           {untitled && title !== words.t('untitled') && (

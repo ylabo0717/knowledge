@@ -3937,6 +3937,7 @@ describe('公開範囲とゴミ箱', () => {
   describe('listTrash', () => {
     const trashedNote = (id: string, title: string): TrashedNote => ({
       id,
+      number: 1,
       title,
       visibility: 'public',
       readers: [],
@@ -4221,6 +4222,7 @@ describe('版の履歴と復元', () => {
           deps.notes.listTokenWrites = async () => [
             {
               id,
+              number: 1,
               updatedAt: at,
               title: row.title,
               createdByType: 'human',

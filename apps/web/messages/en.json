@@ -2473,7 +2473,7 @@
   },
   "RevertWrites": {
     "changed": "The selected notes are no longer available. Check the updated list.",
-    "include": "Undo changes to {title} {opening} #{id}",
+    "include": "Undo changes to {title} #{number} {opening}",
     "target": "Undo changes",
     "selected": "Undo selected writes",
     "failed": "Couldn't undo the writes. Try again.",

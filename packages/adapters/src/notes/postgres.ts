@@ -986,6 +986,7 @@ export class PostgresNoteRepository implements NoteRepository {
     const rows = await this.db
       .select({
         id: notes.id,
+        number: notes.number,
         title: notes.title,
         trashGeneration: notes.trashGeneration,
         deletedAt: notes.deletedAt,
@@ -1992,6 +1993,7 @@ export class PostgresNoteRepository implements NoteRepository {
     return this.db
       .select({
         id: notes.id,
+        number: notes.number,
         title: notes.title,
         updatedAt: notes.updatedAt,
         createdByType: notes.createdByType,

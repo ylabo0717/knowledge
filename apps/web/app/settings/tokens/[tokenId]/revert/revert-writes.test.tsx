@@ -13,8 +13,9 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 
 import { RevertWrites } from './revert-writes';
 
-const note = (id: string, action: TokenWrite['action']) => ({
+const note = (id: string, action: TokenWrite['action'], number = 1) => ({
   id,
+  number,
   title: `題 ${id}`,
   action,
   published: false,
@@ -86,6 +87,28 @@ it('同じ題でも書き出しを見て対象を絞り、確認した版だけ�
   });
 });
 
+it('対象のノートを題と番号で示し、戻す前に開ける。題・書き出しが同じでも番号で見分けられる', async () => {
+  await render([
+    { ...note('n-a', 'trash', 56), title: '' },
+    { ...note('n-b', 'restore', 57), title: '' },
+  ]);
+  const rows = [...container.querySelectorAll('li')];
+  expect(rows.map((li) => /#\S+/.exec(li.textContent)?.[0])).toEqual(['#56', '#57']);
+  expect(rows.map((li) => li.querySelector('a')?.getAttribute('href'))).toEqual([
+    '/notes/n-a/revisions',
+    '/notes/n-b/revisions',
+  ]);
+  expect(
+    [...container.querySelectorAll('input')].map((box) => box.getAttribute('aria-label')?.trim()),
+  ).toEqual(['戻す対象 無題 #56', '戻す対象 無題 #57']);
+  await act(async () => container.querySelector('button')?.click());
+  const dialog = [...document.querySelectorAll('[role=alertdialog] li')].map(
+    (li) => li.textContent,
+  );
+  expect(dialog).toEqual(['無題 #56 · ゴミ箱へ移動', '無題 #57 · 書く前に戻す']);
+  expect(document.body.textContent).not.toContain('n-a');
+});
+
 it('まとめて戻したら、「戻る」で前の一覧やノートを古いまま出さないよう読み直し、したことは残す', async () => {
   await revertAll();
   expect(refresh).toHaveBeenCalledOnce();
@@ -136,7 +159,7 @@ it('別のタブで先に戻した場合、読み直して候補がなくなっ�
 
 it('ゴミ箱に移した無題のノートと変更しないノートを、再読み込み後も照合できる', async () => {
   const trash = {
-    ...note('saga', 'trash'),
+    ...note('saga', 'trash', 56),
     title: '',
     provisionalTitle: '西日本週報',
     opening: '佐賀',
@@ -144,26 +167,26 @@ it('ゴミ箱に移した無題のノートと変更しないノートを、再�
   const keep = { ...note('held', 'keep'), title: '', provisionalTitle: '東日本週報' };
   await render([trash, keep]);
   revert.mockResolvedValue({
-    notes: [{ id: trash.id, title: '', action: 'trash', published: false }],
+    notes: [{ id: trash.id, number: 56, title: '', action: 'trash', published: false }],
   });
   await revertAll();
   await render([keep]);
   expect(container.textContent).toContain('西日本週報');
   expect(container.textContent).toContain('佐賀');
-  expect(container.textContent).toContain('#saga');
+  expect(container.textContent).toContain('#56');
   expect(container.textContent).toContain('東日本週報');
 });
 
 it('選択後に編集された無題の原稿は、変更しなかった結果に最新の仮見出しと書き出しを一度だけ出す', async () => {
   const original = {
-    ...note('saga', 'trash'),
+    ...note('saga', 'trash', 56),
     title: '',
     provisionalTitle: '西日本週報',
     opening: '佐賀',
   };
   await render([original]);
   revert.mockResolvedValue({
-    notes: [{ id: original.id, title: '', action: 'keep', published: false }],
+    notes: [{ id: original.id, number: 56, title: '', action: 'keep', published: false }],
   });
   await revertAll();
   await render([

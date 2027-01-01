@@ -322,6 +322,7 @@ function toTrashedOutput({
 }: TrashListItem): z.input<typeof trashedNote> {
   return {
     id: note.id,
+    number: note.number,
     title: note.title,
     provisionalTitle,
     opening,

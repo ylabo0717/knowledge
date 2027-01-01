@@ -242,6 +242,20 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
       f.repository.publish(noteId, () => ({ kind: 'publish', publication: p }));
 
     /** 人が中身を書いて作り、そのまま公開したノート */
+    /** owner のノートの通し番号を、ID から引く。まだ公開していないノートも含む */
+    const numbersOfOwn = async (f: NoteRepositoryFixture) => {
+      const { notes } = await f.repository.list({
+        readableBy: f.owner.id,
+        ownerHandle: f.owner.handle,
+        limit: 100,
+      });
+      return (id: string) => {
+        const note = notes.find((n) => n.id === id);
+        if (note === undefined) throw new Error('一覧にノートがない');
+        return note.number;
+      };
+    };
+
     const published = async (
       f: NoteRepositoryFixture,
       over: Partial<NoteCreation> = {},
@@ -4867,9 +4881,11 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         // トークンが書いていないノートは含めない
         await f.repository.create(creation(f, { history: { kind: 'session' } }));
 
+        const numberOf = await numbersOfOwn(f);
         expect(await f.repository.listTokenWrites(f.owner.id, f.tokenId, null)).toEqual([
           {
             id: made.id,
+            number: numberOf(made.id),
             title: 'AI が作った',
             updatedAt: minutes(6),
             createdByType: 'agent',
@@ -4883,6 +4899,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           },
           {
             id: edited.id,
+            number: numberOf(edited.id),
             title: '版 5 の題',
             updatedAt: minutes(5),
             createdByType: 'human',
@@ -5387,6 +5404,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         // ゴミ箱にないノートと、ほかの人のゴミ箱のノートは含めない
         await published(f);
         const others = await published(f, { ownerId: f.other.id });
+        const numberOf = await numbersOfOwn(f);
         await trash(f, others.id, newer);
         await trash(f, oldest.id, older);
         for (const id of [small, large]) await trash(f, id, newer);
@@ -5394,6 +5412,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(await f.repository.listTrash(f.owner.id)).toEqual([
           {
             id: large,
+            number: numberOf(large),
             visibility: 'public',
             readers: [],
             coEditors: [],
@@ -5405,6 +5424,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           },
           {
             id: small,
+            number: numberOf(small),
             visibility: 'public',
             readers: [],
             coEditors: [],
@@ -5416,6 +5436,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           },
           {
             id: oldest.id,
+            number: numberOf(oldest.id),
             visibility: 'public',
             readers: [],
             coEditors: [],
