@@ -77,7 +77,7 @@ export function ThemeTable({
                   style={{ width: `${(theme.reads / most) * 100}%` }}
                 />
               </span>
-              <b>{theme.reads}</b>
+              <b className="ml-auto">{theme.reads}</b>
             </span>
           </td>
           <td className={numberCell}>

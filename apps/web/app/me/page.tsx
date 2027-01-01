@@ -38,6 +38,7 @@ import {
   numberColumnHeader,
   rowHeader,
   table,
+  touchTarget,
 } from '../styles';
 import { UserAvatar } from '../user-avatar';
 import { ContributionGraph } from './contribution-graph';
@@ -355,7 +356,8 @@ function NoteRows({ notes }: { notes: MyInsights['notes'] }) {
       <CountCell count={note.commentCount}>
         {note.commentCount > 0 && (
           <Link
-            className={actionLink}
+            // 押しやすい大きさに広げても、数はほかの列と同じ右上に置く
+            className={`inline-flex justify-end ${touchTarget}`}
             href={commentsPath(note.id)}
             aria-label={t('conversation', {
               number: String(note.number),
