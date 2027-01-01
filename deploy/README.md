@@ -19,8 +19,8 @@ knowledge をオンプレミスの Linux サーバー 1 台に Docker Compose �
 ### 必要なもの
 
 - Docker と Compose v2 をインストールした x64（amd64）の Linux サーバー
-- ブラウザーからアクセスするホスト名と、そのホスト名のサーバー証明書（社内 CA 発行でも可）
-- ログインコードと通知用の社内 SMTP サーバー（初回ログイン後に設定）
+- ブラウザーからアクセスするホスト名と、そのホスト名のサーバー証明書（プライベート CA 発行でも可）
+- ログインコードと通知用の SMTP サーバー（初回ログイン後に設定）
 
 外部に公開するのは `caddy` の 80 番と 443 番ポートだけにする。
 
@@ -57,7 +57,7 @@ mkdir -p ca
 - `ADMIN_EMAILS` に初回ログイン用の管理者アドレスを指定する。
 - `SETTINGS_SECRET` は必ず `openssl rand -hex 32` で生成する。
 
-サーバー証明書に中間証明書を続けて `certs/cert.pem` に保存し、秘密鍵を `certs/key.pem` に置く。SMTP サーバーや Webhook の送信先が社内 CA の発行した証明書を使っている場合は、その CA の証明書も `ca/ca.pem` に保存する。
+サーバー証明書に中間証明書を続けて `certs/cert.pem` に保存し、秘密鍵を `certs/key.pem` に置く。SMTP サーバーや Webhook の送信先がプライベート CA の発行した証明書を使っている場合は、その CA の証明書も `ca/ca.pem` に保存する。
 
 以降のコマンドは特に指定がなければサーバーの `/opt/knowledge` で実行する。
 
@@ -111,7 +111,7 @@ docker compose exec api node --import tsx src/login-link.ts admin@example.com
 - **DKIM**　送信サーバーが署名し、公開鍵を DNS に登録している。
 - **DMARC**　SPF か DKIM のドメインが差出人のドメインと一致する。
 
-利用開始前に自分宛てにログインコードを送り、受信したメールのヘッダーの `Authentication-Results` に `spf=pass`・`dkim=pass`・`dmarc=pass` があるか確認する。社内サーバーだけを経由するメールにはこの結果が付かないことがある。
+利用開始前に自分宛てにログインコードを送り、受信したメールのヘッダーの `Authentication-Results` に `spf=pass`・`dkim=pass`・`dmarc=pass` があるか確認する。内部のサーバーだけを経由するメールにはこの結果が付かないことがある。
 
 ### ログイン方法の制約と注意点
 
@@ -194,7 +194,7 @@ ID プロバイダーが停止したときは[サーバーで発行したリン�
 
 #### TEI を起動する
 
-配布物に [TEI（text-embeddings-inference）](https://github.com/huggingface/text-embeddings-inference) は含まれない。ノート本文と検索語を送るため、社内ネットワークで起動する。`api` と `worker` は本文と検索語をログに残さない。
+配布物に [TEI（text-embeddings-inference）](https://github.com/huggingface/text-embeddings-inference) は含まれない。ノート本文と検索語を送るため、内部のネットワークで起動する。`api` と `worker` は本文と検索語をログに残さない。
 
 以下は [cl-nagoya/ruri-v3-130m](https://huggingface.co/cl-nagoya/ruri-v3-130m)（512 次元）での動作確認例。異なるモデルのベクトルが混ざらないよう、イメージとモデルを固定する。初回は Hugging Face から約 530 MB を `/data` にダウンロードする。
 
@@ -270,7 +270,7 @@ Webhook の送信先を設定していなければ変更通知は送信されな
 URL だけの行を含むノートを公開するかコメントを投稿すると、`worker` がそのページを読み、タイトル、説明、画像を保存する。読むのは 1 つのノートにつき、本文の 30 件とコメント全体の 100 件までで、一度読んだページは 30 日間読み直さない。
 
 - 相手のサイトに伝わるのは、URL、このサーバーの接続元、knowledge が読んでいることだけである。ノートとコメントの内容や書いた人は伝わらない。ただし、非公開のノートでも読みに行くので、URL に秘密の値が含まれていれば、その値も相手に届く。
-- 接続するのは、公開されたインターネットのアドレスの 80 番と 443 番ポートだけである。社内のネットワークやこのサーバー自身には接続しない。
+- 接続するのは、公開されたインターネットのアドレスの 80 番と 443 番ポートだけである。内部のネットワークやこのサーバー自身には接続しない。
 - 外部のページを読ませたくない場合は、「管理画面」の「全体設定」で「外部サイトへのリンク」を「URL のまま表示」にする。読むサイトを限る場合は `OUTBOUND_ALLOWED_HOSTS` を指定する。
 - HTTP プロキシには対応していない。`worker` から直接インターネットに接続できない環境では、ページを読めず、URL のまま表示される。
 
@@ -371,12 +371,12 @@ Prometheus が `/metrics` から取得・保存するため、認証なしの受
    mkdir -p ca
    ```
 
-   `.env` を編集し、`METRICS_TOKEN` に手順 1 と同じ値を指定する。knowledge の証明書を社内 CA が発行している場合は、その CA の証明書を `ca/ca.pem` に保存する。準備ができたら `docker compose up -d` で Prometheus と Grafana を起動する。
+   `.env` を編集し、`METRICS_TOKEN` に手順 1 と同じ値を指定する。knowledge の証明書をプライベート CA が発行している場合は、その CA の証明書を `ca/ca.pem` に保存する。準備ができたら `docker compose up -d` で Prometheus と Grafana を起動する。
 
 3. `http://<monitoring-host>:3001/` の `<monitoring-host>` を監視用マシンのホスト名に置き換えてブラウザーで開く。ユーザー名には `admin`、パスワードには `GRAFANA_ADMIN_PASSWORD` の値を入力してログインする。「knowledge の状態」で「いま使えるか」が「✓ 使える」と表示されることを確認する。
 4. 通知をテストするため、knowledge のサーバーで `docker compose stop worker` を実行してジョブ処理を停止する。約 10 分後にメールが届いたら `docker compose start worker` でジョブ処理を再開する。
 
-Grafana には HTTP でアクセスするため、接続元を社内ネットワークに限定する。メトリクスの保存期間は 90 日である。
+Grafana には HTTP でアクセスするため、接続元を内部のネットワークに限定する。メトリクスの保存期間は 90 日である。
 
 #### ほかの監視ツールを使う
 
@@ -491,7 +491,7 @@ docker compose restart caddy
 echo | openssl s_client -connect <SITE_ADDRESS>:443 -servername <SITE_ADDRESS> 2>/dev/null | openssl x509 -noout -enddate
 ```
 
-社内 CA の証明書を `ca/ca.pem` に追加または上書きした場合は `docker compose restart api worker` を実行する。監視用のマシンで `monitoring/ca/` を更新した場合は、そのマシンで `docker compose restart` を実行する。
+プライベート CA の証明書を `ca/ca.pem` に追加または上書きした場合は `docker compose restart api worker` を実行する。監視用のマシンで `monitoring/ca/` を更新した場合は、そのマシンで `docker compose restart` を実行する。
 
 ### パスワードや鍵を変更する
 
@@ -751,7 +751,7 @@ SQL
 
 `docker compose logs api` を実行し、`api.sso` の行に表示されたメッセージに応じて原因を調べる。
 
-- 「SSO のログインを始められなかった」場合は、API コンテナから ID プロバイダーに接続できるか、発行者の URL が正しいかを管理画面の「接続を確認」で調べる。社内 CA が発行した証明書を使っている場合は `ca/ca.pem` を配置し、`docker compose restart api worker` を実行する。
+- 「SSO のログインを始められなかった」場合は、API コンテナから ID プロバイダーに接続できるか、発行者の URL が正しいかを管理画面の「接続を確認」で調べる。プライベート CA が発行した証明書を使っている場合は `ca/ca.pem` を配置し、`docker compose restart api worker` を実行する。
 - 「SSO の戻りを確かめられなかった」場合は、クライアント ID とシークレットが正しいか、期限が切れていないかを確認する。
 - 「ID プロバイダーが、いま本人を確かめたと知らせなかった」場合は、本人確認に必要な `auth_time` が ID トークンに含まれていないか、認証時刻が古い。[多要素認証の設定](#管理者に多要素認証を求める)の手順 2 を済ませ、サーバーの時計も確認する。
 - 「SSO で確かめた人をログインさせられなかった」場合は DB と確認コードのメール送信を調べる。初回に承認が必要な場合は承認通知のメール送信も調べる。

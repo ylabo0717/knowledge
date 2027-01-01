@@ -1,5 +1,5 @@
 # 前段の HTTPS。ログインの Cookie（__Host-）は Secure なので、本番は HTTPS でしか動かない。
-# 証明書は deploy/certs/ に置く（社内の CA で発行したものなど）。HTTP で来たら HTTPS へ移す。
+# 証明書は deploy/certs/ に置く（プライベート CA で発行したものなど）。HTTP で来たら HTTPS へ移す。
 # 画面がブラウザーからの /api/v1 と /files を API へ中継するので、ここで API へ直接渡すのは
 # AI エージェントの入口の /mcp と、添付ファイルのアップロード（一時 URL へのものも）だけ
 

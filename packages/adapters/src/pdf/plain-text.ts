@@ -1,5 +1,5 @@
 /**
- * テキスト（CSV を含む）のバイト列を、文字コードを見分けて文字にする。社内のファイルは Shift_JIS（Windows の Excel が書く CSV）が多く、
+ * テキスト（CSV を含む）のバイト列を、文字コードを見分けて文字にする。日本語のファイルは Shift_JIS（Windows の Excel が書く CSV）が多く、
  * 文字コードを書く場所もないので、中身から決める。BOM のない UTF-16 は受け付けない（中核の detectAttachmentType が断る）。
  * worker スレッドで動くので、TypeScript だけの書き方（enum など）は使わない
  */

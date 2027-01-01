@@ -68,7 +68,7 @@ const now = new Date('2026-12-15T10:00:00+09:00');
 const COOKIE = '__Host-knowledge-session';
 const LOGIN_COOKIE = '__Host-knowledge-login';
 
-/** メモリーに持つ依存で API を組み立てる。社内のドメインは example.com */
+/** メモリーに持つ依存で API を組み立てる。許可するドメインは example.com */
 function setup({
   loginEnv = { emailDomains: ['example.com'] },
   adminEmails = new Set<string>(),
@@ -260,7 +260,7 @@ describe('初回の承認', () => {
 });
 
 describe('ログインのコード（POST /api/v1/auth/code）', () => {
-  it('社内のアドレスにコードのメールを送り、204 とコードを頼んだブラウザーの Cookie（10 分）を返す', async () => {
+  it('許可したドメインのアドレスにコードのメールを送り、204 とコードを頼んだブラウザーの Cookie（10 分）を返す', async () => {
     const { post, mailer } = setup();
     const res = await post('/auth/code', { email: ' Alice@Example.com ' });
     expect(res.status).toBe(204);
@@ -282,7 +282,7 @@ describe('ログインのコード（POST /api/v1/auth/code）', () => {
     expect(RECENT_LOGIN_MINUTES * 60_000).toBe(RECENT_LOGIN_MS);
   });
 
-  it('社内のドメインでなければ 422 で、メールも Cookie も返さない', async () => {
+  it('許可したドメインでなければ 422 で、メールも Cookie も返さない', async () => {
     const { post, mailer } = setup();
     const res = await post('/auth/code', { email: 'alice@example.org' });
     expect(res.status).toBe(422);

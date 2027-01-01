@@ -110,7 +110,7 @@ function memoryLoginCodes() {
   return { repository, codes };
 }
 
-/** 社内のドメインを example.com にした、メモリーのユーザー・コード・セッション・試行の回数・メール */
+/** 許可するドメインを example.com にした、メモリーのユーザー・コード・セッション・試行の回数・メール */
 function setup(
   account: Partial<User> = {},
   adminEmails: ReadonlySet<string> = new Set(),
@@ -329,7 +329,7 @@ describe('requestLoginCode', () => {
     ]);
   });
 
-  it('社内のドメインでなければ、コードを作らずに domain_not_allowed（下位のドメインも違うものとみなす）', async () => {
+  it('許可したドメインでなければ、コードを作らずに domain_not_allowed（下位のドメインも違うものとみなす）', async () => {
     const { deps, sent, codes } = setup();
     for (const email of [
       'alice@example.org',
