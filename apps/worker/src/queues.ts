@@ -68,7 +68,7 @@ const RULES: Record<QueueName, QueueRule> = {
   // 配り終えて 30 日たったイベントと、送り終えて 30 日たった新しいノートの知らせを消す
   [QUEUES.purgeEvents]: { cron: '0 * * * *' },
   // コメント・返信・いいねの通知をメールで送る。通知はイベントの配信で作るので、
-  // 反応からメールまでは最長で 1 分ほど
+  // 反応からメールまでは最長で 1 分ほど。いいねだけは、まとめるために待つ（core の LIKE_MAIL_WAIT_MS）ので、30 分ほどかかる
   [QUEUES.sendNotifications]: { cron: '* * * * *', oneAtATime: true },
   // 先週、自分のノートが何人に読まれたかをメールで送る。月曜の 9 時から、残りと送れなかった人へ 1 分ごとに送る。
   // 送る時間かどうかは中核（weeklyMailPeriod）が確かめる

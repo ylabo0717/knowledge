@@ -134,6 +134,8 @@ export type NotificationMailContent = {
       kind: 'like';
       /** いいねの付いた、受け取る人のコメントの本文。ノートに付いたなら null */
       comment: string | null;
+      /** まとめて知らせるいいねの数 */
+      count: number;
     }
   | {
       kind: 'shared' | 'invited';
@@ -164,6 +166,8 @@ const mailWords = {
     actor: (name: string, byAgent: boolean) => `${name}さん${byAgent ? '（AI）' : ''}`,
     /** リンクされたノートの題（1 つのとき）か、件数 */
     linked: (linked: string | number) => (typeof linked === 'number' ? ` ${linked} 件` : linked),
+    /** いいねの数。1 件のときは数を書かない */
+    likes: (count: number) => (count === 1 ? '' : ` ${count} 件`),
     /** ノートの本文から選んだ文とコメントを続けて引くときの、それぞれの見出し */
     passageHeading: '本文の引用:',
     commentHeading: 'コメント:',
@@ -175,6 +179,7 @@ const mailWords = {
     actor: (name: string, byAgent: boolean) => (byAgent ? `${name} (AI)` : name),
     linked: (linked: string | number) =>
       typeof linked === 'number' ? `${linked} of your notes` : `your note ${linked}`,
+    likes: (count: number) => (count === 1 ? 'a like' : `${count} likes`),
     passageHeading: 'From the note:',
     commentHeading: 'Comment:',
   },
@@ -191,12 +196,13 @@ export function notificationMail(
   const { url, settingsUrl } = content;
   const common = { note: titleOf(content.noteTitle), url, settingsUrl };
   if (content.kind === 'like') {
+    const values = { ...common, likes: words.likes(content.count) };
     return content.comment === null
-      ? renderMail('note_like', locale, common, templates)
+      ? renderMail('note_like', locale, values, templates)
       : renderMail(
           'comment_like',
           locale,
-          { ...common, quote: quoted(content.comment) },
+          { ...values, quote: quoted(content.comment) },
           templates,
         );
   }

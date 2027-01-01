@@ -163,6 +163,7 @@ describe('notificationMail', () => {
           kind: 'like',
           noteTitle: 'デプロイの手順',
           comment: null,
+          count: 1,
           url: content.url,
           settingsUrl: content.settingsUrl,
         },
@@ -259,6 +260,7 @@ describe('notificationMail', () => {
       url: content.url,
       settingsUrl: content.settingsUrl,
       comment: '3 番目は古いです',
+      count: 1,
     };
     const ja = notificationMail(like, 'ja');
     expect(ja.subject).toBe(
@@ -270,12 +272,30 @@ describe('notificationMail', () => {
     );
   });
 
+  it('まとめたいいねは、件数を書く', () => {
+    const like = {
+      kind: 'like' as const,
+      noteTitle: 'デプロイの手順',
+      url: content.url,
+      settingsUrl: content.settingsUrl,
+      comment: null,
+      count: 4,
+    };
+    expect(notificationMail(like, 'ja').subject).toBe(
+      '[Knowledge] あなたのノート「デプロイの手順」にいいねが 4 件付きました',
+    );
+    expect(notificationMail({ ...like, comment: 'はい' }, 'en').subject).toBe(
+      '[Knowledge] Your comment on “デプロイの手順” got 4 likes',
+    );
+  });
+
   it('いいねには引用も、押した人の名前もない', () => {
     const { text } = notificationMail(
       {
         kind: 'like',
         noteTitle: '題',
         comment: null,
+        count: 2,
         url: content.url,
         settingsUrl: content.settingsUrl,
       },
@@ -359,7 +379,7 @@ describe('notificationMail', () => {
     const subjects = [
       { ...content, kind: 'reply' as const, actorType: 'agent' as const },
       { ...content, kind: 'mention' as const, actorName: null, noteTitle: ' ' },
-      { kind: 'like' as const, noteTitle: 'Deploy', url, settingsUrl, comment: null },
+      { kind: 'like' as const, noteTitle: 'Deploy', url, settingsUrl, comment: null, count: 1 },
       link,
       { ...link, links: [...link.links, { title: '', sentence: '' }] },
     ].map((c) => notificationMail(c, 'en').subject);

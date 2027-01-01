@@ -334,6 +334,7 @@ function setup(
     listNotified: async () => [],
     listPending: unused,
     findPending: unused,
+    listPendingLikes: unused,
     expirePending: unused,
     deletePublished: unused,
     postpone: unused,

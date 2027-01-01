@@ -3103,19 +3103,24 @@ export interface NotificationRepository {
   /**
    * まだ送っておらず、あきらめてもいない通知を limit 件まで返す。送れなかったことのない通知を作った順（同じなら ID の小さい順）に先に
    * （大勢に送る published は、ほかの通知を待たせないよう、そのあと）、
-   * 送れなかった通知をそのあとに最後に送れなかった順に並べる。送れない通知がたまっても、ほかの通知を止めないため
+   * 送れなかった通知をそのあとに最後に送れなかった順に並べる。送れない通知がたまっても、ほかの通知を止めないため。
+   * likesUntil を付けると、それよりあとに付いたいいねを除く（続けて付いたいいねを、まとめて送るために待つ）
    */
-  listPending(limit: number): Promise<PendingNotification[]>;
+  listPending(limit: number, likesUntil?: Date): Promise<PendingNotification[]>;
   /** まだ送っておらず、あきらめてもいない通知を 1 つ、いまの状態で返す。なければ null */
   findPending(id: string): Promise<PendingNotification | null>;
-  /** 送れなかったことを記録し、次から listPending の後ろへ回す */
-  postpone(id: string, at: Date): Promise<void>;
+  /** target と同じノートかコメントに付いた、同じ人へのいいねの通知のうち、まだ送っておらず、あきらめても読まれてもいないものの ID をすべて返す。順番は決めない */
+  listPendingLikes(
+    target: Pick<NotificationTarget, 'recipientId' | 'noteId' | 'commentId'>,
+  ): Promise<string[]>;
+  /** ids の通知を送れなかったことを記録し、次から listPending の後ろへ回す */
+  postpone(ids: string[], at: Date): Promise<void>;
   /** before より前に作った、まだ送っていない通知をすべて時間切れ（expired）にし、その数を返す */
   expirePending(before: Date, at: Date): Promise<number>;
   /** before までにメールの結果を記録した、初めて公開した知らせ（published）を消し、消した数を返す。ほかの種類と、まだ送っていないものは消さない */
   deletePublished(before: Date): Promise<number>;
-  /** メールの結果を記録する。もう記録していれば何もしない */
-  finish(id: string, outcome: NotificationOutcome, at: Date): Promise<void>;
+  /** ids の通知に、同じメールの結果をまとめて記録する。もう記録してあるものは変えない */
+  finish(ids: string[], outcome: NotificationOutcome, at: Date): Promise<void>;
   /**
    * recipientId への通知を、一覧の行にまとめて新しい順に limit 件まで返す。メールを送ったかによらず返し、dropped のものと、メールだけで知らせるもの（InboxKind でないもの）を除く。
    * unseen が true なら、まだ見ていない通知だけをまとめる。mutedNoteIds のノートの通知（リンクの通知ならリンク元のノート）は、limit 件に数える前に除く。

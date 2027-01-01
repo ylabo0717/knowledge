@@ -18,6 +18,7 @@ import type {
 import { MAIL_RUN_LIMIT_MS } from './mail-run.js';
 import { memorySettingGroup } from './memory-setting-group.js';
 import {
+  LIKE_MAIL_WAIT_MS,
   NOTIFICATION_GIVE_UP_MS,
   notifyCoEditors,
   notifyComment,
@@ -152,9 +153,10 @@ function memoryNotifications() {
         .filter((r) => r.noteId === noteId && r.commentId === null)
         .filter((r) => kinds.some((kind) => kind === r.kind) && r.outcome !== 'dropped')
         .filter((r) => recipientIds.includes(r.recipientId)),
-    listPending: async (limit) =>
+    listPending: async (limit, likesUntil) =>
       rows
         .filter((r) => r.outcome === null)
+        .filter((r) => r.kind !== 'like' || !likesUntil || r.createdAt <= likesUntil)
         .toSorted(
           (a, b) =>
             (a.postponedAt?.getTime() ?? -1) - (b.postponedAt?.getTime() ?? -1) ||
@@ -165,18 +167,23 @@ function memoryNotifications() {
         .map(({ key: _key, outcome: _outcome, postponedAt: _postponedAt, ...r }) => r),
     findPending: async (id) =>
       (await repository.listPending(rows.length)).find((r) => r.id === id) ?? null,
-    postpone: async (id, at) => {
-      const row = rows.find((r) => r.id === id);
-      if (row) row.postponedAt = at;
+    listPendingLikes: async (target) =>
+      rows
+        .filter((r) => r.kind === 'like' && r.outcome === null && !r.read)
+        .filter((r) => r.recipientId === target.recipientId && r.noteId === target.noteId)
+        .filter((r) => r.commentId === target.commentId)
+        .map((r) => r.id),
+    postpone: async (ids, at) => {
+      for (const row of rows) if (ids.includes(row.id)) row.postponedAt = at;
     },
     expirePending: async (before) => {
       const old = rows.filter((r) => r.outcome === null && r.createdAt < before);
       for (const row of old) row.outcome = 'expired';
       return old.length;
     },
-    finish: async (id, outcome) => {
-      const row = rows.find((r) => r.id === id);
-      if (row && row.outcome === null) row.outcome = outcome;
+    finish: async (ids, outcome) => {
+      const pending = rows.filter((r) => ids.includes(r.id) && r.outcome === null);
+      for (const row of pending) row.outcome = outcome;
     },
     deletePublished: unused,
     list: unused,
@@ -790,6 +797,63 @@ describe('notifyLike', () => {
       ['alice', 'like', 'bob'],
     ]);
   });
+
+  it('続けて付いたいいねは、初めの 1 つから決めた時間だけ待ち、件数を書いた 1 通にまとめる', async () => {
+    const s = setup();
+    await notifyLike(s.deps, 'n-1', 'bob');
+    s.advance(LIKE_MAIL_WAIT_MS - 1);
+    await notifyLike(s.deps, 'n-1', 'carol');
+    expect(await sendNotifications(s.deps)).toEqual(result({}));
+    s.advance(1);
+    expect(await sendNotifications(s.deps)).toEqual(result({ sent: 1 }));
+    s.advance(LIKE_MAIL_WAIT_MS);
+    expect(await sendNotifications(s.deps)).toEqual(result({}));
+    expect(s.sent.map((m) => m.subject)).toEqual([
+      '[Knowledge] あなたのノート「デプロイの手順」にいいねが 2 件付きました',
+    ]);
+    expect(s.rows.map((r) => r.outcome)).toEqual(['sent', 'sent']);
+  });
+
+  it('まとめたメールを送れなければ、その回は 1 度だけ試し、次の回にまとめて送り直す', async () => {
+    const s = setup();
+    await notifyLike(s.deps, 'n-1', 'bob');
+    await notifyLike(s.deps, 'n-1', 'carol');
+    s.advance(LIKE_MAIL_WAIT_MS);
+    s.refused.add('alice@mail.example.com');
+    expect((await sendNotifications(s.deps)).failed).toHaveLength(1);
+    s.refused.clear();
+    expect(await sendNotifications(s.deps)).toEqual(result({ sent: 1 }));
+    expect(s.sent[0]?.subject).toContain('2 件');
+  });
+
+  it('1 度に読む数より多いいいねをまとめたメールを送れなくても、ほかの人への知らせを同じ回に送る', async () => {
+    const s = setup();
+    for (let i = 0; i < 250; i++) await notifyLike(s.deps, 'n-1', `u-${i}`);
+    s.advance(LIKE_MAIL_WAIT_MS);
+    s.notes.set('n-2', note('n-2', 'carol'));
+    s.comments.set('c-2', comment('c-2', 'bob', { noteId: 'n-2' }));
+    await notifyComment(s.deps, 'c-2');
+    s.refused.add('alice@mail.example.com');
+    const { sent, failed } = await sendNotifications(s.deps);
+    expect([sent, failed.length]).toEqual([1, 1]);
+    expect(s.sent[0]?.to).toBe('carol@mail.example.com');
+  });
+
+  it('送る直前に読まれたら送らず、次の回に読んだものとして片付ける', async () => {
+    const s = setup();
+    await waitedLike(s, 'n-1', 'bob');
+    const notifications = {
+      ...s.deps.notifications,
+      listPendingLikes: async (target: PendingNotification) => {
+        for (const row of s.rows) row.read = true;
+        return s.deps.notifications.listPendingLikes(target);
+      },
+    };
+    expect(await sendNotifications({ ...s.deps, notifications })).toEqual(result());
+    expect(s.sent).toEqual([]);
+    expect(await sendNotifications(s.deps)).toEqual(result({ dropped: 1 }));
+    expect(s.rows.map((r) => r.outcome)).toEqual(['read']);
+  });
 });
 
 describe('notifyCommentLike', () => {
@@ -811,6 +875,7 @@ describe('notifyCommentLike', () => {
     const s = setup();
     s.comments.set('c-1', comment('c-1', 'bob'));
     await notifyCommentLike(s.deps, 'c-1', 'carol');
+    s.advance(LIKE_MAIL_WAIT_MS);
     await sendNotifications(s.deps);
     expect(s.sent.map((m) => [m.to, m.subject])).toEqual([
       [
@@ -828,10 +893,12 @@ describe('notifyCommentLike', () => {
     s.comments.set('c-1', comment('c-1', 'bob'));
     await notifyCommentLike(s.deps, 'c-1', 'carol');
     s.comments.set('c-1', comment('c-1', 'bob', { body: '', deletedAt: start }));
+    s.advance(LIKE_MAIL_WAIT_MS);
     await sendNotifications(s.deps);
 
     s.comments.set('c-2', comment('c-2', 'bob'));
     await notifyCommentLike(s.deps, 'c-2', 'carol');
+    s.advance(LIKE_MAIL_WAIT_MS);
     s.notes.set('n-1', note('n-1', 'alice', { visibility: 'private' }));
     await sendNotifications(s.deps);
     expect(s.sent).toEqual([]);
@@ -979,12 +1046,18 @@ describe('notifyLinks', () => {
   });
 });
 
+/** いいねを付け、まとめて送るために待つ時間を過ぎたあとにする */
+async function waitedLike(s: ReturnType<typeof setup>, noteId: string, userId: string) {
+  await notifyLike(s.deps, noteId, userId);
+  s.advance(LIKE_MAIL_WAIT_MS);
+}
+
 describe('sendNotifications', () => {
   it('受け取る人のメールに送り、送り終えたものは次の回に送らない', async () => {
     const s = setup();
     s.comments.set('c-1', comment('c-1', 'bob'));
     await notifyComment(s.deps, 'c-1');
-    await notifyLike(s.deps, 'n-1', 'carol');
+    await waitedLike(s, 'n-1', 'carol');
 
     expect(await sendNotifications(s.deps)).toEqual(result({ sent: 2 }));
     expect(s.sent.map((m) => [m.to, m.subject])).toEqual([
@@ -1058,7 +1131,7 @@ describe('sendNotifications', () => {
     s.comments.set('c-1', comment('c-1', 'bob'));
     s.comments.set('c-2', comment('c-2', 'carol', { parentId: 'c-1' }));
     await notifyComment(s.deps, 'c-2'); // bob への返信と alice へのコメント
-    await notifyLike(s.deps, 'n-1', 'carol'); // alice へのいいね
+    await waitedLike(s, 'n-1', 'carol'); // alice へのいいね
     // 持ち主が非公開にしたので、返信先を書いた bob はもう読めない。alice は無効になった
     s.notes.set('n-1', note('n-1', 'alice', { visibility: 'private' }));
     s.users.set('alice', user('alice', { disabled: true }));
@@ -1075,12 +1148,12 @@ describe('sendNotifications', () => {
     s.comments.set('c-1', comment('c-1', 'bob', { deletedAt: start, body: '' }));
     expect((await sendNotifications(s.deps)).dropped).toBe(1);
 
-    await notifyLike(s.deps, 'n-1', 'bob');
+    await waitedLike(s, 'n-1', 'bob');
     s.notes.set('n-1', note('n-1', 'alice', { deletedAt: start }));
     expect((await sendNotifications(s.deps)).dropped).toBe(1);
 
     s.notes.set('n-1', note('n-1', 'alice'));
-    await notifyLike(s.deps, 'n-1', 'carol');
+    await waitedLike(s, 'n-1', 'carol');
     s.users.set('alice', user('alice', { disabled: true }));
     expect((await sendNotifications(s.deps)).dropped).toBe(1);
     expect(s.sent).toEqual([]);
@@ -1113,7 +1186,7 @@ describe('sendNotifications', () => {
     s.comments.set('c-1', comment('c-1', 'carol', { parentId: null }));
     s.comments.set('c-2', comment('c-2', 'carol', { parentId: 'c-0' }));
     s.comments.set('c-0', comment('c-0', 'bob'));
-    await notifyLike(s.deps, 'n-1', 'bob'); // alice へ
+    await waitedLike(s, 'n-1', 'bob'); // alice へ
     await notifyComment(s.deps, 'c-2'); // bob への返信と alice へのコメント
     s.refused.add('alice@mail.example.com');
 
@@ -1137,12 +1210,13 @@ describe('sendNotifications', () => {
       s.notes.set(`n-${i}`, note(`n-${i}`, 'carol'));
       await notifyLike(s.deps, `n-${i}`, 'bob');
     }
+    s.advance(LIKE_MAIL_WAIT_MS);
     s.refused.add('carol@mail.example.com');
     expect((await sendNotifications(s.deps)).failed).toHaveLength(100);
 
     s.advance(60_000);
     s.notes.set('n-alice', note('n-alice', 'alice'));
-    await notifyLike(s.deps, 'n-alice', 'bob');
+    await waitedLike(s, 'n-alice', 'bob');
     const second = await sendNotifications(s.deps);
     expect(s.sent.map((m) => m.to)).toEqual(['alice@mail.example.com']);
     expect(second.sent).toBe(1);
@@ -1167,8 +1241,8 @@ describe('sendNotifications', () => {
   it('止めるよう頼まれたら、送っているメールを記録し終えて、残りを次の回に送る（同じメールを 2 通送らない）', async () => {
     const s = setup();
     s.notes.set('n-carol', note('n-carol', 'carol'));
-    await notifyLike(s.deps, 'n-1', 'bob'); // alice へ
-    await notifyLike(s.deps, 'n-carol', 'bob'); // carol へ
+    await waitedLike(s, 'n-1', 'bob'); // alice へ
+    await waitedLike(s, 'n-carol', 'bob'); // carol へ
     const stopping = { aborted: false };
     const mailer: Mailer = {
       send: async (mail) => {
@@ -1187,9 +1261,9 @@ describe('sendNotifications', () => {
     const s = setup();
     s.notes.set('n-carol', note('n-carol', 'carol'));
     s.notes.set('n-bob', note('n-bob', 'bob'));
-    await notifyLike(s.deps, 'n-1', 'bob'); // alice へ
-    await notifyLike(s.deps, 'n-carol', 'bob'); // carol へ
-    await notifyLike(s.deps, 'n-bob', 'carol'); // bob へ
+    await waitedLike(s, 'n-1', 'bob'); // alice へ
+    await waitedLike(s, 'n-carol', 'bob'); // carol へ
+    await waitedLike(s, 'n-bob', 'carol'); // bob へ
     const mailer: Mailer = {
       send: async (mail) => {
         await s.deps.mailer.send(mail);
@@ -1210,6 +1284,7 @@ describe('sendNotifications', () => {
       s.notes.set(`n-${i}`, note(`n-${i}`, 'carol'));
       await notifyLike(s.deps, `n-${i}`, 'bob');
     }
+    s.advance(LIKE_MAIL_WAIT_MS);
     const mailer: Mailer = {
       send: async () => {
         s.advance(30_000);
@@ -1252,7 +1327,7 @@ describe('sendNotifications', () => {
       }),
     );
     s.comments.set('c-1', comment('c-1', 'bob'));
-    await notifyLike(s.deps, 'n-1', 'bob');
+    await waitedLike(s, 'n-1', 'bob');
     await notifyComment(s.deps, 'c-1');
     expect(await sendNotifications(s.deps)).toEqual(result({ sent: 1, dropped: 1 }));
     expect(s.sent.map((m) => m.subject)).toEqual([
@@ -1313,7 +1388,7 @@ describe('sendNotifications', () => {
 
   it('送る前に画面で読んだ通知は送らない', async () => {
     const s = setup();
-    await notifyLike(s.deps, 'n-1', 'bob');
+    await waitedLike(s, 'n-1', 'bob');
     for (const row of s.rows) row.read = true;
     expect(await sendNotifications(s.deps)).toEqual(result({ dropped: 1 }));
     expect(s.rows.map((r) => r.outcome)).toEqual(['read']);
@@ -1321,7 +1396,7 @@ describe('sendNotifications', () => {
 
   it('メールの終わりに、受け取るメールを選ぶ設定の URL を書く', async () => {
     const s = setup();
-    await notifyLike(s.deps, 'n-1', 'bob');
+    await waitedLike(s, 'n-1', 'bob');
     await sendNotifications(s.deps);
     expect(s.sent[0]?.text).toContain('https://knowledge.example.com/settings#notification-mails');
   });
@@ -1345,7 +1420,7 @@ describe('sendNotifications', () => {
     const s = setup();
     for (let i = 0; i < 101; i++) await notifyLike(s.deps, 'n-1', `u-${i}`);
     s.advance(NOTIFICATION_GIVE_UP_MS + 1);
-    await notifyLike(s.deps, 'n-1', 'bob');
+    await waitedLike(s, 'n-1', 'bob');
     expect(await sendNotifications(s.deps)).toEqual(result({ sent: 1, expired: 101 }));
   });
 });

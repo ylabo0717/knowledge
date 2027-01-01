@@ -208,13 +208,13 @@ export const MAIL_TEMPLATES = {
     en: '{{actor}} linked to {{linked}} from {{note}}',
   }),
   // いいねは、だれが押したかを見せないので、した人の名前は使えない
-  note_like: notification(['note'], {
-    ja: 'あなたのノート{{note}}にいいねが付きました',
-    en: 'Your note {{note}} got a like',
+  note_like: notification(['note', 'likes'], {
+    ja: 'あなたのノート{{note}}にいいねが{{likes}}付きました',
+    en: 'Your note {{note}} got {{likes}}',
   }),
-  comment_like: notification(['note', 'quote'], {
-    ja: '{{note}}へのあなたのコメントにいいねが付きました',
-    en: 'Your comment on {{note}} got a like',
+  comment_like: notification(['note', 'likes', 'quote'], {
+    ja: '{{note}}へのあなたのコメントにいいねが{{likes}}付きました',
+    en: 'Your comment on {{note}} got {{likes}}',
   }),
   weekly: {
     variables: ['readers', 'from', 'to', 'notes', 'url', 'settingsUrl'],

@@ -77,9 +77,13 @@ export function mailPreview(
         templates,
       );
     case 'note_like':
-      return notificationMail({ ...base, kind: 'like', comment: null }, locale, templates);
+      return notificationMail(
+        { ...base, kind: 'like', comment: null, count: 3 },
+        locale,
+        templates,
+      );
     case 'comment_like':
-      return notificationMail({ ...base, kind: 'like', comment }, locale, templates);
+      return notificationMail({ ...base, kind: 'like', comment, count: 3 }, locale, templates);
     case 'weekly':
       return weeklyMail(
         {
