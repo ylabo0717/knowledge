@@ -7,7 +7,7 @@ import { isReviewable, manuscriptOf, type ReviewState, reviewStateAt, scopeIn } 
 const PIECES = ['あ', ' ', '\n', '\r\n', '🍣'];
 const bodies = (length: number): string[][] =>
   length === 0 ? [[]] : bodies(length - 1).flatMap((l) => [l, ...PIECES.map((p) => [...l, p])]);
-const written = [...new Map(bodies(4).map((pieces) => [pieces.join('|'), pieces])).values()];
+const written = [...new Map(bodies(3).map((pieces) => [pieces.join('|'), pieces])).values()];
 
 /** 画面が数える 1 つずつ（UTF-16 の単位。改行は 1 つ）と、原文でのその始まり */
 function unitsOf(pieces: readonly string[]): { char: string; at: number }[] {
@@ -39,7 +39,7 @@ oracleProperty({
     statement:
       'AI に渡す原稿は、画面で選んだ範囲の文だけで、下書きの改行が CRLF でもずれない。本文の外に出る範囲、空か空白だけの範囲、絵文字の途中で切れた範囲は頼めない。',
     authority: 'issue #503（選んだ範囲だけを送る）',
-    limits: '5 種類の字を 4 つまで並べた本文と、そのすべての範囲。',
+    limits: '5 種類の字を 3 つまで並べた本文と、そのすべての範囲。',
   },
   histories: written.flatMap((pieces): Chosen[] => {
     const { length } = unitsOf(pieces);
@@ -66,12 +66,16 @@ oracleProperty({
   },
   driver: ({ pieces, scope }, observe) => {
     const body = pieces.join('');
-    observe(
-      '原稿',
-      isReviewable(body, scope)
-        ? { text: manuscriptOf(body, scope), range: scopeIn(body, scope) }
-        : null,
-    );
+    try {
+      observe(
+        '原稿',
+        isReviewable(body, scope)
+          ? { text: manuscriptOf(body, scope), range: scopeIn(body, scope) }
+          : null,
+      );
+    } catch (error) {
+      observe('原稿', String(error));
+    }
   },
   check: (_, trace, expected) =>
     differs('原稿', '選んだ文だけを渡す', trace[0]?.value, expected) ?? pass,

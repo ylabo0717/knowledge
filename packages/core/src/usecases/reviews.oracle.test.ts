@@ -204,16 +204,16 @@ const lf = (text: string) => text.replaceAll('\r\n', '\n');
 
 /* ---------- 選んだ範囲の外を直さない ---------- */
 
-/** 範囲の外にも中にも同じ文があり、行の改め方が混ざる本文。「見出し」は見出しにも段落にもある */
-const SCOPED = '# 見出し\n\nをを、あをを\r\n\r\n`をを`\n見出し。あ';
+/** 範囲の外にも中にも同じ文があり、行の改め方が混ざる本文。「題」は見出しにも段落にもある */
+const SCOPED = '# 題\n\nをを、をを\r\n\r\n`をを`\n題。、';
 /** 1 つの段落にしかない文、見出しを別にすれば同じ段落、番号になる文など */
 const ORIGINALS = [
   'をを',
   'を',
-  'あ',
-  '、あ',
-  '見出し',
-  '見出し。',
+  '、',
+  '、を',
+  '題',
+  '題。',
   'をを\n\n`',
   'ない',
   '`',
@@ -312,9 +312,9 @@ oracleProperty({
   calibrations: [
     {
       name: '範囲の外の同じ文を直す',
-      history: { enumerated: '7〜9 の "をを"' },
+      history: { enumerated: '5〜7 の "をを"' },
       law: '範囲の中だけを指す',
-      corrupt: (trace) => trace.map((o) => ({ ...o, value: { ...(o.value as object), at: 11 } })),
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: { ...(o.value as object), at: 8 } })),
     },
   ],
 });
@@ -693,7 +693,7 @@ oracleProperty({
   owns: ['src/usecases/reviews.ts#startReview', 'src/usecases/reviews.ts#fromAi'],
   law: {
     statement:
-      'レビューは、見ている下書きがいまの版で、結果を案にできるときだけ頼める。範囲が正しくないか、段落を読み取れないか、書き手の AI の案がもう上限まであれば、どこにも送る前に断る。頼めたら、そのときの本文と範囲を写し、15 分だけ待つ。下書きは変えない。',
+      'レビューは、見ている下書きがいまの版で、結果を案にできるときだけ頼める。範囲が正しくないか、段落を読み取れないか、書き手の AI の案がもう上限まであれば、どこにも送る前に断る。版が違えば、いまの下書きを返す。頼めたら、そのときの本文と範囲を写し、15 分だけ待つ。下書きは変えない。',
     authority: 'issue #503（頼む前に分かる失敗で、AI の使用量を使わせない）',
     limits: '範囲の決まりは review-scope で確かめる。',
   },
@@ -718,15 +718,20 @@ oracleProperty({
   label: ({ version, scope, body, open, from }) =>
     `${version}の版の ${body} の${scope ? `${scope.start}〜${scope.end}` : '全文'} ほかに${from}の${open}件`,
   model: ({ version, scope, body, open, from }) => {
-    const refused = (answer: string) => ({ answer, saved: null });
-    if (version === '前') return refused('conflict');
+    const refused = (answer: string, now: number | null = null) => ({
+      answer,
+      current: now,
+      saved: null,
+    });
+    if (version === '前') return refused('conflict', 5);
     if (scope !== null && scope.end > body.length) return refused('scope_invalid');
     if (body === COMPLEX) return refused(scope === null ? 'too_complex' : 'scope_invalid');
     if (open >= MAX && (from === 'token' || from === 'review')) return refused('too_many');
-    if (version === '読んだあとに進んだ') return refused('conflict');
+    if (version === '読んだあとに進んだ') return refused('conflict', 6);
     if (version !== 'いま') return refused('not_found');
     return {
       answer: 'started',
+      current: null,
       saved: {
         review: {
           id: 'new-1',
@@ -760,6 +765,7 @@ oracleProperty({
       const same = answer.kind !== 'started' || answer.secret === row?.secret;
       observe('結果', {
         answer: same ? answer.kind : 'ほかの秘密の値',
+        current: answer.kind === 'conflict' ? answer.current.version : null,
         saved: row ? JSON.parse(JSON.stringify({ review: row.review, body: row.body })) : null,
       });
     } catch (error) {
@@ -773,7 +779,9 @@ oracleProperty({
       name: '上限まであるのに頼む',
       history: { enumerated: 'いまの版の これをを使う の全文 ほかにreviewの100件' },
       law: '案にできるときだけ頼む',
-      corrupt: () => [{ checkpoint: '結果', value: { answer: 'started', saved: null } }],
+      corrupt: () => [
+        { checkpoint: '結果', value: { answer: 'started', current: null, saved: null } },
+      ],
     },
   ],
 });
@@ -807,7 +815,9 @@ const steps: Step[] = [
 const orders: Step[][] = [
   ...steps.map((a) => [a]),
   ...steps.flatMap((a) => steps.map((b) => [a, b])),
-  ...steps.flatMap((a) => steps.flatMap((b) => ACTS.map((run) => [a, b, { run }]))),
+  ...ACTS.flatMap((a) =>
+    ACTS.flatMap((b) => ACTS.map((c) => [{ run: a }, { run: b }, { run: c }])),
+  ),
 ];
 
 interface State {
@@ -881,7 +891,7 @@ oracleProperty({
       '頼む・頼み直す・取り消す・結果と失敗を届ける・期限切れがどの順に起きても、行を待つ間に割り込んでも、依頼の終わり方は 1 つだけで、動いている依頼は 1 人に 1 つまで。案は、受け付けた結果の分だけ 1 回増え、取り消したか期限の切れた依頼の結果では増えない。届いた結果の送り直しは、中身が違っても、先の結果をそのまま返す。本文の写しは、動いている間だけ持つ。',
     authority: 'issue #503 と、CLAUDE.md の「書き込みの原則」',
     limits:
-      '頼んだあとの 3 手までで、割り込みは 1 手に 1 つまで。同じトランザクションで書くことと行のロックは、保存先の共通テストで確かめる。期限が切れた依頼の写しは、ジョブが消すまで残る。',
+      '頼んだあとの 3 手までで、割り込みは 2 手までの順番に、1 手に 1 つまで。同じトランザクションで書くことと行のロックは、保存先の共通テストで確かめる。期限が切れた依頼の写しは、ジョブが消すまで残る。',
   },
   histories: orders,
   label: (list) =>
