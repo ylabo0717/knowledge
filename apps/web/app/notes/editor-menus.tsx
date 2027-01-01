@@ -52,7 +52,7 @@ import {
   samePending,
 } from '../../lib/pending-images';
 import { HANDLE_SPACE, visibleArea } from '../../lib/selection-place';
-import { treeGrew, treeSoFar, treeUpTo } from '../../lib/syntax-tree';
+import { treeGrew, treeIfReady, treeSoFar, treeUpTo } from '../../lib/syntax-tree';
 import { readTableSource, type TableSource } from '../../lib/table-grid';
 
 /**
@@ -216,21 +216,25 @@ export const insertButton = (t: Words<'BodyEditor'>): Extension => {
   );
 };
 
-/** 画面に出ている範囲（from〜to）ごとに、widgets が返す部品を本文の間に置く拡張 */
+/** 画面に出ている範囲（from〜to）ごとに、widgets が返す部品を本文の間に置く拡張。null なら、出ている部品をそのまま残す */
 function visibleWidgets(
-  widgets: (view: EditorView, from: number, to: number) => Range<Decoration>[],
+  widgets: (view: EditorView, from: number, to: number) => Range<Decoration>[] | null,
 ): Extension {
-  const decorations = (view: EditorView): DecorationSet =>
-    Decoration.set(
-      view.visibleRanges.flatMap(({ from, to }) => widgets(view, from, to)),
-      true,
-    );
+  const decorations = (view: EditorView, shown: DecorationSet): DecorationSet => {
+    const found = view.visibleRanges.map(({ from, to }) => widgets(view, from, to));
+    return found.includes(null)
+      ? shown
+      : Decoration.set(
+          found.flatMap((w) => w ?? []),
+          true,
+        );
+  };
   return ViewPlugin.fromClass(
     class {
       decorations: DecorationSet;
 
       constructor(view: EditorView) {
-        this.decorations = decorations(view);
+        this.decorations = decorations(view, Decoration.none);
       }
 
       update(update: ViewUpdate) {
@@ -241,7 +245,7 @@ function visibleWidgets(
           treeGrew(update) ||
           !samePending(update.startState, update.state)
         ) {
-          this.decorations = decorations(update.view);
+          this.decorations = decorations(update.view, this.decorations.map(update.changes));
         }
       }
     },
@@ -281,6 +285,47 @@ class EditImageButton extends WidgetType {
   }
 }
 
+/**
+ * 本文の画像の後ろの小さな写真。並んだ URL の文字では、どれがどの写真か分からないため。本文の文字は変えない。
+ * 大きさは globals.css が決めておき、読み込みを終えても行の高さが動かないようにする
+ */
+class Thumbnail extends WidgetType {
+  constructor(private readonly url: string) {
+    super();
+  }
+
+  /** 中身は /files/{ID}/ までで決まる。後ろの名前を直している間に、同じ写真を 1 文字ごとに読み込み直さない */
+  private get file() {
+    return this.url.slice(0, this.url.lastIndexOf('/'));
+  }
+
+  override eq(other: Thumbnail) {
+    return other.file === this.file;
+  }
+
+  /** 前に改行が入る（globals.css の ::before） */
+  override get lineBreaks() {
+    return 1;
+  }
+
+  toDOM(view: EditorView) {
+    const box = document.createElement('span');
+    box.className = 'cm-thumbnail';
+    const image = document.createElement('img');
+    // 何の写真かは、すぐ前の記法の文字が伝える
+    image.alt = '';
+    image.decoding = 'async';
+    image.draggable = false;
+    image.addEventListener('error', () => {
+      box.hidden = true;
+      view.requestMeasure();
+    });
+    image.src = this.url;
+    box.append(image);
+    return box;
+  }
+}
+
 /** 書く画面で編集できる画像の種類ごとの、本文での探し方とボタン */
 interface EditableKind {
   className: string;
@@ -290,10 +335,11 @@ interface EditableKind {
 }
 
 /**
- * 本文の図（書く画面で描いて入れたもの）の後ろに「図を編集」を、そのほかの編集できる画像の後ろに「画像を編集」を置く。
- * 編集した画像を送っている間と送れなかったときは、同じ場所に印を出し、重ねて編集させない
+ * 本文の図（書く画面で描いて入れたもの）の後ろに「図を編集」を、そのほかの編集できる画像の後ろに「画像を編集」を、小さな写真と並べて置く。
+ * GIF は編集できないので、小さな写真も出さない（書いている横で動き続けるのも避けられる）。
+ * 編集した画像を送っている間と送れなかったときは、ボタンの場所に印を出し、重ねて編集させない
  */
-export function editImageButtons(
+export function imageTools(
   edit: { diagram: (image: BodyImage) => void; photo: (image: BodyImage) => void },
   nameOf: NameOf,
   t: Words<'BodyEditor'>,
@@ -307,19 +353,22 @@ export function editImageButtons(
     },
     { className: 'cm-edit-photo', label: t('photo.edit'), find: photoImages, edit: edit.photo },
   ];
-  return visibleWidgets((view, from, to) =>
-    kinds.flatMap((kind) =>
-      kind.find(view.state, from, to).map((image) => {
+  return visibleWidgets((view, from, to) => {
+    // 解析が間に合わなければ、いまの写真を残して続きを待つ。消すと、写真の行の高さの分だけ、打っている行が上下に動く
+    if (treeIfReady(view.state, to) === null) return null;
+    return kinds.flatMap((kind) =>
+      kind.find(view.state, from, to).flatMap((image) => {
         const waiting = replacing(view.state, image);
-        const widget = waiting
+        const tool = waiting
           ? pendingMark(waiting, nameOf, t)
           : new EditImageButton(kind, image.url);
-        return Decoration.widget({ widget, side: buttonSide(view.state, image.at) }).range(
-          image.at,
+        const side = buttonSide(view.state, image.at);
+        return [new Thumbnail(image.url), tool].map((widget) =>
+          Decoration.widget({ widget, side }).range(image.at),
         );
       }),
-    ),
-  );
+    );
+  });
 }
 
 /** 本文の表の区切りの行（| --- | --- |）の後ろの「表を編集」。押すと、その表の升目の画面を開く */

@@ -14,13 +14,13 @@ You can also drag a file into the note or paste an image from the clipboard.
 
 ## Check and edit an image
 
-When you attach an image, the editor inserts Markdown for it. Deleting that Markdown removes the image from the note.
+When you attach an image, the editor inserts Markdown for it. Deleting that Markdown removes the image from the note. Except for GIFs, a small copy of the image appears below the Markdown so you can tell which image it refers to.
 
-![Image Markdown in the editor, with Edit image and Preview highlighted](/manual/en/attachments-added.png)
+![Image Markdown in the editor, with a small copy of the image below it and Edit image and Preview highlighted](/manual/en/attachments-added.png)
 
 1. To move the image, cut its Markdown and paste it in the new location.
 2. Select **Edit image** to crop the image, add arrows, or pixelate part of it.
-3. Select **Preview** to see the image in the note.
+3. Select **Preview** to see the image at the size readers see.
 
 Animated PNG and WebP images can't be edited here because editing would remove the animation. Keep the original image to preserve the motion.
 

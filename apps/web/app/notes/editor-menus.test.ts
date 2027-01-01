@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { history, undo } from '@codemirror/commands';
-import { markdown } from '@codemirror/lang-markdown';
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { describe, expect, it, vi } from 'vitest';
@@ -15,7 +15,7 @@ import {
   startImageUploads,
 } from '../../lib/pending-images';
 import { parseView } from '../../lib/testing/parsed-state';
-import { editImageButtons, toggleEmbedButtons } from './editor-menus';
+import { editTableButtons, imageTools, toggleEmbedButtons } from './editor-menus';
 
 const t = wordsIn('BodyEditor');
 
@@ -23,16 +23,31 @@ it('本文の解析が後から終わったときも、図の後ろに「図を�
   const language = new Compartment();
   const view = new EditorView({
     doc: '![図](/files/01/a.svg)',
-    extensions: [
-      language.of([]),
-      editImageButtons({ diagram: () => {}, photo: () => {} }, () => '', t),
-    ],
+    extensions: [language.of([]), imageTools({ diagram: () => {}, photo: () => {} }, () => '', t)],
   });
   expect(view.dom.querySelector('.cm-edit-diagram')).toBeNull();
   // 本文も見える範囲も変えずに、構文木だけを替える
   view.dispatch({ effects: language.reconfigure(markdown()) });
   parseView(view);
   expect(view.dom.querySelector('.cm-edit-diagram')).not.toBeNull();
+  view.destroy();
+});
+
+it('打った直後に本文の解析が間に合わない間、表とファイルの行のボタンは、読めた所にだけ出す', () => {
+  const language = new Compartment();
+  const view = new EditorView({
+    doc: '前\n\n| a |\n| --- |\n| 1 |\n\n![資料](/files/0190c3a2-1111-7000-8000-00000000000a/a.pdf)\n',
+    extensions: [
+      language.of(markdown({ base: markdownLanguage })),
+      editTableButtons(() => {}, t),
+      toggleEmbedButtons(t),
+    ],
+  });
+  const buttons = () => view.dom.querySelectorAll('.cm-edit-table, .cm-toggle-embed').length;
+  parseView(view);
+  expect(buttons()).toBe(2);
+  view.dispatch({ changes: { from: 0, insert: '手順' }, effects: language.reconfigure([]) });
+  expect(buttons()).toBe(0);
   view.destroy();
 });
 
@@ -45,7 +60,7 @@ describe('画像の後ろの「画像を編集」', () => {
       extensions: [
         markdown(),
         pendingImages(() => '', t),
-        editImageButtons({ diagram: () => {}, photo: edited }, () => 'a.png', t),
+        imageTools({ diagram: () => {}, photo: edited }, () => 'a.png', t),
       ],
     });
     parseView(view);
@@ -61,6 +76,62 @@ describe('画像の後ろの「画像を編集」', () => {
       '画像を編集',
       '図を編集',
     ]);
+  });
+
+  const thumbnails = (view: EditorView) => [
+    ...view.dom.querySelectorAll<HTMLImageElement>('.cm-thumbnail img'),
+  ];
+  const shown = (view: EditorView) =>
+    thumbnails(view)
+      .filter((image) => !image.closest('[hidden]'))
+      .map((image) => image.getAttribute('src'));
+
+  it('画像と図の後ろに小さな写真を出し、GIF・外の画像・画像でない添付には出さない。本文の文字は変えない', () => {
+    const doc = `${photo}\n![図](/files/02/b.svg)\n![動く絵](/files/03/c.gif)\n![外](https://example.com/d.png)\n[資料](/files/04/e.pdf)\n![資料](/files/04/e.pdf)`;
+    const { view } = create(doc);
+    expect(shown(view)).toEqual(['/files/01/a.png', '/files/02/b.svg']);
+    expect(view.state.doc.toString()).toBe(doc);
+  });
+
+  it('打っても、URL の名前を直しても、同じ写真は読み込み直さない。別のファイルにすると、その写真に替わる', () => {
+    const { view } = create(`${photo}\n`);
+    const [before] = thumbnails(view);
+    view.dispatch({ changes: { from: 0, insert: '手順 1 ' } });
+    view.dispatch({ changes: { from: view.state.doc.length, insert: '説明' } });
+    parseView(view);
+    expect(thumbnails(view)).toEqual([before]);
+    const at = view.state.doc.toString().indexOf('a.png');
+    view.dispatch({ changes: { from: at, to: at + 1, insert: 'b' } });
+    parseView(view);
+    expect(thumbnails(view)).toEqual([before]);
+    view.dispatch({ changes: { from: at - 3, to: at - 1, insert: '02' } });
+    parseView(view);
+    expect(shown(view)).toEqual(['/files/02/b.png']);
+  });
+
+  it('打った直後に本文の解析が間に合わなくても、出ている写真とボタンを消さない', () => {
+    const language = new Compartment();
+    const view = new EditorView({
+      doc: `${photo}\n`,
+      extensions: [
+        language.of(markdown()),
+        imageTools({ diagram: () => {}, photo: () => {} }, () => '', t),
+      ],
+    });
+    parseView(view);
+    const before = thumbnails(view);
+    expect(before).toHaveLength(1);
+    // 構文木が読めない間の入力。長い本文で、決めた時間までに解析が終わらないときと同じ
+    view.dispatch({ changes: { from: 0, insert: '手順 1 ' }, effects: language.reconfigure([]) });
+    expect(thumbnails(view)).toEqual(before);
+    expect(view.dom.querySelectorAll('.cm-edit-photo')).toHaveLength(1);
+  });
+
+  it('読み込めない写真は、壊れた画像の印を出さずに消し、ほかの写真と編集のボタンは残す', () => {
+    const { view, buttons } = create(`${photo}\n![次](/files/02/b.png)`);
+    thumbnails(view)[0]?.dispatchEvent(new Event('error'));
+    expect(shown(view)).toEqual(['/files/02/b.png']);
+    expect(buttons()).toHaveLength(2);
   });
 
   it('同じ画像が並んでいても、前に書き足されても、押したほうの場所で開く', () => {

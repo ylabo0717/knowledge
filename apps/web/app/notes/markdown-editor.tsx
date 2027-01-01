@@ -107,8 +107,8 @@ import { FailureMessage } from '../failure-message';
 import { hint, textLink } from '../styles';
 import { DiagramDialog } from './diagram-dialog';
 import {
-  editImageButtons,
   editTableButtons,
+  imageTools,
   insertButton,
   SelectionToolbar,
   selectionToolbar,
@@ -629,7 +629,7 @@ export function MarkdownEditor({
         visibleTooltipSpace,
         selectionToolbar(setToolbarHost),
         insertButton(t),
-        editImageButtons(
+        imageTools(
           { diagram: ({ url }) => openDiagram.current?.(url), photo: openPhoto },
           nameOf,
           t,
