@@ -244,7 +244,9 @@ export function describeSuggestionRepository(
       });
       expect(existing?.same).toHaveLength(2);
       expect(existing?.open).toHaveLength(2);
-      expect(existing?.open).toContainEqual(reader);
+      expect(existing?.open.map(({ origin }) => origin)).toContainEqual(
+        expect.objectContaining(reader),
+      );
       await close(sent.id, 'withdrawn');
       const closed = await repository.listClosed(noteId, reader, 10);
       expect(closed.map(({ id, status }) => ({ id, status }))).toEqual([

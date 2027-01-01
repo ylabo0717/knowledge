@@ -612,7 +612,12 @@ describe('ほかのノートとの関係の提案（/api/v1/notes/{id}/relation-
     const { reason, ...relation } = exception;
     expect(first).toMatchObject({
       status: 201,
-      body: { status: 'open', content: { kind: 'relation', relation }, reason, baseVersion: 0 },
+      body: {
+        status: 'open',
+        content: { kind: 'relation', relation },
+        reason,
+        origin: { baseVersion: 0 },
+      },
     });
     // 応答だけが届かずに送り直しても、増えない
     expect(await s.suggest(exception)).toEqual(first);
