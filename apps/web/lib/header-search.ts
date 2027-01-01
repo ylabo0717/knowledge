@@ -179,9 +179,9 @@ async function noteSuggestions(
   };
 }
 
-/** 探した言葉と同じ題のノートが並んでいるか。並んでいれば、それを開けばよいので、その題で書き始めることを勧めない */
+/** 探した言葉と同じ題のノートが並んでいるか。並んでいれば、それを開けばよいので、その題で書き始めることを勧めない。検索と同じく、濁点の分かれ方の違いは同じ題とみなす */
 export const listsTitle = (listed: readonly { title: string }[], q: string): boolean =>
-  listed.some((note) => note.title.trim() === q);
+  listed.some((note) => note.title.trim().normalize('NFC') === q.normalize('NFC'));
 
 /**
  * 「『…』を書く」で新しいノートに入れる題（入力した文字）。同じ題の記事か自分の下書きが候補にあれば、それを開けばよいので null。

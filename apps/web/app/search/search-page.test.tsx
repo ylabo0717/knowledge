@@ -228,6 +228,15 @@ describe('0 件のときの「条件を 1 つ変えて検索」', () => {
     expect(html).toContain('「いつ」を外して「経費 精算 締め切り」で検索（ノート 1 件）');
   });
 
+  it('1 語を外した検索が 1 件でも見つかれば、それだけを勧め、1 語だけの検索は確かめない', async () => {
+    search.mockImplementation(async ({ q }) =>
+      q === '経費 精算' || !q?.includes(' ') ? one : nothing,
+    );
+    const html = await htmlOf({ q: '経費 精算 いつ', match: 'all' });
+    expect(suggested(html).map(({ q }) => q)).toEqual(['経費 精算']);
+    expect(search.mock.calls.map(([{ q }]) => q)).not.toContain('経費');
+  });
+
   it('1 語を外しても 0 件なら、1 語だけで見つかる検索を勧める。確かめられなかったものは勧めない', async () => {
     search.mockImplementation(async ({ q }) => {
       if (q === '精算') throw new Error('一時的な失敗');
@@ -253,6 +262,20 @@ describe('0 件のときの「条件を 1 つ変えて検索」', () => {
     } as unknown as typeof nothing);
     expect(await htmlOf({ q })).not.toContain(write);
   });
+
+  it.each([
+    ['か\u3099', 'が'],
+    ['が', 'か\u3099'],
+  ])(
+    '濁点の分かれ方が違っても、同じ題の下書きが出ていれば書き始めるリンクを出さない',
+    async (q, title) => {
+      drafts.mockResolvedValue({
+        ...nothing,
+        drafts: [{ id: 'd', title, excerpt: '', tags: [], updatedAt: '2027-01-01T00:00:00Z' }],
+      } as unknown as typeof nothing);
+      expect(await htmlOf({ q })).not.toContain('/notes/new?title=');
+    },
+  );
 
   it('まだ 0 件と決まっていない（続きのページがある）ときは、ほかの条件を確かめない', async () => {
     search.mockResolvedValue({ ...nothing, nextCursor: 'c2' } as unknown as typeof nothing);
