@@ -62,7 +62,7 @@ function TokenConnection({ tokenId }: { tokenId: string }) {
     );
   }, [connected, tokenId, router]);
   return (
-    <p className={connected ? 'mt-3 mb-0 font-bold' : `mt-3 mb-0 ${hint}`}>
+    <p role="status" className={connected ? 'mt-3 mb-0 font-bold' : `mt-3 mb-0 ${hint}`}>
       {connected ? t('connected') : t('connecting')}
     </p>
   );
