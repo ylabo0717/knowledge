@@ -2,7 +2,7 @@
 
 An AI agent such as Claude Code can search your notes to answer questions or draft a note summarizing your work.
 
-The Claude Code plugin includes skills for searching notes and creating drafts. [See how to install and use it, with screenshots](/help/claude-code).
+The Claude Code plugin includes skills for searching notes, creating drafts, and reviewing drafts. [See how to install and use it, with screenshots](/help/claude-code).
 
 ## Create a token
 
