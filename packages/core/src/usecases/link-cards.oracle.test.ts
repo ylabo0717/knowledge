@@ -180,7 +180,7 @@ oracleProperty({
   ],
 });
 
-/** 続けて読む 2 つのページ。どちらも同じサイトか、2 つ目だけ別のサイトか */
+/** 続けて読む 2 つのページ。どちらも同じサイト（スキームと大文字の違いは見ない）か、2 つ目だけ別のサイトか */
 const answers = ['読める', 'TIMEOUT', 'HTTP_404'] as const;
 type Answer = (typeof answers)[number];
 /** 止めるよう頼まれた時 */
@@ -210,7 +210,7 @@ oracleProperty({
   model: ({ first, second, same, stop, recordable }) => {
     const urls = [
       'https://a.example.com/1',
-      same ? 'https://a.example.com/2' : 'https://b.example.com/2',
+      same ? 'http://A.example.com:80/2' : 'https://b.example.com/2',
     ];
     if (stop === '始める前') return { asked: [], outcome: { read: 0, failed: [] } };
     const skipped = same && first === 'TIMEOUT';
@@ -235,7 +235,7 @@ oracleProperty({
     if (stop === '始める前') stopping.aborted = true;
     const answerOf = new Map<string, Answer>([
       ['https://a.example.com/1', first],
-      [same ? 'https://a.example.com/2' : 'https://b.example.com/2', second],
+      [same ? 'http://A.example.com:80/2' : 'https://b.example.com/2', second],
     ]);
     const left = [...answerOf.keys()];
     const asked: string[] = [];
