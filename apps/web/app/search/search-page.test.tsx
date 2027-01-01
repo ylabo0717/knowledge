@@ -132,7 +132,11 @@ describe('0 件のときの「条件を 1 つ変えて検索」', () => {
   };
 
   it('助詞を除いても 0 件なら、除いた言葉を勧めず、欄も出さない（#533）', async () => {
-    const html = await htmlOf({ q: '有給の取り方', match: 'hybrid' });
+    const html = await htmlOf({
+      q: '有給の取り方',
+      match: 'hybrid',
+      target: 'withAttachments',
+    });
     expect(html).toContain('一致するノートはありません。');
     expect(search.mock.calls.map(([query]) => query.q)).toEqual(['有給の取り方', '有給 取り方']);
     expect(html).not.toContain(heading);

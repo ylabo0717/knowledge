@@ -4,7 +4,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getLocale, getTranslations } from 'next-intl/server';
-import { type ReactNode, Suspense } from 'react';
+import type { ReactNode } from 'react';
 import { ClientMessages } from '../../i18n/client-messages';
 import type { Words } from '../../i18n/words';
 import type { ApiClient, SearchParaphrase } from '../../lib/api';
@@ -28,7 +28,6 @@ import {
 import { ownNotesPath } from '../../lib/own-notes';
 import { sectionData } from '../../lib/page-failure';
 import {
-  digitCount,
   fullTextOnlyNotice,
   hybridUnsupportedText,
   paraphraseOptions,
@@ -37,6 +36,7 @@ import {
   relatedCandidates,
   relatedSearchInput,
   relatedStatus,
+  retryCount,
   type SearchOption,
   type SearchWords,
   searchOptions,
@@ -320,33 +320,21 @@ async function FilteredNotes({
   authorLabel: string;
 }) {
   const t = await getTranslations('Search');
-  const { author, tag } = query;
   const api = await serverApi();
   const path = searchPath({ ...query, cursor });
   // 取れなければ（壊れた cursor の 400 も）一覧の場所に再試行を出し、言葉と絞り込みの欄はそのまま使える
-  const data = await forPage(
-    path,
-    sectionData(
-      api.notes.list({
-        scope: query.scope,
-        author: author || undefined,
-        tag: tag || undefined,
-        aiGenerated: query.aiGenerated,
-        cursor,
-      }),
-    ),
-  );
+  const data = await filteredNotes(api, path, query, cursor);
   const bookmarked = await forPage(
     path,
-    sectionData(listedBookmarks(data?.notes ?? [], (noteIds) => api.me.bookmarked({ noteIds }))),
+    sectionData(listedBookmarks(data?.results ?? [], (noteIds) => api.me.bookmarked({ noteIds }))),
   );
-  const page = listPage(cursor, data && { items: data.notes, nextCursor: data.nextCursor });
+  const page = listPage(cursor, data && { items: data.results, nextCursor: data.nextCursor });
   return (
     <section aria-labelledby="search-results">
       <h2 id="search-results">
         {query.scope === 'bookmarks' ? t('filteredBookmarks') : t('filtered')}
         {query.scope === 'bookmarks' && !cursor && data?.nextCursor === null && (
-          <BookmarkTotal ids={data.notes.map((note) => note.id)} />
+          <BookmarkTotal ids={data.results.map((note) => note.id)} />
         )}
       </h2>
       <ResultStatus query={query} cursor={cursor} kind={page.kind} />
@@ -374,6 +362,28 @@ async function FilteredNotes({
   );
 }
 
+/** 検索の条件の名前と、結果のページの文 */
+const searchWords = async (): Promise<SearchWords> => ({
+  condition: await getTranslations('SearchConditions'),
+  text: await getTranslations('SearchDisplay'),
+});
+
+/** 言葉なしで書いた人・タグで絞ったノート。形は検索の応答にそろえる。読み込めなければ null */
+function filteredNotes(
+  api: ApiClient,
+  path: string,
+  { scope, author, tag, aiGenerated }: SearchQuery,
+  cursor?: string,
+) {
+  return sectionForPage(
+    path,
+    api.notes
+      .list({ scope, author: author || undefined, tag: tag || undefined, aiGenerated, cursor })
+      .then(({ notes, nextCursor }) => ({ results: notes, nextCursor })),
+  );
+}
+
+/** 言葉で探したノート。読み込めなければ null */
 function noteResults(
   api: ApiClient,
   path: string,
@@ -407,10 +417,7 @@ async function SearchResults({
   authorLabel: string;
 }) {
   const t = await getTranslations('Search');
-  const tSearch: SearchWords = {
-    condition: await getTranslations('SearchConditions'),
-    text: await getTranslations('SearchDisplay'),
-  };
+  const tSearch = await searchWords();
   const { q, match, tag, target, scope } = query;
   const api = await serverApi();
   const path = searchPath({ ...query, cursor });
@@ -835,13 +842,13 @@ function ResultStatus({
   );
 }
 
-async function DigitCount({ query, path }: { query: SearchQuery; path: string }) {
-  const result = await noteResults(await serverApi(), path, query);
-  return digitCount(result, await getTranslations('Search'));
-}
-
-/** 一致がないときの、条件を 1 つだけ変えて探し直すリンク（lib/search-display.ts の searchRetries）。変えられる条件がなければ出さない */
-function RetryLinks({
+/**
+ * 一致がないときの、条件を 1 つだけ変えて探し直すリンク。候補（lib/search-display.ts の searchRetries）ごとに、読む人の権限で実際に
+ * 検索し、ノートが見つかるものだけを出す。なければ見出しごと出さない。
+ * Suspense で囲んで後から出すと、React が次の中身を出すまで 300ms ほど空け、出たときに下のリンクがずれる。
+ * 0 件の検索は速いので、0 件の案内と一緒に出す
+ */
+async function RetryLinks({
   query,
   hasIdentifierTerms,
 }: {
@@ -849,9 +856,21 @@ function RetryLinks({
   /** 言葉に識別子の語があるか（検索の応答） */
   hasIdentifierTerms: boolean;
 }) {
-  const t = useTranslations('Search');
-  const tSearch = useSearchWords();
-  const retries = searchRetries(query, tSearch, hasIdentifierTerms);
+  const t = await getTranslations('Search');
+  const api = await serverApi();
+  const path = searchPath(query);
+  const tried = await Promise.all(
+    searchRetries(query, await searchWords(), hasIdentifierTerms).map(async (retry) => ({
+      ...retry,
+      count: retryCount(
+        retry.query.q === ''
+          ? await filteredNotes(api, path, retry.query)
+          : await noteResults(api, path, retry.query),
+        t,
+      ),
+    })),
+  );
+  const retries = tried.filter((retry) => retry.count !== null);
   if (retries.length === 0) return null;
   return (
     <div className="mt-4">
@@ -863,11 +882,7 @@ function RetryLinks({
           <li key={retry.path} className="wrap-anywhere">
             <ListLink href={retry.path} className={actionLink}>
               {retry.label}
-              {retry.countQuery && (
-                <Suspense key={retry.path} fallback={null}>
-                  <DigitCount query={retry.countQuery} path={searchPath(query)} />
-                </Suspense>
-              )}
+              {retry.showsCount && retry.count}
             </ListLink>
           </li>
         ))}
