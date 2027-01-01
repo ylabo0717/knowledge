@@ -19,14 +19,14 @@ When you attach an image, the editor inserts Markdown for it. Deleting that Mark
 ![Image Markdown in the editor, with a small copy of the image below it and Edit image and Preview highlighted](/manual/en/attachments-added.png)
 
 1. To move the image, cut its Markdown and paste it in the new location.
-2. Select **Edit image** to crop or rotate the image, add arrows, numbers, or short text, or pixelate part of it.
+2. Select **Edit image** to crop or rotate the image, add arrows, numbers, or short text, or blur part of it.
 3. Select **Preview** to see the image at the size readers see.
 
 If a photo is sideways, select **Rotate 90° right** in the editing window. To add step numbers, select **Number**, then select each spot on the image in order. To add a short label, select **Text**, enter the text in the box, then select a spot on the image. Drag a number or label to move it.
 
 Animated PNG and WebP images can't be edited here because editing would remove the animation. Keep the original image to preserve the motion.
 
-After applying a mosaic, select **View actual size**. The view centers on the last area you pixelated. Scroll around it to check for any text you meant to hide. To adjust the area, select **Back to editing**.
+After blurring part of an image, select **View actual size**. The view centers on the last area you blurred. Scroll around it to check for any text you meant to hide. To adjust the area, select **Back to editing**.
 
 **Apply changes** replaces only the image you edited. If the original file path still appears in the note, the editor shows how many times it appears, including in links and code. Select **Next original image** to decide which other occurrences to edit. Check them before reopening the editor.
 
@@ -58,4 +58,4 @@ Select **Show as a card** next to a video or document to display just that file 
 - If the file is too large, check the size limit below the editor and reduce the file size.
 - HEIC photos, such as those taken on an iPhone, can't be attached. Export them as JPEG first, for example from Preview on a Mac or Photos on Windows. On an iPhone, go to Settings > Camera > Formats and select Most Compatible to take JPEG photos from now on.
 - If an upload fails, select **Retry**. If the connection was lost, keep the editor tab open and the upload retries automatically when the connection returns.
-- If an image contains information you don't want to share, pixelate that area before publishing.
+- If an image contains information you don't want to share, blur that area before publishing.

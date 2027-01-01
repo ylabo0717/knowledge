@@ -848,7 +848,7 @@ test('図を描いて本文に入れ、描き直して公開すると、ほか�
   await expect.poll(async () => (await shown.boundingBox())?.width).toBeGreaterThan(100);
 });
 
-test('本文の画像を切り抜いてモザイクを付けると、その画像だけが替わり、1 回の取り消しで戻る', async ({
+test('本文の画像を切り抜いてぼかすと、その画像だけが替わり、1 回の取り消しで戻る', async ({
   writer,
 }) => {
   await write(writer, unique('画像のあるノート'), '画像を入れます。');
@@ -883,10 +883,10 @@ test('本文の画像を切り抜いてモザイクを付けると、その画�
     await writer.mouse.up();
     return box;
   };
-  const before = await draw('モザイク', [0.1, 0.1], [0.6, 0.4]);
-  await expect(dialog.getByText('モザイクがかかるのは、編集した画像だけです')).toBeVisible();
+  const before = await draw('ぼかし', [0.1, 0.1], [0.6, 0.4]);
+  await expect(dialog.getByText('ぼかしがかかるのは、編集した画像だけです')).toBeVisible();
   expect(await image.boundingBox()).toEqual(before);
-  await draw('モザイク', [0.5, 0.5], [0.7, 0.8]);
+  await draw('ぼかし', [0.5, 0.5], [0.7, 0.8]);
   await dialog.getByRole('button', { name: '原寸で確認' }).click();
   const frame = dialog.getByRole('region', { name: '原寸で確認' });
   for (const [width, height] of [
@@ -895,7 +895,7 @@ test('本文の画像を切り抜いてモザイクを付けると、その画�
   ] as const) {
     await writer.setViewportSize({ width, height });
     await expect.poll(async () => (await image.boundingBox())?.width).toBe(800);
-    // 縦では横、横では縦にスクロールできる。最後のモザイクの中心（480, 260）に、指の座標の丸めを許して合わせる。
+    // 縦では横、横では縦にスクロールできる。最後にぼかした範囲の中心（480, 260）に、指の座標の丸めを許して合わせる。
     await expect
       .poll(() =>
         frame.evaluate((el, portrait) => {

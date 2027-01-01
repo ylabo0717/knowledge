@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   addEdit,
   averageColor,
+  blurBlocks,
   drawnEdit,
   linePath,
-  mosaicBlocks,
   noEdits,
   pictureOf,
   redoEdit,
@@ -17,17 +17,17 @@ const crop = (...rect: Parameters<typeof area>) => ({
   tool: 'crop' as const,
   area: area(...rect),
 });
-const mosaic = { tool: 'mosaic' as const, area: area(0, 0, 50, 50) };
+const blur = { tool: 'blur' as const, area: area(0, 0, 50, 50) };
 
 describe('編集の並び', () => {
   it('元に戻すと最後の編集が外れ、やり直すと戻る', () => {
-    const two = addEdit(addEdit(noEdits, mosaic), crop(0, 0, 10, 10));
-    expect(undoEdit(two).edits).toEqual([mosaic]);
+    const two = addEdit(addEdit(noEdits, blur), crop(0, 0, 10, 10));
+    expect(undoEdit(two).edits).toEqual([blur]);
     expect(redoEdit(undoEdit(two))).toEqual(two);
   });
 
   it('元に戻したあとに編集を足すと、戻した編集はやり直せない', () => {
-    const next = addEdit(undoEdit(addEdit(noEdits, mosaic)), crop(0, 0, 10, 10));
+    const next = addEdit(undoEdit(addEdit(noEdits, blur)), crop(0, 0, 10, 10));
     expect(redoEdit(next)).toEqual(next);
     expect(next.edits).toEqual([crop(0, 0, 10, 10)]);
   });
@@ -42,11 +42,11 @@ describe('visibleArea（切り抜いて残る範囲）', () => {
   const size = { width: 100, height: 80 };
 
   it('切り抜きがなければ、画像の全体', () => {
-    expect(pictureOf(size, [mosaic]).visible).toEqual(area(0, 0, 100, 80));
+    expect(pictureOf(size, [blur]).visible).toEqual(area(0, 0, 100, 80));
   });
 
   it('切り抜きを重ねると、すべてに入る範囲だけが残る', () => {
-    expect(pictureOf(size, [crop(10, 10, 60, 60), mosaic, crop(40, 0, 60, 30)]).visible).toEqual(
+    expect(pictureOf(size, [crop(10, 10, 60, 60), blur, crop(40, 0, 60, 30)]).visible).toEqual(
       area(40, 10, 30, 20),
     );
   });
@@ -68,8 +68,8 @@ describe('toImagePoint（画面の座標から画像の座標へ）', () => {
 
 describe('drawnEdit（引いた線から作る編集）', () => {
   it('どの向きに引いても、囲んだ範囲になる', () => {
-    expect(drawnEdit({ tool: 'mosaic', from: { x: 60, y: 10 }, to: { x: 20, y: 40 } }, 4)).toEqual({
-      tool: 'mosaic',
+    expect(drawnEdit({ tool: 'blur', from: { x: 60, y: 10 }, to: { x: 20, y: 40 } }, 4)).toEqual({
+      tool: 'blur',
       area: area(20, 10, 40, 30),
     });
   });
@@ -90,14 +90,14 @@ describe('drawnEdit（引いた線から作る編集）', () => {
   });
 });
 
-describe('モザイク', () => {
+describe('ぼかし', () => {
   const screen = { width: 1280, height: 800 };
 
   it('範囲を、隙間も重なりもはみ出しもなく分ける', () => {
     const target = area(7, 11, 333, 95);
     const covered = new Set<string>();
     let count = 0;
-    for (const { x, y, width, height } of mosaicBlocks(screen, target)) {
+    for (const { x, y, width, height } of blurBlocks(screen, target).blocks) {
       for (let px = x; px < x + width; px++) {
         for (let py = y; py < y + height; py++) {
           covered.add(`${px},${py}`);
@@ -112,7 +112,7 @@ describe('モザイク', () => {
   });
 
   const smallest = (size: typeof screen, target: ReturnType<typeof area>) =>
-    Math.min(...mosaicBlocks(size, target).flatMap(({ width, height }) => [width, height]));
+    Math.min(...blurBlocks(size, target).blocks.flatMap(({ width, height }) => [width, height]));
 
   it('1 つの区切りは、画面の写真のふつうの文字（高さが短い辺の 50 分の 1 ほど）の 2 倍より小さくしない', () => {
     expect(smallest(screen, area(0, 0, 640, 100))).toBeGreaterThanOrEqual(32);
@@ -127,12 +127,26 @@ describe('モザイク', () => {
   });
 
   it('大きな文字を囲んでも、短い辺を 4 つより細かく分けない', () => {
-    const rows = new Set(mosaicBlocks(screen, area(0, 0, 900, 400)).map(({ y }) => y));
-    expect(rows.size).toBeLessThanOrEqual(4);
+    expect(blurBlocks(screen, area(0, 0, 900, 400)).rows).toBeLessThanOrEqual(4);
   });
 
   it('区切りより小さな範囲は、1 色にする', () => {
-    expect(mosaicBlocks(screen, area(5, 6, 20, 9))).toEqual([area(5, 6, 20, 9)]);
+    expect(blurBlocks(screen, area(5, 6, 20, 9)).blocks).toEqual([area(5, 6, 20, 9)]);
+  });
+
+  it('区切りは、上の行から左から順に並べる', () => {
+    expect(blurBlocks({ width: 400, height: 300 }, area(10, 20, 75, 50))).toEqual({
+      columns: 3,
+      rows: 2,
+      blocks: [
+        area(10, 20, 25, 25),
+        area(35, 20, 25, 25),
+        area(60, 20, 25, 25),
+        area(10, 45, 25, 25),
+        area(35, 45, 25, 25),
+        area(60, 45, 25, 25),
+      ],
+    });
   });
 
   it('区切りの色は、画素の平均にする', () => {

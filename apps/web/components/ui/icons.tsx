@@ -845,15 +845,11 @@ export function SquareIcon(props: IconProps) {
   );
 }
 
-/** モザイク */
-export function GridIcon(props: IconProps) {
+/** ぼかし */
+export function DropletIcon(props: IconProps) {
   return (
     <Svg {...props}>
-      <rect width="18" height="18" x="3" y="3" rx="2" />
-      <path d="M3 9h18" />
-      <path d="M3 15h18" />
-      <path d="M9 3v18" />
-      <path d="M15 3v18" />
+      <path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z" />
     </Svg>
   );
 }

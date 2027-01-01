@@ -3,10 +3,10 @@ import { animatedImage } from './image-animation';
 import {
   type Area,
   averageColor,
+  blurBlocks,
   type Label,
   labelBox,
   linePath,
-  mosaicBlocks,
   type Picture,
   pillPath,
 } from './image-edit';
@@ -99,7 +99,7 @@ export function drawEdits(
   picture: Picture,
   colors: { line: string; text: string },
 ): void {
-  // モザイクで画素を何度も読むので、読みやすい置き場にする
+  // ぼかしで画素を何度も読むので、読みやすい置き場にする
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (context === null) return;
   const { width, height, turns, visible, shapes, labels } = picture;
@@ -115,8 +115,8 @@ export function drawEdits(
   context.drawImage(image.source, -image.width / 2, -image.height / 2);
   context.restore();
   for (const shape of shapes) {
-    if (shape.tool === 'mosaic') {
-      for (const block of mosaicBlocks(picture, shape.area)) fillAverage(context, block);
+    if (shape.tool === 'blur') {
+      blurArea(context, picture, shape.area);
     } else {
       fillPath(linePath(shape, visible));
     }
@@ -151,12 +151,30 @@ export async function loadLabelFont(
   }
 }
 
-function fillAverage(context: CanvasRenderingContext2D, { x, y, width, height }: Area): void {
-  const { red, green, blue, alpha } = averageColor(context.getImageData(x, y, width, height).data);
-  // 透けた色を重ねると元の画素が下に残るので、先に消す
+/**
+ * 範囲をぼかす。区切りごとの平均の色だけを 1 画素ずつ小さな canvas に写し、範囲いっぱいに拡大してなめらかにつなぐ。
+ * 元の画素を半径で混ぜるふつうのぼかし（ctx.filter の blur など）は、混ぜ方が分かれば逆算して文字を読み戻せるので使わない。
+ * ここで残るのは区切りごとの平均だけで、どう拡大しても、1 色ずつ塗るモザイクより多くのことは分からない
+ */
+function blurArea(context: CanvasRenderingContext2D, image: Size, area: Area): void {
+  const { columns, rows, blocks } = blurBlocks(image, area);
+  const averages = document.createElement('canvas');
+  averages.width = columns;
+  averages.height = rows;
+  const small = averages.getContext('2d');
+  blocks.forEach(({ x, y, width, height }, i) => {
+    // 小さな canvas を作れなくても、元の画素は下で消えて残らない
+    if (small === null) return;
+    const pixels = context.getImageData(x, y, width, height).data;
+    const { red, green, blue, alpha } = averageColor(pixels);
+    small.fillStyle = `rgb(${red} ${green} ${blue} / ${alpha})`;
+    small.fillRect(i % columns, Math.floor(i / columns), 1, 1);
+  });
+  const { x, y, width, height } = area;
+  // 透けた色を重ねると元の画素が下に残るので、平均をすべて読んでから消す
   context.clearRect(x, y, width, height);
-  context.fillStyle = `rgb(${red} ${green} ${blue} / ${alpha})`;
-  context.fillRect(x, y, width, height);
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(averages, x, y, width, height);
 }
 
 /**

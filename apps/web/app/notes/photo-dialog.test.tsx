@@ -237,15 +237,15 @@ it('編集するたびに渡し、渡した編集で開くと続きから編集�
   expect(onEdit).toHaveBeenLastCalledWith(null);
 });
 
-it('モザイクを選んだら描き始める前に注意を示す', async () => {
+it('ぼかしを選んだら描き始める前に注意を示す', async () => {
   await open();
-  await press('モザイク');
-  expect(document.body.textContent).toContain('モザイクがかかるのは、編集した画像だけです');
+  await press('ぼかし');
+  expect(document.body.textContent).toContain('ぼかしがかかるのは、編集した画像だけです');
 });
 
 it('原寸で確認する間は指を動かしても描き足さず、戻ってから編集できる', async () => {
   await open();
-  await press('モザイク');
+  await press('ぼかし');
   await drag();
   expect(drawn()).toBe(1);
   await press('原寸で確認');
@@ -259,7 +259,7 @@ it('原寸で確認する間は指を動かしても描き足さず、戻って�
 
 it('指を離す前に原寸に切り替えたら、その線は描かない', async () => {
   await open();
-  await press('モザイク');
+  await press('ぼかし');
   await drag();
   await pointer('pointerdown', 150, 100);
   await press('原寸で確認');
@@ -338,11 +338,11 @@ describe('番号と文字', () => {
     expect(drawn()).toBe(1);
   });
 
-  it('番号を置いたあとにモザイクを付けても、番号はモザイクの上に残る', async () => {
+  it('番号を置いたあとにぼかしても、番号はぼかしの上に残る', async () => {
     await open();
     await press('番号');
     await tap(60, 50);
-    await press('モザイク');
+    await press('ぼかし');
     await drag();
     expect(picture().shapes).toHaveLength(1);
     expect(labels()).toEqual([['1', 60, 50]]);

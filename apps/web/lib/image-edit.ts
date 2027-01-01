@@ -17,7 +17,7 @@ export interface Area extends Point, Size {}
 type LineShape = { tool: 'arrow'; from: Point; to: Point } | { tool: 'rect'; area: Area };
 
 /** 引いて描く形 */
-type Shape = LineShape | { tool: 'mosaic'; area: Area };
+type Shape = LineShape | { tool: 'blur'; area: Area };
 
 /** 引いて作る編集 */
 export type DrawnEdit = Shape | { tool: 'crop'; area: Area };
@@ -47,7 +47,7 @@ export interface Picture extends Size {
   /** 切り抜いて残る範囲。切り抜いていなければ画像の全体 */
   visible: Area;
   shapes: readonly Shape[];
-  /** 形の上に重ねる印。あとからモザイクを付けても、印は隠れない */
+  /** 形の上に重ねる印。あとからぼかしても、印は隠れない */
   labels: readonly Label[];
   /** 置いた番号の数 */
   numbers: number;
@@ -206,16 +206,20 @@ export function drawnEdit({ tool, from, to }: Drag, minimum: number): DrawnEdit 
   return Math.min(area.width, area.height) < minimum ? null : { tool, area };
 }
 
-/* ---------- モザイク ---------- */
+/* ---------- ぼかし ---------- */
 
 /**
- * モザイクの範囲を、1 色にする区切りに分ける。元の文字を読み戻せないよう、区切りは次のどれよりも小さくしない。
+ * ぼかす範囲を、色を平均する区切りに分ける。元の文字を読み戻せないよう、区切りは次のどれよりも小さくしない。
  * - 24 画素
  * - 画像の短い辺の 25 分の 1（画面の写真のふつうの文字の 2 倍ほど）
  * - 範囲の短い辺の 4 分の 1（大きな文字だけを囲んだときのため）
- * 端に細い余りを残すと元の画素に近い色が出るので、余りは作らずに割り切る
+ * 端に細い余りを残すと元の画素に近い色が出るので、余りは作らずに割り切る。
+ * 区切りは、左上から行ごとに並べて返す
  */
-export function mosaicBlocks(image: Size, area: Area): Area[] {
+export function blurBlocks(
+  image: Size,
+  area: Area,
+): { columns: number; rows: number; blocks: Area[] } {
   const smallest = Math.max(
     24,
     Math.min(image.width, image.height) / 25,
@@ -229,14 +233,19 @@ export function mosaicBlocks(image: Size, area: Area): Area[] {
   const spans = (edges: number[]) =>
     edges.slice(1).map((end, i) => ({ start: edges[i] ?? end, end }));
   const columns = spans(cuts(area.x, area.width));
-  return spans(cuts(area.y, area.height)).flatMap((row) =>
-    columns.map((column) => ({
-      x: column.start,
-      y: row.start,
-      width: column.end - column.start,
-      height: row.end - row.start,
-    })),
-  );
+  const rows = spans(cuts(area.y, area.height));
+  return {
+    columns: columns.length,
+    rows: rows.length,
+    blocks: rows.flatMap((row) =>
+      columns.map((column) => ({
+        x: column.start,
+        y: row.start,
+        width: column.end - column.start,
+        height: row.end - row.start,
+      })),
+    ),
+  };
 }
 
 /** 画素（RGBA の並び）の平均の色。色は 0〜255、alpha は 0〜1。透けた画素の色は、透けた分だけ軽く数える */
@@ -317,10 +326,10 @@ function framePath(area: Area, width: number): string {
   );
 }
 
-/** 切り抜いた左上を基準に、最後に付けたモザイクのうち見えている部分を原寸で確認する。 */
+/** 切り抜いた左上を基準に、最後にぼかした範囲のうち見えている部分を原寸で確認する。 */
 export function inspectionCenter({ visible, shapes }: Pick<Picture, 'visible' | 'shapes'>): Point {
   for (const edit of [...shapes].reverse()) {
-    if (edit.tool !== 'mosaic') continue;
+    if (edit.tool !== 'blur') continue;
     const part = intersect(visible, edit.area);
     if (part.width > 0 && part.height > 0)
       return { x: part.x - visible.x + part.width / 2, y: part.y - visible.y + part.height / 2 };

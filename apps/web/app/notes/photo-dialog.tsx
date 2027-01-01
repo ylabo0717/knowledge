@@ -18,7 +18,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../com
 import {
   ArrowUpRightIcon,
   CropIcon,
-  GridIcon,
+  DropletIcon,
   NumberIcon,
   RedoIcon,
   RotateIcon,
@@ -72,7 +72,7 @@ const TOOLS = [
   { tool: 'rect', icon: SquareIcon },
   { tool: 'number', icon: NumberIcon },
   { tool: 'text', icon: TextIcon },
-  { tool: 'mosaic', icon: GridIcon },
+  { tool: 'blur', icon: DropletIcon },
 ] as const satisfies { tool: ImageTool; icon: unknown }[];
 
 /** これより小さなドラッグ（画面の px）は、押しただけとみなす */
@@ -286,9 +286,9 @@ export function PhotoDialog({
         </div>
         <div className="grid gap-2">
           <div role="status" className="empty:hidden">
-            {(tool === 'mosaic' || edits.some((e) => e.tool === 'mosaic')) && (
+            {(tool === 'blur' || edits.some((e) => e.tool === 'blur')) && (
               <p className="m-0 rounded-control border border-notice/30 bg-notice-bg px-4 py-2 text-meta">
-                {t('mosaicNotice')}
+                {t('blurNotice')}
               </p>
             )}
           </div>
@@ -552,11 +552,11 @@ function DraftLabel({ label, visible }: { label: Label; visible: Area }) {
   );
 }
 
-/** 引いている途中の編集。線はできあがりと同じ形で、切り抜きとモザイクは囲んでいる範囲を見せる */
+/** 引いている途中の編集。線はできあがりと同じ形で、切り抜きとぼかしは囲んでいる範囲を見せる */
 function DraftEdit({ drag, visible }: { drag: Drag; visible: Area }) {
   const edit = drawnEdit(drag, 1);
   if (edit === null) return null;
-  if (edit.tool !== 'crop' && edit.tool !== 'mosaic') {
+  if (edit.tool !== 'crop' && edit.tool !== 'blur') {
     return <path d={linePath(edit, visible)} fillRule="evenodd" className="fill-danger" />;
   }
   return (
@@ -567,7 +567,7 @@ function DraftEdit({ drag, visible }: { drag: Drag; visible: Area }) {
       )}
       <rect
         {...edit.area}
-        className={`stroke-accent ${edit.tool === 'mosaic' ? 'fill-fg/40' : 'fill-none'}`}
+        className={`stroke-accent ${edit.tool === 'blur' ? 'fill-fg/40' : 'fill-none'}`}
         strokeWidth={2}
         vectorEffect="non-scaling-stroke"
       />
