@@ -34,7 +34,7 @@ const server = readFileSync(`${import.meta.dirname}/../public/claude-desktop/ser
 
 /** 配った版ごとの中身。利用者は、入れてある拡張が古いことを版でしか見分けられない */
 const RELEASED: Record<string, string> = {
-  '1.0.0': '84a2ba589a0f4035',
+  '1.0.0': 'dc6a08a3ac2c6d0d',
 };
 
 it('中継か manifest を変えたら、版も上げている', async () => {

@@ -10,6 +10,8 @@ import { afterEach, describe, expect, it } from 'vitest';
  */
 const script = `${import.meta.dirname}/../public/claude-desktop/server.mjs`;
 const token = 'kn_secret-value';
+/** だれも待ち受けていない接続先。空いたポートとして OS が割り当てることのない、1024 より小さい番号を使う */
+const nowhere = 'http://127.0.0.1:2/mcp';
 
 const closers: (() => unknown)[] = [];
 afterEach(async () => {
@@ -26,13 +28,14 @@ async function serve(handler: Handler) {
     handler(request, response, body);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const close = () =>
-    new Promise((resolve) => {
-      server.close(resolve);
-      server.closeAllConnections();
-    });
-  closers.push(close);
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`, close };
+  closers.push(
+    () =>
+      new Promise((resolve) => {
+        server.close(resolve);
+        server.closeAllConnections();
+      }),
+  );
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp` };
 }
 
 function start(url: string, secret = token, locale = 'ja') {
@@ -128,9 +131,7 @@ describe('Claude Desktop からの中継', () => {
   });
 
   it('つながらないときと、トークンが使えないときを、違う理由で伝える', async () => {
-    const closed = await serve(() => {});
-    await closed.close();
-    const offline = start(closed.url);
+    const offline = start(nowhere);
     offline.send(call(1));
     const unreachable = (await offline.next()).error.message;
     expect(unreachable).toContain('つながりませんでした（ECONNREFUSED）');
@@ -143,7 +144,7 @@ describe('Claude Desktop からの中継', () => {
     expect(unauthorized).toContain('トークンが無効か、期限が切れています');
     expect(unreachable + unauthorized).not.toContain(token);
 
-    const english = start(closed.url, token, 'en');
+    const english = start(nowhere, token, 'en');
     english.send(call(1));
     expect((await english.next()).error.message).toContain("Couldn't reach knowledge");
   });
@@ -291,13 +292,17 @@ describe('Claude Desktop からの中継', () => {
     expect(await relay.next()).toMatchObject({ id: 2 });
   });
 
-  it('JSON でない行があっても止まらない', async () => {
+  it('JSON でない行や、メッセージでない値の行があっても止まらない', async () => {
     const { url } = await serve((_, response, body) =>
       json(response, { jsonrpc: '2.0', id: JSON.parse(body).id, result: {} }),
     );
     const relay = start(url);
     relay.send('{');
     expect(await relay.next()).toMatchObject({ id: null, error: { code: -32700 } });
+    for (const line of ['null', '1', '"x"']) {
+      relay.send(line);
+      expect(await relay.next()).toMatchObject({ id: null, error: { code: -32600 } });
+    }
     relay.send('');
     relay.send(call(2));
     expect(await relay.next()).toMatchObject({ id: 2, result: {} });

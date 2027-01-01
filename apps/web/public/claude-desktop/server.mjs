@@ -176,6 +176,10 @@ for await (const line of createInterface({ input: process.stdin })) {
     send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
     continue;
   }
+  if (message === null || typeof message !== 'object') {
+    send({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } });
+    continue;
+  }
   if (message.method === 'notifications/cancelled') waiting.get(message.params?.requestId)?.abort();
   relay(message);
 }
