@@ -1,3 +1,5 @@
+/** 公開の確認を開けるか・確定できるか、秘密情報の警告、公開先が変わったときに古い確認を通さないことを、保存の状態との組み合わせで調べる */
+
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { wordsIn } from '../i18n/testing';
 import type { SecretScan } from './api';

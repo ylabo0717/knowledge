@@ -55,15 +55,15 @@ description: 版の設計（自動保存・編集セッション・版の区切�
 | `apps/worker/src/main.ts`                          | `QUEUES.closeIdleSessions` のジョブ（`closeIdleSessions` を呼ぶ）                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `packages/core/src/verification/revision-session/` | モデル（`model.ts`・`publish-target.ts`）、探索（`../explore.ts`）と照合（`../conform.ts`）、テスト（`model.test.ts`・`publish-target.test.ts`・`../explore.test.ts`）                                                                                                                                                                                                                                                                                             |
 
-**同期したコミット: `6015997`**（main のこのコミットの上記のコードと、そのあとに足した修正提案の反映を、モデルが表していることを確かめた）。`publish-target.ts` は、公開先の照合を入れたプルリクエストのコードに合わせて書いた
+### モデルを合わせる
 
-このコミット以降に上の対象が変わったかは次で分かる。何か出たら、その差分をモデルと突き合わせる。
+モデルに写した製品の関数は [scripts/model-sync.json](../../../scripts/model-sync.json) に挙げてある。写したあとに変わると `pnpm test:repo`（CI でも走る）が落ち、変わった関数の名前が出る。
 
-```bash
-git diff --stat 6015997 -- packages/core/src/domain/revision.ts packages/db/src/schema.ts packages/contract/src/index.ts apps/api/src/notes.ts apps/api/src/revisions.ts packages/core/src/usecases/notes.ts packages/adapters/src/notes/postgres.ts apps/worker/src/main.ts
-```
+1. `git diff origin/main -- <ファイル>` と `node scripts/model-sync.mjs show '<ファイル>#<関数>'` を読み、`packages/core/src/verification/revision-session/` のモデルと突き合わせる。
+2. 照合する条件、答え、順番のどれかが違えば、モデルを直して検査を走らせる。
+3. 合っていることを確かめてから `node scripts/model-sync.mjs record verify-revision-sessions` で記録し、変えたコードと一緒にコミットする。走らせて通っただけでは記録しない。
 
-同期したコミットは、変わったコードをモデルが表していると確かめてから、そのコミットに進める。走らせて通っただけでは進めない。
+モデルに写す関数が増えたら、`model-sync.json` の `mirrors` に、値を空にして足す。挙げた関数から呼ぶ関数までは追わないので、答えを変えるものは呼ばれる関数も足す。スキーマ・契約・ハンドラー・ジョブの登録は関数として写していないので、変えたら自分で突き合わせる。
 
 ## 走らせる
 

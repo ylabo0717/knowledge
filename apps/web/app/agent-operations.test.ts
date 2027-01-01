@@ -1,9 +1,7 @@
-import { globSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { contract } from '@knowledge/contract';
-import { getContractRouter, isContractProcedure } from '@orpc/contract';
 import { expect, it } from 'vitest';
 import { exposesToAgents } from '../lib/agent-tools';
+import { apiCallsIn, sources } from '../lib/testing/api-calls';
 
 /**
  * ノートの本文は他人が書いたもので、読んだ AI エージェントが、仕込まれた指示に乗せられうる。
@@ -155,31 +153,13 @@ const WITHOUT_CONFIRM: Record<string, { writes: string[]; why: string }> = {
   },
 };
 
-/**
- * ファイルが使う、API の書き込みの手続き。browserApi をそのまま渡すか、手続きをまとめて変数に入れていて
- * どれを呼ぶか分からないときは、そこまでの名前を返し、書き込むとみなす
- */
-function writesOf(source: string): string[] {
-  const code = source.replaceAll(/^import [\s\S]*?;$|\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
-  const chains = [...code.matchAll(/\bbrowserApi\b(?:\s*\.\s*\w+)*/g)].map(([chain]) =>
-    chain.replaceAll(/\s/g, ''),
-  );
-  const isGet = (chain: string) => {
-    const procedure = getContractRouter(contract, chain.split('.').slice(1));
-    return isContractProcedure(procedure) && procedure['~orpc'].route.method === 'GET';
-  };
-  return [...new Set(chains.filter((chain) => !isGet(chain)))]
-    .map((chain) => chain.replace('browserApi.', ''))
-    .toSorted();
-}
+/** ファイルが使う、API の書き込みの手続き。どれを呼ぶか分からないものは、書き込むとみなす */
+const writesOf = (source: string) =>
+  apiCallsIn(source).flatMap(({ name, route }) => (route?.method === 'GET' ? [] : [name]));
 
 /** 印を自分で付けているか、印の文を必ず受け取る部品を使っている */
 const confirms = (source: string) =>
   /data-agent-confirm=|<(?:ConfirmChange|SettingsFrame|TrySettings)\b/.test(source);
-
-const sources = globSync('{app,components,lib}/**/*.{ts,tsx}')
-  .filter((path) => !/\.test\.|\/testing\//.test(path))
-  .map((path) => ({ path, source: readFileSync(path, 'utf8') }));
 
 it('API に書き込む画面は、AI エージェントが操作するときに人に確かめる。確かめないものは理由を書く', () => {
   const unconfirmed = sources.flatMap(({ path, source }) => {

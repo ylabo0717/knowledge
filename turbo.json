@@ -47,7 +47,8 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/.claude/skills/verify-knowledge/**/*.md",
         "$TURBO_ROOT$/.claude/skills/verify-knowledge/**/*.mjs",
-        "$TURBO_ROOT$/.claude/skills/wording/SKILL.md"
+        "$TURBO_ROOT$/.claude/skills/wording/SKILL.md",
+        "$TURBO_ROOT$/apps/api/src/confirmation-tests.json"
       ]
     }
   }

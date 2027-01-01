@@ -73,8 +73,9 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     try {
       await gate.db.transaction(async (tx) => {
         await tx.delete(schema.comments).where(eq(schema.comments.noteId, noteId));
-        replying = repository.add(comment(uuidV7Ids.newId(), { parentId }));
-        await testDb.untilWaiting(1);
+        ({ finished: replying } = await testDb.untilQueued(() =>
+          repository.add(comment(uuidV7Ids.newId(), { parentId })),
+        ));
       });
       expect(await replying).toEqual({ kind: 'parent_gone' });
     } finally {

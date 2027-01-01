@@ -1,3 +1,5 @@
+/** 原稿の写し、開いた直後の保存状態、保存までの待ち時間、タグの比較を調べる */
+
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { jaNoteWords, wordsIn } from '../i18n/testing';
 import {

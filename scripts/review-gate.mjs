@@ -10,6 +10,7 @@
  *   node scripts/review-gate.mjs record <見直しの名前> <結果のファイル>   見直しを終えて、問題がないことを確かめたあとに記録する
  *   node scripts/review-gate.mjs results                             プルリクエストの説明に貼る、記録した結果を出す
  *   node scripts/review-gate.mjs wording                             /yomiyasu で見直す文章（足した行と変えた行）を出す
+ *   node scripts/review-gate.mjs translation                         日本語と英語の片方だけを変えた所を出す
  *   node scripts/review-gate.mjs check                               pre-push が呼ぶ。標準入力は git が pre-push に渡す行
  */
 import { execFileSync } from 'node:child_process';
@@ -17,15 +18,19 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { declarationsOf } from '@tanstack/oracles/declarations';
+import { oneSidedChanges } from './translations.mjs';
 
 const git = (...args) =>
   execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024 });
+
+/** 比べる元にする main のコミット。main を取り込んでいれば、取り込んだ所 */
+const baseOf = (commit) => git('merge-base', 'origin/main', commit).trim();
 
 const hash = (lines) => createHash('sha256').update(lines.join('\n')).digest('hex');
 
 /** main から変えたファイルと、その差分。ファイルが多くても git を呼ぶ回数が増えないよう、まとめて取ってから分ける */
 const changedFiles = (commit, options, paths) => {
-  const base = git('merge-base', 'origin/main', commit).trim();
+  const base = baseOf(commit);
   const diff = (...more) =>
     git(
       ...['diff', '--no-renames', '--no-ext-diff', '--no-color', ...more, base, commit],
@@ -134,13 +139,43 @@ const DESIGN_PATHS = [
 /** 見直しの対象にしない理由を書いた結果か */
 const isExempt = (result) => /^対象外（.*[^\s）].*）$/.test(result);
 
-/** デザインの結果として読めるか。どの画面で見たかか、見た目が変わらない理由を書かせ、画面を開かずに「問題なし」と記録できないようにする */
-const isDesignReview = (result) => isExempt(result) || /^画面 \/\S*（.*[^\s）].*）$/.test(result);
+/** 「使い方」の写真の置き場 */
+const PHOTOS = 'packages/manual/images/';
+
+/**
+ * デザインの結果として読めるか。どの画面で見たかか、見た目が変わらない理由を書かせ、画面を開かずに「問題なし」と記録できないようにする。
+ * 「使い方」に写っている画面を変えて写真を撮り忘れることが続いたので、撮り直した写真か、撮り直さない理由も書かせる。
+ * 撮り直したと書くだけで済まないよう、その写真がコミットにあり、main から変わっていることも確かめる
+ */
+const isDesignReview = (result, _file, commit) => {
+  if (isExempt(result)) return true;
+  const photos = /^画面 \/\S*（.*[^\s）].*）写真 (.+)$/.exec(result)?.[1];
+  if (photos === undefined) return false;
+  if (/^なし（.*[^\s）].*）$/.test(photos)) return true;
+  const retaken = changedFiles(commit, [], [`:(top)${PHOTOS}`]).map(({ file }) => file);
+  return photos
+    .split('、')
+    .map((photo) => PHOTOS + photo)
+    .every((path) => retaken.includes(path) && contentIn(commit, path) !== undefined);
+};
 
 /** コミットにあるファイルの中身。なければ undefined */
 const contentIn = (commit, path) => {
   const exists = git('ls-tree', '--name-only', '--full-tree', commit, '--', path) !== '';
   return exists ? git('show', `${commit}:${path}`) : undefined;
+};
+
+/** 日本語と英語でそろえる文書。スキルなど、対になる言語のないものは translations.mjs が除く */
+const TRANSLATED_PATHS = [':(top)apps/web/messages', ':(top,glob)**/*.md', ':(top,exclude).claude'];
+
+/** そのコミットで、日本語と英語の片方だけを変えた所 */
+const untranslated = (file, commit) => {
+  const base = baseOf(commit);
+  return oneSidedChanges(
+    file,
+    (path) => contentIn(base, path),
+    (path) => contentIn(commit, path),
+  );
 };
 
 /** 検査の owns（確かめる関数。パッケージからの道で「lib/x.ts#関数名」か「lib/x.ts」）に、そのファイルがあるか */
@@ -189,15 +224,28 @@ const REVIEWS = {
       `3. 結果をファイルに書き、${recordCommand('yomiyasu')} で記録してから push し直す`,
     ],
   },
+  translation: {
+    options: [],
+    paths: TRANSLATED_PATHS,
+    fingerprint: ({ file, diff }, commit) =>
+      untranslated(file, commit).length > 0 ? codeFingerprint({ diff }) : undefined,
+    accepts: isExempt,
+    form: '「対象外（もう片方の言語を変えなくてよい理由）」',
+    steps: [
+      '日本語と英語の片方だけを変えた文章があるので、push を止めました。',
+      '1. node scripts/review-gate.mjs translation が出す所の、もう片方の言語も直してコミットする。両方を変えた所は、記録が要らない',
+      `2. 意味が変わらず直さなくてよい所（誤字の直しなど）は、理由をファイルに書き、${recordCommand('translation')} で記録する`,
+    ],
+  },
   design: {
     ...CODE,
     paths: DESIGN_PATHS,
     accepts: isDesignReview,
-    form: '「画面 <開いたパス>（見たことと結果）」か「対象外（見た目が変わらない理由）」',
+    form: '「画面 <開いたパス>（見たことと結果）写真 <撮り直した「使い方」の写真。例 ja/edit.png、en/edit.png>」か「画面 <開いたパス>（見たことと結果）写真 なし（撮り直さなくてよい理由）」か「対象外（見た目が変わらない理由）」',
     steps: [
       '画面のデザインを見直した記録がないので、push を止めました。',
       '1. 変えた画面を開き、.claude/skills/design/SKILL.md の「目で見て確かめること」に 1 つずつ答える',
-      '2. 当てはまるものを直してコミットし、直した画面をもう一度見る',
+      '2. 当てはまるものを直してコミットし、直した画面をもう一度見る。「使い方」（packages/manual/images）に写っている画面なら、写真を撮り直す',
       `3. ファイルごとの結果をファイルに書き、${recordCommand('design')} で記録する`,
     ],
   },
@@ -271,7 +319,7 @@ const readRecords = (name) => {
 const filesToReview = (name, commit) => {
   const { options, paths, fingerprint } = REVIEWS[name];
   const files = changedFiles(commit, options, paths)
-    .map((changed) => ({ file: changed.file, print: fingerprint(changed) }))
+    .map((changed) => ({ file: changed.file, print: fingerprint(changed, commit) }))
     .filter(({ print }) => print);
   return { files, commit, whole: { file: WHOLE, print: hash(files.map(({ print }) => print)) } };
 };
@@ -325,7 +373,7 @@ const hasOpenPull = (branch) => {
 
 const usage = () => {
   console.error(
-    `使い方: node scripts/review-gate.mjs <record <${Object.keys(REVIEWS).join('|')}> <結果のファイル>|results|wording|check>`,
+    `使い方: node scripts/review-gate.mjs <record <${Object.keys(REVIEWS).join('|')}> <結果のファイル>|results|wording|translation|check>`,
   );
   return 2;
 };
@@ -406,6 +454,13 @@ const wording = () => {
   return 0;
 };
 
+const translation = () => {
+  const { options, paths } = REVIEWS.translation;
+  for (const { file } of changedFiles('HEAD', options, paths))
+    for (const place of untranslated(file, 'HEAD')) console.log(`${file}: ${place}`);
+  return 0;
+};
+
 const check = () => {
   // 人が手で push するときは対象にしない
   // biome-ignore lint/suspicious/noUndeclaredEnvVars: Turborepo のタスクではなく Git フックから呼ぶ
@@ -441,6 +496,6 @@ const check = () => {
   return 1;
 };
 
-const commands = { record, results, wording, check };
+const commands = { record, results, wording, translation, check };
 const [name, ...args] = process.argv.slice(2);
 process.exit(Object.hasOwn(commands, name ?? '') ? commands[name](...args) : usage());

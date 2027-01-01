@@ -1,3 +1,5 @@
+/** 作成の応答と移動先の組み合わせで、別のノートの URL を書き換えないことを調べる */
+
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import {
   type AutosaveEvent,

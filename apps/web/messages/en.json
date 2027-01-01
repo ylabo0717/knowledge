@@ -44,7 +44,7 @@
     "CONFLICT": "This was updated on another screen. Check the latest content.",
     "NOTE_BEING_EDITED": "Someone else is editing this note. Wait until they finish, or take over editing, and then try again.",
     "PARAGRAPHS_UNAVAILABLE": "Couldn't check the suggestion because the note is too long or too complex to read its paragraphs and headings. Nothing was changed.",
-    "SUGGESTION_NOT_FOUND": "This suggested edit doesn't exist, or you don't have permission to view it",
+    "SUGGESTION_NOT_FOUND": "This suggestion doesn't exist, or you don't have permission to view it",
     "SUGGESTION_CLOSED": "This suggestion was already applied, declined, or withdrawn.",
     "SUGGESTION_OUTDATED": "The draft or the other note changed after this suggestion was made, so it can't be applied as is. Nothing was changed. Check the current draft.",
     "NOTE_PRIVATE": "You can't add co-editors to a private note. Change its visibility, and then try again.",
@@ -1607,7 +1607,7 @@
     },
     "unsettled": "Couldn't confirm whether your changes were saved (the connection was lost or there was a server problem)",
     "aiGeneratedHelp": "About AI generated",
-    "suggestionChanged": "The draft changed on another screen while the suggestion was being applied. The current draft is now loaded, so check the suggestion again."
+    "suggestionChanged": "The draft changed on another screen before the suggestion was added. The current draft is now loaded, so check the suggestion again."
   },
   "SecretWarning": {
     "found": "We found text that may contain secrets, such as passwords or access keys. Make sure it's OK for other people to see.",
@@ -1810,11 +1810,25 @@
     "close": "Close"
   },
   "Suggestions": {
-    "open": "Suggested edits ({count})",
-    "title": "Suggested edits",
+    "text": {
+      "open": "Suggested edits ({count})",
+      "title": "Suggested edits",
+      "failed": "Couldn't load the suggested edits.",
+      "none": "No suggested edits to review",
+      "agent": "Apply a suggested edit to the draft, decline it, or mark it as done",
+      "apply": "Apply to draft",
+      "applied": "{published, select, true {Applied to the draft. The published note hasn't changed.} other {Applied to the draft}}"
+    },
+    "relation": {
+      "open": "Suggested relations ({count})",
+      "title": "Suggested relations",
+      "failed": "Couldn't load the suggested relations.",
+      "none": "No suggested relations to review",
+      "agent": "Accept a suggested relation to another note and add it to the draft, or decline it",
+      "apply": "Accept",
+      "applied": "{published, select, true {Added to the draft. Readers will see it the next time you publish.} other {Added to the draft. Readers will see it when you publish.}}"
+    },
     "loading": "Loading…",
-    "failed": "Couldn't load the suggested edits.",
-    "none": "No suggested edits to review",
     "noHeading": "Before the first heading",
     "category": {
       "typo": "Typo",
@@ -1836,18 +1850,18 @@
     "from": "Via {name}",
     "evidence": "Source: ",
     "of": "{action}: {text}",
-    "agent": "Apply a suggested edit to the draft, decline it, or mark it as done",
-    "apply": "Apply to draft",
+    "openOther": "Open the other note",
+    "problem": "{reason, select, duplicate {This relation has already been added} target_not_found {The other note doesn't exist or isn't published} source_evidence_not_found {The supporting text isn't in this note} source_evidence_ambiguous {The supporting text appears in several sections of this note} target_evidence_not_found {The supporting text isn't in the other note} target_evidence_ambiguous {The supporting text appears in several sections of the other note} too_complex {Couldn't check the supporting text because the note is too long or too complex} other {This relation can't be added}}",
     "copy": "Copy suggestion",
     "decline": "Decline",
     "handle": "Mark as done",
     "outcome": {
-      "applied": "{published, select, true {Applied to the draft. The published note hasn't changed.} other {Applied to the draft}}",
       "declined": "Declined",
       "handled": "Marked as done",
       "withdrawn": "Already withdrawn by its sender"
     },
     "kept": "Couldn't apply the suggested edit. You kept writing while it was being applied, so the text wasn't changed back. Check the text.",
+    "unconfirmed": "Couldn't confirm whether the suggested relation was accepted. If the suggestion is still there, accept it again.",
     "unsettled": "Couldn't confirm whether this was completed. Check your connection, and then try again.",
     "close": "Close"
   },

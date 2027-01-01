@@ -86,11 +86,12 @@ describe('前回の合格を使い回す条件', () => {
     );
   });
 
-  it('画面のテストは、文言と突き合わせるスキルの文書が変わればやり直す', () => {
+  it('画面のテストは、突き合わせるスキルの文書と API の検査の一覧が変わればやり直す', () => {
     expect(Object.keys(tasks.get('@knowledge/web#test')?.inputs ?? {})).toEqual(
       expect.arrayContaining([
         '../../.claude/skills/verify-knowledge/features/web-notes.md',
         '../../.claude/skills/wording/SKILL.md',
+        '../api/src/confirmation-tests.json',
       ]),
     );
   });

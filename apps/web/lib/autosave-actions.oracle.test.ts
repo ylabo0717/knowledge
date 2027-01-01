@@ -1,3 +1,5 @@
+/** 操作ごとに、操作後の状態と次に送る要求を照合する。場面（開始時の状態、操作列、最後に期待する項目）は testing/autosave-*.ts に置く */
+
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import {
   additionFailed,

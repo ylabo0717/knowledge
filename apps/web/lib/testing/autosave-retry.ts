@@ -1,3 +1,5 @@
+/** 新規作成、応答が届かなかったあとの再送、引き継ぎ中の読み直しの場面 */
+
 import { draft, note, type Scenario, start } from './autosave-scenario';
 
 // 作成前の状態をテストの外で作ると、作成時の誤りを検査できない。開くときの指定だけを渡す。

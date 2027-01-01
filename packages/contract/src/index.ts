@@ -3322,7 +3322,7 @@ const errors = {
   },
   SUGGESTION_NOT_FOUND: {
     status: 404,
-    message: '修正提案が見つからないか、閲覧する権限がありません',
+    message: '提案が見つからないか、閲覧する権限がありません',
   },
   ORIGINAL_NOT_PLAIN: {
     status: 422,

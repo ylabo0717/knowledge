@@ -1,3 +1,5 @@
+/** 本文に入っていない添付が残っている間、画面の状態が「保存済み」にならないことを、保存の状態と添付の数の組み合わせで調べる */
+
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { type AutosaveState, shownStatus } from './autosave';
 import { draft, note, start } from './testing/autosave-scenario';

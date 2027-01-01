@@ -7,7 +7,7 @@ import { hint } from '../styles';
 export function useRelationText() {
   const t = useTranslations('Publish');
   const { displayTitle } = useNoteWords();
-  return ({ kind, condition, note }: DraftRelation) => {
+  return ({ kind, condition, note }: Pick<DraftRelation, 'kind' | 'condition' | 'note'>) => {
     const relation = t(`relations.kind.${kind}`, {
       note: note
         ? t('relations.title', { title: displayTitle(note.title) })

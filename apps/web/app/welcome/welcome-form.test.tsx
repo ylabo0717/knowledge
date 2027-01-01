@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ORPCError } from '@orpc/client';
 import { Activity, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -65,5 +66,17 @@ it('保存を待つ間にほかのページへ移っていたら、あとから�
   await submit();
   await page(false);
   await finish();
+  expect(replace).not.toHaveBeenCalled();
+});
+
+it('ほかの画面で先に変えていたら、読み直すよう知らせて移らず、もう一度押しても、ほかの画面の変更を上書きしない', async () => {
+  update.mockReset().mockRejectedValue(new ORPCError('CONFLICT', { defined: true, status: 409 }));
+  await submit();
+  expect(document.body.textContent).toContain(
+    'ほかの画面で変更されました。ページを再読み込みしてください。',
+  );
+  await submit();
+  expect(update).toHaveBeenCalledTimes(2);
+  expect(update.mock.lastCall?.[0]).toMatchObject({ baseDisplayName: '山田' });
   expect(replace).not.toHaveBeenCalled();
 });

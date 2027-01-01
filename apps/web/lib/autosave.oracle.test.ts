@@ -32,6 +32,7 @@ const LAWS: Record<string, (fact: Fact) => boolean> = {
   // 修正提案を反映したら、何も書いていないのに、反映する前の内容で上書きしない
   反映を書き戻さない: ({ sentBeforeApplied }) => !sentBeforeApplied,
   付ける操作を失わない: ({ label, additionUntold }) => label !== 'saved' || !additionUntold,
+  採用を失わない: ({ label, adoptionUntold }) => label !== 'saved' || !adoptionUntold,
   // ほかで書かれていないのに、自分の保存と食い違ったとして止めない
   食い違いは本当: ({ label, othersWrote }) => othersWrote || label !== 'stopped',
   見ていない内容を上書きしない: ({ sent }) => sent?.baseSeen !== false,
@@ -278,6 +279,21 @@ const SCOPES: Scope[] = [
     depth: 7,
   },
   {
+    name: '関係の提案を採用しながら書く',
+    opening: '関係の付いたノート',
+    moves: [
+      '「甲」と書く',
+      ...NETWORK,
+      '関係の提案を採用する',
+      'ほかの画面が、修正提案を見送る',
+      'ほかの画面が「丁」と保存する',
+      '付いている関係を外す',
+      '公開の確認を開く',
+      '公開を確定する',
+    ],
+    depth: 7,
+  },
+  {
     name: '関係を付けながら書く',
     opening: '関係の付いたノート',
     moves: [
@@ -346,6 +362,8 @@ const REACH: Record<string, (fact: Fact) => boolean> = {
     announced !== null && move === '公開中の版の確認が返る',
   関係を外せた: ({ relationsAnswered, label }) => relationsAnswered && label === 'saved',
   修正提案を反映できた: ({ appliedTrue, label }) => appliedTrue === true && label === 'saved',
+  関係の提案を採用できた: ({ adopted, appliedTrue, label }) =>
+    adopted && appliedTrue === true && label === 'saved',
   反映を断られて元に戻した: ({ refusedApplied, before, after }) =>
     refusedApplied && before !== after,
   秘密情報を確かめて公開した: ({ sent }) => sent?.confirmsSecrets === true,
@@ -552,6 +570,17 @@ oracleProperty({
               state: { ...next.state, relationToAdd: undefined, status: { kind: 'idle' } },
               save: null,
             }
+          : next;
+      }),
+    },
+    {
+      name: '応答を失った関係の提案の採用を忘れる',
+      law: '採用を失わない',
+      history: { enumerated: '関係の提案を採用しながら書く' },
+      driver: broken((state, event) => {
+        const next = transition(state, event);
+        return event.type === 'failed'
+          ? { ...next, state: { ...next.state, lastSuggestion: undefined } }
           : next;
       }),
     },
