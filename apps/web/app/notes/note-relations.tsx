@@ -21,6 +21,7 @@ import {
   createdNote,
   removalFailed,
 } from '../../lib/autosave';
+import { wholeChars } from '../../lib/body-quote';
 import { actionButton, actions, alert, hint } from '../styles';
 import { isUnseen, useRelationText } from './draft-relations';
 import { useDraftRelations } from './publish-dialog';
@@ -145,10 +146,7 @@ export function NoteRelations({
                   kind: 'supplements',
                   condition: '',
                   // 行ごと選ぶと、後ろの改行も入る。長さで切って半分になった絵文字は送れないので落とす
-                  here: selectedText()
-                    .trim()
-                    .slice(0, RELATION_EVIDENCE_MAX_LENGTH)
-                    .replace(/[\uD800-\uDBFF]$/, ''),
+                  here: wholeChars(selectedText().trim().slice(0, RELATION_EVIDENCE_MAX_LENGTH)),
                   other: '',
                 });
               }}

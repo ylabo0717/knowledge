@@ -62,7 +62,7 @@ export function relationPlacesIn(text: RelationText): RelationPlaces {
       return { anchor: starts[i]?.anchor ?? null, own: shown(text.body, { start, end }, part) };
     });
   };
-  const find = ({ heading, evidence }: RelationPlace) => {
+  const findQuote = (heading: string | null, quotes: readonly string[]) => {
     const range =
       heading === null
         ? { start: 0, end: text.headings[0]?.offset ?? text.body.length }
@@ -70,11 +70,12 @@ export function relationPlacesIn(text: RelationText): RelationPlaces {
     if (range === null) return null;
     const section = sections.get(heading) ?? shown(text.body, range, markup);
     sections.set(heading, section);
-    const found = quotesOf(evidence).find((quote) => section.includes(quote));
+    const found = quotes.find((quote) => section.includes(quote));
     if (found === undefined) return null;
     const at = text.headings.find((h) => h.anchor === heading);
     return { heading: at ? { text: at.text, anchor: at.anchor } : null, text: found };
   };
+  const find = ({ heading, evidence }: RelationPlace) => findQuote(heading, quotesOf(evidence));
   return {
     find,
     locate({ heading, evidence }) {
@@ -83,7 +84,7 @@ export function relationPlacesIn(text: RelationText): RelationPlaces {
       owns ??= ownTexts();
       const [first, second] = owns.filter(({ own }) => quotes.some((quote) => own.includes(quote)));
       if (second) return 'ambiguous';
-      return (first && find({ heading: first.anchor, evidence })) ?? 'not_found';
+      return (first && findQuote(first.anchor, quotes)) ?? 'not_found';
     },
   };
 }

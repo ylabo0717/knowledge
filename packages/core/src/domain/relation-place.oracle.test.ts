@@ -122,8 +122,10 @@ oracleProperty({
       const place = { heading, evidence: evidence[quote] };
       observe('1 度目', locate(place));
       // 同じ節を続けて調べても、付けたあとに節を指して確かめ直しても変わらない
-      const again = heading === undefined ? null : find({ ...place, heading });
-      observe('2 度目', heading === undefined ? locate(place) : (again ?? 'not_found'));
+      observe(
+        '2 度目',
+        heading === undefined ? locate(place) : (find({ ...place, heading }) ?? 'not_found'),
+      );
     } catch (error) {
       observe('1 度目', String(error));
     }
