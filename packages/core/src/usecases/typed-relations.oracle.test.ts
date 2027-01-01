@@ -48,7 +48,14 @@ const histories: Input[] = [...[0, 1, 2, 3].map(sequences), crowded].flatMap((se
 const viewer: Viewer = { kind: 'token', userId: 'u-1', tokenId: 't-1', scopes: ['notes:read'] };
 const at = new Date('2026-12-01T00:00:00Z');
 const summary = (id: string, revision: number) =>
-  ({ id, title: id, revision, status: 'normal', updatedAt: at }) as NoteSummary;
+  ({
+    id,
+    title: id,
+    tags: [] as string[],
+    revision,
+    status: 'normal',
+    updatedAt: at,
+  }) as NoteSummary;
 const BODY = '# ここ\n起点の文\n# べつ\n別の文\n';
 
 /** 節を特定できないリンクの相手。ノート全体を求めたときだけ、種類のある関係と場所を分け合う */

@@ -59,7 +59,13 @@ describe('connectionReasonsFrom の根拠の文', () => {
     ['前に「 **重要**」と *書いた*', '前に「 **重要**」と 書いた'],
     ['前に「**重要**」と *書いた*', '前に「**重要**」と 書いた'],
   ])('%s は、題に入っている記号だけを残す', (body, expected) => {
-    const published = (id: string, text: string) => ({ id, revision: 1, body: text, headings: [] });
+    const published = (id: string, text: string) => ({
+      id,
+      revision: 1,
+      body: text,
+      headings: [],
+      tags: [],
+    });
     const [reason] = connectionReasonsFrom(
       published('a', body),
       mentionsIn(body, { start: 0, end: body.length }),

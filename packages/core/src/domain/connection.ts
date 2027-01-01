@@ -10,11 +10,13 @@ import {
   type LinkContext,
   type LinkedNote,
   type Note,
+  type NoteSummary,
   type PublishedNote,
   sectionRange,
 } from './note.js';
 import type { NoteRelation, RelationKind } from './relation.js';
 import { lineExcerptAt } from './search.js';
+import { tagKey } from './tag.js';
 
 /** 一度に調べるエラーコードの数の上限。コードごとに索引を引くので、コードの一覧のような本文でも引く回数を抑える */
 export const CONNECTION_CODES_MAX = 20;
@@ -72,7 +74,9 @@ export interface TypedRelation extends PublishedNote {
 /**
  * 候補に挙げた理由。evidence は起点で言及しているところ。
  * title_mention: かぎ括弧の中の文字が相手の題と同じ。sameTitle は、同じ題のノートがほかにもあるか。
- * same_identifier: 同じエラーコード（identifier）が相手にもある。targetEvidence は相手の本文でコードが出るところで、題にだけあれば null
+ * same_identifier: 同じエラーコード（identifier）が相手にもある。targetEvidence は相手の本文でコードが出るところで、題にだけあれば null。
+ * sharedTags は、両方のノートに付いているタグ。同じ表記のコードが同じシステムのものかを、本文から推し量って言い切らず、書いた人が付けたタグを
+ * 手掛かりとして添える。なければ、同じシステムかは分からない
  */
 export type ConnectionReason =
   | { kind: 'title_mention'; sameTitle: boolean; evidence: ConnectionEvidence }
@@ -81,6 +85,7 @@ export type ConnectionReason =
       identifier: string;
       evidence: ConnectionEvidence;
       targetEvidence: ConnectionEvidence | null;
+      sharedTags: string[];
     };
 
 /** 起点からリンクしていないが、起点の文字から見つけた候補 */
@@ -313,6 +318,28 @@ export function rankCandidates(
     .map(({ candidate }) => candidate);
 }
 
+/** 両方のノートに付いているタグ。表記と順は起点のもの */
+function sharedTagsOf(source: readonly string[], target: readonly string[]): string[] {
+  const keys = new Set(target.map(tagKey));
+  return source.filter((name) => keys.has(tagKey(name)));
+}
+
+/**
+ * rankCandidates で並べた候補のうち、コードだけが同じものを、起点と共通のタグがあるものから先に並べ直す。題への言及があるものは、その前のまま。
+ * タグを付けていないノートもあるので、共通のタグがなくても外さない
+ */
+export function preferSharedTags(
+  sourceTags: readonly string[],
+  { titles }: ConnectionMentions,
+  candidates: readonly PublishedNote[],
+): PublishedNote[] {
+  const groupOf = ({ note }: PublishedNote) => {
+    if (titles.has(note.title)) return 0;
+    return sharedTagsOf(sourceTags, note.tags).length > 0 ? 1 : 2;
+  };
+  return candidates.toSorted((a, b) => groupOf(a) - groupOf(b));
+}
+
 function rankOf(
   { titles, codes }: ConnectionMentions,
   title: string,
@@ -332,14 +359,18 @@ function rankOf(
  * 起点の本文は候補ごとに読み直さない
  */
 export function connectionReasonsFrom(
-  source: PublishedText,
+  source: PublishedText & Pick<NoteSummary, 'tags'>,
   { titles, codes }: ConnectionMentions,
-): (target: PublishedText & { title: string }, sameTitle: boolean) => ConnectionReason[] {
+): (
+  target: PublishedText & Pick<NoteSummary, 'title' | 'tags'>,
+  sameTitle: boolean,
+) => ConnectionReason[] {
   const sourceMarkup = markupOf(source.body);
   return (target, sameTitle) => {
     const targetMarkup = markupOf(target.body);
     const mentionedAt = titles.get(target.title);
     const titleCodes = firstCodes(target.title);
+    const sharedTags = sharedTagsOf(source.tags, target.tags);
     const bodyCodes = firstCodes(visibleText(target.body, targetMarkup));
     return [
       ...(mentionedAt === undefined
@@ -362,6 +393,7 @@ export function connectionReasonsFrom(
             evidence: evidenceAt(source, sourceMarkup, code.at, code.text),
             targetEvidence:
               found === undefined ? null : evidenceAt(target, targetMarkup, found.at, found.text),
+            sharedTags,
           },
         ];
       }),

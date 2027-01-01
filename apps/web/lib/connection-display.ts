@@ -111,7 +111,11 @@ export function connectionGroups(
   const reasonLabel = (reason: Reason): string =>
     reason.kind === 'title_mention'
       ? t('mention', { range, sameTitle: reason.sameTitle ? 'yes' : 'no' })
-      : t('identifier', { identifier: reason.identifier });
+      : t('identifier', {
+          identifier: reason.identifier,
+          count: reason.sharedTags.length,
+          tags: reason.sharedTags.map((name) => t('tag', { name })).join(''),
+        });
   const targetOf = (reason: Reason) =>
     reason.kind === 'same_identifier' ? reason.targetEvidence : null;
 

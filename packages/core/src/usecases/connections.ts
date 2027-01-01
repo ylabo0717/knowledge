@@ -12,6 +12,7 @@ import {
   type Mention,
   mentionsIn,
   type PublishedRelation,
+  preferSharedTags,
   rankCandidates,
   type TypedRelation,
 } from '../domain/connection.js';
@@ -27,6 +28,12 @@ import { publishedPlaces } from './published-places.js';
  * 続くノートでも、手間を抑える
  */
 const CHECKED_RELATIONS_MAX = 50;
+
+/**
+ * 共通のタグで並べ直す候補の数。返す件数（契約の CONNECTIONS_MAX_LIMIT まで）によらず、並びの先頭からこの件数で並べ直し、
+ * limit を変えても並びが変わらないようにする
+ */
+const TAGGED_CANDIDATES = 20;
 
 const NO_MENTIONS: ConnectionMentions = { titles: new Map(), codes: [], codesOmitted: false };
 
@@ -117,12 +124,17 @@ export async function listConnections(
   const linked = relations.filter((r) => r.direction === 'outgoing');
   const excluded = new Set([source.id, ...[...typed, ...linked].map((r) => r.note.id)]);
   const first = requested.slice(0, room);
-  // 候補を置ける件数と、残りがあるかを知るための 1 件
-  const enough = room - first.length + 1;
-  const found = await findCandidates(deps, viewer, mentions, titled, excluded, enough);
+  // 候補を置ける件数。起点にタグがあれば、共通のタグのあるものを選べるよう、返す件数より多くから選ぶ
+  const slots = room - first.length;
+  const compared = source.tags.length > 0 && slots > 0 ? Math.max(slots, TAGGED_CANDIDATES) : slots;
+  // 残りがあるかを知るために 1 件多く探す
+  const found = await findCandidates(deps, viewer, mentions, titled, excluded, compared + 1);
   const candidates = rankCandidates(mentions, found);
 
-  const picked = candidates.slice(0, room - first.length);
+  const picked = preferSharedTags(source.tags, mentions, candidates.slice(0, compared)).slice(
+    0,
+    slots,
+  );
   const typedRelations = typed.slice(0, limit - first.length - picked.length);
   const last = around.slice(0, limit - typedRelations.length - first.length - picked.length);
   const suggestions = await withReasons(deps, viewer, source, mentions, picked, titled);
@@ -269,7 +281,7 @@ async function withReasons(
     const [body] = await deps.notes.findPublishedBodies([note.id], viewer.userId);
     if (body?.revision !== revision) continue;
     const sameTitle = titled.some((t) => t.note.title === note.title && t.note.id !== note.id);
-    const reasons = reasonsFor({ ...body, title: note.title }, sameTitle);
+    const reasons = reasonsFor({ ...body, title: note.title, tags: note.tags }, sameTitle);
     if (reasons.length > 0) suggestions.push({ note, revision, reasons });
   }
   return suggestions;

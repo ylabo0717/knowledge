@@ -57,6 +57,7 @@ const sameCode = (anchor: string | null): Reason => ({
   identifier: 'ERR_42',
   evidence: evidenceIn(anchor),
   targetEvidence: null,
+  sharedTags: [],
 });
 
 /** ノート全体（見出しなし）で取ったつながり */

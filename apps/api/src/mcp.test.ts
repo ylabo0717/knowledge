@@ -772,6 +772,7 @@ describe('MCP（/mcp）', () => {
       const created = await call<Draft>(ai, 'create_note', {
         title,
         markdown,
+        tags: ['連携'],
         idempotencyKey: crypto.randomUUID(),
       });
       await publishSeen(ai, created);
@@ -805,6 +806,7 @@ describe('MCP（/mcp）', () => {
       'title_mention',
       'same_identifier',
     ]);
+    expect(found.suggestions[0]?.reasons[1]).toMatchObject({ sharedTags: ['連携'] });
     const rest = await s.app.request(
       `/api/v1/notes/${list}/connections?revision=1&heading=ERR_42`,
       { headers: { authorization: `Bearer ${secret}` } },

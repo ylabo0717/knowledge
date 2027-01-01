@@ -53,6 +53,7 @@ const sameCode: Reason = {
   identifier: 'ERR_42',
   evidence: here,
   targetEvidence: there,
+  sharedTags: [],
 };
 
 /** 節「対処」（heading が null ならノート全体）を求めた応答 */
@@ -74,8 +75,8 @@ const connections = (
   ...found,
 });
 
-const labels = (found: NoteConnections) =>
-  connectionGroups(found, t).flatMap((group) =>
+const labels = (found: NoteConnections, words = t) =>
+  connectionGroups(found, words).flatMap((group) =>
     group.items.flatMap((item) => item.reasons.map((reason) => reason.label)),
   );
 
@@ -177,6 +178,16 @@ describe('connectionGroups', () => {
     ).toEqual(['この節でタイトルに言及（同じタイトルのノートがほかにもあります）']);
     expect(labels(connections({ suggestions: [{ note, reasons: [mention] }] }, null))).toEqual([
       'このノートでタイトルに言及',
+    ]);
+  });
+
+  it('同じコードの候補は、共通のタグがあればすべて示す', () => {
+    const suggestions = [{ note, reasons: [{ ...sameCode, sharedTags: ['画像変換', 'CLI'] }] }];
+    expect(labels(connections({ suggestions }))).toEqual([
+      '同じコード ERR_42（共通のタグ「画像変換」「CLI」）',
+    ]);
+    expect(labels(connections({ suggestions }), wordsIn('Connections', 'en'))).toEqual([
+      'Same code ERR_42 (shared tags: “画像変換” “CLI”)',
     ]);
   });
 

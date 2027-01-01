@@ -6,6 +6,8 @@ import { type ConnectionDeps, listConnections } from './connections.js';
 /** 索引に並ぶ、起点と同じコードを持つノートの状態 */
 const STATES = [
   '候補',
+  // 起点と同じタグが付いている（起点にタグがなければ、ほかの候補と同じ）
+  '同じタグ',
   // 索引の版が、公開中の版より古い
   '索引が古い',
   // 索引に残っているが、もう一覧に並ばない
@@ -27,12 +29,16 @@ interface Input {
   /** 索引の並びの順 */
   states: State[];
   limit: number;
+  /** 起点にタグが付いているか */
+  tagged: boolean;
 }
 
 const sequences = (length: number): State[][] =>
   length === 0 ? [[]] : sequences(length - 1).flatMap((s) => STATES.map((next) => [...s, next]));
 const histories: Input[] = [0, 1, 2, 3].flatMap((length) =>
-  sequences(length).flatMap((states) => [1, 2, 3].map((limit) => ({ states, limit }))),
+  sequences(length).flatMap((states) =>
+    [1, 2, 3].flatMap((limit) => [false, true].map((tagged) => ({ states, limit, tagged }))),
+  ),
 );
 
 const viewer: Viewer = {
@@ -44,13 +50,13 @@ const viewer: Viewer = {
 const at = new Date('2026-12-01T00:00:00Z');
 const BODY = 'ERR_1 が出る。';
 
-const summary = (id: string, updatedAt: Date, revision: number): NoteSummary => ({
+const summary = (id: string, updatedAt: Date, revision: number, tags: string[]): NoteSummary => ({
   id,
   owner: { id: 'u-1', handle: 'alice', displayName: 'アリス', disabled: false },
   published: true,
   title: id,
   number: 1,
-  tags: [],
+  tags,
   emoji: null,
   aiGenerated: false,
   revision,
@@ -62,12 +68,17 @@ const summary = (id: string, updatedAt: Date, revision: number): NoteSummary => 
   updatedAt,
 });
 
-function setup(states: readonly State[]) {
-  const source = summary('起点', at, 1);
+function setup({ states, tagged }: Input) {
+  const source = summary('起点', at, 1, tagged ? ['運用', 'ImgConv'] : []);
   // 前にあるものほど新しい。起点は索引ではいちばん前にある
   const targets = states.map((state, i) => ({
     state,
-    note: summary(`相手${i}`, new Date(at.getTime() - i * 1000), 2),
+    note: summary(
+      `相手${i}`,
+      new Date(at.getTime() - i * 1000),
+      2,
+      state === '同じタグ' ? ['imgconv', '画像'] : ['通信'],
+    ),
     indexed: state === '索引が古い' ? 1 : 2,
   }));
   const index = [{ note: source, indexed: 1 }, ...targets];
@@ -135,21 +146,31 @@ function setup(states: readonly State[]) {
 }
 
 /** 約束から決める答え。リンク済みのノートは関係（relations）として先に数える */
-function model({ states, limit }: Input) {
+function model({ states, limit, tagged }: Input) {
   const linked = states.filter((s) => s === 'リンク済み').length;
   const candidates = states.flatMap((state, i) =>
-    state === '候補' || UNCONFIRMED.includes(state) ? [{ state, id: `相手${i}` }] : [],
+    state === '候補' || state === '同じタグ' || UNCONFIRMED.includes(state)
+      ? [{ state, id: `相手${i}` }]
+      : [],
   );
   const room = Math.max(0, limit - linked);
-  const picked = candidates.slice(0, room);
+  const isShared = ({ state }: { state: State }) => tagged && state === '同じタグ';
+  const picked = [
+    ...candidates.filter(isShared),
+    ...candidates.filter((candidate) => !isShared(candidate)),
+  ].slice(0, room);
   return {
     suggestions: picked
-      .filter(({ state }) => state === '候補')
-      .map(({ id }) => ({ id, revision: 2, reasons: ['same_identifier'] })),
+      .filter(({ state }) => !UNCONFIRMED.includes(state))
+      .map((candidate) => ({
+        id: candidate.id,
+        revision: 2,
+        reasons: [{ kind: 'same_identifier', sharedTags: isShared(candidate) ? ['ImgConv'] : [] }],
+      })),
     truncated: linked + candidates.length > limit,
     bodiesRead: picked.length,
-    // 返せる件数と、残りがあるかを知るための 1 件
-    asked: [room + 1],
+    // 返せる件数（起点にタグがあれば、並べ直す 20 件）と、残りがあるかを知るための 1 件
+    asked: [(tagged && room > 0 ? 20 : room) + 1],
   };
 }
 
@@ -159,19 +180,23 @@ oracleProperty({
     'src/usecases/connections.ts#listConnections',
     'src/usecases/connections.ts#findByCode',
     'src/usecases/connections.ts#withReasons',
+    'src/domain/connection.ts#preferSharedTags',
+    'src/domain/connection.ts#sharedTagsOf',
   ],
   law: {
     statement:
-      '索引に何がどの順に残っていても、同じコードのあるノートは、いま読めて索引の版が公開中の版と同じもので、まだリンクしていないものを索引の順に limit 件まで選び、理由を確かめられたものだけを返す。truncated もそのノートだけで数え、本文は選んだ候補の分だけ読む。索引に頼むのは、返せる件数と、残りがあるかを知るための 1 件だけ。',
+      '索引に何がどの順に残っていても、同じコードのあるノートは、いま読めて索引の版が公開中の版と同じもので、まだリンクしていないものを起点と共通のタグがあるもの、ないものの順に、それぞれ索引の順に limit 件まで選び、理由を確かめられたものだけを返す。truncated もそのノートだけで数え、本文は選んだ候補の分だけ読む。索引に頼むのは、返せる件数（起点にタグがあれば 20 件）と、残りがあるかを知るための 1 件だけ。',
     authority: 'listConnections・findByCode・withReasons のコメント、connections.test.ts',
     limits:
       'コードは 1 つ、相手は 3 件まで。コードごとの並びのまとめ方は connection.test.ts で、索引の並びは接続口の共通テストで確かめる。',
   },
   histories,
-  label: ({ states, limit }) => `${states.join('・') || '相手なし'}（limit ${limit}）`,
+  label: ({ states, limit, tagged }) =>
+    `${states.join('・') || '相手なし'}（limit ${limit}、起点のタグ${tagged ? 'あり' : 'なし'}）`,
   model,
-  driver: async ({ states, limit }, observe) => {
-    const s = setup(states);
+  driver: async (input, observe) => {
+    const s = setup(input);
+    const { limit } = input;
     try {
       const result = await listConnections(s.deps, viewer, { id: '起点', revision: 1, limit });
       observe(
@@ -181,7 +206,10 @@ oracleProperty({
               suggestions: result.suggestions.map(({ note, revision, reasons }) => ({
                 id: note.id,
                 revision,
-                reasons: reasons.map(({ kind }) => kind),
+                reasons: reasons.map((reason) => ({
+                  kind: reason.kind,
+                  ...(reason.kind === 'same_identifier' && { sharedTags: reason.sharedTags }),
+                })),
               })),
               truncated: result.truncated,
               bodiesRead: s.bodiesRead(),
