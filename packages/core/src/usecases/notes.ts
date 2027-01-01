@@ -1,4 +1,9 @@
-import { attachmentIdsIn, newAttachmentWriters, writersOf } from '../domain/attachment.js';
+import {
+  attachmentIdsIn,
+  newAttachmentWriters,
+  writerLookup,
+  writersOf,
+} from '../domain/attachment.js';
 import {
   type DraftEdit,
   type DraftEditRefusal,
@@ -283,8 +288,7 @@ export async function createNote(
     ? await inheritedWriters(deps.notes, viewer, source, input.body)
     : {
         attachmentWriters: newAttachmentWriters('', input.body, viewer.userId),
-        // 誰が書いた本文かを調べられないときは、誰でも読めるノートにだけリンクさせる。利用者でない ID は、公開のノートしか読めない
-        inheritedWriterIds: sourceId === undefined ? [] : [sourceId],
+        inheritedWriterIds: sourceId === undefined ? [] : [UNKNOWN_WRITER_ID],
       };
   const created = await deps.notes.create({
     id,
@@ -1026,6 +1030,12 @@ async function draftWriters(
   ];
 }
 
+/**
+ * 誰が書いた本文かを調べられないときの、書いた人の ID。どの利用者の ID でもないので、誰でも読めるノートにだけリンクする。要求の値は使わない。
+ * ほかの人の ID を渡されると、その人が読めるノートかどうかがリンクの有無で分かる
+ */
+const UNKNOWN_WRITER_ID = '00000000-0000-0000-0000-000000000000';
+
 /** viewer が、下書き source をもとにした本文 body でノートを作るときの、書いた人の記録 */
 async function inheritedWriters(
   notes: Pick<NoteRepository, 'listWriters' | 'listAttachmentWriters'>,
@@ -1033,14 +1043,22 @@ async function inheritedWriters(
   source: NoteDraft,
   body: string,
 ): Promise<Pick<NoteCreation, 'attachmentWriters' | 'inheritedWriterIds'>> {
-  const [writers, inheritedWriterIds] = await Promise.all([
-    notes.listAttachmentWriters(source.id),
+  const ownerId = viewer.userId;
+  const [recorded, inheritedWriterIds] = await Promise.all([
+    // ファイルを読めるのは、上げた本人が書き入れたノートだけ。作る人だけの記録にすると、共同編集者の入れた画像が、もとのノートを
+    // 完全に消したあと読めなくなる。引き継げるのは持ち主だけ。共同編集者が作ったノートに引き継ぐと、持ち主がほかの人に見せていない
+    // 画像まで、共同編集者が誰にでも見せられる
+    source.ownerId === ownerId ? notes.listAttachmentWriters(source.id) : [],
     draftWriters(notes, source),
   ]);
+  // 保存するときと同じく、もとの下書きにいまないファイルは、作る人が書き入れたものとしても記録する
+  const isRecorded = writerLookup(recorded);
+  const added = newAttachmentWriters(source.body, body, ownerId).filter((w) => !isRecorded(w));
   return {
-    // ファイルを読めるのは、上げた本人が書き入れたノートだけ。作る人の記録にすると、共同編集者の入れた画像が、もとのノートを完全に
-    // 消したあと読めなくなる
-    attachmentWriters: writersOf({ ownerId: viewer.userId, writers }, attachmentIdsIn(body)),
+    attachmentWriters: writersOf(
+      { ownerId, writers: [...recorded, ...added] },
+      attachmentIdsIn(body),
+    ),
     // 公開するときも、内部リンクは、もとの本文に書いた人の全員に読めるノートだけにする。引き継がないと、共同編集者が書いた
     // `#番号` や `[[題]]` から、持ち主だけが読めるノートがあることが分かる
     inheritedWriterIds,
