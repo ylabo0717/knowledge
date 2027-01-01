@@ -30,6 +30,7 @@ import {
   type NoteIdsQuery,
   type NoteLink,
   type NoteLinkRef,
+  type NoteListFilter,
   type NoteListPage,
   type NoteListQuery,
   type NoteMention,
@@ -1443,7 +1444,7 @@ export class PostgresNoteRepository implements NoteRepository {
   }
 
   /** 一覧の絞り込みの条件。users と公開中の版（publishedRevisions）を結合した問い合わせで使う */
-  private listedBy(q: Omit<NoteListQuery, 'after' | 'limit'>): SQL | undefined {
+  private listedBy(q: NoteListFilter): SQL | undefined {
     return and(
       listedFor(q.readableBy),
       q.noteIds === undefined ? undefined : sql`${notes.id} = any(${sql.param(q.noteIds)}::uuid[])`,

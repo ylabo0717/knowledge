@@ -23,8 +23,9 @@ const grow = (history: Action[]) => {
 };
 grow([]);
 
-/** 画面に出るものと、そのとき本当に未読のノート */
+/** 押したごとに済んだか（済んだ操作のあとにだけ一覧を読み直す）、画面に出るもの、そのとき本当に未読のノート */
 interface Seen {
+  done: boolean[];
   shown: string;
   failed: string | null;
   unread: number[];
@@ -43,6 +44,7 @@ function expected(history: readonly Action[]): Seen[] {
   };
   let newest = 2;
   return history.map((action) => {
+    let done: boolean[] = [];
     if (action === 'arrive') unread.add(++newest);
     else if (action.startsWith('mark') && through !== undefined) {
       failed = null;
@@ -57,8 +59,12 @@ function expected(history: readonly Action[]): Seen[] {
         undoable = pending;
         pending = [];
         shown = `done ${undoable.length}`;
+        done = action === 'markTwice' ? [true, false] : [true];
         reread();
-      } else failed = 'mark';
+      } else {
+        failed = 'mark';
+        done = [false];
+      }
     } else if (action.startsWith('undo') && shown.startsWith('done')) {
       failed = null;
       if (action !== 'undoRefused') {
@@ -67,10 +73,14 @@ function expected(history: readonly Action[]): Seen[] {
       }
       if (action === 'undo') {
         shown = 'undone';
+        done = [true];
         reread();
-      } else failed = 'undo';
+      } else {
+        failed = 'undo';
+        done = [false];
+      }
     }
-    return { shown, failed, unread: [...unread].toSorted((a, b) => a - b) };
+    return { done, shown, failed, unread: [...unread].toSorted((a, b) => a - b) };
   });
 }
 
@@ -135,23 +145,26 @@ oracleProperty({
       },
     );
     const press = async (sent: Promise<boolean>) => {
-      if (!(await sent)) return;
-      through = api.unread.size === 0 ? undefined : String(Math.max(...api.unread));
+      const done = await sent;
+      if (done) through = api.unread.size === 0 ? undefined : String(Math.max(...api.unread));
+      return done;
     };
     try {
       for (const [at, next] of history.entries()) {
         action = next;
         const { result } = state;
+        let done: boolean[] = [];
         if (next === 'arrive') api.arrive();
         else if (next.startsWith('mark') && through !== undefined) {
-          const sent = [press(readAll.markAll(through))];
-          if (next === 'markTwice') sent.push(press(readAll.markAll(through)));
-          await Promise.all(sent);
+          const sent = [press(readAll.markAll(through, () => {}))];
+          if (next === 'markTwice') sent.push(press(readAll.markAll(through, () => {})));
+          done = await Promise.all(sent);
         } else if (next.startsWith('undo') && result?.kind === 'done') {
-          await press(readAll.undo(result.batchId));
+          done = [await press(readAll.undo(result.batchId, () => {}))];
         }
         const shown = state.result;
         observe(`${at + 1} 手目`, {
+          done,
           shown: shown === null ? '' : shown.kind === 'done' ? `done ${shown.count}` : shown.kind,
           failed: state.failed?.action ?? null,
           unread: [...api.unread].toSorted((a, b) => a - b),
@@ -180,7 +193,9 @@ oracleProperty({
       law: '画面に出すものと、本当に未読のノートが合う',
       corrupt: (trace: readonly Observation[]) =>
         trace.map((seen, at) =>
-          at === 1 ? { ...seen, value: { shown: 'done 0', failed: null, unread: [] } } : seen,
+          at === 1
+            ? { ...seen, value: { done: [true], shown: 'done 0', failed: null, unread: [] } }
+            : seen,
         ),
     },
   ],

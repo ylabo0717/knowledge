@@ -42,6 +42,7 @@ import {
   type NoteIdsQuery,
   type NoteLink,
   type NoteLinkRef,
+  type NoteListFilter,
   type NoteListPage,
   type NoteListQuery,
   type NoteMention,
@@ -391,7 +392,7 @@ export class MemoryNoteRepository implements NoteRepository {
   }
 
   /** 絞り込んだノートの見出しを、一覧の並びで返す */
-  private listed(q: Omit<NoteListQuery, 'after' | 'limit'>): NoteSummary[] {
+  private listed(q: NoteListFilter): NoteSummary[] {
     return [...this.rows.values()]
       .flatMap((row) => this.listedSummary(row, q.readableBy) ?? [])
       .filter(

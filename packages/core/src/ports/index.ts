@@ -968,8 +968,11 @@ export interface UnreadFilter {
   since: Date;
 }
 
+/** 一覧の絞り込みのうち、位置と件数を除いたもの */
+export type NoteListFilter = Omit<NoteListQuery, 'after' | 'limit'>;
+
 /** ノートの ID だけを読むときの絞り込み。一覧（NoteListQuery）と同じ範囲と並びで、publishedUntil はこの時刻まで（この時刻を含む）に公開したノートだけ */
-export type NoteIdsQuery = Omit<NoteListQuery, 'after' | 'limit'> & {
+export type NoteIdsQuery = NoteListFilter & {
   publishedUntil?: Date;
   /** 省けばすべて */
   limit?: number;

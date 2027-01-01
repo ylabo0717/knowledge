@@ -34,17 +34,14 @@ export function ReadAllUnread({
       {
         mark: async (batchId, until) =>
           (await browserApi.me.readBatches.create({ batchId, through: until, aiGenerated })).count,
-        undo: async (batchId) => {
-          await browserApi.me.readBatches.delete({ batchId });
-        },
+        undo: (batchId) => browserApi.me.readBatches.delete({ batchId }),
       },
       () => crypto.randomUUID(),
       show,
     ),
   );
-  const press = async (action: Promise<boolean>, gone: () => void) => {
-    if (!(await action)) return;
-    gone();
+  const reread = (done: boolean) => {
+    if (!done) return;
     unreadChanged();
     router.refresh();
   };
@@ -56,15 +53,17 @@ export function ReadAllUnread({
       </p>
       {result?.kind === 'done' && result.count > 0 && (
         <LeavingButton
-          key={result.batchId}
           disabled={sending}
-          onPress={(gone) => press(readAll.undo(result.batchId), gone)}
+          onPress={(gone) => readAll.undo(result.batchId, gone).then(reread)}
         >
           {t('undo')}
         </LeavingButton>
       )}
       {through !== undefined && (
-        <LeavingButton disabled={sending} onPress={(gone) => press(readAll.markAll(through), gone)}>
+        <LeavingButton
+          disabled={sending}
+          onPress={(gone) => readAll.markAll(through, gone).then(reread)}
+        >
           {t('readAll')}
         </LeavingButton>
       )}

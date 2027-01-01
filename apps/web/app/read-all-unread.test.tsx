@@ -32,7 +32,7 @@ const status = () => document.querySelector('[role=status]')?.textContent;
 const show = (through: string | undefined) =>
   root.render(
     <WithMessages>
-      <UnreadCount initial={null} aiGenerated="hide" />
+      <UnreadCount initial={0} aiGenerated="hide" />
       <section id="notes-list" tabIndex={-1}>
         <ReadAllUnread through={through} aiGenerated="hide" />
       </section>

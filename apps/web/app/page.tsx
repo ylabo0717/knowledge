@@ -128,7 +128,7 @@ async function HomeLists({ searchParams }: { searchParams: SearchParams }) {
   const position = homePosition(await searchParams);
   const { list, aiGenerated } = position;
   const content = HomeListContent(position);
-  const unreadCount = await quickUnreadCount(aiGenerated);
+  const unreadCount = await quickUnreadCount(aiGenerated, content);
   return (
     <>
       {/* スマートフォンでは一覧の切り替えだけで 1 行を使うので、AI 生成の切り替えは次の行に折り返す */}
@@ -182,14 +182,19 @@ async function HomeLists({ searchParams }: { searchParams: SearchParams }) {
   );
 }
 
-/** 「未読」に添える数。あとから出すと切り替えの並びがずれるので、すぐ数えられれば初めから出す。一覧を待たせてまでは待たず、数えられなければ null */
-async function quickUnreadCount(aiGenerated: HomePosition['aiGenerated']): Promise<number | null> {
+/** 「未読」に添える数。あとから出すと切り替えの並びがずれるので、すぐ数えられれば初めから出す。一覧（content）が先に届いたら待たない。間に合わないか数えられなければ 0 にし、画面で数え直す */
+async function quickUnreadCount(
+  aiGenerated: HomePosition['aiGenerated'],
+  content: Promise<unknown>,
+): Promise<number> {
   const api = await serverApi();
-  const counting = api.me.unreadCount({ aiGenerated }).then(
-    ({ count }) => count,
-    () => null,
-  );
-  return (await settlesWithin(counting, UNREAD_COUNT_WAIT_MS)) ? counting : null;
+  let counted = 0;
+  const counting = api.me.unreadCount({ aiGenerated }).then(({ count }) => {
+    counted = count;
+  });
+  // 一覧の失敗は、一覧を出す所が受け取る
+  await settlesWithin(Promise.race([counting, content]), UNREAD_COUNT_WAIT_MS);
+  return counted;
 }
 
 /** 「ノート一覧へ」の飛び先は読み込み中にも必要なので、一覧の中身だけを待つ */

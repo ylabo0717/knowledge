@@ -15,7 +15,8 @@ export interface ReadAllState {
 export const nothingSent: ReadAllState = { sending: false, result: null, failed: null };
 
 /**
- * 未読をまとめて既読にし、元に戻す操作。済んだことは、API が答えてから伝える。返す値は、済めば true。
+ * 未読をまとめて既読にし、元に戻す操作。済んだことは、API が答えてから伝える。済めば true を返す。
+ * 済むと押したボタンが消えるので、消える前にすること（フォーカスの移し先を決める）は、画面を変える直前に呼ぶ beforeShown で行う
  * 応答が届かなかった既読は、済んでいたかもしれない。同じ batchId で送り直し、初めに既読にした分まで元に戻せるようにする
  */
 export function createReadAll(
@@ -30,11 +31,17 @@ export function createReadAll(
     state = { ...state, ...next };
     show(state);
   };
-  const send = async (action: 'mark' | 'undo', request: () => Promise<ReadAllState['result']>) => {
+  const send = async (
+    action: 'mark' | 'undo',
+    beforeShown: () => void,
+    request: () => Promise<ReadAllState['result']>,
+  ) => {
     if (state.sending) return false;
     update({ sending: true, failed: null });
     try {
-      update({ sending: false, result: await request() });
+      const result = await request();
+      beforeShown();
+      update({ sending: false, result });
       return true;
     } catch (error) {
       update({ sending: false, failed: { action, error } });
@@ -42,16 +49,16 @@ export function createReadAll(
     }
   };
   return {
-    markAll: (through: string) =>
-      send('mark', async () => {
+    markAll: (through: string, beforeShown: () => void) =>
+      send('mark', beforeShown, async () => {
         unanswered ??= newBatchId();
         const batchId = unanswered;
         const count = await api.mark(batchId, through);
         unanswered = undefined;
         return { kind: 'done', batchId, count };
       }),
-    undo: (batchId: string) =>
-      send('undo', async () => {
+    undo: (batchId: string, beforeShown: () => void) =>
+      send('undo', beforeShown, async () => {
         await api.undo(batchId);
         return { kind: 'undone' };
       }),

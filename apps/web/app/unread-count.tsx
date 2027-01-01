@@ -11,7 +11,7 @@ import { whileVisible } from '../lib/visible-time';
 import { RECOUNT_MS } from './notification-bell';
 
 /**
- * 「未読」の切り替えに添える数。initial はサーバーで数えた数で、間に合わなければ null（数えるまで出さない）。
+ * 「未読」の切り替えに添える数。initial はサーバーで数えた数で、間に合わなければ 0。
  * 読んで戻ったとき、まとめて既読にしたとき、タブに戻ったときと、見えている間は 1 分ごとに数え直す。
  * 数えられなければ前の数を残す。未読がなければ何も出さない
  */
@@ -19,7 +19,7 @@ export function UnreadCount({
   initial,
   aiGenerated,
 }: {
-  initial: number | null;
+  initial: number;
   aiGenerated: AiGeneratedFilter | undefined;
 }) {
   const t = useTranslations('UnreadNotes');
@@ -37,7 +37,7 @@ export function UnreadCount({
       stopListening();
     };
   }, [aiGenerated]);
-  const badge = unseenBadge(count ?? 0);
+  const badge = unseenBadge(count);
   if (badge === null) return null;
   return (
     <>
