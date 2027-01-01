@@ -448,6 +448,10 @@ const coverage: Record<string, Coverage> = {
     calls: [{ q: '障害', match: 'literal', author: 'bob', note: id, ...page }],
   },
   'books.get': { tool: 'get_book', calls: [{ id }] },
+  'books.reads': {
+    excluded:
+      '本人が画面で読んだ印。本の目次の画面だけで使い、ノートの中身は get_book と get_note で読める',
+  },
   'books.create': {
     tool: 'create_book',
     calls: [

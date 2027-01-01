@@ -4672,7 +4672,7 @@ export const contract = {
         successStatus: 204,
         summary: '閲覧の記録',
         description:
-          '画面がノートを数秒表示したら送り、閲覧として記録し、自分の既読にする（GET /notes の unread=only から除く）。読んだ人の数には同じ人を重ねて数えず、読まれた回数（GET /notes/{id}/insights の views）には送るたびに 1 回と数える。指定した人だけのノートは、閲覧には数えずに既読にする。既読は本人の一覧だけに使い、だれが読んだかはどの API も返さない。自分のノートは記録しないが、読めるので 204 を返す。このノートを読めなければ GET /notes/{id} と同じく 404。画面のログインのセッションからだけ送れ、Bearer トークンで呼ぶと 403（トークンでの取得は GET /notes/{id} で記録するので、二重に数えない）。本文は Content-Type: application/json の空の JSON（{}）を送る（本文のない POST はフォームの送信と区別できない）',
+          '画面がノートを数秒表示したら送り、閲覧として記録し、自分の既読にする（GET /notes の unread=only から除く）。読んだ人の数には同じ人を重ねて数えず、読まれた回数（GET /notes/{id}/insights の views）には送るたびに 1 回と数える。指定した人だけのノートは、閲覧には数えずに既読にする。既読は本人の一覧と本の目次（GET /books/{id}/reads）だけに使い、だれが読んだかはどの API も返さない。自分のノートも、閲覧には数えずに既読にする。このノートを読めなければ GET /notes/{id} と同じく 404。画面のログインのセッションからだけ送れ、Bearer トークンで呼ぶと 403（トークンでの取得は GET /notes/{id} で記録するので、二重に数えない）。本文は Content-Type: application/json の空の JSON（{}）を送る（本文のない POST はフォームの送信と区別できない）',
         tags: ['notes'],
       })
       .errors({
@@ -6184,6 +6184,23 @@ export const contract = {
       })
       .input(z.object({ id: z.string() }))
       .output(book),
+
+    reads: sessionOnly
+      .route({
+        method: 'GET',
+        path: '/books/{id}/reads',
+        summary: '本で自分が読んだノート',
+        description:
+          '本に並ぶノートのうち、自分が画面で読んだもの（POST /notes/{id}/views で記録したもの）の ID を返す。順番は決めない。自分のノートも含む。「すべて既読にする」で既読にしただけのノートと、自分が読めないノートは含めない。ほかの人が読んだかは分からない。公開の本か自分の本でなければ 404。画面のログインでだけ使え、トークンでは 403',
+        tags: ['books'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        BOOK_NOT_FOUND: errors.BOOK_NOT_FOUND,
+      })
+      .input(z.object({ id: z.string() }))
+      .output(z.object({ noteIds: z.array(z.string()) })),
 
     create: writer
       .route({

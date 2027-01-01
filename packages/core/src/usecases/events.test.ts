@@ -315,6 +315,7 @@ function setup(
     undoReadAll: unused,
     deleteBefore: unused,
     readNoteIds: unused,
+    openedNoteIds: unused,
     removeAll: async (noteId) => {
       viewsRemoved.push(noteId);
     },

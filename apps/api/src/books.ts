@@ -3,6 +3,7 @@ import {
   createBook,
   deleteBook,
   getBook,
+  getBookReads,
   type ListedBook,
   listBooks,
   noteIdsOf,
@@ -10,7 +11,7 @@ import {
   updateBook,
 } from '@knowledge/core';
 import type { z } from 'zod';
-import { requireScope, signedIn } from './authenticate.js';
+import { requireScope, requireSession, signedIn } from './authenticate.js';
 import { type AppDeps, os } from './context.js';
 import { idempotencyOf } from './idempotency.js';
 import { decodeCursor, encodeCursor, summaryOutputs } from './notes.js';
@@ -71,6 +72,14 @@ export function booksRouter(deps: AppDeps) {
         const opened = await getBook(deps, context.viewer, input.id);
         if (opened === null) throw errors.BOOK_NOT_FOUND();
         return toBookOutput(deps, opened);
+      }),
+    reads: os.books.reads
+      .use(signedIn(deps))
+      .use(requireSession)
+      .handler(async ({ context, input, errors }) => {
+        const noteIds = await getBookReads(deps, context.viewer, input.id);
+        if (noteIds === null) throw errors.BOOK_NOT_FOUND();
+        return { noteIds };
       }),
     create: os.books.create
       .use(signedIn(deps))

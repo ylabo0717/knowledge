@@ -2705,7 +2705,7 @@ export interface ContentReading {
  * 閲覧の記録と、その日ごとの集計と、人ごとの既読の保存（note_views・note_daily_stats・note_reads）。計測のモジュールのもの。
  * 記録はノート・閲覧者・日・経路の組で 1 つで、画面で読んだ回数を持つ。数えるかはノートの公開範囲と持ち主で決まるので、記録する前に確かめる。
  * 集計はノートと日の組で 1 つ。記録は設定（UsageRecordSettings）の保存期間を過ぎたら消すが、集計は残す。
- * 既読は人とノートの組で 1 つ。本人の未読の絞り込みにだけ使い、数には入れない
+ * 既読は人とノートの組で 1 つ。本人の未読の絞り込みと、本の目次で読んだノートを見せるのにだけ使い、数には入れない
  */
 /** 日（YYYY-MM-DD）の範囲。両端を含む */
 export interface DayPeriod {
@@ -2731,6 +2731,8 @@ export interface NoteViewRepository {
   undoReadAll(userId: string, batchId: string): Promise<void>;
   /** userId が既読にしたノートの ID をすべて返す。順番は決めない */
   readNoteIds(userId: string): Promise<string[]>;
+  /** noteIds のうち、userId が画面で読んだノートの ID を返す。まとめて既読にしただけのものは含めない。順番は決めない */
+  openedNoteIds(userId: string, noteIds: string[]): Promise<string[]>;
   /** day より前の閲覧の記録をすべて消し、消した数を返す。だれが読んだか分からない日ごとの集計と、既読は残す */
   deleteBefore(day: string): Promise<number>;
   /** noteId の閲覧の記録と集計と既読をすべて消す（ノートを完全に消したとき）。なければ何もしない */

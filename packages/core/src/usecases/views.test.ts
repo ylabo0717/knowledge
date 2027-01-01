@@ -121,6 +121,7 @@ function setup(notes: Note[]) {
     markAllRead: unused,
     undoReadAll: unused,
     readNoteIds: unused,
+    openedNoteIds: unused,
     deleteBefore: unused,
     removeAll: unused,
     changeOwner: unused,
@@ -178,9 +179,15 @@ describe('recordView の既読', () => {
     expect(s.read).toEqual([['u-reader', 'n-1']]);
   });
 
-  it('自分のノートと、読めないノートは既読にしない', async () => {
-    const s = setup([note('n-1'), note('n-private', { visibility: 'private' })]);
+  it('自分のノートも、閲覧には数えないが既読にする', async () => {
+    const s = setup([note('n-1')]);
     await recordView(s.deps, owner, 'n-1');
+    expect(s.recorded).toEqual([]);
+    expect(s.read).toEqual([['u-owner', 'n-1']]);
+  });
+
+  it('読めないノートは既読にしない', async () => {
+    const s = setup([note('n-private', { visibility: 'private' })]);
     await recordView(s.deps, reader, 'n-private');
     await recordView(s.deps, reader, 'n-gone');
     expect(s.read).toEqual([]);
