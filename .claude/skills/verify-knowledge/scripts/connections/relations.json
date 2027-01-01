@@ -1,98 +1,87 @@
-{
-  "relations": [
-    {
-      "from": "git-pushed",
-      "to": "git-undo",
-      "kind": "exception_to",
-      "condition": "共有ブランチに push 済みのとき",
-      "source": "で打ち消すコミットを作り、ふつうに push する。",
-      "target": "で、変更を残したままコミットだけを取り消す。"
-    },
-    {
-      "from": "fetchline-v4",
-      "to": "fetchline-retry",
-      "kind": "exception_to",
-      "condition": "4 系を使うとき",
-      "source": "何も設定しないと再試行しない。",
-      "target": "何も設定しないと、失敗した要求を 3 回まで再試行する。"
-    },
-    {
-      "from": "ds17",
-      "to": "devserver-fail",
-      "kind": "resolves",
-      "source": "ポート 4310 をほかのプロセスが使っている。",
-      "target": "この文が出たときの番号は DS-17。"
-    },
-    {
-      "from": "ds17",
-      "to": "devctl-setup",
-      "kind": "depends_on",
-      "source": "devctl が使える状態になっていないと、権限のエラーで失敗する。",
-      "target": "で認証する。"
-    },
-    {
-      "from": "image-slow-b",
-      "to": "image-slow",
-      "kind": "resolves",
-      "condition": "2026 年 3 月 31 日まで",
-      "source": "を実行しておく。",
-      "target": "配信サーバーの記録に「cache miss」が続く。"
-    },
-    {
-      "from": "image-slow-c",
-      "to": "image-slow",
-      "kind": "resolves",
-      "condition": "2026 年 4 月 1 日から",
-      "source": "管理画面で配信元を「第 2 系統」に切り替える。",
-      "target": "配信サーバーの記録に「cache miss」が続く。"
-    },
-    {
-      "from": "cache-search",
-      "to": "cache-rule",
-      "kind": "exception_to",
-      "condition": "検索の結果のとき",
-      "source": "検索の結果は変わりやすいので、1 分にする。",
-      "target": "10 分。"
-    },
-    {
-      "from": "cache-admin",
-      "to": "cache-search",
-      "kind": "exception_to",
-      "condition": "管理画面からの検索のとき",
-      "source": "管理画面からの検索は重いので、検索でも短くせず、API のふつうの決まりと同じ長さにする。",
-      "target": "検索の結果は変わりやすいので、1 分にする。"
-    },
-    {
-      "from": "starlet-env",
-      "to": "local-cert",
-      "kind": "depends_on",
-      "condition": "Starlet 2 のとき",
-      "source": "Starlet 2 は HTTPS でしか動かない。",
-      "target": "をプロジェクトの直下に置く。"
-    },
-    {
-      "from": "starlet-sample",
-      "to": "starlet-env",
-      "kind": "depends_on",
-      "source": "先に Starlet の開発環境を準備する を終える。",
-      "target": "を実行する。"
-    },
-    {
-      "from": "print-draft",
-      "to": "photo-shrink",
-      "kind": "exception_to",
-      "condition": "印刷所に入稿するとき",
-      "source": "をすませた画像は、刷ると粗くなるので使わない。",
-      "target": "で、幅を 800 ピクセルに縮める。"
-    }
-  ],
-  "tags": {
-    "pixelfold-errors": ["PixelFold"],
-    "fetchline-errors": ["Fetchline"],
-    "fetchline-retry": ["Fetchline"],
-    "fetchline-v4": ["Fetchline"],
-    "wms-errors": ["倉庫管理"],
-    "wms-minus": ["倉庫管理"],
-    "wms-lock": ["倉庫管理"]
+[
+  {
+    "from": "git-pushed",
+    "to": "git-undo",
+    "kind": "exception_to",
+    "condition": "共有ブランチに push 済みのとき",
+    "source": "で打ち消すコミットを作り、ふつうに push する。",
+    "target": "で、変更を残したままコミットだけを取り消す。"
+  },
+  {
+    "from": "fetchline-v4",
+    "to": "fetchline-retry",
+    "kind": "exception_to",
+    "condition": "4 系を使うとき",
+    "source": "何も設定しないと再試行しない。",
+    "target": "何も設定しないと、失敗した要求を 3 回まで再試行する。"
+  },
+  {
+    "from": "ds17",
+    "to": "devserver-fail",
+    "kind": "resolves",
+    "source": "ポート 4310 をほかのプロセスが使っている。",
+    "target": "この文が出たときの番号は DS-17。"
+  },
+  {
+    "from": "ds17",
+    "to": "devctl-setup",
+    "kind": "depends_on",
+    "source": "devctl が使える状態になっていないと、権限のエラーで失敗する。",
+    "target": "で認証する。"
+  },
+  {
+    "from": "image-slow-b",
+    "to": "image-slow",
+    "kind": "resolves",
+    "condition": "2026 年 3 月 31 日まで",
+    "source": "を実行しておく。",
+    "target": "配信サーバーの記録に「cache miss」が続く。"
+  },
+  {
+    "from": "image-slow-c",
+    "to": "image-slow",
+    "kind": "resolves",
+    "condition": "2026 年 4 月 1 日から",
+    "source": "管理画面で配信元を「第 2 系統」に切り替える。",
+    "target": "配信サーバーの記録に「cache miss」が続く。"
+  },
+  {
+    "from": "cache-search",
+    "to": "cache-rule",
+    "kind": "exception_to",
+    "condition": "検索の結果のとき",
+    "source": "検索の結果は変わりやすいので、1 分にする。",
+    "target": "10 分。"
+  },
+  {
+    "from": "cache-admin",
+    "to": "cache-search",
+    "kind": "exception_to",
+    "condition": "管理画面からの検索のとき",
+    "source": "管理画面からの検索は重いので、検索でも短くせず、API のふつうの決まりと同じ長さにする。",
+    "target": "検索の結果は変わりやすいので、1 分にする。"
+  },
+  {
+    "from": "starlet-env",
+    "to": "local-cert",
+    "kind": "depends_on",
+    "condition": "Starlet 2 のとき",
+    "source": "Starlet 2 は HTTPS でしか動かない。",
+    "target": "をプロジェクトの直下に置く。"
+  },
+  {
+    "from": "starlet-sample",
+    "to": "starlet-env",
+    "kind": "depends_on",
+    "source": "先に Starlet の開発環境を準備する を終える。",
+    "target": "を実行する。"
+  },
+  {
+    "from": "print-draft",
+    "to": "photo-shrink",
+    "kind": "exception_to",
+    "condition": "印刷所に入稿するとき",
+    "source": "をすませた画像は、刷ると粗くなるので使わない。",
+    "target": "で、幅を 800 ピクセルに縮める。"
   }
-}
+]

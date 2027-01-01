@@ -1,9 +1,9 @@
 /**
  * 節からたどるつながり（get_note_connections）が、AI の回答を良くするかを比べる。CI では走らせない。
  * 同じ AI に同じ質問を、見せるツールだけを変えて答えさせる。方式は A（k1。つながりなし）・B（k2。本文のリンクだけ）・
- * C（k3。リンクと候補）。回答する AI には方式の意味を伝えない。
+ * C（k3。種類のある関係とリンクと候補）。回答する AI には方式の意味を伝えない。
  *
- *   prepare <作業フォルダー> <eval-ids.json>  semantic/eval.mts を走らせた検証のインスタンスに追加のノートを公開し、質問・ツールの説明・窓口を置く
+ *   prepare <作業フォルダー> <eval-ids.json>  semantic/eval.mts を走らせた検証のインスタンスに追加のノートを公開し、書き手が付けた関係（relations.json）を付けて、質問・ツールの説明・窓口を置く
  *   score <作業フォルダー>                    回答（answers/）と呼び出しの記録（log/）から、方式と種類ごとの成績と、正しいと決められなかった回答の理由を出す
  *
  * 質問は 3 組で、混ぜずに集計する。eval-set.json は 2026-12 から比べてきた 40 問（q01〜）、graph-set.json は関係・対象・時期を
@@ -53,8 +53,8 @@ const suites = [
   ),
 }));
 const allNotes = suites.flatMap((suite) => suite.notes);
-/** 書き手が付けた関係とタグ。ノートは名前で指す */
-const { relations, tags } = read(join(here, 'relations.json'));
+/** 書き手が付けた関係。ノートは名前で指す */
+const relations = read(join(here, 'relations.json'));
 /** 他人の非公開ノートにだけある言葉。回答する AI に渡した応答に出れば漏れている */
 const SECRETS = allNotes.flatMap((note) => note.secret ?? []);
 
@@ -146,16 +146,14 @@ function toolGuide(arm, instructions, tools) {
 
 /** 関係を付けて公開し直す。相手の公開中の版を指すので、すべて公開したあとに行う */
 async function relate(token, ids) {
-  for (const from of new Set(relations.map((relation) => relation.from))) {
+  for (const [from, group] of Object.entries(Object.groupBy(relations, (r) => r.from))) {
     const path = `/notes/${ids[from]}`;
     const add = [];
-    for (const { to, kind, condition, source, target } of relations.filter(
-      (r) => r.from === from,
-    )) {
+    for (const { to, kind, condition, source, target } of group) {
       const { revision } = await api(token, 'GET', `/notes/${ids[to]}?format=none`);
       add.push({
         kind,
-        ...(condition && { condition }),
+        condition,
         source: { evidence: source },
         target: { noteId: ids[to], revision, evidence: target },
       });
@@ -177,7 +175,7 @@ async function prepare() {
     const draft = await api(token, 'POST', '/notes', {
       title: note.title,
       markdown: note.old ?? note.markdown,
-      tags: tags[note.name] ?? [],
+      tags: note.tags ?? [],
       visibility,
     });
     const path = `/notes/${draft.id}`;
