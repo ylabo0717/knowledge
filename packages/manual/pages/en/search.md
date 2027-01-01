@@ -46,8 +46,8 @@ Saved searches stay on this device only and disappear when you log out. To keep 
 ## Troubleshooting
 
 - If nothing matches and **Change one filter and search again** appears, select one of the searches listed there. Only searches that find notes are listed.
-- If full-width digits return no notes but the half-width digits would, a link shows how many notes match the half-width digits. “At least 20 notes” means there are more pages. Your original search stays in place until you follow the link.
-- If no searches are suggested, try fewer words or remove a filter.
+- If you search for full-width digits alone and only the half-width digits match, a link shows how many notes match the half-width digits. “At least 20 notes” means there are more pages. Your original search stays in place until you follow the link.
+- If **Change one filter and search again** does not appear, try fewer words or remove a filter.
 - A newly published note can take a few seconds to appear in search results.
 - If a recent attachment is missing, check the results for the status of files you uploaded in the last 24 hours. If the site is still reading the text, wait a moment and select **Search again**.
 - Search results only include notes you can read. If you need access to a note, ask the author to share it with you.
