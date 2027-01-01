@@ -1481,3 +1481,26 @@ describe.skipIf(!baseUrl)('マイグレーション 0146（読める人が増え
     );
   });
 });
+
+describe.skipIf(!baseUrl)('マイグレーション 0152（カードを使い始めた日時）のデータの移行', () => {
+  it('前から使っているカードは、読んだ日時から使っていたことにして見せ続ける。まだ読めていなければ、いまから使い始めたことにする', async () => {
+    await acrossMigration(
+      151,
+      async (sql) => {
+        await sql`
+          insert into link_cards (url, title, read_at)
+          values ('https://read.example.com/', '題', '2026-12-01T00:00:00Z'), ('https://new.example.com/', null, null)`;
+        await sql`insert into note_link_cards (note_id, url) select gen_random_uuid(), url from link_cards`;
+      },
+      async (sql) => {
+        const rows = await sql`
+          select url, added_at = read_at as shown, added_at <= now() as added
+          from note_link_cards join link_cards using (url) order by url`;
+        expect(rows.map((row) => ({ ...row }))).toEqual([
+          { url: 'https://new.example.com/', shown: null, added: true },
+          { url: 'https://read.example.com/', shown: true, added: true },
+        ]);
+      },
+    );
+  });
+});

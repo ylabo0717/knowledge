@@ -1574,6 +1574,8 @@ export const noteLinkCards = pgTable(
     url: text('url')
       .notNull()
       .references(() => linkCards.url),
+    /** このノートが使い始めた日時。これより後に読んだカードだけを見せる */
+    addedAt: timestamp('added_at', { withTimezone: true }).notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.noteId, t.url] }),

@@ -3352,17 +3352,20 @@ export interface DueLinkCard {
  */
 export interface LinkCardRepository {
   /**
-   * noteId のノートが使うカードを urls に置き換える。初めての URL と、まだ読めていない URL と、staleBefore より前に読んだ URL は、
-   * now に読むよう予約する。もう予約のある URL の予約は変えない
+   * noteId のノートが使うカードを urls に置き換える。このノートが使い始めた URL と、使い始めてからまだ読めていない URL と、
+   * staleBefore より前に読んだ URL は、now に読むよう予約する。前から使っている URL に予約があれば、その予約は変えない
    */
   replaceNote(noteId: string, urls: string[], at: { now: Date; staleBefore: Date }): Promise<void>;
-  /** noteId のノートが使うカードのうち、ページを読めたもの。順は決めない */
+  /**
+   * noteId のノートが使うカードのうち、このノートが使い始めてからページを読めたもの。順は決めない。
+   * ほかのノートのために前に読んだものは返さない。すぐに返すと、ほかの人の非公開ノートにその URL があると分かる
+   */
   listForNote(noteId: string): Promise<LinkCard[]>;
   /** 読む時刻が now までのページを、古い順に limit 件まで返す */
   listDue(now: Date, limit: number): Promise<DueLinkCard[]>;
   /**
    * 読んだものを保存する。画像があれば、その置く前の予約を同じトランザクションで消し、前の画像の回収を予約する。
-   * image が 'keep' なら、前の画像を残す。retry があれば（画像だけを読めなかった）、その時刻に読み直し、なければ読む予約を消す。
+   * image が 'keep' なら、前の画像を残す。retry があれば（画像だけを読めなかった）、その時刻に読み直し、なければ読む予約を消す（読んでいる間にほかのノートが使い始めて、now より後に読むよう予約したものは残す）。
    * 読んでいる間にどのノートも使わなくなっていれば、何も保存せずに conflict。画像の回収がもう始まっていれば、何も保存せずに false
    */
   recordRead(

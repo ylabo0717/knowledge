@@ -11,6 +11,7 @@ import {
   and,
   asc,
   eq,
+  gte,
   inArray,
   isNotNull,
   isNull,
@@ -39,18 +40,37 @@ export class PostgresLinkCardRepository implements LinkCardRepository {
         await tx
           .insert(linkCards)
           .values(urls.map((url) => ({ url, nextAttemptAt: now })))
-          .onConflictDoUpdate({
-            target: linkCards.url,
-            set: { nextAttemptAt: now, attempts: 0 },
-            setWhere: and(
-              isNull(linkCards.nextAttemptAt),
-              or(isNull(linkCards.readAt), lt(linkCards.readAt, staleBefore)),
-            ),
-          });
-        await tx
-          .insert(noteLinkCards)
-          .values(urls.map((url) => ({ noteId, url })))
           .onConflictDoNothing();
+        const added = await tx
+          .insert(noteLinkCards)
+          .values(urls.map((url) => ({ noteId, url, addedAt: now })))
+          .onConflictDoNothing()
+          .returning({ url: noteLinkCards.url });
+        await tx
+          .update(linkCards)
+          .set({ nextAttemptAt: now, attempts: 0 })
+          .from(noteLinkCards)
+          .where(
+            and(
+              eq(noteLinkCards.noteId, noteId),
+              eq(noteLinkCards.url, linkCards.url),
+              inArray(linkCards.url, urls),
+              or(
+                inArray(
+                  linkCards.url,
+                  added.map(({ url }) => url),
+                ),
+                and(
+                  isNull(linkCards.nextAttemptAt),
+                  or(
+                    isNull(linkCards.readAt),
+                    lt(linkCards.readAt, staleBefore),
+                    lt(linkCards.readAt, noteLinkCards.addedAt),
+                  ),
+                ),
+              ),
+            ),
+          );
       }
       const dropped = await tx
         .delete(noteLinkCards)
@@ -98,7 +118,13 @@ export class PostgresLinkCardRepository implements LinkCardRepository {
       })
       .from(noteLinkCards)
       .innerJoin(linkCards, eq(linkCards.url, noteLinkCards.url))
-      .where(and(eq(noteLinkCards.noteId, noteId), isNotNull(linkCards.title)));
+      .where(
+        and(
+          eq(noteLinkCards.noteId, noteId),
+          isNotNull(linkCards.title),
+          gte(linkCards.readAt, noteLinkCards.addedAt),
+        ),
+      );
     return rows.map(({ url, title, description, imageId, contentType, width, height }) => ({
       url,
       title: title ?? '',
@@ -124,17 +150,18 @@ export class PostgresLinkCardRepository implements LinkCardRepository {
   ): Promise<boolean | 'conflict'> {
     return this.db.transaction(async (tx) => {
       const [before] = await tx
-        .select({ imageId: linkCards.imageId })
+        .select({ imageId: linkCards.imageId, nextAttemptAt: linkCards.nextAttemptAt })
         .from(linkCards)
         .where(eq(linkCards.url, url))
         .for('update');
       if (before === undefined) return 'conflict';
+      const { nextAttemptAt: reserved } = before;
       const read = {
         title,
         description,
         readAt: now,
         attempts: retry?.attempts ?? 0,
-        nextAttemptAt: retry?.nextAttemptAt ?? null,
+        nextAttemptAt: retry ? retry.nextAttemptAt : reserved && reserved > now ? reserved : null,
       };
       if (image === 'keep') {
         await tx.update(linkCards).set(read).where(eq(linkCards.url, url));

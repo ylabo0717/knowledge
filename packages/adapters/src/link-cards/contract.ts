@@ -59,9 +59,9 @@ export function describeLinkCardRepository(
       }
     }
 
-    it('初めての URL は、すぐに読むよう予約する。読み終えたら、ほかのノートが使っても、また公開しても読まない', async () => {
+    it('初めての URL は、すぐに読むよう予約する。読み終えたら、また公開しても読まない', async () => {
       const f = await create();
-      const [n1, n2] = [note(), note()];
+      const n1 = note();
       await f.repository.replaceNote(n1, [A, B], first);
       expect(await f.repository.listDue(now, 10)).toEqual([
         { url: A, attempts: 0 },
@@ -71,8 +71,48 @@ export function describeLinkCardRepository(
       expect(await dueUrls(f, at('09:59:59'))).toEqual([]);
       expect((await read(f, A)).result).toBe(true);
       await f.repository.replaceNote(n1, [A, B], first);
-      await f.repository.replaceNote(n2, [A], first);
       expect(await dueUrls(f)).toEqual([B]);
+    });
+
+    it('ほかのノートのために読んであっても、使い始めたノートには見せず、読み直してから見せる。前から使うノートには見せ続ける', async () => {
+      const f = await create();
+      const [n1, n2] = [note(), note()];
+      await f.repository.replaceNote(n1, [A], first);
+      await read(f, A, { title: '前', image: false });
+      const later = { now: at('11:00:00'), staleBefore: first.staleBefore };
+      await f.repository.replaceNote(n2, [A], later);
+      const titles = async (id: string) =>
+        (await f.repository.listForNote(id)).map(({ title }) => title);
+      expect([await titles(n1), await titles(n2)]).toEqual([['前'], []]);
+      expect(await dueUrls(f, later.now)).toEqual([A]);
+
+      // 読み直せずにあきらめたら、前から使うノートの公開では読まず、まだ見せていないノートの公開で読む
+      await f.repository.recordFailed(A, { attempts: 4, nextAttemptAt: null });
+      await f.repository.replaceNote(n1, [A], later);
+      expect(await dueUrls(f, later.now)).toEqual([]);
+      await f.repository.replaceNote(n2, [A], later);
+      expect(await f.repository.listDue(later.now, 10)).toEqual([{ url: A, attempts: 0 }]);
+      await read(f, A, { title: '新', image: false }, later.now);
+      expect([await titles(n1), await titles(n2)]).toEqual([['新'], ['新']]);
+    });
+
+    it('読み直しを待っている URL をほかのノートが使い始めたら、待たずに読む', async () => {
+      const f = await create();
+      await f.repository.replaceNote(note(), [A], first);
+      await f.repository.recordFailed(A, { attempts: 1, nextAttemptAt: at('16:00:00') });
+      await f.repository.replaceNote(note(), [A], first);
+      expect(await f.repository.listDue(now, 10)).toEqual([{ url: A, attempts: 0 }]);
+    });
+
+    it('読んでいる間にほかのノートが使い始めたら、その予約を残してもう一度読む', async () => {
+      const f = await create();
+      await f.repository.replaceNote(note(), [A], first);
+      const later = { now: at('11:00:00'), staleBefore: first.staleBefore };
+      await f.repository.replaceNote(note(), [A], later);
+      await read(f, A);
+      expect(await dueUrls(f, later.now)).toEqual([A]);
+      await read(f, A, {}, later.now);
+      expect(await dueUrls(f, later.now)).toEqual([]);
     });
 
     it('ノートのカードは、そのノートが使う URL の、読めたものだけを返す', async () => {

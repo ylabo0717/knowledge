@@ -3,14 +3,15 @@ import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import type { LinkCard } from './api';
 import { fillLinkCards, findLinkCards } from './link-cards';
 
-/** 書いた URL と、packages/markdown が公開時に書く印の中の形（& だけを &#x26; にする） */
+/** 書いた URL と、packages/markdown が公開時に書く印の中の形（& を &#x26;、' を &#x27; にする） */
 const hrefs = {
   ふつう: 'https://a.example.com/x',
   'クエリーと # の先': 'https://a.example.com/x?a=1&b=2#c',
+  "' と # の先": "https://a.example.com/a'b&c#d",
   ポート: 'https://a.example.com:443/%E5%9B%B3',
 } as const;
 const slotOf = (href: string) => {
-  const written = href.replaceAll('&', '&#x26;');
+  const written = href.replaceAll('&', '&#x26;').replaceAll("'", '&#x27;');
   return `<p class="link-card-slot"><a href="${written}">${written}</a></p>`;
 };
 /** 相手のページが決める文字。HTML として読ませない */

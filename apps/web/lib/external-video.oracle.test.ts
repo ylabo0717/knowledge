@@ -34,6 +34,13 @@ const videos = {
     page: 'https://contoso.sharepoint.com/sites/Team/_layouts/15/stream.aspx?id=%2Fsites%2FTeam%2Fa.mp4',
     site: 'SharePoint',
   },
+  名前に記号のある動画: {
+    href: 'https://contoso.sharepoint.com/sites/Team/_layouts/15/stream.aspx?id=%2Fsites%2FTeam%2Fa&#x27;b.mp4',
+    frame:
+      "https://contoso.sharepoint.com/sites/Team/_layouts/15/embed.aspx?id=%2Fsites%2FTeam%2Fa'b.mp4",
+    page: "https://contoso.sharepoint.com/sites/Team/_layouts/15/stream.aspx?id=%2Fsites%2FTeam%2Fa'b.mp4",
+    site: 'SharePoint',
+  },
   知らないサイト: { href: 'https://evil.example/embed/dQw4w9WgXcQ', frame: null },
   スクリプト: { href: 'javascript:alert(1)', frame: null },
 } as const;
@@ -71,7 +78,7 @@ oracleProperty({
   histories,
   label: ({ kind, named, locale }) => [kind, named, locale].join('/'),
   model: ({ video, name, locale }) => {
-    const href = video.href.replaceAll('&#x26;', '&');
+    const href = video.href.replaceAll('&#x26;', '&').replaceAll('&#x27;', "'");
     if (video.frame === null) {
       return { frame: null, loads: 0, link: href, title: null, name: null, handlers: 0 };
     }

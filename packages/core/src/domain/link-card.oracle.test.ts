@@ -14,6 +14,7 @@ const hrefs: Record<string, string | null> = {
   'https://a.example.com/': 'https://a.example.com/',
   'http://a.example.com': 'http://a.example.com',
   'https://a.example.com/?q=1&#x26;r=2#top': 'https://a.example.com/?q=1&r=2',
+  'https://a.example.com/a&#x27;b#top': "https://a.example.com/a'b",
   'https://a.example.com/#other': 'https://a.example.com/',
   'https://a.example.com/@user': 'https://a.example.com/@user',
   'https://knowledge.example.com.evil.example/': 'https://knowledge.example.com.evil.example/',

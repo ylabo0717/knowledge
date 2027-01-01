@@ -593,6 +593,21 @@ describe('全体設定', () => {
     expect(audits.map((a) => a.detail)).toEqual([JSON.stringify(next)]);
   });
 
+  it('リンクのカードを止めるだけでも保存し、止める前に開いた画面からの保存では戻さない', async () => {
+    const { deps, saved } = withSettings(initial);
+    const stopped = { ...initial, linkCards: false };
+    expect(await updateSiteSettings(deps, admin, stopped, initial)).toEqual({
+      kind: 'saved',
+      settings: stopped,
+    });
+    const other = { ...initial, fileMaxMib: 200 };
+    expect(await updateSiteSettings(deps, admin, other, initial)).toEqual({
+      kind: 'changed',
+      current: stopped,
+    });
+    expect(saved()).toEqual(stopped);
+  });
+
   it('一般の人と管理者のトークンは、読むのも変えるのも forbidden', async () => {
     const { deps, audits } = withSettings(null);
     for (const viewer of [member, adminToken]) {

@@ -32,21 +32,27 @@ const START = Date.parse('2027-01-01T00:00:00Z');
 function expectedOf(moves: Move[]) {
   let card: {
     image: number | null;
-    read: boolean;
+    /** 最後に読めた手 */
+    readAt: number | null;
     stale: boolean;
     due: number | null;
     attempts: number;
   } | null = null;
-  const users = new Set<string>();
+  /** ノートごとの、使い始めた手 */
+  const users = new Map<string, number>();
   const dropped = new Set<number>();
   let images = 0;
   return moves.map((move, i) => {
     const note = move[0] ?? '';
     const isDue = card !== null && card.due !== null && card.due <= i * HOUR;
     if (move === '1+' || move === '2+') {
-      users.add(note);
-      card ??= { image: null, read: false, stale: false, due: i * HOUR, attempts: 0 };
-      if (card.due === null && (!card.read || card.stale)) {
+      const added = users.get(note);
+      users.set(note, added ?? i);
+      card ??= { image: null, readAt: null, stale: false, due: i * HOUR, attempts: 0 };
+      if (
+        added === undefined ||
+        (card.due === null && (card.readAt === null || card.stale || card.readAt < added))
+      ) {
         card.due = i * HOUR;
         card.attempts = 0;
       }
@@ -61,14 +67,14 @@ function expectedOf(moves: Move[]) {
     } else if (isDue && card !== null) {
       if (!move.endsWith('読む')) card.attempts++;
       if (move === '画像だけ失敗') {
-        card = { ...card, read: true, stale: false, due: i * HOUR + WAIT };
+        card = { ...card, readAt: i, stale: false, due: i * HOUR + WAIT };
       } else if (move === '失敗') card.due = i * HOUR + WAIT;
       else if (move === 'あきらめる') card.due = null;
       else {
         if (card.image !== null) dropped.add(card.image);
         card = {
           image: move === '読む' ? images++ : null,
-          read: true,
+          readAt: i,
           stale: false,
           due: null,
           attempts: 0,
@@ -79,6 +85,10 @@ function expectedOf(moves: Move[]) {
       due: card !== null && card.due !== null && card.due <= i * HOUR ? [card.attempts] : [],
       inUse: card !== null && card.image !== null ? [card.image] : [],
       dropped: [...dropped].sort(),
+      shown: ['1', '2'].filter((id) => {
+        const added = users.get(id);
+        return added !== undefined && card !== null && card.readAt !== null && card.readAt >= added;
+      }),
     };
   });
 }
@@ -87,6 +97,7 @@ oracleProperty({
   id: 'link-card-lifecycle',
   owns: [
     'src/link-cards/memory.ts#MemoryLinkCardRepository.replaceNote',
+    'src/link-cards/memory.ts#MemoryLinkCardRepository.listForNote',
     'src/link-cards/memory.ts#MemoryLinkCardRepository.listDue',
     'src/link-cards/memory.ts#MemoryLinkCardRepository.recordRead',
     'src/link-cards/memory.ts#MemoryLinkCardRepository.recordFailed',
@@ -95,7 +106,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      'カードは、使うノートが 1 つでもある間だけ残る。相手のページを読むのは、初めて書いたとき・読めていないとき・古くなってから公開したときだけで、待っている間の公開では早めない。使っている画像は消さず、使わなくなった画像はすべて回収する。読み直しに失敗しても前の画像を残す。',
+      'カードは、使うノートが 1 つでもある間だけ残る。相手のページを読むのは、ノートが使い始めたとき・使い始めてから読めていないとき・古くなってから公開したときだけで、前から使うノートの公開では、待っている間の予約を早めない。ノートには、使い始めてから読めたものだけを見せ、ほかのノートが先に使っていたかを分からせない。使っている画像は消さず、使わなくなった画像はすべて回収する。読み直しに失敗しても前の画像を残す。',
     authority: 'LinkCardRepository のコメント',
     limits: `2 つのノートが同じ 1 つの URL を使う、${LENGTH} 手の順番。読む間の割り込みと PostgreSQL は共通テストで確かめる。`,
   },
@@ -157,6 +168,11 @@ oracleProperty({
         due: (await cards.listDue(now, 10)).map(({ attempts }) => attempts),
         inUse,
         dropped: [...dropped].sort(),
+        shown: (
+          await Promise.all(
+            ['1', '2'].map(async (id) => ((await cards.listForNote(id)).length > 0 ? [id] : [])),
+          )
+        ).flat(),
       };
     };
     for (const [i, move] of moves.entries()) {
@@ -171,6 +187,13 @@ oracleProperty({
       expected,
     ) ?? pass,
   calibrations: [
+    {
+      name: 'ほかのノートのために読んだものを、すぐに見せる',
+      history: { enumerated: '1+ 読む 2+ 1+ 1+' },
+      law: '読む予約と画像の回収',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), shown: ['1', '2'] } })),
+    },
     {
       name: '使っている画像を回収する',
       history: { enumerated: '1+ 読む 1+ 1+ 1+' },

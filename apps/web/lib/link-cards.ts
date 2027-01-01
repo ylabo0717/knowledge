@@ -1,6 +1,6 @@
 import { safe } from '@orpc/client';
 import type { ApiClient, LinkCard } from './api';
-import { escapeHtml } from './file-cards';
+import { escapeHtml, unescapeAttribute } from './file-cards';
 
 /**
  * 本文の外のサイトのリンクのカード。公開時の変換（packages/markdown）は印 <p class="link-card-slot"><a href="URL">URL</a></p> だけを書き、
@@ -16,7 +16,7 @@ const isWide = ({ width, height }: { width: number; height: number }) => width >
 export function fillLinkCards(html: string, cards: readonly LinkCard[]): string {
   const byUrl = new Map(cards.map((card) => [card.url, card]));
   return html.replace(SLOT, (slot, href: string) => {
-    const [url = ''] = href.replaceAll('&#x26;', '&').split('#', 1);
+    const [url = ''] = unescapeAttribute(href).split('#', 1);
     const card = byUrl.get(url);
     if (card === undefined) return slot;
     const { title, description, image } = card;

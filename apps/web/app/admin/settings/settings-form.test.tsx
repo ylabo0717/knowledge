@@ -176,6 +176,28 @@ describe('SettingsForm', () => {
     expect(api.sent).toEqual([{ ...changed, base: shared }]);
   });
 
+  it.each([
+    [true, 'カードで表示'],
+    [false, 'URL のまま表示'],
+  ])(
+    'リンクのカードの設定（%s）を読み込み、ほかの項目を保存しても維持する',
+    async (linkCards, shown) => {
+      const initial = { ...opened, linkCards };
+      const changed = { ...initial, fileMaxMib: 300 };
+      api.answers = [conflict({ ...initial, linkCards: !linkCards }), accept(changed)];
+      await show(<SettingsForm initial={initial} />);
+      expect(text()).toContain(shown);
+      const limit = document.querySelector<HTMLInputElement>('[name=fileMaxMib]');
+      if (limit === null) throw new Error('上限の欄がない');
+      limit.value = '300';
+      await save();
+      expect(api.sent[0]).toEqual({ ...changed, base: initial });
+      expect(document.querySelector('dl')?.textContent).toContain(
+        linkCards ? 'URL のまま表示' : 'カードで表示',
+      );
+    },
+  );
+
   it('1 人あたりの合計の上限は、入れた値を数で送り、空欄なら上限なしで送る', async () => {
     const limited = { ...opened, uploadQuotaGib: 5 };
     api.answers = [accept(limited), conflict({ ...opened, uploadQuotaGib: 7 }), accept(opened)];

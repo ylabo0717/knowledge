@@ -18,7 +18,8 @@ interface Card {
 /** メモリーに持つリンクのカード */
 export class MemoryLinkCardRepository implements LinkCardRepository {
   private readonly cards = new Map<string, Card>();
-  private readonly used = new Map<string, string[]>();
+  /** ノートごとの、使う URL と使い始めた日時 */
+  private readonly used = new Map<string, Map<string, Date>>();
 
   constructor(readonly storageCleanups = new MemoryStorageCleanupRepository()) {}
 
@@ -27,19 +28,22 @@ export class MemoryLinkCardRepository implements LinkCardRepository {
     urls: string[],
     { now, staleBefore }: { now: Date; staleBefore: Date },
   ): Promise<void> {
-    for (const url of urls) {
+    const before = this.used.get(noteId);
+    const used = new Map(urls.map((url) => [url, before?.get(url) ?? now]));
+    for (const [url, addedAt] of used) {
       const card = this.cards.get(url);
       if (card === undefined) {
         this.cards.set(url, { content: null, readAt: null, attempts: 0, nextAttemptAt: now });
       } else if (
-        card.nextAttemptAt === null &&
-        (card.readAt === null || card.readAt < staleBefore)
+        !before?.has(url) ||
+        (card.nextAttemptAt === null &&
+          (card.readAt === null || card.readAt < staleBefore || card.readAt < addedAt))
       ) {
         this.cards.set(url, { ...card, attempts: 0, nextAttemptAt: now });
       }
     }
-    this.used.set(noteId, urls);
-    const inUse = new Set([...this.used.values()].flat());
+    this.used.set(noteId, used);
+    const inUse = new Set([...this.used.values()].flatMap((urlsInNote) => [...urlsInNote.keys()]));
     for (const [url, { content }] of this.cards) {
       if (inUse.has(url)) continue;
       this.cards.delete(url);
@@ -48,9 +52,9 @@ export class MemoryLinkCardRepository implements LinkCardRepository {
   }
 
   async listForNote(noteId: string): Promise<LinkCard[]> {
-    return (this.used.get(noteId) ?? []).flatMap((url) => {
-      const content = this.cards.get(url)?.content;
-      return content ? [{ url, ...content }] : [];
+    return [...(this.used.get(noteId) ?? [])].flatMap(([url, addedAt]) => {
+      const { content, readAt } = this.cards.get(url) ?? {};
+      return content && readAt && readAt >= addedAt ? [{ url, ...content }] : [];
     });
   }
 
@@ -71,7 +75,9 @@ export class MemoryLinkCardRepository implements LinkCardRepository {
   ): Promise<boolean | 'conflict'> {
     const before = this.cards.get(url);
     if (before === undefined) return 'conflict';
-    const card = { readAt: now, ...(retry ?? { attempts: 0, nextAttemptAt: null }) };
+    const reserved = before.nextAttemptAt;
+    const nextAttemptAt = reserved && reserved > now ? reserved : null;
+    const card = { readAt: now, ...(retry ?? { attempts: 0, nextAttemptAt }) };
     if (image === 'keep') {
       this.cards.set(url, { ...card, content: { ...text, image: before.content?.image ?? null } });
       return true;

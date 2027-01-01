@@ -5,7 +5,7 @@
 ## Sub-features
 
 - `link-cards-slot`: 公開した HTML では `<p class="link-card-slot"><a href="…">…</a></p>`。文の中の URL、説明を付けたリンク、リストと引用の中は変わらない。ノートの URL と動画の URL は、それぞれの印が優先する。
-- `link-cards-reserve`: 公開して 1〜2 秒で `link_cards` に行ができる。1 つのノートで 30 件まで。このサービス自身の URL・利用者名を含む URL・2,000 字を超える URL は作らない。`#` の先は落ちる。
+- `link-cards-reserve`: 公開して 1〜2 秒で `link_cards` に行ができる。1 つのノートで 30 件まで。このサービス自身の URL・利用者名を含む URL・2,000 字を超える URL は作らない。`#` の先は落ちる。ほかのノートのために読んであっても、使い始めたノートのためにもう一度読み、読めるまで見せない（すぐに見せると、ほかの人の非公開ノートにその URL があると分かる）。
 - `link-cards-read`: 読めると `title`・`read_at` が入り、`next_attempt_at` が空になる。画像（PNG・JPEG・GIF・WebP、2 MB・4,000 万画素まで）はストレージの `link-cards/<image_id>`。
 - `link-cards-retry`: 時間切れ・つながらない・429・5xx は 10 分・1 時間・6 時間後に読み直す。ほかの失敗と 4 回目の失敗であきらめ、次に公開したときにまた読む。前に読めたものは残る。画像だけを読めなければ題と説明を保存し、同じ間隔で読み直す。保存できなければ `SAVE_FAILED`（ログは ERROR）。1 回の読み取りの中で時間切れになったサイトの残りのページは、読まずに時間切れとする。
 - `link-cards-address`: 社内のアドレスや `localhost`、80 と 443 のほかのポートは、転送先と画像も含めてつながず `ADDRESS_NOT_ALLOWED`。`OUTBOUND_ALLOWED_HOSTS` にないホストは `HOST_NOT_ALLOWED`。

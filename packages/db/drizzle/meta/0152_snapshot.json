@@ -1,5 +1,5 @@
 {
-  "id": "20ffd394-2a93-41ae-9b82-d79b05eb40f8",
+  "id": "cd3cc03c-de56-4681-b9e1-ec4c208f4bc7",
   "prevId": "c8c0a9d1-fbd7-41c5-aeb4-360452fc1d87",
   "version": "7",
   "dialect": "postgresql",
@@ -2040,6 +2040,12 @@
         "url": {
           "name": "url",
           "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "added_at": {
+          "name": "added_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
         }
