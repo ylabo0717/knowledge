@@ -1752,7 +1752,9 @@ export const notification = z.discriminatedUnion('kind', [
     ...notificationCommon,
     /**
      * shared は「指定した人だけ」のノートを読める人に選ばれた、invited は共同編集者に選ばれた、suggested は自分のノートに読者から修正提案が届いた
-     * （決めるか取り下げられるまで返す）
+     * （決めるか取り下げられるまで返す）。
+     * 修正提案を知らせる相手は、コメントと同じく、通知を作ったときの持ち主。ノートを譲っても、新しい持ち主に同じ知らせは作り直さない
+     * （まだ決まっていない提案は、GET /notes/{id}/edit-suggestions で読める）
      */
     kind: z.enum(['shared', 'invited', 'suggested']),
     /** ノートの持ち主。suggested なら送った人 */
