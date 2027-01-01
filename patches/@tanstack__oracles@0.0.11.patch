@@ -65,15 +65,16 @@ index 4e3c3faa93ca2b7c281a8b2dd9b1bd56090e383f..d00b2a4b7f9385b55c3e638561f2d3dd
      (k) => !baseline.leftOut.has(k),
    )
 diff --git a/oracle-gaps/plan.mjs b/oracle-gaps/plan.mjs
-index 7daf1be979d4ab6f99849fe61d063be58538735c..b42fdea28284d50d5db5d705ed3c5fd3b1e7e837 100644
+index 7daf1be979d4ab6f99849fe61d063be58538735c..42425d8bcbf88ef12d1b238ebfa51ab4c199e738 100644
 --- a/oracle-gaps/plan.mjs
 +++ b/oracle-gaps/plan.mjs
-@@ -75,6 +75,22 @@ export function firstPassFiles({ testFiles, oracleFiles, owners, ordinary }) {
+@@ -75,6 +75,23 @@ export function firstPassFiles({ testFiles, oracleFiles, owners, ordinary }) {
      .sort()
  }
  
 +// 変異に届く検査のファイルを、走らせるテストが早く終わる順に並べる。1 つが落ちれば残りは走らせないので、名前の順だと、
-+// 重い画面全体の検査を待ってから、その部品だけの軽い検査が見つけることになる。検出したかどうかは順番で変わらない。
++// 重い画面全体の検査を待ってから、その部品だけの軽い検査が見つけることになる。結果が順番で変わるのは、1 つの変異の
++// 時間の上限に達したときだけで、軽い検査から走らせるほうが、落ちるまでの時間は短くなりやすい。
 +// selections はファイルごとの、走らせるテストのまとまり（null はファイル全体）、testsIn は全テストと、誤りを入れずに走らせた時間（ms）
 +export function quickestFirst(selections, testsIn) {
 +  const cost = new Map()
@@ -91,7 +92,7 @@ index 7daf1be979d4ab6f99849fe61d063be58538735c..b42fdea28284d50d5db5d705ed3c5fd3
  /**
   * The files that run again after the first pass, in its order: every oracle
   * file but one that failed outside its tests (it cannot judge), and an
-@@ -367,9 +383,19 @@ export function judgeSequence({
+@@ -367,9 +384,19 @@ export function judgeSequence({
    )
  }
  
