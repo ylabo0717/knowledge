@@ -1,9 +1,11 @@
 import {
   applySuggestion,
   createNote,
+  createReaderSuggestion,
   createSuggestion,
   listSuggestions,
   type NewSuggestionInput,
+  publishNote,
   type SessionViewer,
   type TokenViewer,
   updateNote,
@@ -50,7 +52,29 @@ async function setup(body: string) {
     if (draft === null) throw new Error('下書きがない');
     return draft;
   };
+  /** 公開して、ほかの人が読んで選んだ文を送る */
+  const read = async ([prefix, exact, suffix]: [string, string, string], replacement: string) => {
+    const published = await publishNote(
+      {
+        ...{ ...deps, users: { findActiveByHandles: async () => [] } },
+        attachments: { findUploaded: async () => [] },
+        secrets: { scan: async () => ({ findings: [], complete: true }) },
+      },
+      writer,
+      id,
+      0,
+      { visibility: 'public', publishedRevision: null, readers: [] },
+    );
+    expect(published.kind).toBe('published');
+    const reader: SessionViewer = {
+      ...{ kind: 'session', role: 'member' },
+      userId: users.insert({ handle: 'bob' }),
+    };
+    const input = { exact, prefix, suffix, revision: 1, replacement, reason: null };
+    return createReaderSuggestion(deps, reader, id, input);
+  };
   return {
+    read,
     body: async () => (await current()).body,
     suggest: async (original: string, replacement: string, heading?: string) => {
       const input: NewSuggestionInput = {
@@ -82,7 +106,10 @@ async function setup(body: string) {
       (await applySuggestion(deps, writer, id, suggestionId, (await current()).version)).kind,
   };
 }
-const idOf = (result: Awaited<ReturnType<typeof createSuggestion>>) => {
+type Created = Awaited<
+  ReturnType<typeof createSuggestion> | ReturnType<typeof createReaderSuggestion>
+>;
+const idOf = (result: Created) => {
   if (result.kind !== 'saved') throw new Error(`預かれない: ${result.kind}`);
   return result.suggestion.id;
 };
@@ -220,5 +247,56 @@ describe('下書きへの修正提案と、本物の Markdown', () => {
     expect(await note.apply(samePlace)).toBe('changed');
     expect(await note.apply(elsewhere)).toBe('applied');
     expect(await note.body()).toBe(BODY.replace('をを', 'を').replace('もう一度', 'さらに'));
+  });
+});
+
+describe('公開中の版を読んだ人が選んだ文と、本物の Markdown', () => {
+  it.each<[string, string, [string, string, string], string]>([
+    [
+      '同じ文のある 2 つの段落の、後ろのほう',
+      '鍵を回す。\n\n鍵を抜く。',
+      ['鍵を回す。\n', '鍵', 'を抜く。'],
+      '鍵を回す。\n\n★を抜く。',
+    ],
+    [
+      '同じ文がリンクにもあり、前の字まで広げて選んだ所',
+      '[鍵](https://example.com/)と鍵の話',
+      ['鍵', 'と鍵', 'の話'],
+      '[鍵](https://example.com/)★の話',
+    ],
+    [
+      '同じ文が表にもあり、前の字まで広げて選んだ所',
+      '| 列 |\n| --- |\n| 鍵 |\n\n箱の鍵の話',
+      ['箱', 'の鍵', 'の話'],
+      '| 列 |\n| --- |\n| 鍵 |\n\n箱★の話',
+    ],
+    ['強調の隣', 'とても**大事**な鍵', ['大事な', '鍵', ''], 'とても**大事**な★'],
+    ['リストの項目', '- 箱\n- 鍵🍣', ['箱\n', '鍵', '🍣'], '- 箱\n- ★🍣'],
+  ])('%s だけを替える', async (_, body, selected, expected) => {
+    const note = await setup(body);
+    expect(await note.apply(idOf(await note.read(selected, '★')))).toBe('applied');
+    expect(await note.body()).toBe(expected);
+  });
+
+  it.each<[string, string, [string, string, string], string]>([
+    [
+      'リンクの文字と同じ文が、ほかにもある所',
+      '[鍵](https://example.com/)と鍵の話',
+      ['鍵と', '鍵', 'の話'],
+      'text_not_unique',
+    ],
+    [
+      'リンクだけにある文',
+      '[鍵](https://example.com/)の話',
+      ['', '鍵', 'の話'],
+      'original_not_plain',
+    ],
+    ['表のセル', '| 列 |\n| --- |\n| 鍵 |', ['列\n', '鍵', ''], 'original_not_plain'],
+    ['HTML の中', '<details><summary>鍵</summary></details>', ['', '鍵', ''], 'original_not_plain'],
+    ['装飾をまたぐ文', 'とても**大事**な鍵', ['とて', 'も大事', 'な'], 'original_not_plain'],
+    ['見分けられない 2 か所', '鍵の話\n\n鍵の話', ['', '鍵の話', ''], 'text_not_unique'],
+  ])('%s は、推測せずに断る', async (_, body, selected, kind) => {
+    const note = await setup(body);
+    expect(await note.read(selected, '★')).toEqual({ kind });
   });
 });

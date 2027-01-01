@@ -228,6 +228,7 @@ export function targetOfRead(
   const { body, blocks } = parsed;
   const { exact, prefix, suffix } = read;
   const starts = startsOf(body, exact);
+  if (starts.length === 0) return 'original_not_plain';
   // 装飾やリンクをまたいで同じ文に見える所は、原文では続いていないので比べられない
   if (startsOf(withoutMarks(body), withoutMarks(exact)).length > starts.length) {
     return 'text_not_unique';
