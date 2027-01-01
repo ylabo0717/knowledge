@@ -625,7 +625,7 @@ async function SearchResults({
             <RetryLinks query={query} hasIdentifierTerms={data?.hasIdentifierTerms ?? false} />
             <p className="my-3 flex flex-wrap gap-x-4 gap-y-1">
               {!listsTitle(drafts?.items ?? [], q) && (
-                <NewNoteLink title={q} className={`${actionLink} wrap-anywhere`}>
+                <NewNoteLink title={q.normalize('NFC')} className={`${actionLink} wrap-anywhere`}>
                   <PenIcon />
                   <span className="min-w-0">{t('write', { q })}</span>
                 </NewNoteLink>

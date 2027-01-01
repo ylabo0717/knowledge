@@ -242,6 +242,10 @@ describe('0 件のときの「条件を 1 つ変えて検索」', () => {
     const write = 'href="/notes/new?title=C%2B%2B+%26+%E8%A8%AD%E8%A8%88"';
     const q = 'C++ & 設計';
     expect(await htmlOf({ q })).toContain(write);
+    // 濁点が分かれた文字は、検索と同じくまとめて数えないと、題の上限を超えて空の題で開く
+    expect(await htmlOf({ q: 'か\u3099'.repeat(150) })).toContain(
+      `title=${encodeURIComponent('が'.repeat(150))}"`,
+    );
     expect(await htmlOf({ q: '', author: 'bob' })).not.toContain('/notes/new');
     drafts.mockResolvedValue({
       ...nothing,
