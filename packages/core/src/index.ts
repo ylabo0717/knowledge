@@ -86,6 +86,7 @@ export * from './usecases/storage-cleanups.js';
 export * from './usecases/suggestions.js';
 export * from './usecases/token-writes.js';
 export * from './usecases/tokens.js';
+export * from './usecases/unread.js';
 export * from './usecases/usage.js';
 export * from './usecases/usage-content.js';
 export * from './usecases/usage-reading.js';

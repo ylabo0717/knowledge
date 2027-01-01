@@ -26,8 +26,8 @@ export class MemoryNoteViewRepository implements NoteViewRepository {
   private rollupStartedAt: Date | null = null;
   /** ノートと日の組ごとの集計 */
   private readonly stats = new Map<string, DailyStat>();
-  /** 人ごとの、画面で一度でも読んだノートの ID */
-  private readonly reads = new Map<string, Set<string>>();
+  /** 人ごとの、既読のノートの ID と、まとめて既読にしたときのまとまり（画面で読んだものは null） */
+  private readonly reads = new Map<string, Map<string, string | null>>();
 
   async record(view: NoteView): Promise<void> {
     const key = JSON.stringify([view.noteId, view.viewerId, view.day, view.channel]);
@@ -36,11 +36,28 @@ export class MemoryNoteViewRepository implements NoteViewRepository {
   }
 
   async markRead(userId: string, noteId: string): Promise<void> {
-    this.reads.set(userId, (this.reads.get(userId) ?? new Set()).add(noteId));
+    this.readsOf(userId).set(noteId, null);
+  }
+
+  async markAllRead(userId: string, noteIds: string[], batchId: string): Promise<number> {
+    const reads = this.readsOf(userId);
+    for (const noteId of noteIds) if (!reads.has(noteId)) reads.set(noteId, batchId);
+    return [...reads.values()].filter((batch) => batch === batchId).length;
+  }
+
+  async undoReadAll(userId: string, batchId: string): Promise<void> {
+    const reads = this.readsOf(userId);
+    for (const [noteId, batch] of reads) if (batch === batchId) reads.delete(noteId);
+  }
+
+  private readsOf(userId: string) {
+    const reads = this.reads.get(userId) ?? new Map<string, string | null>();
+    this.reads.set(userId, reads);
+    return reads;
   }
 
   async readNoteIds(userId: string): Promise<string[]> {
-    return [...(this.reads.get(userId) ?? [])];
+    return [...this.readsOf(userId).keys()];
   }
 
   async deleteBefore(day: string): Promise<number> {

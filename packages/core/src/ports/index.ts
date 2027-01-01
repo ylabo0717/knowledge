@@ -490,6 +490,8 @@ export interface UserRepository {
   hasDisabledIn(mailbox: string): Promise<boolean>;
   /** 見つからなければ null */
   findById(id: string): Promise<User | null>;
+  /** ユーザーを作った（初めてログインした）日時。id は、いるユーザーのもの */
+  startedAt(id: string): Promise<Date>;
   /** ユーザー名（大文字と小文字を区別する。ノートの一覧の author と同じ）で探す。見つからなければ null */
   findByHandle(handle: string): Promise<User | null>;
   /** ユーザー名が handles のどれかとそのまま一致する有効な人を返す（無効な人と承認を待っている人は除く）。順番は決めない。handles の数に上限はない */
@@ -950,8 +952,8 @@ export interface NoteListQuery {
   followed?: { ownerIds: string[]; tags: TagKey[] };
   /** 持ち主が authorIds のだれかか、公開中の版に tags のどれかが付いたノートと、noteIds のノートを除く。readableBy 本人のノートは除かない */
   muted?: Muted;
-  /** まだ読んでいないノートだけ。readableBy 本人のノートと、readNoteIds のノートを除く */
-  unread?: { readNoteIds: string[] };
+  /** まだ読んでいないノートだけ */
+  unread?: UnreadFilter;
   /** true なら、AI 生成の印が付いたノートを除く。印は一覧に並べる見出し（NoteSummary）のもの。readableBy 本人のノートも除く */
   excludeAiGenerated?: boolean;
   /** 前のページの next。並びの中でこの位置より後ろのノートを返す */
@@ -959,6 +961,22 @@ export interface NoteListQuery {
   /** 1 ページに返す最大の件数 */
   limit: number;
 }
+
+/** 未読の絞り込み。readableBy 本人のノートと、readNoteIds のノートと、since より前に公開し、そのあと公開し直しても、読める人が増えてもいないノートを除く */
+export interface UnreadFilter {
+  readNoteIds: string[];
+  since: Date;
+}
+
+/** 一覧の絞り込みのうち、位置と件数を除いたもの */
+export type NoteListFilter = Omit<NoteListQuery, 'after' | 'limit'>;
+
+/** ノートの ID だけを読むときの絞り込み。一覧（NoteListQuery）と同じ範囲と並びで、sharedUntil はこの時刻まで（この時刻を含む）に公開し、そのあと読める人も増えていないノートだけ */
+export type NoteIdsQuery = NoteListFilter & {
+  sharedUntil?: Date;
+  /** 省けばすべて */
+  limit?: number;
+};
 
 export interface NoteListPage {
   notes: NoteSummary[];
@@ -1128,6 +1146,8 @@ export interface NoteRepository {
   findDraftHead(id: string): Promise<DraftHead | null>;
   /** 絞り込んだノートを、更新日時の新しい順（同じなら ID の大きい順）に limit 件まで返す */
   list(query: NoteListQuery): Promise<NoteListPage>;
+  /** list と同じ絞り込みと並びで、ノートの ID だけを返す */
+  listIds(query: NoteIdsQuery): Promise<string[]>;
   /**
    * query.ownerId のノートのうち、ゴミ箱になく query.state に当たるもの（省けば、まだ公開していないもの（書いたものがなくても）と、
    * 公開中の版と違う内容があるもの（findDraft の hasUnpublishedChanges が真））の下書きを、下書きを更新した日時（updatedAt）の新しい順（同じなら ID の大きい順）に
@@ -2610,9 +2630,13 @@ export interface ReadNote {
 export interface NoteViewRepository {
   /** 閲覧を記録する。同じノート・閲覧者・日・経路の記録がもうあれば増やさず、画面（web）で読んだときだけ、その記録の回数を 1 増やす */
   record(view: NoteView): Promise<void>;
-  /** userId が noteId を画面で読んだことを残す。もう読んでいれば何もしない */
+  /** userId が noteId を画面で読んだことを残す。まとめて既読にしてあれば、そのまとまりから外す（戻しても既読のまま残る） */
   markRead(userId: string, noteId: string): Promise<void>;
-  /** userId が画面で一度でも読んだノートの ID をすべて返す。順番は決めない */
+  /** userId の noteIds を batchId のまとまりで既読にし、いま batchId のまとまりにある数を返す。もう既読のノートは変えない */
+  markAllRead(userId: string, noteIds: string[], batchId: string): Promise<number>;
+  /** userId が batchId のまとまりで既読にしたノートを、既読でなくする。なければ何もしない */
+  undoReadAll(userId: string, batchId: string): Promise<void>;
+  /** userId が既読にしたノートの ID をすべて返す。順番は決めない */
   readNoteIds(userId: string): Promise<string[]>;
   /** day より前の閲覧の記録をすべて消し、消した数を返す。だれが読んだか分からない日ごとの集計と、既読は残す */
   deleteBefore(day: string): Promise<number>;

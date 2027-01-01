@@ -135,6 +135,7 @@ const healthy = {
   },
   me: {
     get: async () => me,
+    unreadCount: async () => ({ count: 0 }),
     drafts: async () => ({ drafts: [], nextCursor: null, highlights: [] }),
     follows: {
       list: async () => ({

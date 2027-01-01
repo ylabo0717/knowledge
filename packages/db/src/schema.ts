@@ -353,6 +353,8 @@ export const notes = pgTable(
     sessionStartedAt: timestamp('session_started_at', { withTimezone: true }),
     lastEditedAt: timestamp('last_edited_at', { withTimezone: true }),
     lastFeedAt: timestamp('last_feed_at', { withTimezone: true }),
+    /** 公開し直さずに、読める人を最後に増やした日時（中核の widensAudience）。一度も増やしていなければ空 */
+    audienceWidenedAt: timestamp('audience_widened_at', { withTimezone: true }),
     trashGeneration: integer('trash_generation').notNull().default(0),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     purgeAfter: timestamp('purge_after', { withTimezone: true }),
@@ -1375,7 +1377,7 @@ export const noteViews = pgTable(
 );
 
 /**
- * その人が画面で一度でも読んだノート。計測のモジュールのテーブルで、ノートと人はほかのモジュールのものなので外部キーにしない。
+ * その人が画面で一度でも読んだか、まとめて既読にしたノート。計測のモジュールのテーブルで、ノートと人はほかのモジュールのものなので外部キーにしない。
  * 本人の未読の絞り込みにだけ使い、統計には使わず、誰にも見せない。note_views から決めないのは、指定した人だけのノートの閲覧をそこに残さない
  * （誰が読んだかが持ち主に分かるため）ので、読んでも未読のままになるため
  */
@@ -1384,6 +1386,8 @@ export const noteReads = pgTable(
   {
     userId: uuid('user_id').notNull(),
     noteId: uuid('note_id').notNull(),
+    /** 「すべて既読にする」でまとめて付けたときの、その 1 回の ID。まとめて戻すときに使う。画面で読んだら null にして、戻しても既読のまま残す */
+    batchId: uuid('batch_id'),
   },
   (t) => [
     primaryKey({ columns: [t.userId, t.noteId] }),

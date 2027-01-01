@@ -4,7 +4,8 @@ import { shots } from './shots.ts';
 shots('follow-updates', async ({ page, main, t, notes, shoot }) => {
   await page.goto('/');
   const lists = main.getByRole('navigation', { name: t.Home.switchLists });
-  const unread = lists.getByRole('link', { name: t.Home.lists.unread.label, exact: true });
+  // 名前に未読の数も入る
+  const unread = lists.getByRole('link', { name: t.Home.lists.unread.label });
   await unread.click();
   await main.getByRole('region', { name: t.Home.lists.unread.label }).waitFor();
   await shoot('home', page.locator('body'), [

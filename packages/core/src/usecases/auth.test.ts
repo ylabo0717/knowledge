@@ -185,6 +185,7 @@ function setup(
         linked?.issuer === issuer && linked.subject === subject ? user : null,
       findByEmail: async (email: string) => (exists && email === user.email ? user : null),
       hasDisabledIn: async (mailbox: string) => exists && user.disabled && user.email === mailbox,
+      startedAt: async () => new Date(0),
       findById: async () => user,
       findByHandle: async () => user,
       findActiveByHandles: async () => [],
