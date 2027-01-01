@@ -33,6 +33,36 @@ const SUGGESTED = {
   s2: { paragraph: '二イ', original: 'イ', replacement: 'い' },
   s3: { paragraph: '三ウ', original: 'ウ', replacement: 'う' },
 } as const;
+const SERVED = {
+  status: 'open',
+  reason: '理由',
+  category: null,
+  priority: null,
+  evidence: null,
+  origin: { kind: 'token', tokenName: 'AI' },
+  baseVersion: 0,
+  createdAt: '2027-01-01T00:00:00.000Z',
+  closedAt: null,
+  appliedVersion: null,
+  relation: null,
+} as const;
+const place = { heading: null, evidence: '一ア' };
+/** 一覧にいつも混ざっている、ほかのノートとの関係の提案。数にも並びにも出ない */
+const RELATION: ListedSuggestion = {
+  ...SERVED,
+  id: 'r1',
+  content: {
+    kind: 'relation',
+    relation: {
+      kind: 'supplements',
+      condition: null,
+      source: place,
+      target: { ...place, noteId: 'n2', revision: 1 },
+    },
+  },
+  state: 'ready',
+  at: null,
+};
 /** ほかの画面が足した段落 */
 const ELSEWHERE = '\n\n四';
 type Id = keyof typeof SUGGESTED;
@@ -245,26 +275,26 @@ async function run({ typed, uploading, fails, late, behind, emptied, moves }: Gi
     }
     return {
       version: server.version,
-      suggestions: server.open.map((id) => {
-        const { paragraph, original, replacement } = SUGGESTED[id];
-        const at = server.body.indexOf(paragraph);
-        return {
-          id,
-          status: 'open',
-          content: { kind: 'text', headingText: '節', paragraph, start: 1, original, replacement },
-          reason: '理由',
-          category: null,
-          priority: null,
-          evidence: null,
-          origin: { kind: 'token', tokenName: 'AI' },
-          baseVersion: 0,
-          createdAt: '2027-01-01T00:00:00.000Z',
-          closedAt: null,
-          appliedVersion: null,
-          ...(at < 0 ? { state: 'needs_review', at: null } : { state: 'ready', at: at + 1 }),
-          relation: null,
-        } satisfies ListedSuggestion;
-      }),
+      suggestions: [
+        RELATION,
+        ...server.open.map((id): ListedSuggestion => {
+          const { paragraph, original, replacement } = SUGGESTED[id];
+          const at = server.body.indexOf(paragraph);
+          return {
+            ...SERVED,
+            id,
+            content: {
+              kind: 'text',
+              headingText: '節',
+              paragraph,
+              start: 1,
+              original,
+              replacement,
+            },
+            ...(at < 0 ? { state: 'needs_review', at: null } : { state: 'ready', at: at + 1 }),
+          };
+        }),
+      ],
     };
   });
   let answerDraft = (_: boolean) => {};
