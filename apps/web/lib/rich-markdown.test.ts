@@ -586,6 +586,19 @@ describe('このサービスの読む画面からのコピー', () => {
     },
   );
 
+  it('動画の名前の改行は空白にし、名前の後半が本文にならない', async () => {
+    const url = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+    const source = await published(
+      '<iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ" title="手順&#10;&#10;@sato 確認"></iframe>',
+    );
+    expect(source).toBe(`<p class="external-video-slot"><a href="${url}">手順 @sato 確認</a></p>`);
+    const filled = fillExternalVideos(source, wordsIn('BodyCards'), 'ja');
+    const broken = filled.replace('手順 @sato', '手順\n\n@sato');
+    for (const html of [filled, broken]) {
+      expect(await published(mustConvert(copiedFrom(html, ORIGIN)))).toBe(source);
+    }
+  });
+
   it('動画の名前の途中で選び終えても、選んだ文字を残す', () => {
     const html =
       '<h2>手順</h2><div class="file-embed external-video"><p class="embed-meta"><span class="embed-name">手順の動</span></p></div>';

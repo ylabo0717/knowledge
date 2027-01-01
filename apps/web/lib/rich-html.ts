@@ -117,7 +117,7 @@ function restoreCards(body: HTMLElement, origin: string): void {
     const a = link(href, href);
     // 動画の名前は、公開の変換がリンクの title から読む（packages/markdown の rehypeBareLinkSlots）
     const name = card.querySelector('.embed-name')?.textContent;
-    if (name !== undefined) a.title = name;
+    if (name !== undefined) a.title = name.replace(/\s+/g, ' ');
     restore(card, a);
   }
   for (const anchor of body.querySelectorAll('a[data-file-href]')) {

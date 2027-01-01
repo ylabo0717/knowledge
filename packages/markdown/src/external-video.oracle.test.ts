@@ -68,7 +68,7 @@ const forms: Record<string, { write: (url: string) => string; title?: string | n
   },
   'div で包んだ埋め込みコード': {
     write: (url) =>
-      `<div style="max-width: 640px"><div style="position: relative;"><iframe src="${url}" title="操作 &lt;1&gt;.mp4"></iframe></div></div>`,
+      `<div style="max-width: 640px"><div style="position: relative;"><iframe src="${url}" title="操作&#10;&#10;&lt;1&gt;.mp4"></iframe></div></div>`,
     title: '操作 <1>.mp4',
   },
   文の中: { write: (url) => `参考: ${url}` },

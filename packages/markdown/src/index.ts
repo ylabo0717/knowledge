@@ -716,7 +716,9 @@ function bareLinkIn(node: HastContent): { href: string; title: string } | undefi
   if (link?.type !== 'element' || link.tagName !== 'a') return undefined;
   const href = String(link.properties.href ?? '');
   if (lowerScheme(textOf(link)) !== href) return undefined;
-  return { href, title: String(link.properties.title ?? '') };
+  // 名前の改行は空白にする。空行があると、コピーして貼った先のリンクの題がそこで切れ、後半が本文になる
+  const title = String(link.properties.title ?? '').replace(/\s+/g, ' ');
+  return { href, title: title.trim() };
 }
 
 /** 画面が読むときに埋める印の段落。中はリンク 1 つ */
