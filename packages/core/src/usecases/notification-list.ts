@@ -1,5 +1,6 @@
 import { plainQuote } from '../domain/comment.js';
 import type { AuthorType, NoteOwner, NoteSummary, Viewer } from '../domain/note.js';
+import type { SuggestionOutcome } from '../domain/suggestion.js';
 import type {
   Clock,
   CommentHead,
@@ -12,6 +13,7 @@ import type {
   NotificationEntry,
   NotificationReadTarget,
   NotificationRepository,
+  SuggestionRepository,
   UserRepository,
 } from '../ports/index.js';
 import { advanceFollowNews, type FollowNews, findFollowNews } from './follow-news.js';
@@ -25,6 +27,7 @@ export interface NotificationListDeps {
   notifications: NotificationRepository;
   notes: NoteRepository;
   comments: CommentRepository;
+  suggestions: Pick<SuggestionRepository, 'findStatuses'>;
   users: Pick<UserRepository, 'findById'>;
   follows: FollowRepository;
   feed: FeedRepository;
@@ -38,8 +41,10 @@ export type NotificationItem = {
   read: boolean;
   /** 開くノート。link ならリンク元のノート、mention なら呼ばれたノート、ほかは反応の付いたノート */
   note: { id: string; title: string };
-} /** actor は、読める人か共同編集者に選んだ、ノートの持ち主 */ & (
-  | { kind: 'shared' | 'invited'; actor: NoteOwner }
+} /** actor は、読める人か共同編集者に選んだノートの持ち主か、修正提案を送った人 */ & (
+  | { kind: 'shared' | 'invited' | 'suggested'; actor: NoteOwner }
+  /** だれが決めたかは、送った人に見せない */
+  | { kind: 'suggestion_decided'; outcome: Exclude<SuggestionOutcome, 'withdrawn'> }
   | {
       kind: 'comment' | 'reply';
       commentId: string;
@@ -114,10 +119,10 @@ const linkTo = ({ id, title }: Pick<NoteSummary, 'id' | 'title'>) => ({ id, titl
 
 /**
  * 一覧の行を、いまの状態で見せる形にする。受け取る人がいま読めないノート（非公開にされた、ゴミ箱にある）の通知と、
- * 消されたコメントの通知と、自分のしたことの記録（isOwnDeed）は除く。管理者でも、ほかの人の非公開ノートのことは見せない（findSummaries は一覧と同じ判定）
+ * 消されたコメントの通知と、もう決めたか取り下げた修正提案が届いた通知と、もう持ち主でない人への修正提案の通知と、自分のしたことの記録（isOwnDeed）は除く。管理者でも、ほかの人の非公開ノートのことは見せない（findSummaries は一覧と同じ判定）
  */
 async function present(
-  deps: Pick<NotificationListDeps, 'notes' | 'comments' | 'users'>,
+  deps: Pick<NotificationListDeps, 'notes' | 'comments' | 'suggestions' | 'users'>,
   recipientId: string,
   rows: NotificationEntry[],
 ): Promise<NotificationItem[]> {
@@ -126,10 +131,14 @@ async function present(
   const mentioning = new Set(
     entries.flatMap((e) => (e.kind === 'mention' && e.commentId === null ? [e.noteId] : [])),
   );
-  // いいねは、だれが押したかを見せないので読まない
-  const actorIds = new Set(entries.flatMap((e) => (e.kind === 'like' ? [] : [e.actorId])));
+  // いいねと修正提案の結果は、だれがしたかを見せないので読まない
+  const actorIds = new Set(
+    entries.flatMap((e) =>
+      e.kind === 'like' || e.kind === 'suggestion_decided' ? [] : [e.actorId],
+    ),
+  );
   const invitedIds = new Set(entries.flatMap((e) => (e.kind === 'invited' ? [e.noteId] : [])));
-  const [summaries, comments, sentences, actorsById, invited] = await Promise.all([
+  const [summaries, comments, sentences, actorsById, invited, suggestions] = await Promise.all([
     deps.notes.findSummaries(
       [...new Set(entries.flatMap((e) => [e.noteId, ...(e.linkedNoteIds ?? [])]))],
       recipientId,
@@ -150,9 +159,11 @@ async function present(
         async (noteId) => [noteId, await findInvitedDraft(deps, noteId, recipientId)] as const,
       ),
     ),
+    deps.suggestions.findStatuses(entries.flatMap((e) => e.suggestionId ?? [])),
   ]);
   const sentenceByNote = new Map(sentences);
   const invitedById = new Map(invited);
+  const statusById = new Map(suggestions.map(({ id, status }) => [id, status] as const));
   const notesById = new Map(summaries.map((s) => [s.id, s] as const));
   const commentsById = new Map(comments.map((c) => [c.id, c] as const));
   return entries.flatMap((e): NotificationItem[] => {
@@ -166,6 +177,11 @@ async function present(
     const note = notesById.get(e.noteId);
     if (note === undefined) return [];
     const common = { id: e.id, at: e.createdAt, read: e.read, note: linkTo(note) };
+    if (e.kind === 'suggestion_decided') {
+      const status = statusById.get(e.suggestionId ?? '');
+      if (status === undefined || status === 'open' || status === 'withdrawn') return [];
+      return [{ ...common, kind: 'suggestion_decided', outcome: status }];
+    }
     const comment = e.commentId === null ? undefined : commentsById.get(e.commentId);
     if (e.commentId !== null && (comment === undefined || comment.deletedAt !== null)) return [];
     if (e.kind === 'like') {
@@ -178,6 +194,12 @@ async function present(
     const actor = actorsById.get(e.actorId);
     if (actor === undefined) return [];
     if (e.kind === 'shared') return [{ ...common, kind: 'shared', actor }];
+    if (e.kind === 'suggested') {
+      if (statusById.get(e.suggestionId ?? '') !== 'open' || note.owner.id !== recipientId) {
+        return [];
+      }
+      return [{ ...common, kind: 'suggested', actor }];
+    }
     if (e.kind === 'link') {
       const links = (e.linkedNoteIds ?? []).flatMap((id) => notesById.get(id) ?? []).map(linkTo);
       if (links.length === 0) return [];
@@ -231,7 +253,10 @@ async function present(
  * （新しい側が見せられない通知で埋まっても、その前の通知を隠さない）。見せられない通知が多くても読む回数が増えすぎないよう、読む数を倍にしていく
  */
 async function presentable(
-  deps: Pick<NotificationListDeps, 'notifications' | 'notes' | 'comments' | 'users'>,
+  deps: Pick<
+    NotificationListDeps,
+    'notifications' | 'notes' | 'comments' | 'suggestions' | 'users'
+  >,
   recipientId: string,
   { after, limit, ...query }: Parameters<NotificationRepository['list']>[1],
 ): Promise<NotificationItem[]> {

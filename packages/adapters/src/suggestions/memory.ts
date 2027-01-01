@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
+  type DomainEvent,
   type ExistingSuggestions,
   isSameSender,
   type NewSuggestion,
@@ -12,6 +13,7 @@ import {
 } from '@knowledge/core';
 import type { MemoryNoteRepository } from '../notes/memory.js';
 import type { MemoryUserRepository, SuggestionRow } from '../users/memory.js';
+import { changeOf } from './apply-memory.js';
 
 /** 関係の案から、出した側が読んだ相手の版を除いたもの。本文の修正はそのまま */
 const withoutRevision = (content: SuggestionContent) =>
@@ -29,6 +31,8 @@ export class MemorySuggestionRepository implements SuggestionRepository {
   constructor(
     private readonly users: MemoryUserRepository,
     private readonly notes: Pick<MemoryNoteRepository, 'forSuggestion'>,
+    /** 記録したイベントの列。MemoryEventOutbox と共有できる */
+    private readonly events: DomainEvent[] = [],
   ) {
     this.rows = users.suggestions;
   }
@@ -56,6 +60,7 @@ export class MemorySuggestionRepository implements SuggestionRepository {
       appliedVersion: null,
     };
     this.rows.push(row);
+    this.events.push(changeOf(row));
     return this.toSuggestion(row);
   }
 
@@ -73,6 +78,7 @@ export class MemorySuggestionRepository implements SuggestionRepository {
     if (row === undefined) throw new Error(`ない修正提案 ${id} を閉じようとした`);
     if (row.status === 'open') {
       Object.assign(row, { status: decided.outcome, closedBy: decided.by, closedAt: decided.at });
+      this.events.push(changeOf(row));
     }
     return this.toSuggestion(row);
   }
@@ -80,6 +86,10 @@ export class MemorySuggestionRepository implements SuggestionRepository {
   async find(noteId: string, id: string): Promise<Suggestion | null> {
     const row = this.byId(noteId, id);
     return row ? this.toSuggestion(row) : null;
+  }
+
+  async findStatuses(ids: string[]): Promise<Pick<Suggestion, 'id' | 'status'>[]> {
+    return this.rows.filter(({ id }) => ids.includes(id)).map(({ id, status }) => ({ id, status }));
   }
 
   async listOpen(noteId: string, sender: SuggestionSender | null): Promise<Suggestion[]> {

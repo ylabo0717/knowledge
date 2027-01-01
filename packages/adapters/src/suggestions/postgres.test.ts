@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { uuidV7Ids } from '../ids/uuidv7.js';
 import { PostgresNoteRepository } from '../notes/postgres.js';
+import { PostgresEventOutbox } from '../outbox/postgres.js';
 import { describeSuggestionRepository } from './contract.js';
 import { PostgresSuggestionRepository } from './postgres.js';
 
@@ -38,6 +39,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
   describeSuggestionRepository('postgres', async () => ({
     repository: new PostgresSuggestionRepository(testDb.db),
     notes: new PostgresNoteRepository(testDb.db),
+    outbox: new PostgresEventOutbox(testDb.db),
     insertToken,
   }));
 

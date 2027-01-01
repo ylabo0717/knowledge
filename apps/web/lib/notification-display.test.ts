@@ -49,6 +49,12 @@ const mention = (onComment: boolean): Notification => ({
 });
 const shared: Notification = { ...base, kind: 'shared', actor: bob };
 const invited: Notification = { ...base, kind: 'invited', actor: bob };
+const suggested: Notification = { ...base, kind: 'suggested', actor: bob };
+const decided = (outcome: 'applied' | 'declined' | 'handled'): Notification => ({
+  ...base,
+  kind: 'suggestion_decided',
+  outcome,
+});
 const link = (titles: string[]): Notification => ({
   ...base,
   kind: 'link',
@@ -82,6 +88,15 @@ describe('通知の文（notificationText）', () => {
     );
   });
 
+  it('修正提案は、届いたときは送った人を、決まったときは結果だけを書く', () => {
+    const text = (item: Notification) =>
+      notificationText(item, jaNoteWords, wordsIn('Notifications'));
+    expect(text(suggested)).toBe('田中さんが「手順」の修正を提案しました');
+    expect(text(decided('applied'))).toBe('「手順」へのあなたの修正提案が下書きに反映されました');
+    expect(text(decided('declined'))).toBe('「手順」へのあなたの修正提案は見送られました');
+    expect(text(decided('handled'))).toBe('「手順」へのあなたの修正提案が対応済みになりました');
+  });
+
   it('いいねは、押した人を書かずに数を書く', () => {
     expect(notificationText(like(1), jaNoteWords, wordsIn('Notifications'))).toBe(
       '「手順」にいいねが付きました',
@@ -112,7 +127,7 @@ describe('通知の文（notificationText）', () => {
 });
 
 describe('通知を押したときの行き先（notificationPath）', () => {
-  it('コメントと返信と、コメントのメンションといいねは対象の発言、ほかはノートの先頭', () => {
+  it('コメントと返信と、コメントのメンションといいねは対象の発言、届いた修正提案は編集画面、ほかはノートの先頭', () => {
     expect(notificationPath(reaction())).toBe('/notes/n-1?comment=c-23');
     expect(notificationPath(reaction({ kind: 'reply', commentId: 'c-24' }))).toBe(
       '/notes/n-1?comment=c-24',
@@ -123,6 +138,8 @@ describe('通知を押したときの行き先（notificationPath）', () => {
     expect(notificationPath(like(1))).toBe('/notes/n-1');
     expect(notificationPath(like(1, true))).toBe('/notes/n-1?comment=c-2');
     expect(notificationPath(link(['CSV']))).toBe('/notes/n-1');
+    expect(notificationPath(suggested)).toBe('/notes/n-1/edit');
+    expect(notificationPath(decided('applied'))).toBe('/notes/n-1');
   });
 });
 

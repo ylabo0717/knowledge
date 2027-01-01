@@ -30,6 +30,7 @@ export function describeNotificationRepository(
       actorId: uuid(),
       commentId: uuid(),
       linkedNoteIds: null,
+      suggestionId: null,
       ...over,
     });
     const add = async (f: NotificationRepositoryFixture, t: NotificationTarget, when = at) => {
@@ -313,6 +314,7 @@ export function describeNotificationRepository(
               actorId: link.actorId,
               commentId: null,
               linkedNoteIds: link.linkedNoteIds,
+              suggestionId: null,
               createdAt: later(1000),
               count: 1,
               read: false,
@@ -531,6 +533,28 @@ export function describeNotificationRepository(
         expect(await f.repository.findPending(published)).toMatchObject({ read: false });
         await f.repository.markRead(me, { noteId }, later(4000));
         expect(await f.repository.findPending(published)).toMatchObject({ read: true });
+      });
+
+      it('画面だけで知らせる修正提案の通知は、送る順番に入れずに一覧に出し、鍵の通知だけを既読にする', async () => {
+        const f = await create();
+        const suggestionId = uuid();
+        const about = { commentId: null, suggestionId };
+        const suggested = await add(f, to({ ...about, kind: 'suggested' }));
+        const decided = { ...about, kind: 'suggestion_decided' } as const;
+        const theirs = await add(f, target(decided), later(1000));
+        const other = await add(f, to({ ...decided, suggestionId: uuid() }), later(2000));
+        expect(await f.repository.findPending(suggested)).toBeNull();
+        expect(await f.repository.findPending(theirs)).toBeNull();
+        // ほかのテストの通知が残っていることがあるので、ここで足したものだけを見る
+        const pending = (await f.repository.listPending(1000)).map(({ id }) => id);
+        expect(pending).not.toContain(other);
+
+        await f.repository.markKeyRead(`suggested:${suggestionId}`, later(3000));
+        await f.repository.markKeyRead('ない鍵', later(3000));
+        expect((await list(f)).items.map(({ id, read }) => [id, read])).toEqual([
+          [other, false],
+          [suggested, true],
+        ]);
       });
 
       it('ほかの人への通知は、その ID を渡しても変えない。ID の形でなければ何もしない', async () => {

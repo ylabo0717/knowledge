@@ -9,9 +9,10 @@ import type {
   SuggestionSender,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
-import { and, asc, desc, eq, ne, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, ne, type SQL, sql } from 'drizzle-orm';
 import { isUuid } from '../ids/uuidv7.js';
 import { lockNoteForSuggestion } from '../notes/postgres.js';
+import { recordChange } from './apply.js';
 
 const { apiTokens, noteSuggestions, users } = schema;
 
@@ -74,6 +75,7 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
           ? { tokenId: sender.tokenId, baseVersion: sender.baseVersion }
           : { readerId: sender.userId, revision: sender.revision };
       await tx.insert(noteSuggestions).values({ ...suggestion, ...from, noteId, content });
+      await recordChange(tx, noteId, decided.id);
       return read(tx, noteId, decided.id);
     });
   }
@@ -92,10 +94,12 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
       const decided = decide(note, found ? toSuggestion(found) : null);
       if ('kind' in decided) return decided;
       const { outcome, by, at } = decided;
-      await tx
+      const [closed] = await tx
         .update(noteSuggestions)
         .set({ status: outcome, closedBy: by, closedAt: at })
-        .where(and(inNote(noteId, id), eq(noteSuggestions.status, 'open')));
+        .where(and(inNote(noteId, id), eq(noteSuggestions.status, 'open')))
+        .returning({ id: noteSuggestions.id });
+      if (closed) await recordChange(tx, noteId, closed.id);
       return read(tx, noteId, id);
     });
   }
@@ -104,6 +108,15 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
     if (!isUuid(noteId) || !isUuid(id)) return null;
     const [found] = await select(this.db, inNote(noteId, id));
     return found ? toSuggestion(found) : null;
+  }
+
+  async findStatuses(ids: string[]): Promise<Pick<Suggestion, 'id' | 'status'>[]> {
+    const found = ids.filter(isUuid);
+    if (found.length === 0) return [];
+    return this.db
+      .select({ id: noteSuggestions.id, status: noteSuggestions.status })
+      .from(noteSuggestions)
+      .where(inArray(noteSuggestions.id, found));
   }
 
   async listOpen(noteId: string, sender: SuggestionSender | null): Promise<Suggestion[]> {

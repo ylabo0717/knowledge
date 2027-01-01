@@ -239,6 +239,7 @@ describe('API', () => {
       create: untouched,
       close: untouched,
       find: untouched,
+      findStatuses: untouched,
       listOpen: untouched,
       listClosed: untouched,
       removeAll: untouched,
@@ -257,6 +258,7 @@ describe('API', () => {
       list: untouched,
       markSeen: untouched,
       markRead: untouched,
+      markKeyRead: untouched,
     },
     views: {
       record: untouched,

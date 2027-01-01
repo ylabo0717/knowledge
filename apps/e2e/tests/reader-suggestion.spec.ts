@@ -28,7 +28,16 @@ test('読者が本文から選んだ文の直し方を送ると、書き手の�
   await expect(sent.getByRole('listitem')).toContainText('確認待ち');
   await sent.getByRole('button', { name: '閉じる' }).click();
 
-  await writer.goto(`/notes/${id}/edit`);
+  // 通知は、ジョブ処理があとから入れる
+  const openNews = async (page: typeof writer, name: string) => {
+    await expect(async () => {
+      await page.goto('/notifications');
+      await expect(page.getByRole('link', { name })).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    await page.getByRole('link', { name }).click();
+  };
+  await openNews(writer, '「鍵のしまい方」の修正を提案しました');
+  await expect(writer).toHaveURL(`/notes/${id}/edit`);
   await writer.getByRole('button', { name: '修正提案（1 件）' }).click();
   await writer
     .getByRole('dialog')
@@ -38,6 +47,8 @@ test('読者が本文から選んだ文の直し方を送ると、書き手の�
   const draft = await call<{ markdown: string }>(writer, 'GET', `/notes/${id}/draft`);
   expect(draft.markdown).toBe('## 朝\n\n鍵を棚に置きます。\n\n## 夜\n\n鍵を箱に入れます。');
 
+  await openNews(reader, '「鍵のしまい方」へのあなたの修正提案が下書きに反映されました');
+  await expect(reader).toHaveURL(`/notes/${id}`);
   await reader.getByRole('button', { name: '送った修正提案' }).click();
   await expect(sent.getByRole('listitem')).toContainText('下書きに反映されました');
   await expect(sent.getByRole('button', { name: /^取り下げる/ })).toHaveCount(0);
