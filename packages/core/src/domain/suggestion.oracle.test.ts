@@ -348,6 +348,50 @@ const indexOf = (doc: Doc, at: number) =>
 
 const textOf = (shown: Shown) => shown.map(({ char }) => char).join('');
 
+const BLANKS = ['', ' ', '\n'];
+const AROUND = [...BLANKS, 'い', 'い\n い'];
+oracleProperty({
+  id: 'suggestion-read-blank',
+  owns: ['src/domain/suggestion.ts#targetOfRead', 'src/domain/suggestion.ts#placesOf'],
+  law: {
+    statement:
+      '空か空白だけの文は、直す所がないので断る。前後が空なのは本文の先頭か末尾のときだけで、空白だけの前後では見分けられないので断る。',
+    authority: 'issue #207（どれか分からなければ、推測せずに断る）',
+    limits: '「い」を 3 つまで並べた 1 つの段落。',
+  },
+  histories: ['い', 'いい', 'いいい'].flatMap((body) =>
+    [...BLANKS, 'い'].flatMap((exact) =>
+      AROUND.flatMap((prefix) => AROUND.map((suffix) => ({ body, exact, prefix, suffix }))),
+    ),
+  ),
+  label: (input) => JSON.stringify(Object.values(input)),
+  model: ({ body, exact, prefix, suffix }) => {
+    if (exact !== 'い') return 'original_not_plain';
+    const [before, after] = [prefix, suffix].map((text) => text.split('い').length - 1);
+    if ((prefix !== '' && before === 0) || (suffix !== '' && after === 0)) return 'text_not_unique';
+    const reads = (length: number, text: string, count = 0) =>
+      text === '' ? length === 0 : length >= count;
+    const places = [...body].flatMap((_, at) =>
+      reads(at, prefix, before) && reads(body.length - at - 1, suffix, after) ? [at] : [],
+    );
+    return places.length > 1 ? 'text_not_unique' : (places[0] ?? 'original_not_plain');
+  },
+  driver: ({ body, ...read }, observe) => {
+    const place = targetOfRead(parsed(body), read);
+    observe('指す所', typeof place === 'string' ? place : place.at);
+  },
+  check: (_, trace, expected) =>
+    differs('指す所', '空白だけでは決めない', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '空の文を先頭の文とみなす',
+      history: { enumerated: '["い","","",""]' },
+      law: '空白だけでは決めない',
+      corrupt: () => [{ checkpoint: '指す所', value: 0 }],
+    },
+  ],
+});
+
 interface Reading {
   doc: Doc;
   from: number;
