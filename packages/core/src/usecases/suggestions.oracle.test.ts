@@ -221,8 +221,8 @@ function world(
       const { sender, ...rest } = decided;
       const origin =
         sender.kind === 'token'
-          ? fromToken(sender.tokenId, sender.baseVersion)
-          : fromReader(sender.userId, sender.revision);
+          ? { ...fromToken(sender.tokenId), baseVersion: sender.baseVersion }
+          : { ...fromReader(sender.userId), revision: sender.revision };
       const open = {
         status: 'open',
         closedBy: null,
