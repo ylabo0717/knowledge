@@ -25,15 +25,15 @@ import { NoteRelations } from './note-relations';
 
 showPopoversInJsdom();
 
-/** このノートから外してある、ほかのノートが付けた関係と、このノートから見た言い方 */
+/** このノートから外してある、ほかのノートが付けた関係と、このノートから見た言い方。r2 は、このノートの根拠の文がなくなっている */
 const REMOVED = {
   r1: { kind: 'exception_to', condition: '共有しているとき', title: '打ち消す' },
   r2: { kind: 'supplements', condition: null, title: '履歴を見る' },
 } as const;
 type Id = keyof typeof REMOVED;
 const TEXT: Record<Id, string> = {
-  r1: '打ち消す佐藤このノートの例外：共有しているとき「打ち消すの根拠」',
-  r2: '履歴を見る佐藤このノートの補足「履歴を見るの根拠」',
+  r1: '打ち消す佐藤このノートの例外：共有しているときこのノートの文「r1 の先」相手のノートの文「r1 の根拠」',
+  r2: '履歴を見る佐藤このノートの補足このノートの文「r2 の先」この文はいまの本文にありません相手のノートの文「r2 の根拠」元に戻しても、この関係は読者に表示されません',
 };
 const HEADING = 'このノートから外した関係';
 const UNREAD = 'このノートから外した関係を読み込めませんでした。再試行';
@@ -131,8 +131,9 @@ async function run({ removed, attached, fails, moves }: Given) {
         .map((id) => {
           const { kind, condition, title } = REMOVED[id];
           const author = { id: 'u-1', handle: 'sato', displayName: '佐藤', disabled: false };
-          const source = { heading: null, evidence: `${title}の根拠` };
-          return { id, kind, condition, note: { id: `n-${id}`, title, author }, source };
+          const source = { heading: null, evidence: `${id} の根拠`, found: true };
+          const target = { heading: null, evidence: `${id} の先`, found: id === 'r1' };
+          return { id, kind, condition, note: { id: `n-${id}`, title, author }, source, target };
         }),
     };
   });

@@ -29,6 +29,7 @@ import {
   getDraftSections,
   getNote,
   getPublicNote,
+  type HiddenRelation,
   hideRelation,
   type LikeState,
   type ListConnectionsResult,
@@ -47,7 +48,6 @@ import {
   notePermissions,
   noteSection,
   type PublishedNote,
-  type PublishedRelation,
   previewLinks,
   previewMarkdown,
   publishNote,
@@ -284,14 +284,17 @@ const toDraftRelationOutput = ({
 });
 
 const toHiddenRelationOutput = ({
-  relation: { id, kind, condition, source },
+  relation: { id, kind, condition, source, target },
+  sourceFound,
+  targetFound,
   ...connected
-}: PublishedRelation): z.input<typeof hiddenRelation> => ({
+}: HiddenRelation): z.input<typeof hiddenRelation> => ({
   id,
   kind,
   condition,
   note: toConnectedNoteOutput(connected),
-  source,
+  source: { ...source, found: sourceFound },
+  target: { heading: target.heading, evidence: target.evidence, found: targetFound },
 });
 
 function toConnectionsOutput({

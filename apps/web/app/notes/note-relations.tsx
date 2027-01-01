@@ -258,7 +258,7 @@ function RelationList({
 /**
  * ほかのノートが付けた関係のうち、このノートから外してあるもの。付いている関係とは別に、開いたときに 1 度だけ読む。
  * 付いている関係を変えても読み直さないので、元に戻した関係も一覧に残り、押し間違えたらその場でまた外せる。
- * 題と種類が同じものも見分けられるよう、書いた人と、相手のノートの根拠の文を添える
+ * 題と種類が同じものも見分けられるよう、書いた人と、両方のノートの根拠の文を添える
  */
 function HiddenRelations({ noteId }: { noteId: string }) {
   const t = useTranslations('Relations');
@@ -294,7 +294,7 @@ function HiddenRelations({ noteId }: { noteId: string }) {
         {t('removedHere')}
       </h3>
       <ul className="m-0 grid list-none gap-4 p-0">
-        {read.value.map(({ id, kind, condition, note, source }) => (
+        {read.value.map(({ id, kind, condition, note, source, target }) => (
           <li key={id} className="grid gap-1">
             <a
               href={`/notes/${encodeURIComponent(note.id)}`}
@@ -308,9 +308,13 @@ function HiddenRelations({ noteId }: { noteId: string }) {
             <p className="wrap-anywhere m-0 text-meta">
               {typedLabel({ kind, condition, direction: 'incoming' }, 'note', tConnections)}
             </p>
-            <p className="wrap-anywhere m-0 text-meta">
-              {t('evidence', { evidence: source.evidence })}
-            </p>
+            <dl className="m-0 grid gap-1 text-meta">
+              <Evidence name={t('here')} {...target} />
+              <Evidence name={t('other')} {...source} />
+            </dl>
+            {!(source.found && target.found) && (
+              <p className="m-0 text-meta text-danger">{t('removedUnseen')}</p>
+            )}
             <ReceivedRelation id={noteId} relationId={id} initiallyHidden />
           </li>
         ))}

@@ -2096,7 +2096,8 @@ describe('/notes/{id}/draft/relations', () => {
         kind: 'exception_to',
         condition: '共有ブランチに push 済みのとき',
         note: { id: source, title: 'push 済みの変更を取り消す' },
-        source: { heading: '打ち消す', evidence: 'git revert で打ち消す。' },
+        source: { heading: '打ち消す', evidence: 'git revert で打ち消す。', found: true },
+        target: { heading: '取り消す', evidence: 'git reset で取り消す。', found: true },
       },
     ]);
     expect(await connections(target, 1, alice)).toMatchObject({ typedRelations: [] });

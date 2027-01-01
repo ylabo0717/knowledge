@@ -1,4 +1,3 @@
-import type { PublishedRelation } from '../domain/connection.js';
 import { canManage, type NoteDraft, type PublishedNote, type Viewer } from '../domain/note.js';
 import { NOTE_RELATIONS_MAX, type NoteRelation, relationKey } from '../domain/relation.js';
 import {
@@ -20,6 +19,13 @@ export interface DraftRelation {
    * 数の上限に入り、書き手が外せるように、関係があることは伝える
    */
   target: (PublishedNote & { found: boolean }) | null;
+}
+
+/** ほかのノートが付け、付けられた側の持ち主が外した関係。note は付けたノート。どちらかの根拠がいまの公開中の版になければ、戻しても見せない */
+export interface HiddenRelation extends PublishedNote {
+  relation: NoteRelation;
+  sourceFound: boolean;
+  targetFound: boolean;
 }
 
 /** 関係を付けられない理由 */
@@ -144,11 +150,26 @@ export async function listHiddenRelations(
   deps: Pick<NoteDeps, 'notes'>,
   viewer: Viewer,
   id: string,
-): Promise<PublishedRelation[] | null> {
+): Promise<HiddenRelation[] | null> {
   const draft = await getDraft(deps, viewer, id);
   if (draft === null) return null;
   if (!canManage(draft, viewer)) return [];
-  return (await deps.notes.listRelations(id, viewer.userId)).filter(({ hidden }) => hidden);
+  const removed = (await deps.notes.listRelations(id, viewer.userId)).filter((r) => r.hidden);
+  if (removed.length === 0) return [];
+  const placesOf = publishedPlaces(deps.notes, viewer);
+  const own = await placesOf(id);
+  const hidden: HiddenRelation[] = [];
+  for (const { note, revision, relation } of removed) {
+    const other = await placesOf(note.id);
+    hidden.push({
+      note,
+      revision,
+      relation,
+      sourceFound: other !== null && other.find(relation.source) !== null,
+      targetFound: own !== null && own.find(relation.target) !== null,
+    });
+  }
+  return hidden;
 }
 
 /** いまの下書きの本文から根拠を探す関数。変換しきれず見出しが分からなければ null */

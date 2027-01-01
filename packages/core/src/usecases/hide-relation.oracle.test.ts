@@ -29,7 +29,8 @@ oracleProperty({
     statement:
       'ほかのノートが付けた関係を外せるのは、付けられたノートの持ち主だけ。自分が付けた関係と、ない関係は外せない。何度送っても、最後に送った状態になり、返す状態は確定した状態と同じ。外したままのものは、あとから戻せるように持ち主にだけ挙げる。',
     authority: 'issue #247 の設計（相手の持ち主は、自分のノートから外せる）',
-    limits: '保存と持ち主の照合は、接続口の共通テストで確かめる。',
+    limits:
+      '保存と持ち主の照合は、接続口の共通テストで確かめる。根拠の文があるかは removed-evidence.oracle.test.ts が確かめる。',
   },
   histories: [1, 2, 3].flatMap(sequences),
   label,
@@ -58,9 +59,11 @@ oracleProperty({
       listRelations: async () =>
         (['付けられた', '付けた'] as const).map((id) => ({
           direction: id === '付けられた' ? 'incoming' : 'outgoing',
+          note: { id: '相手' },
           relation: { id },
           hidden: hidden.has(id),
         })),
+      findPublishedBodies: async () => [],
       setRelationHidden: async (_: string, ownerId: string, id: string, wanted: boolean) => {
         if (ownerId !== OWNER) return false;
         hidden[wanted ? 'add' : 'delete'](id);
