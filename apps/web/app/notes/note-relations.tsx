@@ -50,7 +50,7 @@ export function NoteRelations({
   const { relationIds } = state.target;
   const { kind } = state.status;
   if (open && (disabled || kind === 'error' || kind === 'conflict')) setOpen(false);
-  const failed = removalFailed(state);
+  const notRemoved = removalFailed(state) && t('removeFailed');
   const { relationToAdd } = state;
   const [input, setInput] = useState<RelationInput | null>(null);
   // 付けようとして（relationToAdd）、付いたので、書きかけを消して一覧に戻す
@@ -60,6 +60,9 @@ export function NoteRelations({
     if (adding) setInput(null);
   }
   const notAdded = additionFailed(state) && (relationToAdd?.refused ?? t('addFailed'));
+  const outcome = notRemoved || notAdded;
+  // 書いている間は、その関係のことだけを知らせる
+  const told = input ? notAdded : outcome;
   const form = useId();
   const noteId = state.note.id;
   if (noteId === null) return null;
@@ -80,18 +83,18 @@ export function NoteRelations({
         <LinkIcon />
         {t('open', { count: relationIds.length })}
       </DialogTextTrigger>
-      {(failed || notAdded) && !open && (
+      {outcome && !open && (
         <p role="alert" className="m-0 text-danger">
-          {failed ? t('removeFailed') : notAdded}
+          {outcome}
         </p>
       )}
       <DialogContent>
         <DialogTitle>{t(input ? 'add' : 'title')}</DialogTitle>
         {/* ダイアログで縮むのは真ん中の 1 段だけなので、知らせと一覧を 1 段にまとめ、一覧だけをスクロールさせる */}
         <div className="flex min-h-0 flex-col gap-3">
-          {(notAdded || (failed && !input)) && (
+          {told && (
             <p role="alert" className={`m-0 shrink-0 ${alert}`}>
-              {failed && !input ? t('removeFailed') : notAdded}
+              {told}
             </p>
           )}
           {input ? (

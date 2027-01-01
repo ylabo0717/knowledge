@@ -1,4 +1,4 @@
-import type { NoteDraft } from '../api';
+import type { NewRelation, NoteDraft } from '../api';
 import {
   type AutosaveEvent,
   type AutosaveState,
@@ -30,6 +30,13 @@ export interface Scenario {
     additionFailed?: boolean;
   };
 }
+
+/** 付ける関係 */
+export const relation: NewRelation = {
+  kind: 'supplements',
+  source: { evidence: '文' },
+  target: { noteId: 'n2', revision: 1, evidence: '相手' },
+};
 
 export const draft = (markdown: string): Draft => ({
   title: '題',

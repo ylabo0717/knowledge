@@ -1,7 +1,6 @@
-import type { NewRelation } from '../api';
 import type { AutosaveEvent } from '../autosave';
 import { initialAutosave, targetOf } from '../autosave';
-import { draft, note, type Scenario, start } from './autosave-scenario';
+import { draft, note, relation, type Scenario, start } from './autosave-scenario';
 
 const first = draft('甲');
 const next = draft('乙');
@@ -39,11 +38,6 @@ const related = (version: number, relationIds: string[]) => ({
 const both = related(1, ['r1', 'r2']);
 const removed: AutosaveEvent = { type: 'removeRelation', id: 'r1' };
 const removing = { kind: 'saving', sent: start.draft, flush: false, relation: 'removing' } as const;
-const relation: NewRelation = {
-  kind: 'supplements',
-  source: { evidence: '文' },
-  target: { noteId: 'n2', revision: 1, evidence: '相手' },
-};
 const add: AutosaveEvent = { type: 'addRelation', relation };
 const notFound: AutosaveEvent = { type: 'relationRefused', message: '文がない' };
 const all = related(2, ['r1', 'r2', 'r3']);

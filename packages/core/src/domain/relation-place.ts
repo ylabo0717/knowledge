@@ -44,12 +44,15 @@ export function relationPlacesIn(text: RelationText): FindPlace {
     sections.set(heading, section);
     return section;
   };
+  /** すぐ下の文。見出しごとに本文の記号をすべて読むので、もう一度探すときのために覚えておく */
+  const owns: string[] = [];
   /** quotes のどれかがすぐ下にある最初の節。最初の見出しより前なら null、どこにもなければ undefined */
   const sectionWith = (quotes: readonly string[]): string | null | undefined => {
     const starts = [{ anchor: null, offset: 0 }, ...text.headings];
     return starts.find(({ offset }, i) => {
       const end = starts[i + 1]?.offset ?? text.body.length;
-      const own = shown(text.body, { start: offset, end }, markup);
+      const own = owns[i] ?? shown(text.body, { start: offset, end }, markup);
+      owns[i] = own;
       return quotes.some((quote) => own.includes(quote));
     })?.anchor;
   };

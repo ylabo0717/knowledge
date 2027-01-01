@@ -813,21 +813,22 @@ const follow = (state: AutosaveState, current: NoteDraft): AutosaveState => ({
 
 /**
  * 付いている関係の変更を送る。関係も下書きのバージョン番号を進めるので、保存と同じ枠で送る。別に送ると、次の保存がほかの画面での更新との
- * 食い違いになる。wanted は、変えようとしたことの記録
+ * 食い違いになる。変えようとしたことは、できなかったと知らせるために覚えておく
  */
-function changeRelations(
-  state: AutosaveState,
-  wanted: Pick<AutosaveState, 'relationToAdd' | 'relationToRemove'>,
-  relation: 'adding' | 'removing',
-  change: RelationChange,
-): Step {
+function changeRelations(state: AutosaveState, change: RelationChange): Step {
   const { note, saved } = state;
   if (note.id === null || !canChangeRelations(state)) return stay(state);
+  const adding = 'add' in change;
   return {
     state: {
       ...state,
-      ...wanted,
-      status: { kind: 'saving', sent: saved, flush: false, relation },
+      ...(adding ? { relationToAdd: {} } : { relationToRemove: change.remove[0] }),
+      status: {
+        kind: 'saving',
+        sent: saved,
+        flush: false,
+        relation: adding ? 'adding' : 'removing',
+      },
     },
     save: { kind: 'changeRelations', id: note.id, version: note.version, change, draft: saved },
   };
@@ -910,11 +911,9 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
     case 'saveNow':
       return status.kind === 'idle' || status.kind === 'error' ? startSave(state) : stay(state);
     case 'removeRelation':
-      return changeRelations(state, { relationToRemove: event.id }, 'removing', {
-        remove: [event.id],
-      });
+      return changeRelations(state, { remove: [event.id] });
     case 'addRelation':
-      return changeRelations(state, { relationToAdd: {} }, 'adding', { add: [event.relation] });
+      return changeRelations(state, { add: [event.relation] });
     case 'relationRefused':
       if (status.kind !== 'saving' || status.relation !== 'adding') return stay(state);
       return afterSaved(

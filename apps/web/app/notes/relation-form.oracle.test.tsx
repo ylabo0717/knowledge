@@ -207,10 +207,7 @@ async function run({ kind, condition, selected, lacks, answer }: Given) {
     settle(() => {
       const at = field(name);
       if (at === null) throw new Error(`欄がない: ${name}`);
-      const { set } =
-        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(at), 'value') ??
-        ({} as PropertyDescriptor);
-      set?.call(at, text);
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(at), 'value')?.set?.call(at, text);
       at.dispatchEvent(new Event('input', { bubbles: true }));
     });
   const alertOf = (inside: boolean) =>

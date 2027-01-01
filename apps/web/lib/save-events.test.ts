@@ -4,6 +4,7 @@ import { jaErrorText, wordsIn } from '../i18n/testing';
 import type { NoteDraft } from './api';
 import type { RelationChange } from './autosave';
 import { createdEvent, refusedEvent, relationsChangedEvent, updatedEvent } from './save-events';
+import { relation } from './testing/autosave-scenario';
 
 const draft: NoteDraft = {
   trashScope: 'a'.repeat(64),
@@ -108,10 +109,7 @@ describe('自動保存の結果（updatedEvent）', () => {
 });
 
 describe('付いている関係の変更の結果（relationsChangedEvent）', () => {
-  const place = { evidence: '文' };
-  const add: RelationChange = {
-    add: [{ kind: 'supplements', source: place, target: { ...place, noteId: 'n2', revision: 1 } }],
-  };
+  const add: RelationChange = { add: [relation] };
   const changed = (result: never, change: RelationChange = { remove: ['r1'] }) =>
     relationsChangedEvent(
       result,

@@ -1,4 +1,4 @@
-import type { NewRelation, NoteDraft } from '../api';
+import type { NoteDraft } from '../api';
 import {
   type AutosaveEvent,
   type AutosaveState,
@@ -21,6 +21,7 @@ import {
   transition,
 } from '../autosave';
 import { lookedEvent, openedAutosave } from '../co-editing';
+import { relation } from './autosave-scenario';
 
 /**
  * 書く画面の自動保存（lib/autosave.ts の transition）を、偽物のサーバー・通信・ほかの画面とつなぎ、起こりうる順番をすべてたどる。
@@ -54,12 +55,7 @@ function nameOf(draft: Draft): Content {
   return name;
 }
 
-/** この画面で付ける関係と、サーバーが付ける ID */
-const RELATION: NewRelation = {
-  kind: 'supplements',
-  source: { evidence: '文' },
-  target: { noteId: 'n2', revision: 1, evidence: '相手' },
-};
+/** この画面で付ける関係に、サーバーが付ける ID */
 const ADDED = 'added';
 
 const NO_ATTACHMENTS = { uploading: 0, failed: 0 };
@@ -441,7 +437,7 @@ function happen(
     }
     case '関係を付ける':
       return canChangeRelations(screen)
-        ? only({ type: 'addRelation', relation: RELATION }, { adding: true })
+        ? only({ type: 'addRelation', relation }, { adding: true })
         : null;
     case 'ほかの画面が、関係を付ける': {
       const content = server.drafts.at(-1);
