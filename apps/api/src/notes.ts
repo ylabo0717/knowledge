@@ -17,6 +17,7 @@ import {
   addReader,
   type ContentScan,
   changeRelations,
+  changeTaskMarks,
   changeVisibility,
   countOpenTextSuggestions,
   createNote,
@@ -31,6 +32,7 @@ import {
   getDraftSections,
   getNote,
   getPublicNote,
+  getTaskMarks,
   type HiddenRelation,
   hideRelation,
   type LikeState,
@@ -616,6 +618,22 @@ export function notesRouter(deps: AppDeps) {
         const result = await setBookmark(deps, context.viewer, input.id, false);
         if (result === null) throw errors.NOT_FOUND();
         return result;
+      }),
+    taskMarks: os.notes.taskMarks
+      .use(signedIn(deps))
+      .use(requireSession)
+      .handler(async ({ context, input, errors }) => {
+        const keys = await getTaskMarks(deps, context.viewer, input.id);
+        if (keys === null) throw errors.NOT_FOUND();
+        return { keys };
+      }),
+    changeTaskMarks: os.notes.changeTaskMarks
+      .use(signedIn(deps))
+      .use(requireSession)
+      .handler(async ({ context, input: { id, ...change }, errors }) => {
+        const keys = await changeTaskMarks(deps, context.viewer, id, change);
+        if (keys === null) throw errors.NOT_FOUND();
+        return { keys };
       }),
     mute: os.notes.mute
       .use(signedIn(deps))

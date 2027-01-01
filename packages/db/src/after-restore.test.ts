@@ -22,7 +22,7 @@ const [ALICE, BOB, CAROL, DAVE] = [uuid(1), uuid(2), uuid(3), uuid(4)];
 /** バックアップのときの中身のまま使い始めてよいテーブル。資格情報・読める人・外への送信先を持つものは、ここに足さずに SQL で扱う */
 const LEFT_AS_BACKED_UP = `
 attachments attachment_previews attachment_variants note_attachments note_attachment_writers revision_attachments
-author_follows tag_follows follow_news_positions note_mutes bookmarks likes comments comment_likes note_suggestions
+author_follows tag_follows follow_news_positions note_mutes bookmarks task_marks likes comments comment_likes note_suggestions
 note_links note_relations note_mentions note_revisions note_tags tags book_headings book_notes feed_items
 last_view_rollup note_daily_stats note_reads note_views usage_events user_active_days
 search_attachments search_attachment_chunks search_attachment_embeddings

@@ -132,6 +132,36 @@ export function describeBookmarkRepository(
       expect((await f.repository.noteIdsOf(alice)).toSorted()).toEqual([n1, n3].toSorted());
     });
 
+    it('自分用のチェックは、人とノートごとに付けた順で持ち、外したものを除いて最後に足し、上限を超えたら先のものから捨てる', async () => {
+      const { repository } = await create();
+      const [alice, bob, n, other] = [uuid(), uuid(), uuid(), uuid()];
+      const change = (add: string[], remove: string[] = [], max = 10) =>
+        repository.changeTaskMarks(alice, n, { add, remove }, max);
+      expect(await repository.taskMarks(alice, n)).toEqual([]);
+      expect(await change([], ['ない'])).toEqual([]);
+      expect(await change(['a', 'b', 'a'])).toEqual(['a', 'b']);
+      expect(await change(['c', 'a'], ['b'])).toEqual(['c', 'a']);
+      expect(await change(['d'], ['d'], 2)).toEqual(['a', 'd']);
+      expect(await repository.taskMarks(alice, n)).toEqual(['a', 'd']);
+      await repository.changeTaskMarks(alice, other, { add: ['x'], remove: [] }, 10);
+      expect(await repository.taskMarks(bob, n)).toEqual([]);
+      await repository.changeTaskMarks(bob, n, { add: ['y'], remove: [] }, 10);
+      await repository.removeAll(n);
+      expect(await repository.taskMarks(alice, n)).toEqual([]);
+      expect(await repository.taskMarks(bob, n)).toEqual([]);
+      expect(await repository.taskMarks(alice, other)).toEqual(['x']);
+    });
+
+    it('自分用のチェックを同時に変えても、どれも残る', async () => {
+      const { repository } = await create();
+      const [alice, n] = [uuid(), uuid()];
+      const keys = ['a', 'b', 'c', 'd'];
+      await Promise.all(
+        keys.map((key) => repository.changeTaskMarks(alice, n, { add: [key], remove: [] }, 10)),
+      );
+      expect((await repository.taskMarks(alice, n)).toSorted()).toEqual(keys);
+    });
+
     it('removeAll はそのノートのブックマークを、だれのものも消す', async () => {
       const f = await create();
       const [alice, bob, n, other] = [uuid(), uuid(), uuid(), uuid()];

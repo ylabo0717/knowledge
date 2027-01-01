@@ -13,6 +13,7 @@ describe('契約と中核に写した決まり', () => {
   });
 
   it('1 つのノートに付けられる関係の数は同じ', () => {
+    expect(contract.TASK_MARKS_MAX).toBe(core.TASK_MARKS_MAX);
     expect(contract.NOTE_RELATIONS_MAX).toBe(core.NOTE_RELATIONS_MAX);
   });
 

@@ -1,8 +1,16 @@
-import type { BookmarkCursor, BookmarkEntry, BookmarkRepository } from '@knowledge/core';
+import {
+  applyTaskMarks,
+  type BookmarkCursor,
+  type BookmarkEntry,
+  type BookmarkRepository,
+  type TaskMarkChange,
+} from '@knowledge/core';
 
 /** メモリーに持つブックマーク。テストや手元の試行で使う */
 export class MemoryBookmarkRepository implements BookmarkRepository {
   private readonly rows: (BookmarkEntry & { userId: string })[] = [];
+  /** 人 → ノート → 自分用のチェック */
+  private readonly marks = new Map<string, Map<string, string[]>>();
 
   async add(bookmark: Parameters<BookmarkRepository['add']>[0]): Promise<void> {
     if (this.rows.some((r) => r.userId === bookmark.userId && r.noteId === bookmark.noteId)) return;
@@ -61,7 +69,24 @@ export class MemoryBookmarkRepository implements BookmarkRepository {
     };
   }
 
+  async taskMarks(userId: string, noteId: string): Promise<string[]> {
+    return this.marks.get(userId)?.get(noteId) ?? [];
+  }
+
+  async changeTaskMarks(
+    userId: string,
+    noteId: string,
+    change: TaskMarkChange,
+    max: number,
+  ): Promise<string[]> {
+    const mine = this.marks.get(userId) ?? new Map<string, string[]>();
+    const keys = applyTaskMarks(mine.get(noteId) ?? [], change, max);
+    this.marks.set(userId, mine.set(noteId, keys));
+    return keys;
+  }
+
   async removeAll(noteId: string): Promise<void> {
+    for (const mine of this.marks.values()) mine.delete(noteId);
     for (let i = this.rows.length - 1; i >= 0; i--) {
       if (this.rows[i]?.noteId === noteId) this.rows.splice(i, 1);
     }

@@ -182,6 +182,7 @@ const siteGuide = { ja: 'a', en: 'b', startHere: null };
 
 /** 本文を送る操作の本文 */
 const BODIES: Record<string, Record<string, unknown>> = {
+  'PATCH /notes/{id}/task-marks': { add: ['3:abc#1'], remove: [] },
   'PUT /me/read-batches/{batchId}': { openedAt: '2026-12-01T00:00:00.000Z' },
   'POST /me/notes.zip': { mode: 'all' },
   'POST /download-urls': { path: '/files/f-1/a.png' },
@@ -731,6 +732,7 @@ describe('書き込み前の確認条件', () => {
       'DELETE /notes/{id}/like',
       'PUT /notes/{id}/bookmark',
       'DELETE /notes/{id}/bookmark',
+      'PATCH /notes/{id}/task-marks',
       'PUT /notes/{id}/mute',
       'DELETE /notes/{id}/mute',
       'PUT /notes/{id}/pin',

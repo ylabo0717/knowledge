@@ -2208,7 +2208,7 @@ export interface BookmarkEntry extends BookmarkCursor {
 }
 
 /**
- * ブックマークの保存。人とノートの組で 1 つ。本人だけが見る。
+ * ブックマークと、チェックリストの自分用のチェックの保存。どちらも人とノートの組で 1 つで、本人だけが見る。
  * 付けてよいか（読めるか）はノートのモジュールで確かめてから付ける
  */
 export interface BookmarkRepository {
@@ -2232,8 +2232,26 @@ export interface BookmarkRepository {
     userId: string,
     query: { after?: BookmarkCursor; limit: number },
   ): Promise<{ items: BookmarkEntry[]; next: BookmarkCursor | null }>;
-  /** noteId のブックマークをすべて消す（ノートを完全に消したとき）。なければ何もしない */
+  /** userId が noteId のチェックリストに付けた自分用のチェックの印を、付けた順に返す */
+  taskMarks(userId: string, noteId: string): Promise<string[]>;
+  /**
+   * 自分用のチェックから remove を外し、add を足して、確定した印を付けた順に返す。add にある印は、もう付いていても最後に付けたことにする。
+   * max を超えたら、先に付けたものから捨てる。同時に変えても、どちらの変更も残る
+   */
+  changeTaskMarks(
+    userId: string,
+    noteId: string,
+    change: TaskMarkChange,
+    max: number,
+  ): Promise<string[]>;
+  /** noteId のブックマークと自分用のチェックをすべて消す（ノートを完全に消したとき）。なければ何もしない */
   removeAll(noteId: string): Promise<void>;
+}
+
+/** 自分用のチェックの変更。同じ印が両方にあれば付ける */
+export interface TaskMarkChange {
+  add: string[];
+  remove: string[];
 }
 
 /* ---------- 本 ---------- */

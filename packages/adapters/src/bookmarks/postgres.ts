@@ -1,9 +1,14 @@
-import type { BookmarkCursor, BookmarkRepository } from '@knowledge/core';
+import {
+  applyTaskMarks,
+  type BookmarkCursor,
+  type BookmarkRepository,
+  type TaskMarkChange,
+} from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { isUuid } from '../ids/uuidv7.js';
 
-const { bookmarks } = schema;
+const { bookmarks, taskMarks } = schema;
 const columns = {
   noteId: bookmarks.noteId,
   bookId: bookmarks.bookId,
@@ -12,7 +17,10 @@ const columns = {
   reviewedRevision: bookmarks.reviewedRevision,
 };
 
-/** ブックマーク。反応のモジュールが持つテーブル（bookmarks）だけを読み書きする */
+const mine = (userId: string, noteId: string) =>
+  and(eq(taskMarks.userId, userId), eq(taskMarks.noteId, noteId));
+
+/** ブックマークと自分用のチェック。反応のモジュールが持つテーブル（bookmarks・task_marks）だけを読み書きする */
 export class PostgresBookmarkRepository implements BookmarkRepository {
   constructor(private readonly db: Db) {}
 
@@ -104,7 +112,36 @@ export class PostgresBookmarkRepository implements BookmarkRepository {
     };
   }
 
+  async taskMarks(userId: string, noteId: string): Promise<string[]> {
+    const [row] = await this.db
+      .select({ keys: taskMarks.keys })
+      .from(taskMarks)
+      .where(mine(userId, noteId));
+    return row?.keys ?? [];
+  }
+
+  async changeTaskMarks(
+    userId: string,
+    noteId: string,
+    change: TaskMarkChange,
+    max: number,
+  ): Promise<string[]> {
+    return this.db.transaction(async (tx) => {
+      // 初めてのチェックが 2 つ同時に来ても、先に行を作ってからロックするので、片方が消えない
+      await tx.insert(taskMarks).values({ userId, noteId, keys: [] }).onConflictDoNothing();
+      const [row] = await tx
+        .select({ keys: taskMarks.keys })
+        .from(taskMarks)
+        .where(mine(userId, noteId))
+        .for('update');
+      const keys = applyTaskMarks(row?.keys ?? [], change, max);
+      await tx.update(taskMarks).set({ keys }).where(mine(userId, noteId));
+      return keys;
+    });
+  }
+
   async removeAll(noteId: string): Promise<void> {
     await this.db.delete(bookmarks).where(eq(bookmarks.noteId, noteId));
+    await this.db.delete(taskMarks).where(eq(taskMarks.noteId, noteId));
   }
 }

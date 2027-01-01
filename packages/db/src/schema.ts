@@ -1083,6 +1083,21 @@ export const bookmarks = pgTable(
 );
 
 /**
+ * 読む人がほかの人のノートのチェックリストに付けた、自分だけのチェック。人とノートの組で 1 行。もとのノートは変えず、本人だけが見る。
+ * keys は項目を見分ける印（文の指紋と、同じ文の何番目か。画面が作る）を付けた順に並べたもの。文そのものは残さないので、
+ * あとで読めなくなったノートの中身が残らない。反応のモジュールのテーブルで、外部キーにしないのはブックマークと同じ
+ */
+export const taskMarks = pgTable(
+  'task_marks',
+  {
+    userId: uuid('user_id').notNull(),
+    noteId: uuid('note_id').notNull(),
+    keys: text('keys').array().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.noteId] }), index('task_marks_note').on(t.noteId)],
+);
+
+/**
  * コメント。反応のモジュールのテーブルで、ノートと人はほかのモジュールのものなので外部キーにしない。
  * 返信先は同じテーブルのコメントなので外部キーにする。削除は行を残して削除日時を入れ、本文と HTML と呼んだ人と本文から選んだ文を空にする（返信の場所を示すため）。
  * 一覧はノートと作成日時の索引で、草は書いた人と作成日時の索引で読む

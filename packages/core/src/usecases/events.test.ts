@@ -310,6 +310,8 @@ function setup(
     findMany: unused,
     noteIdsOf: unused,
     list: unused,
+    taskMarks: unused,
+    changeTaskMarks: unused,
     removeAll: async (noteId) => {
       bookmarksRemoved.push(noteId);
     },
