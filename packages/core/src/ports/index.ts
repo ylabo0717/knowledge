@@ -14,6 +14,7 @@ import type {
   ImageContentType,
   PreviewableContentType,
   PreviewState,
+  StoredImage,
 } from '../domain/attachment.js';
 import type {
   AdminUserFilter,
@@ -91,6 +92,7 @@ import type { SearchAttachment, SearchTarget } from '../domain/search.js';
 import type { LoginSession } from '../domain/session.js';
 import type { SiteGuide } from '../domain/site-guide.js';
 import type { ImageSize } from '../domain/size.js';
+import type { ShrinkableContentType } from '../domain/small-image.js';
 import type { SsoConnection, SsoSettings } from '../domain/sso-server.js';
 import type {
   BodyText,
@@ -2537,7 +2539,7 @@ export interface AttachmentRepository {
    * 予約がないか回収が始まっていれば、本体が消えているかもしれないので、登録せず false
    */
   create(attachment: Attachment): Promise<boolean>;
-  /** 保存先のキーが storageKey の実体を、本体か、画面に表示するための PDF かその表紙に使うファイルがあるか */
+  /** 保存先のキーが storageKey の実体を、本体か、画面に表示するための PDF かその表紙か、小さくした写真に使うファイルがあるか */
   usesStorageKey(storageKey: string): Promise<boolean>;
   /** 見つからなければ null。ID の形が正しくないときも null を返す */
   findById(id: string): Promise<Attachment | null>;
@@ -2574,9 +2576,9 @@ export interface AttachmentRepository {
   findText(id: string, range?: { offset: number; limit: number }): Promise<string | null>;
   /** まだ PDF に変換していない Word と PowerPoint（isPreviewable）を limit 件まで返す。並べ方は listPendingContents と同じ */
   listPendingPreviews(limit: number): Promise<Attachment[]>;
-  /** 変換の仕組みが失敗したことを記録し、次から listPendingPreviews の後ろへ回す。ファイルがなければ何もしない */
+  /** 変換か、写真を小さくする仕組みが失敗したことを記録し、次から listPendingPreviews と listPendingSmallImages の後ろへ回す。ファイルがなければ何もしない */
   postponePreview(id: string, at: Date): Promise<void>;
-  /** 変換が、そのファイルが原因かもしれない失敗をしたこと（途中で切れた、本体がない）を 1 回と数え、これまでの回数を返す。ファイルがなければ 0 */
+  /** 変換か、写真を小さくすることが、そのファイルが原因かもしれない失敗をしたこと（途中で切れた、本体がない）を 1 回と数え、これまでの回数を返す。ファイルがなければ 0 */
   countPreviewFailure(id: string): Promise<number>;
   /**
    * PDF に変換した結果を記録し、true を返す。変換した日時は at。
@@ -2590,6 +2592,15 @@ export interface AttachmentRepository {
   ): Promise<boolean>;
   /** 画面に表示するための PDF の状態。Word でも PowerPoint でもないか、ファイルがなければ null */
   findPreview(id: string): Promise<PreviewState | null>;
+  /** まだ小さくしていない写真（smallImageWidth が幅を返すもの）を limit 件まで返す。並べ方は listPendingContents と同じ */
+  listPendingSmallImages(limit: number): Promise<Attachment[]>;
+  /**
+   * 小さくした写真を記録し、true を返す。null は、本体のまま送ると決めたこと。試した日時は at。
+   * 予約の扱いと、false になるときは savePreview と同じ
+   */
+  saveSmallImage(id: string, image: StoredImage | null, at: Date): Promise<boolean>;
+  /** 小さくした写真。まだ作っていないか、本体のまま送るか、ファイルがなければ null */
+  findSmallImage(id: string): Promise<StoredImage | null>;
   /** その人がアップロードして残っているファイルの、本体の大きさの合計（バイト） */
   uploadedBytes(uploaderId: string): Promise<number>;
   /** 残っているファイルの数と本体の大きさの合計を、全体と、合計の大きい順（同じならユーザー名の順）に limit 人まで返す */
@@ -2604,13 +2615,13 @@ export interface AttachmentRepository {
   /**
    * ids のうち、未使用日時が since 以前のファイルを消し、消した数を返す。
    * 本文の保存で未使用日時が消えた行は、候補に残っていても消さない。
-   * 同じトランザクションで、本体と PDF の表紙、画面に表示するための PDF とその表紙の実体を at を期限にして予約し（StorageCleanupRepository）、attachment.deleted を記録する。
+   * 同じトランザクションで、本体と PDF の表紙、画面に表示するための PDF とその表紙、小さくした写真の実体を at を期限にして予約し（StorageCleanupRepository）、attachment.deleted を記録する。
    * 中身を読む種類のファイルは、読み終えるまで消さない（読んでいる途中に消すと、あとから置いた表紙がどこからも参照されずに残る）
    */
   deleteUnused(ids: string[], since: Date, at: Date): Promise<number>;
 }
 
-/** 添付ファイルの数と、本体の大きさの合計（バイト）。表紙と、画面に表示するための PDF は含まない */
+/** 添付ファイルの数と、本体の大きさの合計（バイト）。表紙と、画面に表示するための PDF と、小さくした写真は含まない */
 export interface FileTotals {
   files: number;
   bytes: number;
@@ -2625,6 +2636,8 @@ export interface AttachmentUsage extends FileTotals {
 export interface BodyFile extends Pick<Attachment, 'imageSize'> {
   attachmentId: string;
   kind: AttachmentKind;
+  /** 小さくした写真の幅（smallImageWidth）。小さくしない画像と、画像でないファイルは null */
+  smallWidth: number | null;
 }
 
 /** 変換のサーバーか、添付ファイルを読むサーバーにつながらない。どのファイルを渡しても同じなので、続けて試さない */
@@ -2642,6 +2655,24 @@ export interface ContentReader {
    * 読む仕組みの失敗（ファイルのせいではないもの）は reject する。読む側につながらなければ FileServerUnreachableError
    */
   read(bytes: Uint8Array, contentType: string): Promise<ContentReading | 'interrupted' | null>;
+}
+
+/** 写真を小さくする口 */
+export interface ImageShrinker {
+  /**
+   * 写真を幅 width の WebP に描き直す（縦横の比と向きは変えない）。壊れているか、時間の上限までに描ききれなければ null。
+   * 途中で描く側が落ちたときと、仕組みの失敗は ContentReader.read と同じ
+   */
+  shrink(
+    bytes: Uint8Array,
+    contentType: ShrinkableContentType,
+    width: number,
+  ): Promise<DrawnImage | 'interrupted' | null>;
+}
+
+/** 描いた WebP と、その縦横 */
+export interface DrawnImage extends ImageSize {
+  bytes: Uint8Array;
 }
 
 /** Word か PowerPoint のファイルを PDF に変換した結果 */
@@ -2664,7 +2695,7 @@ export interface ContentReading {
   /** PDF だけが持つもの。表紙は 1 ページ目を描いた WebP。ほかの種類は null */
   pdf: {
     pageCount: number;
-    cover: { bytes: Uint8Array; width: number; height: number };
+    cover: DrawnImage;
   } | null;
 }
 

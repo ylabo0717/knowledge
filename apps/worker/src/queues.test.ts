@@ -30,6 +30,7 @@ describe.skipIf(!baseUrl)('registerQueues', () => {
     expect(exclusive.map((queue) => queue.name).sort()).toEqual([
       'attachments.convert-office',
       'attachments.read-contents',
+      'attachments.shrink-images',
       'notifications.send',
       'notifications.send-weekly',
       'search.embed-attachments',
@@ -49,6 +50,7 @@ describe.skipIf(!baseUrl)('registerQueues', () => {
       'auth.purge-expired': ['0 * * * *', 'UTC'],
       'attachments.read-contents': ['* * * * *', 'UTC'],
       'attachments.convert-office': ['* * * * *', 'UTC'],
+      'attachments.shrink-images': ['* * * * *', 'UTC'],
       'notes.purge-trash': ['0 * * * *', 'UTC'],
       'attachments.delete-unused': ['0 * * * *', 'UTC'],
       'insights.rollup': ['*/10 * * * *', 'UTC'],

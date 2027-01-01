@@ -1167,6 +1167,42 @@ describe('renderNote', () => {
     });
   });
 
+  describe('小さくした写真', () => {
+    const src = '/files/01a276cc-be02-7dd1-ab69-222824ab5565/%E9%85%8D%E7%B7%9A.jpg';
+    const imageSize = { width: 4000, height: 3000 };
+    const html = async (markdown: string, smallWidth: number | null) =>
+      (
+        await renderNote(markdown, {
+          resolveFile: () => ({ kind: 'image', imageSize, smallWidth }),
+        })
+      ).html;
+
+    it('幅の広い写真は、小さくした写真と本体を並べ、ブラウザーに選ばせる。src は本体のまま', async () => {
+      expect(await html(`![配線](${src})`, 1600)).toBe(
+        `<p><img src="${src}" alt="配線" width="4000" height="3000" loading="lazy" srcset="${src}?variant=small 1600w, ${src} 4000w" sizes="(max-width: 760px) 100vw, 760px"></p>`,
+      );
+    });
+
+    it('読む画面から写した、小さくした写真のアドレスで書いても、本体として扱う', async () => {
+      expect(await html(`![配線](${src}?variant=small)`, 1600)).toBe(
+        await html(`![配線](${src})`, 1600),
+      );
+      const url = `https://knowledge.example.com${src}`;
+      expect(await html(`![配線](${url}?variant=small)`, 1600)).toBe(
+        await html(`![配線](${url})`, 1600),
+      );
+    });
+
+    it('添付でない画像のアドレスは、同じ印が付いていても変えない', async () => {
+      const other = '/icon.svg?variant=small';
+      expect(await html(`![印](${other})`, 1600)).toContain(`src="${other}"`);
+    });
+
+    it('小さくしない画像には、選ばせるものを書かない', async () => {
+      expect(await html(`![配線](${src})`, null)).not.toContain('srcset');
+    });
+  });
+
   describe('埋め込みの印（段落に、画像でないファイルを画像の書き方で書く）', () => {
     const id = '01a276cc-be02-7dd1-ab69-222824ab5565';
     const path = `/files/${id}/%E8%B3%87%E6%96%99.pdf`;

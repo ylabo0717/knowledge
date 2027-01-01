@@ -1007,6 +1007,52 @@ describe('GET /files/{id}/{ファイル名}', () => {
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(pngBytes(100));
   });
 
+  it('?variant=small は、小さくした写真を返し、まだなければ本体を返す。読める人は本体と同じ', async () => {
+    const s = setup();
+    const alice = s.user('alice').token();
+    const bob = s.user('bob').token();
+    const original = pngBytes(100);
+    new DataView(original.buffer).setUint32(16, 4000);
+    new DataView(original.buffer).setUint32(20, 3000);
+    const url = await s.uploaded(alice, new File([original], '配線.png', { type: 'image/png' }));
+    const note = await s.createNote(alice, { markdown: `![](${url})` });
+    await s.publish(alice, note, 0);
+    const small = (headers: Record<string, string>, etag = '') =>
+      s.app.request(`${url}?variant=small`, { headers: { ...headers, 'if-none-match': etag } });
+    const bytesOf = async (res: Response) => new Uint8Array(await res.arrayBuffer());
+
+    const before = await small(bob);
+    expect(before.headers.get('content-type')).toBe('image/png');
+    const kept = before.headers.get('etag') ?? '';
+    expect(await bytesOf(before)).toEqual(original);
+    expect((await small(bob, kept)).status).toBe(304);
+
+    const webp = Uint8Array.from([0x52, 0x49, 0x46, 0x46]);
+    await s.attachments.storageCleanups.reserve('small.webp', now);
+    await s.storage.put('small.webp', webp, 'image/webp');
+    await s.attachments.saveSmallImage(
+      url.split('/')[2] ?? '',
+      { storageKey: 'small.webp', contentType: 'image/webp', width: 1600, height: 1200 },
+      now,
+    );
+    // 本体を持っていたブラウザーにも、小さくした写真を送り直す
+    const after = await small(bob, kept);
+    expect(after.status).toBe(200);
+    expect(after.headers.get('content-type')).toBe('image/webp');
+    expect(after.headers.get('content-disposition')).toMatch(/^inline;/);
+    expect(await bytesOf(after)).toEqual(webp);
+    const etag = after.headers.get('etag') ?? '';
+    expect((await small(bob, etag)).status).toBe(304);
+    // 拡大で読む本体は変わらない
+    expect(await bytesOf(await s.app.request(url, { headers: bob }))).toEqual(original);
+
+    const visibility = { visibility: 'private', publishedRevision: 1 };
+    expect((await s.send('PUT', `/notes/${note}/visibility`, alice, visibility)).status).toBe(200);
+    await expectProblem(await small(bob), 404, 'NOT_FOUND');
+    await expectProblem(await small(bob, etag), 404, 'NOT_FOUND');
+    expect((await small(alice)).status).toBe(200);
+  });
+
   it('ブラウザーが持っていれば 304 で本体を送らず、読めなくなったら、持っていてもすぐ 404 にする', async () => {
     const s = setup();
     const alice = s.user('alice').token();

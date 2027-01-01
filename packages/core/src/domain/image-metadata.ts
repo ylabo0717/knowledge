@@ -95,12 +95,13 @@ const startsWith = (bytes: Uint8Array, at: number, text: string) =>
   [...text].every((c, i) => bytes[at + i] === c.charCodeAt(0));
 
 /** bytes の at からの 4 バイトの種類の名前（PNG・WebP のチャンク） */
-const fourCC = (bytes: Uint8Array, at: number) =>
+export const fourCC = (bytes: Uint8Array, at: number) =>
   String.fromCharCode(bytes[at] ?? 0, bytes[at + 1] ?? 0, bytes[at + 2] ?? 0, bytes[at + 3] ?? 0);
 
 const latin1 = (bytes: Uint8Array) => String.fromCharCode(...bytes);
 
-const view = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+export const view = (bytes: Uint8Array) =>
+  new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
 /* ---------- JPEG ---------- */
 

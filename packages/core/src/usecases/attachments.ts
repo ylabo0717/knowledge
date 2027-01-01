@@ -8,21 +8,24 @@ import {
   isHeicPhoto,
   isPreviewable,
   normalizeContentText,
-  type PdfCover,
   type PreviewState,
+  type StoredImage,
 } from '../domain/attachment.js';
 import { type ByteSpan, type FileBody, openFileBody } from '../domain/file-body.js';
 import { stripImageMetadata } from '../domain/image-metadata.js';
 import { imageSize } from '../domain/image-size.js';
 import type { Viewer } from '../domain/note.js';
+import { isAnimated, isShrinkableContentType, SMALL_IMAGE_WIDTH } from '../domain/small-image.js';
 import { isVideoType, stripVideoMetadata, videoSize } from '../domain/video.js';
 import {
   type AttachmentRepository,
   type Clock,
   type CommentRepository,
   type ContentReader,
+  type DrawnImage,
   FileServerUnreachableError,
   type IdGenerator,
+  type ImageShrinker,
   type NoteRepository,
   type ObjectStorage,
   type OfficeConverter,
@@ -154,9 +157,9 @@ async function findReadable(
 
 /**
  * ファイルの本体の代わりに返すもの。cover は PDF・Word・PowerPoint の表紙（読むか変換し終えたものだけ）、
- * pdf は Word と PowerPoint を変換した PDF（変換し終えたものだけ）
+ * pdf は Word と PowerPoint を変換した PDF（変換し終えたものだけ）、small は小さくした写真（作り終えたものだけ）
  */
-export type AttachmentVariant = 'cover' | 'pdf';
+export type AttachmentVariant = 'cover' | 'pdf' | 'small';
 
 /** 読みたい部分。start から end まで（end も含む。省くと終わりまで）か、終わりの last バイト */
 export type RequestedRange = { start: number; end?: number } | { last: number };
@@ -272,6 +275,7 @@ async function findVariant(
   id: string,
   variant: AttachmentVariant,
 ): Promise<{ storageKey: string; contentType: string } | null> {
+  if (variant === 'small') return attachments.findSmallImage(id);
   const preview = await attachments.findPreview(id);
   if (preview?.status === 'ready') {
     return variant === 'cover'
@@ -448,9 +452,9 @@ async function readContent(
 async function putCover(
   storage: ObjectStorage,
   id: string,
-  { bytes, width, height }: { bytes: Uint8Array; width: number; height: number },
-): Promise<PdfCover> {
-  const cover: PdfCover = {
+  { bytes, width, height }: DrawnImage,
+): Promise<StoredImage> {
+  const cover: StoredImage = {
     storageKey: `attachment-variants/${id}/pdf-cover.webp`,
     contentType: 'image/webp',
     width,
@@ -523,27 +527,100 @@ async function convertOfficeFile(deps: PreviewDeps, attachment: Attachment): Pro
   const prefix = `attachment-variants/${id}/${deps.ids.newId()}`;
   const pdfStorageKey = `${prefix}/preview.pdf`;
   const { bytes, width, height } = pages.cover;
-  const cover: PdfCover = {
+  const cover: StoredImage = {
     storageKey: `${prefix}/preview-cover.webp`,
     contentType: 'image/webp',
     width,
     height,
   };
+  await putReserved(
+    deps,
+    [
+      { key: pdfStorageKey, bytes: pdf, contentType: 'application/pdf' },
+      { key: cover.storageKey, bytes, contentType: cover.contentType },
+    ],
+    (now) =>
+      deps.attachments.savePreview(
+        id,
+        { status: 'ready', pdfStorageKey, pageCount: pages.pageCount, cover },
+        now,
+      ),
+  );
+}
+
+/** 作ったものを、予約してから置いて記録する。記録できなければ、すぐに回収されるよう予約し直す */
+async function putReserved(
+  deps: Pick<AttachmentDeps, 'storage' | 'storageCleanups' | 'clock'>,
+  files: { key: string; bytes: Uint8Array; contentType: string }[],
+  save: (now: Date) => Promise<boolean>,
+): Promise<void> {
   const reserve = async (dueAt: Date) => {
-    for (const key of [pdfStorageKey, cover.storageKey]) {
-      await deps.storageCleanups.reserve(key, dueAt);
-    }
+    for (const { key } of files) await deps.storageCleanups.reserve(key, dueAt);
   };
   await reserve(new Date(deps.clock.now().getTime() + REGISTRATION_LIMIT_MS));
-  await deps.storage.put(pdfStorageKey, pdf, 'application/pdf');
-  await deps.storage.put(cover.storageKey, bytes, cover.contentType);
+  for (const { key, bytes, contentType } of files) await deps.storage.put(key, bytes, contentType);
   const now = deps.clock.now();
-  const saved = await deps.attachments.savePreview(
-    id,
-    { status: 'ready', pdfStorageKey, pageCount: pages.pageCount, cover },
-    now,
+  if (!(await save(now))) await reserve(now);
+}
+
+/** 1 回のジョブで小さくする写真の数。1 枚 1 秒ほどなので、写真の多いノートでも数分で済み、1 分ごとの次の回を長く待たせない数にする */
+const SMALL_IMAGE_BATCH = 30;
+
+type SmallImageDeps = Pick<
+  AttachmentDeps,
+  'attachments' | 'storage' | 'storageCleanups' | 'ids' | 'clock'
+> & { images: ImageShrinker };
+
+/**
+ * まだ小さくしていない写真を小さくし、置いて記録する（ジョブ処理が 1 分ごとに呼ぶ）。作り終えるまでは、読む画面も本体を読む。
+ * 動く画像、小さくしても軽くならない写真、描けない写真は、本体のまま送ると記録して、試し直さない。
+ * 失敗の扱いと、途中で止まったときの振る舞いは convertPendingOfficeFiles と同じ。小さくしようとした数を返す
+ */
+export async function shrinkPendingImages(deps: SmallImageDeps & Stoppable): Promise<number> {
+  return forEachPending(
+    deps,
+    await deps.attachments.listPendingSmallImages(SMALL_IMAGE_BATCH),
+    (attachment) => shrinkImage(deps, attachment),
+    (id) => deps.attachments.postponePreview(id, deps.clock.now()),
+    (failed) =>
+      `写真を ${failed} 枚小さくできませんでした（本体のまま送ることにしたもの以外は、次の回に試し直す）`,
   );
-  if (!saved) await reserve(now);
+}
+
+/** 1 枚を小さくして記録する。置き場所を毎回変えるわけは convertOfficeFile と同じ */
+async function shrinkImage(deps: SmallImageDeps, attachment: Attachment): Promise<void> {
+  const { id, storageKey, contentType } = attachment;
+  if (!isShrinkableContentType(contentType))
+    throw new Error(`${contentType} は小さくしない種類です`);
+  const keepOriginal = () => deps.attachments.saveSmallImage(id, null, deps.clock.now());
+  const fail = (problem: string) =>
+    failFile(
+      problem,
+      () => deps.attachments.countPreviewFailure(id),
+      keepOriginal,
+      '本体のまま送るファイル',
+    );
+  const stored = await deps.storage.get(storageKey);
+  if (stored === null) return fail(withoutBody(id));
+  const drawn = isAnimated(stored.body, contentType)
+    ? null
+    : await deps.images.shrink(stored.body, contentType, SMALL_IMAGE_WIDTH);
+  if (drawn === 'interrupted') return fail(`写真 ${id} を小さくしている途中で切れた`);
+  if (drawn === null || drawn.bytes.byteLength >= stored.body.byteLength) {
+    await keepOriginal();
+    return;
+  }
+  const { bytes, ...size } = drawn;
+  const small: StoredImage = {
+    storageKey: `attachment-variants/${id}/${deps.ids.newId()}/small.webp`,
+    contentType: 'image/webp',
+    ...size,
+  };
+  await putReserved(
+    deps,
+    [{ key: small.storageKey, bytes, contentType: small.contentType }],
+    (now) => deps.attachments.saveSmallImage(id, small, now),
+  );
 }
 
 /** 使われなくなった添付を残しておく時間 */

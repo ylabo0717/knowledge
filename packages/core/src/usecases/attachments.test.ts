@@ -24,6 +24,7 @@ import {
   readAttachment,
   readAttachmentText,
   readPendingContents,
+  shrinkPendingImages,
   uploadAttachment,
 } from './attachments.js';
 import { memorySettingGroup } from './memory-setting-group.js';
@@ -177,6 +178,10 @@ function setup(listedFor: [attachmentId: string, readableBy: string][] = []) {
       if (a === undefined || !isOffice(a)) return null;
       return previews.get(id) ?? { status: 'pending' };
     },
+    // 小さくした写真は small-images.oracle.test.ts で確かめる
+    listPendingSmallImages: unused,
+    saveSmallImage: unused,
+    findSmallImage: unused,
   };
   /** ストレージから一部だけ読んだところ */
   const spans: [number, number][] = [];
@@ -1040,5 +1045,44 @@ describe('Word と PowerPoint の表示', () => {
     for (const key of first) s.objects.delete(key);
     expect((await contentFor(s, alice, 'w-1', 'pdf'))?.body).toEqual(bytesOf('%PDF ok'));
     expect((await contentFor(s, alice, 'w-1', 'cover'))?.body).toEqual(cover);
+  });
+
+  it('写真を小さくし直すときも前の回と別のキーに置く', async () => {
+    const s = setup();
+    const { storageCleanups, storage } = s.deps;
+    const photo: Attachment = {
+      id: 'p-1',
+      uploaderId: alice.userId,
+      storageKey: 'attachments/p-1',
+      contentType: 'image/jpeg',
+      size: 100,
+      filename: 'a.jpg',
+      sha256: 'p-1',
+      imageSize: { width: 4000, height: 3000 },
+      createdAt: now,
+    };
+    s.objects.set(photo.storageKey, { body: new Uint8Array(100), contentType: 'image/jpeg' });
+    let recorded = false;
+    const shrink = () =>
+      shrinkPendingImages({
+        storageCleanups,
+        storage,
+        ids: s.deps.ids,
+        clock: s.deps.clock,
+        images: { shrink: async () => ({ bytes: new Uint8Array(1), width: 1600, height: 1200 }) },
+        attachments: {
+          ...s.deps.attachments,
+          listPendingSmallImages: async () => [photo],
+          saveSmallImage: async () => {
+            if (!recorded) throw new Error('記録する前に止まった');
+            return true;
+          },
+        },
+      });
+    await expect(shrink()).rejects.toThrow('1 枚小さくできませんでした');
+    recorded = true;
+    await shrink();
+    const placed = [...s.objects.keys()].filter((key) => key.endsWith('/small.webp'));
+    expect(placed).toHaveLength(2);
   });
 });

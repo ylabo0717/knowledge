@@ -85,8 +85,13 @@ describe('WorkerMarkdownRenderer', () => {
         files: async (ids) => {
           asked.push(ids);
           return [
-            { attachmentId: known, kind: 'image', imageSize: { width: 640, height: 480 } },
-            { attachmentId: pdf, kind: 'file', imageSize: null },
+            {
+              attachmentId: known,
+              kind: 'image',
+              imageSize: { width: 640, height: 480 },
+              smallWidth: null,
+            },
+            { attachmentId: pdf, kind: 'file', imageSize: null, smallWidth: null },
           ];
         },
       },

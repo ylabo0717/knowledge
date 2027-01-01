@@ -2,8 +2,12 @@ import { Worker } from 'node:worker_threads';
 import {
   type ContentReader,
   type ContentReading,
+  type DrawnImage,
+  type ImageShrinker,
   isReadableContentType,
+  isShrinkableContentType,
   type ReadableContentType,
+  type ShrinkableContentType,
 } from '@knowledge/core';
 import { discardWorker } from '../discard-worker.js';
 import { realTimers, type Timers } from '../timers.js';
@@ -20,6 +24,7 @@ const MAX_MEMORY_GROWTH = 2 * 1024 ** 3;
 const MEMORY_CHECK_MS = 100;
 
 const PDF_WORKER = new URL('./pdf-worker.ts', import.meta.url);
+const IMAGE_WORKER = new URL('./image-worker.ts', import.meta.url);
 const DOCUMENT_WORKER = new URL('./document-worker.ts', import.meta.url);
 
 /** 種類ごとの、読む本体（worker スレッドで動くファイル） */
@@ -32,12 +37,12 @@ const WORKERS: Record<ReadableContentType, URL> = {
 };
 
 /**
- * 添付ファイルの中身を、種類ごとの本体（WORKERS）を worker スレッドで動かして読む。悪意のあるファイルでジョブ処理のイベントループと
+ * 添付ファイルの中身を、種類ごとの本体（WORKERS）を worker スレッドで動かして読む。写真を小さくするのも同じ仕組みで動かす（IMAGE_WORKER）。悪意のあるファイルでジョブ処理のイベントループと
  * メモリーを道連れにしないよう、1 件ごとにスレッドを作って読み終えたら捨てる。
  * 時間とメモリーの上限は読み始めてから数え、超えたらスレッドを止めて、読めなかったと null を返す。読み始めたあとにスレッドが落ちても null。
  * スレッドを起動できない（読む処理の読み込みに失敗した）ときは、ファイルのせいではないので reject する
  */
-export class WorkerContentReader implements ContentReader {
+export class WorkerContentReader implements ContentReader, ImageShrinker {
   private readonly timeoutMs: number;
   private readonly maxMemoryGrowth: number;
   private readonly memoryUsed: () => number;
@@ -69,8 +74,23 @@ export class WorkerContentReader implements ContentReader {
 
   async read(bytes: Uint8Array, contentType: string): Promise<ContentReading | null> {
     if (!isReadableContentType(contentType)) throw new Error(`${contentType} の中身は読みません`);
-    const worker = new Worker(this.workerUrl ?? WORKERS[contentType], { workerData: contentType });
-    return new Promise<ContentReading | null>((resolve, reject) => {
+    return this.run<ContentReading>(WORKERS[contentType], contentType, bytes);
+  }
+
+  async shrink(
+    bytes: Uint8Array,
+    contentType: ShrinkableContentType,
+    width: number,
+  ): Promise<DrawnImage | null> {
+    // 送ってきた種類を信じずに確かめる（reader-server.ts）
+    if (!isShrinkableContentType(contentType)) throw new Error(`${contentType} は小さくしません`);
+    return this.run<DrawnImage>(IMAGE_WORKER, width, bytes);
+  }
+
+  /** 本体のスレッドを 1 つ起動して bytes を渡し、返したものを返す */
+  private run<Result>(url: URL, data: unknown, bytes: Uint8Array): Promise<Result | null> {
+    const worker = new Worker(this.workerUrl ?? url, { workerData: data });
+    return new Promise<Result | null>((resolve, reject) => {
       // 読み始める（ready が届く）と時間の上限のタイマーを入れる。入れる前の失敗は起動の失敗
       let timer: unknown = null;
       let memoryTimer: unknown = null;
@@ -80,7 +100,7 @@ export class WorkerContentReader implements ContentReader {
         worker.removeAllListeners();
         discardWorker(worker);
       };
-      const finish = (result: ContentReading | null) => {
+      const finish = (result: Result | null) => {
         stop();
         resolve(result);
       };
@@ -98,7 +118,7 @@ export class WorkerContentReader implements ContentReader {
           else watchMemory(limit);
         }, MEMORY_CHECK_MS);
       };
-      worker.on('message', (message: 'ready' | ContentReading | null) => {
+      worker.on('message', (message: 'ready' | Result | null) => {
         if (message !== 'ready') {
           finish(message);
           return;

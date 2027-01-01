@@ -74,6 +74,8 @@ export interface BodyFile {
   kind: 'image' | 'file';
   /** 画像の縦横（ピクセル）。画像でないか、分からなければ null */
   imageSize: { width: number; height: number } | null;
+  /** 小さくした写真（URL に ?variant=small を付けたもの）の幅。なければ null か省く */
+  smallWidth?: number | null;
 }
 
 export interface Heading {
@@ -853,8 +855,25 @@ function rehypeFileSlots(options: RenderOptions, markdown: string) {
   };
 }
 
+/** 小さくした写真を読む URL の終わり */
+const SMALL_VARIANT = '?variant=small';
+
 /**
- * 添付の画像に縦横を書く。ブラウザーが、画像が届く前にその場所を空け、下の文章が動かない（幅に収めるのは画面の CSS）。
+ * 小さくした写真の URL なら、本体の URL にする。読む画面で「画像のアドレスをコピー」すると小さいほうの URL になり、
+ * そのまま本文に書かれると、拡大しても元の細かさで見られない
+ */
+function originalImageUrl(src: string): string {
+  if (!src.endsWith(SMALL_VARIANT) || !URL.canParse(src, PAGE_URL)) return src;
+  return FILE_PATH.test(new URL(src, PAGE_URL).pathname)
+    ? src.slice(0, -SMALL_VARIANT.length)
+    : src;
+}
+
+/** 本文の画像が画面に占める幅。狭い画面では画面の幅、広い画面では本文の幅（画面の globals.css で、読む画面の幅 842px から面の余白と枠を引いた 760px）までになる */
+const BODY_SIZES = '(max-width: 760px) 100vw, 760px';
+
+/**
+ * 添付の画像に縦横を書き、小さくした写真があれば、画面の細かさに合うほうをブラウザーに選ばせる（拡大するときは画面が src の本体を読む）。ブラウザーが、画像が届く前にその場所を空け、下の文章が動かない（幅に収めるのは画面の CSS）。
  * 場所を空けられる画像は、画面に近づいてから読み込ませる。縦横の分からない画像をあとから読み込むと、読んでいる所が動く
  * 画像でないファイルは、印（rehypeFileSlots）にならない所（文の途中、リスト、キャプションの付いたもの）では壊れた画像になるので、リンクにする
  */
@@ -862,12 +881,18 @@ function rehypeFileImages(options: RenderOptions) {
   return () => (tree: HastRoot) => {
     visit(tree, 'element', (node: Element, index, parent) => {
       if (node.tagName !== 'img' || parent === undefined || index === undefined) return;
+      const { src } = node.properties;
+      if (typeof src === 'string') node.properties.src = originalImageUrl(src);
       const file = fileOf(node);
       if (file === undefined) return;
       if (isImageFile(file, options)) {
         const known = options.resolveFile?.(file.id);
         if (known?.kind === 'image' && known.imageSize !== null) {
           Object.assign(node.properties, known.imageSize, { loading: 'lazy' });
+          if (known.smallWidth) {
+            node.properties.srcSet = `${file.path}${SMALL_VARIANT} ${known.smallWidth}w, ${file.path} ${known.imageSize.width}w`;
+            node.properties.sizes = BODY_SIZES;
+          }
         }
       }
       // リンクの中では、リンクを入れ子にしない

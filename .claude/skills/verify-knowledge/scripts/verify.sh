@@ -93,8 +93,8 @@ pg_ready() {
 }
 api_ready() { curl -fsS "$API/health" | grep -q '"status":"ok"'; }
 worker_ready() {
-  # 起動の最後に登録する 15 の定期実行が DB に入っていること
-  [ "$(sql_q "select count(*) from pgboss.schedule where name in ('revisions.close-idle-sessions','search.embed-notes','search.embed-attachments','auth.purge-expired','notes.purge-trash','insights.rollup','notifications.send','notifications.send-weekly','attachments.read-contents','attachments.convert-office','attachments.delete-unused','storage.cleanup','usage.rollup','usage.purge','outbox.purge')")" = 15 ]
+  # 起動の最後に登録する 16 の定期実行が DB に入っていること
+  [ "$(sql_q "select count(*) from pgboss.schedule where name in ('revisions.close-idle-sessions','search.embed-notes','search.embed-attachments','auth.purge-expired','notes.purge-trash','insights.rollup','notifications.send','notifications.send-weekly','attachments.read-contents','attachments.convert-office','attachments.shrink-images','attachments.delete-unused','storage.cleanup','usage.rollup','usage.purge','outbox.purge')")" = 16 ]
 }
 # grep -q は見つけたところで読むのをやめ、curl が書き込みの失敗で終わる（pipefail で NG になる）ので、最後まで読ませる
 web_ready() { curl -fsS "$WEB/" | grep 'ナレッジ共有サービス' >/dev/null; }

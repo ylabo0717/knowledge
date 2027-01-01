@@ -1,5 +1,5 @@
 {
-  "id": "61941106-4b11-4797-a6de-6939ee45f20a",
+  "id": "c8c0a9d1-fbd7-41c5-aeb4-360452fc1d87",
   "prevId": "03d46b09-340e-437f-beee-adfa775c503d",
   "version": "7",
   "dialect": "postgresql",
@@ -163,7 +163,7 @@
       "checkConstraints": {
         "attachment_previews_converted": {
           "name": "attachment_previews_converted",
-          "value": "num_nulls(\"attachment_previews\".\"pdf_storage_key\", \"attachment_previews\".\"page_count\", \"attachment_previews\".\"cover_storage_key\", \"attachment_previews\".\"cover_width\", \"attachment_previews\".\"cover_height\") in (0, 5)"
+          "value": "num_nulls(\"attachment_previews\".\"cover_storage_key\", \"attachment_previews\".\"cover_width\", \"attachment_previews\".\"cover_height\") in (0, 3) and num_nulls(\"attachment_previews\".\"pdf_storage_key\", \"attachment_previews\".\"page_count\") in (0, 2) and (\"attachment_previews\".\"pdf_storage_key\" is null or \"attachment_previews\".\"cover_storage_key\" is not null)"
         }
       },
       "isRLSEnabled": false
@@ -3611,12 +3611,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "suggestion_id": {
-          "name": "suggestion_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -5723,9 +5717,7 @@
         "invited",
         "like",
         "link",
-        "published",
-        "suggested",
-        "suggestion_decided"
+        "published"
       ]
     },
     "public.notification_outcome": {

@@ -707,8 +707,9 @@ export const attachmentVariants = pgTable(
 );
 
 /**
- * Word と PowerPoint を画面に表示するために変換した PDF とその表紙。本体と同じストレージに置く。
- * 行がなければまだ変換していない。変換できなかったら、変換した日時だけを入れる
+ * 画面に表示するために、本体から作ったもの。本体と同じストレージに置く。
+ * Word と PowerPoint は、変換した PDF とその表紙。幅の広い写真は、小さくした写真を cover の列だけに持つ。
+ * 行がなければまだ作っていない。作れなかったか、写真を本体のまま送ると決めたら、作った日時だけを入れる
  */
 export const attachmentPreviews = pgTable(
   'attachment_previews',
@@ -726,7 +727,7 @@ export const attachmentPreviews = pgTable(
   (t) => [
     check(
       'attachment_previews_converted',
-      sql`num_nulls(${t.pdfStorageKey}, ${t.pageCount}, ${t.coverStorageKey}, ${t.coverWidth}, ${t.coverHeight}) in (0, 5)`,
+      sql`num_nulls(${t.coverStorageKey}, ${t.coverWidth}, ${t.coverHeight}) in (0, 3) and num_nulls(${t.pdfStorageKey}, ${t.pageCount}) in (0, 2) and (${t.pdfStorageKey} is null or ${t.coverStorageKey} is not null)`,
     ),
   ],
 );
