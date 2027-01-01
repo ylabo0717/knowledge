@@ -508,14 +508,8 @@ export const OPENING_MAX_LENGTH = 80;
  * 見出しのそろったノートがどれも同じ書き出しになる。出せる行がなければ null
  */
 export function openingOf({ title, body }: Pick<NoteDraft, 'title' | 'body'>): string | null {
-  let skip = title.trim() === '' ? 1 : 0;
-  let opening = '';
-  for (const text of textLines(body)) {
-    if (skip-- > 0) continue;
-    opening = opening === '' ? text : `${opening} ${text}`;
-    if ([...opening].length > OPENING_MAX_LENGTH) break;
-  }
-  return opening === '' ? null : cutTo(opening, OPENING_MAX_LENGTH);
+  const lines = [...textLines(body)].slice(title.trim() === '' ? 1 : 0);
+  return lines.length === 0 ? null : cutTo(lines.join(' '), OPENING_MAX_LENGTH);
 }
 
 /** 未完了タスクの一覧に出す文の長さの上限（文字数）。切ったところに付ける「…」は数えない */
