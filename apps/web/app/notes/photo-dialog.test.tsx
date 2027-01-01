@@ -99,14 +99,14 @@ const drag = async () => {
 };
 /** いま描いてあるもの */
 const picture = (): Picture => drawEdits.mock.lastCall?.[2];
-const drawn = () => picture().marks.length;
+const drawn = () => picture().shapes.length + picture().labels.length;
 /** 描いてある印 */
-const labels = () =>
-  picture().marks.flatMap((m) => (m.tool === 'label' ? [[m.text, m.at.x, m.at.y]] : []));
+const labels = () => picture().labels.map(({ text, at }) => [text, at.x, at.y]);
 /** 押して、動かさずに離す */
 const tap = async (x: number, y: number) => {
   await pointer('pointerdown', x, y);
   await pointer('pointerup', x, y);
+  await pointer('click', x, y);
 };
 const key = (init: KeyboardEventInit) =>
   act(async () => {
@@ -142,6 +142,7 @@ describe('編集した画像を確定する', () => {
       return blob;
     };
     await open();
+    await press('枠');
     await drag();
     exportImage.mockResolvedValue(sized(IMAGE_MAX_BYTES + 1));
     await press('変更を反映');
@@ -155,6 +156,7 @@ describe('編集した画像を確定する', () => {
 
   it('本文に入れられなければ、閉じずにわけを出し、もう一度押せる', async () => {
     await open();
+    await press('枠');
     await drag();
     exportImage.mockResolvedValue(new Blob(['edited'], { type: 'image/png' }));
     onSave.mockReturnValueOnce('ほかの人が編集しています');
@@ -194,6 +196,7 @@ describe('編集した画像を確定する', () => {
 
 it('Ctrl+Z で編集を取り消し、Ctrl+Shift+Z と Ctrl+Y でやり直す', async () => {
   await open();
+  await press('枠');
   await drag();
   await drag();
   expect(drawn()).toBe(2);
@@ -221,6 +224,7 @@ it.each([
 
 it('編集するたびに渡し、渡した編集で開くと続きから編集できる。すべて取り消したら、編集がないことを渡す', async () => {
   await open();
+  await press('枠');
   await drag();
   const history = onEdit.mock.lastCall?.[0] ?? null;
   expect(history?.edits).toHaveLength(1);
@@ -323,6 +327,7 @@ describe('番号と文字', () => {
 
   it('文字の欄で Ctrl+Z を押しても、画像の編集は取り消さない', async () => {
     await open();
+    await press('枠');
     await drag();
     await press('文字');
     await act(async () => {
@@ -331,6 +336,16 @@ describe('番号と文字', () => {
         ?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'z', ctrlKey: true }));
     });
     expect(drawn()).toBe(1);
+  });
+
+  it('番号を置いたあとにモザイクを付けても、番号はモザイクの上に残る', async () => {
+    await open();
+    await press('番号');
+    await tap(60, 50);
+    await press('モザイク');
+    await drag();
+    expect(picture().shapes).toHaveLength(1);
+    expect(labels()).toEqual([['1', 60, 50]]);
   });
 
   it('動かしている間に元に戻したら、離しても何も足さない', async () => {

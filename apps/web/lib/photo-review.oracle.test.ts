@@ -78,14 +78,14 @@ oracleProperty({
   label: ({ first, second }) => `${first.x},${first.y}/${second.x},${second.y}`,
   model: ({ first, second }) => second.point ?? first.point ?? { x: 40, y: 30 },
   driver: ({ first, second }, observe) => {
-    const edits: Picture['marks'][number][] = [first, second].map(({ x, y, w, h }) => ({
+    const shapes: Picture['shapes'][number][] = [first, second].map(({ x, y, w, h }) => ({
       tool: 'mosaic',
       area: { x, y, width: w, height: h },
     }));
-    edits.push({ tool: 'rect', area: visible });
+    shapes.push({ tool: 'rect', area: visible });
     let result: unknown;
     try {
-      result = inspectionCenter(visible, edits);
+      result = inspectionCenter({ visible, shapes });
     } catch (error) {
       result = { 例外: String(error) };
     }

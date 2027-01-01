@@ -5,6 +5,7 @@ import {
   keepInside,
   labelAt,
   labelBox,
+  type Picture,
   type Point,
   pictureOf,
 } from './image-edit';
@@ -16,16 +17,16 @@ const sequences = <T>(length: number, from: readonly T[]): T[][] =>
 
 /* ---------- 回す・動かす ---------- */
 
-const image = { width: 40, height: 30 };
+const image = { width: 800, height: 600 };
 const at = (x: number, y: number): Point => ({ x, y });
 const steps: Record<string, ImageEdit> = {
   回す: { tool: 'rotate' },
-  番号: { tool: 'number', at: at(5, 7) },
-  文字: { tool: 'text', at: at(11, 3), text: 'ここ' },
-  '1 つ目を動かす': { tool: 'move', label: 0, at: at(2, 9) },
-  '2 つ目を動かす': { tool: 'move', label: 1, at: at(20, 1) },
-  枠: { tool: 'rect', area: { x: 1, y: 2, width: 10, height: 4 } },
-  矢印: { tool: 'arrow', from: at(3, 4), to: at(13, 8) },
+  番号: { tool: 'number', at: at(100, 140) },
+  文字: { tool: 'text', at: at(220, 60), text: 'ここ' },
+  '1 つ目を動かす': { tool: 'move', label: 0, at: at(60, 180) },
+  '2 つ目を動かす': { tool: 'move', label: 1, at: at(400, 60) },
+  枠: { tool: 'rect', area: { x: 20, y: 40, width: 200, height: 80 } },
+  矢印: { tool: 'arrow', from: at(60, 80), to: at(260, 160) },
 };
 
 /** 縦横が size の画像の点が、右に 90 度ずつ turns 回したあとに移る位置 */
@@ -57,47 +58,49 @@ oracleProperty({
     const moved = (point: Point, i: number) =>
       turned(point, sizeAt(turnsBefore(i)), (total - turnsBefore(i)) % 4);
     const labels = history.flatMap((name, i) => (name === '番号' || name === '文字' ? [i] : []));
-    const marks = history.flatMap((name, i) => {
+    const shapes = history.flatMap((name, i) => {
       if (name === '枠') {
-        const a = moved(at(1, 2), i);
-        const b = moved(at(11, 6), i);
+        const a = moved(at(20, 40), i);
+        const b = moved(at(220, 120), i);
         return [
           `枠 ${Math.min(a.x, b.x)},${Math.min(a.y, b.y)} ${Math.abs(a.x - b.x)}×${Math.abs(a.y - b.y)}`,
         ];
       }
       if (name === '矢印')
-        return [`矢印 ${pointText(moved(at(3, 4), i))} ${pointText(moved(at(13, 8), i))}`];
-      const order = labels.indexOf(i);
-      if (order === -1) return [];
+        return [`矢印 ${pointText(moved(at(60, 80), i))} ${pointText(moved(at(260, 160), i))}`];
+      return [];
+    });
+    const marks = labels.map((i, order) => {
       const text =
-        name === '文字'
+        history[i] === '文字'
           ? 'ここ'
           : labels.slice(0, order + 1).filter((l) => history[l] === '番号').length;
       const move = history.findLastIndex(
         (other, j) => j > i && other === ['1 つ目を動かす', '2 つ目を動かす'][order],
       );
-      const last = order === 0 ? at(2, 9) : at(20, 1);
-      const own = name === '文字' ? at(11, 3) : at(5, 7);
-      return [`${text} ${pointText(move === -1 ? moved(own, i) : moved(last, move))}`];
+      const last = order === 0 ? at(60, 180) : at(400, 60);
+      const own = history[i] === '文字' ? at(220, 60) : at(100, 140);
+      return `${text} ${pointText(move === -1 ? moved(own, i) : moved(last, move))}`;
     });
     const { width, height } = sizeAt(total);
-    return [`${width}×${height}`, `${total % 4} 回`, ...marks];
+    return [`${width}×${height}`, `${total % 4} 回`, ...shapes, ...marks];
   },
   driver: (history, observe) => {
     let result: unknown;
     try {
-      const { width, height, turns, marks } = pictureOf(
+      const { width, height, turns, shapes, labels } = pictureOf(
         image,
         history.flatMap((name) => steps[name] ?? []),
       );
       result = [
         `${width}×${height}`,
         `${turns} 回`,
-        ...marks.map((mark) => {
-          if (mark.tool === 'label') return `${mark.text} ${pointText(mark.at)}`;
-          if (mark.tool === 'arrow') return `矢印 ${pointText(mark.from)} ${pointText(mark.to)}`;
-          return `枠 ${pointText(mark.area)} ${mark.area.width}×${mark.area.height}`;
-        }),
+        ...shapes.map((shape) =>
+          shape.tool === 'arrow'
+            ? `矢印 ${pointText(shape.from)} ${pointText(shape.to)}`
+            : `枠 ${pointText(shape.area)} ${shape.area.width}×${shape.area.height}`,
+        ),
+        ...labels.map((label) => `${label.text} ${pointText(label.at)}`),
       ];
     } catch (error) {
       result = String(error);
@@ -111,7 +114,7 @@ oracleProperty({
       name: '回しても、番号の位置が変わらない',
       history: { enumerated: '番号・回す' },
       law: '画像に付いたまま回る',
-      corrupt: (trace) => trace.map((o) => ({ ...o, value: ['30×40', '1 回', '1 5,7'] })),
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: ['600×800', '1 回', '1 100,140'] })),
     },
   ],
 });
@@ -122,6 +125,7 @@ const areas: Record<string, Area> = {
   横長: { x: 0, y: 0, width: 1280, height: 800 },
   縦長: { x: 100, y: 50, width: 600, height: 1600 },
   大きな写真: { x: 0, y: 0, width: 4032, height: 3024 },
+  細い帯: { x: 0, y: 0, width: 400, height: 20 },
   小さな画像: { x: 7, y: 3, width: 90, height: 60 },
 };
 const texts = ['1', '12', '電源', 'Wi-Fi の設定', 'あいうえおかきくけこさしすせそたちつてと'];
@@ -135,7 +139,7 @@ oracleProperty({
       '画像のどこを押しても、印の全体が残る範囲に入る。初めから入っている印は動かさない。文字は全角 1 文字分の幅を持ち、画像の幅いっぱいに見ている画面でも読める大きさになる。',
     authority: 'issue #558（番号と短い文字を、写真の上に置いて動かせる）',
     limits:
-      '4 種類の大きさの画像と、1〜20 文字の 5 つの文字と、縦横 6 つずつの位置。読める大きさは、長い文字を幅に収めるときを除く。',
+      '5 種類の大きさの画像と、1〜20 文字の 5 つの文字と、縦横 6 つずつの位置。読める大きさは、長い文字を幅に収めるときを除く。',
   },
   histories: Object.keys(areas).flatMap((area) =>
     texts.flatMap((text) => ratios.flatMap((x) => ratios.map((y) => ({ area, text, x, y })))),
@@ -193,6 +197,112 @@ oracleProperty({
     },
   ],
 });
+
+/* ---------- 切り抜いて回したあとの印 ---------- */
+
+/** いまの残る範囲の中で、次にすること。x と y は、残る範囲に対する割合 */
+const cuts: Record<string, (picture: Picture) => ImageEdit> = {
+  回す: () => ({ tool: 'rotate' }),
+  上の端に文字: ({ visible }) => placeAt('ここを押してください', visible, 0.5, 0),
+  左下に文字: ({ visible }) => placeAt('電源', visible, 0, 1),
+  上半分を残す: ({ visible }) => cutTo(visible, 1, 0.5),
+  左の細い所を残す: ({ visible }) => cutTo(visible, 0.3, 1),
+};
+const placeAt = (text: string, visible: Area, x: number, y: number): ImageEdit => ({
+  tool: 'text',
+  text,
+  at: keepInside(
+    { text, at: at(visible.x + visible.width * x, visible.y + visible.height * y) },
+    visible,
+  ),
+});
+const cutTo = (visible: Area, width: number, height: number): ImageEdit => ({
+  tool: 'crop',
+  // 残る範囲の左と上へはみ出して切り抜いても、はみ出した分は残らない
+  area: {
+    x: visible.x - 10,
+    y: visible.y - 10,
+    width: Math.round(visible.width * width) + 10,
+    height: Math.round(visible.height * height) + 10,
+  },
+});
+const within = ({ x, y }: Point, area: Area) =>
+  x >= area.x && y >= area.y && x <= area.x + area.width && y <= area.y + area.height;
+
+oracleProperty({
+  id: 'photo-label-kept',
+  owns: ['lib/image-edit.ts#pictureOf'],
+  law: {
+    statement:
+      '回しても切り抜いても、残る印の文字は端で切れない。印がなくなるのは、中心が切り落とされたときだけ。残る範囲は、切り抜くたびに狭くなり、回すと画像と一緒に向きが変わる。',
+    authority: 'issue #558（写真を回せる。番号と短い文字を写真の上に置ける）',
+    limits:
+      '800×600 の画像で、回す・端に文字を置く（2 種類）・切り抜く（2 種類）を 5 手まで並べる。',
+  },
+  histories: [1, 2, 3, 4, 5].flatMap((length) => sequences(length, Object.keys(cuts))),
+  label: (history) => history.join('・'),
+  model: () => ({ inside: true, kept: true, area: true }),
+  driver: (history, observe) => {
+    let result: unknown;
+    try {
+      const edits: ImageEdit[] = [];
+      let before = pictureOf(image, edits);
+      const seen = { inside: true, kept: true, area: true };
+      for (const name of history) {
+        const edit = cuts[name]?.(before);
+        if (edit === undefined) throw new Error(name);
+        edits.push(edit);
+        const after = pictureOf(image, edits);
+        const { visible } = after;
+        for (const label of after.labels) {
+          const box = labelBox(label, visible);
+          // 位置は画素に丸めるので、1 画素までのはみ出しは許す
+          const inner = { ...visible, x: visible.x - 1, y: visible.y - 1 };
+          inner.width += 2;
+          inner.height += 2;
+          seen.inside &&=
+            within(box, inner) && within(at(box.x + box.width, box.y + box.height), inner);
+        }
+        const expected = before.labels.filter(
+          (label) => edit.tool !== 'crop' || within(label.at, visible),
+        );
+        const texts = expected.map((label) => label.text);
+        if (edit.tool === 'text') texts.push(edit.text);
+        seen.kept &&= texts.join() === after.labels.map((label) => label.text).join();
+        const { x, y, width, height } = before.visible;
+        const area =
+          edit.tool === 'rotate'
+            ? { x: before.height - y - height, y: x, width: height, height: width }
+            : edit.tool === 'crop'
+              ? { x, y, width: edit.area.width - 10, height: edit.area.height - 10 }
+              : before.visible;
+        seen.area &&=
+          visible.x === area.x &&
+          visible.y === area.y &&
+          visible.width === area.width &&
+          visible.height === area.height;
+        before = after;
+      }
+      result = seen;
+    } catch (error) {
+      result = String(error);
+    }
+    observe('印', result);
+  },
+  check: (_, trace, expected) =>
+    differs('印', '残る印は切れない', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '端に置いた文字が、回したあとに切れる',
+      history: { enumerated: '上の端に文字・回す' },
+      law: '残る印は切れない',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), inside: false } })),
+    },
+  ],
+});
+
+/* ---------- 印をつかむ ---------- */
 
 /** 1000×800 の画像での、印の半分の幅と高さ。文字の大きさは 40 画素になる */
 const halves = { '1': { x: 36, y: 32 }, 電源を切る: { x: 116, y: 32 } } as const;

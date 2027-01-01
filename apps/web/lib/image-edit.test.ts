@@ -7,11 +7,11 @@ import {
   framePath,
   mosaicBlocks,
   noEdits,
+  pictureOf,
   redoEdit,
   strokeWidth,
   toImagePoint,
   undoEdit,
-  visibleArea,
 } from './image-edit';
 
 const area = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
@@ -44,13 +44,13 @@ describe('visibleArea（切り抜いて残る範囲）', () => {
   const size = { width: 100, height: 80 };
 
   it('切り抜きがなければ、画像の全体', () => {
-    expect(visibleArea({ ...size, marks: [mosaic] })).toEqual(area(0, 0, 100, 80));
+    expect(pictureOf(size, [mosaic]).visible).toEqual(area(0, 0, 100, 80));
   });
 
   it('切り抜きを重ねると、すべてに入る範囲だけが残る', () => {
-    expect(
-      visibleArea({ ...size, marks: [crop(10, 10, 60, 60), mosaic, crop(40, 0, 60, 30)] }),
-    ).toEqual(area(40, 10, 30, 20));
+    expect(pictureOf(size, [crop(10, 10, 60, 60), mosaic, crop(40, 0, 60, 30)]).visible).toEqual(
+      area(40, 10, 30, 20),
+    );
   });
 });
 
