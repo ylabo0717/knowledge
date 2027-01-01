@@ -38,6 +38,16 @@ type Items =
   | { kind: 'shown'; lines: NotificationLine[]; shown: ShownNotifications | undefined }
   | { kind: 'failed' };
 
+/** ベルの名前。待っている依頼があればその数と一緒に、なければ未読の数を、どちらもなければ新着の点の意味を読み上げる */
+function bellName(
+  t: ReturnType<typeof useTranslations<'Notifications'>>,
+  { unread, requests, dot }: { unread: string | null; requests: number; dot: boolean },
+) {
+  if (requests > 0) return t('bellRequests', { unread: unread ?? 'none', requests });
+  if (unread !== null) return t('bellUnread', { badge: unread });
+  return dot ? t('bellFollowed') : t('title');
+}
+
 /**
  * ヘッダーのベル。未読の通知の数を（フォロー中の新着だけなら青い点を）重ね、押すと新しい通知を並べる。通知を選ぶか「すべて既読にする」まで数を残す。
  * 通知はポインターを載せたときとフォーカスしたときに先に読み始め、開くたびに読み直す（ヘッダーのメニューと同じ）。
@@ -95,15 +105,7 @@ export function NotificationBell() {
         <PopoverTrigger
           tone="ghost"
           size="icon"
-          aria-label={
-            waiting.length > 0
-              ? t('bellRequests', { unread: unread ?? 'none', requests: waiting.length })
-              : unread !== null
-                ? t('bellUnread', { badge: unread })
-                : dot
-                  ? t('bellFollowed')
-                  : t('title')
-          }
+          aria-label={bellName(t, { unread, requests: waiting.length, dot })}
           onPointerEnter={load}
           onFocus={load}
         >
@@ -204,7 +206,7 @@ function WaitingRequests({
   const tOperation = useTranslations('OperationNames');
   const { formatDateTime } = useNoteWords();
   return (
-    <section aria-labelledby="waiting-requests" className="grid min-w-0 grid-cols-1 gap-1">
+    <section aria-labelledby="waiting-requests" className="mb-2 grid min-w-0 grid-cols-1 gap-1">
       <h2 id="waiting-requests" className="m-0 text-body">
         {t('requests')}
       </h2>

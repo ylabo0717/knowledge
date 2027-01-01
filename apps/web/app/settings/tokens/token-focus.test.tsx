@@ -36,6 +36,7 @@ afterEach(async () => {
   document.body.replaceChildren();
   refresh.current = () => {};
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 it('発行前に英語で下書きの再送と公開に必要な項目を読める', async () => {
@@ -159,10 +160,9 @@ it('前の値を隠すまで次を発行せず、隠したら設定例からも�
   expect(document.body.textContent).toContain('second-secret');
 });
 
-it('発行した画面を開いたままつなぐと、読み直さなくても「接続できました」と出て、調べるのをやめる', async () => {
+/** 発行の画面を開いて発行する。接続したかを調べる間隔は、テストが進める */
+async function issueWithFakeTimer() {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-  const reread = vi.fn();
-  refresh.current = reread;
   await act(async () =>
     root.render(
       <WithMessages>
@@ -173,10 +173,16 @@ it('発行した画面を開いたままつなぐと、読み直さなくても�
   const name = document.querySelector<HTMLInputElement>('input[name=name]');
   if (name === null) throw new Error('名前の欄がない');
   name.value = '連携';
+  await act(async () => name.form?.requestSubmit());
+}
+
+it('発行した画面を開いたままつなぐと、読み直さなくても「接続できました」と出て、調べるのをやめる', async () => {
+  const reread = vi.fn();
+  refresh.current = reread;
   const used = (id: string, lastUsedAt: string | null) =>
     tokens.list.mockResolvedValue({ tokens: [{ id, lastUsedAt }] });
   used('branch-1', null);
-  await act(async () => name.form?.requestSubmit());
+  await issueWithFakeTimer();
   // 発行した値の知らせとは別に知らせる。同じ中に入れると、値まで読み上げ直される
   const [issued, connection] = document.querySelectorAll('[role=status]');
   expect(issued?.textContent).toContain('issued-secret');
@@ -202,23 +208,11 @@ it('発行した画面を開いたままつなぐと、読み直さなくても�
   const asked = tokens.list.mock.calls.length;
   await act(async () => vi.advanceTimersByTime(60_000));
   expect(tokens.list).toHaveBeenCalledTimes(asked);
-  vi.useRealTimers();
 });
 
 it('発行したトークンを失効させたら、接続を待つ知らせを消し、調べるのをやめる', async () => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   tokens.list.mockResolvedValue({ tokens: [{ id: 'branch-1', lastUsedAt: null }] });
-  await act(async () =>
-    root.render(
-      <WithMessages>
-        <IssueToken admin={false} />
-      </WithMessages>,
-    ),
-  );
-  const name = document.querySelector<HTMLInputElement>('input[name=name]');
-  if (name === null) throw new Error('名前の欄がない');
-  name.value = '連携';
-  await act(async () => name.form?.requestSubmit());
+  await issueWithFakeTimer();
   expect(document.body.textContent).toContain('接続を待っています');
   tokens.list.mockResolvedValue({ tokens: [] });
   await act(async () => vi.advanceTimersByTime(5_000));
@@ -226,5 +220,4 @@ it('発行したトークンを失効させたら、接続を待つ知らせを�
   const asked = tokens.list.mock.calls.length;
   await act(async () => vi.advanceTimersByTime(60_000));
   expect(tokens.list).toHaveBeenCalledTimes(asked);
-  vi.useRealTimers();
 });
