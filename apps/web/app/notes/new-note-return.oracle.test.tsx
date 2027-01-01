@@ -1246,7 +1246,7 @@ oracleProperty({
   owns: ['app/notes/note-editor.tsx#Editor'],
   law: {
     statement:
-      '保存を断られたときも応答が来ないときも手元の本文をコピーでき、再試行で同じ版へ同じ内容を送る。下書きが保存できても公開したとは表示しない。',
+      '保存を断られたときも応答が来ないときも手元の本文をコピーでき、再試行で同じ版へ同じ内容を送る。続け方は隣の「?」の説明として読める。下書きが保存できても公開したとは表示しない。',
     authority: 'note-editor.test.tsx の未保存の表示と request-failure.ts の応答不明の扱い',
     limits:
       '本人が既存の原稿を編集し、最初の保存が失敗して次の保存が通るまで。再試行前の追記は含めない。',
@@ -1257,6 +1257,8 @@ oracleProperty({
   label: ({ visibility, reason }) => `${visibility}・${reason}`,
   model: ({ visibility, reason }) => ({
     理由: reason,
+    // 保存したことのあるノートなので、二重に作られないことは言わない
+    説明: '「再試行」を押すか、続けて入力しても保存し直します。先に閉じる場合は、「手元の原稿をコピー」で内容を控えてください。',
     コピー: ['手順書\n\n本文追記'],
     本文: '本文追記',
     保存: ['未保存', '保存できていません', '保存済み'],
@@ -1325,6 +1327,10 @@ oracleProperty({
       });
       const failed = status();
       const alert = document.querySelector('[role=alert]')?.textContent ?? '';
+      const help = document
+        .querySelector('button[aria-label="保存し直し方の説明"]')
+        ?.getAttribute('aria-describedby');
+      const guide = document.getElementById(help ?? '')?.textContent;
       await pressEditorButton('手元の原稿をコピー');
       await pressEditorButton('再試行');
       result = {
@@ -1333,6 +1339,7 @@ oracleProperty({
           : alert.includes('保存できたかどうかを確認できませんでした')
             ? '通信断'
             : null,
+        説明: guide,
         コピー: writeText.mock.calls.map(([text]) => text),
         本文: view()?.state.doc.toString(),
         保存: [before, failed, status()],
