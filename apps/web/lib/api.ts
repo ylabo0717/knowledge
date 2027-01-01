@@ -40,6 +40,7 @@ import type {
   manualEntry,
   myFollows,
   myInsights,
+  newRelation,
   note,
   noteConnections,
   noteDraft,
@@ -120,6 +121,7 @@ export type NoteDraft = InferSchemaOutput<typeof noteDraft>;
 export type DraftRelation = InferSchemaOutput<typeof draftRelation>;
 export type EditSuggestion = InferSchemaOutput<typeof editSuggestion>;
 export type ListedSuggestion = InferSchemaOutput<typeof listedEditSuggestion>;
+export type NewRelation = InferSchemaInput<typeof newRelation>;
 export type DraftItem = InferSchemaOutput<typeof draftItem>;
 export type OwnNote = InferSchemaOutput<typeof ownNote>;
 export type LikeState = InferSchemaOutput<typeof likeState>;

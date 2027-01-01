@@ -1771,6 +1771,21 @@
   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 3 4 7l4 4' /%3E%3Cpath d='M4 7h16' /%3E%3Cpath d='m16 21 4-4-4-4' /%3E%3Cpath d='M20 17H4' /%3E%3C/svg%3E");
 }
 
+/* 本文の画像の後ろの小さな写真。URL の長さによって横に並んだり次の行に落ちたりしないよう、いつも次の行の左端から始める */
+.markdown-editor .cm-thumbnail::before {
+  content: "\A";
+  white-space: pre;
+}
+.markdown-editor .cm-thumbnail img {
+  width: 6rem;
+  height: 4rem;
+  margin: 2px 4px 2px 0;
+  border-radius: var(--radius-tag);
+  background: var(--color-subtle-bg);
+  object-fit: contain;
+  vertical-align: middle;
+}
+
 /* 空の行の「挿入」。押すと行頭の / と同じ候補を開く（本文には入れない）。
    本文の図の後ろの「図を編集」、画像の後ろの「画像を編集」、表の「表を編集」、ファイルの行の「本文の中に表示」も同じ見た目にする */
 .markdown-editor

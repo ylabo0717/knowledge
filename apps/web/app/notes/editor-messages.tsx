@@ -18,6 +18,7 @@ export function EditorMessages({ children }: { children: ReactNode }) {
         'Editor',
         'EmojiPicker',
         'LeftDraft',
+        'NoteFinder',
         'OutdatedButton',
         'PeoplePicker',
         'PickNote',

@@ -121,7 +121,7 @@ import { useTaskAction } from './task-action';
 import { useWriterNotice } from './writer-only';
 
 /**
- * 保存・作成・公開・付いている関係の解除・修正提案の反映・公開範囲と読める人の変更・公開の確かめ・編集の引き継ぎ・別の下書きへの退避の要求を API に送り、結果を状態遷移のイベントにする。
+ * 保存・作成・公開・付いている関係の変更・修正提案の反映・公開範囲と読める人の変更・公開の確かめ・編集の引き継ぎ・別の下書きへの退避の要求を API に送り、結果を状態遷移のイベントにする。
  * writer は書いている人のユーザー ID。別の人がログインしていれば、その人のノートにせずに API が断る
  */
 async function send(
@@ -194,14 +194,11 @@ async function send(
     );
     return updatedEvent(result, t, errorText);
   }
-  if (request.kind === 'removeRelation') {
+  if (request.kind === 'changeRelations') {
     const result = await safe(
-      browserApi.notes.changeDraftRelations(
-        { ...versioned, body: { remove: [request.relationId] } },
-        options,
-      ),
+      browserApi.notes.changeDraftRelations({ ...versioned, body: request.change }, options),
     );
-    return relationsChangedEvent(result, request.draft.markdown, t, errorText);
+    return relationsChangedEvent(result, request, t, errorText);
   }
   if (request.kind === 'applySuggestion') {
     const result = await safe(
@@ -960,7 +957,10 @@ function Editor({
             state={state}
             disabled={locked}
             fire={fire}
-            finalFocus={() => session.body.view?.contentDOM}
+            selectedText={() => {
+              const state = session.body.view?.state;
+              return state?.sliceDoc(state.selection.main.from, state.selection.main.to) ?? '';
+            }}
           />
           {/* 自己申告なので、オンにしなくても保存も公開もできる。目安は、読みたい人が「?」で読む */}
           <div className="flex items-center gap-1">

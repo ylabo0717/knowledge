@@ -148,7 +148,7 @@ async function confirmed(
 ): Promise<{ found: TypedRelation[]; omitted: boolean }> {
   if (declared.length === 0) return { found: [], omitted: false };
   const anchors = anchorsIn(source, range);
-  const ownPlace = relationPlacesIn(source);
+  const ownPlace = relationPlacesIn(source).find;
   const placesOf = publishedPlaces(notes, viewer);
   const found: TypedRelation[] = [];
   let checked = 0;

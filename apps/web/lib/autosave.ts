@@ -1,6 +1,6 @@
 import { DEFAULT_VISIBILITY, uniqueTagNames, withLf } from '@knowledge/contract';
 import type { Words } from '../i18n/words';
-import type { NoteDraft, SecretScan } from './api';
+import type { NewRelation, NoteDraft, SecretScan } from './api';
 import {
   type Audience,
   applyAudience,
@@ -188,17 +188,20 @@ export const isBlank = (draft: Draft): boolean =>
 export const hasSecretWarning = (scan: SecretScan): boolean =>
   scan.findings.length > 0 || !scan.complete;
 
+/** 付いている関係の変更。1 つずつ付けるか外す */
+export type RelationChange = { add: [NewRelation] } | { remove: [string] };
+
 /** 送る要求。作る前のノートは作成、作ったあとは更新。公開は保存済みの内容を、押したときの公開先で公開する */
 export type SaveRequest =
   /** key は Idempotency-Key */
   | { kind: 'create'; key: string; draft: Draft }
   | { kind: 'update'; id: string; version: number; draft: Draft }
-  /** 下書きに付いている関係を 1 つ外す。draft は、そのバージョン番号で保存してある内容（変えない） */
+  /** 下書きに関係を 1 つ付けるか外す。draft は、そのバージョン番号で保存してある内容（変えない） */
   | {
-      kind: 'removeRelation';
+      kind: 'changeRelations';
       id: string;
       version: number;
-      relationId: string;
+      change: RelationChange;
       draft: Draft;
     }
   /** 修正提案の 1 か所を書き換え、その提案を反映済みにする。draft は、書き換えたあとの内容 */
@@ -240,8 +243,8 @@ export type AutosaveStatus =
       sent: Draft;
       flush: boolean;
       peopleAfterSend?: LaterPeople;
-      /** 本文の保存ではなく、関係を外している（relationToRemove） */
-      removing?: true;
+      /** 本文の保存ではなく、関係を付けている（relationToAdd）か外している（relationToRemove） */
+      relation?: 'adding' | 'removing';
       /** 書き手の入力ではなく、この ID の修正提案を反映している（sent は反映したあとの内容） */
       applying?: string;
     }
@@ -334,6 +337,11 @@ export interface AutosaveState {
     failure: { message: string; loginRequired?: boolean } | null;
   };
   /**
+   * 関係を付けようとして、まだ付いたと分かっていない。refused は、サーバーが断ったわけ。付けられなかったことを知らせる（additionFailed）のに使う。
+   * 自動では付け直さない。応答を失ったものが届いていても、もう一度付ければ、すでに付いていると分かる
+   */
+  relationToAdd?: { refused?: string };
+  /**
    * 公開の確認の確定が押され、確かめた題・タグ・本文（draft）の保存が済むのを待っている。
    * confirmSecrets は、見つけた秘密情報を確かめたうえで押した（確かめたのは draft と同じ、保存した題・タグ・本文）
    */
@@ -388,7 +396,7 @@ export type AutosaveEvent =
   /** 作成の応答。current は作ったノートのいまの下書き（送り直しなら、先に作ったノートのいまの下書き） */
   | { type: 'created'; current: NoteDraft }
   | { type: 'saved'; current: NoteDraft }
-  /** 付いている関係を 1 つ外す。外せるとき（canRemoveRelation）だけ送る */
+  /** 付いている関係を 1 つ外す。変えられるとき（canChangeRelations）だけ送る */
   | { type: 'removeRelation'; id: string }
   /** 修正提案を下書きに反映する。反映できるとき（canApplySuggestion）だけ送る。version は、直す所（at）を決めた下書きのもの */
   | { type: 'applySuggestion'; suggestion: PlacedSuggestion; version: number }
@@ -399,6 +407,12 @@ export type AutosaveEvent =
       loginRequired?: boolean;
       current: NoteDraft | null;
     }
+  /** 関係を 1 つ付ける。変えられるとき（canChangeRelations）だけ送る */
+  | { type: 'addRelation'; relation: NewRelation }
+  /** サーバーが、付けようとした関係を断った。何も書いていない */
+  | { type: 'relationRefused'; message: string }
+  /** 付けるのをやめた。付けられなかったことも、もう知らせない */
+  | { type: 'additionDropped' }
   /**
    * 公開の確認の確定。confirmed は本人が確かめた内容。confirmSecrets は、確認に出した秘密情報の警告を確かめたうえで押した
    */
@@ -821,10 +835,34 @@ function reconcile(state: AutosaveState, current: NoteDraft, sent: Draft, flush:
 const follow = (state: AutosaveState, current: NoteDraft): AutosaveState => ({
   ...initialAutosave(current),
   relationToRemove: stillAttached(state, current),
+  relationToAdd: state.relationToAdd,
   publishTrouble: state.publishTrouble,
   lastPublish: state.lastPublish,
   lastSuggestion: state.lastSuggestion,
 });
+
+/**
+ * 付いている関係の変更を送る。関係も下書きのバージョン番号を進めるので、保存と同じ枠で送る。別に送ると、次の保存がほかの画面での更新との
+ * 食い違いになる。変えようとしたことは、できなかったと知らせるために覚えておく
+ */
+function changeRelations(state: AutosaveState, change: RelationChange): Step {
+  const { note, saved } = state;
+  if (note.id === null || !canChangeRelations(state)) return stay(state);
+  const adding = 'add' in change;
+  return {
+    state: {
+      ...state,
+      ...(adding ? { relationToAdd: {} } : { relationToRemove: change.remove[0] }),
+      status: {
+        kind: 'saving',
+        sent: saved,
+        flush: false,
+        relation: adding ? 'adding' : 'removing',
+      },
+    },
+    save: { kind: 'changeRelations', id: note.id, version: note.version, change, draft: saved },
+  };
+}
 
 /** ほかの人の編集が終わったか引き継いだので、current（いまの下書き）の続きを書く。保存できていない入力が残っていれば送る */
 function resumeEditing(state: AutosaveState, current: NoteDraft): Step {
@@ -913,25 +951,27 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       return transition(state, { type: 'saveNow' });
     case 'saveNow':
       return status.kind === 'idle' || status.kind === 'error' ? startSave(state) : stay(state);
-    case 'removeRelation': {
-      const { note, saved } = state;
-      if (note.id === null || !canRemoveRelation(state)) return stay(state);
-      return {
-        // 関係も下書きのバージョン番号を進めるので、保存と同じ枠で送る。別に送ると、次の保存がほかの画面での更新との食い違いになる
-        state: {
+    case 'removeRelation':
+      return changeRelations(state, { remove: [event.id] });
+    case 'addRelation':
+      return changeRelations(state, { add: [event.relation] });
+    case 'relationRefused':
+      if (status.kind !== 'saving' || status.relation !== 'adding') return stay(state);
+      return afterSaved(
+        {
           ...state,
-          relationToRemove: event.id,
-          status: { kind: 'saving', sent: saved, flush: false, removing: true },
+          status: IDLE,
+          // 付けた関係と一緒に公開するつもりで押しているので、付かなければ公開しない。
+          // 送っている間に付けるのをやめていたら、わけは要らず、やめたあとに押した公開も続ける
+          ...(state.relationToAdd && {
+            relationToAdd: { refused: event.message },
+            publishWanted: null,
+          }),
         },
-        save: {
-          kind: 'removeRelation',
-          id: note.id,
-          version: note.version,
-          relationId: event.id,
-          draft: saved,
-        },
-      };
-    }
+        status.flush,
+      );
+    case 'additionDropped':
+      return stay({ ...state, relationToAdd: undefined });
     case 'applySuggestion': {
       const { note } = state;
       const { suggestion, version } = event;
@@ -1017,6 +1057,8 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
           ...state,
           ...applied,
           ...pointingTo(state, current),
+          // 付けたと言い切れるのは、付ける要求そのものが成功したときだけ。ほかの画面が付けた関係と、ID では見分けられない
+          relationToAdd: status.relation === 'adding' ? undefined : state.relationToAdd,
           saved: status.sent,
           lastSavedAt: current.updatedAt,
           status: IDLE,
@@ -1359,10 +1401,10 @@ export function forkKeepsDraft(state: AutosaveState): boolean {
 }
 
 /**
- * 付いている関係を外せるか。根拠の文は保存した下書きと照らすので、保存していない入力があるか、ほかの要求を送っている間は外せない。
- * 公開できたかを確かめるまでも外せない（公開中の版に付いているのが、外す前の関係かが分からず、外したことを公開していない変更として残せない）
+ * 付いている関係を変えられるか。根拠の文は保存した下書きと照らすので、保存していない入力があるか、ほかの要求を送っている間は変えられない。
+ * 公開できたかを確かめるまでも変えられない（公開中の版に付いているのが、変える前の関係かが分からず、変えたことを公開していない変更として残せない）
  */
-export const canRemoveRelation = (state: AutosaveState): boolean =>
+export const canChangeRelations = (state: AutosaveState): boolean =>
   state.note.id !== null &&
   state.status.kind === 'idle' &&
   !unsaved(state) &&
@@ -1370,7 +1412,7 @@ export const canRemoveRelation = (state: AutosaveState): boolean =>
 
 /** 修正提案を反映できるか。直す所は、version の下書きで決めてある。保存していない入力がある間は、その下書きが画面の本文と違う */
 export const canApplySuggestion = (state: AutosaveState, version: number): boolean =>
-  canRemoveRelation(state) && state.note.id !== null && state.note.version === version;
+  canChangeRelations(state) && state.note.id !== null && state.note.version === version;
 
 /** 外すと選んだ関係を外せず、まだ付いている。外している間と、外せたかが分からない間は、まだ言わない */
 export const removalFailed = ({
@@ -1383,7 +1425,16 @@ export const removalFailed = ({
   // ほかの画面で外れたと、公開先を確かめ直して分かったあとは言わない
   target.relationIds.includes(relationToRemove) &&
   updatesInDoubt.length === 0 &&
-  !(status.kind === 'saving' && status.removing === true);
+  !(status.kind === 'saving' && status.relation === 'removing');
+
+/**
+ * 付けようとした関係が付いたと分からない。付けている間と、付いたかを確かめている間は、まだ言わない。
+ * 応答を失った要求が届いていたときは付いているので、画面は、付けられたかを確かめられなかったとだけ言う
+ */
+export const additionFailed = ({ relationToAdd, status, updatesInDoubt }: AutosaveState): boolean =>
+  relationToAdd !== undefined &&
+  updatesInDoubt.length === 0 &&
+  !(status.kind === 'saving' && status.relation === 'adding');
 
 /** 入力が止まるのを待っている（このあいだ画面はタイマーを動かす） */
 export function waitingToSave(state: AutosaveState): boolean {

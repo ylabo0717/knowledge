@@ -2,11 +2,12 @@ import type { NoteDraft } from '../api';
 import {
   type AutosaveEvent,
   type AutosaveState,
+  additionFailed,
   type Confirmation,
   canApplySuggestion,
+  canChangeRelations,
   canOpenPublish,
   canPublish,
-  canRemoveRelation,
   confirmationOf,
   confirmLeave,
   confirms,
@@ -21,6 +22,7 @@ import {
   transition,
 } from '../autosave';
 import { lookedEvent, openedAutosave } from '../co-editing';
+import { relation } from './autosave-scenario';
 
 /**
  * 書く画面の自動保存（lib/autosave.ts の transition）を、偽物のサーバー・通信・ほかの画面とつなぎ、起こりうる順番をすべてたどる。
@@ -58,6 +60,9 @@ function nameOf(draft: Draft): Content {
 /** 「元」の本文の 1 か所を直す修正提案。反映すると「庚」になる */
 const SUGGESTION = { id: 's1', at: 1, original: '文', replacement: '案' };
 
+/** この画面で付ける関係に、サーバーが付ける ID */
+const ADDED = 'added';
+
 const NO_ATTACHMENTS = { uploading: 0, failed: 0 };
 const ME = 'me';
 const OTHER = { id: 'other', displayName: 'ほかの人', handle: 'other', disabled: false };
@@ -86,6 +91,7 @@ export type Move =
   | '残した結果を失う'
   | 'ほかの画面が、残した下書きを「丙」に書き換える'
   | '付いている関係を外す'
+  | '関係を付ける'
   | 'ほかの画面が、関係を付ける'
   | '修正提案を反映する'
   | 'ほかの画面が、修正提案を反映する'
@@ -150,6 +156,8 @@ interface World {
   removing: string | null;
   /** 修正提案を反映したあと、まだ何も書いていないか */
   applied: boolean;
+  /** 付けると選んだ関係（ADDED）を、もう付けたと分かっていないか */
+  adding: boolean;
   /** 確定を押して、まだ公開の要求を送っていないもの */
   pressed: Pressed | null;
   /** 最後に送った公開で、確定した内容 */
@@ -193,6 +201,8 @@ export interface Fact {
   appliedTrue: boolean | null;
   /** 修正提案を反映したあと何も書いていないのに、反映する前の内容を送ったか */
   sentBeforeApplied: boolean;
+  /** 付けると選んだ関係が、画面が指すバージョンに付いていないのに、付いたか確かめられなかったと知らせていないか */
+  additionUntold: boolean;
   /** この手で送った保存か公開 */
   sent: null | {
     kind: Write['kind'];
@@ -350,12 +360,18 @@ function receive(server: Server, request: Write): { server: Server; answer: Auto
     const next = written(server, nameOf(request.draft));
     return { server: next, answer: { type: 'saved', current: draftOf(next) } };
   }
-  if (request.kind === 'removeRelation') {
-    // 関係だけを変え、版を進める。もうない関係を外しても成功する（packages/core/src/usecases/relations.ts の changeRelations）
+  if (request.kind === 'changeRelations') {
+    // 関係だけを変え、版を進める。もうない関係を外しても成功し、同じ関係をもう一度付けると断る（packages/core/src/usecases/relations.ts の changeRelations）
+    const { change } = request;
+    if ('add' in change && current.relationIds.includes(ADDED)) {
+      return { server, answer: { type: 'relationRefused', message: 'duplicate' } };
+    }
     const next = written(
       server,
       nameOf(current),
-      current.relationIds.filter((id) => id !== request.relationId),
+      'add' in change
+        ? [...current.relationIds, ADDED]
+        : current.relationIds.filter((id) => !change.remove.includes(id)),
     );
     return { server: next, answer: { type: 'saved', current: draftOf(next) } };
   }
@@ -456,10 +472,14 @@ function happen(
         : null;
     case '付いている関係を外す': {
       const id = screen.target.relationIds[0];
-      return id !== undefined && canRemoveRelation(screen)
+      return id !== undefined && canChangeRelations(screen)
         ? only({ type: 'removeRelation', id }, { removing: id })
         : null;
     }
+    case '関係を付ける':
+      return canChangeRelations(screen)
+        ? only({ type: 'addRelation', relation }, { adding: true })
+        : null;
     case 'ほかの画面が、関係を付ける': {
       const content = server.drafts.at(-1);
       const attached = server.relations.at(-1) ?? [];
@@ -721,6 +741,7 @@ function advance(
     settles = settle(next, step);
     settled.set(key, settles);
   }
+  if (screen.target.relationIds.includes(ADDED)) next = { ...next, adding: false };
   const before = nameOf(world.screen.draft);
   if (event?.type === 'applySuggestion') next.applied = true;
   // 書き足したか、反映したあとの内容でなくなったら、もう反映だけをした画面ではない
@@ -764,7 +785,7 @@ function advance(
       storedAtVersion:
         screen.note.id === null ? null : (server.drafts[screen.note.version] ?? null),
       relationsAnswered:
-        move === '保存か公開の応答が返る' && world.write?.request.kind === 'removeRelation',
+        move === '保存か公開の応答が返る' && world.write?.request.kind === 'changeRelations',
       removalUntold:
         !removalFailed(screen) &&
         next.removing !== null &&
@@ -776,6 +797,11 @@ function advance(
         before === '庚',
       appliedTrue: screen.lastSuggestion?.failure === null ? server.suggestion === 'applied' : null,
       sentBeforeApplied: world.applied && sent?.kind === 'update' && sent.content !== '庚',
+      additionUntold:
+        !additionFailed(screen) &&
+        next.adding &&
+        screen.note.id !== null &&
+        server.relations[screen.note.version]?.includes(ADDED) === false,
       relationsTrue:
         screen.note.id === null
           ? null
@@ -821,6 +847,7 @@ function open(opening: Scope['opening']): World {
     dialog: null,
     removing: null,
     applied: false,
+    adding: false,
     pressed: null,
     publishing: null,
     seen: [nameOf(screen.draft)],

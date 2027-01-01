@@ -9,6 +9,7 @@ import {
   type AutosaveEvent,
   type AutosaveState,
   initialAutosave,
+  newAutosave,
   type SaveRequest,
   transition,
 } from '../../lib/autosave';
@@ -77,7 +78,7 @@ const EVIDENCE: Record<Id, string> = {
   r4: `${HERE}「r4の文」${UNSEEN}`,
   r5: `${HERE}「r5の文」${LOST}${OTHER}「r5の相手」${LOST}${UNSEEN}`,
 };
-const dialogText = (body: string) => `ほかのノートとの関係${body}閉じる`;
+const dialogText = (body: string) => `ほかのノートとの関係${body}関係を付ける閉じる`;
 const FAILED = '関係を外せませんでした。もう一度外してください。';
 const listText = (left: readonly Id[], failed = false) =>
   dialogText(
@@ -125,7 +126,7 @@ interface Seen {
 }
 
 const triggerOf = (left: readonly Id[]) =>
-  left.length === 0 ? null : `ほかのノートとの関係（${left.length} 件）`;
+  left.length === 0 ? 'ほかのノートとの関係' : `ほかのノートとの関係（${left.length} 件）`;
 
 const HISTORIES: Given[] = [
   ...[false, true].flatMap((typed) =>
@@ -181,10 +182,12 @@ function expected({ attached, now = attached, moves, fails, typed }: Given) {
       text: open ? listText(left, failed) : null,
       // 届いたか分からなければ、まだ外せなかったと言わない
       notice: open || answer === '分からない' ? null : FAILED,
-      focus: open ? (next ? `外す：${NAME[next]}` : '一覧') : (triggerOf(left) as string),
+      focus: open ? (next ? `外す：${NAME[next]}` : '一覧') : triggerOf(left),
     });
   }
   return {
+    // 保存するまで、関係を付ける下書きがない
+    作る前: '',
     閉じている: {
       trigger: triggerOf(attached),
       opens: attached.length > 0,
@@ -206,8 +209,7 @@ function expected({ attached, now = attached, moves, fails, typed }: Given) {
     外したあと: steps,
     // 保存を頼むのは、開いたときの 1 回だけ
     閉じるときに頼む: [],
-    // 開くボタンが消えていれば、本文の欄へ移す
-    閉じたあと: triggerOf(moves.length > 0 ? left : attached) ?? '本文',
+    閉じたあと: triggerOf(moves.length > 0 ? left : attached),
   };
 }
 
@@ -222,8 +224,6 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
     await act(async () => void vi.advanceTimersByTime(FRAME));
   };
   const host = document.body.appendChild(document.createElement('div'));
-  const body = document.body.appendChild(document.createElement('textarea'));
-  body.setAttribute('aria-label', '本文');
   const root = createRoot(host);
   const server: { version: number; ids: readonly Id[] } = { version: 1, ids: attached };
   const current = (markdown: string): NoteDraft => ({
@@ -244,11 +244,7 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
     }
     return { relations: server.ids.map(relation) };
   });
-  let state: AutosaveState = initialAutosave(current('元'));
-  if (now !== attached) {
-    server.version++;
-    server.ids = now;
-  }
+  let state: AutosaveState = newAutosave('新規');
   let request: SaveRequest | null = null;
   const sent: string[] = [];
   const fired: string[] = [];
@@ -262,7 +258,7 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
   const render = () =>
     root.render(
       <WithMessages>
-        <NoteRelations state={state} disabled={false} fire={fire} finalFocus={() => body} />
+        <NoteRelations state={state} disabled={false} fire={fire} selectedText={() => ''} />
       </WithMessages>,
     );
   const dialog = () => document.querySelector<HTMLElement>('[role=dialog]');
@@ -288,6 +284,13 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
   const press = (button: Element | null | undefined) =>
     settle(() => (button as HTMLElement).click());
   try {
+    await settle(render);
+    const unsaved = host.textContent;
+    state = initialAutosave(current('元'));
+    if (now !== attached) {
+      server.version++;
+      server.ids = now;
+    }
     if (typed) state = transition(state, { type: 'edited', draft: draft('続き') }).state;
     await settle(render);
     const closed = seen();
@@ -313,8 +316,9 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
       request = null;
       await press(button);
       const asked = request as SaveRequest | null;
-      if (asked?.kind !== 'removeRelation') throw new Error('送っていない');
-      const ids = [asked.relationId];
+      if (asked?.kind !== 'changeRelations' || !('remove' in asked.change))
+        throw new Error('送っていない');
+      const ids = asked.change.remove;
       sent.push(...ids);
       request = null;
       // 応答を待つ間に、ほかの関係を続けて外せない
@@ -346,6 +350,7 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
     fired.length = 0;
     if (close) await press(close);
     return {
+      作る前: unsaved,
       閉じている: closed,
       読み込み中: loading,
       入力を保存してから: saves,
@@ -362,7 +367,6 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
     await settle(() => root.unmount());
     vi.useRealTimers();
     host.remove();
-    body.remove();
     vi.unstubAllGlobals();
   }
 }

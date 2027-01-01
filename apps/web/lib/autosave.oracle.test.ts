@@ -31,6 +31,7 @@ const LAWS: Record<string, (fact: Fact) => boolean> = {
   反映したは本当: ({ appliedTrue }) => appliedTrue !== false,
   // 修正提案を反映したら、何も書いていないのに、反映する前の内容で上書きしない
   反映を書き戻さない: ({ sentBeforeApplied }) => !sentBeforeApplied,
+  付ける操作を失わない: ({ label, additionUntold }) => label !== 'saved' || !additionUntold,
   // ほかで書かれていないのに、自分の保存と食い違ったとして止めない
   食い違いは本当: ({ label, othersWrote }) => othersWrote || label !== 'stopped',
   見ていない内容を上書きしない: ({ sent }) => sent?.baseSeen !== false,
@@ -277,6 +278,25 @@ const SCOPES: Scope[] = [
     depth: 7,
   },
   {
+    name: '関係を付けながら書く',
+    opening: '関係の付いたノート',
+    moves: [
+      '「甲」と書く',
+      ...NETWORK,
+      'アプリを切り替える',
+      '関係を付ける',
+      '付いている関係を外す',
+      'ほかの画面が、関係を付ける',
+      'ほかの画面が「丁」と保存する',
+      '「上書きする」を押す',
+      '「最新の内容を読み込む」を押す',
+      '読み込む内容が届く',
+      '公開の確認を開く',
+      '公開を確定する',
+    ],
+    depth: 7,
+  },
+  {
     name: 'ほかの人と交代で書く',
     opening: '既存のノート',
     moves: [
@@ -518,6 +538,20 @@ oracleProperty({
         const next = transition(state, event);
         return next.save?.kind === 'update' && state.updatesInDoubt.length > 0
           ? { ...next, save: { ...next.save, draft: state.saved } }
+          : next;
+      }),
+    },
+    {
+      name: '送れなかったか先に書かれた関係の追加を忘れる',
+      law: '付ける操作を失わない',
+      history: { enumerated: '関係を付けながら書く' },
+      driver: broken((state, event) => {
+        const next = transition(state, event);
+        return event.type === 'conflicted' || event.type === 'failed'
+          ? {
+              state: { ...next.state, relationToAdd: undefined, status: { kind: 'idle' } },
+              save: null,
+            }
           : next;
       }),
     },

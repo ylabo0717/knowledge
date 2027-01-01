@@ -26,6 +26,7 @@ import { takeWrites, watchLateWrites } from './own-writes';
 import { settleOpenEditors, settlePendingSaves } from './pending-saves';
 import { tellSignedIn, writerSignedIn } from './signed-in';
 import { asksBeforeUnload } from './testing/asks-before-unload';
+import { relation } from './testing/autosave-scenario';
 import { until } from './testing/until';
 
 const note = (id: string, version: number, markdown: string): NoteDraft => ({
@@ -288,6 +289,20 @@ describe('ほかのページへ移ったあとに残った、保存できてい�
     expect(leftEditors()).toEqual([]);
     expect(sessionToContinue({ id, version: 2 }, 'u')).toBe(session);
     expect(sessionToContinue({ id, version: 3 }, 'u')).toBeNull();
+  });
+
+  it('離れたあとで関係を付けられなかったと分かったら、同じ版を開き直したときに続けて知らせる', async () => {
+    const api = heldApi();
+    const id = 'n-relating';
+    const { session, hide } = open(
+      editorSession(initialAutosave(note(id, 1, '一')), api.send, 'u'),
+      api,
+    );
+    session.fire({ type: 'addRelation', relation });
+    hide();
+    await api.sent.at(-1)?.answer({ type: 'relationRefused', message: '文がない' });
+    expect(sessionToContinue({ id, version: 1 }, 'u')).toBe(session);
+    expect(sessionToContinue({ id, version: 2 }, 'u')).toBeNull();
   });
 
   it('作れていない新しいノートも、新しいノートの画面を開き直したら続きから書ける', async () => {
