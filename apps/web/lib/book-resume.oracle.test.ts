@@ -29,14 +29,14 @@ oracleProperty({
     // 先頭から続けて読んだ件数が、そのまま次に開く位置になる
     const row = reads.map((read) => (read ? '○' : '・')).join('');
     const run = /^○+(?=・)/.exec(row)?.[0].length;
-    return run === undefined ? null : `n${run}`;
+    return run === undefined ? 'null' : `n${run}`;
   },
   driver: ({ reads, elsewhere }, observe) => {
     const notes = reads.map((_, i) => ({ id: `n${i}` }));
     const read = new Set(notes.filter((_, i) => reads[i]).map(({ id }) => id));
     if (elsewhere) read.add('x');
     try {
-      observe('続き', resumeNoteId(notes, read));
+      observe('続き', String(resumeNoteId(notes, read)));
     } catch (error) {
       observe('続き', String(error));
     }
