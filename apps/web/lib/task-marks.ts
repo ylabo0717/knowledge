@@ -14,17 +14,24 @@ export interface TaskItem {
  * 文そのものは、読んだ人の記録としてサーバーに残さない
  */
 export function taskKeys(items: readonly TaskItem[]): string[] {
-  const count = (name: string, names: readonly string[]) =>
-    names.filter((other) => other === name).length;
-  const texts = items.map(({ text }) => text);
+  const texts = countOf(items.map(({ text }) => text));
   const names = items.map(({ text, under }) =>
-    count(text, texts) > 1 ? `${under}\n${text}` : text,
+    (texts.get(text) ?? 0) > 1 ? `${under}\n${text}` : text,
   );
-  return names.map(
-    (name, i) =>
-      `${fingerprintOf(name)}#${count(name, names.slice(0, i + 1))}:${count(name, names)}`,
-  );
+  const totals = countOf(names);
+  const seen = new Map<string, number>();
+  return names.map((name) => {
+    const nth = (seen.get(name) ?? 0) + 1;
+    seen.set(name, nth);
+    return `${fingerprintOf(name)}#${nth}:${totals.get(name)}`;
+  });
 }
+
+const countOf = (names: readonly string[]) => {
+  const counts = new Map<string, number>();
+  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return counts;
+};
 
 /** 変換した本文の、まだ済んでいない項目のチェックボックス（packages/markdown） */
 const OPEN_BOX = '<input type="checkbox" disabled';
