@@ -95,6 +95,7 @@ function expected({ removed, fails, moves }: Given) {
     送った: sent,
     押したあと: steps,
     付けた関係を外したあと: list(),
+    付けるのをやめて戻ったあと: list(),
   };
 }
 
@@ -184,6 +185,16 @@ async function run({ removed, attached, fails, moves }: Given) {
       steps.push(list());
     }
     if (attached) await show(2, []);
+    const afterRemoval = list();
+    const press = (name: string) =>
+      settle(() =>
+        [...(dialog?.querySelectorAll('button') ?? [])]
+          .find(({ textContent }) => textContent === name)
+          ?.click(),
+      );
+    await press('関係を付ける');
+    if (!dialog?.querySelector('form')) throw new Error('付けるフォームに替わらない');
+    await press('やめる');
     return {
       読めないとき: unread,
       見出し: heading ? document.getElementById(heading)?.textContent === HEADING : false,
@@ -191,7 +202,8 @@ async function run({ removed, attached, fails, moves }: Given) {
       相手: links,
       送った: sent,
       押したあと: steps,
-      付けた関係を外したあと: list(),
+      付けた関係を外したあと: afterRemoval,
+      付けるのをやめて戻ったあと: list(),
     };
   } finally {
     await settle(() => root.unmount());
@@ -214,7 +226,7 @@ oracleProperty({
   owns: ['app/notes/note-relations.tsx#HiddenRelations'],
   law: {
     statement:
-      '持ち主がこのノートから外した関係は、このノートが付けた関係がなくても編集画面に出て、選んだ 1 件だけを元に戻せる。戻したあとで付けた関係を変えても一覧に残り、また外せる。届かなければ、外したままにして知らせる。',
+      '持ち主がこのノートから外した関係は、このノートが付けた関係がなくても編集画面に出て、選んだ 1 件だけを元に戻せる。戻したあとで付けた関係を変えても、関係を付けるフォームに替えて戻っても一覧に残り、また外せる。届かなければ、外したままにして知らせる。',
     authority: 'knowledge の issue #247（相手のノートの持ち主は、自分のノートから外せる）',
     limits: '2 件まで。続けて 2 回まで。外した関係を持ち主にだけ返すことは、中核で確かめる。',
   },

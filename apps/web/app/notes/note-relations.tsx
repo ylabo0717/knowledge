@@ -103,7 +103,7 @@ export function NoteRelations({
               {told}
             </p>
           )}
-          {input ? (
+          {input && (
             <RelationForm
               id={form}
               noteId={noteId}
@@ -117,12 +117,14 @@ export function NoteRelations({
                 }
               }}
             />
-          ) : (
-            <div className="grid min-h-0 content-start gap-6 overflow-y-auto overscroll-contain">
-              <RelationList state={state} fire={fire} />
-              <HiddenRelations noteId={noteId} />
-            </div>
           )}
+          {/* 付けるフォームに替えて戻っても、元に戻した関係が一覧から消えないよう、読んだ一覧は残して隠す */}
+          <div
+            className={`${input ? 'hidden' : 'grid'} min-h-0 content-start gap-6 overflow-y-auto overscroll-contain`}
+          >
+            {!input && <RelationList state={state} fire={fire} />}
+            <HiddenRelations noteId={noteId} />
+          </div>
         </div>
         {input ? (
           <div className={`${actions} justify-end`}>
