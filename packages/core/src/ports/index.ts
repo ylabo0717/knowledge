@@ -72,8 +72,8 @@ import type {
 } from '../domain/note.js';
 import type {
   InboxKind,
+  MailedKind,
   MailKind,
-  NotificationKind,
   NotificationMails,
   NotificationTarget,
 } from '../domain/notification.js';
@@ -1675,6 +1675,8 @@ export interface SuggestionRepository {
     ) => SuggestionClosing | R,
   ): Promise<Suggestion | R>;
   find(noteId: string, id: string): Promise<Suggestion | null>;
+  /** ID の案の、いまの状態だけを、順を決めずに返す。ないものは除く */
+  findStatuses(ids: string[]): Promise<Pick<Suggestion, 'id' | 'status'>[]>;
   /** ノートの開いている案を、足した順にすべて返す。sender を渡すと、その側が出したものだけ */
   listOpen(noteId: string, sender: SuggestionSender | null): Promise<Suggestion[]>;
   /** ノートの閉じた案を、閉じた日時の新しい順（同じなら ID の大きい順）に limit 件まで返す。sender は listOpen と同じ */
@@ -3041,8 +3043,9 @@ export interface StorageCleanupRepository {
 
 /* ---------- 通知 ---------- */
 
-/** まだ送っていない通知 */
+/** まだ送っていない通知。画面だけで知らせる種類は、初めから入らない */
 export interface PendingNotification extends NotificationTarget {
+  kind: MailedKind;
   id: string;
   createdAt: Date;
   /** 画面で既読にしたか */
@@ -3080,13 +3083,13 @@ export type NotificationReadTarget =
 
 /**
  * メールの結果。sent は送り終えた、dropped は知らせる意味がなくなった、expired は送れないまま時間切れになった、
- * mail_off は受け取る人がその種類のメールを止めているかそのノートをミュートしている、read は送る前に画面で既読になった
+ * mail_off は受け取る人がその種類のメールを止めているかそのノートをミュートしているか、画面だけで知らせる種類、read は送る前に画面で既読になった
  */
 export type NotificationOutcome = 'sent' | 'dropped' | 'expired' | 'mail_off' | 'read';
 
 /** 通知の記録。通知のモジュールが持つ */
 export interface NotificationRepository {
-  /** 通知をまとめて作る。同じ鍵（notificationKey）の通知がもうあるものは作らない */
+  /** 通知をまとめて作る。同じ鍵（notificationKey）の通知がもうあるものは作らない。画面だけで知らせる種類（isInAppKind）は、送る順番を待たせないよう、初めから mail_off にする */
   add(notifications: (NotificationTarget & { id: string; key: string; at: Date })[]): Promise<void>;
   /** noteId のノートからのリンクの通知（link）に入れたリンク先を、送り終えたものも時間切れのものも含めてすべて返す。知らせる意味がなくなった（dropped）通知のものは含めない。順番は決めない */
   listNotifiedLinks(noteId: string): Promise<string[]>;
@@ -3097,9 +3100,9 @@ export interface NotificationRepository {
    */
   listNotified(
     noteId: string,
-    kinds: NotificationKind[],
+    kinds: MailedKind[],
     recipientIds: string[],
-  ): Promise<Pick<NotificationTarget, 'kind' | 'recipientId' | 'actorId'>[]>;
+  ): Promise<({ kind: MailedKind } & Pick<NotificationTarget, 'recipientId' | 'actorId'>)[]>;
   /**
    * まだ送っておらず、あきらめてもいない通知を limit 件まで返す。送れなかったことのない通知を作った順（同じなら ID の小さい順）に先に
    * （大勢に送る published は、ほかの通知を待たせないよう、そのあと）、
@@ -3144,6 +3147,8 @@ export interface NotificationRepository {
   markSeen(recipientId: string, throughId: string, at: Date): Promise<void>;
   /** recipientId への通知のうち target のものを既読にする（見たことにもなる）。もう既読なら日時を変えない。ID の形が正しくなければ何もしない */
   markRead(recipientId: string, target: NotificationReadTarget, at: Date): Promise<void>;
+  /** 鍵（notificationKey）が key の通知を、だれへのものでも既読にする（見たことにもなる）。なければ何もしない */
+  markKeyRead(key: string, at: Date): Promise<void>;
 }
 
 /** 週次のお知らせの結果。sent は送った、skipped は送らないことにした、failed は送れなかった（次の回に送り直す） */

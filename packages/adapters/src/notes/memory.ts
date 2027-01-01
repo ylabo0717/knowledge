@@ -1046,7 +1046,7 @@ export class MemoryNoteRepository implements NoteRepository {
       return { decision, draft: await this.findDraft(id) };
 
     const u = decision.update;
-    if (!closeAppliedRow(this.users.suggestions, id, u))
+    if (!closeAppliedRow(this.users.suggestions, id, u, this.events))
       return { decision: { kind: 'conflict' }, draft: await this.findDraft(id) };
     const { history } = u;
     const written = {

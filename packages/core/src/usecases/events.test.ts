@@ -290,6 +290,7 @@ function setup(
     },
   };
   const suggestions = {
+    find: async () => null,
     removeAll: async (noteId: string) => {
       suggestionsRemoved.push(noteId);
     },
@@ -342,6 +343,7 @@ function setup(
     list: unused,
     markSeen: unused,
     markRead: unused,
+    markKeyRead: unused,
   };
   return {
     deps: {
@@ -580,6 +582,7 @@ describe('deliverEvents', () => {
         actorId: 'u-bob',
         commentId: null,
         linkedNoteIds: null,
+        suggestionId: null,
         at,
       },
     ]);

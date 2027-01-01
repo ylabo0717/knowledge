@@ -1,17 +1,21 @@
 import {
   type InboxKind,
+  isInAppKind,
   isInboxKind,
+  type MailedKind,
   type NotificationCursor,
   type NotificationEntry,
-  type NotificationKind,
   type NotificationOutcome,
   type NotificationReadTarget,
   type NotificationRepository,
+  type NotificationTarget,
   type PendingNotification,
   tokyoDay,
 } from '@knowledge/core';
 
-type Row = Omit<PendingNotification, 'read'> & {
+type Row = NotificationTarget & {
+  id: string;
+  createdAt: Date;
   key: string;
   outcome: NotificationOutcome | null;
   postponedAt: Date | null;
@@ -21,6 +25,7 @@ type Row = Omit<PendingNotification, 'read'> & {
 };
 
 type InboxRow = Row & { kind: InboxKind };
+type MailedRow = Row & { kind: MailedKind };
 
 /** 一覧の並び（作成日時の新しい順、同じなら ID の大きい順）で a が b より前なら負 */
 const newestFirst = (a: NotificationCursor, b: NotificationCursor) =>
@@ -45,9 +50,9 @@ export class MemoryNotificationRepository implements NotificationRepository {
         ...n,
         key,
         createdAt: at,
-        outcome: null,
+        outcome: isInAppKind(n.kind) ? 'mail_off' : null,
         postponedAt: null,
-        finishedAt: null,
+        finishedAt: isInAppKind(n.kind) ? at : null,
         seenAt: null,
         readAt: null,
       });
@@ -60,8 +65,9 @@ export class MemoryNotificationRepository implements NotificationRepository {
       .flatMap((r) => r.linkedNoteIds ?? []);
   }
 
-  async listNotified(noteId: string, kinds: NotificationKind[], recipientIds: string[]) {
+  async listNotified(noteId: string, kinds: MailedKind[], recipientIds: string[]) {
     return this.rows
+      .filter((r): r is MailedRow => !isInAppKind(r.kind))
       .filter((r) => r.noteId === noteId && r.commentId === null)
       .filter((r) => kinds.some((kind) => kind === r.kind) && r.outcome !== 'dropped')
       .filter((r) => recipientIds.includes(r.recipientId))
@@ -70,6 +76,7 @@ export class MemoryNotificationRepository implements NotificationRepository {
 
   async listPending(limit: number, likesUntil?: Date): Promise<PendingNotification[]> {
     return this.rows
+      .filter((r): r is MailedRow => !isInAppKind(r.kind))
       .filter((r) => r.outcome === null)
       .filter((r) => r.kind !== 'like' || !likesUntil || r.createdAt <= likesUntil)
       .toSorted(
@@ -159,7 +166,8 @@ export class MemoryNotificationRepository implements NotificationRepository {
     }
     const entries = [...groups.values()].flatMap(([newest, ...rest]): NotificationEntry[] => {
       if (newest === undefined) return [];
-      const { id, kind, noteId, actorId, commentId, linkedNoteIds, createdAt } = newest;
+      const { id, kind, noteId, actorId, commentId, linkedNoteIds, suggestionId, createdAt } =
+        newest;
       const read = [newest, ...rest].every((r) => r.readAt !== null);
       if (unread && read) return [];
       return [
@@ -170,6 +178,7 @@ export class MemoryNotificationRepository implements NotificationRepository {
           actorId,
           commentId,
           linkedNoteIds,
+          suggestionId,
           createdAt,
           count: rest.length + 1,
           read,
@@ -187,7 +196,18 @@ export class MemoryNotificationRepository implements NotificationRepository {
   }
 
   async markRead(recipientId: string, target: NotificationReadTarget, at: Date): Promise<void> {
-    for (const row of this.readRange(recipientId, target)) {
+    this.read(this.readRange(recipientId, target), at);
+  }
+
+  async markKeyRead(key: string, at: Date): Promise<void> {
+    this.read(
+      this.rows.filter((r) => r.key === key),
+      at,
+    );
+  }
+
+  private read(rows: Row[], at: Date) {
+    for (const row of rows) {
       row.seenAt ??= at;
       row.readAt ??= at;
     }

@@ -2,6 +2,7 @@ import {
   addCoEditor,
   changeVisibility,
   createNote,
+  type EventOutbox,
   type ExistingSuggestions,
   type NewSuggestion,
   type NoteForSuggestion,
@@ -21,6 +22,8 @@ import { uuidV7Ids } from '../ids/uuidv7.js';
 export interface SuggestionRepositoryFixture {
   repository: SuggestionRepository;
   notes: NoteRepository;
+  /** repository と notes が記録したイベントを配る */
+  outbox: Pick<EventOutbox, 'deliver'>;
   /** 名前が name のトークンと、その持ち主を書く */
   insertToken(name: string): Promise<{ userId: string; tokenId: string }>;
 }
@@ -43,7 +46,7 @@ export function describeSuggestionRepository(
 ) {
   describe(`SuggestionRepository: ${name}`, () => {
     const setup = async () => {
-      const { repository, notes, insertToken } = await create();
+      const { repository, notes, outbox, insertToken } = await create();
       const token = await insertToken('レビュー');
       const viewer: SessionViewer = { kind: 'session', userId: token.userId, role: 'member' };
       const deps = { notes, ids: uuidV7Ids, clock: { now: () => at(0) } };
@@ -96,7 +99,18 @@ export function describeSuggestionRepository(
           body: 'これを使う🍣',
           applies: suggestionId,
         }));
+      /** このノートの修正提案のイベントのうち、まだ配っていないもの */
+      const changed = async (): Promise<string[]> => {
+        const ids: string[] = [];
+        await outbox.deliver(1000, new Date(), async (event) => {
+          if (event.type === 'suggestion.changed' && event.noteId === noteId) {
+            ids.push(event.suggestionId);
+          }
+        });
+        return ids;
+      };
       return {
+        changed,
         repository,
         notes,
         insertToken,
@@ -110,6 +124,41 @@ export function describeSuggestionRepository(
         apply,
       };
     };
+
+    it('足したときと、閉じたとき（反映・見送り・取り下げ）に 1 回ずつイベントを記録する', async () => {
+      const { add, close, apply, changed, insertToken } = await setup();
+      const { userId } = await insertToken('読者');
+      const sender = { kind: 'reader', userId, revision: 1 } as const;
+      const [declined, withdrawn, applied] = await Promise.all([
+        add('見送る'),
+        add('取り下げる', { sender }),
+        add('を', { sender }),
+      ]);
+      if (!declined || !withdrawn || !applied) throw new Error('案を足せない');
+      expect((await changed()).sort()).toEqual([declined.id, withdrawn.id, applied.id].sort());
+
+      await close(declined.id, 'declined');
+      await close(withdrawn.id, 'withdrawn');
+      expect(await apply(applied.id)).toMatchObject({ kind: 'updated' });
+      // もう閉じた案は、もう一度閉じても記録しない
+      await close(declined.id, 'handled');
+      expect(await changed()).toEqual([declined.id, withdrawn.id, applied.id]);
+    });
+
+    it('ID を並べて案の状態をまとめて読む。ないものと、ID の形でないものは除く', async () => {
+      const { repository, add, close } = await setup();
+      const first = await add('一');
+      const second = await add('二');
+      await close(second.id, 'declined');
+      const found = await repository.findStatuses([second.id, uuidV7Ids.newId(), 'ない', first.id]);
+      expect(new Set(found)).toEqual(
+        new Set([
+          { id: first.id, status: 'open' },
+          { id: second.id, status: 'declined' },
+        ]),
+      );
+      expect(await repository.findStatuses([])).toEqual([]);
+    });
 
     it('ID の英字が大文字でも、同じ案として入れる', async () => {
       const { repository, noteId, add, apply } = await setup();

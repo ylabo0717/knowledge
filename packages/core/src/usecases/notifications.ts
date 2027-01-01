@@ -10,12 +10,14 @@ import {
 } from '../domain/note.js';
 import {
   commentTargets,
+  type MailedKind,
   type NamedKind,
   type NotificationMailContent,
   type NotificationTarget,
   notificationKey,
   notificationMail,
   receivesMail,
+  suggestionKey,
   wantsPublished,
 } from '../domain/notification.js';
 import { tagKey } from '../domain/tag.js';
@@ -28,6 +30,7 @@ import type {
   NoteRepository,
   NotificationRepository,
   PendingNotification,
+  SuggestionRepository,
   User,
   UserRepository,
 } from '../ports/index.js';
@@ -138,6 +141,7 @@ export async function notifyLike(deps: NotifyDeps, noteId: string, userId: strin
     actorId: userId,
     commentId: null,
     linkedNoteIds: null,
+    suggestionId: null,
   });
 }
 
@@ -159,6 +163,43 @@ export async function notifyCommentLike(
     actorId: userId,
     commentId,
     linkedNoteIds: null,
+    suggestionId: null,
+  });
+}
+
+/**
+ * 修正提案が足されたか閉じたイベント（suggestion.changed）を受けて、読者の提案が届いたことはノートの持ち主に、決まったことは送った人に知らせる。
+ * イベントの中身ではなく、いまの状態を見る。配る前に決まった提案は、届いたことを知らせない。
+ * 閉じた提案が届いた通知は、もう一覧に出ないので既読にし、ベルの数を数えるたびに読み直さない。
+ * 書き手の AI の提案は、書き手が頼んだものなので知らせない
+ */
+export async function notifySuggestion(
+  deps: NotifyDeps & { suggestions: Pick<SuggestionRepository, 'find'> },
+  noteId: string,
+  suggestionId: string,
+): Promise<void> {
+  const suggestion = await deps.suggestions.find(noteId, suggestionId);
+  if (suggestion?.origin.kind !== 'reader') return;
+  const about = { noteId, commentId: null, linkedNoteIds: null, suggestionId: suggestion.id };
+  const readerId = suggestion.origin.userId;
+  if (suggestion.closedBy === null) {
+    const draft = await deps.notes.findDraftHead(noteId);
+    if (draft === null) return;
+    await addNotification(deps, {
+      ...about,
+      kind: 'suggested',
+      recipientId: draft.ownerId,
+      actorId: readerId,
+    });
+    return;
+  }
+  await deps.notifications.markKeyRead(suggestionKey('suggested', suggestion.id), deps.clock.now());
+  if (suggestion.status === 'withdrawn') return;
+  await addNotification(deps, {
+    ...about,
+    kind: 'suggestion_decided',
+    recipientId: readerId,
+    actorId: suggestion.closedBy,
   });
 }
 
@@ -194,6 +235,7 @@ export async function notifyLinks(deps: NotifyDeps, noteId: string): Promise<voi
       actorId,
       commentId: null,
       linkedNoteIds,
+      suggestionId: null,
     })),
   );
 }
@@ -270,6 +312,7 @@ async function notifyNamed(
       recipientId,
       commentId: null,
       linkedNoteIds: null,
+      suggestionId: null,
     });
   }
 }
@@ -336,11 +379,12 @@ export async function notifyFirstShared(
         actorId: ownerId,
         commentId: null,
         linkedNoteIds: null,
+        suggestionId: null,
       })),
   );
 }
 
-/** 共同編集者に選ばれた知らせで見せる下書き。まだ公開していないこともあるので下書きを見せる。もう共同編集者でないか、ゴミ箱にあれば null */
+/** 受け取る人がいまも書けるノートの下書き。共同編集者に選ばれた知らせは、まだ公開していないこともあるので下書きを見せる。もう書けないか、ゴミ箱にあれば null */
 export async function findInvitedDraft(
   deps: { notes: Pick<NoteRepository, 'findDraftHead'> },
   noteId: string,
@@ -413,7 +457,7 @@ const nameOf = (person: Pick<User, 'disabled' | 'displayName'>) =>
  */
 async function mailContent(
   deps: SendNotificationDeps,
-  n: PendingNotification,
+  n: PendingNotification & { kind: MailedKind },
   recipient: User,
 ): Promise<NotificationMailContent | null> {
   if (recipient.disabled) return null;

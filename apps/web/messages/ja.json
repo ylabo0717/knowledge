@@ -251,6 +251,8 @@
     "shared": "{actor}が{note}を読める人にあなたを指定しました",
     "invited": "{actor}があなたを{note}の共同編集者に追加しました",
     "link": "{actor}が{note}から{linked}にリンクしました",
+    "suggested": "{actor}が{note}の修正を提案しました",
+    "suggestionDecided": "{outcome, select, applied {{note}へのあなたの修正提案が下書きに反映されました} declined {{note}へのあなたの修正提案は見送られました} other {{note}へのあなたの修正提案が対応済みになりました}}",
     "joinLinks": "{first}{second}",
     "joinBreakdown": "{first}・{second}"
   },
@@ -3519,6 +3521,7 @@
       "commentPosted": "コメント",
       "commentEdited": "コメントの編集",
       "commentLiked": "コメントのいいね",
+      "suggestionChanged": "修正提案の送信か結果",
       "contentRead": "添付ファイルの読み取り",
       "attachmentDeleted": "添付ファイルの削除"
     },

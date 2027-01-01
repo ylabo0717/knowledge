@@ -2,8 +2,9 @@ import type { NoteUpdate } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
 import { and, eq } from 'drizzle-orm';
 import { isUuid } from '../ids/uuidv7.js';
+import { outboxRow } from '../outbox/postgres.js';
 
-const { noteSuggestions } = schema;
+const { noteSuggestions, outboxEvents } = schema;
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
@@ -19,7 +20,7 @@ export async function closeApplied(
   if (applies === undefined) return true;
   const { suggestionId: id, by } = applies;
   if (!isUuid(id)) return false;
-  const closed = await tx
+  const [closed] = await tx
     .update(noteSuggestions)
     .set({ status: 'applied', closedBy: by, closedAt: at, appliedVersion: version })
     .where(
@@ -30,5 +31,11 @@ export async function closeApplied(
       ),
     )
     .returning({ id: noteSuggestions.id });
-  return closed.length > 0;
+  if (closed === undefined) return false;
+  await recordChange(tx, noteId, closed.id);
+  return true;
 }
+
+/** 修正提案を足したか閉じたイベントを、提案の書き込みと同じトランザクションで記録する */
+export const recordChange = (tx: Tx, noteId: string, suggestionId: string) =>
+  tx.insert(outboxEvents).values(outboxRow({ type: 'suggestion.changed', noteId, suggestionId }));

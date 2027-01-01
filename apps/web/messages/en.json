@@ -251,6 +251,8 @@
     "shared": "{actor} chose you as someone who can read {note}",
     "invited": "{actor} added you as a co-editor of {note}",
     "link": "{actor} linked to {linked} from {note}",
+    "suggested": "{actor} suggested an edit to {note}",
+    "suggestionDecided": "Your suggested edit to {note} was {outcome, select, applied {applied to the draft} declined {declined} other {marked as done}}",
     "joinLinks": "{first}, {second}",
     "joinBreakdown": "{first}, {second}"
   },
@@ -3516,6 +3518,7 @@
       "commentPosted": "Comment",
       "commentEdited": "Comment edited",
       "commentLiked": "Comment liked",
+      "suggestionChanged": "Suggested edit sent or reviewed",
       "contentRead": "Attachment text extraction",
       "attachmentDeleted": "Attachment deletion"
     },

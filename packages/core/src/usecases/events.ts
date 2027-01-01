@@ -22,6 +22,7 @@ import {
   notifyFirstShared,
   notifyFromNote,
   notifyLike,
+  notifySuggestion,
 } from './notifications.js';
 import { reindexAttachment, reindexNote, type SearchDeps } from './search.js';
 import type { Stoppable } from './stoppable.js';
@@ -38,7 +39,7 @@ export interface EventDeps extends SearchDeps, FeedDeps, NotifyFirstSharedDeps {
   bookmarks: BookmarkRepository;
   follows: Pick<FollowRepository, 'removeNote' | 'findAudience'>;
   comments: CommentRepository;
-  suggestions: Pick<SuggestionRepository, 'removeAll'>;
+  suggestions: Pick<SuggestionRepository, 'removeAll' | 'find'>;
   views: NoteViewRepository;
   /** 外のサイトのリンクのカード。配るときは予約するだけで、相手のページはジョブ（readLinkPages）が読む */
   linkCards: Pick<LinkCardRepository, 'replaceNote'>;
@@ -130,6 +131,9 @@ async function handleEvent(deps: Omit<EventDeps, 'outbox'>, event: DomainEvent):
       return;
     case 'comment.liked':
       await notifyCommentLike(deps, event.commentId, event.userId);
+      return;
+    case 'suggestion.changed':
+      await notifySuggestion(deps, event.noteId, event.suggestionId);
       return;
     case 'attachment.content_read':
       // 添付ファイルの中身を読めた。文字は添付のモジュールの口で読み直して索引に入れる。どのノートが使うかはノートの索引が持つので、ノートは作り直さない

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StoredComment } from '../domain/comment.js';
 import type { LinkedNote, Note, NoteDraft, NoteOwner } from '../domain/note.js';
+import { isInAppKind } from '../domain/notification.js';
 import { type TagKey, tagKeyText, tagOf } from '../domain/tag.js';
 import type {
   CommentRepository,
@@ -138,9 +139,18 @@ function memoryNotifications() {
   })[] = [];
   const repository: NotificationRepository = {
     add: async (added) => {
-      for (const { key, at, ...n } of added) {
-        if (rows.some((r) => r.key === key)) continue;
-        rows.push({ ...n, key, createdAt: at, read: false, outcome: null, postponedAt: null });
+      for (const { key, at, kind, ...n } of added) {
+        // 画面だけで知らせる種類は、送る順番に入らない
+        if (isInAppKind(kind) || rows.some((r) => r.key === key)) continue;
+        rows.push({
+          ...n,
+          kind,
+          key,
+          createdAt: at,
+          read: false,
+          outcome: null,
+          postponedAt: null,
+        });
       }
     },
     // 送れなかったことのないものを作った順に先に、送れなかったものを最後に送れなかった順にあとに
@@ -189,6 +199,7 @@ function memoryNotifications() {
     list: unused,
     markSeen: unused,
     markRead: unused,
+    markKeyRead: unused,
   };
   return { repository, rows };
 }
