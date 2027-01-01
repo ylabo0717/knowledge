@@ -13,6 +13,7 @@ import { MemoryFeedRepository } from '../feed/memory.js';
 import { MemoryFollowRepository } from '../follows/memory.js';
 import { uuidV7Ids } from '../ids/uuidv7.js';
 import { MemoryLikeRepository } from '../likes/memory.js';
+import { MemoryLinkCardRepository } from '../link-cards/memory.js';
 import { MemoryNotificationRepository } from '../notifications/memory.js';
 import { MemorySearchIndex } from '../search/memory.js';
 import { MemorySemanticIndex } from '../search/semantic-memory.js';
@@ -76,6 +77,8 @@ function setup() {
     comments,
     suggestions: new MemorySuggestionRepository(users, { forSuggestion: () => null }),
     views: new MemoryNoteViewRepository(),
+    linkCards: new MemoryLinkCardRepository(),
+    webOrigin: 'https://knowledge.example.com',
     notifications,
     users,
     ids: uuidV7Ids,

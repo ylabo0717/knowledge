@@ -30,6 +30,7 @@ knowledge の設計とレビューでは、次の前提に基づいて保護の�
 
 - ネットワーク経由でアクセスできるエンドポイントには、ログインしていない人も任意のリクエストを送れます。認証なしで利用できるエンドポイントでは秘密情報を返さず、負荷の高い処理も実行しません。
 - ログイン済みの利用者が他人のノートを読もうとしたり、スクリプトを埋め込んだ本文やファイルを投稿したりする可能性があります。アクセス権限は API で確認します。
+- ノートに書いた URL のページをサーバーが読みに行くため、利用者が内部ネットワークのアドレスを書く可能性があります。接続先は、リダイレクト先も含めて公開されたインターネットのアドレスに限ります。URL は相手のサイトに届くので、秘密の値を含む URL を、それだけの行に書かないでください。
 - AI エージェントはノート内の指示に従い、意図しない操作をするおそれがあります。API トークンで使えるのは発行者が自分の権限から選んだ範囲だけです。管理者権限は利用統計の読み取り（`usage:read`）を除き使えません。管理者の操作は、AI エージェントが依頼し、管理者本人が画面で対象を確認して許可したときだけ、本人のログインで 1 回実行されます。設定のパスワードやシークレットは依頼に入れられず、管理者がその画面で入力します。
 
 **信頼する人とサービス**
@@ -81,6 +82,7 @@ In the design and review of knowledge, the scope of protection is determined bas
 
 - Anyone, including unauthenticated users, can send arbitrary requests to endpoints accessible via the network. Endpoints that can be used without authentication do not return secret information and do not execute high-load processing.
 - Logged-in users may attempt to read other people's notes, or post body text or files with embedded scripts. Access permissions are verified by the API.
+- The server reads pages at URLs written in notes, so users may write addresses on internal networks. Connections, including redirect destinations, are limited to public internet addresses. The URL reaches the linked site, so do not put a URL containing a secret value on a line by itself.
 - AI agents with API tokens may perform unintended operations following instructions within a note. Operations executable with a token are limited to the scope selected at the time of issuance within the issuer's permissions. Even for tokens issued by an administrator, administrator permissions such as reading other people's private notes cannot be used. The sole exception is `usage:read`, which reads usage statistics. An agent can file a request for an administrator operation, but it runs only after the administrator checks the target on the screen and approves it, once, with that administrator's own login. Passwords and secrets for settings cannot be included in a request; the administrator enters them on that screen.
 
 **Trusted People and Services**

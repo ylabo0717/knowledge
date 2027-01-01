@@ -14,6 +14,8 @@ import { describeFollowRepository } from './follows/contract.js';
 import { MemoryFollowRepository } from './follows/memory.js';
 import { describeLikeRepository } from './likes/contract.js';
 import { MemoryLikeRepository } from './likes/memory.js';
+import { describeLinkCardRepository } from './link-cards/contract.js';
+import { MemoryLinkCardRepository } from './link-cards/memory.js';
 import { describeLoginAttemptRepository } from './login-attempts/contract.js';
 import { MemoryLoginAttemptRepository } from './login-attempts/memory.js';
 import { describeLoginCodeRepository } from './login-codes/contract.js';
@@ -297,6 +299,11 @@ describeAttachmentRepository('memory', async () => {
     outbox: new MemoryEventOutbox(repository.events),
     cleanups: repository.storageCleanups,
   };
+});
+
+describeLinkCardRepository('memory', async () => {
+  const repository = new MemoryLinkCardRepository();
+  return { repository, cleanups: repository.storageCleanups };
 });
 
 describeStorageCleanupRepository('memory', async () => {

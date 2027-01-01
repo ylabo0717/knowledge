@@ -2,6 +2,7 @@ import {
   contentReaderFromEnv,
   databaseUrlFromEnv,
   GotenbergOfficeConverter,
+  HttpLinkPageReader,
   HttpWebhookSender,
   mailServerFromEnv,
   officeConverterUrlFromEnv,
@@ -15,6 +16,7 @@ import {
   PostgresFeedRepository,
   PostgresFollowRepository,
   PostgresLikeRepository,
+  PostgresLinkCardRepository,
   PostgresLoginAttemptRepository,
   PostgresLoginCodeRepository,
   PostgresNoteRepository,
@@ -60,6 +62,7 @@ import {
   purgePublishedNotifications,
   purgeTrash,
   purgeUsageRecords,
+  readLinkPages,
   readPendingContents,
   rollupUsage,
   rollupViews,
@@ -82,7 +85,7 @@ import { repeat } from './repeat.js';
 /**
  * ジョブ処理のプロセス。API とは別に動かす。
  * いまあるのは版の区切り、アウトボックスのイベントの配信（受け取る側は検索の索引、意味検索の埋め込みの予約、フィード、いいね、ブックマーク、
- * ノートのミュート、コメント、閲覧の記録と集計、通知）、Webhook の配信、意味検索の埋め込みの作成、通知のメールと週次のお知らせの送信、添付ファイルの中身の読み取りと Word・PowerPoint の変換、
+ * ノートのミュート、コメント、閲覧の記録と集計、通知、リンクのカードの予約）、Webhook の配信、リンク先のページの読み取り、意味検索の埋め込みの作成、通知のメールと週次のお知らせの送信、添付ファイルの中身の読み取りと Word・PowerPoint の変換、
  * 期限切れのログインの掃除、ゴミ箱のノートの完全削除、使われない添付の削除、閲覧と利用の集計、ストレージに残った使わない実体の削除、配り終えたイベントの削除。
  */
 
@@ -152,6 +155,8 @@ async function main() {
   const webhooks = new PostgresWebhookRepository(db, cipher);
   const webhookSender = new HttpWebhookSender();
   const outbound = outboundPolicyFromEnv(process.env);
+  const linkCards = new PostgresLinkCardRepository(db);
+  const linkPages = new HttpLinkPageReader({ outbound });
   const settingGroups = new PostgresSettingGroupRepository(db);
   const mailSettings = {
     settingGroups,
@@ -188,6 +193,8 @@ async function main() {
       suggestions,
       views,
       notifications,
+      linkCards,
+      webOrigin,
       users,
       ids: uuidV7Ids,
       clock: systemClock,
@@ -226,6 +233,24 @@ async function main() {
         'Webhook {id}（{origin}）へ知らせられなかった（{reason}）。{nextAttemptAt} に送り直す',
         { ...failure },
       );
+    }
+  };
+
+  /** 公開したノートに書かれた外のサイトのページを読み、リンクのカードを作る */
+  const readPages = async () => {
+    const { read, failed } = await readLinkPages({
+      linkCards,
+      reader: linkPages,
+      storage,
+      storageCleanups,
+      ids: uuidV7Ids,
+      clock: systemClock,
+      stopping: stopping.signal,
+    });
+    if (read > 0) logger.info('リンク先のページを {read} 件読んだ', { read });
+    // 相手のサイトの都合で読めないことは普通にあり、リンクのまま見せるだけなので、警告にはしない
+    for (const failure of failed) {
+      logger.info('リンク先のページ（{origin}）を読めなかった（{reason}）', { ...failure });
     }
   };
 
@@ -365,6 +390,7 @@ async function main() {
         storageCleanups,
         attachments,
         users,
+        linkCards,
         storage,
         clock: systemClock,
         stopping: stopping.signal,
@@ -468,7 +494,14 @@ async function main() {
     retryMs: 60_000,
     onError: (error) => logger.error('Webhook を配れなかった。1 分後に配り直す', { error }),
   });
-  stops.push(stopDelivering, stopNotifying);
+  // リンク先のページの読み取り。公開してからカードが出るまでを短くするため、1 分ごとの定期実行にはしない
+  const stopReading = repeat(readPages, {
+    waitMs: 1000,
+    retryMs: 60_000,
+    onError: (error) =>
+      logger.error('リンク先のページの結果を保存できなかった。1 分後に試し直す', { error }),
+  });
+  stops.push(stopDelivering, stopNotifying, stopReading);
 
   logger.info('起動した');
 }

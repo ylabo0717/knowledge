@@ -133,6 +133,9 @@ function setup() {
       comments,
       suggestions,
       views,
+      // 外のサイトのリンクのカードの予約は、この API の応答に使わない（ページはジョブ処理が読む）
+      linkCards: { replaceNote: async () => {}, removeNote: async () => {} },
+      webOrigin: 'https://knowledge.example.com',
       notifications: new MemoryNotificationRepository(),
       users,
       ids: uuidV7Ids,

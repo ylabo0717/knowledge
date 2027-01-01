@@ -737,11 +737,13 @@ const slotOf = (className: string, href: string, text: string): Element => ({
 });
 
 /**
- * 最上位の段落に、ノートか外部の動画の URL だけを書いたもの（説明を付けずに URL をそのまま書いたリンク）を、画面が読むときに埋める印にする。
+ * 最上位の段落に URL だけを書いたもの（説明を付けずに URL をそのまま書いたリンク）を、画面が読むときに埋める印にする。
  * 無害化の後に足すので、本文に書いた class で印を偽れない。埋められなければ、ふつうのリンクに見える
  * - ノート：カードにする。題や書いた人は読む人ごとに読めるかが違い、あとから変わるので、ここでは書き込まない。
  *   リンクはこのサービスの /notes/{ID} に向け、別のホストを書いてもカードと行き先が食い違わないようにする
  * - 外部の動画：本文の中で再生する枠にする（apps/web/lib/external-video.ts）。枠の中の文言は、読む人の言語で違う
+ * - ほかのサイト：ジョブ処理が相手のページから読んだ題と画像で、カードにする（packages/core の link-card.ts）。リンクに題（"…"）を付けてあれば、
+ *   書いた人の決めた見せ方なのでそのままにする
  */
 function rehypeBareLinkSlots() {
   return (tree: HastRoot) => {
@@ -755,6 +757,8 @@ function rehypeBareLinkSlots() {
       } else if (video !== undefined) {
         const text = link.title || video.pageUrl;
         tree.children[index] = slotOf('external-video-slot', video.pageUrl, text);
+      } else if (link.title === '' && /^https?:/.test(link.href)) {
+        tree.children[index] = slotOf('link-card-slot', link.href, link.href);
       }
     }
   };

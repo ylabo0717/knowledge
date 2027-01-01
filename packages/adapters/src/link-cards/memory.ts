@@ -1,0 +1,95 @@
+import {
+  type DueLinkCard,
+  type LinkCardContent,
+  type LinkCardRepository,
+  linkCardImageKey,
+} from '@knowledge/core';
+import { MemoryStorageCleanupRepository } from '../storage-cleanups/memory.js';
+
+interface Card {
+  content: LinkCardContent | null;
+  readAt: Date | null;
+  attempts: number;
+  nextAttemptAt: Date | null;
+}
+
+/** メモリーに持つリンクのカード */
+export class MemoryLinkCardRepository implements LinkCardRepository {
+  private readonly cards = new Map<string, Card>();
+  private readonly used = new Map<string, string[]>();
+
+  constructor(readonly storageCleanups = new MemoryStorageCleanupRepository()) {}
+
+  async replaceNote(
+    noteId: string,
+    urls: string[],
+    { now, staleBefore }: { now: Date; staleBefore: Date },
+  ): Promise<void> {
+    for (const url of urls) {
+      const card = this.cards.get(url);
+      if (card === undefined) {
+        this.cards.set(url, { content: null, readAt: null, attempts: 0, nextAttemptAt: now });
+      } else if (
+        card.nextAttemptAt === null &&
+        (card.readAt === null || card.readAt < staleBefore)
+      ) {
+        this.cards.set(url, { ...card, attempts: 0, nextAttemptAt: now });
+      }
+    }
+    this.used.set(noteId, urls);
+    const inUse = new Set([...this.used.values()].flat());
+    for (const [url, { content }] of this.cards) {
+      if (inUse.has(url)) continue;
+      this.cards.delete(url);
+      await this.cleanUp(content, now);
+    }
+  }
+
+  removeNote(noteId: string, now: Date): Promise<void> {
+    return this.replaceNote(noteId, [], { now, staleBefore: now });
+  }
+
+  async listDue(now: Date, limit: number): Promise<DueLinkCard[]> {
+    return [...this.cards]
+      .flatMap(([url, { attempts, nextAttemptAt: at }]) =>
+        at !== null && at <= now ? [{ url, attempts, at }] : [],
+      )
+      .sort((a, b) => a.at.getTime() - b.at.getTime() || (a.url < b.url ? -1 : 1))
+      .slice(0, limit)
+      .map(({ url, attempts }) => ({ url, attempts }));
+  }
+
+  async recordRead(
+    url: string,
+    content: LinkCardContent,
+    now: Date,
+  ): Promise<boolean | 'conflict'> {
+    const before = this.cards.get(url);
+    if (before === undefined) return 'conflict';
+    const { image } = content;
+    if (image !== null && !this.storageCleanups.take(linkCardImageKey(image.id))) return false;
+    this.cards.set(url, { content, readAt: now, attempts: 0, nextAttemptAt: null });
+    await this.cleanUp(before.content, now);
+    return true;
+  }
+
+  async recordFailed(
+    url: string,
+    failure: { attempts: number; nextAttemptAt: Date | null },
+  ): Promise<void> {
+    const card = this.cards.get(url);
+    if (card !== undefined) this.cards.set(url, { ...card, ...failure });
+  }
+
+  async usesStorageKey(storageKey: string): Promise<boolean> {
+    return [...this.cards.values()].some(
+      ({ content }) => content?.image != null && linkCardImageKey(content.image.id) === storageKey,
+    );
+  }
+
+  private async cleanUp(content: LinkCardContent | null, now: Date): Promise<void> {
+    if (content?.image != null) {
+      await this.storageCleanups.reserve(linkCardImageKey(content.image.id), now);
+    }
+  }
+}

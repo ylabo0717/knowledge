@@ -1,0 +1,94 @@
+import { nextRetryAt } from './retry.js';
+import { urlOrigin } from './webhook.js';
+
+/**
+ * 外のサイトのリンクのカード。公開したノートに URL だけを書いた行があれば、ジョブ処理がそのページを 1 回読み、
+ * 題・説明・画像を URL ごとに保存する。読む人のブラウザーは外のサイトにつながないので、だれが読んだかは相手に伝わらない
+ */
+
+/**
+ * ページを読めなかったわけの分類。HTTP_ は 200 でない応答の状態、TIMEOUT は時間の上限までに読み終わらない、
+ * CONNECTION_FAILED は名前を引けない・つながらない・証明書を確かめられない、ADDRESS_NOT_ALLOWED は公開されていないアドレス、
+ * HOST_NOT_ALLOWED は運用者が送信を許していないホスト（OutboundPolicy）、NOT_HTML は HTML でない、NO_TITLE は題がない
+ */
+export type LinkPageFailure =
+  | `HTTP_${number}`
+  | 'TIMEOUT'
+  | 'CONNECTION_FAILED'
+  | 'ADDRESS_NOT_ALLOWED'
+  | 'HOST_NOT_ALLOWED'
+  | 'TOO_MANY_REDIRECTS'
+  | 'NOT_HTML'
+  | 'NO_TITLE';
+
+/** 1 つのノートでカードにする URL の数の上限。本文にいくら書いても、1 回の公開で読みに行くページの数を抑える */
+export const LINK_CARD_MAX = 30;
+/** カードにする URL の長さの上限。DB の索引に収まる長さにする */
+const URL_MAX_LENGTH = 2000;
+/** カードにする URL。利用者名とパスワード（@ の前）のあるものは除く。変換はどの文字も % の形にするので、ほかの文字の混ざるものは普通のリンクではない */
+const CARD_URL = /^https?:\/\/[!-~]+$/i;
+const TITLE_MAX_LENGTH = 200;
+const DESCRIPTION_MAX_LENGTH = 300;
+
+/**
+ * カードを引く鍵にする URL。カードにできない URL なら null。
+ * ページの中の位置（#）は、読むページが同じなので落とす。webOrigin（このサービス自身）は、ログインの画面しか読めないので除く
+ */
+export function linkCardUrl(href: string, webOrigin: string): string | null {
+  const [url = ''] = href.split('#', 1);
+  const origin = urlOrigin(url.toLowerCase());
+  if (!CARD_URL.test(url) || url.length > URL_MAX_LENGTH) return null;
+  return origin.includes('@') || origin === webOrigin ? null : url;
+}
+
+/** 公開時の変換（packages/markdown）が書く印 */
+const SLOT = /<p class="link-card-slot"><a href="([^"]*)">[^<]*<\/a><\/p>/g;
+
+/** 変換した HTML の中の、カードにする URL（重複なし、出現順）。先頭の LINK_CARD_MAX 件まで */
+export function linkCardUrlsIn(html: string, webOrigin: string): string[] {
+  const urls = new Set<string>();
+  for (const [, href = ''] of html.matchAll(SLOT)) {
+    const url = linkCardUrl(href.replaceAll('&#x26;', '&'), webOrigin);
+    if (url !== null) urls.add(url);
+    if (urls.size === LINK_CARD_MAX) break;
+  }
+  return [...urls];
+}
+
+/** 続けて失敗した回数ごとの、次に読み直すまでの待ち時間（分）。使い切ったらあきらめ、次に公開したときにまた試す */
+const RETRY_MINUTES = [10, 60, 360];
+
+/** 待てば読めるかもしれない失敗か */
+const isTemporary = (reason: LinkPageFailure): boolean =>
+  reason === 'TIMEOUT' ||
+  reason === 'CONNECTION_FAILED' ||
+  reason === 'HTTP_429' ||
+  reason.startsWith('HTTP_5');
+
+/** 続けて attempts 回失敗したページを、次に読み直す時刻。もう読まないなら null */
+export const nextLinkPageAttemptAt = (
+  reason: LinkPageFailure,
+  attempts: number,
+  now: Date,
+): Date | null => (isTemporary(reason) ? nextRetryAt(RETRY_MINUTES, attempts, now) : null);
+
+/** 読んだカードを使い続ける期間。過ぎたものは、そのリンクを書いたノートを次に公開したときに読み直す */
+const FRESH_MS = 30 * 24 * 60 * 60_000;
+
+/** これより前に読んだカードは古い */
+export const staleLinkCardsBefore = (now: Date): Date => new Date(now.getTime() - FRESH_MS);
+
+/** 相手のページの文字を、カードの 1 項目にする。何も残らなければ null */
+function cardText(text: string | null, maxLength: number): string | null {
+  const line = (text ?? '')
+    // 制御文字（改行などの空白のほか）と、まわりの文字の向きまで変える記号は、表示を崩せるので除く
+    .replace(/(?!\s)\p{Cc}|[\u202a-\u202e\u2066-\u2069]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const chars = [...line];
+  if (chars.length === 0) return null;
+  return chars.length <= maxLength ? line : `${chars.slice(0, maxLength - 1).join('')}…`;
+}
+
+export const linkCardTitle = (text: string | null) => cardText(text, TITLE_MAX_LENGTH);
+export const linkCardDescription = (text: string | null) => cardText(text, DESCRIPTION_MAX_LENGTH);

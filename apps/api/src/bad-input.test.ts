@@ -699,7 +699,13 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     `GET /operation-requests/${asked.id}/review`,
   );
 
-  await deliverEvents({ ...deps, semantic: deps.semanticIndex, clock, ids: uuidV7Ids });
+  await deliverEvents({
+    ...deps,
+    semantic: deps.semanticIndex,
+    linkCards: { replaceNote: async () => {}, removeNote: async () => {} },
+    clock,
+    ids: uuidV7Ids,
+  });
   await embedPendingNotes({ ...deps, semantic: deps.semanticIndex, embedder });
   const [event] = await sql`select id from outbox_events limit 1`;
   const [notification] =

@@ -15,6 +15,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { MemoryCommentRepository } from '../comments/memory.js';
 import { uuidV7Ids } from '../ids/uuidv7.js';
+import { MemoryLinkCardRepository } from '../link-cards/memory.js';
 import { MemoryNoteRepository } from '../notes/memory.js';
 import { MemorySettingGroupRepository } from '../setting-groups/memory.js';
 import { MemoryObjectStorage } from '../storage/memory.js';
@@ -104,6 +105,7 @@ export function describeStorageCleanupRepository(
       const deps = {
         attachments: f.attachments,
         users: f.users,
+        linkCards: new MemoryLinkCardRepository(),
         storageCleanups: f.cleanups,
         storage,
         notes: new MemoryNoteRepository(new MemoryUserRepository()),

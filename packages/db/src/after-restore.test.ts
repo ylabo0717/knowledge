@@ -27,7 +27,7 @@ note_links note_relations note_mentions note_revisions note_tags tags book_headi
 last_view_rollup note_daily_stats note_reads note_views usage_events user_active_days
 search_attachments search_attachment_chunks search_attachment_embeddings
 search_embedding_chunks search_embedding_generations search_embedding_pending
-last_backup login_attempts manual_pages outbox_events storage_cleanups`
+last_backup link_cards login_attempts manual_pages note_link_cards outbox_events storage_cleanups`
   .trim()
   .split(/\s+/);
 

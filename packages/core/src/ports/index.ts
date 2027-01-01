@@ -11,6 +11,7 @@ import type {
   AttachmentContentResult,
   AttachmentKind,
   AttachmentWriter,
+  ImageContentType,
   PreviewableContentType,
   PreviewState,
 } from '../domain/attachment.js';
@@ -40,6 +41,7 @@ import type {
   PeriodViewTotals,
 } from '../domain/insights.js';
 import type { LikeState } from '../domain/like.js';
+import type { LinkPageFailure } from '../domain/link-card.js';
 import type { Locale } from '../domain/locale.js';
 import type { MailConnection, MailSettings } from '../domain/mail-server.js';
 import type { MailTemplates } from '../domain/mail-template.js';
@@ -88,6 +90,7 @@ import type {
 import type { SearchAttachment, SearchTarget } from '../domain/search.js';
 import type { LoginSession } from '../domain/session.js';
 import type { SiteGuide } from '../domain/site-guide.js';
+import type { ImageSize } from '../domain/size.js';
 import type { SsoConnection, SsoSettings } from '../domain/sso-server.js';
 import type {
   BodyText,
@@ -2988,7 +2991,7 @@ export interface ObjectStorage {
 }
 
 /**
- * ストレージの、消してよいかもしれない実体の予約。添付とアイコンが共通で使う。
+ * ストレージの、消してよいかもしれない実体の予約。添付とアイコンとリンクのカードの画像が共通で使う。
  * 書くのは、実体を置く前（登録と同じトランザクションで消す）と、参照をやめるとき（同じトランザクションで書く）。
  * そのため、参照中の実体の予約は残らない
  */
@@ -3271,6 +3274,71 @@ export interface WebhookSender {
     target: { url: string; secrets: WebhookSecrets },
     message: WebhookMessage,
   ): Promise<WebhookSendResult>;
+}
+
+/* ---------- 外のサイトのリンクのカード ---------- */
+
+/** カードの画像。ストレージの link-cards/{ID} に置く */
+export interface LinkCardImage extends ImageSize {
+  id: string;
+  contentType: ImageContentType;
+}
+
+/** リンク先のページから読んだ、カードに出すもの */
+export interface LinkCardContent {
+  title: string;
+  description: string | null;
+  image: LinkCardImage | null;
+}
+
+/** 読む時刻の来たページ */
+export interface DueLinkCard {
+  url: string;
+  /** 続けて失敗した回数 */
+  attempts: number;
+}
+
+/**
+ * 外のサイトのリンクのカードの保存（link_cards・note_link_cards）。カードは URL ごとに 1 つで、同じ URL を書いたノートが共有する。
+ * どのノートも使わなくなったカードは、使うのをやめる変更と一緒に消し、画像の回収を予約する
+ */
+export interface LinkCardRepository {
+  /**
+   * noteId のノートが使うカードを urls に置き換える。初めての URL と、題を読めていない URL と、staleBefore より前に読んだ URL は、
+   * now に読むよう予約する。もう予約のある URL の予約は変えない
+   */
+  replaceNote(noteId: string, urls: string[], at: { now: Date; staleBefore: Date }): Promise<void>;
+  /** noteId のノートが使うカードをなくす */
+  removeNote(noteId: string, now: Date): Promise<void>;
+  /** 読む時刻が now までのページを、古い順に limit 件まで返す */
+  listDue(now: Date, limit: number): Promise<DueLinkCard[]>;
+  /**
+   * 読んだものを保存し、予約を消す。画像があれば、その置く前の予約を同じトランザクションで消し、前の画像の回収を予約する。
+   * 読んでいる間にどのノートも使わなくなっていれば、何も保存せずに conflict。画像の回収がもう始まっていれば、何も保存せずに false
+   */
+  recordRead(url: string, content: LinkCardContent, now: Date): Promise<boolean | 'conflict'>;
+  /** 読めなかったことを記録する。前に読めたものは残す。nextAttemptAt が null なら、もう読まない */
+  recordFailed(
+    url: string,
+    failure: { attempts: number; nextAttemptAt: Date | null },
+  ): Promise<void>;
+  /** storageKey の実体を、いまのカードが使っているか */
+  usesStorageKey(storageKey: string): Promise<boolean>;
+}
+
+/** ページを読んだ結果。文字は相手の書いたままで、image は画像とは限らないバイト列 */
+export type LinkPageResult =
+  | {
+      kind: 'page';
+      title: string | null;
+      description: string | null;
+      image: Uint8Array | null;
+    }
+  | { kind: 'failed'; reason: LinkPageFailure };
+
+/** 外のサイトのページを読む口。ノートを書ける人ならだれでも URL を選べるので、公開されたサイトのほかにはつながない */
+export interface LinkPageReader {
+  read(url: string): Promise<LinkPageResult>;
 }
 
 /* ---------- ジョブ処理 ---------- */
