@@ -1151,7 +1151,7 @@ export const commentLikes = pgTable(
 );
 
 /**
- * 下書きへの修正提案。出したのはトークンの持ち主の外部の AI で、名前と持ち主はトークンから引く。
+ * 下書きへの修正提案。出したのは、トークンの持ち主の外部の AI（名前と持ち主はトークンから引く）か、公開中の版を読んだ人（reader_id）。
  * ノートはほかのモジュールのものなので外部キーにせず、完全に消したときのイベントで消す。閉じた案も、送り直しと再レビューで重ねないために残す
  */
 export const noteSuggestions = pgTable(
@@ -1159,9 +1159,8 @@ export const noteSuggestions = pgTable(
   {
     id: id(),
     noteId: uuid('note_id').notNull(),
-    tokenId: uuid('token_id')
-      .notNull()
-      .references(() => apiTokens.id),
+    tokenId: uuid('token_id').references(() => apiTokens.id),
+    readerId: uuid('reader_id').references(() => users.id),
     /** 種類（kind）ごとの中身（中核の SuggestionContent と同じ形） */
     content: jsonb('content')
       .$type<
@@ -1174,14 +1173,16 @@ export const noteSuggestions = pgTable(
         | { kind: 'relation'; relation: NoteRelationColumn }
       >()
       .notNull(),
-    reason: text('reason').notNull(),
+    reason: text('reason'),
     category: text('category', {
       enum: ['typo', 'readability', 'beginner', 'accuracy', 'consistency', 'link', 'other'],
     }),
     priority: text('priority', { enum: ['high', 'medium', 'low'] }),
     evidence: text('evidence'),
-    /** 出した側が読んだ下書きのバージョン番号 */
-    baseVersion: integer('base_version').notNull(),
+    /** トークンの側が読んだ下書きのバージョン番号 */
+    baseVersion: integer('base_version'),
+    /** 読者が読んだ、公開中の版の番号 */
+    revision: integer('revision'),
     createdAt: createdAt(),
     status: text('status', { enum: ['open', 'applied', 'declined', 'handled', 'withdrawn'] })
       .notNull()
@@ -1193,6 +1194,10 @@ export const noteSuggestions = pgTable(
   },
   (t) => [
     index('note_suggestions_note_status').on(t.noteId, t.status),
+    check(
+      'note_suggestions_sender',
+      sql`case when ${t.readerId} is null then num_nulls(${t.tokenId}, ${t.baseVersion}, ${t.reason}) = 0 and ${t.revision} is null else num_nonnulls(${t.tokenId}, ${t.baseVersion}) = 0 and ${t.revision} is not null end`,
+    ),
     check(
       'note_suggestions_closed',
       sql`num_nulls(${t.closedBy}, ${t.closedAt}) = case when ${t.status} = 'open' then 2 else 0 end`,

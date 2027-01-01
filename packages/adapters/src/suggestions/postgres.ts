@@ -6,35 +6,45 @@ import type {
   SuggestionClosing,
   SuggestionContent,
   SuggestionRepository,
+  SuggestionSender,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
 import { and, asc, desc, eq, ne, type SQL, sql } from 'drizzle-orm';
 import { isUuid } from '../ids/uuidv7.js';
 import { lockNoteForSuggestion } from '../notes/postgres.js';
 
-const { apiTokens, noteSuggestions } = schema;
+const { apiTokens, noteSuggestions, users } = schema;
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
-/** 出した側の列。名前と持ち主は、認証のモジュールのトークンから引く */
-const TOKEN = { userId: apiTokens.userId, tokenId: apiTokens.id, tokenName: apiTokens.name };
-
+/** 出したトークンの名前と持ち主は認証のモジュールから、読者の名前は人のモジュールから引く */
 const select = (db: Db | Tx, where: SQL | undefined) =>
   db
-    .select({ suggestion: noteSuggestions, token: TOKEN })
+    .select({
+      suggestion: noteSuggestions,
+      token: { userId: apiTokens.userId, tokenId: apiTokens.id, tokenName: apiTokens.name },
+      reader: { userId: users.id, displayName: users.displayName },
+    })
     .from(noteSuggestions)
-    .innerJoin(apiTokens, eq(apiTokens.id, noteSuggestions.tokenId))
+    .leftJoin(apiTokens, eq(apiTokens.id, noteSuggestions.tokenId))
+    .leftJoin(users, eq(users.id, noteSuggestions.readerId))
     .where(where);
 
-const toSuggestion = ({
-  suggestion: { tokenId: _, ...suggestion },
+function toSuggestion({
+  suggestion: { tokenId: _, readerId: _readerId, baseVersion, revision, ...suggestion },
   token,
-}: Awaited<ReturnType<typeof select>>[number]): Suggestion => ({
-  ...suggestion,
-  origin: { kind: 'token', ...token },
-});
+  reader,
+}: Awaited<ReturnType<typeof select>>[number]): Suggestion {
+  if (token !== null && baseVersion !== null) {
+    return { ...suggestion, origin: { kind: 'token', ...token, baseVersion } };
+  }
+  if (reader !== null && revision !== null) {
+    return { ...suggestion, origin: { kind: 'reader', ...reader, revision } };
+  }
+  throw new Error(`修正提案 ${suggestion.id} を出した側がない`);
+}
 
-/** 下書きへの修正提案の保存。修正提案のモジュールが持つテーブル（note_suggestions）を読み書きし、ノートをロックして、出したトークンを読む */
+/** 下書きへの修正提案の保存。修正提案のモジュールが持つテーブル（note_suggestions）を読み書きし、ノートをロックして、出したトークンか人を読む */
 export class PostgresSuggestionRepository implements SuggestionRepository {
   constructor(private readonly db: Db) {}
 
@@ -58,7 +68,12 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
         open: open.map(toSuggestion),
       });
       if ('kind' in decided) return decided;
-      await tx.insert(noteSuggestions).values({ ...decided, noteId, content });
+      const { sender, ...suggestion } = decided;
+      const from =
+        sender.kind === 'token'
+          ? { tokenId: sender.tokenId, baseVersion: sender.baseVersion }
+          : { readerId: sender.userId, revision: sender.revision };
+      await tx.insert(noteSuggestions).values({ ...suggestion, ...from, noteId, content });
       return read(tx, noteId, decided.id);
     });
   }
@@ -91,20 +106,24 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
     return found ? toSuggestion(found) : null;
   }
 
-  async listOpen(noteId: string, tokenId: string | null): Promise<Suggestion[]> {
+  async listOpen(noteId: string, sender: SuggestionSender | null): Promise<Suggestion[]> {
     if (!isUuid(noteId)) return [];
     const rows = await select(
       this.db,
-      and(from(noteId, tokenId), eq(noteSuggestions.status, 'open')),
+      and(from(noteId, sender), eq(noteSuggestions.status, 'open')),
     ).orderBy(asc(noteSuggestions.createdAt), asc(noteSuggestions.id));
     return rows.map(toSuggestion);
   }
 
-  async listClosed(noteId: string, tokenId: string | null, limit: number): Promise<Suggestion[]> {
+  async listClosed(
+    noteId: string,
+    sender: SuggestionSender | null,
+    limit: number,
+  ): Promise<Suggestion[]> {
     if (!isUuid(noteId)) return [];
     const rows = await select(
       this.db,
-      and(from(noteId, tokenId), ne(noteSuggestions.status, 'open')),
+      and(from(noteId, sender), ne(noteSuggestions.status, 'open')),
     )
       .orderBy(desc(noteSuggestions.closedAt), desc(noteSuggestions.id))
       .limit(limit);
@@ -120,11 +139,26 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
 const inNote = (noteId: string, id: string) =>
   and(eq(noteSuggestions.id, id), eq(noteSuggestions.noteId, noteId));
 
-const from = (noteId: string, tokenId: string | null) =>
+const from = (noteId: string, sender: SuggestionSender | null) =>
   and(
     eq(noteSuggestions.noteId, noteId),
-    tokenId === null ? undefined : eq(noteSuggestions.tokenId, tokenId),
+    sender === null
+      ? undefined
+      : sender.kind === 'token'
+        ? eq(noteSuggestions.tokenId, sender.tokenId)
+        : eq(noteSuggestions.readerId, sender.userId),
   );
+
+const toSender = ({
+  tokenId,
+  readerId,
+}: {
+  tokenId: string | null;
+  readerId: string | null;
+}): SuggestionSender[] => [
+  ...(tokenId === null ? [] : [{ kind: 'token' as const, tokenId }]),
+  ...(readerId === null ? [] : [{ kind: 'reader' as const, userId: readerId }]),
+];
 
 /** 書いた案を、同じトランザクションで読む */
 async function read(tx: Tx, noteId: string, id: string): Promise<Suggestion> {

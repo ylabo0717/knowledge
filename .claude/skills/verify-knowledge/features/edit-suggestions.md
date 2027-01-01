@@ -1,6 +1,6 @@
 # 下書きへの修正提案
 
-書き手の AI（`notes:suggest` のトークン）が、下書きを変えずに「この文をこう直す」か「ほかのノートとこの関係を付ける」を 1 件ずつ預ける。下書きに入れるか、見送るかは、書き手（持ち主と共同編集者）がログインして 1 件ずつ決める。入れると、その 1 か所か、その関係だけが下書きで変わり、公開はされない。本文の修正は、画面では編集画面の「修正提案」で決める。関係の提案は、いまは API と MCP だけで、画面には出ない。
+書き手の AI（`notes:suggest` のトークン）が、下書きを変えずに「この文をこう直す」か「ほかのノートとこの関係を付ける」を 1 件ずつ預ける。公開中の版を読んだ人も、「この文をこう直す」を預けられる。下書きに入れるか、見送るかは、書き手（持ち主と共同編集者）がログインして 1 件ずつ決める。入れると、その 1 か所か、その関係だけが下書きで変わり、公開はされない。本文の修正は、画面では編集画面の「修正提案」で決める。関係の提案は、いまは API と MCP だけで、画面には出ない。
 
 ## Sub-features
 
@@ -13,7 +13,10 @@
 - `edit-suggestions-hidden`: 下書きを読めない人（読者・管理者・外された共同編集者）には、ノートが公開でも 404。コメント・検索・フィード・変更の一覧・通知のどれにも出ない。
 - `edit-suggestions-relation`: `POST /notes/{id}/relation-suggestions` に、`PATCH /notes/{id}/draft/relations` の `add` の 1 件と同じ形に `reason` を足して送る（[links.md](./links.md) の `typed-relations`）。付けられない関係は 422 `RELATION_REFUSED` で `reason` を返す。一覧・反映・見送り・取り下げは修正提案と同じ口で、`content.kind` が `relation`。一覧の `relation` は、相手のノートと、反映できない理由（`problem`）。反映すると下書きの関係が 1 つ増え、本文は変わらない。公開するまで `connections` には出ない。相手のノートを読めなくなった人には、その案を一覧に出さず、反映・見送り・取り下げも 404。
 - `edit-suggestions-mcp`: `create_suggestion`・`create_relation_suggestion`・`list_suggestions`・`withdraw_suggestion`。入れる操作と見送る操作は、ツールにも、本人への依頼（[requests.md](./requests.md)）にもない。
-- `web-edit-suggestions`: 編集画面（`/notes/<id>/edit`）のタグの欄の横に、決めていない案があるときだけ `button "修正提案（2 件）"`（数字は決めていない案の数）。押すと `dialog "修正提案"` に、節の見出し・分類・優先度・修正の前後・理由・提案元（「<トークンの名前> 経由」）・根拠が 1 件ずつ並ぶ。`button "下書きに反映"`・`button "見送る"`・`button "対応済みにする"`（読み上げる名前には、どの案かが分かるよう「：<直す文>」が続く）。段落が変わった案は「要確認」の印が付き、反映の代わりに `button "修正案をコピー"`。決めると操作の代わりに結果が出て、件数が減る。閉じて開き直すと、決めたものは並ばない。反映は編集画面の「元に戻す」（Ctrl+Z）で戻せる。ほかのアプリから戻ると（`window` の `focus`）読み直す。開いている間にほかの画面か AI が下書きを書いていたら、ダイアログを開いたときに本文もいまの下書きに合わせ、提案を反映できる。反映が届かないまま通信が切れたら、直した本文をふつうの保存で送り直す。その提案は「要確認」で残り、「対応済みにする」で閉じる。関係の提案は並ばず、件数にも入らない。
+- `reader-suggestions-create`: `POST /notes/{id}/reader-suggestions`（ログインだけ）に `{"exact","prefix","suffix","revision","replacement","reason"}`（省けるのは `reason`）。`exact` は画面で選んだ文、`prefix`・`suffix` はその前後の文字、`revision` は読んだ公開中の版の番号。201 で `status` が `open`。新しい版が公開されていれば 409 `REVISION_CHANGED`、前後の文字でも 1 か所に決まらなければ 422 `TEXT_NOT_UNIQUE`、自分のノートと、コメントを受け付けないノート（`COMMENTS_CLOSED`）は 403。まだ決めていない案は、1 つのノートに 1 人 10 件まで。
+- `reader-suggestions-sent`: `GET /notes/{id}/reader-suggestions` は、自分が送った案と結果だけを返し、下書きのことは返さない。`POST …/{suggestionId}/withdraw`（`{}`）で取り下げる。
+- `reader-suggestions-decide`: 書き手は、AI の案と同じ一覧・反映・見送りで決める。共同編集者が読者として送った案は、自分では決められない（一覧の `own` が `true`、`apply`・`close` は 403）。ノートを非公開にしている間は `needs_review` になり、反映は 409 `NOTE_IS_PRIVATE`。
+- `web-edit-suggestions`: 編集画面（`/notes/<id>/edit`）のタグの欄の横に、決めていない案があるときだけ `button "修正提案（2 件）"`（数字は決めていない案の数）。押すと `dialog "修正提案"` に、節の見出し・分類・優先度・修正の前後・理由・提案元（「<トークンの名前> 経由」か、読者の名前）・根拠が 1 件ずつ並ぶ。`button "下書きに反映"`・`button "見送る"`・`button "対応済みにする"`（読み上げる名前には、どの案かが分かるよう「：<直す文>」が続く）。段落が変わった案は「要確認」の印が付き、反映の代わりに `button "修正案をコピー"`。決めると操作の代わりに結果が出て、件数が減る。閉じて開き直すと、決めたものは並ばない。反映は編集画面の「元に戻す」（Ctrl+Z）で戻せる。ほかのアプリから戻ると（`window` の `focus`）読み直す。開いている間にほかの画面か AI が下書きを書いていたら、ダイアログを開いたときに本文もいまの下書きに合わせ、提案を反映できる。反映が届かないまま通信が切れたら、直した本文をふつうの保存で送り直す。その提案は「要確認」で残り、「対応済みにする」で閉じる。関係の提案は並ばず、件数にも入らない。
 
 ## How to get to it (user POV)
 
@@ -36,6 +39,7 @@ Preconditions:
 - **確かめて入れる。** `$V capture edit-suggestions-list -H "$C" $A/notes/$N/edit-suggestions` で `state` が `ready`。`$V capture edit-suggestions-apply -X POST -H "$C" -H "$J" -H 'if-match: "0"' -d '{}' $A/notes/$N/edit-suggestions/$G/apply` が 200 で、`draft.version` が `1`、`draft.markdown` は「をを」だけが「を」に変わり、`draft.publishedRevision` は `null` のまま。同じ要求をもう一度送っても同じ応答。
 - **段落が変わった案。** `回す` を `回します` にする案を `if-match: "1"` で出してから、下書きの「鍵を回す。」を「鍵を右に回す。」に書き換える（`PATCH /notes/$N`）。一覧の `state` が `needs_review` になり、いまの `version` で `apply` しても 409 `SUGGESTION_OUTDATED` で、下書きは変わらない。`{"outcome":"handled"}` で `close` すると 200。
 - **関係を出して入れる。** bob で「# 手順\n\ngit reset で戻す。」のノートを公開し、`id` を `T` に入れる。`$V capture edit-suggestions-relation -X POST -H "authorization: Bearer $S" -H "$J" -H 'if-match: "<いまの version>"' -d '{"kind":"supplements","source":{"evidence":"<alice の下書きにある文>"},"target":{"noteId":"'$T'","revision":1,"evidence":"git reset で戻す。"},"reason":"戻し方が書いてある"}' $A/notes/$N/relation-suggestions` が 201。`apply` すると、`GET /notes/$N/draft/relations` に 1 件出て、`draft.markdown` は変わらない。もう 1 件出してから bob がノートを非公開にすると、一覧から消える。
+- **読者から送る。** alice で `$N` を公開し、`SB=$($V login bob)` の Cookie で `{"exact":"右に","prefix":"鍵を","suffix":"回す。","revision":1,"replacement":"左に"}` を `$A/notes/$N/reader-suggestions` に送ると 201。alice の下書きの `version` は変わらず、alice の一覧に `origin.kind` が `reader` で出る。同じ要求を送り直しても同じ `id`。取り下げると `status` が `withdrawn`。
 - **MCP。** `tool edit-suggestions-mcp "$S" create_suggestion "{\"id\":\"$N\",\"version\":2,\"original\":\"右に\",\"replacement\":\"左に\",\"reason\":\"向きが逆\"}"` のあと、返った `id` を `withdraw_suggestion` に渡すと `status` が `withdrawn`。`$V sql "select status, closed_at is not null from note_suggestions order by id"` が `applied`・`handled`・`withdrawn` で、どれも閉じている。
 - **画面で決める。** 2 件出してから、alice で `/notes/$N/edit` を開き、`button "修正提案（2 件）"` を押す。1 件目の「下書きに反映」を押すと「下書きに反映しました」が出て、後ろの本文の 1 か所と件数（1 件）が変わる。2 件目を「見送る」で閉じるとボタンが消え、フォーカスは本文へ移る。`$V sql "select status from note_suggestions order by id"` が `applied`・`declined`。同じ流れは `apps/e2e/tests/every-page.spec.ts` の「編集画面の修正提案は…」。
 

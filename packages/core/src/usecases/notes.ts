@@ -472,7 +472,7 @@ type Shown = Pick<
   'ownerId' | 'visibility' | 'readers' | 'coEditors' | 'deletedAt'
 > & { publishedRevision: unknown };
 /** ロックした行から、読めるか・書けるかの判定に使う情報を取り出す */
-const lockedAccess = (current: Shown) => ({
+export const lockedAccess = (current: Shown) => ({
   ownerId: current.ownerId,
   visibility: current.visibility,
   readerIds: idsOf(current.readers),
@@ -552,7 +552,7 @@ export async function writeDraft<R extends string | { kind: string }>(
   viewer: Viewer,
   id: string,
   expectedVersion: number,
-  changesTo: (body: string) => NoteChanges | R | 'conflict',
+  changesTo: (body: string, visibility: Visibility) => NoteChanges | R | 'conflict',
 ): Promise<UpdateNoteResult | R> {
   const at = deps.clock.now();
   let refused: R | undefined;
@@ -561,7 +561,7 @@ export async function writeDraft<R extends string | { kind: string }>(
     const refusal = denyWrite(current, viewer);
     if (refusal !== null || current === null) return refusal ?? { kind: 'not_found' };
     if (current.version !== expectedVersion) return { kind: 'conflict' };
-    const changes = changesTo(current.body);
+    const changes = changesTo(current.body, current.visibility);
     if (changes === 'conflict') return { kind: 'conflict' };
     if (!isChanges(changes)) {
       refused = changes;

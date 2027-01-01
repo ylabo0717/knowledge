@@ -62,6 +62,9 @@ const LOGIN_ON_SCREEN = {
 };
 const HUMAN_ACTIVITY = { excluded: '人が画面を見た記録。AI が呼ぶと、見ていない人の閲覧になる' };
 const DECIDED_BY_WRITER = { excluded: '書き手が画面で決めるので、トークンではできない' };
+const SENT_BY_READER = {
+  excluded: '読んだ人が画面で選んで送るもので、API の口もログインのセッションだけ',
+};
 const requestable = { requestable: true } as const;
 
 const coverage: Record<string, Coverage> = {
@@ -226,6 +229,9 @@ const coverage: Record<string, Coverage> = {
   'suggestions.withdraw': { tool: 'withdraw_suggestion', calls: [{ id, suggestionId: id }] },
   'suggestions.apply': DECIDED_BY_WRITER,
   'suggestions.close': DECIDED_BY_WRITER,
+  'readerSuggestions.create': SENT_BY_READER,
+  'readerSuggestions.list': SENT_BY_READER,
+  'readerSuggestions.withdraw': SENT_BY_READER,
   'notes.insights': { tool: 'get_note_insights', calls: [{ id }] },
   'notes.backlinks': { tool: 'get_backlinks', calls: [{ id }] },
   'notes.connections': {

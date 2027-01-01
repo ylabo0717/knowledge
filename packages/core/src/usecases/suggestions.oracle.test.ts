@@ -1,8 +1,10 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import type { NoteDraft, SessionViewer, TokenViewer, Visibility } from '../domain/note.js';
+import type { Note, NoteDraft, SessionViewer, TokenViewer, Visibility } from '../domain/note.js';
 import {
+  OPEN_READER_SUGGESTIONS_MAX,
   OPEN_SUGGESTIONS_MAX,
   type Suggestion,
+  type SuggestionSender,
   type SuggestionStatus,
   type TextBlock,
   type TextSuggestion,
@@ -14,9 +16,13 @@ import {
   applySuggestion,
   type CloseSuggestionResult,
   closeSuggestion,
+  createReaderSuggestion,
   createSuggestion,
+  type ListedSuggestion,
+  listReaderSuggestions,
   listSuggestions,
   type NewSuggestionInput,
+  withdrawReaderSuggestion,
   withdrawSuggestion,
 } from './suggestions.js';
 
@@ -68,6 +74,13 @@ const headingsIn = (body: string) =>
     offset,
   }));
 
+const fromToken = (tokenId: string, baseVersion = 0) =>
+  ({ kind: 'token', userId: 'u-1', tokenId, tokenName: 'AI', baseVersion }) as const;
+const fromReader = (userId: string, revision = 1) =>
+  ({ kind: 'reader', userId, displayName: '読者', revision }) as const;
+/** 案を出したトークン。読者が送った案なら null */
+const tokenOf = ({ origin }: Suggestion) => (origin.kind === 'token' ? origin.tokenId : null);
+
 type TextRow = Suggestion & { content: TextSuggestion };
 const suggested = (over: Partial<TextRow> = {}): TextRow => ({
   id: 's-1',
@@ -82,8 +95,7 @@ const suggested = (over: Partial<TextRow> = {}): TextRow => ({
   category: null,
   priority: null,
   evidence: null,
-  origin: { kind: 'token', userId: 'u-1', tokenId: 't-1', tokenName: 'AI' },
-  baseVersion: 0,
+  origin: fromToken('t-1'),
   createdAt: earlier,
   status: 'open',
   closedBy: null,
@@ -97,11 +109,18 @@ type Moment = '次の読み取りの前' | 'ロックの前';
 
 /** 1 つのノートと、その案だけを持つ保存先。約束は packages/adapters の共通テストと同じ */
 function world(
-  note: Partial<Pick<NoteForUpdate, 'body' | 'deletedAt' | 'session' | 'visibility'>> = {},
+  note: Partial<Pick<NoteForUpdate, 'body' | 'deletedAt' | 'session' | 'visibility'>> & {
+    /** 公開中の版。まだ公開していなければ省く */
+    published?: { number: number; body: string };
+    acceptsComments?: boolean;
+  } = {},
   suggestions: TextRow[] = [],
   renders = true,
 ) {
   let count = 0;
+  const { published = null, acceptsComments = true, ...row } = note;
+  /** 公開中の版と、受け付けているか。割り込みで変えられる */
+  const shown = { published, acceptsComments };
   const current = {
     ownerId: 'u-1',
     coEditors: [{ id: 'u-2' }],
@@ -118,8 +137,13 @@ function world(
     session: null,
     latestRevision: null,
     publishedRevision: null,
-    ...note,
+    ...row,
   } as unknown as NoteForUpdate;
+  const forSuggestion = () => ({
+    ...current,
+    publishedRevision: shown.published?.number ?? null,
+    acceptsComments: shown.acceptsComments,
+  });
   /** 読んだあと、moment に 1 回だけ割り込むこと */
   let interruption: { moment: Moment; run: () => Promise<void> } | null = null;
   const reach = async (moment: Moment) => {
@@ -136,11 +160,30 @@ function world(
   };
   const draft = () => ({ ...current, id: NOTE, updatedAt: at }) as unknown as NoteDraft;
   const find = (id: string) => suggestions.find((s) => s.id === id);
-  const listed = (tokenId: string | null, open: boolean) =>
+  const listed = (sender: SuggestionSender | null, open: boolean) =>
     suggestions.filter(
-      (s) => (s.status === 'open') === open && (tokenId === null || s.origin.tokenId === tokenId),
+      (s) =>
+        (s.status === 'open') === open &&
+        (sender === null ||
+          (sender.kind === 'token'
+            ? tokenOf(s) === sender.tokenId
+            : s.origin.kind === 'reader' && s.origin.userId === sender.userId)),
     );
-  const notes: Pick<NoteRepository, 'findDraft' | 'update'> = {
+  const notes: Pick<NoteRepository, 'findById' | 'findDraft' | 'update'> = {
+    findById: (id) =>
+      read(
+        id === NOTE && shown.published !== null
+          ? ({
+              owner: { id: current.ownerId },
+              visibility: current.visibility,
+              readerIds: current.readers.map((reader) => reader.id),
+              coEditorIds: current.coEditors.map((editor) => editor.id),
+              deletedAt: current.deletedAt,
+              revision: shown.published.number,
+              body: shown.published.body,
+            } as unknown as Note)
+          : null,
+      ),
     findDraft: (id) => read(id === NOTE ? draft() : null),
     update: async (_, decide) => {
       await locked();
@@ -168,17 +211,20 @@ function world(
       await locked();
       const same = suggestions.filter((s) => JSON.stringify(s.content) === JSON.stringify(content));
       const open = suggestions.filter(({ status }) => status === 'open');
-      const decided = decide({ ...current }, { same, open });
+      const decided = decide(forSuggestion(), { same, open });
       if ('kind' in decided) return decided;
-      const { tokenId, ...rest } = decided;
-      const origin = { kind: 'token', userId: 'u-1', tokenId, tokenName: 'AI' } as const;
+      const { sender, ...rest } = decided;
+      const origin =
+        sender.kind === 'token'
+          ? fromToken(sender.tokenId, sender.baseVersion)
+          : fromReader(sender.userId, sender.revision);
       const saved = suggested({ ...rest, content: content as TextSuggestion, origin });
       suggestions.push(saved);
       return { ...saved };
     },
     close: async (_, id, decide) => {
       const found = find(id);
-      const decided = decide({ ...current }, found ? { ...found } : null);
+      const decided = decide(forSuggestion(), found ? { ...found } : null);
       if ('kind' in decided) return decided;
       const { outcome: status, by: closedBy, at: closedAt } = decided;
       if (found?.status !== 'open') throw new Error('開いていない案を閉じた');
@@ -188,8 +234,8 @@ function world(
       const found = find(id);
       return read(found ? { ...found } : null);
     },
-    listOpen: async (_, tokenId) => listed(tokenId, true),
-    listClosed: async (_, tokenId, limit) => listed(tokenId, false).slice(0, limit),
+    listOpen: async (_, sender) => listed(sender, true),
+    listClosed: async (_, sender, limit) => listed(sender, false).slice(0, limit),
     removeAll: async () => {},
   };
   const deps = {
@@ -206,6 +252,7 @@ function world(
   return {
     deps,
     current,
+    shown,
     suggestions,
     interrupt: (run: () => Promise<void>, moment: Moment = 'ロックの前') => {
       interruption = { moment, run };
@@ -339,7 +386,7 @@ oracleProperty({
         suggested({
           id: 's-2',
           content: { ...suggested().content, replacement: 'に' },
-          origin: { ...suggested().origin, tokenId: 't-2' },
+          origin: fromToken('t-2'),
         }),
       ],
     );
@@ -352,7 +399,7 @@ oracleProperty({
         if (action === '登録') {
           return (await createSuggestion(deps, viewer, NOTE, 5, input({ replacement: 'は' }))).kind;
         }
-        const mine = suggestions.find((s) => s.origin.tokenId === viewer.tokenId)?.id ?? 'ない';
+        const mine = suggestions.find((s) => tokenOf(s) === viewer.tokenId)?.id ?? 'ない';
         const id = action === '自分の案の取り下げ' ? mine : 's-1';
         return (await withdrawSuggestion(deps, viewer, NOTE, id)).kind;
       }
@@ -850,8 +897,7 @@ oracleProperty({
         category: 'typo',
         priority: 'low',
         evidence: '用語集',
-        tokenId: 't-1',
-        baseVersion: 5,
+        origin: fromToken('t-1', 5),
         createdAt: at.toISOString(),
         status: 'open',
       },
@@ -865,7 +911,7 @@ oracleProperty({
         : [
             suggested({
               status: existing.status,
-              origin: { ...suggested().origin, tokenId: existing.tokenId },
+              origin: fromToken(existing.tokenId),
               content: {
                 ...same,
                 target: { ...same.target, paragraph: 'これをを使う。' },
@@ -903,8 +949,7 @@ oracleProperty({
         category: s.category,
         priority: s.priority,
         evidence: s.evidence,
-        tokenId: origin.tokenId,
-        baseVersion: s.baseVersion,
+        origin,
         createdAt: s.createdAt.toISOString(),
         status: s.status,
       }));
@@ -1006,7 +1051,7 @@ oracleProperty({
     };
   },
   driver: async ({ body, viewer, withClosed, renders }, observe) => {
-    const of = (tokenId: string) => ({ origin: { ...suggested().origin, tokenId } });
+    const of = (tokenId: string) => ({ origin: fromToken(tokenId) });
     const { deps } = world(
       { body: LISTED_BODIES[body] },
       [
@@ -1065,6 +1110,424 @@ oracleProperty({
           },
         },
       ],
+    },
+  ],
+});
+
+/* ---------- 読者からの修正提案 ---------- */
+
+const READ = { exact: 'をを', prefix: '手順\nこれ', suffix: '使う' };
+const reading = (over: object = {}) => ({
+  ...READ,
+  revision: 1,
+  replacement: 'を',
+  reason: null,
+  ...over,
+});
+const readerSuggested = (id: string, userId: string, replacement: string) =>
+  suggested({
+    id,
+    origin: fromReader(userId),
+    reason: null,
+    content: { ...suggested().content, replacement },
+  });
+
+const READERS = {
+  持ち主: owner,
+  共同編集者: coEditor,
+  指定された読者: session('u-4'),
+  ほかの人: session('u-3'),
+  管理者: session('u-5', 'admin'),
+} as const;
+type Reader = keyof typeof READERS;
+const READER_ACTIONS = [
+  '送る',
+  '送った提案を見る',
+  '取り下げる',
+  'ほかの読者の案を取り下げる',
+  '下書きの案を見る',
+  '自分の案を反映',
+  '自分の案を見送る',
+  'ほかの読者の案を反映',
+  'ほかの読者の案を見送る',
+] as const;
+interface ReaderAccess {
+  who: Reader;
+  action: (typeof READER_ACTIONS)[number];
+  visibility: Visibility;
+  published: boolean;
+  trashed: boolean;
+  accepts: boolean;
+}
+
+oracleProperty({
+  id: 'reader-suggestion-access',
+  owns: [
+    'src/usecases/suggestions.ts#createReaderSuggestion',
+    'src/usecases/suggestions.ts#listReaderSuggestions',
+    'src/usecases/suggestions.ts#withdrawReaderSuggestion',
+    'src/usecases/suggestions.ts#listSuggestions',
+    'src/usecases/suggestions.ts#applySuggestion',
+    'src/usecases/suggestions.ts#closeSuggestion',
+    'src/usecases/suggestions.ts#openSuggestion',
+    'src/usecases/suggestions.ts#isReadBy',
+    'src/usecases/suggestions.ts#isOwn',
+    'src/usecases/suggestions.ts#mayApply',
+    'src/usecases/suggestions.ts#close',
+  ],
+  law: {
+    statement:
+      '公開中の版を読める人（持ち主を除く。管理者の例外の閲覧では送れない）だけが修正提案を送れ、自分の案だけを見て、取り下げられる。受け付けをやめても、届いた案は扱える。決めるのは書き手で、自分が手で送った案は、書き手になっても自分では決められない。非公開の間は読者の案を下書きに入れず、ゴミ箱の間はどの操作もできない。',
+    authority: 'issue #207 の「読者からの修正提案の権限と公開範囲」',
+    limits: 'ログインのセッションだけで使えることは、契約の認証（openapi.test.ts）で確かめる。',
+  },
+  histories: (Object.keys(READERS) as Reader[]).flatMap((who) =>
+    READER_ACTIONS.flatMap((action) =>
+      (['public', 'restricted', 'private'] as const).flatMap((visibility) =>
+        [true, false].flatMap((published) =>
+          [false, true].flatMap((trashed) =>
+            [true, false].map(
+              (accepts): ReaderAccess => ({
+                who,
+                action,
+                visibility,
+                published,
+                trashed,
+                accepts,
+              }),
+            ),
+          ),
+        ),
+      ),
+    ),
+  ),
+  label: ({ who, action, visibility, published, trashed, accepts }) =>
+    `${who}が${action} ${visibility}${published ? '' : ' 未公開'}${trashed ? ' ゴミ箱' : ''}${accepts ? '' : ' 受け付けない'}`,
+  model: ({ who, action, visibility, published, trashed, accepts }) => {
+    const start = { own: 'open', other: 'open', added: 0, body: START };
+    const shared = {
+      public: true,
+      restricted: who === '指定された読者' || who === '共同編集者',
+      private: false,
+    }[visibility];
+    const isOwner = who === '持ち主';
+    const reads = !trashed && published && (isOwner || shared);
+    const writes = !trashed && (isOwner || who === '共同編集者');
+    const not = (answer: unknown) => ({ ...start, answer });
+    const halted = visibility === 'private';
+    switch (action) {
+      case '送る':
+        if (!reads) return not('not_found');
+        if (isOwner) return not('own_note');
+        return accepts ? { ...start, added: 1, answer: 'saved' } : not('closed');
+      case '送った提案を見る':
+        return not(reads ? ['own'] : null);
+      case '取り下げる':
+        // 公開したことのない自分のノートに、送った案はありえないが、消し残しを作らないよう取り下げられる
+        return !trashed && (isOwner || (published && shared))
+          ? { ...start, own: 'withdrawn', answer: 'closed' }
+          : not('not_found');
+      case 'ほかの読者の案を取り下げる':
+        return not('not_found');
+      case '下書きの案を見る': {
+        const state = halted ? 'needs_review' : 'ready';
+        return not(
+          writes
+            ? [
+                { id: 'own', own: true, state },
+                { id: 'other', own: false, state },
+              ]
+            : null,
+        );
+      }
+      case '自分の案を反映':
+      case '自分の案を見送る':
+        return not(writes ? 'own_suggestion' : 'not_found');
+      case 'ほかの読者の案を反映':
+        if (!writes) return not('not_found');
+        return halted
+          ? not('private_note')
+          : { ...start, other: 'applied', body: START.replace('をを', 'の'), answer: 'applied' };
+      case 'ほかの読者の案を見送る':
+        return writes ? { ...start, other: 'declined', answer: 'closed' } : not('not_found');
+    }
+  },
+  driver: async ({ who, action, visibility, published, trashed, accepts }, observe) => {
+    const viewer = READERS[who];
+    const { deps, current, suggestions } = world(
+      {
+        visibility,
+        deletedAt: trashed ? at : null,
+        acceptsComments: accepts,
+        ...(published && { published: { number: 1, body: START } }),
+      },
+      [readerSuggested('own', viewer.userId, 'は'), readerSuggested('other', 'u-9', 'の')],
+    );
+    const run = async () => {
+      switch (action) {
+        case '送る':
+          return (await createReaderSuggestion(deps, viewer, NOTE, reading())).kind;
+        case '送った提案を見る':
+          return (await listReaderSuggestions(deps, viewer, NOTE))?.map(({ id }) => id) ?? null;
+        case '取り下げる':
+          return (await withdrawReaderSuggestion(deps, viewer, NOTE, 'own')).kind;
+        case 'ほかの読者の案を取り下げる':
+          return (await withdrawReaderSuggestion(deps, viewer, NOTE, 'other')).kind;
+        case '下書きの案を見る': {
+          const list = await listSuggestions(deps, viewer, NOTE, { withClosed: false });
+          const shown = ({ suggestion: { id }, own, state }: ListedSuggestion) => ({
+            id,
+            own,
+            state,
+          });
+          return list?.suggestions.map(shown) ?? null;
+        }
+        case '自分の案を反映':
+          return (await applySuggestion(deps, viewer, NOTE, 'own', 5)).kind;
+        case '自分の案を見送る':
+          return (await closeSuggestion(deps, viewer, NOTE, 'own', 'declined')).kind;
+        case 'ほかの読者の案を反映':
+          return (await applySuggestion(deps, viewer, NOTE, 'other', 5)).kind;
+        case 'ほかの読者の案を見送る':
+          return (await closeSuggestion(deps, viewer, NOTE, 'other', 'declined')).kind;
+      }
+    };
+    try {
+      const answer = await run();
+      const [own, other, ...added] = suggestions;
+      observe('結果', {
+        own: own?.status,
+        other: other?.status,
+        added: added.length,
+        body: current.body,
+        answer,
+      });
+    } catch (error) {
+      observe('結果', String(error));
+    }
+  },
+  check: (_, trace, model) =>
+    differs('結果', 'できる人だけができる', trace[0]?.value, model) ?? pass,
+  calibrations: [
+    {
+      name: '共同編集者が自分の案を下書きに入れる',
+      history: { enumerated: '共同編集者が自分の案を反映 public' },
+      law: 'できる人だけができる',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), answer: 'applied' } })),
+    },
+  ],
+});
+
+/** 送る間に起きること */
+const MEANWHILE = {
+  何も起きない: null,
+  公開し直した: 'revision_changed',
+  読めなくなった: 'not_found',
+  ノートを引き継いだ: 'own_note',
+  受け付けなくなった: 'closed',
+  非公開になった: 'not_found',
+  ゴミ箱に入った: 'not_found',
+} as const;
+type Meanwhile = keyof typeof MEANWHILE;
+interface Selection {
+  input: object;
+  answer?: string;
+}
+const SELECTIONS = {
+  '1 か所の文': { input: {} },
+  前に読んだ版の文: { input: { revision: 2 }, answer: 'revision_changed' },
+  見出しの文: {
+    input: { exact: '補足', prefix: '使う\n', suffix: '\nほ' },
+    answer: 'original_not_plain',
+  },
+  どれか分からない文: {
+    input: { exact: '段落', prefix: '', suffix: '' },
+    answer: 'text_not_unique',
+  },
+  番号になる文: { input: { replacement: 'を#1' }, answer: 'replacement_not_plain' },
+  入れると変換しきれない文: { input: { replacement: COMPLEX }, answer: 'too_complex' },
+} satisfies Record<string, Selection>;
+interface Sending {
+  selection: keyof typeof SELECTIONS;
+  meanwhile: Meanwhile;
+  renders: boolean;
+  /** もうある同じ案。mine は自分が手で送ったもの、token は自分のトークンの AI が出したもの */
+  existing: { from: 'mine' | 'other' | 'token'; status: SuggestionStatus } | null;
+  /** ほかに開いている案の数 */
+  open: { mine: number; others: number; tokens: number };
+}
+const sending: Sending = {
+  selection: '1 か所の文',
+  meanwhile: '何も起きない',
+  renders: true,
+  existing: null,
+  open: { mine: 0, others: 0, tokens: 0 },
+};
+/** 読者 u-4 が読んだ、公開中の本文。下書きは別の段落が書きかけ */
+const PUBLISHED = `${START}\n\nこの段落`;
+const DRAFT = START.replace(OTHER, '書きかけ');
+const MINE = OPEN_READER_SUGGESTIONS_MAX;
+const ALL = OPEN_SUGGESTIONS_MAX;
+
+oracleProperty({
+  id: 'create-reader-suggestion',
+  owns: [
+    'src/usecases/suggestions.ts#createReaderSuggestion',
+    'src/usecases/suggestions.ts#save',
+    'src/domain/suggestion.ts#isSameSender',
+  ],
+  law: {
+    statement:
+      '読者の修正提案は、読んだ版がいまも公開中で、選んだ文が 1 か所に決まるときだけ預かる。送る間に版・公開範囲・持ち主・受け付けが変わったら、いまの状態で断る。同じ人の同じ案が取り下げのほかで残っていれば、受け付けをやめていても、数の上限でも、それを返す。開いている案は 1 人 10 件、読者の合計で 100 件までで、AI の案とは別に数える。どの場合も下書きは変えない。',
+    authority: 'issue #207 の「読者」と「原稿の照合と競合時の扱い」',
+    limits: '選んだ文の位置の決め方は suggestion-read-text で確かめる。',
+  },
+  histories: [
+    ...(Object.keys(SELECTIONS) as Sending['selection'][]).flatMap((selection) =>
+      (Object.keys(MEANWHILE) as Meanwhile[]).flatMap((meanwhile) =>
+        [true, false].map((renders): Sending => ({ ...sending, selection, meanwhile, renders })),
+      ),
+    ),
+    ...(['mine', 'other', 'token'] as const).flatMap((from) =>
+      (['open', 'applied', 'declined', 'handled', 'withdrawn'] as const).flatMap((status) =>
+        (['何も起きない', '受け付けなくなった', '読めなくなった'] as const).flatMap((meanwhile) =>
+          [sending.open, { mine: MINE, others: ALL, tokens: 0 }].map(
+            (open): Sending => ({ ...sending, meanwhile, existing: { from, status }, open }),
+          ),
+        ),
+      ),
+    ),
+    ...[MINE - 1, MINE].flatMap((mine) =>
+      [0, ALL - MINE, ALL - MINE + 1].flatMap((others) =>
+        [0, ALL].map((tokens): Sending => ({ ...sending, open: { mine, others, tokens } })),
+      ),
+    ),
+  ],
+  label: ({ selection, meanwhile, renders, existing, open }) =>
+    `${selection} ${meanwhile}${renders ? '' : ' 変換できない'}${existing ? ` 同じ案が${existing.from}の${existing.status}` : ''} ほかに${open.mine}・${open.others}・${open.tokens}件`,
+  model: ({ selection, meanwhile, renders, existing, open }) => {
+    const { answer }: Selection = SELECTIONS[selection];
+    const refused = (kind: string) => ({ kind, id: null, added: null });
+    if (selection === '前に読んだ版の文') return refused('revision_changed');
+    if (!renders) return refused('too_complex');
+    if (answer !== undefined) return refused(answer);
+    const changed = MEANWHILE[meanwhile];
+    if (changed !== null && changed !== 'closed') return refused(changed);
+    if (existing?.from === 'mine' && existing.status !== 'withdrawn') {
+      return { kind: 'saved', id: 's-1', added: null };
+    }
+    if (changed === 'closed') return refused('closed');
+    const waiting = (from: string) => Number(existing?.status === 'open' && existing.from === from);
+    const mine = open.mine + waiting('mine');
+    if (mine >= 10 || mine + open.others + waiting('other') >= 100) return refused('too_many');
+    return {
+      kind: 'saved',
+      id: 'new-1',
+      added: {
+        content: {
+          kind: 'text',
+          target: { heading: '手順', paragraph: TARGET, start: 2 },
+          original: 'をを',
+          replacement: 'を',
+        },
+        reason: null,
+        category: null,
+        priority: null,
+        evidence: null,
+        origin: fromReader('u-4'),
+        createdAt: at.toISOString(),
+        status: 'open',
+      },
+    };
+  },
+  driver: async ({ selection, meanwhile, renders, existing, open }, observe) => {
+    const senders = {
+      mine: fromReader('u-4'),
+      other: fromReader('u-9'),
+      token: fromToken('t-5'),
+    };
+    const many = (prefix: string, length: number, origin: Suggestion['origin']) =>
+      Array.from({ length }, (_, i) =>
+        suggested({
+          id: `${prefix}-${i}`,
+          origin,
+          content: { ...suggested().content, replacement: `${prefix}${i}` },
+        }),
+      );
+    const rows = [
+      ...(existing ? [suggested({ status: existing.status, origin: senders[existing.from] })] : []),
+      ...many('m', open.mine, senders.mine),
+      ...many('o', open.others, senders.other),
+      ...many('t', open.tokens, senders.token),
+    ];
+    const before = rows.length;
+    const { deps, current, shown, suggestions, interrupt } = world(
+      { body: DRAFT, published: { number: 1, body: PUBLISHED }, visibility: 'restricted' },
+      rows,
+      renders,
+    );
+    interrupt(async () => {
+      const change: Record<Meanwhile, () => unknown> = {
+        何も起きない: () => {},
+        公開し直した: () => Object.assign(shown, { published: { number: 2, body: PUBLISHED } }),
+        読めなくなった: () => Object.assign(current, { readers: [] }),
+        ノートを引き継いだ: () => Object.assign(current, { ownerId: 'u-4' }),
+        受け付けなくなった: () => Object.assign(shown, { acceptsComments: false }),
+        非公開になった: () => Object.assign(current, { visibility: 'private' }),
+        ゴミ箱に入った: () => Object.assign(current, { deletedAt: at }),
+      };
+      change[meanwhile]();
+    });
+    try {
+      const result = await createReaderSuggestion(
+        deps,
+        session('u-4'),
+        NOTE,
+        reading(SELECTIONS[selection].input),
+      );
+      const added = suggestions.slice(before).map((s) => ({
+        content: s.content,
+        reason: s.reason,
+        category: s.category,
+        priority: s.priority,
+        evidence: s.evidence,
+        origin: s.origin,
+        createdAt: s.createdAt.toISOString(),
+        status: s.status,
+      }));
+      observe('登録', {
+        kind: result.kind,
+        id: result.kind === 'saved' ? result.suggestion.id : null,
+        added: added[0] ?? null,
+      });
+      observe('下書き', { body: current.body, version: current.version });
+    } catch (error) {
+      observe('登録', String(error));
+    }
+  },
+  check: (_, trace, model) =>
+    differs('登録', '読んだ版の 1 か所だけを 1 回預かる', trace[0]?.value, model) ??
+    differs('下書き', '下書きを変えない', trace[1]?.value, { body: DRAFT, version: 5 }) ??
+    pass,
+  calibrations: [
+    {
+      name: '送り直しで 2 件になる',
+      history: { enumerated: '1 か所の文 何も起きない 同じ案がmineのopen ほかに0・0・0件' },
+      law: '読んだ版の 1 か所だけを 1 回預かる',
+      corrupt: (trace) =>
+        trace.map((o, i) =>
+          i === 0 ? { ...o, value: { ...(o.value as object), id: 'new-1' } } : o,
+        ),
+    },
+    {
+      name: '届いた案を下書きに入れる',
+      history: { enumerated: '1 か所の文 何も起きない ほかに0・0・0件' },
+      law: '下書きを変えない',
+      corrupt: (trace) =>
+        trace.map((o, i) =>
+          i === 1 ? { ...o, value: { ...(o.value as object), version: 6 } } : o,
+        ),
     },
   ],
 });

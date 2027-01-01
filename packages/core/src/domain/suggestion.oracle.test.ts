@@ -6,6 +6,7 @@ import {
   SUGGESTION_PARAGRAPH_MAX_LENGTH,
   type TextBlock,
   targetOf,
+  targetOfRead,
   withReplacement,
 } from './suggestion.js';
 
@@ -300,6 +301,107 @@ oracleProperty({
       history: { enumerated: '["前#あ"] あ → "1"' },
       law: '文字だけを替える',
       corrupt: () => [{ checkpoint: '認める', value: true }],
+    },
+  ],
+});
+
+/* ---------- 読者が選んだ文 ---------- */
+
+/** 画面に出る 1 字と、原文でのその字の位置。行の切れ目の位置は null */
+type Shown = { char: string; at: number | null }[];
+
+/** 塊ごとに、記法の字（見出しの「# 」、装飾の「*」、コードの「```」の行）を除いた字を、改行でつないだもの */
+function shownOf(doc: Doc): Shown {
+  let start = 0;
+  return doc.flatMap((chunk, index) => {
+    const from = isHeading(chunk) ? 2 : isCode(chunk) ? 4 : 0;
+    const shown: Shown = index === 0 ? [] : [{ char: '\n', at: null }];
+    for (let i = from; i < chunk.length; i++) {
+      const char = chunk[i] ?? '';
+      if (char !== '*') shown.push({ char, at: start + i });
+    }
+    start += chunk.length + 2;
+    return shown;
+  });
+}
+
+const textOf = (shown: Shown) => shown.map(({ char }) => char).join('');
+
+interface Reading {
+  doc: Doc;
+  from: number;
+  length: number;
+  context: number;
+}
+const READ_CHUNKS = ['# い', 'い', 'いう', 'ああい', 'い*う*', 'あ*い*い', '```\nい'];
+const readDocs = READ_CHUNKS.flatMap((a) => [
+  [a],
+  ...READ_CHUNKS.flatMap((b) => [[a, b], ...READ_CHUNKS.map((c) => [a, b, c])]),
+]);
+const readings = readDocs.flatMap((doc) => {
+  const shown = shownOf(doc);
+  return [1, 2].flatMap((length) =>
+    shown.flatMap((_, from): Reading[] => {
+      const part = shown.slice(from, from + length);
+      if (part.length < length || part.some(({ at }) => at === null)) return [];
+      return [32, 1, 0].map((context) => ({ doc, from, length, context }));
+    }),
+  );
+});
+
+oracleProperty({
+  id: 'suggestion-read-text',
+  owns: ['src/domain/suggestion.ts#targetOfRead', 'src/domain/suggestion.ts#mayBeRead'],
+  law: {
+    statement:
+      '読者が画面で選んだ文は、選んだ所そのものだけを指す。文字のまま画面に出ない所か、ほかの同じ文と見分けられなければ、推測せずに断る。画面に 1 か所しかない文で、文字のまま出ていれば、必ず預かる。',
+    authority: 'issue #207（引用を画面で強調する処理を、そのまま置換先の決定に使わない）',
+    limits:
+      '本文は 7 種類の塊を 3 つまで並べたもので、選ぶのは 2 字まで。前後の字は 32 字・1 字・なしの 3 通り。表・リンク・HTML は packages/adapters の例で確かめる。',
+  },
+  histories: readings,
+  label: ({ doc, from, length, context }) =>
+    `${JSON.stringify(bodyOf(doc))} の ${from} から ${length} 字（前後 ${context} 字）`,
+  model: ({ doc, from, length }) => {
+    const shown = shownOf(doc);
+    const text = textOf(shown);
+    const part = shown.slice(from, from + length);
+    const start = part[0]?.at ?? -1;
+    const body = bodyOf(doc);
+    const plain = parsed(body).blocks.some((block) =>
+      block.plain.some((range) => range.start <= start && start + length <= range.end),
+    );
+    const contiguous = part.every(({ at }, i) => at === start + i);
+    const once = startsIn(text, text.slice(from, from + length)).length === 1;
+    return { at: start, pointable: plain && contiguous, once };
+  },
+  driver: ({ doc, from, length, context }, observe) => {
+    const text = textOf(shownOf(doc));
+    try {
+      const place = targetOfRead(parsed(bodyOf(doc)), {
+        exact: text.slice(from, from + length),
+        prefix: text.slice(Math.max(0, from - context), from),
+        suffix: text.slice(from + length, from + length + context),
+      });
+      observe('指す所', typeof place === 'string' ? place : place.at);
+    } catch (error) {
+      observe('指す所', String(error));
+    }
+  },
+  check: (_, trace, { at, pointable, once }) => {
+    const law = '選んだ所だけを指す';
+    const actual = trace[0]?.value;
+    // 預かるべき所か、見分けられなければ断ってよい所かで、答えを 1 つに決める
+    const refused = actual === 'original_not_plain' || actual === 'text_not_unique';
+    const expected = pointable && (once || !refused) ? at : refused ? actual : '断る';
+    return differs('指す所', law, actual, expected) ?? pass;
+  },
+  calibrations: [
+    {
+      name: '同じ文の先頭を選ぶ',
+      history: { enumerated: '"い\\n\\nい" の 2 から 1 字（前後 0 字）' },
+      law: '選んだ所だけを指す',
+      corrupt: () => [{ checkpoint: '指す所', value: 0 }],
     },
   ],
 });

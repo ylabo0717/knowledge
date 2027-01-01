@@ -1012,6 +1012,8 @@ export const OPEN_SUGGESTIONS_MAX = 100;
 export const CLOSED_SUGGESTIONS_LISTED = 100;
 /** 修正提案で直せる段落の長さの上限。中核の SUGGESTION_PARAGRAPH_MAX_LENGTH と同じ */
 export const SUGGESTION_PARAGRAPH_MAX_LENGTH = 10_000;
+/** 1 人の読者が 1 つのノートに出しておける、まだ決めていない修正提案の数。中核の OPEN_READER_SUGGESTIONS_MAX と同じ */
+export const OPEN_READER_SUGGESTIONS_MAX = 10;
 /** 修正提案の、直す文と入れる文、理由、根拠の長さの上限 */
 export const SUGGESTION_TEXT_MAX_LENGTH = 1000;
 export const SUGGESTION_REASON_MAX_LENGTH = 500;
@@ -1046,6 +1048,12 @@ const suggestionCategory = z.enum([
 ]);
 const suggestionPriority = z.enum(['high', 'medium', 'low']);
 
+/** 直す文の代わりに入れる文 */
+const replacementText = suggestedText.refine(
+  (value) => NO_DIRECTION_MARKS.test(value),
+  DIRECTION_MARKS,
+);
+
 /** 登録する修正提案 */
 const newEditSuggestion = z
   .object({
@@ -1054,9 +1062,7 @@ const newEditSuggestion = z
       .optional()
       .describe('original を探す節の見出しの anchor。省けば本文全体から探す'),
     original: suggestedText.describe('直す文。下書きの Markdown のとおりに書く'),
-    replacement: suggestedText
-      .refine((value) => NO_DIRECTION_MARKS.test(value), DIRECTION_MARKS)
-      .describe('original の代わりに入れる文'),
+    replacement: replacementText.describe('original の代わりに入れる文'),
     reason: suggestionNote(SUGGESTION_REASON_MAX_LENGTH).describe('直す理由'),
     category: suggestionCategory
       .nullable()
@@ -1117,14 +1123,18 @@ export const editSuggestion = z.object({
   status: z.enum(['open', 'applied', 'declined', 'handled', 'withdrawn']),
   /** 何をどう直すか、どの関係を付けるか。kind ごとに形が違う */
   content: z.discriminatedUnion('kind', [textSuggestion, relationSuggestion]),
-  reason: z.string(),
+  /** 直すか付ける理由。読者が書かなければ null */
+  reason: z.string().nullable(),
   category: suggestionCategory.nullable(),
   priority: suggestionPriority.nullable(),
   evidence: z.string().nullable(),
-  /** 出したトークン。認証から決まる */
-  origin: z.object({ kind: z.literal('token'), tokenName: z.string() }),
-  /** 出した側が読んだ下書きの version */
-  baseVersion: z.int(),
+  /** 出した側。認証から決まる */
+  origin: z.discriminatedUnion('kind', [
+    /** 書き手の外部の AI が使ったトークンと、読んだ下書きの version */
+    z.object({ kind: z.literal('token'), tokenName: z.string(), baseVersion: z.int() }),
+    /** 公開中の版を読んで、画面から送った人と、読んだ版の番号 */
+    z.object({ kind: z.literal('reader'), displayName: z.string(), revision: z.int() }),
+  ]),
   createdAt: z.iso.datetime(),
   closedAt: z.iso.datetime().nullable(),
   /** 下書きに入れたときの、書いたあとの version。applied でなければ null */
@@ -1133,6 +1143,8 @@ export const editSuggestion = z.object({
 
 /** 一覧の修正提案。いまの下書きと照らした結果が付く。閉じたものには付かない */
 export const listedEditSuggestion = editSuggestion.extend({
+  /** 自分が画面から手で送った案。書き手でも自分では決められず、取り下げることだけができる */
+  own: z.boolean(),
   state: z.enum(['ready', 'needs_review']).nullable(),
   /** 本文の修正が ready なら、直す文が始まる位置 */
   at: z.int().nullable(),
@@ -1147,6 +1159,36 @@ export const listedEditSuggestion = editSuggestion.extend({
     })
     .nullable(),
 });
+
+/** 読者が公開中の本文から選んだ文と、替える文 */
+const newReaderSuggestion = z
+  .object({
+    id: z.string(),
+    /** 選んだ文字。1 つの段落の、書いた文字がそのまま表示される所にあるもの */
+    exact: suggestedText,
+    /** 選んだ文字のすぐ前とすぐ後の、画面に出ている文字（段落の境は改行）。同じ文がいくつもある本文で、どれかを見分けるため */
+    prefix: commentQuote.shape.prefix,
+    suffix: commentQuote.shape.suffix,
+    /** 選んだときに読んでいた、公開中の版の番号 */
+    revision: commentQuote.shape.revision,
+    replacement: replacementText,
+    reason: suggestionNote(SUGGESTION_REASON_MAX_LENGTH).nullable().default(null),
+  })
+  .strict()
+  .refine(({ exact, replacement }) => exact !== replacement, {
+    path: ['replacement'],
+    message: 'exact と同じ文です',
+  });
+
+/** 読者として自分が送った修正提案。自分が書いた内容と結果だけを返し、下書きのことは返さない */
+export const readerSuggestion = editSuggestion
+  .pick({ id: true, status: true, reason: true, createdAt: true, closedAt: true })
+  .extend({
+    original: z.string(),
+    replacement: z.string(),
+    /** 送ったときに読んでいた、公開中の版の番号 */
+    revision: z.int(),
+  });
 
 /** 自分のひな形にするノートに付けるタグ。書く画面の挿入の候補に並び、未完了タスク（GET /me/tasks）には出ない */
 export const TEMPLATE_TAG = 'ひな形';
@@ -3280,6 +3322,11 @@ const errors = {
        */
       reason: z.enum(['changed', 'ambiguous', 'not_plain', ...relationProblemReason.options]),
     }),
+  },
+  NOTE_IS_PRIVATE: {
+    status: 409,
+    message:
+      'ノートを非公開にしている間は、読者からの修正提案を下書きに反映できません。何も変更していません。',
   },
   REVISION_CHANGED: {
     status: 409,
@@ -5664,7 +5711,7 @@ export const contract = {
         method: 'GET',
         path: '/notes/{id}/edit-suggestions',
         summary: '下書きへの提案の一覧',
-        description: `まだ決めていない案（status が open）を、登録した順にすべて返す。status=all なら、続けて閉じた案を閉じた日時の新しい順に ${CLOSED_SUGGESTIONS_LISTED} 件まで返す。画面のログインのセッションにはすべての案を、トークンにはそのトークンが出したものだけを返す。state は、いまの下書き（version）と照らした結果で、ready はそのまま反映できる、needs_review は、直す所の見出しか段落が変わったか、関係の根拠の文がなくなったなどで、反映できない。閉じた案は null。at は、本文の修正が ready のときに、直す文が始まる位置（改行を LF にそろえた下書きの、UTF-16 の単位）で、ほかは null。関係が上限まで付いているかは照らさない。content.kind が text なら本文の修正、relation ならほかのノートとの関係。関係の案には relation に、相手のノート（note）と、反映できない理由（problem）を添える。相手のノートを読めなくなった人には、その案があることを返さず、反映・見送り・取り下げも 404 にする。下書きを読めるのは持ち主と共同編集者だけで、ほかの人とゴミ箱のノートは 404。トークンにはスコープ notes:suggest が要る`,
+        description: `まだ決めていない案（status が open）を、登録した順にすべて返す。status=all なら、続けて閉じた案を閉じた日時の新しい順に ${CLOSED_SUGGESTIONS_LISTED} 件まで返す。画面のログインのセッションにはすべての案を、トークンにはそのトークンが出したものだけを返す。state は、いまの下書き（version）と照らした結果で、ready はそのまま反映できる、needs_review は、直す所の見出しか段落が変わったか、関係の根拠の文がなくなったなどで、反映できない（ノートを非公開にしている間は、読者の案もこれになる）。閉じた案は null。at は、本文の修正が ready のときに、直す文が始まる位置（改行を LF にそろえた下書きの、UTF-16 の単位）で、ほかは null。関係が上限まで付いているかは照らさない。content.kind が text なら本文の修正、relation ならほかのノートとの関係。関係の案には relation に、相手のノート（note）と、反映できない理由（problem）を添える。相手のノートを読めなくなった人には、その案があることを返さず、反映・見送り・取り下げも 404 にする。下書きを読めるのは持ち主と共同編集者だけで、ほかの人とゴミ箱のノートは 404。トークンにはスコープ notes:suggest が要る`,
         tags: ['suggestions'],
       })
       .errors({
@@ -5688,7 +5735,7 @@ export const contract = {
         // バージョン番号をヘッダーで受け取り、本文を空の JSON で送らせるため、パスと本文を分けて受け取る
         inputStructure: 'detailed',
         summary: '提案を下書きに入れる',
-        description: `案の指す 1 か所だけを書き換えるか、案の関係を 1 つ付け、閉じた案（status が applied）と、書き換えたあとの下書きを返す。公開はしない。下書きの保存（PATCH /notes/{id}）と同じ扱いで、バージョン番号が上がり、自分の編集になる。If-Match に、確かめた下書きの version を付ける。なければ 428、下書きが変わっていれば 409 CONFLICT で data.current にいまの下書きを返す。ほかの人が編集している間は 409 NOTE_BEING_EDITED。案を出したあとで見出しか段落が変わり、直す所が決まらないか、関係の根拠の文がなくなったなどで付けられなければ 409 SUGGESTION_OUTDATED。相手のノートが公開し直されていても、根拠の文が残っていれば付ける。関係が上限まで付いていれば 422 TOO_MANY_RELATIONS。どれも何も書かない。もう下書きに入れた案に送り直すと、書き直さずに 200 でいまの下書きを返す。ほかの形で閉じた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。持ち主と共同編集者だけで、ほかの人・ゴミ箱のノート・ない案は 404。本文は Content-Type: application/json の空の JSON（{}）を送る。${WRITER_DECIDES}`,
+        description: `案の指す 1 か所だけを書き換えるか、案の関係を 1 つ付け、閉じた案（status が applied）と、書き換えたあとの下書きを返す。公開はしない。下書きの保存（PATCH /notes/{id}）と同じ扱いで、バージョン番号が上がり、自分の編集になる。If-Match に、確かめた下書きの version を付ける。なければ 428、下書きが変わっていれば 409 CONFLICT で data.current にいまの下書きを返す。ほかの人が編集している間は 409 NOTE_BEING_EDITED。案を出したあとで見出しか段落が変わり、直す所が決まらないか、関係の根拠の文がなくなったなどで付けられなければ 409 SUGGESTION_OUTDATED。相手のノートが公開し直されていても、根拠の文が残っていれば付ける。関係が上限まで付いていれば 422 TOO_MANY_RELATIONS。どれも何も書かない。もう下書きに入れた案に送り直すと、書き直さずに 200 でいまの下書きを返す。ほかの形で閉じた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。読者として自分が送った案は 403、ノートを非公開にしている間の読者の案は 409 NOTE_IS_PRIVATE。持ち主と共同編集者だけで、ほかの人・ゴミ箱のノート・ない案は 404。本文は Content-Type: application/json の空の JSON（{}）を送る。${WRITER_DECIDES}`,
         tags: ['suggestions'],
       })
       .errors({
@@ -5699,6 +5746,7 @@ export const contract = {
         NOTE_BEING_EDITED: errors.NOTE_BEING_EDITED,
         SUGGESTION_CLOSED: errors.SUGGESTION_CLOSED,
         SUGGESTION_OUTDATED: errors.SUGGESTION_OUTDATED,
+        NOTE_IS_PRIVATE: errors.NOTE_IS_PRIVATE,
         PRECONDITION_REQUIRED: errors.PRECONDITION_REQUIRED,
         PARAGRAPHS_UNAVAILABLE: errors.PARAGRAPHS_UNAVAILABLE,
         TOO_MANY_RELATIONS: errors.TOO_MANY_RELATIONS,
@@ -5718,7 +5766,7 @@ export const contract = {
         method: 'POST',
         path: '/notes/{id}/edit-suggestions/{suggestionId}/close',
         summary: '修正提案を下書きに入れずに閉じる',
-        description: `outcome が declined なら見送った、handled なら書き手が別の形で直したことにして、閉じた案を返す。下書きは変えないので、ほかの人が編集していてもできる。閉じると元に戻せない。同じ outcome で送り直すと 200 で同じ案を返し、ほかの形で閉じた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。持ち主と共同編集者だけで、ほかの人・ゴミ箱のノート・ない案は 404。${WRITER_DECIDES}`,
+        description: `outcome が declined なら見送った、handled なら書き手が別の形で直したことにして、閉じた案を返す。下書きは変えないので、ほかの人が編集していてもできる。閉じると元に戻せない。同じ outcome で送り直すと 200 で同じ案を返し、ほかの形で閉じた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。読者として自分が送った案は 403。持ち主と共同編集者だけで、ほかの人・ゴミ箱のノート・ない案は 404。${WRITER_DECIDES}`,
         tags: ['suggestions'],
       })
       .errors({
@@ -5753,6 +5801,80 @@ export const contract = {
       })
       .input(z.object({ id: z.string(), suggestionId: z.string() }))
       .output(editSuggestion),
+  },
+
+  readerSuggestions: {
+    create: sessionOnly
+      .route({
+        method: 'POST',
+        path: '/notes/{id}/reader-suggestions',
+        successStatus: 201,
+        summary: '公開中のノートへの、読者からの修正提案',
+        description: `公開中の版（revision）を読んで選んだ 1 か所の文（exact）を、別の文（replacement）に替える案を書き手に送り、送った案を返す。下書きも公開中の版も変えない。読めるノートなら、共同編集者も送れる。自分のノートには送れない（403）。コメントを受け付けないノート（acceptsComments が false）も 403 COMMENTS_CLOSED。revision が公開中の版でなければ 409 REVISION_CHANGED。exact は 1 つの段落の、書いた文字がそのまま表示される所にあり、prefix と suffix（前後の文字）で 1 か所に決まるものにする。決まらなければ、推測せずに 422 で断る。同じ人が同じ所に同じ案をもう送っていれば、新しく作らずにそれを返すので、送り直しても増えない。取り下げた案は、また送れる。まだ決めていない案は、1 つのノートに 1 人 ${OPEN_READER_SUGGESTIONS_MAX} 件、読者の合計で ${OPEN_SUGGESTIONS_MAX} 件まで。画面のログインのセッションだけで使え、Bearer トークンは 403。このノートを読めなければ 404`,
+        tags: ['suggestions'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        NOT_FOUND: errors.NOT_FOUND,
+        COMMENTS_CLOSED: errors.COMMENTS_CLOSED,
+        REVISION_CHANGED: errors.REVISION_CHANGED,
+        TEXT_NOT_UNIQUE: {
+          status: 422,
+          message: '同じ文がほかにもあり、どれか決められません。前後の文も含めて選んでください。',
+        },
+        ORIGINAL_NOT_PLAIN: {
+          status: 422,
+          message:
+            '選んだ所は、1 つの段落の、書いた文字がそのまま表示される所ではありません（見出し・表・コード・リンク・装飾など）。コメントで伝えてください。',
+        },
+        REPLACEMENT_NOT_PLAIN: errors.REPLACEMENT_NOT_PLAIN,
+        PARAGRAPH_TOO_LONG: errors.PARAGRAPH_TOO_LONG,
+        PARAGRAPHS_UNAVAILABLE: errors.PARAGRAPHS_UNAVAILABLE,
+        TOO_MANY_SUGGESTIONS: {
+          status: 422,
+          message: `まだ決めていない修正提案が多いため、送れません。1 つのノートに送れるのは 1 人 ${OPEN_READER_SUGGESTIONS_MAX} 件、読者の合計で ${OPEN_SUGGESTIONS_MAX} 件までです。`,
+        },
+      })
+      .input(newReaderSuggestion)
+      .output(readerSuggestion),
+
+    list: sessionOnly
+      .route({
+        method: 'GET',
+        path: '/notes/{id}/reader-suggestions',
+        summary: '自分が送った、読者からの修正提案の一覧',
+        description: `このノートに読者として自分が送った案を返す。まだ決めていない案を送った順にすべて、続けて閉じた案を閉じた日時の新しい順に ${CLOSED_SUGGESTIONS_LISTED} 件まで。返すのは自分が書いた内容と結果だけで、下書きのことは返さない。画面のログインのセッションだけで使え、Bearer トークンは 403。このノートを読めなければ 404`,
+        tags: ['suggestions'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        NOT_FOUND: errors.NOT_FOUND,
+      })
+      .input(z.object({ id: z.string() }))
+      .output(z.object({ suggestions: z.array(readerSuggestion) })),
+
+    withdraw: sessionOnly
+      .route({
+        method: 'POST',
+        path: '/notes/{id}/reader-suggestions/{suggestionId}/withdraw',
+        summary: '自分が送った、読者からの修正提案の取り下げ',
+        description:
+          '自分が送った、まだ決めていない案を取り下げ、閉じた案（status が withdrawn）を返す。コメントを受け付けないノートでもできる。もう取り下げていれば 200 で同じ案を返す。書き手がもう決めた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。ほかの人の案、ない案、読めないノートの案は 404。画面のログインのセッションだけで使え、Bearer トークンは 403',
+        tags: ['suggestions'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        SUGGESTION_NOT_FOUND: errors.SUGGESTION_NOT_FOUND,
+        SUGGESTION_CLOSED: {
+          ...errors.SUGGESTION_CLOSED,
+          data: z.object({ suggestion: readerSuggestion }),
+        },
+      })
+      .input(z.object({ id: z.string(), suggestionId: z.string() }))
+      .output(readerSuggestion),
   },
 
   attachments: {

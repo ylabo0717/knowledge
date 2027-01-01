@@ -680,6 +680,17 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     { ...suggestion, reason: '理由' },
   );
 
+  // 自分のノートには送れないので、読むだけのノートに送る
+  const correction = {
+    ...{ exact: '検索の本文', prefix: '', suffix: '', revision: theirs.revision },
+    ...{ replacement: '別の本文', reason: '理由' },
+  };
+  const corrected = await call<{ id: string }>(
+    alice.headers,
+    `POST /notes/${theirs.id}/reader-suggestions`,
+    { ...correction, replacement: 'ほかの本文' },
+  );
+
   const request = { operation: 'me.tokens.list', input: {} };
   const asked = await call<{ id: string }>(token, 'POST /operation-requests', request);
   const reviewed = await call<{ seen: string }>(
@@ -807,6 +818,11 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     'PATCH /notes/{id}/draft/relations': { add: [relation], remove: ['relation-1'] },
     'POST /notes/{id}/edit-suggestions': suggestion,
     'POST /notes/{id}/relation-suggestions': { ...relation, reason: '理由' },
+    'POST /notes/{id}/reader-suggestions': { id: theirs.id, ...correction },
+    'POST /notes/{id}/reader-suggestions/{suggestionId}/withdraw': {
+      id: theirs.id,
+      suggestionId: corrected.id,
+    },
     'POST /notes/{id}/restore': { id: trashed.id, trashGeneration: 1, dailyDate },
     'DELETE /trash/{id}': { id: trashed.id, 'if-match': '1' },
     'PUT /notes/{id}/readers/{handle}': { id: limited.id, publishedRevision: null },

@@ -13,6 +13,7 @@ import {
   type MentionCandidate,
   type MentionTarget,
   mailboxOf,
+  type NewSuggestion,
   type NoteOwner,
   type SignInOptions,
   type SiteSettings,
@@ -59,8 +60,8 @@ export type CommentRow = Omit<StoredComment, 'author'> & {
   idempotency: IdempotencyKey | null;
 };
 
-/** メモリーに持つ修正提案の行。出したトークンは ID だけを持ち、読むときに tokens から引く */
-export type SuggestionRow = Omit<Suggestion, 'origin'> & { tokenId: string };
+/** メモリーに持つ修正提案の行。出したトークンか人は ID だけを持ち、読むときに名前を引く */
+export type SuggestionRow = Omit<Suggestion, 'origin'> & Pick<NewSuggestion, 'sender'>;
 
 /** メモリーに持つ API トークンの行 */
 export interface TokenRow {

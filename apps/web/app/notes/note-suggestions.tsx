@@ -303,7 +303,7 @@ function Suggestion({
   onClose: (outcome: 'declined' | 'handled') => void;
 }) {
   const t = useTranslations('Suggestions');
-  const { content, reason, category, priority, evidence, origin, state, at } = suggestion;
+  const { content, reason, category, priority, evidence, origin, state, at, own } = suggestion;
   const { headingText, original, replacement } = content;
   const { before, after } = aroundOriginal(content);
   const named = (action: string) => t('of', { action, text: original });
@@ -326,9 +326,9 @@ function Suggestion({
         <ins className="bg-added-bg text-added no-underline">{replacement}</ins>
         {after}
       </p>
-      <p className="wrap-anywhere m-0">{reason}</p>
+      {reason !== null && <p className="wrap-anywhere m-0">{reason}</p>}
       <p className={`wrap-anywhere m-0 ${hint}`}>
-        {t('from', { name: origin.tokenName })}
+        {origin.kind === 'token' ? t('from', { name: origin.tokenName }) : origin.displayName}
         {evidence && (
           <span className="block">
             {t('evidence')}
@@ -342,7 +342,10 @@ function Suggestion({
           </span>
         )}
       </p>
-      {outcome === null ? (
+      {outcome !== null ? (
+        <Decided>{t(`outcome.${outcome}`, { published: String(published) })}</Decided>
+      ) : own ? null : (
+        // 自分が送った案は、自分では決められない（API が断る）
         <div className={actions} data-agent-confirm={t('agent')}>
           {state === 'ready' && at !== null ? (
             <Button
@@ -375,8 +378,6 @@ function Suggestion({
             {t('handle')}
           </Button>
         </div>
-      ) : (
-        <Decided>{t(`outcome.${outcome}`, { published: String(published) })}</Decided>
       )}
       {failure && outcome === null && !busy && (
         <Failure className="m-0" loginRequired={failure.loginRequired}>

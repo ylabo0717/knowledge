@@ -3,7 +3,7 @@ import type { BodyRange } from './markup.js';
 import type { RelationContent } from './relation.js';
 
 /**
- * 下書きへの提案。出した側（書き手の外部の AI）は下書きを変えず、「ここをこう直す」か「この関係を付ける」を 1 件ずつ預ける。
+ * 下書きへの提案。出した側（書き手の外部の AI と、公開中の版を読んだ人）は下書きを変えず、「ここをこう直す」か「この関係を付ける」（外部の AI だけ）を 1 件ずつ預ける。
  * 下書きに入れるかは、書き手が画面で 1 件ずつ決める
  */
 
@@ -63,20 +63,33 @@ export interface RelationSuggestion {
 /** 案の中身。種類ごとに別の形 */
 export type SuggestionContent = TextSuggestion | RelationSuggestion;
 
+export type SuggestionOrigin =
+  /** 書き手の外部の AI。baseVersion は、読んだ下書きのバージョン番号 */
+  | { kind: 'token'; userId: string; tokenId: string; tokenName: string; baseVersion: number }
+  /** 公開中の版を読んで、画面から送った人。revision は、読んだ版の番号 */
+  | { kind: 'reader'; userId: string; displayName: string; revision: number };
+
+/** 修正提案を出した側を見分けるもの。同じ人でも、手で送った案と、トークンごとの案は別に扱う */
+export type SuggestionSender =
+  { kind: 'token'; tokenId: string } | { kind: 'reader'; userId: string };
+
+export const isSameSender = (a: SuggestionSender, b: SuggestionSender): boolean =>
+  a.kind === 'token'
+    ? b.kind === 'token' && a.tokenId === b.tokenId
+    : b.kind === 'reader' && a.userId === b.userId;
+
 export interface Suggestion {
   id: string;
   noteId: string;
   content: SuggestionContent;
-  /** 直すか付ける理由 */
-  reason: string;
+  /** 直すか付ける理由。読者は書かなくてもよく、なければ null */
+  reason: string | null;
   category: SuggestionCategory | null;
   priority: SuggestionPriority | null;
   /** 根拠（参照した資料など） */
   evidence: string | null;
   /** 出した側。認証から決め、要求の本文では受け取らない */
-  origin: { kind: 'token'; userId: string; tokenId: string; tokenName: string };
-  /** 出した側が読んだ下書きのバージョン番号 */
-  baseVersion: number;
+  origin: SuggestionOrigin;
   createdAt: Date;
   status: SuggestionStatus;
   /** 閉じた人（取り下げなら、トークンの持ち主）。開いていれば null */
@@ -88,6 +101,9 @@ export interface Suggestion {
 
 /** 1 つのノートに預かる、開いている修正提案の数。書き手が 1 件ずつ読んで決められる量にとどめる */
 export const OPEN_SUGGESTIONS_MAX = 100;
+
+/** 1 人の読者が 1 つのノートに預けておける、開いている修正提案の数。1 人で、ほかの読者の分を使い切れないようにする */
+export const OPEN_READER_SUGGESTIONS_MAX = 10;
 
 /** 一覧で返す、閉じた修正提案の数 */
 export const CLOSED_SUGGESTIONS_LISTED = 100;
@@ -163,6 +179,84 @@ export function targetOf(
   const at = locate(parsed, { target, original });
   if (typeof at === 'number') return { target, at };
   return at === 'original_not_plain' ? at : 'text_not_unique';
+}
+
+/** 画面で選んだ文と、そのすぐ前とすぐ後の、画面に出ている文字 */
+export interface ReadText {
+  exact: string;
+  prefix: string;
+  suffix: string;
+}
+
+const startsOf = (text: string, part: string): number[] => {
+  const starts: number[] = [];
+  for (let at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + 1)) starts.push(at);
+  return starts;
+};
+
+/** 画面に出ない記法の字。続けて読むと、装飾やリンクをまたぐ文が現れる */
+const withoutMarks = (text: string) => text.replace(/<[^<>]*>|\]\([^()]*\)|[*_~`\\[]/g, '');
+
+const LETTER = /^[\p{L}\p{N}]$/u;
+/** 原文で隣の字 written と、画面で隣の字 shown が食い違うか。記法の字は画面に出ないので、文字と数字だけで決める */
+const differs = (written: string | undefined, shown: string | undefined) =>
+  written !== undefined && shown !== undefined && LETTER.test(written) && written !== shown;
+
+/** 文字のまま画面に出る range の中の at にある文が、読んだ文でありうるか。前後の字を、分かる所まで比べる */
+function mayBeRead(
+  body: string,
+  range: BodyRange,
+  at: number,
+  { exact, prefix, suffix }: ReadText,
+): boolean {
+  const before = body.slice(range.start, at);
+  const after = body.slice(at + exact.length, range.end);
+  return (
+    (before.endsWith(prefix) || prefix.endsWith(before)) &&
+    (after.startsWith(suffix) || suffix.startsWith(after))
+  );
+}
+
+/**
+ * 公開中の本文で読んだ文の、指し方と、位置。原文には同じ文がほかにもあるので、前後の字と食い違うものを除き、残りがちょうど 1 つで、
+ * 下書きに入れるときと同じ見分け方（locate）でも 1 つに決まるときだけ預かる。どれか分からなければ、推測せずに断る
+ */
+export function targetOfRead(
+  parsed: ParsedBody,
+  read: ReadText,
+): { target: TextTarget; at: number } | Exclude<PlaceRefusal, 'text_not_found'> {
+  const { body, blocks } = parsed;
+  const { exact, prefix, suffix } = read;
+  const starts = startsOf(body, exact);
+  // 装飾やリンクをまたいで同じ文に見える所は、原文では続いていないので比べられない
+  if (startsOf(withoutMarks(body), withoutMarks(exact)).length > starts.length) {
+    return 'text_not_unique';
+  }
+  /** ありうる所。block がなければ、文字のまま画面に出る所ではない */
+  const possible: { at: number; block?: TextBlock }[] = [];
+  for (const at of starts) {
+    const block = blocks.find(({ range }) => range.start <= at && at < range.end);
+    const range = block?.plain.find(({ start, end }) => start <= at && at + exact.length <= end);
+    if (block !== undefined && range !== undefined) {
+      if (mayBeRead(body, range, at, read)) possible.push({ at, block });
+    } else if (
+      !differs(body[at - 1], prefix.at(-1)) &&
+      !differs(body[at + exact.length], suffix[0])
+    ) {
+      possible.push({ at });
+    }
+  }
+  if (possible.every(({ block }) => block === undefined)) return 'original_not_plain';
+  const [{ at, block } = { at: -1 }, another] = possible;
+  if (block === undefined || another !== undefined) return 'text_not_unique';
+  const { heading, range } = block;
+  const target = {
+    heading,
+    paragraph: body.slice(range.start, range.end),
+    start: at - range.start,
+  };
+  if (target.paragraph.length > SUGGESTION_PARAGRAPH_MAX_LENGTH) return 'paragraph_too_long';
+  return locate(parsed, { target, original: exact }) === at ? { target, at } : 'text_not_unique';
 }
 
 /** start にある original を replacement に替えた本文 */

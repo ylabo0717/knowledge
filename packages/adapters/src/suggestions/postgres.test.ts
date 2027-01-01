@@ -158,12 +158,11 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
                   ? { kind: 'exists' }
                   : {
                       id: uuidV7Ids.newId(),
-                      tokenId,
+                      sender: { kind: 'token', tokenId, baseVersion: 0 },
                       reason: '',
                       category: null,
                       priority: null,
                       evidence: null,
-                      baseVersion: 0,
                       createdAt: at,
                     },
             ),

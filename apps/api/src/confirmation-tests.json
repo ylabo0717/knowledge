@@ -29,6 +29,10 @@
       "確かめた下書きの version が古ければ、下書きに入れずに 409 で、いまの下書きを添える。version がなければ 428"
     ]
   },
+  "POST /notes/{id}/reader-suggestions": {
+    "file": "suggestions.test.ts",
+    "titles": ["読んだあとに新しい版が公開されていれば、送らずに 409 で、いまの版の番号を返す"]
+  },
   "DELETE /notes/{id}": {
     "file": "notes.test.ts",
     "titles": [

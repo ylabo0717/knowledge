@@ -217,8 +217,7 @@ describe('下書きへの修正提案（/api/v1/notes/{id}/edit-suggestions）',
         },
         reason: '読みやすくする',
         ...about,
-        origin: { kind: 'token', tokenName: 'テスト用' },
-        baseVersion: 0,
+        origin: { kind: 'token', tokenName: 'テスト用', baseVersion: 0 },
         createdAt: expect.any(String),
         closedAt: null,
         appliedVersion: null,
@@ -227,7 +226,9 @@ describe('下書きへの修正提案（/api/v1/notes/{id}/edit-suggestions）',
     expect(await n.draft()).toEqual(before);
     expect(await n.list(n.alice.session)).toEqual({
       version: 0,
-      suggestions: [{ ...created.body, state: 'ready', at: BODY.indexOf('をを'), relation: null }],
+      suggestions: [
+        { ...created.body, own: false, state: 'ready', at: BODY.indexOf('をを'), relation: null },
+      ],
     });
 
     const applied = await n.apply(created.body.id);
@@ -739,5 +740,216 @@ describe('ほかのノートとの関係の提案（/api/v1/notes/{id}/relation-
       expect(hidden).toMatchObject({ status: 404, body: { code: 'SUGGESTION_NOT_FOUND' } });
       expect(await n.act(auth, missing, action, body, version)).toEqual(hidden);
     }
+  });
+});
+
+describe('読者からの修正提案（/api/v1/notes/{id}/reader-suggestions）', () => {
+  const MISSING = '019b0000-0000-7000-8000-000000000000';
+  interface Sent {
+    id: string;
+    status: string;
+    reason: string | null;
+    revision: number;
+  }
+  /** 公開中のノートと、それを読む bob。suggest は、公開中の 1 版目を読んで送る */
+  const published = async (body = BODY) => {
+    const api = setup();
+    const n = await api.note(body, { published: true });
+    const bob = await api.user('bob');
+    const path = `/notes/${n.id}/reader-suggestions`;
+    const suggest = (exact: string, replacement: string, more = {}, by = bob.session) =>
+      api.send<Sent>(by, `POST ${path}`, {
+        ...{ exact, prefix: '', suffix: '', revision: 1, replacement },
+        ...more,
+      });
+    const sent = async (by = bob.session) =>
+      (await api.send<{ suggestions: Sent[] }>(by, `GET ${path}`)).body.suggestions;
+    const withdraw = (id: string, by = bob.session) =>
+      api.send(by, `POST ${path}/${id}/withdraw`, {});
+    const publish = async () =>
+      api.send(
+        n.alice.session,
+        `POST /notes/${n.id}/publish`,
+        JSON.parse(await seenTarget(api.app, n.id, n.alice.session)),
+        (await n.draft()).version,
+      );
+    return { ...api, n, bob, path, suggest, sent, withdraw, publish };
+  };
+
+  it('読者が送っても下書きは変わらず、書き手が反映すると 1 か所だけが下書きで変わり、読者は結果だけを読める', async () => {
+    const { n, suggest, sent } = await published();
+    const before = await n.draft();
+    const created = await suggest('をを', 'を', { reason: '重なっています' });
+    expect(created).toMatchObject({
+      status: 201,
+      body: {
+        ...{ status: 'open', original: 'をを', replacement: 'を', reason: '重なっています' },
+        ...{ revision: 1, closedAt: null },
+      },
+    });
+    expect(await n.draft()).toEqual(before);
+    const { id } = created.body;
+    expect((await n.list(n.alice.session)).suggestions).toMatchObject([
+      {
+        ...{ id, own: false, state: 'ready', category: null, priority: null, evidence: null },
+        origin: { kind: 'reader', displayName: 'bob さん', revision: 1 },
+      },
+    ]);
+    expect((await n.apply(id)).status).toBe(200);
+    expect((await n.draft()).markdown).toBe(BODY.replace('をを', 'を'));
+    const [result] = await sent();
+    expect(result).toEqual({
+      ...created.body,
+      status: 'applied',
+      closedAt: expect.any(String),
+    });
+  });
+
+  it('同じ文がいくつもあっても、前後の文字で選んだ所を決め、決まらなければ断る', async () => {
+    const { n, suggest } = await published('鍵を回す。\n\n鍵を抜く。\n');
+    expect((await suggest('鍵を', 'かぎを')).body).toMatchObject({ code: 'TEXT_NOT_UNIQUE' });
+    const second = await suggest('鍵を', 'かぎを', { suffix: '抜く。' });
+    expect(second.status).toBe(201);
+    expect((await n.apply(second.body.id)).status).toBe(200);
+    expect((await n.draft()).markdown).toBe('鍵を回す。\n\nかぎを抜く。\n');
+  });
+
+  it.each([
+    ['見出し', '準備', '用意', 'ORIGINAL_NOT_PLAIN'],
+    ['リンクの文字', '手引き', '案内', 'ORIGINAL_NOT_PLAIN'],
+    ['表のセル', '表の字', '表の文字', 'ORIGINAL_NOT_PLAIN'],
+    ['コード', 'pnpm', 'npm', 'ORIGINAL_NOT_PLAIN'],
+    ['入れる文がリンクになる', '読む', '[読む](https://example.com)', 'REPLACEMENT_NOT_PLAIN'],
+  ])('%sは直せない', async (_, exact, replacement, code) => {
+    const { suggest, sent } = await published(
+      '# 準備\n\n[手引き](https://example.com/a)を読む。`pnpm` を使う。\n\n| 列 |\n| - |\n| 表の字 |\n',
+    );
+    expect(await suggest(exact, replacement)).toMatchObject({ status: 422, body: { code } });
+    expect(await sent()).toEqual([]);
+  });
+
+  it('替える文が元と同じか、向きを変える文字を含む案は、形の誤りで断る', async () => {
+    const { suggest } = await published();
+    for (const replacement of ['をを', 'を\u202e']) {
+      expect((await suggest('をを', replacement)).status).toBe(400);
+    }
+  });
+
+  it('読んだあとに新しい版が公開されていれば、送らずに 409 で、いまの版の番号を返す', async () => {
+    const { n, suggest, sent, publish } = await published();
+    await n.write(`${BODY}\n追記\n`);
+    expect((await publish()).status).toBe(200);
+    expect(await suggest('をを', 'を')).toMatchObject({
+      status: 409,
+      body: { code: 'REVISION_CHANGED', data: { revision: 2 } },
+    });
+    expect(await sent()).toEqual([]);
+  });
+
+  it('書き手が下書きだけを変えたあとでも送れ、下書きのことは読者に伝えない', async () => {
+    const { n, suggest, sent } = await published();
+    await n.write(BODY.replace('鍵をを用意する', '秘密の予定'));
+    const { body } = await suggest('をを', 'を');
+    expect(JSON.stringify([body, await sent()])).not.toContain('秘密');
+    expect((await n.list(n.alice.session)).suggestions).toMatchObject([{ state: 'needs_review' }]);
+    expect((await n.apply(body.id)).body).toMatchObject({ code: 'SUGGESTION_OUTDATED' });
+  });
+
+  it('読めないノートには、送ることも、送った案があることを知ることもできない', async () => {
+    const { n, send, path, user, suggest, sent, withdraw, bob } = await published();
+    const { id } = (await suggest('をを', 'を')).body;
+    const hide = await send(n.alice.session, `PUT /notes/${n.id}/visibility`, {
+      visibility: 'private',
+      ...{ publishedRevision: 1 },
+    });
+    expect(hide.status).toBe(200);
+    expect((await suggest('鍵', 'かぎ')).body).toMatchObject({ code: 'NOT_FOUND' });
+    expect((await send(bob.session, `GET ${path}`)).body).toMatchObject({ code: 'NOT_FOUND' });
+    expect(await withdraw(id)).toEqual(await withdraw(MISSING));
+    // 非公開にしたあとで反映すると、書き手だけが見える下書きの結果が読者に伝わってしまう
+    expect((await n.list(n.alice.session)).suggestions).toMatchObject([{ state: 'needs_review' }]);
+    expect(await n.apply(id)).toMatchObject({ status: 409, body: { code: 'NOTE_IS_PRIVATE' } });
+    const unpublished = await n.alice.token(['notes:draft']);
+    const draft = await send<{ id: string }>(unpublished, 'POST /notes', {
+      title: '',
+      markdown: BODY,
+    });
+    const carol = await user('carol');
+    for (const note of [draft.body.id, MISSING]) {
+      expect(
+        (await send(carol.session, `GET /notes/${note}/reader-suggestions`)).body,
+      ).toMatchObject({ code: 'NOT_FOUND' });
+    }
+    expect(await sent(carol.session)).toBeUndefined();
+  });
+
+  it('自分のノートには送れず、コメントを受け付けないノートにも送れない。送った案の取り下げはできる', async () => {
+    const { n, send, suggest, withdraw } = await published();
+    expect(await suggest('をを', 'を', {}, n.alice.session)).toMatchObject({
+      status: 403,
+      body: { code: 'FORBIDDEN' },
+    });
+    const { id } = (await suggest('をを', 'を')).body;
+    await send(n.alice.session, `PUT /notes/${n.id}/accepts-comments`, { acceptsComments: false });
+    expect((await suggest('鍵を回す', 'かぎを回す')).body).toMatchObject({
+      code: 'COMMENTS_CLOSED',
+    });
+    expect(await withdraw(id)).toMatchObject({ status: 200, body: { status: 'withdrawn' } });
+  });
+
+  it('送り直しても増えず、取り下げたあとはまた送れる。書き手が決めた案は取り下げられない', async () => {
+    const { n, suggest, sent, withdraw } = await published();
+    const first = await suggest('をを', 'を');
+    expect((await suggest('をを', 'を')).body).toEqual(first.body);
+    expect((await withdraw(first.body.id)).status).toBe(200);
+    expect((await withdraw(first.body.id)).status).toBe(200);
+    const again = await suggest('をを', 'を');
+    expect(again.body.id).not.toBe(first.body.id);
+    await n.act(n.alice.session, again.body.id, 'close', { outcome: 'declined' });
+    const refused = await withdraw(again.body.id);
+    expect(refused).toMatchObject({ status: 409, body: { code: 'SUGGESTION_CLOSED' } });
+    expect((refused.body as { data: unknown }).data).toEqual({
+      suggestion: (await sent()).find(({ id }) => id === again.body.id),
+    });
+  });
+
+  it('まだ決めていない案は、1 人 10 件まで', async () => {
+    const { suggest, sent, withdraw, user } = await published();
+    for (let i = 0; i < 10; i++) expect((await suggest('をを', `を${i}`)).status).toBe(201);
+    expect((await suggest('をを', 'を')).body).toMatchObject({ code: 'TOO_MANY_SUGGESTIONS' });
+    const carol = await user('carol');
+    expect((await suggest('をを', 'を', {}, carol.session)).status).toBe(201);
+    const [oldest] = await sent();
+    await withdraw(oldest?.id ?? '');
+    expect((await suggest('をを', 'を')).status).toBe(201);
+  });
+
+  it('共同編集者は、自分が送った案を自分では決められず、ほかの書き手が決める', async () => {
+    const { n, send, suggest, bob } = await published();
+    await send(n.alice.session, `PUT /notes/${n.id}/co-editors/bob`, {});
+    const { id } = (await suggest('をを', 'を')).body;
+    expect((await n.list(bob.session)).suggestions).toMatchObject([{ id, own: true }]);
+    expect(await n.apply(id, bob.session)).toMatchObject({ status: 403 });
+    expect(await n.act(bob.session, id, 'close', { outcome: 'handled' })).toMatchObject({
+      status: 403,
+    });
+    expect((await n.apply(id)).status).toBe(200);
+  });
+
+  it('ほかの読者には、案があることを伝えない', async () => {
+    const { suggest, sent, withdraw, user } = await published();
+    const { id } = (await suggest('をを', 'を')).body;
+    const carol = await user('carol');
+    expect(await sent(carol.session)).toEqual([]);
+    expect(await withdraw(id, carol.session)).toEqual(await withdraw(MISSING, carol.session));
+  });
+
+  it('トークンでは、送ることも読むことも取り下げることもできない', async () => {
+    const { send, path, suggest, bob } = await published();
+    const { id } = (await suggest('をを', 'を')).body;
+    const token = bob.token(['notes:read', 'notes:write', 'notes:suggest']);
+    expect((await suggest('鍵', 'かぎ', {}, token)).status).toBe(403);
+    expect((await send(token, `GET ${path}`)).status).toBe(403);
+    expect((await send(token, `POST ${path}/${id}/withdraw`)).status).toBe(403);
   });
 });

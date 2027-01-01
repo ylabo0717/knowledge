@@ -1367,7 +1367,13 @@ export class MemoryNoteRepository implements NoteRepository {
   /** 修正提案（MemorySuggestionRepository）が、書くと決める間に読むノート。なければ null */
   forSuggestion(id: string): NoteForSuggestion | null {
     const row = this.lock(id);
-    return row && this.forUpdate(row);
+    if (row === null) return null;
+    const { publishedRevision, ...note } = this.forUpdate(row);
+    return {
+      ...note,
+      publishedRevision: publishedRevision?.number ?? null,
+      acceptsComments: row.acceptsComments,
+    };
   }
 
   /** PostgreSQL の実装の「行をロックして読み直す」にあたる。ID の形が正しくなければ null */
