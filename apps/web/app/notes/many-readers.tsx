@@ -130,10 +130,10 @@ function PastedReaders({ isChosen, onAdd }: Parameters<typeof ManyReaders>[0]) {
   const format = useFormatter();
   const { authorName } = useNoteWords();
   const [text, setText] = useState('');
-  /** added は新しく足した人数。1 人に決まった人がいなければ null */
+  /** unsure は、ほかの人の姓かもしれず、探さなかった名前。added は新しく足した人数で、1 人に決まった人がいなければ null */
   const [found, setFound] = useState<
-    { matches: Match[]; added: number | null } | 'searching' | 'failed'
-  >({ matches: [], added: null });
+    { matches: Match[]; unsure: string[]; added: number | null } | 'searching' | 'failed'
+  >({ matches: [], unsure: [], added: null });
   /** 探す間に外すこともあるので、足した人数は、応答が届いたときの一覧で数える */
   const isChosenNow = useRef(isChosen);
   useLayoutEffect(() => {
@@ -146,6 +146,8 @@ function PastedReaders({ isChosen, onAdd }: Parameters<typeof ManyReaders>[0]) {
   /** 欄に残っているもののうち、決まらなかったもの。直すか消すと外れる */
   const unsettled = matches.filter(({ entry }) => entries.includes(entry));
   const missing = unsettled.filter(({ kind }) => kind === 'none');
+  const unsure =
+    typeof found === 'string' ? [] : found.unsure.filter((name) => entries.includes(name));
 
   async function add() {
     if (searching || entries.length === 0) return;
@@ -163,19 +165,16 @@ function PastedReaders({ isChosen, onAdd }: Parameters<typeof ManyReaders>[0]) {
       }
       results.push(...result.data.matches);
     }
-    const notFound = (entry: string): Match => ({ entry, kind: 'none', users: [] });
-    const matchOf = (entry: string) =>
-      results.find((match) => match.entry === entry) ?? notFound(entry);
+    const matchOf = (entry: string): Match =>
+      results.find((match) => match.entry === entry) ?? { entry, kind: 'none', users: [] };
     // 続くアドレスの人の姓だと分かったものだけを除く。黙って除くと、並べた別の人が消えたことに気づけない
     const others = maybeSurnames.filter(
       (maybe) =>
         !entries.includes(maybe.name) &&
         !matchOf(maybe.address).users.some(({ displayName }) => isSurnameOf(maybe, displayName)),
     );
-    const matches = [
-      ...entries.map(matchOf),
-      ...[...new Set(others.map(({ name }) => name))].map(notFound),
-    ];
+    const unsure = [...new Set(others.map(({ name }) => name))];
+    const matches = entries.map(matchOf);
     // 名前とメールアドレスで、同じ人を 2 回入れていることがある
     const people = new Map(
       matches.filter(isSettled).flatMap(({ users }) => users.map((user) => [user.id, user])),
@@ -183,12 +182,11 @@ function PastedReaders({ isChosen, onAdd }: Parameters<typeof ManyReaders>[0]) {
     const added = [...people.values()].filter(({ handle }) => !isChosenNow.current(handle));
     onAdd(added);
     setText(
-      matches
-        .filter((match) => !isSettled(match))
-        .map(({ entry }) => entry)
-        .join('\n'),
+      [...matches.filter((match) => !isSettled(match)).map(({ entry }) => entry), ...unsure].join(
+        '\n',
+      ),
     );
-    setFound({ matches, added: people.size > 0 ? added.length : null });
+    setFound({ matches, unsure, added: people.size > 0 ? added.length : null });
   }
 
   return (
@@ -226,6 +224,9 @@ function PastedReaders({ isChosen, onAdd }: Parameters<typeof ManyReaders>[0]) {
           <p className="wrap-anywhere m-0">
             {t('missing', { names: format.list(missing.map(({ entry }) => entry)) })}
           </p>
+        )}
+        {unsure.length > 0 && (
+          <p className="wrap-anywhere m-0">{t('unsure', { names: format.list(unsure) })}</p>
         )}
         {matches.some(({ kind }) => kind === 'self') && <p className="m-0">{t('self')}</p>}
       </div>

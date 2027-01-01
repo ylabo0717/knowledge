@@ -100,7 +100,7 @@ const expected = ({ names, reply, after, recent }: History) => {
   const left = (failed ? names : names.filter((name) => !settled.includes(name))).filter(
     (name) => name !== '佐藤' || after === 'なし' || after === '前と同じ人を足す',
   );
-  const missing = left.filter((name) => answerOf(name)[0] === 'none');
+  const missing = left.filter((name) => answerOf(name)[0] === 'none' && name !== UNSURE);
   return {
     選んだ人: [...chosen].toSorted(),
     欄: left.map((name) => name.trim()).join('\n'),
@@ -114,7 +114,12 @@ const expected = ({ names, reply, after, recent }: History) => {
         : [
             ...(missing.length > 0
               ? [
-                  `見つからなかった人: ${missing.map((name) => name.trim()).join('、')}。入力を直して、もう一度追加してください。`,
+                  `見つからなかった人: ${missing.join('、')}。入力を直して、もう一度追加してください。`,
+                ]
+              : []),
+            ...(names.includes(UNSURE)
+              ? [
+                  'まだ追加していない名前: 健太。次に入力したメールアドレスの人の姓かもしれません。別の人なら、もう一度追加してください。',
                 ]
               : []),
             ...(names.includes('自分')
