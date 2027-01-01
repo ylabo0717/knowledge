@@ -168,26 +168,31 @@ export function locate(
 }
 
 /**
- * 本文の section の中の段落に 1 か所だけある original（重なった一致も 2 か所と数える）の、指し方と、いまの位置。
+ * 本文の scope の中の段落に 1 か所だけある original（重なった一致も 2 か所と数える）の、指し方と、いまの位置。
+ * scope は段落の途中から途中まででもよく、端で切れた文はないものとして扱う（選んだ範囲の外を直さないため）。
  * 下書きに入れるときと同じ見分け方（locate）で 1 つに決まらないものは、預かっても入れられないので断る
  */
 export function targetOf(
   parsed: ParsedBody,
-  section: BodyRange,
+  scope: BodyRange,
   original: string,
 ): { target: TextTarget; at: number } | PlaceRefusal {
   const { body, blocks } = parsed;
   let target: TextTarget | undefined;
   for (const { heading, range } of blocks) {
-    if (range.start < section.start || range.start >= section.end) continue;
-    const paragraph = body.slice(range.start, range.end);
-    const start = paragraph.indexOf(original);
-    if (start < 0) continue;
-    if (target !== undefined || paragraph.includes(original, start + 1)) return 'text_not_unique';
-    target = { heading, paragraph, start };
+    const from = Math.max(range.start, scope.start);
+    const inside = body.slice(from, Math.max(from, Math.min(range.end, scope.end)));
+    const found = inside.indexOf(original);
+    if (found < 0) continue;
+    if (target !== undefined || inside.includes(original, found + 1)) return 'text_not_unique';
+    target = {
+      heading,
+      paragraph: body.slice(range.start, range.end),
+      start: from - range.start + found,
+    };
   }
   if (target === undefined) {
-    const written = body.slice(section.start, section.end).includes(original);
+    const written = body.slice(scope.start, scope.end).includes(original);
     return written ? 'original_not_plain' : 'text_not_found';
   }
   return confirmed(parsed, target, original);
