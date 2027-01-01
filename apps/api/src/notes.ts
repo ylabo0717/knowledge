@@ -329,8 +329,9 @@ function toConnectionsOutput({
       note: toConnectedNoteOutput(connected),
       evidence,
     })),
-    suggestions: suggestions.map(({ reasons, ...connected }) => ({
+    suggestions: suggestions.map(({ sharedTags, reasons, ...connected }) => ({
       note: toConnectedNoteOutput(connected),
+      sharedTags,
       reasons,
     })),
     truncated,

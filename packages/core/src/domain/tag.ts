@@ -49,6 +49,12 @@ export function uniqueTagNames(names: readonly string[]): string[] {
     .map(({ name }) => name);
 }
 
+/** mine のうち、others にもあるタグ。表記と順は mine のもの */
+export function sharedTagNames(mine: readonly string[], others: readonly string[]): string[] {
+  const keys = new Set(others.map(tagKey));
+  return mine.filter((name) => keys.has(tagKey(name)));
+}
+
 /** タグの表記 1 つと、その表記で付いたノートの数。同じタグでも表記が違えば分かれる */
 export interface TagNameCount extends Tag {
   count: number;

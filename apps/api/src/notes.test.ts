@@ -2334,6 +2334,7 @@ describe('GET /notes/{id}/connections', () => {
       suggestions: [
         {
           note: await connected(mentioned),
+          sharedTags: [],
           reasons: [
             {
               kind: 'title_mention',
