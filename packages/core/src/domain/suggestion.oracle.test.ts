@@ -355,18 +355,26 @@ oracleProperty({
   owns: ['src/domain/suggestion.ts#targetOfRead', 'src/domain/suggestion.ts#placesOf'],
   law: {
     statement:
-      '空か空白だけの文は、直す所がないので断る。前後が空なのは本文の先頭か末尾のときだけで、空白だけの前後では見分けられないので断る。',
+      '空か空白だけの文は、直す所がないので断る。前後が空なのは本文の先頭か末尾のときだけで、空白だけの前後では見分けられないので断る。文の中の空白が原文と違えば、替える文にならないので断る。',
     authority: 'issue #207（どれか分からなければ、推測せずに断る）',
-    limits: '「い」を 3 つまで並べた 1 つの段落。',
+    limits: '「い」を 3 つまで並べた 1 つの段落と、空白を挟んだ 2 字。',
   },
-  histories: ['い', 'いい', 'いいい'].flatMap((body) =>
-    [...BLANKS, 'い'].flatMap((exact) =>
-      AROUND.flatMap((prefix) => AROUND.map((suffix) => ({ body, exact, prefix, suffix }))),
+  histories: [
+    ...['い', 'いい', 'いいい'].flatMap((body) =>
+      [...BLANKS, 'い'].flatMap((exact) =>
+        AROUND.flatMap((prefix) => AROUND.map((suffix) => ({ body, exact, prefix, suffix }))),
+      ),
     ),
-  ),
+    ...['い う', 'いう', 'い  う'].map((exact) => ({
+      body: 'い う',
+      exact,
+      prefix: '',
+      suffix: '',
+    })),
+  ],
   label: (input) => JSON.stringify(Object.values(input)),
   model: ({ body, exact, prefix, suffix }) => {
-    if (exact !== 'い') return 'original_not_plain';
+    if (exact !== 'い') return exact === body ? 0 : 'original_not_plain';
     const [before, after] = [prefix, suffix].map((text) => text.split('い').length - 1);
     if ((prefix !== '' && before === 0) || (suffix !== '' && after === 0)) return 'text_not_unique';
     const reads = (length: number, text: string, count = 0) =>
@@ -378,7 +386,7 @@ oracleProperty({
   },
   driver: ({ body, ...read }, observe) => {
     const place = targetOfRead(parsed(body), read);
-    observe('指す所', typeof place === 'string' ? place : place.at);
+    observe('指す所', typeof place === 'object' ? place.at : place);
   },
   check: (_, trace, expected) =>
     differs('指す所', '空白だけでは決めない', trace[0]?.value, expected) ?? pass,

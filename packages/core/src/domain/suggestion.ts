@@ -297,10 +297,9 @@ export function targetOfRead(
   text += EDGE;
   const [found, another] = placesOf(text, read);
   if (another !== undefined) return 'text_not_unique';
-  const holds = ({ start, end }: BodyRange) =>
-    found !== undefined && start <= found && found + read.exact.length <= end;
-  const part = written.find(holds);
-  if (found === undefined || part === undefined) return 'original_not_plain';
+  if (found === undefined) return 'original_not_plain';
+  const part = written.find(({ start, end }) => start <= found && found + read.exact.length <= end);
+  if (part === undefined) return 'original_not_plain';
   const at = nthLetter(body, part.range.start, found - part.start);
   const block = blocks.find(({ range: { end } }) => at < end);
   if (block === undefined || !body.startsWith(exact, at)) return 'original_not_plain';
