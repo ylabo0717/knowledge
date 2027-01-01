@@ -871,6 +871,16 @@ describe('残しておいた画面が戻る・進むでまた出たとき（show
     }
   });
 
+  it('公開に失敗したままでも合わせ、失敗は出しておく。公開できたか分からない間は合わせない', () => {
+    const refused = run(opened(), publish, { type: 'failed', message: '失敗', unknown: false });
+    expect(run(refused.state, shownAgain(newer)).state).toEqual({
+      ...initialAutosave(newer),
+      publishTrouble: refused.state.publishTrouble,
+    });
+    const unknown = run(opened(), publish, { type: 'failed', message: '失敗', unknown: true });
+    expect(run(unknown.state, shownAgain(newer)).state).toEqual(unknown.state);
+  });
+
   it('食い違ったままなら、手元を残し、差を比べる最新だけを、離れている間に書かれたものにする', () => {
     const conflicted = run(opened(), edited('題', '打ちかけ'), save, {
       type: 'conflicted',

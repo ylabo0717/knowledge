@@ -130,16 +130,8 @@ describe('API のエラーの説明', () => {
       )
         expect(messages).toContain(shown);
     }
-    // 修正提案を下書きに入れるか見送るときのエラー。その操作を呼ぶ画面を作るときに、文言を足してここから除く
-    const beforeScreen = [
-      'PARAGRAPHS_UNAVAILABLE',
-      'SUGGESTION_CLOSED',
-      'SUGGESTION_NOT_FOUND',
-      'SUGGESTION_OUTDATED',
-    ];
-    expect(missing.filter((code) => !beforeScreen.includes(code)).sort()).toEqual([
+    expect(missing.sort()).toEqual([
       // どれも、AI やスクリプトの要求だけに起きるか、画面が文を出さずに扱う
-      'BODY_TOO_LARGE',
       'HEADING_NOT_FOUND',
       'NOT_READY',
       'ORIGINAL_NOT_PLAIN',

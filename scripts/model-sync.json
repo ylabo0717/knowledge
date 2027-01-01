@@ -2,14 +2,16 @@
   "verify-autosave": {
     "model": "apps/web/lib/testing/autosave-world.ts",
     "mirrors": {
-      "apps/web/lib/save-events.ts#refusedEvent": "6f92db545564",
+      "apps/web/lib/save-events.ts#refusedEvent": "a2591d84f913",
       "apps/web/lib/save-events.ts#createdEvent": "740469e75eac",
       "apps/web/lib/save-events.ts#updatedEvent": "7c05502117cb",
       "apps/web/lib/save-events.ts#relationsChangedEvent": "21397cd65384",
+      "apps/web/lib/save-events.ts#suggestionAppliedEvent": "515b2a6c399c",
       "apps/web/lib/save-events.ts#notWrittenEvent": "847487da7185",
-      "apps/web/app/notes/note-editor.tsx#send": "052f7e68d4b0",
+      "apps/web/app/notes/note-editor.tsx#send": "2f2833dee09a",
       "apps/web/app/notes/note-editor.tsx#Editor.loadLatest": "75d1240d4dd1",
       "apps/web/app/notes/note-editor.tsx#Editor.catchUp": "80ae92f34773",
+      "apps/web/app/notes/note-suggestions.tsx#NoteSuggestions.catchUp": "f266f1fd5c44",
       "apps/web/app/notes/publish-dialog.tsx#openChange": "c5361414045a",
       "apps/web/app/notes/publish-dialog.tsx#useBase": "2cb7fa8539a1",
       "apps/web/app/notes/publish-dialog.tsx#readPublication": "584d70c9977a",
@@ -30,7 +32,8 @@
       "packages/core/src/usecases/notes.ts#takeOverEditing": "c92cbf75bb51",
       "packages/core/src/usecases/relations.ts#changeRelations": "5351def8dc98",
       "packages/core/src/usecases/relations.ts#withRelations": "e5ae53949ee5",
-      "packages/core/src/usecases/relations.ts#relationCheck": "c4eb6c2afe00"
+      "packages/core/src/usecases/relations.ts#relationCheck": "c4eb6c2afe00",
+      "packages/core/src/usecases/suggestions.ts#applySuggestion": "2d3b0a179264"
     }
   },
   "verify-revision-sessions": {

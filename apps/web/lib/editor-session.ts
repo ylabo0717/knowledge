@@ -1,4 +1,4 @@
-import { Transaction } from '@codemirror/state';
+import { type EditorState, Transaction } from '@codemirror/state';
 import { textChanges } from './agent-tools';
 import { peopleKey } from './audience';
 import {
@@ -143,7 +143,7 @@ const sessionsOf = (id: string | null, writer: string) =>
  * - 保存できていない入力か、本文に入るのを待っている添付か、描きかけの図などが残っている原稿。書いた分を保存し終えていて note のほうが新しければ、
  *   開いた画面が shownAgain で note に合わせる
  * - note より新しい版を保存し終えている原稿。note は、その保存が済む前にサーバーが読んだ古い下書き
- * - 離れたあとで関係を付けられなかったか外せなかったと分かった、note と同じ版の原稿。続けないと、そのことがどこにも出ない
+ * - 離れたあとで、関係を付けられなかったか外せなかったか、修正提案を反映できなかったと分かった、note と同じ版の原稿。続けないと、そのことがどこにも出ない
  */
 export function sessionToContinue(
   note: { id: string; version: number } | null,
@@ -157,7 +157,8 @@ export function sessionToContinue(
         note !== null &&
         state.note.id !== null &&
         (state.note.version > note.version ||
-          (state.note.version === note.version && (removalFailed(state) || additionFailed(state)))),
+          (state.note.version === note.version &&
+            (removalFailed(state) || additionFailed(state) || state.lastSuggestion?.failure))),
     ) ??
     null
   );
@@ -228,14 +229,23 @@ export function editorSession(
   };
 
   function fire(event: AutosaveEvent, keepalive = false) {
-    const { draft } = state;
+    const { draft, saved, status } = state;
     const written = writtenAs(state);
     const step = transition(state, event);
     state = step.state;
     if (writtenAs(state) !== written) rememberWrite(screens > 0);
     if (event.type !== 'edited' && state.draft !== draft) {
+      // 断られた修正提案の分は、先に戻す。反映と同じく取り消しの履歴に入れる（片方だけでは、「元に戻す」で直す前の文が 2 つになる）
+      const refused =
+        status.kind === 'saving' &&
+        status.applying !== undefined &&
+        (event.type === 'suggestionRefused' || event.type === 'beingEdited');
       // 自動で合わせた分（ほかの人やほかの画面が書いたもの）は、「元に戻す」で消えないよう、取り消しの履歴に入れない
-      followDraft(event.type === 'loadLatest');
+      const undoable = event.type === 'loadLatest' || event.type === 'applySuggestion';
+      followDraft([
+        ...(refused ? [{ markdown: saved.markdown, undoable: true }] : []),
+        { markdown: state.draft.markdown, undoable },
+      ]);
     }
     const request = step.save;
     if (request !== null) {
@@ -262,15 +272,18 @@ export function editorSession(
    * 入力のほかで原稿が替わった（最新の内容を読み込んだ・ほかの画面の保存に合わせた）ので、本文のエディターも合わせる。
    * 待っている添付の場所を保つよう、変わった所だけを替える
    */
-  function followDraft(undoable: boolean) {
-    changeBody(session.body, ({ doc }) => {
-      const changes = textChanges(doc.toString(), state.draft.markdown);
-      if (changes.length === 0) return null;
-      return {
-        changes,
-        annotations: [followsDraft.of(true), Transaction.addToHistory.of(undoable)],
-      };
-    });
+  function followDraft(steps: readonly { markdown: string; undoable: boolean }[]) {
+    changeBody(
+      session.body,
+      ...steps.map(({ markdown, undoable }) => ({ doc }: EditorState) => {
+        const changes = textChanges(doc.toString(), markdown);
+        if (changes.length === 0) return null;
+        return {
+          changes,
+          annotations: [followsDraft.of(true), Transaction.addToHistory.of(undoable)],
+        };
+      }),
+    );
   }
 
   function changed() {

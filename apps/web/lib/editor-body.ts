@@ -72,20 +72,30 @@ export function mapDialog({ dialog }: EditorBody, changes: ChangeDesc): void {
 
 export const bodyState = (body: EditorBody): EditorState | null => body.view?.state ?? body.left;
 
-/** いまの状態から作った変更を当てる。エディターが出ていなければ残した状態に当て、その変更を返す（エディターの updateListener が動かないため） */
+/**
+ * いまの状態から作った変更を、順に当てる（後の変更は、前の変更を当てた状態から作る）。エディターの updateListener は、すべて当てたあとに 1 度だけ動く。
+ * 途中で動くと、途中の本文を入力として受け取ってしまう。エディターが出ていなければ残した状態に当て、最後の変更を返す（updateListener が動かないため）
+ */
 export function changeBody(
   body: EditorBody,
-  change: (state: EditorState) => TransactionSpec | null,
+  ...changes: ((state: EditorState) => TransactionSpec | null)[]
 ): Transaction | null {
-  const state = bodyState(body);
-  const spec = state && change(state);
-  if (state === null || spec === null) return null;
+  let state = bodyState(body);
+  if (state === null) return null;
+  const applied: Transaction[] = [];
+  for (const change of changes) {
+    const spec = change(state);
+    if (spec === null) continue;
+    const transaction = state.update(spec);
+    applied.push(transaction);
+    state = transaction.state;
+  }
+  if (applied.length === 0) return null;
   if (body.view !== null) {
-    body.view.dispatch(spec);
+    body.view.dispatch(applied);
     return null;
   }
-  const applied = state.update(spec);
-  body.left = applied.state;
-  mapDialog(body, applied.changes);
-  return applied;
+  body.left = state;
+  for (const { changes } of applied) mapDialog(body, changes);
+  return applied.at(-1) ?? null;
 }

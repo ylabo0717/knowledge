@@ -184,6 +184,10 @@ const AFTER_CONFLICT: Record<
       'app/notes/left-editor.test.tsx',
       '「最新の内容を読み込む」は、押したときに読み直した内容を入れて、保存済みにする',
     ],
+    'suggestions.apply': [
+      'app/notes/note-suggestions.test.tsx',
+      'ほかの画面が先に書いていて反映を断られたら、わけを見せ、元に戻してもほかの画面が書いた文を消さない',
+    ],
   },
   'app/requests/[id]/request-actions.tsx': {
     'operationRequests.approve': [
@@ -256,6 +260,10 @@ const AFTER_CONFLICT: Record<
     'notes.update': [
       'lib/save-events.test.ts',
       '成功なら返った下書きを渡し（送った内容と比べるのは状態遷移）、409 ならいまの下書きを食い違いとして渡す',
+    ],
+    'suggestions.apply': [
+      'app/notes/note-suggestions.test.tsx',
+      'ほかの画面が先に書いていて反映を断られたら、わけを見せ、元に戻してもほかの画面が書いた文を消さない',
     ],
   },
   'lib/site-guide-seen.ts': {

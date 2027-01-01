@@ -227,7 +227,7 @@ describe('下書きへの修正提案（/api/v1/notes/{id}/edit-suggestions）',
     expect(await n.draft()).toEqual(before);
     expect(await n.list(n.alice.session)).toEqual({
       version: 0,
-      suggestions: [{ ...created.body, state: 'ready', relation: null }],
+      suggestions: [{ ...created.body, state: 'ready', at: BODY.indexOf('をを'), relation: null }],
     });
 
     const applied = await n.apply(created.body.id);
@@ -444,7 +444,9 @@ describe('下書きへの修正提案（/api/v1/notes/{id}/edit-suggestions）',
     const { id } = (await n.suggest('をを', 'を')).body;
     const changed = BODY.replace('用意する', '用意します');
     await n.write(changed);
-    expect((await n.list(n.alice.session)).suggestions).toMatchObject([{ state: 'needs_review' }]);
+    expect((await n.list(n.alice.session)).suggestions).toMatchObject([
+      { state: 'needs_review', at: null },
+    ]);
     expect(await n.apply(id)).toMatchObject({
       status: 409,
       body: { code: 'SUGGESTION_OUTDATED', data: { reason: 'changed' } },

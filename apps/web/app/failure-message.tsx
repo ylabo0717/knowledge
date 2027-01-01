@@ -39,15 +39,17 @@ export function FailureMessage({
 export function Failure({
   children,
   className = '',
+  loginRequired,
   ref,
 }: {
   children: string;
   className?: string;
+  loginRequired?: boolean;
   ref?: Ref<HTMLParagraphElement>;
 }) {
   return (
     <p ref={ref} role="alert" className={`${className} text-danger`}>
-      <FailureMessage>{children}</FailureMessage>
+      <FailureMessage loginRequired={loginRequired}>{children}</FailureMessage>
     </p>
   );
 }
