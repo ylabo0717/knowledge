@@ -1283,7 +1283,9 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       // 読んでいる間にこの画面で保存か公開をしていれば、読んだ下書きのほうが古いかもしれないので使わない
       // 公開できたか分からない間は、どの公開先へ送ったかと照らして確かめるので、合わせない
       const settled =
-        status.kind === 'idle' && state.publishTrouble?.kind !== 'unknown' && !unsaved(state);
+        status.kind === 'idle' &&
+        (state.publishTrouble === null || state.publishTrouble.kind !== 'unknown') &&
+        !unsaved(state);
       if (state.note !== event.since) return stay(state);
       if (status.kind === 'beingEdited') return resumeEditing(state, event.current);
       if (status.kind === 'conflict' && event.current.version > status.current.version) {

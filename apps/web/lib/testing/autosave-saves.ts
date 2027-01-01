@@ -55,6 +55,7 @@ const apply = { type: 'applySuggestion', suggestion, version: 1 } as const;
 const fixed = draft('案');
 const failure = { message: 'ログインが切れた', loginRequired: true };
 const refusal = { type: 'suggestionRefused', ...failure, current: null } as const;
+const shown = { type: 'shownAgain', since: start.note, current: note(2, '他') } as const;
 
 export const saves: Scenario[] = [
   sequence('修正提案の反映は、直した本文を画面に出し、保存と同じ枠で送る', [apply], {
@@ -119,8 +120,28 @@ export const saves: Scenario[] = [
   ),
   sequence(
     '断られたあとにほかの画面で書かれた下書きへ合わせても、わけを残す',
-    [apply, refusal, { type: 'shownAgain', since: start.note, current: note(2, '他') }],
-    { state: { draft: draft('他'), lastSuggestion: { id: 's1', failure } }, label: 'saved' },
+    [apply, refusal, shown],
+    {
+      state: {
+        draft: draft('他'),
+        publishTrouble: null,
+        lastSuggestion: { id: 's1', failure },
+      },
+      label: 'saved',
+    },
+  ),
+  sequence(
+    '公開できなかったあとにほかの画面で書かれた下書きを読んだら、その続きから書く',
+    [publish, { ...lost, unknown: false }, shown],
+    {
+      state: { draft: draft('他'), publishTrouble: { kind: 'failed', message: lost.message } },
+      label: 'saved',
+    },
+  ),
+  sequence(
+    '公開できたか分からない間は、ほかの画面で書かれた下書きに合わせない',
+    [publish, lost, shown],
+    { state: { draft: start.draft, publishTrouble: unknown } },
   ),
   sequence('反映を待つ間に書き足して断られたら、書いた分を消さない', [apply, append, refusal], {
     state: { draft: next, lastSuggestion: { id: 's1', failure } },
