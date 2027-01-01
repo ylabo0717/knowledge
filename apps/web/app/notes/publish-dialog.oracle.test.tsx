@@ -33,7 +33,7 @@ oracleProperty({
   owns: [
     'app/notes/publish-dialog.tsx#Confirming',
     'app/notes/publish-dialog.tsx#usePreview',
-    'app/notes/publish-dialog.tsx#useCheck',
+    'lib/use-check.ts#useCheck',
     'app/notes/publish-dialog.tsx#Settings',
   ],
   law: {

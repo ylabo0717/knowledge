@@ -84,6 +84,7 @@ import {
 } from '../../lib/publish-confirm';
 import { publicationAudience, publicationStatus } from '../../lib/restricted-audience';
 import { losesTag } from '../../lib/revision-diff';
+import { type Check, useCheck } from '../../lib/use-check';
 import { useNoteWords } from '../../lib/use-note-words';
 import { BodyHtml } from '../body-html';
 import { CopyLink } from '../copy-link';
@@ -670,11 +671,6 @@ function AudienceIcon({ visibility }: Pick<PublishTarget, 'visibility'>) {
   return visibility === 'restricted' ? <PeopleIcon /> : <LockIcon />;
 }
 
-type Check<T> =
-  | { kind: 'pending' }
-  | { kind: 'failed'; message?: string; retry: () => void }
-  | { kind: 'ready'; value: T };
-
 /**
  * 本文の変換は公開先によらない。公開先を選び直しても見た目を残し、必要なときにリンクを調べる。
  * 変換や照会が失敗したり時間切れになったりすると、書き手は見た目やリンク先を確認できない。
@@ -709,40 +705,6 @@ function usePreview(
   const check =
     body && body.kind !== 'ready' ? body : (links ?? { kind: 'ready' as const, value: [] });
   return { preview, check };
-}
-
-function useCheck<T>(
-  run: (() => Promise<{ value: T } | { message: string }>) | null,
-): Check<T> | undefined {
-  const [attempt, setAttempt] = useState(0);
-  // 本文を戻したときや再試行でも、前の確認結果で一瞬でも確定できてはいけない。
-  const request = useMemo(() => ({ run, retry: () => setAttempt(attempt + 1) }), [run, attempt]);
-  const [answer, setAnswer] = useState<{ request: typeof request; check: Check<T> } | null>(null);
-  useEffect(() => {
-    const { run, retry } = request;
-    if (!run) return;
-    let current = true;
-    const stop = () => {
-      current = false;
-      clearTimeout(timer);
-    };
-    const finish = (check: Check<T>) => {
-      if (!current) return;
-      stop();
-      setAnswer({ request, check });
-    };
-    // 通信が終わらなくても再試行できるようにし、期限を過ぎて届いた応答は捨てる。
-    const timer = setTimeout(() => finish({ kind: 'failed', retry }), 30_000);
-    void run()
-      .then((result) => {
-        if ('value' in result) finish({ kind: 'ready', value: result.value });
-        else finish({ kind: 'failed', message: result.message, retry });
-      })
-      .catch(() => finish({ kind: 'failed', retry }));
-    return stop;
-  }, [request]);
-  if (!run) return;
-  return answer?.request === request ? answer.check : { kind: 'pending' };
 }
 
 /**
