@@ -293,7 +293,7 @@ HTML_ATTACHMENT_SCRIPTS=false
   ```bash
   docker compose exec postgres psql -U knowledge -d knowledge \
     -c 'update attachments set preview_failures = 0' \
-    -c 'delete from attachment_previews where pdf_storage_key is null'
+    -c 'delete from attachment_previews where cover_storage_key is null'
   ```
 
 - `gotenberg` の停止中は「プレビューを準備中」と表示され、再開後に変換が始まる。ファイルはいつでもダウンロードできる。
@@ -313,6 +313,7 @@ HTML_ATTACHMENT_SCRIPTS=false
   ```
 
 - `reader` の停止中に受け付けたファイルは再開後に読み取る。ファイルはいつでもダウンロードできる。
+- 幅が 1600px を超える写真は、`reader` が約 1 分で小さくし、以後はノートを読む人に小さいほうを送る。小さくできない写真は元のまま送る。失敗の記録は、「Word と PowerPoint の表示」の SQL で削除する。
 
 [目次に戻る](#目次)
 
@@ -751,7 +752,7 @@ SQL
 docker compose exec postgres psql -U knowledge -d knowledge \
   -c 'update attachments set content_failures = 0, content_read_at = null where content_read_at is not null and extracted_text is null' \
   -c 'update attachments set preview_failures = 0' \
-  -c 'delete from attachment_previews where pdf_storage_key is null'
+  -c 'delete from attachment_previews where cover_storage_key is null'
 ```
 
 ### ログを見る
@@ -793,7 +794,7 @@ docker compose logs --no-log-prefix api | jq -c -R 'fromjson? | select(.properti
 | `postgres`       | PostgreSQL でデータを管理する。拡張機能として pg_bigm と pgvector を使う                                                                                      |
 | `versitygw`      | S3 互換ストレージに添付ファイルを保存する                                                                                                                     |
 | `gotenberg`      | LibreOffice で Word と PowerPoint の添付ファイルをプレビュー用の PDF に変換する                                                                               |
-| `reader`         | PDF・Word・PowerPoint・HTML・テキストの添付ファイルから検索用のテキストを抽出し、PDF から表紙を取り出す                                                       |
+| `reader`         | PDF・Word・PowerPoint・HTML・テキストの添付ファイルから検索用のテキストを抽出し、PDF から表紙を取り出し、幅の広い写真を小さくする                             |
 | `otel-collector` | 監視を有効にした場合にメトリクスを収集し、Prometheus に提供する                                                                                               |
 | `create-bucket`  | `api` と `worker` が使うストレージのアカウントとバケットを作成して終了する                                                                                    |
 

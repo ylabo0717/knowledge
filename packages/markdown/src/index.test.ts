@@ -1157,6 +1157,21 @@ describe('renderNote', () => {
       );
     });
 
+    it('読む画面から写した、小さくした写真のアドレスで書いても、本体として扱う', async () => {
+      expect(await html(`![配線](${src}?variant=small)`, 1600)).toBe(
+        await html(`![配線](${src})`, 1600),
+      );
+      const url = `https://knowledge.example.com${src}`;
+      expect(await html(`![配線](${url}?variant=small)`, 1600)).toBe(
+        await html(`![配線](${url})`, 1600),
+      );
+    });
+
+    it('添付でない画像のアドレスは、同じ印が付いていても変えない', async () => {
+      const other = '/icon.svg?variant=small';
+      expect(await html(`![印](${other})`, 1600)).toContain(`src="${other}"`);
+    });
+
     it('小さくしない画像には、選ばせるものを書かない', async () => {
       expect(await html(`![配線](${src})`, null)).not.toContain('srcset');
     });

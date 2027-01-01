@@ -293,7 +293,7 @@ The `gotenberg` image is approx. 430 MB on download and approx. 1.5 GB uncompres
   ```bash
   docker compose exec postgres psql -U knowledge -d knowledge \
     -c 'update attachments set preview_failures = 0' \
-    -c 'delete from attachment_previews where pdf_storage_key is null'
+    -c 'delete from attachment_previews where cover_storage_key is null'
   ```
 
 - While `gotenberg` is stopped, "Preparing preview" is displayed, and conversion resumes after restart. Files can be downloaded at any time.
@@ -313,6 +313,7 @@ The `gotenberg` image is approx. 430 MB on download and approx. 1.5 GB uncompres
   ```
 
 - Files received while `reader` is stopped are read after restart. Files can be downloaded at any time.
+- `reader` shrinks photos wider than 1600 px about 1 minute after upload. Readers of a note then receive the smaller version. Photos that cannot be shrunk are sent as they are. To delete failure records, use the SQL in "Displaying Word and PowerPoint".
 
 [Back to Table of Contents](#table-of-contents)
 
@@ -751,7 +752,7 @@ Restore the file from `objects.tar` and clear the failure records with the SQL b
 docker compose exec postgres psql -U knowledge -d knowledge \
   -c 'update attachments set content_failures = 0, content_read_at = null where content_read_at is not null and extracted_text is null' \
   -c 'update attachments set preview_failures = 0' \
-  -c 'delete from attachment_previews where pdf_storage_key is null'
+  -c 'delete from attachment_previews where cover_storage_key is null'
 ```
 
 ### Viewing logs
@@ -793,7 +794,7 @@ docker compose logs --no-log-prefix api | jq -c -R 'fromjson? | select(.properti
 | `postgres`       | Manages data with PostgreSQL. Uses pg_bigm and pgvector as extensions                                                                                              |
 | `versitygw`      | Stores attachments in S3-compatible storage                                                                                                                        |
 | `gotenberg`      | Converts Word and PowerPoint attachments into preview PDFs using LibreOffice                                                                                       |
-| `reader`         | Extracts text for search from PDF, Word, PowerPoint, HTML, and text attachments, and extracts cover pages from PDFs                                                |
+| `reader`         | Extracts text for search from PDF, Word, PowerPoint, HTML, and text attachments, and extracts cover pages from PDFs, and shrinks wide photos                       |
 | `otel-collector` | Collects metrics when monitoring is enabled and provides them to Prometheus                                                                                        |
 | `create-bucket`  | Creates storage accounts and buckets used by `api` and `worker`, then exits                                                                                        |
 

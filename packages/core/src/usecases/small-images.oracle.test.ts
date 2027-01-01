@@ -1,5 +1,6 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import type { Attachment, StoredImage } from '../domain/attachment.js';
+import { smallImageWidth } from '../domain/small-image.js';
 import type {
   AttachmentRepository,
   CommentRepository,

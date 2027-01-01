@@ -851,6 +851,20 @@ function rehypeFileSlots(options: RenderOptions, markdown: string) {
   };
 }
 
+/** 小さくした写真を読む URL の終わり */
+const SMALL_VARIANT = '?variant=small';
+
+/**
+ * 小さくした写真の URL なら、本体の URL にする。読む画面で「画像のアドレスをコピー」すると小さいほうの URL になり、
+ * そのまま本文に書かれると、拡大しても元の細かさで見られない
+ */
+function originalImageUrl(src: string): string {
+  if (!src.endsWith(SMALL_VARIANT) || !URL.canParse(src, PAGE_URL)) return src;
+  return FILE_PATH.test(new URL(src, PAGE_URL).pathname)
+    ? src.slice(0, -SMALL_VARIANT.length)
+    : src;
+}
+
 /** 本文の画像が画面に占める幅。狭い画面では画面の幅、広い画面では本文の幅（画面の globals.css の note-body）までになる */
 const BODY_SIZES = '(max-width: 48rem) 100vw, 48rem';
 
@@ -863,6 +877,8 @@ function rehypeFileImages(options: RenderOptions) {
   return () => (tree: HastRoot) => {
     visit(tree, 'element', (node: Element, index, parent) => {
       if (node.tagName !== 'img' || parent === undefined || index === undefined) return;
+      const { src } = node.properties;
+      if (typeof src === 'string') node.properties.src = originalImageUrl(src);
       const file = fileOf(node);
       if (file === undefined) return;
       if (isImageFile(file, options)) {
@@ -870,7 +886,7 @@ function rehypeFileImages(options: RenderOptions) {
         if (known?.kind === 'image' && known.imageSize !== null) {
           Object.assign(node.properties, known.imageSize, { loading: 'lazy' });
           if (known.smallWidth) {
-            node.properties.srcSet = `${file.path}?variant=small ${known.smallWidth}w, ${file.path} ${known.imageSize.width}w`;
+            node.properties.srcSet = `${file.path}${SMALL_VARIANT} ${known.smallWidth}w, ${file.path} ${known.imageSize.width}w`;
             node.properties.sizes = BODY_SIZES;
           }
         }
