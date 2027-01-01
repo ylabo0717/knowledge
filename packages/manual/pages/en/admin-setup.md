@@ -25,6 +25,8 @@ Select **Login**.
 2. Choose whether new users can start using the site as soon as they log in or need an admin's approval first.
 3. Select **Save**.
 
+To tell people who enter an address that isn't allowed which addresses work or who to ask, fill in **Message shown when an email address is rejected**. People who aren't logged in can see this message.
+
 Ask someone else to try logging in to check your settings.
 
 ## Troubleshooting

@@ -338,7 +338,10 @@ describe('requestLoginCode', () => {
       'attacker@evil.example,x@example.com',
       'attacker@evil.example;x@example.com',
     ]) {
-      expect(await requestLoginCode(deps, email)).toEqual({ kind: 'domain_not_allowed' });
+      expect(await requestLoginCode(deps, email)).toEqual({
+        kind: 'domain_not_allowed',
+        guide: '',
+      });
     }
     expect(codes.size).toBe(0);
     expect(sent).toEqual([]);
@@ -474,6 +477,7 @@ describe('login', () => {
     };
     expect(await requestLoginCode(after, 'alice@example.com')).toEqual({
       kind: 'domain_not_allowed',
+      guide: '',
     });
     expect(sent).toEqual([]);
     expect(await login(after, challenge, code)).toEqual({ kind: 'failed' });

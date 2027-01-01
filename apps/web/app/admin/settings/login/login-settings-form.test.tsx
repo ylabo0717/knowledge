@@ -29,6 +29,7 @@ afterEach(async () => {
 const opened: ManagedLoginSettings = {
   emailDomains: ['example.com'],
   requireApproval: true,
+  emailGuide: '',
   managedByEnv: [],
 };
 const show = (initial: ManagedLoginSettings) =>
@@ -39,22 +40,29 @@ const show = (initial: ManagedLoginSettings) =>
       </WithMessages>,
     ),
   );
-const domains = () => document.querySelector<HTMLTextAreaElement>('[name=emailDomains]');
-const type = (value: string) =>
+type FieldName = 'emailDomains' | 'emailGuide';
+const field = (name: FieldName) =>
+  document.querySelector<HTMLTextAreaElement>(`textarea[name=${name}]`);
+const domains = () => field('emailDomains');
+const type = (value: string, name: FieldName = 'emailDomains') =>
   act(async () => {
-    const field = domains();
+    const element = field(name);
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
-      field,
+      element,
       value,
     );
-    field?.dispatchEvent(new Event('input', { bubbles: true }));
+    element?.dispatchEvent(new Event('input', { bubbles: true }));
   });
 const save = () => act(async () => document.querySelector('form')?.requestSubmit());
 const alertText = () => document.querySelector('[role=alert]')?.textContent;
 
 describe('LoginSettingsForm', () => {
   it('ドメインをそろえて重なりを除き、開いたときの設定と一緒に送る', async () => {
-    const next = { emailDomains: ['example.com', 'b.example'], requireApproval: true };
+    const next = {
+      emailDomains: ['example.com', 'b.example'],
+      requireApproval: true,
+      emailGuide: '',
+    };
     update.mockResolvedValueOnce({ ...next, managedByEnv: [] });
     await show(opened);
     await type(' Example.com\n\n@b.example、example.com ');
@@ -83,7 +91,12 @@ describe('LoginSettingsForm', () => {
   });
 
   it('ほかの管理者が先に変えていたら、保存せずに最新の設定を見せる', async () => {
-    const current = { emailDomains: [], requireApproval: false, managedByEnv: [] };
+    const current = {
+      emailDomains: [],
+      requireApproval: false,
+      emailGuide: '@example.com を使う',
+      managedByEnv: [],
+    };
     update.mockRejectedValueOnce(
       new ORPCError('CONFLICT', { defined: true, status: 409, data: { current } }),
     );
@@ -94,6 +107,7 @@ describe('LoginSettingsForm', () => {
     expect([...document.querySelectorAll('dd')].map((dd) => dd.textContent)).toEqual([
       'なし',
       'すぐに利用できる',
+      '@example.com を使う',
     ]);
   });
 
@@ -108,13 +122,35 @@ describe('LoginSettingsForm', () => {
     expect(update).toHaveBeenCalledWith({
       emailDomains: ['example.com'],
       requireApproval: true,
+      emailGuide: '',
       base: initial,
     });
   });
 
-  it('すべて環境変数で決めていれば、保存するものがないのでフォームを出さない', async () => {
-    await show({ ...opened, managedByEnv: ['emailDomains', 'requireApproval'] });
-    expect(document.querySelector('form')).toBeNull();
+  it('ほかをすべて環境変数で決めていても、断るときの案内は変えられる', async () => {
+    const initial: ManagedLoginSettings = {
+      ...opened,
+      managedByEnv: ['emailDomains', 'requireApproval'],
+    };
+    update.mockResolvedValueOnce({ ...initial, emailGuide: '@example.com を使う' });
+    await show(initial);
     expect(document.body.textContent).toContain('LOGIN_REQUIRE_APPROVAL');
+    await type(' @example.com を使う ', 'emailGuide');
+    await save();
+    expect(update).toHaveBeenCalledWith({
+      emailDomains: ['example.com'],
+      requireApproval: true,
+      emailGuide: '@example.com を使う',
+      base: initial,
+    });
+  });
+
+  it('長すぎる案内は、送らずに知らせ、書いたものを残す', async () => {
+    await show(opened);
+    await type('あ'.repeat(501), 'emailGuide');
+    await save();
+    expect(update).not.toHaveBeenCalled();
+    expect(alertText()).toContain('500 文字まで');
+    expect(field('emailGuide')?.value).toHaveLength(501);
   });
 });

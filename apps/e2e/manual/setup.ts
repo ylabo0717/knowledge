@@ -72,7 +72,7 @@ export default async function setup({ projects: [project] }: FullConfig) {
       },
     });
     await call(page, 'PATCH', '/admin/settings/login', {
-      data: { base: login, emailDomains: ['example.com'], requireApproval: false },
+      data: { base: login, emailDomains: ['example.com'], requireApproval: false, emailGuide: '' },
     });
     await page.context().storageState({ path: sessionFile(admin) });
 

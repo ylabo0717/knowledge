@@ -29,6 +29,22 @@ function isLoginLimit(error: unknown): error is ORPCError<'TOO_MANY_LOGIN_ATTEMP
   return error instanceof ORPCError && error.defined && error.code === 'TOO_MANY_LOGIN_ATTEMPTS';
 }
 
+/** 使えないアドレスを断られたときの、管理者が決めた案内。決めていないか、ほかの失敗なら空 */
+function refusalGuide(error: unknown): string {
+  const refused = (e: unknown): e is ORPCError<'EMAIL_DOMAIN_NOT_ALLOWED', { guide: string }> =>
+    e instanceof ORPCError && e.defined && e.code === 'EMAIL_DOMAIN_NOT_ALLOWED';
+  return refused(error) ? error.data.guide : '';
+}
+
+function LoginAlert({ message, guide }: { message: string; guide: string }) {
+  return (
+    <div role="alert" className="flex flex-col gap-2">
+      <p className="m-0 text-danger">{message}</p>
+      {guide && <p className="wrap-anywhere m-0 whitespace-pre-line">{guide}</p>}
+    </div>
+  );
+}
+
 function useLoginError() {
   const t = useTranslations('LoginForm');
   const locale = useLocale();
@@ -62,7 +78,7 @@ export function LoginForm({ sso }: { sso?: ReactNode }) {
   const errorMessage = useLoginError();
   /** コードを送ったアドレス。null ならまだ送っていない */
   const [sentTo, setSentTo] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; guide: string } | null>(null);
   const [pending, setPending] = useState(false);
 
   async function requestCode(event: FormEvent<HTMLFormElement>) {
@@ -73,7 +89,10 @@ export function LoginForm({ sso }: { sso?: ReactNode }) {
     const result = await safe(browserApi.auth.requestCode({ email, locale }));
     setPending(false);
     if (result.error === null) setSentTo(email);
-    else setError(errorMessage(result.error, 'requestLimit'));
+    else {
+      const { error } = result;
+      setError({ message: errorMessage(error, 'requestLimit'), guide: refusalGuide(error) });
+    }
   }
 
   if (sentTo !== null) {
@@ -110,11 +129,7 @@ export function LoginForm({ sso }: { sso?: ReactNode }) {
           autoFocus={sso === undefined}
         />
       </Field>
-      {error && (
-        <p role="alert" className="text-danger">
-          {error}
-        </p>
-      )}
+      {error && <LoginAlert {...error} />}
       <Button type="submit" tone={sso === undefined ? 'primary' : 'default'} disabled={pending}>
         <SendIcon />
         {t('sendCode')}
@@ -167,6 +182,7 @@ function CodeStep({
   /** rejected はコードが違ったときだけ true。マスを赤くするのはこのときだけ（通信やコードの送り直しの失敗では赤くしない） */
   const [error, setError] = useState<{
     message: string;
+    guide: string;
     rejected: boolean;
   } | null>(null);
   const [requestLimit, setRequestLimit] = useState<string | null>(null);
@@ -194,7 +210,7 @@ function CodeStep({
       return;
     }
     const rejected = code === 'LOGIN_FAILED';
-    setError({ message: errorMessage(result.error, 'checkLimit'), rejected });
+    setError({ message: errorMessage(result.error, 'checkLimit'), guide: '', rejected });
     if (!rejected) return;
     setCode('');
     setFailures((n) => n + 1);
@@ -211,7 +227,7 @@ function CodeStep({
     } else {
       const message = errorMessage(result.error, 'requestLimit');
       if (isLoginLimit(result.error)) setRequestLimit(message);
-      else setError({ message, rejected: false });
+      else setError({ message, guide: refusalGuide(result.error), rejected: false });
     }
   }
 
@@ -246,11 +262,7 @@ function CodeStep({
           readOnly={pending}
         />
       </div>
-      {error && (
-        <p role="alert" className="text-danger">
-          {error.message}
-        </p>
-      )}
+      {error && <LoginAlert message={error.message} guide={error.guide} />}
       {requestLimit && (
         <p role="alert" className="text-danger">
           {requestLimit}

@@ -285,7 +285,10 @@ describe('ログインのコード（POST /api/v1/auth/code）', () => {
     const res = await post('/auth/code', { email: 'alice@example.org' });
     expect(res.status).toBe(422);
     expect(res.headers.get('content-type')).toBe('application/problem+json');
-    expect(await res.json()).toMatchObject({ code: 'EMAIL_DOMAIN_NOT_ALLOWED' });
+    expect(await res.json()).toMatchObject({
+      code: 'EMAIL_DOMAIN_NOT_ALLOWED',
+      data: { guide: '' },
+    });
     expect(res.headers.get('set-cookie')).toBeNull();
     expect(mailer.sent).toEqual([]);
   });

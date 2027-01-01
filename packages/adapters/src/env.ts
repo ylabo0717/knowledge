@@ -1,11 +1,6 @@
 import { isIPv6 } from 'node:net';
 import { domainToUnicode } from 'node:url';
-import {
-  emailDomain,
-  type LoginSettings,
-  type OutboundPolicy,
-  parseAddressList,
-} from '@knowledge/core';
+import { emailDomain, type LoginEnv, type OutboundPolicy, parseAddressList } from '@knowledge/core';
 
 /** 記号を %40 の形で書いた値として読めるか */
 function decodable(written: string): boolean {
@@ -69,7 +64,7 @@ export function flagFromEnv(env: Env, name: string): boolean | undefined {
 }
 
 /** 環境変数で決めたログインの設定（LOGIN_EMAIL_DOMAINS はカンマ区切り）。空の項目は省き、管理画面で決める */
-export function loginSettingsFromEnv(env: Env): Partial<LoginSettings> {
+export function loginSettingsFromEnv(env: Env): LoginEnv {
   const written = [...parseAddressList(env.LOGIN_EMAIL_DOMAINS)];
   // 画面から同じ値を送り返して照合できるよう、画面の入力と同じく、先頭の @ と重なりを除いて形を確かめる
   const emailDomains = [...new Set(written.map((domain) => domain.replace(/^@/, '')))];

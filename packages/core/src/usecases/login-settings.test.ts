@@ -5,6 +5,7 @@ import {
   admitsCodeLogin,
   anyoneCanLogin,
   getLoginSettings,
+  type LoginEnv,
   loginSettings,
   updateLoginSettings,
   usesCodeLogin,
@@ -23,7 +24,7 @@ const sso = {
 /** 保存した設定を 1 つ持つ。管理者のアドレスは boss@example.com */
 function setup(
   initial: LoginSettings | null = null,
-  options: { loginEnv?: Partial<LoginSettings>; adminEmails?: string[]; sso?: boolean } = {},
+  options: { loginEnv?: LoginEnv; adminEmails?: string[]; sso?: boolean } = {},
 ) {
   const { settingGroups, state, audits } = memorySettingGroup('login', initial);
   const deps = {
@@ -37,9 +38,14 @@ function setup(
   return { deps, state, audits };
 }
 
-const settings = (emailDomains: string[], requireApproval = false): LoginSettings => ({
+const settings = (
+  emailDomains: string[],
+  requireApproval = false,
+  emailGuide = '',
+): LoginSettings => ({
   emailDomains,
   requireApproval,
+  emailGuide,
 });
 
 describe('loginSettings', () => {
@@ -123,6 +129,23 @@ describe('updateLoginSettings', () => {
     });
     expect(state.stored).toEqual(current);
     expect(audits).toEqual([]);
+  });
+
+  it('断るときの案内は、環境変数でほかを決めていても変えられ、先に変えられていれば断る', async () => {
+    const loginEnv = { emailDomains: ['example.com'], requireApproval: false };
+    const { deps, state } = setup(null, { loginEnv });
+    const before = settings(['example.com']);
+    const next = { ...before, emailGuide: '使えるアドレスは @example.com です' };
+    expect(await updateLoginSettings(deps, admin, next, before)).toEqual({
+      kind: 'saved',
+      view: { settings: next, managedByEnv: ['emailDomains', 'requireApproval'] },
+    });
+    expect(state.stored).toEqual({ ...settings([]), emailGuide: next.emailGuide });
+    const late = { ...before, emailGuide: '別の案内' };
+    expect(await updateLoginSettings(deps, admin, late, before)).toMatchObject({
+      kind: 'changed',
+      current: { settings: next },
+    });
   });
 
   it('読んでから書くまでの間にほかの管理者が変えたら、その設定を返す', async () => {
