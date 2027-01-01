@@ -12,6 +12,8 @@ export default defineConfig({
   projects: undefined,
   webServer: [],
   globalSetup: './manual/setup.ts',
+  // 外への接続を確かめるのは、サーバーを起動するテストだけ
+  globalTeardown: undefined,
   // 前のページのノートを片付けてから、次を撮る
   workers: 1,
   fullyParallel: false,

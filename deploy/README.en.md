@@ -408,6 +408,11 @@ tar -xzf knowledge-<version>.tar.gz -C . --strip-components=1
 
 Compare the new `.env.example` with current `.env` to check for added settings. Pull new images and apply updates while keeping services running. Re-reading configuration files like `Caddyfile` requires a final restart.
 
+When updating from v0.2.0 or earlier, if you added services or published ports in `compose.override.yaml`, specify `networks` before the next step. The network that connects the services has changed, and services without this setting can no longer communicate with knowledge.
+
+- For services that communicate with knowledge, specify `networks: [inside]`.
+- For services that also communicate with external networks, and for services where you added `ports`, specify `networks: [inside, outside]`.
+
 ```bash
 docker compose pull
 docker compose up -d
@@ -461,11 +466,13 @@ docker compose restart caddy gotenberg otel-collector
 
 Because data immediately after shutdown is restored, invalidating sessions or tokens is unnecessary, so `restore.sh` is not used. After verifying operation, delete unencrypted `$backup` or retake an encrypted backup.
 
-When reverting to a previous version, similarly extract previous distribution files, delete and recreate volumes, and restore pre-update backups.
+When reverting to a previous version, similarly extract previous distribution files, delete and recreate volumes, and restore pre-update backups. For settings to fix before startup, see [Reverting to a Previous Version](#reverting-to-a-previous-version).
 
 #### Reverting to a Previous Version
 
 Overwrite and extract previous distribution files, and compare that version's `.env.example` with current `.env`. Restore deleted settings before startup if any exist. For example, versions prior to separating storage admin keys require `S3_ACCESS_KEY_ID=knowledge`. Startup fails if configuration is insufficient.
+
+When reverting to v0.2.0 or earlier, remove `inside` and `outside` from `compose.override.yaml` before startup. The previous `compose.yaml` does not have these networks, and startup fails if they are still specified.
 
 Run `docker compose up -d` followed by `docker compose restart caddy gotenberg otel-collector`. The database retains the updated schema. If the previous version cannot use this schema, leave the old release files in place and [restore from the pre-update backup](#restore-from-a-backup). **You will lose all data written since the update.**
 
@@ -809,5 +816,7 @@ docker compose logs --no-log-prefix api | jq -c -R 'fromjson? | select(.properti
 | `create-bucket`  | Creates storage accounts and buckets used by `api` and `worker`, then exits                                                                                        |
 
 `api` and `worker` start after `migrate` and `create-bucket` exit normally. Only `worker` can connect to `gotenberg` and `reader`, and only `api`, `worker`, and `caddy` can connect to `otel-collector`. These connection destinations cannot access external networks.
+
+Only `api`, `worker`, and `caddy` can access external networks. The others, such as `web`, `postgres`, and `versitygw`, join only the `inside` network that connects the services. To add a service in `compose.override.yaml` that communicates with the knowledge services, specify `networks: [inside]`. Add `outside` as well if it needs external access.
 
 [Back to Table of Contents](#table-of-contents)

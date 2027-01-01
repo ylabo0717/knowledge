@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import { DRAIN_LIMIT_MS } from '../apps/api/src/drain.ts';
 import { STOP_LIMIT_MS } from '../apps/worker/src/register-job.ts';
 import { OFFICE_CONVERT_TIMEOUT_MS } from '../packages/adapters/src/office/gotenberg.ts';
@@ -92,6 +93,17 @@ describe('本番の compose.yaml', () => {
     expect(command).toContain('"log_error_verbosity=terse"');
     // 遅い SQL は値ごとログに出る。pg_stat_statements は値を印に替えて残す
     expect(command).not.toMatch(/log_min_duration|log_statement|log_parameter|auto_explain/);
+  });
+
+  it('外へ出られるのは、メールや Webhook を送る api と worker と、外から開く caddy だけ。ほかのサービスは、外へ出られないネットワークだけにつながる', () => {
+    const { services, networks } = parse(compose, { merge: true });
+    // networks を書かないサービスは、外へ出られる default につながる
+    const open = serviceNames.filter((name) =>
+      (services[name].networks ?? ['default']).some(
+        (network: string) => networks[network]?.internal !== true,
+      ),
+    );
+    expect(open).toEqual(['api', 'worker', 'caddy']);
   });
 
   it.each([
