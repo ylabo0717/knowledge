@@ -33,7 +33,7 @@ export class PostgresLinkCardRepository implements LinkCardRepository {
   async replaceNote(
     noteId: string,
     urls: string[],
-    { now, staleBefore }: { now: Date; staleBefore: Date },
+    { now, staleBefore }: { now: Date; staleBefore: Date | null },
   ): Promise<void> {
     await this.db.transaction(async (tx) => {
       if (urls.length > 0) {
@@ -60,14 +60,16 @@ export class PostgresLinkCardRepository implements LinkCardRepository {
                   linkCards.url,
                   added.map(({ url }) => url),
                 ),
-                and(
-                  isNull(linkCards.nextAttemptAt),
-                  or(
-                    isNull(linkCards.readAt),
-                    lt(linkCards.readAt, staleBefore),
-                    lt(linkCards.readAt, noteLinkCards.addedAt),
-                  ),
-                ),
+                staleBefore
+                  ? and(
+                      isNull(linkCards.nextAttemptAt),
+                      or(
+                        isNull(linkCards.readAt),
+                        lt(linkCards.readAt, staleBefore),
+                        lt(linkCards.readAt, noteLinkCards.addedAt),
+                      ),
+                    )
+                  : undefined,
               ),
             ),
           );

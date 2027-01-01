@@ -14,7 +14,7 @@ export * from './domain/identifier.js';
 export { imageSize } from './domain/image-size.js';
 export * from './domain/insights.js';
 export * from './domain/like.js';
-export type { LinkPageFailure } from './domain/link-card.js';
+export { LINK_CARD_SLOT, type LinkPageFailure } from './domain/link-card.js';
 export * from './domain/locale.js';
 export * from './domain/mail-server.js';
 export * from './domain/mail-template.js';

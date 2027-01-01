@@ -3,10 +3,11 @@ import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { MemoryStorageCleanupRepository } from '../storage-cleanups/memory.js';
 import { MemoryLinkCardRepository } from './memory.js';
 
-/** 手。1+ はノート 1 に URL を書いて公開、1- は URL を外して公開。「間に 2+」は、読む URL を取り出してから結果を保存するまでにノート 2 が使い始める。読むのは、読む時刻の来ているときだけ */
+/** 手。1+ はノート 1 に URL を書いて公開、1- は URL を外して公開、1c は URL のあるノート 1 へのコメントの書き込み。「間に 2+」は、読む URL を取り出してから結果を保存するまでにノート 2 が使い始める。読むのは、読む時刻の来ているときだけ */
 const MOVES = [
   '1+',
   '1-',
+  '1c',
   '2+',
   '2-',
   '読む',
@@ -47,13 +48,15 @@ function expectedOf(moves: Move[]) {
   return moves.map((move, i) => {
     const note = move[0] ?? '';
     const isDue = card !== null && card.due !== null && card.due <= i * HOUR;
-    if (move === '1+' || move === '2+') {
+    if (move === '1+' || move === '2+' || move === '1c') {
       const added = users.get(note);
       users.set(note, added ?? i);
       card ??= { image: null, readAt: null, stale: false, due: i * HOUR, attempts: 0 };
       if (
         added === undefined ||
-        (card.due === null && (card.readAt === null || card.stale || card.readAt < added))
+        (move !== '1c' &&
+          card.due === null &&
+          (card.readAt === null || card.stale || card.readAt < added))
       ) {
         card.due = i * HOUR;
         card.attempts = 0;
@@ -119,7 +122,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      'カードは、使うノートが 1 つでもある間だけ残る。相手のページを読むのは、ノートが使い始めたとき・使い始めてから読めていないとき・古くなってから公開したときだけで、前から使うノートの公開では、待っている間の予約を早めない。ノートには、使い始めてから取り出して、読めたものだけを見せ、ほかのノートが先に使っていたかを分からせない。使っている画像は消さず、使わなくなった画像はすべて回収する。読み直しに失敗しても前の画像を残す。',
+      'カードは、使うノートが 1 つでもある間だけ残る。相手のページを読むのは、ノートが使い始めたとき・使い始めてから読めていないとき・古くなってから公開したときだけで、前から使うノートの公開では、待っている間の予約を早めない。コメントを書いても、前から使う URL は読み直さない。ノートには、使い始めてから取り出して、読めたものだけを見せ、ほかのノートが先に使っていたかを分からせない。使っている画像は消さず、使わなくなった画像はすべて回収する。読み直しに失敗しても前の画像を残す。',
     authority: 'LinkCardRepository のコメント',
     limits: `2 つのノートが同じ 1 つの URL を使う、${LENGTH} 手の順番。読む間に割り込むのは、ノート 2 の使い始めだけ。PostgreSQL は共通テストで確かめる。`,
   },
@@ -144,6 +147,8 @@ oracleProperty({
       const [due] = await cards.listDue(now, 10);
       if (move === '1+' || move === '2+') {
         await cards.replaceNote(move[0] ?? '', [URL_A], { now, staleBefore });
+      } else if (move === '1c') {
+        await cards.replaceNote('1', [URL_A], { now, staleBefore: null });
       } else if (move === '1-' || move === '2-') {
         await cards.replaceNote(move[0] ?? '', [], { now, staleBefore });
       } else if (move === '古くなる') staleBefore = now;

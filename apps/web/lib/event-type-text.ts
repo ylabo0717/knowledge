@@ -15,6 +15,7 @@ const EVENT_TYPES = {
   'note.liked': 'liked',
   'comment.posted': 'commentPosted',
   'comment.edited': 'commentEdited',
+  'comment.deleted': 'commentDeleted',
   'comment.liked': 'commentLiked',
   'suggestion.changed': 'suggestionChanged',
   'attachment.content_read': 'contentRead',

@@ -49,8 +49,10 @@ export type DomainEvent =
   | { type: 'note.purged'; noteId: string }
   /** コメントを書いた。コメントの保存の口が、書くのと同じトランザクションで記録する */
   | { type: 'comment.posted'; noteId: string; commentId: string }
-  /** 人を呼ぶ（@ユーザー名 のある）本文に、コメントを編集した。コメントの保存の口が、編集と同じトランザクションで記録する */
+  /** コメントを編集した。コメントの保存の口が、編集と同じトランザクションで記録する */
   | { type: 'comment.edited'; noteId: string; commentId: string }
+  /** コメントを削除した。コメントの保存の口が、削除と同じトランザクションで記録する */
+  | { type: 'comment.deleted'; noteId: string; commentId: string }
   /** いいねを付けた。いいねの保存の口が、付いていなかったときだけ、付けるのと同じトランザクションで記録する */
   | { type: 'note.liked'; noteId: string; userId: string }
   /** コメントにいいねを付けた。コメントの保存の口が、note.liked と同じ決まりで記録する */
@@ -64,7 +66,7 @@ export type DomainEvent =
 
 /**
  * 配る順序の鍵。同じ鍵のイベントは記録した順に配り、前のイベントの再試行を待つ。
- * 違う鍵のイベントは待たせない。ノートの状態を変えたイベントはノートごとにそろえる。コメントといいねと修正提案と、初めてほかの人に見せたことは通知を作るだけなので 1 件ごと（コメントは書いたものと編集を同じ鍵）に分け、
+ * 違う鍵のイベントは待たせない。ノートの状態を変えたイベントはノートごとにそろえる。コメントといいねと修正提案と、初めてほかの人に見せたことは、通知とリンクのカードを用意するだけなので 1 件ごと（コメントは書いたもの・編集・削除を同じ鍵）に分け、
  * 通知を作れなくても、同じノートの非公開化やゴミ箱の反映を待たせない
  */
 export function orderKeyOf(event: DomainEvent): string {
@@ -82,6 +84,7 @@ export function orderKeyOf(event: DomainEvent): string {
       return `first_shared:${event.noteId}`;
     case 'comment.posted':
     case 'comment.edited':
+    case 'comment.deleted':
       return `comment:${event.commentId}`;
     case 'note.liked':
       return `like:${event.noteId}:${event.userId}`;
@@ -105,6 +108,7 @@ export function eventTarget(event: DomainEvent): EventTarget {
   switch (event.type) {
     case 'comment.posted':
     case 'comment.edited':
+    case 'comment.deleted':
     case 'comment.liked':
       return { kind: 'comment', id: event.commentId };
     case 'attachment.content_read':

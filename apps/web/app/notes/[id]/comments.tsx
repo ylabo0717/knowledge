@@ -247,6 +247,7 @@ function CommentsOf({
       await allComments((cursor) => browserApi.comments.list({ id: noteId, cursor })),
       sharingFiles(browserApi),
       words,
+      noteId,
     ),
     complete: true,
   }));

@@ -10,6 +10,7 @@ import {
   type DayCount,
   type DomainEvent,
   type KeyedComment,
+  LINK_CARD_SLOT,
   type LikeState,
   type NewComment,
   type StoredComment,
@@ -27,6 +28,9 @@ export const memoryCommentVersion = (rows: readonly CommentRow[], noteId: string
   );
 
 /** メモリーに持つコメント。テストや手元の試行で使う */
+const oldestFirst = (a: { createdAt: Date; id: string }, b: { createdAt: Date; id: string }) =>
+  a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1);
+
 export class MemoryCommentRepository implements CommentRepository {
   private readonly rows: CommentRow[];
   private readonly likes: Map<string, Set<string>>;
@@ -85,7 +89,7 @@ export class MemoryCommentRepository implements CommentRepository {
   async listPlaces(noteId: string): Promise<CommentPlace[]> {
     return this.rows
       .filter((r) => r.noteId === noteId)
-      .toSorted((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1))
+      .toSorted(oldestFirst)
       .map(({ id, parentId, deletedAt, body, html }) => ({
         id,
         parentId,
@@ -96,6 +100,14 @@ export class MemoryCommentRepository implements CommentRepository {
 
   async versionOf(noteId: string): Promise<string> {
     return memoryCommentVersion(this.rows, noteId);
+  }
+
+  async listHtmlWithLinkCards(noteId: string, limit: number): Promise<string[]> {
+    return this.rows
+      .filter((r) => r.noteId === noteId && r.deletedAt === null && r.html.includes(LINK_CARD_SLOT))
+      .toSorted(oldestFirst)
+      .slice(0, limit)
+      .map(({ html }) => html);
   }
 
   async edit(
@@ -110,9 +122,7 @@ export class MemoryCommentRepository implements CommentRepository {
     for (const file of attachmentIdsIn(edit.body))
       this.users.storageCleanups.unusedSince.delete(file);
     Object.assign(row, { ...edit, editedAt: at, version: row.version + 1 });
-    if (row.mentionedUserIds.length > 0) {
-      this.events.push({ type: 'comment.edited', noteId: row.noteId, commentId: row.id });
-    }
+    this.events.push({ type: 'comment.edited', noteId: row.noteId, commentId: row.id });
     return { kind: 'edited', comment: this.toStored(row) };
   }
 
@@ -125,6 +135,7 @@ export class MemoryCommentRepository implements CommentRepository {
     row.mentionedUserIds = [];
     row.quote = null;
     row.deletedAt = at;
+    this.events.push({ type: 'comment.deleted', noteId: row.noteId, commentId: id });
     return 'deleted';
   }
 

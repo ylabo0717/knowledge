@@ -239,7 +239,7 @@ async function main() {
     }
   };
 
-  /** 公開したノートに書かれた外のサイトのページを読み、リンクのカードを作る */
+  /** 公開したノートとコメントに書かれた外のサイトのページを読み、リンクのカードを作る */
   const readPages = async () => {
     const { read, failed } = await readLinkPages({
       linkCards,

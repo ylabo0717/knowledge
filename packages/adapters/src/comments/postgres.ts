@@ -12,6 +12,7 @@ import {
   type DayCount,
   FILE_ID_PATTERN,
   type KeyedComment,
+  LINK_CARD_SLOT,
   type LikeState,
   type NewComment,
   type StoredComment,
@@ -27,6 +28,7 @@ import {
   ilike,
   inArray,
   isNull,
+  like,
   max,
   type SQL,
   sql,
@@ -262,6 +264,22 @@ export class PostgresCommentRepository implements CommentRepository {
     return commentVersion(isUuid(noteId) ? await versionRows(this.db, noteId) : []);
   }
 
+  async listHtmlWithLinkCards(noteId: string, limit: number): Promise<string[]> {
+    const rows = await this.db
+      .select({ html: comments.html })
+      .from(comments)
+      .where(
+        and(
+          eq(comments.noteId, noteId),
+          isNull(comments.deletedAt),
+          like(comments.html, `%${LINK_CARD_SLOT}%`),
+        ),
+      )
+      .orderBy(asc(comments.createdAt), asc(comments.id))
+      .limit(limit);
+    return rows.map(({ html }) => html);
+  }
+
   /**
    * 書き換えた行は、トランザクションを終えるまでほかの画面から書けないので、同じトランザクションで読めば自分が書いた内容になる。
    * 版は書き換える文の条件で照合する。先に読んで比べると、比べてから書くまでの間にほかの画面が書き直せる
@@ -282,11 +300,9 @@ export class PostgresCommentRepository implements CommentRepository {
       if (row === undefined) return null;
       if (edited.length === 0) return { kind: 'changed', current: row };
       await keepAttachments(tx, attachmentIdsIn(row.body));
-      if (row.mentionedUserIds.length > 0) {
-        await tx
-          .insert(outboxEvents)
-          .values(outboxRow({ type: 'comment.edited', noteId: row.noteId, commentId: row.id }));
-      }
+      await tx
+        .insert(outboxEvents)
+        .values(outboxRow({ type: 'comment.edited', noteId: row.noteId, commentId: row.id }));
       return { kind: 'edited', comment: row };
     });
   }
@@ -295,12 +311,17 @@ export class PostgresCommentRepository implements CommentRepository {
     if (!isUuid(id)) return 'deleted';
     const live = and(eq(comments.id, id), isNull(comments.deletedAt));
     return this.db.transaction(async (tx) => {
-      const removed = await tx
+      const [removed] = await tx
         .update(comments)
         .set({ body: '', html: '', mentionedUserIds: [], ...quoteColumns(null), deletedAt: at })
         .where(and(live, eq(comments.version, baseVersion)))
-        .returning({ id: comments.id });
-      if (removed.length > 0) return 'deleted';
+        .returning({ noteId: comments.noteId });
+      if (removed !== undefined) {
+        await tx
+          .insert(outboxEvents)
+          .values(outboxRow({ type: 'comment.deleted', noteId: removed.noteId, commentId: id }));
+        return 'deleted';
+      }
       // 削除の応答を受け取れずに送り直したときは成功にする。
       const [remaining] = await tx.select({ id: comments.id }).from(comments).where(live);
       return remaining ? 'changed' : 'deleted';
