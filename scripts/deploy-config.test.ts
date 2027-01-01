@@ -94,6 +94,17 @@ describe('本番の compose.yaml', () => {
     expect(command).not.toMatch(/log_min_duration|log_statement|log_parameter|auto_explain/);
   });
 
+  it('外へ出られるのは、メールや Webhook を送る api と worker と、外から開く caddy だけ。ほかのサービスは、外へ出られないネットワークだけにつながる', () => {
+    const internal = ['inside', 'converter', 'reader', 'metrics'];
+    for (const network of internal) membersOfInternal(network);
+    // networks を書かないサービスは、外へ出られる default につながるので、ここに残る
+    const open = serviceNames.filter((name) => {
+      const [, list = 'default'] = composeOf(name).match(/^ {4}networks: \[(.*)\]$/m) ?? [];
+      return list.split(', ').some((network) => !internal.includes(network));
+    });
+    expect(open).toEqual(['api', 'worker', 'caddy']);
+  });
+
   it.each([
     ['変換のサーバー', 'gotenberg', 'converter'],
     ['添付ファイルの中身を読むサーバー', 'reader', 'reader'],

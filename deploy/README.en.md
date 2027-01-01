@@ -810,4 +810,6 @@ docker compose logs --no-log-prefix api | jq -c -R 'fromjson? | select(.properti
 
 `api` and `worker` start after `migrate` and `create-bucket` exit normally. Only `worker` can connect to `gotenberg` and `reader`, and only `api`, `worker`, and `caddy` can connect to `otel-collector`. These connection destinations cannot access external networks.
 
+Only `api`, `worker`, and `caddy` can access external networks. The others, such as `web`, `postgres`, and `versitygw`, join only the `inside` network that connects the services. To add a service in `compose.override.yaml` that communicates with the knowledge services, specify `networks: [inside]`. Add `outside` as well if it needs external access.
+
 [Back to Table of Contents](#table-of-contents)

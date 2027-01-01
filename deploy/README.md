@@ -810,4 +810,6 @@ docker compose logs --no-log-prefix api | jq -c -R 'fromjson? | select(.properti
 
 `api` と `worker` は `migrate` と `create-bucket` が正常に終了してから起動する。`gotenberg` と `reader` に接続できるのは `worker` だけで、`otel-collector` に接続できるのは `api`・`worker`・`caddy` だけである。これらの接続先は外部ネットワークにアクセスできない。
 
+外部のネットワークに接続できるのは `api`・`worker`・`caddy` だけである。`web`・`postgres`・`versitygw` などは、サービス同士をつなぐ `inside` ネットワークだけに接続する。`compose.override.yaml` でサービスを追加し、knowledge のサービスと通信させる場合は `networks: [inside]` を指定する。外部とも通信させる場合は `outside` も加える。
+
 [目次に戻る](#目次)
