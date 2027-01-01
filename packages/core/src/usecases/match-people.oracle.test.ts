@@ -37,6 +37,9 @@ const entries: Record<string, { exact: Handle[]; part: Handle[] }> = {
   山本: { exact: ['me', 'twin'], part: [] },
   'me@example.com': { exact: ['me'], part: [] },
   いない人: { exact: [], part: [] },
+  // 名前もユーザー名も書いていない
+  '@': { exact: [], part: [] },
+  '＠': { exact: [], part: [] },
 };
 const histories = crowds.flatMap((crowd) =>
   // 候補を読む数の上限に届くほど、似た名前の人がいるか
@@ -102,6 +105,7 @@ oracleProperty({
   model: ({ crowd, entry, crowded }) => {
     const here = (handles: Handle[]) => handles.filter((handle) => crowd.includes(handle));
     const { exact = [], part = [] } = entries[entry] ?? {};
+    if (/^[@＠]$/.test(entry)) return { kind: 'none', handles: [] };
     const mail = /[@＠]example/.test(entry);
     const exacts = here(exact).filter((handle) => handle !== 'me');
     // 自分と同じ名前の人がいれば、自分だと決めない

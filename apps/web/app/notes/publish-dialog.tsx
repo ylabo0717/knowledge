@@ -1046,21 +1046,20 @@ function Settings({
               ))}
             </RadioGroup>
           </fieldset>
-          {chosen.visibility === 'restricted' && (
-            <>
-              <PeoplePicker
-                kind="Readers"
-                people={chosen.readers}
-                busy={busy}
-                onChoose={(people, reads) => {
-                  onChoose({ ...chosen, readers: withPeople(chosen.readers, people, reads) });
-                  return true;
-                }}
-              />
-              {coEditors.length > 0 && (
-                <RestrictedAudience readers={chosen.readers} coEditors={coEditors} />
-              )}
-            </>
+          {/* ほかの公開範囲に変えて戻しても、まとめて追加の入力と、探している人の結果を失わないよう、隠すだけにする */}
+          <div hidden={chosen.visibility !== 'restricted'}>
+            <PeoplePicker
+              kind="Readers"
+              people={chosen.readers}
+              busy={busy}
+              onChoose={(people, reads) => {
+                onChoose({ ...chosen, readers: withPeople(chosen.readers, people, reads) });
+                return true;
+              }}
+            />
+          </div>
+          {chosen.visibility === 'restricted' && coEditors.length > 0 && (
+            <RestrictedAudience readers={chosen.readers} coEditors={coEditors} />
           )}
           <div id={lostId} className="empty:hidden">
             <LostPeople {...lostPeople(state.target, chosen)} />

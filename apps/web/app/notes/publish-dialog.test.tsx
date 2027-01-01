@@ -7,9 +7,17 @@ import { WithMessages } from '../../i18n/testing';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
 vi.mock('../usage-recorders', () => ({ PublishCheckUsage: () => null }));
-const { get, getDraftRelations } = vi.hoisted(() => ({ get: vi.fn(), getDraftRelations: vi.fn() }));
+const { get, getDraftRelations, match } = vi.hoisted(() => ({
+  get: vi.fn(),
+  getDraftRelations: vi.fn(),
+  match: vi.fn(),
+}));
 vi.mock('../../lib/api', () => ({
-  browserApi: { notes: { get, getDraftRelations }, users: { list: vi.fn() } },
+  browserApi: {
+    notes: { get, getDraftRelations },
+    users: { list: vi.fn(), match },
+    me: { recentReaders: async () => ({ groups: [] }) },
+  },
 }));
 
 import {
@@ -446,10 +454,41 @@ it('選んだあとに、読み直しで公開先が新しくなったら、選�
   await press('非公開で確定');
   expect(fired).toEqual([{ type: 'save' }]);
   await press('最新の公開先を確認');
-  expect(dialog()?.querySelector('[role=alert]')).toBeNull();
+  expect(dialog()?.querySelector('[role=alert]:not(:empty)')).toBeNull();
   expect(radio('公開')?.getAttribute('aria-checked')).toBe('true');
   await press('全員に公開');
   expect(fired.at(-1)).toMatchObject({ type: 'publish', confirmed: { target: now.target } });
+});
+
+it('まとめて追加の検索を待つ間に、ほかの公開範囲に変えて戻しても、届いた人を足す', async () => {
+  const state = unpublished();
+  await show(state);
+  await press('公開設定へ');
+  await choose('指定した人だけ');
+  await press('まとめて追加');
+  const field = document.querySelector<HTMLTextAreaElement>('textarea[rows]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
+      field,
+      '花子',
+    );
+    field?.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  let arrive: (found: unknown) => void = () => {};
+  match.mockReturnValue(
+    new Promise((resolve) => {
+      arrive = resolve;
+    }),
+  );
+  await press('入力した人を追加');
+  await choose('非公開');
+  await act(async () =>
+    arrive({ matches: [{ entry: '花子', kind: 'one', users: [{ ...hanako, affiliation: '' }] }] }),
+  );
+  await choose('指定した人だけ');
+  expect(dialog()?.querySelector('section[aria-label="指定読者"] li')?.textContent).toContain(
+    '@hanako',
+  );
 });
 
 it('宛先が空なら人を追加するか共有せずに確定でき、確定後に共有を案内しない', async () => {

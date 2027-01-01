@@ -3,12 +3,12 @@
 import { EMAIL_MAX_LENGTH, PEOPLE_MATCH_MAX } from '@knowledge/contract';
 import { safe } from '@orpc/client';
 import { useFormatter, useTranslations } from 'next-intl';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import { Field, FieldLabel } from '../../components/ui/field';
 import { Textarea } from '../../components/ui/textarea';
 import { type ApiClient, browserApi } from '../../lib/api';
-import { splitPeople } from '../../lib/people-entries';
+import { isSurnameOf, splitPeople } from '../../lib/people-entries';
 import { useNoteWords } from '../../lib/use-note-words';
 import { actionButton, hint } from '../styles';
 
@@ -64,7 +64,7 @@ export function ManyReaders({
               }}
             />
           )}
-          <PastedReaders onAdd={onAdd} />
+          <PastedReaders isChosen={isChosen} onAdd={onAdd} />
         </div>
       </div>
     </div>
@@ -125,18 +125,23 @@ function RecentReaders({ isChosen, onAdd }: Parameters<typeof ManyReaders>[0]) {
 }
 
 /** 並べて入れた人を探して足す欄 */
-function PastedReaders({ onAdd }: { onAdd: (people: FoundPerson[]) => void }) {
+function PastedReaders({ isChosen, onAdd }: Parameters<typeof ManyReaders>[0]) {
   const t = useTranslations('PeoplePicker.many');
   const format = useFormatter();
   const { authorName } = useNoteWords();
   const [text, setText] = useState('');
-  const [found, setFound] = useState<{ matches: Match[]; added: number } | 'searching' | 'failed'>({
-    matches: [],
-    added: 0,
+  /** added は新しく足した人数。1 人に決まった人がいなければ null */
+  const [found, setFound] = useState<
+    { matches: Match[]; added: number | null } | 'searching' | 'failed'
+  >({ matches: [], added: null });
+  /** 探す間に外すこともあるので、足した人数は、応答が届いたときの一覧で数える */
+  const isChosenNow = useRef(isChosen);
+  useLayoutEffect(() => {
+    isChosenNow.current = isChosen;
   });
   const root = useRef<HTMLDivElement>(null);
   const searching = found === 'searching';
-  const entries = splitPeople(text);
+  const { entries, maybeSurnames } = splitPeople(text);
   const matches = typeof found === 'string' ? [] : found.matches;
   /** 欄に残っているもののうち、決まらなかったもの。直すか消すと外れる */
   const unsettled = matches.filter(({ entry }) => entries.includes(entry));
@@ -158,22 +163,32 @@ function PastedReaders({ onAdd }: { onAdd: (people: FoundPerson[]) => void }) {
       }
       results.push(...result.data.matches);
     }
-    const matches = entries.map(
-      (entry): Match =>
-        results.find((match) => match.entry === entry) ?? { entry, kind: 'none', users: [] },
+    const notFound = (entry: string): Match => ({ entry, kind: 'none', users: [] });
+    const matchOf = (entry: string) =>
+      results.find((match) => match.entry === entry) ?? notFound(entry);
+    // 続くアドレスの人の姓だと分かったものだけを除く。黙って除くと、並べた別の人が消えたことに気づけない
+    const others = maybeSurnames.filter(
+      (maybe) =>
+        !entries.includes(maybe.name) &&
+        !matchOf(maybe.address).users.some(({ displayName }) => isSurnameOf(maybe, displayName)),
     );
+    const matches = [
+      ...entries.map(matchOf),
+      ...[...new Set(others.map(({ name }) => name))].map(notFound),
+    ];
     // 名前とメールアドレスで、同じ人を 2 回入れていることがある
     const people = new Map(
       matches.filter(isSettled).flatMap(({ users }) => users.map((user) => [user.id, user])),
     );
-    onAdd([...people.values()]);
+    const added = [...people.values()].filter(({ handle }) => !isChosenNow.current(handle));
+    onAdd(added);
     setText(
       matches
         .filter((match) => !isSettled(match))
         .map(({ entry }) => entry)
         .join('\n'),
     );
-    setFound({ matches, added: people.size });
+    setFound({ matches, added: people.size > 0 ? added.length : null });
   }
 
   return (
@@ -200,7 +215,7 @@ function PastedReaders({ onAdd }: { onAdd: (people: FoundPerson[]) => void }) {
         <span role="status" className="text-meta text-muted">
           {searching
             ? t('searching')
-            : found !== 'failed' && found.added > 0
+            : found !== 'failed' && found.added !== null
               ? t('added', { count: found.added })
               : ''}
         </span>

@@ -26,6 +26,8 @@ const ANSWERS: Record<string, [kind: string, handles: string[]]> = {
 const NAMES = Object.keys(ANSWERS);
 /** 一平のメールアドレス。名前と一緒に入れても、同じ人は 1 回だけ足す */
 const MAIL = 'ippei@example.com';
+/** 姓かもしれないので、探さずに欄に残す名前 */
+const UNSURE = '健太 ';
 const TOO_LONG = '長'.repeat(255);
 const many = Array.from({ length: 51 }, (_, i) => `reader${i}`);
 
@@ -36,6 +38,8 @@ type Reply =
 type After = 'なし' | '佐藤を選ぶ' | '佐藤を消す' | '前と同じ人を足す';
 interface History {
   names: string[];
+  /** names を「、」で並べずに、このとおりに入れる */
+  typed?: string;
   reply: Reply;
   after: After;
   recent: 'ある' | '失敗';
@@ -67,6 +71,15 @@ const histories: History[] = [
   { names: [], reply: '届く', after: 'なし', recent: '失敗' },
   { names: many, reply: '届く', after: 'なし', recent: '失敗' },
   { names: ['一平', MAIL], reply: '届く', after: 'なし', recent: '失敗' },
+  // 「姓, 名 <アドレス>」。健太は別の人なので、消さずに欄に残す。ip は ippei の姓だと分かる
+  {
+    names: [UNSURE, MAIL],
+    typed: `健太, 一平 <${MAIL}>`,
+    reply: '届く',
+    after: 'なし',
+    recent: '失敗',
+  },
+  { names: [MAIL], typed: `ip, pei <${MAIL}>`, reply: '届く', after: 'なし', recent: '失敗' },
   { names: ['一平', TOO_LONG], reply: '届く', after: 'なし', recent: '失敗' },
 ];
 
@@ -90,7 +103,7 @@ const expected = ({ names, reply, after, recent }: History) => {
   const missing = left.filter((name) => answerOf(name)[0] === 'none');
   return {
     選んだ人: [...chosen].toSorted(),
-    欄: left.join('\n'),
+    欄: left.map((name) => name.trim()).join('\n'),
     選ばせる: !failed && left.includes('佐藤') ? ['@sato', '@satoko'] : [],
     知らせ: [
       ...(recent === '失敗'
@@ -101,7 +114,7 @@ const expected = ({ names, reply, after, recent }: History) => {
         : [
             ...(missing.length > 0
               ? [
-                  `見つからなかった人: ${missing.join('、')}。入力を直して、もう一度追加してください。`,
+                  `見つからなかった人: ${missing.map((name) => name.trim()).join('、')}。入力を直して、もう一度追加してください。`,
                 ]
               : []),
             ...(names.includes('自分')
@@ -109,7 +122,7 @@ const expected = ({ names, reply, after, recent }: History) => {
               : []),
           ]),
     ],
-    足した人数: found.size > 0 ? `${found.size} 人を追加しました` : '',
+    足した人数: addedText(found, reply),
     // 押したボタンが消えても、キーボードで続けられる
     欄の近くにフォーカス: after === '佐藤を選ぶ' || after === '前と同じ人を足す',
     前と同じ人: recent === 'ある' && after !== '前と同じ人を足す',
@@ -118,9 +131,16 @@ const expected = ({ names, reply, after, recent }: History) => {
         ? []
         : names.length > 50
           ? [50, 1]
-          : [names.filter((n) => n !== TOO_LONG).length],
+          : [names.filter((n) => n !== TOO_LONG && n !== UNSURE).length],
   };
 };
+
+/** 新しく足した人だけを数える */
+function addedText(found: Set<string>, reply: Reply) {
+  if (found.size === 0) return '';
+  const fresh = [...found].filter((h) => h !== 'kenta' || reply === '待つ間に健太を外す').length;
+  return fresh === 0 ? '新しく追加した人はいません' : `${fresh} 人を追加しました`;
+}
 
 function Screen() {
   const [people, setPeople] = useState([person('kenta')]);
@@ -148,7 +168,7 @@ const write = (text: string) =>
     field().dispatchEvent(new Event('input', { bubbles: true }));
   });
 
-async function play({ names, reply, after, recent }: History) {
+async function play({ names, typed, reply, after, recent }: History) {
   api.recentReaders.mockReset().mockImplementation(async () => {
     if (recent === '失敗') throw new Error('つながらない');
     return {
@@ -174,7 +194,7 @@ async function play({ names, reply, after, recent }: History) {
     };
   });
   await click('まとめて追加');
-  await write(names.join('、'));
+  await write(typed ?? names.join('、'));
   await click(ADD);
   if (reply === '待つ間に健太を外す') await click('kentaさんを外す');
   if (reply === '待つ間にもう一度押す') await click(ADD);
@@ -228,11 +248,11 @@ oracleProperty({
       '並べて入れた人のうち、1 人に決まった人を全員足し、決まらない人は欄に残して、選ぶか直せるようにする。探す間にほかの人を外しても、その変更を消さない。検索に失敗したら、入れた文字をすべて残す。前に公開したノートと同じ人は、まだ選んでいない人がいるノートだけを出し、押すと全員を足す。',
     authority: 'issue #550 の完了条件',
     limits:
-      '決まる人（すでに選んだ人を含む）・決まらない人・いない人・自分の 32 通りの組み合わせと、51 人、同じ人の名前とメールアドレス、長すぎる文字。',
+      '決まる人（すでに選んだ人を含む）・決まらない人・いない人・自分の 32 通りの組み合わせと、51 人、同じ人の名前とメールアドレス、長すぎる文字、姓かもしれない名前。',
   },
   histories,
-  label: ({ names, reply, after, recent }) =>
-    `${names.length > 5 ? `${names.length} 人` : names.map((n) => n.slice(0, 2)).join('・')}、${reply}、${after}、前のノートは${recent}`,
+  label: ({ names, typed, reply, after, recent }) =>
+    `${typed !== undefined ? 'カンマとアドレス・' : ''}${names.length > 5 ? `${names.length} 人` : names.map((n) => n.slice(0, 2)).join('・')}、${reply}、${after}、前のノートは${recent}`,
   model: expected,
   driver: async (history, observe) =>
     observe('画面', await mounted(<Screen />, () => play(history))),

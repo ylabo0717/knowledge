@@ -355,14 +355,15 @@ export function VisibilityControl({
             {chosen.visibility === 'restricted' && coEditors.length > 0 && (
               <RestrictedAudience readers={chosen.readers} coEditors={coEditors} />
             )}
-            {chosen.visibility === 'restricted' && (
+            {/* ほかの公開範囲に変えて戻しても、まとめて追加の入力と、探している人の結果を失わないよう、隠すだけにする */}
+            <div hidden={chosen.visibility !== 'restricted'}>
               <PeoplePicker
                 kind="Readers"
                 people={chosen.readers}
                 busy={busy}
                 onChoose={chooseReaders}
               />
-            )}
+            </div>
             <PublishedMentions
               mentions={mentions}
               audience={chosen}

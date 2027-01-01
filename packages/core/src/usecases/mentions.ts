@@ -65,6 +65,8 @@ async function matchPerson(
     return { kind: 'one', users: [{ ...personOf(found), affiliation }] };
   }
   const text = authorSearchText(entry);
+  // 「@」だけを入れると空になる。空の語は全員に当たる
+  if (withoutSpaces(text) === '') return { kind: 'none', users: [] };
   const isExact = ({ handle, displayName }: { handle: string; displayName: string }) =>
     foldName(handle) === text || withoutSpaces(foldName(displayName)) === withoutSpaces(text);
   const found = await users.searchActive({ text, excludeId: viewer.userId, limit: MATCH_LIMIT });
