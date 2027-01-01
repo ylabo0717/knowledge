@@ -331,7 +331,7 @@ function PurgeButton({
   purge,
 }: {
   note: TrashedNote;
-  /** どのノートかを見分ける、書き出しと ID */
+  /** どのノートかを見分ける、書き出しと番号 */
   identity: ReactNode;
   title: string;
   disabled: boolean;
