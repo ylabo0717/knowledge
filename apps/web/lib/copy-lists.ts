@@ -46,6 +46,11 @@ function signer(): (item: Element) => Sign {
   return signOf;
 }
 
+/** 一瞬だけ入れる記号の頭の目印。文字に使わないと決まっている符号なので、本文の文字と重ならない */
+const START = '\uFDD0';
+/** 目印と、その前にブラウザーが足した空き（Firefox は、段ごとに 4 つの空きを足す） */
+const MARKED = /[^\S\n]*\uFDD0/g;
+
 const filled = (range: Range) =>
   range.toString().trim() !== '' || range.cloneContents().querySelector('img, svg, video') !== null;
 
@@ -93,13 +98,13 @@ export function copiedLists(selection: Selection): { text: string; html: string 
     const mark = document.createElement('span');
     mark.style.whiteSpace = 'pre';
     // チェックの後ろには、変換が空白を入れてある
-    mark.textContent = /^\s/.test(head.textContent ?? '') ? sign.trimEnd() : sign;
+    mark.textContent = START + (/^\s/.test(head.textContent ?? '') ? sign.trimEnd() : sign);
     return { head, sign, mark };
   });
   let text = '';
   try {
     for (const { head, mark } of marks) head.prepend(mark);
-    text = selection.toString();
+    text = selection.toString().replace(MARKED, '');
     // 選び始めが項目の文字の頭なら、その項目と、自分の文字のない親の記号は、選んだ範囲の外に入る
     const outside = marks.filter(({ mark }) => !range.intersectsNode(mark));
     if (outside.length > 0) {

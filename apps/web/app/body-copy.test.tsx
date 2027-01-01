@@ -96,6 +96,21 @@ it('閉じた折りたたみは題だけを書式つきの中身に入れ、開�
   expect(details(' open')).toBe('売上課題補足説明');
 });
 
+it('Firefox が段ごとに足す空きは取り除き、記号の前の空きを Markdown の段にそろえる', () => {
+  body.innerHTML = '<ul><li>議題<ul><li>会場</li></ul></li></ul>';
+  // Firefox は、選んだ文字を読むと、項目の前に段の数だけ 4 つの空きを足す
+  const asFirefox = () =>
+    [...body.querySelectorAll('li')]
+      .map((li, depth) => `${'    '.repeat(depth + 1)}${ownText(li)}`)
+      .join('\n');
+  const ownText = (li: Element) =>
+    [...li.childNodes].map((node) => (node.nodeName === 'UL' ? '' : node.textContent)).join('');
+  document.getSelection()?.selectAllChildren(body);
+  vi.spyOn(Selection.prototype, 'toString').mockImplementation(asFirefox);
+  expect(copySelected()?.get('text/plain')).toBe('- 議題\n  - 会場');
+  vi.restoreAllMocks();
+});
+
 it('読む人が自分用に付けたチェックも、画面に見えているとおりに写す', () => {
   const html = '<ul><li><input type="checkbox">予約</li><li><input type="checkbox">案内</li></ul>';
   copyAll(html);
