@@ -49,7 +49,6 @@ import {
   hasUnsavedDialog,
   mapDialog,
   type OpenDialog,
-  waitingName,
 } from '../../lib/editor-body';
 import { emojiCompletionSource } from '../../lib/emoji-completion';
 import { endSentence } from '../../lib/end-sentence';
@@ -419,7 +418,7 @@ export function MarkdownEditor({
   useEffect(() => {
     if (parent.current === null) return;
     const { t, locale, errorMessage, words } = texts();
-    const nameOf = (key: string) => waitingName(body, key);
+    const nameOf = (key: string) => body.waiting.get(key)?.name ?? '';
 
     /**
      * 本文に入るのを待っている添付が変わったら、本文の下の行と、書く画面（公開の確認を開けるか）に同じ変更の中で知らせる。

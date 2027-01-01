@@ -46,10 +46,6 @@ export const editorBody = (): EditorBody => ({
   dialog: null,
 });
 
-/** 待っている添付の、画面に出す名前 */
-export const waitingName = (body: EditorBody, key: string): string =>
-  body.waiting.get(key)?.name ?? '';
-
 /** 図・画像・表のダイアログに、まだ本文に入れていない内容が残っているか */
 export const hasUnsavedDialog = ({ dialog }: EditorBody): boolean =>
   dialog !== null && dialog.unsaved !== null;

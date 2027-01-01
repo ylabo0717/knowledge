@@ -16,12 +16,7 @@ type Choice = (typeof choices)[number];
 const upTo = (length: number): Choice[][] =>
   length === 0
     ? [[]]
-    : [
-        ...upTo(length - 1),
-        ...upTo(length - 1)
-          .filter((files) => files.length === length - 1)
-          .flatMap((files) => choices.map((file) => [...files, file])),
-      ];
+    : [[], ...upTo(length - 1).flatMap((files) => choices.map((file) => [...files, file]))];
 const waiting = [[], ['image.jpg'], ['image.jpg（2 つ目）'], ['image.jpg', 'image.jpg（2 つ目）']];
 
 interface Shown {

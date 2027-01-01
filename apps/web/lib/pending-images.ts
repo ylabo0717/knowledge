@@ -318,9 +318,12 @@ export const replacing = (state: EditorState, image: BodyImage) =>
     .field(pendingField, false)
     ?.find((p) => replacedBy(state, p).some(({ from }) => from === image.from));
 
-/** at に新しく入れる添付が待っているか */
-export const insertsAt = (state: EditorState, at: number): boolean =>
-  insertions(state).some((p) => p.pos === at);
+/**
+ * 本文の at の後ろに置くボタンの side。ふだんは、そこで書き足す文字の後ろ（1）。at で待つ添付の印（side は -1）があれば、
+ * その前（-2）。印の後ろだと、送れなかった添付のボタンに見える
+ */
+export const buttonSide = (state: EditorState, at: number): 1 | -2 =>
+  insertions(state).some((p) => p.pos === at) ? -2 : 1;
 
 /** 待っている添付が、前の状態から変わっていないか */
 export const samePending = (before: EditorState, after: EditorState): boolean =>

@@ -965,6 +965,7 @@
     "confirmDelete": "Delete",
     "agentSubmit": "Post a comment that everyone who can read this note can see",
     "uploading": "You can send after the attachments finish uploading",
+    "uploadFailed": "Some attachments couldn't be uploaded. Retry or remove them to send.",
     "ai": "Comment written by AI",
     "unsettled": "Couldn't confirm whether your comment was posted (the connection was lost or there was a server problem). Sending the same comment again won't post it twice.",
     "mismatched": "A comment that differs from what you sent was saved. Check the list and send it again if you need to.",

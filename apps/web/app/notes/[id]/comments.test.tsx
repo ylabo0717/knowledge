@@ -6,6 +6,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
+import { failImageUpload, startImageUploads } from '../../../lib/pending-images';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
 const comments = vi.hoisted(() => ({
@@ -337,6 +338,26 @@ describe('書いている間に、ほかの画面でコメントが変わる', (
     await press('キャンセル');
     expect(document.querySelector('article')?.textContent).toContain('ほかの画面の編集');
   });
+});
+
+it('添付を待つ間は送れず、送っている途中と送れなかったときでわけを分けて出す', async () => {
+  const uploading = '添付のアップロードが終わるまで送信できません';
+  const failed = 'アップロードできなかった添付があります。再試行するか取り消すと、送信できます。';
+  await show([], true);
+  const view = EditorView.findFromDOM(document.querySelector('.cm-editor') ?? document.body);
+  if (!view) throw new Error('書く欄がない');
+  await act(async () => {
+    view.dispatch({ changes: { from: 0, insert: '手順' } });
+    view.dispatch(startImageUploads(['a', 'b'], 2, 2, 'input'));
+  });
+  expect(text()).toContain(uploading);
+  expect(text()).not.toContain(failed);
+  // 1 件でも送れなければ、待っても送信できるようにはならない
+  for (const key of ['b', 'a']) {
+    await act(async () => view.dispatch(failImageUpload(view.state, key, '形式が違います') ?? {}));
+    expect(text()).toContain(failed);
+    expect(text()).not.toContain(uploading);
+  }
 });
 
 it('Ctrl+Enter で送り、空のあいだは送らず空の行も入れない', async () => {

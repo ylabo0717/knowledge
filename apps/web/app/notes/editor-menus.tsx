@@ -45,7 +45,7 @@ import {
   tableOffer,
 } from '../../lib/paste-commands';
 import {
-  insertsAt,
+  buttonSide,
   type NameOf,
   pendingMark,
   replacing,
@@ -314,9 +314,9 @@ export function editImageButtons(
         const widget = waiting
           ? pendingMark(waiting, nameOf, t)
           : new EditImageButton(kind, image.url);
-        // 画像のすぐ後ろで待つ添付の印（side は -1）があれば、その前に置く。後ろだと、送れなかった添付を編集するボタンに見える
-        const side = insertsAt(view.state, image.at) ? -2 : 1;
-        return Decoration.widget({ widget, side }).range(image.at);
+        return Decoration.widget({ widget, side: buttonSide(view.state, image.at) }).range(
+          image.at,
+        );
       }),
     ),
   );
@@ -410,7 +410,7 @@ export function toggleEmbedButtons(t: Words<'BodyEditor'>): Extension {
           file.separate ? 'file.separate' : file.embedded ? 'file.card' : 'file.embed',
           t,
         ),
-        side: 1,
+        side: buttonSide(view.state, file.to),
       }).range(file.to),
     ),
   );

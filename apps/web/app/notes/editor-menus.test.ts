@@ -12,6 +12,7 @@ import {
   finishImageUpload,
   pendingImages,
   startImageReplacement,
+  startImageUploads,
 } from '../../lib/pending-images';
 import { parseView } from '../../lib/testing/parsed-state';
 import { editImageButtons, toggleEmbedButtons } from './editor-menus';
@@ -170,6 +171,21 @@ describe('ファイルの行の後ろの「本文の中に表示」「カード�
     parseView(view);
     expect(view.state.doc.toString()).toBe(`${card}\n\n!${card}`);
     expect(labels()).toEqual(['本文の中に表示', 'カードで表示']);
+    view.destroy();
+  });
+
+  it('すぐ後ろで送れなかった添付の印より、前に出す', () => {
+    const { view, labels } = create(
+      card,
+      pendingImages(() => 'b.heic', t),
+    );
+    view.dispatch(startImageUploads(['b'], view.state.doc.length, view.state.doc.length, 'input'));
+    const failed = failImageUpload(view.state, 'b', '形式が違います');
+    if (failed) view.dispatch(failed);
+    expect(labels()).toEqual(['本文の中に表示']);
+    expect(view.contentDOM.textContent).toBe(
+      `${card}本文の中に表示「b.heic」をアップロードできませんでした`,
+    );
     view.destroy();
   });
 

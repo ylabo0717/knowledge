@@ -1333,20 +1333,19 @@ export function canPublish(state: AutosaveState, attachments: WaitingAttachments
 }
 
 /**
- * 確認を開くボタンを押せないときに、画面に出すわけ（空のノートと、添付を待っているとき）。押せるときと、
- * ほかのわけ（公開した版から変えていない、公開を送っている）で押せないときは null
+ * 確認を開くボタンを押せないときに、ボタンの説明に出すわけ（空のノートと、添付を送っているとき）。押せるときと、
+ * ほかのわけ（公開した版から変えていない、公開を送っている）で押せないときは null。送れなかった添付があるときも null
+ * （直すまで残るので、わけはボタンの下に出し続ける。publish-dialog.tsx の PublishControl）
  */
 export function publishWaitReason(
   state: AutosaveState,
   attachments: WaitingAttachments,
   t: Words<'Publish'>,
 ): string | null {
+  if (attachments.failed > 0) return null;
   if (isBlank(state.draft)) return t('wait.blank');
   if (!openable(state)) return null;
   if (attachments.uploading > 0) return t('wait.uploading', { uploading: attachments.uploading });
-  if (attachments.failed > 0) {
-    return t('wait.failed');
-  }
   return null;
 }
 

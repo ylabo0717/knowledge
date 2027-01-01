@@ -1294,18 +1294,11 @@ test('まとめて添付した写真の 1 枚が送れないとき、スマホ�
   await expect(edit).toHaveCount(2);
   const failed = body.getByText('「IMG_2000.HEIC」をアップロードできませんでした');
   await expect(failed).toBeVisible();
-  /** 上端と下端 */
-  const rows = async (target: Locator) => {
-    const box = await target.boundingBox();
-    if (box === null) throw new Error('画面に出ていない');
-    return [box.y, box.y + box.height] as const;
-  };
-  const [top, bottom] = await rows(failed);
+  const mark = await boxOf(failed);
   // 前の写真の「画像を編集」と、次の写真の文字は、失敗の印と同じ行にない
-  expect((await rows(edit.first()))[1]).toBeLessThanOrEqual(top + 1);
-  expect((await rows(body.getByText('IMG_1002', { exact: true })))[0]).toBeGreaterThanOrEqual(
-    bottom - 1,
-  );
+  expect((await boxOf(edit.first())).bottom).toBeLessThanOrEqual(mark.top + 1);
+  const next = await boxOf(body.getByText('IMG_1002', { exact: true }));
+  expect(next.top).toBeGreaterThanOrEqual(mark.bottom - 1);
 
   await writer.getByRole('tab', { name: 'プレビュー' }).click();
   await expect(body).toBeHidden();

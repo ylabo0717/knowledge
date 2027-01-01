@@ -737,7 +737,6 @@ describe('本文のリスト', () => {
 
 it('送れなかった添付があれば、公開のボタンの下のわけから、プレビューを開いていてもその添付の行へ 1 回で移れる', async () => {
   vi.stubGlobal('fetch', acceptNote);
-  Element.prototype.scrollIntoView ??= () => {};
   await start();
   const view = EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement);
   if (view === null) throw new Error('エディターがない');

@@ -254,7 +254,6 @@ export function PublishControl({
   const [session, setSession] = useState<Session | null>(null);
   const editingField = useLastEditing();
   const plan = publishPlan(state.target, t);
-  const reason = publishWaitReason(state, attachments, t);
   // 送れなかった添付は直すまで残り、その行は画面の外にあることが多いので、わけと行き先を画面に出しておく
   const failed = attachments.failed > 0;
   const failedId = useId();
@@ -294,7 +293,7 @@ export function PublishControl({
       <Dialog open={session !== null} onOpenChange={openChange}>
         {/* すぐに消えるわけは、出たり消えたりしてもボタンが動かないよう、行に並べずボタンの説明にする */}
         <Tooltip
-          tip={failed ? null : reason}
+          tip={publishWaitReason(state, attachments, t)}
           trigger={
             <DialogTrigger
               tone="primary"

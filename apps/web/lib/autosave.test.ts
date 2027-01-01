@@ -2471,15 +2471,11 @@ describe('添付が本文に入るのを待つ間の公開', () => {
     expect(canPublish(stopped, noAttachments)).toBe(true);
   });
 
-  it('送れなかった添付が残っている間も押せず、再試行か取り消しを促す。送っている最中のものがあれば、そのわけを先に出す', () => {
+  it('送れなかった添付が残っている間も押せない。わけはボタンの下に出し続けるので、ここでは返さない', () => {
     const failed = { uploading: 0, failed: 1 };
     expect(canPublish(existing(), failed)).toBe(false);
-    expect(publishWaitReason(existing(), failed, publishWords)).toBe(
-      'アップロードできなかった添付があります。再試行するか取り消すと、次に進めます。',
-    );
-    expect(publishWaitReason(existing(), { uploading: 1, failed: 1 }, publishWords)).toBe(
-      '添付をアップロード中（残り 1 件）',
-    );
+    expect(publishWaitReason(existing(), failed, publishWords)).toBeNull();
+    expect(publishWaitReason(existing(), { uploading: 1, failed: 1 }, publishWords)).toBeNull();
   });
 
   it('ほかのわけで押せないとき（公開した版から変えていない、公開を送っている）は、添付のわけを出さない', () => {

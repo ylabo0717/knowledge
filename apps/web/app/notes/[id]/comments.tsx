@@ -851,7 +851,9 @@ function CommentForm({
             {t('cancel')}
           </Button>
         )}
-        {waiting > 0 && <span className={hint}>{t('uploading')}</span>}
+        {waiting > 0 && (
+          <span className={hint}>{t(attachments.failed > 0 ? 'uploadFailed' : 'uploading')}</span>
+        )}
       </div>
       {error && <Failure>{error}</Failure>}
     </ClientForm>
