@@ -248,6 +248,7 @@ describe('API', () => {
       listNotifiedLinks: untouched,
       listNotified: async () => [],
       listPending: untouched,
+      listPendingLikes: untouched,
       findPending: untouched,
       postpone: untouched,
       expirePending: untouched,
