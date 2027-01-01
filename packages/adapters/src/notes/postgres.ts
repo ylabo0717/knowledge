@@ -68,6 +68,7 @@ import {
   tagKey,
   tagKeyText,
   tagOf,
+  widensAudience,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
 import {
@@ -798,6 +799,7 @@ export class PostgresNoteRepository implements NoteRepository {
             trashedDailyDate: trash ? notes.dailyDate : null,
             purgeAfter: trash?.purgeAfter ?? null,
             lastFeedAt,
+            ...(widensAudience(locked.current, decision.change) && { audienceWidenedAt: at }),
           })
           .where(eq(notes.id, id));
         await replacePeople(tx, noteReaders, id, readerIds);
@@ -1436,10 +1438,7 @@ export class PostgresNoteRepository implements NoteRepository {
           this.listedBy(q),
           q.sharedUntil === undefined
             ? undefined
-            : and(
-                sql`${listedAt} <= ${q.sharedUntil.toISOString()}::timestamptz`,
-                notInArray(notes.id, this.accessChanged(gt(noteChanges.at, q.sharedUntil))),
-              ),
+            : sql`${sharedAt} <= ${q.sharedUntil.toISOString()}::timestamptz`,
         ),
       )
       .orderBy(desc(listedAt), desc(notes.id));
@@ -1465,21 +1464,10 @@ export class PostgresNoteRepository implements NoteRepository {
         : and(
             ne(notes.ownerId, q.readableBy),
             noneOf(q.unread.readNoteIds),
-            or(
-              sql`${listedAt} >= ${q.unread.since.toISOString()}::timestamptz`,
-              inArray(notes.id, this.accessChanged(gte(noteChanges.at, q.unread.since))),
-            ),
+            sql`${sharedAt} >= ${q.unread.since.toISOString()}::timestamptz`,
           ),
       q.excludeAiGenerated ? not(summaryColumns.aiGenerated) : undefined,
     );
-  }
-
-  /** 公開範囲（読める人・共同編集者・ゴミ箱から戻すことも含む）を、at のときに変えたノートの ID */
-  private accessChanged(at: SQL) {
-    return this.db
-      .select({ id: noteChanges.noteId })
-      .from(noteChanges)
-      .where(and(eq(noteChanges.kind, 'visibility'), at));
   }
 
   /** 持ち主が ownerIds のだれかか、公開中の版のタグ（note_tags）に tags のどれかがあるノート。どちらも空なら偽 */
@@ -2318,6 +2306,9 @@ const draftShownTo = (userId: string) =>
 const listedAt = sql<Date>`coalesce(${notes.publishedAt}, ${notes.updatedAt})`.mapWith(
   notes.updatedAt,
 );
+
+/** 公開したか、読める人を増やした日時のうち、あとのほう（greatest は空を飛ばす） */
+const sharedAt = sql`greatest(${listedAt}, ${notes.audienceWidenedAt})`;
 
 /**
  * ノートの見出し（NoteSummary）を読む列。notes と持ち主の users と公開中の版（publishedRevisions）を結合して読む。

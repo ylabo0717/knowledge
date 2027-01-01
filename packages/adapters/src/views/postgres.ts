@@ -81,11 +81,14 @@ export class PostgresNoteViewRepository implements NoteViewRepository {
 
   async markAllRead(userId: string, noteIds: string[], batchId: string): Promise<number> {
     // 数が多くても 1 つの文で済むよう、配列で渡す
-    await this.db.execute(sql`
-      insert into ${noteReads} (user_id, note_id, batch_id)
-      select ${userId}::uuid, id, ${batchId}::uuid from unnest(${sql.param(noteIds)}::uuid[]) as id
-      on conflict do nothing`);
-    return this.db.$count(noteReads, inBatch(userId, batchId));
+    return this.db.transaction(async (tx) => {
+      await tx.execute(sql`
+        insert into ${noteReads} (user_id, note_id, batch_id)
+        select ${userId}::uuid, id, ${batchId}::uuid from unnest(${sql.param(noteIds)}::uuid[]) as id
+        on conflict do nothing`);
+      // 既読にした行は終わるまでほかから変えられないので、数える前に画面で読まれても減らない
+      return tx.$count(noteReads, inBatch(userId, batchId));
+    });
   }
 
   async undoReadAll(userId: string, batchId: string): Promise<void> {

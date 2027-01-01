@@ -85,6 +85,7 @@ import {
   tagOf,
   tokyoDay,
   type Visibility,
+  widensAudience,
   writtenIn,
 } from '@knowledge/core';
 import { canTransferOutline } from '../books/transfer.js';
@@ -151,6 +152,7 @@ interface NoteRow {
     mentions: NoteMention[];
   } | null;
   lastFeedAt: Date | null;
+  audienceWidenedAt: Date | null;
   /** 持ち主が一覧の先頭に留めているか */
   pinned: boolean;
   /** ほかのノートが付けた関係のうち、持ち主が外したもの */
@@ -255,6 +257,7 @@ export class MemoryNoteRepository implements NoteRepository {
       attachmentWriters: newAttachmentWriters('', c.body, c.ownerId),
       published: null,
       lastFeedAt: null,
+      audienceWidenedAt: null,
       pinned: false,
       hiddenRelationIds: [],
       acceptsComments: true,
@@ -391,10 +394,10 @@ export class MemoryNoteRepository implements NoteRepository {
       .map((note) => note.id);
   }
 
-  /** 最後に公開したか、公開範囲を変えた日時 */
+  /** 公開したか、読める人を増やした日時のうち、あとのほう */
   private lastShared({ id, updatedAt }: NoteSummary): Date {
-    const accessChanges = this.changes.filter((c) => c.noteId === id && c.kind === 'visibility');
-    return new Date(Math.max(...[updatedAt, ...accessChanges.map((c) => c.at)].map(Number)));
+    const widened = this.rows.get(id)?.audienceWidenedAt;
+    return widened && widened > updatedAt ? widened : updatedAt;
   }
 
   /** 絞り込んだノートの見出しを、一覧の並びで返す */
@@ -1161,6 +1164,9 @@ export class MemoryNoteRepository implements NoteRepository {
     this.rows.set(id, {
       ...row,
       lastFeedAt: lastFeedAt ?? row.lastFeedAt,
+      audienceWidenedAt: widensAudience(this.forUpdate(row), decision.change)
+        ? at
+        : row.audienceWidenedAt,
       visibility,
       readerIds: [...readerIds],
       coEditorIds: [...coEditorIds],

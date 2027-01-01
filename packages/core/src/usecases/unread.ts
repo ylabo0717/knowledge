@@ -34,7 +34,7 @@ export async function unreadFilter(
   return { readNoteIds, since: startedAt };
 }
 
-/** トップの「未読」に並ぶノートの ID。sharedUntil を付けると、その時刻のあとに公開したか公開範囲を変えたものを除く */
+/** トップの「未読」に並ぶノートの ID。sharedUntil を付けると、その時刻のあとに公開したか読める人が増えたものを除く */
 async function unreadIds(
   deps: UnreadDeps,
   viewer: SessionViewer,

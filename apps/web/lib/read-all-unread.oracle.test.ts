@@ -1,5 +1,5 @@
 import { differs, type Observation, oracleProperty, pass } from '@tanstack/oracles';
-import { createReadAll, nothingSent, type ReadAllState } from './read-all-unread';
+import { createReadAll, nothingSent, type ReadAllState, readAllActions } from './read-all-unread';
 
 /** reread は、既読にしないまま一覧を読み直す（読んで戻る、タブに戻る）。readElsewhere は、ほかのタブで残りをすべて読む。lost は API では済んだのに応答だけが届かない。refused は API まで届かない。twice は答えを待つ間にもう一度押す */
 const ACTIONS = [
@@ -25,9 +25,10 @@ const grow = (history: Action[]) => {
 };
 grow([]);
 
-/** 押したごとに済んだか（済んだ操作のあとにだけ一覧を読み直す）、画面に出るもの、そのとき本当に未読のノート */
+/** 押したごとに済んだか（済んだ操作のあとにだけ一覧を読み直す）、押せるボタン、画面に出るもの、そのとき本当に未読のノート */
 interface Seen {
   done: boolean[];
+  buttons: string[];
   shown: string;
   failed: string | null;
   unread: number[];
@@ -44,6 +45,8 @@ function expected(history: readonly Action[]): Seen[] {
   let undoable: number[] = [];
   let shown = '';
   let failed: string | null = null;
+  /** 既読にしたものがなければ、戻すものもない */
+  const canUndo = () => shown.startsWith('done') && shown !== 'done 0';
   const reread = () => {
     openedAt = newest;
     listed = unread.size > 0;
@@ -75,7 +78,7 @@ function expected(history: readonly Action[]): Seen[] {
         failed = 'mark';
         done = [false];
       }
-    } else if (action.startsWith('undo') && shown.startsWith('done')) {
+    } else if (action.startsWith('undo') && canUndo()) {
       failed = null;
       if (action !== 'undoRefused') {
         for (const note of undoable) unread.add(note);
@@ -90,9 +93,18 @@ function expected(history: readonly Action[]): Seen[] {
         done = [false];
       }
     }
-    return { done, shown, failed, unread: [...unread].toSorted((a, b) => a - b) };
+    const buttons = [
+      ...(canUndo() ? ['元に戻す'] : []),
+      ...(listed || waiting ? ['すべて既読にする'] : []),
+    ];
+    return { done, buttons, shown, failed, unread: [...unread].toSorted((a, b) => a - b) };
   });
 }
+
+const buttonsOf = ({ undo, markAll }: ReturnType<typeof readAllActions>) => [
+  ...(undo === null ? [] : ['元に戻す']),
+  ...(markAll ? ['すべて既読にする'] : []),
+];
 
 /** 既読をまとめた分ごとに覚える API の代わり */
 function server() {
@@ -122,10 +134,10 @@ function server() {
 
 oracleProperty({
   id: 'read-all-unread',
-  owns: ['lib/read-all-unread.ts#createReadAll'],
+  owns: ['lib/read-all-unread.ts#createReadAll', 'lib/read-all-unread.ts#readAllActions'],
   law: {
     statement:
-      '未読をまとめて既読にした数と、元に戻したことは、API が答えてから出す。応答が届かずに押し直しても、初めに既読にした分まで数え、元に戻すとすべて未読に戻る。押し直す前に一覧が空になっても、ボタンは残る。答えを待つ間にもう一度押しても、二重に送らない。',
+      '未読をまとめて既読にした数と、元に戻したことは、API が答えてから出す。応答が届かずに押し直しても、初めに既読にした分まで数え、元に戻すとすべて未読に戻る。押し直す前に一覧が空になっても、押し直せる。既読にした分があるときだけ、元に戻せる。答えを待つ間にもう一度押しても、二重に送らない。',
     authority: 'Issue #540',
     limits: `初めの未読は 2 件。${STEPS} 手まで。まとめて既読にしたあとに画面で読むことは API の検査（unread.oracle.test.ts）で調べる。`,
   },
@@ -168,21 +180,22 @@ oracleProperty({
     try {
       for (const [at, next] of history.entries()) {
         action = next;
-        const { result } = state;
+        const { undo, markAll } = readAllActions(state, listed);
         let done: boolean[] = [];
         if (next === 'arrive') api.arrive();
         else if (next === 'reread') reread();
         else if (next === 'readElsewhere') api.unread.clear();
-        else if (next.startsWith('mark') && (listed || state.unanswered !== null)) {
+        else if (next.startsWith('mark') && markAll) {
           const sent = [press(readAll.markAll(openedAt, () => {}))];
           if (next === 'markTwice') sent.push(press(readAll.markAll(openedAt, () => {})));
           done = await Promise.all(sent);
-        } else if (next.startsWith('undo') && result?.kind === 'done') {
-          done = [await press(readAll.undo(result.batchId, () => {}))];
+        } else if (next.startsWith('undo') && undo !== null) {
+          done = [await press(readAll.undo(undo, () => {}))];
         }
         const shown = state.result;
         observe(`${at + 1} 手目`, {
           done,
+          buttons: buttonsOf(readAllActions(state, listed)),
           shown: shown === null ? '' : shown.kind === 'done' ? `done ${shown.count}` : shown.kind,
           failed: state.failed?.action ?? null,
           unread: [...api.unread].toSorted((a, b) => a - b),
@@ -212,7 +225,10 @@ oracleProperty({
       corrupt: (trace: readonly Observation[]) =>
         trace.map((seen, at) =>
           at === 1
-            ? { ...seen, value: { done: [true], shown: 'done 0', failed: null, unread: [] } }
+            ? {
+                ...seen,
+                value: { done: [true], buttons: [], shown: 'done 0', failed: null, unread: [] },
+              }
             : seen,
         ),
     },

@@ -4215,7 +4215,7 @@ export const contract = {
           /** updatedAt がこの時刻以降（この時刻を含む）のノートだけ */
           updatedSince: dateTimeInput.optional(),
           muted: hideMuted,
-          /** only なら、自分がまだ読んでいない、使い始めてから公開したか公開範囲を変えた、ほかの人のノートだけ */
+          /** only なら、自分がまだ読んでいない、使い始めてから公開したか読める人が増えた、ほかの人のノートだけ */
           unread: z.literal('only').optional(),
           aiGenerated: aiGeneratedFilter.optional(),
           /** 前の応答の nextCursor。中身の形は決めないので、受け取ったまま送る */
@@ -6992,7 +6992,7 @@ export const contract = {
           path: '/me/read-batches/{batchId}',
           summary: '未読をまとめて既読にする',
           description:
-            'トップの「未読」に並ぶノートのうち、一覧を開いた日時（openedAt）までに公開したものをすべて既読にし、この batchId で既読にした数を返す。そのあとに公開されたか、公開範囲を変えたノートは、一覧に出ていないことがあるので未読のまま残る。batchId は画面が作る UUID で、応答が届かなければ同じ batchId で送り直す（二重に数えない）。aiGenerated=hide なら、AI 生成のノートは未読のまま残す。閲覧としては記録しない',
+            'トップの「未読」に並ぶノートのうち、一覧を開いた日時（openedAt）までに公開したものをすべて既読にし、この batchId で既読にした数を返す。そのあとに公開されたか、読める人が増えたノートは、一覧に出ていないことがあるので未読のまま残る。batchId は画面が作る UUID で、応答が届かなければ同じ batchId で送り直す（二重に数えない）。aiGenerated=hide なら、AI 生成のノートは未読のまま残す。閲覧としては記録しない',
           tags: ['me'],
         })
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

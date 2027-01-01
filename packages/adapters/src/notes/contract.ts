@@ -562,6 +562,17 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(await f.repository.isAttachmentListedFor(attachment, f.owner.id)).toBe(true);
       });
 
+      it('引き継いだだけでは、そのあとに使い始めた人の未読に入らない', async () => {
+        const f = await create();
+        const left = await f.addUser({ displayName: '退職した人', disabled: true });
+        await published(f, { ownerId: left.id }, { at });
+        expect(await transfer(f, left.id)).toBe(1);
+        const handed = { readableBy: f.owner.id, publishedOnly: true, ownerHandle: f.other.handle };
+        expect(await f.repository.listIds(handed)).toHaveLength(1);
+        const unread = { readNoteIds: [], since: later };
+        expect(await f.repository.listIds({ ...handed, unread })).toEqual([]);
+      });
+
       it('引き継いだ今日のメモは、引き継ぎ先の同じ日のメモと重ならない', async () => {
         const f = await create();
         const left = await f.addUser({ displayName: '退職した人', disabled: true });
@@ -2447,30 +2458,40 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(await listed({})).toEqual([ai.id, ownAi.id, kept.id].toSorted());
       });
 
-      it('unread の since は、その前に公開したきりのノートを除き、そのあとに公開し直したか公開範囲を変えたノートは含める', async () => {
+      it('unread の since は、その前に公開したきりのノートを除き、そのあとに公開し直したか読める人が増えたノートは含める', async () => {
         const f = await create();
         const tag = ownTag();
-        const from = (publishedAt: Date) =>
-          tagged(f, [tag], { ownerId: f.other.id }, { at: publishedAt });
+        const from = (publishedAt: Date, visibility: Visibility = 'public') =>
+          tagged(f, [tag], { ownerId: f.other.id, visibility }, { at: publishedAt });
         const before = (ms: number) => new Date(later.getTime() - ms);
         await from(before(2));
         const onTime = await from(before(1));
         const again = await from(before(3));
         await publish(f, again.id, publication(f, again.id, { number: 2, at: later }));
-        const opened = await from(before(4));
+        const opened = await from(before(4), 'private');
         await share(f, opened.id, 'restricted', [f.owner.id], null, [], before(1));
-        const openedBefore = await from(before(5));
+        const openedBefore = await from(before(5), 'private');
         await share(f, openedBefore.id, 'restricted', [f.owner.id], null, [], before(2));
+        const returned = await from(before(6));
+        await share(f, returned.id, 'public', [], { deletedAt: before(3), purgeAfter: later });
+        await share(f, returned.id, 'public', []);
+        // 読める人が増えない変更。全員が読めるノートの共同編集者と、読める人を外すこと
+        const coEdited = await from(before(7));
+        await share(f, coEdited.id, 'public', [], null, [f.owner.id]);
+        const removed = await from(before(8));
+        await share(f, removed.id, 'restricted', [f.owner.id, f.other.id], null, [], before(3));
+        await share(f, removed.id, 'restricted', [f.owner.id]);
 
         const unread = { readNoteIds: [], since: before(1) };
         expect(idsOf(await f.repository.list(query(f, { tag, unread })))).toEqual([
           again.id,
           onTime.id,
           opened.id,
+          returned.id,
         ]);
       });
 
-      it('listIds は、list と同じ絞り込みと並びの ID を、sharedUntil までに公開し、公開範囲も変えていないものだけ limit 件まで返す', async () => {
+      it('listIds は、list と同じ絞り込みと並びの ID を、sharedUntil までに公開し、そのあと読める人も増えていないものだけ limit 件まで返す', async () => {
         const f = await create();
         const tag = ownTag();
         const notes = [];
@@ -2487,9 +2508,11 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(await f.repository.listIds({ ...q, sharedUntil })).toEqual(ids.slice(1));
         const unread = { readNoteIds: ids.slice(0, 1), since: new Date(0) };
         expect(await f.repository.listIds({ ...q, unread })).toEqual(ids.slice(1));
-        const [, justInTime = '', tooLate = '', oldest] = ids;
+        const [, justInTime = '', tooLate = '', oldest = ''] = ids;
+        for (const id of [justInTime, tooLate]) await share(f, id, 'private', []);
         await share(f, justInTime, 'public', [], null, [], sharedUntil);
         await share(f, tooLate, 'public', []);
+        await share(f, oldest, 'public', [], null, [f.owner.id]);
         expect(await f.repository.listIds({ ...q, sharedUntil })).toEqual([justInTime, oldest]);
       });
 

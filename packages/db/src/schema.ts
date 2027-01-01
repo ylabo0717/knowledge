@@ -356,6 +356,8 @@ export const notes = pgTable(
     sessionStartedAt: timestamp('session_started_at', { withTimezone: true }),
     lastEditedAt: timestamp('last_edited_at', { withTimezone: true }),
     lastFeedAt: timestamp('last_feed_at', { withTimezone: true }),
+    /** 公開し直さずに、読める人を最後に増やした日時（中核の widensAudience）。一度も増やしていなければ空 */
+    audienceWidenedAt: timestamp('audience_widened_at', { withTimezone: true }),
     trashGeneration: integer('trash_generation').notNull().default(0),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     purgeAfter: timestamp('purge_after', { withTimezone: true }),

@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { Button } from '../components/ui/button';
 import { browserApi } from '../lib/api';
 import { useApiErrorMessage } from '../lib/api-error-message';
-import { createReadAll, nothingSent } from '../lib/read-all-unread';
+import { createReadAll, nothingSent, readAllActions } from '../lib/read-all-unread';
 import { unreadChanged } from '../lib/read-notes';
 import { useFocusWhenGone } from '../lib/use-focus-when-gone';
 import { Failure } from './failure-message';
@@ -30,7 +30,9 @@ export function ReadAllUnread({
   const t = useTranslations('UnreadNotes');
   const router = useRouter();
   const errorMessage = useApiErrorMessage();
-  const [{ sending, result, failed, unanswered }, show] = useState(nothingSent);
+  const [state, show] = useState(nothingSent);
+  const { sending, result, failed } = state;
+  const { undo, markAll } = readAllActions(state, listed);
   const [readAll] = useState(() =>
     createReadAll(
       {
@@ -53,15 +55,12 @@ export function ReadAllUnread({
         {result?.kind === 'done' && t('done', { count: result.count })}
         {result?.kind === 'undone' && t('undone')}
       </p>
-      {result?.kind === 'done' && result.count > 0 && (
-        <LeavingButton
-          disabled={sending}
-          onPress={(gone) => readAll.undo(result.batchId, gone).then(reread)}
-        >
+      {undo !== null && (
+        <LeavingButton disabled={sending} onPress={(gone) => readAll.undo(undo, gone).then(reread)}>
           {t('undo')}
         </LeavingButton>
       )}
-      {(listed || unanswered !== null) && (
+      {markAll && (
         <LeavingButton
           disabled={sending}
           onPress={(gone) => readAll.markAll(openedAt, gone).then(reread)}

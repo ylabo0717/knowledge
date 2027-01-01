@@ -20,6 +20,14 @@ export const nothingSent: ReadAllState = {
   unanswered: null,
 };
 
+/** いま押せる操作。undo は元に戻す batchId。答えが届いていない既読があれば、一覧（listed）が空でも押し直せるようにする */
+export function readAllActions({ result, unanswered }: ReadAllState, listed: boolean) {
+  return {
+    undo: result?.kind === 'done' && result.count > 0 ? result.batchId : null,
+    markAll: listed || unanswered !== null,
+  };
+}
+
 /**
  * 未読をまとめて既読にし、元に戻す操作。済んだことは、API が答えてから伝える。済めば true を返す。
  * 済むと押したボタンが消えるので、消える前にすること（フォーカスの移し先を決める）は、画面を変える直前に呼ぶ beforeShown で行う

@@ -962,7 +962,7 @@ export interface NoteListQuery {
   limit: number;
 }
 
-/** 未読の絞り込み。readableBy 本人のノートと、readNoteIds のノートと、since より前に公開し、そのあと公開も公開範囲の変更もしていないノートを除く */
+/** 未読の絞り込み。readableBy 本人のノートと、readNoteIds のノートと、since より前に公開し、そのあと公開し直しても、読める人が増えてもいないノートを除く */
 export interface UnreadFilter {
   readNoteIds: string[];
   since: Date;
@@ -971,7 +971,7 @@ export interface UnreadFilter {
 /** 一覧の絞り込みのうち、位置と件数を除いたもの */
 export type NoteListFilter = Omit<NoteListQuery, 'after' | 'limit'>;
 
-/** ノートの ID だけを読むときの絞り込み。一覧（NoteListQuery）と同じ範囲と並びで、sharedUntil はこの時刻まで（この時刻を含む）に公開し、そのあと公開範囲も変えていないノートだけ */
+/** ノートの ID だけを読むときの絞り込み。一覧（NoteListQuery）と同じ範囲と並びで、sharedUntil はこの時刻まで（この時刻を含む）に公開し、そのあと読める人も増えていないノートだけ */
 export type NoteIdsQuery = NoteListFilter & {
   sharedUntil?: Date;
   /** 省けばすべて */

@@ -85,6 +85,9 @@ const api = {
   },
 };
 vi.mock('server-only', () => ({}));
+/** 待つ時間の上限は、時計ではなくテストが決める */
+const settlesWithin = vi.hoisted(() => vi.fn<(work: Promise<unknown>) => Promise<boolean>>());
+vi.mock('../lib/settles-within', () => ({ settlesWithin }));
 vi.mock('../lib/api-server', async (original) => ({
   ...(await original<typeof import('../lib/api-server')>()),
   serverApi: async () => api,
@@ -131,6 +134,13 @@ beforeEach(() => {
   for (const read of [api.notes.list, api.feed, api.me.follows.notes, api.notifications.list]) {
     read.mockClear();
   }
+  // 中身が終わるまで待つ
+  settlesWithin.mockReset().mockImplementation((work) =>
+    work.then(
+      () => true,
+      () => true,
+    ),
+  );
 });
 
 it('一覧の読み込み中も、最初のリンクで一覧にフォーカスを移せる', async () => {
@@ -261,6 +271,20 @@ describe('トップの未読', () => {
     expect(await home('feed', 'hide')).toContain('（3 件）');
     expect(api.me.unreadCount).toHaveBeenLastCalledWith({ aiGenerated: 'hide' });
     api.me.unreadCount.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const html = await home();
+    expect(html).not.toContain('件）');
+    expect(html).toContain('/?list=unread');
+  });
+
+  it('未読の数が時間内に届かないか、一覧が先に届いたら、数を待たずに出す', async () => {
+    // 数が届かないまま時間の上限になった
+    api.me.unreadCount.mockReturnValueOnce(new Promise(() => {}));
+    const waits = settlesWithin.getMockImplementation() ?? (async () => true);
+    settlesWithin.mockResolvedValue(false);
+    expect(await home()).not.toContain('件）');
+    settlesWithin.mockImplementation(waits);
+    // 時間の上限になる前に、一覧が届いた
+    api.me.unreadCount.mockReturnValueOnce(new Promise(() => {}));
     const html = await home();
     expect(html).not.toContain('件）');
     expect(html).toContain('/?list=unread');

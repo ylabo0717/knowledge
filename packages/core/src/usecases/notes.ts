@@ -41,6 +41,7 @@ import {
   type TrashedNote,
   type Viewer,
   type Visibility,
+  widensAudience,
 } from '../domain/note.js';
 import { type NoteRelation, sameRelations } from '../domain/relation.js';
 import {
@@ -1402,10 +1403,9 @@ function secretsRefusal(
 
 /** next に替えると、公開中の版を新しく読める人がいるか。共同編集者は、どの公開範囲でももう読める（非公開では残らない） */
 function widens(current: Shown, next: Pick<NoteAccess, 'visibility' | 'readerIds'>): boolean {
-  if (current.publishedRevision === null || current.visibility === 'public') return false;
-  if (next.visibility === 'public') return true;
-  const access = lockedAccess(current);
-  return next.readerIds.some((id) => !isListedFor(access, id));
+  const { visibility, readerIds } = next;
+  const change = { visibility, readerIds, coEditorIds: idsOf(current.coEditors), trash: null };
+  return current.publishedRevision !== null && widensAudience(current, change);
 }
 
 /**
