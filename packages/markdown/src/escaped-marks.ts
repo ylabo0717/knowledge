@@ -13,7 +13,7 @@ const MARKS: Record<string, string> = { '@': '\uFDD0', '#': '\uFDD1' };
 const ORIGINALS = new Map(Object.entries(MARKS).map(([mark, stand]) => [stand, mark]));
 
 /** 替えておいた記号を戻す */
-const restoreMarks = (text: string): string =>
+export const restoreMarks = (text: string): string =>
   text.replace(/[\uFDD0\uFDD1]/g, (stand) => ORIGINALS.get(stand) ?? stand);
 
 const fromMarkdown: Extension = {

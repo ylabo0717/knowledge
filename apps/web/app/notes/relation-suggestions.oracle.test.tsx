@@ -96,11 +96,11 @@ const SERVED = {
   category: null,
   priority: null,
   evidence: null,
-  origin: { kind: 'token', tokenName: 'AI' },
-  baseVersion: 1,
+  origin: { kind: 'token', tokenName: 'AI', baseVersion: 1 },
   createdAt: '2027-01-01T00:00:00.000Z',
   closedAt: null,
   appliedVersion: null,
+  own: false,
 } as const;
 /** いつも混ざっている本文の修正提案。別のボタンから開く */
 const TEXT: ListedSuggestion = {

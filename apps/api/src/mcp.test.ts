@@ -123,7 +123,7 @@ function setup() {
       // 本文の全体を、どこも文字のまま表示される 1 つの段落とする
       textBlocks: async (markdown) => {
         const all = { start: 0, end: markdown.length };
-        return [{ heading: null, range: all, plain: [all] }];
+        return { blocks: [{ heading: null, range: all, plain: [all] }], shown: [all] };
       },
       render: async (markdown, resolve) => {
         const refs = [
@@ -2258,7 +2258,7 @@ describe('MCP（/mcp）', () => {
     expect(await call(ai, 'get_draft', { id })).toEqual(draft);
     expect(await call(ai, 'list_suggestions', { id })).toEqual({
       version: draft.version,
-      suggestions: [{ ...created, state: 'ready', at: 1, relation: null }],
+      suggestions: [{ ...created, own: false, state: 'ready', at: 1, relation: null }],
     });
     // 直した文の一部だけを送るなど、読んだ下書きと違うまま出させない
     const { version, ...unchecked } = sent;

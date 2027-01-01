@@ -51,8 +51,8 @@ const suggestion = (id: string, at: number): ListedSuggestion => ({
   category: 'typo',
   priority: 'high',
   evidence: 'https://example.com/style',
-  origin: { kind: 'token', tokenName: '点検用の AI' },
-  baseVersion: 2,
+  origin: { kind: 'token', tokenName: '点検用の AI', baseVersion: 2 },
+  own: false,
   createdAt: '2027-01-01T00:00:00.000Z',
   closedAt: null,
   appliedVersion: null,
@@ -145,6 +145,32 @@ it('編集画面で修正提案を反映すると、見ていたバージョン�
   expect(decided?.textContent).toContain(
     '下書きに反映しました。公開中のノートは変わっていません。',
   );
+  await screen.close();
+});
+
+it('読者が送った修正提案は、送った人の名前を出す。自分が送ったものには、決める操作を出さない', async () => {
+  const fromReader = (id: string, displayName: string, own: boolean) => ({
+    ...suggestion(id, 1),
+    ...{ reason: null, category: null, priority: null, evidence: null, own },
+    origin: { kind: 'reader' as const, displayName, revision: 1 },
+  });
+  const opened = { ...note(2, '鍵をを回す。鍵をを抜く。'), id: 'n-reader', publishedRevision: 1 };
+  api.notes.getDraft.mockResolvedValue(opened);
+  api.suggestions.list.mockResolvedValue({
+    version: 2,
+    suggestions: [fromReader('s1', '読者 花子', false), fromReader('s2', '共同編集者 太郎', true)],
+  });
+  const screen = await openEditor(opened);
+  await act(async () => button('修正提案（2 件）')?.click());
+  const rows = [...document.querySelectorAll('[role=dialog] li')];
+  const shown = rows.map((row) => ({
+    sender: row.querySelector(':scope > p:last-of-type')?.textContent,
+    buttons: [...row.querySelectorAll('button')].map((b) => b.textContent),
+  }));
+  expect(shown).toEqual([
+    { sender: '読者 花子', buttons: ['下書きに反映', '見送る', '対応済みにする'] },
+    { sender: '共同編集者 太郎', buttons: [] },
+  ]);
   await screen.close();
 });
 

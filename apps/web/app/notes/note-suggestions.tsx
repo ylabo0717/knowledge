@@ -332,7 +332,8 @@ function Suggestion({
 }) {
   const t = useTranslations('Suggestions');
   const relationText = useRelationText();
-  const { content, reason, category, priority, evidence, origin, state, at, relation } = suggestion;
+  const { content, reason, category, priority, evidence, origin, state, at, own, relation } =
+    suggestion;
   const url = evidence && evidenceUrl(evidence);
   const { kind } = content;
   const isText = kind === 'text';
@@ -361,9 +362,9 @@ function Suggestion({
       {outcome === null && relation?.problem && (
         <p className="m-0 text-danger">{t('problem', { reason: relation.problem })}</p>
       )}
-      <p className="wrap-anywhere m-0">{reason}</p>
+      {reason !== null && <p className="wrap-anywhere m-0">{reason}</p>}
       <p className={`wrap-anywhere m-0 ${hint}`}>
-        {t('from', { name: origin.tokenName })}
+        {origin.kind === 'token' ? t('from', { name: origin.tokenName }) : origin.displayName}
         {evidence && (
           <span className="block">
             {t('evidence')}
@@ -377,7 +378,15 @@ function Suggestion({
           </span>
         )}
       </p>
-      {outcome === null ? (
+      {outcome !== null && (
+        <Decided>
+          {outcome === 'applied'
+            ? t(`${kind}.applied`, { published: String(published) })
+            : t(`outcome.${outcome}`)}
+        </Decided>
+      )}
+      {/* 自分が送った案は、自分では決められない（API が断る） */}
+      {outcome === null && !own && (
         <div className={actions} data-agent-confirm={t(`${kind}.agent`)}>
           {ready && (
             <Button
@@ -413,12 +422,6 @@ function Suggestion({
             </Button>
           )}
         </div>
-      ) : (
-        <Decided>
-          {outcome === 'applied'
-            ? t(`${kind}.applied`, { published: String(published) })
-            : t(`outcome.${outcome}`)}
-        </Decided>
       )}
       {failure && outcome === null && !busy && (
         <Failure className="m-0" loginRequired={failure.loginRequired}>

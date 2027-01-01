@@ -141,7 +141,7 @@ function setup({
     version: '1.2.0',
     webOrigin: 'https://knowledge.example.com',
     markdown: {
-      textBlocks: async () => [],
+      textBlocks: async () => ({ blocks: [], shown: [] }),
       render: async (markdown) => ({
         html: `<p>${markdown}</p>`,
         links: [],

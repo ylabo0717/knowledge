@@ -3,7 +3,7 @@ import type { BodyRange } from './markup.js';
 import type { RelationContent } from './relation.js';
 
 /**
- * 下書きへの提案。出した側（書き手の外部の AI）は下書きを変えず、「ここをこう直す」か「この関係を付ける」を 1 件ずつ預ける。
+ * 下書きへの提案。出した側（書き手の外部の AI と、公開中の版を読んだ人）は下書きを変えず、「ここをこう直す」か「この関係を付ける」（外部の AI だけ）を 1 件ずつ預ける。
  * 下書きに入れるかは、書き手が画面で 1 件ずつ決める
  */
 
@@ -30,10 +30,20 @@ export interface TextBlock {
   plain: readonly BodyRange[];
 }
 
-/** 本文と、その段落（MarkdownRenderer.textBlocks） */
-export interface ParsedBody {
-  body: string;
+/**
+ * 画面に出る文字を、出る順に分けたもの。原文の範囲は、TextBlock の plain の所。文字列は、画面には出るが原文とそろわない文字
+ * （装飾・コード・見出し・表の中など）。null は、画面に何が出るか分からない所（番号・名前・URL・数式・画像・図など）
+ */
+export type ShownPart = BodyRange | string | null;
+
+/** 本文の段落と、画面に出る文字（MarkdownRenderer.textBlocks） */
+export interface BodyText {
   blocks: readonly TextBlock[];
+  shown: readonly ShownPart[];
+}
+
+export interface ParsedBody extends BodyText {
+  body: string;
 }
 
 /** 直す文がある所。版が進んでも同じ所を見分けられるよう、位置ではなく、見出しと段落の全文で指す */
@@ -63,31 +73,50 @@ export interface RelationSuggestion {
 /** 案の中身。種類ごとに別の形 */
 export type SuggestionContent = TextSuggestion | RelationSuggestion;
 
+export type SuggestionOrigin =
+  /** 書き手の外部の AI。baseVersion は、読んだ下書きのバージョン番号 */
+  | { kind: 'token'; userId: string; tokenId: string; tokenName: string; baseVersion: number }
+  /** 公開中の版を読んで、画面から送った人。revision は、読んだ版の番号 */
+  | { kind: 'reader'; userId: string; displayName: string; revision: number };
+
+/** 修正提案を出した側を見分けるもの。同じ人でも、手で送った案と、トークンごとの案は別に扱う */
+export type SuggestionSender =
+  { kind: 'token'; tokenId: string } | { kind: 'reader'; userId: string };
+
+export const isSameSender = (a: SuggestionSender, b: SuggestionSender): boolean =>
+  a.kind === 'token'
+    ? b.kind === 'token' && a.tokenId === b.tokenId
+    : b.kind === 'reader' && a.userId === b.userId;
+
 export interface Suggestion {
   id: string;
   noteId: string;
   content: SuggestionContent;
-  /** 直すか付ける理由 */
-  reason: string;
+  /** 直すか付ける理由。読者は書かなくてもよく、なければ null */
+  reason: string | null;
   category: SuggestionCategory | null;
   priority: SuggestionPriority | null;
   /** 根拠（参照した資料など） */
   evidence: string | null;
   /** 出した側。認証から決め、要求の本文では受け取らない */
-  origin: { kind: 'token'; userId: string; tokenId: string; tokenName: string };
-  /** 出した側が読んだ下書きのバージョン番号 */
-  baseVersion: number;
+  origin: SuggestionOrigin;
   createdAt: Date;
   status: SuggestionStatus;
-  /** 閉じた人（取り下げなら、トークンの持ち主）。開いていれば null */
+  /** 閉じた人（取り下げなら、出したトークンの持ち主か、送った読者）。開いていれば null */
   closedBy: string | null;
   closedAt: Date | null;
   /** 下書きに入れたときの、書いたあとのバージョン番号。applied でなければ null */
   appliedVersion: number | null;
 }
 
-/** 1 つのノートに預かる、開いている修正提案の数。書き手が 1 件ずつ読んで決められる量にとどめる */
+/**
+ * 1 つのノートに預かる、開いている案の数。書き手が 1 件ずつ読んで決められる量にとどめる。AI の案と読者の案は分けて数え、
+ * それぞれこの数まで預かる（読者がたくさん送っても、書き手が自分の AI に頼めなくならないようにする）
+ */
 export const OPEN_SUGGESTIONS_MAX = 100;
+
+/** 1 人の読者が 1 つのノートに預けておける、開いている修正提案の数。1 人で、ほかの読者の分を使い切れないようにする */
+export const OPEN_READER_SUGGESTIONS_MAX = 10;
 
 /** 一覧で返す、閉じた修正提案の数 */
 export const CLOSED_SUGGESTIONS_LISTED = 100;
@@ -159,10 +188,127 @@ export function targetOf(
     const written = body.slice(section.start, section.end).includes(original);
     return written ? 'original_not_plain' : 'text_not_found';
   }
+  return confirmed(parsed, target, original);
+}
+
+/** 下書きに入れるときと同じ見分け方（locate）で決まるなら、指し方と、いまの位置 */
+function confirmed(
+  parsed: ParsedBody,
+  target: TextTarget,
+  original: string,
+): { target: TextTarget; at: number } | Exclude<PlaceRefusal, 'text_not_found'> {
   if (target.paragraph.length > SUGGESTION_PARAGRAPH_MAX_LENGTH) return 'paragraph_too_long';
   const at = locate(parsed, { target, original });
   if (typeof at === 'number') return { target, at };
   return at === 'original_not_plain' ? at : 'text_not_unique';
+}
+
+/** 画面で選んだ文と、そのすぐ前とすぐ後の、画面に出ている文字 */
+export interface ReadText {
+  exact: string;
+  prefix: string;
+  suffix: string;
+}
+
+/** 画面と原文では、行の改め方も、間に入る空白も違うので、比べるときは空白を除く */
+const withoutSpaces = (text: string) => text.replace(/\s+/g, '');
+/** from から先の、空白を除いて数えて n 番目の字の位置 */
+function nthLetter(text: string, from: number, n: number): number {
+  let at = from;
+  for (let rest = n; at < text.length; at++) {
+    if (!/\s/.test(text[at] ?? '') && rest-- === 0) break;
+  }
+  return at;
+}
+/** 画面に何が出るか分からない所に置く、文字ではない字 */
+const UNKNOWN = '\uFFFF';
+/** 本文の先頭と末尾に置く、文字ではない字。前後が空なのは、本文の先頭か末尾のときだけにする */
+const EDGE = '\uFFFE';
+
+/**
+ * 画面に出る文字をつないだもの（shown）の at にある length 字の前後が、読んだ前後と合うか。
+ * 分からない所から先は比べられないので、前も後ろもすぐに分からない所なら、合うとはしない
+ */
+function surroundedBy(shown: string, at: number, length: number, { prefix, suffix }: ReadText) {
+  const end = at + length;
+  const before = shown.slice(Math.max(0, at - prefix.length), at);
+  const after = shown.slice(end, end + suffix.length);
+  const from = before.lastIndexOf(UNKNOWN) + 1;
+  const to = after.indexOf(UNKNOWN);
+  if (from > 0 && from === before.length && to === 0) return false;
+  return (
+    (from > 0 ? prefix.endsWith(before.slice(from)) : prefix === before) &&
+    (to >= 0 ? suffix.startsWith(after.slice(0, to)) : suffix === after)
+  );
+}
+
+/**
+ * shown の中で、読んだ文が前後まで合う所。1 つに決まるかが分かればよいので、3 つ以上あっても、すべては返さない。
+ * 同じ文のある所を 1 つずつ比べると、同じ字の続く長い本文で時間がかかりすぎるので、前後までつないだ文字で探す。
+ * それで見つからないのは分からない所の近くだけなので、そこは 1 つずつ比べる
+ */
+function placesOf(shown: string, read: ReadText): Set<number> {
+  const { exact, prefix, suffix } = read;
+  const whole = prefix + exact + suffix;
+  const places = new Set<number>();
+  for (const at of [shown.indexOf(whole), shown.lastIndexOf(whole)]) {
+    if (at >= 0) places.add(at + prefix.length);
+  }
+  const compare = (from: number, to: number) => {
+    for (let at = Math.max(0, from); at <= to; at++) {
+      if (shown.startsWith(exact, at) && surroundedBy(shown, at, exact.length, read)) {
+        places.add(at);
+      }
+    }
+  };
+  for (const { index } of shown.matchAll(new RegExp(UNKNOWN, 'g'))) {
+    compare(index - exact.length - suffix.length + 1, index - exact.length);
+    compare(index + 1, index + prefix.length);
+  }
+  return places;
+}
+
+/**
+ * 公開中の本文で読んだ文の、指し方と、位置。画面に出る文字の中で、前後の文字まで合う所がちょうど 1 つあり、そこが文字のまま画面に出る所で、
+ * 下書きに入れるときと同じ見分け方でも 1 つに決まるときだけ預かる。どれか分からなければ、推測せずに断る
+ */
+export function targetOfRead(
+  parsed: ParsedBody,
+  { exact, prefix, suffix }: ReadText,
+): { target: TextTarget; at: number } | Exclude<PlaceRefusal, 'text_not_found'> {
+  const { body, blocks, shown } = parsed;
+  const read = {
+    exact: withoutSpaces(exact),
+    prefix: prefix === '' ? EDGE : withoutSpaces(prefix),
+    suffix: suffix === '' ? EDGE : withoutSpaces(suffix),
+  };
+  if (read.exact === '') return 'original_not_plain';
+  // 空白だけの前後では、1 字も比べられない
+  if (read.prefix === '' || read.suffix === '') return 'text_not_unique';
+  let text = EDGE;
+  /** 原文の範囲と、つないだ文字の中の位置 */
+  const written: { range: BodyRange; start: number; end: number }[] = [];
+  for (const part of shown) {
+    const start = text.length;
+    if (part === null) text += UNKNOWN;
+    else if (typeof part === 'string') text += withoutSpaces(part);
+    else {
+      text += withoutSpaces(body.slice(part.start, part.end));
+      written.push({ range: part, start, end: text.length });
+    }
+  }
+  text += EDGE;
+  const [found, another] = placesOf(text, read);
+  if (another !== undefined) return 'text_not_unique';
+  if (found === undefined) return 'original_not_plain';
+  const part = written.find(({ start, end }) => start <= found && found + read.exact.length <= end);
+  if (part === undefined) return 'original_not_plain';
+  const at = nthLetter(body, part.range.start, found - part.start);
+  const block = blocks.find(({ range: { end } }) => at < end);
+  if (block === undefined || !body.startsWith(exact, at)) return 'original_not_plain';
+  const { heading, range: whole } = block;
+  const paragraph = body.slice(whole.start, whole.end);
+  return confirmed(parsed, { heading, paragraph, start: at - whole.start }, exact);
 }
 
 /** start にある original を replacement に替えた本文 */

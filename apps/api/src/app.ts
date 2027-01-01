@@ -54,7 +54,7 @@ import { searchRouter } from './search.js';
 import { siteGuideRouter } from './site-guide.js';
 import { ssoRoute } from './sso.js';
 import { storableUrl } from './storable-text.js';
-import { suggestionsRouter } from './suggestions.js';
+import { readerSuggestionsRouter, suggestionsRouter } from './suggestions.js';
 import { tagsRouter } from './tags.js';
 import { limitTokenRequests } from './token-rate-limit.js';
 import { tokensRouter } from './tokens.js';
@@ -144,6 +144,7 @@ function createRouter(deps: AppDeps) {
     attachments: attachmentsRouter(deps),
     comments: commentsRouter(deps),
     suggestions: suggestionsRouter(deps),
+    readerSuggestions: readerSuggestionsRouter(deps),
     books: booksRouter(deps),
     manual: manualRouter(deps),
     siteGuide: siteGuideRouter(deps),

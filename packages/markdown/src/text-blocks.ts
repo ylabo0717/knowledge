@@ -1,7 +1,8 @@
 import { MENTION_REF, NOTE_NUMBER_REF } from '@knowledge/contract';
-import type { Root as MdastRoot, Paragraph, PhrasingContent, Text } from 'mdast';
+import type { Root as MdastRoot, Nodes, Paragraph, PhrasingContent, Text } from 'mdast';
 import type { Processor } from 'unified';
-import { SKIP, visit } from 'unist-util-visit';
+import { visit } from 'unist-util-visit';
+import { restoreMarks } from './escaped-marks.ts';
 
 /** 原文の中の範囲。start から end の手前まで（UTF-16 の添字） */
 export interface SourceRange {
@@ -40,67 +41,110 @@ export function remarkKeepChildren(this: Processor, kept: Children) {
   });
 }
 
-/** 中の段落を、本文の段落として扱う節。ほかの節（見出し・表・脚注の定義など）の中の文字は扱わない */
-const CONTAINERS = new Set([
-  'root',
-  'blockquote',
-  'list',
-  'listItem',
-  'containerBlock',
-  'detailsContent',
-]);
+/**
+ * 画面に出る文字を、出る順に分けたもの。原文の範囲は、TextBlock の plain の所。文字列は、画面には出るが原文とそろわない文字
+ * （装飾・コード・見出し・表の中など）。null は、画面に何が出るかをここでは決められない所（番号・名前・URL・数式・画像・図など）
+ */
+export type ShownPart = SourceRange | string | null;
 
-/** 本文の段落（原文の順）。kept は、この木を作るときに remarkKeepChildren が控えたもの */
+/** 画面に出る文字が、中の節の文字だけの節 */
+const TRANSPARENT = new Set([
+  ...['root', 'blockquote', 'list', 'listItem', 'containerBlock', 'detailsContent'],
+  ...['heading', 'tableCell', 'emphasis', 'strong', 'delete', 'link'],
+]);
+/** 本文の文字としては何も出ない節 */
+const SILENT = new Set(['definition', 'thematicBreak', 'break', 'footnoteReference']);
+
+/**
+ * 本文の段落（原文の順）と、画面に出る文字。kept は、この木を作るときに remarkKeepChildren が控えたもの。
+ * 段落は、引用・リスト・メッセージ・アコーディオンの中のものも含み、脚注の定義の中のものは含めない
+ */
 export function paragraphsIn(
   tree: MdastRoot,
   markdown: string,
   kept: Children,
-): Omit<TextBlock, 'heading'>[] {
-  const found: Omit<TextBlock, 'heading'>[] = [];
-  visit(tree, (node) => {
-    if (CONTAINERS.has(node.type)) return;
-    const range = node.type === 'paragraph' && rangeOf(node);
-    if (range) {
-      const children = kept.get(node) ?? [];
-      found.push({ range, plain: plainIn(children, node.children, markdown) });
+): { paragraphs: Omit<TextBlock, 'heading'>[]; shown: ShownPart[] } {
+  const paragraphs: Omit<TextBlock, 'heading'>[] = [];
+  const shown: ShownPart[] = [];
+  let hasFootnotes = false;
+  const read = (node: Nodes) => {
+    if (node.type === 'paragraph') {
+      const from = shown.length;
+      readInline(kept.get(node) ?? [], node.children);
+      const range = rangeOf(node);
+      if (range) paragraphs.push({ range, plain: shown.slice(from).filter(isRange) });
+    } else if (node.type === 'footnoteDefinition') hasFootnotes = true;
+    else if (node.type === 'table') {
+      // 見出しの行より多い升目は、画面に出ない
+      const columns = node.children[0]?.children.length;
+      for (const row of node.children) row.children.slice(0, columns).forEach(read);
+    } else if (TRANSPARENT.has(node.type) && 'children' in node && !mayBeCard(node)) {
+      for (const child of node.children) read(child);
+    } else if (!SILENT.has(node.type)) {
+      for (const part of leafParts(node)) shown.push(part);
     }
-    return SKIP;
-  });
-  return found;
+  };
+  /** 段落の子（URL を分ける前の children と、分けたあとの split） */
+  const readInline = (children: PhrasingContent[], split: PhrasingContent[]) => {
+    let next = 0;
+    for (const child of children) {
+      if (child.type !== 'text') {
+        read(child);
+        next++;
+        continue;
+      }
+      // 1 つの文字を分けたものは、つなぐと元の文字に戻る
+      const refs: SourceRange[] = [];
+      let at = 0;
+      do {
+        const part = split[next++];
+        const text = part ? textIn(part) : '';
+        const found = part?.type === 'text' ? refsIn(text) : [wholeOf(text)];
+        for (const { start, end } of found) refs.push({ start: at + start, end: at + end });
+        at += text.length;
+      } while (at < child.value.length && next < split.length);
+      for (const part of linesIn(child, refs, markdown)) shown.push(part);
+    }
+  };
+  read(tree);
+  // 脚注は、書いた所ではなく本文の終わりに出る
+  if (hasFootnotes) shown.push(null);
+  return {
+    paragraphs,
+    shown: shown.map((part) => (typeof part === 'string' ? restoreMarks(part) : part)),
+  };
+}
+
+const isRange = (part: ShownPart): part is SourceRange => part !== null && typeof part === 'object';
+
+/** 画面がカードにすることがあるリンク（URL をそのまま書いたものと、添付ファイル） */
+const mayBeCard = (node: Nodes) =>
+  node.type === 'link' && (node.url.includes(textIn(node)) || node.url.startsWith('/files/'));
+
+/** 中に節を持たない節の、画面に出る文字 */
+function leafParts(node: Nodes): ShownPart[] {
+  if (node.type === 'text') return textParts(node.value);
+  if (node.type === 'inlineCode') return [node.value];
+  // 言語の指定に付けた名前が、前に出ることがある。図は絵になる
+  if (node.type === 'code') return [null, node.lang?.startsWith('mermaid') ? null : node.value];
+  return [null];
+}
+
+function textParts(text: string): ShownPart[] {
+  const parts: ShownPart[] = [];
+  let from = 0;
+  for (const { start, end } of refsIn(text)) {
+    parts.push(text.slice(from, start), null);
+    from = end;
+  }
+  parts.push(text.slice(from));
+  return parts;
 }
 
 function rangeOf({ position }: Paragraph | Text): SourceRange | undefined {
   const start = position?.start.offset;
   const end = position?.end.offset;
   return start === undefined || end === undefined ? undefined : { start, end };
-}
-
-/** 段落の子（URL を分ける前の children と、分けたあとの split）のうち、文字のまま画面に出る所 */
-function plainIn(
-  children: PhrasingContent[],
-  split: PhrasingContent[],
-  markdown: string,
-): SourceRange[] {
-  const plain: SourceRange[] = [];
-  let next = 0;
-  for (const child of children) {
-    if (child.type !== 'text') {
-      next++;
-      continue;
-    }
-    // 1 つの文字を分けたものは、つなぐと元の文字に戻る
-    const refs: SourceRange[] = [];
-    let at = 0;
-    do {
-      const part = split[next++];
-      const text = part ? textIn(part) : '';
-      const found = part?.type === 'text' ? refsIn(text) : [wholeOf(text)];
-      for (const { start, end } of found) refs.push({ start: at + start, end: at + end });
-      at += text.length;
-    } while (at < child.value.length && next < split.length);
-    for (const range of plainLines(child, refs, markdown)) plain.push(range);
-  }
-  return plain;
 }
 
 /** 文字の中の #番号 と @名前。相手がいてリンクになるかによらず、読む人や時によって変わるので文字として扱わない */
@@ -112,38 +156,39 @@ function refsIn(text: string): SourceRange[] {
 
 const wholeOf = (text: string): SourceRange => ({ start: 0, end: text.length });
 
-const textIn = (node: PhrasingContent): string =>
+const textIn = (node: Nodes): string =>
   'value' in node ? node.value : 'children' in node ? node.children.map(textIn).join('') : '';
 
-/** 文字の節の、refs を除いた所の原文の範囲。原文の行（引用の印と字下げと行末の空白を除く）が画面の行と同じものだけ */
-function plainLines(node: Text, refs: SourceRange[], markdown: string): SourceRange[] {
+/** 段落の文字の節の、行ごとの文字。原文の行（引用の印と字下げと行末の空白を除く）が画面の行と同じものは、原文の範囲で返す */
+function linesIn(node: Text, refs: SourceRange[], markdown: string): ShownPart[] {
   const range = rangeOf(node);
-  if (range === undefined) return [];
-  const source = markdown.slice(range.start, range.end);
+  const source = range ? markdown.slice(range.start, range.end) : '';
   const written = linesOf(source);
   const shown = linesOf(node.value);
-  if (written.length !== shown.length) return [];
+  const aligned = range !== undefined && written.length === shown.length;
 
-  const plain: SourceRange[] = [];
+  const parts: ShownPart[] = [];
   let next = 0;
   for (const [i, line] of shown.entries()) {
     const text = node.value.slice(line.start, line.end);
     const { start = 0, end = 0 } = written[i] ?? {};
     const raw = source.slice(start, end);
     const indent = i === 0 ? 0 : raw.length - raw.replace(/^[ \t>]+/, '').length;
-    const matches = raw.slice(indent).trimEnd() === text.trimEnd();
+    const matches = aligned && raw.slice(indent).trimEnd() === text.trimEnd();
     const push = (from: number, to: number) => {
-      const shift = range.start + start + indent - line.start;
-      if (matches && from < to) plain.push({ start: from + shift, end: to + shift });
+      if (from >= to) return;
+      const shift = (range?.start ?? 0) + start + indent - line.start;
+      parts.push(matches ? { start: from + shift, end: to + shift } : node.value.slice(from, to));
     };
     let from = line.start;
     for (let ref = refs[next]; ref !== undefined && ref.start < line.end; ref = refs[++next]) {
       push(from, ref.start);
+      parts.push(null);
       from = ref.end;
     }
     push(from, line.end);
   }
-  return plain;
+  return parts;
 }
 
 function linesOf(text: string): SourceRange[] {

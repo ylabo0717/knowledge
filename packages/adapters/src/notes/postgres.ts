@@ -281,14 +281,26 @@ export async function lockNoteForSuggestion(tx: Tx, id: string): Promise<NoteFor
       visibility: notes.visibility,
       deletedAt: notes.deletedAt,
       version: notes.version,
+      publishedRevisionId: notes.publishedRevisionId,
+      acceptsComments: notes.acceptsComments,
     })
     .from(notes)
     .where(eq(notes.id, id))
     .for('no key update');
   if (!row) return null;
-  const { visibility, ...note } = row;
-  const { coEditors } = await peopleOfNote(tx, id, { visibility });
-  return { ...note, coEditors };
+  const { publishedRevisionId, ...note } = row;
+  const [published] =
+    publishedRevisionId === null
+      ? []
+      : await tx
+          .select({ number: noteRevisions.number })
+          .from(noteRevisions)
+          .where(eq(noteRevisions.id, publishedRevisionId));
+  return {
+    ...note,
+    ...(await peopleOfNote(tx, id, note)),
+    publishedRevision: published?.number ?? null,
+  };
 }
 
 /**

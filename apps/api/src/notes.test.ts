@@ -131,7 +131,7 @@ function setup() {
     // 「TOO_COMPLEX」を含む本文は、時間の上限までに変換しきれなかったとする。
     // 抜粋は見出しでない最初の行、リンクのまわりは最初の見出しと、リンクを書いた最初の行とする（変換そのものは markdown のテストで確かめる）
     markdown: {
-      textBlocks: async () => [],
+      textBlocks: async () => ({ blocks: [], shown: [] }),
       render: async (markdown, resolve, options) => {
         rendered.push(markdown);
         if (markdown.includes('TOO_COMPLEX')) return null;

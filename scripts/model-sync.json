@@ -18,7 +18,7 @@
       "apps/web/app/notes/publish-dialog.tsx#Confirming.confirm": "09597badf386",
       "packages/core/src/usecases/notes.ts#createNote": "5de397e8efac",
       "packages/core/src/usecases/notes.ts#updateNote": "caf1029a0d5c",
-      "packages/core/src/usecases/notes.ts#writeDraft": "4bfcb36c93bb",
+      "packages/core/src/usecases/notes.ts#writeDraft": "3c649eff804a",
       "packages/core/src/usecases/notes.ts#denyWrite": "188c663590b7",
       "packages/core/src/usecases/notes.ts#publishNote": "dfe65210d2a2",
       "packages/core/src/usecases/notes.ts#targetChanged": "435bc12ff02f",
@@ -33,7 +33,7 @@
       "packages/core/src/usecases/relations.ts#changeRelations": "5351def8dc98",
       "packages/core/src/usecases/relations.ts#withRelations": "e5ae53949ee5",
       "packages/core/src/usecases/relations.ts#relationCheck": "c4eb6c2afe00",
-      "packages/core/src/usecases/suggestions.ts#applySuggestion": "2d3b0a179264"
+      "packages/core/src/usecases/suggestions.ts#applySuggestion": "2ecc7e971400"
     }
   },
   "verify-revision-sessions": {
@@ -42,7 +42,7 @@
       "packages/core/src/domain/revision.ts#defaultRevisionSettings": "9746e7be2bc0",
       "packages/core/src/usecases/notes.ts#updateNote": "caf1029a0d5c",
       "packages/core/src/usecases/notes.ts#editDraft": "75797b91c5e1",
-      "packages/core/src/usecases/notes.ts#writeDraft": "4bfcb36c93bb",
+      "packages/core/src/usecases/notes.ts#writeDraft": "3c649eff804a",
       "packages/core/src/usecases/notes.ts#denyWrite": "188c663590b7",
       "packages/core/src/usecases/notes.ts#standaloneRevisions": "33d70578209a",
       "packages/core/src/usecases/notes.ts#sessionRevision": "47ac04ba48d1",
@@ -65,7 +65,7 @@
       "packages/adapters/src/notes/postgres.ts#PostgresNoteRepository.update": "bab75da26fdd",
       "packages/adapters/src/notes/postgres.ts#PostgresNoteRepository.publish": "1b07aa1e7542",
       "packages/adapters/src/notes/postgres.ts#PostgresNoteRepository.closeSession": "aafa31d1b80c",
-      "packages/core/src/usecases/suggestions.ts#applySuggestion": "2d3b0a179264"
+      "packages/core/src/usecases/suggestions.ts#applySuggestion": "2ecc7e971400"
     }
   }
 }

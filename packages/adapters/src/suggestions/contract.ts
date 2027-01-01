@@ -1,10 +1,12 @@
 import {
   addCoEditor,
+  changeVisibility,
   createNote,
   type ExistingSuggestions,
   type NewSuggestion,
   type NoteForSuggestion,
   type NoteRepository,
+  publishNote,
   type SessionViewer,
   type Suggestion,
   type SuggestionClosing,
@@ -24,6 +26,8 @@ export interface SuggestionRepositoryFixture {
 }
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 31, 1, minute, 0, 123));
+
+const from = (tokenId: string) => ({ kind: 'token', tokenId, baseVersion: 0 }) as const;
 
 const content = (replacement: string): SuggestionContent => ({
   kind: 'text',
@@ -56,12 +60,11 @@ export function describeSuggestionRepository(
       const noteId = await newNote();
       const suggestion = (over: Partial<NewSuggestion> = {}): NewSuggestion => ({
         id: uuidV7Ids.newId(),
-        tokenId: token.tokenId,
+        sender: from(token.tokenId),
         reason: '重なっている',
         category: 'typo',
         priority: 'high',
         evidence: null,
-        baseVersion: 0,
         createdAt: at(1),
         ...over,
       });
@@ -166,8 +169,7 @@ export function describeSuggestionRepository(
         category: 'typo',
         priority: 'high',
         evidence: null,
-        origin: { kind: 'token', ...token, tokenName: 'レビュー' },
-        baseVersion: 0,
+        origin: { kind: 'token', ...token, tokenName: 'レビュー', baseVersion: 0 },
         createdAt: at(1),
         status: 'open',
         closedBy: null,
@@ -186,7 +188,7 @@ export function describeSuggestionRepository(
       const { repository, token, noteId, newNote, insertToken, add, close } = await setup();
       const other = await insertToken('ほかの人');
       const open = await add('に');
-      const same = await add('を', { tokenId: other.tokenId });
+      const same = await add('を', { sender: from(other.tokenId) });
       await close(same.id, 'withdrawn');
       await close((await add('は')).id);
       await add('を', { noteId: await newNote() });
@@ -201,6 +203,10 @@ export function describeSuggestionRepository(
         coEditors: [],
         deletedAt: null,
         version: 0,
+        visibility: 'public',
+        readers: [],
+        publishedRevision: null,
+        acceptsComments: true,
       });
       expect(seen?.existing).toEqual({
         same: [await repository.find(noteId, same.id)],
@@ -208,6 +214,99 @@ export function describeSuggestionRepository(
       });
       // 断れば何も足さない
       expect((await repository.listOpen(noteId, null)).map(({ id }) => id)).toEqual([open.id]);
+    });
+
+    it('読者が送った案を、送った人の名前と読んだ版と一緒に返し、トークンの案と分けて絞れる', async () => {
+      const { repository, token, noteId, insertToken, add, close } = await setup();
+      const { userId } = await insertToken('読者のトークン');
+      const reader = { kind: 'reader', userId } as const;
+      const sent = await add('を', {
+        sender: { ...reader, revision: 2 },
+        reason: null,
+        category: null,
+        priority: null,
+      });
+      expect(sent).toMatchObject({
+        origin: { ...reader, displayName: expect.stringMatching(/./), revision: 2 },
+        reason: null,
+      });
+      expect(await repository.find(noteId, sent.id)).toEqual(sent);
+      const byToken = await add('を');
+      // 同じ人でも、手で送った案と、その人のトークンが出した案は別
+      expect(await repository.listOpen(noteId, reader)).toEqual([sent]);
+      expect(await repository.listOpen(noteId, from(token.tokenId))).toEqual([byToken]);
+      const ofNobody = { kind: 'reader', userId: token.userId } as const;
+      expect(await repository.listOpen(noteId, ofNobody)).toEqual([]);
+      let existing: ExistingSuggestions | undefined;
+      await repository.create(noteId, content('を'), (_, found) => {
+        existing = found;
+        return { kind: 'too_many' as const };
+      });
+      expect(existing?.same).toHaveLength(2);
+      expect(existing?.open).toHaveLength(2);
+      expect(existing?.open.map(({ origin }) => origin)).toContainEqual(
+        expect.objectContaining(reader),
+      );
+      await close(sent.id, 'withdrawn');
+      const closed = await repository.listClosed(noteId, reader, 10);
+      expect(closed.map(({ id, status }) => ({ id, status }))).toEqual([
+        { id: sent.id, status: 'withdrawn' },
+      ]);
+    });
+
+    it('ノートの公開範囲・読める人・公開中の版・受け付けるかを渡す', async () => {
+      const { repository, notes, viewer, noteId, newNote, insertToken } = await setup();
+      const { userId } = await insertToken('読者');
+      const see = async (id: string) => {
+        let seen: NoteForSuggestion | null = null;
+        await repository.close(id, uuidV7Ids.newId(), (note) => {
+          seen = note;
+          return { kind: 'not_found' as const };
+        });
+        return seen as NoteForSuggestion | null;
+      };
+      const secrets = { scan: async () => ({ findings: [], complete: true }) };
+      await publishNote(
+        {
+          ...{ notes, ids: uuidV7Ids, clock: { now: () => at(0) } },
+          users: { findActiveByHandles: async () => [] },
+          attachments: { findUploaded: async () => [] },
+          secrets,
+          markdown: {
+            render: async (body) => ({
+              html: body,
+              excerpt: body,
+              links: [],
+              headings: [],
+              linkContexts: new Map(),
+              mentions: [],
+            }),
+          },
+        },
+        viewer,
+        noteId,
+        0,
+        { visibility: 'public', publishedRevision: null, readers: [] },
+      );
+      await notes.setAcceptsComments(noteId, viewer.userId, false);
+      const user = { userId, handle: 'reader', displayName: '読者' };
+      await changeVisibility(
+        {
+          ...{ notes, secrets, clock: { now: () => at(0) } },
+          users: { findActiveByHandles: async () => [user] },
+        },
+        viewer,
+        noteId,
+        { visibility: 'restricted', readers: [user.handle] },
+        { publishedRevision: 1 },
+      );
+      expect(await see(noteId)).toMatchObject({
+        visibility: 'restricted',
+        readers: [expect.objectContaining({ id: userId })],
+        publishedRevision: 1,
+        acceptsComments: false,
+      });
+      expect(await see(await newNote())).toMatchObject({ publishedRevision: null });
     });
 
     it('ノートの共同編集者も渡す', async () => {
@@ -270,12 +369,12 @@ export function describeSuggestionRepository(
     it('開いている案は足した順に、閉じた案は閉じた日時の新しい順に返し、トークンで絞れる', async () => {
       const { repository, noteId, insertToken, add, close } = await setup();
       const other = await insertToken('ほか');
-      const second = await add('2', { createdAt: at(2), tokenId: other.tokenId });
+      const second = await add('2', { createdAt: at(2), sender: from(other.tokenId) });
       const first = await add('1');
       const third = await add('3', { createdAt: at(3) });
       const ids = (rows: Suggestion[]) => rows.map(({ id }) => id);
       expect(ids(await repository.listOpen(noteId, null))).toEqual([first.id, second.id, third.id]);
-      expect(ids(await repository.listOpen(noteId, other.tokenId))).toEqual([second.id]);
+      expect(ids(await repository.listOpen(noteId, from(other.tokenId)))).toEqual([second.id]);
       expect(await repository.listClosed(noteId, null, 10)).toEqual([]);
 
       await close(third.id, 'declined', 5);
@@ -285,7 +384,9 @@ export function describeSuggestionRepository(
       const closed = await repository.listClosed(noteId, null, 10);
       expect(ids(closed)).toEqual([first.id, second.id, third.id]);
       expect(ids(await repository.listClosed(noteId, null, 2))).toEqual([first.id, second.id]);
-      expect(ids(await repository.listClosed(noteId, other.tokenId, 10))).toEqual([second.id]);
+      expect(ids(await repository.listClosed(noteId, from(other.tokenId), 10))).toEqual([
+        second.id,
+      ]);
     });
 
     it('下書きの更新と一緒に案を閉じ、書いたあとのバージョン番号を残す', async () => {

@@ -90,10 +90,11 @@ import type { LoginSession } from '../domain/session.js';
 import type { SiteGuide } from '../domain/site-guide.js';
 import type { SsoConnection, SsoSettings } from '../domain/sso-server.js';
 import type {
+  BodyText,
   Suggestion,
   SuggestionContent,
   SuggestionOutcome,
-  TextBlock,
+  SuggestionSender,
 } from '../domain/suggestion.js';
 import type { Tag, TagKey, TagNameCount } from '../domain/tag.js';
 import type { TimeCondition } from '../domain/time-condition.js';
@@ -1558,10 +1559,10 @@ export interface MarkdownRenderer {
     options?: RenderOptions,
   ): Promise<RenderedMarkdown | null>;
   /**
-   * 本文の段落と、文字のまま画面に出る所を、render と同じ読み方で返す（原文の順）。
+   * 本文の段落と、文字のまま画面に出る所と、画面に出る文字を、render と同じ読み方で返す（原文の順）。
    * requestedBy は頼んだ人の ID で、render の RenderResolvers と同じく順番に使う。変換しきれなければ、render と同じく null
    */
-  textBlocks(markdown: string, requestedBy: string): Promise<TextBlock[] | null>;
+  textBlocks(markdown: string, requestedBy: string): Promise<BodyText | null>;
 }
 
 export interface RenderOptions {
@@ -1577,14 +1578,22 @@ export interface RenderOptions {
 /** 修正提案を足すか閉じるときに、ロックした行で読んだノート */
 export type NoteForSuggestion = Pick<
   NoteForUpdate,
-  'ownerId' | 'coEditors' | 'deletedAt' | 'version'
->;
+  'ownerId' | 'visibility' | 'readers' | 'coEditors' | 'deletedAt' | 'version'
+> & {
+  /** 公開中の版の番号。まだ公開していなければ null */
+  publishedRevision: number | null;
+  acceptsComments: boolean;
+};
 
-/** 新しい修正提案。出した人と名前は、トークンから決まる */
+/** 新しい修正提案。名前は、出した側（sender）から決まる */
 export type NewSuggestion = Pick<
   Suggestion,
-  'id' | 'reason' | 'category' | 'priority' | 'evidence' | 'baseVersion' | 'createdAt'
-> & { tokenId: string };
+  'id' | 'reason' | 'category' | 'priority' | 'evidence' | 'createdAt'
+> & {
+  sender:
+    | (Extract<SuggestionSender, { kind: 'token' }> & { baseVersion: number })
+    | (Extract<SuggestionSender, { kind: 'reader' }> & { revision: number });
+};
 
 /** 修正提案を足すかを決めるための、そのノートにもうある案 */
 export interface ExistingSuggestions {
@@ -1621,10 +1630,10 @@ export interface SuggestionRepository {
     ) => SuggestionClosing | R,
   ): Promise<Suggestion | R>;
   find(noteId: string, id: string): Promise<Suggestion | null>;
-  /** ノートの開いている案を、足した順にすべて返す。tokenId を渡すと、そのトークンが出したものだけ */
-  listOpen(noteId: string, tokenId: string | null): Promise<Suggestion[]>;
-  /** ノートの閉じた案を、閉じた日時の新しい順（同じなら ID の大きい順）に limit 件まで返す。tokenId は listOpen と同じ */
-  listClosed(noteId: string, tokenId: string | null, limit: number): Promise<Suggestion[]>;
+  /** ノートの開いている案を、足した順にすべて返す。sender を渡すと、その側が出したものだけ */
+  listOpen(noteId: string, sender: SuggestionSender | null): Promise<Suggestion[]>;
+  /** ノートの閉じた案を、閉じた日時の新しい順（同じなら ID の大きい順）に limit 件まで返す。sender は listOpen と同じ */
+  listClosed(noteId: string, sender: SuggestionSender | null, limit: number): Promise<Suggestion[]>;
   /** noteId の案をすべて消す（ノートを完全に消したとき）。なければ何もしない */
   removeAll(noteId: string): Promise<void>;
 }

@@ -201,13 +201,14 @@ describe('WorkerMarkdownRenderer の上限', () => {
   it('本文の段落と、そのまま画面に出る所を返す。変換しきれなければ null を返し、同じスレッドで次を読める', async () => {
     const one = new WorkerMarkdownRenderer({ threads: 1, timers: new ManualTimers() });
     try {
-      expect(await one.textBlocks('# 手順\n\n本文**強調**', 'u1')).toEqual([
-        { heading: '手順', range: { start: 6, end: 14 }, plain: [{ start: 6, end: 8 }] },
-      ]);
+      expect(await one.textBlocks('# 手順\n\n本文**強調**', 'u1')).toEqual({
+        blocks: [{ heading: '手順', range: { start: 6, end: 14 }, plain: [{ start: 6, end: 8 }] }],
+        shown: ['手順', { start: 6, end: 8 }, '強調'],
+      });
       const url = `https://example.com/${'a'.repeat(100_000)}`;
       const heavy = `[a]: ${url}\n\n# ${'[a] '.repeat(400)}\n\n本文`;
       expect(await one.textBlocks(heavy, 'u1')).toBeNull();
-      expect(await one.textBlocks('本文', 'u1')).toHaveLength(1);
+      expect(await one.textBlocks('本文', 'u1')).not.toBeNull();
     } finally {
       await one.close();
     }

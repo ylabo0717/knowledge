@@ -93,7 +93,7 @@ function setup() {
     version: 'dev',
     webOrigin: 'https://knowledge.example.com',
     markdown: {
-      textBlocks: async () => [],
+      textBlocks: async () => ({ blocks: [], shown: [] }),
       render: async (markdown) => ({
         html: markdown,
         links: [],
@@ -197,6 +197,13 @@ const BODIES: Record<string, Record<string, unknown>> = {
   },
   'POST /notes/{id}/edit-suggestions/{suggestionId}/apply': {},
   'POST /notes/{id}/edit-suggestions/{suggestionId}/close': { outcome: 'declined' },
+  'POST /notes/{id}/reader-suggestions': {
+    exact: '本文',
+    prefix: '',
+    suffix: '',
+    revision: 1,
+    replacement: '文',
+  },
   'POST /notes/{id}/views': {},
   'POST /notes/{id}/publish': { visibility: 'public', publishedRevision: null },
   'PUT /notes/{id}/visibility': { visibility: 'private', publishedRevision: null },
@@ -660,6 +667,7 @@ describe('書き込み前の確認条件', () => {
     'POST /notes/{id}/edit-suggestions': ['if-match'],
     'POST /notes/{id}/relation-suggestions': ['if-match'],
     'POST /notes/{id}/edit-suggestions/{suggestionId}/apply': ['if-match'],
+    'POST /notes/{id}/reader-suggestions': ['revision'],
     'POST /notes/{id}/publish': ['if-match', 'publishedRevision', 'visibility'],
     'PUT /notes/{id}/visibility': ['publishedRevision', 'visibility'],
     'PUT /notes/{id}/readers/{handle}': ['publishedRevision'],
@@ -698,6 +706,7 @@ describe('書き込み前の確認条件', () => {
       // 案の中身は出したあとに変わらず、一度閉じた案は別の形で閉じ直せない
       'POST /notes/{id}/edit-suggestions/{suggestionId}/close',
       'POST /notes/{id}/edit-suggestions/{suggestionId}/withdraw',
+      'POST /notes/{id}/reader-suggestions/{suggestionId}/withdraw',
       'DELETE /notes/{id}/readers/{handle}',
       'DELETE /notes/{id}/co-editors/{handle}',
       'PUT /notes/{id}/accepts-comments',

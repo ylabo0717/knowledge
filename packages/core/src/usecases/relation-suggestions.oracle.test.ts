@@ -52,8 +52,7 @@ const suggested = (id: string, relation: RelationContent): Suggestion => ({
   category: null,
   priority: null,
   evidence: null,
-  origin: { kind: 'token', userId: 'u-1', tokenId: 't-1', tokenName: 'AI' },
-  baseVersion: 0,
+  origin: { kind: 'token', userId: 'u-1', tokenId: 't-1', tokenName: 'AI', baseVersion: 0 },
   createdAt: at,
   status: 'open',
   closedBy: null,
@@ -146,7 +145,7 @@ function world(body: string, relations: NoteRelation[], suggestions: Suggestion[
         rendered.push(text);
         return text.includes(COMPLEX) ? null : { headings: headingsIn(text) };
       },
-      textBlocks: async () => [],
+      textBlocks: async () => ({ blocks: [], shown: [] }),
     } as unknown as Parameters<typeof applySuggestion>[0]['markdown'],
   };
   return { deps, current, suggestions, rendered };
@@ -247,6 +246,7 @@ function expected(given: Given) {
         answer: [
           {
             id: 's-1',
+            own: false,
             state: problem === null ? 'ready' : 'needs_review',
             at: null,
             title: '入門の題',
@@ -333,8 +333,9 @@ oracleProperty({
           return said(await withdrawSuggestion(deps, ai, NOTE, 's-1'));
         case '一覧': {
           const list = await listSuggestions(deps, owner, NOTE, { withClosed: true });
-          return list?.suggestions.map(({ suggestion, state, at, relation }) => ({
+          return list?.suggestions.map(({ suggestion, own, state, at, relation }) => ({
             id: suggestion.id,
+            own,
             state,
             at,
             title: relation?.note.title,
@@ -424,6 +425,8 @@ oracleProperty({
     const rows = Object.keys(ROWS) as Row[];
     const entry = (row: Row) => [
       row,
+      // 自分のトークンの AI が出した案は、自分で決められる
+      { own: false },
       status[row] === 'open' ? 'ready' : null,
       `${ROWS[row].target.noteId}の題`,
       null,
@@ -466,8 +469,9 @@ oracleProperty({
         attached: current.relations.map(({ kind }) => kind),
         body: current.body,
         version: current.version,
-        list: list?.suggestions.map(({ suggestion, state, relation }) => [
+        list: list?.suggestions.map(({ suggestion, own, state, relation }) => [
           suggestion.id,
+          { own },
           state,
           relation?.note.title,
           relation?.problem,

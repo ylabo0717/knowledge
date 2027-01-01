@@ -3,7 +3,7 @@ import { textBlocks } from './index.js';
 
 /** 段落ごとの、すぐ上の見出し・原文・そのまま画面に出る所の文字 */
 const read = (markdown: string) =>
-  textBlocks(markdown).map(({ heading, range, plain }) => ({
+  textBlocks(markdown).blocks.map(({ heading, range, plain }) => ({
     heading,
     source: markdown.slice(range.start, range.end),
     plain: plain.map(({ start, end }) => markdown.slice(start, end)),

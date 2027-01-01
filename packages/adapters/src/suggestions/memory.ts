@@ -1,12 +1,14 @@
 import { isDeepStrictEqual } from 'node:util';
-import type {
-  ExistingSuggestions,
-  NewSuggestion,
-  NoteForSuggestion,
-  Suggestion,
-  SuggestionClosing,
-  SuggestionContent,
-  SuggestionRepository,
+import {
+  type ExistingSuggestions,
+  isSameSender,
+  type NewSuggestion,
+  type NoteForSuggestion,
+  type Suggestion,
+  type SuggestionClosing,
+  type SuggestionContent,
+  type SuggestionRepository,
+  type SuggestionSender,
 } from '@knowledge/core';
 import type { MemoryNoteRepository } from '../notes/memory.js';
 import type { MemoryUserRepository, SuggestionRow } from '../users/memory.js';
@@ -80,15 +82,19 @@ export class MemorySuggestionRepository implements SuggestionRepository {
     return row ? this.toSuggestion(row) : null;
   }
 
-  async listOpen(noteId: string, tokenId: string | null): Promise<Suggestion[]> {
-    return this.from(noteId, tokenId)
+  async listOpen(noteId: string, sender: SuggestionSender | null): Promise<Suggestion[]> {
+    return this.from(noteId, sender)
       .filter(({ status }) => status === 'open')
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1));
   }
 
-  async listClosed(noteId: string, tokenId: string | null, limit: number): Promise<Suggestion[]> {
+  async listClosed(
+    noteId: string,
+    sender: SuggestionSender | null,
+    limit: number,
+  ): Promise<Suggestion[]> {
     const time = ({ closedAt }: Suggestion) => closedAt?.getTime() ?? 0;
-    return this.from(noteId, tokenId)
+    return this.from(noteId, sender)
       .filter(({ status }) => status !== 'open')
       .sort((a, b) => time(b) - time(a) || (a.id < b.id ? 1 : -1))
       .slice(0, limit);
@@ -105,18 +111,26 @@ export class MemorySuggestionRepository implements SuggestionRepository {
     );
   }
 
-  private from(noteId: string, tokenId: string | null): Suggestion[] {
+  private from(noteId: string, sender: SuggestionSender | null): Suggestion[] {
     return this.rows
-      .filter((row) => row.noteId === noteId && (tokenId === null || row.tokenId === tokenId))
+      .filter(
+        (row) => row.noteId === noteId && (sender === null || isSameSender(row.sender, sender)),
+      )
       .map((row) => this.toSuggestion(row));
   }
 
-  private toSuggestion({ tokenId, ...row }: SuggestionRow): Suggestion {
-    const token = [...this.users.tokens.values()].find(({ id }) => id === tokenId);
-    if (token === undefined) throw new Error(`修正提案を出したトークン ${tokenId} がない`);
-    return structuredClone({
-      ...row,
-      origin: { kind: 'token' as const, userId: token.userId, tokenId, tokenName: token.name },
-    });
+  private toSuggestion({ sender, ...row }: SuggestionRow): Suggestion {
+    return structuredClone({ ...row, origin: this.originOf(sender) });
+  }
+
+  private originOf(sender: SuggestionRow['sender']): Suggestion['origin'] {
+    if (sender.kind === 'reader') {
+      const reader = this.users.owner(sender.userId);
+      if (reader === null) throw new Error(`修正提案を送った人 ${sender.userId} がいない`);
+      return { ...sender, displayName: reader.displayName };
+    }
+    const token = [...this.users.tokens.values()].find(({ id }) => id === sender.tokenId);
+    if (token === undefined) throw new Error(`修正提案を出したトークン ${sender.tokenId} がない`);
+    return { ...sender, userId: token.userId, tokenName: token.name };
   }
 }
