@@ -55,6 +55,7 @@ function withTask(markdown: string, line: number, done: boolean): string | null 
 /**
  * 1 つのノートの未完了タスクを、一覧で完了にするか、取り消す。version は一覧を読んだときの下書きのバージョン番号、lines はタスクの行番号。
  * 押したものは 1 つずつ順に送る（続けて押しても、前の保存と食い違わない）。一覧を読んだあとに本文が変わっていたら、何も書かずに TaskChanged にする。
+ * ただし、前に送ったものが保存できたか分からないうちに変わっていたら、TaskUnsure（rewritten が true）にする。
  * 保存できなければ、まだ送っていないものも含めて、保存してある状態に戻す
  */
 export function createTaskChecks({
