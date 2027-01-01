@@ -204,6 +204,11 @@ it('何も打たずに欄を開くと、自分が付けてきたタグのうち�
   expect(added()).toEqual(['設計', '運用', '手順', '週報']);
   expect(suggested()).toEqual(['議事録']);
   expect(document.activeElement).toBe(field);
+  // ダブルクリックの 2 回目は、詰まった次の候補に当たっても付けない
+  await act(async () =>
+    suggestion('議事録').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 })),
+  );
+  expect(suggested()).toEqual(['議事録']);
   await act(async () => suggestion('議事録').focus());
   await act(async () => suggestion('議事録').blur());
   expect(document.querySelector('input')).toBeNull();

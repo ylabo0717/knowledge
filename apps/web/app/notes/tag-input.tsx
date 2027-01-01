@@ -28,7 +28,7 @@ const composingInput = (event: { nativeEvent: Event }) =>
  * 打って Enter か読点・カンマで付け、× で外す。「#当番 #鍵」は確定すると 2 個に分ける（全角の ＃ も同じ）。「Issue #36」は 1 個のまま。改行かタブの入った文字を貼り付けると、そこで区切って付ける。
  * 日本語の変換中のキーではタグにせず、読点などで終えて変換を確定したら付ける。
  * 空の欄で Backspace を押すと最後のタグを外す。欄を出ると、打ちかけの文字もタグにし、付けられなかったものがなければ畳む。
- * 何も打っていないあいだは、自分が付けてきたタグを下に並べ、選ぶだけで付けられるようにする（毎週同じタグを付ける人が、打ち直さずに済むように）。
+ * 何も打っていないあいだは、自分が付けてきたタグ（GET /me/notes/counts。取り方は下と同じ）を下に重ねて並べ、選ぶだけで付けられるようにする（毎週同じタグを付ける人が、打ち直さずに済むように）。
  * 打ったときの候補は、使われているタグ（GET /tags）を欄に入ったときに一度だけ取って出す。届く前に付けたタグは、打ったとおりのまま残す。disabled のあいだは付けも外しもさせない
  */
 export function TagInput({
@@ -147,7 +147,7 @@ export function TagInput({
       {field ? (
         // biome-ignore lint/a11y/noStaticElementInteractions: 欄と候補の外へフォーカスが出たことを、まとめて受けるだけ
         <div
-          className="flex min-w-40 flex-1 flex-wrap items-center gap-1.5"
+          className="relative flex min-w-40 flex-1 flex-wrap items-center gap-1.5"
           onBlur={(event) => {
             // 欄から候補へ移っただけなら、畳まない
             if (event.currentTarget.contains(event.relatedTarget)) return;
@@ -202,7 +202,13 @@ export function TagInput({
             </span>
           )}
           {field.text === '' && suggestions.length > 0 && (
-            <ul className={`${tagList} m-0 basis-full`} aria-label={t('suggestions')}>
+            // 下の行に重ねて出す。行を押し下げると、ほかの所を押した瞬間に候補が消えて行が上がり、押した所からずれる。
+            // biome-ignore lint/a11y/noNoninteractiveElementInteractions: 欄からフォーカスを奪わないためだけに受ける（奪うと、押し終わる前に候補が消えるブラウザーがある）
+            <ul
+              className={`${tagList} absolute inset-x-0 top-full z-10 m-0 mt-1 rounded-control border border-border bg-bg p-2 shadow-md`}
+              aria-label={t('suggestions')}
+              onMouseDown={(event) => event.preventDefault()}
+            >
               {suggestions.map((tag) => (
                 <li key={tag}>
                   <button
@@ -210,9 +216,8 @@ export function TagInput({
                     className={`${tagChip} ${touchTarget} cursor-pointer text-left`}
                     aria-label={t('addTag', { tag })}
                     disabled={disabled}
-                    // 押したときに欄からフォーカスを奪わない（奪うと、押し終わる前に欄が畳まれて候補が消えるブラウザーがある）
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => pick(tag)}
+                    // 付けると次の候補が詰まるので、ダブルクリックの 2 回目では付けない
+                    onClick={(event) => event.detail < 2 && pick(tag)}
                   >
                     <PlusIcon />
                     <span className="wrap-anywhere min-w-0">{tag}</span>
