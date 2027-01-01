@@ -42,6 +42,7 @@ export async function publishChapter(
     idempotency: null,
     readerIds: [],
     attachmentWriters: [],
+    inheritedWriterIds: [],
   });
   await notes.publish(id, () => ({
     kind: 'publish',

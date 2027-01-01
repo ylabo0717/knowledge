@@ -114,6 +114,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
       idempotency: null,
       readerIds: [],
       attachmentWriters: newAttachmentWriters('', over.body ?? '', over.ownerId ?? f.owner.id),
+      inheritedWriterIds: [],
       ...over,
     });
 
@@ -6298,6 +6299,19 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         );
         expect(await f.repository.listWriters(crypto.randomUUID())).toEqual([]);
         expect(await f.repository.listWriters('not-a-uuid')).toEqual([]);
+      });
+
+      it('複製のもとに書いた人も、listWriters に 1 人ずつ入る。版がないうちから、版を重ねたあとまで変わらない', async () => {
+        const f = await create();
+        const c = creation(f, {
+          title: '題',
+          inheritedWriterIds: [f.other.id, f.owner.id, f.other.id],
+        });
+        await f.repository.create(c);
+        const both = [f.owner.id, f.other.id].toSorted();
+        expect((await f.repository.listWriters(c.id)).toSorted()).toEqual(both);
+        await publish(f, c.id, publication(f, c.id, { number: 1 }));
+        expect((await f.repository.listWriters(c.id)).toSorted()).toEqual(both);
       });
 
       it('listAttachmentWriters は、ノートがないか ID の形が正しくなければ空', async () => {

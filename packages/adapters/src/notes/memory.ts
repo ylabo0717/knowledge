@@ -136,6 +136,8 @@ interface NoteRow {
   revisions: RevisionRow[];
   /** 本文にファイルを書き入れた人（重なりなし） */
   attachmentWriters: AttachmentWriter[];
+  /** 複製したとき、もとの下書きに書いていた人 */
+  inheritedWriterIds: string[];
   /** 公開中の版と、公開するときに変換した HTML。まだ公開していなければ null */
   published: {
     revision: RevisionRow;
@@ -255,6 +257,7 @@ export class MemoryNoteRepository implements NoteRepository {
           : null,
       revisions: revision ? [revisionRow(revision, draft, c.at)] : [],
       attachmentWriters: [...c.attachmentWriters],
+      inheritedWriterIds: [...c.inheritedWriterIds],
       published: null,
       lastFeedAt: null,
       audienceWidenedAt: null,
@@ -946,7 +949,9 @@ export class MemoryNoteRepository implements NoteRepository {
   }
 
   async listWriters(noteId: string): Promise<string[]> {
-    return [...new Set((this.lock(noteId)?.revisions ?? []).map((r) => r.authorId))];
+    const row = this.lock(noteId);
+    if (!row) return [];
+    return [...new Set([...row.revisions.map((r) => r.authorId), ...row.inheritedWriterIds])];
   }
 
   /** readableBy の人に並べるノート（isListedFor）なら、その見出し。並べないか持ち主がいなければ null */

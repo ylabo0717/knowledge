@@ -107,6 +107,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         idempotency: null,
         readerIds: [],
         attachmentWriters: newAttachmentWriters('', over.body ?? '', ownerId),
+        inheritedWriterIds: [],
         ...over,
       };
     };

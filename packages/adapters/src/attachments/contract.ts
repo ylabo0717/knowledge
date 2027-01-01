@@ -101,6 +101,7 @@ export function describeAttachmentRepository(
         idempotency: null,
         readerIds: [],
         attachmentWriters: [{ attachmentId: used, writerId: ownerId }],
+        inheritedWriterIds: [],
       });
       expect(await notes.findDraft(noteId)).toMatchObject({ body });
       expect(

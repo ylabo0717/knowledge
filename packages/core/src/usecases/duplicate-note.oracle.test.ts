@@ -38,15 +38,19 @@ const histories = keep(viewers).flatMap((viewer) =>
         keep(contents).flatMap((content) =>
           // 同じ key で先に作ったノート。同じ複製・ゴミ箱に移した複製・ほかの要求で作ったもの
           (['ない', '複製', 'ゴミ箱の複製', 'ほかの要求'] as const).flatMap((earlier) =>
-            agentEdits.map((agent) => ({
-              viewer,
-              role,
-              visibility,
-              state,
-              content,
-              earlier,
-              agent,
-            })),
+            agentEdits.flatMap((agent) =>
+              // だれが書いている途中かは、複製を作るときだけ使う
+              (earlier === 'ない' ? [false, true] : [false]).map((editing) => ({
+                viewer,
+                role,
+                visibility,
+                state,
+                content,
+                earlier,
+                agent,
+                editing,
+              })),
+            ),
           ),
         ),
       ),
@@ -77,6 +81,7 @@ const sourceOf = (history: History) =>
     ...filled(history.content),
     hasUnpublishedAgentEdits: history.agent,
     relations: [{ target: 'n-9' }],
+    editing: history.editing ? { editor: person('u-editor') } : null,
     version: 7,
     pinned: true,
   }) as unknown as NoteDraft;
@@ -87,6 +92,7 @@ async function duplicate(history: History) {
   const deps = {
     notes: {
       findDraft: async () => (history.state === 'ない' ? null : sourceOf(history)),
+      listWriters: async (id: string) => (id === 'n-source' ? ['u-owner', 'u-former'] : []),
       listAttachmentWriters: async (id: string) => (id === 'n-source' ? recorded : []),
       create: async (creation: NoteCreation): Promise<NoteCreationResult> => {
         if (history.earlier !== 'ない') {
@@ -147,14 +153,14 @@ oracleProperty({
   owns: ['src/usecases/notes.ts#duplicateNote', 'src/domain/revision.ts#copiesAgentEdits'],
   law: {
     statement:
-      '複製できるのは、ゴミ箱にない自分のノートだけ。下書きの内容・公開範囲・読める人と、本文にあるファイルを書き入れた人をそのまま引き継いだ、関係のない新しい下書きを 1 つだけ作る。公開していない AI の編集があるときだけ、その印を持つ版も作る。送り直しでは作らず、先に作った複製を返す。',
+      '複製できるのは、ゴミ箱にない自分のノートだけ。下書きの内容・公開範囲・読める人と、本文に書いた人、ファイルを書き入れた人をそのまま引き継いだ、関係のない新しい下書きを 1 つだけ作る。公開していない AI の編集があるときだけ、その印を持つ版も作る。送り直しでは作らず、先に作った複製を返す。',
     authority: 'issue #548 の完了条件',
     limits:
       'もとを消しても画像が残るかと、読める人の保存は adapters の共通テスト、key の照合は API のテストで確かめる。',
   },
   histories,
-  label: ({ viewer, role, visibility, state, content, earlier, agent }) =>
-    `${viewer}（${role}）・${visibility}・${state}・${content}・先に作ったもの${earlier}${agent ? '・AI の編集あり' : ''}`,
+  label: ({ viewer, role, visibility, state, content, earlier, agent, editing }) =>
+    `${viewer}（${role}）・${visibility}・${state}・${content}・先に作ったもの${earlier}${agent ? '・AI の編集あり' : ''}${editing ? '・共同編集者が編集中' : ''}`,
   model: (history) => {
     const answer = answerOf(history);
     return {
@@ -189,6 +195,12 @@ oracleProperty({
                         { attachmentId: UNRECORDED, writerId: 'u-owner' },
                       ]
                     : [],
+                // 外した共同編集者が書いた分も、書いている途中の人の分も残る
+                inheritedWriterIds: [
+                  'u-owner',
+                  'u-former',
+                  ...(history.editing ? ['u-editor'] : []),
+                ],
               },
             ]
           : [],

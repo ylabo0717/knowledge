@@ -544,6 +544,7 @@ export class PostgresNoteRepository implements NoteRepository {
           sessionEditorId: sessionAt && c.ownerId,
           sessionStartedAt: sessionAt,
           lastEditedAt: sessionAt,
+          inheritedWriterIds: [...new Set(c.inheritedWriterIds)],
           idempotencyKey: c.idempotency?.key ?? null,
           idempotencyFingerprint: c.idempotency?.fingerprint ?? null,
           createdAt: c.at,
@@ -2100,12 +2101,17 @@ export class PostgresNoteRepository implements NoteRepository {
 
   async listWriters(noteId: string): Promise<string[]> {
     if (!isUuid(noteId)) return [];
-    const { authorId } = noteRevisions;
     const rows = await this.db
-      .selectDistinct({ authorId })
+      .select({ id: noteRevisions.authorId })
       .from(noteRevisions)
-      .where(eq(noteRevisions.noteId, noteId));
-    return rows.map((row) => row.authorId);
+      .where(eq(noteRevisions.noteId, noteId))
+      .union(
+        this.db
+          .select({ id: sql<string>`unnest(${notes.inheritedWriterIds})` })
+          .from(notes)
+          .where(eq(notes.id, noteId)),
+      );
+    return rows.map((row) => row.id);
   }
 
   async listPublished(ownerId: string): Promise<(NoteSummary & { inherited: boolean })[]> {

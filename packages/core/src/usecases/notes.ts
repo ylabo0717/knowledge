@@ -286,6 +286,7 @@ export async function createNote(
     idempotency,
     readerIds: [],
     attachmentWriters: newAttachmentWriters('', input.body, viewer.userId),
+    inheritedWriterIds: [],
   });
   if (created.kind === 'created') return { kind: 'created', draft: created.draft };
   if (created.kind === 'daily_exists') return { kind: 'changed', current: created.draft };
@@ -368,6 +369,9 @@ export async function duplicateNote(
       { ownerId: viewer.userId, writers: await deps.notes.listAttachmentWriters(source.id) },
       attachmentIdsIn(source.body),
     ),
+    // 複製を公開するときも、内部リンクは、もとの本文に書いた人の全員に読めるノートだけにする。引き継がないと、共同編集者が書いた
+    // `#番号` や `[[題]]` から、持ち主だけが読めるノートがあることが分かる
+    inheritedWriterIds: await draftWriters(deps.notes, source),
   });
   if (result.kind === 'exists') {
     if (result.fingerprint !== idempotency?.fingerprint) return { kind: 'key_reused' };
@@ -1004,6 +1008,17 @@ export async function overwriteDraft(
   }
 }
 
+/** 下書きに書いた人（書いている途中の人も入る） */
+async function draftWriters(
+  notes: Pick<NoteRepository, 'listWriters'>,
+  draft: NoteDraft,
+): Promise<string[]> {
+  return [
+    ...(await notes.listWriters(draft.id)),
+    ...(draft.editing === null ? [] : [draft.editing.editor.id]),
+  ];
+}
+
 type DraftLinks = Pick<NoteRepository, 'findById' | 'resolveLinks' | 'listWriters'>;
 
 function draftLinks(
@@ -1018,10 +1033,7 @@ function draftLinks(
       return note && canWrite(accessOf(note), viewer) ? note : null;
     },
     links: async (refs) =>
-      notes.resolveLinks(refs, viewer.userId, [
-        ...(await notes.listWriters(draft.id)),
-        ...(draft.editing === null ? [] : [draft.editing.editor.id]),
-      ]),
+      notes.resolveLinks(refs, viewer.userId, await draftWriters(notes, draft)),
   };
 }
 

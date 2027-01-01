@@ -893,6 +893,7 @@ describe('POST /notes の Idempotency-Key', () => {
       },
       readerIds: [],
       attachmentWriters: [],
+      inheritedWriterIds: [],
     });
     const again = await s.createWithKey(await alice.session(), key, {
       title: '手順',
@@ -6093,6 +6094,45 @@ describe('自分のノートの複製（POST /notes/{id}/duplicate）', () => {
       send('POST', `/notes/${from}/duplicate`, auth, {}, key && { 'idempotency-key': key });
     return { ...s, alice, bob, carol, cookies, id, send, duplicate };
   };
+
+  it('共同編集者が書いた内部リンクは、複製も、その複製も、公開したときに持ち主だけが読めるノートを明かさない', async () => {
+    const { send, duplicate, publish, createPublished, alice, cookies, id } = await withNote();
+    const secret = await createPublished(alice.token(), {
+      title: '人事の検討',
+      markdown: '秘密',
+      visibility: 'private',
+    });
+    expect((await send('PUT', `/notes/${id}/co-editors/bob`, cookies.alice, {})).status).toBe(200);
+    const draft = await (await send('GET', `/notes/${id}/draft`, cookies.bob)).json();
+    const written = await send(
+      'PATCH',
+      `/notes/${id}`,
+      cookies.bob,
+      { markdown: '[[人事の検討]]' },
+      { 'if-match': `"${draft.version}"` },
+    );
+    expect(written.status).toBe(200);
+
+    const copy = await (await duplicate(cookies.alice)).json();
+    const second = await (await duplicate(cookies.alice, undefined, copy.id)).json();
+    for (const made of [copy, second]) {
+      const published = await publish(`/notes/${made.id}`, cookies.alice, `"${made.version}"`);
+      expect(published.status).toBe(200);
+      const { html } = await (await send('GET', `/notes/${made.id}`, cookies.alice)).json();
+      expect(html).toContain('人事の検討');
+      expect(html).not.toContain(secret);
+    }
+
+    // 持ち主だけが書いたノートの複製では、これまでどおりリンクになる
+    const own = await createPublished(alice.token(), {
+      title: '自分だけで書いた',
+      markdown: '[[人事の検討]]',
+    });
+    const ownCopy = await (await duplicate(cookies.alice, undefined, own)).json();
+    expect((await publish(`/notes/${ownCopy.id}`, cookies.alice, '"0"')).status).toBe(200);
+    const { html } = await (await send('GET', `/notes/${ownCopy.id}`, cookies.alice)).json();
+    expect(html).toContain(secret);
+  });
 
   it('まだ公開していない分も含む下書きの内容と、公開範囲・読める人を引き継ぎ、公開・版・共同編集者は引き継がない', async () => {
     const { send, duplicate, addReader, cookies, id } = await withNote();
