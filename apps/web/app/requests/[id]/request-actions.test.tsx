@@ -334,3 +334,13 @@ it('実行したあと、同じタブのほかの画面とヘッダーに残る�
   await approved({ ...pending, operation: 'notes.purge', input }, '完全に削除');
   expect(showsTrashedNote('/notes/n-1')).toBe(false);
 });
+
+it.each([
+  ['発行する', operationRequests.approve],
+  ['キャンセル', operationRequests.cancel],
+])('「%s」の応答だけが届かなくても、ベルに残る依頼を読み直す', async (name, act) => {
+  act.mockRejectedValue(new TypeError('Failed to fetch'));
+  await press(name);
+  expect(alert()).toBeTruthy();
+  expect(operationRequests.waiting).toHaveBeenCalledOnce();
+});

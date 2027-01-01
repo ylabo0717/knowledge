@@ -2655,7 +2655,7 @@
     "copyHeader": "Copy header",
     "verify": "Check the connection",
     "verifyCall": "After saving the settings, ask your agent to call list_manual with locale set to en. If it returns a list of help pages (pages), the connection works. For a statistics-only token, call list_usage_metrics with no arguments instead. A list of metrics confirms the connection.",
-    "verifyUsage": "Keep this page open and “Connected” appears below your new token when it's first used. After you leave the page, find the matching token ID in the list and check Last used. The time may stay the same for calls made close together.",
+    "verifyUsage": "“Connected” appears below your new token when it's first used. After you hide the token, find the matching token ID in the list and check Last used. The time may stay the same for calls made close together.",
     "apiTitle": "Use notes from scripts and other systems (API)",
     "api": "The same token also works for the REST API. Add an operation's path to this URL and send the header below it.",
     "copyApiUrl": "Copy API URL",
