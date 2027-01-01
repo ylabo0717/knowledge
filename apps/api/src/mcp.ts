@@ -196,7 +196,7 @@ const FIND_HANDLE =
 
 /** 通知を既読にするツールの説明に足す */
 const ONLY_SHOWN =
-  '。list_notifications で受け取った値だけを渡す。一覧を取っただけでは使わず、本人が確認したと言った通知にだけ使う';
+  '。list_notifications で受け取った値だけを渡し、本人が確認したと言った通知にだけ使う';
 
 /** フォローとミュートのツールの出力。返すのは変えた項目だけ */
 const followOrMute = output(contract.tags.follow)
