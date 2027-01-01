@@ -158,3 +158,38 @@ export function overlappingControls(): string[] {
       .map((b) => `${name(a.control)}と${name(b.control)}が重なる`),
   );
 }
+
+/**
+ * 数を右にそろえる表で、同じ行のほかの数と高さか右端がずれた数。数をリンクにして、押しやすい大きさに広げたときなど。
+ * 幅や言語ではずれず、指で使う端末だけでずれることがある
+ */
+export function unevenNumbers(): string[] {
+  const range = document.createRange();
+  return [...document.querySelectorAll('main tr')].flatMap((row) => {
+    const numbers = [...row.querySelectorAll('td')]
+      .filter((cell) => cell.checkVisibility() && getComputedStyle(cell).textAlign === 'right')
+      .flatMap((cell) => {
+        // 単位などが続いて、文字が分かれていることがある
+        const rects: DOMRect[] = [];
+        const texts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+        while (texts.nextNode()) {
+          range.selectNodeContents(texts.currentNode);
+          rects.push(...range.getClientRects());
+        }
+        if (rects.length === 0) return [];
+        const top = Math.min(...rects.map((rect) => rect.top));
+        const right = Math.max(...rects.map((rect) => rect.right));
+        const edge =
+          cell.getBoundingClientRect().right -
+          Number.parseFloat(getComputedStyle(cell).paddingRight);
+        return [{ name: cell.textContent, top, gap: edge - right }];
+      });
+    const line = Math.min(...numbers.map(({ top }) => top));
+    return numbers
+      .filter(({ top, gap }) => top > line + 1 || Math.abs(gap) > 1)
+      .map(
+        ({ name, top, gap }) =>
+          `表の数「${name}」が同じ行の数とずれる（下へ ${Math.round(top - line)}px、右端から ${Math.round(gap)}px）`,
+      );
+  });
+}

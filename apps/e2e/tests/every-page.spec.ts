@@ -17,6 +17,7 @@ import {
   textSteps,
   unevenButtons,
   unevenFields,
+  unevenNumbers,
 } from './design.ts';
 import { overflowing, overflowingPanels, touching } from './layout.ts';
 import { chooseLocale, expect, requestCode, signInAsAdmin, test, unique } from './people.ts';
@@ -104,6 +105,8 @@ const VISITS = [
 const WIDTHS = [320, 375, 480, 1280];
 /** 文字を 200% に広げて調べる幅（WCAG 1.4.4） */
 const LARGE_TEXT_WIDTH = 390;
+/** 指で使う端末として調べる幅。押しやすい大きさに広げたものが、隣とずれるのは指で使う端末だけ */
+const TOUCH_WIDTH = 820;
 const HEIGHT = 900;
 
 /** 1 つのページで重なっている id。URL の `#…` や読み上げの結び付けが、別の所を指す */
@@ -226,6 +229,7 @@ const outOfShape = async (page: Page): Promise<string[]> => [
   ...(await page.evaluate(unevenFields)),
   ...(await page.evaluate(overlappingControls)),
   ...(await page.evaluate(rivalPrimaries)),
+  ...(await page.evaluate(unevenNumbers)),
 ];
 
 /**
@@ -319,8 +323,25 @@ async function inspect(page: Page): Promise<string[]> {
     ];
     found.push(...broken.map((problem) => `幅 ${width}px で、${problem}`));
   }
+  found.push(...(await asTouchDevice(page, () => page.evaluate(unevenNumbers))));
   found.push(...(await vanishing(page)));
   return found;
+}
+
+/** 指で使う端末（pointer: coarse）として描いている間だけ、調べる */
+async function asTouchDevice(page: Page, look: () => Promise<string[]>): Promise<string[]> {
+  const drawnFor = (touch: boolean) =>
+    page.waitForFunction((on) => matchMedia('(pointer: coarse)').matches === on, touch);
+  await page.setViewportSize({ width: TOUCH_WIDTH, height: HEIGHT });
+  const browser = await page.context().newCDPSession(page);
+  await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await drawnFor(true);
+  await waitForLayout(page);
+  const found = await look();
+  await browser.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await drawnFor(false);
+  await browser.detach();
+  return found.map((problem) => `指で使う幅 ${TOUCH_WIDTH}px の端末で、${problem}`);
 }
 
 /** 狭い画面で、ブラウザーの設定の文字を 200% に広げている間だけ、調べる。html の font-size を変えるのでは、メディアクエリーの rem が広がらない */
