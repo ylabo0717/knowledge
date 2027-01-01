@@ -89,7 +89,7 @@ function RecentReaders({ isChosen, onAdd }: Parameters<typeof ManyReaders>[0]) {
           <p id={title} className="m-0 text-meta">
             {t('recent')}
           </p>
-          <ul aria-labelledby={title} className="m-0 grid list-none gap-2 p-0">
+          <ul aria-labelledby={title} className="m-0 flex list-none flex-wrap gap-2 p-0">
             {rest.map(({ id, title, readers }) => {
               const names = readers.slice(0, NAMED).map(authorName);
               const more = readers.length - names.length;
@@ -213,7 +213,7 @@ function PastedReaders({ onAdd }: { onAdd: (people: FoundPerson[]) => void }) {
         .map(({ entry, users }) => (
           <fieldset key={entry} className="m-0 grid min-w-0 gap-1 border-0 p-0">
             <legend className="wrap-anywhere p-0 text-meta">{t('which', { q: entry })}</legend>
-            <ul className="m-0 flex max-h-48 list-none flex-wrap gap-2 overflow-auto p-1">
+            <ul className="-m-1 flex max-h-48 list-none flex-wrap gap-2 overflow-auto p-1">
               {users.map((user) => (
                 <li key={user.id}>
                   <Button
