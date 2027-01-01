@@ -22,7 +22,7 @@ const states: Record<string, AutosaveState> = {
   }),
   ほかで更新: { ...written, status: { kind: 'conflict', current: note(2, '他'), fork: null } },
 };
-const failedText = 'アップロードできなかった添付があります。再試行するか取り消すと、次に進めます。';
+const failedText = 'アップロードできなかった添付があります。再試行するか、取り消してください。';
 
 oracleProperty({
   id: 'failed-attachment-notice',

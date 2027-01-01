@@ -965,7 +965,7 @@
     "confirmDelete": "Delete",
     "agentSubmit": "Post a comment that everyone who can read this note can see",
     "uploading": "You can send after the attachments finish uploading",
-    "uploadFailed": "Some attachments couldn't be uploaded. Retry or remove them to send.",
+    "uploadFailed": "Some attachments couldn't be uploaded. Retry or remove them.",
     "ai": "Comment written by AI",
     "unsettled": "Couldn't confirm whether your comment was posted (the connection was lost or there was a server problem). Sending the same comment again won't post it twice.",
     "mismatched": "A comment that differs from what you sent was saved. Check the list and send it again if you need to.",
@@ -1688,7 +1688,7 @@
     "wait": {
       "blank": "Enter a title or body to continue to publish settings",
       "uploading": "Uploading attachments ({uploading} remaining)",
-      "failed": "Some attachments couldn't be uploaded. Retry or remove them to continue.",
+      "failed": "Some attachments couldn't be uploaded. Retry or remove them.",
       "showFailed": "Go to failed attachment"
     },
     "audience": {
