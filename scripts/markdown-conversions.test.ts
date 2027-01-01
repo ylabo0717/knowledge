@@ -22,8 +22,8 @@ const CONVERSIONS: Record<string, string> = {
   'packages/core/src/usecases/notes.ts getDraftSections': '下書きを節で読む',
   'packages/core/src/usecases/notes.ts editDraft': '下書きを節で直す',
   'packages/core/src/usecases/suggestions.ts createSuggestion': '修正提案の直す所を探す',
-  'packages/core/src/usecases/suggestions.ts parse':
-    '修正提案が文字だけの書き換えかを確かめる。段落だけを読む',
+  'packages/core/src/usecases/suggestion-drafting.ts parse':
+    '修正提案と、頼んだレビューの結果が、文字だけの書き換えかを確かめる。段落だけを読む',
   'packages/core/src/usecases/relations.ts draftPlaces': '関係の根拠の文がある節を確かめる',
 };
 
