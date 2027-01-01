@@ -167,7 +167,6 @@ describe('ほかのページへ移ったあとに残った、保存できてい�
     const reconnect = watchReconnect(again);
     const file = new File([''], '現場.jpg');
     session.body.waiting.set('a', { file, name: file.name, separator: '', reconnect });
-    reconnect.lost();
     session.discard();
     window.dispatchEvent(new Event('online'));
     expect(again).not.toHaveBeenCalled();

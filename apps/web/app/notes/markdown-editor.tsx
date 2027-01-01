@@ -512,7 +512,7 @@ export function MarkdownEditor({
               })
             : failImageUpload(now, key, errorMessage(error, t(lost ? 'reconnect' : 'offline'))),
         );
-        if (lost) reconnect.lost();
+        if (lost) reconnect.catchUp();
         if (data?.contentType === 'text/html') {
           void htmlTitle(entry.file).then((title) => {
             if (title !== null) htmlTitled(title);
@@ -778,9 +778,7 @@ export function MarkdownEditor({
       effects: readOnlyCompartment.current.reconfigure(readOnlyExtension(readOnly)),
     });
     // 書けない間か、画面を隠している間に通信が戻っていた添付を送り直す
-    if (readOnly) return;
-    for (const [key, { reconnect }] of [...body.waiting])
-      if (body.view && findPending(body.view.state, key)?.failure) reconnect?.lost();
+    for (const { reconnect } of body.waiting.values()) reconnect?.catchUp();
   }, [body, readOnly]);
 
   /** 「添付を取り消す」。送っている最中なら、あとで応答が届いても入れない */
