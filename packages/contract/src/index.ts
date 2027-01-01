@@ -1820,7 +1820,10 @@ export const me = userSummary.extend({
   role: z.enum(['member', 'admin']),
   /** 表示名を自分で決めたか。false ならログインのあとに初回の画面（/welcome）で決めてもらう */
   profileConfirmed: z.boolean(),
-  /** 「このサイトについて」を開いたか、トップの案内のカードを閉じたか。false の間、トップにカードを出す */
+  /**
+   * トップの案内のカードを閉じたか、最初に読むもの（startHere）がないときに「このサイトについて」を開いたか。
+   * false の間、トップにカードを出す
+   */
   siteGuideSeen: z.boolean(),
   editorMode: editorMode.nullable(),
   /** 自分で選んだ表示する言語。選んでいなければ null */
@@ -4008,7 +4011,7 @@ export const operationRequestTarget = z.object({
     'event',
     'comment',
     'attachment',
-    /** 使い始めた人のトップに出すノートか本。出すのをやめるなら null */
+    /** 使い始めた人のトップに出すノートか本。value が null なら、detail に ID があれば今は出ていないもの、なければ出すのをやめる */
     'startHere',
     /** Webhook の送り先の URL */
     'webhook',

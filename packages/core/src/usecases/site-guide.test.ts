@@ -162,6 +162,18 @@ describe('updateSiteGuide', () => {
     expect(audits).toHaveLength(1);
   });
 
+  it('見ていたあとに、最初に読むものだけがほかの管理者に変えられていても断り、いまのものを返す', async () => {
+    const { deps, state } = setup();
+    const startHere = { kind: 'note', id: 'n-1' } as const;
+    state.stored = { texts: {}, files: [], startHere };
+    const base = { ...SITE_GUIDE_TEMPLATES, startHere: null };
+    expect(await updateSiteGuide(deps, admin, { ...base, ja: '直した' }, base)).toMatchObject({
+      kind: 'changed',
+      current: { startHere },
+    });
+    expect(state.stored).toMatchObject({ texts: {}, startHere });
+  });
+
   it('読んでから書くまでの間にほかの管理者が変えたら、照合し直して断る', async () => {
     const { deps, state, save } = setup();
     const theirs: SiteGuide = {

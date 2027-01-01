@@ -1699,7 +1699,7 @@ describe('トークンからの依頼（/operation-requests）', () => {
     expect((await target()).target).toEqual([{ ...row, value: '最初に読むノート' }]);
     await trashDraft(s.app, id, { authorization: alice.ai });
     const gone = await target();
-    expect(gone.target).toEqual([{ ...row, value: id }]);
+    expect(gone.target).toEqual([{ ...row, value: null }]);
     await gone.approve();
     expect(await s.ok(s.call('GET', path, alice.cookie))).toMatchObject({ ja: '書き直した' });
   });

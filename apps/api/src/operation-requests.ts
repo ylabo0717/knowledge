@@ -683,7 +683,7 @@ const REVIEWS: {
       target: isDeepStrictEqual(startHere, next.startHere)
         ? startHere === null
           ? []
-          : [row('startHere', startHereTitle ?? startHere.id, startHere.id)]
+          : [row('startHere', startHereTitle, startHere.id)]
         : [await startHereRow(api, next.startHere)],
       diffs: () => ({ ja: lineDiff(ja, next.ja), en: lineDiff(en, next.en) }),
       basis: [ja, en, startHere],

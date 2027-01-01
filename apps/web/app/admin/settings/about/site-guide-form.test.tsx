@@ -257,6 +257,23 @@ describe('SiteGuideForm', () => {
       expect(document.querySelector(`a[href="/notes/${ID}"]`)?.textContent).toBe('無題');
     });
 
+    it('ほかの管理者が先に外していたら、外れたもののリンクを残さない', async () => {
+      await fill(`/notes/${ID}`);
+      await press('保存する');
+      const link = () => document.querySelector(`a[href="/notes/${ID}"]`);
+      expect(link()).not.toBeNull();
+      const current = { ...opened, defaults };
+      update.mockRejectedValueOnce(
+        new ORPCError('CONFLICT', { status: 409, defined: true, data: { current } }),
+      );
+      await write('日本語の案内', 'あとの変更');
+      await press('保存する');
+      expect(document.querySelector('dl')?.textContent).toContain('なし');
+      expect(link()).toBeNull();
+      expect(field()?.value).toBe(`/notes/${ID}`);
+      expect(asksBeforeUnload()).toBe(true);
+    });
+
     it('ノートか本のページでなければ、送らずに直し方を知らせる', async () => {
       await fill('https://knowledge.example/users/alice');
       await press('保存する');

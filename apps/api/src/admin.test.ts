@@ -1744,6 +1744,16 @@ describe('管理（/admin）', () => {
       const chosen = await choose({ kind: 'note', id: note });
       expect(await chosen.json()).toMatchObject({ startHereTitle: '最初に読むノート' });
       expect(await shown()).toEqual({ kind: 'note', id: note, title: '最初に読むノート' });
+      // 選ばれる前に開いていた画面からは、案内の文だけを直しても、選んだものを外せない
+      const { ja, en } = await opened();
+      const before = { ja, en, startHere: null };
+      const late = await s.request(path, admin.cookie, { ...before, ja: '直した', base: before });
+      expect(late.status).toBe(409);
+      expect(await late.json()).toMatchObject({
+        data: {
+          current: { startHere: { kind: 'note', id: note }, startHereTitle: '最初に読むノート' },
+        },
+      });
       expect((await choose({ kind: 'book', id })).status).toBe(200);
       expect(await shown()).toEqual({ kind: 'book', id, title: '最初に読む本' });
 

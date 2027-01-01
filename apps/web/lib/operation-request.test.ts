@@ -295,6 +295,9 @@ describe('依頼の内容の見せ方', () => {
     expect(rows(null, [{ ...row, value: null, detail: null }])).toEqual([
       expect.objectContaining({ label, value: 'なし' }),
     ]);
+    expect(rows({ kind: 'book', id: 'b-1' }, [{ ...row, value: null }])).toEqual([
+      expect.objectContaining({ label, value: '表示されていないノートか本', detail: 'b-1' }),
+    ]);
     expect(rows({ kind: 'book', id: 'b-1' })).toEqual([{ label, value: 'b-1' }]);
   });
 

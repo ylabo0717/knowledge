@@ -419,7 +419,14 @@ export function requestRows(
     label: t(`target.${field}`),
     value:
       value === null
-        ? t(RELATED_NOTES.has(field) ? 'hiddenNote' : 'none')
+        ? t(
+            RELATED_NOTES.has(field)
+              ? 'hiddenNote'
+              : // ID だけがあるのは、選んだまま、削除されたか公開範囲が変わったもの
+                field === 'startHere' && detail !== null
+                ? 'hiddenStartHere'
+                : 'none',
+          )
         : (TARGET_VALUES[field]?.(value as never, words) ?? words.displayTitle(value)),
     detail,
     image,

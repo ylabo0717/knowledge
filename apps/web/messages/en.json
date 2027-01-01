@@ -2896,6 +2896,7 @@
     },
     "current": "Currently {value}",
     "hiddenNote": "A note you can no longer view",
+    "hiddenStartHere": "A note or book that isn't shown",
     "none": "None",
     "separator": ", ",
     "on": "On",

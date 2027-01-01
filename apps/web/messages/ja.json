@@ -2899,6 +2899,7 @@
     },
     "current": "現在: {value}",
     "hiddenNote": "閲覧できなくなったノート",
+    "hiddenStartHere": "表示されていないノートか本",
     "none": "なし",
     "separator": "、",
     "on": "オン",
