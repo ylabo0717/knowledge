@@ -1561,8 +1561,8 @@
       "stopped": "Autosave paused",
       "unsaved": "Unsaved",
       "saved": "Saved",
-      "attachmentFailed": "Attachments not saved",
-      "attachmentUploading": "Uploading attachments…"
+      "attachmentFailed": "Files not saved",
+      "attachmentUploading": "Attaching…"
     },
     "publication": {
       "unpublished": "Unpublished",

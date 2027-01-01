@@ -108,7 +108,7 @@ const doc = () => view().state.doc.toString();
 const write = (text: string) =>
   act(async () => view().dispatch({ changes: { from: view().state.doc.length, insert: text } }));
 const status = () =>
-  ['保存済み', '未保存', '保存中', '保存できていません', '添付をアップロード中'].filter((label) =>
+  ['保存済み', '未保存', '保存中', '保存できていません'].filter((label) =>
     [...document.querySelectorAll('[role=status]')].some((s) => s.textContent?.includes(label)),
   );
 const press = (name: string) =>
@@ -699,7 +699,7 @@ describe('添付を送っている間に、ほかのページへ移った', () =
     api.upload.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     await page(server);
     await attach('現場.jpg');
-    expect(document.body.textContent).toContain('添付を保存できていません');
+    expect(document.body.textContent).toContain('添付は未保存');
     expect(document.body.textContent).toContain('通信の復帰を検知すると、自動で再試行します');
     await page(server, false);
     await act(async () => window.dispatchEvent(new Event('online')));
@@ -744,7 +744,7 @@ describe('添付を送っている間に、ほかのページへ移った', () =
     await reopen(server);
     expect(doc()).toBe('一');
     // 文字は保存してあっても、写真が残っていれば「保存済み」とだけは出さない
-    expect(document.body.textContent).toContain('添付を保存できていません');
+    expect(document.body.textContent).toContain('添付は未保存');
     expect(status()).not.toContain('保存済み');
     expect(rows()).toHaveLength(1);
 

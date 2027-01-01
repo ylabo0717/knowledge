@@ -1561,8 +1561,8 @@
       "stopped": "自動保存を停止中",
       "unsaved": "未保存",
       "saved": "保存済み",
-      "attachmentFailed": "添付を保存できていません",
-      "attachmentUploading": "添付をアップロード中…"
+      "attachmentFailed": "添付は未保存",
+      "attachmentUploading": "添付中…"
     },
     "publication": {
       "unpublished": "未公開",
