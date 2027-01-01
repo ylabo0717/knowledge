@@ -56,6 +56,8 @@ interface Seen {
   checked: number[];
   /** 最後に押したものが失敗を出している */
   failed: boolean;
+  /** その失敗を、ほかの人の変更のせいだと伝えている */
+  blamed: boolean;
   /** 保存した本文で、チェックの変わった行。変わった順に並べる */
   flipped: number[];
   /** 本文を読み直した回数 */
@@ -129,6 +131,7 @@ async function play(history: readonly Step[]) {
     markdown: own(),
     checked: [...state.done].sort(),
     failed: state.failure !== null,
+    blamed: state.failure instanceof TaskChanged,
     flipped,
     reads,
   } satisfies Seen;
@@ -140,16 +143,34 @@ const undisturbed = (history: readonly Step[]) =>
     (step) => typeof step === 'number' || step === '待つ' || step === '応答だけ届かない',
   );
 
-/** 1 つずつ、保存が終わるのを待って押しただけか */
-const oneByOne = (history: readonly Step[]) =>
-  history.every((step, i) => (i % 2 === 0 ? typeof step === 'number' : step === '待つ'));
+/**
+ * 1 つずつ、保存が終わるのを待って押すときに、本文を読む回数。初めの 1 度と、応答だけが届かなかった保存を確かめる分。
+ * ほかの手順では決めないので null
+ */
+function owedReads(history: readonly Step[]): number | null {
+  const rest = history.filter((step) => step !== '応答だけ届かない');
+  if (!rest.every((step, i) => (i % 2 === 0 ? typeof step === 'number' : step === '待つ')))
+    return null;
+  // 押してすぐ（送っている間）に応答をなくすと、どの保存に当たるかがここでは分からない
+  if (history.some((step, i) => step === '応答だけ届かない' && typeof history[i - 1] === 'number'))
+    return null;
+  let lost = false;
+  let reads = 1;
+  for (const step of history) {
+    if (step === '応答だけ届かない') lost = true;
+    if (typeof step !== 'number') continue;
+    if (lost) reads++;
+    lost = false;
+  }
+  return reads;
+}
 
 oracleProperty({
   id: 'task-checks',
   owns: ['lib/task-checks.ts#createTaskChecks'],
   law: {
     statement:
-      '保存した本文は、押したことのあるタスクのチェックのほかは、一覧を読んだときのまま変わらない。押した回数より多くは、チェックを変えない。最後に押したものが失敗を出していなければ、画面のチェックは保存した本文と同じ。ほかの変更も、届かない通信もなければ、最後に押したとおりになる。1 つずつ保存を待って押すだけなら、本文は初めの 1 度しか読まない。',
+      '保存した本文は、押したことのあるタスクのチェックのほかは、一覧を読んだときのまま変わらない。押した回数より多くは、チェックを変えない。最後に押したものが失敗を出していなければ、画面のチェックは保存した本文と同じ。ほかの変更も、届かない通信もなければ、最後に押したとおりになる。1 つずつ保存を待って押すだけなら、本文は初めの 1 度と、応答だけが届かなかった保存を確かめるときにしか読まない。ほかの変更がなければ、失敗を「ほかで変わった」とは伝えない。',
     authority: 'issue #543 の T07 と、CLAUDE.md の「書き込みの原則」の 2',
     limits:
       '押す・待つ・ほかの画面の変更・通信の失敗を 3 手まで、形の違う 2 行では 4 手まで並べる。完了を戻せたか分からないところからは、そのあとの 2 手までを並べる。行番号の決め方は openTasksOf の検査に任せる。',
@@ -168,7 +189,8 @@ oracleProperty({
       ),
       exact: undisturbed(history) ? last.sort() : null,
       presses: lines.map((line) => history.filter((step) => step === line).length),
-      reads: oneByOne(history) ? 1 : null,
+      reads: owedReads(history),
+      blameless: !history.includes('ほかで行を足す'),
     };
   },
   driver: async (history, observe) => {
@@ -178,7 +200,7 @@ oracleProperty({
       observe('終わり', String(error));
     }
   },
-  check: (_, trace, { allowed, exact, presses, reads }) => {
+  check: (_, trace, { allowed, exact, presses, reads, blameless }) => {
     const seen = trace[0]?.value as Seen;
     const saved = allowed.find((done) => shown(done) === seen.markdown);
     if (saved === undefined)
@@ -194,13 +216,22 @@ oracleProperty({
           markdown: shown(exact),
           checked: exact,
           failed: false,
+          blamed: false,
         })) ||
       (reads !== null && differs('終わり', '保存できた本文を読み直さない', read, reads)) ||
+      (blameless && differs('終わり', 'ほかの人のせいにしない', seen.blamed, false)) ||
       (!seen.failed && differs('終わり', '画面と保存が同じ', seen.checked, [...saved].sort())) ||
       pass
     );
   },
   calibrations: [
+    {
+      name: '届かなかっただけの失敗を、ほかの人の変更のせいにする',
+      history: { enumerated: '届かない・1' },
+      law: 'ほかの人のせいにしない',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as Seen), blamed: true } })),
+    },
     {
       name: '保存するたびに読み直す',
       history: { enumerated: '1・待つ・4' },
@@ -218,6 +249,7 @@ oracleProperty({
             markdown: shown([4]),
             checked: [4],
             failed: false,
+            blamed: false,
             flipped: [1, 1, 4],
             reads: 1,
           },
@@ -231,7 +263,14 @@ oracleProperty({
       corrupt: () => [
         {
           checkpoint: '終わり',
-          value: { markdown: shown([3]), checked: [1], failed: false, flipped: [], reads: 1 },
+          value: {
+            markdown: shown([3]),
+            checked: [1],
+            failed: false,
+            blamed: false,
+            flipped: [],
+            reads: 1,
+          },
         },
       ],
     },
@@ -242,7 +281,14 @@ oracleProperty({
       corrupt: () => [
         {
           checkpoint: '終わり',
-          value: { markdown: shown([1]), checked: [1, 3], failed: false, flipped: [], reads: 1 },
+          value: {
+            markdown: shown([1]),
+            checked: [1, 3],
+            failed: false,
+            blamed: false,
+            flipped: [],
+            reads: 1,
+          },
         },
       ],
     },
@@ -253,7 +299,14 @@ oracleProperty({
       corrupt: () => [
         {
           checkpoint: '終わり',
-          value: { markdown: shown([]), checked: [1], failed: false, flipped: [], reads: 1 },
+          value: {
+            markdown: shown([]),
+            checked: [1],
+            failed: false,
+            blamed: false,
+            flipped: [],
+            reads: 1,
+          },
         },
       ],
     },
