@@ -552,6 +552,31 @@ describe('表を編集', () => {
   });
 });
 describe('画像を編集して確定したとき', () => {
+  it('ページごと隠れたあとに届かなかった画像は、隠れている間に通信が戻っても送らず、また出たときに送る', async () => {
+    const show = (shown: boolean) =>
+      act(async () =>
+        root.render(
+          <Activity mode={shown ? 'visible' : 'hidden'}>
+            {editorOf('![画面](/files/01/a.png)')}
+          </Activity>,
+        ),
+      );
+    await show(true);
+    await step(() => {});
+    await press('画像を編集');
+    const save = [...document.querySelectorAll('button')].find((button) =>
+      button.textContent?.includes('の編集を反映'),
+    );
+    await show(false);
+    upload.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await act(async () => save?.click());
+    expect(upload).toHaveBeenCalledTimes(1);
+    await act(async () => window.dispatchEvent(new Event('online')));
+    expect(upload).toHaveBeenCalledTimes(1);
+    await show(true);
+    expect(upload).toHaveBeenCalledTimes(2);
+  });
+
   const photo = '![画面](/files/01/a.png)';
   /** 画像を編集して確定し、アップロードの応答を待つ所まで進める */
   async function editPhoto() {

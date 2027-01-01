@@ -511,8 +511,9 @@ export function MarkdownEditor({
               })
             : failImageUpload(now, key, errorMessage(error, reason)),
         );
-        // 後始末で見張りを外した欄では、また出るまで見張らない
-        if (lost && (outlivesScreen() || body.view !== null)) reconnect.catchUp();
+        // 見えなくなった欄では、後始末のあとに送り始めたものも、また出るまで見張らない
+        if (lost && !outlivesScreen() && body.view === null) reconnect.stop();
+        else if (lost) reconnect.catchUp();
         if (data?.contentType === 'text/html') {
           void htmlTitle(entry.file).then((title) => {
             if (title !== null) htmlTitled(title);
