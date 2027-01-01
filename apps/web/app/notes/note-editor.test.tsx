@@ -782,7 +782,7 @@ it('送れなかった添付があれば、公開のボタンの下のわけか�
   expect(button('失敗した添付へ移動')).toBeUndefined();
 });
 
-it('公開の確認で、説明がファイル名のままの画像を選ぶと、プレビューを開いていても、その説明を選んだ状態で本文に戻る', async () => {
+it('公開の確認で、「説明を書く」を押すと、プレビューを開いていても、ファイル名のままの説明を選んだ状態で本文に戻る', async () => {
   vi.stubGlobal('fetch', acceptNote);
   showPopoversInJsdom();
   await start();
@@ -795,7 +795,7 @@ it('公開の確認で、説明がファイル名のままの画像を選ぶと�
   const pane = view.dom.closest('[hidden]');
   expect(pane).not.toBeNull();
   await act(async () => button('公開設定へ')?.click());
-  await act(async () => button('IMG_1001')?.click());
+  await act(async () => button('説明を書く')?.click());
   expect(pane?.hasAttribute('hidden')).toBe(false);
   expect(document.activeElement).toBe(view.contentDOM);
   const { from, to } = view.state.selection.main;
