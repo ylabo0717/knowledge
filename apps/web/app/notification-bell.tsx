@@ -210,14 +210,14 @@ function WaitingRequests({
       <h2 id="waiting-requests" className="m-0 text-body">
         {t('requests')}
       </h2>
-      {/* 依頼が多いときは、この中だけを送って見る。下の通知を押し出さない */}
+      {/* 依頼が多いときは、この中だけを送って見る。下の通知を押し出さない。はみ出した所は切れるので、フォーカスの枠は行の内側に引く */}
       <ul className="-mx-2 my-0 grid max-h-60 list-none grid-cols-1 overflow-y-auto p-0">
         {requests.map(({ id, operation, tokenName, expiresAt }) => (
           <li key={id}>
             <Link
               href={`/requests/${encodeURIComponent(id)}`}
               onClick={onOpen}
-              className="grid rounded-card p-2 text-fg no-underline hover:bg-subtle-bg hover:no-underline"
+              className="-outline-offset-2 grid rounded-card p-2 text-fg no-underline hover:bg-subtle-bg hover:no-underline focus-visible:outline-2 focus-visible:outline-accent"
             >
               <span className="wrap-anywhere font-bold">{tOperation(operation)}</span>
               <span className={`${hint} wrap-anywhere`}>
