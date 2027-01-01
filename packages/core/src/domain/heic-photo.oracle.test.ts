@@ -1,7 +1,9 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { isHeicPhoto } from './attachment.js';
 
-const BRANDS = ['heic', 'heix', 'mif1', 'avif', 'isom'];
+/** HEIC の写真が書く形式の名前 */
+const HEIC = ['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx'];
+const BRANDS = [...HEIC, 'mif1', 'avif', 'isom'];
 const ascii = (text: string) => Array.from(text, (c) => c.charCodeAt(0));
 
 /** 先頭の箱。brands は、書いてある順の形式の名前（1 つ目が主な形式、あとは互換の形式）。boxed 個までが箱の中で、kept 個までが途中で切れずに残る */
@@ -51,13 +53,12 @@ oracleProperty({
       '先頭の ftyp の箱に、HEIC の形式の名前が主な形式か互換の形式として書いてあるファイルだけを、HEIC の写真とする。版の番号と、箱の外の文字は数えない。',
     authority: 'issue #556',
     limits:
-      '形式の名前 5 種類を 3 つまで。箱が途中で切れているものと、箱の後ろに文字が続くものを含む。',
+      'HEIC の 6 種類とほかの 3 種類の形式の名前を 3 つまで。箱が途中で切れているものと、箱の後ろに文字が続くものを含む。',
   },
   histories: heads,
   label: ({ type, brands, boxed, kept }) => `${type} ${brands.join(' ')} 箱${boxed} 残り${kept}`,
   model: ({ type, brands, boxed, kept }) =>
-    type === 'ftyp' &&
-    brands.some((brand, i) => ['heic', 'heix'].includes(brand) && i < boxed && i < kept),
+    type === 'ftyp' && brands.some((brand, i) => HEIC.includes(brand) && i < boxed && i < kept),
   driver: (head, observe) => {
     try {
       observe('HEIC', isHeicPhoto(bytesOf(head)));
