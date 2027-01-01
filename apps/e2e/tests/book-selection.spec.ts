@@ -85,6 +85,7 @@ test('同じ題の月曜と火曜を見分け、選んだ本だけの目次を�
     (await call<{ notes: { id: string }[] }>(reader, 'GET', `/books/${id}`)).notes.map((n) => n.id);
   await writer.setViewportSize({ width: 320, height: 800 });
   await writer.goto(`/notes/${note}`);
+  await writer.getByRole('button', { name: 'その他の操作' }).click();
   await writer.getByRole('button', { name: '本に入れる', exact: true }).click();
   const dialog = writer.getByRole('dialog');
   for (const [day, id, count] of [

@@ -23,7 +23,7 @@ Publishing a book doesn't change who can read the individual notes. When someone
 
 ## Add a note while reading it
 
-Select **Add to a book** below the note's title.
+Select **Add to a book** below the note's title. On a phone, select **More actions** first.
 
 If books have the same title, compare the start of each description and the number of notes you can read. Select a title to open its contents in a new tab.
 

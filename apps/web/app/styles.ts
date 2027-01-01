@@ -132,7 +132,7 @@ export const sideAlert =
 export const cardLink =
   'no-underline outline-none after:absolute after:inset-0 hover:no-underline group-hover:text-accent focus-visible:after:outline-2 focus-visible:after:outline-accent';
 
-/** 一覧の切り替えのリンク。丸い札にし、いま出している一覧は濃く塗って強める。スマートフォンでは余白を詰め、4 つを 1 行に収める */
+/** 一覧の切り替えのリンク。丸い札にし、いま出している一覧は濃く塗って強める。スマートフォンでは余白を詰める */
 const tab =
   'inline-block rounded-full px-2 py-1.5 font-bold no-underline transition-colors hover:no-underline sm:px-4';
 export const currentTab = `${tab} bg-fg text-bg forced-colors:contrast-selected`;
