@@ -48,7 +48,7 @@ H1 の題と、利用者から見た振る舞いを 1 段落。続けて次の 4
 - [ユーザー](./users.md): `GET /users/<ユーザー名>` でその人の情報と、`GET /authors` の書いた人の候補（読めるノートの数、`no-store`）、`GET /users` の指定読者・共同編集者・`@ユーザー名` で呼ぶ人の候補。
 - [ノート](./notes.md): Bearer トークンでの作成・取得・一覧と、`If-Match` での更新、自分のノート（`POST /me/notes.zip`）と管理者による公開ノートの書き出し（`GET /notes.zip`）。ノートの絵文字（`emoji`）も題やタグと同じ項目（画面での選び方は [web-notes.md](./web-notes.md) の `web-notes-emoji`）。AI 生成の印（`aiGenerated`）もノートの項目で、自動では付かない（`notes-ai-generated`。画面での付け外しは `web-notes-ai-generated`）。
 - [版の履歴と復元](./revisions.md): `GET /notes/{id}/revisions` の一覧（持ち主にはすべて、ほかの人には公開ノートで公開した版だけ、管理者も同じ）、`GET /notes/{id}/revisions/{number}` の全文と `?diff=` の行ごとの差分、`POST /notes/{id}/revisions/{number}/restore` の復元（編集中なら割り込みの版、バージョン番号を上げる、同じ中身なら何も書かない、トークンなら AI の版）、閲覧に数えないこと、画面の版の一覧・差分と全文・「このバージョンに戻す」。
-- [下書きへの修正提案](./edit-suggestions.md): `notes:suggest` のトークンからの登録（`POST /notes/{id}/edit-suggestions`）・一覧・取り下げと、ログインした書き手だけの `apply`・`close`、直せない所の 422、下書きが変わった案の `needs_review`、下書きを読めない人の 404、MCP の 3 つのツール。
+- [下書きへの修正提案](./edit-suggestions.md): `notes:suggest` のトークンからの登録（`POST /notes/{id}/edit-suggestions`）・一覧・取り下げと、ログインした書き手だけの `apply`・`close`、直せない所の 422、下書きが変わった案の `needs_review`、下書きを読めない人の 404、MCP の 3 つのツール、編集画面の「修正提案」での反映・見送り。
 - [公開範囲の変更とゴミ箱](./visibility-trash.md): `PUT /notes/{id}/visibility`、`DELETE /notes/{id}`、`POST /notes/{id}/restore`、`GET /trash`、`DELETE /trash/{id}`、30 日後に完全に消すジョブ、編集画面の公開範囲の切り替えと「ゴミ箱に移す」、画面の `/trash`。
 - [MCP](./mcp.md): Bearer トークンで `/mcp` につなぎ、ツールでノートを探し・読み・書き・公開する。
 - [本人への依頼](./requests.md): トークンではできない操作を `POST /operation-requests`（MCP の `request_operation`）で依頼し、本人が `/requests/<ID>` で確かめて実行する。
