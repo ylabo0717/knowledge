@@ -1751,6 +1751,7 @@
     "retry": "再試行",
     "none": "関係はありません",
     "removedHere": "このノートから外した関係",
+    "removedLost": "この文は公開中のバージョンにありません",
     "removedUnseen": "元に戻しても、この関係は読者に表示されません",
     "removedFailed": "このノートから外した関係を読み込めませんでした。",
     "remove": "外す：{relation}",

@@ -240,8 +240,8 @@ function RelationList({
                   {t('removeShort')}
                 </Button>
                 <dl className="col-span-2 m-0 grid gap-1 text-meta">
-                  <Evidence name={t('here')} {...source} />
-                  {target && <Evidence name={t('other')} {...target} />}
+                  <Evidence name={t('here')} lost={t('lost')} {...source} />
+                  {target && <Evidence name={t('other')} lost={t('lost')} {...target} />}
                 </dl>
                 {isUnseen(relation) && (
                   <p className="col-span-2 m-0 text-meta text-danger">{t('unseen')}</p>
@@ -309,8 +309,8 @@ function HiddenRelations({ noteId }: { noteId: string }) {
               {typedLabel({ kind, condition, direction: 'incoming' }, 'note', tConnections)}
             </p>
             <dl className="m-0 grid gap-1 text-meta">
-              <Evidence name={t('here')} {...target} />
-              <Evidence name={t('other')} {...source} />
+              <Evidence name={t('here')} lost={t('removedLost')} {...target} />
+              <Evidence name={t('other')} lost={t('removedLost')} {...source} />
             </dl>
             {!(source.found && target.found) && (
               <p className="m-0 text-meta text-danger">{t('removedUnseen')}</p>
@@ -323,15 +323,25 @@ function HiddenRelations({ noteId }: { noteId: string }) {
   );
 }
 
-/** 関係の根拠の文と、いまは本文にないことの知らせ */
-function Evidence({ name, evidence, found }: { name: string; evidence: string; found: boolean }) {
+/** 関係の根拠の文と、いまはないことの知らせ（lost） */
+function Evidence({
+  name,
+  evidence,
+  found,
+  lost,
+}: {
+  name: string;
+  evidence: string;
+  found: boolean;
+  lost: string;
+}) {
   const t = useTranslations('Relations');
   return (
     <div>
       <dt className="text-muted">{name}</dt>
       <dd className="wrap-anywhere m-0">
         {t('evidence', { evidence })}
-        {!found && <span className="block text-danger">{t('lost')}</span>}
+        {!found && <span className="block text-danger">{lost}</span>}
       </dd>
     </div>
   );
