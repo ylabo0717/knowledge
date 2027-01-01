@@ -32,6 +32,10 @@ const WITHOUT_CONFIRM: Record<string, { writes: string[]; why: string }> = {
     writes: ['notes.pin', 'notes.unpin'],
     why: '自分の一覧の並びだけが変わる',
   },
+  'app/read-all-unread.tsx': {
+    writes: ['me.readBatches.create', 'me.readBatches.delete'],
+    why: '自分の未読だけが変わり、元に戻せる',
+  },
   'app/notes/[id]/reading-body.tsx': {
     writes: ['notes.titleCandidates'],
     why: '題を送って読める候補を取得するだけで、閲覧も記録しない',

@@ -1,5 +1,5 @@
 {
-  "id": "3c9cdc34-829c-40cd-8b2a-454219dc30e8",
+  "id": "8c4ed20a-37e6-4fdf-b3c8-ad63fa1e5888",
   "prevId": "18b77b38-9947-4884-aa80-7d5997eb7987",
   "version": "7",
   "dialect": "postgresql",
@@ -2174,6 +2174,12 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
+        },
+        "batch_id": {
+          "name": "batch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -2577,13 +2583,7 @@
           "name": "token_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
-        },
-        "reader_id": {
-          "name": "reader_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "content": {
           "name": "content",
@@ -2595,7 +2595,7 @@
           "name": "reason",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "category": {
           "name": "category",
@@ -2619,13 +2619,7 @@
           "name": "base_version",
           "type": "integer",
           "primaryKey": false,
-          "notNull": false
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "created_at": {
           "name": "created_at",
@@ -2696,29 +2690,12 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
-        },
-        "note_suggestions_reader_id_users_id_fk": {
-          "name": "note_suggestions_reader_id_users_id_fk",
-          "tableFrom": "note_suggestions",
-          "tableTo": "users",
-          "columnsFrom": [
-            "reader_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "note_suggestions_sender": {
-          "name": "note_suggestions_sender",
-          "value": "case when \"note_suggestions\".\"reader_id\" is null then num_nulls(\"note_suggestions\".\"token_id\", \"note_suggestions\".\"base_version\", \"note_suggestions\".\"reason\") = 0 and \"note_suggestions\".\"revision\" is null else num_nonnulls(\"note_suggestions\".\"token_id\", \"note_suggestions\".\"base_version\") = 0 and \"note_suggestions\".\"revision\" is not null end"
-        },
         "note_suggestions_closed": {
           "name": "note_suggestions_closed",
           "value": "num_nulls(\"note_suggestions\".\"closed_by\", \"note_suggestions\".\"closed_at\") = case when \"note_suggestions\".\"status\" = 'open' then 2 else 0 end"

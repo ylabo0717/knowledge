@@ -408,6 +408,7 @@ function setup() {
           .filter((t) => query.author === undefined || t.author === query.author)
           .filter((t) => query.keys === undefined || query.keys.includes(t.key));
       },
+      listIds: async () => [],
       listAuthors: async (query) => {
         authorQueries.push(query);
         return authorCounts;

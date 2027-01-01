@@ -130,6 +130,7 @@ function setup({
     },
     countTags: unused,
     latestPublicLink: unused,
+    listIds: unused,
     listAuthors: unused,
     resolveLinks: unused,
     listBacklinks: unused,

@@ -70,6 +70,7 @@ const api = {
       if (!state.knownViewer) throw new TypeError('Failed to fetch');
       return { ...me, siteGuideSeen: state.seen };
     },
+    unreadCount: vi.fn(async (_query: { aiGenerated?: 'hide' }) => ({ count: 3 })),
     bookmarked: async () => ({ noteIds: [] }),
     follows: {
       list: async () => state.follows,
@@ -84,6 +85,9 @@ const api = {
   },
 };
 vi.mock('server-only', () => ({}));
+/** 待つ時間の上限は、時計ではなくテストが決める */
+const settlesWithin = vi.hoisted(() => vi.fn<(work: Promise<unknown>) => Promise<boolean>>());
+vi.mock('../lib/settles-within', () => ({ settlesWithin }));
 vi.mock('../lib/api-server', async (original) => ({
   ...(await original<typeof import('../lib/api-server')>()),
   serverApi: async () => api,
@@ -130,6 +134,13 @@ beforeEach(() => {
   for (const read of [api.notes.list, api.feed, api.me.follows.notes, api.notifications.list]) {
     read.mockClear();
   }
+  // 中身が終わるまで待つ
+  settlesWithin.mockReset().mockImplementation((work) =>
+    work.then(
+      () => true,
+      () => true,
+    ),
+  );
 });
 
 it('一覧の読み込み中も、最初のリンクで一覧にフォーカスを移せる', async () => {
@@ -254,6 +265,34 @@ describe('トップの未読', () => {
     const html = await home();
     expect(html).toContain('ノートを書く');
     expect(html).toContain('href="/help/getting-started"');
+  });
+
+  it('どの一覧でも、除いているものに合わせた未読の数を添え、数えられなくても切り替えは使える', async () => {
+    expect(await home('feed', 'hide')).toContain('（3 件）');
+    expect(api.me.unreadCount).toHaveBeenLastCalledWith({ aiGenerated: 'hide' });
+    api.me.unreadCount.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const html = await home();
+    expect(html).not.toContain('件）');
+    expect(html).toContain('/?list=unread');
+  });
+
+  it('未読の数が時間内に届かないか、一覧が先に届いたら、数を待たずに出す', async () => {
+    // 数が届かないまま時間の上限になった
+    api.me.unreadCount.mockReturnValueOnce(new Promise(() => {}));
+    const waits = settlesWithin.getMockImplementation() ?? (async () => true);
+    settlesWithin.mockResolvedValue(false);
+    expect(await home()).not.toContain('件）');
+    settlesWithin.mockImplementation(waits);
+    // 時間の上限になる前に、一覧が届いた
+    api.me.unreadCount.mockReturnValueOnce(new Promise(() => {}));
+    const html = await home();
+    expect(html).not.toContain('件）');
+    expect(html).toContain('/?list=unread');
+  });
+
+  it('「すべて既読にする」は、未読の先頭のページにだけ出す', async () => {
+    expect(await home('unread')).toContain('すべて既読にする');
+    expect(await home('updates')).not.toContain('すべて既読にする');
   });
 
   it('すべて読んだら、未読がないことと、どうすれば並ぶかを出し、ノートを書く案内は出さない', async () => {

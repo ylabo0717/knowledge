@@ -39,8 +39,10 @@ import {
   type NoteForSuggestion,
   type NoteForUpdate,
   type NoteHeading,
+  type NoteIdsQuery,
   type NoteLink,
   type NoteLinkRef,
+  type NoteListFilter,
   type NoteListPage,
   type NoteListQuery,
   type NoteMention,
@@ -83,6 +85,7 @@ import {
   tagOf,
   tokyoDay,
   type Visibility,
+  widensAudience,
   writtenIn,
 } from '@knowledge/core';
 import { canTransferOutline } from '../books/transfer.js';
@@ -149,6 +152,7 @@ interface NoteRow {
     mentions: NoteMention[];
   } | null;
   lastFeedAt: Date | null;
+  audienceWidenedAt: Date | null;
   /** 持ち主が一覧の先頭に留めているか */
   pinned: boolean;
   /** ほかのノートが付けた関係のうち、持ち主が外したもの */
@@ -253,6 +257,7 @@ export class MemoryNoteRepository implements NoteRepository {
       attachmentWriters: newAttachmentWriters('', c.body, c.ownerId),
       published: null,
       lastFeedAt: null,
+      audienceWidenedAt: null,
       pinned: false,
       hiddenRelationIds: [],
       acceptsComments: true,
@@ -370,7 +375,34 @@ export class MemoryNoteRepository implements NoteRepository {
 
   async list(q: NoteListQuery): Promise<NoteListPage> {
     const { after } = q;
-    const matched = [...this.rows.values()]
+    const matched = this.listed(q).filter(
+      (note) => after === undefined || newestFirst(after, note) < 0,
+    );
+    const notes = matched.slice(0, q.limit);
+    const last = notes.at(-1);
+    return {
+      notes,
+      next: matched.length > q.limit && last ? { updatedAt: last.updatedAt, id: last.id } : null,
+    };
+  }
+
+  async listIds(q: NoteIdsQuery): Promise<string[]> {
+    const until = q.sharedUntil;
+    return this.listed(q)
+      .filter((note) => until === undefined || this.lastShared(note) <= until)
+      .slice(0, q.limit)
+      .map((note) => note.id);
+  }
+
+  /** 公開したか、読める人を増やした日時のうち、あとのほう */
+  private lastShared({ id, updatedAt }: NoteSummary): Date {
+    const widened = this.rows.get(id)?.audienceWidenedAt;
+    return widened && widened > updatedAt ? widened : updatedAt;
+  }
+
+  /** 絞り込んだノートの見出しを、一覧の並びで返す */
+  private listed(q: NoteListFilter): NoteSummary[] {
+    return [...this.rows.values()]
       .flatMap((row) => this.listedSummary(row, q.readableBy) ?? [])
       .filter(
         (note) =>
@@ -384,18 +416,13 @@ export class MemoryNoteRepository implements NoteRepository {
             tagKeysOf(note).some((key) => q.followed?.tags.includes(key))) &&
           (q.muted === undefined || !isMuted(note, { userId: q.readableBy }, q.muted)) &&
           (q.unread === undefined ||
-            (note.owner.id !== q.readableBy && !q.unread.readNoteIds.includes(note.id))) &&
+            (note.owner.id !== q.readableBy &&
+              !q.unread.readNoteIds.includes(note.id) &&
+              this.lastShared(note) >= q.unread.since)) &&
           (q.updatedSince === undefined || note.updatedAt >= q.updatedSince) &&
-          !(q.excludeAiGenerated && note.aiGenerated) &&
-          (after === undefined || newestFirst(after, note) < 0),
+          !(q.excludeAiGenerated && note.aiGenerated),
       )
       .toSorted(newestFirst);
-    const notes = matched.slice(0, q.limit);
-    const last = notes.at(-1);
-    return {
-      notes,
-      next: matched.length > q.limit && last ? { updatedAt: last.updatedAt, id: last.id } : null,
-    };
   }
 
   async listDrafts(q: DraftListQuery): Promise<DraftListPage> {
@@ -1137,6 +1164,9 @@ export class MemoryNoteRepository implements NoteRepository {
     this.rows.set(id, {
       ...row,
       lastFeedAt: lastFeedAt ?? row.lastFeedAt,
+      audienceWidenedAt: widensAudience(this.forUpdate(row), decision.change)
+        ? at
+        : row.audienceWidenedAt,
       visibility,
       readerIds: [...readerIds],
       coEditorIds: [...coEditorIds],

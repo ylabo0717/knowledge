@@ -27,6 +27,8 @@ describe('rollupViews', () => {
     const views: NoteViewRepository = {
       record: unused,
       markRead: unused,
+      markAllRead: unused,
+      undoReadAll: unused,
       readNoteIds: unused,
       deleteBefore: unused,
       removeAll: unused,
@@ -102,6 +104,7 @@ describe('getMyInsights', () => {
       findPublishedBodies: unused,
       countTags: unused,
       latestPublicLink: unused,
+      listIds: unused,
       listAuthors: unused,
       resolveLinks: unused,
       listBacklinks: unused,
@@ -174,6 +177,8 @@ describe('getMyInsights', () => {
     const views: NoteViewRepository = {
       record: unused,
       markRead: unused,
+      markAllRead: unused,
+      undoReadAll: unused,
       readNoteIds: unused,
       deleteBefore: unused,
       removeAll: unused,

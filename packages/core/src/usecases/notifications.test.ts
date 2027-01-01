@@ -252,6 +252,7 @@ function setup() {
       findByEmail: unused,
       accessGeneration: unused,
       hasDisabledIn: unused,
+      startedAt: unused,
       findBySsoIdentity: unused,
       findByHandle: unused,
       findActiveByHandles: unused,
