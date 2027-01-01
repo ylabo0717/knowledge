@@ -1027,7 +1027,7 @@ it('説明がファイル名のままの画像があれば、説明を書ける�
   const dialog = () => document.querySelector('[role=dialog]');
   const review = dialog()?.querySelector('section[aria-label]');
   expect(review?.lastElementChild?.textContent).toBe(
-    '画像に説明を付けられます（任意）。このままでも公開できます。説明を書く',
+    '画像に説明を付けられます（任意）。付けなくても公開できます。説明を書く',
   );
   const confirm = [...(dialog()?.querySelectorAll('button') ?? [])].at(-1);
   expect([confirm?.textContent, confirm?.disabled]).toEqual(['全員に公開', false]);

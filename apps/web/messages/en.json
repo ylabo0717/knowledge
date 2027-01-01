@@ -1681,7 +1681,7 @@
     "bodyCheckFailed": "Could not check the note and its links.",
     "retryBody": "Check again",
     "sectionLinks": "The section links “{titles}” have no version. Adding a heading with the same name can change where they lead. Check the targets and copy the links beside the headings if needed.",
-    "undescribedImages": "You can describe your images (optional), or publish as is.",
+    "undescribedImages": "You can describe your images (optional). You can publish without descriptions.",
     "describeImage": "Write descriptions",
     "unresolvedLinks": "Choose a destination for {titles}. Retype [[ followed by the title and select a note by number. Otherwise the title will appear as plain text.",
     "closedLinks": "{links, plural, one {Some readers can't open # link} other {Some readers can't open # links}} because the linked notes are unpublished, shown only to some people, or deleted. Everyone who reads this note still sees the link text.",
