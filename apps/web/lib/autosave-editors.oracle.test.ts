@@ -42,6 +42,7 @@ const reader = { ...person, id: 'b', handle: 'b' };
 const limit = {
   type: 'audienceChanged',
   trashScope: 'c'.repeat(64),
+  version: 1,
   current: {
     visibility: 'restricted',
     readers: [reader],

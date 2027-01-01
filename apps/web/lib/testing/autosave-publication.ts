@@ -204,6 +204,7 @@ export const publications: Scenario[] = [
     const secrets = { findings: [], complete: false };
     const arrives = (publishedRevision: number | null): AutosaveEvent => ({
       type: 'audienceChanged',
+      version: 2,
       current: { ...note(2, '元'), relationIds, publishedRevision },
       trashScope: 'a'.repeat(64),
     });

@@ -364,8 +364,8 @@ export type AutosaveEvent =
   | { type: 'edited'; draft: Draft }
   /** 持ち主がこの画面で共同編集者を変えた。応答で、公開範囲がほかの画面で変わっていたと分かることもある */
   | ({ type: 'coEditorsChanged'; trashScope: string } & Audience & ChosenPeople)
-  /** 持ち主がこの画面で公開範囲を変えたか、変えようとしてほかの画面での変更が分かった。current は、画面に出した最新の公開先 */
-  | { type: 'audienceChanged'; trashScope: string; current: PublishTarget }
+  /** 持ち主がこの画面で公開範囲を変えたか、変えようとしてほかの画面での変更が分かった。current は、画面に出した最新の公開先。version は、それを読んだときの下書きのもの */
+  | { type: 'audienceChanged'; trashScope: string; version: number; current: PublishTarget }
   /** 入力が止まった、ページを離れる、または「再試行」。保存するものがあれば送る */
   | { type: 'save' }
   /** アプリやタブを切り替えた。ページは残るので、未送信の入力があるときだけ保存を急ぐ */
@@ -746,6 +746,7 @@ const conflictWith = (state: AutosaveState, current: NoteDraft): AutosaveState =
   status: { kind: 'conflict', current, fork: null },
   publishWanted: null,
   updatesInDoubt: [],
+  relationToRemove: stillAttached(state, current),
 });
 
 /** 保存か公開を送っている（その応答で状態が決まる） */
@@ -822,8 +823,11 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
     }
     case 'audienceChanged': {
       if (state.note.id === null) return stay(state);
-      const { current } = event;
-      const { visibility, readers, coEditors } = current;
+      const { visibility, readers, coEditors } = event.current;
+      // 関係を外す間も公開範囲は変えられ、応答は前後する。外す前の下書きを読んだ応答なら、外した関係を戻さない
+      const { relationIds, relationsChanged } =
+        event.version < state.note.version ? state.target : event.current;
+      const current = { ...event.current, relationIds, relationsChanged };
       const seen = current.publishedRevision === state.target.publishedRevision;
       return stay({
         ...settlePeople(state, { visibility, readers, coEditors, trashScope: event.trashScope }),
@@ -908,12 +912,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       const current = withLaterPeople(event.current, status.peopleAfterSend);
       // 成功の応答でも、送った内容と違えば保存済みにしない。手元の原稿を残し、食い違いと同じく選ばせる
       if (!sameContent(contentOf(current), status.sent)) {
-        return stay({
-          ...state,
-          status: { kind: 'conflict', current, fork: null },
-          publishWanted: null,
-          updatesInDoubt: [],
-        });
+        return stay(conflictWith(state, current));
       }
       return afterSaved(
         {
@@ -1261,8 +1260,15 @@ export const canRemoveRelation = (state: AutosaveState): boolean =>
   state.publishTrouble?.kind !== 'unknown';
 
 /** 外すと選んだ関係を外せず、まだ付いている。外している間と、外せたかが分からない間は、まだ言わない */
-export const removalFailed = ({ relationToRemove, status, updatesInDoubt }: AutosaveState) =>
+export const removalFailed = ({
+  relationToRemove,
+  target,
+  status,
+  updatesInDoubt,
+}: AutosaveState): boolean =>
   relationToRemove !== null &&
+  // ほかの画面で外れたと、公開先を確かめ直して分かったあとは言わない
+  target.relationIds.includes(relationToRemove) &&
   updatesInDoubt.length === 0 &&
   !(status.kind === 'saving' && status.removing === true);
 

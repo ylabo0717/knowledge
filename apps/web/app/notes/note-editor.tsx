@@ -733,6 +733,7 @@ function Editor({
           fire({
             type: 'audienceChanged',
             trashScope: current.trashScope,
+            version: current.version,
             current: targetOf(current),
           })
         }

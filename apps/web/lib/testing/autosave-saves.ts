@@ -120,6 +120,64 @@ export const saves: Scenario[] = [
     ],
     { state: { draft: draft('他'), status: { kind: 'beingEdited' } }, removalFailed: true },
   ),
+  ...(
+    [
+      [
+        '応答を失ったあと、ほかの画面で本文も変わっていても',
+        [
+          removed,
+          lost,
+          save,
+          { type: 'conflicted', current: { ...related(3, ['r2']), ...draft('他') } },
+        ],
+        { state: { status: { kind: 'conflict' } } },
+      ],
+      [
+        '応答の本文が違っていても',
+        [removed, { type: 'saved', current: { ...related(3, ['r2']), ...draft('他') } }],
+        { state: { status: { kind: 'conflict' } } },
+      ],
+      [
+        '断られたあと、ほかの画面で外れたと公開先を確かめ直して分かったら',
+        [
+          removed,
+          refused,
+          save,
+          {
+            type: 'audienceChanged',
+            trashScope: 'a'.repeat(64),
+            version: 2,
+            current: related(2, ['r2']),
+          },
+        ],
+        {},
+      ],
+      [
+        'ほかの人の編集が分かって、外れた下書きに合わせたら',
+        [removed, { type: 'beingEdited', since: null, current: related(2, ['r2']) }],
+        { state: { relationToRemove: null } },
+      ],
+    ] satisfies [string, AutosaveEvent[], Scenario['expected']][]
+  ).map(([name, events, expected]) =>
+    relations(`外れている関係は、${name}、外せなかったと言わない`, events, {
+      ...expected,
+      removalFailed: false,
+    }),
+  ),
+  relations(
+    '外す前に読んだ公開範囲の応答があとから届いても、外した関係を戻さない',
+    [
+      removed,
+      { type: 'saved', current: related(2, ['r2']) },
+      {
+        type: 'audienceChanged',
+        trashScope: 'a'.repeat(64),
+        version: 1,
+        current: { ...both, visibility: 'private' },
+      },
+    ],
+    { state: { target: { visibility: 'private', relationIds: ['r2'] } } },
+  ),
   relations('外せたかが分からない間は、外せなかったと言わない', [removed, lost], {
     removalFailed: false,
   }),
