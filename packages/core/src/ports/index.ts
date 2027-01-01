@@ -13,6 +13,7 @@ import type {
   AttachmentWriter,
   PreviewableContentType,
   PreviewState,
+  StoredImage,
 } from '../domain/attachment.js';
 import type {
   AdminUserFilter,
@@ -88,7 +89,7 @@ import type {
 import type { SearchAttachment, SearchTarget } from '../domain/search.js';
 import type { LoginSession } from '../domain/session.js';
 import type { SiteGuide } from '../domain/site-guide.js';
-import type { ShrinkableContentType, SmallImage } from '../domain/small-image.js';
+import type { ShrinkableContentType } from '../domain/small-image.js';
 import type { SsoConnection, SsoSettings } from '../domain/sso-server.js';
 import type {
   BodyText,
@@ -2592,9 +2593,9 @@ export interface AttachmentRepository {
    * 小さくした写真を記録し、true を返す。null は、本体のまま送ると決めたこと。試した日時は at。
    * 予約の扱いと、false になるときは savePreview と同じ
    */
-  saveSmallImage(id: string, image: SmallImage | null, at: Date): Promise<boolean>;
+  saveSmallImage(id: string, image: StoredImage | null, at: Date): Promise<boolean>;
   /** 小さくした写真。まだ作っていないか、本体のまま送るか、ファイルがなければ null */
-  findSmallImage(id: string): Promise<SmallImage | null>;
+  findSmallImage(id: string): Promise<StoredImage | null>;
   /** その人がアップロードして残っているファイルの、本体の大きさの合計（バイト） */
   uploadedBytes(uploaderId: string): Promise<number>;
   /** 残っているファイルの数と本体の大きさの合計を、全体と、合計の大きい順（同じならユーザー名の順）に limit 人まで返す */

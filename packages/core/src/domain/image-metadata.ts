@@ -100,7 +100,8 @@ export const fourCC = (bytes: Uint8Array, at: number) =>
 
 const latin1 = (bytes: Uint8Array) => String.fromCharCode(...bytes);
 
-const view = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+export const view = (bytes: Uint8Array) =>
+  new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
 /* ---------- JPEG ---------- */
 

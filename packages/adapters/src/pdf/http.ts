@@ -30,8 +30,8 @@ const MAX_INTEGER = 2 ** 31 - 1;
 const isSize = (value: unknown): value is number =>
   Number.isInteger(value) && Number(value) > 0 && Number(value) <= MAX_INTEGER;
 
-/** 応答の JSON。読めなければ null */
-function parseJson(body: Uint8Array): unknown {
+/** 応答の JSON。読めなければ null。形は信じずに、読む側が項目ごとに確かめる */
+function parseJson<Message>(body: Uint8Array): Partial<Message> | null {
   try {
     return JSON.parse(new TextDecoder().decode(body));
   } catch {
@@ -48,7 +48,7 @@ function toImage(message: Partial<ImageMessage> | null | undefined): DrawnImage 
 
 /** 応答の本文を読んだ結果にする。決めた形でなければ null */
 function parseReading(body: Uint8Array): ContentReading | null {
-  const message = parseJson(body) as Partial<ReadingMessage> | null;
+  const message = parseJson<ReadingMessage>(body);
   if (typeof message?.text !== 'string') return null;
   const { text } = message;
   if (message.pdf === null) return { text, pdf: null };
@@ -82,7 +82,7 @@ export class HttpContentReader implements ContentReader, ImageShrinker {
   ): Promise<DrawnImage | 'interrupted' | null> {
     const headers = { 'content-type': contentType, [SHRINK_WIDTH_HEADER]: `${width}` };
     return this.inTurn(() =>
-      this.send(bytes, headers, (body) => toImage(parseJson(body) as Partial<ImageMessage> | null)),
+      this.send(bytes, headers, (body) => toImage(parseJson<ImageMessage>(body))),
     );
   }
 

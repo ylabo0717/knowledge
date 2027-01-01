@@ -1,5 +1,5 @@
 import type { Attachment, ImageContentType } from './attachment.js';
-import { fourCC } from './image-metadata.js';
+import { fourCC, view } from './image-metadata.js';
 
 /**
  * 読む画面に送る、小さくした写真の幅（ピクセル）。スマートフォンの画面（440px ほどまでで、1px を 3 つの点で描く）にも、
@@ -19,14 +19,6 @@ export const isShrinkableContentType = (
   contentType: string,
 ): contentType is ShrinkableContentType =>
   (SHRINKABLE_CONTENT_TYPES as readonly string[]).includes(contentType);
-
-/** 小さくした写真。本体と同じストレージに置く */
-export interface SmallImage {
-  storageKey: string;
-  contentType: 'image/webp';
-  width: number;
-  height: number;
-}
 
 /**
  * 小さくした写真の幅。もともと狭いか、小さくしない種類なら null。
@@ -49,9 +41,9 @@ export function isAnimated(bytes: Uint8Array, contentType: ShrinkableContentType
     return fourCC(bytes, 12) === 'VP8X' && ((bytes[20] ?? 0) & VP8X_ANIMATION) !== 0;
   }
   if (contentType !== 'image/png') return false;
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const data = view(bytes);
   // 動く PNG は、最初の画像のデータ（IDAT）より前に acTL を持つ
-  for (let at = 8; at + 8 <= bytes.length; at += 12 + view.getUint32(at)) {
+  for (let at = 8; at + 8 <= bytes.length; at += 12 + data.getUint32(at)) {
     const type = fourCC(bytes, at + 4);
     if (type === 'acTL') return true;
     if (type === 'IDAT') return false;

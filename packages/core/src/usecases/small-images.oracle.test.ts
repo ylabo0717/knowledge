@@ -1,6 +1,5 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import type { Attachment } from '../domain/attachment.js';
-import { type SmallImage, smallImageWidth } from '../domain/small-image.js';
+import type { Attachment, StoredImage } from '../domain/attachment.js';
 import type {
   AttachmentRepository,
   CommentRepository,
@@ -100,7 +99,7 @@ async function play({ picture, width, outcomes }: History) {
     imageSize: width === null ? null : { width, height: 3 },
     createdAt: now,
   };
-  let saved: SmallImage | null | undefined;
+  let saved: StoredImage | null | undefined;
   let failures = 0;
   const reserved = new Set<string>();
   const objects = new Map<string, Uint8Array>();
@@ -110,7 +109,7 @@ async function play({ picture, width, outcomes }: History) {
       saved === undefined && smallImageWidth(attachment) !== null ? [attachment] : [],
     postponePreview: async () => {},
     countPreviewFailure: async () => ++failures,
-    saveSmallImage: async (_: string, image: SmallImage | null) => {
+    saveSmallImage: async (_: string, image: StoredImage | null) => {
       saved = image;
       if (image) reserved.delete(image.storageKey);
       return true;

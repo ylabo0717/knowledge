@@ -11,7 +11,7 @@ import {
   isPreviewable,
   isReadableContentType,
   type PreviewState,
-  type SmallImage,
+  type StoredImage,
   smallImageWidth,
   writerLookup,
 } from '@knowledge/core';
@@ -30,7 +30,7 @@ export class MemoryAttachmentRepository implements AttachmentRepository {
   private readonly contents = new Map<string, AttachmentContentResult>();
   private readonly previews = new Map<string, PreviewResult>();
   /** 小さくした写真。本体のまま送ると決めたものは null */
-  private readonly smallImages = new Map<string, SmallImage | null>();
+  private readonly smallImages = new Map<string, StoredImage | null>();
   /** 後ろへ回したファイルの ID と、最後に回した日時 */
   private readonly postponedContents = new Map<string, Date>();
   private readonly postponedPreviews = new Map<string, Date>();
@@ -212,7 +212,7 @@ export class MemoryAttachmentRepository implements AttachmentRepository {
     );
   }
 
-  async saveSmallImage(id: string, image: SmallImage | null, _at: Date): Promise<boolean> {
+  async saveSmallImage(id: string, image: StoredImage | null, _at: Date): Promise<boolean> {
     const row = this.rows.get(id);
     if (row === undefined || smallImageWidth(row) === null) return false;
     if (this.smallImages.has(id)) return false;
@@ -221,7 +221,7 @@ export class MemoryAttachmentRepository implements AttachmentRepository {
     return true;
   }
 
-  async findSmallImage(id: string): Promise<SmallImage | null> {
+  async findSmallImage(id: string): Promise<StoredImage | null> {
     return structuredClone(this.smallImages.get(id) ?? null);
   }
 

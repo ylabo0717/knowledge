@@ -8,19 +8,14 @@ import {
   isHeicPhoto,
   isPreviewable,
   normalizeContentText,
-  type PdfCover,
   type PreviewState,
+  type StoredImage,
 } from '../domain/attachment.js';
 import { type ByteSpan, type FileBody, openFileBody } from '../domain/file-body.js';
 import { stripImageMetadata } from '../domain/image-metadata.js';
 import { imageSize } from '../domain/image-size.js';
 import type { Viewer } from '../domain/note.js';
-import {
-  isAnimated,
-  isShrinkableContentType,
-  SMALL_IMAGE_WIDTH,
-  type SmallImage,
-} from '../domain/small-image.js';
+import { isAnimated, isShrinkableContentType, SMALL_IMAGE_WIDTH } from '../domain/small-image.js';
 import { isVideoType, stripVideoMetadata, videoSize } from '../domain/video.js';
 import {
   type AttachmentRepository,
@@ -458,8 +453,8 @@ async function putCover(
   storage: ObjectStorage,
   id: string,
   { bytes, width, height }: DrawnImage,
-): Promise<PdfCover> {
-  const cover: PdfCover = {
+): Promise<StoredImage> {
+  const cover: StoredImage = {
     storageKey: `attachment-variants/${id}/pdf-cover.webp`,
     contentType: 'image/webp',
     width,
@@ -532,7 +527,7 @@ async function convertOfficeFile(deps: PreviewDeps, attachment: Attachment): Pro
   const prefix = `attachment-variants/${id}/${deps.ids.newId()}`;
   const pdfStorageKey = `${prefix}/preview.pdf`;
   const { bytes, width, height } = pages.cover;
-  const cover: PdfCover = {
+  const cover: StoredImage = {
     storageKey: `${prefix}/preview-cover.webp`,
     contentType: 'image/webp',
     width,
@@ -615,12 +610,11 @@ async function shrinkImage(deps: SmallImageDeps, attachment: Attachment): Promis
     await keepOriginal();
     return;
   }
-  const { bytes, width, height } = drawn;
-  const small: SmallImage = {
+  const { bytes, ...size } = drawn;
+  const small: StoredImage = {
     storageKey: `attachment-variants/${id}/${deps.ids.newId()}/small.webp`,
     contentType: 'image/webp',
-    width,
-    height,
+    ...size,
   };
   await putReserved(
     deps,

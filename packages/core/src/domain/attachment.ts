@@ -65,8 +65,8 @@ export function detectImageType(bytes: Uint8Array): ImageContentType | null {
   return found?.contentType ?? null;
 }
 
-/** PDF（Word と PowerPoint は変換した PDF）の表紙（1 ページ目の縮小画像）。本体と同じストレージに置く */
-export interface PdfCover {
+/** 添付から描いた画像（PDF と、Word・PowerPoint を変換した PDF の 1 ページ目の表紙、小さくした写真）。本体と同じストレージに置く */
+export interface StoredImage {
   storageKey: string;
   /** 画像の種類。いまは WebP だけ */
   contentType: 'image/webp';
@@ -92,7 +92,7 @@ export type AttachmentContent =
 /** PDF のページ数と表紙 */
 export interface PdfDetails {
   pageCount: number;
-  cover: PdfCover;
+  cover: StoredImage;
 }
 
 /** ジョブ処理が記録する、中身を読んだ結果。text は normalizeContentText を通したもの */
@@ -160,7 +160,7 @@ export type PreviewState =
       /** 変換した PDF の保存先のキー */
       pdfStorageKey: string;
       pageCount: number;
-      cover: PdfCover;
+      cover: StoredImage;
     };
 
 /** 受け付けるファイルの種類 */

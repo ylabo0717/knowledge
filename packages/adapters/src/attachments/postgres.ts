@@ -12,7 +12,7 @@ import {
   READABLE_CONTENT_TYPES,
   SHRINKABLE_CONTENT_TYPES,
   SMALL_IMAGE_WIDTH,
-  type SmallImage,
+  type StoredImage,
   smallImageWidth,
   writerLookup,
 } from '@knowledge/core';
@@ -88,8 +88,18 @@ const toAttachment = ({ width, height, ...row }: Row): Attachment => ({
   imageSize: width === null || height === null ? null : { width, height },
 });
 
+/** 表紙か小さくした写真の列から読んだもの。なければ null */
+const toStoredImage = (
+  storageKey: string | null,
+  width: number | null,
+  height: number | null,
+): StoredImage | null =>
+  storageKey === null
+    ? null
+    : { storageKey, contentType: 'image/webp', width: width ?? 0, height: height ?? 0 };
+
 /** 表紙か、小さくした写真の列 */
-const coverColumns = (image: SmallImage | null) => ({
+const coverColumns = (image: StoredImage | null) => ({
   coverStorageKey: image?.storageKey ?? null,
   coverWidth: image?.width ?? null,
   coverHeight: image?.height ?? null,
@@ -257,21 +267,11 @@ export class PostgresAttachmentRepository implements AttachmentRepository {
     if (row === undefined) return null;
     if (row.contentReadAt === null) return { status: 'pending' };
     if (row.textLength === null) return { status: 'unreadable' };
+    const cover = toStoredImage(row.coverKey, row.coverWidth, row.coverHeight);
     return {
       status: 'read',
       textLength: row.textLength,
-      pdf:
-        row.pageCount === null || row.coverKey === null
-          ? null
-          : {
-              pageCount: row.pageCount,
-              cover: {
-                storageKey: row.coverKey,
-                contentType: 'image/webp',
-                width: row.coverWidth ?? 0,
-                height: row.coverHeight ?? 0,
-              },
-            },
+      pdf: row.pageCount === null || cover === null ? null : { pageCount: row.pageCount, cover },
     };
   }
 
@@ -343,7 +343,7 @@ export class PostgresAttachmentRepository implements AttachmentRepository {
     });
   }
 
-  saveSmallImage(id: string, image: SmallImage | null, at: Date): Promise<boolean> {
+  saveSmallImage(id: string, image: StoredImage | null, at: Date): Promise<boolean> {
     return this.insertPreview(shrinkable, {
       attachmentId: id,
       convertedAt: at,
@@ -387,23 +387,14 @@ export class PostgresAttachmentRepository implements AttachmentRepository {
     if (row === undefined) return null;
     if (row.preview === null) return { status: 'pending' };
     const { pdfStorageKey, pageCount, coverStorageKey, coverWidth, coverHeight } = row.preview;
-    if (pdfStorageKey === null || pageCount === null || coverStorageKey === null) {
+    const cover = toStoredImage(coverStorageKey, coverWidth, coverHeight);
+    if (pdfStorageKey === null || pageCount === null || cover === null) {
       return { status: 'unavailable' };
     }
-    return {
-      status: 'ready',
-      pdfStorageKey,
-      pageCount,
-      cover: {
-        storageKey: coverStorageKey,
-        contentType: 'image/webp',
-        width: coverWidth ?? 0,
-        height: coverHeight ?? 0,
-      },
-    };
+    return { status: 'ready', pdfStorageKey, pageCount, cover };
   }
 
-  async findSmallImage(id: string): Promise<SmallImage | null> {
+  async findSmallImage(id: string): Promise<StoredImage | null> {
     if (!isUuid(id)) return null;
     const [row] = await this.db
       .select({
@@ -414,13 +405,7 @@ export class PostgresAttachmentRepository implements AttachmentRepository {
       .from(attachmentPreviews)
       .innerJoin(attachments, eq(attachments.id, attachmentPreviews.attachmentId))
       .where(and(eq(attachments.id, id), shrinkable));
-    if (!row || row.storageKey === null) return null;
-    return {
-      storageKey: row.storageKey,
-      contentType: 'image/webp',
-      width: row.width ?? 0,
-      height: row.height ?? 0,
-    };
+    return row ? toStoredImage(row.storageKey, row.width, row.height) : null;
   }
 
   async uploadedBytes(uploaderId: string): Promise<number> {
