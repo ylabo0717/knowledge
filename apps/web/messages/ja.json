@@ -131,7 +131,7 @@
     "formerMember": "退職者",
     "aiGenerated": "AI が半分以上を書いたノート",
     "agentEdited": "AI が編集",
-    "agentEditedHint": "AI が編集した内容が、下書きに含まれています",
+    "agentEditedHint": "AI が編集した内容が下書きに含まれています",
     "unpublished": "未公開",
     "unpublishedChanges": "未公開の変更",
     "private": "非公開",
