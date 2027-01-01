@@ -1,8 +1,9 @@
-import type { ApiClient, CommentThread, LinkPreview } from './api';
+import type { ApiClient, CommentThread, LinkCard, LinkPreview } from './api';
 import { fillBodyWords } from './body-words';
 import { writtenComments } from './comment-pages';
 import { fillExternalVideos } from './external-video';
 import { withFileCards } from './file-cards';
+import { fillLinkCards } from './link-cards';
 import {
   addLinkPreviewButtons,
   fetchLinkPreviews,
@@ -40,16 +41,18 @@ export function sharingFiles(api: CardApi): CardApi {
 const findNotes = (ids: string[], api: CardApi): Promise<LinkPreview[]> =>
   fetchLinkPreviews(ids, async (chunk) => (await api.notes.linkPreviews({ ids: chunk })).notes);
 
-/** html にボタンなどの名前と外部の動画の枠を入れ、ノートのカードを notes で、ファイルのカードを api で取って埋める。ノートとファイルは並べて取る */
+/** html にボタンなどの名前と外部の動画の枠を入れ、ノートのカードを notes で、外のサイトのリンクのカードを links で、ファイルのカードを api で取って埋める。ノートとファイルは並べて取る */
 async function fillCards(
   html: string,
   notes: Promise<LinkPreview[]>,
   api: CardApi,
   words: BodyWords,
   source?: string,
+  links?: Promise<LinkCard[]>,
 ): Promise<string> {
-  const [readable, withFiles] = await Promise.all([
+  const [readable, linkCards, withFiles] = await Promise.all([
     notes,
+    links ?? [],
     withFileCards(
       fillBodyWords(html, words.body, words.locale),
       (id) => api.attachments.get({ id }),
@@ -58,7 +61,8 @@ async function fillCards(
       source,
     ),
   ]);
-  const withVideos = fillExternalVideos(withFiles, words.cards, words.locale);
+  const withLinks = fillLinkCards(withFiles, linkCards);
+  const withVideos = fillExternalVideos(withLinks, words.cards, words.locale);
   return fillNoteCards(withVideos, new Map(readable.map((note) => [note.id, note])), words.note);
 }
 
@@ -72,13 +76,14 @@ export async function withCards(html: string, api: CardApi, words: BodyWords): P
 
 /**
  * 読む画面の本文。カードを埋め（withCards）、読めた内部リンクに「概要」のボタンを付ける。
- * カードと「概要」のノートは一緒に取る。previews は「概要」を付けたリンク先
+ * カードと「概要」のノートは一緒に取る。links は外のサイトのリンクのカード。previews は「概要」を付けたリンク先
  */
 export async function withCardsAndPreviews(
   html: string,
   api: CardApi,
   words: BodyWords,
   source?: string,
+  links?: Promise<LinkCard[]>,
 ): Promise<{ html: string; previews: LinkPreview[]; unavailableLinks: UnavailableLink[] }> {
   const linked = linkPreviewIds(html);
   const checked = new Set<string>();
@@ -87,7 +92,10 @@ export async function withCardsAndPreviews(
     for (const id of ids) if (linked.includes(id)) checked.add(id);
     return response.notes;
   });
-  const [carded, readable] = await Promise.all([fillCards(html, notes, api, words, source), notes]);
+  const [carded, readable] = await Promise.all([
+    fillCards(html, notes, api, words, source, links),
+    notes,
+  ]);
   const previews = readable.filter((note) => linked.includes(note.id));
   const unavailableLinks: UnavailableLink[] = [];
   return {

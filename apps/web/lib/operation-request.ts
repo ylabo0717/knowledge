@@ -200,6 +200,11 @@ const SETTINGS: Record<string, Field> = {
       value: (shown: boolean, { settings }) =>
         settings.general(shown ? 'everyone' : 'privateEmail'),
     },
+    linkCards: {
+      label: ({ settings }) => settings.general('linkCards'),
+      value: (shown: boolean, { settings }) =>
+        settings.general(shown ? 'linkCardsShown' : 'linkCardsOff'),
+    },
     searchParaphrases: {
       label: ({ settings }) => settings.general('paraphrases'),
       value: (groups: string[][]) => paraphrasesText(groups),

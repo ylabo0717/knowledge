@@ -335,13 +335,14 @@ export async function readNoteAsAdmin(
   return { kind: 'found', note };
 }
 
-/** 全体設定の初期値（一度も保存していないとき）。エディタは当面ライブプレビュー、言い換えの辞書は空、画像でないファイルの上限は 100 MiB、1 人の合計の上限はなし */
+/** 全体設定の初期値（一度も保存していないとき）。エディタは当面ライブプレビュー、言い換えの辞書は空、画像でないファイルの上限は 100 MiB、1 人の合計の上限はなし、外のサイトのリンクはカードにする */
 export const INITIAL_SITE_SETTINGS: SiteSettings = {
   defaultEditorMode: 'live',
   searchParaphrases: [],
   fileMaxMib: 100,
   uploadQuotaGib: null,
   showProfileEmail: false,
+  linkCards: true,
 };
 
 /** いまの全体設定。誰でも使う値（自分の情報の defaultEditorMode など）なので、権限は問わない */
@@ -365,6 +366,7 @@ const sameSettings = (a: SiteSettings, b: SiteSettings) =>
   a.fileMaxMib === b.fileMaxMib &&
   a.uploadQuotaGib === b.uploadQuotaGib &&
   a.showProfileEmail === b.showProfileEmail &&
+  a.linkCards === b.linkCards &&
   JSON.stringify(a.searchParaphrases) === JSON.stringify(b.searchParaphrases);
 
 /** changed は、base を見たあとにほかの管理者が変えていて、何も変えなかったこと。current はいまの設定 */

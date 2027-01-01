@@ -1,5 +1,7 @@
 import {
   type DueLinkCard,
+  type LinkCard,
+  type LinkCardImage,
   type LinkCardRepository,
   type LinkCardRetry,
   linkCardImageKey,
@@ -9,7 +11,9 @@ import {
   and,
   asc,
   eq,
+  gte,
   inArray,
+  isNotNull,
   isNull,
   lt,
   lte,
@@ -36,18 +40,37 @@ export class PostgresLinkCardRepository implements LinkCardRepository {
         await tx
           .insert(linkCards)
           .values(urls.map((url) => ({ url, nextAttemptAt: now })))
-          .onConflictDoUpdate({
-            target: linkCards.url,
-            set: { nextAttemptAt: now, attempts: 0 },
-            setWhere: and(
-              isNull(linkCards.nextAttemptAt),
-              or(isNull(linkCards.readAt), lt(linkCards.readAt, staleBefore)),
-            ),
-          });
-        await tx
-          .insert(noteLinkCards)
-          .values(urls.map((url) => ({ noteId, url })))
           .onConflictDoNothing();
+        const added = await tx
+          .insert(noteLinkCards)
+          .values(urls.map((url) => ({ noteId, url, addedAt: now })))
+          .onConflictDoNothing()
+          .returning({ url: noteLinkCards.url });
+        await tx
+          .update(linkCards)
+          .set({ nextAttemptAt: now, attempts: 0 })
+          .from(noteLinkCards)
+          .where(
+            and(
+              eq(noteLinkCards.noteId, noteId),
+              eq(noteLinkCards.url, linkCards.url),
+              inArray(linkCards.url, urls),
+              or(
+                inArray(
+                  linkCards.url,
+                  added.map(({ url }) => url),
+                ),
+                and(
+                  isNull(linkCards.nextAttemptAt),
+                  or(
+                    isNull(linkCards.readAt),
+                    lt(linkCards.readAt, staleBefore),
+                    lt(linkCards.readAt, noteLinkCards.addedAt),
+                  ),
+                ),
+              ),
+            ),
+          );
       }
       const dropped = await tx
         .delete(noteLinkCards)
@@ -82,6 +105,35 @@ export class PostgresLinkCardRepository implements LinkCardRepository {
     });
   }
 
+  async listForNote(noteId: string): Promise<LinkCard[]> {
+    const rows = await this.db
+      .select({
+        url: linkCards.url,
+        title: linkCards.title,
+        description: linkCards.description,
+        imageId: linkCards.imageId,
+        contentType: linkCards.imageContentType,
+        width: linkCards.imageWidth,
+        height: linkCards.imageHeight,
+      })
+      .from(noteLinkCards)
+      .innerJoin(linkCards, eq(linkCards.url, noteLinkCards.url))
+      .where(
+        and(
+          eq(noteLinkCards.noteId, noteId),
+          isNotNull(linkCards.title),
+          gte(linkCards.readAt, noteLinkCards.addedAt),
+        ),
+      );
+    return rows.map(({ url, title, description, imageId, contentType, width, height }) => ({
+      url,
+      title: title ?? '',
+      description,
+      image:
+        imageId === null ? null : ({ id: imageId, contentType, width, height } as LinkCardImage),
+    }));
+  }
+
   listDue(now: Date, limit: number): Promise<DueLinkCard[]> {
     return this.db
       .select({ url: linkCards.url, attempts: linkCards.attempts })
@@ -94,22 +146,25 @@ export class PostgresLinkCardRepository implements LinkCardRepository {
   recordRead(
     url: string,
     { title, description, image }: Parameters<LinkCardRepository['recordRead']>[1],
-    { now, retry }: { now: Date; retry: LinkCardRetry | null },
+    { listedAt, retry }: { listedAt: Date; retry: LinkCardRetry | null },
   ): Promise<boolean | 'conflict'> {
     return this.db.transaction(async (tx) => {
       const [before] = await tx
-        .select({ imageId: linkCards.imageId })
+        .select({
+          imageId: linkCards.imageId,
+          attempts: linkCards.attempts,
+          nextAttemptAt: linkCards.nextAttemptAt,
+        })
         .from(linkCards)
         .where(eq(linkCards.url, url))
         .for('update');
       if (before === undefined) return 'conflict';
-      const read = {
-        title,
-        description,
-        readAt: now,
-        attempts: retry?.attempts ?? 0,
-        nextAttemptAt: retry?.nextAttemptAt ?? null,
-      };
+      const { attempts, nextAttemptAt } = before;
+      const next =
+        nextAttemptAt && nextAttemptAt > listedAt
+          ? { attempts, nextAttemptAt }
+          : (retry ?? { attempts: 0, nextAttemptAt: null });
+      const read = { title, description, readAt: listedAt, ...next };
       if (image === 'keep') {
         await tx.update(linkCards).set(read).where(eq(linkCards.url, url));
         return true;
@@ -125,13 +180,26 @@ export class PostgresLinkCardRepository implements LinkCardRepository {
           imageHeight: image?.height ?? null,
         })
         .where(eq(linkCards.url, url));
-      if (before.imageId !== null) await reserveCleanup(tx, linkCardImageKey(before.imageId), now);
+      if (before.imageId !== null)
+        await reserveCleanup(tx, linkCardImageKey(before.imageId), listedAt);
       return true;
     });
   }
 
-  async recordFailed(url: string, { attempts, nextAttemptAt }: LinkCardRetry): Promise<void> {
-    await this.db.update(linkCards).set({ attempts, nextAttemptAt }).where(eq(linkCards.url, url));
+  async recordFailed(
+    url: string,
+    { attempts, nextAttemptAt }: LinkCardRetry,
+    listedAt: Date,
+  ): Promise<void> {
+    await this.db
+      .update(linkCards)
+      .set({ attempts, nextAttemptAt })
+      .where(
+        and(
+          eq(linkCards.url, url),
+          or(isNull(linkCards.nextAttemptAt), lte(linkCards.nextAttemptAt, listedAt)),
+        ),
+      );
   }
 
   async usesStorageKey(storageKey: string): Promise<boolean> {

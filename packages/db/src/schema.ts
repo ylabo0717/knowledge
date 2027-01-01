@@ -1397,7 +1397,7 @@ export const noteViews = pgTable(
 
 /**
  * その人が画面で一度でも読んだか、まとめて既読にしたノート。計測のモジュールのテーブルで、ノートと人はほかのモジュールのものなので外部キーにしない。
- * 本人の未読の絞り込みにだけ使い、統計には使わず、誰にも見せない。note_views から決めないのは、指定した人だけのノートの閲覧をそこに残さない
+ * 本人の未読の絞り込みと、本の目次で読んだノートを見せるのにだけ使い、統計には使わず、誰にも見せない。note_views から決めないのは、指定した人だけのノートの閲覧をそこに残さない
  * （誰が読んだかが持ち主に分かるため）ので、読んでも未読のままになるため
  */
 export const noteReads = pgTable(
@@ -1560,7 +1560,7 @@ export const linkCards = pgTable(
     imageContentType: text('image_content_type'),
     imageWidth: integer('image_width'),
     imageHeight: integer('image_height'),
-    /** 最後に読めた日時 */
+    /** 最後に読めたときの、読むために取り出した日時 */
     readAt: timestamp('read_at', { withTimezone: true }),
     /** 続けて失敗した回数 */
     attempts: integer('attempts').notNull().default(0),
@@ -1581,6 +1581,8 @@ export const noteLinkCards = pgTable(
     url: text('url')
       .notNull()
       .references(() => linkCards.url),
+    /** このノートが使い始めた日時。これより後に読んだカードだけを見せる */
+    addedAt: timestamp('added_at', { withTimezone: true }).notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.noteId, t.url] }),
@@ -1663,6 +1665,8 @@ export const siteSettings = pgTable(
     /** 1 人がアップロードして残しているファイルの合計の上限（GiB）。null なら上限なし */
     uploadQuotaGib: smallint('upload_quota_gib'),
     showProfileEmail: boolean('show_profile_email').notNull().default(false),
+    /** 外のサイトのリンクをカードで見せるか */
+    linkCards: boolean('link_cards').notNull().default(true),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull(),
   },
   (t) => [check('site_settings_single_row', sql`${t.id} = 1`)],

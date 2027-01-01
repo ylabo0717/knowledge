@@ -1,5 +1,5 @@
 {
-  "id": "d5200cb0-8d06-445a-a638-b6800d35f692",
+  "id": "47caf65c-2b28-4470-ab35-0d6318de4afa",
   "prevId": "68d05aae-8ea3-4d48-9624-6ff759f142e1",
   "version": "7",
   "dialect": "postgresql",
@@ -2042,6 +2042,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "added_at": {
+          "name": "added_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
         }
       },
       "indexes": {
@@ -2844,12 +2850,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "reply": {
-          "name": "reply",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "applied_version": {
           "name": "applied_version",
           "type": "integer",
@@ -2919,10 +2919,6 @@
         "note_suggestions_closed": {
           "name": "note_suggestions_closed",
           "value": "num_nulls(\"note_suggestions\".\"closed_by\", \"note_suggestions\".\"closed_at\") = case when \"note_suggestions\".\"status\" = 'open' then 2 else 0 end"
-        },
-        "note_suggestions_reply": {
-          "name": "note_suggestions_reply",
-          "value": "\"note_suggestions\".\"reply\" is null or \"note_suggestions\".\"status\" = 'declined'"
         },
         "note_suggestions_applied_version": {
           "name": "note_suggestions_applied_version",
@@ -4823,6 +4819,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "link_cards": {
+          "name": "link_cards",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
         },
         "updated_at": {
           "name": "updated_at",

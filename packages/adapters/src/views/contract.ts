@@ -179,6 +179,19 @@ export function describeNoteViewRepository(
         expect(await f.repository.readNoteIds(bob)).toEqual([n]);
       });
 
+      it('openedNoteIds は、渡したノートのうち、その人が画面で読んだものだけを返す', async () => {
+        const f = await create();
+        const [alice, bob, opened, both, batched, other] = [id(), id(), id(), id(), id(), id()];
+        await f.repository.markAllRead(alice, [both, batched], id());
+        for (const noteId of [opened, both, other]) await f.repository.markRead(alice, noteId);
+        const asked = [opened, both, batched, id()];
+        expect((await f.repository.openedNoteIds(alice, asked)).toSorted()).toEqual(
+          [opened, both].toSorted(),
+        );
+        expect(await f.repository.openedNoteIds(alice, [])).toEqual([]);
+        expect(await f.repository.openedNoteIds(bob, asked)).toEqual([]);
+      });
+
       it('ノートの記録をまとめて消すと、そのノートの既読だけが、だれの分もなくなる', async () => {
         const f = await create();
         const [alice, bob, purged, other] = [id(), id(), id(), id()];

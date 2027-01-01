@@ -36,6 +36,7 @@ export function SettingsForm({
   const tParaphrases = useTranslations('SearchParaphrases');
   const tMode = useTranslations('EditorMode');
   const emailAudience = (shared: boolean) => (shared ? t('everyone') : t('privateEmail'));
+  const linkDisplay = (shown: boolean) => (shown ? t('linkCardsShown') : t('linkCardsOff'));
   return (
     <SettingsFrame<SiteSettings, SiteSettings>
       initial={initial}
@@ -55,12 +56,14 @@ export function SettingsForm({
             fileMaxMib: Number(data.get('fileMaxMib')),
             uploadQuotaGib: Number(data.get('uploadQuotaGib')) || null,
             showProfileEmail: data.get('showProfileEmail') === 'everyone',
+            linkCards: data.get('linkCards') === 'shown',
           },
         };
       }}
       describe={(latest) => [
         { label: t('editorMode'), value: tMode(`mode.${latest.defaultEditorMode}`) },
         { label: t('profileEmail'), value: emailAudience(latest.showProfileEmail) },
+        { label: t('linkCards'), value: linkDisplay(latest.linkCards) },
         {
           label: t('paraphrases'),
           value: paraphrasesText(latest.searchParaphrases) || t('noParaphrases'),
@@ -85,6 +88,16 @@ export function SettingsForm({
           items={[
             { value: 'private', label: emailAudience(false) },
             { value: 'everyone', label: emailAudience(true) },
+          ]}
+        />
+      </RowItem>
+      <RowItem label={t('linkCards')} help={t('linkCardsHelp')}>
+        <Select
+          name="linkCards"
+          defaultValue={draft.linkCards ? 'shown' : 'off'}
+          items={[
+            { value: 'shown', label: linkDisplay(true) },
+            { value: 'off', label: linkDisplay(false) },
           ]}
         />
       </RowItem>

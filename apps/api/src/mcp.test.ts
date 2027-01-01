@@ -9,6 +9,7 @@ import {
   MemoryFeedRepository,
   MemoryFollowRepository,
   MemoryLikeRepository,
+  MemoryLinkCardRepository,
   MemoryLoginAttemptRepository,
   MemoryLoginCodeRepository,
   MemoryMailer,
@@ -85,6 +86,7 @@ function setup() {
     outbox,
     jobs: { lastCompletedAt: async () => null },
     feed,
+    linkCards: new MemoryLinkCardRepository(),
     likes,
     bookmarks,
     books,
@@ -994,6 +996,8 @@ describe('MCP（/mcp）', () => {
       'GET /files/:id/:name': byUrl,
       'GET /html/:id':
         '画面の枠で HTML を動かすための形。元の HTML は /files を create_download_url で受け取る',
+      'GET /link-cards/:imageId':
+        '画面のカードに出す、外のサイトの画像の写し。元のページは本文の URL で開ける',
       'POST /api/v1/attachments': inContract,
       'POST /api/v1/attachments/uploads/*': inContract,
       'POST /api/v1/me/notes.zip': inContract,
@@ -1006,13 +1010,13 @@ describe('MCP（/mcp）', () => {
 
   // 一覧と案内は、つなぐたびに AI へ送る。大きくするときは、その分だけ AI が読める本文が減ると分かったうえで上限を上げる
   it.each<[TokenScope[], { tools: number; readKib: number; sentKib: number }]>([
-    [['notes:read'], { tools: 52, readKib: 100, sentKib: 220 }],
-    [['notes:suggest'], { tools: 56, readKib: 110, sentKib: 250 }],
-    [['notes:draft'], { tools: 57, readKib: 115, sentKib: 250 }],
-    [['notes:write'], { tools: 80, readKib: 170, sentKib: 345 }],
-    [['usage:read'], { tools: 10, readKib: 25, sentKib: 55 }],
-    [['notes:write', 'usage:read'], { tools: 89, readKib: 180, sentKib: 395 }],
-    [['notes:suggest', 'notes:write', 'usage:read'], { tools: 93, readKib: 195, sentKib: 415 }],
+    [['notes:read'], { tools: 52, readKib: 97, sentKib: 170 }],
+    [['notes:suggest'], { tools: 56, readKib: 107, sentKib: 190 }],
+    [['notes:draft'], { tools: 57, readKib: 110, sentKib: 197 }],
+    [['notes:write'], { tools: 80, readKib: 165, sentKib: 275 }],
+    [['usage:read'], { tools: 10, readKib: 20, sentKib: 28 }],
+    [['notes:write', 'usage:read'], { tools: 89, readKib: 174, sentKib: 298 }],
+    [['notes:suggest', 'notes:write', 'usage:read'], { tools: 93, readKib: 185, sentKib: 318 }],
   ])(
     '%s のトークンに渡すツールの一覧と案内は上限に収まり、何度取っても同じ',
     async (scopes, max) => {
@@ -1657,6 +1661,7 @@ describe('MCP（/mcp）', () => {
         fileMaxMib: 100,
         uploadQuotaGib: null,
         showProfileEmail: false,
+        linkCards: true,
       },
       null,
       {

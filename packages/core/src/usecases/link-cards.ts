@@ -10,11 +10,13 @@ import {
   staleLinkCardsBefore,
   urlHost,
 } from '../domain/link-card.js';
+import type { Viewer } from '../domain/note.js';
 import { urlOrigin } from '../domain/webhook.js';
 import type {
   Clock,
   DueLinkCard,
   IdGenerator,
+  LinkCard,
   LinkCardContent,
   LinkCardImage,
   LinkCardRepository,
@@ -22,8 +24,11 @@ import type {
   LinkPageResult,
   NoteRepository,
   ObjectStorage,
+  SiteSettingsRepository,
   StorageCleanupRepository,
 } from '../ports/index.js';
+import { siteSettings } from './admin.js';
+import { getNote, type NoteDeps } from './notes.js';
 import type { Stoppable } from './stoppable.js';
 import { putAndRegister } from './storage-cleanups.js';
 
@@ -52,8 +57,28 @@ export async function reserveLinkCards(
   await deps.linkCards.replaceNote(noteId, urls, { now, staleBefore: staleLinkCardsBefore(now) });
 }
 
+/**
+ * 読む画面が本文のリンクをカードにするのに使う、ノートのカード。読めないノートなら null。
+ * カードはノートを通してだけ返す。URL から引けると、ほかの人の非公開ノートにその URL があると分かる。
+ * 読めなかったわけも返さない。返すと、社内のどのサーバーが動いているかを調べるのに使える
+ */
+export async function noteLinkCards(
+  deps: {
+    notes: NoteDeps['notes'];
+    linkCards: Pick<LinkCardRepository, 'listForNote'>;
+    siteSettings: SiteSettingsRepository;
+  },
+  viewer: Viewer,
+  noteId: string,
+): Promise<LinkCard[] | null> {
+  const [note, settings] = await Promise.all([getNote(deps, viewer, noteId), siteSettings(deps)]);
+  if (note === null) return null;
+  return settings.linkCards ? deps.linkCards.listForNote(noteId) : [];
+}
+
 export interface LinkPageDeps extends Stoppable {
   linkCards: Pick<LinkCardRepository, 'listDue' | 'recordRead' | 'recordFailed'>;
+  siteSettings: SiteSettingsRepository;
   reader: LinkPageReader;
   storage: ObjectStorage;
   storageCleanups: StorageCleanupRepository;
@@ -91,13 +116,16 @@ export async function readLinkPages(
    * 残りは読まずに時間切れとする。名前の違うホストと、画像だけの時間切れは見分けない（1 つのノートで待つのは LINK_CARD_MAX 件まで）
    */
   const silent = new Set<string>();
+  // 管理者が止めている間は読まず、予約だけを残す。また使い始めたら、そこから読む。止めたあとにつながないよう、1 ページごとに見る
+  const shows = async () => (await siteSettings(deps)).linkCards;
   while (!deps.stopping?.aborted) {
     const due = await deps.linkCards.listDue(now, PAGE_BATCH_SIZE);
-    if (due.length === 0) break;
+    if (due.length === 0 || !(await shows())) break;
     const rest = due.values();
     const readRest = async () => {
       for (const card of rest) {
-        const failure = await readLinkPage(deps, card, silent);
+        if (!(await shows())) return;
+        const failure = await readLinkPage(deps, card, now, silent);
         if (failure === null) result.read++;
         else result.failed.push(failure);
         if (deps.stopping?.aborted) return;
@@ -115,6 +143,7 @@ export async function readLinkPages(
 async function readLinkPage(
   deps: LinkPageDeps,
   { url, attempts: before }: DueLinkCard,
+  listedAt: Date,
   silent: Set<string>,
 ): Promise<FailedLinkPage | null> {
   const host = urlHost(url);
@@ -133,7 +162,7 @@ async function readLinkPage(
   };
   const giveUp = async (failed: FailedLinkPage) => {
     const { attempts, nextAttemptAt } = failed;
-    await deps.linkCards.recordFailed(url, { attempts, nextAttemptAt });
+    await deps.linkCards.recordFailed(url, { attempts, nextAttemptAt }, listedAt);
     return failed;
   };
   if (page.kind === 'failed') {
@@ -148,10 +177,10 @@ async function readLinkPage(
       const failed = failure(page.image);
       const { attempts, nextAttemptAt } = failed;
       const retry = { attempts, nextAttemptAt };
-      await deps.linkCards.recordRead(url, { ...card, image: 'keep' }, { now, retry });
+      await deps.linkCards.recordRead(url, { ...card, image: 'keep' }, { listedAt, retry });
       return failed;
     }
-    await saveCard(deps, url, card, typeof page.image === 'string' ? null : page.image, now);
+    await saveCard(deps, url, card, typeof page.image === 'string' ? null : page.image, listedAt);
     return null;
   } catch (error) {
     // ここで待ち時間を空けないと、ストレージが止まっている間、相手のページを 1 分おきに読み続ける
@@ -165,9 +194,9 @@ async function saveCard(
   url: string,
   card: Omit<LinkCardContent, 'image'>,
   bytes: Uint8Array | null,
-  now: Date,
+  listedAt: Date,
 ): Promise<void> {
-  const at = { now, retry: null };
+  const at = { listedAt, retry: null };
   const found = bytes && usableImage(bytes);
   if (!bytes || !found) {
     await deps.linkCards.recordRead(url, { ...card, image: null }, at);

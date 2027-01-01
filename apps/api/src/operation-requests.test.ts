@@ -9,6 +9,7 @@ import {
   MemoryFeedRepository,
   MemoryFollowRepository,
   MemoryLikeRepository,
+  MemoryLinkCardRepository,
   MemoryLoginAttemptRepository,
   MemoryLoginCodeRepository,
   MemoryMailer,
@@ -98,6 +99,7 @@ function setup() {
     outbox,
     jobs: { lastCompletedAt: async () => null },
     feed: new MemoryFeedRepository(),
+    linkCards: new MemoryLinkCardRepository(),
     likes: new MemoryLikeRepository(),
     bookmarks: new MemoryBookmarkRepository(),
     books: new MemoryBookRepository(users),
@@ -594,6 +596,7 @@ const CASES: Record<
       fileMaxMib: 20,
       uploadQuotaGib: 5,
       showProfileEmail: false,
+      linkCards: true,
     }),
   'admin.siteGuide.get': async () => ({
     result: expect.objectContaining({ ja: expect.any(String), en: expect.any(String) }),

@@ -5,8 +5,8 @@ import { useEffect } from 'react';
 import { noteReads } from '../lib/read-notes';
 
 /**
- * 未読の一覧に置き、並べているノート（ids）を読んでから戻ったら、読み直して一覧から消す（lib/read-notes.ts）。何も描かない。
- * 記録に失敗したノートは覚えないので、未読のまま残る
+ * 未読の一覧と本の目次に置き、まだ読んでいないと並べたノート（ids）を読んでから戻ったら、画面を読み直す（lib/read-notes.ts）。何も描かない。
+ * 記録に失敗したノートは覚えないので、読んでいないまま残る
  */
 export function RereadAfterReading({ ids }: { ids: readonly string[] }) {
   const router = useRouter();

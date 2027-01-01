@@ -9,6 +9,7 @@ import {
   MemoryFeedRepository,
   MemoryFollowRepository,
   MemoryLikeRepository,
+  MemoryLinkCardRepository,
   MemoryLoginAttemptRepository,
   MemoryLoginCodeRepository,
   MemoryMailer,
@@ -66,6 +67,7 @@ function setup() {
     outbox: new MemoryEventOutbox([]),
     jobs: { lastCompletedAt: async () => null },
     feed: new MemoryFeedRepository(),
+    linkCards: new MemoryLinkCardRepository(),
     likes: new MemoryLikeRepository(),
     bookmarks: new MemoryBookmarkRepository(),
     books: new MemoryBookRepository(users, notes),
@@ -728,5 +730,45 @@ describe('本（/books）', () => {
     const reader = user('alice').token(['notes:read']);
     expect((await send('GET', '/books', reader)).status).toBe(200);
     expect((await send('POST', '/books', reader, { title: '本' })).status).toBe(403);
+  });
+
+  it('画面で読んだノートの印は、本人のログインだけに返す。読めないノートと、まとめて既読にしただけのノートは含めない', async () => {
+    const { user, createPublished, setVisibility, createBook, send } = setup();
+    const [owner, reader] = [user('owner'), user('reader')];
+    const auth = owner.token();
+    const own = await createPublished(auth);
+    const [a, hidden, batched] = [
+      await createPublished(auth),
+      await createPublished(auth),
+      await createPublished(auth),
+    ];
+    const noteIds = [a, hidden, batched, own];
+    const { id } = await createBook(auth, { title: '手引き', visibility: 'public', noteIds });
+    const [mine, theirs] = [await owner.session(), await reader.session()];
+    const readsOf = async (session: string) => {
+      const res = await send('GET', `/books/${id}/reads`, session);
+      expect(res.status).toBe(200);
+      const { noteIds } = await res.json();
+      return noteIds.toSorted();
+    };
+    expect(await readsOf(theirs)).toEqual([]);
+    for (const noteId of [hidden, a]) {
+      expect((await send('POST', `/notes/${noteId}/views`, theirs, {})).status).toBe(204);
+    }
+    const batch = `/me/read-batches/${crypto.randomUUID()}`;
+    const openedAt = new Date(now.getTime() + 1000).toISOString();
+    const marked = await send('PUT', batch, theirs, { openedAt });
+    // batched と own。目次に付けない既読が、本当に残っていることを確かめる
+    expect(await marked.json()).toEqual({ count: 2 });
+    expect(await readsOf(theirs)).toEqual([a, hidden].toSorted());
+    await setVisibility(auth, hidden, 'private');
+    expect(await readsOf(theirs)).toEqual([a]);
+
+    await send('POST', `/notes/${own}/views`, mine, {});
+    expect(await readsOf(mine)).toEqual([own]);
+
+    const secret = await createBook(auth, { title: '非公開の本', noteIds });
+    expect((await send('GET', `/books/${secret.id}/reads`, theirs)).status).toBe(404);
+    expect((await send('GET', `/books/${id}/reads`, reader.token())).status).toBe(403);
   });
 });

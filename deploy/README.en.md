@@ -271,8 +271,8 @@ When you publish a note that has lines containing only a URL, `worker` reads tho
 
 - The linked site learns only the URL, the address of this server, and that knowledge is reading the page. It does not learn the note content or who wrote it. Pages are also read for private notes, so if a URL contains a secret value, that value reaches the site.
 - knowledge connects only to ports 80 and 443 on public internet addresses. It does not connect to internal networks or to this server itself.
-- To stop knowledge from reading external pages, set `OUTBOUND_ALLOWED_HOSTS`. Once set, sites that are not on the list are not read.
-- HTTP proxies are not supported. If `worker` cannot connect directly to the internet, pages cannot be read and links are shown as plain links.
+- To stop knowledge from reading external pages, set “Links to other sites” to “Show as URLs” in the global settings of the admin screen. To limit which sites are read, set `OUTBOUND_ALLOWED_HOSTS`.
+- HTTP proxies are not supported. If `worker` cannot connect directly to the internet, pages cannot be read and links are shown as URLs.
 
 ### Attachment Settings
 
@@ -581,18 +581,19 @@ cd /opt/knowledge
 
 Adjust data before swapping to prevent revoked credentials or cancelled permissions from reverting. Results vary depending on whether comparison with pre-restoration DB is possible.
 
-| Item                                                                                                         | Original database available for comparison (same server)                                                         | Comparison unavailable (e.g., new server) |
-| ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| Sessions and API tokens                                                                                      | All revoked                                                                                                      | All revoked                               |
-| Pending notifications and this week’s digest                                                                 | Pending notifications are discarded. Only users who have not yet received the digest get it.                     | Neither is sent                           |
-| Disabled accounts and revoked admin rights                                                                   | Accounts remain disabled and revoked rights stay revoked                                                         | Revert to the backup state                |
-| SSO accounts unlinked by **Revoke access**                                                                   | Remain unlinked                                                                                                  | Revert to the backup state                |
-| Notes and books deleted or made less visible                                                                 | Made private. Owners can republish them as needed.                                                               | Revert to the backup state                |
-| Removed co-editors                                                                                           | Remain removed                                                                                                   | Revert to the backup state                |
-| Login, email, SSO, semantic search, usage record settings, and email templates configured in admin dashboard | Maintains settings right before restoration                                                                      | Reverts to settings at backup time        |
-| Profile email addresses                                                                                      | Public only if public in both databases                                                                          | Visible only to the user and admins       |
-| Webhooks                                                                                                     | Keep the settings in effect just before restoration. Delete webhooks whose creators are missing from the backup. | Delete all webhooks                       |
-| Audit log                                                                                                    | Appends pre-restoration DB records                                                                               | Only records up to backup time remain     |
+| Item                                                                                                         | Original database available for comparison (same server)                                                         | Comparison unavailable (e.g., new server)  |
+| ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| Sessions and API tokens                                                                                      | All revoked                                                                                                      | All revoked                                |
+| Pending notifications and this week’s digest                                                                 | Pending notifications are discarded. Only users who have not yet received the digest get it.                     | Neither is sent                            |
+| Disabled accounts and revoked admin rights                                                                   | Accounts remain disabled and revoked rights stay revoked                                                         | Revert to the backup state                 |
+| SSO accounts unlinked by **Revoke access**                                                                   | Remain unlinked                                                                                                  | Revert to the backup state                 |
+| Notes and books deleted or made less visible                                                                 | Made private. Owners can republish them as needed.                                                               | Revert to the backup state                 |
+| Removed co-editors                                                                                           | Remain removed                                                                                                   | Revert to the backup state                 |
+| Login, email, SSO, semantic search, usage record settings, and email templates configured in admin dashboard | Maintains settings right before restoration                                                                      | Reverts to settings at backup time         |
+| Profile email addresses                                                                                      | Public only if public in both databases                                                                          | Visible only to the user and admins        |
+| Cards for links to external sites                                                                            | Stay off if they were off just before restoration                                                                | Turned off. Turn on in **Global settings** |
+| Webhooks                                                                                                     | Keep the settings in effect just before restoration. Delete webhooks whose creators are missing from the backup. | Delete all webhooks                        |
+| Audit log                                                                                                    | Appends pre-restoration DB records                                                                               | Only records up to backup time remain      |
 
 Changes that expanded visibility after the backup do not carry over. In both cases, deleted comments and ownership of transferred notes revert to the backup state. Repeat the transfers in the admin dashboard. If no active admins remain, users listed in `ADMIN_EMAILS` in the current `.env` become admins when they log in.
 

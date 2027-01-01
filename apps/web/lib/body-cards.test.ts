@@ -2,7 +2,7 @@ import { LINK_PREVIEW_MAX } from '@knowledge/contract';
 import { ORPCError } from '@orpc/client';
 import { describe, expect, it } from 'vitest';
 import { jaBodyWords } from '../i18n/testing';
-import type { CommentThread, LinkPreview } from './api';
+import type { CommentThread, LinkCard, LinkPreview } from './api';
 import {
   type CardApi,
   sharingFiles,
@@ -150,6 +150,22 @@ describe('withCards', () => {
 });
 
 describe('withCardsAndPreviews', () => {
+  it('外のサイトのリンクのカードを待つ間も、ノートを取り始め、そろったら両方を埋める', async () => {
+    const { api, noteRequests } = countingApi();
+    const url = 'https://example.com/';
+    let arrive: (cards: LinkCard[]) => void = () => {};
+    const links = new Promise<LinkCard[]>((resolve) => {
+      arrive = resolve;
+    });
+    const input = `<p class="link-card-slot"><a href="${url}">${url}</a></p>${slot(readable)}`;
+    const shown = withCardsAndPreviews(input, api, jaBodyWords, undefined, links);
+    expect(noteRequests).toEqual([[readable]]);
+    arrive([{ url, title: '外のページ', description: null, image: null }]);
+    const { html } = await shown;
+    expect(html).toContain('外のページ');
+    expect(html).toContain(`題 ${readable}`);
+  });
+
   it('開けないリンクの表示、検索、編集者向けの一覧に元の記号を使う', async () => {
     const { api } = countingApi();
     const name = '`pnpm check`';

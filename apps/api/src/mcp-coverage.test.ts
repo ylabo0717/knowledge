@@ -74,6 +74,9 @@ const requestable = { requestable: true } as const;
 const coverage: Record<string, Coverage> = {
   announcement: requestable,
   recordUsage: HUMAN_ACTIVITY,
+  'notes.linkCards': {
+    excluded: '画面が本文のリンクをカードにするのに使う。URL は get_note の本文で読める',
+  },
   'notes.recordView': HUMAN_ACTIVITY,
   'me.unreadCount': { excluded: 'トップの切り替えに出す数。中身は list_notes の unread で読める' },
   'me.readBatches.create': READ_BY_HUMAN,
@@ -448,6 +451,10 @@ const coverage: Record<string, Coverage> = {
     calls: [{ q: '障害', match: 'literal', author: 'bob', note: id, ...page }],
   },
   'books.get': { tool: 'get_book', calls: [{ id }] },
+  'books.reads': {
+    excluded:
+      '本人が画面で読んだ印。本の目次の画面だけで使い、ノートの中身は get_book と get_note で読める',
+  },
   'books.create': {
     tool: 'create_book',
     calls: [

@@ -1,4 +1,4 @@
-import type { NoteSummary, Viewer } from '../domain/note.js';
+import type { NoteSummary, SessionViewer, Viewer } from '../domain/note.js';
 import type {
   Book,
   BookContent,
@@ -12,6 +12,7 @@ import type {
   IdGenerator,
   KeyedBook,
   NoteRepository,
+  NoteViewRepository,
 } from '../ports/index.js';
 import { readableNotes } from './notes.js';
 
@@ -135,6 +136,22 @@ export async function getBook(
 ): Promise<OpenedBook | null> {
   const book = await readableBook(deps, viewer, id);
   return book && open(deps, viewer, book);
+}
+
+/**
+ * 本のノートのうち、viewer が画面で読んだものの ID（GET /books/{id}/reads）。順番は決めない。
+ * 読んだことはほかの人に見せないので、本の応答には入れず、本人のログインだけに返す。本を読めなければ null
+ */
+export async function getBookReads(
+  deps: Pick<BookDeps, 'books' | 'notes'> & { views: Pick<NoteViewRepository, 'openedNoteIds'> },
+  viewer: SessionViewer,
+  id: string,
+): Promise<string[] | null> {
+  const book = await readableBook(deps, viewer, id);
+  if (book === null) return null;
+  const read = await deps.views.openedNoteIds(viewer.userId, noteIdsOf(book.outline));
+  // 読んだあとに読めなくなったノートは、本に入っていることも知らせない
+  return [...(await readableNotes(deps, viewer.userId, read)).keys()];
 }
 
 /**

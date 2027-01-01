@@ -1,7 +1,7 @@
 import { type ExternalVideo, externalVideo } from '@knowledge/contract';
 import type { Locale } from 'next-intl';
 import type { Words } from '../i18n/words';
-import { embedAttributes, escapedAttribute, escapeHtml } from './file-cards';
+import { embedAttributes, escapedAttribute, escapeHtml, unescapeAttribute } from './file-cards';
 
 /**
  * 本文の中で再生する外部の動画（YouTube、SharePoint）。公開時の変換（packages/markdown の rehypeBareLinkSlots）は
@@ -19,7 +19,7 @@ const SITE_NAMES: Record<ExternalVideo['site'], string> = {
 /** 印を、再生のボタンの枠にする。枠に入れる URL は、印の URL から externalVideo が組み立てたものだけにする */
 export function fillExternalVideos(html: string, t: Words<'BodyCards'>, locale: Locale): string {
   return html.replace(SLOT, (slot, href: string, label: string) => {
-    const video = externalVideo(href.replaceAll('&#x26;', '&'));
+    const video = externalVideo(unescapeAttribute(href));
     if (video === undefined) return slot;
     const site = SITE_NAMES[video.site];
     const named = label !== href;

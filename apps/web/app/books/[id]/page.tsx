@@ -7,7 +7,13 @@ import { PenIcon } from '../../../components/ui/icons';
 import { ClientMessages } from '../../../i18n/client-messages';
 import type { NoteSummary } from '../../../lib/api';
 import { forPage, serverApi } from '../../../lib/api-server';
-import { bookNotePath, bookPath, bookSections, DEFAULT_BOOK_EMOJI } from '../../../lib/books';
+import {
+  bookNotePath,
+  bookPath,
+  bookSections,
+  DEFAULT_BOOK_EMOJI,
+  resumeNoteId,
+} from '../../../lib/books';
 import { getNoteWords } from '../../../lib/get-note-words';
 import { bookTitle, dataTitle } from '../../../lib/page-title';
 import { useNoteWords } from '../../../lib/use-note-words';
@@ -15,6 +21,7 @@ import { AuthorLink } from '../../author-link';
 import { OutdatedMark } from '../../outdated-mark';
 import { BackLink } from '../../page-header';
 import { RelativeTime } from '../../relative-time';
+import { RereadAfterReading } from '../../reread-after-reading';
 import { SkeletonWhenSlow } from '../../skeleton-when-slow';
 import { actions, badge, cardLink, hint, linkButton, noteMeta } from '../../styles';
 import { MissingChapters } from '../book-notices';
@@ -28,6 +35,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 
 /**
  * 本のページ。紹介文と、読む順に並べたノートを、見出しで区切って出す。読めないノートは API が除く。
+ * 自分が読んだノートに印を付け、最初からか続きから読み始められるようにする。
  * 作った人には編集と削除を出し、ほかの人に出ないことがあるノートに印を付ける。本がないか読めなければ 404
  */
 export default function BookPage({ params }: { params: Params }) {
@@ -41,18 +49,27 @@ export default function BookPage({ params }: { params: Params }) {
 async function BookView({ params }: { params: Params }) {
   const { id } = await params;
   const path = bookPath(id);
-  const [t, tItem, words, book] = await Promise.all([
+  const api = await serverApi();
+  const [t, tItem, words, book, reads] = await Promise.all([
     getTranslations('Book'),
     getTranslations('BookItem'),
     getNoteWords(),
-    forPage(path, (await serverApi()).books.get({ id })),
+    forPage(path, api.books.get({ id })),
+    // 読んだ印がなくても本は読めるので、読み込めなければ印を付けずに出す
+    api.books.reads({ id }).catch(() => ({ noteIds: [] })),
   ]);
   // 入れたノートの ID は、作った人にだけ届く
   const mine = book.noteIds !== null;
   // 作った人には、ノートをまだ入れていないことと、入れたノートがどれも読めなくなったことを分けて知らせる
   const empty = !mine ? 'empty' : book.noteIds?.length === 0 ? 'emptyMine' : 'allUnreadable';
+  const readNoteIds = new Set(reads.noteIds);
+  const [firstNote] = book.notes;
+  const resume = resumeNoteId(book.notes, readNoteIds);
   return (
     <>
+      <RereadAfterReading
+        ids={book.notes.map((note) => note.id).filter((noteId) => !readNoteIds.has(noteId))}
+      />
       <div className="mb-3 text-meta">
         <BackLink href="/books" label={t('all')} />
       </div>
@@ -71,21 +88,38 @@ async function BookView({ params }: { params: Params }) {
       {book.description !== '' && (
         <p className="wrap-anywhere whitespace-pre-wrap">{book.description}</p>
       )}
-      {mine && (
+      {(firstNote !== undefined || mine) && (
         <div className={`${actions} mt-4`}>
-          <Link href={`${path}/edit`} className={linkButton()}>
-            <PenIcon />
-            {t('edit')}
-          </Link>
-          <ClientMessages names={['DeleteBook']}>
-            {/* 版が変わったら、前の版で開いていた削除確認を閉じる。 */}
-            <DeleteBookButton
-              key={book.version}
-              version={book.version}
-              id={book.id}
-              title={book.title}
-            />
-          </ClientMessages>
+          {resume !== null && (
+            <Link href={bookNotePath(book.id, resume)} className={linkButton('primary')}>
+              {t('resume')}
+            </Link>
+          )}
+          {firstNote !== undefined && (
+            <Link
+              href={bookNotePath(book.id, firstNote.id)}
+              className={linkButton(resume === null ? 'primary' : 'default')}
+            >
+              {t('start')}
+            </Link>
+          )}
+          {mine && (
+            <>
+              <Link href={`${path}/edit`} className={linkButton()}>
+                <PenIcon />
+                {t('edit')}
+              </Link>
+              <ClientMessages names={['DeleteBook']}>
+                {/* 版が変わったら、前の版で開いていた削除確認を閉じる。 */}
+                <DeleteBookButton
+                  key={book.version}
+                  version={book.version}
+                  id={book.id}
+                  title={book.title}
+                />
+              </ClientMessages>
+            </>
+          )}
         </div>
       )}
       <h2>{t('contents')}</h2>
@@ -98,7 +132,13 @@ async function BookView({ params }: { params: Params }) {
             {heading !== null && <h3 className="wrap-anywhere">{heading}</h3>}
             <ol start={first} className="m-0 list-none border-b border-b-border p-0">
               {notes.map((note) => (
-                <BookNote key={note.id} bookId={book.id} note={note} mine={mine} />
+                <BookNote
+                  key={note.id}
+                  bookId={book.id}
+                  note={note}
+                  mine={mine}
+                  read={readNoteIds.has(note.id)}
+                />
               ))}
             </ol>
           </Fragment>
@@ -108,8 +148,18 @@ async function BookView({ params }: { params: Params }) {
   );
 }
 
-/** 目次の 1 行。行のどこを押してもノートに移る。mine は、見ている人が本を作った人か */
-function BookNote({ bookId, note, mine }: { bookId: string; note: NoteSummary; mine: boolean }) {
+/** 目次の 1 行。行のどこを押してもノートに移る。mine は見ている人が本を作った人か、read は見ている人がこのノートを読んだか */
+function BookNote({
+  bookId,
+  note,
+  mine,
+  read,
+}: {
+  bookId: string;
+  note: NoteSummary;
+  mine: boolean;
+  read: boolean;
+}) {
   const t = useTranslations('Book');
   const words = useNoteWords();
   return (
@@ -123,6 +173,7 @@ function BookNote({ bookId, note, mine }: { bookId: string; note: NoteSummary; m
         {words.displayTitle(note.title)} <OutdatedMark status={note.status} />
       </Link>
       <div className={`${noteMeta} mt-1`}>
+        {read && <span className={badge}>{t('read')}</span>}
         <AuthorLink user={note.author} />
         <span>
           {t('noteUpdated')} <RelativeTime iso={note.updatedAt} />

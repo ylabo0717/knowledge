@@ -254,6 +254,8 @@ export interface SiteSettings {
   uploadQuotaGib: number | null;
   /** 本人と管理者以外にもプロフィールでメールアドレスを見せるか */
   showProfileEmail: boolean;
+  /** 外のサイトのリンクをカードで見せるか。false の間は、ジョブ処理もリンク先のページを読まない */
+  linkCards: boolean;
 }
 
 /** 全体設定の保存 */
@@ -2709,7 +2711,7 @@ export interface ContentReading {
  * 閲覧の記録と、その日ごとの集計と、人ごとの既読の保存（note_views・note_daily_stats・note_reads）。計測のモジュールのもの。
  * 記録はノート・閲覧者・日・経路の組で 1 つで、画面で読んだ回数を持つ。数えるかはノートの公開範囲と持ち主で決まるので、記録する前に確かめる。
  * 集計はノートと日の組で 1 つ。記録は設定（UsageRecordSettings）の保存期間を過ぎたら消すが、集計は残す。
- * 既読は人とノートの組で 1 つ。本人の未読の絞り込みにだけ使い、数には入れない
+ * 既読は人とノートの組で 1 つ。本人の未読の絞り込みと、本の目次で読んだノートを見せるのにだけ使い、数には入れない
  */
 /** 日（YYYY-MM-DD）の範囲。両端を含む */
 export interface DayPeriod {
@@ -2735,6 +2737,8 @@ export interface NoteViewRepository {
   undoReadAll(userId: string, batchId: string): Promise<void>;
   /** userId が既読にしたノートの ID をすべて返す。順番は決めない */
   readNoteIds(userId: string): Promise<string[]>;
+  /** noteIds のうち、userId が画面で読んだノートの ID を返す。まとめて既読にしただけのものは含めない。順番は決めない */
+  openedNoteIds(userId: string, noteIds: string[]): Promise<string[]>;
   /** day より前の閲覧の記録をすべて消し、消した数を返す。だれが読んだか分からない日ごとの集計と、既読は残す */
   deleteBefore(day: string): Promise<number>;
   /** noteId の閲覧の記録と集計と既読をすべて消す（ノートを完全に消したとき）。なければ何もしない */
@@ -3339,6 +3343,11 @@ export interface LinkCardContent {
   image: LinkCardImage | null;
 }
 
+/** ノートの本文に出すカード。url は本文のリンク先から # の先を除いたもの */
+export interface LinkCard extends LinkCardContent {
+  url: string;
+}
+
 /** 読めなかったときに残すもの。nextAttemptAt が null なら、もう読まない */
 export interface LinkCardRetry {
   /** 続けて失敗した回数 */
@@ -3359,24 +3368,30 @@ export interface DueLinkCard {
  */
 export interface LinkCardRepository {
   /**
-   * noteId のノートが使うカードを urls に置き換える。初めての URL と、まだ読めていない URL と、staleBefore より前に読んだ URL は、
-   * now に読むよう予約する。もう予約のある URL の予約は変えない
+   * noteId のノートが使うカードを urls に置き換える。このノートが使い始めた URL と、使い始めてからまだ読めていない URL と、
+   * staleBefore より前に読んだ URL は、now に読むよう予約する。前から使っている URL に予約があれば、その予約は変えない
    */
   replaceNote(noteId: string, urls: string[], at: { now: Date; staleBefore: Date }): Promise<void>;
+  /**
+   * noteId のノートが使うカードのうち、このノートが使い始めてからページを読めたもの。順は決めない。
+   * ほかのノートのために前に読んだものは返さない。すぐに返すと、ほかの人の非公開ノートにその URL があると分かる
+   */
+  listForNote(noteId: string): Promise<LinkCard[]>;
   /** 読む時刻が now までのページを、古い順に limit 件まで返す */
   listDue(now: Date, limit: number): Promise<DueLinkCard[]>;
   /**
-   * 読んだものを保存する。画像があれば、その置く前の予約を同じトランザクションで消し、前の画像の回収を予約する。
+   * 読んだものを保存する。listedAt は、この URL を取り出した listDue に渡した時刻で、カードを読んだ日時になる。画像があれば、その置く前の予約を同じトランザクションで消し、前の画像の回収を予約する。
    * image が 'keep' なら、前の画像を残す。retry があれば（画像だけを読めなかった）、その時刻に読み直し、なければ読む予約を消す。
+   * 取り出したあとにほかのノートが使い始めて入った予約（listedAt より後のもの）は、どちらの場合も残す。使い始める前に読んだ内容を見せず、読み直す回数も 0 から数えるため。
    * 読んでいる間にどのノートも使わなくなっていれば、何も保存せずに conflict。画像の回収がもう始まっていれば、何も保存せずに false
    */
   recordRead(
     url: string,
     content: Omit<LinkCardContent, 'image'> & { image: LinkCardImage | 'keep' | null },
-    at: { now: Date; retry: LinkCardRetry | null },
+    at: { listedAt: Date; retry: LinkCardRetry | null },
   ): Promise<boolean | 'conflict'>;
-  /** 読めなかったことを記録する。前に読めたものは残す */
-  recordFailed(url: string, retry: LinkCardRetry): Promise<void>;
+  /** 読めなかったことを記録する。前に読めたものは残す。取り出したあと（listedAt より後）に入った予約があれば、何も変えない */
+  recordFailed(url: string, retry: LinkCardRetry, listedAt: Date): Promise<void>;
   /** storageKey の実体を、いまのカードが使っているか */
   usesStorageKey(storageKey: string): Promise<boolean>;
 }

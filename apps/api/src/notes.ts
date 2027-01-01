@@ -47,6 +47,7 @@ import {
   type NoteCursor,
   type NoteDraft,
   type NoteSummary,
+  noteLinkCards,
   notePermissions,
   noteSection,
   type PublishedNote,
@@ -82,6 +83,7 @@ import { requireScope, requireSession, signedIn, webReader } from './authenticat
 import { type AppDeps, os } from './context.js';
 import { cursorCodec } from './cursor.js';
 import { idempotencyOf } from './idempotency.js';
+import { linkCardImageUrl } from './link-cards.js';
 
 /**
  * 中核のノートの見出しを、一覧・検索・ノートの応答に共通の形にする。いいねとコメントの数は含めない
@@ -542,6 +544,25 @@ export function notesRouter(deps: AppDeps) {
         );
         return {
           notes: previews.map((p) => ({ ...toOutput(p.note), excerpt: p.excerpt })),
+        };
+      }),
+    linkCards: os.notes.linkCards
+      .use(signedIn(deps))
+      .use(requireSession)
+      .handler(async ({ context, input, errors }) => {
+        const cards = await noteLinkCards(deps, context.viewer, input.id);
+        if (cards === null) throw errors.NOT_FOUND();
+        return {
+          cards: cards.map(({ url, title, description, image }) => ({
+            url,
+            title,
+            description,
+            image: image && {
+              url: linkCardImageUrl(image.id),
+              width: image.width,
+              height: image.height,
+            },
+          })),
         };
       }),
     recordView: os.notes.recordView

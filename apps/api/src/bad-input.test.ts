@@ -14,6 +14,7 @@ import {
   PostgresFeedRepository,
   PostgresFollowRepository,
   PostgresLikeRepository,
+  PostgresLinkCardRepository,
   PostgresLoginAttemptRepository,
   PostgresLoginCodeRepository,
   PostgresManualRepository,
@@ -93,6 +94,7 @@ const compose = (db: Db) => ({
   // ジョブの記録の表は、ジョブ処理が起動したときに作る
   jobs: { lastCompletedAt: async () => now },
   feed: new PostgresFeedRepository(db),
+  linkCards: new PostgresLinkCardRepository(db),
   likes: new PostgresLikeRepository(db),
   bookmarks: new PostgresBookmarkRepository(db),
   books: new PostgresBookRepository(db),
@@ -602,6 +604,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     fileMaxMib: 100,
     uploadQuotaGib: null,
     showProfileEmail: false,
+    linkCards: true,
     base: await call(alice.headers, 'GET /admin/settings'),
   });
   const loginSettings = await call(alice.headers, 'PATCH /admin/settings/login', {
@@ -760,6 +763,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     fileMaxMib: 100,
     uploadQuotaGib: null,
     showProfileEmail: false,
+    linkCards: true,
     // いまの全体設定
     base: settings,
     file,
@@ -842,6 +846,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     },
     'PUT /notes/{id}/mute': { id: theirs.id },
     'GET /books/{id}': { id: books[0]?.id },
+    'GET /books/{id}/reads': { id: books[0]?.id },
     // リンクを選ぶ要求には候補の公開版を添え、外すときだけ使う照合先は省く
     'PUT /notes/{id}/status': {
       status: 'outdated',

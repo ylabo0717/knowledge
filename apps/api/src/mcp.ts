@@ -13,6 +13,7 @@ import { getLogger } from '@knowledge/logger';
 import {
   type CallToolResult,
   createMcpHandler,
+  type ListToolsResult,
   McpServer,
   ProtocolErrorCode,
   type ToolAnnotations,
@@ -26,6 +27,7 @@ import { nearChanges, nearLine } from './near-changes.js';
 import { notePath } from './notes.js';
 import { problemResponse, toProblem } from './problem.js';
 import { screenOf } from './screens.js';
+import { compactSchema } from './tool-schema.js';
 
 /**
  * MCP の入口（/mcp）。各ツールは REST と同じ手続きをプロセスの中から呼ぶだけで、独自の処理を持たない。
@@ -399,6 +401,17 @@ function createServer(
       },
       () => next(request, ctx),
     );
+  });
+  server.server.use('tools/list', async (request, ctx, next) => {
+    const result = (await next(request, ctx)) as ListToolsResult;
+    return {
+      ...result,
+      tools: result.tools.map(({ inputSchema, outputSchema, ...rest }) => ({
+        ...rest,
+        inputSchema: compactSchema(inputSchema, 'input'),
+        ...(outputSchema && { outputSchema: compactSchema(outputSchema, 'output') }),
+      })),
+    };
   });
   /**
    * 手続きを呼ぶツールを足す。一覧を返すだけの要求なら、権限の足りないものを足さない。ほかの要求では足しておき、

@@ -3,7 +3,7 @@ import { createSharedToggles } from './shared-toggles';
 
 /**
  * 画面（タブ）に 1 つの、読んで既読になったノートの状態。Next.js は前の画面を隠して残すので、
- * 「戻る」で開く未読の一覧から、読んだノートを消すのに使う（app/reread-after-reading.tsx）
+ * 「戻る」で開く未読の一覧から読んだノートを消し、本の目次に印を付けるのに使う（app/reread-after-reading.tsx）
  */
 export const noteReads = createSharedToggles();
 
