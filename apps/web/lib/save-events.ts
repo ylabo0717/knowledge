@@ -1,8 +1,8 @@
-import { type ClientPromiseResult, isDefinedError, type SafeResult } from '@orpc/client';
+import { type ClientPromiseResult, isDefinedError, ORPCError, type SafeResult } from '@orpc/client';
 import type { Words } from '../i18n/words';
 import type { browserApi } from './api';
-import type { ApiErrorText } from './api-error-message';
-import type { AutosaveEvent } from './autosave';
+import { type ApiErrorText, apiErrorMessage } from './api-error-message';
+import type { AutosaveEvent, Draft, RelationChange } from './autosave';
 import { requestFailure } from './request-failure';
 
 /** API の呼び出しを safe で包んだ結果 */
@@ -71,17 +71,22 @@ export function updatedEvent(
 
 /**
  * 下書きに付いている関係の変更の結果を、状態遷移のイベントにする。応答に本文はない。バージョン番号が合ったときだけ書くので、
- * 本文は送ったときに保存してあったもの（markdown）のまま
+ * 本文は送ったときに保存してあったもの（draft）のまま
  */
 export function relationsChangedEvent(
   result: Settled<ReturnType<typeof browserApi.notes.changeDraftRelations>>,
-  markdown: string,
+  { change, draft: { markdown } }: { change: RelationChange; draft: Pick<Draft, 'markdown'> },
   t: Words<'Editor'>,
   errorText: ApiErrorText,
 ): AutosaveEvent {
-  return result.error === null
-    ? { type: 'saved', current: { ...result.data, markdown } }
-    : notWrittenEvent(result.error, t, errorText);
+  const { error } = result;
+  if (error === null) return { type: 'saved', current: { ...result.data, markdown } };
+  // 付ける関係の書き直しで直るものは、保存の失敗にせず、書いたフォームに出す
+  if ('add' in change && error instanceof ORPCError && [400, 422].includes(error.status)) {
+    const message = apiErrorMessage(errorText)(error, t('relationInvalid'));
+    return { type: 'relationRefused', message };
+  }
+  return notWrittenEvent(error, t, errorText);
 }
 
 /** 下書きを書けなかったわけ。ほかで書かれていれば、返ったいまの下書きと比べさせる */

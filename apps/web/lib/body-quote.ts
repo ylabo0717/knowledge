@@ -101,7 +101,7 @@ function strikeRanges(runs: Run[], start: number, end: number) {
 }
 
 /** 前後の文字の端で、絵文字などの 2 つ組の文字（サロゲートペア）が片方だけになっていれば落とす */
-const wholeChars = (text: string) => text.replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, '');
+export const wholeChars = (text: string) => text.replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, '');
 
 /**
  * 選んだ範囲（range）のうち本文（body）の中の文と、描いた文字の範囲。前後の空白は選んだ文に含めない（API も除いて保存する）。

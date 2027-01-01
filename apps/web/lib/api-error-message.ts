@@ -1,4 +1,4 @@
-import { IMAGE_MAX_BYTES, MIB } from '@knowledge/contract';
+import { IMAGE_MAX_BYTES, MIB, NOTE_RELATIONS_MAX } from '@knowledge/contract';
 import { ORPCError } from '@orpc/client';
 import { useTranslations } from 'next-intl';
 import { useMemo } from 'react';
@@ -32,6 +32,12 @@ function readersNotFoundText(t: Words<'ApiErrors'>, error: ORPCError<string, unk
   return t('READERS_NOT_FOUND', { handles: handles.map((handle) => `@${handle}`).join(' ') });
 }
 
+/** 関係を付けられなかったわけ。画面からは 1 件ずつ付けるので、初めの 1 件だけを説明する */
+function relationsRefusedText(t: Words<'ApiErrors'>, error: ORPCError<string, unknown>): string {
+  const { problems } = error.data as { problems: { reason: string }[] };
+  return t('RELATIONS_REFUSED', { reason: problems[0]?.reason ?? 'other' });
+}
+
 /** API のエラーの説明を code から引く。文言がない code なら、応答の説明（日本語）をそのまま出す */
 export const apiErrorText =
   (t: Words<'ApiErrors'>): ApiErrorText =>
@@ -40,6 +46,10 @@ export const apiErrorText =
     if (isOtherUser(error)) return t('OTHER_USER');
     if (error.code === 'UPLOAD_QUOTA_EXCEEDED') return overQuotaText(t, error);
     if (error.code === 'READERS_NOT_FOUND') return readersNotFoundText(t, error);
+    if (error.code === 'RELATIONS_REFUSED') return relationsRefusedText(t, error);
+    if (error.code === 'TOO_MANY_RELATIONS') {
+      return t('TOO_MANY_RELATIONS', { max: NOTE_RELATIONS_MAX });
+    }
     const code = error.code as Parameters<typeof t.has>[0];
     if (!error.defined || !t.has(code)) return error.message;
     return t(code);

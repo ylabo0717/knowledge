@@ -92,21 +92,42 @@ describe('API のエラーの説明', () => {
     expect(apiErrorText(wordsIn('ApiErrors'))(notFound)).toContain('（@bob @carol）');
   });
 
+  it('関係を付けられなければ、契約の理由のどれでも、そのわけを書く', () => {
+    const { problems } =
+      contract.notes.changeDraftRelations['~orpc'].errorMap.RELATIONS_REFUSED.data.shape;
+    const reasons = problems.element.shape.reason.options;
+    const texts = reasons.map((reason) =>
+      apiErrorText(wordsIn('ApiErrors'))(
+        new ORPCError('RELATIONS_REFUSED', { defined: true, data: { problems: [{ reason }] } }),
+      ),
+    );
+    expect(texts).not.toContain('関係を付けられませんでした。');
+    expect(new Set(texts).size).toBe(reasons.length);
+  });
+
   it('ログインが切れたら、画面には、トークンのことではなく次にすることを書く', () => {
     expect(apiErrorText(wordsIn('ApiErrors'))(apiError('UNAUTHORIZED', true))).toBe(
       'ログインの有効期限が切れました。別のタブでログインし直してから、もう一度試してください。',
     );
   });
 
-  it('契約のエラーは、画面に出ないものを除いてどれも文言があり、日本語は応答の説明と同じ（どこでログインするかを書くログイン切れと本人確認、いまの上限を書くファイルの大きさを除く）', () => {
+  it('契約のエラーは、画面に出ないものを除いてどれも文言があり、日本語は応答の説明と同じ（どこでログインするかを書くログイン切れと本人確認、いまの上限を書くファイルの大きさ、できないことを書く関係の変更を除く）', () => {
     const text = apiErrorText(wordsIn('ApiErrors'));
     const missing: string[] = [];
     for (const [code, messages] of contractErrors()) {
-      // 応答のデータ（いまの上限と合計、選べない人）を文に入れるので、上のテストで確かめる
-      if (code === 'UPLOAD_QUOTA_EXCEEDED' || code === 'READERS_NOT_FOUND') continue;
+      // 応答のデータ（いまの上限と合計、選べない人、付けられない理由）を文に入れるので、上のテストで確かめる
+      if (['UPLOAD_QUOTA_EXCEEDED', 'READERS_NOT_FOUND', 'RELATIONS_REFUSED'].includes(code))
+        continue;
       const shown = text(new ORPCError(code, { defined: true, status: 400, message: '文言なし' }));
       if (shown === '文言なし') missing.push(code);
-      else if (!['UNAUTHORIZED', 'RECENT_LOGIN_REQUIRED', 'PAYLOAD_TOO_LARGE'].includes(code))
+      else if (
+        ![
+          'UNAUTHORIZED',
+          'RECENT_LOGIN_REQUIRED',
+          'PAYLOAD_TOO_LARGE',
+          'HEADINGS_UNAVAILABLE',
+        ].includes(code)
+      )
         expect(messages).toContain(shown);
     }
     // 修正提案を下書きに入れるか見送るときのエラー。その操作を呼ぶ画面を作るときに、文言を足してここから除く
@@ -119,13 +140,11 @@ describe('API のエラーの説明', () => {
     expect(missing.filter((code) => !beforeScreen.includes(code)).sort()).toEqual([
       // どれも、AI やスクリプトの要求だけに起きるか、画面が文を出さずに扱う
       'BODY_TOO_LARGE',
-      'HEADINGS_UNAVAILABLE',
       'HEADING_NOT_FOUND',
       'NOT_READY',
       'ORIGINAL_NOT_PLAIN',
       'PARAGRAPH_TOO_LONG',
       'PRECONDITION_REQUIRED',
-      'RELATIONS_REFUSED',
       'REPLACEMENT_NOT_PLAIN',
       'REVISION_CHANGED',
       'SECRETS_FOUND',
@@ -133,7 +152,6 @@ describe('API のエラーの説明', () => {
       'TEXT_NOT_FOUND',
       'TEXT_NOT_UNIQUE',
       'TOO_MANY_OPERATION_REQUESTS',
-      'TOO_MANY_RELATIONS',
       'TOO_MANY_SUGGESTIONS',
       'UPLOAD_URL_NOT_FOUND',
     ]);

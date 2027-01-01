@@ -2,7 +2,9 @@ import { ORPCError, safe } from '@orpc/client';
 import { describe, expect, it } from 'vitest';
 import { jaErrorText, wordsIn } from '../i18n/testing';
 import type { NoteDraft } from './api';
+import type { RelationChange } from './autosave';
 import { createdEvent, refusedEvent, relationsChangedEvent, updatedEvent } from './save-events';
+import { relation } from './testing/autosave-scenario';
 
 const draft: NoteDraft = {
   trashScope: 'a'.repeat(64),
@@ -107,8 +109,14 @@ describe('自動保存の結果（updatedEvent）', () => {
 });
 
 describe('付いている関係の変更の結果（relationsChangedEvent）', () => {
-  const changed = (result: never) =>
-    relationsChangedEvent(result, '保存してある本文', wordsIn('Editor'), jaErrorText);
+  const add: RelationChange = { add: [relation] };
+  const changed = (result: never, change: RelationChange = { remove: ['r1'] }) =>
+    relationsChangedEvent(
+      result,
+      { change, draft: { markdown: '保存してある本文' } },
+      wordsIn('Editor'),
+      jaErrorText,
+    );
   it('成功なら、応答にない本文を、送ったときに保存してあったものにして渡す', async () => {
     const { markdown: _, ...answer } = { ...draft, version: 2, relationIds: ['r2'] };
     expect(changed(await settled(Promise.resolve(answer)))).toEqual({
@@ -120,6 +128,25 @@ describe('付いている関係の変更の結果（relationsChangedEvent）', (
   it('ほかで書かれていれば返ったいまの下書きを渡し、届いたか分からなければ失敗にする', () => {
     expect(changed(conflict)).toEqual({ type: 'conflicted', current: draft });
     expect(changed(lost)).toMatchObject({ type: 'failed', unknown: true });
+    expect(changed(conflict, add)).toEqual({ type: 'conflicted', current: draft });
+    expect(changed(lost, add)).toMatchObject({ type: 'failed', unknown: true });
+  });
+
+  it('付ける関係を断られたら、直せるようにわけを渡す。外す操作を断られたら、保存の失敗にする', async () => {
+    const refused = (code: string, status: number, data?: unknown, isDefined = true) =>
+      settled(Promise.reject(new ORPCError(code, { defined: isDefined, status, data })));
+    const noEvidence = { problems: [{ index: 0, reason: 'source_evidence_not_found' }] };
+    expect(changed(await refused('RELATIONS_REFUSED', 422, noEvidence), add)).toEqual({
+      type: 'relationRefused',
+      message:
+        'このノートに、根拠の文が見つかりませんでした。1 つの節の中からそのまま写してください。',
+    });
+    expect(changed(await refused('BAD_REQUEST', 400, undefined, false), add)).toEqual({
+      type: 'relationRefused',
+      message: '条件か根拠の文を読み取れませんでした。書き直してください。',
+    });
+    expect(changed(await refused('UNAUTHORIZED', 401), add)).toMatchObject({ type: 'failed' });
+    expect(changed(await refused('HEADINGS_UNAVAILABLE', 422))).toMatchObject({ type: 'failed' });
   });
 });
 

@@ -266,11 +266,13 @@ const DECIDED = [
   'app/login/login-form.tsx',
   'app/me/download-notes.tsx', // 別の枠に送る。失敗しても選択を保ち、閉じたら捨てる
   'app/notes/[id]/comments.tsx',
+  'app/notes/note-relations.tsx',
   'app/notes/publish-dialog.tsx',
   'app/saved-searches.tsx',
   // 送らずにほかのページを開くか、渡された関数を呼ぶだけ
   'app/admin/open-note-form.tsx',
   'app/list-start.tsx',
+  'app/notes/relation-form.tsx',
   'components/ui/textarea.tsx',
 ];
 
