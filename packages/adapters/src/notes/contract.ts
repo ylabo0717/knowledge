@@ -3033,7 +3033,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         return draft;
       };
 
-      it('まだ公開していないノートと、公開していない変更があるノートの下書きを、下書きを更新した日時の新しい順に findDraft と同じ形で返す', async () => {
+      it('まだ公開していないノートと、公開していない変更があるノートの下書きを、下書きを更新した日時の新しい順に findDraft と同じ形に通し番号を付けて返す', async () => {
         const f = await create();
         // 前に公開し、昨日に下書きだけを改訂した手順書
         const revised = await published(f, { title: '手順書' }, { at: publishedAt });
@@ -3045,13 +3045,14 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         await f.repository.create(memo);
         const empty = creation(f);
         await f.repository.create(empty);
+        const number = await numberOf(f, revised.id);
 
         const page = await f.repository.listDrafts({ userId: f.owner.id, limit: 20 });
         expect(page).toEqual({
           drafts: [
-            await draftOf(f, memo.id),
-            await draftOf(f, revised.id),
-            await draftOf(f, empty.id),
+            { ...(await draftOf(f, memo.id)), number: number + 1 },
+            { ...(await draftOf(f, revised.id)), number },
+            { ...(await draftOf(f, empty.id)), number: number + 2 },
           ],
           next: null,
         });

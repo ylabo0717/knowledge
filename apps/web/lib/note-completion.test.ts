@@ -44,6 +44,7 @@ const sourcesFor = (api: CompletionApi) =>
 function draftItem(title: string, overrides: Partial<DraftItem> = {}): DraftItem {
   return {
     id: title,
+    number: 1,
     title,
     provisionalTitle: null,
     excerpt: null,

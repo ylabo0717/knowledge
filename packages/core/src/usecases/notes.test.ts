@@ -194,6 +194,12 @@ const draft = (over: Partial<NoteDraft> = {}): NoteDraft => ({
   ...over,
 });
 
+/** 下書きの一覧が返す 1 件 */
+const listed = (over: Partial<NoteDraft>): DraftListPage['drafts'][number] => ({
+  ...draft(over),
+  number: 1,
+});
+
 /** 読める人として指定した人。ID は u-<ユーザー名> */
 const person = (handle: string): NoteOwner => ({
   id: `u-${handle}`,
@@ -1109,7 +1115,7 @@ describe('listDrafts', () => {
     for (const viewer of [human, agent, admin]) {
       const { deps, draftQueries, draftPage } = setup();
       const after = { updatedAt: at, id: 'n-0' };
-      draftPage.drafts.push(draft({ id: 'n-1', title: '手順書' }));
+      draftPage.drafts.push(listed({ id: 'n-1', title: '手順書' }));
       draftPage.next = { updatedAt: at, id: 'n-1' };
       expect(await listDrafts(deps, viewer, { after, limit: 5 })).toEqual({
         items: [{ draft: draftPage.drafts[0], provisionalTitle: null, excerpt: null }],
@@ -1122,9 +1128,9 @@ describe('listDrafts', () => {
   it('題のない下書きにだけ、本文から作った仮見出しを付ける', async () => {
     const { deps, draftPage } = setup();
     draftPage.drafts.push(
-      draft({ id: 'n-1', title: '手順書', body: '# 本文の見出し' }),
-      draft({ id: 'n-2', title: '', body: '```sh\nls\n```\n# 今日のメモ\n続き' }),
-      draft({ id: 'n-3', title: '  ', body: 'メモ' }),
+      listed({ id: 'n-1', title: '手順書', body: '# 本文の見出し' }),
+      listed({ id: 'n-2', title: '', body: '```sh\nls\n```\n# 今日のメモ\n続き' }),
+      listed({ id: 'n-3', title: '  ', body: 'メモ' }),
     );
     const { items } = await listDrafts(deps, human, { limit: 20 });
     expect(items.map((item) => item.provisionalTitle)).toEqual([null, '今日のメモ', 'メモ']);
@@ -1133,8 +1139,8 @@ describe('listDrafts', () => {
   it('題のない下書きでも、本文が空かコードだけなら仮見出しは null（画面は日時で見分ける）', async () => {
     const { deps, draftPage } = setup();
     draftPage.drafts.push(
-      draft({ id: 'n-1', title: '', body: '' }),
-      draft({ id: 'n-2', title: '', body: '```\nSELECT 1;\n```' }),
+      listed({ id: 'n-1', title: '', body: '' }),
+      listed({ id: 'n-2', title: '', body: '```\nSELECT 1;\n```' }),
     );
     const { items } = await listDrafts(deps, human, { limit: 20 });
     expect(items.map((item) => item.provisionalTitle)).toEqual([null, null]);
@@ -1143,8 +1149,8 @@ describe('listDrafts', () => {
   it('題のない下書きでも、本文に秘密情報のおそれがあるか調べきれなければ、仮見出しは null', async () => {
     const { deps, draftPage } = setup();
     draftPage.drafts.push(
-      draft({ id: 'n-1', title: '', body: '接続のメモ\nSECRET=abcd' }),
-      draft({ id: 'n-2', title: '', body: '長いメモ TOO_LONG' }),
+      listed({ id: 'n-1', title: '', body: '接続のメモ\nSECRET=abcd' }),
+      listed({ id: 'n-2', title: '', body: '長いメモ TOO_LONG' }),
     );
     const { items } = await listDrafts(deps, human, { limit: 20 });
     expect(items.map((item) => item.provisionalTitle)).toEqual([null, null]);
@@ -1153,8 +1159,8 @@ describe('listDrafts', () => {
   it('探す語があれば、リポジトリに渡し、下書きの一致したところの抜粋を付ける。秘密情報のおそれがあれば抜粋は null', async () => {
     const { deps, draftQueries, draftPage } = setup();
     draftPage.drafts.push(
-      draft({ id: 'n-1', title: '定例', body: 'アルパカ計画の予算' }),
-      draft({ id: 'n-2', title: 'アルパカ', body: 'SECRET=abcd アルパカ' }),
+      listed({ id: 'n-1', title: '定例', body: 'アルパカ計画の予算' }),
+      listed({ id: 'n-2', title: 'アルパカ', body: 'SECRET=abcd アルパカ' }),
     );
     const { items } = await listDrafts(deps, human, { terms: ['アルパカ'], limit: 20 });
     expect(items.map((item) => item.excerpt)).toEqual(['アルパカ計画の予算', null]);
@@ -1163,7 +1169,7 @@ describe('listDrafts', () => {
 
   it('検査に失敗したら、本文の断片を付けた一覧を返さず、失敗として伝える', async () => {
     const { deps, draftPage } = setup();
-    draftPage.drafts.push(draft({ id: 'n-1', title: '', body: 'メモ' }));
+    draftPage.drafts.push(listed({ id: 'n-1', title: '', body: 'メモ' }));
     deps.secrets.scan = async () => {
       throw new Error('検査のスレッドが落ちた');
     };
@@ -1239,8 +1245,8 @@ describe('listOwnNotes', () => {
     for (const viewer of [human, admin]) {
       const { deps, draftQueries, draftPage } = setup();
       draftPage.drafts.push(
-        draft({ id: 'n-1', title: '手順書', body: '# 準備' }),
-        draft({ id: 'n-2', title: '', body: '今日のメモ\n予算の話' }),
+        listed({ id: 'n-1', title: '手順書', body: '# 準備' }),
+        listed({ id: 'n-2', title: '', body: '今日のメモ\n予算の話' }),
       );
       const { items } = await listOwnNotes(deps, viewer, { state: 'all', tag: 'ＡＰＩ', limit: 5 });
       expect(items.map((i) => [i.provisionalTitle, i.opening])).toEqual([
@@ -1255,11 +1261,11 @@ describe('listOwnNotes', () => {
 
   it('terms で探すと、一致したところの抜粋を付ける。探していなければ null', async () => {
     const { deps, draftQueries, draftPage } = setup();
-    draftPage.drafts.push(draft({ id: 'n-1', title: '手順書', body: '準備\n\n予算の話' }));
+    draftPage.drafts.push(listed({ id: 'n-1', title: '手順書', body: '準備\n\n予算の話' }));
     const terms = ['予算'];
     const { items } = await listOwnNotes(deps, human, { state: 'all', terms, limit: 5 });
     expect(items.map((i) => [i.opening, i.excerpt])).toEqual([
-      ['準備', expect.stringContaining('予算の話')],
+      ['準備 予算の話', expect.stringContaining('予算の話')],
     ]);
     expect(draftQueries).toMatchObject([{ terms }]);
     const all = await listOwnNotes(deps, human, { state: 'all', limit: 5 });
@@ -1269,8 +1275,8 @@ describe('listOwnNotes', () => {
   it('本文に秘密情報のおそれがあるか調べきれなければ、仮見出しも書き出しも抜粋も null', async () => {
     const { deps, draftPage } = setup();
     draftPage.drafts.push(
-      draft({ id: 'n-1', title: '接続', body: 'メモ SECRET=abcd' }),
-      draft({ id: 'n-2', title: '', body: '長いメモ TOO_LONG\n続き' }),
+      listed({ id: 'n-1', title: '接続', body: 'メモ SECRET=abcd' }),
+      listed({ id: 'n-2', title: '', body: '長いメモ TOO_LONG\n続き' }),
     );
     const { items } = await listOwnNotes(deps, human, { state: 'all', terms: ['メモ'], limit: 5 });
     expect(items.map((i) => [i.provisionalTitle, i.opening, i.excerpt])).toEqual([
@@ -1282,8 +1288,8 @@ describe('listOwnNotes', () => {
   it('共同編集のノートには持ち主を添え、持ち主が留めたことは並びにも応答にも出さない', async () => {
     const { deps, draftQueries, draftPage } = setup();
     draftPage.drafts.push(
-      draft({ id: 'n-1', ownerId: 'u-bob', pinned: true }),
-      draft({ id: 'n-2', ownerId: 'u-bob' }),
+      listed({ id: 'n-1', ownerId: 'u-bob', pinned: true }),
+      listed({ id: 'n-2', ownerId: 'u-bob' }),
     );
     const { items } = await listOwnNotes(deps, human, { state: 'co_editing', limit: 5 });
     const bob = { id: 'u-bob', handle: 'u-bob', displayName: 'u-bob', disabled: false };

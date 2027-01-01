@@ -2082,7 +2082,7 @@ async function recoveryPreview(
 
 /** 自分の下書きの一覧の 1 件。provisionalTitle は題のない下書きの仮見出しで、題があるか出せなければ null */
 export interface DraftListItem {
-  draft: NoteDraft;
+  draft: DraftListPage['drafts'][number];
   provisionalTitle: string | null;
   /** 語で探したとき、下書きの本文の一致したところの抜粋（題だけの一致なら本文の書き出し）。探していないか出せなければ null */
   excerpt: string | null;
@@ -2126,7 +2126,6 @@ export async function listDrafts(
 
 /** 自分のノートの一覧の 1 件。opening は題の下に出す書き出し（openingOf）で、出せなければ null */
 export interface OwnNoteItem extends DraftListItem {
-  draft: DraftListPage['drafts'][number];
   opening: string | null;
   /** 共同編集のノートの持ち主。自分のノートなら null */
   owner: NoteOwner | null;

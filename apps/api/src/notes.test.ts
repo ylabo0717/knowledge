@@ -4260,6 +4260,7 @@ describe('GET /me/notes', () => {
     expect(notes.map((n) => n.id)).toEqual([memo, manual, hidden]);
     expect(notes[0]).toEqual({
       id: memo,
+      number: 5,
       version: 0,
       title: '',
       tags: ['API'],
@@ -4333,7 +4334,7 @@ describe('GET /me/notes', () => {
     const found = await search({ q: '予算 アルパカ' });
     expect(found.notes.map((n) => n.id)).toEqual([memo, manual]);
     expect(found.notes[1]).toMatchObject({
-      opening: '準備',
+      opening: '準備 アルパカの 予算',
       excerpt: expect.stringContaining('アルパカの 予算'),
     });
     expect(found.highlights).toEqual(['予算', 'アルパカ']);
@@ -5110,6 +5111,7 @@ describe('GET /me/drafts', () => {
       drafts: [
         {
           id: memo,
+          number: 3,
           title: '',
           provisionalTitle: '今日のメモ',
           excerpt: null,
@@ -5120,6 +5122,7 @@ describe('GET /me/drafts', () => {
         },
         {
           id: manual,
+          number: 1,
           title: '手順書',
           provisionalTitle: null,
           excerpt: null,

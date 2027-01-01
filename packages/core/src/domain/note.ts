@@ -503,16 +503,19 @@ export function provisionalTitleOf(body: string): string | null {
 export const OPENING_MAX_LENGTH = 80;
 
 /**
- * 自分のノートの一覧で、題の下に出す書き出し。仮見出しと同じ決まりで選んだ行（textLines）のうち、題があれば最初の行、
- * 題がなければ（最初の行を仮見出しに使うので）次の行。なければ null
+ * 自分のノートの一覧で、題の下に出す書き出し。仮見出しと同じ決まりで選んだ行（textLines）を、題があれば最初から、
+ * 題がなければ（最初の行を仮見出しに使うので）次から、空白でつないで短く切る。1 行だけにすると、議事録のように
+ * 見出しのそろったノートがどれも同じ書き出しになる。出せる行がなければ null
  */
 export function openingOf({ title, body }: Pick<NoteDraft, 'title' | 'body'>): string | null {
   let skip = title.trim() === '' ? 1 : 0;
+  let opening = '';
   for (const text of textLines(body)) {
     if (skip-- > 0) continue;
-    return cutTo(text, OPENING_MAX_LENGTH);
+    opening = opening === '' ? text : `${opening} ${text}`;
+    if ([...opening].length > OPENING_MAX_LENGTH) break;
   }
-  return null;
+  return opening === '' ? null : cutTo(opening, OPENING_MAX_LENGTH);
 }
 
 /** 未完了タスクの一覧に出す文の長さの上限（文字数）。切ったところに付ける「…」は数えない */

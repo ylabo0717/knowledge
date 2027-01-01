@@ -511,6 +511,8 @@ export const draftItem = noteDraft
     updatedAt: true,
   })
   .extend({
+    /** ノートの通し番号。同じ題の下書きを見分けるのに使う */
+    number: noteSummary.shape.number,
     /**
      * 題が空のときの仮見出し。本文のうちコードの外にある最初の行から行頭の記法を除き、短く切ったもの。題があるとき、本文が空かコードだけのとき、
      * 本文に秘密情報のおそれがあるか調べきれなかったときは null で、画面は日時で見分ける
@@ -543,6 +545,7 @@ export const ownNote = noteDraft
     updatedAt: true,
   })
   .extend({
+    number: draftItem.shape.number,
     /** 自分が持ち主で共同編集者がいるときだけ、下書きを開く前に共有先を確認できるようにする。 */
     coEditors: noteDraft.shape.coEditors.optional(),
     /** 持ち主の「今日のメモ」だけに付ける日本時間の日付。 */
@@ -550,8 +553,8 @@ export const ownNote = noteDraft
     inherited: z.boolean().optional(),
     provisionalTitle: draftItem.shape.provisionalTitle,
     /**
-     * 題の下に出す本文の書き出し。仮見出しと同じ決まりで選んだ行のうち、題があれば最初の行、なければ（最初の行は仮見出しに使うので）
-     * 次の行を短く切ったもの。そういう行がないとき、仮見出しを出せないのと同じ理由のときは null
+     * 題の下に出す本文の書き出し。仮見出しと同じ決まりで選んだ行を、題があれば最初から、なければ（最初の行は仮見出しに使うので）
+     * 次からつないで、短く切ったもの。そういう行がないとき、仮見出しを出せないのと同じ理由のときは null
      */
     opening: z.string().nullable(),
     excerpt: draftItem.shape.excerpt,

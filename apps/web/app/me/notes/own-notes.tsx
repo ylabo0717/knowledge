@@ -420,6 +420,7 @@ function OwnNoteRow({
           )
         )}
         <span className={`${noteMeta} mt-0.5`}>
+          <span className="tabular-nums">#{note.number}</span>
           <time dateTime={note.updatedAt} title={formatDateTime(note.updatedAt)}>
             {ownNoteTime(note.updatedAt, now, locale)}
           </time>

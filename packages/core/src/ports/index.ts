@@ -1064,7 +1064,8 @@ export interface DraftListQuery extends TextSearch {
 }
 
 export interface DraftListPage {
-  drafts: (NoteDraft & { dailyDate?: string })[];
+  /** number はノートの通し番号 */
+  drafts: (NoteDraft & { number: number; dailyDate?: string })[];
   /** 続きがあれば、このページの最後の下書きの位置（updatedAt は下書きを更新した日時）。なければ null */
   next: DraftCursor | null;
 }

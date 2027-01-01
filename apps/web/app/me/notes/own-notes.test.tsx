@@ -21,6 +21,7 @@ const counts = {
 const memo: OwnNote = {
   version: 0,
   id: 'n-1',
+  number: 12,
   title: '定例',
   tags: [],
   emoji: null,
