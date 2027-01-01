@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { IMAGE_MAX_BYTES } from '@knowledge/contract';
 import { renderNote } from '@knowledge/markdown';
+import { ORPCError } from '@orpc/client';
 import { EditorView } from 'codemirror';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -139,6 +140,34 @@ describe('まとめて添付した写真のうち、送れないものがある�
     expect(line?.textContent).toBe(
       '![IMG_1001](/files/01/IMG_1001.jpg)画像を編集「IMG_2000.HEIC」をアップロードできませんでした',
     );
+  });
+
+  it('通信が戻ったら、届かなかった写真だけを送り直す。ほかの人が編集している間は送らない', async () => {
+    const online = () => step(() => window.dispatchEvent(new Event('online')));
+    /** 送ったファイル。前のテストの、送れないまま閉じたエディターの分は数えない */
+    const sent = () =>
+      upload.mock.calls
+        .map(([{ file }]) => file.name)
+        .filter((name) => ['圏外.jpg', '大きい.jpg'].includes(name));
+    upload.mockImplementation(async ({ file }: { file: File }) => {
+      if (file.name === '大きい.jpg') throw new ORPCError('PAYLOAD_TOO_LARGE', { status: 413 });
+      throw new TypeError('Failed to fetch');
+    });
+    await pasteFiles([photo('圏外.jpg'), photo('大きい.jpg')]);
+    upload.mockImplementation(async ({ file }: { file: File }) => ({
+      filename: file.name,
+      url: `/files/01/${file.name}`,
+      contentType: 'image/jpeg',
+    }));
+    await step(() => root.render(editorOf('本文です', true)));
+    await online();
+    expect(sent()).toEqual(['圏外.jpg', '大きい.jpg']);
+    await step(() => root.render(editorOf('本文です')));
+    await online();
+    await online();
+    expect(sent()).toEqual(['圏外.jpg', '大きい.jpg', '圏外.jpg']);
+    expect(editorView().state.doc.toString()).toContain('![圏外](/files/01/圏外.jpg)');
+    expect(marks()).toEqual(['「大きい.jpg」をアップロードできませんでした']);
   });
 
   it('同じ名前の写真がいくつも送れなくても、何つ目かで見分けられ、選んだ 1 つだけを取り消せる', async () => {

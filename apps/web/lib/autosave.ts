@@ -1428,6 +1428,19 @@ export interface WaitingAttachments {
   failed: number;
 }
 
+/**
+ * 画面に出す保存の状態。文字を保存していても、本文に入っていない添付があるあいだは「保存済み」と出さない
+ * （それだけを見て画面を閉じると、写真が残っていない）
+ */
+export function shownStatus(
+  state: AutosaveState,
+  attachments: WaitingAttachments,
+): ReturnType<typeof statusLabel> | 'attachmentFailed' | 'attachmentUploading' {
+  const label = statusLabel(state);
+  if (label !== 'saved' || attachmentsSettled(attachments)) return label;
+  return attachments.failed > 0 ? 'attachmentFailed' : 'attachmentUploading';
+}
+
 /** 本文に入るのを待っている添付も、上げられなかった添付もないか */
 export const attachmentsSettled = (attachments: WaitingAttachments) =>
   attachments.uploading === 0 && attachments.failed === 0;

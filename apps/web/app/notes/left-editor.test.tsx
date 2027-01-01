@@ -108,7 +108,7 @@ const doc = () => view().state.doc.toString();
 const write = (text: string) =>
   act(async () => view().dispatch({ changes: { from: view().state.doc.length, insert: text } }));
 const status = () =>
-  ['保存済み', '未保存', '保存中', '保存できていません'].filter((label) =>
+  ['保存済み', '未保存', '保存中', '保存できていません', '添付をアップロード中'].filter((label) =>
     [...document.querySelectorAll('[role=status]')].some((s) => s.textContent?.includes(label)),
   );
 const press = (name: string) =>
@@ -695,6 +695,21 @@ describe('添付を送っている間に、ほかのページへ移った', () =
     expect(doc()).toContain(LINK);
   });
 
+  it('圏外で送れなかった写真を、ほかのページにいる間に通信が戻っても自動で送り直し、本文に 1 枚だけ入れて保存する', async () => {
+    api.upload.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await page(server);
+    await attach('現場.jpg');
+    expect(document.body.textContent).toContain('添付を保存できていません');
+    expect(document.body.textContent).toContain('通信の復帰を検知すると、自動で再試行します');
+    await page(server, false);
+    await act(async () => window.dispatchEvent(new Event('online')));
+    expect(api.upload).toHaveBeenCalledTimes(2);
+    await finish();
+    expect(server.markdown.split(LINK)).toHaveLength(2);
+    await page(server);
+    expect(status()).toEqual(['保存済み']);
+  });
+
   /** ほかの画面（ほかのタブや端末）が書いて保存した */
   const writeElsewhere = (change: (markdown: string) => string) => {
     server = { ...server, markdown: change(server.markdown), version: server.version + 1 };
@@ -728,7 +743,9 @@ describe('添付を送っている間に、ほかのページへ移った', () =
     writeElsewhere(() => '一');
     await reopen(server);
     expect(doc()).toBe('一');
-    expect(status()).toEqual(['保存済み']);
+    // 文字は保存してあっても、写真が残っていれば「保存済み」とだけは出さない
+    expect(document.body.textContent).toContain('添付を保存できていません');
+    expect(status()).not.toContain('保存済み');
     expect(rows()).toHaveLength(1);
 
     await press('再試行');

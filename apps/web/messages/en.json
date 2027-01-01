@@ -1560,7 +1560,9 @@
       "failed": "Couldn't save",
       "stopped": "Autosave paused",
       "unsaved": "Unsaved",
-      "saved": "Saved"
+      "saved": "Saved",
+      "attachmentFailed": "Attachments not saved",
+      "attachmentUploading": "Uploading attachments…"
     },
     "publication": {
       "unpublished": "Unpublished",
@@ -1775,6 +1777,7 @@
     "attachmentHint": "Some attachments have the same name and displayed size. Add “original” or “revised” to the link text inside [ ] so readers can tell them apart.",
     "beingEdited": "Couldn't apply this to the body because someone else is editing. Keep this open, wait until they finish, then try again.",
     "body": "Body",
+    "reconnect": "We'll retry automatically when your connection returns.",
     "offline": "Check your connection and try again.",
     "placeholder": "Write the body in Markdown",
     "singleColumn": "Pasted as text because there is only one column",
