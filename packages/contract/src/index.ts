@@ -3258,7 +3258,7 @@ const errors = {
   PARAGRAPHS_UNAVAILABLE: {
     status: 422,
     message:
-      '本文が長すぎるか複雑すぎるため、段落や見出しを読み取れず、提案を確かめられませんでした。何も変更していません。',
+      '本文が長すぎるか複雑すぎるため、段落や見出しを読み取れず、提案を確認できませんでした。何も変更していません。',
   },
   TOO_MANY_SUGGESTIONS: {
     status: 422,
