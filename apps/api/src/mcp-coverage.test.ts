@@ -236,7 +236,16 @@ const coverage: Record<string, Coverage> = {
   'notes.backlinks': { tool: 'get_backlinks', calls: [{ id }] },
   'notes.connections': {
     tool: 'get_note_connections',
-    calls: [{ id, revision: 3, heading: '手順', limit: 7 }],
+    calls: [
+      {
+        id,
+        revision: 3,
+        heading: '手順',
+        limit: 7,
+        relationKinds: ['exception_to'],
+        direction: 'incoming',
+      },
+    ],
   },
   'notes.titleCandidates': { tool: 'find_notes_by_title', calls: [{ titles: ['手順'] }] },
   'notes.linkPreviews': { tool: 'get_note_previews', calls: [{ ids: [id] }] },
