@@ -544,7 +544,7 @@ export class PostgresNoteRepository implements NoteRepository {
           sessionEditorId: sessionAt && c.ownerId,
           sessionStartedAt: sessionAt,
           lastEditedAt: sessionAt,
-          inheritedWriterIds: [...new Set(c.inheritedWriterIds)],
+          inheritedWriterIds: c.inheritedWriterIds,
           idempotencyKey: c.idempotency?.key ?? null,
           idempotencyFingerprint: c.idempotency?.fingerprint ?? null,
           createdAt: c.at,
