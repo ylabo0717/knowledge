@@ -1281,7 +1281,8 @@
     max-width: 100%;
   }
 
-  .external-video-stage > * {
+  .external-video-play,
+  .external-video-stage iframe {
     position: absolute;
     inset: 0;
     box-sizing: border-box;
