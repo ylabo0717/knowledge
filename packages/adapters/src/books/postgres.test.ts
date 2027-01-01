@@ -1,7 +1,7 @@
 import type { BookCreationResult, BookUpdateResult, NoteOwner } from '@knowledge/core';
-import { createDb, type Db, schema } from '@knowledge/db';
+import { createDb, schema } from '@knowledge/db';
 import { createTestDatabase, type TestDatabase } from '@knowledge/db/testing';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { uuidV7Ids } from '../ids/uuidv7.js';
 import { PostgresNoteRepository } from '../notes/postgres.js';
@@ -37,24 +37,6 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     return { id, handle, displayName: 'テスト 太郎', disabled: false };
   }
 
-  async function blocked(tx: Pick<Db, 'execute'>, pending: Promise<unknown>) {
-    let done = false;
-    const finish = () => {
-      done = true;
-    };
-    pending.then(finish, finish);
-    const deadline = AbortSignal.timeout(10000);
-    // 相手が実際にこの接続を待つまで、先の書き込みを確定しない。
-    while (!done) {
-      deadline.throwIfAborted();
-      const waiting = await tx.execute(
-        sql`select pid from pg_stat_activity where datname=current_database() and pg_backend_pid()=any(pg_blocking_pids(pid))`,
-      );
-      if (waiting.length) return;
-    }
-    throw new Error('ロックの解除を待たずに保存が終わった');
-  }
-
   const at = new Date('2026-12-01T12:00:00Z');
   const content = {
     title: '輪読',
@@ -88,7 +70,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
 
   it('同じ鍵での送り直しを待つ間に章の改訂が確定しても、先に作った本を返す', async () => {
     const owner = await insertUser();
-    const repo = new PostgresBookRepository(testDb.db);
+    const repo = new PostgresBookRepository(pool.db);
     const { id: chapter, revision } = await prepareChapter();
     const bookId = uuidV7Ids.newId();
     const idempotency = { key: 'k', fingerprint: 'same' };
@@ -108,18 +90,19 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         .update(schema.notes)
         .set({ publishedRevisionId: revision })
         .where(eq(schema.notes.id, chapter));
-      pending = repo.create(
-        {
-          ...content,
-          ownerId: owner.id,
-          id: uuidV7Ids.newId(),
-          at,
-          outline: [{ kind: 'note', id: chapter }],
-          idempotency,
-        },
-        { viewerId: owner.id, revisions: new Map([[chapter, 1]]) },
-      );
-      await blocked(tx, pending);
+      ({ finished: pending } = await testDb.untilQueued(() =>
+        repo.create(
+          {
+            ...content,
+            ownerId: owner.id,
+            id: uuidV7Ids.newId(),
+            at,
+            outline: [{ kind: 'note', id: chapter }],
+            idempotency,
+          },
+          { viewerId: owner.id, revisions: new Map([[chapter, 1]]) },
+        ),
+      ));
     });
     expect(await pending).toMatchObject({
       kind: 'exists',
@@ -134,7 +117,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     const owner = await insertUser();
     const { id, revision } = await prepareChapter();
     const bookId = uuidV7Ids.newId();
-    const repo = new PostgresBookRepository(testDb.db);
+    const repo = new PostgresBookRepository(pool.db);
     await repo.create({
       ...content,
       outline: [],
@@ -154,8 +137,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         .update(schema.notes)
         .set({ publishedRevisionId: revision })
         .where(eq(schema.notes.id, id));
-      pending = save(1);
-      await blocked(tx, pending);
+      ({ finished: pending } = await testDb.untilQueued(() => save(1)));
     });
     expect(await pending).toEqual({ kind: 'notes_unavailable', noteIds: [id] });
     expect(await repo.findById(bookId)).toMatchObject({ version: 1, outline: [] });

@@ -1,3 +1,5 @@
+/** 古い応答で、共同編集者や公開範囲が前のものに戻らないことを、保存・公開・読み直しとの順番で調べる */
+
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { peopleKey } from './audience';
 import {

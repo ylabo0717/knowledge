@@ -1,3 +1,5 @@
+/** 食い違った原稿の退避、上書き、読み込み中の追記、編集の引き継ぎの場面 */
+
 import type { AutosaveEvent, AutosaveState } from '../autosave';
 import { draft, note, type Scenario, start } from './autosave-scenario';
 

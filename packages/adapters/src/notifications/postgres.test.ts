@@ -71,8 +71,9 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
                 .where(eq(schema.notifications.id, id))
                 .for('update');
             await hold(low);
-            marking = run(new PostgresNotificationRepository(other.db), recipientId, high, noteId);
-            await testDb.untilWaiting(1);
+            ({ finished: marking } = await testDb.untilQueued(() =>
+              run(new PostgresNotificationRepository(other.db), recipientId, high, noteId),
+            ));
             await hold(high);
           });
           await marking;

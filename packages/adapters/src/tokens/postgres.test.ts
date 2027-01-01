@@ -115,8 +115,9 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           // PostgresUserRepository の revokeAccess と同じ順
           await tx.select().from(schema.users).where(eq(schema.users.id, userId)).for('update');
           const token = { userId, name: 'x', scopes: [], createdAt: at, expiresAt: null };
-          issuing = repository.create(token, session);
-          await testDb.untilWaiting(1);
+          ({ finished: issuing } = await testDb.untilQueued(() =>
+            repository.create(token, session),
+          ));
           await deleteSessions(tx, userId);
           await revokeTokens(tx, userId, at);
         });

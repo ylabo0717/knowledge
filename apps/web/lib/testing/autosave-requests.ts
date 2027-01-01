@@ -1,3 +1,5 @@
+/** 公開のときに送る内容、画面を離れるときの追記の保存、前の公開の応答が遅れたときの場面 */
+
 import type { Audience } from '../audience';
 import type { AutosaveEvent, PublishTarget } from '../autosave';
 import { draft, note, type Scenario, start } from './autosave-scenario';
