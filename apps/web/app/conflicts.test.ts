@@ -111,6 +111,12 @@ const AFTER_CONFLICT: Record<
       '別の画面が先に改題しても、保存しようとした紹介文、見出し、章の順をコピーできる',
     ],
   },
+  'app/me/notes/tasks/note-tasks.tsx': {
+    'notes.update': [
+      'app/me/notes/tasks/note-tasks.test.tsx',
+      '一覧を開いたあとに本文が変わっていたら、何も書かずに一覧を読み直す',
+    ],
+  },
   'app/notes/[id]/add-to-book.tsx': {
     books: [
       'lib/book-membership.test.ts',

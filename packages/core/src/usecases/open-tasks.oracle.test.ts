@@ -1,6 +1,6 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { type NoteDraft, OPEN_TASKS_MAX, type Viewer } from '../domain/note.js';
-import type { DraftListQuery, NoteRepository } from '../ports/index.js';
+import { OPEN_TASKS_MAX, type Viewer } from '../domain/note.js';
+import type { NoteRepository, TaskNote, TaskNoteQuery } from '../ports/index.js';
 import { listOpenTasks, type NoteDeps, OPEN_TASKS_SCAN_LENGTH } from './notes.js';
 
 const viewer: Viewer = { kind: 'session', role: 'member', userId: 'alice' };
@@ -98,14 +98,15 @@ oracleProperty({
       (kind, i) =>
         ({
           id: `n-${9 - i}`,
+          owner: { id: 'alice' },
           title: '題',
           body: kinds[kind].body,
           tags: kinds[kind].template ? ['ひな形'] : [],
           updatedAt: new Date(100 - Math.floor(i / 2)),
-        }) as NoteDraft,
+        }) as TaskNote,
     );
     const repository = {
-      listDrafts: async ({ after, limit }: DraftListQuery) => {
+      listTaskNotes: async ({ after, limit }: TaskNoteQuery) => {
         const from =
           after === undefined
             ? 0
@@ -115,7 +116,7 @@ oracleProperty({
         const page = drafts.slice(from, from + limit);
         const last = page.at(-1);
         return {
-          drafts: page,
+          notes: page,
           next:
             last !== undefined && from + limit < drafts.length
               ? { id: last.id, updatedAt: last.updatedAt }
@@ -124,19 +125,21 @@ oracleProperty({
       },
     } as unknown as NoteRepository;
     const secrets: NoteDeps['secrets'] = { scan: async () => ({ findings: [], complete: true }) };
+    const users: NoteDeps['users'] = { findActiveByHandles: async () => [] };
     try {
       const pages: unknown[] = [];
       let after: { id: string; updatedAt: Date } | undefined;
       // 続きが進まない誤りで終わらなくならないよう、ノートの数より 1 回多くまでにする
       for (let turn = 0; turn <= notes.length; turn++) {
-        const page = await listOpenTasks({ notes: repository, secrets }, viewer, {
+        const page = await listOpenTasks({ notes: repository, secrets, users }, viewer, {
           exceptTag: 'ひな形',
+          handlesIn: () => [],
           limit,
           after,
         });
         pages.push(
-          page.items.map(({ draft, tasks, moreTasks }) => [
-            drafts.indexOf(draft),
+          page.items.map(({ note, tasks, moreTasks }) => [
+            drafts.indexOf(note),
             // 本文の順に頭から並んでいれば数、抜けか入れ替わりがあれば文そのもの
             tasks?.every(({ text }, i) => text === String(i)) ? tasks.length : tasks,
             moreTasks,

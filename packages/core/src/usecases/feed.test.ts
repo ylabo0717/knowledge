@@ -123,6 +123,7 @@ function setup(
     listTrash: unused,
     draftBodyStarts: unused,
     listDrafts: unused,
+    listTaskNotes: unused,
     countOwn: unused,
     setPinned: unused,
     setRelationHidden: unused,

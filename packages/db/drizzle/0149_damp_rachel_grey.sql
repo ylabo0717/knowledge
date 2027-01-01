@@ -1,0 +1,1 @@
+CREATE INDEX "note_mentions_user" ON "note_mentions" USING btree ("user_id");
