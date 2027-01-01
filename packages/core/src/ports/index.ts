@@ -83,6 +83,7 @@ import type {
   WaitingOperationRequest,
 } from '../domain/operation-request.js';
 import type { NoteRelation } from '../domain/relation.js';
+import type { Review, ReviewState } from '../domain/review.js';
 import type {
   DiffStats,
   FeedKind,
@@ -1711,6 +1712,66 @@ export interface SuggestionClosing {
   reply: string | null;
   by: string;
   at: Date;
+}
+
+/* ---------- レビューの依頼 ---------- */
+
+/** 新しい依頼。body は、頼んだときの下書きの本文の写し */
+export type NewReview = Omit<Review, 'noteId' | 'state'> & { body: string };
+
+/** 秘密の値で見つけた依頼 */
+export interface GrantedReview {
+  review: Review;
+  /** 頼んだときの本文の写し。running でなければ null */
+  body: string | null;
+  /** 頼んだ人が無効になっている */
+  requesterDisabled: boolean;
+}
+
+/** 依頼の終え方と、一緒に預ける案 */
+export interface ReviewFinish {
+  state: Extract<ReviewState, { kind: 'done' | 'failed' }>;
+  suggestions: (NewSuggestion & Pick<Suggestion, 'content'>)[];
+}
+
+/**
+ * 編集画面から頼んだレビュー。ID の形が正しくなければ、ない依頼として扱う。本文の写しは running の間だけ持ち、ほかの状態にするのと同じ更新で消す。
+ * 秘密の値は、そのハッシュだけを保存する
+ */
+export interface ReviewRepository {
+  /**
+   * ノートの行をロックし、そのノート（なければ null）を渡して decide に決めさせる。NewReview なら、同じ人がこのノートで頼んで running のままの依頼を
+   * 取り消してから足し、依頼と秘密の値（一度だけ渡す）を返す。ほかなら何も書かずにそれを返す
+   */
+  start<R extends { kind: string }>(
+    noteId: string,
+    decide: (note: NoteForSuggestion | null) => NewReview | R,
+  ): Promise<{ review: Review; secret: string } | R>;
+  /** requesterId がこのノートで頼んだ、いちばん新しい依頼 */
+  findLatest(noteId: string, requesterId: string): Promise<Review | null>;
+  /** requesterId がこのノートで頼んだ依頼を、running で期限が切れていなければ取り消す。取り消せたかによらず、いまの依頼を返す。なければ null */
+  cancel(noteId: string, requesterId: string, id: string, at: Date): Promise<Review | null>;
+  /** 秘密の値（Bearer に付いてきた文字列）で探す。終わった依頼と、期限の切れた依頼も返す（使えるかは中核が決める） */
+  findBySecret(secret: string): Promise<GrantedReview | null>;
+  /**
+   * ノートの行、依頼の行の順にロックし、そのノートと依頼（なければ null）、contents と中身が同じ案（contents の順）、開いている案を渡して
+   * decide に決めさせる。ReviewFinish なら、案を足して依頼を終え、その依頼を返す。ほかなら何も書かずにそれを返す。
+   * 終えるのは running の依頼だけにする（decide が確かめる）
+   */
+  finish<R extends { kind: string }>(
+    review: Pick<Review, 'id' | 'noteId'>,
+    contents: readonly SuggestionContent[],
+    decide: (now: {
+      note: NoteForSuggestion | null;
+      review: Review | null;
+      same: Suggestion[][];
+      open: Suggestion[];
+    }) => ReviewFinish | R,
+  ): Promise<Review | R>;
+  /** now までに期限の切れた、running のままの依頼を、本文の写しと秘密の値ごと消し、その数を返す */
+  deleteExpired(now: Date): Promise<number>;
+  /** noteId の依頼をすべて消す（ノートを完全に消したとき）。なければ何もしない */
+  removeAll(noteId: string): Promise<void>;
 }
 
 /* ---------- 使い方 ---------- */

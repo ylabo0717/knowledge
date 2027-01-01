@@ -1,20 +1,18 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import type { Note, NoteDraft, SessionViewer, TokenViewer, Visibility } from '../domain/note.js';
 import {
-  type BodyText,
   OPEN_READER_SUGGESTIONS_MAX,
   OPEN_SUGGESTIONS_MAX,
   type RemarkSuggestion,
   type ReviewAgent,
-  type ShownPart,
   type Suggestion,
   type SuggestionContent,
   type SuggestionSender,
   type SuggestionStatus,
-  type TextBlock,
   type TextSuggestion,
 } from '../domain/suggestion.js';
 import type { NoteForUpdate, NoteRepository, SuggestionRepository } from '../ports/index.js';
+import { textOf } from '../verification/line-body.js';
 import { updateNote } from './notes.js';
 import {
   type ApplySuggestionResult,
@@ -59,22 +57,6 @@ const START = `# 手順\n\n${TARGET}\n\n# 補足\n\n${OTHER}\n\n\`コード\``;
 /** これが入った本文は、変換しきれないことにする */
 const COMPLEX = '複雑';
 
-/** 見出し・段落・コードだけの本文の読み取り。番号と、コードは文字として扱わない（本物は packages/adapters の例で確かめる） */
-function textOf(body: string): BodyText {
-  const blocks: TextBlock[] = [];
-  const shown: ShownPart[] = [];
-  let heading: string | null = null;
-  let start = 0;
-  for (const line of body.split('\n')) {
-    const range = { start, end: start + line.length };
-    start = range.end + 1;
-    const plain = /[`#]/.test(line) ? [] : [range];
-    if (line.startsWith('# ')) heading = line.slice(2);
-    else if (line !== '') blocks.push({ heading, range, plain });
-    shown.push(plain[0] ?? line.replace(/^# |`/g, ''));
-  }
-  return { blocks, shown };
-}
 const headingsIn = (body: string) =>
   [...body.matchAll(/^# (.*)$/gm)].map(({ 1: text = '', index: offset }) => ({
     depth: 1,

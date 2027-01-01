@@ -154,6 +154,22 @@ export const CLOSED_SUGGESTIONS_LISTED = 100;
 /** 案で直せる段落の長さ。案は段落の全文を持ち、一覧はノートの案をまとめて読むので、長い段落でメモリーを使い切らないようにする */
 export const SUGGESTION_PARAGRAPH_MAX_LENGTH = 10_000;
 
+/** 修正提案の、直す文と入れる文の長さの上限 */
+export const SUGGESTION_TEXT_MAX_LENGTH = 1000;
+
+/**
+ * 修正提案の、直す文か入れる文にできるか。改行をまたぐと引用やリストの印まで替わり、見える字がないと書き手が読んで決められない。
+ * 契約の登録の入力と同じ決まり（apps/api の copied-rules.test.ts で突き合わせる）
+ */
+export const isSuggestedText = (text: string): boolean =>
+  text.length <= SUGGESTION_TEXT_MAX_LENGTH &&
+  !/[\r\n]/.test(text) &&
+  /[^\s\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u.test(text);
+
+/** 文字の向きを変える文字や印があるか。読んだとおりとは違う文を、確かめたつもりで入れさせない。契約と同じ決まり */
+export const hasDirectionMarks = (text: string): boolean =>
+  /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/.test(text);
+
 /** 案を預からない、直す文の理由 */
 export type PlaceRefusal =
   | 'text_not_found'
