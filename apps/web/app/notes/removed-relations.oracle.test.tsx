@@ -10,6 +10,7 @@ import { showPopoversInJsdom } from '../../lib/testing/shown-popovers';
 
 const notes = vi.hoisted(() => ({
   getDraftRelations: vi.fn(),
+  listHiddenRelations: vi.fn(),
   hideRelation: vi.fn(),
   showRelation: vi.fn(),
 }));
@@ -31,15 +32,16 @@ const REMOVED = {
 } as const;
 type Id = keyof typeof REMOVED;
 const TEXT: Record<Id, string> = {
-  r1: '打ち消すこのノートの例外：共有しているとき',
-  r2: '履歴を見るこのノートの補足',
+  r1: '打ち消す佐藤このノートの例外：共有しているとき「打ち消すの根拠」',
+  r2: '履歴を見る佐藤このノートの補足「履歴を見るの根拠」',
 };
 const HEADING = 'このノートから外した関係';
+const UNREAD = 'このノートから外した関係を読み込めませんでした。再試行';
 const FAILED = '変更できませんでした。通信状況を確認して、もう一度押してください。';
 
 interface Given {
   removed: readonly Id[];
-  /** このノートが付けた関係もある */
+  /** このノートが付けた関係もあり、最後にそれを外して、付いている関係を読み直させる */
   attached: boolean;
   /** 一覧の読み込みが 1 度失敗する */
   fails: boolean;
@@ -67,7 +69,7 @@ const HISTORIES: Given[] = ([[], ['r1'], ['r2', 'r1']] satisfies Id[][]).flatMap
   ),
 );
 
-function expected({ removed, moves }: Given) {
+function expected({ removed, fails, moves }: Given) {
   const hidden = new Set(removed);
   const failures = new Set<Id>();
   const changed = new Set<Id>();
@@ -85,7 +87,15 @@ function expected({ removed, moves }: Given) {
     } else failures.add(press);
     return list();
   });
-  return { 見出し: removed.length > 0, 開いた: first, 送った: sent, 押したあと: steps };
+  return {
+    読めないとき: fails ? UNREAD : null,
+    見出し: removed.length > 0,
+    開いた: first,
+    相手: removed.map((id) => `/notes/n-${id}`),
+    送った: sent,
+    押したあと: steps,
+    付けた関係を外したあと: list(),
+  };
 }
 
 async function run({ removed, attached, fails, moves }: Given) {
@@ -96,52 +106,68 @@ async function run({ removed, attached, fails, moves }: Given) {
     await act(async () => void vi.advanceTimersByTime(16));
   };
   const relationIds = attached ? ['a1'] : [];
+  const place = { heading: null, evidence: '文', found: true };
+  notes.getDraftRelations.mockReset().mockImplementation(async () => ({
+    relations: relationIds.map((id) => ({
+      id,
+      kind: 'supplements',
+      condition: null,
+      note: { id: 'n', title: '相手' },
+      source: place,
+      target: { ...place, revision: 1 },
+    })),
+  }));
+  const hidden = new Set(removed);
   let failing = fails;
-  notes.getDraftRelations.mockReset().mockImplementation(async () => {
+  notes.listHiddenRelations.mockReset().mockImplementation(async ({ id }: { id: string }) => {
+    if (id !== note(1, '').id) throw new Error(`違うノート ${id}`);
     if (failing) {
       failing = false;
       throw new Error('offline');
     }
-    const place = { heading: null, evidence: '文', found: true };
     return {
-      relations: relationIds.map((id) => ({
-        id,
-        kind: 'supplements',
-        condition: null,
-        note: { id: 'n', title: '相手' },
-        source: place,
-        target: { ...place, revision: 1 },
-      })),
-      hiddenRelations: removed.map((id) => {
-        const { kind, condition, title } = REMOVED[id];
-        return { id, kind, condition, note: { id: `n-${id}`, title } };
-      }),
+      relations: removed
+        .filter((id) => hidden.has(id))
+        .map((id) => {
+          const { kind, condition, title } = REMOVED[id];
+          const author = { id: 'u-1', handle: 'sato', displayName: '佐藤', disabled: false };
+          const source = { heading: null, evidence: `${title}の根拠` };
+          return { id, kind, condition, note: { id: `n-${id}`, title, author }, source };
+        }),
     };
   });
   const sent: string[] = [];
   let arrives = true;
   const call =
-    (name: string, hidden: boolean) =>
-    async ({ id, relationId }: { id: string; relationId: string }) => {
+    (name: string, wanted: boolean) =>
+    async ({ id, relationId }: { id: string; relationId: Id }) => {
       sent.push(id === note(1, '').id ? `${relationId} を${name}` : `違うノート ${id}`);
       if (!arrives) throw new Error('offline');
-      return { hidden };
+      hidden[wanted ? 'add' : 'delete'](relationId);
+      return { hidden: wanted };
     };
   notes.hideRelation.mockReset().mockImplementation(call('外す', true));
   notes.showRelation.mockReset().mockImplementation(call('戻す', false));
   const host = document.body.appendChild(document.createElement('div'));
   const root = createRoot(host);
   try {
-    const state = initialAutosave({ ...note(1, '元'), relationIds });
-    await settle(() =>
-      root.render(
-        <WithMessages>
-          <NoteRelations state={state} disabled={false} fire={() => {}} selectedText={() => ''} />
-        </WithMessages>,
-      ),
-    );
+    const show = (version: number, relationIds: string[]) =>
+      settle(() =>
+        root.render(
+          <WithMessages>
+            <NoteRelations
+              state={initialAutosave({ ...note(version, '元'), relationIds })}
+              disabled={false}
+              fire={() => {}}
+              selectedText={() => ''}
+            />
+          </WithMessages>,
+        ),
+      );
+    await show(1, relationIds);
     await settle(() => host.querySelector('button')?.click());
     const dialog = document.querySelector('[role=dialog]');
+    const unread = dialog?.querySelector('[role=alert]')?.textContent ?? null;
     if (fails) {
       await settle(() => dialog?.querySelector<HTMLElement>('[role=alert] button')?.click());
     }
@@ -149,17 +175,22 @@ async function run({ removed, attached, fails, moves }: Given) {
     const list = () => rows().map((row) => row.textContent);
     const first = list();
     const heading = dialog?.querySelector('section')?.getAttribute('aria-labelledby');
+    const links = rows().map((row) => row.querySelector('a')?.getAttribute('href'));
     const steps: unknown[] = [];
     for (const move of moves) {
       arrives = move.arrives;
       await settle(() => rows()[removed.indexOf(move.press)]?.querySelector('button')?.click());
       steps.push(list());
     }
+    if (attached) await show(2, []);
     return {
+      読めないとき: unread,
       見出し: heading ? document.getElementById(heading)?.textContent === HEADING : false,
       開いた: first,
+      相手: links,
       送った: sent,
       押したあと: steps,
+      付けた関係を外したあと: list(),
     };
   } finally {
     await settle(() => root.unmount());
@@ -179,14 +210,10 @@ const label = ({ removed, attached, fails, moves }: Given) =>
 
 oracleProperty({
   id: 'removed-relations',
-  owns: [
-    'app/notes/note-relations.tsx#HiddenRelations',
-    'app/notes/note-relations.tsx#RelationList',
-    'app/notes/publish-dialog.tsx#useDraftRelations',
-  ],
+  owns: ['app/notes/note-relations.tsx#HiddenRelations'],
   law: {
     statement:
-      '持ち主がこのノートから外した関係は、このノートが付けた関係がなくても編集画面に出て、選んだ 1 件だけを元に戻せる。届かなければ、外したままにして知らせる。',
+      '持ち主がこのノートから外した関係は、このノートが付けた関係がなくても編集画面に出て、選んだ 1 件だけを元に戻せる。戻したあとで付けた関係を変えても一覧に残り、また外せる。届かなければ、外したままにして知らせる。',
     authority: 'knowledge の issue #247（相手のノートの持ち主は、自分のノートから外せる）',
     limits: '2 件まで。続けて 2 回まで。外した関係を持ち主にだけ返すことは、中核で確かめる。',
   },

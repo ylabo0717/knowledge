@@ -36,7 +36,7 @@ import { SecondPressGuard } from '../../components/ui/second-press-guard';
 import { LabeledSwitch } from '../../components/ui/switch';
 import { Tooltip } from '../../components/ui/tooltip';
 import type { Words } from '../../i18n/words';
-import { browserApi } from '../../lib/api';
+import { browserApi, type DraftRelation } from '../../lib/api';
 import {
   type Audience,
   applyAudience,
@@ -85,7 +85,7 @@ import {
 } from '../../lib/publish-confirm';
 import { publicationAudience, publicationStatus } from '../../lib/restricted-audience';
 import { losesTag } from '../../lib/revision-diff';
-import { useCheck } from '../../lib/use-check';
+import { type Check, useCheck } from '../../lib/use-check';
 import { useNoteWords } from '../../lib/use-note-words';
 import { BodyHtml } from '../body-html';
 import { CopyLink } from '../copy-link';
@@ -503,10 +503,8 @@ function Confirming({
         : { guide: coEditing ? t('ownerAddsReaders') : tMentions('addFromVisibility') })}
     />
   );
-  const { relationIds } = target;
-  // 付いていなければ、確かめるものがない
-  const relations = useDraftRelations(relationIds.length > 0 ? note : null, relationIds);
-  const attached = relations?.kind === 'ready' ? relations.value.relations : [];
+  const relations = useDraftRelations(note, target.relationIds);
+  const attached = relations?.kind === 'ready' ? relations.value : [];
   // 関係を変えていなければ、本文か相手が変わって読者に見えなくなるものだけを知らせる。知らせられなくても、公開は止めない
   const listed = target.relationsChanged ? attached : attached.filter(isUnseen);
   // 受け付けるかの切り替えが届く前に公開すると、受け付けないつもりのノートに書かれうるので、送り終えるまで待つ
@@ -764,21 +762,21 @@ function usePreview(
 }
 
 /**
- * note の下書きに付いている関係（relationIds）と、note から外してある関係の中身。note が null なら読まない。だれかが（自分の AI エージェントが）
+ * 下書きに付いている関係（relationIds）の中身。付いていなければ読まない。だれかが（自分の AI エージェントが）
  * 下書きに付けた関係を、見ないまま公開しないよう、付いている関係が変われば読み直す。根拠の文が下書きにあるかも出すので、下書きを保存したときも読み直す
  */
 export function useDraftRelations(
   note: { id: string; version: number } | null,
   relationIds: readonly string[],
-) {
+): Check<DraftRelation[]> | undefined {
   const id = note?.id;
   const ids = relationIds.join();
   // biome-ignore lint/correctness/useExhaustiveDependencies: 付いている関係（ids）か、保存した下書き（version）が変わったら読み直す
   const read = useMemo(
     () =>
-      id === undefined
+      id === undefined || ids === ''
         ? null
-        : async () => ({ value: await browserApi.notes.getDraftRelations({ id }) }),
+        : async () => ({ value: (await browserApi.notes.getDraftRelations({ id })).relations }),
     [id, ids, note?.version],
   );
   return useCheck(read);

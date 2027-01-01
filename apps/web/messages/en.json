@@ -1751,6 +1751,7 @@
     "retry": "Try again",
     "none": "No relations",
     "removedHere": "Relations removed from this note",
+    "removedFailed": "Couldn't load the relations removed from this note.",
     "remove": "Remove: {relation}",
     "removeShort": "Remove",
     "removeFailed": "Couldn't remove the relation. Try removing it again.",

@@ -2034,13 +2034,7 @@ describe('/notes/{id}/draft/relations', () => {
     });
     expect(changed).not.toHaveProperty('markdown');
     const { id, title, version, relations } = changed;
-    expect(await (await request(path, alice)).json()).toEqual({
-      id,
-      title,
-      version,
-      relations,
-      hiddenRelations: [],
-    });
+    expect(await (await request(path, alice)).json()).toEqual({ id, title, version, relations });
     const connections = async (note: string, revision: number, authorization: string) =>
       (await request(`/notes/${note}/connections?revision=${revision}`, authorization)).json();
     expect(await connections(target, 1, bob)).toMatchObject({ typedRelations: [] });
@@ -2093,14 +2087,16 @@ describe('/notes/{id}/draft/relations', () => {
     expect((await hide('PUT', alice, source)).status).toBe(404);
     const hidden = await hide('PUT', bob);
     expect([hidden.status, await hidden.json()]).toEqual([200, { hidden: true }]);
-    const hiddenOf = async () =>
-      (await (await request(`/notes/${target}/draft/relations`, bob)).json()).hiddenRelations;
+    const listHidden = (who = bob) => request(`/notes/${target}/relations/hidden`, who);
+    const hiddenOf = async () => (await (await listHidden()).json()).relations;
+    expect((await listHidden(alice)).status).toBe(404);
     expect(await hiddenOf()).toMatchObject([
       {
         id: relations[0].id,
         kind: 'exception_to',
         condition: '共有ブランチに push 済みのとき',
         note: { id: source, title: 'push 済みの変更を取り消す' },
+        source: { heading: '打ち消す', evidence: 'git revert で打ち消す。' },
       },
     ]);
     expect(await connections(target, 1, alice)).toMatchObject({ typedRelations: [] });

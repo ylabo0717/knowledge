@@ -18,7 +18,11 @@ import { showPopoversInJsdom } from '../../lib/testing/shown-popovers';
 
 const getDraftRelations = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
-vi.mock('../../lib/api', () => ({ browserApi: { notes: { getDraftRelations } } }));
+// 外した関係の一覧は removed-relations.oracle.test.tsx が確かめる
+const listHiddenRelations = async () => ({ relations: [] });
+vi.mock('../../lib/api', () => ({
+  browserApi: { notes: { getDraftRelations, listHiddenRelations: () => listHiddenRelations() } },
+}));
 
 import { NoteRelations } from './note-relations';
 
@@ -242,7 +246,7 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
       failing = false;
       throw new Error('offline');
     }
-    return { relations: server.ids.map(relation), hiddenRelations: [] };
+    return { relations: server.ids.map(relation) };
   });
   let state: AutosaveState = newAutosave('新規');
   let request: SaveRequest | null = null;

@@ -22,7 +22,6 @@ import type {
   feedItem,
   followedNote,
   followNews,
-  hiddenRelation,
   introduction,
   likeState,
   linkPreview,
@@ -118,7 +117,6 @@ export type LinkPreview = InferSchemaOutput<typeof linkPreview>;
 export type NoteConnections = InferSchemaOutput<typeof noteConnections>;
 export type NoteDraft = InferSchemaOutput<typeof noteDraft>;
 export type DraftRelation = InferSchemaOutput<typeof draftRelation>;
-export type HiddenRelation = InferSchemaOutput<typeof hiddenRelation>;
 export type NewRelation = InferSchemaInput<typeof newRelation>;
 export type DraftItem = InferSchemaOutput<typeof draftItem>;
 export type OwnNote = InferSchemaOutput<typeof ownNote>;

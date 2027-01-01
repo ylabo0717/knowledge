@@ -258,31 +258,51 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
 
   const theirs = await published(other, {
     title: LONG_TITLE,
-    markdown: `[[${LONG_TITLE}]]\n\n控えを取る。`,
+    markdown: `[[${LONG_TITLE}]]\n\n控えを取る。\n\n${UNBROKEN} の控え。`,
   });
   // 節の見出しのすぐ下に、切れ目のない条件・長い題・「古い情報」の印・名前が 1 行に並ぶ
-  await call(other, 'PATCH', `/notes/${theirs}/draft/relations`, {
-    headers: { 'if-match': '"0"' },
-    data: {
-      add: [
-        {
-          kind: 'exception_to',
-          condition: `${UNBROKEN} のとき`,
-          source: { heading: null, evidence: '控えを取る。' },
-          target: {
-            noteId: note,
-            revision: 1,
-            heading: `${UNBROKEN}-の使い方`,
-            evidence: '2 つめのタスク',
+  const {
+    relations: [, removed],
+  } = await call<{ relations: { id: string }[] }>(
+    other,
+    'PATCH',
+    `/notes/${theirs}/draft/relations`,
+    {
+      headers: { 'if-match': '"0"' },
+      data: {
+        add: [
+          {
+            kind: 'exception_to',
+            condition: `${UNBROKEN} のとき`,
+            source: { heading: null, evidence: '控えを取る。' },
+            target: {
+              noteId: note,
+              revision: 1,
+              heading: `${UNBROKEN}-の使い方`,
+              evidence: '2 つめのタスク',
+            },
           },
-        },
-      ],
+          {
+            kind: 'resolves',
+            condition: `${UNBROKEN} の対策`,
+            source: { heading: null, evidence: `${UNBROKEN} の控え。` },
+            target: {
+              noteId: note,
+              revision: 1,
+              heading: `${UNBROKEN}-の使い方`,
+              evidence: `${UNBROKEN} のタスク`,
+            },
+          },
+        ],
+      },
     },
-  });
+  );
   await call(other, 'POST', `/notes/${theirs}/publish`, {
     headers: { 'if-match': '"1"' },
     data: { visibility: 'public', publishedRevision: 1 },
   });
+  // 編集画面の「このノートから外した関係」にも並べる
+  await call(owner, 'PUT', `/notes/${note}/relations/${removed?.id}/hidden`);
   // 編集画面の関係の一覧にも、切れ目のない条件・長い題・切れ目のない根拠の文が並ぶ
   await call(owner, 'PATCH', `/notes/${note}/draft/relations`, {
     headers: { 'if-match': '"0"' },

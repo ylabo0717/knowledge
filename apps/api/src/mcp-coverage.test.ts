@@ -165,6 +165,7 @@ const coverage: Record<string, Coverage> = {
   'notes.getDraft': { tool: 'get_draft', calls: [{ id }] },
   'notes.getDraftSections': { tool: 'get_draft_section', calls: [{ id, heading: '手順' }] },
   'notes.getDraftRelations': { tool: 'get_draft_relations', calls: [{ id }] },
+  'notes.listHiddenRelations': { tool: 'list_hidden_relations', calls: [{ id }] },
   'notes.changeDraftRelations': {
     tool: 'change_note_relations',
     calls: [

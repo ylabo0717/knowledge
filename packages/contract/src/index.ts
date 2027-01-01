@@ -982,10 +982,10 @@ export const draftRelation = z.object({
   target: placedEvidence.extend({ revision: z.number().int() }).nullable(),
 });
 
-/** ほかのノートが付けた関係のうち、持ち主が自分のノートから外したもの。id は元に戻すときに送る。note は付けたノート */
+/** ほかのノートが付けた関係のうち、持ち主が自分のノートから外したもの。id は元に戻すときに送る。note は付けたノート、source はその根拠 */
 export const hiddenRelation = draftRelation
   .pick({ id: true, kind: true, condition: true })
-  .extend({ note: connectedNote });
+  .extend({ note: connectedNote, source: relationPlace });
 
 /** 1 つのノートに預かる、開いている修正提案の数の上限。中核の OPEN_SUGGESTIONS_MAX と同じ（apps/api の copied-rules.test.ts で突き合わせる） */
 export const OPEN_SUGGESTIONS_MAX = 100;
@@ -4273,7 +4273,7 @@ export const contract = {
         path: '/notes/{id}/draft/relations',
         summary: '下書きに付けた関係の取得（持ち主と共同編集者だけ）',
         description:
-          '下書きに付けた、ほかのノートとの種類のある関係を、付けた順に返す。source はこの下書きの、target は相手の公開中の版の根拠で、本文を直して節か文がなくなったものは found が false になる。どちらかが false の関係は、公開してもつながり（GET /notes/{id}/connections）に出さない。相手をあなたが読めない関係は、だれのどのノートかを伝えず、外せるように note と target を null にして返す。hiddenRelations は、ほかのノートがこのノートに付けた関係のうち、持ち主が外したもの（DELETE /notes/{id}/relations/{relationId}/hidden で元に戻せる）。持ち主にだけ返し、共同編集者には空にする。読める人と 404 になる場合は GET /notes/{id}/draft と同じ',
+          '下書きに付けた、ほかのノートとの種類のある関係を、付けた順に返す。source はこの下書きの、target は相手の公開中の版の根拠で、本文を直して節か文がなくなったものは found が false になる。どちらかが false の関係は、公開してもつながり（GET /notes/{id}/connections）に出さない。相手をあなたが読めない関係は、だれのどのノートかを伝えず、外せるように note と target を null にして返す。読める人と 404 になる場合は GET /notes/{id}/draft と同じ',
         tags: ['notes'],
       })
       .errors({
@@ -4286,7 +4286,6 @@ export const contract = {
       .output(
         noteDraft.pick({ id: true, title: true, version: true }).extend({
           relations: z.array(draftRelation),
-          hiddenRelations: z.array(hiddenRelation),
         }),
       ),
 
@@ -4585,6 +4584,23 @@ export const contract = {
       })
       .input(z.object({ id: z.string() }))
       .output(pinState),
+
+    listHiddenRelations: reader
+      .route({
+        method: 'GET',
+        path: '/notes/{id}/relations/hidden',
+        summary: '自分のノートから外した関係の一覧',
+        description:
+          'ほかのノートが自分のノートに付けた関係のうち、外したものを返す。DELETE /notes/{id}/relations/{relationId}/hidden で元に戻せる。source は付けたノートの根拠。付けたノートを読めなくなったものと、もう付いていないものは返さない。戻せるのは持ち主だけなので、共同編集者には空で返す。読める人と 404 になる場合は GET /notes/{id}/draft と同じ',
+        tags: ['notes'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        NOT_FOUND: errors.NOT_FOUND,
+      })
+      .input(z.object({ id: z.string() }))
+      .output(z.object({ relations: z.array(hiddenRelation) })),
 
     hideRelation: writer
       .route({

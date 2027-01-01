@@ -785,6 +785,9 @@ function createServer(
     },
     (args) => api.notes.getDraftRelations(args),
   );
+  tool(contract.notes.listHiddenRelations, 'list_hidden_relations', { suffix: UNTRUSTED }, (args) =>
+    api.notes.listHiddenRelations(args),
+  );
   tool(
     contract.preview,
     'preview_markdown',
@@ -852,7 +855,7 @@ function createServer(
     {
       ...input(contract.notes.hideRelation).shape,
       relationId: input(contract.notes.hideRelation).shape.relationId.describe(
-        '外すなら get_note_connections の typedRelations、元に戻すなら get_draft_relations の hiddenRelations で受け取った id',
+        '外すなら get_note_connections の typedRelations、元に戻すなら list_hidden_relations で受け取った id',
       ),
     },
     { annotations: { destructiveHint: true, openWorldHint: true } },

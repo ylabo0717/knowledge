@@ -138,15 +138,17 @@ export async function hideRelation(
 
 /**
  * ほかのノートが付けた関係のうち、持ち主がこのノートから外したもの（戻す関係を選べるようにする）。戻せるのは持ち主だけなので、
- * ほかの人には何も挙げない。付けたノートを持ち主が読めなくなったものと、もう付いていないものも挙げない
+ * ほかの人には何も挙げない。付けたノートを持ち主が読めなくなったものと、もう付いていないものも挙げない。下書きを読めなければ null
  */
-export async function hiddenRelations(
-  { notes }: Pick<NoteDeps, 'notes'>,
+export async function listHiddenRelations(
+  deps: Pick<NoteDeps, 'notes'>,
   viewer: Viewer,
-  draft: Pick<NoteDraft, 'id' | 'ownerId' | 'deletedAt'>,
-): Promise<PublishedRelation[]> {
+  id: string,
+): Promise<PublishedRelation[] | null> {
+  const draft = await getDraft(deps, viewer, id);
+  if (draft === null) return null;
   if (!canManage(draft, viewer)) return [];
-  return (await notes.listRelations(draft.id, viewer.userId)).filter(({ hidden }) => hidden);
+  return (await deps.notes.listRelations(id, viewer.userId)).filter(({ hidden }) => hidden);
 }
 
 /** いまの下書きの本文から根拠を探す関数。変換しきれず見出しが分からなければ null */

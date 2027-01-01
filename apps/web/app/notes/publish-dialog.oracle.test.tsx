@@ -412,7 +412,7 @@ oracleProperty({
       getDraftRelations.mockReset().mockImplementation(async () => {
         const ids = await new Promise<string[] | null>((resolve) => waiting.push(resolve));
         if (ids === null) throw new Error('offline');
-        return { relations: relationsOf(ids, found), hiddenRelations: [] };
+        return { relations: relationsOf(ids, found) };
       });
       const answer = (ids: string[] | null) => act(async () => waiting.shift()?.(ids));
       get.mockResolvedValue({ ...note(1, '旧'), revision: 1, status: 'current', successor: null });

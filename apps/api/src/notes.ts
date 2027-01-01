@@ -29,13 +29,13 @@ import {
   getDraftSections,
   getNote,
   getPublicNote,
-  hiddenRelations,
   hideRelation,
   type LikeState,
   type ListConnectionsResult,
   lineAround,
   listBacklinks,
   listConnections,
+  listHiddenRelations,
   listMuted,
   listNotes,
   listTrash,
@@ -284,13 +284,14 @@ const toDraftRelationOutput = ({
 });
 
 const toHiddenRelationOutput = ({
-  relation: { id, kind, condition },
+  relation: { id, kind, condition, source },
   ...connected
 }: PublishedRelation): z.input<typeof hiddenRelation> => ({
   id,
   kind,
   condition,
   note: toConnectedNoteOutput(connected),
+  source,
 });
 
 function toConnectionsOutput({
@@ -462,13 +463,11 @@ export function notesRouter(deps: AppDeps) {
         switch (result.kind) {
           case 'found': {
             const { id, title, version } = result.draft;
-            const hidden = await hiddenRelations(deps, context.viewer, result.draft);
             return {
               id,
               title,
               version,
               relations: result.relations.map(toDraftRelationOutput),
-              hiddenRelations: hidden.map(toHiddenRelationOutput),
             };
           }
           case 'not_found':
@@ -617,6 +616,14 @@ export function notesRouter(deps: AppDeps) {
         const result = await setPin(deps, context.viewer, input.id, false);
         if (result === null) throw errors.NOT_FOUND();
         return result;
+      }),
+    listHiddenRelations: os.notes.listHiddenRelations
+      .use(signedIn(deps))
+      .use(requireScope)
+      .handler(async ({ context, input, errors }) => {
+        const hidden = await listHiddenRelations(deps, context.viewer, input.id);
+        if (hidden === null) throw errors.NOT_FOUND();
+        return { relations: hidden.map(toHiddenRelationOutput) };
       }),
     hideRelation: os.notes.hideRelation
       .use(signedIn(deps))

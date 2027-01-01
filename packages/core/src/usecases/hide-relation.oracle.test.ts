@@ -1,9 +1,11 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import type { NoteRepository } from '../ports/index.js';
-import { hiddenRelations, hideRelation } from './relations.js';
+import { hideRelation, listHiddenRelations } from './relations.js';
 
 const OWNER = '持ち主';
 const WHO = [OWNER, 'ほかの人'] as const;
+/** 一覧を求める人。共同編集者は下書きを読めるが、戻せないので何も見せない */
+const READERS = [OWNER, '共同編集者', 'ほかの人'] as const;
 /** 起点の持ち主から見た関係。付けられたものだけを外せる */
 const TARGETS = ['付けられた', '付けた', 'ない'] as const;
 interface Step {
@@ -22,7 +24,7 @@ const label = (steps: Step[]) =>
 
 oracleProperty({
   id: 'hide-relation',
-  owns: ['src/usecases/relations.ts#hideRelation', 'src/usecases/relations.ts#hiddenRelations'],
+  owns: ['src/usecases/relations.ts#hideRelation', 'src/usecases/relations.ts#listHiddenRelations'],
   law: {
     statement:
       'ほかのノートが付けた関係を外せるのは、付けられたノートの持ち主だけ。自分が付けた関係と、ない関係は外せない。何度送っても、最後に送った状態になり、返す状態は確定した状態と同じ。外したままのものは、あとから戻せるように持ち主にだけ挙げる。',
@@ -40,13 +42,19 @@ oracleProperty({
       return {
         result: allowed ? { hidden: wanted } : null,
         hidden: left,
-        listed: { 持ち主: left, ほかの人: [] },
+        listed: [left, [], null],
       };
     });
   },
   driver: async (steps, observe) => {
     const hidden = new Set<string>();
     const notes = {
+      findDraft: async (id: string) => ({
+        id,
+        ownerId: OWNER,
+        coEditors: [{ id: '共同編集者' }],
+        deletedAt: null,
+      }),
       listRelations: async () =>
         (['付けられた', '付けた'] as const).map((id) => ({
           direction: id === '付けられた' ? 'incoming' : 'outgoing',
@@ -63,18 +71,14 @@ oracleProperty({
       for (const { who, target, hidden: wanted } of steps) {
         const viewer = { kind: 'session', role: 'member', userId: who } as const;
         const result = await hideRelation({ notes }, viewer, '起点', target, wanted);
-        const listedTo = async (userId: string) =>
-          (
-            await hiddenRelations(
-              { notes },
-              { ...viewer, userId },
-              { id: '起点', ownerId: OWNER, deletedAt: null },
-            )
-          ).map(({ relation }) => relation.id);
+        const listed = READERS.map(async (userId) => {
+          const found = await listHiddenRelations({ notes }, { ...viewer, userId }, '起点');
+          return found?.map(({ relation }) => relation.id) ?? null;
+        });
         observe('結果', {
           result,
           hidden: [...hidden],
-          listed: { 持ち主: await listedTo(OWNER), ほかの人: await listedTo('ほかの人') },
+          listed: await Promise.all(listed),
         });
       }
     } catch (error) {
