@@ -104,7 +104,7 @@ export function BaseChooser({
   if (older.length < 2) return null;
   const items = older.map((r) => ({
     value: String(r.number),
-    label: t(r.authorType === 'agent' ? 'optionAi' : 'option', {
+    label: t(revisionAiLabel(r, t) ? 'optionAi' : 'option', {
       number: r.number,
       date: formatDateTime(r.endedAt),
     }),

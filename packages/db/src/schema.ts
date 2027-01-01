@@ -296,6 +296,8 @@ export const notes = pgTable(
     createdAsDailyNote: boolean('created_as_daily_note').notNull().default(false),
     /** ほかの人に引き継いだノートの、最初の持ち主。引き継いでいなければ null。書いたことや公開したことの統計は、この人のものとして数える */
     originalOwnerId: uuid('original_owner_id').references(() => users.id),
+    /** 複製したノートの、もとの下書きに書いた人。版の著者は複製した人になるので別に持つ。内部リンクを解決するとき、版の著者と合わせて使う */
+    inheritedWriterIds: uuid('inherited_writer_ids').array().notNull().default([]),
     createdByType: authorTypeEnum('created_by_type').notNull(),
     lastEditedByType: authorTypeEnum('last_edited_by_type').notNull(),
     /** 下書き（本人だけが見る）のタイトルと本文。ほかの人には公開中の版（published_revision_id）を見せる */

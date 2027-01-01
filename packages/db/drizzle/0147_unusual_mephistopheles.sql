@@ -1,0 +1,1 @@
+ALTER TABLE "notes" ADD COLUMN "inherited_writer_ids" uuid[] DEFAULT '{}' NOT NULL;

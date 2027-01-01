@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { relationPlacesIn } from '../../../../../packages/core/src/domain/relation-place.js';
 import { alternativesOf, judge, reachOf, summarize } from './grade.mjs';
 
 type Citation = { id: string; revision: number; heading: string };
@@ -11,6 +12,7 @@ const base = read('eval-set.json');
 const graph = read('graph-set.json');
 const unasked = read('unasked-set.json');
 const semantic = read('../semantic/eval-set.json');
+const relations = read('relations.json');
 const authored = [...semantic.notes, ...base.notes, ...graph.notes, ...unasked.notes];
 
 /** 評価用のノートを公開したときの、ID・版・見出し。アンカーは見出しの文字のまま */
@@ -47,6 +49,23 @@ const result = (id: string, answer: ReturnType<typeof answered>) => {
   const { verdict, reasons } = judge(question(id), answer, notes);
   return [verdict, ...reasons.map((r: { code: string }) => r.code)];
 };
+
+it('書き手が付けた関係（relations.json）の根拠の文は、両方のノートの 1 つの節にだけある', () => {
+  const placed = (name: string, evidence: string) => {
+    const body: string = authored.find((note) => note.name === name)?.markdown ?? '';
+    const headings = [...body.matchAll(/^## (.+)$/gm)].map(({ index, 1: text = '' }) => ({
+      depth: 2,
+      text,
+      anchor: text,
+      offset: index,
+    }));
+    return relationPlacesIn({ body, headings }).locate({ evidence });
+  };
+  for (const { from, to, source, target } of relations) {
+    expect(placed(from, source), from).toBeTypeOf('object');
+    expect(placed(to, target), to).toBeTypeOf('object');
+  }
+});
 
 describe('同じコードを使う別のシステムとの混同（x10）', () => {
   const right = '棚番が登録されていません。棚番マスターに登録してからやり直します。';

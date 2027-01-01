@@ -619,7 +619,7 @@ export interface LoginAttemptRepository {
  * 作った時点の版とセッションの状態。
  * - empty: タイトルも本文も空。版もセッションもない
  * - session: 人が中身を書いて作った。持ち主の編集セッションを開き、版は区切りのきっかけで作る
- * - revision: AI が中身を書いて作った。人の編集と混ぜないよう、セッションを開かずに版 1 を作る
+ * - revision: AI が中身を書いて作ったか、公開していない AI の編集があるノートを人が複製した。セッションを開かずに版 1 を作る
  */
 export type NoteHistory =
   { kind: 'empty' } | { kind: 'session' } | { kind: 'revision'; revision: NewRevision };
@@ -656,6 +656,12 @@ export interface NoteCreation {
   events: DomainEvent[];
   /** 要求に Idempotency-Key が付いていなければ null */
   idempotency: IdempotencyKey | null;
+  /** 読める人として指定する人。visibility が restricted でなければ空 */
+  readerIds: string[];
+  /** 本文にあるファイルを書き入れた人。初めから書いたものなら作る人、複製ならもとのノートに書き入れた人 */
+  attachmentWriters: AttachmentWriter[];
+  /** 複製なら、もとのノートの下書きに書いた人（持ち主も入る）。初めから書いたものなら空。listWriters が、版を書いた人と合わせて返す */
+  inheritedWriterIds: string[];
 }
 
 /**
@@ -1383,7 +1389,7 @@ export interface NoteRepository {
    * 本文から外しても、完全に消すまで残す。だれの記録もないファイルの扱いは writtenIn に従う。ノートがないか、ID の形が正しくなければ空
    */
   listAttachmentWriters(noteId: string): Promise<AttachmentWriter[]>;
-  /** noteId のノートの版を書いた人の ID（AI の版はトークンの持ち主）。順は決めない。ないか、ID の形が正しくなければ空 */
+  /** noteId のノートの版を書いた人の ID（AI の版はトークンの持ち主）。複製なら、もとのノートに書いた人（inheritedWriterIds）も入る。重なりなしで、順は決めない。ないか、ID の形が正しくなければ空 */
   listWriters(noteId: string): Promise<string[]>;
   /**
    * ids のファイルのうち、どれかのノートの下書き・公開中の版・過去の版の本文が使うもの（attachmentIdsIn）を、重なりなしで返す。

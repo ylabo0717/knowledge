@@ -136,6 +136,8 @@ interface NoteRow {
   revisions: RevisionRow[];
   /** 本文にファイルを書き入れた人（重なりなし） */
   attachmentWriters: AttachmentWriter[];
+  /** 複製したとき、もとの下書きに書いていた人 */
+  inheritedWriterIds: string[];
   /** 公開中の版と、公開するときに変換した HTML。まだ公開していなければ null */
   published: {
     revision: RevisionRow;
@@ -244,7 +246,7 @@ export class MemoryNoteRepository implements NoteRepository {
       dailyDate: c.dailyDate ?? null,
       ...draft,
       visibility: c.visibility,
-      readerIds: [],
+      readerIds: [...c.readerIds],
       coEditorIds: [],
       createdByType: c.authorType,
       lastEditedByType: c.authorType,
@@ -254,7 +256,8 @@ export class MemoryNoteRepository implements NoteRepository {
           ? { editorId: c.ownerId, startedAt: c.at, lastEditedAt: c.at }
           : null,
       revisions: revision ? [revisionRow(revision, draft, c.at)] : [],
-      attachmentWriters: newAttachmentWriters('', c.body, c.ownerId),
+      attachmentWriters: [...c.attachmentWriters],
+      inheritedWriterIds: [...c.inheritedWriterIds],
       published: null,
       lastFeedAt: null,
       audienceWidenedAt: null,
@@ -830,7 +833,7 @@ export class MemoryNoteRepository implements NoteRepository {
 
   async listRevisions(noteId: string, scope: RevisionScope): Promise<RevisionSummary[]> {
     return this.revisionsIn(noteId, scope)
-      .map(({ tags, emoji, aiGenerated, body, relations, agentRevision, ...summary }) => summary)
+      .map(({ tags, emoji, aiGenerated, body, relations, ...summary }) => summary)
       .toReversed();
   }
 
@@ -946,7 +949,9 @@ export class MemoryNoteRepository implements NoteRepository {
   }
 
   async listWriters(noteId: string): Promise<string[]> {
-    return [...new Set((this.lock(noteId)?.revisions ?? []).map((r) => r.authorId))];
+    const row = this.lock(noteId);
+    if (!row) return [];
+    return [...new Set([...row.revisions.map((r) => r.authorId), ...row.inheritedWriterIds])];
   }
 
   /** readableBy の人に並べるノート（isListedFor）なら、その見出し。並べないか持ち主がいなければ null */

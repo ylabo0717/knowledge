@@ -1,5 +1,5 @@
 {
-  "id": "8c18321d-0e19-4d20-b8d1-7be8a8b17d0b",
+  "id": "d29a0386-9efb-4dba-ad27-142e7e620090",
   "prevId": "95cfee39-764c-40f0-adc7-83337d661e6b",
   "version": "7",
   "dialect": "postgresql",
@@ -2583,13 +2583,7 @@
           "name": "token_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": false
-        },
-        "reader_id": {
-          "name": "reader_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "content": {
           "name": "content",
@@ -2601,7 +2595,7 @@
           "name": "reason",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "category": {
           "name": "category",
@@ -2625,13 +2619,7 @@
           "name": "base_version",
           "type": "integer",
           "primaryKey": false,
-          "notNull": false
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "created_at": {
           "name": "created_at",
@@ -2702,29 +2690,12 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
-        },
-        "note_suggestions_reader_id_users_id_fk": {
-          "name": "note_suggestions_reader_id_users_id_fk",
-          "tableFrom": "note_suggestions",
-          "tableTo": "users",
-          "columnsFrom": [
-            "reader_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "note_suggestions_sender": {
-          "name": "note_suggestions_sender",
-          "value": "case when \"note_suggestions\".\"reader_id\" is null then num_nulls(\"note_suggestions\".\"token_id\", \"note_suggestions\".\"base_version\", \"note_suggestions\".\"reason\") = 0 and \"note_suggestions\".\"revision\" is null else num_nonnulls(\"note_suggestions\".\"token_id\", \"note_suggestions\".\"base_version\") = 0 and \"note_suggestions\".\"revision\" is not null end"
-        },
         "note_suggestions_closed": {
           "name": "note_suggestions_closed",
           "value": "num_nulls(\"note_suggestions\".\"closed_by\", \"note_suggestions\".\"closed_at\") = case when \"note_suggestions\".\"status\" = 'open' then 2 else 0 end"
@@ -2980,6 +2951,13 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "inherited_writer_ids": {
+          "name": "inherited_writer_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
         },
         "created_by_type": {
           "name": "created_by_type",

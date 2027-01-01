@@ -1234,6 +1234,13 @@
     "missingFrom": "This link points to “{heading}” in version {from}, but that section isn't in the version you're viewing (version {to}).{toc, select, yes { Choose a section from the contents.} other {}}",
     "changes": "See what changed in the <a>version history</a>."
   },
+  "DuplicateNote": {
+    "duplicate": "Duplicate",
+    "guide": "Creates a draft with the same title, tags, body, and visibility. Likes, comments, and history aren't copied.",
+    "pending": "Duplicating…",
+    "unsaved": "Some changes or attachments couldn't be saved, so the note wasn't duplicated",
+    "failed": "Couldn't duplicate the note. Try again."
+  },
   "TrashButton": {
     "changed": "This note has changed. Reload the page to check the latest version.",
     "unsaved": "The note wasn't moved to trash because you have unsaved changes or attachments",
@@ -1364,7 +1371,7 @@
     "from": "From (−)",
     "to": "To (+)",
     "included": "This comparison combines the changes from version {base} to version {number}, including these versions: ",
-    "aiGuide": "“AI” marks a version written by AI. The date and time show when the version was created. Neither means that the content is correct or still valid.",
+    "aiGuide": "“AI” marks a version written by AI or duplicated from a note with unpublished AI edits. The date and time show when the version was created. Neither means that the content is correct or still valid.",
     "chooseBase": "Compare from",
     "compare": "Compare with this version",
     "legend": "+ marks lines added in version {number} ({inserted, plural, one {# line} other {# lines}}). − marks lines removed from version {base} ({deleted, plural, one {# line} other {# lines}}).",
@@ -1388,6 +1395,7 @@
       "interrupted": "Draft in progress"
     },
     "ai": "Version written by AI",
+    "aiCopied": "Version that includes AI edits from the original note",
     "option": "Version {number} ({date})",
     "optionAi": "Version {number} ({date}, AI)",
     "separator": ", ",

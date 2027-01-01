@@ -40,6 +40,9 @@ export async function publishChapter(
     history: { kind: 'session' },
     events: [],
     idempotency: null,
+    readerIds: [],
+    attachmentWriters: [],
+    inheritedWriterIds: [],
   });
   await notes.publish(id, () => ({
     kind: 'publish',

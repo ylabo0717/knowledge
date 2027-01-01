@@ -28,12 +28,13 @@ export const historyNoteTitle = (
   revisions: readonly { title: string }[],
 ): string => draft?.title ?? revisions[0]?.title ?? '';
 
-/** 版の AI の印。人が書いた版なら null */
+/** 版の AI の印。AI の編集を含まない、人が書いた版なら null */
 export function revisionAiLabel(
-  revision: Pick<RevisionSummary, 'authorType'>,
+  revision: Pick<RevisionSummary, 'authorType' | 'copiedAgentEdits'>,
   t: Words<'Revisions'>,
 ): string | null {
-  return revision.authorType === 'agent' ? t('ai') : null;
+  if (revision.authorType === 'agent') return t('ai');
+  return revision.copiedAgentEdits ? t('aiCopied') : null;
 }
 
 /** URL（/notes/{id}/revisions/{number}）の版の番号。1 以上の整数を、先頭に 0 を付けずに書いたものだけを読み、ほかは null */
