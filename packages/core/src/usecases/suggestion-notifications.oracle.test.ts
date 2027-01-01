@@ -5,6 +5,7 @@ import { listNotifications, type NotificationListDeps } from './notification-lis
 import { type NotifyDeps, notifySuggestion } from './notifications.js';
 
 const OWNER = '持ち主';
+const NEW_OWNER = '新しい持ち主';
 const READER = '読者';
 const at = new Date('2027-01-01T00:00:00Z');
 const session = (userId: string): Viewer => ({ kind: 'session', userId, role: 'member' });
@@ -24,20 +25,21 @@ const runs = (Object.keys(decisions) as Decision[]).flatMap((decision) => [
   ['配信', decision, '配信'] as const,
   ['配信', '配信', decision, '配信', '配信'] as const,
 ]);
-const sequences: readonly (readonly (Decision | '配信')[])[] = [
+const undisturbed: readonly (readonly (Decision | '配信')[])[] = [
   [],
   ['配信'],
   ['配信', '配信'],
   ...runs,
 ];
-/** 一覧を開く前に変わること。「先に持ち主が変わる」だけは、提案が決まる前に起きる */
-const changes = [
-  'なし',
-  '読者が読めなくなる',
-  '持ち主が変わる',
-  '先に持ち主が変わる',
-  'ゴミ箱',
-] as const;
+/** 持ち主の交代が、どの時点で起きても調べる */
+const sequences: readonly (readonly (Decision | '配信' | '交代')[])[] = undisturbed.flatMap(
+  (steps) => [
+    steps,
+    ...[...steps, null].map((_, i) => [...steps.slice(0, i), '交代' as const, ...steps.slice(i)]),
+  ],
+);
+/** 一覧を開く前に変わること */
+const changes = ['なし', '読者が読めなくなる', 'ゴミ箱'] as const;
 /** だれが出した提案か。書き手の AI の提案は、トークンの持ち主が書き手になる */
 const senders = ['読者', '書き手の AI'] as const;
 
@@ -61,7 +63,7 @@ async function play({ sender, change, sequence }: History) {
     }) as unknown as Suggestion;
   let ownerId = OWNER;
   let trashed = false;
-  let readable = [OWNER, READER];
+  let readable = [OWNER, NEW_OWNER, READER];
   type Added = Parameters<NotifyDeps['notifications']['add']>[0];
   const rows: (Added[number] & { read: boolean })[] = [];
   const deps = {
@@ -114,13 +116,10 @@ async function play({ sender, change, sequence }: History) {
 
   for (const step of sequence) {
     if (step === '配信') await notifySuggestion(deps, 'n-1', 's-1');
-    else {
-      if (change === '先に持ち主が変わる') ownerId = '新しい持ち主';
-      status = decisions[step];
-    }
+    else if (step === '交代') ownerId = NEW_OWNER;
+    else status = decisions[step];
   }
-  if (change === '読者が読めなくなる') readable = [OWNER];
-  if (change === '持ち主が変わる' || change === '先に持ち主が変わる') ownerId = '新しい持ち主';
+  if (change === '読者が読めなくなる') readable = [OWNER, NEW_OWNER];
   if (change === 'ゴミ箱') trashed = true;
   const shown = async (userId: string) => {
     const { items } = await listNotifications(deps, session(userId), { limit: 20 });
@@ -135,9 +134,10 @@ async function play({ sender, change, sequence }: History) {
   };
   return {
     [OWNER]: await shown(OWNER),
+    [NEW_OWNER]: await shown(NEW_OWNER),
     [READER]: await shown(READER),
     // 一覧に出ないまま未読で残る行は、ベルの数を数えるたびに読み直される
-    持ち主の未読の行: rows.filter((n) => n.recipientId === OWNER && !n.read).length,
+    届いた知らせの未読の行: rows.filter((n) => n.kind === 'suggested' && !n.read).length,
   };
 }
 
@@ -152,7 +152,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      '読者の修正提案は、まだ決まっていない間だけ、届いたことをノートの持ち主に 1 件で見せる。書き手が決めたことは、送った人に結果だけを 1 件で見せ、だれが決めたかは見せない。取り下げた提案と、書き手の AI の提案は、だれにも知らせない。読めないノートと、もう自分のものでないノートに届いた知らせは見せない。閉じた提案が届いた通知は、未読のまま残さない。',
+      '読者の修正提案は、まだ決まっていない間だけ、届いたことを、配るときのノートの持ち主に 1 件で見せる。書き手が決めたことは、送った人に結果だけを 1 件で見せ、だれが決めたかは見せない。取り下げた提案と、書き手の AI の提案は、だれにも知らせない。読めないノートと、もう自分のものでないノートに届いた知らせは見せない。閉じた提案が届いた通知は、未読のまま残さない。',
     authority: 'packages/contract の GET /notifications の説明',
     limits:
       '同じ鍵の通知を 1 つだけ残すことは、接続口の共通テストが確かめる。ここでは約束のとおりに動く偽物を使う',
@@ -161,27 +161,27 @@ oracleProperty({
   label: ({ sender, change, sequence }) =>
     `${sender}・${change}・${sequence.join('→') || '配る前'}`,
   model: ({ sender, change, sequence }) => {
-    const place = sequence.findIndex((step) => step !== '配信');
-    const decision = sequence[place];
-    // 届いた知らせは、閉じたあとの配信で既読になる
-    const arrived =
-      sender === '読者' &&
-      sequence[0] === '配信' &&
-      (place === -1 || place === sequence.length - 1);
-    const nobody = { [OWNER]: [], [READER]: [], 持ち主の未読の行: arrived ? 1 : 0 };
-    if (sender !== '読者' || change === 'ゴミ箱') return nobody;
-    if (decision === undefined || decision === '配信') {
-      const told =
-        sequence.length > 0 && change !== '持ち主が変わる' && change !== '先に持ち主が変わる';
-      return { ...nobody, [OWNER]: told ? [`${READER}から届いた`] : [] };
+    let owner = OWNER;
+    let decision: Decision | null = null;
+    // 初めて配ったときの持ち主に届く。閉じたあとの配信で既読になる
+    let arrivedTo: string | null = null;
+    let closedSeen = false;
+    for (const step of sequence) {
+      if (step === '交代') owner = NEW_OWNER;
+      else if (step !== '配信') decision = step;
+      else if (decision === null) arrivedTo ??= owner;
+      else closedSeen = true;
     }
-    const told = sequence.length > place + 1 && decision !== '取り下げ';
+    if (sender !== '読者') arrivedTo = null;
+    const visible = change !== 'ゴミ箱' && decision === null && arrivedTo === owner;
+    const told =
+      sender === '読者' && change === 'なし' && closedSeen && decision && decision !== '取り下げ';
+    const arrived = (to: string) => (visible && arrivedTo === to ? [`${READER}から届いた`] : []);
     return {
-      ...nobody,
-      [READER]:
-        told && change !== '読者が読めなくなる'
-          ? [`${decisions[decision]}（${DECIDED_FIELDS}）`]
-          : [],
+      [OWNER]: arrived(OWNER),
+      [NEW_OWNER]: arrived(NEW_OWNER),
+      [READER]: told ? [`${decisions[decision as Decision]}（${DECIDED_FIELDS}）`] : [],
+      届いた知らせの未読の行: arrivedTo !== null && !closedSeen ? 1 : 0,
     };
   },
   driver: async (history, observe) => observe('一覧', await play(history).catch(String)),
@@ -195,7 +195,23 @@ oracleProperty({
       corrupt: () => [
         {
           checkpoint: '一覧',
-          value: { [OWNER]: [`${READER}から届いた`], [READER]: [], 持ち主の未読の行: 1 },
+          value: {
+            [OWNER]: [`${READER}から届いた`],
+            [NEW_OWNER]: [],
+            [READER]: [],
+            届いた知らせの未読の行: 1,
+          },
+        },
+      ],
+    },
+    {
+      name: '提案が来た時点の持ち主に知らせる',
+      history: { enumerated: '読者・なし・交代→配信' },
+      law: '知らせる相手と内容',
+      corrupt: () => [
+        {
+          checkpoint: '一覧',
+          value: { [OWNER]: [], [NEW_OWNER]: [], [READER]: [], 届いた知らせの未読の行: 1 },
         },
       ],
     },

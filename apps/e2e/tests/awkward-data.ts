@@ -419,6 +419,17 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
     data: { name: UNBROKEN, scopes: ['notes:write', 'notes:suggest'], expiresInDays: 1 },
   });
   await suggestAwkwardly(owner, note, token.secret);
+  // 長い名前の読者から届き、持ち主の通知と編集画面に並ぶ案
+  await call(other, 'POST', `/notes/${note}/reader-suggestions`, {
+    data: {
+      exact: '2 つめのタスク',
+      prefix: 'のタスク\n',
+      suffix: '\nまとめ',
+      revision: 2,
+      replacement: `2 つめの ${UNBROKEN}`,
+      reason: LONG_URL,
+    },
+  });
   const suggest = (replacement: string) =>
     call<{ id: string }>(owner, 'POST', `/notes/${theirs}/reader-suggestions`, {
       data: {
@@ -458,7 +469,9 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
     const kinds = news.items
       .filter((item) => item.note.id === note)
       .map(({ kind, onComment }) => (onComment ? `${kind} on comment` : kind));
-    expect(kinds).toEqual(expect.arrayContaining(['comment', 'like', 'like on comment']));
+    expect(kinds).toEqual(
+      expect.arrayContaining(['comment', 'like', 'like on comment', 'suggested']),
+    );
     expect(news.items).toContainEqual(expect.objectContaining({ kind: 'suggestion_decided' }));
   }).toPass();
   await failingWebhook(owner);
