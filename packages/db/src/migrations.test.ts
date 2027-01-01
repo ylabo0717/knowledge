@@ -1423,3 +1423,23 @@ it.skipIf(!baseUrl)(
     );
   },
 );
+
+it.skipIf(!baseUrl)(
+  '0144 より前の版は、それまでのいちばん新しい AI の版を引き継いでいるとする',
+  async () => {
+    await acrossMigration(
+      143,
+      async (sql, owner) => {
+        const id = await insertNote(sql, owner);
+        for (const [i, type] of ['human', 'agent', 'human', 'agent'].entries())
+          await sql`insert into note_revisions
+            (id, note_id, number, title, body, author_id, author_type, started_at, ended_at, chars_added, chars_removed, trigger)
+            values (gen_random_uuid(), ${id}, ${i + 1}, '', '', ${owner}, ${type}::author_type, now(), now(), 0, 0, 'idle')`;
+      },
+      async (sql) => {
+        const rows = await sql`select agent_revision from note_revisions order by number`;
+        expect(rows.map((r) => r.agent_revision)).toEqual([null, 2, 2, 4]);
+      },
+    );
+  },
+);

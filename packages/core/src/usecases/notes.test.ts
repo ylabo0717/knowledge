@@ -248,7 +248,13 @@ const locked = ({
   body: '前の本文',
   relations: [],
   session: null,
-  latestRevision: { id: 'r-2', number: 2, body: '前の本文', authorType: 'human' },
+  latestRevision: {
+    id: 'r-2',
+    number: 2,
+    body: '前の本文',
+    authorType: 'human',
+    agentRevision: null,
+  },
   publishedRevision: publishedRevision && {
     id: 'r-published',
     authorType: 'human',
@@ -837,6 +843,7 @@ describe('createNote', () => {
         charsAdded: 5,
         charsRemoved: 0,
         trigger: 'agent',
+        agentRevision: 1,
       },
     });
   });
@@ -1740,7 +1747,13 @@ describe('updateNote', () => {
       locked({
         body: '人が書いた本文\n追記',
         session,
-        latestRevision: { id: 'r-2', number: 2, body: '人が書いた本文', authorType: 'human' },
+        latestRevision: {
+          id: 'r-2',
+          number: 2,
+          body: '人が書いた本文',
+          authorType: 'human',
+          agentRevision: null,
+        },
       }),
     );
     await updateNote(deps, agent, 'n-1', 3, { body: 'AI が直した本文' });
@@ -1760,6 +1773,7 @@ describe('updateNote', () => {
         charsAdded: 2,
         charsRemoved: 0,
         trigger: 'interrupted',
+        agentRevision: null,
       },
       revision: {
         id: expect.any(String),
@@ -1773,6 +1787,7 @@ describe('updateNote', () => {
         charsAdded: 8,
         charsRemoved: 9,
         trigger: 'agent',
+        agentRevision: 4,
       },
     });
     if (update.history.kind !== 'standalone' || update.history.interrupted === null) {
@@ -2039,6 +2054,7 @@ describe('publishNote', () => {
                 tags: [],
                 emoji: null,
                 aiGenerated: false,
+                agentRevision: null,
               };
         const row = locked({
           ...note,
@@ -2093,6 +2109,7 @@ describe('publishNote', () => {
         charsAdded: 6,
         charsRemoved: 0,
         trigger: 'publish',
+        agentRevision: null,
       },
       // 公開する版の HTML は、いまの下書きの本文を変換して作る
       renderedHtml: '<p>前の本文\n<a href="/users/u-bob">@bob</a> #c</p>',
@@ -2136,7 +2153,13 @@ describe('publishNote', () => {
       locked({
         body: '見せた行\n足した行',
         session,
-        latestRevision: { id: 'r-3', number: 3, body: '作業途中の行', authorType: 'human' },
+        latestRevision: {
+          id: 'r-3',
+          number: 3,
+          body: '作業途中の行',
+          authorType: 'human',
+          agentRevision: null,
+        },
         publishedRevision: {
           number: 2,
           title: '',
@@ -2425,7 +2448,13 @@ describe('publishNote', () => {
   });
 
   it('公開のイベントには、公開した版を書いたのが人か AI かを載せる。押したのが人か AI かではない', async () => {
-    const agentRevision = { id: 'r-2', number: 2, body: 'AI の本文', authorType: 'agent' as const };
+    const agentRevision = {
+      id: 'r-2',
+      number: 2,
+      body: 'AI の本文',
+      authorType: 'agent' as const,
+      agentRevision: 2,
+    };
     const cases = [
       // AI が書いた最新の版を、人が公開する
       {
@@ -2471,7 +2500,13 @@ describe('publishNote', () => {
       }),
       // 公開のあとに版ができたが、中身は公開中の版と同じ
       locked({
-        latestRevision: { id: 'r-3', number: 3, body: '前の本文', authorType: 'human' },
+        latestRevision: {
+          id: 'r-3',
+          number: 3,
+          body: '前の本文',
+          authorType: 'human',
+          agentRevision: null,
+        },
         publishedRevision: { number: 2, ...same },
       }),
       locked({ title: '', body: '', latestRevision: null }),
@@ -2624,7 +2659,7 @@ describe('publishNote', () => {
         locked({
           body,
           session,
-          latestRevision: { id: 'r-2', number: 2, body, authorType: 'human' },
+          latestRevision: { id: 'r-2', number: 2, body, authorType: 'human', agentRevision: null },
           publishedRevision: {
             number: 1,
             title: '前のタイトル',
@@ -3182,7 +3217,13 @@ describe('closeIdleSessions', () => {
         ownerId: 'u-writer',
         body: '前の本文\n追記',
         session: idle,
-        latestRevision: { id: 'r-2', number: 2, body: '前の本文', authorType: 'human' },
+        latestRevision: {
+          id: 'r-2',
+          number: 2,
+          body: '前の本文',
+          authorType: 'human',
+          agentRevision: null,
+        },
       }),
     });
     await closeIdleSessions(deps);
@@ -3200,6 +3241,7 @@ describe('closeIdleSessions', () => {
         charsAdded: 2,
         charsRemoved: 0,
         trigger: 'idle',
+        agentRevision: null,
       },
       next: null,
       at,
@@ -3987,6 +4029,7 @@ describe('版の履歴と復元', () => {
     emoji: null,
     aiGenerated: false,
     relations: [],
+    agentRevision: null,
     body: `${number} の本文`,
     author: { id: human.userId, handle: 'owner', displayName: '持ち主', disabled: false },
     authorType: 'human',
@@ -4047,6 +4090,7 @@ describe('版の履歴と復元', () => {
               number: count,
               body: String(revisions.at(-1)),
               authorType: op.kind === 'revert' ? 'agent' : 'human',
+              agentRevision: op.kind === 'revert' ? count : null,
             }
           : null,
         publishedRevision:
@@ -4357,7 +4401,13 @@ describe('版の履歴と復元', () => {
         ...access,
         title: '3 の題',
         body: '3 の本文',
-        latestRevision: { id: 'r-3', number: 3, body: '3 の本文', authorType: 'agent' },
+        latestRevision: {
+          id: 'r-3',
+          number: 3,
+          body: '3 の本文',
+          authorType: 'agent',
+          agentRevision: 3,
+        },
         publishedRevision: published
           ? {
               number: 2,
@@ -4569,6 +4619,7 @@ describe('版の履歴と復元', () => {
             charsAdded: 7,
             charsRemoved: 4,
             trigger: 'restore',
+            agentRevision: null,
           },
         },
         events: [
@@ -4589,7 +4640,13 @@ describe('版の履歴と復元', () => {
         locked({
           body: '3 の本文\n書きかけ',
           session,
-          latestRevision: { id: 'r-3', number: 3, body: '3 の本文', authorType: 'agent' },
+          latestRevision: {
+            id: 'r-3',
+            number: 3,
+            body: '3 の本文',
+            authorType: 'agent',
+            agentRevision: 3,
+          },
         }),
       );
       await restoreRevision(deps, human, 'n-1', 1, 3);

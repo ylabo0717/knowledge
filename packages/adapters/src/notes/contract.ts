@@ -120,6 +120,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
       charsAdded: 0,
       charsRemoved: 0,
       trigger: 'agent',
+      agentRevision: null,
       ...over,
     });
 
@@ -976,107 +977,30 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         });
       });
 
-      // 人・AI の書き込み、版の復元、公開を 3 手まで並べたすべての順番で、AI の書いたものが公開されずに残っているかを、並びから決めた答えと比べる
-      it.each([true, false])(
-        'AI が公開のあとに書いたことは、AI が書く前の版に戻すか、次に公開するまで残る（公開したことがある: %s）',
-        async (everPublished) => {
+      // どの書き込みで番号がどう決まるかは、中核の agent-edits.oracle.test.ts が調べる
+      it.each([
+        { agentRevision: null, body: '直した本文', edited: false },
+        { agentRevision: 1, body: '直した本文', edited: false },
+        { agentRevision: 2, body: '直した本文', edited: true },
+        { agentRevision: 2, body: '公開した本文', edited: false },
+      ])(
+        '最新の版に残る AI の書き込みが公開中の版より新しく、内容も違うときだけ、公開のあとに AI が書いたとする（$agentRevision・$body）',
+        async ({ agentRevision, body, edited }) => {
           const f = await create();
-          const steps = [
-            'human',
-            'agent',
-            'undo',
-            'restoreFirst',
-            'restoreAgent',
-            'publish',
-          ] as const;
-          const orders: ((typeof steps)[number] | 'agentRestoresFirst')[][] = [
-            [],
-            // 戻したあとに、もう一度 AI か人が書いた順番
-            ['agent', 'restoreFirst', 'agent', 'restoreFirst'],
-            ['agent', 'restoreFirst', 'agent', 'human'],
-            ['agent', 'restoreFirst', 'human', 'restoreAgent'],
-            ['agent', 'publish', 'agent', 'restoreFirst'],
-            // AI の復元は、人の続きを消した AI の書き込み
-            ['human', 'human', 'agentRestoresFirst'],
-            ['human', 'agentRestoresFirst', 'human'],
-            ['agent', 'agentRestoresFirst', 'human'],
-            ['human', 'agentRestoresFirst', 'human', 'restoreFirst'],
-          ];
-          for (const order of orders) {
-            if (order.length < 3) orders.push(...steps.map((step) => [...order, step]));
-            const c = everPublished
-              ? await published(f, { title: '題', body: '元の本文' })
-              : creation(f, {
-                  title: '題',
-                  body: '元の本文',
-                  history: {
-                    kind: 'revision',
-                    revision: revision(f, { authorType: 'human', tokenId: null }),
-                  },
-                });
-            if (!everPublished) await f.repository.create(c);
-            let version = everPublished ? 1 : 0;
-            let shown = everPublished ? '元の本文' : null;
-            let body = '元の本文';
-            /** 公開のあとに、AI の書いたものが入った下書きの内容。人が続きを書いた内容も含む */
-            let byAgent = false;
-            let agentBody: string | null = null;
-            let agentUnpublished = false;
-            for (const step of order) {
-              if (step === 'publish') {
-                const row = await lockedRow(f, c.id);
-                const number = (row?.latestRevision?.number ?? 0) + 1;
-                await publish(
-                  f,
-                  c.id,
-                  publication(f, c.id, row?.session ? { number } : { revision: null }),
-                );
-                shown = body;
-                byAgent = false;
-                agentUnpublished = false;
-                continue;
-              }
-              version += 1;
-              if (step === 'agent') {
-                body = agentBody = `agent ${version}`;
-                byAgent = agentUnpublished = true;
-              } else if (step === 'agentRestoresFirst') {
-                body = '元の本文';
-                byAgent = agentUnpublished = true;
-              } else if (step === 'restoreAgent') {
-                body = agentBody ?? body;
-                byAgent = agentUnpublished;
-              } else if (step === 'restoreFirst') {
-                body = '元の本文';
-                byAgent = false;
-              } else {
-                body = step === 'undo' ? (shown ?? body) : `human ${version}`;
-              }
-              const restores = step === 'restoreFirst' || step === 'restoreAgent';
-              await f.repository.update(c.id, (current) =>
-                write(f, {
-                  version,
-                  title: '題',
-                  body,
-                  history:
-                    step === 'agent' || step === 'agentRestoresFirst'
-                      ? standaloneWrite(f, current, step === 'agent' ? {} : { trigger: 'restore' })
-                      : restores
-                        ? standaloneWrite(f, current, {
-                            authorType: 'human',
-                            tokenId: null,
-                            trigger: 'restore',
-                          })
-                        : autosaveBy(f.owner.id, later),
-                }),
-              );
-            }
-            const draft = await f.repository.findDraft(c.id);
-            expect({ order, edits: draft?.hasUnpublishedAgentEdits }).toEqual({
-              order,
-              edits: byAgent && body !== shown,
-            });
-          }
+          const c = await published(f, { title: '題', body: '公開した本文' });
+          await f.repository.update(c.id, (current) =>
+            write(f, {
+              title: '題',
+              body,
+              history: standaloneWrite(f, current, { agentRevision }),
+            }),
+          );
+          expect(await f.repository.findDraft(c.id)).toMatchObject({
+            hasUnpublishedAgentEdits: edited,
+          });
+          // 次の版に引き継ぐのと、前の版に戻すのに使う
+          expect(await lockedRow(f, c.id)).toMatchObject({ latestRevision: { agentRevision } });
+          expect(await f.repository.findRevision(c.id, 2, 'all')).toMatchObject({ agentRevision });
         },
       );
 
@@ -1085,7 +1009,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         const c = creation(f, {
           authorType: 'agent',
           body: 'AI の本文',
-          history: { kind: 'revision', revision: revision(f, {}) },
+          history: { kind: 'revision', revision: revision(f, { agentRevision: 1 }) },
         });
         await f.repository.create(c);
         await f.repository.update(c.id, () => write(f, { title: '題', body: '人の続き' }));
@@ -1493,6 +1417,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           aiGenerated: true,
           body: '二の本文',
           relations: [],
+          agentRevision: null,
         });
         expect(await f.repository.findRevision(c.id, 1, 'all')).toMatchObject({
           title: '一の題',

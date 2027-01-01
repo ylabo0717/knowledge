@@ -185,22 +185,6 @@ function inDraftState(draft: NoteDraft, state: DraftState): boolean {
   }
 }
 
-/** 公開のあとに AI が書いたものが、下書きに残っているか。人が最後の復元で AI が書く前の版の内容に戻していれば、残っていない（AI が復元したときは、それも AI の書き込み） */
-function agentEditsRemain({ revisions, published }: NoteRow): boolean {
-  const byAgent = revisions.filter(
-    ({ number, authorType }) =>
-      authorType === 'agent' && number > (published?.revision.number ?? 0),
-  );
-  const first = byAgent[0];
-  const last = byAgent.at(-1);
-  if (first === undefined || last === undefined) return false;
-  const restored = revisions.findLast(({ trigger }) => trigger === 'restore');
-  if (restored === undefined || restored.number <= last.number) return true;
-  return !revisions.some(
-    (earlier) => earlier.number < first.number && sameContent(earlier, restored),
-  );
-}
-
 /**
  * メモリーに持つノート。テストや手元の試行で使う。
  * 1 つのプロセスの中で、decide の前後に await を挟まないので、読み直しから書き込みまでがほかの操作と混ざらない
@@ -371,7 +355,9 @@ export class MemoryNoteRepository implements NoteRepository {
       version: row.version,
       publishedRevision: row.published?.revision.number ?? null,
       hasUnpublishedChanges,
-      hasUnpublishedAgentEdits: hasUnpublishedChanges && agentEditsRemain(row),
+      hasUnpublishedAgentEdits:
+        hasUnpublishedChanges &&
+        (row.revisions.at(-1)?.agentRevision ?? 0) > (row.published?.revision.number ?? 0),
       relationsChanged: !sameRelations(row.relations, row.published?.revision.relations ?? []),
       pinned: row.pinned,
       acceptsComments: row.acceptsComments,
@@ -817,7 +803,7 @@ export class MemoryNoteRepository implements NoteRepository {
 
   async listRevisions(noteId: string, scope: RevisionScope): Promise<RevisionSummary[]> {
     return this.revisionsIn(noteId, scope)
-      .map(({ tags, emoji, aiGenerated, body, relations, ...summary }) => summary)
+      .map(({ tags, emoji, aiGenerated, body, relations, agentRevision, ...summary }) => summary)
       .toReversed();
   }
 
@@ -1405,6 +1391,7 @@ const revisionRow = (
   tokenId: revision.tokenId,
   authorType: revision.authorType,
   trigger: revision.trigger,
+  agentRevision: revision.agentRevision,
   charsAdded: revision.charsAdded,
   charsRemoved: revision.charsRemoved,
   startedAt: revision.startedAt,
@@ -1457,7 +1444,13 @@ const forUpdate = (row: NoteRow): Omit<NoteForUpdate, 'readers' | 'coEditors'> =
     sessionGeneration: row.sessionGeneration,
     session: row.session,
     latestRevision: latest
-      ? { id: latest.id, number: latest.number, body: latest.body, authorType: latest.authorType }
+      ? {
+          id: latest.id,
+          number: latest.number,
+          body: latest.body,
+          authorType: latest.authorType,
+          agentRevision: latest.agentRevision,
+        }
       : null,
     publishedRevision: published
       ? {

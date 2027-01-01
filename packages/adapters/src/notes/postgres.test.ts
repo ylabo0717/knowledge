@@ -127,6 +127,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             charsAdded: 2,
             charsRemoved: 0,
             trigger: 'agent',
+            agentRevision: 1,
           },
         },
         events: [{ type: 'note.revision_created', noteId: id, revisionId }],
@@ -433,6 +434,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         charsAdded: 1,
         charsRemoved: 2,
         trigger: 'agent' as const,
+        agentRevision: null,
         ...over,
       });
 
@@ -609,6 +611,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           charsAdded: 4,
           charsRemoved: 0,
           trigger: 'idle' as const,
+          agentRevision: null,
         };
         const events = [
           { type: 'note.revision_created' as const, noteId: c.id, revisionId: revision.id },
@@ -686,6 +689,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           charsAdded: 2,
           charsRemoved: 0,
           trigger: 'publish' as const,
+          agentRevision: null,
         };
         return {
           revision,
@@ -819,6 +823,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             charsAdded: 2,
             charsRemoved: 0,
             trigger: 'publish',
+            agentRevision: null,
           },
           renderedHtml: '<p>本文</p>',
           excerpt: '本文',
@@ -1815,6 +1820,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
                 charsAdded: 0,
                 charsRemoved: 0,
                 trigger: 'publish',
+                agentRevision: null,
               },
             });
             await testDb.untilWaiting(1);

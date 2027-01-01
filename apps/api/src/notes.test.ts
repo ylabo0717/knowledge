@@ -5620,6 +5620,27 @@ describe('版の履歴と復元', () => {
       await expectProblem(await restoreRevision(s, id, 2, cookie, '*'), 400, 'BAD_REQUEST');
     });
 
+    it('AI の書き込みの間に人が書いた版へ戻すと、AI が書いたものは下書きに残っていないと返す', async () => {
+      const s = setup();
+      const alice = s.user('alice');
+      const cookie = await alice.session();
+      const id = await s.createPublished(cookie, { title: '手順', markdown: '公開した本文' });
+      const write = async (auth: string, version: string, markdown: string) =>
+        expect((await s.patch(`/notes/${id}`, auth, version, { markdown })).status).toBe(200);
+      const edited = async (res: Response) => {
+        expect(res.status).toBe(200);
+        return ((await res.json()) as { hasUnpublishedAgentEdits: boolean })
+          .hasUnpublishedAgentEdits;
+      };
+      await write(alice.token(), '0', 'AI の 1 回目');
+      expect(await edited(await restoreRevision(s, id, 1, cookie, '1'))).toBe(false);
+      await write(cookie, '2', '人の本文');
+      // 書く前に、人の本文が版 4 になる
+      await write(alice.token(), '3', 'AI の 2 回目');
+      expect(await edited(await restoreRevision(s, id, 2, cookie, '4'))).toBe(true);
+      expect(await edited(await restoreRevision(s, id, 4, cookie, '5'))).toBe(false);
+    });
+
     it('持ち主は 200 で版の題と本文に戻し、下書きを返す。戻した内容は restore の版になり、公開中の版は変えない', async () => {
       const s = await withHistory();
       const { request, user, cookie, id } = s;

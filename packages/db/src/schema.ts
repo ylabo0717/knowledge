@@ -420,6 +420,8 @@ export const noteRevisions = pgTable(
     charsAdded: integer('chars_added').notNull(),
     charsRemoved: integer('chars_removed').notNull(),
     trigger: revisionTriggerEnum('trigger').notNull(),
+    /** 版の内容に残っている、いちばん新しい AI の書き込みの版の番号（中核の NewRevision と同じ）。なければ null */
+    agentRevision: integer('agent_revision'),
     /** 公開するときにフィードに流したか */
     feedWorthy: boolean('feed_worthy').notNull().default(false),
     /**
