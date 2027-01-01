@@ -11,6 +11,8 @@ import {
   isPreviewable,
   isReadableContentType,
   type PreviewState,
+  type StoredImage,
+  smallImageWidth,
   writerLookup,
 } from '@knowledge/core';
 import { MemoryStorageCleanupRepository } from '../storage-cleanups/memory.js';
@@ -27,6 +29,8 @@ export class MemoryAttachmentRepository implements AttachmentRepository {
   private readonly rows = new Map<string, Attachment>();
   private readonly contents = new Map<string, AttachmentContentResult>();
   private readonly previews = new Map<string, PreviewResult>();
+  /** 小さくした写真。本体のまま送ると決めたものは null */
+  private readonly smallImages = new Map<string, StoredImage | null>();
   /** 後ろへ回したファイルの ID と、最後に回した日時 */
   private readonly postponedContents = new Map<string, Date>();
   private readonly postponedPreviews = new Map<string, Date>();
@@ -53,7 +57,8 @@ export class MemoryAttachmentRepository implements AttachmentRepository {
   async usesStorageKey(storageKey: string): Promise<boolean> {
     return (
       [...this.rows.values()].some((a) => a.storageKey === storageKey) ||
-      [...this.previews.values()].flatMap(previewKeys).includes(storageKey)
+      [...this.previews.values()].flatMap(previewKeys).includes(storageKey) ||
+      [...this.smallImages.values()].some((small) => small?.storageKey === storageKey)
     );
   }
 
@@ -66,7 +71,14 @@ export class MemoryAttachmentRepository implements AttachmentRepository {
     const hasWritten = writerLookup(writers);
     return [...this.rows.values()].flatMap((a) =>
       hasWritten({ attachmentId: a.id, writerId: a.uploaderId })
-        ? [{ attachmentId: a.id, kind: attachmentKind(a.contentType), imageSize: a.imageSize }]
+        ? [
+            {
+              attachmentId: a.id,
+              kind: attachmentKind(a.contentType),
+              imageSize: a.imageSize,
+              smallWidth: smallImageWidth(a),
+            },
+          ]
         : [],
     );
   }
@@ -192,6 +204,27 @@ export class MemoryAttachmentRepository implements AttachmentRepository {
     return result ? structuredClone(result) : { status: 'pending' };
   }
 
+  async listPendingSmallImages(limit: number): Promise<Attachment[]> {
+    return this.pending(
+      limit,
+      this.postponedPreviews,
+      (a) => smallImageWidth(a) !== null && !this.smallImages.has(a.id),
+    );
+  }
+
+  async saveSmallImage(id: string, image: StoredImage | null, _at: Date): Promise<boolean> {
+    const row = this.rows.get(id);
+    if (row === undefined || smallImageWidth(row) === null) return false;
+    if (this.smallImages.has(id)) return false;
+    if (image !== null && !this.storageCleanups.take(image.storageKey)) return false;
+    this.smallImages.set(id, structuredClone(image));
+    return true;
+  }
+
+  async findSmallImage(id: string): Promise<StoredImage | null> {
+    return structuredClone(this.smallImages.get(id) ?? null);
+  }
+
   async uploadedBytes(uploaderId: string): Promise<number> {
     return this.totals((a) => a.uploaderId === uploaderId).bytes;
   }
@@ -238,9 +271,11 @@ export class MemoryAttachmentRepository implements AttachmentRepository {
       const content = this.contents.get(id);
       if (isReadableContentType(row.contentType) && content === undefined) continue;
       const preview = this.previews.get(id);
+      const small = this.smallImages.get(id);
       this.rows.delete(id);
       this.contents.delete(id);
       this.previews.delete(id);
+      this.smallImages.delete(id);
       this.postponedContents.delete(id);
       this.postponedPreviews.delete(id);
       this.contentFailures.delete(id);
@@ -253,6 +288,7 @@ export class MemoryAttachmentRepository implements AttachmentRepository {
       for (const key of preview ? previewKeys(preview) : []) {
         await this.storageCleanups.reserve(key, at);
       }
+      if (small) await this.storageCleanups.reserve(small.storageKey, at);
       this.events.push({ type: 'attachment.deleted', attachmentId: id });
       deleted++;
     }

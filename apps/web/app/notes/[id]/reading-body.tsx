@@ -254,6 +254,18 @@ function zoomButton(label: string, t: Words<'Figure'>, locale: Locale): HTMLButt
 }
 
 /**
+ * 画像の本体の縦横。小さくした写真も並べた画像（srcset）は、読み込んだ縦横が本体のものではないので、書いてある縦横（本体のもの）を使う。
+ * ほかは読み込んだ縦横を使い、まだ読み込んでいなければ書いてある縦横を使う（「使い方」の写真には、画素の半分の縦横が書いてある）
+ */
+function originalSize(image: HTMLImageElement): { width: number; height: number } {
+  const onlyOriginal = image.srcset === '';
+  return {
+    width: (onlyOriginal && image.naturalWidth) || Number(image.getAttribute('width')),
+    height: (onlyOriginal && image.naturalHeight) || Number(image.getAttribute('height')),
+  };
+}
+
+/**
  * 押された所（clicked）が図か「拡大」なら、拡大して見せる図。リンク付きの画像そのものはリンクに任せる（null）
  */
 function zoomTargetOf(clicked: Element, t: Words<'Figure'>): ZoomTarget | null {
@@ -268,12 +280,8 @@ function zoomTargetOf(clicked: Element, t: Words<'Figure'>): ZoomTarget | null {
       trigger: imageButton,
       title: image.alt || t('image'),
       caption: image.closest('figure')?.querySelector('figcaption')?.textContent ?? null,
-      // まだ読み込んでいない画像は、書いてある縦横を使う
-      natural: {
-        width: image.naturalWidth || Number(image.getAttribute('width')),
-        height: image.naturalHeight || Number(image.getAttribute('height')),
-      },
-      figure: { kind: 'image', src: image.currentSrc || image.src, alt: image.alt },
+      natural: originalSize(image),
+      figure: { kind: 'image', src: image.src, alt: image.alt },
     };
   }
   // Mermaid の図。図の中のリンクはリンクに任せる

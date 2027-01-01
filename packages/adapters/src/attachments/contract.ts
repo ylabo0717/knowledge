@@ -252,10 +252,18 @@ export function describeAttachmentRepository(
         new Map([
           [
             image.id,
-            { attachmentId: image.id, kind: 'image', imageSize: { width: 1280, height: 720 } },
+            {
+              attachmentId: image.id,
+              kind: 'image',
+              imageSize: { width: 1280, height: 720 },
+              smallWidth: null,
+            },
           ],
-          [unknown.id, { attachmentId: unknown.id, kind: 'image', imageSize: null }],
-          [pdf.id, { attachmentId: pdf.id, kind: 'file', imageSize: null }],
+          [
+            unknown.id,
+            { attachmentId: unknown.id, kind: 'image', imageSize: null, smallWidth: null },
+          ],
+          [pdf.id, { attachmentId: pdf.id, kind: 'file', imageSize: null, smallWidth: null }],
         ]),
       );
       expect(await f.repository.findUploaded(writtenBy(other))).toEqual([]);
@@ -592,6 +600,82 @@ export function describeAttachmentRepository(
       });
     });
 
+    describe('小さくした写真', () => {
+      const at = new Date('2027-01-01T10:00:00+09:00');
+      const photo = (f: AttachmentRepositoryFixture, second = 1): Attachment => ({
+        ...attachment(f),
+        contentType: 'image/jpeg',
+        imageSize: { width: 4000, height: 3000 },
+        createdAt: new Date(`2027-01-01T09:00:0${second}+09:00`),
+      });
+      const small = (id: string) =>
+        ({
+          storageKey: `attachment-variants/${id}/small.webp`,
+          contentType: 'image/webp',
+          width: 1600,
+          height: 960,
+        }) as const;
+
+      it('まだ小さくしていない幅の広い写真だけを、アップロードの古い順に、後ろへ回したものは最後に limit 件まで返す', async () => {
+        const f = await create();
+        const pending = [
+          { ...photo(f, 1), imageSize: { width: 1601, height: 1 } },
+          { ...photo(f, 2), contentType: 'image/png' as const },
+          { ...photo(f, 3), contentType: 'image/webp' as const },
+        ];
+        const [postponed, done, kept] = [photo(f), photo(f), photo(f)];
+        const others = [
+          attachment(f),
+          { ...photo(f), imageSize: null },
+          { ...photo(f), contentType: 'image/gif' as const },
+          { ...photo(f), contentType: 'image/svg+xml' as const },
+          { ...photo(f), contentType: 'video/mp4' as const },
+        ];
+        const all = [...pending.toReversed(), postponed, done, kept, ...others];
+        for (const a of all) await register(f, a);
+        await f.cleanups.reserve(small(done.id).storageKey, at);
+        await f.repository.saveSmallImage(done.id, small(done.id), at);
+        await f.repository.saveSmallImage(kept.id, null, at);
+        await f.repository.postponePreview(postponed.id, at);
+
+        const mine = new Set(all.map((a) => a.id));
+        const found = (await f.repository.listPendingSmallImages(1000)).filter((a) =>
+          mine.has(a.id),
+        );
+        expect(found).toEqual([...pending, postponed]);
+        expect(await f.repository.listPendingSmallImages(0)).toEqual([]);
+      });
+
+      it('記録して読める。本体のまま送ると決めたものと、まだ作っていないものは null。もう記録があれば変えずに false', async () => {
+        const f = await create();
+        const [done, kept, gif] = [
+          photo(f),
+          photo(f),
+          { ...photo(f), contentType: 'image/gif' as const },
+        ];
+        for (const a of [done, kept, gif]) await register(f, a);
+        // 予約がなければ、置いたものが回収されているかもしれないので記録しない
+        expect(await f.repository.saveSmallImage(done.id, small(done.id), at)).toBe(false);
+        expect(await f.repository.findSmallImage(done.id)).toBeNull();
+
+        await f.cleanups.reserve(small(done.id).storageKey, at);
+        expect(await f.repository.saveSmallImage(done.id, small(done.id), at)).toBe(true);
+        expect(await f.cleanups.claimDue(at, at)).toBeNull();
+        expect(await f.repository.usesStorageKey(small(done.id).storageKey)).toBe(true);
+        expect(await f.repository.saveSmallImage(done.id, null, at)).toBe(false);
+        expect(await f.repository.findSmallImage(done.id)).toEqual(small(done.id));
+        // PDF への変換とは混ざらない
+        expect(await f.repository.findPreview(done.id)).toBeNull();
+
+        expect(await f.repository.saveSmallImage(kept.id, null, at)).toBe(true);
+        expect(await f.repository.findSmallImage(kept.id)).toBeNull();
+        expect(await f.repository.saveSmallImage(gif.id, null, at)).toBe(false);
+        expect(await f.repository.saveSmallImage(crypto.randomUUID(), null, at)).toBe(false);
+        expect(await f.repository.findSmallImage(crypto.randomUUID())).toBeNull();
+        expect(await f.repository.findSmallImage('not-a-uuid')).toBeNull();
+      });
+    });
+
     it('すべてのファイルの ID を、小さい順に limit 件ずつ、after の続きから返す', async () => {
       const f = await create();
       const mine = [attachment(f), attachment(f), attachment(f)];
@@ -726,6 +810,24 @@ export function describeAttachmentRepository(
           [done.storageKey, pdfStorageKey, cover.storageKey, pending.storageKey].toSorted(),
         );
       });
+    });
+
+    it('使われない写真を消すと、小さくした写真の実体も予約する', async () => {
+      const f = await create();
+      const at = new Date('2027-01-01T10:00:00+09:00');
+      const photo = { ...attachment(f), imageSize: { width: 4000, height: 3000 } };
+      await register(f, photo);
+      const storageKey = `attachment-variants/${photo.id}/small.webp`;
+      await f.cleanups.reserve(storageKey, at);
+      const image = { storageKey, contentType: 'image/webp', width: 1600, height: 1200 } as const;
+      await f.repository.saveSmallImage(photo.id, image, at);
+      await f.repository.recordUsage({ used: [], unused: [photo.id] }, at);
+      expect(await f.repository.deleteUnused([photo.id], at, at)).toBe(1);
+      expect(await f.repository.findSmallImage(photo.id)).toBeNull();
+      const keys: (string | null)[] = [];
+      for (let i = 0; i < 2; i++)
+        keys.push(await f.cleanups.claimDue(at, new Date(at.getTime() + 1)));
+      expect(keys.toSorted()).toEqual([storageKey, photo.storageKey].toSorted());
     });
 
     it('ないファイルと、ID の形が正しくないものは、例外にせず null を返す', async () => {

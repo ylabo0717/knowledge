@@ -119,6 +119,7 @@ const ownFile: BodyFile = {
   attachmentId: 'f-owner',
   kind: 'image',
   imageSize: { width: 640, height: 480 },
+  smallWidth: null,
 };
 const agent: Viewer = {
   kind: 'token',

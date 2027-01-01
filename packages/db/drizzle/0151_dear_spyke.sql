@@ -1,0 +1,2 @@
+ALTER TABLE "attachment_previews" DROP CONSTRAINT "attachment_previews_converted";--> statement-breakpoint
+ALTER TABLE "attachment_previews" ADD CONSTRAINT "attachment_previews_converted" CHECK (num_nulls("attachment_previews"."cover_storage_key", "attachment_previews"."cover_width", "attachment_previews"."cover_height") in (0, 3) and num_nulls("attachment_previews"."pdf_storage_key", "attachment_previews"."page_count") in (0, 2) and ("attachment_previews"."pdf_storage_key" is null or "attachment_previews"."cover_storage_key" is not null));

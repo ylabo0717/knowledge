@@ -8,6 +8,7 @@ export const QUEUES = {
   purgeLogins: 'auth.purge-expired',
   readContents: 'attachments.read-contents',
   convertOffice: 'attachments.convert-office',
+  shrinkImages: 'attachments.shrink-images',
   purgeTrash: 'notes.purge-trash',
   deleteUnusedAttachments: 'attachments.delete-unused',
   rollupViews: 'insights.rollup',
@@ -46,6 +47,8 @@ const RULES: Record<QueueName, QueueRule> = {
   [QUEUES.readContents]: { cron: '* * * * *', oneAtATime: true },
   // アップロードされた Word と PowerPoint を、画面に表示するための PDF に変換する
   [QUEUES.convertOffice]: { cron: '* * * * *', oneAtATime: true },
+  // アップロードされた写真を、読む画面に送る大きさに小さくする
+  [QUEUES.shrinkImages]: { cron: '* * * * *', oneAtATime: true },
   // 完全に消す予定の日時（ゴミ箱に移してから 30 日）を過ぎたノートを消す。
   // 予定を過ぎてから消えるまでは、最長で 1 時間
   [QUEUES.purgeTrash]: { cron: '0 * * * *' },

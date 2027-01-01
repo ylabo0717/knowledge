@@ -78,7 +78,11 @@ const notFound = () =>
   );
 
 /** ?variant= の値と、作ったものの名前（元のファイル名に続ける拡張子） */
-const VARIANT_EXTENSIONS: Record<AttachmentVariant, string> = { cover: '.webp', pdf: '.pdf' };
+const VARIANT_EXTENSIONS: Record<AttachmentVariant, string> = {
+  cover: '.webp',
+  pdf: '.pdf',
+  small: '.webp',
+};
 
 const isVariant = (value: string): value is AttachmentVariant =>
   Object.hasOwn(VARIANT_EXTENSIONS, value);
@@ -90,11 +94,14 @@ const isVariant = (value: string): value is AttachmentVariant =>
 export function filesRoute(deps: AppDeps) {
   return new Hono().get('/:id/:name', async (c) => {
     // 本体の代わりに作ったもの（AttachmentVariant）。知らない値はないときと同じにする
-    const variant = c.req.query('variant');
-    if (variant !== undefined && !isVariant(variant)) return notFound();
+    const asked = c.req.query('variant');
+    if (asked !== undefined && !isVariant(asked)) return notFound();
     const viewer = await fileReader(deps, c);
     if (viewer === null) return notFound();
     const id = c.req.param('id');
+    // 小さくした写真がなければ（まだ作っていない、動く画像など）本体を返す。本文の HTML は公開したときに決まり、あとから選び直せない
+    const variant =
+      asked === 'small' && !(await canReadAttachment(deps, viewer, id, asked)) ? undefined : asked;
     // 中身は ID ごとに変わらないので、ID を印にする。持っていても、読めるかは毎回確かめる
     const tag = variant === undefined ? id : `${id}-${variant}`;
     const etag = `"${tag}"`;
