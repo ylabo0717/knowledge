@@ -799,6 +799,8 @@ test('図を描いて本文に入れ、描き直して公開すると、ほか�
   const dialog = writer.getByRole('dialog', { name: /^図を/ });
   const image = writer.getByRole('textbox', { name: '本文' }).getByText(/\/files\/.+\.svg/);
   const done = dialog.getByRole('button', { name: /^(本文に挿入|変更を反映)$/ });
+  /** 図形に書いた文字。エディターは選んだ図形を「出荷, 長方形」のように読み上げの文にも書くので、部分で探すと両方に当たる */
+  const label = (text: string) => editor.getByText(text, { exact: true });
   /** 図形の一覧の先頭の図形を足して文字を書く。図形が入って確定できるようになってから、ダブルクリックで文字の欄を開く */
   const draw = async (text: string) => {
     await expect(done).toBeDisabled();
@@ -808,7 +810,7 @@ test('図を描いて本文に入れ、描き直して公開すると、ほか�
     await expect(editor.locator('.mxCellEditor')).toBeVisible();
     await writer.keyboard.type(text);
     await writer.keyboard.press('Escape');
-    await expect(editor.getByText(text)).toBeVisible();
+    await expect(label(text)).toBeVisible();
   };
 
   await writer.getByRole('button', { name: '図を描く' }).click();
@@ -818,7 +820,7 @@ test('図を描いて本文に入れ、描き直して公開すると、ほか�
   const first = await image.innerText();
 
   await writer.getByText('図を編集').click();
-  await expect(editor.getByText('受注')).toBeVisible();
+  await expect(label('受注')).toBeVisible();
   await draw('出荷');
   await done.click();
   await expect(dialog).toHaveCount(0);
