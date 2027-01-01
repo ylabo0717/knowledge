@@ -110,6 +110,8 @@ function restoreCards(body: HTMLElement, origin: string): void {
     card.replaceWith(
       card.parentElement?.childElementCount === 1 ? a : create(body.ownerDocument, 'p', a),
     );
+  // 読む画面が @ユーザー名 に添えた、いまの表示名（mention-names.ts）。写した先に残すと、名前を変えても古いままになる
+  for (const name of body.querySelectorAll('.mention-name')) name.remove();
   for (const card of body.querySelectorAll('a.note-card, a.link-card, .external-video')) {
     const href = card.getAttribute('href') ?? card.querySelector('a')?.getAttribute('href');
     // 名前の途中で選び終えると、リンクは入らない。選んだ文字を残す

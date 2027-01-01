@@ -38,10 +38,15 @@ export function mentionCompletionSource(
     if (query === undefined || insideOpenLink(before) || insideCode(treeUpTo(state, pos), pos))
       return null;
     const q = query === '' ? {} : { q: query };
-    const note = comment && { noteId: comment.noteId };
     let people: Awaited<ReturnType<MentionApi['users']['list']>>['users'];
     try {
-      people = (await api.users.list({ ...q, ...note, limit: MENTION_CANDIDATES_MAX })).users;
+      people = (
+        await api.users.list({
+          ...q,
+          ...(comment && { noteId: comment.noteId }),
+          limit: MENTION_CANDIDATES_MAX,
+        })
+      ).users;
     } catch {
       return null;
     }
@@ -55,7 +60,8 @@ export function mentionCompletionSource(
         .filter((person) => CALLABLE.test(person.handle))
         .map(({ handle, displayName, canRead }) => ({
           label: displayName,
-          detail: canRead === false ? `@${handle} · ${comment?.unreadable}` : `@${handle}`,
+          detail:
+            comment && canRead === false ? `@${handle} · ${comment.unreadable}` : `@${handle}`,
           apply: `@${handle}${space}`,
           type: MENTION_OPTION,
         })),

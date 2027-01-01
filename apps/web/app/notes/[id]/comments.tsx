@@ -677,7 +677,7 @@ function commentExcerpt(body: HTMLElement) {
     acceptNode: (node) =>
       node instanceof Element &&
       node.matches(
-        '[hidden], [aria-hidden="true"], script, style, annotation, annotation-xml, .sr-only, button, svg',
+        '[hidden], [aria-hidden="true"], script, style, annotation, annotation-xml, .sr-only, .mention-name, button, svg',
       )
         ? NodeFilter.FILTER_REJECT
         : NodeFilter.FILTER_ACCEPT,

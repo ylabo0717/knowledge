@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { renderNote } from '@knowledge/markdown';
 import { describe, expect, it } from 'vitest';
-import { jaNoteWords, wordsIn } from '../i18n/testing';
+import { jaBodyWords, jaNoteWords, wordsIn } from '../i18n/testing';
 import type { AttachmentDetail, LinkPreview } from './api';
 import { fillBodyWords } from './body-words';
 import { fillExternalVideos } from './external-video';
@@ -9,6 +9,7 @@ import { fillFileCards } from './file-cards';
 import { attachmentMarkdown } from './file-paste';
 import { fillLinkCards } from './link-cards';
 import { addLinkPreviewButtons } from './link-previews';
+import { fillMentionNames } from './mention-names';
 import { fillNoteCards } from './note-cards';
 import { richMarkdown } from './rich-markdown';
 import { ARTICLE, copiedFrom, DOCS, WORD } from './testing/clipboard';
@@ -614,6 +615,14 @@ describe('このサービスの読む画面からのコピー', () => {
     expect(mustConvert(html)).toBe(
       `[検索の設計](/notes/${NOTE}) と [#12](/notes/${NOTE}) と [@sato](${ORIGIN}/users/sato)`,
     );
+  });
+
+  it('読む画面が @ユーザー名 に添えた表示名は、写した先に残さない', async () => {
+    const sato = { handle: 'sato', displayName: '佐藤 健', disabled: false };
+    const { cards, note } = jaBodyWords;
+    const named = fillMentionNames(await shown('@sato へ'), new Map([['sato', sato]]), cards, note);
+    expect(named).toContain('（佐藤 健）');
+    expect(mustConvert(copiedFrom(named, ORIGIN))).toBe(`[@sato](${ORIGIN}/users/sato) へ`);
   });
 });
 

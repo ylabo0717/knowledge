@@ -33,9 +33,11 @@ export async function listCommentMentionCandidates(
   noteId: string,
   query: { q?: string; limit: number },
 ): Promise<(MentionCandidate & { canRead: boolean })[] | null> {
-  const note = await getNote(deps, viewer, noteId);
+  const [note, users] = await Promise.all([
+    getNote(deps, viewer, noteId),
+    listMentionCandidates(deps, viewer, query),
+  ]);
   if (note === null) return null;
-  const users = await listMentionCandidates(deps, viewer, query);
   return users.map((user) => ({ ...user, canRead: readableBy(note, user.id) }));
 }
 

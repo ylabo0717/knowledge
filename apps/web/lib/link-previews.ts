@@ -3,6 +3,7 @@ import type { Locale } from 'next-intl';
 import type { Words } from '../i18n/words';
 import type { LinkPreview } from './api';
 import { escapeHtml, unescapeAttribute } from './file-cards';
+import { fetchInChunks } from './in-chunks';
 import { newSearchPath } from './note-display';
 
 export interface UnavailableLink {
@@ -36,17 +37,10 @@ export function linkPreviewIds(html: string): string[] {
  * ノートの下見（題・書いた人・日時・書き出し）を、LINK_PREVIEW_MAX 件ずつに分けてまとめて取る（読めないノートは返らない）。
  * 本文の内部リンクの「概要」とノートのカードに使う。取れなかった回（API の不調）のノートは返さず、下見のために本文を落とさない
  */
-export async function fetchLinkPreviews(
+export const fetchLinkPreviews = (
   ids: string[],
   find: (ids: string[]) => Promise<LinkPreview[]>,
-): Promise<LinkPreview[]> {
-  const unique = [...new Set(ids)];
-  const chunks: string[][] = [];
-  for (let i = 0; i < unique.length; i += LINK_PREVIEW_MAX) {
-    chunks.push(unique.slice(i, i + LINK_PREVIEW_MAX));
-  }
-  return (await Promise.all(chunks.map((chunk) => find(chunk).catch(() => [])))).flat();
-}
+): Promise<LinkPreview[]> => fetchInChunks(ids, LINK_PREVIEW_MAX, find);
 
 /**
  * 読めたノート（previews）の印を「概要」のボタンにし、照合で読めないと分かったものには検索のリンクを付ける。

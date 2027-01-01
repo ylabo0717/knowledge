@@ -95,7 +95,7 @@ oracleProperty({
       observe('見える文字', {
         shown: [
           ...filled.matchAll(
-            /class="mention">([^<]*)(?:<span class="mention-name">([^<]*)<\/span>)?<\/a>/g,
+            /class="mention">([^<]*)(?:<span class="mention-name"(?: lang="ja")?>([^<]*)<\/span>)?<\/a>/g,
           ),
         ].map(([, call = '', name = '']) => plain(call + name)),
         requests,
