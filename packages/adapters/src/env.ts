@@ -82,7 +82,7 @@ export function loginSettingsFromEnv(env: Env): LoginEnv {
 }
 
 /**
- * 管理画面で決めた送り先に送ってよいか。OUTBOUND_ALLOWED_HOSTS（ホストの名前か IP アドレスのカンマ区切り）にあるホストだけを許し、空なら限らない。
+ * 管理画面で決めた送り先と、ノートに書いたリンク先につないでよいか。OUTBOUND_ALLOWED_HOSTS（ホストの名前か IP アドレスのカンマ区切り）にあるホストだけを許し、空なら限らない。
  * 名前はそのまま照合し、サブドメインや、名前を引いた先のアドレスでは許さない。ポートは見ない
  */
 export function outboundPolicyFromEnv(env: Env): OutboundPolicy {

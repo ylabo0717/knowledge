@@ -249,7 +249,7 @@ Cosine similarity of 0.9999999 or higher compared to default values and Sentence
 
 ### Restrict Destinations
 
-knowledge notifies configured Webhook destinations of changes in the admin dashboard and sends note content and search terms to the semantic search inference server. Destinations can be restricted in `.env` as needed. This setting prevents third parties who hijack an admin session from exfiltrating note content externally or sending requests to internal networks.
+knowledge notifies configured Webhook destinations of changes in the admin dashboard and sends note content and search terms to the semantic search inference server. When a published note has a line that contains only a URL, knowledge also reads that page. Destinations can be restricted in `.env` as needed. This setting prevents third parties who hijack an admin session from exfiltrating note content externally or sending requests to internal networks.
 
 ```bash
 OUTBOUND_ALLOWED_HOSTS=search.example.com,tei.internal
@@ -261,9 +261,18 @@ OUTBOUND_ALLOWED_HOSTS=search.example.com,tei.internal
 - When handling production data, restricting to only utilized destinations is recommended.
 - Hostnames are matched during both configuration and sending. If a host is removed from `.env` (or replaced with `none` if it was the last item) and `docker compose up -d` is executed, sending to already configured destinations also stops. "Webhook" in the admin dashboard displays "Host not permitted by server settings". "Recommended" search falls back to full-text search only, with reasons logged in `worker` logs.
 - The host in `EMBEDDING_URL` in `.env` is allowed even if it is missing from the list. The list never restricts SMTP servers or SSO issuers, even when you configure them in the admin dashboard.
-- Neither Webhooks nor semantic search follow redirects (3xx), treating them as failed transmissions.
+- Neither Webhooks nor semantic search follow redirects (3xx), treating them as failed transmissions. When reading linked pages, knowledge follows up to 3 redirects and checks the hostname and address again each time.
 
 If Webhook destinations are not configured, change notifications are not sent. If the semantic search inference server URL is empty, body text and search terms are also not sent.
+
+#### Reading Linked Pages
+
+When you publish a note that has lines containing only a URL, `worker` reads those pages and saves their title, description, and image. It reads up to 30 pages per note and does not read the same page again for 30 days.
+
+- The linked site learns only the URL, the address of this server, and that knowledge is reading the page. It does not learn the note content or who wrote it. Pages are also read for private notes, so if a URL contains a secret value, that value reaches the site.
+- knowledge connects only to ports 80 and 443 on public internet addresses. It does not connect to internal networks or to this server itself.
+- To stop knowledge from reading external pages, set `OUTBOUND_ALLOWED_HOSTS`. Once set, sites that are not on the list are not read.
+- HTTP proxies are not supported. If `worker` cannot connect directly to the internet, pages cannot be read and links are shown as plain links.
 
 ### Attachment Settings
 

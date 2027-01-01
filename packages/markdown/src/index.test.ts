@@ -1059,6 +1059,32 @@ describe('renderNote', () => {
     });
   });
 
+  describe('外のサイトのカードの印（行に URL だけを書く）', () => {
+    it('外のサイトの URL だけの段落を印にする。埋められなければ、ふつうのリンクに見える', async () => {
+      for (const markdown of [
+        'https://example.com/a?x=1&y=2#top',
+        '<https://example.com/a?x=1&y=2#top>',
+      ]) {
+        expect((await renderNote(markdown)).html, markdown).toBe(
+          '<p class="link-card-slot"><a href="https://example.com/a?x=1&#x26;y=2#top">https://example.com/a?x=1&#x26;y=2#top</a></p>',
+        );
+      }
+    });
+
+    it('抜粋には、いままでどおり URL を入れる', async () => {
+      expect((await renderNote('前\n\nhttps://example.com/\n\n後')).excerpt).toBe(
+        '前 https://example.com/ 後',
+      );
+    });
+
+    it('本文に書いた class では、印を偽れない', async () => {
+      const r = await renderNote(
+        '<p class="link-card-slot"><a href="https://example.com/">x</a></p>',
+      );
+      expect(r.html).not.toContain('<p class="link-card-slot"');
+    });
+  });
+
   describe('外部の動画の印（行に動画の URL か埋め込みコードだけを書く）', () => {
     const code =
       '<iframe width="560" height="315" src="https://www.youtube.com/embed/dQw4w9WgXcQ?si=x&amp;start=30" title="手順の動画" frameborder="0" allowfullscreen></iframe>';
