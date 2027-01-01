@@ -79,6 +79,8 @@ import {
   type TagCountQuery,
   type TagKey,
   type TagNameCount,
+  type TaskNote,
+  type TaskNoteQuery,
   type TokenWrittenNote,
   type TrashedNote,
   tagKey,
@@ -461,6 +463,48 @@ export class MemoryNoteRepository implements NoteRepository {
     return {
       drafts,
       next: matched.length > q.limit && last ? draftCursor(last, q) : null,
+    };
+  }
+
+  async listTaskNotes({
+    userId,
+    assigned,
+    tag,
+    after,
+    limit,
+  }: TaskNoteQuery): Promise<{ notes: TaskNote[]; next: NoteCursor | null }> {
+    const found: TaskNote[] = [];
+    for (const row of this.rows.values()) {
+      const draft = await this.findDraft(row.id);
+      if (!draft || draft.deletedAt !== null) continue;
+      const own = draft.ownerId === userId;
+      const writes = own || draft.coEditors.some((person) => person.id === userId);
+      const summary = this.listedSummary(row, userId);
+      const called = summary && row.published?.mentions.some((m) => m.userId === userId);
+      if (!own && !(assigned && (writes || called))) continue;
+      if (tag !== undefined && !tagKeysOf(draft).includes(tag)) continue;
+      const shown = writes ? draft : row.published?.revision;
+      const [owner] = this.peopleOf([draft.ownerId]);
+      if (!owner || !shown?.body.includes('[ ]')) continue;
+      found.push({
+        id: row.id,
+        owner,
+        title: shown.title,
+        tags: [...shown.tags],
+        body: shown.body,
+        version: writes ? draft.version : null,
+        published: row.published !== null && draft.visibility !== 'private',
+        updatedAt: writes || !summary ? draft.updatedAt : summary.updatedAt,
+      });
+    }
+    const matched = found
+      .filter((note) => after === undefined || newestFirst(after, note) < 0)
+      .toSorted(newestFirst);
+    const page = matched.slice(0, limit);
+    const last = page.at(-1);
+    return {
+      notes: page,
+      next: matched.length > limit && last ? { updatedAt: last.updatedAt, id: last.id } : null,
     };
   }
 

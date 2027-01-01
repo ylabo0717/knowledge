@@ -4456,6 +4456,8 @@ describe('GET /me/tasks', () => {
         {
           id: memo,
           title: '',
+          owner: null,
+          published: false,
           updatedAt: today.toISOString(),
           provisionalTitle: '買い物',
           tasks: ['牛乳', '卵'],
@@ -4497,9 +4499,51 @@ describe('GET /me/tasks', () => {
     ]);
   });
 
+  it('assignee で、本文の @ で決まる担当ごとに絞る。ほかの人のノートは、自分を呼んでいるタスクだけを公開中の版から返す', async () => {
+    const { request, createNote, createPublished, patch, user } = setup();
+    const alice = await user('alice').session();
+    const bob = await user('bob').session();
+    const own = await createNote(alice, {
+      markdown: '- [ ] @alice 議事録\n- [ ] _@bob_ 会場\n- [ ] 掃除\n- [ ] @nobody へ連絡',
+    });
+    const meeting = await createPublished(bob, {
+      title: '定例',
+      markdown: '- [ ] @alice 資料\n- [ ] @bob 予約\n- [ ] 片付け',
+    });
+    const { version } = (await (await request(`/notes/${meeting}/draft`, bob)).json()) as {
+      version: number;
+    };
+    // 公開していない書きかけは、呼んだ相手にもまだ見せない
+    expect(
+      (await patch(`/notes/${meeting}`, bob, `${version}`, { markdown: '- [ ] @alice 秘密' }))
+        .status,
+    ).toBe(200);
+
+    const list = async (query = '') =>
+      Object.fromEntries(
+        (await read(await request(`/me/tasks${query}`, alice))).notes.map((n) => [n.id, n.tasks]),
+      );
+    const mine = { [meeting]: ['@alice 資料'] };
+    expect(await list()).toEqual({
+      [own]: ['@alice 議事録', '_@bob_ 会場', '掃除', '@nobody へ連絡'],
+      ...mine,
+    });
+    expect(await list('?assignee=me')).toEqual({ [own]: ['@alice 議事録'], ...mine });
+    expect(await list('?assignee=others')).toEqual({ [own]: ['_@bob_ 会場'] });
+    expect(await list('?assignee=none')).toEqual({ [own]: ['掃除', '@nobody へ連絡'] });
+    const { notes } = await read(await request('/me/tasks?assignee=me', alice));
+    expect(notes.find((n) => n.id === meeting)).toMatchObject({
+      owner: { handle: 'bob' },
+      published: true,
+      version: null,
+      taskLines: [1],
+    });
+    await expectProblem(await request('/me/tasks?assignee=bob', alice), 400, 'BAD_REQUEST');
+  });
+
   it('管理者でもほかの人のタスクは返さない。壊れた cursor は 400、認証がなければ 401', async () => {
     const { request, createNote, user } = setup();
-    await createNote(user('alice').token(), { markdown: '- [ ] 用事' });
+    await createNote(user('alice').token(), { markdown: '- [ ] @admin 用事' });
     const admin = await user('admin', { role: 'admin' }).session();
     expect((await read(await request('/me/tasks', admin))).notes).toEqual([]);
     await expectProblem(await request('/me/tasks?cursor=abc', admin), 400, 'BAD_REQUEST');

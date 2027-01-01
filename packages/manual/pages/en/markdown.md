@@ -52,6 +52,14 @@ Nothing is loaded from the video site until a reader selects the button. To watc
 
 To keep a URL as a link, write `[video name](URL)`. Embed codes from personal OneDrive or other sites aren't played and appear as the text you pasted.
 
+## See your to-dos in one place
+
+To-dos that you write as checkboxes and haven't finished yet are collected in **Unfinished tasks** under **My notes**.
+
+To assign a to-do to someone, write `@` and their username in it. After you publish the note, it also appears in that person's **Unfinished tasks** if they can read the note. Select **Assigned to me** or **Assigned to others** to filter by assignee.
+
+For notes that you can edit, select the checkbox in the list to mark a to-do as done. Select it again to undo. If the note is published, other people see that the to-do is done after you publish it again from the editor.
+
 ## Choose between notes with the same title
 
 Type `[[` followed by the title. Check the note numbers. To read a note in a new tab, click **Read** beside its number or highlight the suggestion and press Alt+Enter. Select the suggestion in the original tab to insert the link.

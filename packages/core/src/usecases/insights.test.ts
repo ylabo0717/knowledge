@@ -129,6 +129,7 @@ describe('getMyInsights', () => {
       listTrash: unused,
       draftBodyStarts: unused,
       listDrafts: unused,
+      listTaskNotes: unused,
       setAcceptsComments: unused,
       countOwn: unused,
       setPinned: unused,

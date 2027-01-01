@@ -114,6 +114,29 @@ function codeSpanEnds(body: string, blocks: readonly BodyRange[]): Map<number, n
 }
 
 /**
+ * 1 行の文から、@ と書いても人を呼ばないところ（コード・コメント・[[題]]・リンクと画像・URL）を空白に替えたもの。
+ * 変換した HTML を読む通知と違い、変換せずに見分けるので、行をまたぐ書き方は追わない
+ */
+export const mentionText = (line: string) =>
+  withoutCodeSpans(line)
+    .replace(/<!--(?:(?!-->).)*(?:-->)?/g, ' ')
+    .replace(/\[\[[^[\]]*\]\]/g, ' ')
+    .replace(/\[[^[\]]*\]\([^()]*(?:\([^()]*\)[^()]*)*\)/g, ' ')
+    .replace(/https?:\/\/[^\s<>]+/gi, ' ');
+
+/** 1 行の文から、コードの印（`）で囲んだところを空白に替えたもの */
+function withoutCodeSpans(line: string): string {
+  let text = '';
+  let at = 0;
+  for (const [start, end] of [...codeSpanEnds(line, [])].sort(([a], [b]) => a - b)) {
+    if (end === undefined || start < at) continue;
+    text += `${line.slice(at, start)} `;
+    at = end;
+  }
+  return text + line.slice(at);
+}
+
+/**
  * 画面に出ない書き方の始まり。コードの印（`）、HTML のコメント、リンクと画像の行き先（`](`）、参照の定義の行（`[名前]: URL`）
  */
 const MARKUP = /`+|<!--|\]\(|^ {0,3}\[[^\]\n]+\]:[^\n]*/gm;

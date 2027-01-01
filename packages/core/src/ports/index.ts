@@ -1049,6 +1049,37 @@ export interface DraftListPage {
   next: DraftCursor | null;
 }
 
+/** 未完了タスクを探すノートの一覧（GET /me/tasks）の読み方 */
+export interface TaskNoteQuery {
+  /** このユーザーのノートを返す */
+  userId: string;
+  /** ほかの人のノートのうち、userId の人を呼んでいるかもしれないもの（TaskNote）も返すか */
+  assigned: boolean;
+  /** 自分のノートのうち、下書きにこのタグが付いたものだけを返す。assigned とは一緒に使わない */
+  tag?: TagKey;
+  /** 前のページの next。並びの中でこの位置より後ろを返す */
+  after?: NoteCursor;
+  limit: number;
+}
+
+/**
+ * 未完了タスクを探すノート。userId の人が書けるノート（自分のものと、共同編集者になっているもの）は下書きの、
+ * 読むだけのノートは公開中の版の内容を持ち、書きかけをほかの人に見せない
+ */
+export interface TaskNote {
+  id: string;
+  owner: NoteOwner;
+  title: string;
+  tags: string[];
+  body: string;
+  /** 下書きのバージョン番号。読むだけのノートでは null */
+  version: number | null;
+  /** ほかの人が読める公開中の版があるか */
+  published: boolean;
+  /** 下書きを更新した日時。読むだけのノートでは公開した日時 */
+  updatedAt: Date;
+}
+
 /** ノートの公開中の版の本文 */
 export interface PublishedBody {
   /** ノートの ID */
@@ -1161,6 +1192,13 @@ export interface NoteRepository {
    * limit 件まで返す。ほかの人のノートは返さない
    */
   listDrafts(query: DraftListQuery): Promise<DraftListPage>;
+  /**
+   * 本文に `[ ]` があり、ゴミ箱にないノートを、updatedAt の新しい順（同じなら ID の大きい順）に limit 件まで返す。返すのは次のもの。
+   * - 自分のノート
+   * - assigned なら、自分が共同編集者になっているノート（だれを呼んでいるかは見ない）
+   * - assigned なら、公開中の版の本文で自分を呼んでいて、自分に並べてよい（isListedFor）ほかの人のノート
+   */
+  listTaskNotes(query: TaskNoteQuery): Promise<{ notes: TaskNote[]; next: NoteCursor | null }>;
   /**
    * 書き出し用の最新の下書き。持ち主が ownerId でゴミ箱にないものに限り、ids があればその中だけから返す。
    * 書き出し中に更新されても並びが変わらないように、afterId（初回は null）より大きい ID の順に limit 件まで返す

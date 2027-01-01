@@ -9,6 +9,7 @@ import type {
   NoteAccessChange,
   NoteAccessDecision,
   NoteCreation,
+  NoteCursor,
   NoteForUpdate,
   NoteLinkRef,
   NoteListPage,
@@ -28,6 +29,7 @@ import type {
   StatusChange,
   TagCountQuery,
   TagNameCount,
+  TaskNoteQuery,
   Viewer,
   Visibility,
 } from '@knowledge/core';
@@ -2838,6 +2840,139 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         }));
 
         expect(await idsAfter(f, before)).toEqual([shown.id]);
+      });
+    });
+
+    describe('listTaskNotes', () => {
+      const yesterday = new Date('2026-12-15T18:00:00.000+09:00');
+      const task = '- [ ] 用事';
+      const calls = (person: NoteOwner) => ({ mentions: [{ userId: person.id, sentence: '' }] });
+      const trashed = { deletedAt: later, purgeAfter: later };
+      const list = (f: NoteRepositoryFixture, query: Omit<TaskNoteQuery, 'userId' | 'limit'>) =>
+        f.repository.listTaskNotes({ userId: f.owner.id, limit: 20, ...query });
+
+      it('自分のノートは、公開したかによらず下書きを、更新の新しい順に返す。[ ] のないノート、ゴミ箱のノート、ほかの人のノートは返さない', async () => {
+        const f = await create();
+        const note = await published(f, { title: '手順書', tags: ['定例'], body: task });
+        await f.repository.update(note.id, () =>
+          write(f, { title: '改訂中', tags: ['設計'], body: `${task}\n- [ ] 追加`, at: yesterday }),
+        );
+        const memo = creation(f, { body: task });
+        await f.repository.create(memo);
+        await f.repository.create(creation(f, { body: '- [x] 済み' }));
+        const trash = await published(f, { body: task });
+        await share(f, trash.id, 'public', [], trashed);
+        await published(f, { ownerId: f.other.id, body: task });
+
+        const page = await list(f, { assigned: true });
+        expect(page).toEqual({
+          notes: [
+            {
+              id: note.id,
+              owner: f.owner,
+              title: '改訂中',
+              tags: ['設計'],
+              body: `${task}\n- [ ] 追加`,
+              version: 1,
+              published: true,
+              updatedAt: yesterday,
+            },
+            {
+              id: memo.id,
+              owner: f.owner,
+              title: '',
+              tags: [],
+              body: task,
+              version: 0,
+              published: false,
+              updatedAt: at,
+            },
+          ],
+          next: null,
+        });
+        // 自分しか読まないものは、公開中の版があっても「ほかの人が読める」とはしない
+        await share(f, note.id, 'private', []);
+        expect((await list(f, { assigned: true })).notes.map((n) => n.published)).toEqual([
+          false,
+          false,
+        ]);
+        // タグは下書きで見る
+        const tagged = async (tag: string) =>
+          (await list(f, { assigned: false, tag: tagKey(tag) })).notes.map((n) => n.id);
+        expect(await tagged('設計')).toEqual([note.id]);
+        expect(await tagged('定例')).toEqual([]);
+      });
+
+      it('assigned なら、ほかの人のノートのうち、共同編集者になっているものの下書きと、自分を呼んでいて読めるものの公開中の版を足す', async () => {
+        const f = await create();
+        const others = { ownerId: f.other.id, body: task };
+        const called = await published(f, { ...others, title: '議事録' }, calls(f.owner));
+        // 公開したあとの書きかけは見せない
+        await f.repository.update(called.id, () =>
+          write(f, { title: '書きかけ', body: `${task}\n秘密`, at: yesterday }),
+        );
+        const limited = await published(f, others, calls(f.owner));
+        await share(f, limited.id, 'restricted', [f.owner.id]);
+        const together = creation(f, { ...others, title: '草案' });
+        await f.repository.create(together);
+        await share(f, together.id, 'public', [], null, [f.owner.id]);
+
+        // 読めないもの、自分を呼んでいないもの、公開中の版では済んでいるもの、ゴミ箱のもの
+        const unreadable = await published(f, others, calls(f.owner));
+        await share(f, unreadable.id, 'restricted', []);
+        const hidden = await published(f, others, calls(f.owner));
+        await share(f, hidden.id, 'private', []);
+        await published(f, others, calls(f.other));
+        const done = await published(f, { ...others, body: '- [x] 用事' }, calls(f.owner));
+        await f.repository.update(done.id, () => write(f, { body: task, at: yesterday }));
+        const trash = await published(f, others, calls(f.owner));
+        await share(f, trash.id, 'public', [], trashed);
+
+        const { notes } = await list(f, { assigned: true });
+        const byId = new Map(notes.map((note) => [note.id, note]));
+        expect(new Set(byId.keys())).toEqual(new Set([called.id, limited.id, together.id]));
+        expect(byId.get(called.id)).toEqual({
+          id: called.id,
+          owner: f.other,
+          title: '議事録',
+          tags: [],
+          body: task,
+          version: null,
+          published: true,
+          updatedAt: publishedAt,
+        });
+        expect(byId.get(together.id)).toMatchObject({
+          title: '草案',
+          version: 0,
+          published: false,
+        });
+        expect((await list(f, { assigned: false })).notes).toEqual([]);
+      });
+
+      it('limit 件ずつ、抜けも重なりもなく続きを読める', async () => {
+        const f = await create();
+        const ids: string[] = [];
+        for (let i = 0; i < 2; i++) {
+          const own = creation(f, { body: task });
+          await f.repository.create(own);
+          const called = await published(f, { ownerId: f.other.id, body: task }, calls(f.owner));
+          ids.push(own.id, called.id);
+        }
+        const found: string[] = [];
+        let after: NoteCursor | undefined;
+        do {
+          const page = await f.repository.listTaskNotes({
+            userId: f.owner.id,
+            assigned: true,
+            limit: 1,
+            ...(after && { after }),
+          });
+          expect(page.notes).toHaveLength(1);
+          found.push(...page.notes.map((n) => n.id));
+          after = page.next ?? undefined;
+        } while (after);
+        expect(found).toEqual((await list(f, { assigned: true })).notes.map((n) => n.id));
+        expect(new Set(found)).toEqual(new Set(ids));
       });
     });
 

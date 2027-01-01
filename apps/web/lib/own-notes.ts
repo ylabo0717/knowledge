@@ -1,9 +1,9 @@
-import { dayInput, ownNoteState } from '@knowledge/contract';
+import { dayInput, ownNoteState, taskAssignee } from '@knowledge/contract';
 import { ORPCError } from '@orpc/client';
 import type { Locale } from 'next-intl';
 import type { z } from 'zod';
 import type { Words } from '../i18n/words';
-import type { ApiClient, NoteDraft, OwnNote } from './api';
+import type { ApiClient, NoteDraft, OwnNote, TaskAssignee } from './api';
 import type { ApiErrorText } from './api-error-message';
 import { type NoteWords, newNotePath } from './note-display';
 import { paramText, setTextSearch, type TextSearch, textSearchParams } from './text-search';
@@ -82,10 +82,15 @@ export async function findTodayNote(api: ApiClient, now: Date): Promise<string> 
   return found ? ownNotesPath({ state: 'all' }, found.id) : newNotePath({ dailyDate });
 }
 
+/** 未完了タスクの画面の URL で選んでいる担当。選んでいなければ undefined */
+export const taskAssigneeIn = (params: Record<string, string | string[] | undefined>) =>
+  taskAssignee.safeParse(params.assignee).data;
+
 /** 未完了タスクの画面のパス。cursor は続きの位置 */
-export function openTasksPath(cursor?: string, tag?: string): string {
+export function openTasksPath(cursor?: string, tag?: string, assignee?: TaskAssignee): string {
   const params = new URLSearchParams();
   if (tag) params.set('tag', tag);
+  if (assignee) params.set('assignee', assignee);
   if (cursor) params.set('cursor', cursor);
   return params.size ? `/me/notes/tasks?${params}` : '/me/notes/tasks';
 }

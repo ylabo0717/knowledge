@@ -48,6 +48,7 @@ import type {
   noteSummary,
   notification,
   notificationMails,
+  openTasksNote,
   operationRequest,
   operationRequestReview,
   ownNote,
@@ -64,6 +65,7 @@ import type {
   ssoSettings,
   ssoSettingsInput,
   tagCount,
+  taskAssignee,
   tokenWrite,
   tokenWritePreview,
   trashedNote,
@@ -123,6 +125,8 @@ export type EditSuggestion = InferSchemaOutput<typeof editSuggestion>;
 export type ListedSuggestion = InferSchemaOutput<typeof listedEditSuggestion>;
 export type NewRelation = InferSchemaInput<typeof newRelation>;
 export type DraftItem = InferSchemaOutput<typeof draftItem>;
+export type OpenTasksNote = InferSchemaOutput<typeof openTasksNote>;
+export type TaskAssignee = InferSchemaOutput<typeof taskAssignee>;
 export type OwnNote = InferSchemaOutput<typeof ownNote>;
 export type LikeState = InferSchemaOutput<typeof likeState>;
 export type NoteComment = InferSchemaOutput<typeof comment>;

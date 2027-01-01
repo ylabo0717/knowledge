@@ -24,6 +24,7 @@ import {
   type NoteChange,
   type NoteCreation,
   type NoteCreationResult,
+  type NoteCursor,
   type NoteDraft,
   type NoteForSuggestion,
   type NoteForUpdate,
@@ -63,6 +64,8 @@ import {
   type TagCountQuery,
   type TagKey,
   type TagNameCount,
+  type TaskNote,
+  type TaskNoteQuery,
   type TokenWrittenNote,
   type TrashedNote,
   tagKey,
@@ -1240,6 +1243,60 @@ export class PostgresNoteRepository implements NoteRepository {
     return {
       drafts,
       next: rows.length > q.limit && last ? draftCursor(last, q) : null,
+    };
+  }
+
+  async listTaskNotes(q: TaskNoteQuery): Promise<{ notes: TaskNote[]; next: NoteCursor | null }> {
+    const { after } = q;
+    const own = eq(notes.ownerId, q.userId);
+    const writes = or(own, includesUser(noteCoEditors, q.userId));
+    /** 書ける人には下書きを、読むだけの人には公開した版を見せる */
+    const shown = <T>(draft: SQLWrapper, published: SQLWrapper) =>
+      sql<T>`case when ${writes} then ${draft} else ${published} end`;
+    const at = shown<Date>(notes.updatedAt, listedAt).mapWith(notes.updatedAt);
+    const body = shown<string>(notes.body, publishedRevisions.body);
+    // or でつなぐとすべてのノートを調べるので、候補の ID を索引ごとに集めて合わせる
+    const assigned = and(
+      sql`${notes.id} in (
+        select ${notes.id} from ${notes} where ${own}
+        union select ${noteCoEditors.noteId} from ${noteCoEditors} where ${noteCoEditors.userId} = ${q.userId}
+        union select ${noteMentions.noteId} from ${noteMentions} where ${noteMentions.userId} = ${q.userId}
+      )`,
+      or(writes, listedFor(q.userId)),
+    );
+    // 続きがあるかを知るために 1 件多く読む
+    const rows = await this.db
+      .select({
+        id: notes.id,
+        owner: ownerColumns,
+        title: shown<string>(notes.title, publishedRevisions.title),
+        tags: shown<string[]>(notes.tags, publishedRevisions.tags),
+        body,
+        version: sql<number | null>`case when ${writes} then ${notes.version} end`,
+        published: sql<boolean>`${notes.publishedRevisionId} is not null and ${notes.visibility} <> 'private'`,
+        updatedAt: at,
+      })
+      .from(notes)
+      .innerJoin(users, eq(users.id, notes.ownerId))
+      .leftJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+      .where(
+        and(
+          isNull(notes.deletedAt),
+          q.assigned ? assigned : own,
+          q.tag === undefined ? undefined : sql`${tagKeyText(q.tag)} = any(${notes.tagKeys})`,
+          sql`strpos(${body}, '[ ]') > 0`,
+          after === undefined
+            ? undefined
+            : sql`(${at}, ${notes.id}) < (${after.updatedAt.toISOString()}::timestamptz, ${after.id}::uuid)`,
+        ),
+      )
+      .orderBy(desc(at), desc(notes.id))
+      .limit(q.limit + 1);
+    const page = rows.slice(0, q.limit).map((row) => ({ ...row, owner: toOwner(row.owner) }));
+    const last = page.at(-1);
+    return {
+      notes: page,
+      next: rows.length > q.limit && last ? { updatedAt: last.updatedAt, id: last.id } : null,
     };
   }
 

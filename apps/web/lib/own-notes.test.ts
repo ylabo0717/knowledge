@@ -13,6 +13,7 @@ import {
   ownNoteTime,
   paneScrollTop,
   pinFailure,
+  taskAssigneeIn,
 } from './own-notes';
 
 // 日本時間の 2026-12-22 10:00
@@ -195,6 +196,15 @@ describe('未完了タスクの画面のパス（openTasksPath）', () => {
   it('続きの位置は、そのまま読めるように符号化して付ける', () => {
     expect(openTasksPath()).toBe('/me/notes/tasks');
     expect(openTasksPath('a+b=')).toBe('/me/notes/tasks?cursor=a%2Bb%3D');
+  });
+
+  it('担当は URL から同じ値に読み戻せ、知らない値は選んでいないとみなす', () => {
+    for (const assignee of ['me', 'others', 'none'] as const) {
+      const params = new URL(openTasksPath(undefined, 'Go', assignee), 'http://x').searchParams;
+      expect(taskAssigneeIn(Object.fromEntries(params))).toBe(assignee);
+    }
+    expect(taskAssigneeIn({ assignee: 'bob' })).toBeUndefined();
+    expect(taskAssigneeIn({ assignee: ['me', 'none'] })).toBeUndefined();
   });
 });
 

@@ -574,7 +574,7 @@ const coverage: Record<string, Coverage> = {
     ],
   },
   'me.notes.counts': { tool: 'count_my_notes', calls: [{}] },
-  'me.tasks': { tool: 'list_open_tasks', calls: [{ ...page, tag: '障害' }] },
+  'me.tasks': { tool: 'list_open_tasks', calls: [{ ...page, tag: '障害', assignee: 'me' }] },
 };
 
 type FieldSchema = {

@@ -2375,8 +2375,22 @@
     "title": "Unfinished tasks",
     "more": "Show more tasks",
     "end": "No unfinished tasks in notes updated before this.",
-    "none": "No unfinished tasks. Write “- [ ] something to do” in a note, and it appears here.",
-    "secrets": "The tasks aren't shown because the note may contain secrets."
+    "none": "No unfinished tasks. Items you write as “- [ ] something to do” appear here, along with tasks in other people's notes that mention your @username.",
+    "secrets": "The tasks aren't shown because the note may contain secrets.",
+    "noMatches": "No unfinished tasks match this filter.",
+    "filters": "Filter by assignee",
+    "assignee": {
+      "all": "All",
+      "me": "Assigned to me",
+      "others": "Assigned to others",
+      "none": "Unassigned"
+    },
+    "owner": "Owner: {name}",
+    "complete": "Mark “{text}” as done",
+    "unpublished": "Other people can't see that you finished this yet. Publish the note from the <a>editor</a> to show them.",
+    "changed": "The note had changed, so nothing was marked as done. The latest tasks are now shown. Choose the task again.",
+    "failed": "Could not change the task. Check your connection and try again.",
+    "unsure": "Could not confirm whether the task was changed. Check your connection and reload the page."
   },
   "Avatar": {
     "loadFailed": "Could not load your profile picture. Reload the page.",
