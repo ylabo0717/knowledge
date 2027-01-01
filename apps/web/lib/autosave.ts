@@ -1031,8 +1031,9 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
             ...note,
             ...arrived,
             hasUnpublishedChanges: !sameContent(state.saved, published.content),
-            // この画面が知っている AI の書き込みは、どれも送った公開に入っている
-            hasUnpublishedAgentEdits: false,
+            // 公開した内容と違う下書きは、公開のあとにサーバーから受け取ったもの。AI の編集が残っているかも、そのときの答えが正しい
+            hasUnpublishedAgentEdits:
+              note.hasUnpublishedAgentEdits && !sameContent(state.saved, published.content),
           },
           target: arrived,
           targetChanged: null,

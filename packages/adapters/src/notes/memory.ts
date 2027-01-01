@@ -185,6 +185,22 @@ function inDraftState(draft: NoteDraft, state: DraftState): boolean {
   }
 }
 
+/** 公開のあとに AI が書いたものが、下書きに残っているか。最後の復元で AI が書く前の版の内容に戻していれば、残っていない */
+function agentEditsRemain({ revisions, published }: NoteRow): boolean {
+  const byAgent = revisions.filter(
+    ({ number, authorType }) =>
+      authorType === 'agent' && number > (published?.revision.number ?? 0),
+  );
+  const first = byAgent[0];
+  const last = byAgent.at(-1);
+  if (first === undefined || last === undefined) return false;
+  const restored = revisions.findLast(({ trigger }) => trigger === 'restore');
+  if (restored === undefined || restored.number < last.number) return true;
+  return !revisions.some(
+    (earlier) => earlier.number < first.number && sameContent(earlier, restored),
+  );
+}
+
 /**
  * メモリーに持つノート。テストや手元の試行で使う。
  * 1 つのプロセスの中で、decide の前後に await を挟まないので、読み直しから書き込みまでがほかの操作と混ざらない
@@ -355,12 +371,7 @@ export class MemoryNoteRepository implements NoteRepository {
       version: row.version,
       publishedRevision: row.published?.revision.number ?? null,
       hasUnpublishedChanges,
-      hasUnpublishedAgentEdits:
-        hasUnpublishedChanges &&
-        row.revisions.some(
-          ({ number, authorType }) =>
-            authorType === 'agent' && number > (row.published?.revision.number ?? 0),
-        ),
+      hasUnpublishedAgentEdits: hasUnpublishedChanges && agentEditsRemain(row),
       relationsChanged: !sameRelations(row.relations, row.published?.revision.relations ?? []),
       pinned: row.pinned,
       acceptsComments: row.acceptsComments,

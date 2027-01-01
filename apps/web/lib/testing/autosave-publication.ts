@@ -389,23 +389,31 @@ export const publications: Scenario[] = [
       save: null,
     },
   },
-  {
-    name: '確認中に保存した追記は公開した版に含めない',
-    initial: start,
-    events: [
-      publish,
-      lost,
-      { type: 'edited', draft: draft('追記') },
-      { type: 'save' },
-      { type: 'saved', current: note(2, '追記') },
-      checked,
-    ],
-    expected: {
-      state: {
-        saved: draft('追記'),
-        note: { version: 2, publishedRevision: 1, hasUnpublishedChanges: true },
-        lastPublish: success,
+  // 確認中に追記が食い違って最新を読むと、公開のあとの AI の編集が下書きに入っていることがある
+  ...[true, false].map(
+    (byAgent): Scenario => ({
+      name: `確認中に保存した追記は公開した版に含めない（AI の編集が${byAgent ? '残る' : 'ない'}）`,
+      initial: { ...start, note: { ...note(1, '元'), hasUnpublishedAgentEdits: true } },
+      events: [
+        publish,
+        lost,
+        { type: 'edited', draft: draft('追記') },
+        { type: 'save' },
+        { type: 'saved', current: { ...note(2, '追記'), hasUnpublishedAgentEdits: byAgent } },
+        checked,
+      ],
+      expected: {
+        state: {
+          saved: draft('追記'),
+          note: {
+            version: 2,
+            publishedRevision: 1,
+            hasUnpublishedChanges: true,
+            hasUnpublishedAgentEdits: byAgent,
+          },
+          lastPublish: success,
+        },
       },
-    },
-  },
+    }),
+  ),
 ];

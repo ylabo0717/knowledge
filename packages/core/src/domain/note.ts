@@ -325,7 +325,7 @@ export interface NoteDraft {
   hasUnpublishedChanges: boolean;
   /**
    * 公開中の版と違う内容を、トークン（AI）が公開のあとに一度でも書いたか（まだ公開していなければ、作ってから）。
-   * lastEditedByType は人が 1 文字直すと human に戻り、AI が変えたことを公開する前に見落とすので、次に公開するまで残す
+   * lastEditedByType は人が 1 文字直すと human に戻り、AI が変えたことを公開する前に見落とすので、次に公開するか、AI が書く前の版に戻すまで残す
    */
   hasUnpublishedAgentEdits: boolean;
   /** 持ち主が自分のノートの一覧の先頭に留めているか */

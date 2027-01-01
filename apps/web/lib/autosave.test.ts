@@ -1551,7 +1551,7 @@ describe('保存はできて、公開の結果だけが分からない', () => {
     expect(state.targetChanged).toBeNull();
   });
 
-  it('公開が届いていたと分かったら、書き足した分が残っていても、AI の編集は公開したことにする', () => {
+  it('公開が届いていたと分かったら、AI の編集は公開したことにする', () => {
     const edited = initialAutosave({
       ...latest(3, '題', '本文'),
       hasUnpublishedAgentEdits: true,

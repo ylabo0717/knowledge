@@ -2147,15 +2147,31 @@ const hasUnpublishedChanges = sql<boolean>`case when ${notes.publishedRevisionId
   then ${notes.sessionStartedAt} is not null or ${notes.currentRevisionId} is not null
   else not ${sameContent(notes, publishedRevisions)} end`;
 
-/**
- * 公開中の版と違う内容を、公開のあとに AI が書いたか。AI の書き込みは 1 回ごとに版になるので、公開中の版より新しい AI の版で分かる。
- * 本文の比較は長いほど重いので、索引で引ける版のほうを先に見る
- */
-const hasUnpublishedAgentEdits = sql<boolean>`(exists (
-  select 1 from ${noteRevisions}
+const restoredRevisions = alias(noteRevisions, 'restored_revisions');
+const earlierRevisions = alias(noteRevisions, 'earlier_revisions');
+/** 公開中の版より新しい AI の版（まだ公開していなければ、すべての AI の版）のうち、いちばん古いものか新しいものの番号。なければ null */
+const unpublishedAgentRevision = (pick: 'min' | 'max') => sql`(
+  select ${sql.raw(pick)}(${noteRevisions.number}) from ${noteRevisions}
   where ${noteRevisions.noteId} = ${notes.id}
     and ${noteRevisions.number} > coalesce(${publishedRevisions.number}, 0)
-    and ${noteRevisions.authorType} = 'agent') and ${hasUnpublishedChanges})`;
+    and ${noteRevisions.authorType} = 'agent')`;
+
+/**
+ * 公開中の版と違う内容を、公開のあとに AI が書いたか。AI の書き込みは 1 回ごとに版になるので、公開中の版より新しい AI の版で分かる。
+ * 最後の復元で AI が書く前の版の内容に戻したら、AI の書いたものは下書きに残っていない（版は残る）。
+ * 本文の比較は長いほど重いので、索引で引ける版のほうを先に見る
+ */
+const hasUnpublishedAgentEdits = sql<boolean>`(case when ${unpublishedAgentRevision('max')} is null then false
+  else ${hasUnpublishedChanges} and not exists (
+    select 1 from (
+      select * from ${noteRevisions}
+      where ${noteRevisions.noteId} = ${notes.id} and ${noteRevisions.trigger} = 'restore'
+      order by ${noteRevisions.number} desc limit 1
+    ) as "restored_revisions"
+      inner join ${noteRevisions} as "earlier_revisions" on ${earlierRevisions.noteId} = ${restoredRevisions.noteId}
+    where ${restoredRevisions.number} > ${unpublishedAgentRevision('max')}
+      and ${earlierRevisions.number} < ${unpublishedAgentRevision('min')}
+      and ${sameContent(restoredRevisions, earlierRevisions)}) end)`;
 
 /** listDrafts の state に当たるノートか。notes と公開中の版（publishedRevisions）を結合して読む */
 const inDraftState = (state: DraftState): SQL | undefined => {

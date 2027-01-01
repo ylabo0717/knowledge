@@ -458,7 +458,7 @@ export const noteDraft = z.object({
   hasUnpublishedChanges: z.boolean(),
   /**
    * 公開中の版を公開したあと（まだ公開していなければ、作ってから）に、API トークン（AI）が下書きを書いたか。
-   * 人が続きを書いても、次に公開するまで true のまま。公開中の版と違う内容がなければ false
+   * 人が続きを書いても、次に公開するか、AI が書く前の版に戻すまで true のまま。公開中の版と違う内容がなければ false
    */
   hasUnpublishedAgentEdits: z.boolean(),
   /** 下書きに付いている、ほかのノートとの関係の id（付けた順）。中身は GET /notes/{id}/draft/relations で読む */
