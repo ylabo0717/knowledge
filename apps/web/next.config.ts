@@ -1,4 +1,4 @@
-import { FILE_MAX_MIB_LIMIT, MIB } from '@knowledge/contract';
+import { EXTERNAL_VIDEO_ORIGINS, FILE_MAX_MIB_LIMIT, MIB } from '@knowledge/contract';
 import type { NextConfig } from 'next';
 import createNextIntlPlugin from 'next-intl/plugin';
 
@@ -17,6 +17,8 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
   "font-src 'self'",
+  // 外のサイトを枠に入れるのは、本文の動画だけ（lib/external-video.ts）
+  `frame-src 'self' ${EXTERNAL_VIDEO_ORIGINS.join(' ')}`,
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

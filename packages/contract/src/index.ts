@@ -857,6 +857,77 @@ export function linkedNoteId(href: string): string | undefined {
   return NOTE_PATH.exec(new URL(href, PATH_BASE).pathname)?.[1];
 }
 
+/** 本文の中で再生できる、外部のサイトの動画 */
+export interface ExternalVideo {
+  site: 'youtube' | 'sharepoint';
+  /** 動画のページ。新しいタブで開くリンクに使う。これを externalVideo に渡しても同じ動画になる */
+  pageUrl: string;
+  /** 再生する枠（iframe）に入れる URL */
+  frameUrl: string;
+}
+
+/**
+ * 動画の枠（externalVideo の frameUrl）が開くオリジン。画面の CSP（apps/web/next.config.ts）が、枠に入れてよい外のサイトをこれだけに絞る。
+ * YouTube は、再生するまで閲覧の記録の Cookie を置かないドメインを使う。
+ * login.microsoftonline.com は、SharePoint がサインイン済みかを確かめるために、枠の中で行き来する
+ */
+export const EXTERNAL_VIDEO_ORIGINS = [
+  'https://www.youtube-nocookie.com',
+  'https://*.sharepoint.com',
+  'https://login.microsoftonline.com',
+] as const;
+
+const YOUTUBE_HOSTS = ['www.youtube.com', 'youtube.com', 'm.youtube.com', 'music.youtube.com'];
+/** 動画の ID。videoseries（再生リスト）と live_stream（チャンネルの配信）は、同じ長さの別の機能の名前 */
+const YOUTUBE_ID = /^(?!videoseries$|live_stream$)[\w-]{11}$/;
+/** 動画の ID を区間に持つパス */
+const YOUTUBE_PATH = /^\/(?:embed|shorts|live)\/([^/]+)\/?$/;
+/** 再生を始める秒数。90・90s・1m30s・1h2m3s */
+const YOUTUBE_START = /^(?:(\d{1,3})h)?(?:(\d{1,4})m)?(?:(\d{1,6})s?)?$/;
+
+function youtubeId({ host, pathname, searchParams }: URL): string | undefined {
+  if (host === 'youtu.be') return pathname.slice(1);
+  const embedded = YOUTUBE_PATH.exec(pathname)?.[1];
+  if (host === 'www.youtube-nocookie.com') return embedded;
+  if (!YOUTUBE_HOSTS.includes(host)) return undefined;
+  return pathname === '/watch' ? (searchParams.get('v') ?? undefined) : embedded;
+}
+
+const SHAREPOINT_HOST = /^[a-z0-9-]+\.sharepoint\.com$/;
+/** SharePoint の「埋め込みコード」が開く、動画のプレーヤーのページ */
+const SHAREPOINT_PLAYER = /^(?:\/[\w.%~-]+)*\/_layouts\/15\/embed\.aspx$/i;
+const SHAREPOINT_ID = /^\{?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\}?$/i;
+
+/**
+ * URL が、本文の中で再生できる動画（YouTube の動画と、SharePoint・OneDrive の埋め込みコードの行き先）を指していれば、その動画。
+ * 公開するときの変換（packages/markdown）がどの行を動画の印にするかと、画面がどの URL を枠に入れるかの正本。枠に入れる URL は書いた文字のままにせず、ここで組み立てる。
+ * SharePoint の共有のリンク（/:v:/…）は、枠の中に出すことを SharePoint が断り、埋め込みの URL に直すのに要る ID も持たないので、動画にしない
+ */
+export function externalVideo(href: string): ExternalVideo | undefined {
+  if (!/^https?:/i.test(href) || !URL.canParse(href)) return undefined;
+  const url = new URL(href);
+  const id = youtubeId(url);
+  if (id !== undefined) {
+    if (!YOUTUBE_ID.test(id)) return undefined;
+    const at = url.searchParams.get('t') ?? url.searchParams.get('start') ?? '';
+    const [, hours = 0, minutes = 0, seconds = 0] = YOUTUBE_START.exec(at) ?? [];
+    const start = Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds);
+    return {
+      site: 'youtube',
+      pageUrl: `https://www.youtube.com/watch?v=${id}${start > 0 ? `&t=${start}` : ''}`,
+      frameUrl: `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&playsinline=1${start > 0 ? `&start=${start}` : ''}`,
+    };
+  }
+  if (url.protocol !== 'https:' || !SHAREPOINT_HOST.test(url.host)) return undefined;
+  if (!SHAREPOINT_PLAYER.test(url.pathname)) return undefined;
+  const fileId = [...url.searchParams].find(([name]) => name.toLowerCase() === 'uniqueid')?.[1];
+  if (fileId === undefined || !SHAREPOINT_ID.test(fileId)) return undefined;
+  // 開始の時刻などの設定も持つので、ほかの値は残す。Markdown の行き先に書いても変わらないよう、記号は符号にそろえる
+  const query = url.search.replace(/[^\w!$%&'()*+,./:;=?@~-]/g, encodeURIComponent);
+  const pageUrl = `https://${url.host}${url.pathname}${query}`;
+  return { site: 'sharepoint', pageUrl, frameUrl: pageUrl };
+}
+
 /**
  * URL の区間 1 つにできる名前か。「.」と「..」は、符号にしても URL の決まりで区間ごと消え、別のページを指すので開けない。
  * 名前を URL の区間に入れるもの（タグ・添付のファイル名）は、受け付けるときに確かめる

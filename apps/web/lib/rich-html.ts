@@ -98,13 +98,17 @@ function restoreSources(body: HTMLElement): void {
   }
 }
 
-/** このサービスの本文のカードと埋め込み。ノートは URL だけの行に、ファイルは名前のリンクに、画像の書き方で本文の中に表示したもの（data-src を持つ）は画像の書き方に戻す（どれも公開すると同じ見た目になる） */
+/** このサービスの本文のカードと埋め込み。ノートと外部の動画は URL だけの行に、ファイルは名前のリンクに、画像の書き方で本文の中に表示したもの（data-src を持つ）は画像の書き方に戻す（どれも公開すると同じ見た目になる） */
 function restoreCards(body: HTMLElement, origin: string): void {
   const link = (href: string, text: string) => {
     const a = create(body.ownerDocument, 'a', text);
     a.setAttribute('href', href);
     return a;
   };
+  for (const video of body.querySelectorAll('.external-video')) {
+    const href = video.querySelector('.embed-meta a')?.getAttribute('href');
+    if (href) video.replaceWith(link(href, href));
+  }
   for (const card of body.querySelectorAll('a.note-card')) {
     const href = card.getAttribute('href') ?? '';
     card.replaceWith(link(href, href));

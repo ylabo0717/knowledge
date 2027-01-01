@@ -1059,6 +1059,35 @@ describe('renderNote', () => {
     });
   });
 
+  describe('外部の動画の印（行に動画の URL か埋め込みコードだけを書く）', () => {
+    const code =
+      '<iframe width="560" height="315" src="https://www.youtube.com/embed/dQw4w9WgXcQ?si=x&amp;start=30" title="手順の動画" frameborder="0" allowfullscreen></iframe>';
+
+    it('YouTube の URL だけの段落を、動画のページへのリンクを持つ印にする', async () => {
+      const r = await renderNote('https://youtu.be/dQw4w9WgXcQ?si=abc');
+      expect(r.html).toBe(
+        '<p class="external-video-slot"><a href="https://www.youtube.com/watch?v=dQw4w9WgXcQ">https://www.youtube.com/watch?v=dQw4w9WgXcQ</a></p>',
+      );
+    });
+
+    it('埋め込みコードは iframe を出さず、動画と名前だけを取り出す', async () => {
+      const r = await renderNote(code);
+      expect(r.html).toBe(
+        '<p class="external-video-slot"><a href="https://www.youtube.com/watch?v=dQw4w9WgXcQ&#x26;t=30">手順の動画</a></p>',
+      );
+    });
+
+    it('抜粋には入れない', async () => {
+      expect((await renderNote(`前\n\n${code}\n\n後`)).excerpt).toBe('前 後');
+    });
+
+    it('長すぎる HTML は、木にせず文字のまま出す', async () => {
+      const r = await renderNote(`<div data-x="${'a'.repeat(4000)}">${code}</div>`);
+      expect(r.html).not.toContain('external-video-slot');
+      expect(r.html).toContain('&#x3C;iframe');
+    });
+  });
+
   describe('ファイルのカードの印', () => {
     const id = '01a276cc-be02-7dd1-ab69-222824ab5565';
     const path = `/files/${id}/%E8%B3%87%E6%96%99.pdf`;

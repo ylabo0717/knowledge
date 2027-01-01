@@ -1,6 +1,7 @@
 import {
   attachmentLabel,
   decodedFilename,
+  externalVideo,
   FILE_PATH,
   linkedNoteId,
   MENTION_HANDLE,
@@ -557,6 +558,51 @@ const joinParagraphs = (blocks: RootContent[]): RootContent[] => {
   return joined;
 };
 
+/** 動画の埋め込みコードとして読む HTML の長さの上限。SharePoint のコードは 1,000 文字ほど。長い HTML を丸ごと木にしない */
+const VIDEO_CODE_MAX_LENGTH = 4000;
+
+/** YouTube の埋め込みコードが、どの動画にも付ける名前 */
+const YOUTUBE_DEFAULT_TITLE = 'YouTube video player';
+
+/** HTML が、外部の動画の iframe 1 つだけの埋め込みコードなら、その動画のページの URL と名前。ほかの文字があれば、消さないよう動画にしない */
+function videoCode(source: string): { url: string; title: string } | undefined {
+  if (source.length > VIDEO_CODE_MAX_LENGTH || !/<iframe\s/i.test(source)) return undefined;
+  const frames: Element[] = [];
+  let text = '';
+  visit(fromHtml(source, { fragment: true }), (node) => {
+    // iframe の中は、枠を出せないブラウザーのための文字
+    if (node.type === 'element' && node.tagName === 'iframe') {
+      frames.push(node);
+      return SKIP;
+    }
+    if (node.type === 'text') text += node.value;
+  });
+  const [frame] = frames;
+  if (frame === undefined || frames.length > 1 || text.trim() !== '') return undefined;
+  const video = externalVideo(String(frame.properties.src ?? ''));
+  if (video === undefined) return undefined;
+  const title = String(frame.properties.title ?? '').trim();
+  return { url: video.pageUrl, title: title === YOUTUBE_DEFAULT_TITLE ? '' : title };
+}
+
+/**
+ * 最上位に書いた外部の動画の埋め込みコード（YouTube や SharePoint の「埋め込む」でコピーする iframe）を、URL だけの段落に直す。
+ * 書いた HTML は動かさず、動画の URL と名前だけを取り出す。動画の印にするのは、URL だけを書いた行と同じ rehypeExternalVideoSlots。
+ * HTML を文字にする（remarkHtmlAsText）より先に使う
+ */
+function remarkVideoCodes() {
+  return (tree: MdastRoot) => {
+    for (const [index, node] of tree.children.entries()) {
+      const video = node.type === 'html' ? videoCode(node.value) : undefined;
+      if (video === undefined) continue;
+      tree.children[index] = {
+        type: 'paragraph',
+        children: [{ type: 'link', ...video, children: [{ type: 'text', value: video.url }] }],
+      };
+    }
+  };
+}
+
 /**
  * HTML として読まれたところを、動かさずに書いた文字のまま出す。捨てると、コードの印を付けずに書いた「T<string>」の <string> などが
  * 知らせなしに消えて意味が変わるため。コメントは出さず、<br> は改行にする（表のセルには改行を書く記法がない）。
@@ -647,6 +693,53 @@ function rehypeNoteLinks(collected: Collected) {
   };
 }
 
+/** 説明を付けずに URL をそのまま書いたリンクだけの段落なら、そのリンク */
+function bareLinkIn(node: HastContent): { href: string; title: string } | undefined {
+  if (node.type !== 'element' || node.tagName !== 'p') return undefined;
+  const [link, ...rest] = node.children.filter(
+    (child) => !(child.type === 'text' && child.value.trim() === ''),
+  );
+  if (rest.length > 0 || link?.type !== 'element' || link.tagName !== 'a') return undefined;
+  const href = String(link.properties.href ?? '');
+  if (lowerScheme(textOf(link)) !== href) return undefined;
+  return { href, title: String(link.properties.title ?? '') };
+}
+
+/** 画面が読むときに埋める印の段落。中はリンク 1 つ */
+const slotOf = (className: string, href: string, text: string): Element => ({
+  type: 'element',
+  tagName: 'p',
+  properties: { className: [className] },
+  children: [
+    {
+      type: 'element',
+      tagName: 'a',
+      properties: { href },
+      children: [{ type: 'text', value: text }],
+    },
+  ],
+});
+
+/**
+ * 最上位の段落に外部の動画の URL だけを書いたものを、本文の中で再生する枠の印にする。
+ * 枠の中の文言は読む人の言語で違い、外のサイトは読む人が再生を選ぶまで読み込まないので、枠は画面が読むときに作る（apps/web/lib/external-video.ts）。
+ * 埋められなければ、動画のページへのふつうのリンクに見える。無害化の後に足すので、本文に書いた class で印を偽れない
+ */
+function rehypeExternalVideoSlots() {
+  return (tree: HastRoot) => {
+    for (const [index, node] of tree.children.entries()) {
+      const link = bareLinkIn(node);
+      const video = link && externalVideo(link.href);
+      if (video === undefined) continue;
+      tree.children[index] = slotOf(
+        'external-video-slot',
+        video.pageUrl,
+        link?.title || video.pageUrl,
+      );
+    }
+  };
+}
+
 /**
  * 最上位の段落にノートの URL だけを書いたもの（説明を付けずに URL をそのまま書いたリンク）を、ノートのカードの印にする。
  * 題や書いた人は読む人ごとに読めるかが違い、あとから変わるので、ここでは書き込まず、画面が読むときに埋める。
@@ -656,27 +749,9 @@ function rehypeNoteLinks(collected: Collected) {
 function rehypeNoteCardSlots() {
   return (tree: HastRoot) => {
     for (const [index, node] of tree.children.entries()) {
-      if (node.type !== 'element' || node.tagName !== 'p') continue;
-      const [link, ...rest] = node.children.filter(
-        (child) => !(child.type === 'text' && child.value.trim() === ''),
-      );
-      if (rest.length > 0 || link?.type !== 'element' || link.tagName !== 'a') continue;
-      const href = String(link.properties.href ?? '');
+      const href = bareLinkIn(node)?.href ?? '';
       const id = noteIdOf(href);
-      if (id === undefined || lowerScheme(textOf(link)) !== href) continue;
-      tree.children[index] = {
-        type: 'element',
-        tagName: 'p',
-        properties: { className: ['note-card-slot'] },
-        children: [
-          {
-            type: 'element',
-            tagName: 'a',
-            properties: { href: `/notes/${id}` },
-            children: [{ type: 'text', value: href }],
-          },
-        ],
-      };
+      if (id !== undefined) tree.children[index] = slotOf('note-card-slot', `/notes/${id}`, href);
     }
   };
 }
@@ -1339,9 +1414,9 @@ function rehypeTextContexts(headings: Heading[], collected: Collected) {
 }
 
 /** 画面が読むときに埋める印 */
-const SLOTS = ['note-card-slot', 'file-card-slot', 'file-embed-slot'];
+const SLOTS = ['note-card-slot', 'file-card-slot', 'file-embed-slot', 'external-video-slot'];
 
-/** 抜粋に入れない最上位のブロック。ノートとファイルのカードと埋め込み（題や名前は読むときに埋める）と脚注 */
+/** 抜粋に入れない最上位のブロック。ノートとファイルのカード、ファイルと動画の埋め込み（題や名前は読むときに埋める）と脚注 */
 function isExcerptOmitted(node: Element): boolean {
   const className = node.properties.className;
   return (
@@ -1507,6 +1582,7 @@ function noteTree(options: RenderOptions, collected: Collected) {
     .use(remarkRestoreMarks)
     .use(remarkCodeFilename)
     .use(remarkImageCaptions)
+    .use(remarkVideoCodes)
     .use(remarkHtmlAsText)
     .use(remarkLineBreaks)
     .use(remarkExpansionGuard)
@@ -1547,6 +1623,7 @@ export async function renderNote(
     .use(rehypeNoteLinks(collected))
     .use(rehypeHeadingAnchors(headings))
     .use(rehypeNoteCardSlots)
+    .use(rehypeExternalVideoSlots)
     .use(rehypeFileSlots(options, markdown))
     .use(rehypeFileImages(options))
     .use(rehypeTextContexts(headings, collected))

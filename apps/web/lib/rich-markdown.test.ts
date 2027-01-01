@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { jaNoteWords, wordsIn } from '../i18n/testing';
 import type { AttachmentDetail, LinkPreview } from './api';
 import { fillBodyWords } from './body-words';
+import { fillExternalVideos } from './external-video';
 import { fillFileCards } from './file-cards';
 import { attachmentMarkdown } from './file-paste';
 import { addLinkPreviewButtons } from './link-previews';
@@ -488,7 +489,8 @@ describe('このサービスの読む画面からのコピー', () => {
       wordsIn('BodyCards'),
       'ja',
     );
-    return addLinkPreviewButtons(carded, [note as LinkPreview], wordsIn('BodyCards'), 'ja');
+    const videos = fillExternalVideos(carded, wordsIn('BodyCards'), 'ja');
+    return addLinkPreviewButtons(videos, [note as LinkPreview], wordsIn('BodyCards'), 'ja');
   }
 
   it.each([
@@ -530,6 +532,11 @@ describe('このサービスの読む画面からのコピー', () => {
     [
       '別名でめくる資料',
       `前\n\n![青版](/files/${PDF}/%E8%A6%8B%E7%A9%8D%E3%82%82%E3%82%8A%20\\(%E6%A1%88\\).pdf)\n\n後`,
+    ],
+    ['YouTube の動画', '## 手順\n\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ&t=30\n\n後'],
+    [
+      'SharePoint の動画',
+      '## 手順\n\nhttps://contoso.sharepoint.com/sites/Team/_layouts/15/embed.aspx?UniqueId=c47b25e8-1111-4000-8000-00000000abcd',
     ],
     ['別名の HTML', `[会計](/files/${HTML}/report.html)`],
     ['埋め込んだ別名の HTML', `![会計](/files/${HTML}/report.html)`],
