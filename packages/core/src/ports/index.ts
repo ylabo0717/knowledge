@@ -1562,7 +1562,7 @@ export type NewSuggestion = Pick<
 
 /** 修正提案を足すかを決めるための、そのノートにもうある案 */
 export interface ExistingSuggestions {
-  /** 中身（種類・指す所・替える文）がすべて同じ案。出した側と状態は問わない */
+  /** 中身（種類・指す所・替える文）がすべて同じ案。出した側と状態は問わない。関係の案は、相手の版（revision）が違っても同じとみなす */
   same: Suggestion[];
   /** 開いている案の数 */
   open: number;
