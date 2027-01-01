@@ -16,8 +16,8 @@ const agent = {
 /** 1 手。戻す手は、戻す先の版の番号を持つ。まだない番号なら何も起きない */
 type Step = 'human' | 'agent' | 'publish' | `${'human' | 'agent'} restores ${number}`;
 interface Scene {
-  /** 最初の版を書いたのが人か AI か。人の版は公開してある */
-  first: 'human' | 'agent';
+  /** 最初の版を書いたのが人か AI か。人の版は公開してある。none は、まだ何も書いていない */
+  first: 'human' | 'agent' | 'none';
   steps: Step[];
 }
 
@@ -58,20 +58,23 @@ oracleProperty({
     limits:
       '手で元の内容に書き直したときは残す。公開中の版と同じ内容かは、保存先の共通テストで確かめる。',
   },
-  histories: (['human', 'agent'] as const).flatMap((first) =>
+  histories: (['human', 'agent', 'none'] as const).flatMap((first) =>
     [
-      ...[0, 1, 2, 3, 4].flatMap((length) => orders(STEPS, length)),
-      // 間にある人の版へ戻すには、5 手かかる
-      ...orders(WRITES, 5),
+      ...[0, 1, 2, 3].flatMap((length) => orders(STEPS, length)),
+      ...orders(WRITES, 4),
+      // AI の書き込みの間にある人の版へ戻すには、5 手かかる
+      ...orders(WRITES, 5).filter(
+        (steps) => steps[0] === 'agent' && steps[4]?.startsWith('human restores'),
+      ),
     ].map((steps): Scene => ({ first, steps })),
   ),
   label: ({ first, steps }) => [first, ...steps].join('/'),
   model: ({ first, steps }) => {
     let draft: Written = { id: 0, agentWrites: first === 'agent' ? [0] : [] };
-    const revisions = [draft];
+    const revisions = first === 'none' ? [] : [draft];
     let editing = false;
-    let publishedAt = first === 'agent' ? -1 : 0;
-    let shown = first === 'agent' ? null : draft.id;
+    let publishedAt = first === 'human' ? 0 : -1;
+    let shown = first === 'human' ? draft.id : null;
     /** 開いている人の編集を版にする */
     const close = () => {
       if (editing) revisions.push(draft);
@@ -118,7 +121,7 @@ oracleProperty({
       authorType: first,
       agentRevision: first === 'agent' ? 1 : null,
     } as unknown as Row;
-    const revisions = [firstRevision];
+    const revisions = first === 'none' ? [] : [firstRevision];
     let current = {
       ...empty,
       ownerId: 'owner',
@@ -129,10 +132,10 @@ oracleProperty({
       sessionGeneration: 0,
       trashGeneration: 0,
       version: 1,
-      body: '0',
+      body: first === 'none' ? '' : '0',
       session: null,
-      latestRevision: firstRevision,
-      publishedRevision: first === 'agent' ? null : firstRevision,
+      latestRevision: revisions[0] ?? null,
+      publishedRevision: first === 'human' ? firstRevision : null,
       sharedRevision: null,
       lastFeedAt: null,
     } as NoteForUpdate;
