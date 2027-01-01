@@ -3,8 +3,8 @@ import type { ApiClient, LinkCard } from './api';
 import { escapeHtml, unescapeAttribute } from './file-cards';
 
 /**
- * 本文の外のサイトのリンクのカード。公開時の変換（packages/markdown）は印 <p class="link-card-slot"><a href="URL">URL</a></p> だけを書き、
- * 題・説明・画像はサーバーが公開のあとに相手のページから読むので、画面が読むときに埋める。画像も自分のサーバーから出し、
+ * 本文とコメントの外のサイトのリンクのカード。変換（packages/markdown）は印 <p class="link-card-slot"><a href="URL">URL</a></p> だけを書き、
+ * 題・説明・画像はサーバーが公開か投稿のあとに相手のページから読むので、画面が読むときに埋める。画像も自分のサーバーから出し、
  * 読む人のブラウザーを相手のサイトにつながない
  */
 const SLOT = /<p class="link-card-slot"><a href="([^"]*)">[^<]*<\/a><\/p>/g;
@@ -36,7 +36,7 @@ export function fillLinkCards(html: string, cards: readonly LinkCard[]): string 
   });
 }
 
-/** ノートの公開中の版の html に埋めるカード。印がなければ取りに行かず、取れなければリンクのまま見せる */
+/** ノートの本文かコメントの html に埋めるカード。印がなければ取りに行かず、取れなければリンクのまま見せる */
 export async function findLinkCards(
   html: string,
   notes: Pick<ApiClient['notes'], 'linkCards'>,

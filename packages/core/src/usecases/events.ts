@@ -83,7 +83,7 @@ async function handleEvent(deps: Omit<EventDeps, 'outbox'>, event: DomainEvent):
       await deps.semantic.reserve(event.noteId, deps.clock.now());
       await addToFeed(deps, event);
       await notifyFromNote(deps, event.noteId);
-      await reserveLinkCards(deps, event.noteId);
+      await reserveLinkCards(deps, event.noteId, 'note');
       return;
     case 'note.visibility_changed':
       await addToFeed(deps, event);
@@ -115,21 +115,21 @@ async function handleEvent(deps: Omit<EventDeps, 'outbox'>, event: DomainEvent):
       await deps.comments.removeAll(event.noteId);
       await deps.suggestions.removeAll(event.noteId);
       await deps.views.removeAll(event.noteId);
-      await reserveLinkCards(deps, event.noteId);
+      await reserveLinkCards(deps, event.noteId, 'note');
       return;
     case 'note.revision_created':
       // 版は下書きの履歴で、検索とフィードには公開した内容だけを入れる。草はイベントを受けず、版をノートのモジュールの口で数える
       return;
     case 'comment.posted':
       await notifyComment(deps, event.commentId);
-      await reserveLinkCards(deps, event.noteId);
+      await reserveLinkCards(deps, event.noteId, 'comment');
       return;
     case 'comment.edited':
       await notifyEditedComment(deps, event.commentId);
-      await reserveLinkCards(deps, event.noteId);
+      await reserveLinkCards(deps, event.noteId, 'comment');
       return;
     case 'comment.deleted':
-      await reserveLinkCards(deps, event.noteId);
+      await reserveLinkCards(deps, event.noteId, 'comment');
       return;
     case 'note.liked':
       await notifyLike(deps, event.noteId, event.userId);

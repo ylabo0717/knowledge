@@ -3367,9 +3367,13 @@ export interface DueLinkCard {
 export interface LinkCardRepository {
   /**
    * noteId のノートが使うカードを urls に置き換える。このノートが使い始めた URL と、使い始めてからまだ読めていない URL と、
-   * staleBefore より前に読んだ URL は、now に読むよう予約する。前から使っている URL に予約があれば、その予約は変えない
+   * staleBefore より前に読んだ URL は、now に読むよう予約する。staleBefore が null なら、予約するのは使い始めた URL だけ。前から使っている URL に予約があれば、その予約は変えない
    */
-  replaceNote(noteId: string, urls: string[], at: { now: Date; staleBefore: Date }): Promise<void>;
+  replaceNote(
+    noteId: string,
+    urls: string[],
+    at: { now: Date; staleBefore: Date | null },
+  ): Promise<void>;
   /**
    * noteId のノートが使うカードのうち、このノートが使い始めてからページを読めたもの。順は決めない。
    * ほかのノートのために前に読んだものは返さない。すぐに返すと、ほかの人の非公開ノートにその URL があると分かる

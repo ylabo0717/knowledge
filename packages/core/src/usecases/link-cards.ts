@@ -42,7 +42,8 @@ const IMAGE_MAX_PIXELS = 40_000_000;
 
 /**
  * ノートのカードを、いまの公開中の版とコメントに合わせる（公開・完全削除と、コメントの書き込み・編集・削除のイベントを受けて呼ぶ）。ノートがなければ、カードもなくす。
- * 初めての URL と古くなった URL は、ジョブ（readLinkPages）が読む
+ * 初めての URL は、ジョブ（readLinkPages）が読む。古くなった URL と、あきらめた URL を読み直すのは、ノートが変わったときだけ。
+ * コメントのたびに読み直すと、読めないページを何度も開きに行く
  */
 export async function reserveLinkCards(
   deps: {
@@ -53,23 +54,21 @@ export async function reserveLinkCards(
     clock: Clock;
   },
   noteId: string,
+  cause: 'note' | 'comment',
 ): Promise<void> {
   const note = await deps.notes.findById(noteId);
   const now = deps.clock.now();
   const urls = new Set<string>();
   if (note !== null) {
     const comments = await deps.comments.listHtmlWithLinkCards(noteId, COMMENT_LINK_CARD_MAX);
-    for (const url of [
-      ...linkCardUrlsIn(note.renderedHtml, deps.webOrigin),
-      ...linkCardUrlsIn(comments.join(''), deps.webOrigin, COMMENT_LINK_CARD_MAX),
-    ]) {
+    const inComments = comments.join('');
+    for (const url of linkCardUrlsIn(note.renderedHtml, deps.webOrigin)) urls.add(url);
+    for (const url of linkCardUrlsIn(inComments, deps.webOrigin, COMMENT_LINK_CARD_MAX)) {
       urls.add(url);
     }
   }
-  await deps.linkCards.replaceNote(noteId, [...urls], {
-    now,
-    staleBefore: staleLinkCardsBefore(now),
-  });
+  const staleBefore = cause === 'note' ? staleLinkCardsBefore(now) : null;
+  await deps.linkCards.replaceNote(noteId, [...urls], { now, staleBefore });
 }
 
 /**
@@ -128,7 +127,7 @@ export async function readLinkPages(
   const result: { read: number; failed: FailedLinkPage[] } = { read: 0, failed: [] };
   /**
    * この回にページが時間切れになったホスト。同じホストへのリンクがほかにもたくさんあるとき、ほかのカードを 10 秒ずつ待たせないよう、
-   * 残りは読まずに時間切れとする。名前の違うホストと、画像だけの時間切れは見分けない（1 つのノートで待つのは LINK_CARD_MAX 件まで）
+   * 残りは読まずに時間切れとする。名前の違うホストと、画像だけの時間切れは見分けない（1 つのノートで待つのは LINK_CARD_MAX 件と COMMENT_LINK_CARD_MAX 件まで）
    */
   const silent = new Set<string>();
   // 管理者が止めている間は読まず、予約だけを残す。また使い始めたら、そこから読む。止めたあとにつながないよう、1 ページごとに見る

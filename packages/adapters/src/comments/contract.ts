@@ -1,10 +1,11 @@
-import type {
-  CommentRepository,
-  DomainEvent,
-  EventOutbox,
-  NewComment,
-  NoteOwner,
-  StoredComment,
+import {
+  type CommentRepository,
+  type DomainEvent,
+  type EventOutbox,
+  LINK_CARD_SLOT,
+  type NewComment,
+  type NoteOwner,
+  type StoredComment,
 } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 import { interleaveOnFindById } from '../testing/interleave.js';
@@ -549,7 +550,7 @@ export function describeCommentRepository(
       const f = await create();
       const n = note();
       const slot = (name: string) =>
-        `<p class="link-card-slot"><a href="https://${name}.example.com/">x</a></p>`;
+        `${LINK_CARD_SLOT}<a href="https://${name}.example.com/">x</a></p>`;
       const [b, a, gone] = [
         comment(f, n, { html: slot('b'), at: later }),
         comment(f, n, { html: slot('a') }),

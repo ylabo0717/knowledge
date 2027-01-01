@@ -3,7 +3,6 @@ import type { Words } from '../../i18n/words';
 import { browserApi, type NoteDraft } from '../../lib/api';
 import type { ApiErrorMessage } from '../../lib/api-error-message';
 import { sharingFiles, withCards } from '../../lib/body-cards';
-import { findLinkCards } from '../../lib/link-cards';
 import type { BodyWords } from '../../lib/note-display';
 import { previewFailure, type Rendered } from '../../lib/preview-updates';
 import {
@@ -40,14 +39,7 @@ export async function renderPreview(
     // ノートとファイルのカードは読む画面と同じく、書いている人に読めるものだけを埋める。
     // 外のサイトのリンクは、書いているノートに公開してあるものだけがカードになる。書きかけの URL は、公開するまで相手のページを読まない
     const [html, unavailable] = await Promise.all([
-      withCards(
-        result.data.html,
-        cardApi,
-        words,
-        options.sourceId === undefined
-          ? undefined
-          : findLinkCards(result.data.html, browserApi.notes, options.sourceId),
-      ),
+      withCards(result.data.html, cardApi, words, options.sourceId),
       unavailableFiles(result.data.html, (id) => cardApi.attachments.get({ id })),
     ]);
     return {

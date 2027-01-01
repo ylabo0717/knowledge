@@ -12,6 +12,7 @@ import {
   type DayCount,
   FILE_ID_PATTERN,
   type KeyedComment,
+  LINK_CARD_SLOT,
   type LikeState,
   type NewComment,
   type StoredComment,
@@ -271,7 +272,7 @@ export class PostgresCommentRepository implements CommentRepository {
         and(
           eq(comments.noteId, noteId),
           isNull(comments.deletedAt),
-          like(comments.html, '%<p class="link-card-slot">%'),
+          like(comments.html, `%${LINK_CARD_SLOT}%`),
         ),
       )
       .orderBy(asc(comments.createdAt), asc(comments.id))

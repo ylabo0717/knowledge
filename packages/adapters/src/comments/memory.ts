@@ -10,6 +10,7 @@ import {
   type DayCount,
   type DomainEvent,
   type KeyedComment,
+  LINK_CARD_SLOT,
   type LikeState,
   type NewComment,
   type StoredComment,
@@ -27,6 +28,9 @@ export const memoryCommentVersion = (rows: readonly CommentRow[], noteId: string
   );
 
 /** メモリーに持つコメント。テストや手元の試行で使う */
+const oldestFirst = (a: { createdAt: Date; id: string }, b: { createdAt: Date; id: string }) =>
+  a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1);
+
 export class MemoryCommentRepository implements CommentRepository {
   private readonly rows: CommentRow[];
   private readonly likes: Map<string, Set<string>>;
@@ -85,7 +89,7 @@ export class MemoryCommentRepository implements CommentRepository {
   async listPlaces(noteId: string): Promise<CommentPlace[]> {
     return this.rows
       .filter((r) => r.noteId === noteId)
-      .toSorted((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1))
+      .toSorted(oldestFirst)
       .map(({ id, parentId, deletedAt, body, html }) => ({
         id,
         parentId,
@@ -100,13 +104,8 @@ export class MemoryCommentRepository implements CommentRepository {
 
   async listHtmlWithLinkCards(noteId: string, limit: number): Promise<string[]> {
     return this.rows
-      .filter(
-        (r) =>
-          r.noteId === noteId &&
-          r.deletedAt === null &&
-          r.html.includes('<p class="link-card-slot">'),
-      )
-      .toSorted((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1))
+      .filter((r) => r.noteId === noteId && r.deletedAt === null && r.html.includes(LINK_CARD_SLOT))
+      .toSorted(oldestFirst)
       .slice(0, limit)
       .map(({ html }) => html);
   }

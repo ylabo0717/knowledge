@@ -178,6 +178,17 @@ export function describeLinkCardRepository(
       expect(await dueUrls(f, at('12:00:00'))).toEqual([A]);
     });
 
+    it('staleBefore が null なら、あきらめた URL も古くなった URL も読み直さず、使い始めた URL だけを読む', async () => {
+      const f = await create();
+      const n = note();
+      await f.repository.replaceNote(n, [A, B], first);
+      await f.repository.recordFailed(A, { attempts: 1, nextAttemptAt: null }, now);
+      await read(f, B);
+      const C = 'https://c.example.com/';
+      await f.repository.replaceNote(n, [A, B, C], { now: at('11:00:00'), staleBefore: null });
+      expect(await dueUrls(f, at('12:00:00'))).toEqual([C]);
+    });
+
     it('失敗は回数と次の時刻を残し、待っている間は公開しても早めない。あきらめた URL は、公開したときにまた読む', async () => {
       const f = await create();
       const n = note();

@@ -234,7 +234,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
   // カードと下見のノートはまとめて取る（閲覧に数えない）
   const body = published.then(async (shown) => {
     // 外のサイトのリンクのカードは、ほかの取得と並べて取り始め、埋めるときに受け取る
-    const links = findLinkCards(shown.html, api.notes, id);
+    const links = findLinkCards(shown.html, cardApi.notes, id);
     return withCardsAndPreviews(
       await refreshMissingLinks(shown.html, api.notes, words.cards, words.locale),
       cardApi,
@@ -258,9 +258,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
     api.comments
       .list({ id })
       .then((list) =>
-        firstComments(list, (comments) =>
-          withCommentCards(comments, cardApi, words, (html) => findLinkCards(html, api.notes, id)),
-        ),
+        firstComments(list, (comments) => withCommentCards(comments, cardApi, words, id)),
       ),
   );
   const backlinks = sectionForPage(
