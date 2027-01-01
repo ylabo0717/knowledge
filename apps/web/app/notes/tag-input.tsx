@@ -9,8 +9,14 @@ import { PlusIcon, XIcon } from '../../components/ui/icons';
 import { Input } from '../../components/ui/input';
 import { TagIcon } from '../../components/ui/tag-icon';
 import { browserApi } from '../../lib/api';
-import { addTags, endsWithSeparator, entersTag, pastedTags } from '../../lib/tag-input';
-import { hint, tagList, touchTarget } from '../styles';
+import {
+  addTags,
+  endsWithSeparator,
+  entersTag,
+  pastedTags,
+  tagSuggestions,
+} from '../../lib/tag-input';
+import { hint, tagChip, tagList, touchTarget } from '../styles';
 
 /** 変換中（IME）の入力か。変換を確定するまでは、区切りを打ってもタグにしない */
 const composingInput = (event: { nativeEvent: Event }) =>
@@ -22,7 +28,8 @@ const composingInput = (event: { nativeEvent: Event }) =>
  * 打って Enter か読点・カンマで付け、× で外す。「#当番 #鍵」は確定すると 2 個に分ける（全角の ＃ も同じ）。「Issue #36」は 1 個のまま。改行かタブの入った文字を貼り付けると、そこで区切って付ける。
  * 日本語の変換中のキーではタグにせず、読点などで終えて変換を確定したら付ける。
  * 空の欄で Backspace を押すと最後のタグを外す。欄を出ると、打ちかけの文字もタグにし、付けられなかったものがなければ畳む。
- * 候補は、使われているタグ（GET /tags）を欄に入ったときに一度だけ取って出す。届く前に付けたタグは、打ったとおりのまま残す。disabled のあいだは付けも外しもさせない
+ * 何も打っていないあいだは、自分が付けてきたタグを下に並べ、選ぶだけで付けられるようにする（毎週同じタグを付ける人が、打ち直さずに済むように）。
+ * 打ったときの候補は、使われているタグ（GET /tags）を欄に入ったときに一度だけ取って出す。届く前に付けたタグは、打ったとおりのまま残す。disabled のあいだは付けも外しもさせない
  */
 export function TagInput({
   tags,
@@ -50,18 +57,37 @@ export function TagInput({
   const root = useRef<HTMLDivElement>(null);
   // 使われているタグの名前。取る前と、取れなかったときは null（次に欄に入ったときに取り直す）
   const [known, setKnown] = useState<string[] | null>(null);
+  // 自分のノートに付けたタグの名前（付けた数の多い順）。取り方は known と同じ
+  const [own, setOwn] = useState<string[] | null>(null);
   const listId = useId();
   const noticeId = useId();
   const full = tags.length >= NOTE_TAGS_MAX;
   const addedKeys = tags.map(tagKey);
+  const suggestions = tagSuggestions(own ?? [], tags);
 
-  function loadKnown() {
-    if (known !== null) return;
-    setKnown([]);
-    browserApi.tags.list({}).then(
-      (r) => setKnown(r.tags.map(({ name }) => name)),
-      () => setKnown(null),
-    );
+  function loadNames() {
+    if (known === null) {
+      setKnown([]);
+      browserApi.tags.list({}).then(
+        (r) => setKnown(r.tags.map(({ name }) => name)),
+        () => setKnown(null),
+      );
+    }
+    if (own === null) {
+      setOwn([]);
+      browserApi.me.notes.counts().then(
+        (r) => setOwn(r.tags.map(({ name }) => name)),
+        () => setOwn(null),
+      );
+    }
+  }
+
+  /** 候補のタグを付ける。押した候補は消えるので、フォーカスを打つ欄へ戻す */
+  function pick(tag: string) {
+    const next = [...tags, tag];
+    onChange(next);
+    if (next.length >= NOTE_TAGS_MAX) setField(null);
+    else input.current?.focus();
   }
 
   function commit(text: string, leaving = false) {
@@ -84,7 +110,7 @@ export function TagInput({
   /** index 番目のタグを外す。押した × は消えるので、フォーカスを次の ×（なければ前の ×、「タグ」のボタンか打つ欄）へ移す */
   function remove(index: number) {
     flushSync(() => onChange(tags.filter((_, at) => at !== index)));
-    const rest = root.current?.querySelectorAll<HTMLButtonElement>('li button') ?? [];
+    const rest = root.current?.querySelectorAll<HTMLButtonElement>(':scope > ul button') ?? [];
     const next = rest[Math.min(index, rest.length - 1)];
     (next ?? root.current?.querySelector<HTMLElement>('input, button'))?.focus();
   }
@@ -119,7 +145,16 @@ export function TagInput({
         </ul>
       )}
       {field ? (
-        <>
+        // biome-ignore lint/a11y/noStaticElementInteractions: 欄と候補の外へフォーカスが出たことを、まとめて受けるだけ
+        <div
+          className="flex min-w-40 flex-1 flex-wrap items-center gap-1.5"
+          onBlur={(event) => {
+            // 欄から候補へ移っただけなら、畳まない
+            if (event.currentTarget.contains(event.relatedTarget)) return;
+            onPendingChange?.(false);
+            if (!field.notice) commit(field.text, true);
+          }}
+        >
           <Input
             ref={input}
             aria-label={t('label')}
@@ -129,7 +164,7 @@ export function TagInput({
             aria-describedby={field.notice ? noticeId : undefined}
             disabled={disabled}
             value={field.text}
-            onFocus={loadKnown}
+            onFocus={loadNames}
             onChange={(event) => {
               const value = event.target.value;
               if (!composingInput(event) && endsWithSeparator(value)) commit(value);
@@ -160,15 +195,31 @@ export function TagInput({
                 onChange(tags.slice(0, -1));
               }
             }}
-            onBlur={() => {
-              onPendingChange?.(false);
-              if (!field.notice) commit(field.text, true);
-            }}
           />
           {field.notice && (
             <span id={noticeId} role="status" className={hint}>
               {field.notice}
             </span>
+          )}
+          {field.text === '' && suggestions.length > 0 && (
+            <ul className={`${tagList} m-0 basis-full`} aria-label={t('suggestions')}>
+              {suggestions.map((tag) => (
+                <li key={tag}>
+                  <button
+                    type="button"
+                    className={`${tagChip} ${touchTarget} cursor-pointer text-left`}
+                    aria-label={t('addTag', { tag })}
+                    disabled={disabled}
+                    // 押したときに欄からフォーカスを奪わない（奪うと、押し終わる前に欄が畳まれて候補が消えるブラウザーがある）
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => pick(tag)}
+                  >
+                    <PlusIcon />
+                    <span className="wrap-anywhere min-w-0">{tag}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
           <datalist id={listId}>
             {known
@@ -177,7 +228,7 @@ export function TagInput({
                 <option key={name} value={name} />
               ))}
           </datalist>
-        </>
+        </div>
       ) : full ? (
         <span className={hint}>{t('full', { count: NOTE_TAGS_MAX })}</span>
       ) : (

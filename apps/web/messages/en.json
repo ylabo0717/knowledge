@@ -2205,6 +2205,8 @@
   "TagInput": {
     "added": "Tags on this note",
     "remove": "Remove the tag “{tag}”",
+    "suggestions": "Tags you use often",
+    "addTag": "Add the tag “{tag}”",
     "label": "Tags",
     "placeholder": "Add a tag (press Enter to add)",
     "overflow": "Added {added, plural, one {# tag} other {# tags}}. The limit is {count}. You can edit the remaining tags in the field.",
