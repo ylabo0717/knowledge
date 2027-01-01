@@ -704,10 +704,14 @@ function rehypeNoteLinks(collected: Collected) {
 /** 説明を付けずに URL をそのまま書いたリンクだけの段落なら、そのリンク */
 function bareLinkIn(node: HastContent): { href: string; title: string } | undefined {
   if (node.type !== 'element' || node.tagName !== 'p') return undefined;
-  const [link, ...rest] = node.children.filter(
-    (child) => !(child.type === 'text' && child.value.trim() === ''),
-  );
-  if (rest.length > 0 || link?.type !== 'element' || link.tagName !== 'a') return undefined;
+  let link: ElementContent | undefined;
+  for (const child of node.children) {
+    if (child.type === 'text' && child.value.trim() === '') continue;
+    // 2 つ目があればリンクだけではない。長い段落を終わりまで調べない
+    if (link !== undefined) return undefined;
+    link = child;
+  }
+  if (link?.type !== 'element' || link.tagName !== 'a') return undefined;
   const href = String(link.properties.href ?? '');
   if (lowerScheme(textOf(link)) !== href) return undefined;
   return { href, title: String(link.properties.title ?? '') };
