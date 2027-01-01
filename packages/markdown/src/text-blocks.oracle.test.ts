@@ -214,6 +214,11 @@ const BLOCKS: Record<string, [markdown: string, known: string]> = {
     '',
   ],
   参照のファイル: ['[別の名][f]\n\n[f]: /files/01890000-0000-7000-8000-000000000001/a.pdf', ''],
+  動画: ['https://www.youtube.com/watch?v=abcdefghijk', ''],
+  動画の埋め込みコード: [
+    '<iframe src="https://www.youtube.com/embed/abcdefghijk" title="題"></iframe>',
+    '',
+  ],
   HTML: ['<div>\n箱の中\n</div>', ''],
   ファイル: ['[資料.pdf](/files/01890000-0000-7000-8000-000000000001/資料.pdf)', ''],
   脚注: ['注のある文[^1]\n\n[^1]: 注の文', '注のある文'],
@@ -243,7 +248,7 @@ const withoutSpaces = (text: string) => text.replace(/\s/g, '');
 /** 画面が本文の文字として読まない、変換した HTML の所 */
 const SKIPPED = [
   ...['mermaid', 'sr-only', 'details-untitled'],
-  ...['note-card-slot', 'file-card-slot', 'file-embed-slot'],
+  ...['note-card-slot', 'file-card-slot', 'file-embed-slot', 'external-video-slot'],
 ];
 
 /** 読む画面の本文の文字として、画面が読むもの（apps/web/lib/body-quote.ts の readBodyText と同じものを除く） */
@@ -271,6 +276,7 @@ oracleProperty({
     'src/index.ts#textBlocks',
     'src/text-blocks.ts#paragraphsIn',
     'src/text-blocks.ts#mayBeCard',
+    'src/escaped-marks.ts#restoreMarks',
     'src/text-blocks.ts#leafParts',
     'src/text-blocks.ts#textParts',
     'src/text-blocks.ts#linesIn',
@@ -280,7 +286,7 @@ oracleProperty({
       '画面に出る文字を、読む画面と同じ順に、余りも抜けもなく返す。決められない所だけを null にし、違う文字を返さない。段落の文字は、書いた所を返す。',
     authority: 'issue #207（読者が画面で選んだ 1 か所を、推測せずに決める）',
     limits:
-      '段落の中の書き方の並びと、23 種類の塊を 2 つずつ。空白の違いは見ない。リンク先のカードと、画面が足す部品は画面の側の検査で確かめる。',
+      '段落の中の書き方の並びと、25 種類の塊を 2 つずつ。空白の違いは見ない。リンク先のカードと、画面が足す部品は画面の側の検査で確かめる。',
   },
   histories: documents,
   label: ({ label }) => label,
