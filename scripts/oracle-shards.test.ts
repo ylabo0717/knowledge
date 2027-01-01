@@ -34,13 +34,16 @@ it('決めた行数を超えて変えた検査だけを、もれなく重なら�
   expect(at(150)).toEqual(ONE);
   expect(at(151)).toEqual({ ...ONE, core: ['1/2', '2/2'] });
   expect(at(5000)).toEqual({ ...ONE, core: ['1/4', '2/4', '3/4', '4/4'] });
-  expect(
+  // 画面の検査は 1 行が重いので、少ない行数から分ける。2 つのファイルの行は合わせて数える
+  const screen = (...lines: [number, number]) =>
     shards(
-      [100, 'apps/web/app/notes/[id]/note-links.tsx'],
-      [100, 'apps/web/lib/book-saver.ts'],
+      [lines[0], 'apps/web/app/notes/[id]/note-links.tsx'],
+      [lines[1], 'apps/web/lib/book-saver.ts'],
       [9, 'packages/core/src/usecases/notes.ts'],
-    ),
-  ).toEqual({ ...ONE, other: ['1/2', '2/2'] });
+    );
+  expect(screen(20, 10)).toEqual(ONE);
+  expect(screen(20, 11)).toEqual({ ...ONE, other: ['1/2', '2/2'] });
+  expect(screen(80, 12)).toEqual({ ...ONE, other: ['1/4', '2/4', '3/4', '4/4'] });
   // git がバイナリと見なして行数が分からなくても、検査を飛ばさない
   expect(shards(['-', 'packages/core/src/usecases/notes.ts'])).toEqual(at(5000));
   expect(shards([200, 'apps/web/lib/autosave.ts'])).toEqual({ ...ONE, autosave: ['1/2', '2/2'] });
