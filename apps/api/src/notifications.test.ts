@@ -793,6 +793,21 @@ describe('POST /notifications/read', () => {
     ]);
   });
 
+  it('見たコメントを渡すと、そのコメントの自分への通知だけを既読にする', async () => {
+    const s = setup();
+    const f = await withNotifications(s);
+    const { auth } = f.alice;
+    const commentId = String((await s.list(auth, '?comments=true')).items[0]?.commentId);
+    const read = (commentIds: string[], as = auth) =>
+      s.send('POST', '/notifications/read', as, { commentIds });
+    await s.json(await read([commentId], f.bob.auth));
+    expect((await s.list(auth, '?comments=true&unread=true')).items).toHaveLength(1);
+    const after = await s.json(await read([commentId, crypto.randomUUID()]));
+    expect(after).toEqual({ unseen: 2, unread: 2, followed: false });
+    expect((await s.list(auth, '?unread=true')).items.map((i) => i.id)).toEqual([f.link, f.like]);
+    expect((await read([])).status).toBe(400);
+  });
+
   it('ノートを渡すと、そのノートの通知を既読にする', async () => {
     const s = setup();
     const f = await withNotifications(s);

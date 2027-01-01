@@ -174,16 +174,21 @@ export class MemoryNotificationRepository implements NotificationRepository {
   }
 
   async markRead(recipientId: string, target: NotificationReadTarget, at: Date): Promise<void> {
-    const rows =
-      'noteId' in target
-        ? this.rows.filter((r) => r.recipientId === recipientId && r.noteId === target.noteId)
-        : 'throughId' in target
-          ? this.through(recipientId, target.throughId)
-          : this.through(recipientId, target.notificationId, true);
-    for (const row of rows) {
+    for (const row of this.readRange(recipientId, target)) {
       row.seenAt ??= at;
       row.readAt ??= at;
     }
+  }
+
+  /** 既読にする通知 */
+  private readRange(recipientId: string, target: NotificationReadTarget): Row[] {
+    if ('throughId' in target) return this.through(recipientId, target.throughId);
+    if ('notificationId' in target) return this.through(recipientId, target.notificationId, true);
+    const mine = this.rows.filter((r) => r.recipientId === recipientId);
+    if ('noteId' in target) return mine.filter((r) => r.noteId === target.noteId);
+    return mine.filter(
+      (r) => r.kind !== 'like' && r.commentId !== null && target.commentIds.includes(r.commentId),
+    );
   }
 
   /** recipientId への一覧に出す通知のうち、id のものと、一覧でそれより後ろに並ぶもの */

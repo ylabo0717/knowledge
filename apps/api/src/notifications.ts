@@ -70,7 +70,9 @@ export function notificationsRouter(deps: AppDeps) {
         readNotifications(
           deps,
           context.viewer,
-          'notificationId' in input || 'noteId' in input ? input : shown(input),
+          'notificationId' in input || 'noteId' in input || 'commentIds' in input
+            ? input
+            : shown(input),
         ),
       ),
   };
