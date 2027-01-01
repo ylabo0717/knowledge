@@ -3,21 +3,22 @@ import { act } from 'react';
 import { hydrateRoot, type Root } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { showPopoversInJsdom } from '../../lib/testing/shown-popovers';
 import { HelpTip } from './tooltip';
+
+// ないままだと部品が吹き出しを body の下へ出し、ブラウザーと違う形になる
+showPopoversInJsdom();
 
 let root: Root;
 let container: HTMLElement;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  // jsdom にはないので、ないままだと部品が吹き出しを body の下へ出し、ブラウザーと違う形になる
-  HTMLElement.prototype.showPopover = () => {};
   container = document.createElement('div');
   document.body.append(container);
 });
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
-  Reflect.deleteProperty(HTMLElement.prototype, 'showPopover');
   vi.unstubAllGlobals();
 });
 
