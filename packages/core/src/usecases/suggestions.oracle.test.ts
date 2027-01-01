@@ -515,7 +515,13 @@ oracleProperty({
         return {
           ...before,
           answer: [
-            { own: false, state: fix ? 'ready' : null, at: fix ? START.indexOf('をを') : null },
+            {
+              id: 's-1',
+              own: false,
+              state: fix ? 'ready' : null,
+              at: fix ? START.indexOf('をを') : null,
+              relation: null,
+            },
           ],
         };
       case '反映':
@@ -536,7 +542,9 @@ oracleProperty({
     const run = async () => {
       if (action === '一覧') {
         const list = await listSuggestions(deps, viewer, NOTE, { withClosed: true });
-        return list?.suggestions.map(({ own, state, at }) => ({ own, state, at })) ?? null;
+        return (
+          list?.suggestions.map(({ suggestion: { id }, ...shown }) => ({ id, ...shown })) ?? null
+        );
       }
       if (action === '件数') return countOpenTextSuggestions(deps, viewer, NOTE);
       if (viewer.kind === 'token')
