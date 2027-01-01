@@ -20,7 +20,7 @@ export function Toolbar({
 }) {
   return (
     <UiToolbar
-      className={`flex gap-0.5 border border-border bg-bg p-1 text-meta text-fg shadow-md ${wrap ? 'flex-wrap rounded-full max-sm:rounded-card' : 'rounded-full'}`}
+      className={`flex gap-0.5 border border-border bg-bg p-1 text-meta text-fg shadow-md ${wrap ? 'flex-wrap rounded-full max-md:rounded-card' : 'rounded-full'}`}
       {...props}
     />
   );
