@@ -40,7 +40,7 @@ knowledge の設計とレビューでは、次の前提に基づいて保護の�
 
 Office ファイルを変換する `gotenberg` と添付ファイルを読み取る `reader` は信頼しません。投稿されたファイルによって乗っ取られる可能性があるため、両サービスを隔離し、データベース、ストレージの認証情報、外部ネットワークにアクセスできないようにしています。
 
-それでも、攻撃者は乗っ取ったサービスがその後に開く添付ファイルの内容を読み取れます。非公開ノートの添付ファイルも対象です。攻撃者はプレビュー用の PDF、表紙、小さくした写真、検索用のテキストを書き換えたり、読み取った内容を別のファイルの検索用テキストに混ぜて入手したりできます。通知や検索インデックスの更新を含むすべてのバックグラウンドジョブを停止させることもできます。
+それでも、攻撃者は乗っ取ったサービスがその後に開く添付ファイルの内容を読み取れます。非公開ノートの添付ファイルも対象です。攻撃者はプレビュー用の PDF、表紙、小さくした写真、検索用のテキストを書き換えたり、読み取った内容を、別のファイルのこれらに混ぜて入手したりできます。通知や検索インデックスの更新を含むすべてのバックグラウンドジョブを停止させることもできます。
 
 ## 受け入れているリスク
 
@@ -91,7 +91,7 @@ In the design and review of knowledge, the scope of protection is determined bas
 
 `gotenberg`, which converts Office files, and `reader`, which reads attachments, are not trusted. Since they could be compromised by posted files, both services are isolated so they cannot access the database, storage credentials, or external networks.
 
-Even so, an attacker can read the contents of attachments subsequently opened by a compromised service. Attachments of private notes are also subject to this. Attackers can rewrite PDFs for preview, covers, resized photos, and text for search, or obtain read content by mixing it into text for search in another file. They can also stop all background jobs, including notifications and search index updates.
+Even so, an attacker can read the contents of attachments subsequently opened by a compromised service. Attachments of private notes are also subject to this. Attackers can rewrite PDFs for preview, covers, resized photos, and text for search, or obtain read content by mixing it into any of these for another file. They can also stop all background jobs, including notifications and search index updates.
 
 ## Accepted Risks
 
