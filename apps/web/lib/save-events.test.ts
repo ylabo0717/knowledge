@@ -138,7 +138,8 @@ describe('付いている関係の変更の結果（relationsChangedEvent）', (
     const noEvidence = { problems: [{ index: 0, reason: 'source_evidence_not_found' }] };
     expect(changed(await refused('RELATIONS_REFUSED', 422, noEvidence), add)).toEqual({
       type: 'relationRefused',
-      message: 'このノートに、根拠の文が見つかりませんでした。本文からそのまま写してください。',
+      message:
+        'このノートに、根拠の文が見つかりませんでした。1 つの節の中からそのまま写してください。',
     });
     expect(changed(await refused('BAD_REQUEST', 400, undefined, false), add)).toEqual({
       type: 'relationRefused',

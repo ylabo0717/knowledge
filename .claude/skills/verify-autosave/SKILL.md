@@ -41,7 +41,7 @@ description: 書く画面の自動保存と公開（apps/web/lib/autosave.ts の
 | `apps/web/lib/save-events.ts`、`apps/web/app/notes/note-editor.tsx` | API の答えをイベントにする所（`createdEvent`・`updatedEvent`・`relationsChangedEvent`・`refusedEvent`・`send`）と、「最新の内容を読み込む」「いまの下書きを読む」の読み始めと届いたとき（`loadLatest`、画面がまた出たときの effect）。`autosave-world.ts` の `receive`・`happen` に写してある |
 | `apps/web/app/notes/publish-dialog.tsx`                             | 確認を開く・公開中の版を読む・確定する所（`openChange`・`useBase`・`Confirming` の `confirm` と `onRefresh`）。`happen` に写してある                                                                                                                                                          |
 | `packages/core/src/usecases/notes.ts`                               | `createNote`（同じ鍵の送り直し）・`updateNote`・`publishNote`・`takeOverEditing` が、何を照合し、何を返すか。`receive` と `happen` に写してある                                                                                                                                               |
-| `packages/core/src/usecases/relations.ts`                           | `changeRelations` が、何を照合し、もうない関係を外すときに何を返すか。`receive` に写してある                                                                                                                                                                                                  |
+| `packages/core/src/usecases/relations.ts`                           | `changeRelations` が、何を照合し、もうない関係を外すときと、もう付いている関係を付けるときに何を返すか。`receive` に写してある                                                                                                                                                                |
 
 **同期したコミット: `59cf7f0`**（このコミットの上のコードを、`autosave-world.ts` が表していることを確かめた）
 
@@ -233,7 +233,7 @@ pnpm --filter @knowledge/web exec vitest run app/notes/note-editor.test.tsx app/
 
 - 手数と内容は有限。`depth` より長い順番と、`CONTENTS` にない内容は調べていない。場面をまたぐ組み合わせ（交代で書きながら公開するなど）も調べていない。
 - 画面 1 つから見る。ほかの画面とほかの人は、サーバーに書くだけの相手として動く。
-- 共同編集者の変更（`coEditorsChanged`・`peopleAfterSend`）、公開範囲のダイアログで変えた公開範囲（`audienceChanged`。`autosave-editors.oracle.test.ts` で、保存・公開・読み直しとの順番を調べる）、公開と同時に変える公開範囲と読める人（`Confirmation.audience`）、「情報が古い」の知らせをやめる公開（`clearOutdated`）、この画面の外で変わる、下書きに付いたほかのノートとの関係（`relationIds`・`relationsChanged`。確認が古くなることは `autosave-access.oracle.test.ts`、応答を失った公開は `autosave-publication.ts` で調べる。この画面で外す操作は「付いている関係を外しながら書く」の場面でたどる）、ノートがなくなったときの `discard`。`autosave.test.ts` で確かめる。
+- 共同編集者の変更（`coEditorsChanged`・`peopleAfterSend`）、公開範囲のダイアログで変えた公開範囲（`audienceChanged`。`autosave-editors.oracle.test.ts` で、保存・公開・読み直しとの順番を調べる）、公開と同時に変える公開範囲と読める人（`Confirmation.audience`）、「情報が古い」の知らせをやめる公開（`clearOutdated`）、この画面の外で変わる、下書きに付いたほかのノートとの関係（`relationIds`・`relationsChanged`。確認が古くなることは `autosave-access.oracle.test.ts`、応答を失った公開は `autosave-publication.ts` で調べる。この画面で外す操作は「付いている関係を外しながら書く」、付ける操作は「関係を付けながら書く」の場面でたどる）、ノートがなくなったときの `discard`。`autosave.test.ts` で確かめる。
 - サーバーが、受け付けた内容と違う下書きを成功として返す場合。API はそう答えないので、画面の備えは `autosave.test.ts` で確かめる。
 - 公開できないままになること（公開先を確かめ直しても確定できない、公開のわけや結果が画面に出ないなど）と、画面を離れるときに残りの入力をすぐ送ること。確かめるのは、確かめていない内容を公開しないことと、公開したと嘘を言わないことだけ。どちらも `autosave.test.ts` で確かめる。
 - 部品の側（保存までの待ち時間、日本語の変換中、画面を離れたあとの見張り `editor-session.ts`、ログアウトの待ち合わせ `logoutStep`、添付）。

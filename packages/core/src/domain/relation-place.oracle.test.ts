@@ -32,8 +32,8 @@ const SENTENCES = [
   { name: '出ない文', source: '<!-- revert を使う。 -->', shown: null },
 ] as const;
 
-/** 根拠の渡し方。原文のまま、画面の文字、ほかの文、空 */
-const QUOTES = ['原文', '画面', 'ほかの文', '空'] as const;
+/** 根拠の渡し方。原文のまま、画面の文字、節 A の文から「小さい節」の見出しまで、ほかの文、空 */
+const QUOTES = ['原文', '画面', '次の見出しまで', 'ほかの文', '空'] as const;
 /** 文のある節。小さい節は「節 A」の中にある */
 const SECTIONS = ['先頭', '節 A', '小さい節', '節 B'] as const;
 const ANCHOR = { 先頭: null, '節 A': 'a', 小さい節: 'a-1', '節 B': 'b', ない節: 'x' } as const;
@@ -48,7 +48,10 @@ interface Input {
   also?: (typeof SECTIONS)[number];
 }
 const histories: Input[] = SENTENCES.flatMap((_, sentence) =>
-  QUOTES.flatMap((quote) =>
+  // 画面に出ない文から次の見出しまでを写すと、見出しだけの根拠になる
+  QUOTES.filter(
+    (quote) => quote !== '次の見出しまで' || SENTENCES[sentence]?.shown != null,
+  ).flatMap((quote) =>
     SECTIONS.flatMap((written) => [
       ...ASKED.map((asked) => ({ sentence, quote, written, asked })),
       ...SECTIONS.filter((also) => also !== written).flatMap((also) =>
@@ -89,7 +92,7 @@ oracleProperty({
   owns: ['src/domain/relation-place.ts#relationPlacesIn', 'src/domain/markup.ts#markupBetween'],
   law: {
     statement:
-      '根拠は、指した節（中の深い節を含む）の、読む画面に出る文字の中にあるときだけ見つかる。原文の Markdown で渡しても画面の文字で渡しても同じで、見つけた文は画面の文字にそろう。ほかの節にだけある文、画面に出ない文、ない節では見つからない。節を指さなければ、文がすぐ下にある節で見つかり、そうした節がいくつもあれば決めつけない。',
+      '根拠は、指した節（中の深い節を含む）の、読む画面に出る文字の中にあるときだけ見つかる。原文の Markdown で渡しても画面の文字で渡しても同じで、見つけた文は画面の文字にそろう。ほかの節にだけある文、画面に出ない文、ない節では見つからない。節を指さなければ、文がすぐ下にある節で見つかり、そうした節がいくつもあれば決めつけない。見出しをまたぐ文は、それを含む節を指したときだけ見つかる。',
     authority:
       'issue #247（根拠の変更や見出しの消失時は再照合し、曖昧になった関係を確定情報として返さない）',
     limits: '記法を外す決まりそのものは markup のテストで確かめる。',
@@ -102,6 +105,11 @@ oracleProperty({
     const inside =
       asked === written || asked === also || (asked === '節 A' && written === '小さい節');
     if (shown === null || quote === 'ほかの文' || quote === '空') return 'not_found';
+    if (quote === '次の見出しまで') {
+      return asked === '節 A' && written === '節 A'
+        ? { heading: { text: '節 A', anchor: 'a' }, text: `${shown} 小さい節` }
+        : 'not_found';
+    }
     if (asked !== '指さない' && !inside) return 'not_found';
     if (asked === '指さない' && also) return 'ambiguous';
     const name = asked === '指さない' ? written : asked;
@@ -113,6 +121,7 @@ oracleProperty({
     const evidence = {
       原文: source,
       画面: shown ?? 'revert を使う。',
+      次の見出しまで: `${source}\n\n### 小さい節`,
       ほかの文: 'merge を使う。',
       空: ' ',
     };
