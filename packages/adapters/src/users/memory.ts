@@ -244,6 +244,13 @@ export class MemoryUserRepository implements UserRepository {
       .map(({ id, handle, displayName }) => ({ userId: id, handle, displayName }));
   }
 
+  async findByHandles(handles: string[]): Promise<NoteOwner[]> {
+    const wanted = new Set(handles);
+    return [...this.rows.values()]
+      .filter((r) => wanted.has(r.handle))
+      .map(({ id, handle, displayName, disabled }) => ({ id, handle, displayName, disabled }));
+  }
+
   async searchActive(q: {
     text: string;
     excludeId: string;

@@ -2,11 +2,11 @@ import { plainQuote } from '../domain/comment.js';
 import { mailLocale } from '../domain/locale.js';
 import {
   accessOf,
-  canRead,
   canReadDraft,
   type DraftHead,
   isPublic,
   type Note,
+  readableBy,
 } from '../domain/note.js';
 import {
   commentTargets,
@@ -62,10 +62,6 @@ async function addNotifications(deps: NotifyDeps, targets: NotificationTarget[])
 
 const addNotification = (deps: NotifyDeps, target: NotificationTarget) =>
   addNotifications(deps, [target]);
-
-/** 受け取る人がノートを読めるか。管理者でも、ほかの人の非公開ノートのことは知らせないので、管理者の権限は使わない */
-const readableBy = (note: Note, recipientId: string) =>
-  canRead(accessOf(note), { kind: 'session', userId: recipientId, role: 'member' });
 
 /** コメントで呼んだ人に知らせられるか。そのあとに無効になった人と、ノートを読めない人には知らせない */
 async function canTell(

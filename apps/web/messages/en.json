@@ -1464,6 +1464,7 @@
     "aiReferences": "{aiReferences, plural, one {# AI reference} other {# AI references}}"
   },
   "BodyCards": {
+    "mentionName": " ({name})",
     "copyFigure": "{action} for figure {number}",
     "unavailableLink": "Unavailable. Search for “{name}”",
     "reviewLinks": "Links to check ({count})",
@@ -1945,6 +1946,7 @@
     "close": "Close"
   },
   "BodyEditor": {
+    "mentionUnreadable": "can't read this note",
     "attachmentHint": "Some attachments have the same name and displayed size. Add “original” or “revised” to the link text inside [ ] so readers can tell them apart.",
     "beingEdited": "Couldn't apply this to the body because someone else is editing. Keep this open, wait until they finish, then try again.",
     "body": "Body",

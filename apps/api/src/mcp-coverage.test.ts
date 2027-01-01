@@ -559,7 +559,16 @@ const coverage: Record<string, Coverage> = {
     excluded:
       '人が並べて貼り付けた名前を、画面で一度に選ぶための口。AI は list_users で 1 人ずつ確かめる',
   },
-  'users.list': { tool: 'list_users', calls: [{ q: 'ali', limit: 7 }] },
+  'users.names': {
+    excluded: '画面が本文の @ユーザー名 に名前を添えるための口。AI は get_user で 1 人ずつ読む',
+  },
+  'users.list': {
+    tool: 'list_users',
+    calls: [
+      { q: 'ali', limit: 7 },
+      { noteId: id, limit: 7 },
+    ],
+  },
   'users.get': { tool: 'get_user', calls: [{ handle: 'alice' }] },
   'users.commonGround': { tool: 'get_common_ground', calls: [{ handle: 'alice' }] },
   'users.follow': changes('change_user_follow', 'follow', { handle: 'bob' }),

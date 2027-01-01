@@ -250,6 +250,46 @@ describe('GET /users', () => {
   });
 });
 
+describe('GET /users の noteId', () => {
+  it('そのノートを読めるかを付ける。自分が読めないノートなら 404', async () => {
+    const s = setup();
+    const alice = s.token('alice', { scopes: ['notes:read', 'notes:write'] });
+    const carol = s.token('carol');
+    s.users.insert({ handle: 'bob' });
+    const id = await s.published(alice, { title: '人事', visibility: 'restricted' });
+    const added = await s.fromScreen('alice', 'PUT', `/notes/${id}/readers/bob`, {
+      publishedRevision: 1,
+    });
+    expect(added.status).toBe(200);
+    const res = await s.request(`/users?noteId=${id}`, alice);
+    const { users } = (await res.json()) as { users: { handle: string; canRead: boolean }[] };
+    expect(users.map(({ handle, canRead }) => [handle, canRead])).toEqual([
+      ['bob', true],
+      ['carol', false],
+    ]);
+    expect((await s.request(`/users?noteId=${id}`, carol)).status).toBe(404);
+  });
+});
+
+describe('POST /users/names', () => {
+  it('ユーザー名の人のいまの名前を、無効になった人も含めて返す。いない人は返さない。トークンでは 403', async () => {
+    const s = setup();
+    const alice = s.token('alice');
+    const bob = s.users.insert({ handle: 'bob', displayName: '鈴木', email: 'bob@example.com' });
+    const gone = s.users.insert({ handle: 'gone', displayName: '森', disabled: true });
+    const handles = ['bob', 'nobody', 'gone'];
+    const res = await s.fromScreen('alice', 'POST', '/users/names', { handles });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      users: [
+        { id: bob, handle: 'bob', displayName: '鈴木', disabled: false },
+        { id: gone, handle: 'gone', displayName: '森', disabled: true },
+      ],
+    });
+    expect((await s.request('/users/names', alice, { handles })).status).toBe(403);
+  });
+});
+
 describe('POST /users/match', () => {
   it('並べた名前とメールアドレスに当たる人を、送った順に返す。見つかった人のメールアドレスは返さない', async () => {
     const s = setup();

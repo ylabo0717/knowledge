@@ -189,6 +189,7 @@ function setup(
       findById: async () => user,
       findByHandle: async () => user,
       findActiveByHandles: async () => [],
+      findByHandles: async () => [],
       searchActive: async () => [],
       updateProfile: async () => user,
       setAvatar: async () => false,

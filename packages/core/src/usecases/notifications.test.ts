@@ -274,6 +274,7 @@ function setup() {
       findBySsoIdentity: unused,
       findByHandle: unused,
       findActiveByHandles: unused,
+      findByHandles: unused,
       searchActive: unused,
       updateProfile: unused,
       setAvatar: unused,

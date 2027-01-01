@@ -332,6 +332,7 @@ function CommentsOf({
           )}
           {partial && !failed && <p role="status">{common('loading')}</p>}
           <CommentForm
+            noteId={noteId}
             label={t('label')}
             submitLabel={
               <>
@@ -414,6 +415,7 @@ function Thread({
           )}
           {replying && (
             <CommentForm
+              noteId={noteId}
               label={t('reply')}
               submitLabel={
                 <>
@@ -525,7 +527,7 @@ function CommentItem({
         <div className={side.bubble}>
           {comment.quote && <CommentQuotation noteId={noteId} quote={comment.quote} />}
           {opened ? (
-            <EditForm comment={opened} reload={reload} onClose={closeEditor} />
+            <EditForm noteId={noteId} comment={opened} reload={reload} onClose={closeEditor} />
           ) : (
             <CommentHtml onExcerpt={setExcerpt} html={comment.html} lang={bodyLang(comment.body)} />
           )}
@@ -602,10 +604,12 @@ function CommentItem({
  * 最新の内容を欄の上に出し、書いたものは残す。もう一度「保存する」を押すと、出した最新の内容を上書きする
  */
 function EditForm({
+  noteId,
   comment,
   reload,
   onClose,
 }: {
+  noteId: string;
   comment: NoteComment;
   reload: Reload;
   onClose: () => void;
@@ -625,6 +629,7 @@ function EditForm({
         </div>
       )}
       <CommentForm
+        noteId={noteId}
         label={t('editLabel')}
         submitLabel={t('save')}
         initial={comment.body}
@@ -672,7 +677,7 @@ function commentExcerpt(body: HTMLElement) {
     acceptNode: (node) =>
       node instanceof Element &&
       node.matches(
-        '[hidden], [aria-hidden="true"], script, style, annotation, annotation-xml, .sr-only, button, svg',
+        '[hidden], [aria-hidden="true"], script, style, annotation, annotation-xml, .sr-only, .mention-name, button, svg',
       )
         ? NodeFilter.FILTER_REJECT
         : NodeFilter.FILTER_ACCEPT,
@@ -703,6 +708,7 @@ function commentExcerpt(body: HTMLElement) {
  * onClosed は、受け付けなくなって欄を消したときに呼ぶ
  */
 function CommentForm({
+  noteId,
   label,
   submitLabel,
   initial = '',
@@ -714,6 +720,7 @@ function CommentForm({
   onSubmit,
   onCancel,
 }: {
+  noteId: string;
   label: string;
   submitLabel: ReactNode;
   initial?: string;
@@ -835,6 +842,7 @@ function CommentForm({
             readOnly={pending}
             onChange={setText}
             onUploadsChange={setAttachments}
+            commentOn={noteId}
             placeholder={t('placeholder')}
             onSubmit={() => void submit()}
           />

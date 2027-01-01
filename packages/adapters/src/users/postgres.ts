@@ -44,6 +44,7 @@ import { deleteSessions } from '../sessions/postgres.js';
 import { reserveCleanup, takeReservation } from '../storage-cleanups/postgres.js';
 import { revokeTokens } from '../tokens/postgres.js';
 import { auditRow } from './audit-row.js';
+import { ownerColumns, toOwner } from './owner.js';
 
 const { users, userIdentities, auditLogs, siteSettings } = schema;
 
@@ -87,6 +88,9 @@ type Row = Omit<User, 'disabled' | 'pending' | 'profileConfirmed'> & {
   status: Status;
   profileConfirmedAt: Date | null;
 };
+
+/** ユーザー名が handles のどれかか。名前ごとに引数を作る in (…) は引数の数の上限（65535）に当たるので、配列 1 つで渡す */
+const handleIn = (handles: string[]) => sql`${users.handle} = any(${sql.param(handles)}::text[])`;
 
 const toUser = ({ status, profileConfirmedAt, ...row }: Row): User => ({
   ...row,
@@ -320,13 +324,16 @@ export class PostgresUserRepository implements UserRepository {
 
   async findActiveByHandles(handles: string[]): Promise<MentionTarget[]> {
     if (handles.length === 0) return [];
-    // 名前ごとに引数を作る in (…) は引数の数の上限（65535）に当たるので、配列 1 つで渡す
     return this.db
       .select({ userId: users.id, handle: users.handle, displayName: users.displayName })
       .from(users)
-      .where(
-        and(sql`${users.handle} = any(${sql.param(handles)}::text[])`, eq(users.status, 'active')),
-      );
+      .where(and(handleIn(handles), eq(users.status, 'active')));
+  }
+
+  async findByHandles(handles: string[]): Promise<NoteOwner[]> {
+    if (handles.length === 0) return [];
+    const rows = await this.db.select(ownerColumns).from(users).where(handleIn(handles));
+    return rows.map(toOwner);
   }
 
   async searchActive(q: {

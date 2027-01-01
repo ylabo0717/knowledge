@@ -94,6 +94,7 @@ function setup() {
     findById: async (id) => users.get(id) ?? null,
     findByHandle: async () => null,
     findActiveByHandles: async () => [],
+    findByHandles: async () => [],
     searchActive: async () => [],
     updateProfile: async () => null,
     setAvatar: async () => false,

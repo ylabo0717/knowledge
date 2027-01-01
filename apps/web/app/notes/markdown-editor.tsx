@@ -66,7 +66,11 @@ import {
 import { livePreview } from '../../lib/live-preview';
 import { focusToolbarCommand, formats, insertCompletionSource } from '../../lib/markdown-commands';
 import { noteSyntax } from '../../lib/markdown-syntax';
-import { mentionCompletionSource, singleMentionSpace } from '../../lib/mention-completion';
+import {
+  MENTION_OPTION,
+  mentionCompletionSource,
+  singleMentionSpace,
+} from '../../lib/mention-completion';
 import {
   noteCompletionSources,
   noteOptionLink,
@@ -260,6 +264,7 @@ export function MarkdownEditor({
   mode,
   readOnly,
   editing = null,
+  commentOn = null,
   onChange,
   onUploadsChange,
   onHtmlTitle,
@@ -281,6 +286,8 @@ export function MarkdownEditor({
   readOnly: boolean;
   /** 本文を書いているノート（まだ作っていなければ id は null）。渡すと [[ の候補に自分の未公開のノートも出す。コメントでは渡さない */
   editing?: { id: string | null } | null;
+  /** コメントを書いているノートの ID。渡すと、@ の候補でこのノートを読めない人に印を付ける。書いている間は変えない */
+  commentOn?: string | null;
   onChange: (doc: string) => void;
   /** 本文に入るのを待っている添付の数が変わった */
   onUploadsChange: (attachments: WaitingAttachments) => void;
@@ -325,6 +332,12 @@ export function MarkdownEditor({
   const editsNote = useEffectEvent(() => editing !== null);
   const noteCompletions = useEffectEvent(() =>
     noteCompletionSources(browserApi, editing === null ? null : { id: () => editingId() }, words),
+  );
+  const mentionCandidates = useEffectEvent(() =>
+    mentionCompletionSource(
+      browserApi,
+      commentOn === null ? null : { noteId: commentOn, unreadable: t('mentionUnreadable') },
+    ),
   );
   const ownTemplates = useEffectEvent(() =>
     ownTemplateSource(browserApi, {
@@ -630,10 +643,11 @@ export function MarkdownEditor({
           // 候補に種類の印を付けないので、印の場所を空けない
           icons: false,
           addToOptions: [noteOptionLink(words)],
-          optionClass: (option) => (option.type === 'template' ? 'own-template' : ''),
+          optionClass: ({ type }) =>
+            type === 'template' ? 'own-template' : type === MENTION_OPTION ? MENTION_OPTION : '',
           override: [
             ...noteCompletions(),
-            mentionCompletionSource(browserApi),
+            mentionCandidates(),
             insertCompletionSource(
               {
                 attach: () => fileInput.current?.click(),
