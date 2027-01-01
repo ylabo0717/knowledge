@@ -150,14 +150,14 @@ const actionsOf = (id: Id, uploading = false) =>
 
 function expected({ typed, uploading, fails, late, behind, emptied, moves }: Given) {
   const outcomes = new Map<Id, string>();
-  /** 読み直した一覧から消えた。反映しようとして、取り下げられていたと分かったとき */
-  const gone = new Set<Id>();
+  /** 読み直した一覧から消えた */
+  const gone = new Set<Id>(emptied ? IDS : []);
   const closeFailures = new Map<Id, string>();
   let applyFailure: { id: Id; message: string } | null = null;
   const steps: Seen[] = [];
   let body = behind ? `${BODY}${ELSEWHERE}` : BODY;
-  const shown = emptied ? [] : IDS;
   const left = () => IDS.filter((id) => !outcomes.has(id) && !gone.has(id));
+  const opened = left();
   for (const move of moves) {
     const { id, action, answer } = move;
     if (action === '反映') {
@@ -209,14 +209,14 @@ function expected({ typed, uploading, fails, late, behind, emptied, moves }: Giv
     下書きを読めない知らせ: behind === '1 度読めない' ? FAILED : null,
     下書きを読んだ回数: behind === null ? 0 : behind === '読める' ? 1 : 2,
     空の案内: emptied ? NONE : null,
-    開いた: shown.map((id) => ({ id, shows: actionsOf(id, uploading), failure: null })),
+    開いた: opened.map((id) => ({ id, shows: actionsOf(id, uploading), failure: null })),
     送っている間は押せない: moves.map(() => true),
     送った: moves.map(({ id, action }) => `${action} ${id}`),
     決めたあと: steps,
     本文: typed ? `${BODY}。` : body,
     開き直した: moves.some(closesDialog)
       ? null
-      : (emptied ? [] : left()).map((id) => ({
+      : left().map((id) => ({
           id,
           shows: actionsOf(id, uploading),
           failure: null,
