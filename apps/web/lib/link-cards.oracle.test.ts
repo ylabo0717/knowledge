@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import type { LinkCard } from './api';
-import { withLinkCards } from './link-cards';
+import { fillLinkCards, findLinkCards } from './link-cards';
 
 /** 書いた URL と、packages/markdown が公開時に書く印の中の形（& だけを &#x26; にする） */
 const hrefs = {
@@ -30,13 +30,13 @@ oracleProperty({
   id: 'outside-link-cards',
   owns: [
     'lib/link-cards.ts#isWide',
-    'lib/link-cards.ts#withLinkCards',
+    'lib/link-cards.ts#findLinkCards',
     'lib/link-cards.ts#fillLinkCards',
   ],
   law: {
     statement:
       '外のサイトのリンクの印は、そのノートのカードがあるものだけをカードにし、題・説明・サイトの名前・画像を見せる。リンク先は書いた URL（# の先も）のまま。横が縦の 1.3 倍以上の画像だけを大きく出す。相手のページの文字は、そのままの文字として見せる。カードがないか取れなければ、URL のリンクのまま。印がなければ取りに行かない。本文のほかの所は変えない。',
-    authority: '依頼「画像付きで作る」、withLinkCards と fillLinkCards のコメント',
+    authority: '依頼「画像付きで作る」、findLinkCards と fillLinkCards のコメント',
     limits: '1 つの本文に印は同じ URL の 2 つまで。見た目は画面を開いて確かめる。',
   },
   histories: [
@@ -92,13 +92,13 @@ oracleProperty({
       asked.push(id);
       if (answer === '失敗') throw new Error('届かない');
       return { cards: answer === '空' ? [] : [card] };
-    }) as unknown as Parameters<typeof withLinkCards>[1]['linkCards'];
+    }) as unknown as Parameters<typeof findLinkCards>[1]['linkCards'];
     const html = marked
       ? `<p>前</p>${slotOf(url)}<p>中</p>${slotOf(url)}<p>後</p>`
       : `<p>前中後</p><p><a href="${url}">${url}</a></p>`;
-    const shown = await withLinkCards(html, { linkCards }, 'n-1').catch(
-      (error) => `落ちた: ${error}`,
-    );
+    const shown = await findLinkCards(html, { linkCards }, 'n-1')
+      .then((cards) => fillLinkCards(html, cards))
+      .catch((error) => `落ちた: ${error}`);
     const { body } = new DOMParser().parseFromString(shown, 'text/html');
     const links = [...body.querySelectorAll('a')].map((a) => {
       const img = a.querySelector('img');

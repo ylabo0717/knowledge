@@ -1,5 +1,6 @@
 import type { JSONSchema } from '@orpc/openapi';
 import type { ORPCError } from '@orpc/server';
+import { REVALIDATE } from './etag.js';
 
 /**
  * エラーの応答を RFC 9457（application/problem+json）の形にする。
@@ -34,6 +35,13 @@ export function problemResponse(problem: Problem): Response {
     status: problem.status,
     headers: { 'content-type': PROBLEM_CONTENT_TYPE },
   });
+}
+
+/** /api/v1 の外で <img> に出す画像が見つからない応答。置かせると、あとで画像ができても見えないので、毎回確かめさせる */
+export function imageNotFound(message: string): Response {
+  const response = problemResponse(toProblem({ code: 'NOT_FOUND', status: 404, message }));
+  response.headers.set('cache-control', REVALIDATE);
+  return response;
 }
 
 /** OpenAPI の仕様書に載せるエラーの形。契約に定義したエラーごとに code と data の型を示す */

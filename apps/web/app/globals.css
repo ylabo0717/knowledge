@@ -1140,13 +1140,8 @@
     line-height: 1.5;
   }
 
-  /*
-   * ノートのカード（行にノートの URL だけを書いたもの）。一覧のノートのカード（note-item.tsx）と同じ面に、題と書いた人・日時を載せる。
-   * カードのどこを押してもノートに移る
-   */
-  .note-body a.note-card {
-    display: block;
-    padding: 0.75em 1em;
+  /* ノート・ファイル・外のサイトのリンクのカードに共通の面。並べても同じカードに見せる */
+  .note-body a:is(.note-card, .file-card, .link-card) {
     border: 1px solid var(--color-border);
     border-radius: var(--radius-card);
     background: var(--color-bg);
@@ -1156,8 +1151,27 @@
     transition: border-color 150ms;
   }
 
-  .note-body a.note-card:hover {
+  .note-body :is(.note-card, .file-card, .link-card):hover {
     border-color: var(--color-accent);
+  }
+
+  .note-body a:hover :is(.note-card-title, .file-card-name, .link-card-title) {
+    color: var(--color-accent);
+  }
+
+  .note-body :is(.note-card-meta, .file-card-meta, .link-card-description, .link-card-site) {
+    margin-top: 0.25em;
+    color: var(--color-muted);
+    font-size: var(--text-meta);
+  }
+
+  /*
+   * ノートのカード（行にノートの URL だけを書いたもの）。一覧のノートのカード（note-item.tsx）と同じ面に、題と書いた人・日時を載せる。
+   * カードのどこを押してもノートに移る
+   */
+  .note-body a.note-card {
+    display: block;
+    padding: 0.75em 1em;
   }
 
   .note-body .note-card-title {
@@ -1165,15 +1179,8 @@
     font-weight: 600;
   }
 
-  .note-body a.note-card:hover .note-card-title {
-    color: var(--color-accent);
-  }
-
   .note-body .note-card-meta {
     display: block;
-    margin-top: 0.25em;
-    color: var(--color-muted);
-    font-size: var(--text-meta);
   }
 
   /*
@@ -1185,17 +1192,6 @@
     gap: 1em;
     align-items: center;
     padding: 0.75em 1em;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-card);
-    background: var(--color-bg);
-    color: var(--color-fg);
-    line-height: 1.5;
-    text-decoration: none;
-    transition: border-color 150ms;
-  }
-
-  .note-body a.file-card:hover {
-    border-color: var(--color-accent);
   }
 
   /* 表紙は小さく、紙の縁が見えるように線で囲む。本文の画像の決まり（幅いっぱい・枠）を受けない */
@@ -1218,15 +1214,8 @@
     font-weight: 600;
   }
 
-  .note-body a.file-card:hover .file-card-name {
-    color: var(--color-accent);
-  }
-
   .note-body .file-card-meta {
     display: block;
-    margin-top: 0.25em;
-    color: var(--color-muted);
-    font-size: var(--text-meta);
   }
 
   /*
@@ -1236,17 +1225,6 @@
   .note-body a.link-card {
     display: flex;
     overflow: hidden;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-card);
-    background: var(--color-bg);
-    color: var(--color-fg);
-    line-height: 1.5;
-    text-decoration: none;
-    transition: border-color 150ms;
-  }
-
-  .note-body a.link-card:hover {
-    border-color: var(--color-accent);
   }
 
   .note-body .link-card-text {
@@ -1267,16 +1245,6 @@
   .note-body .link-card-title {
     font-weight: 600;
     -webkit-line-clamp: 2;
-  }
-
-  .note-body a.link-card:hover .link-card-title {
-    color: var(--color-accent);
-  }
-
-  .note-body :is(.link-card-description, .link-card-site) {
-    margin-top: 0.25em;
-    color: var(--color-muted);
-    font-size: var(--text-meta);
   }
 
   /* 横に長い画像は、文字の高さに合わせて左右を切る。本文の画像の決まり（縦横の比を保つ高さ）を受けない */

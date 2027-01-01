@@ -36,13 +36,13 @@ export function fillLinkCards(html: string, cards: readonly LinkCard[]): string 
   });
 }
 
-/** ノートの公開中の版の html に、外のサイトのリンクのカードを埋める。印がなければ取りに行かず、取れなければリンクのまま見せる */
-export async function withLinkCards(
+/** ノートの公開中の版の html に埋めるカード。印がなければ取りに行かず、取れなければリンクのまま見せる */
+export async function findLinkCards(
   html: string,
   notes: Pick<ApiClient['notes'], 'linkCards'>,
   id: string,
-): Promise<string> {
-  if (html.search(SLOT) === -1) return html;
+): Promise<LinkCard[]> {
+  if (html.search(SLOT) === -1) return [];
   const { data } = await safe(notes.linkCards({ id }));
-  return fillLinkCards(html, data?.cards ?? []);
+  return data?.cards ?? [];
 }

@@ -71,8 +71,9 @@ export async function noteLinkCards(
   viewer: Viewer,
   noteId: string,
 ): Promise<LinkCard[] | null> {
-  if ((await getNote(deps, viewer, noteId)) === null) return null;
-  return (await siteSettings(deps)).linkCards ? deps.linkCards.listForNote(noteId) : [];
+  const [note, settings] = await Promise.all([getNote(deps, viewer, noteId), siteSettings(deps)]);
+  if (note === null) return null;
+  return settings.linkCards ? deps.linkCards.listForNote(noteId) : [];
 }
 
 export interface LinkPageDeps extends Stoppable {
