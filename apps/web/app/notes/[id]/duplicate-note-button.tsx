@@ -77,7 +77,7 @@ export function DuplicateNoteButton({ id }: { id: string }) {
       </button>
       <span
         role="status"
-        className="relative order-last basis-full text-center text-meta text-muted empty:absolute"
+        className="relative order-last basis-full text-meta text-muted empty:absolute"
       >
         {pending && t('pending')}
       </span>
