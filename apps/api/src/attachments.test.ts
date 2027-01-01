@@ -366,6 +366,9 @@ describe('POST /attachments', () => {
     ]) {
       await expectProblem(await s.upload(alice, file), 415, 'UNSUPPORTED_MEDIA_TYPE');
     }
+    // HEIC の写真は、JPEG で書き出してもらえるよう、ほかの種類と分けて断る
+    const heic = new File([Uint8Array.from([0, 0, 0, 16]), 'ftypheic\0\0\0\0'], 'IMG_0001.heic');
+    await expectProblem(await s.upload(alice, heic), 415, 'HEIC_NOT_SUPPORTED');
     // PNG と偽った文字と SVG はテキストとして受け付け、画像にはしない
     for (const file of [
       new File(['PNG ではない文字'], 'fake.png', { type: 'image/png' }),

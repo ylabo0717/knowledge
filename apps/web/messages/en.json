@@ -55,6 +55,7 @@
     "PAYLOAD_TOO_LARGE": "The file is too large. Images can be up to {imageMax} MB, and other files up to {fileMax} MB.",
     "UPLOAD_QUOTA_EXCEEDED": "You can't attach this file because your attachments would exceed the limit of {quota} GB per person. You're using {used}. Contact an admin.",
     "UNSUPPORTED_MEDIA_TYPE": "The file type isn't supported, or the image or video is corrupted. You can attach images (PNG, JPEG, GIF, WebP), videos (MP4, MOV, WebM), PDFs, Office files (Word, Excel, PowerPoint), and text or CSV files.",
+    "HEIC_NOT_SUPPORTED": "HEIC photos can't be attached. Export the photo as a JPEG from an app such as Photos, then attach it. On an iPhone, go to Settings > Camera > Formats and select Most Compatible to take JPEG photos from now on.",
     "REQUEST_TOO_LARGE": "Content is too large",
     "OTHER_USER": "Couldn't send because the logged-in user has changed. In another tab, log in again as the original user",
     "SETTING_MANAGED_BY_ENV": "You can't change this setting because it's set by an environment variable.",
@@ -4034,6 +4035,7 @@
       "PAYLOAD_TOO_LARGE": "Too large",
       "UPLOAD_QUOTA_EXCEEDED": "Over the attachment limit per person",
       "UNSUPPORTED_MEDIA_TYPE": "File type can't be attached",
+      "HEIC_NOT_SUPPORTED": "HEIC photo",
       "INTERNAL_SERVER_ERROR": "Server error"
     }
   },
