@@ -1,5 +1,5 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import type { Viewer } from '../domain/note.js';
+import { openTasksOf, type Viewer } from '../domain/note.js';
 import type { NoteRepository, TaskNote } from '../ports/index.js';
 import { listOpenTasks, type NoteDeps } from './notes.js';
 
@@ -68,6 +68,45 @@ oracleProperty({
       history: { enumerated: '題「題」 秘密情報あり' },
       law: '1 件の中身',
       corrupt: (trace) => trace.map((o) => ({ ...o, value: [] })),
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'open-task-limit',
+  owns: ['src/domain/note.ts#openTasksOf'],
+  law: {
+    statement:
+      '済んでいないタスクを本文の順に上限まで返し、その先にもまだあるときだけ、続きがあると答える。',
+    authority: 'openTasksOf のコメント',
+    limits: 'タスクは 0〜3 件、上限は 1・2 件と、件数を決めないとき。',
+  },
+  histories: [0, 1, 2, 3].flatMap((count) =>
+    [1, 2, Number.POSITIVE_INFINITY].map((max) => ({ count, max })),
+  ),
+  label: ({ count, max }) => `${count} 件・上限 ${max}`,
+  model: ({ count, max }) => ({
+    lines: [1, 2, 3].slice(0, Math.min(count, max)),
+    callers: Math.min(count, max),
+    more: count > max,
+  }),
+  driver: ({ count, max }, observe) => {
+    try {
+      const { tasks, handles, more } = openTasksOf('- [ ] 掃除\n'.repeat(count), () => [], max);
+      observe('タスク', { lines: tasks.map(({ line }) => line), callers: handles.length, more });
+    } catch (error) {
+      observe('タスク', String(error));
+    }
+  },
+  check: (_, trace, expected) =>
+    differs('タスク', '上限までと続きの有無', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '続きがあるのに、ないと答える',
+      history: { enumerated: '2 件・上限 1' },
+      law: '上限までと続きの有無',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { lines: [1], callers: 1, more: false } })),
     },
   ],
 });

@@ -99,7 +99,6 @@ export function createTaskChecks({
   async function save(from: TaskDraft, line: number, done: boolean) {
     const markdown = withTask(from.markdown, line, done);
     if (markdown === null) throw new TaskChanged();
-    draft = null;
     unsure = markdown;
     try {
       const written = await store.write({ version: from.version, markdown });
@@ -129,6 +128,8 @@ export function createTaskChecks({
     while (unsaved() !== undefined) {
       try {
         const from = draft ?? (await reread());
+        // 1 度送ったら、応答を受け取るまで使わない
+        draft = null;
         // 読み直すと、保存してある状態も押したものも変わることがあるので、送るものはそのあとで選ぶ
         const line = unsaved();
         if (line !== undefined) await save(from, line, wanted.has(line));
