@@ -180,7 +180,7 @@ oracleProperty({
           : [],
     };
   },
-  driver: async (history, observe) => observe('一覧', await play(history)),
+  driver: async (history, observe) => observe('一覧', await play(history).catch(String)),
   check: (_, trace, expected) =>
     differs('一覧', '知らせる相手と内容', trace[0]?.value, expected) ?? pass,
   calibrations: [
