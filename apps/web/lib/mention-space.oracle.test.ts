@@ -3,9 +3,10 @@
 import { insertCompletionText, pickedCompletion } from '@codemirror/autocomplete';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { oracleProperty, pass, violation } from '@tanstack/oracles';
+import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { mentionCompletionSource, singleMentionSpace } from './mention-completion';
 import { optionsAt } from './testing/complete';
+import { show } from './testing/marked-state';
 
 /** 選んだあとの操作。打つ文字、← キー、本文を変えない画面の更新（添付の進み具合など） */
 const STEPS = [' ', '　', 'a', '←', '更新'] as const;
@@ -31,22 +32,12 @@ const people = {
 function type(view: EditorView, text: string) {
   const { from, to } = view.state.selection.main;
   const insert = () =>
-    view.state.update({
-      changes: { from, to, insert: text },
-      selection: { anchor: from + text.length },
-      userEvent: 'input.type',
-    });
+    view.state.update(view.state.replaceSelection(text), { userEvent: 'input.type' });
   const taken = view.state
     .facet(EditorView.inputHandler)
     .some((handle) => handle(view, from, to, text, insert));
   if (!taken) view.dispatch(insert());
 }
-
-/** 本文。カーソルを「|」で書く */
-const shown = (view: EditorView) => {
-  const { head } = view.state.selection.main;
-  return `${view.state.sliceDoc(0, head)}|${view.state.sliceDoc(head)}`;
-};
 
 oracleProperty({
   id: 'mention-space',
@@ -68,7 +59,7 @@ oracleProperty({
     let left = spaced ? MENTION : `${MENTION} `;
     let right = after;
     let justPicked = true;
-    const shownAt = [`${left}|${right}`];
+    const shownAt = [`${left}«»${right}`];
     for (const step of steps) {
       if (step === '←') {
         right = left.slice(-1) + right;
@@ -81,7 +72,7 @@ oracleProperty({
         }
       } else if (step !== '更新') left += step;
       if (step !== '更新') justPicked = false;
-      shownAt.push(`${left}|${right}`);
+      shownAt.push(`${left}«»${right}`);
     }
     return shownAt;
   },
@@ -102,13 +93,13 @@ oracleProperty({
         ...insertCompletionText(view.state, option.apply, result.from, 1),
         annotations: pickedCompletion.of(option),
       });
-      observe('本文', shown(view));
+      observe('本文', show(view.state));
       for (const step of steps) {
         if (step === '更新') view.dispatch({});
         else if (step === '←')
           view.dispatch({ selection: { anchor: view.state.selection.main.head - 1 } });
         else type(view, step);
-        observe('本文', shown(view));
+        observe('本文', show(view.state));
       }
     } catch (error) {
       observe('本文', String(error));
@@ -116,18 +107,19 @@ oracleProperty({
       view?.destroy();
     }
   },
-  check: (_, trace, expected) => {
-    const seen = trace.map((o) => String(o.value));
-    return JSON.stringify(seen) === JSON.stringify(expected)
-      ? pass
-      : violation('本文', `${seen.join(' → ')}（正しくは ${expected.join(' → ')}）`, LAW);
-  },
+  check: (_, trace, expected) =>
+    differs(
+      '本文',
+      LAW,
+      trace.map((o) => o.value),
+      expected,
+    ) ?? pass,
   calibrations: [
     {
       name: '選んだ直後の空白を、そのまま入れる',
       history: { enumerated: '[]の前で[ ]' },
       law: LAW,
-      corrupt: (trace) => trace.map((o, i) => (i === 1 ? { ...o, value: `${MENTION}  |` } : o)),
+      corrupt: (trace) => trace.map((o, i) => (i === 1 ? { ...o, value: `${MENTION}  «»` } : o)),
     },
   ],
 });
