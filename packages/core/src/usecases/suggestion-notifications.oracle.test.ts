@@ -145,7 +145,11 @@ const DECIDED_FIELDS = 'at,id,kind,note,outcome,read';
 
 oracleProperty({
   id: 'suggestion-notifications',
-  owns: ['src/usecases/notifications.ts#notifySuggestion'],
+  owns: [
+    'src/usecases/notifications.ts#notifySuggestion',
+    'src/usecases/notification-list.ts#present',
+    'src/domain/notification.ts#suggestionKey',
+  ],
   law: {
     statement:
       '読者の修正提案は、まだ決まっていない間だけ、届いたことをノートの持ち主に 1 件で見せる。書き手が決めたことは、送った人に結果だけを 1 件で見せ、だれが決めたかは見せない。取り下げた提案と、書き手の AI の提案は、だれにも知らせない。読めないノートと、もう自分のものでないノートに届いた知らせは見せない。閉じた提案が届いた通知は、未読のまま残さない。',
