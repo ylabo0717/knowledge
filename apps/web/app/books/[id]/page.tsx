@@ -63,7 +63,7 @@ async function BookView({ params }: { params: Params }) {
   // 作った人には、ノートをまだ入れていないことと、入れたノートがどれも読めなくなったことを分けて知らせる
   const empty = !mine ? 'empty' : book.noteIds?.length === 0 ? 'emptyMine' : 'allUnreadable';
   const readNoteIds = new Set(reads.noteIds);
-  const [first] = book.notes;
+  const [firstNote] = book.notes;
   const resume = resumeNoteId(book.notes, readNoteIds);
   return (
     <>
@@ -88,16 +88,16 @@ async function BookView({ params }: { params: Params }) {
       {book.description !== '' && (
         <p className="wrap-anywhere whitespace-pre-wrap">{book.description}</p>
       )}
-      {(first !== undefined || mine) && (
+      {(firstNote !== undefined || mine) && (
         <div className={`${actions} mt-4`}>
           {resume !== null && (
             <Link href={bookNotePath(book.id, resume)} className={linkButton('primary')}>
               {t('resume')}
             </Link>
           )}
-          {first !== undefined && (
+          {firstNote !== undefined && (
             <Link
-              href={bookNotePath(book.id, first.id)}
+              href={bookNotePath(book.id, firstNote.id)}
               className={linkButton(resume === null ? 'primary' : 'default')}
             >
               {t('start')}
