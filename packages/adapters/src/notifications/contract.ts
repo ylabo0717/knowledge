@@ -458,6 +458,27 @@ export function describeNotificationRepository(
         expect(await read()).toEqual({ [again]: true, [other]: false, [comment]: true });
       });
 
+      it('見たコメントの通知だけを既読にし、同じノートのほかのコメント、コメントへのいいね、ほかの人への通知を残す', async () => {
+        const f = await create();
+        const noteId = uuid();
+        const [a, b] = [to({ noteId }), to({ noteId, kind: 'mention' })];
+        const seen = [await add(f, a), await add(f, b)];
+        const other = await add(f, to({ noteId }));
+        const liked = await add(f, to({ noteId, kind: 'like', commentId: a.commentId }));
+        const theirs = target({ noteId, commentId: a.commentId });
+        await add(f, theirs);
+        const commentIds = [a.commentId ?? '', b.commentId ?? ''];
+        await f.repository.markRead(me, { commentIds }, later(1000));
+        const read = Object.fromEntries((await list(f)).items.map((i) => [i.id, i.read]));
+        expect(read).toEqual({
+          ...Object.fromEntries(seen.map((id) => [id, true])),
+          [other]: false,
+          [liked]: false,
+        });
+        const unread = { limit: 10, unread: true };
+        expect((await f.repository.list(theirs.recipientId, unread)).items).toHaveLength(1);
+      });
+
       it('その通知までをすべて既読にする', async () => {
         const f = await create();
         const old = await add(f, to());

@@ -7,7 +7,7 @@ When people respond to your notes, you get a notification under the bell in the 
 ![Notification bell and an item in the notification list](/manual/en/notifications-bell.png)
 
 1. The bell shows how many unread notifications you have. Opening and closing the bell leaves them unread. A blue dot means the only news is from people or tags you follow.
-2. Select a notification to mark just that one as read. For a comment or reply, the link takes you to that message. For a suggested edit to your note, it takes you to the editor.
+2. Select a notification to mark it as read. For a comment or reply, the link takes you to that message, and notifications for the other comments you see there are marked as read too. For a suggested edit to your note, it takes you to the editor.
 
 To find unread questions, open **View all notifications** and select **Unread only** and **Comments and replies only**.
 

@@ -510,7 +510,12 @@ const coverage: Record<string, Coverage> = {
   'notifications.seen': { tool: 'see_notifications', calls: [{ through: id, followedThrough: 9 }] },
   'notifications.read': {
     tool: 'read_notifications',
-    calls: [{ notificationId: id }, { noteId: id }, { through: id, followedThrough: 9 }],
+    calls: [
+      { notificationId: id },
+      { noteId: id },
+      { commentIds: [id] },
+      { through: id, followedThrough: 9 },
+    ],
   },
   'manual.list': { tool: 'list_manual', calls: [{ q: 'MCP', match: 'literal', locale: 'en' }] },
   'manual.get': {

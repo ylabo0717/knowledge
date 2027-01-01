@@ -69,6 +69,28 @@ const readSince = (at: Date) => ({
   readAt: at,
 });
 
+/** 既読にする通知の条件。ID の形が正しくなければ null */
+function readRange(recipientId: string, target: NotificationReadTarget): SQL[] | null {
+  if ('commentIds' in target) {
+    return [
+      ne(notifications.kind, 'like'),
+      inArray(notifications.commentId, target.commentIds.filter(isUuid)),
+    ];
+  }
+  if ('noteId' in target) {
+    return isUuid(target.noteId) ? [eq(notifications.noteId, target.noteId)] : null;
+  }
+  const id = 'throughId' in target ? target.throughId : target.notificationId;
+  if (!isUuid(id)) return null;
+  const range = [upTo(recipientId, id)];
+  if ('notificationId' in target) {
+    range.push(
+      sql`${inboxKey} = (select ${inboxKey} from ${notifications} where id = ${id}::uuid)`,
+    );
+  }
+  return range;
+}
+
 /** 通知の記録。通知のモジュールが持つテーブル（notifications）だけを読み書きする */
 export class PostgresNotificationRepository implements NotificationRepository {
   constructor(private readonly db: Db) {}
@@ -250,15 +272,12 @@ export class PostgresNotificationRepository implements NotificationRepository {
   }
 
   async markRead(recipientId: string, target: NotificationReadTarget, at: Date): Promise<void> {
-    const [id = ''] = Object.values(target);
-    if (!isUuid(id)) return;
+    const where = readRange(recipientId, target);
+    if (where === null) return;
     await this.mark(readSince(at), [
       eq(notifications.recipientId, recipientId),
       isNull(notifications.readAt),
-      'noteId' in target ? eq(notifications.noteId, id) : upTo(recipientId, id),
-      ...('notificationId' in target
-        ? [sql`${inboxKey} = (select ${inboxKey} from ${notifications} where id = ${id}::uuid)`]
-        : []),
+      ...where,
     ]);
   }
 

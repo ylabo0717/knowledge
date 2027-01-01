@@ -14,7 +14,7 @@ export function useReadAll(done?: () => void) {
     clearError: () => setError(null),
     async readAll(shown: ShownNotifications) {
       setError(null);
-      const result = await readNotifications(shown, done);
+      const result = await readNotifications(shown, { beforeRefresh: done });
       if ('failed' in result) setError(errorMessage(result.failed, t('readAllFailed')));
     },
   };
