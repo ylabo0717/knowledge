@@ -54,11 +54,11 @@ export function NoteRelations({
   const notRemoved = removalFailed(state) && t('removeFailed');
   const { relationToAdd } = state;
   const [input, setInput] = useState<RelationInput | null>(null);
-  // この書きかけを送って、付いたか、やめたので、消して一覧に戻す。画面が作り直される前に送った関係が付いても、いまの書きかけは残す
-  const [sent, setSent] = useState(false);
+  // 送った書きかけが付いたか、やめたので、消して一覧に戻す。送ったあとに書き直したものと、画面が作り直されたあとに書いたものは残す
+  const [sent, setSent] = useState<RelationInput | null>(null);
   if (sent && relationToAdd === undefined) {
-    setSent(false);
-    setInput(null);
+    setSent(null);
+    if (input === sent) setInput(null);
   }
   const notAdded = additionFailed(state) && (relationToAdd?.refused ?? t('addFailed'));
   const outcome = notRemoved || notAdded;
@@ -108,7 +108,7 @@ export function NoteRelations({
                 const relation = relationOf(input);
                 if (relation && canChangeRelations(state)) {
                   fire({ type: 'addRelation', relation });
-                  setSent(true);
+                  setSent(input);
                 }
               }}
             />

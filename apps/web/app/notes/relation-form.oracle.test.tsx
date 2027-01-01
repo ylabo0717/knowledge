@@ -74,6 +74,7 @@ const ANSWERS = [
   '断られて、画面が作り直されたあとに付け始める',
   '画面が作り直されて付け始めてから、断られる',
   '画面が作り直されて付け始めてから、付く',
+  '待つ間に書き直してから、付く',
   '分からない',
 ] as const;
 interface Given {
@@ -154,6 +155,10 @@ function expected({ kind, condition, selected, lacks, answer }: Given) {
     // 付いたのは前に送った関係なので、いまの書きかけは残す
     '画面が作り直されて付け始めてから、付く': [
       { shown: FORM, inside: null, outside: null, here: first },
+    ],
+    // 付いたのは送ったときの内容なので、そのあとに書いたものは残す
+    '待つ間に書き直してから、付く': [
+      { shown: FORM, inside: null, outside: null, here: '書き直した文' },
     ],
     // 書きかけはなくなるので、わけは新しく書くフォームに出さない
     '断られて、画面が作り直されたあとに付け始める': [
@@ -332,6 +337,10 @@ async function run({ kind, condition, selected, lacks, answer }: Given) {
       await (answer.endsWith('付く') ? attach() : refuse());
       steps.push(seen());
     } else if (answer === '付く') {
+      await attach();
+      steps.push(seen());
+    } else if (answer === '待つ間に書き直してから、付く') {
+      await type('このノートの文', '書き直した文');
       await attach();
       steps.push(seen());
     } else if (answer === '分からない') {
