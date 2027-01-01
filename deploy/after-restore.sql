@@ -43,6 +43,7 @@ declare
   source text;
   known boolean := false;
   shared_email boolean := false;
+  read_links boolean := false;
   n bigint;
   missed text;
 begin
@@ -65,6 +66,20 @@ begin
     update site_settings set show_profile_email = false, updated_at = now() where show_profile_email;
     get diagnostics n = row_count;
     insert into restored (what, count) values ('非公開にしたメールアドレスの設定', n);
+  end if;
+
+  -- バックアップのあとに外のサイトのリンク先を読むのを止めていたら、戻しても読みに行かない。比べられないときも止める。
+  -- 一度も変えていない（行か列がない）なら、初期値の「読む」だった
+  if known then
+    select coalesce(bool_and(shown), true) into read_links from dblink(source,
+      'select (to_jsonb(s)->>''link_cards'')::boolean from site_settings s where id = 1')
+      as p (shown boolean);
+  end if;
+  if not read_links then
+    insert into site_settings (default_editor_mode, link_cards, updated_at) values ('live', false, now())
+    on conflict (id) do update set link_cards = false, updated_at = now() where site_settings.link_cards;
+    get diagnostics n = row_count;
+    insert into restored (what, count) values ('読みに行くのを止めた外のサイトのリンクの設定', n);
   end if;
 
   if not known then

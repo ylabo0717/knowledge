@@ -116,13 +116,15 @@ export async function readLinkPages(
    * 残りは読まずに時間切れとする。名前の違うホストと、画像だけの時間切れは見分けない（1 つのノートで待つのは LINK_CARD_MAX 件まで）
    */
   const silent = new Set<string>();
+  // 管理者が止めている間は読まず、予約だけを残す。また使い始めたら、そこから読む。止めたあとにつながないよう、1 ページごとに見る
+  const shows = async () => (await siteSettings(deps)).linkCards;
   while (!deps.stopping?.aborted) {
     const due = await deps.linkCards.listDue(now, PAGE_BATCH_SIZE);
-    // 管理者が止めている間は読まず、予約だけを残す。また使い始めたら、そこから読む
-    if (due.length === 0 || !(await siteSettings(deps)).linkCards) break;
+    if (due.length === 0 || !(await shows())) break;
     const rest = due.values();
     const readRest = async () => {
       for (const card of rest) {
+        if (!(await shows())) return;
         const failure = await readLinkPage(deps, card, silent);
         if (failure === null) result.read++;
         else result.failed.push(failure);

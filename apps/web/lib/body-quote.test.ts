@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { wordsIn } from '../i18n/testing';
 import { findQuote, passageIn, readBodyText, SHOWN_MS, showQuote } from './body-quote';
 import { fillExternalVideos } from './external-video';
+import { fillLinkCards } from './link-cards';
 
 /** 本文の要素。html は API が変換した HTML に、読む画面の部品を足したもの */
 function bodyOf(html: string): HTMLElement {
@@ -84,9 +85,31 @@ describe('本文の文字の取り出し（readBodyText）', () => {
     },
   );
 
+  it('外のサイトのリンクは、カードで見せても URL のままでも、同じ URL の文字になり、同じ引用が見つかる', () => {
+    const url = 'https://example.com/a?b=1&c=2';
+    const href = url.replace('&', '&#x26;');
+    const source = `<p>前の文。</p>\n<p class="link-card-slot"><a href="${href}">${href}</a></p>\n<p>後の文。</p>`;
+    const filled = fillLinkCards(source, [{ url, title: '題', description: '説明', image: null }]);
+    expect(filled).not.toBe(source);
+    const [plain, card] = [bodyOf(source), bodyOf(filled)];
+    for (const body of [plain, card]) {
+      expect(readBodyText(body).text).toBe(`前の文。\n${url}\n後の文。`);
+    }
+    const link = document.createRange();
+    link.selectNodeContents(plain.querySelector('a') as Element);
+    const quote = passageIn(plain, link)?.quote;
+    expect(quote?.exact).toBe(url);
+    expect(findQuote(readBodyText(card).text, quote as NonNullable<typeof quote>)).not.toBeNull();
+    // 前の段落を 3 回クリックで選ぶと、範囲はリンクの段落の先頭で終わる
+    const before = document.createRange();
+    before.setStart(textNode(card, '前の文'), 0);
+    before.setEnd(card.querySelector('.link-card-slot') as Element, 0);
+    expect(passageIn(card, before)?.quote.exact).toBe('前の文。');
+  });
+
   it('画面が足した部品（ボタン・カード・脚注の番号と戻るリンク・読み上げだけの文字）は読まない', () => {
     const body = bodyOf(
-      '<p>前<button class="link-preview">概要</button>の文<sup><a href="#fn-1" data-footnote-ref>1</a></sup>。</p>\n<div class="note-card-slot"><a class="note-card">カードの題</a></div>\n<p class="link-card-slot"><a class="link-card">外のページの題</a></p>\n<ul class="section-relations"><li>例外 控えを取る</li></ul><button class="section-connections">この節の関連</button>\n<section data-footnotes><h2 class="sr-only">脚注</h2>\n<ol>\n<li id="fn-1">\n<p>脚注の文 <a href="#fnref-1" data-footnote-backref>↩</a></p>\n</li>\n</ol>\n</section>',
+      '<p>前<button class="link-preview">概要</button>の文<sup><a href="#fn-1" data-footnote-ref>1</a></sup>。</p>\n<div class="note-card-slot"><a class="note-card">カードの題</a></div>\n<ul class="section-relations"><li>例外 控えを取る</li></ul><button class="section-connections">この節の関連</button>\n<section data-footnotes><h2 class="sr-only">脚注</h2>\n<ol>\n<li id="fn-1">\n<p>脚注の文 <a href="#fnref-1" data-footnote-backref>↩</a></p>\n</li>\n</ol>\n</section>',
     );
     expect(readBodyText(body).text).toBe('前の文。\n脚注の文 ');
   });

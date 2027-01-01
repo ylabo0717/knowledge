@@ -493,57 +493,60 @@ oracleProperty({
     statement:
       '管理者が止めている間は、外のサイトにつながない。読む予約は残し、使う設定に戻したら読む。途中で止めたら、読み始めたものを終えてやめる。',
     authority: '依頼「管理者が止められる」、readLinkPages のコメント',
-    limits: '1 回の取り出しは 1 ページ。',
+    limits: '7 ページ。続けて読むのは、1 ページずつか全部まとめて。',
   },
-  histories: [[false], [true], [true, false], [false, true]],
-  label: (shown) => shown.map((on) => (on ? '使う' : '止める')).join('→'),
-  // 設定は 1 ページ読む前ごとに見る。最後の設定のまま続く
-  model: (shown) => (shown[0] ? (shown[1] === false ? 1 : 3) : 0),
-  driver: async (shown, observe) => {
-    const urls = ['1', '2', '3'].map((n) => `https://${n}.example.com/`);
+  // stopAt は管理者が止めるとき。0 は読み始める前、1 は最初のページを読んでいる間、null は止めない
+  histories: [0, 1, null].flatMap((stopAt) => [1, 7].map((batch) => ({ stopAt, batch }))),
+  label: ({ stopAt, batch }) =>
+    `${batch} ページずつ・${stopAt === null ? '止めない' : stopAt === 0 ? '初めから止める' : '途中で止める'}`,
+  // 途中で止めたときは、もう読み始めていた分（並べて読む 5 ページまで）だけを読む
+  model: ({ stopAt, batch }) => [stopAt === null ? 7 : stopAt === 0 ? 0 : Math.min(batch, 5), 7],
+  driver: async ({ stopAt, batch }, observe) => {
+    const due = new Set(Array.from({ length: 7 }, (_, i) => `https://${i}.example.com/`));
     let asked = 0;
-    let looked = 0;
-    await readLinkPages({
-      siteSettings: {
-        ...settingsOf(true),
-        get: async () => {
-          const on = shown[Math.min(looked++, shown.length - 1)] ?? true;
-          return { ...INITIAL_SITE_SETTINGS, linkCards: on };
+    let on = stopAt !== 0;
+    const run = () =>
+      readLinkPages({
+        siteSettings: {
+          ...settingsOf(true),
+          get: async () => ({ ...INITIAL_SITE_SETTINGS, linkCards: on }),
         },
-      },
-      linkCards: {
-        listDue: async () => urls.slice(0, 1).map((url) => ({ url, attempts: 0 })),
-        recordRead: async () => {
-          urls.shift();
-          return true;
+        linkCards: {
+          listDue: async () => [...due].slice(0, batch).map((url) => ({ url, attempts: 0 })),
+          recordRead: async (url) => due.delete(url),
+          recordFailed: async () => {},
         },
-        recordFailed: async () => {},
-      },
-      reader: {
-        read: async () => {
-          asked++;
-          return { kind: 'page', title: '題', description: null, image: null };
+        reader: {
+          read: async () => {
+            asked++;
+            if (asked === stopAt) on = false;
+            return { kind: 'page', title: '題', description: null, image: null };
+          },
         },
-      },
-      storage: {} as ObjectStorage,
-      storageCleanups: {
-        reserve: async () => {},
-        claimDue: async () => null,
-        release: async () => {},
-      },
-      ids: { newId: () => 'i-1' },
-      clock: { now: () => now },
-    });
-    observe('つないだ回数', asked);
+        storage: {} as ObjectStorage,
+        storageCleanups: {
+          reserve: async () => {},
+          claimDue: async () => null,
+          release: async () => {},
+        },
+        ids: { newId: () => 'i-1' },
+        clock: { now: () => now },
+      });
+    await run();
+    const stopped = asked;
+    on = true;
+    await run();
+    observe('つないだ回数', [stopped, asked]);
   },
   check: (_, trace, expected) =>
-    differs('つないだ回数', '止めている間の読み取り', trace[0]?.value, expected) ?? pass,
+    differs('つないだ回数', '止めている間の読み取り', String(trace[0]?.value), String(expected)) ??
+    pass,
   calibrations: [
     {
       name: '止めていてもつなぐ',
-      history: { enumerated: '止める' },
+      history: { enumerated: '7 ページずつ・途中で止める' },
       law: '止めている間の読み取り',
-      corrupt: (trace) => trace.map((o) => ({ ...o, value: 1 })),
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: [7, 7] })),
     },
   ],
 });

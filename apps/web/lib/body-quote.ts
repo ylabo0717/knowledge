@@ -19,7 +19,7 @@ type QuoteText = Omit<CommentQuote, 'revision'>;
  * 脚注の番号と戻るリンク、図
  */
 const SKIPPED =
-  'button, .section-relations, .link-check, svg, .mermaid, .mermaid-error, .note-card-slot, .file-link-meta, .file-card-slot, .file-embed-slot, .external-video-slot, .link-card-slot, .file-embed, .external-image-note, .unavailable-image, .details-untitled, [data-footnote-ref], [data-footnote-backref], .sr-only';
+  'button, .section-relations, .link-check, svg, .mermaid, .mermaid-error, .note-card-slot, .file-link-meta, .file-card-slot, .file-embed-slot, .external-video-slot, .file-embed, .external-image-note, .unavailable-image, .details-untitled, [data-footnote-ref], [data-footnote-backref], .sr-only';
 
 /** 前後で行を改める要素のうち、変換した HTML で隣に改行の文字がないことのあるもの。ほかの段落やリストは、改行の文字で分かる */
 const BLOCKS = 'p, pre, div, figcaption, summary';
@@ -29,7 +29,7 @@ interface Run {
   node: Node;
   start: number;
   length: number;
-  /** 途中で分けられないか。数式は TeX の原文を文字とするので、描いた記号の一部だけを指せない */
+  /** 途中で分けられないか。数式は TeX の原文を、外のサイトのリンクは URL を文字とするので、描いた文字の一部だけを指せない */
   whole: boolean;
 }
 
@@ -55,6 +55,11 @@ export function readBodyText(body: Element): { text: string; runs: Run[] } {
       } else if (child instanceof Element && !child.matches(SKIPPED)) {
         if (child.matches('.katex')) {
           add(child, child.querySelector('annotation')?.textContent ?? '', true);
+          continue;
+        }
+        // 行に URL だけを書いた外のサイトのリンク。カードで見せるかはリンク先と設定で変わるので、いつも書いてある URL を読む
+        if (child.matches('.link-card-slot > a')) {
+          add(child, child.getAttribute('href') ?? '', true);
           continue;
         }
         const block = child.matches(BLOCKS);
