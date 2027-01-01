@@ -754,7 +754,10 @@ describe('本（/books）', () => {
       expect((await send('POST', `/notes/${noteId}/views`, theirs, {})).status).toBe(204);
     }
     const batch = `/me/read-batches/${crypto.randomUUID()}`;
-    await send('PUT', batch, theirs, { openedAt: new Date(now.getTime() + 1000).toISOString() });
+    const openedAt = new Date(now.getTime() + 1000).toISOString();
+    const marked = await send('PUT', batch, theirs, { openedAt });
+    // batched と own。目次に付けない既読が、本当に残っていることを確かめる
+    expect(await marked.json()).toEqual({ count: 2 });
     expect(await readsOf(theirs)).toEqual([a, hidden].toSorted());
     await setVisibility(auth, hidden, 'private');
     expect(await readsOf(theirs)).toEqual([a]);
