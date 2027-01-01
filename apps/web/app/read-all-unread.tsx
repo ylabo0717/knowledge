@@ -49,7 +49,7 @@ export function ReadAllUnread({
     router.refresh();
   };
   return (
-    <div className="mb-3 flex flex-wrap items-center justify-end gap-x-3 gap-y-1 empty:mb-0">
+    <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
       <p role="status" className={`${hint} m-0`}>
         {result?.kind === 'done' && t('done', { count: result.count })}
         {result?.kind === 'undone' && t('undone')}
@@ -69,7 +69,7 @@ export function ReadAllUnread({
         </LeavingButton>
       )}
       {failed && (
-        <Failure className="m-0 basis-full text-right">
+        <Failure className="m-0 basis-full sm:text-right">
           {errorMessage(failed.error, t(failed.action === 'mark' ? 'failed' : 'undoFailed'))}
         </Failure>
       )}
