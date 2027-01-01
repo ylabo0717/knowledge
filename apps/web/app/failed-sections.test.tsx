@@ -478,10 +478,10 @@ it('全角数字で0件なら、絞り込みを保って半角にした件数を
   );
   const link = page.querySelector('[aria-labelledby="search-retries"] a[href*="q=162000"]');
   expect(link?.textContent).toBe('半角の「162000」で検索（ノート 2 件）');
-  expect(requests).toEqual([
-    { ...filters, q: '１６２０００' },
-    { ...filters, q: '162000' },
-  ]);
+  expect(requests[0]).toEqual({ ...filters, q: '１６２０００' });
+  expect(requests).toContainEqual({ ...filters, q: '162000' });
+  // ほかの条件を変えても 0 件なので、勧めるのは半角の数字だけ
+  expect(page.querySelectorAll('[aria-labelledby="search-retries"] a')).toHaveLength(1);
   expect(page.querySelector('#search-results')?.textContent).toContain('１６２０００');
   expect(page.body.textContent).not.toContain(note.title);
 });
@@ -506,7 +506,7 @@ it('結果があるときや続きのページでは半角の件数を調べな�
   expect(queries).toEqual(['１６２０００', '１６２０００']);
 });
 
-it('候補の件数だけ取れなくても0件と決めず、半角での再検索を残す', async () => {
+it('条件を変えた検索に失敗したら、見つかるか分からないのでその条件を勧めず、0 件の案内は出したままにする', async () => {
   state.api = {
     ...healthy,
     search: async ({ q }: { q: string }) => {
@@ -517,9 +517,8 @@ it('候補の件数だけ取れなくても0件と決めず、半角での再検
   const page = await render(
     <SearchPage searchParams={params({ q: '１６２０００', match: 'literal' })} />,
   );
-  expect(
-    page.querySelector('[aria-labelledby="search-retries"] a[href*="q=162000"]')?.textContent,
-  ).toBe('半角の「162000」で検索');
+  expect(page.body.textContent).toContain('一致するノートはありません。');
+  expect(page.querySelector('#search-retries')).toBeNull();
 });
 
 it('検索結果を先頭ページで読み切ったときだけ総数を示す', async () => {
@@ -656,8 +655,12 @@ it('意味検索の再試行を勧めるのは一時障害のときだけ', asyn
 
 it('検索の結果が 0 件なら、応答が識別子の語を含むと答えたときだけ、番号の途中にも一致させる検索へのリンクを出す', async () => {
   const link = async (hasIdentifierTerms: boolean) => {
-    const search = async () => ({ ...(await healthy.search()), hasIdentifierTerms });
-    state.api = { ...healthy, search };
+    const search = async ({ match }: { match: string }) => ({
+      ...(await healthy.search()),
+      ...(match === 'partial' && { results: [{}] }),
+      hasIdentifierTerms,
+    });
+    state.api = { ...healthy, search } as unknown as typeof healthy;
     const searchParams = params({ q: 'ERR_4', match: 'hybrid' });
     const page = await render(<SearchPage searchParams={searchParams} />);
     const own = page.querySelector('a[href="/me/notes"]');
