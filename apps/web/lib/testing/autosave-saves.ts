@@ -61,6 +61,8 @@ const relations = (
 /** 「元」を「案」に直す修正提案 */
 const suggestion = { id: 's1', at: 0, original: '元', replacement: '案' };
 const apply = { type: 'applySuggestion', suggestion, version: 1 } as const;
+/** 関係を 1 つ付ける提案。本文は変えない */
+const adopt = { ...apply, suggestion: { id: 's1', at: 0, original: '', replacement: '' } };
 const fixed = draft('案');
 const failure = { message: 'ログインが切れた', loginRequired: true };
 const refusal = { type: 'suggestionRefused', ...failure, current: null } as const;
@@ -79,6 +81,29 @@ export const saves: Scenario[] = [
     save: { kind: 'applySuggestion', id: 'n1', version: 1, suggestionId: 's1', draft: fixed },
     label: 'saving',
   }),
+  sequence('関係の提案の反映は、本文を変えずに送る', [adopt], {
+    state: { draft: start.draft, status: { kind: 'saving', sent: start.draft, applying: 's1' } },
+    save: { kind: 'applySuggestion', suggestionId: 's1', version: 1, draft: start.draft },
+    label: 'saving',
+  }),
+  sequence('反映できた関係の提案は、付いた関係を公開先に加える', [adopt, added], {
+    state: {
+      note: { version: 2 },
+      target: { relationIds: all.relationIds },
+      draft: start.draft,
+      lastSuggestion: { id: 's1', failure: null },
+    },
+    save: null,
+    label: 'saved',
+  }),
+  sequence(
+    '関係の提案の反映を待つ間に書いた分は、付いたあとに続けて保存する',
+    [adopt, append, save, added],
+    {
+      state: { draft: next, target: { relationIds: all.relationIds } },
+      save: { ...update, version: 2 },
+    },
+  ),
   sequence(
     '反映できた修正提案は、次の版に保存したものとして続ける',
     [apply, { type: 'saved', current: note(2, '案') }],

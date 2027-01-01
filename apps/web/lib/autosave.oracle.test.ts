@@ -278,6 +278,21 @@ const SCOPES: Scope[] = [
     depth: 7,
   },
   {
+    name: '関係の提案を採用しながら書く',
+    opening: '関係の付いたノート',
+    moves: [
+      '「甲」と書く',
+      ...NETWORK,
+      '関係の提案を採用する',
+      'ほかの画面が、修正提案を見送る',
+      'ほかの画面が「丁」と保存する',
+      '付いている関係を外す',
+      '公開の確認を開く',
+      '公開を確定する',
+    ],
+    depth: 7,
+  },
+  {
     name: '関係を付けながら書く',
     opening: '関係の付いたノート',
     moves: [
@@ -346,6 +361,8 @@ const REACH: Record<string, (fact: Fact) => boolean> = {
     announced !== null && move === '公開中の版の確認が返る',
   関係を外せた: ({ relationsAnswered, label }) => relationsAnswered && label === 'saved',
   修正提案を反映できた: ({ appliedTrue, label }) => appliedTrue === true && label === 'saved',
+  関係の提案を採用できた: ({ adopted, appliedTrue, label }) =>
+    adopted && appliedTrue === true && label === 'saved',
   反映を断られて元に戻した: ({ refusedApplied, before, after }) =>
     refusedApplied && before !== after,
   秘密情報を確かめて公開した: ({ sent }) => sent?.confirmsSecrets === true,

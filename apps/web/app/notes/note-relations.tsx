@@ -326,16 +326,16 @@ function HiddenRelations({ noteId }: { noteId: string }) {
 }
 
 /** 関係の根拠の文と、いまはないことの知らせ（lost） */
-function Evidence({
+export function Evidence({
   name,
   evidence,
-  found,
+  found = true,
   lost,
 }: {
   name: string;
   evidence: string;
-  found: boolean;
-  lost: string;
+  found?: boolean;
+  lost?: string;
 }) {
   const t = useTranslations('Relations');
   return (
