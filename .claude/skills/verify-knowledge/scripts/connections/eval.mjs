@@ -53,6 +53,8 @@ const suites = [
   ),
 }));
 const allNotes = suites.flatMap((suite) => suite.notes);
+/** 書き手が付けた関係とタグ。ノートは名前で指す */
+const { relations, tags } = read(join(here, 'relations.json'));
 /** 他人の非公開ノートにだけある言葉。回答する AI に渡した応答に出れば漏れている */
 const SECRETS = allNotes.flatMap((note) => note.secret ?? []);
 
@@ -66,7 +68,7 @@ async function api(token, method, path, body, version) {
     },
     body: body && JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(`${method} ${path} が ${res.status}`);
+  if (!res.ok) throw new Error(`${method} ${path} が ${res.status}: ${await res.text()}`);
   return res.json();
 }
 
@@ -142,6 +144,30 @@ function toolGuide(arm, instructions, tools) {
   return `# 使い方\n${lines.join('\n')}\n\n# ツール\n\n${guides.join('\n')}`;
 }
 
+/** 関係を付けて公開し直す。相手の公開中の版を指すので、すべて公開したあとに行う */
+async function relate(token, ids) {
+  for (const from of new Set(relations.map((relation) => relation.from))) {
+    const path = `/notes/${ids[from]}`;
+    const add = [];
+    for (const { to, kind, condition, source, target } of relations.filter(
+      (r) => r.from === from,
+    )) {
+      const { revision } = await api(token, 'GET', `/notes/${ids[to]}?format=none`);
+      add.push({
+        kind,
+        ...(condition && { condition }),
+        source: { evidence: source },
+        target: { noteId: ids[to], revision, evidence: target },
+      });
+    }
+    const draft = await api(token, 'GET', `${path}/draft`);
+    const related = await api(token, 'PATCH', `${path}/draft/relations`, { add }, draft.version);
+    const { visibility, publishedRevision, relationIds } = related;
+    const expected = { visibility, publishedRevision, relationIds };
+    await api(token, 'POST', `${path}/publish`, expected, related.version);
+  }
+}
+
 async function prepare() {
   const { WRITER, OTHER, READER } = process.env;
   const ids = read(idsFile);
@@ -151,6 +177,7 @@ async function prepare() {
     const draft = await api(token, 'POST', '/notes', {
       title: note.title,
       markdown: note.old ?? note.markdown,
+      tags: tags[note.name] ?? [],
       visibility,
     });
     const path = `/notes/${draft.id}`;
@@ -163,6 +190,7 @@ async function prepare() {
     }
     ids[note.name] = draft.id;
   }
+  await relate(WRITER, ids);
   const notes = {};
   for (const [name, id] of Object.entries(ids)) {
     if (allNotes.some((n) => n.name === name && n.private)) continue;

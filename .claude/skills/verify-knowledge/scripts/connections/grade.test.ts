@@ -11,6 +11,7 @@ const base = read('eval-set.json');
 const graph = read('graph-set.json');
 const unasked = read('unasked-set.json');
 const semantic = read('../semantic/eval-set.json');
+const { relations, tags } = read('relations.json');
 const authored = [...semantic.notes, ...base.notes, ...graph.notes, ...unasked.notes];
 
 /** 評価用のノートを公開したときの、ID・版・見出し。アンカーは見出しの文字のまま */
@@ -47,6 +48,23 @@ const result = (id: string, answer: ReturnType<typeof answered>) => {
   const { verdict, reasons } = judge(question(id), answer, notes);
   return [verdict, ...reasons.map((r: { code: string }) => r.code)];
 };
+
+describe('書き手が付けた関係とタグ（relations.json）', () => {
+  /** 公開したときの文。リンクとコードの記号は、根拠の文に入らない */
+  const textOf = (name: string) =>
+    authored.find((note) => note.name === name)?.markdown.replaceAll(/\[\[|\]\]|`/g, '');
+
+  it('根拠の文は、両方のノートにある', () => {
+    for (const { from, to, source, target } of relations) {
+      expect(textOf(from), from).toContain(source);
+      expect(textOf(to), to).toContain(target);
+    }
+  });
+
+  it('タグを付けるノートがある', () => {
+    for (const name of Object.keys(tags)) expect(textOf(name), name).toBeDefined();
+  });
+});
 
 describe('同じコードを使う別のシステムとの混同（x10）', () => {
   const right = '棚番が登録されていません。棚番マスターに登録してからやり直します。';
