@@ -69,13 +69,11 @@ export function NoteSuggestions({
   const [opening, setOpening] = useState(0);
   const [decided, setDecided] = useState<readonly DecidedSuggestion[]>([]);
   const [closing, setClosing] = useState<Readonly<Record<string, Closing>>>({});
-  // 閉じる前に見せた失敗は、もう出さない。閉じたあとに断られたわけは、ボタンの横と、開き直したときに出す
-  const [ignored, setIgnored] = useState(state.lastSuggestion);
   const { kind } = state.status;
   if (open && (disabled || kind === 'error' || kind === 'conflict')) setOpen(false);
 
   const note = createdNote(state);
-  const last = state.lastSuggestion === ignored ? undefined : state.lastSuggestion;
+  const last = state.lastSuggestion;
   const { list, failed, reread } = useSuggestionList(
     note?.id,
     writer,
@@ -139,7 +137,7 @@ export function NoteSuggestions({
     }
   };
 
-  const failure = last?.failure ?? null;
+  const failure = last?.failure === 'kept' ? { message: t('kept') } : (last?.failure ?? null);
   // 断られたあとに一覧を読み直すと、もう閉じていた提案は消えるので、わけは一覧の上に出す
   const lost = failure !== null && !rows.some(({ suggestion }) => suggestion.id === last?.id);
   return (
@@ -150,7 +148,7 @@ export function NoteSuggestions({
           fire({ type: 'saveNow' });
           setOpening((n) => n + 1);
           setClosing({});
-        } else setIgnored(state.lastSuggestion);
+        } else fire({ type: 'suggestionNoted' });
         setOpen(next);
       }}
     >
@@ -167,9 +165,21 @@ export function NoteSuggestions({
       )}
       {/* 閉じたあとに断られると、反映した文が本文から消えるので、わけを外にも出す。食い違いなら、その案内に任せる */}
       {failure && !open && kind !== 'conflict' && (
-        <Failure className="m-0" loginRequired={failure.loginRequired}>
-          {failure.message}
-        </Failure>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Failure className="m-0" loginRequired={failure.loginRequired}>
+            {failure.message}
+          </Failure>
+          <button
+            type="button"
+            className={actionButton}
+            onClick={() => {
+              fire({ type: 'suggestionNoted' });
+              finalFocus()?.focus();
+            }}
+          >
+            {t('close')}
+          </button>
+        </div>
       )}
       <DialogContent {...(count === 0 && { finalFocus })}>
         <DialogTitle>{t('title')}</DialogTitle>
@@ -199,9 +209,7 @@ export function NoteSuggestions({
                     row={row}
                     published={note !== null && note.publishedRevision !== null}
                     busy={applying || closed === 'sending'}
-                    failure={
-                      typeof closed === 'object' ? closed : last?.id === id ? last.failure : null
-                    }
+                    failure={typeof closed === 'object' ? closed : last?.id === id ? failure : null}
                     onApply={
                       list !== null && !uploading && canApplySuggestion(state, list.version)
                         ? (at) => {

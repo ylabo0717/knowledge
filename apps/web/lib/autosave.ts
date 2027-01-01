@@ -329,12 +329,13 @@ export interface AutosaveState {
    */
   relationToRemove?: string;
   /**
-   * 最後に反映しようとした修正提案の結果。failure は反映できなかったわけで、反映できたら null。
-   * 送っている間と、届いたかが分からないときは、どちらとも言わない
+   * 最後に反映しようとした修正提案の結果。failure は反映できなかったわけで、反映できたら null。kept は、待つ間に書き足していたので、
+   * 断られても本文を元に戻していない（サーバーのわけは、何も変わっていないか読み直したと言うので、そのまま出すと事実と違う）。
+   * 送っている間と、届いたかが分からないときは、どちらとも言わない。画面を離れている間に断られても分かるよう、見終える（suggestionNoted）まで残す
    */
   lastSuggestion?: {
     id: string;
-    failure: { message: string; loginRequired?: boolean } | null;
+    failure: { message: string; loginRequired?: boolean } | 'kept' | null;
   };
   /**
    * 関係を付けようとして、まだ付いたと分かっていない。refused は、サーバーが断ったわけ。付けられなかったことを知らせる（additionFailed）のに使う。
@@ -407,6 +408,8 @@ export type AutosaveEvent =
       loginRequired?: boolean;
       current: NoteDraft | null;
     }
+  /** 修正提案を反映した結果を見終えた。もう知らせない */
+  | { type: 'suggestionNoted' }
   /** 関係を 1 つ付ける。変えられるとき（canChangeRelations）だけ送る */
   | { type: 'addRelation'; relation: NewRelation }
   /** サーバーが、付けようとした関係を断った。何も書いていない */
@@ -1003,17 +1006,23 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
         },
       };
     }
+    case 'suggestionNoted':
+      return stay({ ...state, lastSuggestion: undefined });
     case 'suggestionRefused': {
       if (status.kind !== 'saving' || status.applying === undefined) return stay(state);
       const { message, loginRequired } = event;
-      const lastSuggestion = { id: status.applying, failure: { message, loginRequired } };
       const before = withoutRefused(state);
+      // 待つ間に元に戻していても、残す入力はない
+      const kept = unsaved(before);
+      const lastSuggestion = {
+        id: status.applying,
+        failure: kept ? ('kept' as const) : { message, loginRequired },
+      };
       const current = event.current && withLaterPeople(event.current, status.peopleAfterSend);
       if (current === null) {
         return afterSaved({ ...before, status: IDLE, lastSuggestion }, status.flush);
       }
-      // 待つ間に元に戻していても、残す入力はない
-      return unsaved(before)
+      return kept
         ? reconcile({ ...state, lastSuggestion }, current, status.sent, status.flush)
         : stay({ ...follow(before, current), lastSuggestion });
     }
@@ -1309,6 +1318,8 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
         status: IDLE,
         publishWanted: null,
         secretsFound: null,
+        // 反映したまま残していた本文を捨てる
+        lastSuggestion: undefined,
       });
     }
     case 'discard':
@@ -1318,6 +1329,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
         ...FRESH,
         note: state.note.id === null ? { ...state.note, inDoubt: null } : state.note,
         draft: state.saved,
+        lastSuggestion: undefined,
       });
     case 'shownAgain': {
       // 隠れていた間に、同じノートをほかの画面（「広げる」で開いた書く画面など）で書いていれば、そこから続ける。

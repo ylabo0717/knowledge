@@ -15,6 +15,8 @@ vi.mock('next/navigation', () => ({
 const api = vi.hoisted(() => ({
   notes: {
     getDraft: vi.fn(),
+    // 書き足した分の保存。ここでは済まなくてよい
+    update: () => new Promise(() => {}),
     // 公開中のノートの「いいね」などの印。ここでは読めなくてよい
     get: async () => {
       throw new Error('offline');
@@ -235,6 +237,54 @@ it.each([
     const view = EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement);
     await act(async () => void (view && undo(view)));
     expect(body()).toContain('ほかの文。');
+    await screen.close();
+  },
+);
+
+it.each([
+  ['何も書かない', '', 'すでに下書きへの反映', '鍵をを回す。'],
+  ['書き足す', '追記', '本文は元に戻していません', '追記鍵を回す。'],
+])(
+  '反映を待つ間に離れて断られたら、開き直したときに本文と合うわけを見せ、提案がなくなっていても閉じられる: %s',
+  async (_, typed, reason, body) => {
+    const opened: NoteDraft = {
+      ...note(2, '鍵をを回す。'),
+      id: `k-${typed}`,
+      publishedRevision: 1,
+    };
+    api.notes.getDraft.mockImplementation(async () => opened);
+    const before = suggestion('s1', 1);
+    let listed = [before];
+    api.suggestions.list.mockImplementation(async () => ({ version: 2, suggestions: listed }));
+    let refuse = () => {};
+    api.suggestions.apply.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuse = () =>
+            reject(
+              new ORPCError('SUGGESTION_CLOSED', {
+                defined: true,
+                status: 409,
+                data: { suggestion: { ...before, status: 'declined' } },
+              }),
+            );
+        }),
+    );
+    const left = await openEditor(opened);
+    await act(async () => button('修正提案（1 件）')?.click());
+    await act(async () => button('下書きに反映')?.click());
+    await act(async () => button('閉じる')?.click());
+    const view = EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement);
+    await act(async () => view?.dispatch({ changes: { from: 0, insert: typed } }));
+    await left.close();
+    listed = [];
+    await act(async () => refuse());
+    const screen = await openEditor(opened);
+    expect(document.querySelector('.cm-content')?.textContent).toBe(body);
+    expect(button('修正提案（1 件）')).toBeUndefined();
+    expect(document.body.textContent).toContain(reason);
+    await act(async () => button('閉じる')?.click());
+    expect(document.body.textContent).not.toContain(reason);
     await screen.close();
   },
 );

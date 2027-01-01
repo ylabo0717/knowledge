@@ -64,6 +64,8 @@ const apply = { type: 'applySuggestion', suggestion, version: 1 } as const;
 const fixed = draft('案');
 const failure = { message: 'ログインが切れた', loginRequired: true };
 const refusal = { type: 'suggestionRefused', ...failure, current: null } as const;
+/** 書き足した分と一緒に、反映したあとの文も本文に残した */
+const kept = { id: 's1', failure: 'kept' } as const;
 const shown = { type: 'shownAgain', since: start.note, current: note(2, '他') } as const;
 
 export const saves: Scenario[] = [
@@ -152,14 +154,35 @@ export const saves: Scenario[] = [
     [publish, lost, shown],
     { state: { draft: start.draft, publishTrouble: unknown } },
   ),
-  sequence('反映を待つ間に書き足して断られたら、書いた分を消さない', [apply, append, refusal], {
-    state: { draft: next, lastSuggestion: { id: 's1', failure } },
-    label: 'unsaved',
-  }),
+  sequence(
+    '反映を待つ間に書き足して断られたら、書いた分を消さず、本文を元に戻していないと知らせる',
+    [apply, append, refusal],
+    { state: { draft: next, lastSuggestion: kept }, label: 'unsaved' },
+  ),
   sequence(
     '反映を待つ間に書き足し、ほかの画面で変わっていて断られたら、どちらを残すか選ばせる',
     [apply, append, { ...refusal, current: note(2, '他') }],
-    { state: { draft: next, status: { kind: 'conflict' } }, save: null },
+    { state: { draft: next, status: { kind: 'conflict' }, lastSuggestion: kept }, save: null },
+  ),
+  sequence(
+    '断られたときに残した本文を捨てて読み直したら、元に戻していないとは、もう知らせない',
+    [
+      apply,
+      append,
+      { ...refusal, current: note(2, '他') },
+      { type: 'loadLatest', since: next, current: note(2, '他') },
+    ],
+    { state: { draft: draft('他'), status: { kind: 'idle' }, lastSuggestion: undefined } },
+  ),
+  sequence(
+    '断られたときに残した本文の変更を破棄したら、元に戻していないとは、もう知らせない',
+    [apply, append, refusal, { type: 'discard' }],
+    { state: { draft: start.draft, lastSuggestion: undefined }, save: null, label: 'saved' },
+  ),
+  sequence(
+    '断られたわけを見終えたら、もう知らせない',
+    [apply, refusal, { type: 'suggestionNoted' }],
+    { state: { draft: start.draft, lastSuggestion: undefined }, save: null, label: 'saved' },
   ),
   sequence(
     '反映を待つ間にページを離れて断られたら、書き足した分をすぐ保存する',
