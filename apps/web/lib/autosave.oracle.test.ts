@@ -444,7 +444,7 @@ oracleProperty({
         const next = transition(state, event);
         return event.type === 'conflicted' || event.type === 'failed'
           ? {
-              state: { ...next.state, relationToRemove: null, status: { kind: 'idle' } },
+              state: { ...next.state, relationToRemove: undefined, status: { kind: 'idle' } },
               save: null,
             }
           : next;

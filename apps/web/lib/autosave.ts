@@ -319,7 +319,7 @@ export interface AutosaveState {
    * 覚えておかないと、関係が付いたまま、何も言わずに「保存済み」に戻る。自動では外し直さない（そのあとの保存や公開と順番が入れ替わり、
    * 確かめたのと違う関係で公開しうる）
    */
-  relationToRemove: string | null;
+  relationToRemove?: string;
   /**
    * 公開の確認の確定が押され、確かめた題・タグ・本文（draft）の保存が済むのを待っている。
    * confirmSecrets は、見つけた秘密情報を確かめたうえで押した（確かめたのは draft と同じ、保存した題・タグ・本文）
@@ -588,7 +588,6 @@ const afterCreateFailed = <C extends Creation>(creation: C, sent: Draft, unknown
 const FRESH = {
   status: IDLE,
   updatesInDoubt: [],
-  relationToRemove: null,
   publishWanted: null,
   secretsFound: null,
   publishTrouble: null,
@@ -720,7 +719,9 @@ const targeting = ({ target, secretsFound }: AutosaveState, next: PublishTarget)
 
 /** 外すと選んだ関係が current に残っていれば、その関係。外れていれば、もう覚えておかない */
 const stillAttached = ({ relationToRemove }: AutosaveState, { relationIds }: NoteDraft) =>
-  relationToRemove !== null && relationIds.includes(relationToRemove) ? relationToRemove : null;
+  relationToRemove !== undefined && relationIds.includes(relationToRemove)
+    ? relationToRemove
+    : undefined;
 
 /**
  * いまの下書き（current）を指す。付いている関係は、版と一緒に変わり、公開の確認に中身を出すので、確かめる公開先にも写す。
@@ -1266,7 +1267,7 @@ export const removalFailed = ({
   status,
   updatesInDoubt,
 }: AutosaveState): boolean =>
-  relationToRemove !== null &&
+  relationToRemove !== undefined &&
   // ほかの画面で外れたと、公開先を確かめ直して分かったあとは言わない
   target.relationIds.includes(relationToRemove) &&
   updatesInDoubt.length === 0 &&

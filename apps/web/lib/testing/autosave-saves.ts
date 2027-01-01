@@ -155,7 +155,7 @@ export const saves: Scenario[] = [
       [
         'ほかの人の編集が分かって、外れた下書きに合わせたら',
         [removed, { type: 'beingEdited', since: null, current: related(2, ['r2']) }],
-        { state: { relationToRemove: null } },
+        { state: { relationToRemove: undefined } },
       ],
     ] satisfies [string, AutosaveEvent[], Scenario['expected']][]
   ).map(([name, events, expected]) =>
@@ -185,7 +185,7 @@ export const saves: Scenario[] = [
   relations(
     '外せなかったと知らせたあとに外せたら、知らせを下ろす',
     [removed, refused, save, removed, { type: 'saved', current: related(2, ['r2']) }],
-    { state: { relationToRemove: null }, label: 'saved', removalFailed: false },
+    { state: { relationToRemove: undefined }, label: 'saved', removalFailed: false },
   ),
   relations(
     'ほかの画面で公開先が変わったあとに外した関係は、確かめ直しても戻らない',
