@@ -26,7 +26,7 @@ Emails about likes arrive about 30 minutes after the like. Likes that the same n
 
 ## Mute someone else's note
 
-To stop all notifications about a single note, such as replies, mentions, and likes on your comments, open the note and select **Mute**. To see how this differs from muting a tag or a person, and how to unmute, see [Mute notes you don't read](/help/mute).
+To stop all notifications about a single note, such as replies, mentions, and likes on your comments, open the note and select **Mute**. On a phone, select **More actions** first. To see how this differs from muting a tag or a person, and how to unmute, see [Mute notes you don't read](/help/mute).
 
 You can't mute your own notes. If you're getting too many comment emails, turn off **Comments on your notes** in the email settings above.
 

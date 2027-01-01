@@ -9,7 +9,7 @@ Open your note. The posted and updated times and the times in version history us
 ![Edit and History on a note you own](/manual/en/edit-and-delete-read.png)
 
 1. Select **Edit** to open the editor.
-2. Select **History** to review previous changes.
+2. Select **History** to review previous changes. On a phone, select **More actions** first.
 
 When you finish editing, select **Review changes** in the editor.
 
