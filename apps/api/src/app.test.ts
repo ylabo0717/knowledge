@@ -323,6 +323,7 @@ describe('API', () => {
     operationRequests: {
       create: untouched,
       find: untouched,
+      listWaiting: untouched,
       cancel: untouched,
       start: untouched,
       finish: untouched,
@@ -557,6 +558,7 @@ describe('API', () => {
         'GET /me/unread-count',
         'GET /notes/{id}/link-cards',
         'GET /notes/{id}/reader-suggestions',
+        'GET /operation-requests',
         'GET /operation-requests/{id}/review',
         'PATCH /me',
         'POST /me/notes.zip',

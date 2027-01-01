@@ -18,6 +18,7 @@ import { announceMeChanged } from '../../../lib/me-changed';
 import { settlePendingSaves } from '../../../lib/pending-saves';
 import { rememberLeftTrash, rememberTrashed } from '../../../lib/trashed-notes';
 import { useNoteWords } from '../../../lib/use-note-words';
+import { waitingRequests } from '../../../lib/waiting-requests';
 import { SettingsField } from '../../admin/settings/settings-field';
 import { Failure } from '../../failure-message';
 import { CopyRow } from '../../settings/tokens/copy-button';
@@ -90,9 +91,11 @@ export function RequestActions({
   const { id, operation } = request;
   const current = answered ?? request;
 
-  // 押したボタンは消えるので、フォーカスを結果へ移す
+  // 押したボタンは消えるので、フォーカスを結果へ移す。ベルからも、終えた依頼を消す
   useEffect(() => {
-    if (answered !== null) outcome.current?.focus();
+    if (answered === null) return;
+    outcome.current?.focus();
+    waitingRequests.reload();
   }, [answered]);
 
   const reason = ({ code, message, data }: Problem) =>
@@ -129,8 +132,9 @@ export function RequestActions({
       setError(errorMessage(result.error, t('failed')));
       // ログアウトしたかもしれないときに読み直すと、この端末の記録を片付けずにログインの画面へ移る
       if (operation === 'auth.logout') return;
-      // 対象が変わっていれば、いまの対象を見せ直す
+      // 対象が変わっていれば、いまの対象を見せ直す。応答だけが届かず、もう終えているかもしれない
       router.refresh();
+      waitingRequests.reload();
       return;
     }
     const { request: done, secret: issued } = result.data;
@@ -145,11 +149,13 @@ export function RequestActions({
 
   async function cancel() {
     const result = await safe(browserApi.operationRequests.cancel({ id }));
-    if (result.error !== null) setError(errorMessage(result.error, t('cancelFailed')));
-    else {
-      setConfirmed(children);
-      setAnswered(result.data);
+    if (result.error !== null) {
+      setError(errorMessage(result.error, t('cancelFailed')));
+      waitingRequests.reload();
+      return;
     }
+    setConfirmed(children);
+    setAnswered(result.data);
   }
 
   async function send(act: () => Promise<void>) {

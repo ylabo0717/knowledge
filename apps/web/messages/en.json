@@ -227,6 +227,9 @@
   },
   "Notifications": {
     "bellUnread": "Notifications ({badge} unread)",
+    "bellRequests": "Notifications ({unread, select, none {} other {{unread} unread, }}{requests, plural, one {# request} other {# requests}} from AI)",
+    "requests": "AI requests waiting for your review",
+    "requestUntil": "Requested by “{name}” · Available until {at}",
     "bellFollowed": "Notifications (new notes in Following)",
     "title": "Notifications",
     "readAll": "Mark all as read",
@@ -2603,6 +2606,8 @@
     "guide": "AI agents and scripts use this token to read and write notes with your permissions. They can also read your private notes and notes that others let you read.",
     "issued": "“{name}” was created. You'll see the token only once. Copy it and add it to the AI agent or script that will use it.",
     "recordId": "Record the token ID ({id}) and where you use it so you can identify it in the list later.",
+    "connected": "Connected",
+    "connecting": "Waiting for a connection. You'll see it here when it's connected.",
     "finish": "Finish setup and hide the token",
     "name": "Name",
     "nameExample": "Example: Claude Code (my PC)",
@@ -2650,7 +2655,7 @@
     "copyHeader": "Copy header",
     "verify": "Check the connection",
     "verifyCall": "After saving the settings, ask your agent to call list_manual with locale set to en. If it returns a list of help pages (pages), the connection works. For a statistics-only token, call list_usage_metrics with no arguments instead. A list of metrics confirms the connection.",
-    "verifyUsage": "Save the token somewhere safe before reloading this page. Find the matching token ID in the list and check Last used. The time may stay the same for calls made close together.",
+    "verifyUsage": "“Connected” appears below your new token when it's first used. After you hide the token, find the matching token ID in the list and check Last used. The time may stay the same for calls made close together.",
     "apiTitle": "Use notes from scripts and other systems (API)",
     "api": "The same token also works for the REST API. Add an operation's path to this URL and send the header below it.",
     "copyApiUrl": "Copy API URL",
@@ -2723,115 +2728,115 @@
     "stillPublished": "This only changes your draft. The published content stays the same until you publish again.",
     "publishAgain": "The published content is still what the token wrote. Check the draft in the editor and publish it."
   },
+  "OperationNames": {
+    "announcement": "Share the announcement",
+    "auth": {
+      "logout": "Log out"
+    },
+    "me": {
+      "avatar": {
+        "delete": "Delete your profile picture",
+        "set": "Change your profile picture"
+      },
+      "pickNotes": "Change your “Read first” notes",
+      "tokens": {
+        "create": "Create an API token",
+        "list": "Share your list of API tokens",
+        "revert": "Undo what a token wrote",
+        "revoke": "Revoke an API token",
+        "writes": "Share the list of notes a token wrote"
+      },
+      "update": "Change your profile and settings",
+      "exportZip": "Share a ZIP of your notes"
+    },
+    "notes": {
+      "purge": "Permanently delete a note",
+      "takeOver": "Take over editing",
+      "addReader": "Add a reader to a note",
+      "changeVisibility": "Change who can read a note",
+      "publish": "Publish a note",
+      "exportZip": "Share a ZIP of everyone’s public notes"
+    },
+    "admin": {
+      "auditLogs": "Share the audit log",
+      "notes": {
+        "get": "Share a note as an admin"
+      },
+      "users": {
+        "approve": "Approve a user",
+        "disable": "Disable a user",
+        "enable": "Enable a user",
+        "list": "Share the user list",
+        "reject": "Reject a user",
+        "revokeAccess": "Revoke a user's access",
+        "transferNotes": "Transfer a user's notes and books",
+        "transferPreview": "Share the notes and books that can be transferred",
+        "update": "Change a user's role"
+      },
+      "announcement": {
+        "get": "Share the announcement settings",
+        "update": "Change the announcement"
+      },
+      "loginSettings": {
+        "get": "Share the login settings",
+        "update": "Change the login settings"
+      },
+      "mailSettings": {
+        "get": "Share the email settings",
+        "test": "Send a test email",
+        "update": "Change the email settings"
+      },
+      "mailTemplates": {
+        "list": "Share the email templates",
+        "preview": "Share an email template preview",
+        "update": "Change an email template"
+      },
+      "semanticSearchSettings": {
+        "check": "Check the semantic search connection",
+        "get": "Share the semantic search settings",
+        "update": "Change the semantic search settings"
+      },
+      "settings": {
+        "get": "Share the global settings",
+        "update": "Change the global settings"
+      },
+      "siteGuide": {
+        "get": "Share the “About this site” guide",
+        "update": "Change the “About this site” guide"
+      },
+      "ssoSettings": {
+        "check": "Check the SSO connection",
+        "get": "Share the SSO settings",
+        "update": "Change the SSO settings"
+      },
+      "usageRecords": {
+        "get": "Share the usage record settings",
+        "update": "Change the usage record settings"
+      },
+      "attachments": {
+        "usage": "Share attachment usage"
+      },
+      "deliveries": {
+        "get": "Share the delivery status",
+        "retry": "Retry an event delivery"
+      },
+      "semanticIndex": {
+        "get": "Share the semantic search index status",
+        "retry": "Retry a semantic search embedding"
+      },
+      "version": "Share the knowledge version",
+      "webhooks": {
+        "create": "Add a webhook",
+        "delete": "Delete a webhook",
+        "list": "Share the webhook list",
+        "retry": "Resend a webhook",
+        "rotateSecret": "Rotate a webhook signing secret"
+      }
+    }
+  },
   "OperationRequest": {
     "title": "Review request",
     "from": "This request came from an AI agent or other tool connected with “{name}”. If you don't recognize it, cancel it.",
-    "name": {
-      "announcement": "Share the announcement",
-      "auth": {
-        "logout": "Log out"
-      },
-      "me": {
-        "avatar": {
-          "delete": "Delete your profile picture",
-          "set": "Change your profile picture"
-        },
-        "pickNotes": "Change your “Read first” notes",
-        "tokens": {
-          "create": "Create an API token",
-          "list": "Share your list of API tokens",
-          "revert": "Undo what a token wrote",
-          "revoke": "Revoke an API token",
-          "writes": "Share the list of notes a token wrote"
-        },
-        "update": "Change your profile and settings",
-        "exportZip": "Share a ZIP of your notes"
-      },
-      "notes": {
-        "purge": "Permanently delete a note",
-        "takeOver": "Take over editing",
-        "addReader": "Add a reader to a note",
-        "changeVisibility": "Change who can read a note",
-        "publish": "Publish a note",
-        "exportZip": "Share a ZIP of everyone’s public notes"
-      },
-      "admin": {
-        "auditLogs": "Share the audit log",
-        "notes": {
-          "get": "Share a note as an admin"
-        },
-        "users": {
-          "approve": "Approve a user",
-          "disable": "Disable a user",
-          "enable": "Enable a user",
-          "list": "Share the user list",
-          "reject": "Reject a user",
-          "revokeAccess": "Revoke a user's access",
-          "transferNotes": "Transfer a user's notes and books",
-          "transferPreview": "Share the notes and books that can be transferred",
-          "update": "Change a user's role"
-        },
-        "announcement": {
-          "get": "Share the announcement settings",
-          "update": "Change the announcement"
-        },
-        "loginSettings": {
-          "get": "Share the login settings",
-          "update": "Change the login settings"
-        },
-        "mailSettings": {
-          "get": "Share the email settings",
-          "test": "Send a test email",
-          "update": "Change the email settings"
-        },
-        "mailTemplates": {
-          "list": "Share the email templates",
-          "preview": "Share an email template preview",
-          "update": "Change an email template"
-        },
-        "semanticSearchSettings": {
-          "check": "Check the semantic search connection",
-          "get": "Share the semantic search settings",
-          "update": "Change the semantic search settings"
-        },
-        "settings": {
-          "get": "Share the global settings",
-          "update": "Change the global settings"
-        },
-        "siteGuide": {
-          "get": "Share the “About this site” guide",
-          "update": "Change the “About this site” guide"
-        },
-        "ssoSettings": {
-          "check": "Check the SSO connection",
-          "get": "Share the SSO settings",
-          "update": "Change the SSO settings"
-        },
-        "usageRecords": {
-          "get": "Share the usage record settings",
-          "update": "Change the usage record settings"
-        },
-        "attachments": {
-          "usage": "Share attachment usage"
-        },
-        "deliveries": {
-          "get": "Share the delivery status",
-          "retry": "Retry an event delivery"
-        },
-        "semanticIndex": {
-          "get": "Share the semantic search index status",
-          "retry": "Retry a semantic search embedding"
-        },
-        "version": "Share the knowledge version",
-        "webhooks": {
-          "create": "Add a webhook",
-          "delete": "Delete a webhook",
-          "list": "Share the webhook list",
-          "retry": "Resend a webhook",
-          "rotateSecret": "Rotate a webhook signing secret"
-        }
-      }
-    },
     "effect": {
       "announcement": "The admin's announcement will be shared with the requester.",
       "auth": {

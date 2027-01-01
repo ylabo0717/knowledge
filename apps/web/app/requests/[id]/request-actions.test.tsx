@@ -8,7 +8,11 @@ import type { OperationRequest } from '../../../lib/api';
 import { onMeChanged } from '../../../lib/me-changed';
 import { showsTrashedNote } from '../../../lib/trashed-notes';
 
-const operationRequests = vi.hoisted(() => ({ approve: vi.fn(), cancel: vi.fn() }));
+const operationRequests = vi.hoisted(() => ({
+  approve: vi.fn(),
+  cancel: vi.fn(),
+  waiting: vi.fn(async () => ({ requests: [] })),
+}));
 const logout = vi.hoisted(() => vi.fn());
 vi.mock('../../../lib/api', () => ({ browserApi: { operationRequests, auth: { logout } } }));
 const refresh = vi.hoisted(() => vi.fn());
@@ -67,6 +71,7 @@ beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   for (const mock of [refresh, leave, logout, ...Object.values(operationRequests)])
     mock.mockReset();
+  operationRequests.waiting.mockResolvedValue({ requests: [] });
   settle.mockReset().mockResolvedValue(true);
   container = document.createElement('main');
   document.body.append(container);
@@ -207,6 +212,7 @@ it('キャンセルすると、実行されないことを伝える', async () =
   operationRequests.cancel.mockResolvedValue({ ...pending, state: 'cancelled' });
   await press('キャンセル');
   expect(status()).toContain('この依頼は実行されません');
+  expect(operationRequests.waiting).toHaveBeenCalledOnce();
 });
 
 it('いま実行できない依頼は、わけを出し、キャンセルだけできる', async () => {
@@ -314,6 +320,8 @@ it('実行したあと、同じタブのほかの画面とヘッダーに残る�
   };
   await approved({ ...pending, operation: 'me.avatar.delete', input: {} }, '画像を削除');
   expect(changed).toHaveBeenCalledOnce();
+  // ベルの「待っている依頼」から消す
+  expect(operationRequests.waiting).toHaveBeenCalledOnce();
   const notes = [
     { id: 'n-1', action: 'trash' },
     { id: 'n-2', action: 'restore' },
@@ -325,4 +333,14 @@ it('実行したあと、同じタブのほかの画面とヘッダーに残る�
   const input = { params: { id: 'n-1' } };
   await approved({ ...pending, operation: 'notes.purge', input }, '完全に削除');
   expect(showsTrashedNote('/notes/n-1')).toBe(false);
+});
+
+it.each([
+  ['発行する', operationRequests.approve],
+  ['キャンセル', operationRequests.cancel],
+])('「%s」の応答だけが届かなくても、ベルに残る依頼を読み直す', async (name, act) => {
+  act.mockRejectedValue(new TypeError('Failed to fetch'));
+  await press(name);
+  expect(alert()).toBeTruthy();
+  expect(operationRequests.waiting).toHaveBeenCalledOnce();
 });

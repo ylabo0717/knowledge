@@ -106,6 +106,10 @@ const coverage: Record<string, Coverage> = {
   },
   'operationRequests.get': { tool: 'get_operation_request', calls: [{ id }] },
   'operationRequests.cancel': { tool: 'cancel_operation_request', calls: [{ id }] },
+  'operationRequests.waiting': {
+    excluded:
+      '本人の画面が、ほかのトークンの分も含めて知らせる。依頼した AI は、作った依頼の ID で読む',
+  },
   'operationRequests.review': { excluded: '本人の画面が、実行する前に確かめる中身を読む' },
   'operationRequests.approve': { excluded: '本人が画面で確かめて実行する。AI にはさせない' },
   'notes.exportZip': requestable,

@@ -31,6 +31,12 @@ export interface OperationRequest {
   saved: { state: 'pending' | 'running' | 'cancelled' } | OperationOutcome;
 }
 
+/** 本人がまだ実行していない依頼の、並べて見せる分。targetId は依頼の入力にある対象の ID（params.id か id。どちらの形かは操作による）で、なければ null */
+export type WaitingOperationRequest = Pick<
+  OperationRequest,
+  'id' | 'operation' | 'token' | 'expiresAt'
+> & { targetId: string | null };
+
 /** expired は実行しないまま期限が切れたか、依頼したトークンが失効したもの。unknown は、実行したが結果が分からないもの */
 export type OperationRequestState = OperationRequest['saved']['state'] | 'expired' | 'unknown';
 

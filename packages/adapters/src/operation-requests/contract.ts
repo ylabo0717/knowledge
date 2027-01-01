@@ -149,6 +149,30 @@ export function describeOperationRequestRepository(
       });
     });
 
+    it('待っている依頼を、本人の分だけ新しい順に並べる。始めたもの、終わったもの、期限ちょうどのもの、トークンが失効したものは並べない', async () => {
+      const { repository, asked, make, token, request, insertToken, revoke } = await setup();
+      const newer = await make({ ...asked, input: { id: 'n-3' }, createdAt: soon });
+      const waiting = (
+        { id, operation, token, expiresAt }: typeof newer,
+        targetId: string | null = null,
+      ) => ({ id, operation, token, expiresAt, targetId });
+      const list = (at = soon, limit = PLENTY) => repository.listWaiting(token.userId, at, limit);
+      // 対象の ID は、params の中にもじかにも入る
+      expect(await list()).toEqual([waiting(newer, 'n-3'), waiting(request, 'n-1')]);
+      expect(await list(soon, 1)).toEqual([waiting(newer, 'n-3')]);
+      expect(await list(expiresAt)).toEqual([]);
+      expect(await repository.listWaiting((await insertToken()).userId, soon, PLENTY)).toEqual([]);
+      await repository.start(newer.id, soon);
+      expect(await list()).toEqual([waiting(request, 'n-1')]);
+      const cancelled = await make({ ...asked, operation: 'notes.takeOver' });
+      await repository.cancel(cancelled.id);
+      expect(await list()).toEqual([waiting(request, 'n-1')]);
+      const noTarget = await make({ ...asked, operation: 'me.exportZip', input: {} });
+      expect(await list()).toContainEqual(waiting(noTarget));
+      await revoke(token);
+      expect(await list()).toEqual([]);
+    });
+
     it('ない依頼は、取り消すことも始めることもできない', async () => {
       const { repository, request } = await setup();
       await repository.deleteCreatedBefore(createdAt);

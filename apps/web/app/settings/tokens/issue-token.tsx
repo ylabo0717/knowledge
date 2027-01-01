@@ -4,7 +4,7 @@ import { TOKEN_NAME_MAX_LENGTH } from '@knowledge/contract';
 import { safe } from '@orpc/client';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { type FormEvent, useId, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Button } from '../../../components/ui/button';
 import { labeledRow } from '../../../components/ui/field';
@@ -15,7 +15,9 @@ import { Select } from '../../../components/ui/select';
 import { browserApi } from '../../../lib/api';
 import { useApiErrorText } from '../../../lib/api-error-message';
 import { focusStays } from '../../../lib/focus-stays';
+import { newestRead } from '../../../lib/newest-read';
 import { issueErrorText, PERMISSIONS } from '../../../lib/token-display';
+import { whileVisible } from '../../../lib/visible-time';
 import { writtenIn } from '../../../lib/written-in';
 import { ClientForm } from '../../client-form';
 import { Failure } from '../../failure-message';
@@ -33,6 +35,43 @@ interface Issued {
 
 /** 有効期限の選択肢。値は日数（none は無期限） */
 const EXPIRIES = [30, 90, 365, 'none'] as const;
+
+/** つながったかを調べ直す間隔。つないだ本人が、この画面に戻って待つ長さに収める */
+const CONNECTION_CHECK_MS = 5_000;
+
+/** 発行したトークンが初めて使われたら、読み直さなくても知らせる。タブが見えている間だけ調べ、つながったらやめる */
+function TokenConnection({ tokenId }: { tokenId: string }) {
+  const t = useTranslations('IssueToken');
+  const router = useRouter();
+  const [state, setState] = useState<'waiting' | 'connected' | 'revoked'>('waiting');
+  useEffect(() => {
+    if (state !== 'waiting') return;
+    return whileVisible(
+      document,
+      CONNECTION_CHECK_MS,
+      newestRead(
+        () => browserApi.me.tokens.list(),
+        ({ tokens }) => {
+          const token = tokens.find(({ id }) => id === tokenId);
+          // 失効させたトークンは一覧から消え、もうつながらない
+          if (token === undefined) return setState('revoked');
+          if (token.lastUsedAt === null) return;
+          setState('connected');
+          // 下の一覧の「最終利用」も新しくする
+          router.refresh();
+        },
+        () => {},
+      ),
+    );
+  }, [state, tokenId, router]);
+  if (state === 'revoked') return null;
+  const connected = state === 'connected';
+  return (
+    <p role="status" className={connected ? 'mt-3 mb-0 font-bold' : `mt-3 mb-0 ${hint}`}>
+      {connected ? t('connected') : t('connecting')}
+    </p>
+  );
+}
 
 /** 新しいトークンを発行するフォームと、発行したトークンでのつなぎ方。発行した値を入れたつなぎ方を出すので、状態を分けない */
 export function IssueToken({ admin }: { admin: boolean }) {
@@ -88,10 +127,14 @@ export function IssueToken({ admin }: { admin: boolean }) {
         <h2 id="issue-token">{t('title')}</h2>
         <p>{t('guide')}</p>
         {issued && (
-          <div ref={issuedNotice} role="status" tabIndex={-1} className={notice}>
-            <p className="mt-0 mb-2">{t('issued', { name: issued.name })}</p>
-            <p className="mt-0 mb-2 wrap-anywhere">{t('recordId', { id: issued.id })}</p>
-            <CopyRow value={issued.secret} />
+          <div className={notice}>
+            {/* つながった知らせは、この中に入れない。入れると、値まで読み上げ直される */}
+            <div ref={issuedNotice} role="status" tabIndex={-1}>
+              <p className="mt-0 mb-2">{t('issued', { name: issued.name })}</p>
+              <p className="mt-0 mb-2 wrap-anywhere">{t('recordId', { id: issued.id })}</p>
+              <CopyRow value={issued.secret} />
+            </div>
+            <TokenConnection key={issued.id} tokenId={issued.id} />
             <Button
               type="button"
               className="mt-3"

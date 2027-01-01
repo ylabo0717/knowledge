@@ -81,6 +81,7 @@ import type {
   usageSeries,
   usageWriting,
   userProfile,
+  waitingOperationRequest,
   webhook,
   yearReview,
 } from '@knowledge/contract';
@@ -155,6 +156,7 @@ export type SearchParaphrase = InferSchemaOutput<typeof searchParaphrase>;
 export type TagCount = InferSchemaOutput<typeof tagCount>;
 export type AuthorCount = InferSchemaOutput<typeof authorCount>;
 export type ApiToken = InferSchemaOutput<typeof apiToken>;
+export type WaitingRequest = InferSchemaOutput<typeof waitingOperationRequest>;
 export type OperationRequest = InferSchemaOutput<typeof operationRequest>;
 export type OperationRequestReview = InferSchemaOutput<typeof operationRequestReview>;
 export type RevokedToken = InferSchemaOutput<typeof revokedToken>;

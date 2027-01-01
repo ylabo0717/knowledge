@@ -23,6 +23,7 @@ function sweptAfterRead() {
     operationRequests: {
       create: async () => request,
       find: async () => (reads++ === 0 ? request : null),
+      listWaiting: async () => [],
       cancel: async (): Promise<OperationRequest> => ({
         ...request,
         saved: { state: 'cancelled' },

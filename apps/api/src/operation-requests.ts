@@ -44,6 +44,7 @@ import {
   isClean,
   isImageType,
   lineDiff,
+  listWaitingRequests,
   mailPasswordNeed,
   type NextAudience,
   type NoteDraft,
@@ -1075,6 +1076,22 @@ export function operationRequestsRouter(
             };
           },
         ),
+      })),
+
+    waiting: os.operationRequests.waiting
+      .use(signedIn(deps))
+      .use(requireSession)
+      .handler(async ({ context }) => ({
+        requests: (await listWaitingRequests(deps, context.viewer))
+          .map(({ id, operation, token, expiresAt, note }) => ({
+            id,
+            operation: operation as Operation,
+            tokenName: token.name,
+            expiresAt: expiresAt.toISOString(),
+            note,
+          }))
+          // 管理者でなくなった人には実行できない（review が断る）ので、待っているものに数えない
+          .filter(({ operation }) => isAdmin(context.viewer) || !procedureOf(operation).adminOnly),
       })),
 
     create: os.operationRequests.create

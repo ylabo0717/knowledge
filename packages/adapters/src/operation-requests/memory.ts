@@ -8,6 +8,12 @@ import {
 import { uuidV7Ids } from '../ids/uuidv7.js';
 import type { MemoryApiTokenRepository } from '../tokens/memory.js';
 
+/** 入力にある対象の ID。操作によって、params の中か、じかに入る */
+function targetOf(input: unknown): string | null {
+  const { params, id } = input as { params?: { id?: string }; id?: string };
+  return params?.id ?? id ?? null;
+}
+
 type Row = Omit<OperationRequest, 'token'> & { tokenId: string };
 
 /** メモリーに持つ依頼。テストや手元の試行で使う */
@@ -45,6 +51,22 @@ export class MemoryOperationRequestRepository implements OperationRequestReposit
   async find(userId: string, id: string): Promise<OperationRequest | null> {
     const row = this.byId(id);
     return row?.userId === userId ? this.toRequest(row) : null;
+  }
+
+  async listWaiting(userId: string, now: Date, limit: number) {
+    return [...this.rows.values()]
+      .filter((row) => row.userId === userId)
+      .map((row) => this.toRequest(row))
+      .filter((request) => operationRequestState(request, now) === 'pending')
+      .toSorted((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : -1))
+      .slice(0, limit)
+      .map(({ id, operation, token, expiresAt, input }) => ({
+        id,
+        operation,
+        token,
+        expiresAt,
+        targetId: targetOf(input),
+      }));
   }
 
   async cancel(id: string): Promise<OperationRequest | null> {

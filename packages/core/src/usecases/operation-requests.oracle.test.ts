@@ -5,6 +5,7 @@ import {
   approveOperationRequest,
   cancelOperationRequest,
   findApprovedRequest,
+  listWaitingRequests,
 } from './operation-requests.js';
 
 /**
@@ -72,6 +73,14 @@ function oneRequest(now: () => Date) {
   const repository: OperationRequestRepository = {
     create: async () => request,
     find: async (userId) => (userId === request.userId ? copy() : null),
+    listWaiting: async (userId, at, limit) => {
+      const waiting =
+        userId === request.userId &&
+        request.saved.state === 'pending' &&
+        request.token.revokedAt === null &&
+        at < expiresAt;
+      return (waiting ? [{ ...copy(), targetId: null }] : []).slice(0, limit);
+    },
     cancel: async () => {
       if (request.saved.state === 'pending') request.saved = { state: 'cancelled' };
       return copy();
@@ -99,12 +108,14 @@ oracleProperty({
     'src/usecases/operation-requests.ts#approveOperationRequest',
     'src/usecases/operation-requests.ts#cancelOperationRequest',
     'src/usecases/operation-requests.ts#findApprovedRequest',
+    'src/usecases/operation-requests.ts#listWaitingRequests',
     'src/domain/operation-request.ts#operationRequestState',
   ],
   law: {
     statement:
-      '依頼した操作が動くのは、本人が押し、確かめ直した対象が見たものと同じで、取り消し・失効・期限切れのどれよりも先に始められたときの 1 回だけ。応答と、あとから読む状態は、したことと同じになる。本人が許したものを受け取れるのは、動いたあとの、依頼したトークンだけで、依頼を残しておく時間が終わるまで。',
-    authority: 'issue #232 の「先に整える共通の流れ」と #225 の「本人の確認を依頼した後に」',
+      '依頼した操作が動くのは、本人が押し、確かめ直した対象が見たものと同じで、取り消し・失効・期限切れのどれよりも先に始められたときの 1 回だけ。応答と、あとから読む状態は、したことと同じになる。本人が許したものを受け取れるのは、動いたあとの、依頼したトークンだけで、依頼を残しておく時間が終わるまで。待っている依頼として並ぶのは、本人がいま実行できる間だけで、ほかの人には並ばない。',
+    authority:
+      'issue #232 の「先に整える共通の流れ」 と #225 の「本人の確認を依頼した後に」、issue #561 の完了条件（W03）',
     limits:
       '始めたあとに対象が変わる場合は、実行する操作そのものの照合に任せる。同時に始めたときの DB の動きは保存先の共通テストで確かめる。',
   },
@@ -152,6 +163,7 @@ oracleProperty({
       answers,
       runs,
       state: shown(),
+      waiting: shown() === 'pending' ? ['u-1:r-1'] : [],
       received: state === 'succeeded' && kept ? { 't-1': approved } : {},
     };
   },
@@ -242,6 +254,14 @@ oracleProperty({
         session('u-1'),
         'r-1',
       );
+      const listed: string[] = [];
+      for (const userId of ['u-1', 'u-2']) {
+        for (const { id } of await listWaitingRequests(
+          { ...deps, notes: { findDraftHead: async () => null } },
+          session(userId),
+        ))
+          listed.push(`${userId}:${id}`);
+      }
       const received: Record<string, unknown> = {};
       for (const [userId, tokenId] of [
         ['u-1', 't-1'],
@@ -255,7 +275,7 @@ oracleProperty({
         );
         if (found !== null) received[tokenId] = { id: found.request.id, owner: found.owner };
       }
-      observe('依頼', { answers, runs, state: last?.state, received });
+      observe('依頼', { answers, runs, state: last?.state, waiting: listed, received });
     } catch (error) {
       observe('依頼', { error: String(error) });
     }

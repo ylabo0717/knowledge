@@ -53,7 +53,9 @@ Record the token ID alongside the name of the integration. The token is shown on
 
 Under “Check the connection”, ask your agent to call `list_manual` with locale set to en. A list of help pages confirms the connection. For a statistics-only token, call `list_usage_metrics` with no arguments instead and check that you get a list of metrics.
 
-Save the token somewhere safe and select **Finish setup and hide the token** before creating another token. Reload the page, find the token ID you recorded and check “Last used”. The time may stay the same for calls made close together.
+The page where you created the token shows “Connected” the first time the token is used. Then save the token somewhere safe and select **Finish setup and hide the token** before creating another token.
+
+After you hide the token, find the token ID you recorded and check “Last used”. The time may stay the same for calls made close together.
 
 Ask the AI something like “Search knowledge for notes about …”. knowledge tells the AI to read the rules in “About this site” before it writes a note, and to follow them.
 
@@ -88,6 +90,8 @@ An agent can't change your profile or picture, download your notes as a ZIP, per
 2. Under **Review request**, check the name of the token that asked, the target, and the new values.
 3. If everything looks right, select the button named after the action, such as **Change** or **Delete permanently**. If you don't recognize the request, select **Cancel**.
 4. Tell the agent you're done. It picks up the result and continues.
+
+If you lose the link, open the bell at the top of any page. Requests waiting for you are listed above your notifications, and selecting one opens the same page.
 
 A request expires after 30 minutes. If the target changes while you're reviewing it, nothing happens. Review it again.
 

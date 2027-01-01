@@ -12,6 +12,7 @@ const tokens = vi.hoisted(() => ({
     secret: 'issued-secret',
   })),
   revoke: async () => ({}),
+  list: vi.fn(async () => ({ tokens: [] as { id: string; lastUsedAt: string | null }[] })),
 }));
 vi.mock('../../../lib/api', () => ({ API_PREFIX: '/api/v1', browserApi: { me: { tokens } } }));
 /** 一覧の読み直し。失効した行が消える */
@@ -35,6 +36,7 @@ afterEach(async () => {
   document.body.replaceChildren();
   refresh.current = () => {};
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 it('発行前に英語で下書きの再送と公開に必要な項目を読める', async () => {
@@ -156,4 +158,66 @@ it('前の値を隠すまで次を発行せず、隠したら設定例からも�
   await act(async () => name.form?.requestSubmit());
   expect(document.querySelector('[role=status]')?.textContent).toContain('branch-2');
   expect(document.body.textContent).toContain('second-secret');
+});
+
+/** 発行の画面を開いて発行する。接続したかを調べる間隔は、テストが進める */
+async function issueWithFakeTimer() {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <IssueToken admin={false} />
+      </WithMessages>,
+    ),
+  );
+  const name = document.querySelector<HTMLInputElement>('input[name=name]');
+  if (name === null) throw new Error('名前の欄がない');
+  name.value = '連携';
+  await act(async () => name.form?.requestSubmit());
+}
+
+it('発行した画面を開いたままつなぐと、読み直さなくても「接続できました」と出て、調べるのをやめる', async () => {
+  const reread = vi.fn();
+  refresh.current = reread;
+  const used = (id: string, lastUsedAt: string | null) =>
+    tokens.list.mockResolvedValue({ tokens: [{ id, lastUsedAt }] });
+  used('branch-1', null);
+  await issueWithFakeTimer();
+  // 発行した値の知らせとは別に知らせる。同じ中に入れると、値まで読み上げ直される
+  const [issued, connection] = document.querySelectorAll('[role=status]');
+  expect(issued?.textContent).toContain('issued-secret');
+  expect(issued?.contains(connection ?? null)).toBe(false);
+  const text = () => connection?.textContent;
+  expect(text()).toContain('接続を待っています');
+  tokens.list.mockResolvedValue({
+    tokens: [
+      { id: 'branch-1', lastUsedAt: null },
+      { id: 'other', lastUsedAt: '2026-12-22T01:00:00Z' },
+    ],
+  });
+  await act(async () => vi.advanceTimersByTime(5_000));
+  expect(text()).not.toContain('接続できました');
+  tokens.list.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  await act(async () => vi.advanceTimersByTime(5_000));
+  expect(text()).toContain('接続を待っています');
+  reread.mockClear();
+  used('branch-1', '2026-12-22T01:00:00Z');
+  await act(async () => vi.advanceTimersByTime(5_000));
+  expect(text()).toContain('接続できました');
+  expect(reread).toHaveBeenCalledOnce();
+  const asked = tokens.list.mock.calls.length;
+  await act(async () => vi.advanceTimersByTime(60_000));
+  expect(tokens.list).toHaveBeenCalledTimes(asked);
+});
+
+it('発行したトークンを失効させたら、接続を待つ知らせを消し、調べるのをやめる', async () => {
+  tokens.list.mockResolvedValue({ tokens: [{ id: 'branch-1', lastUsedAt: null }] });
+  await issueWithFakeTimer();
+  expect(document.body.textContent).toContain('接続を待っています');
+  tokens.list.mockResolvedValue({ tokens: [] });
+  await act(async () => vi.advanceTimersByTime(5_000));
+  expect(document.body.textContent).not.toContain('接続を待っています');
+  const asked = tokens.list.mock.calls.length;
+  await act(async () => vi.advanceTimersByTime(60_000));
+  expect(tokens.list).toHaveBeenCalledTimes(asked);
 });

@@ -1196,7 +1196,7 @@ export class PostgresNoteRepository implements NoteRepository {
     if (!isUuid(id)) return null;
     const { title, ownerId, coEditors, deletedAt } = draftColumns;
     const [row] = await this.db
-      .select({ id: notes.id, title, ownerId, coEditors, deletedAt })
+      .select({ id: notes.id, number: notes.number, title, ownerId, coEditors, deletedAt })
       .from(notes)
       // 持ち主の列は使わないが、結合しないと共同編集者を読めない（peopleOf）
       .innerJoin(users, eq(users.id, notes.ownerId))

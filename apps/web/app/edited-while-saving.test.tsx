@@ -23,7 +23,7 @@ const send = vi.hoisted(
 vi.mock('../lib/api', () => ({
   API_PREFIX: '/api/v1',
   browserApi: {
-    me: { update: send, tokens: { create: send } },
+    me: { update: send, tokens: { create: send, list: async () => ({ tokens: [] }) } },
     admin: { settings: { update: send }, webhooks: { create: send } },
   },
 }));
