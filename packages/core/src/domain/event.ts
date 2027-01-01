@@ -55,7 +55,7 @@ export type DomainEvent =
   | { type: 'note.liked'; noteId: string; userId: string }
   /** コメントにいいねを付けた。コメントの保存の口が、note.liked と同じ決まりで記録する */
   | { type: 'comment.liked'; noteId: string; commentId: string; userId: string }
-  /** 読者の修正提案が届いたか、書き手が決めた。修正提案の保存の口が、書くのと同じトランザクションで記録する。取り下げでは記録しない */
+  /** 修正提案を足したか、閉じた（反映・見送り・対応済み・取り下げ）。修正提案の保存の口が、書くのと同じトランザクションで記録する。だれに知らせるかは notifySuggestion が決める */
   | { type: 'suggestion.changed'; noteId: string; suggestionId: string }
   /** 添付ファイルの中身を読めた。添付ファイルの保存の口が、読んだ結果を書くのと同じトランザクションで記録する */
   | { type: 'attachment.content_read'; attachmentId: string }

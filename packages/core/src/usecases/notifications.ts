@@ -10,7 +10,6 @@ import {
 } from '../domain/note.js';
 import {
   commentTargets,
-  isInAppKind,
   type MailedKind,
   type NamedKind,
   type NotificationMailContent,
@@ -168,8 +167,9 @@ export async function notifyCommentLike(
 }
 
 /**
- * 読者の修正提案が届いたか決まったイベント（suggestion.changed）を受けて、届いたことはノートの持ち主に、決まったことは送った人に知らせる。
- * イベントの中身ではなく、いまの状態を見る。配る前に決まった提案は、届いたことを知らせず、取り下げた提案はどちらも知らせない。
+ * 修正提案が足されたか閉じたイベント（suggestion.changed）を受けて、読者の提案が届いたことはノートの持ち主に、決まったことは送った人に知らせる。
+ * イベントの中身ではなく、いまの状態を見る。配る前に決まった提案は、届いたことを知らせない。
+ * 閉じた提案が届いた通知は、もう一覧に出ないので既読にし、ベルの数を数えるたびに読み直さない。
  * 書き手の AI の提案は、書き手が頼んだものなので知らせない
  */
 export async function notifySuggestion(
@@ -178,25 +178,30 @@ export async function notifySuggestion(
   suggestionId: string,
 ): Promise<void> {
   const suggestion = await deps.suggestions.find(noteId, suggestionId);
-  if (suggestion?.origin.kind !== 'reader' || suggestion.status === 'withdrawn') return;
+  if (suggestion?.origin.kind !== 'reader') return;
   const about = { noteId, commentId: null, linkedNoteIds: null, suggestionId: suggestion.id };
   const readerId = suggestion.origin.userId;
-  if (suggestion.closedBy !== null) {
+  const draft = await deps.notes.findDraftHead(noteId);
+  if (suggestion.closedBy === null) {
+    if (draft === null) return;
     await addNotification(deps, {
       ...about,
-      kind: 'suggestion_decided',
-      recipientId: readerId,
-      actorId: suggestion.closedBy,
+      kind: 'suggested',
+      recipientId: draft.ownerId,
+      actorId: readerId,
     });
     return;
   }
-  const draft = await deps.notes.findDraftHead(noteId);
-  if (draft === null) return;
+  if (draft !== null) {
+    const target = { suggestionId: suggestion.id };
+    await deps.notifications.markRead(draft.ownerId, target, deps.clock.now());
+  }
+  if (suggestion.status === 'withdrawn') return;
   await addNotification(deps, {
     ...about,
-    kind: 'suggested',
-    recipientId: draft.ownerId,
-    actorId: readerId,
+    kind: 'suggestion_decided',
+    recipientId: readerId,
+    actorId: suggestion.closedBy,
   });
 }
 
@@ -382,7 +387,7 @@ export async function notifyFirstShared(
 }
 
 /** 受け取る人がいまも書けるノートの下書き。共同編集者に選ばれた知らせは、まだ公開していないこともあるので下書きを見せる。もう書けないか、ゴミ箱にあれば null */
-export async function findWritableDraft(
+export async function findInvitedDraft(
   deps: { notes: Pick<NoteRepository, 'findDraftHead'> },
   noteId: string,
   recipientId: string,
@@ -456,7 +461,7 @@ async function mailContent(
   const actor = await deps.users.findById(n.actorId);
   const actorName = actor && nameOf(actor);
   if (n.kind === 'invited') {
-    const draft = await findWritableDraft(deps, n.noteId, recipient.id);
+    const draft = await findInvitedDraft(deps, n.noteId, recipient.id);
     if (draft === null) return null;
     return { kind: 'invited', noteTitle: draft.title, url, settingsUrl, actorName };
   }
@@ -617,14 +622,8 @@ export async function sendNotifications(
     if (result.failed.length >= MAX_FAILURES) break;
     const n = await deps.notifications.findPending(id);
     if (n === null) continue;
-    const { kind } = n;
-    if (isInAppKind(kind)) {
-      await deps.notifications.finish(n.id, 'mail_off', now);
-      result.dropped++;
-      continue;
-    }
     const recipient = await deps.users.findById(n.recipientId);
-    const content = recipient && (await mailContent(deps, { ...n, kind }, recipient));
+    const content = recipient && (await mailContent(deps, n, recipient));
     if (!content) {
       await deps.notifications.finish(n.id, 'dropped', now);
       result.dropped++;

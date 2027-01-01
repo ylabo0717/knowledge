@@ -56,7 +56,8 @@ async function play({ sender, change, sequence }: History) {
   let ownerId = OWNER;
   let trashed = false;
   let readable = [OWNER, READER];
-  const rows: Parameters<NotifyDeps['notifications']['add']>[0] = [];
+  type Added = Parameters<NotifyDeps['notifications']['add']>[0];
+  const rows: (Added[number] & { read: boolean })[] = [];
   const deps = {
     notes: {
       findDraftHead: async () => ({
@@ -67,9 +68,11 @@ async function play({ sender, change, sequence }: History) {
         deletedAt: trashed ? at : null,
       }),
       findSummaries: async (_: string[], userId: string) =>
-        !trashed && readable.includes(userId) ? [{ id: 'n-1', title: '手順' }] : [],
+        !trashed && readable.includes(userId)
+          ? [{ id: 'n-1', title: '手順', owner: person(ownerId) }]
+          : [],
     },
-    suggestions: { find: async () => current(), findMany: async () => [current()] },
+    suggestions: { find: async () => current(), findStatuses: async () => [current()] },
     comments: { findHeads: async () => [] },
     users: { findById: async (id: string) => person(id) },
     follows: {
@@ -83,14 +86,23 @@ async function play({ sender, change, sequence }: History) {
     },
     feed: { list: async () => ({ items: [], next: null }) },
     notifications: {
-      add: async (added: typeof rows) => {
+      add: async (added: Added) => {
         // 接続口の約束のとおり、同じ鍵の通知は 1 つだけ残す
-        for (const n of added) if (!rows.some(({ key }) => key === n.key)) rows.push(n);
+        for (const n of added) {
+          if (!rows.some(({ key }) => key === n.key)) rows.push({ ...n, read: false });
+        }
+      },
+      markRead: async (userId: string, target: { suggestionId: string }) => {
+        for (const row of rows) {
+          if (row.recipientId === userId && row.suggestionId === target.suggestionId) {
+            row.read = true;
+          }
+        }
       },
       list: async (userId: string) => ({
         items: rows
           .filter(({ recipientId }) => recipientId === userId)
-          .map((n) => ({ ...n, createdAt: n.at, read: false })),
+          .map((n) => ({ ...n, createdAt: n.at })),
         next: null,
       }),
     },
@@ -116,7 +128,12 @@ async function play({ sender, change, sequence }: History) {
       return item.kind;
     });
   };
-  return { [OWNER]: await shown(OWNER), [READER]: await shown(READER) };
+  return {
+    [OWNER]: await shown(OWNER),
+    [READER]: await shown(READER),
+    // 一覧に出ないまま未読で残る行は、ベルの数を数えるたびに読み直される
+    持ち主の未読の行: rows.filter((n) => n.recipientId === OWNER && !n.read).length,
+  };
 }
 
 const DECIDED_FIELDS = 'at,id,kind,note,outcome,read';
@@ -126,7 +143,7 @@ oracleProperty({
   owns: ['src/usecases/notifications.ts#notifySuggestion'],
   law: {
     statement:
-      '読者の修正提案は、まだ決まっていない間だけ、届いたことをノートの持ち主に 1 件で見せる。書き手が決めたことは、送った人に結果だけを 1 件で見せ、だれが決めたかは見せない。取り下げた提案と、書き手の AI の提案は、だれにも知らせない。読めないノートと、もう書けないノートの知らせは見せない。',
+      '読者の修正提案は、まだ決まっていない間だけ、届いたことをノートの持ち主に 1 件で見せる。書き手が決めたことは、送った人に結果だけを 1 件で見せ、だれが決めたかは見せない。取り下げた提案と、書き手の AI の提案は、だれにも知らせない。読めないノートと、もう自分のものでないノートに届いた知らせは見せない。閉じた提案が届いた通知は、未読のまま残さない。',
     authority: 'packages/contract の GET /notifications の説明',
     limits:
       '同じ鍵の通知を 1 つだけ残すことは、接続口の共通テストが確かめる。ここでは約束のとおりに動く偽物を使う',
@@ -135,10 +152,15 @@ oracleProperty({
   label: ({ sender, change, sequence }) =>
     `${sender}・${change}・${sequence.join('→') || '配る前'}`,
   model: ({ sender, change, sequence }) => {
-    const nobody: Record<string, string[]> = { [OWNER]: [], [READER]: [] };
-    if (sender !== '読者' || change === 'ゴミ箱') return nobody;
     const place = sequence.findIndex((step) => step !== '配信');
     const decision = sequence[place];
+    // 届いた知らせは、閉じたあとの配信で既読になる
+    const arrived =
+      sender === '読者' &&
+      sequence[0] === '配信' &&
+      (place === -1 || place === sequence.length - 1);
+    const nobody = { [OWNER]: [], [READER]: [], 持ち主の未読の行: arrived ? 1 : 0 };
+    if (sender !== '読者' || change === 'ゴミ箱') return nobody;
     if (decision === undefined || decision === '配信') {
       const told = sequence.length > 0 && change !== '持ち主が変わる';
       return { ...nobody, [OWNER]: told ? [`${READER}から届いた`] : [] };
@@ -161,7 +183,10 @@ oracleProperty({
       history: { enumerated: '読者・なし・配信→反映' },
       law: '知らせる相手と内容',
       corrupt: () => [
-        { checkpoint: '一覧', value: { [OWNER]: [`${READER}から届いた`], [READER]: [] } },
+        {
+          checkpoint: '一覧',
+          value: { [OWNER]: [`${READER}から届いた`], [READER]: [], 持ち主の未読の行: 1 },
+        },
       ],
     },
   ],

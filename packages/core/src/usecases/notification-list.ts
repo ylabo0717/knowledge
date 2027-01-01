@@ -1,6 +1,6 @@
 import { plainQuote } from '../domain/comment.js';
 import type { AuthorType, NoteOwner, NoteSummary, Viewer } from '../domain/note.js';
-import type { SuggestionStatus } from '../domain/suggestion.js';
+import type { SuggestionOutcome } from '../domain/suggestion.js';
 import type {
   Clock,
   CommentHead,
@@ -18,7 +18,7 @@ import type {
 } from '../ports/index.js';
 import { advanceFollowNews, type FollowNews, findFollowNews } from './follow-news.js';
 import { mutedOf } from './follows.js';
-import { findWritableDraft, isOwnDeed } from './notifications.js';
+import { findInvitedDraft, isOwnDeed } from './notifications.js';
 import { findPeople } from './people.js';
 import { withSharedNames } from './tag-names.js';
 
@@ -27,7 +27,7 @@ export interface NotificationListDeps {
   notifications: NotificationRepository;
   notes: NoteRepository;
   comments: CommentRepository;
-  suggestions: Pick<SuggestionRepository, 'findMany'>;
+  suggestions: Pick<SuggestionRepository, 'findStatuses'>;
   users: Pick<UserRepository, 'findById'>;
   follows: FollowRepository;
   feed: FeedRepository;
@@ -44,7 +44,7 @@ export type NotificationItem = {
 } /** actor は、読める人か共同編集者に選んだノートの持ち主か、修正提案を送った人 */ & (
   | { kind: 'shared' | 'invited' | 'suggested'; actor: NoteOwner }
   /** だれが決めたかは、送った人に見せない */
-  | { kind: 'suggestion_decided'; outcome: DecidedOutcome }
+  | { kind: 'suggestion_decided'; outcome: Exclude<SuggestionOutcome, 'withdrawn'> }
   | {
       kind: 'comment' | 'reply';
       commentId: string;
@@ -86,9 +86,6 @@ export type NotificationItem = {
     }
 );
 
-/** 書き手が修正提案を決めた結果 */
-export type DecidedOutcome = Exclude<SuggestionStatus, 'open' | 'withdrawn'>;
-
 /** 一覧に出すコメントと一文の長さの上限（文字） */
 const EXCERPT_LENGTH = 120;
 
@@ -122,7 +119,7 @@ const linkTo = ({ id, title }: Pick<NoteSummary, 'id' | 'title'>) => ({ id, titl
 
 /**
  * 一覧の行を、いまの状態で見せる形にする。受け取る人がいま読めないノート（非公開にされた、ゴミ箱にある）の通知と、
- * 消されたコメントの通知と、もう決めたか取り下げた修正提案が届いた通知と、もう書き手でない人への修正提案の通知と、自分のしたことの記録（isOwnDeed）は除く。管理者でも、ほかの人の非公開ノートのことは見せない（findSummaries は一覧と同じ判定）
+ * 消されたコメントの通知と、もう決めたか取り下げた修正提案が届いた通知と、もう持ち主でない人への修正提案の通知と、自分のしたことの記録（isOwnDeed）は除く。管理者でも、ほかの人の非公開ノートのことは見せない（findSummaries は一覧と同じ判定）
  */
 async function present(
   deps: Pick<NotificationListDeps, 'notes' | 'comments' | 'suggestions' | 'users'>,
@@ -134,12 +131,14 @@ async function present(
   const mentioning = new Set(
     entries.flatMap((e) => (e.kind === 'mention' && e.commentId === null ? [e.noteId] : [])),
   );
-  // いいねは、だれが押したかを見せないので読まない
-  const actorIds = new Set(entries.flatMap((e) => (e.kind === 'like' ? [] : [e.actorId])));
-  const draftIds = new Set(
-    entries.flatMap((e) => (e.kind === 'invited' || e.kind === 'suggested' ? [e.noteId] : [])),
+  // いいねと修正提案の結果は、だれがしたかを見せないので読まない
+  const actorIds = new Set(
+    entries.flatMap((e) =>
+      e.kind === 'like' || e.kind === 'suggestion_decided' ? [] : [e.actorId],
+    ),
   );
-  const [summaries, comments, sentences, actorsById, drafts, suggestions] = await Promise.all([
+  const invitedIds = new Set(entries.flatMap((e) => (e.kind === 'invited' ? [e.noteId] : [])));
+  const [summaries, comments, sentences, actorsById, invited, suggestions] = await Promise.all([
     deps.notes.findSummaries(
       [...new Set(entries.flatMap((e) => [e.noteId, ...(e.linkedNoteIds ?? [])]))],
       recipientId,
@@ -156,20 +155,20 @@ async function present(
     ),
     findPeople(deps.users, actorIds),
     Promise.all(
-      [...draftIds].map(
-        async (noteId) => [noteId, await findWritableDraft(deps, noteId, recipientId)] as const,
+      [...invitedIds].map(
+        async (noteId) => [noteId, await findInvitedDraft(deps, noteId, recipientId)] as const,
       ),
     ),
-    deps.suggestions.findMany(entries.flatMap((e) => e.suggestionId ?? [])),
+    deps.suggestions.findStatuses(entries.flatMap((e) => e.suggestionId ?? [])),
   ]);
   const sentenceByNote = new Map(sentences);
-  const draftById = new Map(drafts);
-  const suggestionsById = new Map(suggestions.map((s) => [s.id, s] as const));
+  const invitedById = new Map(invited);
+  const statusById = new Map(suggestions.map(({ id, status }) => [id, status] as const));
   const notesById = new Map(summaries.map((s) => [s.id, s] as const));
   const commentsById = new Map(comments.map((c) => [c.id, c] as const));
   return entries.flatMap((e): NotificationItem[] => {
     if (e.kind === 'invited') {
-      const draft = draftById.get(e.noteId);
+      const draft = invitedById.get(e.noteId);
       const actor = actorsById.get(e.actorId);
       if (!draft || actor === undefined) return [];
       const shown = { id: e.id, at: e.createdAt, read: e.read, note: linkTo(draft) };
@@ -179,7 +178,7 @@ async function present(
     if (note === undefined) return [];
     const common = { id: e.id, at: e.createdAt, read: e.read, note: linkTo(note) };
     if (e.kind === 'suggestion_decided') {
-      const status = suggestionsById.get(e.suggestionId ?? '')?.status;
+      const status = statusById.get(e.suggestionId ?? '');
       if (status === undefined || status === 'open' || status === 'withdrawn') return [];
       return [{ ...common, kind: 'suggestion_decided', outcome: status }];
     }
@@ -196,8 +195,9 @@ async function present(
     if (actor === undefined) return [];
     if (e.kind === 'shared') return [{ ...common, kind: 'shared', actor }];
     if (e.kind === 'suggested') {
-      const status = suggestionsById.get(e.suggestionId ?? '')?.status;
-      if (status !== 'open' || !draftById.get(e.noteId)) return [];
+      if (statusById.get(e.suggestionId ?? '') !== 'open' || note.owner.id !== recipientId) {
+        return [];
+      }
       return [{ ...common, kind: 'suggested', actor }];
     }
     if (e.kind === 'link') {

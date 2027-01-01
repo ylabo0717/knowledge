@@ -13,6 +13,7 @@ import {
 } from '@knowledge/core';
 import type { MemoryNoteRepository } from '../notes/memory.js';
 import type { MemoryUserRepository, SuggestionRow } from '../users/memory.js';
+import { changeOf } from './apply-memory.js';
 
 /** 関係の案から、出した側が読んだ相手の版を除いたもの。本文の修正はそのまま */
 const withoutRevision = (content: SuggestionContent) =>
@@ -59,7 +60,7 @@ export class MemorySuggestionRepository implements SuggestionRepository {
       appliedVersion: null,
     };
     this.rows.push(row);
-    this.record(row);
+    this.events.push(changeOf(row));
     return this.toSuggestion(row);
   }
 
@@ -77,7 +78,7 @@ export class MemorySuggestionRepository implements SuggestionRepository {
     if (row === undefined) throw new Error(`ない修正提案 ${id} を閉じようとした`);
     if (row.status === 'open') {
       Object.assign(row, { status: decided.outcome, closedBy: decided.by, closedAt: decided.at });
-      if (decided.outcome !== 'withdrawn') this.record(row);
+      this.events.push(changeOf(row));
     }
     return this.toSuggestion(row);
   }
@@ -87,8 +88,8 @@ export class MemorySuggestionRepository implements SuggestionRepository {
     return row ? this.toSuggestion(row) : null;
   }
 
-  async findMany(ids: string[]): Promise<Suggestion[]> {
-    return this.rows.filter(({ id }) => ids.includes(id)).map((row) => this.toSuggestion(row));
+  async findStatuses(ids: string[]): Promise<Pick<Suggestion, 'id' | 'status'>[]> {
+    return this.rows.filter(({ id }) => ids.includes(id)).map(({ id, status }) => ({ id, status }));
   }
 
   async listOpen(noteId: string, sender: SuggestionSender | null): Promise<Suggestion[]> {
@@ -112,12 +113,6 @@ export class MemorySuggestionRepository implements SuggestionRepository {
   async removeAll(noteId: string): Promise<void> {
     const kept = this.rows.filter((row) => row.noteId !== noteId);
     this.rows.splice(0, this.rows.length, ...kept);
-  }
-
-  private record({ id, noteId, sender }: SuggestionRow) {
-    if (sender.kind === 'reader') {
-      this.events.push({ type: 'suggestion.changed', noteId, suggestionId: id });
-    }
   }
 
   private byId(noteId: string, id: string): SuggestionRow | undefined {

@@ -236,7 +236,7 @@ describe('API', () => {
       create: untouched,
       close: untouched,
       find: untouched,
-      findMany: untouched,
+      findStatuses: untouched,
       listOpen: untouched,
       listClosed: untouched,
       removeAll: untouched,

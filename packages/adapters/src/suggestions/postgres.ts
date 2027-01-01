@@ -75,7 +75,7 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
           ? { tokenId: sender.tokenId, baseVersion: sender.baseVersion }
           : { readerId: sender.userId, revision: sender.revision };
       await tx.insert(noteSuggestions).values({ ...suggestion, ...from, noteId, content });
-      if (sender.kind === 'reader') await recordChange(tx, noteId, decided.id);
+      await recordChange(tx, noteId, decided.id);
       return read(tx, noteId, decided.id);
     });
   }
@@ -98,10 +98,8 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
         .update(noteSuggestions)
         .set({ status: outcome, closedBy: by, closedAt: at })
         .where(and(inNote(noteId, id), eq(noteSuggestions.status, 'open')))
-        .returning({ id: noteSuggestions.id, readerId: noteSuggestions.readerId });
-      if (closed && closed.readerId !== null && outcome !== 'withdrawn') {
-        await recordChange(tx, noteId, closed.id);
-      }
+        .returning({ id: noteSuggestions.id });
+      if (closed) await recordChange(tx, noteId, closed.id);
       return read(tx, noteId, id);
     });
   }
@@ -112,10 +110,13 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
     return found ? toSuggestion(found) : null;
   }
 
-  async findMany(ids: string[]): Promise<Suggestion[]> {
+  async findStatuses(ids: string[]): Promise<Pick<Suggestion, 'id' | 'status'>[]> {
     const found = ids.filter(isUuid);
     if (found.length === 0) return [];
-    return (await select(this.db, inArray(noteSuggestions.id, found))).map(toSuggestion);
+    return this.db
+      .select({ id: noteSuggestions.id, status: noteSuggestions.status })
+      .from(noteSuggestions)
+      .where(inArray(noteSuggestions.id, found));
   }
 
   async listOpen(noteId: string, sender: SuggestionSender | null): Promise<Suggestion[]> {

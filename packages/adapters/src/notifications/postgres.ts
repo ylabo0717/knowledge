@@ -1,9 +1,10 @@
 import {
   type InboxKind,
+  isInAppKind,
   isInboxKind,
+  type MailedKind,
   type NotificationCursor,
   type NotificationEntry,
-  type NotificationKind,
   type NotificationOutcome,
   type NotificationReadTarget,
   type NotificationRepository,
@@ -45,7 +46,8 @@ const inboxKey = sql`case when ${notifications.kind} = 'like'
 const pendingColumns = {
   id: notifications.id,
   recipientId: notifications.recipientId,
-  kind: notifications.kind,
+  // 画面だけで知らせる種類は、作るときに結果を決めるので、まだ送っていないものには入らない
+  kind: sql<MailedKind>`${notifications.kind}`,
   noteId: notifications.noteId,
   actorId: notifications.actorId,
   commentId: notifications.commentId,
@@ -72,6 +74,7 @@ export class PostgresNotificationRepository implements NotificationRepository {
         createdAt: at,
         // 一覧に出さないものは初めから見たことにし、ベルの数の索引（notifications_unseen）に溜めない
         seenAt: isInboxKind(n.kind) ? null : at,
+        ...(isInAppKind(n.kind) ? { outcome: 'mail_off' as const, finishedAt: at } : {}),
       }));
       await this.db
         .insert(notifications)
@@ -90,12 +93,12 @@ export class PostgresNotificationRepository implements NotificationRepository {
     return rows.flatMap((r) => r.linkedNoteIds ?? []);
   }
 
-  async listNotified(noteId: string, kinds: NotificationKind[], recipientIds: string[]) {
+  async listNotified(noteId: string, kinds: MailedKind[], recipientIds: string[]) {
     if (recipientIds.length === 0) return [];
     // ノートと受け取る人の索引（notifications_note）で引く
     return this.db
       .select({
-        kind: notifications.kind,
+        kind: sql<MailedKind>`${notifications.kind}`,
         recipientId: notifications.recipientId,
         actorId: notifications.actorId,
       })
@@ -241,19 +244,18 @@ export class PostgresNotificationRepository implements NotificationRepository {
   }
 
   async markRead(recipientId: string, target: NotificationReadTarget, at: Date): Promise<void> {
-    const id =
-      'noteId' in target
-        ? target.noteId
-        : 'notificationId' in target
-          ? target.notificationId
-          : target.throughId;
+    const [id = ''] = Object.values(target);
     if (!isUuid(id)) return;
     await this.mark(
       { seenAt: sql`coalesce(${notifications.seenAt}, ${at.toISOString()})`, readAt: at },
       [
         eq(notifications.recipientId, recipientId),
         isNull(notifications.readAt),
-        'noteId' in target ? eq(notifications.noteId, id) : upTo(recipientId, id),
+        'noteId' in target
+          ? eq(notifications.noteId, id)
+          : 'suggestionId' in target
+            ? eq(notifications.suggestionId, id)
+            : upTo(recipientId, id),
         ...('notificationId' in target
           ? [sql`${inboxKey} = (select ${inboxKey} from ${notifications} where id = ${id}::uuid)`]
           : []),

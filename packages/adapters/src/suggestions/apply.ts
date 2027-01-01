@@ -20,7 +20,7 @@ export async function closeApplied(
   if (applies === undefined) return true;
   const { suggestionId: id, by } = applies;
   if (!isUuid(id)) return false;
-  const closed = await tx
+  const [closed] = await tx
     .update(noteSuggestions)
     .set({ status: 'applied', closedBy: by, closedAt: at, appliedVersion: version })
     .where(
@@ -30,13 +30,12 @@ export async function closeApplied(
         eq(noteSuggestions.status, 'open'),
       ),
     )
-    .returning({ id: noteSuggestions.id, readerId: noteSuggestions.readerId });
-  for (const { id, readerId } of closed) {
-    if (readerId !== null) await recordChange(tx, noteId, id);
-  }
-  return closed.length > 0;
+    .returning({ id: noteSuggestions.id });
+  if (closed === undefined) return false;
+  await recordChange(tx, noteId, closed.id);
+  return true;
 }
 
-/** 読者の修正提案が届いたか決まったイベントを、提案の書き込みと同じトランザクションで記録する */
+/** 修正提案を足したか閉じたイベントを、提案の書き込みと同じトランザクションで記録する */
 export const recordChange = (tx: Tx, noteId: string, suggestionId: string) =>
   tx.insert(outboxEvents).values(outboxRow({ type: 'suggestion.changed', noteId, suggestionId }));

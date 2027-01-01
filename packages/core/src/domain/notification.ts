@@ -24,7 +24,7 @@ export type NotificationKind =
 /** 画面の通知の一覧だけで知らせ、メールにしない種類 */
 type InAppKind = 'suggested' | 'suggestion_decided';
 
-export const isInAppKind = (kind: NotificationKind | 'weekly'): kind is InAppKind =>
+export const isInAppKind = (kind: NotificationKind): kind is InAppKind =>
   kind === 'suggested' || kind === 'suggestion_decided';
 
 /** 画面の通知の一覧に出す種類。published はメールだけで知らせる（全員のノートが並ぶと、自分への反応が埋もれるため。画面ではトップの一覧と、フォロー中の新着で分かる） */
@@ -50,10 +50,8 @@ export type NotificationMails = Record<Exclude<MailKind, 'published'>, boolean> 
 };
 
 /** kind のメールを受け取るか。published の following が当たるかは wantsPublished が決める */
-export const receivesMail = (
-  mails: NotificationMails,
-  kind: NotificationKind | 'weekly',
-): boolean => !isInAppKind(kind) && mails[kind] !== false && mails[kind] !== 'off';
+export const receivesMail = (mails: NotificationMails, kind: MailKind): boolean =>
+  mails[kind] !== false && mails[kind] !== 'off';
 
 /** 新しいノートのメールを受け取るか。follows と mutes は、書いた人かタグのどれかをフォロー・ミュートしているか */
 export const wantsPublished = (

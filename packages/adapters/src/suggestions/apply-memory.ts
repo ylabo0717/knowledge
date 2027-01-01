@@ -18,8 +18,13 @@ export function closeAppliedRow(
     closedAt: at,
     appliedVersion: version,
   } satisfies Partial<SuggestionRow>);
-  if (row.sender.kind === 'reader') {
-    events.push({ type: 'suggestion.changed', noteId: row.noteId, suggestionId: row.id });
-  }
+  events.push(changeOf(row));
   return true;
 }
+
+/** 修正提案を足したか閉じたイベント */
+export const changeOf = ({ id, noteId }: SuggestionRow): DomainEvent => ({
+  type: 'suggestion.changed',
+  noteId,
+  suggestionId: id,
+});

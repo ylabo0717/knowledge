@@ -49,19 +49,12 @@ export function NotificationRow({
         >
           <HeartIcon className="fill-current" />
         </span>
-      ) : item.kind === 'followed' ? (
+      ) : item.kind === 'followed' || item.kind === 'suggestion_decided' ? (
         <span
           aria-hidden="true"
           className="grid size-9 shrink-0 place-items-center rounded-full bg-subtle-bg text-accent"
         >
-          <PriceTagIcon />
-        </span>
-      ) : item.kind === 'suggestion_decided' ? (
-        <span
-          aria-hidden="true"
-          className="grid size-9 shrink-0 place-items-center rounded-full bg-subtle-bg text-accent"
-        >
-          <CompareIcon />
+          {item.kind === 'followed' ? <PriceTagIcon /> : <CompareIcon />}
         </span>
       ) : (
         <UserAvatar user={item.actor} size="medium" />

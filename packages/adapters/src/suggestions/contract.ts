@@ -125,16 +125,15 @@ export function describeSuggestionRepository(
       };
     };
 
-    it('読者の案は、届いたときと書き手が決めたときにイベントを記録する。取り下げと、トークンの案では記録しない', async () => {
+    it('足したときと、閉じたとき（反映・見送り・取り下げ）に 1 回ずつイベントを記録する', async () => {
       const { add, close, apply, changed, insertToken } = await setup();
       const { userId } = await insertToken('読者');
       const sender = { kind: 'reader', userId, revision: 1 } as const;
-      await add('トークン').then(({ id }) => close(id));
-      expect(await changed()).toEqual([]);
-
-      const [declined, withdrawn, applied] = await Promise.all(
-        ['見送る', '取り下げる', 'を'].map((text) => add(text, { sender })),
-      );
+      const [declined, withdrawn, applied] = await Promise.all([
+        add('見送る'),
+        add('取り下げる', { sender }),
+        add('を', { sender }),
+      ]);
       if (!declined || !withdrawn || !applied) throw new Error('案を足せない');
       expect((await changed()).sort()).toEqual([declined.id, withdrawn.id, applied.id].sort());
 
@@ -143,16 +142,22 @@ export function describeSuggestionRepository(
       expect(await apply(applied.id)).toMatchObject({ kind: 'updated' });
       // もう閉じた案は、もう一度閉じても記録しない
       await close(declined.id, 'handled');
-      expect(await changed()).toEqual([declined.id, applied.id]);
+      expect(await changed()).toEqual([declined.id, withdrawn.id, applied.id]);
     });
 
-    it('ID を並べて案をまとめて読む。ないものと、ID の形でないものは除く', async () => {
-      const { repository, add } = await setup();
+    it('ID を並べて案の状態をまとめて読む。ないものと、ID の形でないものは除く', async () => {
+      const { repository, add, close } = await setup();
       const first = await add('一');
       const second = await add('二');
-      const found = await repository.findMany([second.id, uuidV7Ids.newId(), 'ない', first.id]);
-      expect(found.map(({ id }) => id).sort()).toEqual([first.id, second.id].sort());
-      expect(await repository.findMany([])).toEqual([]);
+      await close(second.id, 'declined');
+      const found = await repository.findStatuses([second.id, uuidV7Ids.newId(), 'ない', first.id]);
+      expect(new Set(found)).toEqual(
+        new Set([
+          { id: first.id, status: 'open' },
+          { id: second.id, status: 'declined' },
+        ]),
+      );
+      expect(await repository.findStatuses([])).toEqual([]);
     });
 
     it('ID の英字が大文字でも、同じ案として入れる', async () => {
