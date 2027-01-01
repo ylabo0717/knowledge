@@ -1,4 +1,4 @@
-import { writersOf } from '../domain/attachment.js';
+import { attachmentIdsIn, newAttachmentWriters, writersOf } from '../domain/attachment.js';
 import {
   type DraftEdit,
   type DraftEditRefusal,
@@ -284,6 +284,8 @@ export async function createNote(
     history,
     events: history.kind === 'revision' ? [revisionCreated(id, history.revision)] : [],
     idempotency,
+    readerIds: [],
+    attachmentWriters: newAttachmentWriters('', input.body, viewer.userId),
   });
   if (created.kind === 'created') return { kind: 'created', draft: created.draft };
   if (created.kind === 'daily_exists') return { kind: 'changed', current: created.draft };
@@ -336,7 +338,13 @@ export async function duplicateNote(
     history: { kind: sameContent(content, EMPTY_CONTENT) ? 'empty' : 'session' },
     events: [],
     idempotency,
-    copiedFrom: { noteId: source.id, readerIds: source.readers.map((reader) => reader.id) },
+    readerIds: access.readerIds,
+    // ファイルを読めるのは、上げた本人が書き入れたノートだけ。作る人の記録にすると、共同編集者の入れた画像が、もとのノートを完全に
+    // 消したあと読めなくなる
+    attachmentWriters: writersOf(
+      { ownerId: viewer.userId, writers: await deps.notes.listAttachmentWriters(source.id) },
+      attachmentIdsIn(source.body),
+    ),
   });
   if (result.kind === 'exists') {
     if (result.fingerprint !== idempotency?.fingerprint) return { kind: 'key_reused' };

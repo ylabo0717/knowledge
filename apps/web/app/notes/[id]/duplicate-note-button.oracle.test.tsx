@@ -30,12 +30,16 @@ interface Given {
   moves: readonly Move[];
 }
 
-function* walk({ saved, moves }: Given): Generator<Seen> {
+/** 手を 1 つずつ進めて見えるもの。起こらない順番（離れているのに押す、送っていないのに応答が届くなど）なら null */
+function walk({ saved, moves }: Given): Seen[] | null {
+  const seen: Seen[] = [];
   const sent: number[] = [];
   const opened: string[] = [];
   let [away, waiting, keys, unsettled] = [false, false, 0, false];
   let notice: Exclude<Seen['shown'], '複製中' | null> = '';
   for (const move of moves) {
+    if (move === '離れる' || move === '押す' ? away : move === '戻る' ? !away : !waiting)
+      return null;
     if (move === '離れる') away = true;
     else if (move === '戻る') away = false;
     else if (move === '押す') {
@@ -59,34 +63,13 @@ function* walk({ saved, moves }: Given): Generator<Seen> {
         away = true;
       }
     }
-    yield {
+    seen.push({
       sent: [...sent],
       opened: [...opened],
       shown: away ? null : waiting ? '複製中' : notice,
-    };
+    });
   }
-}
-
-/** 起こりうる順番だけを残す。応答は送ったあとだけ届き、押すのと離れるのは画面にいるとき、戻るのは離れたあとだけ */
-function possible(given: Given): boolean {
-  let [waiting, away] = [false, false];
-  return given.moves.every((move) => {
-    if (move === '戻る') {
-      const was = away;
-      away = false;
-      return was;
-    }
-    if (move === '押す' || move === '離れる') {
-      if (away) return false;
-      if (move === '離れる') away = true;
-      else if (given.saved) waiting = true;
-      return true;
-    }
-    if (!waiting) return false;
-    waiting = false;
-    if (move === 'できた') away = true;
-    return true;
-  });
+  return seen;
 }
 
 const LENGTH = 5;
@@ -96,7 +79,7 @@ const sequences = Array.from({ length: LENGTH }).reduce<Move[][]>(
 );
 const histories = [true, false]
   .flatMap((saved) => sequences.map((moves): Given => ({ saved, moves })))
-  .filter(possible);
+  .filter((given) => walk(given) !== null);
 
 const HERE = '/notes/n-1';
 const NOTICES = [
@@ -188,7 +171,7 @@ oracleProperty({
   },
   histories,
   label: ({ saved, moves }) => `${saved ? '保存できる' : '保存できない'}・${moves.join('→')}`,
-  model: (given) => [...walk(given)],
+  model: (given) => walk(given) ?? [],
   driver: async (given, observe) => {
     try {
       await run(given, (seen) => observe('手', seen));

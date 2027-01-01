@@ -891,6 +891,8 @@ describe('POST /notes の Idempotency-Key', () => {
           .update(JSON.stringify(['手順', '本文', 'public', [], null]))
           .digest('base64url'),
       },
+      readerIds: [],
+      attachmentWriters: [],
     });
     const again = await s.createWithKey(await alice.session(), key, {
       title: '手順',

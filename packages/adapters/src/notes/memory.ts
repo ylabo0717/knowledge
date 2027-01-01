@@ -244,7 +244,7 @@ export class MemoryNoteRepository implements NoteRepository {
       dailyDate: c.dailyDate ?? null,
       ...draft,
       visibility: c.visibility,
-      readerIds: [...(c.copiedFrom?.readerIds ?? [])],
+      readerIds: [...c.readerIds],
       coEditorIds: [],
       createdByType: c.authorType,
       lastEditedByType: c.authorType,
@@ -254,11 +254,7 @@ export class MemoryNoteRepository implements NoteRepository {
           ? { editorId: c.ownerId, startedAt: c.at, lastEditedAt: c.at }
           : null,
       revisions: revision ? [revisionRow(revision, draft, c.at)] : [],
-      attachmentWriters: c.copiedFrom
-        ? (this.rows.get(c.copiedFrom.noteId)?.attachmentWriters ?? []).filter((writer) =>
-            attachmentIdsIn(c.body).includes(writer.attachmentId),
-          )
-        : newAttachmentWriters('', c.body, c.ownerId),
+      attachmentWriters: [...c.attachmentWriters],
       published: null,
       lastFeedAt: null,
       audienceWidenedAt: null,

@@ -399,8 +399,9 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
               <FileCodeIcon />
               Markdown
             </a>
-            {note.permissions.manage && <DuplicateNoteButton id={note.id} />}
-            {!note.permissions.manage && (
+            {note.permissions.manage ? (
+              <DuplicateNoteButton id={note.id} />
+            ) : (
               <FreshOnOpen>
                 <MuteNoteButton id={note.id} initial={note.muted} />
               </FreshOnOpen>

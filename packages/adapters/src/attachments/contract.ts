@@ -99,6 +99,8 @@ export function describeAttachmentRepository(
         history: { kind: 'session' },
         events: [],
         idempotency: null,
+        readerIds: [],
+        attachmentWriters: [{ attachmentId: used, writerId: ownerId }],
       });
       expect(await notes.findDraft(noteId)).toMatchObject({ body });
       expect(

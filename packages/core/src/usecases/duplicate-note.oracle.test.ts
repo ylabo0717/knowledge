@@ -10,10 +10,20 @@ const viewers = {
   読める人: 'u-reader',
   ほかの人: 'u-other',
 } as const;
+const [EDITED, UNRECORDED, REMOVED] = [1, 2, 3].map(
+  (n) => `00000000-0000-4000-8000-00000000000${n}`,
+) as [string, string, string];
+/** もとのノートに書き入れた人の記録。UNRECORDED は記録がなく、REMOVED はもう本文にない */
+const recorded = [
+  { attachmentId: EDITED, writerId: 'u-editor' },
+  { attachmentId: EDITED, writerId: 'u-owner' },
+  { attachmentId: REMOVED, writerId: 'u-editor' },
+];
 const contents = {
   空: {},
   題だけ: { title: '議事録' },
   本文だけ: { body: '決まったこと' },
+  画像: { body: [EDITED, UNRECORDED].map((id) => `![図](/files/${id}/a.png)`).join('\n') },
   全部: { title: '議事録', tags: ['定例'], emoji: '📝', aiGenerated: true, body: '決まったこと' },
 } as const;
 const keep = <K extends string>(o: Record<K, unknown>) => Object.keys(o) as K[];
@@ -70,6 +80,7 @@ async function duplicate(history: History) {
   const deps = {
     notes: {
       findDraft: async () => (history.state === 'ない' ? null : sourceOf(history)),
+      listAttachmentWriters: async (id: string) => (id === 'n-source' ? recorded : []),
       create: async (creation: NoteCreation): Promise<NoteCreationResult> => {
         if (history.earlier !== 'ない') {
           return {
@@ -121,10 +132,10 @@ oracleProperty({
   owns: ['src/usecases/notes.ts#duplicateNote'],
   law: {
     statement:
-      '複製できるのは、ゴミ箱にない自分のノートだけ。下書きの内容・公開範囲・読める人をそのまま引き継いだ、関係も版もイベントもない新しい下書きを 1 つだけ作る。送り直しでは作らず、先に作った複製を返す。',
+      '複製できるのは、ゴミ箱にない自分のノートだけ。下書きの内容・公開範囲・読める人と、本文にあるファイルを書き入れた人をそのまま引き継いだ、関係も版もイベントもない新しい下書きを 1 つだけ作る。送り直しでは作らず、先に作った複製を返す。',
     authority: 'issue #548 の完了条件',
     limits:
-      '画像が残るかと、読める人の保存は adapters の共通テスト、key の照合は API のテストで確かめる。',
+      'もとを消しても画像が残るかと、読める人の保存は adapters の共通テスト、key の照合は API のテストで確かめる。',
   },
   histories,
   label: ({ viewer, role, visibility, state, content, earlier }) =>
@@ -147,10 +158,15 @@ oracleProperty({
                 history: { kind: history.content === '空' ? 'empty' : 'session' },
                 events: [],
                 idempotency: { key: 'k', fingerprint: 'same' },
-                copiedFrom: {
-                  noteId: 'n-source',
-                  readerIds: history.visibility === 'restricted' ? ['u-reader'] : [],
-                },
+                readerIds: history.visibility === 'restricted' ? ['u-reader'] : [],
+                attachmentWriters:
+                  history.content === '画像'
+                    ? [
+                        { attachmentId: EDITED, writerId: 'u-editor' },
+                        { attachmentId: EDITED, writerId: 'u-owner' },
+                        { attachmentId: UNRECORDED, writerId: 'u-owner' },
+                      ]
+                    : [],
               },
             ]
           : [],

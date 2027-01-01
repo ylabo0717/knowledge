@@ -444,26 +444,6 @@ async function addAttachmentWriters(tx: Tx, noteId: string, writers: AttachmentW
     .onConflictDoNothing();
 }
 
-/** ノート to の本文 body にあるファイルを書き入れた人の記録を、複製のもとのノート from から写す */
-async function copyAttachmentWriters(
-  tx: Tx,
-  { from, to, body }: { from: string; to: string; body: string },
-) {
-  const writers = await tx
-    .select({
-      attachmentId: noteAttachmentWriters.attachmentId,
-      writerId: noteAttachmentWriters.writerId,
-    })
-    .from(noteAttachmentWriters)
-    .where(eq(noteAttachmentWriters.noteId, from));
-  const used = new Set(attachmentIdsIn(body));
-  await addAttachmentWriters(
-    tx,
-    to,
-    writers.filter((writer) => used.has(writer.attachmentId)),
-  );
-}
-
 /** 版を作り、その本文が使うファイルを記録する */
 async function insertRevisions(tx: Tx, rows: ReturnType<typeof revisionRow>[]) {
   await tx.insert(noteRevisions).values(rows);
@@ -576,12 +556,8 @@ export class PostgresNoteRepository implements NoteRepository {
       if (revision)
         await insertRevisions(tx, [revisionRow(c.id, revision, { ...c, relations: [] }, c.at)]);
       await replaceAttachments(tx, c.id, { draft: c.body, published: null });
-      if (c.copiedFrom) {
-        await copyAttachmentWriters(tx, { from: c.copiedFrom.noteId, to: c.id, body: c.body });
-        await replacePeople(tx, noteReaders, c.id, c.copiedFrom.readerIds);
-      } else {
-        await addAttachmentWriters(tx, c.id, newAttachmentWriters('', c.body, c.ownerId));
-      }
+      await addAttachmentWriters(tx, c.id, c.attachmentWriters);
+      if (c.readerIds.length > 0) await replacePeople(tx, noteReaders, c.id, c.readerIds);
       // 公開するまではほかの人に見えないので、タグも外部連携向けの変更履歴も書かない
       if (c.events.length > 0) await tx.insert(outboxEvents).values(c.events.map(outboxRow));
       // 応答の下書きも同じトランザクションで読む。終えてから読み直すと、ほかの画面の保存が混ざる

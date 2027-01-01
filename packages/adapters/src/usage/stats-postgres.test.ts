@@ -654,6 +654,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         ...{ id: noteId, ownerId: writer, authorType: 'human', visibility: 'private', at: made },
         ...{ title: '題', body: '本文', tags: [], emoji: null, aiGenerated: false },
         ...{ history: { kind: 'session' }, events: [], idempotency: null },
+        ...{ readerIds: [], attachmentWriters: [] },
       });
       const publish = (number: number, at: Date, share: NotePublication['share']) =>
         notes.publish(noteId, () => ({
