@@ -419,15 +419,22 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
     data: { name: UNBROKEN, scopes: ['notes:write', 'notes:suggest'], expiresInDays: 1 },
   });
   await suggestAwkwardly(owner, note, token.secret);
-  await call(owner, 'POST', `/notes/${theirs}/reader-suggestions`, {
-    data: {
-      exact: UNBROKEN,
-      prefix: '控えを取る。\n',
-      suffix: ' の控え。',
-      revision: 2,
-      replacement: `${UNBROKEN}_${UNBROKEN}`,
-      reason: LONG_URL,
-    },
+  const suggest = (replacement: string) =>
+    call<{ id: string }>(owner, 'POST', `/notes/${theirs}/reader-suggestions`, {
+      data: {
+        exact: UNBROKEN,
+        prefix: '控えを取る。\n',
+        suffix: ' の控え。',
+        revision: 2,
+        replacement,
+        reason: LONG_URL,
+      },
+    });
+  // 確認待ちの案と、結果の通知が届く案
+  await suggest(`${UNBROKEN}_${UNBROKEN}`);
+  const declined = await suggest(UNBROKEN.slice(1));
+  await call(other, 'POST', `/notes/${theirs}/edit-suggestions/${declined.id}/close`, {
+    data: { outcome: 'declined' },
   });
   const attachment = await attachHtml(owner, `${UNBROKEN}.html`);
   // 検索・フィード・通知にはジョブ処理があとから入れるので、すべて出るまで待つ
@@ -452,6 +459,7 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
       .filter((item) => item.note.id === note)
       .map(({ kind, onComment }) => (onComment ? `${kind} on comment` : kind));
     expect(kinds).toEqual(expect.arrayContaining(['comment', 'like', 'like on comment']));
+    expect(news.items).toContainEqual(expect.objectContaining({ kind: 'suggestion_decided' }));
   }).toPass();
   await failingWebhook(owner);
   await rollUpUsage(owner);
