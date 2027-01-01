@@ -477,7 +477,7 @@ it('収集と投稿は main の規約とスクリプトを使い、それらの�
     expect(first['continue-on-error']).toBeUndefined();
   }
   expect(main.with['sparse-checkout'].split('\n')).toEqual(
-    expect.arrayContaining(['REVIEW.md', 'CLAUDE.md', '.claude/skills/*/SKILL.md']),
+    expect.arrayContaining(['REVIEW.md', 'CLAUDE.md', 'SCOPE.md', '.claude/skills/*/SKILL.md']),
   );
   const collect = read.steps.find((step: { id?: string }) => step.id === 'collect');
   expect(collect.run).toBe('node scripts/claude-review.mjs collect');

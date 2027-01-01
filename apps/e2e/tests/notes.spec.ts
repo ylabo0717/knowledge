@@ -337,6 +337,20 @@ test('特大で表を右端まで送っても、申請番号と同じ行の氏�
   }
 });
 
+// だれでも気軽に公開できることを守る（SCOPE.md）。押す回数か必須の入力が増えるとここで落ちる。手順を足して通さず、増えない形に変える
+test('トップから 3 回押して本文だけを書けば、全員に公開できる', async ({ writer, reader }) => {
+  await writer.getByRole('banner').getByRole('link', { name: '書く' }).click();
+  const body = unique('本文だけのノート');
+  await writer.getByRole('textbox', { name: '本文' }).fill(body);
+  await writer.getByRole('button', { name: '公開設定へ' }).click();
+  await writer.getByRole('dialog').getByRole('button', { name: '全員に公開' }).click();
+  await expect(writer.getByRole('button', { name: '編集を続ける' })).toBeVisible();
+
+  const path = new URL(writer.url()).pathname.replace(/\/edit$/, '');
+  await reader.goto(path);
+  await expect(reader.getByRole('article')).toContainText(body);
+});
+
 // 戻る・進むと、隠れて残った前の画面の関わりは本物のブラウザーでしか再現しないので、ここで確かめる
 test('新しく書いたノートが、「戻る」で来た自分のノートの一覧に出る', async ({ writer }) => {
   await writer.goto('/me/notes');
