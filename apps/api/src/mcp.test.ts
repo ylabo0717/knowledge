@@ -1,3 +1,4 @@
+import { serve } from '@hono/node-server';
 import {
   MemoryApiTokenRepository,
   MemoryAttachmentRepository,
@@ -41,7 +42,8 @@ import {
   type Visibility,
 } from '@knowledge/core';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { describe, expect, it } from 'vitest';
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { createApp } from './app.js';
 import { startOrder, trashDraft } from './testing.js';
 
@@ -341,7 +343,77 @@ const postRaw = (
     body: JSON.stringify(body),
   });
 
+/**
+ * Claude Desktop と同じように、別のプログラムとして動かした中継（apps/web/public/claude-desktop/server.mjs）ごしにつないだクライアント。
+ * テストが終われば止まる
+ */
+async function connectStdio(app: ReturnType<typeof setup>['app'], secret: string) {
+  const server = await new Promise<ReturnType<typeof serve>>((resolve) => {
+    const started = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' }, () =>
+      resolve(started),
+    );
+  });
+  const { port } = server.address() as { port: number };
+  const client = new Client({ name: 'test', version: '0.0.0' });
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [`${import.meta.dirname}/../../web/public/claude-desktop/server.mjs`],
+      env: { KNOWLEDGE_MCP_URL: `http://127.0.0.1:${port}/mcp`, KNOWLEDGE_TOKEN: secret },
+    }),
+  );
+  onTestFinished(async () => {
+    await client.close();
+    await new Promise((resolve) => server.close(resolve));
+  });
+  return client;
+}
+
 describe('MCP（/mcp）', () => {
+  it.each<TokenScope[]>([['notes:read'], ['notes:suggest'], ['notes:draft'], ['notes:write']])(
+    'Claude Desktop からの中継でも、%s のトークンで使えるツールと、できることが直接つないだときと同じ',
+    async (scope) => {
+      const s = setup();
+      const userId = s.users.insert({ handle: 'alice', displayName: 'alice さん', role: 'member' });
+      const author = s.insertToken(userId, ['notes:write']);
+      const draft = await call<Draft>(await s.connect(author), 'create_note', {
+        title: '手順 😀',
+        markdown: 'Node.js 18 をを入れます。\n',
+        idempotencyKey: crypto.randomUUID(),
+      });
+      const secret = s.insertToken(userId, [scope]);
+      const direct = await s.connect(secret);
+      const relay = await connectStdio(s.app, secret);
+      expect(await relay.listTools()).toEqual(await direct.listTools());
+      expect(relay.getInstructions()).toBe(direct.getInstructions());
+      const { id, version } = draft;
+      // 断られる操作から順に試し、書けるものは、片方で書いたあとの状態をもう片方で読む
+      for (const [name, args] of [
+        ['get_draft', { id }],
+        [
+          'publish_note',
+          { id, version: version + 9, visibility: 'public', publishedRevision: null },
+        ],
+        [
+          'create_suggestion',
+          { id, version, original: 'をを', replacement: 'を', reason: '重なっている' },
+        ],
+        ['list_suggestions', { id }],
+      ] as const) {
+        const outcome = async (client: Client_) =>
+          client.callTool({ name, arguments: args }).then(
+            ({ isError, content, structuredContent }) => ({
+              isError,
+              content,
+              structuredContent,
+            }),
+            (error: Error) => error.message,
+          );
+        expect(await outcome(relay), name).toEqual(await outcome(direct));
+      }
+    },
+  );
+
   it('利用者が書いた文字を返すツールは、その中の指示に従わないよう説明で伝える', async () => {
     const s = setup();
     const { tools } = await (

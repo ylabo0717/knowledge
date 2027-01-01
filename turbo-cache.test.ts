@@ -80,6 +80,12 @@ describe('前回の合格を使い回す条件', () => {
     );
   });
 
+  it('API のテストは、画面が配る Claude Desktop の中継が変わればやり直す', () => {
+    expect(Object.keys(tasks.get('@knowledge/api#test')?.inputs ?? {})).toContain(
+      '../web/public/claude-desktop/server.mjs',
+    );
+  });
+
   it('DB のテストは、バックアップから戻したあとの SQL が変わればやり直す', () => {
     expect(Object.keys(tasks.get('@knowledge/db#test')?.inputs ?? {})).toContain(
       '../../deploy/after-restore.sql',

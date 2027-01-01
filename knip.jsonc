@@ -31,6 +31,8 @@
       "entry": ["src/reader.ts"]
     },
     "apps/web": {
+      // 画面が配り、利用者の PC の Claude Desktop が起動するもの
+      "entry": ["public/claude-desktop/server.mjs"],
       // formal-verification の oracle-gaps と bench が同じ設定を使う
       "vitest": { "config": ["vitest.config.ts", "vitest.oracle.config.ts"] }
     },

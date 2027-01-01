@@ -20,6 +20,7 @@ AI エージェントは `/mcp` に Bearer トークンでつなぎ、ツール�
 - `mcp-download`: `create_download_url` に、添付ファイルの `url`・`pdfUrl`・`coverUrl`、`/api/v1/notes/{id}.md`、`/avatars/{userId}` のどれかを `path` で渡すと、認証のヘッダーなしで 10 分だけ開ける `url` が返る（`POST /download-urls` と同じ。[attachments.md](./attachments.md) の `attachments-download-url`）。大きなファイルや全文を、AI の文脈に入れずに手元へ保存するのに使う。`get_attachment_details`（`GET /attachments/{id}`）で大きさ・ページ数・`pdfUrl`・`coverUrl` が分かる。`preview_markdown`（`POST /preview`）は公開したときと同じ HTML と、本文で呼んだ人（`mentions`）を返し、何も保存しない。
 - `mcp-errors`: 引数の形の誤りは `isError: true` と平文の `Input validation error: ...`（手続きは呼ばない）。手続きのエラーは `isError: true` と、本文の JSON の `code`・`message`・`data`。古い `version` なら `CONFLICT` と `data.current`、スコープが足りなければ `FORBIDDEN` で、`data` に要る権限（`requiredScope`）と、本人が同じことをできる画面の `url`（契約で `kind: 'token'` の操作と、`apps/api/src/screens.ts` の `SCREENS` にない操作には付かない）。スコープは足りていて、持ち主でないなどの理由で断るときは `data` がない。
 - `mcp-plugin`: `plugins/knowledge` のプラグインを入れると、URL とトークンの設定だけで `/mcp` につながり、Skill の `search`・`write`・`review` が入る。`review` は `notes:suggest` のトークンなら下書きを変えずに修正提案を出し、なければ結果を会話で返す。`write` の `inline-html.mjs` でまとめた HTML は、ノートの枠の中で画像・CSS・スクリプトが動く。
+- `mcp-claude-desktop`: `/settings/tokens` の `button "拡張ファイルをダウンロード"` で `knowledge.mcpb` が落ちる。中の `server.mjs` は、標準入出力の JSON-RPC を `/mcp` へ中継する。使えるツールと結果は、同じトークンで直接つないだときと同じ。つながらないときは「つながりませんでした」、トークンが使えないときは「トークンが無効か、期限が切れています」が、JSON-RPC のエラーとして返る。トークンは標準出力・標準エラー・起動の引数に出ない。
 - `mcp-call-log`: `tools/call` のたびに、`.verify/run/api.log` に `api.mcp` の 1 行（`tool`・`outcome`・`ms`・`bytes`）が増え、同じ要求の行と `requestId` がそろう。失敗しても HTTP は 200 なので、結果は `outcome` で見る（途中で切ると `CANCELLED`、ない名前のツールは `unknown`）。引数と本文は残さない。
 
 ## How to get to it (user POV)
@@ -34,6 +35,14 @@ Preconditions:
 - `$V doctor` がすべて `ok`。
 - `$V sql "select count(*) from notes"` が `0`。
 - `W=$($V token alice notes:write)` と `R=$($V token bob notes:read)`。
+
+Claude Desktop の中継を、Claude Desktop なしで動かす:
+
+```bash
+unzip -o knowledge.mcpb -d /tmp/mcpb
+echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_me","arguments":{}}}' |
+  KNOWLEDGE_MCP_URL=http://localhost:13000/mcp KNOWLEDGE_TOKEN="$R" KNOWLEDGE_LOCALE=ja node /tmp/mcpb/server.mjs
+```
 
 プラグインを、手元の設定と分けて入れてつなぐ（`/mcp` は画面のポートでも中継する）:
 
