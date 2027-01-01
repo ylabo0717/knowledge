@@ -791,15 +791,15 @@ function Editor({
                 : t('lastSavedAt', { at: formatDateTime(state.lastSavedAt) }),
           })}
         </FailureMessage>
+      </p>
+      <div className={actions}>
+        <Button onClick={() => fire({ type: 'save' })}>{t('retry')}</Button>
+        <CopyDraft draft={state.draft} />
         <HelpTip label={t('saveFailedHelp')}>
           {t('saveFailedGuide', {
             inDoubt: state.note.id === null && state.note.inDoubt !== null ? 'yes' : 'no',
           })}
         </HelpTip>
-      </p>
-      <div className={actions}>
-        <Button onClick={() => fire({ type: 'save' })}>{t('retry')}</Button>
-        <CopyDraft draft={state.draft} />
       </div>
     </>
   );

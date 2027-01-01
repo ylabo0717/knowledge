@@ -562,11 +562,13 @@ describe('書いている間の自動保存', () => {
     await pass(1500);
     expect(creations()).toBe(1);
     expect(document.body.textContent).toContain('保存できていません');
-    expect(document.body.textContent).toContain('通信が戻ると自動で保存');
+    expect(document.body.textContent).toContain('戻ると自動で保存します');
     expect(document.querySelector('a[href="/login"]')).toBeNull();
     await act(async () => button('保存できていません')?.click());
     await pass(500);
     expect(document.querySelector('[role=dialog]')).not.toBeNull();
+    // 開くと先頭のボタンにフォーカスが移るので、続けて Enter を押せば再試行できる
+    expect(document.querySelector('[role=dialog] button')?.textContent).toBe('再試行');
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     const created = vi.fn(acceptNote);
     vi.stubGlobal('fetch', created);

@@ -1581,7 +1581,7 @@
     "history": "履歴",
     "widen": "広げる",
     "secretsGuide": "下書きは、{shared, select, yes {このノートの持ち主と共同編集者} other {自分}}だけに見えます。公開前の確認でも、同じプレビューを表示します。",
-    "saveFailed": "{message}{lastSavedAt}。書いた内容はこの画面に残っています。通信が戻ると自動で保存するので、「保存済み」になるまで閉じないでください。",
+    "saveFailed": "{message}{lastSavedAt}。書いた内容はこの画面に残っています。通信が切れているときは、戻ると自動で保存します。「保存済み」になるまで閉じないでください。",
     "saveFailedHelp": "保存し直し方の説明",
     "saveFailedGuide": "「再試行」を押すか、続けて入力しても保存し直します。{inDoubt, select, yes {再試行しても、ノートが二重に作られることはありません。} other {}}先に閉じる場合は、「手元の原稿をコピー」で内容を控えてください。",
     "backToDraft": "本文に戻る",

@@ -1581,7 +1581,7 @@
     "history": "History",
     "widen": "Expand",
     "secretsGuide": "Only {shared, select, yes {this note''s owner and co-editors} other {you}} can see {shared, select, yes {its draft} other {your drafts}}. You''ll see this same preview before you publish.",
-    "saveFailed": "{message} {lastSavedAt}. Your text is still on this page. It saves automatically when you're back online, so keep this page open until the draft is saved.",
+    "saveFailed": "{message} {lastSavedAt}. Your text is still on this page. If you're offline, it saves automatically when you reconnect. Keep this page open until the draft is saved.",
     "saveFailedHelp": "How saving is retried",
     "saveFailedGuide": "You can also select “Retry” or keep typing to save again. {inDoubt, select, yes {Retrying won''t create a duplicate note. } other {}}If you must leave, select “Copy your text” first.",
     "backToDraft": "Return to text",
