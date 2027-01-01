@@ -12,21 +12,25 @@
     },
     {
       "name": "pixelfold-errors",
+      "tags": ["PixelFold"],
       "title": "画像変換ツール PixelFold のエラーコード",
       "markdown": "PixelFold が画像を変換できないときに出すコード。\n\n## ERR_43\n\n未対応のファイル形式。PNG か WebP で書き出し直してから変換する。\n\n## ERR_45\n\n画像の幅が 8,000 ピクセルを超えている。縮めてから変換する。\n"
     },
     {
       "name": "fetchline-errors",
+      "tags": ["Fetchline"],
       "title": "HTTP クライアント Fetchline のエラー一覧",
       "markdown": "Fetchline の要求が失敗したときのコード。\n\n## ERR_43\n\n応答待ちのタイムアウト。既定は 10 秒なので、重い API を呼ぶときは `timeout` を 30 秒に延ばす。\n\n## ERR_44\n\n転送の回数が上限を超えた。URL を見直す。\n"
     },
     {
       "name": "fetchline-retry",
+      "tags": ["Fetchline"],
       "title": "Fetchline の再試行の設定",
       "markdown": "Fetchline 3 系の説明。\n\n## 既定の回数\n\n何も設定しないと、失敗した要求を 3 回まで再試行する。\n\n## 止め方\n\n`retry: false` を渡す。\n"
     },
     {
       "name": "fetchline-v4",
+      "tags": ["Fetchline"],
       "title": "Fetchline 4 の変更点",
       "markdown": "3 系から 4 系に上げるときに読む。4 系では [[Fetchline の再試行の設定]] の既定が変わった。\n\n## 再試行\n\n何も設定しないと再試行しない。再試行するときは `retry: { count: 3 }` のように回数を渡す。\n"
     },
