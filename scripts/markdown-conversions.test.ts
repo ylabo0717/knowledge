@@ -5,7 +5,8 @@ import { expect, it } from 'vitest';
 /**
  * Markdown は、公開・投稿・保存のときに変換して結果を DB に保存し、読むときには変換しない。
  * 変換は本文の長さの 2 乗の時間がかかることがあるので、読む人の数や自動保存の回数だけ走らせない。
- * 変換する関数（markdown.render・markdown.textBlocks と、それを呼ぶ headingsOf・previewMarkdown）を呼んでよい所と、そのわけ
+ * 変換する関数（markdown.render・markdown.textBlocks と、それを呼ぶ headingsOf・previewMarkdown）を呼んでよい所と、そのわけ。
+ * 直に呼ぶ所だけを見る。ここに並ぶ関数を、読む口から呼んでも見つけられない
  */
 const CONVERSIONS: Record<string, string> = {
   'packages/core/src/usecases/notes.ts publishNote': '公開した版の HTML を保存する',
@@ -26,8 +27,7 @@ const CONVERSIONS: Record<string, string> = {
   'packages/core/src/usecases/relations.ts draftPlaces': '関係の根拠の文がある節を確かめる',
 };
 
-const CALL =
-  /\bmarkdown\s*\.(?:render|textBlocks)\(|(?<!function )\b(?:headingsOf|previewMarkdown)\(/g;
+const CALL = /\.(?:render|textBlocks)\(|(?<!function )\b(?:headingsOf|previewMarkdown)\(/g;
 
 /** ソースが変換を呼ぶ所の、いちばん外側の宣言の名前 */
 const callersIn = (source: string): string[] =>

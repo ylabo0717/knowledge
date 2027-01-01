@@ -45,7 +45,7 @@ pnpm と Turborepo のモノレポ。`apps/web`（画面）は API を呼ぶだ�
 
 次の検査は、手元の `pnpm check` では走らないか飛ばされる。関係する所を変えたら、下の「コマンド」で走らせる。
 
-- DB の権限・マイグレーション・同時の書き込み・復元（`TEST_DATABASE_URL` がないと飛ばす）と、S3 の共通テスト（`S3_TEST_ENDPOINT`）
+- DB の権限・マイグレーション・同時の書き込み・復元と、API が壊れた入力を断るか（`TEST_DATABASE_URL` がないと飛ばす）と、S3 の共通テスト（`S3_TEST_ENDPOINT`）
 - 画面の崩れ・読み上げ・デザインの寸法の巡回（E2E の `every-page.spec.ts`）
 - ライセンス（`pnpm run sbom`）。例外を足すときは、使い方（配るか、変更するか、画面に出すか）が条件に合うことを確かめ、理由を `license-policy.json` に書く
 
@@ -58,7 +58,8 @@ pnpm と Turborepo のモノレポ。`apps/web`（画面）は API を呼ぶだ�
   2. クライアントは、送った内容と応答を比べてから保存済みにする
   3. 公開は、利用者が確かめたバージョン番号・公開範囲・公開中の版をまとめて照合する
 - 接続口の形はこちらの言葉で定義し、SQL・S3・検索製品の型を中核に漏らさない
-- 他人の非公開ノートはトークンでは読めない。管理者の操作は、AI が依頼し、管理者本人が画面で 1 件ずつ許したときだけ、そのログインで実行する（非公開ノートの内容を渡したときは監査ログに残る）
+- Markdown は公開・投稿・保存のときに変換して DB に保存し、読むときと自動保存では変換しない。`scripts/markdown-conversions.test.ts` が見るのは変換を直に呼ぶ所だけなので、変換する関数を読む口から間接に呼ばないかは人が見る
+- 管理者の権限は API トークンに付けない（利用状況の統計を読む `usage:read` だけは例外で、管理者にだけ発行する）。他人の非公開ノートはトークンでは読めない。管理者の操作は、AI が依頼し、管理者本人が画面で 1 件ずつ許したときだけ、そのログインで実行する（非公開ノートの内容を渡したときは監査ログに残る）
 - 画面の見た目を変えるときは、実装を始める前に design スキルで画面の型を選ぶ
 - 実装とテストを終えてコミットしたら、push の前に見直す。順番は yomiyasu・translation・design・simplify・formal-verification・code-review・security-review で、当てはまるものだけでよい。何が足りないかは `node scripts/review-gate.mjs results`、手順は push を止めた Git フックが出す
   - 前の見直しで直すとコードが変わり、あとの記録が無効になるので、この順に行う。直した所は、前の見直しの観点でも確かめて記録し直す
@@ -67,7 +68,7 @@ pnpm と Turborepo のモノレポ。`apps/web`（画面）は API を呼ぶだ�
   - `results` の出力、yomiyasu で直した文（前 → 後）、直さない指摘の理由を、PR の説明に書く
 - 見つけた脆弱性のうち main にあって直っていないものは、見直しの結果にも PR・issue・コミットにも書かず、依頼を受けた会話（スレッド）で報告する
 - 画面か API の振る舞いを変えたら、verify-knowledge スキルで実際に動かし、応答の速さ（変更前と変更後）も確かめる。証拠は PR の artifacts に載せ、画面の変更は BEFORE / AFTER を並べた画像を依頼を受けた会話の返信にも必ず貼る
-- 「使い方」（`packages/manual`）に書いてある画面や操作を変えたら、同じ PR で本文（日英）も直す
+- 「使い方」（`packages/manual`）に書いてある画面や操作を変えたら、同じ PR で本文（日英）と写真も直す（ボタンの名前だけを変えたときは Git フックが写真の撮り忘れを見つけない。撮り方は verify-knowledge スキルの [features/help.md](./.claude/skills/verify-knowledge/features/help.md)）
 - issue を登録するときは、先に create-issue スキルを読む
 - コメントやドキュメントは日本語で書く
 - 個人開発の OSS なので、特定の会社の情報（社名、社内のシステム・人・規則・事情、本物の社内データ）を、コード・文書・コミット・プルリクエスト・issue に書かない。例やテストのデータは作ったものを使い、理由は「会社で使うとき」のように一般の言い方で書く
@@ -98,7 +99,6 @@ pnpm と Turborepo のモノレポ。`apps/web`（画面）は API を呼ぶだ�
 
 起動と開発の準備は [CONTRIBUTING.md](./CONTRIBUTING.md#開発環境を起動する)、ほかは `package.json` の scripts にある。`pnpm check` が通るまでを完了とする。
 
-- S3 互換ストレージの共通テスト: `S3_TEST_ENDPOINT=http://localhost:7070 pnpm --filter @knowledge/adapters test`
-- DB を使うテスト: `TEST_DATABASE_URL=postgres://knowledge:knowledge@localhost:5432/postgres pnpm --filter @knowledge/db test`（テストごとに使い捨ての DB を作って消す）
+- DB と S3 互換ストレージを使うテスト: `TEST_DATABASE_URL=postgres://knowledge:knowledge@localhost:5432/postgres S3_TEST_ENDPOINT=http://localhost:7070 pnpm --filter <db・adapters・api・worker のうち変えたもの> test`（例: `--filter @knowledge/adapters`。テストごとに使い捨ての DB を作って消す）
 - E2E テスト: ミドルウェアを起動してマイグレーションを当て、`pnpm build` のあと `pnpm --filter @knowledge/e2e e2e`（初回は `pnpm --filter @knowledge/e2e exec playwright install chromium firefox webkit`。OpenSSL でテスト用の証明書を作り、HTTPS で動かす。HTTP の `pnpm dev` を使う場合は `E2E_HTTP=1 pnpm --filter @knowledge/e2e e2e --project=flows --project=sweep --project=firefox`）。壊れると困る流れと全ページの巡回だけを置き、細かい場合分けは単体テストで確かめる。巡回のデータだけは、画面ではなく API で用意する
 - スキーマを変えたら `pnpm --filter @knowledge/db db:generate` でマイグレーションを作り、一緒にコミットする
