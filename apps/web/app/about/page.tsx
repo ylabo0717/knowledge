@@ -43,10 +43,7 @@ async function SiteGuideBody() {
   const isAdmin = me.role === 'admin';
   return (
     <>
-      {/* 管理者が選んだノートか本は、トップのカードからしか開けない。カードは、閉じるまで残す */}
-      {(me.siteGuideSeen || guide.startHere === null) && (
-        <SeenRecorder recorded={me.siteGuideSeen} />
-      )}
+      <SeenRecorder recorded={me.siteGuideSeen} />
       {(guide.updatedAt !== null || isAdmin) && (
         <p className={noteMeta}>
           {guide.updatedAt !== null && (

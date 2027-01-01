@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Viewer } from '../domain/note.js';
 import { SITE_GUIDE_TEMPLATES, type SiteGuide } from '../domain/site-guide.js';
-import type {
-  AttachmentRepository,
-  BookRepository,
-  MarkdownRenderer,
-  NoteRepository,
-} from '../ports/index.js';
+import type { AttachmentRepository, MarkdownRenderer, NoteRepository } from '../ports/index.js';
 import { memorySettingGroup } from './memory-setting-group.js';
 import { getSiteGuide, siteGuideFiles, siteGuideReader, updateSiteGuide } from './site-guide.js';
 
@@ -51,7 +46,6 @@ function setup() {
         return [];
       },
     } as Pick<NoteRepository, 'resolveLinks'> as NoteRepository,
-    books: {} as BookRepository,
     users: { findActiveByHandles: async () => [] },
     attachments: {
       findUploaded: async (writers) => {
@@ -131,7 +125,7 @@ describe('updateSiteGuide', () => {
         actorId: 'u-1',
         action: 'settings.site_guide_changed',
         targetId: null,
-        detail: '{"ja":"日本語","en":"English","startHere":null}',
+        detail: '{"ja":"日本語","en":"English"}',
         at: now,
       },
     ]);
@@ -149,29 +143,17 @@ describe('updateSiteGuide', () => {
   it('見ていた本文と違えば変えない。もう送った内容になっていれば、変換も記録もせずに保存済みにする', async () => {
     const { deps, audits, rendered, save } = setup();
     await save(admin, { ja: 'A', en: 'E' });
-    const base = { ja: '前', en: 'E', startHere: null };
-    expect(await updateSiteGuide(deps, admin, { ...base, ja: 'B' }, base)).toMatchObject({
+    const base = { ja: '前', en: 'E' };
+    expect(await updateSiteGuide(deps, admin, { ja: 'B', en: 'E' }, base)).toMatchObject({
       kind: 'changed',
       current: { ja: 'A', en: 'E' },
     });
     rendered.length = 0;
-    expect(await updateSiteGuide(deps, admin, { ...base, ja: 'A' }, base)).toMatchObject({
+    expect(await updateSiteGuide(deps, admin, { ja: 'A', en: 'E' }, base)).toMatchObject({
       kind: 'saved',
     });
     expect(rendered).toEqual([]);
     expect(audits).toHaveLength(1);
-  });
-
-  it('見ていたあとに、最初に読むものだけがほかの管理者に変えられていても断り、いまのものを返す', async () => {
-    const { deps, state } = setup();
-    const startHere = { kind: 'note', id: 'n-1' } as const;
-    state.stored = { texts: {}, files: [], startHere };
-    const base = { ...SITE_GUIDE_TEMPLATES, startHere: null };
-    expect(await updateSiteGuide(deps, admin, { ...base, ja: '直した' }, base)).toMatchObject({
-      kind: 'changed',
-      current: { startHere },
-    });
-    expect(state.stored).toMatchObject({ texts: {}, startHere });
   });
 
   it('読んでから書くまでの間にほかの管理者が変えたら、照合し直して断る', async () => {

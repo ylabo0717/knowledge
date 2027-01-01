@@ -2,9 +2,16 @@
 
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
+import { until } from '../../../lib/testing/until';
 import { ReadingBody } from './reading-body';
+
+// jsdom は SVG の長さを計算しない
+vi.mock('../../../lib/diagram-image', async (original) => ({
+  ...(await original<typeof import('../../../lib/diagram-image')>()),
+  diagramSize: () => ({ width: 1200, height: 800 }),
+}));
 
 let root: Root;
 let resized: () => void;
@@ -210,5 +217,144 @@ it('3点の図で、画像とソースのコピー、拡大の操作名がそれ
       `図 ${number} のソースをコピー`,
       `図 ${number} を拡大`,
     ]),
+  );
+});
+
+describe('拡大したまま前後の図へ移る', () => {
+  const photo = (name: string) =>
+    `<p><img src="/files/1/${name}.png" alt="${name}" width="640" height="480"></p>`;
+  const open = async (...names: string[]) => {
+    vi.stubGlobal('fetch', async () => new Response());
+    await show(names.map(photo).join(''));
+    await act(async () => document.querySelector<HTMLElement>('.figure-zoom > button')?.click());
+  };
+  const dialog = () => document.querySelector('[role="dialog"]');
+  const button = (name: string) =>
+    [...(dialog()?.querySelectorAll('button') ?? [])].find((b) => b.textContent === name);
+  const arrow = (init: KeyboardEventInit = {}) =>
+    act(async () =>
+      dialog()
+        ?.querySelector('section')
+        ?.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, ...init }),
+        ),
+    );
+
+  it('図が 1 つなら、前後へ移るボタンも何枚目かも出さない', async () => {
+    await open('電源');
+    expect(button('次へ')).toBeUndefined();
+    expect(dialog()?.textContent).not.toContain('1 / 1');
+  });
+
+  it('次の図でも、いま読めるかを確かめてから出す', async () => {
+    await open('電源', '完了');
+    const fetched = vi.fn(async () => new Response(null, { status: 404 }));
+    vi.stubGlobal('fetch', fetched);
+    await act(async () => button('次へ')?.click());
+    expect(fetched).toHaveBeenCalledWith(
+      expect.stringMatching(/完了|%E5%AE%8C%E4%BA%86/),
+      expect.objectContaining({ method: 'HEAD', cache: 'no-store' }),
+    );
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain('表示できません');
+  });
+
+  it('拡大して横に隠れている間は、矢印のキーを図を送るのに残す。修飾キーと一緒のときも移らない', async () => {
+    await open('電源', '完了');
+    const area = dialog()?.querySelector('section');
+    if (!area) throw new Error('図の枠がない');
+    Object.defineProperty(area, 'scrollWidth', { value: 900, configurable: true });
+    await arrow();
+    expect(dialog()?.querySelector('h2')?.textContent).toBe('電源');
+    Reflect.deleteProperty(area, 'scrollWidth');
+    await arrow({ altKey: true });
+    expect(dialog()?.querySelector('h2')?.textContent).toBe('電源');
+    await arrow();
+    expect(dialog()?.querySelector('h2')?.textContent).toBe('完了');
+  });
+
+  it.each([
+    { name: '指 1 本で払うと次へ移る', fingers: [1], scale: 1, title: '完了' },
+    { name: '2 本指では移らない', fingers: [2], scale: 1, title: '電源' },
+    { name: '途中で 2 本目を置くと移らない', fingers: [1, 2], scale: 1, title: '電源' },
+    { name: 'ページを拡大している間は移らない', fingers: [1], scale: 2, title: '電源' },
+  ])('$name', async ({ fingers, scale, title }) => {
+    vi.stubGlobal('visualViewport', Object.assign(new EventTarget(), { scale }));
+    await open('電源', '完了');
+    const touch = (type: string, x: number, touches: number) =>
+      act(async () => {
+        const at = { clientX: x, clientY: 200 };
+        const init = { touches: Array(touches).fill(at), changedTouches: [at] };
+        dialog()
+          ?.querySelector('section')
+          ?.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), init));
+      });
+    for (const count of fingers) await touch('touchstart', 300, count);
+    await touch('touchend', 100, 0);
+    expect(dialog()?.querySelector('h2')?.textContent).toBe(title);
+  });
+
+  it('タイトルを押してフォーカスがダイアログ自身に移っても、矢印のキーで移れる', async () => {
+    await open('電源', '完了');
+    await act(async () =>
+      dialog()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })),
+    );
+    expect(dialog()?.querySelector('h2')?.textContent).toBe('完了');
+  });
+
+  it('拡大している間に本文が差し替わっても、見ていた図の次へ移る', async () => {
+    await open('電源', '運転', '完了');
+    await act(async () => button('次へ')?.click());
+    await show(['電源', '運転', '完了'].map(photo).join('<hr>'));
+    await act(async () => button('次へ')?.click());
+    expect(dialog()?.querySelector('h2')?.textContent).toBe('完了');
+  });
+
+  it('1 つのリンクにある縦横のない画像は、後ろから読み込めても本文の順に移る', async () => {
+    vi.stubGlobal('fetch', async () => new Response());
+    await show(
+      '<p><a href="https://example.com"><img src="/files/1/a.png" alt="前の図"><img src="/files/1/b.png" alt="後ろの図"></a></p>',
+    );
+    for (const name of ['後ろの図', '前の図']) {
+      const image = document.querySelector<HTMLImageElement>(`img[alt="${name}"]`);
+      if (!image) throw new Error('画像がない');
+      Object.defineProperty(image, 'naturalWidth', { value: 640, configurable: true });
+      await act(async () => image.dispatchEvent(new Event('load')));
+    }
+    await act(async () => document.querySelector<HTMLElement>('.figure-zoom > button')?.click());
+    expect(dialog()?.querySelector('h2')?.textContent).toBe('前の図');
+    await act(async () => button('次へ')?.click());
+    expect(dialog()?.querySelector('h2')?.textContent).toBe('後ろの図');
+  });
+
+  it.each([
+    { name: '画像', figure: photo('完了'), focused: '「完了」を拡大' },
+    {
+      name: 'Mermaid の図',
+      figure: '<div class="mermaid"><svg viewBox="0 0 40 30"></svg></div>',
+      focused: '図 1 を拡大',
+    },
+  ])(
+    '移ってから閉じると、その図を見せ、フォーカスの戻る「拡大」を画面の中に残す（$name）',
+    async ({ figure, focused }) => {
+      const shown: [Element, ScrollLogicalPosition | undefined][] = [];
+      vi.stubGlobal('scrollBy', vi.fn());
+      Element.prototype.scrollIntoView = function (this: Element, arg) {
+        const { block } = arg as ScrollIntoViewOptions;
+        shown.push([this, block]);
+      };
+      vi.stubGlobal('fetch', async () => new Response());
+      await show(photo('電源') + figure);
+      await act(async () => document.querySelector<HTMLElement>('.figure-zoom > button')?.click());
+      await act(async () => button('次へ')?.click());
+      await act(async () => button('閉じる')?.click());
+      // 図を真ん中に見せたあと、図の上か下にある「拡大」が画面の外なら、見える所まで送る
+      await until(() => expect(shown).toHaveLength(2));
+      const last = document.querySelector(`[aria-label="${focused}"]`);
+      expect(document.activeElement).toBe(last);
+      expect(shown[0]?.[0]).toBe(last?.closest('.figure-zoom, .mermaid'));
+      expect(shown[1]?.[0]).toBe(last);
+      expect(shown.map(([, block]) => block)).toEqual(['center', 'nearest']);
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    },
   );
 });

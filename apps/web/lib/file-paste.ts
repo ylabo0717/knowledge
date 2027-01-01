@@ -28,29 +28,18 @@ export const attachLimits = (fileMaxMib: number) => ({
 });
 
 /**
- * 画面に出すファイルの名前を、渡した順に決める。taken（すでに出している名前）や、先に決めた名前と重なれば「（2 つ目）」を付けて見分ける。
- * スマホで撮った写真や貼り付けた画像は、どれも image.jpg や image.png になることがある。
- * 本文には同じ名前の画像をいくつでも並べられるので、番号は前に付けた続きから試す（2 から試し直すと、数の 2 乗の手間になる）
+ * 画面に出すファイルの名前。taken（すでに出している名前）と重なれば「（2 つ目）」を付けて見分ける。
+ * スマホで撮った写真や貼り付けた画像は、どれも image.jpg や image.png になることがある
  */
-export function distinctNames(
-  taken: Iterable<string>,
+export function distinctName(
+  name: string,
+  taken: ReadonlySet<string>,
   t: Words<'BodyEditor'>,
-): (name: string) => string {
-  const used = new Set(taken);
-  const next = new Map<string, number>();
-  return (name) => {
-    let number = next.get(name) ?? 2;
-    let shown = name;
-    while (used.has(shown)) shown = t('sameName', { name, number: number++ });
-    next.set(name, number);
-    used.add(shown);
-    return shown;
-  };
+): string {
+  let shown = name;
+  for (let number = 2; taken.has(shown); number++) shown = t('sameName', { name, number });
+  return shown;
 }
-
-/** 1 つだけ決めるとき */
-export const distinctName = (name: string, taken: Iterable<string>, t: Words<'BodyEditor'>) =>
-  distinctNames(taken, t)(name);
 
 /**
  * 貼り付けた・落としたファイルから、送るものを選ぶ。ファイルがなければ null で、エディターの既定の動きに任せる。
@@ -67,9 +56,10 @@ export function planFilePaste(
   if (files.length === 0) return null;
   const uploads: PendingUpload[] = [];
   const rejected: FilePastePlan['rejected'] = [];
-  const distinct = distinctNames(shownNames, t);
+  const taken = new Set(shownNames);
   for (const file of files) {
-    const name = distinct(file.name);
+    const name = distinctName(file.name, taken, t);
+    taken.add(name);
     const max = file.type.startsWith('image/') ? IMAGE_MAX_BYTES : fileMaxMib * MIB;
     if (file.size === 0) {
       rejected.push({ reason: 'empty', message: t('emptyFile', { name }) });

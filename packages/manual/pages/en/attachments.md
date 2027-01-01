@@ -19,8 +19,10 @@ When you attach an image, the editor inserts Markdown for it. Deleting that Mark
 ![Image Markdown in the editor, with a small copy of the image below it and Edit image and Preview highlighted](/manual/en/attachments-added.png)
 
 1. To move the image, cut its Markdown and paste it in the new location.
-2. Select **Edit image** to crop the image, add arrows, or pixelate part of it.
+2. Select **Edit image** to crop or rotate the image, add arrows, numbers, or short text, or pixelate part of it.
 3. Select **Preview** to see the image at the size readers see.
+
+If a photo is sideways, select **Rotate 90° right** in the editing window. To add step numbers, select **Number**, then select each spot on the image in order. To add a short label, select **Text**, enter the text in the box, then select a spot on the image. Drag a number or label to move it.
 
 Animated PNG and WebP images can't be edited here because editing would remove the animation. Keep the original image to preserve the motion.
 
@@ -32,9 +34,9 @@ Readers see the original image until you publish again. Past versions and other 
 
 ## Describe an image
 
-When you attach an image, its file name is used as the description. Screen readers read the description to people who can't see the image. Replace `IMG_1001` in `![IMG_1001](...)` with text that says what the image shows. If the image is only decorative, leave the description empty, as in `![](...)`, and screen readers will skip it.
+Image descriptions are optional. You can publish without them.
 
-If any descriptions are still file names, you'll see them when you review the note before publishing. Select an image name to go to its description. You can also publish without changing them.
+If you write a description, screen readers read it to people who can't see the image. To write one, replace `IMG_1001` in `![IMG_1001](...)` with text that says what the image shows. When you review the note before publishing, select **Write descriptions** to go back to that place.
 
 ## Choose how to display videos and documents
 

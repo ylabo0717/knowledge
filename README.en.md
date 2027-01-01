@@ -16,6 +16,7 @@ knowledge is a self-hosted Markdown notebook. Write everyday notes and share the
 - **AI agents.** MCP clients such as Claude Code and Claude Desktop can search, read, and write notes with your permissions. AI contributions are labeled.
 - **Feedback.** See reader and view counts, likes, comments, and links from other notes.
 - **Version history.** Compare changes and restore an earlier version at any time.
+- **No data collection.** There is no mechanism to send usage data to the developers, not even anonymous statistics. We promise in [What we include and what we don't](./SCOPE.en.md) that we will never add one.
 
 ![Note writing screen. Draft on the left, preview on the right](./docs/images/write.en.png)
 

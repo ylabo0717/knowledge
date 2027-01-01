@@ -220,6 +220,14 @@ describe.each(['docker-compose.yml', '.claude/skills/verify-knowledge/compose.ve
   },
 );
 
+describe('手元でメールを受け取る Mailpit', () => {
+  it('最新の版を GitHub へ黙って問い合わせさせない', () => {
+    expect(service('docker-compose.yml', 'mailpit')).toMatch(
+      /^ {6}MP_DISABLE_VERSION_CHECK: "true"$/m,
+    );
+  });
+});
+
 describe('手元で直に動かす画面と API', () => {
   it('pnpm dev・pnpm start・検証のスクリプトは、その機械の中だけで待ち受ける', () => {
     const { dev, start } = JSON.parse(read('apps/web/package.json')).scripts;

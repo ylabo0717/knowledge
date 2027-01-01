@@ -337,6 +337,20 @@ test('特大で表を右端まで送っても、申請番号と同じ行の氏�
   }
 });
 
+// だれでも気軽に公開できることを守る（SCOPE.md）。押す回数か必須の入力が増えるとここで落ちる。手順を足して通さず、増えない形に変える
+test('トップから 3 回押して本文だけを書けば、全員に公開できる', async ({ writer, reader }) => {
+  await writer.getByRole('banner').getByRole('link', { name: '書く' }).click();
+  const body = unique('本文だけのノート');
+  await writer.getByRole('textbox', { name: '本文' }).fill(body);
+  await writer.getByRole('button', { name: '公開設定へ' }).click();
+  await writer.getByRole('dialog').getByRole('button', { name: '全員に公開' }).click();
+  await expect(writer.getByRole('button', { name: '編集を続ける' })).toBeVisible();
+
+  const path = new URL(writer.url()).pathname.replace(/\/edit$/, '');
+  await reader.goto(path);
+  await expect(reader.getByRole('article')).toContainText(body);
+});
+
 // 戻る・進むと、隠れて残った前の画面の関わりは本物のブラウザーでしか再現しないので、ここで確かめる
 test('新しく書いたノートが、「戻る」で来た自分のノートの一覧に出る', async ({ writer }) => {
   await writer.goto('/me/notes');
@@ -910,6 +924,64 @@ test('本文の画像を切り抜いてモザイクを付けると、その画�
 
   await body.press('ControlOrMeta+z');
   await expect.poll(imageUrl).toBe(original);
+});
+
+test('横向きの写真を回し、番号と文字を置いて動かすと、回した向きの画像に替わる', async ({
+  writer,
+}) => {
+  await write(writer, unique('写真の手順'), '写真を入れます。');
+  const body = writer.getByRole('textbox', { name: '本文' });
+  await writer.locator('input[type="file"]').setInputFiles({
+    name: '写真.png',
+    mimeType: 'image/png',
+    buffer: await writer.screenshot({
+      scale: 'css',
+      clip: { x: 0, y: 0, width: 800, height: 400 },
+    }),
+  });
+  const imageUrl = async () => (await body.innerText()).match(/\/files\/[^)\s]+/)?.[0] ?? '';
+  await writer.setViewportSize({ width: 390, height: 844 });
+  await writer.getByRole('button', { name: '画像を編集' }).click();
+  const original = await imageUrl();
+  const dialog = writer.getByRole('dialog', { name: '画像を編集' });
+  const image = dialog.getByRole('img', { name: '編集中の画像' });
+  const at = async (x: number, y: number) => {
+    const box = await image.boundingBox();
+    if (box === null) throw new Error('画像が見えていない');
+    return [box.x + x * box.width, box.y + y * box.height] as const;
+  };
+
+  await dialog.getByRole('button', { name: '右に 90 度回転' }).click();
+  await expect(image).toHaveAttribute('width', '400');
+  await dialog.getByRole('button', { name: '番号' }).click();
+  await writer.mouse.click(...(await at(0.5, 0.2)));
+  await dialog.getByRole('button', { name: '文字' }).click();
+  // 何も書かずに押すと、文字の欄へ移る
+  await writer.mouse.click(...(await at(0.5, 0.5)));
+  const label = dialog.getByRole('textbox', { name: '画像に入れる文字' });
+  await expect(label).toBeFocused();
+  await writer.keyboard.type('ここを押す');
+  await writer.mouse.click(...(await at(0.5, 0.5)));
+  await expect(label).toHaveValue('');
+  // 置いた文字を引いて動かすのは、1 回の編集
+  await writer.mouse.move(...(await at(0.5, 0.5)));
+  await writer.mouse.down();
+  await writer.mouse.move(...(await at(0.5, 0.8)), { steps: 3 });
+  await writer.mouse.up();
+  const undo = dialog.getByRole('button', { name: '元に戻す' });
+  const redo = dialog.getByRole('button', { name: 'やり直す' });
+  for (let edits = 4; edits > 0; edits--) await undo.click();
+  await expect(undo).toBeDisabled();
+  await expect(image).toHaveAttribute('width', '800');
+  for (let edits = 4; edits > 0; edits--) await redo.click();
+  await expect(redo).toBeDisabled();
+
+  await dialog.getByRole('button', { name: '変更を反映' }).click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(imageUrl).not.toBe(original);
+  // PNG の幅と高さは、先頭の IHDR のチャンクにある
+  const png = await (await writer.request.get(await imageUrl())).body();
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([400, 800]);
 });
 
 test('公開範囲を広げる前に、見える版と未公開の変更とコメントを確かめられ、広げても確定した版だけが見える', async ({

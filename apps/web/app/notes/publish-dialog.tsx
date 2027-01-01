@@ -68,7 +68,7 @@ import {
 } from '../../lib/autosave';
 import { bodyLang } from '../../lib/body-words';
 import { endSentence } from '../../lib/end-sentence';
-import { distinctNames, noteTitleFromHtml } from '../../lib/file-paste';
+import { noteTitleFromHtml } from '../../lib/file-paste';
 import type { Rendered } from '../../lib/preview-updates';
 import {
   type AttachmentRef,
@@ -91,17 +91,7 @@ import { useNoteWords } from '../../lib/use-note-words';
 import { BodyHtml } from '../body-html';
 import { CopyLink } from '../copy-link';
 import { FailureMessage } from '../failure-message';
-import {
-  actions,
-  aiBadge,
-  alert,
-  hint,
-  linkButton,
-  noticeBox,
-  plainChip,
-  tagList,
-  textLink,
-} from '../styles';
+import { actions, aiBadge, alert, hint, linkButton, plainChip, tagList, textLink } from '../styles';
 import { PublishCheckUsage } from '../usage-recorders';
 import { type CommentsSetting, CommentsSwitch, useCommentsSetting } from './comments-setting';
 import { DraftRelations, isUnseen } from './draft-relations';
@@ -612,13 +602,6 @@ function Confirming({
           </div>
         )}
         {preview && <UnresolvedLinks html={preview.converted} />}
-        {shown && !stale && (
-          <UndescribedImages
-            markdown={session.draft.markdown}
-            busy={busy}
-            onDescribe={onDescribe}
-          />
-        )}
         {check.kind === 'pending' && (
           <p role="status" className={`m-0 ${hint}`}>
             {t('checkingBody')}
@@ -694,6 +677,13 @@ function Confirming({
           </section>
         )}
         {note === null && <p className={`m-0 ${hint}`}>{t('saving')}</p>}
+        {shown && !stale && (
+          <UndescribedImages
+            markdown={session.draft.markdown}
+            busy={busy}
+            onDescribe={onDescribe}
+          />
+        )}
       </section>
       <div className={`${actions} justify-end`}>
         <DialogClose>{t('cancel')}</DialogClose>
@@ -860,7 +850,10 @@ function UnresolvedLinks({ html }: { html: string }) {
   );
 }
 
-/** 説明がファイル名のままの画像。飾りの画像や、ファイル名で足りる画像もあるので、知らせるだけで公開は止めない */
+/**
+ * 説明がファイル名のままの画像があるとき、説明を書けることを添える。書くかどうかは自由で、気軽に公開できることを優先する。
+ * 直すべき問題に見えないよう、警告の並ぶ上ではなく中身の最後に、枠も画像の一覧も付けずに出す
+ */
 function UndescribedImages({
   markdown,
   busy,
@@ -871,31 +864,14 @@ function UndescribedImages({
   onDescribe: (image: UndescribedImage) => void;
 }) {
   const t = useTranslations('Publish');
-  const tBody = useTranslations('BodyEditor');
-  const images = useMemo(() => {
-    const distinct = distinctNames([], tBody);
-    return undescribedImages(markdown).map((image) => ({
-      image,
-      name: distinct(image.description),
-    }));
-  }, [markdown, tBody]);
-  if (images.length === 0) return null;
+  const first = useMemo(() => undescribedImages(markdown)[0], [markdown]);
+  if (first === undefined) return null;
   return (
-    <div role="note" className={noticeBox}>
-      <p className="mt-0 mb-2">{t('undescribedImages')}</p>
-      <div className={actions}>
-        {images.map(({ image, name }) => (
-          <Button
-            key={image.from}
-            size="small"
-            disabled={busy}
-            aria-label={t('describeImage', { name })}
-            onClick={() => onDescribe(image)}
-          >
-            {name}
-          </Button>
-        ))}
-      </div>
+    <div role="note" className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <p className={`m-0 ${hint}`}>{t('undescribedImages')}</p>
+      <Button size="small" disabled={busy} onClick={() => onDescribe(first)}>
+        {t('describeImage')}
+      </Button>
     </div>
   );
 }

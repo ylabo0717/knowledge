@@ -70,9 +70,7 @@ oracleProperty({
   label: ({ file, edit, place }) => `${file.filename}・${edit}・${place}`,
   model: ({ file, edit, place }) => {
     if (file.first === null || !edits[edit].named || !places[place].image) return [];
-    const description = edit === '拡張子まで書く' ? file.filename : file.first;
     return Array.from({ length: place === '同じ画像が2つ' ? 2 : 1 }, () => ({
-      description,
       前: '![',
       後: `](/files/${ID}/`,
       範囲を消した説明: '![](',
@@ -86,8 +84,7 @@ oracleProperty({
       );
       observe(
         '挙げた画像',
-        undescribedImages(doc).map(({ from, to, description }) => ({
-          description,
+        undescribedImages(doc).map(({ from, to }) => ({
           前: doc.slice(from - 2, from),
           後: doc.slice(to, to + `](/files/${ID}/`.length),
           範囲を消した説明: `${doc.slice(from - 2, from)}${doc.slice(to, to + 2)}`,

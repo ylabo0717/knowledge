@@ -16,7 +16,7 @@ import { LinkPreviewPopover, type PreviewTarget } from './link-preview';
  * 読む画面の本文。公開時に変換して保存した HTML（変換も無害化も API が公開時に済ませたもの）を出し、読む画面で次を足す。
  * 公開時の変換は変えないので、前に公開したノートにもそのまま効く（公開し直さなくてよい）。
  * - 図（縦横の書いてある画像、読み込めた画像、Mermaid の図）に「拡大」のボタンを付け、押すと図を拡大するダイアログを開く。リンクのない画像は、画像を押しても開く。
- *   リンク付きの画像は、画像を押せばリンクへ移り、拡大はボタンでだけ開く。閉じたら「拡大」へフォーカスを戻し、図をもとの高さに見せる
+ *   リンク付きの画像は、画像を押せばリンクへ移り、拡大はボタンでだけ開く。閉じたら「拡大」へフォーカスを戻し、図をもとの高さに見せる（前後の図へ移っていれば、最後に見た図を見せる）
  * - 本文の幅に収まらず横に送る領域（表・コード・数式）は、Tab で止まって矢印のキーで送れるようにし、続きのある側の端を薄くする。
  *   表は、項目名がそろった細い先頭列を左に固定する
  * - 内部リンクの後ろの「概要」（読む画面が読めたリンク先にだけ HTML に足したもの。lib/link-previews.ts）を押すと、
@@ -49,8 +49,8 @@ export function ReadingBody({
   // 押したときに読むので、描き直しで付け直さないよう ref に置く
   const previewsById = useRef(new Map<string, LinkPreview>());
   previewsById.current = new Map(previews.map((p) => [p.id, p]));
-  // 拡大を開いたときの「拡大」のボタンの高さ。閉じたあと、図を同じ高さに見せる
-  const openedAt = useRef(0);
+  // 拡大を開いたときの「拡大」のボタンと、その高さ。閉じたあと、図を同じ高さに見せる
+  const openedAt = useRef<{ trigger: HTMLElement; top: number } | null>(null);
 
   // 読み上げに、押した「概要」の下見が開いているかを伝える（ボタンは HTML に書いたもので、部品のトリガーではない）
   useEffect(() => {
@@ -92,8 +92,10 @@ export function ReadingBody({
       const found = clicked && zoomTargetOf(clicked, t);
       if (found === null) return;
       event.preventDefault();
-      openedAt.current = found.trigger.getBoundingClientRect().top;
-      setTarget(found);
+      const { trigger } = found;
+      openedAt.current = { trigger, top: trigger.getBoundingClientRect().top };
+      const all = zoomButtons(el);
+      setTarget({ ...found, index: all.indexOf(trigger), count: all.length });
       setOpen(true);
     };
     el.addEventListener('click', onClick);
@@ -107,6 +109,18 @@ export function ReadingBody({
       el.removeEventListener('click', onClick);
     };
   }, [html, t, cards, locale, scrollId]);
+
+  // 画像はあとから読み込めて「拡大」が増えることがあるので、移るたびに数え直す
+  const moveFigure = (by: -1 | 1) => {
+    if (target === null || body.current === null) return;
+    const all = zoomButtons(body.current);
+    const at = all.indexOf(target.trigger);
+    // 開いている間に本文が差し替わると、ボタンは別物になる。そのときは前に数えた位置から移る
+    const index = (at === -1 ? target.index : at) + by;
+    const button = all[index];
+    const next = button && zoomTargetOf(button, t);
+    if (next) setTarget({ ...next, index, count: all.length });
+  };
 
   return (
     <>
@@ -129,10 +143,18 @@ export function ReadingBody({
         target={target}
         open={open}
         onOpenChange={setOpen}
+        onMove={moveFigure}
         onClosed={() => {
+          if (target === null || openedAt.current === null) return;
+          const { trigger, top } = openedAt.current;
           // 開いている間に上の欄（コメントなど）が読み込まれて図の位置がずれても、開いたときと同じ高さに図を見せる
-          if (target)
-            window.scrollBy(0, target.trigger.getBoundingClientRect().top - openedAt.current);
+          if (target.trigger === trigger)
+            window.scrollBy(0, trigger.getBoundingClientRect().top - top);
+          else {
+            target.trigger.closest('.figure-zoom, .mermaid')?.scrollIntoView({ block: 'center' });
+            // 画面より縦に長い図では、図の上か下にある、フォーカスの戻る「拡大」が外に出るので、見える所まで送る
+            target.trigger.scrollIntoView({ block: 'nearest' });
+          }
         }}
       />
     </>
@@ -214,7 +236,11 @@ function addZoomButtons(body: HTMLElement, t: Words<'Figure'>, locale: Locale): 
     const button = zoomButton(label, t, locale);
     button.dataset.image = String(index);
     if (images.length > 1) button.textContent = label;
-    wrapper.append(button);
+    // あとから読み込めた画像のボタンも、画像と同じ順に並べる
+    const later = [...wrapper.querySelectorAll<HTMLElement>('button[data-image]')].find(
+      (other) => Number(other.dataset.image) > index,
+    );
+    wrapper.insertBefore(button, later ?? null);
     if (
       images.length > 1 ||
       (img.width || img.naturalWidth) < 100 ||
@@ -242,6 +268,12 @@ function addZoomButtons(body: HTMLElement, t: Words<'Figure'>, locale: Locale): 
   return () => stop.abort();
 }
 
+/** 本文の図の「拡大」を、出てくる順に集める。折りたたみの中で見えていない図は数えない */
+const zoomButtons = (body: HTMLElement) =>
+  [...body.querySelectorAll<HTMLElement>(`.${BUTTON}`)].filter(
+    (button) => button.closest('details:not([open])') === null,
+  );
+
 function zoomButton(label: string, t: Words<'Figure'>, locale: Locale): HTMLButtonElement {
   const button = document.createElement('button');
   button.type = 'button';
@@ -268,7 +300,10 @@ function originalSize(image: HTMLImageElement): { width: number; height: number 
 /**
  * 押された所（clicked）が図か「拡大」なら、拡大して見せる図。リンク付きの画像そのものはリンクに任せる（null）
  */
-function zoomTargetOf(clicked: Element, t: Words<'Figure'>): ZoomTarget | null {
+function zoomTargetOf(
+  clicked: Element,
+  t: Words<'Figure'>,
+): Omit<ZoomTarget, 'index' | 'count'> | null {
   const button = clicked.closest<HTMLElement>(`.${BUTTON}`);
   const image =
     button?.parentElement?.querySelectorAll('img')[Number(button.dataset.image)] ??

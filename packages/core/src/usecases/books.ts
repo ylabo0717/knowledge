@@ -246,8 +246,7 @@ export async function deleteBook(
   return { kind: (await deps.books.findById(id)) === null ? 'not_found' : 'conflict' };
 }
 
-/** 公開の本か、自分の本 */
-export async function readableBook(
+async function readableBook(
   deps: Pick<BookDeps, 'books'>,
   viewer: Viewer,
   id: string,

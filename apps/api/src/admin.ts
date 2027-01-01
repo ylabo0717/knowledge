@@ -53,12 +53,10 @@ import {
   rotateWebhookSecret,
   type SemanticIndexReport,
   type SemanticSearchSettingsView,
-  type SiteGuideView,
   type SsoSettingsView,
   semanticIndexStatus,
   sendTestMail,
   setUserDisabled,
-  startHereTitle,
   transferUserNotes,
   type User,
   updateAnnouncement,
@@ -70,7 +68,6 @@ import {
   updateSiteSettings,
   updateSsoSettings,
   updateUsageRecordSettings,
-  type Viewer,
   type Webhook,
 } from '@knowledge/core';
 import { z } from 'zod';
@@ -191,10 +188,6 @@ const toWebhookOutput = (hook: Webhook): z.input<typeof webhook> => ({
  * 一覧は 1 件多く読んで、続きがあるかを決める
  */
 export function adminRouter(deps: AppDeps) {
-  const withStartTitle = async (viewer: Viewer, guide: SiteGuideView) => ({
-    ...guide,
-    startHereTitle: await startHereTitle(deps, viewer, guide.startHere),
-  });
   return {
     notes: {
       get: os.admin.notes.get.use(signedIn(deps)).handler(async ({ context, input, errors }) => {
@@ -417,7 +410,7 @@ export function adminRouter(deps: AppDeps) {
       get: os.admin.siteGuide.get.use(signedIn(deps)).handler(async ({ context, errors }) => {
         const guide = await getSiteGuide(deps, context.viewer);
         if (guide === 'forbidden') throw errors.FORBIDDEN();
-        return withStartTitle(context.viewer, guide);
+        return guide;
       }),
       update: os.admin.siteGuide.update
         .use(signedIn(deps))
@@ -426,17 +419,13 @@ export function adminRouter(deps: AppDeps) {
           const result = await updateSiteGuide(deps, context.viewer, next, base);
           switch (result.kind) {
             case 'saved':
-              return withStartTitle(context.viewer, result.view);
+              return result.view;
             case 'forbidden':
               throw errors.FORBIDDEN();
             case 'changed':
-              throw errors.CONFLICT({
-                data: { current: await withStartTitle(context.viewer, result.current) },
-              });
+              throw errors.CONFLICT({ data: { current: result.current } });
             case 'too_complex':
               throw errors.BODY_TOO_COMPLEX();
-            case 'start_unavailable':
-              throw errors.START_HERE_UNAVAILABLE();
           }
         }),
     },
