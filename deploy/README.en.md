@@ -408,6 +408,11 @@ tar -xzf knowledge-<version>.tar.gz -C . --strip-components=1
 
 Compare the new `.env.example` with current `.env` to check for added settings. Pull new images and apply updates while keeping services running. Re-reading configuration files like `Caddyfile` requires a final restart.
 
+When updating from v0.2.0 or earlier, if you added services or published ports in `compose.override.yaml`, specify `networks` before the next step. The network that connects the services has changed, and services without this setting can no longer communicate with knowledge.
+
+- For services that communicate with knowledge, specify `networks: [inside]`.
+- For services that also communicate with external networks, and for services where you added `ports`, specify `networks: [inside, outside]`.
+
 ```bash
 docker compose pull
 docker compose up -d

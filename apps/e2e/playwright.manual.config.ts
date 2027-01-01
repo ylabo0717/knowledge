@@ -12,7 +12,6 @@ export default defineConfig({
   projects: undefined,
   webServer: [],
   globalSetup: './manual/setup.ts',
-  globalTeardown: undefined,
   // 前のページのノートを片付けてから、次を撮る
   workers: 1,
   fullyParallel: false,

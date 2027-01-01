@@ -129,7 +129,11 @@ export async function openAt(page: Page, path: string, time: Date) {
 /** browser でこれから開くすべてのタブで、ボタンが動き出すまで待ち、外への要求を書き残すようにする */
 export const watchPagesIn = (browser: Browser) =>
   browser.on('context', (context) => {
-    context.on('page', waitForButtons);
+    context.on('page', (page) => {
+      waitForButtons(page);
+      // WebSocket は request では届かない
+      page.on('websocket', (socket) => recordBrowserRequest(socket.url()));
+    });
     context.on('request', (request) => recordBrowserRequest(request.url()));
   });
 

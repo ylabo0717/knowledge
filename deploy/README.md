@@ -408,6 +408,11 @@ tar -xzf knowledge-<version>.tar.gz -C . --strip-components=1
 
 新しい `.env.example` と現在の `.env` を比較し、追加された設定がないか確認する。サービスを稼働させたまま新しいイメージを取得し、更新を適用する。`Caddyfile` などの設定ファイルを読み直すには、最後の再起動が必要である。
 
+v0.2.0 以前から更新する場合、`compose.override.yaml` で追加したサービスや公開したポートがあれば、次の手順の前に `networks` を指定する。サービス同士をつなぐネットワークが変わり、指定のないサービスは knowledge と通信できなくなるためである。
+
+- knowledge と通信するサービスには `networks: [inside]` を指定する。
+- 外部とも通信するサービスと、`ports` を追加したサービスには `networks: [inside, outside]` を指定する。
+
 ```bash
 docker compose pull
 docker compose up -d
