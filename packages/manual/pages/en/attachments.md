@@ -34,9 +34,9 @@ Readers see the original image until you publish again. Past versions and other 
 
 ## Describe an image
 
-When you attach an image, its file name is used as the description. Screen readers read the description to people who can't see the image. Replace `IMG_1001` in `![IMG_1001](...)` with text that says what the image shows. If the image is only decorative, leave the description empty, as in `![](...)`, and screen readers will skip it.
+Image descriptions are optional. You can publish without them.
 
-If any descriptions are still file names, you'll see them when you review the note before publishing. Select an image name to go to its description. You can also publish without changing them.
+If you write a description, screen readers read it to people who can't see the image. To write one, replace `IMG_1001` in `![IMG_1001](...)` with text that says what the image shows. Select **Write descriptions** at the end of the publishing review to go back to that place.
 
 ## Choose how to display videos and documents
 

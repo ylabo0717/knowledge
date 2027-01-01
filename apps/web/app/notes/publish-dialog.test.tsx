@@ -1010,12 +1010,12 @@ it('担当にした人が読める人にいなければ、公開の前に名前�
 
 const PHOTO = '/files/01a6b7c2-3456-4789-8abc-0123456789ab';
 
-it('説明がファイル名のままの画像を公開の確認で知らせ、選ぶと確認を閉じてその説明を渡す。公開は止めない', async () => {
+it('説明がファイル名のままの画像があれば、説明を書けることを公開の確認の最後に添え、押すと最初の画像の説明へ戻る。書かなくても公開できる', async () => {
   const described = vi.fn(() => null);
   await show(
     unpublished({
       visibility: 'public',
-      markdown: `![image](${PHOTO}/image.png)\n\n![image](${PHOTO}/image.png)\n\n![](${PHOTO}/c.png)`,
+      markdown: `![](${PHOTO}/c.png)\n\n![image](${PHOTO}/image.png)\n\n![image](${PHOTO}/image.png)`,
     } as Partial<Draft>),
     undefined,
     false,
@@ -1025,18 +1025,21 @@ it('説明がファイル名のままの画像を公開の確認で知らせ、�
   );
   await press('公開設定へ');
   const dialog = () => document.querySelector('[role=dialog]');
-  expect(dialog()?.textContent).toContain('画像の説明がファイル名のままです');
+  const review = dialog()?.querySelector('section[aria-label]');
+  expect(review?.lastElementChild?.textContent).toBe(
+    '画像に説明を付けられます（任意）。付けなくても、このまま公開できます。説明を書く',
+  );
   const confirm = [...(dialog()?.querySelectorAll('button') ?? [])].at(-1);
   expect([confirm?.textContent, confirm?.disabled]).toEqual(['全員に公開', false]);
-  await press('image（2 つ目）');
+  await press('説明を書く');
   expect(dialog()).toBeNull();
   expect(described).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ from: 67, description: 'image' }),
+    expect.objectContaining({ from: 58, description: 'image' }),
   );
 });
 
 it('非公開にするか、画像に説明があれば、説明の知らせは出さない', async () => {
   await show(unpublished({ markdown: `![image](${PHOTO}/image.png)` }));
   await press('公開設定へ');
-  expect(document.body.textContent).not.toContain('画像の説明がファイル名のまま');
+  expect(document.body.textContent).not.toContain('画像に説明を付けられます');
 });

@@ -14,7 +14,7 @@ vi.mock('../usage-recorders', () => ({ PublishCheckUsage: () => null }));
 
 const PHOTO = '/files/01a6b7c2-3456-4789-8abc-0123456789ab/IMG_1001.jpg';
 const state = initialAutosave(note(1, `![IMG_1001](${PHOTO})`));
-const ways = ['キャンセル', 'IMG_1001'] as const;
+const ways = ['キャンセル', '説明を書く'] as const;
 const fields = ['なし', 'タイトル'] as const;
 
 /** 確認を続けて開き、1 回ごとに違う閉じ方をする */
@@ -36,7 +36,7 @@ oracleProperty({
   label: ({ wrote, closes }) => `${wrote}・${closes.join('→')}`,
   model: ({ wrote, closes }) =>
     closes.map((way) =>
-      way === 'IMG_1001' ? '本文' : wrote === 'タイトル' ? 'タイトル' : '公開設定へ',
+      way === '説明を書く' ? '本文' : wrote === 'タイトル' ? 'タイトル' : '公開設定へ',
     ),
   driver: async ({ wrote, closes }, observe) => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -99,7 +99,7 @@ oracleProperty({
   calibrations: [
     {
       name: '画像を選んだことを、次に閉じるときまで覚えている',
-      history: { enumerated: 'タイトル・IMG_1001→キャンセル' },
+      history: { enumerated: 'タイトル・説明を書く→キャンセル' },
       law: '閉じたあとの行き先',
       corrupt: (trace) => trace.map((o) => ({ ...o, value: '本文' })),
     },
