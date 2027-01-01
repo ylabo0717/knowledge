@@ -299,7 +299,8 @@ async function run({ kind, condition, selected, lacks, answer }: Given) {
     const canSend = () =>
       button('付ける')?.matches(':not(:disabled, [aria-disabled=true])') ?? false;
     const sendable = canSend();
-    if (lacks !== '相手') await settle(() => finder?.click());
+    await settle(() => finder?.click());
+    if (lacks === '相手') await press('選び直す');
     const chosenAt = focused();
     const chosen = items();
     const select = dialog()?.querySelector<HTMLElement>('[role=combobox]');
