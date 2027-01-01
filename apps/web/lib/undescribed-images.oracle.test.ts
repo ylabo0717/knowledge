@@ -12,6 +12,10 @@ const files = [
   { filename: '動き.v2.gif', contentType: 'image/gif', first: '動き.v2' },
   { filename: '図.drawio.svg', contentType: 'image/svg+xml', first: '図' },
   { filename: '100%.png', contentType: 'image/png', first: '100%' },
+  { filename: 'www.example.com.png', contentType: 'image/png', first: 'www.example.com' },
+  { filename: 'user@example.com.png', contentType: 'image/png', first: 'user@example.com' },
+  { filename: '写真.jfif', contentType: 'image/jpeg', first: '写真' },
+  { filename: '拡張子なし', contentType: 'image/jpeg', first: '拡張子なし' },
   { filename: '操作.mp4', contentType: 'video/mp4', first: null },
   { filename: '資料.pdf', contentType: 'application/pdf', first: null },
 ];
@@ -60,7 +64,7 @@ oracleProperty({
       '貼った画像の説明が、貼ったときのまま（拡張子のありなしを問わない）なら、表示される画像 1 つにつき 1 件、説明の文字のちょうどの範囲と一緒に挙げる。説明を空にしたか書き換えた画像、画像でない添付、コードの中、ほかのサイトの画像は挙げない',
     authority: 'issue #555 の完了条件（V08）',
     limits:
-      '名前 9 通り（逃がす記号・2 つの拡張子・% を含む）、説明の変え方 5 通り、置き場所 8 通り。書き手が自分で付けた説明がファイル名と同じ場合は、見分けられないので挙げる',
+      '名前 13 通り（逃がす記号・2 つの拡張子・%・アドレスの形・拡張子なしを含む）、説明の変え方 5 通り、置き場所 8 通り。書き手が自分で付けた説明がファイル名と同じ場合は、見分けられないので挙げる',
   },
   histories,
   label: ({ file, edit, place }) => `${file.filename}・${edit}・${place}`,
