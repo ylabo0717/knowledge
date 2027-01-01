@@ -23,6 +23,9 @@ const OWN = Object.entries({
   'border-collapse': /^separate$/,
   'border-radius': /^0px$/,
   'min-width': /^(auto|0px)$/,
+  display: /^inline$/,
+  'flex-direction': /^row$/,
+  gap: /^normal/,
   'text-decoration-line': /^none$/,
   'vertical-align': /^baseline$/,
   // 貼った先の既定の余白を打ち消すので、いつも書く
