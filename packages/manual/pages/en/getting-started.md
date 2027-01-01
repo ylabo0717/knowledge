@@ -15,7 +15,7 @@ Press Tab on the home page to reveal **Skip to notes**. Press Enter to move to t
 3. Select your profile icon to open the menu. You'll find your notes and settings here.
 4. Select **Write** to start a new note.
 
-On your first visit, **New here?** appears above the list. Select **Read about this site** to learn what the site is for and what to write about. Once you open or dismiss the welcome message, it won't appear again. If an admin has chosen a note or book to read first, its title appears here too, and the message stays until you close it.
+On your first visit, **New here?** appears above the list. Select **Read about this site** to learn what the site is for and what to write about. Once you open or dismiss the welcome message, it won't appear again.
 
 ## Read a note
 

@@ -1,4 +1,4 @@
-import { siteGuideReader, startHereFor } from '@knowledge/core';
+import { siteGuideReader } from '@knowledge/core';
 import { requireScope, signedIn } from './authenticate.js';
 import { type AppDeps, os } from './context.js';
 
@@ -8,11 +8,5 @@ export const siteGuideRouter = (deps: AppDeps) => {
   return os.siteGuide
     .use(signedIn(deps))
     .use(requireScope)
-    .handler(async ({ context, input }) => {
-      const [page, startHere] = await Promise.all([
-        read(input.locale),
-        startHereFor(deps, context.viewer),
-      ]);
-      return { ...page, startHere };
-    });
+    .handler(async ({ input }) => read(input.locale));
 };

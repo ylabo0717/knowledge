@@ -810,8 +810,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     'PATCH /admin/settings/site-guide': {
       ja: 'a',
       en: 'b',
-      startHere: null,
-      base: { ...SITE_GUIDE_TEMPLATES, startHere: null },
+      base: SITE_GUIDE_TEMPLATES,
     },
     'PATCH /admin/settings/announcement': {
       message: 'x',
