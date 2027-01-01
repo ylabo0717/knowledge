@@ -977,11 +977,12 @@ export async function previewMarkdown(
   );
   if (rendered === null) return { kind: 'too_complex' };
   const ownerId = draft?.ownerId ?? viewer.userId;
-  const mentions = rendered.mentions.flatMap(({ userId }) =>
-    called
-      .filter((user) => user.userId === userId && userId !== ownerId)
-      .map(({ handle, displayName }) => ({ id: userId, handle, displayName, disabled: false })),
-  );
+  const people = new Map(called.map((user) => [user.userId, user]));
+  const mentions = rendered.mentions.flatMap(({ userId }) => {
+    const user = userId === ownerId ? undefined : people.get(userId);
+    if (!user) return [];
+    return [{ id: userId, handle: user.handle, displayName: user.displayName, disabled: false }];
+  });
   return { kind: 'rendered', html: rendered.html, mentions };
 }
 

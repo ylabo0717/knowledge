@@ -1,11 +1,11 @@
 import { useTranslations } from 'next-intl';
 import { useMemo } from 'react';
-import { Button } from '../../../components/ui/button';
 import { browserApi, type NoteDraft } from '../../../lib/api';
 import { type Audience, unreadableMentions } from '../../../lib/audience';
 import { type Check, useCheck } from '../../../lib/use-check';
-import { alert, hint } from '../../styles';
+import { hint } from '../../styles';
 import { UnreadableMentions } from '../unreadable-mentions';
+import { SectionRetry } from './section';
 
 type People = NoteDraft['readers'];
 
@@ -64,10 +64,9 @@ export function PublishedMentions({
   }
   if (mentions?.kind === 'failed') {
     return (
-      <div role="alert" className={alert}>
-        <p className="mt-0 mb-2">{t('failed')}</p>
-        <Button onClick={mentions.retry}>{t('retry')}</Button>
-      </div>
+      <SectionRetry pending={false} onRetry={mentions.retry}>
+        {t('failed')}
+      </SectionRetry>
     );
   }
   if (!mentions) return;

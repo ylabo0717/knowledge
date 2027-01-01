@@ -241,6 +241,9 @@ export function VisibilityControl({
     return true;
   }
 
+  const chooseReader = (person: NoteDraft['readers'][number], reads: boolean) =>
+    choose({ ...chosen, readers: withPerson(chosen.readers, person, reads) });
+
   async function apply() {
     if (sending.current) return;
     if (gained !== null) {
@@ -356,9 +359,7 @@ export function VisibilityControl({
                 kind="Readers"
                 people={chosen.readers}
                 busy={busy}
-                onChoose={(person, reads) =>
-                  choose({ ...chosen, readers: withPerson(chosen.readers, person, reads) })
-                }
+                onChoose={chooseReader}
               />
             )}
             <PublishedMentions
@@ -366,9 +367,7 @@ export function VisibilityControl({
               audience={chosen}
               coEditors={coEditors}
               busy={busy}
-              onAdd={(person) =>
-                choose({ ...chosen, readers: withPerson(chosen.readers, person, true) })
-              }
+              onAdd={(person) => chooseReader(person, true)}
             />
             {pending && (
               // 確かめるものの「再読み込み」（SectionRetry）が消えるとき、フォーカスをこの欄の初めの文へ移せるよう、名前のある section にする

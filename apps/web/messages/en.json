@@ -1295,8 +1295,7 @@
       "addFromVisibility": "To let them read this note, open Visibility.",
       "allIncluded": "Everyone mentioned in the note can read it.",
       "checking": "Checking who is mentioned…",
-      "failed": "Couldn't check whether the people mentioned can read this note.",
-      "retry": "Reload"
+      "failed": "Couldn't check whether the people mentioned can read this note."
     }
   },
   "Readers": {
