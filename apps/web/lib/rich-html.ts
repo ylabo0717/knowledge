@@ -105,12 +105,8 @@ function restoreCards(body: HTMLElement, origin: string): void {
     a.setAttribute('href', href);
     return a;
   };
-  for (const video of body.querySelectorAll('.external-video')) {
-    const href = video.querySelector('.embed-meta a')?.getAttribute('href');
-    if (href) video.replaceWith(link(href, href));
-  }
-  for (const card of body.querySelectorAll('a.note-card')) {
-    const href = card.getAttribute('href') ?? '';
+  for (const card of body.querySelectorAll('a.note-card, .external-video')) {
+    const href = card.getAttribute('href') ?? card.querySelector('a')?.getAttribute('href') ?? '';
     card.replaceWith(link(href, href));
   }
   for (const anchor of body.querySelectorAll('a[data-file-href]')) {

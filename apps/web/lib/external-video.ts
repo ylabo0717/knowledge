@@ -1,10 +1,10 @@
 import { type ExternalVideo, externalVideo } from '@knowledge/contract';
 import type { Locale } from 'next-intl';
 import type { Words } from '../i18n/words';
-import { escapeHtml } from './file-cards';
+import { embedAttributes, escapedAttribute, escapeHtml } from './file-cards';
 
 /**
- * 本文の中で再生する外部の動画（YouTube、SharePoint）。公開時の変換（packages/markdown の rehypeExternalVideoSlots）は
+ * 本文の中で再生する外部の動画（YouTube、SharePoint）。公開時の変換（packages/markdown の rehypeBareLinkSlots）は
  * 印 <p class="external-video-slot"><a href="{動画のページ}">{名前か URL}</a></p> だけを書き、画面が読むときに枠を作る。
  * 枠には再生のボタンだけを置く。外のサイトを読み込むと、誰がいつ読んだかがそのサイトに伝わるので、押すまで読み込まない（app/external-video.tsx）
  */
@@ -23,9 +23,9 @@ export function fillExternalVideos(html: string, t: Words<'BodyCards'>, locale: 
     if (video === undefined) return slot;
     const site = SITE_NAMES[video.site];
     const named = label !== href;
-    const name = named ? label.replaceAll('"', '&quot;') : escapeHtml(t('video.title', { site }));
+    const name = named ? escapedAttribute(label) : escapeHtml(t('video.title', { site }));
     return (
-      `<div class="file-embed external-video"><div class="external-video-stage">` +
+      `<div ${embedAttributes('external-video', null)}><div class="external-video-stage">` +
       `<button type="button" class="external-video-play" lang="${locale}" data-frame-url="${escapeHtml(video.frameUrl)}" data-title="${name}">` +
       `${escapeHtml(t(`video.${video.site}`))}</button></div>` +
       `<p class="embed-meta">${named ? `<span class="embed-name">${label}</span>` : ''}` +

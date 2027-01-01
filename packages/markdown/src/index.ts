@@ -587,7 +587,7 @@ function videoCode(source: string): { url: string; title: string } | undefined {
 
 /**
  * 最上位に書いた外部の動画の埋め込みコード（YouTube や SharePoint の「埋め込む」でコピーする iframe）を、URL だけの段落に直す。
- * 書いた HTML は動かさず、動画の URL と名前だけを取り出す。動画の印にするのは、URL だけを書いた行と同じ rehypeExternalVideoSlots。
+ * 書いた HTML は動かさず、動画の URL と名前だけを取り出す。動画の印にするのは、URL だけを書いた行と同じ rehypeBareLinkSlots。
  * HTML を文字にする（remarkHtmlAsText）より先に使う
  */
 function remarkVideoCodes() {
@@ -721,37 +721,25 @@ const slotOf = (className: string, href: string, text: string): Element => ({
 });
 
 /**
- * 最上位の段落に外部の動画の URL だけを書いたものを、本文の中で再生する枠の印にする。
- * 枠の中の文言は読む人の言語で違い、外のサイトは読む人が再生を選ぶまで読み込まないので、枠は画面が読むときに作る（apps/web/lib/external-video.ts）。
- * 埋められなければ、動画のページへのふつうのリンクに見える。無害化の後に足すので、本文に書いた class で印を偽れない
+ * 最上位の段落に、ノートか外部の動画の URL だけを書いたもの（説明を付けずに URL をそのまま書いたリンク）を、画面が読むときに埋める印にする。
+ * 無害化の後に足すので、本文に書いた class で印を偽れない。埋められなければ、ふつうのリンクに見える
+ * - ノート：カードにする。題や書いた人は読む人ごとに読めるかが違い、あとから変わるので、ここでは書き込まない。
+ *   リンクはこのサービスの /notes/{ID} に向け、別のホストを書いてもカードと行き先が食い違わないようにする
+ * - 外部の動画：本文の中で再生する枠にする（apps/web/lib/external-video.ts）。枠の中の文言は、読む人の言語で違う
  */
-function rehypeExternalVideoSlots() {
+function rehypeBareLinkSlots() {
   return (tree: HastRoot) => {
     for (const [index, node] of tree.children.entries()) {
       const link = bareLinkIn(node);
-      const video = link && externalVideo(link.href);
-      if (video === undefined) continue;
-      tree.children[index] = slotOf(
-        'external-video-slot',
-        video.pageUrl,
-        link?.title || video.pageUrl,
-      );
-    }
-  };
-}
-
-/**
- * 最上位の段落にノートの URL だけを書いたもの（説明を付けずに URL をそのまま書いたリンク）を、ノートのカードの印にする。
- * 題や書いた人は読む人ごとに読めるかが違い、あとから変わるので、ここでは書き込まず、画面が読むときに埋める。
- * リンクはこのサービスの /notes/{ID} に向け、別のホストを書いてもカードと行き先が食い違わないようにする。
- * 無害化の後に足すので、本文に書いた class で印を偽れない
- */
-function rehypeNoteCardSlots() {
-  return (tree: HastRoot) => {
-    for (const [index, node] of tree.children.entries()) {
-      const href = bareLinkIn(node)?.href ?? '';
-      const id = noteIdOf(href);
-      if (id !== undefined) tree.children[index] = slotOf('note-card-slot', `/notes/${id}`, href);
+      if (link === undefined) continue;
+      const id = noteIdOf(link.href);
+      const video = externalVideo(link.href);
+      if (id !== undefined) {
+        tree.children[index] = slotOf('note-card-slot', `/notes/${id}`, link.href);
+      } else if (video !== undefined) {
+        const text = link.title || video.pageUrl;
+        tree.children[index] = slotOf('external-video-slot', video.pageUrl, text);
+      }
     }
   };
 }
@@ -1622,8 +1610,7 @@ export async function renderNote(
   const file = await noteTree(options, collected)
     .use(rehypeNoteLinks(collected))
     .use(rehypeHeadingAnchors(headings))
-    .use(rehypeNoteCardSlots)
-    .use(rehypeExternalVideoSlots)
+    .use(rehypeBareLinkSlots)
     .use(rehypeFileSlots(options, markdown))
     .use(rehypeFileImages(options))
     .use(rehypeTextContexts(headings, collected))

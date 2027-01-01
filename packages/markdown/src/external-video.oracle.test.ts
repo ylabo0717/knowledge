@@ -73,7 +73,7 @@ const histories = Object.entries(forms).flatMap(([form, { write, title }]) =>
 oracleProperty({
   id: 'external-video-slots',
   owns: [
-    'src/index.ts#rehypeExternalVideoSlots',
+    'src/index.ts#rehypeBareLinkSlots',
     'src/index.ts#remarkVideoCodes',
     'src/index.ts#videoCode',
     'src/index.ts#bareLinkIn',
@@ -83,7 +83,7 @@ oracleProperty({
     statement:
       '最上位に YouTube か SharePoint の動画の URL か埋め込みコードだけを書いたときだけ、その動画の印になる。ほかの URL と書き方は印にならず、本文のどの iframe も動かず、書いた URL か文字が残る。',
     authority:
-      'externalVideo と rehypeExternalVideoSlots のコメント、依頼「動画をノートの中で再生する」',
+      'externalVideo と rehypeBareLinkSlots のコメント、依頼「動画をノートの中で再生する」',
     limits: '動画が本当にあるか、見る人が読めるかは調べない。',
   },
   histories,
