@@ -2381,8 +2381,7 @@ function standaloneRevisions(
   const { session } = current;
   const interrupted =
     session === null ? null : sessionRevision(ids, current, session, 'interrupted');
-  const latestNumber = interrupted?.number ?? current.latestRevision?.number ?? 0;
-  const number = latestNumber + 1;
+  const number = (interrupted?.number ?? current.latestRevision?.number ?? 0) + 1;
   const revision = newRevision(
     {
       id: ids.newId(),
