@@ -22,9 +22,13 @@ vi.mock('../../lib/api', () => ({
 vi.mock('../note-finder', async (original) => ({
   ...(await original<typeof import('../note-finder')>()),
   NoteFinder: ({
+    label,
+    placeholder,
     excluded,
     onChoose,
   }: {
+    label: string;
+    placeholder: string;
     excluded: ReadonlySet<string>;
     onChoose: (note: unknown) => void;
   }) => (
@@ -32,7 +36,7 @@ vi.mock('../note-finder', async (original) => ({
       type="button"
       onClick={() => onChoose({ id: 'n2', revision: 7, number: 12, title: '相手の題' })}
     >
-      {`探す（${[...excluded]} を除く）`}
+      {`${label}、${placeholder}、${[...excluded]} を除く`}
     </button>
   ),
 }));
@@ -169,14 +173,16 @@ function expected({ kind, condition, selected, lacks, answer }: Given) {
     '根拠になる文を貼り付け',
   ];
   return {
-    候補: '探す（n1 を除く）',
+    候補: '相手のノート、ノートを検索、n1 を除く',
     // 押したものが画面から消えても、フォーカスは相手の欄に残る
-    開いたときのフォーカス: '探す（n1 を除く）',
-    選んだあとのフォーカス: lacks === '相手' ? '探す（n1 を除く）' : '選び直す',
+    開いたときのフォーカス: '相手のノート、ノートを検索、n1 を除く',
+    選んだあとのフォーカス: lacks === '相手' ? '相手のノート、ノートを検索、n1 を除く' : '選び直す',
     初めの文: first,
-    選ぶ前: ['相手のノート探す（n1 を除く）', ...items],
+    選ぶ前: ['相手のノート相手のノート、ノートを検索、n1 を除く', ...items],
     選んだあと: [
-      lacks === '相手' ? '相手のノート探す（n1 を除く）' : '相手のノート#12 相手の題選び直す',
+      lacks === '相手'
+        ? '相手のノート相手のノート、ノートを検索、n1 を除く'
+        : '相手のノート#12 相手の題選び直す',
       ...items,
     ],
     種類: Object.values(KINDS),
@@ -288,7 +294,7 @@ async function run({ kind, condition, selected, lacks, answer }: Given) {
     const before = items();
     const here = field('このノートの文')?.value;
     const finder = [...document.querySelectorAll('button')].find((b) =>
-      b.textContent?.startsWith('探す'),
+      b.textContent?.endsWith('を除く'),
     );
     const canSend = () =>
       button('付ける')?.matches(':not(:disabled, [aria-disabled=true])') ?? false;
