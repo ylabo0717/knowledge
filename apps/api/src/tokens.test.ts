@@ -563,6 +563,24 @@ describe('トークンの書き込みをまとめて戻す（/api/v1/me/tokens/{
     expect(await history()).toEqual(reverted);
   });
 
+  it('戻したノートに、ほかのトークンが書いたものが残っているときだけ、AI の編集が残っていると返す', async () => {
+    const s = await scene();
+    const untouched = await s.create(s.alice, '', '');
+    await s.write(s.ai, untouched, { markdown: 'AI の本文' });
+    const mixed = await s.create(s.alice, '手順', '人の本文');
+    await s.write(s.anotherAi, mixed, { markdown: '別の AI の本文' });
+    await s.write(s.ai, mixed, { markdown: 'AI の本文' });
+    await s.revert();
+    expect(await s.draft(untouched)).toMatchObject({
+      markdown: '',
+      hasUnpublishedAgentEdits: false,
+    });
+    expect(await s.draft(mixed)).toMatchObject({
+      markdown: '別の AI の本文',
+      hasUnpublishedAgentEdits: true,
+    });
+  });
+
   it('戻したあとに同じトークンがまた書いたら、その分も戻せる', async () => {
     const s = await scene();
     const id = await s.create(s.alice, '手順', '人の本文');
