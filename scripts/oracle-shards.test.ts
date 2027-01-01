@@ -2,7 +2,12 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { judgeMutant } from '../node_modules/@tanstack/oracles/oracle-gaps/classify.mjs';
-import { diffShard, quickestFirst } from '../node_modules/@tanstack/oracles/oracle-gaps/plan.mjs';
+import {
+  diffShard,
+  quickestFirst,
+  ranIn,
+  startsWith,
+} from '../node_modules/@tanstack/oracles/oracle-gaps/plan.mjs';
 
 /** 変えた行数から決めた、検査ごとの分け方 */
 function shards(...changed: [lines: number | '-', path: string][]) {
@@ -107,6 +112,27 @@ it('走らせるテストが早く終わる検査のファイルから走らせ�
     '画面全体',
     '全体を走らせる',
   ]);
+});
+
+it('誤りを見つけたあとは、見つけるまでに走ったテストだけを、誤りなしで確かめ直す', () => {
+  const unit = (...states: [string, string][]) => ({
+    rows: states.map(([key, state]) => [key, { state }]),
+  });
+  const selection = ['a', 'b', 'c'];
+  expect(ranIn(selection, unit(['a', 'pass'], ['b', 'fail'], ['c', 'skip']))).toEqual(['a', 'b']);
+  expect(ranIn(selection, unit(['a', 'pass'], ['b', 'pass'], ['c', 'fail']))).toEqual(selection);
+  // テストの外（読み込み）で見つけたときは、どれが関わったか分からないので減らさない
+  expect(ranIn(selection, unit(['a', 'skip'], ['b', 'skip'], ['c', 'skip']))).toEqual(selection);
+  expect(ranIn(selection, {})).toEqual(selection);
+});
+
+it('確かめ終えたテストの並びの、初めからの続きだけを、確かめ済みとして使い回す', () => {
+  expect(startsWith(['a', 'b', 'c'], ['a', 'b'])).toBe(true);
+  expect(startsWith(['a', 'b'], ['a', 'b'])).toBe(true);
+  expect(startsWith(['a', 'b'], ['a', 'b', 'c'])).toBe(false);
+  // 前に走るテストが違うと、残した状態も違うので使い回さない
+  expect(startsWith(['a', 'b', 'c'], ['b', 'c'])).toBe(false);
+  expect(startsWith(['a', 'b', 'c'], ['a', 'c'])).toBe(false);
 });
 
 it('分けて走らせた検査の、飛ばした回の記録で、走った回の観測を「変わった」ことにしない', () => {

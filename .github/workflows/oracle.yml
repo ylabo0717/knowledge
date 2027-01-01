@@ -106,13 +106,16 @@ jobs:
           CONFIG: ${{ matrix.config }}
           # patches/ で oracle-gaps に足した分け方。変えた行の誤りのうち、この番号の分だけを調べる
           DIFF_SHARD: ${{ matrix.shard }}
+          # 同時に走らせる検査のファイルの数。画面（other）は CPU の数まで増やす（#526）。core は 1 つごとのメモリーが
+          # 大きく、変えた行が多いとメモリーを使い切るおそれがあるので増やさない
+          CONTEXTS: ${{ matrix.suite == 'other' && 4 || 2 }}
         run: |
           scope=()
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             scope=(--diff-base HEAD^1)
           fi
           pnpm exec oracle-gaps --package . --config "$CONFIG" "${scope[@]}" \
-            --seed 1 --contexts 2 --out "$RUNNER_TEMP/oracle"
+            --seed 1 --contexts "$CONTEXTS" --out "$RUNNER_TEMP/oracle"
       - name: 見逃した変異を示す
         env:
           PACKAGE: ${{ matrix.package }}
