@@ -26,6 +26,9 @@ const tree: Record<string, string> = {
   ...library('@ui-sdk/react'),
   ...library('@opentelemetry/instrumentation-http'),
   ...library('@opentelemetry/auto-instrumentations-node'),
+  ...library('nodemailer'),
+  ...library('@sentry/node'),
+  ...library('posthog-js'),
 
   'packages/core/src/index.ts': "export * from './note.js';",
   'packages/core/src/note.ts': 'export const note = 1;',
@@ -48,6 +51,13 @@ const tree: Record<string, string> = {
   'apps/web/components/ui/button.ts': "import '@ui-sdk/react';",
   'packages/metrics/src/http.ts': "import '@opentelemetry/instrumentation-http';",
   'packages/metrics/src/node.ts': "import '@opentelemetry/auto-instrumentations-node';",
+  'packages/adapters/src/outbound/request.ts': "import 'node:https';",
+  'packages/adapters/src/mail/smtp.ts': "import 'nodemailer';",
+  'packages/adapters/src/sends.ts': "import 'nodemailer'; import 'node:https';",
+  'packages/adapters/src/sends.test.ts': "import 'node:http';",
+  'apps/api/src/types.ts': "import type { Server } from 'node:http'; export type S = Server;",
+  'apps/api/src/errors.ts': "import '@sentry/node';",
+  'apps/web/track.ts': "import 'posthog-js';",
   'apps/api/a.ts': "import './b.js';",
   'apps/api/b.ts': "import './a.js';",
 };
@@ -88,6 +98,20 @@ describe('依存の向きの決まり', () => {
     expect(of('core-is-pure').toSorted()).toEqual([
       'core-is-pure: packages/core/src/uses-library.ts → node_modules/some-lib/dist/index.js',
       'core-is-pure: packages/core/src/uses-node.ts → fs',
+    ]);
+  });
+
+  it('外へつなぐ部品を読み込めるのは、決めた入口だけ。型だけの読み込みとテストは通す', () => {
+    expect(of('outbound-entry-points').toSorted()).toEqual([
+      'outbound-entry-points: packages/adapters/src/sends.ts → https',
+      'outbound-entry-points: packages/adapters/src/sends.ts → node_modules/nodemailer/dist/index.js',
+    ]);
+  });
+
+  it('利用者の情報を集めて送る部品は、どこからも読み込めない', () => {
+    expect(of('no-analytics').toSorted()).toEqual([
+      'no-analytics: apps/api/src/errors.ts → node_modules/@sentry/node/dist/index.js',
+      'no-analytics: apps/web/track.ts → node_modules/posthog-js/dist/index.js',
     ]);
   });
 

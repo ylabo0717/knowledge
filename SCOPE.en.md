@@ -29,7 +29,7 @@ We make no exceptions based on high demand or convenience.
 ### Things that collect user information for the developers
 
 1. **Sending data to the developers.** This includes usage statistics, error reports, counts of how many times knowledge was launched, and identifiers that distinguish devices. We will not include these even if they are anonymous, turned off by default, or sent with consent. Once a mechanism to send data exists, its default setting can be changed later.
-2. **Communication that users are not told about.** This includes checking for updates. New versions are announced through GitHub releases. For features that need outbound communication, we document when it happens and how to stop it.
+2. **Communication that users are not told about.** This includes checking for updates. New versions are announced through GitHub releases. For features that need outbound communication, we document when it happens and how to stop it in [`SECURITY.md`](./SECURITY.md#outbound-communication).
 3. **Remote control.** This means mechanisms that let the developers change settings, stop features, verify licenses, or select users for experiments.
 4. **Third-party analytics and ads.** This includes analytics scripts, advertisements, and images used to track email opens.
 5. **Components whose 1 through 4 cannot be turned off.** If a library or container image we use does any of 1 through 4, we turn that off before including it. If it cannot be turned off, we do not use it.

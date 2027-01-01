@@ -7,10 +7,10 @@
     "node": ">=26"
   },
   "scripts": {
-    "build": "turbo run build",
-    "dev": "turbo run dev",
-    "typecheck": "turbo run typecheck",
-    "test": "turbo run test && pnpm test:repo",
+    "build": "node scripts/turbo.mjs run build",
+    "dev": "node scripts/turbo.mjs run dev",
+    "typecheck": "node scripts/turbo.mjs run typecheck",
+    "test": "node scripts/turbo.mjs run test && pnpm test:repo",
     "test:replay": "node scripts/replay-regressions.mjs",
     "test:repo": "vitest run --testTimeout=30000 .claude/skills/verify-knowledge scripts/ turbo-cache.test.ts",
     "lint": "biome check .",
