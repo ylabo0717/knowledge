@@ -18,7 +18,7 @@ export interface BodyFileLine {
 }
 
 /** 本文の中に表示できるファイル。種類はサーバーに尋ねず、名前の終わりで見分ける */
-const EMBEDDABLE_NAME = /\.(?:pdf|docx?|pptx?|mp4|m4v|mov|webm)$/i;
+export const EMBEDDABLE_NAME = /\.(?:pdf|docx?|pptx?|mp4|m4v|mov|webm)$/i;
 
 /** 本文の from〜to にある、公開するとカードか埋め込みになるファイル（めくって読む資料と動画）の行 */
 export function embeddableFiles(state: EditorState, from: number, to: number): BodyFileLine[] {

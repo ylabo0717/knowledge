@@ -7,6 +7,7 @@ import {
   attachmentMarkdown,
   carriesFiles,
   carriesText,
+  distinctNames,
   filesTarget,
   planFilePaste,
 } from './file-paste';
@@ -27,6 +28,23 @@ const keys = () => {
   let n = 0;
   return () => `k${++n}`;
 };
+
+describe('画面に出す名前', () => {
+  it('同じ名前が 2,000 個並んでも、1 つの名前につき文を 1 回だけ作る', () => {
+    let made = 0;
+    const counted = new Proxy(wordsIn('BodyEditor'), {
+      apply: (t, self, values) => {
+        made++;
+        return Reflect.apply(t, self, values);
+      },
+    });
+    const distinct = distinctNames([], counted);
+    const names = Array.from({ length: 2000 }, () => distinct('image'));
+    expect(new Set(names).size).toBe(2000);
+    expect(names.at(-1)).toBe('image（2000 つ目）');
+    expect(made).toBe(1999);
+  });
+});
 
 describe('planFilePaste', () => {
   it('ファイルがなければ null（文字の貼り付けなど、エディターの既定の動きに任せる）', () => {

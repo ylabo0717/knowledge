@@ -68,7 +68,7 @@ import {
 } from '../../lib/autosave';
 import { bodyLang } from '../../lib/body-words';
 import { endSentence } from '../../lib/end-sentence';
-import { noteTitleFromHtml } from '../../lib/file-paste';
+import { distinctNames, noteTitleFromHtml } from '../../lib/file-paste';
 import type { Rendered } from '../../lib/preview-updates';
 import {
   type AttachmentRef,
@@ -85,12 +85,23 @@ import {
 } from '../../lib/publish-confirm';
 import { publicationAudience, publicationStatus } from '../../lib/restricted-audience';
 import { losesTag } from '../../lib/revision-diff';
+import { type UndescribedImage, undescribedImages } from '../../lib/undescribed-images';
 import { type Check, useCheck } from '../../lib/use-check';
 import { useNoteWords } from '../../lib/use-note-words';
 import { BodyHtml } from '../body-html';
 import { CopyLink } from '../copy-link';
 import { FailureMessage } from '../failure-message';
-import { actions, aiBadge, alert, hint, linkButton, plainChip, tagList, textLink } from '../styles';
+import {
+  actions,
+  aiBadge,
+  alert,
+  hint,
+  linkButton,
+  noticeBox,
+  plainChip,
+  tagList,
+  textLink,
+} from '../styles';
 import { PublishCheckUsage } from '../usage-recorders';
 import { type CommentsSetting, CommentsSwitch, useCommentsSetting } from './comments-setting';
 import { DraftRelations, isUnseen } from './draft-relations';
@@ -241,6 +252,7 @@ export function PublishControl({
   state,
   attachments,
   onShowFailed,
+  onDescribe,
   fire,
   renderPreview,
   coEditing,
@@ -249,6 +261,8 @@ export function PublishControl({
   attachments: WaitingAttachments;
   /** 送れなかった添付の行へ移る */
   onShowFailed: () => void;
+  /** 本文にある画像の説明を選んだ状態にし、そのエディターを返す */
+  onDescribe: (image: UndescribedImage) => HTMLElement | null;
   fire: (event: AutosaveEvent) => void;
   renderPreview: (markdown: string) => Promise<PreviewResult>;
   /** 共同編集者として書いているか。公開先とコメントの受け付けは持ち主だけが変えられるので、選ばせない */
@@ -257,6 +271,8 @@ export function PublishControl({
   const t = useTranslations('Publish');
   const [session, setSession] = useState<Session | null>(null);
   const editingField = useLastEditing();
+  // 画像の説明を書きに戻るとき、閉じたあとのフォーカスは、最後に書いていた欄（タイトルなど）でなく本文に置く
+  const describing = useRef<HTMLElement | null>(null);
   const plan = publishPlan(state.target, t);
   // 送れなかった添付は直すまで残り、その行は画面の外にあることが多いので、わけと行き先を画面に出しておく
   const failed = attachments.failed > 0;
@@ -276,12 +292,13 @@ export function PublishControl({
   }
 
   /**
-   * 閉じたときのフォーカスの戻り先（最後に書いていた欄）。UI SDK は戻すときにスクロールしないので、カーソルを画面に出す。
+   * 閉じたときのフォーカスの戻り先（最後に書いていた欄。画像の説明を書きに戻るときは本文）。UI SDK は戻すときにスクロールしないので、カーソルを画面に出す。
    * 本文は画面より大きく、キーボードで上の「公開設定へ」まで戻って開いたときなどは、欄にフォーカスが戻っても
    * カーソルの行が画面の外に残る。本文のカーソルは CodeMirror が持っているので、CodeMirror に出させる
    */
   function returnTo() {
-    const field = editingField();
+    const field = describing.current ?? editingField();
+    describing.current = null;
     if (field === null) return null;
     const view = EditorView.findFromDOM(field);
     if (view === null) {
@@ -329,6 +346,10 @@ export function PublishControl({
                 setSession({ ...session, choice: to && { from: state.target, to } })
               }
               onRefresh={(draft) => setSession({ ...session, draft, submitted: null })}
+              onDescribe={(image) => {
+                describing.current = onDescribe(image);
+                setSession(null);
+              }}
               onClose={() => setSession(null)}
             />
           </DialogContent>
@@ -365,6 +386,7 @@ function PublishReview({
   onChoose,
   onResubmit,
   onRefresh,
+  onDescribe,
   onClose,
 }: {
   state: AutosaveState;
@@ -377,6 +399,7 @@ function PublishReview({
   onChoose: (audience: Audience | null) => void;
   onResubmit: (target: PublishTarget) => void;
   onRefresh: (draft: Draft) => void;
+  onDescribe: (image: UndescribedImage) => void;
   onClose: () => void;
 }) {
   const t = useTranslations('Publish');
@@ -405,6 +428,7 @@ function PublishReview({
       onChoose={onChoose}
       onSubmit={onResubmit}
       onRefresh={onRefresh}
+      onDescribe={onDescribe}
       sending={session.submitted !== null ? outcome.kind : null}
     />
   );
@@ -421,6 +445,7 @@ function Confirming({
   onChoose,
   onSubmit,
   onRefresh,
+  onDescribe,
   sending,
 }: {
   state: AutosaveState;
@@ -433,6 +458,7 @@ function Confirming({
   onChoose: (audience: Audience | null) => void;
   onSubmit: (target: PublishTarget) => void;
   onRefresh: (draft: Draft) => void;
+  onDescribe: (image: UndescribedImage) => void;
   /** 確定を押したあとの成り行き。押していなければ null */
   sending: PublishOutcome['kind'] | null;
 }) {
@@ -586,6 +612,13 @@ function Confirming({
           </div>
         )}
         {preview && <UnresolvedLinks html={preview.converted} />}
+        {shown && !stale && (
+          <UndescribedImages
+            markdown={session.draft.markdown}
+            busy={busy}
+            onDescribe={onDescribe}
+          />
+        )}
         {check.kind === 'pending' && (
           <p role="status" className={`m-0 ${hint}`}>
             {t('checkingBody')}
@@ -824,6 +857,46 @@ function UnresolvedLinks({ html }: { html: string }) {
         </p>
       )}
     </>
+  );
+}
+
+/** 説明がファイル名のままの画像。飾りの画像や、ファイル名で足りる画像もあるので、知らせるだけで公開は止めない */
+function UndescribedImages({
+  markdown,
+  busy,
+  onDescribe,
+}: {
+  markdown: string;
+  busy: boolean;
+  onDescribe: (image: UndescribedImage) => void;
+}) {
+  const t = useTranslations('Publish');
+  const tBody = useTranslations('BodyEditor');
+  const images = useMemo(() => {
+    const distinct = distinctNames([], tBody);
+    return undescribedImages(markdown).map((image) => ({
+      image,
+      name: distinct(image.description),
+    }));
+  }, [markdown, tBody]);
+  if (images.length === 0) return null;
+  return (
+    <div role="note" className={noticeBox}>
+      <p className="mt-0 mb-2">{t('undescribedImages')}</p>
+      <div className={actions}>
+        {images.map(({ image, name }) => (
+          <Button
+            key={image.from}
+            size="small"
+            disabled={busy}
+            aria-label={t('describeImage', { name })}
+            onClick={() => onDescribe(image)}
+          >
+            {name}
+          </Button>
+        ))}
+      </div>
+    </div>
   );
 }
 

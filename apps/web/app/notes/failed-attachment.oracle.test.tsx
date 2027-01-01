@@ -64,6 +64,7 @@ oracleProperty({
               state={states[name] ?? written}
               attachments={{ uploading, failed }}
               onShowFailed={() => moved++}
+              onDescribe={() => null}
               fire={() => {}}
               renderPreview={async () => ({
                 kind: 'shown',

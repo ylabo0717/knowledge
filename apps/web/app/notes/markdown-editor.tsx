@@ -106,6 +106,7 @@ import { treeUpTo } from '../../lib/syntax-tree';
 import { tableColumns } from '../../lib/table-columns';
 import { nextCell, previousCell, rowBelow } from '../../lib/table-keys';
 import { plainPasteKey } from '../../lib/text-paste';
+import { type UndescribedImage, undescribedImages } from '../../lib/undescribed-images';
 import { newUsageId, sendUsage } from '../../lib/usage-recorder';
 import { useNoteWords } from '../../lib/use-note-words';
 import { FailureMessage } from '../failure-message';
@@ -155,6 +156,8 @@ export interface MarkdownEditorHandle {
   focus(): void;
   /** 送れなかった添付の行（再試行と取り消しのボタンがある）へ移る。いくつもあれば最初の行 */
   showFailedUpload(): void;
+  /** 画像の説明の文字を選び、本文の欄を返す。その画像がもうなければ、カーソルは動かさない */
+  selectDescription(image: UndescribedImage): HTMLElement | null;
 }
 
 /** 本文の右に並べる丸いボタン（添付と図） */
@@ -922,6 +925,17 @@ export function MarkdownEditor({
         // 上に残る操作の行に隠れないよう、行を画面の中ほどに出す
         row?.focus({ preventScroll: true });
         row?.scrollIntoView({ block: 'center' });
+      },
+      selectDescription({ from, url }) {
+        const editor = body.view;
+        if (editor === null) return null;
+        // 確認を開いている間に、AI エージェントが本文を書き換えることがある
+        const images = undescribedImages(editor.state.doc.toString());
+        const image =
+          images.find((i) => i.from === from && i.url === url) ?? images.find((i) => i.url === url);
+        if (image !== undefined)
+          editor.dispatch({ selection: { anchor: image.from, head: image.to } });
+        return editor.contentDOM;
       },
     }),
     [body],

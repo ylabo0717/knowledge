@@ -28,18 +28,29 @@ export const attachLimits = (fileMaxMib: number) => ({
 });
 
 /**
- * 画面に出すファイルの名前。taken（すでに出している名前）と重なれば「（2 つ目）」を付けて見分ける。
- * スマホで撮った写真や貼り付けた画像は、どれも image.jpg や image.png になることがある
+ * 画面に出すファイルの名前を、渡した順に決める。taken（すでに出している名前）や、先に決めた名前と重なれば「（2 つ目）」を付けて見分ける。
+ * スマホで撮った写真や貼り付けた画像は、どれも image.jpg や image.png になることがある。
+ * 本文には同じ名前の画像をいくつでも並べられるので、番号は前に付けた続きから試す（2 から試し直すと、数の 2 乗の手間になる）
  */
-export function distinctName(
-  name: string,
-  taken: ReadonlySet<string>,
+export function distinctNames(
+  taken: Iterable<string>,
   t: Words<'BodyEditor'>,
-): string {
-  let shown = name;
-  for (let number = 2; taken.has(shown); number++) shown = t('sameName', { name, number });
-  return shown;
+): (name: string) => string {
+  const used = new Set(taken);
+  const next = new Map<string, number>();
+  return (name) => {
+    let number = next.get(name) ?? 2;
+    let shown = name;
+    while (used.has(shown)) shown = t('sameName', { name, number: number++ });
+    next.set(name, number);
+    used.add(shown);
+    return shown;
+  };
 }
+
+/** 1 つだけ決めるとき */
+export const distinctName = (name: string, taken: Iterable<string>, t: Words<'BodyEditor'>) =>
+  distinctNames(taken, t)(name);
 
 /**
  * 貼り付けた・落としたファイルから、送るものを選ぶ。ファイルがなければ null で、エディターの既定の動きに任せる。
@@ -56,10 +67,9 @@ export function planFilePaste(
   if (files.length === 0) return null;
   const uploads: PendingUpload[] = [];
   const rejected: FilePastePlan['rejected'] = [];
-  const taken = new Set(shownNames);
+  const distinct = distinctNames(shownNames, t);
   for (const file of files) {
-    const name = distinctName(file.name, taken, t);
-    taken.add(name);
+    const name = distinct(file.name);
     const max = file.type.startsWith('image/') ? IMAGE_MAX_BYTES : fileMaxMib * MIB;
     if (file.size === 0) {
       rejected.push({ reason: 'empty', message: t('emptyFile', { name }) });
@@ -88,10 +98,12 @@ export function carriesText(text: string, files: readonly File[]): boolean {
     .some((line) => line !== '' && !names.has(line));
 }
 
+/** 貼った画像に初めに付く説明（ファイル名から拡張子を除いたもの）。図（図.drawio.svg）は、拡張子の前の .drawio も除く */
+export const imageDescription = (filename: string) => filename.replace(/(?:\.drawio)?\.[^.]*$/, '');
+
 /**
  * アップロードしたファイルの Markdown。画像（API が中身で見分けた種類）は拡張子を除いたファイル名を説明にした画像、
- * 動画は本文の中で再生する書き方（画像の書き方で、説明はファイル名）、そのほかはファイル名のリンク。
- * 図（図.drawio.svg）は、拡張子の前の .drawio も除く
+ * 動画は本文の中で再生する書き方（画像の書き方で、説明はファイル名）、そのほかはファイル名のリンク
  */
 export function attachmentMarkdown({
   filename,
@@ -103,7 +115,7 @@ export function attachmentMarkdown({
   contentType: string;
 }): string {
   if (contentType.startsWith('image/')) {
-    return `![${attachmentLabel(filename.replace(/(?:\.drawio)?\.[^.]*$/, ''))}](${url})`;
+    return `![${attachmentLabel(imageDescription(filename))}](${url})`;
   }
   const mark = contentType.startsWith('video/') ? '!' : '';
   return `${mark}[${attachmentLabel(filename)}](${url})`;

@@ -154,6 +154,7 @@ oracleProperty({
         coEditing={writer === '共同編集者'}
         attachments={{ uploading: 0, failed: 0 }}
         onShowFailed={() => {}}
+        onDescribe={() => null}
         renderPreview={async () => ({
           kind: 'shown',
           value: { html: '宿題', converted: '宿題', mentions },
