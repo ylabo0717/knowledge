@@ -139,7 +139,7 @@ export const samples = {
     },
     edit: {
       replacement: 'Sort the questions you get by topic.',
-      reason: 'It is clearer what “type” means.',
+      reason: '“Type” could mean several things.',
     },
     relation: {
       target: {
