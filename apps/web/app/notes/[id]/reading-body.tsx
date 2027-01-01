@@ -152,7 +152,7 @@ export function ReadingBody({
             window.scrollBy(0, trigger.getBoundingClientRect().top - top);
           else {
             target.trigger.closest('.figure-zoom, .mermaid')?.scrollIntoView({ block: 'center' });
-            // 画面より縦に長い図では、フォーカスの戻る「拡大」（画像は上、Mermaid の図は下）が外に出るので、見える所まで送る
+            // 画面より縦に長い図では、図の上か下にある、フォーカスの戻る「拡大」が外に出るので、見える所まで送る
             target.trigger.scrollIntoView({ block: 'nearest' });
           }
         }}

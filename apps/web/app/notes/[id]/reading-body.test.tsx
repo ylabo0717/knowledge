@@ -334,13 +334,13 @@ describe('拡大したまま前後の図へ移る', () => {
       focused: '図 1 を拡大',
     },
   ])(
-    '$nameへ移ってから閉じると、その図を見せ、フォーカスの戻る「拡大」を画面の中に残す',
+    '移ってから閉じると、その図を見せ、フォーカスの戻る「拡大」を画面の中に残す（$name）',
     async ({ figure, focused }) => {
-      const shown: [string | null, ScrollLogicalPosition | undefined][] = [];
+      const shown: [Element, ScrollLogicalPosition | undefined][] = [];
       vi.stubGlobal('scrollBy', vi.fn());
       Element.prototype.scrollIntoView = function (this: Element, arg) {
         const { block } = arg as ScrollIntoViewOptions;
-        shown.push([this.getAttribute('aria-label') ?? this.className, block]);
+        shown.push([this, block]);
       };
       vi.stubGlobal('fetch', async () => new Response());
       await show(photo('電源') + figure);
@@ -348,13 +348,12 @@ describe('拡大したまま前後の図へ移る', () => {
       await act(async () => button('次へ')?.click());
       await act(async () => button('閉じる')?.click());
       // 図を真ん中に見せたあと、図の上か下にある「拡大」が画面の外なら、見える所まで送る
-      await until(() =>
-        expect(shown).toEqual([
-          [expect.stringMatching(/^(figure-zoom|mermaid)/), 'center'],
-          [focused, 'nearest'],
-        ]),
-      );
-      expect(document.activeElement?.getAttribute('aria-label')).toBe(focused);
+      await until(() => expect(shown).toHaveLength(2));
+      const last = document.querySelector(`[aria-label="${focused}"]`);
+      expect(document.activeElement).toBe(last);
+      expect(shown[0]?.[0]).toBe(last?.closest('.figure-zoom, .mermaid'));
+      expect(shown[1]?.[0]).toBe(last);
+      expect(shown.map(([, block]) => block)).toEqual(['center', 'nearest']);
       Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
     },
   );
