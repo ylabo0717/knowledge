@@ -1337,6 +1337,21 @@
       "allIncluded": "Everyone mentioned in the note can read it.",
       "checking": "Checking who is mentioned…",
       "failed": "Couldn't check whether the people mentioned can read this note."
+    },
+    "many": {
+      "open": "Add several people",
+      "recent": "Add the same people as an earlier note",
+      "recentFailed": "Couldn't load the readers of your earlier notes. Close this and open it again.",
+      "more": "{count, plural, one {# more} other {# more}}",
+      "label": "Names, usernames, or email addresses",
+      "placeholder": "One per line, or separated by commas",
+      "add": "Add these people",
+      "searching": "Searching…",
+      "added": "{count, plural, one {# person} other {# people}} added",
+      "failed": "Couldn't look up these people. Check your connection and add them again.",
+      "missing": "These people weren't found. Correct them and add them again: {names}",
+      "self": "You own this note, so you can read it without being added.",
+      "which": "Choose who “{q}” is"
     }
   },
   "Readers": {

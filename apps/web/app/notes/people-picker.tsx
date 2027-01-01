@@ -1,12 +1,13 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { XIcon } from '../../components/ui/icons';
 import type { NoteDraft } from '../../lib/api';
 import { useNoteWords } from '../../lib/use-note-words';
 import { hint, tagList, touchTarget } from '../styles';
 import { UserAvatar } from '../user-avatar';
+import { ManyReaders } from './many-readers';
 import { PersonSearch } from './person-search';
 
 type Person = NoteDraft['readers'][number];
@@ -17,6 +18,7 @@ type Person = NoteDraft['readers'][number];
  * 名前かユーザー名を打つと候補（GET /users。自分と無効になった人は出ない）を出し、選ぶと足す。× で外す。
  * 選んだ結果は onChoose に任せ、渡された一覧（people）だけを見せる。読める人は確定するまで画面の中だけの選択で、共同編集者は選ぶと
  * すぐ保存する。AI エージェントには、すぐ保存する共同編集者だけ、選ぶときに人に確かめさせる。
+ * 読める人は、まとめて選ぶこともできる（ManyReaders）。
  * 保存を待つ間（busy）に選んだ人は覚えておき、終わったら順に送る（続けて選んでも取りこぼさない）
  */
 export function PeoplePicker({
@@ -39,11 +41,20 @@ export function PeoplePicker({
   const waiting = useRef<{ person: Person; chosen: boolean }[]>([]);
   /** 選んだ人を渡してから、描き直して people に入るまでの間か。その間に続けて選んだ人は、前の people をもとに足し引きさせずに待たせる */
   const settling = useRef(false);
+  const [, wake] = useState(0);
   const isChosen = (handle: string) => people.some((person) => person.handle === handle);
 
   function choose(person: Person, chosen: boolean) {
     waiting.current.push({ person, chosen });
     if (!busy && !settling.current) sendNext();
+  }
+  /**
+   * まとめて選ぶ。探し終えてから呼ばれ、その間に一覧が変わっていることがあるので、ここでは渡さず、描き直したあとの一覧に
+   * 1 人ずつ足す（下のエフェクト）
+   */
+  function chooseMany(found: Person[]) {
+    waiting.current.push(...found.map((person) => ({ person, chosen: true })));
+    wake((times) => times + 1);
   }
   /** 待たせている選択を 1 つ送る。待つ間に同じ人をもう一度選んでいて、もうそのとおりになっているものは飛ばす */
   function sendNext() {
@@ -115,6 +126,7 @@ export function PeoplePicker({
         isChosen={isChosen}
         onSelect={(user) => choose(user, true)}
       />
+      {kind === 'Readers' && <ManyReaders isChosen={isChosen} onAdd={chooseMany} />}
       <p className={`${hint} m-0`}>{tKind('guide')}</p>
     </section>
   );

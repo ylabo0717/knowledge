@@ -46,6 +46,10 @@ const WITHOUT_CONFIRM: Record<string, { writes: string[]; why: string }> = {
     writes: ['revisions.restore'],
     why: '戻す先は、公開していない下書き',
   },
+  'app/notes/many-readers.tsx': {
+    writes: ['users.match'],
+    why: '並べた名前に当たる人を探すだけで、選んだ人は公開先を確定するまで画面の中にある',
+  },
   'app/notes/markdown-editor.tsx': {
     writes: ['attachments.upload', 'browserApi'],
     why: '上げた添付ファイルは、書いた文を公開するか送るまで、人に見えない',
