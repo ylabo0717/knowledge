@@ -268,7 +268,7 @@ function setup() {
       }),
     );
     const decide = (outcome: 'declined' | 'handled' | 'withdrawn', by: string) =>
-      shared.suggestions.close(noteId, id, () => ({ outcome, by, at: now }));
+      shared.suggestions.close(noteId, id, () => ({ outcome, reply: null, by, at: now }));
     return { decide };
   };
 

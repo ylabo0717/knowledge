@@ -18,6 +18,7 @@ import {
   type ContentScan,
   changeRelations,
   changeVisibility,
+  countOpenTextSuggestions,
   createNote,
   type DraftEdit,
   type DraftRelation,
@@ -446,7 +447,10 @@ export function notesRouter(deps: AppDeps) {
       .handler(async ({ context, input, errors }) => {
         const draft = await getDraft(deps, context.viewer, input.id);
         if (draft === null) throw errors.NOT_FOUND();
-        return draftOutput(context.viewer, draft);
+        return {
+          ...(await draftOutput(context.viewer, draft)),
+          openSuggestions: await countOpenTextSuggestions(deps, context.viewer, input.id),
+        };
       }),
     getDraftSections: os.notes.getDraftSections
       .use(signedIn(deps))

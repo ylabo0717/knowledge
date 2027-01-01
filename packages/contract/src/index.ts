@@ -1248,6 +1248,8 @@ export const editSuggestion = z.object({
   ]),
   createdAt: z.iso.datetime(),
   closedAt: z.iso.datetime().nullable(),
+  /** 見送ったときの、書き手から出した側への返事。declined でなければ null */
+  reply: z.string().nullable(),
   /** 下書きに入れたときの、書いたあとの version。applied でなければ null */
   appliedVersion: z.int().nullable(),
 });
@@ -1293,7 +1295,7 @@ const newReaderSuggestion = z
 
 /** 読者として自分が送った修正提案。自分が書いた内容と結果だけを返し、下書きのことは返さない */
 export const readerSuggestion = editSuggestion
-  .pick({ id: true, status: true, reason: true, createdAt: true, closedAt: true })
+  .pick({ id: true, status: true, reason: true, createdAt: true, closedAt: true, reply: true })
   .extend({
     original: z.string(),
     replacement: z.string(),
@@ -4519,7 +4521,16 @@ export const contract = {
         NOT_FOUND: errors.NOT_FOUND,
       })
       .input(z.object({ id: z.string() }))
-      .output(noteDraft),
+      .output(
+        noteDraft.extend({
+          openSuggestions: z
+            .int()
+            .nonnegative()
+            .describe(
+              '決まっていない本文の修正提案の数。トークンでは、そのトークンが出したものだけ',
+            ),
+        }),
+      ),
 
     getDraftSections: reader
       .route({
@@ -5962,7 +5973,7 @@ export const contract = {
         method: 'POST',
         path: '/notes/{id}/edit-suggestions/{suggestionId}/close',
         summary: '修正提案を下書きに入れずに閉じる',
-        description: `outcome が declined なら見送った、handled なら書き手が別の形で直したことにして、閉じた案を返す。下書きは変えないので、ほかの人が編集していてもできる。閉じると元に戻せない。同じ outcome で送り直すと 200 で同じ案を返し、ほかの形で閉じた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。読者として自分が送った案は 403。持ち主と共同編集者だけで、ほかの人・ゴミ箱のノート・ない案は 404。${WRITER_DECIDES}`,
+        description: `outcome が declined なら見送った、handled なら書き手が別の形で直したことにして、閉じた案を返す。下書きは変えないので、ほかの人が編集していてもできる。閉じると元に戻せない。見送るときは reply に返事を書け、出した側に見える。同じ outcome と reply で送り直すと 200 で同じ案を返し、ほかの形か返事で閉じた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。読者として自分が送った案は 403。持ち主と共同編集者だけで、ほかの人・ゴミ箱のノート・ない案は 404。${WRITER_DECIDES}`,
         tags: ['suggestions'],
       })
       .errors({
@@ -5972,11 +5983,18 @@ export const contract = {
         SUGGESTION_CLOSED: errors.SUGGESTION_CLOSED,
       })
       .input(
-        z.object({
-          id: z.string(),
-          suggestionId: z.string(),
-          outcome: z.enum(['declined', 'handled']),
-        }),
+        z
+          .object({
+            id: z.string(),
+            suggestionId: z.string(),
+            outcome: z.enum(['declined', 'handled']),
+            /** 見送る理由など、出した側への返事 */
+            reply: suggestionNote(SUGGESTION_REASON_MAX_LENGTH).nullable().default(null),
+          })
+          .refine(({ outcome, reply }) => outcome === 'declined' || reply === null, {
+            path: ['reply'],
+            message: '返事を添えられるのは、見送る（declined）ときだけです',
+          }),
       )
       .output(editSuggestion),
 

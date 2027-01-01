@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 /** ダイアログの中の提案の一覧。題と「閉じる」を残して、一覧だけを縦に送る */
 export const suggestionList =
@@ -32,15 +32,22 @@ export function TextChange({
   );
 }
 
-/** 決めた結果。押したボタンと入れ替わるので、フォーカスを受け継いで読み上げる。ほかの提案へ移っていたら、そのまま続けてもらう */
-export function Decided({ children }: { children: string }) {
+/** 決めた結果と、見送ったときの返事（reply）。押したボタンと入れ替わるので、フォーカスを受け継いで読み上げる。ほかの提案へ移っていたら、そのまま続けてもらう */
+export function Decided({ children, reply }: { children: string; reply: string | null }) {
+  const t = useTranslations('Decided');
   const message = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
+  // 描いたあとまで待つと、ダイアログが先に、なくなったボタンの代わりに自分へフォーカスを移す
+  useLayoutEffect(() => {
     if (document.activeElement === document.body) message.current?.focus();
   }, []);
   return (
-    <p ref={message} tabIndex={-1} className="m-0 font-semibold">
-      {children}
-    </p>
+    <>
+      <p ref={message} tabIndex={-1} className="m-0 font-semibold outline-hidden">
+        {children}
+      </p>
+      {reply !== null && (
+        <p className="wrap-anywhere m-0 whitespace-pre-wrap">{t('reply', { text: reply })}</p>
+      )}
+    </>
   );
 }

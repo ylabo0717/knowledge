@@ -2263,7 +2263,7 @@ describe('MCP（/mcp）', () => {
     const created = await call<Suggestion>(ai, 'create_suggestion', sent);
     expect(created).toMatchObject({ status: 'open', reason: '重なっている' });
     expect(await call(ai, 'create_suggestion', sent)).toEqual(created);
-    expect(await call(ai, 'get_draft', { id })).toEqual(draft);
+    expect(await call(ai, 'get_draft', { id })).toEqual({ ...draft, openSuggestions: 1 });
     expect(await call(ai, 'list_suggestions', { id })).toEqual({
       version: draft.version,
       suggestions: [{ ...created, own: false, state: 'ready', at: 1, relation: null }],

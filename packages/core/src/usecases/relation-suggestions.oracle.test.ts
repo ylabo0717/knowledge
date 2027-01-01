@@ -57,6 +57,7 @@ const suggested = (id: string, relation: RelationContent): Suggestion => ({
   status: 'open',
   closedBy: null,
   closedAt: null,
+  reply: null,
   appliedVersion: null,
 });
 
@@ -328,7 +329,9 @@ oracleProperty({
         case '反映':
           return said(await applySuggestion(deps, owner, NOTE, 's-1', 5));
         case '見送り':
-          return said(await closeSuggestion(deps, owner, NOTE, 's-1', 'declined'));
+          return said(
+            await closeSuggestion(deps, owner, NOTE, 's-1', { outcome: 'declined', reply: null }),
+          );
         case '取り下げ':
           return said(await withdrawSuggestion(deps, ai, NOTE, 's-1'));
         case '一覧': {
@@ -458,7 +461,7 @@ oracleProperty({
           does === '反映'
             ? await applySuggestion(deps, owner, NOTE, row, current.version)
             : does === '見送り'
-              ? await closeSuggestion(deps, owner, NOTE, row, 'declined')
+              ? await closeSuggestion(deps, owner, NOTE, row, { outcome: 'declined', reply: null })
               : await withdrawSuggestion(deps, ai, NOTE, row);
         answers.push(kind);
       }
@@ -560,7 +563,10 @@ oracleProperty({
         does === '反映'
           ? await applySuggestion(deps, owner, NOTE, open.id, current.version)
           : does === '見送り'
-            ? await closeSuggestion(deps, owner, NOTE, open.id, 'declined')
+            ? await closeSuggestion(deps, owner, NOTE, open.id, {
+                outcome: 'declined',
+                reply: null,
+              })
             : await withdrawSuggestion(deps, ai, NOTE, open.id);
       return 'suggestion' in result ? result.suggestion.status : result.kind;
     };

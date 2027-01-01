@@ -363,7 +363,7 @@ export async function listSuggestions(
 ): Promise<{ version: number; suggestions: ListedSuggestion[] } | null> {
   const draft = await getDraft(deps, viewer, noteId);
   if (draft === null) return null;
-  const sender = viewer.kind === 'token' ? senderOf(viewer) : null;
+  const sender = listedFrom(viewer);
   const open = await deps.suggestions.listOpen(noteId, sender);
   const closed = withClosed
     ? await deps.suggestions.listClosed(noteId, sender, CLOSED_SUGGESTIONS_LISTED)
@@ -403,6 +403,19 @@ export async function listSuggestions(
   }
   return { version: draft.version, suggestions };
 }
+
+/** 書き手はすべての案を見られる。トークンは、自分が出した案だけ */
+const listedFrom = (viewer: Viewer) => (viewer.kind === 'token' ? senderOf(viewer) : null);
+
+/**
+ * listSuggestions に出る、決まっていない本文の修正の数。読む画面が開くたびに読むので、下書きを変換せずに数える。
+ * 下書きを読めることは、呼ぶ側が先に確かめる
+ */
+export const countOpenTextSuggestions = (
+  { suggestions }: Pick<SuggestionDeps, 'suggestions'>,
+  viewer: Viewer,
+  noteId: string,
+) => suggestions.countOpenTexts(noteId, listedFrom(viewer));
 
 const senderOf = (viewer: Viewer): SuggestionSender =>
   viewer.kind === 'token'
@@ -606,6 +619,7 @@ export type CloseSuggestionResult =
 
 /**
  * 修正提案を、下書きに入れずに閉じる（POST /notes/{id}/edit-suggestions/{sid}/close）。declined は見送った、handled は別の形で直した。
+ * reply は、見送るときに出した側へ伝える返事。
  * 下書きは変えないので、ほかの人が編集していても閉じられる
  */
 export const closeSuggestion = (
@@ -613,9 +627,9 @@ export const closeSuggestion = (
   viewer: SessionViewer,
   noteId: string,
   id: string,
-  outcome: 'declined' | 'handled',
+  closing: Pick<SuggestionClosing, 'reply'> & { outcome: 'declined' | 'handled' },
 ): Promise<CloseSuggestionResult | OwnSuggestion> =>
-  close<OwnSuggestion>(deps, viewer, noteId, id, outcome, (note, suggestion) => {
+  close<OwnSuggestion>(deps, viewer, noteId, id, closing, (note, suggestion) => {
     if (!canReadDraft(note, viewer)) return { kind: 'not_found' };
     return isOwn(viewer, suggestion) ? { kind: 'own_suggestion' } : null;
   });
@@ -630,10 +644,16 @@ export const withdrawSuggestion = (
   noteId: string,
   id: string,
 ): Promise<CloseSuggestionResult> =>
-  close<never>(deps, viewer, noteId, id, 'withdrawn', (note, { origin }) =>
-    canReadDraft(note, viewer) && isSameSender(origin, senderOf(viewer))
-      ? null
-      : { kind: 'not_found' },
+  close<never>(
+    deps,
+    viewer,
+    noteId,
+    id,
+    { outcome: 'withdrawn', reply: null },
+    (note, { origin }) =>
+      canReadDraft(note, viewer) && isSameSender(origin, senderOf(viewer))
+        ? null
+        : { kind: 'not_found' },
   );
 
 /** 読者として送った修正提案を取り下げる（POST /notes/{id}/reader-suggestions/{sid}/withdraw）。いまノートを読めなければ not_found */
@@ -643,17 +663,23 @@ export const withdrawReaderSuggestion = (
   noteId: string,
   id: string,
 ): Promise<CloseSuggestionResult> =>
-  close<never>(deps, viewer, noteId, id, 'withdrawn', (note, suggestion) =>
-    isReadBy(note, viewer) && isOwn(viewer, suggestion) ? null : { kind: 'not_found' },
+  close<never>(
+    deps,
+    viewer,
+    noteId,
+    id,
+    { outcome: 'withdrawn', reply: null },
+    (note, suggestion) =>
+      isReadBy(note, viewer) && isOwn(viewer, suggestion) ? null : { kind: 'not_found' },
   );
 
-/** 案を outcome で閉じる。もう同じ形で閉じていれば、変えずに成功にする（応答だけが届かなかった送り直し） */
+/** 案を閉じる。もう同じ形と返事で閉じていれば、変えずに成功にする（応答だけが届かなかった送り直し）。返事が違えば、届かない返事を書いた人に分かるよう断る */
 async function close<R extends { kind: string }>(
   deps: Pick<SuggestionDeps, 'suggestions' | 'notes' | 'clock'>,
   viewer: Viewer,
   noteId: string,
   id: string,
-  outcome: SuggestionClosing['outcome'],
+  { outcome, reply }: Pick<SuggestionClosing, 'outcome' | 'reply'>,
   /** 閉じてよければ null。だめなら、その理由 */
   deny: (note: NoteForSuggestion, suggestion: Suggestion) => R | { kind: 'not_found' } | null,
 ): Promise<CloseSuggestionResult | R> {
@@ -668,8 +694,8 @@ async function close<R extends { kind: string }>(
       const denied = deny(note, suggestion);
       if (denied !== null) return denied;
       const { status } = suggestion;
-      if (status === 'open') return { outcome, by: viewer.userId, at: deps.clock.now() };
-      if (status === outcome) return { kind: 'closed', suggestion };
+      if (status === 'open') return { outcome, reply, by: viewer.userId, at: deps.clock.now() };
+      if (status === outcome && suggestion.reply === reply) return { kind: 'closed', suggestion };
       return { kind: 'already_closed', suggestion };
     },
   );

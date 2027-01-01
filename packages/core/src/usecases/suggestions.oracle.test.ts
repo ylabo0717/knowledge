@@ -18,6 +18,7 @@ import {
   applySuggestion,
   type CloseSuggestionResult,
   closeSuggestion,
+  countOpenTextSuggestions,
   createReaderSuggestion,
   createSuggestion,
   type ListedSuggestion,
@@ -105,6 +106,7 @@ const suggested = (over: Partial<TextRow> = {}): TextRow => ({
   status: 'open',
   closedBy: null,
   closedAt: null,
+  reply: null,
   appliedVersion: null,
   ...over,
 });
@@ -228,6 +230,7 @@ function world(
         status: 'open',
         closedBy: null,
         closedAt: null,
+        reply: null,
         appliedVersion: null,
       } as const;
       const saved = { ...rest, ...open, noteId: NOTE, content: content as TextSuggestion, origin };
@@ -238,15 +241,16 @@ function world(
       const found = find(id);
       const decided = decide(forSuggestion(), found ? { ...found } : null);
       if ('kind' in decided) return decided;
-      const { outcome: status, by: closedBy, at: closedAt } = decided;
+      const { outcome: status, by: closedBy, at: closedAt, reply } = decided;
       if (found?.status !== 'open') throw new Error('開いていない案を閉じた');
-      return { ...Object.assign(found, { status, closedBy, closedAt }) };
+      return { ...Object.assign(found, { status, closedBy, closedAt, reply }) };
     },
     find: (_, id) => {
       const found = find(id);
       return read(found ? { ...found } : null);
     },
     listOpen: async (_, sender) => listed(sender, true),
+    countOpenTexts: async (_, sender) => listed(sender, true).length,
     listClosed: async (_, sender, limit) => listed(sender, false).slice(0, limit),
     removeAll: async () => {},
   };
@@ -417,7 +421,7 @@ oracleProperty({
       }
       if (action === '反映') return (await applySuggestion(deps, viewer, NOTE, 's-1', 5)).kind;
       const outcome = action === '見送り' ? 'declined' : 'handled';
-      return (await closeSuggestion(deps, viewer, NOTE, 's-1', outcome)).kind;
+      return (await closeSuggestion(deps, viewer, NOTE, 's-1', { outcome, reply: null })).kind;
     };
     try {
       const answer = await run();
@@ -453,10 +457,12 @@ const EDITS = {
   対象の段落を書く: (body: string) => body.replace('使う', '使います'),
   対象の節を写す: (body: string) => `${body}\n\n# 手順\n\n${TARGET}`,
 } as const;
+const REPLY = '用語集に合わせています';
 const OPERATIONS = [
   '反映',
   '前の版で反映',
   '見送り',
+  '返事を書いて見送る',
   '別の形で直した',
   '取り下げ',
   ...(Object.keys(EDITS) as (keyof typeof EDITS)[]),
@@ -468,6 +474,13 @@ const OPERATIONS = [
 const APPLIES = { 反映: 0, 前の版で反映: -1, 先の版で反映: 1 } as const;
 type Operation = (typeof OPERATIONS)[number] | keyof typeof APPLIES;
 const isApply = (run: Operation): run is keyof typeof APPLIES => run in APPLIES;
+const CLOSES = {
+  見送り: { status: 'declined', reply: null },
+  返事を書いて見送る: { status: 'declined', reply: REPLY },
+  別の形で直した: { status: 'handled', reply: null },
+  取り下げ: { status: 'withdrawn', reply: null },
+} as const;
+const isClose = (run: Operation): run is keyof typeof CLOSES => run in CLOSES;
 /** during は、反映の途中の moment（省けば、行をロックする前）に割り込むこと */
 interface Step {
   run: Operation;
@@ -494,6 +507,7 @@ interface State {
   body: string;
   version: number;
   status: SuggestionStatus;
+  reply: string | null;
   editor: string | null;
   trashed: boolean;
 }
@@ -508,11 +522,11 @@ function stepOf(state: State, { run, during, moment }: Step): { state: State; an
   if (run === '編集を区切る') return said('ok', { ...state, editor: null });
   if (trashed && !early) return said('not_found');
 
-  const closing = { 見送り: 'declined', 別の形で直した: 'handled', 取り下げ: 'withdrawn' } as const;
-  if (run === '見送り' || run === '別の形で直した' || run === '取り下げ') {
-    const outcome = closing[run];
-    if (status === 'open') return said('closed', { ...state, status: outcome });
-    return said(status === outcome ? 'closed' : 'already_closed');
+  if (isClose(run)) {
+    const closing = CLOSES[run];
+    if (status === 'open') return said('closed', { ...state, ...closing });
+    const same = status === closing.status && state.reply === closing.reply;
+    return said(same ? 'closed' : 'already_closed');
   }
   if (!isApply(run)) {
     const by = run === '共同編集者が書く' ? 'u-2' : 'u-1';
@@ -569,7 +583,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      '反映・見送り・取り下げ・ほかの書き込みがどの順に起きても、反映が案と下書きを読む間や、読んでから書くまでに割り込んでも、修正提案の閉じ方は 1 つだけで、下書きに入れたと残るなら確かめた 1 か所がちょうど 1 回だけ替わり、そうでなければ下書きに入らない。同じ操作の送り直しは、変えずに成功になり、違う閉じ方は断られる。',
+      '反映・見送り・取り下げ・ほかの書き込みがどの順に起きても、反映が案と下書きを読む間や、読んでから書くまでに割り込んでも、修正提案の閉じ方は 1 つだけで、下書きに入れたと残るなら確かめた 1 か所がちょうど 1 回だけ替わり、そうでなければ下書きに入らない。同じ操作の送り直しは、変えずに成功になり、違う閉じ方と違う返事は断られる。',
     authority: 'issue #207 の「下書きへの反映」と、CLAUDE.md の「書き込みの原則」',
     limits:
       '割り込みは反映の 1 回につき 1 つまで。同じ見出しと段落を写したあとで元のほうだけを直すと、残った写しは、節ごと移した段落と見分けられないので、そこを直す。行のロックと同じトランザクションで書くことは保存先の共通テストで、本物の Markdown の読み取りは packages/adapters の suggestions の例で確かめる。',
@@ -586,6 +600,7 @@ oracleProperty({
       body: START,
       version: 5,
       status: 'open',
+      reply: null,
       editor: null,
       trashed: false,
     };
@@ -599,8 +614,8 @@ oracleProperty({
       state = next.state;
       answers.push(...next.answers);
     }
-    const { body, version, status } = state;
-    return { answers, body, version, status, appliedVersion };
+    const { body, version, status, reply } = state;
+    return { answers, body, version, status, reply, appliedVersion };
   },
   driver: async (list, observe) => {
     const { deps, current, suggestions, interrupt } = world({}, [suggested()]);
@@ -630,9 +645,17 @@ oracleProperty({
             await applySuggestion(deps, owner, NOTE, 's-1', version + APPLIES[operation]),
           );
         case '見送り':
-          return kindOf(await closeSuggestion(deps, owner, NOTE, 's-1', 'declined'));
+          return kindOf(
+            await closeSuggestion(deps, owner, NOTE, 's-1', { outcome: 'declined', reply: null }),
+          );
+        case '返事を書いて見送る':
+          return kindOf(
+            await closeSuggestion(deps, owner, NOTE, 's-1', { outcome: 'declined', reply: REPLY }),
+          );
         case '別の形で直した':
-          return kindOf(await closeSuggestion(deps, coEditor, NOTE, 's-1', 'handled'));
+          return kindOf(
+            await closeSuggestion(deps, coEditor, NOTE, 's-1', { outcome: 'handled', reply: null }),
+          );
         case '取り下げ':
           return kindOf(await withdrawSuggestion(deps, ai, NOTE, 's-1'));
         case '編集を区切る':
@@ -666,6 +689,7 @@ oracleProperty({
         body,
         version,
         status: suggestion?.status,
+        reply: suggestion?.reply,
         appliedVersion: suggestion?.appliedVersion,
       });
     } catch (error) {
@@ -1022,11 +1046,16 @@ interface Listing {
 
 oracleProperty({
   id: 'list-suggestions',
-  owns: ['src/usecases/suggestions.ts#listSuggestions', 'src/usecases/suggestions.ts#parse'],
+  owns: [
+    'src/usecases/suggestions.ts#listSuggestions',
+    'src/usecases/suggestions.ts#parse',
+    'src/usecases/suggestions.ts#countOpenTextSuggestions',
+    'src/usecases/suggestions.ts#listedFrom',
+  ],
   law: {
     statement:
-      '一覧は、開いている案をすべてと、頼まれたときだけ閉じた案を続けて返す。開いている案には、指す所がいまの下書きに 1 つだけあれば ready、変わったか決まらないか読み取れなければ needs_review を付け、閉じた案には付けない。ready の案には、いまの下書きで直す文が始まる位置を添える。照らした下書きのバージョン番号を添える。',
-    authority: 'issue #207 の「提案の一覧」',
+      '一覧は、開いている案をすべてと、頼まれたときだけ閉じた案を続けて返す。開いている案には、指す所がいまの下書きに 1 つだけあれば ready、変わったか決まらないか読み取れなければ needs_review を付け、閉じた案には付けない。ready の案には、いまの下書きで直す文が始まる位置を添える。照らした下書きのバージョン番号を添える。読む画面に出す件数は、変換できるかによらず、一覧の開いている案と同じ数。',
+    authority: 'issue #207 の「提案の一覧」と「読む画面の件数」',
     limits: '並べ方と件数の絞り込みは保存先の共通テストで確かめる。',
   },
   histories: (Object.keys(LISTED_BODIES) as Listing['body'][]).flatMap((body) =>
@@ -1091,9 +1120,15 @@ oracleProperty({
     } catch (error) {
       observe('一覧', String(error));
     }
+    observe(
+      '件数',
+      await Promise.resolve(countOpenTextSuggestions(deps, PEOPLE[viewer], NOTE)).catch(String),
+    );
   },
-  check: (_, trace, model) =>
-    differs('一覧', '見せてよい案と、いまの状態', trace[0]?.value, model) ?? pass,
+  check: ({ viewer }, trace, model) =>
+    differs('一覧', '見せてよい案と、いまの状態', trace[0]?.value, model) ??
+    differs('件数', '一覧と同じ件数', trace[1]?.value, viewer === '持ち主' ? 2 : 1) ??
+    pass,
   calibrations: [
     {
       name: '段落が変わった案を入れられると見せる',
@@ -1122,6 +1157,13 @@ oracleProperty({
           },
         },
       ],
+    },
+    {
+      name: 'トークンに、ほかのトークンの案も数えて返す',
+      history: { enumerated: `${READY[0]} 出したトークン` },
+      law: '一覧と同じ件数',
+      corrupt: (trace) =>
+        trace.map((seen) => (seen.checkpoint === '件数' ? { ...seen, value: 2 } : seen)),
     },
   ],
 });
@@ -1299,11 +1341,15 @@ oracleProperty({
         case '自分の案を反映':
           return (await applySuggestion(deps, viewer, NOTE, 'own', 5)).kind;
         case '自分の案を見送る':
-          return (await closeSuggestion(deps, viewer, NOTE, 'own', 'declined')).kind;
+          return (
+            await closeSuggestion(deps, viewer, NOTE, 'own', { outcome: 'declined', reply: null })
+          ).kind;
         case 'ほかの読者の案を反映':
           return (await applySuggestion(deps, viewer, NOTE, 'other', 5)).kind;
         case 'ほかの読者の案を見送る':
-          return (await closeSuggestion(deps, viewer, NOTE, 'other', 'declined')).kind;
+          return (
+            await closeSuggestion(deps, viewer, NOTE, 'other', { outcome: 'declined', reply: null })
+          ).kind;
       }
     };
     try {

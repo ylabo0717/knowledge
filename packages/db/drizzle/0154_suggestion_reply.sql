@@ -1,0 +1,2 @@
+ALTER TABLE "note_suggestions" ADD COLUMN "reply" text;--> statement-breakpoint
+ALTER TABLE "note_suggestions" ADD CONSTRAINT "note_suggestions_reply" CHECK ("note_suggestions"."reply" is null or "note_suggestions"."status" = 'declined');

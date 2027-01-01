@@ -99,6 +99,7 @@ const SERVED = {
   origin: { kind: 'token', tokenName: 'AI', baseVersion: 1 },
   createdAt: '2027-01-01T00:00:00.000Z',
   closedAt: null,
+  reply: null,
   appliedVersion: null,
   own: false,
 } as const;
@@ -160,7 +161,7 @@ function expected(given: Given) {
         ? null
         : move.action === '採用する'
           ? { kind: 'applySuggestion', id: 'r1', version: 1, markdown: '本文' }
-          : { id: 'n1', suggestionId: 'r1', outcome: 'declined' },
+          : { id: 'n1', suggestionId: 'r1', outcome: 'declined', reply: null },
     // 結果が分からなければ、保存の失敗の案内を出すので、ダイアログを閉じる
     決めたあと: move === null || unknown || moved ? null : shows(outcome),
     わけ:
@@ -216,9 +217,9 @@ async function run(given: Given) {
         sent = input;
         answerClose = () => {
           if (move?.answer !== '断られる') open = [TEXT];
-          if (move?.answer === '届く') resolve({});
+          if (move?.answer === '届く') resolve({ status: 'declined', reply: null });
           else if (move?.answer === '取り下げられていた') {
-            const data = { suggestion: { id: 'r1', status: 'withdrawn' } };
+            const data = { suggestion: { id: 'r1', status: 'withdrawn', reply: null } };
             reject(new ORPCError('SUGGESTION_CLOSED', { defined: true, status: 409, data }));
           } else reject(new ORPCError('FORBIDDEN', { defined: true, status: 403 }));
         };

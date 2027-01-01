@@ -1681,6 +1681,8 @@ export interface SuggestionRepository {
   findStatuses(ids: string[]): Promise<Pick<Suggestion, 'id' | 'status'>[]>;
   /** ノートの開いている案を、足した順にすべて返す。sender を渡すと、その側が出したものだけ */
   listOpen(noteId: string, sender: SuggestionSender | null): Promise<Suggestion[]>;
+  /** listOpen のうちの、本文の修正の数 */
+  countOpenTexts(noteId: string, sender: SuggestionSender | null): Promise<number>;
   /** ノートの閉じた案を、閉じた日時の新しい順（同じなら ID の大きい順）に limit 件まで返す。sender は listOpen と同じ */
   listClosed(noteId: string, sender: SuggestionSender | null, limit: number): Promise<Suggestion[]>;
   /** noteId の案をすべて消す（ノートを完全に消したとき）。なければ何もしない */
@@ -1690,6 +1692,8 @@ export interface SuggestionRepository {
 /** 修正提案の、下書きに入れない閉じ方 */
 export interface SuggestionClosing {
   outcome: Exclude<SuggestionOutcome, 'applied'>;
+  /** 出した側への返事。declined のほかは null */
+  reply: string | null;
   by: string;
   at: Date;
 }

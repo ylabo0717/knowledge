@@ -111,6 +111,7 @@ const healthy = {
       hasUnpublishedChanges: true,
       readers: [],
       coEditors: [] as { id: string }[],
+      openSuggestions: 0,
     }),
     insights: async () => ({
       readers: 12,

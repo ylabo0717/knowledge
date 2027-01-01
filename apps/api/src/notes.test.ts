@@ -424,6 +424,9 @@ function setup() {
   };
 }
 
+/** 下書きを取得した応答のうち、書き込みの応答にもある部分。修正提案の件数は、取得の応答にだけ付く */
+const savedPart = ({ openSuggestions: _, ...draft }: Record<string, unknown>) => draft;
+
 const expectProblem = async (res: Response, status: number, code: string) => {
   expect(res.status).toBe(status);
   expect(res.headers.get('content-type')).toBe('application/problem+json');
@@ -2762,7 +2765,7 @@ describe('PATCH /notes/{id}', () => {
     const res = await patch(`/notes/${id}`, token, '"0"', { markdown: '古い画面からの本文' });
     expect(res.status).toBe(409);
     expect(res.headers.get('content-type')).toBe('application/problem+json');
-    const latest = await (await request(`/notes/${id}/draft`, token)).json();
+    const latest = savedPart(await (await request(`/notes/${id}/draft`, token)).json());
     expect(latest).toMatchObject({ version: 1, markdown: '先に書いた本文' });
     expect(await res.json()).toMatchObject({
       type: 'about:blank',
@@ -2852,6 +2855,7 @@ describe('GET /notes/{id}/draft', () => {
     const res = await request(`/notes/${id}/draft`, alice.token({ scopes: ['notes:read'] }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
+      openSuggestions: 0,
       relationIds: [],
       relationsChanged: false,
       trashScope: expect.stringMatching(/^[0-9a-f]{64}$/),
@@ -3411,7 +3415,7 @@ describe('PUT /notes/{id}/visibility', () => {
   it('持ち主は 200 で公開範囲を変え、下書きを返す。本文・バージョン番号・公開中の版は変えない。非公開にするとほかの人には見えず、公開に戻すとまた見える', async () => {
     const { request, putVisibility, user, token, id } = await withNote();
     const bob = user('bob').token();
-    const before = (await (await request(`/notes/${id}/draft`, token)).json()) as object;
+    const before = savedPart(await (await request(`/notes/${id}/draft`, token)).json());
 
     const res = await putVisibility(id, token, 'private');
     expect(res.status).toBe(200);
@@ -3436,7 +3440,7 @@ describe('PUT /notes/{id}/visibility', () => {
 
   it('いまと同じ公開範囲でも 200 で下書きを返す。画面のログインからも変えられる', async () => {
     const { request, putVisibility, alice, token, id } = await withNote();
-    const before = await (await request(`/notes/${id}/draft`, token)).json();
+    const before = savedPart(await (await request(`/notes/${id}/draft`, token)).json());
     const res = await putVisibility(id, await alice.session(), 'public');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual(before);
@@ -3535,7 +3539,7 @@ describe('指定した人だけのノート（PUT / DELETE /notes/{id}/readers/{
 
   it('足した人だけが読める。持ち主には指定した人を返し、読む人には指定した人がいることを返さない', async () => {
     const { request, addReader, alice, bob, carol, id } = await withNote();
-    const before = await json(await request(`/notes/${id}/draft`, alice));
+    const before = savedPart(await json(await request(`/notes/${id}/draft`, alice)));
     expect(before).toMatchObject({ visibility: 'restricted', readers: [] });
     await expectProblem(await request(`/notes/${id}`, bob.token()), 404, 'NOT_FOUND');
 
@@ -3953,7 +3957,7 @@ describe('POST /notes/{id}/restore', () => {
     const alice = s.user('alice');
     const token = alice.token();
     const id = await s.createPublished(token, { title: '戻す', markdown: '本文' });
-    const before = await (await s.request(`/notes/${id}/draft`, token)).json();
+    const before = savedPart(await (await s.request(`/notes/${id}/draft`, token)).json());
     expect((await s.trash(id, token)).status).toBe(204);
     return { ...s, alice, token, id, before };
   };
@@ -5796,7 +5800,7 @@ describe('版の履歴と復元', () => {
     it('下書きがその版と同じなら、版を作らずに 200 でいまの下書きを返す', async () => {
       const s = await withHistory();
       const { request, token, id } = s;
-      const before = await (await request(`/notes/${id}/draft`, token)).json();
+      const before = savedPart(await (await request(`/notes/${id}/draft`, token)).json());
       const res = await restoreRevision(s, id, 3, token);
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual(before);
@@ -6490,7 +6494,10 @@ describe('共同編集者（PUT / DELETE /notes/{id}/co-editors/{handle}、POST 
     expect(again.version).toBe(first.version);
     const before = await ok(await call('GET', '/revisions', cookies.alice));
     await expectProblem(await take(cookies.alice, seen), 409, 'CONFLICT');
-    expect(await ok(await call('GET', '/draft', cookies.alice))).toEqual(again);
+    expect(await ok(await call('GET', '/draft', cookies.alice))).toEqual({
+      ...again,
+      openSuggestions: 0,
+    });
     expect(await ok(await call('GET', '/revisions', cookies.alice))).toEqual(before);
     const taken = await ok(await take(cookies.alice, again.editing.generation));
     expect(taken.markdown).toBe('追記');

@@ -5,7 +5,13 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import { type ComponentProps, type ReactNode, Suspense } from 'react';
-import { FileCodeIcon, HistoryIcon, InfoIcon, PenIcon } from '../../../components/ui/icons';
+import {
+  CompareIcon,
+  FileCodeIcon,
+  HistoryIcon,
+  InfoIcon,
+  PenIcon,
+} from '../../../components/ui/icons';
 import { ClientMessages } from '../../../i18n/client-messages';
 import { API_PREFIX, type Backlink, type CommentThread, type NoteDraft } from '../../../lib/api';
 import { findForPage, forPage, sectionForPage, serverApi } from '../../../lib/api-server';
@@ -164,6 +170,7 @@ export default function NotePage({
           'LinkPreview',
           'QuoteButton',
           'ReachHints',
+          'Decided',
           'DraftPreview',
           'DuplicateNote',
           'ReadingResume',
@@ -390,7 +397,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
           )}
           {/* 題の直後からキーボードで本文やコメントに移れるように、2 行目の先頭に「本文へ」「コメントへ」を置く。
           編集・履歴・Markdown・ミュートは枠のない文字のリンクで並べ、本文の表示の調整を最後に置く。上の行は情報だけにして、
-          文字を大きくしても折り返して本文を押し下げにくくする。狭い画面では編集だけを残し、ほかは「その他の操作」にたたむ。
+          文字を大きくしても折り返して本文を押し下げにくくする。狭い画面では編集と届いた修正提案だけを残し、ほかは「その他の操作」にたたむ。
           コメントへは画面の下のボタンでも移れるので、移るリンクは Tab で来たときだけ出す */}
           <div className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 print:hidden">
             <a href={`#${BODY_ID}`} className={`${actionLink} ${onFocusOnPhone} text-meta`}>
@@ -405,6 +412,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
                 {t('edit')}
               </Link>
             )}
+            {draft !== null && <OpenSuggestions draft={draft} className="text-meta" />}
             <MoreActions label={t('moreActions')}>
               <Link href={`${path}/revisions`} className={`${actionLink} text-meta`}>
                 <HistoryIcon />
@@ -682,8 +690,28 @@ async function NoteBacklinksJump({ backlinks }: { backlinks: Promise<Backlink[] 
   return <BacklinksJump initial={await backlinks} />;
 }
 
+type ReadDraft = NoteDraft & { openSuggestions: number };
+
+/** 決めていない修正提案の件数。ダイアログのある編集画面へ移る。なければ出さない */
+function OpenSuggestions({
+  draft: { id, openSuggestions: count },
+  className = '',
+}: {
+  draft: ReadDraft;
+  className?: string;
+}) {
+  const t = useTranslations('Note');
+  if (count === 0) return null;
+  return (
+    <Link href={`/notes/${encodeURIComponent(id)}/edit`} className={`${actionLink} ${className}`}>
+      <CompareIcon />
+      {t('suggestions', { count })}
+    </Link>
+  );
+}
+
 /** まだ公開していないノートを、持ち主か共同編集者が開いたとき。manages は持ち主か */
-function Unpublished({ draft, manages }: { draft: NoteDraft; manages: boolean }) {
+function Unpublished({ draft, manages }: { draft: ReadDraft; manages: boolean }) {
   const t = useTranslations('Note');
   const preview = useTranslations('DraftPreview');
   const { displayTitle, t: note } = useNoteWords();
@@ -696,6 +724,7 @@ function Unpublished({ draft, manages }: { draft: NoteDraft; manages: boolean })
           <PenIcon />
           {manages ? t('edit') : preview('join')}
         </Link>
+        <OpenSuggestions draft={draft} />
         <Link href={`/notes/${encodeURIComponent(draft.id)}/revisions`} className={actionLink}>
           <HistoryIcon />
           {t('history')}

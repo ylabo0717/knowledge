@@ -242,6 +242,7 @@ describe('API', () => {
       find: untouched,
       findStatuses: untouched,
       listOpen: untouched,
+      countOpenTexts: untouched,
       listClosed: untouched,
       removeAll: untouched,
     },
