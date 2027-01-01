@@ -84,6 +84,9 @@ const coverage: Record<string, Coverage> = {
   'me.avatar.set': requestable,
   'me.avatar.delete': requestable,
   'me.pickNotes': requestable,
+  'me.recentReaders': {
+    excluded: '画面で前と同じ人を選ぶ候補。中身は get_draft の readers で読める',
+  },
   'me.exportZip': requestable,
   'me.tokens.list': requestable,
   'me.tokens.create': requestable,
@@ -549,6 +552,10 @@ const coverage: Record<string, Coverage> = {
   'auth.login': LOGIN_ON_SCREEN,
   'auth.loginWithLink': LOGIN_ON_SCREEN,
   'auth.logout': requestable,
+  'users.match': {
+    excluded:
+      '人が並べて貼り付けた名前を、画面で一度に選ぶための口。AI は list_users で 1 人ずつ確かめる',
+  },
   'users.list': { tool: 'list_users', calls: [{ q: 'ali', limit: 7 }] },
   'users.get': { tool: 'get_user', calls: [{ handle: 'alice' }] },
   'users.commonGround': { tool: 'get_common_ground', calls: [{ handle: 'alice' }] },

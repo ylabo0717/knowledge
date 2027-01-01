@@ -642,6 +642,9 @@ export interface IdempotencyKey {
   fingerprint: string;
 }
 
+/** 「指定した人だけ」に公開しているノートの、公開中の版のタイトルと読める人（無効になった人も入る） */
+export type RestrictedNote = Pick<Note, 'id' | 'title'> & { readers: NoteOwner[] };
+
 /** ノートの作成で書き込むものすべて。リポジトリはこれを 1 つのトランザクションで書く */
 export interface NoteCreation {
   /** 持ち主が「今日のメモ」を開いた日（日本時間） */
@@ -1216,6 +1219,8 @@ export interface NoteRepository {
     limit: number,
     ids?: string[],
   ): Promise<NoteDraft[]>;
+  /** ownerId の、「指定した人だけ」に公開しているノートのうち、ゴミ箱になく読める人がいるものを、公開した日時の新しい順（同じなら ID の大きい順）に limit 件まで返す */
+  listOwnRestricted(ownerId: string, limit: number): Promise<RestrictedNote[]>;
   /** ownerId のノートのうち、ゴミ箱にないものの数。それぞれの数は listDrafts が同じ state・tag で返す件数と同じ */
   countOwn(userId: string): Promise<OwnNoteCounts>;
   /**

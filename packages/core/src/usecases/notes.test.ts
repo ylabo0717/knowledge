@@ -522,6 +522,7 @@ function setup() {
         commentSettings.push({ id, ownerId, acceptsComments });
         return ownerId === 'u-owner';
       },
+      listOwnRestricted: async () => [],
       countOwn: async () => ({
         all: 0,
         unpublished: 0,

@@ -6,7 +6,9 @@ import {
   isAdmin,
   listMentionCandidates,
   listPickedNotes,
+  matchPeople,
   pickNotes,
+  recentReaders,
   siteSettings,
 } from '@knowledge/core';
 import type { z } from 'zod';
@@ -32,6 +34,13 @@ export function usersRouter(deps: AppDeps) {
       .handler(async ({ context, input }) => {
         const users = await listMentionCandidates(deps, context.viewer, input);
         return { users };
+      }),
+    match: os.users.match
+      .use(signedIn(deps))
+      .use(requireSession)
+      .handler(async ({ context, input }) => {
+        const matches = await matchPeople(deps, context.viewer, input.entries);
+        return { matches: matches.map((match) => ({ users: [], ...match })) };
       }),
     get: os.users.get
       .use(signedIn(deps))
@@ -78,6 +87,14 @@ export function usersRouter(deps: AppDeps) {
         };
       }),
   };
+}
+
+/** 前に公開したノートの読める人（GET /me/recent-readers） */
+export function recentReadersRouter(deps: AppDeps) {
+  return os.me.recentReaders
+    .use(signedIn(deps))
+    .use(requireSession)
+    .handler(async ({ context }) => ({ groups: await recentReaders(deps, context.viewer) }));
 }
 
 /** 自分の「まず読んでほしいノート」を選び直す（PUT /me/picked-notes） */

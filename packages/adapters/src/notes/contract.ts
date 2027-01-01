@@ -2770,6 +2770,38 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
       });
     });
 
+    describe('listOwnRestricted', () => {
+      it('「指定した人だけ」に公開している自分のノートを、公開した日時の新しい順に、読める人を添えて返す', async () => {
+        const f = await create();
+        const minutes = (n: number) => new Date(publishedAt.getTime() + n * 60_000);
+        const old = await published(f, { title: '前の回' });
+        const recent = await published(f, { title: '今回' }, { at: minutes(1) });
+        const hidden = await published(f, {}, { at: minutes(2) });
+        const alone = await published(f, {}, { at: minutes(3) });
+        const trashed = await published(f, {}, { at: minutes(4) });
+        const theirs = await published(f, { ownerId: f.other.id }, { at: minutes(5) });
+        const draft = creation(f, { body: '未公開', history: { kind: 'session' } });
+        await f.repository.create(draft);
+        for (const { id } of [old, recent, draft]) await share(f, id, 'restricted', [f.other.id]);
+        await share(f, hidden.id, 'private', []);
+        await share(f, alone.id, 'restricted', []);
+        await share(f, theirs.id, 'restricted', [f.owner.id]);
+        await share(f, trashed.id, 'restricted', [f.other.id], {
+          deletedAt: later,
+          purgeAfter: new Date('2999-01-01T00:00:00.000Z'),
+        });
+        // 公開していない書き直しのタイトルは返さない
+        await f.repository.update(recent.id, () => write(f, { title: '次回の下書き' }));
+        const expected = [recent, old].map(({ id, title }) => ({
+          id,
+          title,
+          readers: [expect.objectContaining({ id: f.other.id })],
+        }));
+        expect(await f.repository.listOwnRestricted(f.owner.id, 10)).toEqual(expected);
+        expect(await f.repository.listOwnRestricted(f.owner.id, 1)).toEqual(expected.slice(0, 1));
+      });
+    });
+
     describe('listPublicAfter', () => {
       const trash = {
         deletedAt: later,

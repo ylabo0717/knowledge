@@ -1677,6 +1677,10 @@ export const authorCount = userSummary.extend({ count: z.number().int() });
 
 /** @ユーザー名 で呼ぶ人の候補（GET /users）で一度に返す人数の上限 */
 export const MENTION_CANDIDATES_MAX = 20;
+/** まとめて探せる人の数（POST /users/match） */
+export const PEOPLE_MATCH_MAX = 50;
+/** まとめて探すときの 1 人分の長さの上限。メールアドレスが収まる */
+export const PERSON_ENTRY_MAX_LENGTH = 254;
 
 /** フォローした・やめたあとの状態 */
 export const followState = z.object({ following: z.boolean() });
@@ -1947,6 +1951,9 @@ export const introduction = z.object({
   /** 最近の興味を最後に変えた日時。興味を書いていなければ null */
   interestsUpdatedAt: z.iso.datetime({ offset: true }).nullable(),
 });
+
+/** 呼ぶ人・読める人・共同編集者の候補。同じ名前の人を見分けられるよう、本人が公開している所属を添える */
+const mentionCandidate = userSummary.extend({ affiliation: introduction.shape.affiliation });
 
 /** 「まず読んでほしいノート」に選べる数の上限 */
 export const PICKED_NOTES_MAX = 3;
@@ -7064,9 +7071,34 @@ export const contract = {
           limit: z.coerce.number().int().min(1).max(MENTION_CANDIDATES_MAX).default(10),
         }),
       )
+      .output(z.object({ users: z.array(mentionCandidate) })),
+
+    match: sessionOnly
+      .route({
+        method: 'POST',
+        path: '/users/match',
+        summary: '並べた名前・ユーザー名・メールアドレスに当たる人',
+        description: `entries（1〜${PEOPLE_MATCH_MAX} 件）に当たる人を、送った順に 1 件ずつ返す（同じものを 2 回送れば 2 回返す）。読める人をまとめて選ぶためのもので、何も変えない。kind は、one（表示名・ユーザー名・メールアドレスのどれかが同じ人が 1 人だけ）、some（同じ名前の人が 2 人以上いるか、名前の一部だけが同じ人がいる。users から選ばせる）、none（いない）、self（自分）。users は none と self では空。名前の比べ方と返さない人は GET /users と同じ。メールアドレスは全部が同じ人だけを返し（大文字と小文字は区別しない）、見つかった人のアドレスは応答に書かない。showProfileEmail が無効でも、知っているアドレスの人は探せる。画面のログインのセッションからだけでき、Bearer トークンで呼ぶと 403`,
+        tags: ['users'],
+      })
+      .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
+      .input(
+        z.object({
+          entries: z
+            .array(z.string().trim().min(1).max(PERSON_ENTRY_MAX_LENGTH))
+            .min(1)
+            .max(PEOPLE_MATCH_MAX),
+        }),
+      )
       .output(
         z.object({
-          users: z.array(userSummary.extend({ affiliation: introduction.shape.affiliation })),
+          matches: z.array(
+            z.object({
+              entry: z.string(),
+              kind: z.enum(['one', 'some', 'none', 'self']),
+              users: z.array(mentionCandidate),
+            }),
+          ),
         }),
       ),
 
@@ -7331,6 +7363,24 @@ export const contract = {
         }),
       )
       .output(z.object({ pickedNotes: z.array(noteSummary) })),
+
+    recentReaders: sessionOnly
+      .route({
+        method: 'GET',
+        path: '/me/recent-readers',
+        summary: '前に公開したノートの読める人',
+        description:
+          '「指定した人だけ」（visibility が restricted）に公開中の自分のノートのうち、公開した日時の新しいものから、タイトルといまの読める人（readers）を 5 つまで返す。新しいノートを前と同じ人に公開するときに、まとめて選ぶためのもの。readers に無効になった人は入れず、読める人が 1 人もいないノートは返さない。読める人が同じノートは、新しいほうだけを返す。ゴミ箱のノートは返さない。画面のログインのセッションからだけでき、Bearer トークンで呼ぶと 403',
+        tags: ['me'],
+      })
+      .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
+      .output(
+        z.object({
+          groups: z.array(
+            z.object({ id: z.string(), title: z.string(), readers: z.array(userSummary) }),
+          ),
+        }),
+      ),
 
     bookmarks: reader
       .route({

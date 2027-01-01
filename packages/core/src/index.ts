@@ -78,6 +78,7 @@ export * from './usecases/notifications.js';
 export * from './usecases/operation-requests.js';
 export * from './usecases/picked-notes.js';
 export * from './usecases/readiness.js';
+export * from './usecases/recent-readers.js';
 export * from './usecases/relations.js';
 export type { SecretNeed } from './usecases/sealed-secret.js';
 export * from './usecases/search.js';

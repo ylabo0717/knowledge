@@ -66,7 +66,7 @@ import {
   usageRouter,
   usageStatsRouter,
 } from './usage.js';
-import { pickNotesRouter, usersRouter } from './users.js';
+import { pickNotesRouter, recentReadersRouter, usersRouter } from './users.js';
 
 /**
  * API サーバー。画面とは独立して動き、REST（/api/v1）・添付ファイルの本体（/files）・MCP（/mcp）を提供する。
@@ -170,6 +170,7 @@ function createRouter(deps: AppDeps) {
       insights: insightsRouter(deps),
       yearReview: yearReviewRouter(deps),
       pickNotes: pickNotesRouter(deps),
+      recentReaders: recentReadersRouter(deps),
       bookmarks: bookmarksRouter(deps),
       bookmarked: bookmarkedRouter(deps),
       unreadCount: unreadCountRouter(deps),

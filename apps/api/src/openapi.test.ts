@@ -236,6 +236,7 @@ const BODIES: Record<string, Record<string, unknown>> = {
   'PATCH /me': { editorMode: 'live', locale: 'en' },
   'PUT /me/avatar': { file: png() },
   'PUT /me/picked-notes': { baseNoteIds: [], noteIds: [] },
+  'POST /users/match': { entries: ['ボブ'] },
   'POST /me/tokens': { name: '連携', scopes: ['notes:read'], expiresInDays: 90 },
   'POST /me/tokens/{tokenId}/revert': { since: null },
   'POST /operation-requests': { operation: 'me.tokens.list' },
@@ -780,6 +781,7 @@ describe('書き込み前の確認条件', () => {
     照会と書き出し: [
       'POST /notes/title-candidates',
       'POST /preview',
+      'POST /users/match',
       'POST /me/notes.zip',
       'POST /admin/settings/mail-templates/{kind}/preview',
     ],
