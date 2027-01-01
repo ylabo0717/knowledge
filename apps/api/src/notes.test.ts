@@ -6124,6 +6124,14 @@ describe('自分のノートの複製（POST /notes/{id}/duplicate）', () => {
       expect(html).not.toContain(secret);
     }
 
+    // 書く画面の「別の下書きに残す」でも同じ。もとのノートを渡すと、書いた人の記録を引き継ぐ
+    const fork = { title: '残した下書き', markdown: '[[人事の検討]]', sourceId: id };
+    const kept = await (await send('POST', '/notes', cookies.alice, fork)).json();
+    expect((await publish(`/notes/${kept.id}`, cookies.alice, '"0"')).status).toBe(200);
+    const keptNote = await (await send('GET', `/notes/${kept.id}`, cookies.alice)).json();
+    expect(keptNote.html).toContain('人事の検討');
+    expect(keptNote.html).not.toContain(secret);
+
     // 持ち主だけが書いたノートの複製では、これまでどおりリンクになる
     const own = await createPublished(alice.token(), {
       title: '自分だけで書いた',

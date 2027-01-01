@@ -927,7 +927,7 @@ describe('食い違い（409）で、手元とサーバーの両方を残す', (
   it('「別の下書きに残す」で手元の内容を新しい鍵で作り、残せたらその下書きを出す。そのあと最新の内容を読み込める', () => {
     const forking = run(conflicted(), fork('f1'));
     expect(forking.saves).toEqual([
-      { kind: 'fork', key: 'f1', draft: local, visibility: 'public' },
+      { kind: 'fork', key: 'f1', draft: local, visibility: 'public', sourceId: 'n1' },
     ]);
     expect(forking.state.status).toMatchObject({ kind: 'conflict', fork: { kind: 'sending' } });
     expect(confirmLeave(forking.state, noAttachments)).toBe(true);
@@ -965,7 +965,7 @@ describe('食い違い（409）で、手元とサーバーの両方を残す', (
     expect(lostFork.state.draft).toEqual(appended);
 
     expect(run(lostFork.state, fork('f2')).saves).toEqual([
-      { kind: 'fork', key: 'f1', draft: local, visibility: 'public' },
+      { kind: 'fork', key: 'f1', draft: local, visibility: 'public', sourceId: 'n1' },
     ]);
   });
 
@@ -991,8 +991,8 @@ describe('食い違い（409）で、手元とサーバーの両方を残す', (
       fork('f2'),
     );
     expect(saves).toEqual([
-      { kind: 'fork', key: 'f1', draft: local, visibility: 'public' },
-      { kind: 'fork', key: 'f1', draft: appended, visibility: 'public' },
+      { kind: 'fork', key: 'f1', draft: local, visibility: 'public', sourceId: 'n1' },
+      { kind: 'fork', key: 'f1', draft: appended, visibility: 'public', sourceId: 'n1' },
     ]);
   });
 
@@ -1006,14 +1006,14 @@ describe('食い違い（409）で、手元とサーバーの両方を残す', (
       forked('n2', local),
     );
     expect(kept.saves).toEqual([
-      { kind: 'fork', key: 'f1', draft: local, visibility: 'public' },
-      { kind: 'fork', key: 'f1', draft: local, visibility: 'public' },
+      { kind: 'fork', key: 'f1', draft: local, visibility: 'public', sourceId: 'n1' },
+      { kind: 'fork', key: 'f1', draft: local, visibility: 'public', sourceId: 'n1' },
     ]);
     expect(forkKeepsDraft(kept.state)).toBe(false);
 
     const again = run(kept.state, fork('f3'), forked('n3', appended));
     expect(again.saves).toEqual([
-      { kind: 'fork', key: 'f3', draft: appended, visibility: 'public' },
+      { kind: 'fork', key: 'f3', draft: appended, visibility: 'public', sourceId: 'n1' },
     ]);
     expect(forkKeepsDraft(again.state)).toBe(true);
     expect(run(again.state, fork('f4')).saves).toEqual([]);
@@ -1034,8 +1034,8 @@ describe('食い違い（409）で、手元とサーバーの両方を残す', (
     it('残せたことにせず、手元の原稿をそのまま残し、退避先が書き換わったと分かるようにする', () => {
       const { state, saves } = retried();
       expect(saves).toEqual([
-        { kind: 'fork', key: 'f1', draft: local, visibility: 'public' },
-        { kind: 'fork', key: 'f1', draft: local, visibility: 'public' },
+        { kind: 'fork', key: 'f1', draft: local, visibility: 'public', sourceId: 'n1' },
+        { kind: 'fork', key: 'f1', draft: local, visibility: 'public', sourceId: 'n1' },
       ]);
       expect(forkKeepsDraft(state)).toBe(false);
       expect(state.status).toMatchObject({
@@ -1049,7 +1049,7 @@ describe('食い違い（409）で、手元とサーバーの両方を残す', (
     it('もう一度押すと、書き換わった退避先には送らず、新しい鍵で手元の原稿を別に残す', () => {
       const again = run(retried().state, fork('f3'), forked('n3', local));
       expect(again.saves).toEqual([
-        { kind: 'fork', key: 'f3', draft: local, visibility: 'public' },
+        { kind: 'fork', key: 'f3', draft: local, visibility: 'public', sourceId: 'n1' },
       ]);
       expect(forkKeepsDraft(again.state)).toBe(true);
       expect(again.state.status).toMatchObject({ fork: { kind: 'done', id: 'n3' } });
@@ -1082,17 +1082,19 @@ describe('食い違い（409）で、手元とサーバーの両方を残す', (
       unknown: true,
     });
     expect(lostFork.saves).toEqual([
-      { kind: 'fork', key: 'f1', draft: local, visibility: 'private' },
+      { kind: 'fork', key: 'f1', draft: local, visibility: 'private', sourceId: 'n1' },
     ]);
     // 送り直しも同じ鍵・同じ内容・同じ公開範囲
     expect(run(lostFork.state, fork('f2')).saves).toEqual([
-      { kind: 'fork', key: 'f1', draft: local, visibility: 'private' },
+      { kind: 'fork', key: 'f1', draft: local, visibility: 'private', sourceId: 'n1' },
     ]);
   });
 
   it('退避を送っているあいだは、上書きも読み込みもしない（退避の結果を取りこぼさない）', () => {
     const { state, saves } = run(conflicted(), fork('f1'), { type: 'overwrite' }, loadLatest());
-    expect(saves).toEqual([{ kind: 'fork', key: 'f1', draft: local, visibility: 'public' }]);
+    expect(saves).toEqual([
+      { kind: 'fork', key: 'f1', draft: local, visibility: 'public', sourceId: 'n1' },
+    ]);
     expect(state.status).toMatchObject({ kind: 'conflict', fork: { kind: 'sending' } });
     expect(state.draft).toEqual(local);
   });

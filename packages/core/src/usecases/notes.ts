@@ -1,4 +1,4 @@
-import { attachmentIdsIn, newAttachmentWriters, writersOf } from '../domain/attachment.js';
+import { attachmentIdsIn, writersOf } from '../domain/attachment.js';
 import {
   type DraftEdit,
   type DraftEditRefusal,
@@ -80,6 +80,7 @@ import type {
   MentionTarget,
   NoteAccess,
   NoteAccessDecision,
+  NoteCreation,
   NoteCursor,
   NoteForUpdate,
   NoteHistory,
@@ -141,6 +142,8 @@ export interface NewNoteInput {
   aiGenerated?: boolean;
   body: string;
   visibility: Visibility;
+  /** 本文のもとにした、編集中のノート（「別の下書きに残す」）。編集できるノートなら、書いた人の記録を引き継ぐ */
+  sourceId?: string;
 }
 
 /** 版を作る。追加・削除文字数は、版を作る直前の本文 before と比べる */
@@ -273,6 +276,12 @@ export async function createNote(
     history = { kind: 'revision', revision };
   }
 
+  // もとのノートが消えたか編集できなくなっていても断らない。手元にしかない本文を残すほうが大事
+  const { sourceId } = input;
+  const source = sourceId === undefined ? null : await getDraft(deps, viewer, sourceId);
+  const writers = await inheritedWriters(deps.notes, viewer, source, input.body);
+  // 誰が書いた本文かを調べられないときは、誰でも読めるノートにだけリンクさせる。利用者でない ID は、公開のノートしか読めない
+  if (sourceId !== undefined && source === null) writers.inheritedWriterIds = [sourceId];
   const created = await deps.notes.create({
     id,
     ownerId: viewer.userId,
@@ -285,8 +294,7 @@ export async function createNote(
     events: history.kind === 'revision' ? [revisionCreated(id, history.revision)] : [],
     idempotency,
     readerIds: [],
-    attachmentWriters: newAttachmentWriters('', input.body, viewer.userId),
-    inheritedWriterIds: [],
+    ...writers,
   });
   if (created.kind === 'created') return { kind: 'created', draft: created.draft };
   if (created.kind === 'daily_exists') return { kind: 'changed', current: created.draft };
@@ -363,15 +371,7 @@ export async function duplicateNote(
     events: history.kind === 'revision' ? [revisionCreated(id, history.revision)] : [],
     idempotency,
     readerIds: access.readerIds,
-    // ファイルを読めるのは、上げた本人が書き入れたノートだけ。作る人の記録にすると、共同編集者の入れた画像が、もとのノートを完全に
-    // 消したあと読めなくなる
-    attachmentWriters: writersOf(
-      { ownerId: viewer.userId, writers: await deps.notes.listAttachmentWriters(source.id) },
-      attachmentIdsIn(source.body),
-    ),
-    // 複製を公開するときも、内部リンクは、もとの本文に書いた人の全員に読めるノートだけにする。引き継がないと、共同編集者が書いた
-    // `#番号` や `[[題]]` から、持ち主だけが読めるノートがあることが分かる
-    inheritedWriterIds: await draftWriters(deps.notes, source),
+    ...(await inheritedWriters(deps.notes, viewer, source, source.body)),
   });
   if (result.kind === 'exists') {
     if (result.fingerprint !== idempotency?.fingerprint) return { kind: 'key_reused' };
@@ -1020,6 +1020,29 @@ async function draftWriters(
     ...(await notes.listWriters(draft.id)),
     ...(draft.editing?.lastEditedAt ? [draft.editing.editor.id] : []),
   ];
+}
+
+/** viewer が本文 body のノートを作るときの、書いた人の記録。source は本文のもとにした下書きで、なければ本文はすべて viewer が書いた */
+async function inheritedWriters(
+  notes: Pick<NoteRepository, 'listWriters' | 'listAttachmentWriters'>,
+  viewer: Viewer,
+  source: NoteDraft | null,
+  body: string,
+): Promise<Pick<NoteCreation, 'attachmentWriters' | 'inheritedWriterIds'>> {
+  return {
+    // ファイルを読めるのは、上げた本人が書き入れたノートだけ。作る人の記録にすると、共同編集者の入れた画像が、もとのノートを完全に
+    // 消したあと読めなくなる
+    attachmentWriters: writersOf(
+      {
+        ownerId: viewer.userId,
+        writers: source === null ? [] : await notes.listAttachmentWriters(source.id),
+      },
+      attachmentIdsIn(body),
+    ),
+    // 公開するときも、内部リンクは、もとの本文に書いた人の全員に読めるノートだけにする。引き継がないと、共同編集者が書いた
+    // `#番号` や `[[題]]` から、持ち主だけが読めるノートがあることが分かる
+    inheritedWriterIds: source === null ? [] : await draftWriters(notes, source),
+  };
 }
 
 type DraftLinks = Pick<NoteRepository, 'findById' | 'resolveLinks' | 'listWriters'>;
