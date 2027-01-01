@@ -89,6 +89,23 @@ describe('drawnEdit（引いた線から作る編集）', () => {
     });
   });
 
+  const ellipse = (to: { x: number; y: number }) =>
+    drawnEdit({ tool: 'ellipse', line, from: { x: 200, y: 200 }, to }, 4);
+
+  it('丸は、縦と横の長さが違えば、囲んだ範囲いっぱいの楕円になる', () => {
+    expect(ellipse({ x: 300, y: 240 })).toEqual({
+      tool: 'ellipse',
+      line,
+      area: area(200, 200, 100, 40),
+    });
+  });
+
+  it('丸は、縦と横がほぼ同じ長さなら円になり、引き始めの角に付いて、囲んだ範囲の外に出ない', () => {
+    const circle = (x: number, y: number) => ({ tool: 'ellipse', line, area: area(x, y, 90, 90) });
+    expect(ellipse({ x: 300, y: 290 })).toEqual(circle(200, 200));
+    expect(ellipse({ x: 110, y: 100 })).toEqual(circle(110, 110));
+  });
+
   it('押しただけの小さなずれでは、何も作らない', () => {
     const from = { x: 10, y: 10 };
     expect(drawnEdit({ tool: 'crop', line, from, to: { x: 40, y: 13 } }, 4)).toBeNull();
@@ -220,5 +237,27 @@ describe('線', () => {
     const drawn = points(linePath({ tool: 'rect', line, area: area(10, 20, 100, 60) }, screen));
     expect(new Set(drawn.map(({ x }) => x))).toEqual(new Set([10, 110, 15, 105]));
     expect(new Set(drawn.map(({ y }) => y))).toEqual(new Set([20, 80, 25, 75]));
+  });
+
+  /** 丸のパスの、外と内の楕円の、左の端・中心の高さ・横と縦の半径 */
+  const rings = (width: number, height: number) =>
+    [
+      ...linePath({ tool: 'ellipse', line, area: area(10, 20, width, height) }, screen).matchAll(
+        /M([\d.]+) ([\d.]+)A([\d.]+) ([\d.]+)/g,
+      ),
+    ].map(([, ...numbers]) => numbers.map(Number));
+
+  it('丸は、囲んだ範囲の内側に描く', () => {
+    expect(rings(100, 60)).toEqual([
+      [10, 50, 50, 30],
+      [15, 50, 45, 25],
+    ]);
+  });
+
+  it('線より細い範囲の丸は、中を残さずに塗り、範囲の外に出ない', () => {
+    expect(rings(100, 6)).toEqual([
+      [10, 23, 50, 3],
+      [13, 23, 47, 0],
+    ]);
   });
 });

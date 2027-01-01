@@ -17,6 +17,7 @@ import { Button } from '../../components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../../components/ui/dialog';
 import {
   ArrowUpRightIcon,
+  CircleIcon,
   CropIcon,
   DropletIcon,
   LineIcon,
@@ -75,13 +76,14 @@ const TOOLS = [
   { tool: 'crop', icon: CropIcon },
   { tool: 'arrow', icon: ArrowUpRightIcon },
   { tool: 'rect', icon: SquareIcon },
+  { tool: 'ellipse', icon: CircleIcon },
   { tool: 'number', icon: NumberIcon },
   { tool: 'text', icon: TextIcon },
   { tool: 'blur', icon: DropletIcon },
 ] as const satisfies { tool: ImageTool; icon: unknown }[];
 
 /** 線の色と太さを選べるツール */
-const LINE_TOOLS: ImageTool[] = ['arrow', 'rect'];
+const LINE_TOOLS: ImageTool[] = ['arrow', 'rect', 'ellipse'];
 
 const WIDTHS = Object.keys(LINE_WIDTHS) as LineStyle['width'][];
 

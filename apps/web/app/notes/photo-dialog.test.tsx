@@ -421,6 +421,25 @@ describe('線の色と太さ', () => {
     expect(shape).toBe(linePath(done, picture().visible));
   });
 
+  it('丸は、選んだ色と太さの楕円になり、縦と横がほぼ同じ長さなら引いている途中から円になる', async () => {
+    await open();
+    await press('丸');
+    await press('青');
+    await pointer('pointerdown', 10, 10);
+    await pointer('pointerup', 210, 90);
+    await pointer('pointerdown', 300, 200);
+    await pointer('pointermove', 210, 120);
+    const draft = document.querySelector('canvas + svg path')?.getAttribute('d');
+    await pointer('pointerup', 210, 120);
+    const line = { color: 'blue', width: 'medium' };
+    expect(picture().shapes).toEqual([
+      { tool: 'ellipse', line, area: { x: 10, y: 10, width: 200, height: 80 } },
+      { tool: 'ellipse', line, area: { x: 220, y: 120, width: 80, height: 80 } },
+    ]);
+    const circle = picture().shapes[1];
+    expect(circle?.tool === 'ellipse' && linePath(circle, picture().visible)).toBe(draft);
+  });
+
   it('選ぶ所は、線を描くツールを選んだときだけ出る', async () => {
     const shown = () => document.querySelector('[aria-label="線の設定"]') !== null;
     await open();
@@ -430,6 +449,7 @@ describe('線の色と太さ', () => {
       ['番号', false],
       ['枠', true],
       ['文字', false],
+      ['丸', true],
       ['ぼかし', false],
       ['切り抜き', false],
       ['矢印', true],

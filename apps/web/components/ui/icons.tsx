@@ -845,6 +845,15 @@ export function SquareIcon(props: IconProps) {
   );
 }
 
+/** 画像に描く丸 */
+export function CircleIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="12" r="10" />
+    </Svg>
+  );
+}
+
 /** 線の太さ。strokeWidth で太さを変えて並べる */
 export function LineIcon(props: IconProps) {
   return (

@@ -27,7 +27,7 @@ export interface LineStyle {
 /** 線で描く形。描いたときに選んであった色と太さを持ち続ける */
 type LineShape = { line: LineStyle } & (
   | { tool: 'arrow'; from: Point; to: Point }
-  | { tool: 'rect'; area: Area }
+  | { tool: 'rect' | 'ellipse'; area: Area }
 );
 
 /** 引いて描く形 */
@@ -219,7 +219,23 @@ export function drawnEdit({ tool, line, from, to }: Drag, minimum: number): Draw
     return Math.hypot(area.width, area.height) < minimum ? null : { tool, line, from, to };
   }
   if (Math.min(area.width, area.height) < minimum) return null;
-  return tool === 'rect' ? { tool, line, area } : { tool, area };
+  if (tool === 'crop' || tool === 'blur') return { tool, area };
+  return { tool, line, area: tool === 'ellipse' ? ellipseArea(from, area) : area };
+}
+
+/** 短い辺が長い辺のこの割合以上なら、円を描こうとしたとみなす。マウスや指では、ちょうど同じ長さに引けない */
+const CIRCLE_RATIO = 0.85;
+
+/** from から引いて area を囲んだ丸の範囲。円は、短い辺を直径にして引き始めの角に付けるので、画像の外に出ない */
+function ellipseArea(from: Point, area: Area): Area {
+  const diameter = Math.min(area.width, area.height);
+  if (diameter / Math.max(area.width, area.height) < CIRCLE_RATIO) return area;
+  return {
+    x: from.x === area.x ? from.x : from.x - diameter,
+    y: from.y === area.y ? from.y : from.y - diameter,
+    width: diameter,
+    height: diameter,
+  };
 }
 
 /* ---------- ぼかし ---------- */
@@ -295,9 +311,20 @@ const strokeWidth = ({ width, height }: Size) =>
 /** 線で描く形の SVG のパス。canvas でも画面に重ねる SVG でも、同じものを evenodd で塗る */
 export function linePath(shape: LineShape, visible: Area): string {
   const width = Math.round(strokeWidth(visible) * LINE_WIDTHS[shape.line.width]);
-  return shape.tool === 'arrow'
-    ? arrowPath(shape.from, shape.to, width)
-    : framePath(shape.area, width);
+  if (shape.tool === 'arrow') return arrowPath(shape.from, shape.to, width);
+  const { area } = shape;
+  const edge = shape.tool === 'rect' ? outline : ellipseOutline;
+  // 線は範囲の内側に引く。線より細い範囲では、中を残さずに塗る
+  const inset = Math.min(width, area.width / 2, area.height / 2);
+  return (
+    edge(area) +
+    edge({
+      x: area.x + inset,
+      y: area.y + inset,
+      width: area.width - inset * 2,
+      height: area.height - inset * 2,
+    })
+  );
 }
 
 /** 矢印の形。先は to に届き、短い矢印では先の三角を線に合わせて小さくする */
@@ -328,18 +355,11 @@ function arrowPath(from: Point, to: Point, width: number): string {
 export const outline = ({ x, y, width, height }: Area) =>
   `M${x} ${y}L${x + width} ${y}L${x + width} ${y + height}L${x} ${y + height}Z`;
 
-/** 枠の形（外と内の四角）。線は範囲の内側に引く */
-function framePath(area: Area, width: number): string {
-  const inset = Math.min(width, area.width / 2, area.height / 2);
-  return (
-    outline(area) +
-    outline({
-      x: area.x + inset,
-      y: area.y + inset,
-      width: area.width - inset * 2,
-      height: area.height - inset * 2,
-    })
-  );
+/** 範囲に内接する楕円のパス */
+function ellipseOutline({ x, y, width, height }: Area): string {
+  const middle = y + height / 2;
+  const half = (toX: number) => `A${width / 2} ${height / 2} 0 0 1 ${toX} ${middle}`;
+  return `M${x} ${middle}${half(x + width)}${half(x)}Z`;
 }
 
 /** 切り抜いた左上を基準に、最後にぼかした範囲のうち見えている部分を原寸で確認する。 */

@@ -926,7 +926,7 @@ test('本文の画像を切り抜いてぼかすと、その画像だけが替�
   await expect.poll(imageUrl).toBe(original);
 });
 
-test('横向きの写真を回し、番号と文字を置いて動かすと、回した向きの画像に替わる', async ({
+test('横向きの写真を回し、選んだ色で丸を描き、番号と文字を置いて動かすと、回した向きの画像に替わる', async ({
   writer,
 }) => {
   await write(writer, unique('写真の手順'), '写真を入れます。');
@@ -953,6 +953,23 @@ test('横向きの写真を回し、番号と文字を置いて動かすと、�
 
   await dialog.getByRole('button', { name: '右に 90 度回転' }).click();
   await expect(image).toHaveAttribute('width', '400');
+  await dialog.getByRole('button', { name: '丸' }).click();
+  await dialog.getByRole('button', { name: '太い線' }).click();
+  await dialog.getByRole('button', { name: '緑' }).click();
+  // 400×800 の画像の (40, 40) から、縦横がほぼ同じ長さの 160×150 を囲む
+  await writer.mouse.move(...(await at(0.1, 0.05)));
+  await writer.mouse.down();
+  await writer.mouse.move(...(await at(0.5, 0.2375)), { steps: 3 });
+  await writer.mouse.up();
+  /** 編集中の画像の、その位置の画素の色 */
+  const colorAt = (x: number, y: number) =>
+    image.evaluate(
+      (canvas: HTMLCanvasElement, [x, y]) =>
+        [...(canvas.getContext('2d')?.getImageData(x, y, 1, 1).data ?? [])].join(),
+      [x, y] as const,
+    );
+  // 直径 150 の円の左と右の端の線（太さ 6）の中ほど。囲んだ範囲いっぱいの楕円なら、右の端は 10 画素先になる
+  expect([await colorAt(43, 115), await colorAt(187, 115)]).toEqual(Array(2).fill('26,127,55,255'));
   await dialog.getByRole('button', { name: '番号' }).click();
   await writer.mouse.click(...(await at(0.5, 0.2)));
   await dialog.getByRole('button', { name: '文字' }).click();
@@ -970,10 +987,10 @@ test('横向きの写真を回し、番号と文字を置いて動かすと、�
   await writer.mouse.up();
   const undo = dialog.getByRole('button', { name: '元に戻す' });
   const redo = dialog.getByRole('button', { name: 'やり直す' });
-  for (let edits = 4; edits > 0; edits--) await undo.click();
+  for (let edits = 5; edits > 0; edits--) await undo.click();
   await expect(undo).toBeDisabled();
   await expect(image).toHaveAttribute('width', '800');
-  for (let edits = 4; edits > 0; edits--) await redo.click();
+  for (let edits = 5; edits > 0; edits--) await redo.click();
   await expect(redo).toBeDisabled();
 
   await dialog.getByRole('button', { name: '変更を反映' }).click();
