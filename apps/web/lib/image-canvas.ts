@@ -5,8 +5,12 @@ import {
   arrowPath,
   averageColor,
   framePath,
-  type ImageEdit,
+  LABEL_BASELINE,
+  labelBox,
+  labelsOf,
   mosaicBlocks,
+  type Picture,
+  pillPath,
   strokeWidth,
   visibleArea,
 } from './image-edit';
@@ -92,36 +96,76 @@ function fitsCanvas({ width, height }: Size): boolean {
   }
 }
 
-/** 画像と編集を、元の解像度で canvas（画像と同じ大きさ）に描き直す。切り抜きは描かず、見せる側と書き出しで行う */
+/** 画像と編集を、元の解像度で canvas（回したあとの画像と同じ大きさ）に描き直す。切り抜きは描かず、見せる側と書き出しで行う */
 export function drawEdits(
   canvas: HTMLCanvasElement,
   image: OpenedImage,
-  edits: readonly ImageEdit[],
-  color: string,
+  picture: Picture,
+  colors: { line: string; text: string },
 ): void {
   // モザイクで画素を何度も読むので、読みやすい置き場にする
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (context === null) return;
-  const width = strokeWidth(visibleArea(image, edits));
+  const { width, height, turns, marks } = picture;
+  const visible = visibleArea(picture);
+  const stroke = strokeWidth(visible);
   const fillPath = (path: string) => {
-    context.fillStyle = color;
+    context.fillStyle = colors.line;
     context.fill(new Path2D(path), 'evenodd');
   };
-  context.clearRect(0, 0, image.width, image.height);
+  context.clearRect(0, 0, width, height);
+  context.save();
+  context.translate(turns === 1 || turns === 2 ? width : 0, turns >= 2 ? height : 0);
+  context.rotate((turns * Math.PI) / 2);
   context.drawImage(image.source, 0, 0);
-  for (const edit of edits) {
-    switch (edit.tool) {
+  context.restore();
+  for (const mark of marks) {
+    switch (mark.tool) {
       case 'crop':
         break;
       case 'mosaic':
-        for (const block of mosaicBlocks(image, edit.area)) fillAverage(context, block);
+        for (const block of mosaicBlocks(picture, mark.area)) fillAverage(context, block);
         break;
       case 'rect':
-        fillPath(framePath(edit.area, width));
+        fillPath(framePath(mark.area, stroke));
         break;
       case 'arrow':
-        fillPath(arrowPath(edit.from, edit.to, width));
+        fillPath(arrowPath(mark.from, mark.to, stroke));
+        break;
+      case 'label': {
+        const box = labelBox(mark, visible);
+        fillPath(pillPath(box));
+        context.fillStyle = colors.text;
+        context.font = labelFont(canvas, box.font);
+        context.textAlign = 'center';
+        context.fillText(
+          mark.text,
+          mark.at.x,
+          mark.at.y + box.font * LABEL_BASELINE,
+          box.width - box.font * 0.6,
+        );
+      }
     }
+  }
+}
+
+const labelFont = (canvas: HTMLCanvasElement, size: number) =>
+  `700 ${size}px ${getComputedStyle(canvas).fontFamily}`;
+
+/** 印の文字のフォントを読み、描き直すものがあれば true。画面のフォントは使う文字の分だけを読むので、描いたあとに届くことがある */
+export async function loadLabelFont(
+  canvas: HTMLCanvasElement,
+  marks: Picture['marks'],
+): Promise<boolean> {
+  const text = labelsOf(marks)
+    .map((label) => label.text)
+    .join('');
+  if (text === '') return false;
+  try {
+    return (await document.fonts.load(labelFont(canvas, 16), text)).length > 0;
+  } catch {
+    // 読めなければ、端末のフォントで描いたままにする
+    return false;
   }
 }
 

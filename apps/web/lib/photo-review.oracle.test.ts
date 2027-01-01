@@ -1,6 +1,6 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { nextPhotoLocation, originalPhotoLocations } from './body-images';
-import { type ImageEdit, inspectionCenter } from './image-edit';
+import { inspectionCenter, type Picture } from './image-edit';
 
 const original = '/files/01998fd4-4093-754e-8ac6-d08bd1541ac9/';
 const other = '/files/01998fd4-4093-754e-8ac6-d08bd1541ace/';
@@ -78,7 +78,7 @@ oracleProperty({
   label: ({ first, second }) => `${first.x},${first.y}/${second.x},${second.y}`,
   model: ({ first, second }) => second.point ?? first.point ?? { x: 40, y: 30 },
   driver: ({ first, second }, observe) => {
-    const edits: ImageEdit[] = [first, second].map(({ x, y, w, h }) => ({
+    const edits: Picture['marks'][number][] = [first, second].map(({ x, y, w, h }) => ({
       tool: 'mosaic',
       area: { x, y, width: w, height: h },
     }));

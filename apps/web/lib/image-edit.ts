@@ -1,7 +1,7 @@
 import type { Size } from './figure-zoom';
 
 /**
- * 書く画面での画像の編集の計算。編集は並びで持ち、座標はすべて元の画像の画素にする。
+ * 書く画面での画像の編集の計算。編集は並びで持ち、座標は、その編集をしたときに見えていた向きの画素にする。
  * 描くのは lib/image-canvas.ts、操作は app/notes/photo-dialog.tsx。
  * この 3 つは編集を開いたときにだけ読み込む。本文から編集できる画像を探す photoImages は lib/body-images.ts に置く
  */
@@ -13,14 +13,40 @@ export interface Point {
 
 export interface Area extends Point, Size {}
 
-/** 1 回の編集 */
-export type ImageEdit =
+/** 引いて描くもの */
+type DrawnShape =
   | { tool: 'crop'; area: Area }
   | { tool: 'arrow'; from: Point; to: Point }
   | { tool: 'rect'; area: Area }
   | { tool: 'mosaic'; area: Area };
 
-export type ImageTool = ImageEdit['tool'];
+/** 1 回の編集。at は印（番号と文字）の中心。番号は、置いた順に 1 から振る */
+export type ImageEdit =
+  | DrawnShape
+  | { tool: 'number'; at: Point }
+  | { tool: 'text'; at: Point; text: string }
+  /** label 番目（0 から）に置いた印を動かす */
+  | { tool: 'move'; label: number; at: Point }
+  /** 右に 90 度回す */
+  | { tool: 'rotate' };
+
+/** 画像の上で使うツール */
+export type ImageTool = Exclude<ImageEdit['tool'], 'move' | 'rotate'>;
+
+/** 画像に書く印。番号と文字は、同じ形で描く */
+export interface Label {
+  at: Point;
+  text: string;
+}
+
+/** 回したあとの画像の縦横と、その向きの座標にそろえた編集 */
+export interface Picture extends Size {
+  /** 右に 90 度回した回数（0〜3） */
+  turns: number;
+  /** 置いた番号の数 */
+  numbers: number;
+  marks: readonly (DrawnShape | ({ tool: 'label' } & Label))[];
+}
 
 /* ---------- 編集の並び ---------- */
 
@@ -49,6 +75,64 @@ export function redoEdit(history: EditHistory): EditHistory {
   return { edits: [...history.edits, last], undone: history.undone.slice(0, -1) };
 }
 
+/* ---------- 回す・動かす ---------- */
+
+/** height の高さの画像を右に 90 度回すと、点が移る位置 */
+const turnPoint = ({ x, y }: Point, height: number): Point => ({ x: height - y, y: x });
+
+const turnArea = ({ x, y, width, height }: Area, whole: number): Area => ({
+  ...turnPoint({ x, y: y + height }, whole),
+  width: height,
+  height: width,
+});
+
+function turnMark(mark: Picture['marks'][number], height: number): Picture['marks'][number] {
+  switch (mark.tool) {
+    case 'label':
+      return { ...mark, at: turnPoint(mark.at, height) };
+    case 'arrow':
+      return { ...mark, from: turnPoint(mark.from, height), to: turnPoint(mark.to, height) };
+    default:
+      return { ...mark, area: turnArea(mark.area, height) };
+  }
+}
+
+/** 編集を順に当てた結果。回すと、それまでに描いたものも一緒に回る。印は位置だけが移り、文字はいつも読める向きに描く */
+export function pictureOf(image: Size, edits: readonly ImageEdit[]): Picture {
+  let { width, height } = image;
+  let turns = 0;
+  let numbers = 0;
+  let marks: Picture['marks'] = [];
+  for (const edit of edits) {
+    switch (edit.tool) {
+      case 'rotate': {
+        const before = height;
+        marks = marks.map((mark) => turnMark(mark, before));
+        [width, height] = [height, width];
+        turns = (turns + 1) % 4;
+        break;
+      }
+      case 'move': {
+        const moved = labelsOf(marks)[edit.label];
+        marks = marks.map((mark) => (mark === moved ? { ...moved, at: edit.at } : mark));
+        break;
+      }
+      case 'number':
+        marks = [...marks, { tool: 'label', at: edit.at, text: String(++numbers) }];
+        break;
+      case 'text':
+        marks = [...marks, { tool: 'label', at: edit.at, text: edit.text }];
+        break;
+      default:
+        marks = [...marks, edit];
+    }
+  }
+  return { width, height, turns, numbers, marks };
+}
+
+/** 置いた順の印 */
+export const labelsOf = (marks: Picture['marks']) => marks.filter((mark) => mark.tool === 'label');
+
 /* ---------- 座標 ---------- */
 
 function intersect(a: Area, b: Area): Area {
@@ -63,12 +147,16 @@ function intersect(a: Area, b: Area): Area {
 }
 
 /** 切り抜いて残る範囲。切り抜いていなければ画像の全体 */
-export const visibleArea = (image: Size, edits: readonly ImageEdit[]): Area =>
-  edits.reduce((left, edit) => (edit.tool === 'crop' ? intersect(left, edit.area) : left), {
+export const visibleArea = ({
+  width,
+  height,
+  marks,
+}: Pick<Picture, 'width' | 'height' | 'marks'>): Area =>
+  marks.reduce<Area>((left, mark) => (mark.tool === 'crop' ? intersect(left, mark.area) : left), {
     x: 0,
     y: 0,
-    width: image.width,
-    height: image.height,
+    width,
+    height,
   });
 
 /** 画面の位置を、画像の画素の位置にする。visible は box に見せている範囲で、外の位置は端に寄せる */
@@ -95,7 +183,7 @@ export const areaBetween = (from: Point, to: Point): Area => ({
 
 /** from から to まで引いて作る編集。minimum（画像の画素）より小さければ、押しただけとみなして null */
 export function drawnEdit(
-  tool: ImageTool,
+  tool: DrawnShape['tool'],
   from: Point,
   to: Point,
   minimum: number,
@@ -211,12 +299,67 @@ export function framePath(area: Area, width: number): string {
 }
 
 /** 切り抜いた左上を基準に、最後に付けたモザイクのうち見えている部分を原寸で確認する。 */
-export function inspectionCenter(visible: Area, edits: readonly ImageEdit[]): Point {
-  for (const edit of [...edits].reverse()) {
+export function inspectionCenter(visible: Area, marks: Picture['marks']): Point {
+  for (const edit of [...marks].reverse()) {
     if (edit.tool !== 'mosaic') continue;
     const part = intersect(visible, edit.area);
     if (part.width > 0 && part.height > 0)
       return { x: part.x - visible.x + part.width / 2, y: part.y - visible.y + part.height / 2 };
   }
   return { x: visible.width / 2, y: visible.height / 2 };
+}
+
+/* ---------- 印（番号と文字） ---------- */
+
+/** 印に書ける文字数 */
+export const LABEL_MAX = 20;
+
+/** 印の文字のベースラインが、中心からどれだけ下か（文字の大きさに対する割合） */
+export const LABEL_BASELINE = 0.36;
+
+/** 印の形。文字の大きさは矢印の太さに合わせ、長い文でも残る範囲の幅に収める */
+export function labelBox({ at, text }: Label, visible: Area): Area & { font: number } {
+  // 半角を全角の 0.6 と数えた長さ。描くときは、この幅に収める
+  const length = [...text].reduce((sum, char) => sum + (char <= '\u007e' ? 0.6 : 1), 0);
+  const font = Math.min(strokeWidth(visible) * 8, visible.width / (length + 0.8));
+  const height = font * 1.6;
+  const width = Math.max(height, font * (length + 0.8));
+  return { x: at.x - width / 2, y: at.y - height / 2, width, height, font };
+}
+
+/** 印の地の形（SVG のパス）。両端を丸くし、番号では円になる */
+export function pillPath({ x, y, width, height }: Area): string {
+  const r = height / 2;
+  const arc = (toX: number, toY: number) => `A${r} ${r} 0 0 1 ${toX} ${toY}`;
+  return `M${x + r} ${y}L${x + width - r} ${y}${arc(x + width - r, y + height)}L${x + r} ${y + height}${arc(x + r, y)}Z`;
+}
+
+/** 印の全体が残る範囲に入る、at にいちばん近い位置 */
+export function keepInside(label: Label, visible: Area): Point {
+  const { width, height } = labelBox(label, visible);
+  const along = (at: number, start: number, length: number, size: number) =>
+    Math.round(Math.min(start + length - size / 2, Math.max(start + size / 2, at)));
+  return {
+    x: along(label.at.x, visible.x, visible.width, width),
+    y: along(label.at.y, visible.y, visible.height, height),
+  };
+}
+
+/** point にある印が何番目か。なければ null。小さな印も指でつかめるよう、中心から reach までは印の上とみなす。重なれば、中心が近いほう */
+export function labelAt(
+  labels: readonly Label[],
+  point: Point,
+  visible: Area,
+  reach: number,
+): number | null {
+  let found: { index: number; distance: number } | null = null;
+  for (const [index, label] of labels.entries()) {
+    const { width, height } = labelBox(label, visible);
+    const x = Math.abs(point.x - label.at.x);
+    const y = Math.abs(point.y - label.at.y);
+    if (x > Math.max(reach, width / 2) || y > Math.max(reach, height / 2)) continue;
+    const distance = Math.hypot(x, y);
+    if (found === null || distance <= found.distance) found = { index, distance };
+  }
+  return found?.index ?? null;
 }

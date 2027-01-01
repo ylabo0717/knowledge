@@ -11,10 +11,16 @@ import { press } from './button';
 export { createToolbarController, type ToolbarController };
 
 /** ボタンを 1 列に並べ、矢印のキーで移る小さな面。文字の上に浮かせて出すので影を付ける（文字を選んだときの書式のツールバー） */
-export function Toolbar(props: Omit<ComponentProps<typeof UiToolbar>, 'className'>) {
+export function Toolbar({
+  wrap = false,
+  ...props
+}: Omit<ComponentProps<typeof UiToolbar>, 'className'> & {
+  /** 狭い画面で 1 列に入らなければ、折り返す */
+  wrap?: boolean;
+}) {
   return (
     <UiToolbar
-      className="flex gap-0.5 rounded-full border border-border bg-bg p-1 text-meta text-fg shadow-md"
+      className={`flex gap-0.5 border border-border bg-bg p-1 text-meta text-fg shadow-md ${wrap ? 'flex-wrap rounded-full max-sm:rounded-card' : 'rounded-full'}`}
       {...props}
     />
   );

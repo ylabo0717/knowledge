@@ -18,15 +18,20 @@ import {
   ArrowUpRightIcon,
   CropIcon,
   GridIcon,
+  NumberIcon,
   RedoIcon,
+  RotateIcon,
   SquareIcon,
+  TextIcon,
   UndoIcon,
 } from '../../components/ui/icons';
+import { Input } from '../../components/ui/input';
 import { Toolbar, ToolbarButton, ToolbarToggle } from '../../components/ui/toolbar';
 import { attachmentFilename } from '../../lib/file-paste';
 import {
   drawEdits,
   exportImage,
+  loadLabelFont,
   type OpenedImage,
   type OpenFailure,
   openImage,
@@ -42,9 +47,19 @@ import {
   type ImageEdit,
   type ImageTool,
   inspectionCenter,
+  keepInside,
+  LABEL_BASELINE,
+  LABEL_MAX,
+  type Label,
+  labelAt,
+  labelBox,
+  labelsOf,
   noEdits,
   outline,
+  type Picture,
   type Point,
+  pictureOf,
+  pillPath,
   redoEdit,
   strokeWidth,
   toImagePoint,
@@ -58,16 +73,21 @@ const TOOLS = [
   { tool: 'crop', icon: CropIcon },
   { tool: 'arrow', icon: ArrowUpRightIcon },
   { tool: 'rect', icon: SquareIcon },
+  { tool: 'number', icon: NumberIcon },
+  { tool: 'text', icon: TextIcon },
   { tool: 'mosaic', icon: GridIcon },
 ] as const satisfies { tool: ImageTool; icon: unknown }[];
 
 /** これより小さなドラッグ（画面の px）は、押しただけとみなす */
 const MINIMUM_DRAG = 4;
 
+/** 印をつかめる、中心からの距離（画面の px）。指でも外さない大きさにする */
+const LABEL_REACH = 22;
+
 const MIB = 1024 * 1024;
 
 /**
- * 本文の画像を編集するダイアログ。ツールを選んで画像の上をドラッグすると、離したところで 1 つの編集になる。
+ * 本文の画像を編集するダイアログ。ツールを選んで画像の上をドラッグすると、離したところで 1 つの編集になる。番号と文字は、押した所に置き、引いて動かす。
  * 確定すると、元の解像度で描き直した 1 枚の画像を onSave に渡す。アップロードと本文の置き換えは MarkdownEditor が行う。
  * 編集してから閉じるときは、破棄してよいかを確かめる。使うときだけ読み込む
  */
@@ -95,11 +115,14 @@ export function PhotoDialog({
   const [opened, setOpened] = useState<OpenedImage | OpenFailure | null>(null);
   const [history, setHistory] = useState(initial ?? noEdits);
   const [tool, setTool] = useState<ImageTool>('crop');
+  /** 次に置く文字 */
+  const [text, setText] = useState('');
   const [inspect, setInspect] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [discarding, setDiscarding] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const textInput = useRef<HTMLInputElement>(null);
   const closed = useRef(false);
 
   useEffect(() => {
@@ -114,6 +137,7 @@ export function PhotoDialog({
   const failure = opened !== null && 'reason' in opened ? opened : null;
   const { edits, undone } = history;
   const changed = edits.length > 0;
+  const picture = useMemo(() => image && pictureOf(image, edits), [image, edits]);
 
   function edit(next: typeof history) {
     setHistory(next);
@@ -131,10 +155,10 @@ export function PhotoDialog({
   }
 
   async function save() {
-    if (image === null || canvas.current === null) return;
+    if (image === null || picture === null || canvas.current === null) return;
     setSaving(true);
     setError(null);
-    const blob = await exportImage(canvas.current, visibleArea(image, edits), image.type);
+    const blob = await exportImage(canvas.current, visibleArea(picture), image.type);
     // 作っている間に破棄して閉じたら、本文に入れない
     if (closed.current) return;
     const refused = given(image, blob);
@@ -153,6 +177,8 @@ export function PhotoDialog({
   }
 
   function shortcut(event: KeyboardEvent) {
+    // 文字の欄では、打った文字を取り消す
+    if (event.target === textInput.current) return;
     if (saving || event.altKey || !(event.ctrlKey || event.metaKey)) return;
     const key = event.key.toLowerCase();
     const redo = key === 'y' || (key === 'z' && event.shiftKey);
@@ -181,7 +207,7 @@ export function PhotoDialog({
             </Button>
           )}
           {!inspect && (
-            <Toolbar aria-label={t('tools')}>
+            <Toolbar wrap aria-label={t('tools')}>
               {TOOLS.map(({ tool: name, icon: Icon }) => (
                 <ToolbarToggle
                   key={name}
@@ -193,6 +219,14 @@ export function PhotoDialog({
                   {t(name)}
                 </ToolbarToggle>
               ))}
+              <ToolbarButton
+                aria-label={t('rotate')}
+                title={t('rotate')}
+                disabled={saving || image === null}
+                onClick={() => edit(addEdit(history, { tool: 'rotate' }))}
+              >
+                <RotateIcon />
+              </ToolbarButton>
               <ToolbarButton
                 aria-label={t('undo')}
                 title={t('undo')}
@@ -211,6 +245,17 @@ export function PhotoDialog({
               </ToolbarButton>
             </Toolbar>
           )}
+          {!inspect && tool === 'text' && (
+            <Input
+              ref={textInput}
+              className="w-60 max-w-full"
+              aria-label={t('label')}
+              placeholder={t('label')}
+              maxLength={LABEL_MAX}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+            />
+          )}
         </div>
         <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] rounded-control bg-subtle-bg p-2">
           {opened === null && (
@@ -225,15 +270,20 @@ export function PhotoDialog({
                 : t(failure.reason)}
             </p>
           )}
-          {image !== null && (
+          {image !== null && picture !== null && (
             <Stage
               ref={canvas}
               image={image}
-              edits={edits}
+              picture={picture}
               tool={tool}
+              text={text.trim()}
               inspect={inspect}
               disabled={saving || inspect}
-              onDraw={(drawn) => edit(addEdit(history, drawn))}
+              onDraw={(drawn) => {
+                edit(addEdit(history, drawn));
+                if (drawn.tool === 'text') setText('');
+              }}
+              onTextNeeded={() => textInput.current?.focus()}
             />
           )}
         </div>
@@ -280,35 +330,50 @@ function editedFilename(url: string, from: string, to: string): string {
   return from === to ? name : `${name.replace(/\.[^.]*$/, '')}.${to.split('/')[1]}`;
 }
 
+/** 画像の上を押してから離すまで */
+type Hold = { picture: Picture } & (
+  | { from: Point; to: Point }
+  /** 置く前か、動かしている印。index は置いてある印が何番目か（新しければ null）、grip は押した所から中心までのずれ */
+  | { label: Label; index: number | null; grip: Point; moved: boolean }
+);
+
 /**
- * 編集の結果を元の解像度の canvas（ref）に描き、切り抜いて残る範囲だけを見せる。引いている途中の線は、上に重ねた SVG に出す。
- * マウスでも指でもペンでも、押してから離すまでの線を 1 つの編集として onDraw に渡す
+ * 編集の結果を元の解像度の canvas（ref）に描き、切り抜いて残る範囲だけを見せる。引いている途中の線と印は、上に重ねた SVG に出す。
+ * マウスでも指でもペンでも、押してから離すまでを 1 つの編集として onDraw に渡す
  */
 function Stage({
   ref,
   image,
-  edits,
+  picture,
   tool,
+  text,
   disabled,
   inspect,
   onDraw,
+  onTextNeeded,
 }: {
   ref: RefObject<HTMLCanvasElement | null>;
   image: OpenedImage;
-  edits: readonly ImageEdit[];
+  picture: Picture;
   tool: ImageTool;
+  /** 文字のツールで置く文字 */
+  text: string;
   disabled: boolean;
   inspect: boolean;
   onDraw: (edit: ImageEdit) => void;
+  /** 文字を入れずに置こうとした */
+  onTextNeeded: () => void;
 }) {
   const t = useTranslations('BodyEditor.photo');
-  const [line, setLine] = useState<{ from: Point; to: Point } | null>(null);
-  const visible = useMemo(() => visibleArea(image, edits), [image, edits]);
+  const [held, setHeld] = useState<Hold | null>(null);
+  // 引いている間に元に戻したり回したりしたら、押した所の意味が変わるので、なかったことにする
+  const hold = held?.picture === picture ? held : null;
+  const visible = useMemo(() => visibleArea(picture), [picture]);
   const viewport = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const frame = viewport.current;
     if (!inspect || frame === null) return;
-    const center = inspectionCenter(visible, edits);
+    const center = inspectionCenter(visible, picture.marks);
     const align = () => {
       frame.scrollLeft = center.x - frame.clientWidth / 2;
       frame.scrollTop = center.y - frame.clientHeight / 2;
@@ -317,24 +382,94 @@ function Stage({
     const observer = new ResizeObserver(align);
     observer.observe(frame);
     return () => observer.disconnect();
-  }, [inspect, visible, edits]);
+  }, [inspect, visible, picture]);
 
+  const moving = hold !== null && 'label' in hold ? hold.index : null;
   useLayoutEffect(() => {
-    if (ref.current === null) return;
-    const color = getComputedStyle(ref.current).getPropertyValue('--color-danger').trim();
-    drawEdits(ref.current, image, edits, color);
-  }, [ref, image, edits]);
+    const canvas = ref.current;
+    if (canvas === null) return;
+    const style = getComputedStyle(canvas);
+    const color = (name: string) => style.getPropertyValue(name).trim();
+    const colors = { line: color('--color-danger'), text: color('--color-on-primary') };
+    // 動かしている印は、上に重ねたほうだけを見せる
+    const lifted = moving === null ? undefined : labelsOf(picture.marks)[moving];
+    const marks = picture.marks.filter((mark) => mark !== lifted);
+    const draw = () => drawEdits(canvas, image, { ...picture, marks }, colors);
+    draw();
+    let stale = false;
+    void loadLabelFont(canvas, marks).then((loaded) => {
+      if (loaded && !stale) draw();
+    });
+    return () => {
+      stale = true;
+    };
+  }, [ref, image, picture, moving]);
 
   const pointAt = (event: PointerEvent) =>
     toImagePoint(event, event.currentTarget.getBoundingClientRect(), visible);
+  /** 画面の 1px にあたる、画像の画素の数 */
+  const pixelsPerPx = (event: PointerEvent) =>
+    visible.width / event.currentTarget.getBoundingClientRect().width;
+
+  function press(event: PointerEvent) {
+    const from = pointAt(event);
+    if (tool !== 'number' && tool !== 'text') {
+      setHeld({ picture, from, to: from });
+      return;
+    }
+    const labels = labelsOf(picture.marks);
+    const index = labelAt(labels, from, visible, LABEL_REACH * pixelsPerPx(event));
+    const label = index === null ? undefined : labels[index];
+    if (label !== undefined) {
+      const grip = { x: label.at.x - from.x, y: label.at.y - from.y };
+      setHeld({ picture, label, index, grip, moved: false });
+      return;
+    }
+    const next = { at: from, text: tool === 'text' ? text : String(picture.numbers + 1) };
+    if (next.text === '') return;
+    setHeld({
+      picture,
+      label: { ...next, at: keepInside(next, visible) },
+      index: null,
+      grip: { x: 0, y: 0 },
+      moved: false,
+    });
+  }
+
+  /** 押した所から event の所まで引いたとき */
+  function dragged(current: Hold, event: PointerEvent): Hold {
+    const to = pointAt(event);
+    if (!('label' in current)) return { ...current, to };
+    const at = keepInside(
+      { ...current.label, at: { x: to.x + current.grip.x, y: to.y + current.grip.y } },
+      visible,
+    );
+    const distance = Math.hypot(at.x - current.label.at.x, at.y - current.label.at.y);
+    // 置いた印を押しただけで、指の震えの分だけずらさない
+    const moved = current.moved || distance >= MINIMUM_DRAG * pixelsPerPx(event);
+    return moved ? { ...current, moved, label: { ...current.label, at } } : current;
+  }
 
   function release(event: PointerEvent) {
-    if (line === null || !event.isPrimary) return;
-    setLine(null);
+    if (!event.isPrimary) return;
+    setHeld(null);
     if (disabled) return;
-    const scale = event.currentTarget.getBoundingClientRect().width / visible.width;
-    const drawn = drawnEdit(tool, line.from, pointAt(event), MINIMUM_DRAG / scale);
-    if (drawn !== null) onDraw(drawn);
+    if (hold === null) {
+      if (tool === 'text' && text === '') onTextNeeded();
+      return;
+    }
+    const done = dragged(hold, event);
+    if (!('label' in done)) {
+      if (tool === 'number' || tool === 'text') return;
+      const drawn = drawnEdit(tool, done.from, done.to, MINIMUM_DRAG * pixelsPerPx(event));
+      if (drawn !== null) onDraw(drawn);
+      return;
+    }
+    const { at } = done.label;
+    if (done.index !== null) {
+      if (done.moved) onDraw({ tool: 'move', label: done.index, at });
+    } else if (tool === 'text') onDraw({ tool, at, text: done.label.text });
+    else onDraw({ tool: 'number', at });
   }
 
   const percent = (part: number, whole: number) => `${(part / whole) * 100}%`;
@@ -358,36 +493,67 @@ function Stage({
         onPointerDown={(event) => {
           if (disabled || !event.isPrimary || event.button !== 0) return;
           event.currentTarget.setPointerCapture(event.pointerId);
-          const from = pointAt(event);
-          setLine({ from, to: from });
+          press(event);
         }}
         onPointerMove={(event) => {
-          if (line !== null && event.isPrimary) setLine({ ...line, to: pointAt(event) });
+          if (hold !== null && event.isPrimary) setHeld(dragged(hold, event));
         }}
         onPointerUp={release}
-        onPointerCancel={() => setLine(null)}
+        onPointerCancel={() => setHeld(null)}
       >
         <canvas
           ref={ref}
           role="img"
           aria-label={t('canvas')}
-          width={image.width}
-          height={image.height}
+          width={picture.width}
+          height={picture.height}
           className="absolute max-w-none"
           style={{
-            width: percent(image.width, visible.width),
+            width: percent(picture.width, visible.width),
             left: percent(-visible.x, visible.width),
             top: percent(-visible.y, visible.height),
           }}
         />
-        {line !== null && <Draft tool={tool} line={line} visible={visible} />}
+        {hold !== null && (
+          <svg
+            aria-hidden="true"
+            viewBox={`${visible.x} ${visible.y} ${visible.width} ${visible.height}`}
+            className="pointer-events-none absolute inset-0 size-full"
+          >
+            {'label' in hold ? (
+              <DraftLabel label={hold.label} visible={visible} />
+            ) : (
+              <DraftLine tool={tool} line={hold} visible={visible} />
+            )}
+          </svg>
+        )}
       </div>
     </section>
   );
 }
 
+/** 置いている途中の印。できあがりと同じ形で見せる */
+function DraftLabel({ label, visible }: { label: Label; visible: Area }) {
+  const box = labelBox(label, visible);
+  return (
+    <>
+      <path d={pillPath(box)} className="fill-danger" />
+      <text
+        x={label.at.x}
+        y={label.at.y + box.font * LABEL_BASELINE}
+        textAnchor="middle"
+        className="fill-on-primary font-bold"
+        // 画像の画素の数なので、画面の文字の段は使えない
+        style={{ fontSize: box.font }}
+      >
+        {label.text}
+      </text>
+    </>
+  );
+}
+
 /** 引いている途中の線。矢印と枠はできあがりと同じ形で、切り抜きとモザイクは囲んでいる範囲を見せる */
-function Draft({
+function DraftLine({
   tool,
   line: { from, to },
   visible,
@@ -399,11 +565,7 @@ function Draft({
   const area = areaBetween(from, to);
   const width = strokeWidth(visible);
   return (
-    <svg
-      aria-hidden="true"
-      viewBox={`${visible.x} ${visible.y} ${visible.width} ${visible.height}`}
-      className="pointer-events-none absolute inset-0 size-full"
-    >
+    <>
       {tool === 'arrow' && (from.x !== to.x || from.y !== to.y) && (
         <path d={arrowPath(from, to, width)} className="fill-danger" />
       )}
@@ -422,6 +584,6 @@ function Draft({
           vectorEffect="non-scaling-stroke"
         />
       )}
-    </svg>
+    </>
   );
 }
