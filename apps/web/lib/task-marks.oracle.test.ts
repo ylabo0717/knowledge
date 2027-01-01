@@ -52,12 +52,16 @@ oracleProperty({
         }),
       ),
     ];
-    observe(
-      '印',
-      taskKeys(list).map((key) =>
-        /^[0-9a-z:#]{1,64}$/.test(key) ? name(key).join(' と ') : `形が違う ${key}`,
-      ),
-    );
+    try {
+      observe(
+        '印',
+        taskKeys(list).map((key) =>
+          /^[0-9a-z:#]{1,64}$/.test(key) ? name(key).join(' と ') : `形が違う ${key}`,
+        ),
+      );
+    } catch (error) {
+      observe('印', String(error));
+    }
   },
   check: (_, trace, expected) =>
     differs('印', '指すものだけで決まる', trace[0]?.value, expected) || pass,
@@ -100,6 +104,10 @@ interface Seen {
   failed: boolean;
   /** 最後に待ってから押したものを、押したとおりに保存した */
   kept: boolean;
+  /** 最後に待ったあとに押したものがあり、そのあとの送信は、結果が分からないままにならなかった */
+  clean: boolean;
+  /** 最後に届いた応答にあった印 */
+  told: string[];
   /** 同時に送っていた数の最大 */
   together: number;
 }
@@ -109,6 +117,8 @@ async function play(history: readonly Step[]): Promise<Seen> {
   let server = new Set(['b']);
   let lose: Step | null = null;
   let unreadable = false;
+  let lost = false;
+  let told: string[] = [];
   let open = 0;
   let together = 0;
   let calls = 0;
@@ -121,6 +131,10 @@ async function play(history: readonly Step[]): Promise<Seen> {
     open--;
     return answer();
   };
+  const answer = () => {
+    told = [...server].sort();
+    return { keys: [...server], revision: 1 };
+  };
   let state: TaskMarksState = { keys: null, revision: null, failed: null };
   const marks = createTaskMarks(
     {
@@ -130,17 +144,18 @@ async function play(history: readonly Step[]): Promise<Seen> {
             unreadable = false;
             throw new TypeError('通信断');
           }
-          return { keys: [...server], revision: 1 };
+          return answer();
         }),
       change: ({ add, remove }) =>
         call(() => {
-          const lost = lose;
+          const how = lose;
           lose = null;
-          if (lost === '届かない') throw new TypeError('通信断');
+          lost ||= how === '届かない' || how === '応答も確認も届かない';
+          if (how === '届かない') throw new TypeError('通信断');
           server = new Set([...server].filter((key) => !remove.includes(key)).concat(add));
-          if (lost === '応答も確認も届かない') unreadable = true;
-          if (lost !== null) throw new TypeError('通信断');
-          return { keys: [...server], revision: 1 };
+          if (how === '応答も確認も届かない') unreadable = true;
+          if (how !== null) throw new TypeError('通信断');
+          return answer();
         }),
     },
     (next) => {
@@ -161,6 +176,7 @@ async function play(history: readonly Step[]): Promise<Seen> {
     } else if (step === '待つ') {
       await settle();
       wanted.clear();
+      lost = false;
     } else if (step === 'ほかの端末で付ける') server.add('c');
     else lose = step;
   }
@@ -169,6 +185,8 @@ async function play(history: readonly Step[]): Promise<Seen> {
     server: [...server].sort(),
     shown: [...(state.keys ?? [])].sort(),
     failed: state.failed !== null,
+    clean: wanted.size > 0 && !lost,
+    told,
     kept: [...wanted].every(([key, on]) => server.has(key) === on),
     together,
   };
@@ -179,7 +197,7 @@ oracleProperty({
   owns: ['lib/task-marks.ts#createTaskMarks'],
   law: {
     statement:
-      '送るのは同時に 1 つだけ。届かない通信がなければ（応答だけが届かないのは含む）、押したとおりに保存し、失敗を出さない。失敗を出していなければ、最後に押したものは保存されている。押していない印は変えない。',
+      '送るのは同時に 1 つだけ。届かない通信がなければ（応答だけが届かないのは含む）、押したとおりに保存し、失敗を出さない。失敗を出していなければ、最後に押したものは保存されていて、届いた応答のとおりに見せる。前の失敗は、次に押したものが保存できたら消す。押していない印は変えない。',
     authority: 'issue #544 と、CLAUDE.md の「書き込みの原則」の 2',
     limits: '2 つの項目を押す順番、待つ、ほかの端末の変更、通信の失敗を 4 手まで並べる。',
   },
@@ -226,9 +244,10 @@ oracleProperty({
         differs(
           '終わり',
           '失敗を隠さない',
-          [seen.kept, own(seen.shown)],
-          [true, own(seen.server)],
+          [seen.kept, own(seen.shown), seen.shown],
+          [true, own(seen.server), seen.told],
         )) ||
+      (seen.clean && differs('終わり', '前の失敗を消す', seen.failed, false)) ||
       pass
     );
   },
@@ -239,6 +258,13 @@ oracleProperty({
       law: '失敗を隠さない',
       corrupt: (trace) =>
         trace.map((o) => ({ ...o, value: { ...(o.value as Seen), failed: false, kept: false } })),
+    },
+    {
+      name: '保存できたのに、前の失敗を出し続ける',
+      history: { enumerated: 'a・届かない・待つ・a' },
+      law: '前の失敗を消す',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as Seen), failed: true } })),
     },
     {
       name: '並べて送る',
