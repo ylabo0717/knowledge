@@ -1,5 +1,5 @@
 import type { NoteSummary } from '../domain/note.js';
-import { mergeTagNames, type TagKey, tagKey, tagKeyText } from '../domain/tag.js';
+import { mergeTagNames, sharedTagNames, type TagKey, tagKeyText } from '../domain/tag.js';
 import type { CommentRepository, NoteRef, NoteRepository, User } from '../ports/index.js';
 
 /** 接点を探す接続口。ノートとコメントは、それぞれのモジュールの公開している口で読む */
@@ -94,8 +94,7 @@ export async function commonGround(
     notes.latestPublicLink(them.id, me.id),
     sharedTags(),
   ]);
-  const mine = new Set(me.introduction.interests.map(tagKey));
-  const interests = them.introduction.interests.filter((one) => mine.has(tagKey(one)));
+  const interests = sharedTagNames(them.introduction.interests, me.introduction.interests);
   return [
     ...(theirComment ? [{ kind: 'comment', by: 'them', note: toRef(theirComment) } as const] : []),
     ...(myComment ? [{ kind: 'comment', by: 'me', note: toRef(myComment) } as const] : []),

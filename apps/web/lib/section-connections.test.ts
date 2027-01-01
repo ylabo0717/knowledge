@@ -115,7 +115,7 @@ describe('addSectionConnections', () => {
     const html = `${heading('準備')}<p>a</p>${heading('手順')}<p>b</p>${heading('対処', '対処', 3)}<p>c</p>`;
     const connections = whole({
       relations: [outgoing('b', evidenceIn('手順'))],
-      suggestions: [{ note: note('c'), reasons: [sameCode('対処')] }],
+      suggestions: [{ note: note('c'), sharedTags: [], reasons: [sameCode('対処')] }],
     });
     expect(addSectionConnections(html, connections, t, words)).toBe(
       `${heading('準備')}<p>a</p>${heading('手順')}${sectionButton('手順')}<p>b</p>` +
@@ -127,7 +127,9 @@ describe('addSectionConnections', () => {
     const html = `${heading('手順')}<p>a</p>${heading('対処')}<p>b</p>`;
     const connections = whole({
       relations: [outgoing('b', evidenceIn('手順')), outgoing('c', evidenceIn('手順'))],
-      suggestions: [{ note: note('d'), reasons: [mention('手順'), sameCode('対処')] }],
+      suggestions: [
+        { note: note('d'), sharedTags: [], reasons: [mention('手順'), sameCode('対処')] },
+      ],
     });
     expect(addSectionConnections(html, connections, t, words)).toBe(
       `${heading('手順')}${sectionButton('手順')}<p>a</p>${heading('対処')}${sectionButton('対処')}<p>b</p>`,
@@ -138,7 +140,7 @@ describe('addSectionConnections', () => {
     const html = `<p>a</p>${heading('手順')}<p>b</p>`;
     const connections = whole({
       relations: [outgoing('b', null), outgoing('c', evidenceIn(null))],
-      suggestions: [{ note: note('d'), reasons: [mention(null)] }],
+      suggestions: [{ note: note('d'), sharedTags: [], reasons: [mention(null)] }],
     });
     expect(addSectionConnections(html, connections, t, words)).toBe(`${html}${noteButton}`);
   });
