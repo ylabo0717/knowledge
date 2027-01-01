@@ -370,18 +370,21 @@ function createServer(
     },
   );
   /** トークンの権限が足りずに断った操作を、本人に頼めるよう言い直す。トークンでしかできない操作には画面がない */
-  const missingScope = (scope: TokenScope, { '~orpc': { meta, route } }: Procedure, args: object) =>
-    new ORPCError('FORBIDDEN', {
+  const missingScope = (
+    scope: TokenScope,
+    { '~orpc': { meta, route } }: Procedure,
+    args: object,
+  ) => {
+    const screen = meta.auth.kind === 'token' ? undefined : screenOf(route, args);
+    return new ORPCError('FORBIDDEN', {
       message: `このトークンには、この操作に要る権限（${scope}）がありません。${
-        meta.auth.kind === 'token'
-          ? '本人に、この権限のあるトークンが要ると伝えてください'
-          : 'この操作をしようとしたことと url を本人に伝えてください。本人ができる操作なら、ログインして url の画面で行えます'
+        screen === undefined
+          ? '本人に、この操作をしようとしたことと、要る権限を伝えてください'
+          : '本人に、この操作をしようとしたことと url を伝えてください。本人ができる操作なら、ログインして url の画面で行えます'
       }`,
-      data: {
-        requiredScope: scope,
-        ...(meta.auth.kind !== 'token' && { url: `${webOrigin}${screenOf(route, args)}` }),
-      },
+      data: { requiredScope: scope, ...(screen !== undefined && { url: `${webOrigin}${screen}` }) },
     });
+  };
   const names = new Set<string>();
   // 手続きまで届かずに失敗するのは、ツールがないか、引数の形が違う要求
   let failure = 'INVALID_REQUEST';
@@ -398,7 +401,7 @@ function createServer(
   });
   /**
    * 手続きを呼ぶツールを足す。一覧を返すだけの要求なら、権限の足りないものを足さない。ほかの要求では足しておき、
-   * 権限が変わる前の一覧から呼ばれても、「ツールがない」ではなく REST と同じ FORBIDDEN で断り、本人が同じことをできる画面を伝える。
+   * 権限が変わる前の一覧から呼ばれても、「ツールがない」ではなく REST と同じ FORBIDDEN で断り、本人ができる画面があれば伝える。
    * 説明と入出力の形は手続きのもので、変えるものだけを指定する。
    */
   const tool = <P extends Procedure, I extends z.ZodType = InputOf<P>>(

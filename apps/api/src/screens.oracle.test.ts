@@ -2,7 +2,7 @@ import { globSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { OperationAuth } from '@knowledge/contract';
 import { traverseContractProcedures } from '@orpc/server';
-import { oracleProperty, pass, violation } from '@tanstack/oracles';
+import { differs, oracleProperty, pass, violation } from '@tanstack/oracles';
 import { documented } from './openapi.js';
 import { screenOf } from './screens.js';
 
@@ -25,17 +25,32 @@ traverseContractProcedures({ path: [], router: documented }, ({ contract: proced
 });
 
 const ID = '01936f0e-0000-7000-8000-000000000001';
-/** 画面が 1 つに決まる操作 */
+const EDITOR = `/notes/${ID}/edit`;
+
+/** 対象のページではなく、決まった画面だけでできる操作。部品がどの画面にあるかは apps/web/app で確かめた */
 const ONLY_ON: Record<string, string> = {
-  'PATCH /notes/{id}': `/notes/${ID}/edit`,
-  'POST /notes/{id}/publish': `/notes/${ID}/edit`,
-  'PATCH /notes/{id}/draft/section': `/notes/${ID}/edit`,
-  'PATCH /notes/{id}/draft/relations': `/notes/${ID}/edit`,
+  'POST /notes': '/notes/new',
+  'POST /preview': '/notes/new',
+  'PATCH /notes/{id}': EDITOR,
+  'DELETE /notes/{id}': EDITOR,
+  'POST /notes/{id}/publish': EDITOR,
+  'PUT /notes/{id}/visibility': EDITOR,
+  'PUT /notes/{id}/status': EDITOR,
+  'PUT /notes/{id}/readers/{handle}': EDITOR,
+  'DELETE /notes/{id}/readers/{handle}': EDITOR,
+  'PUT /notes/{id}/co-editors/{handle}': EDITOR,
+  'DELETE /notes/{id}/co-editors/{handle}': EDITOR,
+  'PATCH /notes/{id}/draft/section': EDITOR,
+  'PATCH /notes/{id}/draft/relations': EDITOR,
   'POST /notes/{id}/revisions/{number}/restore': `/notes/${ID}/revisions/3`,
   'POST /notes/{id}/restore': '/trash',
   'PUT /notes/{id}/pin': '/me/notes',
   'DELETE /notes/{id}/pin': '/me/notes',
   'PUT /notes/{id}/bookmark/review': '/bookmarks',
+  'POST /books': '/books/new',
+  'PATCH /books/{id}': `/books/${ID}/edit`,
+  'POST /notifications/read': '/notifications',
+  'POST /notifications/seen': '/notifications',
 };
 
 oracleProperty({
@@ -43,7 +58,7 @@ oracleProperty({
   owns: ['src/screens.ts#screenOf'],
   law: {
     statement:
-      'トークンの権限が足りずに断ったどの操作でも、本人に伝える画面は本当にあり、操作の対象と同じノート・人・タグのページか、その操作を行う一覧になる。',
+      'トークンの権限が足りずに断ったどの書き込みでも、本人に伝える画面は本当にあり、操作の対象と同じノート・本・人・タグのページか、その操作を行う画面になる。読むだけの操作と、どのノートのものか分からないコメントへの操作では、関係のない画面を伝えない。',
     authority: 'issue #560（W06）',
     limits:
       '契約のうち、画面でもトークンでもできるすべての操作と、2 通りの引数。画面で本人がその操作を行えるかは見ない。',
@@ -58,24 +73,22 @@ oracleProperty({
   label: ({ operation: { method, path }, args }) => `${method} ${path} ${args.tag}`,
   model: ({ operation: { method, path }, args }) => {
     const only = ONLY_ON[`${method} ${path}`];
-    if (only !== undefined) return { screen: only, exact: true };
+    if (only !== undefined) return only;
+    if (path.startsWith('/usage/')) return '/admin/usage';
     const [kind, key] = /^\/(notes|books|tags|users)\/\{(\w+)\}/.exec(path)?.slice(1) ?? [];
-    return {
-      screen: key === undefined ? '/' : `/${kind}/${encodeURIComponent(String(args[key]))}`,
-      exact: false,
-    };
+    return method === 'GET' || key === undefined
+      ? undefined
+      : `/${kind}/${encodeURIComponent(String(args[key]))}`;
   },
   driver: ({ operation, args }, observe) => {
     observe('画面', screenOf(operation, args));
   },
   check: (_, trace, expected) => {
-    const screen = trace[0]?.value as string;
-    if (!PAGES.some((page) => page.test(screen)) || /undefined|[{}]/.test(screen)) {
+    const screen = trace[0]?.value as string | undefined;
+    if (screen !== undefined && !PAGES.some((page) => page.test(screen))) {
       return violation('画面', `ない画面を伝えた: ${screen}`, '本当にある');
     }
-    return (expected.exact ? screen === expected.screen : screen.startsWith(expected.screen))
-      ? pass
-      : violation('画面', `${expected.screen} ではない: ${screen}`, '同じ対象');
+    return differs('画面', '同じ対象', screen, expected) ?? pass;
   },
   calibrations: [
     {

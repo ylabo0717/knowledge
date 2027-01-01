@@ -2979,10 +2979,9 @@ describe('MCP（/mcp）', () => {
     // トークンでしかできない操作には、画面がない
     const suggestion = await refused('withdraw_suggestion', { id: 'n1', suggestionId: 's1' });
     expect(suggestion.data).toEqual({ requiredScope: 'notes:suggest' });
-    // コメントの ID をノートの ID と取り違えない
-    expect(await refused('change_like', { action: 'like_comment', id: 'c1' })).toMatchObject(
-      at('/'),
-    );
+    // どのノートのコメントか分からないので、関係のない画面を伝えない
+    const like = await refused('change_like', { action: 'like_comment', id: 'c1' });
+    expect(like.data).toEqual({ requiredScope: 'notes:write' });
   });
 
   it('下書きまでのトークンで公開中のノートを直しても、読む人には公開中の版が見えたまま', async () => {

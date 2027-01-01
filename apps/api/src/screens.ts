@@ -4,29 +4,33 @@
  */
 const SCREENS: readonly [operation: RegExp, screen: string][] = [
   [/^POST \/(notes|preview)$/, '/notes/new'],
-  [/^PATCH \/notes\/\{id\}$/, '/notes/{id}/edit'],
-  [/ \/notes\/\{id\}\/(draft|publish)\b/, '/notes/{id}/edit'],
-  [/ \/notes\/\{id\}\/revisions\/\{number\}\/restore$/, '/notes/{id}/revisions/{number}'],
-  [/ \/notes\/\{id\}\/revisions\b/, '/notes/{id}/revisions'],
-  [/ \/(trash|notes\/\{id\}\/restore)$/, '/trash'],
-  [/ \/notes\/\{id\}\/pin$/, '/me/notes'],
-  [/ \/notes\/\{id\}\/bookmark\/review$/, '/bookmarks'],
-  [/ \/notes\/\{id\}/, '/notes/{id}'],
+  // 公開範囲・共同編集者・「情報が古い」の印・ゴミ箱への移動は、読む画面になく、書く画面だけにある
+  [/^(PATCH|DELETE) \/notes\/\{id\}$/, '/notes/{id}/edit'],
+  [
+    /^(PATCH|POST|PUT|DELETE) \/notes\/\{id\}\/(draft|publish|visibility|readers|co-editors|status)\b/,
+    '/notes/{id}/edit',
+  ],
+  [/^POST \/notes\/\{id\}\/revisions\/\{number\}\/restore$/, '/notes/{id}/revisions/{number}'],
+  [/^POST \/notes\/\{id\}\/restore$/, '/trash'],
+  [/^(PUT|DELETE) \/notes\/\{id\}\/pin$/, '/me/notes'],
+  [/^PUT \/notes\/\{id\}\/bookmark\/review$/, '/bookmarks'],
+  [/^(POST|PUT|DELETE) \/notes\/\{id\}\//, '/notes/{id}'],
   [/^POST \/books$/, '/books/new'],
   [/^PATCH \/books\/\{id\}$/, '/books/{id}/edit'],
-  [/ \/books\/\{id\}/, '/books/{id}'],
-  [/ \/tags\/\{tag\}/, '/tags/{tag}'],
-  [/ \/users\/\{handle\}/, '/users/{handle}'],
-  [/ \/notifications/, '/notifications'],
-  [/ \/usage\//, '/admin/usage'],
+  [/^DELETE \/books\/\{id\}$/, '/books/{id}'],
+  [/^(PUT|DELETE) \/tags\/\{tag\}\//, '/tags/{tag}'],
+  [/^(PUT|DELETE) \/users\/\{handle\}\//, '/users/{handle}'],
+  [/^POST \/notifications\//, '/notifications'],
+  [/^GET \/usage\//, '/admin/usage'],
 ];
 
+/** 画面が決まらない操作（どのノートのコメントか分からないときなど）と、読むだけの操作では undefined */
 export function screenOf(
   { method, path }: { method?: string | undefined; path?: string | undefined },
   args: object,
-): string {
-  const screen = SCREENS.find(([operation]) => operation.test(`${method} ${path}`))?.[1] ?? '/';
-  return screen.replace(/\{(\w+)\}/g, (_, name: string) =>
+): string | undefined {
+  const screen = SCREENS.find(([operation]) => operation.test(`${method} ${path}`))?.[1];
+  return screen?.replace(/\{(\w+)\}/g, (_, name: string) =>
     encodeURIComponent(String((args as Record<string, unknown>)[name])),
   );
 }
