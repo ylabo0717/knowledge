@@ -411,7 +411,7 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
   const token = await call<{ id: string; secret: string }>(owner, 'POST', '/me/tokens', {
     data: { name: UNBROKEN, scopes: ['notes:write', 'notes:suggest'], expiresInDays: 1 },
   });
-  await suggestAwkwardEdit(owner, note, token.secret);
+  await suggestAwkwardly(owner, note, token.secret);
   const attachment = await attachHtml(owner, `${UNBROKEN}.html`);
   // 検索・フィード・通知にはジョブ処理があとから入れるので、すべて出るまで待つ
   await expect(async () => {

@@ -47,14 +47,14 @@ shots('connect-ai', async ({ page, main, t, sample, confirm, shoot }) => {
   await page.setViewportSize({ width: 900, height: 800 });
   await page.goto(`/notes/${id}/edit`);
   await page
-    .getByRole('button', { name: t.Suggestions.open.replace('{count}', String(edits.length)) })
+    .getByRole('button', { name: t.Suggestions.text.open.replace('{count}', String(edits.length)) })
     .click();
-  const dialog = page.getByRole('dialog', { name: t.Suggestions.title });
+  const dialog = page.getByRole('dialog', { name: t.Suggestions.text.title });
   const row = dialog.getByRole('listitem').first();
   const action = (name: string) => row.getByRole('button', { name: new RegExp(`^${name}`) });
   await shoot('suggestions', dialog, [
     row.getByRole('paragraph').first(),
-    action(t.Suggestions.apply),
+    action(t.Suggestions.text.apply),
     action(t.Suggestions.decline),
     action(t.Suggestions.handle),
   ]);
