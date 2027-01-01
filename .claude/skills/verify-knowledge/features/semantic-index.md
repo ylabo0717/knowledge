@@ -78,15 +78,18 @@ CH='select c.note_id, c.revision, c.idx, c.anchor, c.start, c."end", vector_dims
 - **クラウドのコンテナで起動する。** リポジトリのルートで、モデルを手元に取得してから渡す（約 530 MB。続けて何度も取ると 429 で断られるので、要るファイルだけを取る）。`safetensors` しかないので、ログに `Could not start ORT backend` が出るが、そのあと `Ready` になれば使える。
 
   ```bash
-  REV=e3114c6ee10dbab8b4b235fbc6dcf9dd4d5ac1a6 M=$HOME/models/ruri-v3-130m; mkdir -p "$M/1_Pooling"
-  for f in 1_Pooling/config.json config.json config_sentence_transformers.json model.safetensors modules.json \
-    sentence_bert_config.json special_tokens_map.json tokenizer.json tokenizer.model tokenizer_config.json; do
-    curl -fsSL --retry 3 -o "$M/$f" "https://huggingface.co/cl-nagoya/ruri-v3-130m/resolve/$REV/$f" || break
-  done
-  echo "1c342581efc23d0b50b92fb11ac1eeb02719691bcc59bdc0dc0b09a36b4fc6d1  $M/model.safetensors" | sha256sum -c
-  docker run -d --name tei-ruri -p 127.0.0.1:18081:80 -v "$M:/model:ro" \
-    "$(grep -o 'ghcr.io/huggingface/text-embeddings-inference:[^ ]*' deploy/README.md | head -1)" \
-    --model-id /model --max-batch-tokens 1024 --json-output
+  (
+    set -e # 取得か照合に失敗したら、起動しない
+    REV=e3114c6ee10dbab8b4b235fbc6dcf9dd4d5ac1a6 M=$HOME/models/ruri-v3-130m; mkdir -p "$M/1_Pooling"
+    for f in 1_Pooling/config.json config.json config_sentence_transformers.json model.safetensors modules.json \
+      sentence_bert_config.json special_tokens_map.json tokenizer.json tokenizer.model tokenizer_config.json; do
+      curl -fsSL --retry 3 -o "$M/$f" "https://huggingface.co/cl-nagoya/ruri-v3-130m/resolve/$REV/$f"
+    done
+    echo "1c342581efc23d0b50b92fb11ac1eeb02719691bcc59bdc0dc0b09a36b4fc6d1  $M/model.safetensors" | sha256sum -c
+    docker run -d --name tei-ruri -p 127.0.0.1:18081:80 -v "$M:/model:ro" \
+      "$(grep -o 'ghcr.io/huggingface/text-embeddings-inference:[^ ]*' deploy/README.md | head -1)" \
+      --model-id /model --max-batch-tokens 1024 --json-output
+  )
   ```
 
 - **添付ファイルの当たり方。** 評価セットの記事を 4 件ずつファイルにまとめて探す。docx・PDF・pptx・HTML・txt と CSV・記録のファイルを作り、1 件ずつノートに付けて公開し、`search_attachment_chunks` が増えなくなってから 58 個の質問をおすすめで探す。2026-12 には、言い換えの質問 30 個のうち、正解のファイルが先頭のものが 26、上位 3 件のものが 30。
