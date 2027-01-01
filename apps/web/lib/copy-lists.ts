@@ -1,26 +1,48 @@
+import { styledCopy } from './styled-copy';
+
 /**
  * 本文の箇条書きを選んで写すときの、文字だけの貼り付けと、書式つきの貼り付けの中身。
  * ブラウザーは項目の記号と、チェックの済み・未済を文字に写さないので、区切りも残りの項目も分からなくなる。
  */
 
-const ITEM = '.note-body li';
+/** 本文の箇条書きの項目。節の下に足す関連のノートの行は、画面でも記号のない一覧なので数えない */
+const ITEM = '.note-body li:not(.section-relations > li)';
 
-/** 項目の記号。Markdown と同じ書き方にし、書く画面へ貼っても箇条書きに戻るようにする */
-function markOf(item: Element): string {
-  const list = item.parentElement;
-  const box = item.querySelector<HTMLInputElement>(
-    ':scope > input[type="checkbox"], :scope > p:first-child > input[type="checkbox"]',
-  );
-  const bullet =
-    list instanceof HTMLOListElement ? `${list.start + [...list.children].indexOf(item)}. ` : '- ';
-  return box ? `${bullet}[${box.checked ? 'x' : ' '}] ` : bullet;
+/** 項目の記号と、行頭の空き */
+interface Sign {
+  mark: string;
+  indent: number;
 }
 
-/** 親の項目の文字の頭にそろえる、行頭の空き */
-function indentOf(item: Element): number {
-  const parent = item.parentElement?.closest(ITEM);
-  if (!parent) return 0;
-  return indentOf(parent) + markOf(parent).indexOf(' ') + 1;
+/**
+ * 項目の記号と空きを求める関数。前に求めた項目は覚えておく。Markdown と同じ書き方にし、書く画面へ貼っても箇条書きに戻るようにする。
+ * 空きは、親の項目の文字の頭にそろえる
+ */
+function signer(): (item: Element) => Sign {
+  const signs = new Map<Element, Sign>();
+  const numbers = new Map<Element, number>();
+  const signOf = (item: Element): Sign => {
+    const known = signs.get(item);
+    if (known) return known;
+    const list = item.parentElement;
+    if (list instanceof HTMLOListElement && !numbers.has(item))
+      for (const [index, each] of [...list.children].entries())
+        numbers.set(each, list.start + index);
+    const number = numbers.get(item);
+    const bullet = number === undefined ? '- ' : `${number}. `;
+    const box = item.querySelector<HTMLInputElement>(
+      ':scope > input[type="checkbox"], :scope > p:first-child > input[type="checkbox"]',
+    );
+    const parent = list?.closest(ITEM);
+    const above = parent && signOf(parent);
+    const sign = {
+      mark: box ? `${bullet}[${box.checked ? 'x' : ' '}] ` : bullet,
+      indent: above ? above.indent + above.mark.indexOf(' ') + 1 : 0,
+    };
+    signs.set(item, sign);
+    return sign;
+  };
+  return signOf;
 }
 
 const filled = (range: Range) =>
@@ -28,7 +50,7 @@ const filled = (range: Range) =>
 
 /** 項目の頭から選んでいるか。途中からだけの項目と、次の項目の頭で終わった選び方では、記号を付けない */
 function startsIn(item: Element, selected: Range): boolean {
-  if (!selected.intersectsNode(item)) return false;
+  if (!selected.intersectsNode(item) || item.closest('details:not([open])')) return false;
   const inside = document.createRange();
   inside.selectNodeContents(item);
   if (selected.compareBoundaryPoints(Range.START_TO_START, inside) > 0) {
@@ -47,7 +69,8 @@ function startsIn(item: Element, selected: Range): boolean {
  * 1 つの項目の中の語を写すときに、記号が付かないようにするため、項目 1 つでは何もしない
  */
 export function copiedLists(selection: Selection): { text: string; html: string } | null {
-  if (selection.rangeCount === 0 || selection.isCollapsed) return null;
+  // Firefox では、離れた所をいくつも選べる
+  if (selection.rangeCount !== 1 || selection.isCollapsed) return null;
   const range = selection.getRangeAt(0);
   const common = range.commonAncestorContainer;
   const within = common instanceof Element ? common : common.parentElement;
@@ -56,11 +79,13 @@ export function copiedLists(selection: Selection): { text: string; html: string 
     (item) => startsIn(item, range),
   );
   if (!within || items.length < 2) return null;
-  const html = styledCopy(around?.parentElement ?? within, range, null);
-  const least = Math.min(...items.map(indentOf));
+  const html = styledCopy(around?.parentElement ?? within, range);
+  const signOf = signer();
+  const least = items.reduce((min, item) => Math.min(min, signOf(item).indent), Infinity);
   // 項目のほかの文字（改行、表の区切り）はブラウザーの写し方のままにするため、記号を一瞬だけ本文に入れて、選んだ文字を読む
   const marks = items.map((item) => {
-    const sign = ' '.repeat(indentOf(item) - least) + markOf(item);
+    const { mark: bullet, indent } = signOf(item);
+    const sign = ' '.repeat(indent - least) + bullet;
     const head = headOf(item);
     const mark = document.createElement('span');
     mark.style.whiteSpace = 'pre';
@@ -87,91 +112,4 @@ function headOf(item: Element): Element {
     (node) => node instanceof Element || node.textContent?.trim(),
   );
   return first instanceof HTMLParagraphElement ? first : item;
-}
-
-/** 親と違うときだけ書けばよい、受け継がれる見た目 */
-const INHERITED = [
-  'border-spacing',
-  'color',
-  'font-family',
-  'font-size',
-  'font-style',
-  'font-weight',
-  'line-height',
-  'list-style-type',
-  'text-align',
-  'white-space',
-];
-/** 受け継がれない見た目と、書かなくてよい値 */
-const OWN = Object.entries({
-  'background-color': /^rgba\(0, 0, 0, 0\)$/,
-  'border-top': /^0px/,
-  'border-right': /^0px/,
-  'border-bottom': /^0px/,
-  'border-left': /^0px/,
-  'border-collapse': /^separate$/,
-  'border-radius': /^0px$/,
-  'min-width': /^(auto|0px)$/,
-  'text-decoration-line': /^none$/,
-  'vertical-align': /^baseline$/,
-  // 貼った先の既定の余白を打ち消すので、いつも書く
-  margin: /^$/,
-  padding: /^$/,
-});
-
-/**
- * 選んだ所だけの写しに、いまの見た目を style で書いたもの。ブラウザーが作る書式つきの中身は読めないので、同じ形を作る。
- * 見えていないものと、押すためのボタンは写さない
- */
-function styledCopy(node: Node, range: Range, outer: CSSStyleDeclaration | null): Node | null {
-  if (node instanceof Text) {
-    const end = node === range.endContainer ? range.endOffset : node.length;
-    return new Text(node.data.slice(node === range.startContainer ? range.startOffset : 0, end));
-  }
-  if (!(node instanceof Element) || node instanceof HTMLButtonElement) return null;
-  const shown = getComputedStyle(node);
-  // 数式は、見せるための細かい部品ではなく、数式として書いたもの（MathML）を写す
-  const math = node.matches('.katex') && node.querySelector('math');
-  if (math) return math.cloneNode(true);
-  if (shown.display === 'none' || shown.opacity === '0' || shown.clipPath === 'inset(50%)')
-    return null;
-  if (node instanceof SVGElement) return paintedCopy(node);
-  if (!(node instanceof HTMLElement)) return node.cloneNode(true);
-  const copy = node.cloneNode(false) as HTMLElement;
-  // ほかの所に貼っても開けるように、場所は省かずに書く
-  if (node instanceof HTMLAnchorElement && node.href) copy.setAttribute('href', node.href);
-  if (node instanceof HTMLImageElement) {
-    copy.setAttribute('src', node.src);
-    copy.style.width = shown.width;
-  }
-  if (node instanceof HTMLInputElement) copy.toggleAttribute('checked', node.checked);
-  for (const name of INHERITED) {
-    const value = shown.getPropertyValue(name);
-    // 表は、貼った先によっては外の文字の色と大きさを受け継がない
-    if (node instanceof HTMLTableElement || value !== outer?.getPropertyValue(name))
-      copy.style.setProperty(name, value);
-  }
-  for (const [name, plain] of OWN) {
-    const value = shown.getPropertyValue(name);
-    if (!plain.test(value)) copy.style.setProperty(name, value);
-  }
-  for (const child of node.childNodes) {
-    if (!range.intersectsNode(child)) continue;
-    const copied = styledCopy(child, range, shown);
-    if (copied) copy.append(copied);
-  }
-  return copy;
-}
-
-/** 図の写し。色は本文の CSS が付けているので、部品ごとに書く */
-function paintedCopy(figure: SVGElement): SVGElement {
-  const copy = figure.cloneNode(true) as SVGElement;
-  const parts = copy.querySelectorAll<SVGElement>('*');
-  for (const [index, part] of figure.querySelectorAll('*').entries()) {
-    const shown = getComputedStyle(part);
-    for (const name of ['fill', 'stroke', 'stroke-width', 'font-family', 'font-size'])
-      parts[index]?.style.setProperty(name, shown.getPropertyValue(name));
-  }
-  copy.style.width = getComputedStyle(figure).width;
-  return copy;
 }

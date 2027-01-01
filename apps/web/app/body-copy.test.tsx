@@ -46,8 +46,32 @@ const pasted = (html: string) => {
   return box;
 };
 
-it('箇条書きのない本文は、ブラウザーの写し方に任せる', () => {
-  expect(copyAll('<p>はじめに</p><p>おわり</p>')).toBeNull();
+const two = '<ul><li>売上</li><li>課題</li></ul>';
+
+it.each([
+  ['箇条書きのない本文', '<p>はじめに</p><p>おわり</p>'],
+  ['節の関連のノートの行', two.replace('<ul>', '<ul class="section-relations">')],
+  ['閉じた折りたたみの中の項目', `<details><summary>補足</summary>${two}</details>`],
+])('%sは、ブラウザーの写し方に任せる', (_, html) => {
+  expect(copyAll(html)).toBeNull();
+});
+
+it('入力欄の中で写すときは、本文の選択が残っていても、入力欄の写し方に任せる', () => {
+  expect(copyAll(two)).not.toBeNull();
+  expect(copyAll(two, input)).toBeNull();
+});
+
+it('貼った先で開けるよう画像と動画の場所を省かずに書き、リンクにはいつも色と下線を書く', () => {
+  const box = pasted(
+    `${two}<img src="/files/1/a.jpg" srcset="/files/1/a.jpg?size=cover 1600w" alt="">
+<video src="/files/2/b.mp4"></video><a href="/notes/1" style="text-decoration-line: none">カード</a>`,
+  );
+  expect(box.querySelector('img')?.hasAttribute('srcset')).toBe(false);
+  expect(box.querySelector('video')?.getAttribute('src')).toBe(
+    'http://localhost:3000/files/2/b.mp4',
+  );
+  expect(box.querySelector('a')?.style.color).not.toBe('');
+  expect(box.querySelector('a')?.style.textDecorationLine).toBe('none');
 });
 
 it('書式つきの中身に、リンクの行き先・画像・済みと未済を残し、ボタンと見えない部品は入れない', () => {

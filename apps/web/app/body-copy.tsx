@@ -31,8 +31,9 @@ export function BodyCopy() {
 
 /** 選んだ所に箇条書きがあれば、記号を付けた文字と、いまの見た目の HTML を写す */
 function copyLists(event: ClipboardEvent) {
-  // 入力欄と書く画面のエディターの中は、それぞれの写し方に任せる
-  if (event.defaultPrevented || event.clipboardData === null) return;
+  // 書く画面のエディターは自分で写し終えている。Firefox では、入力欄の中で写すときも本文の選択が残っている
+  const inField = event.target instanceof Element && event.target.closest('input, textarea');
+  if (event.defaultPrevented || inField || event.clipboardData === null) return;
   const selection = document.getSelection();
   const copied = selection && copiedLists(selection);
   if (!copied) return;
