@@ -43,7 +43,7 @@ type Sending = 'idle' | 'sending' | 'sent' | { message: string; loginRequired: b
 
 /**
  * 読む画面の本文から選んだ 1 か所の文（passage）の直し方を書いて、書き手に送るダイアログ。送っても、下書きも公開中の版も変わらない。
- * 書きかけ（input）は呼ぶ側が持ち、閉じても、送れなくても残す。送っている間は、どの文の結果か分からなくならないよう閉じない。
+ * 書きかけ（input）は呼ぶ側が持ち、閉じても、送れなくても残す。送っている間は、どの文の結果か分からなくならないよう閉じず、書き足した分だけ届かずに消えないよう書かせない。
  * 本文が公開し直されていたら、最新の本文に読み直してから、もう一度押して送ってもらう。見ていない版に、黙って送り直さない
  */
 export function SuggestEdit({
@@ -145,6 +145,7 @@ export function SuggestEdit({
                 onValueChange={(next) => onInput({ ...input, replacement: next })}
                 rows={3}
                 aria-invalid={tooLong}
+                readOnly={sending === 'sending'}
               />
               {tooLong && (
                 <Failure className="m-0">
@@ -159,6 +160,7 @@ export function SuggestEdit({
                 onValueChange={(reason) => onInput({ ...input, reason })}
                 rows={2}
                 maxLength={SUGGESTION_REASON_MAX_LENGTH}
+                readOnly={sending === 'sending'}
               />
             </Field>
             <p className={`m-0 ${hint}`}>{t('audience')}</p>

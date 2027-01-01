@@ -126,12 +126,18 @@ function model({ typed, reason, answers: sent, reopened, stops }: Given) {
       // 別のタブでほかの人がログインしていたら、その人の名前で届かない
       writer: 'u-1',
     })),
-    // 送っている間は、もう一度押しても送らず、閉じない
-    送っている間: sent.map(() => ({ 送った数: 1, 開いている: true, 送れる: false })),
+    // 送っている間は、もう一度押しても送らず、閉じない。書き足すと届かないまま消えるので、書かせない
+    送っている間: sent.map(() => ({
+      送った数: 1,
+      開いている: true,
+      送れる: false,
+      書ける欄: 0,
+    })),
     結果: sent.map((answer) => ({
       わけ: ANSWERS[answer],
       送れた: answer === '届く',
       欄: answer === '届く' ? null : [shown, reason],
+      書ける欄: answer === '届く' ? 0 : 2,
     })),
     読み直した: sent.filter((answer) => answer === '届く' || answer === 'REVISION_CHANGED').length,
     閉じたあと: '選んだ段落',
@@ -238,6 +244,7 @@ async function run({ typed, reason, answers: sent, reopened, stops }: Given) {
     const send = button('提案を送る') ?? button('送信中…');
     return send !== undefined && send.getAttribute('aria-disabled') !== 'true';
   };
+  const writable = () => dialog()?.querySelectorAll('textarea:not([readonly])').length;
   const alert = () => dialog()?.querySelector('[role=alert]')?.textContent ?? null;
   try {
     await settle(render);
@@ -264,6 +271,7 @@ async function run({ typed, reason, answers: sent, reopened, stops }: Given) {
         送った数: payloads.length - index,
         開いている: dialog() !== null,
         送れる: sendable(),
+        書ける欄: writable(),
       });
       await settle(() => answer(kind));
       results.push({
@@ -273,6 +281,7 @@ async function run({ typed, reason, answers: sent, reopened, stops }: Given) {
             ?.querySelector('[role=status]')
             ?.textContent?.startsWith('修正提案を送りました') ?? false,
         欄: fields(),
+        書ける欄: writable(),
       });
     }
     await press('閉じる');
@@ -315,7 +324,7 @@ oracleProperty({
   owns: ['app/notes/[id]/suggest-edit.tsx#SuggestEdit'],
   law: {
     statement:
-      '選んだ 1 か所の文と、直した文・理由をそのまま 1 回だけ送る。返った内容が送ったものと同じときだけ送れたと言い、ほかはわけを出して書いたものを残す。本文が公開し直されていたら読み直し、もう一度押されたときに新しい版へ送る。閉じても、受け付けなくなっても書きかけは残り、別の所の同じ文には入らない。フォーカスは選んだ段落に戻る。',
+      '選んだ 1 か所の文と、直した文・理由をそのまま 1 回だけ送る。送っている間は書き足せない。返った内容が送ったものと同じときだけ送れたと言い、ほかはわけを出して書いたものを残す。本文が公開し直されていたら読み直し、もう一度押されたときに新しい版へ送る。閉じても、受け付けなくなっても書きかけは残り、別の所の同じ文には入らない。フォーカスは選んだ段落に戻る。',
     authority:
       'knowledge の issue #207（読者は選んだ文の直し方を送り、送っても公開中の版は変わらない）と、CLAUDE.md の書き込みの原則 2',
     limits:
@@ -347,7 +356,7 @@ oracleProperty({
       name: '違う内容が返っても、送れたと見せる',
       history: { enumerated: '直した文、理由あり、違う内容が返る' },
       law: '送った内容と結果',
-      corrupt: corrupt(() => ({ 結果: [{ わけ: null, 送れた: true, 欄: null }] })),
+      corrupt: corrupt(() => ({ 結果: [{ わけ: null, 送れた: true, 欄: null, 書ける欄: 0 }] })),
     },
     {
       name: '閉じると書きかけが消える',
