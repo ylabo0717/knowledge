@@ -36,6 +36,7 @@ import {
   type NoteCreationResult,
   type NoteCursor,
   type NoteDraft,
+  type NoteForSuggestion,
   type NoteForUpdate,
   type NoteHeading,
   type NoteLink,
@@ -87,6 +88,7 @@ import {
 import { canTransferOutline } from '../books/transfer.js';
 import { memoryCommentVersion } from '../comments/memory.js';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
+import { closeAppliedRow } from '../suggestions/apply-memory.js';
 import { isActive, isActiveAdmin, type MemoryUserRepository } from '../users/memory.js';
 import { draftCursor } from './draft-cursor.js';
 
@@ -963,6 +965,8 @@ export class MemoryNoteRepository implements NoteRepository {
       return { decision, draft: await this.findDraft(id) };
 
     const u = decision.update;
+    if (!closeAppliedRow(this.users.suggestions, id, u))
+      return { decision: { kind: 'conflict' }, draft: await this.findDraft(id) };
     const { history } = u;
     const written = {
       title: u.title,
@@ -1352,6 +1356,12 @@ export class MemoryNoteRepository implements NoteRepository {
       revisions: row.revisions.map((r) => (r.id === revision.id ? revision : r)),
       published: { ...published, revision },
     };
+  }
+
+  /** 修正提案（MemorySuggestionRepository）が、書くと決める間に読むノート。なければ null */
+  forSuggestion(id: string): NoteForSuggestion | null {
+    const row = this.lock(id);
+    return row && this.forUpdate(row);
   }
 
   /** PostgreSQL の実装の「行をロックして読み直す」にあたる。ID の形が正しくなければ null */

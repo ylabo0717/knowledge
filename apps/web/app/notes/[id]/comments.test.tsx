@@ -6,6 +6,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
+import { failImageUpload, startImageUploads } from '../../../lib/pending-images';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
 const comments = vi.hoisted(() => ({
@@ -338,6 +339,31 @@ describe('書いている間に、ほかの画面でコメントが変わる', (
     expect(document.querySelector('article')?.textContent).toContain('ほかの画面の編集');
   });
 });
+
+it.each(['手順', ''])(
+  '「%s」と書いた欄で添付を待つ間は、送っている途中と送れなかったときでわけを分けて出す',
+  async (body) => {
+    const uploading = '添付のアップロードが終わるまで送信できません';
+    const failed = 'アップロードできなかった添付があります。再試行するか、取り消してください。';
+    await show([], true);
+    const view = EditorView.findFromDOM(document.querySelector('.cm-editor') ?? document.body);
+    if (!view) throw new Error('書く欄がない');
+    await act(async () => {
+      view.dispatch({ changes: { from: 0, insert: body } });
+      view.dispatch(startImageUploads(['a', 'b'], body.length, body.length, 'input'));
+    });
+    expect(text()).toContain(uploading);
+    expect(text()).not.toContain(failed);
+    // 1 件でも送れなければ、待っても送信できるようにはならない
+    for (const key of ['b', 'a']) {
+      await act(async () =>
+        view.dispatch(failImageUpload(view.state, key, '形式が違います') ?? {}),
+      );
+      expect(text()).toContain(failed);
+      expect(text()).not.toContain(uploading);
+    }
+  },
+);
 
 it('Ctrl+Enter で送り、空のあいだは送らず空の行も入れない', async () => {
   create.mockRejectedValue(new Error('offline'));

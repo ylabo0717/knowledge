@@ -84,7 +84,7 @@ describe('startDiagramUpload（描いた図を送り終えるまで待ち、本�
   const state = (doc: string) =>
     EditorState.create({
       doc,
-      extensions: [markdown(), history(), pendingImages(wordsIn('BodyEditor'))],
+      extensions: [markdown(), history(), pendingImages(() => '', wordsIn('BodyEditor'))],
     });
   type Selection = { from: number; to: number } | null;
   const wait = (s: EditorState, replaced: string | null, selection: Selection) =>

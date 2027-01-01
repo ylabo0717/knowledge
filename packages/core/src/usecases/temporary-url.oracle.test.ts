@@ -31,7 +31,13 @@ const histories: {
   disabled: boolean;
 }[] = [];
 for (const kind of ['アップロード', 'ダウンロード'] as const) {
-  for (const scope of ['notes:read', 'notes:draft', 'notes:write', 'usage:read'] as const) {
+  for (const scope of [
+    'notes:read',
+    'notes:suggest',
+    'notes:draft',
+    'notes:write',
+    'usage:read',
+  ] as const) {
     for (const tokenMinutes of [null, 5, 10, 15]) {
       for (const usedAt of [0, 4, 5, 9, 10, 15]) {
         for (const revoked of [false, true]) {
@@ -69,7 +75,7 @@ oracleProperty({
     const allowed =
       kind === 'アップロード'
         ? ['notes:draft', 'notes:write']
-        : ['notes:read', 'notes:draft', 'notes:write'];
+        : ['notes:read', 'notes:suggest', 'notes:draft', 'notes:write'];
     const usable = usedAt < lifetime && !revoked && !disabled && allowed.includes(scope);
     return {
       expiresAt: after(lifetime).toISOString(),

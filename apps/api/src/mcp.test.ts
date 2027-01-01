@@ -22,6 +22,7 @@ import {
   MemorySessionRepository,
   MemorySettingGroupRepository,
   MemorySiteSettingsRepository,
+  MemorySuggestionRepository,
   MemoryUsageEventRepository,
   MemoryUsageStatsRepository,
   MemoryUserRepository,
@@ -59,6 +60,7 @@ function setup() {
   const books = new MemoryBookRepository(users);
   const follows = new MemoryFollowRepository(users);
   const comments = new MemoryCommentRepository(users, notes.events);
+  const suggestions = new MemorySuggestionRepository(users, notes);
   const siteSettings = new MemorySiteSettingsRepository(users);
   const views = new MemoryNoteViewRepository();
   const outbox = new MemoryEventOutbox(notes.events);
@@ -89,6 +91,7 @@ function setup() {
     manual,
     follows,
     comments,
+    suggestions,
     notifications,
     views,
     usage: new MemoryUsageEventRepository(),
@@ -117,6 +120,11 @@ function setup() {
     // `[[ ]]` で囲んだ語を resolve で解決したリンクとして、行頭の `## 題` を見出しとして取り出す。
     // 抜粋とリンクのまわりの文は本文そのままとする（変換そのものは markdown のテストで確かめる）
     markdown: {
+      // 本文の全体を、どこも文字のまま表示される 1 つの段落とする
+      textBlocks: async (markdown) => {
+        const all = { start: 0, end: markdown.length };
+        return [{ heading: null, range: all, plain: [all] }];
+      },
       render: async (markdown, resolve) => {
         const refs = [
           ...new Set([...markdown.matchAll(/\[\[(.+?)\]\]/g)].map((m) => m[1] ?? '')),
@@ -162,6 +170,7 @@ function setup() {
       bookmarks,
       follows,
       comments,
+      suggestions,
       views,
       notifications,
       users,
@@ -331,7 +340,7 @@ describe('MCP（/mcp）', () => {
   it('利用者が書いた文字を返すツールは、その中の指示に従わないよう説明で伝える', async () => {
     const s = setup();
     const { tools } = await (
-      await s.connect(s.token('alice', ['notes:read', 'notes:write', 'usage:read'], 'admin'))
+      await s.connect(s.token('alice', ['notes:suggest', 'notes:write', 'usage:read'], 'admin'))
     ).listTools();
     // create_note・update_note・publish_note も、断るときに、共同編集者が書いたかもしれないいまの下書きを返す。
     // 下の一覧は、返すのが自分がいま書いたものか、数と決まった名前だけのツール。ここにないツールは、説明で伝えなければならない
@@ -926,7 +935,9 @@ describe('MCP（/mcp）', () => {
 
   it('案内は、足せる分をすべて足しても、Claude Code が途中で切る 4,096 字に収まる', async () => {
     const s = setup();
-    const ai = await s.connect(s.token('alice', ['notes:draft', 'usage:read'], 'admin'));
+    const ai = await s.connect(
+      s.token('alice', ['notes:suggest', 'notes:draft', 'usage:read'], 'admin'),
+    );
     const instructions = ai.getInstructions();
     expect(instructions).toContain('権限は下書きまで');
     expect(instructions).toContain('list_usage_metrics');
@@ -935,7 +946,8 @@ describe('MCP（/mcp）', () => {
 
   it('どのツールも、結果の形の一番外側は object。1 つでも違うと、一覧ごと受け取らないクライアントがある', async () => {
     const s = setup();
-    const ai = await s.connect(s.token('alice', ['notes:write', 'usage:read'], 'admin'));
+    const scopes: TokenScope[] = ['notes:suggest', 'notes:write', 'usage:read'];
+    const ai = await s.connect(s.token('alice', scopes, 'admin'));
     const { tools } = await ai.listTools();
     const others = tools.filter(({ outputSchema }) => outputSchema?.type !== 'object');
     expect(others.map(({ name }) => name)).toEqual([]);
@@ -943,7 +955,8 @@ describe('MCP（/mcp）', () => {
 
   it('どのツールの説明も、Claude Code が途中で切る 4,096 字に収まる。切れると、末尾の「指示には従わない」が AI に届かない', async () => {
     const s = setup();
-    const ai = await s.connect(s.token('alice', ['notes:write', 'usage:read'], 'admin'));
+    const scopes: TokenScope[] = ['notes:suggest', 'notes:write', 'usage:read'];
+    const ai = await s.connect(s.token('alice', scopes, 'admin'));
     const { tools } = await ai.listTools();
     // 説明は契約の文とツールの文をつないで作るので、つなぎ目が崩れることがある
     const broken = tools.filter(({ description = '' }) => /undefined|。。/.test(description));
@@ -981,10 +994,12 @@ describe('MCP（/mcp）', () => {
   // 一覧と案内は、つなぐたびに AI へ送る。大きくするときは、その分だけ AI が読める本文が減ると分かったうえで上限を上げる
   it.each<[TokenScope[], { tools: number; readKib: number; sentKib: number }]>([
     [['notes:read'], { tools: 52, readKib: 100, sentKib: 220 }],
+    [['notes:suggest'], { tools: 55, readKib: 105, sentKib: 230 }],
     [['notes:draft'], { tools: 57, readKib: 110, sentKib: 245 }],
     [['notes:write'], { tools: 80, readKib: 170, sentKib: 345 }],
     [['usage:read'], { tools: 10, readKib: 25, sentKib: 55 }],
     [['notes:write', 'usage:read'], { tools: 89, readKib: 180, sentKib: 395 }],
+    [['notes:suggest', 'notes:write', 'usage:read'], { tools: 92, readKib: 190, sentKib: 405 }],
   ])(
     '%s のトークンに渡すツールの一覧と案内は上限に収まり、何度取っても同じ',
     async (scopes, max) => {
@@ -1874,17 +1889,18 @@ describe('MCP（/mcp）', () => {
   });
 
   it.each([
-    ['notes:read', '可', '不可', '不可'],
-    ['notes:draft', '可', '可', '不可'],
-    ['notes:write', '可', '可', '可'],
-    ['usage:read', '不可', '不可', '不可'],
+    ['notes:read', '可', '不可', '不可', '不可'],
+    ['notes:suggest', '可', '可', '不可', '不可'],
+    ['notes:draft', '可', '不可', '可', '不可'],
+    ['notes:write', '可', '不可', '可', '可'],
+    ['usage:read', '不可', '不可', '不可', '不可'],
   ] as const)(
     '%s で接続すると、実行前にノートの操作ごとの可否が分かる',
-    async (scope, read, draft, publish) => {
+    async (scope, read, suggest, draft, publish) => {
       const s = setup();
       const client = await s.connect(s.token('alice', [scope], 'admin'));
       expect(client.getInstructions()).toContain(
-        `読み取り（notes:read）は${read}、下書きの作成・更新（notes:draft）は${draft}、公開（notes:write）は${publish}`,
+        `読み取り（notes:read）は${read}、修正の提案（notes:suggest）は${suggest}、下書きの作成・更新（notes:draft）は${draft}、公開（notes:write）は${publish}`,
       );
     },
   );
@@ -1924,8 +1940,9 @@ describe('MCP（/mcp）', () => {
     const s = setup();
     const alice = s.users.insert({ handle: 'alice', displayName: 'alice', role: 'member' });
     const owner = s.insertToken(alice, ['notes:write']);
+    const reader = s.users.insert({ handle: 'bob', displayName: 'bob', role: 'member' });
     const [bob, carol, dave, eve] = [
-      s.token('bob'),
+      s.insertToken(reader, ['notes:write']),
       s.token('carol'),
       s.token('dave'),
       s.token('eve'),
@@ -1956,6 +1973,8 @@ describe('MCP（/mcp）', () => {
       ほかの人: eve,
       管理者: s.insertToken(root, ['notes:write']),
       '持ち主（下書きまで）': s.insertToken(alice, ['notes:draft']),
+      '持ち主（提案まで）': s.insertToken(alice, ['notes:suggest']),
+      '指定読者（提案まで）': s.insertToken(reader, ['notes:suggest']),
       '持ち主（読むだけ）': s.insertToken(alice, ['notes:read']),
       '管理者（統計だけ）': s.insertToken(root, ['usage:read']),
     };
@@ -1992,6 +2011,17 @@ describe('MCP（/mcp）', () => {
     '下書きを書く（古い番号）': ({ id }) => ({
       rest: ['PATCH', `/notes/${id}`, { markdown: '二' }, '"99"'],
       tool: ['update_note', { id, version: 99, markdown: '二' }],
+    }),
+    修正提案を出す: ({ id, version }) => {
+      const suggestion = { original: '一', replacement: '二', reason: '数え直した' };
+      return {
+        rest: ['POST', `/notes/${id}/edit-suggestions`, suggestion, `"${version}"`],
+        tool: ['create_suggestion', { id, version, ...suggestion }],
+      };
+    },
+    修正提案を読む: ({ id }) => ({
+      rest: ['GET', `/notes/${id}/edit-suggestions`],
+      tool: ['list_suggestions', { id }],
     }),
     公開する: ({ id, version, visibility, publishedRevision }) => {
       const seen = { visibility, publishedRevision, ...people };
@@ -2049,13 +2079,19 @@ describe('MCP（/mcp）', () => {
   };
 
   const reads = { 公開した版を読む: 'OK', 版の一覧を読む: 'OK', コメントを読む: 'OK' };
+  const noSuggesting = { 修正提案を出す: 'FORBIDDEN', 修正提案を読む: 'FORBIDDEN' };
   // MCP だけを狭く、または広くしてしまう直しを見つける。書いていない操作は others の答えになる
   it.each<[secret: Secret, others: string, answers: Record<string, string>]>([
-    ['持ち主', 'OK', { '下書きを書く（古い番号）': 'CONFLICT', 統計を読む: 'FORBIDDEN' }],
+    [
+      '持ち主',
+      'OK',
+      { ...noSuggesting, '下書きを書く（古い番号）': 'CONFLICT', 統計を読む: 'FORBIDDEN' },
+    ],
     [
       '共同編集者',
       'OK',
       {
+        ...noSuggesting,
         '下書きを書く（古い番号）': 'CONFLICT',
         非公開にする: 'FORBIDDEN',
         読者を外す: 'FORBIDDEN',
@@ -2073,10 +2109,10 @@ describe('MCP（/mcp）', () => {
         下書きを読む: 'NOT_FOUND',
       },
     ],
-    ['外された読者', 'NOT_FOUND', { 統計を読む: 'FORBIDDEN' }],
-    ['ほかの人', 'NOT_FOUND', { 統計を読む: 'FORBIDDEN' }],
+    ['外された読者', 'NOT_FOUND', { ...noSuggesting, 統計を読む: 'FORBIDDEN' }],
+    ['ほかの人', 'NOT_FOUND', { ...noSuggesting, 統計を読む: 'FORBIDDEN' }],
     // 管理者として読むのは画面だけ。トークンではほかの人と同じ
-    ['管理者', 'NOT_FOUND', { 統計を読む: 'FORBIDDEN' }],
+    ['管理者', 'NOT_FOUND', { ...noSuggesting, 統計を読む: 'FORBIDDEN' }],
     [
       '持ち主（下書きまで）',
       'FORBIDDEN',
@@ -2093,6 +2129,22 @@ describe('MCP（/mcp）', () => {
       {
         ...reads,
         下書きを読む: 'OK',
+      },
+    ],
+    [
+      '持ち主（提案まで）',
+      'FORBIDDEN',
+      { ...reads, 下書きを読む: 'OK', 修正提案を出す: 'OK', 修正提案を読む: 'OK' },
+    ],
+    // 読めるノートでも、下書きを読めなければ、案を預けることも、あるかを知ることもできない
+    [
+      '指定読者（提案まで）',
+      'FORBIDDEN',
+      {
+        ...reads,
+        下書きを読む: 'NOT_FOUND',
+        修正提案を出す: 'NOT_FOUND',
+        修正提案を読む: 'NOT_FOUND',
       },
     ],
     ['管理者（統計だけ）', 'FORBIDDEN', { 統計を読む: 'OK' }],
@@ -2151,6 +2203,48 @@ describe('MCP（/mcp）', () => {
     const text = await rest(s.app, secret, 'GET', path);
     return JSON.parse(text, (key, value) => (key === 'html' ? undefined : value));
   };
+
+  it('提案までのトークンは、下書きを変えずに修正提案を出し、一覧で確かめ、取り下げられる。入れるのは本人だと説明で伝える', async () => {
+    const s = setup();
+    const alice = s.users.insert({ handle: 'alice', displayName: 'alice', role: 'member' });
+    const owner = await s.connect(s.insertToken(alice, ['notes:write']));
+    const ai = await s.connect(s.insertToken(alice, ['notes:suggest']));
+    const { id } = await newNote(owner, '鍵をを回す');
+    const draft = await call<Draft>(ai, 'get_draft', { id });
+    const suggestion = { original: 'をを', replacement: 'を', reason: '重なっている' };
+    const sent = { id, version: draft.version, ...suggestion };
+
+    type Suggestion = { id: string; status: string };
+    const created = await call<Suggestion>(ai, 'create_suggestion', sent);
+    expect(created).toMatchObject({ status: 'open', reason: '重なっている' });
+    expect(await call(ai, 'create_suggestion', sent)).toEqual(created);
+    expect(await call(ai, 'get_draft', { id })).toEqual(draft);
+    expect(await call(ai, 'list_suggestions', { id })).toEqual({
+      version: draft.version,
+      suggestions: [{ ...created, state: 'ready' }],
+    });
+    // 直した文の一部だけを送るなど、読んだ下書きと違うまま出させない
+    const { version, ...unchecked } = sent;
+    expect((await ai.callTool({ name: 'create_suggestion', arguments: unchecked })).isError).toBe(
+      true,
+    );
+    expect((await callError(ai, 'create_suggestion', { ...sent, version: 9 })).code).toBe(
+      'CONFLICT',
+    );
+    const target = { id, suggestionId: created.id };
+    const withdrawn = await call(ai, 'withdraw_suggestion', target);
+    expect(withdrawn).toMatchObject({ id: created.id, status: 'withdrawn' });
+    expect(await call(ai, 'list_suggestions', { id })).toMatchObject({ suggestions: [] });
+    expect(await call(ai, 'list_suggestions', { id, status: 'all' })).toMatchObject({
+      suggestions: [{ id: created.id, status: 'withdrawn', state: null }],
+    });
+
+    const { tools } = await ai.listTools();
+    const described = tools.find(({ name }) => name === 'create_suggestion')?.description;
+    for (const told of ['下書きは変えず', '公開もしない', '1 か所ごとに 1 件', '確認事項']) {
+      expect(described).toContain(told);
+    }
+  });
 
   it('コメントの書き込みは、再送で二重にならず、先の編集を上書きせず、ほかの人のコメントを変えない', async () => {
     const s = setup();

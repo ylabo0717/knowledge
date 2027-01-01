@@ -965,6 +965,7 @@
     "confirmDelete": "Delete",
     "agentSubmit": "Post a comment that everyone who can read this note can see",
     "uploading": "You can send after the attachments finish uploading",
+    "uploadFailed": "Some attachments couldn't be uploaded. Retry or remove them.",
     "ai": "Comment written by AI",
     "unsettled": "Couldn't confirm whether your comment was posted (the connection was lost or there was a server problem). Sending the same comment again won't post it twice.",
     "mismatched": "A comment that differs from what you sent was saved. Check the list and send it again if you need to.",
@@ -1687,7 +1688,8 @@
     "wait": {
       "blank": "Enter a title or body to continue to publish settings",
       "uploading": "Uploading attachments ({uploading} remaining)",
-      "failed": "Some attachments couldn't be uploaded (retry or remove them)"
+      "failed": "Some attachments couldn't be uploaded. Retry or remove them.",
+      "showFailed": "Go to failed attachment"
     },
     "audience": {
       "public": "Public (everyone)",
@@ -1844,7 +1846,8 @@
     "tooLarge": "“{name}” is too large. Images can be up to {imageMax} MB, and other files up to {fileMax} MB.",
     "pending": "Uploading…",
     "pendingPercent": "Uploading… {percent}%",
-    "pendingFailed": "Upload failed",
+    "pendingFailed": "Couldn't upload “{name}”",
+    "sameName": "{name} (#{number})",
     "template": {
       "label": "Template: {title}",
       "draft": "Insert draft",
@@ -2961,6 +2964,8 @@
       "draft": "Drafts only",
       "write-usage": "Read and write, statistics",
       "write": "Read and write",
+      "suggest-usage": "Suggestions only, statistics",
+      "suggest": "Suggestions only",
       "read-usage": "Read only, statistics",
       "read": "Read only",
       "usage": "Statistics only"

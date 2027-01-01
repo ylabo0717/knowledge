@@ -22,6 +22,7 @@ import {
   MemorySessionRepository,
   MemorySettingGroupRepository,
   MemorySiteSettingsRepository,
+  MemorySuggestionRepository,
   MemoryUsageEventRepository,
   MemoryUsageStatsRepository,
   MemoryUserRepository,
@@ -71,6 +72,7 @@ function setup(stepMs = 60_000) {
   // @ユーザー名 はいる人なら「@{ユーザーの ID}」にする。
   // 「TOO_COMPLEX」を含む本文は、時間の上限までに変換しきれなかったとする（変換そのものは markdown のテストで確かめる）
   const markdown: MarkdownRenderer = {
+    textBlocks: async () => [],
     render: async (source, resolve, options) => {
       if (source.includes('TOO_COMPLEX')) return null;
       const titles = [...source.matchAll(/\[\[(.+?)\]\]/g)].map((m) => m[1] ?? '');
@@ -108,6 +110,7 @@ function setup(stepMs = 60_000) {
     manual: new MemoryManualRepository(),
     follows: new MemoryFollowRepository(users),
     comments,
+    suggestions: new MemorySuggestionRepository(users, { forSuggestion: () => null }),
     notifications: new MemoryNotificationRepository(),
     views: new MemoryNoteViewRepository(),
     usage: new MemoryUsageEventRepository(),

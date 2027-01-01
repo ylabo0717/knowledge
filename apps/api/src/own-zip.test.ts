@@ -5,6 +5,7 @@ import {
   MemoryNoteRepository,
   MemoryObjectStorage,
   MemorySettingGroupRepository,
+  MemorySuggestionRepository,
   MemoryUserRepository,
   uuidV7Ids,
 } from '@knowledge/adapters';
@@ -38,6 +39,7 @@ function setup() {
     storageCleanups: users.storageCleanups,
     storage: new MemoryObjectStorage(),
     comments: new MemoryCommentRepository(users),
+    suggestions: new MemorySuggestionRepository(users, { forSuggestion: () => null }),
     settingGroups: new MemorySettingGroupRepository(users),
     webOrigin: 'https://knowledge.example.com',
   };

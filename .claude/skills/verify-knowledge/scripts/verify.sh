@@ -303,12 +303,12 @@ cmd_sql() {
 # 発行の API（/me/tokens）はログインのセッションからだけ使えるので、DB に直接書く。
 # 保存するのは値の SHA-256（小文字の 16 進）だけ。API の PostgresApiTokenRepository と同じ形
 cmd_token() {
-  [ $# -ge 2 ] || die "使い方: verify.sh token <ユーザー名> <スコープ（notes:read / notes:draft / notes:write）...>"
+  [ $# -ge 2 ] || die "使い方: verify.sh token <ユーザー名> <スコープ（notes:read / notes:suggest / notes:draft / notes:write）...>"
   local handle=$1; shift
   [[ "$handle" =~ ^[a-z0-9-]+$ ]] || die "ユーザー名は英小文字・数字・ハイフンだけにしてください"
   local scope scopes=""
   for scope in "$@"; do
-    [[ "$scope" =~ ^(notes:(read|draft|write)|usage:read)$ ]] || die "知らないスコープです: $scope"
+    [[ "$scope" =~ ^(notes:(read|suggest|draft|write)|usage:read)$ ]] || die "知らないスコープです: $scope"
     scopes+="${scopes:+,}'$scope'"
   done
   local secret

@@ -66,6 +66,8 @@ export { OidcSsoConnector, ssoServerFromEnv } from './sso/oidc.js';
 export { MemoryObjectStorage } from './storage/memory.js';
 export { S3ObjectStorage, s3ConfigFromEnv } from './storage/s3.js';
 export { PostgresStorageCleanupRepository } from './storage-cleanups/postgres.js';
+export { MemorySuggestionRepository } from './suggestions/memory.js';
+export { PostgresSuggestionRepository } from './suggestions/postgres.js';
 export { MemoryApiTokenRepository } from './tokens/memory.js';
 export { PostgresApiTokenRepository } from './tokens/postgres.js';
 export { MemoryUsageEventRepository } from './usage/memory.js';

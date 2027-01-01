@@ -27,6 +27,7 @@ import {
   PostgresSettingGroupRepository,
   PostgresSiteSettingsRepository,
   PostgresStorageCleanupRepository,
+  PostgresSuggestionRepository,
   PostgresUsageEventRepository,
   PostgresUsageStatsRepository,
   PostgresUserRepository,
@@ -98,6 +99,7 @@ const compose = (db: Db) => ({
   manual: new PostgresManualRepository(db),
   follows: new PostgresFollowRepository(db),
   comments: new PostgresCommentRepository(db),
+  suggestions: new PostgresSuggestionRepository(db),
   notifications: new PostgresNotificationRepository(db),
   views: new PostgresNoteViewRepository(db),
   usage: new ObservedUsageEvents(db),
@@ -650,7 +652,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
   );
   const issued = await call<{ id: string; secret: string }>(alice.headers, 'POST /me/tokens', {
     name: '連携',
-    scopes: ['notes:write'],
+    scopes: ['notes:write', 'notes:suggest'],
     expiresInDays: 90,
   });
   const token = { authorization: `Bearer ${issued.secret}` };
@@ -659,6 +661,13 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
   const download = await call<{ url: string }>(token, 'POST /download-urls', {
     path: `/api/v1/notes/${mine.id}.md`,
   });
+
+  const suggestion = { heading: '見出し', original: '検索の本文', replacement: '別の本文' };
+  const suggested = await call<{ id: string }>(
+    { ...token, 'if-match': `"${mine.version}"` },
+    `POST /notes/${mine.id}/edit-suggestions`,
+    { ...suggestion, reason: '理由' },
+  );
 
   const request = { operation: 'me.tokens.list', input: {} };
   const asked = await call<{ id: string }>(token, 'POST /operation-requests', request);
@@ -691,6 +700,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     searchId: ZERO_ID,
     parentId: null,
     tokenId: issued.id,
+    suggestionId: suggested.id,
     through: notification?.id,
     'if-match': `"${mine.version}"`,
     'idempotency-key': 'key-1',
@@ -798,6 +808,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
       ],
       remove: ['relation-1'],
     },
+    'POST /notes/{id}/edit-suggestions': suggestion,
     'POST /notes/{id}/restore': { id: trashed.id, trashGeneration: 1, dailyDate },
     'DELETE /trash/{id}': { id: trashed.id, 'if-match': '1' },
     'PUT /notes/{id}/readers/{handle}': { id: limited.id, publishedRevision: null },

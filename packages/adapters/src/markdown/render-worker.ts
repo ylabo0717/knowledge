@@ -6,6 +6,7 @@ import {
   type LinkRef,
   publishedTitleTargets,
   renderNote,
+  textBlocks,
 } from '@knowledge/markdown';
 
 /**
@@ -25,7 +26,15 @@ type Request = {
   idPrefix?: string;
 };
 type WorkerRequest =
-  Request | { markdown: string; origin: string } | { body: string; renderedHtml: string };
+  | Request
+  | { markdown: string; origin: string }
+  | { body: string; renderedHtml: string }
+  | { blocksOf: string };
+/** 大きくなりすぎる本文は、時間切れと同じく変換しきれなかったことを表す null にする */
+const nullIfTooLarge = (error: unknown) => {
+  if (error instanceof HtmlTooLargeError) return null;
+  throw error;
+};
 port.on('message', async (request: WorkerRequest) => {
   if ('renderedHtml' in request) {
     port.postMessage(publishedTitleTargets(request.body, request.renderedHtml));
@@ -33,6 +42,11 @@ port.on('message', async (request: WorkerRequest) => {
   }
   if ('origin' in request) {
     port.postMessage(attachmentLinks(request.markdown, request.origin));
+    return;
+  }
+  if ('blocksOf' in request) {
+    const blocks = (async () => textBlocks(request.blocksOf))();
+    port.postMessage(await blocks.catch(nullIfTooLarge));
     return;
   }
   const { markdown, targets, people, files, idPrefix } = request;
@@ -61,11 +75,7 @@ port.on('message', async (request: WorkerRequest) => {
     resolveNumber: (number) => byNumber.get(number) ?? undefined,
     resolveMention: (handle) => byHandle.get(handle),
     resolveFile: (attachmentId) => byFile.get(attachmentId),
-  }).catch((error: unknown) => {
-    if (error instanceof HtmlTooLargeError) return null;
-    throw error;
-  });
-  // null は、時間切れと同じく変換しきれなかったことを表す
+  }).catch(nullIfTooLarge);
   port.postMessage(
     rendered && {
       ...rendered,
