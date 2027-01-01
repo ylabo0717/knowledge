@@ -4200,7 +4200,7 @@ export const contract = {
         method: 'GET',
         path: '/notes',
         summary: 'ノートの一覧',
-        description: `scope=bookmarks は自分がブックマークしたノートだけを返す。公開したノートは公開中の版の内容で、公開ノート・自分の非公開ノート・自分が読める人に指定されたノートを返す。自分のまだ公開していないノートも、下書きの題で published: false として含める（state=published なら含めない）。並びは updatedAt（公開した日時、未公開なら下書きを更新した日時）の新しい順（同じなら ID の大きい順）。ゴミ箱のノートは含めない。管理者でも他人の非公開ノートは返さない。${TAG_FILTER}。muted=hide なら、自分がミュートしているノート（PUT /notes/{id}/mute）と、ミュートしている人（PUT /users/{handle}/mute）のノートと、ミュートしているタグ（PUT /tags/{tag}/mute）の付いた、ほかの人のノートを除く（省けば除かない）。unread=only なら、自分がまだ読んでいない、ほかの人のノートだけを返す（自分のノートと、自分が使い始める前に公開したきりのノートは含めない）。読む画面が前面にある時間が合わせて 5 秒になると、画面が POST /notes/{id}/views を送って既読にする。トップの「すべて既読にする」（PUT /me/read-batches/{batchId}）でも既読になる。トークン（API・MCP）での取得では既読にならない。一度読めば、そのあと更新されても未読に戻らない。${AI_GENERATED_FILTER}。続きは、応答の nextCursor を cursor に付け、同じ絞り込みで読む`,
+        description: `scope=bookmarks は自分がブックマークしたノートだけを返す。公開したノートは公開中の版の内容で、公開ノート・自分の非公開ノート・自分が読める人に指定されたノートを返す。自分のまだ公開していないノートも、下書きの題で published: false として含める（state=published なら含めない）。並びは updatedAt（公開した日時、未公開なら下書きを更新した日時）の新しい順（同じなら ID の大きい順）。ゴミ箱のノートは含めない。管理者でも他人の非公開ノートは返さない。${TAG_FILTER}。muted=hide なら、自分がミュートしているノート（PUT /notes/{id}/mute）と、ミュートしている人（PUT /users/{handle}/mute）のノートと、ミュートしているタグ（PUT /tags/{tag}/mute）の付いた、ほかの人のノートを除く（省けば除かない）。unread=only なら、自分がまだ読んでいない、ほかの人のノートだけを返す（自分のノートと、自分が使い始める前に公開し、そのあと公開も公開範囲の変更もしていないノートは含めない）。読む画面が前面にある時間が合わせて 5 秒になると、画面が POST /notes/{id}/views を送って既読にする。トップの「すべて既読にする」（PUT /me/read-batches/{batchId}）でも既読になる。トークン（API・MCP）での取得では既読にならない。一度読めば、そのあと更新されても未読に戻らない。${AI_GENERATED_FILTER}。続きは、応答の nextCursor を cursor に付け、同じ絞り込みで読む`,
         tags: ['notes'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -4215,7 +4215,7 @@ export const contract = {
           /** updatedAt がこの時刻以降（この時刻を含む）のノートだけ */
           updatedSince: dateTimeInput.optional(),
           muted: hideMuted,
-          /** only なら、自分がまだ読んでいない、使い始めてから公開された、ほかの人のノートだけ */
+          /** only なら、自分がまだ読んでいない、使い始めてから公開したか公開範囲を変えた、ほかの人のノートだけ */
           unread: z.literal('only').optional(),
           aiGenerated: aiGeneratedFilter.optional(),
           /** 前の応答の nextCursor。中身の形は決めないので、受け取ったまま送る */
