@@ -40,7 +40,7 @@ type Items =
 
 /**
  * ヘッダーのベル。未読の通知の数を（フォロー中の新着だけなら青い点を）重ね、押すと新しい通知を並べる。通知を選ぶか「すべて既読にする」まで数を残す。
- * 通知と依頼はポインターを載せたときとフォーカスしたときに先に読み始め、開くたびに読み直す（ヘッダーのメニューと同じ）。
+ * 通知はポインターを載せたときとフォーカスしたときに先に読み始め、開くたびに読み直す（ヘッダーのメニューと同じ）。
  * AI からの依頼が本人の実行を待っていれば、その数も足し、一覧の上に並べる。「すべて既読にする」では消えず、実行か取り消しを終えるか、期限が切れると消える。
  * ログインしていなければ（数えられなければ）出さない。数えるまでは場所だけを取り、出たときに並びをずらさない
  */
@@ -75,10 +75,6 @@ export function NotificationBell() {
   useSeen(open ? shown : undefined);
 
   if (unseen === 'unavailable') return null;
-  function read() {
-    load();
-    waitingRequests.reload();
-  }
   const unread = unseen === 'loading' ? null : unseenBadge(unseen.unread);
   const badge = unseen === 'loading' ? null : unseenBadge(unseen.unread + waiting.length);
   // 自分宛てではないので数にせず、自分宛ての通知がないときだけ点で示す
@@ -91,7 +87,9 @@ export function NotificationBell() {
         onOpenChange={(next) => {
           setOpen(next);
           clearError();
-          if (next) read();
+          if (!next) return;
+          load();
+          waitingRequests.reload();
         }}
       >
         <PopoverTrigger
@@ -106,8 +104,8 @@ export function NotificationBell() {
                   ? t('bellFollowed')
                   : t('title')
           }
-          onPointerEnter={read}
-          onFocus={read}
+          onPointerEnter={load}
+          onFocus={load}
         >
           <BellIcon className="size-5" />
         </PopoverTrigger>

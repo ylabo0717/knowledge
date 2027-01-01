@@ -2252,10 +2252,7 @@
     "audience": "{audience, select, public {All signed-in users} restricted {You, selected people ({names}) and administrators} private {This note stays private. Only you and administrators} other {No selected readers are active. Only you and administrators}} can immediately reopen version {revision} using the original URL or a bookmark."
   },
   "WelcomeCard": {
-    "start": {
-      "note": "Start by reading this note.",
-      "book": "Start by reading this book."
-    },
+    "start": { "note": "Start by reading this note.", "book": "Start by reading this book." },
     "title": "New here?",
     "body": "Find out what this site is for, what to write, and what not to write. It’s a good place to start.",
     "read": "Read about this site",

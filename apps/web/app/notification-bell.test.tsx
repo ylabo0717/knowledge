@@ -257,7 +257,7 @@ it('待っている AI からの依頼を、すべて既読にしても残し、
   expect(request()).toBeUndefined();
 });
 
-it('開く前にポインターを載せたときから、待っている依頼を読む', async () => {
+it('開いたときに、待っている依頼を読み直す', async () => {
   api.requests = [
     {
       id: 'r-1',
@@ -266,6 +266,6 @@ it('開く前にポインターを載せたときから、待っている依頼�
       expiresAt: '2026-12-22T01:30:00Z',
     },
   ];
-  await act(async () => bell()?.dispatchEvent(new MouseEvent('pointerover', { bubbles: true })));
+  await act(async () => bell()?.click());
   expect(bell()?.getAttribute('aria-label')).toBe('通知（未読 1 件、AI からの依頼 1 件）');
 });
