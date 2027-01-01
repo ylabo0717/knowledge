@@ -3,10 +3,10 @@ import { READ_COMMENTS_MAX } from '@knowledge/contract';
 /**
  * 画面に出たコメントの通知を既読にする。出たばかりのものは、スクロールで通り過ぎただけかもしれないので、しばらく見え続けてから送る。
  * 送るのは 1 つずつで、送っている間に見たものは次にまとめる。送れなければ、次に何かを見たときに一緒に送り直す。
- * read は送れたかを返し、afterVisible はしばらく見えたら onReached を呼ぶ（返す関数でやめる）
+ * コメントは、呼ぶ側が決めた key で見分ける。read は送れたかを返し、afterVisible はしばらく見えたら onReached を呼ぶ（返す関数でやめる）
  */
 export function createSeenComments(
-  read: (commentIds: string[]) => Promise<boolean>,
+  read: (keys: string[]) => Promise<boolean>,
   afterVisible: (onReached: () => void) => () => void,
 ) {
   /** 見え始めたコメントと、数えるのをやめる関数 */

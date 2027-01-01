@@ -26,7 +26,7 @@ import { commentAnchor } from '../../../lib/note-sections';
 import { asksBeforeUnload } from '../../../lib/testing/asks-before-unload';
 import { leaveUnasked } from '../../../lib/unsaved-mark';
 import { Comments } from './comments';
-import { SEEN_MS } from './seen-comments';
+import { DELIVERED_MS, SEEN_MS } from './seen-comments';
 
 const mine: CommentThread = {
   id: 'c-1',
@@ -48,12 +48,12 @@ const CLOSED = 'このノートではコメントを受け付けていません�
 
 let root: Root;
 /** 見えたかを見張っている要素と、見えた・隠れたことを伝える関数 */
-const watched = new Map<Element, (isIntersecting: boolean) => void>();
+const watched = new Map<Element, (...visible: boolean[]) => void>();
 /** ID のコメントの、名前と日時の行が見えた（隠れた） */
-const scroll = (ids: string[], visible: boolean) => {
+const scroll = (ids: string[], ...visible: boolean[]) => {
   for (const id of ids) {
     const time = document.getElementById(commentAnchor(id))?.querySelector('time');
-    if (time) watched.get(time)?.(visible);
+    if (time) watched.get(time)?.(...visible);
   }
 };
 const text = () => document.body.textContent;
@@ -104,7 +104,9 @@ beforeEach(() => {
       constructor(private readonly seen: (entries: object[]) => void) {}
       observe(target: Element) {
         this.targets.push(target);
-        watched.set(target, (isIntersecting) => this.seen([{ target, isIntersecting }]));
+        watched.set(target, (...visible) =>
+          this.seen(visible.map((isIntersecting) => ({ target, isIntersecting }))),
+        );
       }
       disconnect() {
         for (const target of this.targets) watched.delete(target);
@@ -146,7 +148,9 @@ describe('見たコメントの通知', () => {
     { id: 'c-0', deleted: true, createdAt: mine.createdAt, replies: [by('c-4', 'u-1')] },
     by('c-5', 'u-2'),
   ];
-  beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] }));
+  beforeEach(() =>
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] }),
+  );
   afterEach(() => vi.useRealTimers());
   const wait = (ms: number) => act(async () => vi.advanceTimersByTime(ms));
 
@@ -172,6 +176,47 @@ describe('見たコメントの通知', () => {
       { commentIds: ['c-2'] },
       { commentIds: ['c-6'] },
     ]);
+  });
+
+  it('見えてすぐ隠れたことが 1 度に届いたら、見たことにしない', async () => {
+    await show(threads, true);
+    scroll(['c-2'], true, false);
+    await wait(SEEN_MS);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('直したコメントを見たら、もう一度既読にする（直して呼んだ人には、新しい通知が付く）', async () => {
+    await show(threads, true);
+    scroll(['c-5'], true);
+    await wait(SEEN_MS);
+    await show([{ ...by('c-5', 'u-2'), version: 1 }], true);
+    scroll(['c-5'], true);
+    await wait(SEEN_MS);
+    expect(read.mock.calls.map(([sent]) => sent)).toEqual([
+      { commentIds: ['c-5'] },
+      { commentIds: ['c-5'] },
+    ]);
+  });
+
+  it('書かれたばかりなら、通知ができるころまで待ってから既読にする。端末の時計が遅れていても、待つ時間は延びない', async () => {
+    const at = (ms: number) => new Date(Date.parse(mine.createdAt) + ms).toISOString();
+    vi.setSystemTime(Date.parse(mine.createdAt));
+    await show([by('c-5', 'u-2'), { ...by('c-7', 'u-2'), createdAt: at(3_600_000) }], true);
+    scroll(['c-5'], true);
+    await wait(DELIVERED_MS - 1);
+    expect(read).not.toHaveBeenCalled();
+    await wait(1);
+    expect(read).toHaveBeenCalledTimes(1);
+    scroll(['c-7'], true);
+    await wait(SEEN_MS + DELIVERED_MS);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('画面を開いた人のものとして送る（別のタブで、ほかの人がログインし直していることがある）', async () => {
+    await show(threads, true);
+    scroll(['c-2'], true);
+    await wait(SEEN_MS);
+    expect(read).toHaveBeenCalledWith({ commentIds: ['c-2'] }, { context: { writer: 'u-1' } });
   });
 });
 

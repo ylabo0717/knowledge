@@ -5,29 +5,29 @@ const channel =
   typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined'
     ? new BroadcastChannel('notification-reads')
     : null;
-const listeners = new Set<(elsewhere: boolean) => void>();
+const listeners = new Set<() => void>();
 
-/** 別のタブには通知の中身を渡さず、取り直す合図だけを送る */
+/** 別のタブには通知の中身を渡さず、取り直す合図だけを送る。beforeRefresh は、済んだことを知らせる直前に呼ぶ。writer は、人が押さずに送るときに、画面を開いた人の ID（契約の WRITER_HEADER） */
 export async function readNotifications(
   target: Parameters<typeof browserApi.notifications.read>[0],
-  beforeRefresh?: () => void,
+  { beforeRefresh, writer }: { beforeRefresh?: () => void; writer?: string } = {},
 ) {
-  const result = await unseenNotifications.track(browserApi.notifications.read(target));
+  const result = await unseenNotifications.track(
+    browserApi.notifications.read(target, { context: { writer } }),
+  );
   if (!('failed' in result)) {
     beforeRefresh?.();
-    for (const listener of listeners) listener(false);
+    for (const listener of listeners) listener();
     channel?.postMessage(null);
   }
   return result;
 }
 
-/** 既読にしたら refresh を呼ぶ。elsewhere は、別のタブで既読にしたか（このタブの分は、ベルの数を応答でもう直している） */
-export function onNotificationsRead(refresh: (elsewhere: boolean) => void) {
-  const refreshElsewhere = () => refresh(true);
+export function onNotificationsRead(refresh: () => void) {
   listeners.add(refresh);
-  channel?.addEventListener('message', refreshElsewhere);
+  channel?.addEventListener('message', refresh);
   return () => {
     listeners.delete(refresh);
-    channel?.removeEventListener('message', refreshElsewhere);
+    channel?.removeEventListener('message', refresh);
   };
 }
