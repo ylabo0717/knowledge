@@ -134,6 +134,8 @@ export interface ListedSuggestion {
   suggestion: Suggestion;
   /** ready は、指す所がいまの下書きに 1 つだけある。needs_review は、変わったかどれか分からない。閉じた案は null */
   state: 'ready' | 'needs_review' | null;
+  /** ready なら、いまの下書きで直す文が始まる位置。改行を LF にそろえて数える（画面が持つ本文の位置）。ほかは null */
+  at: number | null;
 }
 
 /**
@@ -154,13 +156,17 @@ export async function listSuggestions(
     ? await deps.suggestions.listClosed(noteId, tokenId, CLOSED_SUGGESTIONS_LISTED)
     : [];
   const parsed = open.length === 0 ? null : await parse(deps, viewer, draft.body);
-  const stateOf = ({ content }: Suggestion) =>
-    parsed !== null && typeof locate(parsed, content) === 'number' ? 'ready' : 'needs_review';
+  const placed = (suggestion: Suggestion): ListedSuggestion => {
+    const at = parsed && locate(parsed, suggestion.content);
+    return typeof at === 'number'
+      ? { suggestion, state: 'ready', at: draft.body.slice(0, at).replace(/\r\n/g, '\n').length }
+      : { suggestion, state: 'needs_review', at: null };
+  };
   return {
     version: draft.version,
     suggestions: [
-      ...open.map((suggestion) => ({ suggestion, state: stateOf(suggestion) }) as const),
-      ...closed.map((suggestion) => ({ suggestion, state: null })),
+      ...open.map(placed),
+      ...closed.map((suggestion) => ({ suggestion, state: null, at: null })),
     ],
   };
 }

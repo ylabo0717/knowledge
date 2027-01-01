@@ -90,9 +90,10 @@ export function suggestionsRouter(deps: AppDeps) {
         if (list === null) throw errors.NOT_FOUND();
         return {
           version: list.version,
-          suggestions: list.suggestions.map(({ suggestion, state }) => ({
+          suggestions: list.suggestions.map(({ suggestion, state, at }) => ({
             ...toSuggestionOutput(suggestion),
             state,
+            at,
           })),
         };
       }),

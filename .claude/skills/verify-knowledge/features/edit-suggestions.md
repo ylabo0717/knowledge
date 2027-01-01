@@ -1,22 +1,23 @@
 # 下書きへの修正提案
 
-書き手の AI（`notes:suggest` のトークン）が、下書きを変えずに「この文をこう直す」を 1 か所ずつ預ける。下書きに入れるか、見送るかは、書き手（持ち主と共同編集者）がログインして 1 件ずつ決める。入れると、その 1 か所だけが下書きで変わり、公開はされない。いまは API と MCP だけで、画面はまだない。
+書き手の AI（`notes:suggest` のトークン）が、下書きを変えずに「この文をこう直す」を 1 か所ずつ預ける。下書きに入れるか、見送るかは、書き手（持ち主と共同編集者）がログインして 1 件ずつ決める。入れると、その 1 か所だけが下書きで変わり、公開はされない。画面では、編集画面の「修正提案」で決める。
 
 ## Sub-features
 
 - `edit-suggestions-create`: `POST /notes/{id}/edit-suggestions` に `If-Match` と `{"original","replacement","reason"}`（省けるのは `heading`・`category`・`priority`・`evidence`）。201 で `status` が `open`。下書きの `version`・`updatedAt` は変わらない。`notes:suggest` のないトークンと、画面のログインは 403。`If-Match` がなければ 428、古ければ 409 `CONFLICT`。
 - `edit-suggestions-refused`: 直せない所と、直すと文でなくなる案は 422。見出し・表・コード・リンク・装飾の中は `ORIGINAL_NOT_PLAIN`、リンクや `@ユーザー名` などを作る文は `REPLACEMENT_NOT_PLAIN`、2 か所にある文は `TEXT_NOT_UNIQUE`、ない文は `TEXT_NOT_FOUND`。改行・同じ文・空白だけは 400。
 - `edit-suggestions-again`: 同じトークンが同じ案を送り直すと、同じ `id` が返り、行は増えない。見送られた案も `status` が `declined` のまま返る。取り下げた案だけは、また出せる。
-- `edit-suggestions-list`: `GET /notes/{id}/edit-suggestions`。ログインした書き手にはすべて、トークンにはそのトークンが出したものだけ。`state` は、いまの下書きで直す所が決まれば `ready`、決まらなければ `needs_review`。閉じた案は `?status=all` のときだけ。
+- `edit-suggestions-list`: `GET /notes/{id}/edit-suggestions`。ログインした書き手にはすべて、トークンにはそのトークンが出したものだけ。`state` は、いまの下書きで直す所が決まれば `ready` で、`at` にその位置が付く。決まらなければ `needs_review`。閉じた案は `?status=all` のときだけ。
 - `edit-suggestions-apply`: `POST …/{suggestionId}/apply`（ログインだけ。`If-Match` と `{}`）。`{"suggestion","draft"}` を返し、`draft.version` が 1 つ進む。送り直しても書き直さない。段落が変わっていれば 409 `SUGGESTION_OUTDATED`、ほかの人の編集中は 409 `NOTE_BEING_EDITED` で、どちらも下書きは変わらない。
 - `edit-suggestions-close`: `POST …/close`（ログインだけ。`{"outcome":"declined"}` か `"handled"`）と `POST …/withdraw`（出したトークンだけ）。違う閉じ方で送り直すと 409 `SUGGESTION_CLOSED`。
 - `edit-suggestions-hidden`: 下書きを読めない人（読者・管理者・外された共同編集者）には、ノートが公開でも 404。コメント・検索・フィード・変更の一覧・通知のどれにも出ない。
 - `edit-suggestions-mcp`: `create_suggestion`・`list_suggestions`・`withdraw_suggestion`。入れる操作と見送る操作は、ツールにも、本人への依頼（[requests.md](./requests.md)）にもない。
+- `web-edit-suggestions`: 編集画面（`/notes/<id>/edit`）のタグの欄の横に、決めていない案があるときだけ `button "修正提案（N 件）"`。押すと `dialog "修正提案"` に、節の見出し・分類・優先度・修正の前後・理由・提案元（「<トークンの名前> 経由」）・根拠が 1 件ずつ並ぶ。`button "下書きに反映：<直す文>"`・`"見送る：…"`・`"対応済みにする：…"`。段落が変わった案は「要確認」の印が付き、反映の代わりに `"修正案をコピー：…"`。決めると操作の代わりに結果が出て、件数が減る。閉じて開き直すと、決めたものは並ばない。反映は編集画面の「元に戻す」（Ctrl+Z）で戻せる。ほかのアプリから戻ると（`window` の `focus`）読み直す。
 
 ## How to get to it (user POV)
 
 - 出す: MCP の上の 3 つのツール（[mcp.md](./mcp.md)）か、`notes:suggest` の Bearer トークンで REST。
-- 決める: ログインのセッションの Cookie で REST。
+- 決める: 編集画面の「修正提案（N 件）」か、ログインのセッションの Cookie で REST。
 
 ## Driving it with verify.sh
 
@@ -34,6 +35,7 @@ Preconditions:
 - **確かめて入れる。** `$V capture edit-suggestions-list -H "$C" $A/notes/$N/edit-suggestions` で `state` が `ready`。`$V capture edit-suggestions-apply -X POST -H "$C" -H "$J" -H 'if-match: "0"' -d '{}' $A/notes/$N/edit-suggestions/$G/apply` が 200 で、`draft.version` が `1`、`draft.markdown` は「をを」だけが「を」に変わり、`draft.publishedRevision` は `null` のまま。同じ要求をもう一度送っても同じ応答。
 - **段落が変わった案。** `回す` を `回します` にする案を `if-match: "1"` で出してから、下書きの「鍵を回す。」を「鍵を右に回す。」に書き換える（`PATCH /notes/$N`）。一覧の `state` が `needs_review` になり、いまの `version` で `apply` しても 409 `SUGGESTION_OUTDATED` で、下書きは変わらない。`{"outcome":"handled"}` で `close` すると 200。
 - **MCP。** `tool edit-suggestions-mcp "$S" create_suggestion "{\"id\":\"$N\",\"version\":2,\"original\":\"右に\",\"replacement\":\"左に\",\"reason\":\"向きが逆\"}"` のあと、返った `id` を `withdraw_suggestion` に渡すと `status` が `withdrawn`。`$V sql "select status, closed_at is not null from note_suggestions order by id"` が `applied`・`handled`・`withdrawn` で、どれも閉じている。
+- **画面で決める。** 2 件出してから、alice で `/notes/$N/edit` を開き、`button "修正提案（2 件）"` を押す。1 件目の「下書きに反映」を押すと「下書きに反映しました」が出て、後ろの本文の 1 か所と件数（1 件）が変わる。2 件目を「見送る」で閉じるとボタンが消え、フォーカスは本文へ移る。`$V sql "select status from note_suggestions order by id"` が `applied`・`declined`。同じ流れは `apps/e2e/tests/every-page.spec.ts` の「編集画面の修正提案は…」。
 
 ## Gotchas
 

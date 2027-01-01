@@ -20,6 +20,7 @@ export const refusedEvent = (
       | typeof browserApi.notes.update
       | typeof browserApi.notes.changeDraftRelations
       | typeof browserApi.notes.publish
+      | typeof browserApi.suggestions.apply
     >
   >['error'],
   t: Words<'Editor'>,
@@ -82,6 +83,30 @@ export function relationsChangedEvent(
   return result.error === null
     ? { type: 'saved', current: { ...result.data, markdown } }
     : notWrittenEvent(result.error, t, errorText);
+}
+
+/**
+ * 修正提案の反映の結果を、状態遷移のイベントにする。断られたら提案を本文に残さないので、保存の失敗とは分けて伝える。
+ * 届いたかが分からないときは保存と同じに扱い、反映したあとの内容を保存し直す
+ */
+export function suggestionAppliedEvent(
+  result: Settled<ReturnType<typeof browserApi.suggestions.apply>>,
+  t: Words<'Editor'>,
+  errorText: ApiErrorText,
+): AutosaveEvent {
+  const { error } = result;
+  if (error === null) return { type: 'saved', current: result.data.draft };
+  if (isDefinedError(error) && error.code === 'CONFLICT') {
+    return {
+      type: 'suggestionRefused',
+      message: t('suggestionChanged'),
+      current: error.data.current,
+    };
+  }
+  const refused = refusedEvent(error, t, saveErrorText(t, errorText));
+  return refused.type === 'failed' && !refused.unknown
+    ? { ...refused, type: 'suggestionRefused', current: null }
+    : refused;
 }
 
 /** 下書きを書けなかったわけ。ほかで書かれていれば、返ったいまの下書きと比べさせる */

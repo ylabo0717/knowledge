@@ -1,0 +1,119 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { expect, it, vi } from 'vitest';
+import type { ListedSuggestion, NoteDraft } from '../../lib/api';
+
+const router = vi.hoisted(() => ({ bfcacheId: 'a', refresh: () => {}, replace: () => {} }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => router,
+  usePathname: () => '/notes/n1/edit',
+}));
+const api = vi.hoisted(() => ({
+  notes: {
+    getDraft: vi.fn(),
+    // 公開中のノートの「いいね」などの印。ここでは読めなくてよい
+    get: async () => {
+      throw new Error('offline');
+    },
+  },
+  suggestions: { list: vi.fn(), apply: vi.fn() },
+}));
+vi.mock('../../lib/api', async (original) => ({
+  ...(await original<typeof import('../../lib/api')>()),
+  browserApi: { ...api, recordUsage: async () => {}, preview: async () => ({ html: '' }) },
+}));
+
+import { WithMessages } from '../../i18n/testing';
+import { note } from '../../lib/testing/autosave-scenario';
+import { NoteEditor } from './note-editor';
+
+const button = (name: string) =>
+  [...document.querySelectorAll('button')].find((b) => b.textContent === name);
+
+it('編集画面で修正提案を反映すると、見ていたバージョンと選んだ提案だけを送り、本文の 1 か所を替えて件数を減らす', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  // jsdom にはない
+  vi.stubGlobal('matchMedia', () => ({
+    matches: true,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  Element.prototype.checkVisibility ??= () => false;
+  Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
+  let server: NoteDraft = { ...note(2, '鍵をを回す。鍵をを抜く。'), publishedRevision: 1 };
+  const suggestion = (id: string, at: number): ListedSuggestion => ({
+    id,
+    status: 'open',
+    content: {
+      kind: 'text',
+      headingText: null,
+      paragraph: '鍵をを回す。鍵をを抜く。',
+      start: at,
+      original: 'をを',
+      replacement: 'を',
+    },
+    reason: '重なっている',
+    category: 'typo',
+    priority: 'high',
+    evidence: 'https://example.com/style',
+    origin: { kind: 'token', tokenName: '点検用の AI' },
+    baseVersion: 2,
+    createdAt: '2027-01-01T00:00:00.000Z',
+    closedAt: null,
+    appliedVersion: null,
+    state: 'ready',
+    at,
+  });
+  let open = [suggestion('s1', 1), suggestion('s2', 7)];
+  api.notes.getDraft.mockImplementation(async () => server);
+  api.suggestions.list.mockImplementation(async () => ({
+    version: server.version,
+    suggestions: open,
+  }));
+  api.suggestions.apply.mockImplementation(async () => {
+    server = { ...server, version: 3, markdown: '鍵をを回す。鍵を抜く。' };
+    open = [{ ...suggestion('s1', 1), state: 'needs_review', at: null }];
+    return { suggestion: { ...suggestion('s2', 7), status: 'applied' }, draft: server };
+  });
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <NoteEditor note={server} fileMaxMib={100} editorMode="source" userId="me" />
+      </WithMessages>,
+    ),
+  );
+  await act(async () => button('修正提案（2 件）')?.click());
+  const rows = () => [...document.querySelectorAll('[role=dialog] li')];
+  const [, second] = rows();
+  expect(second?.textContent).toContain('鍵をを回す。鍵変更前：をを変更後：を抜く。');
+  for (const shown of [
+    '最初の見出しより前',
+    '誤字',
+    '優先度 高',
+    '重なっている',
+    '点検用の AI 経由',
+  ])
+    expect(second?.textContent).toContain(shown);
+  expect(second?.querySelector('a')?.getAttribute('href')).toBe('https://example.com/style');
+  await act(async () =>
+    [...(second?.querySelectorAll('button') ?? [])]
+      .find((b) => b.textContent === '下書きに反映')
+      ?.click(),
+  );
+  expect(api.suggestions.apply.mock.calls.map(([input]) => input)).toEqual([
+    { params: { id: 'n1', suggestionId: 's2' }, headers: { 'if-match': '"2"' }, body: {} },
+  ]);
+  expect(document.querySelector('.cm-content')?.textContent).toBe('鍵をを回す。鍵を抜く。');
+  expect(button('修正提案（1 件）')).toBeDefined();
+  const [first, decided] = rows();
+  expect(first?.textContent).toContain('要確認');
+  expect(decided?.textContent).toContain(
+    '下書きに反映しました。公開中のノートは変わっていません。',
+  );
+  await act(async () => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+});

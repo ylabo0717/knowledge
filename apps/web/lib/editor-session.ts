@@ -223,14 +223,19 @@ export function editorSession(
   };
 
   function fire(event: AutosaveEvent, keepalive = false) {
-    const { draft } = state;
+    const { draft, status } = state;
     const written = writtenAs(state);
     const step = transition(state, event);
     state = step.state;
     if (writtenAs(state) !== written) rememberWrite(screens > 0);
     if (event.type !== 'edited' && state.draft !== draft) {
-      // 自動で合わせた分（ほかの人やほかの画面が書いたもの）は、「元に戻す」で消えないよう、取り消しの履歴に入れない
-      followDraft(event.type === 'loadLatest');
+      // 自動で合わせた分（ほかの人やほかの画面が書いたもの）は、「元に戻す」で消えないよう、取り消しの履歴に入れない。
+      // 修正提案の反映は本人の操作なので入れ、断られて戻した分も入れる（片方だけでは、「元に戻す」で直す前の文が 2 つになる）
+      followDraft(
+        event.type === 'loadLatest' ||
+          event.type === 'applySuggestion' ||
+          (status.kind === 'saving' && status.applying !== undefined),
+      );
     }
     const request = step.save;
     if (request !== null) {

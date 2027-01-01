@@ -2224,7 +2224,7 @@ describe('MCP（/mcp）', () => {
     expect(await call(ai, 'get_draft', { id })).toEqual(draft);
     expect(await call(ai, 'list_suggestions', { id })).toEqual({
       version: draft.version,
-      suggestions: [{ ...created, state: 'ready' }],
+      suggestions: [{ ...created, state: 'ready', at: 1 }],
     });
     // 直した文の一部だけを送るなど、読んだ下書きと違うまま出させない
     const { version, ...unchecked } = sent;

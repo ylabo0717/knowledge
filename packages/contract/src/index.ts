@@ -1084,6 +1084,12 @@ export const editSuggestion = z.object({
   appliedVersion: z.int().nullable(),
 });
 
+/** 一覧の修正提案。いまの下書きと照らした結果が付く。閉じたものには付かない */
+export const listedEditSuggestion = editSuggestion.extend({
+  state: z.enum(['ready', 'needs_review']).nullable(),
+  at: z.int().nullable(),
+});
+
 /** 自分のひな形にするノートに付けるタグ。書く画面の挿入の候補に並び、未完了タスク（GET /me/tasks）には出ない */
 export const TEMPLATE_TAG = 'ひな形';
 
@@ -5521,7 +5527,7 @@ export const contract = {
         method: 'GET',
         path: '/notes/{id}/edit-suggestions',
         summary: '下書きへの修正提案の一覧',
-        description: `まだ決めていない案（status が open）を、登録した順にすべて返す。status=all なら、続けて閉じた案を閉じた日時の新しい順に ${CLOSED_SUGGESTIONS_LISTED} 件まで返す。画面のログインのセッションにはすべての案を、トークンにはそのトークンが出したものだけを返す。state は、いまの下書き（version）と照らした結果で、ready は直す所が 1 つに決まる、needs_review は見出しか段落が変わったか、決まらない。閉じた案は null。下書きを読めるのは持ち主と共同編集者だけで、ほかの人とゴミ箱のノートは 404。トークンにはスコープ notes:suggest が要る`,
+        description: `まだ決めていない案（status が open）を、登録した順にすべて返す。status=all なら、続けて閉じた案を閉じた日時の新しい順に ${CLOSED_SUGGESTIONS_LISTED} 件まで返す。画面のログインのセッションにはすべての案を、トークンにはそのトークンが出したものだけを返す。state は、いまの下書き（version）と照らした結果で、ready は直す所が 1 つに決まる、needs_review は見出しか段落が変わったか、決まらない。閉じた案は null。at は、ready のときに直す文が始まる位置（改行を LF にそろえた下書きの、UTF-16 の単位）。下書きを読めるのは持ち主と共同編集者だけで、ほかの人とゴミ箱のノートは 404。トークンにはスコープ notes:suggest が要る`,
         tags: ['suggestions'],
       })
       .errors({
@@ -5534,9 +5540,7 @@ export const contract = {
         z.object({
           /** state を決めるのに照らした下書きのバージョン番号 */
           version: noteDraft.shape.version,
-          suggestions: z.array(
-            editSuggestion.extend({ state: z.enum(['ready', 'needs_review']).nullable() }),
-          ),
+          suggestions: z.array(listedEditSuggestion),
         }),
       ),
 

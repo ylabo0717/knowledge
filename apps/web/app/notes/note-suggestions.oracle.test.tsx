@@ -1,0 +1,480 @@
+// @vitest-environment jsdom
+import { ORPCError } from '@orpc/client';
+import { differs, type Observation, oracleProperty, pass } from '@tanstack/oracles';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { vi } from 'vitest';
+import { WithMessages } from '../../i18n/testing';
+import type { ListedSuggestion, NoteDraft } from '../../lib/api';
+import {
+  type AutosaveEvent,
+  type AutosaveState,
+  initialAutosave,
+  type SaveRequest,
+  transition,
+} from '../../lib/autosave';
+import { draft, note } from '../../lib/testing/autosave-scenario';
+import { showPopoversInJsdom } from '../../lib/testing/shown-popovers';
+
+const suggestions = vi.hoisted(() => ({ list: vi.fn(), close: vi.fn() }));
+vi.mock('../../lib/api', () => ({ browserApi: { suggestions } }));
+
+import { NoteSuggestions } from './note-suggestions';
+
+showPopoversInJsdom();
+
+/** 下書きの段落。1 つめと 2 つめは提案のとおりに残り、3 つめは提案のあとで変わっている */
+const BODY = '一ア\n\n二イ\n\n三変';
+const SUGGESTED = {
+  s1: { paragraph: '一ア', original: 'ア', replacement: 'あ' },
+  s2: { paragraph: '二イ', original: 'イ', replacement: 'い' },
+  s3: { paragraph: '三ウ', original: 'ウ', replacement: 'う' },
+} as const;
+type Id = keyof typeof SUGGESTED;
+const IDS = Object.keys(SUGGESTED) as Id[];
+
+/** 操作と、その応答。分からないは、届いたかどうかも分からない */
+const ANSWERS = {
+  反映: ['届く', '断られる', '取り下げられていた', 'ほかで書かれていた', '分からない'],
+  見送る: ['届く', '断られる', '取り下げられていた', '分からない'],
+  対応済み: ['届く'],
+} as const;
+type Action = keyof typeof ANSWERS;
+interface Move {
+  id: Id;
+  action: Action;
+  answer: (typeof ANSWERS)['反映'][number];
+}
+interface Given {
+  /** 開いたときに、保存していない入力がある */
+  typed: boolean;
+  /** 添付を送っている */
+  uploading: boolean;
+  /** 開いたあとの一覧の読み込みが 1 度失敗する */
+  fails: boolean;
+  /** 一覧の間に AI が登録し、画面に戻ったときに届く */
+  late: boolean;
+  moves: readonly Move[];
+}
+const NAMES: Record<Action, string> = {
+  反映: '下書きに反映',
+  見送る: '見送る',
+  対応済み: '対応済みにする',
+};
+
+const ALL: Move[] = IDS.flatMap((id) =>
+  (Object.keys(ANSWERS) as Action[])
+    .filter((action) => id !== 's3' || action !== '反映')
+    .flatMap((action) => ANSWERS[action].map((answer) => ({ id, action, answer }))),
+);
+const QUIET = { typed: false, uploading: false, fails: false, late: false, moves: [] };
+/** 送ったあとに、もう決める操作が残っていない組は除く */
+const settles = ({ answer }: Move) => answer === '届く' || answer === '取り下げられていた';
+const HISTORIES: Given[] = [
+  QUIET,
+  { ...QUIET, uploading: true },
+  ...[false, true].flatMap((typed) =>
+    [false, true].flatMap((fails) =>
+      [false, true].map((late) => ({ ...QUIET, typed, fails, late })),
+    ),
+  ),
+  ...ALL.flatMap((first): Given[] => [
+    { ...QUIET, moves: [first] },
+    // 分からない反映では閉じるので、続けて決めない
+    ...(first.action === '反映' && first.answer === '分からない'
+      ? []
+      : ALL.filter(
+          (next) =>
+            next.answer === '届く' &&
+            next.action !== '対応済み' &&
+            !(next.id === first.id && settles(first)),
+        ).map((next) => ({ ...QUIET, moves: [first, next] }))),
+  ]),
+];
+
+const OUTCOME = {
+  反映: '下書きに反映しました',
+  見送る: '見送りました',
+  対応済み: '対応済みにしました',
+  取り下げ: '提案元が取り下げていました',
+} as const;
+const REFUSED = '反映を断られた';
+const CHANGED = 'ほかの画面で書かれていた';
+const FORBIDDEN = 'この操作を行う権限がありません';
+const UNSETTLED =
+  '操作が完了したかどうかを確認できませんでした。通信状況を確認して、もう一度試してください。';
+const FAILED = '修正提案を読み込めませんでした。再試行';
+
+interface Row {
+  id: Id;
+  /** 押せる操作。決めたあとは結果の文 */
+  shows: string | readonly string[];
+  failure: string | null;
+}
+interface Seen {
+  trigger: string | null;
+  /** ダイアログに並ぶ提案。閉じていれば null */
+  rows: readonly Row[] | null;
+  /** 一覧の上の知らせ */
+  notice: string | null;
+  focus: string;
+}
+const triggerOf = (count: number) => (count === 0 ? null : `修正提案（${count} 件）`);
+const actionsOf = (id: Id, uploading = false) =>
+  id === 's3'
+    ? ['修正案をコピー', NAMES.見送る, NAMES.対応済み]
+    : [...(uploading ? [] : [NAMES.反映]), NAMES.見送る, NAMES.対応済み];
+
+function expected({ typed, uploading, fails, late, moves }: Given) {
+  const shown: readonly Id[] = IDS;
+  const outcomes = new Map<Id, string>();
+  /** 読み直した一覧から消えた。反映しようとして、取り下げられていたと分かったとき */
+  const gone = new Set<Id>();
+  const closeFailures = new Map<Id, string>();
+  let applyFailure: { id: Id; message: string } | null = null;
+  const steps: Seen[] = [];
+  let body = BODY;
+  const left = () => shown.filter((id) => !outcomes.has(id) && !gone.has(id));
+  for (const { id, action, answer } of moves) {
+    if (action === '反映') {
+      applyFailure = null;
+      closeFailures.delete(id);
+      const { original, replacement } = SUGGESTED[id];
+      if (answer === '届く') {
+        outcomes.set(id, OUTCOME.反映);
+        body = body.replace(original, replacement);
+      } else if (answer === '取り下げられていた') {
+        gone.add(id);
+        applyFailure = { id, message: REFUSED };
+      } else if (answer === 'ほかで書かれていた') {
+        body += '\n\n四';
+        applyFailure = { id, message: CHANGED };
+      } else if (answer === '断られる') applyFailure = { id, message: REFUSED };
+      // 結果が分からなければ、保存と同じく、反映したあとの本文を残して保存し直す
+      else body = body.replace(original, replacement);
+    } else if (answer === '届く') outcomes.set(id, OUTCOME[action]);
+    else if (answer === '取り下げられていた') outcomes.set(id, OUTCOME.取り下げ);
+    else closeFailures.set(id, answer === '分からない' ? UNSETTLED : FORBIDDEN);
+    const open = !(action === '反映' && answer === '分からない');
+    const failureOf = (row: Id) =>
+      closeFailures.get(row) ?? (applyFailure?.id === row ? applyFailure.message : null);
+    steps.push({
+      trigger: triggerOf(left().length),
+      rows: open
+        ? shown
+            .filter((row) => !gone.has(row))
+            .map((row) => {
+              const outcome = outcomes.get(row);
+              return {
+                id: row,
+                shows: outcome ?? actionsOf(row),
+                failure: outcome ? null : failureOf(row),
+              };
+            })
+        : null,
+      notice: open && applyFailure && gone.has(applyFailure.id) ? applyFailure.message : null,
+      focus: open
+        ? // 決めたら結果へ、断られたら押したボタンに残る。消えた提案のあとは、ダイアログの中ならどこでもよい
+          (outcomes.get(id) ?? (gone.has(id) ? '' : `${NAMES[action]}：${SUGGESTED[id].original}`))
+        : (triggerOf(left().length) as string),
+    });
+  }
+  const closes = moves.every(
+    ({ action, answer }) => !(action === '反映' && answer === '分からない'),
+  );
+  return {
+    閉じている: triggerOf(late ? 0 : 3),
+    戻ったあと: triggerOf(3),
+    入力を保存してから: typed,
+    失敗の案内: fails ? FAILED : null,
+    開いた: shown.map((id) => ({ id, shows: actionsOf(id, uploading), failure: null })),
+    送っている間は押せない: moves.map(() => true),
+    送った: moves.map(({ id, action }) => `${action} ${id}`),
+    決めたあと: steps,
+    本文: typed ? `${BODY}。` : body,
+    開き直した: closes
+      ? left().map((id) => ({ id, shows: actionsOf(id, uploading), failure: null }))
+      : null,
+  };
+}
+
+async function run({ typed, uploading, fails, late, moves }: Given) {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const FRAME = 16;
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame'] });
+  const settle = async (change: () => void) => {
+    await act(async () => change());
+    await act(async () => void vi.advanceTimersByTime(FRAME));
+  };
+  const host = document.body.appendChild(document.createElement('div'));
+  const text = document.body.appendChild(document.createElement('textarea'));
+  const root = createRoot(host);
+  const server = { version: 1, body: BODY, open: late ? [] : [...IDS] };
+  const current = (): NoteDraft => note(server.version, server.body);
+  let failing = false;
+  suggestions.list.mockReset().mockImplementation(async () => {
+    if (failing) {
+      failing = false;
+      throw new Error('offline');
+    }
+    return {
+      version: server.version,
+      suggestions: server.open.map((id) => {
+        const { paragraph, original, replacement } = SUGGESTED[id];
+        const at = server.body.indexOf(paragraph);
+        return {
+          id,
+          status: 'open',
+          content: { kind: 'text', headingText: '節', paragraph, start: 1, original, replacement },
+          reason: '理由',
+          category: null,
+          priority: null,
+          evidence: null,
+          origin: { kind: 'token', tokenName: 'AI' },
+          baseVersion: 0,
+          createdAt: '2027-01-01T00:00:00.000Z',
+          closedAt: null,
+          appliedVersion: null,
+          ...(at < 0 ? { state: 'needs_review', at: null } : { state: 'ready', at: at + 1 }),
+        } satisfies ListedSuggestion;
+      }),
+    };
+  });
+  let answerClose = (_: Move['answer']) => {};
+  const sent: string[] = [];
+  const drop = (id: Id) => {
+    server.open = server.open.filter((other) => other !== id);
+  };
+  suggestions.close.mockReset().mockImplementation(
+    ({ suggestionId: id, outcome }: { suggestionId: Id; outcome: 'declined' | 'handled' }) =>
+      new Promise((resolve, reject) => {
+        sent.push(`${outcome === 'declined' ? '見送る' : '対応済み'} ${id}`);
+        answerClose = (answer) => {
+          if (answer === '届く') {
+            drop(id);
+            resolve({ id, status: outcome });
+          } else if (answer === '取り下げられていた') {
+            drop(id);
+            const data = { suggestion: { id, status: 'withdrawn' } };
+            reject(new ORPCError('SUGGESTION_CLOSED', { defined: true, status: 409, data }));
+          } else if (answer === '断られる')
+            reject(new ORPCError('FORBIDDEN', { defined: true, status: 403 }));
+          else reject(new TypeError('Failed to fetch'));
+        };
+      }),
+  );
+  let state: AutosaveState = initialAutosave(current());
+  let request: SaveRequest | null = null;
+  const fire = (event: AutosaveEvent) => {
+    const next = transition(state, event);
+    state = next.state;
+    if (next.save) request = next.save;
+    render();
+  };
+  const render = () =>
+    root.render(
+      <WithMessages>
+        <NoteSuggestions
+          state={state}
+          writer="me"
+          disabled={false}
+          uploading={uploading}
+          fire={fire}
+          finalFocus={() => text}
+        />
+      </WithMessages>,
+    );
+  const dialog = () => document.querySelector<HTMLElement>('[role=dialog]');
+  const trigger = () =>
+    [...host.querySelectorAll('button')].find((button) => !dialog()?.contains(button));
+  const enabled = (button: Element) => button.getAttribute('aria-disabled') !== 'true';
+  const idOf = (row: Element) =>
+    IDS.find((id) => row.querySelector('ins')?.textContent === SUGGESTED[id].replacement) as Id;
+  const rowsNow = (): Row[] | null =>
+    dialog() &&
+    [...(dialog()?.querySelectorAll('li') ?? [])].map((row) => {
+      const buttons = [...row.querySelectorAll('button')];
+      return {
+        id: idOf(row),
+        shows:
+          buttons.length === 0
+            ? (row.querySelector('p[tabindex]')?.textContent ?? '')
+            : buttons.filter(enabled).map((button) => button.textContent),
+        failure: row.querySelector('[role=alert]')?.textContent ?? null,
+      };
+    });
+  const notice = () =>
+    [...(dialog()?.querySelectorAll('[role=alert]') ?? [])].find((at) => !at.closest('li'))
+      ?.textContent ?? null;
+  const seen = (): Seen => {
+    const at = document.activeElement;
+    const inRow = at?.closest('li') ?? null;
+    return {
+      trigger: trigger()?.textContent ?? null,
+      rows: rowsNow(),
+      notice: notice(),
+      focus: dialog() && !inRow ? '' : (at?.getAttribute('aria-label') ?? at?.textContent ?? ''),
+    };
+  };
+  const press = (button: Element | null | undefined) =>
+    settle(() => (button as HTMLElement).click());
+  try {
+    await settle(render);
+    const closed = trigger()?.textContent ?? null;
+    server.open = [...IDS];
+    if (late) await settle(() => window.dispatchEvent(new Event('focus')));
+    const returned = trigger()?.textContent ?? null;
+    if (typed) {
+      await settle(() => fire({ type: 'edited', draft: draft(`${BODY}。`) }));
+      request = null;
+    }
+    failing = fails;
+    trigger()?.focus();
+    await press(trigger());
+    const saves = (request as SaveRequest | null)?.kind === 'update';
+    if (saves) {
+      server.version++;
+      server.body = `${BODY}。`;
+      await settle(() => fire({ type: 'saved', current: current() }));
+      // 保存する前の読み込みの失敗は、保存したあとの読み直しに隠れる
+      failing = fails;
+      await settle(() => window.dispatchEvent(new Event('focus')));
+    }
+    const failed = notice();
+    if (failed) await press(dialog()?.querySelector('[role=alert] button'));
+    const opened = rowsNow();
+    const locked: boolean[] = [];
+    const steps: Seen[] = [];
+    for (const { id, action, answer } of moves) {
+      const row = [...(dialog()?.querySelectorAll('li') ?? [])].find((at) => idOf(at) === id);
+      const buttons = () => [...(row?.querySelectorAll('button') ?? [])];
+      const button = buttons().find(({ textContent }) => textContent === NAMES[action]);
+      button?.focus();
+      request = null;
+      await press(button);
+      const asked = request as SaveRequest | null;
+      if (asked?.kind === 'applySuggestion') sent.push(`反映 ${asked.suggestionId}`);
+      // 応答を待つ間は、同じ提案を重ねて決められない
+      const count = sent.length;
+      for (const other of buttons()) {
+        if (other.textContent !== '修正案をコピー') await press(other);
+      }
+      locked.push(
+        sent.length === count &&
+          buttons().every((b) => !enabled(b) || b.textContent === '修正案をコピー'),
+      );
+      if (asked?.kind !== 'applySuggestion') await settle(() => answerClose(answer));
+      else {
+        if (answer === '届く') {
+          server.version++;
+          server.body = asked.draft.markdown;
+          drop(id);
+        } else if (answer === 'ほかで書かれていた') {
+          server.version++;
+          server.body += '\n\n四';
+        } else if (answer === '取り下げられていた') drop(id);
+        await settle(() =>
+          fire(
+            answer === '届く'
+              ? { type: 'saved', current: current() }
+              : answer === '分からない'
+                ? { type: 'failed', message: '失敗', unknown: true }
+                : {
+                    type: 'suggestionRefused',
+                    message: answer === 'ほかで書かれていた' ? CHANGED : REFUSED,
+                    current: answer === 'ほかで書かれていた' ? current() : null,
+                  },
+          ),
+        );
+      }
+      steps.push(seen());
+    }
+    const body = state.draft.markdown;
+    let reopened: Row[] | null = null;
+    if (dialog()) {
+      await press([...(dialog()?.querySelectorAll('button') ?? [])].at(-1));
+      if (trigger()) await press(trigger());
+      reopened = rowsNow() ?? [];
+    }
+    return {
+      閉じている: closed,
+      戻ったあと: returned,
+      入力を保存してから: saves,
+      失敗の案内: failed,
+      開いた: opened,
+      送っている間は押せない: locked,
+      送った: sent,
+      決めたあと: steps,
+      本文: body,
+      開き直した: reopened,
+    };
+  } finally {
+    await settle(() => root.unmount());
+    vi.useRealTimers();
+    host.remove();
+    text.remove();
+    vi.unstubAllGlobals();
+  }
+}
+
+const label = ({ typed, uploading, fails, late, moves }: Given) =>
+  [
+    ...(typed ? ['入力あり'] : []),
+    ...(uploading ? ['添付の送信中'] : []),
+    ...(fails ? ['読み込みに失敗'] : []),
+    ...(late ? ['あとから届く'] : []),
+    ...moves.map(({ id, action, answer }) => `${id} を${action}と${answer}`),
+  ].join('、') || '何もしない';
+type Result = Awaited<ReturnType<typeof run>>;
+const corrupt =
+  (change: (result: Result) => Partial<Result>) =>
+  (trace: readonly Observation[]): Observation[] =>
+    trace.map((o) => ({ ...o, value: { ...(o.value as Result), ...change(o.value as Result) } }));
+
+oracleProperty({
+  id: 'note-suggestions',
+  owns: ['app/notes/note-suggestions.tsx', 'lib/edit-suggestions.ts#suggestionRows'],
+  law: {
+    statement:
+      '決めていない修正提案を件数と一覧で見せ、選んだ 1 件だけを決める。決めた提案は結果に替わり、開き直すと消える。断られたか結果が分からなければ、決めたと言わずにわけを出し、もう一度選べる。もう閉じていた提案は、その結果を出す。直す所が変わった提案は、反映の代わりに修正案を写せる。',
+    authority:
+      'knowledge の issue #207（一件ずつ反映・見送り・対応済みを選び、対象が変われば要確認）',
+    limits:
+      '3 件の提案。1 件目の操作の応答をすべてと、続けて届く 2 件目まで。状態遷移は本物で、サーバーは写し。反映の結果が分からないあとの保存し直しは lib/autosave.oracle.test.ts で調べる。',
+  },
+  histories: HISTORIES,
+  label,
+  model: expected,
+  driver: async (given, observe) => {
+    let result: unknown;
+    try {
+      result = await run(given);
+    } catch (error) {
+      result = { 例外: String(error) };
+    }
+    observe('提案', result);
+  },
+  check: (_, trace, model) => differs('提案', '決めた 1 件と結果', trace[0]?.value, model) ?? pass,
+  calibrations: [
+    {
+      name: '断られたのに、反映したと見せる',
+      history: { enumerated: 's1 を反映と断られる' },
+      law: '決めた 1 件と結果',
+      corrupt: corrupt(({ 決めたあと }) => ({
+        決めたあと: 決めたあと.map((step) => ({
+          ...step,
+          rows:
+            step.rows?.map((row) =>
+              row.id === 's1' ? { ...row, shows: OUTCOME.反映, failure: null } : row,
+            ) ?? null,
+        })),
+      })),
+    },
+    {
+      name: '違う提案を送る',
+      history: { enumerated: 's1 を見送ると届く' },
+      law: '決めた 1 件と結果',
+      corrupt: corrupt(() => ({ 送った: ['見送る s2'] })),
+    },
+  ],
+});

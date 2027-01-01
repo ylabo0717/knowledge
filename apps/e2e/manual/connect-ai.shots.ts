@@ -1,3 +1,4 @@
+import { call } from '../tests/awkward-data.ts';
 import { shots } from './shots.ts';
 
 shots('connect-ai', async ({ page, main, t, sample, confirm, shoot }) => {
@@ -28,5 +29,33 @@ shots('connect-ai', async ({ page, main, t, sample, confirm, shoot }) => {
     guide.getByRole('button', { name: t.McpGuide.copyPlugin }),
     guide.getByRole('button', { name: t.McpGuide.copyConfigure }),
     guide.getByRole('button', { name: t.McpGuide.copyConfig }),
+  ]);
+
+  const { heading, markdown, token, edits } = sample.review;
+  const { id } = await call<{ id: string }>(page, 'POST', '/notes', {
+    data: { title: sample.article.title, markdown: `## ${heading}\n\n${markdown}` },
+  });
+  const ai = await call<{ secret: string }>(page, 'POST', '/me/tokens', {
+    data: { name: token, scopes: ['notes:suggest'], expiresInDays: 30 },
+  });
+  for (const edit of edits) {
+    await call(page, 'POST', `/notes/${id}/edit-suggestions`, {
+      headers: { authorization: `Bearer ${ai.secret}`, 'If-Match': '"0"' },
+      data: edit,
+    });
+  }
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.goto(`/notes/${id}/edit`);
+  await page
+    .getByRole('button', { name: t.Suggestions.open.replace('{count}', String(edits.length)) })
+    .click();
+  const dialog = page.getByRole('dialog', { name: t.Suggestions.title });
+  const row = dialog.getByRole('listitem').first();
+  const action = (name: string) => row.getByRole('button', { name: new RegExp(`^${name}`) });
+  await shoot('suggestions', dialog, [
+    row.getByRole('paragraph').first(),
+    action(t.Suggestions.apply),
+    action(t.Suggestions.decline),
+    action(t.Suggestions.handle),
   ]);
 });

@@ -1,0 +1,353 @@
+'use client';
+
+import { isDefinedError, safe } from '@orpc/client';
+import { useTranslations } from 'next-intl';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Button } from '../../components/ui/button';
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTextTrigger,
+  DialogTitle,
+} from '../../components/ui/dialog';
+import { CompareIcon } from '../../components/ui/icons';
+import { browserApi, type ListedSuggestion } from '../../lib/api';
+import { useApiErrorText } from '../../lib/api-error-message';
+import {
+  type AutosaveEvent,
+  type AutosaveState,
+  canApplySuggestion,
+  createdNote,
+} from '../../lib/autosave';
+import {
+  aroundOriginal,
+  type DecidedSuggestion,
+  evidenceUrl,
+  type SuggestionOutcome,
+  type SuggestionRow,
+  suggestionRows,
+} from '../../lib/edit-suggestions';
+import { requestFailure } from '../../lib/request-failure';
+import { useCheck } from '../../lib/use-check';
+import { FailureMessage } from '../failure-message';
+import { CopyButton } from '../settings/tokens/copy-button';
+import { actionButton, actions, alert, badge, hint, outdatedBadge, textLink } from '../styles';
+
+/** 下書きに入れずに閉じる操作の、途中と失敗 */
+type Closing = 'sending' | { message: string; loginRequired: boolean };
+
+/**
+ * 書く画面で、下書きへの修正提案を 1 件ずつ見比べて、反映するか見送るかを決めるダイアログ。決めていないものがなければ、開くボタンも出さない。
+ * 直す所は保存した下書きと照らして決まるので、開いたときに保存していない入力を保存する。
+ * 反映は保存と同じ枠で送る（lib/autosave.ts の applySuggestion）。見送りと対応済みは、下書きもバージョン番号も変えないので、ここから直に送る。
+ * 保存に失敗したか、ほかの画面で書かれていたら、わけと次の操作を画面に出すので、ダイアログは閉じる
+ */
+export function NoteSuggestions({
+  state,
+  writer,
+  disabled,
+  uploading,
+  fire,
+  finalFocus,
+}: {
+  state: AutosaveState;
+  /** 書いている人のユーザー ID */
+  writer: string;
+  disabled: boolean;
+  /** 添付を送っている間は、終わると本文に入るので、反映と競わせない */
+  uploading: boolean;
+  fire: (event: AutosaveEvent) => void;
+  /** 決めていない修正提案がなくなって開くボタンが消えたときに、フォーカスを移す所 */
+  finalFocus: () => HTMLElement | null | undefined;
+}) {
+  const t = useTranslations('Suggestions');
+  const errorText = useApiErrorText();
+  const [open, setOpen] = useState(false);
+  const [opening, setOpening] = useState(0);
+  const [decided, setDecided] = useState<readonly DecidedSuggestion[]>([]);
+  const [closing, setClosing] = useState<Readonly<Record<string, Closing>>>({});
+  // 前に開いていたときの失敗は、開き直したら出さない
+  const [ignored, setIgnored] = useState(state.lastSuggestion);
+  const { kind } = state.status;
+  if (open && (disabled || kind === 'error' || kind === 'conflict')) setOpen(false);
+
+  const note = createdNote(state);
+  const last = state.lastSuggestion === ignored ? null : state.lastSuggestion;
+  const { list, failed } = useSuggestionList(note?.id, writer, open ? [note?.version, last] : []);
+
+  const decide = (suggestion: ListedSuggestion, outcome: SuggestionOutcome) =>
+    setDecided((rows) => [...rows, { suggestion, outcome, opening }]);
+  const listed = list?.suggestions ?? [];
+  const rows = suggestionRows(listed, decided, opening);
+  const count = rows.filter(({ outcome }) => outcome === null).length;
+  const applied =
+    last?.failure === null &&
+    rows.find(({ suggestion, outcome }) => suggestion.id === last.id && outcome === null);
+  if (applied) decide(applied.suggestion, 'applied');
+
+  const close = async (suggestion: ListedSuggestion, outcome: 'declined' | 'handled') => {
+    if (note === null) return;
+    const { id } = suggestion;
+    setClosing((now) => ({ ...now, [id]: 'sending' }));
+    const { error } = await safe(
+      browserApi.suggestions.close(
+        { id: note.id, suggestionId: id, outcome },
+        { context: { writer } },
+      ),
+    );
+    if (error === null) decide(suggestion, outcome);
+    else if (
+      isDefinedError(error) &&
+      error.code === 'SUGGESTION_CLOSED' &&
+      error.data.suggestion.status !== 'open'
+    ) {
+      decide(suggestion, error.data.suggestion.status);
+    } else {
+      const failure = requestFailure(error, t('unsettled'), errorText);
+      setClosing((now) => ({ ...now, [id]: failure }));
+    }
+  };
+
+  const failure = last?.failure ?? null;
+  // 断られたあとに一覧を読み直すと、もう閉じていた提案は消えるので、わけは一覧の上に出す
+  const lost = failure !== null && !rows.some(({ suggestion }) => suggestion.id === last?.id);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) {
+          fire({ type: 'saveNow' });
+          setOpening((n) => n + 1);
+          setClosing({});
+          setIgnored(state.lastSuggestion);
+        }
+        setOpen(next);
+      }}
+    >
+      {count > 0 && (
+        <DialogTextTrigger
+          className={`${actionButton} data-disabled:cursor-default data-disabled:opacity-60`}
+          // 食い違いのわけを出して閉じたときに、フォーカスを失わない
+          focusableWhenDisabled
+          disabled={disabled || kind === 'conflict'}
+        >
+          <CompareIcon />
+          {t('open', { count })}
+        </DialogTextTrigger>
+      )}
+      <DialogContent {...(count === 0 && { finalFocus })}>
+        <DialogTitle>{t('title')}</DialogTitle>
+        {/* ダイアログで縮むのは真ん中の 1 段だけなので、知らせと一覧を 1 段にまとめ、一覧だけをスクロールさせる */}
+        <div className="flex min-h-0 flex-col gap-3">
+          {lost && (
+            <p role="alert" className={`m-0 shrink-0 ${alert}`}>
+              <FailureMessage loginRequired={failure.loginRequired}>
+                {failure.message}
+              </FailureMessage>
+            </p>
+          )}
+          {failed && (
+            <div role="alert" className={`shrink-0 ${alert}`}>
+              <p className="mt-0 mb-2">{t('failed')}</p>
+              <Button onClick={failed.retry}>{t('retry')}</Button>
+            </div>
+          )}
+          {rows.length > 0 ? (
+            <ul className="m-0 grid min-h-0 list-none grid-cols-[minmax(0,1fr)] content-start gap-6 overflow-y-auto overscroll-contain p-0">
+              {rows.map((row) => {
+                const { id } = row.suggestion;
+                const closed = closing[id];
+                const applying = state.status.kind === 'saving' && state.status.applying === id;
+                return (
+                  <Suggestion
+                    key={id}
+                    row={row}
+                    published={note !== null && note.publishedRevision !== null}
+                    busy={applying || closed === 'sending'}
+                    failure={
+                      closed === undefined || closed === 'sending'
+                        ? last?.id === id
+                          ? last.failure
+                          : null
+                        : closed
+                    }
+                    onApply={
+                      list !== null && !uploading && canApplySuggestion(state, list.version)
+                        ? (at) => {
+                            setClosing(({ [id]: _, ...rest }) => rest);
+                            const { original, replacement } = row.suggestion.content;
+                            fire({
+                              type: 'applySuggestion',
+                              version: list.version,
+                              suggestion: { id, at, original, replacement },
+                            });
+                          }
+                        : undefined
+                    }
+                    onClose={(outcome) => void close(row.suggestion, outcome)}
+                  />
+                );
+              })}
+            </ul>
+          ) : (
+            !failed && (
+              <p role="status" className={`m-0 ${hint}`}>
+                {list === null ? t('loading') : t('none')}
+              </p>
+            )
+          )}
+        </div>
+        <div className={`${actions} justify-end`}>
+          <DialogClose>{t('close')}</DialogClose>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * 決めていない修正提案の一覧。AI は書き手がほかのアプリを使っている間に登録するので、画面に戻ったときに読み直す。
+ * basis が変わったときも読み直す。読み直している間と失敗したときは、前の一覧を出しておく
+ */
+function useSuggestionList(id: string | undefined, writer: string, basis: readonly unknown[]) {
+  const [returns, setReturns] = useState(0);
+  useEffect(() => {
+    const returned = () => setReturns((n) => n + 1);
+    window.addEventListener('focus', returned);
+    return () => window.removeEventListener('focus', returned);
+  }, []);
+  const [version, last] = basis;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 画面に戻ったとき、下書きのバージョン番号が変わったとき、反映の結果が出たときに読み直す
+  const read = useMemo(
+    () =>
+      id === undefined
+        ? null
+        : async () => ({
+            value: await browserApi.suggestions.list({ id }, { context: { writer } }),
+          }),
+    [id, writer, returns, version, last],
+  );
+  const check = useCheck(read);
+  const [list, setList] = useState<Awaited<ReturnType<typeof browserApi.suggestions.list>> | null>(
+    null,
+  );
+  if (check?.kind === 'ready' && check.value !== list) setList(check.value);
+  return { list, failed: check?.kind === 'failed' ? check : null };
+}
+
+/** 修正提案 1 件。どこを、どう直すか、なぜかと、決める操作。決めたら操作の代わりに結果を出す */
+function Suggestion({
+  row: { suggestion, outcome },
+  published,
+  busy,
+  failure,
+  onApply,
+  onClose,
+}: {
+  row: SuggestionRow;
+  published: boolean;
+  /** この提案の操作を送っている */
+  busy: boolean;
+  failure: { message: string; loginRequired?: boolean } | null;
+  /** 反映する。いま反映できなければ undefined */
+  onApply: ((at: number) => void) | undefined;
+  onClose: (outcome: 'declined' | 'handled') => void;
+}) {
+  const t = useTranslations('Suggestions');
+  const { content, reason, category, priority, evidence, origin, state, at } = suggestion;
+  const { headingText, original, replacement } = content;
+  const { before, after } = aroundOriginal(content);
+  const named = (action: string) => t('of', { action, text: original });
+  const url = evidence && evidenceUrl(evidence);
+  return (
+    <li className="grid grid-cols-[minmax(0,1fr)] gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="wrap-anywhere m-0 text-body">{headingText || t('noHeading')}</h3>
+        {category && <span className={badge}>{t(`category.${category}`)}</span>}
+        {priority && <span className={badge}>{t(`priority.${priority}`)}</span>}
+        {outcome === null && state === 'needs_review' && (
+          <span className={outdatedBadge}>{t('needsReview')}</span>
+        )}
+      </div>
+      <p className="wrap-anywhere m-0 rounded-control bg-subtle-bg px-3 py-2">
+        {before}
+        <span className="sr-only">{t('before')}</span>
+        <del className="bg-danger-bg text-danger">{original}</del>
+        <span className="sr-only">{t('after')}</span>
+        <ins className="bg-added-bg text-added no-underline">{replacement}</ins>
+        {after}
+      </p>
+      <p className="wrap-anywhere m-0">{reason}</p>
+      <p className={`wrap-anywhere m-0 ${hint}`}>
+        {t('from', { name: origin.tokenName })}
+        {evidence && (
+          <span className="block">
+            {t('evidence')}
+            {url ? (
+              <a href={url} target="_blank" rel="noopener noreferrer" className={textLink}>
+                {url}
+              </a>
+            ) : (
+              evidence
+            )}
+          </span>
+        )}
+      </p>
+      {outcome === null ? (
+        <div className={actions} data-agent-confirm={t('agent')}>
+          {state === 'ready' && at !== null ? (
+            <Button
+              size="small"
+              aria-label={named(t('apply'))}
+              disabled={busy || onApply === undefined}
+              onClick={() => onApply?.(at)}
+            >
+              {t('apply')}
+            </Button>
+          ) : (
+            <CopyButton size="small" value={replacement} label={named(t('copy'))}>
+              {t('copy')}
+            </CopyButton>
+          )}
+          <Button
+            size="small"
+            aria-label={named(t('decline'))}
+            disabled={busy}
+            onClick={() => onClose('declined')}
+          >
+            {t('decline')}
+          </Button>
+          <Button
+            size="small"
+            aria-label={named(t('handle'))}
+            disabled={busy}
+            onClick={() => onClose('handled')}
+          >
+            {t('handle')}
+          </Button>
+        </div>
+      ) : (
+        <Decided>{t(`outcome.${outcome}`, { published: String(published) })}</Decided>
+      )}
+      {failure && outcome === null && !busy && (
+        <p role="alert" className="m-0 text-danger">
+          <FailureMessage loginRequired={failure.loginRequired}>{failure.message}</FailureMessage>
+        </p>
+      )}
+    </li>
+  );
+}
+
+/** 決めた結果。押したボタンと入れ替わるので、フォーカスを受け継いで読み上げる。ほかの提案へ移っていたら、そのまま続けてもらう */
+function Decided({ children }: { children: string }) {
+  const message = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (document.activeElement === document.body) message.current?.focus();
+  }, []);
+  return (
+    <p ref={message} tabIndex={-1} className="m-0 font-semibold">
+      {children}
+    </p>
+  );
+}

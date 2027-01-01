@@ -966,7 +966,7 @@ oracleProperty({
   owns: ['src/usecases/suggestions.ts#listSuggestions', 'src/usecases/suggestions.ts#parse'],
   law: {
     statement:
-      '一覧は、開いている案をすべてと、頼まれたときだけ閉じた案を続けて返す。開いている案には、指す所がいまの下書きに 1 つだけあれば ready、変わったか決まらないか読み取れなければ needs_review を付け、閉じた案には付けない。照らした下書きのバージョン番号を添える。',
+      '一覧は、開いている案をすべてと、頼まれたときだけ閉じた案を続けて返す。開いている案には、指す所がいまの下書きに 1 つだけあれば ready、変わったか決まらないか読み取れなければ needs_review を付け、閉じた案には付けない。ready の案には、いまの下書きで直す文が始まる位置を添える。照らした下書きのバージョン番号を添える。',
     authority: 'issue #207 の「提案の一覧」',
     limits: '並べ方と件数の絞り込みは保存先の共通テストで確かめる。',
   },
@@ -980,16 +980,19 @@ oracleProperty({
   label: ({ body, viewer, withClosed, renders }) =>
     `${body} ${viewer}${withClosed ? ' 閉じたものも' : ''}${renders ? '' : ' 変換できない'}`,
   model: ({ body, viewer, withClosed, renders }) => {
-    const state = renders && READY.includes(body) ? 'ready' : 'needs_review';
+    const ready = renders && READY.includes(body);
+    const open = ready
+      ? { state: 'ready', at: LISTED_BODIES[body].lastIndexOf('をを') }
+      : { state: 'needs_review', at: null };
     return {
       version: 5,
       suggestions: [
-        { id: 's-1', tokenId: 't-1', state },
-        { id: 's-2', tokenId: 't-2', state },
+        { id: 's-1', tokenId: 't-1', ...open },
+        { id: 's-2', tokenId: 't-2', ...open },
         ...(withClosed
           ? [
-              { id: 'c-1', tokenId: 't-1', state: null },
-              { id: 'c-2', tokenId: 't-2', state: null },
+              { id: 'c-1', tokenId: 't-1', state: null, at: null },
+              { id: 'c-2', tokenId: 't-2', state: null, at: null },
             ]
           : []),
       ]
@@ -997,7 +1000,7 @@ oracleProperty({
           ({ tokenId }) =>
             viewer === '持ち主' || tokenId === (viewer === '出したトークン' ? 't-1' : 't-2'),
         )
-        .map(({ id, state: shown }) => ({ id, state: shown })),
+        .map(({ id, state, at }) => ({ id, state, at })),
     };
   },
   driver: async ({ body, viewer, withClosed, renders }, observe) => {
@@ -1018,7 +1021,11 @@ oracleProperty({
         '一覧',
         list && {
           version: list.version,
-          suggestions: list.suggestions.map(({ suggestion: { id }, state }) => ({ id, state })),
+          suggestions: list.suggestions.map(({ suggestion: { id }, state, at }) => ({
+            id,
+            state,
+            at,
+          })),
         },
       );
     } catch (error) {
@@ -1035,7 +1042,21 @@ oracleProperty({
       corrupt: () => [
         {
           checkpoint: '一覧',
-          value: { version: 5, suggestions: [{ id: 's-1', state: 'ready' }] },
+          value: { version: 5, suggestions: [{ id: 's-1', state: 'ready', at: 9 }] },
+        },
+      ],
+    },
+    {
+      name: '登録したときの位置のまま返す',
+      history: { enumerated: '前に節が増えた 出したトークン' },
+      law: '見せてよい案と、いまの状態',
+      corrupt: () => [
+        {
+          checkpoint: '一覧',
+          value: {
+            version: 5,
+            suggestions: [{ id: 's-1', state: 'ready', at: START.indexOf('をを') }],
+          },
         },
       ],
     },

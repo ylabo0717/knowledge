@@ -83,6 +83,7 @@ import {
   createdEvent,
   refusedEvent,
   relationsChangedEvent,
+  suggestionAppliedEvent,
   updatedEvent,
 } from '../../lib/save-events';
 import { wasTrashed } from '../../lib/trashed-notes';
@@ -106,6 +107,7 @@ import { useFindReplace } from './find-replace';
 import { MarkdownEditor, type MarkdownEditorHandle } from './markdown-editor';
 import { NoteBody, type NoteBodyHandle } from './note-body';
 import { NoteRelations } from './note-relations';
+import { NoteSuggestions } from './note-suggestions';
 import {
   PublishControl,
   PublishedVersion,
@@ -119,7 +121,7 @@ import { useTaskAction } from './task-action';
 import { useWriterNotice } from './writer-only';
 
 /**
- * 保存・作成・公開・付いている関係の解除・公開範囲と読める人の変更・公開の確かめ・編集の引き継ぎ・別の下書きへの退避の要求を API に送り、結果を状態遷移のイベントにする。
+ * 保存・作成・公開・付いている関係の解除・修正提案の反映・公開範囲と読める人の変更・公開の確かめ・編集の引き継ぎ・別の下書きへの退避の要求を API に送り、結果を状態遷移のイベントにする。
  * writer は書いている人のユーザー ID。別の人がログインしていれば、その人のノートにせずに API が断る
  */
 async function send(
@@ -200,6 +202,19 @@ async function send(
       ),
     );
     return relationsChangedEvent(result, request.draft.markdown, t, errorText);
+  }
+  if (request.kind === 'applySuggestion') {
+    const result = await safe(
+      browserApi.suggestions.apply(
+        {
+          ...versioned,
+          params: { id: request.id, suggestionId: request.suggestionId },
+          body: {},
+        },
+        options,
+      ),
+    );
+    return suggestionAppliedEvent(result, t, errorText);
   }
   const { target, audience } = request;
   const result = await safe(
@@ -933,6 +948,14 @@ function Editor({
           onChange={(tags) => edit({ tags })}
         />
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-meta">
+          <NoteSuggestions
+            state={state}
+            writer={userId}
+            disabled={locked}
+            uploading={uploading > 0}
+            fire={fire}
+            finalFocus={() => session.body.view?.contentDOM}
+          />
           <NoteRelations
             state={state}
             disabled={locked}
