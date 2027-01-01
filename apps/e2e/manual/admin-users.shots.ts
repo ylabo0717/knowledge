@@ -10,11 +10,7 @@ shots(
   async ({ browser, page, writer, main, t, sample, confirm, shoot }) => {
     /** ログインの設定の、初めての人の扱いを変える */
     const requireApproval = async (required: boolean) => {
-      const base = await call<{ emailDomains: string[]; emailGuide: string }>(
-        page,
-        'GET',
-        '/admin/settings/login',
-      );
+      const base = await call<object>(page, 'GET', '/admin/settings/login');
       await call(page, 'PATCH', '/admin/settings/login', {
         data: { ...base, base, requireApproval: required },
       });

@@ -99,8 +99,9 @@ export async function requestLoginCode(
   locale?: Locale,
 ): Promise<LoginCodeRequestResult> {
   const email = normalizeEmail(input);
-  if (!(await admitsCodeLoginNow(deps, email))) {
-    return { kind: 'domain_not_allowed', guide: (await loginSettings(deps)).emailGuide };
+  const settings = await loginSettings(deps);
+  if (!(await admitsCodeLoginNow(deps, settings, email))) {
+    return { kind: 'domain_not_allowed', guide: settings.emailGuide };
   }
   return sendCode(deps, email, { ...(locale && { locale }) });
 }
@@ -208,7 +209,7 @@ export async function login(
   const requested = await deps.loginCodes.find(challenge, now);
   if (requested === null) return { kind: 'failed' };
   const { email, sso } = requested;
-  const admitsCode = await admitsCodeLoginNow(deps, email);
+  const admitsCode = await admitsCodeLoginNow(deps, await loginSettings(deps), email);
   // コードを送ったあとに、管理者がドメインを外したか、SSO をやめたか替えたかもしれない
   const admitted = sso === null ? admitsCode : await usesSsoIssuer(deps, sso.issuer);
   if (!admitted) return { kind: 'failed' };

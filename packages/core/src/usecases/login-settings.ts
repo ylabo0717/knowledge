@@ -72,12 +72,12 @@ export function admitsCodeLogin(
   return settings.emailDomains.includes(domain) || deps.adminEmails.has(email);
 }
 
-/** email の人が、いまの設定でコードを使ってログインしてよいか。SSO の設定は、答えが変わるときだけ読む */
+/** 設定が settings のとき、email の人がコードを使ってログインしてよいか。SSO の設定は、答えが変わるときだけ読む */
 export async function admitsCodeLoginNow(
-  deps: LoginSettingsDeps & CodeLoginDeps & SsoSettingsDeps,
+  deps: CodeLoginDeps & SsoSettingsDeps,
+  settings: LoginSettings,
   email: string,
 ): Promise<boolean> {
-  const settings = await loginSettings(deps);
   const sso = settings.emailDomains.length === 0 && (await usesSso(deps));
   return admitsCodeLogin(settings, deps, email, sso);
 }
