@@ -1002,7 +1002,7 @@ oracleProperty({
           ({ tokenId }) =>
             viewer === '持ち主' || tokenId === (viewer === '出したトークン' ? 't-1' : 't-2'),
         )
-        .map(({ id, state, at }) => ({ id, state, at })),
+        .map(({ id, state, at }) => ({ id, state, at, relation: null })),
     };
   },
   driver: async ({ body, viewer, withClosed, renders }, observe) => {
@@ -1023,10 +1023,11 @@ oracleProperty({
         '一覧',
         list && {
           version: list.version,
-          suggestions: list.suggestions.map(({ suggestion: { id }, state, at }) => ({
+          suggestions: list.suggestions.map(({ suggestion: { id }, state, at, relation }) => ({
             id,
             state,
             at,
+            relation,
           })),
         },
       );
@@ -1044,7 +1045,10 @@ oracleProperty({
       corrupt: () => [
         {
           checkpoint: '一覧',
-          value: { version: 5, suggestions: [{ id: 's-1', state: 'ready', at: 9 }] },
+          value: {
+            version: 5,
+            suggestions: [{ id: 's-1', state: 'ready', at: 9, relation: null }],
+          },
         },
       ],
     },
