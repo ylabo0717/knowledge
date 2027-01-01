@@ -66,6 +66,7 @@ oracleProperty({
 /** 「あいう題」を、それぞれの文字コードで書いたバイト列 */
 const codes = {
   'utf-8': [...Buffer.from('あいう題')],
+  'BOM の付いた utf-8': [...Buffer.from('あいう題')],
   shift_jis: [0x82, 0xa0, 0x82, 0xa2, 0x82, 0xa4, 0x91, 0xe8],
   'euc-jp': [0xa4, 0xa2, 0xa4, 0xa4, 0xa4, 0xa6, 0xc2, 0xea],
 } as const;
@@ -80,20 +81,22 @@ oracleProperty({
   owns: ['src/link-cards/html.ts#decodePage', 'src/link-cards/html.ts#decoderNamed'],
   law: {
     statement:
-      '文字コードは、Content-Type の宣言、先頭の meta の宣言の順に従い、知らない名前は宣言がないものとし、どちらもなければ中身から見分ける。meta の utf-16 は UTF-8 と読む。違う文字コードを宣言したページのほかは、題が化けない。',
+      '文字コードは、BOM があればそれに、なければ Content-Type の宣言、先頭の meta の宣言の順に従い、知らない名前は宣言がないものとし、どちらもなければ中身から見分ける。meta の utf-16 は UTF-8 と読む。違う文字コードを宣言したページのほかは、題が化けない。',
     authority: 'decodePage のコメント（HTML の規格の順）',
-    limits: 'BOM の付いたページは html.test.ts で確かめる。',
+    limits: 'UTF-16 の BOM の付いたページは html.test.ts で確かめる。',
   },
   histories: (Object.keys(codes) as Code[]).flatMap((code) =>
     headers.flatMap((header) => metas.map((meta) => ({ code, header, meta }))),
   ),
   label: ({ code, header, meta }) => `${code}・Content-Type ${header}・meta ${meta}`,
   model: ({ code, header, meta }) => {
+    if (code === 'BOM の付いた utf-8') return true;
     const label = known(header) ?? known(meta);
     return label === null || same(label.replace(/^utf-16.*/i, 'utf-8'), code);
   },
   driver: ({ code, header, meta }, observe) => {
     const bytes = Buffer.concat([
+      Buffer.from(code === 'BOM の付いた utf-8' ? '\ufeff' : ''),
       Buffer.from(meta === null ? '<title>' : `<meta charset="${meta}"><title>`),
       Buffer.from(codes[code]),
     ]);
