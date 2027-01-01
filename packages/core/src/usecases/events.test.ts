@@ -164,6 +164,7 @@ function setup(
     findPublishedBodies: unused,
     countTags: unused,
     latestPublicLink: unused,
+    listIds: unused,
     listAuthors: unused,
     resolveLinks: unused,
     listBacklinks: unused,
@@ -306,6 +307,8 @@ function setup(
   const views: NoteViewRepository = {
     record: unused,
     markRead: unused,
+    markAllRead: unused,
+    undoReadAll: unused,
     deleteBefore: unused,
     readNoteIds: unused,
     removeAll: async (noteId) => {

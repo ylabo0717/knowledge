@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const recordView = vi.hoisted(() => vi.fn());
 vi.mock('../../../lib/api', () => ({ browserApi: { notes: { recordView } } }));
 
-import { noteReads } from '../../../lib/read-notes';
+import { noteReads, onUnreadChanged } from '../../../lib/read-notes';
 import { READ_AFTER_MS, ViewRecorder } from './view-recorder';
 
 let root: Root;
@@ -25,17 +25,23 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it('5 秒見えていたら 1 回だけ送り、記録が済んだノートを既読として覚える', async () => {
+it('5 秒見えていたら 1 回だけ送り、記録が済んだノートを既読として覚え、未読を数え直す', async () => {
   let finish = () => {};
   recordView.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+  const recount = vi.fn();
+  const stop = onUnreadChanged(recount);
   await open('n-1');
   await wait(READ_AFTER_MS - 1);
   expect(recordView).not.toHaveBeenCalled();
   await wait(1);
   expect(recordView).toHaveBeenCalledExactlyOnceWith({ params: { id: 'n-1' }, body: {} });
   expect(noteReads.get('n-1')?.on).toBeUndefined();
+  // 記録が済む前に数え直すと、減る前の数になる
+  expect(recount).not.toHaveBeenCalled();
   await act(async () => finish());
   expect(noteReads.get('n-1')?.on).toBe(true);
+  expect(recount).toHaveBeenCalledOnce();
+  stop();
 });
 
 it('開いたままなら何度も送らず、ほかのページから戻って 5 秒見えていたら、読み返しとしてもう 1 回送る', async () => {

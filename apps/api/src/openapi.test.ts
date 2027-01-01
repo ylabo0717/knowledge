@@ -147,6 +147,7 @@ const PARAMETERS: Record<string, string | string[]> = {
   handle: 'bob',
   relationId: 'r-1',
   slug: 'getting-started',
+  batchId: '019b0000-0000-7000-8000-000000000000',
   locale: 'ja',
   kind: 'approved',
   q: '検索',
@@ -179,6 +180,7 @@ const siteGuide = { ja: 'a', en: 'b', startHere: null };
 
 /** 本文を送る操作の本文 */
 const BODIES: Record<string, Record<string, unknown>> = {
+  'PUT /me/read-batches/{batchId}': { openedAt: '2026-12-01T00:00:00.000Z' },
   'POST /me/notes.zip': { mode: 'all' },
   'POST /download-urls': { path: '/files/f-1/a.png' },
   'POST /notes/title-candidates': { titles: ['環境構築'] },
@@ -742,6 +744,9 @@ describe('書き込み前の確認条件', () => {
     ],
     閲覧記録や既読の更新: [
       'POST /notes/{id}/views',
+      // 片付けるのは、送った時刻までに公開したノートだけ。戻すのは、自分のその 1 回の分だけ
+      'PUT /me/read-batches/{batchId}',
+      'DELETE /me/read-batches/{batchId}',
       'POST /notifications/seen',
       'POST /notifications/read',
       'POST /usage-events',

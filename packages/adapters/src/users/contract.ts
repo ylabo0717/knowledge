@@ -53,6 +53,14 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
     /** ほかのテストと重ならないアドレス */
     const newEmail = () => `user-${crypto.randomUUID().slice(0, 8)}@example.com`;
 
+    it('startedAt は、初めてログインした日時を返す。またログインしても変わらない', async () => {
+      const { repository } = await create();
+      const email = newEmail();
+      const user = await repository.signIn(email, at);
+      await repository.signIn(email, new Date(at.getTime() + 1000));
+      expect(await repository.startedAt(user.id)).toEqual(at);
+    });
+
     it('所属と興味の順を確認し、応答が来なかった同じ変更だけは受け付ける', async () => {
       const { repository } = await create();
       const user = await repository.signIn(newEmail(), at);

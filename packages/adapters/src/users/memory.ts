@@ -36,6 +36,7 @@ const ssoKey = ({ issuer, subject }: SsoIdentity) => `${issuer}:${subject}`;
 interface UserRow extends User {
   /** ログイン方式とその側の ID（`${provider}:${subject}`） */
   identities: Set<string>;
+  createdAt: Date;
   lastLoginAt: Date | null;
   accessGeneration: number;
 }
@@ -114,6 +115,8 @@ export class MemoryUserRepository implements UserRepository {
     role?: UserRole;
     disabled?: boolean;
     pending?: boolean;
+    /** 省けば、どの記録よりも前から使っている人にする */
+    createdAt?: Date;
   }): string {
     const id = uuidV7Ids.newId();
     this.rows.set(id, {
@@ -133,6 +136,7 @@ export class MemoryUserRepository implements UserRepository {
       introduction: { affiliation: '', bio: '', interests: [], interestsUpdatedAt: null },
       pickedNoteIds: [],
       identities: new Set(),
+      createdAt: user.createdAt ?? new Date(0),
       lastLoginAt: null,
       accessGeneration: 0,
     });
@@ -162,6 +166,7 @@ export class MemoryUserRepository implements UserRepository {
           email,
           pending: options.pending ?? false,
           role: options.admin ? 'admin' : 'member',
+          createdAt: at,
         }),
       );
     if (row === undefined) throw new Error('作ったユーザーが見つからない');
@@ -217,6 +222,12 @@ export class MemoryUserRepository implements UserRepository {
   async findById(id: string): Promise<User | null> {
     const row = this.rows.get(id);
     return row ? toUser(row) : null;
+  }
+
+  async startedAt(id: string): Promise<Date> {
+    const row = this.rows.get(id);
+    if (!row) throw new Error(`ユーザー ${id} がいない`);
+    return row.createdAt;
   }
 
   async findByHandle(handle: string): Promise<User | null> {
