@@ -86,7 +86,7 @@ function noteOf(written: readonly (string | undefined)[], source: string) {
 
 oracleProperty({
   id: 'relation-place',
-  owns: ['src/domain/relation-place.ts#relationPlacesIn'],
+  owns: ['src/domain/relation-place.ts#relationPlacesIn', 'src/domain/markup.ts#markupBetween'],
   law: {
     statement:
       '根拠は、指した節（中の深い節を含む）の、読む画面に出る文字の中にあるときだけ見つかる。原文の Markdown で渡しても画面の文字で渡しても同じで、見つけた文は画面の文字にそろう。ほかの節にだけある文、画面に出ない文、ない節では見つからない。節を指さなければ、文がすぐ下にある節で見つかり、そうした節がいくつもあれば決めつけない。',
