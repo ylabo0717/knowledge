@@ -40,9 +40,11 @@ import { browserApi, type DraftRelation } from '../../lib/api';
 import {
   type Audience,
   applyAudience,
+  gainedReaders,
   lostPeople,
   peopleKey,
   settledAudience,
+  unreadableMentions,
   withPerson,
 } from '../../lib/audience';
 import {
@@ -95,8 +97,10 @@ import { type CommentsSetting, CommentsSwitch, useCommentsSetting } from './comm
 import { DraftRelations } from './draft-relations';
 import { LostPeople } from './lost-people';
 import { PeoplePicker } from './people-picker';
+import type { Shown } from './render-preview';
 import { RestrictedAudience } from './restricted-audience';
 import { SecretWarning } from './secret-warning';
+import { UnreadableMentions } from './unreadable-mentions';
 
 /** 公開中の版を読む（GET /notes/{id}?format=markdown）。まだ公開していなければ（404）null、読めなければ failed */
 export async function readPublication(
@@ -142,7 +146,7 @@ export function publishTroubleText(
 }
 
 /** 公開の確認に出す、見た目（POST /preview で公開するときと同じに変換したもの。書く画面のプレビューと同じ変換を使う） */
-type Preview = { html: string; converted: string };
+type Preview = Pick<Shown, 'html' | 'converted' | 'mentions'>;
 export type PreviewResult = Rendered<Preview>;
 
 /** 改訂の確認で比べる、読者がいま見ている公開中の版 */
@@ -153,7 +157,7 @@ type Base =
 
 /**
  * 開いている公開の確認。draft は開いたとき（か「いまの内容で確かめ直す」を押したとき）の題・タグ・絵文字・AI 生成の印・本文で、確かめる内容として固定する。見出しを題に選んだときだけ題を差し替える。
- * choice は、初めての公開で選んだ公開範囲と読める人（to）と、選んだときに見ていた公開先（from）。確定するまでは画面の中だけの選択で、
+ * choice は、確認の中で選んだ公開範囲と読める人（to。公開し直すときに選べるのは、本文で呼んだ人を読める人に足すことだけ）と、選んだときに見ていた公開先（from）。確定するまでは画面の中だけの選択で、
  * 確認を閉じると捨てる。ほかの画面で公開先が変わり、確かめ直したら、前の公開先を見て選んだものは使わない。
  * submitted は確定を押したときの、反映する公開先（反映できたときの文をそのときの状態で決める）
  */
@@ -415,6 +419,7 @@ function Confirming({
   sending: PublishOutcome['kind'] | null;
 }) {
   const t = useTranslations('Publish');
+  const words = useNoteWords();
   const { target } = state;
   const { choice } = session;
   const note = createdNote(state);
@@ -424,6 +429,7 @@ function Confirming({
   const audience = settledAudience(chosen);
   /** 確定すると反映される公開先 */
   const next = applyAudience(target, audience);
+  const gained = gainedReaders(target, audience);
   // 気づかずに消さないよう、残すで始める。確認を閉じると捨てる
   const [clearFrom, setClearFrom] = useState<Base | null>(null);
   const lostId = useId();
@@ -466,6 +472,18 @@ function Confirming({
     renderPreview,
     state.note.id,
     shown,
+  );
+  const unreadable = next.visibility === 'restricted' && preview && (
+    <UnreadableMentions
+      people={unreadableMentions(preview.mentions, next)}
+      busy={busy || outdated !== null}
+      {...(coEditing
+        ? { guide: t('ownerAddsReaders') }
+        : {
+            onAdd: (person) =>
+              onChoose({ ...chosen, readers: withPerson(chosen.readers, person, true) }),
+          })}
+    />
   );
   const relations = useDraftRelations(note, target);
   // 受け付けるかの切り替えが届く前に公開すると、受け付けないつもりのノートに書かれうるので、送り終えるまで待つ
@@ -561,8 +579,15 @@ function Confirming({
           </div>
         )}
         {check.kind === 'ready' && <ClosedLinks links={check.value} />}
+        {!choosing && unreadable}
         {next.visibility === 'restricted' && plan.share && !choosing && (
           <RestrictedAudience readers={next.readers} coEditors={next.coEditors} />
+        )}
+        {/* 公開したあとのノートには、もうコメントが付いていることがある */}
+        {plan.review === 'changes' && Array.isArray(gained) && (
+          <p className="wrap-anywhere m-0">
+            {t('gained', { count: gained.length, names: words.joinNames(gained) })}
+          </p>
         )}
         {marked && (
           <OutdatedChoice
@@ -585,6 +610,7 @@ function Confirming({
             onTitle={confirmable ? adoptTitle : null}
             preview={preview}
             coEditing={coEditing}
+            unreadable={choosing && unreadable}
           />
         ) : (
           <Changes base={base} draft={session.draft} target={target} />
@@ -932,6 +958,7 @@ function Settings({
   onTitle,
   preview,
   coEditing,
+  unreadable,
 }: {
   state: AutosaveState;
   draft: Draft;
@@ -946,6 +973,8 @@ function Settings({
   onTitle: ((title: string) => void) | null;
   preview: Preview | null;
   coEditing: boolean;
+  /** 本文で呼んだのに読めない人の知らせ。出たり消えたりしても選ぶ欄が動かないよう、欄の下に出す */
+  unreadable: ReactNode;
 }) {
   const t = useTranslations('Publish');
   const tVisibility = useTranslations('Visibility');
@@ -1008,6 +1037,7 @@ function Settings({
           <div id={lostId} className="empty:hidden">
             <LostPeople {...lostPeople(state.target, chosen)} />
           </div>
+          {unreadable}
           <CommentsSwitch setting={comments} disabled={state.note.id === null || busy} />
         </>
       )}

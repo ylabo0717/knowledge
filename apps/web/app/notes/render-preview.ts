@@ -1,6 +1,6 @@
 import { isDefinedError, safe } from '@orpc/client';
 import type { Words } from '../../i18n/words';
-import { browserApi } from '../../lib/api';
+import { browserApi, type NoteDraft } from '../../lib/api';
 import type { ApiErrorMessage } from '../../lib/api-error-message';
 import { sharingFiles, withCards } from '../../lib/body-cards';
 import type { BodyWords } from '../../lib/note-display';
@@ -13,11 +13,13 @@ import {
 
 /**
  * プレビューに出すもの。公開するときと同じ変換で作った HTML を、読む画面と同じ見た目（.note-body）で出す。
- * unavailable は本文が使っているのに書いている人が読めない添付（差し替えか削除を案内する）。converted は変換の結果のまま（カードを埋める前）の HTML
+ * unavailable は本文が使っているのに書いている人が読めない添付（差し替えか削除を案内する）。converted は変換の結果のまま（カードを埋める前）の HTML。
+ * mentions は本文で呼んだ人（持ち主を除く）
  */
 export interface Shown {
   html: string;
   converted: string;
+  mentions: NoteDraft['readers'];
   unavailable: UnavailableFile[];
 }
 
@@ -44,6 +46,7 @@ export async function renderPreview(
       value: {
         html: markUnavailableImages(html, unavailable, words.cards, words.locale),
         converted: result.data.html,
+        mentions: result.data.mentions,
         unavailable,
       },
     };

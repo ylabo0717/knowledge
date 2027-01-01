@@ -11,6 +11,11 @@ const api = vi.hoisted(() => ({ changeVisibility: vi.fn(), getDraft: vi.fn() }))
 const comments = vi.hoisted(() => ({ list: vi.fn() }));
 const users = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock('../../../lib/api', () => ({ browserApi: { notes: api, comments, users } }));
+// 本文で呼んだ人の知らせは published-mentions.oracle.test.tsx で確かめる。ここでも動かすと、変異検査がこの重い検査で時間を使い切る
+vi.mock('./published-mentions', () => ({
+  usePublishedMentions: () => undefined,
+  PublishedMentions: () => null,
+}));
 // 同じ関数を返し続ける。替わるたびに、確かめるもの（useWideningCheck）を読み直すので
 const router = vi.hoisted(() => ({ refresh: () => {} }));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));

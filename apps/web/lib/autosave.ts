@@ -156,7 +156,7 @@ export const sameRelationIds = (a: WithRelations, b: WithRelations): boolean =>
 
 /**
  * 公開の確認で、本人が確かめた内容。題・タグ・本文（添付は本文から決まる）と、いまの公開先（target）と、公開と同時に反映する
- * 公開範囲と読める人（audience。初めての公開で選んだもの。選び直していなければ target と同じ）。
+ * 公開範囲と読める人（audience。確認の中で選んだもの。選び直していなければ target と同じ）。
  * 確定はこれを付けて送り、確かめたあとに画面の内容か公開先が変わっていたら公開しない（古い確認を使わない）
  */
 export interface Confirmation {

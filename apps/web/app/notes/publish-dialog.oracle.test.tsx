@@ -110,7 +110,7 @@ oracleProperty({
         const html =
           body.slice(0, body.indexOf('[')).replace('## 費用', '<h2>費用</h2>') +
           `<span class="wikilink-ambiguous">見積参照</span><a href="/notes/${id}">別紙</a><a href="/notes/${self}">自身</a>`;
-        return { kind: 'shown', value: { html, converted: html } };
+        return { kind: 'shown', value: { html, converted: html, mentions: [] } };
       };
       linkPreviews.mockReset().mockImplementation(async () => {
         if (stage === 'リンク' && !(await wait())) throw new Error('offline');
@@ -277,7 +277,7 @@ oracleProperty({
                 attachments={{ uploading: 0, failed: 0 }}
                 renderPreview={async () => ({
                   kind: 'shown',
-                  value: { html: '改訂', converted: '改訂' },
+                  value: { html: '改訂', converted: '改訂', mentions: [] },
                 })}
                 fire={fire}
               />
@@ -410,7 +410,7 @@ oracleProperty({
                 attachments={{ uploading: 0, failed: 0 }}
                 renderPreview={async () => ({
                   kind: 'shown',
-                  value: { html: '改訂', converted: '改訂' },
+                  value: { html: '改訂', converted: '改訂', mentions: [] },
                 })}
                 fire={(event) => {
                   if (event.type === 'publish') sent.push(event.confirmed.target.relationIds);

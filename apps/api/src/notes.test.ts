@@ -5784,7 +5784,7 @@ describe('本文のプレビュー（POST /preview）', () => {
     for (const auth of [await alice.session(), alice.token()]) {
       const res = await request('/preview', auth, { markdown: '# 見出し' });
       expect(res.status).toBe(200);
-      expect(await res.json()).toEqual({ html: '<p># 見出し</p>' });
+      expect(await res.json()).toEqual({ html: '<p># 見出し</p>', mentions: [] });
     }
     expect(await (await request('/notes', alice.token())).json()).toMatchObject({ notes: [] });
   });
@@ -5793,7 +5793,7 @@ describe('本文のプレビュー（POST /preview）', () => {
     const { request, user } = setup();
     const token = user('alice').token();
     const res = await request('/preview', token, { markdown: 'a', idPrefix: 'comment-preview-1-' });
-    expect(await res.json()).toEqual({ html: '<p id="comment-preview-1-">a</p>' });
+    expect(await res.json()).toMatchObject({ html: '<p id="comment-preview-1-">a</p>' });
     await expectProblem(
       await request('/preview', token, { markdown: 'a', idPrefix: '"><script>' }),
       400,

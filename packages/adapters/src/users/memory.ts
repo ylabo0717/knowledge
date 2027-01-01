@@ -222,7 +222,7 @@ export class MemoryUserRepository implements UserRepository {
     const wanted = new Set(handles);
     return [...this.rows.values()]
       .filter((r) => wanted.has(r.handle) && isActive(r))
-      .map((r) => ({ userId: r.id, handle: r.handle }));
+      .map(({ id, handle, displayName }) => ({ userId: id, handle, displayName }));
   }
 
   async searchActive(q: {

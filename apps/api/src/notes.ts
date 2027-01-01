@@ -1034,6 +1034,6 @@ export function previewRouter(deps: AppDeps) {
         sourceId: input.sourceId,
       });
       if (result.kind === 'too_complex') throw errors.BODY_TOO_COMPLEX();
-      return { html: result.html };
+      return { html: result.html, mentions: result.mentions };
     });
 }

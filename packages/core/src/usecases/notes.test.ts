@@ -550,7 +550,7 @@ function setup() {
     // 有効な人は bob だけ
     users: {
       findActiveByHandles: async (handles) =>
-        handles.includes('bob') ? [{ userId: 'u-bob', handle: 'bob' }] : [],
+        handles.includes('bob') ? [{ userId: 'u-bob', handle: 'bob', displayName: 'ボブ' }] : [],
       findById: async (id) =>
         ({ id, handle: id, displayName: id, disabled: false, email: `${id}@example.com` }) as User,
     },
@@ -1948,6 +1948,7 @@ describe('previewMarkdown', () => {
     expect(result).toEqual({
       kind: 'rendered',
       html: '<p><a href="/notes/n-2">設計</a> と [[ない題]] と [同僚の設計](/notes/n-3) #a</p>',
+      mentions: [],
     });
     expect(resolveQueries).toEqual([
       {
@@ -1971,11 +1972,12 @@ describe('previewMarkdown', () => {
     ]);
   });
 
-  it('@ユーザー名 は、いる人へのリンクにする', async () => {
+  it('@ユーザー名 は、いる人へのリンクにし、呼んだ人を返す', async () => {
     const { deps } = setup();
     expect(await previewMarkdown(deps, human, '@bob と @nobody へ')).toEqual({
       kind: 'rendered',
       html: '<p><a href="/users/u-bob">@bob</a> と @nobody へ</p>',
+      mentions: [{ id: 'u-bob', handle: 'bob', displayName: 'ボブ', disabled: false }],
     });
   });
 

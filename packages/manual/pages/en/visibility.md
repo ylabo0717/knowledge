@@ -14,6 +14,8 @@ In the editor, select **Publish settings**.
 
 The people you select receive a notification. Co-editors can also read the note. If someone is both a reader and a co-editor, the list shows both roles but counts that person only once.
 
+If you mention someone with `@` in the note and they aren't among the people who can read it, you'll see their name. If you publish anyway, they can't read the note and won't be notified. Select **Let them read** to give them access when you publish, or publish without adding them.
+
 If you haven't added any readers or co-editors, select **Save without sharing**. Only you and admins can read the note. You can add readers later.
 
 ## Change visibility after publishing
@@ -22,7 +24,7 @@ Open the editor for a note you own, then select **Visibility** at the top.
 
 ![Visibility options and Apply changes, opened from the editor](/manual/en/visibility-change.png)
 
-1. Choose **Public**, **Specific people**, or **Private**. Nothing changes until you apply your choice. You'll see the names of anyone who will lose permission to read or edit the note. If you're expanding access, you'll see which version and how many comments the new readers will be able to see.
+1. Choose **Public**, **Specific people**, or **Private**. Nothing changes until you apply your choice. You'll see the names of anyone who will lose permission to read or edit the note. If you're expanding access, you'll see which version and how many comments the new readers will be able to see. You'll also see the names of people mentioned with `@` in the published note who can't read it. Select **Let them read** to add them.
 2. Select **Apply changes** to confirm or **Cancel** to keep the current settings.
 
 If someone adds, edits, or deletes a comment or reply while you're reviewing the change, the visibility stays the same. Review the latest discussion, then select **Apply changes** again.

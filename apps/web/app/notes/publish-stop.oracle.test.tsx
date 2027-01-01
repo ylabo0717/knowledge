@@ -85,7 +85,7 @@ oracleProperty({
                 attachments={{ uploading: 0, failed: 0 }}
                 renderPreview={async () => ({
                   kind: 'shown',
-                  value: { html: '<h2>費用</h2>', converted: '<h2>費用</h2>' },
+                  value: { html: '<h2>費用</h2>', converted: '<h2>費用</h2>', mentions: [] },
                 })}
                 fire={(event) => {
                   fired.push(event.type);

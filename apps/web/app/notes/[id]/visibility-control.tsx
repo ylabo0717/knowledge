@@ -40,6 +40,7 @@ import { LostPeople } from '../lost-people';
 import { PeoplePicker } from '../people-picker';
 import { RestrictedAudience } from '../restricted-audience';
 import { SecretWarning } from '../secret-warning';
+import { PublishedMentions, usePublishedMentions } from './published-mentions';
 import { useWideningCheck, WideningCheck } from './widening-check';
 
 /** 公開範囲・読める人・共同編集者を変える要求 */
@@ -145,6 +146,13 @@ export function VisibilityControl({
   // まだ公開していなければ、反映しても何も見えるようにならない
   const gained = pending && !unpublished ? gainedReaders(applied, next) : null;
   const widening = useWideningCheck(id, gained !== null);
+
+  const mentions = usePublishedMentions({
+    id,
+    publishedRevision,
+    visibility: chosen.visibility,
+    picking: choosing || picker === 'open',
+  });
 
   // 反映するかキャンセルすると、押したボタンは消える。フォーカスを、いまの公開範囲へ戻す
   const wasPending = useRef(pending);
@@ -353,6 +361,15 @@ export function VisibilityControl({
                 }
               />
             )}
+            <PublishedMentions
+              mentions={mentions}
+              audience={chosen}
+              coEditors={coEditors}
+              busy={busy}
+              onAdd={(person) =>
+                choose({ ...chosen, readers: withPerson(chosen.readers, person, true) })
+              }
+            />
             {pending && (
               // 確かめるものの「再読み込み」（SectionRetry）が消えるとき、フォーカスをこの欄の初めの文へ移せるよう、名前のある section にする
               <section aria-labelledby={applyId} className={`grid gap-2 ${noticeBox}`}>
@@ -383,7 +400,9 @@ export function VisibilityControl({
             {pending && (
               <Button
                 tone="primary"
-                disabled={busy || (gained !== null && widening.blocked)}
+                disabled={
+                  busy || (gained !== null && widening.blocked) || mentions?.kind === 'pending'
+                }
                 aria-describedby={pendingId}
                 data-agent-confirm={t('agent', { visibility: next.visibility })}
                 onClick={() => void apply()}
@@ -420,6 +439,14 @@ export function VisibilityControl({
               busy={busy}
               onChoose={({ handle }, writes) => changeCoEditor(handle, writes)}
             />
+            {picker === 'open' && (
+              <PublishedMentions
+                mentions={mentions}
+                audience={chosen}
+                coEditors={coEditors}
+                busy={busy}
+              />
+            )}
             {picker === 'open' && failed}
           </PopoverContent>
         </Popover>
