@@ -54,6 +54,7 @@ const SELECTED = {
   文: '本文の文',
   行ごと: '本文の文\n',
   長い文: 'あ'.repeat(600),
+  絵文字で切れる文: `${'あ'.repeat(499)}😀`,
 } as const;
 /** 欠けているもの */
 const LACKS = ['なし', '相手', '条件', 'このノートの文', '相手のノートの文'] as const;
@@ -91,7 +92,9 @@ const HISTORIES: Given[] = [
       given({ kind, condition, lacks: kind === 'exception_to' && !condition ? '条件' : 'なし' }),
     ),
   ),
-  ...(['なし', '行ごと', '長い文'] as const).map((selected) => given({ selected })),
+  ...(['なし', '行ごと', '長い文', '絵文字で切れる文'] as const).map((selected) =>
+    given({ selected }),
+  ),
   ...(['相手', 'このノートの文', '相手のノートの文'] as const).map((lacks) => given({ lacks })),
   ...ANSWERS.slice(1).map((answer) => given({ answer })),
 ];
@@ -112,7 +115,8 @@ interface Seen {
 }
 
 function expected({ kind, condition, selected, lacks, answer }: Given) {
-  const first = SELECTED[selected].trimEnd().slice(0, 500);
+  const first =
+    selected === '絵文字で切れる文' ? 'あ'.repeat(499) : SELECTED[selected].trimEnd().slice(0, 500);
   const here = lacks === 'このノートの文' ? '' : first || '写した文';
   const sent =
     lacks === 'なし'

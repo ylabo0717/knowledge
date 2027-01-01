@@ -1,6 +1,6 @@
 /** 関係の根拠が、いまの本文にもあるかを確かめる */
 
-import { type BodyRange, type Markup, markupOf, plainRange } from './markup.js';
+import { type BodyRange, type Markup, markupBetween, markupOf, plainRange } from './markup.js';
 import { type LinkContext, type Note, sectionRange } from './note.js';
 import type { RelationPlace } from './relation.js';
 import { squash } from './search.js';
@@ -14,27 +14,55 @@ interface LocatedPlace {
   text: string;
 }
 
-/** 根拠のあるところ。heading を省けば、文のある節を探す */
+/** 付ける関係の根拠のあるところ。heading を省けば、文のある節を探す */
 export type AskedPlace = Pick<RelationPlace, 'evidence'> & {
   heading?: RelationPlace['heading'] | undefined;
 };
 
-/** 根拠を本文から探す関数。節か文がなければ null */
-export type FindPlace = (place: AskedPlace) => LocatedPlace | null;
+/** 1 つの本文から根拠を探す関数 */
+export interface RelationPlaces {
+  /** 節か文がなければ null */
+  find(place: RelationPlace): LocatedPlace | null;
+  /**
+   * 付ける関係の根拠を探す。節を指さなければ、文がすぐ下にある節（小さい節の文なら、それを含む大きい節ではなく小さい節）にする。
+   * 同じ文がいくつかの節にあれば、どの節のことかを決めつけずに断る（違う見出しの下に、例外などを出さないため）
+   */
+  locate(place: AskedPlace): LocatedPlace | 'not_found' | 'ambiguous';
+}
 
 const shown = (body: string, range: BodyRange, markup: Markup) =>
   squash(plainRange(body, range, range.start, [], markup).text).trim();
 
+/** 根拠の文の、本文と比べる形。画面の文字か、原文の Markdown として読む */
+const quotesOf = (evidence: string) =>
+  [
+    squash(evidence).trim(),
+    shown(evidence, { start: 0, end: evidence.length }, markupOf(evidence)),
+  ].filter((quote) => quote !== '');
+
 /**
- * text の節に、根拠の文があるかを確かめる関数。節か文がなければ null。見出しや文が変わって、付けたときと意味が違うかもしれない関係を、
+ * text の節に、根拠の文があるかを確かめる。見出しや文が変わって、付けたときと意味が違うかもしれない関係を、
  * 確かなものとして見せないために使う。画面に出る文字で比べるので、HTML のコメントの中の文は見つからない。
- * 文は、画面の文字でも、原文の Markdown でも渡せる。本文の記号は 1 度だけ読む。
- * 節を指さなければ、本文の上から、文がすぐ下にある節（小さい節の文なら、それを含む大きい節ではなく小さい節）を探す
+ * 文は、画面の文字でも、原文の Markdown でも渡せる。本文の記号は 1 度だけ読む
  */
-export function relationPlacesIn(text: RelationText): FindPlace {
+export function relationPlacesIn(text: RelationText): RelationPlaces {
   const markup = markupOf(text.body);
   const sections = new Map<string | null, string>();
-  const textOf = (heading: string | null) => {
+  /** 見出しごとの、すぐ下の文（小さい節を含まない）。節を指さない関係を付けるときだけ作る */
+  let owns: { anchor: string | null; own: string }[] | undefined;
+  const ownTexts = () => {
+    const starts = [{ anchor: null, offset: 0 }, ...text.headings];
+    const parts = markupBetween(
+      markup,
+      starts.map(({ offset }) => offset),
+    );
+    return parts.map((part, i) => {
+      const start = starts[i]?.offset ?? 0;
+      const end = starts[i + 1]?.offset ?? text.body.length;
+      return { anchor: starts[i]?.anchor ?? null, own: shown(text.body, { start, end }, part) };
+    });
+  };
+  const find = ({ heading, evidence }: RelationPlace) => {
     const range =
       heading === null
         ? { start: 0, end: text.headings[0]?.offset ?? text.body.length }
@@ -42,30 +70,20 @@ export function relationPlacesIn(text: RelationText): FindPlace {
     if (range === null) return null;
     const section = sections.get(heading) ?? shown(text.body, range, markup);
     sections.set(heading, section);
-    return section;
-  };
-  /** すぐ下の文。見出しごとに本文の記号をすべて読むので、もう一度探すときのために覚えておく */
-  const owns: string[] = [];
-  /** quotes のどれかがすぐ下にある最初の節。最初の見出しより前なら null、どこにもなければ undefined */
-  const sectionWith = (quotes: readonly string[]): string | null | undefined => {
-    const starts = [{ anchor: null, offset: 0 }, ...text.headings];
-    return starts.find(({ offset }, i) => {
-      const end = starts[i + 1]?.offset ?? text.body.length;
-      const own = owns[i] ?? shown(text.body, { start: offset, end }, markup);
-      owns[i] = own;
-      return quotes.some((quote) => own.includes(quote));
-    })?.anchor;
-  };
-  return ({ heading, evidence }) => {
-    const quotes = [
-      squash(evidence).trim(),
-      shown(evidence, { start: 0, end: evidence.length }, markupOf(evidence)),
-    ].filter((quote) => quote !== '');
-    const anchor = heading === undefined ? sectionWith(quotes) : heading;
-    const section = anchor === undefined ? null : textOf(anchor);
-    const found = section === null ? undefined : quotes.find((quote) => section.includes(quote));
+    const found = quotesOf(evidence).find((quote) => section.includes(quote));
     if (found === undefined) return null;
-    const at = text.headings.find((h) => h.anchor === anchor);
+    const at = text.headings.find((h) => h.anchor === heading);
     return { heading: at ? { text: at.text, anchor: at.anchor } : null, text: found };
+  };
+  return {
+    find,
+    locate({ heading, evidence }) {
+      if (heading !== undefined) return find({ heading, evidence }) ?? 'not_found';
+      const quotes = quotesOf(evidence);
+      owns ??= ownTexts();
+      const [first, second] = owns.filter(({ own }) => quotes.some((quote) => own.includes(quote)));
+      if (second) return 'ambiguous';
+      return (first && find({ heading: first.anchor, evidence })) ?? 'not_found';
+    },
   };
 }

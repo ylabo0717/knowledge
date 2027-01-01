@@ -144,8 +144,11 @@ export function NoteRelations({
                   note: null,
                   kind: 'supplements',
                   condition: '',
-                  // 行ごと選ぶと、後ろの改行も入る
-                  here: selectedText().trim().slice(0, RELATION_EVIDENCE_MAX_LENGTH),
+                  // 行ごと選ぶと、後ろの改行も入る。長さで切って半分になった絵文字は送れないので落とす
+                  here: selectedText()
+                    .trim()
+                    .slice(0, RELATION_EVIDENCE_MAX_LENGTH)
+                    .replace(/[\uD800-\uDBFF]$/, ''),
                   other: '',
                 });
               }}

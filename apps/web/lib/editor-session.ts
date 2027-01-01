@@ -143,7 +143,7 @@ const sessionsOf = (id: string | null, writer: string) =>
  * - 保存できていない入力か、本文に入るのを待っている添付か、描きかけの図などが残っている原稿。書いた分を保存し終えていて note のほうが新しければ、
  *   開いた画面が shownAgain で note に合わせる
  * - note より新しい版を保存し終えている原稿。note は、その保存が済む前にサーバーが読んだ古い下書き
- * - 離れたあとで関係を外せなかったと分かった、note と同じ版の原稿。続けないと、外せなかったことがどこにも出ない
+ * - 離れたあとで関係を付けられなかったか外せなかったと分かった、note と同じ版の原稿。続けないと、そのことがどこにも出ない
  */
 export function sessionToContinue(
   note: { id: string; version: number } | null,

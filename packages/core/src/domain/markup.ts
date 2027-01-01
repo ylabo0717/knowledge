@@ -281,6 +281,38 @@ function pairedMarks(text: string, marks: readonly BodyRange[]): BodyRange[] {
 }
 
 /** a と b が重なるか */
+/**
+ * 本文を starts（先頭の 0 から順）で区切ったところごとの Markup。plainRange は渡した記号をすべて調べるので、
+ * 本文を残らず区切って読むときは、区切りごとに分けたものを渡す（区切りの数と記号の数を掛けた手間になるのを防ぐ）
+ */
+export function markupBetween(markup: Markup, starts: readonly number[]): Markup[] {
+  const split = <T extends BodyRange>(items: readonly T[]): T[][] => {
+    const parts: T[][] = starts.map(() => []);
+    for (const item of items) {
+      // item の始まりを含む区切りを二分探索で見つけ、またいでいる区切りのすべてに入れる
+      let at = 0;
+      for (let end = starts.length; at + 1 < end; ) {
+        const middle = (at + end) >> 1;
+        if ((starts[middle] ?? 0) <= item.start) at = middle;
+        else end = middle;
+      }
+      do parts[at]?.push(item);
+      while ((starts[++at] ?? Number.POSITIVE_INFINITY) < item.end);
+    }
+    return parts;
+  };
+  const blocks = split(markup.blocks);
+  const spans = split(markup.spans);
+  const hidden = split(markup.hidden);
+  const openings = split(markup.openings);
+  return starts.map((_, i) => ({
+    blocks: blocks[i] ?? [],
+    spans: spans[i] ?? [],
+    hidden: hidden[i] ?? [],
+    openings: openings[i] ?? [],
+  }));
+}
+
 const overlaps = (a: BodyRange, b: BodyRange) => a.start < b.end && b.start < a.end;
 
 /** 本文の range の中の、記法の記号と画面に出ないところ（先頭からの順。重なることも、range からはみ出すこともある） */

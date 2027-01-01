@@ -42,6 +42,11 @@ const add: AutosaveEvent = { type: 'addRelation', relation };
 const notFound: AutosaveEvent = { type: 'relationRefused', message: '文がない' };
 const all = related(2, ['r1', 'r2', 'r3']);
 const added: AutosaveEvent = { type: 'saved', current: all };
+/** 関係を付けたノートの、公開の確認の確定 */
+const confirmed: AutosaveEvent = {
+  ...publish,
+  confirmed: { ...publish.confirmed, target: targetOf(both) },
+};
 const relations = (
   name: string,
   events: AutosaveEvent[],
@@ -103,13 +108,14 @@ export const saves: Scenario[] = [
       additionFailed: false,
     },
   ),
+  relations('関係を断られたら、付けるのを待っていた公開は送らない', [add, confirmed, notFound], {
+    state: { publishWanted: null, status: { kind: 'idle' } },
+    save: null,
+  }),
   relations(
-    '関係を断られたら、付けるのを待っていた公開は送らない',
-    [add, { ...publish, confirmed: { ...publish.confirmed, target: targetOf(both) } }, notFound],
-    {
-      state: { publishWanted: null, status: { kind: 'idle' } },
-      save: null,
-    },
+    '送っている間に付けるのをやめて公開したら、断られても公開を送る',
+    [add, { type: 'additionDropped' }, confirmed, notFound],
+    { save: { kind: 'publish', version: 1 } },
   ),
   relations('断られたことは、次の保存の間も知らせておく', [add, notFound, append, save], {
     save: { ...update, version: 1 },

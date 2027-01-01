@@ -1,6 +1,10 @@
 import type { NoteDraft, PublishedNote, Viewer } from '../domain/note.js';
 import { NOTE_RELATIONS_MAX, type NoteRelation, relationKey } from '../domain/relation.js';
-import { type AskedPlace, type FindPlace, relationPlacesIn } from '../domain/relation-place.js';
+import {
+  type AskedPlace,
+  type RelationPlaces,
+  relationPlacesIn,
+} from '../domain/relation-place.js';
 import { getDraft, headingsOf, type NoteDeps, type UpdateNoteResult, writeDraft } from './notes.js';
 import { publishedPlaces } from './published-places.js';
 
@@ -27,8 +31,12 @@ export type RelationProblemReason =
   | 'target_changed'
   /** 起点の下書きに、その節か文がない */
   | 'source_evidence_not_found'
+  /** 節を指していない文が、起点の下書きのいくつかの節にある */
+  | 'source_evidence_ambiguous'
   /** 相手の公開中の版に、その節か文がない */
   | 'target_evidence_not_found'
+  /** 節を指していない文が、相手の公開中の版のいくつかの節にある */
+  | 'target_evidence_ambiguous'
   /** 例外には、当てはまる条件が要る */
   | 'condition_required'
   /** 同じ種類・条件・節・相手の関係がもうある */
@@ -101,7 +109,7 @@ export async function changeRelations(
   });
   if (result.kind !== 'updated') return result;
   if (next?.kind !== 'ready') throw new Error('確かめていない関係を書きました');
-  return { ...result, relations: await described(deps, viewer, result.draft, next.sourcePlace) };
+  return { ...result, relations: await described(deps, viewer, result.draft, next.sourcePlaces) };
 }
 
 /**
@@ -132,7 +140,7 @@ async function draftPlaces(
   deps: Pick<NoteDeps, 'markdown'>,
   viewer: Viewer,
   { body }: NoteDraft,
-): Promise<FindPlace | null> {
+): Promise<RelationPlaces | null> {
   const headings = await headingsOf(deps, viewer, body);
   return headings && relationPlacesIn({ body, headings });
 }
@@ -146,17 +154,19 @@ async function applied(
   viewer: Viewer,
   draft: NoteDraft,
   { add, remove }: RelationChanges,
-): Promise<{ kind: 'ready'; relations: NoteRelation[]; sourcePlace: FindPlace } | RelationRefusal> {
+): Promise<
+  { kind: 'ready'; relations: NoteRelation[]; sourcePlaces: RelationPlaces } | RelationRefusal
+> {
   const kept = draft.relations.filter(({ id }) => !remove.includes(id));
   if (kept.length + add.length > NOTE_RELATIONS_MAX) return { kind: 'too_many' };
-  const sourcePlace = await draftPlaces(deps, viewer, draft);
-  if (sourcePlace === null) return { kind: 'too_complex' };
+  const sourcePlaces = await draftPlaces(deps, viewer, draft);
+  if (sourcePlaces === null) return { kind: 'too_complex' };
   const placesOf = publishedPlaces(deps.notes, viewer);
   const keys = new Set(kept.map(relationKey));
   const problems: RelationProblem[] = [];
   const added: NoteRelation[] = [];
   for (const [index, relation] of add.entries()) {
-    const places = await checked(draft.id, sourcePlace, placesOf, relation);
+    const places = await checked(draft.id, sourcePlaces, placesOf, relation);
     if (typeof places === 'string') {
       problems.push({ index, reason: places });
       continue;
@@ -171,25 +181,25 @@ async function applied(
     }
   }
   if (problems.length > 0) return { kind: 'refused', problems };
-  return { kind: 'ready', relations: [...kept, ...added], sourcePlace };
+  return { kind: 'ready', relations: [...kept, ...added], sourcePlaces };
 }
 
 /** 関係を付けられない理由か、そろえた根拠 */
 async function checked(
   draftId: string,
-  sourcePlace: FindPlace,
+  sourcePlaces: RelationPlaces,
   placesOf: ReturnType<typeof publishedPlaces>,
   { kind, condition, source, target }: NewRelation,
 ): Promise<RelationProblemReason | Pick<NoteRelation, 'source' | 'target'>> {
   if (target.noteId === draftId) return 'self';
   if (kind === 'exception_to' && condition === null) return 'condition_required';
-  const from = sourcePlace(source);
-  if (from === null) return 'source_evidence_not_found';
+  const from = sourcePlaces.locate(source);
+  if (typeof from === 'string') return `source_evidence_${from}`;
   const places = await placesOf(target.noteId);
   if (places === null) return 'target_not_found';
   if (places.revision !== target.revision) return 'target_changed';
-  const to = places.find(target);
-  if (to === null) return 'target_evidence_not_found';
+  const to = places.locate(target);
+  if (typeof to === 'string') return `target_evidence_${to}`;
   return {
     source: { heading: from.heading?.anchor ?? null, evidence: from.text },
     target: { ...target, heading: to.heading?.anchor ?? null, evidence: to.text },
@@ -201,7 +211,7 @@ async function described(
   { notes }: Pick<NoteDeps, 'notes'>,
   viewer: Viewer,
   { relations }: NoteDraft,
-  sourcePlace: FindPlace,
+  sourcePlaces: RelationPlaces,
 ): Promise<DraftRelation[]> {
   const ids = [...new Set(relations.map(({ target }) => target.noteId))];
   const summaries = new Map(
@@ -214,7 +224,7 @@ async function described(
     const places = note && (await placesOf(note.id));
     found.push({
       relation,
-      sourceFound: sourcePlace(relation.source) !== null,
+      sourceFound: sourcePlaces.find(relation.source) !== null,
       target: places
         ? { note, revision: places.revision, found: places.find(relation.target) !== null }
         : null,

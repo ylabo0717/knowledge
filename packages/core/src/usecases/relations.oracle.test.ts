@@ -3,7 +3,12 @@ import type { NoteDraft, NoteSummary, Viewer } from '../domain/note.js';
 import { NOTE_RELATIONS_MAX, type NoteRelation, type RelationKind } from '../domain/relation.js';
 import type { NoteForUpdate, NoteRepository } from '../ports/index.js';
 import type { NoteDeps } from './notes.js';
-import { changeRelations, type DraftRelation, getDraftRelations } from './relations.js';
+import {
+  changeRelations,
+  type DraftRelation,
+  getDraftRelations,
+  type NewRelation,
+} from './relations.js';
 
 const at = new Date('2026-12-01T00:00:00Z');
 const viewers = {
@@ -19,13 +24,20 @@ type AddOverride = Partial<{
   revision: number;
   from: string;
   to: string;
-  sourceHeading: string;
-  targetHeading: string;
+  /** undefined なら節を指さない */
+  sourceHeading: string | undefined;
+  targetHeading: string | undefined;
 }>;
+const NO_HEADINGS = { sourceHeading: undefined, targetHeading: undefined };
 
 /** 足す関係。種類・条件・節は、変える所だけを書く */
 const ADDS = {
   正しい例外: {},
+  節を指さない例外: NO_HEADINGS,
+  いくつかの節にある起点の文: { ...NO_HEADINGS, from: '同じ文' },
+  いくつかの節にある相手の文: { ...NO_HEADINGS, to: '同じ文' },
+  節を指さず起点にない文: { ...NO_HEADINGS, from: 'ない文' },
+  節を指さず相手にない文: { ...NO_HEADINGS, to: 'ない文' },
   補足: { kind: 'supplements', condition: null },
   条件のない例外: { condition: null },
   自分自身: { noteId: '起点' },
@@ -51,6 +63,10 @@ const reasonOf: Partial<Record<Add, string>> = {
   相手にない文: 'target_evidence_not_found',
   相手にない節: 'target_evidence_not_found',
   付いているもの: 'duplicate',
+  いくつかの節にある起点の文: 'source_evidence_ambiguous',
+  いくつかの節にある相手の文: 'target_evidence_ambiguous',
+  節を指さず起点にない文: 'source_evidence_not_found',
+  節を指さず相手にない文: 'target_evidence_not_found',
 };
 
 /** はじめから付いている関係。R1 は確かなもの、R2 は相手の文がなくなったもの、R3 は相手を読めなくなったもの、R4 は起点の文がなくなったもの */
@@ -112,16 +128,20 @@ const histories: Input[] = [
 ];
 
 const summary = (id: string) => ({ id, title: id, revision: 2 }) as NoteSummary;
-const SOURCE_BODY = '# ここ\n起点の文\n# べつ\nほかの段落\n';
+const SOURCE_BODY = '# ここ\n起点の文\n同じ文\n# べつ\nほかの段落\n同じ文\n';
 const headings = [
   { depth: 1, text: 'ここ', anchor: 'here', offset: 0 },
   { depth: 1, text: 'べつ', anchor: 'other', offset: SOURCE_BODY.indexOf('# べつ') },
 ];
+const TARGET_BODY = '# そこ\n**相手**の文\n同じ文\n# よそ\n同じ文\n';
 const published = ['相手', '相手2'].map((id) => ({
   id,
   revision: 2,
-  body: '# そこ\n**相手**の文\n',
-  headings: [{ depth: 1, text: 'そこ', anchor: 'there', offset: 0 }],
+  body: TARGET_BODY,
+  headings: [
+    { depth: 1, text: 'そこ', anchor: 'there', offset: 0 },
+    { depth: 1, text: 'よそ', anchor: 'elsewhere', offset: TARGET_BODY.indexOf('# よそ') },
+  ],
 }));
 
 const filler = (count: number): NoteRelation[] =>
@@ -133,7 +153,7 @@ const filler = (count: number): NoteRelation[] =>
 const existing = ({ filled }: Input) =>
   [...EXISTING, ...filler(filled - EXISTING.length)].slice(0, filled);
 
-function toAdd(name: Add): Omit<NoteRelation, 'id'> {
+function toAdd(name: Add): NewRelation {
   const {
     kind = 'exception_to',
     condition = '共有のとき',
@@ -141,9 +161,9 @@ function toAdd(name: Add): Omit<NoteRelation, 'id'> {
     revision = 2,
     from = '起点の文',
     to = '**相手**の文',
-    sourceHeading = 'here',
-    targetHeading = 'there',
-  }: AddOverride = ADDS[name];
+    sourceHeading,
+    targetHeading,
+  }: AddOverride = { sourceHeading: 'here', targetHeading: 'there', ...ADDS[name] };
   return {
     kind,
     condition,
@@ -174,7 +194,9 @@ function expected(input: Input) {
   const problems = add.flatMap((name, index) => {
     // 付いている関係を同じ変更で外すなら、付け直せる
     const reason = name === '付いているもの' && remove.includes('R1') ? undefined : reasonOf[name];
-    const repeated = add.indexOf(name) < index ? 'duplicate' : undefined;
+    // 節を指さなくても、指したものと同じ関係になる
+    const same = add.map((a): Add => (a === '節を指さない例外' ? '正しい例外' : a));
+    const repeated = same.indexOf(same[index] ?? name) < index ? 'duplicate' : undefined;
     const found = reason ?? repeated;
     return found === undefined ? [] : [{ index, reason: found }];
   });
@@ -186,7 +208,12 @@ function expected(input: Input) {
     shown: shownOf(all),
     added: add.map((name) => {
       const { kind, condition, source, target } = toAdd(name);
-      return { kind, condition, source, target: { ...target, evidence: '相手の文' } };
+      return {
+        kind,
+        condition,
+        source: { ...source, heading: 'here' },
+        target: { ...target, heading: 'there', evidence: '相手の文' },
+      };
     }),
   };
 }

@@ -919,11 +919,13 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       return afterSaved(
         {
           ...state,
-          // 送っている間に付けるのをやめていたら、断られたわけは要らない
-          relationToAdd: state.relationToAdd && { refused: event.message },
           status: IDLE,
-          // 付けた関係と一緒に公開するつもりで押しているので、付かなければ公開しない
-          publishWanted: null,
+          // 付けた関係と一緒に公開するつもりで押しているので、付かなければ公開しない。
+          // 送っている間に付けるのをやめていたら、わけは要らず、やめたあとに押した公開も続ける
+          ...(state.relationToAdd && {
+            relationToAdd: { refused: event.message },
+            publishWanted: null,
+          }),
         },
         status.flush,
       );

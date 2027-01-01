@@ -1,6 +1,8 @@
 import type { Viewer } from '../domain/note.js';
-import { type FindPlace, relationPlacesIn } from '../domain/relation-place.js';
+import { type RelationPlaces, relationPlacesIn } from '../domain/relation-place.js';
 import type { NoteRepository } from '../ports/index.js';
+
+type PublishedPlaces = RelationPlaces & { revision: number };
 
 /**
  * 相手のノートの公開中の版の番号と、そこから関係の根拠を探す関数を読む。viewer が読めなければ null。
@@ -9,14 +11,14 @@ import type { NoteRepository } from '../ports/index.js';
 export function publishedPlaces(
   notes: Pick<NoteRepository, 'findPublishedBodies'>,
   viewer: Viewer,
-): (noteId: string) => Promise<{ revision: number; find: FindPlace } | null> {
-  let last: { noteId: string; places: { revision: number; find: FindPlace } | null } | undefined;
+): (noteId: string) => Promise<PublishedPlaces | null> {
+  let last: { noteId: string; places: PublishedPlaces | null } | undefined;
   return async (noteId) => {
     if (last?.noteId !== noteId) {
       const [body] = await notes.findPublishedBodies([noteId], viewer.userId);
       last = {
         noteId,
-        places: body ? { revision: body.revision, find: relationPlacesIn(body) } : null,
+        places: body ? { revision: body.revision, ...relationPlacesIn(body) } : null,
       };
     }
     return last.places;
