@@ -16,6 +16,8 @@ description: 書く画面の自動保存と公開（apps/web/lib/autosave.ts の
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
 | 入力を失わない               | 手元の内容が入力のほかで替わるのは、一度はサーバーに届いた内容か、「最新の内容を読み込む」を押したときの内容だけ。                     | 書いた文章が、知らないうちに消える。                                     |
 | 保存済みは本当               | 「保存済み」と出すか、タブを閉じるときに確かめないなら、サーバーに手元と同じ内容がある。                                               | 保存できたと思って閉じた文章が、残っていない。                           |
+| 付いている関係は本当         | 「保存済み」と出すなら、付いているとして見せる関係も、サーバーにあるとおり。                                                           | 外したはずの関係が付いたまま公開される。                                 |
+| 外す操作を失わない           | 外すと選んだ関係が付いたままなら、外せなかったと知らせずに「保存済み」と出さない。                                                     | 外す操作が届かなくても気づけず、関係が付いたまま公開される。             |
 | 食い違いは本当               | ほかで書かれていないのに、自分の保存と食い違ったとして止めない。                                                                       | ありもしない「ほかの画面の更新」との二択を迫られ、選び間違えると消える。 |
 | 見ていない内容を上書きしない | 更新で上書きするのは、この人が書いたか、画面で見た内容だけ。                                                                           | ほかの画面やほかの人の書いたものを、気づかずに消す。                     |
 | 書き込みは一度に1つ          | 保存か公開の結果を待つ間に、次の保存か公開を送らない。                                                                                 | 自分の要求どうしが食い違う。                                             |
@@ -31,20 +33,21 @@ description: 書く画面の自動保存と公開（apps/web/lib/autosave.ts の
 
 次のどれかを変えたら走らせる。
 
-| ファイル                                                            | 対象                                                                                                                                                                                                                                                                 |
-| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web/lib/autosave.ts`                                          | `transition` と、そこから呼ぶ関数、`statusLabel`・`confirmLeave`・`canOpenPublish`・`canPublish`・`secretsToConfirm`・`forkKeepsDraft`。本物を動かす                                                                                                                 |
-| `apps/web/lib/co-editing.ts`                                        | `lookedEvent`・`openedAutosave`。本物を動かす                                                                                                                                                                                                                        |
-| `apps/web/lib/save-events.ts`、`apps/web/app/notes/note-editor.tsx` | API の答えをイベントにする所（`createdEvent`・`updatedEvent`・`refusedEvent`・`send`）と、「最新の内容を読み込む」「いまの下書きを読む」の読み始めと届いたとき（`loadLatest`、画面がまた出たときの effect）。`autosave-world.ts` の `receive`・`happen` に写してある |
-| `apps/web/app/notes/publish-dialog.tsx`                             | 確認を開く・公開中の版を読む・確定する所（`openChange`・`useBase`・`Confirming` の `confirm` と `onRefresh`）。`happen` に写してある                                                                                                                                 |
-| `packages/core/src/usecases/notes.ts`                               | `createNote`（同じ鍵の送り直し）・`updateNote`・`publishNote`・`takeOverEditing` が、何を照合し、何を返すか。`receive` と `happen` に写してある                                                                                                                      |
+| ファイル                                                            | 対象                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/lib/autosave.ts`                                          | `transition` と、そこから呼ぶ関数、`statusLabel`・`confirmLeave`・`canOpenPublish`・`canPublish`・`secretsToConfirm`・`forkKeepsDraft`。本物を動かす                                                                                                                                          |
+| `apps/web/lib/co-editing.ts`                                        | `lookedEvent`・`openedAutosave`。本物を動かす                                                                                                                                                                                                                                                 |
+| `apps/web/lib/save-events.ts`、`apps/web/app/notes/note-editor.tsx` | API の答えをイベントにする所（`createdEvent`・`updatedEvent`・`relationsChangedEvent`・`refusedEvent`・`send`）と、「最新の内容を読み込む」「いまの下書きを読む」の読み始めと届いたとき（`loadLatest`、画面がまた出たときの effect）。`autosave-world.ts` の `receive`・`happen` に写してある |
+| `apps/web/app/notes/publish-dialog.tsx`                             | 確認を開く・公開中の版を読む・確定する所（`openChange`・`useBase`・`Confirming` の `confirm` と `onRefresh`）。`happen` に写してある                                                                                                                                                          |
+| `packages/core/src/usecases/notes.ts`                               | `createNote`（同じ鍵の送り直し）・`updateNote`・`publishNote`・`takeOverEditing` が、何を照合し、何を返すか。`receive` と `happen` に写してある                                                                                                                                               |
+| `packages/core/src/usecases/relations.ts`                           | `changeRelations` が、何を照合し、もうない関係を外すときに何を返すか。`receive` に写してある                                                                                                                                                                                                  |
 
 **同期したコミット: `59cf7f0`**（このコミットの上のコードを、`autosave-world.ts` が表していることを確かめた）
 
 このコミットのあとに対象が変わったかは、次で分かる。何か出たら、その差分を `autosave-world.ts` と突き合わせる。
 
 ```bash
-git diff --stat 59cf7f0 -- apps/web/lib/autosave.ts apps/web/lib/co-editing.ts apps/web/lib/save-events.ts apps/web/app/notes/note-editor.tsx apps/web/app/notes/publish-dialog.tsx packages/core/src/usecases/notes.ts
+git diff --stat 59cf7f0 -- apps/web/lib/autosave.ts apps/web/lib/co-editing.ts apps/web/lib/save-events.ts apps/web/app/notes/note-editor.tsx apps/web/app/notes/publish-dialog.tsx packages/core/src/usecases/notes.ts packages/core/src/usecases/relations.ts
 ```
 
 同期したコミットは、変わったコードを `autosave-world.ts` が表していると確かめてから進める。走らせて通っただけでは進めない。
@@ -53,7 +56,7 @@ git diff --stat 59cf7f0 -- apps/web/lib/autosave.ts apps/web/lib/co-editing.ts a
 
 `apps/web/lib/autosave-actions.oracle.test.ts` は、全探索では区別しない操作後の状態や次の要求も照合する。`apps/web/lib/testing/` に、開始時の状態、操作列、最後に期待する項目をセットで置く。
 
-- `autosave-saves.ts` は離れるときの保存と確認、保存中の追記、応答を失った更新を調べる。
+- `autosave-saves.ts` は離れるときの保存と確認、保存中の追記、応答を失った更新、付いている関係を外せるときと、外せなかったときの知らせを調べる。
 - `autosave-conflicts.ts` は競合した原稿の退避、上書き、読み込み中の追記、編集の引き継ぎを調べる。
 - `autosave-publication.ts` は公開先の再確認、秘密情報の警告、応答を失った後にどの版を公開済みと示せるかを調べる。
 - `autosave-requests.ts` は公開時に送る内容、画面を離れるときの追記の保存、前の公開の応答が遅れたときの扱いを調べる。
@@ -229,7 +232,7 @@ pnpm --filter @knowledge/web exec vitest run app/notes/note-editor.test.tsx app/
 
 - 手数と内容は有限。`depth` より長い順番と、`CONTENTS` にない内容は調べていない。場面をまたぐ組み合わせ（交代で書きながら公開するなど）も調べていない。
 - 画面 1 つから見る。ほかの画面とほかの人は、サーバーに書くだけの相手として動く。
-- 共同編集者の変更（`coEditorsChanged`・`peopleAfterSend`）、公開範囲のダイアログで変えた公開範囲（`audienceChanged`。`autosave-editors.oracle.test.ts` で、保存・公開・読み直しとの順番を調べる）、公開と同時に変える公開範囲と読める人（`Confirmation.audience`）、「情報が古い」の知らせをやめる公開（`clearOutdated`）、下書きに付いた、ほかのノートとの関係の変化（`relationIds`・`relationsChanged`。確認が古くなることは `autosave-access.oracle.test.ts`、応答を失った公開は `autosave-publication.ts` で調べる）、ノートがなくなったときの `discard`。`autosave.test.ts` で確かめる。
+- 共同編集者の変更（`coEditorsChanged`・`peopleAfterSend`）、公開範囲のダイアログで変えた公開範囲（`audienceChanged`。`autosave-editors.oracle.test.ts` で、保存・公開・読み直しとの順番を調べる）、公開と同時に変える公開範囲と読める人（`Confirmation.audience`）、「情報が古い」の知らせをやめる公開（`clearOutdated`）、この画面の外で変わる、下書きに付いたほかのノートとの関係（`relationIds`・`relationsChanged`。確認が古くなることは `autosave-access.oracle.test.ts`、応答を失った公開は `autosave-publication.ts` で調べる。この画面で外す操作は「付いている関係を外しながら書く」の場面でたどる）、ノートがなくなったときの `discard`。`autosave.test.ts` で確かめる。
 - サーバーが、受け付けた内容と違う下書きを成功として返す場合。API はそう答えないので、画面の備えは `autosave.test.ts` で確かめる。
 - 公開できないままになること（公開先を確かめ直しても確定できない、公開のわけや結果が画面に出ないなど）と、画面を離れるときに残りの入力をすぐ送ること。確かめるのは、確かめていない内容を公開しないことと、公開したと嘘を言わないことだけ。どちらも `autosave.test.ts` で確かめる。
 - 部品の側（保存までの待ち時間、日本語の変換中、画面を離れたあとの見張り `editor-session.ts`、ログアウトの待ち合わせ `logoutStep`、添付）。

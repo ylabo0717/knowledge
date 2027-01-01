@@ -330,13 +330,14 @@ oracleProperty({
   ],
 });
 
-const relationsOf = (ids: string[]) =>
+const UNSEEN = '根拠の文を確認できないため、公開しても読者には表示されません';
+const relationsOf = (ids: string[], found: boolean) =>
   ids.map((relation) => ({
     id: relation,
     kind: 'supplements',
     condition: null,
     note: { id, title: relation },
-    source: { found: true },
+    source: { found },
     target: { found: true },
   }));
 
@@ -351,37 +352,56 @@ oracleProperty({
   ],
   law: {
     statement:
-      'ほかのノートとの関係が変わる公開は、いま付いている関係を読んで見せるまで送らず、見せた関係と一緒に送る。変わらなければ読まない。',
-    authority: 'knowledge の issue #247。だれかが下書きに付けた関係を、見ないまま公開しない。',
+      'ほかのノートとの関係が変わる公開は、いま付いている関係を読んで見せるまで送らず、見せた関係と一緒に送る。変わらない公開でも、読者に見えなくなる関係があれば知らせるが、知らせられなくても公開は止めない。関係がなければ読まない。',
+    authority:
+      'knowledge の issue #247。だれかが下書きに付けた関係を、見ないまま公開しない。根拠がなくなった関係は、書き手が確かめ直せる。',
     limits:
-      '全員に公開中のノートの改訂。関係と本文がそれぞれ変わるかと、読んでいる間に、終わる・失敗する・関係が付け替わる・下書きの保存が済むのどれかが 1 回起きるか。',
+      '全員に公開中のノートの改訂。関係と本文がそれぞれ変わるかと、変わらない関係の根拠の文が残っているかと、読んでいる間に、終わる・失敗する・関係が付け替わる・下書きの保存が済むのどれかが 1 回起きるか。',
   },
   histories: [
-    { relations: false, body: true, move: '完了' },
+    { relations: 'なし', body: true, move: '完了', found: true },
+    ...[true, false].flatMap((found) =>
+      ['完了', '失敗', '保存'].map((move) => ({ relations: 'そのまま', body: true, move, found })),
+    ),
     ...[false, true].flatMap((body) =>
       ['完了', '失敗', '付け替え', '全部外す', '保存'].map((move) => ({
-        relations: true,
+        relations: '変更',
         body,
         move,
+        found: true,
       })),
     ),
   ],
-  label: ({ relations, body, move }) =>
-    `${relations ? '関係' : ''}${body ? '本文' : ''}の変更で${move}`,
-  model: ({ relations, body, move }) => ({
-    送信数: relations ? (move === '完了' ? [0, 1] : [0, 0, 1]) : [1, 2],
-    読んだ数: relations ? (move === '完了' ? 1 : 2) : 0,
-    読み込み中: relations,
-    失敗の案内: relations && move === '失敗',
-    見せた関係:
-      !relations || move === '全部外す'
-        ? []
-        : [move === '付け替え' ? '「r2」の補足' : '「r1」の補足'],
-    なしと出す: relations && move === '全部外す',
-    送った関係: move === '付け替え' ? ['r2'] : move === '全部外す' || !relations ? [] : ['r1'],
-    違いの見出し: body,
-  }),
-  driver: async ({ relations, body, move }, observe) => {
+  label: ({ relations, body, move, found }) =>
+    relations === 'そのまま'
+      ? `${found ? '付いたままの' : '根拠のなくなった'}関係と本文の変更で${move}`
+      : `${relations === '変更' ? '関係' : ''}${body ? '本文' : ''}の変更で${move}`,
+  model: ({ relations, body, move, found }) => {
+    const seen = { 読み込み中: false, 失敗の案内: false, なしと出す: false, 違いの見出し: body };
+    // 知らせるだけなので、読み終わるのを待たずに公開できる
+    if (relations !== '変更') {
+      const read = relations === 'そのまま' ? (move === '保存' ? 2 : 1) : 0;
+      return {
+        ...seen,
+        送信数: move === '完了' ? [1, 2] : [1, 2, 3],
+        読んだ数: read,
+        見せた関係: found || move === '失敗' ? [] : [`「r1」の補足${UNSEEN}`],
+        送った関係: read > 0 ? ['r1'] : [],
+      };
+    }
+    const left = move === '付け替え' ? ['r2'] : move === '全部外す' ? [] : ['r1'];
+    return {
+      ...seen,
+      送信数: move === '完了' ? [0, 1] : move === '全部外す' ? [0, 1, 2] : [0, 0, 1],
+      読んだ数: move === '完了' || move === '全部外す' ? 1 : 2,
+      読み込み中: true,
+      失敗の案内: move === '失敗',
+      見せた関係: left.map((id) => `「${id}」の補足`),
+      なしと出す: left.length === 0,
+      送った関係: left,
+    };
+  },
+  driver: async ({ relations, body, move, found }, observe) => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');
     document.body.append(host);
@@ -392,7 +412,7 @@ oracleProperty({
       getDraftRelations.mockReset().mockImplementation(async () => {
         const ids = await new Promise<string[] | null>((resolve) => waiting.push(resolve));
         if (ids === null) throw new Error('offline');
-        return { relations: relationsOf(ids) };
+        return { relations: relationsOf(ids, found) };
       });
       const answer = (ids: string[] | null) => act(async () => waiting.shift()?.(ids));
       get.mockResolvedValue({ ...note(1, '旧'), revision: 1, status: 'current', successor: null });
@@ -406,7 +426,7 @@ oracleProperty({
                   ...note(version, body ? '改訂' : '旧'),
                   publishedRevision: 1,
                   relationIds,
-                  relationsChanged: relations,
+                  relationsChanged: relations === '変更',
                 })}
                 coEditing={false}
                 attachments={{ uploading: 0, failed: 0 }}
@@ -428,7 +448,7 @@ oracleProperty({
         counts.push(sent.length);
       };
       const text = () => document.querySelector('[role=dialog]')?.textContent ?? '';
-      await show(relations ? ['r1'] : []);
+      await show(relations === 'なし' ? [] : ['r1']);
       await press('変更を確認');
       const loading = text().includes('ほかのノートとの関係を確認中');
       await confirm();
@@ -437,7 +457,7 @@ oracleProperty({
       if (move === '失敗') {
         await answer(null);
         failed = text().includes('ほかのノートとの関係を確認できませんでした。');
-        await press('関係を再確認');
+        if (failed) await press('関係を再確認');
         await confirm();
       } else if (move !== '完了') {
         if (move !== '保存') last = move === '付け替え' ? ['r2'] : [];
@@ -475,6 +495,13 @@ oracleProperty({
       law: '見せた関係',
       corrupt: (trace) =>
         trace.map((o) => ({ ...o, value: { ...(o.value as object), 送信数: [1, 2] } })),
+    },
+    {
+      name: '根拠のなくなった関係を知らせない',
+      history: { enumerated: '根拠のなくなった関係と本文の変更で完了' },
+      law: '見せた関係',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), 見せた関係: [] } })),
     },
   ],
 });
