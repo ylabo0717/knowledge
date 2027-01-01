@@ -153,6 +153,22 @@ describe('0 件のときの「条件を 1 つ変えて検索」', () => {
     ]);
   });
 
+  it('意味検索が一時的に使えなければ、候補は全文検索で確かめ、勧めるリンクはおすすめのままにする', async () => {
+    search.mockImplementation(async ({ q }) => ({
+      ...(q === '有給 取り方' ? one : nothing),
+      ...(q === '有給の取り方' && { semanticReason: 'temporary' }),
+    }));
+    const html = await htmlOf({
+      q: '有給の取り方',
+      match: 'hybrid',
+      target: 'withAttachments',
+    });
+    expect(search.mock.calls.map(([query]) => query.match)).toEqual(['hybrid', 'all']);
+    expect(suggested(html)).toEqual([
+      { q: '有給 取り方', match: 'hybrid', target: 'withAttachments' },
+    ]);
+  });
+
   it('言葉なしで絞った一覧でも、外すと見つかる絞り込みだけを勧める', async () => {
     listNotes.mockImplementation(async ({ author }) => (author === 'bob' ? one : nothing));
     listNotes.mockResolvedValueOnce(nothing);

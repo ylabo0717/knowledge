@@ -330,17 +330,18 @@ const widthRetry: RetryRule = ({ q }, t) => {
   return { label: t.text('retryWidth', { q, width }), change: { q: width } };
 };
 
+/** 検索の応答 */
+export type SearchResponse = Awaited<ReturnType<ApiClient['search']>>;
+
 /**
  * 条件を変えた先で見つかったノートの件数の文。1 件も見つからないか、確かめられなければ null（勧めると、また 0 件の画面に行き着く）。
  * 続きのページまでは読まない。添付や意味の検索が一時的に失敗した場合は件数を書かない
  */
 export function retryCount(
   result:
-    | (Pick<Awaited<ReturnType<ApiClient['search']>>, 'nextCursor'> & {
+    | (Pick<SearchResponse, 'nextCursor' | 'attachmentSearch' | 'semanticReason'> & {
         results: readonly unknown[];
-      } & Partial<
-          Pick<Awaited<ReturnType<ApiClient['search']>>, 'attachmentSearch' | 'semanticReason'>
-        >)
+      })
     | null,
   t: Words<'Search'>,
 ) {

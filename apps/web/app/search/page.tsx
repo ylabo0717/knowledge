@@ -16,6 +16,7 @@ import { SUGGESTION_LIMIT } from '../../lib/header-search';
 import { type ListPage, type ListWords, listPage } from '../../lib/list-page';
 import { listedBookmarks } from '../../lib/listed-bookmarks';
 import {
+  FULL_TEXT_MATCH,
   type SearchPageStart,
   type SearchQuery,
   searchPageStart,
@@ -38,6 +39,7 @@ import {
   relatedStatus,
   retryCount,
   type SearchOption,
+  type SearchResponse,
   type SearchWords,
   searchOptions,
   searchRetries,
@@ -615,7 +617,11 @@ async function SearchResults({
             {otherMatches.length === 0 && (
               <p>{t('noNotes', { scope: scope ?? DEFAULT_SEARCH_SCOPE })}</p>
             )}
-            <RetryLinks query={query} hasIdentifierTerms={data?.hasIdentifierTerms ?? false} />
+            <RetryLinks
+              query={query}
+              hasIdentifierTerms={data?.hasIdentifierTerms ?? false}
+              semanticReason={data?.semanticReason}
+            />
             <Link href={taggedPath ?? ownNotesPath({ state: 'all' })} className={actionLink}>
               {t('ownNotes')}
             </Link>
@@ -727,9 +733,6 @@ async function matchingManual(api: ApiClient, path: string, query: SearchQuery) 
   return found === null || found.pages.length === 0 ? null : found.pages;
 }
 
-/** 検索の応答 */
-type Found = Awaited<ReturnType<ApiClient['search']>>;
-
 /**
  * 言い換えた言葉の検索の上位（関連候補の枠に出すもの）。元の検索と同じ条件で、言葉だけを言い換えた言葉にして探すので、
  * 一致のしかた・参照する版・読める範囲は元の検索と同じ。読み込めなければ null
@@ -739,7 +742,7 @@ async function relatedResults(
   path: string,
   query: SearchQuery,
   paraphrase: SearchParaphrase,
-): Promise<Pick<Found, 'results' | 'highlights'> | null> {
+): Promise<Pick<SearchResponse, 'results' | 'highlights'> | null> {
   return forPage(path, sectionData(api.search(relatedSearchInput(query, paraphrase))));
 }
 
@@ -756,7 +759,7 @@ function RelatedCandidates({
 }: {
   query: SearchQuery;
   paraphrase: SearchParaphrase;
-  results: Pick<Found, 'results' | 'highlights'> | null;
+  results: Pick<SearchResponse, 'results' | 'highlights'> | null;
   shownIds: ReadonlySet<string>;
   bookmarked: ReadonlySet<string> | null;
 }) {
@@ -851,24 +854,29 @@ function ResultStatus({
 async function RetryLinks({
   query,
   hasIdentifierTerms,
+  semanticReason,
 }: {
   query: SearchQuery;
   /** 言葉に識別子の語があるか（検索の応答） */
   hasIdentifierTerms: boolean;
+  /** 0 件だった検索で、意味検索を使えなかったわけ（検索の応答） */
+  semanticReason?: SearchResponse['semanticReason'];
 }) {
   const t = await getTranslations('Search');
   const api = await serverApi();
   const path = searchPath(query);
+  // 推論サーバーが応答しないときに、候補の検索でも時間切れまで待たない。おすすめの結果は全文検索の結果を含むので、全文検索で見つかれば勧めてよい
+  const matchOf = ({ match }: SearchQuery) =>
+    match === 'hybrid' && semanticReason === 'temporary' ? FULL_TEXT_MATCH : match;
+  const find = (changed: SearchQuery) =>
+    changed.q === ''
+      ? filteredNotes(api, path, changed)
+      : noteResults(api, path, { ...changed, match: matchOf(changed) });
   const tried = await Promise.all(
-    searchRetries(query, await searchWords(), hasIdentifierTerms).map(async (retry) => ({
-      ...retry,
-      count: retryCount(
-        retry.query.q === ''
-          ? await filteredNotes(api, path, retry.query)
-          : await noteResults(api, path, retry.query),
-        t,
-      ),
-    })),
+    searchRetries(query, await searchWords(), hasIdentifierTerms).map(async (retry) => {
+      const found = await find(retry.query);
+      return { ...retry, count: retryCount(found && { semanticReason, ...found }, t) };
+    }),
   );
   const retries = tried.filter((retry) => retry.count !== null);
   if (retries.length === 0) return null;
