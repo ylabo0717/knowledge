@@ -1280,7 +1280,9 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       // 隠れていた間に、同じノートをほかの画面（「広げる」で開いた書く画面など）で書いていれば、そこから続ける。
       // 未保存の入力があれば触らない（次の保存で食い違いとして選ばせる）。もう食い違っていれば、差を比べる最新だけを新しくする
       // 読んでいる間にこの画面で保存か公開をしていれば、読んだ下書きのほうが古いかもしれないので使わない
-      const settled = status.kind === 'idle' && state.publishTrouble === null && !unsaved(state);
+      // 公開できたか分からない間は、どの公開先へ送ったかと照らして確かめるので、合わせない
+      const settled =
+        status.kind === 'idle' && state.publishTrouble?.kind !== 'unknown' && !unsaved(state);
       if (state.note !== event.since) return stay(state);
       if (status.kind === 'beingEdited') return resumeEditing(state, event.current);
       if (status.kind === 'conflict' && event.current.version > status.current.version) {

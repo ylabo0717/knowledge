@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { undo } from '@codemirror/commands';
+import { EditorView } from '@codemirror/view';
+import { ORPCError } from '@orpc/client';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
@@ -167,6 +170,48 @@ it.each([
     expect(api.suggestions.apply.mock.calls.map(([{ headers }]) => headers)).toEqual([
       { 'if-match': `"${server.version}"` },
     ]);
+    await screen.close();
+  },
+);
+
+it.each([
+  ['出したまま', false],
+  ['応答が返る前に閉じる', true],
+])(
+  'ほかの画面が先に書いていて反映を断られたら、わけを見せ、元に戻してもほかの画面が書いた文を消さない: %s',
+  async (_, closes) => {
+    let server: NoteDraft = { ...note(2, '鍵をを回す。'), id: `r-${closes}`, publishedRevision: 1 };
+    api.notes.getDraft.mockImplementation(async () => server);
+    api.suggestions.list.mockImplementation(async () => ({
+      version: server.version,
+      suggestions: [suggestion('s1', server.markdown.indexOf('をを'))],
+    }));
+    let refuse = () => {};
+    api.suggestions.apply.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuse = () =>
+            reject(
+              new ORPCError('CONFLICT', { defined: true, status: 409, data: { current: server } }),
+            );
+        }),
+    );
+    const screen = await openEditor(server);
+    const body = () => document.querySelector('.cm-content')?.textContent;
+    await act(async () => button('修正提案（1 件）')?.click());
+    server = { ...server, version: 3, markdown: 'ほかの文。鍵をを回す。' };
+    await act(async () => button('下書きに反映')?.click());
+    expect(body()).toBe('鍵を回す。');
+    if (closes) await act(async () => button('閉じる')?.click());
+    await act(async () => refuse());
+    if (closes) await act(async () => button('修正提案（1 件）')?.click());
+    expect(body()).toBe('ほかの文。鍵をを回す。');
+    expect(document.querySelector('[role=dialog] li [role=alert]')?.textContent).toContain(
+      'ほかの画面で下書きが変わりました',
+    );
+    const view = EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement);
+    await act(async () => void (view && undo(view)));
+    expect(body()).toContain('ほかの文。');
     await screen.close();
   },
 );

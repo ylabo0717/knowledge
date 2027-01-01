@@ -69,7 +69,7 @@ export function NoteSuggestions({
   const [opening, setOpening] = useState(0);
   const [decided, setDecided] = useState<readonly DecidedSuggestion[]>([]);
   const [closing, setClosing] = useState<Readonly<Record<string, Closing>>>({});
-  // 前に開いていたときの失敗は、開き直したら出さない
+  // 閉じる前に見せた失敗は、開き直したら出さない。閉じたあとに断られたら、本文が戻ったわけを、開き直したときに出す
   const [ignored, setIgnored] = useState(state.lastSuggestion);
   const { kind } = state.status;
   if (open && (disabled || kind === 'error' || kind === 'conflict')) setOpen(false);
@@ -145,8 +145,7 @@ export function NoteSuggestions({
           fire({ type: 'saveNow' });
           setOpening((n) => n + 1);
           setClosing({});
-          setIgnored(state.lastSuggestion);
-        }
+        } else setIgnored(state.lastSuggestion);
         setOpen(next);
       }}
     >
