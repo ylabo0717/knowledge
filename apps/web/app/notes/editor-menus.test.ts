@@ -15,7 +15,7 @@ import {
   startImageUploads,
 } from '../../lib/pending-images';
 import { parseView } from '../../lib/testing/parsed-state';
-import { editImageButtons, toggleEmbedButtons } from './editor-menus';
+import { imageTools, toggleEmbedButtons } from './editor-menus';
 
 const t = wordsIn('BodyEditor');
 
@@ -23,10 +23,7 @@ it('本文の解析が後から終わったときも、図の後ろに「図を�
   const language = new Compartment();
   const view = new EditorView({
     doc: '![図](/files/01/a.svg)',
-    extensions: [
-      language.of([]),
-      editImageButtons({ diagram: () => {}, photo: () => {} }, () => '', t),
-    ],
+    extensions: [language.of([]), imageTools({ diagram: () => {}, photo: () => {} }, () => '', t)],
   });
   expect(view.dom.querySelector('.cm-edit-diagram')).toBeNull();
   // 本文も見える範囲も変えずに、構文木だけを替える
@@ -45,7 +42,7 @@ describe('画像の後ろの「画像を編集」', () => {
       extensions: [
         markdown(),
         pendingImages(() => '', t),
-        editImageButtons({ diagram: () => {}, photo: edited }, () => 'a.png', t),
+        imageTools({ diagram: () => {}, photo: edited }, () => 'a.png', t),
       ],
     });
     parseView(view);
@@ -61,6 +58,41 @@ describe('画像の後ろの「画像を編集」', () => {
       '画像を編集',
       '図を編集',
     ]);
+  });
+
+  const thumbnails = (view: EditorView) => [
+    ...view.dom.querySelectorAll<HTMLImageElement>('.cm-thumbnail img'),
+  ];
+  const shown = (view: EditorView) =>
+    thumbnails(view)
+      .filter((image) => !image.closest('[hidden]'))
+      .map((image) => image.getAttribute('src'));
+
+  it('画像と図の後ろに小さな写真を出し、GIF・外の画像・画像でない添付には出さない。本文の文字は変えない', () => {
+    const doc = `${photo}\n![図](/files/02/b.svg)\n![動く絵](/files/03/c.gif)\n![外](https://example.com/d.png)\n[資料](/files/04/e.pdf)\n![資料](/files/04/e.pdf)`;
+    const { view } = create(doc);
+    expect(shown(view)).toEqual(['/files/01/a.png', '/files/02/b.svg']);
+    expect(view.state.doc.toString()).toBe(doc);
+  });
+
+  it('打っても同じ写真は読み込み直さない。URL の文字を直すと、その写真に替わる', () => {
+    const { view } = create(`${photo}\n`);
+    const [before] = thumbnails(view);
+    view.dispatch({ changes: { from: 0, insert: '手順 1 ' } });
+    view.dispatch({ changes: { from: view.state.doc.length, insert: '説明' } });
+    parseView(view);
+    expect(thumbnails(view)).toEqual([before]);
+    const at = view.state.doc.toString().indexOf('a.png');
+    view.dispatch({ changes: { from: at, to: at + 1, insert: 'b' } });
+    parseView(view);
+    expect(shown(view)).toEqual(['/files/01/b.png']);
+  });
+
+  it('読み込めない写真は、壊れた画像の印を出さずに消し、ほかの写真と編集のボタンは残す', () => {
+    const { view, buttons } = create(`${photo}\n![次](/files/02/b.png)`);
+    thumbnails(view)[0]?.dispatchEvent(new Event('error'));
+    expect(shown(view)).toEqual(['/files/02/b.png']);
+    expect(buttons()).toHaveLength(2);
   });
 
   it('同じ画像が並んでいても、前に書き足されても、押したほうの場所で開く', () => {
