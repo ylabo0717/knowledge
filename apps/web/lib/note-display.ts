@@ -196,7 +196,7 @@ export function newNotePath({
   tag,
   dailyDate,
 }: {
-  title?: string;
+  title?: string | undefined;
   tag?: string;
   dailyDate?: string;
 } = {}): string {

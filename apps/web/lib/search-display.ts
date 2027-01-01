@@ -10,6 +10,7 @@ import {
   searchScope,
   searchSort,
   searchTarget,
+  searchTerms,
 } from '@knowledge/contract';
 import type { Words } from '../i18n/words';
 import type { ApiClient, SearchParaphrase, SearchResult } from './api';
@@ -460,6 +461,33 @@ export function searchRetries(
       },
     ];
   });
+}
+
+/** 語を減らした検索のうち、見つかったものを並べる数 */
+export const SHORTER_SEARCHES_SHOWN = 3;
+
+/**
+ * 2 語以上で 0 件のときに試す、語を減らした検索。どの語が余分かは探した人にも分からないので、外した語か残した語を文に書き、件数とともに勧める。
+ * 組ごとに試し、見つかったらあとの組は試さない（試す検索の数は、組ごとに語の数の上限（契約の SEARCH_TERMS_MAX）まで）。
+ * 最初の組は 1 語だけを外す。補足の言葉はあとに書くことが多いので、後ろの語を外すものから並べる。次の組は 1 語だけで探し、前の語から並べる。
+ * 連続一致は言葉の全体を続けて探すと決めて選ぶものなので、語を減らさず、語に分けて探す提案（searchRetries）に任せる
+ */
+export function shorterSearches(query: SearchQuery, t: SearchWords): SearchRetry[][] {
+  // API と同じく、濁点が分かれた文字をまとめてから語の重複を除く
+  const terms = searchTerms(query.q.normalize('NFC'), query.match);
+  if (terms.length < 2) return [];
+  const retry = (label: string, q: string): SearchRetry => {
+    const changed = { ...query, q, related: undefined, cursor: undefined };
+    return { label, path: searchPath(changed), query: changed, showsCount: true };
+  };
+  const withoutOne = terms
+    .map((term, i) => {
+      const words = terms.toSpliced(i, 1).join(' ');
+      return retry(t.text('retryWithout', { term, words }), words);
+    })
+    .reverse();
+  if (terms.length === 2) return [withoutOne];
+  return [withoutOne, terms.map((term) => retry(t.text('retryOnly', { term }), term))];
 }
 
 /**

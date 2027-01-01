@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getLocale, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
+import { PenIcon } from '../../components/ui/icons';
 import { ClientMessages } from '../../i18n/client-messages';
 import type { Words } from '../../i18n/words';
 import type { ApiClient, SearchParaphrase } from '../../lib/api';
@@ -40,10 +41,13 @@ import {
   retryCount,
   type SearchOption,
   type SearchResponse,
+  type SearchRetry,
   type SearchWords,
+  SHORTER_SEARCHES_SHOWN,
   searchOptions,
   searchRetries,
   searchStatus,
+  shorterSearches,
 } from '../../lib/search-display';
 import { conditionAuthorLabel } from '../../lib/search-filters';
 import { besideNotesByAnyone } from '../../lib/text-search';
@@ -54,6 +58,7 @@ import { DraftList } from '../draft-list';
 import { EmptyState } from '../empty-state';
 import { ListRetry } from '../list-retry';
 import { ListLink, ListStart } from '../list-start';
+import { NewNoteLink } from '../new-note-link';
 import { NoteItem } from '../note-item';
 import { PageHeader } from '../page-header';
 import { PagedList } from '../paged-list';
@@ -618,9 +623,18 @@ async function SearchResults({
               <p>{t('noNotes', { scope: scope ?? DEFAULT_SEARCH_SCOPE })}</p>
             )}
             <RetryLinks query={query} hasIdentifierTerms={data?.hasIdentifierTerms ?? false} />
-            <Link href={taggedPath ?? ownNotesPath({ state: 'all' })} className={actionLink}>
-              {t('ownNotes')}
-            </Link>
+            <p className="my-3 flex flex-wrap gap-x-4 gap-y-1">
+              {/* 同じ題の自分の下書きが上に出ていれば、それを開けばよい */}
+              {!drafts?.items.some((draft) => draft.title.trim() === q) && (
+                <NewNoteLink title={q} className={`${actionLink} wrap-anywhere`}>
+                  <PenIcon />
+                  <span className="min-w-0">{t('write', { q })}</span>
+                </NewNoteLink>
+              )}
+              <Link href={taggedPath ?? ownNotesPath({ state: 'all' })} className={actionLink}>
+                {t('ownNotes')}
+              </Link>
+            </p>
             <details className={`mt-3 ${hint}`}>
               <summary className="w-fit py-2">{t('limits')}</summary>
               {t('none', { target })}
@@ -856,25 +870,38 @@ function RetryLinks(props: RetryLinksProps) {
 }
 
 /**
- * 候補（lib/search-display.ts の searchRetries）ごとに、読む人の権限で実際に検索し、ノートが見つかるものだけを出す。なければ見出しごと出さない。
+ * 候補（lib/search-display.ts の searchRetries と shorterSearches）ごとに、読む人の権限で実際に検索し、ノートが見つかるものだけを出す。なければ見出しごと出さない。
  * 索引が古いと続きがあっても少なく返るので、件数を見せない候補でも limit を絞らない
  */
 async function FoundRetries({ query, hasIdentifierTerms }: RetryLinksProps) {
   const t = await getTranslations('Search');
   const api = await serverApi();
   const path = searchPath(query);
-  const tried = await Promise.all(
-    searchRetries(query, await searchWords(), hasIdentifierTerms).map(async (retry) => ({
-      ...retry,
-      count: retryCount(
-        retry.query.q === ''
-          ? await firstFoundPage((cursor) => filteredNotes(api, path, retry.query, cursor))
-          : await firstFoundPage((cursor) => noteResults(api, path, retry.query, cursor)),
-        t,
-      ),
-    })),
-  );
-  const retries = tried.filter((retry) => retry.count !== null);
+  const words = await searchWords();
+  const found = async (candidates: readonly SearchRetry[]) => {
+    const tried = await Promise.all(
+      candidates.map(async (retry) => ({
+        ...retry,
+        count: retryCount(
+          retry.query.q === ''
+            ? await firstFoundPage((cursor) => filteredNotes(api, path, retry.query, cursor))
+            : await firstFoundPage((cursor) => noteResults(api, path, retry.query, cursor)),
+          t,
+        ),
+      })),
+    );
+    return tried.filter((retry) => retry.count !== null);
+  };
+  const foundShorter = async () => {
+    for (const candidates of shorterSearches(query, words)) {
+      const shorter = await found(candidates);
+      if (shorter.length > 0) return shorter.slice(0, SHORTER_SEARCHES_SHOWN);
+    }
+    return [];
+  };
+  const retries = (
+    await Promise.all([foundShorter(), found(searchRetries(query, words, hasIdentifierTerms))])
+  ).flat();
   if (retries.length === 0) return null;
   return (
     <div className="mt-4">
