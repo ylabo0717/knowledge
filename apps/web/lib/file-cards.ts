@@ -27,6 +27,12 @@ export function fileCardIds(html: string): string[] {
   return [...ids];
 }
 
+/** 変換した HTML の属性の値を、書いた文字に戻す。変換は記号を 16 進の番号で書く（& は &#x26;、' は &#x27;） */
+export const unescapeAttribute = (html: string): string =>
+  html.replace(/&#x(22|26|27|3c|3e|60);/gi, (_, hex: string) =>
+    String.fromCodePoint(Number.parseInt(hex, 16)),
+  );
+
 export const escapeHtml = (text: string): string =>
   text.replace(
     /[&<>"']/g,

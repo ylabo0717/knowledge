@@ -9,6 +9,7 @@ import {
   MemoryFeedRepository,
   MemoryFollowRepository,
   MemoryLikeRepository,
+  MemoryLinkCardRepository,
   MemoryLoginAttemptRepository,
   MemoryLoginCodeRepository,
   MemoryMailer,
@@ -108,6 +109,7 @@ function setup({
     jobs: { lastCompletedAt: async () => null },
     storageCleanups: users.storageCleanups,
     feed: new MemoryFeedRepository(),
+    linkCards: new MemoryLinkCardRepository(),
     likes: new MemoryLikeRepository(),
     bookmarks: new MemoryBookmarkRepository(),
     books: new MemoryBookRepository(users),
@@ -927,6 +929,7 @@ describe('管理（/admin）', () => {
     fileMaxMib: 100,
     uploadQuotaGib: null,
     showProfileEmail: false,
+    linkCards: true,
   };
 
   it('画面とトークンでメールアドレスの公開を切り替える。無効な人のメールアドレスと自己紹介は常に隠す', async () => {
@@ -1035,6 +1038,7 @@ describe('管理（/admin）', () => {
       fileMaxMib: 100,
       uploadQuotaGib: null,
       showProfileEmail: false,
+      linkCards: true,
       base: initialSettings,
     });
     expect(changed.status).toBe(200);
@@ -1044,6 +1048,7 @@ describe('管理（/admin）', () => {
       fileMaxMib: 100,
       uploadQuotaGib: null,
       showProfileEmail: false,
+      linkCards: true,
     });
     expect(await (await s.request('/me', member.cookie)).json()).toMatchObject({
       editorMode: null,
@@ -1058,7 +1063,7 @@ describe('管理（/admin）', () => {
         targetId: null,
         targetUser: null,
         detail:
-          '{"defaultEditorMode":"source","searchParaphrases":[],"fileMaxMib":100,"uploadQuotaGib":null,"showProfileEmail":false}',
+          '{"defaultEditorMode":"source","searchParaphrases":[],"fileMaxMib":100,"uploadQuotaGib":null,"showProfileEmail":false,"linkCards":true}',
       }),
     ]);
   });
@@ -1073,6 +1078,7 @@ describe('管理（/admin）', () => {
       fileMaxMib: 100,
       uploadQuotaGib: null,
       showProfileEmail: false,
+      linkCards: true,
       base: initialSettings,
     });
     expect(await changed.json()).toEqual({
@@ -1081,6 +1087,7 @@ describe('管理（/admin）', () => {
       fileMaxMib: 100,
       uploadQuotaGib: null,
       showProfileEmail: false,
+      linkCards: true,
     });
     const search = await s.request(
       `/search?${new URLSearchParams({ q: 'CSV 先頭の0が消える' })}`,
@@ -1109,6 +1116,7 @@ describe('管理（/admin）', () => {
         fileMaxMib: 100,
         uploadQuotaGib: null,
         showProfileEmail: false,
+        linkCards: true,
         base: initialSettings,
       });
       expect(res.status).toBe(400);
@@ -1121,6 +1129,7 @@ describe('管理（/admin）', () => {
           fileMaxMib: 100,
           uploadQuotaGib: null,
           showProfileEmail: false,
+          linkCards: true,
           base: initialSettings,
         })
       ).status,
@@ -1131,6 +1140,7 @@ describe('管理（/admin）', () => {
       fileMaxMib: 100,
       uploadQuotaGib: null,
       showProfileEmail: false,
+      linkCards: true,
     });
   });
 
@@ -1925,6 +1935,7 @@ describe('管理（/admin）', () => {
             fileMaxMib: 100,
             uploadQuotaGib: null,
             showProfileEmail: false,
+            linkCards: true,
             base: initialSettings,
           })
         ).status,
@@ -1943,6 +1954,7 @@ describe('管理（/admin）', () => {
         fileMaxMib: 100,
         uploadQuotaGib: null,
         showProfileEmail: false,
+        linkCards: true,
         base,
       });
     expect((await save(bob.cookie, ['稟議', '決裁'], initialSettings)).status).toBe(200);
@@ -1952,6 +1964,7 @@ describe('管理（/admin）', () => {
       fileMaxMib: 100,
       uploadQuotaGib: null,
       showProfileEmail: false,
+      linkCards: true,
     };
 
     const conflicted = await save(alice.cookie, ['PC', 'パソコン'], initialSettings);

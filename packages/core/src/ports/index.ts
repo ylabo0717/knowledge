@@ -254,6 +254,8 @@ export interface SiteSettings {
   uploadQuotaGib: number | null;
   /** 本人と管理者以外にもプロフィールでメールアドレスを見せるか */
   showProfileEmail: boolean;
+  /** 外のサイトのリンクをカードで見せるか。false の間は、ジョブ処理もリンク先のページを読まない */
+  linkCards: boolean;
 }
 
 /** 全体設定の保存 */
@@ -3337,6 +3339,11 @@ export interface LinkCardContent {
   image: LinkCardImage | null;
 }
 
+/** ノートの本文に出すカード。url は本文のリンク先から # の先を除いたもの */
+export interface LinkCard extends LinkCardContent {
+  url: string;
+}
+
 /** 読めなかったときに残すもの。nextAttemptAt が null なら、もう読まない */
 export interface LinkCardRetry {
   /** 続けて失敗した回数 */
@@ -3357,24 +3364,30 @@ export interface DueLinkCard {
  */
 export interface LinkCardRepository {
   /**
-   * noteId のノートが使うカードを urls に置き換える。初めての URL と、まだ読めていない URL と、staleBefore より前に読んだ URL は、
-   * now に読むよう予約する。もう予約のある URL の予約は変えない
+   * noteId のノートが使うカードを urls に置き換える。このノートが使い始めた URL と、使い始めてからまだ読めていない URL と、
+   * staleBefore より前に読んだ URL は、now に読むよう予約する。前から使っている URL に予約があれば、その予約は変えない
    */
   replaceNote(noteId: string, urls: string[], at: { now: Date; staleBefore: Date }): Promise<void>;
+  /**
+   * noteId のノートが使うカードのうち、このノートが使い始めてからページを読めたもの。順は決めない。
+   * ほかのノートのために前に読んだものは返さない。すぐに返すと、ほかの人の非公開ノートにその URL があると分かる
+   */
+  listForNote(noteId: string): Promise<LinkCard[]>;
   /** 読む時刻が now までのページを、古い順に limit 件まで返す */
   listDue(now: Date, limit: number): Promise<DueLinkCard[]>;
   /**
-   * 読んだものを保存する。画像があれば、その置く前の予約を同じトランザクションで消し、前の画像の回収を予約する。
+   * 読んだものを保存する。listedAt は、この URL を取り出した listDue に渡した時刻で、カードを読んだ日時になる。画像があれば、その置く前の予約を同じトランザクションで消し、前の画像の回収を予約する。
    * image が 'keep' なら、前の画像を残す。retry があれば（画像だけを読めなかった）、その時刻に読み直し、なければ読む予約を消す。
+   * 取り出したあとにほかのノートが使い始めて入った予約（listedAt より後のもの）は、どちらの場合も残す。使い始める前に読んだ内容を見せず、読み直す回数も 0 から数えるため。
    * 読んでいる間にどのノートも使わなくなっていれば、何も保存せずに conflict。画像の回収がもう始まっていれば、何も保存せずに false
    */
   recordRead(
     url: string,
     content: Omit<LinkCardContent, 'image'> & { image: LinkCardImage | 'keep' | null },
-    at: { now: Date; retry: LinkCardRetry | null },
+    at: { listedAt: Date; retry: LinkCardRetry | null },
   ): Promise<boolean | 'conflict'>;
-  /** 読めなかったことを記録する。前に読めたものは残す */
-  recordFailed(url: string, retry: LinkCardRetry): Promise<void>;
+  /** 読めなかったことを記録する。前に読めたものは残す。取り出したあと（listedAt より後）に入った予約があれば、何も変えない */
+  recordFailed(url: string, retry: LinkCardRetry, listedAt: Date): Promise<void>;
   /** storageKey の実体を、いまのカードが使っているか */
   usesStorageKey(storageKey: string): Promise<boolean>;
 }

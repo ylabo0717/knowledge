@@ -519,6 +519,7 @@ describe('全体設定', () => {
     fileMaxMib: 100,
     uploadQuotaGib: null,
     showProfileEmail: false,
+    linkCards: true,
   };
 
   it('一度も保存していなければ、エディタの既定値はライブプレビューで、言い換えの辞書は空', async () => {
@@ -535,6 +536,7 @@ describe('全体設定', () => {
       fileMaxMib: 100,
       uploadQuotaGib: null,
       showProfileEmail: false,
+      linkCards: true,
     };
     const done = { kind: 'saved', settings: source };
     expect(await updateSiteSettings(deps, admin, source, initial)).toEqual(done);
@@ -546,7 +548,7 @@ describe('全体設定', () => {
         action: 'settings.changed',
         targetId: null,
         detail:
-          '{"defaultEditorMode":"source","searchParaphrases":[],"fileMaxMib":100,"uploadQuotaGib":null,"showProfileEmail":false}',
+          '{"defaultEditorMode":"source","searchParaphrases":[],"fileMaxMib":100,"uploadQuotaGib":null,"showProfileEmail":false,"linkCards":true}',
         at: now,
       },
     ]);
@@ -560,6 +562,7 @@ describe('全体設定', () => {
       fileMaxMib: 100,
       uploadQuotaGib: null,
       showProfileEmail: false,
+      linkCards: true,
     });
     const next: SiteSettings = {
       defaultEditorMode: 'live',
@@ -567,6 +570,7 @@ describe('全体設定', () => {
       fileMaxMib: 100,
       uploadQuotaGib: null,
       showProfileEmail: false,
+      linkCards: true,
     };
     const done = { kind: 'saved', settings: next };
     expect(await updateSiteSettings(deps, admin, next, initial)).toEqual(done);
@@ -581,11 +585,27 @@ describe('全体設定', () => {
           fileMaxMib: 100,
           uploadQuotaGib: null,
           showProfileEmail: false,
+          linkCards: true,
         },
         next,
       ),
     ).toEqual(done);
     expect(audits.map((a) => a.detail)).toEqual([JSON.stringify(next)]);
+  });
+
+  it('リンクのカードを止めるだけでも保存し、止める前に開いた画面からの保存では戻さない', async () => {
+    const { deps, saved } = withSettings(initial);
+    const stopped = { ...initial, linkCards: false };
+    expect(await updateSiteSettings(deps, admin, stopped, initial)).toEqual({
+      kind: 'saved',
+      settings: stopped,
+    });
+    const other = { ...initial, fileMaxMib: 200 };
+    expect(await updateSiteSettings(deps, admin, other, initial)).toEqual({
+      kind: 'changed',
+      current: stopped,
+    });
+    expect(saved()).toEqual(stopped);
   });
 
   it('一般の人と管理者のトークンは、読むのも変えるのも forbidden', async () => {
@@ -602,6 +622,7 @@ describe('全体設定', () => {
             fileMaxMib: 100,
             uploadQuotaGib: null,
             showProfileEmail: false,
+            linkCards: true,
           },
           initial,
         ),
@@ -617,6 +638,7 @@ describe('全体設定', () => {
       fileMaxMib: 100,
       uploadQuotaGib: null,
       showProfileEmail: false,
+      linkCards: true,
     };
     const mine: SiteSettings = {
       defaultEditorMode: 'live',
@@ -624,6 +646,7 @@ describe('全体設定', () => {
       fileMaxMib: 100,
       uploadQuotaGib: null,
       showProfileEmail: false,
+      linkCards: true,
     };
 
     it('何も変えず、いまの設定を返す。いまの設定をもとに送り直せば変わる', async () => {

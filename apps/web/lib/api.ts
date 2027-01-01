@@ -25,6 +25,7 @@ import type {
   followNews,
   introduction,
   likeState,
+  linkCard,
   linkPreview,
   listedEditSuggestion,
   loginSettings,
@@ -118,6 +119,7 @@ export type BookSummary = InferSchemaOutput<typeof bookSummary>;
 export type ManualEntry = InferSchemaOutput<typeof manualEntry>;
 export type NoteSummary = InferSchemaOutput<typeof noteSummary>;
 export type Backlink = InferSchemaOutput<typeof backlink>;
+export type LinkCard = InferSchemaOutput<typeof linkCard>;
 export type LinkPreview = InferSchemaOutput<typeof linkPreview>;
 export type NoteConnections = InferSchemaOutput<typeof noteConnections>;
 export type NoteDraft = InferSchemaOutput<typeof noteDraft>;

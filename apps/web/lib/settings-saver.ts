@@ -17,6 +17,7 @@ export const settingsKey = ({
   fileMaxMib,
   uploadQuotaGib,
   showProfileEmail,
+  linkCards,
 }: SiteSettings) =>
   JSON.stringify([
     defaultEditorMode,
@@ -24,6 +25,7 @@ export const settingsKey = ({
     fileMaxMib,
     uploadQuotaGib,
     showProfileEmail,
+    linkCards,
   ]);
 
 /**

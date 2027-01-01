@@ -74,6 +74,9 @@ const requestable = { requestable: true } as const;
 const coverage: Record<string, Coverage> = {
   announcement: requestable,
   recordUsage: HUMAN_ACTIVITY,
+  'notes.linkCards': {
+    excluded: '画面が本文のリンクをカードにするのに使う。URL は get_note の本文で読める',
+  },
   'notes.recordView': HUMAN_ACTIVITY,
   'me.unreadCount': { excluded: 'トップの切り替えに出す数。中身は list_notes の unread で読める' },
   'me.readBatches.create': READ_BY_HUMAN,

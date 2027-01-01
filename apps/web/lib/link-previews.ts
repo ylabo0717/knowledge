@@ -2,7 +2,7 @@ import { LINK_PREVIEW_MAX } from '@knowledge/contract';
 import type { Locale } from 'next-intl';
 import type { Words } from '../i18n/words';
 import type { LinkPreview } from './api';
-import { escapeHtml } from './file-cards';
+import { escapeHtml, unescapeAttribute } from './file-cards';
 import { newSearchPath } from './note-display';
 
 export interface UnavailableLink {
@@ -84,9 +84,7 @@ export function addLinkPreviewButtons(
         ? before.slice(0, open.index) + before.slice(open.index + open[0].length, -4)
         : before;
     // 属性用に逃がした記号を一度だけ戻し、検索語と一覧には元の文字を使う。
-    const name = label.replace(/&#x(22|26|27|3c|3e|60);/gi, (_, hex: string) =>
-      String.fromCodePoint(Number.parseInt(hex, 16)),
-    );
+    const name = unescapeAttribute(label);
     const { unavailable } = review;
     const anchor = `unavailable-link-${unavailable.length + 1}`;
     unavailable.push({ anchor, name });

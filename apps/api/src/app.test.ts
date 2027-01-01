@@ -176,6 +176,7 @@ describe('API', () => {
     outbox: { status: untouched, retry: untouched, oldestDueAt: untouched },
     jobs: { lastCompletedAt: untouched },
     feed: { add: untouched, list: untouched },
+    linkCards: { listForNote: untouched },
     likes: {
       add: untouched,
       remove: untouched,
@@ -549,6 +550,7 @@ describe('API', () => {
         'GET /me/tokens',
         'GET /me/tokens/{tokenId}/writes',
         'GET /me/unread-count',
+        'GET /notes/{id}/link-cards',
         'GET /notes/{id}/reader-suggestions',
         'GET /operation-requests/{id}/review',
         'PATCH /me',

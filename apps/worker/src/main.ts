@@ -27,6 +27,7 @@ import {
   PostgresSemanticIndex,
   PostgresSessionRepository,
   PostgresSettingGroupRepository,
+  PostgresSiteSettingsRepository,
   PostgresStorageCleanupRepository,
   PostgresSuggestionRepository,
   PostgresUsageEventRepository,
@@ -157,6 +158,7 @@ async function main() {
   const webhookSender = new HttpWebhookSender();
   const outbound = outboundPolicyFromEnv(process.env);
   const linkCards = new PostgresLinkCardRepository(db);
+  const siteSettings = new PostgresSiteSettingsRepository(db);
   const linkPages = new HttpLinkPageReader({ outbound });
   const settingGroups = new PostgresSettingGroupRepository(db);
   const mailSettings = {
@@ -241,6 +243,7 @@ async function main() {
   const readPages = async () => {
     const { read, failed } = await readLinkPages({
       linkCards,
+      siteSettings,
       reader: linkPages,
       storage,
       storageCleanups,

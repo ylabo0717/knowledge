@@ -1072,6 +1072,13 @@
       "when": 1798813244151,
       "tag": "0152_suggestion_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1798815534315,
+      "tag": "0153_link_cards_setting",
+      "breakpoints": true
     }
   ]
 }

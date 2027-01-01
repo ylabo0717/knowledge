@@ -10,6 +10,7 @@ import {
   MemoryFeedRepository,
   MemoryFollowRepository,
   MemoryLikeRepository,
+  MemoryLinkCardRepository,
   MemoryLoginAttemptRepository,
   MemoryLoginCodeRepository,
   MemoryMailer,
@@ -149,6 +150,7 @@ function setup(overrides: Pick<AppDeps, 'staticHtml'> = {}) {
   const storage = new MemoryObjectStorage();
   const comments = new MemoryCommentRepository(users);
   const suggestions = new MemorySuggestionRepository(users, notes);
+  const linkCards = new MemoryLinkCardRepository(users.storageCleanups);
   const settingGroups = new MemorySettingGroupRepository(users);
   let current = now;
   const app = createApp({
@@ -160,6 +162,7 @@ function setup(overrides: Pick<AppDeps, 'staticHtml'> = {}) {
     outbox: new MemoryEventOutbox([]),
     jobs: { lastCompletedAt: async () => null },
     feed: new MemoryFeedRepository(),
+    linkCards,
     likes: new MemoryLikeRepository(),
     bookmarks: new MemoryBookmarkRepository(),
     books: new MemoryBookRepository(users),
@@ -295,6 +298,7 @@ function setup(overrides: Pick<AppDeps, 'staticHtml'> = {}) {
     publish,
     storage,
     attachments,
+    linkCards,
     tokens,
     setNow,
   };
@@ -1677,5 +1681,76 @@ describe('PUT・DELETE /me/avatar と GET /avatars/{ユーザーID}', () => {
     const alice = s.user('alice');
     expect((await putAvatar(s, await alice.session(), png())).status).toBe(204);
     expect((await s.app.request(`/avatars/${alice.id}`)).status).toBe(404);
+  });
+});
+
+describe('外のサイトのリンクのカード', () => {
+  const url = 'https://a.example.com/?a=1&b=2';
+  const imageId = '0190c3a2-1111-7000-8000-00000000000c';
+  const image = `/link-cards/${imageId}`;
+  /** alice のノート。リンク先のページは読み終えている */
+  const withCard = async (visibility: 'public' | 'private' = 'public') => {
+    const s = setup();
+    const alice = await s.user('alice').session();
+    const bob = s.user('bob');
+    const id = await s.createNote(alice, { title: '参考', markdown: url, visibility });
+    await s.publish(alice, id, 0);
+    await s.linkCards.storageCleanups.reserve(`link-cards/${imageId}`, new Date(now.getTime() + 1));
+    await s.linkCards.replaceNote(id, [url], { now, staleBefore: now });
+    await s.linkCards.recordRead(
+      url,
+      {
+        title: '題',
+        description: '説明',
+        image: { id: imageId, contentType: 'image/png', width: 1200, height: 630 },
+      },
+      { listedAt: now, retry: null },
+    );
+    await s.storage.put(`link-cards/${imageId}`, pngBytes(64), 'image/png');
+    const cards = (headers: Record<string, string>) =>
+      s.app.request(`/api/v1/notes/${id}/link-cards`, { headers });
+    return { ...s, alice, bob, id, cards };
+  };
+
+  it('読めるノートのカードを、画像の URL と大きさを付けて返す', async () => {
+    const s = await withCard();
+    const res = await s.cards(await s.bob.session());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      cards: [
+        { url, title: '題', description: '説明', image: { url: image, width: 1200, height: 630 } },
+      ],
+    });
+  });
+
+  it('読めないノートは 404、トークンでは 403、ログインしていなければ 401', async () => {
+    const s = await withCard('private');
+    expect((await s.cards(s.alice)).status).toBe(200);
+    await expectProblem(await s.cards(await s.bob.session()), 404, 'NOT_FOUND');
+    await expectProblem(await s.cards(s.bob.token()), 403, 'FORBIDDEN');
+    await expectProblem(await s.cards({}), 401, 'UNAUTHORIZED');
+  });
+
+  it('管理者が止めている間は、読んであるカードも返さない', async () => {
+    const s = await withCard();
+    await s.setSettings({ linkCards: false });
+    expect(await (await s.cards(s.alice)).json()).toEqual({ cards: [] });
+  });
+
+  it('画像は、ログインした人にだけ、保存したときの形式で返す', async () => {
+    const s = await withCard();
+    const res = await s.app.request(image, { headers: s.alice });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('image/png');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('cache-control')).toBe('private, max-age=31536000, immutable');
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(pngBytes(64));
+    for (const [path, headers] of [
+      [image, {}],
+      [image.replace(/c$/, 'd'), s.alice],
+      ['/link-cards/a.png', s.alice],
+    ] as const) {
+      await expectProblem(await s.app.request(path, { headers }), 404, 'NOT_FOUND');
+    }
   });
 });

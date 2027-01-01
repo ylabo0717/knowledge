@@ -50,11 +50,17 @@ export function linkCardUrl(href: string, webOrigin: string): string | null {
 /** 公開時の変換（packages/markdown）が書く印 */
 const SLOT = /<p class="link-card-slot"><a href="([^"]*)">[^<]*<\/a><\/p>/g;
 
+/** 変換した HTML の属性の値を、書いた文字に戻す。変換が参照にするのは記号だけで、どれも 16 進の番号で書く（& は &#x26;、' は &#x27;） */
+const unescapeAttribute = (value: string): string =>
+  value.replace(/&#x([0-9a-f]+);/gi, (_, code: string) =>
+    String.fromCodePoint(Number.parseInt(code, 16)),
+  );
+
 /** 変換した HTML の中の、カードにする URL（重複なし、出現順）。先頭の LINK_CARD_MAX 件まで */
 export function linkCardUrlsIn(html: string, webOrigin: string): string[] {
   const urls = new Set<string>();
   for (const [, href = ''] of html.matchAll(SLOT)) {
-    const url = linkCardUrl(href.replaceAll('&#x26;', '&'), webOrigin);
+    const url = linkCardUrl(unescapeAttribute(href), webOrigin);
     if (url !== null) urls.add(url);
     if (urls.size === LINK_CARD_MAX) break;
   }

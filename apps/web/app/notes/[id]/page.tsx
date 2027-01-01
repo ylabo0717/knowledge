@@ -17,6 +17,7 @@ import { commentLinkPath, parseCommentLink } from '../../../lib/comment-link';
 import { firstComments } from '../../../lib/comment-pages';
 import { editorModeOf } from '../../../lib/editor-mode';
 import { getBodyWords } from '../../../lib/get-note-words';
+import { findLinkCards } from '../../../lib/link-cards';
 import { refreshMissingLinks } from '../../../lib/missing-links';
 import { ageNotice } from '../../../lib/note-age';
 import { commentHint, likeHint } from '../../../lib/note-display';
@@ -231,14 +232,17 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
   const cardApi = sharingFiles(api);
   // 本文のノートとファイルのカード、内部リンクの下見は、読む人ごとに読めるかが違うので、キャッシュの後に本人の Cookie で取って埋める。
   // カードと下見のノートはまとめて取る（閲覧に数えない）
-  const body = published.then(async (shown) =>
-    withCardsAndPreviews(
+  const body = published.then(async (shown) => {
+    // 外のサイトのリンクのカードは、ほかの取得と並べて取り始め、埋めるときに受け取る
+    const links = findLinkCards(shown.html, api.notes, id);
+    return withCardsAndPreviews(
       await refreshMissingLinks(shown.html, api.notes, words.cards, words.locale),
       cardApi,
       words,
       shown.id,
-    ),
-  );
+      links,
+    );
+  });
   // 「この節の関連」を付ける節。ボタンも本文の行の間に置くので本文と一緒に待つが、遅ければ待たずにボタンなしで出す。
   // 本文を待たずに、読めるかを確かめたときの版で取り始める。その間に公開し直されて本文が別の版になったら使わない
   const connections = connectionsInTime(

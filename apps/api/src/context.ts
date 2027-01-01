@@ -13,6 +13,7 @@ import {
   type FollowRepository,
   type JobMonitor,
   type LikeRepository,
+  type LinkCardRepository,
   type LoginAttemptRepository,
   type LoginCodeRepository,
   type LoginEnv,
@@ -76,6 +77,8 @@ export interface AppDeps extends NoteDeps {
   /** フィードの項目。API は読むだけで、書くのはジョブ処理のイベントの配信 */
   feed: FeedRepository;
   likes: LikeRepository;
+  /** 外のサイトのリンクのカード。API は読むだけで、書くのはジョブ処理 */
+  linkCards: Pick<LinkCardRepository, 'listForNote'>;
   bookmarks: BookmarkRepository;
   /** 本。ノートを読む順に並べたもの */
   books: BookRepository;

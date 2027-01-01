@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import { routeViewer } from './authenticate.js';
 import type { AppDeps } from './context.js';
 import { cachedTag, REVALIDATE } from './etag.js';
-import { problemResponse, toProblem } from './problem.js';
+import { imageNotFound } from './problem.js';
 
 /**
  * 人のアイコンの画像（GET /avatars/{ユーザーID}）。画面が <img> で読むので、/files と同じく /api/v1 の外の Hono のルートにする。
@@ -18,13 +18,7 @@ export function avatarsRoute(deps: AppDeps) {
       viewer === null
         ? ({ kind: 'none' } as const)
         : await readAvatar(deps, c.req.param('userId'), cachedTag(c));
-    if (avatar.kind === 'none') {
-      const response = problemResponse(
-        toProblem({ code: 'NOT_FOUND', status: 404, message: 'アイコンがありません' }),
-      );
-      response.headers.set('cache-control', REVALIDATE);
-      return response;
-    }
+    if (avatar.kind === 'none') return imageNotFound('アイコンがありません');
     const headers = { etag: `"${avatar.avatarId}"`, 'cache-control': REVALIDATE };
     if (avatar.kind === 'unchanged') return c.body(null, 304, headers);
     return c.body(avatar.body as Uint8Array<ArrayBuffer>, 200, {

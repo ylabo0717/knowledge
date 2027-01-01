@@ -1,6 +1,7 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import type { LinkCardRetry, NoteRepository, ObjectStorage } from '../ports/index.js';
-import { readLinkPages, reserveLinkCards } from './link-cards.js';
+import { INITIAL_SITE_SETTINGS } from './admin.js';
+import { noteLinkCards, readLinkPages, reserveLinkCards } from './link-cards.js';
 
 const URL_A = 'https://a.example.com/x?key=s3cret';
 const now = new Date('2027-01-01T10:00:00+09:00');
@@ -15,6 +16,11 @@ function png(width: number, height: number): Uint8Array {
   bytes.set([73, 69, 78, 68], 37);
   return bytes;
 }
+/** リンクのカードを使う設定か */
+const settingsOf = (linkCards: boolean) => ({
+  get: async () => ({ ...INITIAL_SITE_SETTINGS, linkCards }),
+  update: async () => false,
+});
 const ascii = (text: string) => Uint8Array.from(text, (char) => char.charCodeAt(0));
 
 /** 届いた画像と、カードに出す大きさ。出さないなら null */
@@ -116,9 +122,10 @@ oracleProperty({
     });
     let due = [{ url: URL_A, attempts }];
     const result = await readLinkPages({
+      siteSettings: settingsOf(true),
       linkCards: {
         listDue: async (at) => (at === now ? due : []),
-        recordRead: async (_url, content, { now: at, retry }) => {
+        recordRead: async (_url, content, { listedAt: at, retry }) => {
           recorded.push(content, at.toISOString(), retry && markOf(retry));
           due = [];
           return saves[save];
@@ -241,6 +248,7 @@ oracleProperty({
     const asked: string[] = [];
     const outcome = await readLinkPages({
       stopping,
+      siteSettings: settingsOf(true),
       linkCards: {
         listDue: async () => left.slice(0, 1).map((url) => ({ url, attempts: 0 })),
         recordRead: async () => {
@@ -323,6 +331,7 @@ oracleProperty({
     let asked = 0;
     const outcome = await readLinkPages({
       stopping,
+      siteSettings: settingsOf(true),
       linkCards: {
         listDue: async () => {
           taken.push(left.size);
@@ -411,6 +420,133 @@ oracleProperty({
       history: { enumerated: 'カードなし' },
       law: 'カードの予約',
       corrupt: () => [{ checkpoint: '予約', value: [['n-1', [URL_A], now.toISOString()]] }],
+    },
+  ],
+});
+
+/** ノートのカードを取りに来る人と、そのノートの公開範囲 */
+const noteStates = ['public', 'restricted', 'private', 'ゴミ箱', 'ない'] as const;
+const readers = ['持ち主', '指定した人', 'ほかの人', '管理者'] as const;
+
+oracleProperty({
+  id: 'note-link-cards',
+  owns: ['src/usecases/link-cards.ts#noteLinkCards'],
+  law: {
+    statement:
+      'カードは、そのノートを読める人にだけ、そのノートの分を返す。読めないノートは、管理者でも、ないノートと同じ答えにする。管理者が止めている間は、読めるノートでも空にする。',
+    authority: 'noteLinkCards のコメント、依頼「管理者が止められる」',
+    limits: 'カードが空か 1 件。どの URL がノートの分かは、接続口の共通テストで確かめる。',
+  },
+  histories: noteStates.flatMap((state) =>
+    readers.flatMap((reader) => [true, false].map((shown) => ({ state, reader, shown }))),
+  ),
+  label: ({ state, reader, shown }) => `${state}・${reader}・${shown ? 'カード' : 'URL'}`,
+  model: ({ state, reader, shown }) => {
+    const readable =
+      state === 'public' ||
+      (state === 'restricted' && (reader === '持ち主' || reader === '指定した人')) ||
+      (state === 'private' && reader === '持ち主');
+    if (!readable) return null;
+    return shown ? ['n-1'] : [];
+  },
+  driver: async ({ state, reader, shown }, observe) => {
+    const note =
+      state === 'ない'
+        ? null
+        : {
+            owner: { id: '持ち主' },
+            visibility: state === 'ゴミ箱' ? 'public' : state,
+            readerIds: ['指定した人'],
+            coEditorIds: [],
+            deletedAt: state === 'ゴミ箱' ? now : null,
+          };
+    const cards = await noteLinkCards(
+      {
+        notes: { findById: async () => note } as unknown as NoteRepository,
+        linkCards: {
+          // 渡されたノートの ID を題にして、どのノートの分を聞いたかを見る
+          listForNote: async (id) => [{ url: URL_A, title: id, description: null, image: null }],
+        },
+        siteSettings: settingsOf(shown),
+      },
+      { kind: 'session', userId: reader, role: reader === '管理者' ? 'admin' : 'member' },
+      'n-1',
+    ).catch((error) => [{ title: String(error) }]);
+    observe('答え', cards ? cards.map(({ title }) => title) : cards);
+  },
+  check: (_, trace, expected) =>
+    differs('答え', 'ノートのカード', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '読めないノートのカードも返す',
+      history: { enumerated: 'private・ほかの人・カード' },
+      law: 'ノートのカード',
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: ['n-1'] })),
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'link-cards-stopped',
+  owns: ['src/usecases/link-cards.ts#readLinkPages'],
+  law: {
+    statement:
+      '管理者が止めている間は、外のサイトにつながない。読む予約は残し、使う設定に戻したら読む。途中で止めたら、読み始めたものを終えてやめる。',
+    authority: '依頼「管理者が止められる」、readLinkPages のコメント',
+    limits: '7 ページ。続けて読むのは、1 ページずつか全部まとめて。',
+  },
+  // stopAt は管理者が止めるとき。0 は読み始める前、1 は最初のページを読んでいる間、null は止めない
+  histories: [0, 1, null].flatMap((stopAt) => [1, 7].map((batch) => ({ stopAt, batch }))),
+  label: ({ stopAt, batch }) =>
+    `${batch} ページずつ・${stopAt === null ? '止めない' : stopAt === 0 ? '初めから止める' : '途中で止める'}`,
+  // 途中で止めたときは、もう読み始めていた分（並べて読む 5 ページまで）だけを読む
+  model: ({ stopAt, batch }) => [stopAt === null ? 7 : stopAt === 0 ? 0 : Math.min(batch, 5), 7],
+  driver: async ({ stopAt, batch }, observe) => {
+    const due = new Set(Array.from({ length: 7 }, (_, i) => `https://${i}.example.com/`));
+    let asked = 0;
+    let on = stopAt !== 0;
+    const run = () =>
+      readLinkPages({
+        siteSettings: {
+          ...settingsOf(true),
+          get: async () => ({ ...INITIAL_SITE_SETTINGS, linkCards: on }),
+        },
+        linkCards: {
+          listDue: async () => [...due].slice(0, batch).map((url) => ({ url, attempts: 0 })),
+          recordRead: async (url) => due.delete(url),
+          recordFailed: async () => {},
+        },
+        reader: {
+          read: async () => {
+            asked++;
+            if (asked === stopAt) on = false;
+            return { kind: 'page', title: '題', description: null, image: null };
+          },
+        },
+        storage: {} as ObjectStorage,
+        storageCleanups: {
+          reserve: async () => {},
+          claimDue: async () => null,
+          release: async () => {},
+        },
+        ids: { newId: () => 'i-1' },
+        clock: { now: () => now },
+      });
+    await run();
+    const stopped = asked;
+    on = true;
+    await run();
+    observe('つないだ回数', [stopped, asked]);
+  },
+  check: (_, trace, expected) =>
+    differs('つないだ回数', '止めている間の読み取り', String(trace[0]?.value), String(expected)) ??
+    pass,
+  calibrations: [
+    {
+      name: '止めていてもつなぐ',
+      history: { enumerated: '7 ページずつ・途中で止める' },
+      law: '止めている間の読み取り',
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: [7, 7] })),
     },
   ],
 });

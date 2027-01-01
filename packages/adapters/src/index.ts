@@ -28,6 +28,7 @@ export { PostgresJobMonitor } from './jobs/postgres.js';
 export { MemoryLikeRepository } from './likes/memory.js';
 export { PostgresLikeRepository } from './likes/postgres.js';
 export { HttpLinkPageReader } from './link-cards/http.js';
+export { MemoryLinkCardRepository } from './link-cards/memory.js';
 export { PostgresLinkCardRepository } from './link-cards/postgres.js';
 export { MemoryLoginAttemptRepository } from './login-attempts/memory.js';
 export { PostgresLoginAttemptRepository } from './login-attempts/postgres.js';

@@ -115,6 +115,7 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
       送らないことにした通知のメール: 1,
       '消した Webhook': 1,
       非公開にしたメールアドレスの設定: 0,
+      読みに行くのを止めた外のサイトのリンクの設定: 1,
     });
     for (const table of [
       'sessions',
@@ -179,6 +180,31 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
       { show_profile_email: false },
     ]);
   });
+
+  it.each([
+    { previously: '止めた', shown: false, expected: false },
+    { previously: '読む', shown: true, expected: true },
+    { previously: '一度も変えていない', shown: 'missing', expected: true },
+    { previously: '列がない旧版', shown: 'legacy', expected: true },
+    { previously: '比べられない', shown: null, expected: false },
+  ])(
+    '外のサイトのリンク先を読む設定は、復元前が「$previously」なら $expected',
+    async ({ shown, expected }) => {
+      await addUser(restored.sql, ALICE, 'alice');
+      if (shown !== null) await addUser(previous.sql, ALICE, 'alice');
+      if (shown === 'legacy') {
+        await previous.sql`alter table site_settings drop column link_cards`;
+        await previous.sql`insert into site_settings (default_editor_mode, updated_at) values ('live', now())`;
+      } else if (typeof shown === 'boolean') {
+        await previous.sql`insert into site_settings (default_editor_mode, updated_at, link_cards) values ('live', now(), ${shown})`;
+      }
+      const summary = await run(shown === null ? null : previous);
+      expect(summary.読みに行くのを止めた外のサイトのリンクの設定).toBe(expected ? undefined : 1);
+      // 行がなければ初期値の「読む」で動く
+      const [settings] = await restored.sql`select link_cards from site_settings`;
+      expect(settings?.link_cards ?? true).toBe(expected);
+    },
+  );
 
   it('バックアップのあとに止めた人と、管理者から外した人を、そのままにする', async () => {
     for (const { sql } of [restored, previous]) {
