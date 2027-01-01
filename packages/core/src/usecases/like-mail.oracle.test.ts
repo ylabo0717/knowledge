@@ -37,7 +37,7 @@ for (let depth = 0, last = histories; depth < DEPTH; depth++) {
 /** どの順番でも、最後に待つ時間より長くたって、残ったメールがすべて届くまで見る */
 const settled = (history: Step[]): Step[] => [...history, '回', '回', '回'];
 
-/** 届いたメール。at は何回目のジョブで届いたか */
+/** 届いたメール。run は何回目のジョブで届いたか */
 type Sent = { run: number; target: 'ノート' | 'コメント'; count: number };
 const likeOf = {
   'bob がノートに': { target: 'ノート', by: 'bob' },
