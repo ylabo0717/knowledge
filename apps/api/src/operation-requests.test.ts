@@ -1680,6 +1680,30 @@ describe('トークンからの依頼（/operation-requests）', () => {
     expect(request.result.notes.map((note: { id: string }) => note.id)).toEqual([first.id]);
   });
 
+  it('最初に読むノートを消したあとでも、そのまま案内の文だけを直せて、選んだままのものも見せる', async () => {
+    const s = setup();
+    const alice = await s.user('alice', 'admin');
+    const id = await publishNote(s, alice, '最初に読むノート');
+    const path = '/admin/settings/site-guide';
+    const { ja, en } = await s.ok(s.call('GET', path, alice.cookie));
+    const chosen = { ja, en, startHere: { kind: 'note', id } };
+    const base = { ja, en, startHere: null };
+    await s.ok(s.call('PATCH', path, alice.cookie, { ...chosen, base }));
+    const input = { ...chosen, ja: '書き直した', base: chosen };
+    const target = async () => {
+      const asked = await s.ok(s.ask(alice.ai, 'admin.siteGuide.update', input));
+      const { target, seen } = await s.review(alice.cookie, asked.id);
+      return { target, approve: () => s.ok(s.approve(alice.cookie, asked.id, seen)) };
+    };
+    const row = { field: 'startHere', detail: id };
+    expect((await target()).target).toEqual([{ ...row, value: '最初に読むノート' }]);
+    await trashDraft(s.app, id, { authorization: alice.ai });
+    const gone = await target();
+    expect(gone.target).toEqual([{ ...row, value: id }]);
+    await gone.approve();
+    expect(await s.ok(s.call('GET', path, alice.cookie))).toMatchObject({ ja: '書き直した' });
+  });
+
   it('「まず読んでほしい」を、確かめたあとにほかの画面で変えていれば実行しない', async () => {
     const s = setup();
     const alice = await s.user('alice');

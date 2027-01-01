@@ -535,10 +535,10 @@ async function startHereRow(
 ): Promise<Target> {
   if (chosen === null) return row('startHere', null);
   const { kind, id } = chosen;
-  const { title } = await (kind === 'note'
+  const opened = await (kind === 'note'
     ? api.notes.get({ id, format: 'none' })
     : api.books.get({ id }));
-  return { ...row('startHere', title, id), page: `/${kind}s/${id}` };
+  return { ...noteRow('startHere', opened), page: `/${kind}s/${id}` };
 }
 
 async function findWebhook({ api }: Reviewing, id: string) {
@@ -676,11 +676,14 @@ const REVIEWS: {
     settingsReview(siteSettings, await api.admin.settings.get()),
   'admin.siteGuide.get': nothing,
   'admin.siteGuide.update': async (input, { api }) => {
-    const { ja, en, startHere } = await api.admin.siteGuide.get();
+    const { ja, en, startHere, startHereTitle } = await api.admin.siteGuide.get();
     const next = siteGuideInput.parse(input);
     return {
+      // 変えないときは、あとで読めなくなったものでも案内の文を直せるよう、開かない
       target: isDeepStrictEqual(startHere, next.startHere)
-        ? []
+        ? startHere === null
+          ? []
+          : [row('startHere', startHereTitle ?? startHere.id, startHere.id)]
         : [await startHereRow(api, next.startHere)],
       diffs: () => ({ ja: lineDiff(ja, next.ja), en: lineDiff(en, next.en) }),
       basis: [ja, en, startHere],

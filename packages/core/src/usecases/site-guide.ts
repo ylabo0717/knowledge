@@ -135,7 +135,7 @@ export type SiteGuideUpdateResult =
 export async function updateSiteGuide(
   deps: SiteGuideDeps &
     StartHereDeps &
-    Pick<NoteDeps, 'notes' | 'users' | 'attachments' | 'markdown'> & { clock: Clock },
+    Pick<NoteDeps, 'users' | 'attachments' | 'markdown'> & { clock: Clock },
   viewer: Viewer,
   next: SiteGuideContent,
   base: SiteGuideContent,

@@ -935,8 +935,8 @@ export const NOTE_RELATIONS_MAX = 20;
 export const RELATION_CONDITION_MAX_LENGTH = 200;
 export const RELATION_EVIDENCE_MAX_LENGTH = 500;
 
-/** 選んだノートの ID。どの書き方で送っても、同じノートなら同じ ID にする */
-const pickedNoteId = z.guid().toLowerCase();
+/** 選んだノートか本の ID。どの書き方で送っても、同じものなら同じ ID にする */
+const pickedId = z.guid().toLowerCase();
 
 /** 関係の根拠があるところ。heading は節の見出しの anchor で、最初の見出しより前なら null */
 const relationPlace = z.object({ heading: z.string().nullable(), evidence: z.string() });
@@ -960,7 +960,7 @@ export const newRelation = z
     source: newRelationPlace.strict(),
     /** revision は、根拠を読んだ相手の公開中の版 */
     target: newRelationPlace
-      .extend({ noteId: pickedNoteId, revision: z.number().int().min(1) })
+      .extend({ noteId: pickedId, revision: z.number().int().min(1) })
       .strict(),
   })
   .strict();
@@ -2144,10 +2144,10 @@ export const announcementSettingsInput = z.object({
     .max(ANNOUNCEMENT_MAX_LENGTH, `お知らせは ${ANNOUNCEMENT_MAX_LENGTH} 文字までです`),
 });
 
-/** 入力する案内（「このサイトについて」）の、1 つの言語の本文。空にすると何も書いていないページになるので断る */
 /** 使い始めた人に、最初に読んでもらうノートか本 */
-const startHere = z.object({ kind: z.enum(['note', 'book']), id: z.guid().toLowerCase() });
+const startHere = z.object({ kind: z.enum(['note', 'book']), id: pickedId });
 
+/** 入力する案内（「このサイトについて」）の、1 つの言語の本文。空にすると何も書いていないページになるので断る */
 const siteGuideMarkdown = markdownInput.refine((text) => text.trim() !== '', '本文が空です');
 
 /** 入力する案内。日本語と英語をまとめて送る */
@@ -2160,9 +2160,11 @@ export const siteGuideInput = z.object({
 /** 案内の本文（Markdown） */
 const siteGuideTexts = z.object({ ja: z.string(), en: z.string() });
 
+/** 案内のうち、管理者が変えるもの */
+const siteGuideContent = siteGuideTexts.extend({ startHere: startHere.nullable() });
+
 /** 管理画面で変える案内。defaults は初期の文面（ひな形） */
-export const siteGuideSettings = siteGuideTexts.extend({
-  startHere: startHere.nullable(),
+export const siteGuideSettings = siteGuideContent.extend({
   /** startHere の題。自分に読めなければ null */
   startHereTitle: z.string().nullable(),
   defaults: siteGuideTexts,
@@ -2880,14 +2882,14 @@ const bookTitle = z.string().trim().min(1).max(NOTE_TITLE_MAX_LENGTH);
 const bookDescription = z.string().max(BOOK_DESCRIPTION_MAX_LENGTH).transform(withLf);
 const isDistinct = (ids: string[]) => new Set(ids).size === ids.length;
 const DISTINCT_NOTES = { message: '同じノートは 1 回だけ入れられます' };
-const bookNoteIds = z.array(pickedNoteId).max(BOOK_NOTES_MAX).refine(isDistinct, DISTINCT_NOTES);
+const bookNoteIds = z.array(pickedId).max(BOOK_NOTES_MAX).refine(isDistinct, DISTINCT_NOTES);
 const bookOutline = z
   .array(
     z.discriminatedUnion('kind', [
       z.object({ kind: z.literal('heading'), title: bookTitle }),
       z.object({
         kind: z.literal('note'),
-        id: pickedNoteId,
+        id: pickedId,
         revision: z.number().int().positive().optional(),
       }),
     ]),
@@ -4660,8 +4662,8 @@ export const contract = {
           .object({
             id: z.string(),
             status: noteStatus.optional(),
-            successorId: pickedNoteId.nullish(),
-            expectedSuccessorId: pickedNoteId.nullish(),
+            successorId: pickedId.nullish(),
+            expectedSuccessorId: pickedId.nullish(),
             successorRevision: z.number().int().positive().optional(),
           })
           .refine(
@@ -4924,7 +4926,7 @@ export const contract = {
               .describe(
                 '公開と一緒に見せる相手を変えるなら、変えたあとの公開範囲と読める人（持ち主だけ。共同編集者が送ると 403）。公開と同時に変わり、公開しなければ（200 で何もしないときも）相手も変わらない。readers にいない人・無効になった人・管理者の承認を待っている人がいれば、公開せずに 404 READERS_NOT_FOUND で data.handles にその人のユーザー名を返す。public に変えるなら、以前全員に見せた版の秘密情報でも、公開する内容と同じように止める。省けば変えない',
               ),
-            expectedSuccessorId: pickedNoteId
+            expectedSuccessorId: pickedId
               .nullish()
               .describe(
                 'clearOutdated が true なら、確認した案内先のID。省略または null は案内なし。公開時に違えば 409 SUCCESSOR_CHANGED で公開せず、印も残す',
@@ -7659,7 +7661,7 @@ export const contract = {
         })
         .input(
           siteGuideInput.extend({
-            base: siteGuideTexts.extend({ startHere: startHere.nullable() }),
+            base: siteGuideContent,
           }),
         )
         .output(siteGuideSettings),

@@ -96,7 +96,7 @@ async function play({ kind, chosen, later, edited, reader }: History) {
     if (saved.kind !== 'saved') throw new Error(`文だけの変更を断った: ${saved.kind}`);
   }
   const shown = await startHereFor(deps, people[reader]);
-  return { choice: choice.kind, shown: shown && { ...shown } };
+  return { choice: choice.kind, shown };
 }
 
 const readable: Record<State, Person[]> = {

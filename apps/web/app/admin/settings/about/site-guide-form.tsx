@@ -31,7 +31,8 @@ const locales = localeSchema.options;
 const keyOf = ({ ja, en, startHere }: SiteGuideMarkdown) =>
   JSON.stringify([ja, en, startHere?.kind, startHere?.id]);
 
-const pathOf = ({ startHere }: SiteGuideMarkdown) => (startHere ? startHerePath(startHere) : '');
+const pathOf = (startHere: SiteGuideMarkdown['startHere']) =>
+  startHere ? startHerePath(startHere) : '';
 
 /** 案内を書く人。エディターの表示方式と、画像でないファイルの上限（MiB）も渡す */
 interface Writer {
@@ -49,7 +50,7 @@ export function SiteGuideForm({ initial, writer }: { initial: SiteGuideSettings;
   const [locale, setLocale] = useState<Locale>(useLocale());
   const [texts, setTexts] = useState({ ja: initial.ja, en: initial.en });
   /** 使い始めた人に出すノートか本の URL */
-  const [start, setStart] = useState(pathOf(initial));
+  const [start, setStart] = useState(pathOf(initial.startHere));
   const startHere = startHereIn(start);
   const [saved, setSaved] = useState(initial);
   const [attachments, setAttachments] = useState({ ja: SETTLED, en: SETTLED });
@@ -102,7 +103,7 @@ export function SiteGuideForm({ initial, writer }: { initial: SiteGuideSettings;
         ...locales.map((l) => ({ label: t(`body.${l}`), value: latest[l] })),
         {
           label: t('start'),
-          value: latest.startHereTitle ?? (pathOf(latest) || t('startNone')),
+          value: latest.startHereTitle ?? (pathOf(latest.startHere) || t('startNone')),
         },
       ]}
       confirm={t('confirm')}
@@ -158,11 +159,11 @@ export function SiteGuideForm({ initial, writer }: { initial: SiteGuideSettings;
             help={t('startHelp')}
             guide={
               startHere &&
-              pathOf({ ...texts, startHere }) === pathOf(saved) &&
+              pathOf(startHere) === pathOf(saved.startHere) &&
               (saved.startHereTitle === null ? (
                 t('startMissing')
               ) : (
-                <Link href={pathOf(saved)} className={textLink}>
+                <Link href={pathOf(saved.startHere)} className={textLink}>
                   {saved.startHereTitle}
                 </Link>
               ))

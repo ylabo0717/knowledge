@@ -60,11 +60,7 @@ oracleProperty({
     }
   },
   check: (_, trace, expected) =>
-    differs('読んだもの', 'ページの URL のとおり', trace[0]?.value, {
-      ...expected,
-      // 読めなかったものは、戻すものもない
-      again: expected.read && expected.again,
-    }) ?? pass,
+    differs('読んだもの', 'ページの URL のとおり', trace[0]?.value, expected) ?? pass,
   calibrations: [
     {
       name: '本をノートと読む',
