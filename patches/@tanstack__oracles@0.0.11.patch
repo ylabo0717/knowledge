@@ -1,16 +1,17 @@
 diff --git a/oracle-gaps/check.mjs b/oracle-gaps/check.mjs
-index 7467811cb75d1c64e63af143358270ccd4c1f97e..dc245791f70b1c3500b33106f5bb42c8aaa18766 100644
+index 7467811cb75d1c64e63af143358270ccd4c1f97e..6b85dee8bd22940e67ea56ec0cfd62f1e86ef6db 100644
 --- a/oracle-gaps/check.mjs
 +++ b/oracle-gaps/check.mjs
-@@ -117,6 +117,7 @@ import {
+@@ -117,6 +117,8 @@ import {
    countOnly,
    cutByTime,
    cutProgress,
 +  diffShard,
++  quickestFirst,
    firstPassFiles,
    firstPassOwners,
    judgeSequence,
-@@ -3173,6 +3174,17 @@ export default async (env) => {
+@@ -3173,6 +3175,17 @@ export default async (env) => {
            chosen.filter(({ patched }) => patched !== undefined).length,
          all,
        )
@@ -28,11 +29,98 @@ index 7467811cb75d1c64e63af143358270ccd4c1f97e..dc245791f70b1c3500b33106f5bb42c8
        log(streamLine(`note`, judgedOnly))
      }
      // The ordinary files run only with --ordinary (plan.mjs `firstPassFiles`).
+@@ -3577,6 +3590,8 @@ export default async (env) => {
+       }
+       if (again.length > 0) await runOwners(slot, again, filesOf, keysOf)
+     }
++    const quickestOwners = (st) =>
++      quickestFirst(st.targets.oracleTargets, st.targets.oracleKeys, testsIn)
+     async function evaluateGroup(group, slot) {
+       const evaluated = Date.now()
+       const states = group.map((mutant) => {
+@@ -3609,7 +3624,7 @@ export default async (env) => {
+       await runOwners(
+         slot,
+         states,
+-        (st) => st.targets.oracleTargets,
++        quickestOwners,
+         (st) => st.targets.oracleKeys,
+       )
+       // A mutant's result from its units.
+@@ -3659,7 +3674,7 @@ export default async (env) => {
+         await runOwners(
+           slot,
+           fresh,
+-          (st) => st.targets.oracleTargets,
++          quickestOwners,
+           (st) => st.targets.oracleKeys,
+         )
+         for (const st of fresh) {
+diff --git a/oracle-gaps/classify.mjs b/oracle-gaps/classify.mjs
+index 4e3c3faa93ca2b7c281a8b2dd9b1bd56090e383f..e399ab8610c347d468cc385f0bcad7c98dce0a71 100644
+--- a/oracle-gaps/classify.mjs
++++ b/oracle-gaps/classify.mjs
+@@ -459,6 +459,13 @@ function operandsOf(mutant, targets, baseline) {
+   return [...new Set(pairs)].slice(0, 3)
+ }
+ 
++// 走ったテストの結果。1 つのファイルの検査を何回かに分けて走らせると、ほかの回で走ったテストは「飛ばした」の行になる。
++// その行を後から重ねると、走ったときの観測が消えて、変わっていない観測を「変わった」（not-judged）と数えてしまう
++const ranRows = (units) =>
++  new Map(
++    units.flatMap((u) => u.rows ?? []).filter(([, row]) => row.state !== `skip`),
++  )
++
+ // A changed asserted value or a changed property observation, with no
+ // failure, is a difference that the check did not judge. In report order,
+ // not in the order the mutant's runs wrote their records.
+@@ -524,7 +531,7 @@ export function judgeMutant(
+   if (owners.size === 0) return { outcome: `uncovered` }
+   if (targets.oracleKeys.length === 0)
+     return applyObligation({ outcome: `unreached` }, listed)
+-  const rows = new Map(units.flatMap((u) => u.rows ?? []))
++  const rows = ranRows(units)
+   const compared = reachingIn(rows, targets).filter(
+     (k) => !baseline.leftOut.has(k),
+   )
+@@ -731,7 +738,7 @@ export function judgeAuthored(units, baseline, listed) {
+     return applyObligation(open, listed)
+   }
+   if (result.outcome !== `survived`) return applyObligation(result, listed)
+-  const rows = new Map(units.flatMap((u) => u.rows ?? []))
++  const rows = ranRows(units)
+   result.changedTests = changedIn(
+     rows,
+     [...rows.keys()].filter(
 diff --git a/oracle-gaps/plan.mjs b/oracle-gaps/plan.mjs
-index 7daf1be979d4ab6f99849fe61d063be58538735c..2de296fad8cdae24d9be5a0182609c4eef873dfb 100644
+index 7daf1be979d4ab6f99849fe61d063be58538735c..712180ce6d98a8bd717dcbf2a122788f40a32c2a 100644
 --- a/oracle-gaps/plan.mjs
 +++ b/oracle-gaps/plan.mjs
-@@ -367,9 +367,19 @@ export function judgeSequence({
+@@ -75,6 +75,23 @@ export function firstPassFiles({ testFiles, oracleFiles, owners, ordinary }) {
+     .sort()
+ }
+ 
++// 変異に届く検査のファイルを、その変異に届くテストが早く終わる順に並べる。1 つが落ちれば残りは走らせないので、
++// 名前の順だと、重い画面全体の検査を待ってから、その部品だけの軽い検査が見つけることになる。検出したかどうかは順番で変わらない。
++// keys はその変異に届くテスト、testsIn はファイルごとのテストと、誤りを入れずに走らせた時間（ms）
++export function quickestFirst(files, keys, testsIn) {
++  const reaching = new Set(keys)
++  const cost = new Map(
++    files.map((file) => [
++      file,
++      (testsIn.get(file) ?? []).reduce(
++        (sum, test) => sum + (reaching.has(test.key) ? test.ms : 0),
++        0,
++      ),
++    ]),
++  )
++  return [...files].sort((a, b) => cost.get(a) - cost.get(b))
++}
++
+ /**
+  * The files that run again after the first pass, in its order: every oracle
+  * file but one that failed outside its tests (it cannot judge), and an
+@@ -367,9 +384,19 @@ export function judgeSequence({
    )
  }
  

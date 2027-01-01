@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { diffShard } from '../node_modules/@tanstack/oracles/oracle-gaps/plan.mjs';
+import { judgeMutant } from '../node_modules/@tanstack/oracles/oracle-gaps/classify.mjs';
+import { diffShard, quickestFirst } from '../node_modules/@tanstack/oracles/oracle-gaps/plan.mjs';
 
 /** 変えた行数から決めた、検査ごとの分け方 */
 function shards(...changed: [lines: number | '-', path: string][]) {
@@ -71,4 +72,53 @@ it('分けた変異を合わせると、どの件数でも、もれも重なり�
 it('分け方の指定が読めなければ、黙って飛ばさずに断る', () => {
   for (const shard of ['', '1', '0/4', '5/4', '1.5/4', 'a/4', '1/b'])
     expect(diffShard([1, 2], shard), shard).toBeUndefined();
+});
+
+it('変異に届く検査は、その変異に届くテストが早く終わるファイルから走らせる', () => {
+  const tests = new Map([
+    ['画面全体', [{ key: '画面全体 > 長い', ms: 900 }]],
+    ['部品', [{ key: '部品 > 速い', ms: 5 }]],
+    [
+      '一部だけ届く',
+      [
+        { key: '一部だけ届く > 届く', ms: 50 },
+        { key: '一部だけ届く > 届かない', ms: 5000 },
+      ],
+    ],
+  ]);
+  const keys = ['画面全体 > 長い', '部品 > 速い', '一部だけ届く > 届く'];
+  const files = [...tests.keys()];
+  expect(quickestFirst(files, keys, tests)).toEqual(['部品', '一部だけ届く', '画面全体']);
+  // 時間が分からないもの（読み込んだだけで届くなど）も落とさない
+  expect(quickestFirst([...files, '知らない'], keys, tests)).toHaveLength(4);
+});
+
+it('分けて走らせた検査の、飛ばした回の記録で、走った回の観測を「変わった」ことにしない', () => {
+  const row = (key: string, observed?: string) => [
+    key,
+    observed ? { key, observed, state: 'pass' } : { key, state: 'skip' },
+  ];
+  const keys = ['a.test.ts > 速い', 'a.test.ts > 遅い'] as const;
+  const ran = { file: 'a.test.ts', seconds: 1, tests: [], setupErrors: [], unhandled: [] };
+  const judge = (slow: string) =>
+    judgeMutant(
+      { number: 1, operator: 'field-drop' },
+      {
+        owners: new Set(['a.test.ts']),
+        listed: true,
+        targets: { oracleKeys: keys, oracleTargets: ['a.test.ts'] },
+        units: [
+          { ...ran, rows: [row(keys[0], '同じ'), row(keys[1])] },
+          { ...ran, rows: [row(keys[0]), row(keys[1], slow)] },
+        ],
+        baseline: {
+          leftOut: new Set(),
+          nondeterministic: new Set(),
+          work: new Map(),
+          firstRows: new Map([row(keys[0], '同じ'), row(keys[1], '同じ')] as never),
+        },
+      },
+    );
+  expect(judge('同じ')).toMatchObject({ changedTests: [] });
+  expect(judge('違う')).toMatchObject({ changedTests: [keys[1]] });
 });
