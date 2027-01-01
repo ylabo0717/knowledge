@@ -271,6 +271,27 @@ it('共同編集のノートの行には持ち主を出し、ピン留めのボ�
   expect(shared?.textContent).not.toContain('人に読まれ');
 });
 
+it('同じ題のノートが並んでも、それぞれの番号と書き出しで見分けられる', async () => {
+  list.mockResolvedValueOnce({
+    notes: [
+      { ...memo, excerpt: null },
+      { ...memo, excerpt: null, id: 'n-2', number: 34, opening: '決まったこと' },
+    ],
+    nextCursor: null,
+    highlights: [],
+  });
+  const { list: shown } = await ownNotesView({ state: 'all' });
+  const rows = [...(await documentOf(shown)).querySelectorAll('li')].map((row) => [
+    row.textContent?.match(/準備するもの|決まったこと/)?.[0],
+    [...row.querySelectorAll('span')].find((el) => /^#\d+$/.test(el.textContent ?? ''))
+      ?.textContent,
+  ]);
+  expect(rows).toEqual([
+    ['準備するもの', '#12'],
+    ['決まったこと', '#34'],
+  ]);
+});
+
 it('読まれたノートの行に、読んだ人の数を出し、読み返した人がいれば回数も出す', async () => {
   const shownFor = async (numbers: { readers: number; views: number }) => {
     list.mockResolvedValueOnce({
