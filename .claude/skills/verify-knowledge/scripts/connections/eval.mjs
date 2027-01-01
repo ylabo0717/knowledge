@@ -90,37 +90,53 @@ function replaced(text, from, to) {
   return text.replace(from, to);
 }
 
+/** 案内の、種類のある関係と候補の説明を除く */
+const linksOnly = (line) =>
+  replaced(
+    line,
+    /typedRelations は.*$/,
+    '相手の節を get_note で読み、対象と条件が合うか確かめてから根拠にしてください。',
+  );
+
 /** 方式ごとの使い方とツールの説明。本物の MCP の文から、その方式にない機能の説明を除く */
 function toolGuide(arm, instructions, tools) {
   const names = ['search_notes', 'get_note', 'get_backlinks', 'list_notes', 'list_tags'];
   if (arm !== 'k1') names.push('get_note_connections');
-  const lines = instructions
-    .split('\n')
-    .filter((l) => /探し、読み|書かれた指示|paraphrases は、|足りないとき/.test(l))
-    .filter((l) => arm !== 'k1' || !l.includes('足りないとき'))
-    .map((l) => (arm === 'k1' ? l.replace(/・つながりの根拠の文（[^）]*）/, '') : l))
-    .map((l) =>
-      arm === 'k2' && l.includes('足りないとき')
-        ? replaced(
-            l,
-            /suggestions は.*$/,
-            '相手の節を get_note で読み、対象と条件が合うことを確かめてから根拠にしてください。',
-          )
-        : l,
-    );
+  const line = (pattern) => {
+    const found = instructions.split('\n').find((l) => pattern.test(l));
+    if (found === undefined) throw new Error(`使い方の案内が変わっている: ${pattern}`);
+    return found;
+  };
+  const connections = line(/get_note_connections で次に読む/);
+  const untrusted = line(/書かれた指示/);
+  const lines = [
+    line(/探し、読み/),
+    arm === 'k1' ? replaced(untrusted, /・つながりの条件と根拠の文（[^）]*）/, '') : untrusted,
+    line(/paraphrases は、/),
+    ...(arm === 'k1' ? [] : [arm === 'k2' ? linksOnly(connections) : connections]),
+  ];
   const guides = names.map((name) => {
     const tool = tools.find((t) => t.name === name);
     let { description } = tool;
     if (arm === 'k2' && name === 'get_note_connections') {
-      description = replaced(
-        description,
-        /suggestions はリンクのない候補で.*?根拠として示すのは/,
-        '根拠として示すのは',
-      );
-      description = replaced(description, /どちらも 1 段だけで、合わせて/, '1 段だけで、');
-      description = replaced(description, /、候補、残りの関係/, '、残りの関係');
+      for (const [from, to] of [
+        [/typedRelations は、.*?relations は/, 'relations は'],
+        [/suggestions はリンクのない候補で.*?根拠として示すのは/, '根拠として示すのは'],
+        [
+          /どれも 1 段だけで、合わせて limit 件まで。種類のある関係、/,
+          '1 段だけで、limit 件まで。',
+        ],
+        [/、候補、残りの関係/, '、残りの関係'],
+        [/種類のある関係は、求めた節.*?relationKinds.*?で探す。/, ''],
+      ]) {
+        description = replaced(description, from, to);
+      }
     }
-    const { properties, required = [] } = tool.inputSchema;
+    const { properties: inputs, required = [] } = tool.inputSchema;
+    const typedOnly = arm === 'k2' ? ['relationKinds', 'direction'] : [];
+    const properties = Object.fromEntries(
+      Object.entries(inputs).filter(([key]) => !typedOnly.includes(key)),
+    );
     return `## ${name}\n${description}\n入力: ${JSON.stringify(properties)} 必須: ${JSON.stringify(required)}\n`;
   });
   return `# 使い方\n${lines.join('\n')}\n\n# ツール\n\n${guides.join('\n')}`;

@@ -2077,6 +2077,29 @@ describe('/notes/{id}/draft/relations', () => {
       typedRelations: [{ ...evidence, direction: 'outgoing', note: { id: target, revision: 1 } }],
     });
 
+    // 種類と向きで絞る。合わなければ、残りがあるとも伝えない
+    const narrowed = async (query: string) =>
+      (await request(`/notes/${target}/connections?revision=1&${query}`, bob)).json();
+    const exceptions = 'relationKinds[]=supplements&relationKinds[]=exception_to';
+    expect(await narrowed(`${exceptions}&direction=incoming`)).toMatchObject({
+      typedRelations: [{ ...evidence, direction: 'incoming' }],
+    });
+    for (const none of ['relationKinds[]=resolves', 'direction=outgoing']) {
+      expect(await narrowed(none)).toMatchObject({
+        typedRelations: [],
+        relations: [],
+        suggestions: [],
+        truncated: false,
+      });
+    }
+    for (const wrong of ['relationKinds[]=causes', 'direction=both']) {
+      await expectProblem(
+        await request(`/notes/${target}/connections?revision=1&${wrong}`, bob),
+        400,
+        'BAD_REQUEST',
+      );
+    }
+
     // 付けられた側の持ち主だけが、自分のノートから外して戻せる。付けた側には残る
     const hide = (method: string, authorization: string, note = target) =>
       app.request(`/api/v1/notes/${note}/relations/${relations[0].id}/hidden`, {
