@@ -58,12 +58,13 @@ async function Request({ params }: Props) {
         };
   const words = await getRequestWords();
   const { t } = words;
+  const tOperation = await getTranslations('OperationNames');
   const rows = requestRows(request.operation, review, review.next ?? request.input, words);
   return (
     <>
       <p className="mt-0 wrap-anywhere">{t('from', { name: request.tokenName })}</p>
       <section aria-labelledby="request-operation">
-        <h2 id="request-operation">{t(`name.${request.operation}`)}</h2>
+        <h2 id="request-operation">{tOperation(request.operation)}</h2>
         <ClientMessages names={['OperationRequest', 'CopyButton']}>
           <RequestActions
             key={id}

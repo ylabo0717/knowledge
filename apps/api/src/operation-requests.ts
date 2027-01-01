@@ -1083,8 +1083,9 @@ export function operationRequestsRouter(
       .use(requireSession)
       .handler(async ({ context }) => ({
         requests: (await listWaitingRequests(deps, context.viewer)).map(
-          ({ id, token, expiresAt }) => ({
+          ({ id, operation, token, expiresAt }) => ({
             id,
+            operation: operation as Operation,
             tokenName: token.name,
             expiresAt: expiresAt.toISOString(),
           }),

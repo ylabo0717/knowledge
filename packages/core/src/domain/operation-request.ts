@@ -32,7 +32,10 @@ export interface OperationRequest {
 }
 
 /** 本人がまだ実行していない依頼の、並べて見せる分 */
-export type WaitingOperationRequest = Pick<OperationRequest, 'id' | 'token' | 'expiresAt'>;
+export type WaitingOperationRequest = Pick<
+  OperationRequest,
+  'id' | 'operation' | 'token' | 'expiresAt'
+>;
 
 /** expired は実行しないまま期限が切れたか、依頼したトークンが失効したもの。unknown は、実行したが結果が分からないもの */
 export type OperationRequestState = OperationRequest['saved']['state'] | 'expired' | 'unknown';

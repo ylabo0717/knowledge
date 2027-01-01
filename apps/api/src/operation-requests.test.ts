@@ -944,7 +944,9 @@ describe('トークンからの依頼（/operation-requests）', () => {
       });
       const waiting = (who: string) => s.ok(s.call('GET', '/operation-requests', who));
       const { id, tokenName, expiresAt } = asked;
-      expect(await waiting(alice.cookie)).toEqual({ requests: [{ id, tokenName, expiresAt }] });
+      expect(await waiting(alice.cookie)).toEqual({
+        requests: [{ id, operation, tokenName, expiresAt }],
+      });
       const other = await s.user('dave', 'admin');
       expect(await waiting(other.cookie)).toEqual({ requests: [] });
       expect(await s.refused(s.call('GET', '/operation-requests', alice.ai))).toEqual([

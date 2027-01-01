@@ -91,9 +91,11 @@ export function RequestActions({
   const { id, operation } = request;
   const current = answered ?? request;
 
-  // 押したボタンは消えるので、フォーカスを結果へ移す
+  // 押したボタンは消えるので、フォーカスを結果へ移す。ベルからも、終えた依頼を消す
   useEffect(() => {
-    if (answered !== null) outcome.current?.focus();
+    if (answered === null) return;
+    outcome.current?.focus();
+    waitingRequests.reload();
   }, [answered]);
 
   const reason = ({ code, message, data }: Problem) =>
@@ -138,7 +140,6 @@ export function RequestActions({
     setSecret(issued);
     setConfirmed(children);
     setAnswered(done);
-    waitingRequests.reload();
     if (done.state === 'succeeded') {
       followUp(done);
     }
@@ -151,7 +152,6 @@ export function RequestActions({
     else {
       setConfirmed(children);
       setAnswered(result.data);
-      waitingRequests.reload();
     }
   }
 

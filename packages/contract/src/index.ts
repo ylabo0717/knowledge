@@ -4242,6 +4242,7 @@ export const operationRequest = z.object({
 /** 本人がまだ実行していない依頼。どの画面からも気づいて開けるよう、画面が並べる */
 export const waitingOperationRequest = operationRequest.pick({
   id: true,
+  operation: true,
   tokenName: true,
   expiresAt: true,
 });

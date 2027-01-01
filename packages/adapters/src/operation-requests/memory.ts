@@ -54,7 +54,7 @@ export class MemoryOperationRequestRepository implements OperationRequestReposit
       .filter((request) => operationRequestState(request, now) === 'pending')
       .toSorted((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : -1))
       .slice(0, limit)
-      .map(({ id, token, expiresAt }) => ({ id, token, expiresAt }));
+      .map(({ id, operation, token, expiresAt }) => ({ id, operation, token, expiresAt }));
   }
 
   async cancel(id: string): Promise<OperationRequest | null> {

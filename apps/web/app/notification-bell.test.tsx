@@ -236,17 +236,36 @@ it('同じノートの通知が複数あっても、押した行だけ既読に�
 });
 
 it('待っている AI からの依頼を、すべて既読にしても残し、開いたときと 1 分ごとに読み直す', async () => {
-  api.requests = [{ id: 'r-1', tokenName: 'エージェント', expiresAt: '2026-12-22T01:30:00Z' }];
+  const waiting = { tokenName: 'エージェント', expiresAt: '2026-12-22T01:30:00Z' };
+  api.requests = [
+    { id: 'r-1', operation: 'notes.publish', ...waiting },
+    { id: 'r-2', operation: 'me.exportZip', ...waiting },
+  ];
   await act(async () => vi.advanceTimersByTime(RECOUNT_MS));
-  expect(bell()?.getAttribute('aria-label')).toBe('通知（未読 1 件、AI からの依頼 1 件）');
+  expect(bell()?.getAttribute('aria-label')).toBe('通知（未読 1 件、AI からの依頼 2 件）');
   await act(async () => bell()?.click());
-  const request = () => document.querySelector('a[href="/requests/r-1"]')?.textContent;
-  expect(request()).toContain('「エージェント」からの依頼');
+  const request = (id = 'r-1') => document.querySelector(`a[href="/requests/${id}"]`)?.textContent;
+  expect(request()).toMatch(/^ノートを公開「エージェント」からの依頼/);
+  // 同じトークンからの依頼でも、何をするかで見分けられる
+  expect(request('r-2')).toMatch(/^自分のノートの ZIP を渡す「エージェント」からの依頼/);
   await act(async () => button('すべて既読にする')?.click());
-  expect(bell()?.getAttribute('aria-label')).toBe('通知（AI からの依頼 1 件）');
+  expect(bell()?.getAttribute('aria-label')).toBe('通知（AI からの依頼 2 件）');
   expect(request()).toBeDefined();
   api.requests = [];
   await act(async () => vi.advanceTimersByTime(RECOUNT_MS));
   expect(bell()?.getAttribute('aria-label')).toBe('通知');
   expect(request()).toBeUndefined();
+});
+
+it('開く前にポインターを載せたときから、待っている依頼を読む', async () => {
+  api.requests = [
+    {
+      id: 'r-1',
+      operation: 'notes.publish',
+      tokenName: 'エージェント',
+      expiresAt: '2026-12-22T01:30:00Z',
+    },
+  ];
+  await act(async () => bell()?.dispatchEvent(new MouseEvent('pointerover', { bubbles: true })));
+  expect(bell()?.getAttribute('aria-label')).toBe('通知（未読 1 件、AI からの依頼 1 件）');
 });

@@ -177,9 +177,18 @@ it('発行した画面を開いたままつなぐと、読み直さなくても�
     tokens.list.mockResolvedValue({ tokens: [{ id, lastUsedAt }] });
   used('branch-1', null);
   await act(async () => name.form?.requestSubmit());
-  const text = () => document.querySelector('[role=status]')?.textContent;
+  // 発行した値の知らせとは別に知らせる。同じ中に入れると、値まで読み上げ直される
+  const [issued, connection] = document.querySelectorAll('[role=status]');
+  expect(issued?.textContent).toContain('issued-secret');
+  expect(issued?.contains(connection ?? null)).toBe(false);
+  const text = () => connection?.textContent;
   expect(text()).toContain('接続を待っています');
-  used('other', '2026-12-22T01:00:00Z');
+  tokens.list.mockResolvedValue({
+    tokens: [
+      { id: 'branch-1', lastUsedAt: null },
+      { id: 'other', lastUsedAt: '2026-12-22T01:00:00Z' },
+    ],
+  });
   await act(async () => vi.advanceTimersByTime(5_000));
   expect(text()).not.toContain('接続できました');
   tokens.list.mockRejectedValueOnce(new TypeError('Failed to fetch'));
@@ -190,6 +199,30 @@ it('発行した画面を開いたままつなぐと、読み直さなくても�
   await act(async () => vi.advanceTimersByTime(5_000));
   expect(text()).toContain('接続できました');
   expect(reread).toHaveBeenCalledOnce();
+  const asked = tokens.list.mock.calls.length;
+  await act(async () => vi.advanceTimersByTime(60_000));
+  expect(tokens.list).toHaveBeenCalledTimes(asked);
+  vi.useRealTimers();
+});
+
+it('発行したトークンを失効させたら、接続を待つ知らせを消し、調べるのをやめる', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  tokens.list.mockResolvedValue({ tokens: [{ id: 'branch-1', lastUsedAt: null }] });
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <IssueToken admin={false} />
+      </WithMessages>,
+    ),
+  );
+  const name = document.querySelector<HTMLInputElement>('input[name=name]');
+  if (name === null) throw new Error('名前の欄がない');
+  name.value = '連携';
+  await act(async () => name.form?.requestSubmit());
+  expect(document.body.textContent).toContain('接続を待っています');
+  tokens.list.mockResolvedValue({ tokens: [] });
+  await act(async () => vi.advanceTimersByTime(5_000));
+  expect(document.body.textContent).not.toContain('接続を待っています');
   const asked = tokens.list.mock.calls.length;
   await act(async () => vi.advanceTimersByTime(60_000));
   expect(tokens.list).toHaveBeenCalledTimes(asked);

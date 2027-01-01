@@ -86,6 +86,7 @@ export class PostgresOperationRequestRepository implements OperationRequestRepos
     return this.db
       .select({
         id: operationRequests.id,
+        operation: operationRequests.operation,
         token: TOKEN,
         expiresAt: operationRequests.expiresAt,
       })

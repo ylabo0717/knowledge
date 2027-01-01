@@ -40,7 +40,7 @@ type Items =
 
 /**
  * ヘッダーのベル。未読の通知の数を（フォロー中の新着だけなら青い点を）重ね、押すと新しい通知を並べる。通知を選ぶか「すべて既読にする」まで数を残す。
- * 通知はポインターを載せたときとフォーカスしたときに先に読み始め、開くたびに読み直す（ヘッダーのメニューと同じ）。
+ * 通知と依頼はポインターを載せたときとフォーカスしたときに先に読み始め、開くたびに読み直す（ヘッダーのメニューと同じ）。
  * AI からの依頼が本人の実行を待っていれば、その数も足し、一覧の上に並べる。「すべて既読にする」では消えず、実行か取り消しを終えるか、期限が切れると消える。
  * ログインしていなければ（数えられなければ）出さない。数えるまでは場所だけを取り、出たときに並びをずらさない
  */
@@ -75,6 +75,10 @@ export function NotificationBell() {
   useSeen(open ? shown : undefined);
 
   if (unseen === 'unavailable') return null;
+  function read() {
+    load();
+    waitingRequests.reload();
+  }
   const unread = unseen === 'loading' ? null : unseenBadge(unseen.unread);
   const badge = unseen === 'loading' ? null : unseenBadge(unseen.unread + waiting.length);
   // 自分宛てではないので数にせず、自分宛ての通知がないときだけ点で示す
@@ -87,10 +91,7 @@ export function NotificationBell() {
         onOpenChange={(next) => {
           setOpen(next);
           clearError();
-          if (next) {
-            load();
-            waitingRequests.reload();
-          }
+          if (next) read();
         }}
       >
         <PopoverTrigger
@@ -105,8 +106,8 @@ export function NotificationBell() {
                   ? t('bellFollowed')
                   : t('title')
           }
-          onPointerEnter={load}
-          onFocus={load}
+          onPointerEnter={read}
+          onFocus={read}
         >
           <BellIcon className="size-5" />
         </PopoverTrigger>
@@ -202,22 +203,26 @@ function WaitingRequests({
   onOpen: () => void;
 }) {
   const t = useTranslations('Notifications');
+  const tOperation = useTranslations('OperationNames');
   const { formatDateTime } = useNoteWords();
   return (
     <section aria-labelledby="waiting-requests" className="grid min-w-0 grid-cols-1 gap-1">
       <h2 id="waiting-requests" className="m-0 text-body">
         {t('requests')}
       </h2>
-      <ul className="-mx-2 my-0 grid list-none grid-cols-1 p-0">
-        {requests.map(({ id, tokenName, expiresAt }) => (
+      {/* 依頼が多いときは、この中だけを送って見る。下の通知を押し出さない */}
+      <ul className="-mx-2 my-0 grid max-h-60 list-none grid-cols-1 overflow-y-auto p-0">
+        {requests.map(({ id, operation, tokenName, expiresAt }) => (
           <li key={id}>
             <Link
               href={`/requests/${encodeURIComponent(id)}`}
               onClick={onOpen}
               className="grid rounded-card p-2 text-fg no-underline hover:bg-subtle-bg hover:no-underline"
             >
-              <span className="wrap-anywhere font-bold">{t('request', { name: tokenName })}</span>
-              <span className={hint}>{t('requestUntil', { at: formatDateTime(expiresAt) })}</span>
+              <span className="wrap-anywhere font-bold">{tOperation(operation)}</span>
+              <span className={`${hint} wrap-anywhere`}>
+                {t('requestUntil', { name: tokenName, at: formatDateTime(expiresAt) })}
+              </span>
             </Link>
           </li>
         ))}

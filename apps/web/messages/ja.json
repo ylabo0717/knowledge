@@ -229,8 +229,7 @@
     "bellUnread": "通知（未読 {badge} 件）",
     "bellRequests": "通知（{unread, select, none {} other {未読 {unread} 件、}}AI からの依頼 {requests} 件）",
     "requests": "確認を待っている AI からの依頼",
-    "request": "「{name}」からの依頼",
-    "requestUntil": "{at} まで実行できます",
+    "requestUntil": "「{name}」からの依頼・{at} まで実行できます",
     "bellFollowed": "通知（フォロー中の新着あり）",
     "title": "通知",
     "readAll": "すべて既読にする",
@@ -2732,115 +2731,115 @@
     "stillPublished": "戻すのは下書きです。公開中の内容は、公開し直すまで変わりません。",
     "publishAgain": "トークンで書き込んだ内容が、まだ公開されています。編集画面で下書きを確認して、公開し直してください。"
   },
+  "OperationNames": {
+    "announcement": "お知らせを渡す",
+    "auth": {
+      "logout": "ログアウト"
+    },
+    "me": {
+      "avatar": {
+        "delete": "アイコンの画像を削除",
+        "set": "アイコンの画像を変更"
+      },
+      "pickNotes": "「まず読んでほしい」のノートを変更",
+      "tokens": {
+        "create": "API トークンを発行",
+        "list": "API トークンの一覧を渡す",
+        "revert": "トークンで書き込んだ内容を戻す",
+        "revoke": "API トークンを失効",
+        "writes": "トークンで書き込んだノートの一覧を渡す"
+      },
+      "update": "プロフィールと設定を変更",
+      "exportZip": "自分のノートの ZIP を渡す"
+    },
+    "notes": {
+      "purge": "ノートを完全に削除",
+      "takeOver": "編集を引き継ぐ",
+      "addReader": "ノートを読める人を追加",
+      "changeVisibility": "ノートの公開範囲を変更",
+      "publish": "ノートを公開",
+      "exportZip": "全員の公開ノートの ZIP を渡す"
+    },
+    "admin": {
+      "auditLogs": "監査ログを渡す",
+      "notes": {
+        "get": "管理者としてノートの内容を渡す"
+      },
+      "users": {
+        "approve": "ユーザーを承認",
+        "disable": "ユーザーを無効にする",
+        "enable": "ユーザーを有効に戻す",
+        "list": "ユーザーの一覧を渡す",
+        "reject": "ユーザーを却下",
+        "revokeAccess": "ユーザーのログインとトークンを失効",
+        "transferNotes": "ユーザーのノートと本を引き継ぐ",
+        "transferPreview": "引き継げるノートと本の一覧を渡す",
+        "update": "ユーザーの役割を変更"
+      },
+      "announcement": {
+        "get": "お知らせの設定を渡す",
+        "update": "お知らせを変更"
+      },
+      "loginSettings": {
+        "get": "ログインの設定を渡す",
+        "update": "ログインの設定を変更"
+      },
+      "mailSettings": {
+        "get": "メールの設定を渡す",
+        "test": "テストメールを送信",
+        "update": "メールの設定を変更"
+      },
+      "mailTemplates": {
+        "list": "メールの文面の一覧を渡す",
+        "preview": "メールの文面のプレビューを渡す",
+        "update": "メールの文面を変更"
+      },
+      "semanticSearchSettings": {
+        "check": "意味検索の接続を確認",
+        "get": "意味検索の設定を渡す",
+        "update": "意味検索の設定を変更"
+      },
+      "settings": {
+        "get": "全体設定を渡す",
+        "update": "全体設定を変更"
+      },
+      "siteGuide": {
+        "get": "「このサイトについて」の案内を渡す",
+        "update": "「このサイトについて」の案内を変更"
+      },
+      "ssoSettings": {
+        "check": "SSO の接続を確認",
+        "get": "SSO の設定を渡す",
+        "update": "SSO の設定を変更"
+      },
+      "usageRecords": {
+        "get": "利用状況の記録の設定を渡す",
+        "update": "利用状況の記録の設定を変更"
+      },
+      "attachments": {
+        "usage": "添付ファイルの使用量を渡す"
+      },
+      "deliveries": {
+        "get": "配信の状態を渡す",
+        "retry": "イベントの配信を再実行"
+      },
+      "semanticIndex": {
+        "get": "意味検索の索引の状態を渡す",
+        "retry": "意味検索の埋め込みを再実行"
+      },
+      "version": "knowledge のバージョンを渡す",
+      "webhooks": {
+        "create": "Webhook の送り先を追加",
+        "delete": "Webhook の送り先を削除",
+        "list": "Webhook の送り先の一覧を渡す",
+        "retry": "Webhook を再送",
+        "rotateSecret": "Webhook の署名の値を交換"
+      }
+    }
+  },
   "OperationRequest": {
     "title": "依頼の確認",
     "from": "「{name}」で接続している AI エージェントなどからの依頼です。心当たりがなければ、キャンセルしてください。",
-    "name": {
-      "announcement": "お知らせを渡す",
-      "auth": {
-        "logout": "ログアウト"
-      },
-      "me": {
-        "avatar": {
-          "delete": "アイコンの画像を削除",
-          "set": "アイコンの画像を変更"
-        },
-        "pickNotes": "「まず読んでほしい」のノートを変更",
-        "tokens": {
-          "create": "API トークンを発行",
-          "list": "API トークンの一覧を渡す",
-          "revert": "トークンで書き込んだ内容を戻す",
-          "revoke": "API トークンを失効",
-          "writes": "トークンで書き込んだノートの一覧を渡す"
-        },
-        "update": "プロフィールと設定を変更",
-        "exportZip": "自分のノートの ZIP を渡す"
-      },
-      "notes": {
-        "purge": "ノートを完全に削除",
-        "takeOver": "編集を引き継ぐ",
-        "addReader": "ノートを読める人を追加",
-        "changeVisibility": "ノートの公開範囲を変更",
-        "publish": "ノートを公開",
-        "exportZip": "全員の公開ノートの ZIP を渡す"
-      },
-      "admin": {
-        "auditLogs": "監査ログを渡す",
-        "notes": {
-          "get": "管理者としてノートの内容を渡す"
-        },
-        "users": {
-          "approve": "ユーザーを承認",
-          "disable": "ユーザーを無効にする",
-          "enable": "ユーザーを有効に戻す",
-          "list": "ユーザーの一覧を渡す",
-          "reject": "ユーザーを却下",
-          "revokeAccess": "ユーザーのログインとトークンを失効",
-          "transferNotes": "ユーザーのノートと本を引き継ぐ",
-          "transferPreview": "引き継げるノートと本の一覧を渡す",
-          "update": "ユーザーの役割を変更"
-        },
-        "announcement": {
-          "get": "お知らせの設定を渡す",
-          "update": "お知らせを変更"
-        },
-        "loginSettings": {
-          "get": "ログインの設定を渡す",
-          "update": "ログインの設定を変更"
-        },
-        "mailSettings": {
-          "get": "メールの設定を渡す",
-          "test": "テストメールを送信",
-          "update": "メールの設定を変更"
-        },
-        "mailTemplates": {
-          "list": "メールの文面の一覧を渡す",
-          "preview": "メールの文面のプレビューを渡す",
-          "update": "メールの文面を変更"
-        },
-        "semanticSearchSettings": {
-          "check": "意味検索の接続を確認",
-          "get": "意味検索の設定を渡す",
-          "update": "意味検索の設定を変更"
-        },
-        "settings": {
-          "get": "全体設定を渡す",
-          "update": "全体設定を変更"
-        },
-        "siteGuide": {
-          "get": "「このサイトについて」の案内を渡す",
-          "update": "「このサイトについて」の案内を変更"
-        },
-        "ssoSettings": {
-          "check": "SSO の接続を確認",
-          "get": "SSO の設定を渡す",
-          "update": "SSO の設定を変更"
-        },
-        "usageRecords": {
-          "get": "利用状況の記録の設定を渡す",
-          "update": "利用状況の記録の設定を変更"
-        },
-        "attachments": {
-          "usage": "添付ファイルの使用量を渡す"
-        },
-        "deliveries": {
-          "get": "配信の状態を渡す",
-          "retry": "イベントの配信を再実行"
-        },
-        "semanticIndex": {
-          "get": "意味検索の索引の状態を渡す",
-          "retry": "意味検索の埋め込みを再実行"
-        },
-        "version": "knowledge のバージョンを渡す",
-        "webhooks": {
-          "create": "Webhook の送り先を追加",
-          "delete": "Webhook の送り先を削除",
-          "list": "Webhook の送り先の一覧を渡す",
-          "retry": "Webhook を再送",
-          "rotateSecret": "Webhook の署名の値を交換"
-        }
-      }
-    },
     "effect": {
       "announcement": "管理者からのお知らせの内容を、依頼元に渡します。",
       "auth": {

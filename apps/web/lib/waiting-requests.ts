@@ -5,7 +5,7 @@ import { newestRead } from './newest-read';
  * 本人の実行を待っている依頼の置き場。ヘッダーのベルが 1 分ごとと開いたときに読み直し、依頼の画面は、実行か取り消しを終えたら読み直させる。
  * 読めなければ、前に読んだものを残す。期限が切れたものは、次に読み直したときに消える
  */
-export function createWaitingRequests(read: () => Promise<{ requests: WaitingRequest[] }>) {
+function createWaitingRequests() {
   let current: readonly WaitingRequest[] = [];
   const listeners = new Set<() => void>();
   return {
@@ -15,7 +15,7 @@ export function createWaitingRequests(read: () => Promise<{ requests: WaitingReq
       return () => listeners.delete(listener);
     },
     reload: newestRead(
-      read,
+      () => browserApi.operationRequests.waiting(),
       ({ requests }) => {
         if (current.length === 0 && requests.length === 0) return;
         current = requests;
@@ -26,4 +26,4 @@ export function createWaitingRequests(read: () => Promise<{ requests: WaitingReq
   };
 }
 
-export const waitingRequests = createWaitingRequests(() => browserApi.operationRequests.waiting());
+export const waitingRequests = createWaitingRequests();

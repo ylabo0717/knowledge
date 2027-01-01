@@ -152,7 +152,12 @@ export function describeOperationRequestRepository(
     it('待っている依頼を、本人の分だけ新しい順に並べる。始めたもの、終わったもの、期限ちょうどのもの、トークンが失効したものは並べない', async () => {
       const { repository, asked, make, token, request, insertToken, revoke } = await setup();
       const newer = await make({ ...asked, operation: 'me.exportZip', createdAt: soon });
-      const waiting = ({ id, token, expiresAt }: typeof newer) => ({ id, token, expiresAt });
+      const waiting = ({ id, operation, token, expiresAt }: typeof newer) => ({
+        id,
+        operation,
+        token,
+        expiresAt,
+      });
       const list = (at = soon, limit = PLENTY) => repository.listWaiting(token.userId, at, limit);
       expect(await list()).toEqual([waiting(newer), waiting(request)]);
       expect(await list(soon, 1)).toEqual([waiting(newer)]);
