@@ -757,6 +757,26 @@ function isSharedWith(note: NoteAccessInfo, userId: string): boolean {
   }
 }
 
+/** 公開範囲とゴミ箱の変更 change をすると、それまで読めなかった人が読めるようになるか（管理者として読む場合は数えない） */
+export function widensAudience(
+  current: Pick<NoteDraft, 'ownerId' | 'visibility' | 'readers' | 'coEditors' | 'deletedAt'>,
+  change: Pick<NoteAccessInfo, 'visibility' | 'readerIds' | 'coEditorIds'> & {
+    trash: object | null;
+  },
+): boolean {
+  if (change.trash !== null || change.visibility === 'private') return false;
+  if (change.visibility === 'public') {
+    return current.deletedAt !== null || current.visibility !== 'public';
+  }
+  const access = {
+    ...current,
+    published: true,
+    readerIds: current.readers.map(({ id }) => id),
+    coEditorIds: current.coEditors.map(({ id }) => id),
+  };
+  return [...change.readerIds, ...change.coEditorIds].some((id) => !isListedFor(access, id));
+}
+
 /** ゴミ箱になく公開されている、ログインした誰もが読めるノートか */
 export function isPublic(note: NoteAccessInfo): boolean {
   return note.deletedAt === null && note.visibility === 'public';

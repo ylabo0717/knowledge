@@ -153,6 +153,32 @@ export function describeNoteViewRepository(
         expect(await f.repository.readNoteIds(reader)).toEqual([]);
       });
 
+      it('まとめて既読にすると、いま同じまとまりにある数を返す。送り直しても増えず、もう読んだノートは数えない', async () => {
+        const f = await create();
+        const [alice, bob, batch, later, n, m, o] = [id(), id(), id(), id(), id(), id(), id()];
+        await f.repository.markRead(alice, n);
+        expect(await f.repository.markAllRead(alice, [n, m], batch)).toBe(1);
+        expect(await f.repository.markAllRead(alice, [m], batch)).toBe(1);
+        expect(await f.repository.markAllRead(alice, [], batch)).toBe(1);
+        expect(await f.repository.markAllRead(alice, [m, o], later)).toBe(1);
+        expect((await f.repository.readNoteIds(alice)).toSorted()).toEqual([n, m, o].toSorted());
+        expect(await f.repository.readNoteIds(bob)).toEqual([]);
+        expect(await f.recorded()).toEqual([]);
+      });
+
+      it('まとめて既読にしたのを戻すと、そのまとまりだけが既読でなくなる。そのあとに読んだノートは既読のまま残る', async () => {
+        const f = await create();
+        const [alice, bob, batch, other, n, m, o] = [id(), id(), id(), id(), id(), id(), id()];
+        await f.repository.markAllRead(alice, [n, m], batch);
+        await f.repository.markAllRead(alice, [o], other);
+        await f.repository.markAllRead(bob, [n], batch);
+        await f.repository.markRead(alice, m);
+        await f.repository.undoReadAll(alice, batch);
+        await f.repository.undoReadAll(alice, batch);
+        expect((await f.repository.readNoteIds(alice)).toSorted()).toEqual([m, o].toSorted());
+        expect(await f.repository.readNoteIds(bob)).toEqual([n]);
+      });
+
       it('ノートの記録をまとめて消すと、そのノートの既読だけが、だれの分もなくなる', async () => {
         const f = await create();
         const [alice, bob, purged, other] = [id(), id(), id(), id()];
