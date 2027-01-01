@@ -9,6 +9,7 @@ import {
   type AutosaveEvent,
   type AutosaveState,
   initialAutosave,
+  newAutosave,
   type SaveRequest,
   transition,
 } from '../../lib/autosave';
@@ -185,6 +186,8 @@ function expected({ attached, now = attached, moves, fails, typed }: Given) {
     });
   }
   return {
+    // 保存するまで、関係を付ける下書きがない
+    作る前: '',
     閉じている: {
       trigger: triggerOf(attached),
       opens: attached.length > 0,
@@ -241,11 +244,7 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
     }
     return { relations: server.ids.map(relation) };
   });
-  let state: AutosaveState = initialAutosave(current('元'));
-  if (now !== attached) {
-    server.version++;
-    server.ids = now;
-  }
+  let state: AutosaveState = newAutosave('新規');
   let request: SaveRequest | null = null;
   const sent: string[] = [];
   const fired: string[] = [];
@@ -285,6 +284,13 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
   const press = (button: Element | null | undefined) =>
     settle(() => (button as HTMLElement).click());
   try {
+    await settle(render);
+    const unsaved = host.textContent;
+    state = initialAutosave(current('元'));
+    if (now !== attached) {
+      server.version++;
+      server.ids = now;
+    }
     if (typed) state = transition(state, { type: 'edited', draft: draft('続き') }).state;
     await settle(render);
     const closed = seen();
@@ -344,6 +350,7 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
     fired.length = 0;
     if (close) await press(close);
     return {
+      作る前: unsaved,
       閉じている: closed,
       読み込み中: loading,
       入力を保存してから: saves,
