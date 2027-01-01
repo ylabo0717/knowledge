@@ -105,9 +105,14 @@ function restoreCards(body: HTMLElement, origin: string): void {
     a.setAttribute('href', href);
     return a;
   };
+  /** カードは塊なので、並びの中では段落にする。リンクだけを置くと、続けて並んだカードが 1 つの段落につながり、公開してもカードや動画にならない */
+  const restore = (card: Element, a: HTMLElement) =>
+    card.replaceWith(
+      card.parentElement?.childElementCount === 1 ? a : create(body.ownerDocument, 'p', a),
+    );
   for (const card of body.querySelectorAll('a.note-card, .external-video')) {
     const href = card.getAttribute('href') ?? card.querySelector('a')?.getAttribute('href') ?? '';
-    card.replaceWith(link(href, href));
+    restore(card, link(href, href));
   }
   for (const anchor of body.querySelectorAll('a[data-file-href]')) {
     const href = anchor.getAttribute('data-file-href');
@@ -127,7 +132,7 @@ function restoreCards(body: HTMLElement, origin: string): void {
       image.setAttribute('src', url);
       image.setAttribute('alt', label);
       card.replaceWith(create(body.ownerDocument, 'p', image));
-    } else card.replaceWith(link(url, label));
+    } else restore(card, link(url, label));
   }
   // ファイル名の付いたコードブロック（```ts:src/app.ts）。名前は言語のあとに戻す（rich-markdown.ts が読む）
   for (const filename of body.querySelectorAll('.code-block > .code-filename')) {

@@ -62,6 +62,10 @@ const forms: Record<string, { write: (url: string) => string; title?: string | n
   説明を付けたリンク: { write: (url) => `[動画](${url})` },
   リスト: { write: (url) => `- ${url}` },
   文字の付いた埋め込みコード: { write: (url) => `<iframe src="${url}"></iframe> 大事な文` },
+  画像の付いた埋め込みコード: {
+    write: (url) =>
+      `<div><iframe src="${url}"></iframe><img src="https://example.com/a.png"></div>`,
+  },
   '2 つ続けた埋め込みコード': { write: (url) => `<iframe src="${url}"></iframe>`.repeat(2) },
   コードブロック: { write: (url) => `\`\`\`\n${url}\n\`\`\`` },
 };

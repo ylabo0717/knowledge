@@ -538,6 +538,18 @@ describe('このサービスの読む画面からのコピー', () => {
       'SharePoint の動画',
       '## 手順\n\nhttps://contoso.sharepoint.com/sites/Team/_layouts/15/embed.aspx?UniqueId=c47b25e8-1111-4000-8000-00000000abcd',
     ],
+    [
+      '続けた動画',
+      '## 手順\n\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ\n\nhttps://www.youtube.com/watch?v=aaaaaaaaaaa',
+    ],
+    [
+      '続けたノートのカード',
+      `## 手順\n\nhttps://knowledge.example/notes/${NOTE}\n\nhttps://knowledge.example/notes/${NOTE}`,
+    ],
+    [
+      '続けたファイルのカード',
+      `## 資料\n\n[会計](/files/${HTML}/report.html)\n\n[会計](/files/${HTML}/report.html)`,
+    ],
     ['別名の HTML', `[会計](/files/${HTML}/report.html)`],
     ['埋め込んだ別名の HTML', `![会計](/files/${HTML}/report.html)`],
     [

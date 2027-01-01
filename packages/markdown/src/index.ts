@@ -564,25 +564,29 @@ const VIDEO_CODE_MAX_LENGTH = 4000;
 /** 同じく、タグの数の上限。SharePoint のコードは 6 個。閉じていないタグを重ねた HTML は、短くても何万もの節の木になる */
 const VIDEO_CODE_MAX_TAGS = 10;
 
+/** 埋め込みコードが iframe を包む要素 */
+const VIDEO_CODE_WRAPPERS = new Set(['div', 'p', 'span']);
+
 /** YouTube の埋め込みコードが、どの動画にも付ける名前 */
 const YOUTUBE_DEFAULT_TITLE = 'YouTube video player';
 
-/** HTML が、外部の動画の iframe 1 つだけの埋め込みコードなら、その動画のページの URL と名前。ほかの文字があれば、消さないよう動画にしない */
+/** HTML が、外部の動画の iframe 1 つだけの埋め込みコードなら、その動画のページの URL と名前。ほかの文字や画像などがあれば、消さないよう動画にしない */
 function videoCode(source: string): { url: string; title: string } | undefined {
   if (source.length > VIDEO_CODE_MAX_LENGTH || !/<iframe\s/i.test(source)) return undefined;
   if (source.split('<').length > VIDEO_CODE_MAX_TAGS + 1) return undefined;
   const frames: Element[] = [];
-  let text = '';
+  let hasOther = false;
   visit(fromHtml(source, { fragment: true }), (node) => {
     // iframe の中は、枠を出せないブラウザーのための文字
     if (node.type === 'element' && node.tagName === 'iframe') {
       frames.push(node);
       return SKIP;
     }
-    if (node.type === 'text') text += node.value;
+    if (node.type === 'text') hasOther ||= node.value.trim() !== '';
+    if (node.type === 'element') hasOther ||= !VIDEO_CODE_WRAPPERS.has(node.tagName);
   });
   const [frame] = frames;
-  if (frame === undefined || frames.length > 1 || text.trim() !== '') return undefined;
+  if (frame === undefined || frames.length > 1 || hasOther) return undefined;
   const video = externalVideo(String(frame.properties.src ?? ''));
   if (video === undefined) return undefined;
   const title = String(frame.properties.title ?? '').trim();
