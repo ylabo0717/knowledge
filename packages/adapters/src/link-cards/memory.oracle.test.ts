@@ -1,0 +1,182 @@
+import { linkCardImageKey } from '@knowledge/core';
+import { differs, oracleProperty, pass } from '@tanstack/oracles';
+import { MemoryStorageCleanupRepository } from '../storage-cleanups/memory.js';
+import { MemoryLinkCardRepository } from './memory.js';
+
+/** 手。1+ はノート 1 に URL を書いて公開、1- は URL を外して公開。読むのは、読む時刻の来ているときだけ */
+const MOVES = [
+  '1+',
+  '1-',
+  '2+',
+  '2-',
+  '読む',
+  '画像なしで読む',
+  '画像だけ失敗',
+  '失敗',
+  'あきらめる',
+  '古くなる',
+] as const;
+type Move = (typeof MOVES)[number];
+const LENGTH = 5;
+const URL_A = 'https://a.example.com/';
+
+const sequences = (length: number): Move[][] =>
+  length === 0 ? [[]] : sequences(length - 1).flatMap((s) => MOVES.map((m) => [...s, m]));
+
+const HOUR = 3_600_000;
+/** 読み直しまでの間隔。1 手は 1 時間なので、3 手の間は待つ */
+const WAIT = 2.5 * HOUR;
+const START = Date.parse('2027-01-01T00:00:00Z');
+
+/** 手を順に当てはめて、約束から正しい状態を出す */
+function expectedOf(moves: Move[]) {
+  let card: {
+    image: number | null;
+    read: boolean;
+    stale: boolean;
+    due: number | null;
+    attempts: number;
+  } | null = null;
+  const users = new Set<string>();
+  const dropped = new Set<number>();
+  let images = 0;
+  return moves.map((move, i) => {
+    const note = move[0] ?? '';
+    const isDue = card !== null && card.due !== null && card.due <= i * HOUR;
+    if (move === '1+' || move === '2+') {
+      users.add(note);
+      card ??= { image: null, read: false, stale: false, due: i * HOUR, attempts: 0 };
+      if (card.due === null && (!card.read || card.stale)) {
+        card.due = i * HOUR;
+        card.attempts = 0;
+      }
+    } else if (move === '1-' || move === '2-') {
+      users.delete(note);
+      if (users.size === 0) {
+        if (card !== null && card.image !== null) dropped.add(card.image);
+        card = null;
+      }
+    } else if (move === '古くなる') {
+      if (card !== null) card.stale = true;
+    } else if (isDue && card !== null) {
+      if (!move.endsWith('読む')) card.attempts++;
+      if (move === '画像だけ失敗') {
+        card = { ...card, read: true, stale: false, due: i * HOUR + WAIT };
+      } else if (move === '失敗') card.due = i * HOUR + WAIT;
+      else if (move === 'あきらめる') card.due = null;
+      else {
+        if (card.image !== null) dropped.add(card.image);
+        card = {
+          image: move === '読む' ? images++ : null,
+          read: true,
+          stale: false,
+          due: null,
+          attempts: 0,
+        };
+      }
+    }
+    return {
+      due: card !== null && card.due !== null && card.due <= i * HOUR ? [card.attempts] : [],
+      inUse: card !== null && card.image !== null ? [card.image] : [],
+      dropped: [...dropped].sort(),
+    };
+  });
+}
+
+oracleProperty({
+  id: 'link-card-lifecycle',
+  owns: [
+    'src/link-cards/memory.ts#MemoryLinkCardRepository.replaceNote',
+    'src/link-cards/memory.ts#MemoryLinkCardRepository.listDue',
+    'src/link-cards/memory.ts#MemoryLinkCardRepository.recordRead',
+    'src/link-cards/memory.ts#MemoryLinkCardRepository.recordFailed',
+    'src/link-cards/memory.ts#MemoryLinkCardRepository.usesStorageKey',
+    'src/link-cards/memory.ts#MemoryLinkCardRepository.cleanUp',
+  ],
+  law: {
+    statement:
+      'カードは、使うノートが 1 つでもある間だけ残る。相手のページを読むのは、初めて書いたとき・読めていないとき・古くなってから公開したときだけで、待っている間の公開では早めない。使っている画像は消さず、使わなくなった画像はすべて回収する。読み直しに失敗しても前の画像を残す。',
+    authority: 'LinkCardRepository のコメント',
+    limits: `2 つのノートが同じ 1 つの URL を使う、${LENGTH} 手の順番。読む間の割り込みと PostgreSQL は共通テストで確かめる。`,
+  },
+  // カードができるのは公開からなので、公開で始まる順番だけを調べる
+  histories: sequences(LENGTH - 1).map((rest): Move[] => ['1+', ...rest]),
+  label: (moves) => moves.join(' '),
+  model: expectedOf,
+  driver: async (moves, observe) => {
+    const cleanups = new MemoryStorageCleanupRepository();
+    const cards = new MemoryLinkCardRepository(cleanups);
+    const far = new Date(START + 1000 * HOUR);
+    const dropped: number[] = [];
+    let images = 0;
+    /** 最後に読んだ時刻。「古くなる」は、これより後を境目にして作る */
+    let staleBefore = new Date(0);
+    const keyOf = (image: number) => linkCardImageKey(String(image));
+    const step = async (i: number, move: Move) => {
+      const now = new Date(START + i * HOUR);
+      const [due] = await cards.listDue(now, 10);
+      if (move === '1+' || move === '2+') {
+        await cards.replaceNote(move[0] ?? '', [URL_A], { now, staleBefore });
+      } else if (move === '1-' || move === '2-') {
+        await cards.replaceNote(move[0] ?? '', [], { now, staleBefore });
+      } else if (move === '古くなる') staleBefore = now;
+      else if (due === undefined) {
+        // 読む時刻が来ていなければ、ジョブは何もしない
+      } else if (move === '失敗' || move === 'あきらめる') {
+        await cards.recordFailed(due.url, {
+          attempts: due.attempts + 1,
+          nextAttemptAt: move === '失敗' ? new Date(now.getTime() + WAIT) : null,
+        });
+      } else if (move === '画像だけ失敗') {
+        await cards.recordRead(
+          due.url,
+          { title: '題', description: null, image: 'keep' },
+          {
+            now,
+            retry: { attempts: due.attempts + 1, nextAttemptAt: new Date(now.getTime() + WAIT) },
+          },
+        );
+      } else {
+        const id = String(images);
+        const image = { id, contentType: 'image/png', width: 1, height: 1 } as const;
+        if (move === '読む') {
+          images++;
+          await cleanups.reserve(linkCardImageKey(id), far);
+        }
+        const content = { title: '題', description: null, image: move === '読む' ? image : null };
+        await cards.recordRead(due.url, content, { now, retry: null });
+      }
+      for (;;) {
+        const key = await cleanups.claimDue(now, far);
+        if (key === null) break;
+        dropped.push(Number(key.split('/')[1]));
+      }
+      const inUse: number[] = [];
+      for (let n = 0; n < images; n++) if (await cards.usesStorageKey(keyOf(n))) inUse.push(n);
+      return {
+        due: (await cards.listDue(now, 10)).map(({ attempts }) => attempts),
+        inUse,
+        dropped: [...dropped].sort(),
+      };
+    };
+    for (const [i, move] of moves.entries()) {
+      observe(`${i + 1} 手目`, await step(i, move).catch(String));
+    }
+  },
+  check: (_, trace, expected) =>
+    differs(
+      '手の後',
+      '読む予約と画像の回収',
+      trace.map((o) => o.value),
+      expected,
+    ) ?? pass,
+  calibrations: [
+    {
+      name: '使っている画像を回収する',
+      history: { enumerated: '1+ 読む 1+ 1+ 1+' },
+      law: '読む予約と画像の回収',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), dropped: [0] } })),
+    },
+  ],
+});

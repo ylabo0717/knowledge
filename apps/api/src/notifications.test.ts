@@ -216,7 +216,13 @@ function setup() {
   };
 
   /** ジョブ処理の配信と同じく、たまったイベントから通知を作る */
-  const deliver = () => deliverEvents({ ...shared, semantic: { reserve: async () => {} } });
+  const deliver = () =>
+    deliverEvents({
+      ...shared,
+      semantic: { reserve: async () => {} },
+      linkCards: { replaceNote: async () => {} },
+      webOrigin: 'https://knowledge.example.com',
+    });
 
   const list = async (auth: string, query = '') => {
     const page = await json(await send('GET', `/notifications${query}`, auth));

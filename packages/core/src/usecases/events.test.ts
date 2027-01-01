@@ -143,6 +143,8 @@ function setup(
   const bookmarksRemoved: string[] = [];
   const mutesRemoved: string[] = [];
   const viewsRemoved: string[] = [];
+  /** カードを置き換えたノートと URL */
+  const linkCards: [noteId: string, urls: string[]][] = [];
   const viewsOwners: [noteId: string, ownerId: string][] = [];
   const reserved: string[] = [];
   const notified: Parameters<NotificationRepository['add']>[0] = [];
@@ -363,6 +365,12 @@ function setup(
       comments,
       suggestions,
       views,
+      linkCards: {
+        replaceNote: async (noteId: string, urls: string[]) => {
+          linkCards.push([noteId, urls]);
+        },
+      },
+      webOrigin: 'https://knowledge.example.com',
       notifications,
       users: {
         findById: async (id: string) => person(id),
@@ -384,6 +392,7 @@ function setup(
     mutesRemoved,
     viewsRemoved,
     viewsOwners,
+    linkCards,
     reserved,
   };
 }
@@ -472,7 +481,7 @@ describe('deliverEvents', () => {
     expect(s.added).toEqual([]);
   });
 
-  it('完全削除のイベントを受けて、そのノートのいいね・コメント・修正提案・ブックマーク・ミュート・閲覧の記録を消す。索引とフィードは変えない（索引はゴミ箱に移したときに外している）', async () => {
+  it('完全削除のイベントを受けて、そのノートのいいね・コメント・修正提案・ブックマーク・ミュート・閲覧の記録・リンクのカードを消す。索引とフィードは変えない（索引はゴミ箱に移したときに外している）', async () => {
     const s = setup([], [{ type: 'note.purged', noteId: 'n-purged' }]);
     expect(await deliverEvents(s.deps)).toEqual({ delivered: 1, failed: [] });
     expect(s.likesRemoved).toEqual(['n-purged']);
@@ -481,6 +490,7 @@ describe('deliverEvents', () => {
     expect(s.bookmarksRemoved).toEqual(['n-purged']);
     expect(s.mutesRemoved).toEqual(['n-purged']);
     expect(s.viewsRemoved).toEqual(['n-purged']);
+    expect(s.linkCards).toEqual([['n-purged', []]]);
     expect(s.indexed).toEqual([]);
     expect(s.removed).toEqual([]);
     expect(s.added).toEqual([]);
@@ -512,6 +522,24 @@ describe('deliverEvents', () => {
     );
     expect(await deliverEvents(s.deps)).toEqual({ delivered: 3, failed: [] });
     expect(s.reserved).toEqual([]);
+  });
+
+  it('公開のイベントを受けて、そのノートのリンクのカードを、いまの公開中の版にある URL に合わせる', async () => {
+    const slot = (url: string) => `<p class="link-card-slot"><a href="${url}">${url}</a></p>`;
+    const html = [
+      slot('https://a.example.com/?q=1&#x26;r=2#top'),
+      slot('https://knowledge.example.com/books/1'),
+      '<p><a href="https://b.example.com/">文の中</a></p>',
+    ].join('');
+    const s = setup(
+      [{ ...note('n-1'), renderedHtml: html }],
+      [published('n-1'), published('n-gone'), { type: 'note.visibility_changed', noteId: 'n-1' }],
+    );
+    expect(await deliverEvents(s.deps)).toEqual({ delivered: 3, failed: [] });
+    expect(s.linkCards).toEqual([
+      ['n-1', ['https://a.example.com/?q=1&r=2']],
+      ['n-gone', []],
+    ]);
   });
 
   it('1 回で配りきれないほどたまっていても、尽きるまで配る', async () => {

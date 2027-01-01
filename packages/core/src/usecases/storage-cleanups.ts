@@ -1,6 +1,7 @@
 import type {
   AttachmentRepository,
   Clock,
+  LinkCardRepository,
   ObjectStorage,
   StorageCleanupRepository,
   UserRepository,
@@ -52,6 +53,7 @@ export async function cleanUpStorage(
     storageCleanups: StorageCleanupRepository;
     attachments: AttachmentRepository;
     users: UserRepository;
+    linkCards: Pick<LinkCardRepository, 'usesStorageKey'>;
     storage: ObjectStorage;
     clock: Clock;
   } & Stoppable,
@@ -64,7 +66,8 @@ export async function cleanUpStorage(
     try {
       const inUse =
         (await deps.attachments.usesStorageKey(storageKey)) ||
-        (await deps.users.usesStorageKey(storageKey));
+        (await deps.users.usesStorageKey(storageKey)) ||
+        (await deps.linkCards.usesStorageKey(storageKey));
       if (!inUse) await deps.storage.delete(storageKey);
       await deps.storageCleanups.release(storageKey);
       if (!inUse) result.removed++;

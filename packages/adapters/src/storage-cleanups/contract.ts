@@ -2,6 +2,8 @@ import {
   type AttachmentRepository,
   avatarStorageKey,
   cleanUpStorage,
+  type LinkCardRepository,
+  linkCardImageKey,
   readAttachment,
   readAvatar,
   removeAvatar,
@@ -27,6 +29,7 @@ export interface StorageCleanupFixture {
   /** cleanups と同じ予約の表に書くもの */
   attachments: AttachmentRepository;
   users: UserRepository;
+  linkCards: LinkCardRepository;
 }
 
 const MINUTE = 60_000;
@@ -104,6 +107,7 @@ export function describeStorageCleanupRepository(
       const deps = {
         attachments: f.attachments,
         users: f.users,
+        linkCards: f.linkCards,
         storageCleanups: f.cleanups,
         storage,
         notes: new MemoryNoteRepository(new MemoryUserRepository()),
@@ -275,6 +279,34 @@ export function describeStorageCleanupRepository(
       }
       expect(await s.readAttachment(attachmentId)).toEqual(png);
       expect(await s.readAvatar()).toMatchObject({ kind: 'image', avatarId, body: png });
+    });
+
+    it('使っているカードの画像は、置く前の予約が残っていても消さない。使わなくなったら回収する', async () => {
+      const s = await setup();
+      const { linkCards, storage, storageCleanups } = s.deps;
+      const url = `https://${crypto.randomUUID()}.example.com/`;
+      const noteId = crypto.randomUUID();
+      const imageId = crypto.randomUUID();
+      const key = linkCardImageKey(imageId);
+      await storage.put(key, png, 'image/png');
+      await linkCards.replaceNote(noteId, [url], { now: start, staleBefore: start });
+      await storageCleanups.reserve(key, after(60));
+      await linkCards.recordRead(
+        url,
+        {
+          title: '題',
+          description: null,
+          image: { id: imageId, contentType: 'image/png', width: 1, height: 1 },
+        },
+        { now: start, retry: null },
+      );
+      await storageCleanups.reserve(key, start);
+      expect(await s.cleanUp()).toEqual({ removed: 0, failed: [] });
+      expect(await s.stored(key)).toBe(true);
+
+      await linkCards.replaceNote(noteId, [], { now: start, staleBefore: start });
+      expect(await s.cleanUp()).toEqual({ removed: 1, failed: [] });
+      expect(await s.stored(key)).toBe(false);
     });
 
     it('競合したら古い画面から送った画像だけを回収し、新しい画像を残す', async () => {

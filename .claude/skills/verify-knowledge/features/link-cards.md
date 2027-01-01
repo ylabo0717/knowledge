@@ -1,0 +1,46 @@
+# リンクのカード（外のサイト）
+
+公開したノートに、外のサイトの URL だけを書いた段落があると、ジョブ処理がそのページを 1 回読み、題・説明・画像を保存する。読む人のブラウザーは外のサイトにつながらない。カードは URL ごとに 1 つ（`link_cards`）で、使っているノートを `note_link_cards` に持つ。
+
+## Sub-features
+
+- `link-cards-slot`: 公開した HTML では `<p class="link-card-slot"><a href="…">…</a></p>`。文の中の URL、説明を付けたリンク、リストと引用の中は変わらない。ノートの URL と動画の URL は、それぞれの印が優先する。
+- `link-cards-reserve`: 公開して 1〜2 秒で `link_cards` に行ができる。1 つのノートで 30 件まで。このサービス自身の URL・利用者名を含む URL・2,000 字を超える URL は作らない。`#` の先は落ちる。
+- `link-cards-read`: 読めると `title`・`read_at` が入り、`next_attempt_at` が空になる。画像（PNG・JPEG・GIF・WebP、2 MB・4,000 万画素まで）はストレージの `link-cards/<image_id>`。
+- `link-cards-retry`: 時間切れ・つながらない・429・5xx は 10 分・1 時間・6 時間後に読み直す。ほかの失敗と 4 回目の失敗であきらめ、次に公開したときにまた読む。前に読めたものは残る。画像だけを読めなければ題と説明を保存し、同じ間隔で読み直す。保存できなければ `SAVE_FAILED`（ログは ERROR）。1 回の読み取りの中で時間切れになったサイトの残りのページは、読まずに時間切れとする。
+- `link-cards-address`: 社内のアドレスや `localhost`、80 と 443 のほかのポートは、転送先と画像も含めてつながず `ADDRESS_NOT_ALLOWED`。`OUTBOUND_ALLOWED_HOSTS` にないホストは `HOST_NOT_ALLOWED`。
+- `link-cards-gone`: どのノートも使わなくなると行が消え、画像は 10 分ごとの回収で消える。
+
+## How to get to it (user POV)
+
+- 書く画面で、外のサイトの URL だけの段落を書いて公開する。
+
+## Driving it with verify.sh
+
+Preconditions:
+
+- `$V doctor` がすべて `ok`。`W=$($V token bob notes:write)`。
+- 外のサイトの代わりをするサーバー。ジョブ処理は公開されたアドレスの 80 と 443 番にしかつながないので、公開のアドレスの範囲で Docker のネットワークを作り、その中で動かす（外へは出ない）。終わったらコンテナ・ネットワーク・`/etc/hosts` の行を消す。
+
+```bash
+docker network create --subnet 93.184.216.0/24 cards-site
+docker run -d --name cards-site --network cards-site --ip 93.184.216.34 -u 0 -v "$(readlink -f "$(which node)")":/node:ro \
+  --entrypoint /node knowledge-verify-postgres:latest -e '
+require("node:http").createServer((req, res) => {
+  console.log(req.url, JSON.stringify(req.headers));
+  if (req.url.startsWith("/article")) return res.setHeader("content-type", "text/html").end("<title>Article</title>");
+  if (req.url === "/inside") return res.writeHead(302, { location: "http://127.0.0.1/" }).end();
+  res.writeHead(req.url === "/busy" ? 503 : 404).end();
+}).listen(80)'
+echo '93.184.216.34 cards.example.com' | sudo tee -a /etc/hosts
+```
+
+- **読む。** URL だけの段落を持つノートを作って公開する（[notes.md](./notes.md)）。書くのは `http://cards.example.com/article?key=k1#top`・`/inside`・`/busy`。`$V sql "select url, title, image_id, attempts, next_attempt_at from link_cards"` に 1〜2 秒で行ができ、`/article` に `title` が入る。`/busy` は `next_attempt_at` が 10 分後、`/inside` は空。`docker logs cards-site` の要求に Cookie・`referer`・ノートの ID はない。
+- **つながない。** `http://localhost/` と `http://169.254.169.254/` を書いて公開する。`grep 'リンク先のページ' .verify/run/worker.log` に `ADDRESS_NOT_ALLOWED` が出て、`title` は空のまま。
+- **なくす。** URL を消して公開し直すと、`link_cards` の行が消える。
+- **ログ。** 出るのはオリジンだけで、パスとクエリーは出ない。
+
+## Gotchas
+
+- HTTP プロキシは通らない。プロキシしか使えない環境では、本物のサイトはどれも `CONNECTION_FAILED` になる。
+- ポートを指定した URL は読まないので、`127.0.0.1` の別のポートで立てたサーバーでは確かめられない。

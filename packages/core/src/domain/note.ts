@@ -659,7 +659,7 @@ function expandTabs(line: string): string {
  * 文字数（コードポイントの数）で max までに切り、切ったら「…」を付ける。
  * 切らないときも新しい文字列にする。text は本文から切り出したもので、そのまま返すと、受け取った側が持つ間、本文がメモリーに残る（V8）
  */
-function cutTo(text: string, max: number): string {
+export function cutTo(text: string, max: number): string {
   const chars = [...text];
   return chars.length > max ? `${chars.slice(0, max).join('')}…` : chars.join('');
 }

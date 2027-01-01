@@ -4,6 +4,7 @@ import { createTestDatabase, type TestDatabase } from '@knowledge/db/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PostgresAttachmentRepository } from '../attachments/postgres.js';
 import { uuidV7Ids } from '../ids/uuidv7.js';
+import { PostgresLinkCardRepository } from '../link-cards/postgres.js';
 import { PostgresUserRepository } from '../users/postgres.js';
 import { describeStorageCleanupRepository } from './contract.js';
 import { PostgresStorageCleanupRepository } from './postgres.js';
@@ -34,6 +35,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       cleanups: new PostgresStorageCleanupRepository(other.db),
       attachments: new PostgresAttachmentRepository(other.db),
       users: new PostgresUserRepository(other.db),
+      linkCards: new PostgresLinkCardRepository(other.db),
     };
   });
 
