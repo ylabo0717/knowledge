@@ -2158,7 +2158,8 @@ const unpublishedAgentRevision = (pick: 'min' | 'max') => sql`(
 
 /**
  * 公開中の版と違う内容を、公開のあとに AI が書いたか。AI の書き込みは 1 回ごとに版になるので、公開中の版より新しい AI の版で分かる。
- * 最後の復元で AI が書く前の版の内容に戻したら、AI の書いたものは下書きに残っていない（版は残る）。
+ * 人が最後の復元で AI が書く前の版の内容に戻したら、AI の書いたものは下書きに残っていない（版は残る）。
+ * AI の復元は、人の続きを消していることもあるので、それも AI の書き込みとして扱う。
  * 本文の比較は長いほど重いので、索引で引ける版のほうを先に見る
  */
 const hasUnpublishedAgentEdits = sql<boolean>`(case when ${unpublishedAgentRevision('max')} is null then false

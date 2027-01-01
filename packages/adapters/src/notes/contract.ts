@@ -989,13 +989,18 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
             'restoreAgent',
             'publish',
           ] as const;
-          const orders: (typeof steps)[number][][] = [
+          const orders: ((typeof steps)[number] | 'agentRestoresFirst')[][] = [
             [],
             // 戻したあとに、もう一度 AI か人が書いた順番
             ['agent', 'restoreFirst', 'agent', 'restoreFirst'],
             ['agent', 'restoreFirst', 'agent', 'human'],
             ['agent', 'restoreFirst', 'human', 'restoreAgent'],
             ['agent', 'publish', 'agent', 'restoreFirst'],
+            // AI の復元は、人の続きを消した AI の書き込み
+            ['human', 'human', 'agentRestoresFirst'],
+            ['human', 'agentRestoresFirst', 'human'],
+            ['agent', 'agentRestoresFirst', 'human'],
+            ['human', 'agentRestoresFirst', 'human', 'restoreFirst'],
           ];
           for (const order of orders) {
             if (order.length < 3) orders.push(...steps.map((step) => [...order, step]));
@@ -1035,6 +1040,9 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
               if (step === 'agent') {
                 body = agentBody = `agent ${version}`;
                 byAgent = agentUnpublished = true;
+              } else if (step === 'agentRestoresFirst') {
+                body = '元の本文';
+                byAgent = agentUnpublished = true;
               } else if (step === 'restoreAgent') {
                 body = agentBody ?? body;
                 byAgent = agentUnpublished;
@@ -1051,8 +1059,8 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
                   title: '題',
                   body,
                   history:
-                    step === 'agent'
-                      ? standaloneWrite(f, current, {})
+                    step === 'agent' || step === 'agentRestoresFirst'
+                      ? standaloneWrite(f, current, step === 'agent' ? {} : { trigger: 'restore' })
                       : restores
                         ? standaloneWrite(f, current, {
                             authorType: 'human',

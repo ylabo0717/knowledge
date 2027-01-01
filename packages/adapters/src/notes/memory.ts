@@ -185,7 +185,7 @@ function inDraftState(draft: NoteDraft, state: DraftState): boolean {
   }
 }
 
-/** 公開のあとに AI が書いたものが、下書きに残っているか。最後の復元で AI が書く前の版の内容に戻していれば、残っていない */
+/** 公開のあとに AI が書いたものが、下書きに残っているか。人が最後の復元で AI が書く前の版の内容に戻していれば、残っていない（AI が復元したときは、それも AI の書き込み） */
 function agentEditsRemain({ revisions, published }: NoteRow): boolean {
   const byAgent = revisions.filter(
     ({ number, authorType }) =>
@@ -195,7 +195,7 @@ function agentEditsRemain({ revisions, published }: NoteRow): boolean {
   const last = byAgent.at(-1);
   if (first === undefined || last === undefined) return false;
   const restored = revisions.findLast(({ trigger }) => trigger === 'restore');
-  if (restored === undefined || restored.number < last.number) return true;
+  if (restored === undefined || restored.number <= last.number) return true;
   return !revisions.some(
     (earlier) => earlier.number < first.number && sameContent(earlier, restored),
   );
