@@ -107,12 +107,14 @@ export class MemoryReviewRepository implements ReviewRepository {
   }
 
   async deleteExpired(now: Date): Promise<number> {
-    const kept = this.rows.filter(
-      ({ review: { state, expiresAt } }) => state.kind !== 'running' || now < expiresAt,
+    const expired = this.rows.filter(
+      ({ review: { state, expiresAt } }) => state.kind === 'running' && now >= expiresAt,
     );
-    const deleted = this.rows.length - kept.length;
-    this.rows = kept;
-    return deleted;
+    for (const { review } of expired) {
+      const asked = this.ofRequester(review.noteId, review.requesterId);
+      this.rows = this.rows.filter((row) => !asked.includes(row));
+    }
+    return expired.length;
   }
 
   async removeAll(noteId: string): Promise<void> {

@@ -218,7 +218,9 @@ export async function finishReview(
   result: ReviewResult,
 ): Promise<FinishReviewResult> {
   const { review: seen } = grant;
-  const answered = answerOf(seen, deps.clock.now());
+  // 期限は届いた時刻で決める。指摘を分けるのに長くかかっても、届いた結果を捨てない
+  const arrivedAt = deps.clock.now();
+  const answered = answerOf(seen, arrivedAt);
   if (answered !== null) return answered;
   const viewer = requesterOf(seen);
   const items = result.kind === 'reviewed' ? result.items : [];
@@ -231,9 +233,9 @@ export async function finishReview(
       if (note === null || review === null || !canReadDraft(note, viewer)) {
         return { kind: 'not_found' };
       }
-      const at = deps.clock.now();
-      const settled = answerOf(review, at);
+      const settled = answerOf(review, arrivedAt);
       if (settled !== null) return settled;
+      const at = deps.clock.now();
       if (result.kind === 'failed') {
         return { state: { kind: 'failed', at, failure: result.failure }, suggestions: [] };
       }
@@ -291,17 +293,15 @@ async function place(
   const parsed = await parse(deps, viewer, body);
   const manuscript = manuscriptOf(body, review.scope);
   const range = scopeIn(body, review.scope);
-  const remarks = items.flatMap((item) => {
+  const placed: { item: ReviewItem; content: SuggestionContent }[] = [];
+  // 1 件ずつ変換する。まとめて頼むと、同じ人の公開やプレビューの変換が、全部の後ろで待つ
+  for (const item of items) {
     const remark = remarkOf(manuscript, item);
-    return remark === null ? [] : [{ item, remark }];
-  });
-  // 1 件ごとに本文を変換するので、まとめて頼む。同時に動く数は、変換する側が 1 人ずつ抑える
-  return Promise.all(
-    remarks.map(async ({ item, remark }) => {
-      const content = parsed && (await textOf(deps, viewer, parsed, range, remark));
-      return { item, content: content ?? remark };
-    }),
-  );
+    if (remark === null) continue;
+    const content = parsed && (await textOf(deps, viewer, parsed, range, remark));
+    placed.push({ item, content: content ?? remark });
+  }
+  return placed;
 }
 
 /**

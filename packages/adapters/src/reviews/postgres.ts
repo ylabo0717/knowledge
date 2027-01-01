@@ -10,7 +10,19 @@ import type {
   SuggestionContent,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
-import { and, desc, eq, getTableColumns, gt, lte, type SQL } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  getTableColumns,
+  gt,
+  inArray,
+  lte,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import { isUuid } from '../ids/uuidv7.js';
 import { lockNoteForSuggestion } from '../notes/postgres.js';
 import { findOpen, findSame, insertSuggestion } from '../suggestions/postgres.js';
@@ -160,11 +172,21 @@ export class PostgresReviewRepository implements ReviewRepository {
   }
 
   async deleteExpired(now: Date): Promise<number> {
+    const expired = this.db
+      .select({ noteId: noteReviews.noteId, requesterId: noteReviews.requesterId })
+      .from(noteReviews)
+      .where(and(eq(noteReviews.state, 'running'), lte(noteReviews.expiresAt, now)));
     const deleted = await this.db
       .delete(noteReviews)
-      .where(and(eq(noteReviews.state, 'running'), lte(noteReviews.expiresAt, now)))
-      .returning({ id: noteReviews.id });
-    return deleted.length;
+      .where(
+        and(
+          inArray(sql`(${noteReviews.noteId}, ${noteReviews.requesterId})`, expired),
+          // 調べたあとに頼み直された依頼は残す
+          or(ne(noteReviews.state, 'running'), lte(noteReviews.expiresAt, now)),
+        ),
+      )
+      .returning({ state: noteReviews.state });
+    return deleted.filter(({ state }) => state === 'running').length;
   }
 
   async removeAll(noteId: string): Promise<void> {

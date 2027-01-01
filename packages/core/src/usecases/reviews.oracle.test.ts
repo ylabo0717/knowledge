@@ -870,7 +870,9 @@ function stepOf(state: State, { run, during }: Step): { state: State; answers: s
   if (closed) return say('closed');
   // 行を待つ間に決まったことが勝つ
   const met = now.reviews[which] ?? 'なし';
-  if (met !== 'running') return say(met === 'done' || met === 'failed' ? met : 'closed');
+  // 期限は、届いたときに切れていなければよい
+  if (met !== 'running' && met !== 'expired')
+    return say(met === 'done' || met === 'failed' ? met : 'closed');
   return run.includes('失敗')
     ? say('failed', becomes('failed'))
     : say('done', { ...becomes('done'), added: now.added + 1 });
@@ -888,7 +890,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      '頼む・頼み直す・取り消す・結果と失敗を届ける・期限切れがどの順に起きても、行を待つ間に割り込んでも、依頼の終わり方は 1 つだけで、動いている依頼は 1 人に 1 つまで。案は、受け付けた結果の分だけ 1 回増え、取り消したか期限の切れた依頼の結果では増えない。届いた結果の送り直しは、中身が違っても、先の結果をそのまま返す。本文の写しは、動いている間だけ持つ。',
+      '頼む・頼み直す・取り消す・結果と失敗を届ける・期限切れがどの順に起きても、行を待つ間に割り込んでも、依頼の終わり方は 1 つだけで、動いている依頼は 1 人に 1 つまで。案は、受け付けた結果の分だけ 1 回増え、取り消した依頼か、期限が切れてから届いた結果では増えない。期限の前に届いた結果は、行を待つ間に期限が切れても受け取る。届いた結果の送り直しは、中身が違っても、先の結果をそのまま返す。本文の写しは、動いている間だけ持つ。',
     authority: 'issue #503 と、CLAUDE.md の「書き込みの原則」',
     limits:
       '頼んだあとの 3 手までで、割り込みは 2 手までの順番に、1 手に 1 つまで。同じトランザクションで書くことと行のロックは、保存先の共通テストで確かめる。期限が切れた依頼の写しは、ジョブが消すまで残る。',

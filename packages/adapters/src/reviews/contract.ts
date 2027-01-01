@@ -265,18 +265,22 @@ export function describeReviewRepository(
       expect(seen).toBeNull();
     });
 
-    it('動いたまま期限の切れた依頼だけを、本文の写しごと消し、数を返す', async () => {
+    it('動いたまま期限の切れた依頼を、本文の写しごと消し、数を返す。同じ人がそのノートで前に頼んだものも消し、いちばん新しい依頼に見せない', async () => {
       const { repository, requesterId, noteId, newNote, insertUser, start, done } = await setup();
       // ほかのテストの残りを数えない
       await repository.deleteExpired(at(60));
       const finished = await start();
       await repository.finish(finished.review, [], () => done());
-      const expired = await start({ noteId: await newNote() });
+      const other = await newNote();
+      const before = await start({ noteId: other });
+      await repository.finish(before.review, [], () => done());
+      const expired = await start({ noteId: other });
       const running = await start({ requesterId: await insertUser(), expiresAt: at(17) });
       expect(await repository.deleteExpired(at(15))).toBe(0);
       expect(await repository.deleteExpired(at(16))).toBe(1);
       expect(await repository.findBySecret(expired.secret)).toBeNull();
       expect(await repository.findBySecret(running.secret)).not.toBeNull();
+      expect(await repository.findLatest(other, requesterId)).toBeNull();
       expect(await repository.findLatest(noteId, requesterId)).toMatchObject({
         id: finished.review.id,
       });
