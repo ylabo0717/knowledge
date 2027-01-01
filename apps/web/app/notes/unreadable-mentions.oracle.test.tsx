@@ -139,6 +139,7 @@ oracleProperty({
           readers,
           coEditors: [],
           hasUnpublishedChanges: true,
+          hasUnpublishedAgentEdits: false,
           relationIds: [],
           relationsChanged: false,
           acceptsComments: true,
