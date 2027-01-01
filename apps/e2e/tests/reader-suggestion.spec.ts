@@ -17,9 +17,9 @@ test('読者が本文から選んだ文の直し方を送ると、書き手の�
   await reader.locator('.note-body[data-heading-links] p').last().selectText();
   await reader.getByRole('button', { name: '修正を提案' }).click();
   const dialog = reader.getByRole('dialog', { name: '修正を提案' });
-  await expect(dialog.getByRole('button', { name: '提案を送る' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: '修正提案を送る' })).toBeDisabled();
   await dialog.getByRole('textbox', { name: '修正後' }).fill('鍵を箱に入れます。');
-  await dialog.getByRole('button', { name: '提案を送る' }).click();
+  await dialog.getByRole('button', { name: '修正提案を送る' }).click();
   await expect(dialog.getByRole('status')).toContainText('修正提案を送りました');
   await dialog.getByRole('button', { name: '閉じる' }).click();
 

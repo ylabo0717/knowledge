@@ -443,11 +443,47 @@ it('修正を提案している間に公開し直されていたら、書いた�
     value?.set?.call(field(), '版 2 は金曜に出す。');
     field()?.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  await press('提案を送る');
+  await press('修正提案を送る');
   expect(text()).toContain('ノートが更新されたため、送っていません。');
   expect(field()?.value).toBe('版 2 は金曜に出す。');
   expect(api.refresh).toHaveBeenCalledOnce();
   await show([], true, BODY, 'visible', { revision: 4 });
-  await press('提案を送る');
+  await press('修正提案を送る');
   expect(api.suggest.mock.calls.map(([input]) => input.revision)).toEqual([3, 4]);
+});
+
+it('公開し直された本文で前後の文が変わっても、書いたものを同じ文に付けたまま、いまの前後の文字で送り直す', async () => {
+  api.suggest.mockRejectedValue(
+    new ORPCError('REVISION_CHANGED', { defined: true, status: 409, data: { revision: 4 } }),
+  );
+  await show();
+  const field = () => document.querySelector<HTMLTextAreaElement>('[role=dialog] textarea');
+  const write = async () => {
+    await select(paragraph(1));
+    await press('修正を提案');
+  };
+  await write();
+  await act(async () => {
+    const value = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+    value?.set?.call(field(), '版 2 は金曜に出す。');
+    field()?.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await press('修正提案を送る');
+  const edited = '<p>版 1 は出した。</p>\n<p>版 2 は木曜に出す。</p>\n<p>追記。</p>';
+  await show([], true, edited, 'visible', { revision: 4 });
+  expect(field()?.value).toBe('版 2 は金曜に出す。');
+  await press('修正提案を送る');
+  expect(
+    api.suggest.mock.calls.map(([input]) => [input.revision, input.prefix, input.suffix]),
+  ).toEqual([
+    [3, '版 1 は金曜に出す。\n', ''],
+    [4, '版 1 は出した。\n', '\n追記。'],
+  ]);
+
+  // 閉じている間に公開し直されても、選び直せば続きを書ける
+  await press('閉じる');
+  await show([], true, `<p>冒頭。</p>\n${edited}`, 'visible', { revision: 5 });
+  await show([], true, edited.replace('出した', '終わった'), 'visible', { revision: 6 });
+  await write();
+  expect(field()?.value).toBe('版 2 は金曜に出す。');
 });

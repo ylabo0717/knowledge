@@ -34,11 +34,11 @@ You can send the author a fix for a typo or a hard-to-read sentence. The publish
 
 Select the text you want to fix, then select **Suggest edit**.
 
-![The “Suggest an edit” window, with numbers on “Suggested text”, “Reason (optional)” and “Send suggestion”](/manual/en/react-suggest.png)
+![The “Suggest an edit” window, with numbers on “Suggested text”, “Reason (optional)” and “Send suggested edit”](/manual/en/react-suggest.png)
 
 1. The selected text is already filled in. Change it to what you suggest.
 2. If it helps, enter a reason.
-3. Select **Send suggestion**.
+3. Select **Send suggested edit**.
 
 Only the note's owner and co-editors can see your suggested edit, along with your display name. They decide whether to apply it in the editor, under **Suggested edits**.
 

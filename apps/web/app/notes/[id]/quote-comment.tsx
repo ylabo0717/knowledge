@@ -11,6 +11,7 @@ import {
   type SetStateAction,
   use,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -21,6 +22,7 @@ import { CommentIcon, PenIcon } from '../../../components/ui/icons';
 import { browserApi } from '../../../lib/api';
 import {
   type CommentQuote,
+  findPassage,
   findQuote,
   passageIn,
   quoteContext,
@@ -28,11 +30,15 @@ import {
   unchangedPrefix,
 } from '../../../lib/body-quote';
 import { COMMENTS_ID } from '../../../lib/note-sections';
-import { type SuggestedPassage, suggestedPassage } from '../../../lib/reader-suggestion';
+import {
+  type SuggestedPassage,
+  type SuggestionTarget,
+  suggestedPassage,
+} from '../../../lib/reader-suggestion';
 import { revisionTextPath } from '../../../lib/section-link';
 import { placeBesideSelection, visibleArea } from '../../../lib/selection-place';
 import { textLink } from '../../styles';
-import { type EditInput, SuggestEdit, type SuggestionTarget } from './suggest-edit';
+import { type EditInput, SuggestEdit } from './suggest-edit';
 
 const QuoteContext = createContext<{
   quote: CommentQuote | null;
@@ -61,7 +67,7 @@ const SHORTCUT = 'Alt+F10';
 
 /**
  * 本文の文を選ぶと、そばに出る「コメント」。押すと、選んだ文をこれから書くコメントに付け、コメントの欄へ移る。
- * コメントを受け付けるノートの、本文と同じ <main> の中に置く。revision はいま出している公開中の版の番号。
+ * 本文と同じ <main> の中に置く。revision はいま出している公開中の版の番号。
  * マウスで選んでいる間は出さず、離してから出す。キーボードでは Alt+F10（か Tab）でボタンに移り、Esc で消える（選択は残す）。
  * 本文の HTML にも選択にも手を加えず、文字を選ぶまで何も描かない。
  * 修正を提案できる人（suggestsTo に送り先のノートと、その人の ID を渡す）が、直せる文を選んだときは「修正を提案」も並べる（SuggestEdit）。
@@ -89,7 +95,9 @@ export function QuoteButton({
     block: HTMLElement | null;
   } | null>(null);
   /** 送っていない修正提案（鍵は placeOf）。同じ所の文を選び直せば続きを書ける */
-  const [inputs, setInputs] = useState<ReadonlyMap<string, EditInput>>(new Map());
+  const [inputs, setInputs] = useState<
+    ReadonlyMap<string, { passage: SuggestedPassage; input: EditInput }>
+  >(new Map());
   // 押している所。マウスで本文を選んでいる間はボタンを出さず、ボタンを押している間は選択が解けても消さない（iPhone の Safari は、ボタンに触れると選択を解く）
   const pressing = useRef<'page' | 'button' | null>(null);
 
@@ -156,6 +164,28 @@ export function QuoteButton({
     element.style.left = `${place.left - origin.left}px`;
   }, [passage]);
 
+  const followBody = useEffectEvent(() => {
+    const body = bodyBeside(layer.current);
+    if (body === null) return;
+    const move = (passage: SuggestedPassage) => {
+      const found = findPassage(body, passage);
+      const moved = found && suggestedPassage(found);
+      return moved && { passage: moved, block: blockOf(found) };
+    };
+    if (suggesting) setSuggesting({ ...suggesting, ...move(suggesting.passage) });
+    setInputs(
+      new Map(
+        [...inputs.values()].map(({ passage, input }) => {
+          const now = move(passage)?.passage ?? passage;
+          return [placeOf(now), { passage: now, input }];
+        }),
+      ),
+    );
+  });
+  // 公開し直された本文を読み直したら、書いている文と書きかけを、いまの本文の同じ文に付け替える。前後が変わっても、送り直すか選び直して続けられる
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 版が変わったときだけ動かす
+  useLayoutEffect(() => followBody(), [revision]);
+
   const leaveSelection = () => {
     pressing.current = null;
     setPassage(null);
@@ -170,7 +200,7 @@ export function QuoteButton({
 
   const suggestable = passage && suggestsTo !== null ? suggestedPassage(passage) : null;
   const suggest = (chosen: SuggestedPassage, to: SuggestionTarget) => {
-    const block = passage?.ranges[0]?.startContainer.parentElement ?? null;
+    const block = blockOf(passage);
     leaveSelection();
     setSuggesting({ passage: chosen, to, block });
   };
@@ -221,13 +251,15 @@ export function QuoteButton({
           revision={revision}
           passage={suggesting.passage}
           input={
-            inputs.get(placeOf(suggesting.passage)) ?? {
+            inputs.get(placeOf(suggesting.passage))?.input ?? {
               replacement: suggesting.passage.exact,
               reason: '',
             }
           }
           onInput={(input) =>
-            setInputs((all) => new Map(all).set(placeOf(suggesting.passage), input))
+            setInputs((all) =>
+              new Map(all).set(placeOf(suggesting.passage), { passage: suggesting.passage, input }),
+            )
           }
           onSent={() =>
             setInputs((all) => {
@@ -251,6 +283,10 @@ export function QuoteButton({
 /** 本文のどこの文か。同じ文がほかの所にもあれば、前後の文字で見分ける */
 const placeOf = ({ exact, prefix, suffix }: SuggestedPassage) =>
   JSON.stringify([prefix, exact, suffix]);
+
+/** 選んだ文のある段落 */
+const blockOf = (passage: ReturnType<typeof passageIn>) =>
+  passage?.ranges[0]?.startContainer.parentElement ?? null;
 
 /** 選んだ文のそばに浮かべるボタン。押しても、本文の選択を外さない */
 const FloatingButton = (props: Omit<ComponentProps<typeof Button>, 'className' | 'size'>) => (

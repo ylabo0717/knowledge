@@ -1879,7 +1879,7 @@
     "audience": "The note's owner and co-editors will see it with your display name.",
     "agent": "Send a suggested edit for the selected text to the note's owner and co-editors",
     "tooLong": "Use up to {max, number} characters",
-    "send": "Send suggestion",
+    "send": "Send suggested edit",
     "sending": "Sending…",
     "sent": "Your suggested edit was sent. To see the result, open \"Your suggested edits\" under the note's title.",
     "alreadySent": "You've already suggested this edit. To see it, open \"Your suggested edits\" under the note's title.",

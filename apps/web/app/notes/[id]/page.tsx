@@ -27,6 +27,7 @@ import { sectionData } from '../../../lib/page-failure';
 import { dataTitle, noteTitle } from '../../../lib/page-title';
 import { publicNoteHtml } from '../../../lib/public-note-html';
 import { publishedNote } from '../../../lib/published-note';
+import { suggestionTarget } from '../../../lib/reader-suggestion';
 import { READING_COOKIE } from '../../../lib/reading-settings';
 import { publicationAudience } from '../../../lib/restricted-audience';
 import { republished } from '../../../lib/revision-diff';
@@ -538,15 +539,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
             <QuoteButton
               revision={note.revision}
               acceptsComments={note.acceptsComments}
-              // 自分のノートと、管理者としてだけ読めるノート（いいねも付けられない）には送れない。非公開のノートで送っても、非公開の間は書き手が反映できない
-              suggestsTo={
-                reader !== null &&
-                !note.permissions.manage &&
-                note.permissions.like &&
-                note.visibility !== 'private'
-                  ? { noteId: note.id, writer: reader.id }
-                  : null
-              }
+              suggestsTo={suggestionTarget(note, reader)}
             />
             <Connections id={note.id} revision={note.revision} manages={note.permissions.manage} />
             <HeadingLinks id={note.id} revision={note.revision} />

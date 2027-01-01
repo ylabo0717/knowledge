@@ -127,7 +127,12 @@ export function passageIn(
   const exact = selected.trim();
   if (exact === '') return null;
   start += selected.length - selected.trimStart().length;
-  end = start + exact.length;
+  return passageAt({ text, runs }, start, exact);
+}
+
+/** 本文の文字の start から始まる文（exact）を、選んだときと同じ形にする */
+function passageAt({ text, runs }: ReturnType<typeof readBodyText>, start: number, exact: string) {
+  const end = start + exact.length;
   const strikes = strikeRanges(runs, start, end);
   const { context } = COMMENT_QUOTE_LIMITS;
   return {
@@ -171,6 +176,28 @@ export function findQuote(
     } else if (before + after === best.matched) best.at = null;
   }
   return best?.at ?? null;
+}
+
+/**
+ * 公開し直された本文（body）で、前の本文から選んだ文がいまある所。同じ文がいくつもあれば、前後の文字がいちばん近い所にし、決められなければ null。
+ * 選んだときに同じ文がほかにもあったなら（repeated）、選んだほうが消えて別の所だけが残ったのかもしれないので、前か後ろの文字がそのまま残っている所に限る
+ */
+export function findPassage(
+  body: Element,
+  {
+    exact,
+    prefix,
+    suffix,
+    repeated,
+  }: Pick<CommentQuote, 'exact' | 'prefix' | 'suffix'> & { repeated: boolean },
+): ReturnType<typeof passageIn> {
+  const read = readBodyText(body);
+  const at = findQuote(read.text, { exact, prefix, suffix, strikes: [] });
+  if (at === null) return null;
+  const kept =
+    (prefix !== '' && read.text.endsWith(prefix, at)) ||
+    (suffix !== '' && read.text.startsWith(suffix, at + exact.length));
+  return repeated && !kept ? null : passageAt(read, at, exact);
 }
 
 /** 旧版の全文を照合する。同じ文字でも、節の見出しや取消線が変わった位置は引き継がない。 */

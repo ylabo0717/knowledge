@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { passageIn } from './body-quote';
-import { suggestedPassage } from './reader-suggestion';
+import { findPassage, passageIn } from './body-quote';
+import { suggestedPassage, suggestionTarget } from './reader-suggestion';
 
 /** 選ぶ文。本文には 1 か所だけ置く */
 const TEXT = '直したい文';
@@ -60,6 +60,7 @@ const model = ({ place, around, before, after }: Given) => {
     exact: TEXT,
     prefix: prefix.trim() === '' ? '' : prefix.slice(-CONTEXT),
     suffix: suffix.trim() === '' ? '' : suffix.slice(0, CONTEXT),
+    repeated: false,
   };
 };
 
@@ -111,13 +112,158 @@ oracleProperty({
       name: '直せない所でも送る',
       history: { enumerated: '見出し、隣は短い段落、「前」と「前」の間' },
       law: '送る文',
-      corrupt: () => [{ checkpoint: '選んだ文', value: { exact: TEXT, prefix: '', suffix: '' } }],
+      corrupt: () => [
+        { checkpoint: '選んだ文', value: { exact: TEXT, prefix: '', suffix: '', repeated: false } },
+      ],
     },
     {
       name: '本文の端の空白をそのまま送る',
       history: { enumerated: '段落、隣はなし、「 」と「 」の間' },
       law: '送る文',
-      corrupt: () => [{ checkpoint: '選んだ文', value: { exact: TEXT, prefix: ' ', suffix: ' ' } }],
+      corrupt: () => [
+        {
+          checkpoint: '選んだ文',
+          value: { exact: TEXT, prefix: ' ', suffix: ' ', repeated: false },
+        },
+      ],
+    },
+  ],
+});
+
+/** 公開し直された本文。選んだ文がどの段落（id）にあると見るか。決められなければ null。選ぶのは「変わらない」の a */
+const REPUBLISHED = {
+  変わらない: { html: '<p>前の段落。</p><p id="a">直したい文。</p><p>後の段落。</p>', at: 'a' },
+  前を直した: { html: '<p>別の段落！</p><p id="a">直したい文。</p><p>後の段落。</p>', at: 'a' },
+  後を直した: { html: '<p>前の段落。</p><p id="a">直したい文。</p><p>別の段落！</p>', at: 'a' },
+  前も後も直した: { html: '<p>新しい。</p><p id="a">直したい文！</p><p>別の。</p>', at: 'a' },
+  同じ文を離れた所に足した: {
+    html: '<p id="b">直したい文！</p><p>前の段落。</p><p id="a">直したい文。</p><p>後の段落。</p>',
+    at: 'a',
+  },
+  '前後の同じ文が 2 つになった': {
+    html: '<p>前の段落。</p><p id="a">直したい文。</p><p>後の段落。</p><p>前の段落。</p><p id="b">直したい文。</p><p>後の段落。</p>',
+    at: null,
+  },
+  文がなくなった: { html: '<p>前の段落。</p><p>直した文。</p><p>後の段落。</p>', at: null },
+  太字が付いた: {
+    html: '<p>前の段落。</p><p id="a">直し<b>たい</b>文。</p><p>後の段落。</p>',
+    at: null,
+  },
+} as const;
+type Republished = keyof typeof REPUBLISHED;
+const YES_NO = [true, false] as const;
+
+oracleProperty({
+  id: 'reader-suggestion-moved',
+  owns: ['lib/body-quote.ts#findPassage'],
+  law: {
+    statement:
+      '本文が公開し直されたら、選んだ文がいまある 1 か所を、いまの前後の文字と一緒に返す。なくなったか、どこか決められないか、直せない形になっていたら null。',
+    authority:
+      'knowledge の issue #207（読んだ版と対象を示して送り、別の所を直さない）と API の契約（prefix と suffix は revision の版の本文の前後の文字）',
+    limits: '選んだ文は 1 つの段落の中。文の一部が変わったものは追わない。',
+  },
+  histories: (Object.keys(REPUBLISHED) as Republished[]).flatMap((change) =>
+    YES_NO.map((repeated) => ({ change, repeated })),
+  ),
+  label: ({ change, repeated }) =>
+    `${change}、選んだ本文に同じ文が${repeated ? 'ほかにもあった' : 'ほかになかった'}`,
+  model: ({ change, repeated }) => {
+    // 前後とも変わった所は、選んだほうが消えて残った別の所かもしれない
+    const at = repeated && change === '前も後も直した' ? null : REPUBLISHED[change].at;
+    return at && { 段落: at, いまの版から選んだときと同じ: true };
+  },
+  driver: ({ change, repeated }, observe) => {
+    const pick = (body: Element, id: string) => {
+      const node = body.querySelector(`#${id}`)?.firstChild as Text;
+      const range = document.createRange();
+      range.setStart(node, 0);
+      range.setEnd(node, TEXT.length);
+      const passage = passageIn(body, range);
+      return passage && suggestedPassage(passage);
+    };
+    const bodyOf = (name: Republished) => {
+      const body = document.createElement('div');
+      body.innerHTML = REPUBLISHED[name].html;
+      return body;
+    };
+    const chosen = pick(bodyOf('変わらない'), 'a');
+    const now = bodyOf(change);
+    const found = chosen && findPassage(now, { ...chosen, repeated });
+    const passage = found && suggestedPassage(found);
+    const id = found?.ranges[0]?.startContainer.parentElement?.id;
+    observe(
+      '付け替えた文',
+      passage && {
+        段落: id,
+        いまの版から選んだときと同じ:
+          id !== undefined && JSON.stringify(passage) === JSON.stringify(pick(now, id)),
+      },
+    );
+  },
+  check: (_, trace, expected) =>
+    differs('付け替えた文', '付け替える所', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '前の版の前後の文字のまま送る',
+      history: { enumerated: '前を直した、選んだ本文に同じ文がほかになかった' },
+      law: '付け替える所',
+      corrupt: () => [
+        { checkpoint: '付け替えた文', value: { 段落: 'a', いまの版から選んだときと同じ: false } },
+      ],
+    },
+  ],
+});
+
+const READING = YES_NO.flatMap((loggedIn) =>
+  YES_NO.flatMap((manage) =>
+    YES_NO.flatMap((like) =>
+      (['public', 'restricted', 'private'] as const).map((visibility) => ({
+        loggedIn,
+        manage,
+        like,
+        visibility,
+      })),
+    ),
+  ),
+);
+
+oracleProperty({
+  id: 'reader-suggestion-target',
+  owns: ['lib/reader-suggestion.ts#suggestionTarget'],
+  law: {
+    statement:
+      '「修正を提案」を出すのは、ログインしていて、自分のノートではなく、管理者としてだけ読んでいるのでもない、非公開でないノートだけ。送り先はそのノートで、読んでいる人の ID を添える。',
+    authority:
+      'knowledge の issue #207（公開後のノートに読者が提案する）と、API が自分のノートと、管理者としてだけ読めるノートへの提案を断ること',
+    limits: '共同編集者は、ほかの読者と同じに扱う。',
+  },
+  histories: READING,
+  label: ({ loggedIn, manage, like, visibility }) =>
+    `${loggedIn ? 'ログイン中' : 'ログインなし'}、${manage ? '自分の' : 'ほかの人の'} ${visibility}、${like ? '自分の権限で読む' : '管理者として読む'}`,
+  model: (given) => {
+    const hidden = [
+      !given.loggedIn,
+      given.manage,
+      !given.like,
+      given.visibility === 'private',
+    ].includes(true);
+    return hidden ? null : { noteId: 'n-1', writer: 'u-1' };
+  },
+  driver: ({ loggedIn, manage, like, visibility }, observe) => {
+    const permissions = { manage, like } as Parameters<typeof suggestionTarget>[0]['permissions'];
+    observe(
+      '送り先',
+      suggestionTarget({ id: 'n-1', permissions, visibility }, loggedIn ? { id: 'u-1' } : null),
+    );
+  },
+  check: (_, trace, expected) => differs('送り先', '出す相手', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '管理者としてだけ読んでいる人にも出す',
+      history: { enumerated: 'ログイン中、ほかの人の restricted、管理者として読む' },
+      law: '出す相手',
+      corrupt: () => [{ checkpoint: '送り先', value: { noteId: 'n-1', writer: 'u-1' } }],
     },
   ],
 });

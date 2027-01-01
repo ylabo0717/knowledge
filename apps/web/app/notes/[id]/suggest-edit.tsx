@@ -11,17 +11,11 @@ import { Field, FieldLabel } from '../../../components/ui/field';
 import { OneLineTextarea, Textarea } from '../../../components/ui/textarea';
 import { browserApi } from '../../../lib/api';
 import { useApiErrorText } from '../../../lib/api-error-message';
-import type { SuggestedPassage } from '../../../lib/reader-suggestion';
+import type { SuggestedPassage, SuggestionTarget } from '../../../lib/reader-suggestion';
 import { requestFailure } from '../../../lib/request-failure';
 import { ClientForm } from '../../client-form';
 import { Failure } from '../../failure-message';
 import { actions, hint } from '../../styles';
-
-/** 修正提案を送る先のノートと、書いている人の ID */
-export interface SuggestionTarget {
-  noteId: string;
-  writer: string;
-}
 
 /** 修正提案の書きかけ */
 export interface EditInput {

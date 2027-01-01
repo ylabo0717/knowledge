@@ -241,7 +241,7 @@ async function run({ typed, reason, answers: sent, reopened, stops }: Given) {
     await press('修正を提案');
   };
   const sendable = () => {
-    const send = button('提案を送る') ?? button('送信中…');
+    const send = button('修正提案を送る') ?? button('送信中…');
     return send !== undefined && send.getAttribute('aria-disabled') !== 'true';
   };
   const writable = () => dialog()?.querySelectorAll('textarea:not([readonly])').length;
@@ -260,11 +260,11 @@ async function run({ typed, reason, answers: sent, reopened, stops }: Given) {
     }
     const ready = sendable();
     const long = alert();
-    if (!ready) await press('提案を送る');
+    if (!ready) await press('修正提案を送る');
     const waiting: unknown[] = [];
     const results: unknown[] = [];
     for (const [index, kind] of sent.entries()) {
-      await press('提案を送る');
+      await press('修正提案を送る');
       await press('送信中…');
       await press('閉じる');
       waiting.push({

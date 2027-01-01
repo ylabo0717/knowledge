@@ -14,6 +14,7 @@ import {
 import { CompareIcon } from '../../../components/ui/icons';
 import { browserApi, type ReaderSuggestion } from '../../../lib/api';
 import { useApiErrorText } from '../../../lib/api-error-message';
+import type { SuggestionTarget } from '../../../lib/reader-suggestion';
 import { requestFailure } from '../../../lib/request-failure';
 import { useCheck } from '../../../lib/use-check';
 import { useNoteWords } from '../../../lib/use-note-words';
@@ -21,7 +22,6 @@ import { Failure } from '../../failure-message';
 import { actionButton, actions, badge, hint } from '../../styles';
 import { Decided, suggestionList, TextChange } from '../suggestion-parts';
 import { SectionRetry } from './section';
-import type { SuggestionTarget } from './suggest-edit';
 
 /**
  * 読む画面の題の下の「送った修正提案」。自分が読者としてこのノートに送った案と結果を見て、まだ決められていない案を取り下げる。
