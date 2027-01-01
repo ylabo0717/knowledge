@@ -21,12 +21,13 @@ import { Failure } from '../../failure-message';
 import { actionButton, actions, badge, hint } from '../../styles';
 import { Decided, suggestionList, TextChange } from '../suggestion-parts';
 import { SectionRetry } from './section';
+import type { SuggestionTarget } from './suggest-edit';
 
 /**
  * 読む画面の題の下の「送った修正提案」。自分が読者としてこのノートに送った案と結果を見て、まだ決められていない案を取り下げる。
  * 閉じると中身が外れるので、開くたびに読み直し、書き手が決めた結果がすぐ見える
  */
-export function SentSuggestions({ noteId }: { noteId: string }) {
+export function SentSuggestions({ noteId, writer }: SuggestionTarget) {
   const t = useTranslations('SentSuggestions');
   return (
     <Dialog>
@@ -36,7 +37,7 @@ export function SentSuggestions({ noteId }: { noteId: string }) {
       </DialogTextTrigger>
       <DialogContent>
         <DialogTitle>{t('title')}</DialogTitle>
-        <SentList noteId={noteId} />
+        <SentList noteId={noteId} writer={writer} />
         <div className={`${actions} justify-end`}>
           <DialogClose>{t('close')}</DialogClose>
         </div>
@@ -45,12 +46,14 @@ export function SentSuggestions({ noteId }: { noteId: string }) {
   );
 }
 
-function SentList({ noteId }: { noteId: string }) {
+function SentList({ noteId, writer }: SuggestionTarget) {
   const t = useTranslations('SentSuggestions');
   const check = useCheck(
     useMemo(
-      () => async () => ({ value: await browserApi.readerSuggestions.list({ id: noteId }) }),
-      [noteId],
+      () => async () => ({
+        value: await browserApi.readerSuggestions.list({ id: noteId }, { context: { writer } }),
+      }),
+      [noteId, writer],
     ),
   );
   if (check?.kind === 'failed') {
@@ -70,14 +73,14 @@ function SentList({ noteId }: { noteId: string }) {
   return (
     <ul className={suggestionList}>
       {check.value.suggestions.map((suggestion) => (
-        <Sent key={suggestion.id} noteId={noteId} initial={suggestion} />
+        <Sent key={suggestion.id} noteId={noteId} writer={writer} initial={suggestion} />
       ))}
     </ul>
   );
 }
 
 /** 送った案 1 件。取り下げると（か、もう書き手が決めていれば）、ボタンの代わりに結果を出す */
-function Sent({ noteId, initial }: { noteId: string; initial: ReaderSuggestion }) {
+function Sent({ noteId, writer, initial }: SuggestionTarget & { initial: ReaderSuggestion }) {
   const t = useTranslations('SentSuggestions');
   const { formatDateTime } = useNoteWords();
   const errorText = useApiErrorText();
@@ -90,7 +93,10 @@ function Sent({ noteId, initial }: { noteId: string; initial: ReaderSuggestion }
   const withdraw = async () => {
     setSending('sending');
     const { error, data } = await safe(
-      browserApi.readerSuggestions.withdraw({ id: noteId, suggestionId: id }),
+      browserApi.readerSuggestions.withdraw(
+        { id: noteId, suggestionId: id },
+        { context: { writer } },
+      ),
     );
     const settled =
       data ??

@@ -82,7 +82,11 @@ const show = (
                 // biome-ignore lint/security/noDangerouslySetInnerHtml: テストの本文
                 dangerouslySetInnerHTML={{ __html: body }}
               />
-              {acceptsComments && <QuoteButton revision={revision} suggestsTo={suggestsTo} />}
+              <QuoteButton
+                revision={revision}
+                acceptsComments={acceptsComments}
+                suggestsTo={suggestsTo === null ? null : { noteId: suggestsTo, writer: 'u-1' }}
+              />
               <h2 id={COMMENTS_ID}>コメント</h2>
               <Comments
                 noteId="n-1"

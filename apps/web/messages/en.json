@@ -1882,6 +1882,7 @@
     "send": "Send suggestion",
     "sending": "Sending…",
     "sent": "Your suggested edit was sent. To see the result, open \"Your suggested edits\" under the note's title.",
+    "alreadySent": "You've already suggested this edit. To see it, open \"Your suggested edits\" under the note's title.",
     "unsettled": "Couldn't confirm whether your suggested edit was sent. Check your connection, and then try again.",
     "refused": {
       "REVISION_CHANGED": "Your suggested edit wasn't sent because the note was updated. Check the latest text, and then send it again.",

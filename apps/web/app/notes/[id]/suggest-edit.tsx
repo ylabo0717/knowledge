@@ -17,6 +17,12 @@ import { ClientForm } from '../../client-form';
 import { Failure } from '../../failure-message';
 import { actions, hint } from '../../styles';
 
+/** 修正提案を送る先のノートと、書いている人の ID */
+export interface SuggestionTarget {
+  noteId: string;
+  writer: string;
+}
+
 /** 修正提案の書きかけ */
 export interface EditInput {
   replacement: string;
@@ -41,7 +47,7 @@ type Sending = 'idle' | 'sending' | 'sent' | { message: string; loginRequired: b
  * 本文が公開し直されていたら、最新の本文に読み直してから、もう一度押して送ってもらう。見ていない版に、黙って送り直さない
  */
 export function SuggestEdit({
-  noteId,
+  to: { noteId, writer },
   revision,
   passage,
   input,
@@ -50,7 +56,7 @@ export function SuggestEdit({
   onClose,
   finalFocus,
 }: {
-  noteId: string;
+  to: SuggestionTarget;
   /** いま出している公開中の版の番号 */
   revision: number;
   passage: SuggestedPassage;
@@ -76,22 +82,17 @@ export function SuggestEdit({
     setSending('sending');
     const reason = input.reason.trim() || null;
     const { error, data } = await safe(
-      browserApi.readerSuggestions.create({
-        id: noteId,
-        exact,
-        prefix,
-        suffix,
-        revision,
-        replacement,
-        reason,
-      }),
+      browserApi.readerSuggestions.create(
+        { id: noteId, exact, prefix, suffix, revision, replacement, reason },
+        { context: { writer } },
+      ),
     );
-    if (
-      data?.original === exact &&
-      data.replacement === replacement &&
-      data.reason === reason &&
-      data.status === 'open'
-    ) {
+    if (data?.original === exact && data.replacement === replacement) {
+      // 同じ直し方を前に送っていると、新しくは預からず、前の案が返る。理由が違うか、もう決められていたら、今回の分は届いていない
+      if (data.reason !== reason || data.status !== 'open') {
+        setSending({ message: t('alreadySent'), loginRequired: false });
+        return;
+      }
       setSending('sent');
       onSent();
       // 題の下に「送った修正提案」を出す

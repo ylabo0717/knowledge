@@ -78,7 +78,7 @@ function model({ listed, fails, answers }: Given) {
   return {
     失敗の案内: fails ? FAILED : null,
     一覧: listed.length === 0 ? '送った修正提案はありません' : listed.map((status) => row(status)),
-    送った: answers.map(() => ({ id: 'n-1', suggestionId: 's0' })),
+    送った: answers.map(() => ({ id: 'n-1', suggestionId: 's0', writer: 'u-1' })),
     取り下げたあと: answers.map((answer) => ({
       行: [row(outcomeOf(answer), reasonOf(answer)), row('open')],
       // 取り下げると結果へ、断られたら押したボタンに残る
@@ -127,9 +127,9 @@ async function run({ listed, fails, answers }: Given) {
   const sent: unknown[] = [];
   let answer = (_: Answer) => {};
   readerSuggestions.withdraw.mockReset().mockImplementation(
-    (input: { suggestionId: string }) =>
+    (input: { suggestionId: string }, { context }: { context: { writer: string } }) =>
       new Promise((resolve, reject) => {
-        sent.push(input);
+        sent.push({ ...input, writer: context.writer });
         answer = (kind) => {
           const target = server.find(({ id }) => id === input.suggestionId) as ReaderSuggestion;
           target.status = outcomeOf(kind);
@@ -171,7 +171,7 @@ async function run({ listed, fails, answers }: Given) {
     await settle(() =>
       root.render(
         <WithMessages>
-          <SentSuggestions noteId="n-1" />
+          <SentSuggestions noteId="n-1" writer="u-1" />
         </WithMessages>,
       ),
     );

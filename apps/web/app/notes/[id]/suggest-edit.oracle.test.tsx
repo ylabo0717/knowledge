@@ -31,10 +31,13 @@ type Typed = keyof typeof TYPED;
 
 const UNSETTLED =
   '修正提案が送られたかどうかを確認できませんでした。通信状況を確認して、もう一度試してください。';
+const ALREADY = '同じ修正をすでに提案しています。タイトルの下の「送った修正提案」で確認できます。';
 /** 送ったあとの応答と、出すわけ。null なら送れた */
 const ANSWERS = {
   届く: null,
   違う内容が返る: UNSETTLED,
+  前に見送られた案が返る: ALREADY,
+  前に送った理由の違う案が返る: ALREADY,
   分からない: UNSETTLED,
   サーバーの失敗: UNSETTLED,
   REVISION_CHANGED:
@@ -44,6 +47,8 @@ const ANSWERS = {
   COMMENTS_CLOSED: 'このノートではコメントと修正提案を受け付けていません。',
   UNAUTHORIZED:
     'ログインの有効期限が切れました。別のタブでログインし直してから、もう一度試してください。 ログインの画面を開く',
+  OTHER_USER:
+    'ログイン中のユーザーが変わったため、送信できませんでした。別のタブで、元のユーザーでログインし直してください',
 } as const;
 type Answer = keyof typeof ANSWERS;
 const STATUS: Partial<Record<Answer, number>> = {
@@ -52,6 +57,7 @@ const STATUS: Partial<Record<Answer, number>> = {
   ORIGINAL_NOT_PLAIN: 422,
   COMMENTS_CLOSED: 403,
   UNAUTHORIZED: 401,
+  OTHER_USER: 409,
 };
 
 interface Given {
@@ -61,26 +67,38 @@ interface Given {
   answers: readonly Answer[];
   /** 送る前に、1 度閉じて選び直す */
   reopened: boolean;
+  /** 初めの応答のあと本文を読み直すと、コメントと修正提案を受け付けなくなっている */
+  stops: boolean;
 }
 const answers = Object.keys(ANSWERS) as Answer[];
 const HISTORIES: Given[] = [
   ...(Object.keys(TYPED) as Typed[]).flatMap((typed) =>
     [false, true].map(
-      (reopened): Given => ({ typed, reopened, reason: ' 誤字です ', answers: [] }),
+      (reopened): Given => ({ typed, reopened, stops: false, reason: ' 誤字です ', answers: [] }),
     ),
   ),
   ...(['直した文', '前後に空白', '改行を貼り付け', '1000 文字'] as const).map(
-    (typed): Given => ({ typed, reopened: false, reason: '', answers: ['届く'] }),
+    (typed): Given => ({ typed, reopened: false, stops: false, reason: '', answers: ['届く'] }),
   ),
   ...answers.flatMap((first) =>
     (first === '届く' ? [[first]] : [[first], ...answers.map((next) => [first, next])]).map(
       (sent): Given => ({
         typed: '直した文',
         reopened: false,
+        stops: false,
         reason: ' 誤字です ',
         answers: sent,
       }),
     ),
+  ),
+  ...answers.map(
+    (next): Given => ({
+      typed: '直した文',
+      reopened: false,
+      stops: true,
+      reason: ' 誤字です ',
+      answers: ['REVISION_CHANGED', next],
+    }),
   ),
 ];
 
@@ -88,7 +106,7 @@ const HISTORIES: Given[] = [
 const revisionAfter = (sent: readonly Answer[]) =>
   3 + sent.filter((answer) => answer === 'REVISION_CHANGED').length;
 
-function model({ typed, reason, answers: sent, reopened }: Given) {
+function model({ typed, reason, answers: sent, reopened, stops }: Given) {
   const { text, sent: replacement } = TYPED[typed];
   const shown = text.replace(/\s*\n\s*/g, ' ');
   const done = sent.at(-1) === '届く';
@@ -101,10 +119,12 @@ function model({ typed, reason, answers: sent, reopened }: Given) {
       id: 'n-1',
       exact: EXACT,
       prefix: '前の文。',
-      suffix: '\n次の段落。',
+      suffix: `\n次の段落。\n別。${EXACT}`,
       revision: revisionAfter(sent.slice(0, index)),
       replacement,
       reason: reason.trim() || null,
+      // 別のタブでほかの人がログインしていたら、その人の名前で届かない
+      writer: 'u-1',
     })),
     // 送っている間は、もう一度押しても送らず、閉じない
     送っている間: sent.map(() => ({ 送った数: 1, 開いている: true, 送れる: false })),
@@ -116,11 +136,12 @@ function model({ typed, reason, answers: sent, reopened }: Given) {
     読み直した: sent.filter((answer) => answer === '届く' || answer === 'REVISION_CHANGED').length,
     閉じたあと: '選んだ段落',
     // 送れたら書きかけは残さず、送れなければ残す
-    次に選んだ欄: done ? [EXACT, ''] : [shown, reason],
+    次に選んだ欄: stops ? null : done ? [EXACT, ''] : [shown, reason],
+    別の所の同じ文の欄: stops ? null : [EXACT, ''],
   };
 }
 
-async function run({ typed, reason, answers: sent, reopened }: Given) {
+async function run({ typed, reason, answers: sent, reopened, stops }: Given) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('matchMedia', () => ({ matches: false }));
   const FRAME = 16;
@@ -133,6 +154,7 @@ async function run({ typed, reason, answers: sent, reopened }: Given) {
   const host = document.body.appendChild(document.createElement('div'));
   const root = createRoot(host);
   let revision = 3;
+  let accepts = true;
   const render = () =>
     root.render(
       <WithMessages>
@@ -142,9 +164,15 @@ async function run({ typed, reason, answers: sent, reopened }: Given) {
               className="note-body"
               data-heading-links
               // biome-ignore lint/security/noDangerouslySetInnerHtml: テストの本文
-              dangerouslySetInnerHTML={{ __html: `<p>前の文。${EXACT}</p>\n<p>次の段落。</p>` }}
+              dangerouslySetInnerHTML={{
+                __html: `<p>前の文。${EXACT}</p>\n<p>次の段落。</p>\n<p>別。${EXACT}</p>`,
+              }}
             />
-            <QuoteButton revision={revision} suggestsTo="n-1" />
+            <QuoteButton
+              revision={revision}
+              acceptsComments={accepts}
+              suggestsTo={accepts ? { noteId: 'n-1', writer: 'u-1' } : null}
+            />
           </QuoteScope>
         </main>
       </WithMessages>,
@@ -152,15 +180,18 @@ async function run({ typed, reason, answers: sent, reopened }: Given) {
   let answer = (_: Answer) => {};
   const payloads: unknown[] = [];
   create.mockReset().mockImplementation(
-    ({ ...payload }) =>
+    ({ ...payload }, { context }: { context: { writer: string } }) =>
       new Promise((resolve, reject) => {
-        payloads.push(payload);
+        payloads.push({ ...payload, writer: context.writer });
         answer = (kind) => {
           const { exact: original, replacement, reason } = payload;
           const saved = { id: 's-1', status: 'open', original, replacement, reason };
           const status = STATUS[kind];
           if (kind === '届く') resolve(saved);
           else if (kind === '違う内容が返る') resolve({ ...saved, replacement: '別の文' });
+          else if (kind === '前に見送られた案が返る') resolve({ ...saved, status: 'declined' });
+          else if (kind === '前に送った理由の違う案が返る')
+            resolve({ ...saved, reason: '前の理由' });
           else if (status === undefined) reject(new TypeError('Failed to fetch'));
           else {
             const code = kind === 'サーバーの失敗' ? 'INTERNAL_SERVER_ERROR' : kind;
@@ -170,7 +201,10 @@ async function run({ typed, reason, answers: sent, reopened }: Given) {
       }),
   );
   refresh.mockReset().mockImplementation(() => {
-    if (sent[payloads.length - 1] === 'REVISION_CHANGED') revision++;
+    if (sent[payloads.length - 1] === 'REVISION_CHANGED') {
+      revision++;
+      accepts = !stops;
+    }
     render();
   });
   const dialog = () => document.querySelector<HTMLElement>('[role=dialog]');
@@ -190,10 +224,12 @@ async function run({ typed, reason, answers: sent, reopened }: Given) {
       );
       field.dispatchEvent(new Event('input', { bubbles: true }));
     });
-  const choose = async () => {
+  const choose = async (paragraph = 0) => {
     await settle(() => {
-      const text = host.querySelector('.note-body p')?.firstChild as Text;
-      document.getSelection()?.setBaseAndExtent(text, 4, text, text.length);
+      const text = host.querySelectorAll('.note-body p')[paragraph]?.firstChild as Text;
+      document
+        .getSelection()
+        ?.setBaseAndExtent(text, text.length - EXACT.length, text, text.length);
       document.dispatchEvent(new Event('selectionchange'));
     });
     await press('修正を提案');
@@ -244,6 +280,9 @@ async function run({ typed, reason, answers: sent, reopened }: Given) {
     const closed =
       dialog() === null && document.activeElement === paragraph ? '選んだ段落' : 'ほかの所';
     await choose();
+    const next = fields();
+    await press('閉じる');
+    await choose(2);
     return {
       初めの欄: first,
       選び直した欄: again,
@@ -254,7 +293,8 @@ async function run({ typed, reason, answers: sent, reopened }: Given) {
       結果: results,
       読み直した: refresh.mock.calls.length,
       閉じたあと: closed,
-      次に選んだ欄: fields(),
+      次に選んだ欄: next,
+      別の所の同じ文の欄: fields(),
     };
   } finally {
     await settle(() => root.unmount());
@@ -275,17 +315,21 @@ oracleProperty({
   owns: ['app/notes/[id]/suggest-edit.tsx#SuggestEdit'],
   law: {
     statement:
-      '選んだ 1 か所の文と、直した文・理由をそのまま 1 回だけ送る。返った内容が送ったものと同じときだけ送れたと言い、ほかはわけを出して書いたものを残す。本文が公開し直されていたら読み直し、もう一度押されたときに新しい版へ送る。閉じても書きかけは残り、フォーカスは選んだ段落に戻る。',
+      '選んだ 1 か所の文と、直した文・理由をそのまま 1 回だけ送る。返った内容が送ったものと同じときだけ送れたと言い、ほかはわけを出して書いたものを残す。本文が公開し直されていたら読み直し、もう一度押されたときに新しい版へ送る。閉じても、受け付けなくなっても書きかけは残り、別の所の同じ文には入らない。フォーカスは選んだ段落に戻る。',
     authority:
       'knowledge の issue #207（読者は選んだ文の直し方を送り、送っても公開中の版は変わらない）と、CLAUDE.md の書き込みの原則 2',
     limits:
       '応答は 2 回まで。サーバーは写し。選んだ文が読み直した本文にもうないときは、API が断る（reader-suggestions の検査）。',
   },
   histories: HISTORIES,
-  label: ({ typed, reason, answers: sent, reopened }) =>
-    [typed, reason ? '理由あり' : '理由なし', ...(reopened ? ['選び直す'] : []), ...sent].join(
-      '、',
-    ),
+  label: ({ typed, reason, answers: sent, reopened, stops }) =>
+    [
+      typed,
+      reason ? '理由あり' : '理由なし',
+      ...(reopened ? ['選び直す'] : []),
+      ...(stops ? ['受け付けなくなる'] : []),
+      ...sent,
+    ].join('、'),
   model,
   driver: async (given, observe) => {
     let result: unknown;

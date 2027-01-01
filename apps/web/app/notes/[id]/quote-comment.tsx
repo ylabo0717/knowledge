@@ -32,7 +32,7 @@ import { type SuggestedPassage, suggestedPassage } from '../../../lib/reader-sug
 import { revisionTextPath } from '../../../lib/section-link';
 import { placeBesideSelection, visibleArea } from '../../../lib/selection-place';
 import { textLink } from '../../styles';
-import { type EditInput, SuggestEdit } from './suggest-edit';
+import { type EditInput, SuggestEdit, type SuggestionTarget } from './suggest-edit';
 
 const QuoteContext = createContext<{
   quote: CommentQuote | null;
@@ -64,27 +64,32 @@ const SHORTCUT = 'Alt+F10';
  * コメントを受け付けるノートの、本文と同じ <main> の中に置く。revision はいま出している公開中の版の番号。
  * マウスで選んでいる間は出さず、離してから出す。キーボードでは Alt+F10（か Tab）でボタンに移り、Esc で消える（選択は残す）。
  * 本文の HTML にも選択にも手を加えず、文字を選ぶまで何も描かない。
- * 修正を提案できる人（suggestsTo にノートの ID を渡す）が、直せる文を選んだときは「修正を提案」も並べる（SuggestEdit）
+ * 修正を提案できる人（suggestsTo に送り先のノートと、その人の ID を渡す）が、直せる文を選んだときは「修正を提案」も並べる（SuggestEdit）。
+ * コメントを受け付けないノートでも置いておく。修正を書いている間に受け付けなくなって本文を読み直しても、書いたものを写せるように残す
  */
 export function QuoteButton({
   revision,
+  acceptsComments,
   suggestsTo,
 }: {
   revision: number;
-  suggestsTo: string | null;
+  acceptsComments: boolean;
+  suggestsTo: SuggestionTarget | null;
 }) {
   const t = useTranslations('QuoteButton');
   const tSuggest = useTranslations('SuggestEdit');
   const { setQuote } = useQuote();
   const layer = useRef<HTMLDivElement>(null);
-  const [passage, setPassage] = useState<ReturnType<typeof passageIn>>(null);
+  const [selected, setPassage] = useState<ReturnType<typeof passageIn>>(null);
+  const passage = acceptsComments ? selected : null;
   const [suggesting, setSuggesting] = useState<{
     passage: SuggestedPassage;
+    to: SuggestionTarget;
     /** 閉じたときに読んでいた所へ戻る、選んだ文の段落 */
     block: HTMLElement | null;
   } | null>(null);
-  /** 送っていない修正提案。同じ文を選び直せば続きを書ける */
-  const [inputs, setInputs] = useState<Readonly<Record<string, EditInput>>>({});
+  /** 送っていない修正提案（鍵は placeOf）。同じ所の文を選び直せば続きを書ける */
+  const [inputs, setInputs] = useState<ReadonlyMap<string, EditInput>>(new Map());
   // 押している所。マウスで本文を選んでいる間はボタンを出さず、ボタンを押している間は選択が解けても消さない（iPhone の Safari は、ボタンに触れると選択を解く）
   const pressing = useRef<'page' | 'button' | null>(null);
 
@@ -164,12 +169,11 @@ export function QuoteButton({
   };
 
   const suggestable = passage && suggestsTo !== null ? suggestedPassage(passage) : null;
-  const suggest = (chosen: SuggestedPassage) => {
+  const suggest = (chosen: SuggestedPassage, to: SuggestionTarget) => {
     const block = passage?.ranges[0]?.startContainer.parentElement ?? null;
     leaveSelection();
-    setSuggesting({ passage: chosen, block });
+    setSuggesting({ passage: chosen, to, block });
   };
-  const exact = suggesting?.passage.exact ?? '';
 
   const tooLong = t('tooLong', { max: COMMENT_QUOTE_LIMITS.exact });
   return (
@@ -192,8 +196,11 @@ export function QuoteButton({
                 <CommentIcon />
                 {t('comment')}
               </FloatingButton>
-              {suggestable && (
-                <FloatingButton title={tSuggest('hint')} onClick={() => suggest(suggestable)}>
+              {suggestable && suggestsTo && (
+                <FloatingButton
+                  title={tSuggest('hint')}
+                  onClick={() => suggest(suggestable, suggestsTo)}
+                >
                   <PenIcon />
                   {tSuggest('open')}
                 </FloatingButton>
@@ -208,14 +215,27 @@ export function QuoteButton({
             </p>
           ))}
       </div>
-      {suggesting && suggestsTo !== null && (
+      {suggesting && (
         <SuggestEdit
-          noteId={suggestsTo}
+          to={suggesting.to}
           revision={revision}
           passage={suggesting.passage}
-          input={inputs[exact] ?? { replacement: exact, reason: '' }}
-          onInput={(input) => setInputs((all) => ({ ...all, [exact]: input }))}
-          onSent={() => setInputs(({ [exact]: _, ...rest }) => rest)}
+          input={
+            inputs.get(placeOf(suggesting.passage)) ?? {
+              replacement: suggesting.passage.exact,
+              reason: '',
+            }
+          }
+          onInput={(input) =>
+            setInputs((all) => new Map(all).set(placeOf(suggesting.passage), input))
+          }
+          onSent={() =>
+            setInputs((all) => {
+              const rest = new Map(all);
+              rest.delete(placeOf(suggesting.passage));
+              return rest;
+            })
+          }
           onClose={() => setSuggesting(null)}
           finalFocus={() => {
             const { block } = suggesting;
@@ -227,6 +247,10 @@ export function QuoteButton({
     </>
   );
 }
+
+/** 本文のどこの文か。同じ文がほかの所にもあれば、前後の文字で見分ける */
+const placeOf = ({ exact, prefix, suffix }: SuggestedPassage) =>
+  JSON.stringify([prefix, exact, suffix]);
 
 /** 選んだ文のそばに浮かべるボタン。押しても、本文の選択を外さない */
 const FloatingButton = (props: Omit<ComponentProps<typeof Button>, 'className' | 'size'>) => (

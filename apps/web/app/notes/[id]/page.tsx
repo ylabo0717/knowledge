@@ -414,7 +414,9 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
                 <MuteNoteButton id={note.id} initial={note.muted} />
               </FreshOnOpen>
             )}
-            {sent !== null && sent.suggestions.length > 0 && <SentSuggestions noteId={note.id} />}
+            {reader !== null && sent !== null && sent.suggestions.length > 0 && (
+              <SentSuggestions noteId={note.id} writer={reader.id} />
+            )}
             {reader !== null && (
               <AddToBook revision={note.revision} noteId={note.id} reader={reader} />
             )}
@@ -533,17 +535,19 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
               lang={bodyLang((await published).html)}
               previews={previews}
             />
-            {note.acceptsComments && (
-              <QuoteButton
-                revision={note.revision}
-                // 自分のノートには送れず、非公開のノートで送っても、非公開の間は書き手が反映できない
-                suggestsTo={
-                  reader !== null && !note.permissions.manage && note.visibility !== 'private'
-                    ? note.id
-                    : null
-                }
-              />
-            )}
+            <QuoteButton
+              revision={note.revision}
+              acceptsComments={note.acceptsComments}
+              // 自分のノートと、管理者としてだけ読めるノート（いいねも付けられない）には送れない。非公開のノートで送っても、非公開の間は書き手が反映できない
+              suggestsTo={
+                reader !== null &&
+                !note.permissions.manage &&
+                note.permissions.like &&
+                note.visibility !== 'private'
+                  ? { noteId: note.id, writer: reader.id }
+                  : null
+              }
+            />
             <Connections id={note.id} revision={note.revision} manages={note.permissions.manage} />
             <HeadingLinks id={note.id} revision={note.revision} />
             {/* 本文の下の操作は、読み終えたところに置く淡い面にまとめる。役割で行を分け、上の行は書いた人に届く反応（いいね。質問や感想は下のコメント）、
