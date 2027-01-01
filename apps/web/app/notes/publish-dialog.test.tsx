@@ -885,7 +885,7 @@ it('関係だけを変えたノートは、確認に関係を出し、読めて�
   });
 });
 
-it('関係をすべて外したら「なし」と出して確定できる。関係が変わっていなければ読まず、欄も出さない', async () => {
+it('関係をすべて外したら「なし」と出して確定できる。関係がなければ読まず、欄も出さない', async () => {
   getDraftRelations.mockReset().mockResolvedValue({ relations: [] });
   await show(relationOnly([]));
   await press('変更を確認');

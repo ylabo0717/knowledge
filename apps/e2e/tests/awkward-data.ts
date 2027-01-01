@@ -283,6 +283,24 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
     headers: { 'if-match': '"1"' },
     data: { visibility: 'public', publishedRevision: 1 },
   });
+  // 編集画面の関係の一覧にも、切れ目のない条件・長い題・切れ目のない根拠の文が並ぶ
+  await call(owner, 'PATCH', `/notes/${note}/draft/relations`, {
+    headers: { 'if-match': '"0"' },
+    data: {
+      add: [
+        {
+          kind: 'exception_to',
+          condition: `${UNBROKEN} のとき`,
+          source: { heading: `${UNBROKEN}-の使い方`, evidence: `${UNBROKEN} のタスク` },
+          target: { noteId: theirs, revision: 2, heading: null, evidence: '控えを取る。' },
+        },
+      ],
+    },
+  });
+  await call(owner, 'POST', `/notes/${note}/publish`, {
+    headers: { 'if-match': '"1"' },
+    data: { visibility: 'public', publishedRevision: 1 },
+  });
   // 「古い情報」の印は、一覧・検索の候補・本の目次で、長い題と並ぶ
   await call(other, 'PUT', `/notes/${theirs}/status`, { data: { status: 'outdated' } });
   await call(owner, 'PUT', `/notes/${theirs}/bookmark`);

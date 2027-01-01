@@ -16,7 +16,11 @@ const saveErrorText =
 /** 更新か公開が断られたか失敗したときの、残りの扱い。ほかの人が編集していて断られた（409 NOTE_BEING_EDITED）なら待つ */
 export const refusedEvent = (
   error: Settled<
-    ReturnType<typeof browserApi.notes.update | typeof browserApi.notes.publish>
+    ReturnType<
+      | typeof browserApi.notes.update
+      | typeof browserApi.notes.changeDraftRelations
+      | typeof browserApi.notes.publish
+    >
   >['error'],
   t: Words<'Editor'>,
   errorText: ApiErrorText,
@@ -60,9 +64,35 @@ export function updatedEvent(
   t: Words<'Editor'>,
   errorText: ApiErrorText,
 ): AutosaveEvent {
-  if (result.error === null) return { type: 'saved', current: result.data };
-  if (isDefinedError(result.error) && result.error.code === 'CONFLICT') {
-    return { type: 'conflicted', current: result.error.data.current };
-  }
-  return refusedEvent(result.error, t, saveErrorText(t, errorText));
+  return result.error === null
+    ? { type: 'saved', current: result.data }
+    : notWrittenEvent(result.error, t, errorText);
+}
+
+/**
+ * 下書きに付いている関係の変更の結果を、状態遷移のイベントにする。応答に本文はない。バージョン番号が合ったときだけ書くので、
+ * 本文は送ったときに保存してあったもの（markdown）のまま
+ */
+export function relationsChangedEvent(
+  result: Settled<ReturnType<typeof browserApi.notes.changeDraftRelations>>,
+  markdown: string,
+  t: Words<'Editor'>,
+  errorText: ApiErrorText,
+): AutosaveEvent {
+  return result.error === null
+    ? { type: 'saved', current: { ...result.data, markdown } }
+    : notWrittenEvent(result.error, t, errorText);
+}
+
+/** 下書きを書けなかったわけ。ほかで書かれていれば、返ったいまの下書きと比べさせる */
+function notWrittenEvent(
+  error: Settled<
+    ReturnType<typeof browserApi.notes.update | typeof browserApi.notes.changeDraftRelations>
+  >['error'],
+  t: Words<'Editor'>,
+  errorText: ApiErrorText,
+): AutosaveEvent {
+  return isDefinedError(error) && error.code === 'CONFLICT'
+    ? { type: 'conflicted', current: error.data.current }
+    : refusedEvent(error, t, saveErrorText(t, errorText));
 }

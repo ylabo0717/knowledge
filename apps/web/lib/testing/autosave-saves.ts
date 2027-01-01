@@ -1,4 +1,5 @@
 import type { AutosaveEvent } from '../autosave';
+import { initialAutosave, targetOf } from '../autosave';
 import { draft, note, type Scenario, start } from './autosave-scenario';
 
 const first = draft('甲');
@@ -15,10 +16,10 @@ const refused = {
   message: '要ログイン',
   loginRequired: true,
 } as const;
-const publish: AutosaveEvent = {
+const publish = {
   type: 'publish',
   confirmed: { draft: start.draft, target: start.target, audience: start.target },
-};
+} as const satisfies AutosaveEvent;
 const saving = [edit, save];
 const update = { kind: 'update', draft: next } as const;
 const unknown = { kind: 'unknown', checking: true, sent: start.draft } as const;
@@ -28,7 +29,196 @@ function sequence(name: string, events: AutosaveEvent[], expected: Scenario['exp
   return { name, initial: start, events, expected };
 }
 
+/** 関係を 2 つ付けたノート */
+const related = (version: number, relationIds: string[]) => ({
+  ...note(version, '元'),
+  relationIds,
+  relationsChanged: true,
+});
+const both = related(1, ['r1', 'r2']);
+const removed: AutosaveEvent = { type: 'removeRelation', id: 'r1' };
+const removing = { kind: 'saving', sent: start.draft, flush: false, removing: true } as const;
+const relations = (
+  name: string,
+  events: AutosaveEvent[],
+  expected: Scenario['expected'],
+): Scenario => ({
+  name,
+  initial: initialAutosave(both),
+  events,
+  expected,
+});
+
 export const saves: Scenario[] = [
+  relations('関係の解除は、保存した版に付けて、保存と同じ枠で送る', [removed], {
+    state: { status: removing },
+    save: {
+      kind: 'removeRelation',
+      id: 'n1',
+      version: 1,
+      relationId: 'r1',
+      draft: start.draft,
+    },
+    label: 'saving',
+  }),
+  relations(
+    '外した関係は、公開の確認にも出さない',
+    [removed, { type: 'saved', current: related(2, ['r2']) }],
+    {
+      state: { note: { version: 2, relationIds: ['r2'] }, target: { relationIds: ['r2'] } },
+      label: 'saved',
+    },
+  ),
+  relations(
+    '関係の解除を送る間の入力は、新しい版に保存する',
+    [removed, append, save, { type: 'saved', current: related(2, ['r2']) }],
+    { save: { kind: 'update', version: 2, draft: next } },
+  ),
+  relations(
+    '応答を失った関係の解除が届いていれば、入力を続けて保存する',
+    [removed, lost, append, save, { type: 'conflicted', current: related(2, ['r2']) }],
+    { state: { target: { relationIds: ['r2'] } }, save: { ...update, version: 2 } },
+  ),
+  ...(
+    [
+      ['断られたら', [removed, refused], { ...both, version: 1 }],
+      [
+        '応答を失い、届いていなければ',
+        [removed, lost, save, { type: 'saved', current: related(2, ['r1', 'r2']) }],
+        related(2, ['r1', 'r2']),
+      ],
+      [
+        'ほかの画面が本文を変えずに先に書いていれば',
+        [removed, { type: 'conflicted', current: related(2, ['r1', 'r2', 'r3']) }],
+        related(2, ['r1', 'r2', 'r3']),
+      ],
+    ] satisfies [string, AutosaveEvent[], ReturnType<typeof related>][]
+  ).flatMap(([name, events, { version, relationIds }]) => [
+    relations(`関係の解除は、${name}、付いたままにして外せなかったと知らせる`, events, {
+      state: { note: { version }, target: { relationIds }, relationToRemove: 'r1' },
+      save: null,
+      removalFailed: true,
+    }),
+    relations(
+      `関係の解除は、${name}、知らせたあとの保存でも自動では外し直さない`,
+      [...events, append, save],
+      {
+        save: { ...update, version },
+        removalFailed: true,
+      },
+    ),
+  ]),
+  relations(
+    '関係を外そうとしてほかの人の編集が分かったら、入力はないので、その人の書いた内容を映す',
+    [
+      removed,
+      {
+        type: 'beingEdited',
+        since: null,
+        current: { ...related(2, ['r1', 'r2']), ...draft('他') },
+      },
+    ],
+    { state: { draft: draft('他'), status: { kind: 'beingEdited' } }, removalFailed: true },
+  ),
+  ...(
+    [
+      [
+        '応答を失ったあと、ほかの画面で本文も変わっていても',
+        [
+          removed,
+          lost,
+          save,
+          { type: 'conflicted', current: { ...related(3, ['r2']), ...draft('他') } },
+        ],
+        { state: { status: { kind: 'conflict' } } },
+      ],
+      [
+        '応答の本文が違っていても',
+        [removed, { type: 'saved', current: { ...related(3, ['r2']), ...draft('他') } }],
+        { state: { status: { kind: 'conflict' } } },
+      ],
+      [
+        '断られたあと、ほかの画面で外れたと公開先を確かめ直して分かったら',
+        [
+          removed,
+          refused,
+          save,
+          {
+            type: 'audienceChanged',
+            trashScope: 'a'.repeat(64),
+            version: 2,
+            current: related(2, ['r2']),
+          },
+        ],
+        {},
+      ],
+      [
+        'ほかの人の編集が分かって、外れた下書きに合わせたら',
+        [removed, { type: 'beingEdited', since: null, current: related(2, ['r2']) }],
+        { state: { relationToRemove: undefined } },
+      ],
+    ] satisfies [string, AutosaveEvent[], Scenario['expected']][]
+  ).map(([name, events, expected]) =>
+    relations(`外れている関係は、${name}、外せなかったと言わない`, events, {
+      ...expected,
+      removalFailed: false,
+    }),
+  ),
+  relations(
+    '外す前に読んだ公開範囲の応答があとから届いても、外した関係を戻さない',
+    [
+      removed,
+      { type: 'saved', current: related(2, ['r2']) },
+      {
+        type: 'audienceChanged',
+        trashScope: 'a'.repeat(64),
+        version: 1,
+        current: { ...both, visibility: 'private' },
+      },
+    ],
+    { state: { target: { visibility: 'private', relationIds: ['r2'] } } },
+  ),
+  relations('外せたかが分からない間は、外せなかったと言わない', [removed, lost], {
+    removalFailed: false,
+  }),
+  relations('外している間は、外せなかったと言わない', [removed], { removalFailed: false }),
+  relations(
+    '外せなかったと知らせたあとに外せたら、知らせを下ろす',
+    [removed, refused, save, removed, { type: 'saved', current: related(2, ['r2']) }],
+    { state: { relationToRemove: undefined }, label: 'saved', removalFailed: false },
+  ),
+  relations(
+    'ほかの画面で公開先が変わったあとに外した関係は、確かめ直しても戻らない',
+    [
+      {
+        type: 'publicationSeen',
+        current: { visibility: 'private', publishedRevision: null },
+      },
+      removed,
+      { type: 'saved', current: related(2, ['r2']) },
+      { type: 'acceptTarget' },
+    ],
+    { state: { target: { visibility: 'private', relationIds: ['r2'] } } },
+  ),
+  ...(
+    [
+      ['入力を保存していない', [edit]],
+      ['保存を送っている', saving],
+      [
+        '公開を送っている',
+        [
+          {
+            ...publish,
+            confirmed: { ...publish.confirmed, target: targetOf(both), audience: targetOf(both) },
+          },
+        ],
+      ],
+      ['関係の解除を送っている', [removed]],
+      ['保存できたか分からない', [removed, lost]],
+    ] satisfies [string, AutosaveEvent[]][]
+  ).map(([name, events]) =>
+    relations(`${name}間は、関係を外さない`, [...events, removed], { save: null }),
+  ),
   sequence('入力だけなら離れる前に確認する', [edit], { label: 'unsaved', confirmLeave: true }),
   sequence('未入力で離れるときは確認しない', [], { label: 'saved', confirmLeave: false }),
   ...[

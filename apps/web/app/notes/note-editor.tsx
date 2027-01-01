@@ -79,7 +79,12 @@ import { renameHere } from '../../lib/pending-move';
 import { readAfterSentSaves } from '../../lib/pending-saves';
 import { publishOutcome, publishPlan } from '../../lib/publish-confirm';
 import { publicationAudience, publicationStatus } from '../../lib/restricted-audience';
-import { createdEvent, refusedEvent, updatedEvent } from '../../lib/save-events';
+import {
+  createdEvent,
+  refusedEvent,
+  relationsChangedEvent,
+  updatedEvent,
+} from '../../lib/save-events';
 import { wasTrashed } from '../../lib/trashed-notes';
 import { useBodyWords } from '../../lib/use-body-words';
 import { useNoteWords } from '../../lib/use-note-words';
@@ -99,6 +104,7 @@ import { EmojiPicker } from './emoji-picker';
 import { useFindReplace } from './find-replace';
 import { MarkdownEditor, type MarkdownEditorHandle } from './markdown-editor';
 import { NoteBody, type NoteBodyHandle } from './note-body';
+import { NoteRelations } from './note-relations';
 import {
   PublishControl,
   PublishedVersion,
@@ -112,7 +118,7 @@ import { useTaskAction } from './task-action';
 import { useWriterNotice } from './writer-only';
 
 /**
- * 保存・作成・公開・公開範囲と読める人の変更・公開の確かめ・編集の引き継ぎ・別の下書きへの退避の要求を API に送り、結果を状態遷移のイベントにする。
+ * 保存・作成・公開・付いている関係の解除・公開範囲と読める人の変更・公開の確かめ・編集の引き継ぎ・別の下書きへの退避の要求を API に送り、結果を状態遷移のイベントにする。
  * writer は書いている人のユーザー ID。別の人がログインしていれば、その人のノートにせずに API が断る
  */
 async function send(
@@ -184,6 +190,15 @@ async function send(
       browserApi.notes.update({ ...versioned, body: request.draft }, draftOptions(request.draft)),
     );
     return updatedEvent(result, t, errorText);
+  }
+  if (request.kind === 'removeRelation') {
+    const result = await safe(
+      browserApi.notes.changeDraftRelations(
+        { ...versioned, body: { remove: [request.relationId] } },
+        options,
+      ),
+    );
+    return relationsChangedEvent(result, request.draft.markdown, t, errorText);
   }
   const { target, audience } = request;
   const result = await safe(
@@ -725,6 +740,7 @@ function Editor({
           fire({
             type: 'audienceChanged',
             trashScope: current.trashScope,
+            version: current.version,
             current: targetOf(current),
           })
         }
@@ -914,16 +930,24 @@ function Editor({
           disabled={locked}
           onChange={(tags) => edit({ tags })}
         />
-        {/* 自己申告なので、オンにしなくても保存も公開もできる。目安は、読みたい人が「?」で読む */}
-        <div className="flex items-center gap-1 text-meta">
-          <LabeledSwitch
-            checked={state.draft.aiGenerated}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-meta">
+          <NoteRelations
+            state={state}
             disabled={locked}
-            onCheckedChange={(aiGenerated) => edit({ aiGenerated })}
-          >
-            {t('aiGenerated')}
-          </LabeledSwitch>
-          <HelpTip label={t('aiGeneratedHelp')}>{t('aiGeneratedHint')}</HelpTip>
+            fire={fire}
+            finalFocus={() => session.body.view?.contentDOM}
+          />
+          {/* 自己申告なので、オンにしなくても保存も公開もできる。目安は、読みたい人が「?」で読む */}
+          <div className="flex items-center gap-1">
+            <LabeledSwitch
+              checked={state.draft.aiGenerated}
+              disabled={locked}
+              onCheckedChange={(aiGenerated) => edit({ aiGenerated })}
+            >
+              {t('aiGenerated')}
+            </LabeledSwitch>
+            <HelpTip label={t('aiGeneratedHelp')}>{t('aiGeneratedHint')}</HelpTip>
+          </div>
         </div>
       </div>
       <NoteBody

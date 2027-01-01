@@ -276,6 +276,19 @@ describe('ほかのページへ移ったあとに残った、保存できてい�
     expect(sessionToContinue({ id, version: 3 }, 'u')).toBeNull();
   });
 
+  it('離れたあとで関係を外せなかったと分かったら、同じ版を開き直したときに続けて知らせる', async () => {
+    const api = heldApi();
+    const id = 'n-related';
+    const attached = { ...note(id, 1, '一'), relationIds: ['r1'] };
+    const { session, hide } = open(editorSession(initialAutosave(attached), api.send, 'u'), api);
+    session.fire({ type: 'removeRelation', id: 'r1' });
+    hide();
+    await api.sent.at(-1)?.answer({ type: 'conflicted', current: { ...attached, version: 2 } });
+    expect(leftEditors()).toEqual([]);
+    expect(sessionToContinue({ id, version: 2 }, 'u')).toBe(session);
+    expect(sessionToContinue({ id, version: 3 }, 'u')).toBeNull();
+  });
+
   it('作れていない新しいノートも、新しいノートの画面を開き直したら続きから書ける', async () => {
     const api = heldApi();
     const { session, hide } = open(editorSession(newAutosave('k-1'), api.send, 'u'), api);

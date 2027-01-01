@@ -1,5 +1,5 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { confirmLeave, newAutosave, statusLabel, transition } from './autosave';
+import { confirmLeave, newAutosave, removalFailed, statusLabel, transition } from './autosave';
 import { conflicts } from './testing/autosave-conflicts';
 import { publications } from './testing/autosave-publication';
 import { requests } from './testing/autosave-requests';
@@ -28,6 +28,7 @@ function run({ initial, events, attachments, expected }: RetryScenario) {
     {
       ...result,
       label: statusLabel(result.state),
+      removalFailed: removalFailed(result.state),
       confirmLeave: confirmLeave(result.state, attachments ?? { uploading: 0, failed: 0 }),
     },
     expected,
@@ -40,6 +41,10 @@ oracleProperty({
     'lib/autosave.ts#transition',
     'lib/autosave.ts#statusLabel',
     'lib/autosave.ts#confirmLeave',
+    'lib/autosave.ts#removalFailed',
+    'lib/autosave.ts#canRemoveRelation',
+    'lib/autosave.ts#stillAttached',
+    'lib/autosave.ts#pointingTo',
     'lib/autosave.ts#newAutosave',
     'lib/autosave.ts#unsaved',
     'lib/autosave.ts#refOf',
