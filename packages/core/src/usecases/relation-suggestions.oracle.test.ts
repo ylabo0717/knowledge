@@ -67,6 +67,7 @@ type Others = Record<string, { revision: number; body: string } | null>;
 /** 1 つのノートの下書きとその案、相手のノートだけを持つ保存先 */
 function world(body: string, relations: NoteRelation[], suggestions: Suggestion[], others: Others) {
   let count = 0;
+  const rendered: string[] = [];
   const current = {
     id: NOTE,
     ownerId: 'u-1',
@@ -141,12 +142,14 @@ function world(body: string, relations: NoteRelation[], suggestions: Suggestion[
     ids: { newId: () => `new-${++count}` },
     clock: { now: () => at },
     markdown: {
-      render: async (text: string) =>
-        text.includes(COMPLEX) ? null : { headings: headingsIn(text) },
+      render: async (text: string) => {
+        rendered.push(text);
+        return text.includes(COMPLEX) ? null : { headings: headingsIn(text) };
+      },
       textBlocks: async () => [],
     } as unknown as Parameters<typeof applySuggestion>[0]['markdown'],
   };
-  return { deps, current, suggestions };
+  return { deps, current, suggestions, rendered };
 }
 
 /* ---------- 1 件の案と、いまの下書き・相手 ---------- */
@@ -397,7 +400,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      '2 件の関係の案を、どの順に反映・見送り・取り下げしても、付くのは反映した案の関係だけで、それぞれ 1 回だけ。ほかの案と本文は変わらず、一覧は開いている案、閉じた案の順に、それぞれの相手を添えて返す。',
+      '2 件の関係の案を、どの順に反映・見送り・取り下げしても、付くのは反映した案の関係だけで、それぞれ 1 回だけ。ほかの案と本文は変わらず、一覧は開いている案、閉じた案の順に、それぞれの相手を添えて返す。下書きを変換するのは、確かめる開いた案があるときだけ。',
     authority: 'issue #250 の完了条件（2 件を同時に提案し、一方だけを反映できる。二重反映）',
     limits: '3 手まで。',
   },
@@ -432,11 +435,12 @@ oracleProperty({
         ...rows.filter((row) => status[row] === 'open').map(entry),
         ...rows.filter((row) => status[row] !== 'open').map(entry),
       ],
+      rendered: rows.some((row) => status[row] === 'open') ? 1 : 0,
     };
   },
   driver: async (steps, observe) => {
     const other = { revision: 3, body: OTHER_BODY };
-    const { deps, current } = world(
+    const { deps, current, rendered } = world(
       BODY,
       [],
       [suggested('a', EXCEPTION), suggested('b', SUPPLEMENT)],
@@ -453,6 +457,7 @@ oracleProperty({
               : await withdrawSuggestion(deps, ai, NOTE, row);
         answers.push(kind);
       }
+      rendered.length = 0;
       const list = await listSuggestions(deps, owner, NOTE, { withClosed: true });
       observe('結果', {
         answers,
@@ -465,6 +470,7 @@ oracleProperty({
           relation?.note.title,
           relation?.problem,
         ]),
+        rendered: rendered.length,
       });
     } catch (error) {
       observe('結果', String(error));
