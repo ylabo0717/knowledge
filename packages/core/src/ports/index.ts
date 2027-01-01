@@ -2669,10 +2669,8 @@ export interface ImageShrinker {
 }
 
 /** 描いた WebP と、その縦横 */
-export interface DrawnImage {
+export interface DrawnImage extends ImageSize {
   bytes: Uint8Array;
-  width: number;
-  height: number;
 }
 
 /** Word か PowerPoint のファイルを PDF に変換した結果 */
