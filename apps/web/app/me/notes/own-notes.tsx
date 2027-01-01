@@ -28,6 +28,7 @@ import { sectionData } from '../../../lib/page-failure';
 import { tagBar } from '../../../lib/tag-bar';
 import { DEFAULT_TEXT_MATCH } from '../../../lib/text-search';
 import { useNoteWords } from '../../../lib/use-note-words';
+import { AgentEditedMark } from '../../agent-edited-mark';
 import { EmptyState } from '../../empty-state';
 import { Highlighted } from '../../highlighted';
 import { ListForm, ListLink, ListStart } from '../../list-start';
@@ -440,6 +441,7 @@ function OwnNoteRow({
             </span>
           ))}
           <OutdatedMark status={note.status} />
+          <AgentEditedMark {...note} />
           {ai && (
             <span className={aiBadge} title={ai}>
               AI

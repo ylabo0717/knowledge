@@ -21,6 +21,7 @@ const draft = (editing: NoteDraft['editing']): NoteDraft => ({
   coEditors: [HANAKO],
   editing,
   hasUnpublishedChanges: true,
+  hasUnpublishedAgentEdits: false,
   relationIds: [],
   relationsChanged: false,
   lastEditedByType: 'human',

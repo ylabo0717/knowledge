@@ -74,6 +74,7 @@ type NoteRef = Pick<
   | 'readers'
   | 'coEditors'
   | 'hasUnpublishedChanges'
+  | 'hasUnpublishedAgentEdits'
   | 'relationIds'
   | 'relationsChanged'
   | 'acceptsComments'
@@ -476,6 +477,7 @@ export const refOf = (note: NoteDraft): NoteRef => ({
   readers: note.readers,
   coEditors: note.coEditors,
   hasUnpublishedChanges: note.hasUnpublishedChanges,
+  hasUnpublishedAgentEdits: note.hasUnpublishedAgentEdits,
   relationIds: note.relationIds,
   relationsChanged: note.relationsChanged,
   acceptsComments: note.acceptsComments,
@@ -1029,6 +1031,8 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
             ...note,
             ...arrived,
             hasUnpublishedChanges: !sameContent(state.saved, published.content),
+            // この画面が知っている AI の書き込みは、どれも送った公開に入っている
+            hasUnpublishedAgentEdits: false,
           },
           target: arrived,
           targetChanged: null,

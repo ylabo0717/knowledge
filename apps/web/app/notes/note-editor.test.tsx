@@ -120,6 +120,7 @@ const saved = {
   coEditors: [],
   editing: null,
   hasUnpublishedChanges: true,
+  hasUnpublishedAgentEdits: false,
   relationIds: [],
   relationsChanged: false,
   createdByType: 'human',
@@ -151,6 +152,7 @@ it('公開中のバージョンから変えていなければ、公開の状態�
     visibility: 'restricted',
     publishedRevision: 1,
     hasUnpublishedChanges: false,
+    hasUnpublishedAgentEdits: false,
     relationIds: [],
     relationsChanged: false,
   };
@@ -158,6 +160,24 @@ it('公開中のバージョンから変えていなければ、公開の状態�
   await act(async () => root.render(pageOf(ME.id, note)));
   expect(container.textContent?.match(/確定済み|公開済み|公開中/g)).toEqual(['確定済み']);
 });
+
+it.each([true, false])(
+  'AI が直接変えた下書きを開くと、「AI が編集」の印を出す（%s）',
+  async (edited) => {
+    const note: NoteDraft = {
+      ...saved,
+      title: '手順書',
+      tags: [],
+      emoji: null,
+      aiGenerated: false,
+      markdown: '本文',
+      hasUnpublishedAgentEdits: edited,
+    };
+    await start();
+    await act(async () => root.render(pageOf(ME.id, note)));
+    expect(container.textContent?.includes('AI が編集')).toBe(edited);
+  },
+);
 
 it('日付をまたいだ空のメモでは開いた日付を選んで確認を閉じられる', async () => {
   vi.setSystemTime('2026-12-21T14:59:00Z');

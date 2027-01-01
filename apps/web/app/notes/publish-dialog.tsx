@@ -591,6 +591,19 @@ function Confirming({
             onKeep={(keep) => setClearFrom(keep ? null : base)}
           />
         )}
+        {/* 連携で作ってまだ公開していないノートは、下の integrationHint で伝える */}
+        {note?.hasUnpublishedAgentEdits &&
+          !(plan.review === 'settings' && note.createdByType === 'agent') && (
+            <p className="m-0" role="note">
+              {t.rich('agentEdits', {
+                a: (text) => (
+                  <Link href={`/notes/${note.id}/revisions`} className={textLink}>
+                    {text}
+                  </Link>
+                ),
+              })}
+            </p>
+          )}
         {plan.review === 'settings' ? (
           <Settings
             state={state}

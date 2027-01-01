@@ -181,6 +181,7 @@ const draft = (over: Partial<NoteDraft> = {}): NoteDraft => ({
   version: 0,
   publishedRevision: null,
   hasUnpublishedChanges: false,
+  hasUnpublishedAgentEdits: false,
   pinned: false,
   acceptsComments: true,
   status: 'normal',

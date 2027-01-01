@@ -331,6 +331,11 @@ export class MemoryNoteRepository implements NoteRepository {
   }
 
   private draftOf(row: NoteRow): NoteDraft {
+    // 中核の publishNote と同じ決まり。公開したことがあれば内容がすべて同じかを比べ、なければ書いたものがあるか
+    const hasUnpublishedChanges =
+      row.published === null
+        ? row.session !== null || row.revisions.length > 0
+        : !sameContent(row, row.published.revision);
     return {
       trashGeneration: row.trashGeneration,
       id: row.id,
@@ -349,11 +354,13 @@ export class MemoryNoteRepository implements NoteRepository {
       relations: structuredClone(row.relations),
       version: row.version,
       publishedRevision: row.published?.revision.number ?? null,
-      // 中核の publishNote と同じ決まり。公開したことがあれば内容がすべて同じかを比べ、なければ書いたものがあるか
-      hasUnpublishedChanges:
-        row.published === null
-          ? row.session !== null || row.revisions.length > 0
-          : !sameContent(row, row.published.revision),
+      hasUnpublishedChanges,
+      hasUnpublishedAgentEdits:
+        hasUnpublishedChanges &&
+        row.revisions.some(
+          ({ number, authorType }) =>
+            authorType === 'agent' && number > (row.published?.revision.number ?? 0),
+        ),
       relationsChanged: !sameRelations(row.relations, row.published?.revision.relations ?? []),
       pinned: row.pinned,
       acceptsComments: row.acceptsComments,

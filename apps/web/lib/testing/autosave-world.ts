@@ -241,6 +241,7 @@ function draftOf(server: Server): NoteDraft {
       ? { generation: server.generation, editor: OTHER, startedAt: AT, lastEditedAt: AT }
       : null,
     hasUnpublishedChanges: published !== content,
+    hasUnpublishedAgentEdits: false,
     relationIds: [],
     relationsChanged: false,
     lastEditedByType: 'human',

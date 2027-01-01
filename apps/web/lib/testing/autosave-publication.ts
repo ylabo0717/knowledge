@@ -355,12 +355,16 @@ export const publications: Scenario[] = [
     },
   },
   {
-    name: '応答を失っても同じ原稿の公開を確かめられたら、未公開の変更はない',
-    initial: start,
+    name: '応答を失っても同じ原稿の公開を確かめられたら、AI の編集も含めて未公開の変更はない',
+    initial: { ...start, note: { ...note(1, '元'), hasUnpublishedAgentEdits: true } },
     events: [publish, lost, checked],
     expected: {
       state: {
-        note: { publishedRevision: 1, hasUnpublishedChanges: false },
+        note: {
+          publishedRevision: 1,
+          hasUnpublishedChanges: false,
+          hasUnpublishedAgentEdits: false,
+        },
         target: { publishedRevision: 1, visibility: published.visibility },
         publishTrouble: null,
         lastPublish: success,

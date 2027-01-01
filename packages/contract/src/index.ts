@@ -456,6 +456,11 @@ export const noteDraft = z.object({
   publishedRevision: z.number().int().nullable(),
   /** 公開中の版と違う内容があるか。true なら「公開する」で見せられるものがある */
   hasUnpublishedChanges: z.boolean(),
+  /**
+   * 公開中の版を公開したあと（まだ公開していなければ、作ってから）に、API トークン（AI）が下書きを書いたか。
+   * 人が続きを書いても、次に公開するまで true のまま。公開中の版と違う内容がなければ false
+   */
+  hasUnpublishedAgentEdits: z.boolean(),
   /** 下書きに付いている、ほかのノートとの関係の id（付けた順）。中身は GET /notes/{id}/draft/relations で読む */
   relationIds: z.array(z.string()),
   /** 公開中の版（まだ公開していなければ、何も付いていない）と、ほかのノートとの関係が違うか。true なら、公開すると関係も変わる */
@@ -519,6 +524,7 @@ export const ownNote = noteDraft
     visibility: true,
     publishedRevision: true,
     hasUnpublishedChanges: true,
+    hasUnpublishedAgentEdits: true,
     lastEditedByType: true,
     updatedAt: true,
   })

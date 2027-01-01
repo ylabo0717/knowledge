@@ -138,6 +138,7 @@ beforeEach(() => {
     coEditors: [HANAKO],
     editing: null,
     hasUnpublishedChanges: true,
+    hasUnpublishedAgentEdits: false,
     relationIds: [],
     relationsChanged: false,
     lastEditedByType: 'human',

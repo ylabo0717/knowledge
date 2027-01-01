@@ -78,6 +78,7 @@ function toOwnNoteOutput(
     publishedRevision: draft.publishedRevision,
     inherited: draft.inherited,
     hasUnpublishedChanges: draft.hasUnpublishedChanges,
+    hasUnpublishedAgentEdits: draft.hasUnpublishedAgentEdits,
     pinned: draft.pinned,
     status: draft.status,
     owner,

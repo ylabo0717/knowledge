@@ -129,6 +129,26 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
       session: { editorId, startedAt },
     });
 
+    /** AI の書き込み。人のセッションが開いていれば、先にその人の版にする */
+    const agentWrite = (
+      f: NoteRepositoryFixture,
+      current: NoteForUpdate | null,
+    ): NoteUpdateHistory => {
+      const number = (current?.latestRevision?.number ?? 0) + 1;
+      return current?.session
+        ? {
+            kind: 'standalone',
+            interrupted: revision(f, {
+              number,
+              authorType: 'human',
+              tokenId: null,
+              trigger: 'interrupted',
+            }),
+            revision: revision(f, { number: number + 1 }),
+          }
+        : { kind: 'standalone', interrupted: null, revision: revision(f, { number }) };
+    };
+
     const write = (f: NoteRepositoryFixture, over: Partial<NoteUpdate>): NoteUpdateDecision => ({
       kind: 'write',
       update: {
@@ -609,6 +629,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           version: 0,
           publishedRevision: null,
           hasUnpublishedChanges: true,
+          hasUnpublishedAgentEdits: false,
           pinned: false,
           acceptsComments: true,
           status: 'normal',
@@ -955,6 +976,66 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           body: '書きかけ',
           publishedRevision: 1,
           hasUnpublishedChanges: true,
+        });
+      });
+
+      // 人・AI の書き込みと公開を 4 手まで並べたすべての順番で、だれの書いたものが公開されていないかを、並びから決めた答えと比べる
+      it('AI が公開のあとに書いたことは、人が続きを書いても、次に公開するまで残る', async () => {
+        const f = await create();
+        const steps = ['human', 'agent', 'publish', 'undo'] as const;
+        const orders: (typeof steps)[number][][] = [[]];
+        for (const order of orders) {
+          if (order.length < 4) orders.push(...steps.map((step) => [...order, step]));
+          const c = await published(f, { title: '題', body: '公開した本文' });
+          let version = 1;
+          let shown = '公開した本文';
+          let body = shown;
+          let agentWrote = false;
+          for (const step of order) {
+            if (step === 'publish') {
+              const row = await lockedRow(f, c.id);
+              const number = (row?.latestRevision?.number ?? 0) + 1;
+              await publish(
+                f,
+                c.id,
+                publication(f, c.id, row?.session ? { number } : { revision: null }),
+              );
+              shown = body;
+              agentWrote = false;
+              continue;
+            }
+            version += 1;
+            body = step === 'undo' ? shown : `${step} ${version}`;
+            agentWrote ||= step === 'agent';
+            await f.repository.update(c.id, (current) =>
+              write(f, {
+                version,
+                title: '題',
+                body,
+                history: step === 'agent' ? agentWrite(f, current) : autosaveBy(f.owner.id, later),
+              }),
+            );
+          }
+          const draft = await f.repository.findDraft(c.id);
+          expect({ order, edits: draft?.hasUnpublishedAgentEdits }).toEqual({
+            order,
+            edits: agentWrote && body !== shown,
+          });
+        }
+      });
+
+      it('AI が作って、まだ公開していないノートも、人が続きを書いたあとまで AI が書いたと分かる', async () => {
+        const f = await create();
+        const c = creation(f, {
+          authorType: 'agent',
+          body: 'AI の本文',
+          history: { kind: 'revision', revision: revision(f, {}) },
+        });
+        await f.repository.create(c);
+        await f.repository.update(c.id, () => write(f, { title: '題', body: '人の続き' }));
+        expect(await f.repository.findDraft(c.id)).toMatchObject({
+          lastEditedByType: 'human',
+          hasUnpublishedAgentEdits: true,
         });
       });
 

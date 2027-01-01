@@ -21,6 +21,7 @@ const draft = {
   coEditors: [],
   editing: null,
   hasUnpublishedChanges: true,
+  hasUnpublishedAgentEdits: false,
   relationIds: [],
   relationsChanged: false,
   createdByType: 'human',

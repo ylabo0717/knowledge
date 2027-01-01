@@ -47,6 +47,11 @@ export const saves: Scenario[] = [
     state: { lastSavedAt: saved.current.updatedAt, saved: first },
     label: 'saved',
   }),
+  sequence(
+    'AI の編集が下書きに残っているかはサーバーの応答に従う',
+    [...saving, { ...saved, current: { ...saved.current, hasUnpublishedAgentEdits: true } }],
+    { state: { note: { hasUnpublishedAgentEdits: true } } },
+  ),
   sequence('同じ入力を映し直しても失敗を取り下げない', [...saving, refused, edit], {
     state: { status: error, updatesInDoubt: [] },
     label: 'failed',

@@ -537,6 +537,7 @@ describe('POST /notes', () => {
       version: 0,
       publishedRevision: null,
       hasUnpublishedChanges: true,
+      hasUnpublishedAgentEdits: true,
       createdByType: 'agent',
       lastEditedByType: 'agent',
       acceptsComments: true,
@@ -2590,6 +2591,7 @@ describe('PATCH /notes/{id}', () => {
       version: 1,
       publishedRevision: null,
       hasUnpublishedChanges: true,
+      hasUnpublishedAgentEdits: true,
       createdByType: 'agent',
       lastEditedByType: 'agent',
       acceptsComments: true,
@@ -2821,6 +2823,7 @@ describe('GET /notes/{id}/draft', () => {
       version: 0,
       publishedRevision: null,
       hasUnpublishedChanges: true,
+      hasUnpublishedAgentEdits: true,
       createdByType: 'agent',
       lastEditedByType: 'agent',
       acceptsComments: true,
@@ -4162,6 +4165,27 @@ describe('GET /me/notes', () => {
     expect(listed.find((note) => note.id === copy)).not.toHaveProperty('dailyDate');
   });
 
+  it('AI が公開のあとに下書きを変えたことを、一覧と書く画面で本人に知らせ、公開したら下ろす', async () => {
+    const { request, createPublished, patch, publish, user } = setup();
+    const alice = user('alice');
+    const session = await alice.session();
+    const id = await createPublished(session, { title: '手順', markdown: '本文' });
+    const seen = async () => {
+      const { notes } = (await read(await request('/me/notes', session))) as unknown as {
+        notes: { hasUnpublishedAgentEdits: boolean }[];
+      };
+      const draft = await (await request(`/notes/${id}/draft`, session)).json();
+      return [notes[0]?.hasUnpublishedAgentEdits, draft.hasUnpublishedAgentEdits];
+    };
+    expect(await seen()).toEqual([false, false]);
+    expect((await patch(`/notes/${id}`, alice.token(), '0', { markdown: 'AI' })).status).toBe(200);
+    // 人が続きを書いても、AI の変更が入った下書きであることは変わらない
+    expect((await patch(`/notes/${id}`, session, '1', { title: '新手順' })).status).toBe(200);
+    expect(await seen()).toEqual([true, true]);
+    expect((await publish(`/notes/${id}`, session, '2')).status).toBe(200);
+    expect(await seen()).toEqual([false, false]);
+  });
+
   it('公開したかによらず自分のノートを下書きの内容で返し、state と tag で絞れ、counts が同じ範囲の数を返す', async () => {
     const { request, createNote, createPublished, patch, trash, user, setNow } = setup();
     const alice = await user('alice').session();
@@ -4196,6 +4220,7 @@ describe('GET /me/notes', () => {
       excerpt: null,
       publishedRevision: null,
       hasUnpublishedChanges: true,
+      hasUnpublishedAgentEdits: false,
       pinned: false,
       status: 'normal',
       owner: null,

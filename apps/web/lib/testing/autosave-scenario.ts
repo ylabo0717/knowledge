@@ -49,6 +49,7 @@ export const note = (version: number, markdown: string): NoteDraft => ({
   coEditors: [],
   editing: null,
   hasUnpublishedChanges: true,
+  hasUnpublishedAgentEdits: false,
   relationIds: [],
   relationsChanged: false,
   lastEditedByType: 'human',

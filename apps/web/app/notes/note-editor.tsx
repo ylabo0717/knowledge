@@ -83,6 +83,7 @@ import { createdEvent, refusedEvent, updatedEvent } from '../../lib/save-events'
 import { wasTrashed } from '../../lib/trashed-notes';
 import { useBodyWords } from '../../lib/use-body-words';
 import { useNoteWords } from '../../lib/use-note-words';
+import { AgentEditedMark } from '../agent-edited-mark';
 import { FailureMessage } from '../failure-message';
 import { arrival, NewNoteLink, useNewNoteOpens } from '../new-note-link';
 import { SettledLink } from '../settled-link';
@@ -791,6 +792,7 @@ function Editor({
             {publication && (
               <p className={`${badge} m-0`}>{t(`publication.${publication}`, closed)}</p>
             )}
+            {created && <AgentEditedMark {...created} />}
             <PublishedVersion state={state} coEditing={coEditing} />
           </div>
           {/* 公開の状態は左に、ほかの操作は公開のボタンの隣に寄せる。狭い画面では、公開のボタンの下の行に、左から並べる */}
