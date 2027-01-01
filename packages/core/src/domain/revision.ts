@@ -49,6 +49,11 @@ export interface NewRevision {
   charsAdded: number;
   charsRemoved: number;
   trigger: RevisionTrigger;
+  /**
+   * この版の内容に残っている、いちばん新しい AI の書き込みの版の番号。AI の版は自分の番号、人が続きを書いた版は前の版と同じ、
+   * 人が戻した版は戻した先の版と同じ。AI が書いていなければ null。公開中の版の番号より大きければ、公開のあとに AI が書いた内容がある
+   */
+  agentRevision: number | null;
 }
 
 /** 版の一覧に並べる版 */
@@ -89,6 +94,8 @@ export interface Revision extends RevisionSummary {
   body: string;
   /** 版を作った時点の下書きの関係。相手を読めない人には、あることも見せない */
   relations: NoteRelation[];
+  /** NewRevision の agentRevision と同じ */
+  agentRevision: number | null;
   /** 引用の照合用に指定したときだけ返す、公開時に保存した HTML。未公開の版は null */
   renderedHtml?: string | null;
 }

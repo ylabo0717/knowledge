@@ -134,6 +134,7 @@ describe('公開の確認の「コメントを受け付ける」', () => {
       readers: [],
       coEditors: [],
       hasUnpublishedChanges: true,
+      hasUnpublishedAgentEdits: false,
       relationIds: [],
       relationsChanged: false,
       acceptsComments: true,

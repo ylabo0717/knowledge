@@ -105,6 +105,7 @@ describe('exportOwnNotes', () => {
         version: 2,
         publishedRevision: 1,
         hasUnpublishedChanges: true,
+        hasUnpublishedAgentEdits: false,
         relationsChanged: false,
         pinned: false,
         acceptsComments: true,

@@ -662,6 +662,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             revision: {
               ...{ id: id(), number, authorId: writer, authorType: 'human', tokenId: null },
               ...{ startedAt: at, endedAt: at, charsAdded: 2, charsRemoved: 0, trigger: 'publish' },
+              agentRevision: null,
             },
             ...{ renderedHtml: '', excerpt: '', links: [], mentions: [], headings: [] },
             ...{

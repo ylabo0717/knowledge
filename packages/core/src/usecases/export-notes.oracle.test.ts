@@ -100,6 +100,7 @@ oracleProperty({
       coEditors: [],
       editing: null,
       deletedAt: null,
+      hasUnpublishedAgentEdits: false,
       pinned: false,
       acceptsComments: true,
       status: 'normal',

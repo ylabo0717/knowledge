@@ -31,6 +31,7 @@ const memo: OwnNote = {
   excerpt: '来年の予算を決める',
   publishedRevision: null,
   hasUnpublishedChanges: true,
+  hasUnpublishedAgentEdits: false,
   pinned: false,
   status: 'normal',
   readers: 0,
@@ -228,6 +229,19 @@ it('件数を取れないときは、共同編集の絞り込みを件数なし�
     count: undefined,
   });
 });
+
+it.each([true, false])(
+  'AI が直接変えた下書きの行にだけ「AI が編集」の印を出す（%s）',
+  async (edited) => {
+    list.mockResolvedValueOnce({
+      notes: [{ ...memo, publishedRevision: 1, hasUnpublishedAgentEdits: edited }],
+      nextCursor: null,
+      highlights: [],
+    });
+    const row = (await documentOf((await ownNotesView({ state: 'all' })).list)).querySelector('li');
+    expect(row?.textContent?.includes('AI が編集')).toBe(edited);
+  },
+);
 
 it('後任には引き継ぎと未公開の変更を一緒に知らせる', async () => {
   list.mockResolvedValueOnce({

@@ -44,6 +44,8 @@ Ask the AI something like “Search knowledge for notes about …”. knowledge 
 
 Under **How to create, retry and publish a draft**, you can check which arguments to send. If you lose the response to `create_note`, retry with the same input and `idempotencyKey`. Check the draft and its audience before you ask the agent to run `publish_note`.
 
+After an agent edits a draft, **Edited by AI** appears in **My notes** and in the editor until you publish that draft or restore the version from before the edit. To see what changed, open **History** in the editor.
+
 ## Ask for something that needs your approval
 
 An agent can't change your profile or picture, download your notes as a ZIP, permanently delete a note, take over editing, or create and revoke tokens on its own. When you ask for one of these, it gives you a link.

@@ -151,7 +151,7 @@ async function revertNote(
     case 'restore': {
       const target =
         note.revisionBefore === null
-          ? EMPTY_CONTENT
+          ? { ...EMPTY_CONTENT, agentRevision: null }
           : await deps.notes.findRevision(note.id, note.revisionBefore, 'all');
       const result = await overwriteDraft(deps, viewer, note.id, target, untouched);
       return result.kind === 'restored' ? { ...plan, title: result.draft.title } : kept;

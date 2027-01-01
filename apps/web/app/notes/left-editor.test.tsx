@@ -176,6 +176,7 @@ beforeEach(() => {
     coEditors: [],
     editing: null,
     hasUnpublishedChanges: true,
+    hasUnpublishedAgentEdits: false,
     relationIds: [],
     relationsChanged: false,
     lastEditedByType: 'human',

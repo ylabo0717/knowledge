@@ -120,6 +120,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
       charsAdded: 0,
       charsRemoved: 0,
       trigger: 'agent',
+      agentRevision: null,
       ...over,
     });
 
@@ -128,6 +129,23 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
       kind: 'autosave',
       session: { editorId, startedAt },
     });
+
+    /** 独立した版を作る書き込み（over がなければ AI の書き込み）。人のセッションが開いていれば、先にその人の版にする */
+    const standaloneWrite = (
+      f: NoteRepositoryFixture,
+      current: NoteForUpdate | null,
+      over: Partial<NewRevision>,
+    ): NoteUpdateHistory => {
+      const number = (current?.latestRevision?.number ?? 0) + 1;
+      const interrupted = current?.session
+        ? revision(f, { number, authorType: 'human', tokenId: null, trigger: 'interrupted' })
+        : null;
+      return {
+        kind: 'standalone',
+        interrupted,
+        revision: revision(f, { ...over, number: interrupted ? number + 1 : number }),
+      };
+    };
 
     const write = (f: NoteRepositoryFixture, over: Partial<NoteUpdate>): NoteUpdateDecision => ({
       kind: 'write',
@@ -609,6 +627,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           version: 0,
           publishedRevision: null,
           hasUnpublishedChanges: true,
+          hasUnpublishedAgentEdits: false,
           pinned: false,
           acceptsComments: true,
           status: 'normal',
@@ -955,6 +974,48 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           body: '書きかけ',
           publishedRevision: 1,
           hasUnpublishedChanges: true,
+        });
+      });
+
+      // どの書き込みで番号がどう決まるかは、中核の agent-edits.oracle.test.ts が調べる
+      it.each([
+        { agentRevision: null, body: '直した本文', edited: false },
+        { agentRevision: 1, body: '直した本文', edited: false },
+        { agentRevision: 2, body: '直した本文', edited: true },
+        { agentRevision: 2, body: '公開した本文', edited: false },
+      ])(
+        '最新の版に残る AI の書き込みが公開中の版より新しく、内容も違うときだけ、公開のあとに AI が書いたとする（$agentRevision・$body）',
+        async ({ agentRevision, body, edited }) => {
+          const f = await create();
+          const c = await published(f, { title: '題', body: '公開した本文' });
+          await f.repository.update(c.id, (current) =>
+            write(f, {
+              title: '題',
+              body,
+              history: standaloneWrite(f, current, { agentRevision }),
+            }),
+          );
+          expect(await f.repository.findDraft(c.id)).toMatchObject({
+            hasUnpublishedAgentEdits: edited,
+          });
+          // 次の版に引き継ぐのと、前の版に戻すのに使う
+          expect(await lockedRow(f, c.id)).toMatchObject({ latestRevision: { agentRevision } });
+          expect(await f.repository.findRevision(c.id, 2, 'all')).toMatchObject({ agentRevision });
+        },
+      );
+
+      it('AI が作って、まだ公開していないノートも、人が続きを書いたあとまで AI が書いたと分かる', async () => {
+        const f = await create();
+        const c = creation(f, {
+          authorType: 'agent',
+          body: 'AI の本文',
+          history: { kind: 'revision', revision: revision(f, { agentRevision: 1 }) },
+        });
+        await f.repository.create(c);
+        await f.repository.update(c.id, () => write(f, { title: '題', body: '人の続き' }));
+        expect(await f.repository.findDraft(c.id)).toMatchObject({
+          lastEditedByType: 'human',
+          hasUnpublishedAgentEdits: true,
         });
       });
 
@@ -1356,6 +1417,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           aiGenerated: true,
           body: '二の本文',
           relations: [],
+          agentRevision: null,
         });
         expect(await f.repository.findRevision(c.id, 1, 'all')).toMatchObject({
           title: '一の題',
