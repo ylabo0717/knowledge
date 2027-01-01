@@ -90,6 +90,9 @@ const suggested = (over: Partial<Suggestion> = {}): Suggestion => ({
   ...over,
 });
 
+/** 割り込む所。読み取りの 1 つめが済んでから次までか、読み終えてから行をロックするまで */
+type Moment = '次の読み取りの前' | 'ロックの前';
+
 /** 1 つのノートと、その案だけを持つ保存先。約束は packages/adapters の共通テストと同じ */
 function world(
   note: Partial<Pick<NoteForUpdate, 'body' | 'deletedAt' | 'session' | 'visibility'>> = {},
@@ -115,12 +118,19 @@ function world(
     publishedRevision: null,
     ...note,
   } as unknown as NoteForUpdate;
-  /** 読んだあと、行をロックするまでに 1 回だけ割り込むこと */
-  let interruption = async () => {};
-  const locked = async () => {
-    const run = interruption;
-    interruption = async () => {};
+  /** 読んだあと、moment に 1 回だけ割り込むこと */
+  let interruption: { moment: Moment; run: () => Promise<void> } | null = null;
+  const reach = async (moment: Moment) => {
+    if (interruption?.moment !== moment) return;
+    const { run } = interruption;
+    interruption = null;
     await run();
+  };
+  const locked = () => reach('ロックの前');
+  /** 読んだ値は、あとの割り込みで変わらない */
+  const read = async <T>(value: T) => {
+    await reach('次の読み取りの前');
+    return value;
   };
   const draft = () => ({ ...current, id: NOTE, updatedAt: at }) as unknown as NoteDraft;
   const find = (id: string) => suggestions.find((s) => s.id === id);
@@ -129,7 +139,7 @@ function world(
       (s) => (s.status === 'open') === open && (tokenId === null || s.origin.tokenId === tokenId),
     );
   const notes: Pick<NoteRepository, 'findDraft' | 'update'> = {
-    findDraft: async (id) => (id === NOTE ? draft() : null),
+    findDraft: (id) => read(id === NOTE ? draft() : null),
     update: async (_, decide) => {
       await locked();
       const decision = decide({ ...current });
@@ -172,9 +182,9 @@ function world(
       if (found?.status !== 'open') throw new Error('開いていない案を閉じた');
       return { ...Object.assign(found, { status, closedBy, closedAt }) };
     },
-    find: async (_, id) => {
+    find: (_, id) => {
       const found = find(id);
-      return found ? { ...found } : null;
+      return read(found ? { ...found } : null);
     },
     listOpen: async (_, tokenId) => listed(tokenId, true),
     listClosed: async (_, tokenId, limit) => listed(tokenId, false).slice(0, limit),
@@ -195,8 +205,8 @@ function world(
     deps,
     current,
     suggestions,
-    interrupt: (run: () => Promise<void>) => {
-      interruption = run;
+    interrupt: (run: () => Promise<void>, moment: Moment = 'ロックの前') => {
+      interruption = { moment, run };
     },
   };
 }
@@ -396,15 +406,19 @@ const OPERATIONS = [
 const APPLIES = { 反映: 0, 前の版で反映: -1, 先の版で反映: 1 } as const;
 type Operation = (typeof OPERATIONS)[number] | keyof typeof APPLIES;
 const isApply = (run: Operation): run is keyof typeof APPLIES => run in APPLIES;
-/** during は、反映が読んだあと、行をロックするまでに割り込むこと */
+/** during は、反映の途中の moment（省けば、行をロックする前）に割り込むこと */
 interface Step {
   run: Operation;
   during?: Operation;
+  moment?: Moment;
 }
 
 const single = OPERATIONS.map((run): Step => ({ run }));
 const interrupted = [
-  ...OPERATIONS.map((during): Step => ({ run: '反映', during })),
+  ...OPERATIONS.flatMap((during): Step[] => [
+    { run: '反映', during },
+    { run: '反映', during, moment: '次の読み取りの前' },
+  ]),
   { run: '先の版で反映', during: 'ほかの段落を書く' } satisfies Step,
 ];
 const steps = [...single, ...interrupted];
@@ -423,12 +437,14 @@ interface State {
 }
 
 /** 1 つの操作で、答えと残るもの。約束を、手順ではなく状態の言葉で書いたもの */
-function stepOf(state: State, { run, during }: Step): { state: State; answers: string[] } {
+function stepOf(state: State, { run, during, moment }: Step): { state: State; answers: string[] } {
   const said = (answer: string, next = state) => ({ state: next, answers: [answer] });
   const { status, trashed } = state;
+  // 反映は、もう済んでいるかを読む前には何も決めない。案と下書きを読む間の割り込みは、いつでも起こる
+  const early = moment === '次の読み取りの前';
   if (run === 'ゴミ箱に入れる') return said('ok', { ...state, trashed: true });
   if (run === '編集を区切る') return said('ok', { ...state, editor: null });
-  if (trashed) return said('not_found');
+  if (trashed && !early) return said('not_found');
 
   const closing = { 見送り: 'declined', 別の形で直した: 'handled', 取り下げ: 'withdrawn' } as const;
   if (run === '見送り' || run === '別の形で直した' || run === '取り下げ') {
@@ -453,7 +469,7 @@ function stepOf(state: State, { run, during }: Step): { state: State; answers: s
           ? 'applied'
           : 'already_closed';
   const done = settled(state);
-  if (done !== null) return said(done);
+  if (done !== null && !early) return said(done);
   // 割り込みは、読んだあとに済む。そこで決まったことが勝つ
   const between = during === undefined ? { state, answers: [] } : stepOf(state, { run: during });
   const now = between.state;
@@ -490,14 +506,18 @@ oracleProperty({
   ],
   law: {
     statement:
-      '反映・見送り・取り下げ・ほかの書き込みがどの順に起きても、反映が読んでから書くまでに割り込んでも、修正提案の閉じ方は 1 つだけで、下書きに入れたと残るなら確かめた 1 か所がちょうど 1 回だけ替わり、そうでなければ下書きに入らない。同じ操作の送り直しは、変えずに成功になり、違う閉じ方は断られる。',
+      '反映・見送り・取り下げ・ほかの書き込みがどの順に起きても、反映が案と下書きを読む間や、読んでから書くまでに割り込んでも、修正提案の閉じ方は 1 つだけで、下書きに入れたと残るなら確かめた 1 か所がちょうど 1 回だけ替わり、そうでなければ下書きに入らない。同じ操作の送り直しは、変えずに成功になり、違う閉じ方は断られる。',
     authority: 'issue #207 の「下書きへの反映」と、CLAUDE.md の「書き込みの原則」',
     limits:
       '割り込みは反映の 1 回につき 1 つまで。同じ見出しと段落を写したあとで元のほうだけを直すと、残った写しは、節ごと移した段落と見分けられないので、そこを直す。行のロックと同じトランザクションで書くことは保存先の共通テストで、本物の Markdown の読み取りは packages/adapters の suggestions の例で確かめる。',
   },
   histories: orders,
   label: (list) =>
-    list.map(({ run, during }) => (during ? `${run}（間に${during}）` : run)).join('→'),
+    list
+      .map(({ run, during, moment }) =>
+        during ? `${run}（${moment ? '読む間' : '間'}に${during}）` : run,
+      )
+      .join('→'),
   model: (list) => {
     let state: State = {
       body: START,
@@ -567,11 +587,11 @@ oracleProperty({
       }
     };
     try {
-      for (const { run, during } of list) {
+      for (const { run, during, moment } of list) {
         if (during !== undefined) {
           interrupt(async () => {
             answers.push(await operate(during));
-          });
+          }, moment);
         }
         answers.push(await operate(run));
         interrupt(async () => {});

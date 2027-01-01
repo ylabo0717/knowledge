@@ -254,10 +254,10 @@ async function openSuggestion(
   | { kind: 'not_found' }
   | AlreadyClosed
 > {
-  const draft = await getDraft(deps, viewer, noteId);
-  if (draft === null) return { kind: 'not_found' };
+  // 案を先に読む。逆に読むと、間に入った反映のあとの案に、反映の前の下書きを付けて返してしまう
   const suggestion = await deps.suggestions.find(noteId, id);
-  if (suggestion === null) return { kind: 'not_found' };
+  const draft = await getDraft(deps, viewer, noteId);
+  if (suggestion === null || draft === null) return { kind: 'not_found' };
   const { status } = suggestion;
   if (status === 'open' || status === 'applied') return { kind: status, suggestion, draft };
   return { kind: 'already_closed', suggestion };
