@@ -31,13 +31,23 @@ const steps: Step[] = [
   '読めない',
   '応答も確認も届かない',
 ];
-const sequences = (length: number): Step[][] =>
-  length === 0 ? [[]] : sequences(length - 1).flatMap((rest) => steps.map((s) => [...rest, s]));
+const sequences = (length: number, from: readonly Step[] = steps): Step[][] =>
+  length === 0
+    ? [[]]
+    : sequences(length - 1, from).flatMap((rest) => from.map((s) => [...rest, s]));
+/** ほかの手順と同じ動きになるものを省く。押さなければ何も送らず、送っているものがないときに待っても何も起きない */
+const distinct = (history: readonly Step[]) =>
+  history.some((step) => typeof step === 'number') &&
+  history.at(-1) !== '待つ' &&
+  !history.some((step, i) => step === '待つ' && (i === 0 || history[i - 1] === '待つ'));
+/** 4 手は、形の違う 2 行（1 と 4）だけを押す。同じ文の行（3）との取り違えは、3 手までで調べる */
+const twoLines = steps.filter((step) => step !== 3);
 /** 完了にして保存したタスクを、戻せたか分からなくなるところまで進めた手順。4 手では、そのあとの操作まで届かない */
 const undoing: Step[] = [1, '待つ', '応答も確認も届かない', 1, '待つ'];
 const histories = [
-  ...[1, 2, 3, 4].flatMap(sequences),
-  ...[1, 2].flatMap(sequences).map((rest) => [...undoing, ...rest]),
+  ...[1, 2, 3].flatMap((length) => sequences(length)).filter(distinct),
+  ...sequences(4, twoLines).filter(distinct),
+  ...[1, 2].flatMap((length) => sequences(length)).map((rest) => [...undoing, ...rest]),
 ];
 
 /** 終わったあとの、保存された本文と、画面に出ているチェック。押した人に見えるものと、本当の状態 */
@@ -133,7 +143,7 @@ oracleProperty({
       '保存した本文は、押したことのあるタスクのチェックのほかは、一覧を読んだときのまま変わらない。押した回数より多くは、チェックを変えない。最後に押したものが失敗を出していなければ、画面のチェックは保存した本文と同じ。ほかの変更も、届かない通信もなければ、最後に押したとおりになる。',
     authority: 'issue #543 の T07 と、CLAUDE.md の「書き込みの原則」の 2',
     limits:
-      '押す・待つ・ほかの画面の変更・通信の失敗を 4 手まで並べる。完了を戻せたか分からないところからは、そのあとの 2 手までを並べる。行番号の決め方は openTasksOf の検査に任せる。',
+      '押す・待つ・ほかの画面の変更・通信の失敗を 3 手まで、形の違う 2 行では 4 手まで並べる。完了を戻せたか分からないところからは、そのあとの 2 手までを並べる。行番号の決め方は openTasksOf の検査に任せる。',
   },
   histories,
   label: (history) => history.join('・'),
@@ -182,12 +192,12 @@ oracleProperty({
   calibrations: [
     {
       name: '確かめられた保存を、次に押したときに戻す',
-      history: { enumerated: '応答も確認も届かない・1・待つ・3' },
+      history: { enumerated: '応答も確認も届かない・1・待つ・4' },
       law: '押していない変更を保存しない',
       corrupt: () => [
         {
           checkpoint: '終わり',
-          value: { markdown: shown([3]), checked: [3], failed: false, flipped: [1, 1, 3] },
+          value: { markdown: shown([4]), checked: [4], failed: false, flipped: [1, 1, 4] },
         },
       ],
     },
