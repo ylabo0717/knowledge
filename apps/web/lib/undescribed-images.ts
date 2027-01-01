@@ -3,12 +3,11 @@ import { EMBEDDABLE_NAME } from './body-files';
 import { imageDescription } from './file-paste';
 import { bodyParser } from './markdown-syntax';
 
-/** 説明がファイル名のままの画像。from〜to は本文の中の説明の文字、description はその文字（記号を逃がす前） */
+/** 説明がファイル名のままの画像。from〜to は本文の中の説明の文字 */
 export interface UndescribedImage {
   from: number;
   to: number;
   url: string;
-  description: string;
 }
 
 /**
@@ -33,10 +32,11 @@ export function undescribedImages(doc: string): UndescribedImage[] {
       const filename = decodedFilename(url.slice(url.lastIndexOf('/') + 1));
       if (EMBEDDABLE_NAME.test(filename)) return;
       const [from, to] = [open.to, close.from];
-      const description = [filename, imageDescription(filename)].find(
-        (name) => attachmentLabel(name) === doc.slice(from, to),
-      );
-      if (description) found.push({ from, to, url, description });
+      const description = doc.slice(from, to);
+      if (description === '') return;
+      const names = [filename, imageDescription(filename)];
+      if (names.some((name) => attachmentLabel(name) === description))
+        found.push({ from, to, url });
     },
   });
   return found;

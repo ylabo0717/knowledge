@@ -1033,9 +1033,7 @@ it('説明がファイル名のままの画像があれば、説明を書ける�
   expect([confirm?.textContent, confirm?.disabled]).toEqual(['全員に公開', false]);
   await press('説明を書く');
   expect(dialog()).toBeNull();
-  expect(described).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ from: 58, description: 'image' }),
-  );
+  expect(described).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ from: 58 }));
 });
 
 it('非公開にするか、画像に説明があれば、説明の知らせは出さない', async () => {
