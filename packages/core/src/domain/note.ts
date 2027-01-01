@@ -3,7 +3,7 @@
  * このパッケージは外部の製品（DB、検索、ストレージ、認証など）を一切 import しない。
  */
 
-import { type BodyRange, plainLine, withoutCodeSpans } from './markup.js';
+import { type BodyRange, mentionText, plainLine } from './markup.js';
 import type { NoteRelation } from './relation.js';
 import type { TokenScope } from './token.js';
 import type { UserRole } from './user.js';
@@ -538,17 +538,17 @@ export interface OpenTask {
  * 一覧で同じ文のタスクを見分けられるよう、見出し・親の名前・続きの文・引用かどうかも返す。
  * 字下げした行は、囲む引用とリストによって入れ子の項目にもコードにもなるので、CommonMark に沿って囲むものを行をまたいで追う
  * （PROVISIONAL_TITLE_MAX_NESTING 段まで）。仮見出しと違って本文の後ろにもあるので、全体を 1 度だけ読む。
- * 取り出すのは OPEN_TASKS_MAX 件までで、その先にもまだあれば more が true になる。
+ * 取り出すのは max 件までで、その先にもまだあれば more が true になる。
  * handles は、tasks と同じ順の、そのタスクの文と続きで呼んでいる人のユーザー名（handlesIn が取り出したもの）。一覧に出す文は切るので、切る前の文から取り出す
  */
 export function openTasksOf(
   body: string,
   handlesIn: (text: string) => string[] = () => [],
+  max = OPEN_TASKS_MAX,
 ): { tasks: OpenTask[]; handles: string[][]; more: boolean } {
   const tasks: OpenTask[] = [];
   const handles: string[][] = [];
-  /** コードの中の @ は人を呼ばない */
-  const called = (line: string) => handlesIn(withoutCodeSpans(line));
+  const called = (line: string) => handlesIn(mentionText(line));
   let heading: string | undefined;
   const parents = new WeakMap<Container, string>();
   let previousLine = '';
@@ -627,7 +627,7 @@ export function openTasksOf(
     // 空なら子から外側の親までさかのぼれるよう、名前を登録しない。
     if (name) parents.set(item, name);
     if (text === undefined) continue;
-    if (tasks.length === OPEN_TASKS_MAX) return { tasks, handles, more: true };
+    if (tasks.length === max) return { tasks, handles, more: true };
     const ancestor = open.slice(0, -1).findLast((container) => parents.has(container));
     const parent = ancestor && parents.get(ancestor);
     current = {

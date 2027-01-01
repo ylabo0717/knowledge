@@ -11,9 +11,18 @@ const shown = (done: readonly number[]) =>
     `> 1. [${done.includes(4) ? 'x' : ' '}] 表 [ ] を書く\n`,
   ].join('');
 
-/** 1 手。押すか、送っているものが終わるのを待つか、ほかの画面が 1 行足すか、次の送信の応答だけをなくすか、次の送信を届かなくするか */
-type Step = number | '待つ' | 'ほかで行を足す' | '応答だけ届かない' | '届かない';
-const steps: Step[] = [1, 3, 4, '待つ', 'ほかで行を足す', '応答だけ届かない', '届かない'];
+/** 1 手。押すか、送っているものが終わるのを待つか、ほかの画面が 1 行足すか、次の送信の応答だけをなくすか、次の送信を届かなくするか、次の読み込みを失敗させるか */
+type Step = number | '待つ' | 'ほかで行を足す' | '応答だけ届かない' | '届かない' | '読めない';
+const steps: Step[] = [
+  1,
+  3,
+  4,
+  '待つ',
+  'ほかで行を足す',
+  '応答だけ届かない',
+  '届かない',
+  '読めない',
+];
 const sequences = (length: number): Step[][] =>
   length === 0 ? [[]] : sequences(length - 1).flatMap((rest) => steps.map((s) => [...rest, s]));
 const histories = [1, 2, 3, 4].flatMap(sequences);
@@ -29,6 +38,7 @@ async function play(history: readonly Step[]) {
   let server: TaskDraft = { version: 7, markdown: body };
   let others = 0;
   let lose: '応答' | '要求' | null = null;
+  let unreadable = false;
   let state: TaskChecksState = { done: new Set(), version: 7, sending: false, failure: null };
   let failed = false;
   /** ほかの画面が足した行を除いた本文 */
@@ -37,7 +47,11 @@ async function play(history: readonly Step[]) {
     version: 7,
     lines,
     store: {
-      read: async () => ({ ...server }),
+      read: async () => {
+        if (!unreadable) return { ...server };
+        unreadable = false;
+        throw new TypeError('通信断');
+      },
       write: async ({ version, markdown }) => {
         const lost = lose;
         lose = null;
@@ -63,21 +77,25 @@ async function play(history: readonly Step[]) {
     else if (step === 'ほかで行を足す') {
       others++;
       server = { version: server.version + 1, markdown: `先頭の行\n${server.markdown}` };
-    } else lose = step === '届かない' ? '要求' : '応答';
+    } else if (step === '読めない') unreadable = true;
+    else lose = step === '届かない' ? '要求' : '応答';
   }
   await settle();
   return { markdown: own(), checked: [...state.done].sort(), failed } satisfies Seen;
 }
 
-const onlyPresses = (history: readonly Step[]) =>
-  history.every((step) => typeof step === 'number' || step === '待つ');
+/** 応答だけが届かないときは、読んで確かめれば保存できたと分かるので、邪魔に数えない */
+const undisturbed = (history: readonly Step[]) =>
+  history.every(
+    (step) => typeof step === 'number' || step === '待つ' || step === '応答だけ届かない',
+  );
 
 oracleProperty({
   id: 'task-checks',
   owns: ['lib/task-checks.ts#createTaskChecks'],
   law: {
     statement:
-      '保存した本文は、押したことのあるタスクのチェックのほかは、一覧を読んだときのまま変わらない。失敗を出していなければ、画面のチェックは保存した本文と同じ。邪魔が入らなければ、最後に押したとおりになる。',
+      '保存した本文は、押したことのあるタスクのチェックのほかは、一覧を読んだときのまま変わらない。失敗を出していなければ、画面のチェックは保存した本文と同じ。ほかの変更も、届かない通信もなければ、最後に押したとおりになる。',
     authority: 'issue #543 の T07 と、CLAUDE.md の「書き込みの原則」の 2',
     limits:
       '押す・待つ・ほかの画面の変更・通信の失敗を 4 手まで並べる。行番号の決め方は openTasksOf の検査に任せる。',
@@ -94,7 +112,7 @@ oracleProperty({
         (sets, line) => (pressed.has(line) ? sets.flatMap((s) => [s, [...s, line]]) : sets),
         [[]],
       ),
-      exact: onlyPresses(history) ? last.sort() : null,
+      exact: undisturbed(history) ? last.sort() : null,
     };
   },
   driver: async (history, observe) => {

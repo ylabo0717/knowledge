@@ -4,28 +4,33 @@ import { ORPCError } from '@orpc/client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Checkbox } from '../../../../components/ui/checkbox';
 import { browserApi, type OpenTasksNote } from '../../../../lib/api';
 import { useApiErrorMessage } from '../../../../lib/api-error-message';
+import { rememberWrite } from '../../../../lib/own-writes';
 import {
   createTaskChecks,
   TaskChanged,
   type TaskChecksState,
   type TaskStore,
+  TaskUnsure,
 } from '../../../../lib/task-checks';
 import { CornerAlert } from '../../../corner-alert';
 import { hint, textLink, touchTarget } from '../../../styles';
 
-const storeOf = (id: string): TaskStore => ({
+/** onScreen は、この一覧が出ているか。出ている間は、保存しても一覧を読み直さず、完了にしたものを取り消せるよう残す */
+const storeOf = (id: string, onScreen: () => boolean): TaskStore => ({
   read: () => browserApi.notes.getDraft({ id }),
   write: async ({ version, markdown }) => {
     try {
-      return await browserApi.notes.update({
+      const saved = await browserApi.notes.update({
         params: { id },
         headers: { 'if-match': `"${version}"` },
         body: { markdown },
       });
+      rememberWrite(onScreen());
+      return saved;
     } catch (error) {
       if (error instanceof ORPCError && error.code === 'CONFLICT') throw new TaskChanged();
       throw error;
@@ -48,7 +53,11 @@ export function NoteTasks(props: TaskListProps) {
       <TaskList key={props.version} {...props} onFailure={setFailure} />
       {failure !== null && (
         <CornerAlert onDismiss={() => setFailure(null)}>
-          {failure instanceof TaskChanged ? t('changed') : errorMessage(failure, t('failed'))}
+          {failure instanceof TaskChanged
+            ? t('changed')
+            : failure instanceof TaskUnsure
+              ? t('unsure')
+              : errorMessage(failure, t('failed'))}
         </CornerAlert>
       )}
     </>
@@ -77,11 +86,18 @@ function TaskList({
     version: version ?? 0,
     sending: false,
   });
+  const onScreen = useRef(true);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+    };
+  }, []);
   const [checks] = useState(() =>
     createTaskChecks({
       version: version ?? 0,
       lines: tasks.map(({ line }) => line),
-      store: storeOf(id),
+      store: storeOf(id, () => onScreen.current),
       onChange: (next) => {
         setState(next);
         onFailure(next.failure);
@@ -95,7 +111,9 @@ function TaskList({
     <>
       <details open>
         <summary className="text-meta">
-          {t(moreTasks ? 'countOver' : 'count', { count: tasks.length - done.size })}
+          {moreTasks
+            ? t('countOver', { count: tasks.length })
+            : t('count', { count: tasks.length - done.size })}
         </summary>
         <ul className={`mt-1 mb-0 grid gap-1 ${writable ? 'list-none pl-0' : 'list-disc pl-5'}`}>
           {tasks.map(({ line, text, heading, parent, continuation, quoted }) => {

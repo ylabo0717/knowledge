@@ -14,6 +14,9 @@ export interface TaskStore {
 /** 一覧を開いたあとに本文が変わっていて、行番号がどのタスクのものか分からなくなった */
 export class TaskChanged extends Error {}
 
+/** 送ったが、保存できたかを確かめられなかった */
+export class TaskUnsure extends Error {}
+
 /** 画面に出す状態 */
 export interface TaskChecksState {
   /** チェックを付けて見せる行。送っている間は、押したとおりに見せる */
@@ -63,6 +66,8 @@ export function createTaskChecks({
   let draft: TaskDraft | null = null;
   /** 送ったが、保存できたか分からない本文 */
   let unsure: string | null = null;
+  /** unsure で変えた行。確かめられたら、もう一度押していないかぎり、画面を保存してある状態に合わせる */
+  let unsureLine: number | null = null;
   let sending = false;
 
   const notify = (failure: unknown = null) =>
@@ -83,6 +88,11 @@ export function createTaskChecks({
     // 応答だけが届かなかった前の保存なら、本文は送ったものと同じ
     if (read.version !== version && read.markdown !== unsure) throw new TaskChanged();
     accept(read);
+    if (unsureLine !== null) {
+      if (saved.has(unsureLine)) wanted.add(unsureLine);
+      else wanted.delete(unsureLine);
+      unsureLine = null;
+    }
     return read;
   }
 
@@ -93,9 +103,22 @@ export function createTaskChecks({
     if (markdown === from.markdown) return;
     draft = null;
     unsure = markdown;
-    const written = await store.write({ version: from.version, markdown });
-    if (written.markdown !== markdown) throw new TaskChanged();
-    accept(written);
+    try {
+      const written = await store.write({ version: from.version, markdown });
+      if (written.markdown !== markdown) throw new TaskChanged();
+      accept(written);
+    } catch (error) {
+      if (error instanceof TaskChanged) throw error;
+      // 応答だけが届かなかったのかもしれない。保存したのに「変更できませんでした」と言わないよう、読んで確かめる
+      unsureLine = line;
+      const read = await store.read().catch(() => {
+        throw new TaskUnsure();
+      });
+      unsureLine = null;
+      if (read.markdown !== markdown && read.version !== from.version) throw new TaskChanged();
+      accept(read);
+      if (read.markdown !== markdown) throw error;
+    }
   }
 
   async function run() {
@@ -119,6 +142,7 @@ export function createTaskChecks({
 
   return {
     set(line: number, done: boolean) {
+      if (line === unsureLine) unsureLine = null;
       if (done) wanted.add(line);
       else wanted.delete(line);
       if (sending) notify();

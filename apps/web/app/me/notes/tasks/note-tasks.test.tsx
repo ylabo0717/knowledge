@@ -11,6 +11,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 const api = vi.hoisted(() => ({ getDraft: vi.fn(), update: vi.fn() }));
 vi.mock('../../../../lib/api', () => ({ browserApi: { notes: api } }));
 
+import { takeWrites, watchLateWrites } from '../../../../lib/own-writes';
 import { CORNER_ALERTS } from '../../../corner-alert';
 import { NoteTasks } from './note-tasks';
 
@@ -37,7 +38,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-const show = (version: number | null = 3, published = true) =>
+const show = (version: number | null = 3, published = true, moreTasks = false) =>
   act(async () =>
     root.render(
       <WithMessages>
@@ -49,7 +50,7 @@ const show = (version: number | null = 3, published = true) =>
             { text: '掃除', line: 1 },
             { text: '買い物', line: 2 },
           ]}
-          moreTasks={false}
+          moreTasks={moreTasks}
           path="/me/notes/n-1"
         />
       </WithMessages>,
@@ -125,6 +126,41 @@ it('保存できなければチェックを戻し、わけを伝える。ほか�
   expect(checked('買い物')).toBe('false');
   expect(alertText()).toContain('ほかの人が編集しています');
   expect(refresh).not.toHaveBeenCalled();
+});
+
+it('保存できたのに応答だけが届かなければ、読んで確かめて完了のままにする。確かめられなければ、そう伝える', async () => {
+  const save = api.update.getMockImplementation() as (input: unknown) => Promise<unknown>;
+  const loseAnswer = async (input: unknown) => {
+    await save(input);
+    throw new TypeError('通信断');
+  };
+  await show();
+  api.update.mockImplementationOnce(loseAnswer);
+  await press('掃除');
+  expect(checked('掃除')).toBe('true');
+  expect(alertText()).toBeUndefined();
+  api.update.mockImplementationOnce(loseAnswer);
+  api.getDraft.mockRejectedValueOnce(new TypeError('通信断'));
+  await press('買い物');
+  expect(alertText()).toContain('変更できたかを確認できませんでした');
+});
+
+it('完了にしたら、「戻る」で開く前の画面を読み直せるよう覚えておく。この一覧は読み直さない', async () => {
+  takeWrites();
+  const late = vi.fn();
+  const stop = watchLateWrites(late);
+  await show();
+  expect(takeWrites()).toBe(false);
+  await press('掃除');
+  expect(late).not.toHaveBeenCalled();
+  expect(takeWrites()).toBe(true);
+  stop();
+});
+
+it('上限を超えるノートでは、完了にしても、表示している件数を変えない', async () => {
+  await show(3, true, true);
+  await press('掃除');
+  expect(text()).toContain('先頭の 2 件を表示');
 });
 
 it('読むだけのノートでは、チェックボックスを出さない', async () => {

@@ -2389,7 +2389,8 @@
     "complete": "Mark “{text}” as done",
     "unpublished": "Other people can't see that you finished this yet. Publish the note from the <a>editor</a> to show them.",
     "changed": "The note had changed, so nothing was marked as done. The latest tasks are now shown. Choose the task again.",
-    "failed": "Could not change the task. Check your connection and try again."
+    "failed": "Could not change the task. Check your connection and try again.",
+    "unsure": "Could not confirm whether the task was changed. Check your connection and reload the page."
   },
   "Avatar": {
     "loadFailed": "Could not load your profile picture. Reload the page.",

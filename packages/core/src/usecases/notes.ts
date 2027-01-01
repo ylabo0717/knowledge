@@ -2365,13 +2365,23 @@ export async function listOpenTasks(
       // ひな形に書いたタスクは、入れた先のノートでやること
       if (note.tags.some((name) => tagKey(name) === except)) continue;
       const wanted = note.owner.id === viewer.userId ? assignee : 'me';
-      const { tasks, handles, more } = openTasksOf(note.body, wanted && handlesIn);
+      // 担当で絞るときは、絞ったあとで OPEN_TASKS_MAX 件までにする。先に切ると、後ろにある自分の担当が出ない
+      const { tasks, handles, more } =
+        wanted === undefined
+          ? openTasksOf(note.body)
+          : openTasksOf(note.body, handlesIn, Number.POSITIVE_INFINITY);
       scanned += note.body.length;
       const assignees = wanted === undefined ? null : await assigneesOf(handles);
       const shown =
         assignees === null ? tasks : tasks.filter((_, index) => assignees[index] === wanted);
-      found += shown.length;
-      if (shown.length > 0) items.push({ note, tasks: shown, more });
+      found += Math.min(shown.length, OPEN_TASKS_MAX);
+      if (shown.length > 0) {
+        items.push({
+          note,
+          tasks: shown.slice(0, OPEN_TASKS_MAX),
+          more: more || shown.length > OPEN_TASKS_MAX,
+        });
+      }
       if (scanned >= OPEN_TASKS_SCAN_LENGTH || found >= OPEN_TASKS_MAX) {
         // まとまりの途中で終えたら、そこから先を続きにする
         if (note !== batch.notes.at(-1)) next = { updatedAt: note.updatedAt, id: note.id };

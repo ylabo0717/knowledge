@@ -23,10 +23,20 @@ const kinds = {
   次の段落で自分: { body: '- [ ] 掃除\n\n@alice へ', assignee: 'none' },
   済んだ自分: { body: '- [x] @alice 掃除', assignee: null },
 } as const satisfies Record<string, { body: string; assignee: TaskAssignee | null }>;
-type Kind = keyof typeof kinds;
+/** @ と書いても人を呼ばない書き方。ほかのタスクとの並びでは変わらないので、1 つずつだけ調べる */
+const alone = {
+  リンクの文字の自分: { body: '- [ ] [@alice の議事録](/notes/1) を読む', assignee: 'none' },
+  リンク先の自分: { body: '- [ ] [議事録](/a(b)?q=@alice) を読む', assignee: 'none' },
+  リンクの横の自分: { body: '- [ ] [議事録](/notes/1) @alice が読む', assignee: 'me' },
+  題のリンクの自分: { body: '- [ ] [[@alice の手順]] を直す', assignee: 'none' },
+  URLの中の自分: { body: '- [ ] https://example.com/?q=@alice を見る', assignee: 'none' },
+  コメントの中の自分: { body: '- [ ] 掃除 <!-- @alice --> する', assignee: 'none' },
+} as const satisfies Record<string, { body: string; assignee: TaskAssignee }>;
+const all = { ...kinds, ...alone };
+type Kind = keyof typeof all;
 const names = Object.keys(kinds) as Kind[];
 const pairs: Kind[][] = [
-  ...names.map((name) => [name]),
+  ...[...names, ...(Object.keys(alone) as Kind[])].map((name) => [name]),
   ...names.flatMap((a) => names.map((b) => [a, b])),
 ];
 
@@ -53,12 +63,12 @@ oracleProperty({
     if (!own && (tag !== undefined || assignee === 'others' || assignee === 'none')) return [];
     const wanted = own ? assignee : 'me';
     return tasks.flatMap((kind, index) => {
-      const actual = kinds[kind].assignee;
+      const actual = all[kind].assignee;
       return actual !== null && (wanted === undefined || wanted === actual) ? [index] : [];
     });
   },
   driver: async ({ tasks, assignee, own, tag }, observe) => {
-    const bodies = tasks.map((kind) => kinds[kind].body);
+    const bodies = tasks.map((kind) => all[kind].body);
     // 区切りの見出しで、前のタスクの続きにならないようにする
     const body = bodies.join('\n\n# 次\n\n');
     const lineOf = (index: number) =>

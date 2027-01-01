@@ -1336,6 +1336,30 @@ describe('listOpenTasks', () => {
     }
   });
 
+  it('担当で絞るときは、絞ったあとで上限まで出す。ほかの担当が上限を超えて前に並んでいても、自分の担当が出る', async () => {
+    const { deps, taskPage } = setup();
+    const call = (body: string, assignee: 'me' | 'others') => {
+      taskPage.notes.splice(0, 1, taskNote({ body }));
+      return listOpenTasks(deps, human, {
+        exceptTag: 'ひな形',
+        assignee,
+        handlesIn: (text) => (text.includes('@自分') ? ['me'] : []),
+        limit: 5,
+      });
+    };
+    deps.users.findActiveByHandles = async () => [
+      { userId: human.userId, handle: 'me', displayName: '自分' },
+    ];
+    const many = '- [ ] 点検\n'.repeat(OPEN_TASKS_MAX + 1);
+    const [last] = (await call(`${many}- [ ] @自分 集計`, 'me')).items;
+    expect(last?.tasks).toEqual([{ text: '@自分 集計', line: OPEN_TASKS_MAX + 2 }]);
+    expect(last?.moreTasks).toBe(false);
+    const mine = '- [ ] @自分 点検\n'.repeat(OPEN_TASKS_MAX + 1);
+    const [over] = (await call(mine, 'me')).items;
+    expect(over?.tasks).toHaveLength(OPEN_TASKS_MAX);
+    expect(over?.moreTasks).toBe(true);
+  });
+
   it('短いノートなら、数が多くても 2 回で読む。長いノートが続けば、読む数を増やさない', async () => {
     const limitsOf = async (length: number) => {
       const { deps } = setup();
