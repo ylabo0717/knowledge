@@ -1346,9 +1346,15 @@ type Meanwhile = keyof typeof MEANWHILE;
 interface Selection {
   input: object;
   answer?: string;
+  /** 預かる案の、直す所。なければ TARGET の中の「をを」 */
+  place?: { target: TextSuggestion['target']; original: string };
 }
 const SELECTIONS = {
   '1 か所の文': { input: {} },
+  空白のあとの文: {
+    input: { exact: 'をあ', prefix: 'の段落。\n間 ', suffix: 'けた。' },
+    place: { target: { heading: '補足', paragraph: '間 をあけた。', start: 2 }, original: 'をあ' },
+  },
   前に読んだ版の文: { input: { revision: 2 }, answer: 'revision_changed' },
   見出しの文: {
     input: { exact: '補足', prefix: '使う\n', suffix: '\nほ' },
@@ -1378,7 +1384,7 @@ const sending: Sending = {
   open: { mine: 0, others: 0, tokens: 0 },
 };
 /** 読者 u-4 が読んだ、公開中の本文。下書きは別の段落が書きかけ */
-const PUBLISHED = `${START}\n\nこの段落。\n\nその段落。`;
+const PUBLISHED = `${START}\n\nこの段落。\n\nその段落。\n\n間 をあけた。`;
 const DRAFT = START.replace(OTHER, '書きかけ');
 const MINE = OPEN_READER_SUGGESTIONS_MAX;
 const ALL = OPEN_SUGGESTIONS_MAX;
@@ -1420,7 +1426,7 @@ oracleProperty({
   label: ({ selection, meanwhile, renders, existing, open }) =>
     `${selection} ${meanwhile}${renders ? '' : ' 変換できない'}${existing ? ` 同じ案が${existing.from}の${existing.status}` : ''} ほかに${open.mine}・${open.others}・${open.tokens}件`,
   model: ({ selection, meanwhile, renders, existing, open }) => {
-    const { answer }: Selection = SELECTIONS[selection];
+    const { answer, place }: Selection = SELECTIONS[selection];
     /** revision は、版が変わって断るときの、いま公開中の版 */
     const refused = (kind: string, revision: number | null = null) => ({
       kind,
@@ -1447,8 +1453,10 @@ oracleProperty({
       added: {
         content: {
           kind: 'text',
-          target: { heading: '手順', paragraph: TARGET, start: 2 },
-          original: 'をを',
+          ...(place ?? {
+            target: { heading: '手順', paragraph: TARGET, start: 2 },
+            original: 'をを',
+          }),
           replacement: 'を',
         },
         reason: null,
