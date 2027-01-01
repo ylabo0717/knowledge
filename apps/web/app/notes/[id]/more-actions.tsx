@@ -1,7 +1,7 @@
 'use client';
 
 import { type ReactNode, useId, useState } from 'react';
-import { ChevronDownIcon } from '../../../components/ui/icons';
+import { ArrowDownIcon, ArrowUpIcon } from '../../../components/ui/icons';
 import { actionButton } from '../../styles';
 
 /**
@@ -21,7 +21,7 @@ export function MoreActions({ label, children }: { label: string; children: Reac
         className={`${actionButton} sm:hidden`}
       >
         {label}
-        <ChevronDownIcon className={open ? 'rotate-180' : undefined} />
+        {open ? <ArrowUpIcon /> : <ArrowDownIcon />}
       </button>
       <div
         id={id}
