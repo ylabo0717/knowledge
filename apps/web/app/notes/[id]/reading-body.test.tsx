@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
+import { until } from '../../../lib/testing/until';
 import { ReadingBody } from './reading-body';
 
 let root: Root;
@@ -263,5 +264,51 @@ describe('拡大したまま前後の図へ移る', () => {
     expect(dialog()?.querySelector('h2')?.textContent).toBe('電源');
     await arrow();
     expect(dialog()?.querySelector('h2')?.textContent).toBe('完了');
+  });
+  it('タイトルを押してフォーカスがダイアログ自身に移っても、矢印のキーで移れる', async () => {
+    await open('電源', '完了');
+    await act(async () =>
+      dialog()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })),
+    );
+    expect(dialog()?.querySelector('h2')?.textContent).toBe('完了');
+  });
+
+  it('拡大している間に本文が差し替わっても、見ていた図の次へ移る', async () => {
+    await open('電源', '運転', '完了');
+    await act(async () => button('次へ')?.click());
+    await show(['電源', '運転', '完了'].map(photo).join('<hr>'));
+    await act(async () => button('次へ')?.click());
+    expect(dialog()?.querySelector('h2')?.textContent).toBe('完了');
+  });
+
+  it('1 つのリンクにある縦横のない画像は、後ろから読み込めても本文の順に移る', async () => {
+    vi.stubGlobal('fetch', async () => new Response());
+    await show(
+      '<p><a href="https://example.com"><img src="/files/1/a.png" alt="前の図"><img src="/files/1/b.png" alt="後ろの図"></a></p>',
+    );
+    for (const name of ['後ろの図', '前の図']) {
+      const image = document.querySelector<HTMLImageElement>(`img[alt="${name}"]`);
+      if (!image) throw new Error('画像がない');
+      Object.defineProperty(image, 'naturalWidth', { value: 640, configurable: true });
+      await act(async () => image.dispatchEvent(new Event('load')));
+    }
+    await act(async () => document.querySelector<HTMLElement>('.figure-zoom > button')?.click());
+    expect(dialog()?.querySelector('h2')?.textContent).toBe('前の図');
+    await act(async () => button('次へ')?.click());
+    expect(dialog()?.querySelector('h2')?.textContent).toBe('後ろの図');
+  });
+
+  it('移ってから閉じると、最後に見た図を見せ、その「拡大」にフォーカスを戻す', async () => {
+    const shown = vi.fn();
+    vi.stubGlobal('scrollBy', vi.fn());
+    Element.prototype.scrollIntoView = function (this: Element) {
+      shown(this.querySelector('img')?.alt);
+    };
+    await open('電源', '完了');
+    await act(async () => button('次へ')?.click());
+    await act(async () => button('閉じる')?.click());
+    await until(() => expect(shown).toHaveBeenCalledWith('完了'));
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('「完了」を拡大');
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   });
 });

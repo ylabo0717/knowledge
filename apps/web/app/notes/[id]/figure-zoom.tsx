@@ -21,6 +21,7 @@ import {
   zoomIn,
   zoomOut,
 } from '../../../lib/figure-zoom';
+import { pdfPageStep } from '../../../lib/pdf-page';
 import { hiddenSides } from '../../../lib/scroll-area';
 import { actions, alert, hint } from '../../styles';
 
@@ -62,9 +63,16 @@ export function FigureZoom({
   onOpenChange: (open: boolean) => void;
   /** by 枚先の図へ移る。端より先なら何もしない */
   onMove: (by: -1 | 1) => void;
-  /** 閉じ終えたとき。本文の図をもとの高さに見せる */
+  /** 閉じ終えたとき。本文の、最後に見た図の所へ戻す */
   onClosed: () => void;
 }) {
+  const keyMove = (event: KeyboardEvent<HTMLElement>) => {
+    // 縦に隠れた図は、上下の矢印と PageDown で送る
+    const by = event.key.startsWith('Arrow') ? pdfPageStep(event) : 0;
+    if (by === 0 || pans(event.currentTarget.querySelector('section'))) return;
+    event.preventDefault();
+    onMove(by);
+  };
   return (
     <Dialog
       open={open}
@@ -72,7 +80,12 @@ export function FigureZoom({
       onOpenChangeComplete={(next) => !next && onClosed()}
     >
       {target && (
-        <DialogContent size="screen" finalFocus={() => target.trigger}>
+        // タイトルや余白を押すとフォーカスはダイアログ自身に移る。そこからも左右の矢印のキーで移れるよう、ここで受ける
+        <DialogContent
+          size="screen"
+          finalFocus={() => target.trigger}
+          onKeyDown={(event) => keyMove(event)}
+        >
           <DialogTitle>
             <span className="block max-h-[12dvh] overflow-auto overscroll-contain [overflow-wrap:anywhere]">
               {target.title}
@@ -85,6 +98,9 @@ export function FigureZoom({
     </Dialog>
   );
 }
+
+/** 図が横に隠れているか。隠れていれば、キーと指の横の動きは図を送るのに使う */
+const pans = (area: HTMLElement | null) => area !== null && hiddenSides(area).length > 0;
 
 function ZoomView({ target, onMove }: { target: ZoomTarget; onMove: (by: -1 | 1) => void }) {
   const t = useTranslations('Figure');
@@ -158,21 +174,11 @@ function ZoomView({ target, onMove }: { target: ZoomTarget; onMove: (by: -1 | 1)
   const larger = ready ? zoomIn(zoom, fit) : null;
   const smaller = ready ? zoomOut(zoom, fit) : null;
 
-  /** 図が横に隠れていれば、指とキーの横の動きは図を送るのに使う */
-  const pans = () => area.current !== null && hiddenSides(area.current).length > 0;
-  const keyMove = (event: KeyboardEvent) => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const by = { ArrowLeft: -1 as const, ArrowRight: 1 as const }[event.key];
-    if (by === undefined || pans()) return;
-    event.preventDefault();
-    onMove(by);
-  };
   // 指を 1 本だけ置いた所。2 本目を置くか、ページごと拡大していれば、払う動きではない
   const touch = useRef<{ x: number; y: number } | null>(null);
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: 中のどこにフォーカスがあっても、左右の矢印のキーで前後の図へ移る
-    <div className="contents" onKeyDown={keyMove}>
+    <>
       <figure className="m-0 grid min-h-0 grid-rows-[minmax(0,1fr)_auto] gap-2">
         {/* 図を送る枠。フォーカスして矢印のキーで送れる。図が枠より小さければ真ん中に置く（大きければ余白は 0 になり、端まで送れる） */}
         <section
@@ -183,7 +189,7 @@ function ZoomView({ target, onMove }: { target: ZoomTarget; onMove: (by: -1 | 1)
           className="grid overflow-auto overscroll-contain rounded-control bg-subtle-bg"
           onTouchStart={({ touches }) => {
             const first = touches[0];
-            const single = touches.length === 1 && !pans();
+            const single = touches.length === 1 && !pans(area.current);
             const zoomed = (window.visualViewport?.scale ?? 1) > 1;
             touch.current =
               first && single && !zoomed ? { x: first.clientX, y: first.clientY } : null;
@@ -280,6 +286,6 @@ function ZoomView({ target, onMove }: { target: ZoomTarget; onMove: (by: -1 | 1)
           <DialogClose>{t('close')}</DialogClose>
         </div>
       </div>
-    </div>
+    </>
   );
 }

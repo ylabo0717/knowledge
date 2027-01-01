@@ -16,7 +16,7 @@ import { LinkPreviewPopover, type PreviewTarget } from './link-preview';
  * 読む画面の本文。公開時に変換して保存した HTML（変換も無害化も API が公開時に済ませたもの）を出し、読む画面で次を足す。
  * 公開時の変換は変えないので、前に公開したノートにもそのまま効く（公開し直さなくてよい）。
  * - 図（縦横の書いてある画像、読み込めた画像、Mermaid の図）に「拡大」のボタンを付け、押すと図を拡大するダイアログを開く。リンクのない画像は、画像を押しても開く。
- *   リンク付きの画像は、画像を押せばリンクへ移り、拡大はボタンでだけ開く。閉じたら「拡大」へフォーカスを戻し、図をもとの高さに見せる
+ *   リンク付きの画像は、画像を押せばリンクへ移り、拡大はボタンでだけ開く。閉じたら「拡大」へフォーカスを戻し、図をもとの高さに見せる（前後の図へ移っていれば、最後に見た図を見せる）
  * - 本文の幅に収まらず横に送る領域（表・コード・数式）は、Tab で止まって矢印のキーで送れるようにし、続きのある側の端を薄くする。
  *   表は、項目名がそろった細い先頭列を左に固定する
  * - 内部リンクの後ろの「概要」（読む画面が読めたリンク先にだけ HTML に足したもの。lib/link-previews.ts）を押すと、
@@ -114,7 +114,9 @@ export function ReadingBody({
   const moveFigure = (by: -1 | 1) => {
     if (target === null || body.current === null) return;
     const all = zoomButtons(body.current);
-    const index = all.indexOf(target.trigger) + by;
+    const at = all.indexOf(target.trigger);
+    // 開いている間に本文が差し替わると、ボタンは別物になる。そのときは前に数えた位置から移る
+    const index = (at === -1 ? target.index : at) + by;
     const button = all[index];
     const next = button && zoomTargetOf(button, t);
     if (next) setTarget({ ...next, index, count: all.length });
@@ -148,8 +150,12 @@ export function ReadingBody({
           // 開いている間に上の欄（コメントなど）が読み込まれて図の位置がずれても、開いたときと同じ高さに図を見せる
           if (target.trigger === trigger)
             window.scrollBy(0, trigger.getBoundingClientRect().top - top);
-          else
-            target.trigger.closest('.figure-zoom, .mermaid')?.scrollIntoView({ block: 'center' });
+          else {
+            const figure = target.trigger.closest('.figure-zoom, .mermaid');
+            // 画面より縦に長い図は、フォーカスの戻る「拡大」と頭が見えるように上からそろえる
+            const tall = figure !== null && figure.clientHeight > window.innerHeight;
+            figure?.scrollIntoView({ block: tall ? 'start' : 'center' });
+          }
         }}
       />
     </>
@@ -231,7 +237,11 @@ function addZoomButtons(body: HTMLElement, t: Words<'Figure'>, locale: Locale): 
     const button = zoomButton(label, t, locale);
     button.dataset.image = String(index);
     if (images.length > 1) button.textContent = label;
-    wrapper.append(button);
+    // あとから読み込めた画像のボタンも、画像と同じ順に並べる
+    const later = [...wrapper.querySelectorAll<HTMLElement>('button[data-image]')].find(
+      (other) => Number(other.dataset.image) > index,
+    );
+    wrapper.insertBefore(button, later ?? null);
     if (
       images.length > 1 ||
       (img.width || img.naturalWidth) < 100 ||
