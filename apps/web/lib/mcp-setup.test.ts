@@ -4,6 +4,7 @@ import { mcpSetup } from './mcp-setup';
 describe('MCP と API のつなぎ方', () => {
   it('開いている画面のオリジンの /mcp と /api/v1、発行したトークンの入った設定とヘッダー、トークンの入っていないコマンドを出す', () => {
     expect(mcpSetup('https://knowledge.example.com', 'abc_-123', '<トークン>')).toEqual({
+      url: 'https://knowledge.example.com/mcp',
       config: `{
   "mcpServers": {
     "knowledge": {

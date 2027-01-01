@@ -39,6 +39,7 @@
     "mdast-util-gfm-task-list-item": "^2.0.1",
     "mdast-util-to-markdown": "^2.2.6",
     "micromark-extension-cjk-friendly-util": "^3.0.2",
+    "client-zip": "2.6.0",
     "next": "^16.5.3",
     "next-intl": "^4.17.5",
     "pdfjs-dist": "^6.5.438",

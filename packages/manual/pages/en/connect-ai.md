@@ -35,6 +35,20 @@ The site shows the new token and setup commands. For Claude Code, follow steps 1
 2. Then run this command in Claude Code, enter your token, and restart Claude Code.
 3. For other AI agents, copy this configuration into the agent's configuration file, such as `mcp.json`. If the file already has `mcpServers`, add only the `knowledge` entry inside it. The configuration contains your token, so don't paste it into a file you share with other people.
 
+### Connect Claude Desktop
+
+To connect Claude Desktop, install an extension file. It works even if knowledge isn't open to the internet, as long as your computer can open it.
+
+1. Under “Claude Desktop”, select **Download the extension file**.
+2. In Claude Desktop, open Settings, go to Extensions, and drag the downloaded `knowledge.mcpb` onto the page.
+3. Review the details, install it, and enter your token. The server URL is already filled in.
+
+Your token is saved in your computer's credential store. The content of notes that Claude reads is sent to Claude's servers to generate answers.
+
+To replace the token, enter the new one in the extension's settings. You don't need to install the file again.
+
+### Check the connection
+
 Record the token ID alongside the name of the integration. The token is shown only this once. Don't show it to other people. The AI can also read your private notes.
 
 Under “Check the connection”, ask your agent to call `list_manual` with locale set to en. A list of help pages confirms the connection. For a statistics-only token, call `list_usage_metrics` with no arguments instead and check that you get a list of metrics.
@@ -110,4 +124,6 @@ If you switch from **Read and write** to **Drafts only**, the old token can stil
 - If the agent can't write notes, check whether the token has read-only access.
 - If the agent can't suggest edits, create a new token with **Suggestions only** access. Tokens created before this option was added can't suggest edits, even with **Drafts only** or **Read and write** access.
 - If the agent can write drafts but can't publish them, the token has **Drafts only** access. Review the draft and publish it yourself.
+- If Claude Desktop says it couldn't reach knowledge, check your network or VPN. If it says the token is invalid or expired, replace the token.
+- If you don't see Extensions in Claude Desktop, your Claude administrator has restricted them. Contact the administrator.
 - If the agent suddenly can't connect, check whether the token has expired.

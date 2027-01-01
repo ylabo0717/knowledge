@@ -2,6 +2,8 @@ import { API_PREFIX } from './api';
 
 /** AI エージェントを MCP（/mcp）に、スクリプトを API につなぐための値。画面に出し、利用者がコピーして使う先に貼る */
 export interface McpSetup {
+  /** MCP の接続先 */
+  url: string;
   /** MCP クライアントの設定ファイルにそのまま貼る JSON */
   config: string;
   /** API（REST）の要求に付けるヘッダー（名前と値） */
@@ -28,6 +30,7 @@ export function mcpSetup(origin: string, secret: string | null, placeholder: str
   const url = `${origin}/mcp`;
   const authorization = `Bearer ${secret ?? placeholder}`;
   return {
+    url,
     // type は、書かないと stdio のサーバーとして読むクライアントがあるので付ける
     config: JSON.stringify(
       {
