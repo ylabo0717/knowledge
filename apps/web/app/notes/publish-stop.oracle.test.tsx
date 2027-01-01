@@ -84,6 +84,7 @@ oracleProperty({
                 coEditing={false}
                 attachments={{ uploading: 0, failed: 0 }}
                 onShowFailed={() => {}}
+                onDescribe={() => null}
                 renderPreview={async () => ({
                   kind: 'shown',
                   value: { html: '<h2>費用</h2>', converted: '<h2>費用</h2>', mentions: [] },

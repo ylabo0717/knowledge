@@ -159,6 +159,7 @@ describe('公開の確認の「コメントと修正提案を受け付ける」'
             state={state}
             attachments={{ uploading: 0, failed: 0 }}
             onShowFailed={() => {}}
+            onDescribe={() => null}
             fire={(event) => {
               next = transition(state, event).state;
             }}

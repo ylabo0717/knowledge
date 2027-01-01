@@ -27,6 +27,7 @@ import {
   initialAutosave,
   transition,
 } from '../../lib/autosave';
+import type { UndescribedImage } from '../../lib/undescribed-images';
 import {
   type PreviewResult,
   PublishControl,
@@ -89,6 +90,7 @@ const show = (
     kind: 'shown',
     value: { html, converted: html, mentions: [] },
   }),
+  onDescribe: (image: UndescribedImage) => HTMLElement | null = () => null,
 ) =>
   act(async () =>
     root.render(
@@ -98,6 +100,7 @@ const show = (
           state={state}
           attachments={{ uploading: 0, failed: 0 }}
           onShowFailed={() => {}}
+          onDescribe={onDescribe}
           fire={fire}
           renderPreview={renderPreview}
           coEditing={coEditing}
@@ -1003,4 +1006,37 @@ it('担当にした人が読める人にいなければ、公開の前に名前�
   await press('指定した人だけに公開');
   const sent = events.find((event) => event.type === 'publish');
   expect(sent?.confirmed.audience.readers).toContainEqual(kenta);
+});
+
+const PHOTO = '/files/01a6b7c2-3456-4789-8abc-0123456789ab';
+
+it('説明がファイル名のままの画像を公開の確認で知らせ、選ぶと確認を閉じてその説明を渡す。公開は止めない', async () => {
+  const described = vi.fn(() => null);
+  await show(
+    unpublished({
+      visibility: 'public',
+      markdown: `![image](${PHOTO}/image.png)\n\n![image](${PHOTO}/image.png)\n\n![](${PHOTO}/c.png)`,
+    } as Partial<Draft>),
+    undefined,
+    false,
+    undefined,
+    undefined,
+    described,
+  );
+  await press('公開設定へ');
+  const dialog = () => document.querySelector('[role=dialog]');
+  expect(dialog()?.textContent).toContain('画像の説明がファイル名のままです');
+  const confirm = [...(dialog()?.querySelectorAll('button') ?? [])].at(-1);
+  expect([confirm?.textContent, confirm?.disabled]).toEqual(['全員に公開', false]);
+  await press('image（2 つ目）');
+  expect(dialog()).toBeNull();
+  expect(described).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ from: 67, description: 'image' }),
+  );
+});
+
+it('非公開にするか、画像に説明があれば、説明の知らせは出さない', async () => {
+  await show(unpublished({ markdown: `![image](${PHOTO}/image.png)` }));
+  await press('公開設定へ');
+  expect(document.body.textContent).not.toContain('画像の説明がファイル名のまま');
 });

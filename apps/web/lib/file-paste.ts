@@ -88,10 +88,12 @@ export function carriesText(text: string, files: readonly File[]): boolean {
     .some((line) => line !== '' && !names.has(line));
 }
 
+/** 貼った画像に初めに付く説明（ファイル名から拡張子を除いたもの）。図（図.drawio.svg）は、拡張子の前の .drawio も除く */
+export const imageDescription = (filename: string) => filename.replace(/(?:\.drawio)?\.[^.]*$/, '');
+
 /**
  * アップロードしたファイルの Markdown。画像（API が中身で見分けた種類）は拡張子を除いたファイル名を説明にした画像、
- * 動画は本文の中で再生する書き方（画像の書き方で、説明はファイル名）、そのほかはファイル名のリンク。
- * 図（図.drawio.svg）は、拡張子の前の .drawio も除く
+ * 動画は本文の中で再生する書き方（画像の書き方で、説明はファイル名）、そのほかはファイル名のリンク
  */
 export function attachmentMarkdown({
   filename,
@@ -103,7 +105,7 @@ export function attachmentMarkdown({
   contentType: string;
 }): string {
   if (contentType.startsWith('image/')) {
-    return `![${attachmentLabel(filename.replace(/(?:\.drawio)?\.[^.]*$/, ''))}](${url})`;
+    return `![${attachmentLabel(imageDescription(filename))}](${url})`;
   }
   const mark = contentType.startsWith('video/') ? '!' : '';
   return `${mark}[${attachmentLabel(filename)}](${url})`;

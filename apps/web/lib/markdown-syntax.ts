@@ -246,6 +246,9 @@ const wikiLink: MarkdownConfig = {
 
 export const noteSyntax = [GFM, containerBlock, wikiLink, cjkEmphasis, bareUrl];
 
+/** エディターの外で、本文の全体を読むとき（公開の確認など）に使う */
+export const bodyParser = commonmark.configure(noteSyntax);
+
 /** lezer の組み込みのコードブロックと同じく、行が入っている引用・リストの深さを読む（型に出ていない） */
 type DepthLine = Line & { depth: number };
 

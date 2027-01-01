@@ -22,6 +22,7 @@ import { failImageUpload, startImageUploads } from '../../lib/pending-images';
 import { settlePendingSaves } from '../../lib/pending-saves';
 import { beginSignInCheck, writerSignedIn } from '../../lib/signed-in';
 import { parseView } from '../../lib/testing/parsed-state';
+import { showPopoversInJsdom } from '../../lib/testing/shown-popovers';
 import { NoteEditor } from './note-editor';
 
 const ME = me.parse({
@@ -779,4 +780,24 @@ it('送れなかった添付があれば、公開のボタンの下のわけか�
   await act(async () => cancels()[0]?.click());
   await act(async () => cancels()[0]?.click());
   expect(button('失敗した添付へ移動')).toBeUndefined();
+});
+
+it('公開の確認で、説明がファイル名のままの画像を選ぶと、プレビューを開いていても、その説明を選んだ状態で本文に戻る', async () => {
+  vi.stubGlobal('fetch', acceptNote);
+  showPopoversInJsdom();
+  await start();
+  const view = EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement);
+  if (view === null) throw new Error('エディターがない');
+  const url = '/files/01a6b7c2-3456-4789-8abc-0123456789ab/IMG_1001.jpg';
+  const input = `手順\n\n![IMG_1001](${url})`;
+  await act(async () => view.dispatch({ changes: { from: 0, insert: input } }));
+  await act(async () => [...document.querySelectorAll<HTMLElement>('[role=tab]')][1]?.click());
+  const pane = view.dom.closest('[hidden]');
+  expect(pane).not.toBeNull();
+  await act(async () => button('公開設定へ')?.click());
+  await act(async () => button('IMG_1001')?.click());
+  expect(pane?.hasAttribute('hidden')).toBe(false);
+  expect(document.activeElement).toBe(view.contentDOM);
+  const { from, to } = view.state.selection.main;
+  expect(view.state.sliceDoc(from, to)).toBe('IMG_1001');
 });

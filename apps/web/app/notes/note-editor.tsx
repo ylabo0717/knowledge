@@ -87,6 +87,7 @@ import {
   updatedEvent,
 } from '../../lib/save-events';
 import { wasTrashed } from '../../lib/trashed-notes';
+import type { UndescribedImage } from '../../lib/undescribed-images';
 import { useBodyWords } from '../../lib/use-body-words';
 import { useNoteWords } from '../../lib/use-note-words';
 import { AgentEditedMark } from '../agent-edited-mark';
@@ -540,6 +541,10 @@ function Editor({
     flushSync(() => noteBody.current?.showEditor());
     editor.current?.showFailedUpload();
   };
+  const describe = (image: UndescribedImage) => {
+    flushSync(() => noteBody.current?.showEditor());
+    return editor.current?.selectDescription(image) ?? null;
+  };
   const screen = useRef<HTMLDivElement>(null);
   const editorArea = useRef<HTMLDivElement>(null);
   const staleTask = useEditPosition(userId, state, editorArea);
@@ -850,6 +855,7 @@ function Editor({
           state={state}
           attachments={attachments}
           onShowFailed={showFailedUpload}
+          onDescribe={describe}
           fire={fire}
           renderPreview={preview}
           coEditing={coEditing}

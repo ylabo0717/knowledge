@@ -30,6 +30,12 @@ After applying a mosaic, select **View actual size**. The view centers on the la
 
 Readers see the original image until you publish again. Past versions and other notes keep their original images.
 
+## Describe an image
+
+When you attach an image, its file name is used as the description. Screen readers read the description to people who can't see the image. Replace `IMG_1001` in `![IMG_1001](...)` with text that says what the image shows. If the image is only decorative, leave the description empty, as in `![](...)`, and screen readers will skip it.
+
+If any descriptions are still file names, you'll see them when you review the note before publishing. Select an image name to go to its description. You can also publish without changing them.
+
 ## Choose how to display videos and documents
 
 A PDF, Word document, or PowerPoint presentation in its own paragraph appears as a card by default. Readers can open or download a document from its card. A video in its own paragraph plays in the body by default.
