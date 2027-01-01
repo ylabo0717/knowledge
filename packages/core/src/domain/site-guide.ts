@@ -87,6 +87,12 @@ export interface SiteGuideText {
   updatedAt: string;
 }
 
+/** 使い始めた人に、最初に読んでもらうノートか本 */
+export interface StartHere {
+  kind: 'note' | 'book';
+  id: string;
+}
+
 /** 管理者が書いた案内。ひな形のままの言語は texts に入れず、ひな形をあとで直したときに、直したものを使う */
 export interface SiteGuide {
   texts: Partial<Record<Locale, SiteGuideText>>;
@@ -95,4 +101,6 @@ export interface SiteGuide {
    * 本文から外しても残す。ほかの管理者が貼り直したときに、また読めるようにするため（いま使うものは siteGuideFiles）
    */
   files: AttachmentWriter[];
+  /** 選んだあとに、消したり公開範囲を狭めたりできるので、そのまま見せない（startHereFor） */
+  startHere?: StartHere;
 }

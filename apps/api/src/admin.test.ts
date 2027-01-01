@@ -1693,16 +1693,26 @@ describe('管理（/admin）', () => {
       const shown = async (locale: string) =>
         (await s.request(`/site-guide?locale=${locale}`, member.cookie)).json();
       const save = (texts: { ja: string; en: string }, base: { ja: string; en: string }) =>
-        s.request(path, admin.cookie, { ...texts, base });
+        s.request(path, admin.cookie, {
+          ...texts,
+          startHere: null,
+          base: { ...base, startHere: null },
+        });
       const { defaults } = await (await s.request(path, admin.cookie)).json();
       expect(await shown('ja')).toMatchObject({ updatedAt: null });
       const written = { ja: '# 決まり\r\n本文', en: defaults.en };
       const saved = { ja: '# 決まり\n本文', en: defaults.en };
-      expect(await (await save(written, defaults)).json()).toEqual({ ...saved, defaults });
+      expect(await (await save(written, defaults)).json()).toEqual({
+        ...saved,
+        startHere: null,
+        startHereTitle: null,
+        defaults,
+      });
       expect(await shown('ja')).toEqual({
         html: `<p>${saved.ja}</p>`,
         markdown: saved.ja,
         updatedAt: now.toISOString(),
+        startHere: null,
       });
       expect(await shown('en')).toMatchObject({ updatedAt: null });
       const conflicted = await save({ ja: 'ほか', en: 'x' }, defaults);
@@ -1713,11 +1723,71 @@ describe('管理（/admin）', () => {
       expect(await shown('ja')).toMatchObject({ updatedAt: null });
     });
 
+    it('だれでも読めるノートか本を選ぶと、読める人の案内に題と一緒に出る。読めなくなると出ず、ほかは選べない', async () => {
+      const s = setup();
+      const admin = await s.session('admin', 'admin');
+      const member = await s.session('member');
+      const alice = s.token('alice');
+      const shown = async () =>
+        (await (await s.request('/site-guide?locale=ja', member.cookie)).json()).startHere;
+      const opened = async () => (await s.request(path, admin.cookie)).json();
+      const choose = async (startHere: unknown) => {
+        const { ja, en, ...rest } = await opened();
+        const base = { ja, en, startHere: rest.startHere };
+        return s.request(path, admin.cookie, { ja, en, startHere, base });
+      };
+      const note = await s.publishedNote(alice, 'public', '最初に読むノート');
+      const content = { title: '最初に読む本', visibility: 'public', noteIds: [note] };
+      const { id } = await (await s.request('/books', alice, content, 'POST')).json();
+      expect(await shown()).toBeNull();
+
+      const chosen = await choose({ kind: 'note', id: note });
+      expect(await chosen.json()).toMatchObject({ startHereTitle: '最初に読むノート' });
+      expect(await shown()).toEqual({ kind: 'note', id: note, title: '最初に読むノート' });
+      // 選ばれる前に開いていた画面からは、案内の文だけを直しても、選んだものを外せない
+      const { ja, en } = await opened();
+      const before = { ja, en, startHere: null };
+      const late = await s.request(path, admin.cookie, { ...before, ja: '直した', base: before });
+      expect(late.status).toBe(409);
+      expect(await late.json()).toMatchObject({
+        data: {
+          current: { startHere: { kind: 'note', id: note }, startHereTitle: '最初に読むノート' },
+        },
+      });
+      expect((await choose({ kind: 'book', id })).status).toBe(200);
+      expect(await shown()).toEqual({ kind: 'book', id, title: '最初に読む本' });
+
+      const hidden = await s.publishedNote(alice, 'private');
+      for (const wrong of [
+        { kind: 'note', id: hidden },
+        { kind: 'note', id },
+      ]) {
+        const refused = await choose(wrong);
+        expect(refused.status).toBe(422);
+        expect(await refused.json()).toMatchObject({ code: 'START_HERE_UNAVAILABLE' });
+      }
+      expect((await choose({ kind: 'user', id })).status).toBe(400);
+
+      const removed = await s.app.request(`/api/v1/books/${id}`, {
+        method: 'DELETE',
+        headers: { authorization: alice, 'if-match': '"1"' },
+      });
+      expect(removed.status).toBe(204);
+      expect(await shown()).toBeNull();
+      expect(await opened()).toMatchObject({
+        startHere: { kind: 'book', id },
+        startHereTitle: null,
+      });
+      expect((await choose(null)).status).toBe(200);
+      expect(await opened()).toMatchObject({ startHere: null });
+    });
+
     it('変えられるのは管理者のセッションだけ', async () => {
       const s = setup();
       const member = await s.session('member');
       const token = s.token('root', { role: 'admin' });
-      const body = { ja: 'a', en: 'b', base: { ja: 'a', en: 'b' } };
+      const texts = { ja: 'a', en: 'b', startHere: null };
+      const body = { ...texts, base: texts };
       for (const auth of [member.cookie, token]) {
         expect((await s.request(path, auth)).status).toBe(403);
         expect((await s.request(path, auth, body)).status).toBe(403);
