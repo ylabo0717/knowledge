@@ -11,8 +11,15 @@ const shown = (done: readonly number[]) =>
     `> 1. [${done.includes(4) ? 'x' : ' '}] 表 [ ] を書く\n`,
   ].join('');
 
-/** 1 手。押すか、送っているものが終わるのを待つか、ほかの画面が 1 行足すか、次の送信の応答だけをなくすか、次の送信を届かなくするか、次の読み込みを失敗させるか */
-type Step = number | '待つ' | 'ほかで行を足す' | '応答だけ届かない' | '届かない' | '読めない';
+/** 1 手。押すか、送っているものが終わるのを待つか、ほかの画面が 1 行足すか、次の送信の応答だけをなくすか、次の送信を届かなくするか、次の読み込みを失敗させるか、次の送信の応答と、それを確かめる読み込みを失敗させるか */
+type Step =
+  | number
+  | '待つ'
+  | 'ほかで行を足す'
+  | '応答だけ届かない'
+  | '届かない'
+  | '読めない'
+  | '応答も確認も届かない';
 const steps: Step[] = [
   1,
   3,
@@ -22,6 +29,7 @@ const steps: Step[] = [
   '応答だけ届かない',
   '届かない',
   '読めない',
+  '応答も確認も届かない',
 ];
 const sequences = (length: number): Step[][] =>
   length === 0 ? [[]] : sequences(length - 1).flatMap((rest) => steps.map((s) => [...rest, s]));
@@ -31,16 +39,16 @@ const histories = [1, 2, 3, 4].flatMap(sequences);
 interface Seen {
   markdown: string;
   checked: number[];
+  /** 最後に押したものが失敗を出している */
   failed: boolean;
 }
 
 async function play(history: readonly Step[]) {
   let server: TaskDraft = { version: 7, markdown: body };
   let others = 0;
-  let lose: '応答' | '要求' | null = null;
+  let lose: '応答' | '要求' | '応答と確認' | null = null;
   let unreadable = false;
   let state: TaskChecksState = { done: new Set(), version: 7, sending: false, failure: null };
-  let failed = false;
   /** ほかの画面が足した行を除いた本文 */
   const own = () => server.markdown.slice('先頭の行\n'.length * others);
   const checks = createTaskChecks({
@@ -58,18 +66,18 @@ async function play(history: readonly Step[]) {
         if (lost === '要求') throw new TypeError('通信断');
         if (version !== server.version) throw new TaskChanged();
         server = { version: version + 1, markdown };
-        if (lost === '応答') throw new TypeError('通信断');
+        if (lost === '応答と確認') unreadable = true;
+        if (lost !== null) throw new TypeError('通信断');
         return { ...server };
       },
     },
     onChange: (next) => {
       state = next;
-      failed ||= next.failure !== null;
     },
   });
   const settle = async () => {
-    // 偽の保存先はタイマーを使わないので、終わるまでマイクロタスクを進める
-    while (state.sending) await Promise.resolve();
+    // 偽の保存先はタイマーを使わないので、マイクロタスクを進めれば終わる。終わらない誤りで検査が止まらないよう、回数に上限を付ける
+    for (let i = 0; state.sending && i < 1000; i++) await Promise.resolve();
   };
   for (const step of history) {
     if (typeof step === 'number') checks.set(step, !state.done.has(step));
@@ -78,10 +86,15 @@ async function play(history: readonly Step[]) {
       others++;
       server = { version: server.version + 1, markdown: `先頭の行\n${server.markdown}` };
     } else if (step === '読めない') unreadable = true;
+    else if (step === '応答も確認も届かない') lose = '応答と確認';
     else lose = step === '届かない' ? '要求' : '応答';
   }
   await settle();
-  return { markdown: own(), checked: [...state.done].sort(), failed } satisfies Seen;
+  return {
+    markdown: own(),
+    checked: [...state.done].sort(),
+    failed: state.failure !== null,
+  } satisfies Seen;
 }
 
 /** 応答だけが届かないときは、読んで確かめれば保存できたと分かるので、邪魔に数えない */
@@ -95,7 +108,7 @@ oracleProperty({
   owns: ['lib/task-checks.ts#createTaskChecks'],
   law: {
     statement:
-      '保存した本文は、押したことのあるタスクのチェックのほかは、一覧を読んだときのまま変わらない。失敗を出していなければ、画面のチェックは保存した本文と同じ。ほかの変更も、届かない通信もなければ、最後に押したとおりになる。',
+      '保存した本文は、押したことのあるタスクのチェックのほかは、一覧を読んだときのまま変わらない。最後に押したものが失敗を出していなければ、画面のチェックは保存した本文と同じ。ほかの変更も、届かない通信もなければ、最後に押したとおりになる。',
     authority: 'issue #543 の T07 と、CLAUDE.md の「書き込みの原則」の 2',
     limits:
       '押す・待つ・ほかの画面の変更・通信の失敗を 4 手まで並べる。行番号の決め方は openTasksOf の検査に任せる。',
