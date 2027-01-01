@@ -1,7 +1,7 @@
 import { differs, type Observation, oracleProperty, pass } from '@tanstack/oracles';
 import type { NoteDraft, SessionViewer, TokenViewer } from '../domain/note.js';
 import { NOTE_RELATIONS_MAX, type NoteRelation, type RelationContent } from '../domain/relation.js';
-import type { Suggestion } from '../domain/suggestion.js';
+import { OPEN_SUGGESTIONS_MAX, type Suggestion } from '../domain/suggestion.js';
 import type { NoteForUpdate, NoteRepository, SuggestionRepository } from '../ports/index.js';
 import {
   applySuggestion,
@@ -111,7 +111,11 @@ function world(body: string, relations: NoteRelation[], suggestions: Suggestion[
   };
   const repository: Partial<SuggestionRepository> = {
     create: async (_, content, decide) => {
-      const decided = decide(current, { same: [], open: suggestions.length });
+      const open = suggestions.filter(({ status }) => status === 'open').length;
+      const same = suggestions.filter(
+        (saved) => JSON.stringify(saved.content) === JSON.stringify(content),
+      );
+      const decided = decide(current, { same, open });
       if ('kind' in decided) return decided;
       if (content.kind !== 'relation') throw new Error('関係でない案を預けた');
       // 渡された値だけを入れる。抜けた値を suggested の既定で埋めると、渡し忘れが見えない
@@ -301,7 +305,8 @@ oracleProperty({
     const { deps, current, suggestions } = world(
       OWN[own],
       attachedOf(attached),
-      [suggested('s-1', EXCEPTION)],
+      // 登録では、もうある案と重ならないものにする。重なる案は relation-suggestion-again で確かめる
+      [suggested('s-1', action === '登録' ? SUPPLEMENT : EXCEPTION)],
       { 入門: OTHER[other] },
     );
     const said = (result: { kind: string; reason?: unknown }) =>
@@ -477,6 +482,158 @@ oracleProperty({
           ...o,
           value: { ...(o.value as object), attached: ['exception_to', 'supplements'] },
         })),
+    },
+  ],
+});
+
+/* ---------- 同じ関係の出し直し ---------- */
+
+const AGAIN = ['登録', '反映', '見送り', '取り下げ', '外す'] as const;
+type Again = (typeof AGAIN)[number];
+const AGAIN_ORDERS: Again[][] = AGAIN.flatMap((a) => [
+  [a],
+  ...AGAIN.flatMap((b) => [[a, b], ...AGAIN.flatMap((c) => AGAIN.map((d) => [a, b, c, d]))]),
+]);
+
+oracleProperty({
+  id: 'relation-suggestion-again',
+  owns: ['src/usecases/suggestions.ts#register', 'src/usecases/suggestions.ts#suggestRelation'],
+  law: {
+    statement:
+      '同じ関係を出し直すと、開いている案か見送った案があればそれを返し、増やさない。付いていれば duplicate で断る。取り下げたあとと、反映した関係を書き手が外したあとは、新しい開いた案になる。',
+    authority: 'issue #250（再送で重複しない、見送った案を自動で復活させない）と、登録の説明',
+    limits: '1 つのトークンの 1 つの関係。4 手まで。',
+  },
+  histories: [['登録'], ...AGAIN_ORDERS.map((steps): Again[] => ['登録', ...steps])],
+  label: (steps) => steps.join('→'),
+  model: (steps) => {
+    const rows: string[] = [];
+    let attached = false;
+    const answers = steps.map((step) => {
+      if (step === '外す') {
+        attached = false;
+        return null;
+      }
+      if (step === '登録') {
+        if (attached) return 'refused duplicate';
+        const known = rows.findLast((status) => status === 'open' || status === 'declined');
+        if (known !== undefined) return known;
+        rows.push('open');
+        return 'open';
+      }
+      if (rows.at(-1) !== 'open') return null;
+      rows[rows.length - 1] = OUTCOME[step];
+      if (step === '反映') attached = true;
+      return OUTCOME[step];
+    });
+    return { answers, rows, attached };
+  },
+  driver: async (steps, observe) => {
+    const { deps, current, suggestions } = world(BODY, [], [], {
+      入門: { revision: 3, body: OTHER_BODY },
+    });
+    const step = async (does: Again) => {
+      if (does === '外す') {
+        Object.assign(current, { relations: [], version: current.version + 1 });
+        return null;
+      }
+      if (does === '登録') {
+        const result = await suggestRelation(deps, ai, NOTE, current.version, EXCEPTION, '理由');
+        if (result.kind === 'saved') return result.suggestion.status;
+        return result.kind === 'refused' ? `refused ${result.reason}` : result.kind;
+      }
+      const open = suggestions.find(({ status }) => status === 'open');
+      if (open === undefined) return null;
+      const result =
+        does === '反映'
+          ? await applySuggestion(deps, owner, NOTE, open.id, current.version)
+          : does === '見送り'
+            ? await closeSuggestion(deps, owner, NOTE, open.id, 'declined')
+            : await withdrawSuggestion(deps, ai, NOTE, open.id);
+      return 'suggestion' in result ? result.suggestion.status : result.kind;
+    };
+    try {
+      const answers: unknown[] = [];
+      for (const does of steps) answers.push(await step(does));
+      const rows = suggestions.map(({ status }) => status);
+      observe('結果', { answers, rows, attached: current.relations.length > 0 });
+    } catch (error) {
+      observe('結果', String(error));
+    }
+  },
+  check: (_, trace, model) =>
+    differs('結果', '出し直しは、決まった案を復活させない', trace[0]?.value, model) ?? pass,
+  calibrations: [
+    {
+      name: '見送った案がまた開く',
+      history: { enumerated: '登録→見送り→登録' },
+      law: '出し直しは、決まった案を復活させない',
+      corrupt: (trace): Observation[] =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), rows: ['declined', 'open'] } })),
+    },
+  ],
+});
+
+/* ---------- 読めない相手の案と件数の上限 ---------- */
+
+interface Full {
+  /** 開いている案のうち、相手を読めるものと読めないもの、閉じた案の数 */
+  shown: number;
+  hidden: number;
+  closed: number;
+}
+
+oracleProperty({
+  id: 'relation-suggestion-limit',
+  owns: ['src/usecases/suggestions.ts#hiddenOpen', 'src/usecases/suggestions.ts#relationsIn'],
+  law: {
+    statement:
+      '開いている案の上限は、出す人に見える案だけで数える。相手を読めなくなった案は、見えず取り下げられないので、数えない。',
+    authority: '登録の断りの文（要らない提案を取り下げてください）',
+    limits: '上限のまわりの数だけ。',
+  },
+  histories: [0, OPEN_SUGGESTIONS_MAX - 1, OPEN_SUGGESTIONS_MAX].flatMap((shown) =>
+    [0, 1, OPEN_SUGGESTIONS_MAX].flatMap((hidden) =>
+      [0, 2].map((closed): Full => ({ shown, hidden, closed })),
+    ),
+  ),
+  label: ({ shown, hidden, closed }) => `見える ${shown}、見えない ${hidden}、閉じた ${closed}`,
+  model: ({ shown }) => (shown < OPEN_SUGGESTIONS_MAX ? 'saved' : 'too_many'),
+  driver: async ({ shown, hidden, closed }, observe) => {
+    const rows = (count: number, name: string, noteId: string, over: Partial<Suggestion> = {}) =>
+      Array.from({ length: count }, (_, i) => ({
+        ...suggested(`${name}-${i}`, {
+          ...SUPPLEMENT,
+          condition: `${name} ${i}`,
+          target: { ...SUPPLEMENT.target, noteId },
+        }),
+        ...over,
+      }));
+    const { deps } = world(
+      BODY,
+      [],
+      [
+        ...rows(shown, '見える', '入門'),
+        ...rows(hidden, '見えない', '非公開'),
+        ...rows(closed, '閉じた', '非公開', { status: 'declined' }),
+      ],
+      { 入門: { revision: 3, body: OTHER_BODY } },
+    );
+    try {
+      const result = await suggestRelation(deps, ai, NOTE, 5, EXCEPTION, '理由');
+      observe('結果', result.kind);
+    } catch (error) {
+      observe('結果', String(error));
+    }
+  },
+  check: (_, trace, model) =>
+    differs('結果', '見えない案で上限を埋めない', trace[0]?.value, model) ?? pass,
+  calibrations: [
+    {
+      name: '見えない案も数える',
+      history: { enumerated: `見える 0、見えない ${OPEN_SUGGESTIONS_MAX}、閉じた 0` },
+      law: '見えない案で上限を埋めない',
+      corrupt: (trace): Observation[] => trace.map((o) => ({ ...o, value: 'too_many' })),
     },
   ],
 });
