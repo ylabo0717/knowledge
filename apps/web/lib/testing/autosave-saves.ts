@@ -103,9 +103,17 @@ export const saves: Scenario[] = [
       additionFailed: false,
     },
   ),
-  relations('関係を断られたら、付けるのを待っていた公開は送らない', [add, publish, notFound], {
-    state: { publishWanted: null, status: { kind: 'idle' } },
-    save: null,
+  relations(
+    '関係を断られたら、付けるのを待っていた公開は送らない',
+    [add, { ...publish, confirmed: { ...publish.confirmed, target: targetOf(both) } }, notFound],
+    {
+      state: { publishWanted: null, status: { kind: 'idle' } },
+      save: null,
+    },
+  ),
+  relations('断られたことは、次の保存の間も知らせておく', [add, notFound, append, save], {
+    save: { ...update, version: 1 },
+    additionFailed: true,
   }),
   relations(
     '関係を送る間にページを離れたら、断られても残りの入力を送る',
