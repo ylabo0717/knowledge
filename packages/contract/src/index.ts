@@ -3273,7 +3273,7 @@ const errors = {
   HEIC_NOT_SUPPORTED: {
     status: 415,
     message:
-      'HEIC 形式の写真は添付できません。写真アプリなどで JPEG に書き出してから、添付してください。iPhone では、「設定」の「カメラ」→「フォーマット」で「互換性優先」を選ぶと、次から JPEG で撮影できます。',
+      'HEIC 形式の写真は添付できません。写真アプリなどで JPEG に書き出してから添付してください。iPhone では、「設定」の「カメラ」→「フォーマット」で「互換性優先」を選ぶと、次から JPEG で撮影できます。',
   },
   SECRETS_REFUSED: {
     status: 422,
