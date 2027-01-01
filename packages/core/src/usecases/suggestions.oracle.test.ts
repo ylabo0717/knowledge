@@ -1408,14 +1408,21 @@ oracleProperty({
     `${selection} ${meanwhile}${renders ? '' : ' 変換できない'}${existing ? ` 同じ案が${existing.from}の${existing.status}` : ''} ほかに${open.mine}・${open.others}・${open.tokens}件`,
   model: ({ selection, meanwhile, renders, existing, open }) => {
     const { answer }: Selection = SELECTIONS[selection];
-    const refused = (kind: string) => ({ kind, id: null, added: null });
-    if (selection === '前に読んだ版の文') return refused('revision_changed');
+    /** revision は、版が変わって断るときの、いま公開中の版 */
+    const refused = (kind: string, revision: number | null = null) => ({
+      kind,
+      id: null,
+      added: null,
+      revision,
+    });
+    if (selection === '前に読んだ版の文') return refused('revision_changed', 1);
     if (!renders) return refused('too_complex');
     if (answer !== undefined) return refused(answer);
     const changed = MEANWHILE[meanwhile];
+    if (changed === 'revision_changed') return refused(changed, 2);
     if (changed !== null && changed !== 'closed') return refused(changed);
     if (existing?.from === 'mine' && existing.status !== 'withdrawn') {
-      return { kind: 'saved', id: 's-1', added: null };
+      return { kind: 'saved', id: 's-1', added: null, revision: null };
     }
     if (changed === 'closed') return refused('closed');
     const waiting = (from: string) => Number(existing?.status === 'open' && existing.from === from);
@@ -1439,6 +1446,7 @@ oracleProperty({
         createdAt: at.toISOString(),
         status: 'open',
       },
+      revision: null,
     };
   },
   driver: async ({ selection, meanwhile, renders, existing, open }, observe) => {
@@ -1500,6 +1508,7 @@ oracleProperty({
         kind: result.kind,
         id: result.kind === 'saved' ? result.suggestion.id : null,
         added: added[0] ?? null,
+        revision: result.kind === 'revision_changed' ? result.revision : null,
       });
       observe('下書き', { body: current.body, version: current.version });
     } catch (error) {

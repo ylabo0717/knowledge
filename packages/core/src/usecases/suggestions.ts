@@ -237,7 +237,6 @@ export async function createReaderSuggestion(
 ): Promise<CreateReaderSuggestionResult> {
   const note = await getNote(deps, viewer, noteId);
   if (note === null) return { kind: 'not_found' };
-  if (note.owner.id === viewer.userId) return { kind: 'own_note' };
   if (note.revision !== revision) return { kind: 'revision_changed', revision: note.revision };
 
   const parsed = await parse(deps, viewer, note.body);
