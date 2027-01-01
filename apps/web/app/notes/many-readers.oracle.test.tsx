@@ -27,7 +27,7 @@ const NAMES = Object.keys(ANSWERS);
 /** 一平のメールアドレス。名前と一緒に入れても、同じ人は 1 回だけ足す */
 const MAIL = 'ippei@example.com';
 /** 姓かもしれないので、探さずに欄に残す名前 */
-const UNSURE = '健太 ';
+const UNSURE = 'yui ';
 const TOO_LONG = '長'.repeat(255);
 const many = Array.from({ length: 51 }, (_, i) => `reader${i}`);
 
@@ -78,10 +78,10 @@ const histories: History[] = [
   { names: [], reply: '届く', after: 'なし', recent: '失敗' },
   { names: many, reply: '届く', after: 'なし', recent: '失敗' },
   { names: ['一平', MAIL], reply: '届く', after: 'なし', recent: '失敗' },
-  // 「姓, 名 <アドレス>」。健太は別の人なので、消さずに欄に残す。ip は ippei の姓だと分かる
+  // 「姓, 名 <アドレス>」。yui は別の人なので、消さずに欄に残す。ip は ippei の姓だと分かる
   ...(['なし', 'もう一度追加する', '残りを消す'] as const).map((after) => ({
     names: [UNSURE, MAIL],
-    typed: `健太, 一平 <${MAIL}>`,
+    typed: `yui, 一平 <${MAIL}>`,
     reply: '届く' as const,
     after,
     recent: '失敗' as const,
@@ -103,6 +103,7 @@ const expected = ({ names, reply, after, recent }: History) => {
   const found = new Set(failed ? [] : settled.flatMap((name) => answerOf(name)[1]));
   for (const handle of found) chosen.add(handle);
   if (after === '佐藤を選ぶ') chosen.add('satoko');
+  if (after === 'もう一度追加する') chosen.add('yui');
   if (after === '前と同じ人を足す') for (const h of ['kenta', 'ippei', 'yui', 'mei']) chosen.add(h);
   const cleared = after === 'もう一度追加する' || after === '残りを消す';
   const left = (failed ? names : names.filter((name) => !settled.includes(name))).filter(
@@ -127,7 +128,7 @@ const expected = ({ names, reply, after, recent }: History) => {
               : []),
             ...(left.includes(UNSURE)
               ? [
-                  'まだ追加していない名前: 健太。次に入力したメールアドレスの人の姓かもしれません。別の人なら、もう一度追加してください。',
+                  'まだ追加していない名前: yui。次に入力したメールアドレスの人の姓かもしれません。別の人なら、もう一度追加してください。',
                 ]
               : []),
             ...(names.includes('自分')
@@ -135,9 +136,7 @@ const expected = ({ names, reply, after, recent }: History) => {
               : []),
           ]),
     ],
-    // 健太はもう選んである
-    足した人数:
-      after === 'もう一度追加する' ? '新しく追加した人はいません' : addedText(found, reply),
+    足した人数: addedText(found, reply),
     // 押したボタンが消えても、キーボードで続けられる
     欄の近くにフォーカス: after === '佐藤を選ぶ' || after === '前と同じ人を足す',
     前と同じ人: recent === 'ある' && after !== '前と同じ人を足す',
