@@ -241,12 +241,10 @@ const HEIC_BRANDS = ['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx'];
  * 形式の名前は、箱の長さ・種類（4 バイトずつ）のあとに主な形式、版の番号をはさんで、互換の形式が 4 バイトずつ並ぶ
  */
 export function isHeicPhoto(bytes: Uint8Array): boolean {
-  if (!startsWith(bytes.subarray(4), FTYP_SIGNATURE)) return false;
-  const end = Math.min(uint(bytes, 0, 4), bytes.length, HEAD_BYTES);
-  for (let at = 8; at + 4 <= end; at += at === 8 ? 8 : 4) {
-    if (HEIC_BRANDS.includes(String.fromCharCode(...bytes.subarray(at, at + 4)))) return true;
-  }
-  return false;
+  const head = headOf(bytes);
+  if (!head.startsWith('ftyp', 4)) return false;
+  const [major = '', , ...compatible] = head.slice(8, uint(bytes, 0, 4)).match(/.{4}/gs) ?? [];
+  return [major, ...compatible].some((brand) => HEIC_BRANDS.includes(brand));
 }
 
 /** 図（DIAGRAM_START）の svg の属性のうち、編集用のデータより前に書いたもの。図でなければ null */
@@ -264,7 +262,6 @@ const HTML_START = /^(?:\xef\xbb\xbf)?(?:\s|<!--(?:(?!-->).)*-->)*<(?:!doctype\s
 const DIAGRAM_START =
   /^(?:\xef\xbb\xbf)?(?:\s|<\?xml[^>]*>|<!--(?:(?!-->).)*-->|<!doctype[^>]*>)*<svg(\s[^>]*?)\bcontent="(?:&lt;|<)mx(?:file|graphmodel)\b/is;
 
-const FTYP_SIGNATURE = ascii('ftyp');
 const PDF_SIGNATURE = ascii('%PDF-');
 const ZIP_SIGNATURE = [...ascii('PK'), 0x03, 0x04];
 const CFB_SIGNATURE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
