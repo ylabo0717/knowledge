@@ -70,7 +70,11 @@ const PAGES: Record<string, (places: Places) => string | string[]> = {
   '/me/notes/today': () => '/me/notes/today',
   '/me/years/[year]': ({ year }) => `/me/years/${year}`,
   // 本から開いた形では、本の目次と前後のノートへのリンクが、ふだんの読む画面に加わる
-  '/notes/[id]': ({ note, book }) => [`/notes/${note}`, `/notes/${note}?book=${book}`],
+  '/notes/[id]': ({ note, theirs, book }) => [
+    `/notes/${note}`,
+    `/notes/${note}?book=${book}`,
+    `/notes/${theirs}`,
+  ],
   '/notes/[id]/edit': ({ note }) => `/notes/${note}/edit`,
   '/notes/[id]/revisions': ({ note }) => `/notes/${note}/revisions`,
   '/notes/[id]/revisions/[number]': ({ note }) => `/notes/${note}/revisions/1`,

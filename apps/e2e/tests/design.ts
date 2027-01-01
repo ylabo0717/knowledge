@@ -109,14 +109,14 @@ export function unevenFields(): string[] {
 
 /**
  * 一緒に見える主なボタン（青い塗り）が 2 つ以上あるページ。主役が 2 つあると、何をすればよいか分からない。ヘッダーの「書く」は、どの画面にもあるので数えない。
- * 確認のダイアログが開いている間は、うしろのページは押せないので、ダイアログの中だけを数える
+ * ダイアログかポップオーバー（リンクの下見など）が開いている間は、フォーカスがその中にあるので、中だけを数える
  */
 export function rivalPrimaries(): string[] {
-  const modal = [...document.querySelectorAll('[aria-modal=true]')]
+  const opened = [...document.querySelectorAll('[role=dialog], [role=alertdialog]')]
     .filter((panel) => panel.checkVisibility())
     .at(-1);
   const names = [
-    ...((modal ?? document.querySelector('main'))?.querySelectorAll('.bg-primary:is(a, button)') ??
+    ...((opened ?? document.querySelector('main'))?.querySelectorAll('.bg-primary:is(a, button)') ??
       []),
   ]
     .filter((button) => button.checkVisibility())
