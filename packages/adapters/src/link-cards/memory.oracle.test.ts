@@ -3,7 +3,7 @@ import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { MemoryStorageCleanupRepository } from '../storage-cleanups/memory.js';
 import { MemoryLinkCardRepository } from './memory.js';
 
-/** 手。1+ はノート 1 に URL を書いて公開、1- は URL を外して公開。読むのは、読む時刻の来ているときだけ */
+/** 手。1+ はノート 1 に URL を書いて公開、1- は URL を外して公開。「間に 2+」は、読み始めてから結果を保存するまでにノート 2 が使い始める。読むのは、読む時刻の来ているときだけ */
 const MOVES = [
   '1+',
   '1-',
@@ -14,6 +14,8 @@ const MOVES = [
   '画像だけ失敗',
   '失敗',
   'あきらめる',
+  '読む間に 2+',
+  'あきらめる間に 2+',
   '古くなる',
 ] as const;
 type Move = (typeof MOVES)[number];
@@ -64,6 +66,17 @@ function expectedOf(moves: Move[]) {
       }
     } else if (move === '古くなる') {
       if (card !== null) card.stale = true;
+    } else if (isDue && card !== null && move.endsWith('間に 2+')) {
+      const added = users.get('2');
+      const late = i + 0.5;
+      users.set('2', added ?? late);
+      const due = added === undefined ? late * HOUR : null;
+      const attempts = added === undefined ? 0 : card.attempts + 1;
+      if (move === 'あきらめる間に 2+') card = { ...card, due, attempts };
+      else {
+        if (card.image !== null) dropped.add(card.image);
+        card = { image: images++, readAt: i, stale: false, due, attempts: 0 };
+      }
     } else if (isDue && card !== null) {
       if (!move.endsWith('読む')) card.attempts++;
       if (move === '画像だけ失敗') {
@@ -106,9 +119,9 @@ oracleProperty({
   ],
   law: {
     statement:
-      'カードは、使うノートが 1 つでもある間だけ残る。相手のページを読むのは、ノートが使い始めたとき・使い始めてから読めていないとき・古くなってから公開したときだけで、前から使うノートの公開では、待っている間の予約を早めない。ノートには、使い始めてから読めたものだけを見せ、ほかのノートが先に使っていたかを分からせない。使っている画像は消さず、使わなくなった画像はすべて回収する。読み直しに失敗しても前の画像を残す。',
+      'カードは、使うノートが 1 つでもある間だけ残る。相手のページを読むのは、ノートが使い始めたとき・使い始めてから読めていないとき・古くなってから公開したときだけで、前から使うノートの公開では、待っている間の予約を早めない。ノートには、使い始めてから読み始めて、読めたものだけを見せ、ほかのノートが先に使っていたかを分からせない。使っている画像は消さず、使わなくなった画像はすべて回収する。読み直しに失敗しても前の画像を残す。',
     authority: 'LinkCardRepository のコメント',
-    limits: `2 つのノートが同じ 1 つの URL を使う、${LENGTH} 手の順番。読む間の割り込みと PostgreSQL は共通テストで確かめる。`,
+    limits: `2 つのノートが同じ 1 つの URL を使う、${LENGTH} 手の順番。読む間に割り込むのは、ノート 2 の使い始めだけ。PostgreSQL は共通テストで確かめる。`,
   },
   // カードができるのは公開からなので、公開で始まる順番だけを調べる
   histories: sequences(LENGTH - 1).map((rest): Move[] => ['1+', ...rest]),
@@ -123,6 +136,9 @@ oracleProperty({
     /** 最後に読んだ時刻。「古くなる」は、これより後を境目にして作る */
     let staleBefore = new Date(0);
     const keyOf = (image: number) => linkCardImageKey(String(image));
+    /** ノート 2 が、now に読み始めてから結果を保存するまでの間に使い始める */
+    const use2 = (now: Date) =>
+      cards.replaceNote('2', [URL_A], { now: new Date(now.getTime() + HOUR / 2), staleBefore });
     const step = async (i: number, move: Move) => {
       const now = new Date(START + i * HOUR);
       const [due] = await cards.listDue(now, 10);
@@ -133,29 +149,30 @@ oracleProperty({
       } else if (move === '古くなる') staleBefore = now;
       else if (due === undefined) {
         // 読む時刻が来ていなければ、ジョブは何もしない
-      } else if (move === '失敗' || move === 'あきらめる') {
-        await cards.recordFailed(due.url, {
-          attempts: due.attempts + 1,
-          nextAttemptAt: move === '失敗' ? new Date(now.getTime() + WAIT) : null,
-        });
+      } else if (move === '失敗' || move.startsWith('あきらめる')) {
+        if (move === 'あきらめる間に 2+') await use2(now);
+        const nextAttemptAt = move === '失敗' ? new Date(now.getTime() + WAIT) : null;
+        await cards.recordFailed(due.url, { attempts: due.attempts + 1, nextAttemptAt }, now);
       } else if (move === '画像だけ失敗') {
         await cards.recordRead(
           due.url,
           { title: '題', description: null, image: 'keep' },
           {
-            now,
+            startedAt: now,
             retry: { attempts: due.attempts + 1, nextAttemptAt: new Date(now.getTime() + WAIT) },
           },
         );
       } else {
         const id = String(images);
         const image = { id, contentType: 'image/png', width: 1, height: 1 } as const;
-        if (move === '読む') {
+        const withImage = move !== '画像なしで読む';
+        if (withImage) {
           images++;
           await cleanups.reserve(linkCardImageKey(id), far);
         }
-        const content = { title: '題', description: null, image: move === '読む' ? image : null };
-        await cards.recordRead(due.url, content, { now, retry: null });
+        const content = { title: '題', description: null, image: withImage ? image : null };
+        if (move === '読む間に 2+') await use2(now);
+        await cards.recordRead(due.url, content, { startedAt: now, retry: null });
       }
       for (;;) {
         const key = await cleanups.claimDue(now, far);

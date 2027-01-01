@@ -125,7 +125,7 @@ oracleProperty({
       siteSettings: settingsOf(true),
       linkCards: {
         listDue: async (at) => (at === now ? due : []),
-        recordRead: async (_url, content, { now: at, retry }) => {
+        recordRead: async (_url, content, { startedAt: at, retry }) => {
           recorded.push(content, at.toISOString(), retry && markOf(retry));
           due = [];
           return saves[save];

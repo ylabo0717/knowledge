@@ -114,3 +114,36 @@ it('失敗を記録することもできなければ、読み始めたものを�
   await expect(readLinkPages(s.deps)).rejects.toBe(lost);
   expect([s.read.length, reading]).toEqual([5, 0]);
 });
+
+it('保存するときに渡すのは、ページを読み終えた時刻ではなく、読み始めた時刻', async () => {
+  const [found, missing] = ['https://a.example.com/', 'https://b.example.com/'] as const;
+  const s = setup([found, missing]);
+  let now = new Date('2027-01-01T10:00:00+09:00');
+  const startedAt: Record<string, Date> = {};
+  const { linkCards, reader } = s.deps;
+  const deps = {
+    ...s.deps,
+    clock: { now: () => now },
+    reader: {
+      read: async (url: string): Promise<LinkPageResult> => {
+        const page = await reader.read(url);
+        now = new Date('2027-01-01T10:00:09+09:00');
+        return url === missing ? { kind: 'failed', reason: 'HTTP_404' } : page;
+      },
+    },
+    linkCards: {
+      ...linkCards,
+      recordRead: async (url: string, _content: unknown, at: { startedAt: Date }) => {
+        startedAt[url] = at.startedAt;
+        return linkCards.recordRead(url);
+      },
+      recordFailed: async (url: string, _retry: unknown, at: Date) => {
+        startedAt[url] = at;
+        return linkCards.recordFailed(url);
+      },
+    },
+  };
+  await readLinkPages(deps);
+  const began = new Date('2027-01-01T10:00:00+09:00');
+  expect(startedAt).toEqual({ [found]: began, [missing]: began });
+});

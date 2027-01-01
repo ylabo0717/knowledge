@@ -44,7 +44,7 @@ export function describeLinkCardRepository(
       };
       return {
         key: linkCardImageKey(id),
-        result: await f.repository.recordRead(url, content, { now: time, retry: null }),
+        result: await f.repository.recordRead(url, content, { startedAt: time, retry: null }),
       };
     }
     const dueUrls = async (f: LinkCardRepositoryFixture, time = now) =>
@@ -87,7 +87,7 @@ export function describeLinkCardRepository(
       expect(await dueUrls(f, later.now)).toEqual([A]);
 
       // 読み直せずにあきらめたら、前から使うノートの公開では読まず、まだ見せていないノートの公開で読む
-      await f.repository.recordFailed(A, { attempts: 4, nextAttemptAt: null });
+      await f.repository.recordFailed(A, { attempts: 4, nextAttemptAt: null }, later.now);
       await f.repository.replaceNote(n1, [A], later);
       expect(await dueUrls(f, later.now)).toEqual([]);
       await f.repository.replaceNote(n2, [A], later);
@@ -99,7 +99,7 @@ export function describeLinkCardRepository(
     it('読み直しを待っている URL をほかのノートが使い始めたら、待たずに読む', async () => {
       const f = await create();
       await f.repository.replaceNote(note(), [A], first);
-      await f.repository.recordFailed(A, { attempts: 1, nextAttemptAt: at('16:00:00') });
+      await f.repository.recordFailed(A, { attempts: 1, nextAttemptAt: at('16:00:00') }, now);
       await f.repository.replaceNote(note(), [A], first);
       expect(await f.repository.listDue(now, 10)).toEqual([{ url: A, attempts: 0 }]);
     });
@@ -113,6 +113,23 @@ export function describeLinkCardRepository(
       expect(await dueUrls(f, later.now)).toEqual([A]);
       await read(f, A, {}, later.now);
       expect(await dueUrls(f, later.now)).toEqual([]);
+    });
+
+    it('読んでいる間にほかのノートが使い始めたら、読めなくても、画像だけを読めなくても、その予約を残す', async () => {
+      const f = await create();
+      const n = note();
+      const later = { now: at('11:00:00'), staleBefore: first.staleBefore };
+      const retry = { attempts: 4, nextAttemptAt: null };
+      await f.repository.replaceNote(note(), [A, B], first);
+      await f.repository.replaceNote(n, [A, B], later);
+      await f.repository.recordFailed(A, retry, now);
+      const text = { title: '題', description: null, image: 'keep' } as const;
+      await f.repository.recordRead(B, text, { startedAt: now, retry });
+      expect(await f.repository.listDue(later.now, 10)).toEqual([
+        { url: A, attempts: 0 },
+        { url: B, attempts: 0 },
+      ]);
+      expect(await f.repository.listForNote(n)).toEqual([]);
     });
 
     it('ノートのカードは、そのノートが使う URL の、読めたものだけを返す', async () => {
@@ -144,7 +161,7 @@ export function describeLinkCardRepository(
         ]),
       );
       // 読み直しに失敗しても、前に読んだものを見せる
-      await f.repository.recordFailed(A, { attempts: 1, nextAttemptAt: null });
+      await f.repository.recordFailed(A, { attempts: 1, nextAttemptAt: null }, now);
       expect(await f.repository.listForNote(n2)).toEqual([card]);
       await f.repository.replaceNote(n2, [], first);
       expect(await f.repository.listForNote(n2)).toEqual([]);
@@ -166,11 +183,11 @@ export function describeLinkCardRepository(
       const n = note();
       await f.repository.replaceNote(n, [A], first);
       const retry = { attempts: 1, nextAttemptAt: at('10:10:00') };
-      await f.repository.recordFailed(A, retry);
+      await f.repository.recordFailed(A, retry, now);
       await f.repository.replaceNote(n, [A], first);
       expect(await dueUrls(f)).toEqual([]);
       expect(await f.repository.listDue(at('10:10:00'), 10)).toEqual([{ url: A, attempts: 1 }]);
-      await f.repository.recordFailed(A, { attempts: 2, nextAttemptAt: null });
+      await f.repository.recordFailed(A, { attempts: 2, nextAttemptAt: null }, at('10:10:00'));
       expect(await dueUrls(f, at('20:00:00'))).toEqual([]);
       await f.repository.replaceNote(n, [A], first);
       expect(await f.repository.listDue(now, 10)).toEqual([{ url: A, attempts: 0 }]);
@@ -181,7 +198,7 @@ export function describeLinkCardRepository(
       await f.repository.replaceNote(note(), [A], first);
       const old = await read(f, A);
       expect(await f.repository.usesStorageKey(old.key)).toBe(true);
-      await f.repository.recordFailed(A, { attempts: 1, nextAttemptAt: null });
+      await f.repository.recordFailed(A, { attempts: 1, nextAttemptAt: null }, now);
       expect(await f.repository.usesStorageKey(old.key)).toBe(true);
       expect(await cleaned(f, at('23:30:00'))).toEqual([]);
 
@@ -199,12 +216,12 @@ export function describeLinkCardRepository(
       const old = await read(f, A);
       const text = { title: '新', description: null, image: 'keep' } as const;
       const retry = { attempts: 1, nextAttemptAt: at('10:10:00') };
-      expect(await f.repository.recordRead(A, text, { now, retry })).toBe(true);
+      expect(await f.repository.recordRead(A, text, { startedAt: now, retry })).toBe(true);
       expect(await f.repository.usesStorageKey(old.key)).toBe(true);
       expect(await cleaned(f)).toEqual([]);
       expect(await f.repository.listDue(at('10:10:00'), 10)).toEqual([{ url: A, attempts: 1 }]);
       const last = { attempts: 2, nextAttemptAt: null };
-      await f.repository.recordRead(A, text, { now, retry: last });
+      await f.repository.recordRead(A, text, { startedAt: at('10:10:00'), retry: last });
       await f.repository.replaceNote(n, [A], first);
       expect(await dueUrls(f, at('20:00:00'))).toEqual([]);
     });
@@ -220,7 +237,9 @@ export function describeLinkCardRepository(
         height: 1,
       } as const;
       const content = { title: '新', description: null, image };
-      expect(await f.repository.recordRead(A, content, { now, retry: null })).toBe(false);
+      expect(await f.repository.recordRead(A, content, { startedAt: now, retry: null })).toBe(
+        false,
+      );
       expect(await f.repository.usesStorageKey(old.key)).toBe(true);
       expect(await cleaned(f)).toEqual([]);
     });
@@ -246,7 +265,7 @@ export function describeLinkCardRepository(
       const { key, result } = await read(f, A);
       expect(result).toBe('conflict');
       expect(await f.repository.usesStorageKey(key)).toBe(false);
-      await f.repository.recordFailed(A, { attempts: 1, nextAttemptAt: now });
+      await f.repository.recordFailed(A, { attempts: 1, nextAttemptAt: now }, now);
       expect(await dueUrls(f)).toEqual([]);
     });
   });

@@ -15,6 +15,10 @@ interface Card {
   nextAttemptAt: Date | null;
 }
 
+/** 読み始めた startedAt より後に入った予約があるか */
+const reservedAfter = ({ nextAttemptAt }: Card, startedAt: Date) =>
+  nextAttemptAt !== null && nextAttemptAt > startedAt;
+
 /** メモリーに持つリンクのカード */
 export class MemoryLinkCardRepository implements LinkCardRepository {
   private readonly cards = new Map<string, Card>();
@@ -71,26 +75,30 @@ export class MemoryLinkCardRepository implements LinkCardRepository {
   async recordRead(
     url: string,
     { image, ...text }: Parameters<LinkCardRepository['recordRead']>[1],
-    { now, retry }: { now: Date; retry: LinkCardRetry | null },
+    { startedAt, retry }: { startedAt: Date; retry: LinkCardRetry | null },
   ): Promise<boolean | 'conflict'> {
     const before = this.cards.get(url);
     if (before === undefined) return 'conflict';
-    const reserved = before.nextAttemptAt;
-    const nextAttemptAt = reserved && reserved > now ? reserved : null;
-    const card = { readAt: now, ...(retry ?? { attempts: 0, nextAttemptAt }) };
+    const { attempts, nextAttemptAt } = before;
+    const next = reservedAfter(before, startedAt)
+      ? { attempts, nextAttemptAt }
+      : (retry ?? { attempts: 0, nextAttemptAt: null });
+    const card = { readAt: startedAt, ...next };
     if (image === 'keep') {
       this.cards.set(url, { ...card, content: { ...text, image: before.content?.image ?? null } });
       return true;
     }
     if (image !== null && !this.storageCleanups.take(linkCardImageKey(image.id))) return false;
     this.cards.set(url, { ...card, content: { ...text, image } });
-    await this.cleanUp(before.content, now);
+    await this.cleanUp(before.content, startedAt);
     return true;
   }
 
-  async recordFailed(url: string, { attempts, nextAttemptAt }: LinkCardRetry): Promise<void> {
+  async recordFailed(url: string, retry: LinkCardRetry, startedAt: Date): Promise<void> {
     const card = this.cards.get(url);
-    if (card !== undefined) this.cards.set(url, { ...card, attempts, nextAttemptAt });
+    if (card === undefined || reservedAfter(card, startedAt)) return;
+    const { attempts, nextAttemptAt } = retry;
+    this.cards.set(url, { ...card, attempts, nextAttemptAt });
   }
 
   async usesStorageKey(storageKey: string): Promise<boolean> {

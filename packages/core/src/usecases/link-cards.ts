@@ -146,6 +146,7 @@ async function readLinkPage(
   silent: Set<string>,
 ): Promise<FailedLinkPage | null> {
   const host = urlHost(url);
+  const startedAt = deps.clock.now();
   const page: LinkPageResult = silent.has(host)
     ? { kind: 'failed', reason: 'TIMEOUT' }
     : await deps.reader.read(url);
@@ -161,7 +162,7 @@ async function readLinkPage(
   };
   const giveUp = async (failed: FailedLinkPage) => {
     const { attempts, nextAttemptAt } = failed;
-    await deps.linkCards.recordFailed(url, { attempts, nextAttemptAt });
+    await deps.linkCards.recordFailed(url, { attempts, nextAttemptAt }, startedAt);
     return failed;
   };
   if (page.kind === 'failed') {
@@ -176,10 +177,10 @@ async function readLinkPage(
       const failed = failure(page.image);
       const { attempts, nextAttemptAt } = failed;
       const retry = { attempts, nextAttemptAt };
-      await deps.linkCards.recordRead(url, { ...card, image: 'keep' }, { now, retry });
+      await deps.linkCards.recordRead(url, { ...card, image: 'keep' }, { startedAt, retry });
       return failed;
     }
-    await saveCard(deps, url, card, typeof page.image === 'string' ? null : page.image, now);
+    await saveCard(deps, url, card, typeof page.image === 'string' ? null : page.image, startedAt);
     return null;
   } catch (error) {
     // ここで待ち時間を空けないと、ストレージが止まっている間、相手のページを 1 分おきに読み続ける
@@ -193,9 +194,9 @@ async function saveCard(
   url: string,
   card: Omit<LinkCardContent, 'image'>,
   bytes: Uint8Array | null,
-  now: Date,
+  startedAt: Date,
 ): Promise<void> {
-  const at = { now, retry: null };
+  const at = { startedAt, retry: null };
   const found = bytes && usableImage(bytes);
   if (!bytes || !found) {
     await deps.linkCards.recordRead(url, { ...card, image: null }, at);
