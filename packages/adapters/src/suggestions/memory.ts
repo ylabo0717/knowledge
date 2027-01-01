@@ -41,7 +41,7 @@ export class MemorySuggestionRepository implements SuggestionRepository {
       same: all.filter((suggestion) =>
         isDeepStrictEqual(withoutRevision(suggestion.content), withoutRevision(content)),
       ),
-      open: all.filter(({ status }) => status === 'open').length,
+      open: all.filter(({ status }) => status === 'open'),
     });
     if ('kind' in decided) return decided;
     const row: SuggestionRow = {

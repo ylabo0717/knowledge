@@ -51,9 +51,12 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
       const sameContent = sql`${noteSuggestions.content} #- ${revision} = ${JSON.stringify(content)}::jsonb #- ${revision}`;
       const same = note ? await select(tx, and(inThisNote, sameContent)) : [];
       const open = note
-        ? await tx.$count(noteSuggestions, and(inThisNote, eq(noteSuggestions.status, 'open')))
-        : 0;
-      const decided = decide(note, { same: same.map(toSuggestion), open });
+        ? await select(tx, and(inThisNote, eq(noteSuggestions.status, 'open')))
+        : [];
+      const decided = decide(note, {
+        same: same.map(toSuggestion),
+        open: open.map(toSuggestion),
+      });
       if ('kind' in decided) return decided;
       await tx.insert(noteSuggestions).values({ ...decided, noteId, content });
       return read(tx, noteId, decided.id);

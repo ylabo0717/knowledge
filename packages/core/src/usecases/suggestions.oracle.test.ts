@@ -167,7 +167,7 @@ function world(
     create: async (_, content, decide) => {
       await locked();
       const same = suggestions.filter((s) => JSON.stringify(s.content) === JSON.stringify(content));
-      const open = suggestions.filter(({ status }) => status === 'open').length;
+      const open = suggestions.filter(({ status }) => status === 'open');
       const decided = decide({ ...current }, { same, open });
       if ('kind' in decided) return decided;
       const { tokenId, ...rest } = decided;

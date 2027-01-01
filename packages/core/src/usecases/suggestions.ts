@@ -148,7 +148,9 @@ async function register(
 ): Promise<RegisterResult> {
   type Decision =
     { kind: 'saved'; suggestion: Suggestion } | { kind: 'not_found' | 'conflict' | 'too_many' };
-  const hidden = await hiddenOpen(deps, viewer, noteId);
+  const hidden = await hiddenTargets(deps, viewer, noteId);
+  const counts = ({ content }: Suggestion) =>
+    content.kind === 'text' || !hidden.has(content.relation.target.noteId);
   const saved = await deps.suggestions.create<Decision>(noteId, content, (note, { same, open }) => {
     if (note === null || !canReadDraft(note, viewer)) return { kind: 'not_found' };
     if (note.version !== expectedVersion) return { kind: 'conflict' };
@@ -160,7 +162,7 @@ async function register(
         !(content.kind === 'relation' && status === 'applied'),
     );
     if (mine !== undefined) return { kind: 'saved', suggestion: mine };
-    if (open - hidden >= OPEN_SUGGESTIONS_MAX) return { kind: 'too_many' };
+    if (open.filter(counts).length >= OPEN_SUGGESTIONS_MAX) return { kind: 'too_many' };
     return {
       ...about,
       id: deps.ids.newId(),
@@ -176,19 +178,23 @@ async function register(
   return current === null ? { kind: 'not_found' } : { kind: 'conflict', current };
 }
 
-/** 開いている案のうち、相手のノートを読めないため viewer に見せない案の数。見えず、取り下げられない案で上限を埋めない */
-async function hiddenOpen(
+/**
+ * 開いている関係の案の相手のうち、viewer が読めないノート。その案は見えず、取り下げられないので、上限を埋めないようにする。数ではなくノートを返すのは、
+ * ノートをロックするまでに案が閉じられても、残っている案だけを数えるため
+ */
+async function hiddenTargets(
   deps: Pick<SuggestionDeps, 'notes' | 'suggestions'>,
   viewer: Viewer,
   noteId: string,
-): Promise<number> {
-  const targets = relationsIn(await deps.suggestions.listOpen(noteId, null)).map(
-    ({ target }) => target.noteId,
+): Promise<ReadonlySet<string>> {
+  const targets = new Set(
+    relationsIn(await deps.suggestions.listOpen(noteId, null)).map(({ target }) => target.noteId),
   );
-  if (targets.length === 0) return 0;
-  const shown = await deps.notes.findSummaries([...new Set(targets)], viewer.userId);
-  const readable = new Set(shown.map(({ id }) => id));
-  return targets.filter((id) => !readable.has(id)).length;
+  if (targets.size === 0) return targets;
+  for (const { id } of await deps.notes.findSummaries([...targets], viewer.userId)) {
+    targets.delete(id);
+  }
+  return targets;
 }
 
 async function parse(

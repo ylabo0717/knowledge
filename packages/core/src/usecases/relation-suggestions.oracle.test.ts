@@ -112,7 +112,7 @@ function world(body: string, relations: NoteRelation[], suggestions: Suggestion[
   };
   const repository: Partial<SuggestionRepository> = {
     create: async (_, content, decide) => {
-      const open = suggestions.filter(({ status }) => status === 'open').length;
+      const open = suggestions.filter(({ status }) => status === 'open');
       const same = suggestions.filter(
         (saved) => JSON.stringify(saved.content) === JSON.stringify(content),
       );
@@ -587,25 +587,33 @@ interface Full {
   shown: number;
   hidden: number;
   closed: number;
+  /** 相手を読めるかを確かめてから、ノートをロックするまでに、ほかの人が閉じた案 */
+  meanwhile: '見えない案' | '見える案' | null;
 }
 
 oracleProperty({
   id: 'relation-suggestion-limit',
-  owns: ['src/usecases/suggestions.ts#hiddenOpen', 'src/usecases/suggestions.ts#relationsIn'],
+  owns: ['src/usecases/suggestions.ts#hiddenTargets', 'src/usecases/suggestions.ts#relationsIn'],
   law: {
     statement:
-      '開いている案の上限は、出す人に見える案だけで数える。相手を読めなくなった案は、見えず取り下げられないので、数えない。',
+      '開いている案の上限は、出す人に見える案だけで数える。相手を読めなくなった案は、見えず取り下げられないので、数えない。確かめている間に閉じられた案も数えない。',
     authority: '登録の断りの文（要らない提案を取り下げてください）',
     limits: '上限のまわりの数だけ。',
   },
   histories: [0, OPEN_SUGGESTIONS_MAX - 1, OPEN_SUGGESTIONS_MAX].flatMap((shown) =>
     [0, 1, OPEN_SUGGESTIONS_MAX].flatMap((hidden) =>
-      [0, 2].map((closed): Full => ({ shown, hidden, closed })),
+      [0, 2].flatMap((closed) =>
+        ([null, '見えない案', '見える案'] as const).map(
+          (meanwhile): Full => ({ shown, hidden, closed, meanwhile }),
+        ),
+      ),
     ),
   ),
-  label: ({ shown, hidden, closed }) => `見える ${shown}、見えない ${hidden}、閉じた ${closed}`,
-  model: ({ shown }) => (shown < OPEN_SUGGESTIONS_MAX ? 'saved' : 'too_many'),
-  driver: async ({ shown, hidden, closed }, observe) => {
+  label: ({ shown, hidden, closed, meanwhile }) =>
+    `見える ${shown}、見えない ${hidden}、閉じた ${closed}${meanwhile ? `、途中で${meanwhile}が閉じる` : ''}`,
+  model: ({ shown, meanwhile }) =>
+    shown - Number(meanwhile === '見える案') < OPEN_SUGGESTIONS_MAX ? 'saved' : 'too_many',
+  driver: async ({ shown, hidden, closed, meanwhile }, observe) => {
     const rows = (count: number, name: string, noteId: string, over: Partial<Suggestion> = {}) =>
       Array.from({ length: count }, (_, i) => ({
         ...suggested(`${name}-${i}`, {
@@ -615,7 +623,7 @@ oracleProperty({
         }),
         ...over,
       }));
-    const { deps } = world(
+    const { deps, suggestions } = world(
       BODY,
       [],
       [
@@ -625,6 +633,12 @@ oracleProperty({
       ],
       { 入門: { revision: 3, body: OTHER_BODY } },
     );
+    const { create } = deps.suggestions;
+    deps.suggestions.create = (...args) => {
+      const first = suggestions.find(({ id }) => id === `${meanwhile?.slice(0, -1)}-0`);
+      if (first) Object.assign(first, { status: 'declined' });
+      return create(...args);
+    };
     try {
       const result = await suggestRelation(deps, ai, NOTE, 5, EXCEPTION, '理由');
       observe('結果', result.kind);

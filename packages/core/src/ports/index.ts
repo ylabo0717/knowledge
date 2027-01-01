@@ -1564,8 +1564,8 @@ export type NewSuggestion = Pick<
 export interface ExistingSuggestions {
   /** 中身（種類・指す所・替える文）がすべて同じ案。出した側と状態は問わない。関係の案は、相手の版（revision）が違っても同じとみなす */
   same: Suggestion[];
-  /** 開いている案の数 */
-  open: number;
+  /** 開いている案のすべて。出した側は問わない */
+  open: Suggestion[];
 }
 
 /**

@@ -204,7 +204,7 @@ export function describeSuggestionRepository(
       });
       expect(seen?.existing).toEqual({
         same: [await repository.find(noteId, same.id)],
-        open: 1,
+        open: [await repository.find(noteId, open.id)],
       });
       // 断れば何も足さない
       expect((await repository.listOpen(noteId, null)).map(({ id }) => id)).toEqual([open.id]);
@@ -235,7 +235,7 @@ export function describeSuggestionRepository(
         };
         expect(await repository.create(id, content('を'), refuse)).toEqual({ kind: 'not_found' });
         expect(await repository.close(id, added.id, refuse)).toEqual({ kind: 'not_found' });
-        expect(seen).toEqual([null, { same: [], open: 0 }, null, null]);
+        expect(seen).toEqual([null, { same: [], open: [] }, null, null]);
         expect(await repository.listOpen(id, null)).toEqual([]);
         expect(await repository.listClosed(id, null, 10)).toEqual([]);
       }
