@@ -16,7 +16,6 @@ import { SUGGESTION_LIMIT } from '../../lib/header-search';
 import { type ListPage, type ListWords, listPage } from '../../lib/list-page';
 import { listedBookmarks } from '../../lib/listed-bookmarks';
 import {
-  FULL_TEXT_MATCH,
   type SearchPageStart,
   type SearchQuery,
   searchPageStart,
@@ -617,11 +616,7 @@ async function SearchResults({
             {otherMatches.length === 0 && (
               <p>{t('noNotes', { scope: scope ?? DEFAULT_SEARCH_SCOPE })}</p>
             )}
-            <RetryLinks
-              query={query}
-              hasIdentifierTerms={data?.hasIdentifierTerms ?? false}
-              semanticReason={data?.semanticReason}
-            />
+            <RetryLinks query={query} hasIdentifierTerms={data?.hasIdentifierTerms ?? false} />
             <Link href={taggedPath ?? ownNotesPath({ state: 'all' })} className={actionLink}>
               {t('ownNotes')}
             </Link>
@@ -845,38 +840,38 @@ function ResultStatus({
   );
 }
 
-/**
- * 一致がないときの、条件を 1 つだけ変えて探し直すリンク。候補（lib/search-display.ts の searchRetries）ごとに、読む人の権限で実際に
- * 検索し、ノートが見つかるものだけを出す。なければ見出しごと出さない。
- * Suspense で囲んで後から出すと、React が次の中身を出すまで 300ms ほど空け、出たときに下のリンクがずれる。
- * 0 件の検索は速いので、0 件の案内と一緒に出す
- */
-async function RetryLinks({
-  query,
-  hasIdentifierTerms,
-  semanticReason,
-}: {
+interface RetryLinksProps {
   query: SearchQuery;
   /** 言葉に識別子の語があるか（検索の応答） */
   hasIdentifierTerms: boolean;
-  /** 0 件だった検索で、意味検索を使えなかったわけ（検索の応答） */
-  semanticReason?: SearchResponse['semanticReason'];
-}) {
+}
+
+/**
+ * 一致がないときの、条件を 1 つだけ変えて探し直すリンク。候補を確かめる検索がすぐ済めば 0 件の案内と一緒に出し、
+ * 待たせるときは案内を先に出す
+ */
+function RetryLinks(props: RetryLinksProps) {
+  return <SkeletonWhenSlow kind="rows" content={FoundRetries(props)} />;
+}
+
+/**
+ * 候補（lib/search-display.ts の searchRetries）ごとに、読む人の権限で実際に検索し、ノートが見つかるものだけを出す。なければ見出しごと出さない。
+ * 索引が古いと続きがあっても少なく返るので、件数を見せない候補でも limit を絞らない
+ */
+async function FoundRetries({ query, hasIdentifierTerms }: RetryLinksProps) {
   const t = await getTranslations('Search');
   const api = await serverApi();
   const path = searchPath(query);
-  // 推論サーバーが応答しないときに、候補の検索でも時間切れまで待たない。おすすめの結果は全文検索の結果を含むので、全文検索で見つかれば勧めてよい
-  const matchOf = ({ match }: SearchQuery) =>
-    match === 'hybrid' && semanticReason === 'temporary' ? FULL_TEXT_MATCH : match;
-  const find = (changed: SearchQuery) =>
-    changed.q === ''
-      ? filteredNotes(api, path, changed)
-      : noteResults(api, path, { ...changed, match: matchOf(changed) });
   const tried = await Promise.all(
-    searchRetries(query, await searchWords(), hasIdentifierTerms).map(async (retry) => {
-      const found = await find(retry.query);
-      return { ...retry, count: retryCount(found && { semanticReason, ...found }, t) };
-    }),
+    searchRetries(query, await searchWords(), hasIdentifierTerms).map(async (retry) => ({
+      ...retry,
+      count: retryCount(
+        retry.query.q === ''
+          ? await filteredNotes(api, path, retry.query)
+          : await noteResults(api, path, retry.query),
+        t,
+      ),
+    })),
   );
   const retries = tried.filter((retry) => retry.count !== null);
   if (retries.length === 0) return null;

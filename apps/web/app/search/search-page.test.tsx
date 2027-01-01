@@ -1,3 +1,4 @@
+import { renderToReadableStream } from 'react-dom/server';
 import { prerender } from 'react-dom/static';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WithMessages, wordsIn } from '../../i18n/testing';
@@ -64,12 +65,14 @@ beforeEach(() => {
   for (const read of [search, listNotes, drafts]) read.mockReset().mockResolvedValue(nothing);
 });
 
+const page = (query: Record<string, string>) => (
+  <WithMessages>
+    <SearchPage searchParams={Promise.resolve(query)} />
+  </WithMessages>
+);
+
 async function htmlOf(query: Record<string, string>) {
-  const { prelude } = await prerender(
-    <WithMessages>
-      <SearchPage searchParams={Promise.resolve(query)} />
-    </WithMessages>,
-  );
+  const { prelude } = await prerender(page(query));
   return (await new Response(prelude).text()).replaceAll('<!-- -->', '');
 }
 
@@ -153,20 +156,29 @@ describe('0 件のときの「条件を 1 つ変えて検索」', () => {
     ]);
   });
 
-  it('意味検索が一時的に使えなければ、候補は全文検索で確かめ、勧めるリンクはおすすめのままにする', async () => {
-    search.mockImplementation(async ({ q }) => ({
-      ...(q === '有給 取り方' ? one : nothing),
-      ...(q === '有給の取り方' && { semanticReason: 'temporary' }),
-    }));
-    const html = await htmlOf({
-      q: '有給の取り方',
-      match: 'hybrid',
-      target: 'withAttachments',
+  it('候補を確かめる検索が終わらなくても、0 件の案内は先に出し、終わったら見つかる条件を足す', async () => {
+    let finish = (_found: typeof nothing) => {};
+    const probe = new Promise<typeof nothing>((resolve) => {
+      finish = resolve;
     });
-    expect(search.mock.calls.map(([query]) => query.match)).toEqual(['hybrid', 'all']);
-    expect(suggested(html)).toEqual([
-      { q: '有給 取り方', match: 'hybrid', target: 'withAttachments' },
-    ]);
+    search.mockImplementation(({ q }) => (q === '有給の取り方' ? Promise.resolve(nothing) : probe));
+    const stream = await renderToReadableStream(
+      page({ q: '有給の取り方', match: 'all', target: 'withAttachments' }),
+    );
+    const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
+    let html = '';
+    const readUntil = async (text: string) => {
+      while (!html.includes(text)) {
+        const { done, value } = await reader.read();
+        if (done) throw new Error(`「${text}」が出ないまま終わった`);
+        html += value;
+      }
+    };
+    await readUntil('一致するノートはありません。');
+    await readUntil('自分のノート');
+    expect(html).not.toContain(heading);
+    finish(one);
+    await readUntil(heading);
   });
 
   it('言葉なしで絞った一覧でも、外すと見つかる絞り込みだけを勧める', async () => {
