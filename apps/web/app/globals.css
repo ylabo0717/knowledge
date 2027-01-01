@@ -1776,11 +1776,7 @@
   content: "\A";
   white-space: pre;
 }
-.markdown-editor .cm-thumbnail[hidden] {
-  display: none;
-}
 .markdown-editor .cm-thumbnail img {
-  display: inline-block;
   width: 6rem;
   height: 4rem;
   margin: 2px 4px 2px 0;

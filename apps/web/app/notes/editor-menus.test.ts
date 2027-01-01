@@ -75,7 +75,7 @@ describe('画像の後ろの「画像を編集」', () => {
     expect(view.state.doc.toString()).toBe(doc);
   });
 
-  it('打っても同じ写真は読み込み直さない。URL の文字を直すと、その写真に替わる', () => {
+  it('打っても、URL の名前を直しても、同じ写真は読み込み直さない。別のファイルにすると、その写真に替わる', () => {
     const { view } = create(`${photo}\n`);
     const [before] = thumbnails(view);
     view.dispatch({ changes: { from: 0, insert: '手順 1 ' } });
@@ -85,7 +85,10 @@ describe('画像の後ろの「画像を編集」', () => {
     const at = view.state.doc.toString().indexOf('a.png');
     view.dispatch({ changes: { from: at, to: at + 1, insert: 'b' } });
     parseView(view);
-    expect(shown(view)).toEqual(['/files/01/b.png']);
+    expect(thumbnails(view)).toEqual([before]);
+    view.dispatch({ changes: { from: at - 3, to: at - 1, insert: '02' } });
+    parseView(view);
+    expect(shown(view)).toEqual(['/files/02/b.png']);
   });
 
   it('読み込めない写真は、壊れた画像の印を出さずに消し、ほかの写真と編集のボタンは残す', () => {

@@ -290,8 +290,18 @@ class Thumbnail extends WidgetType {
     super();
   }
 
+  /** 中身は /files/{ID}/ までで決まる。後ろの名前を直している間に、同じ写真を 1 文字ごとに読み込み直さない */
+  private get file() {
+    return this.url.slice(0, this.url.lastIndexOf('/'));
+  }
+
   override eq(other: Thumbnail) {
-    return other.url === this.url;
+    return other.file === this.file;
+  }
+
+  /** 前に改行が入る（globals.css の ::before） */
+  override get lineBreaks() {
+    return 1;
   }
 
   toDOM(view: EditorView) {
@@ -343,11 +353,11 @@ export function imageTools(
     kinds.flatMap((kind) =>
       kind.find(view.state, from, to).flatMap((image) => {
         const waiting = replacing(view.state, image);
-        const widget = waiting
+        const tool = waiting
           ? pendingMark(waiting, nameOf, t)
           : new EditImageButton(kind, image.url);
         const side = buttonSide(view.state, image.at);
-        return [new Thumbnail(image.url), widget].map((widget) =>
+        return [new Thumbnail(image.url), tool].map((widget) =>
           Decoration.widget({ widget, side }).range(image.at),
         );
       }),
