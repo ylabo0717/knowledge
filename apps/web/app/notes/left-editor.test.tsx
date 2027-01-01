@@ -695,6 +695,26 @@ describe('添付を送っている間に、ほかのページへ移った', () =
     expect(doc()).toContain(LINK);
   });
 
+  it('圏外で送れなかった編集後の写真を、リンクで開き直したあとに自動で送り直しても、残っている元の画像をいまの画面で知らせる', async () => {
+    const picture = '![現場](/files/01/a.png)';
+    server = { ...server, markdown: `${picture}\n\n${picture}` };
+    await page(server);
+    await act(async () => parseView(view()));
+    await press('画像を編集');
+    api.upload.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await act(async () => photo.exported(new File(['x'], '現場.png')));
+    await reopen(server);
+    api.upload.mockResolvedValueOnce({
+      id: 'a-2',
+      url: '/files/02/b.png',
+      filename: '現場.png',
+      contentType: 'image/png',
+    });
+    await act(async () => window.dispatchEvent(new Event('online')));
+    expect(doc()).toBe(`![現場](/files/02/b.png)\n\n${picture}`);
+    expect(document.body.textContent).toContain('元画像のパスが本文に 1 か所残っています');
+  });
+
   it('圏外で送れなかった写真を、ほかのページにいる間に通信が戻っても自動で送り直し、本文に 1 枚だけ入れて保存する', async () => {
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValueOnce(false);
     api.upload.mockRejectedValueOnce(new TypeError('Failed to fetch'));

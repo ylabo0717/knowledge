@@ -41,6 +41,8 @@ export interface EditorBody {
   view: EditorView | null;
   left: EditorState | null;
   readonly waiting: Map<string, WaitingFile>;
+  /** 送れなかった添付を送り直す。開き直した画面に結果を知らせられるよう、いちばん新しいエディターのものを使い、離れたあとも残す */
+  resend: ((key: string) => void) | null;
   dialog: OpenDialog | null;
 }
 
@@ -48,6 +50,7 @@ export const editorBody = (): EditorBody => ({
   view: null,
   left: null,
   waiting: new Map(),
+  resend: null,
   dialog: null,
 });
 

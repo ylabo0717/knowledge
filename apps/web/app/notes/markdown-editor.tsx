@@ -350,8 +350,6 @@ export function MarkdownEditor({
   const shownUploads = useRef<readonly UploadRow[]>([]);
   const [ownBody] = useState(editorBody);
   const body = givenBody ?? ownBody;
-  /** 送れなかった添付を送り直す（エディターを作るたびに作り直す） */
-  const resend = useRef<((key: string) => void) | null>(null);
   // エージェントに見せるいまの本文
   const [doc, setDoc] = useState(initialDoc);
   const [originals, setOriginals] = useState<readonly string[]>([]);
@@ -474,7 +472,7 @@ export function MarkdownEditor({
       const entry = body.waiting.get(key);
       if (entry === undefined) return;
       entry.reconnect?.stop();
-      const reconnect = watchReconnect(() => sendAgain(key));
+      const reconnect = watchReconnect(() => body.resend?.(key));
       entry.reconnect = reconnect;
       const onUploadProgress = (ratio: number) =>
         settleUpload((state) => progressImageUpload(state, key, ratio));
@@ -734,7 +732,7 @@ export function MarkdownEditor({
       ],
     });
     body.view = editor;
-    resend.current = sendAgain;
+    body.resend = sendAgain;
     // カーソルの場所（本文を触っていなければ末尾）に入れる
     insertPicked.current = (files) => {
       const { state } = editor;
@@ -773,7 +771,6 @@ export function MarkdownEditor({
       if (!outlivesScreen()) for (const { reconnect } of body.waiting.values()) reconnect?.stop();
       editor.destroy();
       insertPicked.current = null;
-      resend.current = null;
     };
   }, [body]);
 
@@ -1105,7 +1102,7 @@ export function MarkdownEditor({
                     size="small"
                     aria-label={t('retryFile', { name })}
                     disabled={readOnly}
-                    onClick={() => resend.current?.(key)}
+                    onClick={() => body.resend?.(key)}
                   >
                     {t('retry')}
                   </Button>
