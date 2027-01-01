@@ -54,11 +54,11 @@ export function NoteRelations({
   const notRemoved = removalFailed(state) && t('removeFailed');
   const { relationToAdd } = state;
   const [input, setInput] = useState<RelationInput | null>(null);
-  // 付けようとして（relationToAdd）、付いたので、書きかけを消して一覧に戻す
-  const [adding, setAdding] = useState(false);
-  if (adding !== (relationToAdd !== undefined)) {
-    setAdding(!adding);
-    if (adding) setInput(null);
+  // この書きかけを送って、付いたか、やめたので、消して一覧に戻す。画面が作り直される前に送った関係が付いても、いまの書きかけは残す
+  const [sent, setSent] = useState(false);
+  if (sent && relationToAdd === undefined) {
+    setSent(false);
+    setInput(null);
   }
   const notAdded = additionFailed(state) && (relationToAdd?.refused ?? t('addFailed'));
   const outcome = notRemoved || notAdded;
@@ -106,7 +106,10 @@ export function NoteRelations({
               onChange={setInput}
               onSubmit={() => {
                 const relation = relationOf(input);
-                if (relation) fire({ type: 'addRelation', relation });
+                if (relation && canChangeRelations(state)) {
+                  fire({ type: 'addRelation', relation });
+                  setSent(true);
+                }
               }}
             />
           ) : (
@@ -137,10 +140,7 @@ export function NoteRelations({
             <Button
               onClick={() => {
                 // 画面が作り直されて書きかけがなくなり、付けられなかったわけだけが残っていた。新しく書く関係のことではない
-                if (notAdded) {
-                  setAdding(false);
-                  fire({ type: 'additionDropped' });
-                }
+                if (notAdded) fire({ type: 'additionDropped' });
                 setInput({
                   note: null,
                   kind: 'supplements',

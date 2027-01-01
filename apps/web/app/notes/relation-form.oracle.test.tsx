@@ -73,6 +73,7 @@ const ANSWERS = [
   '応答を待つ間にやめて、断られる',
   '断られて、画面が作り直されたあとに付け始める',
   '画面が作り直されて付け始めてから、断られる',
+  '画面が作り直されて付け始めてから、付く',
   '分からない',
 ] as const;
 interface Given {
@@ -149,6 +150,10 @@ function expected({ kind, condition, selected, lacks, answer }: Given) {
     // 前に送った関係が付かなかったことを、書いている間でも知らせる
     '画面が作り直されて付け始めてから、断られる': [
       { shown: FORM, inside: REFUSED, outside: null, here: first },
+    ],
+    // 付いたのは前に送った関係なので、いまの書きかけは残す
+    '画面が作り直されて付け始めてから、付く': [
+      { shown: FORM, inside: null, outside: null, here: first },
     ],
     // 書きかけはなくなるので、わけは新しく書くフォームに出さない
     '断られて、画面が作り直されたあとに付け始める': [
@@ -319,12 +324,12 @@ async function run({ kind, condition, selected, lacks, answer }: Given) {
     const again = taken();
     const steps: Seen[] = [];
     if (sent === null) steps.push(seen());
-    else if (answer === '画面が作り直されて付け始めてから、断られる') {
+    else if (answer.startsWith('画面が作り直されて付け始めてから')) {
       screen += 1;
       await settle(render);
       await open();
       await press('関係を付ける');
-      await refuse();
+      await (answer.endsWith('付く') ? attach() : refuse());
       steps.push(seen());
     } else if (answer === '付く') {
       await attach();
