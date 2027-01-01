@@ -167,9 +167,9 @@ export function NoteSuggestions({
       )}
       {/* 閉じたあとに断られると、反映した文が本文から消えるので、わけを外にも出す。食い違いなら、その案内に任せる */}
       {failure && !open && kind !== 'conflict' && (
-        <p role="alert" className="m-0 text-danger">
-          <FailureMessage loginRequired={failure.loginRequired}>{failure.message}</FailureMessage>
-        </p>
+        <Failure className="m-0" loginRequired={failure.loginRequired}>
+          {failure.message}
+        </Failure>
       )}
       <DialogContent {...(count === 0 && { finalFocus })}>
         <DialogTitle>{t('title')}</DialogTitle>
