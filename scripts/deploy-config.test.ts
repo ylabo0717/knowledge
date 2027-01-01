@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import { DRAIN_LIMIT_MS } from '../apps/api/src/drain.ts';
 import { STOP_LIMIT_MS } from '../apps/worker/src/register-job.ts';
 import { OFFICE_CONVERT_TIMEOUT_MS } from '../packages/adapters/src/office/gotenberg.ts';
@@ -95,13 +96,13 @@ describe('本番の compose.yaml', () => {
   });
 
   it('外へ出られるのは、メールや Webhook を送る api と worker と、外から開く caddy だけ。ほかのサービスは、外へ出られないネットワークだけにつながる', () => {
-    const internal = ['inside', 'converter', 'reader', 'metrics'];
-    for (const network of internal) membersOfInternal(network);
-    // networks を書かないサービスは、外へ出られる default につながるので、ここに残る
-    const open = serviceNames.filter((name) => {
-      const [, list = 'default'] = composeOf(name).match(/^ {4}networks: \[(.*)\]$/m) ?? [];
-      return list.split(', ').some((network) => !internal.includes(network));
-    });
+    const { services, networks } = parse(compose, { merge: true });
+    // networks を書かないサービスは、外へ出られる default につながる
+    const open = serviceNames.filter((name) =>
+      (services[name].networks ?? ['default']).some(
+        (network: string) => networks[network]?.internal !== true,
+      ),
+    );
     expect(open).toEqual(['api', 'worker', 'caddy']);
   });
 

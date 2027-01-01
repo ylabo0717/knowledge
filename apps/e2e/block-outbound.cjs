@@ -1,6 +1,6 @@
 // E2E で動かす API・ジョブ処理・画面のサーバーに NODE_OPTIONS の --require で読み込ませ、この機械の外への接続を止めて、つなごうとした相手を書き残す。
 // 書き残した相手は outbound.ts が確かめる。止めるのは、テストの結果を外のサイトの状態で変えないため。
-// fetch も SMTP も DB の接続も net.Socket の connect を通るので、送り方によらず見つかる
+// fetch も SMTP も DB の接続も net.Socket の connect を通るので、送り方によらず見つかる。見つけられないのは UDP と、Node.js でないプロセスの通信
 const { appendFileSync } = require('node:fs');
 const { Socket } = require('node:net');
 
