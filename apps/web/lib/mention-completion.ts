@@ -1,4 +1,6 @@
-import type { CompletionSource } from '@codemirror/autocomplete';
+import { type CompletionSource, pickedCompletion } from '@codemirror/autocomplete';
+import { type Extension, StateField } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
 import { MENTION_CANDIDATES_MAX, MENTION_HANDLE, MENTION_START } from '@knowledge/contract';
 import type { ApiClient, NoteSummary } from './api';
 import { insideCode, insideOpenLink } from './note-completion';
@@ -18,6 +20,8 @@ const OPEN_MENTION = new RegExp(String.raw`${MENTION_START.source}([^\s@#[\]]*)$
 /** @ で呼べる形のユーザー名。合わない人は、選んでも本文のメンションとして読まれないので出さない */
 const CALLABLE = new RegExp(`^${MENTION_HANDLE}$`);
 
+const MENTION_OPTION = 'mention';
+
 /** 補完の口。候補を取れなければ補完を出さない。コードの中と [[ の中（ノートの題の補完が出る）でも出さない */
 export function mentionCompletionSource(api: MentionApi): CompletionSource {
   return async (context) => {
@@ -36,7 +40,7 @@ export function mentionCompletionSource(api: MentionApi): CompletionSource {
       return null;
     }
     if (context.aborted) return null;
-    // 続けて文を書けるよう空白を入れる。すぐあとに空白があれば足さない
+    // 続けて文を書けるよう空白を入れる（ないと、続く英数字もユーザー名として読まれる）。すぐあとに空白があれば足さない
     const space = /^\s/.test(line.text.slice(pos - line.from)) ? '' : ' ';
     return {
       from: pos - query.length - '@'.length,
@@ -47,9 +51,34 @@ export function mentionCompletionSource(api: MentionApi): CompletionSource {
           label: displayName,
           detail: `@${handle}`,
           apply: `@${handle}${space}`,
+          type: MENTION_OPTION,
         })),
       // API の並びのまま出す
       filter: false,
     };
   };
 }
+
+/** 人を選んだ直後だけ、ユーザー名に続く空白のあとの位置を持つ。本文かカーソルが変われば忘れる */
+const afterMentionSpace = StateField.define<number | null>({
+  create: () => null,
+  update(position, tr) {
+    if (tr.annotation(pickedCompletion)?.type === MENTION_OPTION) {
+      const { head } = tr.state.selection.main;
+      // 補完が空白を足したなら、カーソルはもうそのあと。もとからあった空白なら、まだ前にいる
+      return tr.state.sliceDoc(head - 1, head) === ' ' ? head : head + 1;
+    }
+    return tr.docChanged || tr.selection ? null : position;
+  },
+});
+
+/** 人を選んだ直後にいつもの癖で空白（全角も）を打っても、空白を 1 つのままにする。そのあとの空白は、打ったとおりに入る */
+export const singleMentionSpace: Extension = [
+  afterMentionSpace,
+  EditorView.inputHandler.of((view, _from, _to, text) => {
+    const position = view.state.field(afterMentionSpace);
+    if (position === null || !/^[ \u3000]$/.test(text)) return false;
+    view.dispatch({ selection: { anchor: position }, scrollIntoView: true });
+    return true;
+  }),
+];

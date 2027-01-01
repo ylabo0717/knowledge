@@ -66,7 +66,7 @@ import {
 import { livePreview } from '../../lib/live-preview';
 import { focusToolbarCommand, formats, insertCompletionSource } from '../../lib/markdown-commands';
 import { noteSyntax } from '../../lib/markdown-syntax';
-import { mentionCompletionSource } from '../../lib/mention-completion';
+import { mentionCompletionSource, singleMentionSpace } from '../../lib/mention-completion';
 import {
   noteCompletionSources,
   noteOptionLink,
@@ -620,6 +620,7 @@ export function MarkdownEditor({
             emojiCompletionSource(locale),
           ],
         }),
+        singleMentionSpace,
         EditorState.transactionExtender.of((tr) =>
           tr.effects.length
             ? retrySelection(selectedCompletion(tr.state), currentCompletions(tr.startState))

@@ -18,6 +18,10 @@ interface Completed {
   pick(label: string, detail?: string): string;
 }
 
+/** state のカーソルの位置で、打ち込んだときと同じく補完を求める */
+export const optionsAt = (source: CompletionSource, state: EditorState) =>
+  source(new CompletionContext(state, state.selection.main.head, false));
+
 /**
  * 補完のテストの道具。カーソルを「«»」で書いた文書で、打ち込んだときと同じく補完を求める。
  * どの補完も出なければ null。補完が 2 つ同時に出ることはない。read に何もしない関数を渡すと、構文をまだ読んでいない状態で求める
@@ -37,9 +41,9 @@ export async function complete(
       extensions: [markdown({ extensions: noteSyntax })],
     }),
   );
-  const results = (
-    await Promise.all(sources.map((source) => source(new CompletionContext(state, pos, false))))
-  ).filter((r) => r !== null);
+  const results = (await Promise.all(sources.map((source) => optionsAt(source, state)))).filter(
+    (r) => r !== null,
+  );
   expect(results.length).toBeLessThanOrEqual(1);
   const result = results[0];
   if (result === undefined) return null;
