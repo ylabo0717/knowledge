@@ -2,7 +2,7 @@
 
 import { isDefinedError, safe } from '@orpc/client';
 import { useTranslations } from 'next-intl';
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { Button } from '../../components/ui/button';
 import {
   Dialog,
@@ -42,6 +42,7 @@ import { actionButton, actions, alert, badge, hint, outdatedBadge, textLink } fr
 import { SectionRetry } from './[id]/section';
 import { useRelationText } from './draft-relations';
 import { Evidence } from './note-relations';
+import { Decided, suggestionList, TextChange } from './suggestion-parts';
 
 /** 下書きに入れずに閉じる操作の、途中と失敗 */
 type Closing = 'sending' | { message: string; loginRequired: boolean };
@@ -204,7 +205,7 @@ export function NoteSuggestions({
                   </SectionRetry>
                 )}
                 {shown.length > 0 ? (
-                  <ul className="m-0 grid min-h-0 list-none grid-cols-[minmax(0,1fr)] content-start gap-6 overflow-y-auto overscroll-contain p-0">
+                  <ul className={suggestionList}>
                     {shown.map((row) => {
                       const { id } = row.suggestion;
                       const closed = closing[id];
@@ -358,7 +359,11 @@ function Suggestion({
           <span className={outdatedBadge}>{t('needsReview')}</span>
         )}
       </div>
-      {isText ? <TextChange content={content} /> : <RelationEvidence relation={content.relation} />}
+      {isText ? (
+        <TextChange {...content} {...aroundOriginal(content)} />
+      ) : (
+        <RelationEvidence relation={content.relation} />
+      )}
       {outcome === null && relation?.problem && (
         <p className="m-0 text-danger">{t('problem', { reason: relation.problem })}</p>
       )}
@@ -432,22 +437,6 @@ function Suggestion({
   );
 }
 
-/** 本文のどこを、どう直すか */
-function TextChange({ content }: { content: ContentOf<'text'> }) {
-  const t = useTranslations('Suggestions');
-  const { before, after } = aroundOriginal(content);
-  return (
-    <p className="wrap-anywhere m-0 rounded-control bg-subtle-bg px-3 py-2">
-      {before}
-      <span className="sr-only">{t('before')}</span>
-      <del className="bg-danger-bg text-danger">{content.original}</del>
-      <span className="sr-only">{t('after')}</span>
-      <ins className="bg-added-bg text-added no-underline">{content.replacement}</ins>
-      {after}
-    </p>
-  );
-}
-
 /** 関係の根拠の文を、2 つのノートで並べる。相手のノートは、根拠のある節を別のタブで開ける（書きかけを離れない） */
 function RelationEvidence({
   relation: { source, target },
@@ -471,18 +460,5 @@ function RelationEvidence({
         {t('openOther')}
       </a>
     </div>
-  );
-}
-
-/** 決めた結果。押したボタンと入れ替わるので、フォーカスを受け継いで読み上げる。ほかの提案へ移っていたら、そのまま続けてもらう */
-function Decided({ children }: { children: string }) {
-  const message = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
-    if (document.activeElement === document.body) message.current?.focus();
-  }, []);
-  return (
-    <p ref={message} tabIndex={-1} className="m-0 font-semibold">
-      {children}
-    </p>
   );
 }

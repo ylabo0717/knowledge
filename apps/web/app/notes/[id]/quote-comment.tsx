@@ -4,22 +4,25 @@ import { COMMENT_QUOTE_LIMITS } from '@knowledge/contract';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import {
+  type ComponentProps,
   createContext,
   type Dispatch,
   type ReactNode,
   type SetStateAction,
   use,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
 import { Button } from '../../../components/ui/button';
-import { CommentIcon } from '../../../components/ui/icons';
+import { CommentIcon, PenIcon } from '../../../components/ui/icons';
 import { browserApi } from '../../../lib/api';
 import {
   type CommentQuote,
+  findPassage,
   findQuote,
   passageIn,
   quoteContext,
@@ -27,9 +30,15 @@ import {
   unchangedPrefix,
 } from '../../../lib/body-quote';
 import { COMMENTS_ID } from '../../../lib/note-sections';
+import {
+  type SuggestedPassage,
+  type SuggestionTarget,
+  suggestedPassage,
+} from '../../../lib/reader-suggestion';
 import { revisionTextPath } from '../../../lib/section-link';
 import { placeBesideSelection, visibleArea } from '../../../lib/selection-place';
 import { textLink } from '../../styles';
+import { type EditInput, SuggestEdit } from './suggest-edit';
 
 const QuoteContext = createContext<{
   quote: CommentQuote | null;
@@ -58,15 +67,38 @@ const SHORTCUT = 'Alt+F10';
 
 /**
  * 本文の文を選ぶと、そばに出る「コメント」。押すと、選んだ文をこれから書くコメントに付け、コメントの欄へ移る。
- * コメントを受け付けるノートの、本文と同じ <main> の中に置く。revision はいま出している公開中の版の番号。
+ * 本文と同じ <main> の中に置く。revision はいま出している公開中の版の番号。
  * マウスで選んでいる間は出さず、離してから出す。キーボードでは Alt+F10（か Tab）でボタンに移り、Esc で消える（選択は残す）。
- * 本文の HTML にも選択にも手を加えず、文字を選ぶまで何も描かない
+ * 本文の HTML にも選択にも手を加えず、文字を選ぶまで何も描かない。
+ * 修正を提案できる人（suggestsTo に送り先のノートと、その人の ID を渡す）が、直せる文を選んだときは「修正を提案」も並べる（SuggestEdit）。
+ * コメントを受け付けないノートでも置いておく。修正を書いている間に受け付けなくなって本文を読み直しても、書いたものを写せるように残す
  */
-export function QuoteButton({ revision }: { revision: number }) {
+export function QuoteButton({
+  revision,
+  acceptsComments,
+  suggestsTo,
+}: {
+  revision: number;
+  acceptsComments: boolean;
+  suggestsTo: SuggestionTarget | null;
+}) {
   const t = useTranslations('QuoteButton');
+  const tSuggest = useTranslations('SuggestEdit');
   const { setQuote } = useQuote();
   const layer = useRef<HTMLDivElement>(null);
-  const [passage, setPassage] = useState<ReturnType<typeof passageIn>>(null);
+  const [selected, setPassage] = useState<ReturnType<typeof passageIn>>(null);
+  const passage = acceptsComments ? selected : null;
+  const [suggesting, setSuggesting] = useState<
+    | (ChosenText & {
+        to: SuggestionTarget;
+        /** 閉じたときに読んでいた所へ戻る、選んだ文の段落 */
+        block: HTMLElement | null;
+      })
+    | null
+  >(null);
+  /** 送っていない修正提案。同じ所の文を選び直せば続きを書ける。どこか分からなくなったもの（lost）は、同じ文を選べば続きを書ける */
+  const [unsent, setUnsent] = useState<readonly (ChosenText & { input: EditInput })[]>([]);
+  const nextId = useRef(0);
   // 押している所。マウスで本文を選んでいる間はボタンを出さず、ボタンを押している間は選択が解けても消さない（iPhone の Safari は、ボタンに触れると選択を解く）
   const pressing = useRef<'page' | 'button' | null>(null);
 
@@ -133,45 +165,144 @@ export function QuoteButton({ revision }: { revision: number }) {
     element.style.left = `${place.left - origin.left}px`;
   }, [passage]);
 
-  const start = (quote: Omit<CommentQuote, 'revision'>) => {
+  const followBody = useEffectEvent(() => {
+    const body = bodyBeside(layer.current);
+    if (body === null) return;
+    const moved = <T extends ChosenText>(chosen: T): T => {
+      const found = findPassage(body, chosen.passage);
+      const passage = found && suggestedPassage(found);
+      return { ...chosen, lost: passage === null, ...(passage && { passage }) };
+    };
+    if (suggesting) {
+      const block = blockOf(findPassage(body, suggesting.passage)) ?? suggesting.block;
+      setSuggesting({ ...moved(suggesting), block });
+    }
+    setUnsent(unsent.map(moved));
+  });
+  // 公開し直された本文を読み直したら、書いている文と書きかけを、いまの本文の同じ文に付け替える。前後が変わっても、送り直すか選び直して続けられる
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 版が変わったときだけ動かす
+  useLayoutEffect(() => followBody(), [revision]);
+
+  const leaveSelection = () => {
     pressing.current = null;
     setPassage(null);
     document.getSelection()?.removeAllRanges();
+  };
+  const start = (quote: Omit<CommentQuote, 'revision'>) => {
+    leaveSelection();
     // コメントの欄がまだ届いていないか、読み込めていなければ、見出しまで送る。届いていれば、欄が書く所まで送る（Comments）
     layer.current?.closest('main')?.querySelector(`[id="${COMMENTS_ID}"]`)?.scrollIntoView();
     setQuote({ ...quote, revision });
   };
 
+  const suggestable = passage && suggestsTo !== null ? suggestedPassage(passage) : null;
+  const suggest = (chosen: SuggestedPassage, to: SuggestionTarget) => {
+    const block = blockOf(passage);
+    const kept =
+      unsent.find(({ passage, lost }) => !lost && isSamePlace(passage, chosen)) ??
+      unsent.find(({ passage, lost }) => lost && passage.exact === chosen.exact);
+    const now = { id: kept?.id ?? nextId.current++, passage: chosen, lost: false };
+    setUnsent((all) => all.map((one) => (one.id === now.id ? { ...one, ...now } : one)));
+    leaveSelection();
+    setSuggesting({ ...now, to, block });
+  };
+
   const tooLong = t('tooLong', { max: COMMENT_QUOTE_LIMITS.exact });
   return (
-    <div ref={layer} className="absolute z-20 w-max print:hidden">
-      <p role="status" className="sr-only">
-        {passage && (isQuotable(passage.quote) ? t('ready', { shortcut: SHORTCUT }) : tooLong)}
-      </p>
-      {passage &&
-        (isQuotable(passage.quote) ? (
-          <Button
-            size="small"
-            className="shadow-md pointer-coarse:min-h-10"
-            title={t('hint', { shortcut: SHORTCUT })}
-            aria-keyshortcuts={SHORTCUT}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => start(passage.quote)}
-          >
-            <CommentIcon />
-            {t('comment')}
-          </Button>
-        ) : (
-          <p
-            aria-hidden="true"
-            className="m-0 rounded-control border border-border bg-bg px-3 py-1.5 text-meta text-muted shadow-md"
-          >
-            {tooLong}
-          </p>
-        ))}
-    </div>
+    <>
+      <div ref={layer} className="absolute z-20 w-max print:hidden">
+        <p role="status" className="sr-only">
+          {passage &&
+            (isQuotable(passage.quote)
+              ? t(suggestable ? 'readyBoth' : 'ready', { shortcut: SHORTCUT })
+              : tooLong)}
+        </p>
+        {passage &&
+          (isQuotable(passage.quote) ? (
+            <div className="flex gap-1">
+              <FloatingButton
+                title={t('hint', { shortcut: SHORTCUT })}
+                aria-keyshortcuts={SHORTCUT}
+                onClick={() => start(passage.quote)}
+              >
+                <CommentIcon />
+                {t('comment')}
+              </FloatingButton>
+              {suggestable && suggestsTo && (
+                <FloatingButton
+                  title={tSuggest('hint')}
+                  onClick={() => suggest(suggestable, suggestsTo)}
+                >
+                  <PenIcon />
+                  {tSuggest('open')}
+                </FloatingButton>
+              )}
+            </div>
+          ) : (
+            <p
+              aria-hidden="true"
+              className="m-0 rounded-control border border-border bg-bg px-3 py-1.5 text-meta text-muted shadow-md"
+            >
+              {tooLong}
+            </p>
+          ))}
+      </div>
+      {suggesting && (
+        <SuggestEdit
+          to={suggesting.to}
+          revision={revision}
+          passage={suggesting.passage}
+          input={
+            unsent.find(({ id }) => id === suggesting.id)?.input ?? {
+              replacement: suggesting.passage.exact,
+              reason: '',
+            }
+          }
+          onInput={(input) => {
+            const { id, passage, lost } = suggesting;
+            setUnsent((all) => [...without(all, id), { id, passage, lost, input }]);
+          }}
+          onSent={() => setUnsent((all) => without(all, suggesting.id))}
+          onClose={() => setSuggesting(null)}
+          finalFocus={() => {
+            const { block } = suggesting;
+            if (block?.isConnected) block.tabIndex = -1;
+            return block;
+          }}
+        />
+      )}
+    </>
   );
 }
+
+/** 修正を提案する、本文から選んだ文 */
+interface ChosenText {
+  id: number;
+  passage: SuggestedPassage;
+  /** 公開し直された本文の、どこにあるか分からない */
+  lost: boolean;
+}
+
+/** 本文の同じ所の文か。同じ文がほかの所にもあれば、前後の文字で見分ける */
+const isSamePlace = (a: SuggestedPassage, b: SuggestedPassage) =>
+  a.exact === b.exact && a.prefix === b.prefix && a.suffix === b.suffix;
+
+const without = <T extends ChosenText>(all: readonly T[], id: number) =>
+  all.filter((one) => one.id !== id);
+
+/** 選んだ文のある段落 */
+const blockOf = (passage: ReturnType<typeof passageIn>) =>
+  passage?.ranges[0]?.startContainer.parentElement ?? null;
+
+/** 選んだ文のそばに浮かべるボタン。押しても、本文の選択を外さない */
+const FloatingButton = (props: Omit<ComponentProps<typeof Button>, 'className' | 'size'>) => (
+  <Button
+    size="small"
+    className="shadow-md pointer-coarse:min-h-10"
+    onMouseDown={(event) => event.preventDefault()}
+    {...props}
+  />
+);
 
 const isQuotable = ({ exact }: Pick<CommentQuote, 'exact'>) =>
   exact.length <= COMMENT_QUOTE_LIMITS.exact;

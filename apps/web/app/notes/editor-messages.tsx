@@ -29,6 +29,7 @@ export function EditorMessages({ children }: { children: ReactNode }) {
         'Relations',
         'Suggestions',
         'TagInput',
+        'TextChange',
         'TrashButton',
         'UnavailableFiles',
       ]}

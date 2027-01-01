@@ -293,7 +293,7 @@ export const note = noteSummary.omit(reactionCounts).extend({
   bookmarked: z.boolean(),
   /** 要求した人がこのノートをミュートしているか。書いた人やタグのミュートは含めない（GET /me/follows で読む） */
   muted: z.boolean(),
-  /** コメントを受け付けるか。持ち主が PUT /notes/{id}/accepts-comments で変える。false なら、だれも（持ち主も）新しいコメントと返信を書けない */
+  /** コメントを受け付けるか。持ち主が PUT /notes/{id}/accepts-comments で変える。false なら、だれも（持ち主も）新しいコメントと返信を書けず、読者は修正提案も送れない */
   acceptsComments: z.boolean(),
   /**
    * status が outdated のノートの、代わりに読む新しいノート。持ち主が PUT /notes/{id}/status で選ぶ。
@@ -1579,7 +1579,7 @@ export const relationHiddenState = z.object({ hidden: z.boolean() });
 /** 「この情報は古い」の印を変えたあとの状態 */
 export const statusState = note.pick({ status: true, successor: true });
 
-/** ノートがコメントを受け付けるか */
+/** ノートがコメントと、読者の修正提案を受け付けるか */
 export const commentsSetting = z.object({ acceptsComments: z.boolean() });
 
 /** 自分のブックマークの 1 件 */
@@ -3342,7 +3342,10 @@ const errors = {
       'この文は引用できません。引用できるのは、このノートで公開した文だけです。返信では引用できません。',
   },
   COMMENTS_CHANGED: { status: 409, message: 'コメントが変わりました。もう一度確認してください。' },
-  COMMENTS_CLOSED: { status: 403, message: 'このノートではコメントを受け付けていません。' },
+  COMMENTS_CLOSED: {
+    status: 403,
+    message: 'このノートではコメントと修正提案を受け付けていません。',
+  },
   HEADING_NOT_FOUND: {
     status: 404,
     message: '指定した見出しはありません。headings の anchor を指定してください。',
@@ -5381,7 +5384,7 @@ export const contract = {
         path: '/notes/{id}/accepts-comments',
         summary: 'コメントを受け付けるかの変更',
         description:
-          '自分のノートがコメントを受け付ける（true）か受け付けない（false）かを変える。受け付けないノートには、持ち主も含めてだれも新しいコメントと返信を書けない（POST /notes/{id}/comments が 403 COMMENTS_CLOSED）。すでにあるコメントは一覧に残り、書いた人が編集・削除できる。何度送っても同じ結果になる。内容を変えないので If-Match は要らず、バージョン番号・updatedAt・版・公開の状態は変わらない。まだ公開していないノートでも変えられる。自分のノートでないとき（管理者でも）とゴミ箱のノートは 404',
+          '自分のノートがコメントを受け付ける（true）か受け付けない（false）かを変える。受け付けないノートには、持ち主も含めてだれも新しいコメントと返信を書けず、読者は修正提案も送れない（403 COMMENTS_CLOSED）。すでにあるコメントと修正提案は残り、コメントは書いた人が編集・削除できる。何度送っても同じ。If-Match は要らず、version・updatedAt・公開の状態は変わらない。未公開のノートでも変えられる。自分のノートでないとき（管理者でも）とゴミ箱のノートは 404',
         tags: ['notes'],
       })
       .errors({

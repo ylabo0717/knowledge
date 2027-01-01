@@ -35,7 +35,7 @@
     "COMMENT_NOT_FOUND": "The comment doesn't exist, was deleted, or you don't have permission to view it",
     "INVALID_QUOTE": "This text can't be quoted. You can only quote from a published version of this note, and not in a reply.",
     "COMMENTS_CHANGED": "The comments changed. Review them again.",
-    "COMMENTS_CLOSED": "Comments are turned off for this note.",
+    "COMMENTS_CLOSED": "Comments and suggested edits are turned off for this note.",
     "INVALID_PARENT": "Couldn't find the comment you're replying to. You can only reply to comments on the same note that haven't been deleted (you can't reply to a reply).",
     "EVENT_NOT_FOUND": "Event not found",
     "WEBHOOK_NOT_FOUND": "Webhook not found",
@@ -964,7 +964,7 @@
     "reloadFailed": "Saved, but the list couldn't be reloaded.",
     "latestFailed": "Couldn't load the latest comments.",
     "none": "No comments yet.",
-    "closed": "Comments are turned off for this note.",
+    "closed": "Comments and suggested edits are turned off for this note.",
     "label": "Comments",
     "placeholder": "Write a comment",
     "submit": "Comment",
@@ -1012,12 +1012,13 @@
     "comment": "Comment",
     "hint": "Comment on the selected text ({shortcut} moves to this button)",
     "ready": "You can comment on the selected text ({shortcut} moves to the button)",
-    "tooLong": "Select up to {max, number} characters to comment"
+    "tooLong": "Select up to {max, number} characters to comment",
+    "readyBoth": "You can comment on or suggest an edit to the selected text ({shortcut} moves to the buttons)"
   },
   "CommentsSetting": {
-    "label": "Allow comments",
-    "agent": "Turn comments on or off for this note",
-    "failed": "Couldn't change whether this note allows comments. Try again."
+    "label": "Allow comments and suggested edits",
+    "agent": "Turn comments and readers' suggested edits on or off for this note",
+    "failed": "Couldn't change whether this note allows comments and suggested edits. Try again."
   },
   "ReachHints": {
     "like": {
@@ -1846,8 +1847,6 @@
       "low": "Low priority"
     },
     "needsReview": "Needs review",
-    "before": "Before: ",
-    "after": "After: ",
     "from": "Via {name}",
     "evidence": "Source: ",
     "of": "{action}: {text}",
@@ -1864,6 +1863,55 @@
     "kept": "Couldn't apply the suggested edit. You kept writing while it was being applied, so the text wasn't changed back. Check the text.",
     "unconfirmed": "Couldn't confirm whether the suggested relation was accepted. If the suggestion is still there, accept it again.",
     "unsettled": "Couldn't confirm whether this was completed. Check your connection, and then try again.",
+    "close": "Close"
+  },
+  "TextChange": {
+    "before": "Before: ",
+    "after": "After: "
+  },
+  "SuggestEdit": {
+    "open": "Suggest edit",
+    "hint": "Suggest an edit to the selected text",
+    "title": "Suggest an edit",
+    "original": "Selected text",
+    "replacement": "Suggested text",
+    "reason": "Reason (optional)",
+    "audience": "The note's owner and co-editors will see it with your display name.",
+    "agent": "Send a suggested edit for the selected text to the note's owner and co-editors",
+    "tooLong": "Use up to {max, number} characters",
+    "send": "Send suggested edit",
+    "sending": "Sending…",
+    "sent": "Your suggested edit was sent. To see the result, open \"Your suggested edits\" under the note's title.",
+    "alreadySent": "You've already suggested this edit. To see it, open \"Your suggested edits\" under the note's title.",
+    "unsettled": "Couldn't confirm whether your suggested edit was sent. Check your connection, and then try again.",
+    "refused": {
+      "REVISION_CHANGED": "Your suggested edit wasn't sent because the note was updated. Check the latest text, and then send it again.",
+      "TEXT_NOT_UNIQUE": "The same text appears elsewhere, so we couldn't tell which one to edit. Select more of the surrounding text.",
+      "ORIGINAL_NOT_PLAIN": "You can't suggest an edit to the selected text. The note may have been updated, or the text may contain formatting. Select the text again, or leave a comment.",
+      "REPLACEMENT_NOT_PLAIN": "The suggested text contains something that would become a link or formatting. Use plain text only, or leave a comment.",
+      "PARAGRAPH_TOO_LONG": "You can't suggest an edit because the paragraph is too long. Leave a comment instead.",
+      "TOO_MANY_SUGGESTIONS": "Your suggested edit wasn't sent because too many are waiting for review. Wait for them to be reviewed, or withdraw one you sent."
+    },
+    "close": "Close"
+  },
+  "SentSuggestions": {
+    "open": "Your suggested edits",
+    "title": "Your suggested edits",
+    "loading": "Loading…",
+    "failed": "Couldn't load your suggested edits.",
+    "none": "You haven't suggested any edits",
+    "sentAt": "Sent {at}",
+    "status": {
+      "open": "Waiting for review",
+      "applied": "Applied to the draft",
+      "declined": "Declined",
+      "handled": "Marked as done",
+      "withdrawn": "Withdrawn"
+    },
+    "withdraw": "Withdraw",
+    "withdrawOf": "Withdraw: {text}",
+    "agent": "Withdraw a suggested edit you sent",
+    "unsettled": "Couldn't confirm whether your suggested edit was withdrawn. Check your connection, and then try again.",
     "close": "Close"
   },
   "BodyEditor": {
@@ -4102,7 +4150,7 @@
       "START_HERE_UNAVAILABLE": "The note or book can't be chosen for “New here?”",
       "SUCCESSOR_UNAVAILABLE": "The note can't be chosen as the newer note",
       "COMMENT_NOT_FOUND": "Comment not found",
-      "COMMENTS_CLOSED": "Comments are turned off for the note",
+      "COMMENTS_CLOSED": "Comments and suggested edits are turned off for the note",
       "SECRETS_FOUND": "Contains text that may be a secret",
       "BODY_TOO_COMPLEX": "Body is too complex",
       "CONFLICT": "Conflicted with an update on another screen",

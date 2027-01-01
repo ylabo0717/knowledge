@@ -100,9 +100,12 @@ export function DialogContent({
   return (
     <>
       <DialogBackdrop className="fixed inset-0 bg-fg/40" />
-      {/* UI SDK の層がポップオーバーの inset を消すので、真ん中に寄せる指定を書き直す */}
+      {/*
+        UI SDK の層がポップオーバーの inset を消すので、真ん中に寄せる指定を書き直す。
+        押したボタンが消えるとフォーカスはダイアログ自身に移る。操作する所ではないので、ブラウザーの枠線は出さない
+      */}
       <UiDialogContent
-        className={`fixed inset-0 mx-auto box-border grid ${SIZES[size]} grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] gap-3 rounded-card border border-border bg-bg text-start shadow-lg text-body whitespace-normal text-fg`}
+        className={`fixed inset-0 mx-auto box-border grid ${SIZES[size]} grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] gap-3 rounded-card border border-border bg-bg text-start shadow-lg text-body whitespace-normal text-fg outline-hidden`}
         {...props}
       >
         {children}

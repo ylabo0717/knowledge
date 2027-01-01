@@ -29,4 +29,16 @@ shots('react', async ({ page, writer, main, t, sample, notes, shoot }) => {
       .getByRole('button', { name: t.QuoteButton.comment, exact: true })
       .and(page.locator('[aria-keyshortcuts]')),
   ]);
+
+  await page.getByRole('button', { name: t.SuggestEdit.open, exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: t.SuggestEdit.title });
+  const replacement = dialog.getByRole('textbox', { name: t.SuggestEdit.replacement });
+  const reason = dialog.getByRole('textbox', { name: t.SuggestEdit.reason });
+  await replacement.fill(sample.edit.replacement);
+  await reason.fill(sample.edit.reason);
+  await shoot('suggest', dialog, [
+    replacement,
+    reason,
+    dialog.getByRole('button', { name: t.SuggestEdit.send }),
+  ]);
 });

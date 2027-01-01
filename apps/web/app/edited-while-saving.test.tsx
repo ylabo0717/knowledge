@@ -266,6 +266,7 @@ const DECIDED = [
   'app/login/login-form.tsx',
   'app/me/download-notes.tsx', // 別の枠に送る。失敗しても選択を保ち、閉じたら捨てる
   'app/notes/[id]/comments.tsx',
+  'app/notes/[id]/suggest-edit.tsx', // 送っている間は書かせない
   'app/notes/note-relations.tsx',
   'app/notes/publish-dialog.tsx',
   'app/saved-searches.tsx',

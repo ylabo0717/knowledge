@@ -28,6 +28,24 @@ After you post, the quote links to the full version you quoted. It also shows th
 
 If a passage appears more than once, you can still select the quote to jump to the original passage if the only change is an addition at the end and the original location is clear. If the passage has changed, follow the link to the version you quoted.
 
+## Suggest an edit
+
+You can send the author a fix for a typo or a hard-to-read sentence. The published note doesn't change when you send it.
+
+Select the text you want to fix, then select **Suggest edit**.
+
+![The “Suggest an edit” window, with numbers on “Suggested text”, “Reason (optional)” and “Send suggested edit”](/manual/en/react-suggest.png)
+
+1. The selected text is already filled in. Change it to what you suggest.
+2. If it helps, enter a reason.
+3. Select **Send suggested edit**.
+
+Only the note's owner and co-editors can see your suggested edit, along with your display name. They decide whether to apply it in the editor, under **Suggested edits**.
+
+To see the result, open **Your suggested edits** under the note's title. Until the author decides, you can select **Withdraw** to take it back.
+
+You can suggest edits to text inside a single paragraph or list item, without formatting or links. For headings, tables, and code, leave a comment instead.
+
 ## Reply to a comment
 
 ![Reply button below a comment](/manual/en/react-reply.png)
@@ -50,5 +68,5 @@ You can now search for the note using the words you added. Only the owner can fi
 
 ## Troubleshooting
 
-- If the comment field is missing, the author has turned off comments for the note.
+- If the comment field is missing, the author has turned off comments and suggested edits for the note.
 - If you're unsure whether your comment went through, select **Comment** again without reloading the page. The same comment won't be posted twice.

@@ -36,8 +36,42 @@ export function Textarea({
   );
 }
 
-/** 題に入れられる文字にする。改行は前後の空白ごと 1 つの空白にし、保存できない文字は取り除く */
-const titleText = (text: string) => toStorableText(text).replace(/\s*[\r\n]+\s*/g, ' ');
+/** 1 行だけの文にする。改行は前後の空白ごと 1 つの空白にし、保存できない文字は取り除く */
+const oneLine = (text: string) => toStorableText(text).replace(/\s*[\r\n]+\s*/g, ' ');
+
+/** 入れた文を 1 行にして渡す onValueChange */
+const keepOneLine =
+  (
+    onValueChange: (text: string) => void,
+  ): NonNullable<ComponentProps<typeof UiTextarea>['onValueChange']> =>
+  (value, { event }) => {
+    const text = oneLine(value);
+    const field = event?.target;
+    if (text !== value && field instanceof HTMLTextAreaElement) {
+      // 描き直しに任せるとカーソルが末尾へ飛ぶので、先に欄を書き換えて元の位置へ戻す
+      const caret = oneLine(value.slice(0, field.selectionStart)).length;
+      field.value = text;
+      field.setSelectionRange(caret, caret);
+    }
+    onValueChange(text);
+  };
+
+/** 長い文は折り返して全部見せるが、改行は入れさせない欄。貼り付けた改行は空白にし、Enter では何もしない */
+export function OneLineTextarea({
+  onValueChange,
+  ...props
+}: Omit<ComponentProps<typeof Textarea>, 'onValueChange' | 'onSubmit' | 'submitShortcut'> & {
+  onValueChange: (text: string) => void;
+}) {
+  return (
+    <Textarea
+      submitShortcut="enter"
+      onSubmit={() => {}}
+      onValueChange={keepOneLine(onValueChange)}
+      {...props}
+    />
+  );
+}
 
 /**
  * 書く画面の題。枠を付けず大きな太字にし、入力しているときだけ下線でどこにいるかを示す。
@@ -61,7 +95,7 @@ export function TitleInput({
   const [started, setStarted] = useState(typed === undefined);
   const start = useEffectEvent(() => {
     if (typed === undefined) return;
-    onValueChange(titleText(shown() ?? typed));
+    onValueChange(oneLine(shown() ?? typed));
     setStarted(true);
   });
   useEffect(() => start(), []);
@@ -75,17 +109,7 @@ export function TitleInput({
       autoResize
       submitShortcut="enter"
       onSubmit={onEnter}
-      onValueChange={(value, { event }) => {
-        const title = titleText(value);
-        const field = event?.target;
-        if (title !== value && field instanceof HTMLTextAreaElement) {
-          // 描き直しに任せるとカーソルが末尾へ飛ぶので、先に欄を書き換えて元の位置へ戻す
-          const caret = titleText(value.slice(0, field.selectionStart)).length;
-          field.value = title;
-          field.setSelectionRange(caret, caret);
-        }
-        onValueChange(title);
-      }}
+      onValueChange={keepOneLine(onValueChange)}
       {...props}
     />
   );

@@ -6,15 +6,23 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
-const api = vi.hoisted(() => ({ create: vi.fn(), list: vi.fn(), revisions: vi.fn() }));
+const api = vi.hoisted(() => ({
+  create: vi.fn(),
+  list: vi.fn(),
+  revisions: vi.fn(),
+  suggest: vi.fn(),
+  refresh: vi.fn(),
+}));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: api.refresh }) }));
 vi.mock('../../../lib/api', () => ({
   browserApi: {
     comments: { create: api.create, list: api.list },
     revisions: { get: api.revisions },
+    readerSuggestions: { create: api.suggest },
   },
 }));
 
+import { ORPCError } from '@orpc/client';
 import type { CommentThread } from '../../../lib/api';
 import { COMMENTS_ID } from '../../../lib/note-sections';
 import { Comments } from './comments';
@@ -59,6 +67,7 @@ const show = (
   acceptsComments = true,
   body = BODY,
   mode: 'visible' | 'hidden' = 'visible',
+  { revision = 3, suggestsTo = 'n-1' as string | null } = {},
 ) =>
   act(async () =>
     root.render(
@@ -73,7 +82,11 @@ const show = (
                 // biome-ignore lint/security/noDangerouslySetInnerHtml: テストの本文
                 dangerouslySetInnerHTML={{ __html: body }}
               />
-              {acceptsComments && <QuoteButton revision={3} />}
+              <QuoteButton
+                revision={revision}
+                acceptsComments={acceptsComments}
+                suggestsTo={suggestsTo === null ? null : { noteId: suggestsTo, writer: 'u-1' }}
+              />
               <h2 id={COMMENTS_ID}>コメント</h2>
               <Comments
                 noteId="n-1"
@@ -89,11 +102,16 @@ const show = (
   );
 
 /** node の中を選び、ブラウザーが知らせるのと同じく selectionchange を送る。null なら選択を解く */
-const select = (node: Node | null) =>
+/** node の文をすべて選ぶ。range を渡せば、その中の start 文字目から end 文字目の前まで */
+const select = (node: Node | null, range: readonly number[] = []) =>
   act(async () => {
     const selection = document.getSelection();
     selection?.removeAllRanges();
     if (node) selection?.selectAllChildren(node);
+    const [start, end] = range;
+    if (node?.firstChild && start !== undefined && end !== undefined) {
+      selection?.setBaseAndExtent(node.firstChild, start, node.firstChild, end);
+    }
     document.dispatchEvent(new Event('selectionchange'));
   });
 const pointer = (type: string, target: Element = document.body) =>
@@ -110,6 +128,16 @@ const paragraph = (index: number) => {
   return found;
 };
 
+/** 欄に value を打つ */
+const write = (field: HTMLTextAreaElement | null, value: string) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
+      field,
+      value,
+    );
+    field?.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('matchMedia', () => ({
@@ -119,7 +147,7 @@ beforeEach(() => {
   }));
   vi.stubGlobal('visualViewport', null);
   vi.stubGlobal('scrollBy', () => {});
-  for (const mock of [api.create, api.list, api.revisions]) mock.mockReset();
+  for (const mock of Object.values(api)) mock.mockReset();
   // jsdom は文字の位置を測れず、送れない
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
   Range.prototype.getBoundingClientRect = () => new DOMRect();
@@ -396,4 +424,131 @@ it('同文の2つ目を引用後、末尾に段落を足しただけなら後の
   expect(document.querySelector('article [role=status] a')?.textContent).toBe(
     '引用元: バージョン 2 の全文',
   );
+});
+
+it('「修正を提案」は、提案できる人が、直せる文を選んだときだけ並べる', async () => {
+  await show([], true, `${BODY}\n<h2>節</h2>`);
+  await select(paragraph(1));
+  expect(button('修正を提案')).toBeDefined();
+  expect(document.querySelector('[role=status]')?.textContent).toBe(
+    '選んだ文にコメントするか、修正を提案できます（Alt+F10 でボタンに移動）',
+  );
+  // 見出しと、太字をまたぐ文は、コメントだけ
+  for (const node of [document.querySelector('.note-body h2'), paragraph(0)]) {
+    await select(node);
+    expect(button('コメント')).toBeDefined();
+    expect(button('修正を提案')).toBeUndefined();
+  }
+  await show([], true, BODY, 'visible', { suggestsTo: null });
+  await select(paragraph(1));
+  expect(button('コメント')).toBeDefined();
+  expect(button('修正を提案')).toBeUndefined();
+});
+
+it('修正を提案している間に公開し直されていたら、書いたものを残して本文を読み直し、もう一度押すと最新の版へ送る', async () => {
+  api.suggest.mockRejectedValue(
+    new ORPCError('REVISION_CHANGED', { defined: true, status: 409, data: { revision: 4 } }),
+  );
+  await show();
+  await select(paragraph(1));
+  await press('修正を提案');
+  const field = () => document.querySelector<HTMLTextAreaElement>('[role=dialog] textarea');
+  await write(field(), '版 2 は金曜に出す。');
+  await press('修正提案を送る');
+  expect(text()).toContain('ノートが更新されたため、送っていません。');
+  expect(field()?.value).toBe('版 2 は金曜に出す。');
+  expect(api.refresh).toHaveBeenCalledOnce();
+  await show([], true, BODY, 'visible', { revision: 4 });
+  await press('修正提案を送る');
+  expect(api.suggest.mock.calls.map(([input]) => input.revision)).toEqual([3, 4]);
+});
+
+it('選んだ文が公開し直しで消え、別の文の一部にだけ残っても、書きかけをそこへ付け替えない。自分で選べば続きを書ける', async () => {
+  const body = (...texts: string[]) => texts.map((t) => `<p>${t}</p>`).join('\n');
+  await show([], true, body('前。', '確認', '後。'));
+  const field = () => document.querySelector<HTMLTextAreaElement>('[role=dialog] textarea');
+  await select(paragraph(1));
+  await press('修正を提案');
+  await write(field(), '点検');
+  await show([], true, body('別の。', '再確認が要る。'), 'visible', { revision: 4 });
+  await press('修正提案を送る');
+  expect(
+    api.suggest.mock.calls.map(([input]) => [input.prefix, input.exact, input.suffix]),
+  ).toEqual([['前。\n', '確認', '\n後。']]);
+  expect(field()?.value).toBe('点検');
+  await write(field(), '点検する');
+  await press('閉じる');
+
+  // 前の文字が違い、自動では付け替えない所
+  await show([], true, body('別の。', '再確認'), 'visible', { revision: 5 });
+  await select(paragraph(1), [1, 3]);
+  await press('修正を提案');
+  expect(field()?.value).toBe('点検する');
+});
+
+it.each([
+  ['どちらも分からなくなる', ['別。', '再確認が要る。'], [1, 1, 3]],
+  ['どちらも同じ所だけが残る', ['前。', '確認', '後。'], [1]],
+] as const)(
+  '同じ文の 2 か所に書いたものは、公開し直されて場所を見分けられなくなっても、どちらも残る: %s',
+  async (_, left, chosen) => {
+    const body = (texts: readonly string[]) => texts.map((t) => `<p>${t}</p>`).join('\n');
+    await show([], true, body(['前。', '確認', '中。', '確認', '後。']));
+    const field = () => document.querySelector<HTMLTextAreaElement>('[role=dialog] textarea');
+    for (const [at, text] of [
+      [1, '点検 1'],
+      [3, '点検 2'],
+    ] as const) {
+      await select(paragraph(at));
+      await press('修正を提案');
+      await write(field(), text);
+      await press('閉じる');
+    }
+    await show([], true, body(left), 'visible', { revision: 4 });
+    api.suggest.mockImplementation(async ({ exact, replacement, reason }) => ({
+      ...{ original: exact, replacement, reason, status: 'open' },
+    }));
+    const [at, ...range] = chosen;
+    const seen: (string | undefined)[] = [];
+    for (let i = 0; i < 2; i++) {
+      await select(paragraph(at), range);
+      await press('修正を提案');
+      seen.push(field()?.value);
+      await press('修正提案を送る');
+      await press('閉じる');
+    }
+    expect(seen.sort()).toEqual(['点検 1', '点検 2']);
+  },
+);
+
+it('公開し直された本文で前後の文が変わっても、書いたものを同じ文に付けたまま、いまの前後の文字で送り直す', async () => {
+  api.suggest.mockRejectedValue(
+    new ORPCError('REVISION_CHANGED', { defined: true, status: 409, data: { revision: 4 } }),
+  );
+  await show();
+  const field = () => document.querySelector<HTMLTextAreaElement>('[role=dialog] textarea');
+  const open = async () => {
+    await select(paragraph(1));
+    await press('修正を提案');
+  };
+  await open();
+  await write(field(), '版 2 は金曜に出す。');
+  await press('修正提案を送る');
+  const edited = '<p>版 1 は出した。</p>\n<p>版 2 は木曜に出す。</p>\n<p>追記。</p>';
+  await show([], true, edited, 'visible', { revision: 4 });
+  expect(field()?.value).toBe('版 2 は金曜に出す。');
+  await press('修正提案を送る');
+  expect(
+    api.suggest.mock.calls.map(([input]) => [input.revision, input.prefix, input.suffix]),
+  ).toEqual([
+    [3, '版 1 は金曜に出す。\n', ''],
+    [4, '版 1 は出した。\n', '\n追記。'],
+  ]);
+
+  // 閉じている間に公開し直されても、選び直せば続きを書ける
+  await press('閉じる');
+  await show([], true, `<p>冒頭。</p>\n${edited}`, 'visible', { revision: 5 });
+  await show([], true, edited.replace('出した', '終わった'), 'visible', { revision: 6 });
+  await open();
+  expect(field()?.value).toBe('版 2 は金曜に出す。');
 });

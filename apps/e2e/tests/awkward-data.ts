@@ -245,6 +245,8 @@ async function readableFiles(page: Page) {
 export interface Places {
   book: string;
   note: string;
+  /** ほかの人のノート。修正提案を送ってある */
+  theirs: string;
   draft: string;
   attachment: string;
   pdf: string;
@@ -417,6 +419,16 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
     data: { name: UNBROKEN, scopes: ['notes:write', 'notes:suggest'], expiresInDays: 1 },
   });
   await suggestAwkwardly(owner, note, token.secret);
+  await call(owner, 'POST', `/notes/${theirs}/reader-suggestions`, {
+    data: {
+      exact: UNBROKEN,
+      prefix: '控えを取る。\n',
+      suffix: ' の控え。',
+      revision: 2,
+      replacement: `${UNBROKEN}_${UNBROKEN}`,
+      reason: LONG_URL,
+    },
+  });
   const attachment = await attachHtml(owner, `${UNBROKEN}.html`);
   // 検索・フィード・通知にはジョブ処理があとから入れるので、すべて出るまで待つ
   await expect(async () => {
@@ -461,6 +473,7 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
   return {
     book: books[0]?.id ?? '',
     note,
+    theirs,
     draft: untitled[0]?.id ?? '',
     attachment: attachment.id,
     pdf: pdf.id,

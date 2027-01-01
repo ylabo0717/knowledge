@@ -18,7 +18,7 @@ interface Change extends NoteSetting {
   failure: string | null;
 }
 
-/** 「コメントを受け付ける」のいまの値と、その切り替え */
+/** 「コメントと修正提案を受け付ける」のいまの値と、その切り替え */
 export interface CommentsSetting {
   acceptsComments: boolean;
   sending: boolean;
@@ -66,7 +66,7 @@ export function useCommentsSetting(
   };
 }
 
-/** 「コメントを受け付ける」のスイッチ。送っている間は、フォーカスを失わないよう押せるままにする（切り替えは送らない） */
+/** 「コメントと修正提案を受け付ける」のスイッチ。送っている間は、フォーカスを失わないよう押せるままにする（切り替えは送らない） */
 export function CommentsSwitch({
   setting,
   disabled,
@@ -89,7 +89,7 @@ export function CommentsSwitch({
   );
 }
 
-/** 読む画面のコメントの欄で、持ち主が切り替える「コメントを受け付ける」。終わったら画面を読み直し、書く欄を合わせる */
+/** 読む画面のコメントの欄で、持ち主が切り替える「コメントと修正提案を受け付ける」。終わったら画面を読み直し、書く欄を合わせる */
 export function CommentsControl({ id, acceptsComments }: NoteSetting) {
   const router = useRouter();
   const setting = useCommentsSetting({ id, acceptsComments }, () => router.refresh());
