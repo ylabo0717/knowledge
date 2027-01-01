@@ -19,6 +19,7 @@ import {
   MemoryNotificationRepository,
   MemoryObjectStorage,
   MemoryOperationRequestRepository,
+  MemoryReviewRepository,
   MemorySearchIndex,
   MemorySemanticIndex,
   MemorySessionRepository,
@@ -100,6 +101,7 @@ function setup({
     embedder,
     ...(semanticSearch && { minSimilarity: 0 }),
   });
+  const suggestions = new MemorySuggestionRepository(users, notes);
   const app = createApp({
     notes,
     attachments,
@@ -116,7 +118,8 @@ function setup({
     manual: new MemoryManualRepository(),
     follows: new MemoryFollowRepository(users),
     comments: new MemoryCommentRepository(users),
-    suggestions: new MemorySuggestionRepository(users, notes),
+    suggestions,
+    reviews: new MemoryReviewRepository(users, notes, suggestions),
     notifications: new MemoryNotificationRepository(),
     views: new MemoryNoteViewRepository(),
     usage: new MemoryUsageEventRepository(),

@@ -131,7 +131,7 @@ describe('API のエラーの説明', () => {
         expect(messages).toContain(shown);
     }
     expect(missing.sort()).toEqual([
-      // どれも、AI やスクリプトの要求だけに起きるか、画面が文を出さずに扱う
+      // どれも、AI やスクリプト、PC のプログラムの要求だけに起きるか、画面が文を出さずに扱う
       'HEADING_NOT_FOUND',
       'NOT_READY',
       'ORIGINAL_NOT_PLAIN',
@@ -139,6 +139,7 @@ describe('API のエラーの説明', () => {
       'PRECONDITION_REQUIRED',
       'RELATION_REFUSED',
       'REPLACEMENT_NOT_PLAIN',
+      'REVIEW_CLOSED',
       'REVISION_CHANGED',
       'SECRETS_FOUND',
       'SECRETS_REFUSED',

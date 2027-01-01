@@ -1165,6 +1165,22 @@ const replacementText = suggestedText.refine(
   DIRECTION_MARKS,
 );
 
+/** AI が案に添える説明 */
+const aiNotes = {
+  reason: suggestionNote(SUGGESTION_REASON_MAX_LENGTH).describe('直す理由'),
+  category: suggestionCategory
+    .nullable()
+    .default(null)
+    .describe(
+      'typo 誤字、readability 読みやすさ、beginner はじめて読む人への補い、accuracy 正確さ、consistency 用語や書き方のそろえ、link リンク、other ほか',
+    ),
+  priority: suggestionPriority.nullable().default(null),
+  evidence: suggestionNote(SUGGESTION_EVIDENCE_MAX_LENGTH)
+    .nullable()
+    .default(null)
+    .describe('根拠にしたもの（ノートの URL や資料の名前）'),
+};
+
 /** 登録する修正提案 */
 const newEditSuggestion = z
   .object({
@@ -1174,18 +1190,7 @@ const newEditSuggestion = z
       .describe('original を探す節の見出しの anchor。省けば本文全体から探す'),
     original: suggestedText.describe('直す文。下書きの Markdown のとおりに書く'),
     replacement: replacementText.describe('original の代わりに入れる文'),
-    reason: suggestionNote(SUGGESTION_REASON_MAX_LENGTH).describe('直す理由'),
-    category: suggestionCategory
-      .nullable()
-      .default(null)
-      .describe(
-        'typo 誤字、readability 読みやすさ、beginner はじめて読む人への補い、accuracy 正確さ、consistency 用語や書き方のそろえ、link リンク、other ほか',
-      ),
-    priority: suggestionPriority.nullable().default(null),
-    evidence: suggestionNote(SUGGESTION_EVIDENCE_MAX_LENGTH)
-      .nullable()
-      .default(null)
-      .describe('根拠にしたもの（ノートの URL や資料の名前）'),
+    ...aiNotes,
   })
   .strict()
   .refine(({ original, replacement }) => original !== replacement, {
@@ -1320,6 +1325,105 @@ export const readerSuggestion = editSuggestion
     /** 送ったときに読んでいた、公開中の版の番号 */
     revision: z.int(),
   });
+
+/** 編集画面から頼んだレビューの結果を受け取れる時間（分）。中核の REVIEW_TTL_MS と同じ */
+export const REVIEW_MINUTES = 15;
+/** レビューで、書き手が AI に添える指示の長さの上限 */
+export const REVIEW_INSTRUCTION_MAX_LENGTH = 1000;
+/** 1 回のレビューで受け取る指摘の数の上限 */
+export const REVIEW_ITEMS_MAX = 30;
+/** 指摘の、指している文と書き直した文の長さの上限。段落をまたぐ指摘も受け取るので、修正提案（SUGGESTION_TEXT_MAX_LENGTH）より長い */
+export const REVIEW_TEXT_MAX_LENGTH = 2000;
+
+/** レビューで見てほしいこと */
+export const reviewFocus = suggestionCategory.extract([
+  'typo',
+  'readability',
+  'beginner',
+  'accuracy',
+]);
+
+/**
+ * レビューの結果が得られなかったわけ。cli_not_found は PC に CLI がない、signed_out は CLI がログインしていない、usage_limit は使える量を
+ * 使い切った、timed_out は時間内に終わらなかった、invalid_output は答えを指摘として読めなかった、failed はほか
+ */
+export const reviewFailure = z.enum([
+  'cli_not_found',
+  'signed_out',
+  'usage_limit',
+  'timed_out',
+  'invalid_output',
+  'failed',
+]);
+
+/** レビューを頼む範囲。下書きの改行を LF にそろえた、UTF-16 の位置（修正提案の at と同じ数え方） */
+const reviewScope = z.object({ start: z.int().min(0), end: z.int().min(0) }).strict();
+
+/**
+ * 頼むレビュー。どの項目も省けない。省けるようにすると、範囲を送り忘れたときに、全文を AI に送ってしまう
+ */
+const newReview = z
+  .object({
+    agent: reviewAgent,
+    focus: z.array(reviewFocus).max(reviewFocus.options.length),
+    instruction: z.string().trim().min(1).max(REVIEW_INSTRUCTION_MAX_LENGTH).nullable(),
+    /** 全文なら null */
+    scope: reviewScope.nullable(),
+  })
+  .strict();
+
+/** 編集画面から、自分の PC の AI に頼んだレビュー */
+export const review = z.object({
+  id: z.string(),
+  agent: reviewAgent,
+  focus: z.array(reviewFocus),
+  instruction: z.string().nullable(),
+  /** 頼んだときの下書きの version */
+  baseVersion: z.int(),
+  /** 頼んだ範囲。全文なら null */
+  scope: reviewScope.nullable(),
+  createdAt: z.iso.datetime(),
+  /** 結果を受け取れる期限 */
+  expiresAt: z.iso.datetime(),
+  /** running から一度だけ、ほかのどれかに進む */
+  state: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('running') }),
+    /** 結果が届いた。suggested は一覧に出ている案になった指摘の数、refused は案にしなかった指摘の数 */
+    z.object({
+      kind: z.literal('done'),
+      at: z.iso.datetime(),
+      suggested: z.int(),
+      refused: z.int(),
+    }),
+    z.object({ kind: z.literal('failed'), at: z.iso.datetime(), failure: reviewFailure }),
+    /** 本人が取り消したか、同じノートで頼み直した */
+    z.object({ kind: z.literal('canceled'), at: z.iso.datetime() }),
+    /** 結果が届かないまま、expiresAt を過ぎた */
+    z.object({ kind: z.literal('expired') }),
+  ]),
+});
+
+/** AI に渡す原稿。頼んだ範囲の文だけで、ノートの ID・題・前後の文は入れない */
+export const reviewManuscript = review
+  .pick({ agent: true, focus: true, instruction: true })
+  .extend({ text: z.string() });
+
+/** AI の指摘 1 件。original は原稿にある文で、原稿全体への指摘なら null。replacement は書き直した文で、案がなければ null */
+const reviewItem = z
+  .object({
+    original: z.string().max(REVIEW_TEXT_MAX_LENGTH).nullable(),
+    replacement: z.string().max(REVIEW_TEXT_MAX_LENGTH).nullable(),
+    ...aiNotes,
+  })
+  .strict();
+
+/** PC の側が届けるレビューの結果 */
+export const reviewResult = z.discriminatedUnion('kind', [
+  z
+    .object({ kind: z.literal('reviewed'), items: z.array(reviewItem).max(REVIEW_ITEMS_MAX) })
+    .strict(),
+  z.object({ kind: z.literal('failed'), failure: reviewFailure }).strict(),
+]);
 
 /** 自分のひな形にするノートに付けるタグ。書く画面の挿入の候補に並び、未完了タスク（GET /me/tasks）には出ない */
 export const TEMPLATE_TAG = 'ひな形';
@@ -3505,6 +3609,18 @@ const errors = {
       reason: z.enum(['changed', 'ambiguous', 'not_plain', ...relationProblemReason.options]),
     }),
   },
+  REVIEW_NOT_FOUND: {
+    status: 404,
+    message: 'レビューの依頼が見つからないか、下書きを閲覧する権限がありません',
+  },
+  REVIEW_SCOPE_INVALID: {
+    status: 422,
+    message: 'レビューする文がありません。本文を書くか、範囲を選び直してください。',
+  },
+  REVIEW_CLOSED: {
+    status: 409,
+    message: 'このレビューの依頼は、すでに終わったか、取り消されたか、期限が切れています。',
+  },
   NOTE_IS_PRIVATE: {
     status: 409,
     message:
@@ -4055,7 +4171,12 @@ export type OperationAuth =
   /** 管理者のログインのセッションか、scope を持つ API トークン。漏れたトークンで管理できないよう、利用状況の統計を読む usage:read だけに限る */
   | { kind: 'adminOrToken'; scope: 'usage:read' }
   /** 画面サーバーだけ（WEB_READER_SECRET）。外部向けの操作ではないので OpenAPI に載せない */
-  | { kind: 'webServer' };
+  | { kind: 'webServer' }
+  /**
+   * 編集画面から頼んだレビュー 1 件だけに使える秘密の値。書き手の PC で結果を待つプログラムに渡す。その依頼の原稿を読むことと、結果を届けることだけが
+   * でき、頼んだ人のほかの権限は持たない。外部向けの操作ではないので OpenAPI に載せない
+   */
+  | { kind: 'reviewGrant' };
 
 /** 認証の条件を決めた手続きの起点。契約の手続きは oc から直接作らず、必ず下のどれかから作る */
 const withAuth = <const TAuth extends OperationAuth>(auth: TAuth) => oc.$meta({ auth });
@@ -4105,6 +4226,11 @@ const recentAdminOnly = withAuth({ kind: 'admin', recentLogin: true }).errors({
 });
 const usageReader = withAuth({ kind: 'adminOrToken', scope: 'usage:read' });
 const webServerOnly = withAuth({ kind: 'webServer' });
+const reviewGrantOnly = withAuth({ kind: 'reviewGrant' }).errors({
+  UNAUTHORIZED: errors.UNAUTHORIZED,
+  REVIEW_NOT_FOUND: errors.REVIEW_NOT_FOUND,
+  REVIEW_CLOSED: errors.REVIEW_CLOSED,
+});
 
 /**
  * 書いた人のユーザー ID を添えるヘッダー。画面が、開いたままの書く欄から送るときに付ける。
@@ -6168,6 +6294,105 @@ export const contract = {
       })
       .input(z.object({ id: z.string(), suggestionId: z.string() }))
       .output(readerSuggestion),
+  },
+
+  reviews: {
+    start: sessionOnly
+      .route({
+        method: 'POST',
+        path: '/notes/{id}/reviews',
+        // バージョン番号をヘッダーで受け取るため、パスとヘッダーを分けて受け取る
+        inputStructure: 'detailed',
+        successStatus: 201,
+        summary: '自分の PC の AI に頼むレビューの開始',
+        description: `編集画面から、書き手の PC で動く AI の CLI（agent）に、下書きの全文（scope が null）か選んだ範囲のレビューを頼む。サーバーは AI を呼ばず、頼んだときの本文の写しを預かり、依頼（review）と、その依頼だけに使える秘密の値（secret）を返す。secret を返すのはここだけで、PC の側のプログラムが、原稿を読んで結果を届けるのに ${REVIEW_MINUTES} 分のあいだ使う。下書きは変えず、version も進めない。結果の指摘は POST /notes/{id}/edit-suggestions の案と同じ一覧に入り、書き手が 1 件ずつ決める。1 人が 1 つのノートで頼んでおけるレビューは 1 つで、頼み直すと前のものは取り消される。If-Match に、見ている下書きの version を付ける。なければ 428、下書きが変わっていれば 409 CONFLICT で data.current にいまの下書きを返す。範囲が本文の外にあるか、空白しか含まなければ 422 REVIEW_SCOPE_INVALID。まだ決めていない AI の案が ${OPEN_SUGGESTIONS_MAX} 件あれば 422 TOO_MANY_SUGGESTIONS。画面のログインのセッションだけで使え、Bearer トークンは 403。持ち主と共同編集者だけで、ほかの人とゴミ箱のノートは 404`,
+        tags: ['suggestions'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        NOT_FOUND: errors.NOT_FOUND,
+        CONFLICT: errors.CONFLICT,
+        PRECONDITION_REQUIRED: errors.PRECONDITION_REQUIRED,
+        REVIEW_SCOPE_INVALID: errors.REVIEW_SCOPE_INVALID,
+        PARAGRAPHS_UNAVAILABLE: {
+          status: 422,
+          message: '本文が長すぎるか複雑すぎるため、レビューを頼めません。ノートを分けてください。',
+        },
+        TOO_MANY_SUGGESTIONS: {
+          status: 422,
+          message: `まだ決めていない AI の提案が ${OPEN_SUGGESTIONS_MAX} 件あるため、レビューを頼めません。反映するか見送って、数を減らしてください。`,
+        },
+      })
+      .input(
+        z.object({
+          params: z.object({ id: z.string() }),
+          headers: z.object({ 'if-match': versionTag.optional() }),
+          body: newReview,
+        }),
+      )
+      .output(z.object({ review, secret: z.string() })),
+
+    latest: sessionOnly
+      .route({
+        method: 'GET',
+        path: '/notes/{id}/review',
+        summary: '自分が頼んだ、いちばん新しいレビュー',
+        description:
+          'このノートで自分が頼んだレビューのうち、いちばん新しいもの。頼んでいないか、結果が届かないまま期限が切れて消えていれば null。ほかの書き手が頼んだものと、secret は返さない。画面のログインのセッションだけで使え、Bearer トークンは 403。下書きを読めるのは持ち主と共同編集者だけで、ほかの人とゴミ箱のノートは 404',
+        tags: ['suggestions'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        NOT_FOUND: errors.NOT_FOUND,
+      })
+      .input(z.object({ id: z.string() }))
+      .output(z.object({ review: review.nullable() })),
+
+    cancel: sessionOnly
+      .route({
+        method: 'POST',
+        path: '/notes/{id}/reviews/{reviewId}/cancel',
+        summary: '頼んだレビューの取り消し',
+        description:
+          '自分が頼んだ、まだ結果の届いていないレビューを取り消し、いまの依頼を返す。あとから届いた結果は受け取らない。もう終わっているか期限が切れていれば、変えずに 200 でいまの依頼を返す。ほかの人が頼んだもの、ない依頼、下書きを読めなくなったノートとゴミ箱のノートは 404。画面のログインのセッションだけで使え、Bearer トークンは 403',
+        tags: ['suggestions'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        REVIEW_NOT_FOUND: errors.REVIEW_NOT_FOUND,
+      })
+      .input(z.object({ id: z.string(), reviewId: z.string() }))
+      .output(review),
+
+    manuscript: reviewGrantOnly
+      .route({
+        method: 'GET',
+        path: '/reviews/{reviewId}/manuscript',
+        // 秘密の値がこの依頼のものかを認証で確かめるので、result と同じ所に reviewId を受け取る
+        inputStructure: 'detailed',
+        summary: 'レビューの原稿（書き手の PC のプログラム専用）',
+        description:
+          '頼まれた範囲の文と、依頼先・観点・指示だけを返す。Authorization: Bearer に、レビューを頼んだときの secret を送る。頼んだ人が無効になっていれば 401、ほかの依頼の secret か、頼んだ人が下書きを読めなくなっていれば 404、終わったか取り消されたか期限が切れた依頼は 409 REVIEW_CLOSED',
+        tags: ['internal'],
+      })
+      .input(z.object({ params: z.object({ reviewId: z.string() }) }))
+      .output(reviewManuscript),
+
+    result: reviewGrantOnly
+      .route({
+        method: 'POST',
+        path: '/reviews/{reviewId}/result',
+        inputStructure: 'detailed',
+        summary: 'レビューの結果の受け取り（書き手の PC のプログラム専用）',
+        description:
+          '指摘を、頼まれた範囲の文と照らして下書きへの提案にし、依頼を終え、終えた依頼を返す。下書きは変えない。範囲にない文への指摘や、書き手がもう決めた提案と同じ指摘は提案にせず、数（refused）だけを返す。もう結果の届いた依頼に送り直すと、何も足さずに先の結果を返す。認証と、断るときの答えは GET /reviews/{reviewId}/manuscript と同じ',
+        tags: ['internal'],
+      })
+      .input(z.object({ params: z.object({ reviewId: z.string() }), body: reviewResult }))
+      .output(review),
   },
 
   attachments: {

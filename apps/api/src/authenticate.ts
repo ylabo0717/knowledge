@@ -3,9 +3,11 @@ import { type OperationAuth, otherUser, recentLoginRequired } from '@knowledge/c
 import {
   authenticateSession,
   authenticateToken,
+  authorizeReview,
   type Clock,
   hasRecentLogin,
   hasScope,
+  type ReviewGrant,
   type SessionViewer,
   type TokenScope,
   type TokenViewer,
@@ -267,4 +269,36 @@ export const webReader =
     const secret = bearerSecret(context.authorization);
     if (secret === null || !isWebReaderSecret(deps, secret)) throw errors.UNAUTHORIZED();
     return next();
+  };
+
+/**
+ * 編集画面から頼んだレビューの、原稿を読んで結果を届ける手続きの認証。Bearer の値を、パスの reviewId の依頼だけに使える秘密の値として確かめ、
+ * 認めた依頼を context.grant に入れる。人の権限を持たないので context.viewer は入れない（ほかの手続きでは signedIn が、ただの使えない値として断る）
+ */
+export const reviewGrant =
+  (deps: Pick<AppDeps, 'reviews' | 'notes'>) =>
+  async <TOutput>(
+    {
+      context,
+      next,
+      errors,
+    }: {
+      context: RequestContext;
+      procedure: ProcedureWith<{ kind: 'reviewGrant' }>;
+      next: MiddlewareNextFn<TOutput>;
+      errors: { UNAUTHORIZED: () => Error; REVIEW_NOT_FOUND: () => Error };
+    },
+    input: { params: { reviewId: string } },
+  ): Promise<MiddlewareResult<{ grant: ReviewGrant }, TOutput>> => {
+    const secret = bearerSecret(context.authorization);
+    if (secret === null) throw errors.UNAUTHORIZED();
+    const result = await authorizeReview(deps, secret, input.params.reviewId);
+    switch (result.kind) {
+      case 'granted':
+        return next({ context: { grant: result.grant } });
+      case 'unauthorized':
+        throw errors.UNAUTHORIZED();
+      case 'not_found':
+        throw errors.REVIEW_NOT_FOUND();
+    }
   };

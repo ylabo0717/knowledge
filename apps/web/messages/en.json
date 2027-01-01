@@ -47,6 +47,8 @@
     "SUGGESTION_NOT_FOUND": "This suggestion doesn't exist, or you don't have permission to view it",
     "SUGGESTION_CLOSED": "This suggestion was already applied, declined, or withdrawn.",
     "SUGGESTION_OUTDATED": "The draft or the other note changed after this suggestion was made, so it can't be applied as is. Nothing was changed. Check the current draft.",
+    "REVIEW_NOT_FOUND": "This review doesn't exist, or you don't have permission to view the draft",
+    "REVIEW_SCOPE_INVALID": "There's no text to review. Write some text, or select a different range.",
     "NOTE_IS_PRIVATE": "You can't apply a reader's suggestion to the draft while the note is private. Nothing was changed.",
     "NOTE_PRIVATE": "You can't add co-editors to a private note. Change its visibility, and then try again.",
     "NOTE_TRASHED": "This note was already created and then moved to trash. To continue, restore it from the trash.",

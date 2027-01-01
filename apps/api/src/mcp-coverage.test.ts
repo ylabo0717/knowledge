@@ -69,6 +69,10 @@ const DECIDED_BY_WRITER = { excluded: '書き手が画面で決めるので、�
 const SENT_BY_READER = {
   excluded: '読んだ人が画面で選んで送るもので、API の口もログインのセッションだけ',
 };
+const ASKED_BY_WRITER = {
+  excluded:
+    '書き手が編集画面から、自分の PC の AI に頼むもの。MCP につながる AI は、読んだ下書きへの案を create_suggestion で直に出せる',
+};
 const OWN_TASK_MARKS = {
   excluded:
     '読む人が画面で、自分のためだけに付ける印。AI が付けると、済んでいないことが済んだように見える',
@@ -255,6 +259,9 @@ const coverage: Record<string, Coverage> = {
   'readerSuggestions.create': SENT_BY_READER,
   'readerSuggestions.list': SENT_BY_READER,
   'readerSuggestions.withdraw': SENT_BY_READER,
+  'reviews.start': ASKED_BY_WRITER,
+  'reviews.latest': ASKED_BY_WRITER,
+  'reviews.cancel': ASKED_BY_WRITER,
   'notes.insights': { tool: 'get_note_insights', calls: [{ id }] },
   'notes.backlinks': { tool: 'get_backlinks', calls: [{ id }] },
   'notes.connections': {
@@ -737,9 +744,9 @@ describe('API と MCP の対応表', () => {
     expect(marked.toSorted()).toEqual(requestableOperation.options.toSorted());
   });
 
-  it('画面サーバーだけの操作のほかは、どれも対応を決めてある', () => {
+  it('画面サーバーか書き手の PC のプログラムだけが使う操作のほかは、どれも対応を決めてある', () => {
     const needed = [...operations]
-      .filter(([, { auth }]) => auth.kind !== 'webServer')
+      .filter(([, { auth }]) => !['webServer', 'reviewGrant'].includes(auth.kind))
       .map(([name]) => name);
     expect(Object.keys(coverage).toSorted()).toEqual(needed.toSorted());
   });

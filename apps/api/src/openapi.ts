@@ -47,8 +47,13 @@ const securitySchemes = {
 
 type SecurityRequirement = { [scheme in keyof typeof securitySchemes]?: string[] };
 
+/** knowledge の部品（画面サーバーと、書き手の PC でレビューの結果を待つプログラム）だけが使う操作の認証。外のシステムに約束しないので載せない */
+type InternalAuth = Extract<OperationAuth, { kind: 'webServer' | 'reviewGrant' }>;
+const isInternal = (auth: OperationAuth): auth is InternalAuth =>
+  auth.kind === 'webServer' || auth.kind === 'reviewGrant';
+
 /** 並びのどれか 1 つを満たせばよい。認証の要らない操作は空にする */
-function securityOf(auth: Exclude<OperationAuth, { kind: 'webServer' }>): SecurityRequirement[] {
+function securityOf(auth: Exclude<OperationAuth, InternalAuth>): SecurityRequirement[] {
   switch (auth.kind) {
     case 'none':
       return [];
@@ -145,14 +150,14 @@ export async function generateOpenApi(serverUrl: string) {
     servers: [{ url: serverUrl }],
     components: { securitySchemes },
     customErrorResponseBodySchema: problemJsonSchema,
-    filter: ({ contract: procedure }) => authOf(procedure).kind !== 'webServer',
+    filter: ({ contract: procedure }) => !isInternal(authOf(procedure)),
   });
   const operations = doc.paths as Record<string, Record<string, GeneratedOperation>>;
   traverseContractProcedures({ path: [], router: documented }, ({ contract: procedure }) => {
     const auth = authOf(procedure);
     const { method = '', path = '' } = procedure['~orpc'].route;
     const operation = operations[path]?.[method.toLowerCase()];
-    if (auth.kind === 'webServer' || operation === undefined) return;
+    if (isInternal(auth) || operation === undefined) return;
     operation.security = securityOf(auth);
     if (path === ownNotesZip['~orpc'].route.path && operation.requestBody) {
       const json = operation.requestBody.content['application/json'];
