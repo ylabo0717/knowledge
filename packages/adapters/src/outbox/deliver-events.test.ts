@@ -16,6 +16,7 @@ import { uuidV7Ids } from '../ids/uuidv7.js';
 import { MemoryLikeRepository } from '../likes/memory.js';
 import { MemoryLinkCardRepository } from '../link-cards/memory.js';
 import { MemoryNotificationRepository } from '../notifications/memory.js';
+import { MemoryReviewRepository } from '../reviews/memory.js';
 import { MemorySearchIndex } from '../search/memory.js';
 import { MemorySemanticIndex } from '../search/semantic-memory.js';
 import { MemorySuggestionRepository } from '../suggestions/memory.js';
@@ -57,6 +58,7 @@ function setup() {
   const notifications = new MemoryNotificationRepository();
   const comments = new MemoryCommentRepository(users, events);
   const outbox = new MemoryEventOutbox(events, clock);
+  const suggestions = new MemorySuggestionRepository(users, { forSuggestion: () => null });
   const deps = {
     outbox,
     notes: {
@@ -76,7 +78,8 @@ function setup() {
     bookmarks: new MemoryBookmarkRepository(),
     follows: new MemoryFollowRepository(users),
     comments,
-    suggestions: new MemorySuggestionRepository(users, { forSuggestion: () => null }),
+    suggestions,
+    reviews: new MemoryReviewRepository(users, { forSuggestion: () => null }, suggestions),
     views: new MemoryNoteViewRepository(),
     linkCards: new MemoryLinkCardRepository(),
     webOrigin: 'https://knowledge.example.com',

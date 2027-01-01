@@ -23,6 +23,7 @@ import {
   PostgresNoteViewRepository,
   PostgresNotificationRepository,
   PostgresOperationRequestRepository,
+  PostgresReviewRepository,
   PostgresSearchIndex,
   PostgresSemanticIndex,
   PostgresSessionRepository,
@@ -132,6 +133,7 @@ async function main() {
   const follows = new PostgresFollowRepository(db);
   const comments = new PostgresCommentRepository(db);
   const suggestions = new PostgresSuggestionRepository(db);
+  const reviews = new PostgresReviewRepository(db);
   const views = new PostgresNoteViewRepository(db);
   const usage = new PostgresUsageEventRepository(db);
   const usageStats = new PostgresUsageStatsRepository(db);
@@ -194,6 +196,7 @@ async function main() {
       follows,
       comments,
       suggestions,
+      reviews,
       views,
       notifications,
       linkCards,
@@ -330,9 +333,10 @@ async function main() {
       const requestCount = await operationRequests.deleteCreatedBefore(
         new Date(now.getTime() - OPERATION_REQUEST_KEPT_MS),
       );
+      const reviewCount = await reviews.deleteExpired(now);
       logger.info(
-        '期限切れのログインのセッションを {sessionCount} 件、コードを {codeCount} 件、終わった試行の回数を {attemptCount} 件、一時 URL を {urlCount} 件、トークンからの依頼を {requestCount} 件消した',
-        { sessionCount, codeCount, attemptCount, urlCount, requestCount },
+        '期限切れのログインのセッションを {sessionCount} 件、コードを {codeCount} 件、終わった試行の回数を {attemptCount} 件、一時 URL を {urlCount} 件、トークンからの依頼を {requestCount} 件、結果の届かなかったレビューの依頼を {reviewCount} 件消した',
+        { sessionCount, codeCount, attemptCount, urlCount, requestCount, reviewCount },
       );
     },
     [QUEUES.readContents]: async () => {
