@@ -48,9 +48,7 @@ interface Given {
 }
 
 const rowText = (id: Id, hidden: boolean, failed: boolean) =>
-  TEXT[id] +
-  (hidden ? 'このノートから外しました。元に戻す' : 'このノートから外す') +
-  (failed ? FAILED : '');
+  TEXT[id] + (hidden ? '元に戻す' : 'このノートから外す') + (failed ? FAILED : '');
 
 const HISTORIES: Given[] = ([[], ['r1'], ['r2', 'r1']] satisfies Id[][]).flatMap((removed) =>
   [false, true].flatMap((attached) =>

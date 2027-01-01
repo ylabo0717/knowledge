@@ -85,7 +85,7 @@ import {
 } from '../../lib/publish-confirm';
 import { publicationAudience, publicationStatus } from '../../lib/restricted-audience';
 import { losesTag } from '../../lib/revision-diff';
-import { type Check, useCheck } from '../../lib/use-check';
+import { useCheck } from '../../lib/use-check';
 import { useNoteWords } from '../../lib/use-note-words';
 import { BodyHtml } from '../body-html';
 import { CopyLink } from '../copy-link';

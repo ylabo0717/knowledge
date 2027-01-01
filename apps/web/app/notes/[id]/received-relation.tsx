@@ -77,7 +77,8 @@ export function ReceivedRelation({
   return (
     <div className="flex flex-wrap items-center gap-x-3 text-meta">
       <span role="status" className="text-muted empty:hidden">
-        {hidden && t('hidden')}
+        {/* はじめから外してある一覧では、見出しが伝えている */}
+        {hidden && !initiallyHidden && t('hidden')}
       </span>
       <Tooltip
         tip={hidden ? null : t('guide')}
