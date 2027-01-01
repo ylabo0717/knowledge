@@ -31,8 +31,8 @@ it('変更がなくても、どの検査も 1 台で走らせる', () => {
 
 it('決めた行数を超えて変えた検査だけを、もれなく重ならない番号で分ける。4 台まで', () => {
   const at = (lines: number) => shards([lines, 'packages/core/src/usecases/notes.ts']);
-  expect(at(150)).toEqual(ONE);
-  expect(at(151)).toEqual({ ...ONE, core: ['1/2', '2/2'] });
+  expect(at(80)).toEqual(ONE);
+  expect(at(81)).toEqual({ ...ONE, core: ['1/2', '2/2'] });
   expect(at(5000)).toEqual({ ...ONE, core: ['1/4', '2/4', '3/4', '4/4'] });
   // 画面の検査は 1 行が重いので、少ない行数から分ける。2 つのファイルの行は合わせて数える
   const screen = (links: number, books: number) =>
