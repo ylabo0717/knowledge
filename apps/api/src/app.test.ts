@@ -545,6 +545,7 @@ describe('API', () => {
         'DELETE /me/tokens/{tokenId}',
         'DELETE /trash/{id}',
         'GET /announcement',
+        'GET /books/{id}/reads',
         'GET /me/tokens',
         'GET /me/tokens/{tokenId}/writes',
         'GET /me/unread-count',
