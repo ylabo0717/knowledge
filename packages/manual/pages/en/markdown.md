@@ -43,9 +43,9 @@ Here are some common Markdown examples.
 
 ## Add a YouTube or SharePoint video
 
-Readers can play videos right in the note. Leave a blank line before and after, and paste only one of these:
+Readers can play videos right in the note. For each video, leave a blank line before and after, and paste only the URL or code:
 
-- YouTube: The video's URL, or the code from Share > Embed. The start time is kept.
+- YouTube: The video's URL, or the code from Share > Embed. The start position is kept.
 - SharePoint or OneDrive: The code from Share > Embed code on the video's page. URLs from Copy link can't be played in a note, so they stay as links.
 
 Nothing is loaded from the video site until a reader selects the button. To watch a SharePoint video, readers need to be signed in to Microsoft 365 and have access to the video. If the video doesn't appear, select "Open in SharePoint" below it, sign in, and reload the note.
