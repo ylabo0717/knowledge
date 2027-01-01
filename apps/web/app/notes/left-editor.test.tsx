@@ -696,6 +696,7 @@ describe('添付を送っている間に、ほかのページへ移った', () =
   });
 
   it('圏外で送れなかった写真を、ほかのページにいる間に通信が戻っても自動で送り直し、本文に 1 枚だけ入れて保存する', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValueOnce(false);
     api.upload.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     await page(server);
     await attach('現場.jpg');

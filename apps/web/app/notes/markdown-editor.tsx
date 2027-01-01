@@ -503,6 +503,8 @@ export function MarkdownEditor({
               previous.includes(pending.url) ? previous : [...previous, pending.url],
             );
         }
+        // 端末が切断に気づいていなければ、戻った知らせも来ないので、自動で再試行するとは言わない
+        const reason = t(lost && !navigator.onLine ? 'reconnect' : 'offline');
         settleUpload((now) =>
           error === null
             ? finishImageUpload(now, key, {
@@ -510,7 +512,7 @@ export function MarkdownEditor({
                 separator: entry.separator,
                 url: data.url,
               })
-            : failImageUpload(now, key, errorMessage(error, t(lost ? 'reconnect' : 'offline'))),
+            : failImageUpload(now, key, errorMessage(error, reason)),
         );
         if (lost) reconnect.catchUp();
         if (data?.contentType === 'text/html') {

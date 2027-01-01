@@ -33,6 +33,7 @@ interface Shown {
   枚数: number;
   /** 送り直しのために、ファイルを持ち続けているか。済んだ写真まで持つと、書いている間ずっとメモリーに残る */
   ファイルを持つ: boolean;
+  自動で再試行すると言う: boolean;
 }
 const WAITS: readonly Photo[] = ['届かず失敗', '断られて失敗'];
 
@@ -42,6 +43,9 @@ function follow(steps: readonly Step[]): Shown[] | null {
   let sent = 1;
   /** いまの送信を始めてから、通信が戻ったか。届かなかったと分かるのが、戻ったあとになることがある */
   let back = false;
+  /** 端末が通信の切断に気づいているか。気づいていなければ、戻った知らせも来ないので、自動で再試行すると約束しない */
+  let offline = true;
+  let promised = false;
   let left = false;
   let locked = false;
   const shown = (): Shown => ({
@@ -49,6 +53,7 @@ function follow(steps: readonly Step[]): Shown[] | null {
     写真: photo,
     枚数: photo === '入った' ? 1 : 0,
     ファイルを持つ: photo !== '入った' && photo !== '取り消した',
+    自動で再試行すると言う: photo === '届かず失敗' && promised,
   });
   const send = () => {
     photo = '送信中';
@@ -58,6 +63,7 @@ function follow(steps: readonly Step[]): Shown[] | null {
   const trace = [shown()];
   for (const step of steps) {
     if (step === '通信が戻る') {
+      offline = false;
       if (photo === '届かず失敗' && !locked) send();
       else back = true;
     } else if (step === '書けなくなる' || step === '書けるようになる') {
@@ -78,7 +84,10 @@ function follow(steps: readonly Step[]): Shown[] | null {
       if (step === '送れた') photo = '入った';
       else if (step === '断られる') photo = '断られて失敗';
       else if (back && !locked) send();
-      else photo = '届かず失敗';
+      else {
+        photo = '届かず失敗';
+        promised = offline;
+      }
     }
     trace.push(shown());
   }
@@ -103,7 +112,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      '通信が届かずに失敗した写真は、通信が戻るたびに 1 回だけ送り直し、どの順番でも本文に 1 枚しか入らない。読み取り専用のあいだに通信が戻ったら、書けるようになってから送り直す。API が断った写真と、取り消した写真は、通信が戻っても送らない。ほかのページへ移ったあとでも同じ',
+      '通信が届かずに失敗した写真は、通信が戻るたびに 1 回だけ送り直し、どの順番でも本文に 1 枚しか入らない。読み取り専用のあいだに通信が戻ったら、書けるようになってから送り直す。自動で再試行すると言うのは、端末が通信の切断に気づいているときだけ。API が断った写真と、取り消した写真は、通信が戻っても送らない。ほかのページへ移ったあとでも同じ',
     authority: 'issue #534 の完了条件',
     limits:
       '写真 1 枚で 5 手まで。離れても本文を残すノートの欄だけで、コメントなどの欄は markdown-editor.test.tsx で確かめる',
@@ -127,6 +136,7 @@ oracleProperty({
     );
     const body = editorBody();
     let canceled = false;
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     const look = () => {
       const state = bodyState(body);
       const count = state?.doc.toString().split('](/files/').length ?? 0;
@@ -139,11 +149,12 @@ oracleProperty({
             ? '入った'
             : waiting.failure === null
               ? '送信中'
-              : waiting.failure.includes('通信の復帰')
+              : waiting.failure.includes('通信')
                 ? '届かず失敗'
                 : '断られて失敗',
         枚数: count - 1,
         ファイルを持つ: body.waiting.size > 0,
+        自動で再試行すると言う: waiting?.failure?.includes('自動で再試行') ?? false,
       });
     };
     const press = (name: string) =>
@@ -176,8 +187,10 @@ oracleProperty({
       look();
       for (const step of steps) {
         await act(async () => {
-          if (step === '通信が戻る') window.dispatchEvent(new Event('online'));
-          else if (step === '届かない') answer?.reject(new TypeError('Failed to fetch'));
+          if (step === '通信が戻る') {
+            onLine.mockReturnValue(true);
+            window.dispatchEvent(new Event('online'));
+          } else if (step === '届かない') answer?.reject(new TypeError('Failed to fetch'));
           else if (step === '断られる')
             answer?.reject(new ORPCError('PAYLOAD_TOO_LARGE', { status: 413 }));
           else if (step === '送れた')
@@ -204,6 +217,7 @@ oracleProperty({
       // 次の場面へ、通信が戻るのを待つ見張りを残さない
       for (const { reconnect } of body.waiting.values()) reconnect?.stop();
       host.remove();
+      onLine.mockRestore();
       vi.unstubAllGlobals();
     }
   },
