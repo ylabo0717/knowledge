@@ -1,0 +1,122 @@
+// @vitest-environment jsdom
+
+import { insertCompletionText, pickedCompletion } from '@codemirror/autocomplete';
+import { EditorState } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
+import { differs, oracleProperty, pass } from '@tanstack/oracles';
+import { mentionCompletionSource, singleMentionSpace } from './mention-completion';
+import { optionsAt, typeInto } from './testing/complete';
+import { show } from './testing/marked-state';
+
+/** 選んだあとの操作。打つ文字、← キー、本文を変えない画面の更新（添付の進み具合など） */
+const STEPS = [' ', '　', 'a', '←', '更新'] as const;
+type Step = (typeof STEPS)[number];
+const upTo = (length: number): Step[][] =>
+  length === 0
+    ? [[]]
+    : [[], ...upTo(length - 1).flatMap((steps) => STEPS.map((step) => [...steps, step]))];
+
+/** カーソルのあとにある文字 */
+const AFTER = ['', 'さん', '、', ' と話す', '　と話す', '\n次の行', '\n 字下げ'];
+const MENTION = '@yamada';
+const LAW = '空白は 1 つ';
+const people = {
+  users: {
+    list: async () => ({
+      users: [{ id: 'u', handle: 'yamada', displayName: '山田', disabled: false, affiliation: '' }],
+    }),
+  },
+};
+
+/** 選ぶ候補。ノートやひな形など、人以外の候補は空白を足さない */
+const PICKS = ['人', '人以外'] as const;
+
+oracleProperty({
+  id: 'mention-space',
+  owns: [
+    'lib/mention-completion.ts#mentionCompletionSource',
+    'lib/mention-completion.ts#singleMentionSpace',
+  ],
+  law: {
+    statement:
+      '@ の候補を選ぶと、ユーザー名のあとに空白が 1 つある。選んだ直後に空白を打っても増えず、その空白のあとから続けて書ける。ほかの文字を打つか、カーソルを動かしたあとの空白と、人以外の候補を選んだあとの空白は、打ったとおりに入る',
+    authority:
+      'issue #536 の完了条件「直後に空白を打っても、空白は 1 つのまま」「空白を打たずに続けて書いても、メンションとして正しく読まれる」',
+    limits: '選んだあとの操作は 3 手まで。変換中の入力はブラウザーに任せる',
+  },
+  histories: PICKS.flatMap((pick) =>
+    AFTER.flatMap((after) => upTo(3).map((steps) => ({ pick, after, steps }))),
+  ),
+  label: ({ pick, after, steps }) =>
+    `${pick}を[${after.replace('\n', '↵')}]の前で[${steps.join()}]`,
+  model: ({ pick, after, steps }) => {
+    const spaced = /^[ 　]/.test(after);
+    let left = spaced || pick === '人以外' ? MENTION : `${MENTION} `;
+    let right = after;
+    let justPicked = pick === '人';
+    const shownAt = [`${left}«»${right}`];
+    for (const step of steps) {
+      if (step === '←') {
+        right = left.slice(-1) + right;
+        left = left.slice(0, -1);
+      } else if (justPicked && step.trim() === '') {
+        // 空白は打たずにすむ。まだ空白の前にいるなら、あとへ移る
+        if (spaced) {
+          left += right.slice(0, 1);
+          right = right.slice(1);
+        }
+      } else if (step !== '更新') left += step;
+      if (step !== '更新') justPicked = false;
+      shownAt.push(`${left}«»${right}`);
+    }
+    return shownAt;
+  },
+  driver: async ({ pick, after, steps }, observe) => {
+    let view: EditorView | undefined;
+    try {
+      view = new EditorView({
+        state: EditorState.create({
+          doc: `@${after}`,
+          selection: { anchor: 1 },
+          extensions: singleMentionSpace,
+        }),
+      });
+      const result = await optionsAt(mentionCompletionSource(people), view.state);
+      const person = result?.options[0];
+      if (!result || typeof person?.apply !== 'string') throw new Error('候補が出ない');
+      const apply = pick === '人' ? person.apply : MENTION;
+      const option = pick === '人' ? person : { label: 'ひな形', type: 'template' };
+      view.dispatch({
+        ...insertCompletionText(view.state, apply, result.from, 1),
+        annotations: pickedCompletion.of(option),
+      });
+      observe('本文', show(view.state));
+      for (const step of steps) {
+        if (step === '更新') view.dispatch({});
+        else if (step === '←')
+          view.dispatch({ selection: { anchor: view.state.selection.main.head - 1 } });
+        else typeInto(view, step);
+        observe('本文', show(view.state));
+      }
+    } catch (error) {
+      observe('本文', String(error));
+    } finally {
+      view?.destroy();
+    }
+  },
+  check: (_, trace, expected) =>
+    differs(
+      '本文',
+      LAW,
+      trace.map((o) => o.value),
+      expected,
+    ) ?? pass,
+  calibrations: [
+    {
+      name: '選んだ直後の空白を、そのまま入れる',
+      history: { enumerated: '人を[]の前で[ ]' },
+      law: LAW,
+      corrupt: (trace) => trace.map((o, i) => (i === 1 ? { ...o, value: `${MENTION}  «»` } : o)),
+    },
+  ],
+});
