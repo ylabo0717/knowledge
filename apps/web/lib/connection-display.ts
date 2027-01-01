@@ -108,13 +108,13 @@ export function connectionGroups(
     reasons: [{ label: relationLabel(relation), evidence: evidenceViews([relation.evidence]) }],
   });
 
-  const reasonLabel = (reason: Reason): string =>
+  const reasonLabel = (reason: Reason, sharedTags: string[]): string =>
     reason.kind === 'title_mention'
       ? t('mention', { range, sameTitle: reason.sameTitle ? 'yes' : 'no' })
       : t('identifier', {
           identifier: reason.identifier,
-          count: reason.sharedTags.length,
-          tags: reason.sharedTags.map((name) => t('tag', { name })).join(''),
+          count: sharedTags.length,
+          tags: sharedTags.map((name) => t('tag', { name })).join(''),
         });
   const targetOf = (reason: Reason) =>
     reason.kind === 'same_identifier' ? reason.targetEvidence : null;
@@ -147,11 +147,11 @@ export function connectionGroups(
     },
     {
       kind: 'suggested',
-      items: suggestions.map(({ note, reasons }) => ({
+      items: suggestions.map(({ note, sharedTags, reasons }) => ({
         note,
         href: notePath(note, reasons.map(targetOf).find((e) => e?.heading) ?? null),
         reasons: reasons.map((reason) => ({
-          label: reasonLabel(reason),
+          label: reasonLabel(reason, sharedTags),
           evidence: evidenceViews([reason.evidence, targetOf(reason)]),
         })),
       })),

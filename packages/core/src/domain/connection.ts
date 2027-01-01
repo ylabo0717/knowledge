@@ -10,13 +10,12 @@ import {
   type LinkContext,
   type LinkedNote,
   type Note,
-  type NoteSummary,
   type PublishedNote,
   sectionRange,
 } from './note.js';
 import type { NoteRelation, RelationKind } from './relation.js';
 import { lineExcerptAt } from './search.js';
-import { tagKey } from './tag.js';
+import { sharedTagNames } from './tag.js';
 
 /** 一度に調べるエラーコードの数の上限。コードごとに索引を引くので、コードの一覧のような本文でも引く回数を抑える */
 export const CONNECTION_CODES_MAX = 20;
@@ -74,9 +73,7 @@ export interface TypedRelation extends PublishedNote {
 /**
  * 候補に挙げた理由。evidence は起点で言及しているところ。
  * title_mention: かぎ括弧の中の文字が相手の題と同じ。sameTitle は、同じ題のノートがほかにもあるか。
- * same_identifier: 同じエラーコード（identifier）が相手にもある。targetEvidence は相手の本文でコードが出るところで、題にだけあれば null。
- * sharedTags は、両方のノートに付いているタグ。同じ表記のコードが同じシステムのものかを、本文から推し量って言い切らず、書いた人が付けたタグを
- * 手掛かりとして添える。なければ、同じシステムかは分からない
+ * same_identifier: 同じエラーコード（identifier）が相手にもある。targetEvidence は相手の本文でコードが出るところで、題にだけあれば null
  */
 export type ConnectionReason =
   | { kind: 'title_mention'; sameTitle: boolean; evidence: ConnectionEvidence }
@@ -85,11 +82,14 @@ export type ConnectionReason =
       identifier: string;
       evidence: ConnectionEvidence;
       targetEvidence: ConnectionEvidence | null;
-      sharedTags: string[];
     };
 
-/** 起点からリンクしていないが、起点の文字から見つけた候補 */
+/**
+ * 起点からリンクしていないが、起点の文字から見つけた候補。sharedTags は、起点にも付いているタグ。同じ表記のコードが同じシステムのものかを、
+ * 本文から推し量って言い切らず、書いた人が付けたタグを手掛かりとして添える。なければ、同じシステムかは分からない
+ */
 export interface ConnectionSuggestion extends PublishedNote {
+  sharedTags: string[];
   reasons: ConnectionReason[];
 }
 
@@ -279,8 +279,8 @@ export interface FoundNote extends PublishedNote {
 }
 
 /**
- * 候補の並び。group は小さいほど先で、かぎ括弧の中の文字と題が同じ（0 は起点のコードも題にある）、題に起点のコードがある（2）、
- * 本文にだけある（3）。at は起点での言及の位置で、題が同じならその言及、そうでなければいちばん先に並ぶコードのもの
+ * 候補の並び。group は小さいほど先で、かぎ括弧の中の文字と題が同じ（0 は起点のコードも題にある）、起点と共通のタグがある（2 は題に起点の
+ * コードがある。3 は本文にだけある）、共通のタグがない（4 と 5。分け方は 2 と 3 と同じ）。at は起点での言及の位置で、題が同じならその言及、そうでなければいちばん先に並ぶコードのもの
  */
 interface CandidateRank {
   group: number;
@@ -290,17 +290,19 @@ interface CandidateRank {
 const byRank = (a: CandidateRank, b: CandidateRank) => a.group - b.group || a.at - b.at;
 
 /**
- * 見つけたノートを、同じノートを 1 件にまとめて候補の順に並べる。題への言及があるもの、起点のコードが題にあるもの、起点での言及の位置、
- * 書いた人が古いとしていないもの、公開した日時の新しいもの、ID の大きいものの順。順番は見つけたコードごとに決まるので、コードごとの検索
- * （題にあるもの、古いとしていないもの、公開した日時の新しいもの、ID の大きいものの順）の先頭の n 件ずつを渡せば、まとめた並びの先頭の n 件は、すべてを渡したときと同じになる
+ * 見つけたノートを、同じノートを 1 件にまとめて候補の順に並べる。題への言及があるもの、起点と共通のタグがあるもの、起点のコードが題にあるもの、起点での言及の位置、
+ * 書いた人が古いとしていないもの、公開した日時の新しいもの、ID の大きいものの順。タグを付けていないノートもあるので、共通のタグがなくても外さない。
+ * 起点にタグがなければ、コードごとの検索（題にあるもの、古いとしていないもの、公開した日時の新しいもの、ID の大きいものの順）の先頭の n 件ずつを渡せば、
+ * まとめた並びの先頭の n 件は、すべてを渡したときと同じになる。起点にタグがあれば、共通のタグは渡されたものの中でだけ比べる
  */
 export function rankCandidates(
+  sourceTags: readonly string[],
   mentions: ConnectionMentions,
   found: readonly FoundNote[],
 ): PublishedNote[] {
   const best = new Map<string, { candidate: PublishedNote; rank: CandidateRank }>();
   for (const { mention, note, revision } of found) {
-    const rank = rankOf(mentions, note.title, mention);
+    const rank = rankOf(sourceTags, mentions, note, mention);
     const current = best.get(note.id);
     if (current === undefined || byRank(rank, current.rank) < 0) {
       best.set(note.id, { candidate: { note, revision }, rank });
@@ -318,39 +320,18 @@ export function rankCandidates(
     .map(({ candidate }) => candidate);
 }
 
-/** 両方のノートに付いているタグ。表記と順は起点のもの */
-function sharedTagsOf(source: readonly string[], target: readonly string[]): string[] {
-  const keys = new Set(target.map(tagKey));
-  return source.filter((name) => keys.has(tagKey(name)));
-}
-
-/**
- * rankCandidates で並べた候補のうち、コードだけが同じものを、起点と共通のタグがあるものから先に並べ直す。題への言及があるものは、その前のまま。
- * タグを付けていないノートもあるので、共通のタグがなくても外さない
- */
-export function preferSharedTags(
-  sourceTags: readonly string[],
-  { titles }: ConnectionMentions,
-  candidates: readonly PublishedNote[],
-): PublishedNote[] {
-  const groupOf = ({ note }: PublishedNote) => {
-    if (titles.has(note.title)) return 0;
-    return sharedTagsOf(sourceTags, note.tags).length > 0 ? 1 : 2;
-  };
-  return candidates.toSorted((a, b) => groupOf(a) - groupOf(b));
-}
-
 function rankOf(
+  sourceTags: readonly string[],
   { titles, codes }: ConnectionMentions,
-  title: string,
+  { title, tags }: Pick<Note, 'title' | 'tags'>,
   mention: Mention,
 ): CandidateRank {
   const inTitle = firstCodes(title);
   const hasCode = (code: Mention) => inTitle.has(codeKey(code.text));
   const mentionedAt = titles.get(title);
-  return mentionedAt === undefined
-    ? { group: hasCode(mention) ? 2 : 3, at: mention.at }
-    : { group: codes.some(hasCode) ? 0 : 1, at: mentionedAt };
+  if (mentionedAt !== undefined) return { group: codes.some(hasCode) ? 0 : 1, at: mentionedAt };
+  const tagged = sharedTagNames(sourceTags, tags).length > 0 ? 2 : 4;
+  return { group: tagged + (hasCode(mention) ? 0 : 1), at: mention.at };
 }
 
 /**
@@ -359,18 +340,14 @@ function rankOf(
  * 起点の本文は候補ごとに読み直さない
  */
 export function connectionReasonsFrom(
-  source: PublishedText & Pick<NoteSummary, 'tags'>,
+  source: PublishedText,
   { titles, codes }: ConnectionMentions,
-): (
-  target: PublishedText & Pick<NoteSummary, 'title' | 'tags'>,
-  sameTitle: boolean,
-) => ConnectionReason[] {
+): (target: PublishedText & { title: string }, sameTitle: boolean) => ConnectionReason[] {
   const sourceMarkup = markupOf(source.body);
   return (target, sameTitle) => {
     const targetMarkup = markupOf(target.body);
     const mentionedAt = titles.get(target.title);
     const titleCodes = firstCodes(target.title);
-    const sharedTags = sharedTagsOf(source.tags, target.tags);
     const bodyCodes = firstCodes(visibleText(target.body, targetMarkup));
     return [
       ...(mentionedAt === undefined
@@ -393,7 +370,6 @@ export function connectionReasonsFrom(
             evidence: evidenceAt(source, sourceMarkup, code.at, code.text),
             targetEvidence:
               found === undefined ? null : evidenceAt(target, targetMarkup, found.at, found.text),
-            sharedTags,
           },
         ];
       }),

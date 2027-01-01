@@ -165,7 +165,8 @@ function model({ states, limit, tagged }: Input) {
       .map((candidate) => ({
         id: candidate.id,
         revision: 2,
-        reasons: [{ kind: 'same_identifier', sharedTags: isShared(candidate) ? ['ImgConv'] : [] }],
+        sharedTags: isShared(candidate) ? ['ImgConv'] : [],
+        reasons: ['same_identifier'],
       })),
     truncated: linked + candidates.length > limit,
     bodiesRead: picked.length,
@@ -180,8 +181,7 @@ oracleProperty({
     'src/usecases/connections.ts#listConnections',
     'src/usecases/connections.ts#findByCode',
     'src/usecases/connections.ts#withReasons',
-    'src/domain/connection.ts#preferSharedTags',
-    'src/domain/connection.ts#sharedTagsOf',
+    'src/domain/tag.ts#sharedTagNames',
   ],
   law: {
     statement:
@@ -203,13 +203,11 @@ oracleProperty({
         '結果',
         result.kind === 'found'
           ? {
-              suggestions: result.suggestions.map(({ note, revision, reasons }) => ({
+              suggestions: result.suggestions.map(({ note, revision, sharedTags, reasons }) => ({
                 id: note.id,
                 revision,
-                reasons: reasons.map((reason) => ({
-                  kind: reason.kind,
-                  ...(reason.kind === 'same_identifier' && { sharedTags: reason.sharedTags }),
-                })),
+                sharedTags,
+                reasons: reasons.map(({ kind }) => kind),
               })),
               truncated: result.truncated,
               bodiesRead: s.bodiesRead(),

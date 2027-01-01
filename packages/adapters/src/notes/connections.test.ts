@@ -310,6 +310,7 @@ describe('listConnections の候補', () => {
         {
           note: expect.objectContaining({ id: duplicate, title: DUPLICATE.title }),
           revision: 1,
+          sharedTags: [],
           reasons: [
             {
               kind: 'title_mention',
@@ -329,7 +330,6 @@ describe('listConnections の候補', () => {
                 heading: null,
                 text: '受注連携 API が ERR_42 を返したときの手順。ERR_42 は同じ受注を短い間に 2 回送ったことを示す。',
               },
-              sharedTags: [],
             },
           ],
         },
@@ -357,10 +357,7 @@ describe('listConnections の候補', () => {
     const reasonsOf = async (query = {}) => {
       const result = await s.connect(alice, image, query);
       if (result.kind !== 'found') throw new Error(result.kind);
-      return result.suggestions.map(({ note: { title }, reasons }) => [
-        title,
-        ...reasons.flatMap((r) => (r.kind === 'same_identifier' ? r.sharedTags : [])),
-      ]);
+      return result.suggestions.map(({ note: { title }, sharedTags }) => [title, ...sharedTags]);
     };
     const all = [
       ['向きの情報を読めない', 'ImgConv'],

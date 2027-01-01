@@ -15,11 +15,6 @@ interface Line {
   style: number;
 }
 
-/** 起点と候補の番号ごとのタグ。大文字と小文字だけが違うものは同じタグで、起点の表記を返す */
-const SOURCE_TAGS = ['運用', 'ImgConv'];
-const TARGET_TAGS = [['imgconv', '画像', '運用'], [], ['通信']];
-const SHARED_TAGS = [['運用', 'ImgConv'], [], []];
-
 interface Input {
   name: string;
   source: Line[];
@@ -58,7 +53,7 @@ const histories: Input[] = orders.slice(0, 3).flatMap((codes) =>
 const styleOf = ({ style }: Line) => styles[style] as Style;
 const bodyOf = (list: readonly Line[]) =>
   list.map((line) => styleOf(line).write(line.text)).join('\n\n');
-const published = (id: string, list: readonly Line[], tags: string[] = []) => {
+const published = (id: string, list: readonly Line[]) => {
   let offset = 0;
   const headings = list.flatMap((line, i) => {
     const { write, isHeading } = styleOf(line);
@@ -66,7 +61,7 @@ const published = (id: string, list: readonly Line[], tags: string[] = []) => {
     offset += write(line.text).length + 2;
     return isHeading ? [{ depth: 1, text: `${id} ${i}`, anchor: `${id}-${i}`, offset: at }] : [];
   });
-  return { id, revision: 7, body: bodyOf(list), headings, tags };
+  return { id, revision: 7, body: bodyOf(list), headings };
 };
 
 /** 書いた行の並びから、本文を読まずに決める根拠 */
@@ -102,21 +97,16 @@ function model({ source, targets: candidates }: Input) {
         identifier: text,
         evidence: evidenceOf('source', source, text),
         targetEvidence: evidenceOf(`target-${i}`, target, text),
-        sharedTags: SHARED_TAGS[i],
       })),
   ]);
 }
 
 oracleProperty({
   id: 'connection-evidence',
-  owns: [
-    'src/domain/connection.ts#connectionReasonsFrom',
-    'src/domain/connection.ts#evidenceAt',
-    'src/domain/connection.ts#sharedTagsOf',
-  ],
+  owns: ['src/domain/connection.ts#connectionReasonsFrom', 'src/domain/connection.ts#evidenceAt'],
   law: {
     statement:
-      'いくつの候補とコードを続けて確かめても、理由は候補ごとに、題への言及、起点に出た順のコードの順に並び、根拠は、それを書いたノートのその行の、画面に出る文字と見出しになる。コードの理由には、両方のノートに付いているタグを、起点の表記と順で添える。',
+      'いくつの候補とコードを続けて確かめても、理由は候補ごとに、題への言及、起点に出た順のコードの順に並び、根拠は、それを書いたノートのその行の、画面に出る文字と見出しになる。',
     authority: 'connectionReasonsFrom のコメント、connection.test.ts',
     limits: `起点の言及 4 つまでと候補 3 件、行の書き方 ${styles.length} 通り。長い行の切り方は search.test.ts で確かめる。`,
   },
@@ -125,7 +115,7 @@ oracleProperty({
   model,
   driver: ({ source, targets: candidates }, observe) => {
     try {
-      const from = published('source', source, SOURCE_TAGS);
+      const from = published('source', source);
       const reasonsFor = connectionReasonsFrom(from, {
         titles: new Map([[TITLE, from.body.indexOf(`「${TITLE}」`)]]),
         codes: source.flatMap(({ text }) =>
@@ -136,7 +126,7 @@ oracleProperty({
       observe(
         '理由',
         candidates.map(({ title, lines: target }, i) =>
-          reasonsFor({ ...published(`target-${i}`, target, TARGET_TAGS[i]), title }, i === 1),
+          reasonsFor({ ...published(`target-${i}`, target), title }, i === 1),
         ),
       );
     } catch (error) {
