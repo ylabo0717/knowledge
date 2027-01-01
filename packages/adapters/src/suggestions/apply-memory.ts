@@ -8,7 +8,8 @@ export function closeAppliedRow(
   { applies, at, version }: Pick<NoteUpdate, 'applies' | 'at' | 'version'>,
 ): boolean {
   if (applies === undefined) return true;
-  const row = rows.find((r) => r.id === applies.suggestionId && r.noteId === noteId);
+  const id = applies.suggestionId.toLowerCase();
+  const row = rows.find((r) => r.id === id && r.noteId === noteId.toLowerCase());
   if (row?.status !== 'open') return false;
   Object.assign(row, {
     status: 'applied',

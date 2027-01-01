@@ -96,6 +96,13 @@ export function describeSuggestionRepository(
       return { repository, notes, insertToken, token, viewer, noteId, newNote, add, close, apply };
     };
 
+    it('ID の英字が大文字でも、同じ案として入れる', async () => {
+      const { repository, noteId, add, apply } = await setup();
+      const { id } = await add('を');
+      expect(await apply(id.toUpperCase())).toMatchObject({ kind: 'updated' });
+      expect((await repository.find(noteId, id))?.status).toBe('applied');
+    });
+
     it('足した案を、出したトークンの持ち主と名前と一緒に返す', async () => {
       const { repository, token, noteId, newNote, add } = await setup();
       const added = await add('を');

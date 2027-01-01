@@ -297,6 +297,16 @@ describe('下書きへの修正提案（/api/v1/notes/{id}/edit-suggestions）',
     expect((await n.list(n.alice.session)).suggestions).toEqual([]);
   });
 
+  it('絵文字の片方だけを直す修正提案は、保存できない文字として断る', async () => {
+    const { note } = setup();
+    const n = await note('😀です\n');
+    expect(await n.suggest('\uDE00', 'x')).toMatchObject({
+      status: 400,
+      body: { code: 'BAD_REQUEST', data: { issues: [{ path: ['body', 'original'] }] } },
+    });
+    expect((await n.list(n.alice.session)).suggestions).toEqual([]);
+  });
+
   it('確かめた下書きの version が古ければ、下書きに入れずに 409 で、いまの下書きを添える。version がなければ 428', async () => {
     const { note } = setup();
     const n = await note(BODY);
