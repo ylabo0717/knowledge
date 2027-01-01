@@ -70,6 +70,7 @@ const api = {
       if (!state.knownViewer) throw new TypeError('Failed to fetch');
       return { ...me, siteGuideSeen: state.seen };
     },
+    unreadCount: vi.fn(async (_query: { aiGenerated?: 'hide' }) => ({ count: 3 })),
     bookmarked: async () => ({ noteIds: [] }),
     follows: {
       list: async () => state.follows,
@@ -254,6 +255,20 @@ describe('トップの未読', () => {
     const html = await home();
     expect(html).toContain('ノートを書く');
     expect(html).toContain('href="/help/getting-started"');
+  });
+
+  it('どの一覧でも、除いているものに合わせた未読の数を添え、数えられなくても切り替えは使える', async () => {
+    expect(await home('feed', 'hide')).toContain('（3 件）');
+    expect(api.me.unreadCount).toHaveBeenLastCalledWith({ aiGenerated: 'hide' });
+    api.me.unreadCount.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const html = await home();
+    expect(html).not.toContain('件）');
+    expect(html).toContain('/?list=unread');
+  });
+
+  it('「すべて既読にする」は、未読の先頭のページにだけ出す', async () => {
+    expect(await home('unread')).toContain('すべて既読にする');
+    expect(await home('updates')).not.toContain('すべて既読にする');
   });
 
   it('すべて読んだら、未読がないことと、どうすれば並ぶかを出し、ノートを書く案内は出さない', async () => {

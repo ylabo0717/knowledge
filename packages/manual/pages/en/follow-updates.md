@@ -6,8 +6,12 @@ The home page shows the most recently updated notes first. You can filter the li
 
 ![Unread and Following filters on the home page](/manual/en/follow-updates-home.png)
 
-1. Select **Unread** to see notes by other people that you haven't read yet.
+1. Select **Unread** to see notes by other people that you haven't read yet. The number beside it is how many are unread.
 2. Select **Following** to see notes by people you follow and notes with tags you follow.
+
+Notes published before you started using the site don't appear in **Unread** until they're updated. You can find them in **All updates**.
+
+To clear a long list, select **Mark all as read** above the **Unread** list. Notes published after you opened the list stay unread. If you selected it by mistake, select **Undo** before you leave the page.
 
 In any of the lists, select **Hide AI-generated notes** in the upper right to leave out notes written by AI. On a phone, it's below the list names. Select it again to show them. Only notes whose author turned on **AI generated (self-reported)** in the editor are hidden.
 

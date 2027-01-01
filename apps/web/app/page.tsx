@@ -28,6 +28,7 @@ import { listPage } from '../lib/list-page';
 import { listedBookmarks } from '../lib/listed-bookmarks';
 import { followNewsReadThrough } from '../lib/notification-display';
 import { sectionData } from '../lib/page-failure';
+import { settlesWithin } from '../lib/settles-within';
 import { AiGeneratedSwitch } from './ai-generated-switch';
 import { EmptyState } from './empty-state';
 import { FeedCheck, FeedCheckBar } from './feed-check';
@@ -38,12 +39,17 @@ import { ListLink } from './list-start';
 import { FollowNewsReader } from './notification-bell';
 import { PagedList } from './paged-list';
 import { PopularTags } from './popular-tags';
+import { ReadAllUnread } from './read-all-unread';
 import { RereadAfterReading } from './reread-after-reading';
 import { SavedSearchLinks } from './saved-searches';
 import { SectionSwitch } from './section-switch';
 import { SkeletonWhenSlow } from './skeleton-when-slow';
 import { currentTab, hint, homeColumns, otherTab, textLink } from './styles';
+import { UnreadCount } from './unread-count';
 import { WelcomeCard } from './welcome-card';
+
+/** 一覧の切り替えを出す前に、未読の数を待つ時間の上限（ミリ秒） */
+const UNREAD_COUNT_WAIT_MS = 100;
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -121,6 +127,8 @@ async function HomeLists({ searchParams }: { searchParams: SearchParams }) {
   const t = await getTranslations('Home');
   const position = homePosition(await searchParams);
   const { list, aiGenerated } = position;
+  const content = HomeListContent(position);
+  const unreadCount = await quickUnreadCount(aiGenerated);
   return (
     <>
       {/* スマートフォンでは一覧の切り替えだけで 1 行を使うので、AI 生成の切り替えは次の行に折り返す */}
@@ -136,6 +144,15 @@ async function HomeLists({ searchParams }: { searchParams: SearchParams }) {
                   className={item.current ? currentTab : otherTab}
                 >
                   {t(`lists.${item.list}.label`)}
+                  {item.list === 'unread' && (
+                    <ClientMessages names={['UnreadNotes']}>
+                      <UnreadCount
+                        key={aiGenerated}
+                        initial={unreadCount}
+                        aiGenerated={aiGenerated}
+                      />
+                    </ClientMessages>
+                  )}
                 </Link>
               </li>
             ))}
@@ -157,12 +174,22 @@ async function HomeLists({ searchParams }: { searchParams: SearchParams }) {
           <SkeletonWhenSlow
             key={homeListPath(list, { aiGenerated })}
             kind="list"
-            content={HomeListContent(position)}
+            content={content}
           />
         </ClientMessages>
       </section>
     </>
   );
+}
+
+/** 「未読」に添える数。あとから出すと切り替えの並びがずれるので、すぐ数えられれば初めから出す。一覧を待たせてまでは待たず、数えられなければ null */
+async function quickUnreadCount(aiGenerated: HomePosition['aiGenerated']): Promise<number | null> {
+  const api = await serverApi();
+  const counting = api.me.unreadCount({ aiGenerated }).then(
+    ({ count }) => count,
+    () => null,
+  );
+  return (await settlesWithin(counting, UNREAD_COUNT_WAIT_MS)) ? counting : null;
 }
 
 /** 「ノート一覧へ」の飛び先は読み込み中にも必要なので、一覧の中身だけを待つ */
@@ -235,6 +262,11 @@ async function PublishedNotes({
   return (
     <>
       {unread && <RereadAfterReading ids={data?.notes.map((note) => note.id) ?? []} />}
+      {unread && cursor === undefined && (
+        <ClientMessages names={['UnreadNotes']}>
+          <ReadAllUnread through={data?.notes[0]?.updatedAt} aiGenerated={aiGenerated} />
+        </ClientMessages>
+      )}
       <PagedList
         words={listWords(t, list)}
         firstPath={pathAt()}
