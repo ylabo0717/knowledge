@@ -1004,12 +1004,12 @@ describe('MCP（/mcp）', () => {
   // 一覧と案内は、つなぐたびに AI へ送る。大きくするときは、その分だけ AI が読める本文が減ると分かったうえで上限を上げる
   it.each<[TokenScope[], { tools: number; readKib: number; sentKib: number }]>([
     [['notes:read'], { tools: 52, readKib: 100, sentKib: 220 }],
-    [['notes:suggest'], { tools: 55, readKib: 105, sentKib: 230 }],
+    [['notes:suggest'], { tools: 56, readKib: 110, sentKib: 240 }],
     [['notes:draft'], { tools: 57, readKib: 110, sentKib: 250 }],
     [['notes:write'], { tools: 80, readKib: 170, sentKib: 345 }],
     [['usage:read'], { tools: 10, readKib: 25, sentKib: 55 }],
     [['notes:write', 'usage:read'], { tools: 89, readKib: 180, sentKib: 395 }],
-    [['notes:suggest', 'notes:write', 'usage:read'], { tools: 92, readKib: 190, sentKib: 405 }],
+    [['notes:suggest', 'notes:write', 'usage:read'], { tools: 93, readKib: 190, sentKib: 415 }],
   ])(
     '%s のトークンに渡すツールの一覧と案内は上限に収まり、何度取っても同じ',
     async (scopes, max) => {
@@ -2032,6 +2032,19 @@ describe('MCP（/mcp）', () => {
         tool: ['create_suggestion', { id, version, ...suggestion }],
       };
     },
+    自分自身への関係を提案する: ({ id, version }) => {
+      const place = { evidence: '一' };
+      const relation = {
+        kind: 'supplements',
+        source: place,
+        target: { ...place, noteId: id, revision: 1 },
+        reason: '理由',
+      };
+      return {
+        rest: ['POST', `/notes/${id}/relation-suggestions`, relation, `"${version}"`],
+        tool: ['create_relation_suggestion', { id, version, ...relation }],
+      };
+    },
     修正提案を読む: ({ id }) => ({
       rest: ['GET', `/notes/${id}/edit-suggestions`],
       tool: ['list_suggestions', { id }],
@@ -2092,7 +2105,11 @@ describe('MCP（/mcp）', () => {
   };
 
   const reads = { 公開した版を読む: 'OK', 版の一覧を読む: 'OK', コメントを読む: 'OK' };
-  const noSuggesting = { 修正提案を出す: 'FORBIDDEN', 修正提案を読む: 'FORBIDDEN' };
+  const noSuggesting = {
+    修正提案を出す: 'FORBIDDEN',
+    自分自身への関係を提案する: 'FORBIDDEN',
+    修正提案を読む: 'FORBIDDEN',
+  };
   // MCP だけを狭く、または広くしてしまう直しを見つける。書いていない操作は others の答えになる
   it.each<[secret: Secret, others: string, answers: Record<string, string>]>([
     [
@@ -2147,7 +2164,13 @@ describe('MCP（/mcp）', () => {
     [
       '持ち主（提案まで）',
       'FORBIDDEN',
-      { ...reads, 下書きを読む: 'OK', 修正提案を出す: 'OK', 修正提案を読む: 'OK' },
+      {
+        ...reads,
+        下書きを読む: 'OK',
+        修正提案を出す: 'OK',
+        自分自身への関係を提案する: 'RELATION_REFUSED',
+        修正提案を読む: 'OK',
+      },
     ],
     // 読めるノートでも、下書きを読めなければ、案を預けることも、あるかを知ることもできない
     [
@@ -2157,6 +2180,7 @@ describe('MCP（/mcp）', () => {
         ...reads,
         下書きを読む: 'NOT_FOUND',
         修正提案を出す: 'NOT_FOUND',
+        自分自身への関係を提案する: 'NOT_FOUND',
         修正提案を読む: 'NOT_FOUND',
       },
     ],
@@ -2234,7 +2258,7 @@ describe('MCP（/mcp）', () => {
     expect(await call(ai, 'get_draft', { id })).toEqual(draft);
     expect(await call(ai, 'list_suggestions', { id })).toEqual({
       version: draft.version,
-      suggestions: [{ ...created, state: 'ready', at: 1 }],
+      suggestions: [{ ...created, state: 'ready', at: 1, relation: null }],
     });
     // 直した文の一部だけを送るなど、読んだ下書きと違うまま出させない
     const { version, ...unchecked } = sent;

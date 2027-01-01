@@ -12,7 +12,7 @@ import {
   DialogTitle,
 } from '../../components/ui/dialog';
 import { CompareIcon } from '../../components/ui/icons';
-import { browserApi, type ListedSuggestion } from '../../lib/api';
+import { browserApi } from '../../lib/api';
 import { useApiErrorText } from '../../lib/api-error-message';
 import {
   type AutosaveEvent,
@@ -28,6 +28,7 @@ import {
   type SuggestionOutcome,
   type SuggestionRow,
   suggestionRows,
+  type TextSuggestion,
 } from '../../lib/edit-suggestions';
 import { requestFailure } from '../../lib/request-failure';
 import { useCheck } from '../../lib/use-check';
@@ -104,7 +105,7 @@ export function NoteSuggestions({
     if (behind) void catchUp();
   }, [behind, list, note?.version]);
 
-  const decide = (suggestion: ListedSuggestion, outcome: SuggestionOutcome) =>
+  const decide = (suggestion: TextSuggestion, outcome: SuggestionOutcome) =>
     setDecided((rows) => [...rows, { suggestion, outcome, opening }]);
   const listed = list?.suggestions ?? [];
   const rows = suggestionRows(listed, decided, opening);
@@ -114,7 +115,7 @@ export function NoteSuggestions({
     rows.find(({ suggestion, outcome }) => suggestion.id === last.id && outcome === null);
   if (applied) decide(applied.suggestion, 'applied');
 
-  const close = async (suggestion: ListedSuggestion, outcome: 'declined' | 'handled') => {
+  const close = async (suggestion: TextSuggestion, outcome: 'declined' | 'handled') => {
     if (note === null) return;
     const { id } = suggestion;
     setClosing((now) => ({ ...now, [id]: 'sending' }));

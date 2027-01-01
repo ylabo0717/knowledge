@@ -935,6 +935,9 @@ export const NOTE_RELATIONS_MAX = 20;
 export const RELATION_CONDITION_MAX_LENGTH = 200;
 export const RELATION_EVIDENCE_MAX_LENGTH = 500;
 
+/** 付ける関係の項目の意味。使える操作だけを読む AI にも伝わるよう、関係を受け取るどの操作の説明にも入れる */
+const RELATION_FIELDS = `kind は、このノートから見た相手との関係で、exception_to は、condition のときの相手の例外（condition が要る）、supplements は相手の補足、depends_on は相手が前提として要る、resolves は相手に書いた問題への対策。新しいノートに置き換わったことは、関係ではなく PUT /notes/{id}/status で示す。source にはこの下書きの、target には相手の、根拠になる節（heading は見出しの anchor。最初の見出しより前なら null、省けば文がすぐ下にある節。見出しをまたぐ文は、それを含む節を指す。同じ文がいくつかの節にあれば source_evidence_ambiguous か target_evidence_ambiguous で断る）と、その節にそのままある文（evidence。${RELATION_EVIDENCE_MAX_LENGTH} 文字まで）を送る。target.revision は、読んだ相手の公開中の版。`;
+
 /** 選んだノートか本の ID。どの書き方で送っても、同じものなら同じ ID にする */
 const pickedId = z.guid().toLowerCase();
 
@@ -964,6 +967,19 @@ export const newRelation = z
       .strict(),
   })
   .strict();
+
+/** 関係を付けられない理由 */
+const relationProblemReason = z.enum([
+  'self',
+  'target_not_found',
+  'target_changed',
+  'source_evidence_not_found',
+  'source_evidence_ambiguous',
+  'target_evidence_not_found',
+  'target_evidence_ambiguous',
+  'condition_required',
+  'duplicate',
+]);
 
 /** 関係の根拠と、それがいまもあるか */
 const placedEvidence = relationPlace.extend({ found: z.boolean() });
@@ -1060,24 +1076,47 @@ const newEditSuggestion = z
     message: 'original と同じ文です',
   });
 
+/** 登録する、ほかのノートとの関係の提案。相手の節を読んで確かめてもらうので、理由を必ず添える */
+const newRelationSuggestion = newRelation
+  .extend({
+    reason: suggestionNote(SUGGESTION_REASON_MAX_LENGTH).describe(
+      'この関係を付ける理由。両方の節に書いてあることから説明する',
+    ),
+  })
+  .strict();
+
+/** 段落の中の 1 か所の文を替える案 */
+const textSuggestion = z.object({
+  kind: z.literal('text'),
+  /** 直す段落のすぐ上の見出しの文字。最初の見出しより前なら null */
+  headingText: z.string().nullable(),
+  /** 登録したときの段落の Markdown。start はその中の original の始まり（UTF-16 の単位） */
+  paragraph: z.string(),
+  start: z.int(),
+  original: z.string(),
+  replacement: z.string(),
+});
+
+/** ほかのノートとの関係を 1 つ付ける案。source はこの下書き、target は相手の根拠で、revision は出した側が読んだ相手の版 */
+const relationSuggestion = z.object({
+  kind: z.literal('relation'),
+  relation: z.object({
+    kind: relationKind,
+    condition: z.string().nullable(),
+    source: relationPlace,
+    target: relationPlace.extend({ noteId: z.string(), revision: z.int() }),
+  }),
+});
+
 /**
- * 下書きへの修正提案。status は open（まだ決めていない）から一度だけ、applied（下書きに入れた）・declined（見送った）・
+ * 下書きへの提案（本文の修正か、ほかのノートとの関係）。status は open（まだ決めていない）から一度だけ、applied（下書きに入れた）・declined（見送った）・
  * handled（書き手が別の形で直した）・withdrawn（出した側が取り下げた）のどれかに進む
  */
 export const editSuggestion = z.object({
   id: z.string(),
   status: z.enum(['open', 'applied', 'declined', 'handled', 'withdrawn']),
-  /** 何をどう直すか。kind ごとに形が違う */
-  content: z.object({
-    kind: z.literal('text'),
-    /** 直す段落のすぐ上の見出しの文字。最初の見出しより前なら null */
-    headingText: z.string().nullable(),
-    /** 登録したときの段落の Markdown。start はその中の original の始まり（UTF-16 の単位） */
-    paragraph: z.string(),
-    start: z.int(),
-    original: z.string(),
-    replacement: z.string(),
-  }),
+  /** 何をどう直すか、どの関係を付けるか。kind ごとに形が違う */
+  content: z.discriminatedUnion('kind', [textSuggestion, relationSuggestion]),
   reason: z.string(),
   category: suggestionCategory.nullable(),
   priority: suggestionPriority.nullable(),
@@ -1095,7 +1134,18 @@ export const editSuggestion = z.object({
 /** 一覧の修正提案。いまの下書きと照らした結果が付く。閉じたものには付かない */
 export const listedEditSuggestion = editSuggestion.extend({
   state: z.enum(['ready', 'needs_review']).nullable(),
+  /** 本文の修正が ready なら、直す文が始まる位置 */
   at: z.int().nullable(),
+  /**
+   * 関係の案の相手と、いまの下書きに付けられない理由。付けられるか、閉じた案なら problem は null。本文の修正なら relation が null。
+   * too_complex は、下書きが長すぎるか複雑すぎて確かめられない
+   */
+  relation: z
+    .object({
+      note: connectedNote,
+      problem: z.enum([...relationProblemReason.options, 'too_complex']).nullable(),
+    })
+    .nullable(),
 });
 
 /** 自分のひな形にするノートに付けるタグ。書く画面の挿入の候補に並び、未完了タスク（GET /me/tasks）には出ない */
@@ -3158,20 +3208,16 @@ const errors = {
         z.object({
           /** add の何番目か（0 から） */
           index: z.number().int(),
-          reason: z.enum([
-            'self',
-            'target_not_found',
-            'target_changed',
-            'source_evidence_not_found',
-            'source_evidence_ambiguous',
-            'target_evidence_not_found',
-            'target_evidence_ambiguous',
-            'condition_required',
-            'duplicate',
-          ]),
+          reason: relationProblemReason,
         }),
       ),
     }),
+  },
+  /** 提案する関係は 1 つなので、理由も 1 つだけ返す */
+  RELATION_REFUSED: {
+    status: 422,
+    message: 'この関係は付けられないため、提案を登録しませんでした。reason を確認してください。',
+    data: z.object({ reason: relationProblemReason }),
   },
   TOO_MANY_RELATIONS: {
     status: 422,
@@ -3211,24 +3257,28 @@ const errors = {
   },
   PARAGRAPHS_UNAVAILABLE: {
     status: 422,
-    message: '本文が長すぎるか複雑すぎるため、段落を読み取れませんでした。何も変更していません。',
+    message:
+      '本文が長すぎるか複雑すぎるため、段落や見出しを読み取れず、提案を確かめられませんでした。何も変更していません。',
   },
   TOO_MANY_SUGGESTIONS: {
     status: 422,
-    message: `1 つのノートに登録できる、まだ決めていない修正提案は ${OPEN_SUGGESTIONS_MAX} 件までです。書き手が確認するのを待つか、要らない修正提案を取り下げてください。`,
+    message: `1 つのノートに登録できる、まだ決めていない提案は、修正と関係を合わせて ${OPEN_SUGGESTIONS_MAX} 件までです。書き手が確認するのを待つか、要らない提案を取り下げてください。`,
   },
   SUGGESTION_CLOSED: {
     status: 409,
-    message: 'この修正提案は、すでに下書きへの反映・見送り・取り下げのどれかが済んでいます。',
+    message: 'この提案は、すでに下書きへの反映・見送り・取り下げのどれかが済んでいます。',
     data: z.object({ suggestion: editSuggestion }),
   },
   SUGGESTION_OUTDATED: {
     status: 409,
     message:
-      '修正提案を出したあとで下書きが変わり、直す所を決められないため、何も変更していません。いまの下書きを確認してください。',
+      '提案を出したあとで下書きか相手のノートが変わり、そのままでは反映できないため、何も変更していません。いまの下書きを確認してください。',
     data: z.object({
-      /** changed は見出しか段落が変わった、ambiguous は同じ見出しと段落が 2 つ以上ある、not_plain はいまは文字だけの置き換えにならない */
-      reason: z.enum(['changed', 'ambiguous', 'not_plain']),
+      /**
+       * 本文の修正では、changed は見出しか段落が変わった、ambiguous は同じ見出しと段落が 2 つ以上ある、not_plain はいまは文字だけの置き換えに
+       * ならない。関係では、付けられない理由（RELATIONS_REFUSED の reason と同じ）
+       */
+      reason: z.enum(['changed', 'ambiguous', 'not_plain', ...relationProblemReason.options]),
     }),
   },
   REVISION_CHANGED: {
@@ -4870,7 +4920,7 @@ export const contract = {
         path: '/notes/{id}/draft/relations',
         inputStructure: 'detailed',
         summary: '下書きに付ける関係の変更',
-        description: `下書きに、ほかのノートとの種類のある関係を付け（add）、外す（remove に関係の id）。直すときは、外して付け直す変更を 1 度に送る。もうない id は無視する。公開するまでほかの人には見えず、公開すると両方のノートのつながりに出る。相手のノートの内容と読める人は変えない。kind は、このノートから見た相手との関係で、exception_to は、condition のときの相手の例外（condition が要る）、supplements は相手の補足、depends_on は相手が前提として要る、resolves は相手に書いた問題への対策。新しいノートに置き換わったことは、関係ではなく PUT /notes/{id}/status で示す。source にはこの下書きの、target には相手の、根拠になる節（heading は見出しの anchor。最初の見出しより前なら null、省けば文がすぐ下にある節。見出しをまたぐ文は、それを含む節を指す。同じ文がいくつかの節にあれば source_evidence_ambiguous か target_evidence_ambiguous で断る）と、その節にそのままある文（evidence。${RELATION_EVIDENCE_MAX_LENGTH} 文字まで）を送る。target.revision は、読んだ相手の公開中の版。付けられないものが 1 つでもあれば、何も書かずに 422 RELATIONS_REFUSED を返し、problems に理由をすべて挙げる。同じ種類・条件・節・相手の関係がもうあれば duplicate。書ける人・If-Match・編集中の人の扱いは PATCH /notes/{id} と同じ。応答は本文の代わりに、変えたあとの関係（relations）を返す`,
+        description: `下書きに、ほかのノートとの種類のある関係を付け（add）、外す（remove に関係の id）。直すときは、外して付け直す変更を 1 度に送る。もうない id は無視する。公開するまでほかの人には見えず、公開すると両方のノートのつながりに出る。相手のノートの内容と読める人は変えない。${RELATION_FIELDS}付けられないものが 1 つでもあれば、何も書かずに 422 RELATIONS_REFUSED を返し、problems に理由をすべて挙げる。同じ種類・条件・節・相手の関係がもうあれば duplicate。書ける人・If-Match・編集中の人の扱いは PATCH /notes/{id} と同じ。応答は本文の代わりに、変えたあとの関係（relations）を返す`,
         tags: ['notes'],
       })
       .errors({
@@ -5578,12 +5628,43 @@ export const contract = {
       )
       .output(editSuggestion),
 
+    createRelation: tokenSuggester
+      .route({
+        method: 'POST',
+        path: '/notes/{id}/relation-suggestions',
+        // バージョン番号をヘッダーで受け取るため、パスとヘッダーを分けて受け取る
+        inputStructure: 'detailed',
+        successStatus: 201,
+        summary: 'ほかのノートとの関係の提案の登録',
+        description: `下書きに、ほかのノートとの種類のある関係を 1 つ付ける案を、理由（reason）を添えて預け、案を返す。下書きも相手のノートも変えず、version も進めない。付けるかは、書き手（持ち主と共同編集者）が画面で 1 件ずつ決める。${RELATION_FIELDS}付けられない関係は 422 RELATION_REFUSED で reason を返す。同じ種類・条件・節・相手の関係がもう付いていれば duplicate。If-Match・送り直し・取り下げ・件数の上限・呼べる人は POST /notes/{id}/edit-suggestions と同じで、件数は合わせて数える。反映したあとで書き手が外した関係は、また出せる。案の一覧・反映・見送り・取り下げも、同じ /notes/{id}/edit-suggestions の口を使う`,
+        tags: ['suggestions'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        NOT_FOUND: errors.NOT_FOUND,
+        CONFLICT: errors.CONFLICT,
+        PRECONDITION_REQUIRED: errors.PRECONDITION_REQUIRED,
+        PARAGRAPHS_UNAVAILABLE: errors.PARAGRAPHS_UNAVAILABLE,
+        RELATION_REFUSED: errors.RELATION_REFUSED,
+        TOO_MANY_RELATIONS: errors.TOO_MANY_RELATIONS,
+        TOO_MANY_SUGGESTIONS: errors.TOO_MANY_SUGGESTIONS,
+      })
+      .input(
+        z.object({
+          params: z.object({ id: z.string() }),
+          headers: z.object({ 'if-match': versionTag.optional() }),
+          body: newRelationSuggestion,
+        }),
+      )
+      .output(editSuggestion),
+
     list: suggester
       .route({
         method: 'GET',
         path: '/notes/{id}/edit-suggestions',
-        summary: '下書きへの修正提案の一覧',
-        description: `まだ決めていない案（status が open）を、登録した順にすべて返す。status=all なら、続けて閉じた案を閉じた日時の新しい順に ${CLOSED_SUGGESTIONS_LISTED} 件まで返す。画面のログインのセッションにはすべての案を、トークンにはそのトークンが出したものだけを返す。state は、いまの下書き（version）と照らした結果で、ready は直す所が 1 つに決まる、needs_review は見出しか段落が変わったか、決まらない。閉じた案は null。at は、ready のときに直す文が始まる位置（改行を LF にそろえた下書きの、UTF-16 の単位）。下書きを読めるのは持ち主と共同編集者だけで、ほかの人とゴミ箱のノートは 404。トークンにはスコープ notes:suggest が要る`,
+        summary: '下書きへの提案の一覧',
+        description: `まだ決めていない案（status が open）を、登録した順にすべて返す。status=all なら、続けて閉じた案を閉じた日時の新しい順に ${CLOSED_SUGGESTIONS_LISTED} 件まで返す。画面のログインのセッションにはすべての案を、トークンにはそのトークンが出したものだけを返す。state は、いまの下書き（version）と照らした結果で、ready はそのまま反映できる、needs_review は、直す所の見出しか段落が変わったか、関係の根拠の文がなくなったなどで、反映できない。閉じた案は null。at は、本文の修正が ready のときに、直す文が始まる位置（改行を LF にそろえた下書きの、UTF-16 の単位）で、ほかは null。関係が上限まで付いているかは照らさない。content.kind が text なら本文の修正、relation ならほかのノートとの関係。関係の案には relation に、相手のノート（note）と、反映できない理由（problem）を添える。相手のノートを読めなくなった人には、その案があることを返さず、反映・見送り・取り下げも 404 にする。下書きを読めるのは持ち主と共同編集者だけで、ほかの人とゴミ箱のノートは 404。トークンにはスコープ notes:suggest が要る`,
         tags: ['suggestions'],
       })
       .errors({
@@ -5606,8 +5687,8 @@ export const contract = {
         path: '/notes/{id}/edit-suggestions/{suggestionId}/apply',
         // バージョン番号をヘッダーで受け取り、本文を空の JSON で送らせるため、パスと本文を分けて受け取る
         inputStructure: 'detailed',
-        summary: '修正提案を下書きに入れる',
-        description: `案の指す 1 か所だけを書き換え、閉じた案（status が applied）と、書き換えたあとの下書きを返す。公開はしない。下書きの保存（PATCH /notes/{id}）と同じ扱いで、バージョン番号が上がり、自分の編集になる。If-Match に、確かめた下書きの version を付ける。なければ 428、下書きが変わっていれば 409 CONFLICT で data.current にいまの下書きを返す。ほかの人が編集している間は 409 NOTE_BEING_EDITED。案を出したあとで見出しか段落が変わり、直す所が決まらなければ 409 SUGGESTION_OUTDATED。どれも何も書かない。もう下書きに入れた案に送り直すと、書き直さずに 200 でいまの下書きを返す。ほかの形で閉じた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。持ち主と共同編集者だけで、ほかの人・ゴミ箱のノート・ない案は 404。本文は Content-Type: application/json の空の JSON（{}）を送る。${WRITER_DECIDES}`,
+        summary: '提案を下書きに入れる',
+        description: `案の指す 1 か所だけを書き換えるか、案の関係を 1 つ付け、閉じた案（status が applied）と、書き換えたあとの下書きを返す。公開はしない。下書きの保存（PATCH /notes/{id}）と同じ扱いで、バージョン番号が上がり、自分の編集になる。If-Match に、確かめた下書きの version を付ける。なければ 428、下書きが変わっていれば 409 CONFLICT で data.current にいまの下書きを返す。ほかの人が編集している間は 409 NOTE_BEING_EDITED。案を出したあとで見出しか段落が変わり、直す所が決まらないか、関係の根拠の文がなくなったなどで付けられなければ 409 SUGGESTION_OUTDATED。相手のノートが公開し直されていても、根拠の文が残っていれば付ける。関係が上限まで付いていれば 422 TOO_MANY_RELATIONS。どれも何も書かない。もう下書きに入れた案に送り直すと、書き直さずに 200 でいまの下書きを返す。ほかの形で閉じた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。持ち主と共同編集者だけで、ほかの人・ゴミ箱のノート・ない案は 404。本文は Content-Type: application/json の空の JSON（{}）を送る。${WRITER_DECIDES}`,
         tags: ['suggestions'],
       })
       .errors({
@@ -5620,6 +5701,7 @@ export const contract = {
         SUGGESTION_OUTDATED: errors.SUGGESTION_OUTDATED,
         PRECONDITION_REQUIRED: errors.PRECONDITION_REQUIRED,
         PARAGRAPHS_UNAVAILABLE: errors.PARAGRAPHS_UNAVAILABLE,
+        TOO_MANY_RELATIONS: errors.TOO_MANY_RELATIONS,
         BODY_TOO_LARGE: errors.BODY_TOO_LARGE,
       })
       .input(

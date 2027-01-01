@@ -58,7 +58,22 @@ const suggestion = (id: string, at: number): ListedSuggestion => ({
   appliedVersion: null,
   state: 'ready',
   at,
+  relation: null,
 });
+
+const relationSuggestion: ListedSuggestion = {
+  ...suggestion('r1', 0),
+  content: {
+    kind: 'relation',
+    relation: {
+      kind: 'supplements',
+      condition: null,
+      source: { heading: null, evidence: '鍵をを回す。' },
+      target: { noteId: 'n2', revision: 1, heading: null, evidence: '鍵の種類' },
+    },
+  },
+  at: null,
+};
 
 async function openEditor(opened: NoteDraft) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -288,3 +303,18 @@ it.each([
     await screen.close();
   },
 );
+
+it('ほかのノートとの関係の提案は、件数に入れず、並べない', async () => {
+  const opened = { ...note(2, '鍵をを回す。鍵をを抜く。'), id: 'with-relation' };
+  let open = [relationSuggestion, suggestion('s1', 1)];
+  api.notes.getDraft.mockImplementation(async () => opened);
+  api.suggestions.list.mockImplementation(async () => ({ version: 2, suggestions: open }));
+  const screen = await openEditor(opened);
+  await act(async () => button('修正提案（1 件）')?.click());
+  expect(document.querySelectorAll('[role=dialog] li')).toHaveLength(1);
+  await act(async () => button('閉じる')?.click());
+  open = [relationSuggestion];
+  await act(async () => window.dispatchEvent(new Event('focus')));
+  expect(document.body.textContent).not.toContain('修正提案');
+  await screen.close();
+});

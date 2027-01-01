@@ -5,6 +5,7 @@ import {
   type Suggestion,
   type SuggestionStatus,
   type TextBlock,
+  type TextSuggestion,
 } from '../domain/suggestion.js';
 import type { NoteForUpdate, NoteRepository, SuggestionRepository } from '../ports/index.js';
 import { updateNote } from './notes.js';
@@ -67,7 +68,8 @@ const headingsIn = (body: string) =>
     offset,
   }));
 
-const suggested = (over: Partial<Suggestion> = {}): Suggestion => ({
+type TextRow = Suggestion & { content: TextSuggestion };
+const suggested = (over: Partial<TextRow> = {}): TextRow => ({
   id: 's-1',
   noteId: NOTE,
   content: {
@@ -96,7 +98,7 @@ type Moment = '次の読み取りの前' | 'ロックの前';
 /** 1 つのノートと、その案だけを持つ保存先。約束は packages/adapters の共通テストと同じ */
 function world(
   note: Partial<Pick<NoteForUpdate, 'body' | 'deletedAt' | 'session' | 'visibility'>> = {},
-  suggestions: Suggestion[] = [],
+  suggestions: TextRow[] = [],
   renders = true,
 ) {
   let count = 0;
@@ -165,12 +167,12 @@ function world(
     create: async (_, content, decide) => {
       await locked();
       const same = suggestions.filter((s) => JSON.stringify(s.content) === JSON.stringify(content));
-      const open = suggestions.filter(({ status }) => status === 'open').length;
+      const open = suggestions.filter(({ status }) => status === 'open');
       const decided = decide({ ...current }, { same, open });
       if ('kind' in decided) return decided;
       const { tokenId, ...rest } = decided;
       const origin = { kind: 'token', userId: 'u-1', tokenId, tokenName: 'AI' } as const;
-      const saved = suggested({ ...rest, content, origin });
+      const saved = suggested({ ...rest, content: content as TextSuggestion, origin });
       suggestions.push(saved);
       return { ...saved };
     },

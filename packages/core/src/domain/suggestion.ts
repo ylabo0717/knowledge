@@ -1,8 +1,9 @@
 import { newAttachmentIds } from './attachment.js';
 import type { BodyRange } from './markup.js';
+import type { RelationContent } from './relation.js';
 
 /**
- * 下書きへの修正提案。出した側（書き手の外部の AI）は本文を変えず、「ここをこう直す」を 1 件ずつ預ける。
+ * 下書きへの提案。出した側（書き手の外部の AI）は下書きを変えず、「ここをこう直す」か「この関係を付ける」を 1 件ずつ預ける。
  * 下書きに入れるかは、書き手が画面で 1 件ずつ決める
  */
 
@@ -53,14 +54,20 @@ export interface TextSuggestion {
   replacement: string;
 }
 
+/** ほかのノートとの関係を 1 つ付ける案。本文は変えない。根拠は、出したときに確かめてそろえたもの */
+export interface RelationSuggestion {
+  kind: 'relation';
+  relation: RelationContent;
+}
+
 /** 案の中身。種類ごとに別の形 */
-export type SuggestionContent = TextSuggestion;
+export type SuggestionContent = TextSuggestion | RelationSuggestion;
 
 export interface Suggestion {
   id: string;
   noteId: string;
   content: SuggestionContent;
-  /** 直す理由 */
+  /** 直すか付ける理由 */
   reason: string;
   category: SuggestionCategory | null;
   priority: SuggestionPriority | null;

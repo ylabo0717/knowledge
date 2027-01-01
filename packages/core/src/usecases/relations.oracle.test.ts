@@ -222,7 +222,8 @@ oracleProperty({
   id: 'change-relations',
   owns: [
     'src/usecases/relations.ts#changeRelations',
-    'src/usecases/relations.ts#applied',
+    'src/usecases/relations.ts#withRelations',
+    'src/usecases/relations.ts#relationCheck',
     'src/usecases/relations.ts#checked',
     'src/usecases/relations.ts#described',
     'src/usecases/relations.ts#getDraftRelations',

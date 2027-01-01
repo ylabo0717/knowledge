@@ -262,6 +262,7 @@ async function run({ typed, uploading, fails, late, behind, emptied, moves }: Gi
           closedAt: null,
           appliedVersion: null,
           ...(at < 0 ? { state: 'needs_review', at: null } : { state: 'ready', at: at + 1 }),
+          relation: null,
         } satisfies ListedSuggestion;
       }),
     };

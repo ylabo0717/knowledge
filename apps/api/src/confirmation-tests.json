@@ -17,6 +17,12 @@
       "読んだあとに下書きが変わっていたら、登録せずに 409 で、いまの下書きを添える。version がなければ 428"
     ]
   },
+  "POST /notes/{id}/relation-suggestions": {
+    "file": "suggestions.test.ts",
+    "titles": [
+      "読んだあとに下書きが変わっていたら、関係の提案を登録せずに 409 で、いまの下書きを添える。version がなければ 428"
+    ]
+  },
   "POST /notes/{id}/edit-suggestions/{suggestionId}/apply": {
     "file": "suggestions.test.ts",
     "titles": [

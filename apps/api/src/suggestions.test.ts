@@ -182,7 +182,15 @@ function setup() {
       act(by, suggestionId, 'apply', {}, (await draft()).version);
     return { id, alice, ai, draft, suggest, write, list, act, apply };
   };
-  return { user, send, note, events: notes.events };
+  /** by が公開した、手順が 1 つのノート */
+  const published = async (by: Auth, title: string, evidence: string) => {
+    const markdown = `# 手順\n\n${evidence}\n`;
+    const { body } = await send<{ id: string }>(by, 'POST /notes', { title, markdown });
+    const seen = JSON.parse(await seenTarget(app, body.id, by));
+    expect((await send(by, `POST /notes/${body.id}/publish`, seen, 0)).status).toBe(200);
+    return body.id;
+  };
+  return { app, user, send, note, published, events: notes.events };
 }
 
 const BODY = '# 準備\n\n鍵をを用意する。\n\n# 手順\n\n鍵を回す。\n';
@@ -219,7 +227,7 @@ describe('下書きへの修正提案（/api/v1/notes/{id}/edit-suggestions）',
     expect(await n.draft()).toEqual(before);
     expect(await n.list(n.alice.session)).toEqual({
       version: 0,
-      suggestions: [{ ...created.body, state: 'ready', at: BODY.indexOf('をを') }],
+      suggestions: [{ ...created.body, state: 'ready', at: BODY.indexOf('をを'), relation: null }],
     });
 
     const applied = await n.apply(created.body.id);
@@ -553,5 +561,183 @@ describe('下書きへの修正提案（/api/v1/notes/{id}/edit-suggestions）',
     const before = await everywhere();
     await n.suggest('をを', 'を');
     expect(await everywhere()).toBe(before);
+  });
+});
+
+describe('ほかのノートとの関係の提案（/api/v1/notes/{id}/relation-suggestions）', () => {
+  const REVERT = '# 打ち消す\n\ngit revert を使う。\n';
+  const setupRelations = async () => {
+    const s = setup();
+    const n = await s.note(REVERT, { published: true });
+    const bob = await s.user('bob');
+    const basics = await s.published(bob.session, '直前のコミットを取り消す', 'git reset で戻す。');
+    const history = await s.published(bob.session, '履歴を見る', 'git log で見る。');
+    const source = { heading: '打ち消す', evidence: 'git revert を使う。' };
+    const exception = {
+      kind: 'exception_to',
+      condition: '共有ブランチに push 済みのとき',
+      source,
+      target: { noteId: basics, revision: 1, heading: '手順', evidence: 'git reset で戻す。' },
+      reason: '共有したコミットを reset すると、ほかの人の履歴と食い違う',
+    };
+    const supplement = {
+      kind: 'supplements',
+      source,
+      target: { noteId: history, revision: 1, evidence: 'git log で見る。' },
+      reason: '打ち消すコミットの探し方がある',
+    };
+    const suggest = async (relation: object, by = n.ai) =>
+      s.send<Suggestion>(
+        by,
+        `POST /notes/${n.id}/relation-suggestions`,
+        relation,
+        (await n.draft()).version,
+      );
+    const connections = async (id: string) =>
+      (
+        await s.send<{ typedRelations: object[] }>(
+          bob.session,
+          `GET /notes/${id}/connections?revision=1`,
+        )
+      ).body.typedRelations;
+    return { ...s, n, bob, basics, history, exception, supplement, suggest, connections };
+  };
+
+  it('2 件を出して 1 件だけを下書きに入れられる。本文・もう 1 件・相手のノートは変わらず、公開するまでほかの人には見えない', async () => {
+    const s = await setupRelations();
+    const { n, exception, supplement } = s;
+    const before = await n.draft();
+    const first = await s.suggest(exception);
+    const { reason, ...relation } = exception;
+    expect(first).toMatchObject({
+      status: 201,
+      body: { status: 'open', content: { kind: 'relation', relation }, reason, baseVersion: 0 },
+    });
+    // 応答だけが届かずに送り直しても、増えない
+    expect(await s.suggest(exception)).toEqual(first);
+    const second = await s.suggest(supplement);
+    expect(await n.draft()).toEqual(before);
+    const listed = (await n.list(n.alice.session)).suggestions;
+    expect(listed).toMatchObject([
+      {
+        id: first.body.id,
+        state: 'ready',
+        relation: {
+          note: { id: s.basics, title: '直前のコミットを取り消す', author: { handle: 'bob' } },
+          problem: null,
+        },
+      },
+      { id: second.body.id, state: 'ready', relation: { note: { id: s.history } } },
+    ]);
+
+    const applied = await n.apply(first.body.id);
+    expect(applied).toMatchObject({
+      status: 200,
+      body: {
+        suggestion: { status: 'applied', appliedVersion: 1 },
+        draft: { version: 1, markdown: REVERT, hasUnpublishedChanges: true },
+      },
+    });
+    expect(await n.apply(first.body.id)).toEqual(applied);
+    const attached = await s.send(n.alice.session, `GET /notes/${n.id}/draft/relations`);
+    expect(attached.body).toMatchObject({
+      relations: [{ kind: 'exception_to', note: { id: s.basics } }],
+    });
+    expect((await n.list(n.alice.session)).suggestions).toMatchObject([
+      { id: second.body.id, state: 'ready' },
+    ]);
+    // 同じ関係がもう付いているので、出し直せない
+    const again = { ...exception, reason: '別の理由' };
+    expect(await s.suggest(again)).toMatchObject({
+      status: 422,
+      body: { code: 'RELATION_REFUSED', data: { reason: 'duplicate' } },
+    });
+    expect(await s.connections(s.basics)).toEqual([]);
+
+    // 見送っていない案が残っていても、公開できる
+    const seen = JSON.parse(await seenTarget(s.app, n.id, n.alice.session));
+    expect((await s.send(n.alice.session, `POST /notes/${n.id}/publish`, seen, 1)).status).toBe(
+      200,
+    );
+    expect(await s.connections(s.basics)).toMatchObject([
+      { kind: 'exception_to', direction: 'incoming', note: { id: n.id } },
+    ]);
+    expect(await s.connections(s.history)).toEqual([]);
+  });
+
+  it('読んだあとに下書きが変わっていたら、関係の提案を登録せずに 409 で、いまの下書きを添える。version がなければ 428', async () => {
+    const { n, send, exception } = await setupRelations();
+    await n.write(`${REVERT}\n追記\n`);
+    const path = `POST /notes/${n.id}/relation-suggestions`;
+    expect(await send(n.ai, path, exception, 0)).toMatchObject({
+      status: 409,
+      body: { code: 'CONFLICT', data: { current: { version: 1 } } },
+    });
+    expect(await send(n.ai, path, exception)).toMatchObject({
+      status: 428,
+      body: { code: 'PRECONDITION_REQUIRED' },
+    });
+    expect((await n.list(n.alice.session)).suggestions).toEqual([]);
+  });
+
+  it('登録できるのは notes:suggest のトークンだけで、付けられない関係は理由を添えて断る', async () => {
+    const { n, exception, suggest } = await setupRelations();
+    for (const scope of ['notes:read', 'notes:draft', 'notes:write'] as const) {
+      expect((await suggest(exception, n.alice.token([scope]))).status, scope).toBe(403);
+    }
+    expect((await suggest(exception, n.alice.session)).status).toBe(403);
+    const { target } = exception;
+    const missing = '019b0000-0000-7000-8000-000000000000';
+    for (const [change, reason] of [
+      [{ target: { ...target, noteId: n.id } }, 'self'],
+      [{ target: { ...target, noteId: missing } }, 'target_not_found'],
+      [{ target: { ...target, revision: 2 } }, 'target_changed'],
+      [{ target: { ...target, evidence: 'ない文' } }, 'target_evidence_not_found'],
+      [{ source: { evidence: 'ない文' } }, 'source_evidence_not_found'],
+      [{ condition: null }, 'condition_required'],
+    ] as const) {
+      expect(await suggest({ ...exception, ...change }), reason).toMatchObject({
+        status: 422,
+        body: { code: 'RELATION_REFUSED', data: { reason } },
+      });
+    }
+    expect(await suggest({ ...exception, reason: undefined })).toMatchObject({ status: 400 });
+    expect((await n.list(n.alice.session)).suggestions).toEqual([]);
+  });
+
+  it('根拠の文がなくなると needs_review になり、反映しようとしても 409 で何も書かない', async () => {
+    const { n, exception, suggest } = await setupRelations();
+    const { id } = (await suggest(exception)).body;
+    await n.write('# 打ち消す\n\n書き換えた。\n');
+    expect((await n.list(n.alice.session)).suggestions).toMatchObject([
+      { state: 'needs_review', relation: { problem: 'source_evidence_not_found' } },
+    ]);
+    expect(await n.apply(id)).toMatchObject({
+      status: 409,
+      body: { code: 'SUGGESTION_OUTDATED', data: { reason: 'source_evidence_not_found' } },
+    });
+    expect(await n.draft()).toMatchObject({ version: 1 });
+  });
+
+  it('相手のノートが非公開になると、その案も、相手の題や文も、どこにも返さない', async () => {
+    const { n, send, bob, basics, exception, supplement, suggest } = await setupRelations();
+    const { id } = (await suggest(exception)).body;
+    const other = (await suggest(supplement)).body.id;
+    const hide = { visibility: 'private', publishedRevision: 1 };
+    expect((await send(bob.session, `PUT /notes/${basics}/visibility`, hide)).status).toBe(200);
+    for (const auth of [n.alice.session, n.ai]) {
+      const { suggestions } = await n.list(auth, '?status=all');
+      expect(suggestions.map((row) => row.id)).toEqual([other]);
+    }
+    const missing = '019b0000-0000-7000-8000-000000000000';
+    for (const [auth, action, body, version] of [
+      [n.alice.session, 'apply', {}, 0],
+      [n.alice.session, 'close', { outcome: 'declined' }],
+      [n.ai, 'withdraw'],
+    ] as const) {
+      const hidden = await n.act(auth, id, action, body, version);
+      expect(hidden).toMatchObject({ status: 404, body: { code: 'SUGGESTION_NOT_FOUND' } });
+      expect(await n.act(auth, missing, action, body, version)).toEqual(hidden);
+    }
   });
 });
