@@ -41,7 +41,7 @@ const mine: CommentThread = {
   permissions: { edit: true },
   replies: [],
 };
-const CLOSED = 'このノートではコメントを受け付けていません。';
+const CLOSED = 'このノートではコメントと修正提案を受け付けていません。';
 
 let root: Root;
 const text = () => document.body.textContent;

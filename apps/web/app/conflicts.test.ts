@@ -151,6 +151,12 @@ const AFTER_CONFLICT: Record<
       '差し替えが競合したら候補を保ち、最新の案内を確認してから保存する',
     ],
   },
+  'app/notes/[id]/suggest-edit.tsx': {
+    'readerSuggestions.create': [
+      'app/notes/[id]/quote-comment.test.tsx',
+      '修正を提案している間に公開し直されていたら、書いたものを残して本文を読み直し、もう一度押すと最新の版へ送る',
+    ],
+  },
   'app/notes/[id]/trash-button.tsx': {
     'notes.trash': [
       'app/notes/[id]/trash-button.test.tsx',

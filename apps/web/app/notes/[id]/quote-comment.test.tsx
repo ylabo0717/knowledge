@@ -6,15 +6,23 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
-const api = vi.hoisted(() => ({ create: vi.fn(), list: vi.fn(), revisions: vi.fn() }));
+const api = vi.hoisted(() => ({
+  create: vi.fn(),
+  list: vi.fn(),
+  revisions: vi.fn(),
+  suggest: vi.fn(),
+  refresh: vi.fn(),
+}));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: api.refresh }) }));
 vi.mock('../../../lib/api', () => ({
   browserApi: {
     comments: { create: api.create, list: api.list },
     revisions: { get: api.revisions },
+    readerSuggestions: { create: api.suggest },
   },
 }));
 
+import { ORPCError } from '@orpc/client';
 import type { CommentThread } from '../../../lib/api';
 import { COMMENTS_ID } from '../../../lib/note-sections';
 import { Comments } from './comments';
@@ -59,6 +67,7 @@ const show = (
   acceptsComments = true,
   body = BODY,
   mode: 'visible' | 'hidden' = 'visible',
+  { revision = 3, suggestsTo = 'n-1' as string | null } = {},
 ) =>
   act(async () =>
     root.render(
@@ -73,7 +82,7 @@ const show = (
                 // biome-ignore lint/security/noDangerouslySetInnerHtml: テストの本文
                 dangerouslySetInnerHTML={{ __html: body }}
               />
-              {acceptsComments && <QuoteButton revision={3} />}
+              {acceptsComments && <QuoteButton revision={revision} suggestsTo={suggestsTo} />}
               <h2 id={COMMENTS_ID}>コメント</h2>
               <Comments
                 noteId="n-1"
@@ -119,7 +128,7 @@ beforeEach(() => {
   }));
   vi.stubGlobal('visualViewport', null);
   vi.stubGlobal('scrollBy', () => {});
-  for (const mock of [api.create, api.list, api.revisions]) mock.mockReset();
+  for (const mock of Object.values(api)) mock.mockReset();
   // jsdom は文字の位置を測れず、送れない
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
   Range.prototype.getBoundingClientRect = () => new DOMRect();
@@ -396,4 +405,45 @@ it('同文の2つ目を引用後、末尾に段落を足しただけなら後の
   expect(document.querySelector('article [role=status] a')?.textContent).toBe(
     '引用元: バージョン 2 の全文',
   );
+});
+
+it('「修正を提案」は、提案できる人が、直せる文を選んだときだけ並べる', async () => {
+  await show([], true, `${BODY}\n<h2>節</h2>`);
+  await select(paragraph(1));
+  expect(button('修正を提案')).toBeDefined();
+  expect(document.querySelector('[role=status]')?.textContent).toBe(
+    '選んだ文にコメントするか、修正を提案できます（Alt+F10 でボタンに移動）',
+  );
+  // 見出しと、太字をまたぐ文は、コメントだけ
+  for (const node of [document.querySelector('.note-body h2'), paragraph(0)]) {
+    await select(node);
+    expect(button('コメント')).toBeDefined();
+    expect(button('修正を提案')).toBeUndefined();
+  }
+  await show([], true, BODY, 'visible', { suggestsTo: null });
+  await select(paragraph(1));
+  expect(button('コメント')).toBeDefined();
+  expect(button('修正を提案')).toBeUndefined();
+});
+
+it('修正を提案している間に公開し直されていたら、書いたものを残して本文を読み直し、もう一度押すと最新の版へ送る', async () => {
+  api.suggest.mockRejectedValue(
+    new ORPCError('REVISION_CHANGED', { defined: true, status: 409, data: { revision: 4 } }),
+  );
+  await show();
+  await select(paragraph(1));
+  await press('修正を提案');
+  const field = () => document.querySelector<HTMLTextAreaElement>('[role=dialog] textarea');
+  await act(async () => {
+    const value = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+    value?.set?.call(field(), '版 2 は金曜に出す。');
+    field()?.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await press('提案を送る');
+  expect(text()).toContain('ノートが更新されたため、送っていません。');
+  expect(field()?.value).toBe('版 2 は金曜に出す。');
+  expect(api.refresh).toHaveBeenCalledOnce();
+  await show([], true, BODY, 'visible', { revision: 4 });
+  await press('提案を送る');
+  expect(api.suggest.mock.calls.map(([input]) => input.revision)).toEqual([3, 4]);
 });

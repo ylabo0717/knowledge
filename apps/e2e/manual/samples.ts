@@ -51,6 +51,11 @@ export const samples = {
       question: '種類は、いくつくらいに分けるとよいですか？',
       welcome: '分からないところがあれば、ここで聞いてください。',
     },
+    /** 3 つめのノートの手順の 1 つめへの、読者の修正提案 */
+    edit: {
+      replacement: '届いた質問を、内容の種類ごとに分けます。',
+      reason: '何の種類かが分かると、初めての人も迷いません。',
+    },
     /** ほかの人のノート（target）と、その例外を書いた自分のノート（source） */
     relation: {
       target: {
@@ -131,6 +136,10 @@ export const samples = {
     comments: {
       question: 'How many types do you usually sort them into?',
       welcome: 'If anything is unclear, ask here.',
+    },
+    edit: {
+      replacement: 'Sort the questions you get by topic.',
+      reason: 'It is clearer what “type” means.',
     },
     relation: {
       target: {

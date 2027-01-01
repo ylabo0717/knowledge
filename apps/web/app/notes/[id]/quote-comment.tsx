@@ -16,7 +16,7 @@ import {
   useState,
 } from 'react';
 import { Button } from '../../../components/ui/button';
-import { CommentIcon } from '../../../components/ui/icons';
+import { CommentIcon, PenIcon } from '../../../components/ui/icons';
 import { browserApi } from '../../../lib/api';
 import {
   type CommentQuote,
@@ -27,9 +27,11 @@ import {
   unchangedPrefix,
 } from '../../../lib/body-quote';
 import { COMMENTS_ID } from '../../../lib/note-sections';
+import { type SuggestedPassage, suggestedPassage } from '../../../lib/reader-suggestion';
 import { revisionTextPath } from '../../../lib/section-link';
 import { placeBesideSelection, visibleArea } from '../../../lib/selection-place';
 import { textLink } from '../../styles';
+import { type EditInput, SuggestEdit } from './suggest-edit';
 
 const QuoteContext = createContext<{
   quote: CommentQuote | null;
@@ -60,13 +62,28 @@ const SHORTCUT = 'Alt+F10';
  * 本文の文を選ぶと、そばに出る「コメント」。押すと、選んだ文をこれから書くコメントに付け、コメントの欄へ移る。
  * コメントを受け付けるノートの、本文と同じ <main> の中に置く。revision はいま出している公開中の版の番号。
  * マウスで選んでいる間は出さず、離してから出す。キーボードでは Alt+F10（か Tab）でボタンに移り、Esc で消える（選択は残す）。
- * 本文の HTML にも選択にも手を加えず、文字を選ぶまで何も描かない
+ * 本文の HTML にも選択にも手を加えず、文字を選ぶまで何も描かない。
+ * 修正を提案できる人（suggestsTo にノートの ID を渡す）が、直せる文を選んだときは「修正を提案」も並べる（SuggestEdit）
  */
-export function QuoteButton({ revision }: { revision: number }) {
+export function QuoteButton({
+  revision,
+  suggestsTo,
+}: {
+  revision: number;
+  suggestsTo: string | null;
+}) {
   const t = useTranslations('QuoteButton');
+  const tSuggest = useTranslations('SuggestEdit');
   const { setQuote } = useQuote();
   const layer = useRef<HTMLDivElement>(null);
   const [passage, setPassage] = useState<ReturnType<typeof passageIn>>(null);
+  const [suggesting, setSuggesting] = useState<{
+    passage: SuggestedPassage;
+    /** 閉じたときに読んでいた所へ戻る、選んだ文の段落 */
+    block: HTMLElement | null;
+  } | null>(null);
+  /** 送っていない修正提案。同じ文を選び直せば続きを書ける */
+  const [inputs, setInputs] = useState<Readonly<Record<string, EditInput>>>({});
   // 押している所。マウスで本文を選んでいる間はボタンを出さず、ボタンを押している間は選択が解けても消さない（iPhone の Safari は、ボタンに触れると選択を解く）
   const pressing = useRef<'page' | 'button' | null>(null);
 
@@ -133,43 +150,89 @@ export function QuoteButton({ revision }: { revision: number }) {
     element.style.left = `${place.left - origin.left}px`;
   }, [passage]);
 
-  const start = (quote: Omit<CommentQuote, 'revision'>) => {
+  const leaveSelection = () => {
     pressing.current = null;
     setPassage(null);
     document.getSelection()?.removeAllRanges();
+  };
+  const start = (quote: Omit<CommentQuote, 'revision'>) => {
+    leaveSelection();
     // コメントの欄がまだ届いていないか、読み込めていなければ、見出しまで送る。届いていれば、欄が書く所まで送る（Comments）
     layer.current?.closest('main')?.querySelector(`[id="${COMMENTS_ID}"]`)?.scrollIntoView();
     setQuote({ ...quote, revision });
   };
 
+  const suggestable = passage && suggestsTo !== null ? suggestedPassage(passage) : null;
+  const suggest = (chosen: SuggestedPassage) => {
+    const block = passage?.ranges[0]?.startContainer.parentElement ?? null;
+    leaveSelection();
+    setSuggesting({ passage: chosen, block });
+  };
+  const exact = suggesting?.passage.exact ?? '';
+
   const tooLong = t('tooLong', { max: COMMENT_QUOTE_LIMITS.exact });
   return (
-    <div ref={layer} className="absolute z-20 w-max print:hidden">
-      <p role="status" className="sr-only">
-        {passage && (isQuotable(passage.quote) ? t('ready', { shortcut: SHORTCUT }) : tooLong)}
-      </p>
-      {passage &&
-        (isQuotable(passage.quote) ? (
-          <Button
-            size="small"
-            className="shadow-md pointer-coarse:min-h-10"
-            title={t('hint', { shortcut: SHORTCUT })}
-            aria-keyshortcuts={SHORTCUT}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => start(passage.quote)}
-          >
-            <CommentIcon />
-            {t('comment')}
-          </Button>
-        ) : (
-          <p
-            aria-hidden="true"
-            className="m-0 rounded-control border border-border bg-bg px-3 py-1.5 text-meta text-muted shadow-md"
-          >
-            {tooLong}
-          </p>
-        ))}
-    </div>
+    <>
+      <div ref={layer} className="absolute z-20 w-max print:hidden">
+        <p role="status" className="sr-only">
+          {passage &&
+            (isQuotable(passage.quote)
+              ? t(suggestable ? 'readyBoth' : 'ready', { shortcut: SHORTCUT })
+              : tooLong)}
+        </p>
+        {passage &&
+          (isQuotable(passage.quote) ? (
+            <div className="flex gap-1">
+              <Button
+                size="small"
+                className="shadow-md pointer-coarse:min-h-10"
+                title={t('hint', { shortcut: SHORTCUT })}
+                aria-keyshortcuts={SHORTCUT}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => start(passage.quote)}
+              >
+                <CommentIcon />
+                {t('comment')}
+              </Button>
+              {suggestable && (
+                <Button
+                  size="small"
+                  className="shadow-md pointer-coarse:min-h-10"
+                  title={tSuggest('hint')}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => suggest(suggestable)}
+                >
+                  <PenIcon />
+                  {tSuggest('open')}
+                </Button>
+              )}
+            </div>
+          ) : (
+            <p
+              aria-hidden="true"
+              className="m-0 rounded-control border border-border bg-bg px-3 py-1.5 text-meta text-muted shadow-md"
+            >
+              {tooLong}
+            </p>
+          ))}
+      </div>
+      {suggesting && suggestsTo !== null && (
+        <SuggestEdit
+          noteId={suggestsTo}
+          revision={revision}
+          passage={suggesting.passage}
+          input={inputs[exact] ?? { replacement: exact, reason: '' }}
+          onInput={(input) => setInputs((all) => ({ ...all, [exact]: input }))}
+          onSent={() => setInputs(({ [exact]: _, ...rest }) => rest)}
+          onClose={() => setSuggesting(null)}
+          finalFocus={() => {
+            const { block } = suggesting;
+            if (block?.isConnected) block.tabIndex = -1;
+            return block;
+          }}
+        />
+      )}
+    </>
   );
 }
 

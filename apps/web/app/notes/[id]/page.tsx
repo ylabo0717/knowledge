@@ -79,6 +79,7 @@ import { ReadingBody } from './reading-body';
 import { ReadingResume } from './reading-resume';
 import { ReadingSettingsButton, ReadingView } from './reading-view';
 import { SectionLinkLanding } from './section-link-landing';
+import { SentSuggestions } from './sent-suggestions';
 import { SideReactions } from './side-reactions';
 import { ViewRecorder } from './view-recorder';
 
@@ -108,7 +109,8 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
  * 節へ移るかを決める（SectionLinkLanding）。
  * コメントの「リンクをコピー」で共有したリンク（?comment=）で来たら、そのコメントへ移る（CommentLanding）。
  * 本文の図は拡大でき、横に送る表・コードはキーでも送れる（ReadingBody）。
- * コメントを受け付けていれば、本文の文を選ぶと「コメント」が出て、その文を引用したコメントを書ける（QuoteButton）。
+ * コメントを受け付けていれば、本文の文を選ぶと「コメント」が出て、その文を引用したコメントを書ける（QuoteButton）。持ち主のほかの人には
+ * 「修正を提案」も出て、送った案と結果は題の下の「送った修正提案」で見られる（SentSuggestions）。
  * 書き手が付けた例外・前提・対策のある節には、見出しの下に 1 行ずつ出す。関係かリンクか候補のある節には「この節の関連」も出し、
  * 押すと次に読む記事となぜつながるかを見せる。持ち主は、ほかのノートが付けた関係をここから外せる（Connections）。
  * 読む人は本文の文字の大きさ・行間・幅を「表示を調整」で選べ、その端末のブラウザーに残る（ReadingView）。
@@ -161,7 +163,10 @@ export default function NotePage({
           'ReadingResume',
           'ReadingSettings',
           'SectionLink',
+          'SentSuggestions',
           'Successor',
+          'SuggestEdit',
+          'TextChange',
           'Toc',
           'UnavailableFiles',
         ]}
@@ -277,6 +282,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
     author,
     opened,
     follows,
+    sent,
   ] = await Promise.all([
     published,
     body,
@@ -296,6 +302,8 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
     current.permissions.manage || current.author.disabled
       ? null
       : sectionForPage(here, api.me.follows.list()),
+    // 自分が送った修正提案。送っていないか、取れなければ、見るボタンを出さない
+    current.permissions.manage ? null : sectionForPage(here, api.readerSuggestions.list({ id })),
   ]);
   const book = opened && openBook(opened, note.id);
   const ai = aiLabel(note);
@@ -406,6 +414,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
                 <MuteNoteButton id={note.id} initial={note.muted} />
               </FreshOnOpen>
             )}
+            {sent !== null && sent.suggestions.length > 0 && <SentSuggestions noteId={note.id} />}
             {reader !== null && (
               <AddToBook revision={note.revision} noteId={note.id} reader={reader} />
             )}
@@ -524,7 +533,17 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
               lang={bodyLang((await published).html)}
               previews={previews}
             />
-            {note.acceptsComments && <QuoteButton revision={note.revision} />}
+            {note.acceptsComments && (
+              <QuoteButton
+                revision={note.revision}
+                // 自分のノートには送れず、非公開のノートで送っても、非公開の間は書き手が反映できない
+                suggestsTo={
+                  reader !== null && !note.permissions.manage && note.visibility !== 'private'
+                    ? note.id
+                    : null
+                }
+              />
+            )}
             <Connections id={note.id} revision={note.revision} manages={note.permissions.manage} />
             <HeadingLinks id={note.id} revision={note.revision} />
             {/* 本文の下の操作は、読み終えたところに置く淡い面にまとめる。役割で行を分け、上の行は書いた人に届く反応（いいね。質問や感想は下のコメント）、

@@ -53,7 +53,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe('読む画面の「コメントを受け付ける」', () => {
+describe('読む画面の「コメントと修正提案を受け付ける」', () => {
   const show = (id: string, acceptsComments: boolean) =>
     act(async () =>
       root.render(
@@ -65,7 +65,7 @@ describe('読む画面の「コメントを受け付ける」', () => {
 
   it('切り替えるとすぐに送り、応答の値を出して、画面を読み直す。もう一度切り替えると戻る', async () => {
     await show('n-1', true);
-    expect(toggleSwitch()?.closest('label')?.textContent).toBe('コメントを受け付ける');
+    expect(toggleSwitch()?.closest('label')?.textContent).toBe('コメントと修正提案を受け付ける');
     await toggle();
     expect(checked()).toBe('false');
     expect(refresh).toHaveBeenCalledTimes(1);
@@ -82,7 +82,7 @@ describe('読む画面の「コメントを受け付ける」', () => {
     await show('n-1', true);
     expect(
       toggleSwitch()?.closest('[data-agent-confirm]')?.getAttribute('data-agent-confirm'),
-    ).toBe('このノートでコメントを受け付けるかどうかを切り替える');
+    ).toBe('このノートでコメントと読者からの修正提案を受け付けるかどうかを切り替える');
   });
 
   it('送っている間は、選んだ値を出したまま、次の切り替えを送らない。フォーカスは残す', async () => {
@@ -118,7 +118,7 @@ describe('読む画面の「コメントを受け付ける」', () => {
   });
 });
 
-describe('公開の確認の「コメントを受け付ける」', () => {
+describe('公開の確認の「コメントと修正提案を受け付ける」', () => {
   const content = { title: '題', tags: [], emoji: null, aiGenerated: false, markdown: '本文' };
   /** 最後の操作のあとの状態 */
   let next: AutosaveState;

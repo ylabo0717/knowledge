@@ -3314,7 +3314,10 @@ const errors = {
       'この文は引用できません。引用できるのは、このノートで公開した文だけです。返信では引用できません。',
   },
   COMMENTS_CHANGED: { status: 409, message: 'コメントが変わりました。もう一度確認してください。' },
-  COMMENTS_CLOSED: { status: 403, message: 'このノートではコメントを受け付けていません。' },
+  COMMENTS_CLOSED: {
+    status: 403,
+    message: 'このノートではコメントと修正提案を受け付けていません。',
+  },
   HEADING_NOT_FOUND: {
     status: 404,
     message: '指定した見出しはありません。headings の anchor を指定してください。',
