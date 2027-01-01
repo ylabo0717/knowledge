@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/button';
 import { HelpTip } from '../../../components/ui/tooltip';
 import { browserApi } from '../../../lib/api';
@@ -26,23 +26,37 @@ interface Item {
 
 /** 本文のチェックリストの項目を、上から順に集める */
 function itemsIn(body: HTMLElement): Item[] {
-  const found = [...body.querySelectorAll('li.task-list-item')].flatMap((li) => {
-    const box = li.querySelector<HTMLInputElement>(
-      ':scope > input[type="checkbox"], :scope > p:first-child > input[type="checkbox"]',
-    );
-    if (!box?.parentElement) return [];
-    // 下の項目と、項目に添えたコードや表は、項目の文に数えない
-    const own = box.parentElement.cloneNode(true) as Element;
-    for (const other of own.querySelectorAll('ul, ol, pre, table, blockquote')) other.remove();
-    return [{ box, text: readBodyText(own).text.replace(/\s+/g, ' ').trim() }];
-  });
-  const keys = taskKeys(found.map((item) => item.text));
-  return found.map((item, i) => ({
-    ...item,
+  const texts = new Map<Element | null, string>();
+  let heading = '';
+  const found = [...body.querySelectorAll('h1, h2, h3, h4, h5, h6, li.task-list-item')].flatMap(
+    (el) => {
+      if (!el.matches('li')) {
+        heading = textOf(el);
+        return [];
+      }
+      const box = el.querySelector<HTMLInputElement>(
+        ':scope > input[type="checkbox"], :scope > p:first-child > input[type="checkbox"]',
+      );
+      if (!box?.parentElement) return [];
+      // 下の項目と、項目に添えたコードや表は、項目の文に数えない
+      const own = box.parentElement.cloneNode(true) as Element;
+      for (const other of own.querySelectorAll('ul, ol, pre, table, blockquote')) other.remove();
+      const text = textOf(own);
+      texts.set(el, text);
+      const parent = texts.get(el.parentElement?.closest('li.task-list-item') ?? null) ?? '';
+      return [{ box, text, under: `${heading}\n${parent}` }];
+    },
+  );
+  const keys = taskKeys(found);
+  return found.map(({ box, text }, i) => ({
+    box,
+    text,
     key: keys[i] ?? '',
-    done: item.box.hasAttribute('checked'),
+    done: box.hasAttribute('checked'),
   }));
 }
+
+const textOf = (el: Element) => readBodyText(el).text.replace(/\s+/g, ' ').trim();
 
 /**
  * 読む人が、ほかの人のノートのチェックリストに自分だけのチェックを付ける欄（lib/task-marks.ts）。本文の上に置き、付けた数を出す。
@@ -51,15 +65,20 @@ function itemsIn(body: HTMLElement): Item[] {
  */
 export function TaskMarks({
   id,
+  revision,
   html,
 }: {
   id: string;
+  /** 出している版の番号 */
+  revision: number;
   /** 下に出している本文。変わったら項目を集め直す */
   html: string;
 }) {
   const t = useTranslations('TaskMarks');
   const errorMessage = useApiErrorMessage();
-  const [{ keys, failed }, setState] = useState<TaskMarksState>({ keys: null, failed: null });
+  const root = useRef<HTMLDivElement>(null);
+  const [state, setState] = useState<TaskMarksState>({ keys: null, revision: null, failed: null });
+  const { keys, failed } = state;
   const [items, setItems] = useState<Item[]>([]);
   const [marks] = useState(() =>
     createTaskMarks(
@@ -102,9 +121,14 @@ export function TaskMarks({
   }, [items, keys]);
 
   const known = new Set(items.map(({ key }) => key));
-  const dropped = items.length === 0 ? [] : [...(keys ?? [])].filter((key) => !known.has(key));
+  // 古い版を出したままの画面では、新しい版の項目に付けた印が当たらない。外れたと言って消さない
+  const dropped =
+    items.length === 0 || state.revision !== revision
+      ? []
+      : [...(keys ?? [])].filter((key) => !known.has(key));
   return (
-    <div className="mb-4 text-meta print:hidden">
+    // 押したボタンは消えるので、フォーカスを受け取れるようにしておく
+    <div ref={root} tabIndex={-1} className="mb-4 text-meta print:hidden">
       <p className="m-0 flex items-center gap-1 text-muted">
         {t('title')}
         {keys !== null && (
@@ -123,7 +147,13 @@ export function TaskMarks({
             {errorMessage(failed.error, t(failed.at === 'load' ? 'loadFailed' : 'saveFailed'))}
           </Failure>
           {failed.at === 'load' && (
-            <Button size="small" onClick={() => void marks.load()}>
+            <Button
+              size="small"
+              onClick={() => {
+                root.current?.focus();
+                void marks.load();
+              }}
+            >
               {t('retry')}
             </Button>
           )}
@@ -132,7 +162,13 @@ export function TaskMarks({
       {dropped.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           {t('dropped', { count: dropped.length })}
-          <Button size="small" onClick={() => marks.set(dropped, false)}>
+          <Button
+            size="small"
+            onClick={() => {
+              marks.set(dropped, false);
+              root.current?.focus();
+            }}
+          >
             {t('close')}
           </Button>
         </div>

@@ -623,17 +623,17 @@ export function notesRouter(deps: AppDeps) {
       .use(signedIn(deps))
       .use(requireSession)
       .handler(async ({ context, input, errors }) => {
-        const keys = await getTaskMarks(deps, context.viewer, input.id);
-        if (keys === null) throw errors.NOT_FOUND();
-        return { keys };
+        const marks = await getTaskMarks(deps, context.viewer, input.id);
+        if (marks === null) throw errors.NOT_FOUND();
+        return marks;
       }),
     changeTaskMarks: os.notes.changeTaskMarks
       .use(signedIn(deps))
       .use(requireSession)
       .handler(async ({ context, input: { id, ...change }, errors }) => {
-        const keys = await changeTaskMarks(deps, context.viewer, id, change);
-        if (keys === null) throw errors.NOT_FOUND();
-        return { keys };
+        const marks = await changeTaskMarks(deps, context.viewer, id, change);
+        if (marks === null) throw errors.NOT_FOUND();
+        return marks;
       }),
     mute: os.notes.mute
       .use(signedIn(deps))

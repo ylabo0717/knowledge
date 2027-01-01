@@ -554,7 +554,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
           >
             {/* 書ける人は、元のチェックリストを直して公開する */}
             {!note.permissions.edit && openTaskCount(shownHtml) > 0 && (
-              <TaskMarks id={note.id} html={shownHtml} />
+              <TaskMarks id={note.id} revision={note.revision} html={shownHtml} />
             )}
             <ReadingBody
               id={BODY_ID}

@@ -63,14 +63,22 @@ export async function reviewBookmark(
 /** 1 つのノートに残す自分用のチェックの数。書き換わった項目の印も残るので、上限を設ける */
 export const TASK_MARKS_MAX = 1000;
 
+/** 自分用のチェックの印と、いま公開中の版の番号 */
+interface TaskMarks {
+  keys: string[];
+  revision: number;
+}
+
 /** ノートのチェックリストに付けた自分用のチェック（GET /notes/{id}/task-marks）。読めないノートは null */
 export async function getTaskMarks(
   deps: Pick<BookmarkDeps, 'notes' | 'bookmarks'>,
   viewer: SessionViewer,
   id: string,
-): Promise<string[] | null> {
+): Promise<TaskMarks | null> {
   const note = await getNote(deps, viewer, id);
-  return note && deps.bookmarks.taskMarks(viewer.userId, note.id);
+  if (note === null) return null;
+  const keys = await deps.bookmarks.taskMarks(viewer.userId, note.id);
+  return { keys, revision: note.revision };
 }
 
 /** 自分用のチェックを付け外しし、確定したものを返す（PATCH /notes/{id}/task-marks）。ノートは変えない。読めないノートは null */
@@ -79,9 +87,11 @@ export async function changeTaskMarks(
   viewer: SessionViewer,
   id: string,
   change: TaskMarkChange,
-): Promise<string[] | null> {
+): Promise<TaskMarks | null> {
   const note = await getNote(deps, viewer, id);
-  return note && deps.bookmarks.changeTaskMarks(viewer.userId, note.id, change, TASK_MARKS_MAX);
+  if (note === null) return null;
+  const keys = await deps.bookmarks.changeTaskMarks(viewer.userId, note.id, change, TASK_MARKS_MAX);
+  return { keys, revision: note.revision };
 }
 
 export interface BookmarkPage {

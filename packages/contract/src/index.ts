@@ -1702,8 +1702,8 @@ export const followState = z.object({ following: z.boolean() });
 
 /** 1 つのノートに残す自分用のチェックの数（中核の TASK_MARKS_MAX と同じ） */
 export const TASK_MARKS_MAX = 1000;
-/** チェックリストの自分用のチェック */
-export const taskMarks = z.object({ keys: z.array(z.string()) });
+/** チェックリストの自分用のチェック。revision は、いま公開中の版の番号（画面が古い版を出していれば、印が当たらないだけかもしれない） */
+export const taskMarks = z.object({ keys: z.array(z.string()), revision: z.number().int() });
 /** 画面が項目の文から作る、項目を見分ける印（apps/web/lib/task-marks.ts） */
 const taskMarkKeys = z
   .array(z.string().regex(/^[0-9a-z:#]{1,64}$/))
@@ -4864,7 +4864,7 @@ export const contract = {
         path: '/notes/{id}/task-marks',
         summary: 'チェックリストの自分用のチェック',
         description:
-          '読む画面のチェックリストに自分が付けたチェックの印（keys）を、付けた順に返す。ノートの本文は変わらず、本人だけが見る（持ち主と管理者にも見せない）。印は画面が項目の文から作るので、ノートが更新されて文が変わった項目の印は、どの項目にも当たらなくなる。このノートを読めなければ GET /notes/{id} と同じく 404。ログインしている画面からだけ使える',
+          '読む画面のチェックリストに自分が付けたチェックの印（keys）を、付けた順に返す。ノートの本文は変わらず、本人だけが見る（持ち主と管理者にも見せない）。revision は、いま公開中の版の番号。印は画面が項目の文から作るので、ノートが更新されて文が変わった項目の印は、どの項目にも当たらなくなる。このノートを読めなければ GET /notes/{id} と同じく 404。ログインしている画面からだけ使える',
         tags: ['notes'],
       })
       .errors({

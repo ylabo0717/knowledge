@@ -18,10 +18,13 @@ const box = (checked = '') =>
   `<input type="checkbox"${checked} disabled aria-label="項目" lang="ja">`;
 const item = (text: string, rest = '') =>
   `<li class="task-list-item">${box()} ${text}${rest}</li>\n`;
+const keysOf = (...texts: string[]) => taskKeys(texts.map((text) => ({ text, under: '\n' })));
 const list = (...items: string[]) => `<ul class="contains-task-list">\n${items.join('')}</ul>`;
 
 /** 保存してある印 */
 let server: string[] = [];
+/** 公開中の版の番号 */
+let revision = 1;
 let root: Root;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -34,12 +37,13 @@ beforeEach(() => {
     },
   );
   server = [];
-  notes.taskMarks.mockReset().mockImplementation(async () => ({ keys: [...server] }));
+  revision = 1;
+  notes.taskMarks.mockReset().mockImplementation(async () => ({ keys: [...server], revision }));
   notes.changeTaskMarks
     .mockReset()
     .mockImplementation(async ({ add, remove }: { add: string[]; remove: string[] }) => {
       server = [...server.filter((key) => !remove.includes(key)), ...add];
-      return { keys: [...server] };
+      return { keys: [...server], revision };
     });
   root = createRoot(document.body);
 });
@@ -52,7 +56,7 @@ const show = (html: string) =>
   act(async () =>
     root.render(
       <WithMessages>
-        <TaskMarks id="n" html={html} />
+        <TaskMarks id="n" revision={1} html={html} />
         <BodyHtml id={BODY_ID} className="note-body" html={html} />
       </WithMessages>,
     ),
@@ -79,27 +83,51 @@ it('項目の文を名前にして押せるようにし、数を出す。書い�
   ]);
   await act(async () => boxes()[1]?.click());
   expect(bar()).toContain('自分用のチェック1/3');
-  expect(server).toEqual([taskKeys(['窓口へ行く'])[0]]);
+  expect(server).toEqual(keysOf('窓口へ行く'));
   expect(boxes().map((b) => b.checked)).toEqual([false, true, true, false]);
 });
 
-it('開き直すと前に付けたものが付いていて、ほかの文の項目が増えても同じ項目に付く', async () => {
-  server = taskKeys(['掃除', '掃除']).slice(1);
-  await show(list(item('掃除'), item('掃除')));
-  expect(boxes().map((b) => b.checked)).toEqual([false, true]);
-  await show(list(item('換気'), item('掃除'), item('掃除')));
+it('開き直すと前に付けたものが付いていて、ほかの文の項目が増えても、ほかの節へ移っても同じ項目に付く', async () => {
+  server = keysOf('掃除');
+  await show(list(item('掃除'), item('施錠')));
+  expect(boxes().map((b) => b.checked)).toEqual([true, false]);
+  await show(`<h2>帰り</h2>${list(item('換気'), item('施錠'), item('掃除'))}`);
   expect(boxes().map((b) => b.checked)).toEqual([false, false, true]);
   expect(bar()).toContain('1/3');
   expect(bar()).not.toContain('チェックが外れました');
 });
 
+it('同じ文の項目が増えたら、ほかの項目へ移さずに外して知らせる。節や上の項目が違えば、並べ替えても同じ項目に付く', async () => {
+  server = keysOf('確認する');
+  await show(list(item('確認する'), item('確認する')));
+  expect(boxes().map((b) => b.checked)).toEqual([false, false]);
+  expect(bar()).toContain('1 件のチェックが外れました');
+  const a = `<h2>準備</h2>${list(item('確認する'))}`;
+  const b = `<h2>片付け</h2>${list(item('電源', list(item('確認する'))))}`;
+  await show(a + b);
+  await act(async () => boxes()[2]?.click());
+  await show(b + a);
+  expect(boxes().map((box) => box.checked)).toEqual([false, true, false]);
+});
+
+it('古い版を出したままの画面では、新しい版で付けた印を外れたと言わない', async () => {
+  server = keysOf('新しい項目');
+  revision = 2;
+  await show(list(item('古い項目')));
+  await act(async () => boxes()[0]?.click());
+  expect(bar()).not.toContain('チェックが外れました');
+  expect(server).toHaveLength(2);
+});
+
 it('文が変わった項目は未完了に戻して知らせ、閉じたらその印を消す', async () => {
-  const keys = taskKeys(['鍵を借りる', '返す']);
+  const keys = keysOf('鍵を借りる', '返す');
   server = [...keys];
   await show(list(item('鍵を 2 本借りる'), item('返す')));
   expect(boxes().map((b) => b.checked)).toEqual([false, true]);
   expect(bar()).toContain('ノートの更新で、1 件のチェックが外れました。');
   await act(async () => button('閉じる')?.click());
+  expect(document.activeElement?.textContent).toContain('自分用のチェック');
+  expect(document.activeElement).not.toBe(document.body);
   expect(bar()).not.toContain('チェックが外れました');
   expect(server).toEqual(keys.slice(1));
 });

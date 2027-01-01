@@ -1,18 +1,29 @@
 import type { TaskMarks } from './api';
 import { fingerprintOf } from './fingerprint';
 
+/** チェックリストの項目の文と、それがある所（節の見出しと、上の項目の文） */
+export interface TaskItem {
+  text: string;
+  under: string;
+}
+
 /**
- * チェックリストの項目を見分ける印。項目の文の指紋と、その文が何番目に出たか（同じ文の項目を区別する）を並べる。
+ * チェックリストの項目を見分ける印。文がノートに 1 つだけなら文の指紋で決め、節や順番を変えてもチェックを残す。
+ * 同じ文がほかにもあれば、ある所も合わせた指紋にし、それでも同じなら何番目かといくつあるかを添える。
+ * 同じ文の項目が増減したときは印が当たらなくなるので、済ませていない項目にチェックが移らない。
  * 文そのものは、読んだ人の記録としてサーバーに残さない
  */
-export function taskKeys(texts: readonly string[]): string[] {
-  const seen = new Map<string, number>();
-  return texts.map((text) => {
-    const print = fingerprintOf(text);
-    const nth = (seen.get(print) ?? 0) + 1;
-    seen.set(print, nth);
-    return `${print}#${nth}`;
-  });
+export function taskKeys(items: readonly TaskItem[]): string[] {
+  const count = (name: string, names: readonly string[]) =>
+    names.filter((other) => other === name).length;
+  const texts = items.map(({ text }) => text);
+  const names = items.map(({ text, under }) =>
+    count(text, texts) > 1 ? `${under}\n${text}` : text,
+  );
+  return names.map(
+    (name, i) =>
+      `${fingerprintOf(name)}#${count(name, names.slice(0, i + 1))}:${count(name, names)}`,
+  );
 }
 
 /** 変換した本文の、まだ済んでいない項目のチェックボックス（packages/markdown） */
@@ -30,6 +41,8 @@ export interface TaskMarkStore {
 export interface TaskMarksState {
   /** 付いている印。送っている間は、押したとおりに見せる。まだ読めていなければ null */
   keys: ReadonlySet<string> | null;
+  /** 最後に読んだときに公開中だった版の番号 */
+  revision: number | null;
   /** できなかったこと。送り終えるまでは、あとの変更が保存できても残し、次に押すか読めたら消える */
   failed: { at: 'load' | 'save'; error: unknown } | null;
 }
@@ -40,11 +53,17 @@ export interface TaskMarksState {
  */
 export function createTaskMarks(store: TaskMarkStore, onChange: (state: TaskMarksState) => void) {
   let saved: ReadonlySet<string> | null = null;
+  let revision: number | null = null;
   let failed: TaskMarksState['failed'] = null;
   /** 送っている変更と、まだ送っていない変更 */
   let sending = new Map<string, boolean>();
   let waiting = new Map<string, boolean>();
   let busy = false;
+
+  const accept = (marks: TaskMarks) => {
+    saved = new Set(marks.keys);
+    revision = marks.revision;
+  };
 
   const notify = () => {
     const keys = saved && new Set(saved);
@@ -52,7 +71,7 @@ export function createTaskMarks(store: TaskMarkStore, onChange: (state: TaskMark
       if (on) keys?.add(key);
       else keys?.delete(key);
     }
-    onChange({ keys, failed });
+    onChange({ keys, revision, failed });
   };
 
   async function run() {
@@ -65,12 +84,11 @@ export function createTaskMarks(store: TaskMarkStore, onChange: (state: TaskMark
         [...sending].filter(([, value]) => value === on).map(([key]) => key);
       let error: unknown;
       try {
-        const { keys } = await store.change({ add: wanted(true), remove: wanted(false) });
-        saved = new Set(keys);
+        accept(await store.change({ add: wanted(true), remove: wanted(false) }));
       } catch (caught) {
         error = caught;
         const read = await store.read().catch(() => null);
-        if (read !== null) saved = new Set(read.keys);
+        if (read !== null) accept(read);
       }
       // 応答だけが届かず、変更は残っていたのなら、できなかったとは言わない
       if ([...sending].some(([key, on]) => saved?.has(key) !== on)) failed = { at: 'save', error };
@@ -86,7 +104,7 @@ export function createTaskMarks(store: TaskMarkStore, onChange: (state: TaskMark
       if (busy) return;
       busy = true;
       try {
-        saved = new Set((await store.read()).keys);
+        accept(await store.read());
         failed = null;
       } catch (error) {
         failed = { at: 'load', error };

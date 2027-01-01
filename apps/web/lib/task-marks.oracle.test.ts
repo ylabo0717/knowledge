@@ -1,53 +1,72 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { createTaskMarks, type TaskMarksState, taskKeys } from './task-marks';
+import { createTaskMarks, type TaskItem, type TaskMarksState, taskKeys } from './task-marks';
 
-const texts = ['掃除', '戸締まり', ''] as const;
 const sequences = <T>(length: number, from: readonly T[]): T[][] =>
   length === 0
     ? [[]]
     : sequences(length - 1, from).flatMap((rest) => from.map((s) => [...rest, s]));
+
+const items: TaskItem[] = [
+  { text: '確認', under: '準備' },
+  { text: '確認', under: '片付け' },
+  { text: '施錠', under: '準備' },
+  { text: '', under: '片付け' },
+];
+/** 印が見分けるもの。文が 1 つだけなら文、ほかにもあれば、ある所と、同じものの何番目か・いくつあるか */
+const identities = (list: readonly TaskItem[]) =>
+  list.map(({ text, under }, i) => {
+    if (list.filter((other) => other.text === text).length === 1) return text;
+    const same = (other: TaskItem) => other.text === text && other.under === under;
+    return [under, text, list.slice(0, i).filter(same).length, list.filter(same).length].join('/');
+  });
+/** 調べるすべての並びで出た印と、それが指すもの */
+const lists = [0, 1, 2, 3, 4].flatMap((length) => sequences(length, items));
 
 oracleProperty({
   id: 'task-marks-keys',
   owns: ['lib/task-marks.ts#taskKeys'],
   law: {
     statement:
-      '項目の印は、文と、同じ文の中で何番目かだけで決まる。ほかの文の項目が増えても、減っても、並べ替えられても変わらない。印は重ならず、API が受け取れる形になる。',
-    authority: 'issue #544（更新で文が変わった項目のチェックだけを外す）',
-    limits: '3 種類の文を、4 項目まで並べる。文の指紋が別の文と偶然同じになる場合は調べない。',
+      '文がノートに 1 つだけの項目の印は、文だけで決まり、ほかの項目が増減しても、節や順番が変わっても同じ。同じ文がほかにもある項目の印は、ある所と、同じ所の同じ文の数と、その何番目かで決まる。違うものを指す印は重ならず、API が受け取れる形になる。',
+    authority:
+      'issue #544（更新で文が変わった項目のチェックだけを外し、済ませていない項目には移さない）',
+    limits:
+      '同じ文で所の違うもの、別の文、空の文の 4 種類を、4 項目まで並べる。文の指紋が別の文と偶然同じになる場合は調べない。',
   },
-  histories: [0, 1, 2, 3, 4].flatMap((length) => sequences(length, texts)),
-  label: (list) => `項目 ${list.map((text) => text || '空').join('・') || 'なし'}`,
-  model: (list) => list.map((text, i) => [text, list.slice(0, i).filter((t) => t === text).length]),
+  histories: lists,
+  label: (list) =>
+    `項目 ${list.map(({ text, under }) => `${under}の${text || '空'}`).join('・') || 'なし'}`,
+  model: identities,
   driver: (list, observe) => {
-    const alone = new Map(texts.map((text) => [text, taskKeys([text, text, text, text])]));
+    // 指すものごとに、それだけを並べた印と比べる
+    const name = (key: string) => [
+      ...new Set(
+        items.flatMap(({ text, under }) => {
+          const alone = taskKeys([{ text, under: 'どこか' }]);
+          if (alone[0] === key) return [text];
+          return [1, 2, 3, 4].flatMap((total) => {
+            const same = Array.from({ length: total }, () => ({ text, under }));
+            const at = taskKeys([...same, { text, under: 'ほか' }]).indexOf(key);
+            return at >= 0 && at < total ? [[under, text, at, total].join('/')] : [];
+          });
+        }),
+      ),
+    ];
     observe(
       '印',
       taskKeys(list).map((key) =>
-        /^[0-9a-z:#]{1,64}$/.test(key)
-          ? ([...alone].flatMap(([text, keys]) =>
-              keys.includes(key) ? [[text, keys.indexOf(key)]] : [],
-            )[0] ?? String(key))
-          : `形が違う ${key}`,
+        /^[0-9a-z:#]{1,64}$/.test(key) ? name(key).join(' と ') : `形が違う ${key}`,
       ),
     );
   },
   check: (_, trace, expected) =>
-    differs('印', '文と何番目かだけで決まる', trace[0]?.value, expected) || pass,
+    differs('印', '指すものだけで決まる', trace[0]?.value, expected) || pass,
   calibrations: [
     {
-      name: '並びの番号だけで決める',
-      history: { enumerated: '項目 掃除・戸締まり' },
-      law: '文と何番目かだけで決まる',
-      corrupt: () => [
-        {
-          checkpoint: '印',
-          value: [
-            ['掃除', 0],
-            ['掃除', 1],
-          ],
-        },
-      ],
+      name: '同じ文の数が変わっても、何番目かだけで当てる',
+      history: { enumerated: '項目 準備の確認・準備の確認' },
+      law: '指すものだけで決まる',
+      corrupt: () => [{ checkpoint: '印', value: ['確認', '準備/確認/1/2'] }],
     },
   ],
 });
@@ -102,7 +121,7 @@ async function play(history: readonly Step[]): Promise<Seen> {
     open--;
     return answer();
   };
-  let state: TaskMarksState = { keys: null, failed: null };
+  let state: TaskMarksState = { keys: null, revision: null, failed: null };
   const marks = createTaskMarks(
     {
       read: () =>
@@ -111,7 +130,7 @@ async function play(history: readonly Step[]): Promise<Seen> {
             unreadable = false;
             throw new TypeError('通信断');
           }
-          return { keys: [...server] };
+          return { keys: [...server], revision: 1 };
         }),
       change: ({ add, remove }) =>
         call(() => {
@@ -121,7 +140,7 @@ async function play(history: readonly Step[]): Promise<Seen> {
           server = new Set([...server].filter((key) => !remove.includes(key)).concat(add));
           if (lost === '応答も確認も届かない') unreadable = true;
           if (lost !== null) throw new TypeError('通信断');
-          return { keys: [...server] };
+          return { keys: [...server], revision: 1 };
         }),
     },
     (next) => {

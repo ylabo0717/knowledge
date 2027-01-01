@@ -319,7 +319,9 @@ describe('PUT / DELETE /notes/{id}/bookmark', () => {
     const path = `/notes/${id}/task-marks`;
     const keysOf = async (res: Response) => {
       expect(res.status).toBe(200);
-      return ((await res.json()) as { keys: string[] }).keys;
+      const { keys, revision } = (await res.json()) as { keys: string[]; revision: number };
+      expect(revision).toBe(1);
+      return keys;
     };
     const note = async () => (await s.send('GET', `/notes/${id}`, token)).text();
     const before = await note();
