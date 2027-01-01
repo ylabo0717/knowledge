@@ -9,8 +9,15 @@ In the editor, select **Publish settings**.
 ![Publish settings showing Specific people, the reader search field, and Publish to specific people](/manual/en/visibility-settings.png)
 
 1. Choose who can read the note. For this example, select **Specific people**.
-2. Enter a name or username and select a person from the suggestions. If several people have the same name, check their usernames and any affiliation they've shared.
+2. Enter a name or username and select a person from the suggestions. If several people have the same name, check their usernames and any affiliation they've shared. To add many people, use **Add several people** below the field.
 3. Select **Publish to specific people**.
+
+With **Add several people**, you can add people in two ways:
+
+- Select a note you've already shared with specific people to add all its designated readers.
+- Enter names, usernames, or email addresses, one per line or separated by commas, and select **Add these people**. Anyone who wasn't found stays in the field so you can correct the entry and try again. If several people have the same name, choose from the people shown.
+
+Everyone you add is listed under **Designated readers**. Check the names before you publish.
 
 The people you select receive a notification. Co-editors can also read the note. If someone is both a reader and a co-editor, the list shows both roles but counts that person only once.
 

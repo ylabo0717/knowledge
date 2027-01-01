@@ -508,7 +508,7 @@ export interface UserRepository {
   findActiveByHandles(handles: string[]): Promise<MentionTarget[]>;
   /**
    * 表示名かユーザー名に text を含む有効な人を limit 人まで返す。excludeId の人は除く。text は authorSearchText でそろえたもので、空なら全員から返す。
-   * 表示名と比べるときだけ、両方の空白を除く。並びは、表示名かユーザー名が text で始まる人が先、同じならユーザー名の文字コードの順
+   * 表示名と比べるときだけ、両方の空白を除く。並びは、表示名かユーザー名が text と同じ人、text で始まる人、ほかの人の順で、その中ではユーザー名の文字コードの順
    */
   searchActive(query: {
     text: string;
@@ -643,6 +643,9 @@ export interface IdempotencyKey {
   /** 要求の中身の指紋。中核は中身を見ず、先の要求と同じかどうかだけを比べる */
   fingerprint: string;
 }
+
+/** 「指定した人だけ」に公開しているノートの、公開中の版のタイトルと読める人（無効になった人も入る） */
+export type RestrictedNote = Pick<Note, 'id' | 'title'> & { readers: NoteOwner[] };
 
 /** ノートの作成で書き込むものすべて。リポジトリはこれを 1 つのトランザクションで書く */
 export interface NoteCreation {
@@ -1218,6 +1221,8 @@ export interface NoteRepository {
     limit: number,
     ids?: string[],
   ): Promise<NoteDraft[]>;
+  /** ownerId の、「指定した人だけ」に公開しているノートのうち、ゴミ箱になく読める人がいるものを、公開した日時の新しい順（同じなら ID の大きい順）に limit 件まで返す */
+  listOwnRestricted(ownerId: string, limit: number): Promise<RestrictedNote[]>;
   /** ownerId のノートのうち、ゴミ箱にないものの数。それぞれの数は listDrafts が同じ state・tag で返す件数と同じ */
   countOwn(userId: string): Promise<OwnNoteCounts>;
   /**

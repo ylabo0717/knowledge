@@ -15,9 +15,10 @@ const api = vi.hoisted(() => ({
   get: vi.fn(),
 }));
 const preview = vi.hoisted(() => vi.fn());
-const users = vi.hoisted(() => ({ list: vi.fn() }));
+const users = vi.hoisted(() => ({ list: vi.fn(), match: vi.fn() }));
 const comments = vi.hoisted(() => ({ list: vi.fn() }));
-vi.mock('../../../lib/api', () => ({ browserApi: { notes: api, users, comments, preview } }));
+const me = vi.hoisted(() => ({ recentReaders: async () => ({ groups: [] }) }));
+vi.mock('../../../lib/api', () => ({ browserApi: { notes: api, users, comments, preview, me } }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ bfcacheId: 'opened' }) }));
 
 import { VisibilityControl } from './visibility-control';
@@ -89,7 +90,10 @@ const choose = (name: string) =>
       ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })),
   );
 const choosePublic = () => choose('公開');
-const alertText = () => document.querySelector('[role=alert]')?.textContent;
+/** 閉じた「まとめて追加」の中の、空の知らせは除く */
+const alertText = () =>
+  [...document.querySelectorAll('[role=alert]')].find((alert) => !alert.closest('[hidden]'))
+    ?.textContent;
 const statusText = () => document.querySelector('[role=status]')?.textContent;
 const lost = new TypeError('Failed to fetch');
 
@@ -339,11 +343,37 @@ async function search(text: string, title?: string) {
 }
 
 it('「指定した人だけ」を選ぶと、読める人の一覧と足す欄を出す。ほかの公開範囲では出さない', async () => {
-  expect(input()).toBeNull();
+  expect(input()?.closest('[hidden]')).not.toBeNull();
   await choose('指定した人だけ');
   expect(chosen()).toEqual(['指定した人だけ']);
-  expect(input()).not.toBeNull();
+  expect(input()?.closest('[hidden]')).toBeNull();
   expect(picker('指定読者')?.textContent).toContain('なし');
+});
+
+it('まとめて追加の検索を待つ間に、ほかの公開範囲に変えて戻しても、届いた人を足す', async () => {
+  await choose('指定した人だけ');
+  await click(button('まとめて追加'));
+  const field = document.querySelector<HTMLTextAreaElement>('textarea[rows]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
+      field,
+      '花子',
+    );
+    field?.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  let arrive: (found: unknown) => void = () => {};
+  users.match.mockReturnValue(
+    new Promise((resolve) => {
+      arrive = resolve;
+    }),
+  );
+  await click(button('入力した人を追加'));
+  await choose('公開');
+  await act(async () =>
+    arrive({ matches: [{ entry: '花子', kind: 'one', users: [{ ...hanako, affiliation: '' }] }] }),
+  );
+  await choose('指定した人だけ');
+  expect(people()).toEqual(['花花子 @hanako']);
 });
 
 it('検索して選ぶと足し、すでに足した人は候補に出さない。足したあとは続けて検索できる', async () => {

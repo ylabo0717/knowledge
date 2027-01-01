@@ -44,7 +44,7 @@ import {
   peopleKey,
   settledAudience,
   unreadableMentions,
-  withPerson,
+  withPeople,
 } from '../../lib/audience';
 import {
   type AutosaveEvent,
@@ -498,7 +498,7 @@ function Confirming({
       {...(choosing
         ? {
             onAdd: (person) =>
-              onChoose({ ...chosen, readers: withPerson(chosen.readers, person, true) }),
+              onChoose({ ...chosen, readers: withPeople(chosen.readers, [person], true) }),
           }
         : { guide: coEditing ? t('ownerAddsReaders') : tMentions('addFromVisibility') })}
     />
@@ -1046,21 +1046,20 @@ function Settings({
               ))}
             </RadioGroup>
           </fieldset>
-          {chosen.visibility === 'restricted' && (
-            <>
-              <PeoplePicker
-                kind="Readers"
-                people={chosen.readers}
-                busy={busy}
-                onChoose={(person, reads) => {
-                  onChoose({ ...chosen, readers: withPerson(chosen.readers, person, reads) });
-                  return true;
-                }}
-              />
-              {coEditors.length > 0 && (
-                <RestrictedAudience readers={chosen.readers} coEditors={coEditors} />
-              )}
-            </>
+          {/* ほかの公開範囲に変えて戻しても、まとめて追加の入力と、探している人の結果を失わないよう、隠すだけにする */}
+          <div hidden={chosen.visibility !== 'restricted'}>
+            <PeoplePicker
+              kind="Readers"
+              people={chosen.readers}
+              busy={busy}
+              onChoose={(people, reads) => {
+                onChoose({ ...chosen, readers: withPeople(chosen.readers, people, reads) });
+                return true;
+              }}
+            />
+          </div>
+          {chosen.visibility === 'restricted' && coEditors.length > 0 && (
+            <RestrictedAudience readers={chosen.readers} coEditors={coEditors} />
           )}
           <div id={lostId} className="empty:hidden">
             <LostPeople {...lostPeople(state.target, chosen)} />

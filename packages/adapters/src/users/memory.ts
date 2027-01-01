@@ -26,6 +26,7 @@ import {
   type UserProfileChanges,
   type UserRepository,
   type UserRole,
+  withoutSpaces,
 } from '@knowledge/core';
 import type { MemoryBookRow } from '../books/memory-row.js';
 import { uuidV7Ids } from '../ids/uuidv7.js';
@@ -248,14 +249,20 @@ export class MemoryUserRepository implements UserRepository {
     excludeId: string;
     limit: number;
   }): Promise<MentionCandidate[]> {
-    const compact = q.text.replaceAll(' ', '');
-    const displayName = (r: UserRow) => foldName(r.displayName).replaceAll(' ', '');
+    const compact = withoutSpaces(q.text);
+    const displayName = (r: UserRow) => withoutSpaces(foldName(r.displayName));
+    const same = (r: UserRow) => displayName(r) === compact || foldName(r.handle) === q.text;
     const starts = (r: UserRow) =>
       displayName(r).startsWith(compact) || foldName(r.handle).startsWith(q.text);
     return [...this.rows.values()]
       .filter((r) => r.id !== q.excludeId && isActive(r))
       .filter((r) => displayName(r).includes(compact) || foldName(r.handle).includes(q.text))
-      .toSorted((a, b) => Number(starts(b)) - Number(starts(a)) || (a.handle < b.handle ? -1 : 1))
+      .toSorted(
+        (a, b) =>
+          Number(same(b)) - Number(same(a)) ||
+          Number(starts(b)) - Number(starts(a)) ||
+          (a.handle < b.handle ? -1 : 1),
+      )
       .slice(0, q.limit)
       .map(({ id, handle, displayName, introduction }) => ({
         id,

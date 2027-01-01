@@ -1151,6 +1151,50 @@ test('確認中に共同編集者が増えたら公開を止め、非公開を�
   await expect(reader.getByRole('article')).toContainText('限定公開です。');
 });
 
+test('前のノートと同じ人か、並べて入れた人を、まとめて読める人に追加できる', async ({
+  writer,
+  reader,
+  browser,
+  contextOptions,
+}) => {
+  const otherContext = await browser.newContext(contextOptions);
+  const other = await otherContext.newPage();
+  await signUpToTop(other);
+  const people = await Promise.all(
+    [reader, other].map((page) =>
+      call<{ handle: string; displayName: string }>(page, 'GET', '/me'),
+    ),
+  );
+  const openSettings = async (title: string) => {
+    await write(writer, title, '前回の続きです。');
+    await writer.getByRole('button', { name: '公開設定へ' }).click();
+    const dialog = writer.getByRole('dialog');
+    await dialog.getByRole('radio', { name: '指定した人だけ' }).click();
+    await dialog.getByRole('button', { name: 'まとめて追加' }).click();
+    return dialog;
+  };
+  const bothAdded = async (dialog: Locator) => {
+    for (const { displayName } of people) {
+      await expect(dialog.getByRole('button', { name: `${displayName}さんを外す` })).toBeVisible();
+    }
+  };
+
+  const first = unique('第 1 回');
+  const dialog = await openSettings(first);
+  const field = dialog.getByRole('textbox', { name: '名前・ユーザー名・メールアドレス' });
+  await field.fill([...people.map(({ handle }) => handle), 'いない人'].join('\n'));
+  await dialog.getByRole('button', { name: '入力した人を追加' }).click();
+  await bothAdded(dialog);
+  await expect(field).toHaveValue('いない人');
+  await dialog.getByRole('button', { name: '指定した人だけに公開' }).click();
+  await expect(dialog.getByRole('link', { name: '公開したノートを読む' })).toBeVisible();
+
+  const next = await openSettings(unique('第 2 回'));
+  await next.getByRole('button', { name: first }).click();
+  await bothAdded(next);
+  await otherContext.close();
+});
+
 test('公開範囲は、確定するまで変わらない。キャンセルしても矢印キーで通り過ぎても、読める人と共同編集者が残る', async ({
   writer,
   reader,

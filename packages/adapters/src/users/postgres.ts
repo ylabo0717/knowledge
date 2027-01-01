@@ -19,6 +19,7 @@ import {
   type UserProfileChanges,
   type UserRepository,
   type UserRole,
+  withoutSpaces,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
 import {
@@ -333,9 +334,11 @@ export class PostgresUserRepository implements UserRepository {
     excludeId: string;
     limit: number;
   }): Promise<MentionCandidate[]> {
-    const compact = q.text.replaceAll(' ', '');
-    const namePosition = sql`strpos(replace(${foldedName(users.displayName)}, ' ', ''), ${compact})`;
-    const handlePosition = sql`strpos(${foldedName(users.handle)}, ${q.text})`;
+    const compact = withoutSpaces(q.text);
+    const name = sql`replace(${foldedName(users.displayName)}, ' ', '')`;
+    const handle = foldedName(users.handle);
+    const namePosition = sql`strpos(${name}, ${compact})`;
+    const handlePosition = sql`strpos(${handle}, ${q.text})`;
     const rows = await this.db
       .select({
         id: users.id,
@@ -352,6 +355,7 @@ export class PostgresUserRepository implements UserRepository {
         ),
       )
       .orderBy(
+        sql`(${name} = ${compact} or ${handle} = ${q.text}) desc`,
         sql`(${namePosition} = 1 or ${handlePosition} = 1) desc`,
         sql`${users.handle} collate "C"`,
       )

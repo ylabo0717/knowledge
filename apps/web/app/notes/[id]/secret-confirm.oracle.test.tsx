@@ -363,7 +363,8 @@ async function run(moves: Move[]): Promise<Seen[]> {
       status: dialog?.querySelector('[role=status]')?.textContent ?? null,
       leave: button('キャンセル', '閉じる')?.textContent ?? null,
       disabled: [...document.querySelectorAll('[role=dialog] button')]
-        .filter((b) => b.matches(':disabled, [aria-disabled=true]'))
+        // 閉じたままの「まとめて追加」の中は見えない（many-readers.oracle.test.tsx で確かめる）
+        .filter((b) => b.matches(':disabled, [aria-disabled=true]') && !b.closest('[hidden]'))
         .map((b) => b.textContent ?? ''),
       agent: applying()?.getAttribute('data-agent-confirm') ?? null,
       returned:

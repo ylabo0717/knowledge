@@ -66,6 +66,7 @@ import {
   type PublishedBody,
   type PublishedNote,
   type PublishedRelation,
+  type RestrictedNote,
   type Revision,
   type RevisionScope,
   type RevisionSummary,
@@ -526,6 +527,20 @@ export class MemoryNoteRepository implements NoteRepository {
       .toSorted((a, b) => (a.id < b.id ? -1 : 1))
       .slice(0, limit)
       .map((row) => this.draftOf(row));
+  }
+
+  async listOwnRestricted(ownerId: string, limit: number): Promise<RestrictedNote[]> {
+    return [...this.rows.values()]
+      .filter((row) => row.ownerId === ownerId && row.trash === null)
+      .filter((row) => row.visibility === 'restricted' && row.readerIds.length > 0)
+      .flatMap(({ id, published, readerIds }) =>
+        published === null
+          ? []
+          : [{ id, title: published.revision.title, at: published.at, readerIds }],
+      )
+      .toSorted((a, b) => b.at.getTime() - a.at.getTime() || (a.id > b.id ? -1 : 1))
+      .slice(0, limit)
+      .map(({ id, title, readerIds }) => ({ id, title, readers: this.peopleOf(readerIds) }));
   }
 
   async countOwn(userId: string): Promise<OwnNoteCounts> {

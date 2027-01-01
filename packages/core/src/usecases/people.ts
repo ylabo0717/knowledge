@@ -1,7 +1,7 @@
 import type { NoteOwner } from '../domain/note.js';
 import type { User, UserRepository } from '../ports/index.js';
 
-const personOf = ({ id, handle, displayName, disabled }: User): NoteOwner => ({
+export const personOf = ({ id, handle, displayName, disabled }: User): NoteOwner => ({
   id,
   handle,
   displayName,

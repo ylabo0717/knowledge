@@ -35,15 +35,12 @@ export const applyAudience = <T extends ChosenPeople>(from: T, to: Audience): T 
   coEditors: to.visibility === 'private' ? [] : from.coEditors,
 });
 
-/** 読める人の一覧に person を足すか（chosen が true）外す */
-export const withPerson = (
+/** 読める人の一覧に changed の人を足すか（chosen が true）外す */
+export const withPeople = (
   people: readonly Person[],
-  person: Person,
+  changed: readonly Person[],
   chosen: boolean,
-): Person[] => [
-  ...people.filter(({ handle }) => handle !== person.handle),
-  ...(chosen ? [person] : []),
-];
+): Person[] => [...without(people, changed), ...(chosen ? changed : [])];
 
 const without = (people: readonly Person[], excluded: readonly Person[]) =>
   people.filter(({ handle }) => !excluded.some((person) => person.handle === handle));

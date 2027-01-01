@@ -54,6 +54,7 @@ import {
   type PublishedBody,
   type PublishedNote,
   type PublishedRelation,
+  type RestrictedNote,
   type Revision,
   type RevisionScope,
   type RevisionSummary,
@@ -1321,6 +1322,32 @@ export class PostgresNoteRepository implements NoteRepository {
       .orderBy(asc(notes.id))
       .limit(limit);
     return rows.map(toDraft);
+  }
+
+  async listOwnRestricted(ownerId: string, limit: number): Promise<RestrictedNote[]> {
+    return this.db
+      .select({
+        id: notes.id,
+        title: publishedRevisions.title,
+        readers: peopleOf(noteReaders),
+      })
+      .from(notes)
+      .innerJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+      .where(
+        and(
+          eq(notes.ownerId, ownerId),
+          isNull(notes.deletedAt),
+          eq(notes.visibility, 'restricted'),
+          exists(
+            this.db
+              .select({ id: noteReaders.userId })
+              .from(noteReaders)
+              .where(eq(noteReaders.noteId, notes.id)),
+          ),
+        ),
+      )
+      .orderBy(desc(notes.publishedAt), desc(notes.id))
+      .limit(limit);
   }
 
   async countOwn(userId: string): Promise<OwnNoteCounts> {

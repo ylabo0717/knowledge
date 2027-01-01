@@ -48,4 +48,4 @@ Under **General**, set **Profile email addresses** to **Only the account holder 
 
 New installations limit visibility to the account holder and admins. Upgraded installations keep email addresses visible to everyone signed in.
 
-Usernames are based on the part of the email address before the @ sign. Anyone who knows the domain may be able to guess the address from the username.
+Usernames are based on the part of the email address before the @ sign. Anyone who knows the domain may be able to guess the address from the username. Anyone who already knows an address can find out whose it is when choosing who can read a note.

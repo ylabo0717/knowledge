@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gainedReaders, lostPeople, sameAudience, settledAudience, withPerson } from './audience';
+import { gainedReaders, lostPeople, sameAudience, settledAudience, withPeople } from './audience';
 
 const person = (handle: string) => ({
   id: handle,
@@ -64,7 +64,7 @@ it('ほかの公開範囲を選んでいる間は、覚えている読める人�
 });
 
 it('外して足し直しただけなら、並びが変わっても同じ公開先とみなす', () => {
-  const readers = withPerson(withPerson([bob, carol], bob, false), bob, true);
+  const readers = withPeople(withPeople([bob, carol], [bob], false), [bob], true);
   expect(readers).toEqual([carol, bob]);
   expect(sameAudience(restricted(...readers), restricted(bob, carol))).toBe(true);
   expect(sameAudience(restricted(bob), restricted(bob, carol))).toBe(false);

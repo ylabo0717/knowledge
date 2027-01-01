@@ -20,7 +20,10 @@ const toggleSwitch = () => document.querySelector('[role=switch]');
 const checked = () => toggleSwitch()?.getAttribute('aria-checked');
 const toggle = () =>
   act(async () => toggleSwitch()?.dispatchEvent(new MouseEvent('click', bubbling)));
-const alertText = () => document.querySelector('[role=alert]')?.textContent;
+/** 隠してある、読める人の欄の空の知らせは除く */
+const alertText = () =>
+  [...document.querySelectorAll('[role=alert]')].find((alert) => !alert.closest('[hidden]'))
+    ?.textContent;
 const bubbling = { bubbles: true, cancelable: true };
 
 /** 送った要求を、テストが答えるまで待たせる */

@@ -124,6 +124,7 @@ function setup(
     draftBodyStarts: unused,
     listDrafts: unused,
     listTaskNotes: unused,
+    listOwnRestricted: unused,
     countOwn: unused,
     setPinned: unused,
     setRelationHidden: unused,
