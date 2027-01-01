@@ -22,6 +22,7 @@ type Query = {
   author?: string | undefined;
   tag?: string | undefined;
   aiGenerated?: 'hide' | undefined;
+  cursor?: string | undefined;
 };
 /** 一致するノートが何もない API */
 const search = vi.fn(async (_query: Query) => nothing);
@@ -45,6 +46,8 @@ const api = {
   users: { get: async () => ({ handle: 'bob', displayName: 'Bob', disabled: false }) },
 };
 vi.mock('server-only', () => ({}));
+const settlesWithin = vi.hoisted(() => vi.fn<(work: Promise<unknown>) => Promise<boolean>>());
+vi.mock('../../lib/settles-within', () => ({ settlesWithin }));
 vi.mock('../../lib/api-server', async (original) => ({
   ...(await original<typeof import('../../lib/api-server')>()),
   serverApi: async () => api,
@@ -63,6 +66,13 @@ import SearchPage from './page';
 
 beforeEach(() => {
   for (const read of [search, listNotes, drafts]) read.mockReset().mockResolvedValue(nothing);
+  // 中身が終わるまで待つ
+  settlesWithin.mockReset().mockImplementation((work) =>
+    work.then(
+      () => true,
+      () => true,
+    ),
+  );
 });
 
 const page = (query: Record<string, string>) => (
@@ -156,7 +166,20 @@ describe('0 件のときの「条件を 1 つ変えて検索」', () => {
     ]);
   });
 
+  it('先頭のページが 0 件でも、続きのページで見つかる条件は勧める。続きも 0 件なら勧めない', async () => {
+    const more = { ...nothing, nextCursor: 'c2' } as unknown as typeof nothing;
+    search.mockImplementation(async ({ q, tag, cursor }) => {
+      if (q === '有給の取り方' && tag === '人事') return nothing;
+      if (cursor === undefined) return more;
+      return tag === undefined ? nothing : one;
+    });
+    const html = await htmlOf({ q: '有給の取り方', match: 'all', tag: '人事' });
+    expect(suggested(html)).toEqual([{ q: '有給 取り方', match: 'all', tag: '人事' }]);
+  });
+
   it('候補を確かめる検索が終わらなくても、0 件の案内は先に出し、終わったら見つかる条件を足す', async () => {
+    // 時間を待たずに、すぐには終わらないことにする（150ms の境目は skeleton-when-slow.test.tsx で確かめる）
+    settlesWithin.mockResolvedValue(false);
     let finish = (_found: typeof nothing) => {};
     const probe = new Promise<typeof nothing>((resolve) => {
       finish = resolve;
@@ -176,6 +199,8 @@ describe('0 件のときの「条件を 1 つ変えて検索」', () => {
     };
     await readUntil('一致するノートはありません。');
     await readUntil('自分のノート');
+    // 候補の場所に出す、読み込み中の形（rows）
+    await readUntil('<div class="border-t border-t-border py-3">');
     expect(html).not.toContain(heading);
     finish(one);
     await readUntil(heading);

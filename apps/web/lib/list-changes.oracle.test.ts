@@ -2,7 +2,7 @@ import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { wordsIn } from '../i18n/testing';
 import { sameBookOrder } from './books';
 import { changedTags } from './revision-diff';
-import { retryCount, searchRetries } from './search-display';
+import { firstFoundPage, retryCount, searchRetries } from './search-display';
 import { createSharedToggles } from './shared-toggles';
 
 const t = { text: wordsIn('SearchDisplay'), condition: wordsIn('SearchConditions') };
@@ -346,6 +346,61 @@ oracleProperty({
       history: { enumerated: '0//ok' },
       law: '件数の確かさ',
       corrupt: (trace) => trace.map((o) => ({ ...o, value: '（ノート 0 件）' })),
+    },
+  ],
+});
+
+const pageSizes = [null, 0, 1, 2] as const;
+oracleProperty({
+  id: 'first-found-page',
+  owns: ['lib/search-display.ts#firstFoundPage'],
+  law: {
+    statement:
+      '続きをたどればノートが見つかる条件は、先頭のページが0件でも見つける。見つけたら、その先は読まない。',
+    authority: 'Issue #533',
+    limits: '3ページまでの、0・1・2件と読み込みの失敗のすべての並び。',
+  },
+  histories: pageSizes.flatMap((first) => [
+    [first],
+    ...pageSizes.flatMap((second) => [
+      [first, second],
+      ...pageSizes.map((third) => [first, second, third]),
+    ]),
+  ]),
+  label: (sizes) => sizes.map((size) => size ?? '失敗').join('/'),
+  model: (sizes) => {
+    const stop = sizes.findIndex((size) => size !== 0);
+    const last = stop === -1 ? sizes.length - 1 : stop;
+    return { size: sizes[last] ?? null, reads: last + 1 };
+  },
+  driver: async (sizes, observe) => {
+    let reads = 0;
+    try {
+      const page = await firstFoundPage(async (cursor) => {
+        reads += 1;
+        // 終わりを越えて読み続ける誤りでも、検査が終わるようにする
+        if (reads > sizes.length) throw new Error('読みすぎた');
+        const at = Number(cursor ?? 0);
+        const size = sizes[at] ?? null;
+        if (size === null) return null;
+        return {
+          results: Array.from({ length: size }),
+          nextCursor: at + 1 < sizes.length ? String(at + 1) : null,
+        };
+      });
+      observe('ページ', { size: page?.results.length ?? null, reads });
+    } catch (error) {
+      observe('ページ', String(error));
+    }
+  },
+  check: (_, trace, expected) =>
+    differs('ページ', '見つかるページまで読む', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '先頭の0件のページであきらめる',
+      history: { enumerated: '0/1' },
+      law: '見つかるページまで読む',
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: { size: 0, reads: 1 } })),
     },
   ],
 });

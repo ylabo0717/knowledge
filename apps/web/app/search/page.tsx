@@ -28,6 +28,7 @@ import {
 import { ownNotesPath } from '../../lib/own-notes';
 import { sectionData } from '../../lib/page-failure';
 import {
+  firstFoundPage,
   fullTextOnlyNotice,
   hybridUnsupportedText,
   paraphraseOptions,
@@ -867,8 +868,8 @@ async function FoundRetries({ query, hasIdentifierTerms }: RetryLinksProps) {
       ...retry,
       count: retryCount(
         retry.query.q === ''
-          ? await filteredNotes(api, path, retry.query)
-          : await noteResults(api, path, retry.query),
+          ? await firstFoundPage((cursor) => filteredNotes(api, path, retry.query, cursor))
+          : await firstFoundPage((cursor) => noteResults(api, path, retry.query, cursor)),
         t,
       ),
     })),

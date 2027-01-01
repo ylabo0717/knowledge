@@ -334,8 +334,20 @@ const widthRetry: RetryRule = ({ q }, t) => {
 export type SearchResponse = Awaited<ReturnType<ApiClient['search']>>;
 
 /**
+ * ノートが見つかる最初のページまで読む。1 件も見つからなければ最後のページ、途中で読めなければ null。
+ * 索引が古いと、読めるノートが続きのページにあっても、先頭のページが 0 件になることがあるため
+ */
+export async function firstFoundPage<
+  Page extends Pick<SearchResponse, 'nextCursor'> & { results: readonly unknown[] },
+>(read: (cursor?: string) => Promise<Page | null>) {
+  let page = await read();
+  while (page?.results.length === 0 && page.nextCursor !== null) page = await read(page.nextCursor);
+  return page;
+}
+
+/**
  * 条件を変えた先で見つかったノートの件数の文。1 件も見つからないか、確かめられなければ null（勧めると、また 0 件の画面に行き着く）。
- * 続きのページまでは読まない。添付や意味の検索が一時的に失敗した場合は件数を書かない
+ * ノートが見つかったページの続きは読まない。添付や意味の検索が一時的に失敗した場合は件数を書かない
  */
 export function retryCount(
   result:
