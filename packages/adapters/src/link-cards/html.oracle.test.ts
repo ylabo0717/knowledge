@@ -63,11 +63,11 @@ oracleProperty({
   ],
 });
 
-/** 「題」を、それぞれの文字コードで書いたバイト列 */
+/** 「あいう題」を、それぞれの文字コードで書いたバイト列 */
 const codes = {
-  'utf-8': [0xe9, 0xa1, 0x8c],
-  shift_jis: [0x91, 0xe8],
-  'euc-jp': [0xc2, 0xea],
+  'utf-8': [...Buffer.from('あいう題')],
+  shift_jis: [0x82, 0xa0, 0x82, 0xa2, 0x82, 0xa4, 0x91, 0xe8],
+  'euc-jp': [0xa4, 0xa2, 0xa4, 0xa4, 0xa4, 0xa6, 0xc2, 0xea],
 } as const;
 type Code = keyof typeof codes;
 const declared = [null, 'utf-8', 'Shift_JIS', 'euc-jp', 'unknown-1'];
@@ -78,7 +78,7 @@ oracleProperty({
   owns: ['src/link-cards/html.ts#decodePage'],
   law: {
     statement:
-      '文字コードは、Content-Type の宣言、先頭の meta の宣言の順に従い、どちらもないか知らない名前なら UTF-8 とみなす。宣言どおりに書かれたページの題は化けない。',
+      '文字コードは、Content-Type の宣言、先頭の meta の宣言の順に従い、どちらもないか知らない名前なら中身から見分ける。違う文字コードを宣言したページのほかは、題が化けない。',
     authority: 'decodePage のコメント（HTML の規格の順）',
     limits: 'BOM の付いたページは html.test.ts で確かめる。',
   },
@@ -88,7 +88,7 @@ oracleProperty({
   label: ({ code, header, meta }) => `${code}・Content-Type ${header}・meta ${meta}`,
   model: ({ code, header, meta }) => {
     const label = header ?? meta;
-    return same(label, code) || (code === 'utf-8' && (label === null || label === 'unknown-1'));
+    return label === null || label === 'unknown-1' || same(label, code);
   },
   driver: ({ code, header, meta }, observe) => {
     const bytes = Buffer.concat([
@@ -96,7 +96,7 @@ oracleProperty({
       Buffer.from(codes[code]),
     ]);
     const type = header === null ? 'text/html' : `text/html; charset=${header}`;
-    observeOutcome(observe, () => decodePage(bytes, type).endsWith('<title>題'));
+    observeOutcome(observe, () => decodePage(bytes, type).endsWith('<title>あいう題'));
   },
   check: (_, trace, expected) => differs('題', '化けないこと', trace[0]?.value, expected) ?? pass,
   calibrations: [

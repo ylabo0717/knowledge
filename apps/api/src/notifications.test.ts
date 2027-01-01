@@ -220,7 +220,7 @@ function setup() {
     deliverEvents({
       ...shared,
       semantic: { reserve: async () => {} },
-      linkCards: { replaceNote: async () => {}, removeNote: async () => {} },
+      linkCards: { replaceNote: async () => {} },
       webOrigin: 'https://knowledge.example.com',
     });
 

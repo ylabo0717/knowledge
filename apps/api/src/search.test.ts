@@ -239,7 +239,7 @@ function setup({ semanticSearch = true }: { semanticSearch?: boolean } = {}) {
       suggestions,
       views,
       // 外のサイトのリンクのカードの予約は、この API の応答に使わない（ページはジョブ処理が読む）
-      linkCards: { replaceNote: async () => {}, removeNote: async () => {} },
+      linkCards: { replaceNote: async () => {} },
       webOrigin: 'https://knowledge.example.com',
       notifications: new MemoryNotificationRepository(),
       users,

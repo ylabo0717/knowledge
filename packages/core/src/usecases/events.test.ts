@@ -143,8 +143,8 @@ function setup(
   const bookmarksRemoved: string[] = [];
   const mutesRemoved: string[] = [];
   const viewsRemoved: string[] = [];
-  /** カードを置き換えたノートと URL。カードをなくしたときは null */
-  const linkCards: [noteId: string, urls: string[] | null][] = [];
+  /** カードを置き換えたノートと URL */
+  const linkCards: [noteId: string, urls: string[]][] = [];
   const viewsOwners: [noteId: string, ownerId: string][] = [];
   const reserved: string[] = [];
   const notified: Parameters<NotificationRepository['add']>[0] = [];
@@ -369,9 +369,6 @@ function setup(
         replaceNote: async (noteId: string, urls: string[]) => {
           linkCards.push([noteId, urls]);
         },
-        removeNote: async (noteId: string) => {
-          linkCards.push([noteId, null]);
-        },
       },
       webOrigin: 'https://knowledge.example.com',
       notifications,
@@ -493,7 +490,7 @@ describe('deliverEvents', () => {
     expect(s.bookmarksRemoved).toEqual(['n-purged']);
     expect(s.mutesRemoved).toEqual(['n-purged']);
     expect(s.viewsRemoved).toEqual(['n-purged']);
-    expect(s.linkCards).toEqual([['n-purged', null]]);
+    expect(s.linkCards).toEqual([['n-purged', []]]);
     expect(s.indexed).toEqual([]);
     expect(s.removed).toEqual([]);
     expect(s.added).toEqual([]);
@@ -541,7 +538,7 @@ describe('deliverEvents', () => {
     expect(await deliverEvents(s.deps)).toEqual({ delivered: 3, failed: [] });
     expect(s.linkCards).toEqual([
       ['n-1', ['https://a.example.com/?q=1&r=2']],
-      ['n-gone', null],
+      ['n-gone', []],
     ]);
   });
 

@@ -141,7 +141,7 @@ export function describeLinkCardRepository(
       const [a, b] = [await read(f, A), await read(f, B)];
       await f.repository.replaceNote(n1, [], first);
       expect(await cleaned(f)).toEqual([b.key]);
-      await f.repository.removeNote(n2, now);
+      await f.repository.replaceNote(n2, [], first);
       expect(await cleaned(f)).toEqual([a.key]);
       expect(await f.repository.usesStorageKey(a.key)).toBe(false);
     });
@@ -150,7 +150,7 @@ export function describeLinkCardRepository(
       const f = await create();
       const n = note();
       await f.repository.replaceNote(n, [A], first);
-      await f.repository.removeNote(n, now);
+      await f.repository.replaceNote(n, [], first);
       const { key, result } = await read(f, A);
       expect(result).toBe('conflict');
       expect(await f.repository.usesStorageKey(key)).toBe(false);

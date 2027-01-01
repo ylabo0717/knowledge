@@ -38,12 +38,31 @@ function setup(urls: string[]) {
     },
   };
 }
-const urls = Array.from({ length: 12 }, (_, i) => `https://a.example.com/${i}`);
+const urls = Array.from({ length: 120 }, (_, i) => `https://a.example.com/${i}`);
 
 it('1 回の取り出しに収まらない数でも、尽きるまで読む', async () => {
   const s = setup(urls);
-  expect(await readLinkPages(s.deps)).toEqual({ read: 12, failed: [] });
+  expect(await readLinkPages(s.deps)).toEqual({ read: 120, failed: [] });
   expect(s.read).toEqual(urls);
+});
+
+it('応答しないサイトがあっても、ほかのページは読み進める', async () => {
+  const s = setup(urls);
+  const { reader } = s.deps;
+  let answerSlow = () => {};
+  const slow = new Promise<void>((resolve) => {
+    answerSlow = resolve;
+  });
+  s.deps.reader = {
+    read: async (url) => {
+      const page = await reader.read(url);
+      if (url === urls[0]) await slow;
+      // 1 回の取り出し（50 件）の最後まで進んだら、遅いサイトが応答する
+      if (url === urls[49]) answerSlow();
+      return page;
+    },
+  };
+  expect(await readLinkPages(s.deps)).toEqual({ read: 120, failed: [] });
 });
 
 it('止めるよう頼まれたら、読み始めたものを終えてやめる', async () => {

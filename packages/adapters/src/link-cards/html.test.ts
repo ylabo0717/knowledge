@@ -24,11 +24,11 @@ describe('readPageMeta', () => {
     expect(readPageMeta(html)).toEqual({ title: '題', description: '説明', image: null });
   });
 
-  it('共有用の情報がなければ title 要素を使う。script やコメントや svg の中の題とは取り違えない', () => {
-    const head = `<script>"<title>偽1</title>"</script><!-- <title>偽2</title> -->`;
-    const svg = '<body><svg><title>偽3</title></svg>';
-    expect(readPageMeta(`${head}<title>本物 &lt;1&gt;</title>${svg}`).title).toBe('本物 <1>');
-    expect(readPageMeta(head + svg).title).toBeNull();
+  it('閉じないタグが続くページは、深くなった所で読むのをやめ、それまでに読めたものを使う', () => {
+    const deep = (depth: number) =>
+      `<title>題</title>${'<b>'.repeat(depth)}<meta name="description" content="説明">`;
+    expect(readPageMeta(deep(200))).toEqual({ title: '題', description: '説明', image: null });
+    expect(readPageMeta(deep(170_000))).toEqual({ title: '題', description: null, image: null });
   });
 
   it('途中で切れた HTML でも、読めた所までを使う', () => {
@@ -42,17 +42,10 @@ describe('readPageMeta', () => {
 });
 
 describe('decodePage', () => {
-  // 「題」の Shift_JIS と EUC-JP
+  // 「題」の Shift_JIS
   const sjis = Buffer.from([0x91, 0xe8]);
-  const euc = Buffer.from([0xc2, 0xea]);
 
   it.each([
-    ['Content-Type', Buffer.concat([Buffer.from('<title>'), sjis]), 'text/html; charset=Shift_JIS'],
-    [
-      '先頭の meta',
-      Buffer.concat([Buffer.from('<meta charset="euc-jp"><title>'), euc]),
-      'text/html',
-    ],
     [
       '古い書き方の meta',
       Buffer.concat([
@@ -63,8 +56,6 @@ describe('decodePage', () => {
       ]),
       'text/html',
     ],
-    ['何もなければ UTF-8', Buffer.from('<title>題'), 'text/html'],
-    ['知らない文字コードなら UTF-8', Buffer.from('<title>題'), 'text/html; charset=unknown-1'],
     ['BOM（宣言より優先する）', Buffer.from('\ufeff<title>題'), 'text/html; charset=shift_jis'],
     ['UTF-16 の BOM', Buffer.from('\ufeff<title>題', 'utf16le'), 'text/html'],
   ])('文字コードを決める: %s', (_, bytes, contentType) => {

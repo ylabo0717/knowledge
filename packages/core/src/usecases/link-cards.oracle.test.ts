@@ -168,17 +168,9 @@ oracleProperty({
   },
   histories: Object.keys(notes),
   label: (name) => name,
-  model: (name) =>
-    notes[name] === null
-      ? [['n-1', 'なくす', now.toISOString()]]
-      : [
-          [
-            'n-1',
-            name === 'カードあり' ? [URL_A] : [],
-            now.toISOString(),
-            '2026-12-02T01:00:00.000Z',
-          ],
-        ],
+  model: (name) => [
+    ['n-1', name === 'カードあり' ? [URL_A] : [], now.toISOString(), '2026-12-02T01:00:00.000Z'],
+  ],
   driver: async (name, observe) => {
     const calls: unknown[] = [];
     await reserveLinkCards(
@@ -189,9 +181,6 @@ oracleProperty({
         linkCards: {
           replaceNote: async (id, urls, at) => {
             calls.push([id, urls, at.now.toISOString(), at.staleBefore.toISOString()]);
-          },
-          removeNote: async (id, at) => {
-            calls.push([id, 'なくす', at.toISOString()]);
           },
         },
         webOrigin: 'https://knowledge.example.com',

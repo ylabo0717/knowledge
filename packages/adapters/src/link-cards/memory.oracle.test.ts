@@ -8,7 +8,7 @@ const MOVES = [
   '1+',
   '1-',
   '2+',
-  '2消す',
+  '2-',
   '読む',
   '画像なしで読む',
   '失敗',
@@ -49,7 +49,7 @@ function expectedOf(moves: Move[]) {
         card.due = i * HOUR;
         card.attempts = 0;
       }
-    } else if (move === '1-' || move === '2消す') {
+    } else if (move === '1-' || move === '2-') {
       users.delete(note);
       if (users.size === 0) {
         if (card !== null && card.image !== null) dropped.add(card.image);
@@ -84,7 +84,6 @@ oracleProperty({
   id: 'link-card-lifecycle',
   owns: [
     'src/link-cards/memory.ts#MemoryLinkCardRepository.replaceNote',
-    'src/link-cards/memory.ts#MemoryLinkCardRepository.removeNote',
     'src/link-cards/memory.ts#MemoryLinkCardRepository.listDue',
     'src/link-cards/memory.ts#MemoryLinkCardRepository.recordRead',
     'src/link-cards/memory.ts#MemoryLinkCardRepository.recordFailed',
@@ -115,9 +114,9 @@ oracleProperty({
       const [due] = await cards.listDue(now, 10);
       if (move === '1+' || move === '2+') {
         await cards.replaceNote(move[0] ?? '', [URL_A], { now, staleBefore });
-      } else if (move === '1-') await cards.replaceNote('1', [], { now, staleBefore });
-      else if (move === '2消す') await cards.removeNote('2', now);
-      else if (move === '古くなる') staleBefore = now;
+      } else if (move === '1-' || move === '2-') {
+        await cards.replaceNote(move[0] ?? '', [], { now, staleBefore });
+      } else if (move === '古くなる') staleBefore = now;
       else if (due === undefined) {
         // 読む時刻が来ていなければ、ジョブは何もしない
       } else if (move === '失敗' || move === 'あきらめる') {

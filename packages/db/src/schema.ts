@@ -1539,7 +1539,7 @@ export const webhooks = pgTable('webhooks', {
 
 /**
  * 外のサイトのリンクのカード。URL ごとに 1 つで、公開したノートが使うあいだだけ残す（note_link_cards）。
- * 読む時刻（next_attempt_at）が入っていれば、ジョブ処理が相手のページを読む。title が null なら、まだ読めていない
+ * 読む時刻（next_attempt_at）が入っていれば、ジョブ処理が相手のページを読む。read_at が null なら、まだ読めていない
  */
 export const linkCards = pgTable(
   'link_cards',

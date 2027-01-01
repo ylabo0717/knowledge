@@ -1,3 +1,4 @@
+import { cutTo } from './note.js';
 import { nextRetryAt } from './retry.js';
 import { urlOrigin } from './webhook.js';
 
@@ -85,9 +86,7 @@ function cardText(text: string | null, maxLength: number): string | null {
     .replace(/(?!\s)\p{Cc}|[\u202a-\u202e\u2066-\u2069]/gu, '')
     .replace(/\s+/g, ' ')
     .trim();
-  const chars = [...line];
-  if (chars.length === 0) return null;
-  return chars.length <= maxLength ? line : `${chars.slice(0, maxLength - 1).join('')}…`;
+  return line === '' ? null : cutTo(line, maxLength);
 }
 
 export const linkCardTitle = (text: string | null) => cardText(text, TITLE_MAX_LENGTH);

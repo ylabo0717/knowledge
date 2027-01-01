@@ -41,7 +41,7 @@ oracleProperty({
       '最上位の段落に URL だけを書いたときだけ、行き先に合う印を 1 つ付ける。ノートと動画の印は、外のサイトの印より優先する。ほかの書き方は変えず、書いた http の URL は必ず残る。',
     authority: 'rehypeBareLinkSlots のコメント、依頼「外のサイトのリンクのカード表示」',
     limits:
-      '動画と判定する URL の範囲は external-video.oracle.test.ts で確かめる。題を付けた動画のリンクは対象外。',
+      '動画と判定する URL の範囲は external-video.oracle.test.ts で確かめる。題を付けた動画のリンクは対象外。日本語などを % の形に直さずに書いた URL は、印にせずリンクのままにする。',
   },
   histories: Object.entries(forms).flatMap(([form, { write, alone }]) =>
     Object.entries(urls)

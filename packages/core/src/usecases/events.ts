@@ -41,7 +41,7 @@ export interface EventDeps extends SearchDeps, FeedDeps, NotifyFirstSharedDeps {
   suggestions: Pick<SuggestionRepository, 'removeAll'>;
   views: NoteViewRepository;
   /** 外のサイトのリンクのカード。配るときは予約するだけで、相手のページはジョブ（readLinkPages）が読む */
-  linkCards: Pick<LinkCardRepository, 'replaceNote' | 'removeNote'>;
+  linkCards: Pick<LinkCardRepository, 'replaceNote'>;
   /** この画面の URL の起点 */
   webOrigin: string;
 }
@@ -114,7 +114,7 @@ async function handleEvent(deps: Omit<EventDeps, 'outbox'>, event: DomainEvent):
       await deps.comments.removeAll(event.noteId);
       await deps.suggestions.removeAll(event.noteId);
       await deps.views.removeAll(event.noteId);
-      await deps.linkCards.removeNote(event.noteId, deps.clock.now());
+      await reserveLinkCards(deps, event.noteId);
       return;
     case 'note.revision_created':
       // 版は下書きの履歴で、検索とフィードには公開した内容だけを入れる。草はイベントを受けず、版をノートのモジュールの口で数える

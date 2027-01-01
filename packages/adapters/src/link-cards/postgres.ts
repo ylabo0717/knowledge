@@ -41,7 +41,7 @@ export class PostgresLinkCardRepository implements LinkCardRepository {
             set: { nextAttemptAt: now, attempts: 0 },
             setWhere: and(
               isNull(linkCards.nextAttemptAt),
-              or(isNull(linkCards.title), lt(linkCards.readAt, staleBefore)),
+              or(isNull(linkCards.readAt), lt(linkCards.readAt, staleBefore)),
             ),
           });
         await tx
@@ -80,10 +80,6 @@ export class PostgresLinkCardRepository implements LinkCardRepository {
         if (imageId !== null) await reserveCleanup(tx, linkCardImageKey(imageId), now);
       }
     });
-  }
-
-  removeNote(noteId: string, now: Date): Promise<void> {
-    return this.replaceNote(noteId, [], { now, staleBefore: now });
   }
 
   listDue(now: Date, limit: number): Promise<DueLinkCard[]> {
@@ -135,11 +131,12 @@ export class PostgresLinkCardRepository implements LinkCardRepository {
   }
 
   async usesStorageKey(storageKey: string): Promise<boolean> {
+    const prefix = linkCardImageKey('');
+    if (!storageKey.startsWith(prefix)) return false;
     const rows = await this.db
       .select({ url: linkCards.url })
       .from(linkCards)
-      .where(sql`${linkCardImageKey('')} || ${linkCards.imageId}::text = ${storageKey}`)
-      .limit(1);
+      .where(eq(linkCards.imageId, storageKey.slice(prefix.length)));
     return rows.length > 0;
   }
 }

@@ -157,7 +157,7 @@ const titles: Record<string, string | null> = {
   '\u0000\u0007': null,
   '\u202e逆\u2066向き\u2069': '逆向き',
   ['𠮷'.repeat(200)]: '𠮷'.repeat(200),
-  ['𠮷'.repeat(201)]: `${'𠮷'.repeat(199)}…`,
+  ['𠮷'.repeat(201)]: `${'𠮷'.repeat(200)}…`,
 };
 
 oracleProperty({

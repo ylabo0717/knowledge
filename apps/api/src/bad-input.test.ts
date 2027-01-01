@@ -702,7 +702,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
   await deliverEvents({
     ...deps,
     semantic: deps.semanticIndex,
-    linkCards: { replaceNote: async () => {}, removeNote: async () => {} },
+    linkCards: { replaceNote: async () => {} },
     clock,
     ids: uuidV7Ids,
   });

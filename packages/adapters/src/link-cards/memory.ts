@@ -45,10 +45,6 @@ export class MemoryLinkCardRepository implements LinkCardRepository {
     }
   }
 
-  removeNote(noteId: string, now: Date): Promise<void> {
-    return this.replaceNote(noteId, [], { now, staleBefore: now });
-  }
-
   async listDue(now: Date, limit: number): Promise<DueLinkCard[]> {
     return [...this.cards]
       .flatMap(([url, { attempts, nextAttemptAt: at }]) =>

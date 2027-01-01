@@ -1,6 +1,4 @@
 import { createHmac } from 'node:crypto';
-import { request as httpRequest } from 'node:http';
-import { request as httpsRequest } from 'node:https';
 import type {
   WebhookFailure,
   WebhookMessage,
@@ -8,7 +6,7 @@ import type {
   WebhookSender,
   WebhookSendResult,
 } from '@knowledge/core';
-import { AddressNotAllowedError, checkedLookup, isRefusedLiteral } from '../outbound/address.js';
+import { AddressNotAllowedError, guardedRequest } from '../outbound/request.js';
 import { realTimers, type Timers } from '../timers.js';
 import { isDeliverableAddress } from './address.js';
 import { webhookKey } from './secret.js';
@@ -44,17 +42,14 @@ export class HttpWebhookSender implements WebhookSender {
     target: { url: string; secrets: WebhookSecrets },
     { id, type, at }: WebhookMessage,
   ): Promise<WebhookSendResult> {
-    const url = new URL(target.url);
-    if (isRefusedLiteral(url, this.isDeliverable)) return failed('ADDRESS_NOT_ALLOWED');
-
     const body = JSON.stringify({ type, at: at.toISOString() });
     const timestamp = Math.floor(at.getTime() / 1000);
-    return new Promise((resolve) => {
-      const request = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, {
+    const stop = new AbortController();
+    const timer = this.timers.setTimeout(() => stop.abort(), WEBHOOK_TIMEOUT_MS);
+    try {
+      const response = await guardedRequest(new URL(target.url), {
+        isAllowed: this.isDeliverable,
         method: 'POST',
-        // 接続を使い回さず、送るたびにアドレスを確かめる
-        agent: false,
-        lookup: checkedLookup(this.isDeliverable),
         headers: {
           'content-type': 'application/json',
           'webhook-id': id,
@@ -64,31 +59,22 @@ export class HttpWebhookSender implements WebhookSender {
             .map((secret) => webhookSignature(secret, id, timestamp, body))
             .join(' '),
         },
+        signal: stop.signal,
+        body,
       });
-      const timer = this.timers.setTimeout(() => finish(failed('TIMEOUT')), WEBHOOK_TIMEOUT_MS);
-      const finish = (result: WebhookSendResult) => {
-        this.timers.clearTimeout(timer);
-        resolve(result);
-        request.destroy();
-      };
-      request.on('response', ({ statusCode = 0 }) =>
-        finish(
-          statusCode >= 200 && statusCode < 300
-            ? { kind: 'delivered' }
-            : failed(`HTTP_${statusCode}`),
-        ),
-      );
-      request.on('error', (error: NodeJS.ErrnoException) =>
-        finish(
-          error instanceof AddressNotAllowedError
-            ? failed('ADDRESS_NOT_ALLOWED')
-            : failed('CONNECTION_FAILED', error.code),
-        ),
-      );
-      // 応答もエラーもないまま切れることがある（HTTP でない切り替えの 101）。結果が決まっていれば何も変わらない
-      request.on('close', () => finish(failed('CONNECTION_FAILED')));
-      request.end(body);
-    });
+      response.destroy();
+      const { statusCode = 0 } = response;
+      return statusCode >= 200 && statusCode < 300
+        ? { kind: 'delivered' }
+        : failed(`HTTP_${statusCode}`);
+    } catch (error) {
+      if (stop.signal.aborted) return failed('TIMEOUT');
+      return error instanceof AddressNotAllowedError
+        ? failed('ADDRESS_NOT_ALLOWED')
+        : failed('CONNECTION_FAILED', (error as NodeJS.ErrnoException).code);
+    } finally {
+      this.timers.clearTimeout(timer);
+    }
   }
 }
 

@@ -3304,12 +3304,10 @@ export interface DueLinkCard {
  */
 export interface LinkCardRepository {
   /**
-   * noteId のノートが使うカードを urls に置き換える。初めての URL と、題を読めていない URL と、staleBefore より前に読んだ URL は、
+   * noteId のノートが使うカードを urls に置き換える。初めての URL と、まだ読めていない URL と、staleBefore より前に読んだ URL は、
    * now に読むよう予約する。もう予約のある URL の予約は変えない
    */
   replaceNote(noteId: string, urls: string[], at: { now: Date; staleBefore: Date }): Promise<void>;
-  /** noteId のノートが使うカードをなくす */
-  removeNote(noteId: string, now: Date): Promise<void>;
   /** 読む時刻が now までのページを、古い順に limit 件まで返す */
   listDue(now: Date, limit: number): Promise<DueLinkCard[]>;
   /**

@@ -5,6 +5,7 @@ import {
   type NoteRepository,
   type Visibility,
 } from '@knowledge/core';
+import { renderNote } from '@knowledge/markdown';
 import { describe, expect, it } from 'vitest';
 import { MemoryAttachmentRepository } from '../attachments/memory.js';
 import { MemoryBookmarkRepository } from '../bookmarks/memory.js';
@@ -86,7 +87,12 @@ function setup() {
   };
 
   /** ノートを公開する（いまの状態を変え、イベントを記録する） */
-  const publish = (id: string, revision = 1, visibility: Visibility = 'public') => {
+  const publish = (
+    id: string,
+    revision = 1,
+    visibility: Visibility = 'public',
+    renderedHtml = '',
+  ) => {
     notes.set(id, {
       readerIds: [],
       coEditorIds: [],
@@ -106,7 +112,7 @@ function setup() {
       updatedAt: now,
       firstPublishedAt: now,
       body: `本文 ${revision}`,
-      renderedHtml: '',
+      renderedHtml,
       headings: [],
       revision,
       deletedAt: null,
@@ -363,5 +369,19 @@ describe('受け取る側が失敗したときの配信', () => {
     expect(await s.deps.outbox.retry(id)).toBe(true);
     expect((await s.deliver()).failed).toEqual([]);
     expect(s.deps.search.noteIds()).toEqual([]);
+  });
+});
+
+describe('外のサイトのリンクのカード', () => {
+  it('公開時の変換が付けた印から、カードにする URL を読み取る', async () => {
+    const s = setup();
+    const { html } = await renderNote(
+      '<https://a.example.com/a_b*c?x=1&y=2#top>\n\n文の中の https://b.example.com/',
+    );
+    s.publish('a', 1, 'public', html);
+    await s.deliver();
+    expect(await s.deps.linkCards.listDue(start, 10)).toEqual([
+      { url: 'https://a.example.com/a_b*c?x=1&y=2', attempts: 0 },
+    ]);
   });
 });

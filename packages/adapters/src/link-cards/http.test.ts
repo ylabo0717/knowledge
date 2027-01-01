@@ -110,41 +110,12 @@ describe('HttpLinkPageReader', () => {
     await closed;
   });
 
-  it('転送は 3 回まで追う', async () => {
-    routes['/end'] = html('<title>題</title>');
-    routes['/1'] = redirect('/end');
-    routes['/2'] = redirect('/1');
-    routes['/3'] = redirect(`${origin}/2`);
-    routes['/4'] = redirect('/3');
-    expect(await local().read(`${origin}/3`)).toMatchObject({ kind: 'page', title: '題' });
-    expect(await local().read(`${origin}/4`)).toEqual(failed('TOO_MANY_REDIRECTS'));
-  });
-
-  it('転送先と画像も、つなぐ前に確かめる。許していないアドレス・ポート・ホストには 1 度もつながない', async () => {
-    const { port } = new URL(origin);
-    const inside = `http://localhost:${port}/secret`;
-    routes['/secret'] = html('<title>内部</title>');
-    routes['/go'] = redirect(inside);
+  it('画像も、つなぐ前に確かめる。許していないホストにはつながず、画像なしにする（転送先は http.oracle.test.ts）', async () => {
+    const inside = `http://localhost:${new URL(origin).port}/secret.png`;
     routes['/page'] = html(`<title>題</title><meta property="og:image" content="${inside}">`);
     const outbound = { allows: (url: string) => new URL(url).hostname === '127.0.0.1' };
-    expect(await local({ outbound }).read(`${origin}/go`)).toEqual(failed('HOST_NOT_ALLOWED'));
     expect(await local({ outbound }).read(`${origin}/page`)).toMatchObject({ image: null });
-    const isAllowedPort = (written: string) => written !== port;
-    expect(await local({ isAllowedPort }).read(`${origin}/go`)).toEqual(
-      failed('ADDRESS_NOT_ALLOWED'),
-    );
-    routes['/ftp'] = redirect('ftp://a.example.com/');
-    expect(await local().read(`${origin}/ftp`)).toEqual(failed('ADDRESS_NOT_ALLOWED'));
-    expect(paths()).toEqual(['/go', '/page', '/ftp']);
-  });
-
-  it('転送で内部のアドレスを指されても、つながない', async () => {
-    // 始めの 1 回だけを許すと、転送先の確かめ直しが抜けたときに気づける
-    let checks = 0;
-    const isAllowed = () => checks++ === 0;
-    routes['/go'] = redirect('/secret');
-    expect(await local({ isAllowed }).read(`${origin}/go`)).toEqual(failed('ADDRESS_NOT_ALLOWED'));
-    expect(paths()).toEqual(['/go']);
+    expect(paths()).toEqual(['/page']);
   });
 
   it('既定では、内部のアドレスを直に書いても、名前で指しても、決まったポートのほかでもつながない', async () => {

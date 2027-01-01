@@ -1,12 +1,11 @@
-import { request as httpRequest, type IncomingMessage } from 'node:http';
-import { request as httpsRequest } from 'node:https';
+import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import type {
   LinkPageFailure,
   LinkPageReader,
   LinkPageResult,
   OutboundPolicy,
 } from '@knowledge/core';
-import { AddressNotAllowedError, checkedLookup, isRefusedLiteral } from '../outbound/address.js';
+import { AddressNotAllowedError, guardedRequest } from '../outbound/request.js';
 import { realTimers, type Timers } from '../timers.js';
 import { isPublicAddress } from './address.js';
 import { decodePage, readPageMeta } from './html.js';
@@ -59,11 +58,8 @@ export class HttpLinkPageReader implements LinkPageReader {
     const url = URL.parse(written);
     // URL として読めない（ポートが大きすぎるなど）
     if (url === null) return failed('ADDRESS_NOT_ALLOWED');
-    const page = await this.get(url, 'text/html,application/xhtml+xml', PAGE_MAX_BYTES);
+    const page = await this.get(url, 'text/html,application/xhtml+xml', PAGE_MAX_BYTES, isHtml);
     if (page.kind === 'failed') return page;
-    if (!/^\s*(?:text\/html|application\/xhtml\+xml)\b/i.test(page.contentType)) {
-      return failed('NOT_HTML');
-    }
     const { title, description, image } = readPageMeta(decodePage(page.bytes, page.contentType));
     return {
       kind: 'page',
@@ -81,7 +77,13 @@ export class HttpLinkPageReader implements LinkPageReader {
     return got.kind === 'got' && !got.cut ? got.bytes : null;
   }
 
-  private async get(first: URL, accept: string, maxBytes: number): Promise<Got> {
+  /** accepts が断った応答は、本文を読まずに NOT_HTML にする */
+  private async get(
+    first: URL,
+    accept: string,
+    maxBytes: number,
+    accepts: (headers: IncomingHttpHeaders) => boolean = () => true,
+  ): Promise<Got> {
     const stop = new AbortController();
     const timer = this.timers.setTimeout(() => stop.abort(), LINK_PAGE_TIMEOUT_MS);
     try {
@@ -102,6 +104,10 @@ export class HttpLinkPageReader implements LinkPageReader {
           response.destroy();
           return failed(`HTTP_${statusCode}`);
         }
+        if (!accepts(headers)) {
+          response.destroy();
+          return failed('NOT_HTML');
+        }
         const body = await readUpTo(response, maxBytes);
         return { kind: 'got', url, contentType: headers['content-type'] ?? '', ...body };
       }
@@ -118,11 +124,7 @@ export class HttpLinkPageReader implements LinkPageReader {
 
   /** つなぐ前に URL だけで分かる、読んではいけないわけ */
   private refusal(url: URL): LinkPageFailure | null {
-    if (
-      (url.protocol !== 'https:' && url.protocol !== 'http:') ||
-      !this.isAllowedPort(url.port) ||
-      isRefusedLiteral(url, this.isAllowed)
-    ) {
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !this.isAllowedPort(url.port)) {
       return 'ADDRESS_NOT_ALLOWED';
     }
     return this.outbound.allows(url.href) ? null : 'HOST_NOT_ALLOWED';
@@ -133,27 +135,22 @@ export class HttpLinkPageReader implements LinkPageReader {
     const target = new URL(url);
     target.username = '';
     target.password = '';
-    return new Promise((resolve, reject) => {
-      const request = (url.protocol === 'https:' ? httpsRequest : httpRequest)(target, {
-        // 接続を使い回さず、つなぐたびにアドレスを確かめる
-        agent: false,
-        lookup: checkedLookup(this.isAllowed),
-        signal,
-        headers: {
-          accept,
-          // 圧縮した応答は受けない。展開した大きさにも上限が要るようになる
-          'accept-encoding': 'identity',
-          'user-agent': 'Mozilla/5.0 (compatible; knowledge-link-card/1.0)',
-        },
-      });
-      request.on('response', resolve);
-      request.on('error', reject);
-      // 応答もエラーもないまま切れることがある（HTTP でない切り替えの 101）
-      request.on('close', () => reject(new Error('応答の前に切れた')));
-      request.end();
+    return guardedRequest(target, {
+      isAllowed: this.isAllowed,
+      method: 'GET',
+      signal,
+      headers: {
+        accept,
+        // 圧縮した応答は受けない。展開した大きさにも上限が要るようになる
+        'accept-encoding': 'identity',
+        'user-agent': 'Mozilla/5.0 (compatible; knowledge-link-card/1.0)',
+      },
     });
   }
 }
+
+const isHtml = (headers: IncomingHttpHeaders) =>
+  /^\s*(?:text\/html|application\/xhtml\+xml)\b/i.test(headers['content-type'] ?? '');
 
 /** 本文を maxBytes まで読む。超える分は読まずに切り、cut を true にする */
 async function readUpTo(

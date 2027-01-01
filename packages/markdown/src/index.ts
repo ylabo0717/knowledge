@@ -1421,15 +1421,20 @@ function rehypeTextContexts(headings: Heading[], collected: Collected) {
   };
 }
 
-/** 画面が読むときに埋める印 */
-const SLOTS = ['note-card-slot', 'file-card-slot', 'file-embed-slot', 'external-video-slot'];
+/** 画面が読むときに埋める印のうち、抜粋に入れないもの。外のサイトのリンク（link-card-slot）は、URL のまま抜粋に入れる */
+const EXCERPT_OMITTED_SLOTS = [
+  'note-card-slot',
+  'file-card-slot',
+  'file-embed-slot',
+  'external-video-slot',
+];
 
 /** 抜粋に入れない最上位のブロック。ノートとファイルのカード、ファイルと動画の埋め込み（題や名前は読むときに埋める）と脚注 */
 function isExcerptOmitted(node: Element): boolean {
   const className = node.properties.className;
   return (
     node.tagName === 'section' ||
-    (Array.isArray(className) && SLOTS.some((slot) => className.includes(slot)))
+    (Array.isArray(className) && EXCERPT_OMITTED_SLOTS.some((slot) => className.includes(slot)))
   );
 }
 
