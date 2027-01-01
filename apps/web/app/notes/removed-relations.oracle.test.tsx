@@ -95,7 +95,8 @@ function expected({ removed, fails, moves }: Given) {
     送った: sent,
     押したあと: steps,
     付けた関係を外したあと: list(),
-    付けるのをやめて戻ったあと: list(),
+    付ける間: { フォーム: true, 一覧: [] },
+    付けるのをやめて戻ったあと: { フォーム: false, 一覧: list() },
   };
 }
 
@@ -173,7 +174,11 @@ async function run({ removed, attached, fails, moves }: Given) {
     if (fails) {
       await settle(() => dialog?.querySelector<HTMLElement>('[role=alert] button')?.click());
     }
-    const rows = () => [...(dialog?.querySelectorAll<HTMLElement>('section li') ?? [])];
+    // フォームの間は、要素を残したままクラスで隠す。jsdom は CSS を当てないので、隠れたものはここで除く
+    const rows = () =>
+      [...(dialog?.querySelectorAll<HTMLElement>('section li') ?? [])].filter(
+        (row) => row.closest('.hidden') === null,
+      );
     const list = () => rows().map((row) => row.textContent);
     const first = list();
     const heading = dialog?.querySelector('section')?.getAttribute('aria-labelledby');
@@ -187,13 +192,16 @@ async function run({ removed, attached, fails, moves }: Given) {
     if (attached) await show(2, []);
     const afterRemoval = list();
     const press = (name: string) =>
-      settle(() =>
-        [...(dialog?.querySelectorAll('button') ?? [])]
-          .find(({ textContent }) => textContent === name)
-          ?.click(),
-      );
+      settle(() => {
+        const button = [...(dialog?.querySelectorAll('button') ?? [])].find(
+          ({ textContent }) => textContent === name,
+        );
+        if (!button) throw new Error(`「${name}」のボタンがない`);
+        button.click();
+      });
+    const shown = () => ({ フォーム: dialog?.querySelector('form') !== null, 一覧: list() });
     await press('関係を付ける');
-    if (!dialog?.querySelector('form')) throw new Error('付けるフォームに替わらない');
+    const adding = shown();
     await press('やめる');
     return {
       読めないとき: unread,
@@ -203,7 +211,8 @@ async function run({ removed, attached, fails, moves }: Given) {
       送った: sent,
       押したあと: steps,
       付けた関係を外したあと: afterRemoval,
-      付けるのをやめて戻ったあと: list(),
+      付ける間: adding,
+      付けるのをやめて戻ったあと: shown(),
     };
   } finally {
     await settle(() => root.unmount());
