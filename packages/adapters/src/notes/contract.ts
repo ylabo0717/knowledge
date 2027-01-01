@@ -6202,6 +6202,61 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           expect(await listed(f, a, f.other.id)).toBe(false);
         });
 
+        it('複製したノートは、本文にあるファイルの書き入れた人の記録だけを引き継ぎ、もとのノートを完全に消しても共同編集者の画像を読める', async () => {
+          const f = await create();
+          const [a, b, removed] = [file(), file(), file()];
+          const source = creation(f, { title: '題', body: image(a, b) });
+          await f.repository.create(source);
+          await save(f, source.id, { body: image(a, b, removed), filesWrittenBy: f.other.id });
+          // b は共同編集者も書き入れ、removed は本文から外した
+          await save(f, source.id, { body: image(a), filesWrittenBy: f.owner.id, version: 2 });
+          await save(f, source.id, { body: image(a, b), filesWrittenBy: f.other.id, version: 3 });
+          const copy = creation(f, {
+            title: '題',
+            body: image(a, b),
+            history: { kind: 'session' },
+            copiedFrom: { noteId: source.id, readerIds: [] },
+          });
+          await f.repository.create(copy);
+          expect(await writersOf(f, copy.id, a)).toEqual([f.owner.id]);
+          expect(await writersOf(f, copy.id, b)).toEqual([f.owner.id, f.other.id].toSorted());
+          expect(await writersOf(f, copy.id, removed)).toEqual([]);
+
+          await changeAccess(f, source.id, {
+            ...{
+              visibility: 'public',
+              readerIds: [],
+              coEditorIds: [],
+              at,
+              share: null,
+              events: [],
+            },
+            trash: { deletedAt: at, purgeAfter: at },
+          });
+          expect(await f.repository.purgeTrashed(publishedAt, () => [])).toBe(1);
+          expect(await listed(f, a, f.owner.id, f.owner.id)).toBe(true);
+          expect(await listed(f, b, f.owner.id, f.other.id)).toBe(true);
+          expect(await listed(f, removed, f.owner.id, f.other.id)).toBe(false);
+        });
+
+        it('複製するときは、読める人を公開範囲と一緒に引き継ぐ', async () => {
+          const f = await create();
+          const source = creation(f, { title: '題', visibility: 'restricted' });
+          await f.repository.create(source);
+          const copy = creation(f, {
+            title: '題',
+            visibility: 'restricted',
+            copiedFrom: { noteId: source.id, readerIds: [f.other.id] },
+          });
+          const made = await f.repository.create(copy);
+          expect(made.draft).toMatchObject({
+            visibility: 'restricted',
+            readers: [{ id: f.other.id }],
+            coEditors: [],
+          });
+          expect((await f.repository.findDraft(source.id))?.readers).toEqual([]);
+        });
+
         it('持ち主の上げたファイルの ID を別の人が書き入れても false。そのあとに持ち主が保存・公開しても false', async () => {
           const f = await create();
           const a = file();

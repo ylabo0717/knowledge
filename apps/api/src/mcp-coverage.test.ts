@@ -366,6 +366,9 @@ const coverage: Record<string, Coverage> = {
     tool: 'change_accepts_comments',
     calls: [{ id, acceptsComments: false }],
   },
+  'notes.duplicate': {
+    excluded: 'get_draft で読んだ内容を create_note で下書きにすれば、同じことができる',
+  },
   'notes.trash': {
     tool: 'trash_note',
     calls: [{ id, version: 3, publishedRevision: 2, trashScope: 'a'.repeat(64) }],

@@ -732,6 +732,7 @@ describe('書き込み前の確認条件', () => {
     ],
     新規作成とアップロード: [
       'POST /notes',
+      'POST /notes/{id}/duplicate',
       'POST /notes/{id}/comments',
       'POST /attachments',
       'POST /attachments/upload-urls',

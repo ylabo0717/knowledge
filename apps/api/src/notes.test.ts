@@ -6059,6 +6059,117 @@ describe('GET /changes', () => {
   });
 });
 
+describe('自分のノートの複製（POST /notes/{id}/duplicate）', () => {
+  const withNote = async () => {
+    const s = setup();
+    const [alice, bob, carol] = [s.user('alice'), s.user('bob'), s.user('carol')];
+    const cookies = { alice: await alice.session(), bob: await bob.session() };
+    const id = await s.createPublished(alice.token(), {
+      title: '第 1 回の議事録',
+      markdown: '決まったこと',
+      tags: ['議事録'],
+      emoji: '📝',
+      aiGenerated: true,
+      visibility: 'restricted',
+    });
+    const send = (method: string, path: string, auth: string, body?: unknown, extra = {}) =>
+      s.app.request(`/api/v1${path}`, {
+        method,
+        headers: {
+          ...credential(auth),
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+          ...extra,
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const duplicate = (auth: string, key?: string, from = id) =>
+      send('POST', `/notes/${from}/duplicate`, auth, {}, key && { 'idempotency-key': key });
+    return { ...s, alice, bob, carol, cookies, id, send, duplicate };
+  };
+
+  it('まだ公開していない分も含む下書きの内容と、公開範囲・読める人を引き継ぎ、公開・版・共同編集者は引き継がない', async () => {
+    const { send, duplicate, addReader, cookies, id } = await withNote();
+    expect((await addReader(id, cookies.alice, 'carol')).status).toBe(200);
+    expect((await send('PUT', `/notes/${id}/co-editors/bob`, cookies.alice, {})).status).toBe(200);
+    const before = await (await send('GET', `/notes/${id}/draft`, cookies.alice)).json();
+    const edited = await send(
+      'PATCH',
+      `/notes/${id}`,
+      cookies.alice,
+      { markdown: '決まったこと\n\n書き足した' },
+      { 'if-match': `"${before.version}"` },
+    );
+    expect(edited.status).toBe(200);
+
+    const res = await duplicate(cookies.alice, 'copy-1');
+    expect(res.status).toBe(201);
+    const copy = await res.json();
+    expect(copy.id).not.toBe(id);
+    expect(copy).toMatchObject({
+      title: '第 1 回の議事録',
+      markdown: '決まったこと\n\n書き足した',
+      tags: ['議事録'],
+      emoji: '📝',
+      aiGenerated: true,
+      visibility: 'restricted',
+      readers: [{ handle: 'carol' }],
+      coEditors: [],
+      publishedRevision: null,
+      version: 0,
+    });
+    const revisions = await (
+      await send('GET', `/notes/${copy.id}/revisions`, cookies.alice)
+    ).json();
+    expect(revisions.revisions).toEqual([]);
+    await expectProblem(
+      await send('GET', `/notes/${copy.id}/draft`, cookies.bob),
+      404,
+      'NOT_FOUND',
+    );
+  });
+
+  it('同じ key の送り直しでは 1 つだけ作り、複製を書き換えたあとでもその複製を返す。key をほかに使えば 422', async () => {
+    const { send, duplicate, cookies, id } = await withNote();
+    const first = await (await duplicate(cookies.alice, 'copy-1')).json();
+    await send(
+      'PATCH',
+      `/notes/${first.id}`,
+      cookies.alice,
+      { title: '第 2 回の議事録' },
+      { 'if-match': '"0"' },
+    );
+    const again = await duplicate(cookies.alice, 'copy-1');
+    expect(again.status).toBe(201);
+    expect(await again.json()).toMatchObject({ id: first.id, title: '第 2 回の議事録' });
+
+    await expectProblem(
+      await duplicate(cookies.alice, 'copy-1', first.id),
+      422,
+      'IDEMPOTENCY_KEY_REUSED',
+    );
+    const other = await (await duplicate(cookies.alice, 'copy-2')).json();
+    expect(other.id).not.toBe(first.id);
+    const unkeyed = await (await duplicate(cookies.alice)).json();
+    expect([id, first.id, other.id]).not.toContain(unkeyed.id);
+  });
+
+  it('持ち主の画面のログインだけができる。共同編集者は 403、読めない人とゴミ箱のノートは 404、トークンは 403', async () => {
+    const { send, duplicate, cookies, alice, carol, id } = await withNote();
+    await send('PUT', `/notes/${id}/co-editors/bob`, cookies.alice, {});
+    await expectProblem(await duplicate(cookies.bob), 403, 'FORBIDDEN');
+    await expectProblem(await duplicate(await carol.session()), 404, 'NOT_FOUND');
+    expect((await duplicate(alice.token())).status).toBe(403);
+
+    const copy = await (await duplicate(cookies.alice, 'copy-1')).json();
+    const trashed = await send('DELETE', `/notes/${copy.id}`, cookies.alice, undefined, {
+      'if-match': `"0:0:${copy.trashScope}"`,
+    });
+    expect(trashed.status).toBe(204);
+    await expectProblem(await duplicate(cookies.alice, 'copy-1'), 409, 'NOTE_TRASHED');
+    await expectProblem(await duplicate(cookies.alice, 'copy-3', copy.id), 404, 'NOT_FOUND');
+  });
+});
+
 describe('共同編集者（PUT / DELETE /notes/{id}/co-editors/{handle}、POST /notes/{id}/takeover）', () => {
   /** alice の公開ノートと、共同編集者の bob、ほかの人の carol。cookie は画面のログイン */
   const withNote = async (visibility = 'public') => {

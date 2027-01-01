@@ -295,6 +295,56 @@ export async function createNote(
     : { kind: 'changed', current: draft };
 }
 
+export type DuplicateNoteResult =
+  | { kind: 'created'; draft: NoteDraft }
+  | { kind: 'key_reused' }
+  | { kind: 'trashed'; id: string }
+  | Denied;
+
+/**
+ * 自分のノートの下書きと同じ内容（タイトル・タグ・絵文字・AI 生成の印・本文・公開範囲・読める人）で、新しい下書きを作る
+ * （POST /notes/{id}/duplicate）。もとの公開状態・反応・コメント・版・関係・共同編集者は引き継がない。できるのは持ち主だけ。
+ * 画面のログインからだけなので、作った下書きは人が書いているものとして扱う。
+ * 同じ key の送り直しには、もとか複製をあとで書き換えていても、先に作った複製を返す（作るのは 1 つで、本人がその複製を開く）
+ */
+export async function duplicateNote(
+  deps: Pick<NoteDeps, 'notes' | 'ids' | 'clock'>,
+  viewer: Viewer,
+  sourceId: string,
+  idempotency: IdempotencyKey | null,
+): Promise<DuplicateNoteResult> {
+  const source = await deps.notes.findDraft(sourceId);
+  if (source === null) return { kind: 'not_found' };
+  const access = lockedAccess(source);
+  if (!canManage(access, viewer)) return denied(access, viewer);
+
+  const content: NoteContent = {
+    title: source.title,
+    tags: source.tags,
+    emoji: source.emoji,
+    aiGenerated: source.aiGenerated,
+    body: source.body,
+    relations: [],
+  };
+  const result = await deps.notes.create({
+    id: deps.ids.newId(),
+    ownerId: viewer.userId,
+    authorType: 'human',
+    ...content,
+    visibility: source.visibility,
+    at: deps.clock.now(),
+    history: { kind: sameContent(content, EMPTY_CONTENT) ? 'empty' : 'session' },
+    events: [],
+    idempotency,
+    copiedFrom: { noteId: source.id, readerIds: source.readers.map((reader) => reader.id) },
+  });
+  if (result.kind === 'exists') {
+    if (result.fingerprint !== idempotency?.fingerprint) return { kind: 'key_reused' };
+    if (result.trashed) return { kind: 'trashed', id: result.draft.id };
+  }
+  return { kind: 'created', draft: result.draft };
+}
+
 /**
  * ノートを読む（GET /notes/{id}）。返すのは公開中の版の内容で、まだ公開していなければ本人にも null。
  * 返すのは公開ノートか本人のノートだけで、それ以外は見つからないときと同じく null。ゴミ箱のノートは、戻すまで本人にも null。

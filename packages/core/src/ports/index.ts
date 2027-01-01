@@ -655,6 +655,19 @@ export interface NoteCreation {
   events: DomainEvent[];
   /** 要求に Idempotency-Key が付いていなければ null */
   idempotency: IdempotencyKey | null;
+  /** 自分のノート noteId を複製して作るとき。なければ、読める人はいない */
+  copiedFrom?: NoteCopySource;
+}
+
+/** 複製のもとのノートから引き継ぐ、本文などの内容のほかのもの */
+export interface NoteCopySource {
+  /**
+   * 本文にあるファイルを書き入れた人の記録は、作る人ではなくこのノートのものを写す。ファイルを読めるのは上げた本人が書き入れた
+   * ノートなので、写さないと、共同編集者の入れた画像が、もとのノートを完全に消したあと読めなくなる
+   */
+  noteId: string;
+  /** 読める人として指定する人。visibility が restricted でなければ空 */
+  readerIds: string[];
 }
 
 /**

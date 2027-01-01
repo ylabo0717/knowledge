@@ -48,6 +48,10 @@ const WITHOUT_CONFIRM: Record<string, { writes: string[]; why: string }> = {
     writes: ['attachments.upload', 'browserApi'],
     why: '上げた添付ファイルは、書いた文を公開するか送るまで、人に見えない',
   },
+  'app/notes/[id]/duplicate-note-button.tsx': {
+    writes: ['notes.duplicate'],
+    why: '複製は、公開していない下書き',
+  },
   'app/notes/[id]/published-mentions.tsx': {
     writes: ['preview'],
     why: '公開中の本文で呼んだ人を調べるだけで、何も保存しない',

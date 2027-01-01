@@ -72,6 +72,7 @@ description: 画面・メール・API のエラーの文言（日本語と英語
 | バージョン           | version                                                    |
 | 変更履歴             | version history                                            |
 | 履歴（入口のボタン） | history                                                    |
+| 複製                 | duplicate                                                  |
 | 書く                 | write                                                      |
 | タグ                 | tag                                                        |
 | いいね               | like                                                       |

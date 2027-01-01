@@ -1,0 +1,181 @@
+import { differs, oracleProperty, pass } from '@tanstack/oracles';
+import type { NoteDraft, Viewer } from '../domain/note.js';
+import type { NoteCreation, NoteCreationResult } from '../ports/index.js';
+import { duplicateNote } from './notes.js';
+
+const person = (id: string) => ({ id, handle: id, displayName: id, disabled: false });
+const viewers = {
+  持ち主: 'u-owner',
+  共同編集者: 'u-editor',
+  読める人: 'u-reader',
+  ほかの人: 'u-other',
+} as const;
+const contents = {
+  空: {},
+  題だけ: { title: '議事録' },
+  本文だけ: { body: '決まったこと' },
+  全部: { title: '議事録', tags: ['定例'], emoji: '📝', aiGenerated: true, body: '決まったこと' },
+} as const;
+const keep = <K extends string>(o: Record<K, unknown>) => Object.keys(o) as K[];
+
+const histories = keep(viewers).flatMap((viewer) =>
+  (['session', 'admin'] as const).flatMap((role) =>
+    (['public', 'restricted', 'private'] as const).flatMap((visibility) =>
+      (['公開した', '未公開', 'ゴミ箱', 'ない'] as const).flatMap((state) =>
+        keep(contents).flatMap((content) =>
+          // 同じ key で先に作ったノート。同じ複製・ゴミ箱に移した複製・ほかの要求で作ったもの
+          (['ない', '複製', 'ゴミ箱の複製', 'ほかの要求'] as const).map((earlier) => ({
+            viewer,
+            role,
+            visibility,
+            state,
+            content,
+            earlier,
+          })),
+        ),
+      ),
+    ),
+  ),
+);
+type History = (typeof histories)[number];
+
+const filled = (content: History['content']) => ({
+  title: '',
+  tags: [] as readonly string[],
+  emoji: null,
+  aiGenerated: false,
+  body: '',
+  ...contents[content],
+});
+const shared = ({ visibility }: History) => visibility !== 'private';
+
+const sourceOf = (history: History) =>
+  ({
+    id: 'n-source',
+    ownerId: 'u-owner',
+    visibility: history.visibility,
+    readers: history.visibility === 'restricted' ? [person('u-reader')] : [],
+    coEditors: shared(history) ? [person('u-editor')] : [],
+    deletedAt: history.state === 'ゴミ箱' ? new Date(0) : null,
+    publishedRevision: history.state === '公開した' ? 2 : null,
+    ...filled(history.content),
+    relations: [{ target: 'n-9' }],
+    version: 7,
+    pinned: true,
+  }) as unknown as NoteDraft;
+
+async function duplicate(history: History) {
+  const made: NoteCreation[] = [];
+  const earlier = { id: 'n-earlier' } as NoteDraft;
+  const deps = {
+    notes: {
+      findDraft: async () => (history.state === 'ない' ? null : sourceOf(history)),
+      create: async (creation: NoteCreation): Promise<NoteCreationResult> => {
+        if (history.earlier !== 'ない') {
+          return {
+            kind: 'exists',
+            fingerprint: history.earlier === 'ほかの要求' ? 'other' : 'same',
+            draft: earlier,
+            trashed: history.earlier === 'ゴミ箱の複製',
+          };
+        }
+        made.push(creation);
+        return { kind: 'created', draft: { id: creation.id } as NoteDraft };
+      },
+    },
+    ids: { newId: () => 'n-new' },
+    clock: { now: () => new Date(0) },
+  } as unknown as Parameters<typeof duplicateNote>[0];
+  const viewer: Viewer = {
+    kind: 'session',
+    userId: viewers[history.viewer],
+    role: history.role === 'admin' ? 'admin' : 'member',
+  };
+  const result = await duplicateNote(deps, viewer, 'n-source', {
+    key: 'k',
+    fingerprint: 'same',
+  });
+  return {
+    答え: 'draft' in result ? { kind: result.kind, id: result.draft.id } : result,
+    作ったもの: made.map((creation) => ({ ...creation, at: creation.at.getTime() })),
+  };
+}
+
+const answerOf = (history: History) => {
+  const { viewer, state, visibility, earlier } = history;
+  if (state === 'ない' || state === 'ゴミ箱') return { kind: 'not_found' };
+  if (viewer !== '持ち主') {
+    const readable =
+      (viewer === '共同編集者' && shared(history)) ||
+      (state === '公開した' &&
+        (visibility === 'public' || (visibility === 'restricted' && viewer === '読める人')));
+    return { kind: readable ? 'forbidden' : 'not_found' };
+  }
+  if (earlier === 'ほかの要求') return { kind: 'key_reused' };
+  if (earlier === 'ゴミ箱の複製') return { kind: 'trashed', id: 'n-earlier' };
+  return { kind: 'created', id: earlier === '複製' ? 'n-earlier' : 'n-new' };
+};
+
+oracleProperty({
+  id: 'duplicate-note',
+  owns: ['src/usecases/notes.ts#duplicateNote'],
+  law: {
+    statement:
+      '複製できるのは、ゴミ箱にない自分のノートだけ。下書きの内容・公開範囲・読める人をそのまま引き継いだ、関係も版もイベントもない新しい下書きを 1 つだけ作る。送り直しでは作らず、先に作った複製を返す。',
+    authority: 'issue #548 の完了条件',
+    limits:
+      '画像が残るかと、読める人の保存は adapters の共通テスト、key の照合は API のテストで確かめる。',
+  },
+  histories,
+  label: ({ viewer, role, visibility, state, content, earlier }) =>
+    `${viewer}（${role}）・${visibility}・${state}・${content}・先に作ったもの${earlier}`,
+  model: (history) => {
+    const answer = answerOf(history);
+    return {
+      答え: answer,
+      作ったもの:
+        answer.kind === 'created' && history.earlier === 'ない'
+          ? [
+              {
+                id: 'n-new',
+                ownerId: 'u-owner',
+                authorType: 'human',
+                ...filled(history.content),
+                relations: [],
+                visibility: history.visibility,
+                at: 0,
+                history: { kind: history.content === '空' ? 'empty' : 'session' },
+                events: [],
+                idempotency: { key: 'k', fingerprint: 'same' },
+                copiedFrom: {
+                  noteId: 'n-source',
+                  readerIds: history.visibility === 'restricted' ? ['u-reader'] : [],
+                },
+              },
+            ]
+          : [],
+    };
+  },
+  driver: async (history, observe) => {
+    try {
+      observe('複製', await duplicate(history));
+    } catch (error) {
+      observe('複製', String(error));
+    }
+  },
+  check: (_, trace, expected) =>
+    differs('複製', '自分のノートだけを、内容を変えずに 1 つ複製する', trace[0]?.value, expected) ??
+    pass,
+  calibrations: [
+    {
+      name: '送り直しで 2 つ目を作る',
+      history: {
+        enumerated: '持ち主（session）・public・公開した・全部・先に作ったもの複製',
+      },
+      law: '自分のノートだけを、内容を変えずに 1 つ複製する',
+      corrupt: () => [
+        { checkpoint: '複製', value: { 答え: { kind: 'created', id: 'n-new' }, 作ったもの: [] } },
+      ],
+    },
+  ],
+});

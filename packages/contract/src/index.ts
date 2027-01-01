@@ -4816,6 +4816,33 @@ export const contract = {
       )
       .output(noteDraft),
 
+    duplicate: sessionOnly
+      .route({
+        method: 'POST',
+        path: '/notes/{id}/duplicate',
+        // Idempotency-Key をヘッダーで受け取るため、パスとヘッダーを分けて受け取る
+        inputStructure: 'detailed',
+        successStatus: 201,
+        summary: '自分のノートの複製',
+        description:
+          '自分のノートの下書き（公開したあとに書いた分も含む）と同じ内容で、新しい下書きを作って返す。引き継ぐのは、タイトル・タグ・絵文字・AI 生成の印・本文・公開範囲・「指定した人だけ」のノートを読める人。公開の状態・いいねやコメント・版・関係・共同編集者・ピン留め・コメントを受け付けるかの設定は引き継がない。もとのノートは変えず、あとで完全に消しても、複製したノートの画像と添付は残る。公開するまで本人にしか見えない。持ち主でなければ共同編集者でも 403、読めないノートとゴミ箱のノートは 404。Idempotency-Key ヘッダーに複製ごとの一意の値を付けると、結果を受け取れずに送り直しても複製は 1 つになり、先に作った複製のいまの下書きを返す。その複製がゴミ箱にあれば 409 NOTE_TRASHED、同じ値をほかのノートの複製か作成に使っていれば 422 IDEMPOTENCY_KEY_REUSED。トークンではできない（403。下書きを読んで POST /notes で作る）',
+        tags: ['notes'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        NOT_FOUND: errors.NOT_FOUND,
+        IDEMPOTENCY_KEY_REUSED: errors.IDEMPOTENCY_KEY_REUSED,
+        NOTE_TRASHED: errors.NOTE_TRASHED,
+      })
+      .input(
+        z.object({
+          params: z.object({ id: z.string() }),
+          headers: z.object({ 'idempotency-key': idempotencyKey.optional() }),
+        }),
+      )
+      .output(noteDraft),
+
     update: drafter
       .route({
         method: 'PATCH',

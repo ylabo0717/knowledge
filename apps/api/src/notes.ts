@@ -21,6 +21,7 @@ import {
   createNote,
   type DraftEdit,
   type DraftRelation,
+  duplicateNote,
   type EditedBody,
   editDraft,
   findSuccessor,
@@ -699,6 +700,24 @@ export function notesRouter(deps: AppDeps) {
             data: { current: await draftOutput(context.viewer, result.current) },
           });
         }
+        return draftOutput(context.viewer, result.draft);
+      }),
+    duplicate: os.notes.duplicate
+      .use(signedIn(deps))
+      .use(requireSession)
+      .handler(async ({ context, input, errors }) => {
+        const { id } = input.params;
+        const result = await duplicateNote(
+          deps,
+          context.viewer,
+          id,
+          // 同じ key を、ノートの作成やほかのノートの複製に使い回したら見分けられるようにする
+          idempotencyOf(input.headers['idempotency-key'], ['duplicate', id]),
+        );
+        if (result.kind === 'not_found') throw errors.NOT_FOUND();
+        if (result.kind === 'forbidden') throw errors.FORBIDDEN();
+        if (result.kind === 'key_reused') throw errors.IDEMPOTENCY_KEY_REUSED();
+        if (result.kind === 'trashed') throw errors.NOTE_TRASHED({ data: { id: result.id } });
         return draftOutput(context.viewer, result.draft);
       }),
     update: os.notes.update
