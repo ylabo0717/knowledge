@@ -75,11 +75,12 @@ oracleProperty({
   ],
 });
 
-/** 1 手。a・b は押す。通信の失敗は、次の送信（最後のものは、それを確かめる読み込みも）に起こす */
+/** 1 手。a・b は押す。「待つ」は送ったものがすべて終わるまで、「1 つ返る」は送っている 1 つが終わるまで進める。通信の失敗は、次の送信（最後のものは、それを確かめる読み込みも）に起こす */
 type Step =
   | 'a'
   | 'b'
   | '待つ'
+  | '1 つ返る'
   | 'ほかの端末で付ける'
   | '応答だけ届かない'
   | '届かない'
@@ -88,23 +89,36 @@ const steps: Step[] = [
   'a',
   'b',
   '待つ',
+  '1 つ返る',
   'ほかの端末で付ける',
   '応答だけ届かない',
   '届かない',
   '応答も確認も届かない',
 ];
 const isPress = (step: Step | undefined) => step === 'a' || step === 'b';
+const losses: Step[] = ['応答だけ届かない', '届かない', '応答も確認も届かない'];
+const presses: Step[] = ['a', 'b'];
 const histories = [1, 2, 3, 4]
   .flatMap((length) => sequences(length, steps))
-  .filter((history) => history.some(isPress) && history.at(-1) !== '待つ');
+  .filter((history) => history.some(isPress) && history.at(-1) !== '待つ')
+  // 送信が失敗したあと、次を送っている間にもう一度押す（5 手要る）
+  .concat(
+    losses.flatMap((loss) =>
+      presses.flatMap((first) =>
+        presses.flatMap((second) =>
+          presses.map((third): Step[] => [loss, first, second, '1 つ返る', third]),
+        ),
+      ),
+    ),
+  );
 
 interface Seen {
   server: string[];
   shown: string[];
   failed: boolean;
-  /** 最後に待ってから押したものを、押したとおりに保存した */
+  /** 最後に送り終えてから押したものを、押したとおりに保存した */
   kept: boolean;
-  /** 最後に待ったあとに押したものがあり、そのあとの送信は、結果が分からないままにならなかった */
+  /** 最後に送り終えたあとに押したものがあり、そのあとの送信は、結果が分からないままにならなかった */
   clean: boolean;
   /** 最後に届いた応答にあった印 */
   told: string[];
@@ -119,16 +133,18 @@ async function play(history: readonly Step[]): Promise<Seen> {
   let unreadable = false;
   let lost = false;
   let told: string[] = [];
-  let open = 0;
   let together = 0;
   let calls = 0;
+  let changes = 0;
+  /** 送っている要求。呼ぶと応答が届く */
+  const sent: (() => void)[] = [];
   const call = async <T>(answer: () => T): Promise<T> => {
     // 同じ要求を送り続ける誤りで検査が止まらないようにする
     if (++calls > 50) return new Promise(() => {});
-    together = Math.max(together, ++open);
-    await Promise.resolve();
-    await Promise.resolve();
-    open--;
+    await new Promise<void>((resolve) => {
+      sent.push(resolve);
+      together = Math.max(together, sent.length);
+    });
     return answer();
   };
   const answer = () => {
@@ -146,8 +162,9 @@ async function play(history: readonly Step[]): Promise<Seen> {
           }
           return answer();
         }),
-      change: ({ add, remove }) =>
-        call(() => {
+      change: ({ add, remove }) => {
+        changes++;
+        return call(() => {
           const how = lose;
           lose = null;
           lost ||= how === '届かない' || how === '応答も確認も届かない';
@@ -156,27 +173,44 @@ async function play(history: readonly Step[]): Promise<Seen> {
           if (how === '応答も確認も届かない') unreadable = true;
           if (how !== null) throw new TypeError('通信断');
           return answer();
-        }),
+        });
+      },
     },
     (next) => {
       state = next;
     },
   );
-  const settle = async () => {
-    // 偽の保存先はタイマーを使わないので、マイクロタスクを進めれば終わる
-    for (let i = 0; i < 200; i++) await Promise.resolve();
+  const flush = async () => {
+    // 偽の保存先はタイマーを使わないので、マイクロタスクを進めれば次の要求まで進む
+    for (let i = 0; i < 20; i++) await Promise.resolve();
   };
-  await marks.load();
+  /** 送っている変更を 1 つ終わらせる。失敗したあとに確かめる読み込みも、その続きに入れる */
+  const settleOne = async () => {
+    const before = changes;
+    do {
+      sent.shift()?.();
+      await flush();
+    } while (sent.length > 0 && changes === before);
+  };
+  const settle = async () => {
+    while (sent.length > 0) await settleOne();
+  };
+  const loaded = marks.load();
+  await settle();
+  await loaded;
   const wanted = new Map<string, boolean>();
   for (const step of history) {
     if (step === 'a' || step === 'b') {
       const on = !state.keys?.has(step);
       wanted.set(step, on);
       marks.set([step], on);
-    } else if (step === '待つ') {
-      await settle();
-      wanted.clear();
-      lost = false;
+    } else if (step === '待つ' || step === '1 つ返る') {
+      await (step === '待つ' ? settle() : settleOne());
+      // 送り終えたあとに押すと、そこまでの失敗は消える
+      if (sent.length === 0) {
+        wanted.clear();
+        lost = false;
+      }
     } else if (step === 'ほかの端末で付ける') server.add('c');
     else lose = step;
   }
@@ -199,7 +233,8 @@ oracleProperty({
     statement:
       '送るのは同時に 1 つだけ。届かない通信がなければ（応答だけが届かないのは含む）、押したとおりに保存し、失敗を出さない。失敗を出していなければ、最後に押したものは保存されていて、届いた応答のとおりに見せる。前の失敗は、次に押したものが保存できたら消す。押していない印は変えない。',
     authority: 'issue #544 と、CLAUDE.md の「書き込みの原則」の 2',
-    limits: '2 つの項目を押す順番、待つ、ほかの端末の変更、通信の失敗を 4 手まで並べる。',
+    limits:
+      '2 つの項目を押す順番、待つ、1 つだけ返る、ほかの端末の変更、通信の失敗を 4 手まで並べる。5 手は、失敗のあと次を送っている間に押す並びだけ。',
   },
   histories,
   label: (history) => history.join('・'),
@@ -252,6 +287,13 @@ oracleProperty({
     );
   },
   calibrations: [
+    {
+      name: '次を送っている間に押すと、前の失敗を消す',
+      history: { enumerated: '届かない・a・b・1 つ返る・b' },
+      law: '失敗を隠さない',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as Seen), failed: false } })),
+    },
     {
       name: '保存できなかったのに、失敗を出さない',
       history: { enumerated: '届かない・a・b' },
