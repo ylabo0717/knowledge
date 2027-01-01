@@ -122,6 +122,7 @@ function RecentReaders({ isChosen, onAdd }: Parameters<typeof ManyReaders>[0]) {
 /** 並べて入れた人を探して足す欄 */
 function PastedReaders({ onAdd }: { onAdd: (people: FoundPerson[]) => void }) {
   const t = useTranslations('PeoplePicker.many');
+  const format = useFormatter();
   const { authorName } = useNoteWords();
   const [text, setText] = useState('');
   const [found, setFound] = useState<{ matches: Match[]; added: number } | 'searching' | 'failed'>({
@@ -202,7 +203,7 @@ function PastedReaders({ onAdd }: { onAdd: (people: FoundPerson[]) => void }) {
         {found === 'failed' && <p className="m-0">{t('failed')}</p>}
         {missing.length > 0 && (
           <p className="wrap-anywhere m-0">
-            {t('missing', { names: missing.map(({ entry }) => `「${entry}」`).join('') })}
+            {t('missing', { names: format.list(missing.map(({ entry }) => entry)) })}
           </p>
         )}
         {matches.some(({ kind }) => kind === 'self') && <p className="m-0">{t('self')}</p>}

@@ -14,7 +14,7 @@ In the editor, select **Publish settings**.
 
 With **Add several people**, you can add people in two ways:
 
-- Select a note you've already shared with specific people to add everyone who can read it.
+- Select a note you've already shared with specific people to add all its designated readers.
 - Enter names, usernames, or email addresses, one per line or separated by commas, and select **Add these people**. Anyone who wasn't found stays in the field so you can correct the entry and try again. If several people have the same name, choose from the people shown.
 
 Everyone you add is listed under **Designated readers**. Check the names before you publish.

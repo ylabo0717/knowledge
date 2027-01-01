@@ -1340,7 +1340,7 @@
     },
     "many": {
       "open": "Add several people",
-      "recent": "Add the same people as an earlier note",
+      "recent": "Add the readers of an earlier note",
       "recentFailed": "Couldn't load the readers of your earlier notes. Close this and open it again.",
       "more": "{count, plural, one {# more} other {# more}}",
       "label": "Names, usernames, or email addresses",
@@ -1349,7 +1349,7 @@
       "searching": "Searching…",
       "added": "{count, plural, one {# person} other {# people}} added",
       "failed": "Couldn't look up these people. Check your connection and add them again.",
-      "missing": "These people weren't found. Correct them and add them again: {names}",
+      "missing": "Not found: {names}. Correct what you entered and try again.",
       "self": "You own this note, so you can read it without being added.",
       "which": "Choose who “{q}” is"
     }
