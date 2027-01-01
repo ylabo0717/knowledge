@@ -10,6 +10,7 @@ import {
   linkPreviewIds,
   type UnavailableLink,
 } from './link-previews';
+import { fillMentionNames, findMentionedPeople, type MentionedPeople } from './mention-names';
 import { fillNoteCards, noteCardIds } from './note-cards';
 import type { BodyWords } from './note-display';
 
@@ -17,6 +18,7 @@ import type { BodyWords } from './note-display';
 export type CardApi = {
   notes: Pick<ApiClient['notes'], 'linkPreviews' | 'linkCards'>;
   attachments: Pick<ApiClient['attachments'], 'get'>;
+  users: Pick<ApiClient['users'], 'names'>;
 };
 
 /**
@@ -35,6 +37,7 @@ export function sharingFiles(api: CardApi): CardApi {
         return found;
       },
     },
+    users: api.users,
     attachments: {
       get: ({ id }) => {
         const file = files.get(id) ?? api.attachments.get({ id });
@@ -49,17 +52,19 @@ export function sharingFiles(api: CardApi): CardApi {
 const findNotes = (ids: string[], api: CardApi): Promise<LinkPreview[]> =>
   fetchLinkPreviews(ids, async (chunk) => (await api.notes.linkPreviews({ ids: chunk })).notes);
 
-/** html にボタンなどの名前と外部の動画の枠を入れ、ノートのカードを notes で、外のサイトのリンクのカードを links で、ファイルのカードを api で取って埋める。ノートとファイルは並べて取る */
+/** html にボタンなどの名前と外部の動画の枠を入れ、ノートのカードを notes で、@ で呼んだ人の名前を people で、外のサイトのリンクのカードを links で、ファイルのカードを api で取って埋める。どれも並べて取る */
 async function fillCards(
   html: string,
   notes: Promise<LinkPreview[]>,
+  people: Promise<MentionedPeople>,
   api: CardApi,
   words: BodyWords,
   links: Promise<LinkCard[]> | undefined,
   source?: string,
 ): Promise<string> {
-  const [readable, linkCards, withFiles] = await Promise.all([
+  const [readable, named, linkCards, withFiles] = await Promise.all([
     notes,
+    people,
     links ?? [],
     withFileCards(
       fillBodyWords(html, words.body, words.locale),
@@ -71,7 +76,8 @@ async function fillCards(
   ]);
   const withLinks = fillLinkCards(withFiles, linkCards);
   const withVideos = fillExternalVideos(withLinks, words.cards, words.locale);
-  return fillNoteCards(withVideos, new Map(readable.map((note) => [note.id, note])), words.note);
+  const withNames = fillMentionNames(withVideos, named, words.cards, words.note);
+  return fillNoteCards(withNames, new Map(readable.map((note) => [note.id, note])), words.note);
 }
 
 /**
@@ -85,7 +91,14 @@ export async function withCards(
   noteId?: string,
 ): Promise<string> {
   const links = noteId === undefined ? undefined : findLinkCards(html, api.notes, noteId);
-  return fillCards(html, findNotes(noteCardIds(html), api), api, words, links);
+  return fillCards(
+    html,
+    findNotes(noteCardIds(html), api),
+    findMentionedPeople([html], api),
+    api,
+    words,
+    links,
+  );
 }
 
 /**
@@ -107,7 +120,7 @@ export async function withCardsAndPreviews(
     return response.notes;
   });
   const [carded, readable] = await Promise.all([
-    fillCards(html, notes, api, words, links, source),
+    fillCards(html, notes, findMentionedPeople([html], api), api, words, links, source),
     notes,
   ]);
   const previews = readable.filter((note) => linked.includes(note.id));
@@ -123,7 +136,7 @@ export async function withCardsAndPreviews(
 }
 
 /**
- * コメントの一覧の、各コメントの HTML のカードを埋める（withCards）。ノートは全部のコメントの分をまとめて取る。
+ * コメントの一覧の、各コメントの HTML のカードを埋める（withCards）。ノートと人の名前は、全部のコメントの分をまとめて取る。
  * 削除の印は HTML を持たないのでそのまま
  */
 export async function withCommentCards(
@@ -138,9 +151,13 @@ export async function withCommentCards(
     api,
   );
   const links = findLinkCards(written.map((comment) => comment.html).join(''), api.notes, noteId);
+  const people = findMentionedPeople(
+    written.map((comment) => comment.html),
+    api,
+  );
   const carded = async <T extends { html: string }>(c: T): Promise<T> => ({
     ...c,
-    html: await fillCards(c.html, notes, api, words, links),
+    html: await fillCards(c.html, notes, people, api, words, links),
   });
   return Promise.all(
     threads.map(async (thread) => {

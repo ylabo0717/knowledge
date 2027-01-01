@@ -329,6 +329,19 @@ export class PostgresUserRepository implements UserRepository {
       );
   }
 
+  async findByHandles(handles: string[]): Promise<NoteOwner[]> {
+    if (handles.length === 0) return [];
+    return this.db
+      .select({
+        id: users.id,
+        handle: users.handle,
+        displayName: users.displayName,
+        disabled: sql<boolean>`${eq(users.status, 'disabled')}`,
+      })
+      .from(users)
+      .where(sql`${users.handle} = any(${sql.param(handles)}::text[])`);
+  }
+
   async searchActive(q: {
     text: string;
     excludeId: string;

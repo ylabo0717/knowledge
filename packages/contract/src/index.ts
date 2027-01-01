@@ -1691,6 +1691,8 @@ export const authorCount = userSummary.extend({ count: z.number().int() });
 export const MENTION_CANDIDATES_MAX = 20;
 /** まとめて探せる人の数（POST /users/match） */
 export const PEOPLE_MATCH_MAX = 50;
+/** まとめて名前を引ける人の数（POST /users/names） */
+export const PEOPLE_NAMES_MAX = 100;
 
 /** フォローした・やめたあとの状態 */
 export const followState = z.object({ following: z.boolean() });
@@ -7106,18 +7108,39 @@ export const contract = {
         method: 'GET',
         path: '/users',
         summary: '@ユーザー名 で呼ぶ人の候補',
-        description: `本文やコメントで呼ぶ人、指定読者、共同編集者の候補を返す。表示名の照合では空白を無視する。表示名かユーザー名に q を含む人を、q と同じ人、q で始まる人の順に先にして（同じならユーザー名の文字コードの順）、limit 人まで返す。全角と半角、英字の大小とアクセント、アポストロフィの形は区別せず、q の先頭の @ は除く。q を省くか @ だけなら全員から返す。自分と、無効になった人（退職者）、管理者の承認を待っている人は返さない。書いた人の候補（GET /authors）と違い、ノートを書いていない人（読むだけの人）も返す。メンションは、書いたことのない人にも届けるため。ID・ユーザー名・表示名・無効かどうか・本人が公開している所属を返す。メールアドレス・管理者権限・最後にログインした日時は返さない。応答は読む人ごとに違うので、Cache-Control: private, no-store を付ける`,
+        description: `本文やコメントで呼ぶ人、指定読者、共同編集者の候補を返す。表示名の照合では空白を無視する。表示名かユーザー名に q を含む人を、q と同じ人、q で始まる人の順に先にして（同じならユーザー名の文字コードの順）、limit 人まで返す。全角と半角、英字の大小とアクセント、アポストロフィの形は区別せず、q の先頭の @ は除く。q を省くか @ だけなら全員から返す。自分と、無効になった人（退職者）、管理者の承認を待っている人は返さない。書いた人の候補（GET /authors）と違い、ノートを書いていない人（読むだけの人）も返す。メンションは、書いたことのない人にも届けるため。ID・ユーザー名・表示名・無効かどうか・本人が公開している所属を返す。メールアドレス・管理者権限・最後にログインした日時は返さない。noteId を送ると、そのノートをいま読めるかを canRead に入れる（管理者の権限は数えない）。読めない人は呼んでも知らせが届かない。noteId のノートを自分が読めなければ 404。応答は読む人ごとに違うので、Cache-Control: private, no-store を付ける`,
         tags: ['users'],
       })
-      .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        NOT_FOUND: errors.NOT_FOUND,
+      })
       .input(
         z.object({
           /** 探す文字列。前後の空白は除く */
           q: z.string().trim().max(SEARCH_QUERY_MAX_LENGTH).optional(),
           limit: z.coerce.number().int().min(1).max(MENTION_CANDIDATES_MAX).default(10),
+          noteId: z.string().optional(),
         }),
       )
-      .output(z.object({ users: z.array(mentionCandidate) })),
+      .output(
+        z.object({
+          users: z.array(mentionCandidate.extend({ canRead: z.boolean().optional() })),
+        }),
+      ),
+
+    names: sessionOnly
+      .route({
+        method: 'POST',
+        path: '/users/names',
+        summary: 'ユーザー名からいまの表示名',
+        description: `handles（1〜${PEOPLE_NAMES_MAX} 件）のユーザー名（大文字と小文字を区別する）の人の、いまの表示名と、無効になった人かを返す。いない人は返さず、エラーにもしない。本文とコメントの @ユーザー名 に名前を添えるためのもので、保存した HTML には名前を書かない（あとから変わるため）。何も変えない。画面のログインのセッションからだけでき、Bearer トークンで呼ぶと 403（トークンでは GET /users/{handle} で読む）`,
+        tags: ['users'],
+      })
+      .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
+      .input(z.object({ handles: z.array(z.string().min(1)).min(1).max(PEOPLE_NAMES_MAX) }))
+      .output(z.object({ users: z.array(userSummary) })),
 
     match: sessionOnly
       .route({

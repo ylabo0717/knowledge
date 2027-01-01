@@ -1520,6 +1520,11 @@
     text-decoration: none;
   }
 
+  /* 読む画面が添えた表示名。呼んだ文字（@ユーザー名）より弱くする */
+  .note-body .mention-name {
+    font-weight: 400;
+  }
+
   /*
    * 内部リンクの後ろの「概要」（読む画面が、読めたリンク先にだけ足す）。押すとリンク先の下見を出す。
    * 本文の行の高さを変えないよう本文より小さい字にし、指でもキーでも押せるよう、いつも見せる
@@ -1988,8 +1993,8 @@
   font-style: normal;
   font-size: var(--text-meta);
 }
-/* ひな形は狭い画面でも選ぶ前に案件と金額を読めるよう、候補の中で書き出しまで折り返す */
-.markdown-editor .cm-editor .cm-tooltip-autocomplete > ul > li.own-template {
+/* ひな形は狭い画面でも選ぶ前に案件と金額を読めるよう、候補の中で書き出しまで折り返す。呼ぶ人は、名前が長くても「ノートを読めません」まで */
+.markdown-editor .cm-editor .cm-tooltip-autocomplete > ul > li:is(.own-template, .mention) {
   white-space: normal;
   overflow-wrap: anywhere;
 }

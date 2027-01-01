@@ -76,6 +76,24 @@ describe('@ で呼ぶ人を補完する', () => {
     view.destroy();
   });
 
+  it('コメントでは、ノートを読めない人に印を付ける。選べば、ほかの人と同じに入る', async () => {
+    const api = fakeApi([
+      { ...yamada, canRead: true },
+      { ...person('suzuki_1', '鈴木 ボブ'), canRead: false },
+    ]);
+    const source = mentionCompletionSource(api, {
+      noteId: 'n-1',
+      unreadable: 'ノートを読めません',
+    });
+    const completed = await complete([source], '@«»');
+    expect(api.users.list).toHaveBeenCalledWith({ noteId: 'n-1', limit: 20 });
+    expect(completed?.options).toEqual([
+      ['山田 太郎', '@yamada'],
+      ['鈴木 ボブ', '@suzuki_1 · ノートを読めません'],
+    ]);
+    expect(completed?.pick('鈴木 ボブ')).toBe('@suzuki_1 «»');
+  });
+
   it('@ で呼べない形のユーザー名の人は出さない', async () => {
     const api = fakeApi([person("o'brien", 'オブライエン'), person('yama.', '終わりが点'), yamada]);
     expect((await complete([mentionCompletionSource(api)], '@«»'))?.options).toEqual([

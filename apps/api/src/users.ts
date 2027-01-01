@@ -4,6 +4,7 @@ import {
   commonGround,
   type Introduction,
   isAdmin,
+  listCommentMentionCandidates,
   listMentionCandidates,
   listPickedNotes,
   matchPeople,
@@ -31,10 +32,19 @@ export function usersRouter(deps: AppDeps) {
     list: os.users.list
       .use(signedIn(deps))
       .use(requireScope)
-      .handler(async ({ context, input }) => {
-        const users = await listMentionCandidates(deps, context.viewer, input);
+      .handler(async ({ context, input, errors }) => {
+        const { noteId, ...query } = input;
+        const users =
+          noteId === undefined
+            ? await listMentionCandidates(deps, context.viewer, query)
+            : await listCommentMentionCandidates(deps, context.viewer, noteId, query);
+        if (users === null) throw errors.NOT_FOUND();
         return { users };
       }),
+    names: os.users.names
+      .use(signedIn(deps))
+      .use(requireSession)
+      .handler(async ({ input }) => ({ users: await deps.users.findByHandles(input.handles) })),
     match: os.users.match
       .use(signedIn(deps))
       .use(requireSession)

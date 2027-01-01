@@ -52,7 +52,9 @@ You can suggest edits to text inside a single paragraph or list item, without fo
 
 1. Select **Reply** and enter your response.
 
-Type `@` followed by a name, then choose a person from the suggestions. They'll receive a notification if they have permission to read the note.
+Type `@` followed by a name, then choose a person from the suggestions. They'll receive a notification if they have permission to read the note. People marked "can't read this note" won't get one, so [add them as readers](/help/visibility) first. Only the note's owner can do that.
+
+After you post, the person's display name appears after `@` and their username. If they change their display name, the new one appears here too. The same goes for `@` in the text of a note.
 
 If you try to reload the page with an unfinished comment or reply, your browser asks for confirmation. Stay on the page to keep writing. Logging out or selecting **Cancel** while replying or editing discards your unsaved text.
 

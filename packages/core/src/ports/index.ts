@@ -506,6 +506,8 @@ export interface UserRepository {
   findByHandle(handle: string): Promise<User | null>;
   /** ユーザー名が handles のどれかとそのまま一致する有効な人を返す（無効な人と承認を待っている人は除く）。順番は決めない。handles の数に上限はない */
   findActiveByHandles(handles: string[]): Promise<MentionTarget[]>;
+  /** ユーザー名が handles のどれかと同じ人（大文字と小文字を区別する）。無効になった人も返し、いない名前は飛ばす。並びは決めない */
+  findByHandles(handles: string[]): Promise<NoteOwner[]>;
   /**
    * 表示名かユーザー名に text を含む有効な人を limit 人まで返す。excludeId の人は除く。text は authorSearchText でそろえたもので、空なら全員から返す。
    * 表示名と比べるときだけ、両方の空白を除く。並びは、表示名かユーザー名が text と同じ人、text で始まる人、ほかの人の順で、その中ではユーザー名の文字コードの順

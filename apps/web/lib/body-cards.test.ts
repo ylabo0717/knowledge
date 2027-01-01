@@ -60,7 +60,21 @@ const countingApi = ({ failing }: { failing?: string } = {}) => {
   const noteRequests: string[][] = [];
   const fileRequests: string[] = [];
   const linkRequests: string[] = [];
+  const nameRequests: string[][] = [];
   const api: CardApi = {
+    users: {
+      names: async ({ handles }) => {
+        nameRequests.push(handles);
+        return {
+          users: handles.map((handle) => ({
+            id: handle,
+            handle,
+            displayName: `名前 ${handle}`,
+            disabled: false,
+          })),
+        };
+      },
+    },
     notes: {
       linkPreviews: async ({ ids }) => {
         noteRequests.push(ids);
@@ -95,7 +109,7 @@ const countingApi = ({ failing }: { failing?: string } = {}) => {
       },
     },
   };
-  return { api, noteRequests, fileRequests, linkRequests };
+  return { api, noteRequests, fileRequests, linkRequests, nameRequests };
 };
 
 const comment = (id: string, html: string): Comment => ({
@@ -114,6 +128,9 @@ const comment = (id: string, html: string): Comment => ({
   permissions: { edit: false },
 });
 
+/** packages/markdown が書く @ユーザー名 のリンク */
+const mention = (handle: string) => `<a href="/users/${handle}" class="mention">@${handle}</a>`;
+
 /** 並んだ順の、カードになったノートの ID */
 const cardedIds = (html: string) =>
   [...html.matchAll(/class="note-card" href="\/notes\/([^"]+)"/g)].map((m) => m[1]);
@@ -130,10 +147,17 @@ describe('withCards', () => {
     expect(html).toContain(`<span class="note-card-title">題 ${readable}</span>`);
   });
 
+  it('@ユーザー名 に、いまの表示名を添える', async () => {
+    const { api, nameRequests } = countingApi();
+    const html = await withCards(`<p>${mention('ken')}、${mention('ken')}へ</p>`, api, jaBodyWords);
+    expect(nameRequests).toEqual([['ken']]);
+    expect(html.match(/@ken<span class="mention-name">（名前 ken）<\/span><\/a>/g)).toHaveLength(2);
+  });
+
   it('カードのない本文では取りに行かない', async () => {
-    const { api, noteRequests } = countingApi();
+    const { api, noteRequests, nameRequests } = countingApi();
     expect(await withCards('<p>本文</p>', api, jaBodyWords)).toBe('<p>本文</p>');
-    expect(noteRequests).toEqual([]);
+    expect([...noteRequests, ...nameRequests]).toEqual([]);
   });
 
   it('読めないノートの印だけを URL のリンクのまま残す', async () => {

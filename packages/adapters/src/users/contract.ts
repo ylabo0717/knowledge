@@ -657,6 +657,23 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         expect(await f.repository.findActiveByHandles([])).toEqual([]);
       });
 
+      it('findByHandles は、ユーザー名がそのまま一致する人を、無効になった人も含めて返す', async () => {
+        const f = await create();
+        const { ito, abe, retired } = await people(f);
+        const asked = [ito.handle, abe.handle, retired, ito.handle, 'no-such-user'];
+        const found = await f.repository.findByHandles(asked);
+        expect(new Map(found.map((p) => [p.handle, [p.id, p.displayName, p.disabled]]))).toEqual(
+          new Map([
+            [ito.handle, [ito.id, ito.displayName, false]],
+            [abe.handle, [abe.id, abe.displayName, false]],
+            [retired, [expect.any(String), expect.any(String), true]],
+          ]),
+        );
+        expect(found).toHaveLength(3);
+        expect(await f.repository.findByHandles([ito.handle.toUpperCase()])).toEqual([]);
+        expect(await f.repository.findByHandles([])).toEqual([]);
+      });
+
       it('findActiveByHandles は、名前がいくつあっても探せる', async () => {
         const f = await create();
         const { ito } = await people(f);

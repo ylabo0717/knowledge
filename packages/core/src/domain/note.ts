@@ -883,6 +883,13 @@ export function accessOf(note: Note): NoteAccessInfo {
   };
 }
 
+/**
+ * userId の人がノートを読めるか。その人に知らせを送るかと、呼ぶ前に見せる「読めません」の印が、同じこの判断を使う。
+ * 管理者でも、ほかの人の非公開ノートのことは知らせないので、管理者の権限は使わない
+ */
+export const readableBy = (note: Note, userId: string): boolean =>
+  canRead(accessOf(note), { kind: 'session', userId, role: 'member' });
+
 /** 下書きを読めるか。持ち主と共同編集者だけで、管理者でも他人の下書きは読めない。ゴミ箱のノートの下書きは、戻すまでだれにも読めない */
 export function canReadDraft(
   { ownerId, coEditors, deletedAt }: Pick<NoteDraft, 'ownerId' | 'coEditors' | 'deletedAt'>,

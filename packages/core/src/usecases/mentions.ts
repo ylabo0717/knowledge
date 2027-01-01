@@ -1,6 +1,13 @@
-import { authorSearchText, foldName, type Viewer, withoutSpaces } from '../domain/note.js';
+import {
+  authorSearchText,
+  foldName,
+  readableBy,
+  type Viewer,
+  withoutSpaces,
+} from '../domain/note.js';
 import { emailDomain, normalizeEmail } from '../domain/session.js';
-import type { MentionCandidate, User, UserRepository } from '../ports/index.js';
+import type { MentionCandidate, NoteRepository, User, UserRepository } from '../ports/index.js';
+import { getNote } from './notes.js';
 import { personOf } from './people.js';
 
 /**
@@ -14,6 +21,22 @@ export function listMentionCandidates(
   { q = '', limit }: { q?: string; limit: number },
 ): Promise<MentionCandidate[]> {
   return deps.users.searchActive({ text: authorSearchText(q), excludeId: viewer.userId, limit });
+}
+
+/**
+ * ノートのコメントで呼ぶ人の候補。人と並びは listMentionCandidates と同じで、そのノートを読めるかを canRead で足す。
+ * 読めない人は呼んでも知らせが届かないので、選ぶ前に見分けられるようにする。自分が読めないノートなら null
+ */
+export async function listCommentMentionCandidates(
+  deps: { users: Pick<UserRepository, 'searchActive'>; notes: NoteRepository },
+  viewer: Viewer,
+  noteId: string,
+  query: { q?: string; limit: number },
+): Promise<(MentionCandidate & { canRead: boolean })[] | null> {
+  const note = await getNote(deps, viewer, noteId);
+  if (note === null) return null;
+  const users = await listMentionCandidates(deps, viewer, query);
+  return users.map((user) => ({ ...user, canRead: readableBy(note, user.id) }));
 }
 
 /**
