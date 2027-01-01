@@ -1005,11 +1005,11 @@ describe('MCP（/mcp）', () => {
   it.each<[TokenScope[], { tools: number; readKib: number; sentKib: number }]>([
     [['notes:read'], { tools: 52, readKib: 100, sentKib: 220 }],
     [['notes:suggest'], { tools: 56, readKib: 110, sentKib: 240 }],
-    [['notes:draft'], { tools: 57, readKib: 110, sentKib: 250 }],
+    [['notes:draft'], { tools: 57, readKib: 115, sentKib: 250 }],
     [['notes:write'], { tools: 80, readKib: 170, sentKib: 345 }],
     [['usage:read'], { tools: 10, readKib: 25, sentKib: 55 }],
     [['notes:write', 'usage:read'], { tools: 89, readKib: 180, sentKib: 395 }],
-    [['notes:suggest', 'notes:write', 'usage:read'], { tools: 93, readKib: 190, sentKib: 415 }],
+    [['notes:suggest', 'notes:write', 'usage:read'], { tools: 93, readKib: 195, sentKib: 415 }],
   ])(
     '%s のトークンに渡すツールの一覧と案内は上限に収まり、何度取っても同じ',
     async (scopes, max) => {
@@ -2816,6 +2816,13 @@ describe('MCP（/mcp）', () => {
         { kind: 'exception_to', direction: 'incoming', condition: 'push 済みのとき', note: { id } },
       ],
     });
+    const exceptions = { ...seen, relationKinds: ['exception_to'] };
+    expect(
+      await call(other, 'get_note_connections', { ...exceptions, direction: 'incoming' }),
+    ).toMatchObject({ typedRelations: [{ note: { id } }], relations: [], suggestions: [] });
+    expect(
+      await call(other, 'get_note_connections', { ...exceptions, direction: 'outgoing' }),
+    ).toMatchObject({ typedRelations: [], truncated: false });
     const ref = { id: common.id, relationId: changed.relations[0]?.id };
     const change = 'change_received_relation';
     expect((await callError(ai, change, { action: 'hide', ...ref })).code).toBe('NOT_FOUND');

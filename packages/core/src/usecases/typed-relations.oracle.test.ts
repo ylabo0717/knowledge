@@ -1,6 +1,7 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import type { PublishedRelation } from '../domain/connection.js';
 import type { NoteSummary, Viewer } from '../domain/note.js';
+import type { RelationKind } from '../domain/relation.js';
 import { type ConnectionDeps, listConnections } from './connections.js';
 
 /** 起点に付いている関係の状態。本文のリンクも 1 つある */
@@ -57,7 +58,11 @@ const LINKED = ['リンク先1', 'リンク先2'].map((id) => ({
   context: null,
 }));
 
-function relationOf(state: State, i: number): PublishedRelation {
+function relationOf(
+  state: State,
+  i: number,
+  kind: RelationKind = 'exception_to',
+): PublishedRelation {
   const own =
     state === '別の節'
       ? { heading: 'other', evidence: '別の文' }
@@ -71,13 +76,51 @@ function relationOf(state: State, i: number): PublishedRelation {
     hidden: state === '付けられて外した',
     relation: {
       id: `R${i}`,
-      kind: 'exception_to',
+      kind,
       condition: `条件${i}`,
       source: incoming ? other : own,
       target: { ...(incoming ? own : other), noteId: incoming ? '起点' : `相手${i}`, revision: 1 },
     },
   };
 }
+
+/** states の関係が付いた起点。ほかにリンクが 2 つある。suggested なら、起点の文に題で言及したノートが候補になる */
+const worldOf = (
+  states: readonly State[],
+  { kindOf, suggested = false }: { kindOf?: (i: number) => RelationKind; suggested?: boolean } = {},
+) =>
+  ({
+    notes: {
+      findById: async () => ({
+        ...summary('起点', 1),
+        owner: { id: 'u-1' },
+        published: true,
+        visibility: 'public',
+        body: suggested ? `${BODY}「候補の題」を読む。\n` : BODY,
+        headings: [
+          { depth: 1, text: 'ここ', anchor: 'here', offset: 0 },
+          { depth: 1, text: 'べつ', anchor: 'other', offset: BODY.indexOf('# べつ') },
+        ],
+        readerIds: [],
+        coEditorIds: [],
+        deletedAt: null,
+      }),
+      listRelations: async () => states.map((state, i) => relationOf(state, i, kindOf?.(i))),
+      listOutgoingLinks: async () => LINKED,
+      listBacklinks: async () => [],
+      findPublishedByTitles: async (titles: string[]) =>
+        titles.includes('候補の題') ? [{ note: summary('候補の題', 2), revision: 2 }] : [],
+      findSummaries: async () => [summary('起点', 1)],
+      findPublishedBodies: async ([id]: string[]) => {
+        const i = Number(id?.slice(2));
+        if (states[i] === '途中で消えた') return [];
+        return [
+          { id, revision: states[i] === '途中で改版' ? 3 : 2, body: `**文**${i}`, headings: [] },
+        ];
+      },
+    },
+    search: {},
+  }) as unknown as ConnectionDeps;
 
 oracleProperty({
   id: 'typed-relations',
@@ -137,37 +180,7 @@ oracleProperty({
     };
   },
   driver: async ({ states, limit, heading }, observe) => {
-    const deps = {
-      notes: {
-        findById: async () => ({
-          ...summary('起点', 1),
-          owner: { id: 'u-1' },
-          published: true,
-          visibility: 'public',
-          body: BODY,
-          headings: [
-            { depth: 1, text: 'ここ', anchor: 'here', offset: 0 },
-            { depth: 1, text: 'べつ', anchor: 'other', offset: BODY.indexOf('# べつ') },
-          ],
-          readerIds: [],
-          coEditorIds: [],
-          deletedAt: null,
-        }),
-        listRelations: async () => states.map(relationOf),
-        listOutgoingLinks: async () => LINKED,
-        listBacklinks: async () => [],
-        findPublishedByTitles: async () => [],
-        findSummaries: async () => [summary('起点', 1)],
-        findPublishedBodies: async ([id]: string[]) => {
-          const i = Number(id?.slice(2));
-          if (states[i] === '途中で消えた') return [];
-          return [
-            { id, revision: states[i] === '途中で改版' ? 3 : 2, body: `**文**${i}`, headings: [] },
-          ];
-        },
-      },
-      search: {},
-    } as unknown as ConnectionDeps;
+    const deps = worldOf(states);
     try {
       const result = await listConnections(deps, viewer, {
         id: '起点',
@@ -204,6 +217,109 @@ oracleProperty({
       name: '根拠のなくなった関係があることを truncated に表す',
       history: { enumerated: '相手の文なし（limit 2、ノート全体）' },
       law: '確かな関係だけ',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), truncated: true } })),
+    },
+  ],
+});
+
+/* ---------- 種類と向きで絞る ---------- */
+
+const KINDS = ['exception_to', 'supplements'] as const;
+type Declared = { kind: (typeof KINDS)[number]; direction: 'outgoing' | 'incoming' };
+const DECLARED = KINDS.flatMap((kind) =>
+  (['outgoing', 'incoming'] as const).map((direction): Declared => ({ kind, direction })),
+);
+interface Filtered {
+  declared: Declared[];
+  kinds: RelationKind[] | undefined;
+  direction: 'outgoing' | 'incoming' | undefined;
+  limit: number;
+}
+const declaredLists = (length: number): Declared[][] =>
+  length === 0 ? [[]] : declaredLists(length - 1).flatMap((s) => DECLARED.map((d) => [...s, d]));
+const wanted: Declared = { kind: 'exception_to', direction: 'incoming' };
+/** 求めていない関係が、相手の本文と照らす数の上限を超えて先に並ぶ */
+const buried = DECLARED.slice(1).map((d) => [...Array<Declared>(CHECKED + 1).fill(d), wanted]);
+
+oracleProperty({
+  id: 'typed-relations-filter',
+  owns: ['src/usecases/connections.ts#listConnections', 'src/usecases/connections.ts#confirmed'],
+  law: {
+    statement:
+      '種類か向きを指定すると、両方に合う種類のある関係だけを limit 件まで返し、リンクと候補は返さない。truncated は、合う関係だけで数える。合わない関係は、相手の本文と照らす数にも入れない。',
+    authority: 'issue #249 の完了条件（無関係な種類の関係で上限が埋まらない）',
+    limits: '指定がないときの約束は typed-relations で確かめる。',
+  },
+  histories: [...[0, 1, 2, 3].flatMap(declaredLists), ...buried].flatMap((declared) =>
+    ([undefined, ['exception_to'], ['supplements', 'exception_to'], ['resolves']] as const).flatMap(
+      (kinds) =>
+        ([undefined, 'outgoing', 'incoming'] as const)
+          .filter((direction) => kinds !== undefined || direction !== undefined)
+          .flatMap((direction) =>
+            [1, 2].map(
+              (limit): Filtered => ({ declared, kinds: kinds && [...kinds], direction, limit }),
+            ),
+          ),
+    ),
+  ),
+  label: ({ declared, kinds, direction, limit }) =>
+    `${declared.length > 3 ? `${declared.length} 件の最初が` : ''}${
+      declared
+        .slice(0, declared.length > 3 ? 1 : 3)
+        .map((d) => `${d.kind} ${d.direction}`)
+        .join('・') || '関係なし'
+    }（${kinds?.join('か') ?? 'どの種類も'}、${direction ?? 'どちら向きも'}、limit ${limit}）`,
+  model: ({ declared, kinds, direction, limit }) => {
+    const matching = declared.flatMap((d, i) =>
+      (kinds === undefined || kinds.includes(d.kind)) &&
+      (direction === undefined || direction === d.direction)
+        ? [{ relation: `R${i}`, ...d }]
+        : [],
+    );
+    // 合う関係はどれも根拠があるので、limit 件そろった先は照らさない
+    return {
+      typed: matching.slice(0, limit),
+      links: [],
+      suggestions: [],
+      truncated: matching.length > limit,
+    };
+  },
+  driver: async ({ declared, kinds, direction, limit }, observe) => {
+    const deps = worldOf(
+      declared.map((d) => (d.direction === 'incoming' ? '付けられた' : '付けた')),
+      { kindOf: (i) => declared[i]?.kind ?? 'resolves', suggested: true },
+    );
+    try {
+      const result = await listConnections(deps, viewer, {
+        id: '起点',
+        revision: 1,
+        limit,
+        relationKinds: kinds,
+        direction,
+      });
+      if (result.kind !== 'found') return observe('結果', result);
+      observe('結果', {
+        typed: result.typedRelations.map((r) => ({
+          relation: r.id,
+          kind: r.kind,
+          direction: r.direction,
+        })),
+        links: result.relations.map(({ note }) => note.id),
+        suggestions: result.suggestions.map(({ note }) => note.id),
+        truncated: result.truncated,
+      });
+    } catch (error) {
+      observe('結果', String(error));
+    }
+  },
+  check: (_, trace, expected) =>
+    differs('結果', '求めた関係だけ', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '合わない関係があることを truncated に表す',
+      history: { enumerated: '関係なし（exception_to、incoming、limit 1）' },
+      law: '求めた関係だけ',
       corrupt: (trace) =>
         trace.map((o) => ({ ...o, value: { ...(o.value as object), truncated: true } })),
     },

@@ -4399,7 +4399,7 @@ export const contract = {
         path: '/notes/{id}/connections',
         summary: 'ノートか節のつながり（参照と候補）',
         description:
-          'このノート（heading を付ければその節）から次に読むノートを、理由と根拠を付けて返す。typedRelations は、書いた人が確かめて付けた、種類のある関係。kind は関係を付けたノートから見た相手との関係で、exception_to は相手の例外（condition のとき）、supplements は相手の補足、depends_on は相手が前提として要る、resolves は相手に書いた問題への対策。direction が incoming なら、note がこのノートに付けた関係（このノートの例外・補足・対策か、このノートを前提とするもの）。節を求めれば、その節に根拠があるものだけを返す。relations は本文の内部リンクによる参照で、このノートからのリンク（outgoing）とこのノートへのリンク（incoming）を返す。scope が section のものは求めた節の中のリンク、note のものは節を特定できないノートどうしの関係。リンクの位置はリンク先ごとに最初の 1 か所だけを保存しているので、ほかの節で先にリンクしているノートは、節を求めると返さない（heading を省くと返す）。suggestions はリンクのない候補で、かぎ括弧の中の文字が題と同じノート（title_mention）と、同じ表記のエラーコード（ERR_数字）があるノート（same_identifier）。エラーコードは検索の索引から探すので、公開し直した直後のノートは、索引が更新されるまで返さない。候補の理由は言及しているという事実だけで、原因や対処が当てはまることは示さない。使う前に GET /notes/{id} で相手の節を読み、対象と条件を確かめる。根拠として示すのは、実際に読んだ版と見出し。どれも 1 段だけで、合わせて limit 件まで。種類のある関係、求めた節（heading を省けばノート全体）の中から書いたリンク、候補、残りの関係（このノートへのリンクと、節を特定できないリンク）の順に選ぶ。種類のある関係は、求めた節からのリンクか候補があれば limit の半分までにする。残りがあれば truncated が true。revision には読んだ版の番号を渡し、いまの公開中の版でなければ 409 でいまの番号を返す。返すのは公開中の版があるノートのうち、一覧（GET /notes）と同じく公開ノート・自分の非公開ノート・自分が読める人に指定されたノートだけで、読めないノートは件数にも truncated にも表れない。閲覧（AI 参照）としては記録しない。このノートを読めなければ GET /notes/{id} と同じく 404',
+          'このノート（heading を付ければその節）から次に読むノートを、理由と根拠を付けて返す。typedRelations は、書いた人が確かめて付けた、種類のある関係。kind は関係を付けたノートから見た相手との関係で、exception_to は相手の例外（condition のとき）、supplements は相手の補足、depends_on は相手が前提として要る、resolves は相手に書いた問題への対策。direction が incoming なら、note がこのノートに付けた関係（このノートの例外・補足・対策か、このノートを前提とするもの）。節を求めれば、その節に根拠があるものだけを返す。relations は本文の内部リンクによる参照で、このノートからのリンク（outgoing）とこのノートへのリンク（incoming）を返す。scope が section のものは求めた節の中のリンク、note のものは節を特定できないノートどうしの関係。リンクの位置はリンク先ごとに最初の 1 か所だけを保存しているので、ほかの節で先にリンクしているノートは、節を求めると返さない（heading を省くと返す）。suggestions はリンクのない候補で、かぎ括弧の中の文字が題と同じノート（title_mention）と、同じ表記のエラーコード（ERR_数字）があるノート（same_identifier）。エラーコードは検索の索引から探すので、公開し直した直後のノートは、索引が更新されるまで返さない。候補の理由は言及しているという事実だけで、原因や対処が当てはまることは示さない。使う前に GET /notes/{id} で相手の節を読み、対象と条件を確かめる。根拠として示すのは、実際に読んだ版と見出し。どれも 1 段だけで、合わせて limit 件まで。種類のある関係、求めた節（heading を省けばノート全体）の中から書いたリンク、候補、残りの関係（このノートへのリンクと、節を特定できないリンク）の順に選ぶ。種類のある関係は、求めた節からのリンクか候補があれば limit の半分までにする。relationKinds（種類。いくつでも）か direction（このノートから見た向き）を指定すれば、両方に合う種類のある関係だけを limit 件まで返し、relations と suggestions は空にする。たとえば、このノートの例外は relationKinds に exception_to、direction に incoming で探す。残りがあれば truncated が true。revision には読んだ版の番号を渡し、いまの公開中の版でなければ 409 でいまの番号を返す。返すのは公開中の版があるノートのうち、一覧（GET /notes）と同じく公開ノート・自分の非公開ノート・自分が読める人に指定されたノートだけで、読めないノートは件数にも truncated にも表れない。閲覧（AI 参照）としては記録しない。このノートを読めなければ GET /notes/{id} と同じく 404',
         tags: ['notes'],
       })
       .errors({
@@ -4416,6 +4416,9 @@ export const contract = {
           revision: z.coerce.number().int().min(1),
           /** 起点の節の見出しのアンカー。省けばノート全体 */
           heading: z.string().optional(),
+          /** クエリーには relationKinds[]=…&relationKinds[]=… の形で送る */
+          relationKinds: z.array(relationKind).min(1).max(relationKind.options.length).optional(),
+          direction: z.enum(['outgoing', 'incoming']).optional(),
           limit: z.coerce
             .number()
             .int()
