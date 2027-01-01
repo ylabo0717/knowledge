@@ -14,17 +14,20 @@ export const reader = person('reader');
 export const CALLED = ['kenta', 'yui'];
 export const mentions = [reader, ...CALLED.map(person)];
 export const label = (handle: string) => `${handle}さんを読める人に追加`;
-const buttons = () => [...document.querySelectorAll<HTMLButtonElement>('button')];
+/** 名前で探す。選択肢（radio）の名前は、囲む label の文字 */
 export const named = (name: string) =>
-  buttons().find((b) => (b.getAttribute('aria-label') ?? b.textContent) === name);
+  [...document.querySelectorAll<HTMLButtonElement>('button, [role=radio]')].find(
+    (b) =>
+      (b.getAttribute('aria-label') ?? b.closest('label')?.textContent ?? b.textContent) === name,
+  );
 export const click = (name: string) =>
   act(async () => {
     named(name)?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
   });
 /** 読めない人として出ている人 */
 export const shown = () =>
-  [...(document.querySelector('[role=note]')?.querySelectorAll('li') ?? [])].flatMap((li) =>
-    CALLED.concat('reader').filter((handle) => li.textContent?.includes(`@${handle}`)),
+  [...(document.querySelector('[role=note]')?.querySelectorAll('li') ?? [])].map(
+    (li) => li.textContent?.match(/@([a-z]+)/)?.[1],
   );
 /** 読めない人の知らせに出る文のすべて */
 export const notice = () => document.querySelector('[role=note]')?.textContent ?? null;

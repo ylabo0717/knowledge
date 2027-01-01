@@ -65,10 +65,10 @@ oracleProperty({
   ],
   law: {
     statement:
-      '公開したあとに読める人を減らすと、反映する前に、公開中の版の本文で呼んだ人のうち読めなくなる人を挙げる。急いで狭めることもあるので、調べている間も反映は止めない。調べられなければそのことを知らせ、調べ直すか、そのまま反映するかを選ばせる。まだ公開していないノートと、限定公開でないノートでは調べない。',
+      '公開したあとに読める人を減らすか、「指定した人だけ」に選び直すと、反映する前に、公開中の版の本文で呼んだ人のうち読めなくなる人を挙げる。急いで狭めることもあるので、調べている間も反映は止めない。調べられなければそのことを知らせ、調べ直すか、そのまま反映するかを選ばせる。まだ公開していないノートと、「指定した人だけ」を選んでいないノートでは調べない。',
     authority: 'issue #531 の完了条件 2〜4',
     limits:
-      '読める人を 1 人外す操作。応答の成り行き 3 通りと、調べ直すか・外した人を足し直すかの組み合わせ。30 秒で届かない場合は publish-body-check の検査で確かめる。',
+      '読める人を 1 人外す操作と、全員に公開か非公開から「指定した人だけ」に選び直す操作。応答の成り行き 3 通りと、調べ直すか・外した人を足し直すかの組み合わせ。30 秒で届かない場合は publish-body-check の検査で確かめる。',
   },
   histories: [
     ...(['restricted', 'public', 'private'] as const).map((visibility) => ({
@@ -76,31 +76,50 @@ oracleProperty({
       published: false,
       load: LOADS[0] as (typeof LOADS)[number],
       restore: false,
+      reselect: false,
     })),
     ...(['public', 'private'] as const).map((visibility) => ({
       visibility,
       published: true,
       load: LOADS[0] as (typeof LOADS)[number],
       restore: false,
+      reselect: false,
     })),
+    ...(['public', 'private'] as const).flatMap((visibility) =>
+      [true, false].flatMap((published) =>
+        [false, true].map((restore) => ({
+          visibility,
+          published,
+          load: LOADS[0] as (typeof LOADS)[number],
+          restore,
+          reselect: true,
+        })),
+      ),
+    ),
     ...LOADS.flatMap((load) =>
       [false, true].map((restore) => ({
         visibility: 'restricted' as const,
         published: true,
         load,
         restore,
+        reselect: false,
       })),
     ),
   ],
-  label: ({ visibility, published, load, restore }) =>
-    `${visibility}・${published ? '公開済み' : '未公開'}・${load}${restore ? '・足し直す' : ''}`,
-  model: ({ visibility, published, load, restore }) => {
-    const checks = visibility === 'restricted' && published;
+  label: ({ visibility, published, load, restore, reselect }) =>
+    `${visibility}${reselect ? 'から選び直す' : ''}・${published ? '公開済み' : '未公開'}・${load}${restore ? '・足し直す' : ''}`,
+  model: ({ visibility, published, load, restore, reselect }) => {
+    const limited = visibility === 'restricted' || reselect;
+    const checks = limited && published;
+    // 選び直した直後は、読める人がいない。共同編集者は、非公開のノートにはいない
+    const unreadable = !reselect
+      ? ['kenta']
+      : ['reader', 'kenta', 'yui', ...(visibility === 'private' ? ['editor'] : [])];
     const fails = checks && load !== '届く';
     return {
       調べる間: checks
         ? { 知らせ: true, 反映できる: true }
-        : { 知らせ: false, 反映できる: visibility === 'restricted' },
+        : { 知らせ: false, 反映できる: limited },
       失敗の知らせ: fails,
       読んだ本文: !checks
         ? []
@@ -109,12 +128,24 @@ oracleProperty({
           : fails
             ? [READ, READ]
             : [READ],
-      読めない人: checks ? ['kenta'] : [],
-      足し直したあと: checks && restore ? [] : null,
-      反映した読者: visibility !== 'restricted' ? null : restore ? null : ['reader', 'yui'],
+      読めない人: checks ? unreadable : [],
+      足し直したあと: restore
+        ? checks
+          ? unreadable.filter((handle) => handle !== 'kenta')
+          : []
+        : null,
+      反映した読者: !limited
+        ? null
+        : reselect
+          ? restore && checks
+            ? ['kenta']
+            : []
+          : restore
+            ? null
+            : ['reader', 'yui'],
     };
   },
-  driver: async ({ visibility, published, load, restore }, observe) => {
+  driver: async ({ visibility, published, load, restore, reselect }, observe) => {
     const people = visibility === 'restricted' ? [reader, person('kenta'), person('yui')] : [];
     const initial = {
       visibility,
@@ -155,7 +186,7 @@ oracleProperty({
       />,
       async () => {
         await click('公開範囲');
-        await click('kentaさんを外す');
+        await click(reselect ? '指定した人だけ' : 'kentaさんを外す');
         const waiting = {
           知らせ: text().includes(CHECKING),
           反映できる: named('変更を反映')?.disabled === false,
@@ -164,7 +195,7 @@ oracleProperty({
         const failed = text().includes(FAILED);
         if (failed) await click('再読み込み');
         const unreadable = shown();
-        let restored: string[] | null = null;
+        let restored: ReturnType<typeof shown> | null = null;
         if (restore) {
           await click(label('kenta'));
           restored = shown();
