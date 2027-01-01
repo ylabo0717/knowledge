@@ -817,13 +817,14 @@ function reconcile(state: AutosaveState, current: NoteDraft, sent: Draft, flush:
 
 /**
  * 保存できていない入力がないので、読み直した下書き（current）に合わせる。この画面でした公開の成り行きは、
- * 下書きを読んでも分からないので残す。外せなかった関係がまだ付いていれば、そのことも残す
+ * 下書きを読んでも分からないので残す。修正提案を反映できなかったわけも、読む前に消さない。外せなかった関係がまだ付いていれば、そのことも残す
  */
 const follow = (state: AutosaveState, current: NoteDraft): AutosaveState => ({
   ...initialAutosave(current),
   relationToRemove: stillAttached(state, current),
   publishTrouble: state.publishTrouble,
   lastPublish: state.lastPublish,
+  lastSuggestion: state.lastSuggestion,
 });
 
 /** ほかの人の編集が終わったか引き継いだので、current（いまの下書き）の続きを書く。保存できていない入力が残っていれば送る */

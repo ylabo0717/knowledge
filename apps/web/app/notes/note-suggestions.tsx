@@ -87,19 +87,24 @@ export function NoteSuggestions({
   // どの提案も反映できず、そのわけも出ない。保存していない入力があれば、開いたときの保存が食い違いとして選ばせる
   const behind =
     open && list !== null && note !== null && kind === 'idle' && list.version > note.version;
+  /** 合わせる下書きを読めなかった。反映できないわけが分かるよう、一覧を読めなかったときと同じに知らせる */
+  const [unread, setUnread] = useState(false);
   const catchUp = useEffectEvent(async () => {
     if (note === null || list === null) return;
+    setUnread(false);
     const { error, data } = await safe(browserApi.notes.getDraft({ id: note.id }));
-    // 読めなければそのままにし、一覧を読み直したときにまた合わせる
-    if (error !== null) return;
+    if (error !== null) {
+      setUnread(true);
+      return;
+    }
     fire(lookedEvent(state.note, data, writer));
     // 一覧のあとにも書かれていた。直す所は下書きごとに決まるので、一覧も合わせる
     if (data.version > list.version) reread();
   });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 合わせられないまま一覧を読み直したら、もう一度合わせる
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 一覧を読み直しても、読んだ下書きに合わせても、まだ古ければ、もう一度合わせる
   useEffect(() => {
     if (behind) void catchUp();
-  }, [behind, list]);
+  }, [behind, list, note?.version]);
 
   const decide = (suggestion: ListedSuggestion, outcome: SuggestionOutcome) =>
     setDecided((rows) => [...rows, { suggestion, outcome, opening }]);
@@ -171,8 +176,8 @@ export function NoteSuggestions({
               </FailureMessage>
             </p>
           )}
-          {failed && (
-            <SectionRetry pending={false} onRetry={failed.retry}>
+          {(failed || (behind && unread)) && (
+            <SectionRetry pending={false} onRetry={failed?.retry ?? reread}>
               {t('failed')}
             </SectionRetry>
           )}

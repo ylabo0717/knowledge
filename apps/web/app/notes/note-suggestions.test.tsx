@@ -134,7 +134,8 @@ it('編集画面で修正提案を反映すると、見ていたバージョン�
 it.each([
   ['合わせられる', []],
   ['合わせる間にも書かれる', ['書かれる']],
-  ['1 度は読めず、画面に戻る', ['読めない']],
+  ['読めず、知らせから読み直す', ['読めない', '読めない']],
+  ['読んでいる間に一覧だけが新しくなる', ['遅い', '遅い', '遅い']],
 ])(
   '開いている間に AI が下書きを書き換えて提案を足していたら、いまの下書きに合わせて反映できるようにする: %s',
   async (_, troubles) => {
@@ -143,9 +144,16 @@ it.each([
       id: `n-${troubles}`,
       publishedRevision: 1,
     };
+    // 開いた直後は、前の一覧と読み直した一覧で、2 度合わせようとする
     const left = [...troubles];
+    const slow: (() => void)[] = [];
     api.notes.getDraft.mockImplementation(async () => {
       const trouble = left.shift();
+      if (trouble === '遅い') {
+        const read = server;
+        await new Promise<void>((resolve) => slow.push(resolve));
+        return read;
+      }
       if (trouble === '読めない') throw new TypeError('Failed to fetch');
       if (trouble === '書かれる') {
         server = { ...server, version: 4, markdown: `（${server.markdown}` };
@@ -161,8 +169,15 @@ it.each([
     await act(async () => window.dispatchEvent(new Event('focus')));
     expect(document.querySelector('.cm-content')?.textContent).toBe('鍵を回す。');
     await act(async () => button('修正提案（1 件）')?.click());
-    if (left.length === 0 && troubles.includes('読めない')) {
+    if (troubles.includes('読めない')) {
+      const alert = document.querySelector('[role=dialog] [role=alert]');
+      await act(async () => alert?.querySelector('button')?.click());
+    }
+    if (troubles.includes('遅い')) {
+      server = { ...server, version: 4, markdown: `（${server.markdown}` };
       await act(async () => window.dispatchEvent(new Event('focus')));
+      expect(slow).toHaveLength(3);
+      for (const finish of slow) await act(async () => finish());
     }
     expect(document.querySelector('.cm-content')?.textContent).toBe(server.markdown);
     api.suggestions.apply.mockClear();
@@ -206,9 +221,13 @@ it.each([
     await act(async () => refuse());
     if (closes) await act(async () => button('修正提案（1 件）')?.click());
     expect(body()).toBe('ほかの文。鍵をを回す。');
-    expect(document.querySelector('[role=dialog] li [role=alert]')?.textContent).toContain(
-      'ほかの画面で下書きが変わりました',
-    );
+    const refusal = () => document.querySelector('[role=dialog] li [role=alert]')?.textContent;
+    expect(refusal()).toContain('ほかの画面で下書きが変わりました');
+    // わけを読む前にまた書かれても、消さない
+    server = { ...server, version: 4, markdown: `（${server.markdown}` };
+    await act(async () => window.dispatchEvent(new Event('focus')));
+    expect(body()).toBe('（ほかの文。鍵をを回す。');
+    expect(refusal()).toContain('ほかの画面で下書きが変わりました');
     const view = EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement);
     await act(async () => void (view && undo(view)));
     expect(body()).toContain('ほかの文。');
