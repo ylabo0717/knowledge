@@ -74,23 +74,36 @@ it('分け方の指定が読めなければ、黙って飛ばさずに断る', (
     expect(diffShard([1, 2], shard), shard).toBeUndefined();
 });
 
-it('変異に届く検査は、その変異に届くテストが早く終わるファイルから走らせる', () => {
+it('走らせるテストが早く終わる検査のファイルから走らせる', () => {
   const tests = new Map([
-    ['画面全体', [{ key: '画面全体 > 長い', ms: 900 }]],
-    ['部品', [{ key: '部品 > 速い', ms: 5 }]],
+    ['画面全体', [{ key: '長い', ms: 900 }]],
+    // 読み込んだだけで届くと、ファイル全体を走らせる
+    ['全体を走らせる', [{ key: '全部', ms: 2000 }]],
     [
-      '一部だけ届く',
+      '一部だけ走らせる',
       [
-        { key: '一部だけ届く > 届く', ms: 50 },
-        { key: '一部だけ届く > 届かない', ms: 5000 },
+        { key: '走らせる', ms: 200 },
+        { key: '走らせない', ms: 5000 },
       ],
     ],
+    // 100 ミリ秒に満たない差は、測るたびに変わるので、順番を変えない
+    ['速い', [{ key: '速い', ms: 30 }]],
+    ['少し速い', [{ key: '少し速い', ms: 20 }]],
   ]);
-  const keys = ['画面全体 > 長い', '部品 > 速い', '一部だけ届く > 届く'];
-  const files = [...tests.keys()];
-  expect(quickestFirst(files, keys, tests)).toEqual(['部品', '一部だけ届く', '画面全体']);
-  // 時間が分からないもの（読み込んだだけで届くなど）も落とさない
-  expect(quickestFirst([...files, '知らない'], keys, tests)).toHaveLength(4);
+  const selections = new Map([
+    ['画面全体', [['長い']]],
+    ['全体を走らせる', [null]],
+    ['一部だけ走らせる', [['走らせる']]],
+    ['速い', [['速い']]],
+    ['少し速い', [['少し速い']]],
+  ]);
+  expect(quickestFirst(selections, tests)).toEqual([
+    '速い',
+    '少し速い',
+    '一部だけ走らせる',
+    '画面全体',
+    '全体を走らせる',
+  ]);
 });
 
 it('分けて走らせた検査の、飛ばした回の記録で、走った回の観測を「変わった」ことにしない', () => {
@@ -105,7 +118,7 @@ it('分けて走らせた検査の、飛ばした回の記録で、走った回�
       { number: 1, operator: 'field-drop' },
       {
         owners: new Set(['a.test.ts']),
-        listed: true,
+        listed: new Set(['約束']),
         targets: { oracleKeys: keys, oracleTargets: ['a.test.ts'] },
         units: [
           { ...ran, rows: [row(keys[0], '同じ'), row(keys[1])] },
@@ -119,6 +132,6 @@ it('分けて走らせた検査の、飛ばした回の記録で、走った回�
         },
       },
     );
-  expect(judge('同じ')).toMatchObject({ changedTests: [] });
-  expect(judge('違う')).toMatchObject({ changedTests: [keys[1]] });
+  expect(judge('同じ')).toMatchObject({ outcome: 'survived', changedTests: [] });
+  expect(judge('違う')).toMatchObject({ class: 'not-judged', changedTests: [keys[1]] });
 });
