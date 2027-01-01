@@ -195,7 +195,13 @@ oracleProperty({
     };
     const chosen = pick(bodyOf('変わらない'), 'a');
     const now = bodyOf(change);
-    const found = chosen && findPassage(now, { ...chosen, repeated });
+    let found: ReturnType<typeof findPassage>;
+    try {
+      found = chosen && findPassage(now, { ...chosen, repeated });
+    } catch (error) {
+      observe('付け替えた文', String(error));
+      return;
+    }
     const passage = found && suggestedPassage(found);
     const id = found?.ranges[0]?.startContainer.parentElement?.id;
     observe(
