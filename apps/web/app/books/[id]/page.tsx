@@ -67,7 +67,9 @@ async function BookView({ params }: { params: Params }) {
   const resume = resumeNoteId(book.notes, readNoteIds);
   return (
     <>
-      <RereadAfterReading ids={book.notes.flatMap(({ id }) => (readNoteIds.has(id) ? [] : id))} />
+      <RereadAfterReading
+        ids={book.notes.map((note) => note.id).filter((noteId) => !readNoteIds.has(noteId))}
+      />
       <div className="mb-3 text-meta">
         <BackLink href="/books" label={t('all')} />
       </div>

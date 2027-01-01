@@ -615,7 +615,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
           </Suspense>
         </section>
         {/* 閲覧の記録は本文と一緒に置き、欄の読み込み直しでは作り直さない */}
-        {!note.permissions.manage && <ViewRecorder id={note.id} />}
+        <ViewRecorder id={note.id} />
         <NoteOpenUsage id={note.id} />
         <Suspense>
           <HoldingBooks books={holdingBooks} />

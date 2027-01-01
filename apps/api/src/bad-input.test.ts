@@ -842,6 +842,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     },
     'PUT /notes/{id}/mute': { id: theirs.id },
     'GET /books/{id}': { id: books[0]?.id },
+    'GET /books/{id}/reads': { id: books[0]?.id },
     // リンクを選ぶ要求には候補の公開版を添え、外すときだけ使う照合先は省く
     'PUT /notes/{id}/status': {
       status: 'outdated',

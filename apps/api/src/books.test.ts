@@ -746,20 +746,21 @@ describe('本（/books）', () => {
     const readsOf = async (session: string) => {
       const res = await send('GET', `/books/${id}/reads`, session);
       expect(res.status).toBe(200);
-      return res.json();
+      const { noteIds } = await res.json();
+      return noteIds.toSorted();
     };
-    expect(await readsOf(theirs)).toEqual({ noteIds: [] });
+    expect(await readsOf(theirs)).toEqual([]);
     for (const noteId of [hidden, a]) {
       expect((await send('POST', `/notes/${noteId}/views`, theirs, {})).status).toBe(204);
     }
     const batch = `/me/read-batches/${crypto.randomUUID()}`;
     await send('PUT', batch, theirs, { openedAt: new Date(now.getTime() + 1000).toISOString() });
-    expect(await readsOf(theirs)).toEqual({ noteIds: [a, hidden] });
+    expect(await readsOf(theirs)).toEqual([a, hidden].toSorted());
     await setVisibility(auth, hidden, 'private');
-    expect(await readsOf(theirs)).toEqual({ noteIds: [a] });
+    expect(await readsOf(theirs)).toEqual([a]);
 
     await send('POST', `/notes/${own}/views`, mine, {});
-    expect(await readsOf(mine)).toEqual({ noteIds: [own] });
+    expect(await readsOf(mine)).toEqual([own]);
 
     const secret = await createBook(auth, { title: '非公開の本', noteIds });
     expect((await send('GET', `/books/${secret.id}/reads`, theirs)).status).toBe(404);

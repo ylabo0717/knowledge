@@ -15,7 +15,7 @@
 - `views-mcp`: MCP の `get_note` は `channel = mcp` とトークンの `token_id` で 1 行（REST の `api` の行とは別）。
 - `views-day`: `day` は日本時間の日。UTC ではまだ前の日でも、日本時間で日付が変われば別の行になる。
 - `views-purge`: ゴミ箱から完全に消したノートの行は、完全削除のイベント（`note.purged`）を受けてジョブ処理の配信が消す（同じときに `note_daily_stats` と `note_reads` の行も消える。[insights.md](./insights.md)）。
-- `web-views`: 読む画面を開いて 5 秒たつと、ブラウザーが `POST /api/v1/notes/<id>/views` を 1 回送り、204 が返る。持ち主には送らない。
+- `web-views`: 読む画面を開いて 5 秒たつと、ブラウザーが `POST /api/v1/notes/<id>/views` を 1 回送り、204 が返る。持ち主の画面も送り、既読だけを残す（閲覧には数えない）。
 
 ## How to get to it (user POV)
 
@@ -38,7 +38,7 @@ Preconditions:
 - **読めない・送れない。** `SB` で非公開ノートに送ると 404。`-H "authorization: Bearer $B"` で送ると 403。認証なしは 401。`-d '{}'` と Content-Type を外すと 403（CSRF）。どれも行は増えない。
 - **トークンでの取得。** `$V capture views-get-token -H "authorization: Bearer $B" 'http://localhost:18787/api/v1/notes/<id>?format=none'` を 2 回。`channel = api` の行が 1 つで、`token_id` が bob のトークンの ID（`$V sql "select t.id from api_tokens t join users u on u.id = t.user_id where u.handle = 'bob'"`）。`SB` の Cookie での GET と、`W` での GET では行は増えない。
 - **MCP。** [mcp.md](./mcp.md) の `tool` 関数で `tool views-mcp "$B" get_note '{"id":"<id>","format":"none"}'`。`channel = mcp` の行が 1 つ増える。
-- **画面。** playwright で bob として `/login?next=%2Fnotes%2F<別の公開ノートの id>` からログインし、読む画面のまま 8 秒待つ。開いてから約 5 秒で `POST /api/v1/notes/<id>/views` が 1 回だけ出て 204。alice（持ち主）で同じだけ開いても、その要求は出ない。
+- **画面。** playwright で bob として `/login?next=%2Fnotes%2F<別の公開ノートの id>` からログインし、読む画面のまま 8 秒待つ。開いてから約 5 秒で `POST /api/v1/notes/<id>/views` が 1 回だけ出て 204。alice（持ち主）で同じだけ開くと、要求は出るが閲覧の数は増えない。
 - **完全削除。** [visibility-trash.md](./visibility-trash.md) の手順でノートを完全に消し、イベントの配信（1 秒おき）を待つと、そのノートの行がなくなる。
 
 ## Gotchas

@@ -139,7 +139,7 @@ export async function getBook(
 }
 
 /**
- * 本のノートのうち、viewer が画面で読んだものの ID（GET /books/{id}/reads）。読む順。
+ * 本のノートのうち、viewer が画面で読んだものの ID（GET /books/{id}/reads）。順番は決めない。
  * 読んだことはほかの人に見せないので、本の応答には入れず、本人のログインだけに返す。本を読めなければ null
  */
 export async function getBookReads(
@@ -147,11 +147,11 @@ export async function getBookReads(
   viewer: SessionViewer,
   id: string,
 ): Promise<string[] | null> {
-  const opened = await getBook(deps, viewer, id);
-  if (opened === null) return null;
-  const noteIds = opened.notes.map((note) => note.id);
-  const read = new Set(await deps.views.openedNoteIds(viewer.userId, noteIds));
-  return noteIds.filter((noteId) => read.has(noteId));
+  const book = await readableBook(deps, viewer, id);
+  if (book === null) return null;
+  const read = await deps.views.openedNoteIds(viewer.userId, noteIdsOf(book.outline));
+  // 読んだあとに読めなくなったノートは、本に入っていることも知らせない
+  return [...(await readableNotes(deps, viewer.userId, read)).keys()];
 }
 
 /**
