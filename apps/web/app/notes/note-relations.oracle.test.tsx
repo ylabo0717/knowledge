@@ -75,6 +75,8 @@ const REMOVE = ['1 つ目を外す', '2 つ目を外す', '最後を外す'] as 
 const ANSWERS = ['届く', '断られる', '分からない', 'ほかで書かれていた'] as const;
 interface Given {
   attached: readonly Id[];
+  /** 画面を開いたあとに、ほかの画面が付け替えた関係。なければ attached のまま */
+  now?: readonly Id[];
   /** 保存していない入力がある画面で開く */
   typed: boolean;
   /** 一覧の読み込みが 1 度失敗する */
@@ -102,6 +104,13 @@ const HISTORIES: Given[] = [
   ...[false, true].flatMap((typed) =>
     [false, true].map((fails) => ({ attached: IDS, typed, fails, moves: [] })),
   ),
+  ...([['r3', 'r1'], ['r3'], []] satisfies Id[][]).map((now) => ({
+    attached: ['r1'] as const,
+    now,
+    typed: false,
+    fails: false,
+    moves: [],
+  })),
   ...([IDS, ['r1'], ['r2', 'r4']] satisfies Id[][]).flatMap((attached) =>
     REMOVE.filter((remove) => indexOf(remove, attached.length) < attached.length).flatMap(
       (remove) =>
@@ -116,7 +125,7 @@ const HISTORIES: Given[] = [
   ),
 ];
 
-function expected({ attached, moves, fails, typed }: Given) {
+function expected({ attached, now = attached, moves, fails, typed }: Given) {
   let left: readonly Id[] = attached;
   const sent: string[] = [];
   const steps: Seen[] = [];
@@ -139,7 +148,8 @@ function expected({ attached, moves, fails, typed }: Given) {
     // 保存すると読み直すので、保存する前の下書きを読めなかったことは知らせない
     失敗の案内:
       fails && !typed ? dialogText('ほかのノートとの関係を読み込めませんでした。再試行') : null,
-    開いた: listText(attached),
+    // ほかの画面が付け替えた関係も、隠さずに出す
+    開いた: listText(now),
     // 開いた直後に、外すボタンを選ばない
     開いたときのフォーカス: '一覧',
     送っている間は押せない: moves.map(() => true),
@@ -150,7 +160,7 @@ function expected({ attached, moves, fails, typed }: Given) {
   };
 }
 
-async function run({ attached, typed, fails, moves }: Given) {
+async function run({ attached, now = attached, typed, fails, moves }: Given) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const host = document.body.appendChild(document.createElement('div'));
   const body = document.body.appendChild(document.createElement('textarea'));
@@ -176,6 +186,7 @@ async function run({ attached, typed, fails, moves }: Given) {
     return { relations: server.ids.map(relation) };
   });
   let state: AutosaveState = initialAutosave(current('元'));
+  server.ids = now;
   let request: SaveRequest | null = null;
   const sent: string[] = [];
   const fire = (event: AutosaveEvent) => {
@@ -234,8 +245,8 @@ async function run({ attached, typed, fails, moves }: Given) {
       request = null;
       await press(button);
       const asked = request as SaveRequest | null;
-      if (asked?.kind !== 'changeRelations') throw new Error('送っていない');
-      const { remove: ids = [] } = asked.changes;
+      if (asked?.kind !== 'removeRelations') throw new Error('送っていない');
+      const ids = asked.relationIds;
       sent.push(...ids);
       request = null;
       // 応答を待つ間に、ほかの関係を続けて外せない
@@ -282,9 +293,10 @@ async function run({ attached, typed, fails, moves }: Given) {
   }
 }
 
-const label = ({ attached, typed, fails, moves }: Given) =>
+const label = ({ attached, now, typed, fails, moves }: Given) =>
   [
     `${attached.length} 件`,
+    ...(now ? [`ほかで ${now.join('・') || 'なし'} に付け替え`] : []),
     ...(typed ? ['入力あり'] : []),
     ...(fails ? ['読み込みに失敗'] : []),
     ...moves.map(({ remove, answer }) => `${remove}と${answer}`),

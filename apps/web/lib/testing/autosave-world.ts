@@ -3,9 +3,9 @@ import {
   type AutosaveEvent,
   type AutosaveState,
   type Confirmation,
-  canChangeRelations,
   canOpenPublish,
   canPublish,
+  canRemoveRelation,
   confirmationOf,
   confirmLeave,
   confirms,
@@ -80,6 +80,7 @@ export type Move =
   | '残した結果を失う'
   | 'ほかの画面が、残した下書きを「丙」に書き換える'
   | '付いている関係を外す'
+  | 'ほかの画面が、関係を付ける'
   | '公開の確認を開く'
   | '公開の確認が、公開中の版を読む'
   | '公開を確定する'
@@ -93,7 +94,7 @@ export type Move =
   | '引き継ぎの結果が返る'
   | '引き継ぎに失敗する';
 
-type Write = Extract<SaveRequest, { kind: 'create' | 'update' | 'changeRelations' | 'publish' }>;
+type Write = Extract<SaveRequest, { kind: 'create' | 'update' | 'removeRelations' | 'publish' }>;
 type Visibility = NoteDraft['visibility'];
 
 /** サーバーにあるノート。約束は packages/core/src/usecases/notes.ts の createNote・updateNote・publishNote・takeOverEditing */
@@ -134,6 +135,8 @@ interface World {
   loading: { since: Draft; current: NoteDraft } | null;
   /** 開いている公開の確認が見せている内容。公開先は、固定せずいまのものを見せる（publish-dialog.tsx の Session） */
   dialog: Draft | null;
+  /** 外すと選び、そのあと最新の内容を読み込んでもいない関係 */
+  removing: string | null;
   /** 確定を押して、まだ公開の要求を送っていないもの */
   pressed: Pressed | null;
   /** 最後に送った公開で、確定した内容 */
@@ -169,6 +172,8 @@ export interface Fact {
   relationsTrue: boolean | null;
   /** この手で応答が返った、関係の変更 */
   relationsAnswered: boolean;
+  /** 外すと選び、そのあと最新の内容を読み込んでもいない関係が、画面が指すバージョンに付いたままか */
+  removalPending: boolean;
   /** この手で送った保存か公開 */
   sent: null | {
     kind: Write['kind'];
@@ -310,13 +315,12 @@ function receive(server: Server, request: Write): { server: Server; answer: Auto
     const next = written(server, nameOf(request.draft));
     return { server: next, answer: { type: 'saved', current: draftOf(next) } };
   }
-  if (request.kind === 'changeRelations') {
+  if (request.kind === 'removeRelations') {
     // 関係だけを変え、版を進める。もうない関係を外しても成功する（packages/core/src/usecases/relations.ts の changeRelations）
-    const { remove } = request.changes;
     const next = written(
       server,
       nameOf(current),
-      current.relationIds.filter((id) => !remove?.includes(id)),
+      current.relationIds.filter((id) => !request.relationIds.includes(id)),
     );
     return { server: next, answer: { type: 'saved', current: draftOf(next) } };
   }
@@ -409,8 +413,15 @@ function happen(
         : null;
     case '付いている関係を外す': {
       const id = screen.target.relationIds[0];
-      return id !== undefined && canChangeRelations(screen)
-        ? only({ type: 'changeRelations', changes: { remove: [id] } })
+      return id !== undefined && canRemoveRelation(screen)
+        ? only({ type: 'removeRelation', id }, { removing: id })
+        : null;
+    }
+    case 'ほかの画面が、関係を付ける': {
+      const content = server.drafts.at(-1);
+      const attached = server.relations.at(-1) ?? [];
+      return content !== undefined && !server.otherEditing && !attached.includes('r2')
+        ? change({ ...written(server, content, [...attached, 'r2']), othersWrote: true })
         : null;
     }
     case 'ほかの画面が公開範囲を変える':
@@ -442,7 +453,7 @@ function happen(
       // 読み込んだあと、ほかの人が編集していれば待つ（NoteEditor の loadLatest）
       return loading
         ? {
-            ...only({ type: 'loadLatest', ...loading }, { loading: null }),
+            ...only({ type: 'loadLatest', ...loading }, { loading: null, removing: null }),
             followUp: (note) => lookedEvent(note, loading.current, ME),
           }
         : null;
@@ -690,7 +701,11 @@ function advance(
       storedAtVersion:
         screen.note.id === null ? null : (server.drafts[screen.note.version] ?? null),
       relationsAnswered:
-        move === '保存か公開の応答が返る' && world.write?.request.kind === 'changeRelations',
+        move === '保存か公開の応答が返る' && world.write?.request.kind === 'removeRelations',
+      removalPending:
+        next.removing !== null &&
+        screen.note.id !== null &&
+        server.relations[screen.note.version]?.includes(next.removing) === true,
       relationsTrue:
         screen.note.id === null
           ? null
@@ -733,6 +748,7 @@ function open(opening: Scope['opening']): World {
     looking: null,
     loading: null,
     dialog: null,
+    removing: null,
     pressed: null,
     publishing: null,
     seen: [nameOf(screen.draft)],

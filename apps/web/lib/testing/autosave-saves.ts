@@ -36,7 +36,7 @@ const related = (version: number, relationIds: string[]) => ({
   relationsChanged: true,
 });
 const both = related(1, ['r1', 'r2']);
-const removed: AutosaveEvent = { type: 'changeRelations', changes: { remove: ['r1'] } };
+const removed: AutosaveEvent = { type: 'removeRelation', id: 'r1' };
 const removing = { kind: 'saving', sent: start.draft, flush: false } as const;
 const relations = (
   name: string,
@@ -50,13 +50,13 @@ const relations = (
 });
 
 export const saves: Scenario[] = [
-  relations('関係の変更は、保存した版に付けて、保存と同じ枠で送る', [removed], {
+  relations('関係の解除は、保存した版に付けて、保存と同じ枠で送る', [removed], {
     state: { status: removing },
     save: {
-      kind: 'changeRelations',
+      kind: 'removeRelations',
       id: 'n1',
       version: 1,
-      changes: { remove: ['r1'] },
+      relationIds: ['r1'],
       draft: start.draft,
     },
     label: 'saving',
@@ -70,14 +70,57 @@ export const saves: Scenario[] = [
     },
   ),
   relations(
-    '関係の変更を送る間の入力は、新しい版に保存する',
+    '関係の解除を送る間の入力は、新しい版に保存する',
     [removed, append, save, { type: 'saved', current: related(2, ['r2']) }],
     { save: { kind: 'update', version: 2, draft: next } },
   ),
   relations(
-    '応答を失った関係の変更が届いていれば、入力を続けて保存する',
+    '応答を失った関係の解除が届いていれば、入力を続けて保存する',
     [removed, lost, append, save, { type: 'conflicted', current: related(2, ['r2']) }],
     { state: { target: { relationIds: ['r2'] } }, save: { ...update, version: 2 } },
+  ),
+  relations('断られた関係の解除は、再試行で送り直す', [removed, refused, save], {
+    state: { status: removing },
+    save: { kind: 'removeRelations', version: 1, relationIds: ['r1'] },
+  }),
+  relations(
+    '応答を失った関係の解除が届いていなければ、本文を確かめてから送り直す',
+    [removed, lost, save, { type: 'saved', current: related(2, ['r1', 'r2']) }],
+    { save: { kind: 'removeRelations', version: 2, relationIds: ['r1'] } },
+  ),
+  relations(
+    'ほかの画面が本文を変えずに先に書いていれば、いまの下書きから外し直す',
+    [removed, { type: 'conflicted', current: related(2, ['r1', 'r2', 'r3']) }],
+    {
+      state: { target: { relationIds: ['r1', 'r2', 'r3'] } },
+      save: { kind: 'removeRelations', version: 2, relationIds: ['r1'] },
+    },
+  ),
+  relations(
+    '外すと選んだあとに最新の内容を読み込んだら、外さない',
+    [
+      removed,
+      { type: 'conflicted', current: { ...related(2, ['r1']), ...draft('他') } },
+      {
+        type: 'loadLatest',
+        since: start.draft,
+        current: { ...related(2, ['r1']), ...draft('他') },
+      },
+    ],
+    { state: { relationsToRemove: [] }, save: null, label: 'saved' },
+  ),
+  relations(
+    'ほかの画面で公開先が変わったあとに外した関係は、確かめ直しても戻らない',
+    [
+      {
+        type: 'publicationSeen',
+        current: { visibility: 'private', publishedRevision: null },
+      },
+      removed,
+      { type: 'saved', current: related(2, ['r2']) },
+      { type: 'acceptTarget' },
+    ],
+    { state: { target: { visibility: 'private', relationIds: ['r2'] } } },
   ),
   ...(
     [
@@ -92,11 +135,11 @@ export const saves: Scenario[] = [
           },
         ],
       ],
-      ['関係の変更を送っている', [removed]],
+      ['関係の解除を送っている', [removed]],
       ['保存できたか分からない', [removed, lost]],
     ] satisfies [string, AutosaveEvent[]][]
   ).map(([name, events]) =>
-    relations(`${name}間は、関係の変更を送らない`, [...events, removed], { save: null }),
+    relations(`${name}間は、関係を外さない`, [...events, removed], { save: null }),
   ),
   sequence('入力だけなら離れる前に確認する', [edit], { label: 'unsaved', confirmLeave: true }),
   sequence('未入力で離れるときは確認しない', [], { label: 'saved', confirmLeave: false }),

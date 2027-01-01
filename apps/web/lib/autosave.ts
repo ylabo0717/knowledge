@@ -1,6 +1,6 @@
 import { DEFAULT_VISIBILITY, uniqueTagNames, withLf } from '@knowledge/contract';
 import type { Words } from '../i18n/words';
-import type { NoteDraft, RelationChanges, SecretScan } from './api';
+import type { NoteDraft, SecretScan } from './api';
 import {
   type Audience,
   applyAudience,
@@ -192,12 +192,12 @@ export type SaveRequest =
   /** key は Idempotency-Key */
   | { kind: 'create'; key: string; draft: Draft }
   | { kind: 'update'; id: string; version: number; draft: Draft }
-  /** 下書きに付いている関係だけを変える。draft は、そのバージョン番号で保存してある内容（変えない） */
+  /** 下書きに付いている関係（relationIds）だけを外す。draft は、そのバージョン番号で保存してある内容（変えない） */
   | {
-      kind: 'changeRelations';
+      kind: 'removeRelations';
       id: string;
       version: number;
-      changes: RelationChanges;
+      relationIds: readonly string[];
       draft: Draft;
     }
   /**
@@ -308,6 +308,11 @@ export interface AutosaveState {
    */
   updatesInDoubt: readonly Draft[];
   /**
+   * 外すと選び、まだ外れたと分かっていない関係。送れなかったか、ほかの画面が先に下書きを書いていたら、いまの下書きから外し直す。
+   * 覚えておかないと、関係が付いたまま「保存済み」に戻る
+   */
+  relationsToRemove: readonly string[];
+  /**
    * 公開の確認の確定が押され、確かめた題・タグ・本文（draft）の保存が済むのを待っている。
    * confirmSecrets は、見つけた秘密情報を確かめたうえで押した（確かめたのは draft と同じ、保存した題・タグ・本文）
    */
@@ -362,8 +367,8 @@ export type AutosaveEvent =
   /** 作成の応答。current は作ったノートのいまの下書き（送り直しなら、先に作ったノートのいまの下書き） */
   | { type: 'created'; current: NoteDraft }
   | { type: 'saved'; current: NoteDraft }
-  /** 付いている関係を変える。変えられるとき（canChangeRelations）だけ送る */
-  | { type: 'changeRelations'; changes: RelationChanges }
+  /** 付いている関係を 1 つ外す。外せるとき（canRemoveRelation）だけ送る */
+  | { type: 'removeRelation'; id: string }
   /**
    * 公開の確認の確定。confirmed は本人が確かめた内容。confirmSecrets は、確認に出した秘密情報の警告を確かめたうえで押した
    */
@@ -468,11 +473,15 @@ export const contentOf = (note: Draft): Draft => ({
 });
 /**
  * 保存していない入力があるか。まだ作っていないノートで題もタグも絵文字も本文も空で、AI 生成の印もなければ、渡された題を消しただけでも、作るものはない
- * （空のノートは作らない）。ただし、作れたか分からない作成か届いたか分からない更新があれば、元の内容へ戻していても、結果が分かるまで送り直す
+ * （空のノートは作らない）。ただし、作れたか分からない作成か届いたか分からない更新があれば、元の内容へ戻していても、結果が分かるまで送り直す。
+ * 外すと選んだ関係も、外れたと分かるまでは保存していない
  */
-const unsaved = (state: Pick<AutosaveState, 'note' | 'draft' | 'saved' | 'updatesInDoubt'>) => {
+const unsaved = (
+  state: Pick<AutosaveState, 'note' | 'draft' | 'saved' | 'updatesInDoubt' | 'relationsToRemove'>,
+) => {
   const { note } = state;
   if (note.id === null ? note.inDoubt !== null : state.updatesInDoubt.length > 0) return true;
+  if (state.relationsToRemove.length > 0) return true;
   return !same(state.draft, state.saved) && !(note.id === null && same(state.draft, EMPTY));
 };
 /** 下書きの応答を、保存したノートを指すものにする */
@@ -575,6 +584,7 @@ const afterCreateFailed = <C extends Creation>(creation: C, sent: Draft, unknown
 const FRESH = {
   status: IDLE,
   updatesInDoubt: [],
+  relationsToRemove: [],
   publishWanted: null,
   secretsFound: null,
   publishTrouble: null,
@@ -640,10 +650,13 @@ function sendSave(state: AutosaveState, draft: Draft, flush: boolean): Step {
 }
 
 /**
- * 送った内容を保存できたあと。ページを離れるなら、入力が止まるのを待つ画面がもうないので、残りをすぐ送る。公開を待っていれば続けて送る
+ * 送った内容を保存できたあと。ページを離れるなら、入力が止まるのを待つ画面がもうないので、残りをすぐ送る。公開を待っているか、
+ * 外す関係が残っていれば続けて送る
  */
 function afterSaved(next: AutosaveState, flush: boolean): Step {
-  return flush || next.publishWanted !== null ? startSave(next, flush) : stay(next);
+  return flush || next.publishWanted !== null || next.relationsToRemove.length > 0
+    ? startSave(next, flush)
+    : stay(next);
 }
 
 /**
@@ -692,6 +705,21 @@ function startSave(state: AutosaveState, flush = false): Step {
   if (!unsaved(state)) {
     return stay(state.status.kind === 'idle' ? state : { ...state, status: IDLE });
   }
+  // 本文が先。残っている入力と、届いたか分からない更新を済ませてから外す
+  const { draft, saved, updatesInDoubt, relationsToRemove } = state;
+  if (note.id !== null && updatesInDoubt.length === 0 && same(draft, saved)) {
+    return {
+      // 関係も下書きのバージョン番号を進めるので、保存と同じ枠で送る。別に送ると、次の保存がほかの画面での更新との食い違いになる
+      state: { ...state, status: { kind: 'saving', sent: saved, flush: false } },
+      save: {
+        kind: 'removeRelations',
+        id: note.id,
+        version: note.version,
+        relationIds: relationsToRemove,
+        draft: saved,
+      },
+    };
+  }
   return sendSave(state, state.draft, false);
 }
 
@@ -706,16 +734,19 @@ const targeting = ({ target, secretsFound }: AutosaveState, next: PublishTarget)
 
 /**
  * いまの下書き（current）を指す。付いている関係は、版と一緒に変わり、公開の確認に中身を出すので、確かめる公開先にも写す。
- * 写さないと、関係だけが公開中の版と違うときに、確認が「変更はない」として公開できない
+ * 写さないと、関係だけが公開中の版と違うときに、確認が「変更はない」として公開できない。ほかの画面で変わった公開先（targetChanged）にも
+ * 写す。写さないと、確かめ直したときに、外した関係が画面に戻る
  */
-const pointingTo = (state: AutosaveState, current: NoteDraft) => ({
-  note: refOf(current),
-  ...targeting(state, {
-    ...state.target,
-    relationIds: current.relationIds,
-    relationsChanged: current.relationsChanged,
-  }),
-});
+const pointingTo = (state: AutosaveState, current: NoteDraft) => {
+  const { relationIds, relationsChanged } = current;
+  const relations = { relationIds, relationsChanged };
+  return {
+    note: refOf(current),
+    ...targeting(state, { ...state.target, ...relations }),
+    targetChanged: state.targetChanged && { ...state.targetChanged, ...relations },
+    relationsToRemove: state.relationsToRemove.filter((id) => relationIds.includes(id)),
+  };
+};
 
 /** 手元の内容と current（ほかで書かれたいまの下書き）の、どちらを残すかを選ばせる */
 const conflictWith = (state: AutosaveState, current: NoteDraft): AutosaveState => ({
@@ -843,21 +874,10 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       return transition(state, { type: 'saveNow' });
     case 'saveNow':
       return status.kind === 'idle' || status.kind === 'error' ? startSave(state) : stay(state);
-    case 'changeRelations': {
-      const { note, saved } = state;
-      if (note.id === null || !canChangeRelations(state)) return stay(state);
-      // 関係も下書きのバージョン番号を進めるので、保存と同じ枠で送る。別に送ると、次の保存がほかの画面での更新との食い違いになる
-      return {
-        state: { ...state, status: { kind: 'saving', sent: saved, flush: false } },
-        save: {
-          kind: 'changeRelations',
-          id: note.id,
-          version: note.version,
-          changes: event.changes,
-          draft: saved,
-        },
-      };
-    }
+    case 'removeRelation':
+      return canRemoveRelation(state)
+        ? startSave({ ...state, relationsToRemove: [event.id] })
+        : stay(state);
     case 'created': {
       if (status.kind !== 'saving' || state.note.id !== null) return stay(state);
       const { current } = event;
@@ -1138,6 +1158,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
         saved: contentOf(current),
         draft: contentOf(current),
         status: IDLE,
+        relationsToRemove: [],
         publishWanted: null,
         secretsFound: null,
       });
@@ -1225,10 +1246,14 @@ export function forkKeepsDraft(state: AutosaveState): boolean {
 }
 
 /**
- * 付いている関係を変えられるか。根拠の文は保存した下書きと照らすので、保存していない入力があるか、ほかの要求を送っている間は変えられない
+ * 付いている関係を外せるか。根拠の文は保存した下書きと照らすので、保存していない入力があるか、ほかの要求を送っている間は外せない。
+ * 公開できたかを確かめるまでも外せない（公開中の版に付いているのが、外す前の関係かが分からず、外したことを公開していない変更として残せない）
  */
-export const canChangeRelations = (state: AutosaveState): boolean =>
-  state.note.id !== null && state.status.kind === 'idle' && !unsaved(state);
+export const canRemoveRelation = (state: AutosaveState): boolean =>
+  state.note.id !== null &&
+  state.status.kind === 'idle' &&
+  !unsaved(state) &&
+  state.publishTrouble?.kind !== 'unknown';
 
 /** 入力が止まるのを待っている（このあいだ画面はタイマーを動かす） */
 export function waitingToSave(state: AutosaveState): boolean {

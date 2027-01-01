@@ -21,6 +21,8 @@ const LAWS: Record<string, (fact: Fact) => boolean> = {
     (label === null && storedAtVersion === null && after === '空'),
   // 「保存済み」と出すなら、付いているとする関係も、画面が指すバージョンのとおり
   付いている関係は本当: ({ label, relationsTrue }) => label !== 'saved' || relationsTrue !== false,
+  // 外すと選んだ関係が付いたままなら、「保存済み」と出さない
+  外す操作を失わない: ({ label, removalPending }) => label !== 'saved' || !removalPending,
   // ほかで書かれていないのに、自分の保存と食い違ったとして止めない
   食い違いは本当: ({ label, othersWrote }) => othersWrote || label !== 'stopped',
   見ていない内容を上書きしない: ({ sent }) => sent?.baseSeen !== false,
@@ -217,6 +219,21 @@ const SCOPES: Scope[] = [
       '公開を確定する',
     ],
     depth: 8,
+  },
+  {
+    name: 'ほかの画面が関係を付ける間に外す',
+    opening: '関係の付いたノート',
+    moves: [
+      '「甲」と書く',
+      ...NETWORK,
+      '付いている関係を外す',
+      'ほかの画面が、関係を付ける',
+      'ほかの画面が「丁」と保存する',
+      '「上書きする」を押す',
+      '「最新の内容を読み込む」を押す',
+      '読み込む内容が届く',
+    ],
+    depth: 9,
   },
   {
     name: 'ほかの人と交代で書く',
@@ -416,6 +433,20 @@ oracleProperty({
         const { relationIds } = state.target;
         return event.type === 'saved'
           ? { ...next, state: { ...next.state, target: { ...next.state.target, relationIds } } }
+          : next;
+      }),
+    },
+    {
+      name: '送れなかったか先に書かれた関係の解除を忘れる',
+      law: '外す操作を失わない',
+      history: { enumerated: 'ほかの画面が関係を付ける間に外す' },
+      driver: broken((state, event) => {
+        const next = transition(state, event);
+        return event.type === 'conflicted' || event.type === 'failed'
+          ? {
+              state: { ...next.state, relationsToRemove: [], status: { kind: 'idle' } },
+              save: null,
+            }
           : next;
       }),
     },

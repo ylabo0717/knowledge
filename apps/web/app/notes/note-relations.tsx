@@ -15,7 +15,7 @@ import type { DraftRelation } from '../../lib/api';
 import {
   type AutosaveEvent,
   type AutosaveState,
-  canChangeRelations,
+  canRemoveRelation,
   createdNote,
 } from '../../lib/autosave';
 import { actionButton, actions, alert, hint } from '../styles';
@@ -25,7 +25,7 @@ import { useDraftRelations } from './publish-dialog';
 /**
  * 書く画面で、下書きに付いているほかのノートとの関係を確かめて外すダイアログ。関係がなければ、開くボタンも出さない。
  * 根拠の文は、いまの下書きと相手の公開中の版にあるかを照らして出すので、開いたときに保存していない入力を保存する。
- * 外すのは下書きだけで、公開するまで読者の見え方は変わらない。変更は保存と同じ枠で送る（lib/autosave.ts の changeRelations）。
+ * 外すのは下書きだけで、公開するまで読者の見え方は変わらない。変更は保存と同じ枠で送る（lib/autosave.ts の removeRelation）。
  * 保存に失敗したか、ほかの画面で書かれていたら、わけと次の操作を画面に出すので、ダイアログは閉じる
  */
 export function NoteRelations({
@@ -81,16 +81,25 @@ function RelationList({
 }) {
   const t = useTranslations('Relations');
   const relationText = useRelationText();
-  const read = useDraftRelations(createdNote(state), state.target.relationIds);
-  // 外したあとの読み直しを待つ間も、残りの一覧を見せておく
-  const [shown, setShown] = useState<readonly DraftRelation[] | null>(null);
-  if (read?.kind === 'ready' && read.value !== shown) setShown(read.value);
-  const rows = shown?.filter(({ id }) => state.target.relationIds.includes(id));
+  const { relationIds } = state.target;
+  const read = useDraftRelations(createdNote(state), relationIds);
+  // 外したあとの読み直しを待つ間も、残りの一覧を見せておく。画面を開いたあとにほかで付いた関係は relationIds にまだないので、
+  // relationIds にないだけでは隠さず、読んだあとに relationIds からなくなったものだけを除く
+  const [shown, setShown] = useState<{
+    relations: readonly DraftRelation[];
+    ids: readonly string[];
+  } | null>(null);
+  if (read?.kind === 'ready' && read.value !== shown?.relations)
+    setShown({ relations: read.value, ids: relationIds });
+  const count = relationIds.length;
+  const rows =
+    count === 0
+      ? []
+      : shown?.relations.filter(({ id }) => relationIds.includes(id) || !shown.ids.includes(id));
 
   // 外すと押したボタンが消えるので、次の「外す」に、なければ前の「外す」か一覧にフォーカスを移す
   const root = useRef<HTMLDivElement>(null);
   const removed = useRef(-1);
-  const count = state.target.relationIds.length;
   // biome-ignore lint/correctness/useExhaustiveDependencies: 外れて件数が変わったときに移す
   useEffect(() => {
     const buttons = root.current?.querySelectorAll('button') ?? [];
@@ -112,6 +121,8 @@ function RelationList({
         <p role="status" className={`m-0 ${hint}`}>
           {t('loading')}
         </p>
+      ) : rows.length === 0 ? (
+        <p className="m-0">{t('none')}</p>
       ) : (
         <ul className="m-0 grid list-none gap-5 p-0">
           {rows.map((relation, index) => {
@@ -126,10 +137,10 @@ function RelationList({
                 <Button
                   size="small"
                   aria-label={t('remove', { relation: text })}
-                  disabled={!canChangeRelations(state)}
+                  disabled={!canRemoveRelation(state)}
                   onClick={() => {
                     removed.current = index;
-                    fire({ type: 'changeRelations', changes: { remove: [id] } });
+                    fire({ type: 'removeRelation', id });
                   }}
                 >
                   {t('removeShort')}
@@ -143,7 +154,6 @@ function RelationList({
           })}
         </ul>
       )}
-      {count === 0 && <p className="m-0">{t('none')}</p>}
     </div>
   );
 }
