@@ -42,7 +42,7 @@ import { actionButton, actions, alert, badge, hint, outdatedBadge, textLink } fr
 import { SectionRetry } from './[id]/section';
 import { useRelationText } from './draft-relations';
 import { Evidence } from './note-relations';
-import { Decided, TextChange } from './suggestion-parts';
+import { Decided, suggestionList, TextChange } from './suggestion-parts';
 
 /** 下書きに入れずに閉じる操作の、途中と失敗 */
 type Closing = 'sending' | { message: string; loginRequired: boolean };
@@ -205,7 +205,7 @@ export function NoteSuggestions({
                   </SectionRetry>
                 )}
                 {shown.length > 0 ? (
-                  <ul className="m-0 grid min-h-0 list-none grid-cols-[minmax(0,1fr)] content-start gap-6 overflow-y-auto overscroll-contain p-0">
+                  <ul className={suggestionList}>
                     {shown.map((row) => {
                       const { id } = row.suggestion;
                       const closed = closing[id];

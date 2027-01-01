@@ -98,10 +98,13 @@ export function SuggestEdit({
       router.refresh();
       return;
     }
-    const failure = requestFailure(error, t('unsettled'), errorText);
-    const refused = isDefinedError(error) && REFUSED.find((code) => code === error.code);
-    setSending(refused ? { ...failure, message: t(`refused.${refused}`) } : failure);
-    if (refused === 'REVISION_CHANGED') router.refresh();
+    setSending(
+      requestFailure(error, t('unsettled'), (refusal) => {
+        const code = REFUSED.find((known) => known === refusal.code);
+        return code ? t(`refused.${code}`) : errorText(refusal);
+      }),
+    );
+    if (isDefinedError(error) && error.code === 'REVISION_CHANGED') router.refresh();
   };
 
   return (

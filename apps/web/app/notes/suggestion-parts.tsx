@@ -3,6 +3,10 @@
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef } from 'react';
 
+/** ダイアログの中の提案の一覧。題と「閉じる」を残して、一覧だけを縦に送る */
+export const suggestionList =
+  'm-0 grid min-h-0 list-none grid-cols-[minmax(0,1fr)] content-start gap-6 overflow-y-auto overscroll-contain p-0';
+
 /** 文をどう直すか。before と after は、直す文の前後の文字 */
 export function TextChange({
   before,

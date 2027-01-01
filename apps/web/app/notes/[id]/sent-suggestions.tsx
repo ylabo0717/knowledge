@@ -19,25 +19,24 @@ import { useCheck } from '../../../lib/use-check';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { Failure } from '../../failure-message';
 import { actionButton, actions, badge, hint } from '../../styles';
-import { Decided, TextChange } from '../suggestion-parts';
+import { Decided, suggestionList, TextChange } from '../suggestion-parts';
 import { SectionRetry } from './section';
 
 /**
  * 読む画面の題の下の「送った修正提案」。自分が読者としてこのノートに送った案と結果を見て、まだ決められていない案を取り下げる。
- * 書き手が決めた結果がすぐ見えるよう、開くたびに読み直す
+ * 閉じると中身が外れるので、開くたびに読み直し、書き手が決めた結果がすぐ見える
  */
 export function SentSuggestions({ noteId }: { noteId: string }) {
   const t = useTranslations('SentSuggestions');
-  const [opening, setOpening] = useState(0);
   return (
-    <Dialog onOpenChange={(open) => open && setOpening((n) => n + 1)}>
+    <Dialog>
       <DialogTextTrigger className={actionButton}>
         <CompareIcon />
         {t('open')}
       </DialogTextTrigger>
       <DialogContent>
         <DialogTitle>{t('title')}</DialogTitle>
-        <SentList key={opening} noteId={noteId} />
+        <SentList noteId={noteId} />
         <div className={`${actions} justify-end`}>
           <DialogClose>{t('close')}</DialogClose>
         </div>
@@ -69,7 +68,7 @@ function SentList({ noteId }: { noteId: string }) {
     );
   }
   return (
-    <ul className="m-0 grid min-h-0 list-none grid-cols-[minmax(0,1fr)] content-start gap-6 overflow-y-auto overscroll-contain p-0">
+    <ul className={suggestionList}>
       {check.value.suggestions.map((suggestion) => (
         <Sent key={suggestion.id} noteId={noteId} initial={suggestion} />
       ))}

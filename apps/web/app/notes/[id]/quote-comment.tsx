@@ -4,6 +4,7 @@ import { COMMENT_QUOTE_LIMITS } from '@knowledge/contract';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import {
+  type ComponentProps,
   createContext,
   type Dispatch,
   type ReactNode,
@@ -183,28 +184,19 @@ export function QuoteButton({
         {passage &&
           (isQuotable(passage.quote) ? (
             <div className="flex gap-1">
-              <Button
-                size="small"
-                className="shadow-md pointer-coarse:min-h-10"
+              <FloatingButton
                 title={t('hint', { shortcut: SHORTCUT })}
                 aria-keyshortcuts={SHORTCUT}
-                onMouseDown={(event) => event.preventDefault()}
                 onClick={() => start(passage.quote)}
               >
                 <CommentIcon />
                 {t('comment')}
-              </Button>
+              </FloatingButton>
               {suggestable && (
-                <Button
-                  size="small"
-                  className="shadow-md pointer-coarse:min-h-10"
-                  title={tSuggest('hint')}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => suggest(suggestable)}
-                >
+                <FloatingButton title={tSuggest('hint')} onClick={() => suggest(suggestable)}>
                   <PenIcon />
                   {tSuggest('open')}
-                </Button>
+                </FloatingButton>
               )}
             </div>
           ) : (
@@ -235,6 +227,16 @@ export function QuoteButton({
     </>
   );
 }
+
+/** 選んだ文のそばに浮かべるボタン。押しても、本文の選択を外さない */
+const FloatingButton = (props: Omit<ComponentProps<typeof Button>, 'className' | 'size'>) => (
+  <Button
+    size="small"
+    className="shadow-md pointer-coarse:min-h-10"
+    onMouseDown={(event) => event.preventDefault()}
+    {...props}
+  />
+);
 
 const isQuotable = ({ exact }: Pick<CommentQuote, 'exact'>) =>
   exact.length <= COMMENT_QUOTE_LIMITS.exact;
