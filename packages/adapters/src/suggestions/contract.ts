@@ -115,7 +115,7 @@ export function describeSuggestionRepository(
       expect((await repository.find(noteId, id))?.status).toBe('applied');
     });
 
-    it('関係の案も同じ中身なら見つけ、下書きに関係を付けるのと同時に閉じる', async () => {
+    it('関係の案も、相手の版を除いて同じ中身なら見つけ、下書きに関係を付けるのと同時に閉じる', async () => {
       const { repository, notes, viewer, noteId, newNote, suggestion } = await setup();
       const relation = {
         kind: 'exception_to' as const,
@@ -128,11 +128,19 @@ export function describeSuggestionRepository(
       if ('kind' in saved) throw new Error('関係の案を足せない');
       expect(saved.content).toEqual(content);
       let seen: ExistingSuggestions | undefined;
-      await repository.create(noteId, structuredClone(content), (_, existing) => {
-        seen = existing;
-        return { kind: 'stop' };
-      });
-      expect(seen?.same).toEqual([saved]);
+      // 相手が公開し直されただけなら、見送った案をまた出させない。根拠の文が違えば別の案
+      const republished = { ...relation.target, revision: 2 };
+      for (const [target, same] of [
+        [republished, [saved]],
+        [{ ...republished, evidence: '別の文' }, []],
+      ] as const) {
+        const again: SuggestionContent = { kind: 'relation', relation: { ...relation, target } };
+        await repository.create(noteId, again, (_, existing) => {
+          seen = existing;
+          return { kind: 'stop' };
+        });
+        expect(seen?.same).toEqual(same);
+      }
 
       const relations = [{ id: uuidV7Ids.newId(), ...relation }];
       const deps = { notes, ids: uuidV7Ids, clock: { now: () => at(9) } };

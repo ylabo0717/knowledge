@@ -46,7 +46,9 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
     return this.db.transaction(async (tx) => {
       const note = isUuid(noteId) ? await lockNoteForSuggestion(tx, noteId) : null;
       const inThisNote = eq(noteSuggestions.noteId, noteId);
-      const sameContent = sql`${noteSuggestions.content} = ${JSON.stringify(content)}::jsonb`;
+      // 関係の案は、相手が公開し直されただけなら同じ案とみなす。本文の修正にはこの場所がないので、そのまま比べる
+      const revision = sql`'{relation,target,revision}'`;
+      const sameContent = sql`${noteSuggestions.content} #- ${revision} = ${JSON.stringify(content)}::jsonb #- ${revision}`;
       const same = note ? await select(tx, and(inThisNote, sameContent)) : [];
       const open = note
         ? await tx.$count(noteSuggestions, and(inThisNote, eq(noteSuggestions.status, 'open')))

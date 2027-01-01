@@ -11,6 +11,15 @@ import type {
 import type { MemoryNoteRepository } from '../notes/memory.js';
 import type { MemoryUserRepository, SuggestionRow } from '../users/memory.js';
 
+/** 関係の案から、出した側が読んだ相手の版を除いたもの。本文の修正はそのまま */
+const withoutRevision = (content: SuggestionContent) =>
+  content.kind === 'text'
+    ? content
+    : {
+        ...content,
+        relation: { ...content.relation, target: { ...content.relation.target, revision: null } },
+      };
+
 /** メモリーに持つ修正提案。テストや手元の試行で使う */
 export class MemorySuggestionRepository implements SuggestionRepository {
   private readonly rows: SuggestionRow[];
@@ -29,7 +38,9 @@ export class MemorySuggestionRepository implements SuggestionRepository {
   ): Promise<Suggestion | R> {
     const all = this.from(noteId, null);
     const decided = decide(this.notes.forSuggestion(noteId), {
-      same: all.filter((suggestion) => isDeepStrictEqual(suggestion.content, content)),
+      same: all.filter((suggestion) =>
+        isDeepStrictEqual(withoutRevision(suggestion.content), withoutRevision(content)),
+      ),
       open: all.filter(({ status }) => status === 'open').length,
     });
     if ('kind' in decided) return decided;
