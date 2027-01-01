@@ -1,16 +1,12 @@
 import { shots } from './shots.ts';
 
-shots('diagrams', async ({ page, main, t, sample, newNote, status, shoot }) => {
+shots('diagrams', async ({ page, main, t, sample, writeNote, status, sideBySide, shoot }) => {
   const { mermaid, shapes } = sample.writing;
   const words = t.BodyEditor;
   await page.setViewportSize({ width: 1280, height: 900 });
-  await newNote(sample.article.title);
-  const editor = main.locator('.cm-editor');
-  await editor.click();
-  await page.keyboard.insertText(mermaid);
+  const editor = await writeNote(mermaid);
   await status('saved').waitFor();
-  const side = main.getByRole('button', { name: words.sideBySide });
-  await side.click();
+  await sideBySide(true);
   const figure = main.locator('.note-body .mermaid');
   await figure.locator('svg').first().waitFor();
   await shoot(
@@ -19,12 +15,10 @@ shots('diagrams', async ({ page, main, t, sample, newNote, status, shoot }) => {
     [editor.locator('.cm-line').first(), figure],
     8,
   );
-  await side.click();
+  await sideBySide(false);
 
   await page.setViewportSize({ width: 900, height: 600 });
-  await newNote(sample.article.title);
-  await editor.click();
-  await page.keyboard.insertText(`${sample.article.lead}\n\n`);
+  await writeNote(`${sample.article.lead}\n\n`);
   const draw = main.getByRole('button', { name: words.diagram.draw });
   await shoot('button', main, [draw]);
 
@@ -35,7 +29,7 @@ shots('diagrams', async ({ page, main, t, sample, newNote, status, shoot }) => {
   const frame = page.frameLocator(`iframe[title="${words.diagram.editor}"]`);
   const palette = frame.locator('.geSidebarContainer').first();
   const canvas = frame.locator('.geDiagramContainer');
-  const [first, second] = shapes;
+  const { first, second } = shapes;
   await palette.locator('a.geItem').first().click();
   const shape = canvas.locator('rect[fill="#ffffff"]');
   await shape.dblclick();

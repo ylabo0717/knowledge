@@ -1,14 +1,11 @@
 import sharp from 'sharp';
 import { shots } from './shots.ts';
 
-shots('markdown', async ({ page, main, t, sample, newNote, status, shoot }) => {
-  const { title, lead, markdown, link } = sample.article;
+shots('markdown', async ({ page, main, t, sample, writeNote, status, shoot }) => {
+  const { lead, markdown, link } = sample.article;
   // 候補の一覧がボタンの下に開く高さにする
   await page.setViewportSize({ width: 900, height: 1000 });
-  await newNote(title);
-  const editor = main.locator('.cm-editor');
-  await editor.click();
-  await page.keyboard.insertText(`${lead}\n\n`);
+  const editor = await writeNote(`${lead}\n\n`);
   const insert = editor.getByRole('button', { name: t.BodyEditor.insert });
   await insert.click();
   await shoot('insert', main, [insert, page.getByRole('listbox')]);
@@ -40,9 +37,7 @@ shots('markdown', async ({ page, main, t, sample, newNote, status, shoot }) => {
   await page.route(`**${image.url}`, (route) =>
     route.fulfill({ contentType: 'image/png', body: picture }),
   );
-  await newNote(title);
-  await editor.click();
-  await page.keyboard.insertText(`${lead}\n\n${url}`);
+  await writeNote(`${lead}\n\n${url}`);
   await status('saved').waitFor();
   // プレビューは、開いたときにあったノートのカードを取るので、作ったばかりのノートは開き直す
   await page.reload();

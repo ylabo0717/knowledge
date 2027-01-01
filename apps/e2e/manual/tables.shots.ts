@@ -1,13 +1,10 @@
 import { shots } from './shots.ts';
 
-shots('tables', async ({ page, main, t, sample, newNote, status, shoot }) => {
+shots('tables', async ({ page, main, t, sample, writeNote, status, shoot }) => {
   const { cells } = sample.writing;
   const words = t.BodyEditor;
   await page.setViewportSize({ width: 900, height: 620 });
-  await newNote(sample.article.title);
-  const editor = main.locator('.cm-editor');
-  await editor.click();
-  await page.keyboard.insertText(`${sample.article.lead}\n\n`);
+  const editor = await writeNote(`${sample.article.lead}\n\n`);
   // 表計算ソフトは、セルをタブで区切った文字と HTML の表の両方で渡す
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.evaluate((rows) => {

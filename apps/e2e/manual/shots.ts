@@ -29,6 +29,12 @@ interface Stage {
   confirm(): Promise<void>;
   /** 新しいノートを書く画面を開いて題を入れ、題の欄を返す */
   newNote(title: string): Promise<Locator>;
+  /** 新しいノートに見本の題と markdown を書き、エディターを返す */
+  writeNote(markdown: string): Promise<Locator>;
+  /** 本文のカーソルの所に画像を添付し、保存を待って「画像を編集」を返す */
+  attachImage(image: Buffer): Promise<Locator>;
+  /** 「横に並べる」を on にし、そのボタンを返す。人ごとに覚えるので、いまの状態を見てから押す */
+  sideBySide(on: boolean): Promise<Locator>;
   /** 書く画面の、保存の状態の知らせ */
   status(state: keyof (typeof ja)['Editor']['status']): Locator;
   /**
@@ -123,6 +129,15 @@ export function shots(
       };
       await call(page, 'PATCH', '/me', { data });
       await chooseLocale(page, locale);
+      const newNote: Stage['newNote'] = async (title) => {
+        await page.goto('/notes/new');
+        const box = page.getByRole('textbox', { name: t.Editor.title });
+        await box.fill(title);
+        await page.waitForURL(/\/edit$/);
+        return box;
+      };
+      const status: Stage['status'] = (state) =>
+        page.getByRole('status').filter({ hasText: new RegExp(`^${t.Editor.status[state]}`) });
       const notes: string[] = [];
       try {
         for (const note of sample.notes) notes.push(await published(writer, note));
@@ -145,15 +160,33 @@ export function shots(
             await call(page, 'PATCH', '/me', { data: { locale } });
             await chooseLocale(page, locale);
           },
-          async newNote(title) {
-            await page.goto('/notes/new');
-            const box = page.getByRole('textbox', { name: t.Editor.title });
-            await box.fill(title);
-            await page.waitForURL(/\/edit$/);
-            return box;
+          newNote,
+          async writeNote(markdown) {
+            await newNote(sample.article.title);
+            const editor = main.locator('.cm-editor');
+            await editor.click();
+            await page.keyboard.insertText(markdown);
+            return editor;
           },
-          status: (state) =>
-            page.getByRole('status').filter({ hasText: new RegExp(`^${t.Editor.status[state]}`) }),
+          async attachImage(image) {
+            const chosen = page.waitForEvent('filechooser');
+            await main.getByRole('button', { name: t.BodyEditor.attach }).click();
+            await (await chosen).setFiles({
+              name: 'booking-page.png',
+              mimeType: 'image/png',
+              buffer: image,
+            });
+            const edit = main.getByRole('button', { name: t.BodyEditor.photo.edit });
+            await edit.waitFor();
+            await status('saved').waitFor();
+            return edit;
+          },
+          async sideBySide(on) {
+            const side = main.getByRole('button', { name: t.BodyEditor.sideBySide });
+            if ((await side.getAttribute('aria-pressed')) !== String(on)) await side.click();
+            return side;
+          },
+          status,
           async shoot(name, area, marks, margin = 20) {
             await Promise.all(marks.map((target) => target.waitFor()));
             // 周りの余白に、上に貼り付くヘッダーの切れ端が入らない所まで送る

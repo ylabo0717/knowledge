@@ -66,7 +66,7 @@ export const samples = {
       code: '```ts:rate.ts\nconst used = 15;\nconst rate = used / 20;\n```\n\n利用率は $r = u / n$ で求めます。\n\n$$\nr = \\frac{15}{20} = 0.75\n$$\n\n集計は週に 1 回です[^1]。\n\n[^1]: 毎週月曜の朝に集計します。',
       mermaid:
         '```mermaid\nflowchart TD\n  A[空きを確認] --> B{空いている?}\n  B -->|はい| C[予約する]\n  B -->|いいえ| D[別の時間を探す]\n```',
-      shapes: ['申し込み', '確認'],
+      shapes: { first: '申し込み', second: '確認' },
       imageText: 'ここを押す',
     },
     comments: {
@@ -173,7 +173,7 @@ export const samples = {
       code: '```ts:rate.ts\nconst used = 15;\nconst rate = used / 20;\n```\n\nThe usage rate is $r = u / n$.\n\n$$\nr = \\frac{15}{20} = 0.75\n$$\n\nWe count once a week[^1].\n\n[^1]: Every Monday morning.',
       mermaid:
         '```mermaid\nflowchart TD\n  A[Check the calendar] --> B{Is it free?}\n  B -->|Yes| C[Book it]\n  B -->|No| D[Find another time]\n```',
-      shapes: ['Request', 'Review'],
+      shapes: { first: 'Request', second: 'Review' },
       imageText: 'Select this',
     },
     comments: {

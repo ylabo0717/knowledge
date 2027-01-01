@@ -1,26 +1,14 @@
 import { shots } from './shots.ts';
 
-shots('edit-image', async ({ page, main, t, sample, newNote, status, shoot }) => {
+shots('edit-image', async ({ page, main, t, sample, writeNote, attachImage, shoot }) => {
   const words = t.BodyEditor;
   // 編集する画像。何が写っていてもよいので、トップの画面を使う
   await page.setViewportSize({ width: 1000, height: 560 });
   await page.goto('/');
   const image = await page.screenshot();
   await page.setViewportSize({ width: 900, height: 600 });
-  await newNote(sample.article.title);
-  const editor = main.locator('.cm-editor');
-  await editor.click();
-  await page.keyboard.insertText(`${sample.article.lead}\n\n`);
-  const chosen = page.waitForEvent('filechooser');
-  await main.getByRole('button', { name: words.attach }).click();
-  await (await chosen).setFiles({
-    name: 'booking-page.png',
-    mimeType: 'image/png',
-    buffer: image,
-  });
-  const edit = editor.getByRole('button', { name: words.photo.edit });
-  await edit.waitFor();
-  await status('saved').waitFor();
+  await writeNote(`${sample.article.lead}\n\n`);
+  const edit = await attachImage(image);
   await shoot('button', main, [edit]);
 
   await page.setViewportSize({ width: 1100, height: 800 });

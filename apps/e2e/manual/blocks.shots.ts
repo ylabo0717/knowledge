@@ -1,20 +1,15 @@
 import { shots } from './shots.ts';
 
-shots('blocks', async ({ page, main, t, sample, newNote, status, shoot }) => {
+shots('blocks', async ({ page, main, t, sample, writeNote, status, sideBySide, shoot }) => {
   const { blocks, code } = sample.writing;
-  const words = t.BodyEditor;
   // 左に書き方、右に表示を並べて見せる
   await page.setViewportSize({ width: 1280, height: 900 });
-  const preview = main.getByRole('region', { name: words.preview });
-  const body = preview.locator('.note-body');
+  const body = main.getByRole('region', { name: t.BodyEditor.preview }).locator('.note-body');
   /** 本文を書き、プレビューを横に並べる */
   const write = async (markdown: string) => {
-    await newNote(sample.article.title);
-    await main.locator('.cm-editor').click();
-    await page.keyboard.insertText(markdown);
+    await writeNote(markdown);
     await status('saved').waitFor();
-    const side = main.getByRole('button', { name: words.sideBySide });
-    if ((await side.getAttribute('aria-pressed')) !== 'true') await side.click();
+    await sideBySide(true);
   };
   const both = main.locator('.note-body-side');
 
