@@ -17,6 +17,7 @@ vi.mock('../lib/api', () => ({
         requests: Array.from({ length: api.requests }, (_, i) => ({
           id: `r-${i}`,
           operation: 'notes.publish',
+          note: { number: i + 1, title: '手順' },
           tokenName: 'エージェント',
           expiresAt: '2026-12-22T01:30:00Z',
         })),

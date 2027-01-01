@@ -89,6 +89,10 @@ export class PostgresOperationRequestRepository implements OperationRequestRepos
         operation: operationRequests.operation,
         token: TOKEN,
         expiresAt: operationRequests.expiresAt,
+        // 入力には大きい内容も入るので、全部は読み出さない
+        targetId: sql<
+          string | null
+        >`coalesce(${operationRequests.input} #>> '{params,id}', ${operationRequests.input} ->> 'id')`,
       })
       .from(operationRequests)
       .innerJoin(apiTokens, eq(apiTokens.id, operationRequests.tokenId))

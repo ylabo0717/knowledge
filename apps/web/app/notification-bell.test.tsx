@@ -238,18 +238,20 @@ it('同じノートの通知が複数あっても、押した行だけ既読に�
 it('待っている AI からの依頼を、すべて既読にしても残し、開いたときと 1 分ごとに読み直す', async () => {
   const waiting = { tokenName: 'エージェント', expiresAt: '2026-12-22T01:30:00Z' };
   api.requests = [
-    { id: 'r-1', operation: 'notes.publish', ...waiting },
-    { id: 'r-2', operation: 'me.exportZip', ...waiting },
+    { id: 'r-1', operation: 'notes.publish', note: { number: 12, title: '手順' }, ...waiting },
+    { id: 'r-2', operation: 'me.exportZip', note: null, ...waiting },
+    { id: 'r-3', operation: 'notes.publish', note: { number: 13, title: '' }, ...waiting },
   ];
   await act(async () => vi.advanceTimersByTime(RECOUNT_MS));
-  expect(bell()?.getAttribute('aria-label')).toBe('通知（未読 1 件、AI からの依頼 2 件）');
+  expect(bell()?.getAttribute('aria-label')).toBe('通知（未読 1 件、AI からの依頼 3 件）');
   await act(async () => bell()?.click());
   const request = (id = 'r-1') => document.querySelector(`a[href="/requests/${id}"]`)?.textContent;
-  expect(request()).toMatch(/^ノートを公開「エージェント」からの依頼/);
-  // 同じトークンからの依頼でも、何をするかで見分けられる
+  expect(request()).toMatch(/^ノートを公開#12 手順「エージェント」からの依頼/);
+  // 同じトークンからの依頼でも、何をするかと、どのノートかで見分けられる
+  expect(request('r-3')).toMatch(/^ノートを公開#13 無題「エージェント」からの依頼/);
   expect(request('r-2')).toMatch(/^自分のノートの ZIP を渡す「エージェント」からの依頼/);
   await act(async () => button('すべて既読にする')?.click());
-  expect(bell()?.getAttribute('aria-label')).toBe('通知（AI からの依頼 2 件）');
+  expect(bell()?.getAttribute('aria-label')).toBe('通知（AI からの依頼 3 件）');
   expect(request()).toBeDefined();
   api.requests = [];
   await act(async () => vi.advanceTimersByTime(RECOUNT_MS));
@@ -262,6 +264,7 @@ it('開いたときに、待っている依頼を読み直す', async () => {
     {
       id: 'r-1',
       operation: 'notes.publish',
+      note: null,
       tokenName: 'エージェント',
       expiresAt: '2026-12-22T01:30:00Z',
     },

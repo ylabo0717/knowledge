@@ -6032,6 +6032,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect({ readers, coEditors }).toEqual({ readers: [reader], coEditors: [f.other] });
         expect(await f.repository.findDraftHead(c.id)).toMatchObject({
           id: c.id,
+          number: (await f.repository.findById(c.id))?.number,
           ownerId: f.owner.id,
           coEditors: [f.other],
           deletedAt: null,

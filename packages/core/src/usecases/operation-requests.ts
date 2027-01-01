@@ -1,4 +1,10 @@
-import type { SessionViewer, TokenViewer, Viewer } from '../domain/note.js';
+import {
+  canReadDraft,
+  type DraftHead,
+  type SessionViewer,
+  type TokenViewer,
+  type Viewer,
+} from '../domain/note.js';
 import {
   OPERATION_REQUEST_KEPT_MS,
   OPERATION_REQUEST_TTL_MS,
@@ -66,12 +72,35 @@ export async function findOperationRequest(
 /** 一度に見せる、待っている依頼の数 */
 const WAITING_LIMIT = 100;
 
-/** 本人がまだ実行していない、いま実行できる依頼。新しい順。見せるのは本人の画面だけで、トークンには渡さない */
-export const listWaitingRequests = (
-  { operationRequests, clock }: Deps,
+/**
+ * 本人がまだ実行していない、期限の切れていない依頼。新しい順。見せるのは本人の画面だけで、トークンには渡さない。
+ * ノートの操作には、どのノートかを付ける（同じ AI が何件も公開を頼むと、操作と期限だけでは見分けられない）。
+ * 本人のものでも共同編集しているものでもないノートは、あることも知らせないので null にする
+ */
+export async function listWaitingRequests(
+  {
+    operationRequests,
+    clock,
+    notes,
+  }: Deps & {
+    notes: { findDraftHead(id: string): Promise<DraftHead | null> };
+  },
   viewer: SessionViewer,
-): Promise<WaitingOperationRequest[]> =>
-  operationRequests.listWaiting(viewer.userId, clock.now(), WAITING_LIMIT);
+): Promise<(WaitingOperationRequest & { note: Pick<DraftHead, 'number' | 'title'> | null })[]> {
+  const waiting = await operationRequests.listWaiting(viewer.userId, clock.now(), WAITING_LIMIT);
+  return Promise.all(
+    waiting.map(async (request) => {
+      const { operation, targetId } = request;
+      const note =
+        operation.startsWith('notes.') && targetId !== null
+          ? await notes.findDraftHead(targetId)
+          : null;
+      // 完全に削除する依頼の対象は、持ち主だけが読めるゴミ箱のノート
+      const shown = note !== null && (note.ownerId === viewer.userId || canReadDraft(note, viewer));
+      return { ...request, note: shown ? { number: note.number, title: note.title } : null };
+    }),
+  );
+}
 
 /**
  * まだ実行していない依頼を取り消し、いまの状態を返す。もう実行したものは変えない。

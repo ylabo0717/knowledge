@@ -4240,12 +4240,14 @@ export const operationRequest = z.object({
 });
 
 /** 本人がまだ実行していない依頼。どの画面からも気づいて開けるよう、画面が並べる */
-export const waitingOperationRequest = operationRequest.pick({
-  id: true,
-  operation: true,
-  tokenName: true,
-  expiresAt: true,
-});
+export const waitingOperationRequest = operationRequest
+  .pick({ id: true, operation: true, tokenName: true, expiresAt: true })
+  .extend({
+    note: z
+      .object({ number: z.int(), title: z.string() })
+      .nullable()
+      .describe('対象のノート（番号とタイトル）。ノートの操作でないか、読めないノートなら null'),
+  });
 
 /** 本人に見せる、依頼の対象のいまの中身の 1 行 */
 export const operationRequestTarget = z.object({
@@ -6505,7 +6507,7 @@ export const contract = {
         method: 'GET',
         path: '/operation-requests',
         summary: '待っている依頼',
-        description: `自分あての依頼のうち、いま実行できるもの（pending）を、新しい順に 100 件まで返す。実行したもの、取り消したもの、期限が切れたもの、依頼したトークンが失効したものは入れない。${SESSION_ONLY}`,
+        description: `自分あての依頼のうち、いま実行できるもの（pending）を、新しい順に 100 件まで返す。実行したもの、取り消したもの、期限が切れたもの、依頼したトークンが失効したもの、管理者でなくなった人の管理者の操作は入れない。${SESSION_ONLY}`,
         tags: ['operation-requests'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

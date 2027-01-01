@@ -309,10 +309,10 @@ export class MemoryNoteRepository implements NoteRepository {
   }
 
   async findDraftHead(id: string): Promise<DraftHead | null> {
-    const draft = await this.findDraft(id);
-    if (draft === null) return null;
-    const { title, ownerId, coEditors, deletedAt } = draft;
-    return { id: draft.id, title, ownerId, coEditors, deletedAt };
+    const row = this.lock(id);
+    if (!row) return null;
+    const { title, ownerId, coEditors, deletedAt } = this.draftOf(row);
+    return { id: row.id, number: row.number, title, ownerId, coEditors, deletedAt };
   }
 
   /** 持ち主が指定した人（読める人か共同編集者）。ユーザー名の順 */

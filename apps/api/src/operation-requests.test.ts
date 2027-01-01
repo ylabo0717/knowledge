@@ -944,8 +944,13 @@ describe('トークンからの依頼（/operation-requests）', () => {
       });
       const waiting = (who: string) => s.ok(s.call('GET', '/operation-requests', who));
       const { id, tokenName, expiresAt } = asked;
+      // ノートの操作だけに、どのノートかを付ける。管理者が見られるだけのノートや、ユーザーの ID では付けない
+      const about = operation.startsWith('notes.') && operation !== 'notes.exportZip';
+      const note = about
+        ? { number: expect.any(Number), title: (target[0] as { value: string }).value }
+        : null;
       expect(await waiting(alice.cookie)).toEqual({
-        requests: [{ id, operation, tokenName, expiresAt }],
+        requests: [{ id, operation, tokenName, expiresAt, note }],
       });
       const other = await s.user('dave', 'admin');
       expect(await waiting(other.cookie)).toEqual({ requests: [] });
@@ -1010,7 +1015,13 @@ describe('トークンからの依頼（/operation-requests）', () => {
         const { seen } = await s.review(alice.cookie, id);
         const admin = await s.user('frank', 'admin');
         const role = { role: 'member' };
+        const waiting = async () =>
+          (await s.ok(s.call('GET', '/operation-requests', alice.cookie))).requests.map(
+            (request: { id: string }) => request.id,
+          );
+        expect(await waiting()).toEqual([id]);
         await s.ok(s.call('PATCH', `/admin/users/${alice.userId}`, admin.cookie, role));
+        expect(await waiting()).toEqual([]);
         expect(await s.review(alice.cookie, id)).toMatchObject({
           target: [],
           seen: null,

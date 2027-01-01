@@ -79,7 +79,7 @@ function oneRequest(now: () => Date) {
         request.saved.state === 'pending' &&
         request.token.revokedAt === null &&
         at < expiresAt;
-      return (waiting ? [copy()] : []).slice(0, limit);
+      return (waiting ? [{ ...copy(), targetId: null }] : []).slice(0, limit);
     },
     cancel: async () => {
       if (request.saved.state === 'pending') request.saved = { state: 'cancelled' };
@@ -256,7 +256,10 @@ oracleProperty({
       );
       const listed: string[] = [];
       for (const userId of ['u-1', 'u-2']) {
-        for (const { id } of await listWaitingRequests(deps, session(userId)))
+        for (const { id } of await listWaitingRequests(
+          { ...deps, notes: { findDraftHead: async () => null } },
+          session(userId),
+        ))
           listed.push(`${userId}:${id}`);
       }
       const received: Record<string, unknown> = {};
