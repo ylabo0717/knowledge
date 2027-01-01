@@ -38,6 +38,10 @@ const WITHOUT_CONFIRM: Record<string, { writes: string[]; why: string }> = {
     writes: ['notes.update'],
     why: 'タスクのチェックを替えるのは下書きで、公開するまで人に見えない',
   },
+  'app/notes/[id]/task-marks.tsx': {
+    writes: ['notes.changeTaskMarks'],
+    why: '自分にだけ見えるチェックが変わり、ノートは変わらない',
+  },
   'app/notes/[id]/reading-body.tsx': {
     writes: ['notes.titleCandidates'],
     why: '題を送って読める候補を取得するだけで、閲覧も記録しない',

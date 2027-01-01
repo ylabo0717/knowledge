@@ -180,6 +180,7 @@ export default function NotePage({
           'Successor',
           'SuggestEdit',
           'TextChange',
+          'TaskMarks',
           'Toc',
           'UnavailableFiles',
         ]}
@@ -546,6 +547,8 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
             <ReadingBody
               id={BODY_ID}
               headingLinks
+              // 書ける人は、元のチェックリストを直して公開する
+              taskMarksOf={note.permissions.edit ? null : note.id}
               html={addSectionConnections(
                 markUnavailableImages(html, unavailable, words.cards, words.locale),
                 note.revision === current.revision ? found : null,

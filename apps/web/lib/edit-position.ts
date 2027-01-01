@@ -29,9 +29,9 @@ interface StoredPosition extends EditPosition {
 const keyOf = (userId: string) => `knowledge:edit-positions:${userId}`;
 
 /**
- * 本文の指紋。長さと 53 ビットのハッシュ（cyrb53）を並べたもの。暗号のためではなく、同じ本文かを見分けるためだけに使う
+ * 本文の指紋。長さと 53 ビットのハッシュ（cyrb53）を並べたもの。暗号のためではなく、同じ本文か（lib/task-marks.ts では同じ項目か）を見分けるためだけに使う
  */
-function fingerprintOf(markdown: string): string {
+export function fingerprintOf(markdown: string): string {
   let h1 = 0xdeadbeef;
   let h2 = 0x41c6ce57;
   for (let i = 0; i < markdown.length; i++) {
