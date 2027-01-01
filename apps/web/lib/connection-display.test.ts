@@ -74,8 +74,8 @@ const connections = (
   ...found,
 });
 
-const labels = (found: NoteConnections) =>
-  connectionGroups(found, t).flatMap((group) =>
+const labels = (found: NoteConnections, words = t) =>
+  connectionGroups(found, words).flatMap((group) =>
     group.items.flatMap((item) => item.reasons.map((reason) => reason.label)),
   );
 
@@ -148,7 +148,7 @@ describe('connectionGroups', () => {
       titles(
         connections({
           relations: [outgoing, incoming],
-          suggestions: [{ note, reasons: [mention] }],
+          suggestions: [{ note, sharedTags: [], reasons: [mention] }],
         }),
       ),
     ).toEqual(['outgoing', 'suggested', 'incoming']);
@@ -168,43 +168,74 @@ describe('connectionGroups', () => {
   });
 
   it('候補は、題への言及と同じコードを言い分け、断定しない', () => {
-    expect(labels(connections({ suggestions: [{ note, reasons: [mention, sameCode] }] }))).toEqual([
-      'この節でタイトルに言及',
-      '同じコード ERR_42（同じシステムとは限りません）',
-    ]);
     expect(
-      labels(connections({ suggestions: [{ note, reasons: [{ ...mention, sameTitle: true }] }] })),
+      labels(
+        connections({ suggestions: [{ note, sharedTags: [], reasons: [mention, sameCode] }] }),
+      ),
+    ).toEqual(['この節でタイトルに言及', '同じコード ERR_42（同じシステムとは限りません）']);
+    expect(
+      labels(
+        connections({
+          suggestions: [{ note, sharedTags: [], reasons: [{ ...mention, sameTitle: true }] }],
+        }),
+      ),
     ).toEqual(['この節でタイトルに言及（同じタイトルのノートがほかにもあります）']);
-    expect(labels(connections({ suggestions: [{ note, reasons: [mention] }] }, null))).toEqual([
-      'このノートでタイトルに言及',
+    expect(
+      labels(connections({ suggestions: [{ note, sharedTags: [], reasons: [mention] }] }, null)),
+    ).toEqual(['このノートでタイトルに言及']);
+  });
+
+  it('同じコードの候補は、共通のタグがあればすべて示す', () => {
+    const suggestions = [{ note, sharedTags: ['画像変換', 'CLI'], reasons: [sameCode] }];
+    expect(labels(connections({ suggestions }))).toEqual([
+      '同じコード ERR_42（共通のタグ「画像変換」「CLI」）',
+    ]);
+    expect(labels(connections({ suggestions }), wordsIn('Connections', 'en'))).toEqual([
+      'Same code ERR_42 (shared tags: “画像変換” “CLI”)',
     ]);
   });
+
+  it.each([
+    { sharedTags: ['画像変換'], first: '同じコード ERR_42（共通のタグ「画像変換」）' },
+    { sharedTags: [], first: '同じコード ERR_42（同じシステムとは限りません）' },
+  ])(
+    '同じコードが 2 つある候補でも、共通のタグ（$sharedTags）のことは 1 度だけ言う',
+    ({ sharedTags, first }) => {
+      const reasons = [mention, sameCode, { ...sameCode, identifier: 'ERR_43' }];
+      const found = connections({ suggestions: [{ note, sharedTags, reasons }] });
+      expect(labels(found).slice(1)).toEqual([first, '同じコード ERR_43']);
+    },
+  );
 
   it('題は、相手の節が分かればその節へ、分からなければ記事へ移る', () => {
     const href = (found: NoteConnections) => connectionGroups(found, t)[0]?.items[0]?.href;
     expect(href(connections({ relations: [outgoing] }))).toBe(`/notes/${other}`);
     expect(href(connections({ relations: [incoming] }))).toBe(otherSection);
-    expect(href(connections({ suggestions: [{ note, reasons: [mention, sameCode] }] }))).toBe(
-      otherSection,
-    );
+    expect(
+      href(connections({ suggestions: [{ note, sharedTags: [], reasons: [mention, sameCode] }] })),
+    ).toBe(otherSection);
     expect(
       href(
-        connections({ suggestions: [{ note, reasons: [{ ...sameCode, targetEvidence: null }] }] }),
+        connections({
+          suggestions: [{ note, sharedTags: [], reasons: [{ ...sameCode, targetEvidence: null }] }],
+        }),
       ),
     ).toBe(`/notes/${other}`);
   });
 
   it('いま見ている節の根拠は文だけを出し、見出しの行だけの根拠は出さない', () => {
     const evidence = (reason: Reason) =>
-      connectionGroups(connections({ suggestions: [{ note, reasons: [reason] }] }), t)[0]?.items[0]
-        ?.reasons[0]?.evidence;
+      connectionGroups(
+        connections({ suggestions: [{ note, sharedTags: [], reasons: [reason] }] }),
+        t,
+      )[0]?.items[0]?.reasons[0]?.evidence;
     expect(evidence(mention)).toEqual([{ where: null, link: null, text: here.text }]);
     expect(evidence({ ...mention, evidence: { ...here, text: '## 対処' } })).toEqual([]);
   });
 
   it('根拠は、このノートの節と相手の節を分けて、文と一緒に出す', () => {
     const [group] = connectionGroups(
-      connections({ suggestions: [{ note, reasons: [sameCode] }] }, null),
+      connections({ suggestions: [{ note, sharedTags: [], reasons: [sameCode] }] }, null),
       t,
     );
     expect(group?.items[0]?.reasons[0]?.evidence).toEqual([

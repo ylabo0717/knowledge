@@ -815,6 +815,30 @@ export function describeSearchIndex(name: string, create: () => Promise<SearchIn
         });
       });
 
+      it('anyTagOf を渡せば、そのどれかが付いたノートだけを同じ並びで返す。続きも同じ', async () => {
+        const f = await create();
+        const code = ownCode();
+        const [first, second, unrelated] = [ownTag(), ownTag(), ownTag()];
+        const make = (tagKeys: TagKey[], at: number) =>
+          doc(f, ownTag(), { errorCodes: [code], tagKeys, updatedAt: minutes(at) });
+        const both = make([second, first], 1);
+        const one = make([unrelated, second], 2);
+        const oldest = make([first], 0);
+        await upsertAll(f, [
+          both,
+          one,
+          oldest,
+          make([unrelated], 3),
+          make([], 4),
+          doc(f, first, { errorCodes: [`${code}0`] }),
+        ]);
+        for (const limit of [1, 2, 100])
+          expect(await idsOfCode(f, { code, anyTagOf: [first, second], limit })).toEqual(
+            [one, both, oldest].map((d) => d.noteId),
+          );
+        expect(await idsOfCode(f, { code, anyTagOf: [ownTag()] })).toEqual([]);
+      });
+
       it('excluding のノートと読めないノートは除き、書き換えと索引から外したことに従う', async () => {
         const f = await create();
         const code = ownCode();
