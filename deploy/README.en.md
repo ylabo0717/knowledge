@@ -249,7 +249,7 @@ Cosine similarity of 0.9999999 or higher compared to default values and Sentence
 
 ### Restrict Destinations
 
-knowledge notifies configured Webhook destinations of changes in the admin dashboard and sends note content and search terms to the semantic search inference server. When a published note has a line that contains only a URL, knowledge also reads that page. Destinations can be restricted in `.env` as needed. This setting prevents third parties who hijack an admin session from exfiltrating note content externally or sending requests to internal networks.
+knowledge notifies configured Webhook destinations of changes in the admin dashboard and sends note content and search terms to the semantic search inference server. When a published note or a comment has a line that contains only a URL, knowledge also reads that page. Destinations can be restricted in `.env` as needed. This setting prevents third parties who hijack an admin session from exfiltrating note content externally or sending requests to internal networks.
 
 ```bash
 OUTBOUND_ALLOWED_HOSTS=search.example.com,tei.internal

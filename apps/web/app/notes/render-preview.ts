@@ -37,7 +37,7 @@ export async function renderPreview(
   if (result.error === null) {
     const cardApi = sharingFiles(browserApi);
     // ノートとファイルのカードは読む画面と同じく、書いている人に読めるものだけを埋める。
-    // 外のサイトのリンクは、書いているノートに公開してあるものだけがカードになる。書きかけの URL は、公開するまで相手のページを読まない
+    // 外のサイトのリンクは、書いているノートの公開した本文かコメントにあるものだけがカードになる。書きかけの URL は、公開するまで相手のページを読まない
     const [html, unavailable] = await Promise.all([
       withCards(result.data.html, cardApi, words, options.sourceId),
       unavailableFiles(result.data.html, (id) => cardApi.attachments.get({ id })),

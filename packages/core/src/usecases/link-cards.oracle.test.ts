@@ -389,6 +389,7 @@ const commentUrls: Record<string, string[][]> = {
   本文と同じ: [[URL_A]],
   '2 件': [[URL_A, 'https://b.example.com/'], ['https://c.example.com/']],
   上限を超える: [urlsFrom('c1', 60), urlsFrom('c2', 41)],
+  重なりを除くと上限ちょうど: [[URL_A, URL_A], urlsFrom('c', 99)],
   同じURLのコメントが多い: [
     ...Array.from({ length: 100 }, () => [URL_A]),
     ['https://c.example.com/'],
@@ -412,16 +413,12 @@ oracleProperty({
   label: ({ body, comments, cause }) => `本文${body}・コメント${comments}・${cause}`,
   model: ({ body, comments, cause }) => {
     const inBody = bodyUrls[body];
-    const urls = inBody
-      ? [
-          ...inBody.slice(0, 30),
-          ...(commentUrls[comments] ?? []).slice(0, 100).flat().slice(0, 100),
-        ]
-      : [];
+    const inComments = (commentUrls[comments] ?? []).slice(0, 100).flat();
+    const urls = inBody ? [...inBody.slice(0, 30), ...[...new Set(inComments)].slice(0, 100)] : [];
     return [
       [
         'n-1',
-        urls.filter((url, i) => urls.indexOf(url) === i),
+        [...new Set(urls)],
         now.toISOString(),
         cause === 'note' ? '2026-12-02T01:00:00.000Z' : null,
       ],
