@@ -1,0 +1,1 @@
+ALTER TABLE "notes" ADD COLUMN "hidden_relation_ids" text[] DEFAULT '{}' NOT NULL;

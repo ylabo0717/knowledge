@@ -3043,6 +3043,75 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
       });
     });
 
+    describe('setRelationHidden', () => {
+      it('持ち主が外した関係だけを、付けられたノートの側で外したものとして返す。戻せて、更新した日時と版は変わらない', async () => {
+        const f = await create();
+        const [target, source] = [await published(f), await published(f)];
+        const [hidden, kept] = [relationTo(target.id), relationTo(target.id, { kind: 'resolves' })];
+        await relate(f, source.id, [hidden, kept]);
+        const before = await f.repository.findDraft(target.id);
+        const set = (value: boolean) =>
+          f.repository.setRelationHidden(target.id, f.owner.id, hidden.id, value);
+        const read = async (id: string) =>
+          (await f.repository.listRelations(id, f.other.id)).map((r) => [r.relation.id, r.hidden]);
+
+        // 2 回外しても、1 回戻せば戻る
+        expect([await set(true), await set(true)]).toEqual([true, true]);
+        expect(await read(target.id)).toEqual([
+          [hidden.id, true],
+          [kept.id, false],
+        ]);
+        expect(await read(source.id)).toEqual([
+          [hidden.id, false],
+          [kept.id, false],
+        ]);
+        expect(await f.repository.findDraft(target.id)).toEqual(before);
+
+        expect([await set(false), await set(false)]).toEqual([true, true]);
+        expect(await read(target.id)).toEqual([
+          [hidden.id, false],
+          [kept.id, false],
+        ]);
+      });
+
+      it('ノートを引き継いでも、前の持ち主が外した関係は外したまま', async () => {
+        const f = await create();
+        const left = await f.addUser({ displayName: '退職した人', disabled: true });
+        const [target, source] = [await published(f, { ownerId: left.id }), await published(f)];
+        const relation = relationTo(target.id);
+        await relate(f, source.id, [relation]);
+        await f.repository.setRelationHidden(target.id, left.id, relation.id, true);
+        await f.repository.transferNotes({
+          fromId: left.id,
+          toId: f.other.id,
+          audit: {
+            actorId: null,
+            action: 'user.notes_transferred',
+            targetId: left.id,
+            at: later,
+          },
+          detail: () => '',
+        });
+        expect((await f.repository.findDraft(target.id))?.ownerId).toBe(f.other.id);
+        expect((await f.repository.listRelations(target.id, f.owner.id))[0]?.hidden).toBe(true);
+      });
+
+      it('ほかの人のノート・ゴミ箱のノート・ないノートは変えずに false を返す', async () => {
+        const f = await create();
+        const [target, source] = [await published(f), await published(f)];
+        const relation = relationTo(target.id);
+        await relate(f, source.id, [relation]);
+        const hide = (id: string, ownerId = f.owner.id) =>
+          f.repository.setRelationHidden(id, ownerId, relation.id, true);
+        expect(await hide(target.id, f.other.id)).toBe(false);
+        expect(await hide(crypto.randomUUID())).toBe(false);
+        expect(await hide('no-such-note')).toBe(false);
+        expect((await f.repository.listRelations(target.id, f.owner.id))[0]?.hidden).toBe(false);
+        await discard(f, target.id);
+        expect(await hide(target.id)).toBe(false);
+      });
+    });
+
     describe('setPinned', () => {
       const day = (n: number) => new Date(`2026-12-0${n}T09:00:00.000+09:00`);
 

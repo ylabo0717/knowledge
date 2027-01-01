@@ -7,6 +7,8 @@ import { type ConnectionDeps, listConnections } from './connections.js';
 const STATES = [
   '付けた',
   '付けられた',
+  // 付けられたが、起点の持ち主が外した
+  '付けられて外した',
   // 起点の別の節にある
   '別の節',
   // 起点の文がなくなった
@@ -61,11 +63,12 @@ function relationOf(state: State, i: number): PublishedRelation {
       ? { heading: 'other', evidence: '別の文' }
       : { heading: 'here', evidence: state === '起点の文なし' ? 'ない文' : '起点の文' };
   const other = { heading: null, evidence: state === '相手の文なし' ? 'ない文' : `文${i}` };
-  const incoming = state === '付けられた';
+  const incoming = state === '付けられた' || state === '付けられて外した';
   return {
     note: summary(`相手${i}`, 2),
     revision: 2,
     direction: incoming ? 'incoming' : 'outgoing',
+    hidden: state === '付けられて外した',
     relation: {
       id: `R${i}`,
       kind: 'exception_to',
@@ -86,7 +89,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      '種類のある関係は、求めた節にあり、根拠の節と文が両方のノートのいまの公開中の版にあって、相手を読めるものだけを、付いた順にどちら向きも返す。リンクより先に並べ、limit の半分（切り上げ）を超える分は、求めた範囲から書いたリンクと候補のあとの空きにだけ入れる。truncated は返せるものだけで数える。相手の本文と照らすのは 50 件までで、照らさなかった関係が残れば、数えずに truncated で伝える。根拠は、付けた側と付けられた側を取り違えない。',
+      '種類のある関係は、求めた節にあり、根拠の節と文が両方のノートのいまの公開中の版にあって、相手を読めて、付けられた側の持ち主が外していないものだけを、付いた順にどちら向きも返す。リンクより先に並べ、limit の半分（切り上げ）を超える分は、求めた範囲から書いたリンクと候補のあとの空きにだけ入れる。truncated は返せるものだけで数える。相手の本文と照らすのは 50 件までで、照らさなかった関係が残れば、数えずに truncated で伝える。根拠は、付けた側と付けられた側を取り違えない。',
     authority: 'issue #247 の完了条件と、2027-01-01 に承認された設計',
     limits: '相手を読めるかの判定と並びは、接続口の共通テストで確かめる。',
   },
@@ -101,7 +104,7 @@ oracleProperty({
       const inFocus =
         state === '付けた' || state === '付けられた' || (state === '別の節' && !heading);
       // 読む必要があるものは、起点の節と文が合うもの。1 件多く見つかったら、そのあとは照らさない
-      const compared = inFocus || (state !== '起点の文なし' && state !== '別の節');
+      const compared = inFocus || !['起点の文なし', '別の節', '付けられて外した'].includes(state);
       if (compared && shown <= limit) {
         if (checked === CHECKED) omitted = true;
         else checked += 1;
@@ -113,6 +116,7 @@ oracleProperty({
       const incoming = state === '付けられた';
       return [
         {
+          relation: `R${i}`,
           id: `相手${i}`,
           direction: incoming ? 'incoming' : 'outgoing',
           condition: `条件${i}`,
@@ -179,6 +183,7 @@ oracleProperty({
       });
       observe('結果', {
         typed: result.typedRelations.map((r) => ({
+          relation: r.id,
           id: r.note.id,
           direction: r.direction,
           condition: r.condition,

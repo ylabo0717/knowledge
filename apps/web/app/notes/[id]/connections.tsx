@@ -19,11 +19,13 @@ import {
   type EvidenceView,
 } from '../../../lib/connection-display';
 import { opensInThisTab } from '../../../lib/same-tab-click';
+import { useReopened } from '../../../lib/server-value';
 import { useNoteWords } from '../../../lib/use-note-words';
 import { LoadingSkeleton } from '../../loading-skeleton';
 import { OutdatedMark } from '../../outdated-mark';
 import { aiBadge, authorLink, badge, hint, noteMeta } from '../../styles';
 import { UserAvatar } from '../../user-avatar';
+import { ReceivedRelation, useRemovedLines } from './received-relation';
 import { SectionRetry, useSection } from './section';
 import { landOn } from './section-link-landing';
 
@@ -33,19 +35,34 @@ interface Target {
   anchor: string | null;
 }
 
+/** ほかのノートが付けた関係を、外したか戻したとき。読む人が持ち主でなければ外せないので null */
+type OnRemove = ReturnType<typeof useRemovedLines>;
+
 /**
  * 本文の「この節の関連」「このノートの関連」（lib/section-connections.ts が HTML に書いたもの）を押すと、次に読むノートと、
  * なぜつながるかを、ボタンのそばに出す。開くたびに、読む人のいまの権限で、出している版（revision）のその節のつながりを取る。
  * 面の開き方・閉じ方は内部リンクの「概要」（link-preview.tsx）と同じ。
- * 本文は変換済みの HTML なので、ボタンごとに付けず、ページで押されたボタンを見る
+ * 本文は変換済みの HTML なので、ボタンごとに付けず、ページで押されたボタンを見る。
+ * ほかのノートが付けた関係は、読む人が持ち主（manages）なら、ここから外せる
  */
-export function Connections({ id, revision }: { id: string; revision: number }) {
+export function Connections({
+  id,
+  revision,
+  manages,
+}: {
+  id: string;
+  revision: number;
+  manages: boolean;
+}) {
   const t = useTranslations('Connections');
   const tButton = useTranslations('ConnectionButtons');
   const [target, setTarget] = useState<Target | null>(null);
   const [open, setOpen] = useState(false);
   /** 根拠のリンクで選んだ、このノートの見出し。面を閉じ終えてから移る（次に開くまで覚えておく） */
   const chosen = useRef<string | null>(null);
+  const onRemove = useRemovedLines(target?.trigger ?? null);
+  // 開いたまま離れると、面も残る。前に取ったつながりを見せないよう閉じる
+  useReopened(() => setOpen(false));
 
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
@@ -98,6 +115,7 @@ export function Connections({ id, revision }: { id: string; revision: number }) 
             id={id}
             revision={revision}
             anchor={target.anchor}
+            onRemove={manages ? onRemove : null}
             onChoose={(anchor) => {
               chosen.current = anchor;
               setOpen(false);
@@ -138,11 +156,13 @@ function Found({
   id,
   revision,
   anchor,
+  onRemove,
   onChoose,
 }: {
   id: string;
   revision: number;
   anchor: string | null;
+  onRemove: OnRemove | null;
   onChoose: (anchor: string) => void;
 }) {
   const t = useTranslations('Connections');
@@ -176,7 +196,7 @@ function Found({
   return (
     <>
       {groups.map((group) => (
-        <Group key={group.kind} group={group} onChoose={onChoose} />
+        <Group key={group.kind} group={group} id={id} onRemove={onRemove} onChoose={onChoose} />
       ))}
       {data.truncated && <p className={`${hint} m-0`}>{t('more')}</p>}
     </>
@@ -185,9 +205,13 @@ function Found({
 
 function Group({
   group: { kind, items },
+  id,
+  onRemove,
   onChoose,
 }: {
   group: ConnectionGroup;
+  id: string;
+  onRemove: OnRemove | null;
   onChoose: (anchor: string) => void;
 }) {
   const t = useTranslations('Connections');
@@ -198,7 +222,7 @@ function Group({
       {kind === 'suggested' && <p className={`${hint} m-0`}>{t('suggestedGuide')}</p>}
       <ul className="m-0 grid min-w-0 list-none gap-3 p-0">
         {items.map((item) => (
-          <Item key={item.note.id} item={item} onChoose={onChoose} />
+          <Item key={item.note.id} item={item} id={id} onRemove={onRemove} onChoose={onChoose} />
         ))}
       </ul>
     </section>
@@ -211,9 +235,13 @@ const evidenceKey = ({ where, link, text }: EvidenceView) => JSON.stringify([whe
 /** 1 件。相手の題と書いた人（同じ題のノートを見分ける）、なぜつながるか、その根拠 */
 function Item({
   item: { note, href, reasons },
+  id,
+  onRemove,
   onChoose,
 }: {
   item: ConnectionView;
+  id: string;
+  onRemove: OnRemove | null;
   onChoose: (anchor: string) => void;
 }) {
   const { t, aiLabel, displayTitle, authorName } = useNoteWords();
@@ -245,6 +273,9 @@ function Item({
           {reason.evidence.map((evidence) => (
             <Evidence key={evidenceKey(evidence)} evidence={evidence} onChoose={onChoose} />
           ))}
+          {onRemove !== null && reason.receivedId !== undefined && (
+            <ReceivedRelation id={id} relationId={reason.receivedId} onChange={onRemove} />
+          )}
         </div>
       ))}
     </li>

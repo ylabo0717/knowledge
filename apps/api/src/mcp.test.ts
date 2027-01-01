@@ -359,6 +359,7 @@ describe('MCP（/mcp）', () => {
       'trash_note',
       'delete_book',
       'delete_comment',
+      'change_received_relation',
       'change_like',
       'mark_note',
       'review_bookmark',
@@ -2748,7 +2749,11 @@ describe('MCP（/mcp）', () => {
     };
     const { id, version } = exception;
     const args = { id, version, add: [relation] };
-    const changed = await call<Draft>(ai, 'change_note_relations', args);
+    const changed = await call<Draft & { relations: { id: string }[] }>(
+      ai,
+      'change_note_relations',
+      args,
+    );
     expect(changed).toMatchObject({
       lastEditedByType: 'agent',
       relations: [{ kind: relation.kind }],
@@ -2769,6 +2774,12 @@ describe('MCP（/mcp）', () => {
         { kind: 'exception_to', direction: 'incoming', condition: 'push 済みのとき', note: { id } },
       ],
     });
+    const ref = { id: common.id, relationId: changed.relations[0]?.id };
+    const change = 'change_received_relation';
+    expect((await callError(ai, change, { action: 'hide', ...ref })).code).toBe('NOT_FOUND');
+    expect(await call(other, change, { action: 'hide', ...ref })).toEqual({ hidden: true });
+    expect(await call(other, 'get_note_connections', seen)).toMatchObject({ typedRelations: [] });
+    expect(await call(other, change, { action: 'show', ...ref })).toEqual({ hidden: false });
   });
 
   it('get_draft_section で見出しと節を読み、edit_draft で一部だけを直す。全文は往復しない', async () => {

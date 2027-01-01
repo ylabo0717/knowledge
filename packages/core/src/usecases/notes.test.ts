@@ -519,6 +519,7 @@ function setup() {
         tags: ownTags,
       }),
       setPinned: async () => true,
+      setRelationHidden: async () => true,
       findSuccessorStep: async (id) => {
         const found = summaries.find((item) => item.id === id);
         return found ? { ...found, ownerId: found.owner.id, successorId: null } : null;

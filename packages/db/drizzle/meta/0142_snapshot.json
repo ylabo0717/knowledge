@@ -1,5 +1,5 @@
 {
-  "id": "e0253be1-1e6d-4fae-96e9-f76442ebc98a",
+  "id": "5ebe7e05-24c0-47a2-9b37-7b2dfe051059",
   "prevId": "c48a4c59-dc90-4a18-aca7-710e0d29ba44",
   "version": "7",
   "dialect": "postgresql",
@@ -2551,150 +2551,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.note_suggestions": {
-      "name": "note_suggestions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "note_id": {
-          "name": "note_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "token_id": {
-          "name": "token_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "content": {
-          "name": "content",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "category": {
-          "name": "category",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "priority": {
-          "name": "priority",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "evidence": {
-          "name": "evidence",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "base_version": {
-          "name": "base_version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'open'"
-        },
-        "closed_by": {
-          "name": "closed_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "closed_at": {
-          "name": "closed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "applied_version": {
-          "name": "applied_version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "note_suggestions_note_status": {
-          "name": "note_suggestions_note_status",
-          "columns": [
-            {
-              "expression": "note_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "note_suggestions_token_id_api_tokens_id_fk": {
-          "name": "note_suggestions_token_id_api_tokens_id_fk",
-          "tableFrom": "note_suggestions",
-          "tableTo": "api_tokens",
-          "columnsFrom": [
-            "token_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "note_suggestions_closed": {
-          "name": "note_suggestions_closed",
-          "value": "num_nulls(\"note_suggestions\".\"closed_by\", \"note_suggestions\".\"closed_at\") = case when \"note_suggestions\".\"status\" = 'open' then 2 else 0 end"
-        },
-        "note_suggestions_applied_version": {
-          "name": "note_suggestions_applied_version",
-          "value": "(\"note_suggestions\".\"status\" = 'applied') = (\"note_suggestions\".\"applied_version\" is not null)"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.note_tags": {
       "name": "note_tags",
       "schema": "",
@@ -3001,6 +2857,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'[]'::jsonb"
+        },
+        "hidden_relation_ids": {
+          "name": "hidden_relation_ids",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
         },
         "visibility": {
           "name": "visibility",

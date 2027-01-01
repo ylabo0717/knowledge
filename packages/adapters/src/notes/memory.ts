@@ -151,6 +151,8 @@ interface NoteRow {
   lastFeedAt: Date | null;
   /** 持ち主が一覧の先頭に留めているか */
   pinned: boolean;
+  /** ほかのノートが付けた関係のうち、持ち主が外したもの */
+  hiddenRelationIds: string[];
   acceptsComments: boolean;
   status: NoteStatus;
   successorId: string | null;
@@ -252,6 +254,7 @@ export class MemoryNoteRepository implements NoteRepository {
       published: null,
       lastFeedAt: null,
       pinned: false,
+      hiddenRelationIds: [],
       acceptsComments: true,
       ...NOT_OUTDATED,
       sessionGeneration: 0,
@@ -468,6 +471,19 @@ export class MemoryNoteRepository implements NoteRepository {
     const row = this.lock(id);
     if (row === null || row.ownerId !== ownerId || row.trash !== null) return false;
     row.pinned = pinned;
+    return true;
+  }
+
+  async setRelationHidden(
+    id: string,
+    ownerId: string,
+    relationId: string,
+    hidden: boolean,
+  ): Promise<boolean> {
+    const row = this.lock(id);
+    if (row === null || row.ownerId !== ownerId || row.trash !== null) return false;
+    const others = row.hiddenRelationIds.filter((other) => other !== relationId);
+    row.hiddenRelationIds = hidden ? [...others, relationId] : others;
     return true;
   }
 
@@ -715,7 +731,9 @@ export class MemoryNoteRepository implements NoteRepository {
     if (!row) return [];
     const outgoing = (row.published?.revision.relations ?? []).flatMap((relation) => {
       const target = this.publishedNote(relation.target.noteId, readableBy);
-      return target === null ? [] : [{ ...target, direction: 'outgoing' as const, relation }];
+      return target === null
+        ? []
+        : [{ ...target, direction: 'outgoing' as const, relation, hidden: false }];
     });
     const incoming = [...this.rows.values()].flatMap(({ id, published }) => {
       const relations = published?.revision.relations.filter((r) => r.target.noteId === noteId);
@@ -727,7 +745,12 @@ export class MemoryNoteRepository implements NoteRepository {
       ...incoming
         .toSorted((a, b) => newestFirst(a.source.note, b.source.note))
         .flatMap(({ source, relations }) =>
-          relations.map((relation) => ({ ...source, direction: 'incoming' as const, relation })),
+          relations.map((relation) => ({
+            ...source,
+            direction: 'incoming' as const,
+            relation,
+            hidden: row.hiddenRelationIds.includes(relation.id),
+          })),
         ),
     ];
   }

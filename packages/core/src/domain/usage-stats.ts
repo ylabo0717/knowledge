@@ -147,6 +147,8 @@ const WRITING_OPERATIONS = new Set([
   'notes.purge',
   'notes.pin',
   'notes.unpin',
+  'notes.hideRelation',
+  'notes.showRelation',
   'notes.changeStatus',
   'revisions.restore',
   'me.tokens.revert',

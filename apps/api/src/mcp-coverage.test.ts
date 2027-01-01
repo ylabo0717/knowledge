@@ -233,6 +233,8 @@ const coverage: Record<string, Coverage> = {
   'notes.unmute': changes('mark_note', 'unmute', { id }),
   'notes.pin': changes('mark_note', 'pin', { id }),
   'notes.unpin': changes('mark_note', 'unpin', { id }),
+  'notes.hideRelation': changes('change_received_relation', 'hide', { id, relationId: 'r-1' }),
+  'notes.showRelation': changes('change_received_relation', 'show', { id, relationId: 'r-1' }),
   'notes.changeStatus': {
     tool: 'change_note_status',
     calls: [

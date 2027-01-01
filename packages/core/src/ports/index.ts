@@ -1265,9 +1265,21 @@ export interface NoteRepository {
    * noteId のノートの公開中の版が付けている関係（outgoing、付けた順）と、ほかのノートの公開中の版が noteId に付けている関係（incoming、
    * 付けたノートの並びは listBacklinks と同じで、その中では付けた順）を、outgoing を先にすべて返す。相手（outgoing なら関係の相手、incoming なら
    * 付けたノート）は、公開中の版があって isListedFor(ノート, readableBy) が真のものだけ。revision は相手の公開中の版の番号。
+   * noteId の持ち主が外した関係（setRelationHidden）も、hidden を true にして返す。
    * noteId のノートを読めるかも、根拠がいまもあるかも確かめない（中核が決める）。ID の形が正しくなければ空
    */
   listRelations(noteId: string, readableBy: string): Promise<PublishedRelation[]>;
+  /**
+   * ownerId の、ゴミ箱にないノート id から、ほかのノートが付けた関係 relationId を外す（hidden が true）か戻す（false）。何度しても同じ結果になる。
+   * 更新した日時・バージョン番号・版は変えない。その関係が付いているかは確かめない（中核が決める）。
+   * 当てはまるノートがなければ（ID の形が正しくないときも）false
+   */
+  setRelationHidden(
+    id: string,
+    ownerId: string,
+    relationId: string,
+    hidden: boolean,
+  ): Promise<boolean>;
   /**
    * noteId のノートの公開中の版の本文で呼んだ人と、呼んだ所の一文（公開したときに保存したもの）をすべて返す。順番は決めない。
    * その人がいまも有効か、ノートを読めるかは確かめない（中核が決める）。ID の形が正しくなければ空
@@ -1401,6 +1413,7 @@ export interface NoteRepository {
   /**
    * 無効の人 fromId のノートのうち、公開したことがあり、非公開でもゴミ箱のものでもないもの（ほかの人が読んでいるもの）の持ち主を toId の人に替え、数を返す。
    * toId の人は、読める人と共同編集者の一覧から外す（持ち主はどちらにも入らないため）。先頭に留めた印は前の持ち主のものなので外す。
+   * 前の持ち主が外した、ほかのノートからの関係は、引き継いだとたんに読者にまた見えないよう、外したままにする。
    * 版を書いた人・本文にファイルを書き入れた人・開いている編集セッションの人は、前の持ち主のまま残す。
    * 1 つのトランザクションで行い、1 件でも替えたら、ノートごとに変更履歴（visibility）と note.owner_changed を、全体で監査ログに detail の内容を書く。
    * confirmed があれば選択したノートと公開中の本だけを同時に移し、本の ID は別の監査ログに残す。件数の違いは transfer_changed、目次を渡せないときは book_access_denied とし、どちらも何も書かない。

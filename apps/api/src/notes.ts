@@ -28,6 +28,7 @@ import {
   getDraftSections,
   getNote,
   getPublicNote,
+  hideRelation,
   type LikeState,
   type ListConnectionsResult,
   lineAround,
@@ -288,7 +289,8 @@ function toConnectionsOutput({
   return {
     source: { id: note.id, title: note.title, url: notePath(note.id), revision, heading },
     typedRelations: typedRelations.map(
-      ({ kind, direction, condition, sourceEvidence, targetEvidence, ...connected }) => ({
+      ({ id, kind, direction, condition, sourceEvidence, targetEvidence, ...connected }) => ({
+        id,
         kind,
         direction,
         condition,
@@ -591,6 +593,22 @@ export function notesRouter(deps: AppDeps) {
       .use(requireScope)
       .handler(async ({ context, input, errors }) => {
         const result = await setPin(deps, context.viewer, input.id, false);
+        if (result === null) throw errors.NOT_FOUND();
+        return result;
+      }),
+    hideRelation: os.notes.hideRelation
+      .use(signedIn(deps))
+      .use(requireScope)
+      .handler(async ({ context, input, errors }) => {
+        const result = await hideRelation(deps, context.viewer, input.id, input.relationId, true);
+        if (result === null) throw errors.NOT_FOUND();
+        return result;
+      }),
+    showRelation: os.notes.showRelation
+      .use(signedIn(deps))
+      .use(requireScope)
+      .handler(async ({ context, input, errors }) => {
+        const result = await hideRelation(deps, context.viewer, input.id, input.relationId, false);
         if (result === null) throw errors.NOT_FOUND();
         return result;
       }),

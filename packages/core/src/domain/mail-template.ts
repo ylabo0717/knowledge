@@ -32,12 +32,17 @@ export const TEXT_ONLY_VARIABLES: readonly string[] = [
 export const SUBJECT_TAG = '[Knowledge]';
 
 const signature = {
-  ja: ['', '-- ', 'このメールは送信専用です。', 'メール通知の設定: {{settingsUrl}}'],
+  ja: [
+    '',
+    '-- ',
+    'このメールは送信専用です。',
+    'メール通知が不要な方は、こちらで設定を変更できます: {{settingsUrl}}',
+  ],
   en: [
     '',
     '-- ',
     "This address can't receive replies.",
-    'Email notification settings: {{settingsUrl}}',
+    "Don't want these emails? Change your settings here: {{settingsUrl}}",
   ],
 };
 

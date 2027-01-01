@@ -88,6 +88,7 @@ describe('connectionGroups', () => {
       kind: NoteConnections['typedRelations'][number]['kind'],
       condition: string | null = null,
     ) => ({
+      id: `${direction}-${kind}`,
       kind,
       direction,
       condition,
@@ -133,6 +134,7 @@ describe('connectionGroups', () => {
                 text: there.text,
               },
             ],
+            receivedId: 'incoming-exception_to',
           },
         ],
       },

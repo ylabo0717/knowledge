@@ -2011,7 +2011,7 @@ describe('/notes/{id}/draft/relations', () => {
   };
 
   it('付けた関係は下書きだけに入り、公開すると両方のノートのつながりに、向きと根拠を付けて出る。外して公開すると消える', async () => {
-    const { patch, publish, request, alice, bob, source, target, relation, path } =
+    const { app, patch, publish, request, alice, bob, source, target, relation, path } =
       await withNotes();
     const res = await patch(path, alice, '"0"', { add: [relation] });
     expect(res.status).toBe(200);
@@ -2072,6 +2072,25 @@ describe('/notes/{id}/draft/relations', () => {
     });
     expect(await connections(source, 2, alice)).toMatchObject({
       typedRelations: [{ ...evidence, direction: 'outgoing', note: { id: target, revision: 1 } }],
+    });
+
+    // 付けられた側の持ち主だけが、自分のノートから外して戻せる。付けた側には残る
+    const hide = (method: string, authorization: string, note = target) =>
+      app.request(`/api/v1/notes/${note}/relations/${relations[0].id}/hidden`, {
+        method,
+        headers: { authorization },
+      });
+    expect((await hide('PUT', alice)).status).toBe(404);
+    expect((await hide('PUT', alice, source)).status).toBe(404);
+    const hidden = await hide('PUT', bob);
+    expect([hidden.status, await hidden.json()]).toEqual([200, { hidden: true }]);
+    expect(await connections(target, 1, alice)).toMatchObject({ typedRelations: [] });
+    expect(await connections(source, 2, alice)).toMatchObject({
+      typedRelations: [{ id: relations[0].id }],
+    });
+    expect(await (await hide('DELETE', bob)).json()).toEqual({ hidden: false });
+    expect(await connections(target, 1, alice)).toMatchObject({
+      typedRelations: [{ id: relations[0].id }],
     });
 
     const removed = await patch(path, alice, '"1"', { remove: [relations[0].id] });

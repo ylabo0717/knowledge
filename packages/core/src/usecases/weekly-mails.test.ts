@@ -148,7 +148,7 @@ https://knowledge.example.com/notes/n-1
 
 -- 
 このメールは送信専用です。
-メール通知の設定: https://knowledge.example.com/settings#notification-mails
+メール通知が不要な方は、こちらで設定を変更できます: https://knowledge.example.com/settings#notification-mails
 `,
       },
     ]);
@@ -185,7 +185,7 @@ Open My page: https://knowledge.example.com/me
 
 -- 
 This address can't receive replies.
-Email notification settings: https://knowledge.example.com/settings#notification-mails
+Don't want these emails? Change your settings here: https://knowledge.example.com/settings#notification-mails
 `);
   });
 
