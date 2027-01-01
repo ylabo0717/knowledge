@@ -528,7 +528,11 @@ export const noteMentions = pgTable(
     /** その人を最初に呼んだ所の一文。通知に引く。人を呼ぶだけの行などでは空 */
     sentence: text('sentence').notNull(),
   },
-  (t) => [primaryKey({ columns: [t.noteId, t.userId] })],
+  (t) => [
+    primaryKey({ columns: [t.noteId, t.userId] }),
+    // 自分を呼んでいるノートを、未完了タスクの一覧で引く
+    index('note_mentions_user').on(t.userId),
+  ],
 );
 
 /**

@@ -1,0 +1,121 @@
+/** 未完了タスクの一覧で読み書きする、ノートの下書き */
+export interface TaskDraft {
+  version: number;
+  markdown: string;
+}
+
+export interface TaskStore {
+  /** いまの下書き */
+  read(): Promise<TaskDraft>;
+  /** version の下書きの本文を markdown に替え、保存した下書きを返す。ほかで変わっていたら TaskChanged を投げる */
+  write(draft: TaskDraft): Promise<TaskDraft>;
+}
+
+/** 一覧を開いたあとに本文が変わっていて、行番号がどのタスクのものか分からなくなった */
+export class TaskChanged extends Error {}
+
+/** 画面に出す状態 */
+export interface TaskChecksState {
+  /** チェックを付けて見せる行。送っている間は、押したとおりに見せる */
+  done: ReadonlySet<number>;
+  /** 保存した下書きのバージョン番号 */
+  version: number;
+  sending: boolean;
+  /** 送れなかったわけ。次に押すと消える */
+  failure: unknown;
+}
+
+/** 行の先頭の、引用とリストの記号に続くチェックボックス。ほかの所の [ ] は替えない */
+const TASK_BOX = /^((?:[ \t>*+-]|\d+[.)])*)\[([ xX])\](?=\s)/;
+
+/** 本文の line 行目（1 から）のタスクのチェックを done にした本文。その行がタスクでなければ null */
+function withTask(markdown: string, line: number, done: boolean): string | null {
+  // 区切りも残すので、行は 1 つおきに並ぶ
+  const parts = markdown.split(/(\r\n?|\n)/);
+  const at = (line - 1) * 2;
+  const text = parts[at];
+  if (text === undefined || !TASK_BOX.test(text)) return null;
+  parts[at] = text.replace(TASK_BOX, `$1[${done ? 'x' : ' '}]`);
+  return parts.join('');
+}
+
+/**
+ * 1 つのノートの未完了タスクを、一覧で完了にするか、取り消す。version は一覧を読んだときの下書きのバージョン番号、lines はタスクの行番号。
+ * 押したものは 1 つずつ順に送る（続けて押しても、前の保存と食い違わない）。一覧を読んだあとに本文が変わっていたら、何も書かずに TaskChanged にする。
+ * 保存できなければ、まだ送っていないものも含めて、保存してある状態に戻す
+ */
+export function createTaskChecks({
+  version,
+  lines,
+  store,
+  onChange,
+}: {
+  version: number;
+  lines: readonly number[];
+  store: TaskStore;
+  onChange: (state: TaskChecksState) => void;
+}) {
+  let saved: ReadonlySet<number> = new Set();
+  let wanted = new Set<number>();
+  /** 最後に保存したか読んだ下書き。保存できたか分からなくなったら読み直す */
+  let draft: TaskDraft | null = null;
+  /** 送ったが、保存できたか分からない本文 */
+  let unsure: string | null = null;
+  let sending = false;
+
+  const notify = (failure: unknown = null) =>
+    onChange({ done: new Set(wanted), version: draft?.version ?? version, sending, failure });
+
+  function accept(next: TaskDraft) {
+    draft = next;
+    version = next.version;
+    unsure = null;
+    saved = new Set(lines.filter((line) => withTask(next.markdown, line, true) === next.markdown));
+  }
+
+  async function save(line: number, done: boolean) {
+    if (draft === null) {
+      const read = await store.read();
+      // 応答だけが届かなかった前の保存なら、本文は送ったものと同じ
+      if (read.version !== version && read.markdown !== unsure) throw new TaskChanged();
+      accept(read);
+    }
+    const from = draft as unknown as TaskDraft;
+    const markdown = withTask(from.markdown, line, done);
+    if (markdown === null) throw new TaskChanged();
+    if (markdown === from.markdown) return;
+    draft = null;
+    unsure = markdown;
+    const written = await store.write({ version: from.version, markdown });
+    if (written.markdown !== markdown) throw new TaskChanged();
+    accept(written);
+  }
+
+  async function run() {
+    sending = true;
+    notify();
+    let failure: unknown = null;
+    for (;;) {
+      const line = lines.find((each) => wanted.has(each) !== saved.has(each));
+      if (line === undefined) break;
+      try {
+        await save(line, wanted.has(line));
+      } catch (error) {
+        failure = error;
+        wanted = new Set(saved);
+        break;
+      }
+    }
+    sending = false;
+    notify(failure);
+  }
+
+  return {
+    set(line: number, done: boolean) {
+      if (done) wanted.add(line);
+      else wanted.delete(line);
+      if (sending) notify();
+      else void run();
+    },
+  };
+}

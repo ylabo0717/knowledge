@@ -553,30 +553,42 @@ export const ownNote = noteDraft
     views: z.number().int().nullable(),
   });
 
-/** 済んでいないタスク（リストの項目の `[ ]`）のある自分のノート（GET /me/tasks） */
-export const openTasksNote = noteDraft
-  .pick({ id: true, title: true, updatedAt: true, version: true })
-  .extend({
-    provisionalTitle: draftItem.shape.provisionalTitle,
-    /** 済んでいないタスクの文を、下書きの本文の順に並べたもの。本文に秘密情報のおそれがあるか調べきれなければ null（タスクはある） */
-    tasks: z.array(z.string()).nullable(),
-    /** tasks と同じ順の本文の行番号（1 から）。tasks が null ならこちらも null */
-    taskLines: z.array(z.number().int().positive()).nullable(),
-    taskDetails: z
-      .array(
-        z.object({
-          line: z.number().int().positive(),
-          text: z.string(),
-          heading: z.string().optional(),
-          parent: z.string().optional(),
-          continuation: z.string().optional(),
-          quoted: z.boolean().optional(),
-        }),
-      )
-      .nullable(),
-    /** 1 つのノートで返す数の上限を超え、tasks のあとにもまだタスクがあるか。tasks が null なら false */
-    moreTasks: z.boolean(),
-  });
+/**
+ * タスクの担当。本文の @ユーザー名 で決まり、me は自分を呼んでいるもの、others は自分は呼ばずにほかの人を呼んでいるもの、
+ * none は誰も呼んでいないもの
+ */
+export const taskAssignee = z.enum(['me', 'others', 'none']);
+
+/** 済んでいないタスク（リストの項目の `[ ]`）のあるノート（GET /me/tasks） */
+export const openTasksNote = noteDraft.pick({ id: true, title: true }).extend({
+  /** 下書きを更新した日時。読むだけのノートでは公開した日時 */
+  updatedAt: noteDraft.shape.updatedAt,
+  /** tasks を読み取った下書きのバージョン番号。読むだけのノートは公開中の版から読み取るので null */
+  version: noteDraft.shape.version.nullable(),
+  /** ほかの人のノートの持ち主。自分のノートなら null */
+  owner: userSummary.nullable(),
+  /** ほかの人が読める公開中の版があるか。あれば、下書きのタスクを済みにしても、公開するまでほかの人には見えない */
+  published: z.boolean(),
+  provisionalTitle: draftItem.shape.provisionalTitle,
+  /** 済んでいないタスクの文を、本文の順に並べたもの。本文に秘密情報のおそれがあるか調べきれなければ null（タスクはある） */
+  tasks: z.array(z.string()).nullable(),
+  /** tasks と同じ順の本文の行番号（1 から）。tasks が null ならこちらも null */
+  taskLines: z.array(z.number().int().positive()).nullable(),
+  taskDetails: z
+    .array(
+      z.object({
+        line: z.number().int().positive(),
+        text: z.string(),
+        heading: z.string().optional(),
+        parent: z.string().optional(),
+        continuation: z.string().optional(),
+        quoted: z.boolean().optional(),
+      }),
+    )
+    .nullable(),
+  /** 1 つのノートで返す数の上限を超え、tasks のあとにもまだタスクがあるか。tasks が null なら false */
+  moreTasks: z.boolean(),
+});
 
 /**
  * 版を区切ったきっかけ。idle は編集が止まった、leave は画面を離れた（いまは使わない。画面を離れても区切らず、idle で区切る）、max_duration はセッションが長すぎた、publish は「公開する」、
@@ -7467,9 +7479,9 @@ export const contract = {
       .route({
         method: 'GET',
         path: '/me/tasks',
-        summary: '自分の未完了タスク',
+        summary: '自分に関わる未完了タスク',
         description:
-          'tag を指定すると下書きにそのタグがあるものに絞る。taskDetails は行番号と文に見出し、親項目、続き、引用の印を添えたもの。自分のノートのうち、下書きの本文に済んでいないタスク（リストの項目の `[ ]`。コードブロックや HTML のコメント・ブロックの中のものは除く）のあるものを、公開したかによらず、updatedAt（下書きを更新した日時）の新しい順（同じなら ID の大きい順）に、タスクの文とともに返す。ゴミ箱のノートと、タグ「ひな形」を付けたノートは含めない。管理者でも、ほかの人のノートは返さない。文は本文の断片なので、応答には Cache-Control: private, no-store を付ける。続きは、応答の nextCursor を cursor に付けて読む。`[ ]` をコードブロックや HTML の中だけに書いたノートとひな形は読んだあとに除くので、続きがあっても limit 件より少なく（0 件のことも）返すことがある。1 つのノートで返すタスクは先頭から決まった件数までで、まだあれば moreTasks が true。長いノートやタスクの多いノートが続くと、1 回で返すノートを減らす（残りは続きで読める）',
+          '済んでいないタスク（リストの項目の `[ ]`。コードブロックや HTML のコメント・ブロックの中のものは除く）のあるノートを、updatedAt の新しい順（同じなら ID の大きい順）に、タスクの文とともに返す。返すのは、自分のノートのすべてのタスクと、ほかの人のノートで自分を @ユーザー名 で呼んでいるタスク。assignee を指定すると、その担当のタスクだけにする（me は自分を呼んでいるもの、others は自分のノートでほかの人だけを呼んでいるもの、none は自分のノートで誰も呼んでいないもの）。タスクの文と、その続きの行で呼んでいる人を担当とみなす。自分のノートと共同編集のノートは下書きから、読むだけのノートは公開中の版から読み取り、version はそれぞれ下書きのバージョン番号と null。済みにするには、version が同じ下書きの taskLines の行の `[ ]` を `[x]` に替えて PATCH /notes/{id} に送る。tag を指定すると、自分のノートのうち下書きにそのタグがあるものに絞る。taskDetails は行番号と文に見出し、親項目、続き、引用の印を添えたもの。ゴミ箱のノートと、タグ「ひな形」を付けたノートは含めない。管理者でも、自分を呼んでいないほかの人のノートは返さない。文は本文の断片なので、応答には Cache-Control: private, no-store を付ける。続きは、応答の nextCursor を cursor に付けて読む。読んだあとに除くノートがあるので、続きがあっても limit 件より少なく（0 件のことも）返すことがある。1 つのノートで返すタスクは先頭から決まった件数までで、まだあれば moreTasks が true。長いノートやタスクの多いノートが続くと、1 回で返すノートを減らす（残りは続きで読める）',
         tags: ['me'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -7478,6 +7490,7 @@ export const contract = {
           /** 前の応答の nextCursor。中身の形は決めないので、受け取ったまま送る */
           cursor: z.string().optional(),
           tag: z.string().optional(),
+          assignee: taskAssignee.optional(),
           limit: z.coerce.number().int().min(1).max(100).default(20),
         }),
       )

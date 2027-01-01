@@ -24,6 +24,7 @@ import {
   type NoteChange,
   type NoteCreation,
   type NoteCreationResult,
+  type NoteCursor,
   type NoteDraft,
   type NoteForSuggestion,
   type NoteForUpdate,
@@ -63,6 +64,8 @@ import {
   type TagCountQuery,
   type TagKey,
   type TagNameCount,
+  type TaskNote,
+  type TaskNoteQuery,
   type TokenWrittenNote,
   type TrashedNote,
   tagKey,
@@ -1240,6 +1243,72 @@ export class PostgresNoteRepository implements NoteRepository {
     return {
       drafts,
       next: rows.length > q.limit && last ? draftCursor(last, q) : null,
+    };
+  }
+
+  async listTaskNotes(q: TaskNoteQuery): Promise<{ notes: TaskNote[]; next: NoteCursor | null }> {
+    const { after } = q;
+    const own = eq(notes.ownerId, q.userId);
+    const writes = or(own, includesUser(noteCoEditors, q.userId));
+    const at = sql<Date>`case when ${writes} then ${notes.updatedAt} else ${listedAt} end`.mapWith(
+      notes.updatedAt,
+    );
+    const body = sql<string>`case when ${writes} then ${notes.body} else ${publishedRevisions.body} end`;
+    // すべてのノートの本文を読まないよう、候補の ID を先に決める。ID の一覧は索引から作れる
+    const assigned = or(
+      inArray(
+        notes.id,
+        this.db
+          .select({ id: noteCoEditors.noteId })
+          .from(noteCoEditors)
+          .where(eq(noteCoEditors.userId, q.userId)),
+      ),
+      and(
+        inArray(
+          notes.id,
+          this.db
+            .select({ id: noteMentions.noteId })
+            .from(noteMentions)
+            .where(eq(noteMentions.userId, q.userId)),
+        ),
+        listedFor(q.userId),
+      ),
+    );
+    // 続きがあるかを知るために 1 件多く読む
+    const rows = await this.db
+      .select({
+        id: notes.id,
+        owner: ownerColumns,
+        title: sql<string>`case when ${writes} then ${notes.title} else ${publishedRevisions.title} end`,
+        tags: sql<
+          string[]
+        >`case when ${writes} then ${notes.tags} else ${publishedRevisions.tags} end`,
+        body,
+        version: sql<number | null>`case when ${writes} then ${notes.version} end`,
+        published: sql<boolean>`${notes.publishedRevisionId} is not null and ${notes.visibility} <> 'private'`,
+        updatedAt: at,
+      })
+      .from(notes)
+      .innerJoin(users, eq(users.id, notes.ownerId))
+      .leftJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+      .where(
+        and(
+          isNull(notes.deletedAt),
+          q.assigned ? or(own, assigned) : own,
+          q.tag === undefined ? undefined : sql`${tagKeyText(q.tag)} = any(${notes.tagKeys})`,
+          sql`strpos(${body}, '[ ]') > 0`,
+          after === undefined
+            ? undefined
+            : sql`(${at}, ${notes.id}) < (${after.updatedAt.toISOString()}::timestamptz, ${after.id}::uuid)`,
+        ),
+      )
+      .orderBy(desc(at), desc(notes.id))
+      .limit(q.limit + 1);
+    const page = rows.slice(0, q.limit).map((row) => ({ ...row, owner: toOwner(row.owner) }));
+    const last = page.at(-1);
+    return {
+      notes: page,
+      next: rows.length > q.limit && last ? { updatedAt: last.updatedAt, id: last.id } : null,
     };
   }
 

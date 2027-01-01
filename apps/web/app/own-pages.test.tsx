@@ -68,6 +68,8 @@ const api = {
           provisionalTitle: null,
           updatedAt: '2026-11-26T01:00:00Z',
           tasks: ['会場を取る', '会場を取る'],
+          owner: null,
+          published: true,
           version: 3,
           taskLines: [2, 17],
           taskDetails: [
@@ -303,6 +305,38 @@ it('未完了タスクの一覧は、ノートを ul の直下の li に並べ�
   expect(html).toContain('午前中');
   expect(html).toContain('引用');
   expect(html).not.toMatch(/<ul[^>]*>\s*<ul/);
+});
+
+it('ほかの人のノートのタスクは、持ち主の名前と、読む画面へのリンクだけを出す', async () => {
+  const page = await api.me.tasks({});
+  const [note] = page.notes;
+  api.me.tasks.mockResolvedValueOnce({
+    ...page,
+    notes: [
+      { ...note, owner: bob, version: null } as never,
+      { ...note, id: 'n-2', owner: bob } as never,
+    ],
+  });
+  const html = await htmlOf(<OpenTasksPage searchParams={Promise.resolve({})} />);
+  const [, readOnly = '', shared = ''] = html.split('持ち主: ボブ');
+  expect(html).toContain('href="/notes/n-1"');
+  expect(readOnly).not.toContain('role="checkbox"');
+  expect(shared).toContain('role="checkbox"');
+  expect(shared).toContain('href="/me/notes/n-2?state=co_editing#task-3-2"');
+});
+
+it('担当で絞り込め、タグと続きのページにも引き継ぐ', async () => {
+  const html = await htmlOf(
+    <OpenTasksPage searchParams={Promise.resolve({ tag: 'Go', assignee: 'me' })} />,
+  );
+  expect(api.me.tasks).toHaveBeenLastCalledWith(
+    expect.objectContaining({ tag: 'Go', assignee: 'me' }),
+  );
+  expect(html).toMatch(
+    /<a aria-current="page"[^>]*href="\/me\/notes\/tasks\?tag=Go&amp;assignee=me"[^>]*>自分の担当</,
+  );
+  expect(html).toContain('href="/me/notes/tasks?tag=Go&amp;assignee=others"');
+  expect(html).toContain('href="/me/notes/tasks?tag=Go&amp;assignee=me&amp;cursor=more"');
 });
 
 it('返す数の上限を超えるタスクがあるノートは、続きがあると分かる件数にする', async () => {

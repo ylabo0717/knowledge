@@ -34,6 +34,10 @@ const WITHOUT_CONFIRM: Record<string, { writes: string[]; why: string }> = {
     writes: ['me.readBatches.create', 'me.readBatches.delete'],
     why: '自分の未読だけが変わり、元に戻せる',
   },
+  'app/me/notes/tasks/note-tasks.tsx': {
+    writes: ['notes.update'],
+    why: 'タスクのチェックを替えるのは下書きで、公開するまで人に見えない',
+  },
   'app/notes/[id]/reading-body.tsx': {
     writes: ['notes.titleCandidates'],
     why: '題を送って読める候補を取得するだけで、閲覧も記録しない',

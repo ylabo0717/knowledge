@@ -1,4 +1,10 @@
-import { dateTimeInput, type draftItem, type ownNote, TEMPLATE_TAG } from '@knowledge/contract';
+import {
+  dateTimeInput,
+  type draftItem,
+  MENTION_REF,
+  type ownNote,
+  TEMPLATE_TAG,
+} from '@knowledge/contract';
 import {
   countNoteViews,
   countOwnNotes,
@@ -145,7 +151,19 @@ export function ownNotesRouter(deps: AppDeps) {
   };
 }
 
-/** 自分の未完了タスク（GET /me/tasks） */
+/**
+ * タスクの文で呼んでいる人のユーザー名（小文字）。変換せずに読むので、_@sato_ のような強調の印は除いて読む。
+ * 名前の終わりの _ は、名前か印か分からないので、付けたものと除いたものの両方を返す
+ */
+function handlesIn(text: string): string[] {
+  const plain = text.replace(/(?<![A-Za-z0-9_])_+(?=@)/g, ' ');
+  return [...plain.matchAll(MENTION_REF)].flatMap(([, name = '']) => {
+    const handle = name.toLowerCase();
+    return [handle, handle.replace(/(?<!_)_+$/, '')];
+  });
+}
+
+/** 自分に関わる未完了タスク（GET /me/tasks） */
 export function openTasksRouter(deps: AppDeps) {
   return os.me.tasks
     .use(signedIn(deps))
@@ -154,16 +172,20 @@ export function openTasksRouter(deps: AppDeps) {
       const page = await listOpenTasks(deps, context.viewer, {
         exceptTag: TEMPLATE_TAG,
         tag: input.tag,
+        assignee: input.assignee,
+        handlesIn,
         after: input.cursor === undefined ? undefined : decodeCursor(input.cursor),
         limit: input.limit,
       });
       return {
-        notes: page.items.map(({ draft, provisionalTitle, tasks, moreTasks }) => ({
-          id: draft.id,
-          title: draft.title,
-          updatedAt: draft.updatedAt.toISOString(),
+        notes: page.items.map(({ note, provisionalTitle, tasks, moreTasks }) => ({
+          id: note.id,
+          title: note.title,
+          owner: note.owner.id === context.viewer.userId ? null : note.owner,
+          published: note.published,
+          updatedAt: note.updatedAt.toISOString(),
           provisionalTitle,
-          version: draft.version,
+          version: note.version,
           tasks: tasks?.map(({ text }) => text) ?? null,
           taskDetails: tasks,
           moreTasks,

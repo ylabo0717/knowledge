@@ -88,6 +88,7 @@ describe('API', () => {
       listIds: untouched,
       findSummaries: untouched,
       listPublicAfter: untouched,
+      listTaskNotes: untouched,
       listOwnDraftsAfter: untouched,
       findPublishedBodies: untouched,
       countTags: untouched,

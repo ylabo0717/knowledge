@@ -31,6 +31,7 @@ import type {
   DraftListQuery,
   NoteAccessDecision,
   NoteCreation,
+  NoteCursor,
   NoteForUpdate,
   NoteLinkRef,
   NoteListQuery,
@@ -40,6 +41,8 @@ import type {
   SecretScan,
   SessionClosing,
   TagCountQuery,
+  TaskNote,
+  TaskNoteQuery,
   User,
   UserRepository,
 } from '../ports/index.js';
@@ -336,6 +339,8 @@ function setup() {
   /** listDrafts が受け取った読み方と、返すページ */
   const draftQueries: DraftListQuery[] = [];
   const draftPage: DraftListPage = { drafts: [], next: null };
+  const taskQueries: TaskNoteQuery[] = [];
+  const taskPage: { notes: TaskNote[]; next: NoteCursor | null } = { notes: [], next: null };
   /** setAcceptsComments が受け取ったもの */
   const commentSettings: { id: string; ownerId: string; acceptsComments: boolean }[] = [];
   /** setStatus が受け取ったもの */
@@ -542,6 +547,10 @@ function setup() {
         draftQueries.push(query);
         return draftPage;
       },
+      listTaskNotes: async (query) => {
+        taskQueries.push(query);
+        return taskPage;
+      },
       purgeTrashed: async (now, eventsFor) => {
         purges.push({ now, events: eventsFor('n-purged') });
         return purgedCount;
@@ -699,6 +708,8 @@ function setup() {
     trashed,
     draftQueries,
     draftPage,
+    taskQueries,
+    taskPage,
     statusChanges,
     summaries,
     purges,
@@ -1285,16 +1296,32 @@ describe('listOwnNotes', () => {
 });
 
 describe('listOpenTasks', () => {
+  const taskNote = (note: Partial<TaskNote>): TaskNote => ({
+    id: 'n-1',
+    owner: { id: 'u-owner', handle: 'owner', displayName: '持ち主', disabled: false },
+    title: '題',
+    tags: [],
+    body: '',
+    version: 1,
+    published: false,
+    updatedAt: new Date(0),
+    ...note,
+  });
   it('自分のノートのうち済んでいないタスクのあるものを、公開したかによらず返す。管理者でも自分のものだけ', async () => {
     for (const viewer of [human, admin]) {
-      const { deps, draftQueries, draftPage } = setup();
-      draftPage.drafts.push(
-        draft({ id: 'n-1', title: '定例', body: '- [ ] 予算\n- [x] 日程\n- [ ] 会場' }),
-        draft({ id: 'n-2', title: '記法', body: '```\n- [ ] 例\n```' }),
-        draft({ id: 'n-3', title: '', body: '買い物\n- [ ] 牛乳' }),
+      const owner = { id: viewer.userId, handle: 'x', displayName: 'x', disabled: false };
+      const { deps, taskQueries, taskPage } = setup();
+      taskPage.notes.push(
+        taskNote({ owner, id: 'n-1', title: '定例', body: '- [ ] 予算\n- [x] 日程\n- [ ] 会場' }),
+        taskNote({ owner, id: 'n-2', title: '記法', body: '```\n- [ ] 例\n```' }),
+        taskNote({ owner, id: 'n-3', title: '', body: '買い物\n- [ ] 牛乳' }),
       );
-      const { items } = await listOpenTasks(deps, viewer, { exceptTag: 'ひな形', limit: 5 });
-      expect(items.map((i) => [i.draft.id, i.provisionalTitle, i.tasks])).toEqual([
+      const { items } = await listOpenTasks(deps, viewer, {
+        exceptTag: 'ひな形',
+        handlesIn: () => [],
+        limit: 5,
+      });
+      expect(items.map((i) => [i.note.id, i.provisionalTitle, i.tasks])).toEqual([
         [
           'n-1',
           null,
@@ -1305,9 +1332,7 @@ describe('listOpenTasks', () => {
         ],
         ['n-3', '買い物', [{ text: '牛乳', line: 2 }]],
       ]);
-      expect(draftQueries).toEqual([
-        { userId: viewer.userId, state: 'all', terms: ['[ ]'], limit: 5 },
-      ]);
+      expect(taskQueries).toEqual([{ userId: viewer.userId, assigned: true, limit: 5 }]);
     }
   });
 
@@ -1315,20 +1340,24 @@ describe('listOpenTasks', () => {
     const limitsOf = async (length: number) => {
       const { deps } = setup();
       const all = Array.from({ length: 100 }, (_, i) =>
-        draft({ id: `n-${i}`, body: `- [ ] 点検\n\n${'あ'.repeat(length)}` }),
+        taskNote({ id: `n-${i}`, body: `- [ ] 点検\n\n${'あ'.repeat(length)}` }),
       );
       const limits: number[] = [];
-      deps.notes.listDrafts = async ({ after, limit }) => {
+      deps.notes.listTaskNotes = async ({ after, limit }) => {
         limits.push(limit);
         const from = after === undefined ? 0 : all.findIndex((d) => d.id === after.id) + 1;
-        const drafts = all.slice(from, from + limit);
-        const last = drafts.at(-1);
+        const notes = all.slice(from, from + limit);
+        const last = notes.at(-1);
         return {
-          drafts,
+          notes,
           next: last && last !== all.at(-1) ? { id: last.id, updatedAt: last.updatedAt } : null,
         };
       };
-      const { items } = await listOpenTasks(deps, human, { exceptTag: 'ひな形', limit: 100 });
+      const { items } = await listOpenTasks(deps, human, {
+        exceptTag: 'ひな形',
+        handlesIn: () => [],
+        limit: 100,
+      });
       return { limits, read: items.length };
     };
     expect(await limitsOf(100)).toEqual({ limits: [5, 95], read: 100 });
@@ -1336,29 +1365,37 @@ describe('listOpenTasks', () => {
   });
 
   it('ひな形（タグ「ひな形」のノート）のタスクは、やることではないので返さない', async () => {
-    const { deps, draftPage } = setup();
-    draftPage.drafts.push(
-      draft({ id: 'n-1', title: '日報', body: '- [ ] 勤怠を入れる', tags: ['ひな形'] }),
-      draft({ id: 'n-2', title: '12/22', body: '- [ ] 勤怠を入れる', tags: ['日報'] }),
+    const { deps, taskPage } = setup();
+    taskPage.notes.push(
+      taskNote({ id: 'n-1', title: '日報', body: '- [ ] 勤怠を入れる', tags: ['ひな形'] }),
+      taskNote({ id: 'n-2', title: '12/22', body: '- [ ] 勤怠を入れる', tags: ['日報'] }),
     );
-    const { items } = await listOpenTasks(deps, human, { exceptTag: 'ひな形', limit: 5 });
-    expect(items.map((i) => i.draft.id)).toEqual(['n-2']);
+    const { items } = await listOpenTasks(deps, human, {
+      exceptTag: 'ひな形',
+      handlesIn: () => [],
+      limit: 5,
+    });
+    expect(items.map((i) => i.note.id)).toEqual(['n-2']);
   });
 
   it('本文に秘密情報のおそれがあるか調べきれなければ、タスクがあることだけを返し、文は出さない', async () => {
-    const { deps, draftPage } = setup();
-    draftPage.drafts.push(
-      draft({ id: 'n-1', title: '接続', body: '- [ ] 替える SECRET=abcd' }),
-      draft({ id: 'n-2', title: '', body: 'TOO_LONG\n- [ ] 続き' }),
+    const { deps, taskPage } = setup();
+    taskPage.notes.push(
+      taskNote({ id: 'n-1', title: '接続', body: '- [ ] 替える SECRET=abcd' }),
+      taskNote({ id: 'n-2', title: '', body: 'TOO_LONG\n- [ ] 続き' }),
       // 件数が上限を超えることも、本文から分かることなので返さない
-      draft({
+      taskNote({
         id: 'n-3',
         title: '',
         body: `SECRET=abcd\n${'- [ ] 多い\n'.repeat(OPEN_TASKS_MAX + 1)}`,
       }),
     );
-    const { items } = await listOpenTasks(deps, human, { exceptTag: 'ひな形', limit: 5 });
-    expect(items.map((i) => [i.draft.id, i.provisionalTitle, i.tasks, i.moreTasks])).toEqual([
+    const { items } = await listOpenTasks(deps, human, {
+      exceptTag: 'ひな形',
+      handlesIn: () => [],
+      limit: 5,
+    });
+    expect(items.map((i) => [i.note.id, i.provisionalTitle, i.tasks, i.moreTasks])).toEqual([
       ['n-1', null, null, false],
       ['n-2', null, null, false],
       ['n-3', null, null, false],
