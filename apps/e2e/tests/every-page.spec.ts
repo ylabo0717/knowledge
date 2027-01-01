@@ -549,6 +549,13 @@ test('編集画面の提案は、切れ目のない文でも横にはみ出さ�
   await expect(page.getByRole('textbox', { name: 'タイトル' })).toBeVisible();
   // AI は、書き手がほかの画面を見ている間に出す
   await suggestAwkwardly(page, id, secret);
+  // まだ公開していないノートの読む画面にも、届いた件数が出る
+  const reading = await page.context().newPage();
+  await reading.setViewportSize({ width: WIDTHS[0] ?? 0, height: HEIGHT });
+  await reading.goto(`/notes/${id}`);
+  await expect(reading.getByRole('link', { name: '修正提案（1 件）' })).toBeVisible();
+  expect(await reading.evaluate(overflowing)).toEqual([]);
+  await reading.close();
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await page.getByRole('button', { name: '修正提案（1 件）' }).click();
   const dialog = page.getByRole('dialog');

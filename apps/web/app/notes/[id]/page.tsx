@@ -76,6 +76,7 @@ import { DuplicateNoteButton } from './duplicate-note-button';
 import { HeadingLinks } from './heading-links';
 import { HoldingBooks } from './holding-books';
 import { LikeButton, LikeScope } from './like-button';
+import { MoreActions } from './more-actions';
 import { MuteNoteButton } from './mute-note-button';
 import { NoteAuthor, NoteByline } from './note-author';
 import { CopyBookPosition } from './note-links';
@@ -96,6 +97,9 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   return dataTitle(noteTitle((await params).id));
 }
+
+/** 狭い画面では、Tab で来たときだけ出すリンク */
+const onFocusOnPhone = 'max-sm:not-focus:sr-only';
 
 /**
  * 読む画面。公開中の版を出す。ログインが要り、編集できる人（持ち主と共同編集者）には編集へのリンクと下書きの状態を出す。
@@ -336,7 +340,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
           </>
         )}
         {/* 題の周り（題・書いた人・操作・タグ）は、下の線で本文と分ける */}
-        <header className="mb-8 border-b border-b-border pb-6">
+        <header className="mb-8 border-b border-b-border pb-6 max-sm:mb-5 max-sm:pb-4">
           {/* 絵文字を題の上に大きく出し、題・情報の行と一緒に真ん中にそろえる。付けていなければ一覧のカードと同じ既定の絵文字。
           読み上げと印刷では飛ばす（題で中身は分かる） */}
           <p
@@ -347,7 +351,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
           </p>
           {/* 空白のない長い題（エラー名・型番）は、狭い画面で横にはみ出さないよう、どこでも折り返す。
           折り返す題は、最後の行に 1 文字だけ残らないよう、行の長さをそろえる */}
-          <h1 className="my-5 wrap-anywhere text-center text-balance text-display">
+          <h1 className="my-5 wrap-anywhere text-center text-balance text-display max-sm:my-3">
             {displayTitle(note.title)}
           </h1>
           <div className={`${noteMeta} justify-center`}>
@@ -389,12 +393,13 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
           )}
           {/* 題の直後からキーボードで本文やコメントに移れるように、2 行目の先頭に「本文へ」「コメントへ」を置く。
           編集・履歴・Markdown・ミュートは枠のない文字のリンクで並べ、本文の表示の調整を最後に置く。上の行は情報だけにして、
-          文字を大きくしても折り返して本文を押し下げにくくする */}
+          文字を大きくしても折り返して本文を押し下げにくくする。狭い画面では編集と届いた修正提案だけを残し、ほかは「その他の操作」にたたむ。
+          コメントへは画面の下のボタンでも移れるので、移るリンクは Tab で来たときだけ出す */}
           <div className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 print:hidden">
-            <a href={`#${BODY_ID}`} className={`${actionLink} text-meta`}>
+            <a href={`#${BODY_ID}`} className={`${actionLink} ${onFocusOnPhone} text-meta`}>
               {t('toBody')}
             </a>
-            <a href={`#${COMMENTS_ID}`} className={`${actionLink} text-meta`}>
+            <a href={`#${COMMENTS_ID}`} className={`${actionLink} ${onFocusOnPhone} text-meta`}>
               {t('toComments')}
             </a>
             {note.permissions.edit && (
@@ -403,41 +408,38 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
                 {t('edit')}
               </Link>
             )}
-            {draft !== null && draft.openSuggestions > 0 && (
-              <Link href={`${path}/edit`} className={`${actionLink} text-meta`}>
-                <CompareIcon />
-                {t('suggestions', { count: draft.openSuggestions })}
+            {draft !== null && <OpenSuggestions draft={draft} className="text-meta" />}
+            <MoreActions label={t('moreActions')}>
+              <Link href={`${path}/revisions`} className={`${actionLink} text-meta`}>
+                <HistoryIcon />
+                {t('history')}
               </Link>
-            )}
-            <Link href={`${path}/revisions`} className={`${actionLink} text-meta`}>
-              <HistoryIcon />
-              {t('history')}
-            </Link>
-            {/* 表示中の版の Markdown の原文（GET /api/v1/notes/{id}.md）。AI に渡すときやコピーに使う */}
-            <a
-              href={`${API_PREFIX}${path}.md?revision=${note.revision}`}
-              className={`${actionLink} text-meta`}
-            >
-              <FileCodeIcon />
-              Markdown
-            </a>
-            {note.permissions.manage ? (
-              <DuplicateNoteButton id={note.id} />
-            ) : (
-              <FreshOnOpen>
-                <MuteNoteButton id={note.id} initial={note.muted} />
-              </FreshOnOpen>
-            )}
-            {reader !== null && sent !== null && sent.suggestions.length > 0 && (
-              <SentSuggestions noteId={note.id} writer={reader.id} />
-            )}
-            {reader !== null && (
-              <AddToBook revision={note.revision} noteId={note.id} reader={reader} />
-            )}
-            {/* 広い画面の目次の下にも同じボタンがあるので、そのときはここに出さない */}
-            <span className={sideToc ? 'xl:hidden xl:html-only:block' : undefined}>
-              <ReadingSettingsButton />
-            </span>
+              {/* 表示中の版の Markdown の原文（GET /api/v1/notes/{id}.md）。AI に渡すときやコピーに使う */}
+              <a
+                href={`${API_PREFIX}${path}.md?revision=${note.revision}`}
+                className={`${actionLink} text-meta`}
+              >
+                <FileCodeIcon />
+                Markdown
+              </a>
+              {note.permissions.manage ? (
+                <DuplicateNoteButton id={note.id} />
+              ) : (
+                <FreshOnOpen>
+                  <MuteNoteButton id={note.id} initial={note.muted} />
+                </FreshOnOpen>
+              )}
+              {reader !== null && sent !== null && sent.suggestions.length > 0 && (
+                <SentSuggestions noteId={note.id} writer={reader.id} />
+              )}
+              {reader !== null && (
+                <AddToBook revision={note.revision} noteId={note.id} reader={reader} />
+              )}
+              {/* 広い画面の目次の下にも同じボタンがあるので、そのときはここに出さない */}
+              <span className={sideToc ? 'xl:hidden xl:html-only:block' : undefined}>
+                <ReadingSettingsButton />
+              </span>
+            </MoreActions>
           </div>
           {note.permissions.manage && <RereadIfTrashed id={note.id} />}
           {draft?.hasUnpublishedChanges && (
@@ -684,8 +686,28 @@ async function NoteBacklinksJump({ backlinks }: { backlinks: Promise<Backlink[] 
   return <BacklinksJump initial={await backlinks} />;
 }
 
+type ReadDraft = NoteDraft & { openSuggestions: number };
+
+/** 決めていない修正提案の件数。ダイアログのある編集画面へ移る。なければ出さない */
+function OpenSuggestions({
+  draft: { id, openSuggestions: count },
+  className = '',
+}: {
+  draft: ReadDraft;
+  className?: string;
+}) {
+  const t = useTranslations('Note');
+  if (count === 0) return null;
+  return (
+    <Link href={`/notes/${encodeURIComponent(id)}/edit`} className={`${actionLink} ${className}`}>
+      <CompareIcon />
+      {t('suggestions', { count })}
+    </Link>
+  );
+}
+
 /** まだ公開していないノートを、持ち主か共同編集者が開いたとき。manages は持ち主か */
-function Unpublished({ draft, manages }: { draft: NoteDraft; manages: boolean }) {
+function Unpublished({ draft, manages }: { draft: ReadDraft; manages: boolean }) {
   const t = useTranslations('Note');
   const preview = useTranslations('DraftPreview');
   const { displayTitle, t: note } = useNoteWords();
@@ -698,6 +720,7 @@ function Unpublished({ draft, manages }: { draft: NoteDraft; manages: boolean })
           <PenIcon />
           {manages ? t('edit') : preview('join')}
         </Link>
+        <OpenSuggestions draft={draft} />
         <Link href={`/notes/${encodeURIComponent(draft.id)}/revisions`} className={actionLink}>
           <HistoryIcon />
           {t('history')}

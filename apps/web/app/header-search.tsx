@@ -276,7 +276,10 @@ function SearchPanel({
           )}
         </CommandList>
       </Command>
-      <p className="m-0 text-meta text-muted [@media(max-height:26rem)]:sr-only">{t('keys')}</p>
+      {/* 指で操作する端末では、キーの説明は要らない */}
+      <p className="m-0 text-meta text-muted pointer-coarse:hidden [@media(max-height:26rem)]:sr-only">
+        {t('keys')}
+      </p>
     </>
   );
 }

@@ -21,7 +21,7 @@ On your first visit, **New here?** appears above the list. Select **Read about t
 
 On the home page, select the title of a note that interests you.
 
-Use **Skip to body** or **Skip to comments** below the title to jump to that part of the note.
+On a wide screen, use **Skip to body** or **Skip to comments** below the title to jump to that part of the note. On a phone, select **More actions** below the title to find the history, mute, text size, and other actions.
 
 ![A note, with numbers on the four actions in the lower left](/manual/en/getting-started-read.png)
 

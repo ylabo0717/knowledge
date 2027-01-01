@@ -13,6 +13,9 @@ test('読者が本文から選んだ文の直し方を送ると、書き手の�
   await reader.setViewportSize({ width: 320, height: 800 });
   await reader.goto(`/notes/${id}`);
   await expect(reader.getByRole('textbox', { name: 'コメント', exact: true })).toBeEditable();
+  // 狭い画面では「その他の操作」にたたんである。開いて、まだないことを確かめる
+  await reader.getByRole('button', { name: 'その他の操作' }).click();
+  await expect(reader.getByRole('button', { name: '本に入れる' })).toBeVisible();
   await expect(reader.getByRole('button', { name: '送った修正提案' })).toHaveCount(0);
   await reader.locator('.note-body[data-heading-links] p').last().selectText();
   await reader.getByRole('button', { name: '修正を提案' }).click();
@@ -49,6 +52,7 @@ test('読者が本文から選んだ文の直し方を送ると、書き手の�
 
   await openNews(reader, '「鍵のしまい方」へのあなたの修正提案が下書きに反映されました');
   await expect(reader).toHaveURL(`/notes/${id}`);
+  await reader.getByRole('button', { name: 'その他の操作' }).click();
   await reader.getByRole('button', { name: '送った修正提案' }).click();
   await expect(sent.getByRole('listitem')).toContainText('下書きに反映されました');
   await expect(sent.getByRole('button', { name: /^取り下げる/ })).toHaveCount(0);

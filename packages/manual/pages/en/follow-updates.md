@@ -13,7 +13,7 @@ Notes published before you started using the site don't appear in **Unread** unt
 
 To clear a long list, select **Mark all as read** above the **Unread** list. Notes published after you opened the list stay unread. If you selected it by mistake, select **Undo** before you leave the page.
 
-In any of the lists, select **Hide AI-generated notes** in the upper right to leave out notes written by AI. On a phone, it's below the list names. Select it again to show them. Only notes whose author turned on **AI generated (self-reported)** in the editor are hidden.
+In any of the lists, select **Hide AI-generated notes** in the upper right to leave out notes written by AI. On a phone, it's after the last list name. Select it again to show them. Only notes whose author turned on **AI generated (self-reported)** in the editor are hidden.
 
 ## Follow a person or a tag
 
