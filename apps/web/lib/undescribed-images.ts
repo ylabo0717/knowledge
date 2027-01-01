@@ -1,9 +1,9 @@
-import { decodedFilename, FILE_PATH } from '@knowledge/contract';
+import { attachmentLabel, decodedFilename, FILE_PATH } from '@knowledge/contract';
 import { EMBEDDABLE_NAME } from './body-files';
 import { imageDescription } from './file-paste';
 import { bodyParser } from './markdown-syntax';
 
-/** 説明がファイル名のままの画像。from〜to は本文の中の説明の文字、description はその文字 */
+/** 説明がファイル名のままの画像。from〜to は本文の中の説明の文字、description はその文字（記号を逃がす前） */
 export interface UndescribedImage {
   from: number;
   to: number;
@@ -25,17 +25,18 @@ export function undescribedImages(doc: string): UndescribedImage[] {
       if (name !== 'Image') return;
       const [open, close] = node.getChildren('LinkMark');
       // 説明の中のアドレス（www.example.com など）も URL になるので、説明を閉じたあとのものを取る
-      const link = node.getChildren('URL').find(({ from }) => close && from >= close.to);
-      if (link === undefined || open === undefined || close === undefined) return;
+      if (open === undefined || close === undefined) return;
+      const link = node.getChildren('URL').find(({ from }) => from >= close.to);
+      if (link === undefined) return;
       const url = doc.slice(link.from, link.to);
       if (!FILE_PATH.test(url)) return;
       const filename = decodedFilename(url.slice(url.lastIndexOf('/') + 1));
       if (EMBEDDABLE_NAME.test(filename)) return;
       const [from, to] = [open.to, close.from];
-      const description = doc.slice(from, to).replace(/\\([!-/:-@[-`{-~])/g, '$1');
-      if (description === '') return;
-      if (description === filename || description === imageDescription(filename))
-        found.push({ from, to, url, description });
+      const description = [filename, imageDescription(filename)].find(
+        (name) => attachmentLabel(name) === doc.slice(from, to),
+      );
+      if (description) found.push({ from, to, url, description });
     },
   });
   return found;
