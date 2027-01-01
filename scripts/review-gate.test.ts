@@ -676,7 +676,7 @@ it('英語を直し忘れた文章の push を止め、所を示す。直さな�
   git('switch', '-C', 'work');
   commit('README.md', '# 使い方\n');
   expect(push().stderr).toContain('片方だけを変えた文章がある');
-  expect(run(['translation']).stdout).toBe('README.md: 使い方\n');
+  expect(run(['translation']).stdout).toBe('README.md: 使い方\nREADME.md: 説明\n');
   expect(record('translation', '- README.md: 問題なし\n').status).toBe(1);
   const reason = '- README.md: 対象外（言い換えただけで、英語の意味は変わらない）\n';
   expect(record('translation', reason).status).toBe(0);
