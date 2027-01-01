@@ -561,12 +561,16 @@ const joinParagraphs = (blocks: RootContent[]): RootContent[] => {
 /** 動画の埋め込みコードとして読む HTML の長さの上限。SharePoint のコードは 1,000 文字ほど。長い HTML を丸ごと木にしない */
 const VIDEO_CODE_MAX_LENGTH = 4000;
 
+/** 同じく、タグの数の上限。SharePoint のコードは 6 個。閉じていないタグを重ねた HTML は、短くても何万もの節の木になる */
+const VIDEO_CODE_MAX_TAGS = 10;
+
 /** YouTube の埋め込みコードが、どの動画にも付ける名前 */
 const YOUTUBE_DEFAULT_TITLE = 'YouTube video player';
 
 /** HTML が、外部の動画の iframe 1 つだけの埋め込みコードなら、その動画のページの URL と名前。ほかの文字があれば、消さないよう動画にしない */
 function videoCode(source: string): { url: string; title: string } | undefined {
   if (source.length > VIDEO_CODE_MAX_LENGTH || !/<iframe\s/i.test(source)) return undefined;
+  if (source.split('<').length > VIDEO_CODE_MAX_TAGS + 1) return undefined;
   const frames: Element[] = [];
   let text = '';
   visit(fromHtml(source, { fragment: true }), (node) => {

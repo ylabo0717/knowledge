@@ -1081,8 +1081,11 @@ describe('renderNote', () => {
       expect((await renderNote(`前\n\n${code}\n\n後`)).excerpt).toBe('前 後');
     });
 
-    it('長すぎる HTML は、木にせず文字のまま出す', async () => {
-      const r = await renderNote(`<div data-x="${'a'.repeat(4000)}">${code}</div>`);
+    it.each([
+      ['長すぎる HTML', `<div data-x="${'a'.repeat(4000)}">${code}</div>`],
+      ['タグの多い HTML', `<div>${'<b>'.repeat(10)}${code}`],
+    ])('%sは、木にせず文字のまま出す', async (_, markdown) => {
+      const r = await renderNote(markdown);
       expect(r.html).not.toContain('external-video-slot');
       expect(r.html).toContain('&#x3C;iframe');
     });
