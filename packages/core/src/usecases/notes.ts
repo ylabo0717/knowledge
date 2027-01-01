@@ -942,7 +942,7 @@ function draftLinks(
 }
 
 export type PreviewMarkdownResult =
-  /** mentions は本文で呼んだ人（呼んだ順、1 人 1 回）。いつも読める持ち主（編集できるノートの sourceId がなければ見る人）は入れない */
+  /** mentions は本文で呼んだ人（呼んだ順、1 人 1 回）。いつも読める持ち主（編集できるノートの sourceId を使わないときは見る人）は入れない */
   | { kind: 'rendered'; html: string; mentions: NoteOwner[] }
   /** 本文を変換しきれなかった（MarkdownRenderer.render が null） */
   | { kind: 'too_complex' };
