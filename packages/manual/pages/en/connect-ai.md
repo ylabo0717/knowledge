@@ -13,6 +13,7 @@ Select **Connect AI (MCP)** from the menu. The agent needs an API token to read 
 1. Give the token a name that identifies where you'll use it.
 2. Choose a permission level based on what you want the agent to do.
    - Choose **Read only (search and view notes)** for search and reading only.
+   - Choose **Suggestions only (can also read drafts and suggest edits, but not change them)** to have the agent check a draft you wrote. You decide in the editor which suggestions to apply.
    - Choose **Drafts only (can also create and update drafts, but not publish)** to let the agent write drafts. You publish the notes and change their visibility yourself.
    - Choose **Read and write (can also publish, change visibility, and delete)** only if you want the agent to publish on your behalf. This also lets it post comments and create books.
 3. Choose when the token expires.
@@ -45,6 +46,25 @@ Ask the AI something like “Search knowledge for notes about …”. knowledge 
 Under **How to create, retry and publish a draft**, you can check which arguments to send. If you lose the response to `create_note`, retry with the same input and `idempotencyKey`. Check the draft and its audience before you ask the agent to run `publish_note`.
 
 After an agent edits a draft, **Edited by AI** appears in **My notes** and in the editor until you publish that draft or restore the version from before the edit. To see what changed, open **History** in the editor.
+
+## Get suggested edits for a draft
+
+You can have an agent check a draft before you publish it, and apply only the edits you agree with. The agent's suggestions don't change the draft.
+
+Give the agent the address of the editor and ask something like “Read this draft and suggest fixes for typos and hard-to-read sentences. Don't edit it.” When the suggestions are in, go back to the editor. **Suggested edits** appears near the tags with the number of suggestions. Select it to see each edit, with the text before and after and the reason.
+
+![The “Suggested edits” window, with numbers on the text before and after, “Apply to draft”, “Decline” and “Mark as done”](/manual/en/connect-ai-suggestions.png)
+
+1. The text before and after. The crossed-out text is replaced by the text next to it.
+2. Select **Apply to draft** to change only that place. A published note stays the same until you publish it again.
+3. Select **Decline** if you don't want the edit.
+4. Select **Mark as done** if you fixed it yourself.
+
+To decide later, close the window. You can keep editing and publishing while suggestions are waiting.
+
+If you change the same paragraph or its heading after the edit was suggested, it shows **Needs review** and can't be applied. Select **Copy suggestion** and fix the current text yourself.
+
+Only you and your co-editors can see the suggestions. They don't appear to readers, even after you publish the note.
 
 ## Ask for something that needs your approval
 
@@ -88,5 +108,6 @@ If you switch from **Read and write** to **Drafts only**, the old token can stil
 - If you logged in more than 15 minutes ago, you'll need to confirm your identity when creating a token. Follow the link to log in again, return to the original tab, then select **Create** again.
 - If you closed the page before copying the token, revoke it and create a new one.
 - If the agent can't write notes, check whether the token has read-only access.
+- If the agent can't suggest edits, create a new token with **Suggestions only** access. Tokens created before this option was added can't suggest edits, even with **Drafts only** or **Read and write** access.
 - If the agent can write drafts but can't publish them, the token has **Drafts only** access. Review the draft and publish it yourself.
 - If the agent suddenly can't connect, check whether the token has expired.

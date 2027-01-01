@@ -11,9 +11,14 @@ import { explore, type Fact, type Move, type Observed, type Scope } from './test
  * testing/autosave-world.ts で、起きたこと（Fact）を写すだけにし、良し悪しはここの LAWS だけが決める
  */
 const LAWS: Record<string, (fact: Fact) => boolean> = {
-  // 手元の内容が入力のほかで替わるのは、一度はサーバーに届いた内容か、「最新の内容を読み込む」を押したときの内容だけ
-  入力を失わない: ({ move, before, after, beforeStored, abandoned }) =>
-    before === after || move.endsWith('と書く') || beforeStored || before === abandoned,
+  // 手元の内容が入力のほかで替わるのは、一度はサーバーに届いた内容か、「最新の内容を読み込む」を押したときの内容か、
+  // 反映を断られた修正提案（書いたものではなく、反映する前の内容はサーバーにある）だけ
+  入力を失わない: ({ move, before, after, beforeStored, abandoned, refusedApplied }) =>
+    before === after ||
+    move.endsWith('と書く') ||
+    beforeStored ||
+    before === abandoned ||
+    refusedApplied,
   // 「保存済み」と出すか、タブを閉じるときに確かめないなら、画面が指すバージョンの内容が手元と同じ（何も書いていない新しいノートは別）
   保存済みは本当: ({ label, asksBeforeLeaving, storedAtVersion, after }) =>
     (label !== 'saved' && asksBeforeLeaving) ||
@@ -23,6 +28,9 @@ const LAWS: Record<string, (fact: Fact) => boolean> = {
   付いている関係は本当: ({ label, relationsTrue }) => label !== 'saved' || relationsTrue !== false,
   // 外すと選んだ関係が付いたままなら、外せなかったと知らせずに「保存済み」と出さない
   外す操作を失わない: ({ label, removalUntold }) => label !== 'saved' || !removalUntold,
+  反映したは本当: ({ appliedTrue }) => appliedTrue !== false,
+  // 修正提案を反映したら、何も書いていないのに、反映する前の内容で上書きしない
+  反映を書き戻さない: ({ sentBeforeApplied }) => !sentBeforeApplied,
   付ける操作を失わない: ({ label, additionUntold }) => label !== 'saved' || !additionUntold,
   // ほかで書かれていないのに、自分の保存と食い違ったとして止めない
   食い違いは本当: ({ label, othersWrote }) => othersWrote || label !== 'stopped',
@@ -237,6 +245,39 @@ const SCOPES: Scope[] = [
     depth: 9,
   },
   {
+    name: '修正提案を反映しながら書く',
+    opening: '既存のノート',
+    moves: [
+      '「甲」と書く',
+      ...NETWORK,
+      '修正提案を反映する',
+      'ほかの画面が、修正提案を反映する',
+      'ほかの画面が、修正提案を見送る',
+      'ほかの画面が「丁」と保存する',
+      '公開の確認を開く',
+      '公開を確定する',
+    ],
+    depth: 8,
+  },
+  {
+    name: '修正提案を反映する間に、ほかの人が編集する',
+    opening: '既存のノート',
+    prefix: ['修正提案を反映する'],
+    moves: [
+      '「乙」と書く',
+      ...NETWORK,
+      'アプリを切り替える',
+      'ほかの人が編集を始めて「丙」と保存する',
+      'ほかの人が編集を終える',
+      'いまの下書きを読み始める',
+      '読んだ下書きが届く',
+      '「引き継ぐ」を押す',
+      '引き継ぎの結果が返る',
+      '「上書きする」を押す',
+    ],
+    depth: 7,
+  },
+  {
     name: '関係を付けながら書く',
     opening: '関係の付いたノート',
     moves: [
@@ -304,6 +345,9 @@ const REACH: Record<string, (fact: Fact) => boolean> = {
   結果を失った公開が届いていた: ({ announced, move }) =>
     announced !== null && move === '公開中の版の確認が返る',
   関係を外せた: ({ relationsAnswered, label }) => relationsAnswered && label === 'saved',
+  修正提案を反映できた: ({ appliedTrue, label }) => appliedTrue === true && label === 'saved',
+  反映を断られて元に戻した: ({ refusedApplied, before, after }) =>
+    refusedApplied && before !== after,
   秘密情報を確かめて公開した: ({ sent }) => sent?.confirmsSecrets === true,
   変わった公開先を確かめ直して公開した: ({ sent }) => sent?.target?.startsWith('private:') === true,
   新たな編集を引き継がずに止まった: ({ canRetryTakeOver }) => canRetryTakeOver !== null,
@@ -467,6 +511,33 @@ oracleProperty({
               state: { ...next.state, relationToRemove: undefined, status: { kind: 'idle' } },
               save: null,
             }
+          : next;
+      }),
+    },
+    {
+      name: '断られた修正提案を、反映したとする',
+      law: '反映したは本当',
+      history: { enumerated: '修正提案を反映しながら書く' },
+      driver: broken((state, event) => {
+        const next = transition(state, event);
+        const { lastSuggestion } = next.state;
+        return {
+          ...next,
+          state: {
+            ...next.state,
+            lastSuggestion: lastSuggestion && { ...lastSuggestion, failure: null },
+          },
+        };
+      }),
+    },
+    {
+      name: '反映の応答を失うと、反映する前の内容を保存し直す',
+      law: '反映を書き戻さない',
+      history: { enumerated: '修正提案を反映しながら書く' },
+      driver: broken((state, event) => {
+        const next = transition(state, event);
+        return next.save?.kind === 'update' && state.updatesInDoubt.length > 0
+          ? { ...next, save: { ...next.save, draft: state.saved } }
           : next;
       }),
     },

@@ -204,6 +204,8 @@ export type SaveRequest =
       change: RelationChange;
       draft: Draft;
     }
+  /** 修正提案の 1 か所を書き換え、その提案を反映済みにする。draft は、書き換えたあとの内容 */
+  | { kind: 'applySuggestion'; id: string; version: number; suggestionId: string; draft: Draft }
   /**
    * audience は、公開と同時に変える公開範囲と読める人（変えるときだけ）。confirmSecrets は、秘密情報らしいものを
    * 本人が確かめたときだけ付ける。clearOutdated は、公開と同時に「情報が古い」の知らせをやめるときだけ付ける
@@ -243,6 +245,8 @@ export type AutosaveStatus =
       peopleAfterSend?: LaterPeople;
       /** 本文の保存ではなく、関係を付けている（relationToAdd）か外している（relationToRemove） */
       relation?: 'adding' | 'removing';
+      /** 書き手の入力ではなく、この ID の修正提案を反映している（sent は反映したあとの内容） */
+      applying?: string;
     }
   /**
    * 公開を送っている。flush は saving と同じ。target は送った公開先（応答の版と比べて、新しい版を公開したかを決める）、
@@ -325,6 +329,15 @@ export interface AutosaveState {
    */
   relationToRemove?: string;
   /**
+   * 最後に反映しようとした修正提案の結果。failure は反映できなかったわけで、反映できたら null。kept は、待つ間に書き足していたので、
+   * 断られても本文を元に戻していない（サーバーのわけは、何も変わっていないか読み直したと言うので、そのまま出すと事実と違う）。
+   * 送っている間と、届いたかが分からないときは、どちらとも言わない。画面を離れている間に断られても分かるよう、見終える（suggestionNoted）まで残す
+   */
+  lastSuggestion?: {
+    id: string;
+    failure: { message: string; loginRequired?: boolean } | 'kept' | null;
+  };
+  /**
    * 関係を付けようとして、まだ付いたと分かっていない。refused は、サーバーが断ったわけ。付けられなかったことを知らせる（additionFailed）のに使う。
    * 自動では付け直さない。応答を失ったものが届いていても、もう一度付ければ、すでに付いていると分かる
    */
@@ -386,6 +399,17 @@ export type AutosaveEvent =
   | { type: 'saved'; current: NoteDraft }
   /** 付いている関係を 1 つ外す。変えられるとき（canChangeRelations）だけ送る */
   | { type: 'removeRelation'; id: string }
+  /** 修正提案を下書きに反映する。反映できるとき（canApplySuggestion）だけ送る。version は、直す所（at）を決めた下書きのもの */
+  | { type: 'applySuggestion'; suggestion: PlacedSuggestion; version: number }
+  /** 修正提案の反映を断られた。current は、ほかの画面が先に下書きを書いていたときの、いまの下書き */
+  | {
+      type: 'suggestionRefused';
+      message: string;
+      loginRequired?: boolean;
+      current: NoteDraft | null;
+    }
+  /** 修正提案を反映した結果を見終えた。もう知らせない */
+  | { type: 'suggestionNoted' }
   /** 関係を 1 つ付ける。変えられるとき（canChangeRelations）だけ送る */
   | { type: 'addRelation'; relation: NewRelation }
   /** サーバーが、付けようとした関係を断った。何も書いていない */
@@ -449,6 +473,14 @@ export type AutosaveEvent =
   /** 編集を引き継いだ。current は引き継いだあとの下書き */
   | { type: 'tookOver'; current: NoteDraft }
   | { type: 'takeOverFailed'; message: string; current?: NoteDraft };
+
+/** 本文の at から始まる original を、replacement に替える修正提案 */
+export interface PlacedSuggestion {
+  id: string;
+  at: number;
+  original: string;
+  replacement: string;
+}
 
 interface Step {
   state: AutosaveState;
@@ -801,7 +833,7 @@ function reconcile(state: AutosaveState, current: NoteDraft, sent: Draft, flush:
 
 /**
  * 保存できていない入力がないので、読み直した下書き（current）に合わせる。この画面でした公開の成り行きは、
- * 下書きを読んでも分からないので残す。外せなかった関係がまだ付いていれば、そのことも残す
+ * 下書きを読んでも分からないので残す。修正提案を反映できなかったわけも、読む前に消さない。外せなかった関係がまだ付いていれば、そのことも残す
  */
 const follow = (state: AutosaveState, current: NoteDraft): AutosaveState => ({
   ...initialAutosave(current),
@@ -809,6 +841,7 @@ const follow = (state: AutosaveState, current: NoteDraft): AutosaveState => ({
   relationToAdd: state.relationToAdd,
   publishTrouble: state.publishTrouble,
   lastPublish: state.lastPublish,
+  lastSuggestion: state.lastSuggestion,
 });
 
 /**
@@ -844,6 +877,17 @@ function resumeEditing(state: AutosaveState, current: NoteDraft): Step {
   // ほかの人が書いたあとなので、手元の入力を送って断られたときと同じに扱う（届いていた保存なら続け、違えば選ばせる）
   return reconcile(state, current, state.draft, false);
 }
+
+/**
+ * 送った修正提案の反映を断られたので、本文を反映する前に戻す。反映したあとに書き足していれば、その入力の土台なので残す
+ * （残した分は、ふつうの入力として保存する）
+ */
+const withoutRefused = (state: AutosaveState): AutosaveState =>
+  state.status.kind === 'saving' &&
+  state.status.applying !== undefined &&
+  same(state.draft, state.status.sent)
+    ? { ...state, draft: state.saved, publishWanted: null }
+    : state;
 
 export function transition(state: AutosaveState, event: AutosaveEvent): Step {
   const { status } = state;
@@ -931,6 +975,57 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       );
     case 'additionDropped':
       return stay({ ...state, relationToAdd: undefined });
+    case 'applySuggestion': {
+      const { note } = state;
+      const { suggestion, version } = event;
+      if (note.id === null || !canApplySuggestion(state, version)) return stay(state);
+      const { at, original, replacement } = suggestion;
+      const { markdown } = state.saved;
+      if (!markdown.startsWith(original, at)) return stay(state);
+      // 書き手が同じ修正を打ったのと同じに扱う。応答を失っても、届いた保存と同じ照合で続けられる
+      const { state: written } = transition(state, {
+        type: 'edited',
+        draft: {
+          ...state.saved,
+          markdown: markdown.slice(0, at) + replacement + markdown.slice(at + original.length),
+        },
+      });
+      const { draft } = written;
+      return {
+        state: {
+          ...written,
+          lastSuggestion: undefined,
+          status: { kind: 'saving', sent: draft, flush: false, applying: suggestion.id },
+        },
+        save: {
+          kind: 'applySuggestion',
+          id: note.id,
+          version,
+          suggestionId: suggestion.id,
+          draft,
+        },
+      };
+    }
+    case 'suggestionNoted':
+      return stay({ ...state, lastSuggestion: undefined });
+    case 'suggestionRefused': {
+      if (status.kind !== 'saving' || status.applying === undefined) return stay(state);
+      const { message, loginRequired } = event;
+      const before = withoutRefused(state);
+      // 待つ間に元に戻していても、残す入力はない
+      const kept = unsaved(before);
+      const lastSuggestion = {
+        id: status.applying,
+        failure: kept ? ('kept' as const) : { message, loginRequired },
+      };
+      const current = event.current && withLaterPeople(event.current, status.peopleAfterSend);
+      if (current === null) {
+        return afterSaved({ ...before, status: IDLE, lastSuggestion }, status.flush);
+      }
+      return kept
+        ? reconcile({ ...state, lastSuggestion }, current, status.sent, status.flush)
+        : stay({ ...follow(before, current), lastSuggestion });
+    }
     case 'created': {
       if (status.kind !== 'saving' || state.note.id !== null) return stay(state);
       const { current } = event;
@@ -953,13 +1048,23 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
     case 'saved': {
       if (status.kind !== 'saving') return stay(state);
       const current = withLaterPeople(event.current, status.peopleAfterSend);
+      const applied =
+        status.applying === undefined
+          ? null
+          : { lastSuggestion: { id: status.applying, failure: null } };
       // 成功の応答でも、送った内容と違えば保存済みにしない。手元の原稿を残し、食い違いと同じく選ばせる
       if (!sameContent(contentOf(current), status.sent)) {
-        return stay(conflictWith(state, current));
+        // ほかの画面がもう反映し、続きを書いていた。手元に残す入力がなければ、その続きから書く
+        const before = withoutRefused(state);
+        return stay({
+          ...(before === state ? conflictWith(state, current) : follow(before, current)),
+          ...applied,
+        });
       }
       return afterSaved(
         {
           ...state,
+          ...applied,
           ...pointingTo(state, current),
           // 付けたと言い切れるのは、付ける要求そのものが成功したときだけ。ほかの画面が付けた関係と、ID では見分けられない
           relationToAdd: status.relation === 'adding' ? undefined : state.relationToAdd,
@@ -1213,6 +1318,8 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
         status: IDLE,
         publishWanted: null,
         secretsFound: null,
+        // 反映したまま残していた本文を捨てる
+        lastSuggestion: undefined,
       });
     }
     case 'discard':
@@ -1222,12 +1329,17 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
         ...FRESH,
         note: state.note.id === null ? { ...state.note, inDoubt: null } : state.note,
         draft: state.saved,
+        lastSuggestion: undefined,
       });
     case 'shownAgain': {
       // 隠れていた間に、同じノートをほかの画面（「広げる」で開いた書く画面など）で書いていれば、そこから続ける。
       // 未保存の入力があれば触らない（次の保存で食い違いとして選ばせる）。もう食い違っていれば、差を比べる最新だけを新しくする
       // 読んでいる間にこの画面で保存か公開をしていれば、読んだ下書きのほうが古いかもしれないので使わない
-      const settled = status.kind === 'idle' && state.publishTrouble === null && !unsaved(state);
+      // 公開できたか分からない間は、どの公開先へ送ったかと照らして確かめるので、合わせない
+      const settled =
+        status.kind === 'idle' &&
+        (state.publishTrouble === null || state.publishTrouble.kind !== 'unknown') &&
+        !unsaved(state);
       if (state.note !== event.since) return stay(state);
       if (status.kind === 'beingEdited') return resumeEditing(state, event.current);
       if (status.kind === 'conflict' && event.current.version > status.current.version) {
@@ -1246,7 +1358,10 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
         'peopleAfterSend' in status ? status.peopleAfterSend : undefined,
       );
       // 保存できていない入力がなければ、その人の書いた内容を映す。あれば消さずに残し、書けるようになったら続ける
-      const followed = unsaved(state) ? { ...state, publishWanted: null } : follow(state, current);
+      const before = withoutRefused(state);
+      const followed = unsaved(before)
+        ? { ...before, publishWanted: null }
+        : follow(before, current);
       // 待っている間に読み直しただけなら、引き継ぎの成り行きは残す
       return stay({
         ...followed,
@@ -1306,6 +1421,10 @@ export const canChangeRelations = (state: AutosaveState): boolean =>
   state.status.kind === 'idle' &&
   !unsaved(state) &&
   state.publishTrouble?.kind !== 'unknown';
+
+/** 修正提案を反映できるか。直す所は、version の下書きで決めてある。保存していない入力がある間は、その下書きが画面の本文と違う */
+export const canApplySuggestion = (state: AutosaveState, version: number): boolean =>
+  canChangeRelations(state) && state.note.id !== null && state.note.version === version;
 
 /** 外すと選んだ関係を外せず、まだ付いている。外している間と、外せたかが分からない間は、まだ言わない */
 export const removalFailed = ({

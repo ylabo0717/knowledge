@@ -18,6 +18,7 @@ import type {
   draftItem,
   draftRelation,
   editorMode,
+  editSuggestion,
   failedDelivery,
   feedItem,
   followedNote,
@@ -25,6 +26,7 @@ import type {
   introduction,
   likeState,
   linkPreview,
+  listedEditSuggestion,
   loginSettings,
   mailSettings,
   mailSettingsInput,
@@ -117,6 +119,8 @@ export type LinkPreview = InferSchemaOutput<typeof linkPreview>;
 export type NoteConnections = InferSchemaOutput<typeof noteConnections>;
 export type NoteDraft = InferSchemaOutput<typeof noteDraft>;
 export type DraftRelation = InferSchemaOutput<typeof draftRelation>;
+export type EditSuggestion = InferSchemaOutput<typeof editSuggestion>;
+export type ListedSuggestion = InferSchemaOutput<typeof listedEditSuggestion>;
 export type NewRelation = InferSchemaInput<typeof newRelation>;
 export type DraftItem = InferSchemaOutput<typeof draftItem>;
 export type OwnNote = InferSchemaOutput<typeof ownNote>;

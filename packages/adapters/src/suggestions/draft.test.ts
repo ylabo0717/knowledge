@@ -68,6 +68,12 @@ async function setup(body: string) {
       const written = await updateNote(deps, writer, id, (await current()).version, { body: next });
       expect(written.kind).toBe('updated');
     },
+    /** 一覧が添えた位置から読める、改行をそろえた下書きの文 */
+    placed: async () => {
+      const body = (await current()).body.replaceAll('\r\n', '\n');
+      const list = await listSuggestions(deps, writer, id, { withClosed: false });
+      return list?.suggestions.map(({ at }) => (at === null ? null : body.slice(at, at + 8)));
+    },
     states: async () =>
       (await listSuggestions(deps, writer, id, { withClosed: false }))?.suggestions.map(
         ({ state }) => state,
@@ -174,6 +180,16 @@ describe('下書きへの修正提案と、本物の Markdown', () => {
     expect(await note.body()).toBe(
       expected === 'applied' ? changed.replace('をを', 'を') : changed,
     );
+  });
+
+  it.each([
+    ['LF', BODY],
+    ['CRLF', BODY.replaceAll('\n', '\r\n')],
+  ])('改行が %s の下書きで、直す文の位置を、改行を LF にそろえた本文で返す', async (_, body) => {
+    const note = await setup(body);
+    await note.suggest('もう一度', 'さらに');
+    await note.write(`# 前書き\r\n\r\n🍣\n\n${body}`);
+    expect(await note.placed()).toEqual(['もう一度回す。\n']);
   });
 
   it('同じ見出しと段落が 2 つあるうちは預からず、片方が消えても残ったほうを書き換えない', async () => {
