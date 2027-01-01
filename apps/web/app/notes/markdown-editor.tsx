@@ -769,6 +769,8 @@ export function MarkdownEditor({
         body.left = editor.state;
         body.view = null;
       }
+      // 閉じたら中身を捨てる欄の見張りを残すと、閉じたあとも添付のファイルがメモリーに残る
+      if (!outlivesScreen()) for (const { reconnect } of body.waiting.values()) reconnect?.stop();
       editor.destroy();
       insertPicked.current = null;
       resend.current = null;

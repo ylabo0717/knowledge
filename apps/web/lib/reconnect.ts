@@ -8,7 +8,7 @@ export const unreached = (error: unknown): boolean => error instanceof TypeError
 export interface Reconnect {
   /** もう通信が戻っていれば送り直す。届かなかったと分かったときと、送れるようになったときに呼ぶ */
   catchUp(): void;
-  /** もう送り直さない */
+  /** 見張りを外す。そのあと通信が戻っても分からないので、次の catchUp では、戻ったものとして送り直す */
   stop(): void;
 }
 
@@ -29,6 +29,7 @@ export function watchReconnect(again: () => void): Reconnect {
       if (back) again();
     },
     stop() {
+      back = true;
       window.removeEventListener('online', online);
     },
   };
