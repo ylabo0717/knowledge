@@ -25,7 +25,9 @@ export function Tooltip({
       <UiTooltipTrigger render={trigger} />
       {tip !== null && (
         // 白い面の上でも、暗くした画面の上でも見分けられるよう、文字の色を地にする
+        // 既定の div を <p> の中に置くと、ブラウザーが段落を閉じてサーバーの HTML と形が変わるので、span にする
         <UiTooltipContent
+          render={<span />}
           sideOffset={8}
           className="z-20 box-border w-max max-w-[min(24rem,calc(100vw-2rem))] rounded-control border border-transparent bg-fg px-3 py-2 text-start text-meta font-normal whitespace-normal text-bg shadow-md"
         >
