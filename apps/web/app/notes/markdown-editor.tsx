@@ -474,10 +474,7 @@ export function MarkdownEditor({
       const entry = body.waiting.get(key);
       if (entry === undefined) return;
       entry.reconnect?.stop();
-      const reconnect = watchReconnect(() => {
-        // コメントなどの書く欄は、閉じたら中身を捨てる。離れても本文を残すノートだけは、見えない間も送り直す
-        if (outlivesScreen() || body.view !== null) sendAgain(key);
-      });
+      const reconnect = watchReconnect(() => sendAgain(key));
       entry.reconnect = reconnect;
       const onUploadProgress = (ratio: number) =>
         settleUpload((state) => progressImageUpload(state, key, ratio));
@@ -514,7 +511,8 @@ export function MarkdownEditor({
               })
             : failImageUpload(now, key, errorMessage(error, reason)),
         );
-        if (lost) reconnect.catchUp();
+        // 後始末で見張りを外した欄では、また出るまで見張らない
+        if (lost && (outlivesScreen() || body.view !== null)) reconnect.catchUp();
         if (data?.contentType === 'text/html') {
           void htmlTitle(entry.file).then((title) => {
             if (title !== null) htmlTitled(title);
@@ -769,7 +767,8 @@ export function MarkdownEditor({
         body.left = editor.state;
         body.view = null;
       }
-      // 閉じたら中身を捨てる欄の見張りを残すと、閉じたあとも添付のファイルがメモリーに残る
+      // コメントなどの書く欄は、閉じたら中身を捨てる。見張りを残すと、閉じたあとも送り直し、添付のファイルがメモリーに残る。
+      // 離れても本文を残すノートだけは、見えない間も見張る
       if (!outlivesScreen()) for (const { reconnect } of body.waiting.values()) reconnect?.stop();
       editor.destroy();
       insertPicked.current = null;

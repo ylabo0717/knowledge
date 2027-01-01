@@ -165,10 +165,16 @@ describe('まとめて添付した写真のうち、送れないものがある�
   });
 
   it('閉じたコメントなどの欄の写真は、通信が戻っても送らず、戻るのを待つ見張りも残さない', async () => {
-    const added = vi.spyOn(window, 'addEventListener');
-    const removed = vi.spyOn(window, 'removeEventListener');
-    const watches = (spy: typeof added | typeof removed) =>
-      spy.mock.calls.filter(([type]) => type === 'online').map(([, listener]) => listener);
+    const watches = new Set<unknown>();
+    const { addEventListener, removeEventListener } = window;
+    vi.stubGlobal('addEventListener', (...args: Parameters<typeof addEventListener>) => {
+      if (args[0] === 'online') watches.add(args[1]);
+      addEventListener.apply(window, args);
+    });
+    vi.stubGlobal('removeEventListener', (...args: Parameters<typeof removeEventListener>) => {
+      if (args[0] === 'online') watches.delete(args[1]);
+      removeEventListener.apply(window, args);
+    });
     let fail = (_: Error) => {};
     upload.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockReturnValueOnce(
       new Promise((_, reject) => {
@@ -176,37 +182,69 @@ describe('まとめて添付した写真のうち、送れないものがある�
       }),
     );
     await pasteFiles([photo('圏外.jpg'), photo('送信中.jpg')]);
+    expect(watches.size).toBe(2);
     await act(async () => root.render(null));
     await act(async () => fail(new TypeError('Failed to fetch')));
     await act(async () => window.dispatchEvent(new Event('online')));
     expect(upload).toHaveBeenCalledTimes(2);
-    expect(watches(added)).toHaveLength(2);
-    expect(watches(removed)).toEqual(expect.arrayContaining(watches(added)));
-    added.mockRestore();
-    removed.mockRestore();
+    expect(watches.size).toBe(0);
   });
 
-  it('コメントなどの欄がページごと隠れている間に通信が戻ったら、また出たときに送り直す', async () => {
+  describe('コメントなどの欄が、ページごと隠れてまた出たとき', () => {
     const show = (shown: boolean) =>
       act(async () =>
         root.render(
           <Activity mode={shown ? 'visible' : 'hidden'}>{editorOf('本文です')}</Activity>,
         ),
       );
-    await show(true);
-    upload.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    await pasteFiles([photo('圏外.jpg')]);
-    upload.mockResolvedValue({
-      filename: '圏外.jpg',
-      url: '/files/01/圏外.jpg',
-      contentType: 'image/jpeg',
+    const online = () => act(async () => window.dispatchEvent(new Event('online')));
+    let fail: () => Promise<void>;
+    beforeEach(async () => {
+      await show(true);
+      upload.mockReturnValueOnce(
+        new Promise((_, reject) => {
+          fail = () => act(async () => reject(new TypeError('Failed to fetch')));
+        }),
+      );
+      await pasteFiles([photo('圏外.jpg')]);
+      upload.mockResolvedValue({
+        filename: '圏外.jpg',
+        url: '/files/01/圏外.jpg',
+        contentType: 'image/jpeg',
+      });
     });
-    await show(false);
-    await act(async () => window.dispatchEvent(new Event('online')));
-    expect(upload).toHaveBeenCalledTimes(1);
-    await show(true);
-    expect(upload).toHaveBeenCalledTimes(2);
-    expect(editorView().state.doc.toString()).toContain('![圏外](/files/01/圏外.jpg)');
+    const inserted = () =>
+      editorView().state.doc.toString().includes('![圏外](/files/01/圏外.jpg)');
+
+    it.each(['隠れる前', '隠れている間', 'また出たあと'])(
+      '%sに失敗した写真は、隠れている間に通信が戻っていれば送り直す',
+      async (failed) => {
+        if (failed === '隠れる前') await fail();
+        await show(false);
+        if (failed === '隠れている間') await fail();
+        await online();
+        expect(upload).toHaveBeenCalledTimes(1);
+        await show(true);
+        if (failed === 'また出たあと') await fail();
+        expect(upload).toHaveBeenCalledTimes(2);
+        expect(inserted()).toBe(true);
+      },
+    );
+
+    it.each(['隠れる前', '隠れている間', 'また出たあと'])(
+      '%sに失敗した写真は、通信が戻るまで送り直さない',
+      async (failed) => {
+        if (failed === '隠れる前') await fail();
+        await show(false);
+        if (failed === '隠れている間') await fail();
+        await show(true);
+        if (failed === 'また出たあと') await fail();
+        expect(upload).toHaveBeenCalledTimes(1);
+        await online();
+        expect(upload).toHaveBeenCalledTimes(2);
+        expect(inserted()).toBe(true);
+      },
+    );
   });
 
   it('API の手前の中継が止まっているときは、通信が戻るのを待たずに、人に再試行してもらう', async () => {
