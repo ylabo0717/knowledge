@@ -3981,8 +3981,8 @@ export type OperationAuth =
   | { kind: 'session'; recentLogin?: true }
   /** 管理者のログインのセッションだけ。recentLogin は session と同じ */
   | { kind: 'admin'; recentLogin?: true }
-  /** 管理者のログインのセッションか、scope を持つ API トークン */
-  | { kind: 'adminOrToken'; scope: z.infer<typeof tokenScope> }
+  /** 管理者のログインのセッションか、scope を持つ API トークン。漏れたトークンで管理できないよう、利用状況の統計を読む usage:read だけに限る */
+  | { kind: 'adminOrToken'; scope: 'usage:read' }
   /** 画面サーバーだけ（WEB_READER_SECRET）。外部向けの操作ではないので OpenAPI に載せない */
   | { kind: 'webServer' };
 

@@ -35,6 +35,38 @@
       "plugins": ["./biome-plugins/no-hardcoded-copy.grit"]
     },
     {
+      "includes": ["apps/api/**/*.ts", "apps/worker/**/*.ts", "packages/**/*.ts", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@aws-sdk/client-s3": {
+                    "allowImportNames": [
+                      "AbortMultipartUploadCommand",
+                      "CompleteMultipartUploadCommand",
+                      "CreateMultipartUploadCommand",
+                      "DeleteObjectCommand",
+                      "GetObjectCommand",
+                      "HeadObjectCommand",
+                      "NoSuchKey",
+                      "NotFound",
+                      "PutObjectCommand",
+                      "S3Client",
+                      "UploadPartCommand"
+                    ],
+                    "message": "S3 互換のどの製品でも動くよう、保存・取得・削除・情報取得・分割アップロードだけを使う。一覧などが要るなら DB に持つ"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": [
         "apps/web/**/*.ts",
         "apps/web/**/*.tsx",

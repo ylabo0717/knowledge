@@ -8,6 +8,10 @@ import {
   type TestLogins,
 } from './testing.js';
 
+/**
+ * API とジョブ処理は、DB の管理者にならない利用者で動かす。どちらかを乗っ取られても、表の定義や監査ログを変えさせないため。
+ * 足した操作が権限不足で落ちたら、管理者で動かさずに、要る権限だけを roles.ts で足す
+ */
 /** TEST_DATABASE_URL（作成・削除の権限がある接続先）があるときだけ動く */
 const baseUrl = process.env.TEST_DATABASE_URL;
 
