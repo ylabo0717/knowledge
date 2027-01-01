@@ -1872,6 +1872,7 @@
     },
     "loading": "読み込み中…",
     "noHeading": "最初の見出しより前",
+    "remark": "指摘",
     "category": {
       "typo": "誤字",
       "readability": "読みやすさ",

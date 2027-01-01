@@ -1176,8 +1176,12 @@ export const commentLikes = pgTable(
   (t) => [primaryKey({ columns: [t.commentId, t.userId] })],
 );
 
+/** 書き手の PC で動く AI の CLI（中核の ReviewAgent と同じ） */
+const REVIEW_AGENTS = ['claude_code', 'codex', 'copilot'] as const;
+
 /**
- * 下書きへの修正提案。出したのは、トークンの持ち主の外部の AI（名前と持ち主はトークンから引く）か、公開中の版を読んだ人（reader_id）。
+ * 下書きへの修正提案。出したのは、トークンの持ち主の外部の AI（名前と持ち主はトークンから引く）か、公開中の版を読んだ人（reader_id）か、
+ * 書き手が編集画面から頼んだレビュー（頼んだ人の reviewer_id と、頼んだ AI の review_agent）。
  * ノートはほかのモジュールのものなので外部キーにせず、完全に消したときのイベントで消す。閉じた案も、送り直しと再レビューで重ねないために残す
  */
 export const noteSuggestions = pgTable(
@@ -1187,6 +1191,8 @@ export const noteSuggestions = pgTable(
     noteId: uuid('note_id').notNull(),
     tokenId: uuid('token_id').references(() => apiTokens.id),
     readerId: uuid('reader_id').references(() => users.id),
+    reviewerId: uuid('reviewer_id').references(() => users.id),
+    reviewAgent: text('review_agent', { enum: REVIEW_AGENTS }),
     /** 種類（kind）ごとの中身（中核の SuggestionContent と同じ形） */
     content: jsonb('content')
       .$type<
@@ -1197,6 +1203,7 @@ export const noteSuggestions = pgTable(
             replacement: string;
           }
         | { kind: 'relation'; relation: NoteRelationColumn }
+        | { kind: 'remark'; original: string | null; replacement: string | null }
       >()
       .notNull(),
     reason: text('reason'),
@@ -1205,7 +1212,7 @@ export const noteSuggestions = pgTable(
     }),
     priority: text('priority', { enum: ['high', 'medium', 'low'] }),
     evidence: text('evidence'),
-    /** トークンの側が読んだ下書きのバージョン番号 */
+    /** トークンの側が読んだか、レビューを頼んだときの、下書きのバージョン番号 */
     baseVersion: integer('base_version'),
     /** 読者が読んだ、公開中の版の番号 */
     revision: integer('revision'),
@@ -1224,7 +1231,11 @@ export const noteSuggestions = pgTable(
     index('note_suggestions_note_status').on(t.noteId, t.status),
     check(
       'note_suggestions_sender',
-      sql`case when ${t.readerId} is null then num_nulls(${t.tokenId}, ${t.baseVersion}, ${t.reason}) = 0 and ${t.revision} is null else num_nonnulls(${t.tokenId}, ${t.baseVersion}) = 0 and ${t.revision} is not null end`,
+      sql`case
+        when ${t.readerId} is not null then num_nonnulls(${t.tokenId}, ${t.reviewerId}, ${t.reviewAgent}, ${t.baseVersion}) = 0 and ${t.revision} is not null
+        when ${t.reviewerId} is not null then num_nonnulls(${t.tokenId}, ${t.revision}) = 0 and num_nulls(${t.reviewAgent}, ${t.baseVersion}, ${t.reason}) = 0
+        else num_nonnulls(${t.reviewAgent}, ${t.revision}) = 0 and num_nulls(${t.tokenId}, ${t.baseVersion}, ${t.reason}) = 0
+      end`,
     ),
     check(
       'note_suggestions_closed',

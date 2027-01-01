@@ -3,7 +3,7 @@ import type { BodyRange } from './markup.js';
 import type { RelationContent } from './relation.js';
 
 /**
- * 下書きへの提案。出した側（書き手の外部の AI と、公開中の版を読んだ人）は下書きを変えず、「ここをこう直す」か「この関係を付ける」（外部の AI だけ）を 1 件ずつ預ける。
+ * 下書きへの提案。出した側（書き手の外部の AI と、公開中の版を読んだ人）は下書きを変えず、「ここをこう直す」か「この関係を付ける」か読むだけの指摘（あとの 2 つは外部の AI だけ）を 1 件ずつ預ける。
  * 下書きに入れるかは、書き手が画面で 1 件ずつ決める
  */
 
@@ -70,23 +70,51 @@ export interface RelationSuggestion {
   relation: RelationContent;
 }
 
+/**
+ * 読むだけの指摘。文字だけの置き換えにできないもの（何か所かに渡る直し、記法の変更、本文全体への意見など）を、書き手に伝える。
+ * 下書きには入れられず、書き手は見送るか、自分で直して対応済みにする
+ */
+export interface RemarkSuggestion {
+  kind: 'remark';
+  /** 指している文。本文全体への指摘なら null */
+  original: string | null;
+  /** 書き直した文。空は、指している文を消すこと。文の案がなければ null */
+  replacement: string | null;
+}
+
 /** 案の中身。種類ごとに別の形 */
-export type SuggestionContent = TextSuggestion | RelationSuggestion;
+export type SuggestionContent = TextSuggestion | RelationSuggestion | RemarkSuggestion;
+
+/** 書き手の PC で動く AI の CLI */
+export type ReviewAgent = 'claude_code' | 'codex' | 'copilot';
 
 export type SuggestionOrigin =
   /** 書き手の外部の AI。baseVersion は、読んだ下書きのバージョン番号 */
   | { kind: 'token'; userId: string; tokenId: string; tokenName: string; baseVersion: number }
   /** 公開中の版を読んで、画面から送った人。revision は、読んだ版の番号 */
-  | { kind: 'reader'; userId: string; displayName: string; revision: number };
+  | { kind: 'reader'; userId: string; displayName: string; revision: number }
+  /** 書き手が編集画面から頼んだレビュー。userId は頼んだ人、baseVersion は、頼んだときの下書きのバージョン番号 */
+  | { kind: 'review'; userId: string; agent: ReviewAgent; baseVersion: number };
 
-/** 修正提案を出した側を見分けるもの。同じ人でも、手で送った案と、トークンごとの案は別に扱う */
+/** 修正提案を出した側を見分けるもの。同じ人でも、手で送った案と、トークンごと・頼んだ AI ごとの案は別に扱う */
 export type SuggestionSender =
-  { kind: 'token'; tokenId: string } | { kind: 'reader'; userId: string };
+  | { kind: 'token'; tokenId: string }
+  | { kind: 'reader'; userId: string }
+  | { kind: 'review'; userId: string; agent: ReviewAgent };
 
-export const isSameSender = (a: SuggestionSender, b: SuggestionSender): boolean =>
-  a.kind === 'token'
-    ? b.kind === 'token' && a.tokenId === b.tokenId
-    : b.kind === 'reader' && a.userId === b.userId;
+export function isSameSender(a: SuggestionSender, b: SuggestionSender): boolean {
+  switch (a.kind) {
+    case 'token':
+      return b.kind === 'token' && a.tokenId === b.tokenId;
+    case 'reader':
+      return b.kind === 'reader' && a.userId === b.userId;
+    case 'review':
+      return b.kind === 'review' && a.userId === b.userId && a.agent === b.agent;
+  }
+}
+
+/** 書き手の AI の案か。トークンでつないだ AI と、編集画面から頼んだ AI は、同じ書き手の AI なので、読者の案と分けて一緒に扱う */
+export const isFromAi = ({ kind }: Pick<SuggestionSender, 'kind'>): boolean => kind !== 'reader';
 
 export interface Suggestion {
   id: string;

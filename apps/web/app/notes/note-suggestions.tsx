@@ -32,7 +32,9 @@ import {
   type ContentOf,
   type DecidedSuggestion,
   evidenceUrl,
-  type SuggestionKind,
+  groupOf,
+  REVIEW_AGENT_NAMES,
+  type SuggestionGroup,
   type SuggestionOutcome,
   type SuggestionRow,
   suggestionRows,
@@ -47,16 +49,16 @@ import { actionButton, actions, alert, badge, hint, outdatedBadge, textLink } fr
 import { SectionRetry } from './[id]/section';
 import { useRelationText } from './draft-relations';
 import { Evidence } from './note-relations';
-import { Decided, suggestionList, TextChange } from './suggestion-parts';
+import { Decided, RemarkText, suggestionList, TextChange } from './suggestion-parts';
 
 /** 下書きに入れずに閉じる操作の、途中と失敗 */
 type Closing = 'sending' | { message: string; loginRequired: boolean };
 
-/** 提案の種類ごとに、開くボタンとダイアログを分ける。本文の前後を見比べることと、2 つのノートの関係を確かめることは、別の作業になる */
+/** 提案のまとまりごとに、開くボタンとダイアログを分ける。本文の前後を見比べることと、2 つのノートの関係を確かめることは、別の作業になる */
 const KINDS = [
   { kind: 'text', Icon: CompareIcon },
   { kind: 'relation', Icon: LinkIcon },
-] as const satisfies { kind: SuggestionKind; Icon: unknown }[];
+] as const satisfies { kind: SuggestionGroup; Icon: unknown }[];
 
 /**
  * 書く画面で、下書きへの提案を 1 件ずつ確かめて、下書きに入れるか見送るかを決めるダイアログ。決めていないものがなければ、開くボタンも出さない。
@@ -84,7 +86,7 @@ export function NoteSuggestions({
 }) {
   const t = useTranslations('Suggestions');
   const errorText = useApiErrorText();
-  const [open, setOpen] = useState<SuggestionKind | null>(null);
+  const [open, setOpen] = useState<SuggestionGroup | null>(null);
   const [opening, setOpening] = useState(0);
   const [decided, setDecided] = useState<readonly DecidedSuggestion[]>([]);
   const [closing, setClosing] = useState<Readonly<Record<string, Closing>>>({});
@@ -180,7 +182,7 @@ export function NoteSuggestions({
   return (
     <>
       {KINDS.map(({ kind: of, Icon }) => {
-        const shown = rows.filter(({ suggestion }) => suggestion.content.kind === of);
+        const shown = rows.filter(({ suggestion }) => groupOf(suggestion.content) === of);
         const count = shown.filter(({ outcome }) => outcome === null).length;
         // 断られたあとに一覧を読み直すと、もう閉じていた提案は消える。閉じてほかの種類のほうを開くと、そこにはない。どちらも、わけは一覧の上に出す
         const lost =
@@ -373,15 +375,18 @@ function Suggestion({
   const { content, reason, category, priority, evidence, origin, state, at, own, relation } =
     suggestion;
   const url = evidence && evidenceUrl(evidence);
-  const { kind } = content;
-  const isText = kind === 'text';
-  const name = isText
-    ? content.original
-    : relationText({ ...content.relation, note: relation?.note ?? null });
+  const group = groupOf(content);
+  const isText = group === 'text';
+  // 本文全体への指摘は、指している文がないので、理由で呼び分ける
+  const name =
+    content.kind === 'relation'
+      ? relationText({ ...content.relation, note: relation?.note ?? null })
+      : (content.original ?? reason ?? t('remark'));
   const fix =
-    isText && at !== null
+    content.kind === 'text' && at !== null
       ? { at, original: content.original, replacement: content.replacement }
       : null;
+  // 指摘は state を持たないので、反映の操作が出ない
   const ready = state === 'ready' && (!isText || fix !== null);
   const named = (action: string) => t('of', { action, text: name });
   const fromReader = origin.kind === 'reader';
@@ -391,7 +396,11 @@ function Suggestion({
     <li className="grid grid-cols-[minmax(0,1fr)] gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="wrap-anywhere m-0 text-body">
-          {isText ? content.headingText || t('noHeading') : name}
+          {content.kind === 'text'
+            ? content.headingText || t('noHeading')
+            : content.kind === 'remark'
+              ? t('remark')
+              : name}
         </h3>
         {category && <span className={badge}>{t(`category.${category}`)}</span>}
         {priority && <span className={badge}>{t(`priority.${priority}`)}</span>}
@@ -399,11 +408,9 @@ function Suggestion({
           <span className={outdatedBadge}>{t('needsReview')}</span>
         )}
       </div>
-      {isText ? (
-        <TextChange {...content} {...aroundOriginal(content)} />
-      ) : (
-        <RelationEvidence relation={content.relation} />
-      )}
+      {content.kind === 'text' && <TextChange {...content} {...aroundOriginal(content)} />}
+      {content.kind === 'remark' && <RemarkText {...content} />}
+      {content.kind === 'relation' && <RelationEvidence relation={content.relation} />}
       {outcome === null && relation?.problem && (
         <p className="m-0 text-danger">{t('problem', { reason: relation.problem })}</p>
       )}
@@ -412,7 +419,11 @@ function Suggestion({
       )}
       {reason !== null && <p className="wrap-anywhere m-0">{reason}</p>}
       <p className={`wrap-anywhere m-0 ${hint}`}>
-        {origin.kind === 'token' ? t('from', { name: origin.tokenName }) : origin.displayName}
+        {origin.kind === 'reader'
+          ? origin.displayName
+          : t('from', {
+              name: origin.kind === 'token' ? origin.tokenName : REVIEW_AGENT_NAMES[origin.agent],
+            })}
         {evidence && (
           <span className="block">
             {t('evidence')}
@@ -429,7 +440,7 @@ function Suggestion({
       {outcome !== null && (
         <Decided reply={suggestion.reply}>
           {outcome === 'applied'
-            ? t(`${kind}.applied`, { published: String(published) })
+            ? t(`${group}.applied`, { published: String(published) })
             : t(`outcome.${outcome}`)}
         </Decided>
       )}
@@ -452,18 +463,18 @@ function Suggestion({
       )}
       {/* 自分が送った案は、自分では決められない（API が断る） */}
       {outcome === null && !own && (
-        <div className={actions} data-agent-confirm={t(`${kind}.agent`)}>
+        <div className={actions} data-agent-confirm={t(`${group}.agent`)}>
           {ready && reply === null && (
             <Button
               size="small"
-              aria-label={named(t(`${kind}.apply`))}
+              aria-label={named(t(`${group}.apply`))}
               disabled={busy || onApply === undefined}
               onClick={() => onApply?.(fix)}
             >
-              {t(`${kind}.apply`)}
+              {t(`${group}.apply`)}
             </Button>
           )}
-          {isText && !ready && reply === null && (
+          {content.kind !== 'relation' && !ready && reply === null && content.replacement && (
             <CopyButton size="small" value={content.replacement} label={named(t('copy'))}>
               {t('copy')}
             </CopyButton>

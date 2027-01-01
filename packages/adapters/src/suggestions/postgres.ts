@@ -32,12 +32,23 @@ const select = (db: Db | Tx, where: SQL | undefined) =>
     .where(where);
 
 function toSuggestion({
-  suggestion: { tokenId: _, readerId: _readerId, baseVersion, revision, ...suggestion },
+  suggestion: {
+    tokenId: _,
+    readerId: _readerId,
+    reviewerId,
+    reviewAgent: agent,
+    baseVersion,
+    revision,
+    ...suggestion
+  },
   token,
   reader,
 }: Awaited<ReturnType<typeof select>>[number]): Suggestion {
   if (token !== null && baseVersion !== null) {
     return { ...suggestion, origin: { kind: 'token', ...token, baseVersion } };
+  }
+  if (reviewerId !== null && agent !== null && baseVersion !== null) {
+    return { ...suggestion, origin: { kind: 'review', userId: reviewerId, agent, baseVersion } };
   }
   if (reader !== null && revision !== null) {
     return { ...suggestion, origin: { kind: 'reader', ...reader, revision } };
@@ -70,11 +81,9 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
       });
       if ('kind' in decided) return decided;
       const { sender, ...suggestion } = decided;
-      const from =
-        sender.kind === 'token'
-          ? { tokenId: sender.tokenId, baseVersion: sender.baseVersion }
-          : { readerId: sender.userId, revision: sender.revision };
-      await tx.insert(noteSuggestions).values({ ...suggestion, ...from, noteId, content });
+      await tx
+        .insert(noteSuggestions)
+        .values({ ...suggestion, ...senderColumns(sender), noteId, content });
       await recordChange(tx, noteId, decided.id);
       return read(tx, noteId, decided.id);
     });
@@ -135,7 +144,7 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
       and(
         from(noteId, sender),
         eq(noteSuggestions.status, 'open'),
-        sql`${noteSuggestions.content} ->> 'kind' = 'text'`,
+        sql`${noteSuggestions.content} ->> 'kind' <> 'relation'`,
       ),
     );
   }
@@ -165,14 +174,36 @@ const inNote = (noteId: string, id: string) =>
   and(eq(noteSuggestions.id, id), eq(noteSuggestions.noteId, noteId));
 
 const from = (noteId: string, sender: SuggestionSender | null) =>
-  and(
-    eq(noteSuggestions.noteId, noteId),
-    sender === null
-      ? undefined
-      : sender.kind === 'token'
-        ? eq(noteSuggestions.tokenId, sender.tokenId)
-        : eq(noteSuggestions.readerId, sender.userId),
-  );
+  and(eq(noteSuggestions.noteId, noteId), sender === null ? undefined : sentBy(sender));
+
+function sentBy(sender: SuggestionSender): SQL | undefined {
+  switch (sender.kind) {
+    case 'token':
+      return eq(noteSuggestions.tokenId, sender.tokenId);
+    case 'reader':
+      return eq(noteSuggestions.readerId, sender.userId);
+    case 'review':
+      return and(
+        eq(noteSuggestions.reviewerId, sender.userId),
+        eq(noteSuggestions.reviewAgent, sender.agent),
+      );
+  }
+}
+
+function senderColumns(sender: NewSuggestion['sender']) {
+  switch (sender.kind) {
+    case 'token':
+      return { tokenId: sender.tokenId, baseVersion: sender.baseVersion };
+    case 'reader':
+      return { readerId: sender.userId, revision: sender.revision };
+    case 'review':
+      return {
+        reviewerId: sender.userId,
+        reviewAgent: sender.agent,
+        baseVersion: sender.baseVersion,
+      };
+  }
+}
 
 /** 書いた案を、同じトランザクションで読む */
 async function read(tx: Tx, noteId: string, id: string): Promise<Suggestion> {

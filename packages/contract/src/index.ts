@@ -1226,17 +1226,30 @@ const relationSuggestion = z.object({
 });
 
 /**
+ * 読むだけの指摘。文字だけの置き換えにできない直しや、本文全体への意見で、反映はできず、見送るか対応済みにだけできる。
+ * original は指している下書きの文で、本文全体への指摘なら null。replacement は書き直した文で、空なら original を消すこと、文の案がなければ null
+ */
+const remarkSuggestion = z.object({
+  kind: z.literal('remark'),
+  original: z.string().nullable(),
+  replacement: z.string().nullable(),
+});
+
+/** 書き手の PC で動く AI の CLI。編集画面からレビューを頼む相手 */
+export const reviewAgent = z.enum(['claude_code', 'codex', 'copilot']);
+
+/**
  * open（まだ決めていない）から一度だけ、applied（下書きに入れた）・declined（見送った）・
  * handled（書き手が別の形で直した）・withdrawn（出した側が取り下げた）のどれかに進む
  */
 const suggestionStatus = z.enum(['open', 'applied', 'declined', 'handled', 'withdrawn']);
 
-/** 下書きへの提案（本文の修正か、ほかのノートとの関係） */
+/** 下書きへの提案（本文の修正か、ほかのノートとの関係か、読むだけの指摘） */
 export const editSuggestion = z.object({
   id: z.string(),
   status: suggestionStatus,
   /** 何をどう直すか、どの関係を付けるか。kind ごとに形が違う */
-  content: z.discriminatedUnion('kind', [textSuggestion, relationSuggestion]),
+  content: z.discriminatedUnion('kind', [textSuggestion, relationSuggestion, remarkSuggestion]),
   /** 直すか付ける理由。読者が書かなければ null */
   reason: z.string().nullable(),
   category: suggestionCategory.nullable(),
@@ -1248,6 +1261,8 @@ export const editSuggestion = z.object({
     z.object({ kind: z.literal('token'), tokenName: z.string(), baseVersion: z.int() }),
     /** 公開中の版を読んで、画面から送った人と、読んだ版の番号 */
     z.object({ kind: z.literal('reader'), displayName: z.string(), revision: z.int() }),
+    /** 書き手が編集画面から頼んだレビューの AI と、頼んだときの下書きの version */
+    z.object({ kind: z.literal('review'), agent: reviewAgent, baseVersion: z.int() }),
   ]),
   createdAt: z.iso.datetime(),
   closedAt: z.iso.datetime().nullable(),
@@ -1257,7 +1272,7 @@ export const editSuggestion = z.object({
   appliedVersion: z.int().nullable(),
 });
 
-/** 一覧の修正提案。いまの下書きと照らした結果が付く。閉じたものには付かない */
+/** 一覧の修正提案。いまの下書きと照らした結果が付く。閉じたものと、反映しない指摘（remark）には付かない */
 export const listedEditSuggestion = editSuggestion.extend({
   /** 自分が画面から手で送った案。書き手でも自分では決められず、取り下げることだけができる */
   own: z.boolean(),
@@ -5982,7 +5997,7 @@ export const contract = {
         method: 'GET',
         path: '/notes/{id}/edit-suggestions',
         summary: '下書きへの提案の一覧',
-        description: `まだ決めていない案（status が open）を、登録した順にすべて返す。status=all なら、続けて閉じた案を閉じた日時の新しい順に ${CLOSED_SUGGESTIONS_LISTED} 件まで返す。画面のログインのセッションにはすべての案を、トークンにはそのトークンが出したものだけを返す。state は、いまの下書き（version）と照らした結果で、ready はそのまま反映できる、needs_review は、直す所の見出しか段落が変わったか、関係の根拠の文がなくなったなどで、反映できない（ノートを非公開にしている間は、読者の案もこれになる）。閉じた案は null。at は、本文の修正が ready のときに、直す文が始まる位置（改行を LF にそろえた下書きの、UTF-16 の単位）で、ほかは null。関係が上限まで付いているかは照らさない。content.kind が text なら本文の修正、relation ならほかのノートとの関係。関係の案には relation に、相手のノート（note）と、反映できない理由（problem）を添える。相手のノートを読めなくなった人には、その案があることを返さず、反映・見送り・取り下げも 404 にする。下書きを読めるのは持ち主と共同編集者だけで、ほかの人とゴミ箱のノートは 404。トークンにはスコープ notes:suggest が要る`,
+        description: `まだ決めていない案（status が open）を、登録した順にすべて返す。status=all なら、続けて閉じた案を閉じた日時の新しい順に ${CLOSED_SUGGESTIONS_LISTED} 件まで返す。画面のログインのセッションにはすべての案を、トークンにはそのトークンが出したものだけを返す。state は、いまの下書き（version）と照らした結果で、ready はそのまま反映できる、needs_review は、直す所の見出しか段落が変わったか、関係の根拠の文がなくなったなどで、反映できない（ノートを非公開にしている間は、読者の案もこれになる）。閉じた案と指摘は null。at は、本文の修正が ready のときに、直す文が始まる位置（改行を LF にそろえた下書きの、UTF-16 の単位）で、ほかは null。関係が上限まで付いているかは照らさない。content.kind が text なら本文の修正、relation ならほかのノートとの関係、remark なら反映できない読むだけの指摘。関係の案には relation に、相手のノート（note）と、反映できない理由（problem）を添える。相手のノートを読めなくなった人には、その案があることを返さず、反映・見送り・取り下げも 404 にする。下書きを読めるのは持ち主と共同編集者だけで、ほかの人とゴミ箱のノートは 404。トークンにはスコープ notes:suggest が要る`,
         tags: ['suggestions'],
       })
       .errors({

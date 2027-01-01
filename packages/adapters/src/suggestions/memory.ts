@@ -15,9 +15,9 @@ import type { MemoryNoteRepository } from '../notes/memory.js';
 import type { MemoryUserRepository, SuggestionRow } from '../users/memory.js';
 import { changeOf } from './apply-memory.js';
 
-/** 関係の案から、出した側が読んだ相手の版を除いたもの。本文の修正はそのまま */
+/** 関係の案から、出した側が読んだ相手の版を除いたもの。本文の案はそのまま */
 const withoutRevision = (content: SuggestionContent) =>
-  content.kind === 'text'
+  content.kind !== 'relation'
     ? content
     : {
         ...content,
@@ -100,8 +100,9 @@ export class MemorySuggestionRepository implements SuggestionRepository {
   }
 
   async countOpenTexts(noteId: string, sender: SuggestionSender | null): Promise<number> {
-    return (await this.listOpen(noteId, sender)).filter(({ content }) => content.kind === 'text')
-      .length;
+    return (await this.listOpen(noteId, sender)).filter(
+      ({ content }) => content.kind !== 'relation',
+    ).length;
   }
 
   async listOpen(noteId: string, sender: SuggestionSender | null): Promise<Suggestion[]> {
@@ -146,6 +147,7 @@ export class MemorySuggestionRepository implements SuggestionRepository {
   }
 
   private originOf(sender: SuggestionRow['sender']): Suggestion['origin'] {
+    if (sender.kind === 'review') return sender;
     if (sender.kind === 'reader') {
       const reader = this.users.owner(sender.userId);
       if (reader === null) throw new Error(`修正提案を送った人 ${sender.userId} がいない`);

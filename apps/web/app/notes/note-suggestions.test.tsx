@@ -178,6 +178,56 @@ it('読者が送った修正提案は、送った人の名前を出す。自分�
   await screen.close();
 });
 
+it('頼んだレビューの指摘は、修正提案と同じ一覧に並べて数え、指している文・修正案・理由・AI の名前を見せる。反映の操作は出さない', async () => {
+  const opened = { ...note(2, '鍵をを回す。'), id: 'n-remark', publishedRevision: 1 };
+  const remark = (
+    id: string,
+    original: string | null,
+    replacement: string | null,
+  ): ListedSuggestion => ({
+    ...suggestion(id, 1),
+    ...{ state: null, at: null, category: null, priority: null, evidence: null },
+    reason: `${id} の理由`,
+    content: { kind: 'remark', original, replacement },
+    origin: { kind: 'review', agent: 'claude_code', baseVersion: 2 },
+  });
+  api.notes.getDraft.mockResolvedValue(opened);
+  api.suggestions.list.mockResolvedValue({
+    version: 2,
+    suggestions: [
+      suggestion('s1', 1),
+      remark('s2', '鍵をを\n回す。', '鍵を回す。'),
+      remark('s3', '鍵をを回す。', null),
+      remark('s4', '鍵をを回す。', ''),
+      remark('s5', null, '鍵の節を足す。'),
+      remark('s6', null, null),
+    ],
+  });
+  const screen = await openEditor(opened);
+  await act(async () => button('修正提案（6 件）')?.click());
+  const shown = [...document.querySelectorAll('[role=dialog] li')].slice(1).map((row) => ({
+    texts: [...row.children].slice(0, -1).map((part) => part.textContent),
+    buttons: [...row.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')),
+  }));
+  const from = 'Claude Code 経由';
+  const decide = (text: string) => [`見送る：${text}`, `対応済みにする：${text}`];
+  expect(shown).toEqual([
+    {
+      texts: ['指摘', '変更前：鍵をを\n回す。変更後：鍵を回す。', 's2 の理由', from],
+      buttons: ['修正案をコピー：鍵をを\n回す。', ...decide('鍵をを\n回す。')],
+    },
+    { texts: ['指摘', '鍵をを回す。', 's3 の理由', from], buttons: decide('鍵をを回す。') },
+    // 空の修正案は、消すこと
+    { texts: ['指摘', '変更前：鍵をを回す。', 's4 の理由', from], buttons: decide('鍵をを回す。') },
+    {
+      texts: ['指摘', '変更後：鍵の節を足す。', 's5 の理由', from],
+      buttons: ['修正案をコピー：s5 の理由', ...decide('s5 の理由')],
+    },
+    { texts: ['指摘', 's6 の理由', from], buttons: decide('s6 の理由') },
+  ]);
+  await screen.close();
+});
+
 it('読者の修正提案は、見送る前に返事を書ける。返事の欄を開くと欄へ、やめると「見送る」へフォーカスを移す', async () => {
   const opened = { ...note(2, '鍵をを回す。'), id: 'n-reply', publishedRevision: 1 };
   api.notes.getDraft.mockResolvedValue(opened);

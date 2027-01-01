@@ -11,6 +11,7 @@ import {
 } from '../domain/note.js';
 import {
   CLOSED_SUGGESTIONS_LISTED,
+  isFromAi,
   isSameSender,
   type LocateRefusal,
   locate,
@@ -170,7 +171,7 @@ async function register(
 ): Promise<RegisterResult> {
   const hidden = await hiddenTargets(deps, viewer, noteId);
   const counts = ({ content }: Suggestion) =>
-    content.kind === 'text' || !hidden.has(content.relation.target.noteId);
+    content.kind !== 'relation' || !hidden.has(content.relation.target.noteId);
   const sender = { kind: 'token', tokenId: viewer.tokenId, baseVersion: expectedVersion } as const;
   type Refusal = { kind: 'not_found' | 'conflict' | 'too_many' };
   const saved = await save<Refusal>(
@@ -277,8 +278,8 @@ const isReadBy = (note: NoteForSuggestion, { userId }: SessionViewer) =>
 
 /**
  * 同じ側の同じ案が、取り下げのほかの形で残っていればそれを返し、なければ足す。
- * before は送り直しでも断る理由、after は新しく足すときだけ断る理由を、ロックした行で確かめる。open は同じ種類の側が出した、開いている案
- * （読者の案でいっぱいになっても、書き手の AI の案を預かれるように、分けて数える）
+ * before は送り直しでも断る理由、after は新しく足すときだけ断る理由を、ロックした行で確かめる。open は同じ側（書き手の AI か、読者）が出した、
+ * 開いている案（読者の案でいっぱいになっても、書き手の AI の案を預かれるように、分けて数える）
  */
 async function save<R extends { kind: string }>(
   deps: Pick<SuggestionDeps, 'suggestions' | 'ids' | 'clock'>,
@@ -306,7 +307,7 @@ async function save<R extends { kind: string }>(
     if (mine !== undefined) return { kind: 'saved', suggestion: mine };
     const refused = refuse.after(
       note,
-      open.filter(({ origin }) => origin.kind === sender.kind),
+      open.filter(({ origin }) => isFromAi(origin) === isFromAi(sender)),
     );
     if (refused !== null) return refused;
     return { ...suggestion, id: deps.ids.newId(), createdAt: deps.clock.now() };
@@ -341,7 +342,7 @@ async function replaced(
 /** 案と、いまの下書きと照らした状態 */
 export interface ListedSuggestion {
   suggestion: Suggestion;
-  /** ready は、指す所がいまの下書きに 1 つだけある。needs_review は、変わったかどれか分からないか、非公開のノートの読者の案。閉じた案は null */
+  /** ready は、指す所がいまの下書きに 1 つだけある。needs_review は、変わったかどれか分からないか、非公開のノートの読者の案。閉じた案と、下書きに入れない指摘は null */
   state: 'ready' | 'needs_review' | null;
   /** この人が画面から手で送った案。取り下げることだけができる */
   own: boolean;
@@ -391,6 +392,10 @@ export async function listSuggestions(
       suggestions.push({ suggestion, own, state: stateOf(at !== null), at, relation: null });
       continue;
     }
+    if (content.kind === 'remark') {
+      suggestions.push({ suggestion, own, state: null, at: null, relation: null });
+      continue;
+    }
     const relation = reviewed.get(content.relation);
     if (!relation) continue;
     suggestions.push({
@@ -408,7 +413,7 @@ export async function listSuggestions(
 const listedFrom = (viewer: Viewer) => (viewer.kind === 'token' ? senderOf(viewer) : null);
 
 /**
- * listSuggestions に出る、決まっていない本文の修正の数。読む画面が開くたびに読むので、下書きを変換せずに数える。
+ * listSuggestions に出る、決まっていない本文の案（修正と指摘）の数。読む画面が開くたびに読むので、下書きを変換せずに数える。
  * 下書きを読めることは、呼ぶ側が先に確かめる
  */
 export const countOpenTextSuggestions = (
@@ -422,13 +427,13 @@ const senderOf = (viewer: Viewer): SuggestionSender =>
     ? { kind: 'token', tokenId: viewer.tokenId }
     : { kind: 'reader', userId: viewer.userId };
 
-/** 自分が手で送った案か。送った人が書き手になっても、自分では決められない。自分のトークンの AI が出した案は、自分で決められる */
+/** 自分が手で送った案か。送った人が書き手になっても、自分では決められない。自分の AI（トークンと、編集画面から頼んだレビュー）が出した案は、自分で決められる */
 const isOwn = (viewer: Viewer, { origin }: Suggestion) =>
   viewer.kind === 'session' && isSameSender(origin, senderOf(viewer));
 
 /** 非公開にしている間は、公開中の版に届いた読者の案を下書きに入れない */
 const mayApply = ({ origin }: Suggestion, { visibility }: { visibility: Visibility }) =>
-  origin.kind === 'token' || visibility !== 'private';
+  isFromAi(origin) || visibility !== 'private';
 
 /**
  * 読者として自分が送った修正提案（GET /notes/{id}/reader-suggestions）。開いている案は出した順にすべて、続けて閉じた案を新しい順に。
@@ -551,6 +556,8 @@ async function applied(
     const at = locate(parsed, content);
     return typeof at === 'string' ? { kind: at } : replaced(deps, viewer, parsed, at, content);
   }
+  // 指摘には、替える 1 か所がない
+  if (content.kind === 'remark') return { kind: 'original_not_plain' };
   // 相手が公開し直されていても、根拠の文が残っていれば付ける
   return withRelation(deps, viewer, draft, atPublished(content.relation));
 }
@@ -585,7 +592,7 @@ async function isShown(
   viewer: Viewer,
   { content }: Suggestion,
 ): Promise<boolean> {
-  if (content.kind === 'text') return true;
+  if (content.kind !== 'relation') return true;
   return (await notes.findSummaries([content.relation.target.noteId], viewer.userId)).length > 0;
 }
 

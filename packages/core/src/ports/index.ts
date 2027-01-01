@@ -1653,7 +1653,8 @@ export type NewSuggestion = Pick<
 > & {
   sender:
     | (Extract<SuggestionSender, { kind: 'token' }> & { baseVersion: number })
-    | (Extract<SuggestionSender, { kind: 'reader' }> & { revision: number });
+    | (Extract<SuggestionSender, { kind: 'reader' }> & { revision: number })
+    | (Extract<SuggestionSender, { kind: 'review' }> & { baseVersion: number });
 };
 
 /** 修正提案を足すかを決めるための、そのノートにもうある案 */
@@ -1695,7 +1696,7 @@ export interface SuggestionRepository {
   findStatuses(ids: string[]): Promise<Pick<Suggestion, 'id' | 'status'>[]>;
   /** ノートの開いている案を、足した順にすべて返す。sender を渡すと、その側が出したものだけ */
   listOpen(noteId: string, sender: SuggestionSender | null): Promise<Suggestion[]>;
-  /** listOpen のうちの、本文の修正の数 */
+  /** listOpen のうちの、本文の案（修正と指摘）の数 */
   countOpenTexts(noteId: string, sender: SuggestionSender | null): Promise<number>;
   /** ノートの閉じた案を、閉じた日時の新しい順（同じなら ID の大きい順）に limit 件まで返す。sender は listOpen と同じ */
   listClosed(noteId: string, sender: SuggestionSender | null, limit: number): Promise<Suggestion[]>;

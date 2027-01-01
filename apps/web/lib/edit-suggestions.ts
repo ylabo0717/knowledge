@@ -3,9 +3,20 @@ import type { EditSuggestion, ListedSuggestion } from './api';
 /** 提案を閉じた形。withdrawn は、確かめている間に提案元が取り下げた */
 export type SuggestionOutcome = Exclude<EditSuggestion['status'], 'open'>;
 
-/** 提案の種類。本文の修正（text）か、ほかのノートとの関係（relation） */
-export type SuggestionKind = EditSuggestion['content']['kind'];
-export type ContentOf<K extends SuggestionKind> = Extract<EditSuggestion['content'], { kind: K }>;
+type Content = EditSuggestion['content'];
+export type ContentOf<K extends Content['kind']> = Extract<Content, { kind: K }>;
+
+/** 一緒に並べて決める提案のまとまり。本文の案（text。修正と、読むだけの指摘）か、ほかのノートとの関係（relation） */
+export type SuggestionGroup = 'text' | 'relation';
+export const groupOf = ({ kind }: Content): SuggestionGroup =>
+  kind === 'relation' ? 'relation' : 'text';
+
+/** 編集画面からレビューを頼む AI の名前。製品の名前なので、どの言語でも同じ */
+export const REVIEW_AGENT_NAMES = {
+  claude_code: 'Claude Code',
+  codex: 'Codex CLI',
+  copilot: 'GitHub Copilot CLI',
+} satisfies Record<Extract<EditSuggestion['origin'], { kind: 'review' }>['agent'], string>;
 
 export interface SuggestionRow {
   suggestion: ListedSuggestion;
