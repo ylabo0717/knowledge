@@ -73,10 +73,15 @@ oracleProperty({
             id: `n-${numberOf(kind)}`,
             ...noteOf(kind),
             ownerId: kind.who === '持ち主' ? 'u-1' : 'u-2',
-            coEditors:
-              kind.who === '共同編集者'
-                ? [{ id: 'u-1', handle: 'a', displayName: 'A', disabled: false }]
-                : [],
+            // ほかの人のノートにも、別の共同編集者がいる（いるだけでは見せない）
+            coEditors: [
+              {
+                id: kind.who === '共同編集者' ? 'u-1' : 'u-3',
+                handle: 'a',
+                displayName: 'A',
+                disabled: false,
+              },
+            ],
             deletedAt: kind.trashed ? now : null,
           },
         ]),
