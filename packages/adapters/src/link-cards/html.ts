@@ -67,14 +67,20 @@ const CHARSET_PRESCAN = 1024;
 /** ページのバイト列を文字にする。文字コードは、BOM、Content-Type、先頭の meta の順に見て、なければ中身から見分ける */
 export function decodePage(bytes: Uint8Array, contentType: string): string {
   const head = Buffer.from(bytes.subarray(0, CHARSET_PRESCAN)).toString('latin1');
-  const label = /^(?:\xef\xbb\xbf|\xff\xfe|\xfe\xff)/.test(head)
-    ? undefined
-    : (/charset\s*=\s*["']?([\w.:-]+)/i.exec(contentType)?.[1] ??
-      /<meta[^>]{0,200}charset\s*=\s*["']?\s*([\w.:-]+)/i.exec(head)?.[1]);
-  if (label === undefined) return decodePlainText(bytes);
+  if (/^(?:\xef\xbb\xbf|\xff\xfe|\xfe\xff)/.test(head)) return decodePlainText(bytes);
+  const inHead = decoderNamed(/<meta[^>]{0,200}charset\s*=\s*["']?\s*([\w.:-]+)/i.exec(head)?.[1]);
+  const decoder =
+    decoderNamed(/charset\s*=\s*["']?([\w.:-]+)/i.exec(contentType)?.[1]) ??
+    // ASCII として meta を読めたページは UTF-16 ではない。HTML の規格も、meta の utf-16 は UTF-8 と読む
+    (inHead?.encoding.startsWith('utf-16') ? new TextDecoder() : inHead);
+  return decoder?.decode(bytes) ?? decodePlainText(bytes);
+}
+
+/** 宣言された名前の文字コードを読むもの。宣言がないか、知らない名前なら undefined */
+function decoderNamed(label: string | undefined): TextDecoder | undefined {
   try {
-    return new TextDecoder(label).decode(bytes);
+    return label === undefined ? undefined : new TextDecoder(label);
   } catch {
-    return decodePlainText(bytes);
+    return undefined;
   }
 }

@@ -312,6 +312,7 @@ describeStorageCleanupRepository('memory', async () => {
     cleanups,
     attachments: new MemoryAttachmentRepository([], cleanups),
     users: new MemoryUserRepository(cleanups),
+    linkCards: new MemoryLinkCardRepository(cleanups),
   };
 });
 

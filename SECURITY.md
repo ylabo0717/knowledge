@@ -36,7 +36,7 @@ knowledge の設計とレビューでは、次の前提に基づいて保護の�
 **信頼する人とサービス**
 
 - 運用者はサーバー、データベース、ストレージ、`.env` にアクセスできます。運用者からデータを隠す仕組みはありません。
-- 管理者は画面で他人の非公開・限定公開ノートを読めます。閲覧は毎回監査ログに残ります。下書きとゴミ箱内のノートは読めません。運用者は `OUTBOUND_ALLOWED_HOSTS` で管理者が設定する Webhook と推論サーバーの送信先を制限できます（初期設定は無制限）。
+- 管理者は画面で他人の非公開・限定公開ノートを読めます。閲覧は毎回監査ログに残ります。下書きとゴミ箱内のノートは読めません。運用者は `OUTBOUND_ALLOWED_HOSTS` で、管理者が設定する Webhook と推論サーバーの送信先と、サーバーが読みに行くリンク先を制限できます（初期設定は無制限）。
 - knowledge に設定した ID プロバイダー、SMTP サーバー、埋め込みベクトルを生成する推論サーバーを信頼します。
 
 Office ファイルを変換する `gotenberg` と添付ファイルを読み取る `reader` は信頼しません。投稿されたファイルによって乗っ取られる可能性があるため、両サービスを隔離し、データベース、ストレージの認証情報、外部ネットワークにアクセスできないようにしています。
@@ -88,7 +88,7 @@ In the design and review of knowledge, the scope of protection is determined bas
 **Trusted People and Services**
 
 - Operators have access to the server, database, storage, and `.env`. There is no mechanism to hide data from the operator.
-- Administrators can view other people's private notes and notes with limited visibility from the screen. An audit log entry is recorded every time they view them. Even administrators cannot view other people's drafts or notes in the trash. Webhook and inference server destinations set by administrators can be restricted by operators using `OUTBOUND_ALLOWED_HOSTS`. By default, there are no restrictions on destinations.
+- Administrators can view other people's private notes and notes with limited visibility from the screen. An audit log entry is recorded every time they view them. Even administrators cannot view other people's drafts or notes in the trash. Operators can use `OUTBOUND_ALLOWED_HOSTS` to restrict webhook and inference server destinations set by administrators, as well as linked pages that the server reads. By default, there are no restrictions.
 - The ID provider, SMTP server, and inference server for generating embeddings configured in knowledge are trusted.
 
 `gotenberg`, which converts Office files, and `reader`, which reads attachments, are not trusted. Since they could be compromised by posted files, both services are isolated so they cannot access the database, storage credentials, or external networks.

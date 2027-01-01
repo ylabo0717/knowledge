@@ -80,19 +80,22 @@ it('止めるよう頼まれたら、読み始めたものを終えてやめる'
 });
 
 it('応答しないサイトは、その回の残りのページを読みに行かない。ほかのサイトは読む', async () => {
-  const silent = urls.map((url) => url.replace('a.example', 'silent.example'));
+  // 同じホストなら、スキームと大文字の違いは見ない
+  const silent = urls.map((url, i) =>
+    url.replace('https://a.example', i % 2 ? 'https://silent.example' : 'http://SILENT.example'),
+  );
   const s = setup([...silent, ...urls]);
   const { reader } = s.deps;
   s.deps.reader = {
     read: async (url) => {
       const page = await reader.read(url);
-      return url.includes('silent') ? { kind: 'failed', reason: 'TIMEOUT' } : page;
+      return /silent/i.test(url) ? { kind: 'failed', reason: 'TIMEOUT' } : page;
     },
   };
   const { read, failed } = await readLinkPages(s.deps);
   expect([read, failed.length]).toEqual([120, 120]);
   // 並べて読み始めた 5 件だけ
-  expect(s.read.filter((url) => url.includes('silent'))).toHaveLength(5);
+  expect(s.read.filter((url) => /silent/i.test(url))).toHaveLength(5);
 });
 
 it('失敗を記録することもできなければ、読み始めたものを終えてから投げる', async () => {

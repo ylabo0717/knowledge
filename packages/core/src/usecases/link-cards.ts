@@ -8,6 +8,7 @@ import {
   linkCardUrlsIn,
   nextLinkPageAttemptAt,
   staleLinkCardsBefore,
+  urlHost,
 } from '../domain/link-card.js';
 import { urlOrigin } from '../domain/webhook.js';
 import type {
@@ -85,7 +86,10 @@ export async function readLinkPages(
 ): Promise<{ read: number; failed: FailedLinkPage[] }> {
   const now = deps.clock.now();
   const result: { read: number; failed: FailedLinkPage[] } = { read: 0, failed: [] };
-  /** この回に時間切れになったサイト。応答しないサイトへのリンクを大量に公開されても、ほかの人のカードを待たせないよう、残りは読まずに時間切れとする */
+  /**
+   * この回にページが時間切れになったホスト。同じホストへのリンクがほかにもたくさんあるとき、ほかのカードを 10 秒ずつ待たせないよう、
+   * 残りは読まずに時間切れとする。名前の違うホストと、画像だけの時間切れは見分けない（1 つのノートで待つのは LINK_CARD_MAX 件まで）
+   */
   const silent = new Set<string>();
   while (!deps.stopping?.aborted) {
     const due = await deps.linkCards.listDue(now, PAGE_BATCH_SIZE);
@@ -113,15 +117,15 @@ async function readLinkPage(
   { url, attempts: before }: DueLinkCard,
   silent: Set<string>,
 ): Promise<FailedLinkPage | null> {
-  const origin = urlOrigin(url);
-  const page: LinkPageResult = silent.has(origin)
+  const host = urlHost(url);
+  const page: LinkPageResult = silent.has(host)
     ? { kind: 'failed', reason: 'TIMEOUT' }
     : await deps.reader.read(url);
   const now = deps.clock.now();
   const failure = (reason: LinkPageFailure): FailedLinkPage => {
     const attempts = before + 1;
     return {
-      origin,
+      origin: urlOrigin(url),
       attempts,
       reason,
       nextAttemptAt: nextLinkPageAttemptAt(reason, attempts, now),
@@ -133,7 +137,7 @@ async function readLinkPage(
     return failed;
   };
   if (page.kind === 'failed') {
-    if (page.reason === 'TIMEOUT') silent.add(origin);
+    if (page.reason === 'TIMEOUT') silent.add(host);
     return giveUp(failure(page.reason));
   }
   const title = linkCardTitle(page.title);

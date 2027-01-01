@@ -70,25 +70,27 @@ const codes = {
   'euc-jp': [0xa4, 0xa2, 0xa4, 0xa4, 0xa4, 0xa6, 0xc2, 0xea],
 } as const;
 type Code = keyof typeof codes;
-const declared = [null, 'utf-8', 'Shift_JIS', 'euc-jp', 'unknown-1'];
+const headers = [null, 'utf-8', 'Shift_JIS', 'euc-jp', 'unknown-1'];
+const metas = [...headers, 'utf-16', 'UTF-16LE'];
+const known = (label: string | null) => (label === 'unknown-1' ? null : label);
 const same = (label: string | null, code: Code) => label?.toLowerCase() === code;
 
 oracleProperty({
   id: 'link-page-charset',
-  owns: ['src/link-cards/html.ts#decodePage'],
+  owns: ['src/link-cards/html.ts#decodePage', 'src/link-cards/html.ts#decoderNamed'],
   law: {
     statement:
-      '文字コードは、Content-Type の宣言、先頭の meta の宣言の順に従い、どちらもないか知らない名前なら中身から見分ける。違う文字コードを宣言したページのほかは、題が化けない。',
+      '文字コードは、Content-Type の宣言、先頭の meta の宣言の順に従い、知らない名前は宣言がないものとし、どちらもなければ中身から見分ける。meta の utf-16 は UTF-8 と読む。違う文字コードを宣言したページのほかは、題が化けない。',
     authority: 'decodePage のコメント（HTML の規格の順）',
     limits: 'BOM の付いたページは html.test.ts で確かめる。',
   },
   histories: (Object.keys(codes) as Code[]).flatMap((code) =>
-    declared.flatMap((header) => declared.map((meta) => ({ code, header, meta }))),
+    headers.flatMap((header) => metas.map((meta) => ({ code, header, meta }))),
   ),
   label: ({ code, header, meta }) => `${code}・Content-Type ${header}・meta ${meta}`,
   model: ({ code, header, meta }) => {
-    const label = header ?? meta;
-    return label === null || label === 'unknown-1' || same(label, code);
+    const label = known(header) ?? known(meta);
+    return label === null || same(label.replace(/^utf-16.*/i, 'utf-8'), code);
   },
   driver: ({ code, header, meta }, observe) => {
     const bytes = Buffer.concat([

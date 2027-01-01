@@ -24,6 +24,12 @@ const hrefs: Record<string, string | null> = {
   'https://knowledge.example.com/books/1': null,
   'https://KNOWLEDGE.example.com/books/1': null,
   'https://knowledge.example.com': null,
+  'https://knowledge.example.com:443/search': null,
+  'http://knowledge.example.com/search': null,
+  'https://knowledge.example.com.?q=1': null,
+  'https://a.knowledge.example.com:443/': 'https://a.knowledge.example.com:443/',
+  'https://a.example.com/?u=https://knowledge.example.com/':
+    'https://a.example.com/?u=https://knowledge.example.com/',
   'https://日本語.example.com/': null,
   'https://a.example.com/a b': null,
   'ftp://a.example.com/': null,
@@ -68,7 +74,11 @@ const bodies = [
 
 oracleProperty({
   id: 'link-card-urls',
-  owns: ['src/domain/link-card.ts#linkCardUrl', 'src/domain/link-card.ts#linkCardUrlsIn'],
+  owns: [
+    'src/domain/link-card.ts#linkCardUrl',
+    'src/domain/link-card.ts#urlHost',
+    'src/domain/link-card.ts#linkCardUrlsIn',
+  ],
   law: {
     statement:
       'カードにするのは、印の付いた http か https の URL だけ。このサービス自身・利用者名を含むもの・DB の索引に収まらないものは除き、# の先は落として、同じページは 1 つに、1 つの本文で 30 個までにする。',

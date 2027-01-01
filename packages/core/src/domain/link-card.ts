@@ -1,6 +1,5 @@
 import { cutTo } from './note.js';
 import { nextRetryAt } from './retry.js';
-import { urlOrigin } from './webhook.js';
 
 /**
  * 外のサイトのリンクのカード。公開したノートに URL だけを書いた行があれば、ジョブ処理がそのページを 1 回読み、
@@ -33,15 +32,19 @@ const CARD_URL = /^https?:\/\/[!-~]+$/i;
 const TITLE_MAX_LENGTH = 200;
 const DESCRIPTION_MAX_LENGTH = 300;
 
+/** URL のホストの名前。スキーム・ポート・大文字と小文字・末尾のドットの違いを除く。利用者名があれば付いたまま（@ を含む） */
+export const urlHost = (url: string): string =>
+  /^https?:\/\/([^/?#\\]*?)\.?(?::\d*)?(?:[/?#\\]|$)/.exec(url.toLowerCase())?.[1] ?? '';
+
 /**
  * カードを引く鍵にする URL。カードにできない URL なら null。
- * ページの中の位置（#）は、読むページが同じなので落とす。webOrigin（このサービス自身）は、ログインの画面しか読めないので除く
+ * ページの中の位置（#）は、読むページが同じなので落とす。webOrigin（このサービス自身）は、ログインの画面しか読めないので、http や :443 を付けて書いても除く
  */
 export function linkCardUrl(href: string, webOrigin: string): string | null {
   const [url = ''] = href.split('#', 1);
-  const origin = urlOrigin(url.toLowerCase());
+  const host = urlHost(url);
   if (!CARD_URL.test(url) || url.length > URL_MAX_LENGTH) return null;
-  return origin.includes('@') || origin === webOrigin ? null : url;
+  return host.includes('@') || host === urlHost(webOrigin) ? null : url;
 }
 
 /** 公開時の変換（packages/markdown）が書く印 */
