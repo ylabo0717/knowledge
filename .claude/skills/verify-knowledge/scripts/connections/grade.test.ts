@@ -50,14 +50,20 @@ const result = (id: string, answer: ReturnType<typeof answered>) => {
   return [verdict, ...reasons.map((r: { code: string }) => r.code)];
 };
 
-it('書き手が付けた関係（relations.json）の根拠の文は、両方のノートにある', () => {
+it('書き手が付けた関係（relations.json）の根拠の文は、両方のノートの 1 つの節にだけある', () => {
   const placed = (name: string, evidence: string) => {
-    const body = authored.find((note) => note.name === name)?.markdown ?? '';
-    return relationPlacesIn({ body, headings: [] }).find({ heading: null, evidence });
+    const body: string = authored.find((note) => note.name === name)?.markdown ?? '';
+    const headings = [...body.matchAll(/^## (.+)$/gm)].map(({ index, 1: text = '' }) => ({
+      depth: 2,
+      text,
+      anchor: text,
+      offset: index,
+    }));
+    return relationPlacesIn({ body, headings }).locate({ evidence });
   };
   for (const { from, to, source, target } of relations) {
-    expect(placed(from, source), from).not.toBeNull();
-    expect(placed(to, target), to).not.toBeNull();
+    expect(placed(from, source), from).toBeTypeOf('object');
+    expect(placed(to, target), to).toBeTypeOf('object');
   }
 });
 
