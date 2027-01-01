@@ -60,6 +60,7 @@ const forms: Record<string, { write: (url: string) => string; title?: string | n
   },
   文の中: { write: (url) => `参考: ${url}` },
   説明を付けたリンク: { write: (url) => `[動画](${url})` },
+  見出し: { write: (url) => `## ${url}` },
   リスト: { write: (url) => `- ${url}` },
   文字の付いた埋め込みコード: { write: (url) => `<iframe src="${url}"></iframe> 大事な文` },
   画像の付いた埋め込みコード: {

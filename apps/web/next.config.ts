@@ -17,7 +17,7 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
   "font-src 'self'",
-  // 外のサイトを枠に入れるのは、本文の動画だけ（lib/external-video.ts）
+  // 外のサイトは、本文の動画のため（lib/external-video.ts）。添付した HTML の枠が移れる先も、これに限られる
   `frame-src 'self' ${EXTERNAL_VIDEO_ORIGINS.join(' ')}`,
   "object-src 'none'",
   "base-uri 'self'",
