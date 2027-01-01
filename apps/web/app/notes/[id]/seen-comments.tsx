@@ -14,11 +14,15 @@ export const SEEN_MS = 1000;
 /** 書いてから、通知ができるまでの時間の目安。通知はあとからジョブ処理が作るので、先に既読にすると、そのあとにできた通知が未読で残る */
 export const DELIVERED_MS = 5000;
 
-/** comments を書いたか直してから DELIVERED_MS たつまで待つ。端末の時計が遅れていても、それより長くは待たない */
+/** 端末の時計が、サーバーの時計より進んでいてもよい長さ。これより新しいコメントは、書かれたばかりかもしれないとみなす */
+export const CLOCK_AHEAD_MS = 5 * 60_000;
+
+/** 書かれたばかりかもしれないコメントがあれば、通知ができるまで待つ。書かれた時刻はサーバーの時計なので、端末の時計との差では待つ長さを決めない */
 async function delivered(comments: NoteComment[]): Promise<void> {
   const writtenAt = Math.max(...comments.map((c) => Date.parse(c.editedAt ?? c.createdAt)));
-  const age = Math.max(0, Date.now() - writtenAt);
-  if (age < DELIVERED_MS) await new Promise((resolve) => setTimeout(resolve, DELIVERED_MS - age));
+  if (Date.now() - writtenAt < CLOCK_AHEAD_MS) {
+    await new Promise((resolve) => setTimeout(resolve, DELIVERED_MS));
+  }
 }
 
 /**

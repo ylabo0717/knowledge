@@ -26,7 +26,7 @@ import { commentAnchor } from '../../../lib/note-sections';
 import { asksBeforeUnload } from '../../../lib/testing/asks-before-unload';
 import { leaveUnasked } from '../../../lib/unsaved-mark';
 import { Comments } from './comments';
-import { DELIVERED_MS, SEEN_MS } from './seen-comments';
+import { CLOCK_AHEAD_MS, DELIVERED_MS, SEEN_MS } from './seen-comments';
 
 const mine: CommentThread = {
   id: 'c-1',
@@ -198,19 +198,22 @@ describe('見たコメントの通知', () => {
     ]);
   });
 
-  it('書かれたばかりなら、通知ができるころまで待ってから既読にする。端末の時計が遅れていても、待つ時間は延びない', async () => {
-    const at = (ms: number) => new Date(Date.parse(mine.createdAt) + ms).toISOString();
-    vi.setSystemTime(Date.parse(mine.createdAt));
-    await show([by('c-5', 'u-2'), { ...by('c-7', 'u-2'), createdAt: at(3_600_000) }], true);
-    scroll(['c-5'], true);
-    await wait(DELIVERED_MS - 1);
-    expect(read).not.toHaveBeenCalled();
-    await wait(1);
-    expect(read).toHaveBeenCalledTimes(1);
-    scroll(['c-7'], true);
-    await wait(SEEN_MS + DELIVERED_MS);
-    expect(read).toHaveBeenCalledTimes(2);
-  });
+  it.each([
+    ['合っている', 0],
+    ['遅れている', -3_600_000],
+    ['進んでいる', CLOCK_AHEAD_MS - SEEN_MS - 1],
+  ])(
+    '書かれたばかりなら、通知ができるころまで待ってから既読にする。端末の時計が%sときも、待つ長さは同じ',
+    async (_, ahead) => {
+      vi.setSystemTime(Date.parse(mine.createdAt) + ahead);
+      await show([by('c-5', 'u-2')], true);
+      scroll(['c-5'], true);
+      await wait(SEEN_MS + DELIVERED_MS - 1);
+      expect(read).not.toHaveBeenCalled();
+      await wait(1);
+      expect(read).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('画面を開いた人のものとして送る（別のタブで、ほかの人がログインし直していることがある）', async () => {
     await show(threads, true);
