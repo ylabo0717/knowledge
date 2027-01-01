@@ -85,6 +85,7 @@ describe('API', () => {
       findDraft: untouched,
       findDraftHead: untouched,
       list: untouched,
+      listIds: untouched,
       findSummaries: untouched,
       listPublicAfter: untouched,
       listOwnDraftsAfter: untouched,
@@ -255,6 +256,8 @@ describe('API', () => {
     views: {
       record: untouched,
       markRead: untouched,
+      markAllRead: untouched,
+      undoReadAll: untouched,
       readNoteIds: untouched,
       deleteBefore: untouched,
       removeAll: untouched,
@@ -318,6 +321,7 @@ describe('API', () => {
       findByEmail: untouched,
       accessGeneration: untouched,
       hasDisabledIn: untouched,
+      startedAt: untouched,
       findBySsoIdentity: untouched,
       findById: untouched,
       findByHandle: untouched,
@@ -528,11 +532,13 @@ describe('API', () => {
         namesOf(({ security }) => JSON.stringify(security) === JSON.stringify(expected));
       expect(securityIs([{ sessionCookie: [] }])).toEqual([
         'DELETE /me/avatar',
+        'DELETE /me/read-batches/{batchId}',
         'DELETE /me/tokens/{tokenId}',
         'DELETE /trash/{id}',
         'GET /announcement',
         'GET /me/tokens',
         'GET /me/tokens/{tokenId}/writes',
+        'GET /me/unread-count',
         'GET /operation-requests/{id}/review',
         'PATCH /me',
         'POST /me/notes.zip',
@@ -546,6 +552,7 @@ describe('API', () => {
         'POST /usage-events',
         'PUT /me/avatar',
         'PUT /me/picked-notes',
+        'PUT /me/read-batches/{batchId}',
       ]);
       const under = (group: RegExp) =>
         [...operations.keys()].filter((name) => group.test(name)).toSorted();

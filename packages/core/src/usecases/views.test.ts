@@ -68,6 +68,7 @@ function setup(notes: Note[]) {
     findPublishedBodies: unused,
     countTags: unused,
     latestPublicLink: unused,
+    listIds: unused,
     listAuthors: unused,
     resolveLinks: unused,
     listBacklinks: unused,
@@ -116,6 +117,8 @@ function setup(notes: Note[]) {
     markRead: async (...mark) => {
       read.push(mark);
     },
+    markAllRead: unused,
+    undoReadAll: unused,
     readNoteIds: unused,
     deleteBefore: unused,
     removeAll: unused,

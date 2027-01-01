@@ -61,6 +61,10 @@ const LOGIN_ON_SCREEN = {
     '依頼の URL を開いた本人が、画面でログインしてから元の依頼に戻る。コードと Cookie は AI に渡さない',
 };
 const HUMAN_ACTIVITY = { excluded: '人が画面を見た記録。AI が呼ぶと、見ていない人の閲覧になる' };
+const READ_BY_HUMAN = {
+  excluded:
+    '既読は人が画面で読んだか片付けた印。AI が付けると、本人が見ていないノートが未読から消える',
+};
 const DECIDED_BY_WRITER = { excluded: '書き手が画面で決めるので、トークンではできない' };
 const requestable = { requestable: true } as const;
 
@@ -68,6 +72,9 @@ const coverage: Record<string, Coverage> = {
   announcement: requestable,
   recordUsage: HUMAN_ACTIVITY,
   'notes.recordView': HUMAN_ACTIVITY,
+  'me.unreadCount': { excluded: 'トップの切り替えに出す数。中身は list_notes の unread で読める' },
+  'me.readBatches.create': READ_BY_HUMAN,
+  'me.readBatches.delete': READ_BY_HUMAN,
   'notes.takeOver': requestable,
   'notes.purge': requestable,
   'me.update': requestable,

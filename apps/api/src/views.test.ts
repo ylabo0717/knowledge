@@ -56,6 +56,7 @@ function setup() {
   const sessions = new MemorySessionRepository(users);
   const notes = new MemoryNoteRepository(users);
   const views = new MemoryNoteViewRepository();
+  let time = now;
   const app = createApp({
     notes,
     attachments: new MemoryAttachmentRepository(),
@@ -93,7 +94,7 @@ function setup() {
     sessions,
     loginAttempts: new MemoryLoginAttemptRepository(),
     ids: uuidV7Ids,
-    clock: { now: () => now },
+    clock: { now: () => time },
     webReaderSecret: 'web-reader-secret',
     version: 'dev',
     webOrigin: 'https://knowledge.example.com',
@@ -112,8 +113,11 @@ function setup() {
   });
 
   /** ユーザーを作る。token はトークン（Authorization の値と ID）、session はセッションの Cookie を返す */
-  const user = (handle: string, { role = 'member' }: { role?: 'member' | 'admin' } = {}) => {
-    const id = users.insert({ handle, displayName: `${handle} さん`, role });
+  const user = (
+    handle: string,
+    { role = 'member', createdAt }: { role?: 'member' | 'admin'; createdAt?: Date } = {},
+  ) => {
+    const id = users.insert({ handle, displayName: `${handle} さん`, role, createdAt });
     const token = (scopes: TokenScope[] = ['notes:write']) => {
       const secret = `secret-${crypto.randomUUID()}`;
       const tokenId = tokens.insert({
@@ -207,6 +211,11 @@ function setup() {
     recordView,
     connect,
     recorded: () => views.recorded(),
+    /** 時計を 1 秒進め、その時刻を返す */
+    advance: () => {
+      time = new Date(time.getTime() + 1000);
+      return time;
+    },
   };
 }
 
@@ -415,7 +424,9 @@ describe('GET /notes?unread=only', () => {
       return { ids: page.notes.map((n) => n.id), nextCursor: page.nextCursor };
     };
     const unread = async (auth: string, query?: string) => (await list(auth, query)).ids;
-    return { ...s, alice, bob, session, list, unread };
+    const count = async (auth: string) =>
+      ((await (await s.send('GET', '/me/unread-count', auth)).json()) as { count: number }).count;
+    return { ...s, alice, bob, session, list, unread, count };
   };
 
   it('ほかの人のまだ読んでいないノートを新しい順に返し、画面で読むと除く。2 回読んでも、ほかの人が読んでも変わらない', async () => {
@@ -497,6 +508,66 @@ describe('GET /notes?unread=only', () => {
       ids: ids.slice(2),
       nextCursor: null,
     });
+  });
+
+  it('使い始める前に公開したきりのノートは出ない。使い始めたあとに更新されると出る', async () => {
+    const s = await withReader();
+    const old = await s.createPublished(s.alice);
+    const dave = await s.user('dave', { createdAt: s.advance() }).session();
+    expect(await s.unread(dave)).toEqual([]);
+    expect(await s.unread(s.session)).toEqual([old]);
+    const fresh = await s.createPublished(s.alice);
+    expect(await s.unread(dave)).toEqual([fresh]);
+    s.advance();
+    await s.republish(old, s.alice);
+    expect(await s.unread(dave)).toEqual([old, fresh]);
+  });
+
+  it('数は一覧と合い、100 で止まる。ミュートしたノートは数えない', async () => {
+    const s = await withReader();
+    expect(await s.count(s.session)).toBe(0);
+    const ids = [];
+    for (let i = 0; i < 101; i++) ids.push(await s.createPublished(s.alice));
+    expect(await s.count(s.session)).toBe(100);
+    for (const id of ids.slice(3)) await s.recordView(id, s.session);
+    expect(await s.count(s.session)).toBe(3);
+    await s.send('PUT', `/notes/${ids[0]}/mute`, s.bob.token().auth);
+    expect(await s.count(s.session)).toBe(2);
+    expect(await s.unread(s.session, '&muted=hide')).toHaveLength(2);
+  });
+
+  it('まとめて既読にすると、先頭のノートまでが既読になり、あとから公開されたノートは残る。送り直しても同じで、戻せる', async () => {
+    const s = await withReader();
+    const [a, b] = [await s.createPublished(s.alice), await s.createPublished(s.alice)];
+    const through = now.toISOString();
+    s.advance();
+    const fresh = await s.createPublished(s.alice);
+    const batch = `/me/read-batches/${crypto.randomUUID()}`;
+    for (let i = 0; i < 2; i++) {
+      const res = await s.send('PUT', batch, s.session, { through });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ count: 2 });
+    }
+    expect(await s.unread(s.session)).toEqual([fresh]);
+    expect(s.recorded()).toEqual([]);
+
+    await s.recordView(a, s.session);
+    expect((await s.send('DELETE', batch, s.session)).status).toBe(204);
+    expect(await s.unread(s.session)).toEqual([fresh, b]);
+  });
+
+  it('ほかの人のまとまりは戻せない。トークンでは数も読めず、既読にもできない', async () => {
+    const s = await withReader();
+    await s.createPublished(s.alice);
+    const batch = `/me/read-batches/${crypto.randomUUID()}`;
+    await s.send('PUT', batch, s.session, { through: now.toISOString() });
+    await s.send('DELETE', batch, await s.user('carol').session());
+    expect(await s.unread(s.session)).toEqual([]);
+
+    const token = s.bob.token().auth;
+    expect((await s.send('GET', '/me/unread-count', token)).status).toBe(403);
+    expect((await s.send('PUT', batch, token, { through: now.toISOString() })).status).toBe(403);
+    expect((await s.send('DELETE', batch, token)).status).toBe(403);
   });
 
   it('only のほかの値は 400', async () => {

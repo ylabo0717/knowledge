@@ -8,7 +8,19 @@ import type {
   ReadNote,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
-import { and, between, countDistinct, eq, gte, inArray, lt, lte, ne, sql } from 'drizzle-orm';
+import {
+  and,
+  between,
+  countDistinct,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  lt,
+  lte,
+  ne,
+  sql,
+} from 'drizzle-orm';
 
 const { noteViews, noteDailyStats, noteReads, lastViewRollup } = schema;
 
@@ -29,6 +41,9 @@ const aiReferencesOfRows = sql<number>`(count(*) filter (where ${noteViews.chann
 
 /** 持ち主が自分で読んだ記録を除く。持ち主の閲覧は記録しないが、引き継ぐ前に読んでいた人は、引き継ぐと自分のノートの読者になる */
 const readByOthers = ne(noteViews.viewerId, noteViews.ownerId);
+
+const inBatch = (userId: string, batchId: string) =>
+  and(eq(noteReads.userId, userId), eq(noteReads.batchId, batchId));
 
 /** 閲覧の記録と集計と既読。計測のモジュールが持つテーブル（note_views・note_daily_stats・last_view_rollup・note_reads）だけを読み書きする */
 export class PostgresNoteViewRepository implements NoteViewRepository {
@@ -54,7 +69,27 @@ export class PostgresNoteViewRepository implements NoteViewRepository {
   }
 
   async markRead(userId: string, noteId: string): Promise<void> {
-    await this.db.insert(noteReads).values({ userId, noteId }).onConflictDoNothing();
+    await this.db
+      .insert(noteReads)
+      .values({ userId, noteId })
+      .onConflictDoUpdate({
+        target: [noteReads.userId, noteReads.noteId],
+        set: { batchId: null },
+        setWhere: isNotNull(noteReads.batchId),
+      });
+  }
+
+  async markAllRead(userId: string, noteIds: string[], batchId: string): Promise<number> {
+    // 数が多くても 1 つの文で済むよう、配列で渡す
+    await this.db.execute(sql`
+      insert into ${noteReads} (user_id, note_id, batch_id)
+      select ${userId}::uuid, id, ${batchId}::uuid from unnest(${sql.param(noteIds)}::uuid[]) as id
+      on conflict do nothing`);
+    return this.db.$count(noteReads, inBatch(userId, batchId));
+  }
+
+  async undoReadAll(userId: string, batchId: string): Promise<void> {
+    await this.db.delete(noteReads).where(inBatch(userId, batchId));
   }
 
   async readNoteIds(userId: string): Promise<string[]> {

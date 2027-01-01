@@ -58,6 +58,7 @@ import { suggestionsRouter } from './suggestions.js';
 import { tagsRouter } from './tags.js';
 import { limitTokenRequests } from './token-rate-limit.js';
 import { tokensRouter } from './tokens.js';
+import { readBatchesRouter, unreadCountRouter } from './unread.js';
 import { type BodyLimit, limitUploads, MULTIPART_OVERHEAD_BYTES } from './uploads.js';
 import {
   recordStumbles,
@@ -69,7 +70,7 @@ import { pickNotesRouter, usersRouter } from './users.js';
 
 /**
  * API サーバー。画面とは独立して動き、REST（/api/v1）・添付ファイルの本体（/files）・MCP（/mcp）を提供する。
- * 業務ロジックは @knowledge/core に置き、手続きは機能ごとのファイル（notes.ts、drafts.ts、revisions.ts、attachments.ts、comments.ts、suggestions.ts、books.ts、manual.ts、site-guide.ts、tags.ts、authors.ts、search.ts、feed.ts、notifications.ts、operation-requests.ts、follows.ts、auth.ts、tokens.ts、insights.ts、admin.ts、usage.ts）に置く。
+ * 業務ロジックは @knowledge/core に置き、手続きは機能ごとのファイル（notes.ts、drafts.ts、revisions.ts、attachments.ts、comments.ts、suggestions.ts、books.ts、manual.ts、site-guide.ts、tags.ts、authors.ts、search.ts、feed.ts、notifications.ts、operation-requests.ts、follows.ts、auth.ts、tokens.ts、insights.ts、unread.ts、admin.ts、usage.ts）に置く。
  * ここでは手続きを束ね、HTTP の共通の処理（ヘッダー・本文の上限・CSRF・エラーの形）をつなぐ。
  */
 
@@ -170,6 +171,8 @@ function createRouter(deps: AppDeps) {
       pickNotes: pickNotesRouter(deps),
       bookmarks: bookmarksRouter(deps),
       bookmarked: bookmarkedRouter(deps),
+      unreadCount: unreadCountRouter(deps),
+      readBatches: readBatchesRouter(deps),
       follows: myFollowsRouter(deps),
       drafts: draftsRouter(deps),
       notes: ownNotesRouter(deps),

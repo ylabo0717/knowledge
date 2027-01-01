@@ -2421,7 +2421,9 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         await publish(f, read.id, publication(f, read.id, { number: 2 }));
 
         const listed = async (readNoteIds: string[]) =>
-          idsOf(await f.repository.list(query(f, { tag, unread: { readNoteIds } }))).toSorted();
+          idsOf(
+            await f.repository.list(query(f, { tag, unread: { readNoteIds, since: new Date(0) } })),
+          ).toSorted();
         expect(await listed([])).toEqual([read.id, unread.id].toSorted());
         // 読んだノートは増え続けるので、数が多くても除ける
         const others = Array.from({ length: 3000 }, () => crypto.randomUUID());
@@ -2444,6 +2446,43 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         expect(await listed({})).toEqual([ai.id, ownAi.id, kept.id].toSorted());
       });
 
+      it('unread の since は、その前に公開したきりのノートを除き、そのあとに公開し直したノートは含める', async () => {
+        const f = await create();
+        const tag = ownTag();
+        const from = (publishedAt: Date) =>
+          tagged(f, [tag], { ownerId: f.other.id }, { at: publishedAt });
+        const before = (ms: number) => new Date(later.getTime() - ms);
+        await from(before(2));
+        const onTime = await from(before(1));
+        const again = await from(before(3));
+        await publish(f, again.id, publication(f, again.id, { number: 2, at: later }));
+
+        const unread = { readNoteIds: [], since: before(1) };
+        expect(idsOf(await f.repository.list(query(f, { tag, unread })))).toEqual([
+          again.id,
+          onTime.id,
+        ]);
+      });
+
+      it('listIds は、list と同じ絞り込みと並びの ID を、publishedUntil までに公開したものだけ limit 件まで返す', async () => {
+        const f = await create();
+        const tag = ownTag();
+        const notes = [];
+        for (const ms of [3, 2, 1, 0]) {
+          const publishedAt = new Date(later.getTime() - ms);
+          notes.unshift(await tagged(f, [tag], { ownerId: f.other.id }, { at: publishedAt }));
+        }
+        await tagged(f, [tag], { ownerId: f.other.id, visibility: 'private' });
+        const ids = notes.map((note) => note.id);
+        const { limit, ...q } = query(f, { tag });
+        expect(await f.repository.listIds(q)).toEqual(ids);
+        expect(await f.repository.listIds({ ...q, limit: 2 })).toEqual(ids.slice(0, 2));
+        const publishedUntil = new Date(later.getTime() - 1);
+        expect(await f.repository.listIds({ ...q, publishedUntil })).toEqual(ids.slice(1));
+        const unread = { readNoteIds: ids.slice(0, 1), since: new Date(0) };
+        expect(await f.repository.listIds({ ...q, unread })).toEqual(ids.slice(1));
+      });
+
       it('unread は、ミュートや続きの位置と合わせて使える', async () => {
         const f = await create();
         const tag = ownTag();
@@ -2454,7 +2493,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         const over = {
           tag,
           muted: { tags: [], authorIds: [], noteIds: [muted.id] },
-          unread: { readNoteIds: [read.id] },
+          unread: { readNoteIds: [read.id], since: new Date(0) },
           limit: 2,
         };
         const first = await f.repository.list(query(f, over));

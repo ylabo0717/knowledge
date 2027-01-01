@@ -89,6 +89,7 @@ function setup() {
     accessGeneration: async () => 0,
     findByEmail: async () => null,
     hasDisabledIn: async () => false,
+    startedAt: async () => new Date(0),
     findBySsoIdentity: async () => null,
     findById: async (id) => users.get(id) ?? null,
     findByHandle: async () => null,
