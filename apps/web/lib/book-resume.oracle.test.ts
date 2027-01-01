@@ -24,7 +24,8 @@ oracleProperty({
   },
   histories,
   label: ({ reads, elsewhere }) =>
-    `${reads.map((read) => (read ? '○' : '・')).join('')}${elsewhere ? '＋本の外' : ''}`,
+    // 名前が空だと、変異検査が違反を見つけたことを読み取れない
+    `${reads.map((read) => (read ? '○' : '・')).join('') || 'ノートなし'}${elsewhere ? '＋本の外' : ''}`,
   model: ({ reads }) => {
     // 先頭から続けて読んだ件数が、そのまま次に開く位置になる
     const row = reads.map((read) => (read ? '○' : '・')).join('');
