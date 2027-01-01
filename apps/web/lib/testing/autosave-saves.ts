@@ -62,7 +62,7 @@ export const saves: Scenario[] = [
       draft: fixed,
       saved: start.draft,
       status: { kind: 'saving', sent: fixed, flush: false, applying: 's1' },
-      lastSuggestion: null,
+      lastSuggestion: undefined,
     },
     save: { kind: 'applySuggestion', id: 'n1', version: 1, suggestionId: 's1', draft: fixed },
     label: 'saving',
@@ -117,6 +117,11 @@ export const saves: Scenario[] = [
     [apply, { type: 'edited', draft: start.draft }, { ...refusal, current: note(2, '他') }],
     { state: { draft: draft('他'), status: { kind: 'idle' } }, save: null, label: 'saved' },
   ),
+  sequence(
+    '断られたあとにほかの画面で書かれた下書きへ合わせても、わけを残す',
+    [apply, refusal, { type: 'shownAgain', since: start.note, current: note(2, '他') }],
+    { state: { draft: draft('他'), lastSuggestion: { id: 's1', failure } }, label: 'saved' },
+  ),
   sequence('反映を待つ間に書き足して断られたら、書いた分を消さない', [apply, append, refusal], {
     state: { draft: next, lastSuggestion: { id: 's1', failure } },
     label: 'unsaved',
@@ -152,7 +157,7 @@ export const saves: Scenario[] = [
       state: {
         draft: before.length === 0 ? start.draft : first,
         status: { kind: 'idle' },
-        lastSuggestion: null,
+        lastSuggestion: undefined,
       },
       save: null,
     }),

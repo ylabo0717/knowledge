@@ -329,10 +329,10 @@ export interface AutosaveState {
    * 最後に反映しようとした修正提案の結果。failure は反映できなかったわけで、反映できたら null。
    * 送っている間と、届いたかが分からないときは、どちらとも言わない
    */
-  lastSuggestion: {
+  lastSuggestion?: {
     id: string;
     failure: { message: string; loginRequired?: boolean } | null;
-  } | null;
+  };
   /**
    * 公開の確認の確定が押され、確かめた題・タグ・本文（draft）の保存が済むのを待っている。
    * confirmSecrets は、見つけた秘密情報を確かめたうえで押した（確かめたのは draft と同じ、保存した題・タグ・本文）
@@ -624,7 +624,6 @@ const FRESH = {
   publishTrouble: null,
   targetChanged: null,
   lastPublish: null,
-  lastSuggestion: null,
 } as const;
 
 /** すでにあるノートの書く画面を開いたときの状態 */
@@ -952,7 +951,7 @@ export function transition(state: AutosaveState, event: AutosaveEvent): Step {
       return {
         state: {
           ...written,
-          lastSuggestion: null,
+          lastSuggestion: undefined,
           status: { kind: 'saving', sent: draft, flush: false, applying: suggestion.id },
         },
         save: {

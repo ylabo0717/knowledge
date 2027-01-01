@@ -75,7 +75,7 @@ export function NoteSuggestions({
   if (open && (disabled || kind === 'error' || kind === 'conflict')) setOpen(false);
 
   const note = createdNote(state);
-  const last = state.lastSuggestion === ignored ? null : state.lastSuggestion;
+  const last = state.lastSuggestion === ignored ? undefined : state.lastSuggestion;
   const { list, failed, reread } = useSuggestionList(
     note?.id,
     writer,
