@@ -656,7 +656,11 @@ it('意味検索の再試行を勧めるのは一時障害のときだけ', asyn
 
 it('検索の結果が 0 件なら、応答が識別子の語を含むと答えたときだけ、番号の途中にも一致させる検索へのリンクを出す', async () => {
   const link = async (hasIdentifierTerms: boolean) => {
-    const search = async () => ({ ...(await healthy.search()), hasIdentifierTerms });
+    const search = async ({ match }: { match: string }) => ({
+      ...(await healthy.search()),
+      ...(match === 'partial' && { results: [{}] }),
+      hasIdentifierTerms,
+    });
     state.api = { ...healthy, search };
     const searchParams = params({ q: 'ERR_4', match: 'hybrid' });
     const page = await render(<SearchPage searchParams={searchParams} />);

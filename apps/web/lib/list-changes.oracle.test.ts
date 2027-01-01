@@ -2,7 +2,7 @@ import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { wordsIn } from '../i18n/testing';
 import { sameBookOrder } from './books';
 import { changedTags } from './revision-diff';
-import { digitCount, searchRetries } from './search-display';
+import { retryCount, searchRetries } from './search-display';
 import { createSharedToggles } from './shared-toggles';
 
 const t = { text: wordsIn('SearchDisplay'), condition: wordsIn('SearchConditions') };
@@ -208,7 +208,8 @@ oracleProperty({
   id: 'digit-retry',
   owns: ['lib/search-display.ts#widthRetry', 'lib/search-display.ts#searchRetries'],
   law: {
-    statement: '半角にする数字だけの候補を、検索条件を変えずに1件だけ数える。品番などは数えない。',
+    statement:
+      '言葉を半角にする候補は、ほかの条件を変えずに確かめる。件数を見せるのは数字だけの候補で、品番などには見せない。',
     authority: 'Issue #354 Q13',
     limits:
       '数字の混在、記号、カナ、空文字、4つの照合方法とブックマーク。実際の閲覧権限はAPIと実画面で調べる。',
@@ -228,20 +229,19 @@ oracleProperty({
             label: count
               ? `半角の「${expected}」で検索`
               : `言葉を「${q}」から「${expected}」に変更（英数字は半角、カタカナは全角に統一）`,
-            query: count
-              ? {
-                  q: expected,
-                  cursor: undefined,
-                  match,
-                  scope,
-                  tag: '料金',
-                  aiGenerated: 'hide',
-                  author: 'taro',
-                  period: '7d',
-                  sort: 'relevance',
-                  target: 'withAttachments',
-                }
-              : null,
+            showsCount: count,
+            query: {
+              q: expected,
+              cursor: undefined,
+              match,
+              scope,
+              tag: '料金',
+              aiGenerated: 'hide',
+              author: 'taro',
+              period: '7d',
+              sort: 'relevance',
+              target: 'withAttachments',
+            },
           },
         ],
   driver: ({ q, match, scope }, observe) => {
@@ -264,9 +264,9 @@ oracleProperty({
       );
       observe(
         '再検索',
-        links.flatMap(({ label, path, countQuery }) => {
+        links.flatMap(({ label, path, query, showsCount }) => {
           const term = new URL(path, 'https://example.org').searchParams.get('q') ?? '';
-          return term === q && !countQuery ? [] : [{ term, label, query: countQuery ?? null }];
+          return term === q ? [] : [{ term, label, query, showsCount: showsCount ?? false }];
         }),
       );
     } catch (error) {
@@ -286,19 +286,20 @@ oracleProperty({
 });
 
 const counts = [
-  [0, null, '（ノート 0 件）'],
+  [0, null, null],
   [1, null, '（ノート 1 件）'],
   [20, null, '（ノート 20 件）'],
   [20, 'next', '（ノート 20 件以上）'],
   [1, 'next', '（ノート 1 件以上）'],
-  [0, 'next', ''],
+  [0, 'next', null],
 ] as const;
 oracleProperty({
-  id: 'digit-retry-count',
-  owns: ['lib/search-display.ts#digitCount'],
+  id: 'retry-count',
+  owns: ['lib/search-display.ts#retryCount'],
   law: {
-    statement: '読み切れば件数、続きがあれば確認できた下限だけを示す。件数不明を0件と表示しない。',
-    authority: 'Issue #354 Q13',
+    statement:
+      '読めるノートが1件以上見つかった条件だけを勧める。件数は、読み切れば総数、続きがあれば確かめた下限を示し、確かでなければ書かない。',
+    authority: 'Issue #533、#354 Q13',
     limits: '先頭ページ0・1・20件と続き、通信・添付検索・意味検索の一時的な失敗。',
   },
   histories: counts.flatMap(([size, nextCursor, label]) =>
@@ -310,7 +311,10 @@ oracleProperty({
     })),
   ),
   label: ({ size, nextCursor, status }) => [size, nextCursor, status].join('/'),
-  model: ({ status, label }) => (status === 'ok' || status === 'notConfigured' ? label : ''),
+  model: ({ status, label }) => {
+    if (label === null || status === 'failed') return null;
+    return status === 'ok' || status === 'notConfigured' ? label : '';
+  },
   driver: ({ size, nextCursor, status }, observe) => {
     try {
       const result =
@@ -324,7 +328,7 @@ oracleProperty({
               semanticReason:
                 status === 'temporary' || status === 'notConfigured' ? status : undefined,
             };
-      observe('表示', digitCount(result, wordsIn('Search')));
+      observe('表示', retryCount(result, wordsIn('Search')));
     } catch (error) {
       observe('表示', String(error));
     }
@@ -336,6 +340,12 @@ oracleProperty({
       history: { enumerated: '20/next/ok' },
       law: '件数の確かさ',
       corrupt: (trace) => trace.map((o) => ({ ...o, value: '（ノート 20 件）' })),
+    },
+    {
+      name: '0件の条件を勧める',
+      history: { enumerated: '0//ok' },
+      law: '件数の確かさ',
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: '（ノート 0 件）' })),
     },
   ],
 });
