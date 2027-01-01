@@ -480,7 +480,7 @@ describe('API', () => {
       );
     });
 
-    it('ノートと下書きへの修正案、本、コメント、アイコンの対象の操作だけが If-Match を受け取り、必須と示す', async () => {
+    it('ノートと下書きへの修正提案、本、コメント、アイコンの対象の操作だけが If-Match を受け取り、必須と示す', async () => {
       const { operations, namesOf } = await readDocument();
       const names = [
         'DELETE /books/{id}',

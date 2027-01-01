@@ -452,7 +452,7 @@ export interface NoteChanges {
   body?: string;
   /** 下書きの関係をこれに置き換える。確かめたものだけを渡す（changeRelations） */
   relations?: NoteRelation[];
-  /** この書き込みで下書きに入れる修正案の ID（applySuggestion）。もう開いていなければ、何も書かずに conflict になる */
+  /** この書き込みで下書きに入れる修正提案の ID（applySuggestion）。もう開いていなければ、何も書かずに conflict になる */
   applies?: string;
 }
 

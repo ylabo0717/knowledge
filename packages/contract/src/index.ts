@@ -975,13 +975,13 @@ export const draftRelation = z.object({
   target: placedEvidence.extend({ revision: z.number().int() }).nullable(),
 });
 
-/** 1 つのノートに預かる、開いている修正案の数の上限。中核の OPEN_SUGGESTIONS_MAX と同じ（apps/api の copied-rules.test.ts で突き合わせる） */
+/** 1 つのノートに預かる、開いている修正提案の数の上限。中核の OPEN_SUGGESTIONS_MAX と同じ（apps/api の copied-rules.test.ts で突き合わせる） */
 export const OPEN_SUGGESTIONS_MAX = 100;
-/** 一覧で返す、閉じた修正案の数。中核の CLOSED_SUGGESTIONS_LISTED と同じ */
+/** 一覧で返す、閉じた修正提案の数。中核の CLOSED_SUGGESTIONS_LISTED と同じ */
 export const CLOSED_SUGGESTIONS_LISTED = 100;
-/** 修正案で直せる段落の長さの上限。中核の SUGGESTION_PARAGRAPH_MAX_LENGTH と同じ */
+/** 修正提案で直せる段落の長さの上限。中核の SUGGESTION_PARAGRAPH_MAX_LENGTH と同じ */
 export const SUGGESTION_PARAGRAPH_MAX_LENGTH = 10_000;
-/** 修正案の、直す文と入れる文、理由、根拠の長さの上限 */
+/** 修正提案の、直す文と入れる文、理由、根拠の長さの上限 */
 export const SUGGESTION_TEXT_MAX_LENGTH = 1000;
 export const SUGGESTION_REASON_MAX_LENGTH = 500;
 export const SUGGESTION_EVIDENCE_MAX_LENGTH = 500;
@@ -991,10 +991,10 @@ const suggestedText = z
   .string()
   .min(1)
   .max(SUGGESTION_TEXT_MAX_LENGTH)
-  .regex(/^[^\r\n]*$/, '改行は含められません。1 か所ずつ、別の修正案にしてください')
+  .regex(/^[^\r\n]*$/, '改行は含められません。1 か所ずつ、別の修正提案にしてください')
   .refine((value) => HAS_VISIBLE.test(value), INVISIBLE);
 
-/** 修正案に添える説明。書き手が読んで決めるので、見えない文字や、文字の向きを変える文字で読み違えさせない */
+/** 修正提案に添える説明。書き手が読んで決めるので、見えない文字や、文字の向きを変える文字で読み違えさせない */
 const suggestionNote = (max: number) =>
   z
     .string()
@@ -1015,7 +1015,7 @@ const suggestionCategory = z.enum([
 ]);
 const suggestionPriority = z.enum(['high', 'medium', 'low']);
 
-/** 登録する修正案 */
+/** 登録する修正提案 */
 const newEditSuggestion = z
   .object({
     heading: z
@@ -1046,7 +1046,7 @@ const newEditSuggestion = z
   });
 
 /**
- * 下書きへの修正案。status は open（まだ決めていない）から一度だけ、applied（下書きに入れた）・declined（見送った）・
+ * 下書きへの修正提案。status は open（まだ決めていない）から一度だけ、applied（下書きに入れた）・declined（見送った）・
  * handled（書き手が別の形で直した）・withdrawn（出した側が取り下げた）のどれかに進む
  */
 export const editSuggestion = z.object({
@@ -2689,7 +2689,7 @@ export const LOGIN_CODE_LENGTH = 6;
 export const LOGIN_CODE_LIFETIME_MINUTES = 10;
 /** 重要な操作（RECENT_LOGIN_REQUIRED）を、もう一度ログインせずにできる分数（中核の RECENT_LOGIN_MS と同じ値。apps/api のテストで突き合わせる） */
 export const RECENT_LOGIN_MINUTES = 15;
-/** API トークンのスコープ。notes:draft（下書きの作成と更新）は読み取りを、notes:write（公開・共有の変更・削除など、ほかのすべての書き込み）は notes:draft を含む。notes:suggest（下書きへの修正案）は読み取りを含み、ほかのどれにも含まれない。usage:read は利用の統計だけを読め、管理者だけが発行できる */
+/** API トークンのスコープ。notes:draft（下書きの作成と更新）は読み取りを、notes:write（公開・共有の変更・削除など、ほかのすべての書き込み）は notes:draft を含む。notes:suggest（下書きへの修正提案）は読み取りを含み、ほかのどれにも含まれない。usage:read は利用の統計だけを読め、管理者だけが発行できる */
 export const tokenScope = z.enum([
   'notes:read',
   'notes:suggest',
@@ -3147,12 +3147,12 @@ const errors = {
   },
   SUGGESTION_NOT_FOUND: {
     status: 404,
-    message: '修正案が見つからないか、閲覧する権限がありません',
+    message: '修正提案が見つからないか、閲覧する権限がありません',
   },
   ORIGINAL_NOT_PLAIN: {
     status: 422,
     message:
-      'original は本文にありますが、段落の中の、書いた文字がそのまま表示される所ではありません（見出し・表・コード・リンク・装飾・#番号・@ユーザー名・URL の中か、それをまたぐ所）。その前後の、文字だけの所を指定してください。直せないものは修正案にせず、本人に伝えてください。',
+      'original は本文にありますが、段落の中の、書いた文字がそのまま表示される所ではありません（見出し・表・コード・リンク・装飾・#番号・@ユーザー名・URL の中か、それをまたぐ所）。その前後の、文字だけの所を指定してください。直せないものは修正提案にせず、本人に伝えてください。',
   },
   REPLACEMENT_NOT_PLAIN: {
     status: 422,
@@ -3161,7 +3161,7 @@ const errors = {
   },
   PARAGRAPH_TOO_LONG: {
     status: 422,
-    message: `段落が長すぎるため（${SUGGESTION_PARAGRAPH_MAX_LENGTH} 文字まで）、修正案を登録できません。本人に伝えてください。`,
+    message: `段落が長すぎるため（${SUGGESTION_PARAGRAPH_MAX_LENGTH} 文字まで）、修正提案を登録できません。本人に伝えてください。`,
   },
   PARAGRAPHS_UNAVAILABLE: {
     status: 422,
@@ -3169,17 +3169,17 @@ const errors = {
   },
   TOO_MANY_SUGGESTIONS: {
     status: 422,
-    message: `1 つのノートに登録できる、まだ決めていない修正案は ${OPEN_SUGGESTIONS_MAX} 件までです。書き手が確認するのを待つか、要らない修正案を取り下げてください。`,
+    message: `1 つのノートに登録できる、まだ決めていない修正提案は ${OPEN_SUGGESTIONS_MAX} 件までです。書き手が確認するのを待つか、要らない修正提案を取り下げてください。`,
   },
   SUGGESTION_CLOSED: {
     status: 409,
-    message: 'この修正案は、すでに別の形で閉じています。',
+    message: 'この修正提案は、すでに下書きへの反映・見送り・取り下げのどれかが済んでいます。',
     data: z.object({ suggestion: editSuggestion }),
   },
   SUGGESTION_OUTDATED: {
     status: 409,
     message:
-      '修正案を出したあとで下書きが変わり、直す所を決められないため、何も変更していません。いまの下書きを確認してください。',
+      '修正提案を出したあとで下書きが変わり、直す所を決められないため、何も変更していません。いまの下書きを確認してください。',
     data: z.object({
       /** changed は見出しか段落が変わった、ambiguous は同じ見出しと段落が 2 つ以上ある、not_plain はいまは文字だけの置き換えにならない */
       reason: z.enum(['changed', 'ambiguous', 'not_plain']),
@@ -3274,7 +3274,7 @@ const errors = {
 const SESSION_ONLY =
   'トークンの管理は画面のログインのセッションからだけでき、Bearer トークンで呼ぶと 403。トークンから許すと、漏れた読み取りのトークンで書き込みのトークンを作れてしまうため';
 
-/** 修正案をどうするかを決める操作の説明に足す */
+/** 修正提案をどうするかを決める操作の説明に足す */
 const WRITER_DECIDES =
   '決めるのは書き手なので、画面のログインのセッションからだけ送れ、Bearer トークンで呼ぶと 403';
 
@@ -3736,7 +3736,7 @@ const reader = withAuth({ kind: 'signedIn', scope: 'notes:read' });
 const drafter = withAuth({ kind: 'signedIn', scope: 'notes:draft' });
 const tokenDrafter = withAuth({ kind: 'token', scope: 'notes:draft' });
 const tokenReader = withAuth({ kind: 'token', scope: 'notes:read' });
-/** 下書きへの修正案。出せるのはトークンだけで、下書きに入れるかを決めるのは sessionOnly の操作だけ */
+/** 下書きへの修正提案。出せるのはトークンだけで、下書きに入れるかを決めるのは sessionOnly の操作だけ */
 const suggester = withAuth({ kind: 'signedIn', scope: 'notes:suggest' });
 const tokenSuggester = withAuth({ kind: 'token', scope: 'notes:suggest' });
 const writer = withAuth({ kind: 'signedIn', scope: 'notes:write' });
@@ -5472,7 +5472,7 @@ export const contract = {
         // バージョン番号をヘッダーで受け取るため、パスとヘッダーを分けて受け取る
         inputStructure: 'detailed',
         successStatus: 201,
-        summary: '下書きへの修正案の登録',
+        summary: '下書きへの修正提案の登録',
         description: `下書きの 1 か所の文（original）を別の文（replacement）に替える案を預け、案を返す。下書きは変えず、version も進めない。下書きに入れるかは、書き手（持ち主と共同編集者）が画面で 1 件ずつ決める。original は 1 つの段落（引用とリストの中も含む。見出し・表・コード・脚注の説明は除く）の中で、書いた文字がそのまま表示される所にあり、heading の節に（省けば本文全体に）1 か所だけあるものにする。同じ見出しの下にまったく同じ段落が 2 つあると、どちらか見分けられないので 422 TEXT_NOT_UNIQUE。heading は GET /notes/{id}/draft/section の headings の anchor。If-Match に、読んだ下書きの version を付ける。なければ 428、下書きが変わっていれば 409 CONFLICT で data.current にいまの下書きを返す。同じトークンが同じ所に同じ案をもう出していれば、新しく作らずにそれを返すので、送り直しても増えない（status が declined なら見送られた案）。取り下げた案は、また出せる。まだ決めていない案は 1 つのノートに ${OPEN_SUGGESTIONS_MAX} 件まで。スコープ notes:suggest の Bearer トークンだけで使え、画面のログインのセッションは 403。下書きを読めるのは持ち主と共同編集者だけで、ほかの人とゴミ箱のノートは 404`,
         tags: ['suggestions'],
       })
@@ -5491,7 +5491,7 @@ export const contract = {
         TEXT_NOT_UNIQUE: {
           status: 422,
           message:
-            'original を含む所が 2 つ以上あります。original に前後の文も含めるか、heading で節を絞ってください。同じ見出しと段落が 2 つあるときは、修正案にせず、本人に伝えてください。',
+            'original を含む所が 2 つ以上あります。original に前後の文も含めるか、heading で節を絞ってください。同じ見出しと段落が 2 つあるときは、修正提案にせず、本人に伝えてください。',
         },
         ORIGINAL_NOT_PLAIN: errors.ORIGINAL_NOT_PLAIN,
         REPLACEMENT_NOT_PLAIN: errors.REPLACEMENT_NOT_PLAIN,
@@ -5512,7 +5512,7 @@ export const contract = {
       .route({
         method: 'GET',
         path: '/notes/{id}/edit-suggestions',
-        summary: '下書きへの修正案の一覧',
+        summary: '下書きへの修正提案の一覧',
         description: `まだ決めていない案（status が open）を、登録した順にすべて返す。status=all なら、続けて閉じた案を閉じた日時の新しい順に ${CLOSED_SUGGESTIONS_LISTED} 件まで返す。画面のログインのセッションにはすべての案を、トークンにはそのトークンが出したものだけを返す。state は、いまの下書き（version）と照らした結果で、ready は直す所が 1 つに決まる、needs_review は見出しか段落が変わったか、決まらない。閉じた案は null。下書きを読めるのは持ち主と共同編集者だけで、ほかの人とゴミ箱のノートは 404。トークンにはスコープ notes:suggest が要る`,
         tags: ['suggestions'],
       })
@@ -5538,7 +5538,7 @@ export const contract = {
         path: '/notes/{id}/edit-suggestions/{suggestionId}/apply',
         // バージョン番号をヘッダーで受け取り、本文を空の JSON で送らせるため、パスと本文を分けて受け取る
         inputStructure: 'detailed',
-        summary: '修正案を下書きに入れる',
+        summary: '修正提案を下書きに入れる',
         description: `案の指す 1 か所だけを書き換え、閉じた案（status が applied）と、書き換えたあとの下書きを返す。公開はしない。下書きの保存（PATCH /notes/{id}）と同じ扱いで、バージョン番号が上がり、自分の編集になる。If-Match に、確かめた下書きの version を付ける。なければ 428、下書きが変わっていれば 409 CONFLICT で data.current にいまの下書きを返す。ほかの人が編集している間は 409 NOTE_BEING_EDITED。案を出したあとで見出しか段落が変わり、直す所が決まらなければ 409 SUGGESTION_OUTDATED。どれも何も書かない。もう下書きに入れた案に送り直すと、書き直さずに 200 でいまの下書きを返す。ほかの形で閉じた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。持ち主と共同編集者だけで、ほかの人・ゴミ箱のノート・ない案は 404。本文は Content-Type: application/json の空の JSON（{}）を送る。${WRITER_DECIDES}`,
         tags: ['suggestions'],
       })
@@ -5567,7 +5567,7 @@ export const contract = {
       .route({
         method: 'POST',
         path: '/notes/{id}/edit-suggestions/{suggestionId}/close',
-        summary: '修正案を下書きに入れずに閉じる',
+        summary: '修正提案を下書きに入れずに閉じる',
         description: `outcome が declined なら見送った、handled なら書き手が別の形で直したことにして、閉じた案を返す。下書きは変えないので、ほかの人が編集していてもできる。閉じると元に戻せない。同じ outcome で送り直すと 200 で同じ案を返し、ほかの形で閉じた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。持ち主と共同編集者だけで、ほかの人・ゴミ箱のノート・ない案は 404。${WRITER_DECIDES}`,
         tags: ['suggestions'],
       })
@@ -5590,7 +5590,7 @@ export const contract = {
       .route({
         method: 'POST',
         path: '/notes/{id}/edit-suggestions/{suggestionId}/withdraw',
-        summary: '修正案の取り下げ',
+        summary: '修正提案の取り下げ',
         description:
           'このトークンが出した、まだ決めていない案を取り下げ、閉じた案（status が withdrawn）を返す。もう取り下げていれば 200 で同じ案を返す。書き手がもう決めた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。同じ人のものでも、ほかのトークンが出した案は、ない案と同じ 404。下書きを読めなくなったノートとゴミ箱のノートも 404。スコープ notes:suggest の Bearer トークンだけで使え、画面のログインのセッションは 403',
         tags: ['suggestions'],
@@ -7060,7 +7060,7 @@ export const contract = {
           path: '/me/tokens',
           successStatus: 201,
           summary: 'API トークンの発行',
-          description: `自分のトークンを発行する。secret（Authorization: Bearer に付ける値）を返すのはこの応答だけで、あとから読み出せない。scopes は notes:read（読み取り）、notes:suggest（下書きに修正案を出す。下書きは変えられない。読み取りも含む。ほかのスコープには含まれないので、下書きも書かせるなら両方を付ける）、notes:draft（下書きの作成と更新まで。公開・共有の変更・削除はできない。読み取りも含む）、notes:write（公開・共有の変更・削除など、ノートのすべての書き込み。notes:draft も含む）、usage:read（利用の統計を読む。ノートは読めない。管理者でなければ 403）で、重なりは 1 つにまとめる。expiresInDays は発行してからの有効期限の日数（1〜${TOKEN_MAX_EXPIRES_IN_DAYS}）で、null なら期限なし。name は前後の空白を除いて 1〜${TOKEN_NAME_MAX_LENGTH} 文字。${RECENT_LOGIN}。${SESSION_ONLY}`,
+          description: `自分のトークンを発行する。secret（Authorization: Bearer に付ける値）を返すのはこの応答だけで、あとから読み出せない。scopes は notes:read（読み取り）、notes:suggest（下書きに修正提案を出す。下書きは変えられない。読み取りも含む。ほかのスコープには含まれないので、下書きも書かせるなら両方を付ける）、notes:draft（下書きの作成と更新まで。公開・共有の変更・削除はできない。読み取りも含む）、notes:write（公開・共有の変更・削除など、ノートのすべての書き込み。notes:draft も含む）、usage:read（利用の統計を読む。ノートは読めない。管理者でなければ 403）で、重なりは 1 つにまとめる。expiresInDays は発行してからの有効期限の日数（1〜${TOKEN_MAX_EXPIRES_IN_DAYS}）で、null なら期限なし。name は前後の空白を除いて 1〜${TOKEN_NAME_MAX_LENGTH} 文字。${RECENT_LOGIN}。${SESSION_ONLY}`,
           tags: ['me'],
         })
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

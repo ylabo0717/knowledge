@@ -187,7 +187,7 @@ function setup() {
 
 const BODY = '# 準備\n\n鍵をを用意する。\n\n# 手順\n\n鍵を回す。\n';
 
-describe('下書きへの修正案（/api/v1/notes/{id}/edit-suggestions）', () => {
+describe('下書きへの修正提案（/api/v1/notes/{id}/edit-suggestions）', () => {
   it('トークンが登録しても下書きは変わらず、書き手が入れると、その 1 か所だけが下書きで変わる', async () => {
     const { note, send } = setup();
     const n = await note(BODY, { published: true });

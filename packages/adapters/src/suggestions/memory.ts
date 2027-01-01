@@ -10,7 +10,7 @@ import type {
 import type { MemoryNoteRepository } from '../notes/memory.js';
 import type { MemoryUserRepository, SuggestionRow } from '../users/memory.js';
 
-/** メモリーに持つ修正案。テストや手元の試行で使う */
+/** メモリーに持つ修正提案。テストや手元の試行で使う */
 export class MemorySuggestionRepository implements SuggestionRepository {
   private readonly rows: SuggestionRow[];
 
@@ -59,7 +59,7 @@ export class MemorySuggestionRepository implements SuggestionRepository {
     const row = this.byId(noteId, id);
     const decided = decide(this.notes.forSuggestion(noteId), row ? this.toSuggestion(row) : null);
     if ('kind' in decided) return decided;
-    if (row === undefined) throw new Error(`ない修正案 ${id} を閉じようとした`);
+    if (row === undefined) throw new Error(`ない修正提案 ${id} を閉じようとした`);
     if (row.status === 'open') {
       Object.assign(row, { status: decided.outcome, closedBy: decided.by, closedAt: decided.at });
     }
@@ -104,7 +104,7 @@ export class MemorySuggestionRepository implements SuggestionRepository {
 
   private toSuggestion({ tokenId, ...row }: SuggestionRow): Suggestion {
     const token = [...this.users.tokens.values()].find(({ id }) => id === tokenId);
-    if (token === undefined) throw new Error(`修正案を出したトークン ${tokenId} がない`);
+    if (token === undefined) throw new Error(`修正提案を出したトークン ${tokenId} がない`);
     return structuredClone({
       ...row,
       origin: { kind: 'token' as const, userId: token.userId, tokenId, tokenName: token.name },

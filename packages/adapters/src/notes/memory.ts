@@ -1358,7 +1358,7 @@ export class MemoryNoteRepository implements NoteRepository {
     };
   }
 
-  /** 修正案（MemorySuggestionRepository）が、書くと決める間に読むノート。なければ null */
+  /** 修正提案（MemorySuggestionRepository）が、書くと決める間に読むノート。なければ null */
   forSuggestion(id: string): NoteForSuggestion | null {
     const row = this.lock(id);
     return row && this.forUpdate(row);

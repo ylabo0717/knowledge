@@ -18,7 +18,7 @@ import { MemoryUserRepository } from '../users/memory.js';
 import { MemorySuggestionRepository } from './memory.js';
 
 /**
- * 本物の Markdown の読み取りで、修正案を預かり、下書きが変わってから入れる。
+ * 本物の Markdown の読み取りで、修正提案を預かり、下書きが変わってから入れる。
  * 順番と権限は core の suggestions.oracle.test.ts、段落の見分け方は packages/markdown の text-blocks で確かめる
  */
 const markdown = new WorkerMarkdownRenderer({ threads: 1, timers: new ManualTimers() });
@@ -83,7 +83,7 @@ const idOf = (result: Awaited<ReturnType<typeof createSuggestion>>) => {
 
 const BODY = '# 準備\n\n鍵をを用意する。\n\n# 手順\n\n鍵を回す。もう一度回す。\n';
 
-describe('下書きへの修正案と、本物の Markdown', () => {
+describe('下書きへの修正提案と、本物の Markdown', () => {
   it.each<[string, string, [string, string, string?], string]>([
     ['段落の中の文', BODY, ['をを', 'を'], BODY.replace('をを', 'を')],
     ['絵文字と、2 つ分の字のあと', '🍣と𠮷野家へ行く🍣', ['へ', 'に'], '🍣と𠮷野家に行く🍣'],

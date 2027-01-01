@@ -25,7 +25,7 @@ import type { MarkdownRenderer, SuggestionClosing, SuggestionRepository } from '
 import { getDraft, headingsOf, type NoteDeps, type UpdateNoteResult, writeDraft } from './notes.js';
 
 /**
- * 下書きへの修正案。出すのはトークン（書き手の外部の AI）、下書きに入れるか見送るかを決めるのは画面のログインだけ。
+ * 下書きへの修正提案。出すのはトークン（書き手の外部の AI）、下書きに入れるか見送るかを決めるのは画面のログインだけ。
  * 案も、件数も、下書きを読める人にだけ見せる
  */
 
@@ -37,7 +37,7 @@ interface SuggestionDeps extends Pick<NoteDeps, 'notes' | 'ids' | 'clock'> {
 /** 入れる文が、文字のまま画面に出ないか、ほかの所の見え方を変える */
 type ReplacementRefusal = 'replacement_not_plain' | 'too_complex';
 
-/** 出した側が書く修正案 */
+/** 出した側が書く修正提案 */
 export interface NewSuggestionInput
   extends Pick<TextSuggestion, 'original' | 'replacement'>,
     Pick<Suggestion, 'reason' | 'category' | 'priority' | 'evidence'> {
@@ -52,7 +52,7 @@ export type CreateSuggestionResult =
   | { kind: 'heading_not_found' | 'too_many' | PlaceRefusal | ReplacementRefusal };
 
 /**
- * 修正案を 1 件預かる（POST /notes/{id}/edit-suggestions）。下書きは変えず、バージョン番号も進めない。
+ * 修正提案を 1 件預かる（POST /notes/{id}/edit-suggestions）。下書きは変えず、バージョン番号も進めない。
  * 同じトークンの同じ案が、取り下げのほかの形で残っていれば、新しく作らずにそれを返す（送り直しと、見送った案をまた出すことを、書き手に 2 回見せない）。
  * 段落の読み取りは、行をロックする前に済ませる（変換に長くかかることがある）。ロックした行のバージョン番号が同じなら、本文も段落も同じ
  */
@@ -143,7 +143,7 @@ export interface ListedSuggestion {
 }
 
 /**
- * ノートの修正案（GET /notes/{id}/edit-suggestions）と、照らした下書きのバージョン番号。開いている案は出した順にすべて、withClosed なら続けて閉じた案を新しい順に。
+ * ノートの修正提案（GET /notes/{id}/edit-suggestions）と、照らした下書きのバージョン番号。開いている案は出した順にすべて、withClosed なら続けて閉じた案を新しい順に。
  * 下書きを読める人に、画面のログインならすべてを、トークンならそのトークンが出したものだけを返す（ほかの人の AI の案を渡さない）。読めなければ null
  */
 export async function listSuggestions(
@@ -188,7 +188,7 @@ interface ApplyRefusal {
 }
 
 /**
- * 修正案を下書きに入れる（POST /notes/{id}/edit-suggestions/{sid}/apply）。替えるのは案の指す 1 か所だけで、公開はしない。
+ * 修正提案を下書きに入れる（POST /notes/{id}/edit-suggestions/{sid}/apply）。替えるのは案の指す 1 か所だけで、公開はしない。
  * 版と編集のセッションの扱いは、書き手の自動保存と同じ。もう入れた案の送り直しは、書き直さずに成功にする。
  * 指す所がいまの下書きで決まらなければ、何も書かずに理由を返す
  */
@@ -273,7 +273,7 @@ export type CloseSuggestionResult =
   { kind: 'closed'; suggestion: Suggestion } | { kind: 'not_found' } | AlreadyClosed;
 
 /**
- * 修正案を、下書きに入れずに閉じる（POST /notes/{id}/edit-suggestions/{sid}/close）。declined は見送った、handled は別の形で直した。
+ * 修正提案を、下書きに入れずに閉じる（POST /notes/{id}/edit-suggestions/{sid}/close）。declined は見送った、handled は別の形で直した。
  * 下書きは変えないので、ほかの人が編集していても閉じられる
  */
 export const closeSuggestion = (
@@ -285,7 +285,7 @@ export const closeSuggestion = (
 ): Promise<CloseSuggestionResult> => close(deps, viewer, noteId, id, outcome);
 
 /**
- * 自分のトークンが出した修正案を取り下げる（POST /notes/{id}/edit-suggestions/{sid}/withdraw）。
+ * 自分のトークンが出した修正提案を取り下げる（POST /notes/{id}/edit-suggestions/{sid}/withdraw）。
  * 同じ人のものでも、ほかのトークンが出した案は、ないときと同じ not_found
  */
 export const withdrawSuggestion = (

@@ -84,7 +84,7 @@ export interface AppDeps extends NoteDeps {
   /** フォロー。本人の一覧のためだけに読み書きする */
   follows: FollowRepository;
   comments: CommentRepository;
-  /** 下書きへの修正案。出すのはトークン、下書きに入れるかを決めるのは画面のログイン */
+  /** 下書きへの修正提案。出すのはトークン、下書きに入れるかを決めるのは画面のログイン */
   suggestions: SuggestionRepository;
   /** 自分への通知。API は読むのと、見たこと・読んだことを書くだけで、通知を作るのはジョブ処理のイベントの配信 */
   notifications: NotificationRepository;

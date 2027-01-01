@@ -14,7 +14,7 @@ import { requireScope, requireSession, requireToken, signedIn } from './authenti
 import { type AppDeps, os } from './context.js';
 import { scanDraftOutput } from './notes.js';
 
-/** 中核の修正案を応答の形にする */
+/** 中核の修正提案を応答の形にする */
 function toSuggestionOutput({
   noteId: _,
   closedBy: _closedBy,
@@ -38,7 +38,7 @@ function toSuggestionOutput({
   };
 }
 
-/** 下書きへの修正案の手続き */
+/** 下書きへの修正提案の手続き */
 export function suggestionsRouter(deps: AppDeps) {
   const draftOutput = (viewer: Viewer, draft: NoteDraft) => scanDraftOutput(deps, viewer, draft);
   return {

@@ -1,7 +1,7 @@
 import type { NoteUpdate } from '@knowledge/core';
 import type { SuggestionRow } from '../users/memory.js';
 
-/** ノートの更新で下書きに入れる修正案を applied に閉じる。もう開いていなければ何も変えず false（PostgreSQL の closeApplied と同じ） */
+/** ノートの更新で下書きに入れる修正提案を applied に閉じる。もう開いていなければ何も変えず false（PostgreSQL の closeApplied と同じ） */
 export function closeAppliedRow(
   rows: readonly SuggestionRow[],
   noteId: string,

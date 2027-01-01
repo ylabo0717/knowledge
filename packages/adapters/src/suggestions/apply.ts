@@ -8,7 +8,7 @@ const { noteSuggestions } = schema;
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
 /**
- * ノートの更新で下書きに入れる修正案を、同じトランザクションで applied に閉じる。もう開いていなければ何も書かず false。
+ * ノートの更新で下書きに入れる修正提案を、同じトランザクションで applied に閉じる。もう開いていなければ何も書かず false。
  * 案の書き込みはどれも、先にノートの行をロックする（同じ順に取るので、待ち合いにならない）
  */
 export async function closeApplied(

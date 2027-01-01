@@ -109,7 +109,7 @@ describe('API のエラーの説明', () => {
       else if (!['UNAUTHORIZED', 'RECENT_LOGIN_REQUIRED', 'PAYLOAD_TOO_LARGE'].includes(code))
         expect(messages).toContain(shown);
     }
-    // 修正案を下書きに入れるか見送るときのエラー。その操作を呼ぶ画面を作るときに、文言を足してここから除く
+    // 修正提案を下書きに入れるか見送るときのエラー。その操作を呼ぶ画面を作るときに、文言を足してここから除く
     const beforeScreen = [
       'PARAGRAPHS_UNAVAILABLE',
       'SUGGESTION_CLOSED',

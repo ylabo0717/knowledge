@@ -2,11 +2,11 @@ import { attachmentIdsIn } from './attachment.js';
 import type { BodyRange } from './markup.js';
 
 /**
- * 下書きへの修正案。出した側（書き手の外部の AI）は本文を変えず、「ここをこう直す」を 1 件ずつ預ける。
+ * 下書きへの修正提案。出した側（書き手の外部の AI）は本文を変えず、「ここをこう直す」を 1 件ずつ預ける。
  * 下書きに入れるかは、書き手が画面で 1 件ずつ決める
  */
 
-/** 預けた修正案の状態。open から一度だけ進み、そのあとは変わらない */
+/** 預けた修正提案の状態。open から一度だけ進み、そのあとは変わらない */
 export type SuggestionStatus = 'open' | SuggestionOutcome;
 
 /** 閉じ方。applied は下書きに入れた、declined は見送った、handled は書き手が別の形で直した、withdrawn は出した側が取り下げた */
@@ -79,10 +79,10 @@ export interface Suggestion {
   appliedVersion: number | null;
 }
 
-/** 1 つのノートに預かる、開いている修正案の数。書き手が 1 件ずつ読んで決められる量にとどめる */
+/** 1 つのノートに預かる、開いている修正提案の数。書き手が 1 件ずつ読んで決められる量にとどめる */
 export const OPEN_SUGGESTIONS_MAX = 100;
 
-/** 一覧で返す、閉じた修正案の数 */
+/** 一覧で返す、閉じた修正提案の数 */
 export const CLOSED_SUGGESTIONS_LISTED = 100;
 
 /** 案で直せる段落の長さ。案は段落の全文を持ち、一覧はノートの案をまとめて読むので、長い段落でメモリーを使い切らないようにする */

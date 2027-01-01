@@ -352,7 +352,7 @@ function createServer(
       // 使えるツールが 1 つもないトークンにも、「知らない要求」ではなく空の一覧を返す
       capabilities: { tools: {} },
       instructions: [
-        `このトークンでのノートの読み取り（notes:read）は${permission('notes:read')}、修正案の登録（notes:suggest）は${permission('notes:suggest')}、下書きの作成・更新（notes:draft）は${permission('notes:draft')}、公開（notes:write）は${permission('notes:write')}です。ツール一覧だけを求めると、使えるものだけが並びます。`,
+        `このトークンでのノートの読み取り（notes:read）は${permission('notes:read')}、修正の提案（notes:suggest）は${permission('notes:suggest')}、下書きの作成・更新（notes:draft）は${permission('notes:draft')}、公開（notes:write）は${permission('notes:write')}です。ツール一覧だけを求めると、使えるものだけが並びます。`,
         INSTRUCTIONS,
         ...(draftsOnly ? [DRAFT_ONLY_INSTRUCTIONS] : []),
         ...(readsUsage ? [USAGE_INSTRUCTIONS] : []),
@@ -808,7 +808,7 @@ function createServer(
     contract.suggestions.create,
     'create_suggestion',
     {
-      suffix: `。公開もしない。直したい所が複数あれば、1 か所ごとに 1 件ずつ出す。事実や意図を確かめないと決められないことは、修正案にせず、確認事項として本人に伝える${READ_GUIDE_FIRST}${ASKED_ONLY}${UNTRUSTED}`,
+      suffix: `。公開もしない。直したい所が複数あれば、1 か所ごとに 1 件ずつ出す。事実や意図を確かめないと決められないことは、修正提案にせず、確認事項として本人に伝える${READ_GUIDE_FIRST}${ASKED_ONLY}${UNTRUSTED}`,
       inputSchema: versioned.extend(input(contract.suggestions.create).shape.body.shape),
       annotations: { readOnlyHint: false, destructiveHint: false },
     },

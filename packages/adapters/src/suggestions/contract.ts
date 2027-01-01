@@ -31,7 +31,7 @@ const content = (replacement: string): SuggestionContent => ({
   replacement,
 });
 
-/** 下書きへの修正案の保存の接続口に共通のテスト。create はテストごとに呼ぶ */
+/** 下書きへの修正提案の保存の接続口に共通のテスト。create はテストごとに呼ぶ */
 export function describeSuggestionRepository(
   name: string,
   create: () => Promise<SuggestionRepositoryFixture>,
@@ -73,7 +73,7 @@ export function describeSuggestionRepository(
         const saved = await repository.create<{ kind: string }>(to, content(replacement), () =>
           suggestion(rest),
         );
-        if ('kind' in saved) throw new Error('修正案を足せない');
+        if ('kind' in saved) throw new Error('修正提案を足せない');
         return saved;
       };
       const close = async (

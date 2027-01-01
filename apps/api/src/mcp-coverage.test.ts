@@ -686,7 +686,7 @@ describe('API と MCP の対応表', () => {
     for (const { tool, operation } of tools) {
       const scope = scopeOf(operation);
       expect(listed.find(({ name }) => name === tool)?.annotations?.readOnlyHint, tool).toBe(
-        // 権限と合わないのは、下書きを書く権限が要るが何も保存しないものと、ノートを書けない権限で URL・依頼・修正案を作るもの
+        // 権限と合わないのは、下書きを書く権限が要るが何も保存しないものと、ノートを書けない権限で URL・依頼・修正提案を作るもの
         operation === 'preview' ||
           (!WRITES_WITHOUT_WRITING_NOTES.includes(operation) &&
             ['notes:read', 'notes:suggest', 'usage:read', null].includes(scope)),
@@ -703,7 +703,7 @@ describe('API と MCP の対応表', () => {
       [],
     );
     // 下書きと添付は公開するまで本人のもの。見直しと既読は、本人が見たと言ったときに使うよう別の言い方で伝える。
-    // 修正案の取り下げは、自分が間違えて出した案を片付けるだけ
+    // 修正提案の取り下げは、自分が間違えて出した案を片付けるだけ
     expect(
       names(writes.filter(({ description }) => !description?.includes('本人が頼んだときだけ使う'))),
     ).toEqual([

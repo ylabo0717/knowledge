@@ -1900,7 +1900,7 @@ describe('MCP（/mcp）', () => {
       const s = setup();
       const client = await s.connect(s.token('alice', [scope], 'admin'));
       expect(client.getInstructions()).toContain(
-        `読み取り（notes:read）は${read}、修正案の登録（notes:suggest）は${suggest}、下書きの作成・更新（notes:draft）は${draft}、公開（notes:write）は${publish}`,
+        `読み取り（notes:read）は${read}、修正の提案（notes:suggest）は${suggest}、下書きの作成・更新（notes:draft）は${draft}、公開（notes:write）は${publish}`,
       );
     },
   );
@@ -2012,14 +2012,14 @@ describe('MCP（/mcp）', () => {
       rest: ['PATCH', `/notes/${id}`, { markdown: '二' }, '"99"'],
       tool: ['update_note', { id, version: 99, markdown: '二' }],
     }),
-    修正案を出す: ({ id, version }) => {
+    修正提案を出す: ({ id, version }) => {
       const suggestion = { original: '一', replacement: '二', reason: '数え直した' };
       return {
         rest: ['POST', `/notes/${id}/edit-suggestions`, suggestion, `"${version}"`],
         tool: ['create_suggestion', { id, version, ...suggestion }],
       };
     },
-    修正案を読む: ({ id }) => ({
+    修正提案を読む: ({ id }) => ({
       rest: ['GET', `/notes/${id}/edit-suggestions`],
       tool: ['list_suggestions', { id }],
     }),
@@ -2079,7 +2079,7 @@ describe('MCP（/mcp）', () => {
   };
 
   const reads = { 公開した版を読む: 'OK', 版の一覧を読む: 'OK', コメントを読む: 'OK' };
-  const noSuggesting = { 修正案を出す: 'FORBIDDEN', 修正案を読む: 'FORBIDDEN' };
+  const noSuggesting = { 修正提案を出す: 'FORBIDDEN', 修正提案を読む: 'FORBIDDEN' };
   // MCP だけを狭く、または広くしてしまう直しを見つける。書いていない操作は others の答えになる
   it.each<[secret: Secret, others: string, answers: Record<string, string>]>([
     [
@@ -2134,13 +2134,18 @@ describe('MCP（/mcp）', () => {
     [
       '持ち主（提案まで）',
       'FORBIDDEN',
-      { ...reads, 下書きを読む: 'OK', 修正案を出す: 'OK', 修正案を読む: 'OK' },
+      { ...reads, 下書きを読む: 'OK', 修正提案を出す: 'OK', 修正提案を読む: 'OK' },
     ],
     // 読めるノートでも、下書きを読めなければ、案を預けることも、あるかを知ることもできない
     [
       '指定読者（提案まで）',
       'FORBIDDEN',
-      { ...reads, 下書きを読む: 'NOT_FOUND', 修正案を出す: 'NOT_FOUND', 修正案を読む: 'NOT_FOUND' },
+      {
+        ...reads,
+        下書きを読む: 'NOT_FOUND',
+        修正提案を出す: 'NOT_FOUND',
+        修正提案を読む: 'NOT_FOUND',
+      },
     ],
     ['管理者（統計だけ）', 'FORBIDDEN', { 統計を読む: 'OK' }],
   ])('同じ操作は、REST でも MCP でも同じ答えになる: %s', async (secret, others, exceptions) => {
@@ -2199,7 +2204,7 @@ describe('MCP（/mcp）', () => {
     return JSON.parse(text, (key, value) => (key === 'html' ? undefined : value));
   };
 
-  it('提案までのトークンは、下書きを変えずに修正案を出し、一覧で確かめ、取り下げられる。入れるのは本人だと説明で伝える', async () => {
+  it('提案までのトークンは、下書きを変えずに修正提案を出し、一覧で確かめ、取り下げられる。入れるのは本人だと説明で伝える', async () => {
     const s = setup();
     const alice = s.users.insert({ handle: 'alice', displayName: 'alice', role: 'member' });
     const owner = await s.connect(s.insertToken(alice, ['notes:write']));

@@ -33,7 +33,7 @@ const toSuggestion = ({
   origin: { kind: 'token', ...token },
 });
 
-/** 下書きへの修正案の保存。修正案のモジュールが持つテーブル（note_suggestions）を読み書きし、ノートをロックして、出したトークンを読む */
+/** 下書きへの修正提案の保存。修正提案のモジュールが持つテーブル（note_suggestions）を読み書きし、ノートをロックして、出したトークンを読む */
 export class PostgresSuggestionRepository implements SuggestionRepository {
   constructor(private readonly db: Db) {}
 
@@ -129,6 +129,6 @@ const from = (noteId: string, tokenId: string | null) =>
 /** 書いた案を、同じトランザクションで読む */
 async function read(tx: Tx, noteId: string, id: string): Promise<Suggestion> {
   const [row] = await select(tx, inNote(noteId, id));
-  if (row === undefined) throw new Error(`書いた修正案 ${id} を読めない`);
+  if (row === undefined) throw new Error(`書いた修正提案 ${id} を読めない`);
   return toSuggestion(row);
 }

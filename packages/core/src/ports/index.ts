@@ -757,7 +757,7 @@ export interface NoteUpdate {
   /** 更新日時。自動保存なら最終編集の時刻にもなる */
   at: Date;
   /**
-   * この更新で下書きに入れる修正案と、入れる人。リポジトリは同じトランザクションで、案を更新の時刻と新しいバージョン番号で applied に閉じる。
+   * この更新で下書きに入れる修正提案と、入れる人。リポジトリは同じトランザクションで、案を更新の時刻と新しいバージョン番号で applied に閉じる。
    * 案がもう開いていなければ、ノートにも何も書かずに conflict を返す
    */
   applies?: { suggestionId: string; by: string } | undefined;
@@ -1537,22 +1537,22 @@ export interface RenderOptions {
   idPrefix?: string;
 }
 
-/* ---------- 修正案 ---------- */
+/* ---------- 修正提案 ---------- */
 
-/** 修正案を足すか閉じるときに、ロックした行で読んだノート */
+/** 修正提案を足すか閉じるときに、ロックした行で読んだノート */
 export type NoteForSuggestion = Pick<
   NoteForUpdate,
   'ownerId' | 'coEditors' | 'deletedAt' | 'version'
 >;
 
-/** 新しい修正案。出した人と名前は、トークンから決まる */
+/** 新しい修正提案。出した人と名前は、トークンから決まる */
 export type NewSuggestion = Pick<
   Suggestion,
   'id' | 'reason' | 'category' | 'priority' | 'evidence' | 'baseVersion' | 'createdAt'
 > & { tokenId: string };
 
 /**
- * 下書きへの修正案の保存。ID の形が正しくなければ、ない案として扱う。
+ * 下書きへの修正提案の保存。ID の形が正しくなければ、ない案として扱う。
  * applied に閉じるのは、下書きと同じトランザクションで書くため、NoteRepository の update（NoteUpdate の applies）だけ
  */
 export interface SuggestionRepository {
@@ -1586,7 +1586,7 @@ export interface SuggestionRepository {
   removeAll(noteId: string): Promise<void>;
 }
 
-/** 修正案の、下書きに入れない閉じ方 */
+/** 修正提案の、下書きに入れない閉じ方 */
 export interface SuggestionClosing {
   outcome: Exclude<SuggestionOutcome, 'applied'>;
   by: string;
