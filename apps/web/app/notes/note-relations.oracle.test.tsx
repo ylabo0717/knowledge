@@ -180,6 +180,8 @@ function expected({ attached, now = attached, moves, fails, typed }: Given) {
     送っている間は押せない: moves.map(() => true),
     外した: sent,
     外したあと: steps,
+    // 保存を頼むのは、開いたときの 1 回だけ
+    閉じるときに頼む: [],
     // 開くボタンが消えていれば、本文の欄へ移す
     閉じたあと: triggerOf(moves.length > 0 ? left : attached) ?? '本文',
   };
@@ -217,7 +219,9 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
   }
   let request: SaveRequest | null = null;
   const sent: string[] = [];
+  const fired: string[] = [];
   const fire = (event: AutosaveEvent) => {
+    fired.push(event.type);
     const next = transition(state, event);
     state = next.state;
     if (next.save) request = next.save;
@@ -306,6 +310,7 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
       steps.push(seen());
     }
     const close = [...(dialog()?.querySelectorAll('button') ?? [])].at(-1);
+    fired.length = 0;
     if (close) await press(close);
     return {
       閉じている: closed,
@@ -317,6 +322,7 @@ async function run({ attached, now = attached, typed, fails, moves }: Given) {
       送っている間は押せない: locked,
       外した: sent,
       外したあと: steps,
+      閉じるときに頼む: fired,
       閉じたあと: focused(),
     };
   } finally {

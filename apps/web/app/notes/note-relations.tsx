@@ -99,15 +99,13 @@ function RelationList({
   const { relationIds } = state.target;
   const read = useDraftRelations(createdNote(state), relationIds);
   // 外したあとの読み直しを待つ間も、残りの一覧を見せておく。画面を開いたあとにほかで付いた関係は relationIds にまだないので、
-  // relationIds にないだけでは隠さず、relationIds に一度あって（ids）、なくなったものだけを除く
+  // relationIds にないだけでは隠さず、読んだときの relationIds（ids）にあって、なくなったものだけを除く
   const [shown, setShown] = useState<{
     relations: readonly DraftRelation[];
     ids: readonly string[];
   } | null>(null);
   if (read?.kind === 'ready' && read.value !== shown?.relations)
     setShown({ relations: read.value, ids: relationIds });
-  else if (shown && !relationIds.every((id) => shown.ids.includes(id)))
-    setShown({ ...shown, ids: [...shown.ids, ...relationIds] });
   const count = relationIds.length;
   const rows =
     count === 0
