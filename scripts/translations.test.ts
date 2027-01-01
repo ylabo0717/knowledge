@@ -51,6 +51,18 @@ it('節を片方の言語だけに足したら示す。両方に足しても、�
   expect(placesIn(HELP_EN, help, both)).toEqual([]);
 });
 
+it('両方の言語で別の節を消したら、片方だけで消した節を示す。同じ節を消したなら示さない', () => {
+  const before = {
+    [HELP_JA]: `${help[HELP_JA]}\n## 戻す\n`,
+    [HELP_EN]: `${help[HELP_EN]}\n## Restore\n`,
+  };
+  const noDelete = before[HELP_EN].replace('## Delete\n\nIn the list\n\n', '');
+  expect(placesIn(HELP_JA, before, { [HELP_JA]: help[HELP_JA], [HELP_EN]: noDelete })).toEqual([
+    '戻す',
+  ]);
+  expect(placesIn(HELP_JA, before, help)).toEqual([]);
+});
+
 it.each(['CONTRIBUTING.md', 'CONTRIBUTING.en.md', 'apps/web/lib/a.ts'])(
   '対になる言語のない %s は見ない',
   (file) => {

@@ -1686,8 +1686,9 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             const one = await testDb.untilQueued(() =>
               publishFirst(first, owner.id, a.id, { links: linksTo(b) }),
             );
-            const two = await testDb.untilQueued(() =>
-              publishFirst(second, owner.id, b.id, { links: linksTo(a) }),
+            const two = await testDb.untilQueued(
+              () => publishFirst(second, owner.id, b.id, { links: linksTo(a) }),
+              { anyOrder: true },
             );
             publishing = Promise.all([one.finished, two.finished]);
           });
@@ -1708,7 +1709,9 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           await gate.transaction(async (tx) => {
             await tx.insert(schema.tags).values({ id: uuidV7Ids.newId(), key: gated });
             const one = await testDb.untilQueued(() => publishFirst(first, owner.id, a.id));
-            const two = await testDb.untilQueued(() => publishFirst(second, owner.id, b.id));
+            const two = await testDb.untilQueued(() => publishFirst(second, owner.id, b.id), {
+              anyOrder: true,
+            });
             publishing = Promise.all([one.finished, two.finished]);
           });
           await publishing;

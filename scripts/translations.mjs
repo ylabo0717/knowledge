@@ -59,6 +59,11 @@ export const oneSidedChanges = (file, before, after) => {
     const before = new Set(old.map(({ name, text }) => `${name}\n${text}`));
     return units.filter(({ name, text }) => !before.has(`${name}\n${text}`));
   };
-  const translated = new Set(changed(otherNow, otherWas).map(({ key }) => key));
-  return changed(now, was).flatMap(({ key, name }) => (translated.has(key) ? [] : [name]));
+  const onlyIn = (units, others) => {
+    const translated = new Set(others.map(({ key }) => key));
+    return units.flatMap(({ key, name }) => (translated.has(key) ? [] : [name]));
+  };
+  const written = onlyIn(changed(now, was), changed(otherNow, otherWas));
+  // 消した所は変えたあとの文書にないので、変える前の番号で対応させる
+  return written.length > 0 ? written : onlyIn(changed(was, now), changed(otherWas, otherNow));
 };

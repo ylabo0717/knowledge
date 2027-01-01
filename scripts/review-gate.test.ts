@@ -617,6 +617,15 @@ it.each([
   expect(refused.stderr).toContain('「画面 <開いたパス>（見たことと結果）写真 ');
 });
 
+it('「使い方」の写真を消しただけでは、撮り直したと記録できない', () => {
+  commit('packages/manual/images/ja/a.png', '1');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('rm', '-q', 'packages/manual/images/ja/a.png');
+  commit(SCREEN, 'export const a = 2;\n');
+  const report = `- ${SCREEN}: 画面 /settings（保存は 1 つ）写真 ja/a.png\n`;
+  expect(record('design', report).status).toBe(1);
+});
+
 it('検査だけを直しても、形式検証の記録は有効のまま', () => {
   commit(LOGIC, 'export const a = 2;\n');
   review('formal-verification');

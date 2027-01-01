@@ -145,7 +145,7 @@ const PHOTOS = 'packages/manual/images/';
 /**
  * デザインの結果として読めるか。どの画面で見たかか、見た目が変わらない理由を書かせ、画面を開かずに「問題なし」と記録できないようにする。
  * 「使い方」に写っている画面を変えて写真を撮り忘れることが続いたので、撮り直した写真か、撮り直さない理由も書かせる。
- * 撮り直したと書くだけで済まないよう、その写真が main から変わっていることも確かめる
+ * 撮り直したと書くだけで済まないよう、その写真がコミットにあり、main から変わっていることも確かめる
  */
 const isDesignReview = (result, _file, commit) => {
   if (isExempt(result)) return true;
@@ -153,7 +153,10 @@ const isDesignReview = (result, _file, commit) => {
   if (photos === undefined) return false;
   if (/^なし（.*[^\s）].*）$/.test(photos)) return true;
   const retaken = changedFiles(commit, [], [`:(top)${PHOTOS}`]).map(({ file }) => file);
-  return photos.split('、').every((photo) => retaken.includes(PHOTOS + photo));
+  return photos
+    .split('、')
+    .map((photo) => PHOTOS + photo)
+    .every((path) => retaken.includes(path) && contentIn(commit, path) !== undefined);
 };
 
 /** コミットにあるファイルの中身。なければ undefined */

@@ -38,6 +38,31 @@ describe.skipIf(!baseUrl)('書き込みの順番を決める untilQueued', () =>
     ]);
   });
 
+  it('1 つ目を待たない 2 つ目は、進む順が決まらないので断る。どちらが先でもよいと示せば並べる', async () => {
+    const add = (key: string) =>
+      pool.db.insert(schema.tags).values({ id: crypto.randomUUID(), key }).onConflictDoNothing();
+    const finished: Promise<unknown>[] = [];
+    await pool.db.transaction(async (tx) => {
+      await tx.insert(schema.tags).values({ id: crypto.randomUUID(), key: '書きかけ' });
+      finished.push((await testDb.untilQueued(async () => add('書きかけ'))).finished);
+      const second = add('書きかけ').execute();
+      finished.push(second);
+      await expect(testDb.untilQueued(() => second)).rejects.toThrow('1 つ目を待っていない');
+    });
+    await Promise.all(finished);
+
+    await pool.db.transaction(async (tx) => {
+      await tx.insert(schema.tags).values({ id: crypto.randomUUID(), key: '次の書きかけ' });
+      for (const _ of [1, 2]) {
+        const queued = await testDb.untilQueued(async () => add('次の書きかけ'), {
+          anyOrder: true,
+        });
+        finished.push(queued.finished);
+      }
+    });
+    await Promise.all(finished);
+  });
+
   it('待たずに終わった操作と、同時に呼んだ操作は、順番が決まらないので断る', async () => {
     await expect(testDb.untilQueued(async () => 1)).rejects.toThrow('待たずに終わった');
     const together = [testDb.untilQueued(async () => 1), testDb.untilQueued(async () => 2)];

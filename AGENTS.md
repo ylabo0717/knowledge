@@ -28,7 +28,7 @@ Claude Code 専用の `/simplify`、`/code-review`、`/security-review` は、Co
 
 作業ツリーが空の状態で、各工程の終了後に `node scripts/review-gate.mjs record <記録名> <結果ファイル>` を実行する。修正をコミットしたら、前の工程に戻って影響箇所を確認し直し、不足する記録を更新する。未実施の項目を記録したり、フックを飛ばしたりしない。
 
-pre-push は `CODEX_THREAD_ID` または `CODEX_SESSION_ID` があると、PR 作成後も送信する各ブランチのコミットに必要な記録を検査する。文書だけの変更とブランチの削除は対象外。push 前に必ず次を確認する。
+pre-push は `CODEX_THREAD_ID` または `CODEX_SESSION_ID` があると、PR 作成後も送信する各ブランチのコミットに必要な記録を検査する。文書だけの変更は、日英の片方だけを変えたときを除いて対象外。ブランチの削除も対象外。push 前に必ず次を確認する。
 
 ```bash
 git status --short
