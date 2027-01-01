@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
+  type DomainEvent,
   type ExistingSuggestions,
   isSameSender,
   type NewSuggestion,
@@ -29,6 +30,8 @@ export class MemorySuggestionRepository implements SuggestionRepository {
   constructor(
     private readonly users: MemoryUserRepository,
     private readonly notes: Pick<MemoryNoteRepository, 'forSuggestion'>,
+    /** 記録したイベントの列。MemoryEventOutbox と共有できる */
+    private readonly events: DomainEvent[] = [],
   ) {
     this.rows = users.suggestions;
   }
@@ -56,6 +59,7 @@ export class MemorySuggestionRepository implements SuggestionRepository {
       appliedVersion: null,
     };
     this.rows.push(row);
+    this.record(row);
     return this.toSuggestion(row);
   }
 
@@ -73,6 +77,7 @@ export class MemorySuggestionRepository implements SuggestionRepository {
     if (row === undefined) throw new Error(`ない修正提案 ${id} を閉じようとした`);
     if (row.status === 'open') {
       Object.assign(row, { status: decided.outcome, closedBy: decided.by, closedAt: decided.at });
+      if (decided.outcome !== 'withdrawn') this.record(row);
     }
     return this.toSuggestion(row);
   }
@@ -80,6 +85,10 @@ export class MemorySuggestionRepository implements SuggestionRepository {
   async find(noteId: string, id: string): Promise<Suggestion | null> {
     const row = this.byId(noteId, id);
     return row ? this.toSuggestion(row) : null;
+  }
+
+  async findMany(ids: string[]): Promise<Suggestion[]> {
+    return this.rows.filter(({ id }) => ids.includes(id)).map((row) => this.toSuggestion(row));
   }
 
   async listOpen(noteId: string, sender: SuggestionSender | null): Promise<Suggestion[]> {
@@ -103,6 +112,12 @@ export class MemorySuggestionRepository implements SuggestionRepository {
   async removeAll(noteId: string): Promise<void> {
     const kept = this.rows.filter((row) => row.noteId !== noteId);
     this.rows.splice(0, this.rows.length, ...kept);
+  }
+
+  private record({ id, noteId, sender }: SuggestionRow) {
+    if (sender.kind === 'reader') {
+      this.events.push({ type: 'suggestion.changed', noteId, suggestionId: id });
+    }
   }
 
   private byId(noteId: string, id: string): SuggestionRow | undefined {

@@ -9,9 +9,10 @@ import type {
   SuggestionSender,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
-import { and, asc, desc, eq, ne, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, ne, type SQL, sql } from 'drizzle-orm';
 import { isUuid } from '../ids/uuidv7.js';
 import { lockNoteForSuggestion } from '../notes/postgres.js';
+import { recordChange } from './apply.js';
 
 const { apiTokens, noteSuggestions, users } = schema;
 
@@ -74,6 +75,7 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
           ? { tokenId: sender.tokenId, baseVersion: sender.baseVersion }
           : { readerId: sender.userId, revision: sender.revision };
       await tx.insert(noteSuggestions).values({ ...suggestion, ...from, noteId, content });
+      if (sender.kind === 'reader') await recordChange(tx, noteId, decided.id);
       return read(tx, noteId, decided.id);
     });
   }
@@ -92,10 +94,14 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
       const decided = decide(note, found ? toSuggestion(found) : null);
       if ('kind' in decided) return decided;
       const { outcome, by, at } = decided;
-      await tx
+      const [closed] = await tx
         .update(noteSuggestions)
         .set({ status: outcome, closedBy: by, closedAt: at })
-        .where(and(inNote(noteId, id), eq(noteSuggestions.status, 'open')));
+        .where(and(inNote(noteId, id), eq(noteSuggestions.status, 'open')))
+        .returning({ id: noteSuggestions.id, readerId: noteSuggestions.readerId });
+      if (closed && closed.readerId !== null && outcome !== 'withdrawn') {
+        await recordChange(tx, noteId, closed.id);
+      }
       return read(tx, noteId, id);
     });
   }
@@ -104,6 +110,12 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
     if (!isUuid(noteId) || !isUuid(id)) return null;
     const [found] = await select(this.db, inNote(noteId, id));
     return found ? toSuggestion(found) : null;
+  }
+
+  async findMany(ids: string[]): Promise<Suggestion[]> {
+    const found = ids.filter(isUuid);
+    if (found.length === 0) return [];
+    return (await select(this.db, inArray(noteSuggestions.id, found))).map(toSuggestion);
   }
 
   async listOpen(noteId: string, sender: SuggestionSender | null): Promise<Suggestion[]> {

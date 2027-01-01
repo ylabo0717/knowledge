@@ -4,6 +4,7 @@ import type { DomainEvent } from '../domain/event.js';
 import type { Note } from '../domain/note.js';
 import type { FeedKind } from '../domain/revision.js';
 import type { SearchAttachment } from '../domain/search.js';
+import type { Suggestion } from '../domain/suggestion.js';
 import type {
   AttachmentRepository,
   BookmarkRepository,
@@ -130,7 +131,11 @@ function outboxOf(events: DomainEvent[]): Pick<EventOutbox, 'deliver'> {
 function setup(
   notes: Note[],
   events: DomainEvent[],
-  { linked = [], mentioned = [] }: { linked?: Note[]; mentioned?: string[] } = {},
+  {
+    linked = [],
+    mentioned = [],
+    suggestion = null,
+  }: { linked?: Note[]; mentioned?: string[]; suggestion?: Suggestion | null } = {},
 ) {
   const indexed: string[] = [];
   const removed: string[] = [];
@@ -288,6 +293,7 @@ function setup(
     },
   };
   const suggestions = {
+    find: async () => suggestion,
     removeAll: async (noteId: string) => {
       suggestionsRemoved.push(noteId);
     },
@@ -551,6 +557,7 @@ describe('deliverEvents', () => {
         actorId: 'u-bob',
         commentId: null,
         linkedNoteIds: null,
+        suggestionId: null,
         at,
       },
     ]);

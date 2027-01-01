@@ -9,7 +9,10 @@ import { expect, it } from 'vitest';
  */
 const SHARED = new Map([
   ['audit_logs', new Set(['notes', 'setting-groups', 'tokens', 'users', 'webhooks'])],
-  ['outbox_events', new Set(['attachments', 'comments', 'likes', 'notes', 'outbox'])],
+  [
+    'outbox_events',
+    new Set(['attachments', 'comments', 'likes', 'notes', 'outbox', 'suggestions']),
+  ],
 ]);
 
 const tables = new Map(

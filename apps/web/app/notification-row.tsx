@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { HeartIcon, PriceTagIcon } from '../components/ui/icons';
+import { CompareIcon, HeartIcon, PriceTagIcon } from '../components/ui/icons';
 import {
   followNewsBreakdown,
   isUnread,
@@ -16,7 +16,7 @@ import { RelativeTime } from './relative-time';
 import { UserAvatar } from './user-avatar';
 
 /**
- * 通知の 1 行。行のどこを押してもノートを開く。左に、した人のアイコン（いいねはだれかを見せないのでハート）、
+ * 通知の 1 行。行のどこを押してもノートを開く。左に、した人のアイコン（だれかを見せないものは、いいねならハート、修正提案の結果なら見比べる印）、
  * 右に文・コメントの先頭（本文のメンションなら呼んだ所の一文）・日時を出し、ノートの本文の文を選んで書いたコメントなら、選んだ文も引用にして出す。
  * 既読でないものは太字と青い点で示す。
  * フォロー中の新着は 1 行にまとめ、押すとトップの「フォロー中」を開く。
@@ -55,6 +55,13 @@ export function NotificationRow({
           className="grid size-9 shrink-0 place-items-center rounded-full bg-subtle-bg text-accent"
         >
           <PriceTagIcon />
+        </span>
+      ) : item.kind === 'suggestion_decided' ? (
+        <span
+          aria-hidden="true"
+          className="grid size-9 shrink-0 place-items-center rounded-full bg-subtle-bg text-accent"
+        >
+          <CompareIcon />
         </span>
       ) : (
         <UserAvatar user={item.actor} size="medium" />

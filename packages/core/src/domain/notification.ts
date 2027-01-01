@@ -7,10 +7,25 @@ import type { AuthorType } from './note.js';
  * 通知の種類。
  * comment は自分のノートへのコメント（返信も含む）、reply は自分のコメントへの返信、mention はノートの本文かコメントで
  * @ユーザー名 で呼ばれたこと、shared は「指定した人だけ」のノートを読める人に選ばれたこと、invited は共同編集者に選ばれたこと、like は自分のノートか自分のコメントへのいいね、link はほかの人のノートから自分のノートへのリンク、
- * published はほかの人がノートを初めて公開したこと
+ * published はほかの人がノートを初めて公開したこと、suggested は自分のノートに読者から修正提案が届いたこと、
+ * suggestion_decided は自分が読者として送った修正提案を、書き手が決めたこと
  */
 export type NotificationKind =
-  'comment' | 'reply' | 'mention' | 'shared' | 'invited' | 'like' | 'link' | 'published';
+  | 'comment'
+  | 'reply'
+  | 'mention'
+  | 'shared'
+  | 'invited'
+  | 'like'
+  | 'link'
+  | 'published'
+  | InAppKind;
+
+/** 画面の通知の一覧だけで知らせ、メールにしない種類 */
+type InAppKind = 'suggested' | 'suggestion_decided';
+
+export const isInAppKind = (kind: NotificationKind | 'weekly'): kind is InAppKind =>
+  kind === 'suggested' || kind === 'suggestion_decided';
 
 /** 画面の通知の一覧に出す種類。published はメールだけで知らせる（全員のノートが並ぶと、自分への反応が埋もれるため。画面ではトップの一覧と、フォロー中の新着で分かる） */
 export type InboxKind = Exclude<NotificationKind, 'published'>;
@@ -20,8 +35,11 @@ export const isInboxKind = (kind: NotificationKind): kind is InboxKind => kind !
 /** ノートに名前を挙げられた人への通知の種類。人ごとに 1 回だけ知らせるために、もう知らせた人を調べる */
 export type NamedKind = Extract<NotificationKind, 'mention' | 'shared' | 'invited'>;
 
+/** メールでも知らせる種類 */
+export type MailedKind = Exclude<NotificationKind, InAppKind>;
+
 /** 本人が受け取るかを選べるメールの種類。weekly は週次のお知らせ（weeklyMail）で、画面の通知の一覧には出さない */
-export type MailKind = NotificationKind | 'weekly';
+export type MailKind = MailedKind | 'weekly';
 
 /** 新しいノートのメール（published）の受け取り方。all はすべて、following はフォローしている人かタグのノートだけ、off は受け取らない */
 export type PublishedMails = 'all' | 'following' | 'off';
@@ -32,8 +50,10 @@ export type NotificationMails = Record<Exclude<MailKind, 'published'>, boolean> 
 };
 
 /** kind のメールを受け取るか。published の following が当たるかは wantsPublished が決める */
-export const receivesMail = (mails: NotificationMails, kind: MailKind): boolean =>
-  mails[kind] !== false && mails[kind] !== 'off';
+export const receivesMail = (
+  mails: NotificationMails,
+  kind: NotificationKind | 'weekly',
+): boolean => !isInAppKind(kind) && mails[kind] !== false && mails[kind] !== 'off';
 
 /** 新しいノートのメールを受け取るか。follows と mutes は、書いた人かタグのどれかをフォロー・ミュートしているか */
 export const wantsPublished = (
@@ -47,12 +67,14 @@ export interface NotificationTarget {
   kind: NotificationKind;
   /** link のときはリンク元のノート、mention のときは呼ばれたノート（コメントで呼ばれたなら、そのノート）、shared と invited のときは選ばれたノート、published のときは公開したノート。ほかは反応の付いたノート */
   noteId: string;
-  /** コメントした人・いいねした人・リンク元のノートの公開中の版を書いた人。mention ならコメントかノートの公開中の版を書いた人。shared と invited と published ならノートの持ち主 */
+  /** コメントした人・いいねした人・リンク元のノートの公開中の版を書いた人。mention ならコメントかノートの公開中の版を書いた人。shared と invited と published ならノートの持ち主。suggested なら送った人、suggestion_decided なら決めた人 */
   actorId: string;
   /** comment と reply のときと、mention でコメントで呼ばれたときと、like でコメントに付いたときのコメント。ほかは null */
   commentId: string | null;
   /** link のときの、noteId から初めてリンクした、受け取る人のノート（1 つ以上）。ほかは null */
   linkedNoteIds: string[] | null;
+  /** suggested と suggestion_decided のときの修正提案。ほかは null */
+  suggestionId: string | null;
 }
 
 /**
@@ -61,7 +83,8 @@ export interface NotificationTarget {
  * リンクとノートの本文のメンションと、読める人・共同編集者は、もう知らせたリンク先と人を通知を作る前に除く（notifyLinks と notifyNamed）ので、
  * 鍵では見分けず、通知の ID を使う。送らずにやめたものを、あとで知らせ直せるようにするため。
  * 初めて公開した知らせは、ノートと受け取る人の組で 1 回だけにする。
- * コメントの通知（コメント・返信・コメントのメンション）は、コメントと受け取る人の組で 1 回だけにする
+ * コメントの通知（コメント・返信・コメントのメンション）は、コメントと受け取る人の組で 1 回だけにする。
+ * 修正提案は、届いたことも決まったことも、提案ごとに 1 回だけにする
  */
 export function notificationKey({
   id,
@@ -70,7 +93,9 @@ export function notificationKey({
   actorId,
   commentId,
   recipientId,
+  suggestionId,
 }: NotificationTarget & { id: string }): string {
+  if (suggestionId) return `${kind}:${suggestionId}`;
   if (kind === 'like') return `like:${commentId ?? noteId}:${actorId}`;
   if (kind === 'published') return `published:${noteId}:${recipientId}`;
   return commentId === null ? `${kind}:${id}` : `${kind}:${commentId}:${recipientId}`;
@@ -93,6 +118,7 @@ export function commentTargets(
     actorId,
     commentId: comment.id,
     linkedNoteIds: null,
+    suggestionId: null,
   });
   const targets: NotificationTarget[] = [];
   if (parentAuthorId !== null && parentAuthorId !== actorId) {

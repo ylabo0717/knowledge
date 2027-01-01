@@ -53,6 +53,8 @@ export const notificationKindEnum = pgEnum('notification_kind', [
   'like',
   'link',
   'published',
+  'suggested',
+  'suggestion_decided',
 ]);
 export const publishedMailsEnum = pgEnum('published_mails', ['all', 'following', 'off']);
 export const notificationOutcomeEnum = pgEnum('notification_outcome', [
@@ -1310,10 +1312,12 @@ export const notifications = pgTable(
     commentId: uuid('comment_id'),
     /** link のときの、note_id のノートから初めてリンクした、受け取る人のノート。ほかは null */
     linkedNoteIds: uuid('linked_note_ids').array(),
+    /** suggested と suggestion_decided のときの修正提案。ほかは null。修正提案のモジュールのものなので外部キーにしない */
+    suggestionId: uuid('suggestion_id'),
     createdAt: createdAt(),
     /** 最後に送れなかった日時。送れなかったことがなければ null。送るジョブは、送れなかった通知を後ろへ回す */
     postponedAt: timestamp('postponed_at', { withTimezone: true }),
-    /** メールを送り終えた（sent）か、知らせる意味がなくなった（dropped）か、送れないまま時間切れになった（expired）か、受け取る人が止めているかそのノートをミュートしている（mail_off）か、送る前に既読になった（read）か。まだなら null */
+    /** メールを送り終えた（sent）か、知らせる意味がなくなった（dropped）か、送れないまま時間切れになった（expired）か、受け取る人が止めているかそのノートをミュートしているか、画面だけで知らせる種類（mail_off）か、送る前に既読になった（read）か。まだなら null */
     outcome: notificationOutcomeEnum('outcome'),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
     /** 画面の一覧で見た日時。ヘッダーのベルの数は、これがないものを数える。一覧に出さない種類は、作ったときに入れる */

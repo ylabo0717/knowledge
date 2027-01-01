@@ -10,6 +10,8 @@ import {
 } from '../domain/note.js';
 import {
   commentTargets,
+  isInAppKind,
+  type MailedKind,
   type NamedKind,
   type NotificationMailContent,
   type NotificationTarget,
@@ -28,6 +30,7 @@ import type {
   NoteRepository,
   NotificationRepository,
   PendingNotification,
+  SuggestionRepository,
   User,
   UserRepository,
 } from '../ports/index.js';
@@ -138,6 +141,7 @@ export async function notifyLike(deps: NotifyDeps, noteId: string, userId: strin
     actorId: userId,
     commentId: null,
     linkedNoteIds: null,
+    suggestionId: null,
   });
 }
 
@@ -159,6 +163,40 @@ export async function notifyCommentLike(
     actorId: userId,
     commentId,
     linkedNoteIds: null,
+    suggestionId: null,
+  });
+}
+
+/**
+ * 読者の修正提案が届いたか決まったイベント（suggestion.changed）を受けて、届いたことはノートの持ち主に、決まったことは送った人に知らせる。
+ * イベントの中身ではなく、いまの状態を見る。配る前に決まった提案は、届いたことを知らせず、取り下げた提案はどちらも知らせない。
+ * 書き手の AI の提案は、書き手が頼んだものなので知らせない
+ */
+export async function notifySuggestion(
+  deps: NotifyDeps & { suggestions: Pick<SuggestionRepository, 'find'> },
+  noteId: string,
+  suggestionId: string,
+): Promise<void> {
+  const suggestion = await deps.suggestions.find(noteId, suggestionId);
+  if (suggestion?.origin.kind !== 'reader' || suggestion.status === 'withdrawn') return;
+  const about = { noteId, commentId: null, linkedNoteIds: null, suggestionId: suggestion.id };
+  const readerId = suggestion.origin.userId;
+  if (suggestion.closedBy !== null) {
+    await addNotification(deps, {
+      ...about,
+      kind: 'suggestion_decided',
+      recipientId: readerId,
+      actorId: suggestion.closedBy,
+    });
+    return;
+  }
+  const draft = await deps.notes.findDraftHead(noteId);
+  if (draft === null) return;
+  await addNotification(deps, {
+    ...about,
+    kind: 'suggested',
+    recipientId: draft.ownerId,
+    actorId: readerId,
   });
 }
 
@@ -194,6 +232,7 @@ export async function notifyLinks(deps: NotifyDeps, noteId: string): Promise<voi
       actorId,
       commentId: null,
       linkedNoteIds,
+      suggestionId: null,
     })),
   );
 }
@@ -270,6 +309,7 @@ async function notifyNamed(
       recipientId,
       commentId: null,
       linkedNoteIds: null,
+      suggestionId: null,
     });
   }
 }
@@ -336,12 +376,13 @@ export async function notifyFirstShared(
         actorId: ownerId,
         commentId: null,
         linkedNoteIds: null,
+        suggestionId: null,
       })),
   );
 }
 
-/** 共同編集者に選ばれた知らせで見せる下書き。まだ公開していないこともあるので下書きを見せる。もう共同編集者でないか、ゴミ箱にあれば null */
-export async function findInvitedDraft(
+/** 受け取る人がいまも書けるノートの下書き。共同編集者に選ばれた知らせは、まだ公開していないこともあるので下書きを見せる。もう書けないか、ゴミ箱にあれば null */
+export async function findWritableDraft(
   deps: { notes: Pick<NoteRepository, 'findDraftHead'> },
   noteId: string,
   recipientId: string,
@@ -404,7 +445,7 @@ const nameOf = (person: Pick<User, 'disabled' | 'displayName'>) =>
  */
 async function mailContent(
   deps: SendNotificationDeps,
-  n: PendingNotification,
+  n: PendingNotification & { kind: MailedKind },
   recipient: User,
 ): Promise<NotificationMailContent | null> {
   if (recipient.disabled) return null;
@@ -415,7 +456,7 @@ async function mailContent(
   const actor = await deps.users.findById(n.actorId);
   const actorName = actor && nameOf(actor);
   if (n.kind === 'invited') {
-    const draft = await findInvitedDraft(deps, n.noteId, recipient.id);
+    const draft = await findWritableDraft(deps, n.noteId, recipient.id);
     if (draft === null) return null;
     return { kind: 'invited', noteTitle: draft.title, url, settingsUrl, actorName };
   }
@@ -576,8 +617,14 @@ export async function sendNotifications(
     if (result.failed.length >= MAX_FAILURES) break;
     const n = await deps.notifications.findPending(id);
     if (n === null) continue;
+    const { kind } = n;
+    if (isInAppKind(kind)) {
+      await deps.notifications.finish(n.id, 'mail_off', now);
+      result.dropped++;
+      continue;
+    }
     const recipient = await deps.users.findById(n.recipientId);
-    const content = recipient && (await mailContent(deps, n, recipient));
+    const content = recipient && (await mailContent(deps, { ...n, kind }, recipient));
     if (!content) {
       await deps.notifications.finish(n.id, 'dropped', now);
       result.dropped++;

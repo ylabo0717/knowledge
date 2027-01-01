@@ -50,6 +50,7 @@ const pendingColumns = {
   actorId: notifications.actorId,
   commentId: notifications.commentId,
   linkedNoteIds: notifications.linkedNoteIds,
+  suggestionId: notifications.suggestionId,
   createdAt: notifications.createdAt,
   read: sql<boolean>`${notifications.readAt} is not null`,
 };
@@ -182,6 +183,7 @@ export class PostgresNotificationRepository implements NotificationRepository {
           actorId: notifications.actorId,
           commentId: notifications.commentId,
           linkedNoteIds: notifications.linkedNoteIds,
+          suggestionId: notifications.suggestionId,
           createdAt: notifications.createdAt,
           count: sql<number>`(count(*) over (${group}))::int`.as('count'),
           read: sql<boolean>`bool_and(${notifications.readAt} is not null) over (${group})`.as(

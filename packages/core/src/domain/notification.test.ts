@@ -30,6 +30,7 @@ describe('commentTargets', () => {
         actorId: 'bob',
         commentId: 'c-1',
         linkedNoteIds: null,
+        suggestionId: null,
       },
     ]);
   });
@@ -92,6 +93,7 @@ describe('notificationKey', () => {
       actorId: 'bob',
       commentId: null,
       linkedNoteIds: null,
+      suggestionId: null,
     };
     expect(notificationKey(like)).toBe(notificationKey({ ...like, id: 'nt-2' }));
     expect(notificationKey(like)).not.toBe(notificationKey({ ...like, actorId: 'carol' }));
@@ -113,6 +115,7 @@ describe('notificationKey', () => {
       actorId: 'bob',
       commentId: 'c-1',
       linkedNoteIds: null,
+      suggestionId: null,
     };
     expect(notificationKey(inComment)).toBe('mention:c-1:carol');
     // もう知らせた人は、通知を作る前に除く
@@ -129,6 +132,7 @@ describe('notificationKey', () => {
       actorId: 'bob',
       commentId: null,
       linkedNoteIds: ['a-1'],
+      suggestionId: null,
     };
     expect(notificationKey(link)).not.toBe(notificationKey({ ...link, id: 'nt-2' }));
   });

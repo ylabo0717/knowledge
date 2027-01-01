@@ -181,8 +181,9 @@ describeSuggestionRepository('memory', async () => {
   const tokens = new MemoryApiTokenRepository(users);
   const notes = new MemoryNoteRepository(users);
   return {
-    repository: new MemorySuggestionRepository(users, notes),
+    repository: new MemorySuggestionRepository(users, notes, notes.events),
     notes,
+    outbox: new MemoryEventOutbox(notes.events),
     insertToken: async (name) => {
       const userId = users.insert({ handle: handle() });
       const secret = `secret-${userId}`;

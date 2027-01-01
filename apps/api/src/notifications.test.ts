@@ -65,7 +65,7 @@ function setup() {
     bookmarks: new MemoryBookmarkRepository(),
     follows: new MemoryFollowRepository(users),
     comments: new MemoryCommentRepository(users),
-    suggestions: new MemorySuggestionRepository(users, notes),
+    suggestions: new MemorySuggestionRepository(users, notes, notes.events),
     notifications,
     views: new MemoryNoteViewRepository(),
     users,
@@ -210,7 +210,7 @@ function setup() {
   ) => {
     now = new Date(now.getTime() + 60_000);
     const id = uuidV7Ids.newId();
-    const target = { commentId: null, linkedNoteIds: null, ...n };
+    const target = { commentId: null, linkedNoteIds: null, suggestionId: null, ...n };
     await notifications.add([{ ...target, id, key: id, at: now }]);
     return id;
   };
@@ -247,9 +247,27 @@ function setup() {
     await json(await send('PUT', `${path}/follow`, auth));
   };
 
+  /** 読者 userId の修正提案を、決まりを確かめずに預ける。decide は、by の人が決める */
+  const suggest = async (noteId: string, userId: string) => {
+    const id = uuidV7Ids.newId();
+    const target = { heading: null, paragraph: '本文', start: 0 };
+    await shared.suggestions.create(
+      noteId,
+      { kind: 'text', target, original: '本文', replacement: '本文です' },
+      () => ({
+        ...{ id, createdAt: now, reason: null, category: null, priority: null, evidence: null },
+        sender: { kind: 'reader', userId, revision: 1 },
+      }),
+    );
+    const decide = (outcome: 'declined' | 'handled' | 'withdrawn', by: string) =>
+      shared.suggestions.close(noteId, id, () => ({ outcome, by, at: now }));
+    return { decide };
+  };
+
   return {
     app,
     user,
+    suggest,
     send,
     trash,
     json,
@@ -527,6 +545,28 @@ describe('GET /notifications', () => {
     await s.json(await s.send('PUT', coEditor, alice.auth, {}));
     await s.deliver();
     expect((await s.list(bob.auth)).items).toMatchObject(expected);
+  });
+
+  it('読者の修正提案は、決まるまで持ち主に送った人と一緒に返し、決まったら送った人に結果だけを返す', async () => {
+    const s = setup();
+    const [alice, bob, carol] = [s.user('alice'), s.user('bob'), s.user('carol')];
+    const noteId = await s.publish(alice.auth, '手順');
+    await s.json(await s.send('PUT', `/notes/${noteId}/co-editors/carol`, alice.auth, {}));
+    const { decide } = await s.suggest(noteId, bob.id);
+    expect((await s.deliver()).failed).toEqual([]);
+    const common = { id: expect.any(String), at: expect.any(String), read: false };
+    const note = { id: noteId, title: '手順' };
+    expect((await s.list(alice.auth)).items).toEqual([
+      { ...common, kind: 'suggested', note, actor: bob.summary },
+    ]);
+    expect((await s.list(bob.auth)).items).toEqual([]);
+
+    await decide('declined', carol.id);
+    expect((await s.deliver()).failed).toEqual([]);
+    expect((await s.list(alice.auth)).items).toEqual([]);
+    expect((await s.list(bob.auth)).items).toEqual([
+      { ...common, kind: 'suggestion_decided', note, outcome: 'declined' },
+    ]);
   });
 
   it('共同編集者が公開した本文のメンションとリンクは、持ち主ではなく、その共同編集者からの知らせとして返す', async () => {

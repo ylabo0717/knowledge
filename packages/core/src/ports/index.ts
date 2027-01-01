@@ -1670,6 +1670,8 @@ export interface SuggestionRepository {
     ) => SuggestionClosing | R,
   ): Promise<Suggestion | R>;
   find(noteId: string, id: string): Promise<Suggestion | null>;
+  /** ID の案を、順を決めずに返す。ないものは除く */
+  findMany(ids: string[]): Promise<Suggestion[]>;
   /** ノートの開いている案を、足した順にすべて返す。sender を渡すと、その側が出したものだけ */
   listOpen(noteId: string, sender: SuggestionSender | null): Promise<Suggestion[]>;
   /** ノートの閉じた案を、閉じた日時の新しい順（同じなら ID の大きい順）に limit 件まで返す。sender は listOpen と同じ */
@@ -3043,7 +3045,7 @@ export type NotificationReadTarget =
 
 /**
  * メールの結果。sent は送り終えた、dropped は知らせる意味がなくなった、expired は送れないまま時間切れになった、
- * mail_off は受け取る人がその種類のメールを止めているかそのノートをミュートしている、read は送る前に画面で既読になった
+ * mail_off は受け取る人がその種類のメールを止めているかそのノートをミュートしているか、画面だけで知らせる種類、read は送る前に画面で既読になった
  */
 export type NotificationOutcome = 'sent' | 'dropped' | 'expired' | 'mail_off' | 'read';
 

@@ -212,6 +212,7 @@ function world(
     },
   };
   const repository: SuggestionRepository = {
+    findMany: async (ids) => suggestions.filter(({ id }) => ids.includes(id)),
     create: async (_, content, decide) => {
       await locked();
       const same = suggestions.filter((s) => JSON.stringify(s.content) === JSON.stringify(content));

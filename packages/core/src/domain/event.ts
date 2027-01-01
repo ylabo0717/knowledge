@@ -55,6 +55,8 @@ export type DomainEvent =
   | { type: 'note.liked'; noteId: string; userId: string }
   /** コメントにいいねを付けた。コメントの保存の口が、note.liked と同じ決まりで記録する */
   | { type: 'comment.liked'; noteId: string; commentId: string; userId: string }
+  /** 読者の修正提案が届いたか、書き手が決めた。修正提案の保存の口が、書くのと同じトランザクションで記録する。取り下げでは記録しない */
+  | { type: 'suggestion.changed'; noteId: string; suggestionId: string }
   /** 添付ファイルの中身を読めた。添付ファイルの保存の口が、読んだ結果を書くのと同じトランザクションで記録する */
   | { type: 'attachment.content_read'; attachmentId: string }
   /** 使われない添付を消した。添付ファイルの保存の口が、消すのと同じトランザクションで記録する */
@@ -62,7 +64,7 @@ export type DomainEvent =
 
 /**
  * 配る順序の鍵。同じ鍵のイベントは記録した順に配り、前のイベントの再試行を待つ。
- * 違う鍵のイベントは待たせない。ノートの状態を変えたイベントはノートごとにそろえる。コメントといいねと、初めてほかの人に見せたことは通知を作るだけなので 1 件ごと（コメントは書いたものと編集を同じ鍵）に分け、
+ * 違う鍵のイベントは待たせない。ノートの状態を変えたイベントはノートごとにそろえる。コメントといいねと修正提案と、初めてほかの人に見せたことは通知を作るだけなので 1 件ごと（コメントは書いたものと編集を同じ鍵）に分け、
  * 通知を作れなくても、同じノートの非公開化やゴミ箱の反映を待たせない
  */
 export function orderKeyOf(event: DomainEvent): string {
@@ -85,6 +87,8 @@ export function orderKeyOf(event: DomainEvent): string {
       return `like:${event.noteId}:${event.userId}`;
     case 'comment.liked':
       return `like:${event.commentId}:${event.userId}`;
+    case 'suggestion.changed':
+      return `suggestion:${event.suggestionId}`;
     case 'attachment.content_read':
     case 'attachment.deleted':
       return `attachment:${event.attachmentId}`;

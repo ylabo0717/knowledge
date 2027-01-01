@@ -30,6 +30,7 @@ export function describeNotificationRepository(
       actorId: uuid(),
       commentId: uuid(),
       linkedNoteIds: null,
+      suggestionId: null,
       ...over,
     });
     const add = async (f: NotificationRepositoryFixture, t: NotificationTarget, when = at) => {
@@ -283,6 +284,7 @@ export function describeNotificationRepository(
               actorId: link.actorId,
               commentId: null,
               linkedNoteIds: link.linkedNoteIds,
+              suggestionId: null,
               createdAt: later(1000),
               count: 1,
               read: false,

@@ -146,7 +146,8 @@ export class MemoryNotificationRepository implements NotificationRepository {
     }
     const entries = [...groups.values()].flatMap(([newest, ...rest]): NotificationEntry[] => {
       if (newest === undefined) return [];
-      const { id, kind, noteId, actorId, commentId, linkedNoteIds, createdAt } = newest;
+      const { id, kind, noteId, actorId, commentId, linkedNoteIds, suggestionId, createdAt } =
+        newest;
       const read = [newest, ...rest].every((r) => r.readAt !== null);
       if (unread && read) return [];
       return [
@@ -157,6 +158,7 @@ export class MemoryNotificationRepository implements NotificationRepository {
           actorId,
           commentId,
           linkedNoteIds,
+          suggestionId,
           createdAt,
           count: rest.length + 1,
           read,
