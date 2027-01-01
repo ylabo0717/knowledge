@@ -16,7 +16,12 @@ import { showPopoversInJsdom } from '../../lib/testing/shown-popovers';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
 vi.mock('../../lib/api', () => ({
-  browserApi: { notes: { getDraftRelations: async () => ({ relations: [] }) } },
+  browserApi: {
+    notes: {
+      getDraftRelations: async () => ({ relations: [] }),
+      listHiddenRelations: async () => ({ relations: [] }),
+    },
+  },
 }));
 /** 探して選ぶところは note-finder.oracle.test.tsx が確かめる。ここでは、決まったノートを選ぶボタンにする */
 vi.mock('../note-finder', async (original) => ({

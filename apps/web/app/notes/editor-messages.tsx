@@ -13,6 +13,7 @@ export function EditorMessages({ children }: { children: ReactNode }) {
         'Visibility',
         'Comments',
         'CommentsSetting',
+        'Connections',
         'CopyButton',
         'CopyLink',
         'Editor',

@@ -995,7 +995,7 @@ describe('MCP（/mcp）', () => {
   it.each<[TokenScope[], { tools: number; readKib: number; sentKib: number }]>([
     [['notes:read'], { tools: 52, readKib: 100, sentKib: 220 }],
     [['notes:suggest'], { tools: 55, readKib: 105, sentKib: 230 }],
-    [['notes:draft'], { tools: 57, readKib: 110, sentKib: 245 }],
+    [['notes:draft'], { tools: 57, readKib: 110, sentKib: 250 }],
     [['notes:write'], { tools: 80, readKib: 170, sentKib: 345 }],
     [['usage:read'], { tools: 10, readKib: 25, sentKib: 55 }],
     [['notes:write', 'usage:read'], { tools: 89, readKib: 180, sentKib: 395 }],

@@ -2087,11 +2087,25 @@ describe('/notes/{id}/draft/relations', () => {
     expect((await hide('PUT', alice, source)).status).toBe(404);
     const hidden = await hide('PUT', bob);
     expect([hidden.status, await hidden.json()]).toEqual([200, { hidden: true }]);
+    const listHidden = (who = bob) => request(`/notes/${target}/relations/hidden`, who);
+    const hiddenOf = async () => (await (await listHidden()).json()).relations;
+    expect((await listHidden(alice)).status).toBe(404);
+    expect(await hiddenOf()).toMatchObject([
+      {
+        id: relations[0].id,
+        kind: 'exception_to',
+        condition: '共有ブランチに push 済みのとき',
+        note: { id: source, title: 'push 済みの変更を取り消す' },
+        source: { heading: '打ち消す', evidence: 'git revert で打ち消す。', found: true },
+        target: { heading: '取り消す', evidence: 'git reset で取り消す。', found: true },
+      },
+    ]);
     expect(await connections(target, 1, alice)).toMatchObject({ typedRelations: [] });
     expect(await connections(source, 2, alice)).toMatchObject({
       typedRelations: [{ id: relations[0].id }],
     });
     expect(await (await hide('DELETE', bob)).json()).toEqual({ hidden: false });
+    expect(await hiddenOf()).toEqual([]);
     expect(await connections(target, 1, alice)).toMatchObject({
       typedRelations: [{ id: relations[0].id }],
     });

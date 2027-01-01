@@ -55,6 +55,16 @@ export const ownEvidence = ({ direction, sourceEvidence, targetEvidence }: Typed
     ? { own: sourceEvidence, other: targetEvidence }
     : { own: targetEvidence, other: sourceEvidence };
 
+/** 種類のある関係を、このノートかこの節から見た言葉にする。「このノートの例外：共有しているとき」 */
+export function typedLabel(
+  { kind, direction, condition }: Pick<TypedRelation, 'kind' | 'direction' | 'condition'>,
+  range: 'note' | 'section',
+  t: Words<'Connections'>,
+): string {
+  const label = t(`typed.${direction}.${kind}`, { range });
+  return condition === null ? label : t('typed.when', { label, condition });
+}
+
 /**
  * つながりを、書き手が確かめた種類のある関係・このノートから書いたリンク・候補・このノートへのリンクに分ける（空の組は返さない）。
  * このノートへのリンクは節によらず同じで、数も多いことがあるので、節に固有の候補より後に置く
@@ -106,13 +116,11 @@ export function connectionGroups(
     reason.kind === 'same_identifier' ? reason.targetEvidence : null;
 
   const typedView = (relation: TypedRelation) => {
-    const { kind, direction, condition } = relation;
     const { own, other } = ownEvidence(relation);
-    const label = t(`typed.${direction}.${kind}`, { range });
     return {
-      label: condition === null ? label : t('typed.when', { label, condition }),
+      label: typedLabel(relation, range, t),
       evidence: evidenceViews([own, other]),
-      ...(direction === 'incoming' && { receivedId: relation.id }),
+      ...(relation.direction === 'incoming' && { receivedId: relation.id }),
     };
   };
   // 同じ相手との関係がいくつもあれば、1 件にまとめて並べる
