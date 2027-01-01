@@ -68,7 +68,10 @@ async function request({ address, account, listed, sso, domains, guide }: Histor
 
 oracleProperty({
   id: 'login-refusal',
-  owns: ['src/usecases/auth.ts#requestLoginCode'],
+  owns: [
+    'src/usecases/auth.ts#requestLoginCode',
+    'src/usecases/login-settings.ts#admitsCodeLoginNow',
+  ],
   law: {
     statement:
       '使えないアドレスを断るときは、管理者が決めた案内をそのまま添え、決めるまでは何も添えない。答えは、そのアドレスのアカウントがあるか、無効か、承認待ちかでは変わらない。',
