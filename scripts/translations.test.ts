@@ -61,6 +61,17 @@ it('両方の言語で別の節を消したら、片方だけで消した節を�
     '戻す',
   ]);
   expect(placesIn(HELP_JA, before, help)).toEqual([]);
+  // ほかの節を片方だけ直していても、消した節を隠さない
+  expect(placesIn(HELP_JA, before, { [HELP_JA]: moved, [HELP_EN]: noDelete })).toEqual([
+    '削除する',
+    '戻す',
+  ]);
+  const edited = help[HELP_JA].replace('# 直す', '# ノートを直す');
+  expect(placesIn(HELP_JA, before, { [HELP_JA]: edited, [HELP_EN]: noDelete })).toEqual([
+    'ノートを直す',
+    '直す',
+    '戻す',
+  ]);
 });
 
 it.each(['CONTRIBUTING.md', 'CONTRIBUTING.en.md', 'apps/web/lib/a.ts'])(

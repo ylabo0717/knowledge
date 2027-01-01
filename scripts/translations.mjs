@@ -64,6 +64,7 @@ export const oneSidedChanges = (file, before, after) => {
     return units.flatMap(({ key, name }) => (translated.has(key) ? [] : [name]));
   };
   const written = onlyIn(changed(now, was), changed(otherNow, otherWas));
-  // 消した所は変えたあとの文書にないので、変える前の番号で対応させる
-  return written.length > 0 ? written : onlyIn(changed(was, now), changed(otherWas, otherNow));
+  // 消した所は変えたあとの文書にないので、変える前の番号で対応させる。書き換えた所は両方に出るので重ねない
+  const removed = onlyIn(changed(was, now), changed(otherWas, otherNow));
+  return [...new Set([...written, ...removed])];
 };
