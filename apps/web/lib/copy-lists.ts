@@ -36,6 +36,7 @@ function signer(): (item: Element) => Sign {
     const parent = list?.closest(ITEM);
     const above = parent && signOf(parent);
     const sign = {
+      // 読む人が自分用に付けたチェックも、見えているとおりに写す（画面と違うと、写した人が気づけない）
       mark: box ? `${bullet}[${box.checked ? 'x' : ' '}] ` : bullet,
       indent: above ? above.indent + above.mark.indexOf(' ') + 1 : 0,
     };
@@ -78,7 +79,9 @@ export function copiedLists(selection: Selection): { text: string; html: string 
   const items = [...(around ? [around] : []), ...(within?.querySelectorAll(ITEM) ?? [])].filter(
     (item) => startsIn(item, range),
   );
-  if (!within || items.length < 2) return null;
+  // 入れ子だけが入った、自分の文字のない親は、項目の数に入れない
+  const own = items.filter((item) => !/^[OU]L$/.test(firstOf(item)?.nodeName ?? ''));
+  if (!within || own.length < 2) return null;
   const html = styledCopy(around?.parentElement ?? within, range);
   const signOf = signer();
   const least = items.reduce((min, item) => Math.min(min, signOf(item).indent), Infinity);
@@ -97,9 +100,12 @@ export function copiedLists(selection: Selection): { text: string; html: string 
   try {
     for (const { head, mark } of marks) head.prepend(mark);
     text = selection.toString();
-    // 選び始めが項目の文字の頭なら、記号は選んだ範囲の外に入る
-    const [first] = marks;
-    if (first && !range.intersectsNode(first.mark)) text = first.sign + text.trimStart();
+    // 選び始めが項目の文字の頭なら、その項目と、自分の文字のない親の記号は、選んだ範囲の外に入る
+    const outside = marks.filter(({ mark }) => !range.intersectsNode(mark));
+    if (outside.length > 0) {
+      const parents = outside.slice(0, -1).map(({ sign }) => `${sign.trimEnd()}\n`);
+      text = parents.join('') + outside.at(-1)?.sign + text.trimStart();
+    }
   } finally {
     for (const { mark } of marks) mark.remove();
   }
@@ -108,8 +114,10 @@ export function copiedLists(selection: Selection): { text: string; html: string 
 
 /** 項目の初めの文字のある要素。段落で始まる項目では、記号と文字の間で改行しないよう段落の中に入れる */
 function headOf(item: Element): Element {
-  const first = [...item.childNodes].find(
-    (node) => node instanceof Element || node.textContent?.trim(),
-  );
+  const first = firstOf(item);
   return first instanceof HTMLParagraphElement ? first : item;
 }
+
+/** 項目の初めの、空白でない中身 */
+const firstOf = (item: Element) =>
+  [...item.childNodes].find((node) => node instanceof Element || node.textContent?.trim());

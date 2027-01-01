@@ -80,7 +80,10 @@ export function styledCopy(
     const value = shown.getPropertyValue(name);
     if (!bare || !initial.test(value)) copy.style.setProperty(name, value);
   }
-  for (const child of node.childNodes) {
+  // 閉じた折りたたみは、見えている題だけを写す
+  const closed = node instanceof HTMLDetailsElement && !node.open;
+  const children = closed ? node.querySelectorAll(':scope > summary') : node.childNodes;
+  for (const child of children) {
     if (!range.intersectsNode(child)) continue;
     const copied = styledCopy(child, range, page, shown);
     if (copied) copy.append(copied);

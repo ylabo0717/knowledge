@@ -33,6 +33,9 @@ afterEach(async () => {
 function copyAll(html: string, target: Element = body) {
   body.innerHTML = html;
   document.getSelection()?.selectAllChildren(body);
+  return copySelected(target);
+}
+function copySelected(target: Element = body) {
   const data = new Map<string, string>();
   const event = Object.assign(new Event('copy', { bubbles: true, cancelable: true }), {
     clipboardData: { setData: (type: string, value: string) => data.set(type, value) },
@@ -84,6 +87,23 @@ it('書式つきの中身に、リンクの行き先・画像・済みと未済�
   expect(box.querySelector('img')?.getAttribute('src')).toBe('http://localhost:3000/files/1/a.png');
   expect([...box.querySelectorAll('input')].map((one) => one.checked)).toEqual([true, false]);
   expect(box.textContent?.replace(/\s/g, '')).toBe('題議題予約');
+});
+
+it('閉じた折りたたみは題だけを書式つきの中身に入れ、開いていれば中身も入れる', () => {
+  const details = (open: string) =>
+    pasted(`${two}<details${open}><summary>補足</summary><div>説明</div></details>`).textContent;
+  expect(details('')).toBe('売上課題補足');
+  expect(details(' open')).toBe('売上課題補足説明');
+});
+
+it('読む人が自分用に付けたチェックも、画面に見えているとおりに写す', () => {
+  const html = '<ul><li><input type="checkbox">予約</li><li><input type="checkbox">案内</li></ul>';
+  copyAll(html);
+  const first = body.querySelector('input');
+  if (first) first.checked = true;
+  const data = copySelected();
+  expect(data?.get('text/plain')).toContain('- [x] 予約');
+  expect(data?.get('text/html')).toMatch(/<input[^>]* checked/);
 });
 
 it('いまの色と太さを書式つきの中身に書く', () => {
