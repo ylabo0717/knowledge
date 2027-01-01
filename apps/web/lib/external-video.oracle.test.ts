@@ -27,6 +27,13 @@ const videos = {
     page: `${player}&embed=%7B%22ust%22%3Atrue%7D`,
     site: 'SharePoint',
   },
+  sharepointの動画のページ: {
+    href: 'https://contoso.sharepoint.com/sites/Team/_layouts/15/stream.aspx?id=%2Fsites%2FTeam%2Fa.mp4',
+    frame:
+      'https://contoso.sharepoint.com/sites/Team/_layouts/15/embed.aspx?id=%2Fsites%2FTeam%2Fa.mp4',
+    page: 'https://contoso.sharepoint.com/sites/Team/_layouts/15/stream.aspx?id=%2Fsites%2FTeam%2Fa.mp4',
+    site: 'SharePoint',
+  },
   知らないサイト: { href: 'https://evil.example/embed/dQw4w9WgXcQ', frame: null },
   スクリプト: { href: 'javascript:alert(1)', frame: null },
 } as const;

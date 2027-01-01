@@ -4,6 +4,11 @@ import { renderNote } from './index.js';
 const ID = 'dQw4w9WgXcQ';
 const FILE = 'c47b25e8-1111-4000-8000-00000000abcd';
 const TEAM = 'https://contoso.sharepoint.com/sites/Team/_layouts/15/embed.aspx';
+const STREAM = TEAM.replace('embed.aspx', 'stream.aspx');
+/** アドレスバーの URL の id。SharePoint は「.」と「_」も符号にする */
+const PATH =
+  '%2Fsites%2FTeam%2FShared%20Documents%2F%E6%89%8B%E9%A0%86%5F1%20%28%E6%A1%88%29%2Emp4';
+const SHOWN_PATH = encodeURIComponent('/sites/Team/Shared Documents/手順_1 (案).mp4');
 const page = (start?: number) =>
   `https://www.youtube.com/watch?v=${ID}${start === undefined ? '' : `&t=${start}`}`;
 
@@ -35,6 +40,14 @@ const urls: Record<string, string | null> = {
   [`${TEAM}?uniqueID=${FILE}&embed=%7B%22ust%22%3Atrue%7D&referrer=StreamWebApp`]: `${TEAM}?uniqueID=${FILE}&embed=%7B%22ust%22%3Atrue%7D&referrer=StreamWebApp`,
   [`https://contoso-my.sharepoint.com/personal/a_contoso_com/_layouts/15/embed.aspx?UniqueId=${FILE}`]: `https://contoso-my.sharepoint.com/personal/a_contoso_com/_layouts/15/embed.aspx?UniqueId=${FILE}`,
   [`https://contoso.sharepoint.com/_layouts/15/embed.aspx?UniqueId=${FILE}`]: `https://contoso.sharepoint.com/_layouts/15/embed.aspx?UniqueId=${FILE}`,
+  [`${STREAM}?id=${PATH}`]: `${STREAM}?id=${SHOWN_PATH}`,
+  [`${STREAM}?id=${PATH}&referrer=StreamWebApp.Web&referrerScenario=AddressBarCopied.view.1`]: `${STREAM}?id=${SHOWN_PATH}`,
+  [`${TEAM}?id=${PATH}`]: `${STREAM}?id=${SHOWN_PATH}`,
+  [`https://contoso-my.sharepoint.com/personal/a_contoso_com/_layouts/15/stream.aspx?id=%2Fpersonal%2Fa%2Emp4`]: `https://contoso-my.sharepoint.com/personal/a_contoso_com/_layouts/15/stream.aspx?id=%2Fpersonal%2Fa.mp4`,
+  [STREAM]: null,
+  [`${STREAM}?id=https%3A%2F%2Fevil.example%2Fa.mp4`]: null,
+  [`${STREAM}?UniqueId=${FILE}`]: null,
+  [`https://evil.example/_layouts/15/stream.aspx?id=${PATH}`]: null,
   [TEAM]: null,
   [`${TEAM}?UniqueId=1`]: null,
   [`http://contoso.sharepoint.com/_layouts/15/embed.aspx?UniqueId=${FILE}`]: null,

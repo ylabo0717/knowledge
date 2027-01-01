@@ -894,14 +894,15 @@ function youtubeId({ host, pathname, searchParams }: URL): string | undefined {
 }
 
 const SHAREPOINT_HOST = /^[a-z0-9-]+\.sharepoint\.com$/;
-/** SharePoint の「埋め込みコード」が開く、動画のプレーヤーのページ */
-const SHAREPOINT_PLAYER = /^(?:\/[\w.%~-]+)*\/_layouts\/15\/embed\.aspx$/i;
+/** SharePoint の動画のページ（stream.aspx）と、枠に入れられるプレーヤーのページ（embed.aspx。「埋め込みコード」が開く） */
+const SHAREPOINT_PLAYER = /^((?:\/[\w.%~-]+)*\/_layouts\/15\/)(embed|stream)\.aspx$/i;
 const SHAREPOINT_ID = /^\{?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\}?$/i;
 
 /**
- * URL が、本文の中で再生できる動画（YouTube の動画と、SharePoint・OneDrive の埋め込みコードの行き先）を指していれば、その動画。
+ * URL が、本文の中で再生できる動画（YouTube の動画と、SharePoint・OneDrive の動画のページと埋め込みコードの行き先）を指していれば、その動画。
  * 公開するときの変換（packages/markdown）がどの行を動画の印にするかと、画面がどの URL を枠に入れるかの正本。枠に入れる URL は書いた文字のままにせず、ここで組み立てる。
- * SharePoint の共有のリンク（/:v:/…）は、枠の中に出すことを SharePoint が断り、埋め込みの URL に直すのに要る ID も持たないので、動画にしない
+ * SharePoint の動画のページは枠に入れられないので、同じファイルのパス（id）を開くプレーヤーのページに直す（Microsoft は、プレーヤーがファイルの ID とパスの両方をずっと受け付けると答えている）。
+ * 共有のリンク（/:v:/…）は、ファイルの ID もパスも読み取れないので、動画にしない
  */
 export function externalVideo(href: string): ExternalVideo | undefined {
   if (!/^https?:/i.test(href) || !URL.canParse(href)) return undefined;
@@ -919,7 +920,15 @@ export function externalVideo(href: string): ExternalVideo | undefined {
     };
   }
   if (url.protocol !== 'https:' || !SHAREPOINT_HOST.test(url.host)) return undefined;
-  if (!SHAREPOINT_PLAYER.test(url.pathname)) return undefined;
+  const [, folder, player] = SHAREPOINT_PLAYER.exec(url.pathname) ?? [];
+  if (folder === undefined) return undefined;
+  const filePath = url.searchParams.get('id');
+  if (filePath?.startsWith('/')) {
+    const at = (name: string) =>
+      `https://${url.host}${folder}${name}.aspx?id=${encodeURIComponent(filePath)}`;
+    return { site: 'sharepoint', pageUrl: at('stream'), frameUrl: at('embed') };
+  }
+  if (player?.toLowerCase() !== 'embed') return undefined;
   const fileId = [...url.searchParams].find(([name]) => name.toLowerCase() === 'uniqueid')?.[1];
   if (fileId === undefined || !SHAREPOINT_ID.test(fileId)) return undefined;
   // 開始の時刻などの設定も持つので、ほかの値は残す。Markdown の行き先に書いても変わらないよう、記号は符号にそろえる

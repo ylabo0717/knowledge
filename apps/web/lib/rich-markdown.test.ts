@@ -539,6 +539,10 @@ describe('このサービスの読む画面からのコピー', () => {
       '## 手順\n\nhttps://contoso.sharepoint.com/sites/Team/_layouts/15/embed.aspx?UniqueId=c47b25e8-1111-4000-8000-00000000abcd',
     ],
     [
+      'SharePoint の動画のページ',
+      '## 手順\n\nhttps://contoso.sharepoint.com/sites/Team/_layouts/15/stream.aspx?id=%2Fsites%2FTeam%2FShared%20Documents%2Fa.mp4',
+    ],
+    [
       '続けた動画',
       '## 手順\n\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ\n\nhttps://www.youtube.com/watch?v=aaaaaaaaaaa',
     ],
