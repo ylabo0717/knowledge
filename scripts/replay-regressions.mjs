@@ -212,7 +212,9 @@ const cases = [
     files: ['app/notes/photo-dialog.tsx'],
     test: 'app/notes/photo-dialog.test.tsx',
     title: '原寸で確認する間は指を動かしても描き足さず、戻ってから編集できる',
-    failure: /^Error: 「原寸で確認」のボタンがない/,
+    removeAdded: ['              disabled={saving || inspect}'],
+    instead: '              disabled={saving}',
+    failure: /^AssertionError: expected 2 to be 1/,
   },
   {
     workspace: 'apps/web',
