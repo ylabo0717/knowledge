@@ -1369,7 +1369,7 @@
     "from": "From (−)",
     "to": "To (+)",
     "included": "This comparison combines the changes from version {base} to version {number}, including these versions: ",
-    "aiGuide": "“AI” marks a version written by AI or duplicated from a note that AI edited. The date and time show when the version was created. Neither means that the content is correct or still valid.",
+    "aiGuide": "“AI” marks a version written by AI or duplicated from a note with unpublished AI edits. The date and time show when the version was created. Neither means that the content is correct or still valid.",
     "chooseBase": "Compare from",
     "compare": "Compare with this version",
     "legend": "+ marks lines added in version {number} ({inserted, plural, one {# line} other {# lines}}). − marks lines removed from version {base} ({deleted, plural, one {# line} other {# lines}}).",
