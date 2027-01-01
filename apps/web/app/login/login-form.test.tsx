@@ -108,6 +108,17 @@ it('SSO と並ぶときは SSO を主なボタンにし、コードを送った�
   expect(primary()).toBe(1);
 });
 
+/** 秒読みを終えてから、「コードを送り直す」を押す */
+const resend = async () => {
+  for (let i = 0; i < 30; i++)
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+    });
+  await act(async () =>
+    [...document.querySelectorAll('button')].find((b) => b.textContent === 'Resend code')?.click(),
+  );
+};
+
 describe('使えないアドレスを断られたとき', () => {
   const refuse = async (guide: string) => {
     auth.requestCode.mockRejectedValueOnce(
@@ -133,6 +144,21 @@ describe('使えないアドレスを断られたとき', () => {
   it('決めるまでは、いままでどおりの知らせだけを出す', async () => {
     await refuse('');
     expect(alertLines()).toEqual([refused]);
+  });
+
+  it('コードを送ったあとに使えなくなっていれば、送り直したときにも案内を添える', async () => {
+    auth.requestCode.mockResolvedValueOnce(undefined).mockRejectedValueOnce(
+      new ORPCError('EMAIL_DOMAIN_NOT_ALLOWED', {
+        status: 422,
+        defined: true,
+        data: { guide: 'Use @new.example.' },
+      }),
+    );
+    await show(<LoginForm />);
+    await type('alice@example.com');
+    await act(async () => document.querySelector('form')?.requestSubmit());
+    await resend();
+    expect(alertLines()).toEqual([refused, 'Use @new.example.']);
   });
 });
 
@@ -252,15 +278,7 @@ describe('コードを確かめられなかったとき', () => {
     const alert = () => document.querySelector('[role=alert]')?.textContent;
     expect(alert()).toContain('Too many code requests. Request another code on Dec 27');
     await send();
-    for (let i = 0; i < 30; i++)
-      await act(async () => {
-        vi.advanceTimersByTime(1000);
-      });
-    await act(async () =>
-      [...document.querySelectorAll('button')]
-        .find((b) => b.textContent === 'Resend code')
-        ?.click(),
-    );
+    await resend();
     expect(alert()).toContain('Too many code requests. Request another code on Dec 27');
     await type('1');
     expect(alert()).toContain('Too many code requests. Request another code on Dec 27');
