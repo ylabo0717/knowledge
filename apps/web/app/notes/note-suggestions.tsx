@@ -30,9 +30,10 @@ import {
 } from '../../lib/edit-suggestions';
 import { requestFailure } from '../../lib/request-failure';
 import { useCheck } from '../../lib/use-check';
-import { FailureMessage } from '../failure-message';
+import { Failure, FailureMessage } from '../failure-message';
 import { CopyButton } from '../settings/tokens/copy-button';
 import { actionButton, actions, alert, badge, hint, outdatedBadge, textLink } from '../styles';
+import { SectionRetry } from './[id]/section';
 
 /** 下書きに入れずに閉じる操作の、途中と失敗 */
 type Closing = 'sending' | { message: string; loginRequired: boolean };
@@ -74,7 +75,7 @@ export function NoteSuggestions({
 
   const note = createdNote(state);
   const last = state.lastSuggestion === ignored ? null : state.lastSuggestion;
-  const { list, failed } = useSuggestionList(note?.id, writer, open ? [note?.version, last] : []);
+  const { list, failed } = useSuggestionList(note?.id, writer, opening, open && kind === 'saving');
 
   const decide = (suggestion: ListedSuggestion, outcome: SuggestionOutcome) =>
     setDecided((rows) => [...rows, { suggestion, outcome, opening }]);
@@ -148,10 +149,9 @@ export function NoteSuggestions({
             </p>
           )}
           {failed && (
-            <div role="alert" className={`shrink-0 ${alert}`}>
-              <p className="mt-0 mb-2">{t('failed')}</p>
-              <Button onClick={failed.retry}>{t('retry')}</Button>
-            </div>
+            <SectionRetry pending={false} onRetry={failed.retry}>
+              {t('failed')}
+            </SectionRetry>
           )}
           {rows.length > 0 ? (
             <ul className="m-0 grid min-h-0 list-none grid-cols-[minmax(0,1fr)] content-start gap-6 overflow-y-auto overscroll-contain p-0">
@@ -166,11 +166,7 @@ export function NoteSuggestions({
                     published={note !== null && note.publishedRevision !== null}
                     busy={applying || closed === 'sending'}
                     failure={
-                      closed === undefined || closed === 'sending'
-                        ? last?.id === id
-                          ? last.failure
-                          : null
-                        : closed
+                      typeof closed === 'object' ? closed : last?.id === id ? last.failure : null
                     }
                     onApply={
                       list !== null && !uploading && canApplySuggestion(state, list.version)
@@ -208,17 +204,22 @@ export function NoteSuggestions({
 
 /**
  * 決めていない修正提案の一覧。AI は書き手がほかのアプリを使っている間に登録するので、画面に戻ったときに読み直す。
- * basis が変わったときも読み直す。読み直している間と失敗したときは、前の一覧を出しておく
+ * 開いたとき（opening）と、開いている間の保存か反映が終わったときも読み直す。送っている間（saving）に読むと、終わったあとの読み直しと
+ * 2 度になるので待つ。読み直している間と失敗したときは、前の一覧を出しておく
  */
-function useSuggestionList(id: string | undefined, writer: string, basis: readonly unknown[]) {
+function useSuggestionList(
+  id: string | undefined,
+  writer: string,
+  opening: number,
+  saving: boolean,
+) {
   const [returns, setReturns] = useState(0);
   useEffect(() => {
     const returned = () => setReturns((n) => n + 1);
     window.addEventListener('focus', returned);
     return () => window.removeEventListener('focus', returned);
   }, []);
-  const [version, last] = basis;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 画面に戻ったとき、下書きのバージョン番号が変わったとき、反映の結果が出たときに読み直す
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 画面に戻ったときと、開いたときに読み直す
   const read = useMemo(
     () =>
       id === undefined
@@ -226,9 +227,9 @@ function useSuggestionList(id: string | undefined, writer: string, basis: readon
         : async () => ({
             value: await browserApi.suggestions.list({ id }, { context: { writer } }),
           }),
-    [id, writer, returns, version, last],
+    [id, writer, returns, opening],
   );
-  const check = useCheck(read);
+  const check = useCheck(saving ? null : read);
   const [list, setList] = useState<Awaited<ReturnType<typeof browserApi.suggestions.list>> | null>(
     null,
   );
@@ -331,9 +332,9 @@ function Suggestion({
         <Decided>{t(`outcome.${outcome}`, { published: String(published) })}</Decided>
       )}
       {failure && outcome === null && !busy && (
-        <p role="alert" className="m-0 text-danger">
-          <FailureMessage loginRequired={failure.loginRequired}>{failure.message}</FailureMessage>
-        </p>
+        <Failure className="m-0" loginRequired={failure.loginRequired}>
+          {failure.message}
+        </Failure>
       )}
     </li>
   );

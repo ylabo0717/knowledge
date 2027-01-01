@@ -3,17 +3,16 @@ import type { EditSuggestion, ListedSuggestion } from './api';
 /** 修正提案を閉じた形。withdrawn は、確かめている間に提案元が取り下げた */
 export type SuggestionOutcome = Exclude<EditSuggestion['status'], 'open'>;
 
-/** この画面で決めた（か、決めようとして、もう閉じていると分かった）修正提案。opening は、決めたときが何回目に開いたダイアログか */
-export interface DecidedSuggestion {
-  suggestion: ListedSuggestion;
-  outcome: SuggestionOutcome;
-  opening: number;
-}
-
 export interface SuggestionRow {
   suggestion: ListedSuggestion;
   /** 決めた結果。まだ決めていなければ null */
   outcome: SuggestionOutcome | null;
+}
+
+/** この画面で決めた（か、決めようとして、もう閉じていると分かった）修正提案。opening は、決めたときが何回目に開いたダイアログか */
+export interface DecidedSuggestion extends SuggestionRow {
+  outcome: SuggestionOutcome;
+  opening: number;
 }
 
 /**
@@ -27,17 +26,13 @@ export function suggestionRows(
   opening: number,
 ): SuggestionRow[] {
   const closed = new Set(decided.map(({ suggestion }) => suggestion.id));
+  const place = ({ suggestion: { createdAt, id } }: SuggestionRow) => createdAt + id;
   return [
     ...listed
       .filter(({ id }) => !closed.has(id))
       .map((suggestion) => ({ suggestion, outcome: null })),
     ...decided.filter((row) => row.opening === opening),
-  ]
-    .map(({ suggestion, outcome }) => ({ suggestion, outcome }))
-    .sort((a, b) => {
-      const [x, y] = [a, b].map(({ suggestion: { createdAt, id } }) => createdAt + id);
-      return (x as string) < (y as string) ? -1 : 1;
-    });
+  ].sort((a, b) => (place(a) < place(b) ? -1 : 1));
 }
 
 /** 直す文の前後に出す、段落の文字の数 */
@@ -56,7 +51,12 @@ export function aroundOriginal({ paragraph, start, original }: EditSuggestion['c
   };
 }
 
-/** 根拠が URL だけなら、リンクにできるその URL。ほかの文と混ざっていれば null（どこまでが URL かを推測しない） */
+/**
+ * 根拠が URL だけなら、リンクにできるその URL。ほかの文と混ざっていれば null（どこまでが URL かを推測しない）。
+ * 「\」や似た形の文字で、見た目と違うホストを指せるので、実際に開く形で返す
+ */
 export function evidenceUrl(evidence: string): string | null {
-  return /^https?:\/\/\S+$/i.test(evidence) && URL.canParse(evidence) ? evidence : null;
+  return /^https?:\/\/\S+$/i.test(evidence) && URL.canParse(evidence)
+    ? new URL(evidence).href
+    : null;
 }

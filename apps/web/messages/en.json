@@ -1766,7 +1766,6 @@
     "title": "Suggested edits",
     "loading": "Loading…",
     "failed": "Couldn't load the suggested edits.",
-    "retry": "Try again",
     "none": "No suggested edits to review",
     "noHeading": "Before the first heading",
     "category": {

@@ -34,13 +34,15 @@ describe('修正提案の見せ方', () => {
   });
 
   it.each([
-    ['https://example.com/a?b=1#c', true],
-    ['HTTP://example.com/', true],
-    ['https://example.com/ の 2 章', false],
-    ['設計の資料', false],
-    ['javascript:alert(1)', false],
-    ['https://', false],
-  ])('根拠が http の URL だけのときにリンクにする: %s', (evidence, linked) => {
-    expect(evidenceUrl(evidence)).toBe(linked ? evidence : null);
+    ['https://example.com/a?b=1#c', 'https://example.com/a?b=1#c'],
+    ['HTTP://example.com/', 'http://example.com/'],
+    // 見た目は example.com の中に見えて、実際には違うホストを開く
+    ['https://evil.example\\@example.com/', 'https://evil.example/@example.com/'],
+    ['https://example.com/ の 2 章', null],
+    ['設計の資料', null],
+    ['javascript:alert(1)', null],
+    ['https://', null],
+  ])('根拠が http の URL だけのときに、実際に開く形のリンクにする: %s', (evidence, url) => {
+    expect(evidenceUrl(evidence)).toBe(url);
   });
 });

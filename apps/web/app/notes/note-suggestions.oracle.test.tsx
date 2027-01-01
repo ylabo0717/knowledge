@@ -70,6 +70,8 @@ const ALL: Move[] = IDS.flatMap((id) =>
 const QUIET = { typed: false, uploading: false, fails: false, late: false, moves: [] };
 /** 送ったあとに、もう決める操作が残っていない組は除く */
 const settles = ({ answer }: Move) => answer === '届く' || answer === '取り下げられていた';
+/** 反映の結果が分からなければ、保存の失敗の案内を出すので、ダイアログを閉じる */
+const closesDialog = ({ action, answer }: Move) => action === '反映' && answer === '分からない';
 const HISTORIES: Given[] = [
   QUIET,
   { ...QUIET, uploading: true },
@@ -81,7 +83,7 @@ const HISTORIES: Given[] = [
   ...ALL.flatMap((first): Given[] => [
     { ...QUIET, moves: [first] },
     // 分からない反映では閉じるので、続けて決めない
-    ...(first.action === '反映' && first.answer === '分からない'
+    ...(closesDialog(first)
       ? []
       : ALL.filter(
           (next) =>
@@ -103,7 +105,7 @@ const CHANGED = 'ほかの画面で書かれていた';
 const FORBIDDEN = 'この操作を行う権限がありません';
 const UNSETTLED =
   '操作が完了したかどうかを確認できませんでした。通信状況を確認して、もう一度試してください。';
-const FAILED = '修正提案を読み込めませんでした。再試行';
+const FAILED = '修正提案を読み込めませんでした。再読み込み';
 
 interface Row {
   id: Id;
@@ -126,7 +128,6 @@ const actionsOf = (id: Id, uploading = false) =>
     : [...(uploading ? [] : [NAMES.反映]), NAMES.見送る, NAMES.対応済み];
 
 function expected({ typed, uploading, fails, late, moves }: Given) {
-  const shown: readonly Id[] = IDS;
   const outcomes = new Map<Id, string>();
   /** 読み直した一覧から消えた。反映しようとして、取り下げられていたと分かったとき */
   const gone = new Set<Id>();
@@ -134,8 +135,9 @@ function expected({ typed, uploading, fails, late, moves }: Given) {
   let applyFailure: { id: Id; message: string } | null = null;
   const steps: Seen[] = [];
   let body = BODY;
-  const left = () => shown.filter((id) => !outcomes.has(id) && !gone.has(id));
-  for (const { id, action, answer } of moves) {
+  const left = () => IDS.filter((id) => !outcomes.has(id) && !gone.has(id));
+  for (const move of moves) {
+    const { id, action, answer } = move;
     if (action === '反映') {
       applyFailure = null;
       closeFailures.delete(id);
@@ -155,22 +157,20 @@ function expected({ typed, uploading, fails, late, moves }: Given) {
     } else if (answer === '届く') outcomes.set(id, OUTCOME[action]);
     else if (answer === '取り下げられていた') outcomes.set(id, OUTCOME.取り下げ);
     else closeFailures.set(id, answer === '分からない' ? UNSETTLED : FORBIDDEN);
-    const open = !(action === '反映' && answer === '分からない');
+    const open = !closesDialog(move);
     const failureOf = (row: Id) =>
       closeFailures.get(row) ?? (applyFailure?.id === row ? applyFailure.message : null);
     steps.push({
       trigger: triggerOf(left().length),
       rows: open
-        ? shown
-            .filter((row) => !gone.has(row))
-            .map((row) => {
-              const outcome = outcomes.get(row);
-              return {
-                id: row,
-                shows: outcome ?? actionsOf(row),
-                failure: outcome ? null : failureOf(row),
-              };
-            })
+        ? IDS.filter((row) => !gone.has(row)).map((row) => {
+            const outcome = outcomes.get(row);
+            return {
+              id: row,
+              shows: outcome ?? actionsOf(row),
+              failure: outcome ? null : failureOf(row),
+            };
+          })
         : null,
       notice: open && applyFailure && gone.has(applyFailure.id) ? applyFailure.message : null,
       focus: open
@@ -179,22 +179,19 @@ function expected({ typed, uploading, fails, late, moves }: Given) {
         : (triggerOf(left().length) as string),
     });
   }
-  const closes = moves.every(
-    ({ action, answer }) => !(action === '反映' && answer === '分からない'),
-  );
   return {
     閉じている: triggerOf(late ? 0 : 3),
     戻ったあと: triggerOf(3),
     入力を保存してから: typed,
     失敗の案内: fails ? FAILED : null,
-    開いた: shown.map((id) => ({ id, shows: actionsOf(id, uploading), failure: null })),
+    開いた: IDS.map((id) => ({ id, shows: actionsOf(id, uploading), failure: null })),
     送っている間は押せない: moves.map(() => true),
     送った: moves.map(({ id, action }) => `${action} ${id}`),
     決めたあと: steps,
     本文: typed ? `${BODY}。` : body,
-    開き直した: closes
-      ? left().map((id) => ({ id, shows: actionsOf(id, uploading), failure: null }))
-      : null,
+    開き直した: moves.some(closesDialog)
+      ? null
+      : left().map((id) => ({ id, shows: actionsOf(id, uploading), failure: null })),
   };
 }
 
@@ -336,9 +333,6 @@ async function run({ typed, uploading, fails, late, moves }: Given) {
       server.version++;
       server.body = `${BODY}。`;
       await settle(() => fire({ type: 'saved', current: current() }));
-      // 保存する前の読み込みの失敗は、保存したあとの読み直しに隠れる
-      failing = fails;
-      await settle(() => window.dispatchEvent(new Event('focus')));
     }
     const failed = notice();
     if (failed) await press(dialog()?.querySelector('[role=alert] button'));

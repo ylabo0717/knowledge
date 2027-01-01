@@ -771,9 +771,9 @@ function advance(
         screen.note.id !== null &&
         server.relations[screen.note.version]?.includes(next.removing) === true,
       refusedApplied:
-        event?.type === 'suggestionRefused' || event?.type === 'beingEdited'
-          ? world.write?.request.kind === 'applySuggestion' && before === '庚'
-          : false,
+        (event?.type === 'suggestionRefused' || event?.type === 'beingEdited') &&
+        world.write?.request.kind === 'applySuggestion' &&
+        before === '庚',
       appliedTrue: screen.lastSuggestion?.failure === null ? server.suggestion === 'applied' : null,
       sentBeforeApplied: world.applied && sent?.kind === 'update' && sent.content !== '庚',
       relationsTrue:
