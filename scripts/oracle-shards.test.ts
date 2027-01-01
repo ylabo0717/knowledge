@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { diffShard } from '../node_modules/@tanstack/oracles/oracle-gaps/plan.mjs';
+import { judgeMutant } from '../node_modules/@tanstack/oracles/oracle-gaps/classify.mjs';
+import { diffShard, quickestFirst } from '../node_modules/@tanstack/oracles/oracle-gaps/plan.mjs';
 
 /** 変えた行数から決めた、検査ごとの分け方 */
 function shards(...changed: [lines: number | '-', path: string][]) {
@@ -71,4 +72,66 @@ it('分けた変異を合わせると、どの件数でも、もれも重なり�
 it('分け方の指定が読めなければ、黙って飛ばさずに断る', () => {
   for (const shard of ['', '1', '0/4', '5/4', '1.5/4', 'a/4', '1/b'])
     expect(diffShard([1, 2], shard), shard).toBeUndefined();
+});
+
+it('走らせるテストが早く終わる検査のファイルから走らせる', () => {
+  const tests = new Map([
+    ['画面全体', [{ key: '長い', ms: 900 }]],
+    // 読み込んだだけで届くと、ファイル全体を走らせる
+    ['全体を走らせる', [{ key: '全部', ms: 2000 }]],
+    [
+      '一部だけ走らせる',
+      [
+        { key: '走らせる', ms: 200 },
+        { key: '走らせない', ms: 5000 },
+      ],
+    ],
+    // 100 ミリ秒に満たない差は、測るたびに変わるので、順番を変えない
+    ['速い', [{ key: '速い', ms: 30 }]],
+    ['少し速い', [{ key: '少し速い', ms: 20 }]],
+  ]);
+  const selections = new Map([
+    ['画面全体', [['長い']]],
+    ['全体を走らせる', [null]],
+    ['一部だけ走らせる', [['走らせる']]],
+    ['速い', [['速い']]],
+    ['少し速い', [['少し速い']]],
+  ]);
+  expect(quickestFirst(selections, tests)).toEqual([
+    '速い',
+    '少し速い',
+    '一部だけ走らせる',
+    '画面全体',
+    '全体を走らせる',
+  ]);
+});
+
+it('分けて走らせた検査の、飛ばした回の記録で、走った回の観測を「変わった」ことにしない', () => {
+  const row = (key: string, observed?: string) => [
+    key,
+    observed ? { key, observed, state: 'pass' } : { key, state: 'skip' },
+  ];
+  const keys = ['a.test.ts > 速い', 'a.test.ts > 遅い'] as const;
+  const ran = { file: 'a.test.ts', seconds: 1, tests: [], setupErrors: [], unhandled: [] };
+  const judge = (slow: string) =>
+    judgeMutant(
+      { number: 1, operator: 'field-drop' },
+      {
+        owners: new Set(['a.test.ts']),
+        listed: new Set(['約束']),
+        targets: { oracleKeys: keys, oracleTargets: ['a.test.ts'] },
+        units: [
+          { ...ran, rows: [row(keys[0], '同じ'), row(keys[1])] },
+          { ...ran, rows: [row(keys[0]), row(keys[1], slow)] },
+        ],
+        baseline: {
+          leftOut: new Set(),
+          nondeterministic: new Set(),
+          work: new Map(),
+          firstRows: new Map([row(keys[0], '同じ'), row(keys[1], '同じ')] as never),
+        },
+      },
+    );
+  expect(judge('同じ')).toMatchObject({ outcome: 'survived', changedTests: [] });
+  expect(judge('違う')).toMatchObject({ class: 'not-judged', changedTests: [keys[1]] });
 });
