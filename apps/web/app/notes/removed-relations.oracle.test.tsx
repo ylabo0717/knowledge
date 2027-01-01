@@ -47,8 +47,12 @@ interface Given {
   moves: readonly { press: Id; arrives: boolean }[];
 }
 
-const rowText = (id: Id, hidden: boolean, failed: boolean) =>
-  TEXT[id] + (hidden ? '元に戻す' : 'このノートから外す') + (failed ? FAILED : '');
+/** 外したと知らせるのは、ここで外したときだけ */
+const rowText = (id: Id, hidden: boolean, changed: boolean, failed: boolean) =>
+  TEXT[id] +
+  (hidden && changed ? 'このノートから外しました。' : '') +
+  (hidden ? '元に戻す' : 'このノートから外す') +
+  (failed ? FAILED : '');
 
 const HISTORIES: Given[] = ([[], ['r1'], ['r2', 'r1']] satisfies Id[][]).flatMap((removed) =>
   [false, true].flatMap((attached) =>
@@ -66,7 +70,9 @@ const HISTORIES: Given[] = ([[], ['r1'], ['r2', 'r1']] satisfies Id[][]).flatMap
 function expected({ removed, moves }: Given) {
   const hidden = new Set(removed);
   const failures = new Set<Id>();
-  const list = () => removed.map((id) => rowText(id, hidden.has(id), failures.has(id)));
+  const changed = new Set<Id>();
+  const list = () =>
+    removed.map((id) => rowText(id, hidden.has(id), changed.has(id), failures.has(id)));
   const first = list();
   const sent: string[] = [];
   const steps = moves.map(({ press, arrives }) => {
@@ -75,6 +81,7 @@ function expected({ removed, moves }: Given) {
     if (arrives) {
       hidden[wasHidden ? 'delete' : 'add'](press);
       failures.delete(press);
+      changed.add(press);
     } else failures.add(press);
     return list();
   });

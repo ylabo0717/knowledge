@@ -1,5 +1,5 @@
 import type { PublishedRelation } from '../domain/connection.js';
-import type { NoteDraft, PublishedNote, Viewer } from '../domain/note.js';
+import { canManage, type NoteDraft, type PublishedNote, type Viewer } from '../domain/note.js';
 import { NOTE_RELATIONS_MAX, type NoteRelation, relationKey } from '../domain/relation.js';
 import {
   type AskedPlace,
@@ -143,10 +143,10 @@ export async function hideRelation(
 export async function hiddenRelations(
   { notes }: Pick<NoteDeps, 'notes'>,
   viewer: Viewer,
-  { id, ownerId }: Pick<NoteDraft, 'id' | 'ownerId'>,
+  draft: Pick<NoteDraft, 'id' | 'ownerId' | 'deletedAt'>,
 ): Promise<PublishedRelation[]> {
-  if (viewer.userId !== ownerId) return [];
-  return (await notes.listRelations(id, viewer.userId)).filter(({ hidden }) => hidden);
+  if (!canManage(draft, viewer)) return [];
+  return (await notes.listRelations(draft.id, viewer.userId)).filter(({ hidden }) => hidden);
 }
 
 /** いまの下書きの本文から根拠を探す関数。変換しきれず見出しが分からなければ null */

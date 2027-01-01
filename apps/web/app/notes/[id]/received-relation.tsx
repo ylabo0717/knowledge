@@ -51,7 +51,9 @@ export function ReceivedRelation({
 }) {
   const t = useTranslations('Connections.received');
   const errorMessage = useApiErrorMessage();
-  const [hidden, setHidden] = useState(initiallyHidden);
+  /** ここで押して確定した状態。まだ押していなければ null */
+  const [changed, setChanged] = useState<boolean | null>(null);
+  const hidden = changed ?? initiallyHidden;
   const [failure, setFailure] = useState<string | null>(null);
   const sending = useRef(false);
 
@@ -65,7 +67,7 @@ export function ReceivedRelation({
       const now = hidden
         ? await browserApi.notes.showRelation(relation)
         : await browserApi.notes.hideRelation(relation);
-      setHidden(now.hidden);
+      setChanged(now.hidden);
       onChange?.(relationId, now.hidden);
     } catch (error) {
       setFailure(errorMessage(error, t('failed')));
@@ -77,8 +79,7 @@ export function ReceivedRelation({
   return (
     <div className="flex flex-wrap items-center gap-x-3 text-meta">
       <span role="status" className="text-muted empty:hidden">
-        {/* はじめから外してある一覧では、見出しが伝えている */}
-        {hidden && !initiallyHidden && t('hidden')}
+        {changed && t('hidden')}
       </span>
       <Tooltip
         tip={hidden ? null : t('guide')}

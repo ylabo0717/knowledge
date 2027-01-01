@@ -116,12 +116,11 @@ export function connectionGroups(
     reason.kind === 'same_identifier' ? reason.targetEvidence : null;
 
   const typedView = (relation: TypedRelation) => {
-    const { direction } = relation;
     const { own, other } = ownEvidence(relation);
     return {
       label: typedLabel(relation, range, t),
       evidence: evidenceViews([own, other]),
-      ...(direction === 'incoming' && { receivedId: relation.id }),
+      ...(relation.direction === 'incoming' && { receivedId: relation.id }),
     };
   };
   // 同じ相手との関係がいくつもあれば、1 件にまとめて並べる

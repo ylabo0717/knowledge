@@ -65,7 +65,11 @@ oracleProperty({
         const result = await hideRelation({ notes }, viewer, '起点', target, wanted);
         const listedTo = async (userId: string) =>
           (
-            await hiddenRelations({ notes }, { ...viewer, userId }, { id: '起点', ownerId: OWNER })
+            await hiddenRelations(
+              { notes },
+              { ...viewer, userId },
+              { id: '起点', ownerId: OWNER, deletedAt: null },
+            )
           ).map(({ relation }) => relation.id);
         observe('結果', {
           result,

@@ -3,6 +3,7 @@ import {
   type connectedNote,
   dateTimeInput,
   type draftRelation,
+  type hiddenRelation,
   type noteConnections,
   type noteDraft,
   type noteFormat,
@@ -46,6 +47,7 @@ import {
   notePermissions,
   noteSection,
   type PublishedNote,
+  type PublishedRelation,
   previewLinks,
   previewMarkdown,
   publishNote,
@@ -281,6 +283,16 @@ const toDraftRelationOutput = ({
   },
 });
 
+const toHiddenRelationOutput = ({
+  relation: { id, kind, condition },
+  ...connected
+}: PublishedRelation): z.input<typeof hiddenRelation> => ({
+  id,
+  kind,
+  condition,
+  note: toConnectedNoteOutput(connected),
+});
+
 function toConnectionsOutput({
   source: { note, revision, heading },
   typedRelations,
@@ -456,14 +468,7 @@ export function notesRouter(deps: AppDeps) {
               title,
               version,
               relations: result.relations.map(toDraftRelationOutput),
-              hiddenRelations: hidden.map(
-                ({ relation: { id, kind, condition }, ...connected }) => ({
-                  id,
-                  kind,
-                  condition,
-                  note: toConnectedNoteOutput(connected),
-                }),
-              ),
+              hiddenRelations: hidden.map(toHiddenRelationOutput),
             };
           }
           case 'not_found':
