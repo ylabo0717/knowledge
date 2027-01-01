@@ -191,7 +191,7 @@ export const requireScope = async <TOutput>({
   errors,
 }: {
   context: SignedInContext;
-  procedure: ProcedureWith<Extract<OperationAuth, { scope: unknown }> & { scope: TokenScope }>;
+  procedure: ProcedureWith<OperationAuth & { scope: TokenScope }>;
   next: MiddlewareNextFn<TOutput>;
   errors: { FORBIDDEN: () => Error };
 }): Promise<MiddlewareResult<Record<never, never>, TOutput>> => {

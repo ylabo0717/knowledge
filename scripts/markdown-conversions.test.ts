@@ -1,5 +1,4 @@
-import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 
@@ -40,17 +39,9 @@ const callersIn = (source: string): string[] =>
 
 it('Markdown を変換するのは、決めた所だけ', () => {
   const root = join(import.meta.dirname, '..');
-  const files = execFileSync(
-    'git',
-    ['ls-files', '--cached', '--others', '--exclude-standard', '-z', '--'].concat([
-      'packages/core/src',
-      'apps/api/src',
-      'apps/worker/src',
-    ]),
-    { cwd: root, encoding: 'utf8' },
-  )
-    .split('\0')
-    .filter((file) => /\.ts$/.test(file) && !/\.(?:test|bench)\.ts$|\/testing\//.test(file));
+  const files = globSync('{packages/core,apps/api,apps/worker}/src/**/*.ts', { cwd: root }).filter(
+    (file) => !/\.(?:test|bench)\.ts$|\/testing\//.test(file),
+  );
   const found = files.flatMap((file) =>
     callersIn(readFileSync(join(root, file), 'utf8')).map((name) => `${file} ${name}`),
   );
