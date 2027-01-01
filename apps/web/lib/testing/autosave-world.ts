@@ -13,6 +13,7 @@ import {
   confirms,
   type Draft,
   forkKeepsDraft,
+  NO_BODY_CHANGE,
   newAutosave,
   refOf,
   removalFailed,
@@ -57,8 +58,8 @@ function nameOf(draft: Draft): Content {
   return name;
 }
 
-/** 「元」に関係を 1 つ付ける提案。本文は変わらない（note-suggestions.tsx の NO_FIX） */
-const RELATION_SUGGESTION = { id: 's2', at: 0, original: '', replacement: '' };
+/** 「元」に関係を 1 つ付ける提案。本文は変わらない */
+const RELATION_SUGGESTION = { id: 's2', ...NO_BODY_CHANGE };
 /** RELATION_SUGGESTION を採用すると付く関係 */
 const SUGGESTED = 'suggested';
 /** 「元」の本文の 1 か所を直す修正提案。反映すると「庚」になる */

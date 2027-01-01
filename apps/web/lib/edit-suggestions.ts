@@ -5,6 +5,7 @@ export type SuggestionOutcome = Exclude<EditSuggestion['status'], 'open'>;
 
 /** 提案の種類。本文の修正（text）か、ほかのノートとの関係（relation） */
 export type SuggestionKind = EditSuggestion['content']['kind'];
+export type ContentOf<K extends SuggestionKind> = Extract<EditSuggestion['content'], { kind: K }>;
 
 export interface SuggestionRow {
   suggestion: ListedSuggestion;
@@ -42,11 +43,7 @@ export function suggestionRows(
 const AROUND = 40;
 
 /** 直す文の前後。長い段落は途中で切って「…」を付け、どこを直すかを見失わせない。絵文字は割らない */
-export function aroundOriginal({
-  paragraph,
-  start,
-  original,
-}: Extract<EditSuggestion['content'], { kind: 'text' }>): {
+export function aroundOriginal({ paragraph, start, original }: ContentOf<'text'>): {
   before: string;
   after: string;
 } {

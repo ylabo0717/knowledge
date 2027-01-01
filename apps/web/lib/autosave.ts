@@ -474,12 +474,19 @@ export type AutosaveEvent =
   | { type: 'tookOver'; current: NoteDraft }
   | { type: 'takeOverFailed'; message: string; current?: NoteDraft };
 
-/** 本文の at から始まる original を、replacement に替える修正提案 */
-export interface PlacedSuggestion {
-  id: string;
+/** 本文の at から始まる original を、replacement に替える */
+export interface BodyChange {
   at: number;
   original: string;
   replacement: string;
+}
+
+/** 本文を変えない。ほかのノートとの関係のように、本文の外に付く提案を反映するとき */
+export const NO_BODY_CHANGE: BodyChange = { at: 0, original: '', replacement: '' };
+
+/** 下書きに入れる提案と、それで替わる本文の 1 か所 */
+export interface PlacedSuggestion extends BodyChange {
+  id: string;
 }
 
 interface Step {

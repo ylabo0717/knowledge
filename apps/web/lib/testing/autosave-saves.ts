@@ -1,5 +1,5 @@
 import type { AutosaveEvent } from '../autosave';
-import { initialAutosave, targetOf } from '../autosave';
+import { initialAutosave, NO_BODY_CHANGE, targetOf } from '../autosave';
 import { draft, note, relation, type Scenario, start } from './autosave-scenario';
 
 const first = draft('甲');
@@ -62,7 +62,7 @@ const relations = (
 const suggestion = { id: 's1', at: 0, original: '元', replacement: '案' };
 const apply = { type: 'applySuggestion', suggestion, version: 1 } as const;
 /** 関係を 1 つ付ける提案。本文は変えない */
-const adopt = { ...apply, suggestion: { id: 's1', at: 0, original: '', replacement: '' } };
+const adopt = { ...apply, suggestion: { id: 's1', ...NO_BODY_CHANGE } };
 const fixed = draft('案');
 const failure = { message: 'ログインが切れた', loginRequired: true };
 const refusal = { type: 'suggestionRefused', ...failure, current: null } as const;

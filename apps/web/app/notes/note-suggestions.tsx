@@ -17,13 +17,15 @@ import { useApiErrorText } from '../../lib/api-error-message';
 import {
   type AutosaveEvent,
   type AutosaveState,
+  type BodyChange,
   canApplySuggestion,
   createdNote,
-  type PlacedSuggestion,
+  NO_BODY_CHANGE,
 } from '../../lib/autosave';
 import { lookedEvent } from '../../lib/co-editing';
 import {
   aroundOriginal,
+  type ContentOf,
   type DecidedSuggestion,
   evidenceUrl,
   type SuggestionKind,
@@ -40,8 +42,6 @@ import { actionButton, actions, alert, badge, hint, outdatedBadge, textLink } fr
 import { SectionRetry } from './[id]/section';
 import { useRelationText } from './draft-relations';
 import { Evidence } from './note-relations';
-
-type ContentOf<K extends SuggestionKind> = Extract<ListedSuggestion['content'], { kind: K }>;
 
 /** 下書きに入れずに閉じる操作の、途中と失敗 */
 type Closing = 'sending' | { message: string; loginRequired: boolean };
@@ -219,12 +219,12 @@ export function NoteSuggestions({
                           }
                           onApply={
                             list !== null && !uploading && canApplySuggestion(state, list.version)
-                              ? (fix) => {
+                              ? (change) => {
                                   setClosing(({ [id]: _, ...rest }) => rest);
                                   fire({
                                     type: 'applySuggestion',
                                     version: list.version,
-                                    suggestion: { id, ...fix },
+                                    suggestion: { id, ...change },
                                   });
                                 }
                               : undefined
@@ -310,11 +310,6 @@ function useSuggestionList(
   };
 }
 
-/** 提案を下書きに入れると替わる本文の 1 か所 */
-type Fix = Omit<PlacedSuggestion, 'id'>;
-/** 関係は本文の外に付く。本文の替わらない反映として、ほかは修正提案と同じに扱う */
-const NO_FIX: Fix = { at: 0, original: '', replacement: '' };
-
 /** 提案 1 件。何を、なぜ変えるかと、決める操作。決めたら操作の代わりに結果を出す */
 function Suggestion({
   row: { suggestion, outcome },
@@ -330,7 +325,7 @@ function Suggestion({
   busy: boolean;
   failure: { message: string; loginRequired?: boolean } | null;
   /** 下書きに入れる。いま入れられなければ undefined */
-  onApply: ((fix: Fix) => void) | undefined;
+  onApply: ((change: BodyChange) => void) | undefined;
   onClose: (outcome: 'declined' | 'handled') => void;
 }) {
   const t = useTranslations('Suggestions');
@@ -342,10 +337,11 @@ function Suggestion({
   const name = isText
     ? content.original
     : relationText({ ...content.relation, note: relation?.note ?? null });
-  const fix = !isText
-    ? NO_FIX
+  // 関係は本文の外に付く
+  const change = !isText
+    ? NO_BODY_CHANGE
     : at !== null && { at, original: content.original, replacement: content.replacement };
-  const ready = state === 'ready' && fix;
+  const ready = state === 'ready' && change;
   const named = (action: string) => t('of', { action, text: name });
   return (
     <li className="grid grid-cols-[minmax(0,1fr)] gap-2">
@@ -462,11 +458,7 @@ function RelationEvidence({
         <Evidence name={tRelations('other')} evidence={target.evidence} />
       </dl>
       <a
-        href={
-          target.heading === null
-            ? `/notes/${encodeURIComponent(target.noteId)}`
-            : sectionLinkPath(target.noteId, { ...target, heading: target.heading })
-        }
+        href={sectionLinkPath(target.noteId, target)}
         target="_blank"
         rel="noopener"
         className={`w-fit text-meta ${textLink}`}
