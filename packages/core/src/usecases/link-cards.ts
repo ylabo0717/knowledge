@@ -177,10 +177,10 @@ async function saveCard(
   );
 }
 
-/** カードに出せる画像の種類と大きさ。種類は中身で決める。縦横を読めないものと広すぎるものは使わない */
-function usableImage(bytes: Uint8Array): Omit<LinkCardImage, 'id'> | null {
+/** カードに出せる画像の種類と大きさ。種類は中身で決める。縦横を読めないものと広すぎるものは使わない（undefined） */
+function usableImage(bytes: Uint8Array): Omit<LinkCardImage, 'id'> | undefined {
   const contentType = detectImageType(bytes);
-  const size = contentType === null ? null : imageSize(bytes, contentType);
-  if (contentType === null || size === null) return null;
-  return size.width * size.height > IMAGE_MAX_PIXELS ? null : { contentType, ...size };
+  const size = contentType && imageSize(bytes, contentType);
+  if (!contentType || !size || size.width * size.height > IMAGE_MAX_PIXELS) return;
+  return { contentType, ...size };
 }
