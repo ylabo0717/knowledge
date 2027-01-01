@@ -209,6 +209,7 @@ export class PostgresUserRepository implements UserRepository {
             displayName: displayName ?? local,
             status: pending ? 'pending' : 'active',
             role: admin ? 'admin' : 'member',
+            createdAt: at,
           })
           .onConflictDoNothing()
           .returning({ id: users.id });
@@ -300,6 +301,15 @@ export class PostgresUserRepository implements UserRepository {
     if (!isUuid(id)) return null;
     const [row] = await this.db.select(columns).from(users).where(eq(users.id, id));
     return row ? toUser(row) : null;
+  }
+
+  async startedAt(id: string): Promise<Date> {
+    const [row] = await this.db
+      .select({ createdAt: users.createdAt })
+      .from(users)
+      .where(eq(users.id, id));
+    if (!row) throw new Error(`ユーザー ${id} がいない`);
+    return row.createdAt;
   }
 
   async findByHandle(handle: string): Promise<User | null> {

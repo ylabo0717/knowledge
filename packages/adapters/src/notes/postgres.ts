@@ -27,8 +27,10 @@ import {
   type NoteDraft,
   type NoteForSuggestion,
   type NoteForUpdate,
+  type NoteIdsQuery,
   type NoteLink,
   type NoteLinkRef,
+  type NoteListFilter,
   type NoteListPage,
   type NoteListQuery,
   type NoteMention,
@@ -66,6 +68,7 @@ import {
   tagKey,
   tagKeyText,
   tagOf,
+  widensAudience,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
 import {
@@ -796,6 +799,7 @@ export class PostgresNoteRepository implements NoteRepository {
             trashedDailyDate: trash ? notes.dailyDate : null,
             purgeAfter: trash?.purgeAfter ?? null,
             lastFeedAt,
+            ...(widensAudience(locked.current, decision.change) && { audienceWidenedAt: at }),
           })
           .where(eq(notes.id, id));
         await replacePeople(tx, noteReaders, id, readerIds);
@@ -1407,23 +1411,7 @@ export class PostgresNoteRepository implements NoteRepository {
       .leftJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
       .where(
         and(
-          listedFor(q.readableBy),
-          q.noteIds === undefined
-            ? undefined
-            : sql`${notes.id} = any(${sql.param(q.noteIds)}::uuid[])`,
-          q.publishedOnly ? isNotNull(notes.publishedRevisionId) : undefined,
-          q.publicOnly ? eq(notes.visibility, 'public') : undefined,
-          q.ownerHandle === undefined ? undefined : eq(users.handle, q.ownerHandle),
-          q.tag === undefined ? undefined : inArray(notes.id, this.taggedAny([q.tag])),
-          q.updatedSince === undefined
-            ? undefined
-            : sql`${listedAt} >= ${q.updatedSince.toISOString()}::timestamptz`,
-          q.followed === undefined ? undefined : this.followedBy(q.followed),
-          q.muted === undefined ? undefined : this.notMuted(q.muted, q.readableBy),
-          q.unread === undefined
-            ? undefined
-            : and(ne(notes.ownerId, q.readableBy), noneOf(q.unread.readNoteIds)),
-          q.excludeAiGenerated ? not(summaryColumns.aiGenerated) : undefined,
+          this.listedBy(q),
           after === undefined
             ? undefined
             : sql`(${listedAt}, ${notes.id}) < (${after.updatedAt.toISOString()}::timestamptz, ${after.id}::uuid)`,
@@ -1437,6 +1425,53 @@ export class PostgresNoteRepository implements NoteRepository {
       notes: page,
       next: rows.length > q.limit && last ? { updatedAt: last.updatedAt, id: last.id } : null,
     };
+  }
+
+  async listIds(q: NoteIdsQuery): Promise<string[]> {
+    const rows = this.db
+      .select({ id: notes.id })
+      .from(notes)
+      .innerJoin(users, eq(users.id, notes.ownerId))
+      .leftJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
+      .where(
+        and(
+          this.listedBy(q),
+          q.sharedUntil === undefined
+            ? undefined
+            : sql`${sharedAt} <= ${q.sharedUntil.toISOString()}::timestamptz`,
+        ),
+      )
+      .orderBy(desc(listedAt), desc(notes.id));
+    return (await (q.limit === undefined ? rows : rows.limit(q.limit))).map((row) => row.id);
+  }
+
+  /** 一覧の絞り込みの条件。users と公開中の版（publishedRevisions）を結合した問い合わせで使う */
+  private listedBy(q: NoteListFilter): SQL | undefined {
+    return and(
+      listedFor(q.readableBy),
+      q.noteIds === undefined ? undefined : sql`${notes.id} = any(${sql.param(q.noteIds)}::uuid[])`,
+      q.publishedOnly ? isNotNull(notes.publishedRevisionId) : undefined,
+      q.publicOnly ? eq(notes.visibility, 'public') : undefined,
+      q.ownerHandle === undefined ? undefined : eq(users.handle, q.ownerHandle),
+      q.tag === undefined ? undefined : inArray(notes.id, this.taggedAny([q.tag])),
+      q.updatedSince === undefined
+        ? undefined
+        : sql`${listedAt} >= ${q.updatedSince.toISOString()}::timestamptz`,
+      q.followed === undefined ? undefined : this.followedBy(q.followed),
+      q.muted === undefined ? undefined : this.notMuted(q.muted, q.readableBy),
+      q.unread === undefined
+        ? undefined
+        : and(
+            ne(notes.ownerId, q.readableBy),
+            noneOf(q.unread.readNoteIds),
+            // sharedAt >= since と同じ意味。同じ式に sharedUntil の上限も付くと、PostgreSQL は残る行を 1/200 と見積もり、利用者の表をノートの数だけ読み直す
+            or(
+              sql`${listedAt} >= ${q.unread.since.toISOString()}::timestamptz`,
+              gte(notes.audienceWidenedAt, q.unread.since),
+            ),
+          ),
+      q.excludeAiGenerated ? not(summaryColumns.aiGenerated) : undefined,
+    );
   }
 
   /** 持ち主が ownerIds のだれかか、公開中の版のタグ（note_tags）に tags のどれかがあるノート。どちらも空なら偽 */
@@ -2275,6 +2310,9 @@ const draftShownTo = (userId: string) =>
 const listedAt = sql<Date>`coalesce(${notes.publishedAt}, ${notes.updatedAt})`.mapWith(
   notes.updatedAt,
 );
+
+/** 公開したか、読める人を増やした日時のうち、あとのほう（greatest は空を飛ばす） */
+const sharedAt = sql`greatest(${listedAt}, ${notes.audienceWidenedAt})`;
 
 /**
  * ノートの見出し（NoteSummary）を読む列。notes と持ち主の users と公開中の版（publishedRevisions）を結合して読む。

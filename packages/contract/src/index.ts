@@ -4327,7 +4327,7 @@ export const contract = {
         method: 'GET',
         path: '/notes',
         summary: 'ノートの一覧',
-        description: `scope=bookmarks は自分がブックマークしたノートだけを返す。公開したノートは公開中の版の内容で、公開ノート・自分の非公開ノート・自分が読める人に指定されたノートを返す。自分のまだ公開していないノートも、下書きの題で published: false として含める（state=published なら含めない）。並びは updatedAt（公開した日時、未公開なら下書きを更新した日時）の新しい順（同じなら ID の大きい順）。ゴミ箱のノートは含めない。管理者でも他人の非公開ノートは返さない。${TAG_FILTER}。muted=hide なら、自分がミュートしているノート（PUT /notes/{id}/mute）と、ミュートしている人（PUT /users/{handle}/mute）のノートと、ミュートしているタグ（PUT /tags/{tag}/mute）の付いた、ほかの人のノートを除く（省けば除かない）。unread=only なら、自分がまだ画面で読んでいない、ほかの人のノートだけを返す（自分のノートは含めない）。読む画面が前面にある時間が合わせて 5 秒になると、画面が POST /notes/{id}/views を送って既読にする。トークン（API・MCP）での取得では既読にならない。一度読めば、そのあと更新されても未読に戻らない。${AI_GENERATED_FILTER}。続きは、応答の nextCursor を cursor に付け、同じ絞り込みで読む`,
+        description: `scope=bookmarks は自分がブックマークしたノートだけを返す。公開したノートは公開中の版の内容で、公開ノート・自分の非公開ノート・自分が読める人に指定されたノートを返す。自分のまだ公開していないノートも、下書きの題で published: false として含める（state=published なら含めない）。並びは updatedAt（公開した日時、未公開なら下書きを更新した日時）の新しい順（同じなら ID の大きい順）。ゴミ箱のノートは含めない。管理者でも他人の非公開ノートは返さない。${TAG_FILTER}。muted=hide なら、自分がミュートしているノート（PUT /notes/{id}/mute）と、ミュートしている人（PUT /users/{handle}/mute）のノートと、ミュートしているタグ（PUT /tags/{tag}/mute）の付いた、ほかの人のノートを除く（省けば除かない）。unread=only なら、自分がまだ読んでいない、ほかの人のノートだけを返す（自分のノートと、自分が使い始める前に公開し、そのあと公開し直しても、読める人を増やしてもいないノートは含めない）。読む画面が前面にある時間が合わせて 5 秒になると、画面が POST /notes/{id}/views を送って既読にする。トップの「すべて既読にする」（PUT /me/read-batches/{batchId}）でも既読になる。トークン（API・MCP）での取得では既読にならない。一度読めば、そのあと更新されても未読に戻らない。${AI_GENERATED_FILTER}。続きは、応答の nextCursor を cursor に付け、同じ絞り込みで読む`,
         tags: ['notes'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -4342,7 +4342,7 @@ export const contract = {
           /** updatedAt がこの時刻以降（この時刻を含む）のノートだけ */
           updatedSince: dateTimeInput.optional(),
           muted: hideMuted,
-          /** only なら、自分がまだ画面で読んでいない、ほかの人のノートだけ */
+          /** only なら、自分がまだ読んでいない、使い始めてから公開したか読める人が増えた、ほかの人のノートだけ */
           unread: z.literal('only').optional(),
           aiGenerated: aiGeneratedFilter.optional(),
           /** 前の応答の nextCursor。中身の形は決めないので、受け取ったまま送る */
@@ -4487,7 +4487,7 @@ export const contract = {
         path: '/notes/{id}/connections',
         summary: 'ノートか節のつながり（参照と候補）',
         description:
-          'このノート（heading を付ければその節）から次に読むノートを、理由と根拠を付けて返す。typedRelations は、書いた人が確かめて付けた、種類のある関係。kind は関係を付けたノートから見た相手との関係で、exception_to は相手の例外（condition のとき）、supplements は相手の補足、depends_on は相手が前提として要る、resolves は相手に書いた問題への対策。direction が incoming なら、note がこのノートに付けた関係（このノートの例外・補足・対策か、このノートを前提とするもの）。節を求めれば、その節に根拠があるものだけを返す。relations は本文の内部リンクによる参照で、このノートからのリンク（outgoing）とこのノートへのリンク（incoming）を返す。scope が section のものは求めた節の中のリンク、note のものは節を特定できないノートどうしの関係。リンクの位置はリンク先ごとに最初の 1 か所だけを保存しているので、ほかの節で先にリンクしているノートは、節を求めると返さない（heading を省くと返す）。suggestions はリンクのない候補で、かぎ括弧の中の文字が題と同じノート（title_mention）と、同じ表記のエラーコード（ERR_数字）があるノート（same_identifier）。エラーコードは検索の索引から探すので、公開し直した直後のノートは、索引が更新されるまで返さない。候補の理由は言及しているという事実だけで、原因や対処が当てはまることは示さない。使う前に GET /notes/{id} で相手の節を読み、対象と条件を確かめる。根拠として示すのは、実際に読んだ版と見出し。どれも 1 段だけで、合わせて limit 件まで。種類のある関係、求めた節（heading を省けばノート全体）の中から書いたリンク、候補、残りの関係（このノートへのリンクと、節を特定できないリンク）の順に選ぶ。種類のある関係は、求めた節からのリンクか候補があれば limit の半分までにする。残りがあれば truncated が true。revision には読んだ版の番号を渡し、いまの公開中の版でなければ 409 でいまの番号を返す。返すのは公開中の版があるノートのうち、一覧（GET /notes）と同じく公開ノート・自分の非公開ノート・自分が読める人に指定されたノートだけで、読めないノートは件数にも truncated にも表れない。閲覧（AI 参照）としては記録しない。このノートを読めなければ GET /notes/{id} と同じく 404',
+          'このノート（heading を付ければその節）から次に読むノートを、理由と根拠を付けて返す。typedRelations は、書いた人が確かめて付けた、種類のある関係。kind は関係を付けたノートから見た相手との関係で、exception_to は相手の例外（condition のとき）、supplements は相手の補足、depends_on は相手が前提として要る、resolves は相手に書いた問題への対策。direction が incoming なら、note がこのノートに付けた関係（このノートの例外・補足・対策か、このノートを前提とするもの）。節を求めれば、その節に根拠があるものだけを返す。relations は本文の内部リンクによる参照で、このノートからのリンク（outgoing）とこのノートへのリンク（incoming）を返す。scope が section のものは求めた節の中のリンク、note のものは節を特定できないノートどうしの関係。リンクの位置はリンク先ごとに最初の 1 か所だけを保存しているので、ほかの節で先にリンクしているノートは、節を求めると返さない（heading を省くと返す）。suggestions はリンクのない候補で、かぎ括弧の中の文字が題と同じノート（title_mention）と、同じ表記のエラーコード（ERR_数字）があるノート（same_identifier）。エラーコードは検索の索引から探すので、公開し直した直後のノートは、索引が更新されるまで返さない。候補の理由は言及しているという事実だけで、原因や対処が当てはまることは示さない。使う前に GET /notes/{id} で相手の節を読み、対象と条件を確かめる。根拠として示すのは、実際に読んだ版と見出し。どれも 1 段だけで、合わせて limit 件まで。種類のある関係、求めた節（heading を省けばノート全体）の中から書いたリンク、候補、残りの関係（このノートへのリンクと、節を特定できないリンク）の順に選ぶ。種類のある関係は、求めた節からのリンクか候補があれば limit の半分までにする。relationKinds（種類。いくつでも）か direction（このノートから見た向き）を指定すれば、両方に合う種類のある関係だけを limit 件まで返し、relations と suggestions は空にする。たとえば、このノートの例外は relationKinds に exception_to、direction に incoming で探す。残りがあれば truncated が true。revision には読んだ版の番号を渡し、いまの公開中の版でなければ 409 でいまの番号を返す。返すのは公開中の版があるノートのうち、一覧（GET /notes）と同じく公開ノート・自分の非公開ノート・自分が読める人に指定されたノートだけで、読めないノートは件数にも truncated にも表れない。閲覧（AI 参照）としては記録しない。このノートを読めなければ GET /notes/{id} と同じく 404',
         tags: ['notes'],
       })
       .errors({
@@ -4504,6 +4504,9 @@ export const contract = {
           revision: z.coerce.number().int().min(1),
           /** 起点の節の見出しのアンカー。省けばノート全体 */
           heading: z.string().optional(),
+          /** クエリーには relationKinds[]=…&relationKinds[]=… の形で送る */
+          relationKinds: z.array(relationKind).min(1).max(relationKind.options.length).optional(),
+          direction: z.enum(['outgoing', 'incoming']).optional(),
           limit: z.coerce
             .number()
             .int()
@@ -7128,6 +7131,54 @@ export const contract = {
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
       .input(z.object({ noteIds: z.array(z.string()).min(1).max(100) }))
       .output(z.object({ noteIds: z.array(z.string()) })),
+
+    unreadCount: sessionOnly
+      .route({
+        method: 'GET',
+        path: '/me/unread-count',
+        summary: '未読のノートの数',
+        description:
+          'トップの「未読」（GET /notes の state=published・unread=only・muted=hide）に並ぶノートの数を返す。100 で止める。aiGenerated=hide なら、AI 生成のノートを数えない',
+        tags: ['me'],
+      })
+      .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
+      .input(z.object({ aiGenerated: aiGeneratedFilter.optional() }))
+      .output(z.object({ count: z.int().min(0).max(100) })),
+
+    readBatches: {
+      create: sessionOnly
+        .route({
+          method: 'PUT',
+          path: '/me/read-batches/{batchId}',
+          summary: '未読をまとめて既読にする',
+          description:
+            'トップの「未読」に並ぶノートのうち、一覧を開いた日時（openedAt）までに公開したものをすべて既読にし、この batchId で既読にした数を返す。そのあとに公開されたか、読める人が増えたノートは、一覧に出ていないことがあるので未読のまま残る。batchId は画面が作る UUID で、応答が届かなければ同じ batchId で送り直す（二重に数えない）。aiGenerated=hide なら、AI 生成のノートは未読のまま残す。閲覧としては記録しない',
+          tags: ['me'],
+        })
+        .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
+        .input(
+          z.object({
+            batchId: z.guid(),
+            openedAt: dateTimeInput,
+            aiGenerated: aiGeneratedFilter.optional(),
+          }),
+        )
+        .output(z.object({ count: z.int().min(0) })),
+
+      delete: sessionOnly
+        .route({
+          method: 'DELETE',
+          path: '/me/read-batches/{batchId}',
+          successStatus: 204,
+          summary: 'まとめて既読にしたノートを未読に戻す',
+          description:
+            'PUT /me/read-batches/{batchId} で既読にしたノートを未読に戻す。そのあとに画面で読んだノートは既読のまま残す。もう戻していれば何もしない',
+          tags: ['me'],
+        })
+        .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
+        .input(z.object({ batchId: z.guid() }))
+        .output(z.void()),
+    },
 
     follows: {
       list: reader

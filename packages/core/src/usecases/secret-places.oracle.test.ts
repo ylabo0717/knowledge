@@ -297,6 +297,7 @@ oracleProperty({
       visibility: before,
       readers: [],
       coEditors: [],
+      deletedAt: null,
       publishedRevision: 9,
     } as unknown as NoteDraft;
     let wrote = false;

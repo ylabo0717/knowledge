@@ -1443,3 +1443,41 @@ it.skipIf(!baseUrl)(
     );
   },
 );
+
+describe.skipIf(!baseUrl)('マイグレーション 0146（読める人が増えた日時）のデータの移行', () => {
+  it('公開範囲を変えたことのあるノートに、最後に変えた日時を入れる。公開や改訂だけのノートには入れない', async () => {
+    await acrossMigration(
+      145,
+      async (sql, owner) => {
+        for (const [title, changes] of [
+          ['あとから見せた', ['publish 1', 'visibility 3', 'visibility 6', 'publish 7']],
+          ['公開しただけ', ['publish 1', 'publish 8']],
+          ['下書き', []],
+        ] as const) {
+          const id = crypto.randomUUID();
+          await sql`
+            insert into notes (id, owner_id, title, created_by_type, last_edited_by_type)
+            values (${id}, ${owner}, ${title}, 'human', 'human')`;
+          for (const change of changes) {
+            const [kind, month] = change.split(' ');
+            await sql`
+              insert into note_changes (note_id, kind, at)
+              values (${id}, ${kind ?? ''}, ${`2026-0${month}-01T00:00:00Z`})`;
+          }
+        }
+      },
+      async (sql) => {
+        const rows = await sql`select title, audience_widened_at as at from notes`;
+        expect(
+          new Map(rows.map(({ title, at }) => [title, at && new Date(at).toISOString()])),
+        ).toEqual(
+          new Map([
+            ['あとから見せた', '2026-06-01T00:00:00.000Z'],
+            ['公開しただけ', null],
+            ['下書き', null],
+          ]),
+        );
+      },
+    );
+  });
+});

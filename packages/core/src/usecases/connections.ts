@@ -16,6 +16,7 @@ import {
   type TypedRelation,
 } from '../domain/connection.js';
 import type { LinkContext, Note, PublishedNote, Viewer } from '../domain/note.js';
+import type { RelationKind } from '../domain/relation.js';
 import { relationPlacesIn } from '../domain/relation-place.js';
 import type { NoteRepository, SearchCursor, SearchIndex } from '../ports/index.js';
 import { getNote } from './notes.js';
@@ -26,6 +27,8 @@ import { publishedPlaces } from './published-places.js';
  * 続くノートでも、手間を抑える
  */
 const CHECKED_RELATIONS_MAX = 50;
+
+const NO_MENTIONS: ConnectionMentions = { titles: new Map(), codes: [], codesOmitted: false };
 
 /** つながりの操作が使う接続口。同じコードのあるノートは、検索の索引で探す */
 export interface ConnectionDeps {
@@ -39,6 +42,9 @@ export interface ConnectionQuery {
   revision: number;
   /** 起点の節の見出しのアンカー。省けばノート全体 */
   heading?: string | undefined;
+  /** 求める関係の種類と、起点から見た向き。どちらかを指定すれば、両方に合う種類のある関係だけを返す */
+  relationKinds?: readonly RelationKind[] | undefined;
+  direction?: TypedRelation['direction'] | undefined;
   /** typedRelations と relations と suggestions を合わせて返す最大の件数 */
   limit: number;
 }
@@ -61,14 +67,14 @@ export type ListConnectionsResult =
 /**
  * ノートか節のつながり（GET /notes/{id}/connections）。求めた節（heading を省けばノート全体）の種類のある関係（どちら向きも）、
  * 中から書いたリンク、候補、残りの関係（このノートへのリンクと、節を特定できないリンク）の順に、合わせて limit 件まで返す。種類のある関係は、
- * リンクと候補があれば limit の半分までにする。起点を読めるかは getNote と同じで、相手は一覧（listNotes）に並ぶ
+ * リンクと候補があれば limit の半分までにする。種類か向きを指定すれば、合う種類のある関係だけを返す。起点を読めるかは getNote と同じで、相手は一覧（listNotes）に並ぶ
  * 公開済みのノートだけ。truncated も、いま読める相手だけで数えて決める（索引に残った、もう読めないノートがあることを伝えない）。
  * 途中で起点が公開し直されると、読んだ節と新しいリンクが混ざるので、最後にいまの版を確かめ直す。閲覧としては記録しない
  */
 export async function listConnections(
   deps: ConnectionDeps,
   viewer: Viewer,
-  { id, revision, heading, limit }: ConnectionQuery,
+  { id, revision, heading, relationKinds, direction, limit }: ConnectionQuery,
 ): Promise<ListConnectionsResult> {
   const source = await getNote(deps, viewer, id);
   if (source === null) return { kind: 'not_found' };
@@ -76,11 +82,13 @@ export async function listConnections(
   const focus = connectionFocus(source, heading);
   if (focus === null) return { kind: 'heading_not_found' };
 
-  const mentions = mentionsIn(source.body, focus.range);
+  // 種類か向きを求められたら、確かめた関係だけを答える。求めていないリンクと候補で件数を埋めず、確かめていないものを混ぜない
+  const typedOnly = relationKinds !== undefined || direction !== undefined;
+  const mentions = typedOnly ? NO_MENTIONS : mentionsIn(source.body, focus.range);
   const [declared, links, backlinks, titled] = await Promise.all([
     deps.notes.listRelations(source.id, viewer.userId),
-    deps.notes.listOutgoingLinks(source.id, viewer.userId),
-    deps.notes.listBacklinks(source.id, viewer.userId),
+    typedOnly ? [] : deps.notes.listOutgoingLinks(source.id, viewer.userId),
+    typedOnly ? [] : deps.notes.listBacklinks(source.id, viewer.userId),
     deps.notes.findPublishedByTitles([...mentions.titles.keys()], viewer.userId),
   ]);
   // 書き手が確かめた関係は、リンクや候補より先に並べる。残りがあるかを知るために 1 件多く確かめる
@@ -89,7 +97,11 @@ export async function listConnections(
     viewer,
     source,
     focus,
-    declared,
+    declared.filter(
+      (d) =>
+        (relationKinds?.includes(d.relation.kind) ?? true) &&
+        (direction === undefined || d.direction === direction),
+    ),
     limit + 1,
   );
   // ほかの多くのノートから関係を付けられても、起点から書いたリンクと候補を押し出さないよう、半分は空けておく

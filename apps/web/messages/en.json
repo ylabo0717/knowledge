@@ -334,6 +334,15 @@
       }
     }
   },
+  "UnreadNotes": {
+    "count": " ({badge})",
+    "readAll": "Mark all as read",
+    "done": "{count, plural, =0 {Everything was already read.} one {Marked # note as read.} other {Marked # notes as read.}}",
+    "failed": "Couldn't mark notes as read. Check your connection and try again.",
+    "undo": "Undo",
+    "undone": "Marked as unread again.",
+    "undoFailed": "Couldn't mark the notes as unread again. Check your connection and try again."
+  },
   "FeedCheck": {
     "allUpdates": "See all updates, including minor edits",
     "undo": "Undo",

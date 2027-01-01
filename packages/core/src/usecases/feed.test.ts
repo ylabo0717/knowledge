@@ -93,6 +93,7 @@ function setup(
     findPublishedBodies: unused,
     countTags: unused,
     latestPublicLink: unused,
+    listIds: unused,
     listAuthors: unused,
     resolveLinks: unused,
     listBacklinks: unused,

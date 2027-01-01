@@ -33,6 +33,7 @@ Preconditions:
 
 - **画面の閲覧。** `$V capture views-post -X POST -H "cookie: __Host-knowledge-session=$SB" -H 'content-type: application/json' -d '{}' http://localhost:18787/api/v1/notes/<id>/views`。204。`$V sql "select channel, token_id is null, day, times from note_views"` が `web | t | <日本時間の今日> | 1`。もう一度送っても 204 で 1 行のまま、`times` が 2 になる。
 - **既読と未読。** 送る前と後で `curl -s -H "cookie: __Host-knowledge-session=$SB" 'http://localhost:18787/api/v1/notes?unread=only'` を比べると、送ったノートだけが消える。`$V sql "select count(*) from note_reads"` が 1 増える。
+- **まとめて既読。** `SB` で `PUT /api/v1/me/read-batches/<UUID>` に `{"openedAt":"<いまの日時>"}` を送ると `{"count":<未読の数>}`。同じ UUID で送り直しても同じ数。`GET /api/v1/me/unread-count` は 0 になり、`DELETE /api/v1/me/read-batches/<UUID>`（204）で元の数に戻る。間に画面の閲覧（`POST /notes/<id>/views`）を送ったノートは戻らない。どれもトークンでは 403 で、`note_views` は増えない。
 - **自分のノート。** `SA` で同じ要求を送る。204 で、行は増えない。
 - **読めない・送れない。** `SB` で非公開ノートに送ると 404。`-H "authorization: Bearer $B"` で送ると 403。認証なしは 401。`-d '{}'` と Content-Type を外すと 403（CSRF）。どれも行は増えない。
 - **トークンでの取得。** `$V capture views-get-token -H "authorization: Bearer $B" 'http://localhost:18787/api/v1/notes/<id>?format=none'` を 2 回。`channel = api` の行が 1 つで、`token_id` が bob のトークンの ID（`$V sql "select t.id from api_tokens t join users u on u.id = t.user_id where u.handle = 'bob'"`）。`SB` の Cookie での GET と、`W` での GET では行は増えない。
