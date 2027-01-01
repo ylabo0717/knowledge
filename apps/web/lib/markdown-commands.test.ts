@@ -195,7 +195,10 @@ const FIGURE = { markdown: '![図](/files/1/a.png)', url: '/files/1/a.png' };
 describe('添付を送っている間に周りを整形しても、添付は同じ文字の間に入る', () => {
   /** «» の場所で添付を待ち、command で整形してから送り終える */
   function uploadAround(input: string, select: [number, number], command: StateCommand): string {
-    let state = stateOf(input, pendingImages(t));
+    let state = stateOf(
+      input,
+      pendingImages(() => '', t),
+    );
     const at = state.selection.main.head;
     state = state.update(startImageUploads(['k'], at, at, 'input.paste')).state;
     state = state.update({ selection: { anchor: select[0], head: select[1] } }).state;
@@ -383,7 +386,10 @@ describe('候補を選ぶと Markdown を入れる', () => {
   });
 
   it('添付を送っている間に別の行に入れても、添付は同じ文字の間に入る', () => {
-    let state = stateOf('/«»\nabcdef', pendingImages(t));
+    let state = stateOf(
+      '/«»\nabcdef',
+      pendingImages(() => '', t),
+    );
     state = state.update(startImageUploads(['k'], 5, 5, 'input.paste')).state;
     state = state.update({ selection: { anchor: 1 } }).state;
     const item = insertItems(t).find((i) => i.label === 'コード') as InsertItem;

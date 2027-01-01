@@ -154,6 +154,7 @@ describe('公開の確認の「コメントを受け付ける」', () => {
           <PublishControl
             state={state}
             attachments={{ uploading: 0, failed: 0 }}
+            onShowFailed={() => {}}
             fire={(event) => {
               next = transition(state, event).state;
             }}

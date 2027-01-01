@@ -240,12 +240,15 @@ export function PublishedVersion({
 export function PublishControl({
   state,
   attachments,
+  onShowFailed,
   fire,
   renderPreview,
   coEditing,
 }: {
   state: AutosaveState;
   attachments: WaitingAttachments;
+  /** 送れなかった添付の行へ移る */
+  onShowFailed: () => void;
   fire: (event: AutosaveEvent) => void;
   renderPreview: (markdown: string) => Promise<PreviewResult>;
   /** 共同編集者として書いているか。公開先とコメントの受け付けは持ち主だけが変えられるので、選ばせない */
@@ -255,7 +258,9 @@ export function PublishControl({
   const [session, setSession] = useState<Session | null>(null);
   const editingField = useLastEditing();
   const plan = publishPlan(state.target, t);
-  const reason = publishWaitReason(state, attachments, t);
+  // 送れなかった添付は直すまで残り、その行は画面の外にあることが多いので、わけと行き先を画面に出しておく
+  const failed = attachments.failed > 0;
+  const failedId = useId();
   const note = createdNote(state);
   // 確認を閉じても送っている途中の切り替えと選んだ値を失わないよう、確認の外で持つ
   const comments = useCommentsSetting(note);
@@ -290,11 +295,15 @@ export function PublishControl({
   return (
     <>
       <Dialog open={session !== null} onOpenChange={openChange}>
-        {/* 押せないわけは、出たり消えたりしてもボタンが動かないよう、行に並べずボタンの説明にする */}
+        {/* すぐに消えるわけは、出たり消えたりしてもボタンが動かないよう、行に並べずボタンの説明にする */}
         <Tooltip
-          tip={reason}
+          tip={publishWaitReason(state, attachments, t)}
           trigger={
-            <DialogTrigger tone="primary" disabled={!canOpenPublish(state, attachments)}>
+            <DialogTrigger
+              tone="primary"
+              disabled={!canOpenPublish(state, attachments)}
+              aria-describedby={failed ? failedId : undefined}
+            >
               {plan.review === 'changes' ? (
                 <CompareIcon />
               ) : (
@@ -325,6 +334,16 @@ export function PublishControl({
           </DialogContent>
         )}
       </Dialog>
+      {failed && (
+        <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
+          <p id={failedId} className="m-0 text-danger">
+            {t('wait.failed')}
+          </p>
+          <Button size="small" onClick={onShowFailed}>
+            {t('wait.showFailed')}
+          </Button>
+        </div>
+      )}
       {session === null && state.targetChanged !== null && (
         <p role="alert" className="m-0 basis-full text-danger">
           {t('targetChanged', { open: plan.open })}

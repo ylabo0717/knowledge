@@ -84,7 +84,7 @@ class InterruptibleNotes extends MemoryNoteRepository {
   }
 }
 
-function setup(renderer?: MarkdownRenderer) {
+function setup(renderer?: Pick<MarkdownRenderer, 'render'>) {
   let minute = 0;
   const clock = { now: () => new Date(Date.UTC(2026, 11, 22, 0, minute)) };
   const users = new MemoryUserRepository();
@@ -92,7 +92,7 @@ function setup(renderer?: MarkdownRenderer) {
   const search = new MemorySearchIndex(users);
   /** 偽なら、リンクの位置を保存する前に公開したノートのように、リンクのまわりを保存しない */
   let savesLinkContexts = true;
-  const markdown: MarkdownRenderer = {
+  const markdown: Pick<MarkdownRenderer, 'render'> = {
     render: async (body, resolve) => {
       const refs: NoteLinkRef[] = linkRefsIn(body);
       const links = refs.length === 0 ? [] : await resolve.links(refs);

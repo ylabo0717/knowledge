@@ -89,6 +89,12 @@ import type { SearchAttachment, SearchTarget } from '../domain/search.js';
 import type { LoginSession } from '../domain/session.js';
 import type { SiteGuide } from '../domain/site-guide.js';
 import type { SsoConnection, SsoSettings } from '../domain/sso-server.js';
+import type {
+  Suggestion,
+  SuggestionContent,
+  SuggestionOutcome,
+  TextBlock,
+} from '../domain/suggestion.js';
 import type { Tag, TagKey, TagNameCount } from '../domain/tag.js';
 import type { TimeCondition } from '../domain/time-condition.js';
 import type { ApiToken, ApiTokenSummary, RevokedToken, TokenScope } from '../domain/token.js';
@@ -751,6 +757,11 @@ export interface NoteUpdate {
   filesWrittenBy: string | null;
   /** 更新日時。自動保存なら最終編集の時刻にもなる */
   at: Date;
+  /**
+   * この更新で下書きに入れる修正提案と、入れる人。リポジトリは同じトランザクションで、案を更新の時刻と新しいバージョン番号で applied に閉じる。
+   * 案がもう開いていなければ、ノートにも何も書かずに conflict を返す
+   */
+  applies?: { suggestionId: string; by: string } | undefined;
   history: NoteUpdateHistory;
   /** 同じトランザクションでアウトボックスに記録するイベント */
   events: DomainEvent[];
@@ -1512,6 +1523,11 @@ export interface MarkdownRenderer {
     resolve: RenderResolvers,
     options?: RenderOptions,
   ): Promise<RenderedMarkdown | null>;
+  /**
+   * 本文の段落と、文字のまま画面に出る所を、render と同じ読み方で返す（原文の順）。
+   * requestedBy は頼んだ人の ID で、render の RenderResolvers と同じく順番に使う。変換しきれなければ、render と同じく null
+   */
+  textBlocks(markdown: string, requestedBy: string): Promise<TextBlock[] | null>;
 }
 
 export interface RenderOptions {
@@ -1520,6 +1536,70 @@ export interface RenderOptions {
    * ノートの本文と同じページに並べるコメントで、id を重ねないために使う。headings と linkContexts のアンカーには付けない
    */
   idPrefix?: string;
+}
+
+/* ---------- 修正提案 ---------- */
+
+/** 修正提案を足すか閉じるときに、ロックした行で読んだノート */
+export type NoteForSuggestion = Pick<
+  NoteForUpdate,
+  'ownerId' | 'coEditors' | 'deletedAt' | 'version'
+>;
+
+/** 新しい修正提案。出した人と名前は、トークンから決まる */
+export type NewSuggestion = Pick<
+  Suggestion,
+  'id' | 'reason' | 'category' | 'priority' | 'evidence' | 'baseVersion' | 'createdAt'
+> & { tokenId: string };
+
+/** 修正提案を足すかを決めるための、そのノートにもうある案 */
+export interface ExistingSuggestions {
+  /** 中身（種類・指す所・替える文）がすべて同じ案。出した側と状態は問わない */
+  same: Suggestion[];
+  /** 開いている案の数 */
+  open: number;
+}
+
+/**
+ * 下書きへの修正提案の保存。ID の形が正しくなければ、ない案として扱う。
+ * applied に閉じるのは、下書きと同じトランザクションで書くため、NoteRepository の update（NoteUpdate の applies）だけ
+ */
+export interface SuggestionRepository {
+  /**
+   * ノートの行をロックし、そのノート（なければ null）と、もうある案を渡して decide に決めさせる。
+   * NewSuggestion なら content の案を足して返し、ほかなら何も書かずにそれを返す。同じノートの案と下書きの書き込みは 1 件ずつ進む
+   */
+  create<R extends { kind: string }>(
+    noteId: string,
+    content: SuggestionContent,
+    decide: (note: NoteForSuggestion | null, existing: ExistingSuggestions) => NewSuggestion | R,
+  ): Promise<Suggestion | R>;
+  /**
+   * ノートの行をロックし、そのノートと案（なければ null）を渡して decide に決めさせる。
+   * 閉じ方を返したら案を閉じて返し、ほかなら何も書かずにそれを返す。閉じるのは開いている案だけにする（decide が確かめる）
+   */
+  close<R extends { kind: string }>(
+    noteId: string,
+    id: string,
+    decide: (
+      note: NoteForSuggestion | null,
+      suggestion: Suggestion | null,
+    ) => SuggestionClosing | R,
+  ): Promise<Suggestion | R>;
+  find(noteId: string, id: string): Promise<Suggestion | null>;
+  /** ノートの開いている案を、足した順にすべて返す。tokenId を渡すと、そのトークンが出したものだけ */
+  listOpen(noteId: string, tokenId: string | null): Promise<Suggestion[]>;
+  /** ノートの閉じた案を、閉じた日時の新しい順（同じなら ID の大きい順）に limit 件まで返す。tokenId は listOpen と同じ */
+  listClosed(noteId: string, tokenId: string | null, limit: number): Promise<Suggestion[]>;
+  /** noteId の案をすべて消す（ノートを完全に消したとき）。なければ何もしない */
+  removeAll(noteId: string): Promise<void>;
+}
+
+/** 修正提案の、下書きに入れない閉じ方 */
+export interface SuggestionClosing {
+  outcome: Exclude<SuggestionOutcome, 'applied'>;
+  by: string;
+  at: Date;
 }
 
 /* ---------- 使い方 ---------- */

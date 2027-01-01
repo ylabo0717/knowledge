@@ -109,14 +109,24 @@ describe('API のエラーの説明', () => {
       else if (!['UNAUTHORIZED', 'RECENT_LOGIN_REQUIRED', 'PAYLOAD_TOO_LARGE'].includes(code))
         expect(messages).toContain(shown);
     }
-    expect(missing.sort()).toEqual([
+    // 修正提案を下書きに入れるか見送るときのエラー。その操作を呼ぶ画面を作るときに、文言を足してここから除く
+    const beforeScreen = [
+      'PARAGRAPHS_UNAVAILABLE',
+      'SUGGESTION_CLOSED',
+      'SUGGESTION_NOT_FOUND',
+      'SUGGESTION_OUTDATED',
+    ];
+    expect(missing.filter((code) => !beforeScreen.includes(code)).sort()).toEqual([
       // どれも、AI やスクリプトの要求だけに起きるか、画面が文を出さずに扱う
       'BODY_TOO_LARGE',
       'HEADINGS_UNAVAILABLE',
       'HEADING_NOT_FOUND',
       'NOT_READY',
+      'ORIGINAL_NOT_PLAIN',
+      'PARAGRAPH_TOO_LONG',
       'PRECONDITION_REQUIRED',
       'RELATIONS_REFUSED',
+      'REPLACEMENT_NOT_PLAIN',
       'REVISION_CHANGED',
       'SECRETS_FOUND',
       'SECRETS_REFUSED',
@@ -124,6 +134,7 @@ describe('API のエラーの説明', () => {
       'TEXT_NOT_UNIQUE',
       'TOO_MANY_OPERATION_REQUESTS',
       'TOO_MANY_RELATIONS',
+      'TOO_MANY_SUGGESTIONS',
       'UPLOAD_URL_NOT_FOUND',
     ]);
   });

@@ -43,6 +43,7 @@ import { remarkContainerBlock } from './container-block.ts';
 import { remarkEscapedMarks, remarkRestoreMarks } from './escaped-marks.ts';
 import { remarkMathText } from './math-text.ts';
 import { rehypeMermaid } from './mermaid.ts';
+import { paragraphsIn, remarkKeepChildren, type TextBlock } from './text-blocks.ts';
 import { remarkWikiLinkSyntax, titleOf, type WikiLink } from './wiki-link.ts';
 
 /**
@@ -1486,20 +1487,18 @@ export function attachmentLinks(markdown: string, origin: string): AttachmentLin
   return links.sort((a, b) => (a.range?.from ?? -1) - (b.range?.from ?? -1));
 }
 
-export async function renderNote(
-  markdown: string,
-  options: RenderOptions = {},
-): Promise<RenderResult> {
-  const collected: Collected = {
-    links: [],
-    excerpt: '',
-    linkContexts: new Map(),
-    mentions: [],
-    mentionedUsers: new Map(),
-    afterNumbers: new Set(),
-  };
-  const headings: Heading[] = [];
-  const file = await noteParser()
+const emptyCollected = (): Collected => ({
+  links: [],
+  excerpt: '',
+  linkContexts: new Map(),
+  mentions: [],
+  mentionedUsers: new Map(),
+  afterNumbers: new Set(),
+});
+
+/** 本文を、このサービスの記法で読んで無害化した HTML の木にするまで */
+function noteTree(options: RenderOptions, collected: Collected) {
+  return noteParser()
     .use(remarkEscapedMarks)
     .use(remarkUrlSchemes)
     .use(remarkWikiLinks(options, collected))
@@ -1512,7 +1511,39 @@ export async function renderNote(
     .use(remarkLineBreaks)
     .use(remarkExpansionGuard)
     .use(remarkRehype)
-    .use(rehypeSanitize, schema)
+    .use(rehypeSanitize, schema);
+}
+
+/**
+ * 本文の段落（原文の順）と、そのまま画面に出る所。公開するときと同じ読み方で、画面と違う所を文字と見なさない。
+ * リンク先は解決しない（どこが文字かは、リンク先の有無によらない）
+ */
+export function textBlocks(markdown: string): TextBlock[] {
+  const headings: Heading[] = [];
+  const kept = new Map();
+  const note = noteTree({}, emptyCollected())
+    .use(rehypeHeadingAnchors(headings))
+    .use(remarkKeepChildren, kept);
+  const tree = note.parse(markdown);
+  const paragraphs = paragraphsIn(tree, markdown, kept);
+  // 見出しの文字は、公開するときと同じ手順で見出しだけを変換して読む。参照の形のリンクと画像には定義が要る
+  const parts = tree.children.filter(({ type }) => type === 'heading' || type === 'definition');
+  note.runSync({ ...tree, children: parts });
+  let next = 0;
+  return paragraphs.map((paragraph) => {
+    while ((headings[next]?.offset ?? Number.POSITIVE_INFINITY) < paragraph.range.start) next++;
+    const heading = headings[next - 1]?.text ?? '';
+    return { heading: heading.trim() === '' ? null : heading, ...paragraph };
+  });
+}
+
+export async function renderNote(
+  markdown: string,
+  options: RenderOptions = {},
+): Promise<RenderResult> {
+  const collected = emptyCollected();
+  const headings: Heading[] = [];
+  const file = await noteTree(options, collected)
     .use(rehypeNoteLinks(collected))
     .use(rehypeHeadingAnchors(headings))
     .use(rehypeNoteCardSlots)

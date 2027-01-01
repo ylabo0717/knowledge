@@ -88,6 +88,7 @@ const show = (
         <PublishControl
           state={state}
           attachments={{ uploading: 0, failed: 0 }}
+          onShowFailed={() => {}}
           fire={fire}
           renderPreview={renderPreview}
           coEditing={coEditing}

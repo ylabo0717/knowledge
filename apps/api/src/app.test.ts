@@ -230,6 +230,14 @@ describe('API', () => {
       likesOf: untouched,
       removeAll: untouched,
     },
+    suggestions: {
+      create: untouched,
+      close: untouched,
+      find: untouched,
+      listOpen: untouched,
+      listClosed: untouched,
+      removeAll: untouched,
+    },
     notifications: {
       add: untouched,
       listNotifiedLinks: untouched,
@@ -403,7 +411,7 @@ describe('API', () => {
     webReaderSecret: 'untouched',
     version: 'dev',
     webOrigin: 'https://knowledge.example.com',
-    markdown: { render: untouched },
+    markdown: { render: untouched, textBlocks: untouched },
     secrets: { scan: untouched },
   };
   const app = createApp(deps);
@@ -472,7 +480,7 @@ describe('API', () => {
       );
     });
 
-    it('ノート、本、コメント、アイコンの対象の操作だけが If-Match を受け取り、必須と示す', async () => {
+    it('ノートと下書きへの修正提案、本、コメント、アイコンの対象の操作だけが If-Match を受け取り、必須と示す', async () => {
       const { operations, namesOf } = await readDocument();
       const names = [
         'DELETE /books/{id}',
@@ -484,6 +492,8 @@ describe('API', () => {
         'PATCH /notes/{id}',
         'PATCH /notes/{id}/draft/relations',
         'PATCH /notes/{id}/draft/section',
+        'POST /notes/{id}/edit-suggestions',
+        'POST /notes/{id}/edit-suggestions/{suggestionId}/apply',
         'POST /notes/{id}/publish',
         'POST /notes/{id}/revisions/{number}/restore',
         'PUT /me/avatar',
@@ -528,6 +538,8 @@ describe('API', () => {
         'POST /me/notes.zip',
         'POST /me/tokens',
         'POST /me/tokens/{tokenId}/revert',
+        'POST /notes/{id}/edit-suggestions/{suggestionId}/apply',
+        'POST /notes/{id}/edit-suggestions/{suggestionId}/close',
         'POST /notes/{id}/takeover',
         'POST /notes/{id}/views',
         'POST /operation-requests/{id}/approve',
@@ -546,6 +558,10 @@ describe('API', () => {
       expect(securityIs([{ bearerAuth: [] }, { sessionCookie: [] }])).toEqual(['GET /me']);
       expect(securityIs([{ bearerAuth: ['notes:draft'] }])).toEqual([
         'POST /attachments/upload-urls',
+      ]);
+      expect(securityIs([{ bearerAuth: ['notes:suggest'] }])).toEqual([
+        'POST /notes/{id}/edit-suggestions',
+        'POST /notes/{id}/edit-suggestions/{suggestionId}/withdraw',
       ]);
       expect(securityIs([{ bearerAuth: ['notes:read'] }])).toEqual([
         'POST /download-urls',

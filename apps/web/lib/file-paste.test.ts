@@ -30,18 +30,18 @@ const keys = () => {
 
 describe('planFilePaste', () => {
   it('ファイルがなければ null（文字の貼り付けなど、エディターの既定の動きに任せる）', () => {
-    expect(planFilePaste([], keys(), 100, wordsIn('BodyEditor'))).toBeNull();
+    expect(planFilePaste([], keys(), 100, [], wordsIn('BodyEditor'))).toBeNull();
   });
 
   it('画像もそのほかのファイルも、ファイルごとに違う key を付けて送る', () => {
     const a = file('a.png', 'image/png');
     const memo = file('memo.txt', 'text/plain');
     const b = file('b.pdf', 'application/pdf');
-    expect(planFilePaste([a, memo, b], keys(), 100, wordsIn('BodyEditor'))).toEqual({
+    expect(planFilePaste([a, memo, b], keys(), 100, [], wordsIn('BodyEditor'))).toEqual({
       uploads: [
-        { file: a, key: 'k1' },
-        { file: memo, key: 'k2' },
-        { file: b, key: 'k3' },
+        { file: a, name: 'a.png', key: 'k1' },
+        { file: memo, name: 'memo.txt', key: 'k2' },
+        { file: b, name: 'b.pdf', key: 'k3' },
       ],
       rejected: [],
     });
@@ -50,8 +50,8 @@ describe('planFilePaste', () => {
   it('空のファイルは名前を示して選び直しを促し、一緒に選んだ資料は送る', () => {
     const empty = file('差し替え.pdf', 'application/pdf', 0);
     const pdf = file('資料.pdf', 'application/pdf', 1);
-    expect(planFilePaste([empty, pdf], keys(), 100, wordsIn('BodyEditor'))).toEqual({
-      uploads: [{ file: pdf, key: 'k1' }],
+    expect(planFilePaste([empty, pdf], keys(), 100, [], wordsIn('BodyEditor'))).toEqual({
+      uploads: [{ file: pdf, name: '資料.pdf', key: 'k1' }],
       rejected: [
         { reason: 'empty', message: '「差し替え.pdf」は空です。ファイルを選び直してください。' },
       ],
@@ -70,14 +70,15 @@ describe('planFilePaste', () => {
       ],
       keys(),
       21,
+      [],
       wordsIn('BodyEditor'),
     );
     const why =
       'はサイズが大きすぎます。アップロードできるのは、画像は 20 MB、そのほかのファイルは 21 MB までです。';
     expect(plan).toEqual({
       uploads: [
-        { file: max, key: 'k1' },
-        { file: pdf, key: 'k2' },
+        { file: max, name: 'max.png', key: 'k1' },
+        { file: pdf, name: '資料.pdf', key: 'k2' },
       ],
       rejected: [
         { reason: 'tooLarge', message: `「大きい.png」${why}` },
@@ -92,6 +93,7 @@ describe('planFilePaste', () => {
         [file('a.png', 'image/png', IMAGE_MAX_BYTES + 1)],
         keys(),
         100,
+        [],
         wordsIn('BodyEditor'),
       ),
     ).toEqual({
@@ -201,7 +203,10 @@ describe('filesTarget', () => {
     ['4 件を送り終えてから', 4, false],
     ['4 件の送信中に', 4, true],
   ] as const)('%s追加しても、6 件を選んだ順に改行で区切る', (_, count, pending) => {
-    let state = stateOf('«»', pendingImages(wordsIn('BodyEditor')));
+    let state = stateOf(
+      '«»',
+      pendingImages(() => '', wordsIn('BodyEditor')),
+    );
     const names = ['1.pdf', '2.csv', '3.txt', '資料 (旧版) [北].pdf', '同名.pdf', '同名.pdf'];
     const links = names.map((filename, i) =>
       attachmentMarkdown({
@@ -241,7 +246,10 @@ describe('filesTarget', () => {
         ['a', 'b'],
         ['b', 'a'],
       ]) {
-        let state = stateOf(input, pendingImages(wordsIn('BodyEditor')));
+        let state = stateOf(
+          input,
+          pendingImages(() => '', wordsIn('BodyEditor')),
+        );
         for (const key of ['a', 'b']) {
           const untouched = key === 'a' && state.selection.main.empty;
           const { at, to, prefix } = filesTarget(state, untouched ? null : state.selection.main);
@@ -265,7 +273,10 @@ describe('filesTarget', () => {
   it.each([true, false])(
     '先の添付を取り消しても区切りを残さない（先に失敗したか %s）',
     (failed) => {
-      let state = stateOf('前«»後', pendingImages(wordsIn('BodyEditor')));
+      let state = stateOf(
+        '前«»後',
+        pendingImages(() => '', wordsIn('BodyEditor')),
+      );
       for (const key of ['a', 'b']) {
         const { at, to, prefix } = filesTarget(state, state.selection.main);
         state = state.update(startImageUploads([key], at, to, 'input', prefix)).state;
@@ -292,7 +303,10 @@ describe('filesTarget', () => {
   ])(
     '添付の直後は引用や表の区切りを使い、普通のリンクの後ろは変えない（%s）',
     (input, expected) => {
-      let state = stateOf(input, pendingImages(wordsIn('BodyEditor')));
+      let state = stateOf(
+        input,
+        pendingImages(() => '', wordsIn('BodyEditor')),
+      );
       const { at, to, prefix, separator } = filesTarget(state, state.selection.main);
       state = state.update(startImageUploads(['b'], at, to, 'input', prefix)).state;
       state = state.update(

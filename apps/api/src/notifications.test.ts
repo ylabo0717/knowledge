@@ -22,6 +22,7 @@ import {
   MemorySessionRepository,
   MemorySettingGroupRepository,
   MemorySiteSettingsRepository,
+  MemorySuggestionRepository,
   MemoryUsageEventRepository,
   MemoryUsageStatsRepository,
   MemoryUserRepository,
@@ -64,6 +65,7 @@ function setup() {
     bookmarks: new MemoryBookmarkRepository(),
     follows: new MemoryFollowRepository(users),
     comments: new MemoryCommentRepository(users),
+    suggestions: new MemorySuggestionRepository(users, notes),
     notifications,
     views: new MemoryNoteViewRepository(),
     users,
@@ -98,6 +100,7 @@ function setup() {
     version: 'dev',
     webOrigin: 'https://knowledge.example.com',
     markdown: {
+      textBlocks: async () => [],
       // 本文の @ユーザー名 を読み、行を一文とする
       render: async (markdown, resolve) => {
         const handles = [...markdown.matchAll(/@([a-z]+)/g)].map((m) => m[1] ?? '');

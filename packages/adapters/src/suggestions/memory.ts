@@ -1,0 +1,111 @@
+import { isDeepStrictEqual } from 'node:util';
+import type {
+  ExistingSuggestions,
+  NewSuggestion,
+  NoteForSuggestion,
+  Suggestion,
+  SuggestionClosing,
+  SuggestionContent,
+  SuggestionRepository,
+} from '@knowledge/core';
+import type { MemoryNoteRepository } from '../notes/memory.js';
+import type { MemoryUserRepository, SuggestionRow } from '../users/memory.js';
+
+/** メモリーに持つ修正提案。テストや手元の試行で使う */
+export class MemorySuggestionRepository implements SuggestionRepository {
+  private readonly rows: SuggestionRow[];
+
+  constructor(
+    private readonly users: MemoryUserRepository,
+    private readonly notes: Pick<MemoryNoteRepository, 'forSuggestion'>,
+  ) {
+    this.rows = users.suggestions;
+  }
+
+  async create<R extends { kind: string }>(
+    noteId: string,
+    content: SuggestionContent,
+    decide: (note: NoteForSuggestion | null, existing: ExistingSuggestions) => NewSuggestion | R,
+  ): Promise<Suggestion | R> {
+    const all = this.from(noteId, null);
+    const decided = decide(this.notes.forSuggestion(noteId), {
+      same: all.filter((suggestion) => isDeepStrictEqual(suggestion.content, content)),
+      open: all.filter(({ status }) => status === 'open').length,
+    });
+    if ('kind' in decided) return decided;
+    const row: SuggestionRow = {
+      ...decided,
+      noteId,
+      content: structuredClone(content),
+      status: 'open',
+      closedBy: null,
+      closedAt: null,
+      appliedVersion: null,
+    };
+    this.rows.push(row);
+    return this.toSuggestion(row);
+  }
+
+  async close<R extends { kind: string }>(
+    noteId: string,
+    id: string,
+    decide: (
+      note: NoteForSuggestion | null,
+      suggestion: Suggestion | null,
+    ) => SuggestionClosing | R,
+  ): Promise<Suggestion | R> {
+    const row = this.byId(noteId, id);
+    const decided = decide(this.notes.forSuggestion(noteId), row ? this.toSuggestion(row) : null);
+    if ('kind' in decided) return decided;
+    if (row === undefined) throw new Error(`ない修正提案 ${id} を閉じようとした`);
+    if (row.status === 'open') {
+      Object.assign(row, { status: decided.outcome, closedBy: decided.by, closedAt: decided.at });
+    }
+    return this.toSuggestion(row);
+  }
+
+  async find(noteId: string, id: string): Promise<Suggestion | null> {
+    const row = this.byId(noteId, id);
+    return row ? this.toSuggestion(row) : null;
+  }
+
+  async listOpen(noteId: string, tokenId: string | null): Promise<Suggestion[]> {
+    return this.from(noteId, tokenId)
+      .filter(({ status }) => status === 'open')
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1));
+  }
+
+  async listClosed(noteId: string, tokenId: string | null, limit: number): Promise<Suggestion[]> {
+    const time = ({ closedAt }: Suggestion) => closedAt?.getTime() ?? 0;
+    return this.from(noteId, tokenId)
+      .filter(({ status }) => status !== 'open')
+      .sort((a, b) => time(b) - time(a) || (a.id < b.id ? 1 : -1))
+      .slice(0, limit);
+  }
+
+  async removeAll(noteId: string): Promise<void> {
+    const kept = this.rows.filter((row) => row.noteId !== noteId);
+    this.rows.splice(0, this.rows.length, ...kept);
+  }
+
+  private byId(noteId: string, id: string): SuggestionRow | undefined {
+    return this.rows.find(
+      (row) => row.id === id.toLowerCase() && row.noteId === noteId.toLowerCase(),
+    );
+  }
+
+  private from(noteId: string, tokenId: string | null): Suggestion[] {
+    return this.rows
+      .filter((row) => row.noteId === noteId && (tokenId === null || row.tokenId === tokenId))
+      .map((row) => this.toSuggestion(row));
+  }
+
+  private toSuggestion({ tokenId, ...row }: SuggestionRow): Suggestion {
+    const token = [...this.users.tokens.values()].find(({ id }) => id === tokenId);
+    if (token === undefined) throw new Error(`修正提案を出したトークン ${tokenId} がない`);
+    return structuredClone({
+      ...row,
+      origin: { kind: 'token' as const, userId: token.userId, tokenId, tokenName: token.name },
+    });
+  }
+}

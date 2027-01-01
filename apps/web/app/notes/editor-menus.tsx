@@ -44,7 +44,13 @@ import {
   type TableOffer,
   tableOffer,
 } from '../../lib/paste-commands';
-import { pendingMark, replacing, samePending } from '../../lib/pending-images';
+import {
+  buttonSide,
+  type NameOf,
+  pendingMark,
+  replacing,
+  samePending,
+} from '../../lib/pending-images';
 import { HANDLE_SPACE, visibleArea } from '../../lib/selection-place';
 import { treeGrew, treeSoFar, treeUpTo } from '../../lib/syntax-tree';
 import { readTableSource, type TableSource } from '../../lib/table-grid';
@@ -289,6 +295,7 @@ interface EditableKind {
  */
 export function editImageButtons(
   edit: { diagram: (image: BodyImage) => void; photo: (image: BodyImage) => void },
+  nameOf: NameOf,
   t: Words<'BodyEditor'>,
 ): Extension {
   const kinds: EditableKind[] = [
@@ -304,8 +311,12 @@ export function editImageButtons(
     kinds.flatMap((kind) =>
       kind.find(view.state, from, to).map((image) => {
         const waiting = replacing(view.state, image);
-        const widget = waiting ? pendingMark(waiting, t) : new EditImageButton(kind, image.url);
-        return Decoration.widget({ widget, side: 1 }).range(image.at);
+        const widget = waiting
+          ? pendingMark(waiting, nameOf, t)
+          : new EditImageButton(kind, image.url);
+        return Decoration.widget({ widget, side: buttonSide(view.state, image.at) }).range(
+          image.at,
+        );
       }),
     ),
   );
@@ -399,7 +410,7 @@ export function toggleEmbedButtons(t: Words<'BodyEditor'>): Extension {
           file.separate ? 'file.separate' : file.embedded ? 'file.card' : 'file.embed',
           t,
         ),
-        side: 1,
+        side: buttonSide(view.state, file.to),
       }).range(file.to),
     ),
   );
