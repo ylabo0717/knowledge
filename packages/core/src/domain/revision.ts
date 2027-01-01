@@ -56,6 +56,11 @@ export interface NewRevision {
   agentRevision: number | null;
 }
 
+/** AI が編集した下書きを複製してできた版か。人がふつうに書いた版は、ほかの版の番号を引き継ぐ */
+export const copiesAgentEdits = (
+  revision: Pick<NewRevision, 'number' | 'authorType' | 'agentRevision'>,
+): boolean => revision.authorType === 'human' && revision.agentRevision === revision.number;
+
 /** 版の一覧に並べる版 */
 export interface RevisionSummary {
   number: number;

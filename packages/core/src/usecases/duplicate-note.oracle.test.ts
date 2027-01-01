@@ -1,5 +1,6 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import type { NoteDraft, Viewer } from '../domain/note.js';
+import { copiesAgentEdits } from '../domain/revision.js';
 import type { NoteCreation, NoteCreationResult } from '../ports/index.js';
 import { duplicateNote } from './notes.js';
 
@@ -119,6 +120,7 @@ async function duplicate(history: History) {
       at: at.getTime(),
       history: first.kind,
       agentRevision: first.kind === 'revision' ? first.revision.agentRevision : null,
+      copied: first.kind === 'revision' && copiesAgentEdits(first.revision),
       author: first.kind === 'revision' ? first.revision.authorType : null,
       events: events.map(({ type }) => type),
     })),
@@ -142,7 +144,7 @@ const answerOf = (history: History) => {
 
 oracleProperty({
   id: 'duplicate-note',
-  owns: ['src/usecases/notes.ts#duplicateNote'],
+  owns: ['src/usecases/notes.ts#duplicateNote', 'src/domain/revision.ts#copiesAgentEdits'],
   law: {
     statement:
       '複製できるのは、ゴミ箱にない自分のノートだけ。下書きの内容・公開範囲・読める人と、本文にあるファイルを書き入れた人をそのまま引き継いだ、関係のない新しい下書きを 1 つだけ作る。公開していない AI の編集があるときだけ、その印を持つ版も作る。送り直しでは作らず、先に作った複製を返す。',
@@ -174,6 +176,7 @@ oracleProperty({
                     ? 'empty'
                     : 'session',
                 agentRevision: history.agent ? 1 : null,
+                copied: history.agent,
                 author: history.agent ? 'human' : null,
                 events: history.agent ? ['note.revision_created'] : [],
                 idempotency: { key: 'k', fingerprint: 'same' },
