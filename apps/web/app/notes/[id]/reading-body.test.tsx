@@ -2,7 +2,7 @@
 
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
 import { ReadingBody } from './reading-body';
 
@@ -211,4 +211,57 @@ it('3点の図で、画像とソースのコピー、拡大の操作名がそれ
       `図 ${number} を拡大`,
     ]),
   );
+});
+
+describe('拡大したまま前後の図へ移る', () => {
+  const photo = (name: string) =>
+    `<p><img src="/files/1/${name}.png" alt="${name}" width="640" height="480"></p>`;
+  const open = async (...names: string[]) => {
+    vi.stubGlobal('fetch', async () => new Response());
+    await show(names.map(photo).join(''));
+    await act(async () => document.querySelector<HTMLElement>('.figure-zoom > button')?.click());
+  };
+  const dialog = () => document.querySelector('[role="dialog"]');
+  const button = (name: string) =>
+    [...(dialog()?.querySelectorAll('button') ?? [])].find((b) => b.textContent === name);
+  const arrow = (init: KeyboardEventInit = {}) =>
+    act(async () =>
+      dialog()
+        ?.querySelector('section')
+        ?.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, ...init }),
+        ),
+    );
+
+  it('図が 1 つなら、前後へ移るボタンも何枚目かも出さない', async () => {
+    await open('電源');
+    expect(button('次へ')).toBeUndefined();
+    expect(dialog()?.textContent).not.toContain('1 / 1');
+  });
+
+  it('次の図でも、いま読めるかを確かめてから出す', async () => {
+    await open('電源', '完了');
+    const fetched = vi.fn(async () => new Response(null, { status: 404 }));
+    vi.stubGlobal('fetch', fetched);
+    await act(async () => button('次へ')?.click());
+    expect(fetched).toHaveBeenCalledWith(
+      expect.stringMatching(/完了|%E5%AE%8C%E4%BA%86/),
+      expect.objectContaining({ method: 'HEAD', cache: 'no-store' }),
+    );
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain('表示できません');
+  });
+
+  it('拡大して横に隠れている間は、矢印のキーを図を送るのに残す。修飾キーと一緒のときも移らない', async () => {
+    await open('電源', '完了');
+    const area = dialog()?.querySelector('section');
+    if (!area) throw new Error('図の枠がない');
+    Object.defineProperty(area, 'scrollWidth', { value: 900, configurable: true });
+    await arrow();
+    expect(dialog()?.querySelector('h2')?.textContent).toBe('電源');
+    Reflect.deleteProperty(area, 'scrollWidth');
+    await arrow({ altKey: true });
+    expect(dialog()?.querySelector('h2')?.textContent).toBe('電源');
+    await arrow();
+    expect(dialog()?.querySelector('h2')?.textContent).toBe('完了');
+  });
 });

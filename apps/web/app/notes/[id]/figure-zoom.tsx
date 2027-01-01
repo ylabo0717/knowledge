@@ -1,19 +1,27 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '../../../components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogTitle } from '../../../components/ui/dialog';
-import { MaximizeIcon, ZoomInIcon, ZoomOutIcon } from '../../../components/ui/icons';
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  MaximizeIcon,
+  ZoomInIcon,
+  ZoomOutIcon,
+} from '../../../components/ui/icons';
 import {
   fitScale,
   keepCenter,
   type Size,
   scaleOf,
+  swipeStep,
   type Zoom,
   zoomIn,
   zoomOut,
 } from '../../../lib/figure-zoom';
+import { hiddenSides } from '../../../lib/scroll-area';
 import { actions, alert, hint } from '../../styles';
 
 /** 拡大して見せる図。画像は本文と同じ URL で読み、Mermaid の図は本文の SVG（公開時に無害化したもの）を写す */
@@ -30,22 +38,30 @@ export interface ZoomTarget {
   /** 図の実寸 */
   natural: Size;
   figure: ZoomFigure;
+  /** 本文の図のうち何番目か（0 から） */
+  index: number;
+  /** 本文の図の数 */
+  count: number;
 }
 
 /**
  * 本文の図を拡大して見るダイアログ。画面いっぱいに図を出し、「拡大」「縮小」「全体を表示」で倍率を選ぶ（ピンチの動作に頼らない）。
  * 開いたときは全体表示。図の枠は矢印のキーとタッチで縦横に送れ、倍率を変えても枠の真ん中に見えていた所を保つ。
+ * 本文に図がいくつもあれば、開いたまま前後の図へ移れる（ボタン、左右の矢印のキー、指の横の動き）。拡大して図が横に隠れている間は、矢印のキーと指は図を送るのに使う。
  * 代替文（題と画像の alt）とキャプションを本文と同じに出す。画像は開くたびにいま読めるかを確かめ、読めなくなっていれば出さない
  */
 export function FigureZoom({
   target,
   open,
   onOpenChange,
+  onMove,
   onClosed,
 }: {
   target: ZoomTarget | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** by 枚先の図へ移る。端より先なら何もしない */
+  onMove: (by: -1 | 1) => void;
   /** 閉じ終えたとき。本文の図をもとの高さに見せる */
   onClosed: () => void;
 }) {
@@ -63,20 +79,27 @@ export function FigureZoom({
             </span>
           </DialogTitle>
           {/* 閉じると中身ごと消えるので、開くたびに倍率と送り位置は初めから */}
-          <ZoomView target={target} />
+          <ZoomView target={target} onMove={onMove} />
         </DialogContent>
       )}
     </Dialog>
   );
 }
 
-function ZoomView({ target }: { target: ZoomTarget }) {
+function ZoomView({ target, onMove }: { target: ZoomTarget; onMove: (by: -1 | 1) => void }) {
   const t = useTranslations('Figure');
   const area = useRef<HTMLElement>(null);
   const [zoom, setZoom] = useState<Zoom>('fit');
   const [areaSize, setAreaSize] = useState<Size | null>(null);
   // 画像は開くたびに、いま読めるかを API に確かめてから出す（本文を開いたあとに読めなくなった添付を、ブラウザーが覚えた画像で見せない）
   const [image, setImage] = useState<'checking' | 'readable' | 'unavailable'>('checking');
+  const [seen, setSeen] = useState(target);
+  // ほかの図へ移ったら、倍率と確かめた結果だけを初めに戻す。部品ごと作り直すと、押した「次へ」からフォーカスが外れる
+  if (seen !== target) {
+    setSeen(target);
+    setZoom('fit');
+    setImage('checking');
+  }
   useEffect(() => {
     if (target.figure.kind !== 'image') return;
     const stop = new AbortController();
@@ -135,8 +158,21 @@ function ZoomView({ target }: { target: ZoomTarget }) {
   const larger = ready ? zoomIn(zoom, fit) : null;
   const smaller = ready ? zoomOut(zoom, fit) : null;
 
+  /** 図が横に隠れていれば、指とキーの横の動きは図を送るのに使う */
+  const pans = () => area.current !== null && hiddenSides(area.current).length > 0;
+  const keyMove = (event: KeyboardEvent) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const by = { ArrowLeft: -1 as const, ArrowRight: 1 as const }[event.key];
+    if (by === undefined || pans()) return;
+    event.preventDefault();
+    onMove(by);
+  };
+  // 指を 1 本だけ置いた所。2 本目を置くか、ページごと拡大していれば、払う動きではない
+  const touch = useRef<{ x: number; y: number } | null>(null);
+
   return (
-    <>
+    // biome-ignore lint/a11y/noStaticElementInteractions: 中のどこにフォーカスがあっても、左右の矢印のキーで前後の図へ移る
+    <div className="contents" onKeyDown={keyMove}>
       <figure className="m-0 grid min-h-0 grid-rows-[minmax(0,1fr)_auto] gap-2">
         {/* 図を送る枠。フォーカスして矢印のキーで送れる。図が枠より小さければ真ん中に置く（大きければ余白は 0 になり、端まで送れる） */}
         <section
@@ -145,6 +181,24 @@ function ZoomView({ target }: { target: ZoomTarget }) {
           // biome-ignore lint/a11y/noNoninteractiveTabindex: 送れる枠をキーで送るため
           tabIndex={0}
           className="grid overflow-auto overscroll-contain rounded-control bg-subtle-bg"
+          onTouchStart={({ touches }) => {
+            const first = touches[0];
+            const single = touches.length === 1 && !pans();
+            const zoomed = (window.visualViewport?.scale ?? 1) > 1;
+            touch.current =
+              first && single && !zoomed ? { x: first.clientX, y: first.clientY } : null;
+          }}
+          onTouchEnd={({ changedTouches }) => {
+            const last = changedTouches[0];
+            const from = touch.current;
+            touch.current = null;
+            if (from === null || last === undefined) return;
+            const by = swipeStep(from, { x: last.clientX, y: last.clientY });
+            if (by !== 0) onMove(by);
+          }}
+          onTouchCancel={() => {
+            touch.current = null;
+          }}
         >
           {shown !== null &&
             (target.figure.kind === 'image' ? (
@@ -201,10 +255,31 @@ function ZoomView({ target }: { target: ZoomTarget }) {
         <span role="status" className={`${hint} tabular-nums`}>
           {ready && scale !== null ? `${Math.round(scale * 100)}%` : ''}
         </span>
-        <div className="ml-auto">
+        {target.count > 1 && (
+          // 狭い画面では、倍率のボタンの上の行に置く
+          <div className="flex items-center gap-3 max-sm:order-first max-sm:basis-full max-sm:justify-center sm:mx-auto">
+            <Button size="small" disabled={target.index === 0} onClick={() => onMove(-1)}>
+              <ArrowLeftIcon />
+              {t('previous')}
+            </Button>
+            <span role="status" className={`${hint} tabular-nums`}>
+              {t('position', { number: target.index + 1, count: target.count })}
+              <span className="sr-only"> {target.title}</span>
+            </span>
+            <Button
+              size="small"
+              disabled={target.index === target.count - 1}
+              onClick={() => onMove(1)}
+            >
+              <span>{t('next')}</span>
+              <ArrowRightIcon />
+            </Button>
+          </div>
+        )}
+        <div className="ml-auto sm:ml-0">
           <DialogClose>{t('close')}</DialogClose>
         </div>
       </div>
-    </>
+    </div>
   );
 }

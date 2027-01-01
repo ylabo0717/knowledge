@@ -49,8 +49,8 @@ export function ReadingBody({
   // 押したときに読むので、描き直しで付け直さないよう ref に置く
   const previewsById = useRef(new Map<string, LinkPreview>());
   previewsById.current = new Map(previews.map((p) => [p.id, p]));
-  // 拡大を開いたときの「拡大」のボタンの高さ。閉じたあと、図を同じ高さに見せる
-  const openedAt = useRef(0);
+  // 拡大を開いたときの「拡大」のボタンと、その高さ。閉じたあと、図を同じ高さに見せる
+  const openedAt = useRef<{ trigger: HTMLElement; top: number } | null>(null);
 
   // 読み上げに、押した「概要」の下見が開いているかを伝える（ボタンは HTML に書いたもので、部品のトリガーではない）
   useEffect(() => {
@@ -92,8 +92,10 @@ export function ReadingBody({
       const found = clicked && zoomTargetOf(clicked, t);
       if (found === null) return;
       event.preventDefault();
-      openedAt.current = found.trigger.getBoundingClientRect().top;
-      setTarget(found);
+      const { trigger } = found;
+      openedAt.current = { trigger, top: trigger.getBoundingClientRect().top };
+      const all = zoomButtons(el);
+      setTarget({ ...found, index: all.indexOf(trigger), count: all.length });
       setOpen(true);
     };
     el.addEventListener('click', onClick);
@@ -107,6 +109,16 @@ export function ReadingBody({
       el.removeEventListener('click', onClick);
     };
   }, [html, t, cards, locale, scrollId]);
+
+  // 画像はあとから読み込めて「拡大」が増えることがあるので、移るたびに数え直す
+  const moveFigure = (by: -1 | 1) => {
+    if (target === null || body.current === null) return;
+    const all = zoomButtons(body.current);
+    const index = all.indexOf(target.trigger) + by;
+    const button = all[index];
+    const next = button && zoomTargetOf(button, t);
+    if (next) setTarget({ ...next, index, count: all.length });
+  };
 
   return (
     <>
@@ -129,10 +141,15 @@ export function ReadingBody({
         target={target}
         open={open}
         onOpenChange={setOpen}
+        onMove={moveFigure}
         onClosed={() => {
+          if (target === null || openedAt.current === null) return;
+          const { trigger, top } = openedAt.current;
           // 開いている間に上の欄（コメントなど）が読み込まれて図の位置がずれても、開いたときと同じ高さに図を見せる
-          if (target)
-            window.scrollBy(0, target.trigger.getBoundingClientRect().top - openedAt.current);
+          if (target.trigger === trigger)
+            window.scrollBy(0, trigger.getBoundingClientRect().top - top);
+          else
+            target.trigger.closest('.figure-zoom, .mermaid')?.scrollIntoView({ block: 'center' });
         }}
       />
     </>
@@ -242,6 +259,12 @@ function addZoomButtons(body: HTMLElement, t: Words<'Figure'>, locale: Locale): 
   return () => stop.abort();
 }
 
+/** 本文の図の「拡大」を、出てくる順に集める。折りたたみの中で見えていない図は数えない */
+const zoomButtons = (body: HTMLElement) =>
+  [...body.querySelectorAll<HTMLElement>(`.${BUTTON}`)].filter(
+    (button) => button.closest('details:not([open])') === null,
+  );
+
 function zoomButton(label: string, t: Words<'Figure'>, locale: Locale): HTMLButtonElement {
   const button = document.createElement('button');
   button.type = 'button';
@@ -268,7 +291,10 @@ function originalSize(image: HTMLImageElement): { width: number; height: number 
 /**
  * 押された所（clicked）が図か「拡大」なら、拡大して見せる図。リンク付きの画像そのものはリンクに任せる（null）
  */
-function zoomTargetOf(clicked: Element, t: Words<'Figure'>): ZoomTarget | null {
+function zoomTargetOf(
+  clicked: Element,
+  t: Words<'Figure'>,
+): Omit<ZoomTarget, 'index' | 'count'> | null {
   const button = clicked.closest<HTMLElement>(`.${BUTTON}`);
   const image =
     button?.parentElement?.querySelectorAll('img')[Number(button.dataset.image)] ??

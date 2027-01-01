@@ -51,3 +51,16 @@ export function keepCenter(
   const center = (before.scroll + before.view / 2 - offset(before.content)) / before.content;
   return Math.max(0, center * content - before.view / 2 + offset(content));
 }
+
+/** 横の動きとみなす、指の最短の距離（画面の px）。押すときの指の揺れでは移らない */
+const SWIPE = 48;
+
+/** 指を from から to へ動かして離したときに、何枚先の図へ移るか。左へ払えば次（1）、右へ払えば前（-1）。縦の動きが目立つときと、短いときは移らない（0） */
+export function swipeStep(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+): -1 | 0 | 1 {
+  const across = to.x - from.x;
+  if (Math.abs(across) < SWIPE || Math.abs(across) < Math.abs(to.y - from.y) * 2) return 0;
+  return across < 0 ? 1 : -1;
+}
