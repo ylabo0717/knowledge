@@ -101,5 +101,6 @@ pnpm と Turborepo のモノレポ。`apps/web`（画面）は API を呼ぶだ�
 起動と開発の準備は [CONTRIBUTING.md](./CONTRIBUTING.md#開発環境を起動する)、ほかは `package.json` の scripts にある。`pnpm check` が通るまでを完了とする。
 
 - DB と S3 互換ストレージを使うテスト: `TEST_DATABASE_URL=postgres://knowledge:knowledge@localhost:5432/postgres S3_TEST_ENDPOINT=http://localhost:7070 pnpm --filter <db・adapters・api・worker のうち変えたもの> test`（例: `--filter @knowledge/adapters`。テストごとに使い捨ての DB を作って消す）
+- 確認を伴う操作の検査: `pnpm --filter @knowledge/api test --reporter=default --reporter=json --outputFile.json=/tmp/api.json && node scripts/check-confirmations.mjs /tmp/api.json`
 - E2E テスト: ミドルウェアを起動してマイグレーションを当て、`pnpm build` のあと `pnpm --filter @knowledge/e2e e2e`（初回は `pnpm --filter @knowledge/e2e exec playwright install chromium firefox webkit`。OpenSSL でテスト用の証明書を作り、HTTPS で動かす。HTTP の `pnpm dev` を使う場合は `E2E_HTTP=1 pnpm --filter @knowledge/e2e e2e --project=flows --project=sweep --project=firefox`）。壊れると困る流れと全ページの巡回だけを置き、細かい場合分けは単体テストで確かめる。巡回のデータだけは、画面ではなく API で用意する
 - スキーマを変えたら `pnpm --filter @knowledge/db db:generate` でマイグレーションを作り、一緒にコミットする
