@@ -7,15 +7,23 @@ export interface TaskDraft {
 export interface TaskStore {
   /** いまの下書き */
   read(): Promise<TaskDraft>;
-  /** version の下書きの本文を markdown に替え、保存した下書きを返す。ほかで変わっていたら TaskChanged を投げる */
+  /** version の下書きの本文を markdown に替え、保存した下書きを返す。ほかで変わっていたら TaskChanged、ほかのわけで断られたら TaskRefused を投げる */
   write(draft: TaskDraft): Promise<TaskDraft>;
 }
 
 /** 一覧を開いたあとに本文が変わっていて、行番号がどのタスクのものか分からなくなった */
 export class TaskChanged extends Error {}
 
+/** サーバーが断り、何も保存していない。わけは cause */
+export class TaskRefused extends Error {}
+
 /** 送ったが、保存できたかを確かめられなかった */
-export class TaskUnsure extends Error {}
+export class TaskUnsure extends Error {
+  /** rewritten は、確かめる前にほかで本文が変わっていて、行番号も分からなくなったか */
+  constructor(readonly rewritten: boolean) {
+    super();
+  }
+}
 
 /** 画面に出す状態 */
 export interface TaskChecksState {
@@ -86,7 +94,9 @@ export function createTaskChecks({
   async function reread(): Promise<TaskDraft> {
     const read = await store.read();
     // 応答だけが届かなかった前の保存なら、本文は送ったものと同じ
-    if (read.version !== version && read.markdown !== unsure) throw new TaskChanged();
+    if (read.version !== version && read.markdown !== unsure) {
+      throw unsure === null ? new TaskChanged() : new TaskUnsure(true);
+    }
     accept(read);
     if (unsureLine !== null) {
       if (saved.has(unsureLine)) wanted.add(unsureLine);
@@ -105,14 +115,18 @@ export function createTaskChecks({
       if (written.markdown !== markdown) throw new TaskChanged();
       accept(written);
     } catch (error) {
-      if (error instanceof TaskChanged) throw error;
+      if (error instanceof TaskChanged || error instanceof TaskRefused) {
+        unsure = null;
+        throw error;
+      }
       // 応答だけが届かなかったのかもしれない。保存したのに「変更できませんでした」と言わないよう、読んで確かめる
       unsureLine = line;
       const read = await store.read().catch(() => {
-        throw new TaskUnsure();
+        throw new TaskUnsure(false);
       });
       unsureLine = null;
-      if (read.markdown !== markdown && read.version !== from.version) throw new TaskChanged();
+      // 保存してから、ほかで変わったのかもしれない
+      if (read.markdown !== markdown && read.version !== from.version) throw new TaskUnsure(true);
       accept(read);
       if (read.markdown !== markdown) throw error;
     }

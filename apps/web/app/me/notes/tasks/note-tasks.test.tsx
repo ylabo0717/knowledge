@@ -125,6 +125,13 @@ it('保存できなければチェックを戻し、わけを伝える。ほか�
   await press('買い物');
   expect(checked('買い物')).toBe('false');
   expect(alertText()).toContain('ほかの人が編集しています');
+  // はっきり断られたら、保存できたかを疑わない
+  const gone = new ORPCError('NOT_FOUND', { defined: true, status: 404 });
+  api.update.mockRejectedValueOnce(gone);
+  api.getDraft.mockImplementationOnce(async () => server).mockRejectedValueOnce(gone);
+  await press('買い物');
+  expect(alertText()).not.toContain('確認できませんでした');
+  expect(checked('買い物')).toBe('false');
   expect(refresh).not.toHaveBeenCalled();
 });
 
@@ -135,14 +142,30 @@ it('保存できたのに応答だけが届かなければ、読んで確かめ�
     throw new TypeError('通信断');
   };
   await show();
+  takeWrites();
   api.update.mockImplementationOnce(loseAnswer);
   await press('掃除');
   expect(checked('掃除')).toBe('true');
   expect(alertText()).toBeUndefined();
+  // 「戻る」で開く前の画面も読み直す
+  expect(takeWrites()).toBe(true);
   api.update.mockImplementationOnce(loseAnswer);
   api.getDraft.mockRejectedValueOnce(new TypeError('通信断'));
   await press('買い物');
   expect(alertText()).toContain('変更できたかを確認できませんでした');
+});
+
+it('保存の応答が届かず、確かめる前にほかで本文が変わったら、完了にしていないとは言わず、一覧を読み直す', async () => {
+  const save = api.update.getMockImplementation() as (input: unknown) => Promise<unknown>;
+  await show();
+  api.update.mockImplementationOnce(async (input: unknown) => {
+    await save(input);
+    server = { version: server.version + 1, markdown: `先頭\n${server.markdown}` };
+    throw new TypeError('通信断');
+  });
+  await press('掃除');
+  expect(alertText()).toContain('変更できたかを確認できませんでした');
+  expect(refresh).toHaveBeenCalledOnce();
 });
 
 it('完了にしたら、「戻る」で開く前の画面を読み直せるよう覚えておく。この一覧は読み直さない', async () => {

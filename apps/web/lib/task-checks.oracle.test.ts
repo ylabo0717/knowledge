@@ -1,5 +1,11 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { createTaskChecks, TaskChanged, type TaskChecksState, type TaskDraft } from './task-checks';
+import {
+  createTaskChecks,
+  TaskChanged,
+  type TaskChecksState,
+  type TaskDraft,
+  TaskRefused,
+} from './task-checks';
 
 /** 一覧を読んだときの本文。同じ文のタスク、引用、番号付き、文の中の [ ]、CRLF を混ぜる */
 const body = '- [ ] 掃除\r\n本文 [ ]\n- [ ] 掃除\n> 1. [ ] 表 [ ] を書く\n';
@@ -11,7 +17,7 @@ const shown = (done: readonly number[]) =>
     `> 1. [${done.includes(4) ? 'x' : ' '}] 表 [ ] を書く\n`,
   ].join('');
 
-/** 1 手。押すか、送っているものが終わるのを待つか、ほかの画面が 1 行足すか、次の送信の応答だけをなくすか、次の送信を届かなくするか、次の読み込みを失敗させるか、次の送信の応答と、それを確かめる読み込みを失敗させるか */
+/** 1 手。押すか、送っているものが終わるのを待つか、ほかの画面が 1 行足すか、次の送信の応答だけをなくすか、次の送信を届かなくするか、次の読み込みを失敗させるか、次の送信の応答と、それを確かめる読み込みを失敗させるか、次の送信の応答をなくし、確かめる前にほかの画面が 1 行足すか、次の送信を断らせるか */
 type Step =
   | number
   | '待つ'
@@ -19,7 +25,9 @@ type Step =
   | '応答だけ届かない'
   | '届かない'
   | '読めない'
-  | '応答も確認も届かない';
+  | '応答も確認も届かない'
+  | '応答が届かず行が増える'
+  | '断られる';
 const steps: Step[] = [
   1,
   3,
@@ -30,6 +38,8 @@ const steps: Step[] = [
   '届かない',
   '読めない',
   '応答も確認も届かない',
+  '応答が届かず行が増える',
+  '断られる',
 ];
 const sequences = (length: number, from: readonly Step[] = steps): Step[][] =>
   length === 0
@@ -41,7 +51,9 @@ const distinct = (history: readonly Step[]) =>
   history.at(-1) !== '待つ' &&
   !history.some((step, i) => step === '待つ' && (i === 0 || history[i - 1] === '待つ'));
 /** 4 手は、形の違う 2 行（1 と 4）だけを押す。同じ文の行（3）との取り違えは、3 手までで調べる */
-const twoLines = steps.filter((step) => step !== 3);
+const twoLines = steps.filter(
+  (step) => step !== 3 && step !== '応答が届かず行が増える' && step !== '断られる',
+);
 /** 完了にして保存したタスクを、戻せたか分からなくなるところまで進めた手順。4 手では、そのあとの操作まで届かない */
 const undoing: Step[] = [1, '待つ', '応答も確認も届かない', 1, '待つ'];
 const histories = [
@@ -70,7 +82,7 @@ const boxes = (markdown: string) => markdown.match(/(?<=^(?:-|> 1\.) \[)./gm) ??
 async function play(history: readonly Step[]) {
   let server: TaskDraft = { version: 7, markdown: body };
   let others = 0;
-  let lose: '応答' | '要求' | '応答と確認' | null = null;
+  let lose: '応答' | '要求' | '応答と確認' | '応答と行' | '断る' | null = null;
   let unreadable = false;
   let calls = 0;
   let reads = 0;
@@ -83,6 +95,10 @@ async function play(history: readonly Step[]) {
   let state: TaskChecksState = { done: new Set(), version: 7, sending: false, failure: null };
   /** ほかの画面が足した行を除いた本文 */
   const own = () => server.markdown.slice('先頭の行\n'.length * others);
+  const addLine = () => {
+    others++;
+    server = { version: server.version + 1, markdown: `先頭の行\n${server.markdown}` };
+  };
   const checks = createTaskChecks({
     version: 7,
     lines,
@@ -99,11 +115,13 @@ async function play(history: readonly Step[]) {
         const lost = lose;
         lose = null;
         if (lost === '要求') throw new TypeError('通信断');
+        if (lost === '断る') throw new TaskRefused();
         if (version !== server.version) throw new TaskChanged();
         const before = boxes(server.markdown);
         flipped.push(...lines.filter((_, i) => boxes(markdown)[i] !== before[i]));
         server = { version: version + 1, markdown };
         if (lost === '応答と確認') unreadable = true;
+        if (lost === '応答と行') addLine();
         if (lost !== null) throw new TypeError('通信断');
         return { ...server };
       },
@@ -120,10 +138,11 @@ async function play(history: readonly Step[]) {
     if (typeof step === 'number') checks.set(step, !state.done.has(step));
     else if (step === '待つ') await settle();
     else if (step === 'ほかで行を足す') {
-      others++;
-      server = { version: server.version + 1, markdown: `先頭の行\n${server.markdown}` };
+      addLine();
     } else if (step === '読めない') unreadable = true;
     else if (step === '応答も確認も届かない') lose = '応答と確認';
+    else if (step === '応答が届かず行が増える') lose = '応答と行';
+    else if (step === '断られる') lose = '断る';
     else lose = step === '届かない' ? '要求' : '応答';
   }
   await settle();
@@ -144,23 +163,26 @@ const undisturbed = (history: readonly Step[]) =>
   );
 
 /**
- * 1 つずつ、保存が終わるのを待って押すときに、本文を読む回数。初めの 1 度と、応答だけが届かなかった保存を確かめる分。
+ * 1 つずつ、保存が終わるのを待って押すときに、本文を読む回数。初めの 1 度と、応答だけが届かなかった保存を確かめる分と、断られたあとに押した分。
  * ほかの手順では決めないので null
  */
 function owedReads(history: readonly Step[]): number | null {
-  const rest = history.filter((step) => step !== '応答だけ届かない');
+  const isFault = (step: Step) => step === '応答だけ届かない' || step === '断られる';
+  const rest = history.filter((step) => !isFault(step));
   if (!rest.every((step, i) => (i % 2 === 0 ? typeof step === 'number' : step === '待つ')))
     return null;
   // 押してすぐ（送っている間）に応答をなくすと、どの保存に当たるかがここでは分からない
-  if (history.some((step, i) => step === '応答だけ届かない' && typeof history[i - 1] === 'number'))
-    return null;
-  let lost = false;
-  let reads = 1;
+  if (history.some((step, i) => isFault(step) && typeof history[i - 1] === 'number')) return null;
+  let fault: Step | null = null;
+  let unread = true;
+  let reads = 0;
   for (const step of history) {
-    if (step === '応答だけ届かない') lost = true;
+    if (isFault(step)) fault = step;
     if (typeof step !== 'number') continue;
-    if (lost) reads++;
-    lost = false;
+    if (unread) reads++;
+    unread = fault === '断られる';
+    if (fault === '応答だけ届かない') reads++;
+    fault = null;
   }
   return reads;
 }
@@ -170,7 +192,7 @@ oracleProperty({
   owns: ['lib/task-checks.ts#createTaskChecks'],
   law: {
     statement:
-      '保存した本文は、押したことのあるタスクのチェックのほかは、一覧を読んだときのまま変わらない。押した回数より多くは、チェックを変えない。最後に押したものが失敗を出していなければ、画面のチェックは保存した本文と同じ。ほかの変更も、届かない通信もなければ、最後に押したとおりになる。1 つずつ保存を待って押すだけなら、本文は初めの 1 度と、応答だけが届かなかった保存を確かめるときにしか読まない。ほかの変更がなければ、失敗を「ほかで変わった」とは伝えない。',
+      '保存した本文は、押したことのあるタスクのチェックのほかは、一覧を読んだときのまま変わらない。押した回数より多くは、チェックを変えない。最後に押したものが失敗を出していなければ、画面のチェックは保存した本文と同じ。ほかの変更も、届かない通信もなければ、最後に押したとおりになる。1 つずつ保存を待って押すだけなら、本文は初めの 1 度と、応答だけが届かなかった保存を確かめるときと、断られたあとに押したときにしか読まない。ほかの変更がなければ、失敗を「ほかで変わった」とは伝えない。',
     authority: 'issue #543 の T07 と、CLAUDE.md の「書き込みの原則」の 2',
     limits:
       '押す・待つ・ほかの画面の変更・通信の失敗を 3 手まで、形の違う 2 行では 4 手まで並べる。完了を戻せたか分からないところからは、そのあとの 2 手までを並べる。行番号の決め方は openTasksOf の検査に任せる。',

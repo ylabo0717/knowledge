@@ -13,6 +13,7 @@ import {
   createTaskChecks,
   TaskChanged,
   type TaskChecksState,
+  TaskRefused,
   type TaskStore,
   TaskUnsure,
 } from '../../../../lib/task-checks';
@@ -32,8 +33,14 @@ const storeOf = (id: string, onScreen: () => boolean): TaskStore => ({
       rememberWrite(onScreen());
       return saved;
     } catch (error) {
-      if (error instanceof ORPCError && error.code === 'CONFLICT') throw new TaskChanged();
-      throw error;
+      // 応答だけが届かず、保存できているかもしれないとき
+      if (!(error instanceof ORPCError) || error.status >= 500) {
+        rememberWrite(onScreen());
+        throw error;
+      }
+      throw error.code === 'CONFLICT'
+        ? new TaskChanged()
+        : new TaskRefused(undefined, { cause: error });
     }
   },
 });
@@ -41,7 +48,9 @@ const storeOf = (id: string, onScreen: () => boolean): TaskStore => ({
 /**
  * 1 つのノートの未完了タスク。書けるノートでは、チェックを付けるとその場で下書きの [ ] を [x] に替え、外すと元に戻す。
  * 完了にしたものも、読み直すまでは取り消せるよう残す。読むだけのノートでは、文だけを出す。
- * 一覧を読んだあとに本文が変わっていたら、何も書かずに一覧を読み直す
+ * 一覧を読んだあとに本文が変わっていたら、何も書かずに一覧を読み直す。
+ * 保存は書く画面の自動保存と同じ口なので、押した人の編集中になり、ほかの共同編集者はしばらく、引き継がないと書けない。
+ * 1 件だけでも下書きを変えるので、書く画面で 1 文字直したときと同じにする（編集中にしないと、続けて書く人の版に混ざる）
  */
 export function NoteTasks(props: TaskListProps) {
   const t = useTranslations('Tasks');
@@ -57,7 +66,7 @@ export function NoteTasks(props: TaskListProps) {
             ? t('changed')
             : failure instanceof TaskUnsure
               ? t('unsure')
-              : errorMessage(failure, t('failed'))}
+              : errorMessage(failure instanceof TaskRefused ? failure.cause : failure, t('failed'))}
         </CornerAlert>
       )}
     </>
@@ -101,7 +110,12 @@ function TaskList({
       onChange: (next) => {
         setState(next);
         onFailure(next.failure);
-        if (next.failure instanceof TaskChanged) router.refresh();
+        if (
+          next.failure instanceof TaskChanged ||
+          (next.failure instanceof TaskUnsure && next.failure.rewritten)
+        ) {
+          router.refresh();
+        }
       },
     }),
   );
