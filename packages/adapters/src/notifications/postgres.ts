@@ -21,6 +21,7 @@ import {
   lt,
   lte,
   ne,
+  or,
   type SQL,
   sql,
 } from 'drizzle-orm';
@@ -132,11 +133,17 @@ export class PostgresNotificationRepository implements NotificationRepository {
       );
   }
 
-  async listPending(limit: number): Promise<PendingNotification[]> {
+  async listPending(limit: number, likesUntil?: Date): Promise<PendingNotification[]> {
     return this.db
       .select(pendingColumns)
       .from(notifications)
-      .where(isNull(notifications.outcome))
+      .where(
+        and(
+          isNull(notifications.outcome),
+          likesUntil &&
+            or(ne(notifications.kind, 'like'), lte(notifications.createdAt, likesUntil)),
+        ),
+      )
       .orderBy(
         sql`${notifications.postponedAt} asc nulls first`,
         sql`${notifications.kind} = 'published'`,
@@ -152,6 +159,29 @@ export class PostgresNotificationRepository implements NotificationRepository {
       .from(notifications)
       .where(and(eq(notifications.id, id), isNull(notifications.outcome)));
     return row ?? null;
+  }
+
+  async listPendingLikes({
+    recipientId,
+    noteId,
+    commentId,
+  }: Parameters<NotificationRepository['listPendingLikes']>[0]): Promise<string[]> {
+    const rows = await this.db
+      .select({ id: notifications.id })
+      .from(notifications)
+      .where(
+        and(
+          eq(notifications.kind, 'like'),
+          isNull(notifications.outcome),
+          isNull(notifications.readAt),
+          eq(notifications.recipientId, recipientId),
+          eq(notifications.noteId, noteId),
+          commentId === null
+            ? isNull(notifications.commentId)
+            : eq(notifications.commentId, commentId),
+        ),
+      );
+    return rows.map(({ id }) => id);
   }
 
   async postpone(id: string, at: Date): Promise<void> {
@@ -176,11 +206,11 @@ export class PostgresNotificationRepository implements NotificationRepository {
     return count;
   }
 
-  async finish(id: string, outcome: NotificationOutcome, at: Date): Promise<void> {
+  async finish(ids: string[], outcome: NotificationOutcome, at: Date): Promise<void> {
     await this.db
       .update(notifications)
       .set({ outcome, finishedAt: at })
-      .where(and(eq(notifications.id, id), isNull(notifications.outcome)));
+      .where(and(inArray(notifications.id, ids), isNull(notifications.outcome)));
   }
 
   async list(

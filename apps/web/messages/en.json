@@ -3948,6 +3948,7 @@
       "actor": "The name of the person who took the action.",
       "note": "The note title.",
       "linked": "The title of your linked note, or the number of notes if there's more than one.",
+      "likes": "The number of likes, such as “a like” or “4 likes”.",
       "quote": "A quote, such as the comment. If there's nothing to quote, this line is removed.",
       "url": "The URL of the page to open.",
       "settingsUrl": "The URL of the email notification settings.",

@@ -68,9 +68,10 @@ export class MemoryNotificationRepository implements NotificationRepository {
       .map(({ kind, recipientId, actorId }) => ({ kind, recipientId, actorId }));
   }
 
-  async listPending(limit: number): Promise<PendingNotification[]> {
+  async listPending(limit: number, likesUntil?: Date): Promise<PendingNotification[]> {
     return this.rows
       .filter((r) => r.outcome === null)
+      .filter((r) => r.kind !== 'like' || !likesUntil || r.createdAt <= likesUntil)
       .toSorted(
         (a, b) =>
           (a.postponedAt?.getTime() ?? -1) - (b.postponedAt?.getTime() ?? -1) ||
@@ -96,6 +97,18 @@ export class MemoryNotificationRepository implements NotificationRepository {
     return (await this.listPending(this.rows.length)).find((n) => n.id === id) ?? null;
   }
 
+  async listPendingLikes({
+    recipientId,
+    noteId,
+    commentId,
+  }: Parameters<NotificationRepository['listPendingLikes']>[0]): Promise<string[]> {
+    return this.rows
+      .filter((r) => r.kind === 'like' && r.outcome === null && r.readAt === null)
+      .filter((r) => r.recipientId === recipientId && r.noteId === noteId)
+      .filter((r) => r.commentId === commentId)
+      .map((r) => r.id);
+  }
+
   async postpone(id: string, at: Date): Promise<void> {
     const row = this.rows.find((r) => r.id === id && r.outcome === null);
     if (row) row.postponedAt = at;
@@ -116,9 +129,9 @@ export class MemoryNotificationRepository implements NotificationRepository {
     return deleted;
   }
 
-  async finish(id: string, outcome: NotificationOutcome, at: Date): Promise<void> {
-    const row = this.rows.find((r) => r.id === id);
-    if (row && row.outcome === null) Object.assign(row, { outcome, finishedAt: at });
+  async finish(ids: string[], outcome: NotificationOutcome, at: Date): Promise<void> {
+    const pending = this.rows.filter((r) => ids.includes(r.id) && r.outcome === null);
+    for (const row of pending) Object.assign(row, { outcome, finishedAt: at });
   }
 
   async list(
