@@ -1,3 +1,5 @@
+/** 公開先の再確認、秘密情報の警告、応答を失ったあとにどの版を公開済みと示せるかの場面 */
+
 import type { AutosaveEvent, Publication } from '../autosave';
 import { draft, note, type Scenario, start } from './autosave-scenario';
 

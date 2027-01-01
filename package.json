@@ -12,7 +12,7 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test && pnpm test:repo",
     "test:replay": "node scripts/replay-regressions.mjs",
-    "test:repo": "vitest run --testTimeout=30000 .claude/skills/verify-knowledge scripts/search-benchmark scripts/review-gate.test.ts scripts/sbom.test.ts scripts/release-bundle.test.ts scripts/release-scan.test.ts scripts/release-promote.test.ts scripts/third-party-notices.test.ts scripts/deploy-config.test.ts scripts/backup.test.ts scripts/plugin.test.ts scripts/oracle-report.test.ts scripts/oracle-shards.test.ts scripts/ci-matrix.test.ts scripts/ci-cache.test.ts scripts/ci-setup.test.ts scripts/ci-background.test.ts scripts/claude-review.test.ts turbo-cache.test.ts",
+    "test:repo": "vitest run --testTimeout=30000 .claude/skills/verify-knowledge scripts/search-benchmark scripts/review-gate.test.ts scripts/model-sync.test.ts scripts/sbom.test.ts scripts/release-bundle.test.ts scripts/release-scan.test.ts scripts/release-promote.test.ts scripts/third-party-notices.test.ts scripts/deploy-config.test.ts scripts/backup.test.ts scripts/plugin.test.ts scripts/oracle-report.test.ts scripts/oracle-shards.test.ts scripts/ci-matrix.test.ts scripts/ci-cache.test.ts scripts/ci-setup.test.ts scripts/ci-background.test.ts scripts/claude-review.test.ts turbo-cache.test.ts",
     "lint": "biome check .",
     "format": "biome format --write .",
     "unused": "knip",

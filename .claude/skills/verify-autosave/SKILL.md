@@ -43,31 +43,21 @@ description: 書く画面の自動保存と公開（apps/web/lib/autosave.ts の
 | `packages/core/src/usecases/notes.ts`                               | `createNote`（同じ鍵の送り直し）・`updateNote`・`publishNote`・`takeOverEditing` が、何を照合し、何を返すか。`receive` と `happen` に写してある                                                                                                                                               |
 | `packages/core/src/usecases/relations.ts`                           | `changeRelations` が、何を照合し、もうない関係を外すときと、もう付いている関係を付けるときに何を返すか。`receive` に写してある                                                                                                                                                                |
 
-**同期したコミット: `59cf7f0`**（このコミットの上のコードを、`autosave-world.ts` が表していることを確かめた）
+### モデルを合わせる
 
-このコミットのあとに対象が変わったかは、次で分かる。何か出たら、その差分を `autosave-world.ts` と突き合わせる。
+モデルに写した製品の関数は [scripts/model-sync.json](../../../scripts/model-sync.json) に挙げてある。写したあとに変わると `pnpm test:repo`（CI でも走る）が落ち、変わった関数の名前が出る。
 
-```bash
-git diff --stat 59cf7f0 -- apps/web/lib/autosave.ts apps/web/lib/co-editing.ts apps/web/lib/save-events.ts apps/web/app/notes/note-editor.tsx apps/web/app/notes/publish-dialog.tsx packages/core/src/usecases/notes.ts packages/core/src/usecases/relations.ts
-```
+1. `git diff origin/main -- <ファイル>` と `node scripts/model-sync.mjs show '<ファイル>#<関数>'` を読み、`autosave-world.ts` と突き合わせる。
+2. 照合する条件、答え、順番のどれかが違えば、モデルを直して検査を走らせる。
+3. 合っていることを確かめてから `node scripts/model-sync.mjs record verify-autosave` で記録し、変えたコードと一緒にコミットする。走らせて通っただけでは記録しない。
 
-同期したコミットは、変わったコードを `autosave-world.ts` が表していると確かめてから進める。走らせて通っただけでは進めない。
+モデルに写す関数が増えたら、`model-sync.json` の `mirrors` に、値を空にして足す。名前のない effect（画面がまた出たときに下書きを読む所）は調べられないので、変えたら自分で突き合わせる。
 
 ## 操作ごとに確かめること
 
 `apps/web/lib/autosave-actions.oracle.test.ts` は、全探索では区別しない操作後の状態や次の要求も照合する。`apps/web/lib/testing/` に、開始時の状態、操作列、最後に期待する項目をセットで置く。
 
-- `autosave-saves.ts` は離れるときの保存と確認、保存中の追記、応答を失った更新、関係を付け外しできるときと、できなかったときの知らせを調べる。
-- `autosave-conflicts.ts` は競合した原稿の退避、上書き、読み込み中の追記、編集の引き継ぎを調べる。
-- `autosave-publication.ts` は公開先の再確認、秘密情報の警告、応答を失った後にどの版を公開済みと示せるかを調べる。
-- `autosave-requests.ts` は公開時に送る内容、画面を離れるときの追記の保存、前の公開の応答が遅れたときの扱いを調べる。
-- `autosave-retry.ts` は新規作成、応答が届かなかった後の再送、引き継ぎ中の再読込を調べる。
-
-別の検査では状態の組み合わせを調べる。`autosave-editors.oracle.test.ts` は古い応答で共同編集者が戻らないこと、`autosave-logout.oracle.test.ts` は添付と未保存の編集があるときのログアウト、`autosave-access.oracle.test.ts` は公開の可否、秘密情報の警告と公開先の変更を扱う。
-
-- `autosave-navigation.oracle.test.ts` は作成の応答と移動先の組み合わせで、別のノートの URL を書き換えないことを確かめる。
-- `autosave-attachments.oracle.test.ts` は、本文に入っていない添付が残っている間、画面の状態が「保存済み」にならないことを、保存の状態と添付の数の組み合わせで確かめる。
-- `autosave-draft.oracle.test.ts` は原稿の写し、開いた直後の保存状態、保存までの待ち時間とタグの比較を調べる。
+どの場面をどのファイルが受け持つかは、各ファイルの先頭のコメントにある。保存の状態とほかの条件（添付、共同編集者、ログアウトなど）の組み合わせは、`apps/web/lib/autosave-*.oracle.test.ts` が分けて調べる。
 
 操作の途中でも守るべき約束は、その手を最後にした例を足す。期待する値は仕様から決め、実装の戻り値から作らない。画面で押せなくても、遅れて届いた応答や二重の要求を状態遷移が無視することも調べる。
 

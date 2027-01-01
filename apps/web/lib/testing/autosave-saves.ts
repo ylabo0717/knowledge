@@ -1,3 +1,5 @@
+/** 離れるときの保存と確認、保存中の追記、応答を失った更新、関係の付け外しの場面 */
+
 import type { AutosaveEvent } from '../autosave';
 import { initialAutosave, targetOf } from '../autosave';
 import { draft, note, relation, type Scenario, start } from './autosave-scenario';
