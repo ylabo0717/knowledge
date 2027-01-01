@@ -210,15 +210,21 @@ function world(
     create: async (_, content, decide) => {
       await locked();
       const same = suggestions.filter((s) => JSON.stringify(s.content) === JSON.stringify(content));
-      const open = suggestions.filter(({ status }) => status === 'open');
-      const decided = decide(forSuggestion(), { same, open });
+      const waiting = suggestions.filter(({ status }) => status === 'open');
+      const decided = decide(forSuggestion(), { same, open: waiting });
       if ('kind' in decided) return decided;
       const { sender, ...rest } = decided;
       const origin =
         sender.kind === 'token'
           ? fromToken(sender.tokenId, sender.baseVersion)
           : fromReader(sender.userId, sender.revision);
-      const saved = suggested({ ...rest, content: content as TextSuggestion, origin });
+      const open = {
+        status: 'open',
+        closedBy: null,
+        closedAt: null,
+        appliedVersion: null,
+      } as const;
+      const saved = { ...rest, ...open, noteId: NOTE, content: content as TextSuggestion, origin };
       suggestions.push(saved);
       return { ...saved };
     },

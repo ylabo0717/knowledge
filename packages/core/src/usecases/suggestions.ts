@@ -172,17 +172,19 @@ async function register(
   const counts = ({ content }: Suggestion) =>
     content.kind === 'text' || !hidden.has(content.relation.target.noteId);
   const sender = { kind: 'token', tokenId: viewer.tokenId, baseVersion: expectedVersion } as const;
-  const saved = await save(
+  type Refusal = { kind: 'not_found' | 'conflict' | 'too_many' };
+  const saved = await save<Refusal>(
     deps,
     noteId,
     content,
     { ...about, sender },
     {
       before: (note) => {
-        if (note === null || !canReadDraft(note, viewer)) return 'not_found';
-        return note.version === expectedVersion ? null : 'conflict';
+        if (!canReadDraft(note, viewer)) return { kind: 'not_found' };
+        return note.version === expectedVersion ? null : { kind: 'conflict' };
       },
-      after: (_, open) => (open.filter(counts).length >= OPEN_SUGGESTIONS_MAX ? 'too_many' : null),
+      after: (_, open) =>
+        open.filter(counts).length >= OPEN_SUGGESTIONS_MAX ? { kind: 'too_many' } : null,
     },
   );
   if (saved.kind === 'saved') return saved;
@@ -250,26 +252,23 @@ export async function createReaderSuggestion(
 
   const sender = { kind: 'reader', userId: viewer.userId, revision } as const;
   const about = { reason, category: null, priority: null, evidence: null, sender };
-  const saved = await save(deps, noteId, content, about, {
+  return save<CreateReaderSuggestionResult>(deps, noteId, content, about, {
     before: (locked) => {
-      if (locked === null || !isReadBy(locked, viewer)) return 'not_found';
-      if (locked.ownerId === viewer.userId) return 'own_note';
-      return locked.publishedRevision === revision ? null : 'revision_changed';
+      const { publishedRevision } = locked;
+      if (publishedRevision === null || !isReadBy(locked, viewer)) return { kind: 'not_found' };
+      if (locked.ownerId === viewer.userId) return { kind: 'own_note' };
+      return publishedRevision === revision
+        ? null
+        : { kind: 'revision_changed', revision: publishedRevision };
     },
     after: ({ acceptsComments }, open) => {
-      if (!acceptsComments) return 'closed';
+      if (!acceptsComments) return { kind: 'closed' };
       const mine = open.filter(({ origin }) => isSameSender(origin, sender));
       const full =
         open.length >= OPEN_SUGGESTIONS_MAX || mine.length >= OPEN_READER_SUGGESTIONS_MAX;
-      return full ? 'too_many' : null;
+      return full ? { kind: 'too_many' } : null;
     },
   });
-  if (saved.kind === 'saved') return saved;
-  if (saved.kind !== 'revision_changed') return { kind: saved.kind };
-  const now = await getNote(deps, viewer, noteId);
-  return now === null
-    ? { kind: 'not_found' }
-    : { kind: 'revision_changed', revision: now.revision };
 }
 
 /** 公開中の版を、管理者としてではなく読める人か */
@@ -281,22 +280,22 @@ const isReadBy = (note: NoteForSuggestion, { userId }: SessionViewer) =>
  * before は送り直しでも断る理由、after は新しく足すときだけ断る理由を、ロックした行で確かめる。open は同じ種類の側が出した、開いている案
  * （読者の案でいっぱいになっても、書き手の AI の案を預かれるように、分けて数える）
  */
-async function save<R extends string>(
+async function save<R extends { kind: string }>(
   deps: Pick<SuggestionDeps, 'suggestions' | 'ids' | 'clock'>,
   noteId: string,
   content: SuggestionContent,
   suggestion: Omit<NewSuggestion, 'id' | 'createdAt'>,
   refuse: {
-    before: (note: NoteForSuggestion | null) => R | null;
+    before: (note: NoteForSuggestion) => R | null;
     after: (note: NoteForSuggestion, open: Suggestion[]) => R | null;
   },
-): Promise<{ kind: 'saved'; suggestion: Suggestion } | { kind: R | 'not_found' }> {
-  type Decision = { kind: 'saved'; suggestion: Suggestion } | { kind: R | 'not_found' };
+): Promise<{ kind: 'saved'; suggestion: Suggestion } | { kind: 'not_found' } | R> {
+  type Decision = { kind: 'saved'; suggestion: Suggestion } | { kind: 'not_found' } | R;
   const { sender } = suggestion;
   const saved = await deps.suggestions.create<Decision>(noteId, content, (note, { same, open }) => {
-    const denied = refuse.before(note);
-    if (denied !== null) return { kind: denied };
     if (note === null) return { kind: 'not_found' };
+    const denied = refuse.before(note);
+    if (denied !== null) return denied;
     const mine = same.find(
       ({ origin, status }) =>
         isSameSender(origin, sender) &&
@@ -309,7 +308,7 @@ async function save<R extends string>(
       note,
       open.filter(({ origin }) => origin.kind === sender.kind),
     );
-    if (refused !== null) return { kind: refused };
+    if (refused !== null) return refused;
     return { ...suggestion, id: deps.ids.newId(), createdAt: deps.clock.now() };
   });
   return 'kind' in saved ? saved : { kind: 'saved', suggestion: saved };
