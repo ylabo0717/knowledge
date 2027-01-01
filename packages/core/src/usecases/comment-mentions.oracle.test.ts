@@ -67,8 +67,9 @@ oracleProperty({
       const found = await listCommentMentionCandidates(deps, viewer, 'n', { limit: 10 });
       observe(
         '候補',
-        found?.map(({ id, canRead }) => `${id}: ${canRead ? '読める' : '読めない'}`) ??
-          'ノートがない',
+        found === null
+          ? 'ノートがない'
+          : found.map(({ id, canRead }) => `${id}: ${canRead ? '読める' : '読めない'}`),
       );
     } catch (error) {
       observe('候補', String(error));
