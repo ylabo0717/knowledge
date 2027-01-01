@@ -262,8 +262,8 @@ function ZoomView({ target, onMove }: { target: ZoomTarget; onMove: (by: -1 | 1)
           {ready && scale !== null ? `${Math.round(scale * 100)}%` : ''}
         </span>
         {target.count > 1 && (
-          // 狭い画面では、倍率のボタンの上の行に置く
-          <div className="flex items-center gap-3 max-sm:order-first max-sm:basis-full max-sm:justify-center sm:mx-auto">
+          // 狭い画面では、倍率のボタンの上の行に置く。文字を大きくして入りきらなければ折り返す
+          <div className="flex flex-wrap items-center justify-center gap-3 max-sm:order-first max-sm:basis-full sm:mx-auto">
             <Button size="small" disabled={target.index === 0} onClick={() => onMove(-1)}>
               <ArrowLeftIcon />
               {t('previous')}
