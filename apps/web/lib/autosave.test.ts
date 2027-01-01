@@ -2475,7 +2475,7 @@ describe('添付が本文に入るのを待つ間の公開', () => {
     const failed = { uploading: 0, failed: 1 };
     expect(canPublish(existing(), failed)).toBe(false);
     expect(publishWaitReason(existing(), failed, publishWords)).toBe(
-      'アップロードできなかった添付があります（再試行するか、取り消してください）',
+      'アップロードできなかった添付があります。再試行するか取り消すと、次に進めます。',
     );
     expect(publishWaitReason(existing(), { uploading: 1, failed: 1 }, publishWords)).toBe(
       '添付をアップロード中（残り 1 件）',

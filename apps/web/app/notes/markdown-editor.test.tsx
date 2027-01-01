@@ -120,6 +120,40 @@ it('空のファイルは容量超過に数えず、上限を超えたファイ�
   expect(sendUsage).toHaveBeenCalledWith(expect.objectContaining({ code: 'FILE_TOO_LARGE' }));
 });
 
+describe('まとめて添付した写真のうち、送れないものがあるとき', () => {
+  const photo = (name: string) => new File([name], name, { type: 'image/jpeg' });
+  const marks = () => [...document.querySelectorAll('.cm-upload-failed')].map((m) => m.textContent);
+  const rows = () => [...document.querySelectorAll('li [role="alert"]')].map((r) => r.textContent);
+
+  it('失敗した写真の名前を本文の中にも出し、成功した写真とその「画像を編集」の後ろに置く', async () => {
+    upload.mockImplementation(async ({ file }: { file: File }) => {
+      if (file.name.endsWith('.HEIC')) throw new Error('offline');
+      return { filename: file.name, url: `/files/01/${file.name}`, contentType: 'image/jpeg' };
+    });
+    await pasteFiles([photo('IMG_1001.jpg'), photo('IMG_2000.HEIC'), photo('IMG_1002.jpg')]);
+    await step(() => {});
+    expect(marks()).toEqual(['「IMG_2000.HEIC」をアップロードできませんでした']);
+    const [line] = [...document.querySelectorAll('.cm-line')].filter((l) =>
+      l.querySelector('.cm-upload-failed'),
+    );
+    expect(line?.textContent).toBe(
+      '![IMG_1001](/files/01/IMG_1001.jpg)画像を編集「IMG_2000.HEIC」をアップロードできませんでした',
+    );
+  });
+
+  it('同じ名前の写真がいくつも送れなくても、何つ目かで見分けられ、選んだ 1 つだけを取り消せる', async () => {
+    upload.mockRejectedValue(new Error('offline'));
+    await pasteFiles([photo('image.jpg'), photo('image.jpg')]);
+    await pasteFiles([photo('image.jpg')]);
+    const names = ['image.jpg', 'image.jpg（2 つ目）', 'image.jpg（3 つ目）'];
+    const shown = (left: string[]) => left.map((n) => `「${n}」をアップロードできませんでした`);
+    expect(marks()).toEqual(shown(names));
+    expect(rows().map((row) => row?.split('。')[0])).toEqual(shown(names));
+    await press('「image.jpg（2 つ目）」の添付を取り消す');
+    expect(marks()).toEqual(shown(['image.jpg', 'image.jpg（3 つ目）']));
+  });
+});
+
 const body = () => document.querySelector('.cm-content')?.textContent;
 const dialog = () => document.querySelector('[role="dialog"]');
 const press = (name: string) =>
@@ -483,7 +517,7 @@ describe('画像を編集して確定したとき', () => {
   it('送れなければ元の画像とわけを残し、「再試行」で編集し直さずに送り直せる', async () => {
     upload.mockRejectedValueOnce(new Error('offline'));
     await editPhoto();
-    expect(body()).toContain(`${photo}アップロードできませんでした`);
+    expect(body()).toContain(`${photo}「a.png」をアップロードできませんでした`);
     expect(container.textContent).not.toContain('次の元画像へ');
     await press('「a.png」を再試行');
     await step(() => answer());

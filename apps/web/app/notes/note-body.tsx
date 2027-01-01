@@ -5,9 +5,11 @@ import { useTranslations } from 'next-intl';
 import {
   type KeyboardEvent,
   type ReactNode,
+  type Ref,
   type RefObject,
   useEffect,
   useEffectEvent,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
@@ -149,6 +151,11 @@ function mapOffset(from: Geometry, to: Geometry, offset: number): number {
   return offsetOf(syncMarks(toBlocks), to.end, positionAt(syncMarks(fromBlocks), from.end, offset));
 }
 
+export interface NoteBodyHandle {
+  /** エディターを見せる（プレビューのタブを開いていれば「書く」に切り替える） */
+  showEditor(): void;
+}
+
 /** area の中のエディター */
 const viewIn = (area: RefObject<HTMLElement | null>) =>
   area.current ? EditorView.findFromDOM(area.current) : null;
@@ -168,6 +175,7 @@ const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home
  * 並べ方を変えても、エディター（children）は作り直さず隠すか並べるかだけにして、本文・カーソル・元に戻すの履歴を保つ
  */
 export function NoteBody({
+  ref,
   label,
   previewIdPrefix,
   publicLinks,
@@ -182,6 +190,7 @@ export function NoteBody({
   status,
   children,
 }: {
+  ref?: Ref<NoteBodyHandle>;
   /** 欄の名前。タブとプレビューの読み上げの名前に使う。渡さなければノートの本文 */
   label?: string;
   /** プレビューの HTML の id の前に付ける文字。ほかの本文と同じページに出す欄（コメント）で、id を重ねないために渡す */
@@ -220,6 +229,7 @@ export function NoteBody({
   }, [userId]);
   const side = canSide && preferred === 'side';
   const [tab, setTab] = useState<'write' | 'preview'>('write');
+  useImperativeHandle(ref, () => ({ showEditor: () => setTab('write') }), []);
   const writeShown = side || tab === 'write';
   const previewShown = side || tab === 'preview';
 

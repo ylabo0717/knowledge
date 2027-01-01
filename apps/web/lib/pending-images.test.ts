@@ -32,7 +32,7 @@ function create(input: string): EditorState {
   return EditorState.create({
     doc,
     selection: EditorSelection.single(from, to),
-    extensions: [history(), pendingImages(wordsIn('BodyEditor'))],
+    extensions: [history(), pendingImages(() => '', wordsIn('BodyEditor'))],
   });
 }
 

@@ -22,7 +22,10 @@ it('本文の解析が後から終わったときも、図の後ろに「図を�
   const language = new Compartment();
   const view = new EditorView({
     doc: '![図](/files/01/a.svg)',
-    extensions: [language.of([]), editImageButtons({ diagram: () => {}, photo: () => {} }, t)],
+    extensions: [
+      language.of([]),
+      editImageButtons({ diagram: () => {}, photo: () => {} }, () => '', t),
+    ],
   });
   expect(view.dom.querySelector('.cm-edit-diagram')).toBeNull();
   // 本文も見える範囲も変えずに、構文木だけを替える
@@ -40,8 +43,8 @@ describe('画像の後ろの「画像を編集」', () => {
       doc,
       extensions: [
         markdown(),
-        pendingImages(t),
-        editImageButtons({ diagram: () => {}, photo: edited }, t),
+        pendingImages(() => '', t),
+        editImageButtons({ diagram: () => {}, photo: edited }, () => 'a.png', t),
       ],
     });
     parseView(view);
@@ -79,7 +82,7 @@ describe('画像の後ろの「画像を編集」', () => {
     expect(view.contentDOM.textContent).toBe(`${photo}アップロード中…`);
     const failed = failImageUpload(view.state, 'k', '通信状況を確認してください');
     if (failed) view.dispatch(failed);
-    expect(view.contentDOM.textContent).toBe(`${photo}アップロードできませんでした`);
+    expect(view.contentDOM.textContent).toBe(`${photo}「a.png」をアップロードできませんでした`);
     const finished = finishImageUpload(view.state, 'k', {
       markdown: '![a](/files/02/a.png)',
       url: '/files/02/a.png',

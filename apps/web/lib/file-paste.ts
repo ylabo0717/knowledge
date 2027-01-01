@@ -9,9 +9,10 @@ import { insideCell, rowsBelow, spotBelowTable } from './markdown-table';
  * 副作用は持たず、送るファイルを返すだけ。送り終えるまで待つ場所は lib/pending-images.ts、API の呼び出しは画面（MarkdownEditor）がつなぐ
  */
 
-/** 送るファイルと、送り終えるまで待つ場所を見分ける key */
+/** 送るファイルと画面に出す名前、送り終えるまで待つ場所を見分ける key */
 export interface PendingUpload {
   file: File;
+  name: string;
   key: string;
 }
 
@@ -27,29 +28,48 @@ export const attachLimits = (fileMaxMib: number) => ({
 });
 
 /**
+ * 画面に出すファイルの名前。taken（すでに出している名前）と重なれば「（2 つ目）」を付けて見分ける。
+ * スマホで撮った写真や貼り付けた画像は、どれも image.jpg や image.png になることがある
+ */
+export function distinctName(
+  name: string,
+  taken: ReadonlySet<string>,
+  t: Words<'BodyEditor'>,
+): string {
+  let shown = name;
+  for (let number = 2; taken.has(shown); number++) shown = t('sameName', { name, number });
+  return shown;
+}
+
+/**
  * 貼り付けた・落としたファイルから、送るものを選ぶ。ファイルがなければ null で、エディターの既定の動きに任せる。
- * fileMaxMib は画像でないファイルの上限（全体設定）。種類は API が中身で確かめるので、ここではブラウザーが付けた種類で上限（画像とそのほか）を選ぶだけ
+ * fileMaxMib は画像でないファイルの上限（全体設定）。種類は API が中身で確かめるので、ここではブラウザーが付けた種類で上限（画像とそのほか）を選ぶだけ。
+ * shownNames は、本文に入るのを待っている添付の名前
  */
 export function planFilePaste(
   files: readonly File[],
   newKey: () => string,
   fileMaxMib: number,
+  shownNames: Iterable<string>,
   t: Words<'BodyEditor'>,
 ): FilePastePlan | null {
   if (files.length === 0) return null;
   const uploads: PendingUpload[] = [];
   const rejected: FilePastePlan['rejected'] = [];
+  const taken = new Set(shownNames);
   for (const file of files) {
+    const name = distinctName(file.name, taken, t);
+    taken.add(name);
     const max = file.type.startsWith('image/') ? IMAGE_MAX_BYTES : fileMaxMib * MIB;
     if (file.size === 0) {
-      rejected.push({ reason: 'empty', message: t('emptyFile', { name: file.name }) });
+      rejected.push({ reason: 'empty', message: t('emptyFile', { name }) });
     } else if (file.size > max) {
       rejected.push({
         reason: 'tooLarge',
-        message: t('tooLarge', { name: file.name, ...attachLimits(fileMaxMib) }),
+        message: t('tooLarge', { name, ...attachLimits(fileMaxMib) }),
       });
     } else {
-      uploads.push({ file, key: newKey() });
+      uploads.push({ file, name, key: newKey() });
     }
   }
   return { uploads, rejected };

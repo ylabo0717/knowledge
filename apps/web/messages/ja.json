@@ -1687,7 +1687,8 @@
     "wait": {
       "blank": "タイトルか本文を入力すると、公開設定に進めます",
       "uploading": "添付をアップロード中（残り {uploading} 件）",
-      "failed": "アップロードできなかった添付があります（再試行するか、取り消してください）"
+      "failed": "アップロードできなかった添付があります。再試行するか取り消すと、次に進めます。",
+      "showFailed": "失敗した添付へ移動"
     },
     "audience": {
       "public": "公開（全員）",
@@ -1828,7 +1829,8 @@
     "tooLarge": "「{name}」はサイズが大きすぎます。アップロードできるのは、画像は {imageMax} MB、そのほかのファイルは {fileMax} MB までです。",
     "pending": "アップロード中…",
     "pendingPercent": "アップロード中… {percent}%",
-    "pendingFailed": "アップロードできませんでした",
+    "pendingFailed": "「{name}」をアップロードできませんでした",
+    "sameName": "{name}（{number} つ目）",
     "template": {
       "label": "ひな形：{title}",
       "draft": "下書きを挿入",

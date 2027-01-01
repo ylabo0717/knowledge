@@ -1278,6 +1278,45 @@ for (const range of ['一部', '全部']) {
   }
 }
 
+test('まとめて添付した写真の 1 枚が送れないとき、スマホの幅でもどれか分かり、公開のボタンの下からその行へ移れる', async ({
+  writer,
+}) => {
+  await writer.setViewportSize({ width: 390, height: 844 });
+  await write(writer, unique('写真の手順'), '手順を写真で示します。');
+  const body = writer.getByRole('textbox', { name: '本文' });
+  const photo = await writer.screenshot({ type: 'jpeg', scale: 'css' });
+  await writer.locator('input[type="file"]').setInputFiles([
+    { name: 'IMG_1001.jpg', mimeType: 'image/jpeg', buffer: photo },
+    { name: 'IMG_2000.HEIC', mimeType: 'image/heic', buffer: Buffer.from('ftypheic\0') },
+    { name: 'IMG_1002.jpg', mimeType: 'image/jpeg', buffer: photo },
+  ]);
+  const edit = body.getByRole('button', { name: '画像を編集' });
+  await expect(edit).toHaveCount(2);
+  const failed = body.getByText('「IMG_2000.HEIC」をアップロードできませんでした');
+  await expect(failed).toBeVisible();
+  /** 上端と下端 */
+  const rows = async (target: Locator) => {
+    const box = await target.boundingBox();
+    if (box === null) throw new Error('画面に出ていない');
+    return [box.y, box.y + box.height] as const;
+  };
+  const [top, bottom] = await rows(failed);
+  // 前の写真の「画像を編集」と、次の写真の文字は、失敗の印と同じ行にない
+  expect((await rows(edit.first()))[1]).toBeLessThanOrEqual(top + 1);
+  expect((await rows(body.getByText('IMG_1002', { exact: true })))[0]).toBeGreaterThanOrEqual(
+    bottom - 1,
+  );
+
+  await writer.getByRole('tab', { name: 'プレビュー' }).click();
+  await expect(body).toBeHidden();
+  await writer.getByRole('button', { name: '失敗した添付へ移動' }).click();
+  const row = writer.getByRole('listitem').filter({ hasText: 'IMG_2000.HEIC' });
+  await expect(row).toBeFocused();
+  await expect(row).toBeInViewport();
+  await row.getByRole('button', { name: '「IMG_2000.HEIC」の添付を取り消す' }).click();
+  await publish(writer, '公開設定へ');
+});
+
 test('10 万字の原稿が自動保存され、公開した全文を読者が読める', async ({ writer, reader }) => {
   const path = await write(writer, unique('長い原稿'), '冒頭');
   const end = '末尾を確認。';

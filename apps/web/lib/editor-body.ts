@@ -5,9 +5,10 @@ import type { EditHistory } from './image-edit';
 import { mapBodyImage } from './pending-images';
 import type { TableGrid, TableSource } from './table-grid';
 
-/** 本文に入るのを待っている添付の、送るファイル。separator は、隣り合う添付の間に挟む文字 */
+/** 本文に入るのを待っている添付の、送るファイル。name は画面に出す名前（同じ名前のファイルも見分けられる）、separator は、隣り合う添付の間に挟む文字 */
 export interface WaitingFile {
   file: File;
+  name: string;
   separator: string;
 }
 
@@ -44,6 +45,10 @@ export const editorBody = (): EditorBody => ({
   waiting: new Map(),
   dialog: null,
 });
+
+/** 待っている添付の、画面に出す名前 */
+export const waitingName = (body: EditorBody, key: string): string =>
+  body.waiting.get(key)?.name ?? '';
 
 /** 図・画像・表のダイアログに、まだ本文に入れていない内容が残っているか */
 export const hasUnsavedDialog = ({ dialog }: EditorBody): boolean =>

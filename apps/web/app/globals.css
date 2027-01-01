@@ -1715,8 +1715,11 @@
   border: 1px dashed var(--color-border);
   border-radius: var(--radius-tag);
 }
-/* 送れなかった添付の場所。再試行か取り消しを待つ */
+/* 送れなかった添付の場所。再試行か取り消しを待つ。隣の添付や文字に続けず、幅いっぱいの独立した行にする */
 .markdown-editor .cm-upload-failed {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 100%;
   color: var(--color-danger);
   border-color: var(--color-danger);
 }

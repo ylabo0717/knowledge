@@ -16,6 +16,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { Button } from '../../components/ui/button';
 import {
   Dialog,
@@ -97,7 +98,7 @@ import { useEditPosition } from './edit-position';
 import { EmojiPicker } from './emoji-picker';
 import { useFindReplace } from './find-replace';
 import { MarkdownEditor, type MarkdownEditorHandle } from './markdown-editor';
-import { NoteBody } from './note-body';
+import { NoteBody, type NoteBodyHandle } from './note-body';
 import {
   PublishControl,
   PublishedVersion,
@@ -505,6 +506,12 @@ function Editor({
   );
   const { fire } = session;
   const editor = useRef<MarkdownEditorHandle>(null);
+  const noteBody = useRef<NoteBodyHandle>(null);
+  const showFailedUpload = () => {
+    // 隠れている行には移れないので、先にエディターを出す
+    flushSync(() => noteBody.current?.showEditor());
+    editor.current?.showFailedUpload();
+  };
   const screen = useRef<HTMLDivElement>(null);
   const editorArea = useRef<HTMLDivElement>(null);
   const staleTask = useEditPosition(userId, state, editorArea);
@@ -812,6 +819,7 @@ function Editor({
         <PublishControl
           state={state}
           attachments={attachments}
+          onShowFailed={showFailedUpload}
           fire={fire}
           renderPreview={preview}
           coEditing={coEditing}
@@ -919,6 +927,7 @@ function Editor({
         </div>
       </div>
       <NoteBody
+        ref={noteBody}
         sourceId={note?.id}
         userId={userId}
         markdown={state.draft.markdown}

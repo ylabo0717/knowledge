@@ -1687,7 +1687,8 @@
     "wait": {
       "blank": "Enter a title or body to continue to publish settings",
       "uploading": "Uploading attachments ({uploading} remaining)",
-      "failed": "Some attachments couldn't be uploaded (retry or remove them)"
+      "failed": "Some attachments couldn't be uploaded. Retry or remove them to continue.",
+      "showFailed": "Go to failed attachment"
     },
     "audience": {
       "public": "Public (everyone)",
@@ -1828,7 +1829,8 @@
     "tooLarge": "“{name}” is too large. Images can be up to {imageMax} MB, and other files up to {fileMax} MB.",
     "pending": "Uploading…",
     "pendingPercent": "Uploading… {percent}%",
-    "pendingFailed": "Upload failed",
+    "pendingFailed": "Couldn't upload “{name}”",
+    "sameName": "{name} (#{number})",
     "template": {
       "label": "Template: {title}",
       "draft": "Insert draft",
