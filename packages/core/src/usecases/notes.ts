@@ -2364,9 +2364,9 @@ export async function listOpenTasks(
       read++;
       // ひな形に書いたタスクは、入れた先のノートでやること
       if (note.tags.some((name) => tagKey(name) === except)) continue;
-      const { tasks, handles, more } = openTasksOf(note.body, handlesIn);
-      scanned += note.body.length;
       const wanted = note.owner.id === viewer.userId ? assignee : 'me';
+      const { tasks, handles, more } = openTasksOf(note.body, wanted && handlesIn);
+      scanned += note.body.length;
       const assignees = wanted === undefined ? null : await assigneesOf(handles);
       const shown =
         assignees === null ? tasks : tasks.filter((_, index) => assignees[index] === wanted);

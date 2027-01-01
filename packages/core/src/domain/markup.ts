@@ -113,6 +113,18 @@ function codeSpanEnds(body: string, blocks: readonly BodyRange[]): Map<number, n
   return ends;
 }
 
+/** 1 行の文から、コードの印（`）で囲んだところを空白に替えたもの */
+export function withoutCodeSpans(line: string): string {
+  let text = '';
+  let at = 0;
+  for (const [start, end] of [...codeSpanEnds(line, [])].sort(([a], [b]) => a - b)) {
+    if (end === undefined || start < at) continue;
+    text += `${line.slice(at, start)} `;
+    at = end;
+  }
+  return text + line.slice(at);
+}
+
 /**
  * 画面に出ない書き方の始まり。コードの印（`）、HTML のコメント、リンクと画像の行き先（`](`）、参照の定義の行（`[名前]: URL`）
  */

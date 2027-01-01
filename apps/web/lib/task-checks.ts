@@ -28,6 +28,8 @@ export interface TaskChecksState {
 /** 行の先頭の、引用とリストの記号に続くチェックボックス。ほかの所の [ ] は替えない */
 const TASK_BOX = /^((?:[ \t>*+-]|\d+[.)])*)\[([ xX])\](?=\s)/;
 
+const NEWLINE = /\r\n?|\n/;
+
 /** 本文の line 行目（1 から）のタスクのチェックを done にした本文。その行がタスクでなければ null */
 function withTask(markdown: string, line: number, done: boolean): string | null {
   // 区切りも残すので、行は 1 つおきに並ぶ
@@ -64,23 +66,28 @@ export function createTaskChecks({
   let sending = false;
 
   const notify = (failure: unknown = null) =>
-    onChange({ done: new Set(wanted), version: draft?.version ?? version, sending, failure });
+    onChange({ done: new Set(wanted), version, sending, failure });
 
   function accept(next: TaskDraft) {
     draft = next;
     version = next.version;
     unsure = null;
-    saved = new Set(lines.filter((line) => withTask(next.markdown, line, true) === next.markdown));
+    const texts = next.markdown.split(NEWLINE);
+    saved = new Set(
+      lines.filter((line) => (TASK_BOX.exec(texts[line - 1] ?? '')?.[2] ?? ' ') !== ' '),
+    );
+  }
+
+  async function reread(): Promise<TaskDraft> {
+    const read = await store.read();
+    // 応答だけが届かなかった前の保存なら、本文は送ったものと同じ
+    if (read.version !== version && read.markdown !== unsure) throw new TaskChanged();
+    accept(read);
+    return read;
   }
 
   async function save(line: number, done: boolean) {
-    if (draft === null) {
-      const read = await store.read();
-      // 応答だけが届かなかった前の保存なら、本文は送ったものと同じ
-      if (read.version !== version && read.markdown !== unsure) throw new TaskChanged();
-      accept(read);
-    }
-    const from = draft as unknown as TaskDraft;
+    const from = draft ?? (await reread());
     const markdown = withTask(from.markdown, line, done);
     if (markdown === null) throw new TaskChanged();
     if (markdown === from.markdown) return;

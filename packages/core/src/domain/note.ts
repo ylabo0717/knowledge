@@ -3,7 +3,7 @@
  * このパッケージは外部の製品（DB、検索、ストレージ、認証など）を一切 import しない。
  */
 
-import { type BodyRange, plainLine } from './markup.js';
+import { type BodyRange, plainLine, withoutCodeSpans } from './markup.js';
 import type { NoteRelation } from './relation.js';
 import type { TokenScope } from './token.js';
 import type { UserRole } from './user.js';
@@ -548,7 +548,7 @@ export function openTasksOf(
   const tasks: OpenTask[] = [];
   const handles: string[][] = [];
   /** コードの中の @ は人を呼ばない */
-  const called = (line: string) => handlesIn(line.replace(/(`+)(?!`).*?(?<!`)\1(?!`)/g, ' '));
+  const called = (line: string) => handlesIn(withoutCodeSpans(line));
   let heading: string | undefined;
   const parents = new WeakMap<Container, string>();
   let previousLine = '';

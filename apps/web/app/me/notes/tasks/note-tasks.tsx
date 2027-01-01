@@ -72,11 +72,10 @@ function TaskList({
 }: TaskListProps & { onFailure: (failure: unknown) => void }) {
   const t = useTranslations('Tasks');
   const router = useRouter();
-  const [state, setState] = useState<TaskChecksState>({
+  const [state, setState] = useState<Omit<TaskChecksState, 'failure'>>({
     done: new Set(),
     version: version ?? 0,
     sending: false,
-    failure: null,
   });
   const [checks] = useState(() =>
     createTaskChecks({
@@ -99,48 +98,39 @@ function TaskList({
           {t(moreTasks ? 'countOver' : 'count', { count: tasks.length - done.size })}
         </summary>
         <ul className={`mt-1 mb-0 grid gap-1 ${writable ? 'list-none pl-0' : 'list-disc pl-5'}`}>
-          {tasks.map(({ line, text, heading, parent, continuation, quoted }) => (
-            <li key={line} className={writable ? 'flex items-start gap-1' : 'wrap-anywhere'}>
-              {writable && (
-                <span
-                  className={
-                    quoted || heading || parent
-                      ? 'mt-6.5 pointer-coarse:mt-5'
-                      : 'pointer-coarse:-mt-1.5'
-                  }
-                >
-                  <Checkbox
-                    checked={done.has(line)}
-                    onCheckedChange={(next) => checks.set(line, next)}
-                  >
-                    {/* 名前は読み上げにだけ出し、指で押しやすい広さを取る */}
-                    <span className="inline-block h-6 pointer-coarse:h-10 pointer-coarse:w-5">
-                      <span className="sr-only">{t('complete', { text })}</span>
-                    </span>
-                  </Checkbox>
-                </span>
-              )}
-              <Link
-                className={`block min-w-0 wrap-anywhere ${touchTarget} ${done.has(line) ? 'text-muted' : ''}`}
-                href={writable ? `${path}#task-${state.version}-${line}` : path}
-              >
-                {(quoted || heading || parent) && (
-                  <span className="block text-meta text-muted">
-                    {[quoted && t('quoted'), heading, parent].filter(Boolean).join(' / ')}
-                  </span>
-                )}
-                {done.has(line) ? <s>{text}</s> : text}{' '}
-                {continuation && (
-                  <span className="block">{t('continuation', { text: continuation })}</span>
-                )}
+          {tasks.map(({ line, text, heading, parent, continuation, quoted }) => {
+            const place = [quoted && t('quoted'), heading, parent].filter(Boolean).join(' / ');
+            const checked = done.has(line);
+            return (
+              <li key={line} className={writable ? 'flex items-start gap-1' : 'wrap-anywhere'}>
                 {writable && (
-                  <span className="text-meta whitespace-nowrap text-muted">
-                    {t('line', { line })}
+                  <span className={place ? 'mt-6.5 pointer-coarse:mt-5' : 'pointer-coarse:-mt-1.5'}>
+                    <Checkbox checked={checked} onCheckedChange={(next) => checks.set(line, next)}>
+                      {/* 名前は読み上げにだけ出し、指で押しやすい広さを取る */}
+                      <span className="inline-block h-6 pointer-coarse:h-10 pointer-coarse:w-5">
+                        <span className="sr-only">{t('complete', { text })}</span>
+                      </span>
+                    </Checkbox>
                   </span>
                 )}
-              </Link>
-            </li>
-          ))}
+                <Link
+                  className={`block min-w-0 wrap-anywhere ${touchTarget} ${checked ? 'text-muted' : ''}`}
+                  href={writable ? `${path}#task-${state.version}-${line}` : path}
+                >
+                  {place && <span className="block text-meta text-muted">{place}</span>}
+                  {checked ? <s>{text}</s> : text}{' '}
+                  {continuation && (
+                    <span className="block">{t('continuation', { text: continuation })}</span>
+                  )}
+                  {writable && (
+                    <span className="text-meta whitespace-nowrap text-muted">
+                      {t('line', { line })}
+                    </span>
+                  )}
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       </details>
       <div role="status">

@@ -1250,39 +1250,27 @@ export class PostgresNoteRepository implements NoteRepository {
     const { after } = q;
     const own = eq(notes.ownerId, q.userId);
     const writes = or(own, includesUser(noteCoEditors, q.userId));
-    const at = sql<Date>`case when ${writes} then ${notes.updatedAt} else ${listedAt} end`.mapWith(
-      notes.updatedAt,
-    );
-    const body = sql<string>`case when ${writes} then ${notes.body} else ${publishedRevisions.body} end`;
-    // すべてのノートの本文を読まないよう、候補の ID を先に決める。ID の一覧は索引から作れる
-    const assigned = or(
-      inArray(
-        notes.id,
-        this.db
-          .select({ id: noteCoEditors.noteId })
-          .from(noteCoEditors)
-          .where(eq(noteCoEditors.userId, q.userId)),
-      ),
-      and(
-        inArray(
-          notes.id,
-          this.db
-            .select({ id: noteMentions.noteId })
-            .from(noteMentions)
-            .where(eq(noteMentions.userId, q.userId)),
-        ),
-        listedFor(q.userId),
-      ),
+    /** 書ける人には下書きを、読むだけの人には公開した版を見せる */
+    const shown = <T>(draft: SQLWrapper, published: SQLWrapper) =>
+      sql<T>`case when ${writes} then ${draft} else ${published} end`;
+    const at = shown<Date>(notes.updatedAt, listedAt).mapWith(notes.updatedAt);
+    const body = shown<string>(notes.body, publishedRevisions.body);
+    // or でつなぐとすべてのノートを調べるので、候補の ID を索引ごとに集めて合わせる
+    const assigned = and(
+      sql`${notes.id} in (
+        select ${notes.id} from ${notes} where ${own}
+        union select ${noteCoEditors.noteId} from ${noteCoEditors} where ${noteCoEditors.userId} = ${q.userId}
+        union select ${noteMentions.noteId} from ${noteMentions} where ${noteMentions.userId} = ${q.userId}
+      )`,
+      or(writes, listedFor(q.userId)),
     );
     // 続きがあるかを知るために 1 件多く読む
     const rows = await this.db
       .select({
         id: notes.id,
         owner: ownerColumns,
-        title: sql<string>`case when ${writes} then ${notes.title} else ${publishedRevisions.title} end`,
-        tags: sql<
-          string[]
-        >`case when ${writes} then ${notes.tags} else ${publishedRevisions.tags} end`,
+        title: shown<string>(notes.title, publishedRevisions.title),
+        tags: shown<string[]>(notes.tags, publishedRevisions.tags),
         body,
         version: sql<number | null>`case when ${writes} then ${notes.version} end`,
         published: sql<boolean>`${notes.publishedRevisionId} is not null and ${notes.visibility} <> 'private'`,
@@ -1294,7 +1282,7 @@ export class PostgresNoteRepository implements NoteRepository {
       .where(
         and(
           isNull(notes.deletedAt),
-          q.assigned ? or(own, assigned) : own,
+          q.assigned ? assigned : own,
           q.tag === undefined ? undefined : sql`${tagKeyText(q.tag)} = any(${notes.tagKeys})`,
           sql`strpos(${body}, '[ ]') > 0`,
           after === undefined
