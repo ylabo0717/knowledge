@@ -63,6 +63,12 @@ const upTo = (recipientId: string, id: string): SQL =>
     select n.created_at, n.id from ${notifications} n where n.id = ${id}::uuid and n.recipient_id = ${recipientId}::uuid
   )`;
 
+/** at に既読にする。まだ見ていなければ、見たことにもする */
+const readSince = (at: Date) => ({
+  seenAt: sql`coalesce(${notifications.seenAt}, ${at.toISOString()})`,
+  readAt: at,
+});
+
 /** 通知の記録。通知のモジュールが持つテーブル（notifications）だけを読み書きする */
 export class PostgresNotificationRepository implements NotificationRepository {
   constructor(private readonly db: Db) {}
@@ -246,21 +252,21 @@ export class PostgresNotificationRepository implements NotificationRepository {
   async markRead(recipientId: string, target: NotificationReadTarget, at: Date): Promise<void> {
     const [id = ''] = Object.values(target);
     if (!isUuid(id)) return;
-    await this.mark(
-      { seenAt: sql`coalesce(${notifications.seenAt}, ${at.toISOString()})`, readAt: at },
-      [
-        eq(notifications.recipientId, recipientId),
-        isNull(notifications.readAt),
-        'noteId' in target
-          ? eq(notifications.noteId, id)
-          : 'suggestionId' in target
-            ? eq(notifications.suggestionId, id)
-            : upTo(recipientId, id),
-        ...('notificationId' in target
-          ? [sql`${inboxKey} = (select ${inboxKey} from ${notifications} where id = ${id}::uuid)`]
-          : []),
-      ],
-    );
+    await this.mark(readSince(at), [
+      eq(notifications.recipientId, recipientId),
+      isNull(notifications.readAt),
+      'noteId' in target ? eq(notifications.noteId, id) : upTo(recipientId, id),
+      ...('notificationId' in target
+        ? [sql`${inboxKey} = (select ${inboxKey} from ${notifications} where id = ${id}::uuid)`]
+        : []),
+    ]);
+  }
+
+  async markKeyRead(key: string, at: Date): Promise<void> {
+    await this.db
+      .update(notifications)
+      .set(readSince(at))
+      .where(and(eq(notifications.key, key), isNull(notifications.readAt)));
   }
 
   /**

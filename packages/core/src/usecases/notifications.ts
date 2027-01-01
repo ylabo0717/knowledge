@@ -17,6 +17,7 @@ import {
   notificationKey,
   notificationMail,
   receivesMail,
+  suggestionKey,
   wantsPublished,
 } from '../domain/notification.js';
 import { tagKey } from '../domain/tag.js';
@@ -181,8 +182,8 @@ export async function notifySuggestion(
   if (suggestion?.origin.kind !== 'reader') return;
   const about = { noteId, commentId: null, linkedNoteIds: null, suggestionId: suggestion.id };
   const readerId = suggestion.origin.userId;
-  const draft = await deps.notes.findDraftHead(noteId);
   if (suggestion.closedBy === null) {
+    const draft = await deps.notes.findDraftHead(noteId);
     if (draft === null) return;
     await addNotification(deps, {
       ...about,
@@ -192,10 +193,7 @@ export async function notifySuggestion(
     });
     return;
   }
-  if (draft !== null) {
-    const target = { suggestionId: suggestion.id };
-    await deps.notifications.markRead(draft.ownerId, target, deps.clock.now());
-  }
+  await deps.notifications.markKeyRead(suggestionKey('suggested', suggestion.id), deps.clock.now());
   if (suggestion.status === 'withdrawn') return;
   await addNotification(deps, {
     ...about,

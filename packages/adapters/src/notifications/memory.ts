@@ -186,13 +186,20 @@ export class MemoryNotificationRepository implements NotificationRepository {
     const rows =
       'noteId' in target
         ? this.rows.filter((r) => r.recipientId === recipientId && r.noteId === target.noteId)
-        : 'suggestionId' in target
-          ? this.rows.filter(
-              (r) => r.recipientId === recipientId && r.suggestionId === target.suggestionId,
-            )
-          : 'throughId' in target
-            ? this.through(recipientId, target.throughId)
-            : this.through(recipientId, target.notificationId, true);
+        : 'throughId' in target
+          ? this.through(recipientId, target.throughId)
+          : this.through(recipientId, target.notificationId, true);
+    this.read(rows, at);
+  }
+
+  async markKeyRead(key: string, at: Date): Promise<void> {
+    this.read(
+      this.rows.filter((r) => r.key === key),
+      at,
+    );
+  }
+
+  private read(rows: Row[], at: Date) {
     for (const row of rows) {
       row.seenAt ??= at;
       row.readAt ??= at;

@@ -30,8 +30,14 @@ const sequences: readonly (readonly (Decision | '配信')[])[] = [
   ['配信', '配信'],
   ...runs,
 ];
-/** 一覧を開く前に変わること */
-const changes = ['なし', '読者が読めなくなる', '持ち主が変わる', 'ゴミ箱'] as const;
+/** 一覧を開く前に変わること。「先に持ち主が変わる」だけは、提案が決まる前に起きる */
+const changes = [
+  'なし',
+  '読者が読めなくなる',
+  '持ち主が変わる',
+  '先に持ち主が変わる',
+  'ゴミ箱',
+] as const;
 /** だれが出した提案か。書き手の AI の提案は、トークンの持ち主が書き手になる */
 const senders = ['読者', '書き手の AI'] as const;
 
@@ -92,12 +98,8 @@ async function play({ sender, change, sequence }: History) {
           if (!rows.some(({ key }) => key === n.key)) rows.push({ ...n, read: false });
         }
       },
-      markRead: async (userId: string, target: { suggestionId: string }) => {
-        for (const row of rows) {
-          if (row.recipientId === userId && row.suggestionId === target.suggestionId) {
-            row.read = true;
-          }
-        }
+      markKeyRead: async (key: string) => {
+        for (const row of rows) if (row.key === key) row.read = true;
       },
       list: async (userId: string) => ({
         items: rows
@@ -112,10 +114,13 @@ async function play({ sender, change, sequence }: History) {
 
   for (const step of sequence) {
     if (step === '配信') await notifySuggestion(deps, 'n-1', 's-1');
-    else status = decisions[step];
+    else {
+      if (change === '先に持ち主が変わる') ownerId = '新しい持ち主';
+      status = decisions[step];
+    }
   }
   if (change === '読者が読めなくなる') readable = [OWNER];
-  if (change === '持ち主が変わる') ownerId = '新しい持ち主';
+  if (change === '持ち主が変わる' || change === '先に持ち主が変わる') ownerId = '新しい持ち主';
   if (change === 'ゴミ箱') trashed = true;
   const shown = async (userId: string) => {
     const { items } = await listNotifications(deps, session(userId), { limit: 20 });
@@ -162,7 +167,8 @@ oracleProperty({
     const nobody = { [OWNER]: [], [READER]: [], 持ち主の未読の行: arrived ? 1 : 0 };
     if (sender !== '読者' || change === 'ゴミ箱') return nobody;
     if (decision === undefined || decision === '配信') {
-      const told = sequence.length > 0 && change !== '持ち主が変わる';
+      const told =
+        sequence.length > 0 && change !== '持ち主が変わる' && change !== '先に持ち主が変わる';
       return { ...nobody, [OWNER]: told ? [`${READER}から届いた`] : [] };
     }
     const told = sequence.length > place + 1 && decision !== '取り下げ';

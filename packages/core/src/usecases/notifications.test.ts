@@ -192,6 +192,7 @@ function memoryNotifications() {
     list: unused,
     markSeen: unused,
     markRead: unused,
+    markKeyRead: unused,
   };
   return { repository, rows };
 }

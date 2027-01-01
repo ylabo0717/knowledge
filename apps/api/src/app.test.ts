@@ -254,6 +254,7 @@ describe('API', () => {
       list: untouched,
       markSeen: untouched,
       markRead: untouched,
+      markKeyRead: untouched,
     },
     views: {
       record: untouched,

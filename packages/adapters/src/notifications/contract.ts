@@ -484,7 +484,7 @@ export function describeNotificationRepository(
         expect(await f.repository.findPending(published)).toMatchObject({ read: true });
       });
 
-      it('画面だけで知らせる修正提案の通知は、送る順番に入れずに一覧に出し、その提案の自分への通知だけを既読にする', async () => {
+      it('画面だけで知らせる修正提案の通知は、送る順番に入れずに一覧に出し、鍵の通知だけを既読にする', async () => {
         const f = await create();
         const suggestionId = uuid();
         const about = { commentId: null, suggestionId };
@@ -498,7 +498,8 @@ export function describeNotificationRepository(
         const pending = (await f.repository.listPending(1000)).map(({ id }) => id);
         expect(pending).not.toContain(other);
 
-        await f.repository.markRead(me, { suggestionId }, later(3000));
+        await f.repository.markKeyRead(`suggested:${suggestionId}`, later(3000));
+        await f.repository.markKeyRead('ない鍵', later(3000));
         expect((await list(f)).items.map(({ id, read }) => [id, read])).toEqual([
           [other, false],
           [suggested, true],

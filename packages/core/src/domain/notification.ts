@@ -75,6 +75,10 @@ export interface NotificationTarget {
   suggestionId: string | null;
 }
 
+/** 修正提案の通知の鍵（notificationKey） */
+export const suggestionKey = (kind: NotificationKind, suggestionId: string) =>
+  `${kind}:${suggestionId}`;
+
 /**
  * 同じ通知を 1 回だけにするための鍵。イベントは少なくとも 1 回配られるので、同じ鍵の通知は 2 つ目から作らない。
  * いいねは付いたもの（ノートかコメント）と付けた人の組で 1 回だけにし、取り消してから付け直しても知らせ直さない。
@@ -93,7 +97,7 @@ export function notificationKey({
   recipientId,
   suggestionId,
 }: NotificationTarget & { id: string }): string {
-  if (suggestionId) return `${kind}:${suggestionId}`;
+  if (suggestionId) return suggestionKey(kind, suggestionId);
   if (kind === 'like') return `like:${commentId ?? noteId}:${actorId}`;
   if (kind === 'published') return `published:${noteId}:${recipientId}`;
   return commentId === null ? `${kind}:${id}` : `${kind}:${commentId}:${recipientId}`;

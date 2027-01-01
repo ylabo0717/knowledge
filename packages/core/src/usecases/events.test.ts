@@ -340,6 +340,7 @@ function setup(
     list: unused,
     markSeen: unused,
     markRead: unused,
+    markKeyRead: unused,
   };
   return {
     deps: {

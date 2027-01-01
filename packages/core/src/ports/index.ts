@@ -3039,13 +3039,10 @@ export interface NotificationCursor {
 
 /**
  * どこまでを既読にするか。notificationId は指定した行（いいねは指定した通知までの分）、noteId はそのノートの通知（リンクの通知ならリンク元のノート）、
- * throughId はその ID の通知と、一覧でそれより後ろに並ぶ通知、suggestionId はその修正提案の通知
+ * throughId はその ID の通知と、一覧でそれより後ろに並ぶ通知
  */
 export type NotificationReadTarget =
-  | { notificationId: string }
-  | { noteId: string }
-  | { throughId: string }
-  | { suggestionId: string };
+  { notificationId: string } | { noteId: string } | { throughId: string };
 
 /**
  * メールの結果。sent は送り終えた、dropped は知らせる意味がなくなった、expired は送れないまま時間切れになった、
@@ -3108,6 +3105,8 @@ export interface NotificationRepository {
   markSeen(recipientId: string, throughId: string, at: Date): Promise<void>;
   /** recipientId への通知のうち target のものを既読にする（見たことにもなる）。もう既読なら日時を変えない。ID の形が正しくなければ何もしない */
   markRead(recipientId: string, target: NotificationReadTarget, at: Date): Promise<void>;
+  /** 鍵（notificationKey）が key の通知を、だれへのものでも既読にする（見たことにもなる）。なければ何もしない */
+  markKeyRead(key: string, at: Date): Promise<void>;
 }
 
 /** 週次のお知らせの結果。sent は送った、skipped は送らないことにした、failed は送れなかった（次の回に送り直す） */
