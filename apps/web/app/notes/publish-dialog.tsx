@@ -44,7 +44,7 @@ import {
   peopleKey,
   settledAudience,
   unreadableMentions,
-  withPerson,
+  withPeople,
 } from '../../lib/audience';
 import {
   type AutosaveEvent,
@@ -498,7 +498,7 @@ function Confirming({
       {...(choosing
         ? {
             onAdd: (person) =>
-              onChoose({ ...chosen, readers: withPerson(chosen.readers, person, true) }),
+              onChoose({ ...chosen, readers: withPeople(chosen.readers, [person], true) }),
           }
         : { guide: coEditing ? t('ownerAddsReaders') : tMentions('addFromVisibility') })}
     />
@@ -1052,8 +1052,8 @@ function Settings({
                 kind="Readers"
                 people={chosen.readers}
                 busy={busy}
-                onChoose={(person, reads) => {
-                  onChoose({ ...chosen, readers: withPerson(chosen.readers, person, reads) });
+                onChoose={(people, reads) => {
+                  onChoose({ ...chosen, readers: withPeople(chosen.readers, people, reads) });
                   return true;
                 }}
               />

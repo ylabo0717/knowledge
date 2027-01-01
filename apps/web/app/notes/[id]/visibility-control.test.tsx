@@ -89,7 +89,10 @@ const choose = (name: string) =>
       ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })),
   );
 const choosePublic = () => choose('公開');
-const alertText = () => document.querySelector('[role=alert]')?.textContent;
+/** 閉じた「まとめて追加」の中の、空の知らせは除く */
+const alertText = () =>
+  [...document.querySelectorAll('[role=alert]')].find((alert) => !alert.closest('[hidden]'))
+    ?.textContent;
 const statusText = () => document.querySelector('[role=status]')?.textContent;
 const lost = new TypeError('Failed to fetch');
 

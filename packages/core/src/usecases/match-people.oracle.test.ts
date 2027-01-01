@@ -80,10 +80,7 @@ async function match({ crowd, entry, crowded }: History) {
 }
 const shown = (found: PersonMatch | undefined) => ({
   kind: found?.kind,
-  handles:
-    found && 'users' in found
-      ? found.users.map((u) => u.handle).filter((h) => !h.startsWith('alike'))
-      : [],
+  handles: found?.users.map((u) => u.handle).filter((h) => !h.startsWith('alike')) ?? [],
 });
 
 oracleProperty({
@@ -110,12 +107,9 @@ oracleProperty({
     const parts = here(part);
     if (mail)
       return exacts.length > 0 ? { kind: 'one', handles: exacts } : { kind: 'none', handles: [] };
-    // ほかにも当たる人がいるかもしれないので、決めない
-    if (crowded)
-      return { kind: 'some', handles: crowd.filter((h) => [...exacts, ...parts].includes(h)) };
     if (exacts.length === 1) return { kind: 'one', handles: exacts };
     if (exacts.length > 1) return { kind: 'some', handles: exacts };
-    return { kind: parts.length > 0 ? 'some' : 'none', handles: parts };
+    return { kind: parts.length > 0 || crowded ? 'some' : 'none', handles: parts };
   },
   driver: async (history, observe) => {
     try {

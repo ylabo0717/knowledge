@@ -30,41 +30,44 @@ export function PeoplePicker({
   kind: 'Readers' | 'CoEditors';
   people: NoteDraft['readers'];
   busy: boolean;
-  /** 受け付ければ true。ほかの変更を送っていて送れなければ false を返し、選んだ人は busy が終わるまで待たせる */
-  onChoose: (person: Person, chosen: boolean) => boolean;
+  /**
+   * 受け付ければ true。ほかの変更を送っていて送れなければ false を返し、選んだ人は busy が終わるまで待たせる。
+   * 2 人以上を一度に渡すのは、読める人をまとめて選んだときだけ
+   */
+  onChoose: (people: Person[], chosen: boolean) => boolean;
 }) {
   const t = useTranslations('PeoplePicker');
   const tKind = useTranslations(kind);
   const { authorName } = useNoteWords();
   const root = useRef<HTMLElement>(null);
   const removed = useRef<number | null>(null);
-  const waiting = useRef<{ person: Person; chosen: boolean }[]>([]);
+  const waiting = useRef<{ people: Person[]; chosen: boolean }[]>([]);
   /** 選んだ人を渡してから、描き直して people に入るまでの間か。その間に続けて選んだ人は、前の people をもとに足し引きさせずに待たせる */
   const settling = useRef(false);
   const [, wake] = useState(0);
   const isChosen = (handle: string) => people.some((person) => person.handle === handle);
 
   function choose(person: Person, chosen: boolean) {
-    waiting.current.push({ person, chosen });
+    waiting.current.push({ people: [person], chosen });
     if (!busy && !settling.current) sendNext();
   }
   /**
    * まとめて選ぶ。探し終えてから呼ばれ、その間に一覧が変わっていることがあるので、ここでは渡さず、描き直したあとの一覧に
-   * 1 人ずつ足す（下のエフェクト）
+   * 足す（下のエフェクト）
    */
   function chooseMany(found: Person[]) {
-    waiting.current.push(...found.map((person) => ({ person, chosen: true })));
+    waiting.current.push({ people: found, chosen: true });
     wake((times) => times + 1);
   }
   /** 待たせている選択を 1 つ送る。待つ間に同じ人をもう一度選んでいて、もうそのとおりになっているものは飛ばす */
   function sendNext() {
-    for (const { person, chosen } of [...waiting.current]) {
-      const needed = isChosen(person.handle) !== chosen;
-      if (needed && !onChoose(person, chosen)) return;
+    for (const { people: picked, chosen } of [...waiting.current]) {
+      const needed = picked.filter(({ handle }) => isChosen(handle) !== chosen);
+      if (needed.length > 0 && !onChoose(needed, chosen)) return;
       waiting.current.shift();
-      if (!needed) continue;
+      if (needed.length === 0) continue;
       settling.current = true;
-      if (!chosen) removed.current = people.findIndex(({ handle }) => handle === person.handle);
+      if (!chosen) removed.current = people.findIndex(({ handle }) => handle === needed[0]?.handle);
       return;
     }
   }

@@ -30,7 +30,7 @@ import {
   lostPeople,
   sameAudience,
   settledAudience,
-  withPerson,
+  withPeople,
 } from '../../../lib/audience';
 import { rememberWrite } from '../../../lib/own-writes';
 import { useServerValue } from '../../../lib/server-value';
@@ -242,8 +242,8 @@ export function VisibilityControl({
     return true;
   }
 
-  const chooseReader = (person: NoteDraft['readers'][number], reads: boolean) =>
-    choose({ ...chosen, readers: withPerson(chosen.readers, person, reads) });
+  const chooseReaders = (people: NoteDraft['readers'], reads: boolean) =>
+    choose({ ...chosen, readers: withPeople(chosen.readers, people, reads) });
 
   async function apply() {
     if (sending.current) return;
@@ -360,7 +360,7 @@ export function VisibilityControl({
                 kind="Readers"
                 people={chosen.readers}
                 busy={busy}
-                onChoose={chooseReader}
+                onChoose={chooseReaders}
               />
             )}
             <PublishedMentions
@@ -368,7 +368,7 @@ export function VisibilityControl({
               audience={chosen}
               coEditors={coEditors}
               busy={busy}
-              onAdd={(person) => chooseReader(person, true)}
+              onAdd={(person) => chooseReaders([person], true)}
             />
             {pending && (
               // 確かめるものの「再読み込み」（SectionRetry）が消えるとき、フォーカスをこの欄の初めの文へ移せるよう、名前のある section にする
@@ -435,7 +435,9 @@ export function VisibilityControl({
               kind="CoEditors"
               people={coEditors}
               busy={busy}
-              onChoose={({ handle }, writes) => changeCoEditor(handle, writes)}
+              onChoose={(people, writes) =>
+                people.every(({ handle }) => changeCoEditor(handle, writes))
+              }
             />
             {picker === 'open' && (
               <PublishedMentions

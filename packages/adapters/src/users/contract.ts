@@ -722,6 +722,23 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         expect(found.map((p) => p.handle)).toEqual([`b-${word}`, `${word}-c`, `a-${word}`]);
       });
 
+      it('searchActive は、text と同じ人を、text で始まる人より先に返す', async () => {
+        const { repository } = await create();
+        const word = `w${crypto.randomUUID().slice(0, 8)}`;
+        const named = async (handle: string, displayName: string) =>
+          (await repository.signIn(`${handle}@example.com`, at, { displayName })).handle;
+        await named(`${word}-a`, 'あ');
+        await named(`z-${word}`, `${word.slice(0, 4)} ${word.slice(4)}`);
+        await named(word, 'い');
+        await named(`${word}-b`, 'う');
+        const search = async (limit: number) =>
+          (
+            await repository.searchActive({ text: word, excludeId: crypto.randomUUID(), limit })
+          ).map((p) => p.handle);
+        expect(await search(10)).toEqual([word, `z-${word}`, `${word}-a`, `${word}-b`]);
+        expect(await search(2)).toEqual([word, `z-${word}`]);
+      });
+
       it('searchActive は、text が空なら全員から返す', async () => {
         const f = await create();
         const { ito } = await people(f);

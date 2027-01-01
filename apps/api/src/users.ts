@@ -39,8 +39,7 @@ export function usersRouter(deps: AppDeps) {
       .use(signedIn(deps))
       .use(requireSession)
       .handler(async ({ context, input }) => {
-        const matches = await matchPeople(deps, context.viewer, input.entries);
-        return { matches: matches.map((match) => ({ users: [], ...match })) };
+        return { matches: await matchPeople(deps, context.viewer, input.entries) };
       }),
     get: os.users.get
       .use(signedIn(deps))

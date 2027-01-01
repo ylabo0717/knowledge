@@ -2,7 +2,7 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import { act, useState } from 'react';
 import { vi } from 'vitest';
-import { withPerson } from '../../lib/audience';
+import { withPeople } from '../../lib/audience';
 import { click, mounted, named, person } from '../../lib/testing/unreadable-mentions';
 
 const api = vi.hoisted(() => ({ match: vi.fn(), recentReaders: vi.fn(), list: vi.fn() }));
@@ -24,6 +24,8 @@ const ANSWERS: Record<string, [kind: string, handles: string[]]> = {
   自分: ['self', []],
 };
 const NAMES = Object.keys(ANSWERS);
+/** 一平のメールアドレス。名前と一緒に入れても、同じ人は 1 回だけ足す */
+const MAIL = 'ippei@example.com';
 const TOO_LONG = '長'.repeat(255);
 const many = Array.from({ length: 51 }, (_, i) => `reader${i}`);
 
@@ -64,6 +66,7 @@ const histories: History[] = [
   })),
   { names: [], reply: '届く', after: 'なし', recent: '失敗' },
   { names: many, reply: '届く', after: 'なし', recent: '失敗' },
+  { names: ['一平', MAIL], reply: '届く', after: 'なし', recent: '失敗' },
   { names: ['一平', TOO_LONG], reply: '届く', after: 'なし', recent: '失敗' },
 ];
 
@@ -73,10 +76,11 @@ const ADD = '入力した人を追加';
 const expected = ({ names, reply, after, recent }: History) => {
   const failed = reply === '断られる';
   const answerOf = (name: string) =>
-    ANSWERS[name] ?? (many.includes(name) ? ['one', [name]] : ['none', []]);
+    ANSWERS[name] ??
+    (name === MAIL ? ['one', ['ippei']] : many.includes(name) ? ['one', [name]] : ['none', []]);
   const chosen = new Set(reply === '待つ間に健太を外す' ? [] : ['kenta']);
   const settled = names.filter((name) => ['one', 'self'].includes(answerOf(name)[0] as string));
-  const found = failed ? [] : settled.flatMap((name) => answerOf(name)[1]);
+  const found = new Set(failed ? [] : settled.flatMap((name) => answerOf(name)[1]));
   for (const handle of found) chosen.add(handle);
   if (after === '佐藤を選ぶ') chosen.add('satoko');
   if (after === '前と同じ人を足す') for (const h of ['kenta', 'ippei', 'yui', 'mei']) chosen.add(h);
@@ -105,7 +109,7 @@ const expected = ({ names, reply, after, recent }: History) => {
               : []),
           ]),
     ],
-    足した人数: found.length > 0 ? `${found.length} 人を追加しました` : '',
+    足した人数: found.size > 0 ? `${found.size} 人を追加しました` : '',
     前と同じ人: recent === 'ある' && after !== '前と同じ人を足す',
     送ったもの:
       names.length === 0
@@ -125,7 +129,7 @@ function Screen() {
       busy={false}
       onChoose={(chosen, reads) => {
         // 本物と同じく、渡された一覧をもとに足し引きする（前の一覧をもとにすると、間の変更が消える）
-        setPeople(withPerson(people, chosen, reads));
+        setPeople(withPeople(people, chosen, reads));
         return true;
       }}
     />
@@ -162,7 +166,7 @@ async function play({ names, reply, after, recent }: History) {
     if (reply === '断られる') throw new Error('つながらない');
     return {
       matches: entries.map((entry) => {
-        const [kind, handles] = ANSWERS[entry] ?? ['one', [entry]];
+        const [kind, handles] = ANSWERS[entry] ?? ['one', [entry === MAIL ? 'ippei' : entry]];
         return { entry, kind, users: handles.map((h) => ({ ...person(h), affiliation: '' })) };
       }),
     };
@@ -219,7 +223,7 @@ oracleProperty({
       '並べて入れた人のうち、1 人に決まった人を全員足し、決まらない人は欄に残して、選ぶか直せるようにする。探す間にほかの人を外しても、その変更を消さない。検索に失敗したら、入れた文字をすべて残す。前に公開したノートと同じ人は、まだ選んでいない人がいるノートだけを出し、押すと全員を足す。',
     authority: 'issue #550 の完了条件',
     limits:
-      '決まる人（すでに選んだ人を含む）・決まらない人・いない人・自分の 32 通りの組み合わせと、51 人、長すぎる文字。',
+      '決まる人（すでに選んだ人を含む）・決まらない人・いない人・自分の 32 通りの組み合わせと、51 人、同じ人の名前とメールアドレス、長すぎる文字。',
   },
   histories,
   label: ({ names, reply, after, recent }) =>

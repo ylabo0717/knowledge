@@ -1,6 +1,6 @@
 'use client';
 
-import { PEOPLE_MATCH_MAX, PERSON_ENTRY_MAX_LENGTH } from '@knowledge/contract';
+import { EMAIL_MAX_LENGTH, PEOPLE_MATCH_MAX } from '@knowledge/contract';
 import { safe } from '@orpc/client';
 import { useFormatter, useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -15,7 +15,10 @@ import { actionButton, hint } from '../styles';
 type Users = ApiClient['users'];
 type Match = Awaited<ReturnType<Users['match']>>['matches'][number];
 type Group = Awaited<ReturnType<ApiClient['me']['recentReaders']>>['groups'][number];
-export type FoundPerson = Match['users'][number] | Group['readers'][number];
+type FoundPerson = Group['readers'][number];
+
+/** 1 人に決まったか（自分も、足さないと決まっている） */
+const isSettled = ({ kind }: Match) => kind === 'one' || kind === 'self';
 
 /** 前のノートのボタンに、名前を出す人数。残りは人数だけにする */
 const NAMED = 3;
@@ -62,7 +65,7 @@ export function ManyReaders({
 function RecentReaders({ isChosen, onAdd }: Parameters<typeof ManyReaders>[0]) {
   const t = useTranslations('PeoplePicker.many');
   const format = useFormatter();
-  const { authorName } = useNoteWords();
+  const { authorName, displayTitle } = useNoteWords();
   const title = useId();
   const root = useRef<HTMLDivElement>(null);
   const [groups, setGroups] = useState<Group[] | 'failed'>([]);
@@ -103,7 +106,7 @@ function RecentReaders({ isChosen, onAdd }: Parameters<typeof ManyReaders>[0]) {
                     }}
                   >
                     <span className="wrap-anywhere grid min-w-0 text-left">
-                      <span>{title}</span>
+                      <span>{displayTitle(title)}</span>
                       <span className="font-normal text-muted">
                         {format.list(more > 0 ? [...names, t('more', { count: more })] : names)}
                       </span>
@@ -142,7 +145,7 @@ function PastedReaders({ onAdd }: { onAdd: (people: FoundPerson[]) => void }) {
     setFound('searching');
     const results: Match[] = [];
     // 長すぎて名前でもアドレスでもないものは、送ると全部が断られるので、見つからないものとして残す
-    const asked = entries.filter((entry) => entry.length <= PERSON_ENTRY_MAX_LENGTH);
+    const asked = entries.filter((entry) => entry.length <= EMAIL_MAX_LENGTH);
     for (let i = 0; i < asked.length; i += PEOPLE_MATCH_MAX) {
       const result = await safe(
         browserApi.users.match({ entries: asked.slice(i, i + PEOPLE_MATCH_MAX) }),
@@ -153,21 +156,22 @@ function PastedReaders({ onAdd }: { onAdd: (people: FoundPerson[]) => void }) {
       }
       results.push(...result.data.matches);
     }
-    const settled = new Map(
-      results.flatMap(({ entry, kind, users }) =>
-        kind === 'one' || kind === 'self' ? [[entry, users] as const] : [],
-      ),
+    const matches = entries.map(
+      (entry): Match =>
+        results.find((match) => match.entry === entry) ?? { entry, kind: 'none', users: [] },
     );
-    const people = [...settled.values()].flat();
-    onAdd(people);
-    setText(entries.filter((entry) => !settled.has(entry)).join('\n'));
-    setFound({
-      matches: entries.map(
-        (entry) =>
-          results.find((match) => match.entry === entry) ?? { entry, kind: 'none', users: [] },
-      ),
-      added: new Set(people.map(({ id }) => id)).size,
-    });
+    // 名前とメールアドレスで、同じ人を 2 回入れていることがある
+    const people = new Map(
+      matches.filter(isSettled).flatMap(({ users }) => users.map((user) => [user.id, user])),
+    );
+    onAdd([...people.values()]);
+    setText(
+      matches
+        .filter((match) => !isSettled(match))
+        .map(({ entry }) => entry)
+        .join('\n'),
+    );
+    setFound({ matches, added: people.size });
   }
 
   return (

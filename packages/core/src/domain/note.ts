@@ -134,6 +134,9 @@ export const foldName = (name: string): string =>
     .replace(/([a-z])[\u0300-\u036f]+/g, '$1')
     .normalize('NFC');
 
+/** 表示名は、姓と名の間の空白を問わずに比べる */
+export const withoutSpaces = (name: string): string => name.replaceAll(' ', '');
+
 /**
  * 人（書いた人・@ユーザー名 で呼ぶ人）を探す文字のそろえ方。foldName でそろえ、先頭の @ を除く（@ユーザー名 で探せる）。
  * 接続口は、表示名とユーザー名も foldName と同じくそろえてから比べる

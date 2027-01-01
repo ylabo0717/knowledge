@@ -506,7 +506,7 @@ export interface UserRepository {
   findActiveByHandles(handles: string[]): Promise<MentionTarget[]>;
   /**
    * 表示名かユーザー名に text を含む有効な人を limit 人まで返す。excludeId の人は除く。text は authorSearchText でそろえたもので、空なら全員から返す。
-   * 表示名と比べるときだけ、両方の空白を除く。並びは、表示名かユーザー名が text で始まる人が先、同じならユーザー名の文字コードの順
+   * 表示名と比べるときだけ、両方の空白を除く。並びは、表示名かユーザー名が text と同じ人、text で始まる人、ほかの人の順で、その中ではユーザー名の文字コードの順
    */
   searchActive(query: {
     text: string;

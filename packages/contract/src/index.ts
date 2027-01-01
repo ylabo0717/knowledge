@@ -1679,8 +1679,6 @@ export const authorCount = userSummary.extend({ count: z.number().int() });
 export const MENTION_CANDIDATES_MAX = 20;
 /** まとめて探せる人の数（POST /users/match） */
 export const PEOPLE_MATCH_MAX = 50;
-/** まとめて探すときの 1 人分の長さの上限。メールアドレスが収まる */
-export const PERSON_ENTRY_MAX_LENGTH = 254;
 
 /** フォローした・やめたあとの状態 */
 export const followState = z.object({ following: z.boolean() });
@@ -7085,7 +7083,7 @@ export const contract = {
       .input(
         z.object({
           entries: z
-            .array(z.string().trim().min(1).max(PERSON_ENTRY_MAX_LENGTH))
+            .array(z.string().trim().min(1).max(EMAIL_MAX_LENGTH))
             .min(1)
             .max(PEOPLE_MATCH_MAX),
         }),

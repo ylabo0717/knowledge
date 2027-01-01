@@ -1,9 +1,10 @@
-import { authorSearchText, foldName, type Viewer } from '../domain/note.js';
+import { authorSearchText, foldName, type Viewer, withoutSpaces } from '../domain/note.js';
 import { normalizeEmail } from '../domain/session.js';
 import type { MentionCandidate, User, UserRepository } from '../ports/index.js';
+import { personOf } from './people.js';
 
 /**
- * 読者・共同編集者・メンションの候補（GET /users）。表示名かユーザー名に q を含む有効な人を、q で始まる人を先にして limit 人まで返す。自分は除く。
+ * 読者・共同編集者・メンションの候補（GET /users）。表示名かユーザー名に q を含む有効な人を、q と同じ人、q で始まる人の順に先にして limit 人まで返す。自分は除く。
  * q は authorSearchText でそろえてから比べ、省くか @ だけなら全員から返す。
  * 書いた人の候補（listAuthors）と違い、ノートを書いていない人も返す。書いたことのない人（読むだけの人）も呼べるようにするため
  */
@@ -22,12 +23,14 @@ export function listMentionCandidates(
  * - none: 当たる人がいない（無効になった人も）
  * - self: 自分（同じ名前の人がほかにいれば some）
  */
-export type PersonMatch = { entry: string } & (
-  | { kind: 'one' | 'some'; users: MentionCandidate[] }
-  | { kind: 'none' | 'self' }
-);
+export interface PersonMatch {
+  entry: string;
+  kind: 'one' | 'some' | 'none' | 'self';
+  /** none と self では空 */
+  users: MentionCandidate[];
+}
 
-/** 一度に読む候補の数。これだけ見つかったら、ほかにも当たる人がいるかもしれないので、1 人に決めない */
+/** 一度に読む候補の数。searchActive はぴったり同じ人を先に返すので、似た名前の人が多くても、同じ人が漏れて 1 人に決まることはない */
 const MATCH_LIMIT = 20;
 
 /**
@@ -41,41 +44,33 @@ export async function matchPeople(
 ): Promise<PersonMatch[]> {
   const me = await deps.users.findById(viewer.userId);
   const matches: PersonMatch[] = [];
-  for (const entry of entries) matches.push({ entry, ...(await matchPerson(deps, me, entry)) });
+  for (const entry of entries)
+    matches.push({ entry, ...(await matchPerson(deps, viewer, me, entry)) });
   return matches;
 }
 
 async function matchPerson(
   { users }: Parameters<typeof matchPeople>[0],
+  viewer: Viewer,
   me: User | null,
   entry: string,
-): Promise<{ kind: 'one' | 'some'; users: MentionCandidate[] } | { kind: 'none' | 'self' }> {
+): Promise<Omit<PersonMatch, 'entry'>> {
   if (/.@/.test(entry)) {
     const found = await users.findByEmail(normalizeEmail(entry));
-    if (found === null || found.disabled || found.pending) return { kind: 'none' };
-    if (found.id === me?.id) return { kind: 'self' };
-    const { id, handle, displayName, introduction } = found;
-    return {
-      kind: 'one',
-      users: [{ id, handle, displayName, disabled: false, affiliation: introduction.affiliation }],
-    };
+    if (found === null || found.disabled || found.pending) return { kind: 'none', users: [] };
+    if (found.id === viewer.userId) return { kind: 'self', users: [] };
+    const { affiliation } = found.introduction;
+    return { kind: 'one', users: [{ ...personOf(found), affiliation }] };
   }
   const text = authorSearchText(entry);
   const isExact = ({ handle, displayName }: { handle: string; displayName: string }) =>
-    foldName(handle) === text || compact(foldName(displayName)) === compact(text);
-  const found = await users.searchActive({
-    text,
-    excludeId: me?.id ?? '',
-    limit: MATCH_LIMIT,
-  });
+    foldName(handle) === text || withoutSpaces(foldName(displayName)) === withoutSpaces(text);
+  const found = await users.searchActive({ text, excludeId: viewer.userId, limit: MATCH_LIMIT });
   const exact = found.filter(isExact);
   // 自分と同じ名前の人がいれば、その人のことかもしれない
   if (me !== null && isExact(me)) {
-    return exact.length === 0 ? { kind: 'self' } : { kind: 'some', users: exact };
+    return { kind: exact.length === 0 ? 'self' : 'some', users: exact };
   }
-  if (found.length === 0) return { kind: 'none' };
-  if (found.length === MATCH_LIMIT || exact.length === 0) return { kind: 'some', users: found };
-  return { kind: exact.length === 1 ? 'one' : 'some', users: exact };
+  if (exact.length > 0) return { kind: exact.length === 1 ? 'one' : 'some', users: exact };
+  return { kind: found.length === 0 ? 'none' : 'some', users: found };
 }
-
-const compact = (name: string) => name.replaceAll(' ', '');
