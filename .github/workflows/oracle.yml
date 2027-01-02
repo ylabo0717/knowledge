@@ -73,9 +73,11 @@ jobs:
             [[ -n "$cases" ]] || replay=false
           fi
           gaps=$(node scripts/oracle-shards.mjs <<< "$lines")
-          echo "gaps=$gaps" >> "$GITHUB_OUTPUT"
-          echo "found=$found" >> "$GITHUB_OUTPUT"
-          echo "replay=$replay" >> "$GITHUB_OUTPUT"
+          {
+            echo "gaps=$gaps"
+            echo "found=$found"
+            echo "replay=$replay"
+          } >> "$GITHUB_OUTPUT"
 
   # 例は今のコードの行を取り消すので、その行を変えると崩れる。週次だけで調べると、崩した PR が分からないまま溜まる。
   # PR では、変えた製品のファイルか検査に関わる例だけを調べる。文言や共有の部品を通して崩れた例は、週次で見つける
