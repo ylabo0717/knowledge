@@ -82,6 +82,18 @@ const cases = [
     failure: /^AssertionError: expected 2 to be 1 /,
   },
   {
+    workspace: 'packages/adapters',
+    pr: 304,
+    file: 'src/notes/memory.ts',
+    test: 'src/memory.test.ts',
+    title: '未使用の確認後に保存された原稿・コメント・案内の添付を、古い候補一覧で消さない',
+    remove: [
+      '    for (const file of attachmentIdsIn(c.body)) this.users.storageCleanups.unusedSince.delete(file);',
+    ],
+    // 未使用の 1 件に加えて、新しく作った原稿の添付も消える。
+    failure: /^AssertionError: expected 2 to be 1 /,
+  },
+  {
     workspace: 'packages/core',
     pr: 365,
     file: 'src/usecases/books.ts',
