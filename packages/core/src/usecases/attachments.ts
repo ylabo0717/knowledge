@@ -247,11 +247,15 @@ export async function readAttachment(
 }
 
 /**
- * AI に見せる画像の上限。base64 にすると 4/3 倍になり、5 MB に収まる。モデルの API は、大きすぎる画像が 1 枚でも会話に入ると、
- * 要求ごと断る。会話を続けられなくしないよう、どのモデルも受け取る大きさだけを返す
+ * AI に見せる画像の大きさ（バイト）の上限。Claude Desktop は、1 MB を超えるツールの結果を丸ごと捨て、ファイルの情報も届かない。
+ * base64 で 4/3 倍になっても、ファイルの情報と合わせて収まるようにする
  */
-const VIEWABLE_IMAGE_MAX_BYTES = 3_750_000;
-const VIEWABLE_IMAGE_MAX_SIDE = 8000;
+const VIEWABLE_IMAGE_MAX_BYTES = 700_000;
+/**
+ * AI に見せる画像の 1 辺（ピクセル）の上限。Claude の API は、1 辺が 3000 を超える画像があると、それまでの画像と合わせて 20 枚を超えたときに
+ * 要求ごと断ることがある。ツールの結果は会話に残って毎回送られるので、そこから会話を続けられなくなる
+ */
+const VIEWABLE_IMAGE_MAX_SIDE = 3000;
 
 /**
  * AI に画像として見せる中身（MCP の get_attachment）。読める人は readAttachment と同じ。小さくした写真があれば、軽いそちらを返す。

@@ -3414,9 +3414,9 @@ describe('MCP（/mcp）', () => {
     });
 
     it('大きすぎて返せない画像は、create_download_url で受け取るよう伝える', async () => {
-      // 縦横だけを 8001×1 に書き換えた GIF
+      // 縦横だけを 3001×1 に書き換えた GIF
       const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
-      gif.writeUInt16LE(8001, 6);
+      gif.writeUInt16LE(3001, 6);
       const { alice, file } = await drafted(gif, 'a.gif');
       const { result, info, rest } = await read(alice, file.id);
       expect(info).toMatchObject({ id: file.id, contentType: 'image/gif' });

@@ -20,9 +20,9 @@ const TYPES = [
   'video/mp4',
 ] as const;
 const READERS = ['owner', 'reader', 'stranger'] as const;
-/** 上限の 3.75 MB と 8000 ピクセルの境目 */
-const SIZES = [1, 3_750_000, 3_750_001, 20 * 1024 * 1024] as const;
-const SIDES = [null, [1, 1], [8000, 8000], [8001, 1], [1, 8001]] as const satisfies readonly (
+/** 上限の 70 万バイト と 3000 ピクセルの境目 */
+const SIZES = [1, 700_000, 700_001, 20 * 1024 * 1024] as const;
+const SIDES = [null, [1, 1], [3000, 3000], [3001, 1], [1, 3001]] as const satisfies readonly (
   | null
   | readonly [number, number]
 )[];
@@ -131,8 +131,8 @@ function expected({ type, reader, size, side, small, gone }: History) {
   if (reader === 'stranger') return none;
   if (!['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(type)) return none;
   const chosen = small ? { type: 'image/webp', ...small } : { type, size, side };
-  if (chosen.side === null || Math.max(...chosen.side) > 8000) return none;
-  if (chosen.size > 3_750_000) return none;
+  if (chosen.side === null || Math.max(...chosen.side) > 3000) return none;
+  if (chosen.size > 700_000) return none;
   if (gone)
     return `Error: 添付ファイル a の ${small ? 'small' : 'attachments/a'} がストレージにありません`;
   return { image: `${chosen.type} ${chosen.size}`, loaded: chosen.size };
@@ -143,7 +143,7 @@ oracleProperty({
   owns: ['src/usecases/attachments.ts#readViewableImage'],
   law: {
     statement:
-      'AI に見せる画像は、ファイルを読める人にだけ、PNG・JPEG・GIF・WebP を返す。小さくした写真があればそれを返す。3.75 MB か 1 辺 8000 ピクセルを超えるか、縦横が分からない画像は、本体を読み込まずに断る。あるはずの本体がなければ、見せられないのではなく失敗とする。',
+      'AI に見せる画像は、ファイルを読める人にだけ、PNG・JPEG・GIF・WebP を返す。小さくした写真があればそれを返す。70 万バイト か 1 辺 3000 ピクセルを超えるか、縦横が分からない画像は、本体を読み込まずに断る。あるはずの本体がなければ、見せられないのではなく失敗とする。',
     authority:
       'issue #520（AI のクライアントが画像を直接見られる）と、添付を読める人の決まり（readAttachment と同じ）',
     limits:
@@ -170,9 +170,9 @@ oracleProperty({
     },
     {
       name: '大きすぎる画像を読み込んでから断る',
-      history: { enumerated: 'image/png owner 3750001 1x1 small=null' },
+      history: { enumerated: 'image/png owner 700001 1x1 small=null' },
       law: '約束のとおり',
-      corrupt: (trace) => trace.map((o) => ({ ...o, value: { image: null, loaded: 3_750_001 } })),
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: { image: null, loaded: 700_001 } })),
     },
   ],
 });

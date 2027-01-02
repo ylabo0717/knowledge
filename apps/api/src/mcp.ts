@@ -331,7 +331,7 @@ async function toolResult(
 
 /** 画像を返せないとき、画像の代わりに返す文 */
 const IMAGE_NOT_SHOWN =
-  'この画像は大きすぎるなどの理由で、ここには出せません。url を create_download_url に渡して保存し、画像を開けるツールで見てください。見られなければ、見ずに答えず、画面で見てもらうよう本人に伝えてください。';
+  'この画像は大きすぎるなどの理由で、ここには出せません。アップロードしたばかりの大きな写真なら、1 分ほど待ってもう一度読むと、縮めた画像が出ることがあります。それでも出なければ、url を create_download_url に渡して保存し、画像を開けるツールで見てください。見られなければ、見ずに答えず、画面で見てもらうよう本人に伝えてください。';
 
 function errorResult(error: { code: string; message: string; data?: unknown }): CallToolResult {
   return { isError: true, content: [{ type: 'text', text: JSON.stringify(error) }] };
