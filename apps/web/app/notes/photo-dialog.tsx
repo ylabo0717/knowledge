@@ -74,6 +74,7 @@ import {
   pictureOf,
   pillPath,
   redoEdit,
+  sameMark,
   toImagePoint,
   undoEdit,
 } from '../../lib/image-edit';
@@ -213,6 +214,8 @@ export function PhotoDialog({
     if (image === null || picture === null || canvas.current === null) return;
     setSaving(true);
     setError(null);
+    // 引いている途中のものは画像から外して見せているので、確定しているすべてを描き直してから書き出す
+    drawEdits(canvas.current, image, picture);
     const blob = await exportImage(canvas.current, picture.visible, image.type);
     // 作っている間に破棄して閉じたら、本文に入れない
     if (closed.current) return;
@@ -585,9 +588,10 @@ function Stage({
       if (drawn !== null) onDraw(drawn);
       return;
     }
-    const { placing, mark, moved } = done;
+    const { placing, mark } = done;
     if (placing !== null && 'at' in mark) onDraw({ ...placing, at: mark.at });
-    else if (moved && mark !== done.start) onDraw({ tool: 'place', mark });
+    // 端に押し当てたか、引いて戻したときは、取り消しの 1 回に数えない
+    else if (!sameMark(mark, done.start)) onDraw({ tool: 'place', mark });
   }
 
   /** 選んでいるものの、いま見せている形 */

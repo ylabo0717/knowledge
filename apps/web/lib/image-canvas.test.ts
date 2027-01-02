@@ -181,7 +181,7 @@ describe('ぼかし', () => {
   });
 });
 
-it('線は 1 本ずつ描いたときの色で塗り、番号と文字は置いたときの色を地にして、読める色の字で描く', () => {
+it('線は、あとからぼかした所でも上に残し、1 本ずつ描いたときの色で塗り、番号と文字は置いたときの色を地にして、読める色の字で描く', () => {
   const fills: string[] = [];
   const context = {
     fillStyle: '',
@@ -189,7 +189,9 @@ it('線は 1 本ずつ描いたときの色で塗り、番号と文字は置い�
     restore() {},
     translate() {},
     rotate() {},
-    clearRect() {},
+    clearRect: (x: number) => x === 11 && fills.push('ぼかし'),
+    getImageData: () => ({ data: new Uint8ClampedArray(4) }),
+    fillRect() {},
     drawImage() {},
     fill() {
       fills.push(this.fillStyle);
@@ -222,10 +224,12 @@ it('線は 1 本ずつ描いたときの色で塗り、番号と文字は置い�
         to: { x: 90, y: 90 },
         bend: null,
       },
+      { tool: 'blur', area: { x: 11, y: 20, width: 52, height: 26 } },
     ]),
   );
   canvas.remove();
   expect(fills).toEqual([
+    'ぼかし',
     '<mark-blue>',
     '<mark-white>',
     '<mark-blue>',

@@ -934,14 +934,37 @@ const stackedTaps: [what: string, point: Point, id: number][] = [
   ['枠の角に置いた番号', at(100, 100), 3],
 ];
 
+/** 切り抜いたあとに押す点。x が 200 から 600、y が 120 から 480 の範囲だけが残る */
+const cropped: ImageEdit[] = [
+  { tool: 'rect', line: red, area: { x: 100, y: 100, width: 600, height: 400 } },
+  { tool: 'arrow', line: red, from: at(190, 200), to: at(150, 300), bend: null },
+  { tool: 'arrow', line: red, from: at(190, 400), to: at(400, 400), bend: null },
+  { tool: 'arrow', line: red, from: at(560, 110), to: at(560, 200), bend: null },
+  { tool: 'arrow', line: red, from: at(480, 130), to: at(520, 110), bend: null },
+  { tool: 'crop', area: { x: 200, y: 120, width: 400, height: 360 } },
+];
+const croppedTaps: [what: string, point: Point, id: number | null][] = [
+  ['残る範囲を囲む、見えない枠の中', at(400, 250), null],
+  ['外の矢印まで 11 画素の、残る範囲の端', at(201, 200), null],
+  ['端が切れた矢印の、見えている所', at(205, 400), 2],
+  ['端が切れた縦の矢印の、見えている所', at(560, 125), 3],
+  ['見えている先まで 22 画素より遠く、切れた先には近い所', at(523, 121), null],
+];
+
 oracleProperty({
   id: 'photo-mark-pick',
-  owns: ['lib/image-edit.ts#markAt', 'lib/image-edit.ts#traceOf', 'lib/image-edit.ts#awayFrom'],
+  owns: [
+    'lib/image-edit.ts#markAt',
+    'lib/image-edit.ts#traceOf',
+    'lib/image-edit.ts#awayFrom',
+    'lib/image-edit.ts#within',
+  ],
   law: {
     statement:
-      '押した所の注釈を選ぶ。番号と文字が先で、次に、線が指の幅の中でいちばん近いか、囲んだ中にある形。ぼかしと、何もない所では、何も選ばない。',
+      '押した所の注釈を選ぶ。番号と文字が先で、次に、線が指の幅の中でいちばん近いか、囲んだ中にある形。ぼかしと、切り落として見えない線と、何もない所では、何も選ばない。',
     authority: 'issue #643（矢印・枠・円・番号・文字を選べる。ぼかしを壊さない）',
-    limits: '2 枚の画像の、線の近く・囲んだ中・重なり・何もない所の 19 点。指の幅は 22 画素。',
+    limits:
+      '3 枚の画像の、線の近く・囲んだ中・重なり・切り落とした線・何もない所の 24 点。指の幅は 22 画素。',
   },
   histories: [
     ...taps.map(([what, point, name]) => ({
@@ -951,6 +974,7 @@ oracleProperty({
       id: name === null ? null : names.indexOf(name),
     })),
     ...stackedTaps.map(([what, point, id]) => ({ what, point, edits: stacked, id })),
+    ...croppedTaps.map(([what, point, id]) => ({ what, point, edits: cropped, id })),
   ],
   label: ({ what }) => what,
   model: ({ id }) => id,

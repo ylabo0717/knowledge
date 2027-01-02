@@ -630,6 +630,41 @@ describe('描いてあるものを選んで直す', () => {
     expect(linePath(arrow(), picture().visible)).toBe(draft);
   });
 
+  it('端に押し当てたか、引いて戻しただけなら、取り消しの 1 回に数えず、やり直しも残す', async () => {
+    await open();
+    await press('番号');
+    await tap(0, 100);
+    await press('枠');
+    await pull([100, 20], [200, 80]);
+    await tap(300, 200);
+    await press('元に戻す');
+    await press('選択');
+    const edits = onEdit.mock.calls.length;
+    await pull([10, 100], [0, 100]);
+    await pointer('pointerdown', 10, 100);
+    await pointer('pointermove', 60, 100);
+    await pointer('pointermove', 10, 100);
+    await pointer('pointerup', 10, 100);
+    expect(onEdit).toHaveBeenCalledTimes(edits);
+    await press('やり直す');
+    expect(drawn()).toBe(2);
+  });
+
+  it('引いている途中で反映しても、つかんでいるものが抜けない', async () => {
+    await drawArrow();
+    await press('選択');
+    await pointer('pointerdown', 200, 200);
+    await pointer('pointermove', 200, 100);
+    expect(drawn()).toBe(0);
+    let exported = 0;
+    exportImage.mockImplementation(async () => {
+      exported = drawn();
+      return new Blob(['edited'], { type: 'image/png' });
+    });
+    await press('変更を反映');
+    expect(exported).toBe(1);
+  });
+
   it('原寸で確認する間と、ほかのツールでは、つかむ所を出さない', async () => {
     await drawArrow();
     await press('選択');

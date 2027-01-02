@@ -607,8 +607,29 @@ function traceOf(shape: LineShape): Point[] {
   });
 }
 
+/** 線分のうち、area に入っている部分。なければ null */
+function within(a: Point, b: Point, area: Area): [Point, Point] | null {
+  let start = 0;
+  let end = 1;
+  const axes = [
+    [a.x, b.x - a.x, area.x, area.x + area.width],
+    [a.y, b.y - a.y, area.y, area.y + area.height],
+  ] as const;
+  for (const [from, by, low, high] of axes) {
+    if (by === 0) {
+      if (from < low || from > high) return null;
+      continue;
+    }
+    const [enter, leave] = [(low - from) / by, (high - from) / by].sort((p, q) => p - q);
+    start = Math.max(start, enter ?? 0);
+    end = Math.min(end, leave ?? 1);
+  }
+  const along = (t: number) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  return start > end ? null : [along(start), along(end)];
+}
+
 /**
- * point で選ぶもの。なければ null。上に重なっている番号と文字が先で、次に、線がいちばん近い形。
+ * point で選ぶもの。なければ null。切り落として見えなくなった線は数えない。上に重なっている番号と文字が先で、次に、線がいちばん近い形。
  * 枠と丸は、囲んだ中を押しても選べる。同じ近さなら、あとに描いたもの
  */
 export function markAt(
@@ -621,14 +642,20 @@ export function markAt(
   let found: { mark: Mark; distance: number } | null = null;
   for (const shape of shapes.filter(isMark)) {
     const trace = traceOf(shape);
-    const distance = Math.min(
-      ...trace.slice(1).map((end, i) => awayFrom(point, trace[i] ?? end, end)),
-    );
+    const seen = trace.slice(1).flatMap((end, i) => {
+      const line = within(trace[i] ?? end, end, visible);
+      return line === null ? [] : [awayFrom(point, ...line)];
+    });
+    if (seen.length === 0) continue;
+    const distance = Math.min(...seen);
     if (distance > reach && !(shape.tool !== 'arrow' && isInside(point, shape.area))) continue;
     if (found === null || distance <= found.distance) found = { mark: shape, distance };
   }
   return found?.mark ?? null;
 }
+
+/** 場所も形も見た目も同じか */
+export const sameMark = (a: Mark, b: Mark) => JSON.stringify(a) === JSON.stringify(b);
 
 /** 描いたものを、handle をつかんで（null なら全体を）by だけ引いた結果。残る範囲の外へは出さず、minimum より小さくはしない */
 export function dragMark(
