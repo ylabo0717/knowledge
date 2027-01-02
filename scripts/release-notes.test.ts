@@ -5,6 +5,11 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
+/** Git フックから動くと GIT_DIR などを受け継ぎ、cwd より優先されて手元のリポジトリにコミットとタグを作ってしまうので外す */
+const env = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')),
+);
+
 /** scripts/release-notes.sh を、リリース済みのタグ v1.1.0 があるリポジトリで動かす */
 let work: string;
 
@@ -13,6 +18,7 @@ beforeAll(() => {
   const git = (...args: string[]) =>
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
       cwd: work,
+      env,
     });
   git('init', '-q');
   git('commit', '-q', '--allow-empty', '-m', 'x');
@@ -24,7 +30,7 @@ afterAll(() => rmSync(work, { recursive: true }));
 const run = (notes: string, ...args: string[]) => {
   writeFileSync(join(work, 'RELEASE_NOTES.md'), notes);
   const script = join(import.meta.dirname, 'release-notes.sh');
-  const { status, stdout, stderr } = spawnSync(script, args, { cwd: work, encoding: 'utf8' });
+  const { status, stdout, stderr } = spawnSync(script, args, { cwd: work, env, encoding: 'utf8' });
   return { status, stdout, stderr };
 };
 
