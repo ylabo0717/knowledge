@@ -633,6 +633,8 @@ function linesOf(text: string): string[] {
   const lines = [''];
   for (const word of text.match(/[!-~]{1,20}|./gsu) ?? []) {
     const line = lines.at(-1) ?? '';
+    // 折り返した所に空白が続いても、空白だけの行を作らない
+    if (line === '' && word.trim() === '') continue;
     if (lengthOf(line + word) <= LINE_LENGTH) lines[lines.length - 1] = line + word;
     else lines.push(word.trim());
   }
@@ -929,13 +931,26 @@ function paints(shape: LineShape, visible: View): boolean {
   return encloses(shape, nearest) && !corners.every((corner) => encloses(inner, corner));
 }
 
-/** 線で描く形の線のうち、area の中に見えている部分 */
-function seenIn(shape: LineShape, area: Area): [Point, Point][] {
-  const trace = traceOf(shape);
-  return trace.slice(1).flatMap((end, i) => {
+/** point から、折れ線の area に入っている部分までの近さ。入っていなければ null */
+function awayFromSeen(trace: readonly Point[], point: Point, area: Area): number | null {
+  const gaps = trace.slice(1).flatMap((end, i) => {
     const line = within(trace[i] ?? end, end, area);
-    return line === null ? [] : [line];
+    return line === null ? [] : [awayFrom(point, ...line)];
   });
+  return gaps.length === 0 ? null : Math.min(...gaps);
+}
+
+/** point から、線で描く形の見えている所までの近さ。切り落として見えなければ null */
+function awayFromShape(shape: LineShape, point: Point, visible: View): number | null {
+  const width = lineWidth(shape, visible);
+  const near = awayFromSeen(traceOf(shape), point, visible);
+  // 線に太さがあるので、たどる線が見えていなくても、色だけが見えていることがある
+  if (near !== null || !paints(shape, visible)) return near;
+  if (shape.tool !== 'arrow')
+    return awayFromSeen(traceOf(shape), point, insideLine(visible, -width));
+  const outline = arrowOutline(shape, width);
+  if (isFilled(outline, point)) return 0;
+  return awayFromSeen([...outline, ...outline.slice(0, 1)], point, visible);
 }
 
 /**
@@ -951,9 +966,8 @@ export function markAt(
   if (label !== null) return label;
   let found: { mark: Mark; distance: number } | null = null;
   for (const shape of shapes.filter(isMark)) {
-    const seen = seenIn(shape, visible);
-    if (seen.length === 0) continue;
-    const distance = Math.min(...seen.map((line) => awayFrom(point, ...line)));
+    const distance = awayFromShape(shape, point, visible);
+    if (distance === null) continue;
     if (distance > reach && !encloses(shape, point)) continue;
     if (found === null || distance <= found.distance) found = { mark: shape, distance };
   }

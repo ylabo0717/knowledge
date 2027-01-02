@@ -392,5 +392,10 @@ it('打っている途中の前後の空白は、吹き出しと文字の大き�
   }
   expect(looks('a b').lines.map(({ text }) => text)).toEqual(['a b']);
   // 折り返した所の空白は、次の行の先頭に残さない
-  expect(looks(`${line}  い`, tip).lines.map(({ text }) => text)).toEqual([line, 'い']);
+  for (const gap of [1, 2, 24, 40]) {
+    expect(looks(`${line}${' '.repeat(gap)}い`, tip).lines.map(({ text }) => text)).toEqual([
+      line,
+      'い',
+    ]);
+  }
 });

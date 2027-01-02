@@ -3,6 +3,7 @@ import {
   type Area,
   type ImageEdit,
   type LineStyle,
+  markAt,
   type Picture,
   type Point,
   pictureOf,
@@ -142,38 +143,49 @@ oracleProperty({
 const page = { width: 1280, height: 600 };
 const thickness = { thin: 2, medium: 4, thick: 8 };
 type Thickness = keyof typeof thickness;
-/** 右の端が x=300 の近くに来る線と、太さが width のとき色が付く右の端 */
+/** 右の端が x=300 の近くに来る線と、太さが width のとき色が付く右の端と、その高さ */
 const lines: Record<
   string,
-  { draw: (line: LineStyle) => ImageEdit; end: (width: number) => number }
+  {
+    draw: (line: LineStyle) => ImageEdit;
+    end: (width: number) => number;
+    y: (width: number) => number;
+  }
 > = {
   右を指す矢印: {
     draw: (line) => ({ tool: 'arrow', line, from: at(100, 200), to: at(300, 200), bend: null }),
+    y: () => 200,
     end: () => 300,
   },
   上を指す矢印: {
     draw: (line) => ({ tool: 'arrow', line, from: at(300, 400), to: at(300, 100), bend: null }),
+    y: (width) => 99 + width * 5,
     end: (width) => 300 + width * 2.5,
   },
   横の手描きの線: {
     draw: (line) => ({ tool: 'pen', line, points: [at(100, 200), at(200, 200), at(300, 200)] }),
     end: (width) => 300 + width / 2,
+    y: () => 200,
   },
   縦の手描きの線: {
     draw: (line) => ({ tool: 'pen', line, points: [at(300, 100), at(300, 200), at(300, 400)] }),
     end: (width) => 300 + width / 2,
+    y: () => 200,
   },
   枠: {
     draw: (line) => ({ tool: 'rect', line, area: { x: 100, y: 100, width: 200, height: 300 } }),
     end: () => 300,
+    y: () => 200,
   },
   丸: {
     draw: (line) => ({ tool: 'ellipse', line, area: { x: 100, y: 100, width: 200, height: 300 } }),
     end: () => 300,
+    y: () => 250,
   },
   '枠の中（枠の左の線）': {
     draw: (line) => ({ tool: 'rect', line, area: { x: 300, y: -100, width: 2000, height: 800 } }),
     end: (width) => 300 + width,
+    y: () => 200,
   },
 };
 
@@ -182,7 +194,7 @@ oracleProperty({
   owns: ['lib/image-edit.ts#paints', 'lib/image-edit.ts#pictureOf'],
   law: {
     statement:
-      '切り抜いたあとに色が少しでも見えている線は残り、色がすっかり切り落とされた線はなくなるので、あとから余白を足しても出てこない。',
+      '切り抜いたあとに色が少しでも見えている線は残り、そこを押すと選べる。色がすっかり切り落とされた線はなくなるので、あとから余白を足しても出てこない。',
     authority: 'issue #644（余白は切り抜きと併用できる）',
     limits:
       '矢印・手描きの線・枠・丸と、枠の中だけを残す切り抜きの、3 つの太さ。切る所は、色の端から 2 画素内と 2 画素外。',
@@ -193,18 +205,20 @@ oracleProperty({
     ),
   ),
   label: ({ name, width, gap }) => `${name}・${width}・${gap}`,
-  model: ({ gap }) => (gap < 0 ? '残る' : 'なくなる'),
+  model: ({ gap }) => (gap < 0 ? '残って選べる' : 'なくなる'),
   driver: ({ name, width, gap }, observe) => {
     let result: string;
     try {
-      const { draw, end } = lines[name] as (typeof lines)[string];
+      const { draw, end, y } = lines[name] as (typeof lines)[string];
       const x = end(thickness[width as Thickness]) + gap;
-      const { shapes } = pictureOf(page, [
+      const edits: ImageEdit[] = [
         draw({ color: 'red', width }),
         { tool: 'crop', area: { x, y: 0, width: page.width - x, height: page.height } },
-        { tool: 'margin', side: 'left', size: 200 },
-      ]);
-      result = shapes.length > 0 ? '残る' : 'なくなる';
+      ];
+      const picked = markAt(pictureOf(page, edits), at(x + 1, y(thickness[width])), 22);
+      const { shapes } = pictureOf(page, [...edits, { tool: 'margin', side: 'left', size: 200 }]);
+      if (shapes.length === 0) result = 'なくなる';
+      else result = picked === null ? '残るのに選べない' : '残って選べる';
     } catch (error) {
       result = String(error);
     }
@@ -217,22 +231,31 @@ oracleProperty({
       name: '見えなくなった線が残る',
       history: { enumerated: '縦の手描きの線・medium・2' },
       law: '見えない線だけがなくなる',
-      corrupt: (trace) => trace.map((o) => ({ ...o, value: '残る' })),
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: '残って選べる' })),
     },
   ],
 });
 
 /* ---------- 矢印の中だけを残す ---------- */
 
-/** 太い矢印は幅 6 の軸と、先から 30 までの、底の半分が 15 の三角。矢印に沿った所と横へのずれで表す、残す四角の中心と大きさ */
+interface Spot {
+  along: number;
+  side: number;
+  size: number;
+  seen: boolean;
+  press?: [along: number, side: number];
+}
+/** 太い矢印は幅 6 の軸と、先から 30 までの、底の半分が 15 の三角。矢印に沿った所と横へのずれで表す、残す四角の中心と大きさ。press は中心に色がないときに押す所 */
 const spots = {
   軸の中: { along: 100, side: 0, size: 4, seen: true },
   先の三角の中: { along: 176, side: 0, size: 8, seen: true },
-  三角の横の端: { along: 176, side: 14, size: 8, seen: true },
+  '軸の中で、真ん中から外れた所': { along: 100, side: 2, size: 2, seen: true },
+  '先の三角の中で、真ん中から外れた所': { along: 176, side: 8, size: 4, seen: true },
+  三角の横の端: { along: 176, side: 14, size: 8, seen: true, press: [173, 11] },
   軸の横: { along: 100, side: 9, size: 8, seen: false },
   三角の横の外: { along: 184, side: 16, size: 8, seen: false },
   先の前: { along: 206, side: 0, size: 8, seen: false },
-};
+} satisfies Record<string, Spot>;
 /** 矢印の向き */
 const ways = {
   右: { x: 1, y: 0 },
@@ -243,39 +266,57 @@ const ways = {
 
 oracleProperty({
   id: 'photo-cut-inside',
-  owns: ['lib/image-edit.ts#paints', 'lib/image-edit.ts#arrowOutline'],
+  owns: ['lib/image-edit.ts#paints', 'lib/image-edit.ts#arrowOutline', 'lib/image-edit.ts#markAt'],
   law: {
     statement:
-      '矢印の塗った所の中だけを残す小さな切り抜きでも、矢印は残り、下の写真が出ない。矢印のすぐ外だけを残すと、なくなる。',
-    authority: 'issue #644（矢印と切り抜きを併用できる）',
-    limits: '太いまっすぐな矢印の 4 つの向きと、中と外の 6 か所。',
+      '矢印の塗った所の中だけを残す小さな切り抜きでも、矢印は残り、下の写真が出ない。残った矢印は、色の付いた所を押すと選べる。矢印のすぐ外だけを残すと、なくなる。',
+    authority: 'issue #644（矢印と切り抜きを併用でき、後から直せる）',
+    limits:
+      '太いまっすぐな矢印の 4 つの向きと、中と外の 8 か所。折り返して自分と重なる矢印の、重なった所。指の幅は 1 画素。',
   },
-  histories: (Object.keys(ways) as (keyof typeof ways)[]).flatMap((way) =>
-    (Object.keys(spots) as (keyof typeof spots)[]).map((spot) => ({ way, spot })),
-  ),
-  label: ({ way, spot }) => `${way}・${spot}`,
-  model: ({ spot }) => (spots[spot].seen ? '残る' : 'なくなる'),
-  driver: ({ way, spot }, observe) => {
+  histories: [
+    ...Object.entries(ways).flatMap(([way, { x, y }]) =>
+      Object.entries<Spot>(spots).map(([spot, { along, side, size, seen, press }]) => {
+        const on = (far: number, off: number) =>
+          at(300 + x * far - y * off, 300 + y * far + x * off);
+        const arrow = { from: on(0, 0), to: on(200, 0), bend: null };
+        const middle = on(along, side);
+        return {
+          name: `${way}・${spot}`,
+          arrow,
+          middle,
+          press: press ? on(...press) : middle,
+          size,
+          seen,
+        };
+      }),
+    ),
+    // 行きと帰りの軸が重なる。塗り方しだいで、重なった所だけが抜ける
+    {
+      name: '折り返して重なった所',
+      arrow: { from: at(100, 300), to: at(100, 304), bend: at(500, 302) },
+      middle: at(400, 302),
+      press: at(400, 302),
+      size: 4,
+      seen: true,
+    },
+  ],
+  label: ({ name }) => name,
+  model: ({ seen }) => (seen ? '残って選べる' : 'なくなる'),
+  driver: ({ arrow, middle, press, size }, observe) => {
     let result: string;
     try {
-      const { x, y } = ways[way];
-      const { along, side, size } = spots[spot];
-      const on = (far: number, off: number) => at(300 + x * far - y * off, 300 + y * far + x * off);
-      const middle = on(along, side);
-      const { shapes } = pictureOf({ width: 600, height: 600 }, [
-        {
-          tool: 'arrow',
-          line: { color: 'red', width: 'thick' },
-          from: on(0, 0),
-          to: on(200, 0),
-          bend: null,
-        },
+      const picture = pictureOf({ width: 600, height: 600 }, [
+        { tool: 'arrow', line: { color: 'red', width: 'thick' }, ...arrow },
         {
           tool: 'crop',
           area: { x: middle.x - size / 2, y: middle.y - size / 2, width: size, height: size },
         },
       ]);
-      result = shapes.length > 0 ? '残る' : 'なくなる';
+      const { shapes } = picture;
+      const picked = markAt(picture, press, 1)?.id;
+      result =
+        shapes.length === 0 ? 'なくなる' : picked === 0 ? '残って選べる' : '残るのに選べない';
     } catch (error) {
       result = String(error);
     }
