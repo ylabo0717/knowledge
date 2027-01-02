@@ -1,12 +1,9 @@
-import type { usageEvent } from '@knowledge/contract';
-import type { InferSchemaInput } from '@orpc/contract';
-import { browserApi } from './api';
 import { renameHere } from './pending-move';
-import { newUsageId } from './usage-recorder';
+import { newUsageId, sendUsage, type UsageEvent } from './usage-recorder';
 import { type VisitSource, visitOnLoad, visitOnReturn, withoutMailMark } from './visit';
 import { WITHOUT_LOGIN } from './without-login';
 
-type Visit = Extract<InferSchemaInput<typeof usageEvent>, { kind: 'visit' }>;
+type Visit = Extract<UsageEvent, { kind: 'visit' }>;
 
 /** 最後に見ていた時刻。どのタブで見ていても 1 つ */
 const LAST_SEEN_KEY = 'knowledge:last-seen';
@@ -51,8 +48,7 @@ const visitFrom = (from: VisitSource | null): Visit | null =>
 
 /** ログインが切れていたら、ログインし直したあとの読み込みで送り直す。同じ ID なので、届いていても 1 件のまま */
 function send(visit: Visit | null): void {
-  if (visit === null) return;
-  browserApi.recordUsage(visit, { context: { keepalive: true } }).catch(() => void wait(visit));
+  if (visit !== null) sendUsage(visit, () => void wait(visit));
 }
 
 /** ログインしていなくても開ける画面では、まだ送れない。SSO から戻ったときに、ほかのサイトから来たと数え直さないよう、数えないことも残す */

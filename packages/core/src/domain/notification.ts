@@ -2,6 +2,7 @@ import type { StoredComment } from './comment.js';
 import type { Locale } from './locale.js';
 import { type MailTemplates, type MailText, renderMail, toMailLine } from './mail-template.js';
 import type { AuthorType } from './note.js';
+import { linkFromMail } from './usage.js';
 
 /**
  * 通知の種類。
@@ -221,8 +222,11 @@ export function notificationMail(
 ): MailText {
   const words = mailWords[locale];
   const titleOf = (title: string) => words.title(toMailLine(title) || words.untitled);
-  const { url, settingsUrl } = content;
-  const common = { note: titleOf(content.noteTitle), url, settingsUrl };
+  const common = {
+    note: titleOf(content.noteTitle),
+    url: linkFromMail(content.url),
+    settingsUrl: linkFromMail(content.settingsUrl),
+  };
   if (content.kind === 'like') {
     const values = { ...common, likes: words.likes(content.count) };
     return content.comment === null

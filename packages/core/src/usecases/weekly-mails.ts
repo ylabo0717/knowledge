@@ -1,6 +1,5 @@
 import { mailLocale } from '../domain/locale.js';
 import type { MailTemplates } from '../domain/mail-template.js';
-import { linkFromMail } from '../domain/usage.js';
 import { weeklyMail, weeklyMailPeriod } from '../domain/weekly-mail.js';
 import type {
   Clock,
@@ -62,14 +61,14 @@ async function composeWeeklyMail(
       const title = titles.get(noteId);
       return title === undefined
         ? []
-        : [{ title, readers, url: linkFromMail(`${deps.webOrigin}/notes/${noteId}`) }];
+        : [{ title, readers, url: `${deps.webOrigin}/notes/${noteId}` }];
     });
   const content = {
     period,
     readers: (await deps.views.periodTotals([...titles.keys()], period)).readers,
     notes,
-    myPageUrl: linkFromMail(`${deps.webOrigin}/me`),
-    settingsUrl: linkFromMail(`${deps.webOrigin}/settings#notification-mails`),
+    myPageUrl: `${deps.webOrigin}/me`,
+    settingsUrl: `${deps.webOrigin}/settings#notification-mails`,
   };
   return { to: recipient.email, ...weeklyMail(content, mailLocale(recipient), templates) };
 }

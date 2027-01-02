@@ -21,14 +21,14 @@ export const visitOnReturn = (lastSeen: number | null, now: number): VisitSource
 
 const [MARK, MAIL] = MAIL_VISIT_MARK;
 
+const isMarked = ({ searchParams }: URL) => searchParams.get(MARK) === MAIL;
+
 /** 通知のメールのリンクから開いたページか。ログインの画面へ移されていれば、戻り先（?next=）の印を見る */
-function opensFromMail({ searchParams, origin }: URL): boolean {
-  if (searchParams.get(MARK) === MAIL) return true;
-  const next = searchParams.get('next');
+function opensFromMail(url: URL): boolean {
+  const next = url.searchParams.get('next');
   return (
-    next !== null &&
-    URL.canParse(next, origin) &&
-    new URL(next, origin).searchParams.get(MARK) === MAIL
+    isMarked(url) ||
+    (next !== null && URL.canParse(next, url.origin) && isMarked(new URL(next, url.origin)))
   );
 }
 
@@ -58,7 +58,7 @@ export function visitOnLoad({
 
 /** メールの印を外した、いまのページのパス。印がなければ null */
 export function withoutMailMark(url: URL): string | null {
-  if (url.searchParams.get(MARK) !== MAIL) return null;
+  if (!isMarked(url)) return null;
   const clean = new URL(url);
   clean.searchParams.delete(MARK);
   return clean.pathname + clean.search + clean.hash;

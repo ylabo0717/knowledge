@@ -21,7 +21,6 @@ import {
   wantsPublished,
 } from '../domain/notification.js';
 import { tagKey } from '../domain/tag.js';
-import { linkFromMail } from '../domain/usage.js';
 import type {
   Clock,
   CommentRepository,
@@ -459,10 +458,9 @@ async function mailContent(
 ): Promise<NotificationMailContent | null> {
   if (recipient.disabled) return null;
   const noteUrl = `${deps.webOrigin}/notes/${n.noteId}`;
-  const url = linkFromMail(
-    n.commentId === null ? noteUrl : `${noteUrl}?comment=${encodeURIComponent(n.commentId)}`,
-  );
-  const settingsUrl = linkFromMail(`${deps.webOrigin}/settings#notification-mails`);
+  const url =
+    n.commentId === null ? noteUrl : `${noteUrl}?comment=${encodeURIComponent(n.commentId)}`;
+  const settingsUrl = `${deps.webOrigin}/settings#notification-mails`;
   const actor = await deps.users.findById(n.actorId);
   const actorName = actor && nameOf(actor);
   if (n.kind === 'invited') {

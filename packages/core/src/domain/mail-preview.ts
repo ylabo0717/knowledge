@@ -7,7 +7,6 @@ import {
 } from './mail-template.js';
 import { notificationMail } from './notification.js';
 import { LOGIN_CODE_LIFETIME_MS } from './session.js';
-import { linkFromMail } from './usage.js';
 import { weeklyMail } from './weekly-mail.js';
 
 /** 見本に使う、実在しない人とノート */
@@ -38,8 +37,8 @@ export function mailPreview(
   webOrigin: string,
 ): MailText {
   const { actorName, noteTitle, otherTitle, comment, excerpt, sentence } = samples[locale];
-  const noteUrl = linkFromMail(`${webOrigin}/notes/example`);
-  const settingsUrl = linkFromMail(`${webOrigin}/settings#notification-mails`);
+  const noteUrl = `${webOrigin}/notes/example`;
+  const settingsUrl = `${webOrigin}/settings#notification-mails`;
   const base = { noteTitle, url: noteUrl, settingsUrl };
   const actor = { actorName, actorType: 'human' as const };
   switch (kind) {
@@ -92,9 +91,9 @@ export function mailPreview(
           readers: 12,
           notes: [
             { title: noteTitle, readers: 9, url: noteUrl },
-            { title: otherTitle, readers: 4, url: linkFromMail(`${webOrigin}/notes/example-2`) },
+            { title: otherTitle, readers: 4, url: `${noteUrl}-2` },
           ],
-          myPageUrl: linkFromMail(`${webOrigin}/me`),
+          myPageUrl: `${webOrigin}/me`,
           settingsUrl,
         },
         locale,
