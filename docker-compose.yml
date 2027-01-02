@@ -76,7 +76,7 @@ services:
 
   # 添付の Word と PowerPoint を、画面に表示するための PDF に変換する（LibreOffice）。本番（deploy/compose.yaml）と違い、ホストで動くジョブ処理からもつながるようポートを開ける
   gotenberg:
-    image: gotenberg/gotenberg:9.16.0-libreoffice@sha256:688e1574bc4506aef9d4b9dafbbbbdee33f5e6e8b8684e212559675f67a38467
+    image: gotenberg/gotenberg:9.17.0-libreoffice@sha256:1a3bf83730d3348f8216fa5cc8d35e0d58ae324a924ca04d172e1e0300c4c410
     environment:
       # 言語の印のない漢字を、日本の字の形で描く
       LANG: ja_JP.UTF-8

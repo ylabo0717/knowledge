@@ -66,7 +66,7 @@ services:
   # 秘密の値を渡さず、ジョブ処理からだけつながる、外へ出られないネットワークに置く
   gotenberg:
     logging: *logging
-    image: gotenberg/gotenberg:9.16.0-libreoffice@sha256:688e1574bc4506aef9d4b9dafbbbbdee33f5e6e8b8684e212559675f67a38467
+    image: gotenberg/gotenberg:9.17.0-libreoffice@sha256:1a3bf83730d3348f8216fa5cc8d35e0d58ae324a924ca04d172e1e0300c4c410
     restart: unless-stopped
     environment:
       # 言語の印のない漢字を、日本の字の形で描く
