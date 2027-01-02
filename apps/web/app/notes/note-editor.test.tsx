@@ -21,6 +21,7 @@ import type { NoteDraft } from '../../lib/api';
 import { failImageUpload, startImageUploads } from '../../lib/pending-images';
 import { settlePendingSaves } from '../../lib/pending-saves';
 import { beginSignInCheck, writerSignedIn } from '../../lib/signed-in';
+import { note as scenarioNote } from '../../lib/testing/autosave-scenario';
 import { parseView } from '../../lib/testing/parsed-state';
 import { showPopoversInJsdom } from '../../lib/testing/shown-popovers';
 import { NoteEditor } from './note-editor';
@@ -220,16 +221,6 @@ describe('新しいノートの書く画面を PC で開いたとき', () => {
         if (found === undefined) throw new Error(`「${name}」のボタンがない`);
         found.click();
       });
-    beforeEach(() => {
-      vi.stubGlobal(
-        'ResizeObserver',
-        class {
-          observe() {}
-          disconnect() {}
-        },
-      );
-    });
-
     it('本文の上の行の「検索」で、本文の検索の欄を開く', async () => {
       await start();
       await press('検索');
@@ -727,6 +718,167 @@ describe('題の欄', () => {
     // 続けて打てるよう、カーソルは入れた所に残す
     expect(title()?.selectionStart).toBe('リリース '.length);
   });
+});
+
+describe('公開のボタン', () => {
+  const ctrlEnter = () =>
+    new KeyboardEvent('keydown', {
+      key: 'Enter',
+      code: 'Enter',
+      keyCode: 13,
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+  it('長い本文の途中からでも押せるよう、本文を送っても上に残る行に 1 つだけ置く', async () => {
+    await start();
+    const buttons = [...document.querySelectorAll('button')].filter(
+      (b) => b.textContent === '公開設定へ',
+    );
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]?.closest('[data-body-bar]')).not.toBeNull();
+  });
+
+  it.each([
+    ['本文', body],
+    ['題', title],
+    ['空のタグの欄', () => document.querySelector<HTMLElement>('input[aria-label="タグ"]')],
+  ])('%s で Ctrl+Enter を押すと、改行を入れずに公開の確認を開く', async (_, field) => {
+    vi.stubGlobal('fetch', acceptNote);
+    showPopoversInJsdom();
+    await start();
+    const view = EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement);
+    await act(async () => view?.dispatch({ changes: { from: 0, insert: '手順' } }));
+    await act(async () =>
+      document.querySelector<HTMLElement>('button[aria-label="タグを追加"]')?.click(),
+    );
+    const key = ctrlEnter();
+    await act(async () => {
+      field()?.focus();
+      field()?.dispatchEvent(key);
+    });
+    expect(key.defaultPrevented).toBe(true);
+    expect(view?.state.doc.toString()).toBe('手順');
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain('公開設定');
+  });
+
+  it('置換の欄で Ctrl+Enter を押すと、本文を置き換えずに公開の確認を開く', async () => {
+    vi.stubGlobal('fetch', acceptNote);
+    showPopoversInJsdom();
+    await start();
+    const view = EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement);
+    await act(async () =>
+      view?.dispatch({ changes: { from: 0, insert: '手順' }, selection: { anchor: 0, head: 2 } }),
+    );
+    await act(async () => button('検索')?.click());
+    await act(async () => button('置換欄を開く')?.click());
+    const field = document.querySelector<HTMLElement>('input[aria-label="置換後の文字"]');
+    await act(async () => {
+      field?.focus();
+      field?.dispatchEvent(ctrlEnter());
+    });
+    expect(view?.state.doc.toString()).toBe('手順');
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain('公開設定');
+  });
+
+  it('リンクの上の Ctrl+Enter は、新しいタブで開くブラウザーの操作のまま残す', async () => {
+    vi.stubGlobal('fetch', acceptNote);
+    await start();
+    const view = EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement);
+    await act(async () => view?.dispatch({ changes: { from: 0, insert: '手順' } }));
+    const link = document.body.appendChild(document.createElement('a'));
+    link.href = '/notes';
+    const key = ctrlEnter();
+    await act(async () => {
+      link.focus();
+      link.dispatchEvent(key);
+    });
+    link.remove();
+    expect(key.defaultPrevented).toBe(false);
+    expect(document.querySelector('[role=dialog]')).toBeNull();
+  });
+
+  it('タスクの行に入っても、公開のボタンがある行には何も足さず、本文の右に完了のボタンを出す', async () => {
+    vi.stubGlobal('fetch', acceptNote);
+    await start();
+    const view = EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement);
+    if (view === null) throw new Error('エディターがない');
+    const bar = document.querySelector('[data-body-bar]');
+    await act(async () => view.dispatch({ changes: { from: 0, insert: '手順\n- [ ] 確認' } }));
+    const before = bar?.querySelectorAll('button').length;
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      parseView(view);
+    });
+    expect(button('2 行目を完了')?.title).toContain('下書きに保存します。');
+    expect(bar?.querySelectorAll('button')).toHaveLength(before ?? 0);
+  });
+});
+
+it('公開先がほかの画面で変わって公開できなかったら、確認を閉じてから、本文の上に残る行ではなく上の知らせに出す', async () => {
+  const current = { ...scenarioNote(3, '手順'), id: saved.id, visibility: 'private' };
+  vi.stubGlobal('fetch', async (input: Request) =>
+    input.url.endsWith('/publish')
+      ? Response.json(
+          {
+            code: 'PUBLISH_TARGET_CHANGED',
+            status: 409,
+            title: '公開先が変わりました',
+            data: { current },
+          },
+          { status: 409, headers: { 'content-type': 'application/problem+json' } },
+        )
+      : input.url.endsWith('/preview')
+        ? Response.json({ html: '<p>手順</p>', mentions: [] })
+        : acceptNote(input),
+  );
+  showPopoversInJsdom();
+  await start();
+  const view = EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement);
+  await act(async () => view?.dispatch({ changes: { from: 0, insert: '手順' } }));
+  await act(async () => button('公開設定へ')?.click());
+  await act(async () => button('全員に公開')?.click());
+  const notice = () =>
+    [...document.querySelectorAll('[role=alert]')].find((a) =>
+      a.textContent?.includes('ほかの画面で公開先か'),
+    );
+  // 確認を開いている間は、確認の中だけで知らせる
+  expect(document.querySelector('[role=dialog] [role=alert]')).not.toBeNull();
+  expect(notice()).toBeUndefined();
+  await act(async () => button('キャンセル')?.click());
+  expect(notice()).toBeDefined();
+  expect(notice()?.closest('[data-body-bar]')).toBeNull();
+});
+
+it('本文の上に残る行の高さが変わったら、下についてくるものが使う下端も変える', async () => {
+  const resized: { bar: () => void } = { bar: () => {} };
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: () => void) {}
+      observe(target: Element) {
+        if (target.matches('[data-body-bar]')) resized.bar = this.callback;
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  await start();
+  const bar = document.querySelector('[data-body-bar]') as HTMLElement;
+  bar.style.top = '70px';
+  let height = 40;
+  Object.defineProperty(bar, 'offsetHeight', { get: () => height });
+  const bottom = () =>
+    document
+      .querySelector('.cm-editor')
+      ?.closest<HTMLElement>('[style*="--body-bar-bottom"]')
+      ?.style.getPropertyValue('--body-bar-bottom');
+  resized.bar();
+  expect(bottom()).toBe('110px');
+  height = 80;
+  resized.bar();
+  expect(bottom()).toBe('150px');
 });
 
 describe('本文のリスト', () => {

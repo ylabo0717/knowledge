@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import {
   type ReactNode,
+  type RefObject,
   useEffect,
   useId,
   useLayoutEffect,
@@ -23,16 +24,10 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '../../components/ui/dialog';
-import {
-  BookOpenIcon,
-  CompareIcon,
-  GlobeIcon,
-  LockIcon,
-  PenIcon,
-  PeopleIcon,
-} from '../../components/ui/icons';
+import { BookOpenIcon, GlobeIcon, LockIcon, PenIcon, PeopleIcon } from '../../components/ui/icons';
 import { RadioCard, RadioGroup } from '../../components/ui/radio';
 import { SecondPressGuard } from '../../components/ui/second-press-guard';
+import { useShortcut, useShortcutHint } from '../../components/ui/shortcuts';
 import { LabeledSwitch } from '../../components/ui/switch';
 import { Tooltip } from '../../components/ui/tooltip';
 import type { Words } from '../../i18n/words';
@@ -232,6 +227,8 @@ export function PublishedVersion({
   );
 }
 
+const OPEN_SHORTCUT = 'mod+enter';
+
 /**
  * 書く画面の公開の操作。ノートの状態ごとの表（lib/publish-confirm.ts の publishPlan）で、確認を開くボタンの名前（「公開設定へ」
  * 「変更を確認」）と確認の中身を決める。確認は開いたときの題・タグ・絵文字・AI 生成の印・本文を固定して見せ、確定ではそれと見せている公開先を送る
@@ -239,6 +236,8 @@ export function PublishedVersion({
  * 反映できたら版と共有のリンクと「編集を続ける」を、止められたら確認に戻ってわけを出す。閉じると最後に入力していた欄へ戻る
  */
 export function PublishControl({
+  openButton,
+  onOpenChange,
   state,
   attachments,
   onShowFailed,
@@ -247,6 +246,10 @@ export function PublishControl({
   renderPreview,
   coEditing,
 }: {
+  /** 確認を開くボタン。本文ではエディターが先にキーを受けるので、エディターから押すのに使う */
+  openButton?: RefObject<HTMLButtonElement | null>;
+  /** 確認が開いた・閉じた。開いている間は確認の中で知らせるので、裏の画面が同じ知らせを出さないために使う */
+  onOpenChange?: (open: boolean) => void;
   state: AutosaveState;
   attachments: WaitingAttachments;
   /** 送れなかった添付の行へ移る */
@@ -272,6 +275,7 @@ export function PublishControl({
   const comments = useCommentsSetting(note);
 
   function openChange(open: boolean) {
+    onOpenChange?.(open);
     if (!open) {
       setSession(null);
       return;
@@ -281,9 +285,18 @@ export function PublishControl({
     fire({ type: 'save' });
   }
 
+  const openable = canOpenPublish(state, attachments);
+  const shortcut = useShortcutHint(OPEN_SHORTCUT);
+  const ownButton = useRef<HTMLButtonElement>(null);
+  const trigger = openButton ?? ownButton;
+  // リンクの上では、新しいタブで開くブラウザーの操作を残す
+  useShortcut(OPEN_SHORTCUT, () => trigger.current?.click(), {
+    when: () => !document.activeElement?.closest('a[href]'),
+  });
+
   /**
    * 閉じたときのフォーカスの戻り先（最後に書いていた欄。画像の説明を書きに戻るときは本文）。UI SDK は戻すときにスクロールしないので、カーソルを画面に出す。
-   * 本文は画面より大きく、キーボードで上の「公開設定へ」まで戻って開いたときなどは、欄にフォーカスが戻っても
+   * 本文は画面より大きく、離れた所を見ながら「公開設定へ」を押したときなどは、欄にフォーカスが戻っても
    * カーソルの行が画面の外に残る。本文のカーソルは CodeMirror が持っているので、CodeMirror に出させる
    */
   function returnTo() {
@@ -307,15 +320,19 @@ export function PublishControl({
           tip={publishWaitReason(state, attachments, t)}
           trigger={
             <DialogTrigger
+              ref={trigger}
               tone="primary"
-              disabled={!canOpenPublish(state, attachments)}
+              size="small"
+              disabled={!openable}
+              // キーの書き方は機器で違い、サーバーでは分からない
+              title={
+                openable && shortcut.text !== ''
+                  ? t('openHint', { label: plan.open, shortcut: shortcut.text })
+                  : undefined
+              }
+              aria-keyshortcuts={shortcut.ariaKeyshortcuts}
               aria-describedby={failed ? failedId : undefined}
             >
-              {plan.review === 'changes' ? (
-                <CompareIcon />
-              ) : (
-                <AudienceIcon visibility={state.target.visibility} />
-              )}
               {plan.open}
             </DialogTrigger>
           }
@@ -338,9 +355,9 @@ export function PublishControl({
               onRefresh={(draft) => setSession({ ...session, draft, submitted: null })}
               onDescribe={(image) => {
                 describing.current = onDescribe(image);
-                setSession(null);
+                openChange(false);
               }}
-              onClose={() => setSession(null)}
+              onClose={() => openChange(false)}
             />
           </DialogContent>
         )}
@@ -354,11 +371,6 @@ export function PublishControl({
             {t('wait.showFailed')}
           </Button>
         </div>
-      )}
-      {session === null && state.targetChanged !== null && (
-        <p role="alert" className="m-0 basis-full text-danger">
-          {t('targetChanged', { open: plan.open })}
-        </p>
       )}
     </>
   );

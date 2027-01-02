@@ -43,7 +43,7 @@ Select **Write** in the upper right corner.
 ![Editor showing the title field, note body, and Publish settings](/manual/en/getting-started-write.png)
 
 1. Enter a title.
-2. Write the body of your note. Your work is saved automatically. Look for **Saved** to confirm.
+2. Write the body of your note. Your work is saved automatically. Look for **Saved** to confirm, or a check mark on a phone.
 3. Select **Publish settings** to choose who can read the note.
 
 ![Publish settings with Private selected and the Save version as private button highlighted](/manual/en/getting-started-publish.png)

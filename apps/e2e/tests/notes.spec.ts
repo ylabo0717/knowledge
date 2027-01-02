@@ -995,6 +995,22 @@ test('横向きの写真を回し、選んだ色で丸を描き、番号と文�
   for (let edits = 5; edits > 0; edits--) await redo.click();
   await expect(redo).toBeDisabled();
 
+  // 描いた矢印は、「選択」に替えて真ん中を引くと曲がる
+  await dialog.getByRole('button', { name: '矢印' }).click();
+  await writer.mouse.move(...(await at(0.2, 0.6)));
+  await writer.mouse.down();
+  await writer.mouse.move(...(await at(0.8, 0.6)), { steps: 3 });
+  await writer.mouse.up();
+  await expect.poll(() => colorAt(200, 480)).toBe('26,127,55,255');
+  await dialog.getByRole('button', { name: '選択' }).click();
+  await writer.mouse.move(...(await at(0.5, 0.6)));
+  await writer.mouse.down();
+  await writer.mouse.move(...(await at(0.5, 0.5)), { steps: 3 });
+  await writer.mouse.up();
+  await expect
+    .poll(async () => [await colorAt(200, 400), (await colorAt(200, 480)) === '26,127,55,255'])
+    .toEqual(['26,127,55,255', false]);
+
   await dialog.getByRole('button', { name: '変更を反映' }).click();
   await expect(dialog).toBeHidden();
   await expect.poll(imageUrl).not.toBe(original);
@@ -1689,4 +1705,19 @@ test('選んで写した箇条書きの記号と済み・未済が、文字だ�
   ]);
   expect(html).toContain('補足');
   expect(html).not.toContain('畳んだ説明');
+});
+
+test('長いノートの末尾を書いているまま、スクロールせずに公開設定を開ける', async ({ writer }) => {
+  await writer.setViewportSize({ width: 375, height: 667 });
+  const body = Array.from({ length: 80 }, (_, i) => `${i + 1} 行目`).join('\n\n');
+  await write(writer, unique('長い手順'), body);
+  await expect(writer.getByRole('textbox', { name: 'タイトル' })).not.toBeInViewport();
+  const open = writer.getByRole('button', { name: '公開設定へ' });
+  await expect(open).toBeInViewport({ ratio: 1 });
+  const dialog = writer.getByRole('dialog');
+  await open.click();
+  await expect(dialog.getByRole('button', { name: '全員に公開' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'キャンセル' }).click();
+  await writer.keyboard.press('ControlOrMeta+Enter');
+  await expect(dialog.getByRole('button', { name: '全員に公開' })).toBeVisible();
 });

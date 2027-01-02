@@ -61,7 +61,6 @@ export function useFindReplace(area: RefObject<HTMLElement | null>): {
   const t = useTranslations('BodyEditor');
   const [host, setHost] = useState<FindHost | null>(null);
   const [extension] = useState(() => findReplace(setHost, t));
-  const button = useRef<HTMLButtonElement>(null);
   const shortcut = useShortcutHint('mod+f');
   const open = () => {
     const view = area.current && EditorView.findFromDOM(area.current);
@@ -71,9 +70,7 @@ export function useFindReplace(area: RefObject<HTMLElement | null>): {
     extension,
     button: (
       <Button
-        ref={button}
-        size="small"
-        className="max-sm:pr-2.5"
+        size="icon"
         // キーの書き方は機器で違い、サーバーでは分からない
         title={
           shortcut.text === ''
@@ -84,11 +81,10 @@ export function useFindReplace(area: RefObject<HTMLElement | null>): {
         onClick={open}
       >
         <SearchIcon />
-        {/* 狭い画面では、本文の上の行を 1 段に収めるため、名前を読み上げだけにする */}
-        <span className="max-sm:sr-only">{t('find.open')}</span>
+        <span className="sr-only">{t('find.open')}</span>
       </Button>
     ),
-    panel: host && createPortal(<FindPanel host={host} button={button} />, host.dom),
+    panel: host && createPortal(<FindPanel host={host} />, host.dom),
   };
 }
 
@@ -110,14 +106,8 @@ function statusText(status: FindStatus, t: Words<'BodyEditor'>): string {
   }
 }
 
-/** 検索の欄。本文の欄の上端に置き、本文を送っても、上に残る行（button を置いた行）のすぐ下に残す */
-function FindPanel({
-  host: { view, dom, subscribe },
-  button,
-}: {
-  host: FindHost;
-  button: RefObject<HTMLElement | null>;
-}) {
+/** 検索の欄。本文の欄の上端に置き、本文を送っても、上に残る行（NoteBody）のすぐ下に残す */
+function FindPanel({ host: { view, dom, subscribe } }: { host: FindHost }) {
   const t = useTranslations('BodyEditor');
   const state = useSyncExternalStore(subscribe, () => view.state);
   const query = getSearchQuery(state);
@@ -127,24 +117,16 @@ function FindPanel({
   const reviewButton = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
 
+  useLayoutEffect(() => {
+    // 上に残る行の下端は、NoteBody が測って入れる
+    if (dom.parentElement) dom.parentElement.style.top = 'var(--body-bar-bottom)';
+  }, [dom]);
+
   // 開いたら言葉の欄に入る。続けて打った文字が本文に入らないよう、描いてすぐ移す
   useLayoutEffect(() => {
     searchInput.current?.focus({ preventScroll: true });
     searchInput.current?.select();
   }, []);
-
-  useLayoutEffect(() => {
-    const above = button.current?.closest<HTMLElement>('[data-body-bar]');
-    const panels = dom.parentElement;
-    if (!above || panels === null) return;
-    // 上に残る行は、画面の幅と文字の大きさで高さが変わる
-    const observer = new ResizeObserver(() => {
-      const top = Number.parseFloat(getComputedStyle(above).top) + above.offsetHeight;
-      panels.style.top = `${top}px`;
-    });
-    observer.observe(above);
-    return () => observer.disconnect();
-  }, [dom, button]);
 
   /** 検索する文字が空のまま検索の部品を呼ぶと、欄を開く操作になるので、何もしない */
   const run = (command: Command) => () => {
@@ -377,6 +359,8 @@ function FindField({
       }}
       onKeyDown={(event) => {
         if (event.key !== 'Enter' || inConversion(event.nativeEvent)) return;
+        // Mod-Enter は画面のショートカット（公開の確認を開く）に譲る。置換の欄では、押すと本文が変わってしまう
+        if (event.ctrlKey || event.metaKey) return;
         event.preventDefault();
         const input = event.currentTarget;
         const { selectionStart, selectionEnd } = input;
