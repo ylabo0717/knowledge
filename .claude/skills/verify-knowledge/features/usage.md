@@ -5,7 +5,7 @@
 ## Sub-features
 
 - `usage-post`: 画面のセッションからは 204。トークンは 403、認証なしは 401、形が違えば 400。同じ `id` の `note_open` を送り直すと、`seconds` が大きいほうになる（ほかの人の `id` は変わらない）。
-- `usage-visit`: このサービスを開くと `visit` が 1 件。`detail.from` は、通知のメールのリンク（`?via=mail`）なら `mail`、ほかのサイトのリンクなら `link`、ほかは `direct`。印は開いたあと URL から外れる。読み込み直しと、30 分以内にタブへ戻ったときは増えない。ログインしていなければ、ログインしたあとに、はじめのきっかけで 1 件だけ送る。開いただけの人も `user_active_days` に入る。
+- `usage-visit`: このサービスを開くと `visit` が 1 件。`detail.from` は、通知のメールのリンク（`?via=mail`）なら `mail`、ほかのサイトのリンクなら `link`、ほかは `direct`。印は開いたあと URL から外れる。読み込み直しと、30 分以内にタブへ戻ったときは増えない。30 分より長く何もしなければ、見えたままのタブでも、次に操作したときに `direct` が増える。ログアウトしたあとのログインは、間があいていなくても数える。ログインしていなければ、ログインしたあとに、はじめのきっかけで 1 件だけ送る。開いただけの人も `user_active_days` に入る。
 - `usage-note-open`: 記事を開くと `note_open` が `seconds: 0` で 1 件。別の画面へ移る・タブを離れると、同じ `id` で秒数を送り直す。自分の記事でも送る。`detail.from` は入口（`updates`・`search`・`header_search`・`outside` など）。
 - `usage-search`: 検索のページは結果が出たときに `search` を 1 回。結果を開くと `search_open`（`rank` は 1 から、続きのページは null）。戻っても送り直さない。
 - `usage-header-search`: ヘッダーの検索は、記事の候補を開いたときに `search` と `search_open`、開かずに閉じたときに `search` だけを送る。打つたびには送らない。

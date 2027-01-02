@@ -23,11 +23,17 @@ const [MARK, MAIL] = MAIL_VISIT_MARK;
 
 const isMarked = ({ searchParams }: URL) => searchParams.get(MARK) === MAIL;
 
-/** 通知のメールのリンクから開いたページか。ログインの画面へ移されていれば、戻り先（?next=）の印を見る */
-function opensFromMail(url: URL): boolean {
+const isUnder = (referrer: string, { origin }: URL) =>
+  URL.canParse(referrer) && new URL(referrer).origin === origin;
+
+/**
+ * 通知のメールのリンクから開いたページか。ログインの画面へ移されていれば、戻り先（?next=）の印を見る。
+ * このサービスの中から開いたなら、メールの URL を写した本文のリンクなので、印があっても数えない
+ */
+function opensFromMail(url: URL, referrer: string): boolean {
   const next = url.searchParams.get('next');
   return (
-    isMarked(url) ||
+    (isMarked(url) && !isUnder(referrer, url)) ||
     (next !== null && URL.canParse(next, url.origin) && isMarked(new URL(next, url.origin)))
   );
 }
@@ -50,8 +56,8 @@ export function visitOnLoad({
   now: number;
 }): VisitSource | null {
   if (type !== 'reload' && type !== 'back_forward') {
-    if (opensFromMail(url)) return 'mail';
-    if (URL.canParse(referrer) && new URL(referrer).origin !== url.origin) return 'link';
+    if (opensFromMail(url, referrer)) return 'mail';
+    if (URL.canParse(referrer) && !isUnder(referrer, url)) return 'link';
   }
   return visitOnReturn(lastSeen, now);
 }
@@ -62,4 +68,13 @@ export function withoutMailMark(url: URL): string | null {
   const clean = new URL(url);
   clean.searchParams.delete(MARK);
   return clean.pathname + clean.search + clean.hash;
+}
+
+/**
+ * メールのリンクで開く画面（ノート・マイページ・設定）の、ログインのあとに戻る先。via はその画面のクエリの値。
+ * 印を残さないと、画面が動き出す前にログインの画面へ移った遅い端末で、メールから来たことが分からなくなる
+ */
+export function keepMailMark(path: string, via: string | string[] | undefined): string {
+  if (via !== MAIL) return path;
+  return `${path}${path.includes('?') ? '&' : '?'}${MARK}=${MAIL}`;
 }

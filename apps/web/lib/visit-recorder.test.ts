@@ -15,9 +15,10 @@ async function load(path: string, { referrer = '', type = 'navigate' } = {}) {
   window.history.replaceState(null, '', path);
   vi.spyOn(document, 'referrer', 'get').mockReturnValue(referrer);
   vi.spyOn(performance, 'getEntriesByType').mockReturnValue([{ type } as never]);
-  const { recordVisits } = await import('./visit-recorder');
+  const { recordVisits, forgetVisits } = await import('./visit-recorder');
   stop = recordVisits();
   vi.runOnlyPendingTimers();
+  return { forgetVisits };
 }
 
 function show(state: DocumentVisibilityState) {
@@ -98,4 +99,76 @@ it('端末に残せないブラウザーでも落ちず、タブに戻るたび�
   show('visible');
   expect(sent()).toMatchObject([{ from: 'direct' }]);
   expect(sent()).toHaveLength(1);
+});
+
+it('ログインの画面のまま離れ、翌日に戻ってログインしたら数える', async () => {
+  await load('/');
+  await load('/login', { referrer: `${window.location.origin}/` });
+  show('hidden');
+  vi.advanceTimersByTime(15 * 60 * 60 * 1000);
+  show('visible');
+  await load('/', { referrer: `${window.location.origin}/login` });
+  expect(sent()).toMatchObject([{ from: 'direct' }, { from: 'direct' }]);
+});
+
+it('ログインの画面を、翌日にブラウザーを起動し直して開いても、ログインしたら数える', async () => {
+  await load('/');
+  await load('/login', { referrer: `${window.location.origin}/` });
+  show('hidden');
+  vi.advanceTimersByTime(15 * 60 * 60 * 1000);
+  await load('/login', { type: 'reload' });
+  await load('/', { referrer: `${window.location.origin}/login` });
+  expect(sent()).toMatchObject([{ from: 'direct' }, { from: 'direct' }]);
+});
+
+it('メールから来てログインしないまま離れても、はじめのきっかけで数える', async () => {
+  await load(`/login?next=${encodeURIComponent('/notes/1?via=mail')}`);
+  show('hidden');
+  vi.advanceTimersByTime(AWAY_MS + 1);
+  show('visible');
+  await load('/notes/1?via=mail', { referrer: `${window.location.origin}/login` });
+  expect(sent()).toMatchObject([{ from: 'mail' }]);
+  expect(sent()).toHaveLength(1);
+});
+
+it('見えたままのタブで使い続けてから、ほかのタブを開いても、戻ってきたと数えない', async () => {
+  await load('/');
+  for (let i = 0; i < 4; i++) {
+    vi.advanceTimersByTime(AWAY_MS / 3);
+    document.dispatchEvent(new Event('scroll'));
+  }
+  await load('/notes/1', { referrer: `${window.location.origin}/` });
+  expect(sent()).toHaveLength(1);
+});
+
+it('見えたままのタブでも、30 分より長く離れてから操作したら数える', async () => {
+  await load('/');
+  vi.advanceTimersByTime(AWAY_MS + 1);
+  document.dispatchEvent(new Event('pointermove'));
+  document.dispatchEvent(new Event('pointermove'));
+  expect(sent()).toMatchObject([{ from: 'direct' }, { from: 'direct' }]);
+  expect(sent()).toHaveLength(2);
+});
+
+it('ブラウザーが先読みしただけの画面は数えず、見せたときに数える', async () => {
+  Object.defineProperty(document, 'prerendering', { value: true, configurable: true });
+  try {
+    await load('/notes/1?via=mail');
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(sent()).toEqual([]);
+    expect(localStorage.length).toBe(0);
+    document.dispatchEvent(new Event('prerenderingchange'));
+    expect(sent()).toMatchObject([{ from: 'mail' }]);
+  } finally {
+    Reflect.deleteProperty(document, 'prerendering');
+  }
+});
+
+it('ログアウトしたら、同じ端末で続けてログインした次の人も数える', async () => {
+  const { forgetVisits } = await load('/');
+  forgetVisits();
+  show('hidden');
+  await load('/login', { referrer: `${window.location.origin}/` });
+  await load('/', { referrer: `${window.location.origin}/login` });
+  expect(sent()).toMatchObject([{ from: 'direct' }, { from: 'direct' }]);
 });

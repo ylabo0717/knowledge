@@ -44,6 +44,7 @@ import { openTaskCount } from '../../../lib/task-marks';
 import { tocItems } from '../../../lib/toc';
 import { markUnavailableImages, unavailableFiles } from '../../../lib/unavailable-files';
 import { useNoteWords } from '../../../lib/use-note-words';
+import { keepMailMark } from '../../../lib/visit';
 import { BookmarkButton } from '../../bookmark-button';
 import { RemovedChapter } from '../../books/book-notices';
 import { FreshOnOpen } from '../../fresh-on-open';
@@ -217,7 +218,8 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
     ? sectionLinkPath(id, link)
     : linkedComment && commentLinkPath(id, linkedComment);
   const bookId = linkPath === null && typeof query.book === 'string' ? query.book : null;
-  const here = linkPath ?? (bookId === null ? path : bookNotePath(bookId, id));
+  const shownPath = linkPath ?? (bookId === null ? path : bookNotePath(bookId, id));
+  const here = keepMailMark(shownPath, query.via);
   const api = await serverApi();
   // 読む人がこの端末で選んだ本文の表示。初めの描画から効かせる
   const reading = (await cookies()).get(READING_COOKIE)?.value ?? '';
@@ -629,7 +631,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
               }
               linked={linkedComment}
               withoutWriter={
-                <ListFailed label={t('comments')} continued={false} firstPath={here} />
+                <ListFailed label={t('comments')} continued={false} firstPath={shownPath} />
               }
             />
           </Suspense>

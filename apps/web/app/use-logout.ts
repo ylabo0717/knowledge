@@ -8,10 +8,11 @@ import { browserApi } from '../lib/api';
 import { settlePendingSaves } from '../lib/pending-saves';
 import { forgetReading } from '../lib/reading-marks';
 import { leaveUnasked } from '../lib/unsaved-mark';
+import { forgetVisits } from '../lib/visit-recorder';
 
 /**
  * セッションが消えたあとの片付け。共有の端末で、次の人に前の人の読んだものと検索語を残さないよう、
- * この端末に残した読み位置・フィードの確認位置・保存した検索（lib/reading-marks.ts の forgetReading）も消す。
+ * この端末に残した読み位置・フィードの確認位置・保存した検索（lib/reading-marks.ts の forgetReading）と、最後に見ていた時刻も消す。
  * 前の人の画面が残らないよう、ページごと読み込み直し、履歴も置き換える
  */
 export function leaveAfterLogout() {
@@ -21,6 +22,7 @@ export function leaveAfterLogout() {
     // localStorage を使えなければ、もともと残っていない
   }
   forgetClosedAnnouncement();
+  forgetVisits();
   leaveUnasked();
   window.location.replace('/login');
 }
