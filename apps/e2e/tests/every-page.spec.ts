@@ -12,6 +12,7 @@ import {
   suggestAwkwardly,
 } from './awkward-data.ts';
 import {
+  offColorPins,
   offScaleText,
   overlappingControls,
   rivalPrimaries,
@@ -236,6 +237,7 @@ const outOfShape = async (page: Page): Promise<string[]> => [
   ...(await page.evaluate(overlappingControls)),
   ...(await page.evaluate(rivalPrimaries)),
   ...(await page.evaluate(unevenNumbers)),
+  ...(await page.evaluate(offColorPins)),
 ];
 
 /**

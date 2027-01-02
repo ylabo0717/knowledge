@@ -18,14 +18,17 @@ export const awkwardAnnouncement = {
   message: LONG_URL + '\n停止します。'.repeat(24),
 };
 
+/** 横に送る表。先頭の列は、項目名がそろって細いので、左に固定される */
+const TABLE = `| 項目 | ${UNBROKEN} | 説明 |
+| --- | --- | --- |
+| 値 | \`${UNBROKEN}\` | ${'長い説明。'.repeat(20)} |`;
+
 /** 「# Comments」は、画面の欄の id と見出しのアンカーが重なると見つかる */
 const BODY = `${LONG_URL}
 
 ## ${UNBROKEN} の使い方
 
-| 項目 | ${UNBROKEN} | 説明 |
-| --- | --- | --- |
-| 値 | \`${UNBROKEN}\` | ${'長い説明。'.repeat(20)} |
+${TABLE}
 
 \`\`\`ts
 const value = '${UNBROKEN}${UNBROKEN}';
@@ -415,7 +418,8 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
     data: { body },
   });
   const reply = await call<{ id: string }>(owner, 'POST', `/notes/${note}/comments`, {
-    data: { body, parentId },
+    // 色の付いた箱（自分の吹き出しとメッセージ）の中の表
+    data: { body: `${body}\n\n${TABLE}\n\n:::message\n${TABLE}\n:::`, parentId },
   });
   await call(other, 'PUT', `/comments/${reply.id}/like`);
 

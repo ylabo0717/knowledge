@@ -213,6 +213,11 @@ beforeEach(() => {
       disconnect() {}
     },
   );
+  // jsdom は字の読み込みを知らせない
+  Object.defineProperty(document, 'fonts', {
+    value: { ready: Promise.resolve() },
+    configurable: true,
+  });
   vi.stubGlobal('devicePixelRatio', 2);
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(760);
   vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(428);
@@ -227,6 +232,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   place.remove();
+  Reflect.deleteProperty(document, 'fonts');
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -462,16 +468,7 @@ describe('幅に収まらない表・コード・数式・図', () => {
   beforeEach(() => {
     scrollWidth = 900;
     vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(() => scrollWidth);
-    // jsdom は字の読み込みを知らせない
-    Object.defineProperty(document, 'fonts', {
-      value: { ready: Promise.resolve() },
-      configurable: true,
-    });
   });
-  afterEach(() => {
-    Reflect.deleteProperty(document, 'fonts');
-  });
-
   it('Tab で止まり、名前と、続きのある側が分かる。収まるようになったら外す', async () => {
     await show(AREAS);
     expect(

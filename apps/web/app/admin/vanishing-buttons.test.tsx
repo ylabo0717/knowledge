@@ -166,6 +166,18 @@ it('ボタンが消える前にほかの所へ移ったフォーカスは、奪�
 
 it('管理者が読む操作をしてから、コピーする図を番号で選べる', async () => {
   const original = note.html;
+  // jsdom は大きさの変化と字の読み込みを知らせない
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  Object.defineProperty(document, 'fonts', {
+    value: { ready: Promise.resolve() },
+    configurable: true,
+  });
   try {
     note.html =
       '<div class="mermaid"><svg></svg><div class="diagram-actions"><button type="button" class="diagram-copy" data-copy="source"></button></div></div>'.repeat(
@@ -185,6 +197,7 @@ it('管理者が読む操作をしてから、コピーする図を番号で選�
     ).toEqual(['図 1 のソースをコピー', '図 2 のソースをコピー', '図 3 のソースをコピー']);
   } finally {
     note.html = original;
+    Reflect.deleteProperty(document, 'fonts');
   }
 });
 
