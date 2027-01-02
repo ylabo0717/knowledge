@@ -15,6 +15,8 @@ You can mark up an attached screenshot without leaving the editor.
 3. After blurring part of the image, select **View actual size** and check that nothing you meant to hide is still visible.
 4. Select **Apply changes** to update the image in the note.
 
+![Dragging across text with the Blur tool selected blurs that area](/manual/en/edit-image-blur.webp)
+
 When you select **Arrow**, **Box**, **Circle**, **Number**, or **Text**, you can choose a color. For arrows, boxes, and circles, you can also choose the line width. Changing these doesn't affect anything already on the image.
 
 **Circle** draws an oval that fits the area you drag over. If the width and height are nearly equal, you get a perfect circle.
