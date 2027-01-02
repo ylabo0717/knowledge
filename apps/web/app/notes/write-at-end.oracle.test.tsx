@@ -7,7 +7,7 @@ import { vi } from 'vitest';
 import { WithMessages } from '../../i18n/testing';
 import type { NoteDraft } from '../../lib/api';
 import { saveEditPosition } from '../../lib/edit-position';
-import type { EditorBody } from '../../lib/editor-body';
+import { type EditorBody, editorBody } from '../../lib/editor-body';
 import { note } from '../../lib/testing/autosave-scenario';
 import { useEditPosition } from './edit-position';
 import { EndButton } from './end-button';
@@ -72,17 +72,18 @@ oracleProperty({
     const secondLine = markdown.split('\n')[1];
     const task = link === 'タスク' && secondLine !== undefined;
     const restored = left === '同じ本文' && end > 0;
-    const moved = link === '末尾' || task;
-    const opened = link === '末尾' ? end : task ? 2 + secondLine.length : restored ? 1 : 0;
+    // 置き直さなければ null（先頭のまま、フォーカスも入らない）
+    const opened = link === '末尾' ? end : task ? 2 + secondLine.length : restored ? 1 : null;
     const last = pressed ? end : opened;
+    const caret = (at: number | null) => ({ カーソル: at ?? 0, 書ける: at !== null });
     return {
-      開いたとき: { カーソル: opened, 書ける: moved || restored },
+      開いたとき: caret(opened),
       古い行の知らせ: link === '古いタスク' || (link === 'タスク' && !task),
       // 似た文字はこの画面のリンクではないので、触らない
       残った印: link === '似た文字' ? links.似た文字 : '',
-      押したあと: { カーソル: last, 書ける: pressed || moved || restored },
+      押したあと: caret(last),
       本文: markdown,
-      開き直したとき: last,
+      開き直したとき: last ?? 0,
     };
   },
   driver: async ({ link, markdown, left, pressed }, observe) => {
@@ -101,7 +102,7 @@ oracleProperty({
         left === '同じ本文' ? markdown : `${markdown}前`,
         { anchor: 1, head: 1, top: 0 },
       );
-    const body = { view: null } as EditorBody;
+    const body = editorBody();
     const state = () => {
       const view = body.view as EditorView;
       const { anchor, head } = view.state.selection.main;

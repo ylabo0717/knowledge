@@ -16,19 +16,6 @@ export function localStore(): Storage | null {
 }
 
 /**
- * 本文の末尾にカーソルを置いて、そこを見せる。見ていない行の高さは見積もりなので、ページの高さから計算せず、
- * 測りながら合わせるエディターに送らせる。書き足す行がすぐ画面の外に出ないよう、下に数行ぶんの余白を残す
- */
-export function writeAtEnd(view: EditorView) {
-  const end = view.state.doc.length;
-  view.dispatch({
-    selection: { anchor: end },
-    effects: EditorView.scrollIntoView(end, { y: 'end', yMargin: 130 }),
-  });
-  view.focus();
-}
-
-/**
  * 書く画面の編集位置を同じ端末に残し、次に開いたときに本文が同じなら戻す（lib/edit-position.ts）。
  * area の中のエディター（CodeMirror）を探して使うので、エディターの部品には手を入れない。
  * エディターは子の副作用で作られ、親のこの副作用より先にできている。
@@ -53,7 +40,7 @@ export function useEditPosition(
       '',
       window.location.pathname + window.location.search,
     );
-    if (!match) return 'end';
+    if (!match) return view.state.doc.length;
     if (Number(match[1]) !== note.version) return 'stale';
     const line = Number(match[2]);
     const { doc } = view.state;
@@ -65,7 +52,6 @@ export function useEditPosition(
     if (noteId === null || !view) return;
     const linked = linkedPosition(view);
     setStaleTask(linked === 'stale');
-    if (linked === 'end') writeAtEnd(view);
     if (typeof linked === 'number') {
       view.dispatch({
         selection: { anchor: linked },
@@ -88,7 +74,7 @@ export function useEditPosition(
     // 違えば先頭のまま。開いた直後は見ていない行の高さが見積もりなので、まずエディターに送らせて行を測らせ、
     // 測ったあと（エディターの次の描画のあと）に行の上端で合わせ直す
     let restoring =
-      linked === null || linked === 'stale'
+      typeof linked !== 'number'
         ? readEditPosition(storage, userId, noteId, view.state.doc.toString())
         : null;
     let frame = 0;
