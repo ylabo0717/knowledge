@@ -53,7 +53,6 @@ import {
   LABEL_MAX,
   type Label,
   LINE_WIDTHS,
-  type LineShape,
   type LineStyle,
   labelAt,
   labelBox,
@@ -83,8 +82,16 @@ const TOOLS = [
   { tool: 'blur', icon: DropletIcon },
 ] as const satisfies { tool: ImageTool; icon: unknown }[];
 
-/** 線の色と太さを選べるツール */
-const LINE_TOOLS: Record<LineShape['tool'], true> = { arrow: true, rect: true, ellipse: true };
+/** ツールごとに選べるもの。line は線の太さと色、color は色だけ */
+const SETTINGS: Record<ImageTool, 'line' | 'color' | null> = {
+  crop: null,
+  arrow: 'line',
+  rect: 'line',
+  ellipse: 'line',
+  number: 'color',
+  text: 'color',
+  blur: null,
+};
 
 const WIDTHS = Object.keys(LINE_WIDTHS) as LineStyle['width'][];
 
@@ -137,8 +144,8 @@ export function PhotoDialog({
   const [opened, setOpened] = useState<OpenedImage | OpenFailure | null>(null);
   const [history, setHistory] = useState(initial ?? noEdits);
   const [tool, setTool] = useState<ImageTool>('crop');
-  /** 次に描く線の色と太さ。番号と文字にも、この色を使う */
-  const [line, setLine] = useState<LineStyle>({ color: 'red', width: 'medium' });
+  /** 次に描くものの色と太さ。番号と文字には、色だけを使う */
+  const [pen, setPen] = useState<LineStyle>({ color: 'red', width: 'medium' });
   /** 次に置く文字 */
   const [text, setText] = useState('');
   const [inspect, setInspect] = useState(false);
@@ -161,7 +168,7 @@ export function PhotoDialog({
   const failure = opened !== null && 'reason' in opened ? opened : null;
   const { edits, undone } = history;
   const changed = edits.length > 0;
-  const lines = tool in LINE_TOOLS;
+  const settings = SETTINGS[tool];
   const picture = useMemo(() => image && pictureOf(image, edits), [image, edits]);
 
   function edit(next: typeof history) {
@@ -270,18 +277,18 @@ export function PhotoDialog({
               </ToolbarButton>
             </Toolbar>
           )}
-          {!inspect && (lines || tool === 'number' || tool === 'text') && (
-            <Toolbar wrap aria-label={t(lines ? 'line' : 'color')}>
+          {!inspect && settings !== null && (
+            <Toolbar wrap aria-label={t(settings)}>
               {/* 狭い画面では、太さと色の間で折り返す */}
-              {lines && (
+              {settings === 'line' && (
                 <div className="flex gap-0.5">
                   {WIDTHS.map((width) => (
                     <ToolbarToggle
                       key={width}
                       aria-label={t(`lineWidth.${width}`)}
                       title={t(`lineWidth.${width}`)}
-                      pressed={line.width === width}
-                      onPressedChange={() => setLine({ ...line, width })}
+                      pressed={pen.width === width}
+                      onPressedChange={() => setPen({ ...pen, width })}
                     >
                       <LineIcon strokeWidth={LINE_WIDTHS[width] * 4} />
                     </ToolbarToggle>
@@ -294,8 +301,8 @@ export function PhotoDialog({
                     key={color}
                     aria-label={t(`colors.${color}`)}
                     title={t(`colors.${color}`)}
-                    pressed={line.color === color}
-                    onPressedChange={() => setLine({ ...line, color })}
+                    pressed={pen.color === color}
+                    onPressedChange={() => setPen({ ...pen, color })}
                   >
                     <CircleIcon strokeWidth={1} className={`stroke-muted ${FILLS[color]}`} />
                   </ToolbarToggle>
@@ -334,7 +341,7 @@ export function PhotoDialog({
               image={image}
               picture={picture}
               tool={tool}
-              line={line}
+              pen={pen}
               text={text.trim()}
               inspect={inspect}
               disabled={saving || inspect}
@@ -405,7 +412,7 @@ function Stage({
   image,
   picture,
   tool,
-  line,
+  pen,
   text,
   disabled,
   inspect,
@@ -416,8 +423,8 @@ function Stage({
   image: OpenedImage;
   picture: Picture;
   tool: ImageTool;
-  /** これから描く線の色と太さ。番号と文字にも、この色を使う */
-  line: LineStyle;
+  /** これから描くものの色と太さ */
+  pen: LineStyle;
   /** 文字のツールで置く文字 */
   text: string;
   disabled: boolean;
@@ -478,7 +485,7 @@ function Stage({
   function press(event: PointerEvent) {
     const from = pointAt(event);
     if (tool !== 'number' && tool !== 'text') {
-      setHeld({ picture, tool, line, from, to: from });
+      setHeld({ picture, tool, line: pen, from, to: from });
       return;
     }
     const index = pressedLabel(event);
@@ -490,7 +497,7 @@ function Stage({
       return;
     }
     if (tool === 'text' && text === '') return;
-    const { color } = line;
+    const { color } = pen;
     const next = { at: from, color, text: tool === 'text' ? text : String(picture.numbers + 1) };
     const at = keepInside(next, visible);
     setHeld({
