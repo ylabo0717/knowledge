@@ -13,6 +13,8 @@ const PLACES = [
   /^deploy\/README(\.en)?\.md$/,
   // 使っている第三者のものの一覧
   /^docs\/third-party(\.en)?\.md$/,
+  // GitHub Releases に載せる文。タグと違う名前だと公開のときに見つからないので、形も確かめる
+  /^release-notes\/v\d+\.\d+\.\d+\.md$/,
   // 手順のスキル、利用者に配るプラグイン、アプリの「使い方」
   /^(\.claude\/skills|plugins\/knowledge|packages\/manual\/pages)\//,
 ];
