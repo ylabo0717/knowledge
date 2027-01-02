@@ -920,6 +920,12 @@ test('本文の画像を切り抜いてぼかすと、その画像だけが替�
       .toBeLessThan(4);
   }
   await dialog.getByRole('button', { name: '編集に戻る' }).click();
+  // 小さな画面で道具とぼかしの案内が場所を取っても、画像は残り、確定のボタンまで送れる
+  await writer.setViewportSize({ width: 320, height: 568 });
+  await dialog.getByRole('button', { name: '吹き出し' }).click();
+  await expect.poll(async () => (await image.boundingBox())?.height ?? 0).toBeGreaterThan(100);
+  await dialog.getByRole('button', { name: '変更を反映' }).scrollIntoViewIfNeeded();
+  await expect(dialog.getByRole('button', { name: '変更を反映' })).toBeInViewport({ ratio: 1 });
   await writer.setViewportSize({ width: 390, height: 844 });
   await draw('切り抜き', [0.25, 0.25], [0.75, 0.75]);
   await dialog.getByRole('button', { name: '変更を反映' }).click();
@@ -1052,12 +1058,23 @@ test('横向きの写真を回し、選んだ色で丸を描き、番号と文�
   await writer.mouse.up();
   await expect.poll(() => colorAt(80, 460)).toBe('26,127,55,255');
 
+  // 半分の大きさにすると、反映する前に縦横と容量の目安が出て、本文を変えずにファイルにも保存できる
+  await dialog.getByRole('button', { name: 'サイズと形式' }).click();
+  await writer.getByRole('combobox', { name: '大きさ' }).click();
+  await writer.getByRole('option', { name: '50%' }).click();
+  await expect(writer.getByText(/^200 × 250 px ・ 約 [\d.]+ K?B$/)).toBeVisible();
+  const saving = writer.waitForEvent('download');
+  await writer.getByRole('button', { name: 'ファイルに保存' }).click();
+  expect((await saving).suggestedFilename()).toBe('写真.png');
+  expect(await imageUrl()).toBe(original);
+  await writer.keyboard.press('Escape');
+
   await dialog.getByRole('button', { name: '変更を反映' }).click();
   await expect(dialog).toBeHidden();
   await expect.poll(imageUrl).not.toBe(original);
   // PNG の幅と高さは、先頭の IHDR のチャンクにある
   const png = await (await writer.request.get(await imageUrl())).body();
-  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([400, 500]);
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([200, 250]);
 });
 
 test('公開範囲を広げる前に、見える版と未公開の変更とコメントを確かめられ、広げても確定した版だけが見える', async ({

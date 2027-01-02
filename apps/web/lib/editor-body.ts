@@ -1,7 +1,7 @@
 import type { ChangeDesc, EditorState, Transaction, TransactionSpec } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import type { BodyImage } from './body-images';
-import type { EditHistory } from './image-edit';
+import type { PhotoDraft } from './image-output';
 import { mapBodyImage } from './pending-images';
 import type { Reconnect } from './reconnect';
 import type { TableGrid, TableSource } from './table-grid';
@@ -29,7 +29,7 @@ interface Range {
 export type OpenDialog =
   /** url は描き直すもとの図（/files/…）で、新しい図なら null。range は新しい図を入れる所で、本文を触っていなければ null（末尾） */
   | { kind: 'diagram'; url: string | null; range: Range | null; unsaved: string | null }
-  | { kind: 'photo'; place: BodyImage; unsaved: EditHistory | null }
+  | { kind: 'photo'; place: BodyImage; unsaved: PhotoDraft | null }
   | { kind: 'table'; source: TableSource; range: Range; unsaved: TableGrid | null };
 
 /**
