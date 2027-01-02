@@ -4,6 +4,7 @@ import {
   MemoryCommentRepository,
   MemoryNoteRepository,
   MemoryObjectStorage,
+  MemoryPeerReviewRepository,
   MemorySettingGroupRepository,
   MemorySiteSettingsRepository,
   MemorySuggestionRepository,
@@ -31,8 +32,10 @@ function setup() {
     role: 'member',
     userId: users.insert({ handle: 'alice', displayName: 'Alice' }),
   };
+  const notes = new MemoryNoteRepository(users);
+  const suggestions = new MemorySuggestionRepository(users, notes);
   const deps = {
-    notes: new MemoryNoteRepository(users),
+    notes,
     ids: uuidV7Ids,
     clock: { now: () => new Date('2026-12-20T00:00:00Z') },
     auditLogs: new MemoryAuditLogRepository(users),
@@ -40,7 +43,8 @@ function setup() {
     storageCleanups: users.storageCleanups,
     storage: new MemoryObjectStorage(),
     comments: new MemoryCommentRepository(users),
-    suggestions: new MemorySuggestionRepository(users, { forSuggestion: () => null }),
+    suggestions,
+    peerReviews: new MemoryPeerReviewRepository(users, notes, suggestions),
     settingGroups: new MemorySettingGroupRepository(users),
     siteSettings: new MemorySiteSettingsRepository(users),
     webOrigin: 'https://knowledge.example.com',

@@ -83,6 +83,7 @@ import type {
   OperationRequest,
   WaitingOperationRequest,
 } from '../domain/operation-request.js';
+import type { PeerReview, PeerReviewState, ReviewManuscript } from '../domain/peer-review.js';
 import type { NoteRelation } from '../domain/relation.js';
 import type { Review, ReviewState } from '../domain/review.js';
 import type {
@@ -1667,7 +1668,12 @@ export type NewSuggestion = Pick<
   sender:
     | (Extract<SuggestionSender, { kind: 'token' }> & { baseVersion: number })
     | (Extract<SuggestionSender, { kind: 'reader' }> & { revision: number })
-    | (Extract<SuggestionSender, { kind: 'review' }> & { baseVersion: number });
+    | (Extract<SuggestionSender, { kind: 'review' }> & { baseVersion: number })
+    /** tokenId は、本人がトークンでつないだ AI から送ったときのもの。画面から送ったなら null */
+    | (Extract<SuggestionSender, { kind: 'peer' }> & {
+        baseVersion: number;
+        tokenId: string | null;
+      });
 };
 
 /** 修正提案を足すかを決めるための、そのノートにもうある案 */
@@ -1791,6 +1797,92 @@ export interface ReviewRepository {
    */
   deleteExpired(now: Date): Promise<number>;
   /** noteId の依頼をすべて消す（ノートを完全に消したとき）。なければ何もしない */
+  removeAll(noteId: string): Promise<void>;
+}
+
+/* ---------- 原稿の確認の依頼 ---------- */
+
+/** 依頼と、それを見せてよいか（canReadPeerReview）を決める、いまのノート */
+export interface PeerReviewInNote {
+  review: PeerReview;
+  note: Pick<NoteForSuggestion, 'ownerId' | 'deletedAt'>;
+}
+
+/** 頼まれた人の一覧に出す依頼。title は原稿の題 */
+export interface ReceivedPeerReview extends PeerReviewInNote {
+  title: string;
+}
+
+/** 新しい依頼。1 回に頼んだ人の分をまとめて足す */
+export interface NewPeerReviews {
+  manuscript: Omit<ReviewManuscript, 'noteId'> & {
+    /** 本文が使うファイルのうち、原稿を読む人に見せるもの */
+    attachmentIds: string[];
+  };
+  ownerId: string;
+  message: string | null;
+  /** 頼む人ごとの、依頼の ID */
+  reviewers: { id: string; userId: string }[];
+}
+
+/** 案を返すときに、ロックした行で読んだもの */
+export interface LockedPeerReview extends ExistingSuggestions {
+  note: NoteForSuggestion | null;
+  review: PeerReview | null;
+}
+
+/**
+ * 原稿の確認の依頼。ID の形が正しくなければ、ない依頼として扱う。原稿は足すだけで、書き換えない。
+ * 書き込みはどれも、ノートの行、依頼の行の順にロックする（修正提案と同じ）ので、同じノートの書き込みは 1 件ずつ進む。
+ * 依頼を見せてよいかは中核が決めるので、読む口はどれも、消えていない依頼をそのまま返す
+ */
+export interface PeerReviewRepository {
+  /**
+   * ノートの行をロックし、そのノート（なければ null）と、取り消していない依頼を渡して decide に決めさせる。
+   * NewPeerReviews なら、原稿と依頼を足し、足した依頼を reviewers の順に返す。同じノートの同じ version の原稿がもうあれば、それを使う。
+   * ほかなら何も書かずにそれを返す。足した依頼ごとに peer_review.requested を、同じトランザクションで記録する
+   */
+  create<R extends { kind: string }>(
+    noteId: string,
+    decide: (note: NoteForSuggestion | null, active: PeerReview[]) => NewPeerReviews | R,
+  ): Promise<{ added: PeerReview[] } | R>;
+  /**
+   * ノートと依頼（なければ null）の行をロックして渡し、decide に決めさせる。state を返したら依頼をその状態にして返し、ほかなら何も書かずにそれを返す。
+   * confirmed にしたら、peer_review.confirmed を同じトランザクションで記録する。いまと同じ状態にはしない（decide が確かめる）
+   */
+  settle<R extends { kind: string }>(
+    noteId: string,
+    id: string,
+    decide: (
+      note: NoteForSuggestion | null,
+      review: PeerReview | null,
+    ) => { state: PeerReviewState } | R,
+  ): Promise<PeerReview | R>;
+  /** ノートと依頼の行をロックし、もうある案と一緒に渡して decide に決めさせる。NewSuggestion なら content の案を足して返し、ほかなら何も書かずにそれを返す */
+  suggest<R extends { kind: string }>(
+    noteId: string,
+    id: string,
+    content: SuggestionContent,
+    decide: (locked: LockedPeerReview) => NewSuggestion | R,
+  ): Promise<Suggestion | R>;
+  find(id: string): Promise<PeerReviewInNote | null>;
+  findManuscript(id: string): Promise<ReviewManuscript | null>;
+  /**
+   * ownerId の人がこのノートで頼んだ依頼を、取り消していないものから、それぞれ頼んだ日時の新しい順（同じなら ID の大きい順）に limit 件まで。
+   * changed は、原稿といまの下書きが違うか（sameManuscript の逆）
+   */
+  listForNote(
+    noteId: string,
+    ownerId: string,
+    limit: number,
+  ): Promise<{ review: PeerReview; changed: boolean }[]>;
+  /** reviewerId の人が頼まれて、取り消されていない依頼を、頼まれた日時の新しい順（同じなら ID の大きい順）に。noteId を渡すと、そのノートのものだけ */
+  listReceived(reviewerId: string, noteId: string | null): Promise<ReceivedPeerReview[]>;
+  /** reviewerId の人が頼まれて、取り消されていない依頼のうち、原稿を読む人にこのファイルを見せるもの */
+  listSharing(attachmentId: string, reviewerId: string): Promise<PeerReviewInNote[]>;
+  /** attachmentIds のうち、どれかの原稿と一緒に見せるもの。取り消した依頼の原稿も、差分で書き手が読むので数える */
+  usedAttachmentIds(attachmentIds: string[]): Promise<string[]>;
+  /** noteId の依頼と原稿をすべて消す（ノートを完全に消したとき）。なければ何もしない */
   removeAll(noteId: string): Promise<void>;
 }
 

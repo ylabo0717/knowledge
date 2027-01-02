@@ -170,6 +170,14 @@ export class MemorySuggestionRepository implements SuggestionRepository {
       if (reader === null) throw new Error(`修正提案を送った人 ${sender.userId} がいない`);
       return { ...sender, displayName: reader.displayName };
     }
+    if (sender.kind === 'peer') {
+      const { tokenId, ...rest } = sender;
+      const review = this.users.peerReviews.find(({ id }) => id === sender.reviewId);
+      const reviewer = review && this.users.owner(review.reviewerId);
+      if (!reviewer) throw new Error(`修正提案を返した依頼 ${sender.reviewId} がない`);
+      const { id: userId, displayName } = reviewer;
+      return { ...rest, userId, displayName, byAgent: tokenId !== null };
+    }
     const token = [...this.users.tokens.values()].find(({ id }) => id === sender.tokenId);
     if (token === undefined) throw new Error(`修正提案を出したトークン ${sender.tokenId} がない`);
     return { ...sender, userId: token.userId, tokenName: token.name };

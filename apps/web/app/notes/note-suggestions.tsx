@@ -350,6 +350,21 @@ function useSuggestionList(
   };
 }
 
+/** 提案を出した側の名前。人の案は、その人が AI から返したものなら、そう分かるようにする */
+function Sender({ origin }: { origin: SuggestionRow['suggestion']['origin'] }) {
+  const t = useTranslations('Suggestions');
+  switch (origin.kind) {
+    case 'token':
+      return t('from', { name: origin.tokenName });
+    case 'review':
+      return t('from', { name: REVIEW_AGENT_NAMES[origin.agent] });
+    case 'reader':
+      return origin.displayName;
+    case 'peer':
+      return origin.byAgent ? t('fromAgentOf', { name: origin.displayName }) : origin.displayName;
+  }
+}
+
 /** 提案 1 件。何を、なぜ変えるかと、決める操作。決めたら操作の代わりに結果を出す */
 function Suggestion({
   row: { suggestion, outcome },
@@ -394,7 +409,8 @@ function Suggestion({
   // 指摘は state を持たないので、反映の操作が出ない
   const ready = state === 'ready' && (!isText || fix !== null);
   const named = (action: string) => t('of', { action, text: name });
-  const fromReader = origin.kind === 'reader';
+  // 読者と、原稿の確認を頼んだ人には返事を書ける。自分の AI への返事はいらない
+  const fromPerson = origin.kind === 'reader' || origin.kind === 'peer';
   const decline = useRef<HTMLButtonElement>(null);
   const replyField = useRef<HTMLTextAreaElement>(null);
   return (
@@ -419,16 +435,12 @@ function Suggestion({
       {outcome === null && relation?.problem && (
         <p className="m-0 text-danger">{t('problem', { reason: relation.problem })}</p>
       )}
-      {outcome === null && fromReader && privateNote && (
+      {outcome === null && origin.kind === 'reader' && privateNote && (
         <p className="m-0 text-danger">{t('privateNote')}</p>
       )}
       {reason !== null && <p className="wrap-anywhere m-0">{reason}</p>}
       <p className={`wrap-anywhere m-0 ${hint}`}>
-        {origin.kind === 'reader'
-          ? origin.displayName
-          : t('from', {
-              name: origin.kind === 'token' ? origin.tokenName : REVIEW_AGENT_NAMES[origin.agent],
-            })}
+        <Sender origin={origin} />
         {evidence && (
           <span className="block">
             {t('evidence')}
@@ -489,9 +501,8 @@ function Suggestion({
             size="small"
             aria-label={named(t('decline'))}
             disabled={busy}
-            // 読者には返事を書ける。自分の AI への返事はいらないので、押すだけで見送る
             onClick={() => {
-              if (!fromReader || reply !== null) return onClose('declined');
+              if (!fromPerson || reply !== null) return onClose('declined');
               flushSync(() => onReply(''));
               replyField.current?.focus();
             }}

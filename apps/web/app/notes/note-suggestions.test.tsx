@@ -249,6 +249,31 @@ it('読者の修正提案は、見送る前に返事を書ける。返事の欄�
   await screen.close();
 });
 
+it('原稿の確認を頼んだ人の案は、だれが返したかと、AI から返したかを出し、見送る前に返事を書ける', async () => {
+  const opened = { ...note(2, '鍵をを回す。'), id: 'n-peer' };
+  api.notes.getDraft.mockResolvedValue(opened);
+  const peer = { kind: 'peer' as const, displayName: '確認 太郎', reviewId: 'r1', baseVersion: 1 };
+  const bare = { reason: null, category: null, priority: null, evidence: null };
+  api.suggestions.list.mockResolvedValue({
+    version: 2,
+    suggestions: [
+      { ...suggestion('s1', 1), ...bare, origin: { ...peer, byAgent: false } },
+      { ...suggestion('s2', 1), ...bare, origin: { ...peer, byAgent: true } },
+    ],
+  });
+  const screen = await openEditor(opened);
+  await act(async () => button('修正提案（2 件）')?.click());
+  const senders = [...document.querySelectorAll('[role=dialog] li')].map(
+    (row) => [...row.querySelectorAll(':scope > p')].at(-1)?.textContent,
+  );
+  expect(senders).toEqual(['確認 太郎', '確認 太郎（AI）']);
+  await act(async () => button('見送る')?.click());
+  expect(api.suggestions.close).not.toHaveBeenCalled();
+  const field = document.querySelector<HTMLTextAreaElement>('[role=dialog] textarea');
+  expect(field?.labels[0]?.textContent).toBe('提案した人への返事（任意）');
+  await screen.close();
+});
+
 it('見送ると、「戻る」で開く読む画面に、件数を読み直させる', async () => {
   api.notes.getDraft.mockResolvedValue({ ...note(2, '鍵をを回す。'), id: 'n-back' });
   api.suggestions.list.mockResolvedValue({ version: 2, suggestions: [suggestion('s1', 1)] });

@@ -261,6 +261,18 @@ describe('API', () => {
       deleteExpired: untouched,
       removeAll: untouched,
     },
+    peerReviews: {
+      create: untouched,
+      settle: untouched,
+      suggest: untouched,
+      find: untouched,
+      findManuscript: untouched,
+      listForNote: untouched,
+      listReceived: untouched,
+      listSharing: untouched,
+      usedAttachmentIds: untouched,
+      removeAll: untouched,
+    },
     notifications: {
       add: untouched,
       listNotifiedLinks: untouched,

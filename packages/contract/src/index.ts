@@ -1117,7 +1117,7 @@ export const hiddenRelation = draftRelation
   .pick({ id: true, kind: true, condition: true })
   .extend({ note: connectedNote, source: placedEvidence, target: placedEvidence });
 
-/** 1 つのノートに預かる、開いている提案の数の上限。AI の案と読者の案のそれぞれに当てる。中核の OPEN_SUGGESTIONS_MAX と同じ（apps/api の copied-rules.test.ts で突き合わせる） */
+/** 1 つのノートに預かる、開いている提案の数の上限。AI の案、読者の案、原稿の確認を頼んだ人の案のそれぞれに当てる。中核の OPEN_SUGGESTIONS_MAX と同じ（apps/api の copied-rules.test.ts で突き合わせる） */
 export const OPEN_SUGGESTIONS_MAX = 100;
 /** 一覧で返す、閉じた修正提案の数。中核の CLOSED_SUGGESTIONS_LISTED と同じ */
 export const CLOSED_SUGGESTIONS_LISTED = 100;
@@ -1255,7 +1255,7 @@ export const editSuggestion = z.object({
   status: suggestionStatus,
   /** 何をどう直すか、どの関係を付けるか。kind ごとに形が違う */
   content: z.discriminatedUnion('kind', [textSuggestion, relationSuggestion, remarkSuggestion]),
-  /** 直すか付ける理由。読者が書かなければ null */
+  /** 直すか付ける理由か、コメント。読者と、原稿の確認を頼まれた人が書かなければ null */
   reason: z.string().nullable(),
   category: suggestionCategory.nullable(),
   priority: suggestionPriority.nullable(),
@@ -1268,6 +1268,17 @@ export const editSuggestion = z.object({
     z.object({ kind: z.literal('reader'), displayName: z.string(), revision: z.int() }),
     /** 書き手が編集画面から頼んだレビューの AI と、頼んだときの下書きの version */
     z.object({ kind: z.literal('review'), agent: reviewAgent, baseVersion: z.int() }),
+    /**
+     * 書き手が原稿の確認を頼んだ人と、その依頼（reviewId）、原稿にした下書きの version。byAgent は、本人が AI から送ったもの。
+     * 直せない所（コードなど）への案とコメントは、content が remark になる
+     */
+    z.object({
+      kind: z.literal('peer'),
+      displayName: z.string(),
+      reviewId: z.string(),
+      baseVersion: z.int(),
+      byAgent: z.boolean(),
+    }),
   ]),
   createdAt: z.iso.datetime(),
   closedAt: z.iso.datetime().nullable(),
@@ -1279,7 +1290,7 @@ export const editSuggestion = z.object({
 
 /** 一覧の修正提案。いまの下書きと照らした結果が付く。閉じたものと、反映しない指摘（remark）には付かない */
 export const listedEditSuggestion = editSuggestion.extend({
-  /** 自分が画面から手で送った案。書き手でも自分では決められず、取り下げることだけができる */
+  /** 自分が、読者か、原稿の確認を頼まれた人として送った案。書き手でも自分では決められず、取り下げることだけができる */
   own: z.boolean(),
   state: z.enum(['ready', 'needs_review']).nullable(),
   /** 本文の修正が ready なら、直す文が始まる位置 */
@@ -2814,6 +2825,8 @@ export const failedDelivery = z.object({
     'comment.deleted',
     'comment.liked',
     'suggestion.changed',
+    'peer_review.requested',
+    'peer_review.confirmed',
     'attachment.content_read',
     'attachment.deleted',
   ]),

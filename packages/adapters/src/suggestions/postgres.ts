@@ -9,26 +9,30 @@ import type {
   SuggestionSender,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
-import { and, asc, desc, eq, inArray, ne, type SQL, sql } from 'drizzle-orm';
+import { aliasedTable, and, asc, desc, eq, inArray, isNull, ne, type SQL, sql } from 'drizzle-orm';
 import { isUuid } from '../ids/uuidv7.js';
 import { lockNoteForSuggestion } from '../notes/postgres.js';
 import { recordChange } from './apply.js';
 
-const { apiTokens, noteSuggestions, users } = schema;
+const { apiTokens, noteSuggestions, peerReviews, users } = schema;
+const peers = aliasedTable(users, 'peers');
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
-/** 出したトークンの名前と持ち主は認証のモジュールから、読者の名前は人のモジュールから引く */
+/** 出したトークンの名前と持ち主は認証のモジュールから、原稿の確認を頼まれた人は依頼のモジュールから、読者とその人の名前は人のモジュールから引く */
 const select = (db: Db | Tx, where: SQL | undefined) =>
   db
     .select({
       suggestion: noteSuggestions,
       token: { userId: apiTokens.userId, tokenId: apiTokens.id, tokenName: apiTokens.name },
       reader: { userId: users.id, displayName: users.displayName },
+      peer: { userId: peers.id, displayName: peers.displayName },
     })
     .from(noteSuggestions)
     .leftJoin(apiTokens, eq(apiTokens.id, noteSuggestions.tokenId))
     .leftJoin(users, eq(users.id, noteSuggestions.readerId))
+    .leftJoin(peerReviews, eq(peerReviews.id, noteSuggestions.peerReviewId))
+    .leftJoin(peers, eq(peers.id, peerReviews.reviewerId))
     .where(where);
 
 function toSuggestion({
@@ -37,13 +41,28 @@ function toSuggestion({
     readerId: _readerId,
     reviewerId,
     reviewAgent: agent,
+    peerReviewId: reviewId,
     baseVersion,
     revision,
     ...suggestion
   },
   token,
   reader,
+  peer,
 }: Awaited<ReturnType<typeof select>>[number]): Suggestion {
+  // 頼まれた人が AI から送った案は、トークンも持つので、先に見分ける
+  if (reviewId !== null) {
+    if (peer === null || baseVersion === null)
+      throw new Error(`修正提案 ${suggestion.id} の依頼がない`);
+    const origin = {
+      kind: 'peer',
+      ...peer,
+      reviewId,
+      baseVersion,
+      byAgent: token !== null,
+    } as const;
+    return { ...suggestion, origin };
+  }
   if (token !== null && baseVersion !== null) {
     return { ...suggestion, origin: { kind: 'token', ...token, baseVersion } };
   }
@@ -101,7 +120,7 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
       });
       if ('kind' in decided) return decided;
       await insertSuggestion(tx, noteId, { ...decided, content });
-      return read(tx, noteId, decided.id);
+      return readSuggestion(tx, noteId, decided.id);
     });
   }
 
@@ -125,7 +144,7 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
         .where(and(inNote(noteId, id), eq(noteSuggestions.status, 'open')))
         .returning({ id: noteSuggestions.id });
       if (closed) await recordChange(tx, noteId, closed.id);
-      return read(tx, noteId, id);
+      return readSuggestion(tx, noteId, id);
     });
   }
 
@@ -195,7 +214,7 @@ const from = (noteId: string, sender: SuggestionSender | null) =>
 function sentBy(sender: SuggestionSender): SQL | undefined {
   switch (sender.kind) {
     case 'token':
-      return eq(noteSuggestions.tokenId, sender.tokenId);
+      return and(eq(noteSuggestions.tokenId, sender.tokenId), isNull(noteSuggestions.peerReviewId));
     case 'reader':
       return eq(noteSuggestions.readerId, sender.userId);
     case 'review':
@@ -203,13 +222,21 @@ function sentBy(sender: SuggestionSender): SQL | undefined {
         eq(noteSuggestions.reviewerId, sender.userId),
         eq(noteSuggestions.reviewAgent, sender.agent),
       );
+    case 'peer':
+      return eq(noteSuggestions.peerReviewId, sender.reviewId);
   }
 }
 
-function senderColumns(sender: NewSuggestion['sender']) {
+function senderColumns(
+  sender: NewSuggestion['sender'],
+): Partial<typeof noteSuggestions.$inferInsert> {
   switch (sender.kind) {
     case 'token':
       return { tokenId: sender.tokenId, baseVersion: sender.baseVersion };
+    case 'peer': {
+      const { reviewId: peerReviewId, baseVersion, tokenId } = sender;
+      return { peerReviewId, baseVersion, tokenId };
+    }
     case 'reader':
       return { readerId: sender.userId, revision: sender.revision };
     case 'review':
@@ -222,7 +249,8 @@ function senderColumns(sender: NewSuggestion['sender']) {
 }
 
 /** 書いた案を、同じトランザクションで読む */
-async function read(tx: Tx, noteId: string, id: string): Promise<Suggestion> {
+/** 同じトランザクションで書いた案を返す */
+export async function readSuggestion(tx: Tx, noteId: string, id: string): Promise<Suggestion> {
   const [row] = await select(tx, inNote(noteId, id));
   if (row === undefined) throw new Error(`書いた修正提案 ${id} を読めない`);
   return toSuggestion(row);

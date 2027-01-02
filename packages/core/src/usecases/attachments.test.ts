@@ -227,6 +227,7 @@ function setup(listedFor: [attachmentId: string, readableBy: string][] = []) {
     notes,
     comments,
     settingGroups,
+    peerReviews: { listSharing: async () => [], usedAttachmentIds: async () => [] },
     storageCleanups: {
       reserve: async (key: string, dueAt: Date) => {
         reserved.set(key, dueAt);

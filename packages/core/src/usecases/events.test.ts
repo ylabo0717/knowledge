@@ -145,6 +145,7 @@ function setup(
   const commentsRemoved: string[] = [];
   const suggestionsRemoved: string[] = [];
   const reviewsRemoved: string[] = [];
+  const peerReviewsRemoved: string[] = [];
   const bookmarksRemoved: string[] = [];
   const mutesRemoved: string[] = [];
   const viewsRemoved: string[] = [];
@@ -307,6 +308,11 @@ function setup(
       reviewsRemoved.push(noteId);
     },
   };
+  const peerReviews = {
+    removeAll: async (noteId: string) => {
+      peerReviewsRemoved.push(noteId);
+    },
+  };
   const bookmarks: BookmarkRepository = {
     add: unused,
     remove: unused,
@@ -383,6 +389,7 @@ function setup(
       comments,
       suggestions,
       reviews,
+      peerReviews,
       views,
       linkCards: {
         replaceNote: async (
@@ -412,6 +419,7 @@ function setup(
     commentsRemoved,
     suggestionsRemoved,
     reviewsRemoved,
+    peerReviewsRemoved,
     bookmarksRemoved,
     mutesRemoved,
     viewsRemoved,
@@ -514,6 +522,7 @@ describe('deliverEvents', () => {
     expect(s.commentsRemoved).toEqual(['n-purged']);
     expect(s.suggestionsRemoved).toEqual(['n-purged']);
     expect(s.reviewsRemoved).toEqual(['n-purged']);
+    expect(s.peerReviewsRemoved).toEqual(['n-purged']);
     expect(s.bookmarksRemoved).toEqual(['n-purged']);
     expect(s.mutesRemoved).toEqual(['n-purged']);
     expect(s.viewsRemoved).toEqual(['n-purged']);

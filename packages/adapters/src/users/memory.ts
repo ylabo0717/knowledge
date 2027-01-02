@@ -30,6 +30,7 @@ import {
 } from '@knowledge/core';
 import type { MemoryBookRow } from '../books/memory-row.js';
 import { uuidV7Ids } from '../ids/uuidv7.js';
+import type { ManuscriptRow, PeerReviewRow } from '../peer-reviews/memory-row.js';
 import type { ReviewRow } from '../reviews/memory-row.js';
 import { MemoryStorageCleanupRepository } from '../storage-cleanups/memory.js';
 
@@ -92,6 +93,8 @@ export class MemoryUserRepository implements UserRepository {
   readonly suggestions: SuggestionRow[] = [];
   /** ノートを引き継ぐとき、下書きと一緒に移すので、suggestions と同じくここに持つ */
   readonly reviews: ReviewRow[] = [];
+  readonly peerReviews: PeerReviewRow[] = [];
+  readonly reviewManuscripts: ManuscriptRow[] = [];
   /** 監査ログ。MemoryAuditLogRepository が読む */
   readonly bookRows = new Map<string, MemoryBookRow>();
   readonly audits: (AuditEntry & { id: string })[] = [];

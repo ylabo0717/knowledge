@@ -36,6 +36,10 @@ function toOriginOutput(origin: SuggestionOrigin): z.input<typeof editSuggestion
       return { kind: 'reader', displayName: origin.displayName, revision: origin.revision };
     case 'review':
       return { kind: 'review', agent: origin.agent, baseVersion: origin.baseVersion };
+    case 'peer': {
+      const { userId: _, ...peer } = origin;
+      return peer;
+    }
   }
 }
 

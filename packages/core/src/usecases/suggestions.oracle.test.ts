@@ -80,6 +80,8 @@ function senderOf({ origin }: Suggestion): SuggestionSender {
       return { kind: 'reader', userId: origin.userId };
     case 'review':
       return { kind: 'review', userId: origin.userId, agent: origin.agent };
+    case 'peer':
+      return { kind: 'peer', reviewId: origin.reviewId };
   }
 }
 /** 案を出したトークン。トークンが出していなければ null */
@@ -217,6 +219,8 @@ function world(
       const decided = decide(forSuggestion(), { same, open: waiting });
       if ('kind' in decided) return decided;
       const { sender, ...rest } = decided;
+      // 原稿の確認を頼まれた人の案は、依頼と一緒に預かる（peer-reviews.oracle.test.ts）
+      if (sender.kind === 'peer') throw new Error('頼まれた人の案は、ここでは足さない');
       const origin =
         sender.kind === 'token'
           ? { ...fromToken(sender.tokenId), baseVersion: sender.baseVersion }

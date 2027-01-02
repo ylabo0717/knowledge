@@ -118,6 +118,7 @@ async function play({ type, reader, size, side, small, gone }: History) {
         noteIdsUsingAttachment: async () => [],
       } as Partial<CommentRepository> as CommentRepository,
       settingGroups: memorySettingGroup<'siteGuide'>('siteGuide', null).settingGroups,
+      peerReviews: { listSharing: async () => [], usedAttachmentIds: async () => [] },
     },
     { kind: 'session', userId: reader, role: 'member' },
     'a',

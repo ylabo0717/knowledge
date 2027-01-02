@@ -10,12 +10,12 @@ import {
   scopeIn,
 } from '../domain/review.js';
 import {
-  isFromAi,
   isSameSender,
   OPEN_SUGGESTIONS_MAX,
   type RemarkSuggestion,
   type Suggestion,
   type SuggestionContent,
+  sideOf,
 } from '../domain/suggestion.js';
 import type {
   GrantedReview,
@@ -108,7 +108,7 @@ export async function startReview(
 }
 
 const fromAi = (suggestions: readonly Suggestion[]) =>
-  suggestions.filter(({ origin }) => isFromAi(origin));
+  suggestions.filter(({ origin }) => sideOf(origin) === 'ai');
 
 /** 自分がこのノートで頼んだ、いちばん新しいレビュー（GET /notes/{id}/review）。頼んでいなければ null。下書きを読めなければ not_found */
 export async function latestReview(

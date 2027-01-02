@@ -18,6 +18,8 @@ const EVENT_TYPES = {
   'comment.deleted': 'commentDeleted',
   'comment.liked': 'commentLiked',
   'suggestion.changed': 'suggestionChanged',
+  'peer_review.requested': 'peerReviewRequested',
+  'peer_review.confirmed': 'peerReviewConfirmed',
   'attachment.content_read': 'contentRead',
   'attachment.deleted': 'attachmentDeleted',
 } as const satisfies Record<FailedDelivery['type'], string>;

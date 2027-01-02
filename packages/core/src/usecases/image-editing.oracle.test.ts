@@ -169,6 +169,7 @@ oracleProperty({
             usedAttachmentIds: async () => [],
           } as Partial<CommentRepository> as CommentRepository,
           settingGroups,
+          peerReviews: { listSharing: async () => [], usedAttachmentIds: async () => [] },
           clock: { now: () => now },
         });
         kept.push([...unusedSince.keys()]);

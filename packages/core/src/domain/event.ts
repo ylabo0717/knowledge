@@ -59,6 +59,10 @@ export type DomainEvent =
   | { type: 'comment.liked'; noteId: string; commentId: string; userId: string }
   /** 修正提案を足したか、閉じた（反映・見送り・対応済み・取り下げ）。修正提案の保存の口が、書くのと同じトランザクションで記録する。だれに知らせるかは notifySuggestion が決める */
   | { type: 'suggestion.changed'; noteId: string; suggestionId: string }
+  /** 原稿の確認を人に頼んだ（頼んだ人ごとに 1 つ）。依頼の保存の口が、足すのと同じトランザクションで記録する */
+  | { type: 'peer_review.requested'; noteId: string; reviewId: string }
+  /** 頼まれた人が確認済みにした。依頼の保存の口が、初めて確認済みにするのと同じトランザクションで記録する */
+  | { type: 'peer_review.confirmed'; noteId: string; reviewId: string }
   /** 添付ファイルの中身を読めた。添付ファイルの保存の口が、読んだ結果を書くのと同じトランザクションで記録する */
   | { type: 'attachment.content_read'; attachmentId: string }
   /** 使われない添付を消した。添付ファイルの保存の口が、消すのと同じトランザクションで記録する */
@@ -66,7 +70,7 @@ export type DomainEvent =
 
 /**
  * 配る順序の鍵。同じ鍵のイベントは記録した順に配り、前のイベントの再試行を待つ。
- * 違う鍵のイベントは待たせない。ノートの状態を変えたイベントはノートごとにそろえる。コメントといいねと修正提案と、初めてほかの人に見せたことは、通知とリンクのカードを用意するだけなので 1 件ごと（コメントは書いたもの・編集・削除を同じ鍵）に分け、
+ * 違う鍵のイベントは待たせない。ノートの状態を変えたイベントはノートごとにそろえる。コメントといいねと修正提案と原稿の確認の依頼と、初めてほかの人に見せたことは、通知とリンクのカードを用意するだけなので 1 件ごと（コメントは書いたもの・編集・削除を同じ鍵）に分け、
  * 通知を作れなくても、同じノートの非公開化やゴミ箱の反映を待たせない
  */
 export function orderKeyOf(event: DomainEvent): string {
@@ -92,6 +96,9 @@ export function orderKeyOf(event: DomainEvent): string {
       return `like:${event.commentId}:${event.userId}`;
     case 'suggestion.changed':
       return `suggestion:${event.suggestionId}`;
+    case 'peer_review.requested':
+    case 'peer_review.confirmed':
+      return `peer_review:${event.reviewId}`;
     case 'attachment.content_read':
     case 'attachment.deleted':
       return `attachment:${event.attachmentId}`;

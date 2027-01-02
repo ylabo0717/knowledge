@@ -1418,6 +1418,9 @@ export class MemoryNoteRepository implements NoteRepository {
       for (const { review } of this.users.reviews) {
         if (review.noteId === row.id) review.noteId = id;
       }
+      for (const manuscript of this.users.reviewManuscripts) {
+        if (manuscript.noteId === row.id) manuscript.noteId = id;
+      }
     }
     return {
       ...row,

@@ -9,9 +9,9 @@ import {
   type Viewer,
   type Visibility,
 } from '../domain/note.js';
+import { canReadPeerReview } from '../domain/peer-review.js';
 import {
   CLOSED_SUGGESTIONS_LISTED,
-  isFromAi,
   isSameSender,
   type LocateRefusal,
   locate,
@@ -22,6 +22,7 @@ import {
   type Suggestion,
   type SuggestionContent,
   type SuggestionSender,
+  sideOf,
   type TextSuggestion,
   targetOf,
   targetOfRead,
@@ -30,6 +31,7 @@ import type {
   MarkdownRenderer,
   NewSuggestion,
   NoteForSuggestion,
+  PeerReviewRepository,
   SuggestionClosing,
   SuggestionRepository,
 } from '../ports/index.js';
@@ -51,6 +53,7 @@ import {
   withRelations,
 } from './relations.js';
 import {
+  alreadySent,
   openCounter,
   parse,
   type ReplacementRefusal,
@@ -59,8 +62,8 @@ import {
 } from './suggestion-drafting.js';
 
 /**
- * 下書きへの提案（本文の修正と、ほかのノートとの関係）。出すのはトークン（書き手の外部の AI）と、本文の修正なら公開中の版を読んだ人、
- * 下書きに入れるか見送るかを決めるのは書き手の画面のログインだけ。案も、件数も、下書きを読める人にだけ見せる。読者には、自分が送ったものと、
+ * 下書きへの提案（本文の修正と、ほかのノートとの関係）。出すのはトークン（書き手の外部の AI）と、本文の修正なら公開中の版を読んだ人と
+ * 原稿の確認を頼まれた人（peer-reviews.ts）、下書きに入れるか見送るかを決めるのは書き手の画面のログインだけ。案も、件数も、下書きを読める人にだけ見せる。読者には、自分が送ったものと、
  * その結果だけを見せる。関係の案は、相手のノートを読めない人には、ないものとして扱う（相手の根拠の文を持ち、理由にも相手のことを書いてあるため）
  */
 
@@ -257,7 +260,7 @@ const isReadBy = (note: NoteForSuggestion, { userId }: SessionViewer) =>
 
 /**
  * 同じ側の同じ案が、取り下げのほかの形で残っていればそれを返し、なければ足す。
- * before は送り直しでも断る理由、after は新しく足すときだけ断る理由を、ロックした行で確かめる。open は同じ側（書き手の AI か、読者）が出した、
+ * before は送り直しでも断る理由、after は新しく足すときだけ断る理由を、ロックした行で確かめる。open は同じ側（sideOf）が出した、
  * 開いている案（読者の案でいっぱいになっても、書き手の AI の案を預かれるように、分けて数える）
  */
 async function save<R extends { kind: string }>(
@@ -276,17 +279,11 @@ async function save<R extends { kind: string }>(
     if (note === null) return { kind: 'not_found' };
     const denied = refuse.before(note);
     if (denied !== null) return denied;
-    const mine = same.find(
-      ({ origin, status }) =>
-        isSameSender(origin, sender) &&
-        status !== 'withdrawn' &&
-        // ここまで来た関係は下書きに付いていないので、反映した案は、書き手があとで外したもの。預かったと答えず、新しい案にする
-        !(content.kind === 'relation' && status === 'applied'),
-    );
-    if (mine !== undefined) return { kind: 'saved', suggestion: mine };
+    const sent = alreadySent(same, { content, reason: suggestion.reason, sender });
+    if (sent !== undefined) return { kind: 'saved', suggestion: sent };
     const refused = refuse.after(
       note,
-      open.filter(({ origin }) => isFromAi(origin) === isFromAi(sender)),
+      open.filter(({ origin }) => sideOf(origin) === sideOf(sender)),
     );
     if (refused !== null) return refused;
     return { ...suggestion, id: deps.ids.newId(), createdAt: deps.clock.now() };
@@ -299,7 +296,7 @@ export interface ListedSuggestion {
   suggestion: Suggestion;
   /** ready は、指す所がいまの下書きに 1 つだけある。needs_review は、変わったかどれか分からないか、非公開のノートの読者の案。閉じた案と、下書きに入れない指摘は null */
   state: 'ready' | 'needs_review' | null;
-  /** この人が画面から手で送った案。取り下げることだけができる */
+  /** この人が、読者か、確認を頼まれた人として送った案。取り下げることだけができる */
   own: boolean;
   /** 本文の修正が ready なら、いまの下書きで直す文が始まる位置。改行を LF にそろえて数える（画面が持つ本文の位置）。ほかは null */
   at: number | null;
@@ -382,13 +379,18 @@ const senderOf = (viewer: Viewer): SuggestionSender =>
     ? { kind: 'token', tokenId: viewer.tokenId }
     : { kind: 'reader', userId: viewer.userId };
 
-/** 自分が手で送った案か。送った人が書き手になっても、自分では決められない。自分の AI（トークンと、編集画面から頼んだレビュー）が出した案は、自分で決められる */
+/**
+ * 自分が書き手に送った案か。読者として手で送った案と、頼まれた原稿に返した案（AI から返したものも）は、送った人が書き手になっても、自分では決められない。
+ * 自分が書き手として頼んだ AI（トークンと、編集画面から頼んだレビュー）の案は、自分で決められる
+ */
 const isOwn = (viewer: Viewer, { origin }: Suggestion) =>
-  viewer.kind === 'session' && isSameSender(origin, senderOf(viewer));
+  viewer.kind === 'session' &&
+  (origin.kind === 'reader' || origin.kind === 'peer') &&
+  origin.userId === viewer.userId;
 
-/** 非公開にしている間は、公開中の版に届いた読者の案を下書きに入れない */
+/** 非公開にしている間は、公開中の版に届いた読者の案を下書きに入れない。確認を頼んだ人の案は、非公開のうちに直すために頼んだものなので入れられる */
 const mayApply = ({ origin }: Suggestion, { visibility }: { visibility: Visibility }) =>
-  isFromAi(origin) || visibility !== 'private';
+  origin.kind !== 'reader' || visibility !== 'private';
 
 /**
  * 読者として自分が送った修正提案（GET /notes/{id}/reader-suggestions）。開いている案は出した順にすべて、続けて閉じた案を新しい順に。
@@ -628,9 +630,45 @@ export const withdrawReaderSuggestion = (
     noteId,
     id,
     { outcome: 'withdrawn', reply: null },
-    (note, suggestion) =>
-      isReadBy(note, viewer) && isOwn(viewer, suggestion) ? null : { kind: 'not_found' },
+    (note, { origin }) =>
+      isReadBy(note, viewer) && isSameSender(origin, senderOf(viewer))
+        ? null
+        : { kind: 'not_found' },
   );
+
+/**
+ * 頼まれた原稿に自分が返した案を取り下げる（POST /peer-reviews/{reviewId}/suggestions/{sid}/withdraw）。トークンは、AI から返したものだけ。
+ * 依頼を読めなくなっていれば not_found。ただし、ノートを引き継ぐなどして書き手になった人は、自分の案を自分では決められず、
+ * 開いたまま残ってしまうので、取り下げられる
+ */
+export async function withdrawPeerSuggestion(
+  deps: Pick<SuggestionDeps, 'suggestions' | 'notes' | 'clock'> & {
+    peerReviews: Pick<PeerReviewRepository, 'find'>;
+  },
+  viewer: Viewer,
+  reviewId: string,
+  id: string,
+): Promise<CloseSuggestionResult> {
+  const review = (await deps.peerReviews.find(reviewId))?.review;
+  if (review === undefined) return { kind: 'not_found' };
+  return close<never>(
+    deps,
+    viewer,
+    review.noteId,
+    id,
+    { outcome: 'withdrawn', reply: null },
+    (note, { origin }) => {
+      const mine =
+        origin.kind === 'peer' &&
+        origin.reviewId === review.id &&
+        origin.userId === viewer.userId &&
+        (viewer.kind === 'session' || origin.byAgent);
+      // 依頼の状態は、行をロックする前に読んだもの。行き違いで取り消されていても、消えるのは本人の案だけ
+      const reads = canReadPeerReview(note, review, viewer) || canReadDraft(note, viewer);
+      return mine && reads ? null : { kind: 'not_found' };
+    },
+  );
+}
 
 /** 案を閉じる。もう同じ形と返事で閉じていれば、変えずに成功にする（応答だけが届かなかった送り直し）。返事が違えば、届かない返事を書いた人に分かるよう断る */
 async function close<R extends { kind: string }>(

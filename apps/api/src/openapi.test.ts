@@ -19,6 +19,7 @@ import {
   MemoryNotificationRepository,
   MemoryObjectStorage,
   MemoryOperationRequestRepository,
+  MemoryPeerReviewRepository,
   MemoryReviewRepository,
   MemorySearchIndex,
   MemorySessionRepository,
@@ -55,6 +56,11 @@ function setup() {
   const sessions = new MemorySessionRepository(users);
   const suggestions = new MemorySuggestionRepository(users, { forSuggestion: () => null });
   const reviews = new MemoryReviewRepository(users, { forSuggestion: () => null }, suggestions);
+  const peerReviews = new MemoryPeerReviewRepository(
+    users,
+    new MemoryNoteRepository(users),
+    suggestions,
+  );
   const app = createApp({
     notes: new MemoryNoteRepository(users),
     attachments: new MemoryAttachmentRepository([], users.storageCleanups),
@@ -73,6 +79,7 @@ function setup() {
     comments: new MemoryCommentRepository(users),
     suggestions,
     reviews,
+    peerReviews,
     notifications: new MemoryNotificationRepository(),
     views: new MemoryNoteViewRepository(),
     usage: new MemoryUsageEventRepository(),

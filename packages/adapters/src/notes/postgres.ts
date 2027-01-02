@@ -105,6 +105,7 @@ import { lockCommentVersion } from '../comments/postgres.js';
 import { dayIn } from '../day-sql.js';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
 import { outboxRow } from '../outbox/postgres.js';
+import { movePeerReviews } from '../peer-reviews/move.js';
 import { dropUnseenReviews, moveReviews } from '../reviews/move.js';
 import { containsTerm } from '../search/contains-term.js';
 import { closeApplied } from '../suggestions/apply.js';
@@ -2493,7 +2494,7 @@ async function copyPeople(tx: Tx, table: typeof noteReaders | typeof noteCoEdito
  * 引き継ぐノートの下書きを公開中の版に戻す。書いた人の知らない間に、新しい持ち主に見せないため。
  * 読む口ごとに隠すのではなくノートから外すので、あとから足した口からも出ない。
  * 新しい持ち主がもとから共同編集者なら、どれも前から読めるので移さない。
- * 公開していない変更があれば、共同編集者も続きを書けるよう、移した先に公開範囲と人を写し、下書きへの修正提案とレビューも一緒に移す。
+ * 公開していない変更があれば、共同編集者も続きを書けるよう、移した先に公開範囲と人を写し、下書きへの修正提案とレビューと、人に頼んだ原稿の確認も一緒に移す。
  * 履歴だけなら、いちばん新しい版を下書きにした本人だけのノートにする。下書きへの修正提案は消し、レビューは、いまの本文で頼んだものだけを残す。
  * ノートの行をロックしてから呼ぶ
  */
@@ -2595,6 +2596,7 @@ async function leaveUnpublished(
   for (const table of [noteReaders, noteCoEditors]) await copyPeople(tx, table, moved);
   await moveDraftSuggestions(tx, moved);
   await moveReviews(tx, moved);
+  await movePeerReviews(tx, moved);
 }
 
 /** ids のノートの下書きを、current_revision_id の版の内容にする */
