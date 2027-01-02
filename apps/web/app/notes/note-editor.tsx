@@ -114,6 +114,7 @@ import { useFindReplace } from './find-replace';
 import { MarkdownEditor, type MarkdownEditorHandle } from './markdown-editor';
 import { NoteBody, type NoteBodyHandle } from './note-body';
 import { NoteRelations } from './note-relations';
+import { useNoteReview } from './note-review';
 import { NoteSuggestions } from './note-suggestions';
 import {
   PublishControl,
@@ -752,6 +753,7 @@ function Editor({
   const [trashing, setTrashing] = useState(false);
   // ほかの人が編集している間も書かせない。保存を断られ、打った分が残せないため
   const locked = trashing || waiting;
+  const review = useNoteReview({ session, state, writer: userId, disabled: locked });
   const coEditing = created !== null && isCoEditor(created, userId);
   const shared = coEditing ? null : sharedDraftText(created?.coEditors, words);
   // 本文の入力のたびに公開先の一覧を比較し直さない
@@ -954,11 +956,13 @@ function Editor({
           onChange={(tags) => edit({ tags })}
         />
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-meta">
+          {review.control}
           <NoteSuggestions
             state={state}
             writer={userId}
             disabled={locked}
             uploading={uploading > 0}
+            arrived={review.arrived}
             fire={fire}
             finalFocus={() => session.body.view?.contentDOM}
           />
@@ -1079,6 +1083,7 @@ function Editor({
             onHtmlTitle={titleFromHtml}
             sideAction={task.button}
             onSubmit={() => publishButton.current?.click()}
+            onReview={review.reviewSelection}
             extension={[find.extension, task.extension]}
           />
           {find.panel}

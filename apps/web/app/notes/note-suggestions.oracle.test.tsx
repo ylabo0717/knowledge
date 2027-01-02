@@ -403,6 +403,7 @@ async function run({ typed, uploading, fails, late, behind, emptied, moves }: Gi
           state={state}
           writer="me"
           disabled={false}
+          arrived={null}
           uploading={uploading}
           fire={fire}
           finalFocus={() => text}

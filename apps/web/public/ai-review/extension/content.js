@@ -11,3 +11,5 @@ if (!globalThis.knowledgeAiReview) {
     postMessage({ knowledge: 'ai-review', id: data.id, answer }, location.origin);
   });
 }
+// 編集画面を開いたまま許したときに、読み込み直さずに使えるようにする。許し直したときも知らせるので、上の条件の外に置く
+postMessage({ knowledge: 'ai-review', ready: true }, location.origin);

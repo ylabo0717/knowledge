@@ -80,6 +80,8 @@ description: 画面・メール・API のエラー・「使い方」の文言（
 | いいね               | like                                                       |
 | 修正提案             | suggested edit（関係の提案も合わせるなら suggestion）      |
 | 指摘                 | feedback                                                   |
+| AI レビュー          | AI review                                                  |
+| 連携プログラム       | companion program                                          |
 | 関係の提案           | suggested relation                                         |
 | ブックマーク         | bookmark                                                   |
 | 本                   | book                                                       |
