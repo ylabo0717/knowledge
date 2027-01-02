@@ -1,6 +1,5 @@
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import type { UsageRecordSettings } from '../lib/api';
 import { textLink } from './styles';
 
 /** 出す画面ごとの形。初回の画面は小さな面に収め、書きかけを残すため全文を新しいタブで開く。「このサイトについて」では、案内のほかの節と同じ大きさにそろえる */
@@ -19,10 +18,11 @@ const places = {
  * 記録される人がリンクを開かなくても分かるよう、使い始める前と「このサイトについて」で、画面にそのまま出す。文は、いまの残し方のとおりに書く
  */
 export function UsageNotice({
-  settings: { keepSearchWords },
+  keepSearchWords,
   place,
 }: {
-  settings: UsageRecordSettings;
+  /** 検索した言葉を残す設定か（usageRecordSettings） */
+  keepSearchWords: boolean;
   place: keyof typeof places;
 }) {
   const t = useTranslations('UsageNotice');

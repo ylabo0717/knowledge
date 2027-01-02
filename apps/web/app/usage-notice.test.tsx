@@ -6,7 +6,7 @@ import { UsageNotice } from './usage-notice';
 const shown = (keepSearchWords: boolean, place: 'welcome' | 'about' = 'about') =>
   renderToStaticMarkup(
     <WithMessages>
-      <UsageNotice settings={{ keepSearchWords, retentionDays: null }} place={place} />
+      <UsageNotice keepSearchWords={keepSearchWords} place={place} />
     </WithMessages>,
   );
 

@@ -35,7 +35,7 @@ async function SiteGuideBody() {
     getLocale(),
     serverApi(),
   ]);
-  const [guide, me, usageRecords] = await Promise.all([
+  const [guide, me, { keepSearchWords }] = await Promise.all([
     forPage('/about', api.siteGuide({ locale })),
     forPage('/about', api.me.get()),
     forPage('/about', api.usageRecordSettings()),
@@ -64,7 +64,7 @@ async function SiteGuideBody() {
       <ClientMessages names={['BodyCards', 'Figure', 'LinkPreview']}>
         <ReadingBody html={html} lang={bodyLang(guide.html)} previews={previews} />
       </ClientMessages>
-      <UsageNotice settings={usageRecords} place="about" />
+      <UsageNotice keepSearchWords={keepSearchWords} place="about" />
     </>
   );
 }

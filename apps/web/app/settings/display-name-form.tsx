@@ -32,7 +32,7 @@ export function DisplayNameForm({
   initial: string;
   submitLabel: ReactNode;
   onSaved: () => void;
-  /** 欄と保存のボタンのあいだに置くもの（初回の画面のアイコンの設定）。中のボタンは type="button" にする */
+  /** 欄と保存のボタンのあいだに置くもの（初回の画面のアイコンの設定と、利用状況の記録の要点）。中のボタンは type="button" にする */
   children?: ReactNode;
 }) {
   const t = useTranslations('DisplayName');

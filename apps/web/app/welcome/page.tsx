@@ -40,7 +40,7 @@ async function WelcomeBody({ searchParams }: { searchParams: SearchParams }) {
   // セッションが切れてログインし直しても、戻り先（?next=）を失わないよう、クエリごとログインの戻り先にする
   const here = `/welcome?${new URLSearchParams({ next: target })}`;
   const api = await serverApi();
-  const [me, usageRecords] = await Promise.all([
+  const [me, { keepSearchWords }] = await Promise.all([
     forPage(here, api.me.get()),
     forPage(here, api.usageRecordSettings()),
   ]);
@@ -51,7 +51,7 @@ async function WelcomeBody({ searchParams }: { searchParams: SearchParams }) {
       <p className="mt-0">{t('guide')}</p>
       <ClientMessages names={['Avatar', 'DisplayName', 'InputErrors', 'WelcomeForm']}>
         <WelcomeForm key={me.id} me={me} next={target}>
-          <UsageNotice settings={usageRecords} place="welcome" />
+          <UsageNotice keepSearchWords={keepSearchWords} place="welcome" />
         </WelcomeForm>
       </ClientMessages>
       <div className={`${hint} mt-6 wrap-anywhere`}>
