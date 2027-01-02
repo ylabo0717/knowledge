@@ -2426,8 +2426,8 @@
     "title": "Usage records",
     "collected": "To find and fix things that are hard to use, we record the days you use this service, the notes you open, the words you search for, and more. We don’t use these records to evaluate individuals.",
     "collectedWithoutWords": "To find and fix things that are hard to use, we record the days you use this service, the notes you open, how often you search, and more. We don’t use these records to evaluate individuals.",
-    "readers": "From these records, the admin pages show only totals, such as numbers of people and times, and the words searched for. They never show whose records they are.",
-    "readersWithoutWords": "From these records, the admin pages show only totals, such as numbers of people and times. They never show whose records they are.",
+    "readers": "From these records, the admin pages, and any AI that admins use for analysis, receive only totals, such as numbers of people and times, and the words searched for. They never receive whose records they are. However, when only a few people use this service, it may be possible to guess whose records they are from the totals.",
+    "readersWithoutWords": "From these records, the admin pages, and any AI that admins use for analysis, receive only totals, such as numbers of people and times. They never receive whose records they are. However, when only a few people use this service, it may be possible to guess whose records they are from the totals.",
     "more": "See exactly what we record and for how long"
   },
   "UsageRecords": {

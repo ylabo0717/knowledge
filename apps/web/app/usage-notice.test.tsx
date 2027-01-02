@@ -14,7 +14,9 @@ it('リンクを開かなくても、目的・記録するもの・誰に見え�
   const html = shown(true);
   expect(html).toContain('使いにくいところを見つけて直すため');
   expect(html).toContain('検索した言葉などを記録しています');
-  expect(html).toContain('誰の記録かは表示されません');
+  expect(html).toContain('管理者が分析に使う AI');
+  expect(html).toContain('誰の記録かは渡しません');
+  expect(html).toContain('誰の記録かを推測できることがあります');
   expect(html).toContain('href="/usage-records"');
   expect(html).not.toContain('target=');
 });
