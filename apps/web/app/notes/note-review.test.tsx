@@ -27,6 +27,8 @@ import { showPopoversInJsdom } from '../../lib/testing/shown-popovers';
 import { until as settled } from '../../lib/testing/until';
 import { NoteEditor } from './note-editor';
 
+const HANAKO = { id: 'u-hanako', handle: 'hanako', displayName: '花子', disabled: false };
+
 /** 依頼した時刻。画面の時計も、ここで止める */
 const AT = '2027-01-01T00:00:00.000Z';
 const TEXT = '鍵をを用意する。\n\n鍵をを回す。';
@@ -458,4 +460,87 @@ it('保存で初めて秘密情報が見つかったら、警告を見せてか�
   expect(api.reviews.start).not.toHaveBeenCalled();
   await press('レビューを依頼');
   await until(() => api.reviews.start.mock.calls.length === 1, '見たあとは頼む');
+});
+
+it('食い違いの応答が遅れて届いても、そのあとで合わせた新しい下書きを、古いものに戻さない', async () => {
+  let refuse: () => void = () => {};
+  api.reviews.start.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        refuse = () =>
+          reject(
+            new ORPCError('CONFLICT', {
+              defined: true,
+              status: 409,
+              data: { current: saved(5, '途中の版。') },
+            }),
+          );
+      }),
+  );
+  const latest = { ...saved(6, '新しい版。'), coEditors: [HANAKO] };
+  api.notes.getDraft.mockResolvedValue(latest);
+  await openEditor({ ...saved(2), coEditors: [HANAKO] });
+  await openForm();
+  await press('レビューを依頼');
+  await until(() => api.reviews.start.mock.calls.length === 1, '頼む');
+  await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+  await until(() => view().state.doc.toString() === '新しい版。', '新しい版に合わせる');
+  await act(async () => refuse());
+  await shows('ほかの画面で下書きが変更されたため、依頼しませんでした。');
+  expect(view().state.doc.toString()).toBe('新しい版。');
+});
+
+it('レビュー中に食い違っても、中止できる', async () => {
+  server = started({ agent: 'codex', focus: [], instruction: null, scope: null });
+  api.notes.update.mockRejectedValue(
+    new ORPCError('CONFLICT', {
+      defined: true,
+      status: 409,
+      data: { current: saved(5, 'ほかの画面で書いた文。') },
+    }),
+  );
+  await openEditor();
+  await shows('AI レビュー中…');
+  await act(async () => view().dispatch({ changes: { from: 0, insert: '前置き。' } }));
+  await press('AI レビュー中…');
+  await until(() => api.notes.update.mock.calls.length > 0, '保存する');
+  await act(async () => {});
+  await press('レビューを中止');
+  await until(() => server?.state.kind === 'canceled', '取り消す');
+  await until(() => dialog() === '', '閉じる');
+  expect(button('AI レビュー')?.ariaDisabled).toBe('true');
+});
+
+it('応答が届かない依頼が続いても、前に受け付けられていた依頼を取り消す', async () => {
+  api.reviews.start
+    .mockImplementationOnce(async ({ body }) => {
+      server = started(body);
+      throw new TypeError('Failed to fetch');
+    })
+    .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  await openEditor();
+  await openForm();
+  api.reviews.latest.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  await press('レビューを依頼');
+  await shows('依頼できたかどうかを確認できませんでした。');
+  const typo = [...document.querySelectorAll('label')].find((l) => l.textContent === '誤字');
+  await act(async () => typo?.querySelector('button')?.click());
+  await press('レビューを依頼');
+  await until(() => server?.state.kind === 'canceled', '取り消す');
+  expect(button('AI レビュー')).toBeDefined();
+});
+
+it('開いている間に拡張が答えなくなったら、頼まずに、再読み込みを案内する', async () => {
+  await openEditor();
+  await openForm();
+  const limit = vi.spyOn(window, 'setTimeout');
+  answers = {};
+  await press('レビューを依頼');
+  await until(() => asks.at(-1)?.type === 'hello', '答えるか確かめる');
+  // 待つ時間の上限まで進める
+  const giveUp = limit.mock.calls.find(([, ms]) => ms === 3_000)?.[0];
+  limit.mockRestore();
+  await act(async () => (giveUp as () => void)());
+  await shows('拡張機能が応答しませんでした。');
+  expect(api.reviews.start).not.toHaveBeenCalled();
 });

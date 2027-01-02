@@ -117,10 +117,13 @@ export function useNoteReview({
   useEffect(() => {
     if (!stopped) return;
     // 食い違いなどのわけが見えるように閉じる。待っている依頼は、見えないまま進めずにやめる
-    if (waiting.current !== null) setFailure({ message: t('unsaved') });
+    if (waiting.current !== null) {
+      setFailure({ message: t('unsaved') });
+      setSending(false);
+    }
     waiting.current = null;
-    setSending(false);
-    setOpen(null);
+    // 進み具合は閉じない。下書きを書けない間も、動いているレビューは中止できる
+    setOpen((now) => (now === 'form' ? null : now));
   }, [stopped, t]);
   // ほかのページへ移ったら、閉じたときと同じに、待っている依頼をやめる。戻ると、同じ画面がそのまま出る
   useEffect(
@@ -140,7 +143,7 @@ export function useNoteReview({
   // 見ている間に終わったら、失敗なら頼み直せる画面に替え、ほかは閉じて本文に戻す
   if (open === 'progress' && !running) {
     setTarget(fromButton());
-    if (outcome?.kind === 'failed') setOpen('form');
+    if (outcome?.kind === 'failed' && !stopped) setOpen('form');
     else {
       setOpen(null);
       setFailure(null);
@@ -154,10 +157,12 @@ export function useNoteReview({
     setOpen(null);
   };
   const show = (picked: PickedText | null) => {
-    session.fire({ type: 'saveNow' });
     setFailure(null);
     // 進み具合を見るだけなら、頼んだ対象を残す
-    if (!running) setTarget(picked);
+    if (!running) {
+      session.fire({ type: 'saveNow' });
+      setTarget(picked);
+    }
     setOpen(running ? 'progress' : 'form');
   };
 
@@ -173,6 +178,8 @@ export function useNoteReview({
   const send = async (agent: Review['agent']) => {
     if (noteId === undefined) return;
     let sent: AskedReview | null = null;
+    // 応答を待つ間に新しい下書きに合わせていたら、食い違いで届く古い下書きに戻さない
+    let since = session.state.note;
     const mine = Symbol();
     waiting.current = mine;
     const known = followed?.review.id ?? null;
@@ -181,6 +188,15 @@ export function useNoteReview({
     };
     setSending(true);
     setFailure(null);
+    // 開いたあとで拡張を更新するか外すと、もう答えない。渡せない依頼をサーバーに残さないよう、先に確かめる
+    const answers = await askExtension({ type: 'hello' });
+    if (waiting.current !== mine) return;
+    if (answers === null) {
+      waiting.current = null;
+      setSending(false);
+      setFailure({ message: t('failed.no_answer') });
+      return;
+    }
     const asked = await askReview({
       target,
       warned: warning,
@@ -191,6 +207,7 @@ export function useNoteReview({
         if (state.note.id === null || state.status.kind !== 'idle' || waitingToSave(state)) {
           return null;
         }
+        since = state.note;
         return { version: state.note.version, text: draftText(), warning: secretsText(state) };
       },
       start: (version, scope) => {
@@ -220,7 +237,7 @@ export function useNoteReview({
     if (error) {
       if (isDefinedError(error) && error.code === 'CONFLICT') {
         // ほかの画面か AI が先に書いた。合わせてから、何を頼むかを見直してもらう
-        session.fire(lookedEvent(session.state.note, error.data.current, writer));
+        session.fire(lookedEvent(since, error.data.current, writer));
         setFailure({ message: t('changed') });
         return;
       }
@@ -284,7 +301,7 @@ export function useNoteReview({
             className={`${actionButton} data-disabled:cursor-default data-disabled:opacity-60`}
             // 食い違いのわけを出して閉じたときに、フォーカスを失わない
             focusableWhenDisabled
-            disabled={stopped}
+            disabled={stopped && !running}
           >
             <SparklesIcon />
             {t(running ? 'running' : 'title')}
@@ -579,41 +596,43 @@ function useLatestReview(
   }, []);
   /** 応答が届いた、いちばん新しい依頼 */
   const answered = useRef<string | null>(null);
-  const lost = useRef<LostReview | null>(null);
+  const lost = useRef<LostReview[]>([]);
   const reread = useCallback(async () => {
     if (id === undefined) return;
     const options = { context: { writer } };
     const { data } = await safe(browserApi.reviews.latest({ id }, options));
     if (!data) return;
     const { review } = data;
-    if (lost.current) {
+    if (lost.current.length > 0) {
       // もう一度頼んでいる間は決めない。受け付けられれば、前の依頼はサーバーが終わらせる
       if (waiting.current) return;
-      if (
+      const mine =
         review &&
-        isUndelivered(review, lost.current.asked, [lost.current.known, answered.current])
-      ) {
+        lost.current.find(({ asked, known }) =>
+          isUndelivered(review, asked, [known, answered.current]),
+        );
+      if (mine) {
         // だれも結果を届けないので取り消す。取り消しが届かなければ、次に読むときに任せる
         const canceled = await safe(
           browserApi.reviews.cancel({ id, reviewId: review.id }, options),
         );
         if (!canceled.data) return;
-        lost.current = null;
+        lost.current = lost.current.filter((one) => one !== mine);
         take(canceled.data);
         return;
       }
-      if (Date.now() >= lost.current.until) lost.current = null;
+      lost.current = lost.current.filter(({ until }) => Date.now() < until);
     }
     take(review);
   }, [id, writer, take, waiting]);
   /** 応答か取り消しが届かなかった依頼を、サーバーが動かしていれば取り消す */
   const lose = (review: Omit<LostReview, 'until'>) => {
-    lost.current = { ...review, until: Date.now() + LOST_MS };
+    lost.current = [...lost.current, { ...review, until: Date.now() + LOST_MS }];
     return reread();
   };
   const start = (review: Review) => {
     answered.current = review.id;
-    lost.current = null;
+    lost.current = [];
     take(review);
   };
   useEffect(() => {
