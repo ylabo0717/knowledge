@@ -201,6 +201,12 @@ const AFTER_CONFLICT: Record<
       'ほかの画面が先に書いていて反映を断られたら、わけを見せ、元に戻してもほかの画面が書いた文を消さない',
     ],
   },
+  'app/notes/note-review.tsx': {
+    'reviews.start': [
+      'app/notes/note-review.test.tsx',
+      'ほかの画面で先に変わっていたら頼まず、最新の下書きに合わせて、もう一度押すとその版で頼む',
+    ],
+  },
   'app/requests/[id]/request-actions.tsx': {
     'operationRequests.approve': [
       'app/requests/[id]/request-actions.test.tsx',

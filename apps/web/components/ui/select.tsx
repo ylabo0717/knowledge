@@ -24,6 +24,7 @@ export function Select<T extends string>({
   defaultValue,
   value,
   onValueChange,
+  disabled,
   'aria-labelledby': labelledBy,
   'aria-describedby': describedBy,
 }: {
@@ -34,6 +35,7 @@ export function Select<T extends string>({
   /** 選んだらその場で保存するときなど、フォームで送らないときの値 */
   value?: T;
   onValueChange?: (value: T) => void;
+  disabled?: boolean;
   'aria-labelledby'?: string;
   'aria-describedby'?: string;
 }) {
@@ -43,12 +45,13 @@ export function Select<T extends string>({
       name={name}
       defaultValue={defaultValue}
       value={value}
+      disabled={disabled}
       onValueChange={(next) => next !== null && onValueChange?.(next)}
     >
       <SelectTrigger
         aria-labelledby={labelledBy}
         aria-describedby={describedBy}
-        className={`${fieldFrame} ${fieldRow} flex cursor-default items-center justify-between gap-2 pr-2 pl-3 text-left leading-[normal] text-fg`}
+        className={`${fieldFrame} ${fieldRow} flex cursor-default items-center justify-between gap-2 pr-2 pl-3 text-left leading-[normal] text-fg data-disabled:opacity-60`}
       >
         <SelectValue />
         <svg aria-hidden="true" viewBox="0 0 12 12" className="size-3 shrink-0">

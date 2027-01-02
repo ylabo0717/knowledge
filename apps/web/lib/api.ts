@@ -54,6 +54,7 @@ import type {
   operationRequestReview,
   ownNote,
   readerSuggestion,
+  review,
   revisionSummary,
   revokedToken,
   searchParaphrase,
@@ -130,6 +131,7 @@ export type NoteDraft = InferSchemaOutput<typeof noteDraft>;
 export type DraftRelation = InferSchemaOutput<typeof draftRelation>;
 export type EditSuggestion = InferSchemaOutput<typeof editSuggestion>;
 export type ListedSuggestion = InferSchemaOutput<typeof listedEditSuggestion>;
+export type Review = InferSchemaOutput<typeof review>;
 export type ReaderSuggestion = InferSchemaOutput<typeof readerSuggestion>;
 export type NewRelation = InferSchemaInput<typeof newRelation>;
 export type DraftItem = InferSchemaOutput<typeof draftItem>;

@@ -15,6 +15,7 @@ import { EmptyState } from '../../empty-state';
 import { PageHeader } from '../../page-header';
 import { SkeletonWhenSlow } from '../../skeleton-when-slow';
 import { actionLink, card, expiredBadge, noteList, noteMeta } from '../../styles';
+import { AiReviewSetup } from './ai-review-setup';
 import { IssueToken } from './issue-token';
 import { RevokeTokenButton } from './revoke-token-button';
 
@@ -56,9 +57,17 @@ async function Tokens() {
         </a>
       )}
       <ClientMessages
-        names={['CopyButton', 'IssueToken', 'ClaudeDesktop', 'McpGuide', 'TokenPermission']}
+        names={[
+          'AiReviewSetup',
+          'CopyButton',
+          'IssueToken',
+          'ClaudeDesktop',
+          'McpGuide',
+          'TokenPermission',
+        ]}
       >
         <IssueToken admin={me.role === 'admin'} />
+        <AiReviewSetup />
       </ClientMessages>
       <section aria-labelledby="token-list">
         <h2 id="token-list" tabIndex={-1}>

@@ -51,6 +51,7 @@ const FORGERIES = [
   '別の頼みの番号',
   '別の用事',
   '中身がない',
+  '待つのをやめたあと',
 ] as const;
 
 oracleProperty({
@@ -58,7 +59,7 @@ oracleProperty({
   owns: ['lib/ai-review-bridge.ts#askExtension'],
   law: {
     statement:
-      '自分の頼みへの、形の合う答えだけを受け取る。ほかの窓・サイト・頼みの番号のものは受け取らず、待つ時間が過ぎれば「だれも答えない」とする。',
+      '自分の頼みへの、形の合う答えだけを受け取る。ほかの窓・サイト・頼みの番号のものは受け取らず、待つ時間が過ぎるか、頼んだ側が待つのをやめれば「だれも答えない」とし、タイマーも聞き手も残さない。',
     authority: '#503 と、親の #207「連携時の権限と送信範囲」',
     limits:
       '1 つの頼みに、1 つの知らせが届く。続けて頼んだときの取り違えは ai-review-bridge.test.ts で確かめる。拡張との本物のやりとりは、ブラウザーで動かして確かめる。',
@@ -70,7 +71,7 @@ oracleProperty({
   model: ({ kind, answer, forgery }) => {
     const fits = answer.fits.includes(kind) && forgery === 'なし';
     return {
-      まだ待つ: !fits,
+      まだ待つ: !fits && forgery !== '待つのをやめたあと',
       答え: fits ? known(kind, answer.given) : null,
       聞き続けている: false,
     };
@@ -82,7 +83,10 @@ oracleProperty({
     const added = vi.spyOn(window, 'addEventListener');
     const removed = vi.spyOn(window, 'removeEventListener');
     try {
-      const asked = askExtension(ASKS[kind]);
+      const stop = new AbortController();
+      const stops = forgery === '待つのをやめたあと';
+      const asked = askExtension(ASKS[kind], stops ? stop.signal : undefined);
+      stop.abort();
       const [message, target] = posted.mock.calls[0] as unknown as [{ id: number }, string];
       observe('送った頼み', { ...message, id: typeof message.id, target });
       const arrived = new MessageEvent('message', {
