@@ -102,7 +102,9 @@ export PATH="$(brew --prefix gnu-tar)/libexec/gnubin:$(brew --prefix coreutils)/
 
 リリースできるのは `main` で CI に合格したコミットだけです。利用者に設定変更などが必要ならメジャー、機能追加ならマイナー、修正だけならパッチを上げます。
 
-**予行演習**　GitHub Actions で `main` の「Release」を手動実行します。GHCR に `trial-<run-id>-<run-attempt>`（実行 ID と試行回数）が登録され、正式なタグ付けと公開は省略されます。
+**リリースノート**　[RELEASE_NOTES.md](./RELEASE_NOTES.md) を次のバージョンの内容に書き換え、プルリクエストで `main` に入れます。1 行目は `# v1.2.0` のようにタグと同じ番号にし、その下に主な変更と更新時の注意を書きます。前のバージョンの文は GitHub Releases に残るため、消してかまいません。公開時に、プルリクエストの一覧の前に自動で載ります。
+
+**予行演習**　GitHub Actions で `main` の「Release」を手動実行します。GHCR に `trial-<run-id>-<run-attempt>`（実行 ID と試行回数）が登録され、正式なタグ付けと公開は省略されます。`RELEASE_NOTES.md` がリリース済みのバージョンのままなら、ビルドの前に失敗します。
 
 **公開**　次の `v1.2.0` をリリースするタグに置き換えて push します。
 

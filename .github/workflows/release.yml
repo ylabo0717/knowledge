@@ -4,6 +4,7 @@ cache-mode: none
 # v1.2.0 形式のタグを push すると、本番用イメージを GHCR に登録し、設定ファイルをまとめた配布物を GitHub Releases で公開する。
 # リリース候補（1.2.0-candidate など）が起動テスト（smoke）と脆弱性検査（scan）に合格すると、
 # publish が同じダイジェストのイメージに正式なタグを付ける。どちらかが失敗した場合はタグを付けず、GitHub Releases にも公開しない。
+# リリースノートは RELEASE_NOTES.md の文のあとに、マージしたプルリクエストの一覧を自動で付ける。
 # タグを付ける前に手動実行（workflow_dispatch）すると、publish 以外の処理をすべて試せる。
 # リリース手順は CONTRIBUTING.md の「新しいバージョンをリリースする」、配布物の使い方は deploy/README.md を参照。
 on:
@@ -64,6 +65,12 @@ jobs:
             echo "::error::このコミットの main の CI が成功していない（$conclusion）ので、リリースしない。走っている途中なら、終わってから走らせ直す"
             exit 1
           fi
+      # 書き忘れを、ビルドの前に見つける。手動実行では、リリース済みのバージョンの文のままなら止める
+      - name: リリースノートが次のバージョンのものかの確認
+        run: |
+          tag=()
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then tag=("$GITHUB_REF_NAME"); fi
+          scripts/release-notes.sh "${tag[@]}" >> "$GITHUB_STEP_SUMMARY"
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
       - name: ライセンスの検査と SBOM の作成
         shell: bash
@@ -246,6 +253,9 @@ jobs:
           mkdir release
           cp "bundle/knowledge-$version.tar.gz" bundle/sbom.cdx.json release/
           tar -czf "release/image-scan-$version.tar.gz" scan/*.trivy.json scan/*.cdx.json scan/summary.md
+      # ここで止まれば、イメージのタグも署名も残らない
+      - name: リリースノートの作成
+        run: scripts/release-notes.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
       # 配布物の compose.yaml がイメージをダイジェストで指すので、配布物の来歴を確かめれば、イメージも同じものだと分かる
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
@@ -261,4 +271,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes release/*
+        # --notes-file の文が、自動で作る変更の一覧の前に入る
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes release/*
