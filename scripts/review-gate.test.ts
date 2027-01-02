@@ -78,7 +78,7 @@ const review = (name: string) => {
     [...files, '全体']
       .map((file) => {
         const seen = `${commitId} を ${name} で見た結果`;
-        return `- ${file}: ${['formal-verification', 'design'].includes(name) ? `対象外（${seen}）` : seen}\n`;
+        return `- ${file}: ${['manual', 'formal-verification', 'design'].includes(name) ? `対象外（${seen}）` : seen}\n`;
       })
       .join(''),
   );
@@ -86,9 +86,8 @@ const review = (name: string) => {
 
 /** コードの見直しをすべて記録する */
 const recordCodeReviews = () => {
-  for (const name of ['simplify', 'formal-verification', 'code-review', 'security-review']) {
-    expect(review(name).status).toBe(0);
-  }
+  const names = ['manual', 'simplify', 'formal-verification', 'code-review', 'security-review'];
+  for (const name of names) expect(review(name).status).toBe(0);
 };
 
 beforeEach(() => {
@@ -395,6 +394,62 @@ it('「使い方」の日本語の本文だけを変えたときも、/yomiyasu 
   expect(push().status).toBe(0);
 });
 
+const PAGE = 'packages/manual/pages/ja/edit-image.md';
+
+it('製品を変えて「使い方」を直していなければ、push を止める', () => {
+  commit('apps/web/lib/x.ts', 'export const x = 1;\n');
+  const result = push();
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('「使い方」を書いていない');
+});
+
+/** 「使い方」について、まだ要る記録 */
+const manualNeeded = () => run(['results']).stderr.includes('/manual の記録がありません: 全体');
+
+it.each(['問題なし', '対象外（）'])('「使い方」に書かない理由「%s」は記録しない', (reason) => {
+  commit('apps/web/lib/x.ts', 'export const x = 1;\n');
+  expect(record('manual', `- 全体: ${reason}\n`).status).toBe(1);
+  expect(manualNeeded()).toBe(true);
+});
+
+it('「使い方」に書かない理由は、ファイルがいくつでも 1 つ書けばよく、製品を変えたら書き直す', () => {
+  commit('apps/web/lib/x.ts', 'export const x = 1;\n');
+  commit('packages/core/src/y.ts', 'export const y = 1;\n');
+  expect(record('manual', '- 全体: 対象外（内部の整理だけ）\n').status).toBe(0);
+  const { stdout, stderr } = run(['results']);
+  expect(stdout).toContain('- 全体: 対象外（内部の整理だけ）');
+  expect(stderr).not.toContain('/manual の記録がありません');
+  commit('apps/web/lib/x.ts', 'export const x = 2;\n');
+  expect(manualNeeded()).toBe(true);
+});
+
+it('「使い方」の写真だけを撮り直したときも、記録は要らない', () => {
+  commit('apps/web/app/x.tsx', 'export const x = 1;\n');
+  commit('packages/manual/images/ja/edit.png', '1');
+  expect(manualNeeded()).toBe(false);
+});
+
+it('「使い方」も一緒に直したら記録は要らず、ページを消しただけなら求める', () => {
+  commit(PAGE, '# 画像を編集する\n');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  commit('apps/web/lib/x.ts', 'export const x = 1;\n');
+  commit(PAGE, '# 画像を編集する\n\n**ぼかし** を押します。\n');
+  expect(manualNeeded()).toBe(false);
+  git('rm', PAGE);
+  git('commit', '-m', 'remove');
+  expect(manualNeeded()).toBe(true);
+});
+
+it.each([
+  ['apps/web/lib/x.test.ts', false],
+  ['docs/x.md', false],
+  ['plugins/knowledge/skills/write/SKILL.md', true],
+  [JA, true],
+])('%s を変えたとき、「使い方」を求めるか: %s', (path, needed) => {
+  commit(path, '{\n  "save": "保存する"\n}\n');
+  expect(manualNeeded()).toBe(needed);
+});
+
 it('文章を見直しただけでは、コードのレビューの記録にならない', () => {
   commit(JA, '{\n  "save": "保存する"\n}\n');
   review('yomiyasu');
@@ -519,7 +574,7 @@ const ORACLE = "oracleProperty({ owns: ['src/a.ts#f'] });\n";
 
 it('製品のコードを変えたら、ほかの見直しとは別に形式検証の記録も求める', () => {
   commit(LOGIC, 'export const a = 2;\n');
-  for (const name of ['simplify', 'code-review', 'security-review']) review(name);
+  for (const name of ['manual', 'simplify', 'code-review', 'security-review']) review(name);
   const result = push();
   expect(result.status).toBe(1);
   expect(result.stderr).toContain('形式検証の記録がない');
