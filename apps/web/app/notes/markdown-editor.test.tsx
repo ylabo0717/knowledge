@@ -344,6 +344,7 @@ it('コメントでは、送信までの Tab の回数を増やさないよう�
           fileMaxMib={50}
           initialDoc=""
           mode="source"
+          readOnly={false}
           commentOn="n"
           onChange={() => {}}
           onUploadsChange={uploadsChanged}
