@@ -7,6 +7,9 @@ import { fingerprintOf } from './fingerprint';
  * 本文そのものは残さず、照合に使う指紋だけを残す。バージョン番号で照合しないのは、離れるときの保存（keepalive）は結果を受け取れず、番号が分からないため
  */
 
+/** 書く画面の URL に付けると、前に離れた位置ではなく本文の末尾から開く */
+export const AT_END = '#end';
+
 export interface EditPosition {
   /** 選択の起点と終点（本文の文字の位置）。同じならカーソル */
   anchor: number;

@@ -21,6 +21,7 @@ import { bookNotePath, openBook } from '../../../lib/books';
 import { isCoEditor } from '../../../lib/co-editing';
 import { commentLinkPath, parseCommentLink } from '../../../lib/comment-link';
 import { firstComments } from '../../../lib/comment-pages';
+import { AT_END } from '../../../lib/edit-position';
 import { editorModeOf } from '../../../lib/editor-mode';
 import { getBodyWords } from '../../../lib/get-note-words';
 import { findLinkCards } from '../../../lib/link-cards';
@@ -571,7 +572,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
             <Connections id={note.id} revision={note.revision} manages={note.permissions.manage} />
             <HeadingLinks id={note.id} revision={note.revision} />
             {/* 本文の下の操作は、読み終えたところに置く淡い面にまとめる。役割で行を分け、上の行は書いた人に届く反応（いいね。質問や感想は下のコメント）、
-          下の行は自分用の保存（ブックマーク）。どちらもボタンの隣に、だれに届くかを書く */}
+          次の行は自分用の保存（ブックマーク）。どちらもボタンの隣に、だれに届くかを書く。書ける人には、その下に編集を置く */}
             <div className="mt-12 grid gap-4 rounded-card bg-canvas px-5 py-6">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <LikeButton place="bottom" />
@@ -585,6 +586,17 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
                   place="note-bottom"
                 />
               </div>
+              {note.permissions.edit && (
+                // 読み終えたところから、続きを書き足せるようにする
+                <Link
+                  href={`${path}/edit${AT_END}`}
+                  title={t('editAtEnd')}
+                  className={`${actionLink} justify-self-start text-meta`}
+                >
+                  <PenIcon />
+                  {t('edit')}
+                </Link>
+              )}
             </div>
             {book && <BookPager book={book} />}
           </NoteToc>
