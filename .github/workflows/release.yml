@@ -64,6 +64,18 @@ jobs:
             echo "::error::このコミットの main の CI が成功していない（$conclusion）ので、リリースしない。走っている途中なら、終わってから走らせ直す"
             exit 1
           fi
+      # タグのコミットではなく main から読む。タグは付け直せないので、書き忘れても main に足して走らせ直せば公開できるようにする
+      - name: リリースノートがあることの確認
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="$RUNNER_TEMP/release-notes.md"
+          if ! gh api -H "Accept: application/vnd.github.raw+json" \
+            "repos/$GITHUB_REPOSITORY/contents/release-notes/$GITHUB_REF_NAME.md?ref=main" > "$notes" || [ ! -s "$notes" ]; then
+            echo "::error::main に release-notes/$GITHUB_REF_NAME.md がないか、空なので、リリースしない。main に足してから、失敗したジョブを走らせ直す"
+            exit 1
+          fi
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
       - name: ライセンスの検査と SBOM の作成
         shell: bash
@@ -261,4 +273,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes release/*
+        # 書いた文の下に、GitHub が作るプルリクエストの一覧が続く
+        run: |
+          notes="$RUNNER_TEMP/release-notes.md"
+          gh api -H "Accept: application/vnd.github.raw+json" \
+            "repos/$GITHUB_REPOSITORY/contents/release-notes/$GITHUB_REF_NAME.md?ref=main" > "$notes"
+          test -s "$notes"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$notes" --generate-notes release/*

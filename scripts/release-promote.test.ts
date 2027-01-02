@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
+import { parse } from 'yaml';
 
 /**
  * scripts/release-promote.sh を、docker の代わりの偽物で動かす。本物のレジストリーで付くかは、実機で確かめる（release-checklist.md の X6）。
@@ -140,3 +141,61 @@ it('リリースの実行と書き込みの再試行はオーナーに限り、�
   expect(job('publish')).toContain('environment: release');
   expect(workflow.match(/^ {4}environment:/gm)).toHaveLength(1);
 });
+
+/**
+ * 本物の API の代わり。NOTES を main にある v1.2.0 のリリースノートとして返し、公開のときは渡された引数と文を残す。
+ * 本物と同じく、ないファイルには、エラーの JSON を標準出力に書いて失敗する
+ */
+const FAKE_GH = `#!/usr/bin/env bash
+if [ "$1" = api ]; then
+  if [[ -n "\${NOTES+x}" && "$*" == *"repos/o/r/contents/release-notes/v1.2.0.md?ref=main"* ]]; then printf %s "$NOTES"; exit; fi
+  echo '{"message":"Not Found"}'; exit 1
+fi
+echo "$*" >"$PUBLISHED"
+while [ $# -gt 0 ]; do [ "$1" = --notes-file ] && cat "$2" >>"$PUBLISHED"; shift; done
+`;
+
+/** リリースノートを読むステップを、Actions と同じ bash -e で動かし、公開した内容を返す */
+function runNotesStep(jobName: string, notes?: string) {
+  const steps: { run?: string }[] = parse(workflow).jobs[jobName].steps;
+  const [step, ...others] = steps.filter(({ run }) => run?.includes('release-notes/'));
+  expect(others).toEqual([]);
+  writeFileSync(join(work, 'bin/gh'), FAKE_GH, { mode: 0o755 });
+  const published = join(work, 'published');
+  writeFileSync(published, '');
+  const { status } = spawnSync('bash', ['-e', '-c', step?.run ?? 'exit 9'], {
+    cwd: work,
+    env: {
+      PATH: `${work}/bin:${process.env.PATH}`,
+      PUBLISHED: published,
+      RUNNER_TEMP: work,
+      GITHUB_REPOSITORY: 'o/r',
+      GITHUB_REF_NAME: 'v1.2.0',
+      ...(notes !== undefined && { NOTES: notes }),
+    },
+  });
+  return { ok: status === 0, published: readFileSync(published, 'utf8') };
+}
+
+it('main にあるそのバージョンのリリースノートを、自動で作る変更の一覧に添えて公開する', () => {
+  const notes = '## 主な変更\n\n- `$HOME` と "引用" をそのまま載せる\n';
+  expect(runNotesStep('build', notes).ok).toBe(true);
+  const { ok, published } = runNotesStep('publish', notes);
+  expect(ok).toBe(true);
+  expect(published).toMatch(/^release create v1\.2\.0 .*--generate-notes/);
+  expect(published.endsWith(`\n${notes}`)).toBe(true);
+});
+
+it.each([undefined, ''])(
+  'リリースノートがないか空なら、ビルドの前に止め、公開もしない（%j）',
+  (notes) => {
+    expect(runNotesStep('build', notes).ok).toBe(false);
+    expect(runNotesStep('publish', notes)).toEqual({ ok: false, published: '' });
+    const names = [...job('build').matchAll(/^ {6}- (?:name|uses): (.*)$/gm)].map(
+      ([, name]) => name,
+    );
+    const check = names.indexOf('リリースノートがあることの確認');
+    expect(check).toBeGreaterThan(-1);
+    expect(check).toBeLessThan(names.findIndex((name) => name?.includes('actions/setup')));
+  },
+);
