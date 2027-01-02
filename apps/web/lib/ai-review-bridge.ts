@@ -1,3 +1,4 @@
+import { reviewAgent } from '@knowledge/contract';
 import { z } from 'zod';
 
 /**
@@ -5,8 +6,6 @@ import { z } from 'zod';
  * 拡張の content.js と postMessage でやりとりする。拡張はさらに、利用者の PC の連携プログラムに渡す。
  * 利用者が入れた拡張は画面より古いことがあるので、形を変えるときは、前の形も受けられるようにするか、protocol を上げる
  */
-
-const agent = z.enum(['claude_code', 'codex', 'copilot']);
 
 /**
  * 頼みを果たせないわけ。
@@ -33,8 +32,8 @@ const ASKS = {
     answer: z.union([
       z.object({
         ok: z.literal(true),
-        agents: z.array(z.object({ agent, installed: z.boolean() })),
-        preferred: agent.nullable(),
+        agents: z.array(z.object({ agent: reviewAgent, installed: z.boolean() })),
+        preferred: reviewAgent.nullable(),
       }),
       refused,
     ]),
