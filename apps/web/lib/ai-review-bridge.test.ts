@@ -9,15 +9,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const arrive = (data: unknown, source: Window | null = window) =>
+  window.dispatchEvent(new MessageEvent('message', { source, origin: location.origin, data }));
 /** 拡張の代わりに、頼みに答える */
 const answer = (id: number, given: unknown) =>
-  window.dispatchEvent(
-    new MessageEvent('message', {
-      source: window,
-      origin: location.origin,
-      data: { knowledge: 'ai-review', id, answer: given },
-    }),
-  );
+  arrive({ knowledge: 'ai-review', id, answer: given });
 
 it('続けて頼んでも、答えを取り違えない', async () => {
   const posted = vi.spyOn(window, 'postMessage').mockImplementation(() => {});
@@ -62,8 +58,6 @@ it('拡張がページに入るたびに、画面に知らせる。2 度入っ�
   }
   // 許すのをやめてから許し直したときも、残っていた content.js の所にもう 1 度入る
   expect(posted).toHaveBeenCalledTimes(2);
-  const arrive = (data: unknown, source: Window | null = window) =>
-    window.dispatchEvent(new MessageEvent('message', { source, origin: location.origin, data }));
   const ready = vi.fn();
   const stop = onExtensionReady(ready);
   const [message, origin] = posted.mock.calls[0] as unknown as [unknown, string];

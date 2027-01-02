@@ -46,14 +46,16 @@ const extension = ({ data }: MessageEvent) => {
   else pending = (given) => reply(data.id, given);
 };
 let pending: (answer: unknown) => void;
-const reply = (id: number, answer: unknown) =>
+/** 拡張から画面への知らせ */
+const arrive = (data: object) =>
   window.dispatchEvent(
     new MessageEvent('message', {
       source: window,
       origin: location.origin,
-      data: { knowledge: 'ai-review', id, answer },
+      data: { knowledge: 'ai-review', ...data },
     }),
   );
+const reply = (id: number, answer: unknown) => arrive({ id, answer });
 
 /** サーバーの依頼 */
 let server: Review | null;
@@ -196,15 +198,7 @@ it('編集画面を開いたまま拡張を許すと、読み込み直さなく�
   const { hello } = answers;
   await unanswered(openEditor);
   answers = { hello };
-  await act(async () =>
-    window.dispatchEvent(
-      new MessageEvent('message', {
-        source: window,
-        origin: location.origin,
-        data: { knowledge: 'ai-review', ready: true },
-      }),
-    ),
-  );
+  await act(async () => arrive({ ready: true }));
   await until(() => button('AI レビュー') !== undefined, '出る');
 });
 
