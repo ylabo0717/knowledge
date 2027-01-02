@@ -14,13 +14,13 @@ import {
  * 利用の記録を API へ送る、ブラウザーのタブごとの状態。記録できなくても使うのには困らないので、失敗は知らせない
  */
 
-type UsageEvent = InferSchemaInput<typeof usageEvent>;
+export type UsageEvent = InferSchemaInput<typeof usageEvent>;
 
 export const newUsageId = () => crypto.randomUUID();
 
 /** 押したリンクでこのページを離れることも多いので、離れても送り切る（keepalive） */
-export function sendUsage(event: UsageEvent): void {
-  browserApi.recordUsage(event, { context: { keepalive: true } }).catch(() => {});
+export function sendUsage(event: UsageEvent, onFail: () => void = () => {}): void {
+  browserApi.recordUsage(event, { context: { keepalive: true } }).catch(onFail);
 }
 
 /** このタブで最初に読み込んだページのパス。document.referrer は、このページに来る前の画面を指す */

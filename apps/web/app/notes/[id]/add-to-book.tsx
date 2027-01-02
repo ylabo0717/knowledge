@@ -264,7 +264,7 @@ function BookChoice({
             <a
               href={bookPath(book.id)}
               target="_blank"
-              rel="noopener noreferrer"
+              rel="noopener"
               aria-label={t('inspect', { title })}
             >
               <span className={textLink}>{book.title}</span>

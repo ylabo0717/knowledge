@@ -36,7 +36,8 @@ import {
   type UsageFacts,
   uuidV7Ids,
 } from '@knowledge/adapters';
-import type { TokenScope, UsageEvent } from '@knowledge/core';
+import { MAIL_VISIT_MARK } from '@knowledge/contract';
+import { linkFromMail, type TokenScope, type UsageEvent } from '@knowledge/core';
 import { setupLogger } from '@knowledge/logger';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -778,4 +779,12 @@ describe('利用の統計', () => {
       expect((await s.send('GET', path, admin)).status).toBe(400);
     }
   });
+});
+
+it('通知のメールのリンクに付ける印は、画面が見分ける印と同じ', () => {
+  const url = linkFromMail('https://knowledge.example.com/settings?a=1#notification-mails');
+  const [name, value] = MAIL_VISIT_MARK;
+  expect(url).toBe(
+    `https://knowledge.example.com/settings?a=1&${name}=${value}#notification-mails`,
+  );
 });

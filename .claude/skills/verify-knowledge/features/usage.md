@@ -1,10 +1,11 @@
 # 利用の記録
 
-使いにくいところを直すために、人の行動（検索、結果を開いた、記事を開いた、公開の確認を開いた、つまずき）を `usage_events` に 1 件 1 行で残す。決まりは `packages/core/src/domain/usage.ts`。画面の行動はブラウザーが `POST /api/v1/usage-events` で送り、トークンでの検索と API が断った操作は API が記録する。
+使いにくいところを直すために、人の行動（開いたこと、検索、結果を開いた、記事を開いた、公開の確認を開いた、つまずき）を `usage_events` に 1 件 1 行で残す。決まりは `packages/core/src/domain/usage.ts`。画面の行動はブラウザーが `POST /api/v1/usage-events` で送り、トークンでの検索と API が断った操作は API が記録する。
 
 ## Sub-features
 
 - `usage-post`: 画面のセッションからは 204。トークンは 403、認証なしは 401、形が違えば 400。同じ `id` の `note_open` を送り直すと、`seconds` が大きいほうになる（ほかの人の `id` は変わらない）。
+- `usage-visit`: このサービスを開くと `visit` が 1 件。`detail.from` は、通知のメールのリンク（`?via=mail`）なら `mail`、ほかのサイトのリンクなら `link`、ほかは `direct`。印は開いたあと URL から外れる。画面の中で移る間と、中のリンクを新しいタブで開いたときは送らない。30 分より長く操作しなかったタブをまた使うと `direct` が増える。読み込み直しとログインのあとも `direct` を送るので、続けて使っている途中の `direct`（その人の前の記録から 30 分以内）は、集計の側で除いて数える。ログインしていなければ、ログインしたあとに、はじめのきっかけで 1 件だけ送る。送れなければ、1 分たってから使ったときに同じ ID で送り直す。開いただけの人も `user_active_days` に入る。
 - `usage-note-open`: 記事を開くと `note_open` が `seconds: 0` で 1 件。別の画面へ移る・タブを離れると、同じ `id` で秒数を送り直す。自分の記事でも送る。`detail.from` は入口（`updates`・`search`・`header_search`・`outside` など）。
 - `usage-search`: 検索のページは結果が出たときに `search` を 1 回。結果を開くと `search_open`（`rank` は 1 から、続きのページは null）。戻っても送り直さない。
 - `usage-header-search`: ヘッダーの検索は、記事の候補を開いたときに `search` と `search_open`、開かずに閉じたときに `search` だけを送る。打つたびには送らない。

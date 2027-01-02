@@ -42,6 +42,7 @@ export function describeUsageEventRepository(
         event({ kind: 'search_open', searchId: id(), noteId: id(), rank: 2 }),
         event({ kind: 'search_open', searchId: id(), noteId: id(), rank: null }),
         opened(0),
+        event({ kind: 'visit', from: 'mail' }),
         event({ kind: 'publish_check', noteId: id() }),
         event({ kind: 'stumble', operation: 'notes.publish', code: 'CONFLICT' }),
         event({ kind: 'stumble', operation: null, code: 'PAGE_ERROR' }, null),

@@ -601,8 +601,8 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       );
     });
 
-    it('探した・記事を開いた・書いた・反応した人を、使った人にする。つまずきと公開の確認だけの人と、ログインの前の記録は数えない', async () => {
-      const [searcher, opener, stuck] = [id(), id(), id()];
+    it('画面を開いた・探した・記事を開いた・書いた・反応した人を、使った人にする。つまずきと公開の確認だけの人と、ログインの前の記録は数えない', async () => {
+      const [visitor, searcher, opener, stuck] = [id(), id(), id(), id()];
       const writer = await insertUser();
       const [liker, marker, commenter, commentLiker] = [id(), id(), id(), id()];
       const { db } = testDb;
@@ -610,6 +610,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       await db
         .insert(schema.usageEvents)
         .values([
+          { ...opened(visitor, day, 'search'), kind: 'visit', detail: { from: 'direct' } },
           { ...opened(searcher, day, 'search'), kind: 'search', seconds: null },
           opened(opener, day, 'mine'),
           { ...opened(stuck, day, 'search'), kind: 'stumble', seconds: null },
@@ -629,7 +630,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         .values({ commentId, userId: commentLiker, createdAt: noon(day) });
       await stats.rollup(range);
       expect(new Set((await activeDays()).map((d) => d.userId))).toEqual(
-        new Set([searcher, opener, writer, liker, marker, commenter, commentLiker]),
+        new Set([visitor, searcher, opener, writer, liker, marker, commenter, commentLiker]),
       );
     });
 

@@ -23,6 +23,7 @@ import {
 import { commentsPath } from '../../lib/note-sections';
 import { ownNotesPath } from '../../lib/own-notes';
 import { headingTitle } from '../../lib/page-title';
+import { keepMailMark } from '../../lib/visit';
 import { announcedYear, writtenYears, yearReviewPath } from '../../lib/year-review';
 import { EmptyState } from '../empty-state';
 import { ScrollArea } from '../scroll-area';
@@ -49,28 +50,30 @@ import { RollupNotice } from './rollup-notice';
 
 export const generateMetadata = headingTitle('MyPage');
 
+type SearchParams = Promise<{ via?: string | string[] }>;
+
 /**
  * マイページ。自分の名前とアイコン、（12 月と 1 月だけ）年間ふりかえりへのリンク、今月の読者数と 12 か月の棒、公開したノートごとの数、草と年ごとのふりかえりへのリンクを出す。
  * 中身は GET /me/insights で、本人の数字だけ。誰が読んだかは出さない。表示名などを変えるのは設定の画面（/settings）。ログインが要る
  */
-export default function MyPage() {
+export default function MyPage({ searchParams }: { searchParams: SearchParams }) {
   const t = useTranslations('MyPage');
   return (
     <main>
       <h1 className="sr-only">{t('title')}</h1>
       <Suspense fallback={null}>
-        <Profile />
+        <Profile searchParams={searchParams} />
       </Suspense>
-      <SkeletonWhenSlow kind="page" content={Insights()} />
+      <SkeletonWhenSlow kind="page" content={Insights(searchParams)} />
     </main>
   );
 }
 
 /** 自分の名前とアイコン、自分のノートの一覧（下書きと非公開も並ぶ。狭い画面だけ）と設定へのリンク。管理者には管理画面へのリンクも出す */
-async function Profile() {
+async function Profile({ searchParams }: { searchParams: SearchParams }) {
   const t = await getTranslations('MyPage');
   const api = await serverApi();
-  const me = await forPage('/me', api.me.get());
+  const me = await forPage(keepMailMark('/me', (await searchParams).via), api.me.get());
   return (
     <div className="flex flex-wrap items-center gap-4">
       <UserAvatar user={me} size="large" />
@@ -105,7 +108,7 @@ async function Profile() {
   );
 }
 
-async function Insights() {
+async function Insights(searchParams: SearchParams) {
   const t = await getTranslations('MyPage');
   const api = await serverApi();
   const [tGraph, tMonth, locale] = await Promise.all([
@@ -113,7 +116,7 @@ async function Insights() {
     getTranslations('MonthRow'),
     getLocale(),
   ]);
-  const insights = await forPage('/me', api.me.insights());
+  const insights = await forPage(keepMailMark('/me', (await searchParams).via), api.me.insights());
   const graph = contributionGraph(
     insights.contributions,
     insights.contributionPeriod,

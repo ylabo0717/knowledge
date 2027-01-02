@@ -433,7 +433,7 @@ function Suggestion({
           <span className="block">
             {t('evidence')}
             {url ? (
-              <a href={url} target="_blank" rel="noopener noreferrer" className={textLink}>
+              <a href={url} target="_blank" rel="noopener" className={textLink}>
                 {url}
               </a>
             ) : (

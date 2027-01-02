@@ -139,16 +139,16 @@ describe('sendWeeklyMails', () => {
         text: `先週（12月14日〜12月20日）、あなたのノートは 3 人に読まれました。
 
 「デプロイの手順」 3 人
-https://knowledge.example.com/notes/n-2
+https://knowledge.example.com/notes/n-2?via=mail
 
 「障害対応のまとめ」 1 人
-https://knowledge.example.com/notes/n-1
+https://knowledge.example.com/notes/n-1?via=mail
 
-マイページを開く: https://knowledge.example.com/me
+マイページを開く: https://knowledge.example.com/me?via=mail
 
 -- 
 このメールは送信専用です。
-メール通知が不要な方は、こちらで設定を変更できます: https://knowledge.example.com/settings#notification-mails
+メール通知が不要な方は、こちらで設定を変更できます: https://knowledge.example.com/settings?via=mail#notification-mails
 `,
       },
     ]);
@@ -167,7 +167,7 @@ https://knowledge.example.com/notes/n-1
     });
     await sendWeeklyMails({ ...s.deps, settingGroups });
     expect(s.sent).toMatchObject([
-      { subject: '読んだ人: 1 人', text: 'https://knowledge.example.com/me\n' },
+      { subject: '読んだ人: 1 人', text: 'https://knowledge.example.com/me?via=mail\n' },
     ]);
   });
 
@@ -179,13 +179,13 @@ https://knowledge.example.com/notes/n-1
     expect(s.sent[0]?.text).toBe(`1 person read your notes last week (Dec 14 – Dec 20).
 
 “Untitled”: 1 person
-https://knowledge.example.com/notes/n-1
+https://knowledge.example.com/notes/n-1?via=mail
 
-Open My page: https://knowledge.example.com/me
+Open My page: https://knowledge.example.com/me?via=mail
 
 -- 
 This address can't receive replies.
-Don't want these emails? Change your settings here: https://knowledge.example.com/settings#notification-mails
+Don't want these emails? Change your settings here: https://knowledge.example.com/settings?via=mail#notification-mails
 `);
   });
 

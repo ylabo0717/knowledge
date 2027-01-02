@@ -13,7 +13,11 @@
     },
     {
       "includes": ["apps/web/**/*.ts", "apps/web/**/*.tsx", "!**/*.test.ts", "!**/*.test.tsx"],
-      "plugins": ["./biome-plugins/design-tokens.grit", "./biome-plugins/focus-outline.grit"]
+      "plugins": [
+        "./biome-plugins/design-tokens.grit",
+        "./biome-plugins/focus-outline.grit",
+        "./biome-plugins/no-noreferrer.grit"
+      ]
     },
     {
       "includes": [
