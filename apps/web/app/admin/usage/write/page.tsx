@@ -44,12 +44,7 @@ async function Write({ searchParams }: { searchParams: SearchParams }) {
   const [t, words] = await Promise.all([getTranslations('UsageWrite'), getUsageWords()]);
   const { api, path, recordedSince, period, choice } = await openUsage(PAGE, searchParams);
   if (recordedSince === null || recordedSince > period.to) {
-    return (
-      <>
-        <UsageTop {...choice} period={period} />
-        <NoRecords period={period} recordedSince={recordedSince} />
-      </>
-    );
+    return <NoRecords {...choice} recordedSince={recordedSince} />;
   }
   const { before, unit, from, to } = period;
   const range = { from, to };
@@ -64,7 +59,7 @@ async function Write({ searchParams }: { searchParams: SearchParams }) {
   if (series.metric !== 'publishers') throw new Error('頼んだ指標と違う推移が返った');
   return (
     <>
-      <UsageTop {...choice} period={period} />
+      <UsageTop {...choice} />
       <Tiles
         distribution={distribution}
         writing={now}
@@ -72,7 +67,7 @@ async function Write({ searchParams }: { searchParams: SearchParams }) {
         recordedSince={recordedSince}
       />
 
-      <Units {...choice} period={period} />
+      <Units {...choice} />
       <Panel title={t('growth.title')} note={t('growth.note')}>
         <StackedColumns
           slim
@@ -84,7 +79,10 @@ async function Write({ searchParams }: { searchParams: SearchParams }) {
         />
       </Panel>
       <PeoplePerCount title={t('perPerson')} counted="published" distribution={distribution} />
-      <RecordGap range={now.followed} recordedSince={recordedSince} />
+      {/* まったく記録がなければ、代わりに Checks がそう示す */}
+      {recordedSince <= now.followed.to && (
+        <RecordGap range={now.followed} recordedSince={recordedSince} />
+      )}
       <div className="grid gap-x-4 md:grid-cols-2">
         <Checks followed={now.followed} recordedSince={recordedSince} />
         <Stumbles title={t('stumbles.title')} note={t('stumbles.note')} stumbles={now.stumbles} />

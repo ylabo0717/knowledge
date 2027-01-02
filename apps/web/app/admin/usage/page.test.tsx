@@ -31,7 +31,12 @@ const usage = {
     ...{ steps: { people: 0 }, weekly: { people: 0 }, cohorts: [], publishers: [] },
   }),
   writing: async (range: { from: string; to: string }) => ({
-    ...{ ...range, publications: { people: 0, count: 0 }, stumbles: [], features: [] },
+    ...{
+      ...range,
+      publications: { people: 0, count: 0 },
+      stumbles: { people: 0, items: [] },
+      features: [],
+    },
     followed: {
       ...{ from: '2026-12-15', to: '2026-12-19', notes: 0, readers: [] },
       checks: { direct: 0, reopened: 0, unpublished: 0 },

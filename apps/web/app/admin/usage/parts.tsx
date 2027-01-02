@@ -201,21 +201,18 @@ export function RecordGap({ range, recordedSince }: { range: DayRange; recordedS
 }
 
 /** 選んだ期間に記録が 1 日もないときに、数字の代わりに出す。0 を実測の数と読み違えないようにする */
-export function NoRecords({
-  period,
-  recordedSince,
-}: {
-  period: DayRange;
-  recordedSince: string | null;
-}) {
+export function NoRecords({ recordedSince, ...choice }: Choice & { recordedSince: string | null }) {
   const t = useTranslations('UsageParts');
   const { recordGap } = useUsageWords();
   return (
-    <div className="mt-4">
-      <EmptyState>
-        {recordedSince === null ? t('empty') : recordGap(period, recordedSince)}
-      </EmptyState>
-    </div>
+    <>
+      <UsageTop {...choice} />
+      <div className="mt-4">
+        <EmptyState>
+          {recordedSince === null ? t('empty') : recordGap(choice.period, recordedSince)}
+        </EmptyState>
+      </div>
+    </>
   );
 }
 

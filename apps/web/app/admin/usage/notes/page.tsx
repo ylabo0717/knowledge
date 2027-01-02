@@ -56,13 +56,13 @@ async function Notes({ searchParams }: { searchParams: SearchParams }) {
     .map((p) => new Map(p.tags.map(({ tag, reads }) => [tag, reads])));
   return (
     <>
-      <UsageTop {...choice} period={period} />
+      <UsageTop {...choice} />
       <Tiles
         content={now}
         timedSince={recordedSince !== null && recordedSince > period.from ? recordedSince : null}
       />
 
-      <Units {...choice} period={period} />
+      <Units {...choice} />
       <Panel title={t('themes.title')} note={t('themes.note')}>
         {now.tags.items.length === 0 ? (
           <EmptyState>{t('themes.empty')}</EmptyState>

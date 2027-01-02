@@ -50,12 +50,7 @@ async function Read({ searchParams }: { searchParams: SearchParams }) {
   const [t, words] = await Promise.all([getTranslations('UsageRead'), getUsageWords()]);
   const { api, path, recordedSince, period, choice } = await openUsage(PAGE, searchParams);
   if (recordedSince === null || recordedSince > period.to) {
-    return (
-      <>
-        <UsageTop {...choice} period={period} />
-        <NoRecords period={period} recordedSince={recordedSince} />
-      </>
-    );
+    return <NoRecords {...choice} recordedSince={recordedSince} />;
   }
   const { before, unit, from, to } = period;
   const range = { from, to };
@@ -84,7 +79,7 @@ async function Read({ searchParams }: { searchParams: SearchParams }) {
   const noWords = t(keepSearchWords ? 'noWords' : 'wordsNotKept');
   return (
     <>
-      <UsageTop {...choice} period={period} />
+      <UsageTop {...choice} />
       <Tiles
         distribution={distribution}
         searches={searches}
@@ -108,7 +103,7 @@ async function Read({ searchParams }: { searchParams: SearchParams }) {
         />
       </div>
 
-      <Units {...choice} period={period} />
+      <Units {...choice} />
       <Panel title={t('foundRate.title')} note={t('foundRate.note')}>
         <RateLines
           names={[t('foundRate.found')]}

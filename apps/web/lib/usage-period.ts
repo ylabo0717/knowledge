@@ -1,5 +1,6 @@
 import { dayInput } from '@knowledge/contract';
 import type { UsageUnit } from './api';
+import { shiftDay } from './insights-display';
 import { USAGE_UNITS, type UsagePage } from './usage-display';
 
 /**
@@ -33,10 +34,7 @@ export type UsageView = PeriodChoice & { unit?: UsageUnit };
 /** URL の検索パラメーターを読む。知らない値は捨てて、昨日までの 28 日にする */
 export function usageView(params: Record<string, string | string[] | undefined>): UsageView {
   const unit = USAGE_UNITS.find((value) => value === params.unit);
-  const day = (value: string | string[] | undefined) => {
-    const { data } = dayInput.safeParse(value);
-    return data === undefined || data < OLDEST_DAY ? undefined : data;
-  };
+  const day = (value: string | string[] | undefined) => dayInput.safeParse(value).data;
   const [from, to] = [day(params.from), day(params.to)];
   const until = to !== undefined && { to };
   const choice: PeriodChoice =
@@ -70,9 +68,6 @@ export interface UsagePeriod extends DayRange {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-
-const shiftDay = (day: string, n: number): string =>
-  new Date(Date.parse(day) + n * DAY_MS).toISOString().slice(0, 10);
 
 const daysIn = ({ from, to }: DayRange): number => (Date.parse(to) - Date.parse(from)) / DAY_MS + 1;
 

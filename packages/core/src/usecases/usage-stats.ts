@@ -37,7 +37,7 @@ import type {
   UsageStatsRepository,
 } from '../ports/index.js';
 import { sharedNames, type TagNameDeps } from './tag-names.js';
-import { canReadUsage, type RangeQuery } from './usage-parts.js';
+import { canReadUsage, type RangeQuery, rangeOf } from './usage-parts.js';
 
 /*
  * 利用の統計。読めるのは管理者と usage:read のトークンだけで、返すのは人数と割合だけ。
@@ -274,20 +274,20 @@ export async function getUsageDistribution(
   query: RangeQuery,
 ): Promise<UsageDistribution | 'forbidden'> {
   if (!canReadUsage(viewer)) return 'forbidden';
-  const yesterday = shiftDay(tokyoDay(deps.clock.now()), -1);
-  const to = earlierDay(query.to ?? yesterday, yesterday);
+  const { from, to } = rangeOf(query, deps.clock);
   const recordedSince = (await deps.stats.activeRange())?.from ?? null;
   const year = lastDays(to, YEAR_DAYS);
   // 記録を始めた日が to より後なら、期間は to の 1 日だけ
   const since = earlierDay(recordedSince ?? to, to);
   const recorded = (from: string) => ({ from: laterDay(since, from), to });
   const counted = recorded(year.from);
-  const chosen = query.from === undefined ? null : recorded(earlierDay(query.from, to));
+  const chosen = query.from === undefined ? null : recorded(from);
   const recent = chosen ?? lastDays(to, RECENT_DAYS);
+  const yearly = deps.stats.totals(counted);
   const [registrations, yearTotals, recentTotals, entrances] = await Promise.all([
     deps.stats.registrations(),
-    deps.stats.totals(counted),
-    deps.stats.totals(recent),
+    yearly,
+    recent.from === counted.from ? yearly : deps.stats.totals(recent),
     deps.stats.entrances(recent),
   ]);
 

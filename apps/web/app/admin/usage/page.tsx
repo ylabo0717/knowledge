@@ -50,12 +50,7 @@ async function Usage({ searchParams }: { searchParams: SearchParams }) {
   const [t, words] = await Promise.all([getTranslations('UsageOverall'), getUsageWords()]);
   const { api, path, recordedSince, period, choice } = await openUsage(PAGE, searchParams);
   if (recordedSince === null || recordedSince > period.to) {
-    return (
-      <>
-        <UsageTop {...choice} period={period} />
-        <NoRecords period={period} recordedSince={recordedSince} />
-      </>
-    );
+    return <NoRecords {...choice} recordedSince={recordedSince} />;
   }
   const { before, from, to } = period;
   const range = { unit: period.unit, from, to };
@@ -65,7 +60,10 @@ async function Usage({ searchParams }: { searchParams: SearchParams }) {
     forAdminPage(path, api.usage.distribution({ from, to })),
     forAdminPage(path, api.usage.retention()),
     before && forAdminPage(path, api.usage.distribution(before)),
-    forAdminPage(path, api.usage.series({ metric: 'frequency', unit: 'day', from: to, to })),
+    // 期間の終わりの日の値。日ごとの推移なら、その最後の点と同じ
+    period.unit === 'day'
+      ? null
+      : forAdminPage(path, api.usage.series({ metric: 'frequency', unit: 'day', from: to, to })),
   ]);
   if (active.metric !== 'active_users' || frequency.metric !== 'frequency') {
     // biome-ignore lint/plugin: 開発者に向けた文で、画面には出ない
@@ -73,13 +71,13 @@ async function Usage({ searchParams }: { searchParams: SearchParams }) {
   }
   return (
     <>
-      <UsageTop {...choice} period={period} />
+      <UsageTop {...choice} />
       <Tiles
         distribution={distribution}
         before={distributionBefore}
-        frequency={now.metric === 'frequency' ? now.points[0] : undefined}
+        frequency={now?.metric === 'frequency' ? now.points[0] : frequency.points.at(-1)}
       />
-      <Units {...choice} period={period} />
+      <Units {...choice} />
       <Panel title={t('growth.title')} note={t('growth.note')}>
         <StackedColumns
           slim

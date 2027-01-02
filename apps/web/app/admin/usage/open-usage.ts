@@ -14,12 +14,13 @@ export async function openUsage(
   const api = await serverApi();
   const { recordedSince } = await forAdminPage(path, api.usage.metrics());
   const today = isoDay.format(new Date());
+  const period = usagePeriod(view, { today, recordedSince, ...options });
   return {
     api,
     path,
     recordedSince,
-    period: usagePeriod(view, { today, recordedSince, ...options }),
+    period,
     /** 期間を選ぶ部品（PeriodPicker など）に渡すもの */
-    choice: { page, view, today },
+    choice: { page, view, today, period },
   };
 }
