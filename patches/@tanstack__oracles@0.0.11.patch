@@ -252,7 +252,7 @@ index 4e3c3faa93ca2b7c281a8b2dd9b1bd56090e383f..d00b2a4b7f9385b55c3e638561f2d3dd
      (k) => !baseline.leftOut.has(k),
    )
 diff --git a/oracle-gaps/plan.mjs b/oracle-gaps/plan.mjs
-index 7daf1be979d4ab6f99849fe61d063be58538735c..a8b8b0bf580bbf94df9d3a8c58bb535e6510accb 100644
+index 7daf1be979d4ab6f99849fe61d063be58538735c..66010fb600a825e16e62162964290e9780e2ac6a 100644
 --- a/oracle-gaps/plan.mjs
 +++ b/oracle-gaps/plan.mjs
 @@ -75,6 +75,34 @@ export function firstPassFiles({ testFiles, oracleFiles, owners, ordinary }) {
@@ -290,7 +290,31 @@ index 7daf1be979d4ab6f99849fe61d063be58538735c..a8b8b0bf580bbf94df9d3a8c58bb535e
  /**
   * The files that run again after the first pass, in its order: every oracle
   * file but one that failed outside its tests (it cannot judge), and an
-@@ -367,9 +395,19 @@ export function judgeSequence({
+@@ -172,14 +200,19 @@ export const cutByTime = (unit) =>
+   )
+ 
+ /**
+- * A copy's work: the calls of its tests that `work` (the baseline's
+- * count-only tests) holds and that read no clock. A copy cut by time ends the
+- * walk before its work counts.
++ * A copy's work: the calls that its tests made beyond the baseline's, for the
++ * tests that `work` (the baseline's count-only tests) holds and that read no
++ * clock. A copy cut by time ends the walk before its work counts.
++ * 元からの手間も足すと、検査の多い関数の誤りは、見逃しただけで上限を超える。検査を走らせる順番は測った時間で
++ * 決まるので、超える所（と結果）が機械の速さで変わり、CI だけが落ちる。
+  */
+ const workOf = (unit, work) =>
+   (unit.rows ?? []).reduce(
+     (sum, [key, row]) =>
+-      sum + (work.has(key) && !row.clocked ? (row.calls ?? 0) : 0),
++      sum +
++      (work.has(key) && !row.clocked
++        ? Math.max(0, (row.calls ?? 0) - work.get(key))
++        : 0),
+     0,
+   )
+ 
+@@ -367,9 +400,19 @@ export function judgeSequence({
    )
  }
  
