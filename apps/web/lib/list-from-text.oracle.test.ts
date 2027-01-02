@@ -7,6 +7,8 @@ const written: Record<string, string | null> = {
   'example.com': 'example.com',
   '  ＥＸＡＭＰＬＥ．Com. ': 'example.com',
   'https://example.com/path?q=1,2#x': 'example.com',
+  // 座標のようなカンマと数は、2 つ目のサイトではない
+  'https://example.com/@35.6,139.7,15z': 'example.com',
   'HTTP://user:pass@Example.com:8080': 'example.com',
   'http://%65xample.com/': 'example.com',
   'www.example.com': 'www.example.com',
@@ -41,6 +43,9 @@ const written: Record<string, string | null> = {
   'https://example.com,https://example.org': null,
   'https://example.com/,https://example.org/': null,
   'https://example.com/ https://example.org/': null,
+  'https://example.com/,example.org': null,
+  'https://example.com/path,www.example.org/': null,
+  'https://example.com/,例え.jp': null,
   'example.com/path': null,
   'example.com:443': null,
   'user@example.com': null,

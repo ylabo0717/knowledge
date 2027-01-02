@@ -2257,6 +2257,9 @@ function siteHost(value: string): string {
   const written = value.trim();
   // 1 つの URL として読むと、2 つ目からを黙って落とすか、どちらでもないホストになる
   if (/[\s，、]|^https?:\/\/[^/?#\\]*,|,https?:\/\//i.test(written)) return '';
+  // カンマは URL のパスにも出るので、あとにホストの名前の形が続くときだけ断る
+  if (/,(?:[\p{L}\p{M}\p{N}_-]+\.)+\p{L}[\p{L}\p{M}\p{N}-]*\.?(?:[,/:?#]|$)/u.test(written))
+    return '';
   if (/^https?:\/\//i.test(written)) return urlHostname(written);
   const name = written.normalize('NFKC');
   if (!/^(?:[\p{L}\p{M}\p{N}._-]+|\[[\da-f:.]+\])$/iu.test(name)) return '';
