@@ -423,6 +423,12 @@ it('「使い方」に書かない理由は、ファイルがいくつでも 1 �
   expect(manualNeeded()).toBe(true);
 });
 
+it('「使い方」の写真だけを撮り直したときも、記録は要らない', () => {
+  commit('apps/web/app/x.tsx', 'export const x = 1;\n');
+  commit('packages/manual/images/ja/edit.png', '1');
+  expect(manualNeeded()).toBe(false);
+});
+
 it('「使い方」も一緒に直したら記録は要らず、ページを消しただけなら求める', () => {
   commit(PAGE, '# 画像を編集する\n');
   git('update-ref', 'refs/remotes/origin/main', 'HEAD');
