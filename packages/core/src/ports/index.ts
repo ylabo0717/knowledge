@@ -2721,7 +2721,7 @@ export interface AttachmentRepository {
   findSmallImage(id: string): Promise<StoredImage | null>;
   /** その人がアップロードして残っているファイルの、本体と添えた編集の大きさの合計（バイト） */
   uploadedBytes(uploaderId: string): Promise<number>;
-  /** 残っているファイルの数と本体の大きさの合計を、全体と、合計の大きい順（同じならユーザー名の順）に limit 人まで返す */
+  /** 残っているファイルの数と、本体と添えた編集の大きさの合計を、全体と、合計の大きい順（同じならユーザー名の順）に limit 人まで返す */
   usage(limit: number): Promise<AttachmentUsage>;
   /** ID が after より大きい（null なら最初から）ファイルの ID を、小さい順に limit 件まで返す */
   listIds(after: string | null, limit: number): Promise<string[]>;

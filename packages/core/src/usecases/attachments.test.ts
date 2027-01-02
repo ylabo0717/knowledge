@@ -308,6 +308,21 @@ describe('uploadAttachment', () => {
     expect(s.objects.size).toBe(stored);
   });
 
+  it('添えた編集の大きさも足して、1 人の合計の上限を超えるかを決める', async () => {
+    const s = setup();
+    const editing = { sourceId: 'a-0', edit: { text: '要確認' } };
+    const size = png.byteLength + JSON.stringify(editing.edit).length;
+    const send = (total: number) =>
+      uploadAttachment(s.deps, alice, { filename: 'a.png', bytes: png, editing }, sha256, {
+        ...limits,
+        total,
+      });
+    expect(await send(size - 1)).toEqual({ kind: 'over_quota', usedBytes: 0, limit: size - 1 });
+    expect(s.objects.size).toBe(0);
+    // ちょうど上限までは置ける
+    expect((await send(size)).kind).toBe('uploaded');
+  });
+
   it('画像の位置情報（Exif）を除いてから置き、大きさと SHA-256 は置いた中身のものを記録する', async () => {
     const s = setup();
     const result = await uploadAttachment(

@@ -62,7 +62,7 @@ export type UploadAttachmentResult =
   | { kind: 'heic_photo' }
   /** 見分けた種類の大きさの上限を超えた */
   | { kind: 'too_large' }
-  /** 1 人の合計の上限を超える。usedBytes は、いま残っているファイルの合計、limit はその上限 */
+  /** 1 人の合計の上限を超える。usedBytes は、いま残っているファイルと添えた編集の合計、limit はその上限 */
   | { kind: 'over_quota'; usedBytes: number; limit: number };
 
 /** 大きさの上限（バイト数）。種類ごとの 1 件の上限は API の契約が、1 人の合計の上限（total。null なら上限なし）は全体設定が決める */
@@ -83,7 +83,8 @@ export interface UploadedFile {
  * SHA-256（16 進数の小文字）は、中核が暗号の実装を持たないので、API が sha256 で渡す。
  * 受け付ける種類でないか、除ききれなければ何も置かずに unsupported_type（HEIC の写真なら heic_photo）。
  * 置くと 1 人の合計の上限を超えるなら、何も置かずに over_quota。同時に送ったファイルは互いを数えないので、その分だけ上限を超えることがある。
- * ディスクを使い切らせないための目安なので、アップロードを 1 件ずつに並べてまでは防がない
+ * ディスクを使い切らせないための目安なので、アップロードを 1 件ずつに並べてまでは防がない。
+ * 添える編集は JSON の文字数で見積もる（保存したあとの大きさは DB が決めるので、置く前には分からない）
  * editing は、本人がアップロードして残っている画像がもとのときだけ記録する。ほかの人の画像をもとにすると、その人が消したあとも残し続けてしまう。
  * 本体を先にストレージに置いてから情報を記録するので、記録のあるファイルには必ず本体がある。記録できなかった本体は、あとでジョブが消す（putAndRegister）
  */
@@ -103,7 +104,9 @@ export async function uploadAttachment(
   if (bytes === null) return { kind: 'unsupported_type' };
   if (limits.total !== null) {
     const usedBytes = await deps.attachments.uploadedBytes(viewer.userId);
-    if (usedBytes + bytes.byteLength > limits.total) {
+    const addedBytes =
+      bytes.byteLength + (file.editing ? JSON.stringify(file.editing.edit).length : 0);
+    if (usedBytes + addedBytes > limits.total) {
       return { kind: 'over_quota', usedBytes, limit: limits.total };
     }
   }

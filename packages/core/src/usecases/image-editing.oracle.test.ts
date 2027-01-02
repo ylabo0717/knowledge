@@ -1,8 +1,14 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import type { Attachment, ImageEditing } from '../domain/attachment.js';
 import type { Viewer } from '../domain/note.js';
-import type { AttachmentRepository, CommentRepository, NoteRepository } from '../ports/index.js';
-import { deleteUnusedAttachments, findImageEditing } from './attachments.js';
+import type {
+  AttachmentRepository,
+  CommentRepository,
+  NoteRepository,
+  ObjectStorage,
+  StorageCleanupRepository,
+} from '../ports/index.js';
+import { deleteUnusedAttachments, findImageEditing, uploadAttachment } from './attachments.js';
 import { memorySettingGroup } from './memory-setting-group.js';
 
 /* ---------- だれが読めるか ---------- */
@@ -183,6 +189,82 @@ oracleProperty({
       law: 'もとの画像は編集した画像と一緒に残る',
       corrupt: (trace) =>
         trace.map((o) => ({ ...o, value: Array.from({ length: 8 }, () => ['edited']) })),
+    },
+  ],
+});
+
+/* ---------- 1 人の合計の上限 ---------- */
+
+/** 送るファイル（2 バイト） */
+const sent = Uint8Array.from([0x61, 0x62]);
+/** 添える編集と、JSON にした文字数 */
+const edits = { なし: 0, '': 2, 矢印: 4 };
+const range = (length: number) => Array.from({ length }, (_, i) => i);
+
+oracleProperty({
+  id: 'image-editing-quota',
+  owns: ['src/usecases/attachments.ts#uploadAttachment'],
+  law: {
+    statement:
+      'いま残っている分に、送るファイルと添えた編集を足して上限を超えるなら、何も置かずに断り、いまの合計と上限を返す。ちょうど上限までと、上限がないときは置く。',
+    authority: 'issue #645（編集の内容も保存するので、1 人の合計の上限に数える）',
+    limits:
+      '残っている分 0〜3 × 添えた編集 3（なし・2 文字・4 文字）× 上限 0〜10 と上限なしのすべて。',
+  },
+  histories: range(4).flatMap((used) =>
+    (Object.keys(edits) as (keyof typeof edits)[]).flatMap((edit) =>
+      [...range(11), null].map((total) => ({ used, edit, total })),
+    ),
+  ),
+  label: ({ used, edit, total }) => `残り ${used}・編集「${edit}」・上限 ${total ?? 'なし'}`,
+  model: ({ used, edit, total }) =>
+    total !== null && used + sent.length + edits[edit] > total
+      ? { result: { kind: 'over_quota', usedBytes: used, limit: total }, stored: 0 }
+      : { result: 'uploaded', stored: 1 },
+  driver: async ({ used, edit, total }, observe) => {
+    let value: unknown;
+    try {
+      let stored = 0;
+      const result = await uploadAttachment(
+        {
+          attachments: {
+            uploadedBytes: async () => used,
+            create: async () => true,
+          } satisfies Partial<AttachmentRepository> as unknown as AttachmentRepository,
+          storage: {
+            put: async () => {
+              stored += 1;
+            },
+          } as unknown as ObjectStorage,
+          storageCleanups: {
+            reserve: async () => {},
+          } satisfies Partial<StorageCleanupRepository> as unknown as StorageCleanupRepository,
+          ids: { newId: () => 'new' },
+          clock: { now: () => new Date('2027-01-02T10:00:00+09:00') },
+        },
+        viewers.本人,
+        {
+          filename: 'a.txt',
+          bytes: sent,
+          ...(edit !== 'なし' && { editing: { sourceId: 'source', edit } }),
+        },
+        () => '',
+        { image: 2, file: 2, total },
+      );
+      value = { result: result.kind === 'uploaded' ? result.kind : result, stored };
+    } catch (error) {
+      value = String(error);
+    }
+    observe('結果', value);
+  },
+  check: (_, trace, expected) =>
+    differs('結果', '添えた編集も合計の上限に数える', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '編集を数えずに置く',
+      history: { enumerated: '残り 0・編集「矢印」・上限 2' },
+      law: '添えた編集も合計の上限に数える',
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: { result: 'uploaded', stored: 1 } })),
     },
   ],
 });
