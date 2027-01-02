@@ -7,19 +7,38 @@ import { WithMessages } from '../i18n/testing';
 import { loadedFonts } from '../lib/testing/loaded-fonts';
 import { BodyHtml } from './body-html';
 
-/** 本文に置く領域。名前は読み上げるもの、width は中身の幅（jsdom は幅を測らないので、ここで決める） */
+/**
+ * 本文に置く領域。名前は読み上げるもの、width は中身の幅（jsdom は幅を測らないので、ここで決める）。
+ * pinFrom は、表の先頭列を固定できる本文の幅の下限（先頭列の幅は本文の 4 割まで。項目名がそろっていなければ、どの幅でも固定しない）
+ */
 const AREAS = {
   表: {
     html: '<table data-w="900"><thead><tr><th>品名</th><th>数量</th></tr></thead><tbody><tr><td>紙</td><td>1</td></tr></tbody></table>',
     name: '品名 数量',
     role: null,
     width: 900,
+    pinFrom: 0,
+  },
+  項目名の欠けた表: {
+    html: '<table data-w="900"><thead><tr><th>品名</th><th>数量</th></tr></thead><tbody><tr><td>紙</td><td>1</td></tr><tr><td></td><td>2</td></tr></tbody></table>',
+    name: '品名 数量',
+    role: null,
+    width: 900,
+    pinFrom: Number.POSITIVE_INFINITY,
+  },
+  先頭列の広い表: {
+    html: '<table data-w="900"><thead><tr><th data-column="200">型番</th><th>数量</th></tr></thead><tbody><tr><td>紙</td><td>1</td></tr></tbody></table>',
+    name: '型番 数量',
+    role: null,
+    width: 900,
+    pinFrom: 500,
   },
   見出しのない表: {
     html: '<table data-w="900"><tbody><tr><td>紙</td></tr></tbody></table>',
     name: null,
     role: null,
     width: 900,
+    pinFrom: 0,
   },
   コード: {
     html: '<pre data-w="600"><code>a</code></pre>',
@@ -46,7 +65,16 @@ type Area = keyof typeof AREAS;
 /** 本文。同じ領域が 2 つあるもの、領域のないものも含む */
 const BODIES: Record<string, Area[]> = {
   文だけ: [],
-  全種類: ['表', '見出しのない表', 'コード', '名前のあるコード', '数式', '図'],
+  全種類: [
+    '表',
+    '項目名の欠けた表',
+    '先頭列の広い表',
+    '見出しのない表',
+    'コード',
+    '名前のあるコード',
+    '数式',
+    '図',
+  ],
   同じコードが2つ: ['コード', 'コード'],
 };
 const WIDTHS = { 狭い: 300, 中くらい: 700, 広い: 1000 } as const;
@@ -66,7 +94,7 @@ oracleProperty({
   owns: ['app/body-html.tsx#BodyHtml', 'lib/body-scroll-areas.ts#watchScrollAreas'],
   law: {
     statement:
-      '本文をどの順で差し替え、幅を変え、横に送っても、いま出ている本文の、幅に収まらない表・コード・数式・図だけが、Tab で止まり、名前と、続きのある側を持つ。表の説明は続きのある向きを伝え、項目名のそろった細い先頭列は固定する。差し替えた前の本文は見張らない',
+      '本文をどの順で差し替え、幅を変え、横に送っても、いま出ている本文の、幅に収まらない表・コード・数式・図だけが、Tab で止まり、名前と、続きのある側を持つ。表の説明は続きのある向きを伝え、項目名のそろった細い先頭列だけを固定する。差し替えた前の本文は見張らない',
     authority: 'issue #564 の完了条件',
     limits:
       '本文 3 通り・幅 3 通り・送る位置 3 通りを 3 手まで。本当の幅と、矢印キーで送る動きはブラウザーに任せ、全ページの巡回で確かめる',
@@ -91,7 +119,7 @@ oracleProperty({
     const direction = { 先頭へ: '右', 途中へ: '左右', 末尾へ: '左' }[at];
     const shown = BODIES[body] ?? [];
     const 領域 = shown.map((area) => {
-      const { name, role, width: content } = AREAS[area];
+      const { name, role, width: content, ...table } = AREAS[area];
       if (content <= width)
         return { Tab: false, 名前: null, 役割: null, 続き: null, 説明: null, 固定: false };
       return {
@@ -100,7 +128,7 @@ oracleProperty({
         役割: role,
         続き: sides,
         説明: role === null ? `${direction}にスクロールできます。` : null,
-        固定: role === null,
+        固定: 'pinFrom' in table && width >= table.pinFrom,
       };
     });
     return { 領域, 見張り: shown.length > 0 ? 1 : 0 };
@@ -131,6 +159,11 @@ oracleProperty({
       this: Element,
     ) {
       return Math.max(width, contentOf(this));
+    });
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      return new DOMRect(0, 0, Number((this as HTMLElement).dataset.column ?? 0), 0);
     });
     const host = document.createElement('div');
     document.body.append(host);
@@ -184,6 +217,7 @@ oracleProperty({
       host.remove();
       client.mockRestore();
       scroll.mockRestore();
+      rect.mockRestore();
       restoreFonts();
       vi.unstubAllGlobals();
     }
