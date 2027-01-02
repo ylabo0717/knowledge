@@ -7,9 +7,10 @@ import {
   LABEL_INK,
   type Label,
   labelBox,
+  labelPath,
   linePath,
   type Picture,
-  pillPath,
+  ring,
 } from './image-edit';
 
 /** 画像を編集して書き出す canvas の処理。編集の並びと座標の計算は lib/image-edit.ts */
@@ -77,7 +78,7 @@ async function loadImage(blob: Blob): Promise<HTMLImageElement> {
  * この大きさの canvas に描けるか。上限はブラウザーと端末で違い、超えると誤りにならずに空のままになるので、
  * 右下の端に描いて読み戻せるかで確かめる
  */
-function fitsCanvas({ width, height }: Size): boolean {
+export function fitsCanvas({ width, height }: Size): boolean {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -98,7 +99,7 @@ export function drawEdits(canvas: HTMLCanvasElement, image: OpenedImage, picture
   // ぼかしで画素を何度も読むので、読みやすい置き場にする
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (context === null) return;
-  const { width, height, turns, mirrored, visible, shapes, labels } = picture;
+  const { width, height, turns, mirrored, visible, frame, photo, shapes, labels } = picture;
   // 色は globals.css の @theme の値を使う
   const style = getComputedStyle(canvas);
   const color = (name: string) => style.getPropertyValue(`--color-${name}`).trim();
@@ -109,11 +110,15 @@ export function drawEdits(canvas: HTMLCanvasElement, image: OpenedImage, picture
   context.clearRect(0, 0, width, height);
   context.save();
   // 中心で回すと、どの向きでも画像の左上が (0, 0) に来る
-  context.translate(width / 2, height / 2);
+  context.translate(frame.x + frame.width / 2, frame.y + frame.height / 2);
   context.rotate((turns * Math.PI) / 2);
   if (mirrored) context.scale(-1, 1);
   context.drawImage(image.source, -image.width / 2, -image.height / 2);
   context.restore();
+  // 画像の外を塗る。切り抜いた所に余白を足しても、切り落とした画素は出さない。ぼかしに混ざらないよう、先に塗る
+  if (photo.width < visible.width || photo.height < visible.height) {
+    fillPath(ring(visible, photo), 'mark-white');
+  }
   // ぼかすのは画像だけにする。描いた順に重ねると、ぼかした所を指すように動かした矢印が、離したとたんに消える
   for (const shape of shapes) if (shape.tool === 'blur') blurArea(context, picture, shape.area);
   for (const shape of shapes) {
@@ -122,10 +127,12 @@ export function drawEdits(canvas: HTMLCanvasElement, image: OpenedImage, picture
   context.textAlign = 'center';
   for (const label of labels) {
     const box = labelBox(label, visible);
-    fillPath(pillPath(box), `mark-${label.color}`);
+    fillPath(labelPath(label, visible), `mark-${label.color}`);
     context.fillStyle = color(`mark-${LABEL_INK[label.color]}`);
     context.font = labelFont(canvas, box.font);
-    context.fillText(label.text, label.at.x, box.baseline, box.textWidth);
+    for (const { text, baseline } of box.lines) {
+      context.fillText(text, label.at.x, baseline, box.textWidth);
+    }
   }
 }
 
