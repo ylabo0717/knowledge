@@ -90,7 +90,7 @@ describe('意味のある構造を Markdown にし、公開すると同じ構造
     [
       '表',
       '<table><tr><th>a</th><th align="right">b|c</th></tr><tr><td><code>x|y</code></td><td><p>1</p><p>2</p></td></tr></table>',
-      '| a | b\\|c |\n| --- | ---: |\n| `x\\|y` | 1 2 |',
+      '| a | b\\|c |\n| --- | ---: |\n| `x\\|y` | 1<br>2 |',
     ],
     [
       'コードブロック',
@@ -111,8 +111,56 @@ describe('意味のある構造を Markdown にし、公開すると同じ構造
     ).toBe('| a | b |\n| --- | --- |\n| 1 | 2 |');
   });
 
-  it('見出しの中と表のセルの改行は、記法が崩れないよう空白にする', () => {
+  it('見出しの中で分かれた行は、1 行にしか書けないので空白で区切る', () => {
     expect(mustConvert('<h2>題<br>副題</h2>')).toBe('## 題 副題');
+    expect(mustConvert('<h2><div>第 1 章</div><div>準備</div></h2>')).toBe('## 第 1 章 準備');
+    expect(mustConvert('<h2><pre>朝番\n夕番</pre></h2>')).toBe('## 朝番 夕番');
+  });
+
+  it('表のセルの中で分かれた行は <br> で分け、行ごとの書式とコードを保つ', async () => {
+    const markdown = mustConvert(
+      '<table><tr><th>担当</th><th>手順</th></tr><tr><td><p><b>山田。</b></p><p>佐藤</p></td><td><ul><li><code>npm ci<br>npm test</code></li><li><a href="https://a.example/x">https://a.example/x</a></li><li>$5</li><li>6$</li></ul></td></tr></table>',
+    );
+    expect(markdown).toBe(
+      '| 担当 | 手順 |\n| --- | --- |\n| **山田。**<br>佐藤 | `npm ci`<br>`npm test`<br>https://a.example/x<br>\\$5<br>6$ |',
+    );
+    const { body } = new DOMParser().parseFromString(await published(markdown), 'text/html');
+    const [people, steps] = body.querySelectorAll('td');
+    expect(people?.innerHTML).toMatch(/^<strong>山田。<\/strong><br>\s*佐藤$/);
+    expect(steps?.querySelectorAll('br')).toHaveLength(4);
+    expect(steps?.textContent).toBe('npm ci\nnpm test\nhttps://a.example/x\n$5\n6$');
+
+    const file = '/files/0190c3a2-1111-7000-8000-00000000000b/a.png';
+    expect(
+      mustConvert(
+        `<table><tr><td>a</td><td>b</td></tr><tr><td><p>図</p><p><img src="${ORIGIN}${file}" alt="構成"></p></td><td><p>次へ</p><p><a href="https://a.example/x">手順書</a></p></td></tr></table>`,
+      ),
+    ).toContain(`| 図<br>![構成](${file}) | 次へ<br>[手順書](https://a.example/x) |`);
+  });
+
+  it('段落をまとめて囲む書式は、段落をつなげずに、段落ごとに付け直す', () => {
+    expect(mustConvert('<b><div>山田</div><div>佐藤</div></b><div>鈴木</div>')).toBe(
+      '**山田**\n\n**佐藤**\n\n鈴木',
+    );
+    expect(
+      mustConvert('<b><i><b><p>一</p></b><ul><li>二<s>三</s></li></ul><pre>a\nb</pre></i></b>'),
+    ).toBe('***一***\n\n- ***二~~三~~***\n\n```\na\nb\n```');
+    expect(
+      mustConvert(
+        '<h2>題</h2><b><p>式 <span class="katex"><math data-source="x^2"></math></span> です</p></b>',
+      ),
+    ).toBe('## 題\n\n**式 $x^2$ です**');
+    // コードは文字だけが読まれるので、外側に付ける
+    expect(
+      mustConvert(
+        '<s><p>前 <code>a<span>b</span></code> 後</p><p><kbd><kbd>Ctrl</kbd>+<kbd>C</kbd></kbd></p></s>',
+      ),
+    ).toBe('~~前 `ab` 後~~\n\n~~`Ctrl+C`~~');
+    expect(
+      mustConvert(
+        '<table><caption><p>勤務</p><p>12 月</p></caption><tr><td>a</td><td>b</td></tr><tr><td>1</td><td>2</td></tr></table>',
+      ),
+    ).toBe('勤務\n12 月\n\n| a | b |\n| --- | --- |\n| 1 | 2 |');
   });
 
   it('割り付けに使った表（表か見出しを含む・1 行か 1 列だけ）は、表にせず中身だけを並べる', () => {
@@ -343,7 +391,7 @@ cd app && npm start
 | 項目 | 値 |
 | --- | --- |
 | port | 3000 |
-| a\\|b | 1 2 |
+| a\\|b | 1<br>2 |
 
 [処理の流れ](https://tech.example/img/flow.png)
 
@@ -649,11 +697,53 @@ describe('リンクと画像', () => {
     expect(await published(markdown)).toContain(`<a href="${encodeURI(url)}">${url}</a>`);
   });
 
+  it.each(['www.a.example/a<br>c', 'www.a.example/<!--b-->c', 'https://a.example/a<br>c'])(
+    'リンクの文字に書いた < は、タグと読まれずに同じ文字で公開する: %s',
+    async (url) => {
+      const link = document.createElement('a');
+      link.setAttribute('href', url.startsWith('www.') ? `http://${url}` : url);
+      link.textContent = url;
+      const html = await published(mustConvert(`<p><b>参考</b> ${link.outerHTML}</p>`));
+      const { body } = new DOMParser().parseFromString(html, 'text/html');
+      expect(body.querySelector('a')?.textContent).toBe(url);
+      expect(body.querySelector('br')).toBeNull();
+    },
+  );
+
   it('文字のまま書いた URL は、すぐ後ろの日本語の手前までを URL にする', () => {
     expect(mustConvert('<h2>題</h2><p>詳細は<b>https://a.example/x…を</b>見る</p>')).toBe(
       '## 題\n\n詳細は<https://a.example/x>**…を**見る',
     );
   });
+
+  it.each([
+    ['www.example.com/a_b を見る', 'www.example.com/a_b を見る'],
+    ['www.example.com/aを見る', 'www.example.com/aを見る'],
+    [
+      'www.example.com/_next/a です',
+      '[www.example.com/\\_next/a](http://www.example.com/_next/a) です',
+    ],
+    ['www.example.com/a_b_ です', '[www.example.com/a_b](http://www.example.com/a_b)\\_ です'],
+    ['(www.example.com/a)', '([www.example.com/a](http://www.example.com/a))'],
+    ['https://a.example/?x[]=1&y=2 です', 'https://a.example/?x[]=1&y=2 です'],
+    ['[注 https://a.example/_a_/b ]', '\\[注 https://a.example/_a_/b ]'],
+    // 終わりの 2 つの語に _ のあるドメインは、自動のリンクにならない
+    ['https://my_host/_a_/b です', '<https://my_host/_a_/b> です'],
+    // URL に書けない文字の手前までを URL にする
+    ['https://a.example/x>yです', '<https://a.example/x>>yです'],
+  ])(
+    '文字のまま書いた URL は、中に記号があっても同じ文字で公開する: %s',
+    async (text, expected) => {
+      const html = document.createElement('p');
+      html.textContent = text;
+      const markdown = mustConvert(`<h2>題</h2>${html.outerHTML}`);
+      expect(markdown).toBe(`## 題\n\n${expected}`);
+      const { body } = new DOMParser().parseFromString(await published(markdown), 'text/html');
+      expect(body.querySelector('p')?.textContent).toBe(text);
+      expect(body.querySelectorAll('p a')).toHaveLength(1);
+      expect(body.querySelector('p')?.innerHTML).not.toContain('%5C');
+    },
+  );
 
   it('外の画像は、表示できないので説明を文字にしたリンクにする。説明がないもの・data: と file: は落とす', () => {
     expect(

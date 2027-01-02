@@ -1,3 +1,5 @@
+import { BLOCKS, splitLines, textNodes, unwrap, unwrapText } from './cell-lines';
+
 /**
  * 貼り付けた HTML の木を、Markdown にする前に整える（lib/rich-markdown.ts が使う）。
  * 本文でないものを落とし、コピー元のソフトごとの書き方を、意味を持つふつうの要素に直す
@@ -17,15 +19,11 @@ const HIDING = /(?:^|;)\s*(?:display:\s*none|visibility:\s*hidden|mso-hide:\s*al
 
 const HEADINGS = 'h1,h2,h3,h4,h5,h6';
 
-/** 文字の幅の広い文字（かな・漢字・全角の記号）。間の改行は、行の折り返しなので空白にしない */
-const WIDE = '[\\u3000-\\u30ff\\u3400-\\u9fff\\uf900-\\ufaff\\uff00-\\uffef]';
-const WRAPPED_WIDE = new RegExp(`(?<=${WIDE})[ \\t]*\\r?\\n[ \\t]*(?=${WIDE})`, 'g');
+/** 行の中のコードになる要素 */
+const CODES = 'code,kbd,samp,tt,var';
 
 /** 要素の style の宣言。1 つの正規表現で全体を読むと、長い style で手間が長さの 2 乗になるので、分けてから調べる */
 const declarations = (element: Element) => (element.getAttribute('style') ?? '').split(';');
-
-/** 要素を外し、中身だけを残す */
-const unwrap = (element: Element) => element.replaceWith(...element.childNodes);
 
 /** 要素の名前だけを替える */
 function rename(element: Element, name: string): void {
@@ -85,7 +83,7 @@ function restoreSources(body: HTMLElement): void {
   }
   // Markdown の木に変える道具は、隣り合う数式とコードを 1 つにまとめるので、空白で離す
   const between = document.createRange();
-  const inline = [...body.querySelectorAll('tex-math, :is(code, kbd, samp, tt, var):not(pre *)')];
+  const inline = [...body.querySelectorAll(`tex-math,:is(${CODES}):not(pre *)`)];
   inline.forEach((node, index) => {
     const next = inline[index + 1];
     if (next === undefined || ![node, next].some((one) => one.localName === 'tex-math')) return;
@@ -212,6 +210,36 @@ function restoreSpanStyles(body: HTMLElement): void {
   }
 }
 
+/** 文字だけが読まれる要素（数式の TeX と、行の中のコード）の中なら、その要素のうち root の中でいちばん外側のもの。書式は中に付けても消える */
+function literalOf(text: Text, root: Element): ChildNode {
+  let outer: ChildNode = text;
+  for (let up = text.parentElement; up && up !== root; up = up.parentElement) {
+    if (up.matches(`tex-math,${CODES}`)) outer = up;
+  }
+  return outer;
+}
+
+/**
+ * 段落などの塊をまとめて囲む太字など（メールで何行も選んで付けたもの）を、中の文字ごとに付け直す。塊を囲んだままだと、Markdown の木に
+ * 変える道具が、囲んだ塊を 1 つの行につなげる
+ */
+function settleWrappers(body: HTMLElement): void {
+  for (const wrapper of body.querySelectorAll('b,strong,i,em,s,del,strike,mark')) {
+    if (wrapper.querySelector(`${BLOCKS},table`) === null) continue;
+    const shown = textNodes(wrapper).filter(({ data, parentElement: parent }) => {
+      // 同じ書式を重ねて囲んだものは、1 度だけ付ける
+      const formatted = parent?.closest(wrapper.localName) !== wrapper;
+      return data.trim() !== '' && !formatted && parent?.closest('pre') == null;
+    });
+    for (const node of new Set(shown.map((text) => literalOf(text, wrapper)))) {
+      const format = create(body.ownerDocument, wrapper.localName);
+      node.replaceWith(format);
+      format.append(node);
+    }
+    unwrap(wrapper);
+  }
+}
+
 /** リンク。行き先を決め、通さないものは文字だけにする。見出しの中の、その見出しへのリンクは落とすか、文字だけにする */
 function settleLinks(body: HTMLElement, origin: string): void {
   for (const link of body.querySelectorAll('a')) {
@@ -266,9 +294,6 @@ function settleLists(body: HTMLElement): void {
   }
 }
 
-/** 表のセルの中で行を分ける要素。GFM のセルは 1 行なので、空白で区切る */
-const CELL_BLOCKS = 'p,div,ul,ol,li,dl,dt,dd,blockquote,hr';
-
 /** 貼り付け 1 回で書く表のセルの数の上限（すべての表の合計）。結合したセルは空のセルで埋めるので、要素の数より大きくふくらむ */
 const TABLE_MAX_CELLS = 20_000;
 
@@ -309,24 +334,24 @@ function settleTables(body: HTMLElement): void {
       continue;
     }
     left -= size;
-    if (table.caption !== null) table.before(create(document, 'p', ...table.caption.childNodes));
+    const { caption } = table;
+    if (caption !== null) {
+      splitLines(caption);
+      table.before(create(document, 'p', caption));
+      unwrap(caption);
+    }
     if (table.querySelector('thead') === null && rows[0]?.querySelector('th') === null) {
       table.createTHead().append(rows[0]);
     }
-    for (const block of table.querySelectorAll(CELL_BLOCKS)) {
-      block.replaceWith(' ', ...block.childNodes, ' ');
-    }
+    for (const cell of rows.flatMap((row) => [...row.cells])) splitLines(cell);
   }
 }
 
 /** 文字。改行しない空白をふつうの空白にし、コードのほかでは、かなと漢字の間の折り返しの改行を除く */
 function settleText(body: HTMLElement): void {
-  const texts = body.ownerDocument.createTreeWalker(body, NodeFilter.SHOW_TEXT);
-  while (texts.nextNode()) {
-    const text = texts.currentNode as Text;
+  for (const text of textNodes(body)) {
     const value = text.data.replace(/\u00a0/g, ' ');
-    text.data =
-      text.parentElement?.closest('pre') == null ? value.replace(WRAPPED_WIDE, '') : value;
+    text.data = text.parentElement?.closest('pre') == null ? unwrapText(value) : value;
   }
 }
 
@@ -352,9 +377,11 @@ export function settleHtml(body: HTMLElement, origin: string): void {
   for (const bold of body.querySelectorAll('b[style],strong[style]')) {
     if (/font-weight:\s*(?:normal|[1-4]00)/i.test(bold.getAttribute('style') ?? '')) unwrap(bold);
   }
+  settleWrappers(body);
   settleLinks(body, origin);
   settleImages(body, origin);
   settleLists(body);
+  for (const heading of body.querySelectorAll(HEADINGS)) splitLines(heading);
   settleTables(body);
   settleText(body);
 }

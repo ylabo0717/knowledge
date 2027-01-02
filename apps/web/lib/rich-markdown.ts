@@ -1,4 +1,4 @@
-import { BARE_URL_BREAK } from '@knowledge/contract';
+import { BARE_URL_BREAK, bareUrlBeforeCjk } from '@knowledge/contract';
 import { fromDom } from 'hast-util-from-dom';
 import { defaultHandlers, type Handle, toMdast } from 'hast-util-to-mdast';
 import type { InlineCode, Link, Nodes, PhrasingContent, Root, Text } from 'mdast';
@@ -76,7 +76,9 @@ const treeOf = (body: HTMLElement): Root =>
   }) as Root;
 
 const depthOf = (node: Nodes): number =>
-  'children' in node ? 1 + Math.max(0, ...node.children.map(depthOf)) : 0;
+  'children' in node
+    ? 1 + node.children.reduce((deepest, child) => Math.max(deepest, depthOf(child)), 0)
+    : 0;
 
 /** 意味のある構造があるか。段落・改行・URL をそのまま書いたリンクだけなら、文字のまま貼るのと変わらない */
 function structured(tree: Root): boolean {
@@ -104,10 +106,25 @@ function isMarkdownSource(text: string, body: HTMLElement): boolean {
   return matches.some(([mark]) => !shown.includes(squash(mark).trim()));
 }
 
-/** リンク。URL をそのまま書いたものは、続く文字まで URL と読まれないときだけそのまま書き、ほかは < > で囲む */
+/**
+ * URL をそのまま書いたリンクが、囲まなくても、前後の文字を巻き込まずに終わりまで自動のリンクと読まれるか。日本語を含む URL は、
+ * 公開の変換がその手前で終わらせる
+ */
+function readsAlone(bare: string, url: string, { before, after }: Info): boolean {
+  const www = /^www/i.test(bare);
+  return (
+    !(www ? /[\p{L}\p{N}*~]$/u : /[A-Za-z*~]$/).test(before) &&
+    (/^(?:[\s<]|$)/.test(after) || (www && BARE_URL_BREAK.test(after))) &&
+    /[\p{L}\p{N}/]$/u.test(bare) &&
+    (/^mailto:/i.test(url) ? !BARE_URL_BREAK.test(bare) : bareUrlBeforeCjk(`${bare}。`) === bare)
+  );
+}
+
+/** リンク。URL をそのまま書いたものは、囲まずに読まれるときだけそのまま書き、ほかは < > で囲む。www. で始まる URL は < > で囲めないので、文字と行き先を分けて書く */
 const link: ToMarkdownHandle = (node: Link, _parent, state: State, info: Info) => {
   const bare = bareUrl(node);
-  if (bare === null) {
+  const alone = bare !== null && readsAlone(bare, node.url, info);
+  if (bare === null || (!alone && /^www/i.test(bare))) {
     const label = state.containerPhrasing(node, { ...info, before: '[', after: ']' });
     // 行き先の &lt; なども文字参照と読まれるので、& を逃がす
     const url = node.url.replace(/&(?=#?\w+;)/g, '&amp;');
@@ -117,15 +134,17 @@ const link: ToMarkdownHandle = (node: Link, _parent, state: State, info: Info) =
     exit();
     return `[${label}](${linkDestination(url)} "${title}")`;
   }
-  const apart = !/[A-Za-z*~]$/.test(info.before) && /^(?:\s|$)/.test(info.after);
-  // 日本語を含む URL は、公開の変換がその手前で終わらせる
-  return apart && /[\p{L}\p{N}/]$/u.test(bare) && !BARE_URL_BREAK.test(bare) ? bare : `<${bare}>`;
+  return alone ? bare : `<${bare}>`;
 };
 
 /** $…$ で囲めない TeX。中の $ で数式が終わったり、端の空白で数式と読まれなかったりする */
 const NOT_INLINE_MATH = /^$|^\s|\s$|[$\n]/;
 
 const table = gfmTableToMarkdown({ tablePipeAlign: false, tableCellPadding: true });
+
+/** GFM の表のセルは 1 行なので、セルの中の改行は <br> で書く。write は、1 行ずつの書き方 */
+const cellLines = (value: string, state: State, write = (line: string) => line) =>
+  state.stack.includes('tableCell') ? value.split('\n').map(write).join('<br>') : write(value);
 
 /** 強調。記号の場所は settleEmphasis が決めてあるので、そのまま囲む（書き出しの道具は、合わないと隣の文字を文字参照にして読みにくくする） */
 const emphasis =
@@ -140,7 +159,7 @@ const MARKDOWN: Options = {
   listItemIndent: 'one',
   extensions: [table, gfmTaskListItemToMarkdown()],
   handlers: {
-    text: (node: Text) => node.value,
+    text: (node: Text, _parent, state: State) => cellLines(node.value, state),
     link,
     strong: emphasis('**'),
     emphasis: emphasis('*'),
@@ -152,7 +171,11 @@ const MARKDOWN: Options = {
       // 表のセルでは | が列の区切りになる
       !(state.stack.includes('tableCell') && node.value.includes('|'))
         ? `$${node.value}$${/^[\d$]/.test(info.after) ? ' ' : ''}`
-        : (table.handlers?.inlineCode?.(node, parent, state, info) ?? ''),
+        : cellLines(node.value, state, (value) =>
+            value === ''
+              ? ''
+              : (table.handlers?.inlineCode?.({ ...node, value }, parent, state, info) ?? ''),
+          ),
     table: (node, parent, state: State, info: Info) =>
       (table.handlers?.table?.(node, parent, state, info) ?? '').replace(/\n.*/, (divider) =>
         divider.replaceAll('-', '---'),

@@ -39,6 +39,6 @@ Select the magnifying glass above the body or press Ctrl+F (⌘+F on Mac).
 
 ## Paste text and type emoji
 
-- Text pasted from a web page or Word keeps its headings, lists, tables, and links.
+- Text pasted from a web page or Word keeps its headings, lists, tables, and links. Line breaks inside table cells are kept too.
 - Select some text and paste a URL to turn the text into a link.
 - Type `:` followed by a name such as `smile` to choose an emoji.

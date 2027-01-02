@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { history, redo, undo } from '@codemirror/commands';
 import { EditorState, type Extension } from '@codemirror/state';
 import { describe, expect, it } from 'vitest';
