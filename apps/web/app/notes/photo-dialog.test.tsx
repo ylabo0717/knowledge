@@ -701,6 +701,11 @@ describe('切り抜く範囲を決める', () => {
     const square = range();
     for (const ratio of ['9:16', '16:9', '1:1']) await pick(ratio);
     expect(range()).toEqual(square);
+    // 範囲の中を押して離しただけでは、手で囲んだ範囲は替わらない
+    await pick('9:16');
+    await tap(140, 80);
+    await pick('1:1');
+    expect(range()).toEqual(square);
   });
 
   it('引いている途中で元に戻したら、離しても範囲は戻らない', async () => {

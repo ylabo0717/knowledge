@@ -52,6 +52,7 @@ import {
   fitCrop,
   moveCrop,
   noCrop,
+  placeCrop,
   ratioOf,
 } from '../../lib/image-crop';
 import {
@@ -497,7 +498,7 @@ export function PhotoDialog({
               tool={tool}
               crop={inspect ? null : crop.area}
               ratio={ratioOf(crop, picture)}
-              onCrop={(area) => range({ ...crop, area, drawn: area })}
+              onCrop={(area) => range(placeCrop(crop, area))}
               pen={pen}
               text={text.trim()}
               inspect={inspect}

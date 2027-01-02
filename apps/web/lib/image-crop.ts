@@ -39,7 +39,9 @@ export function ratioOf({ ratio, custom }: CropDraft, image: Size): number | nul
   if (ratio === 'original') return image.width / image.height;
   const [width, height] =
     ratio === 'custom' ? [custom.width, custom.height] : (ratio.split(':') as [string, string]);
-  return Number(width) > 0 && Number(height) > 0 ? Number(width) / Number(height) : null;
+  const value = Number(width) / Number(height);
+  // 割ると 0 や無限大になる極端な数も、比なしとして扱う
+  return Number(width) > 0 && value > 0 && Number.isFinite(value) ? value : null;
 }
 
 /** 比を選んだときの範囲。いまの範囲（なければ全体）と同じ広さと中心のまま比に合わせ、visible に入るまで縮めて寄せる */
@@ -94,6 +96,21 @@ export const moveCrop = (area: Area, by: Point, visible: Area): Area => ({
   x: clamp(area.x + by.x, visible.x, visible.x + visible.width - area.width),
   y: clamp(area.y + by.y, visible.y, visible.y + visible.height - area.height),
 });
+
+/** 引いて area にした下書き。押しただけなら変えず、動かしただけなら手で囲んだ範囲も同じだけ動かす */
+export function placeCrop(draft: CropDraft, area: Area): CropDraft {
+  const { area: before, drawn } = draft;
+  if (before === null || before.width !== area.width || before.height !== area.height) {
+    return { ...draft, area, drawn: area };
+  }
+  const by = { x: area.x - before.x, y: area.y - before.y };
+  if (by.x === 0 && by.y === 0) return draft;
+  return {
+    ...draft,
+    area,
+    drawn: drawn ? { ...drawn, x: drawn.x + by.x, y: drawn.y + by.y } : area,
+  };
+}
 
 /** 切り抜くと変わる範囲。囲んでいないか、見えている全体のままなら null */
 export const croppedArea = (area: Area | null, visible: Area): Area | null =>

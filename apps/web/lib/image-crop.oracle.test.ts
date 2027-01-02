@@ -7,6 +7,8 @@ import {
   drawCrop,
   fitCrop,
   moveCrop,
+  noCrop,
+  placeCrop,
   ratioOf,
 } from './image-crop';
 import type { Area, Point } from './image-edit';
@@ -59,6 +61,8 @@ const numbers: [width: string, height: string, ratio: number | null][] = [
   ['-5', '4', null],
   ['-5', '-4', null],
   ['e', '4', null],
+  ['1e-200', '1e200', null],
+  ['1e308', '1e-1', null],
 ];
 
 oracleProperty({
@@ -66,9 +70,9 @@ oracleProperty({
   owns: ['lib/image-crop.ts#ratioOf'],
   law: {
     statement:
-      '選んだ名前のとおりの比になる。「元の画像と同じ」は、切り抜く前の画像の比。数で決めるときは、どちらも 0 より大きい数のときだけ比になり、そうでなければ比を決めない。',
+      '選んだ名前のとおりの比になる。「元の画像と同じ」は、切り抜く前の画像の比。数で決めるときは、どちらも 0 より大きく、割って 0 や無限大にならない数のときだけ比になり、そうでなければ比を決めない。',
     authority: 'issue #647（1:1・4:3・16:9 などのプリセットと任意の比率を選べる）',
-    limits: '10 種類の比と、数で決めるときの 9 通りの入れ方。',
+    limits: '10 種類の比と、数で決めるときの 11 通りの入れ方。',
   },
   histories: [
     ...CROP_RATIOS.map((ratio) => ({ ratio, width: '5', height: '4', value: expected[ratio] })),
@@ -149,18 +153,20 @@ oracleProperty({
         const full = area.width === room.width || area.height === room.height;
         const spread = before ? Math.sqrt(before.width * before.height) : Infinity;
         const same = Math.abs(Math.sqrt(area.width * area.height) - spread) <= 1;
-        const touches =
-          area.x === room.x ||
-          area.y === room.y ||
-          area.x + area.width === room.x + room.width ||
-          area.y + area.height === room.y + room.height;
-        const moved = before ? [center(before), center(area)] : [center(room), center(area)];
-        const [a, b] = moved as [Point, Point];
+        const [a, b] = [center(before ?? room), center(area)];
+        /** 中心の差。中心のまま置くと端からはみ出す向きは、その端に接していれば 0 とみなす */
+        const off = (wanted: number, got: number, length: number, start: number, end: number) =>
+          (wanted - length / 2 < start && got - length / 2 === start) ||
+          (wanted + length / 2 > end && got + length / 2 === end)
+            ? 0
+            : Math.abs(wanted - got);
         return {
           inside: inRoom(area, room),
           ratio: keeps(area, ratio),
           size: same || (full && Math.sqrt(area.width * area.height) < spread),
-          place: Math.hypot(a.x - b.x, a.y - b.y) <= 1 || touches,
+          place:
+            off(a.x, b.x, area.width, room.x, room.x + room.width) <= 1 &&
+            off(a.y, b.y, area.height, room.y, room.y + room.height) <= 1,
         };
       }),
     ),
@@ -172,6 +178,13 @@ oracleProperty({
       law: '選んだ比で中に収まる',
       corrupt: (trace) =>
         trace.map((o) => ({ ...o, value: { ...(o.value as object), inside: false } })),
+    },
+    {
+      name: '中心を保たずに左上へ寄せる',
+      history: { enumerated: '横長・1.00・真ん中の小さな範囲' },
+      law: '選んだ比で中に収まる',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), place: false } })),
     },
   ],
 });
@@ -276,6 +289,53 @@ oracleProperty({
       history: { enumerated: '-150,30' },
       law: '大きさを変えずに動く',
       corrupt: (trace) => trace.map((o) => ({ ...o, value: { ...area, x: 50, y: 180 } })),
+    },
+  ],
+});
+
+/** 手で囲んだ範囲と、比に合わせたあとの範囲。どちらも中心は (250, 190) */
+const byHand: Area = { x: 150, y: 150, width: 200, height: 80 };
+const fitted: Area = { x: 200, y: 140, width: 100, height: 100 };
+const shifted = (one: Area, x: number, y: number): Area => ({ ...one, x: one.x + x, y: one.y + y });
+const places: [what: string, before: [Area | null, Area | null], to: Area, drawn: Area | null][] = [
+  ['はじめて囲む', [null, null], fitted, fitted],
+  ['押しただけ', [fitted, byHand], fitted, byHand],
+  ['横へ動かす', [fitted, byHand], shifted(fitted, 30, 0), shifted(byHand, 30, 0)],
+  ['斜めに動かす', [fitted, byHand], shifted(fitted, -20, 15), shifted(byHand, -20, 15)],
+  ['縦だけ大きくする', [fitted, byHand], { ...fitted, height: 120 }, { ...fitted, height: 120 }],
+  ['横だけ大きくする', [fitted, byHand], { ...fitted, width: 120 }, { ...fitted, width: 120 }],
+  ['比でできた範囲を押しただけ', [fitted, null], fitted, null],
+  ['比でできた範囲を動かす', [fitted, null], shifted(fitted, 30, 0), shifted(fitted, 30, 0)],
+];
+
+oracleProperty({
+  id: 'photo-crop-place',
+  owns: ['lib/image-crop.ts#placeCrop'],
+  law: {
+    statement:
+      '囲み直すか角を引くと、その範囲が、比を選び直すときのもとになる。動かしただけなら、手で囲んだ範囲も同じだけ動き、広さは変わらない。押しただけでは何も変わらない。',
+    authority: 'issue #647（比率を保ったまま範囲の位置と大きさを調整できる）',
+    limits: '囲む・押す・動かす・片方の長さだけ変える・比でできた範囲の 8 通り。',
+  },
+  histories: places.map(([what, before, to, drawn]) => ({ what, before, to, drawn })),
+  label: ({ what }) => what,
+  model: ({ to, drawn }) => ({ area: to, drawn }),
+  driver: ({ before: [area, drawn], to }, observe) =>
+    observe(
+      '下書き',
+      guarded(() => {
+        const next = placeCrop({ ...noCrop, area, drawn }, to);
+        return { area: next.area, drawn: next.drawn };
+      }),
+    ),
+  check: (_, trace, want) =>
+    differs('下書き', '手で囲んだ範囲を失わない', trace[0]?.value, want) ?? pass,
+  calibrations: [
+    {
+      name: '押しただけで、比に合わせた範囲に替わる',
+      history: { enumerated: '押しただけ' },
+      law: '手で囲んだ範囲を失わない',
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: { area: fitted, drawn: fitted } })),
     },
   ],
 });
