@@ -1628,3 +1628,46 @@ test('指定した人だけの全文リンクは、改訂後に閲覧だけの�
   await reader.goto(path);
   await expect(reader.getByText('改訂後の金額', { exact: true }).first()).toBeVisible();
 });
+
+test('選んで写した箇条書きの記号と済み・未済が、文字だけの貼り付けに残る', async ({ writer }) => {
+  const id = await published(writer, {
+    title: unique('議事録'),
+    markdown:
+      '## 決まったこと\n\n- 発表は 3 月\n  1. 会場は本社\n\n## やること\n\n- [x] 予約\n- [ ] 案内を送る\n\n:::details 補足\n畳んだ説明\n:::\n',
+  });
+  await writer.goto(`/notes/${id}`);
+  const body = writer.locator('.note-body');
+  await expect(body.getByRole('heading', { name: 'やること' })).toBeVisible();
+  const copied = await body.evaluateHandle((element) => {
+    getSelection()?.selectAllChildren(element);
+    // 約束をそのまま返すと、写す前にここで待ち続ける
+    return {
+      data: new Promise<{ text: string; html: string }>((resolve) =>
+        document.addEventListener('copy', (event) =>
+          resolve({
+            text: event.clipboardData?.getData('text/plain') ?? '',
+            html: event.clipboardData?.getData('text/html') ?? '',
+          }),
+        ),
+      ),
+    };
+  });
+  await writer.keyboard.press('ControlOrMeta+c');
+  const { text, html } = await copied.evaluate(({ data }) => data);
+  expect(text.split('\n').filter((line) => line.trim())).toEqual([
+    '決まったこと',
+    '- 発表は 3 月',
+    '  1. 会場は本社',
+    'やること',
+    '- [x] 予約',
+    '- [ ] 案内を送る',
+    '補足',
+  ]);
+  // 書式つきの中身にも、済み・未済が残り、閉じた折りたたみの中身は入らない
+  expect(html.match(/<input[^>]*>/g)?.map((input) => input.includes(' checked'))).toEqual([
+    true,
+    false,
+  ]);
+  expect(html).toContain('補足');
+  expect(html).not.toContain('畳んだ説明');
+});
