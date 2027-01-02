@@ -406,5 +406,9 @@ describe('書き出し', () => {
   it('頼んだ形式のまま返ってきたものだけを、書き出せる形式とする', async () => {
     record(['image/jpeg']);
     expect(await writableTypes()).toEqual(['image/png', 'image/jpeg']);
+    // 1 画素なら書き出せても、大きすぎると PNG が返ることがある。中身と違う形式の名前を付けない
+    const size = { width: 50, height: 30 };
+    const canvas = document.createElement('canvas');
+    expect(await exportImage(canvas, area, size, 'image/webp')).toBeNull();
   });
 });

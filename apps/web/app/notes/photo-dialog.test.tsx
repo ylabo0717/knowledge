@@ -1159,6 +1159,22 @@ describe('サイズと形式', () => {
     expect([file?.name, file?.type, file?.size]).toEqual(['画面.jpg', 'image/jpeg', 30_000]);
   });
 
+  it('大きすぎて反映できなかったあと、選び直すと断りの文が消えて反映できる', async () => {
+    await open();
+    exportImage.mockResolvedValueOnce(
+      new Blob([new Uint8Array(IMAGE_MAX_BYTES + 1)], { type: 'image/png' }),
+    );
+    await press('枠');
+    await drag();
+    await press('変更を反映');
+    expect(alertText()).toContain('編集した画像のサイズが大きすぎます');
+    await press('サイズと形式');
+    await choose('大きさ', '50%');
+    expect(alertText()).toBeUndefined();
+    await press('変更を反映');
+    expect(onSave).toHaveBeenCalledOnce();
+  });
+
   it('囲んだ範囲は切り抜いてから、縦横を出す', async () => {
     await open();
     await pointer('pointerdown', 0, 0);

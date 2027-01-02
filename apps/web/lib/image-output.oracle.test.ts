@@ -46,6 +46,8 @@ const names = [
   '画面.png',
   '写真.JPG',
   'a.jpeg',
+  '保存した写真.jfif',
+  'd.jpe',
   'b.webp',
   'c.avif',
   '拡張子なし',
@@ -57,7 +59,7 @@ const names = [
 /** 形式ごとの、そのまま残す拡張子と、替えるときに付ける拡張子 */
 const extensions: Record<OutputType, { keep: RegExp; add: string }> = {
   'image/png': { keep: /\.png$/i, add: '.png' },
-  'image/jpeg': { keep: /\.(jpg|jpeg)$/i, add: '.jpg' },
+  'image/jpeg': { keep: /\.(jpe?g|jpe|jfif|pjpeg|pjp)$/i, add: '.jpg' },
   'image/webp': { keep: /\.webp$/i, add: '.webp' },
   'image/avif': { keep: /\.avif$/i, add: '.avif' },
 };
@@ -69,7 +71,8 @@ oracleProperty({
     statement:
       'ファイルの名前は、拡張子が書き出す形式に合っていればそのままにし、合わない画像の拡張子だけを替える。画像の拡張子でない「.」から後ろは名前として残し、形式の拡張子を後ろに付ける。',
     authority: 'issue #646（選んだ形式で保存できる）',
-    limits: '大文字・点が 2 つ・点がない・版の番号・点で始まるか終わる 10 個の名前と、4 つの形式。',
+    limits:
+      '大文字・点が 2 つ・点がない・版の番号・点で始まるか終わる・数の少ない JPEG の拡張子の 12 個の名前と、4 つの形式。',
   },
   histories: names.flatMap((name) =>
     (Object.keys(extensions) as OutputType[]).map((type) => ({ name, type })),
@@ -77,7 +80,9 @@ oracleProperty({
   label: ({ name, type }) => `${name}・${type}`,
   model: ({ name, type }) => {
     const { keep, add } = extensions[type];
-    return keep.test(name) ? name : name.replace(/\.(png|jpg|jpeg|webp|avif)$/i, '') + add;
+    return keep.test(name)
+      ? name
+      : name.replace(/\.(png|jpe?g|jpe|jfif|pjpeg|pjp|webp|avif)$/i, '') + add;
   },
   driver: ({ name, type }, observe) => {
     let result: string;

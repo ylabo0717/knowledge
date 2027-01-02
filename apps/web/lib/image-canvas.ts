@@ -183,16 +183,19 @@ function blurArea(context: CanvasRenderingContext2D, image: Size, area: Area): v
   context.restore();
 }
 
+/** できなければ null。ブラウザーは、書き出せない形式や、その形式には大きすぎる画像を頼まれると、誤りにせずに PNG を返す */
 const encode = (canvas: HTMLCanvasElement, type: string) =>
-  new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, QUALITY));
+  new Promise<Blob | null>((resolve) =>
+    canvas.toBlob((blob) => resolve(blob?.type === type ? blob : null), type, QUALITY),
+  );
 
-/** このブラウザーが書き出せる形式。書き出せない形式を頼むと、誤りにならずに PNG になるので、小さな画像で確かめる */
+/** このブラウザーが書き出せる形式。小さな画像で確かめる */
 export async function writableTypes(): Promise<OutputType[]> {
   const canvas = document.createElement('canvas');
   canvas.width = 1;
   canvas.height = 1;
   const blobs = await Promise.all(outputTypes.map((type) => encode(canvas, type)));
-  return outputTypes.filter((type, i) => blobs[i]?.type === type);
+  return outputTypes.filter((type, i) => blobs[i] !== null);
 }
 
 /**

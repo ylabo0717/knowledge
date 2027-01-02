@@ -57,7 +57,7 @@ When you finish editing, select **Size and format**. Choose a scale and a format
 - JPEG makes photos smaller. Transparent areas turn white.
 - WebP and AVIF make files smaller and keep transparency. AVIF images can't be added to notes.
 
-You can't choose a format that your browser can't create. To use the edited image elsewhere without changing the note, select **Copy image** or **Save as file**. **Apply changes** also uses the scale and format you chose.
+You can't choose a format that your browser can't create. To use the edited image elsewhere without changing the note, select **Copy image** or **Save as file**. Some browsers can copy only PNG images. **Apply changes** also uses the scale and format you chose.
 
 ## Where the original image remains
 

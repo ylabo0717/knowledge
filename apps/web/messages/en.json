@@ -2315,7 +2315,7 @@
         "copyFailed": "Couldn't copy the image"
       },
       "saving": "Creating the image…",
-      "saveFailed": "Couldn't create the edited image. Try again.",
+      "saveFailed": "Couldn't create the edited image. Choose a smaller scale or another format under Size and format.",
       "tooManyBytes": "The edited image is too large. You can upload images up to {max} MB. Reduce it under Size and format, or crop it to the part you need.",
       "discardTitle": "Discard your edits?",
       "lost": "The edited image wasn't applied because the original was moved or deleted from the body. Edit it again.",

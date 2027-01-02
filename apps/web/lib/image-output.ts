@@ -17,7 +17,12 @@ interface Format {
 /** 選べる形式 */
 export const FORMATS = {
   'image/png': { label: 'PNG', extensions: ['png'], about: 'png', forNotes: true },
-  'image/jpeg': { label: 'JPEG', extensions: ['jpg', 'jpeg'], about: 'jpeg', forNotes: true },
+  'image/jpeg': {
+    label: 'JPEG',
+    extensions: ['jpg', 'jpeg', 'jfif', 'jpe', 'pjpeg', 'pjp'],
+    about: 'jpeg',
+    forNotes: true,
+  },
   'image/webp': { label: 'WebP', extensions: ['webp'], about: 'other', forNotes: true },
   'image/avif': { label: 'AVIF', extensions: ['avif'], about: 'other', forNotes: false },
 } as const satisfies Record<string, Format>;

@@ -277,6 +277,7 @@ export function PhotoDialog({
   function chooseOutput(next: Output) {
     setChosen(next);
     tell(history, next);
+    setError(null);
   }
 
   function commit(next: EditHistory) {
