@@ -38,6 +38,8 @@ A link to the published note appears.
 
 The first time you publish a note to everyone, users who subscribe to new note emails receive a notification. Later edits don't trigger another new note email.
 
+To see how much your note has been read, open [My page](/help/my-page).
+
 ## Troubleshooting
 
 - If **Publish settings** is unavailable, enter a title or some text. If an attachment is uploading, wait for the upload to finish. If an attachment couldn't be uploaded, select **Go to failed attachment**, then retry or remove it.
