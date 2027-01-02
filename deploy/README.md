@@ -392,10 +392,10 @@ OpenTelemetry に対応したツールには `api` と `worker` のメトリク�
 
 ### メンテナンスのページを表示する
 
-作業でサービスを止めるときは、先に `maintenance/on.txt` を置く。ファイルがある間、どの URL をブラウザーで開いても「メンテナンス中です」と表示される。ファイルの中身はページにそのまま表示されるので、終了予定などを書く。
+作業でサービスを止めるときは、先に `maintenance/on.txt` を置く。ファイルがある間、どの URL をブラウザーで開いても「メンテナンス中です」と表示される。終了予定などを知らせたいときは、ファイルに書くとそのまま表示される。書かなくてもよい。
 
 ```bash
-echo '6:00 ごろに終わる予定です。' > maintenance/on.txt
+touch maintenance/on.txt  # 知らせる文があれば echo '6:00 ごろに終わる予定です。' > maintenance/on.txt
 docker compose stop web api worker
 ```
 

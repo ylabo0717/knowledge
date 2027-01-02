@@ -392,10 +392,10 @@ Tools supporting OpenTelemetry can directly receive metrics from `api` and `work
 
 ### Showing a Maintenance Page
 
-Before stopping services for maintenance, create `maintenance/on.txt`. While the file exists, every URL opened in a browser shows "メンテナンス中です" (under maintenance) in Japanese and English. The file's contents appear on the page as is, so use them for details such as the expected end time.
+Before stopping services for maintenance, create `maintenance/on.txt`. While the file exists, every URL opened in a browser shows "メンテナンス中です" (under maintenance) in Japanese and English. To add details such as the expected end time, write them in the file and they appear on the page as is. This is optional.
 
 ```bash
-echo '6:00 ごろに終わる予定です。' > maintenance/on.txt
+touch maintenance/on.txt  # To add a message: echo 'Expected to finish around 6:00.' > maintenance/on.txt
 docker compose stop web api worker
 ```
 
