@@ -24,7 +24,7 @@ When you attach an image, the editor inserts Markdown for it. Deleting that Mark
 
 If a photo is sideways, select **Rotate 90° right** in the editing window. To add step numbers, select **Number**, then select each spot on the image in order. To add a short label, select **Text**, enter the text in the box, then select a spot on the image. Drag a number or label to move it.
 
-When you select **Arrow**, **Box**, or **Circle**, you can choose the line width and color. Your choice applies to what you draw next, not to lines already on the image. **Circle** draws an oval that fits the area you drag over. If the width and height are nearly equal, you get a perfect circle.
+When you select **Arrow**, **Box**, or **Circle**, you can choose the line width and color. Changing them doesn't affect lines already on the image. With **Circle** selected, drag over the image to draw an oval that fits the area. If the width and height are nearly equal, you get a perfect circle.
 
 Animated PNG and WebP images can't be edited here because editing would remove the animation. Keep the original image to preserve the motion.
 
