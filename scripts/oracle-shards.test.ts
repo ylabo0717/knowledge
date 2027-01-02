@@ -8,11 +8,14 @@ import {
   ranIn,
 } from '../node_modules/@tanstack/oracles/oracle-gaps/plan.mjs';
 
+type Changed = [lines: number | '-', path: string];
 /** 変えた行数から決めた、検査ごとの分け方 */
-function shards(...changed: [lines: number | '-', path: string][]) {
+const shards = (...changed: Changed[]) => run([], changed);
+
+function run(args: string[], changed: Changed[]) {
   const { stdout, stderr } = spawnSync(
     process.execPath,
-    [join(import.meta.dirname, 'oracle-shards.mjs')],
+    [join(import.meta.dirname, 'oracle-shards.mjs'), ...args],
     {
       input: changed.map(([lines, path]) => `${lines}\t0\t${path}\n`).join(''),
       encoding: 'utf8',
@@ -51,6 +54,21 @@ it('決めた行数を超えて変えた検査だけを、もれなく重なら�
   // git がバイナリと見なして行数が分からなくても、検査を飛ばさない
   expect(shards(['-', 'packages/core/src/usecases/notes.ts'])).toEqual(at(5000));
   expect(shards([200, 'apps/web/lib/autosave.ts'])).toEqual({ ...ONE, autosave: ['1/2', '2/2'] });
+});
+
+it('全体を調べるときは、行数に合わせて 4 台を超えても分ける', () => {
+  const all = run(
+    ['--all'],
+    [
+      [1500, 'packages/core/src/usecases/notes.ts'],
+      [301, 'apps/web/lib/autosave.ts'],
+    ],
+  );
+  expect(all).toEqual({
+    core: ['1/5', '2/5', '3/5', '4/5', '5/5'],
+    autosave: ['1/2', '2/2'],
+    other: ['1/1'],
+  });
 });
 
 it('誤りを入れないファイル（どの検査も owns に書いていないもの）の行は数えない', () => {
