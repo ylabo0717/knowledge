@@ -34,7 +34,7 @@ export async function signIn(page: Page, address: string, path = '/login') {
  * 続けて、写る人をログインさせておく。1 人に送れるコードの数には上限があるので、ページごとにはログインし直さない
  */
 export default async function setup({ projects: [project] }: FullConfig) {
-  const { baseURL, locale } = project?.use ?? {};
+  const { baseURL, locale, launchOptions } = project?.use ?? {};
   const sessions = mkdtempSync(join(tmpdir(), 'manual-'));
   process.env.MANUAL_SESSIONS = sessions;
   // ログインしたままの Cookie を手元に残さない。準備の途中で失敗しても消す
@@ -45,7 +45,7 @@ export default async function setup({ projects: [project] }: FullConfig) {
     ['--silent', '--filter', '@knowledge/api', 'exec', 'tsx', 'src/login-link.ts', admin],
     { encoding: 'utf8' },
   );
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(launchOptions);
   watchPagesIn(browser);
   try {
     const page = await browser.newPage({ baseURL, locale });

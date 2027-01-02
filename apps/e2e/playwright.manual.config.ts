@@ -1,5 +1,13 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { defineConfig } from '@playwright/test';
 import base from './playwright.config.ts';
+
+/**
+ * claude.ai のクラウド環境に入っている Chromium。入っている版が @playwright/test の求める版と違うと、Playwright は見つけられない。
+ * ブラウザーは外から取れないので、版の付かない名前のほうを直に使う。ほかの環境にはないので、いつもの版を使う
+ */
+const preinstalled = join(process.env.PLAYWRIGHT_BROWSERS_PATH ?? '', 'chromium');
 
 /**
  * 「使い方」（packages/manual）の画像を撮り直す。確かめるテストではないので、CI では走らせない。
@@ -26,5 +34,6 @@ export default defineConfig({
     // packages/manual/src/index.ts は、倍の細かさで撮ってあるものとして大きさを決める
     deviceScaleFactor: 2,
     actionTimeout: 5_000,
+    launchOptions: existsSync(preinstalled) ? { executablePath: preinstalled } : {},
   },
 });
