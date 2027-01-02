@@ -152,7 +152,7 @@ it('編集画面で修正提案を反映すると、見ていたバージョン�
   await screen.close();
 });
 
-it('読者が送った修正提案は、送った人の名前を出す。自分が送ったものには、決める操作を出さない', async () => {
+it('読者が送った修正提案は、送った人の名前を出す。自分が送ったものには、決める操作の代わりに取り下げる操作を出す', async () => {
   const fromReader = (id: string, displayName: string, own: boolean) => ({
     ...suggestion(id, 1),
     ...{ reason: null, category: null, priority: null, evidence: null, own },
@@ -173,7 +173,7 @@ it('読者が送った修正提案は、送った人の名前を出す。自分�
   }));
   expect(shown).toEqual([
     { sender: '読者 花子', buttons: ['下書きに反映', '見送る', '対応済みにする'] },
-    { sender: '共同編集者 太郎', buttons: [] },
+    { sender: '共同編集者 太郎', buttons: ['取り下げる'] },
   ]);
   await screen.close();
 });

@@ -42,7 +42,7 @@ Select the text you want to fix, then select **Suggest edit**.
 
 Only the note's owner and co-editors can see your suggested edit, along with your display name. They select **Suggested edits** in the editor to apply or decline it. If they decline it, they can send you a reply.
 
-You get a notification under the bell when the author decides. To see the result and any reply, open **Your suggested edits** under the note's title. On a phone, select **More actions** first. Until the author decides, you can select **Withdraw** to take it back.
+You get a notification under the bell when the author decides. To see the result and any reply, open **Your suggested edits** under the note's title. On a phone, select **More actions** first. Until the author decides, you can select **Withdraw** to take it back. If you later become the note's owner, select **Suggested edits** in the editor to withdraw it.
 
 You can suggest edits to text inside a single paragraph or list item, without formatting or links. For headings, tables, and code, leave a comment instead.
 

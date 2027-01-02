@@ -6410,7 +6410,7 @@ export const contract = {
         // バージョン番号をヘッダーで受け取り、本文を空の JSON で送らせるため、パスと本文を分けて受け取る
         inputStructure: 'detailed',
         summary: '提案を下書きに入れる',
-        description: `案の指す 1 か所だけを書き換えるか、案の関係を 1 つ付け、閉じた案（status が applied）と、書き換えたあとの下書きを返す。公開はしない。下書きの保存（PATCH /notes/{id}）と同じ扱いで、バージョン番号が上がり、自分の編集になる。If-Match に、確かめた下書きの version を付ける。なければ 428、下書きが変わっていれば 409 CONFLICT で data.current にいまの下書きを返す。ほかの人が編集している間は 409 NOTE_BEING_EDITED。案を出したあとで見出しか段落が変わり、直す所が決まらないか、関係の根拠の文がなくなったなどで付けられなければ 409 SUGGESTION_OUTDATED。相手のノートが公開し直されていても、根拠の文が残っていれば付ける。関係が上限まで付いていれば 422 TOO_MANY_RELATIONS。どれも何も書かない。もう下書きに入れた案に送り直すと、書き直さずに 200 でいまの下書きを返す。ほかの形で閉じた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。読者として自分が送った案は 403、ノートを非公開にしている間の読者の案は 409 NOTE_IS_PRIVATE。持ち主と共同編集者だけで、ほかの人・ゴミ箱のノート・ない案は 404。本文は Content-Type: application/json の空の JSON（{}）を送る。${WRITER_DECIDES}`,
+        description: `案の指す 1 か所だけを書き換えるか、案の関係を 1 つ付け、閉じた案（status が applied）と、書き換えたあとの下書きを返す。公開はしない。下書きの保存（PATCH /notes/{id}）と同じ扱いで、バージョン番号が上がり、自分の編集になる。If-Match に、確かめた下書きの version を付ける。なければ 428、下書きが変わっていれば 409 CONFLICT で data.current にいまの下書きを返す。ほかの人が編集している間は 409 NOTE_BEING_EDITED。案を出したあとで見出しか段落が変わり、直す所が決まらないか、関係の根拠の文がなくなったなどで付けられなければ 409 SUGGESTION_OUTDATED。相手のノートが公開し直されていても、根拠の文が残っていれば付ける。関係が上限まで付いていれば 422 TOO_MANY_RELATIONS。どれも何も書かない。もう下書きに入れた案に送り直すと、書き直さずに 200 でいまの下書きを返す。ほかの形で閉じた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。読者として自分が送った案は 403（取り下げは POST /notes/{id}/reader-suggestions/{suggestionId}/withdraw）、ノートを非公開にしている間の読者の案は 409 NOTE_IS_PRIVATE。持ち主と共同編集者だけで、ほかの人・ゴミ箱のノート・ない案は 404。本文は Content-Type: application/json の空の JSON（{}）を送る。${WRITER_DECIDES}`,
         tags: ['suggestions'],
       })
       .errors({
@@ -6441,7 +6441,7 @@ export const contract = {
         method: 'POST',
         path: '/notes/{id}/edit-suggestions/{suggestionId}/close',
         summary: '修正提案を下書きに入れずに閉じる',
-        description: `outcome が declined なら見送った、handled なら書き手が別の形で直したことにして、閉じた案を返す。下書きは変えないので、ほかの人が編集していてもできる。閉じると元に戻せない。見送るときは reply に返事を書け、出した側に見える。同じ outcome と reply で送り直すと 200 で同じ案を返し、ほかの形か返事で閉じた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。読者として自分が送った案は 403。持ち主と共同編集者だけで、ほかの人・ゴミ箱のノート・ない案は 404。${WRITER_DECIDES}`,
+        description: `outcome が declined なら見送った、handled なら書き手が別の形で直したことにして、閉じた案を返す。下書きは変えないので、ほかの人が編集していてもできる。閉じると元に戻せない。見送るときは reply に返事を書け、出した側に見える。同じ outcome と reply で送り直すと 200 で同じ案を返し、ほかの形か返事で閉じた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。読者として自分が送った案は 403（取り下げは POST /notes/{id}/reader-suggestions/{suggestionId}/withdraw）。持ち主と共同編集者だけで、ほかの人・ゴミ箱のノート・ない案は 404。${WRITER_DECIDES}`,
         tags: ['suggestions'],
       })
       .errors({

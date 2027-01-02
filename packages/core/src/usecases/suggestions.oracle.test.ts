@@ -1300,6 +1300,86 @@ oracleProperty({
   ],
 });
 
+/* ---------- 書ける人に見える案の片付け方 ---------- */
+
+const SENT_BY = {
+  '自分（読者として）': fromReader,
+  '自分のトークン（AI）': (userId: string) => ({ ...fromToken('t-9'), userId }),
+  自分が頼んだレビュー: fromReview,
+  ほかの読者: () => fromReader('u-9'),
+  'ほかの人のトークン（AI）': () => ({ ...fromToken('t-8'), userId: 'u-9' }),
+  ほかの人が頼んだレビュー: () => fromReview('u-9'),
+} as const;
+type SentBy = keyof typeof SENT_BY;
+/** 一覧に出た案を片付ける操作。下書きに入れるのは、いつでもできるとは限らないので数えない */
+const EXITS = {
+  見送る: async ({ deps }: ReturnType<typeof world>, viewer: SessionViewer) =>
+    (await closeSuggestion(deps, viewer, NOTE, 's-1', { outcome: 'declined', reply: null })).kind,
+  対応済みにする: async ({ deps }: ReturnType<typeof world>, viewer: SessionViewer) =>
+    (await closeSuggestion(deps, viewer, NOTE, 's-1', { outcome: 'handled', reply: null })).kind,
+  取り下げる: async ({ deps }: ReturnType<typeof world>, viewer: SessionViewer) =>
+    (await withdrawReaderSuggestion(deps, viewer, NOTE, 's-1')).kind,
+} as const;
+
+oracleProperty({
+  id: 'suggestion-exit',
+  owns: [
+    'src/usecases/suggestions.ts#withdrawReaderSuggestion',
+    'src/usecases/suggestions.ts#closeSuggestion',
+    'src/usecases/suggestions.ts#isOwn',
+  ],
+  law: {
+    statement:
+      '書ける人（持ち主と共同編集者）の一覧に出る開いている案には、だれが出したものでも、公開範囲によらず、その人ができる片付け方が 1 つ以上ある。自分が手で送った案なら取り下げ、ほかの案なら見送るか対応済みにする。',
+    authority: 'issue #698 の完了条件',
+    limits:
+      '非公開のノートに共同編集者はいない（非公開にすると外れる）ので、その組は除く。画面にその操作が出ることは、web の own-suggestion で確かめる。',
+  },
+  histories: (['持ち主', '共同編集者'] as const).flatMap((who) =>
+    (Object.keys(SENT_BY) as SentBy[]).flatMap((by) =>
+      (['public', 'restricted', 'private'] as const)
+        .filter((visibility) => who === '持ち主' || visibility !== 'private')
+        .flatMap((visibility) =>
+          [true, false].map((accepts) => ({ who, by, visibility, accepts })),
+        ),
+    ),
+  ),
+  label: ({ who, by, visibility, accepts }) =>
+    `${by}の案を${who}が ${visibility}${accepts ? '' : ' 受け付けない'}`,
+  model: ({ by }) => {
+    const mine = by === '自分（読者として）';
+    return { own: mine, ways: mine ? ['取り下げる'] : ['見送る', '対応済みにする'] };
+  },
+  driver: async ({ who, by, visibility, accepts }, observe) => {
+    const viewer = PEOPLE[who];
+    const fresh = () =>
+      world({ visibility, acceptsComments: accepts, published: { number: 1, body: START } }, [
+        suggested({ origin: SENT_BY[by](viewer.userId) }),
+      ]);
+    try {
+      const list = await listSuggestions(fresh().deps, viewer, NOTE, { withClosed: false });
+      const ways: string[] = [];
+      for (const [name, run] of Object.entries(EXITS)) {
+        const given = fresh();
+        const answer = await run(given, viewer);
+        if (answer === 'closed' && given.suggestions[0]?.status !== 'open') ways.push(name);
+      }
+      observe('片付け方', { own: list?.suggestions[0]?.own, ways });
+    } catch (error) {
+      observe('片付け方', String(error));
+    }
+  },
+  check: (_, trace, model) => differs('片付け方', '片付けられる', trace[0]?.value, model) ?? pass,
+  calibrations: [
+    {
+      name: '自分が送った案を片付けられない',
+      history: { enumerated: '自分（読者として）の案を持ち主が public' },
+      law: '片付けられる',
+      corrupt: () => [{ checkpoint: '片付け方', value: { own: true, ways: [] } }],
+    },
+  ],
+});
+
 /* ---------- 読者からの修正提案 ---------- */
 
 const READ = { exact: 'をを', prefix: '手順\nこれ', suffix: '使う' };
