@@ -27,7 +27,10 @@ export type PeerReviewState =
   | { kind: 'confirmed'; at: Date }
   | { kind: 'canceled'; at: Date; confirmedAt: Date | null };
 
-/** 頼んだときの下書きの写し。ノートとバージョン番号で 1 つで、作ったら書き換えない */
+/**
+ * 頼んだときの下書きの写し。1 回に頼んだ人の全員で 1 つで、作ったら書き換えない。
+ * 同じバージョンでも、別に頼んだときは使い回さない。リンク先と見せてよいファイルは、だれがいつ頼んだかで変わるため
+ */
 export interface ReviewManuscript {
   id: string;
   noteId: string;

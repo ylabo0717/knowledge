@@ -200,19 +200,20 @@ export function describePeerReviewRepository(
         );
       });
 
-      it('同じ版の原稿がもうあれば、新しい中身を捨ててそれを使う。ほかの版とほかのノートの原稿とは分ける', async () => {
+      it('同じ版でも、別に頼めば別の原稿にし、リンク先と見せるファイルを混ぜない', async () => {
         const s = await setup();
-        const first = await s.askOne(s.alice, { attachmentIds: [uuidV7Ids.newId()] });
-        const second = await s.askOne(s.bob, { minute: 3, title: '別の題', body: '別の本文' });
-        expect(second).toMatchObject({ manuscriptId: first.manuscriptId, createdAt: at(3) });
-        expect(await s.repository.findManuscript(first.manuscriptId)).toMatchObject({
-          ...{ title: TITLE, body: BODY },
-        });
-        const others = [
-          await s.askOne(s.alice, { version: 1, body: '1 の本文' }),
-          await s.askOne(s.alice, { to: await s.newNote() }),
-        ];
-        expect(new Set([first, ...others].map(({ manuscriptId }) => manuscriptId)).size).toBe(3);
+        const [file, another] = [uuidV7Ids.newId(), uuidV7Ids.newId()];
+        const first = await s.askOne(s.alice, { html: '<p>前</p>', attachmentIds: [file] });
+        const second = await s.askOne(s.bob, { html: '<p>後</p>', attachmentIds: [another] });
+        for (const [review, html] of [
+          [first, '<p>前</p>'],
+          [second, '<p>後</p>'],
+        ] as const) {
+          expect(await s.repository.findManuscript(review.manuscriptId)).toMatchObject({ html });
+        }
+        const sharing = async (id: string, reviewer: string) =>
+          (await s.repository.listSharing(id, reviewer)).length;
+        expect([await sharing(file, s.bob), await sharing(another, s.bob)]).toEqual([0, 1]);
       });
 
       it('取り消した人には、同じ版をまた頼める。前の持ち主の依頼が残っていても、新しい持ち主が頼める', async () => {

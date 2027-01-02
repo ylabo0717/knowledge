@@ -6973,7 +6973,7 @@ export const contract = {
         inputStructure: 'detailed',
         successStatus: 201,
         summary: '確認を頼まれた原稿への、コメントか修正提案',
-        description: `原稿への案を書き手に 1 件返し、返した案を返す。下書きも原稿も変えない。下書きに入れるかは、書き手が 1 件ずつ決める。コメントなら reason だけ（文を指すなら original も）、修正提案なら original と replacement を送る。original は、around を付ければ画面に出ている文字、省けば原稿の Markdown のとおりの文で、原稿のどこにもなければ 422 TEXT_NOT_FOUND。コードや表の中、装飾をまたぐ所など、文字だけを替えられない所への修正提案も預かり、書き手が自分で直す。ノートの公開範囲とコメントを受け付けるかによらず送れ、確認済みにしたあとでも送れる。この依頼で同じ案をもう返していれば、新しく作らずにそれを返すので、送り直しても増えない（status が declined なら見送られた案）。取り下げた案は、また送れる。まだ決まっていない案は、1 つのノートで、頼まれた人の合計 ${OPEN_SUGGESTIONS_MAX} 件まで。案を返しても、確認済みにはならない。トークンにはスコープ notes:suggest が要り、AI からの案として書き手に見せる。${PEER_REVIEW_READER}`,
+        description: `原稿への案を書き手に 1 件返し、返した案を返す。下書きも原稿も変えない。下書きに入れるかは、書き手が 1 件ずつ決める。コメントなら reason だけ（文を指すなら original も）、修正提案なら original と replacement を送る。original は、around を付ければ画面に出ている文字、省けば原稿の Markdown のとおりの文で、原稿のどこにもなければ 422 TEXT_NOT_FOUND。コードや表の中、装飾をまたぐ所など、文字だけを替えられない所への修正提案も預かり、書き手が自分で直す。ノートの公開範囲とコメントを受け付けるかによらず送れ、確認済みにしたあとでも送れる。この依頼で、コメント（reason）まで同じ案をもう返していれば、新しく作らずにそれを返すので、送り直しても増えない（status が declined なら見送られた案）。取り下げた案は、また送れる。まだ決まっていない案は、1 つのノートで、頼まれた人の合計 ${OPEN_SUGGESTIONS_MAX} 件まで。案を返しても、確認済みにはならない。トークンにはスコープ notes:suggest が要り、AI からの案として書き手に見せる。${PEER_REVIEW_READER}`,
         tags: ['suggestions'],
       })
       .errors({

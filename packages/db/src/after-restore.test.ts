@@ -152,18 +152,13 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
     await addUser(sql, ALICE, 'alice');
     await addUser(sql, BOB, 'bob');
     await sql`insert into peer_review_manuscripts (id, note_id, version, title, body, html) values (${uuid(30)}, ${uuid(20)}, 1, '題', '本文', '')`;
-    const rows = [
-      { id: uuid(31), confirmed_at: null, canceled_at: null },
-      { id: uuid(32), confirmed_at: LONG_AGO, canceled_at: null },
-      { id: uuid(33), confirmed_at: LONG_AGO, canceled_at: LONG_AGO },
-    ].map((row, i) => ({
-      ...row,
-      manuscript_id: uuid(30),
-      owner_id: ALICE,
-      // 取り消していない依頼は、同じ人に 1 つだけ
-      reviewer_id: i === 0 ? CAROL : BOB,
-    }));
     await addUser(sql, CAROL, 'carol');
+    await addUser(sql, uuid(34), 'dave');
+    const rows = [
+      { id: uuid(31), reviewer_id: BOB, confirmed_at: null, canceled_at: null },
+      { id: uuid(32), reviewer_id: CAROL, confirmed_at: LONG_AGO, canceled_at: null },
+      { id: uuid(33), reviewer_id: uuid(34), confirmed_at: LONG_AGO, canceled_at: LONG_AGO },
+    ].map((row) => ({ ...row, manuscript_id: uuid(30), owner_id: ALICE }));
     await sql`insert into peer_reviews ${sql(rows)}`;
 
     expect(await run(null, '2027-01-02T00:00:00Z')).toMatchObject({

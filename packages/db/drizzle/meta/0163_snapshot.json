@@ -1,5 +1,5 @@
 {
-  "id": "da518179-11a0-4fdb-8583-0b34b8bc4450",
+  "id": "0b96da64-ccb2-440d-91b0-a793221d1464",
   "prevId": "aaae72cd-cc4f-49de-b9b3-45522570d1b2",
   "version": "7",
   "dialect": "postgresql",
@@ -4411,23 +4411,17 @@
         }
       },
       "indexes": {
-        "peer_review_manuscripts_version": {
-          "name": "peer_review_manuscripts_version",
+        "peer_review_manuscripts_note": {
+          "name": "peer_review_manuscripts_note",
           "columns": [
             {
               "expression": "note_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
-            },
-            {
-              "expression": "version",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
             }
           ],
-          "isUnique": true,
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -4495,8 +4489,8 @@
         }
       },
       "indexes": {
-        "peer_reviews_active": {
-          "name": "peer_reviews_active",
+        "peer_reviews_manuscript_reviewer": {
+          "name": "peer_reviews_manuscript_reviewer",
           "columns": [
             {
               "expression": "manuscript_id",
@@ -4509,31 +4503,9 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
-            },
-            {
-              "expression": "owner_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
             }
           ],
           "isUnique": true,
-          "where": "canceled_at is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "peer_reviews_manuscript": {
-          "name": "peer_reviews_manuscript",
-          "columns": [
-            {
-              "expression": "manuscript_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}

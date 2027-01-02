@@ -187,13 +187,9 @@ function world(
       const decided = decide(locked(), active());
       if ('kind' in decided) return decided;
       const { attachmentIds, ...fresh } = (decided as NewPeerReviews).manuscript;
-      let used = manuscripts.find(({ version }) => version === fresh.version);
-      if (used === undefined) {
-        used = { ...fresh, noteId: NOTE };
-        manuscripts.push(used);
-        shared.set(used.id, attachmentIds);
-      }
-      const { id: manuscriptId, version } = used;
+      manuscripts.push({ ...fresh, noteId: NOTE });
+      shared.set(fresh.id, attachmentIds);
+      const { id: manuscriptId, version } = fresh;
       const { ownerId, message, createdAt, reviewers } = decided as NewPeerReviews;
       const added = reviewers.map(({ id, userId }) =>
         reviewBy(id, {
@@ -907,7 +903,7 @@ oracleProperty({
         });
         return;
       }
-      const made = w.manuscripts.find(({ version }) => version === 5);
+      const made = w.manuscripts.find(({ id }) => id === added[0]?.manuscriptId);
       if (added.length > 0 && (made?.body !== body || made.title !== '題5')) {
         throw new Error('頼んだときの題と本文を写していない');
       }
@@ -1311,7 +1307,14 @@ const PROPOSALS: Record<string, Proposal> = {
     as: remark('\uFFFF', 'x'),
   },
 };
-const AGAIN = ['1 回', '同じ案を続けて', '取り下げてから同じ案', '見送られてから同じ案'] as const;
+const ANOTHER_REASON = '動かないので直してください';
+const AGAIN = [
+  '1 回',
+  '同じ案を続けて',
+  '取り下げてから同じ案',
+  '見送られてから同じ案',
+  '見送られてからコメントを変えて',
+] as const;
 interface Sending {
   name: string;
   again: (typeof AGAIN)[number];
@@ -1331,7 +1334,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      '頼まれた人の案は、原稿の 1 か所の文字だけを替えられるときは修正提案に、ほかは書かれたとおりの文の指摘にして、どちらも書き手に届ける。原稿のどこにもないと分かる文への案と、読んだとおりと違う文になる字の入った案だけを断る。同じ案を続けて送っても 1 つだけ残り、見送られた案は出し直しても見送られたまま。取り下げた案は、また送れる。どのトークンからでも、送ったのが AI だと分かる。',
+      '頼まれた人の案は、原稿の 1 か所の文字だけを替えられるときは修正提案に、ほかは書かれたとおりの文の指摘にして、どちらも書き手に届ける。原稿のどこにもないと分かる文への案と、読んだとおりと違う文になる字の入った案だけを断る。同じ案を続けて送っても 1 つだけ残り、コメントを変えて送り直せば、そのコメントも届く。見送られた案は出し直しても見送られたまま。取り下げた案は、また送れる。どのトークンからでも、送ったのが AI だと分かる。',
     authority:
       'issue #235（コメントと修正提案を返す）。コードの直しを断らないのは、手順の記事のコードを直す案が主な使い方だから',
     limits: `${Object.keys(PROPOSALS).length} 種類の案。段落の読み取りは packages/adapters の例で確かめる。`,
@@ -1360,6 +1363,11 @@ oracleProperty({
         return { answers: ['saved 0', 'saved 1'], rows: [row('withdrawn'), row('open')] };
       case '見送られてから同じ案':
         return { answers: ['saved 0', 'saved 0'], rows: [row('declined')] };
+      case '見送られてからコメントを変えて':
+        return {
+          answers: ['saved 0', 'saved 1'],
+          rows: [row('declined'), { ...row('open'), reason: ANOTHER_REASON }],
+        };
     }
   },
   driver: async ({ name, again, by }, observe) => {
@@ -1368,8 +1376,8 @@ oracleProperty({
     const w = world({}, [reviewBy('p-1')], [], [manuscript(5, body)]);
     const viewer: Viewer = by === '画面' ? reviewer : token('u-reviewer');
     const input = { ...COMMENT, ...proposal?.input };
-    const send = async () => {
-      const result = await suggestOnManuscript(w.deps, viewer, 'p-1', input);
+    const send = async (reason = input.reason) => {
+      const result = await suggestOnManuscript(w.deps, viewer, 'p-1', { ...input, reason });
       if (result.kind !== 'saved') return result.kind;
       return `saved ${w.suggestions.findIndex(({ id }) => id === result.suggestion.id)}`;
     };
@@ -1379,10 +1387,11 @@ oracleProperty({
       if (again === '取り下げてから同じ案' && first !== undefined) {
         await withdrawPeerSuggestion(w.deps, viewer, 'p-1', first.id);
       }
-      if (again === '見送られてから同じ案' && first !== undefined) {
+      if (again.startsWith('見送られてから') && first !== undefined) {
         await closeSuggestion(w.deps, owner, NOTE, first.id, { outcome: 'declined', reply: null });
       }
-      if (again !== '1 回') answers.push(await send());
+      if (again === '見送られてからコメントを変えて') answers.push(await send(ANOTHER_REASON));
+      else if (again !== '1 回') answers.push(await send());
       observe('結果', {
         answers,
         rows: w.suggestions.map(({ origin, ...saved }) => ({

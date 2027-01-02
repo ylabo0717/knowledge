@@ -51,16 +51,10 @@ export class MemoryPeerReviewRepository implements PeerReviewRepository {
     );
     if ('kind' in decided) return decided;
     const { manuscript, ownerId, message, createdAt, reviewers } = decided;
-    let used = this.manuscripts.find(
-      (m) => m.noteId === noteId && m.version === manuscript.version,
-    );
-    if (used === undefined) {
-      used = structuredClone({ ...manuscript, noteId });
-      this.manuscripts.push(used);
-    }
+    this.manuscripts.push(structuredClone({ ...manuscript, noteId }));
     const added = reviewers.map(
       ({ id, userId }): PeerReviewRow => ({
-        ...{ id, manuscriptId: used.id, ownerId, reviewerId: userId, message, createdAt },
+        ...{ id, manuscriptId: manuscript.id, ownerId, reviewerId: userId, message, createdAt },
         state: { kind: 'requested' },
       }),
     );

@@ -182,20 +182,19 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     });
   });
 
-  it('同じ原稿への、取り消していない同じ人の依頼を 2 つ残す書き込みは、DB が断る', async () => {
+  it('同じ原稿への同じ人の依頼を 2 つ残す書き込みは、DB が断る', async () => {
     const [ownerId, reviewerId] = [await insertUser(), await insertUser()];
     const manuscript = { id: uuidV7Ids.newId(), noteId: uuidV7Ids.newId(), version: 0 };
     await testDb.db
       .insert(schema.peerReviewManuscripts)
       .values({ ...manuscript, title: '', body: '', html: '' });
-    const insert = (canceledAt: Date | null) =>
+    const insert = () =>
       testDb.db.insert(schema.peerReviews).values({
-        ...{ id: uuidV7Ids.newId(), manuscriptId: manuscript.id, ownerId, reviewerId, canceledAt },
+        ...{ id: uuidV7Ids.newId(), manuscriptId: manuscript.id, ownerId, reviewerId },
       });
-    await insert(null);
-    await insert(at);
-    await expect(insert(null)).rejects.toMatchObject({
-      cause: { constraint_name: 'peer_reviews_active' },
+    await insert();
+    await expect(insert()).rejects.toMatchObject({
+      cause: { constraint_name: 'peer_reviews_manuscript_reviewer' },
     });
   });
 });

@@ -116,8 +116,15 @@ export class PostgresPeerReviewRepository implements PeerReviewRepository {
       const active = note ? await select(tx, and(inNote(noteId), isActive)).orderBy(...newest) : [];
       const decided = decide(note, active.map(toReview));
       if ('kind' in decided) return decided;
-      const { manuscript, ownerId, message, createdAt, reviewers: asked } = decided;
-      const manuscriptId = await findOrInsertManuscript(tx, noteId, manuscript);
+      const { ownerId, message, createdAt, reviewers: asked } = decided;
+      const { attachmentIds, ...manuscript } = decided.manuscript;
+      const manuscriptId = manuscript.id;
+      await tx.insert(peerReviewManuscripts).values({ ...manuscript, noteId });
+      if (attachmentIds.length > 0) {
+        await tx
+          .insert(peerReviewAttachments)
+          .values(attachmentIds.map((attachmentId) => ({ manuscriptId, attachmentId })));
+      }
       const ids = asked.map(({ id }) => id);
       await tx.insert(peerReviews).values(
         asked.map(({ id, userId: reviewerId }) => ({
@@ -318,24 +325,4 @@ async function lock(
     of: peerReviews,
   });
   return { note, review: row ? toReview(row) : null };
-}
-
-/** この版の原稿の ID。まだなければ、見せるファイルと一緒に足す。ノートの行をロックしてから呼ぶ */
-async function findOrInsertManuscript(
-  tx: Tx,
-  noteId: string,
-  { attachmentIds, ...manuscript }: NewPeerReviews['manuscript'],
-): Promise<string> {
-  const [found] = await tx
-    .select({ id: peerReviewManuscripts.id })
-    .from(peerReviewManuscripts)
-    .where(and(inNote(noteId), eq(peerReviewManuscripts.version, manuscript.version)));
-  if (found !== undefined) return found.id;
-  await tx.insert(peerReviewManuscripts).values({ ...manuscript, noteId });
-  if (attachmentIds.length > 0) {
-    await tx
-      .insert(peerReviewAttachments)
-      .values(attachmentIds.map((attachmentId) => ({ manuscriptId: manuscript.id, attachmentId })));
-  }
-  return manuscript.id;
 }

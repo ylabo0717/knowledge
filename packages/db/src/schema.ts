@@ -1316,7 +1316,7 @@ export const noteReviews = pgTable(
 );
 
 /**
- * 書き手が人に確認を頼んだ原稿。頼んだときの下書きの写しで、作ったら書き換えない。同じ版を何人に頼んでも 1 つ。
+ * 書き手が人に確認を頼んだ原稿。頼んだときの下書きの写しで、1 回に頼んだ人の全員で 1 つ。作ったら書き換えない。
  * ノートはほかのモジュールのものなので外部キーにせず、完全に消したときのイベントで消す
  */
 export const peerReviewManuscripts = pgTable(
@@ -1332,7 +1332,7 @@ export const peerReviewManuscripts = pgTable(
     /** 頼んだときに変換した HTML */
     html: text('html').notNull(),
   },
-  (t) => [uniqueIndex('peer_review_manuscripts_version').on(t.noteId, t.version)],
+  (t) => [index('peer_review_manuscripts_note').on(t.noteId)],
 );
 
 /**
@@ -1375,12 +1375,7 @@ export const peerReviews = pgTable(
     canceledAt: timestamp('canceled_at', { withTimezone: true }),
   },
   (t) => [
-    // 同時に 2 回頼んでも、同じ人への同じ版の依頼を 2 つ残さない。引き継ぐ前の持ち主の依頼は、見えなくても残っているので分ける
-    uniqueIndex('peer_reviews_active')
-      .on(t.manuscriptId, t.reviewerId, t.ownerId)
-      .where(sql`canceled_at is null`),
-    // 取り消したものも引く、書き手の一覧と、原稿を消すとき
-    index('peer_reviews_manuscript').on(t.manuscriptId),
+    uniqueIndex('peer_reviews_manuscript_reviewer').on(t.manuscriptId, t.reviewerId),
     index('peer_reviews_received').on(t.reviewerId, t.createdAt).where(sql`canceled_at is null`),
     check('peer_reviews_other', sql`${t.reviewerId} <> ${t.ownerId}`),
   ],

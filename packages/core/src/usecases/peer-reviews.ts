@@ -370,7 +370,7 @@ export type SuggestOnManuscriptResult =
 /**
  * 原稿へのコメントか修正提案を、書き手に 1 件返す（POST /peer-reviews/{reviewId}/suggestions）。下書きは変えない。
  * 公開の有無・公開範囲・コメントを受け付けるかは問わない（書き手が頼んだので）。確認済みにしたあとでも返せる。
- * 同じ案が取り下げのほかの形で残っていれば、新しく作らずにそれを返す
+ * コメントまで同じ案が取り下げのほかの形で残っていれば、新しく作らずにそれを返す
  */
 export async function suggestOnManuscript(
   deps: Pick<PeerReviewDeps, 'peerReviews' | 'markdown' | 'ids' | 'clock'>,

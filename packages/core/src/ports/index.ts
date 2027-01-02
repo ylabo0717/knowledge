@@ -1848,7 +1848,7 @@ export interface LockedPeerReview extends ExistingSuggestions {
 export interface PeerReviewRepository {
   /**
    * ノートの行をロックし、そのノート（なければ null）と、取り消していない依頼を渡して decide に決めさせる。
-   * NewPeerReviews なら、原稿と依頼を足し、足した依頼を、順を決めずに返す。同じノートの同じ version の原稿がもうあれば、それを使う。
+   * NewPeerReviews なら、原稿と依頼を足し、足した依頼を、順を決めずに返す。
    * ほかなら何も書かずにそれを返す。足した依頼ごとに peer_review.requested を、同じトランザクションで記録する
    */
   create<R extends { kind: string }>(

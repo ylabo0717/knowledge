@@ -115,8 +115,9 @@ export const alreadySent = (
     ({ origin, status, reason: other }) =>
       isSameSender(origin, sender) &&
       status !== 'withdrawn' &&
-      // 何も指さない指摘は、中身だけでは見分けられない
-      (content.kind !== 'remark' || other === reason) &&
+      // 何も指さない指摘は、中身だけでは見分けられない。原稿の確認を頼んだ人の案は、あとから理由を添えて送り直すことがあり、
+      // 前の案を返すと、書いたコメントが届かない
+      ((content.kind !== 'remark' && sender.kind !== 'peer') || other === reason) &&
       // ここまで来た関係は下書きに付いていないので、反映した案は、書き手があとで外したもの。預かったと答えず、新しい案にする
       !(content.kind === 'relation' && status === 'applied'),
   );
