@@ -7,7 +7,8 @@ shots('edit-and-delete', async ({ page, main, t, sample, publish, shoot }) => {
   await page.setViewportSize({ width: 900, height: 740 });
   await page.goto(`/notes/${id}`);
   await shoot('read', page.locator('body'), [
-    main.getByRole('link', { name: t.Note.edit }),
+    // 本文の下にも同じ名前のリンクがある
+    main.getByRole('link', { name: t.Note.edit }).first(),
     main.getByRole('link', { name: t.Note.history }),
   ]);
 
