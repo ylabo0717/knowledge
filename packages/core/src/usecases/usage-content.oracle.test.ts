@@ -97,7 +97,11 @@ const depsOf = ({ written, counted }: Input) => ({
           ? [
               [
                 from,
-                { reads: 1, tags: counted.map((key, i) => ({ key: tagKey(key), reads: 10 - i })) },
+                {
+                  reads: 1,
+                  notes: 1,
+                  tags: counted.map((key, i) => ({ key: tagKey(key), reads: 10 - i })),
+                },
               ],
             ]
           : [],

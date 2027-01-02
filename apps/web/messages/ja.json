@@ -4377,11 +4377,55 @@
       "minSec": "{minutes} 分 {rest} 秒"
     }
   },
+  "UsageTrend": {
+    "title": "{name}の推移",
+    "name": {
+      "active_users": "使った人",
+      "readers": "読んだ人",
+      "publishers": "公開した人",
+      "frequency": "使う頻度（WAU/MAU）",
+      "viewing_time": "1 回の滞留時間",
+      "quests": "探しものが見つかった割合",
+      "stumbled_readers": "つまずいた人",
+      "published_notes": "公開したノート",
+      "publish_checks": "確認から公開まで進んだ割合",
+      "well_read_notes": "3 人以上に読まれた割合",
+      "read_notes": "読まれたノート",
+      "reads": "読まれた数",
+      "likes": "いいね"
+    },
+    "note": {
+      "active_users": "このサービスを開いただけの人も含む。同じ人は棒ごとに 1 人と数える",
+      "readers": "ほかの人のノートを読んだ人。同じ人は棒ごとに 1 人と数える",
+      "publishers": "ノートを新しく公開した人。同じ人は棒ごとに 1 人と数える",
+      "frequency": "28 日に使った人のうち、1 週間・平日 1 日あたりに使った人の割合",
+      "viewing_time": "ノートを 1 回開いて、実際に見ていた時間の平均。縦の軸は秒",
+      "quests": "探しもののうち、最後に結果からノートを開いた割合",
+      "stumbled_readers": "読む・探す・反応するときに、思ったとおりに進めなかった人。同じ人は棒ごとに 1 人と数える",
+      "published_notes": "新しく公開したノート。公開し直しは数えない",
+      "publish_checks": "公開の確認を開いた新しいノートのうち、7 日のうちに公開した割合。7 日を追い終わった分までを示す",
+      "well_read_notes": "新しく公開したノートのうち、7 日のうちに 3 人以上に読まれた割合。7 日を追い終わった分までを示す",
+      "read_notes": "はじめて読んだ人がいるノート。同じノートは棒ごとに 1 件と数える",
+      "reads": "同じ人はノートごとに、はじめて読んだときの 1 回だけ数える",
+      "likes": "ほかの人が付けたいいね。取り消したものは数えない"
+    },
+    "used": "前の期間も使った",
+    "published": "前の期間も公開した",
+    "returning": "しばらくぶり",
+    "first": "はじめて",
+    "weekly": "週（WAU/MAU）",
+    "daily": "平日の 1 日（DAU/MAU）",
+    "notes": "{count}件",
+    "reads": "{count}回",
+    "likes": "{count}件",
+    "empty": "記録はまだありません。"
+  },
   "UsageCharts": {
     "ongoing": "{label}（途中）",
     "recordsMissing": "{label}（一部の記録なし）",
     "beyondRange": "{label}（選んだ期間の外も含む）",
     "showTable": "表で見る",
+    "rateOf": "{rate}（{of}件のうち）",
     "people": "{count}人"
   },
   "UsageParts": {
@@ -4397,7 +4441,7 @@
     "units": "推移の単位",
     "previous": "前の期間",
     "next": "次の期間",
-    "unitsHelp": "期間の始まりや終わりが週や月の途中なら、その週や月の全体を数えます。今日の分も含みます。",
+    "unitsHelp": "期間の始まりや終わりが週や月の途中なら、その週や月の全体を数えます。まだ終わっていなければ、今日の分までを数えます。",
     "lengths": "期間の長さ",
     "days": "{days} 日",
     "oneYear": "1 年",
@@ -4427,19 +4471,6 @@
     }
   },
   "UsageOverall": {
-    "growth": {
-      "title": "使う人は増えて、続いているか",
-      "note": "このサービスを開いただけの人も含む。同じ人は期間ごとに 1 人と数える",
-      "continuing": "前の期間も使った",
-      "returning": "しばらくぶり",
-      "first": "はじめて"
-    },
-    "frequency": {
-      "title": "ふだんから使われているか",
-      "note": "28 日に使った人のうち、1 週間・平日 1 日あたりに使った人の割合",
-      "weekly": "週（WAU/MAU）",
-      "daily": "平日の 1 日（DAU/MAU）"
-    },
     "cohorts": {
       "title": "定着率は上がっているか",
       "note": "登録した月ごとの、そのあとの月にも使った人の割合。縦に見ると、最近の人ほど残っているかが分かる",
@@ -4447,13 +4478,11 @@
       "empty": "登録の翌月が終わると表示されます。"
     },
     "used": {
-      "label": "使った人",
       "share": "登録した {people}人の {percent}",
       "shareCompared": "登録した {people}人の {percent}。前の期間より {diff}人",
       "count": "{count}人"
     },
     "rate": {
-      "label": "使う頻度（WAU/MAU）",
       "daily": "DAU/MAU は {daily}",
       "help": "28 日に使った人のうち、1 週間あたりに使った人の割合です。DAU/MAU は平日 1 日あたりの割合です。選んだ期間の長さによらず、期間の終わりまでの 28 日で計算します。"
     },
@@ -4499,13 +4528,11 @@
       "week": "{week}週後"
     },
     "readers": {
-      "label": "読んだ人",
       "count": "{count}人",
       "share": "使った人の {percent}",
       "shareCompared": "使った人の {percent}。前の期間より {diff}人"
     },
     "publishers": {
-      "label": "公開した人",
       "count": "{count}人",
       "share": "使った人の {percent}",
       "shareCompared": "使った人の {percent}。前の期間より {diff}人"
@@ -4518,30 +4545,21 @@
       "title": "どこでつまずくか",
       "note": "思ったとおりに進めなかったこと。書く操作は含めない"
     },
-    "foundRate": {
-      "title": "見つかる割合は上がっているか",
-      "note": "探しもののうち、最後に結果からノートを開いた割合",
-      "found": "見つかった"
-    },
     "perPerson": "1 人がどれだけ読んでいるか",
     "features": "読んだあとの機能は使われているか",
     "readers": {
-      "label": "読んだ人",
       "count": "{count}人",
       "share": "使った人の {percent}",
       "shareCompared": "使った人の {percent}。前の期間より {diff}人"
     },
     "time": {
-      "label": "1 ノートの滞留時間",
       "average": "平均",
       "averageAndCount": "平均。1 人が読んだのは {count}件"
     },
     "found": {
-      "label": "探しものが見つかった",
       "ratio": "{all}件のうち {found}件"
     },
     "stumbled": {
-      "label": "つまずいた人",
       "count": "{count}人",
       "compared": "前の期間より {diff}人"
     },
@@ -4589,13 +4607,6 @@
     "wordsNotKept": "検索した言葉を記録しない設定のため、表示されません。"
   },
   "UsageWrite": {
-    "growth": {
-      "title": "書く人は増えて、続いているか",
-      "note": "ノートを新しく公開した人",
-      "continuing": "前の期間も公開した",
-      "returning": "しばらくぶり",
-      "first": "はじめて"
-    },
     "perPerson": "1 人がどれだけ書いているか",
     "stumbles": {
       "title": "書く人は、どこでつまずくか",
@@ -4609,22 +4620,18 @@
     },
     "features": "書く機能は使われているか",
     "publishers": {
-      "label": "公開した人",
       "count": "{count}人",
       "share": "使った人の {percent}",
       "shareCompared": "使った人の {percent}。前の期間より {diff}人"
     },
     "published": {
-      "label": "公開したノート",
       "count": "{count}件",
       "perPerson": "1 人あたり {count}件"
     },
     "checked": {
-      "label": "確認から公開まで進んだ",
       "ratio": "{all}件のうち {published}件"
     },
     "readBy": {
-      "label": "3 人以上に読まれた",
       "period": "公開から 7 日のうち",
       "periodCompared": "公開から 7 日のうち。前の期間は {percent}"
     },
@@ -4655,26 +4662,18 @@
     "themes": {
       "title": "どのテーマが人気か",
       "note": "推移は、その期間の中で増えたか減ったか",
+      "noteTimedSince": "推移は、その期間の中で増えたか減ったか。滞留時間は {since}からの記録",
       "empty": "タグの付いたノートがありません。"
     },
     "readNotes": {
-      "label": "読まれたノート",
       "count": "{count}件",
       "share": "公開中の {published}件の {percent}"
     },
     "reads": {
-      "label": "読まれた数",
       "count": "{count}回",
-      "rule": "同じ人はノートごとに 1 回",
-      "ruleCompared": "同じ人はノートごとに 1 回。前の期間より {diff}回"
-    },
-    "time": {
-      "label": "1 回の滞留時間",
-      "compared": "前の期間より {diff} 秒",
-      "since": "{since}からの記録"
+      "compared": "前の期間より {diff}回"
     },
     "likes": {
-      "label": "いいね",
       "count": "{count}件",
       "compared": "前の期間より {diff}件"
     },

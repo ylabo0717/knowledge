@@ -91,7 +91,8 @@ export interface Column {
   title?: string;
   /** 数がそろっていない理由。棒を薄くして、名前に印を添える */
   partial?: PartialReason | undefined;
-  values: number[];
+  /** 積む値。分からなければ null */
+  values: (number | null)[];
 }
 
 /** 吹き出しと表に出す期間の名前。数がそろっていない期間には印を添える */
@@ -101,21 +102,26 @@ const fullTitle = (
 ) => (partial ? t(partial, { label: title ?? label }) : (title ?? label));
 
 /**
- * 人数の棒を積んだグラフ。棒の上に合計を出す。列が多いときは、数と名前を間引き（吹き出しと表では全部読める）、狭い画面では横に送る。
+ * 棒を積んだグラフ。棒の上に合計を出す。列が多いときは、数と名前を間引き（吹き出しと表では全部読める）、狭い画面では横に送る。
  * 読み上げには、グラフの代わりに下の表を使う
  */
 export function StackedColumns({
   names,
   columns,
+  format: given,
   slim = false,
 }: {
   names: readonly string[];
   columns: Column[];
+  /** 値の書き方（「3件」など）。省けば人数 */
+  format?: (value: number) => string;
   /** 時間の推移のように、棒を細くする */
   slim?: boolean;
 }) {
   const t = useTranslations('UsageCharts');
-  const total = (c: Column) => c.values.reduce((sum, v) => sum + v, 0);
+  const total = (c: Column) => c.values.reduce<number>((sum, v) => sum + (v ?? 0), 0);
+  const format = given ?? ((count: number) => t('people', { count }));
+  const text = (value: number | null | undefined) => (value == null ? '−' : format(value));
   const top = axisMax(columns.map(total));
   return (
     <figure className="m-0 mt-3">
@@ -132,14 +138,16 @@ export function StackedColumns({
               className="group relative flex h-full min-w-0 flex-1 flex-col items-center justify-end"
             >
               {(!slim || columns.length <= 14) && (
-                <span className="font-bold text-label tabular-nums">{total(c)}</span>
+                <span className="font-bold text-label tabular-nums">
+                  {c.values.every((v) => v === null) ? '−' : total(c)}
+                </span>
               )}
               <div
                 className={`relative flex ${slim ? 'w-3/5 max-w-6' : 'w-7/10 max-w-24'} flex-col-reverse gap-0.5 ${c.partial ? 'opacity-50' : ''}`}
                 style={{ height: `${(total(c) / top) * 100}%` }}
               >
                 {c.values.map((value, j) =>
-                  value === 0 ? null : (
+                  !value ? null : (
                     <div
                       key={names[j]}
                       className={`${FILLS[j]} min-h-0.5`}
@@ -152,7 +160,7 @@ export function StackedColumns({
                 <b>{fullTitle(c, t)}</b>
                 {names.map((name, j) => (
                   <span key={name} className="block">
-                    {name} {t('people', { count: c.values[j] ?? 0 })}
+                    {name} {text(c.values[j])}
                   </span>
                 ))}
               </Tip>
@@ -177,7 +185,7 @@ export function StackedColumns({
         rows={columns.map((c) => ({
           key: c.key,
           name: fullTitle(c, t),
-          cells: c.values.map((v) => t('people', { count: v })),
+          cells: c.values.map(text),
         }))}
       />
     </figure>
@@ -235,6 +243,8 @@ export interface RatePoint {
   title?: string;
   partial?: PartialReason | undefined;
   rates: (number | null)[];
+  /** 割合の割る数。少ない件数での 100% を読み違えないよう、吹き出しと表に添える */
+  of?: number;
 }
 
 /** 割合の推移の折れ線。縦の軸は 0〜100%。値のない点は線をつながない */
@@ -243,6 +253,8 @@ export function RateLines({ names, points }: { names: readonly string[]; points:
   /** 点は列の真ん中に置く */
   const x = (i: number) => ((i + 0.5) / points.length) * 100;
   const text = (rate: number | null) => (rate === null ? '−' : `${Math.round(rate * 100)}%`);
+  const full = ({ of }: RatePoint, rate: number | null) =>
+    rate === null || of === undefined ? text(rate) : t('rateOf', { rate: text(rate), of });
   return (
     <figure className="m-0 mt-3">
       {names.length > 1 && <Legend names={names} line />}
@@ -293,7 +305,7 @@ export function RateLines({ names, points }: { names: readonly string[]; points:
                   <b>{fullTitle(p, t)}</b>
                   {names.map((name, j) => (
                     <span key={name} className="block">
-                      {name} {text(p.rates[j] ?? null)}
+                      {name} {full(p, p.rates[j] ?? null)}
                     </span>
                   ))}
                 </Tip>
@@ -310,7 +322,7 @@ export function RateLines({ names, points }: { names: readonly string[]; points:
         rows={points.map((p) => ({
           key: p.key,
           name: fullTitle(p, t),
-          cells: p.rates.map(text),
+          cells: p.rates.map((rate) => full(p, rate)),
         }))}
       />
     </figure>

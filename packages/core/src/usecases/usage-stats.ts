@@ -13,9 +13,12 @@ import {
   earlierDay,
   FOLLOW_WEEKS,
   inBin,
+  isReadingStumble,
+  KEPT_WITH_NOTES,
   lastDays,
   laterDay,
   monthStart,
+  NOTE_FOLLOW_DAYS,
   PUBLISHED_BINS,
   periodStart,
   periodsBetween,
@@ -23,6 +26,8 @@ import {
   RECENT_DAYS,
   REGISTRATION_WEEKS,
   shiftPeriod,
+  TALLIES,
+  type TallyMetric,
   type UsageGroup,
   type UsageUnit,
   usageGroups,
@@ -69,8 +74,8 @@ export type UsagePoint<T> = DayRange & { complete: boolean; recordsMissing: bool
 export type UsageSeries = {
   unit: UsageUnit;
   /**
-   * 残っている記録のいちばん古い日（記録を始めた日か、保存期間の始まり）。reads では、初めてノートを見せた日がそれより
-   * 古ければその日。これより前の期間は返さない。まだ何も記録がなければ null
+   * 残っている記録のいちばん古い日（記録を始めた日か、保存期間の始まり）。KEPT_WITH_NOTES の指標では、初めてノートを見せた日が
+   * それより古ければその日。これより前の期間は返さない。まだ何も記録がなければ null
    */
   recordedSince: string | null;
   /** 続けて前と後の期間を読むときの to。前の記録がないか、後の期間がまだ来ていなければ null */
@@ -86,7 +91,19 @@ export type UsageSeries = {
   /** 記事が読まれた数 */
   | {
       metric: 'reads';
-      points: UsagePoint<{ reads: number; tags: { tag: string; reads: number }[] }>[];
+      points: UsagePoint<{
+        reads: number;
+        notes: number;
+        tags: { tag: string; reads: number }[];
+      }>[];
+    }
+  /**
+   * 1 つの値の推移。値は件数か人数、of があれば of で割った割合か平均で、割る数が 0 の期間は null。
+   * 7 日追う指標の期間は、終わってから 7 日たつまで complete が false
+   */
+  | {
+      metric: TallyMetric | 'stumbled_readers';
+      points: UsagePoint<{ value: number | null; of: number | null }>[];
     }
 );
 
@@ -136,8 +153,7 @@ export async function getUsageSeries(
   const today = tokyoDay(deps.clock.now());
   const since = [
     (await deps.stats.activeRange())?.from,
-    // 読まれた数はノートと一緒に残るので、「使った日」の記録を始める前も、保存期間を過ぎたあとも数えられる
-    metric === 'reads' ? await deps.stats.firstSharedDay() : null,
+    KEPT_WITH_NOTES.has(metric) ? await deps.stats.firstSharedDay() : null,
   ].filter((day) => day != null);
   const recordedSince = since.toSorted()[0] ?? null;
   const none = { unit, recordedSince, previousTo: null, nextTo: null };
@@ -160,9 +176,13 @@ export async function getUsageSeries(
       count !== null && ended(last) ? shiftDay(shiftPeriod(unit, last.from, count + 1), -1) : null,
   };
   /** countedFrom は、期間の数に使う記録の最初の日 */
-  const point = <T>(period: DayRange, values: T, countedFrom = period.from) => {
+  const point = <T>(
+    period: DayRange,
+    values: T,
+    { countedFrom = period.from, countedTo = period.to } = {},
+  ) => {
     const recordsMissing = countedFrom < recordedSince;
-    return { ...period, complete: ended(period) && !recordsMissing, recordsMissing, ...values };
+    return { ...period, complete: countedTo < today && !recordsMissing, recordsMissing, ...values };
   };
 
   if (metric === 'active_users' || metric === 'publishers') {
@@ -200,11 +220,40 @@ export async function getUsageSeries(
       ...base,
       metric,
       points: periods.map((period) => {
-        const { reads, tags } = counts.get(period.from) ?? { reads: 0, tags: [] };
+        const { reads, notes, tags } = counts.get(period.from) ?? { reads: 0, notes: 0, tags: [] };
         return point(period, {
           reads,
+          notes,
           tags: tags.map((t) => ({ tag: names.get(t.key) ?? tagKeyText(t.key), reads: t.reads })),
         });
+      }),
+    };
+  }
+
+  if (metric === 'stumbled_readers') {
+    const stumbled = await deps.stats.stumbled(unit, { from: first.from, to: last.to });
+    const people = groupBy(stumbled.filter(isReadingStumble), (s) => s.period);
+    return {
+      ...base,
+      metric,
+      points: periods.map((period) => {
+        const users = new Set((people.get(period.from) ?? []).map((s) => s.userId));
+        return point(period, { value: users.size, of: null });
+      }),
+    };
+  }
+
+  if (metric !== 'frequency') {
+    const counts = await deps.stats.tally(metric, unit, { from: first.from, to: last.to });
+    const { of: divided, followed } = TALLIES[metric];
+    return {
+      ...base,
+      metric,
+      points: periods.map((period) => {
+        const { count, of } = counts.get(period.from) ?? { count: 0, of: 0 };
+        const value = !divided ? count : of === 0 ? null : count / of;
+        const countedTo = followed ? shiftDay(period.to, NOTE_FOLLOW_DAYS) : period.to;
+        return point(period, { value, of: divided ? of : null }, { countedTo });
       }),
     };
   }
@@ -218,7 +267,9 @@ export async function getUsageSeries(
     ...base,
     metric,
     points: periods.map((period) =>
-      point(period, frequencyOf(overlaps.get(endOf(period))), countedFrom(period)),
+      point(period, frequencyOf(overlaps.get(endOf(period))), {
+        countedFrom: countedFrom(period),
+      }),
     ),
   };
 }

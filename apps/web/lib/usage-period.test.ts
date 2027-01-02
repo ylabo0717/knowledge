@@ -9,7 +9,7 @@ const at = (url: string, recordedSince: string | null = since) =>
 describe('usageView', () => {
   it.each([
     ['何もない', {}, { days: 28 }],
-    ['知らない値', { days: '30', unit: 'hour', to: '2026-02-30' }, { days: 28 }],
+    ['知らない値', { days: '30', unit: 'hour', trend: 'visits?', to: '2026-02-30' }, { days: 28 }],
     ['同じ名前が 2 つ', { days: ['7', '90'], from: ['2026-01-01'] }, { days: 28 }],
     // API が読めない日
     ['古すぎる日', { days: '365', to: '0001-01-01' }, { days: 365 }],
@@ -27,6 +27,7 @@ describe('usageView', () => {
     [{ days: 28 }, '/admin/usage'],
     [{ days: 90, to: '2026-11-24' }, '/admin/usage?days=90&to=2026-11-24'],
     [{ days: 'all', unit: 'month' }, '/admin/usage?days=all&unit=month'],
+    [{ days: 28, trend: 'frequency' }, '/admin/usage?trend=frequency'],
     [{ from: '2026-10-01', to: '2026-10-31' }, '/admin/usage?from=2026-10-01&to=2026-10-31'],
   ] as const)('%o は URL にしても同じ', (view, path) => {
     expect(usagePath('/admin/usage', view)).toBe(path);

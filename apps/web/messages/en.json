@@ -4377,11 +4377,55 @@
       "minSec": "{minutes} min {rest} sec"
     }
   },
+  "UsageTrend": {
+    "title": "Trend: {name}",
+    "name": {
+      "active_users": "Active people",
+      "readers": "Readers",
+      "publishers": "Publishers",
+      "frequency": "How often people use it (WAU/MAU)",
+      "viewing_time": "Time per visit",
+      "quests": "Share of searches that succeeded",
+      "stumbled_readers": "People who got stuck",
+      "published_notes": "Published notes",
+      "publish_checks": "Share published after opening the publish dialog",
+      "well_read_notes": "Share read by 3 or more people",
+      "read_notes": "Notes read",
+      "reads": "Reads",
+      "likes": "Likes"
+    },
+    "note": {
+      "active_users": "Includes people who only opened this service. Each person counts once per bar",
+      "readers": "People who read a note by someone else. Each person counts once per bar",
+      "publishers": "People who published a new note. Each person counts once per bar",
+      "frequency": "Of the people active in 28 days, the share active in a week or on a weekday",
+      "viewing_time": "Average time a note was actually viewed each time it was opened. The axis is in seconds",
+      "quests": "Share of searches that ended with opening a note from the results",
+      "stumbled_readers": "People who ran into a problem while reading, searching, or reacting. Each person counts once per bar",
+      "published_notes": "Notes published for the first time. Publishing again does not count",
+      "publish_checks": "Of the new notes whose publish dialog was opened, the share published within 7 days. Shown up to the last day with a full 7 days of follow-up",
+      "well_read_notes": "Of the newly published notes, the share read by 3 or more people within 7 days. Shown up to the last day with a full 7 days of follow-up",
+      "read_notes": "Notes that someone read for the first time. Each note counts once per bar",
+      "reads": "Each person counts once per note, when they first read it",
+      "likes": "Likes from people other than the author. Likes that were taken back do not count"
+    },
+    "used": "Also active in the previous period",
+    "published": "Also published in the previous period",
+    "returning": "Back after a break",
+    "first": "New",
+    "weekly": "Weekly (WAU/MAU)",
+    "daily": "Weekday (DAU/MAU)",
+    "notes": "{count, plural, one {# note} other {# notes}}",
+    "reads": "{count, plural, one {# read} other {# reads}}",
+    "likes": "{count, plural, one {# like} other {# likes}}",
+    "empty": "No records yet."
+  },
   "UsageCharts": {
     "ongoing": "{label} (in progress)",
     "recordsMissing": "{label} (some records missing)",
     "beyondRange": "{label} (includes days outside the period)",
     "showTable": "View as table",
+    "rateOf": "{rate} (of {of})",
     "people": "{count, plural, one {# person} other {# people}}"
   },
   "UsageParts": {
@@ -4397,7 +4441,7 @@
     "units": "Trend interval",
     "previous": "Previous period",
     "next": "Next period",
-    "unitsHelp": "If the period starts or ends partway through a week or month, the whole week or month is counted, including today.",
+    "unitsHelp": "If the period starts or ends partway through a week or month, the whole week or month is counted. If it has not ended yet, it is counted up to today.",
     "lengths": "Length of period",
     "days": "{days, plural, one {# day} other {# days}}",
     "oneYear": "1 year",
@@ -4427,19 +4471,6 @@
     }
   },
   "UsageOverall": {
-    "growth": {
-      "title": "Are more people using it, and do they keep coming back?",
-      "note": "Includes people who only opened this service. Each person counts once per period",
-      "continuing": "Also active in the previous period",
-      "returning": "Back after a break",
-      "first": "New"
-    },
-    "frequency": {
-      "title": "Is it part of people's routine?",
-      "note": "Of the people active in 28 days, the share active in a week or on a weekday",
-      "weekly": "Weekly (WAU/MAU)",
-      "daily": "Weekday (DAU/MAU)"
-    },
     "cohorts": {
       "title": "Is retention improving?",
       "note": "For each sign-up month, the share of people active in later months. Read down a column to see whether newer users stay longer",
@@ -4447,13 +4478,11 @@
       "empty": "Appears after the month following sign-up ends."
     },
     "used": {
-      "label": "Active people",
       "share": "{percent} of {people, plural, one {# registered person} other {# registered people}}",
       "shareCompared": "{percent} of {people, plural, one {# registered person} other {# registered people}}. {diff} vs. the previous period",
       "count": "{count, plural, one {# person} other {# people}}"
     },
     "rate": {
-      "label": "How often people use it (WAU/MAU)",
       "daily": "DAU/MAU: {daily}",
       "help": "Of the people active in 28 days, the share active in a given week. DAU/MAU is the share active on a given weekday. This always uses the 28 days up to the end of the period, whatever period you choose."
     },
@@ -4499,13 +4528,11 @@
       "week": "Week {week}"
     },
     "readers": {
-      "label": "Readers",
       "count": "{count, plural, one {# person} other {# people}}",
       "share": "{percent} of active people",
       "shareCompared": "{percent} of active people. {diff} vs. the previous period"
     },
     "publishers": {
-      "label": "Publishers",
       "count": "{count, plural, one {# person} other {# people}}",
       "share": "{percent} of active people",
       "shareCompared": "{percent} of active people. {diff} vs. the previous period"
@@ -4518,30 +4545,21 @@
       "title": "Where do people get stuck?",
       "note": "Times when something didn't work as expected. Doesn't include writing"
     },
-    "foundRate": {
-      "title": "Are more searches succeeding?",
-      "note": "Share of searches that ended with opening a note from the results",
-      "found": "Succeeded"
-    },
     "perPerson": "How much does each person read?",
     "features": "Do people use the features that follow reading?",
     "readers": {
-      "label": "Readers",
       "count": "{count, plural, one {# person} other {# people}}",
       "share": "{percent} of active people",
       "shareCompared": "{percent} of active people. {diff} vs. the previous period"
     },
     "time": {
-      "label": "Time spent per note",
       "average": "Average",
       "averageAndCount": "Average. {count} notes per reader"
     },
     "found": {
-      "label": "Searches that succeeded",
       "ratio": "{found} of {all}"
     },
     "stumbled": {
-      "label": "People who got stuck",
       "count": "{count, plural, one {# person} other {# people}}",
       "compared": "{diff} vs. the previous period"
     },
@@ -4589,13 +4607,6 @@
     "wordsNotKept": "Not shown because search words aren't recorded."
   },
   "UsageWrite": {
-    "growth": {
-      "title": "Are more people writing, and do they keep going?",
-      "note": "People who published a new note",
-      "continuing": "Also published in the previous period",
-      "returning": "Back after a break",
-      "first": "New"
-    },
     "perPerson": "How much does each person write?",
     "stumbles": {
       "title": "Where do writers get stuck?",
@@ -4609,22 +4620,18 @@
     },
     "features": "Are the writing features being used?",
     "publishers": {
-      "label": "Publishers",
       "count": "{count, plural, one {# person} other {# people}}",
       "share": "{percent} of active people",
       "shareCompared": "{percent} of active people. {diff} vs. the previous period"
     },
     "published": {
-      "label": "Published notes",
       "count": "{count, plural, one {# note} other {# notes}}",
       "perPerson": "{count} per person"
     },
     "checked": {
-      "label": "Published after opening the publish dialog",
       "ratio": "{published} of {all}"
     },
     "readBy": {
-      "label": "Read by 3 or more people",
       "period": "Within 7 days of publishing",
       "periodCompared": "Within 7 days of publishing. Previous period: {percent}"
     },
@@ -4655,26 +4662,18 @@
     "themes": {
       "title": "Which topics are popular?",
       "note": "The trend shows changes within the period",
+      "noteTimedSince": "The trend shows changes within the period. Time has been recorded since {since}",
       "empty": "No tagged notes."
     },
     "readNotes": {
-      "label": "Notes read",
       "count": "{count, plural, one {# note} other {# notes}}",
       "share": "{percent} of {published, plural, one {# published note} other {# published notes}}"
     },
     "reads": {
-      "label": "Reads",
       "count": "{count, plural, one {# read} other {# reads}}",
-      "rule": "Each person counts once per note",
-      "ruleCompared": "Each person counts once per note. {diff} vs. the previous period"
-    },
-    "time": {
-      "label": "Average time per visit",
-      "compared": "{diff} sec vs. the previous period",
-      "since": "Recorded since {since}"
+      "compared": "{diff} vs. the previous period"
     },
     "likes": {
-      "label": "Likes",
       "count": "{count, plural, one {# like} other {# likes}}",
       "compared": "{diff} vs. the previous period"
     },

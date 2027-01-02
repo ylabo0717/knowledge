@@ -2,7 +2,6 @@ import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import type { UsageDistribution, UsageWriting } from '../../../../lib/api';
 import { forAdminPage } from '../../../../lib/api-server';
-import { getUsageWords } from '../../../../lib/get-usage-words';
 import { usageTitle } from '../../../../lib/page-title';
 import {
   checkTotals,
@@ -15,10 +14,11 @@ import { useUsageWords } from '../../../../lib/use-usage-words';
 import { EmptyState } from '../../../empty-state';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { AdminHeader } from '../../admin-header';
-import { Bars, StackedColumns } from '../charts';
+import { Bars } from '../charts';
 import { openUsage } from '../open-usage';
 import { Cohorts, Features, PeoplePerCount, Stumbles } from '../panels';
-import { NoRecords, Panel, periodNames, RecordGap, Tile, Units, UsageTop } from '../parts';
+import { type Choice, NoRecords, Panel, RecordGap, Tile, UsageTop } from '../parts';
+import { readTrend, TrendPanel } from '../trend';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -41,43 +41,31 @@ export default async function UsageWritePage({ searchParams }: { searchParams: S
 }
 
 async function Write({ searchParams }: { searchParams: SearchParams }) {
-  const [t, words] = await Promise.all([getTranslations('UsageWrite'), getUsageWords()]);
+  const t = await getTranslations('UsageWrite');
   const { api, path, recordedSince, period, choice } = await openUsage(PAGE, searchParams);
   if (recordedSince === null || recordedSince > period.to) {
     return <NoRecords {...choice} recordedSince={recordedSince} />;
   }
-  const { before, unit, from, to } = period;
+  const { before, from, to } = period;
   const range = { from, to };
-  const [series, distribution, retention, now, writingBefore] = await Promise.all([
-    forAdminPage(path, api.usage.series({ metric: 'publishers', unit, ...range })),
+  const [trend, distribution, retention, now, writingBefore] = await Promise.all([
+    readTrend(api, path, choice),
     forAdminPage(path, api.usage.distribution(range)),
     forAdminPage(path, api.usage.retention()),
     forAdminPage(path, api.usage.writing(range)),
     before && forAdminPage(path, api.usage.writing(before)),
   ]);
-  // biome-ignore lint/plugin: 開発者に向けた文で、画面には出ない
-  if (series.metric !== 'publishers') throw new Error('頼んだ指標と違う推移が返った');
   return (
     <>
       <UsageTop {...choice} />
       <Tiles
+        choice={choice}
         distribution={distribution}
         writing={now}
         before={writingBefore}
         recordedSince={recordedSince}
       />
-
-      <Units {...choice} />
-      <Panel title={t('growth.title')} note={t('growth.note')}>
-        <StackedColumns
-          slim
-          names={[t('growth.continuing'), t('growth.returning'), t('growth.first')]}
-          columns={series.points.map((p, i) => ({
-            ...periodNames(words, series, i, period),
-            values: [p.continuing, p.returning, p.first],
-          }))}
-        />
-      </Panel>
+      <TrendPanel {...choice} {...trend} />
       <PeoplePerCount title={t('perPerson')} counted="published" distribution={distribution} />
       {/* まったく記録がなければ、代わりに Checks がそう示す */}
       {recordedSince <= now.followed.to && (
@@ -102,11 +90,13 @@ async function Write({ searchParams }: { searchParams: SearchParams }) {
 }
 
 function Tiles({
+  choice,
   distribution,
   writing: { publications, followed },
   before,
   recordedSince,
 }: {
+  choice: Choice;
   distribution: UsageDistribution;
   writing: UsageWriting;
   before: UsageWriting | null;
@@ -123,7 +113,8 @@ function Tiles({
   return (
     <dl className="m-0 mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Tile
-        label={t('publishers.label')}
+        choice={choice}
+        trend="publishers"
         value={t('publishers.count', { count: publications.people })}
       >
         {before === null
@@ -134,7 +125,8 @@ function Tiles({
             })}
       </Tile>
       <Tile
-        label={t('published.label')}
+        choice={choice}
+        trend="published_notes"
         value={t('published.count', { count: publications.count })}
       >
         {publications.people > 0 &&
@@ -142,11 +134,15 @@ function Tiles({
             count: (publications.count / publications.people).toFixed(1),
           })}
       </Tile>
-      <Tile label={t('checked.label')} value={percent(checks.published, checks.all)}>
+      <Tile choice={choice} trend="publish_checks" value={percent(checks.published, checks.all)}>
         {rangeLabel(followed)}{' '}
         {!unrecorded && t('checked.ratio', { all: checks.all, published: checks.published })}
       </Tile>
-      <Tile label={t('readBy.label')} value={percent(notesReadBy(3, followed), followed.notes)}>
+      <Tile
+        choice={choice}
+        trend="well_read_notes"
+        value={percent(notesReadBy(3, followed), followed.notes)}
+      >
         {rangeLabel(followed)}{' '}
         {readBefore === null || readBefore.notes === 0
           ? t('readBy.period')

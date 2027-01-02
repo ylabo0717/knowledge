@@ -498,10 +498,13 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       expect(await stats.publishedNotes(range)).toEqual([{ readers: 0, reactedAfterDays: 1 }]);
     });
 
-    it('期間より前に見せたノートと、いまは非公開のノートは含めない', async () => {
+    it('期間より前に見せたノートと、いまは非公開かゴミ箱にあるノートは含めない', async () => {
       const ownerId = await insertUser();
       await insertNote(ownerId, 'public', { firstSharedAt: noon('2026-12-09') });
       await insertNote(ownerId, 'private', { firstSharedAt: noon(day) });
+      await insertNote(ownerId, 'public', {
+        ...{ firstSharedAt: noon(day), deletedAt: noon(day) },
+      });
       await insertNote(ownerId);
       expect(await stats.publishedNotes(range)).toEqual([]);
     });
@@ -511,7 +514,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     await clear();
     const ownerId = await insertUser();
     const article = () => ({ id: id(), title: '題', ownerId, tags: ['社内'], characters: 1 });
-    const days = [{ day: '2026-12-10', reads: 2, likes: 0, seconds: [] }];
+    const days = [{ day: '2026-12-10', reads: 2, likes: 1, seconds: [] }];
     await insertArticle(article(), days);
     await insertArticle(article(), days, { visibility: 'private' });
     await insertArticle(article(), days, { deletedAt: noon('2026-12-11') });
@@ -522,7 +525,10 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       tags: { items: [{ key: tagKey('社内'), reads: 2, notes: 1 }] },
     });
     expect(await stats.readCounts('week', range)).toEqual(
-      new Map([['2026-12-07', { reads: 2, tags: [{ key: tagKey('社内'), reads: 2 }] }]]),
+      new Map([['2026-12-07', { reads: 2, notes: 1, tags: [{ key: tagKey('社内'), reads: 2 }] }]]),
+    );
+    expect(await stats.tally('likes', 'week', range)).toEqual(
+      new Map([['2026-12-07', { count: 1, of: 0 }]]),
     );
   });
 

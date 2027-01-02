@@ -25,6 +25,19 @@ export const USAGE_PAGES = [
 
 export type UsagePage = (typeof USAGE_PAGES)[number][0];
 
+/**
+ * 画面の上に並ぶ数字と、押すと推移に出る指標。並べる順で、はじめのものは選ばなくても推移に出る。
+ * read_notes は、指標 reads のうちの読まれたノートの数
+ */
+export const PAGE_TRENDS = {
+  '/admin/usage': ['active_users', 'readers', 'publishers', 'frequency'],
+  '/admin/usage/read': ['readers', 'viewing_time', 'quests', 'stumbled_readers'],
+  '/admin/usage/write': ['publishers', 'published_notes', 'publish_checks', 'well_read_notes'],
+  '/admin/usage/notes': ['read_notes', 'reads', 'likes'],
+} as const satisfies Record<UsagePage, readonly (UsageSeries['metric'] | 'read_notes')[]>;
+
+export type Trend = (typeof PAGE_TRENDS)[UsagePage][number];
+
 /** 推移の 1 つの期間。どの指標にもある項目だけ */
 export type Period = Pick<
   UsageSeries['points'][number],

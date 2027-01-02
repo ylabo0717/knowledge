@@ -4,7 +4,6 @@ import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import type { UsageDistribution, UsageReading, UsageSearches } from '../../../../lib/api';
 import { forAdminPage } from '../../../../lib/api-server';
-import { getUsageWords } from '../../../../lib/get-usage-words';
 import { usageTitle } from '../../../../lib/page-title';
 import { canParaphrase, isParaphrased } from '../../../../lib/search-paraphrases';
 import {
@@ -20,11 +19,12 @@ import { EmptyState } from '../../../empty-state';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { columnHeader, dataCell, numberCell, numberColumnHeader, rowHeader } from '../../../styles';
 import { AdminHeader } from '../../admin-header';
-import { Bars, RateLines } from '../charts';
+import { Bars } from '../charts';
 import { LongTable } from '../long-table';
 import { openUsage } from '../open-usage';
 import { Features, PeoplePerCount, Stumbles } from '../panels';
-import { NoRecords, Panel, periodNames, Tile, Units, UsageTop } from '../parts';
+import { type Choice, NoRecords, Panel, Tile, UsageTop } from '../parts';
+import { readTrend, TrendPanel } from '../trend';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -47,15 +47,15 @@ export default async function UsageReadPage({ searchParams }: { searchParams: Se
 }
 
 async function Read({ searchParams }: { searchParams: SearchParams }) {
-  const [t, words] = await Promise.all([getTranslations('UsageRead'), getUsageWords()]);
+  const t = await getTranslations('UsageRead');
   const { api, path, recordedSince, period, choice } = await openUsage(PAGE, searchParams);
   if (recordedSince === null || recordedSince > period.to) {
     return <NoRecords {...choice} recordedSince={recordedSince} />;
   }
-  const { before, unit, from, to } = period;
+  const { before, from, to } = period;
   const range = { from, to };
   const [
-    series,
+    trend,
     distribution,
     searches,
     now,
@@ -64,7 +64,7 @@ async function Read({ searchParams }: { searchParams: SearchParams }) {
     distributionBefore,
     readingBefore,
   ] = await Promise.all([
-    forAdminPage(path, api.usage.series({ metric: 'quests', unit, ...range })),
+    readTrend(api, path, choice),
     forAdminPage(path, api.usage.distribution(range)),
     forAdminPage(path, api.usage.searches({ ...range, limit: USAGE_ITEMS_MAX })),
     forAdminPage(path, api.usage.reading(range)),
@@ -73,14 +73,13 @@ async function Read({ searchParams }: { searchParams: SearchParams }) {
     before && forAdminPage(path, api.usage.distribution(before)),
     before && forAdminPage(path, api.usage.reading(before)),
   ]);
-  // biome-ignore lint/plugin: 開発者に向けた文で、画面には出ない
-  if (series.metric !== 'quests') throw new Error('頼んだ指標と違う推移が返った');
   /** 言葉が 1 つもないときの文 */
   const noWords = t(keepSearchWords ? 'noWords' : 'wordsNotKept');
   return (
     <>
       <UsageTop {...choice} />
       <Tiles
+        choice={choice}
         distribution={distribution}
         searches={searches}
         reading={now}
@@ -92,6 +91,7 @@ async function Read({ searchParams }: { searchParams: SearchParams }) {
           }
         }
       />
+      <TrendPanel {...choice} {...trend} />
       <div className="grid gap-x-4 md:grid-cols-2">
         <Quests searches={searches} wordsKept={keepSearchWords} />
         <Stumbles title={t('stumbles.title')} note={t('stumbles.note')} stumbles={now.stumbles} />
@@ -102,17 +102,6 @@ async function Read({ searchParams }: { searchParams: SearchParams }) {
           none={noWords}
         />
       </div>
-
-      <Units {...choice} />
-      <Panel title={t('foundRate.title')} note={t('foundRate.note')}>
-        <RateLines
-          names={[t('foundRate.found')]}
-          points={series.points.map((p, i) => ({
-            ...periodNames(words, series, i, period),
-            rates: [p.quests === 0 ? null : p.found / p.quests],
-          }))}
-        />
-      </Panel>
       <PeoplePerCount title={t('perPerson')} counted="reads" distribution={distribution} />
       <div className="grid gap-x-4 md:grid-cols-2">
         <Entrances reading={now} />
@@ -124,11 +113,13 @@ async function Read({ searchParams }: { searchParams: SearchParams }) {
 }
 
 function Tiles({
+  choice,
   distribution,
   searches,
   reading: { openings, stumbles },
   before,
 }: {
+  choice: Choice;
   distribution: UsageDistribution;
   searches: UsageSearches;
   reading: UsageReading;
@@ -141,23 +132,28 @@ function Tiles({
   const share = { percent: percent(readers, used) };
   return (
     <dl className="m-0 mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <Tile label={t('readers.label')} value={t('readers.count', { count: readers })}>
+      <Tile choice={choice} trend="readers" value={t('readers.count', { count: readers })}>
         {before === null
           ? t('readers.share', share)
           : t('readers.shareCompared', { ...share, diff: signed(readers - before.readers) })}
       </Tile>
       <Tile
-        label={t('time.label')}
+        choice={choice}
+        trend="viewing_time"
         value={openings.averageSeconds === null ? '−' : duration(openings.averageSeconds, tTable)}
       >
         {readers === 0
           ? t('time.average')
           : t('time.averageAndCount', { count: (reads / readers).toFixed(1) })}
       </Tile>
-      <Tile label={t('found.label')} value={percent(quests.found, quests.all)}>
+      <Tile choice={choice} trend="quests" value={percent(quests.found, quests.all)}>
         {t('found.ratio', { all: quests.all, found: quests.found })}
       </Tile>
-      <Tile label={t('stumbled.label')} value={t('stumbled.count', { count: stumbles.people })}>
+      <Tile
+        choice={choice}
+        trend="stumbled_readers"
+        value={t('stumbled.count', { count: stumbles.people })}
+      >
         {before && t('stumbled.compared', { diff: signed(stumbles.people - before.stumbled) })}
       </Tile>
     </dl>

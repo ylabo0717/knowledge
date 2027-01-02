@@ -10,6 +10,7 @@ import type { UsageSeries } from '../../../lib/api';
 import {
   type Period,
   partialReason,
+  type Trend,
   USAGE_PAGES,
   type UsagePage,
 } from '../../../lib/usage-display';
@@ -65,22 +66,35 @@ export function Panel({
   );
 }
 
+/** 画面の上の数字。押すと、下の推移がその数字のものに替わる */
 export function Tile({
-  label,
+  trend,
+  choice: { page, view, trend: shown },
   value,
   help,
   children,
 }: {
-  label: string;
+  trend: Trend;
+  choice: Choice;
   value: ReactNode;
   help?: string;
   children?: ReactNode;
 }) {
+  const t = useTranslations('UsageTrend');
+  const label = t(`name.${trend}`);
   return (
-    <div className="rounded-card bg-canvas px-4 py-3">
-      <dt className="text-meta text-muted">
+    <div className="relative rounded-card border border-transparent bg-canvas px-4 py-3 hover:border-border-strong has-aria-[current=true]:border-accent">
+      <dt className="text-meta text-muted [&_button]:relative [&_button]:z-10">
         <ItemName label={label} help={help}>
-          {label}
+          {/* リンクを ::after でタイル全体に広げ、フォーカスの枠も全体に出す。「?」のボタンは、その上に出さないと押せない */}
+          <Link
+            href={usagePath(page, { ...view, trend })}
+            scroll={false}
+            aria-current={trend === shown}
+            className="text-muted no-underline outline-none after:absolute after:inset-0 after:rounded-card hover:no-underline focus-visible:after:outline-2 focus-visible:after:outline-accent aria-[current=true]:font-bold aria-[current=true]:text-accent"
+          >
+            {label}
+          </Link>
         </ItemName>
       </dt>
       <dd className="m-0">
@@ -92,11 +106,13 @@ export function Tile({
 }
 
 /** 期間を選ぶ部品に渡すもの。today は日本時間の今日 */
-interface Choice {
+export interface Choice {
   page: UsagePage;
   view: UsageView;
   today: string;
   period: UsagePeriod;
+  /** 推移に出している数字 */
+  trend: Trend;
 }
 
 /** どの画面でも上に置く、画面の切り替えと期間の選択 */
@@ -109,7 +125,7 @@ export function UsageTop(choice: Choice) {
   );
 }
 
-/** 利用状況の画面を切り替える。選んだ期間と推移の単位は持ち越す */
+/** 利用状況の画面を切り替える。選んだ期間と推移の単位と数字は持ち越す */
 function Tabs({ page, view }: Choice) {
   const t = useTranslations('UsageParts');
   return (
@@ -133,6 +149,7 @@ function PeriodPicker({ page, view, period, today }: Choice) {
   const t = useTranslations('UsageParts');
   const { rangeLabel } = useUsageWords();
   const custom = 'from' in view;
+  const chosen = view.trend !== undefined && { trend: view.trend };
   return (
     <section
       aria-label={t('period')}
@@ -142,7 +159,7 @@ function PeriodPicker({ page, view, period, today }: Choice) {
         {([...PERIOD_DAYS, 'all'] as const).map((days) => (
           <Link
             key={days}
-            href={usagePath(page, { days })}
+            href={usagePath(page, { days, ...chosen })}
             scroll={false}
             aria-current={!custom && view.days === days}
             className={segmentLink}
@@ -173,6 +190,7 @@ function PeriodPicker({ page, view, period, today }: Choice) {
       <details key={`${period.from} ${period.to}`} className="open:basis-full">
         <summary className="w-fit text-accent">{t('dates')}</summary>
         <Form action={page} scroll={false} className="mt-2 flex flex-wrap items-end gap-3">
+          {chosen && <input type="hidden" name="trend" value={chosen.trend} />}
           {(['from', 'to'] as const).map((name) => (
             <Field key={name}>
               <FieldLabel>{t(name)}</FieldLabel>
@@ -218,12 +236,12 @@ export function NoRecords({ recordedSince, ...choice }: Choice & { recordedSince
 }
 
 /** 推移の単位を選ぶ。選べる単位が 1 つなら出さない */
-export function Units({ page, view, period: { unit: current, units } }: Omit<Choice, 'today'>) {
+export function Units({ page, view, period: { unit: current, units } }: Choice) {
   const t = useTranslations('UsageParts');
   const { unitLabel } = useUsageWords();
   if (units.length < 2) return null;
   return (
-    <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2 text-meta">
+    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-meta">
       <ItemName label={t('units')} help={current === 'day' ? undefined : t('unitsHelp')}>
         {t('units')}
       </ItemName>

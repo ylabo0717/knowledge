@@ -36,8 +36,8 @@ import {
   type UsageFacts,
   uuidV7Ids,
 } from '@knowledge/adapters';
-import { MAIL_VISIT_MARK } from '@knowledge/contract';
-import { linkFromMail, type TokenScope, type UsageEvent } from '@knowledge/core';
+import { MAIL_VISIT_MARK, USAGE_FOLLOW_DAYS, usageMetric } from '@knowledge/contract';
+import { linkFromMail, NOTE_FOLLOW_DAYS, type TokenScope, type UsageEvent } from '@knowledge/core';
 import { setupLogger } from '@knowledge/logger';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -516,17 +516,17 @@ describe('利用の統計', () => {
       },
     ],
   };
+  const inNovember = (metric: string) =>
+    `/usage/series?metric=${metric}&unit=month&from=2026-11-01&to=2026-11-29`;
   const paths = [
     '/usage/series?metric=active_users&unit=month&from=2026-10-01&to=2026-11-29',
     '/usage/distribution',
     '/usage/retention',
-    '/usage/series?metric=quests&unit=month&from=2026-11-01&to=2026-11-29',
     '/usage/searches',
     '/usage/reading',
     '/usage/writing',
-    '/usage/series?metric=publishers&unit=month&from=2026-11-01&to=2026-11-29',
     '/usage/content',
-    '/usage/series?metric=reads&unit=month&from=2026-11-01&to=2026-11-29',
+    ...usageMetric.options.map(inNovember),
     '/usage/metrics',
   ];
 
@@ -541,9 +541,9 @@ describe('利用の統計', () => {
       return JSON.parse(text);
     };
     const [series, distribution, retention] = [
-      await read(paths[0] as string),
-      await read(paths[1] as string),
-      await read(paths[2] as string),
+      await read('/usage/series?metric=active_users&unit=month&from=2026-10-01&to=2026-11-29'),
+      await read('/usage/distribution'),
+      await read('/usage/retention'),
     ];
     expect(series).toMatchObject({
       metric: 'active_users',
@@ -573,7 +573,7 @@ describe('利用の統計', () => {
       expect(text).not.toContain(alice);
       return JSON.parse(text);
     };
-    expect(await read(paths[3] as string)).toMatchObject({
+    expect(await read(inNovember('quests'))).toMatchObject({
       metric: 'quests',
       points: [{ from: '2026-11-01', quests: 6, found: 3 }],
     });
@@ -599,7 +599,7 @@ describe('利用の統計', () => {
       expect(text).not.toContain(alice);
       return JSON.parse(text);
     };
-    expect(await read(paths[7] as string)).toMatchObject({
+    expect(await read(inNovember('publishers'))).toMatchObject({
       metric: 'publishers',
       points: [{ from: '2026-11-01', users: 1, first: 1 }],
     });
@@ -635,7 +635,7 @@ describe('利用の統計', () => {
       tags: [{ tag: 'expense' }],
     });
     expect((await read('/usage/content?compare=true')).previous).toBeNull();
-    expect(await read(paths[9] as string)).toMatchObject({
+    expect(await read(inNovember('reads'))).toMatchObject({
       metric: 'reads',
       points: [{ from: '2026-11-01', reads: 4, tags: [{ tag: 'expense', reads: 4 }] }],
     });
@@ -786,6 +786,10 @@ describe('利用の統計', () => {
       expect((await s.send('GET', path, admin)).status).toBe(400);
     }
   });
+});
+
+it('画面が推移をずらす日数は、公開や確認のあとを追う日数と同じ', () => {
+  expect(USAGE_FOLLOW_DAYS).toBe(NOTE_FOLLOW_DAYS);
 });
 
 it('通知のメールのリンクに付ける印は、画面が見分ける印と同じ', () => {

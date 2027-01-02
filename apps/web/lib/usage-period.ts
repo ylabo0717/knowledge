@@ -1,7 +1,7 @@
 import { dayInput } from '@knowledge/contract';
 import type { UsageUnit } from './api';
 import { shiftDay } from './insights-display';
-import { USAGE_UNITS, type UsagePage } from './usage-display';
+import { PAGE_TRENDS, type Trend, USAGE_UNITS, type UsagePage } from './usage-display';
 
 /**
  * 管理画面の利用状況（/admin/usage）で選ぶ期間。数字・推移・内訳のすべてを、ここで決めた 1 つの期間で数える。
@@ -28,12 +28,24 @@ const DEFAULT_DAYS = 28;
 export type PeriodChoice =
   { days: PeriodDays; to?: string } | { days: 'all' } | { from: string; to?: string };
 
-/** 利用状況の画面の URL で選ぶもの。unit を省けば、期間の長さに合う単位 */
-export type UsageView = PeriodChoice & { unit?: UsageUnit };
+/**
+ * 期間を前後に動かしても変えないもの。unit を省けば期間の長さに合う単位で、長さや日付を選び直すと省いたものに戻す。
+ * trend を省けば、その画面のはじめの数字の推移
+ */
+interface ChartChoice {
+  unit?: UsageUnit;
+  trend?: Trend;
+}
+
+/** 利用状況の画面の URL で選ぶもの */
+export type UsageView = PeriodChoice & ChartChoice;
+
+const TRENDS = Object.values(PAGE_TRENDS).flat();
 
 /** URL の検索パラメーターを読む。知らない値は捨てて、昨日までの 28 日にする */
 export function usageView(params: Record<string, string | string[] | undefined>): UsageView {
   const unit = USAGE_UNITS.find((value) => value === params.unit);
+  const trend = TRENDS.find((value) => value === params.trend);
   const day = (value: string | string[] | undefined) => dayInput.safeParse(value).data;
   const [from, to] = [day(params.from), day(params.to)];
   const until = to !== undefined && { to };
@@ -43,7 +55,16 @@ export function usageView(params: Record<string, string | string[] | undefined>)
       : params.days === 'all'
         ? { days: 'all' }
         : { days: PERIOD_DAYS.find((n) => String(n) === params.days) ?? DEFAULT_DAYS, ...until };
-  return { ...choice, ...(unit !== undefined && { unit }) };
+  return {
+    ...choice,
+    ...(unit !== undefined && { unit }),
+    ...(trend !== undefined && { trend }),
+  };
+}
+
+/** page で推移に出す数字。ほかの画面の数字を選んでいたら、はじめのものにする */
+export function trendOn(page: UsagePage, { trend }: UsageView): Trend {
+  return PAGE_TRENDS[page].find((value) => value === trend) ?? PAGE_TRENDS[page][0];
 }
 
 export function usagePath(page: UsagePage, view: UsageView): string {
@@ -52,6 +73,8 @@ export function usagePath(page: UsagePage, view: UsageView): string {
   else if (view.days !== DEFAULT_DAYS) params.set('days', String(view.days));
   if ('to' in view && view.to !== undefined) params.set('to', view.to);
   if (view.unit !== undefined) params.set('unit', view.unit);
+  // page にない数字でも残し、ほかの画面を見て戻ったときに同じ数字の推移にする
+  if (view.trend !== undefined) params.set('trend', view.trend);
   return params.size === 0 ? page : `${page}?${params}`;
 }
 
@@ -111,12 +134,15 @@ export function usagePeriod(
     countedSince !== null && countedSince <= to ? later(chosen.from, countedSince) : chosen.from;
 
   const length = daysIn(chosen);
-  const unit = view.unit !== undefined && { unit: view.unit };
+  const chart: ChartChoice = {
+    ...(view.unit !== undefined && { unit: view.unit }),
+    ...(view.trend !== undefined && { trend: view.trend }),
+  };
   const endingAt = (end: string): UsageView | null => {
-    if ('from' in view) return { from: shiftDay(end, 1 - length), to: end, ...unit };
+    if ('from' in view) return { from: shiftDay(end, 1 - length), to: end, ...chart };
     if (view.days === 'all') return null;
     // 昨日までなら終わりの日を書かず、あとで開き直してもそのときの昨日までにする
-    return { days: view.days, ...(end !== yesterday && { to: end }), ...unit };
+    return { days: view.days, ...(end !== yesterday && { to: end }), ...chart };
   };
 
   const days = daysIn({ from, to });

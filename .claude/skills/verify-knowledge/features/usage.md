@@ -14,7 +14,7 @@
 - `usage-notice`: ログインの画面の下の 1 行と、設定の「利用状況の記録」から `/usage-records` が開く。ログインなしで読め、いまの残し方のとおりに書いてある。
 - `usage-purge`: 全体設定の「利用状況の記録」（[admin.md](./admin.md)）で決めた残し方に、`usage.purge`（1 時間ごと）がそろえる。言葉を記録しないなら、次の検索から `detail.q` が null になり、もう残っている言葉も null になる（行は残る）。保存期間を過ぎた `usage_events`・`note_views`・`user_active_days` の行は消え、`note_daily_stats`・`note_reads` は残る。
 - `usage-rollup`: `usage.rollup`（10 分ごと）が「人×日」の `user_active_days` を作り直す。初めては記録を始めた日から、そのあとは昨日と今日（止まっていればその間も）。もう一度動かしても行は変わらない。
-- `usage-stats`: `GET /usage/series?metric=active_users|publishers|frequency|quests&unit=day|week|month|fiscal_year|year`・`/usage/distribution`（`from` を付けると、読んだ回数・公開した数・使った日数での分け方をその期間で数える）・`/usage/retention`。管理者のセッションと `usage:read` のトークンは 200、一般の人とほかのトークンは 403。応答に人の ID も名前も入らない。
+- `usage-stats`: `GET /usage/series?metric=<指標>&unit=day|week|month|fiscal_year|year`・`/usage/distribution`（`from` を付けると、読んだ回数・公開した数・使った日数での分け方をその期間で数える）・`/usage/retention`。指標の一覧は `GET /usage/metrics`。管理者のセッションと `usage:read` のトークンは 200、一般の人とほかのトークンは 403。応答に人の ID も名前も入らない。
 - `usage-metrics`: `GET /usage/metrics` は指標と数え方、残っている記録のいちばん古い日（`recordedSince`）、初めてノートをほかの人に見せた日（`notesSince`）。「ノート」の画面の「全期間」は、このうち早いほうから始まる。MCP では `usage:read` のトークンにだけ、統計のツール 8 つ（`list_usage_metrics` など）が出て、同じ JSON を返す。
 - `usage-quests`: `usage.rollup` は `user_active_days.quests`・`found` も作る。同じ人が 5 分以内に続けた検索は 1 件で、最後に結果を開けば見つかった。
 - `usage-reading`: `GET /usage/searches`・`/usage/reading`（`from`・`to` は任意、既定は昨日までの 28 日）と `GET /usage/series?metric=quests`。権限は `usage-stats` と同じ。言葉は返すが、だれが探したかは返さない。
@@ -22,8 +22,8 @@
 - `usage-writing`: `GET /usage/writing`（`from`・`to` は `usage-reading` と同じ）と `GET /usage/series?metric=publishers`。`followed` は 7 日前にずらした期間で、公開の確認からの進み方・読まれ方・反応を数える。
 - `web-usage-write`: 「書く」のタブから `/admin/usage/write`。公開の確認を開いて閉じ、もう一度開いて公開したノートは「開き直して公開した」に入る（7 日たつまで出ない）。
 - `usage-content`: `GET /usage/content`（`from`・`to` は `usage-reading` と同じ）と `GET /usage/series?metric=reads`。公開中の公開ノートだけを、いま付いているタグで数える。読まれた数は `note_daily_stats.first_readers` の合計と合う。`compare=true` なら、すぐ前の同じ長さの期間の数が `previous` に付き、その期間の記録が 1 日でも足りなければ null。
-- `web-usage-notes`: 「記事」のタブから `/admin/usage/notes`。タグの表は見出しを押すとその列の多い順になる。単位を替えると「推移」の列だけが変わる。
-- `web-usage`: 管理画面の「利用状況」から `/admin/usage`。上の 7 日・28 日・90 日・1 年・全期間、`‹` `›`、「日付を指定」で期間を選ぶと、数字・推移・内訳がすべてその期間になる（`?days=`・`?to=`・`?from=&to=`。4 つの画面で持ち越す）。「続けて使っているか」の下だけは期間によらない。推移の単位は、期間の長さに合うものだけを選べる（28 日なら日と週）。前の期間との差は、その期間の記録がすべて残っているときだけ出る。記録が 1 日もない期間（記録を始めた当日を含む）では、数字の代わりに記録開始日が出る。管理者でなければ「ページが見つかりません」。 推移の端の週や月が、選んだ期間の外の日まで含むときは、棒が薄くなり、吹き出しと表に「選んだ期間の外も含む」と出る。
+- `web-usage-notes`: 「記事」のタブから `/admin/usage/notes`。タグの表は見出しを押すとその列の多い順になる。「推移」の列は、上の推移と同じ単位になる。
+- `web-usage`: 管理画面の「利用状況」から `/admin/usage`。上の 7 日・28 日・90 日・1 年・全期間、`‹` `›`、「日付を指定」で期間を選ぶと、数字・推移・内訳がすべてその期間になる（`?days=`・`?to=`・`?from=&to=`。4 つの画面で持ち越す）。「続けて使っているか」の下だけは期間によらない。上の数字を押すと、その推移が下に出る（`?trend=`。期間を選び直しても保ち、ほかの画面へ移ると、そこにも同じ数字があれば保ち、なければはじめの数字になる。戻れば、選んだ数字に戻る）。推移の単位は、期間の長さに合うものだけを選べる（28 日なら日と週）。推移の端の週や月が、選んだ期間の外の日まで含むときは、棒が薄くなり、吹き出しと表に「選んだ期間の外も含む」と出る。前の期間との差は、その期間の記録がすべて残っているときだけ出る。記録が 1 日もない期間（記録を始めた当日を含む）では、数字の代わりに記録開始日が出る。管理者でなければ「ページが見つかりません」。
 
 ## Driving it with verify.sh
 
