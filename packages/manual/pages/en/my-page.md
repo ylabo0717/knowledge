@@ -1,10 +1,10 @@
 # See how much your notes are read
 
-Select **My page** in the menu to see how many people read your notes and how many likes they have. Only you can see these numbers, and they don't show who read your notes.
+Select **My page** in the menu to see how many people read your notes and how many likes they have. The page doesn't show who read them.
 
 ## See your numbers
 
-![My page, with numbers on this month's readers, the table of notes, and the year under Year in review](/manual/en/my-page-numbers.png)
+![My page, with numbers on this month's readers, the table of notes, and the link to a year in review](/manual/en/my-page-numbers.png)
 
 1. This month's readers, counted day by day and added up. Someone who reads on two days counts twice. The chart on the right compares months.
 2. The numbers for each note, with the most-read notes first. Here, each person counts once, no matter how often they read the note.
