@@ -845,7 +845,7 @@ describe('読者からの修正提案（/api/v1/notes/{id}/reader-suggestions）
     expect((await n.list(n.alice.session)).suggestions).toMatchObject([
       {
         ...{ id, own: false, state: 'ready', category: null, priority: null, evidence: null },
-        origin: { kind: 'reader', displayName: 'bob さん', revision: 1 },
+        origin: { kind: 'reader', displayName: 'bob さん', disabled: false, revision: 1 },
       },
     ]);
     expect((await n.apply(id)).status).toBe(200);
@@ -856,6 +856,17 @@ describe('読者からの修正提案（/api/v1/notes/{id}/reader-suggestions）
       status: 'applied',
       closedAt: expect.any(String),
     });
+  });
+
+  it('送った人が無効になると、書き手の一覧でもそう返す', async () => {
+    const { n, user, send, suggest } = await published();
+    await suggest('をを', 'を');
+    const root = (await user('root', 'admin')).session;
+    const { body } = await send<{ id: string }>(root, 'GET /users/bob');
+    expect((await send(root, `POST /admin/users/${body.id}/disable`, {})).status).toBe(200);
+    expect((await n.list(n.alice.session)).suggestions).toMatchObject([
+      { origin: { kind: 'reader', displayName: 'bob さん', disabled: true } },
+    ]);
   });
 
   it('同じ文がいくつもあっても、前後の文字で選んだ所を決め、決まらなければ断る', async () => {

@@ -1953,6 +1953,9 @@
     "copy": "修正案をコピー",
     "decline": "見送る",
     "handle": "対応済みにする",
+    "withdraw": "取り下げる",
+    "withdrawAgent": "自分が送った修正提案を取り下げる",
+    "withdrew": "取り下げました",
     "outcome": {
       "declined": "見送りました",
       "handled": "対応済みにしました",

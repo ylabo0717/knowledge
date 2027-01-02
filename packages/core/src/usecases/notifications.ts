@@ -35,7 +35,7 @@ import type {
   UserRepository,
 } from '../ports/index.js';
 import { type MailTemplatesDeps, mailTemplates } from './current-mail-templates.js';
-import { isMuted, mutedOf } from './follows.js';
+import { isMuted, mutedOf, mutesNote } from './follows.js';
 import { MAIL_RUN_LIMIT_MS } from './mail-run.js';
 import { getPublicNote } from './notes.js';
 import type { Stoppable } from './stoppable.js';
@@ -557,7 +557,7 @@ async function mailContent(
   };
 }
 
-/** 新しいノートのメールを、いまの設定とフォロー・ミュートでも受け取るか。列で待つ間に変えた人へ送らないよう、送る直前にも確かめる */
+/** 新しいノートのメールを、いまの設定とフォロー・ミュートでも受け取るか。列で待つ間に変えた人と、引き継いで持ち主になった人へ送らないよう、送る直前にも確かめる */
 async function stillWantsPublished(
   deps: SendNotificationDeps,
   noteId: string,
@@ -567,7 +567,7 @@ async function stillWantsPublished(
     deps.notes.findById(noteId),
     deps.follows.list(recipient.id),
   ]);
-  if (note === null) return false;
+  if (note === null || note.owner.id === recipient.id) return false;
   const tags = new Set(note.tags.map(tagKey));
   return wantsPublished(recipient.notificationMails.published, {
     follows:
@@ -649,7 +649,7 @@ export async function sendNotifications(
     if (
       read ||
       !receivesMail(recipient.notificationMails, n.kind) ||
-      (await deps.follows.mutesNote(recipient.id, n.noteId)) ||
+      (await mutesNote(deps, recipient.id, n.noteId)) ||
       (n.kind === 'published' && !(await stillWantsPublished(deps, n.noteId, recipient)))
     ) {
       await deps.notifications.finish([n.id], read ? 'read' : 'mail_off', now);

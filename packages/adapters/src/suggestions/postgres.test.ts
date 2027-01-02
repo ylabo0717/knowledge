@@ -41,6 +41,12 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     notes: new PostgresNoteRepository(testDb.db),
     outbox: new PostgresEventOutbox(testDb.db),
     insertToken,
+    disable: async (id) => {
+      await testDb.db
+        .update(schema.users)
+        .set({ status: 'disabled', disabledAt: new Date('2027-01-01') })
+        .where(eq(schema.users.id, id));
+    },
   }));
 
   describe('同時の操作', () => {

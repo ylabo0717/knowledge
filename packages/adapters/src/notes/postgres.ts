@@ -1552,7 +1552,7 @@ export class PostgresNoteRepository implements NoteRepository {
   private listedBy(q: NoteListFilter): SQL | undefined {
     return and(
       listedFor(q.readableBy),
-      q.noteIds === undefined ? undefined : sql`${notes.id} = any(${sql.param(q.noteIds)}::uuid[])`,
+      q.noteIds === undefined ? undefined : anyOf(q.noteIds),
       q.publishedOnly ? isNotNull(notes.publishedRevisionId) : undefined,
       q.publicOnly ? eq(notes.visibility, 'public') : undefined,
       q.ownerHandle === undefined ? undefined : eq(users.handle, q.ownerHandle),
@@ -1629,6 +1629,14 @@ export class PostgresNoteRepository implements NoteRepository {
       .leftJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
       .where(and(inArray(notes.id, ids.filter(isUuid)), listedFor(readableBy)));
     return rows.map(toSummary);
+  }
+
+  async findOwnedIds(ids: string[], ownerId: string): Promise<string[]> {
+    const rows = await this.db
+      .select({ id: notes.id })
+      .from(notes)
+      .where(and(anyOf(ids.filter(isUuid)), eq(notes.ownerId, ownerId)));
+    return rows.map(({ id }) => id);
   }
 
   async findPublishedBodies(ids: string[], readableBy: string): Promise<PublishedBody[]> {
@@ -2384,7 +2392,8 @@ const draftColumns = {
   updatedAt: notes.updatedAt,
 };
 
-/** ids のどれでもないノート。ミュートしたノートも読んだノートも増え続けるので、値の数だけ引数を作らず、1 つの配列で渡す */
+/** ids のどれかのノートと、どれでもないノート。ミュートしたノートも読んだノートも増え続けるので、値の数だけ引数を作らず、1 つの配列で渡す */
+const anyOf = (ids: string[]) => sql`${notes.id} = any(${sql.param(ids)}::uuid[])`;
 const noneOf = (ids: string[]) => sql`${notes.id} <> all(${sql.param(ids)}::uuid[])`;
 
 type DraftRow = Omit<NoteDraft, 'editing'> & {

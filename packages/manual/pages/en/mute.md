@@ -75,7 +75,7 @@ If muting made you stop following a person or tag, unmuting doesn't bring that b
 ## If something goes wrong
 
 - On a phone, if you can't find **Mute** on a note, select **More actions** below the title.
-- If you still can't find **Mute**, check whether you're on your own note or your own page. You can't mute yourself or your own notes. You also can't newly mute a person whose account is disabled.
+- If you still can't find **Mute**, check whether you're on your own note or your own page. You can't mute yourself or your own notes. Even if you muted a note, you get its notifications once it's transferred to you. You also can't newly mute a person whose account is disabled.
 - To get fewer emails about comments on your own notes, turn off that kind of email as described in [Choose your notifications and emails](/help/notifications).
 - You still get a notification when someone replies to your comment on a note by a person you muted. To stop it, mute that note too.
-- If you can't find a note you muted under **Muted**, select “Show all” below the list if it's there. If the note still isn't listed, its author changed who can read it or deleted it.
+- If you can't find a note you muted under **Muted**, select “Show all” below the list if it's there. If the note still isn't listed, either it was transferred to you, or its author deleted it or changed who can read it.

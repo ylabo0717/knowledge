@@ -65,6 +65,37 @@ export const mutedOf = ({ mutedTags, mutedAuthors, mutedNotes }: Follows): Muted
   noteIds: mutedNotes.map((n) => n.noteId),
 });
 
+/**
+ * noteIds のうち、userId の人のものではないノートの ID。自分のノートはミュートできない（muteNote）ので、読者のときにミュートしたまま引き継いだ
+ * ノートも、ミュートしていないものとして扱う。ミュートは消さずに残すので、持ち主でなくなればまた効く
+ */
+async function notOwn(
+  { notes }: Pick<FollowDeps, 'notes'>,
+  userId: string,
+  noteIds: string[],
+): Promise<string[]> {
+  if (noteIds.length === 0) return [];
+  const own = new Set(await notes.findOwnedIds(noteIds, userId));
+  return noteIds.filter((id) => !own.has(id));
+}
+
+/** follows のうち、viewer への通知から除くノート */
+export const mutedNotesOf = (
+  deps: Pick<FollowDeps, 'notes'>,
+  { userId }: Pick<Viewer, 'userId'>,
+  follows: Follows,
+): Promise<string[]> => notOwn(deps, userId, mutedOf(follows).noteIds);
+
+/** userId の人が、ほかの人のノート noteId をミュートしているか。書いた人やタグのミュートは見ない */
+export async function mutesNote(
+  deps: Pick<FollowDeps, 'notes'> & { follows: Pick<FollowRepository, 'mutesNote'> },
+  userId: string,
+  noteId: string,
+): Promise<boolean> {
+  if (!(await deps.follows.mutesNote(userId, noteId))) return false;
+  return (await notOwn(deps, userId, [noteId])).length > 0;
+}
+
 /** viewer がミュートしているもの。トップの一覧（listNotes・listFeed の muted）に渡す */
 export async function listMuted(deps: Pick<FollowDeps, 'follows'>, viewer: Viewer): Promise<Muted> {
   return mutedOf(await deps.follows.list(viewer.userId));
@@ -159,7 +190,8 @@ export interface MyFollows extends Omit<Follows, 'mutedNotes'> {
 /**
  * 自分のフォローとミュート（GET /me/follows）。人は読むときの名前と状態で返し、無効になった人もやめられるよう含める。
  * タグの表記は、viewer の一覧に並ぶ公開済みのノートでいちばん多いもので、だれのノートにもなければフォローしたときのもの（withSharedNames）。
- * ミュートしているノートは、いま読めないもの（非公開にされた、ゴミ箱にある）を除く。題を明かさないためで、ミュートは残るので、公開に戻ればまた含む
+ * ミュートしているノートは、いま読めないもの（非公開にされた、ゴミ箱にある）を、題を明かさないために除く。引き継いで自分のものになったもの（notOwn）も
+ * 除く。どちらもミュートは残るので、公開に戻るか、持ち主でなくなればまた含む
  */
 export async function listFollows(
   deps: Pick<FollowDeps, 'follows' | 'notes'>,
@@ -180,7 +212,7 @@ export async function listFollows(
     mutedTags: named.slice(tags.length),
     mutedNotes: mutedNotes.flatMap(({ noteId, at }) => {
       const note = byId.get(noteId);
-      return note === undefined ? [] : [{ note, at }];
+      return note === undefined || note.owner.id === viewer.userId ? [] : [{ note, at }];
     }),
   };
 }

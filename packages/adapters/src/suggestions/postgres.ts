@@ -24,7 +24,7 @@ const select = (db: Db | Tx, where: SQL | undefined) =>
     .select({
       suggestion: noteSuggestions,
       token: { userId: apiTokens.userId, tokenId: apiTokens.id, tokenName: apiTokens.name },
-      reader: { userId: users.id, displayName: users.displayName },
+      reader: { userId: users.id, displayName: users.displayName, status: users.status },
     })
     .from(noteSuggestions)
     .leftJoin(apiTokens, eq(apiTokens.id, noteSuggestions.tokenId))
@@ -51,7 +51,9 @@ function toSuggestion({
     return { ...suggestion, origin: { kind: 'review', userId: reviewerId, agent, baseVersion } };
   }
   if (reader !== null && revision !== null) {
-    return { ...suggestion, origin: { kind: 'reader', ...reader, revision } };
+    const { status, ...person } = reader;
+    const disabled = status === 'disabled';
+    return { ...suggestion, origin: { kind: 'reader', ...person, disabled, revision } };
   }
   throw new Error(`修正提案 ${suggestion.id} を出した側がない`);
 }
