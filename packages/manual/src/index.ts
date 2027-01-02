@@ -37,6 +37,7 @@ const MANUAL_PAGES = [
   { slug: 'admin-users', section: 'admin' },
   { slug: 'admin-site-guide', section: 'admin' },
   { slug: 'admin-announcement', section: 'admin' },
+  { slug: 'admin-usage', section: 'admin' },
   { slug: 'admin-troubleshoot', section: 'admin' },
 ] as const satisfies { slug: string; section: ManualSection }[];
 

@@ -4671,8 +4671,7 @@
     },
     "reads": {
       "count": "{count}回",
-      "rule": "同じ人はノートごとに 1 回",
-      "ruleCompared": "同じ人はノートごとに 1 回。前の期間より {diff}回"
+      "compared": "前の期間より {diff}回"
     },
     "likes": {
       "count": "{count}件",

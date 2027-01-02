@@ -166,11 +166,12 @@ const checkedNotes = (range: DayRange) => sql`(
   group by f.note_id, f.at, f.published_at
 )`;
 
-/** range に初めてほかの人に見せた、いまも公開のノート。at は見せた日時、day はその日 */
+/** range に初めてほかの人に見せた、いまも公開でゴミ箱にないノート。at は見せた日時、day はその日 */
 const sharedNotes = (range: DayRange) => sql`(
   select id as note_id, ${NOTE_AUTHOR} as author_id, first_shared_at as at,
     ${tokyoDay(sql`first_shared_at`)} as day
-  from notes n where visibility = 'public' and ${duringDays(range)(sql`first_shared_at`)}
+  from notes n where visibility = 'public' and deleted_at is null
+    and ${duringDays(range)(sql`first_shared_at`)}
 )`;
 
 /** sharedNotes の p を、公開した日から NOTE_FOLLOW_DAYS 日のうちに読んだ人の数 */

@@ -108,9 +108,7 @@ function Tiles({ choice, content }: { choice: Choice; content: UsageContent }) {
         {t('readNotes.share', { published, percent: percent(readNotes, published) })}
       </Tile>
       <Tile choice={choice} trend="reads" value={t('reads.count', { count: reads })}>
-        {before === null
-          ? t('reads.rule')
-          : t('reads.ruleCompared', { diff: signed(reads - before.reads) })}
+        {before && t('reads.compared', { diff: signed(reads - before.reads) })}
       </Tile>
       <Tile choice={choice} trend="likes" value={t('likes.count', { count: likes })}>
         {before && t('likes.compared', { diff: signed(likes - before.likes) })}

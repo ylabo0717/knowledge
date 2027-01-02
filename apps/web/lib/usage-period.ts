@@ -73,8 +73,8 @@ export function usagePath(page: UsagePage, view: UsageView): string {
   else if (view.days !== DEFAULT_DAYS) params.set('days', String(view.days));
   if ('to' in view && view.to !== undefined) params.set('to', view.to);
   if (view.unit !== undefined) params.set('unit', view.unit);
-  const trend = trendOn(page, view);
-  if (trend !== PAGE_TRENDS[page][0]) params.set('trend', trend);
+  // page にない数字でも残し、ほかの画面を見て戻ったときに同じ数字の推移にする
+  if (view.trend !== undefined) params.set('trend', view.trend);
   return params.size === 0 ? page : `${page}?${params}`;
 }
 

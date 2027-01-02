@@ -498,10 +498,13 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       expect(await stats.publishedNotes(range)).toEqual([{ readers: 0, reactedAfterDays: 1 }]);
     });
 
-    it('期間より前に見せたノートと、いまは非公開のノートは含めない', async () => {
+    it('期間より前に見せたノートと、いまは非公開かゴミ箱にあるノートは含めない', async () => {
       const ownerId = await insertUser();
       await insertNote(ownerId, 'public', { firstSharedAt: noon('2026-12-09') });
       await insertNote(ownerId, 'private', { firstSharedAt: noon(day) });
+      await insertNote(ownerId, 'public', {
+        ...{ firstSharedAt: noon(day), deletedAt: noon(day) },
+      });
       await insertNote(ownerId);
       expect(await stats.publishedNotes(range)).toEqual([]);
     });

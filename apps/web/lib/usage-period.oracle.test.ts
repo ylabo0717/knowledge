@@ -212,34 +212,42 @@ oracleProperty({
   owns: ['lib/usage-period.ts#trendOn'],
   law: {
     statement:
-      '推移に出すのは、その画面の上に並ぶ数字のうち選んだもの。その画面にない数字や知らない値なら、はじめの数字にする。URL に書いて読み戻しても、前後の期間へ動いても、同じ数字のままになる。',
+      '推移に出すのは、その画面の上に並ぶ数字のうち選んだもの。その画面にない数字や知らない値なら、はじめの数字にする。長さで選んだ期間でも日付を指定した期間でも、URL に書いて読み戻す・前後の期間へ動く・ほかの画面を見て戻る、のどれをしても同じ数字のままになる。',
     authority:
       '依頼「水位の単位の下で変化を見れるようになってるんだけど、ここに28日集計で出してる指標が出てこないのはわかりづらくない？」',
     limits: '推移の数を数えるのは API。ここで決めるのは、どの指標を頼むかだけ。',
   },
-  histories: pages.flatMap((page) => trends.map((trend) => ({ page, trend }))),
-  label: ({ page, trend }) => `${page} で ${trend ?? 'なし'}`,
+  histories: [{ days: 28, to: dayOf(-60) } as const, { from: dayOf(-69), to: dayOf(-60) }].flatMap(
+    (chosen) => pages.flatMap((page) => trends.map((trend) => ({ page, trend, chosen }))),
+  ),
+  label: ({ page, trend, chosen }) =>
+    `${page} で ${trend ?? 'なし'}（${'from' in chosen ? '日付を指定' : '長さを選択'}）`,
   model: ({ page, trend }) => {
     const shown = PAGE_TRENDS[page].some((value) => value === trend) ? trend : PAGE_TRENDS[page][0];
-    return { shown, reopened: shown, back: shown, forward: shown };
+    return {
+      shown,
+      reopened: shown,
+      back: shown,
+      forward: shown,
+      returned: pages.map(() => shown),
+    };
   },
-  driver: ({ page, trend }, observe) => {
-    const view = usageView(trend === undefined ? {} : { trend });
-    const reopen = (path: string): Trend =>
-      trendOn(
-        page,
-        usageView(Object.fromEntries(new URL(path, 'https://k.example.com').searchParams)),
-      );
+  driver: ({ page, trend, chosen }, observe) => {
+    const view = { ...usageView(trend === undefined ? {} : { trend }), ...chosen };
+    const read = (path: string) =>
+      usageView(Object.fromEntries(new URL(path, 'https://k.example.com').searchParams));
+    const reopen = (path: string): Trend => trendOn(page, read(path));
     // 終わりの日を昨日より前にして、前にも後にも動けるようにする
-    const { previous, next } = usagePeriod(
-      { ...view, days: 28, to: dayOf(-60) },
-      { today: dayOf(1), recordedSince: dayOf(-400) },
-    );
+    const { previous, next } = usagePeriod(view, {
+      today: dayOf(1),
+      recordedSince: dayOf(-400),
+    });
     observe('推移', {
       shown: trendOn(page, view),
       reopened: reopen(usagePath(page, view)),
       back: previous && reopen(usagePath(page, previous)),
       forward: next && reopen(usagePath(page, next)),
+      returned: pages.map((via) => reopen(usagePath(page, read(usagePath(via, view))))),
     });
   },
   check: (_, trace, expected) => differs('推移', 'trend', trace[0]?.value, expected) ?? pass,
@@ -262,6 +270,16 @@ oracleProperty({
         trace.map(({ checkpoint, value }) => ({
           checkpoint,
           value: { ...(value as object), forward: 'active_users' },
+        })),
+    },
+    {
+      name: 'ほかの画面を見て戻ると、はじめの数字に戻る',
+      history: { enumerated: 1 },
+      law: 'trend',
+      corrupt: (trace) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: { ...(value as object), returned: pages.map(() => 'active_users') },
         })),
     },
     {

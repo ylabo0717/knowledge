@@ -8,7 +8,6 @@ import { Input } from '../../../components/ui/input';
 import { segments } from '../../../components/ui/surface';
 import type { UsageSeries } from '../../../lib/api';
 import {
-  PAGE_TRENDS,
   type Period,
   partialReason,
   type Trend,
@@ -126,7 +125,7 @@ export function UsageTop(choice: Choice) {
   );
 }
 
-/** 利用状況の画面を切り替える。選んだ期間と推移の単位と、移った先にもある数字の推移は持ち越す */
+/** 利用状況の画面を切り替える。選んだ期間と推移の単位と数字は持ち越す */
 function Tabs({ page, view }: Choice) {
   const t = useTranslations('UsageParts');
   return (
@@ -146,10 +145,11 @@ function Tabs({ page, view }: Choice) {
 }
 
 /** 数える期間を選ぶ。画面の数字・推移・内訳は、ここで選んだ 1 つの期間にそろう */
-function PeriodPicker({ page, view, period, today, trend }: Choice) {
+function PeriodPicker({ page, view, period, today }: Choice) {
   const t = useTranslations('UsageParts');
   const { rangeLabel } = useUsageWords();
   const custom = 'from' in view;
+  const chosen = view.trend !== undefined && { trend: view.trend };
   return (
     <section
       aria-label={t('period')}
@@ -159,7 +159,7 @@ function PeriodPicker({ page, view, period, today, trend }: Choice) {
         {([...PERIOD_DAYS, 'all'] as const).map((days) => (
           <Link
             key={days}
-            href={usagePath(page, { days, trend })}
+            href={usagePath(page, { days, ...chosen })}
             scroll={false}
             aria-current={!custom && view.days === days}
             className={segmentLink}
@@ -190,7 +190,7 @@ function PeriodPicker({ page, view, period, today, trend }: Choice) {
       <details key={`${period.from} ${period.to}`} className="open:basis-full">
         <summary className="w-fit text-accent">{t('dates')}</summary>
         <Form action={page} scroll={false} className="mt-2 flex flex-wrap items-end gap-3">
-          {trend !== PAGE_TRENDS[page][0] && <input type="hidden" name="trend" value={trend} />}
+          {chosen && <input type="hidden" name="trend" value={chosen.trend} />}
           {(['from', 'to'] as const).map((name) => (
             <Field key={name}>
               <FieldLabel>{t(name)}</FieldLabel>

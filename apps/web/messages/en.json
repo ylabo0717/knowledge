@@ -4671,8 +4671,7 @@
     },
     "reads": {
       "count": "{count, plural, one {# read} other {# reads}}",
-      "rule": "Each person counts once per note",
-      "ruleCompared": "Each person counts once per note. {diff} vs. the previous period"
+      "compared": "{diff} vs. the previous period"
     },
     "likes": {
       "count": "{count, plural, one {# like} other {# likes}}",

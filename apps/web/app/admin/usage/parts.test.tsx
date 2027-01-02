@@ -37,12 +37,12 @@ it('数字を押すと同じ期間のままその推移に替わり、期間を�
   expect(html('days=90')).toContain('href="/admin/usage/read?days=90&amp;trend=quests"');
   const markup = html('days=90&trend=quests');
   expect(current(markup)).toEqual(['読む', '90 日', '週', '探しものが見つかった割合']);
-  expect(markup).toContain('href="/admin/usage/read?days=90"');
+  expect(markup).toContain('href="/admin/usage/read?days=90&amp;trend=readers"');
   expect(markup).toContain('href="/admin/usage/read?days=7&amp;trend=quests"');
   expect(markup).toContain('name="trend" value="quests"');
   expect(html('days=90')).not.toContain('name="trend"');
-  // ほかの画面にはない数字なので、移った先でははじめの数字の推移になる
-  expect(markup).toContain('href="/admin/usage/write?days=90"');
+  // 移った先にない数字でも残し、戻ったときに同じ推移にする
+  expect(markup).toContain('href="/admin/usage/write?days=90&amp;trend=quests"');
 });
 
 it('日付で選んだ期間では、どの長さも選ばれていない', () => {
