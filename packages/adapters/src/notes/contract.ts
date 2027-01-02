@@ -721,6 +721,35 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         ]);
       });
 
+      it('版を分けても、どちらのノートにも、分ける前のすべての版を書いた人を残す', async () => {
+        const f = await create();
+        const left = await f.addUser({ displayName: 'やめた人', disabled: true });
+        const ofHidden = await f.addUser({ displayName: '見せていない版だけを書いた人' });
+        const ofShown = await f.addUser({ displayName: '公開中の版だけを書いた人' });
+        const c = creation(f, { ownerId: left.id, body: '版 1', history: { kind: 'session' } });
+        await f.repository.create(c);
+        for (const [number, writer] of [
+          [1, ofHidden],
+          [2, ofShown],
+        ] as const) {
+          const { revision, ...rest } = publication(f, c.id, { number });
+          if (revision === null) throw new Error('版がない');
+          await publish(f, c.id, { ...rest, revision: { ...revision, authorId: writer.id } });
+        }
+        await f.repository.update(c.id, () =>
+          write(f, { body: '書きかけ', history: autosaveBy(left.id, later) }),
+        );
+        expect(await transfer(f, left.id)).toBe(1);
+        const [kept] = await leftWith(f, left.id);
+        if (!kept) throw new Error('前の持ち主に何も残っていない');
+        expect([await numbersOf(f, c.id), await numbersOf(f, kept.id)]).toEqual([[2], [1]]);
+        const both = [ofHidden.id, ofShown.id].sort();
+        // 移した版の文は公開中の版にも、公開中の版の文は移した書きかけにも、残っていることがある
+        for (const id of [c.id, kept.id]) {
+          expect((await f.repository.listWriters(id)).sort()).toEqual(both);
+        }
+      });
+
       it('もとから共同編集者だった人には、書きかけも版もそのまま引き継ぐ', async () => {
         const f = await create();
         const left = await f.addUser({ displayName: 'やめた人', disabled: true });
