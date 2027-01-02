@@ -8,7 +8,7 @@ In the editor, place the cursor where you want the attachment to appear.
 
 ![Attach images or files button in the editor](/manual/en/attachments-button.png)
 
-1. Select **Attach files** below the body and choose a file. The paperclip button to the right of the body does the same thing.
+1. Select **Attach files** below the body and choose a file. You can also use the paperclip button to the right of the body.
 
 You can also drag a file into the note, or paste a copied image.
 
@@ -57,7 +57,7 @@ Select **Show as a card** next to a video or document to display just that file 
 
 ## Display an HTML report or slides
 
-HTML files, such as those made with AI, are displayed in the body as they are. Charts and buttons work too, unless the server settings turn them off.
+HTML files, such as those made with AI, are displayed in the body as they are. Charts and buttons work too, unless the server settings turn off scripts in HTML.
 
 1. Attach the HTML file. If the note has no title, the title of the HTML is used.
 2. If you add an explanation, leave a blank line between it and the file.
