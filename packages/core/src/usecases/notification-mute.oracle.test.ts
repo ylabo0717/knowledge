@@ -139,13 +139,13 @@ for (let i = 0; i < transfers.length; i++) {
 }
 
 /** 並びのとおりに動かしたあと、どちらのノートにも付いたコメントの通知が、どこに出るか */
-async function play(steps: readonly Step[]) {
+async function play(steps: readonly Step[], otherMuted: boolean) {
   const owners = new Map([
     ['n-1', OTHER],
-    // ずっとほかの人のもので、はじめからミュートしているノート
+    // ずっとほかの人のノート。otherMuted なら、はじめからミュートしている
     ['n-2', OTHER],
   ]);
-  const rows = new Map([['n-2', at]]);
+  const rows = new Map(otherMuted ? [['n-2', at]] : []);
   const summaryOf = (id: string) => ({
     id,
     title: id,
@@ -197,8 +197,10 @@ async function play(steps: readonly Step[]) {
       findById: async (id: string) => summaryOf(id),
       findSummaries: async (ids: string[]) =>
         ids.filter((id) => owners.has(id)).map((id) => summaryOf(id)),
-      findOwnedIds: async (ids: string[], ownerId: string) =>
-        ids.filter((id) => owners.get(id) === ownerId),
+      findOwnedIds: async (ids: string[], ownerId: string) => {
+        if (ids.length === 0) throw new Error('ミュートがないのに、持ち主を引いた');
+        return ids.filter((id) => owners.get(id) === ownerId);
+      },
       countTags: async () => [],
     },
     comments: {
@@ -250,17 +252,23 @@ async function play(steps: readonly Step[]) {
       'n-1': await mutesNote(deps, ME, 'n-1'),
       'n-2': await mutesNote(deps, ME, 'n-2'),
     },
-    ミュートの一覧: (await listFollows(deps, me)).mutedNotes.map(({ note: { id } }) => id),
+    ミュートの一覧: (await listFollows(deps, me)).mutedNotes.map(
+      ({ note, at: when }) => `${note.id} ${when?.toISOString()}`,
+    ),
   };
 }
 
 oracleProperty({
   id: 'own-note-mute',
   owns: [
+    'src/usecases/follows.ts#notOwn',
     'src/usecases/follows.ts#mutedNotesOf',
     'src/usecases/follows.ts#mutesNote',
     'src/usecases/follows.ts#muteNote',
     'src/usecases/follows.ts#listFollows',
+    'src/usecases/notification-list.ts#listNotifications',
+    'src/usecases/notification-list.ts#countUnseenNotifications',
+    'src/usecases/notifications.ts#sendNotifications',
   ],
   law: {
     statement:
@@ -268,9 +276,12 @@ oracleProperty({
     authority: 'issue #697 の完了条件と、CANNOT_MUTE（自分のノートはミュートできない）',
     limits: `ノート 2 件と、コメントの通知。ミュートと持ち主の交代を ${DEPTH} 手まで。ページの区切りの前に除くことは、接続口の共通テストで確かめる。`,
   },
-  histories: transfers,
-  label: (steps) => steps.join('→') || '何もしない',
-  model: (steps) => {
+  histories: [true, false].flatMap((otherMuted) =>
+    transfers.map((steps) => ({ steps, otherMuted })),
+  ),
+  label: ({ steps, otherMuted }) =>
+    (steps.join('→') || '何もしない') + (otherMuted ? '' : '（ほかのミュートなし）'),
+  model: ({ steps, otherMuted }) => {
     let owned = false;
     let muted = false;
     for (const step of steps) {
@@ -280,17 +291,20 @@ oracleProperty({
       else if (!owned) muted = true;
     }
     const hidden = muted && !owned;
-    const shown = hidden ? [] : ['通知 n-1'];
+    const mutes = [...(hidden ? ['n-1'] : []), ...(otherMuted ? ['n-2'] : [])];
+    const shown = ['n-1', 'n-2'].filter((id) => !mutes.includes(id)).map((id) => `通知 ${id}`);
     return {
       一覧: shown,
       件数: [shown.length, shown.length],
       メール: shown,
-      ミュート中: { 'n-1': hidden, 'n-2': true },
-      ミュートの一覧: hidden ? ['n-1', 'n-2'] : ['n-2'],
+      ミュート中: { 'n-1': hidden, 'n-2': otherMuted },
+      ミュートの一覧: mutes.map((id) => `${id} ${at.toISOString()}`),
     };
   },
-  driver: async (steps, observe) => {
-    const seen = await play(steps).catch((error: unknown) => ({ threw: String(error) }));
+  driver: async ({ steps, otherMuted }, observe) => {
+    const seen = await play(steps, otherMuted).catch((error: unknown) => ({
+      threw: String(error),
+    }));
     observe(
       '引き継いだあと',
       'threw' in seen ? seen : { ...seen, ミュートの一覧: seen.ミュートの一覧.toSorted() },

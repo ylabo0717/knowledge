@@ -22,6 +22,9 @@ import { NoteSuggestions } from './note-suggestions';
 showPopoversInJsdom();
 
 const NAME = '自分の表示名';
+/** 一緒に並ぶ、利用を終了したほかの読者の案 */
+const OTHER = 'やめた人の表示名';
+const PRIVATE_NOTE = 'ノートを非公開にしている間は、読者からの修正提案を反映できません';
 const ANSWERS = {
   届く: '取り下げました',
   /** ほかの書き手が先に決めていた */
@@ -65,9 +68,14 @@ const HISTORIES: Given[] = (['ready', 'needs_review'] as const).flatMap((state) 
 );
 
 const WITHDRAW = '取り下げる：ア';
-const openRow = { 操作: [WITHDRAW], 結果: null, わけ: null as string | null };
+const AGENT_CONFIRM = '自分が送った修正提案を取り下げる';
+const openRow = {
+  操作: [{ 名前: WITHDRAW, 文字: '取り下げる', 確認: AGENT_CONFIRM }],
+  結果: null,
+  わけ: null as string | null,
+};
 
-function expected({ taps }: Given) {
+function expected({ visibility, taps }: Given) {
   const last = taps.at(-1);
   const settled = last !== undefined && ANSWERS[last] !== null;
   return {
@@ -80,7 +88,9 @@ function expected({ taps }: Given) {
         ? { ...openRow, わけ: REASONS[answer], フォーカス: WITHDRAW }
         : { 操作: [], 結果: result, わけ: null, フォーカス: result };
     }),
-    残りの件数: settled ? null : '修正提案（1 件）',
+    残りの件数: settled ? '修正提案（1 件）' : '修正提案（2 件）',
+    送った人: [NAME, '利用を終了したユーザー'],
+    反映できないわけ: [null, visibility === 'private' ? PRIVATE_NOTE : null],
     見送りとして送った回数: 0,
   };
 }
@@ -118,7 +128,13 @@ async function run({ state, visibility, taps }: Given) {
     at: state === 'ready' ? 1 : null,
   };
   const current = { ...note(1, '一ア'), id: 'n1', visibility };
-  suggestions.list.mockReset().mockResolvedValue({ version: 1, suggestions: [mine] });
+  const other: ListedSuggestion = {
+    ...mine,
+    id: 's2',
+    own: false,
+    origin: { kind: 'reader', displayName: OTHER, disabled: true, revision: 1 },
+  };
+  suggestions.list.mockReset().mockResolvedValue({ version: 1, suggestions: [mine, other] });
   suggestions.close.mockReset().mockResolvedValue({});
   notes.getDraft.mockReset().mockResolvedValue(current);
   const sent: unknown[] = [];
@@ -145,11 +161,14 @@ async function run({ state, visibility, taps }: Given) {
   const root = createRoot(host);
   const trigger = () =>
     [...host.querySelectorAll('button')].find((b) => b.textContent?.startsWith('修正提案（'));
-  const row = () => document.querySelector('[role=dialog] li');
+  const rows = () => [...document.querySelectorAll('[role=dialog] li')];
+  const row = () => rows()[0];
   const seen = () => ({
-    操作: [...(row()?.querySelectorAll('button') ?? [])].map(
-      (b) => b.getAttribute('aria-label') ?? b.textContent,
-    ),
+    操作: [...(row()?.querySelectorAll('button') ?? [])].map((b) => ({
+      名前: b.getAttribute('aria-label'),
+      文字: b.textContent,
+      確認: b.closest('[data-agent-confirm]')?.getAttribute('data-agent-confirm'),
+    })),
     結果: row()?.querySelector('p[tabindex]')?.textContent ?? null,
     わけ: row()?.querySelector('[role=alert]')?.textContent ?? null,
   });
@@ -177,6 +196,10 @@ async function run({ state, visibility, taps }: Given) {
     );
     await press(trigger());
     const opened = seen();
+    const 送った人 = rows().map((li) => [...li.querySelectorAll(':scope > p')].at(-1)?.textContent);
+    const 反映できないわけ = rows().map(
+      (li) => li.querySelector(':scope > p.text-danger')?.textContent ?? null,
+    );
     const locked: boolean[] = [];
     const after: unknown[] = [];
     for (const tap of taps) {
@@ -194,6 +217,8 @@ async function run({ state, visibility, taps }: Given) {
       待つ間に重ねて送れない: locked,
       押したあと: after,
       残りの件数: trigger()?.textContent ?? null,
+      送った人,
+      反映できないわけ,
       見送りとして送った回数: suggestions.close.mock.calls.length,
     };
   } finally {
@@ -209,11 +234,11 @@ oracleProperty({
   owns: ['app/notes/note-suggestions.tsx'],
   law: {
     statement:
-      '書き手が自分で送った修正提案は、いまの下書きに合うかにも公開範囲にもよらず「取り下げる」だけができ、取り下げるか、ほかの書き手が先に決めていれば、その結果に替わって件数が減る。断られたか結果が分からなければ、わけを出してもう一度押せる。',
+      '書き手が自分で送った修正提案は、いまの下書きに合うかにも公開範囲にもよらず「取り下げる」だけができ、反映できないわけは出さない。取り下げるか、ほかの書き手が先に決めていれば、その結果に替わって件数が減る。断られたか結果が分からなければ、わけを出してもう一度押せる。',
     authority:
       'issue #698 の完了条件（書ける人に見える開いている提案には、片付け方が 1 つ以上ある）',
     limits:
-      '1 件だけの一覧。ほかの提案と混ざるときの並びと読み直しは note-suggestions で、API が取り下げを受けることは core の suggestion-exit で確かめる。',
+      '自分の案と、利用を終了したほかの読者の案を 1 件ずつ並べる。その人の名前は「利用を終了したユーザー」とする。並びと読み直しは note-suggestions で、API が取り下げを受けることは core の suggestion-exit で確かめる。',
   },
   histories: HISTORIES,
   label: ({ state, visibility, taps }) => [state, visibility, ...taps].join('・'),

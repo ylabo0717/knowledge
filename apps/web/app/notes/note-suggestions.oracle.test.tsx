@@ -372,9 +372,14 @@ async function run({ typed, uploading, fails, late, behind, emptied, moves }: Gi
     server.open = server.open.filter((other) => other !== id);
   };
   suggestions.close.mockReset().mockImplementation(
-    ({ suggestionId: id, outcome, reply }: CloseInput) =>
+    (
+      { suggestionId: id, outcome, reply }: CloseInput,
+      { context: { writer } }: { context: { writer?: string } },
+    ) =>
       new Promise((resolve, reject) => {
         const action = outcome === 'declined' ? '見送る' : '対応済み';
+        // 書き手を付けて送らないと、ほかのタブで別の人がログインし直していても気づけない
+        if (writer !== 'me') sent.push(`書き手が違う: ${writer}`);
         sent.push(`${NAMES[action]} ${id}${reply === null ? '' : `：${reply}`}`);
         answerClose = (answer) => {
           if (answer === '届く') {
