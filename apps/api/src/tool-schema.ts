@@ -8,7 +8,7 @@ const NAMED = new Set(['properties', '$defs']);
  *
  * 引数の形では、長さの決まった並び（zod の tuple）の、続きを断る印（items: false）を、要素の形に言い換える。
  * VS Code の Copilot は、配列の items が false のツールを選ぶと会話の送信ごと断り、Codex は要素を文字列だと AI に伝える。
- * 長さは zod が付ける maxItems が抑え、どちらも位置ごとの形（prefixItems）を読まないので、items にも同じ形を書く。
+ * どちらも位置ごとの形（prefixItems）を読まない。長さは zod が付ける maxItems が抑える。
  * 引数の確かめには、変える前の形（zod）を使うので、受け付ける引数は変わらない
  */
 export function compactSchema<T>(schema: T, io: 'input' | 'output'): T {

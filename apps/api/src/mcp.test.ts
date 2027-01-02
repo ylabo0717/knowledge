@@ -1048,8 +1048,8 @@ describe('MCP（/mcp）', () => {
     const arrays: { tool: string; items: unknown }[] = [];
     const visit = (tool: string, value: unknown) => {
       if (typeof value !== 'object' || value === null) return;
-      if ('type' in value && value.type === 'array')
-        arrays.push({ tool, items: 'items' in value ? value.items : undefined });
+      const { type, items } = value as Record<string, unknown>;
+      if (type === 'array') arrays.push({ tool, items });
       for (const each of Object.values(value)) visit(tool, each);
     };
     for (const { name, inputSchema } of tools) visit(name, inputSchema);

@@ -9,6 +9,13 @@ const same = (shape: Shape): Case => [shape, shape, shape];
 const SAFE = 9007199254740991;
 const START = { type: 'integer', minimum: 0 };
 const END = { type: 'integer', exclusiveMinimum: 0 };
+const PAIR = {
+  type: 'array',
+  prefixItems: [START, END],
+  items: false,
+  minItems: 2,
+  maxItems: 2,
+};
 /** 1 つの項目の形 */
 const leaves: Record<string, Case> = {
   日時: [
@@ -30,17 +37,7 @@ const leaves: Record<string, Case> = {
   ],
   選択肢: same({ type: 'string', enum: ['pattern', '$schema'], default: 'pattern' }),
   null: same({ type: 'null' }),
-  決まった長さの並び: [
-    { type: 'array', prefixItems: [START, END], items: false, minItems: 2, maxItems: 2 },
-    {
-      type: 'array',
-      prefixItems: [START, END],
-      items: { anyOf: [START, END] },
-      minItems: 2,
-      maxItems: 2,
-    },
-    { type: 'array', prefixItems: [START, END], items: false, minItems: 2, maxItems: 2 },
-  ],
+  決まった長さの並び: [PAIR, { ...PAIR, items: { anyOf: [START, END] } }, PAIR],
   続きのある並び: same({ type: 'array', prefixItems: [START], items: END, minItems: 1 }),
 };
 const each = (part: Case, wrap: (shape: Shape) => Shape): Case => [
