@@ -3813,7 +3813,13 @@
     "linkCardsShown": "Show as cards",
     "linkCardsOff": "Show as URLs",
     "linkCardsHelp": "A line with only a URL in a note or comment appears as a card with the title, description, and image of the linked page. To create the card, the server reads the linked page after the note is published or saved as private, or the comment is posted. If you choose “Show as URLs”, it doesn't.",
-    "confirm": "Change the global settings that apply to everyone (default editor view, who can see profile email addresses, search synonyms, attachment size limit, and how links to other sites are shown)"
+    "excludedSites": "Sites not shown as cards",
+    "excludedSitesHelp": "Links to these sites and their subdomains appear as URLs, and the server doesn't read their pages or images. To show a site's links as cards again, remove it from this list and save. Pages and images that haven't been read yet can take about a day to appear.",
+    "excludedSitesGuide": "Enter one site per line.",
+    "noExcludedSites": "None",
+    "invalidSite": "“{site}” isn't a valid site. Enter it like example.com.",
+    "tooManySites": "You can add up to {max} sites.",
+    "confirm": "Change the global settings that apply to everyone (default editor view, who can see profile email addresses, search synonyms, attachment size limit, how links to other sites are shown, and which sites aren't shown as cards)"
   },
   "SettingsFrame": {
     "failed": "Couldn't save. Try again.",

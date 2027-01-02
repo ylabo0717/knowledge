@@ -208,6 +208,41 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
     },
   );
 
+  it.each([
+    { previously: '別のサイトを除いていた', hosts: '["b.example"]', expected: ['b.example'] },
+    { previously: '除くのをやめていた', hosts: '[]', expected: [] },
+    { previously: '一度も変えていない', hosts: 'missing', expected: [] },
+    { previously: '列がない旧版', hosts: 'legacy', expected: ['a.example'] },
+  ])(
+    'カードにしないサイトは、復元前が「$previously」なら $expected',
+    async ({ hosts, expected }) => {
+      for (const { sql } of [restored, previous]) await addUser(sql, ALICE, 'alice');
+      await restored.sql`insert into site_settings (default_editor_mode, updated_at, link_card_excluded_hosts) values ('live', now(), '["a.example"]')`;
+      if (hosts === 'legacy') {
+        await previous.sql`alter table site_settings drop column link_card_excluded_hosts`;
+        await previous.sql`insert into site_settings (default_editor_mode, updated_at) values ('live', now())`;
+      } else if (hosts !== 'missing') {
+        await previous.sql`insert into site_settings (default_editor_mode, updated_at, link_card_excluded_hosts) values ('live', now(), ${hosts})`;
+      }
+      const summary = await run(previous);
+      expect(summary.戻す前と同じにしたカードにしないサイトの設定).toBe(
+        hosts === 'legacy' ? undefined : 1,
+      );
+      expect(
+        await restored.sql`select link_card_excluded_hosts as hosts from site_settings`,
+      ).toEqual([{ hosts: expected }]);
+    },
+  );
+
+  it('バックアップに全体設定の行がなくても、復元前に除いていたサイトを引き継ぐ', async () => {
+    for (const { sql } of [restored, previous]) await addUser(sql, ALICE, 'alice');
+    await previous.sql`insert into site_settings (default_editor_mode, updated_at, link_card_excluded_hosts) values ('source', now(), '["b.example"]')`;
+    await run(previous);
+    expect(
+      await restored.sql`select default_editor_mode, link_card_excluded_hosts from site_settings`,
+    ).toEqual([{ default_editor_mode: 'live', link_card_excluded_hosts: ['b.example'] }]);
+  });
+
   it('バックアップのあとに止めた人と、管理者から外した人を、そのままにする', async () => {
     for (const { sql } of [restored, previous]) {
       await addUser(sql, ALICE, 'alice', { role: 'admin' });

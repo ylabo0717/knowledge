@@ -1728,6 +1728,7 @@ describe('MCP（/mcp）', () => {
         uploadQuotaGib: null,
         showProfileEmail: false,
         linkCards: true,
+        linkCardExcludedHosts: [],
       },
       null,
       {

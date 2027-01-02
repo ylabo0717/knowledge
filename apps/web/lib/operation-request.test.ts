@@ -360,10 +360,15 @@ describe('依頼の内容の見せ方', () => {
     expect(
       rows(
         'settings',
-        { searchParaphrases: [], uploadQuotaGib: null },
-        { searchParaphrases: paraphrases, uploadQuotaGib: 5 },
+        { searchParaphrases: [], uploadQuotaGib: null, linkCardExcludedHosts: ['a.example'] },
+        {
+          searchParaphrases: paraphrases,
+          uploadQuotaGib: 5,
+          linkCardExcludedHosts: ['a.example', 'b.example'],
+        },
       ),
     ).toEqual([
+      ['a.example\nb.example', '現在: a.example'],
       ['a、b\nc、d', '現在: なし'],
       ['5', '現在: 上限なし'],
     ]);

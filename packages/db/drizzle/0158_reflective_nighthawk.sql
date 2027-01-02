@@ -1,0 +1,1 @@
+ALTER TABLE "site_settings" ADD COLUMN "link_card_excluded_hosts" jsonb DEFAULT '[]'::jsonb NOT NULL;

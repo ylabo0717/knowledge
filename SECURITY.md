@@ -60,7 +60,7 @@ knowledge は、利用者の情報も利用状況も開発側に送りません�
 | 設定した S3 互換ストレージ                                                                | 添付ファイルなどを保存、読み出し、削除するとき                                                                     | 添付ファイル、プロフィールの画像、リンクのカードの画像                                                   | 配布する `compose.yaml` では同じサーバーの VersityGW に保存し、外部には送らない                      |
 | ノートやコメントに書かれた URL のサイト、そのリダイレクト先、ページが指定する画像のサイト | URL だけの行があるノートを公開・確定したときと、コメントを投稿・編集したとき。一時的に読めなければ、あとで読み直す | URL と、knowledge が読んでいること。サーバーの IP アドレスも伝わる                                       | 初期設定で読む。管理画面の「全体設定」で「外部サイトへのリンク」を「URL のまま表示」にすると読まない |
 
-`OUTBOUND_ALLOWED_HOSTS` を設定すると、Webhook、管理画面で設定した推論サーバー、リンク先のサイトを、指定したホストに限れます。
+`OUTBOUND_ALLOWED_HOSTS` を設定すると、Webhook、管理画面で設定した推論サーバー、リンク先のサイトを、指定したホストに限れます。特定のリンク先のサイトだけを読ませないときは、管理画面の「全体設定」の「カードにしないサイト」に入力します。
 
 **閲覧者のブラウザーから送るもの**
 
@@ -153,7 +153,7 @@ knowledge does not send user information or usage data to its developers. It com
 | The S3-compatible storage you configured                                                                              | When saving, reading, or deleting attachments and other files                                                                                                                          | Attachments, profile images, and images for link cards                                                                                                 | The distributed `compose.yaml` stores files in VersityGW on the same server and sends nothing externally                 |
 | Sites at URLs written in notes and comments, their redirect destinations, and the sites of images those pages specify | When a note with a line that contains only a URL is published or saved as private, or such a comment is posted or edited. If a page is temporarily unavailable, it is read again later | The URL and the fact that knowledge is reading it. The server's IP address is also revealed                                                            | Read by default. To stop it, open "Global settings" in the admin screen and set "Links to other sites" to "Show as URLs" |
 
-Set `OUTBOUND_ALLOWED_HOSTS` to limit webhooks, the inference server set in the admin screen, and linked sites to the hosts you specify.
+Set `OUTBOUND_ALLOWED_HOSTS` to limit webhooks, the inference server set in the admin screen, and linked sites to the hosts you specify. To stop the server from reading only certain linked sites, enter them in "Sites not shown as cards" in "Global settings" in the admin screen.
 
 **Sent from the reader's browser**
 

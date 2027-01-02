@@ -18,6 +18,7 @@ export const settingsKey = ({
   uploadQuotaGib,
   showProfileEmail,
   linkCards,
+  linkCardExcludedHosts,
 }: SiteSettings) =>
   JSON.stringify([
     defaultEditorMode,
@@ -26,6 +27,7 @@ export const settingsKey = ({
     uploadQuotaGib,
     showProfileEmail,
     linkCards,
+    linkCardExcludedHosts,
   ]);
 
 /**

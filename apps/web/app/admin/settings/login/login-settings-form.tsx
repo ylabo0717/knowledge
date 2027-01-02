@@ -11,6 +11,7 @@ import { labeledRow } from '../../../../components/ui/field';
 import { Select } from '../../../../components/ui/select';
 import { Textarea } from '../../../../components/ui/textarea';
 import { browserApi, type LoginSettings, type ManagedLoginSettings } from '../../../../lib/api';
+import { listFromText } from '../../../../lib/list-from-text';
 import { RowItem } from '../../../settings/row-item';
 import { hint } from '../../../styles';
 import { SettingsFrame } from '../settings-frame';
@@ -27,17 +28,17 @@ export function LoginSettingsForm({ initial }: { initial: ManagedLoginSettings }
 
   const read = (data: FormData): { settings: LoginSettings } | { error: string } => {
     const domains = managed('emailDomains')
-      ? { domains: initial.emailDomains }
-      : domainsFromText(String(data.get('emailDomains') ?? ''));
+      ? { items: initial.emailDomains }
+      : listFromText(String(data.get('emailDomains') ?? ''), /[\s,、]/, emailDomainInput);
     if ('invalid' in domains) return { error: t('invalidDomain', { domain: domains.invalid }) };
-    if (domains.domains.length > LOGIN_EMAIL_DOMAINS_MAX) {
+    if (domains.items.length > LOGIN_EMAIL_DOMAINS_MAX) {
       return { error: t('tooManyDomains', { max: LOGIN_EMAIL_DOMAINS_MAX }) };
     }
     const guide = loginSettingsInput.shape.emailGuide.safeParse(data.get('emailGuide'));
     if (!guide.success) return { error: t('guideTooLong', { max: LOGIN_EMAIL_GUIDE_MAX_LENGTH }) };
     return {
       settings: {
-        emailDomains: domains.domains,
+        emailDomains: domains.items,
         requireApproval: managed('requireApproval')
           ? initial.requireApproval
           : data.get('requireApproval') === 'true',
@@ -129,15 +130,4 @@ function ManagedByEnv({
       </div>
     </div>
   );
-}
-
-/** 欄の文字をドメインの並びにする。改行・空白・カンマで区切り、重なりは除く。形は契約で確かめる */
-function domainsFromText(text: string): { domains: string[] } | { invalid: string } {
-  const domains = new Set<string>();
-  for (const written of text.split(/[\s,、]+/).filter((part) => part !== '')) {
-    const { data } = emailDomainInput.safeParse(written);
-    if (data === undefined) return { invalid: written };
-    domains.add(data);
-  }
-  return { domains: [...domains] };
 }

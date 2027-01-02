@@ -600,6 +600,7 @@ const CASES: Record<
       uploadQuotaGib: 5,
       showProfileEmail: false,
       linkCards: true,
+      linkCardExcludedHosts: ['example.com'],
     }),
   'admin.siteGuide.get': async () => ({
     result: expect.objectContaining({ ja: expect.any(String), en: expect.any(String) }),

@@ -12,6 +12,7 @@ const ends = {
   address: 'ADDRESS_NOT_ALLOWED',
   name: 'ADDRESS_NOT_ALLOWED',
   host: 'HOST_NOT_ALLOWED',
+  excluded: 'HOST_EXCLUDED',
 } as const;
 type End = keyof typeof ends;
 
@@ -23,7 +24,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      '転送を 3 回まで追い、何回目の先でも、種類・ポート・アドレス・運用者の許すホストを、つなぐ前に確かめ直す。許さない先には 1 度もつながない。',
+      '転送を 3 回まで追い、何回目の先でも、種類・ポート・アドレス・運用者の許すホスト・管理者の除いたサイトを、つなぐ前に確かめ直す。許さない先には 1 度もつながない。',
     authority: 'HttpLinkPageReader のコメント',
     limits: '1 台のサーバーの中の転送。許すアドレスは 127.0.0.1 だけにして試す。',
   },
@@ -54,6 +55,7 @@ oracleProperty({
       address: `http://127.0.0.2:${port}/page`,
       name: `http://localhost:${port}/page`,
       host: `http://refused.example.com:${port}/page`,
+      excluded: `http://excluded.example.com:${port}/page`,
     }[end];
     let asked = 0;
     const reader = new HttpLinkPageReader({
@@ -67,7 +69,7 @@ oracleProperty({
         hops === 0
           ? new URL(last, `http://127.0.0.1:${port}`).href
           : `http://127.0.0.1:${port}/${hops}`;
-      const result = await reader.read(first);
+      const result = await reader.read(first, (url) => !url.includes('excluded'));
       observe('結果', [result.kind === 'page' ? result.title : result.reason, received]);
     } catch (error) {
       observe('結果', { error: String(error) });
