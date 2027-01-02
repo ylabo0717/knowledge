@@ -335,6 +335,27 @@ it('ほかの人が編集している間は、欄の下のボタンからも添�
   expect(opened).not.toHaveBeenCalled();
 });
 
+it('コメントでは、送信までの Tab の回数を増やさないよう、上限の案内だけを出す', async () => {
+  await step(() =>
+    root.render(
+      <WithMessages>
+        <MarkdownEditor
+          writer="u"
+          fileMaxMib={50}
+          initialDoc=""
+          mode="source"
+          commentOn="n"
+          onChange={() => {}}
+          onUploadsChange={uploadsChanged}
+          ref={null}
+        />
+      </WithMessages>,
+    ),
+  );
+  expect(attachFileButton()).toBeUndefined();
+  expect(document.body.textContent).toContain('50 MB まで添付できます。');
+});
+
 describe('図を描いて確定したとき', () => {
   it('描いている間にほかの人が編集を始めたら、閉じずにわけを出し、書けるようになればもう一度確定できる', async () => {
     await drawAndConfirm();

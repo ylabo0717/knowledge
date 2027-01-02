@@ -1073,21 +1073,26 @@ export function MarkdownEditor({
           />
         </div>
       </div>
-      {/* 右の丸いボタンはアイコンだけなので、初めての人にも分かるよう、添付の仕方と対象を文字でも見せる */}
-      <div className={`${hint} mt-2 flex flex-wrap items-center gap-1`}>
-        <Button
-          size="small"
-          disabled={readOnly}
-          // エージェントはファイルを選べない（本文には API の添付で入れる）
-          data-agent-hidden=""
-          onClick={() => fileInput.current?.click()}
-        >
-          <PaperclipIcon />
-          {t('attachFile')}
-        </Button>
-        <HelpTip label={t('attachableLabel')}>{attachable}</HelpTip>
-        <span>{t('attachWays')}</span>
-      </div>
+      {commentOn === null ? (
+        // 右の丸いボタンはアイコンだけなので、初めての人にも分かるよう、添付の仕方と対象を文字でも見せる
+        <div className={`${hint} mt-2 flex flex-wrap items-center gap-1`}>
+          <Button
+            size="small"
+            disabled={readOnly}
+            // エージェントはファイルを選べない（本文には API の添付で入れる）
+            data-agent-hidden=""
+            onClick={() => fileInput.current?.click()}
+          >
+            <PaperclipIcon />
+            {t('attachFile')}
+          </Button>
+          <HelpTip label={t('attachableLabel')}>{attachable}</HelpTip>
+          <span>{t('attachWays')}</span>
+        </div>
+      ) : (
+        // コメントは短く書いてすぐ送るので、送信までの Tab の回数を増やさない
+        <p className={`${hint} mt-1.5 mb-0`}>{t('attachLimits', limits)}</p>
+      )}
       {dialog?.kind === 'diagram' && (
         <DiagramDialog
           key={shownDialog?.id}
