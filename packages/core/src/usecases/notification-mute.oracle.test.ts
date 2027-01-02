@@ -168,7 +168,12 @@ async function play(steps: readonly Step[], otherMuted: boolean) {
     createdAt: at,
     read: false,
   }));
-  const waiting = arrived.map(({ id }) => id);
+  // 引き継ぐ前に作られ、まだ送っていない、新しいノートのメール
+  const queued = [
+    ...arrived,
+    ...arrived.map((n) => ({ ...n, id: `公開 ${n.noteId}`, kind: 'published' })),
+  ];
+  const waiting = queued.map(({ id }) => id);
   const mails: string[] = [];
   const commentOf = (id: string) => ({
     id,
@@ -197,6 +202,8 @@ async function play(steps: readonly Step[], otherMuted: boolean) {
       findById: async (id: string) => summaryOf(id),
       findSummaries: async (ids: string[]) =>
         ids.filter((id) => owners.has(id)).map((id) => summaryOf(id)),
+      findLinkPreviews: async (ids: string[]) =>
+        ids.map((id) => ({ note: summaryOf(id), excerpt: '書き出し' })),
       findOwnedIds: async (ids: string[], ownerId: string) => {
         if (ids.length === 0) throw new Error('ミュートがないのに、持ち主を引いた');
         return ids.filter((id) => owners.get(id) === ownerId);
@@ -213,7 +220,7 @@ async function play(steps: readonly Step[], otherMuted: boolean) {
         ...author(id),
         email: `${id}@example.com`,
         locale: 'ja',
-        notificationMails: { comment: true },
+        notificationMails: { comment: true, published: 'all' },
       }),
     },
     feed: { list: async () => ({ items: [], next: null }) },
@@ -226,7 +233,7 @@ async function play(steps: readonly Step[], otherMuted: boolean) {
       }),
       expirePending: async () => 0,
       listPending: async () => waiting.map((id) => ({ id })),
-      findPending: async (id: string) => arrived.find((n) => n.id === id) ?? null,
+      findPending: async (id: string) => queued.find((n) => n.id === id) ?? null,
       finish: async ([id]: string[], outcome: string) => {
         waiting.splice(waiting.indexOf(id ?? ''), 1);
         if (outcome === 'sent') mails.push(id ?? '');
@@ -272,7 +279,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      '自分のノートについての通知は、いつミュートしたかによらず、そのノートのミュートでは除かれない（一覧・件数・メール）。ミュートしているとも見せない。持ち主でなくなれば、やめていないミュートがまた効く。',
+      '自分のノートについての通知は、いつミュートしたかによらず、そのノートのミュートでは除かれない（一覧・件数・メール）。ただし、引き継ぐ前に作られた「新しいノート」のメールは、自分のノートになっていれば送らない。ミュートしているとも見せない。持ち主でなくなれば、やめていないミュートがまた効く。',
     authority: 'issue #697 の完了条件と、CANNOT_MUTE（自分のノートはミュートできない）',
     limits: `ノート 2 件と、コメントの通知。ミュートと持ち主の交代を ${DEPTH} 手まで。ページの区切りの前に除くことは、接続口の共通テストで確かめる。`,
   },
@@ -296,7 +303,12 @@ oracleProperty({
     return {
       一覧: shown,
       件数: [shown.length, shown.length],
-      メール: shown,
+      メール: [
+        ...shown,
+        ...shown
+          .filter((id) => !(owned && id.endsWith('n-1')))
+          .map((id) => id.replace('通知', '公開')),
+      ],
       ミュート中: { 'n-1': hidden, 'n-2': otherMuted },
       ミュートの一覧: mutes.map((id) => `${id} ${at.toISOString()}`),
     };

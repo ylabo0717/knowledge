@@ -1585,6 +1585,20 @@ describe('初めて公開したノートの知らせ', () => {
     ]);
   });
 
+  it('列で待つ間に引き継いで自分のノートになっていたら、読者のときにミュートしていてもいなくても送らない', async () => {
+    const s = setup();
+    s.notes.set('n-1', note('n-1', 'alice'));
+    await notifyFirstShared(s.deps, 'n-1');
+    s.muted.add('bob:n-1');
+    for (const owner of ['bob', 'carol']) {
+      s.notes.set('n-1', note('n-1', owner));
+      for (const row of s.rows) row.outcome = null;
+      s.sent.length = 0;
+      await sendNotifications(s.deps);
+      expect(s.sent.map((m) => m.to)).not.toContain(`${owner}@mail.example.com`);
+    }
+  });
+
   it('自分がリンクした記録は、知らせたことに数えない', async () => {
     const s = setup();
     s.notes.set('n-2', note('n-2', 'bob'));

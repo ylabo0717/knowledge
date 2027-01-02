@@ -557,7 +557,7 @@ async function mailContent(
   };
 }
 
-/** 新しいノートのメールを、いまの設定とフォロー・ミュートでも受け取るか。列で待つ間に変えた人へ送らないよう、送る直前にも確かめる */
+/** 新しいノートのメールを、いまの設定とフォロー・ミュートでも受け取るか。列で待つ間に変えた人と、引き継いで持ち主になった人へ送らないよう、送る直前にも確かめる */
 async function stillWantsPublished(
   deps: SendNotificationDeps,
   noteId: string,
@@ -567,7 +567,7 @@ async function stillWantsPublished(
     deps.notes.findById(noteId),
     deps.follows.list(recipient.id),
   ]);
-  if (note === null) return false;
+  if (note === null || note.owner.id === recipient.id) return false;
   const tags = new Set(note.tags.map(tagKey));
   return wantsPublished(recipient.notificationMails.published, {
     follows:
