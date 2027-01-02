@@ -31,10 +31,16 @@
       "entry": ["src/reader.ts"]
     },
     "apps/web": {
-      // 画面が配り、利用者の PC の Claude Desktop が起動するもの
-      "entry": ["public/claude-desktop/server.mjs"],
+      // 画面が配り、利用者の PC の Claude Desktop・Node.js・ブラウザーが起動するもの
+      "entry": [
+        "public/claude-desktop/server.mjs",
+        "public/ai-review/{host,install}.mjs",
+        "public/ai-review/extension/{background,content,popup}.js"
+      ],
       // formal-verification の oracle-gaps と bench が同じ設定を使う
-      "vitest": { "config": ["vitest.config.ts", "vitest.oracle.config.ts"] }
+      "vitest": { "config": ["vitest.config.ts", "vitest.oracle.config.ts"] },
+      // テスト用の証明書は OS の OpenSSL で作る
+      "ignoreBinaries": ["openssl"]
     },
     "packages/adapters": {
       // pdf-worker.ts が、中のフォントのファイルを実行時に探して読む

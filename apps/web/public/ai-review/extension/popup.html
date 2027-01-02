@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>knowledge AI review</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        width: 20rem;
+        margin: 1rem;
+        font: 0.875rem/1.6 system-ui, sans-serif;
+      }
+      h1 {
+        margin: 0;
+        font-size: 1rem;
+      }
+      p {
+        margin: 0.5rem 0;
+        overflow-wrap: anywhere;
+      }
+      button,
+      select {
+        font: inherit;
+        padding: 0.25rem 0.75rem;
+      }
+    </style>
+  </head>
+  <body>
+    <h1 id="title">AI review for knowledge</h1>
+    <p id="site"></p>
+    <button id="toggle" type="button" hidden></button>
+    <p id="status" role="status"></p>
+    <p id="choice" hidden>
+      <label id="label" for="preferred">Default AI</label>
+      <select id="preferred"></select>
+    </p>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
