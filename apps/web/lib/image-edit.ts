@@ -1,3 +1,4 @@
+import type { ImageEditing } from '@knowledge/contract';
 import type { Size } from './figure-zoom';
 
 /**
@@ -28,53 +29,30 @@ export type MarkColor = keyof typeof LABEL_INK;
 /** 選べる線の太さと、残る範囲に合わせた太さにかける倍率 */
 export const LINE_WIDTHS = { thin: 0.5, medium: 1, thick: 2 };
 
-export interface LineStyle {
-  color: MarkColor;
-  width: keyof typeof LINE_WIDTHS;
-}
+/**
+ * 1 回の編集。形は契約（packages/contract の imageEdit）から導く。ここで書き直すと、片方だけに足した欄が保存のときに落ちる。
+ * crop は area だけを残し、margin は見えている範囲の side の外に size だけ白い余白を足す。rotate は右に 90 度回し、flip は左右を反転する。
+ * place・style・reword は描いてあるものを直す。place は、動かしたあとの形に替える。style は、場所を変えずに色と太さだけを、reword は文字だけを替える
+ */
+export type ImageEdit = ImageEditing['edits'][number];
+type EditBy<T extends ImageEdit['tool']> = Extract<ImageEdit, { tool: T }>;
 
-/** 矢印の場所。bend は曲げて通す点で、まっすぐなら null */
-interface ArrowPlace {
-  from: Point;
-  to: Point;
-  bend: Point | null;
-}
+/** 線で描く形。色と太さは、描いたときに選んであったもの。選び直すまで変わらない。矢印の bend は曲げて通す点で、まっすぐなら null */
+type LineShape = Extract<ImageEdit, { line: unknown }>;
+export type LineStyle = LineShape['line'];
 
-/** 線で描く形。色と太さは、描いたときに選んであったもの。選び直すまで変わらない */
-type LineShape = { line: LineStyle } & (
-  | ({ tool: 'arrow' } & ArrowPlace)
-  | { tool: 'rect' | 'ellipse'; area: Area }
-  /** 手描きの線。points は、引いた順の点 */
-  | { tool: 'pen'; points: readonly Point[] }
-);
+/** 矢印の場所 */
+type ArrowPlace = Pick<Extract<LineShape, { tool: 'arrow' }>, 'from' | 'to' | 'bend'>;
 
 /** 引いて描く形 */
-export type Shape = LineShape | { tool: 'blur'; area: Area };
+export type Shape = LineShape | EditBy<'blur'>;
 
 /** 番号・文字・吹き出しを置く編集。at は印の中心で、tip は吹き出しが指す点。番号は、置いた順に 1 から振る。color は地の色 */
-export type PlacedEdit =
-  | { tool: 'number'; color: MarkColor; at: Point }
-  | { tool: 'text'; color: MarkColor; at: Point; text: string }
-  | { tool: 'callout'; color: MarkColor; at: Point; text: string; tip: Point };
+export type PlacedEdit = EditBy<'number' | 'text' | 'callout'>;
 
 /** 余白を足す側 */
 export const SIDES = ['top', 'right', 'bottom', 'left'] as const;
 export type Side = (typeof SIDES)[number];
-
-/** 描いてあるものを直す編集。place は、動かしたあとの形に替える。style は、場所を変えずに色と太さだけを、reword は文字だけを替える */
-type ChangeEdit =
-  | { tool: 'place'; mark: Mark }
-  | { tool: 'style'; id: number; style: Partial<LineStyle> }
-  | { tool: 'reword'; id: number; text: string };
-
-/** 1 回の編集。crop は area だけを残し、margin は見えている範囲の side の外に size だけ白い余白を足す。rotate は右に 90 度回し、flip は左右を反転する */
-export type ImageEdit =
-  | Shape
-  | PlacedEdit
-  | ChangeEdit
-  | { tool: 'crop'; area: Area }
-  | { tool: 'margin'; side: Side; size: number }
-  | { tool: 'rotate' | 'flip' };
 
 /** 画像の上で使うツール。select は、描いてあるものを選んで直す */
 export type ImageTool = 'select' | 'crop' | 'margin' | (Shape | PlacedEdit)['tool'];

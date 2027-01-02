@@ -233,6 +233,23 @@ export function describeAttachmentRepository(
       expect(await f.repository.uploadedBytes(crypto.randomUUID())).toBe(0);
     });
 
+    it('添えた編集の大きさも、合計に数える', async () => {
+      const f = await create();
+      const [source, edited] = [attachment(f), attachment(f)];
+      await register(f, source);
+      // 保存するときに縮まっても分かる長さにする
+      const points = Array.from({ length: 2000 }, (_, i) => ({ x: (i * 7919) % 1009, y: i }));
+      await register(f, edited, {
+        sourceId: source.id,
+        edit: { edits: [{ tool: 'pen', points }] },
+      });
+      const files = source.size + edited.size;
+      expect(await f.repository.uploadedBytes(f.uploaderId)).toBeGreaterThan(files + 1000);
+      expect((await f.repository.usage(10)).bytes).toBe(
+        await f.repository.uploadedBytes(f.uploaderId),
+      );
+    });
+
     it('ファイルの種類と縦横は、書き入れた人が自分でアップロードしたものだけを返す', async () => {
       const f = await create();
       const image = attachment(f);

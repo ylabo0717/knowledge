@@ -41,7 +41,7 @@ export async function openPhoto(
 
 /**
  * アップロードに添える、もとの画像と編集。長すぎれば添えず、次からは見えているとおりの画像を編集する。
- * 形は契約の型に合わせ、画面だけに編集の種類を足すと型の検査で落ちるようにする。合わない編集を送ると、画像ごと断られる
+ * 契約にない編集を送ると画像ごと断られるので、編集の型は契約から導く（image-edit.ts の ImageEdit）
  */
 export function editingOf(
   sourceId: string,

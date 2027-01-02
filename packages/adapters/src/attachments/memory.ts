@@ -258,7 +258,10 @@ export class MemoryAttachmentRepository implements AttachmentRepository {
   }
 
   private totals(counts: (attachment: Attachment) => boolean) {
-    const sizes = [...this.rows.values()].filter(counts).map((a) => a.size);
+    const sizes = [...this.rows.values()].filter(counts).map((a) => {
+      const edit = this.edits.get(a.id);
+      return a.size + (edit ? JSON.stringify(edit.edit).length : 0);
+    });
     return { files: sizes.length, bytes: sizes.reduce((sum, size) => sum + size, 0) };
   }
 

@@ -2719,7 +2719,7 @@ export interface AttachmentRepository {
   saveSmallImage(id: string, image: StoredImage | null, at: Date): Promise<boolean>;
   /** 小さくした写真。まだ作っていないか、本体のまま送るか、ファイルがなければ null */
   findSmallImage(id: string): Promise<StoredImage | null>;
-  /** その人がアップロードして残っているファイルの、本体の大きさの合計（バイト） */
+  /** その人がアップロードして残っているファイルの、本体と添えた編集の大きさの合計（バイト） */
   uploadedBytes(uploaderId: string): Promise<number>;
   /** 残っているファイルの数と本体の大きさの合計を、全体と、合計の大きい順（同じならユーザー名の順）に limit 人まで返す */
   usage(limit: number): Promise<AttachmentUsage>;
@@ -2739,7 +2739,7 @@ export interface AttachmentRepository {
   deleteUnused(ids: string[], since: Date, at: Date): Promise<number>;
 }
 
-/** 添付ファイルの数と、本体の大きさの合計（バイト）。表紙と、画面に表示するための PDF と、小さくした写真は含まない */
+/** 添付ファイルの数と、本体と添えた編集の大きさの合計（バイト）。表紙と、画面に表示するための PDF と、小さくした写真は含まない */
 export interface FileTotals {
   files: number;
   bytes: number;

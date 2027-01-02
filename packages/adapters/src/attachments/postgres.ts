@@ -80,8 +80,11 @@ const shrinkable = and(
   gt(attachments.width, SMALL_IMAGE_WIDTH),
 );
 
-/** 本体の大きさの合計（バイト）。行がなければ 0 */
-const totalBytes = sql<number>`coalesce(sum(${attachments.size}), 0)`.mapWith(Number);
+/** 本体と、添えた編集の大きさの合計（バイト）。編集は、読み出さずに分かる、保存している大きさで数える。行がなければ 0 */
+const totalBytes =
+  sql<number>`coalesce(sum(${attachments.size} + coalesce(pg_column_size(${attachments.edit}), 0)), 0)`.mapWith(
+    Number,
+  );
 
 /** attachments の行から、ファイルの情報の列だけを選ぶ */
 const attachmentColumns = {
