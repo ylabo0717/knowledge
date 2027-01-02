@@ -1,7 +1,14 @@
 import { ACTIVITY } from './attention';
 import { renameHere } from './pending-move';
 import { newUsageId, sendUsage, type UsageEvent } from './usage-recorder';
-import { AWAY_MS, isLogin, type VisitSource, visitOnLoad, withoutMailMark } from './visit';
+import {
+  AWAY_MS,
+  isLogin,
+  replacesHeld,
+  type VisitSource,
+  visitOnLoad,
+  withoutMailMark,
+} from './visit';
 import { WITHOUT_LOGIN } from './without-login';
 
 type Visit = Extract<UsageEvent, { kind: 'visit' }>;
@@ -26,18 +33,21 @@ function stored<T>(use: () => T): T | null {
   }
 }
 
-/** 先に残したものがあれば、はじめのきっかけを残す */
+/** 先に残したものがあれば、はじめのきっかけを残す（replacesHeld のときを除く） */
 function hold(visit: Visit): void {
-  held ??= visit;
+  if (held === null || replacesHeld(held.from, visit.from, new URL(window.location.href))) {
+    held = visit;
+  }
   stored(() => sessionStorage.setItem(HELD_KEY, JSON.stringify(held)));
 }
 
 const visitFrom = (from: VisitSource): Visit => ({ id: newUsageId(), kind: 'visit', from });
 
-/** 残っているものを送る。ログインしていなくても開ける画面では、まだだれか分からないので送らない */
+/** ログインしていなくても開ける画面では、まだだれか分からないので送らない */
+const canSend = () => !WITHOUT_LOGIN.includes(window.location.pathname);
+
 function sendHeld(now: number): void {
-  if (held === null || now - triedAt < RETRY_MS) return;
-  if (WITHOUT_LOGIN.includes(window.location.pathname)) return;
+  if (held === null || now - triedAt < RETRY_MS || !canSend()) return;
   const visit = held;
   held = null;
   triedAt = now;
@@ -62,7 +72,11 @@ function loaded(): void {
 /** このタブを使った。通信が戻ったときと、ログインしていなくても開ける画面から移ったときに、残っているものもここで送る */
 function active(): void {
   const now = Date.now();
-  if (now - activeAt > AWAY_MS) hold(visitFrom('direct'));
+  if (now - activeAt > AWAY_MS) {
+    // 前に送れなかったものは、応答が届かなかっただけで記録済みかもしれない。それを送り直すだけだと、いま開いたことが残らない
+    if (canSend()) held = null;
+    hold(visitFrom('direct'));
+  }
   activeAt = now;
   sendHeld(now);
 }

@@ -155,3 +155,29 @@ it('ブラウザーが先読みしただけの画面は数えず、見せたと�
     Reflect.deleteProperty(document, 'prerendering');
   }
 });
+
+it('ログアウトしたあとのタブで、ほかのサイトやメールのリンクから開き直したら、そのきっかけで送る', async () => {
+  for (const [path, from] of [
+    ['/login?next=%2Fnotes%2F1', 'link'],
+    [`/login?next=${encodeURIComponent('/notes/1?via=mail')}`, 'mail'],
+  ] as const) {
+    recordUsage.mockClear();
+    await load('/login', { referrer: `${window.location.origin}/` });
+    leave();
+    await load(path, { referrer: 'https://portal.example.com/' });
+    leave();
+    await load('/notes/1', { referrer: 'https://sso.example.com/' });
+    expect(sent()).toMatchObject([{ from }]);
+  }
+});
+
+it('応答だけが届かなかったあと、30 分より長く離れてまた使ったら、別の 1 件として送る', async () => {
+  recordUsage.mockRejectedValueOnce(new Error('応答が届かない'));
+  await load('/notes/1?via=mail');
+  await Promise.resolve();
+  vi.advanceTimersByTime(AWAY_MS + 1);
+  use();
+  const [first, second, ...rest] = sent();
+  expect([first.from, second.from, rest]).toEqual(['mail', 'direct', []]);
+  expect(second.id).not.toBe(first.id);
+});

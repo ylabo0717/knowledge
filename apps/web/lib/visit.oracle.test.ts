@@ -1,5 +1,5 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { keepMailMark, visitOnLoad, withoutMailMark } from './visit';
+import { keepMailMark, replacesHeld, visitOnLoad, withoutMailMark } from './visit';
 
 const ORIGIN = 'https://knowledge.example.com';
 
@@ -28,7 +28,7 @@ const types = ['navigate', 'prerender', 'reload', 'back_forward'];
 
 oracleProperty({
   id: 'visit-source',
-  owns: ['lib/visit.ts'],
+  owns: ['lib/visit.ts#visitOnLoad', 'lib/visit.ts#withoutMailMark', 'lib/visit.ts#keepMailMark'],
   law: {
     statement:
       '新しく開いたページは、通知のメールの印があればメール、ほかのサイトから来たならリンク、どこから来たか分からなければ自分で開いたとする。このサービスの中から開いたなら数えず、ログインの前後だけは自分で開いたとする。中のリンクの URL に付いた印はメールとみなさない。読み込み直しと履歴の移動では、前に開いたときの手掛かりを使わない。印だけを URL から外し、ほかの条件と節は残す。ログインのあとに戻る先には、印のあるときだけ印を残す。',
@@ -87,6 +87,49 @@ oracleProperty({
           checkpoint,
           value: { ...(value as object), load: 'direct' },
         })),
+    },
+  ],
+});
+
+const causes = ['mail', 'link', 'direct'] as const;
+const arrivals = [
+  { path: '/login', redirected: true },
+  { path: '/login?next=%2Fnotes%2F1', redirected: true },
+  { path: '/login?sso=failed', redirected: false },
+  { path: '/', redirected: false },
+  { path: '/notes/1?comment=c-1', redirected: false },
+];
+
+oracleProperty({
+  id: 'visit-held-cause',
+  owns: ['lib/visit.ts#replacesHeld'],
+  law: {
+    statement:
+      'まだ送っていないきっかけは、はじめのものを残す。ただし、メールのリンクだと分かったら必ず替え、自分で開いたと残していたものは、ほかのサイトのリンクからログインの画面へ移されたときに替える。SSO のサイトから戻っただけでは替えない。',
+    authority: 'visit-source と同じ依頼',
+    limits:
+      'SSO のサイトから戻ったことは、ログインの画面の ?sso= か、ログインの画面でないことで見分ける。',
+  },
+  histories: causes.flatMap((held) =>
+    causes.flatMap((next) => arrivals.map((arrival) => ({ held, next, ...arrival }))),
+  ),
+  label: ({ held, next, path }) => `${held} のあとに ${next}（${path}）`,
+  model: ({ held, next, redirected }) => {
+    const wins = { direct: 0, link: redirected ? 1 : 0, mail: 2 };
+    return held === 'link' && next === 'link'
+      ? false
+      : wins[next] > (held === 'link' ? 1 : wins[held]);
+  },
+  driver: ({ held, next, path }, observe) => {
+    observe('替えるか', replacesHeld(held, next, new URL(path, ORIGIN)));
+  },
+  check: (_, trace, expected) => differs('替えるか', 'held', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '替えてはいけないのに替える',
+      history: { enumerated: 0 },
+      law: 'held',
+      corrupt: (trace) => trace.map(({ checkpoint }) => ({ checkpoint, value: true })),
     },
   ],
 });

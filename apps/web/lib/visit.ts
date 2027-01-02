@@ -45,6 +45,18 @@ export function visitOnLoad({
   return from === null ? 'direct' : 'link';
 }
 
+/**
+ * まだ送っていない held を、あとから分かったきっかけ next に替えるか。ログアウトしたあとの direct が残ったタブで、メールやほかのサイトの
+ * リンクから開き直すことがある。SSO のサイトから戻ったときも link になるので、link に替えるのは、リンクからログインの画面へ
+ * 移されたときだけにする（SSO に失敗して戻ったときは ?sso= が付く）
+ */
+export function replacesHeld(held: VisitSource, next: VisitSource, url: URL): boolean {
+  if (next === 'mail') return held !== 'mail';
+  return (
+    next === 'link' && held === 'direct' && isLogin(url.pathname) && !url.searchParams.has('sso')
+  );
+}
+
 /** メールの印を外した、いまのページのパス。印がなければ null */
 export function withoutMailMark(url: URL): string | null {
   if (!isMarked(url)) return null;
