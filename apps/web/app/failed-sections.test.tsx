@@ -859,6 +859,29 @@ it('共有せずに確定したあとに変更があると、読む画面には�
   expect(page.body.textContent).not.toContain('ほかの人には公開中のバージョンが表示されます');
 });
 
+it.each([true, false])(
+  '本文の下にも「編集する」を置き、本文の末尾から開く。書けない人には出さない（書ける: %s）',
+  async (edit) => {
+    state.api = {
+      ...healthy,
+      notes: {
+        ...healthy.notes,
+        get: async () => ({ ...shown, permissions: { ...shown.permissions, edit } }),
+      },
+    };
+    const page = await render(
+      <NotePage params={params({ id: 'n-1' })} searchParams={params({})} />,
+    );
+    const body = page.body.querySelector('.note-body');
+    const below = [...page.querySelectorAll('a[href="/notes/n-1/edit#end"]')];
+    expect(below.map((link) => link.textContent)).toEqual(edit ? ['編集する'] : []);
+    if (edit)
+      expect(body?.compareDocumentPosition(below[0] as Element)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+  },
+);
+
 it('共同編集者にも、書く画面への入口（未公開のノートの「編集」と「このバージョンに戻す」）を出す', async () => {
   const entries = async () => {
     const version = await render(

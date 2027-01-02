@@ -98,7 +98,7 @@ export function drawEdits(canvas: HTMLCanvasElement, image: OpenedImage, picture
   // ぼかしで画素を何度も読むので、読みやすい置き場にする
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (context === null) return;
-  const { width, height, turns, visible, shapes, labels } = picture;
+  const { width, height, turns, mirrored, visible, shapes, labels } = picture;
   // 色は globals.css の @theme の値を使う
   const style = getComputedStyle(canvas);
   const color = (name: string) => style.getPropertyValue(`--color-${name}`).trim();
@@ -111,6 +111,7 @@ export function drawEdits(canvas: HTMLCanvasElement, image: OpenedImage, picture
   // 中心で回すと、どの向きでも画像の左上が (0, 0) に来る
   context.translate(width / 2, height / 2);
   context.rotate((turns * Math.PI) / 2);
+  if (mirrored) context.scale(-1, 1);
   context.drawImage(image.source, -image.width / 2, -image.height / 2);
   context.restore();
   // ぼかすのは画像だけにする。描いた順に重ねると、ぼかした所を指すように動かした矢印が、離したとたんに消える

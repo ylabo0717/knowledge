@@ -245,6 +245,7 @@ async function run(given: Given) {
           state={state}
           writer="me"
           disabled={false}
+          arrived={null}
           uploading={false}
           fire={fire}
           finalFocus={() => null}

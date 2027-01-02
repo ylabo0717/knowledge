@@ -945,6 +945,7 @@
     "outdatedLimit": "The links through “{title}” continue beyond the number of notes we can check.",
     "outdatedReplaced": "The author marked this note as outdated. Read this note instead:",
     "moreActions": "More actions",
+    "editAtEnd": "Continue writing at the end of the note",
     "toBody": "Skip to body",
     "toComments": "Skip to comments",
     "comments": "Comments",
@@ -1569,6 +1570,7 @@
     "dailyOpen": "Open today’s note (JST)",
     "staleTask": "The draft differs from the task list. We couldn’t open the selected line.",
     "refreshTasks": "Open the updated task list",
+    "toEnd": "Go to end",
     "completeTask": "Complete line {line}",
     "reopenTask": "Reopen line {line}",
     "taskScope": "Changes are saved to the draft.",
@@ -1855,6 +1857,54 @@
     "lost": "This text is no longer in the note",
     "unseen": "Readers won't see this relation even after you publish",
     "close": "Close"
+  },
+  "Review": {
+    "title": "AI review",
+    "running": "AI review in progress…",
+    "whole": "The whole draft will be reviewed.",
+    "picked": "Text to review",
+    "toWhole": "Review the whole draft instead",
+    "focus": "What to look for (optional)",
+    "instruction": "Notes for the AI (optional)",
+    "agent": "AI to ask",
+    "looking": "Checking which AI you can use…",
+    "cloud": "{picked, select, yes {The selected text} other {The whole draft}} may be sent to an AI service through {agent}. A review alone doesn't change your draft.",
+    "secrets": "Remove anything you don't want to share before you request a review.",
+    "confirm": "Give the draft to the AI on this computer and request a review",
+    "send": "Request review",
+    "sending": "Requesting…",
+    "cancel": "Cancel",
+    "close": "Close",
+    "progress": "{agent} is reviewing your draft. You can keep writing while you wait.",
+    "stop": "Stop review",
+    "stopFailed": "Couldn't confirm whether the review stopped. Check your connection and try again.",
+    "done": "{suggested, plural, =0 {{refused, plural, =0 {Review finished. There was no feedback.} other {Review finished. None of the feedback could be added as suggested edits.}}} other {Review finished with {suggested, plural, one {# suggested edit} other {# suggested edits}}.}}",
+    "notDone": "Couldn't finish the review",
+    "unsaved": "The review wasn't requested because your draft or an attachment hasn't finished saving. Check the editor, then try again.",
+    "secretsFound": "The review wasn't requested because the saved draft may contain secrets. Check them, then try again.",
+    "moved": "The review wasn't requested because the selected text moved or changed. Go back to the editor and select it again.",
+    "changed": "The review wasn't requested because the draft was changed somewhere else. Check the latest draft, then try again.",
+    "unsettled": "Couldn't confirm whether the review was requested. Check your connection and try again.",
+    "refused": {
+      "PARAGRAPHS_UNAVAILABLE": "The body is too long or complex to review. Split the note, then try again.",
+      "TOO_MANY_SUGGESTIONS": "There are too many suggested edits waiting for you. Apply or decline some, then try again."
+    },
+    "failed": {
+      "host_missing": "The companion program isn't installed. Follow the steps to install it.",
+      "host_outdated": "The extension and the companion program don't match. Follow the steps to update both, then reload this page.",
+      "host_broken": "The companion program didn't respond. Follow the steps to install it again.",
+      "origin_refused": "This site isn't registered with the companion program. Follow the steps to reinstall it with the file downloaded from this site.",
+      "host_failed": "The companion program couldn't deliver the result. Check your connection and try again.",
+      "no_answer": "The extension didn't respond. Reload this page, then try again.",
+      "no_agent": "Couldn't find an AI to use. Install Claude Code, Codex CLI, or GitHub Copilot CLI, sign in, and reinstall the companion program.",
+      "cli_not_found": "Couldn't find {agent}. Install {agent}, then reinstall the companion program.",
+      "signed_out": "You're not signed in to {agent}. Open {agent} in a terminal, sign in, and try again.",
+      "usage_limit": "You've reached the usage limit for {agent}. Try again later or choose another AI.",
+      "timed_out": "The review didn't finish in time. Selecting a shorter passage makes it more likely to finish.",
+      "invalid_output": "Couldn't read the response from {agent}. Try again.",
+      "failed": "{agent} ended with an error. Update {agent} to the latest version and try again."
+    },
+    "setup": "Open the installation steps"
   },
   "Suggestions": {
     "text": {
@@ -2183,6 +2233,19 @@
       "text": "Text",
       "blur": "Blur",
       "rotate": "Rotate 90° right",
+      "flip": "Flip horizontally",
+      "ratio": "Aspect ratio",
+      "ratios": {
+        "free": "Free",
+        "original": "Original",
+        "custom": "Custom"
+      },
+      "customRatio": {
+        "width": "Ratio width",
+        "height": "Ratio height"
+      },
+      "cropNow": "Apply crop",
+      "clearCrop": "Clear selection",
       "label": "Text to add",
       "line": "Line style",
       "selectedStyle": "Style of the selected mark",
@@ -2202,7 +2265,7 @@
       },
       "undo": "Undo",
       "redo": "Redo",
-      "guide": "For Crop, Arrow, Box, Circle, and Blur, drag over the image with a mouse or finger. For Number and Text, tap the image to add a label. To move, reshape, or recolor a mark, choose Select and tap it.",
+      "guide": "For Crop, Arrow, Box, Circle, and Blur, drag over the image with a mouse or finger. To adjust the crop area, drag its corners or the area itself. For Number and Text, tap the image to add a label. To move, reshape, or recolor a mark, choose Select and tap it.",
       "canvas": "Image being edited",
       "loading": "Loading the image…",
       "unreadable": "Couldn't load this image. Close this, then try again.",
@@ -2222,7 +2285,9 @@
       "discardTitle": "Discard your edits?",
       "lost": "The edited image wasn't applied because the original was moved or deleted from the body. Edit it again.",
       "openFailed": "Couldn't start editing the image. Check your connection, then try again."
-    }
+    },
+    "review": "AI review",
+    "reviewHint": "Ask AI to review the selected text"
   },
   "TagInput": {
     "added": "Tags on this note",
@@ -2669,6 +2734,18 @@
     "urlDescription": "Filled in with the address of the page you downloaded this from. You usually don't need to change it.",
     "tokenTitle": "Token",
     "tokenDescription": "Enter a token you created under “Connect AI (MCP)” in knowledge."
+  },
+  "AiReviewSetup": {
+    "title": "Request an AI review from the editor",
+    "lead": "Add an extension to Chrome or Edge, and the editor shows an “AI review” button that asks Claude Code, Codex CLI, or GitHub Copilot CLI on this computer to review your draft. You don't need a token.",
+    "login": "Install the AI's CLI and Node.js 22 or later, then sign in to the CLI.",
+    "unzip": "Download this file and unzip it.",
+    "download": "Download the companion program",
+    "failed": "Couldn't prepare the companion program. Check your connection and try again.",
+    "install": "Open the unzipped folder in a terminal and run this command.",
+    "copy": "Copy the command to install the companion program",
+    "extension": "Follow the instructions shown in the terminal to add the extension to your browser.",
+    "guide": "For steps with pictures, see the <a>help page</a>."
   },
   "McpGuide": {
     "writing": "How to create, retry and publish a draft",

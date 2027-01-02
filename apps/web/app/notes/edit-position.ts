@@ -3,7 +3,7 @@
 import { EditorView } from 'codemirror';
 import { type RefObject, useEffect, useEffectEvent, useState } from 'react';
 import type { AutosaveState } from '../../lib/autosave';
-import { readEditPosition, saveEditPosition } from '../../lib/edit-position';
+import { AT_END, readEditPosition, saveEditPosition } from '../../lib/edit-position';
 import { visibleArea } from '../../lib/selection-place';
 
 /** localStorage。使えない設定のブラウザーでは読むだけで例外になるので、そのときは null（位置を残さない） */
@@ -13,6 +13,36 @@ export function localStore(): Storage | null {
   } catch {
     return null;
   }
+}
+
+/** リンクからの移動を、自動保存で版が進んだあとの読み込み直しなどで繰り返さない */
+function forgetLink() {
+  window.history.replaceState(
+    window.history.state,
+    '',
+    window.location.pathname + window.location.search,
+  );
+}
+
+function moveTo(view: EditorView, position: number) {
+  view.dispatch({
+    selection: { anchor: position },
+    effects: EditorView.scrollIntoView(position, { y: 'center' }),
+  });
+  view.focus();
+}
+
+/**
+ * 記事の下の「編集する」から開いたら、本文の末尾から書けるようにする。残した原稿を新しい下書きに合わせる処理は本文を後ろに増やすことがあるので、
+ * それより後ろで呼ぶ（副作用は呼んだ順に動く）。前に離れた位置は、合わせる前の本文で照合するので、先に呼ぶ useEditPosition が戻す
+ */
+export function useWriteAtEnd(noteId: string | null, area: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const view = area.current && EditorView.findFromDOM(area.current);
+    if (noteId === null || !view || window.location.hash !== AT_END) return;
+    forgetLink();
+    moveTo(view, view.state.doc.length);
+  }, [noteId, area]);
 }
 
 /**
@@ -28,17 +58,12 @@ export function useEditPosition(
 ) {
   const noteId = note.id;
   const [staleTask, setStaleTask] = useState(false);
-  // 一覧を開いたときの版と行番号。同じ文がいくつあってもその行に移る。
+  // タスクの一覧を開いたときの版と行番号。同じ文がいくつあってもその行に移る。
   // 保存のたびに移らないよう、開いたときだけ照合する。保存前の入力で行がずれていても移らない。
   const taskPosition = useEffectEvent((view: EditorView) => {
     const match = /^#task-(\d+)-([1-9]\d*)$/.exec(window.location.hash);
     if (!match || note.id === null) return null;
-    // 自動保存で版が進んだあと、読み込み直しても一覧からの移動を繰り返さない。
-    window.history.replaceState(
-      window.history.state,
-      '',
-      window.location.pathname + window.location.search,
-    );
+    forgetLink();
     if (Number(match[1]) !== note.version) return 'stale';
     const line = Number(match[2]);
     const { doc } = view.state;
@@ -50,13 +75,7 @@ export function useEditPosition(
     if (noteId === null || !view) return;
     const task = taskPosition(view);
     setStaleTask(task === 'stale');
-    if (typeof task === 'number') {
-      view.dispatch({
-        selection: { anchor: task },
-        effects: EditorView.scrollIntoView(task, { y: 'center' }),
-      });
-      view.focus();
-    }
+    if (typeof task === 'number') moveTo(view, task);
     const storage = localStore();
     if (!storage) return;
     // カーソルの行の上端が画面のどこにあるか。エディターの文書の上端（documentTop）は見えている間しか測れないので、
@@ -72,7 +91,7 @@ export function useEditPosition(
     // 違えば先頭のまま。開いた直後は見ていない行の高さが見積もりなので、まずエディターに送らせて行を測らせ、
     // 測ったあと（エディターの次の描画のあと）に行の上端で合わせ直す
     let restoring =
-      typeof task !== 'number'
+      typeof task !== 'number' && window.location.hash !== AT_END
         ? readEditPosition(storage, userId, noteId, view.state.doc.toString())
         : null;
     let frame = 0;

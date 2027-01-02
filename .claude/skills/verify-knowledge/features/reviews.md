@@ -13,9 +13,16 @@
 - `reviews-grant`: `secret` でできるのは上の 2 つだけで、ほかの操作と MCP は 401。取り消したか、15 分を過ぎたか、（原稿は）結果を届けたあとなら 409 `REVIEW_CLOSED`。頼んだ人が共同編集者を外れるか、ノートがゴミ箱に入ると 404、頼んだ人が無効になると 401。
 - `reviews-copy`: 本文の写し（`note_reviews.body`）は、動いている間だけ残る。終わると同じ更新で `null` になり、期限が切れて 1 時間たった行は毎時の `auth.purge-expired` が消す。ノートを完全に消すと、依頼もすべて消える。
 
+- `web-review-ask`: 「レビューを依頼」を押したときだけ頼む。押すと、書きかけを保存してから、保存できた版で頼む。保存できないか、選んだ文の位置か中身が変わっていれば頼まない。全文には切り替えない。ほかの画面で先に変わっていれば（409）、最新の下書きに合わせて止まり、もう一度押すと頼む。応答を待つ間に閉じるか、食い違いなどで閉じられると、PC には渡さずに取り消す。応答だけが届かなければ、受け付けられていた依頼を取り消す。保存で初めて秘密情報が見つかったときも止まり、警告を見せてから頼む。開いている間に拡張を更新するか外して答えなくなったら、頼まずに再読み込みを案内する。
+- `web-review-wait`: 待つ間はボタンが「AI レビュー中…」になり、編集を続けられる。開くと中止できる（下書きが食い違っているか、ほかの人が編集している間も）。画面は 5 秒おきに `GET /notes/{id}/review` を読み、終わると、件数・指摘なし・失敗を分けて知らせ、修正提案の一覧を読み直す。
+- `web-review-failed`: 失敗すると「レビューできませんでした」と出て、開くとわけと次にすることが出る。導入で直るものには、手順へのリンクが付く。やり直しても、開き直したあとでも、対象（選んだ文か全文）は変わらない。全文にするのは「全文に切り替える」を押したときだけ。
+- `web-review-setup`: `/settings/tokens` の「連携プログラムをダウンロード」は、このサイトの URL が入った `knowledge-ai-review.zip` を保存する。
+
 ## How to get to it (user POV)
 
-- API だけ。頼むのは編集画面、読んで届けるのは書き手の PC のプログラム。MCP のツールと、OpenAPI の `secret` の 2 つの口はない。
+- 編集画面の「AI レビュー」（全文）と、本文の文を選ぶと出るツールバーの「AI レビュー」（選んだ文）。どちらも、拡張機能がこのサイトで使える人にだけ出る。
+- 入れ方は、メニューの「AI とつなぐ（MCP）」（`/settings/tokens`）の「編集画面から AI にレビューを依頼する」と、使い方の `/help/ai-review`。
+- 読んで届けるのは、書き手の PC の連携プログラム（`apps/web/public/ai-review`）。MCP のツールと、OpenAPI の `secret` の 2 つの口はない。
 
 ## Driving it with verify.sh
 
@@ -30,6 +37,9 @@ Preconditions:
 - **届ける。** `$V capture reviews-result -X POST -H "authorization: Bearer $K" -H "$J" -d '{"kind":"reviewed","items":[{"original":"をを","replacement":"を","reason":"重なっている"},{"original":"次に回す。","replacement":null,"reason":"範囲の外"},{"original":null,"replacement":null,"reason":"短くまとまっている"}]}' $A/reviews/$I/result`。200 で `state` が `done`、`suggested` が `2`、`refused` が `1`。もう一度送っても同じ応答で、`$V sql "select count(*) from note_suggestions"` は `2` のまま。`$V sql "select state, body is null from note_reviews"` は `done | t`。
 - **書き手が決める。** `$V capture reviews-list -H "$C" $A/notes/$N/edit-suggestions`。`content.kind` が `text` の案は `at` が `1`（2 つ目の段落の同じ文ではない）、`remark` の案は `state` も `at` も `null`。どちらも `origin` が `{"kind":"review","agent":"claude_code","baseVersion":0}`。編集画面の「修正提案（2 件）」にも並び、提案元は「Claude Code 経由」。
 - **頼み直しと取り消し。** もう 2 回頼む。1 つ目の `secret` で原稿を読むと 409 `REVIEW_CLOSED`。2 つ目を `cancel` すると `canceled` になり、結果を送っても 409 で、案は増えない。
+
+- **画面。** 拡張機能のまねは `apps/e2e/tests/review-extension.ts` の `withReviewExtension`（ページを開く前に呼ぶ）。`pnpm --filter @knowledge/e2e e2e --project=flows ai-review` は、320px の幅で、選んだ文だけが原稿に入り、届いた提案を反映するまで下書きが変わらないことを見る。
+- **連携プログラムと拡張機能。** `pnpm --filter @knowledge/web exec vitest run lib/ai-review` が、ZIP の展開・インストールから、ブラウザーの代わりに起動して結果を届けるところまでを、CLI の代わりを使って確かめる。本物の CLI・ブラウザー・OS は実機で見る。
 
 ## Gotchas
 

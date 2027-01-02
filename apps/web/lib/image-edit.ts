@@ -2,8 +2,8 @@ import type { Size } from './figure-zoom';
 
 /**
  * 書く画面での画像の編集の計算。編集は並びで持ち、座標は、その編集をしたときに見えていた向きの画素にする。
- * 描くのは lib/image-canvas.ts、操作は app/notes/photo-dialog.tsx。
- * この 3 つは編集を開いたときにだけ読み込む。本文から編集できる画像を探す photoImages は lib/body-images.ts に置く
+ * 切り抜く範囲の計算は lib/image-crop.ts、描くのは lib/image-canvas.ts、操作は app/notes/photo-dialog.tsx。
+ * この 4 つは編集を開いたときにだけ読み込む。本文から編集できる画像を探す photoImages は lib/body-images.ts に置く
  */
 
 export interface Point {
@@ -47,10 +47,7 @@ type LineShape = { line: LineStyle } & (
 );
 
 /** 引いて描く形 */
-type Shape = LineShape | { tool: 'blur'; area: Area };
-
-/** 引いて作る編集 */
-export type DrawnEdit = Shape | { tool: 'crop'; area: Area };
+export type Shape = LineShape | { tool: 'blur'; area: Area };
 
 /** 番号か文字を置く編集。at は印の中心。番号は、置いた順に 1 から振る。color は地の色 */
 export type PlacedEdit =
@@ -61,11 +58,12 @@ export type PlacedEdit =
 type ChangeEdit =
   { tool: 'place'; mark: Mark } | { tool: 'style'; id: number; style: Partial<LineStyle> };
 
-/** 1 回の編集。rotate は右に 90 度回す */
-export type ImageEdit = DrawnEdit | PlacedEdit | ChangeEdit | { tool: 'rotate' };
+/** 1 回の編集。crop は area だけを残し、rotate は右に 90 度回し、flip は左右を反転する */
+export type ImageEdit =
+  Shape | PlacedEdit | ChangeEdit | { tool: 'crop'; area: Area } | { tool: 'rotate' | 'flip' };
 
 /** 画像の上で使うツール。select は、描いてあるものを選んで直す */
-export type ImageTool = 'select' | (DrawnEdit | PlacedEdit)['tool'];
+export type ImageTool = 'select' | 'crop' | (Shape | PlacedEdit)['tool'];
 
 /** 印を書く所と、書く文字。形はこの 2 つで決まる */
 interface LabelText {
@@ -86,8 +84,10 @@ export type Mark = Drawn<LineShape> | Drawn<Label>;
 const isMark = <T extends Drawn<Shape> | Drawn<Label>>(one: T): one is Extract<T, Mark> =>
   'text' in one || one.tool !== 'blur';
 
-/** 編集を当てた結果。座標は、回したあとの向きの画素にそろえてある */
+/** 編集を当てた結果。座標は、反転して回したあとの向きの画素にそろえてある */
 export interface Picture extends Size {
+  /** 左右を反転してから turns だけ回すと、いまの向きになる */
+  mirrored: boolean;
   /** 右に 90 度回した回数（0〜3） */
   turns: number;
   /** 切り抜いて残る範囲。切り抜いていなければ画像の全体 */
@@ -132,11 +132,20 @@ export function redoEdit(history: EditHistory): EditHistory {
 const turnPoint = ({ x, y }: Point, height: number): Point => ({ x: height - y, y: x });
 
 /** 向かい合う 2 つの角で囲む範囲 */
-const areaBetween = (a: Point, b: Point): Area => ({
+export const areaBetween = (a: Point, b: Point): Area => ({
   x: Math.min(a.x, b.x),
   y: Math.min(a.y, b.y),
   width: Math.abs(a.x - b.x),
   height: Math.abs(a.y - b.y),
+});
+
+export const clamp = (value: number, low: number, high: number) =>
+  Math.min(high, Math.max(low, value));
+
+/** 範囲の外の点を、いちばん近い端に寄せる */
+export const clampPoint = ({ x, y }: Point, area: Area): Point => ({
+  x: clamp(x, area.x, area.x + area.width),
+  y: clamp(y, area.y, area.y + area.height),
 });
 
 const mapArea = ({ x, y, width, height }: Area, move: (point: Point) => Point): Area =>
@@ -151,13 +160,14 @@ function mapPoints<T extends Shape | Label>(one: T, move: (point: Point) => Poin
 }
 
 /**
- * 編集を順に当てる。回すと、それまでに描いたものも一緒に回る。印は位置だけが移り、文字はいつも読める向きに描く。
+ * 編集を順に当てる。回すか反転すると、それまでに描いたものも一緒に移る。印は位置だけが移り、文字はいつも読める向きに描く。
  * 印は、残る範囲の端で文字が切れない所に寄せて返す。寄せた位置は次の編集に引き継がないので、回して元の向きに戻すと元の所に戻る
  */
 export function pictureOf({ width, height }: Size, edits: readonly ImageEdit[]): Picture {
   const picture = edits.reduce(applyEdit, {
     width,
     height,
+    mirrored: false,
     turns: 0,
     visible: { x: 0, y: 0, width, height },
     shapes: [],
@@ -171,19 +181,33 @@ export function pictureOf({ width, height }: Size, edits: readonly ImageEdit[]):
   };
 }
 
+/** 残る範囲と描いたものを、まとめて移す */
+const mapPicture = (picture: Picture, move: (point: Point) => Point): Picture => ({
+  ...picture,
+  visible: mapArea(picture.visible, move),
+  shapes: picture.shapes.map((shape) => mapPoints(shape, move)),
+  labels: picture.labels.map((label) => mapPoints(label, move)),
+});
+
 function applyEdit(picture: Picture, edit: ImageEdit, id: number): Picture {
   const { width, height, visible, shapes, labels } = picture;
   switch (edit.tool) {
     case 'rotate': {
       const turn = (point: Point) => turnPoint(point, height);
       return {
-        ...picture,
+        ...mapPicture(picture, turn),
         width: height,
         height: width,
         turns: (picture.turns + 1) % 4,
-        visible: mapArea(visible, turn),
-        shapes: shapes.map((shape) => mapPoints(shape, turn)),
-        labels: labels.map((label) => mapPoints(label, turn)),
+      };
+    }
+    case 'flip': {
+      const mirror = ({ x, y }: Point): Point => ({ x: width - x, y });
+      return {
+        ...mapPicture(picture, mirror),
+        mirrored: !picture.mirrored,
+        // 回したあとに反転するのは、反転してから逆に回すのと同じ
+        turns: (4 - picture.turns) % 4,
       };
     }
     case 'crop': {
@@ -227,7 +251,7 @@ function applyEdit(picture: Picture, edit: ImageEdit, id: number): Picture {
 
 /* ---------- 座標 ---------- */
 
-const isInside = ({ x, y }: Point, area: Area) =>
+export const isInside = ({ x, y }: Point, area: Area) =>
   x >= area.x && y >= area.y && x <= area.x + area.width && y <= area.y + area.height;
 
 function intersect(a: Area, b: Area): Area {
@@ -257,14 +281,14 @@ export function toImagePoint(
 
 /** 画像の上を from から to まで引いた操作。line は、引き始めたときに選んであった線の色と太さ */
 export interface Drag {
-  tool: DrawnEdit['tool'];
+  tool: Shape['tool'];
   line: LineStyle;
   from: Point;
   to: Point;
 }
 
-/** 引いて作る編集。minimum（画像の画素）より小さければ、押しただけとみなして null */
-export function drawnEdit({ tool, line, from, to }: Drag, minimum: number): DrawnEdit | null {
+/** 引いて描いた形。minimum（画像の画素）より小さければ、押しただけとみなして null */
+export function drawnEdit({ tool, line, from, to }: Drag, minimum: number): Shape | null {
   const area = areaBetween(from, to);
   if (tool === 'arrow') {
     return Math.hypot(area.width, area.height) < minimum
@@ -272,7 +296,7 @@ export function drawnEdit({ tool, line, from, to }: Drag, minimum: number): Draw
       : { tool, line, from, to, bend: null };
   }
   if (Math.min(area.width, area.height) < minimum) return null;
-  if (tool === 'crop' || tool === 'blur') return { tool, area };
+  if (tool === 'blur') return { tool, area };
   return { tool, line, area: tool === 'ellipse' ? ellipseArea(from, area) : area };
 }
 
@@ -562,7 +586,12 @@ export function handlesOf(mark: Mark): Handle[] {
       { part: 'to', at: to },
     ];
   }
-  const [a, b, c, d] = cornersOf(mark.area);
+  return cornerHandles(mark.area);
+}
+
+/** 範囲の 4 つの角 */
+export function cornerHandles(area: Area): Handle[] {
+  const [a, b, c, d] = cornersOf(area);
   return [
     { part: 'corner', at: a, opposite: c },
     { part: 'corner', at: b, opposite: d },
@@ -572,8 +601,7 @@ export function handlesOf(mark: Mark): Handle[] {
 }
 
 /** point でつかむ所。小さな形では、つかむ所どうしの間を残して、全体を動かせるようにする */
-export function handleAt(mark: Mark, point: Point, reach: number): Handle | null {
-  const handles = handlesOf(mark);
+export function handleAt(handles: readonly Handle[], point: Point, reach: number): Handle | null {
   const gaps = handles.slice(1).map(({ at }, i) => between(handles[i]?.at ?? at, at));
   const near = Math.min(reach, Math.max(reach / 3, Math.min(...gaps) / 3));
   let found: Handle | null = null;
@@ -683,10 +711,8 @@ export function dragMark(
   }
   if (handle === null) return moveShape(mark, by, visible);
   const pulled = shift(handle.at);
-  const to = {
-    x: Math.round(Math.min(visible.x + visible.width, Math.max(visible.x, pulled.x))),
-    y: Math.round(Math.min(visible.y + visible.height, Math.max(visible.y, pulled.y))),
-  };
+  const inside = clampPoint(pulled, visible);
+  const to = { x: Math.round(inside.x), y: Math.round(inside.y) };
   if (mark.tool !== 'arrow' && handle.part === 'corner') {
     const { tool, line } = mark;
     const drawn = drawnEdit({ tool, line, from: handle.opposite, to }, minimum);

@@ -98,9 +98,13 @@ oracleProperty({
   ],
 });
 
-/** 描いたものを、選べる形で取り出す */
+/** 描いたものの、選べる形。製品のコードで作ると、誤りを入れたときに検査を始める前に落ちるので、ここで組み立てる */
 const marks = Object.fromEntries(
-  drawnIn(pictureOf(image, Object.values(drawings))).map((mark, i) => [names[i], mark]),
+  names.map((name, id) => {
+    const { tool, ...edit } = drawings[name] as ImageEdit;
+    const label = name === '番号' ? { text: '1' } : name === '文字' ? {} : { tool };
+    return [name, { ...edit, ...label, id }];
+  }),
 ) as Record<string, Mark>;
 const markNames = names.filter((name) => name !== 'ぼかし');
 /** 引く長さ。端で止まる長さと、形が裏返る長さを入れる */
@@ -400,7 +404,7 @@ oracleProperty({
   driver: ({ mark, point }, observe) => {
     let result: unknown;
     try {
-      const handle = handleAt(mark, point, 22);
+      const handle = handleAt(handlesOf(mark), point, 22);
       result =
         handle &&
         handlesOf(mark).findIndex(({ at }) => at.x === handle.at.x && at.y === handle.at.y);

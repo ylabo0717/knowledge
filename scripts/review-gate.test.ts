@@ -382,6 +382,19 @@ it('画面の文章を足したら、コードのレビューとは別に /yomiy
   expect(push().status).toBe(0);
 });
 
+it('「使い方」の日本語の本文だけを変えたときも、/yomiyasu での見直しを求める', () => {
+  commit('packages/manual/pages/en/edit-image.md', '![Blur an image](/manual/en/blur.webp)\n');
+  // 太字で始まる行を、コードのコメントと取り違えない
+  const ja = '![画像をぼかす](/manual/ja/blur.webp)\n**変更を反映** を押します。\n';
+  commit('packages/manual/pages/ja/edit-image.md', ja);
+  expect(run(['wording']).stdout).toBe(ja);
+  const result = push();
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('文章を見直した記録がない');
+  review('yomiyasu');
+  expect(push().status).toBe(0);
+});
+
 it('文章を見直しただけでは、コードのレビューの記録にならない', () => {
   commit(JA, '{\n  "save": "保存する"\n}\n');
   review('yomiyasu');

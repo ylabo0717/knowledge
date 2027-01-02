@@ -64,7 +64,7 @@ test('書き手は、読む画面から届いた修正提案を開いて返事�
 }) => {
   const id = await published(writer, { title: '返事のノート', markdown: '鍵を棚に置きます。' });
   await writer.goto(`/notes/${id}`);
-  await expect(writer.getByRole('link', { name: '編集する' })).toBeVisible();
+  await expect(writer.getByRole('link', { name: '編集する' }).first()).toBeVisible();
   await expect(writer.getByRole('link', { name: /^修正提案/ })).toHaveCount(0);
   await call(reader, 'POST', `/notes/${id}/reader-suggestions`, {
     data: { exact: '棚', prefix: '鍵を', suffix: 'に置きます。', revision: 1, replacement: '箱' },

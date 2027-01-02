@@ -238,3 +238,82 @@ it('線は、あとからぼかした所でも上に残し、1 本ずつ描い�
     'ここ <mark-black>',
   ]);
 });
+
+it.each([
+  [
+    '回さない',
+    [],
+    [
+      [0, 0],
+      [80, 0],
+    ],
+  ],
+  [
+    '左右反転',
+    ['flip'],
+    [
+      [80, 0],
+      [0, 0],
+    ],
+  ],
+  [
+    '回してから反転',
+    ['rotate', 'flip'],
+    [
+      [0, 0],
+      [0, 80],
+    ],
+  ],
+  [
+    '反転してから回す',
+    ['flip', 'rotate'],
+    [
+      [60, 80],
+      [60, 0],
+    ],
+  ],
+  [
+    '回してから反転し、さらに回す',
+    ['rotate', 'flip', 'rotate'],
+    [
+      [80, 0],
+      [0, 0],
+    ],
+  ],
+] as const)('%s: もとの画像の左上と右上の角が、見た目どおりの所に来る', (_, tools, corners) => {
+  // 平行移動・回転・拡大を、canvas と同じ順に掛けた行列
+  let [a, b, c, d, e, f] = [1, 0, 0, 1, 0, 0];
+  const at = (x: number, y: number) => [a * x + c * y + e, b * x + d * y + f];
+  let drawnAt: number[][] = [];
+  const context = {
+    save() {},
+    restore() {},
+    clearRect() {},
+    translate(x: number, y: number) {
+      [e, f] = at(x, y) as [number, number];
+    },
+    rotate(angle: number) {
+      const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+      [a, b, c, d] = [a * cos + c * sin, b * cos + d * sin, c * cos - a * sin, d * cos - b * sin];
+    },
+    scale(x: number, y: number) {
+      [a, b, c, d] = [a * x, b * x, c * y, d * y];
+    },
+    drawImage(_source: unknown, x: number, y: number) {
+      drawnAt = [at(x, y), at(x + 80, y)];
+    },
+  };
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+    context as unknown as CanvasRenderingContext2D,
+  );
+  const size = { width: 80, height: 60 };
+  drawEdits(
+    document.createElement('canvas'),
+    { ...size, type: 'image/png', source: document.createElement('img') },
+    pictureOf(
+      size,
+      tools.map((tool) => ({ tool })),
+    ),
+  );
+  expect(drawnAt.map((corner) => corner.map((n) => Math.round(n) + 0))).toEqual(corners);
+});

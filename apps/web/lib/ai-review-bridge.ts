@@ -52,6 +52,8 @@ const ASKS = {
   },
 };
 
+export type ReviewTrouble = z.infer<typeof refused>['trouble'];
+
 type Ask =
   | { type: 'hello' }
   | { type: 'agents' }
@@ -59,11 +61,30 @@ type Ask =
   | { type: 'stop'; reviewId: string };
 type Answer<T extends Ask['type']> = z.infer<(typeof ASKS)[T]['answer']>;
 
+/** 届いた知らせの中身。この画面の中からでなければ undefined */
+const received = ({ source, origin, data }: MessageEvent) =>
+  // ページの中の枠（投稿された HTML など）も、ここに送れる
+  source === window && origin === location.origin && data?.knowledge === 'ai-review'
+    ? data
+    : undefined;
+
+/** 拡張がこのページに入るたびに run を呼ぶ。返す関数で、聞くのをやめる */
+export function onExtensionReady(run: () => void): () => void {
+  const listen = (event: MessageEvent) => {
+    if (received(event)?.ready === true) run();
+  };
+  addEventListener('message', listen);
+  return () => removeEventListener('message', listen);
+}
+
 /** 答えと頼みを結ぶ番号。ページの中で重ならなければよい */
 let asked = 0;
 
-/** 拡張に頼む。拡張がないか、このサイトで使うことを許していなければ、だれも答えないので null */
-export function askExtension<A extends Ask>(ask: A): Promise<Answer<A['type']> | null> {
+/** 拡張に頼む。拡張がないか、このサイトで使うことを許していなければ、だれも答えないので null。signal で、待つのをやめる */
+export function askExtension<A extends Ask>(
+  ask: A,
+  signal?: AbortSignal,
+): Promise<Answer<A['type']> | null> {
   asked += 1;
   const id = asked;
   const { answer, limit } = ASKS[ask.type];
@@ -73,16 +94,16 @@ export function askExtension<A extends Ask>(ask: A): Promise<Answer<A['type']> |
       removeEventListener('message', listen);
       resolve(value);
     };
-    const listen = ({ source, origin, data }: MessageEvent) => {
-      // ページの中の枠（投稿された HTML など）も、ここに送れる
-      if (source !== window || origin !== location.origin) return;
-      if (data?.knowledge !== 'ai-review' || data.id !== id) return;
+    const listen = (event: MessageEvent) => {
+      const data = received(event);
+      if (data?.id !== id) return;
       // 自分の頼みも、ここに届く。答えの形をしたものだけを受け取る
       const { success, data: given } = answer.safeParse(data.answer);
       if (success) settle(given as Answer<A['type']>);
     };
     const timer = setTimeout(() => settle(null), limit);
     addEventListener('message', listen);
+    signal?.addEventListener('abort', () => settle(null));
     postMessage({ knowledge: 'ai-review', id, ask }, location.origin);
   });
 }
