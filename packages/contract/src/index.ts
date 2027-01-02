@@ -7252,7 +7252,7 @@ export const contract = {
         method: 'GET',
         path: '/usage/series',
         summary: '利用の統計の推移',
-        description: `metric で選んだ指標を、期間ごとに古い順に返す。指標ごとの数え方は GET /usage/metrics で読む。from と to はそれぞれを含む期間に広げる。to を省けば今日まで、from を省けば日は 28 日、週は 12 週、月は 12 か月、年と年度は全期間。recordedSince（reads では、初めてノートを公開した日がそれより古ければその日）より前と今日より後は返さない。まだ終わっていない期間と、数えるのに要る記録が recordedSince より前にもかかる期間（recordsMissing が true）は complete が false で、ほかの期間より小さくて当然なので増えたとも減ったとも読まない。数は 10 分ごとに作り直す。${USAGE_READER}`,
+        description: `metric で選んだ指標を、期間ごとに古い順に返す。指標ごとの数え方は GET /usage/metrics で読む。from と to はそれぞれを含む期間に広げる。to を省けば今日まで、from を省けば日は 28 日、週は 12 週、月は 12 か月、年と年度は全期間。recordedSince（reads では、初めてノートをほかの人に見せた日がそれより古ければその日）より前と今日より後は返さない。まだ終わっていない期間と、数えるのに要る記録が recordedSince より前にもかかる期間（recordsMissing が true）は complete が false で、ほかの期間より小さくて当然なので増えたとも減ったとも読まない。数は 10 分ごとに作り直す。${USAGE_READER}`,
         tags: ['usage'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
