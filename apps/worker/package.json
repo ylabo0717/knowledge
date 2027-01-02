@@ -17,5 +17,9 @@
     "@knowledge/metrics": "workspace:*",
     "pg-boss": "^12.43.0",
     "tsx": "^4.23.16"
+  },
+  "devDependencies": {
+    "@tanstack/oracles": "catalog:",
+    "fast-check": "catalog:"
   }
 }

@@ -3,6 +3,7 @@ import type { Viewer } from '../domain/note.js';
 import {
   nextWebhookAttemptAt,
   urlOrigin,
+  WEBHOOK_CLAIM_MS,
   WEBHOOK_SECRET_OVERLAP_MS,
   type Webhook,
   type WebhookFailure,
@@ -101,7 +102,7 @@ export async function retryWebhook(
 /** 知らせの配信が使う接続口 */
 export interface WebhookDeps {
   notes: Pick<NoteRepository, 'latestChangeSeq'>;
-  webhooks: Pick<WebhookRepository, 'listDue' | 'recordDelivered' | 'recordFailed'>;
+  webhooks: Pick<WebhookRepository, 'claimDue' | 'recordDelivered' | 'recordFailed'>;
   sender: WebhookSender;
   outbound: OutboundPolicy;
   clock: Clock;
@@ -118,20 +119,20 @@ export interface FailedWebhook {
 }
 
 /**
- * まだ知らせていない変更のある送り先へ、変更があったことを送る（ジョブ処理が 1 秒おきに呼ぶ）。
+ * まだ知らせていない変更のある送り先へ、変更があったことを送り始める（ジョブ処理が 1 秒おきに呼ぶ）。返事は待たず、送り先ごとの結果の約束を返す
+ * （届けば null）。待つと、返事の遅い送り先が 1 つあるだけで、次の変更をほかの送り先へ知らせるのも遅れる。結果を記録できなければ、その約束が失敗する。
  * 送り先ごとに変更履歴のどこまで知らせたかを持つので、続けて起きた変更は 1 回にまとまり、取りこぼさない。
  * どこまでかは送る前に読む。送っている間に起きた変更は、次の回に知らせる。
- * 送り先は並べて送り、失敗は送り先ごとに記録する。HTTP を待つ間、DB のトランザクションは開かない。
- * 送ったあと、記録する前に止まれば同じ ID の知らせをもう一度送る
+ * 1 つの送り先へ同時に送るのは 1 つまで。返事を待っている間に起きた変更は、返事が来たあとの回でまとめて知らせる。
+ * 送っている途中かどうかは DB で見分けるので、ジョブ処理が 2 つ動いても二重に送らない。HTTP を待つ間、DB のトランザクションは開かない。
+ * 送ったあと、記録する前に落ちれば、しばらくして（WEBHOOK_CLAIM_MS）同じ ID の知らせをもう一度送る
  */
-export async function deliverWebhooks(
-  deps: WebhookDeps,
-): Promise<{ delivered: number; failed: FailedWebhook[] }> {
+export async function deliverWebhooks(deps: WebhookDeps): Promise<Promise<FailedWebhook | null>[]> {
   const latestSeq = await deps.notes.latestChangeSeq();
-  const due = await deps.webhooks.listDue(latestSeq, deps.clock.now());
-  const results = await Promise.all(due.map((webhook) => deliverTo(deps, webhook, latestSeq)));
-  const failed = results.filter((result) => result !== null);
-  return { delivered: results.length - failed.length, failed };
+  const now = deps.clock.now();
+  const until = new Date(now.getTime() + WEBHOOK_CLAIM_MS);
+  const due = await deps.webhooks.claimDue(latestSeq, now, until);
+  return due.map((webhook) => deliverTo(deps, webhook, latestSeq));
 }
 
 /** 1 つの送り先へ送る。送ってはいけなければ、送らずに失敗にする */
@@ -161,12 +162,12 @@ async function deliverTo(
   const result = await send(deps, webhook, latestSeq);
   const now = clock.now();
   if (result.kind === 'delivered') {
-    await webhooks.recordDelivered(id, latestSeq, now);
+    await webhooks.recordDelivered(webhook, latestSeq, now);
     return null;
   }
   const { reason, code } = result;
   const attempts = before + 1;
   const nextAttemptAt = nextWebhookAttemptAt(attempts, now);
-  await webhooks.recordFailed(id, latestSeq, { attempts, reason, nextAttemptAt });
+  await webhooks.recordFailed(webhook, latestSeq, { attempts, reason, nextAttemptAt });
   return { id, origin: urlOrigin(url), attempts, reason, code, nextAttemptAt };
 }

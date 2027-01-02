@@ -65,7 +65,7 @@ function setup() {
       audits.push(audit(webhook.url));
       return { webhook, secret: 'whsec_next', previousUntil: times.previousUntil };
     },
-    listDue: unused,
+    claimDue: unused,
     recordDelivered: unused,
     recordFailed: unused,
   };

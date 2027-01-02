@@ -39,8 +39,25 @@ export function describeWebhookRepository(
         at: added.createdAt,
       });
     }
+    /** now に送る送り先。送っている途中の印を now で切れるように付けるので、now を戻さずに呼ぶかぎり、次の呼び出しを妨げない */
+    const dueAt = (f: WebhookRepositoryFixture, seq: number, now: Date) =>
+      f.repository.claimDue(seq, now, now);
     const dueIds = async (f: WebhookRepositoryFixture, seq: number, now: Date) =>
-      (await f.repository.listDue(seq, now)).map(({ id }) => id);
+      (await dueAt(f, seq, now)).map(({ id }) => id);
+    /** 届いたことを記録する。送っている途中の送り先は、取ったときに渡されたもので記録する */
+    const deliver = (f: WebhookRepositoryFixture, id: string, seq: number, now: Date) =>
+      f.repository.recordDelivered({ id, claimedUntil: now }, seq, now);
+    /** now に送って失敗する */
+    const fail = async (
+      f: WebhookRepositoryFixture,
+      id: string,
+      seq: number,
+      now: Date,
+      result: ReturnType<typeof failure>,
+    ) => {
+      expect(await dueIds(f, seq, now)).toContain(id);
+      await f.repository.recordFailed({ id, claimedUntil: now }, seq, result);
+    };
     const failure = (attempts: number, nextAttemptAt: Date) =>
       ({ attempts, reason: 'HTTP_500', nextAttemptAt }) as const;
 
@@ -70,13 +87,14 @@ export function describeWebhookRepository(
         expect(secret).toMatch(/^whsec_[A-Za-z0-9+/]{43}=$/);
       }
       expect(first.secret).not.toBe(second.secret);
-      const due = await f.repository.listDue(0, createdAt);
+      const due = await dueAt(f, 0, createdAt);
       expect(due).toHaveLength(2);
       expect(due).toContainEqual({
         id: first.webhook.id,
         url: first.webhook.url,
         secrets: [first.secret],
         attempts: 0,
+        claimedUntil: createdAt,
       });
       expect(JSON.stringify(await f.repository.list())).not.toContain('whsec_');
     });
@@ -103,13 +121,13 @@ export function describeWebhookRepository(
       expect(second?.previousUntil).toEqual(at('11:10:00'));
       expect(third?.previousUntil).toEqual(at('11:10:00'));
       const secretsAt = async (now: Date) =>
-        (await f.repository.listDue(0, now)).find(({ id }) => id === webhook.id)?.secrets;
+        (await dueAt(f, 0, now)).find(({ id }) => id === webhook.id)?.secrets;
       expect(await secretsAt(at('11:09:59'))).toEqual([third?.secret, second?.secret, first]);
       expect(await secretsAt(at('11:10:00'))).toEqual([third?.secret, second?.secret]);
       expect(await secretsAt(at('11:20:00'))).toEqual([third?.secret]);
       const fourth = await rotate(at('11:15:00'), at('12:15:00'));
       expect(fourth?.previousUntil).toEqual(at('11:20:00'));
-      const due = await f.repository.listDue(0, at('10:30:00'));
+      const due = await dueAt(f, 0, at('11:20:00'));
       expect(due.find(({ id }) => id === other.webhook.id)?.secrets).toEqual([other.secret]);
       const [log] = await f.auditLogs.list(null, 1);
       expect(log).toMatchObject({
@@ -132,10 +150,10 @@ export function describeWebhookRepository(
       const f = await create();
       const { id } = (await add(f)).webhook;
       expect(await dueIds(f, 0, createdAt)).toEqual([id]);
-      await f.repository.recordDelivered(id, 0, at('10:00:01'));
+      await deliver(f, id, 0, at('10:00:01'));
       expect(await dueIds(f, 0, at('10:00:02'))).toEqual([]);
       expect(await dueIds(f, 3, at('10:00:02'))).toEqual([id]);
-      await f.repository.recordDelivered(id, 3, at('10:00:03'));
+      await deliver(f, id, 3, at('10:00:03'));
       expect(await dueIds(f, 3, at('23:00:00'))).toEqual([]);
       expect((await f.repository.list())[0]?.lastDeliveredAt).toEqual(at('10:00:03'));
     });
@@ -143,7 +161,7 @@ export function describeWebhookRepository(
     it('失敗を記録すると、次に送る時刻までは送らない。届けば失敗の記録が消える', async () => {
       const f = await create();
       const { id } = (await add(f)).webhook;
-      await f.repository.recordFailed(id, 5, failure(2, at('10:02:00')));
+      await fail(f, id, 5, createdAt, failure(2, at('10:02:00')));
       expect((await f.repository.list())[0]).toMatchObject({
         lastDeliveredAt: null,
         attempts: 2,
@@ -152,9 +170,9 @@ export function describeWebhookRepository(
       });
       // 待っている間に変更が増えても、早めない
       expect(await dueIds(f, 9, at('10:01:59.999'))).toEqual([]);
-      expect((await f.repository.listDue(9, at('10:02:00')))[0]).toMatchObject({ id, attempts: 2 });
+      expect((await dueAt(f, 9, at('10:02:00')))[0]).toMatchObject({ id, attempts: 2 });
 
-      await f.repository.recordDelivered(id, 9, at('10:02:01'));
+      await deliver(f, id, 9, at('10:02:01'));
       expect((await f.repository.list())[0]).toMatchObject({
         lastDeliveredAt: at('10:02:01'),
         attempts: 0,
@@ -166,20 +184,41 @@ export function describeWebhookRepository(
     it('遅れて終わった送信は、もっと先まで知らせた位置を戻さず、知らせ終えた分の失敗も残さない', async () => {
       const f = await create();
       const { id } = (await add(f)).webhook;
-      await f.repository.recordDelivered(id, 8, at('10:00:05'));
-      await f.repository.recordDelivered(id, 5, at('10:00:06'));
+      await deliver(f, id, 8, at('10:00:05'));
+      await deliver(f, id, 5, at('10:00:06'));
       expect(await dueIds(f, 8, at('10:00:07'))).toEqual([]);
-      await f.repository.recordFailed(id, 8, failure(1, at('10:01:00')));
+
+      const [late] = await f.repository.claimDue(9, at('10:01:00'), at('10:01:30'));
+      const [next] = await f.repository.claimDue(9, at('10:01:30'), at('10:02:00'));
+      if (!late || !next) throw new Error('取れなかった');
+      await f.repository.recordDelivered(late, 9, at('10:01:31'));
+      await f.repository.recordFailed(next, 9, failure(1, at('10:03:00')));
       expect((await f.repository.list())[0]).toMatchObject({ attempts: 0, nextAttemptAt: null });
-      expect(await dueIds(f, 9, at('10:00:07'))).toEqual([id]);
+      // 送信は終わったので、次の変更は期限を待たずに知らせる
+      expect(await dueIds(f, 10, at('10:01:32'))).toEqual([id]);
+    });
+
+    it('期限が切れてほかの送信が取ったあとに、前の送信が終わっても、あとの送信は途中のままで、失敗も上書きしない', async () => {
+      const f = await create();
+      const { id } = (await add(f)).webhook;
+      const [late] = await f.repository.claimDue(5, at('10:00:00'), at('10:00:30'));
+      const [next] = await f.repository.claimDue(6, at('10:00:30'), at('10:01:00'));
+      if (!late || !next) throw new Error('取れなかった');
+      await f.repository.recordFailed(late, 5, failure(1, at('10:05:00')));
+      expect((await f.repository.list())[0]).toMatchObject({ attempts: 0, nextAttemptAt: null });
+      await f.repository.recordDelivered(late, 5, at('10:00:31'));
+      expect((await f.repository.list())[0]?.lastDeliveredAt).toEqual(at('10:00:31'));
+      expect(await dueIds(f, 6, at('10:00:40'))).toEqual([]);
+      await f.repository.recordFailed(next, 6, failure(1, at('10:00:50')));
+      expect(await dueIds(f, 6, at('10:00:50'))).toEqual([id]);
     });
 
     it('再送を待っている送り先だけを、すぐ送るようにできる。失敗の回数は変えない', async () => {
       const f = await create();
       const waiting = (await add(f)).webhook.id;
       const fine = (await add(f)).webhook.id;
-      await f.repository.recordFailed(waiting, 1, failure(7, at('11:00:00')));
-      await f.repository.recordDelivered(fine, 1, at('10:00:01'));
+      await fail(f, waiting, 1, createdAt, failure(7, at('11:00:00')));
+      await deliver(f, fine, 1, at('10:00:01'));
       const before = await f.repository.list();
 
       expect(await f.repository.retry(waiting, at('10:10:00'))).toBe(true);
@@ -193,6 +232,44 @@ export function describeWebhookRepository(
       // もう送る時刻が来ていれば、時刻を後ろへずらさない
       expect(await f.repository.retry(waiting, at('10:20:00'))).toBe(true);
       expect(await dueIds(f, 1, at('10:10:00'))).toEqual([waiting]);
+    });
+
+    it('送っている途中の送り先は、結果を記録するか期限が来るまで渡さない。ほかの送り先は渡す', async () => {
+      const f = await create();
+      const slow = (await add(f)).webhook.id;
+      /** seq までを知らせる送り先を、30 秒の期限で取る */
+      const claim = (seq: number, now: Date) =>
+        f.repository.claimDue(seq, now, new Date(now.getTime() + 30_000));
+      const [first] = await claim(1, at('10:00:00'));
+      expect(first).toMatchObject({ id: slow, claimedUntil: at('10:00:30') });
+      const fast = (await add(f)).webhook.id;
+      // 送っている間に変更が増えても、送っている途中の送り先には送らない
+      const second = await claim(2, at('10:00:01'));
+      expect(second).toMatchObject([{ id: fast }]);
+      if (!first || !second[0]) throw new Error('取れなかった');
+      await f.repository.recordDelivered(second[0], 2, at('10:00:02'));
+      expect(await claim(3, at('10:00:03'))).toMatchObject([{ id: fast }]);
+
+      await f.repository.recordDelivered(first, 1, at('10:00:08'));
+      const [third] = await claim(3, at('10:00:09'));
+      expect(third).toMatchObject({ id: slow });
+      if (!third) throw new Error('取れなかった');
+      await f.repository.recordFailed(third, 3, failure(1, at('10:00:20')));
+      expect(await claim(3, at('10:00:20'))).toMatchObject([{ id: slow }]);
+      // 結果を記録しないまま落ちた送信は、期限が来たら送り直す
+      expect(await claim(3, at('10:00:32.999'))).toEqual([]);
+      expect(await claim(3, at('10:00:33'))).toMatchObject([{ id: fast }]);
+      expect(await claim(3, at('10:00:50'))).toMatchObject([{ id: slow }]);
+    });
+
+    it('同時に取っても、1 つの送り先を受け取るのは 1 つだけ', async () => {
+      const f = await create();
+      const ids = [];
+      for (let i = 0; i < 5; i++) ids.push((await add(f)).webhook.id);
+      const claimed = await Promise.all(
+        Array.from({ length: 4 }, () => f.repository.claimDue(1, at('10:00:00'), at('10:00:30'))),
+      );
+      expect(claimed.flatMap((rows) => rows.map(({ id }) => id)).sort()).toEqual(ids.sort());
     });
 
     it('消した送り先は一覧と送る相手から消え、消したことを 1 回だけ、消した URL から作った監査ログに残す', async () => {
@@ -223,8 +300,9 @@ export function describeWebhookRepository(
       const { webhook } = await add(f);
       for (const id of [uuidV7Ids.newId(), 'not-a-uuid']) {
         expect(await f.repository.retry(id, createdAt)).toBe(false);
-        await f.repository.recordDelivered(id, 1, createdAt);
-        await f.repository.recordFailed(id, 1, failure(1, createdAt));
+        await deliver(f, id, 1, createdAt);
+        const claim = { id, claimedUntil: createdAt };
+        await f.repository.recordFailed(claim, 1, failure(1, createdAt));
         const noAudit = () => {
           throw new Error('何も変えていないのに監査ログを作った');
         };

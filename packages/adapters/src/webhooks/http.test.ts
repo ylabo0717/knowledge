@@ -5,11 +5,11 @@ import {
   type ServerResponse,
 } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { WebhookMessage } from '@knowledge/core';
+import { WEBHOOK_TIMEOUT_MS, type WebhookMessage } from '@knowledge/core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ManualTimers } from '../testing/manual-timers.js';
 import { stoppedServer } from '../testing/stopped-server.js';
-import { HttpWebhookSender, WEBHOOK_TIMEOUT_MS } from './http.js';
+import { HttpWebhookSender } from './http.js';
 
 const secret = `whsec_${Buffer.from('k'.repeat(32)).toString('base64')}`;
 const message: WebhookMessage = {

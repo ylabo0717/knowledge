@@ -405,7 +405,10 @@ const addWebhook = async (s: Setup, { cookie }: Person, { failed = false } = {})
   const { webhook, secret } = await s.ok(s.call('POST', '/admin/webhooks', cookie, { url: HOOK }));
   const { id } = webhook;
   const failure = { attempts: 1, reason: 'HTTP_500', nextAttemptAt: after(DAY_MS) } as const;
-  if (failed) await s.webhooks.recordFailed(id, 1, failure);
+  if (failed) {
+    await s.webhooks.claimDue(1, now, now);
+    await s.webhooks.recordFailed({ id, claimedUntil: now }, 1, failure);
+  }
   return {
     id: id as string,
     secret: secret as string,
@@ -722,7 +725,7 @@ const CASES: Record<
       target,
       result: accepted('admin.webhooks.list'),
       after: async () => {
-        expect(await s.webhooks.listDue(2, s.clock.now())).toMatchObject([{ id }]);
+        expect(await s.webhooks.claimDue(2, s.clock.now(), s.clock.now())).toMatchObject([{ id }]);
       },
     };
   },
@@ -735,7 +738,7 @@ const CASES: Record<
       result: { previousUntil: expect.any(String) },
       secret: WEBHOOK_SECRET,
       after: async () => {
-        const [due] = await s.webhooks.listDue(1, s.clock.now());
+        const [due] = await s.webhooks.claimDue(1, s.clock.now(), s.clock.now());
         // 交換した新しい値で署名し、前の値もしばらく使える
         expect(due?.secrets).toEqual([expect.not.stringContaining(secret), secret]);
       },
@@ -1344,7 +1347,7 @@ describe('トークンからの依頼（/operation-requests）', () => {
       const hook = await addWebhook(s, alice, { failed: true });
       const { id } = await s.ok(s.ask(alice.ai, 'admin.webhooks.retry', { id: hook.id }));
       const { seen } = await s.review(alice.cookie, id);
-      await s.webhooks.recordDelivered(hook.id, 1, now);
+      await s.webhooks.recordDelivered({ id: hook.id, claimedUntil: now }, 1, now);
       expect(await s.refused(s.approve(alice.cookie, id, seen))).toEqual([
         409,
         'REQUEST_TARGET_CHANGED',
@@ -1408,12 +1411,12 @@ describe('トークンからの依頼（/operation-requests）', () => {
         const { target, seen } = await s.review(alice.cookie, asked.id);
         return { id: asked.id, target, seen };
       };
-      await s.webhooks.recordDelivered(used.id, 1, now);
+      await s.webhooks.recordDelivered({ id: used.id, claimedUntil: now }, 1, now);
       const [first, second] = [await shown(used), await shown(unused)];
       const delivered = (value: string | null) => ({ field: 'lastDelivered', value, detail: null });
       expect(first.target).toContainEqual(delivered(now.toISOString()));
       expect(second.target).toContainEqual(delivered(null));
-      await s.webhooks.recordDelivered(unused.id, 1, now);
+      await s.webhooks.recordDelivered({ id: unused.id, claimedUntil: now }, 1, now);
       expect((await s.review(alice.cookie, second.id)).seen).toBe(second.seen);
     });
 

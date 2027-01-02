@@ -2,6 +2,7 @@ import type {
   AuditEntry,
   DueWebhook,
   Webhook,
+  WebhookClaim,
   WebhookFailure,
   WebhookRepository,
 } from '@knowledge/core';
@@ -13,10 +14,16 @@ type Row = Webhook & {
   secret: string;
   previous: { secret: string; until: Date }[];
   deliveredSeq: number | null;
+  sendingUntil: Date | null;
 };
 
-const toWebhook = ({ secret: _, previous: __, deliveredSeq: ___, ...webhook }: Row): Webhook =>
-  webhook;
+const toWebhook = ({
+  secret: _,
+  previous: __,
+  deliveredSeq: ___,
+  sendingUntil: ____,
+  ...webhook
+}: Row): Webhook => webhook;
 
 /** メモリーに持つ Webhook の送り先。監査ログは users の audits に書く */
 export class MemoryWebhookRepository implements WebhookRepository {
@@ -45,6 +52,7 @@ export class MemoryWebhookRepository implements WebhookRepository {
       secret: newWebhookSecret(),
       previous: [],
       deliveredSeq: null,
+      sendingUntil: null,
     };
     this.rows.set(id, row);
     this.users.audits.push({ id: uuidV7Ids.newId(), ...audit });
@@ -85,22 +93,24 @@ export class MemoryWebhookRepository implements WebhookRepository {
     return true;
   }
 
-  async listDue(latestSeq: number, now: Date): Promise<DueWebhook[]> {
-    return [...this.rows.values()]
-      .filter(
-        ({ deliveredSeq, nextAttemptAt }) =>
-          (deliveredSeq === null || deliveredSeq < latestSeq) &&
-          (nextAttemptAt === null || nextAttemptAt <= now),
-      )
-      .map(({ id, url, secret, previous, attempts }) => ({
-        id,
-        url,
-        secrets: [secret, ...previous.filter(({ until }) => until > now).map((p) => p.secret)],
-        attempts,
-      }));
+  async claimDue(latestSeq: number, now: Date, until: Date): Promise<DueWebhook[]> {
+    const due = [...this.rows.values()].filter(
+      ({ deliveredSeq, nextAttemptAt, sendingUntil }) =>
+        (deliveredSeq === null || deliveredSeq < latestSeq) &&
+        (nextAttemptAt === null || nextAttemptAt <= now) &&
+        (sendingUntil === null || sendingUntil <= now),
+    );
+    for (const row of due) row.sendingUntil = until;
+    return due.map(({ id, url, secret, previous, attempts }) => ({
+      id,
+      claimedUntil: until,
+      url,
+      secrets: [secret, ...previous.filter((p) => p.until > now).map((p) => p.secret)],
+      attempts,
+    }));
   }
 
-  async recordDelivered(id: string, seq: number, at: Date): Promise<void> {
+  async recordDelivered({ id, claimedUntil }: WebhookClaim, seq: number, at: Date): Promise<void> {
     const row = this.rows.get(id);
     if (row === undefined) return;
     row.deliveredSeq = Math.max(row.deliveredSeq ?? 0, seq);
@@ -108,10 +118,11 @@ export class MemoryWebhookRepository implements WebhookRepository {
     row.attempts = 0;
     row.lastError = null;
     row.nextAttemptAt = null;
+    if (row.sendingUntil?.getTime() === claimedUntil.getTime()) row.sendingUntil = null;
   }
 
   async recordFailed(
-    id: string,
+    { id, claimedUntil }: WebhookClaim,
     seq: number,
     {
       attempts,
@@ -120,7 +131,9 @@ export class MemoryWebhookRepository implements WebhookRepository {
     }: { attempts: number; reason: WebhookFailure; nextAttemptAt: Date },
   ): Promise<void> {
     const row = this.rows.get(id);
-    if (row === undefined || (row.deliveredSeq !== null && row.deliveredSeq >= seq)) return;
+    if (row?.sendingUntil?.getTime() !== claimedUntil.getTime()) return;
+    row.sendingUntil = null;
+    if (row.deliveredSeq !== null && row.deliveredSeq >= seq) return;
     row.attempts = attempts;
     row.lastError = reason;
     row.nextAttemptAt = nextAttemptAt;
