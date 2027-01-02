@@ -12,6 +12,7 @@ import type {
   AttachmentKind,
   AttachmentWriter,
   ImageContentType,
+  ImageEditing,
   PreviewableContentType,
   PreviewState,
   StoredImage,
@@ -2649,9 +2650,14 @@ export interface CommentRepository {
 export interface AttachmentRepository {
   /**
    * 登録する。同じトランザクションで、本体の予約（StorageCleanupRepository）を消す。
-   * 予約がないか回収が始まっていれば、本体が消えているかもしれないので、登録せず false
+   * 予約がないか回収が始まっていれば、本体が消えているかもしれないので、登録せず false。
+   * edit は、もとの画像（sourceId）が残っていて、同じ人がアップロードしたものなら一緒に記録し、もとの画像の未使用日時を消す。そうでなければ edit だけを捨てる
    */
-  create(attachment: Attachment): Promise<boolean>;
+  create(attachment: Attachment, edit?: ImageEditing | null): Promise<boolean>;
+  /** create で渡した edit。ないか、ファイルがなければ null */
+  findEdit(id: string): Promise<ImageEditing | null>;
+  /** ids のうち、残っているファイルの編集のもとになっているもの。順番は決めない */
+  editSourcesAmong(ids: string[]): Promise<string[]>;
   /** 保存先のキーが storageKey の実体を、本体か、画面に表示するための PDF かその表紙か、小さくした写真に使うファイルがあるか */
   usesStorageKey(storageKey: string): Promise<boolean>;
   /** 見つからなければ null。ID の形が正しくないときも null を返す */
@@ -2714,9 +2720,9 @@ export interface AttachmentRepository {
   saveSmallImage(id: string, image: StoredImage | null, at: Date): Promise<boolean>;
   /** 小さくした写真。まだ作っていないか、本体のまま送るか、ファイルがなければ null */
   findSmallImage(id: string): Promise<StoredImage | null>;
-  /** その人がアップロードして残っているファイルの、本体の大きさの合計（バイト） */
+  /** その人がアップロードして残っているファイルの、本体と添えた編集の大きさの合計（バイト） */
   uploadedBytes(uploaderId: string): Promise<number>;
-  /** 残っているファイルの数と本体の大きさの合計を、全体と、合計の大きい順（同じならユーザー名の順）に limit 人まで返す */
+  /** 残っているファイルの数と、本体と添えた編集の大きさの合計を、全体と、合計の大きい順（同じならユーザー名の順）に limit 人まで返す */
   usage(limit: number): Promise<AttachmentUsage>;
   /** ID が after より大きい（null なら最初から）ファイルの ID を、小さい順に limit 件まで返す */
   listIds(after: string | null, limit: number): Promise<string[]>;
@@ -2734,7 +2740,7 @@ export interface AttachmentRepository {
   deleteUnused(ids: string[], since: Date, at: Date): Promise<number>;
 }
 
-/** 添付ファイルの数と、本体の大きさの合計（バイト）。表紙と、画面に表示するための PDF と、小さくした写真は含まない */
+/** 添付ファイルの数と、本体と添えた編集の大きさの合計（バイト）。表紙と、画面に表示するための PDF と、小さくした写真は含まない */
 export interface FileTotals {
   files: number;
   bytes: number;

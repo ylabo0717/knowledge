@@ -1,17 +1,20 @@
 // @vitest-environment jsdom
 import { IMAGE_MAX_BYTES } from '@knowledge/contract';
-import { act } from 'react';
+import { Activity, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // jsdom には canvas がないので、画像を開く・描く・書き出す所は偽物にする
-const { openImage, exportImage, drawEdits, fitsCanvas, writableTypes } = vi.hoisted(() => ({
-  openImage: vi.fn(),
-  exportImage: vi.fn(),
-  drawEdits: vi.fn(),
-  fitsCanvas: vi.fn(),
-  writableTypes: vi.fn(),
-}));
+const { openImage, readEditing, exportImage, drawEdits, fitsCanvas, writableTypes } = vi.hoisted(
+  () => ({
+    openImage: vi.fn(),
+    readEditing: vi.fn(),
+    exportImage: vi.fn(),
+    drawEdits: vi.fn(),
+    fitsCanvas: vi.fn(),
+    writableTypes: vi.fn(),
+  }),
+);
 vi.mock('../../lib/image-canvas', () => ({
   openImage,
   exportImage,
@@ -21,6 +24,8 @@ vi.mock('../../lib/image-canvas', () => ({
   loadLabelFont: async () => false,
 }));
 
+vi.mock('../../lib/api', () => ({ browserApi: { attachments: { editing: readEditing } } }));
+
 import { WithMessages } from '../../i18n/testing';
 import { linePath, type Picture } from '../../lib/image-edit';
 import type { PhotoDraft } from '../../lib/image-output';
@@ -28,7 +33,7 @@ import { PhotoDialog } from './photo-dialog';
 
 let root: Root;
 let container: HTMLElement;
-const onSave = vi.fn<(file: File) => string | null>(() => null);
+const onSave = vi.fn<(file: File, editing?: string) => string | null>(() => null);
 const onClose = vi.fn();
 const onEdit = vi.fn<(history: PhotoDraft | null) => void>();
 beforeEach(() => {
@@ -41,6 +46,8 @@ beforeEach(() => {
     },
   );
   fitsCanvas.mockReturnValue(true);
+  // 編集して保存した画像ではない
+  readEditing.mockResolvedValue({ editing: null });
   writableTypes.mockResolvedValue(['image/png', 'image/jpeg', 'image/webp']);
   // 作ったイベントには、押さえておけるポインターがない
   vi.spyOn(Element.prototype, 'setPointerCapture').mockReturnValue();
@@ -1297,6 +1304,7 @@ describe('サイズと形式', () => {
       edits,
       undone: [],
       output: { scale: '100', type: 'image/jpeg' },
+      sourceId: '01',
     });
     expect(disabled('変更を反映')).toBe(true);
     await act(async () => found(['image/png', 'image/jpeg']));
@@ -1321,5 +1329,140 @@ describe('サイズと形式', () => {
     await press('サイズと形式');
     expect(text()).toContain('画像を作成できませんでした');
     expect([disabled('画像をコピー'), disabled('ファイルに保存')]).toEqual([true, true]);
+  });
+});
+
+describe('編集して保存した画像を開き直す', () => {
+  const number = { tool: 'number' as const, color: 'red' as const, at: { x: 100, y: 80 } };
+  const reopen = (initial: PhotoDraft | null = null) => {
+    readEditing.mockResolvedValue({
+      editing: {
+        edits: [number],
+        scale: '50',
+        type: 'image/webp',
+        sourceUrl: '/files/original/a.png',
+      },
+    });
+    exportImage.mockImplementation(
+      async (_canvas, _area, _size, type) => new Blob(['x'], { type }),
+    );
+    return open('/files/edited/a.webp', 'image/png', initial);
+  };
+  const sent = () => JSON.parse(onSave.mock.lastCall?.[1] ?? 'null');
+
+  it('もとの画像に注釈を載せて開き、1 つずつ直して、もとの画像と編集を添えて保存する', async () => {
+    await reopen();
+    expect(openImage.mock.lastCall?.[0]).toBe('/files/original/a.png');
+    expect(labels()).toEqual([['1', 100, 80]]);
+    // 開いただけでは変わっていないので、反映するものも、閉じるときに失うものもない
+    expect(button('変更を反映').ariaDisabled).toBe('true');
+    await tap(100, 80);
+    await press('青');
+    await press('変更を反映');
+    expect(exportImage.mock.lastCall?.slice(2)).toEqual([
+      { width: 200, height: 150 },
+      'image/webp',
+    ]);
+    expect(sent()).toEqual({
+      sourceId: 'original',
+      edits: [number, { tool: 'style', id: 0, style: { color: 'blue' } }],
+      scale: '50',
+      type: 'image/webp',
+    });
+  });
+
+  it('前に描いたものも取り消せる。やり直して保存したときと同じに戻れば、変更なしに戻る', async () => {
+    await reopen();
+    await press('元に戻す');
+    expect(labels()).toEqual([]);
+    expect(onEdit.mock.lastCall?.[0]?.edits).toEqual([]);
+    expect(button('変更を反映').ariaDisabled).toBeNull();
+    await press('やり直す');
+    expect(onEdit.mock.lastCall?.[0]).toBeNull();
+    expect(button('変更を反映').ariaDisabled).toBe('true');
+  });
+
+  it('確定していない編集が残っていれば、保存した編集より優先する', async () => {
+    await reopen({
+      edits: [number, { ...number, at: { x: 200, y: 80 } }],
+      undone: [],
+      output: { scale: '50', type: 'image/webp' },
+      sourceId: 'original',
+    });
+    expect(labels()).toHaveLength(2);
+    expect(button('変更を反映').ariaDisabled).toBeNull();
+  });
+
+  it('編集を読めずに見えているとおりの画像へ加えた編集は、戻って編集を読めても、もとの画像には重ねない', async () => {
+    readEditing.mockRejectedValueOnce(new Error('届かない'));
+    await open('/files/edited/a.png');
+    await drag();
+    const draft = onEdit.mock.lastCall?.[0] ?? null;
+    expect(draft?.sourceId).toBe('edited');
+    await act(async () => root.render(null));
+    openImage.mockClear();
+    await reopen(draft);
+    expect(openImage.mock.calls.map(([url]) => url)).toEqual(['/files/edited/a.webp']);
+    await press('変更を反映');
+    expect(sent()).toMatchObject({ sourceId: 'edited', edits: draft?.edits });
+  });
+
+  it('画面が隠れて戻ったときも、編集は重ねていた画像に重ねたままにする', async () => {
+    readEditing.mockRejectedValueOnce(new Error('届かない'));
+    openImage.mockResolvedValue({
+      source: new Image(),
+      type: 'image/png',
+      width: 400,
+      height: 300,
+    });
+    const render = (mode: 'visible' | 'hidden') =>
+      act(async () =>
+        root.render(
+          <WithMessages>
+            <Activity mode={mode}>
+              <PhotoDialog
+                url="/files/edited/a.png"
+                initial={null}
+                onEdit={onEdit}
+                onSave={onSave}
+                onClose={onClose}
+                finalFocus={() => null}
+              />
+            </Activity>
+          </WithMessages>,
+        ),
+      );
+    await render('visible');
+    await drag();
+    readEditing.mockResolvedValue({
+      editing: {
+        edits: [number],
+        scale: '50',
+        type: 'image/png',
+        sourceUrl: '/files/original/a.png',
+      },
+    });
+    await render('hidden');
+    openImage.mockClear();
+    await render('visible');
+    expect(openImage.mock.calls.map(([url]) => url)).toEqual(['/files/edited/a.png']);
+  });
+
+  it('保存した形式をこのブラウザーで書き出せなければ、PNG にする。開いただけでは変更にしない', async () => {
+    writableTypes.mockResolvedValueOnce(['image/png', 'image/jpeg']);
+    await reopen();
+    expect(button('変更を反映').ariaDisabled).toBe('true');
+    await press('元に戻す');
+    await press('変更を反映');
+    expect(exportImage.mock.lastCall?.[3]).toBe('image/png');
+    expect(sent()).toMatchObject({ type: 'image/png', scale: '50' });
+  });
+
+  it('はじめて編集した画像は、その画像をもとにして添える', async () => {
+    exportImage.mockResolvedValue(new Blob(['x'], { type: 'image/png' }));
+    await open('/files/first/a.png');
+    await drag();
+    await press('変更を反映');
+    expect(sent()).toMatchObject({ sourceId: 'first', edits: [{ tool: 'crop' }], scale: '100' });
   });
 });

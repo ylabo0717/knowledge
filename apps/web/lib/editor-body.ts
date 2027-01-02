@@ -14,6 +14,8 @@ export interface WaitingFile {
   file: File;
   name: string;
   separator: string;
+  /** 「画像を編集」で作った画像に添える、もとの画像と編集 */
+  editing?: string | undefined;
   reconnect?: Reconnect;
 }
 

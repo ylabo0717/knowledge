@@ -1091,6 +1091,15 @@ test('横向きの写真を回し、選んだ色で丸を描き、番号と文�
   // PNG の幅と高さは、先頭の IHDR のチャンクにある
   const png = await (await writer.request.get(await imageUrl())).body();
   expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([200, 250]);
+
+  // 開き直すと、もとの画像と編集に戻り、反映したあとでも 1 つずつ取り消せる
+  await writer.getByRole('button', { name: '画像を編集' }).click();
+  await expect(image).toHaveAttribute('height', '800');
+  await expect(dialog.getByRole('button', { name: '変更を反映' })).toBeDisabled();
+  await expect.poll(() => colorAt(80, 460)).toBe('26,127,55,255');
+  await dialog.getByRole('button', { name: '元に戻す' }).click();
+  await expect.poll(() => colorAt(80, 460)).toBe('255,255,255,255');
+  await expect(dialog.getByRole('button', { name: '変更を反映' })).toBeEnabled();
 });
 
 test('公開範囲を広げる前に、見える版と未公開の変更とコメントを確かめられ、広げても確定した版だけが見える', async ({

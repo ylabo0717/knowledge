@@ -1,4 +1,10 @@
-import { contract, IMAGE_MAX_BYTES, MIB, WRITER_HEADER } from '@knowledge/contract';
+import {
+  contract,
+  IMAGE_EDITING_MAX_LENGTH,
+  IMAGE_MAX_BYTES,
+  MIB,
+  WRITER_HEADER,
+} from '@knowledge/contract';
 import {
   authenticateUploadSecret,
   checkReadiness,
@@ -239,8 +245,9 @@ export function createApp(deps: AppDeps) {
   const uploadBodyLimit: MiddlewareHandler = async (c, next) => {
     const { fileMaxMib } = await siteSettings(deps);
     const { message } = contract.attachments.upload['~orpc'].errorMap.PAYLOAD_TOO_LARGE;
-    // いちばん大きいファイルは、画像か、管理者が決めた上限のそのほかのファイル
-    const maxSize = Math.max(IMAGE_MAX_BYTES, fileMaxMib * MIB) + MULTIPART_OVERHEAD_BYTES;
+    // いちばん大きいのは、画像に編集（UTF-8 では 1 字が 3 バイトまで）を添えたものか、管理者が決めた上限のそのほかのファイル
+    const image = IMAGE_MAX_BYTES + IMAGE_EDITING_MAX_LENGTH * 3;
+    const maxSize = Math.max(image, fileMaxMib * MIB) + MULTIPART_OVERHEAD_BYTES;
     return limitBody(maxSize, message, uploads.receive, { fileMaxMib })(c, next);
   };
   // ログインなしで大きな本文を読ませないよう、一時 URL の秘密の値は本文を読む前に確かめる。

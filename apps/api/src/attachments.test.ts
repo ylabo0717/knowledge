@@ -38,6 +38,7 @@ import {
 import {
   AVATAR_MAX_BYTES,
   DEFAULT_ATTACHMENT_TEXT_LIMIT,
+  IMAGE_EDITING_MAX_LENGTH,
   IMAGE_MAX_BYTES,
   MIB,
 } from '@knowledge/contract';
@@ -490,7 +491,7 @@ describe('POST /attachments', () => {
     expect((await s.upload(alice, pdf('2.pdf'))).status).toBe(201);
   });
 
-  it('本文の長さが、画像と画像でないファイルの上限の大きいほうと区切りの分を超えれば、読まずに 413', async () => {
+  it('本文の長さが、編集を添えた画像と、画像でないファイルの上限の大きいほうと区切りの分を超えれば、読まずに 413', async () => {
     const s = setup();
     const alice = s.user('alice').token();
     const sent = async (length: number) => {
@@ -508,7 +509,8 @@ describe('POST /attachments', () => {
     };
     const margin = 64 * 1024;
     for (const [fileMaxMib, max] of [
-      [1, IMAGE_MAX_BYTES],
+      // 編集は UTF-8 で 1 字 3 バイトまで
+      [1, IMAGE_MAX_BYTES + IMAGE_EDITING_MAX_LENGTH * 3],
       [300, 300 * 1024 * 1024],
     ] as const) {
       await s.setSettings({ fileMaxMib });
@@ -596,6 +598,119 @@ describe('POST /attachments', () => {
     expect((await s.upload({ ...session, 'sec-fetch-site': 'same-origin' }, png())).status).toBe(
       201,
     );
+  });
+});
+
+describe('編集した画像の、もとの画像と編集', () => {
+  const edits = [
+    { tool: 'text', color: 'red', at: { x: 10, y: 20.5 }, text: '隠した名前' },
+    { tool: 'place', mark: { id: 0, tool: 'text', color: 'red', at: { x: 1, y: 2 }, text: '名' } },
+    { tool: 'blur', area: { x: 0, y: 0, width: 30, height: 20 } },
+    { tool: 'crop', area: { x: 0, y: 0, width: 40, height: 40 } },
+  ];
+  const editing = { edits, scale: '50', type: 'image/png' };
+  /** ログインした画面からの要求 */
+  const signIn = async (user: { session: () => Promise<{ cookie: string }> }) => ({
+    ...(await user.session()),
+    'sec-fetch-site': 'same-origin',
+  });
+  const idOf = (url: string) => url.split('/')[2] ?? '';
+  const sendEdited = async (
+    s: ReturnType<typeof setup>,
+    headers: Record<string, string>,
+    input: string,
+  ) => {
+    const form = new FormData();
+    form.append('file', png('編集.png'));
+    form.append('editing', input);
+    return s.app.request('/api/v1/attachments', { method: 'POST', headers, body: form });
+  };
+  const readEditing = (s: ReturnType<typeof setup>, headers: Record<string, string>, id: string) =>
+    s.app.request(`/api/v1/attachments/${id}/editing`, { headers });
+  const edited = async () => {
+    const s = setup();
+    const alice = s.user('alice');
+    const session = await signIn(alice);
+    const sourceUrl = await s.uploaded(session);
+    const sourceId = idOf(sourceUrl);
+    const res = await sendEdited(s, session, JSON.stringify({ ...editing, sourceId }));
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { id: string; url: string };
+    return { s, alice, session, sourceUrl, sourceId, body };
+  };
+
+  it('アップロードした本人には、もとの画像の URL と編集をそのまま返す', async () => {
+    const { s, session, sourceUrl, sourceId, body } = await edited();
+    const res = await readEditing(s, session, body.id);
+    expect(await res.json()).toEqual({ editing: { ...editing, sourceUrl } });
+    // 編集していない画像と、ない ID は、区別せずに null
+    for (const id of [sourceId, crypto.randomUUID(), 'x']) {
+      expect(await (await readEditing(s, session, id)).json()).toEqual({ editing: null });
+    }
+  });
+
+  it('公開したノートで編集した画像を読める人にも、もとの画像があることを知らせず、もとの画像も返さない。トークンからは読めない', async () => {
+    const { s, alice, session, sourceUrl, body } = await edited();
+    const id = await s.createNote(session, {
+      title: '手順',
+      markdown: `![画面](${body.url})`,
+      visibility: 'public',
+    });
+    await s.publish(session, id, 0);
+    const reader = await signIn(s.user('bob'));
+    expect((await s.app.request(body.url, { headers: reader })).status).toBe(200);
+    expect(await (await readEditing(s, reader, body.id)).json()).toEqual({ editing: null });
+    expect((await s.app.request(sourceUrl, { headers: reader })).status).toBe(404);
+    const details = await s.app.request(`/api/v1/attachments/${body.id}`, { headers: reader });
+    expect(await details.text()).not.toContain(idOf(sourceUrl));
+    await expectProblem(await readEditing(s, alice.token(), body.id), 403, 'FORBIDDEN');
+    expect((await readEditing(s, {}, body.id)).status).toBe(401);
+  });
+
+  it('ほかの人の画像をもとにした編集は捨て、画像だけを受け取る', async () => {
+    const { s, sourceId } = await edited();
+    const bob = await signIn(s.user('bob'));
+    const res = await sendEdited(s, bob, JSON.stringify({ ...editing, sourceId }));
+    expect(res.status).toBe(201);
+    const { id } = (await res.json()) as { id: string };
+    expect(await (await readEditing(s, bob, id)).json()).toEqual({ editing: null });
+  });
+
+  it.each([
+    ['JSON でない', () => '{'],
+    ['もとの画像がない', () => JSON.stringify(editing)],
+    [
+      '知らない編集',
+      (sourceId: string) => JSON.stringify({ ...editing, sourceId, edits: [{ tool: 'erase' }] }),
+    ],
+    [
+      '大きすぎる座標',
+      (sourceId: string) =>
+        JSON.stringify({
+          ...editing,
+          sourceId,
+          edits: [{ tool: 'blur', area: { x: 0, y: 0, width: 1e9, height: 1 } }],
+        }),
+    ],
+    [
+      '保存できない文字入り',
+      (sourceId: string) =>
+        JSON.stringify({
+          ...editing,
+          sourceId,
+          edits: [{ tool: 'text', color: 'red', at: { x: 1, y: 2 }, text: 'a\u0000' }],
+        }),
+    ],
+    [
+      '長すぎる',
+      (sourceId: string) => JSON.stringify({ ...editing, sourceId, pad: 'x'.repeat(1_000_000) }),
+    ],
+  ])('編集が%sなら、何も置かずに 400', async (_, input) => {
+    const s = setup();
+    const session = await signIn(s.user('alice'));
+    const sourceId = idOf(await s.uploaded(session));
+    expect((await sendEdited(s, session, input(sourceId))).status).toBe(400);
+    expect(await s.attachments.listIds(null, 10)).toEqual([sourceId]);
   });
 });
 

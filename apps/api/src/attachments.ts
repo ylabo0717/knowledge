@@ -3,6 +3,7 @@ import {
   type attachmentDetail,
   type attachment as attachmentSchema,
   IMAGE_MAX_BYTES,
+  type ImageEditing,
   MIB,
 } from '@knowledge/contract';
 import {
@@ -11,6 +12,7 @@ import {
   attachmentPath,
   authenticateUploadSecret,
   contentIsTruncated,
+  findImageEditing,
   getAttachment,
   issueUploadSecret,
   type PreviewState,
@@ -20,7 +22,7 @@ import {
   type Viewer,
 } from '@knowledge/core';
 import type { z } from 'zod';
-import { requireScope, requireToken, signedIn } from './authenticate.js';
+import { requireScope, requireSession, requireToken, signedIn } from './authenticate.js';
 import { type AppDeps, os } from './context.js';
 import { UPLOAD_URL_PREFIX } from './fair-queue.js';
 
@@ -78,6 +80,7 @@ export function attachmentsRouter(deps: AppDeps) {
   const upload = async (
     viewer: Viewer,
     file: File,
+    editing: (ImageEditing & { sourceId: string }) | undefined,
     errors: {
       UNSUPPORTED_MEDIA_TYPE: () => Error;
       HEIC_NOT_SUPPORTED: () => Error;
@@ -87,11 +90,16 @@ export function attachmentsRouter(deps: AppDeps) {
       }) => Error;
     },
   ) => {
+    const { sourceId, ...edit } = editing ?? {};
     const { fileMaxMib, uploadQuotaGib } = await siteSettings(deps);
     const result = await uploadAttachment(
       deps,
       viewer,
-      { filename: file.name, bytes: new Uint8Array(await file.arrayBuffer()) },
+      {
+        filename: file.name,
+        bytes: new Uint8Array(await file.arrayBuffer()),
+        ...(sourceId !== undefined && { editing: { sourceId, edit } }),
+      },
       sha256,
       // 1 件の上限は種類で変わるので、中身で種類を見分けたあとに中核が確かめる。超えたことは 400 ではなく 413 で知らせる。
       // 1 人の合計の上限（total）は種類によらず、超えたことは 409 で知らせる
@@ -116,7 +124,22 @@ export function attachmentsRouter(deps: AppDeps) {
     upload: os.attachments.upload
       .use(signedIn(deps))
       .use(requireScope)
-      .handler(({ input: { file }, context, errors }) => upload(context.viewer, file, errors)),
+      .handler(({ input: { file, editing }, context, errors }) =>
+        upload(context.viewer, file, editing, errors),
+      ),
+    editing: os.attachments.editing
+      .use(signedIn(deps))
+      .use(requireSession)
+      .handler(async ({ input: { id }, context }) => {
+        const found = await findImageEditing(deps, context.viewer, id);
+        // 保存したのは、アップロードのときに契約で確かめた形。応答でも確かめる
+        return {
+          editing: found && {
+            ...(found.edit as ImageEditing),
+            sourceUrl: attachmentPath(found.source),
+          },
+        };
+      }),
     createUploadUrl: os.attachments.createUploadUrl
       .use(signedIn(deps))
       .use(requireToken)
@@ -135,7 +158,7 @@ export function attachmentsRouter(deps: AppDeps) {
     uploadToUrl: os.attachments.uploadToUrl.handler(async ({ input: { secret, file }, errors }) => {
       const viewer = await authenticateUploadSecret(deps, secret);
       if (viewer === null) throw errors.UPLOAD_URL_NOT_FOUND();
-      return upload(viewer, file, errors);
+      return upload(viewer, file, undefined, errors);
     }),
     get: os.attachments.get
       .use(signedIn(deps))

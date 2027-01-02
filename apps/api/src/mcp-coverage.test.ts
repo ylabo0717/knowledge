@@ -464,6 +464,10 @@ const coverage: Record<string, Coverage> = {
   'comments.like': changes('change_like', 'like_comment', { id }),
   'comments.unlike': changes('change_like', 'unlike_comment', { id }),
   'attachments.upload': { excluded: SAME_AS_TOOL },
+  'attachments.editing': {
+    excluded:
+      '書く画面が画像を編集し直すのに使う。もとの画像にはぼかす前の文字が残るので、AI には渡さない',
+  },
   'attachments.createUploadUrl': { tool: 'create_attachment_upload_url', calls: [{}] },
   'attachments.uploadToUrl': { excluded: SAME_AS_TOOL },
   'attachments.get': { tool: 'get_attachment_details', calls: [{ id }] },

@@ -23,8 +23,17 @@ vi.mock('@knowledge/contract', async (original) => ({
 
 // jsdom には canvas がないので、画像の編集は、決まった画像を確定するだけの偽物にする（本物は photo-dialog.test.tsx と E2E テストで確かめる）
 vi.mock('./photo-dialog', () => ({
-  PhotoDialog: ({ url, onSave }: { url: string; onSave: (file: File) => string | null }) => (
-    <button type="button" onClick={() => photoRefused(onSave(new File(['edited'], 'a.png')))}>
+  PhotoDialog: ({
+    url,
+    onSave,
+  }: {
+    url: string;
+    onSave: (file: File, editing?: string) => string | null;
+  }) => (
+    <button
+      type="button"
+      onClick={() => photoRefused(onSave(new File(['edited'], 'a.png'), '編集の中身'))}
+    >
       {url} の編集を反映
     </button>
   ),
@@ -586,6 +595,18 @@ describe('画像を編集して確定したとき', () => {
     await step(() => answer());
     expect(body()).toBe(`![画面](/files/01/a.svg)図を編集 と ${photo}画像を編集`);
     expect(uploadsChanged).toHaveBeenLastCalledWith({ uploading: 0, failed: 0 });
+  });
+
+  it('編集の中身を画像と一緒に送り、失敗して送り直すときも添える', async () => {
+    upload.mockRejectedValueOnce(new Error('offline'));
+    await editPhoto();
+    await step(() => {});
+    await press('再試行');
+    const sent = upload.mock.calls.map(([input]) => [input.file.name, input.editing]);
+    expect(sent).toEqual([
+      ['a.png', '編集の中身'],
+      ['a.png', '編集の中身'],
+    ]);
   });
 
   it('反映後に残る元画像の場所を数え、追記後の現在の本文で順に移動する', async () => {

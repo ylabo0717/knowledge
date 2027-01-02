@@ -8,6 +8,12 @@ import { detectVideoType, type VideoContentType } from './video.js';
  * このパッケージは外部の製品（DB、検索、ストレージ、認証など）を一切 import しない。
  */
 
+/** 書く画面で編集した画像の、もとの画像と編集。edit の形は API の契約が決め、中核は中を見ない */
+export interface ImageEditing {
+  sourceId: string;
+  edit: unknown;
+}
+
 /** 受け付ける画像の種類 */
 export type ImageContentType = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp';
 
