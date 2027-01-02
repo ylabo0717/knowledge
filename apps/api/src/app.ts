@@ -3,6 +3,7 @@ import {
   authenticateUploadSecret,
   checkReadiness,
   REQUEST_MAX_BYTES,
+  readViewableImage,
   siteSettings,
 } from '@knowledge/core';
 import { getLogger } from '@knowledge/logger';
@@ -340,7 +341,10 @@ export function createApp(deps: AppDeps) {
   app.route('/link-cards', linkCardsRoute(deps));
 
   // MCP は同じサーバーの /mcp に載せ、REST と同じ手続きを呼ぶ
-  const mcp = mcpEndpoint(router, deps);
+  const mcp = mcpEndpoint(router, {
+    ...deps,
+    readImage: (viewer, id) => readViewableImage(deps, viewer, id),
+  });
   app.all('/mcp', (c) => mcp(c.req.raw));
 
   app.notFound(() =>

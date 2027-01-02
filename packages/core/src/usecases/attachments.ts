@@ -6,6 +6,7 @@ import {
   detectAttachmentType,
   detectImageType,
   isHeicPhoto,
+  isImageType,
   isPreviewable,
   normalizeContentText,
   type PreviewState,
@@ -243,6 +244,36 @@ export async function readAttachment(
   if (size === undefined) throw missingBody(id, storageKey);
   const body = await openBody(deps.storage, id, storageKey, { start: 0, end: size - 1 });
   return { attachment, contentType: source.contentType, body };
+}
+
+/**
+ * AI に見せる画像の上限。base64 にすると 4/3 倍になり、5 MB に収まる。モデルの API は、大きすぎる画像が 1 枚でも会話に入ると、
+ * 要求ごと断る。会話を続けられなくしないよう、どのモデルも受け取る大きさだけを返す
+ */
+const VIEWABLE_IMAGE_MAX_BYTES = 3_750_000;
+const VIEWABLE_IMAGE_MAX_SIDE = 8000;
+
+/**
+ * AI に画像として見せる中身（MCP の get_attachment）。読める人は readAttachment と同じ。小さくした写真があれば、軽いそちらを返す。
+ * 読めないか、モデルの受け取らない種類（図の SVG など）か、大きすぎるか、縦横が分からなければ、本体を読み込まずに null
+ */
+export async function readViewableImage(
+  deps: ReadableDeps & Pick<AttachmentDeps, 'storage'>,
+  viewer: Viewer,
+  id: string,
+): Promise<{ contentType: string; bytes: Uint8Array } | null> {
+  const attachment = await findReadable(deps, viewer, id);
+  if (attachment === null || !isImageType(attachment.contentType)) return null;
+  const small = await deps.attachments.findSmallImage(id);
+  const { storageKey, contentType } = small ?? attachment;
+  const side = small ?? attachment.imageSize;
+  if (side === null || Math.max(side.width, side.height) > VIEWABLE_IMAGE_MAX_SIDE) return null;
+  const size = small === null ? attachment.size : (await deps.storage.head(storageKey))?.size;
+  if (size === undefined) throw missingBody(id, storageKey);
+  if (size > VIEWABLE_IMAGE_MAX_BYTES) return null;
+  const stored = await deps.storage.get(storageKey);
+  if (stored === null) throw missingBody(id, storageKey);
+  return { contentType, bytes: stored.body };
 }
 
 /** readAttachment で読めるか。本体は取りに行かない */
