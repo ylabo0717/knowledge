@@ -86,13 +86,16 @@ const WORDING_PATHS = [
   ':(top,exclude,glob)**/*.bench.ts',
 ];
 
-/** 日本語の文字列がある行か。約物や矢印だけの文も拾うため、ASCII と英文の引用符・ダッシュのほかの文字で見分ける（「…」は日本語でも使うので、英文でも拾う）。コメントと、画面に出ない例外とログの文は除く */
+/** 日本語の文字がある行か。約物や矢印だけの文も拾うため、ASCII と英文の引用符・ダッシュのほかの文字で見分ける（「…」は日本語でも使うので、英文でも拾う） */
+const hasJapanese = (text) => /[^ -~\t‘’“”–—]/.test(text);
+
+/** コードの中の、画面に出る文がある行か。コメントと、画面に出ない例外とログの文は除く */
 const hasWording = (line) =>
   !/^\s*(\/\/|\/?\*)|\bError\(|\blogger\./.test(line) &&
-  /[^ -~\t‘’“”–—]/.test(line.replace(/\s\/\/\s.*$/, ''));
+  hasJapanese(line.replace(/\s\/\/\s.*$/, ''));
 
 /** 1 つのファイルの、足した・変えた文章の行。ほかのコードを変えても、消しただけでも変わらない */
-const changedWording = ({ diff }) =>
+const changedWording = ({ file, diff }) =>
   diff
     .split(/^@@ .*$/m)
     .flatMap((hunk) => {
@@ -109,7 +112,8 @@ const changedWording = ({ diff }) =>
           return same < 0;
         });
     })
-    .filter(hasWording);
+    // 「使い方」の本文では、太字（**）や箇条書き（*）で始まる行もコメントではない
+    .filter(file.endsWith('.md') ? hasJapanese : hasWording);
 
 /** 形式検証の対象になりうる製品のコード。テストと、テストだけが使うもの、設定のファイルは除く */
 const PRODUCT_PATHS = [
@@ -220,7 +224,7 @@ const REVIEWS = {
     options: ['--unified=0'],
     paths: WORDING_PATHS,
     fingerprint: ({ file, diff }) => {
-      const lines = changedWording({ diff });
+      const lines = changedWording({ file, diff });
       return lines.length > 0 ? hash([file, ...lines]) : undefined;
     },
     steps: [
