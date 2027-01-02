@@ -105,6 +105,7 @@ describe('getMyInsights', () => {
       findDraftHead: unused,
       list: unused,
       findSummaries: unused,
+      findOwnedIds: unused,
       findLinkPreviews: unused,
       findRevisionNumbers: unused,
       hasSharedNotes: unused,

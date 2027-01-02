@@ -168,7 +168,7 @@ export class MemorySuggestionRepository implements SuggestionRepository {
     if (sender.kind === 'reader') {
       const reader = this.users.owner(sender.userId);
       if (reader === null) throw new Error(`修正提案を送った人 ${sender.userId} がいない`);
-      return { ...sender, displayName: reader.displayName };
+      return { ...sender, displayName: reader.displayName, disabled: reader.disabled };
     }
     const token = [...this.users.tokens.values()].find(({ id }) => id === sender.tokenId);
     if (token === undefined) throw new Error(`修正提案を出したトークン ${sender.tokenId} がない`);

@@ -61,6 +61,7 @@ function setup(notes: Note[]) {
     findDraftHead: unused,
     list: unused,
     findSummaries: unused,
+    findOwnedIds: unused,
     findLinkPreviews: unused,
     findRevisionNumbers: unused,
     hasSharedNotes: unused,

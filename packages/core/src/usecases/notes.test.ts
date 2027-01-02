@@ -404,6 +404,9 @@ function setup() {
         listQueries.push(query);
         return { notes: [], next: null };
       },
+      findOwnedIds: async () => {
+        throw new Error('ノートの操作では使わない');
+      },
       findSummaries: async (ids) => summaries.filter(({ id }) => ids.includes(id)),
       findLinkPreviews: async (ids, readableBy) => {
         previewQueries.push({ ids, readableBy });

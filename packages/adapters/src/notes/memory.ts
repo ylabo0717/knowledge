@@ -660,6 +660,10 @@ export class MemoryNoteRepository implements NoteRepository {
     });
   }
 
+  async findOwnedIds(ids: string[], ownerId: string): Promise<string[]> {
+    return ids.filter((id) => this.lock(id)?.ownerId === ownerId);
+  }
+
   async findLinkPreviews(ids: string[], readableBy: string): Promise<LinkPreview[]> {
     return ids.flatMap((id) => {
       const row = this.lock(id);
