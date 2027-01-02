@@ -133,7 +133,7 @@ console.log(
 1. Chrome では chrome://extensions、Edge では edge://extensions を開き、「デベロッパー モード」（Edge では「開発者モード」）をオンにします。
 2. 「パッケージ化されていない拡張機能を読み込む」（Edge では「展開して読み込み」）を押し、次のフォルダーを選びます。
    ${join(home, 'extension')}${paste}
-3. knowledge を開いているタブで、追加した拡張機能を押し、「このサイトで使う」を押します。
+3. knowledge を開いているタブで、ツールバーの「拡張機能」（パズルのピースのアイコン）から「knowledge AI review」を選び、「このサイトで使う」を押します。
 すでに追加している場合は、拡張機能の一覧でこの拡張機能の更新のボタンを押します。
 
 削除するには: node "${join(home, 'install.mjs')}" --uninstall`,
@@ -144,7 +144,7 @@ Next, add the extension to your browser.
 1. Open chrome://extensions in Chrome or edge://extensions in Edge, and turn on “Developer mode”.
 2. Click “Load unpacked” and choose this folder:
    ${join(home, 'extension')}${paste}
-3. In the tab where knowledge is open, click the new extension, then click “Turn on for this site”.
+3. In the tab where knowledge is open, click Extensions (the puzzle piece) in the toolbar, choose “knowledge AI review”, then click “Turn on for this site”.
 If you've already added it, click its reload button on the extensions page instead.
 
 To remove it: node "${join(home, 'install.mjs')}" --uninstall`,
