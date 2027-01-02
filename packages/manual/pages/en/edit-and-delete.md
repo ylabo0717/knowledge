@@ -11,7 +11,7 @@ Open your note. The posted and updated times and the times in version history us
 1. Select **Edit** to open the editor.
 2. Select **History** to review previous changes. On a phone, select **More actions** first.
 
-To add to a long note, select **Edit** below the body. The editor opens at the end of the body.
+To continue a long note, select **Edit** below the body. The editor opens at the end of the body.
 
 When you finish editing, select **Review changes** in the editor.
 
