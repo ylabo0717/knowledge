@@ -8,7 +8,6 @@ import type {
   ReadCounts,
   Registration,
   SearchSummary,
-  TallyCount,
   TallyMetric,
   UsageEntrance,
   UsageFeature,
