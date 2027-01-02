@@ -62,7 +62,7 @@ If you try to reload the page with an unfinished comment or reply, your browser 
 
 If you own the note, you can add information from a comment or reply to the body of the note.
 
-1. Open the editor for a note you've published or saved as a version and select **Append from comments**.
+1. Open the editor for a note you've published or saved as a version and select **Append from comments**, the speech bubble icon.
 2. Review the comment and select **Add to end of note**. Its Markdown appears at the end of your draft. You can't append comments with attachments, so copy just the text you need from those comments.
 3. Keep the parts you want, select **Review changes**, then publish the note or save the version.
 
