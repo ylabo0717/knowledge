@@ -7,6 +7,16 @@ type Case = [full: Shape, input: Shape, output: Shape];
 
 const same = (shape: Shape): Case => [shape, shape, shape];
 const SAFE = 9007199254740991;
+const START = { type: 'integer', minimum: 0 };
+const END = { type: 'integer', exclusiveMinimum: 0 };
+/** 2 つの要素の並び */
+const pair = (prefixItems: Shape[], items: unknown): Shape => ({
+  type: 'array',
+  prefixItems,
+  items,
+  minItems: 2,
+  maxItems: 2,
+});
 /** 1 つの項目の形 */
 const leaves: Record<string, Case> = {
   日時: [
@@ -28,6 +38,18 @@ const leaves: Record<string, Case> = {
   ],
   選択肢: same({ type: 'string', enum: ['pattern', '$schema'], default: 'pattern' }),
   null: same({ type: 'null' }),
+  決まった長さの並び: [
+    pair(
+      [
+        { ...START, maximum: SAFE },
+        { ...END, maximum: SAFE },
+      ],
+      false,
+    ),
+    pair([START, END], { anyOf: [START, END] }),
+    pair([START, END], false),
+  ],
+  続きのある並び: same({ type: 'array', prefixItems: [START], items: END, minItems: 1 }),
 };
 const each = (part: Case, wrap: (shape: Shape) => Shape): Case => [
   wrap(part[0]),
@@ -62,8 +84,9 @@ oracleProperty({
   owns: ['src/tool-schema.ts#compactSchema'],
   law: {
     statement:
-      'ツールの形から除くのは、ほかの所で分かることのくり返しだけで、項目の名前・型・必須・選択肢・自分で決めた範囲と正規表現はすべて残る。',
-    authority: '#562',
+      'ツールの形から除くのは、ほかの所で分かることのくり返しだけで、項目の名前・型・必須・選択肢・自分で決めた範囲と正規表現はすべて残る。引数の長さの決まった並びでは、続きを断る印（items: false）だけを、受け付ける値を変えずに、どの位置かを問わない要素の形に言い換える。',
+    authority:
+      '#562。言い換えは VS Code 1.129.1 の Copilot の normalizeToolSchema（配列に items を求める）',
     limits: '入れ物を 2 段まで重ねる。',
   },
   histories: Object.keys(leaves).flatMap((leaf) =>
@@ -78,7 +101,13 @@ oracleProperty({
   driver: (history, observe) => {
     const full = { $schema: DRAFT, ...caseOf(history)[0] };
     const before = JSON.stringify(full);
-    observe('形', compactSchema(full, history.io));
+    let shape: unknown;
+    try {
+      shape = compactSchema(full, history.io);
+    } catch (error) {
+      shape = error;
+    }
+    observe('形', shape);
     // 元の形は、引数の確かめにも使う
     observe('元の形', JSON.stringify(full) === before);
   },
