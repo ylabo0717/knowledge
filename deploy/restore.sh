@@ -28,8 +28,8 @@ if [ "$previous" = none ]; then
 else
   previous="$(sql -d "$previous" -c "select current_database() where to_regclass('public.users') is not null")"
 fi
-# 戻しているあいだの書き込みは失われるので止める
-docker compose stop caddy web api worker
+# 戻しているあいだの書き込みは失われるので止める。前段（caddy）は、止まっていることを案内するために残す
+docker compose stop web api worker
 
 sql -d postgres -c 'drop database if exists knowledge_restoring with (force)' -c 'create database knowledge_restoring'
 # pgboss はジョブ処理が自分で作り直す。ジョブ処理が乗っ取られていると、その中に仕込まれた関数が、戻すときに DB の管理者として動いてしまう

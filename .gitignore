@@ -31,3 +31,5 @@ sbom.cdx.json
 deploy/certs/
 deploy/ca/
 deploy/monitoring/ca/
+# メンテナンス中の印
+deploy/maintenance/on.txt

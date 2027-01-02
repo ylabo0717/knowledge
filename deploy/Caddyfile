@@ -29,6 +29,18 @@
 	# ログインの画面だけはログインなしで読めるので、外から開ける場所に置いても検索エンジンに載せない
 	header X-Robots-Tag noindex
 
+	# メンテナンス中（maintenance/on.txt がある間）は、サービスが動いていても止まっていても、下の案内を出す。
+	# 要求のたびに確かめるので、Caddy の再起動は要らない。計測（/metrics）だけは、作業中も読めるよう止めない
+	@maintenance {
+		not path /metrics
+		file {
+			root /maintenance
+			try_files on.txt
+		}
+	}
+	handle @maintenance {
+		error 503
+	}
 	@api path /mcp /mcp/* /api/v1/attachments /api/v1/attachments/uploads/*
 	handle @api {
 		reverse_proxy api:8787 {
@@ -52,27 +64,28 @@
 			import reuse
 		}
 	}
-	# 画面が止まっている間（新しい版に上げる途中など）にブラウザーで開いた人への案内。中身のない 502 では、待てばよいのかも分からない。
+	# メンテナンス中と、画面が止まっている間（新しい版に上げる途中など）にブラウザーで開いた人への案内。中身のない 502 では、待てばよいのかも分からない。
 	# 画面が止まっていて言語を選べないので、日本語と英語を並べる。ブラウザーの中からの API の要求（Accept が text/html でない）には出さない
 	handle_errors 502 503 504 {
 		# 上の > で付ける HSTS は、エラーの応答には付かない
 		header Strict-Transport-Security max-age=31536000
+		header Cache-Control no-store
+		# 外から読みに来るプログラムに、少し待ってからやり直させる
+		header Retry-After 60
 		@page header Accept *text/html*
-		header @page Content-Type "text/html; charset=utf-8"
-		header @page Cache-Control no-store
-		respond @page <<HTML
-			<!doctype html>
-			<html lang="ja">
-			<meta charset="utf-8">
-			<meta name="viewport" content="width=device-width">
-			<meta http-equiv="refresh" content="10">
-			<title>knowledge</title>
-			<style>body{font-family:sans-serif;line-height:1.8;max-width:36em;margin:20vh auto;padding:0 1em}</style>
-			<h1>ただいま利用できません</h1>
-			<p>更新中か、一時的に停止しています。このページは 10 秒ごとに再読み込みします。しばらくたっても開けないときは、管理者に連絡してください。</p>
-			<p lang="en">knowledge is being updated or is temporarily down. This page reloads every 10 seconds. If it still doesn't open after a while, contact your administrator.</p>
-			</html>
-			HTML {err.status_code}
+		handle @page {
+			root * /maintenance
+			# フォームの送信（POST）で開いた人にも出す。file_server は GET と HEAD しか受けない
+			method GET
+			# 画面や添付ファイルを再読み込みした要求の条件を当てはめると、案内が空になる
+			request_header -If-*
+			request_header -Range
+			rewrite * /page.html
+			templates
+			file_server {
+				status {err.status_code}
+			}
+		}
 	}
 	# API が大きすぎる本文を断るときと同じ形の応答
 	handle_errors 413 {
