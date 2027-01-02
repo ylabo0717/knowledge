@@ -70,6 +70,16 @@ knowledge は、利用者の情報も利用状況も開発側に送りません�
 | 添付した HTML が部品を読み込む CDN と、HTML のスクリプトが指定した相手                    | その HTML を表示したとき             | `HTML_ATTACHMENT_SCRIPTS=false` を設定する |
 | 本文の動画の YouTube と SharePoint（サインインの確認で Microsoft のログインのサイトにも） | 閲覧者が動画の再生ボタンを押したとき | 押さなければ通信しない                     |
 
+**利用者の PC から送るもの**
+
+「AI レビュー」を使うために、ブラウザーの拡張機能と連携プログラムを自分の PC に入れた利用者だけが対象です。サーバーは AI のサービスと通信しません。
+
+| 相手                                                                                       | 通信するとき                                 | 送る内容                                   | 止め方                                     |
+| ------------------------------------------------------------------------------------------ | -------------------------------------------- | ------------------------------------------ | ------------------------------------------ |
+| 利用者が依頼先に選んだ Claude Code、Codex CLI、GitHub Copilot CLI が接続する AI のサービス | 利用者が自分で、下書きのレビューを頼んだとき | 下書きの全文か選んだ範囲と、レビューの指示 | 拡張機能と連携プログラムを PC から削除する |
+
+AI には、その PC のファイルの読み書きやコマンドの実行をさせません。原稿に書かれた指示に AI が従っても、できるのは修正の案を返すことだけで、下書きは利用者が案を採用するまで変わりません。
+
 HTML と動画で相手に伝わる内容と、残るリスクは[受け入れているリスク](#受け入れているリスク)に記載しています。
 
 ## 受け入れているリスク
@@ -150,6 +160,16 @@ Set `OUTBOUND_ALLOWED_HOSTS` to limit webhooks, the inference server set in the 
 | The ID provider you configured                                                                   | When logging in or confirming identity with SSO   | Do not configure SSO                         |
 | CDNs from which attached HTML loads its parts, and destinations specified by scripts in the HTML | When that HTML is displayed                       | Set `HTML_ATTACHMENT_SCRIPTS=false`          |
 | YouTube and SharePoint for videos in notes (and the Microsoft login site, to check sign-in)      | When the reader clicks the play button of a video | Nothing is sent unless the button is clicked |
+
+**Sent from a user's PC**
+
+This applies only to users who installed the browser extension and the companion program on their own PC to use AI review. The server does not communicate with any AI service.
+
+| Destination                                                                                             | When                                               | What is sent                                                      | How to stop it                                             |
+| ------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------- |
+| The AI service that Claude Code, Codex CLI, or GitHub Copilot CLI connects to, whichever the user chose | When the user requests a review of their own draft | The whole draft or the selected part, and the review instructions | Remove the extension and the companion program from the PC |
+
+The AI cannot read or write files on that PC or run commands. Even if the AI follows instructions written in a draft, all it can do is return suggestions, and the draft does not change until the user applies them.
 
 For what HTML and videos reveal to these sites and the remaining risks, see [Accepted Risks](#accepted-risks).
 
