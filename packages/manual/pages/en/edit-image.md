@@ -31,9 +31,17 @@ To resize a box or circle, drag a corner. To change where an arrow starts or poi
 
 You can't select a blurred area. To redo one, select **Undo**.
 
-## Rotate the image or undo a change
+## Crop the image
 
-If a photo is sideways, select **Rotate 90° right**. To undo a mistake, select **Undo**.
+1. Select **Crop**, then drag over the part you want to keep. You can also choose a ratio such as 1:1 or 16:9 under **Aspect ratio** to start with an area in that shape.
+2. Drag inside the area to move it, or drag a corner to resize it. If you chose a ratio, it stays the same.
+3. Select **Apply crop**. To start over, select **Clear selection**.
+
+Choose **Custom** to enter any ratio. If you switch tools or select **Apply changes** with an area selected, the image is cropped to that area.
+
+## Rotate or flip the image, or undo a change
+
+If a photo is sideways, select **Rotate 90° right**. To mirror it, select **Flip horizontally**. Arrows, numbers, and other marks move with the image, and text stays readable. To undo a mistake, select **Undo**.
 
 ## Where the original image remains
 

@@ -3,11 +3,13 @@
 import { IMAGE_MAX_BYTES } from '@knowledge/contract';
 import { useTranslations } from 'next-intl';
 import {
+  Fragment,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
   type RefObject,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -20,6 +22,7 @@ import {
   CircleIcon,
   CropIcon,
   DropletIcon,
+  FlipIcon,
   LineIcon,
   NumberIcon,
   RedoIcon,
@@ -30,6 +33,7 @@ import {
   UndoIcon,
 } from '../../components/ui/icons';
 import { Input } from '../../components/ui/input';
+import { Select } from '../../components/ui/select';
 import { Toolbar, ToolbarButton, ToolbarToggle } from '../../components/ui/toolbar';
 import { attachmentFilename } from '../../lib/file-paste';
 import {
@@ -41,8 +45,19 @@ import {
   openImage,
 } from '../../lib/image-canvas';
 import {
+  CROP_RATIOS,
+  type CropDraft,
+  croppedArea,
+  drawCrop,
+  fitCrop,
+  moveCrop,
+  noCrop,
+  ratioOf,
+} from '../../lib/image-crop';
+import {
   type Area,
   addEdit,
+  cornerHandles,
   type Drag,
   dragMark,
   drawnEdit,
@@ -53,6 +68,7 @@ import {
   type ImageEdit,
   type ImageTool,
   inspectionCenter,
+  isInside,
   keepInside,
   LABEL_INK,
   LABEL_MAX,
@@ -128,7 +144,7 @@ const REACH = 22;
 const MIB = 1024 * 1024;
 
 /**
- * 本文の画像を編集するダイアログ。ツールを選んで画像の上をドラッグすると、離したところで 1 つの編集になる。番号と文字は、押した所に置き、引いて動かす。
+ * 本文の画像を編集するダイアログ。ツールを選んで画像の上をドラッグすると、離したところで 1 つの編集になる。切り抜きだけは、範囲を確かめて直してから決める。番号と文字は、押した所に置き、引いて動かす。
  * 「選択」では、描いてあるものを選んで、場所・形・色・太さを直す。
  * 確定すると、元の解像度で描き直した 1 枚の画像を onSave に渡す。アップロードと本文の置き換えは MarkdownEditor が行う。
  * 編集してから閉じるときは、破棄してよいかを確かめる。使うときだけ読み込む
@@ -163,12 +179,15 @@ export function PhotoDialog({
   const [text, setText] = useState('');
   /** 選んでいるもの（Mark の id）。描いた直後は、それを選んでおく */
   const [selected, setSelected] = useState<number | null>(null);
+  /** 切り抜く前の範囲。ほかの操作に移ると切り抜き、元に戻すと範囲だけをやめる */
+  const [crop, setCrop] = useState(noCrop);
   const [inspect, setInspect] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [discarding, setDiscarding] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   const textInput = useRef<HTMLInputElement>(null);
+  const ratioName = useId();
   const closed = useRef(false);
 
   useEffect(() => {
@@ -182,23 +201,64 @@ export function PhotoDialog({
   const image = opened !== null && 'source' in opened ? opened : null;
   const failure = opened !== null && 'reason' in opened ? opened : null;
   const { edits, undone } = history;
-  const changed = edits.length > 0;
   const settings = SETTINGS[tool];
   const picture = useMemo(() => image && pictureOf(image, edits), [image, edits]);
+  const cropping = picture && croppedArea(crop.area, picture.visible);
+  /** 囲んである範囲まで切り抜いた編集と、その結果。原寸の確認と書き出しに使う */
+  const settled = useMemo(() => cropTo(history, cropping), [history, cropping]);
+  // 範囲がなければ picture をそのまま使い、原寸の確認との行き来で大きな画像を描き直さない
+  const finished = useMemo(
+    () => (settled === history ? picture : image && pictureOf(image, settled.edits)),
+    [image, history, settled, picture],
+  );
+  const changed = settled.edits.length > 0;
+  /** 範囲を決めている間はやり直せない。やり直すと、囲んだ範囲が消えて戻せなくなる */
+  const redoable = undone.length > 0 && crop.area === null;
   const mark = tool === 'select' && picture !== null ? markOf(picture, selected) : null;
   /** いま出している色と太さ。「選択」では、選んでいるもの。選んでいなければ null */
   const style: Partial<LineStyle> | null = tool === 'select' ? mark && styleOf(mark) : pen;
 
-  function edit(next: typeof history) {
+  const tell = (next: EditHistory) => onEdit(next.edits.length > 0 ? next : null);
+
+  function commit(next: EditHistory) {
     setHistory(next);
-    onEdit(next.edits.length > 0 ? next : null);
+    setCrop(noCrop);
+    tell(next);
     setError(null);
+  }
+
+  /** 編集を 1 つ足す。囲んである範囲があれば、先に切り抜く */
+  const add = (edit: ImageEdit) => commit(addEdit(settled, edit));
+
+  /** 切り抜く範囲を替える。決める前に画面を離れても失わないよう、切り抜いた編集として知らせる */
+  function range(next: CropDraft) {
+    setCrop(next);
+    tell(cropTo(history, picture && croppedArea(next.area, picture.visible)));
+  }
+
+  /** 囲んである範囲があれば切り抜く */
+  function settle() {
+    if (cropping === null) setCrop(noCrop);
+    else commit(settled);
+  }
+
+  function undo() {
+    if (crop.area !== null) range(noCrop);
+    else commit(undoEdit(history));
+  }
+
+  function choosePart(next: Partial<Pick<CropDraft, 'ratio' | 'custom'>>) {
+    if (picture === null) return;
+    const draft = { ...crop, ...next };
+    const ratio = ratioOf(draft, picture);
+    const area = ratio === null ? crop.area : fitCrop(crop.drawn, ratio, picture.visible);
+    range({ ...draft, area });
   }
 
   /** 色か太さを選ぶ。「選択」では選んでいるものを、ほかのツールでは次に描くものを変える */
   function choose(next: Partial<LineStyle>) {
     if (tool !== 'select') setPen({ ...pen, ...next });
-    else if (mark !== null) edit(addEdit(history, { tool: 'style', id: mark.id, style: next }));
+    else if (mark !== null) add({ tool: 'style', id: mark.id, style: next });
   }
 
   /** 作った画像を渡す。作れなかったか、渡せなければわけを返す */
@@ -211,12 +271,13 @@ export function PhotoDialog({
   }
 
   async function save() {
-    if (image === null || picture === null || canvas.current === null) return;
+    if (image === null || finished === null || canvas.current === null) return;
+    settle();
     setSaving(true);
     setError(null);
     // 引いている途中のものは画像から外して見せているので、確定しているすべてを描き直してから書き出す
-    drawEdits(canvas.current, image, picture);
-    const blob = await exportImage(canvas.current, picture.visible, image.type);
+    drawEdits(canvas.current, image, finished);
+    const blob = await exportImage(canvas.current, finished.visible, image.type);
     // 作っている間に破棄して閉じたら、本文に入れない
     if (closed.current) return;
     const refused = given(image, blob);
@@ -235,14 +296,16 @@ export function PhotoDialog({
   }
 
   function shortcut(event: KeyboardEvent) {
-    // 文字の欄では、打った文字を取り消す
-    if (event.target === textInput.current) return;
+    // 文字と数の欄では、打った文字を取り消す
+    if (event.target instanceof HTMLInputElement) return;
     if (saving || event.altKey || !(event.ctrlKey || event.metaKey)) return;
     const key = event.key.toLowerCase();
     const redo = key === 'y' || (key === 'z' && event.shiftKey);
     if (!redo && key !== 'z') return;
     event.preventDefault();
-    if (!inspect) edit(redo ? redoEdit(history) : undoEdit(history));
+    if (inspect) return;
+    if (!redo) undo();
+    else if (redoable) commit(redoEdit(history));
   }
 
   return (
@@ -270,7 +333,10 @@ export function PhotoDialog({
                 <ToolbarToggle
                   key={name}
                   pressed={tool === name}
-                  onPressedChange={() => setTool(name)}
+                  onPressedChange={() => {
+                    if (name !== 'crop') settle();
+                    setTool(name);
+                  }}
                 >
                   {/* 狭い画面では名前だけで幅を使い切るので、アイコンを出さない */}
                   <Icon className="max-sm:hidden" />
@@ -281,23 +347,31 @@ export function PhotoDialog({
                 aria-label={t('rotate')}
                 title={t('rotate')}
                 disabled={saving || image === null}
-                onClick={() => edit(addEdit(history, { tool: 'rotate' }))}
+                onClick={() => add({ tool: 'rotate' })}
               >
                 <RotateIcon />
               </ToolbarButton>
               <ToolbarButton
+                aria-label={t('flip')}
+                title={t('flip')}
+                disabled={saving || image === null}
+                onClick={() => add({ tool: 'flip' })}
+              >
+                <FlipIcon />
+              </ToolbarButton>
+              <ToolbarButton
                 aria-label={t('undo')}
                 title={t('undo')}
-                disabled={saving || !changed}
-                onClick={() => edit(undoEdit(history))}
+                disabled={saving || !(changed || crop.area !== null)}
+                onClick={undo}
               >
                 <UndoIcon />
               </ToolbarButton>
               <ToolbarButton
                 aria-label={t('redo')}
                 title={t('redo')}
-                disabled={saving || undone.length === 0}
-                onClick={() => edit(redoEdit(history))}
+                disabled={saving || !redoable}
+                onClick={() => commit(redoEdit(history))}
               >
                 <RedoIcon />
               </ToolbarButton>
@@ -338,6 +412,58 @@ export function PhotoDialog({
               </div>
             </Toolbar>
           )}
+          {!inspect && tool === 'crop' && picture !== null && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span id={ratioName} className="text-meta font-semibold">
+                {t('ratio')}
+              </span>
+              <div>
+                <Select
+                  aria-labelledby={ratioName}
+                  items={CROP_RATIOS.map((value) => ({
+                    value,
+                    label: value.includes(':') ? value : t(`ratios.${value as 'free'}`),
+                  }))}
+                  value={crop.ratio}
+                  onValueChange={(ratio) => choosePart({ ratio })}
+                />
+              </div>
+              {crop.ratio === 'custom' && (
+                <div className="flex items-center gap-1">
+                  {(['width', 'height'] as const).map((side) => (
+                    <Fragment key={side}>
+                      {side === 'height' && <span aria-hidden="true">:</span>}
+                      <Input
+                        type="number"
+                        min="0"
+                        step="any"
+                        className="w-20"
+                        aria-label={t(`customRatio.${side}`)}
+                        value={crop.custom[side]}
+                        onChange={(event) =>
+                          choosePart({ custom: { ...crop.custom, [side]: event.target.value } })
+                        }
+                      />
+                    </Fragment>
+                  ))}
+                </div>
+              )}
+              <Button
+                size="small"
+                disabled={saving || cropping === null}
+                onClick={() => commit(settled)}
+              >
+                {t('cropNow')}
+              </Button>
+              <Button
+                size="small"
+                disabled={saving || crop.area === null}
+                onClick={() => range(noCrop)}
+              >
+                {t('clearCrop')}
+              </Button>
+            </div>
+          )}
           {!inspect && tool === 'text' && (
             <Input
               ref={textInput}
@@ -363,12 +489,15 @@ export function PhotoDialog({
                 : t(failure.reason)}
             </p>
           )}
-          {image !== null && picture !== null && (
+          {image !== null && picture !== null && finished !== null && (
             <Stage
               ref={canvas}
               image={image}
-              picture={picture}
+              picture={inspect ? finished : picture}
               tool={tool}
+              crop={inspect ? null : crop.area}
+              ratio={ratioOf(crop, picture)}
+              onCrop={(area) => range({ ...crop, area, drawn: area })}
               pen={pen}
               text={text.trim()}
               inspect={inspect}
@@ -376,8 +505,8 @@ export function PhotoDialog({
               selected={mark}
               onSelect={setSelected}
               onDraw={(drawn) => {
-                edit(addEdit(history, drawn));
-                if (drawn.tool !== 'place') setSelected(edits.length);
+                add(drawn);
+                if (drawn.tool !== 'place') setSelected(settled.edits.length);
                 if (drawn.tool === 'text') setText('');
               }}
               onTextNeeded={() => textInput.current?.focus()}
@@ -421,6 +550,10 @@ export function PhotoDialog({
   );
 }
 
+/** 範囲があれば、そこまで切り抜く編集を足す */
+const cropTo = (history: EditHistory, area: Area | null) =>
+  area === null ? history : addEdit(history, { tool: 'crop', area });
+
 /** もとの画像の名前を引き継ぐ。ブラウザーが元の種類で書き出せずに種類が変わったら、拡張子を合わせる */
 function editedFilename(url: string, from: string, to: string): string {
   const name = attachmentFilename(url, 'image');
@@ -434,6 +567,8 @@ const styleOf = (mark: Mark): Partial<LineStyle> =>
 /** 画像の上を押してから離すまで */
 type Hold = { picture: Picture } & (
   | Drag
+  /** 切り抜く範囲。start は押したとき、area はいま見せている範囲。anchor があれば、そこを角にして tip の側を引く。なければ全体を動かす */
+  | { start: Area | null; area: Area | null; anchor: Point | null; tip: Point; from: Point }
   /**
    * つかんだもの。start は押したとき、mark はいま見せている形で、離すと確定する。from は押した所。
    * handle があれば、そこだけを引いて形を変える。placing があれば、これから置く番号か文字
@@ -457,12 +592,15 @@ function Stage({
   image,
   picture,
   tool,
+  crop,
+  ratio,
   pen,
   text,
   disabled,
   inspect,
   selected,
   onSelect,
+  onCrop,
   onDraw,
   onTextNeeded,
 }: {
@@ -470,6 +608,9 @@ function Stage({
   image: OpenedImage;
   picture: Picture;
   tool: ImageTool;
+  /** 切り抜く前の範囲と、その横を縦で割った比（決めていなければ null） */
+  crop: Area | null;
+  ratio: number | null;
   /** これから描くものの色と太さ */
   pen: LineStyle;
   /** 文字のツールで置く文字 */
@@ -479,6 +620,7 @@ function Stage({
   /** 「選択」で選んでいるもの */
   selected: Mark | null;
   onSelect: (id: number | null) => void;
+  onCrop: (area: Area) => void;
   onDraw: (edit: ImageEdit) => void;
   /** 文字を入れずに置こうとした */
   onTextNeeded: () => void;
@@ -486,7 +628,9 @@ function Stage({
   const t = useTranslations('BodyEditor.photo');
   const [held, setHeld] = useState<Hold | null>(null);
   // 引いている間に元に戻したり回したりしたら、押した所の意味が変わるので、なかったことにする
-  const hold = held?.picture === picture ? held : null;
+  // 切り抜く範囲も、ほかから変わるか、ほかの道具に替わったら、離しても戻さない
+  const stale = held !== null && 'tip' in held && (held.start !== crop || tool !== 'crop');
+  const hold = held?.picture === picture && !stale ? held : null;
   const { visible } = picture;
   const viewport = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -537,10 +681,19 @@ function Stage({
     const grab = (start: Mark, handle: Handle | null = null, placing: PlacedEdit | null = null) =>
       setHeld({ picture, start, mark: start, from, handle, placing, moved: false });
     if (tool === 'select') {
-      const handle = selected && handleAt(selected, from, reach(event));
+      const handle = selected && handleAt(handlesOf(selected), from, reach(event));
       const mark = handle === null ? markAt(picture, from, reach(event)) : selected;
       onSelect(mark?.id ?? null);
       if (mark !== null) grab(mark, handle);
+      return;
+    }
+    if (tool === 'crop') {
+      const handle = crop && handleAt(cornerHandles(crop), from, reach(event));
+      // 全体を囲んでいるときは動かせないので、囲み直す
+      const movable = croppedArea(crop, visible);
+      const inside = movable !== null && isInside(from, movable);
+      const anchor = handle?.part === 'corner' ? handle.opposite : inside ? null : from;
+      setHeld({ picture, start: crop, area: crop, anchor, tip: handle?.at ?? from, from });
       return;
     }
     if (tool !== 'number' && tool !== 'text') {
@@ -567,10 +720,20 @@ function Stage({
   /** 押した所から event の所まで引いたとき */
   function dragged(current: Hold, event: PointerEvent): Hold {
     const to = pointAt(event);
-    if (!('mark' in current)) return { ...current, to };
-    const { start, from, handle } = current;
+    if ('to' in current) return { ...current, to };
+    const { from } = current;
     const by = { x: to.x - from.x, y: to.y - from.y };
     const minimum = MINIMUM_DRAG * pixelsPerPx(event);
+    if ('tip' in current) {
+      const { start, anchor, tip } = current;
+      const pulled = { x: tip.x + by.x, y: tip.y + by.y };
+      const area =
+        anchor === null
+          ? start && moveCrop(start, by, visible)
+          : drawCrop(anchor, pulled, ratio, visible, minimum);
+      return { ...current, area: area ?? start };
+    }
+    const { start, handle } = current;
     // 押しただけで、指の震えの分だけずらさない
     const moved = current.moved || Math.hypot(by.x, by.y) >= minimum;
     return moved
@@ -583,6 +746,10 @@ function Stage({
     setHeld(null);
     if (disabled || hold === null) return;
     const done = dragged(hold, event);
+    if ('tip' in done) {
+      if (done.area !== null) onCrop(done.area);
+      return;
+    }
     if (!('mark' in done)) {
       const drawn = drawnEdit(done, MINIMUM_DRAG * pixelsPerPx(event));
       if (drawn !== null) onDraw(drawn);
@@ -598,6 +765,8 @@ function Stage({
   const chosen =
     hold !== null && 'mark' in hold && hold.mark.id === selected?.id ? hold.mark : selected;
   const frame = chosen && frameOf(chosen, visible);
+  const cropArea = hold !== null && 'tip' in hold ? hold.area : crop;
+  const handles = chosen ? handlesOf(chosen) : cropArea ? cornerHandles(cropArea) : [];
   const percent = (part: number, whole: number) => `${(part / whole) * 100}%`;
   return (
     <section
@@ -646,18 +815,30 @@ function Stage({
             top: percent(-visible.y, visible.height),
           }}
         />
-        {(hold !== null || frame !== null) && (
+        {(hold !== null || frame !== null || cropArea !== null) && (
           <svg
             aria-hidden="true"
             viewBox={`${visible.x} ${visible.y} ${visible.width} ${visible.height}`}
             className="pointer-events-none absolute inset-0 size-full"
           >
-            {hold !== null &&
-              ('mark' in hold ? (
-                <DraftMark mark={hold.mark} visible={visible} />
-              ) : (
-                <DraftEdit drag={hold} visible={visible} />
-              ))}
+            {hold !== null && 'mark' in hold && <DraftMark mark={hold.mark} visible={visible} />}
+            {hold !== null && 'to' in hold && <DraftEdit drag={hold} visible={visible} />}
+            {cropArea !== null && (
+              <>
+                {/* 残らない所を暗くする */}
+                <path
+                  d={outline(visible) + outline(cropArea)}
+                  fillRule="evenodd"
+                  className="fill-fg/40"
+                />
+                <rect
+                  {...cropArea}
+                  className="fill-none stroke-accent"
+                  strokeWidth={2}
+                  vectorEffect="non-scaling-stroke"
+                />
+              </>
+            )}
             {frame !== null && !inspect && (
               <rect
                 {...frame}
@@ -668,9 +849,8 @@ function Stage({
             )}
           </svg>
         )}
-        {chosen !== null &&
-          !inspect &&
-          handlesOf(chosen).map(({ part, at }, index) => (
+        {!inspect &&
+          handles.map(({ part, at }, index) => (
             <span
               // biome-ignore lint/suspicious/noArrayIndexKey: つかむ所は、いつも同じ順に同じ数だけ並ぶ
               key={index}
@@ -724,7 +904,7 @@ function DraftLabel({ label, visible }: { label: Label; visible: Area }) {
   );
 }
 
-/** 引いている途中の編集。線はできあがりと同じ形で、切り抜きとぼかしは囲んでいる範囲を見せる */
+/** 引いている途中の編集。線はできあがりと同じ形で、ぼかしは囲んでいる範囲を見せる */
 function DraftEdit({ drag, visible }: { drag: Drag; visible: Area }) {
   const edit = drawnEdit(drag, 1);
   if (edit === null) return null;
@@ -732,17 +912,11 @@ function DraftEdit({ drag, visible }: { drag: Drag; visible: Area }) {
     return <path d={linePath(edit, visible)} className={FILLS[edit.line.color]} />;
   }
   return (
-    <>
-      {edit.tool === 'crop' && (
-        // 残らない所を暗くする
-        <path d={outline(visible) + outline(edit.area)} fillRule="evenodd" className="fill-fg/40" />
-      )}
-      <rect
-        {...edit.area}
-        className={`stroke-accent ${edit.tool === 'blur' ? 'fill-fg/40' : 'fill-none'}`}
-        strokeWidth={2}
-        vectorEffect="non-scaling-stroke"
-      />
-    </>
+    <rect
+      {...edit.area}
+      className="fill-fg/40 stroke-accent"
+      strokeWidth={2}
+      vectorEffect="non-scaling-stroke"
+    />
   );
 }

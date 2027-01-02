@@ -31,7 +31,7 @@ const pulls: [width: number, height: number, diameter?: number][] = [
   [0, 50],
   [0, 0],
 ];
-const tools: Drag['tool'][] = ['crop', 'arrow', 'rect', 'ellipse', 'blur'];
+const tools: Drag['tool'][] = ['arrow', 'rect', 'ellipse', 'blur'];
 const lines: LineStyle[] = [
   { color: 'red', width: 'medium' },
   { color: 'blue', width: 'thick' },

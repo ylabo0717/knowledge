@@ -4,6 +4,7 @@ import { at, clear, image, pointText, sequences } from './testing/image-edit';
 
 const steps: Record<string, ImageEdit> = {
   回す: { tool: 'rotate' },
+  反転: { tool: 'flip' },
   番号: { tool: 'number', color: 'green', at: at(100, 140) },
   文字: { tool: 'text', color: 'yellow', at: at(220, 60), text: 'ここ' },
   端に長い文字: { tool: 'text', color: 'black', at: at(400, 26), text: 'ここを押してください' },
@@ -61,17 +62,19 @@ function turned({ x, y }: Point, { width, height }: typeof image, turns: number)
   if (turns === 2) return at(width - x, height - y);
   return turns === 3 ? at(y, width - x) : at(x, y);
 }
+/** 画像の向きが分かる、中心からも端からもずれた点 */
+const landmark = at(30, 70);
 
 oracleProperty({
   id: 'photo-picture',
   owns: ['lib/image-edit.ts#pictureOf'],
   law: {
     statement:
-      '右に 90 度回すと、それまでに描いたものは、画像の同じ所に付いたまま、描いたときの色と線の太さで回る。動かした印は、置いたときの色のまま最後に動かした所にあり、ほかの印は動かない。番号は置いた順に 1 から振り、動かしても変わらない。文字が端で切れる所では、いちばん近い切れない所に見せ、寄せた分は次に回したときに残さない。',
+      '右に 90 度回すか左右を反転すると、それまでに描いたものは、画像の同じ所に付いたまま、描いたときの色と線の太さで移る。反転しても文字は裏返らない。動かした印は、置いたときの色のまま最後に動かした所にあり、ほかの印は動かない。番号は置いた順に 1 から振り、動かしても変わらない。文字が端で切れる所では、いちばん近い切れない所に見せ、寄せた分は次に回したときに残さない。',
     authority:
-      'issue #558（写真を 90 度ずつ回せる。番号と短い文字を置いて動かせる）と、線の色と太さ、番号と文字の色を選べるようにする依頼',
+      'issue #558（写真を 90 度ずつ回せる。番号と短い文字を置いて動かせる）と、issue #647（左右反転しても注釈が消えない）と、線の色と太さ、番号と文字の色を選べるようにする依頼',
     limits:
-      '回す・番号・文字・端に置いた長い文字・1 つ目と 2 つ目の印を動かす・枠・丸・矢印を、4 手まで並べる。',
+      '回す・反転・番号・文字・端に置いた長い文字・1 つ目と 2 つ目の印を動かす・枠・丸・矢印を、4 手まで並べる。',
   },
   histories: [0, 1, 2, 3, 4].flatMap((length) =>
     sequences(length, [...Object.keys(steps), ...Object.keys(moves)]),
@@ -83,8 +86,13 @@ oracleProperty({
     const total = turnsBefore(history.length);
     const sizeAt = (turns: number) =>
       turns % 2 === 1 ? { width: image.height, height: image.width } : image;
+    /** i 手目の時点の点が、そのあとの手で移る位置 */
     const moved = (point: Point, i: number) =>
-      turned(point, sizeAt(turnsBefore(i)), (total - turnsBefore(i)) % 4);
+      history.slice(i).reduce((now, name, j) => {
+        const size = sizeAt(turnsBefore(i + j));
+        if (name === '反転') return at(size.width - now.x, now.y);
+        return name === '回す' ? turned(now, size, 1) : now;
+      }, point);
     const labels = history.flatMap((name, i) => (name in written ? [i] : []));
     const shapes = history.flatMap((name, i) => {
       const box = boxed[name];
@@ -111,15 +119,16 @@ oracleProperty({
       return `${text} ${color} ${pointText(clear(point, text, sizeAt(total)))}`;
     });
     const { width, height } = sizeAt(total);
-    return [`${width}×${height}`, `${total % 4} 回`, ...shapes, ...marks];
+    return [`${width}×${height}`, pointText(moved(landmark, 0)), ...shapes, ...marks];
   },
   driver: (history, observe) => {
     let result: unknown;
     try {
-      const { width, height, turns, shapes, labels } = pictureOf(image, editsOf(history));
+      const { width, height, turns, mirrored, shapes, labels } = pictureOf(image, editsOf(history));
+      const { x, y } = landmark;
       result = [
         `${width}×${height}`,
-        `${turns} 回`,
+        pointText(turned(at(mirrored ? image.width - x : x, y), image, turns)),
         ...shapes.map((shape) => {
           if (shape.tool === 'blur') return shape.tool;
           const style = `${shape.line.color} ${shape.line.width}`;
@@ -141,7 +150,8 @@ oracleProperty({
       name: '回しても、番号の位置が変わらない',
       history: { enumerated: '番号・回す' },
       law: '画像に付いたまま回る',
-      corrupt: (trace) => trace.map((o) => ({ ...o, value: ['600×800', '1 回', '1 100,140'] })),
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: ['600×800', '530,30', '1 green 100,140'] })),
     },
   ],
 });

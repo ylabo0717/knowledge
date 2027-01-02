@@ -1011,12 +1011,24 @@ test('横向きの写真を回し、選んだ色で丸を描き、番号と文�
     .poll(async () => [await colorAt(200, 400), (await colorAt(200, 480)) === '26,127,55,255'])
     .toEqual(['26,127,55,255', false]);
 
+  // 左右反転すると、左にあった円が右へ移る
+  await dialog.getByRole('button', { name: '左右反転' }).click();
+  await expect.poll(() => colorAt(400 - 43 - 1, 115)).toBe('26,127,55,255');
+  // 1:1 を選ぶと真ん中に範囲ができ、上へ引いて動かしてから反映する
+  await dialog.getByRole('button', { name: '切り抜き' }).click();
+  await dialog.getByRole('combobox', { name: '比率' }).click();
+  await writer.getByRole('option', { name: '1:1' }).click();
+  await writer.mouse.move(...(await at(0.5, 0.5)));
+  await writer.mouse.down();
+  await writer.mouse.move(...(await at(0.5, 0.1)), { steps: 3 });
+  await writer.mouse.up();
+
   await dialog.getByRole('button', { name: '変更を反映' }).click();
   await expect(dialog).toBeHidden();
   await expect.poll(imageUrl).not.toBe(original);
   // PNG の幅と高さは、先頭の IHDR のチャンクにある
   const png = await (await writer.request.get(await imageUrl())).body();
-  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([400, 800]);
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([400, 400]);
 });
 
 test('公開範囲を広げる前に、見える版と未公開の変更とコメントを確かめられ、広げても確定した版だけが見える', async ({

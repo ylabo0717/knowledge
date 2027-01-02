@@ -111,7 +111,7 @@ describe('drawnEdit（引いた線から作る編集）', () => {
 
   it('押しただけの小さなずれでは、何も作らない', () => {
     const from = { x: 10, y: 10 };
-    expect(drawnEdit({ tool: 'crop', line, from, to: { x: 40, y: 13 } }, 4)).toBeNull();
+    expect(drawnEdit({ tool: 'blur', line, from, to: { x: 40, y: 13 } }, 4)).toBeNull();
     expect(drawnEdit({ tool: 'rect', line, from, to: from }, 4)).toBeNull();
     expect(drawnEdit({ tool: 'arrow', line, from, to: { x: 12, y: 12 } }, 4)).toBeNull();
   });
