@@ -46,6 +46,7 @@ declare
   known boolean := false;
   shared_email boolean := false;
   read_links boolean := false;
+  excluded_hosts jsonb;
   n bigint;
   missed text;
 begin
@@ -82,6 +83,18 @@ begin
     on conflict (id) do update set link_cards = false, updated_at = now() where site_settings.link_cards;
     get diagnostics n = row_count;
     insert into restored (what, count) values ('読みに行くのを止めた外のサイトのリンクの設定', n);
+  end if;
+
+  -- 除いたサイトを、戻したあとに読みに行かない。一度も変えていない（行がない）なら空で、列のない旧版なら分からないので、バックアップのままにする
+  if known then
+    select hosts into excluded_hosts from dblink(source,
+      'select coalesce((select coalesce(to_jsonb(s)->''link_card_excluded_hosts'', ''null'') from site_settings s where id = 1), ''[]'')')
+      as p (hosts jsonb);
+    if excluded_hosts <> 'null' and excluded_hosts <> coalesce((select link_card_excluded_hosts from site_settings where id = 1), '[]') then
+      insert into site_settings (default_editor_mode, link_card_excluded_hosts, updated_at) values ('live', excluded_hosts, now())
+      on conflict (id) do update set link_card_excluded_hosts = excluded.link_card_excluded_hosts, updated_at = now();
+      insert into restored (what, count) values ('戻す前と同じにしたカードにしないサイトの設定', 1);
+    end if;
   end if;
 
   if not known then

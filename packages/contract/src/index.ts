@@ -2240,10 +2240,13 @@ export const searchParaphraseGroup = z
 /** カードにしないサイトの数の上限。1 つの欄でまとめて直すので、読み通せる数にする */
 export const LINK_CARD_EXCLUDED_HOSTS_MAX = 100;
 
-/** URL のホストの名前（小文字の Punycode。末尾のドットなし）。URL として読めないか、名前に空の所やふつうは使わない記号があれば空 */
+/**
+ * URL のホストの名前（小文字の Punycode。末尾のドットなし）。URL として読めないか、名前に空の所やふつうは使わない記号があれば空。
+ * ドットのない名前も空にする。youtube のような書き間違いは何も除かず、com は .com のすべてを除いてしまう
+ */
 function urlHostname(url: string): string {
   const host = URL.canParse(url) ? new URL(url).hostname.replace(/\.$/, '') : '';
-  return /^(?:(?:[a-z\d_-]+\.)*[a-z\d_-]+|\[.+\])$/.test(host) ? host : '';
+  return /^(?:(?:[a-z\d_-]+\.)+[a-z\d_-]+|\[.+\])$/.test(host) ? host : '';
 }
 
 /**

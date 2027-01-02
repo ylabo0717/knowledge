@@ -21,6 +21,10 @@ const written: Record<string, string | null> = {
   [`${'a'.repeat(63)}.`.repeat(3) + 'a'.repeat(61)]:
     `${'a'.repeat(63)}.`.repeat(3) + 'a'.repeat(61),
   [`${'a'.repeat(63)}.`.repeat(3) + 'a'.repeat(62)]: null,
+  // ドットのない名前は外のサイトではなく、com なら .com のすべてに当たる
+  youtube: null,
+  'https://localhost/': null,
+  com: null,
   '*.example.com': null,
   'https://*.example.com/': null,
   '.example.com': null,
