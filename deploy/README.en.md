@@ -271,7 +271,7 @@ When you publish a note or post a comment that has lines containing only a URL, 
 
 - The linked site learns only the URL, the address of this server, and that knowledge is reading the page. It does not learn the content of the note or comment, or who wrote it. Pages are also read for private notes, so if a URL contains a secret value, that value reaches the site.
 - knowledge connects only to ports 80 and 443 on public internet addresses. It does not connect to internal networks or to this server itself.
-- To stop knowledge from reading external pages, set “Links to other sites” to “Show as URLs” in the global settings of the admin screen. To limit which sites are read, set `OUTBOUND_ALLOWED_HOSTS`.
+- To stop knowledge from reading external pages, set “Links to other sites” to “Show as URLs” in the global settings of the admin screen. To stop it from reading only certain sites, enter them in “Sites not shown as cards” on the same page. To limit which sites are read, set `OUTBOUND_ALLOWED_HOSTS`.
 - HTTP proxies are not supported. If `worker` cannot connect directly to the internet, pages cannot be read and links are shown as URLs.
 
 ### Attachment Settings
