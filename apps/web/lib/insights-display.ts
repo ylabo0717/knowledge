@@ -6,7 +6,7 @@ import type { MyInsights } from './api';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-function shiftDay(day: string, n: number): string {
+export function shiftDay(day: string, n: number): string {
   return new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
 }
 

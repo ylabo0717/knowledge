@@ -559,6 +559,10 @@ describe('利用の統計', () => {
       expect.objectContaining({ min: 1, people: 1, publishers: 1, topEntrance: 'search' }),
     );
     expect(retention.steps).toMatchObject({ people: 1, read: 1, published: 0 });
+
+    const week = await read('/usage/distribution?from=2026-11-22&to=2026-11-28');
+    const range = { from: '2026-11-22', to: '2026-11-28' };
+    expect(week).toMatchObject({ reads: range, published: range, recent: range });
   });
 
   it('探した言葉と、記事の開き方・読み方を読める。応答に人の ID は入らない', async () => {
@@ -725,9 +729,12 @@ describe('利用の統計', () => {
     const { auth } = s.user('admin', { role: 'admin' }).token(['usage:read']);
     const body = (await (await s.send('GET', '/usage/metrics', auth)).json()) as {
       recordedSince: string;
+      notesSince: string;
       metrics: { metric: string }[];
     };
     expect(body.recordedSince).toBe('2026-10-05');
+    // facts でいちばん早くノートを見せた日
+    expect(body.notesSince).toBe('2026-11-20');
     for (const { metric } of body.metrics) {
       const res = await s.send('GET', `/usage/series?metric=${metric}&unit=month`, auth);
       expect(await res.json()).toMatchObject({ metric });

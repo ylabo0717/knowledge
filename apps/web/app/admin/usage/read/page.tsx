@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import type { UsageDistribution, UsageReading, UsageSearches } from '../../../../lib/api';
-import { forAdminPage, serverApi } from '../../../../lib/api-server';
+import { forAdminPage } from '../../../../lib/api-server';
 import { getUsageWords } from '../../../../lib/get-usage-words';
 import { usageTitle } from '../../../../lib/page-title';
 import { canParaphrase, isParaphrased } from '../../../../lib/search-paraphrases';
@@ -13,10 +13,7 @@ import {
   questRows,
   questTotals,
   recentTotals,
-  seriesRange,
   signed,
-  usagePath,
-  usageView,
 } from '../../../../lib/usage-display';
 import { useUsageWords } from '../../../../lib/use-usage-words';
 import { EmptyState } from '../../../empty-state';
@@ -25,8 +22,9 @@ import { columnHeader, dataCell, numberCell, numberColumnHeader, rowHeader } fro
 import { AdminHeader } from '../../admin-header';
 import { Bars, RateLines } from '../charts';
 import { LongTable } from '../long-table';
+import { openUsage } from '../open-usage';
 import { Features, PeoplePerCount, Stumbles } from '../panels';
-import { dayBefore, FixedPeriod, Panel, Periods, periodNames, Tabs, Tile } from '../parts';
+import { NoRecords, Panel, periodNames, Tile, Units, UsageTop } from '../parts';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -49,23 +47,13 @@ export default async function UsageReadPage({ searchParams }: { searchParams: Se
 }
 
 async function Read({ searchParams }: { searchParams: SearchParams }) {
-  const [t, tParts, words] = await Promise.all([
-    getTranslations('UsageRead'),
-    getTranslations('UsageParts'),
-    getUsageWords(),
-  ]);
-  const view = usageView(await searchParams);
-  const path = usagePath(PAGE, view);
-  const api = await serverApi();
-  // 前の 28 日は、今回の始まりの日が分かりしだい読む。言葉の集計（いちばん重い）は待たない
-  const reading = forAdminPage(path, api.usage.reading({}));
-  const before = reading.then(({ from }) => {
-    const to = dayBefore(from);
-    return Promise.all([
-      forAdminPage(path, api.usage.distribution({ to })),
-      forAdminPage(path, api.usage.reading({ to })),
-    ]);
-  });
+  const [t, words] = await Promise.all([getTranslations('UsageRead'), getUsageWords()]);
+  const { api, path, recordedSince, period, choice } = await openUsage(PAGE, searchParams);
+  if (recordedSince === null || recordedSince > period.to) {
+    return <NoRecords {...choice} recordedSince={recordedSince} />;
+  }
+  const { before, unit, from, to } = period;
+  const range = { from, to };
   const [
     series,
     distribution,
@@ -73,47 +61,35 @@ async function Read({ searchParams }: { searchParams: SearchParams }) {
     now,
     settings,
     { keepSearchWords },
-    [distributionBefore, readingBefore],
+    distributionBefore,
+    readingBefore,
   ] = await Promise.all([
-    forAdminPage(
-      path,
-      api.usage.series({ metric: 'quests', unit: view.unit, ...seriesRange(view) }),
-    ),
-    forAdminPage(path, api.usage.distribution({})),
-    forAdminPage(path, api.usage.searches({ limit: USAGE_ITEMS_MAX })),
-    reading,
+    forAdminPage(path, api.usage.series({ metric: 'quests', unit, ...range })),
+    forAdminPage(path, api.usage.distribution(range)),
+    forAdminPage(path, api.usage.searches({ ...range, limit: USAGE_ITEMS_MAX })),
+    forAdminPage(path, api.usage.reading(range)),
     forAdminPage(path, api.admin.settings.get()),
     forAdminPage(path, api.admin.usageRecords.get()),
-    before,
+    before && forAdminPage(path, api.usage.distribution(before)),
+    before && forAdminPage(path, api.usage.reading(before)),
   ]);
   // biome-ignore lint/plugin: 開発者に向けた文で、画面には出ない
   if (series.metric !== 'quests') throw new Error('頼んだ指標と違う推移が返った');
-  if (series.recordedSince === null) {
-    return (
-      <>
-        <Tabs page={PAGE} view={view} />
-        <EmptyState>{tParts('empty')}</EmptyState>
-      </>
-    );
-  }
   /** 言葉が 1 つもないときの文 */
   const noWords = t(keepSearchWords ? 'noWords' : 'wordsNotKept');
   return (
     <>
-      <Tabs page={PAGE} view={view} />
-      <FixedPeriod range={now} recordedSince={series.recordedSince} />
+      <UsageTop {...choice} />
       <Tiles
         distribution={distribution}
         searches={searches}
         reading={now}
-        // 前の 28 日がまるごと記録にあるときだけ比べる
         before={
-          readingBefore.from >= series.recordedSince
-            ? {
-                readers: recentTotals(distributionBefore).readers,
-                stumbled: readingBefore.stumbles.people,
-              }
-            : null
+          distributionBefore &&
+          readingBefore && {
+            readers: recentTotals(distributionBefore).readers,
+            stumbled: readingBefore.stumbles.people,
+          }
         }
       />
       <div className="grid gap-x-4 md:grid-cols-2">
@@ -127,18 +103,17 @@ async function Read({ searchParams }: { searchParams: SearchParams }) {
         />
       </div>
 
-      <Periods cutoff={distribution.recent.to} page={PAGE} view={view} series={series} />
+      <Units {...choice} />
       <Panel title={t('foundRate.title')} note={t('foundRate.note')}>
         <RateLines
           names={[t('foundRate.found')]}
           points={series.points.map((p, i) => ({
-            ...periodNames(words, series, i),
+            ...periodNames(words, series, i, period),
             rates: [p.quests === 0 ? null : p.found / p.quests],
           }))}
         />
       </Panel>
       <PeoplePerCount title={t('perPerson')} counted="reads" distribution={distribution} />
-      <FixedPeriod range={now} recordedSince={series.recordedSince} />
       <div className="grid gap-x-4 md:grid-cols-2">
         <Entrances reading={now} />
         <ViewingTime openings={now.openings} />
@@ -161,18 +136,12 @@ function Tiles({
 }) {
   const t = useTranslations('UsageRead');
   const tTable = useTranslations('UsageTable');
-  const missing =
-    distribution.recordedSince === null || distribution.recordedSince > distribution.recent.to;
   const { readers, used, reads } = recentTotals(distribution);
   const quests = questTotals(searches.quests);
   const share = { percent: percent(readers, used) };
   return (
     <dl className="m-0 mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <Tile
-        missing={missing && readers === 0}
-        label={t('readers.label')}
-        value={t('readers.count', { count: readers })}
-      >
+      <Tile label={t('readers.label')} value={t('readers.count', { count: readers })}>
         {before === null
           ? t('readers.share', share)
           : t('readers.shareCompared', { ...share, diff: signed(readers - before.readers) })}
@@ -185,38 +154,27 @@ function Tiles({
           ? t('time.average')
           : t('time.averageAndCount', { count: (reads / readers).toFixed(1) })}
       </Tile>
-      <Tile
-        missing={missing && quests.all === 0}
-        label={t('found.label')}
-        value={percent(quests.found, quests.all)}
-      >
+      <Tile label={t('found.label')} value={percent(quests.found, quests.all)}>
         {t('found.ratio', { all: quests.all, found: quests.found })}
       </Tile>
-      <Tile
-        missing={missing && stumbles.people === 0}
-        label={t('stumbled.label')}
-        value={t('stumbled.count', { count: stumbles.people })}
-      >
-        {before === null
-          ? t('stumbled.period')
-          : t('stumbled.periodCompared', { diff: signed(stumbles.people - before.stumbled) })}
+      <Tile label={t('stumbled.label')} value={t('stumbled.count', { count: stumbles.people })}>
+        {before && t('stumbled.compared', { diff: signed(stumbles.people - before.stumbled) })}
       </Tile>
     </dl>
   );
 }
 
 function Quests({
-  searches: { quests, ...range },
+  searches: { quests },
   wordsKept,
 }: {
   searches: UsageSearches;
   wordsKept: boolean;
 }) {
   const t = useTranslations('UsageRead');
-  const { rangeLabel } = useUsageWords();
   const { all } = questTotals(quests);
   return (
-    <Panel title={t('quests.title')} note={t('quests.note', { range: rangeLabel(range) })}>
+    <Panel title={t('quests.title')} note={t('quests.note')}>
       {all === 0 ? (
         <EmptyState>{t('quests.empty')}</EmptyState>
       ) : (

@@ -1,4 +1,3 @@
-import { dayInput } from '@knowledge/contract';
 import type { Words } from '../i18n/words';
 import type {
   UsageContent,
@@ -11,7 +10,7 @@ import type {
   UsageWriting,
 } from './api';
 
-/** 管理画面の利用状況（/admin/usage）での、利用の統計の計算と URL。値の名前は usage-words.ts */
+/** 管理画面の利用状況（/admin/usage）での、利用の統計の計算。値の名前は usage-words.ts、期間と URL は usage-period.ts */
 
 /** 推移の単位。並べる順 */
 export const USAGE_UNITS: readonly UsageUnit[] = ['day', 'week', 'month', 'fiscal_year', 'year'];
@@ -26,51 +25,22 @@ export const USAGE_PAGES = [
 
 export type UsagePage = (typeof USAGE_PAGES)[number][0];
 
-/** 画面の URL で選ぶ、推移の期間。to がなければ今日まで。all なら残っている記録のすべて */
-export interface UsageView {
-  unit: UsageUnit;
-  to?: string;
-  all?: boolean;
-}
-
-/** URL の検索パラメーターを読む。知らない値は既定（週、今日まで）にする */
-export function usageView(params: Record<string, string | string[] | undefined>): UsageView {
-  const unit = USAGE_UNITS.find((value) => value === params.unit) ?? 'week';
-  if (params.all === '1') return { unit, all: true };
-  const to = dayInput.safeParse(params.to).data;
-  return { unit, ...(to !== undefined && { to }) };
-}
-
-export function usagePath(page: UsagePage, { unit, to, all }: UsageView): string {
-  const params = new URLSearchParams();
-  if (unit !== 'week') params.set('unit', unit);
-  if (all) params.set('all', '1');
-  else if (to !== undefined) params.set('to', to);
-  return params.size === 0 ? page : `${page}?${params}`;
-}
-
-/** 記録より必ず前の日。API は残っている記録より前を返さないので、全期間を頼むのに使う */
-const BEFORE_RECORDS = '2000-01-01';
-
-/** GET /usage/series に渡す期間 */
-export const seriesRange = ({ to, all }: UsageView): { from?: string; to?: string } =>
-  all ? { from: BEFORE_RECORDS } : to === undefined ? {} : { to };
-
 /** 推移の 1 つの期間。どの指標にもある項目だけ */
 export type Period = Pick<
   UsageSeries['points'][number],
   'from' | 'to' | 'complete' | 'recordsMissing'
 >;
 
-/** ほかの期間と比べられない理由。recordsMissing は、はじめのほうの記録が残っていない（終わっていても、まだ途中でも） */
-export type PartialReason = 'ongoing' | 'recordsMissing';
+/** ほかの期間と比べられない理由。recordsMissing は、はじめのほうの記録が残っていない（終わっていても、まだ途中でも）。
+ * beyondRange は、端の週や月が、選んだ期間の外の日まで含む（上の数字と合わない） */
+export type PartialReason = 'ongoing' | 'recordsMissing' | 'beyondRange';
 
-export function partialReason({
-  complete,
-  recordsMissing,
-}: Pick<Period, 'complete' | 'recordsMissing'>): PartialReason | undefined {
-  if (complete) return undefined;
-  return recordsMissing ? 'recordsMissing' : 'ongoing';
+export function partialReason(
+  { from, to, complete, recordsMissing }: Period,
+  range: { from: string; to: string },
+): PartialReason | undefined {
+  if (!complete) return recordsMissing ? 'recordsMissing' : 'ongoing';
+  return from < range.from || to > range.to ? 'beyondRange' : undefined;
 }
 
 /** 割合を整数の % にする。割る数が 0 なら「−」 */
@@ -86,9 +56,9 @@ export function axisMax(values: number[]): number {
   }
 }
 
-/** 直近 28 日の分け方をまとめた、使った人・読んだ人・公開した人 */
+/** 使った日数での分け方をまとめた、使った人・読んだ人・公開した人 */
 export function recentTotals({ people, recent }: UsageDistribution) {
-  const used = recent.segments.filter((s) => s.min > 0);
+  const used = recent.segments.filter((s) => s.group !== 'never');
   const sum = (of: (s: (typeof used)[number]) => number) => used.reduce((n, s) => n + of(s), 0);
   return {
     people,
@@ -174,7 +144,7 @@ export function tagsToGrow({ published, reads, tags }: UsageContent) {
 export type Theme = UsageContent['tags']['items'][number] & {
   /** 終わった期間ごとの読まれた数。古い順 */
   trend: number[];
-  /** 前の 28 日との差。比べられなければ null */
+  /** 前の期間との差。比べられなければ null */
   change: number | null;
   perNote: number;
 };

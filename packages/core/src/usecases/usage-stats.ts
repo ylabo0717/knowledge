@@ -9,6 +9,7 @@ import {
   DAYS_USED_BINS,
   type DayRange,
   DEFAULT_PERIODS,
+  daysIn,
   earlierDay,
   FOLLOW_WEEKS,
   inBin,
@@ -20,10 +21,11 @@ import {
   periodsBetween,
   READS_BINS,
   RECENT_DAYS,
-  RECENT_SEGMENTS,
   REGISTRATION_WEEKS,
   shiftPeriod,
+  type UsageGroup,
   type UsageUnit,
+  usageGroups,
   YEAR_DAYS,
 } from '../domain/usage-stats.js';
 import { tokyoDay } from '../domain/view.js';
@@ -35,7 +37,7 @@ import type {
   UsageStatsRepository,
 } from '../ports/index.js';
 import { sharedNames, type TagNameDeps } from './tag-names.js';
-import { canReadUsage } from './usage-parts.js';
+import { canReadUsage, type RangeQuery, rangeOf } from './usage-parts.js';
 
 /*
  * 利用の統計。読めるのは管理者と usage:read のトークンだけで、返すのは人数と割合だけ。
@@ -66,7 +68,10 @@ export type UsagePoint<T> = DayRange & { complete: boolean; recordsMissing: bool
 
 export type UsageSeries = {
   unit: UsageUnit;
-  /** 残っている記録のいちばん古い日（記録を始めた日か、保存期間の始まり）。これより前の期間は返さない。まだ何も記録がなければ null */
+  /**
+   * 残っている記録のいちばん古い日（記録を始めた日か、保存期間の始まり）。reads では、初めてノートを見せた日がそれより
+   * 古ければその日。これより前の期間は返さない。まだ何も記録がなければ null
+   */
   recordedSince: string | null;
   /** 続けて前と後の期間を読むときの to。前の記録がないか、後の期間がまだ来ていなければ null */
   previousTo: string | null;
@@ -96,13 +101,20 @@ export interface UsageFrequency {
   daily: number | null;
 }
 
-/** 残っている記録のいちばん古い日。まだ何も記録がなければ null。これより前のことは分からない */
+/**
+ * 残っている記録のいちばん古い日と、初めてノートを見せた日。なければ null。recordedSince より前は、ノートと一緒に残るもの
+ * （読まれた数・いいね）だけが分かる
+ */
 export async function getUsageRecordedSince(
   deps: Pick<UsageStatsDeps, 'stats'>,
   viewer: Viewer,
-): Promise<{ recordedSince: string | null } | 'forbidden'> {
+): Promise<{ recordedSince: string | null; notesSince: string | null } | 'forbidden'> {
   if (!canReadUsage(viewer)) return 'forbidden';
-  return { recordedSince: (await deps.stats.activeRange())?.from ?? null };
+  const [active, notesSince] = await Promise.all([
+    deps.stats.activeRange(),
+    deps.stats.firstSharedDay(),
+  ]);
+  return { recordedSince: active?.from ?? null, notesSince };
 }
 
 /**
@@ -122,7 +134,12 @@ export async function getUsageSeries(
   if (!canReadUsage(viewer)) return 'forbidden';
   const { metric, unit } = query;
   const today = tokyoDay(deps.clock.now());
-  const recordedSince = (await deps.stats.activeRange())?.from ?? null;
+  const since = [
+    (await deps.stats.activeRange())?.from,
+    // 読まれた数はノートと一緒に残るので、「使った日」の記録を始める前も、保存期間を過ぎたあとも数えられる
+    metric === 'reads' ? await deps.stats.firstSharedDay() : null,
+  ].filter((day) => day != null);
+  const recordedSince = since.toSorted()[0] ?? null;
   const none = { unit, recordedSince, previousTo: null, nextTo: null };
   if (recordedSince === null) return { ...none, metric, points: [] };
   const to = earlierDay(query.to ?? today, today);
@@ -222,8 +239,9 @@ export interface DaysUsedBin extends CountBin {
   registeredWithin: number;
 }
 
-/** 直近 RECENT_DAYS 日に使った日数で分けた人の、使い方の違い */
+/** 使った日数で分けた人の、使い方の違い */
 export interface UsageSegment extends CountBin {
+  group: UsageGroup;
   people: number;
   readers: number;
   publishers: number;
@@ -245,49 +263,55 @@ export interface UsageDistribution {
   /** to までの YEAR_DAYS 日の、使った日数ごとの人数。記録がそれより短ければ、recordedSince から数える */
   daysUsed: DayRange & { bins: DaysUsedBin[] };
   /**
-   * daysUsed と同じ期間の、読んだ回数ごとの人数。topTenth は、いちばん多く読む 1 割の人が読んだ回数の、全体に占める割合（0〜1）。
+   * 頼まれた期間（from を省けば daysUsed と同じ）の、読んだ回数ごとの人数。topTenth は、いちばん多く読む 1 割の人が読んだ回数の、全体に占める割合（0〜1）。
    * だれも読んでいなければ null
    */
   reads: DayRange & { bins: (CountBin & { people: number })[]; topTenth: number | null };
   /**
-   * daysUsed と同じ期間の、新しく公開したノートの数ごとの人数。topTenth は reads と違い、公開した人のうちの 1 割で数える
+   * reads と同じ期間の、新しく公開したノートの数ごとの人数。topTenth は reads と違い、公開した人のうちの 1 割で数える
    * （公開する人は少ないので、全員の 1 割では公開した人のほとんどが入ってしまう）。だれも公開していなければ null
    */
   published: DayRange & { bins: (CountBin & { people: number })[]; topTenth: number | null };
-  /** to までの RECENT_DAYS 日の、使った日数で分けた人 */
+  /** 頼まれた期間（from を省けば to までの RECENT_DAYS 日）の、使った日数で分けた人 */
   recent: DayRange & { segments: UsageSegment[] };
 }
 
 /** 新しい人とみなす、登録からの日数 */
 const NEWCOMER_DAYS = 90;
 
-/** 人数の分布（GET /usage/distribution）。to を省けば昨日まで。今日より後と今日は、まだ途中なので昨日にする */
+/**
+ * 人数の分布（GET /usage/distribution）。to を省けば昨日まで。今日より後と今日は、まだ途中なので昨日にする。
+ * daysUsed だけは「週に 1 日ほど」のように 1 年での使い方を見る区切りなので、from によらず 1 年で数える
+ */
 export async function getUsageDistribution(
   deps: UsageStatsDeps,
   viewer: Viewer,
-  query: { to?: string | undefined },
+  query: RangeQuery,
 ): Promise<UsageDistribution | 'forbidden'> {
   if (!canReadUsage(viewer)) return 'forbidden';
-  const yesterday = shiftDay(tokyoDay(deps.clock.now()), -1);
-  const to = earlierDay(query.to ?? yesterday, yesterday);
+  const { from, to } = rangeOf(query, deps.clock);
   const recordedSince = (await deps.stats.activeRange())?.from ?? null;
   const year = lastDays(to, YEAR_DAYS);
   // 記録を始めた日が to より後なら、期間は to の 1 日だけ
   const since = earlierDay(recordedSince ?? to, to);
-  const counted = { from: laterDay(since, year.from), to };
-  const recent = lastDays(to, RECENT_DAYS);
+  const recorded = (from: string) => ({ from: laterDay(since, from), to });
+  const counted = recorded(year.from);
+  const chosen = query.from === undefined ? null : recorded(from);
+  const recent = chosen ?? lastDays(to, RECENT_DAYS);
+  const yearly = deps.stats.totals(counted);
   const [registrations, yearTotals, recentTotals, entrances] = await Promise.all([
     deps.stats.registrations(),
-    deps.stats.totals(counted),
-    deps.stats.totals(recent),
+    yearly,
+    recent.from === counted.from ? yearly : deps.stats.totals(recent),
     deps.stats.entrances(recent),
   ]);
 
   const people = registrations.filter((r) => !r.disabled && r.day <= to);
   const inYear = new Map(yearTotals.map((t) => [t.userId, t]));
-  const reads = people.map((p) => inYear.get(p.userId)?.reads ?? 0);
-  const published = people.map((p) => inYear.get(p.userId)?.published ?? 0);
   const recentOf = new Map(recentTotals.map((t) => [t.userId, t]));
+  const [perPerson, totalOf] = chosen === null ? [counted, inYear] : [chosen, recentOf];
+  const reads = people.map((p) => totalOf.get(p.userId)?.reads ?? 0);
+  const published = people.map((p) => totalOf.get(p.userId)?.published ?? 0);
   const newcomerSince = shiftDay(to, -NEWCOMER_DAYS);
 
   return {
@@ -302,18 +326,18 @@ export async function getUsageDistribution(
       }),
     },
     reads: {
-      ...counted,
+      ...perPerson,
       bins: peoplePerBin(READS_BINS, reads),
       topTenth: topTenth(reads),
     },
     published: {
-      ...counted,
+      ...perPerson,
       bins: peoplePerBin(PUBLISHED_BINS, published),
       topTenth: topTenth(published.filter((n) => n > 0)),
     },
     recent: {
       ...recent,
-      segments: RECENT_SEGMENTS.map((bin) => {
+      segments: usageGroups(daysIn(recent)).map((bin) => {
         const inside = people.filter((p) => inBin(bin, recentOf.get(p.userId)?.days ?? 0));
         const ids = new Set(inside.map((p) => p.userId));
         const totals = recentTotals.filter((t) => ids.has(t.userId));

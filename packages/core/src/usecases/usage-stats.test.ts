@@ -25,6 +25,7 @@ function setup(answers: Partial<UsageStatsRepository> = {}, tags: TagNameCount[]
     deleteActiveDaysBefore: unused,
     activeRange: async () => ({ from: '2026-01-05', to: '2026-12-22' }),
     firstEventDay: unused,
+    firstSharedDay: async () => null,
     activeUsers: unused,
     publishers: unused,
     overlaps: unused,
@@ -224,6 +225,31 @@ describe('getUsageSeries', () => {
     });
   });
 
+  it.each([
+    ['reads', null, '2026-08-20', '2026-08-01'],
+    ['reads', '2026-10-05', '2026-08-20', '2026-08-01'],
+    ['reads', '2026-08-20', '2026-10-05', '2026-08-01'],
+    // 「使った日」から数えるものは、記録の始まりより前を 0 と言わない
+    ['publishers', '2026-10-05', '2026-08-20', '2026-10-01'],
+  ] as const)(
+    '%s は、使った日の記録が %s から、初めて見せた日が %s なら、%s の月から返す',
+    async (metric, active, shared, from) => {
+      const deps = setup({
+        activeRange: async () => active && { from: active, to: '2026-12-22' },
+        firstSharedDay: async () => shared,
+        readCounts: async () => new Map(),
+        publishers: async () => new Map(),
+      });
+      const query = { metric, unit: 'month', from: '2026-01-01' } as const;
+      const series = await getUsageSeries(deps, admin, query);
+      expect(series).toMatchObject({
+        recordedSince: from === '2026-08-01' ? '2026-08-20' : '2026-10-05',
+        points: expect.arrayContaining([expect.objectContaining({ from, recordsMissing: true })]),
+      });
+      if (series !== 'forbidden') expect(series.points[0]?.from).toBe(from);
+    },
+  );
+
   it('はじめのほうの記録が残っていない期間は、終わっていても complete にしない', async () => {
     const deps = setup({
       activeRange: async () => ({ from: '2026-09-27', to: '2026-12-22' }),
@@ -374,6 +400,41 @@ describe('getUsageDistribution', () => {
     expect(await getUsageDistribution(deps, admin, { to: '2026-12-22' })).toMatchObject({
       recent: { from: '2026-11-24', to: '2026-12-21' },
     });
+  });
+
+  it('from を渡すと、読んだ回数・公開した数・使った日数での分け方をその期間で数え、使った日数の分布だけは 1 年のまま', async () => {
+    const ranges: DayRange[] = [];
+    const deps = setup({
+      registrations: async () => [joined('alice', '2026-01-05')],
+      totals: async (range) => {
+        ranges.push(range);
+        return range.from === '2026-12-15'
+          ? [total('alice', 4, 1, 2)]
+          : [total('alice', 200, 300, 60)];
+      },
+    });
+    expect(await getUsageDistribution(deps, admin, { from: '2026-12-15' })).toMatchObject({
+      daysUsed: { from: '2026-01-05', to: '2026-12-21' },
+      reads: { from: '2026-12-15', to: '2026-12-21', topTenth: 1 },
+      published: { from: '2026-12-15', to: '2026-12-21' },
+      recent: {
+        from: '2026-12-15',
+        to: '2026-12-21',
+        segments: [
+          { group: 'often', min: 4, people: 1, reads: 1 },
+          { group: 'weekly', min: 1, max: 3, people: 0 },
+          { group: 'never', people: 0 },
+        ],
+      },
+    });
+    expect(ranges).toHaveLength(2);
+    // 記録より前と、終わりより後の from は、数えられる範囲に収める
+    expect(await getUsageDistribution(deps, admin, { from: '2025-01-01' })).toMatchObject({
+      recent: { from: '2026-01-05', to: '2026-12-21' },
+    });
+    expect(
+      await getUsageDistribution(deps, admin, { from: '2026-12-30', to: '2026-12-01' }),
+    ).toMatchObject({ recent: { from: '2026-12-01', to: '2026-12-01' } });
   });
 
   it('1 年に読んだ回数ごとの人数と、多く読む 1 割の人が占める割合を返す', async () => {
@@ -547,6 +608,7 @@ describe('getUsageDistribution', () => {
     };
     expect(distribution.recent.segments).toEqual([
       {
+        group: 'often',
         min: 15,
         max: null,
         people: 1,
@@ -558,8 +620,9 @@ describe('getUsageDistribution', () => {
         topEntrance: 'updates',
         newcomers: 0,
       },
-      { min: 4, max: 14, ...none },
+      { group: 'weekly', min: 4, max: 14, ...none },
       {
+        group: 'sometimes',
         min: 1,
         max: 3,
         people: 2,
@@ -571,7 +634,7 @@ describe('getUsageDistribution', () => {
         topEntrance: 'search',
         newcomers: 2,
       },
-      { min: 0, max: 0, ...none, people: 1, newcomers: 1 },
+      { group: 'never', min: 0, max: 0, ...none, people: 1, newcomers: 1 },
     ]);
   });
 });

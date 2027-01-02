@@ -3034,6 +3034,8 @@ export interface UsageStatsRepository {
   activeRange(): Promise<DayRange | null>;
   /** 利用の記録（usage_events）のいちばん古い日。1 つもなければ null */
   firstEventDay(): Promise<string | null>;
+  /** ノートを初めてほかの人に見せた、いちばん古い日。1 つもなければ null。deleteActiveDaysBefore では変わらない */
+  firstSharedDay(): Promise<string | null>;
   /**
    * range に使った人の数を、unit の期間ごとに数える。range は期間の始まりから終わりまで（期間の途中で切らない）。
    * 使った人のいない期間は含めない。鍵は期間の最初の日。deleteActiveDaysBefore で消した日より前からいる人を、初めての人に数えない
