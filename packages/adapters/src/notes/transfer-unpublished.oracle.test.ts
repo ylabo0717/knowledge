@@ -32,8 +32,15 @@ const sequences = (longest: number): Action[][] =>
   longest === 0
     ? [[]]
     : [[], ...ACTIONS.flatMap((action) => sequences(longest - 1).map((rest) => [action, ...rest]))];
+/** 見せていない版ができたあとに、人の版を公開したところ。続けてトークンが書くと、移る版は、トークンの前の版より下にだけある */
+const MOVED_BELOW = ['AI が書く', '人が書く', '公開'] as const;
 const histories: History[] = HEIRS.flatMap((heir) =>
-  sequences(LONGEST).map((actions) => ({ heir, actions })),
+  [
+    ...sequences(LONGEST),
+    ...sequences(LONGEST - 1)
+      .filter(({ length }) => length > LONGEST - MOVED_BELOW.length)
+      .map((rest) => [...MOVED_BELOW, ...rest]),
+  ].map((actions) => ({ heir, actions })),
 );
 
 /** 書くたびに違う文にする。0 番は最初に公開した文 */
@@ -127,6 +134,9 @@ async function transferred({ heir, actions }: History) {
     }
   }
   const before = { owner: await readable(owner, id), next: await readable(next, id) };
+  const numbers = async () =>
+    (await notes.listRevisions(id, 'all')).map((revision) => revision.number);
+  const numbersBefore = await numbers();
   await users.setDisabled(owner.userId, true, {
     ...{
       actorId: admin.userId,
@@ -143,6 +153,14 @@ async function transferred({ heir, actions }: History) {
   const { drafts } = await notes.listDrafts({ userId: owner.userId, state: 'all', limit: 5 });
   const kept = (await Promise.all(drafts.map((draft) => readable(owner, draft.id)))).flat();
   const starts = (await getDraft(all, next, id))?.body;
+  const remaining = await numbers();
+  const moving = numbersBefore.filter((number) => !remaining.includes(number));
+  // トークンの書き込みを戻せるかを決める値。引き継ぐ前後の番号を 1 つずつ比べて確かめる
+  const misjudged = (await notes.listTokenWrites(next.userId, 't', null)).filter(
+    ({ beforeMoved, revisionBefore, latestRevision }) =>
+      beforeMoved !==
+      moving.some((number) => number > (revisionBefore ?? 0) && number < latestRevision),
+  );
   if (heir === '共同編集者') {
     now = new Date(now.getTime() + 86_400_000);
     await closeIdleSessions(all);
@@ -154,6 +172,7 @@ async function transferred({ heir, actions }: History) {
     hidden: before.next.filter((body) => !after.includes(body)),
     lost: before.owner.filter((body) => ![...after, ...kept].includes(body)),
     starts,
+    misjudged: misjudged.map(({ revisionBefore }) => revisionBefore),
     continued: (await getNote(all, admin, id))?.body ?? (await getNote(all, next, id))?.body,
   };
 }
@@ -167,7 +186,7 @@ const wrong = (name: string, mistake: object) => ({
     {
       checkpoint: '引き継いだあと',
       value: {
-        ...{ leaked: [], hidden: [], lost: [], starts: text(0), continued: '続き' },
+        ...{ leaked: [], hidden: [], lost: [], starts: text(0), misjudged: [], continued: '続き' },
         ...mistake,
       },
     },
@@ -179,10 +198,11 @@ oracleProperty({
   owns: [
     'src/notes/memory.ts#MemoryNoteRepository.transferNotes',
     'src/notes/memory.ts#MemoryNoteRepository.leaveUnpublished',
+    'src/notes/memory.ts#MemoryNoteRepository.listTokenWrites',
   ],
   law: {
     statement:
-      '無効の人のノートを引き継いだ人に、それまで読めなかった文は見えず、それまで読めた文は引き継いだあとも読める。前の持ち主が読めた文はどれも消えず、引き継いだ人か前の持ち主が読める。引き継いだ人は続きを書いて公開でき、もとから共同編集者だった人（前の持ち主の書きかけが閉じるまで待つ）のほかは、すぐに書ける。',
+      '無効の人のノートを引き継いだ人に、それまで読めなかった文は見えず、それまで読めた文は引き継いだあとも読める。前の持ち主が読めた文はどれも消えず、引き継いだ人か前の持ち主が読める。引き継いだ人は続きを書いて公開でき、もとから共同編集者だった人（前の持ち主の書きかけが閉じるまで待つ）のほかは、すぐに書ける。トークンの書き込みの前の版からいちばん新しい版までのどれかが移っていれば、そして移っているときだけ、移ったと答える。',
     authority:
       '依頼者の決定（2027-01-02）。「引き継ぐと、元の持ち主が公開していない下書きまで新しい持ち主に見える」という点検の指摘に、「ノートの引き継ぎのところは直して」。引き継いだ人がノートを直せることは、引き継ぎを作ったときからの目的（transferUserNotes の説明「直せる人がいないままにしないため」）',
     limits:
@@ -201,6 +221,7 @@ oracleProperty({
       hidden: [],
       lost: [],
       starts: text(heir === '共同編集者' ? written : released),
+      misjudged: [],
       continued: '続き',
     };
   },
@@ -214,6 +235,7 @@ oracleProperty({
     wrong('書きかけの文が見える', { leaked: [text(1)], starts: text(1) }),
     wrong('前から読めた文が読めなくなる', { hidden: [text(0)] }),
     wrong('前の持ち主の書きかけが消える', { lost: [text(1)] }),
+    wrong('トークンの前の版より下の版が移っただけで、戻せないと答える', { misjudged: [3] }),
     wrong('書きかけの閉じるのを待たされて、続きを公開できない', { continued: text(0) }),
   ],
 });

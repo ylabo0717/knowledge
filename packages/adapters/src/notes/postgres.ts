@@ -2518,7 +2518,7 @@ async function leaveUnpublished(
   const unchanged = handed.filter(({ changed }) => !changed).map(({ id }) => id);
   await dropDraftSuggestions(tx, unchanged);
   await dropUnseenReviews(tx, unchanged);
-  // 書きかけが残っていなくても、前の持ち主が開いた編集セッションは閉じ、引き継いだ人を待たせない
+  // 書きかけが残っていなくても、開いている編集セッションは閉じ、引き継いだ人を待たせない
   await tx
     .update(notes)
     .set({ sessionEditorId: null, sessionStartedAt: null, lastEditedAt: null })
