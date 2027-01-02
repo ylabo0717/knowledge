@@ -45,6 +45,15 @@ export function addTags(
   return { tags, remaining, invalid };
 }
 
+/** 何も打っていない欄の下に並べる候補の数。重ねて出すので、本文を隠しすぎないよう 2 行ほどに収める */
+const TAG_SUGGESTION_LIMIT = 8;
+
+/** 自分が付けてきたタグ（own、付けた数の多い順）のうち、まだ付けていないものを、上から候補の数だけ返す。大文字と小文字だけが違うタグも、付けたものとみなす */
+export function tagSuggestions(own: readonly string[], added: readonly string[]): string[] {
+  const keys = new Set(added.map(tagKey));
+  return own.filter((tag) => !keys.has(tagKey(tag))).slice(0, TAG_SUGGESTION_LIMIT);
+}
+
 /** 打っている途中に区切りの文字を打ったか。打ったら、そこまでをタグにする */
 export const endsWithSeparator = (typed: string): boolean => /[,，、]$/.test(typed);
 

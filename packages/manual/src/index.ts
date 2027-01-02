@@ -41,8 +41,8 @@ const MANUAL_PAGES = [
 /** あるページの slug。画面からリンクするとき、ないページを指さないようにする */
 export type ManualSlug = (typeof MANUAL_PAGES)[number]['slug'];
 
-/** 本文の画像（![…](/manual/ja/….png)）。画面が public/manual/ に写して配る（apps/web/scripts/copy-manual-images.mjs） */
-const IMAGE = /\]\((\/manual\/([^)]+\.png))\)/g;
+/** 本文の画像（![…](/manual/ja/….png)。操作を見せる動く画像は .webp）。画面が public/manual/ に写して配る（apps/web/scripts/copy-manual-images.mjs） */
+const IMAGE = /\]\((\/manual\/([^)]+\.(png|webp)))\)/g;
 
 /**
  * 倍の細かさで撮ってある（apps/e2e/manual/）画像を、画面で見せる大きさ。
@@ -51,9 +51,9 @@ const IMAGE = /\]\((\/manual\/([^)]+\.png))\)/g;
  */
 function imageSizesIn(markdown: string) {
   return new Map(
-    [...markdown.matchAll(IMAGE)].flatMap(([, path = '', name = '']) => {
+    [...markdown.matchAll(IMAGE)].flatMap(([, path = '', name = '', type]) => {
       const file = new URL(`../images/${name}`, import.meta.url);
-      const size = existsSync(file) ? imageSize(readFileSync(file), 'image/png') : null;
+      const size = existsSync(file) ? imageSize(readFileSync(file), `image/${type}`) : null;
       return size === null ? [] : [[path, { width: size.width / 2, height: size.height / 2 }]];
     }),
   );
