@@ -357,9 +357,9 @@ it('入っている CLI を、動かさずに答える', async () => {
   ).toEqual({
     ok: true,
     agents: [
-      { agent: 'claude_code', installed: false },
-      { agent: 'codex', installed: false },
-      { agent: 'copilot', installed: true },
+      { agent: 'claude_code', name: 'Claude Code', installed: false },
+      { agent: 'codex', name: 'Codex CLI', installed: false },
+      { agent: 'copilot', name: 'GitHub Copilot CLI', installed: true },
     ],
   });
   expect(pc.runs()).toEqual([]);

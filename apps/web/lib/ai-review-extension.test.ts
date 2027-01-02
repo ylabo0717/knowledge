@@ -17,7 +17,7 @@ const event = () => {
   };
 };
 
-/** ブラウザーの代わり。連携プログラムは host で答える（null なら、起動できずに切れる） */
+/** ブラウザーの代わり。連携プログラムは host で答える（null なら、起動できずに切れ、undefined なら、答えないまま続ける） */
 function browser(host: (message: unknown) => unknown, error = '') {
   const granted = new Set<string>();
   const scripts = new Map<string, { matches: string[] }>();
@@ -36,6 +36,8 @@ function browser(host: (message: unknown) => unknown, error = '') {
         postMessage(message: unknown) {
           asked.push([name, message]);
           const answer = host(message);
+          // まだ答えない
+          if (answer === undefined) return;
           if (answer !== null) return onMessage.emit(answer);
           runtime.lastError = { message: error };
           onDisconnect.emit();
@@ -54,7 +56,6 @@ function browser(host: (message: unknown) => unknown, error = '') {
         origins.every((origin) => granted.has(origin)),
     },
     scripting: {
-      getRegisteredContentScripts: async () => [...scripts.values()],
       unregisterContentScripts: async () => scripts.clear(),
       registerContentScripts: async ([script]: [{ id: string; matches: string[] }]) => {
         if (scripts.has(script.id)) throw new Error('Duplicate script ID');
@@ -103,6 +104,25 @@ describe('頼みの中継', () => {
     ]);
   });
 
+  it('止めるよう頼まれたら、そのレビューだけを切って、CLI を止めさせる', async () => {
+    chrome = browser(() => undefined);
+    chrome.allow(`${site}/*`);
+    await load();
+    const ended: string[] = [];
+    for (const reviewId of ['r1', 'r2']) {
+      void chrome
+        .ask({ type: 'review', reviewId, secret: 's' })
+        .then((answer) => ended.push(`${reviewId} ${JSON.stringify(answer)}`));
+    }
+    await settled();
+    expect(await chrome.ask({ type: 'stop', reviewId: 'r1' })).toEqual({ ok: true });
+    // もう終わったものを止めても、ほかのものは止まらない
+    expect(await chrome.ask({ type: 'stop', reviewId: 'r1' })).toEqual({ ok: true });
+    await settled();
+    expect(ended).toEqual(['r1 {"ok":true}']);
+    expect(chrome.asked.filter((one) => one === '切った')).toHaveLength(1);
+  });
+
   it('CLI の一覧には、拡張の画面で選んだ AI を添える', async () => {
     expect(await chrome.ask({ type: 'agents' })).toEqual({ ...answers, preferred: 'codex' });
   });
@@ -147,6 +167,13 @@ describe('content.js を入れるサイト', () => {
     chrome.events.installed.emit();
     await settled();
     expect(chrome.matches()).toEqual([]);
+    expect(chrome.injected).toEqual([]);
+  });
+
+  it('ブラウザーが拡張を読み込み直す間に開いたページにも入れる', async () => {
+    chrome.events.installed.emit();
+    await settled();
+    expect(chrome.injected).toEqual([{ target: { tabId: 7 }, files: ['content.js'] }]);
   });
 
   it('許したサイトにだけ入れ、開いているページにもすぐに入れる。やめたら外す', async () => {
@@ -157,7 +184,7 @@ describe('content.js を入れるサイト', () => {
     await Promise.all(chrome.events.added.emit({ origins: [other] }));
     await settled();
     expect(chrome.matches()).toEqual([[`${site}/*`, other]]);
-    expect(chrome.injected).toEqual([{ target: { tabId: 7 }, files: ['content.js'] }]);
+    expect(chrome.injected.at(-1)).toEqual({ target: { tabId: 7 }, files: ['content.js'] });
     chrome.allow(`${site}/*`);
     chrome.events.removed.emit({ origins: [other] });
     await settled();

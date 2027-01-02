@@ -2,7 +2,6 @@
 // 標準入力から 1 件受け、標準出力に答えて終わる。常駐しない。
 // 利用者の PC に入れたものを直すのは難しいので、ここと拡張では中身を判断せず、依頼の状態は knowledge に任せる
 
-import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as tls from 'node:tls';
@@ -14,13 +13,13 @@ const TIME_LIMIT_MS = 10 * 60 * 1000;
 /** Native Messaging の 1 件。長さ（4 バイト。CPU の並びだが、Chrome の動く CPU はどれもリトルエンディアン）と JSON */
 async function receive() {
   let bytes = Buffer.alloc(0);
-  while (bytes.length < 4 || bytes.length < 4 + bytes.readUInt32LE(0)) {
-    const chunk = process.stdin.read();
-    if (chunk) bytes = Buffer.concat([bytes, chunk]);
-    else await Promise.race([once(process.stdin, 'readable'), once(process.stdin, 'end')]);
-    if (!chunk && process.stdin.readableEnded) process.exit(0);
+  // 受けたあとも、標準入力が閉じるのを見張るので、閉じない
+  for await (const chunk of process.stdin.iterator({ destroyOnReturn: false })) {
+    bytes = Buffer.concat([bytes, chunk]);
+    const end = bytes.length < 4 ? Number.POSITIVE_INFINITY : 4 + bytes.readUInt32LE(0);
+    if (bytes.length >= end) return JSON.parse(bytes.toString('utf8', 4, end));
   }
-  return JSON.parse(bytes.toString('utf8', 4, 4 + bytes.readUInt32LE(0)));
+  process.exit(0);
 }
 
 const config = JSON.parse(readFileSync(join(import.meta.dirname, 'config.json'), 'utf8'));

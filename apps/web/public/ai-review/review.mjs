@@ -7,23 +7,12 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { AGENTS, promptFor } from './agents.mjs';
 import { find, run } from './cli.mjs';
+import { isSite, PROTOCOL } from './extension/shared.mjs';
 
-/** 拡張との約束の版。形を変えたら、extension/host.js と一緒に上げる */
-const PROTOCOL = 1;
 /** knowledge に届かなかったときに、もう一度送る回数。待った結果を、一時の切断で捨てない */
 const ATTEMPTS = 3;
 
 const trouble = (kind) => ({ ok: false, trouble: kind });
-
-/** 入れたときに登録した knowledge か。暗号化しない HTTP では、秘密の値と原稿が途中で読めるので、手元で動かすものだけを通す */
-function allowed(origin, origins) {
-  if (!origins.includes(origin) || !URL.canParse(origin)) return false;
-  const { protocol, hostname } = new URL(origin);
-  return (
-    protocol === 'https:' ||
-    (protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(hostname))
-  );
-}
 
 /** 原稿を CLI に読ませた結果。CLI の失敗はすべて、書き手に見せる種類にする */
 async function ask({ agent, ...manuscript }, signal) {
@@ -86,12 +75,14 @@ async function review(origin, { reviewId, secret }, signal) {
 /** 拡張から受けた 1 件への答え。config は install.mjs が書いたもの。signal で止めると、CLI を止めて失敗を届ける */
 export async function answer({ protocol, origin, ask: asked }, { origins }, signal) {
   if (protocol !== PROTOCOL) return trouble('host_outdated');
-  if (!allowed(origin, origins)) return trouble('origin_refused');
+  // 入れたときに登録した knowledge だけを通す
+  if (!origins.includes(origin) || !isSite(origin)) return trouble('origin_refused');
   if (asked?.type === 'agents') {
     return {
       ok: true,
-      agents: Object.entries(AGENTS).map(([agent, { command }]) => ({
+      agents: Object.entries(AGENTS).map(([agent, { name, command }]) => ({
         agent,
+        name,
         installed: find(command) !== null,
       })),
     };

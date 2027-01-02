@@ -109,9 +109,9 @@ it('入れると、ブラウザーから起動でき、入れたときの PATH �
     answer: {
       ok: true,
       agents: [
-        { agent: 'claude_code', installed: true },
-        { agent: 'codex', installed: false },
-        { agent: 'copilot', installed: false },
+        { agent: 'claude_code', name: 'Claude Code', installed: true },
+        { agent: 'codex', name: 'Codex CLI', installed: false },
+        { agent: 'copilot', name: 'GitHub Copilot CLI', installed: false },
       ],
     },
     errors: '',
@@ -259,7 +259,6 @@ describe('OS ごとの登録', () => {
   type Registration = {
     files: { path: string; text: string; mode?: number }[];
     commands: string[][];
-    gone: string[];
     undo: string[][];
   };
   const load = async (): Promise<{
@@ -275,7 +274,7 @@ describe('OS ごとの登録', () => {
     const { registration } = await load();
     const env = { LOCALAPPDATA: 'C:\\Users\\山田 100%\\AppData\\Local' };
     const home = `${env.LOCALAPPDATA}\\knowledge-ai-review`;
-    const { files, commands, gone, undo } = registration('win32', env, {
+    const { files, commands, undo } = registration('win32', env, {
       node: 'C:\\Users\\山田 100%\\node\\node.exe',
       key,
     });
@@ -301,7 +300,6 @@ describe('OS ごとの登録', () => {
       ]),
     );
     expect(undo).toEqual(places.map((place) => ['reg', 'delete', place, '/f']));
-    expect(gone).toEqual([]);
   });
 
   it('macOS では、Chrome と Edge の決まった場所に書く', async () => {

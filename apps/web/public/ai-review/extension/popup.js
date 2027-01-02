@@ -1,13 +1,13 @@
 // 拡張の画面。開いているサイトで使うかと、ふだん頼む AI を選び、連携プログラムにつながるかを見せる
 import { askHost } from './host.js';
-import { isSite, patternOf } from './sender.js';
+import { patternOf } from './sender.js';
+import { isSite } from './shared.mjs';
 
 const { locale } = await (await fetch('config.json')).json();
 /** 言語は、ZIP を作った画面と同じにする */
 const say = (ja, en) => (locale === 'ja' ? ja : en);
 const at = (id) => document.getElementById(id);
 
-const NAMES = { claude_code: 'Claude Code', codex: 'Codex CLI', copilot: 'GitHub Copilot CLI' };
 const TROUBLES = {
   host_missing: say(
     '連携プログラムが見つかりません。ダウンロードした ZIP を展開し、そのフォルダーで node install.mjs を実行してください。',
@@ -29,7 +29,7 @@ const TROUBLES = {
 
 /** ふだん頼む AI の選択。入っている CLI だけを並べる */
 async function choose(agents) {
-  const installed = agents.filter((agent) => agent.installed).map(({ agent }) => agent);
+  const installed = agents.filter((agent) => agent.installed);
   if (installed.length === 0) {
     at('status').textContent = say(
       'Claude Code・Codex CLI・GitHub Copilot CLI のどれも見つかりません。どれかをインストールしてログインし、node install.mjs をもう一度実行してください。',
@@ -44,7 +44,7 @@ async function choose(agents) {
   const { preferred } = await chrome.storage.local.get('preferred');
   const select = at('preferred');
   select.replaceChildren(
-    ...installed.map((agent) => new Option(NAMES[agent], agent, false, agent === preferred)),
+    ...installed.map(({ agent, name }) => new Option(name, agent, false, agent === preferred)),
   );
   select.onchange = () => chrome.storage.local.set({ preferred: select.value });
   at('choice').hidden = false;

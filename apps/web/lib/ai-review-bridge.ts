@@ -45,10 +45,18 @@ const ASKS = {
     // 依頼の期限と同じ。これより後に届く答えには、もう意味がない
     limit: 15 * 60_000,
   },
+  /** 動いているレビューの CLI を止める。依頼の取り消しは、knowledge に別に頼む */
+  stop: {
+    answer: z.union([z.object({ ok: z.literal(true) }), refused]),
+    limit: 3_000,
+  },
 };
 
 type Ask =
-  { type: 'hello' } | { type: 'agents' } | { type: 'review'; reviewId: string; secret: string };
+  | { type: 'hello' }
+  | { type: 'agents' }
+  | { type: 'review'; reviewId: string; secret: string }
+  | { type: 'stop'; reviewId: string };
 type Answer<T extends Ask['type']> = z.infer<(typeof ASKS)[T]['answer']>;
 
 /** 答えと頼みを結ぶ番号。ページの中で重ならなければよい */

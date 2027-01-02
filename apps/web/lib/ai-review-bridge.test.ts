@@ -33,6 +33,7 @@ it('続けて頼んでも、答えを取り違えない', async () => {
 it.each([
   ['hello', { type: 'hello' }, 3_000],
   ['agents', { type: 'agents' }, 15_000],
+  ['stop', { type: 'stop', reviewId: 'r1' }, 3_000],
   // 連携プログラムは 10 分で CLI を止める。それより長く待つ
   ['review', { type: 'review', reviewId: 'r1', secret: 's1' }, 15 * 60_000],
 ] as const)('%s は、決めた時間が過ぎるまで答えを待つ', async (_, ask, limit) => {

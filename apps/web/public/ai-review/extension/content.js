@@ -1,5 +1,5 @@
 // 画面の頼み（postMessage）を拡張に渡し、答えを画面に返す。画面との約束は apps/web/lib/ai-review-bridge.ts
-// 許しをやめてからもう一度許すと、同じページに 2 度入る。2 つが答えると、レビューが 2 つ動く
+// 登録からと、開いているページへの差し込みとで、同じページに 2 度入ることがある。2 つが答えると、レビューが 2 つ動く
 if (!globalThis.knowledgeAiReview) {
   globalThis.knowledgeAiReview = true;
   addEventListener('message', async ({ source, origin, data }) => {

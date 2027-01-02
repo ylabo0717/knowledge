@@ -1,12 +1,20 @@
+import { reviewAgent, reviewResult } from '@knowledge/contract';
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
+import { expect, it } from 'vitest';
+import type { z } from 'zod';
 
 type Output = { code: number; stdout: string; stderr: string };
-type Agent = 'claude_code' | 'codex' | 'copilot';
+type Agent = z.infer<typeof reviewAgent>;
 // 利用者の PC で動く、型のないスクリプト。道を変数にして、型検査に中を読ませない
 const script = '../public/ai-review/agents.mjs';
 const { AGENTS }: { AGENTS: Record<Agent, { read(output: Output): unknown }> } = await import(
   script
 );
+
+// 配ったものは契約を読み込めないので、写しがずれたらここで落とす
+it('頼める AI は、契約にあるものと同じ', () => {
+  expect(Object.keys(AGENTS)).toEqual(reviewAgent.options);
+});
 
 const line = (value: unknown) => `${JSON.stringify(value)}\n`;
 
@@ -166,7 +174,10 @@ oracleProperty({
       observe('結果', String(error));
     }
   },
-  check: (_, trace, expected) => differs('結果', '届ける結果', trace[0]?.value, expected) ?? pass,
+  check: (_, trace, expected) =>
+    differs('結果', '届ける結果', trace[0]?.value, expected) ??
+    differs('結果', 'API が受け取る形', reviewResult.safeParse(trace[0]?.value).success, true) ??
+    pass,
   calibrations: [
     {
       name: '読めない答えを「指摘なし」にする',

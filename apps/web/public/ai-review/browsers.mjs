@@ -1,9 +1,7 @@
 // ブラウザーに連携プログラムを知らせる方法。OS ごとの違いを、書くファイルと動かすコマンドの一覧にして返す（ここでは何も変えない）
 import { createHash } from 'node:crypto';
 import { posix, win32 } from 'node:path';
-
-/** 拡張から呼ぶ名前。extension/host.js と合わせる */
-const NAME = 'knowledge.ai_review';
+import { HOST_NAME } from './extension/shared.mjs';
 
 /** Chrome と Edge（Linux では Chromium も）が、連携プログラムの登録を読む所 */
 const PLACES = {
@@ -17,7 +15,7 @@ const PLACES = {
     ),
   win32: () =>
     ['Google\\Chrome', 'Microsoft\\Edge'].map(
-      (browser) => `HKCU\\Software\\${browser}\\NativeMessagingHosts\\${NAME}`,
+      (browser) => `HKCU\\Software\\${browser}\\NativeMessagingHosts\\${HOST_NAME}`,
     ),
 };
 
@@ -37,7 +35,7 @@ function extensionId(key) {
 }
 
 /**
- * 登録に要るファイル（files）とコマンド（commands）、登録を消すときに消すファイル（gone）とコマンド（undo）。
+ * 登録に要るファイル（files）とコマンド（commands）、登録を消すときのコマンド（undo）。ファイルは、消せば登録も消える。
  * node は、画面から起動したブラウザーの PATH にないことが多いので、いま動かしている Node.js の絶対パスで起動する
  */
 export function registration(platform, env, { node, key }) {
@@ -46,7 +44,7 @@ export function registration(platform, env, { node, key }) {
   const manifest = (path) =>
     JSON.stringify(
       {
-        name: NAME,
+        name: HOST_NAME,
         description: 'knowledge AI review',
         path,
         type: 'stdio',
@@ -71,13 +69,11 @@ export function registration(platform, env, { node, key }) {
         'reg',
         ...['add', place, '/ve', '/t', 'REG_SZ', '/d', path, '/f'],
       ]),
-      gone: [],
       undo: places.map((place) => ['reg', 'delete', place, '/f']),
     };
   }
   const starter = posix.join(home, 'host.sh');
   const quoted = (path) => `'${path.replaceAll("'", "'\\''")}'`;
-  const registered = places.map((place) => posix.join(place, `${NAME}.json`));
   return {
     files: [
       {
@@ -85,10 +81,12 @@ export function registration(platform, env, { node, key }) {
         text: `#!/bin/sh\nexec ${quoted(node)} ${quoted(posix.join(home, 'host.mjs'))}\n`,
         mode: 0o700,
       },
-      ...registered.map((path) => ({ path, text: manifest(starter) })),
+      ...places.map((place) => ({
+        path: posix.join(place, `${HOST_NAME}.json`),
+        text: manifest(starter),
+      })),
     ],
     commands: [],
-    gone: registered,
     undo: [],
   };
 }

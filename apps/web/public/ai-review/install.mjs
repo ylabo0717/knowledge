@@ -57,7 +57,7 @@ const key =
   generateKeyPairSync('rsa', { modulusLength: 2048 })
     .publicKey.export({ type: 'spki', format: 'der' })
     .toString('base64');
-const { files, commands, gone, undo } = registration(process.platform, process.env, {
+const { files, commands, undo } = registration(process.platform, process.env, {
   node: process.execPath,
   key,
 });
@@ -65,7 +65,9 @@ const { files, commands, gone, undo } = registration(process.platform, process.e
 if (process.argv.includes('--uninstall')) {
   // 登録がもうなくても、残りを消す
   for (const [command, ...args] of undo) spawnSync(command, args, { stdio: 'ignore' });
-  for (const path of [...gone, home]) rmSync(path, { recursive: true, force: true });
+  for (const path of [...files.map(({ path }) => path), home]) {
+    rmSync(path, { recursive: true, force: true });
+  }
   console.log(
     say(
       '連携プログラムを削除しました。拡張機能は、ブラウザーの拡張機能の一覧から削除してください。',
@@ -113,9 +115,10 @@ for (const [command, ...args] of commands) {
   }
 }
 
-const NAMES = { claude_code: 'Claude Code', codex: 'Codex CLI', copilot: 'GitHub Copilot CLI' };
-const found = Object.entries(AGENTS).filter(([, { command }]) => find(command));
-const names = found.map(([agent]) => NAMES[agent]).join(say('、', ', '));
+const names = Object.values(AGENTS)
+  .filter(({ command }) => find(command))
+  .map(({ name }) => name)
+  .join(say('、', ', '));
 // 「.」で始まるフォルダーは、macOS の選ぶ画面に出ない
 const paste =
   process.platform === 'darwin'

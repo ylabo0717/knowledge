@@ -7,33 +7,34 @@ const ASKS = {
   hello: { type: 'hello' },
   agents: { type: 'agents' },
   review: { type: 'review', reviewId: 'r1', secret: 's1' },
+  stop: { type: 'stop', reviewId: 'r1' },
 } as const;
 type Kind = keyof typeof ASKS;
 
 /** 届く答えと、それを受け取ってよい頼み */
 const ANSWERS: { name: string; given: unknown; fits: Kind[] }[] = [
-  { name: '約束の版', given: { ok: true, protocol: 1 }, fits: ['hello', 'review'] },
+  { name: '約束の版', given: { ok: true, protocol: 1 }, fits: ['hello', 'review', 'stop'] },
   {
     name: 'CLI の一覧',
     given: { ok: true, agents: [{ agent: 'codex', installed: true }], preferred: 'codex' },
-    fits: ['agents', 'review'],
+    fits: ['agents', 'review', 'stop'],
   },
   {
     name: 'CLI が 1 つもない一覧',
     given: { ok: true, agents: [], preferred: null },
-    fits: ['agents', 'review'],
+    fits: ['agents', 'review', 'stop'],
   },
-  { name: '済んだ', given: { ok: true }, fits: ['review'] },
+  { name: '済んだ', given: { ok: true }, fits: ['review', 'stop'] },
   ...['host_missing', 'host_outdated', 'origin_refused', 'host_failed'].map((trouble) => ({
     name: trouble,
     given: { ok: false, trouble },
-    fits: ['hello', 'agents', 'review'] as Kind[],
+    fits: ['hello', 'agents', 'review', 'stop'] as Kind[],
   })),
   { name: '知らないわけ', given: { ok: false, trouble: 'other' }, fits: [] },
   {
     name: '知らない CLI',
     given: { ok: true, agents: [{ agent: 'other', installed: true }], preferred: null },
-    fits: ['review'],
+    fits: ['review', 'stop'],
   },
   { name: '答えがない（画面の頼みそのもの）', given: undefined, fits: [] },
   { name: '空', given: null, fits: [] },
@@ -138,5 +139,5 @@ oracleProperty({
 /** 約束にある欄だけを渡す（足された欄に、画面が頼らないようにする） */
 function known(kind: Kind, given: unknown) {
   const answer = given as { ok: boolean };
-  return kind === 'review' && answer.ok ? { ok: true } : given;
+  return (kind === 'review' || kind === 'stop') && answer.ok ? { ok: true } : given;
 }

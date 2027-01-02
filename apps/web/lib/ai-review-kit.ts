@@ -12,6 +12,7 @@ const FILES = [
   'extension/popup.html',
   'extension/popup.js',
   'extension/sender.js',
+  'extension/shared.mjs',
   'host.mjs',
   'install.mjs',
   'review.mjs',

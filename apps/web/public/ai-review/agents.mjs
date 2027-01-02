@@ -149,12 +149,14 @@ const eventsIn = (stdout) =>
 
 /**
  * 依頼できる CLI。
+ * - name: 利用者に見せる名前
  * - command: PATH から探す名前
  * - prepare: 引数と、足す環境変数を決める。folder は、この依頼のあとに消すフォルダー。run は、同じ CLI を別の引数で動かして標準出力を返す
  * - read: 終わった CLI の出力から、結果か失敗の種類を決める
  */
 export const AGENTS = {
   claude_code: {
+    name: 'Claude Code',
     command: 'claude',
     async prepare() {
       return {
@@ -187,6 +189,7 @@ export const AGENTS = {
     },
   },
   codex: {
+    name: 'Codex CLI',
     command: 'codex',
     async prepare({ folder, run }) {
       // AGENTS.md・フック・スキルを読ませず、~/.codex に残る記録（ログの DB）に原稿を書かせないよう、ログインだけを置いた別の置き場所で動かす。
@@ -269,6 +272,7 @@ export const AGENTS = {
     },
   },
   copilot: {
+    name: 'GitHub Copilot CLI',
     command: 'copilot',
     async prepare({ folder }) {
       // 指示ファイル・フック・MCP を読ませず、~/.copilot に残る会話の記録に原稿を書かせないよう、ログインの記録だけを写した置き場所で動かす。
