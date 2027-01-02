@@ -4,6 +4,7 @@ import type {
   ContentSummary,
   DayRange,
   NoteReception,
+  PersonAct,
   PublishCheckOutcome,
   ReadCounts,
   Registration,
@@ -14,8 +15,17 @@ import type {
   UsageOverlap,
   UsageStatsRepository,
   UsageUnit,
+  VisitSource,
 } from '@knowledge/core';
-import { NOTE_FOLLOW_DAYS, QUEST_GAP_MINUTES, RECENT_DAYS, WELL_READ_BY } from '@knowledge/core';
+import {
+  NOTE_FOLLOW_DAYS,
+  QUEST_GAP_MINUTES,
+  RECENT_DAYS,
+  VISIT_GAP_MINUTES,
+  VISIT_SETTLE_MINUTES,
+  VISIT_SOURCES,
+  WELL_READ_BY,
+} from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
 import { and, asc, count, desc, eq, gte, inArray, lt, ne, type SQL, sql } from 'drizzle-orm';
 
@@ -68,7 +78,7 @@ const quests = ({ from, to }: DayRange) => sql`(
       ${SAME_WORD} as word,
       (s.detail ->> 'results')::int as results, o.at as opened_at,
       s.created_at - lag(s.created_at) over (partition by s.user_id, s.day order by s.created_at)
-        <= ${QUEST_GAP_MINUTES} * interval '1 minute' as continued
+        <= ${minutes(QUEST_GAP_MINUTES)} as continued
     from usage_events s left join opened o on o.search_id = s.id
     where s.kind = 'search' and s.channel = 'web' and s.user_id is not null
       and s.day between ${from} and ${to}
@@ -116,14 +126,15 @@ const OPENED_OTHERS = sql`usage_events e left join notes n on n.id = e.note_id
   where e.kind = 'note_open' and e.user_id is not null and ${NOTE_AUTHOR} is distinct from e.user_id`;
 
 /**
- * 機能を使った記録。user_id と created_at を持つ。取り消したものは行が残らない。
+ * 機能を使った記録。user_id と created_at を持つ。取り消したものと、削除したコメントは含めない。
  * タグは、タグを付けたノートの版を作った日を、今日のメモは、日付を指定してノートを作った日を、使った日とする
  */
 const FEATURE_USES: Record<UsageFeature, SQL> = {
   like: sql`select user_id, created_at from likes
     union all select user_id, created_at from comment_likes`,
   bookmark: sql`select user_id, created_at from bookmarks`,
-  comment: sql`select author_id, created_at from comments where author_type = 'human'`,
+  comment: sql`select author_id, created_at from comments
+    where author_type = 'human' and deleted_at is null`,
   follow: sql`select user_id, created_at from tag_follows where not muted
     union all select user_id, created_at from author_follows where not muted`,
   attachment: sql`select uploader_id, created_at from attachments`,
@@ -133,6 +144,44 @@ const FEATURE_USES: Record<UsageFeature, SQL> = {
     where created_by_type = 'human' and created_as_daily_note`,
   ai: sql`select author_id, created_at from note_revisions where author_type = 'agent'`,
 };
+
+/** 使ったとみなす記録。つまずきと公開の確認だけでは、使ったことにしない */
+const USING = sql`kind in ('visit', 'search', 'search_open', 'note_open')`;
+
+const minutes = (n: number) => sql`${n} * interval '1 minute'`;
+
+/**
+ * range にこのサービスを開いたことのうち、数えるもの（VISIT_GAP_MINUTES・VISIT_SETTLE_MINUTES）。1 回 1 行で、user_id・day・source を持つ。
+ * 日をまたいで使い続けた分を見分けられるよう、前の日の記録から見る
+ */
+const visits = ({ from, to }: DayRange) => sql`(
+  select user_id, day, source from (
+    select user_id, day, kind, detail ->> 'from' as source,
+      created_at - lag(created_at) over (partition by user_id, kind order by created_at, id)
+        <= ${minutes(VISIT_GAP_MINUTES)} as reopened,
+      count(*) over (partition by user_id order by created_at
+        range between ${minutes(VISIT_GAP_MINUTES)} preceding
+          and ${minutes(VISIT_SETTLE_MINUTES)} preceding) > 0 as continued
+    from usage_events
+    where user_id is not null and channel = 'web' and ${USING}
+      and day between ${from}::date - 1 and ${to}::date
+  ) e
+  where kind = 'visit' and day >= ${from}::date
+    and (source <> 'direct' or (reopened is not true and not continued))
+)`;
+
+/** 「使った日」の、きっかけごとに開いた回数の列 */
+const VISIT_COLUMNS: Record<VisitSource, SQL> = {
+  direct: sql`direct_visits`,
+  mail: sql`mail_visits`,
+  link: sql`link_visits`,
+};
+
+/** きっかけごとに開いた回数の合計を、きっかけの名前の列で返す */
+const VISIT_SUMS = sql.join(
+  VISIT_SOURCES.map((from) => sql`sum(${VISIT_COLUMNS[from]})::int as ${sql.identifier(from)}`),
+  sql`, `,
+);
 
 /** 公開中の公開ノート（記事の統計で数えるもの） */
 const PUBLISHED_NOTES = sql`select id, ${NOTE_AUTHOR} as author_id, published_revision_id from notes n
@@ -213,23 +262,27 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
     const during = duringDays({ from, to });
     /** 日時の列を持つ表から、したことを 1 件 1 行にする */
     const acted = (table: string, user: string, at = sql`created_at`) =>
-      sql`select ${sql.raw(user)}, ${tokyoDay(at)}, 0, 0, 0, 0 from ${sql.raw(table)} where ${during(at)}`;
+      sql`select ${sql.raw(user)}, ${tokyoDay(at)}, 0, 0, 0, 0, null from ${sql.raw(table)} where ${during(at)}`;
     await this.db.transaction(async (tx) => {
       await tx.execute(sql`delete from user_active_days where day between ${from} and ${to}`);
       await tx.execute(sql`
-        insert into user_active_days (user_id, day, reads, published, quests, found)
-        select user_id, day, sum(reads), sum(published), sum(quests), sum(found)
+        insert into user_active_days (user_id, day, reads, published, quests, found,
+          direct_visits, mail_visits, link_visits)
+        select user_id, day, sum(reads), sum(published), sum(quests), sum(found),
+          count(*) filter (where visited = 'direct'), count(*) filter (where visited = 'mail'),
+          count(*) filter (where visited = 'link')
         from (
           select viewer_id as user_id, day, (channel = 'web')::int as reads, 0 as published,
-            0 as quests, 0 as found
+            0 as quests, 0 as found, null as visited
           from note_views where day between ${from} and ${to}
           union all
-          select user_id, day, 0, 0, 0, 0 from usage_events
-          where day between ${from} and ${to} and user_id is not null
-            and kind in ('visit', 'search', 'search_open', 'note_open')
+          select user_id, day, 0, 0, 0, 0, null from usage_events
+          where day between ${from} and ${to} and user_id is not null and ${USING}
           union all
-          select user_id, day, 0, 0, 1, (outcome in ('direct', 'retried'))::int
+          select user_id, day, 0, 0, 1, (outcome in ('direct', 'retried'))::int, null
           from ${quests({ from, to })} q
+          union all
+          select user_id, day, 0, 0, 0, 0, source from ${visits({ from, to })} v
           union all ${acted('note_revisions', 'author_id')}
           union all ${acted('likes', 'user_id')}
           union all ${acted('comment_likes', 'user_id')}
@@ -237,13 +290,15 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
           union all ${acted('comments', 'author_id')}
           union all
           -- あとで非公開にしても、見せた日の数は変えない（集計し直すのは直近の日だけなので、変えると作り直した日で数が違う）
-          select ${NOTE_AUTHOR}, ${tokyoDay(sql`first_shared_at`)}, 0, 1, 0, 0
+          select ${NOTE_AUTHOR}, ${tokyoDay(sql`first_shared_at`)}, 0, 1, 0, 0, null
           from notes n where ${during(sql`first_shared_at`)}
         ) acts
         group by user_id, day
         on conflict (user_id, day) do update
           set reads = excluded.reads, published = excluded.published,
-            quests = excluded.quests, found = excluded.found`);
+            quests = excluded.quests, found = excluded.found,
+            direct_visits = excluded.direct_visits, mail_visits = excluded.mail_visits,
+            link_visits = excluded.link_visits`);
     });
   }
 
@@ -389,6 +444,49 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
       .groupBy(userActiveDays.userId);
   }
 
+  async actors({ from, to }: DayRange) {
+    const day = tokyoDay(sql`created_at`);
+    const uses = (['like', 'comment', 'bookmark'] as const).map(
+      (act) =>
+        sql`select ${act}, user_id, ${day} from (${FEATURE_USES[act]}) u(user_id, created_at)`,
+    );
+    const rows = await this.db.execute<{ userId: string; act: PersonAct; during: boolean }>(sql`
+      select act, user_id as "userId", bool_or(day >= ${from}) as during from (
+        select 'read', user_id, day from user_active_days where reads > 0
+        -- 期間の中は、上の数字と同じ「使った日」で数える。期間か記録の始まりより前は、ノートに残っている
+        union all select 'publish', user_id, day from user_active_days where published > 0
+        union all select 'publish', s.* from (${SHARED_DAYS}) s(user_id, day) where s.day < ${from}
+          or s.day < (select min(day) from user_active_days)
+        union all ${sql.join(uses, sql` union all `)}
+      ) a(act, user_id, day)
+      where day <= ${to} group by act, user_id`);
+    return rows.map((row) => ({ ...row }));
+  }
+
+  async visitors(range: DayRange) {
+    const rows = await this.db.execute<{ userId: string } & Record<VisitSource, number>>(sql`
+      select user_id as "userId", ${VISIT_SUMS} from user_active_days
+      where day between ${range.from} and ${range.to}
+        and direct_visits + mail_visits + link_visits > 0
+      group by user_id`);
+    return rows.map((row) => ({ ...row }));
+  }
+
+  async visitCounts(unit: UsageUnit, range: DayRange) {
+    const rows = await this.db.execute<{ period: string } & Record<VisitSource, number>>(sql`
+      select ${periodOf(unit, sql`day`)}::text as period, ${VISIT_SUMS}
+      from user_active_days where day between ${range.from} and ${range.to}
+      group by 1`);
+    return new Map(rows.map(({ period, ...counts }) => [period, { ...counts }]));
+  }
+
+  async firstVisitDay(): Promise<string | null> {
+    const [first] = await this.db.execute<{ day: string | null }>(sql`
+      select min(day)::text as day from user_active_days
+      where direct_visits + mail_visits + link_visits > 0`);
+    return first?.day ?? null;
+  }
+
   async searches(range: DayRange, limit: number): Promise<SearchSummary> {
     // 探しものをまとめるのが重いので、1 回だけまとめて、そこから 3 つを数える
     const [found] = await this.db.execute<{ [K in keyof SearchSummary]: SearchSummary[K] }>(sql`
@@ -526,10 +624,11 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
 
   async activeDays(userIds: string[], since: string): Promise<ActiveDay[]> {
     if (userIds.length === 0) return [];
+    const { userId, day, reads, published, quests, found } = userActiveDays;
     return this.db
-      .select()
+      .select({ userId, day, reads, published, quests, found })
       .from(userActiveDays)
-      .where(and(inArray(userActiveDays.userId, userIds), gte(userActiveDays.day, since)));
+      .where(and(inArray(userId, userIds), gte(day, since)));
   }
 
   async content(range: DayRange, limit: number): Promise<ContentSummary> {

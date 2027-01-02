@@ -3894,6 +3894,8 @@ const USAGE_METRICS = {
   published_notes: '新しく公開したノートの数（value）。公開し直しは数えない',
   likes:
     'いま公開中の記事に、書いた人のほかの人が付けたいいねの数（value）。取り消したものは数えない',
+  visits:
+    'このサービスを開いた回数を、きっかけごとに数えたもの。mail は通知メールのリンク、link はほかのサイトのリンク、direct はそれ以外（ブラウザーで自分で開いた分のほか、アプリのリンクなど、どこから来たか分からないものも入る）。サイトか記事を開くか検索してから 30 分以内に開き直した direct は数えない（書き続けた時間は見ない）。recordedSince は、きっかけを記録し始めた日',
   viewing_time:
     'ほかの人の記事を 1 回開いて見ていた秒数の平均（value）。of は開いた回数。開いていなければ value は null',
   publish_checks:
@@ -3991,6 +3993,17 @@ export const usageSeries = z.discriminatedUnion('metric', [
     metric: z.literal('quests'),
     ...seriesCommon,
     points: z.array(usagePeriod.extend(questCounts)),
+  }),
+  z.object({
+    metric: z.literal('visits'),
+    ...seriesCommon,
+    points: z.array(
+      usagePeriod.extend({
+        direct: z.number().int(),
+        mail: z.number().int(),
+        link: z.number().int(),
+      }),
+    ),
   }),
   z.object({
     metric: z.literal('reads'),
@@ -4173,6 +4186,45 @@ export const usageReading = dayRange.extend({
   stumbles: stumbleSummary,
   /** 読んだあとの機能を使った人 */
   features: featureUse(['like', 'bookmark', 'comment', 'follow']),
+});
+
+/** 人の内訳と、開いたきっかけ（GET /usage/people） */
+export const usagePeople = dayRange.extend({
+  recordedSince,
+  /** 数えた人。to までに登録していて、無効でない人 */
+  people: z.number().int(),
+  /** 期間に使った人を、1 人 1 つに分けたもの。足すと使った人の数になる */
+  used: z.object({
+    /** ノートを新しく公開した人。ほかの人のノートを読んだ人も含む */
+    published: z.number().int(),
+    /** ほかの人のノートを読んだが、公開はしていない人 */
+    readOnly: z.number().int(),
+    /** どちらもしていない人（開いただけ、探しただけなど） */
+    neither: z.number().int(),
+  }),
+  /** 行いごとに、people を 3 つに分けたもの */
+  acts: z.array(
+    z.object({
+      act: z.enum(['read', 'publish', 'like', 'comment', 'bookmark']),
+      /** 期間にした人 */
+      during: z.number().int(),
+      /** 期間より前にだけした人 */
+      before: z.number().int(),
+      /** to までに一度もしていない人 */
+      never: z.number().int(),
+    }),
+  ),
+  /** このサービスを開いたきっかけ。数え方は指標 visits と同じ */
+  visits: z.object({
+    /** きっかけの記録が残っている、いちばん古い日。1 つもなければ null */
+    recordedSince: calendarDay.nullable(),
+    /** きっかけごとの、開いた人（people）と回数（count）。1 人がいくつものきっかけに入る */
+    sources: z.array(
+      z.object({ from: visitSource, people: z.number().int(), count: z.number().int() }),
+    ),
+    /** 通知メールからだけ開いた人 */
+    mailOnly: z.number().int(),
+  }),
 });
 
 /** ノートの数を、countBin の区切りで分けたもの */
@@ -7414,6 +7466,18 @@ export const contract = {
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
       .input(z.object({ from: dayInput.optional(), to: dayInput.optional() }))
       .output(usageDistribution),
+
+    people: usageReader
+      .route({
+        method: 'GET',
+        path: '/usage/people',
+        summary: '使った人の内訳と、開いたきっかけ',
+        description: `使った人を、公開した・読んだだけ・どちらもしていない、に分けた人数（used）、読む・公開・いいね・コメント・ブックマークを、期間にした人・前にだけした人・したことがない人の数（acts）、このサービスを開いたきっかけごとの人数と回数（visits）を返す。取り消したもの・削除したコメントと、recordedSince より前に読んだことは、したことに入らない。公開はそれより前も入る。無効にした人は数えない。だれがどこに入るかは返さない。${RECENT_RANGE}${USAGE_READER}`,
+        tags: ['usage'],
+      })
+      .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
+      .input(z.object({ from: dayInput.optional(), to: dayInput.optional() }))
+      .output(usagePeople),
 
     retention: usageReader
       .route({

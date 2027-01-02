@@ -1,7 +1,7 @@
 import { rollupDays, shiftDay } from '../domain/insights.js';
 import type { Viewer } from '../domain/note.js';
 import { tagKeyText } from '../domain/tag.js';
-import type { UsageEntrance } from '../domain/usage.js';
+import type { UsageEntrance, VisitSource } from '../domain/usage.js';
 import {
   COHORT_FOLLOW_MONTHS,
   COHORT_MONTHS,
@@ -75,7 +75,7 @@ export type UsageSeries = {
   unit: UsageUnit;
   /**
    * 残っている記録のいちばん古い日（記録を始めた日か、保存期間の始まり）。KEPT_WITH_NOTES の指標では、初めてノートを見せた日が
-   * それより古ければその日。これより前の期間は返さない。まだ何も記録がなければ null
+   * それより古ければその日、visits では、きっかけを記録し始めた日。これより前の期間は返さない。まだ何も記録がなければ null
    */
   recordedSince: string | null;
   /** 続けて前と後の期間を読むときの to。前の記録がないか、後の期間がまだ来ていなければ null */
@@ -88,6 +88,8 @@ export type UsageSeries = {
   | { metric: 'frequency'; points: UsagePoint<UsageFrequency>[] }
   /** 画面での探しものの数と、そのうち見つかった数 */
   | { metric: 'quests'; points: UsagePoint<{ quests: number; found: number }>[] }
+  /** このサービスを開いた回数を、きっかけごとに */
+  | { metric: 'visits'; points: UsagePoint<Record<VisitSource, number>>[] }
   /** 記事が読まれた数 */
   | {
       metric: 'reads';
@@ -151,11 +153,14 @@ export async function getUsageSeries(
   if (!canReadUsage(viewer)) return 'forbidden';
   const { metric, unit } = query;
   const today = tokyoDay(deps.clock.now());
-  const since = [
-    (await deps.stats.activeRange())?.from,
-    KEPT_WITH_NOTES.has(metric) ? await deps.stats.firstSharedDay() : null,
-  ].filter((day) => day != null);
-  const recordedSince = since.toSorted()[0] ?? null;
+  const since =
+    metric === 'visits'
+      ? [await deps.stats.firstVisitDay()]
+      : [
+          (await deps.stats.activeRange())?.from,
+          KEPT_WITH_NOTES.has(metric) ? await deps.stats.firstSharedDay() : null,
+        ];
+  const recordedSince = since.filter((day) => day != null).toSorted()[0] ?? null;
   const none = { unit, recordedSince, previousTo: null, nextTo: null };
   if (recordedSince === null) return { ...none, metric, points: [] };
   const to = earlierDay(query.to ?? today, today);
@@ -207,6 +212,17 @@ export async function getUsageSeries(
       metric,
       points: periods.map((period) =>
         point(period, counts.get(period.from) ?? { quests: 0, found: 0 }),
+      ),
+    };
+  }
+
+  if (metric === 'visits') {
+    const counts = await deps.stats.visitCounts(unit, { from: first.from, to: last.to });
+    return {
+      ...base,
+      metric,
+      points: periods.map((period) =>
+        point(period, counts.get(period.from) ?? { direct: 0, mail: 0, link: 0 }),
       ),
     };
   }

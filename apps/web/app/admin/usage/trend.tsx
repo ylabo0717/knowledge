@@ -117,6 +117,9 @@ function Chart({ trend, series, range }: TrendData & { trend: Trend }) {
             series.points.map((p) => p.notes),
             notes,
           );
+    case 'visits':
+      // 人の内訳と並べて、people.tsx の欄で見せる
+      return null;
     default: {
       const format = {
         readers: undefined,

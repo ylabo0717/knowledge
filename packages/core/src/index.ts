@@ -96,6 +96,7 @@ export * from './usecases/tokens.js';
 export * from './usecases/unread.js';
 export * from './usecases/usage.js';
 export * from './usecases/usage-content.js';
+export * from './usecases/usage-people.js';
 export * from './usecases/usage-reading.js';
 export * from './usecases/usage-records.js';
 export * from './usecases/usage-stats.js';

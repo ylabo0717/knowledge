@@ -506,6 +506,10 @@ describe('利用の統計', () => {
       { userId: alice, day: '2026-11-28', feature: 'like' },
       { userId: alice, day: '2026-11-28', feature: 'tag' },
     ],
+    visits: [
+      { userId: alice, day: '2026-11-27', from: 'mail', count: 2 },
+      { userId: alice, day: '2026-11-28', from: 'direct', count: 1 },
+    ],
     checks: [{ day: '2026-11-20', outcome: 'reopened' }],
     notes: [{ day: '2026-11-20', readers: 4, reactedAfterDays: 0 }],
     articles: [
@@ -521,6 +525,7 @@ describe('利用の統計', () => {
   const paths = [
     '/usage/series?metric=active_users&unit=month&from=2026-10-01&to=2026-11-29',
     '/usage/distribution',
+    '/usage/people',
     '/usage/retention',
     '/usage/searches',
     '/usage/reading',
@@ -529,6 +534,32 @@ describe('利用の統計', () => {
     ...usageMetric.options.map(inNovember),
     '/usage/metrics',
   ];
+
+  it('管理者は、人の内訳と開いたきっかけを読める。応答に人の ID は入らない', async () => {
+    const s = setup({ facts });
+    const admin = await s.user('admin', { role: 'admin' }).session();
+    const res = await s.send('GET', '/usage/people?from=2026-11-01&to=2026-11-28', admin);
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain(alice);
+    const found = JSON.parse(text);
+    expect(found).toMatchObject({
+      recordedSince: '2026-10-05',
+      people: 1,
+      used: { published: 1, readOnly: 0, neither: 0 },
+      visits: {
+        recordedSince: '2026-11-27',
+        sources: [
+          { from: 'direct', people: 1, count: 1 },
+          { from: 'mail', people: 1, count: 2 },
+          { from: 'link', people: 0, count: 0 },
+        ],
+        mailOnly: 0,
+      },
+    });
+    expect(found.acts).toContainEqual({ act: 'like', during: 1, before: 0, never: 0 });
+    expect(found.acts).toContainEqual({ act: 'comment', during: 0, before: 0, never: 1 });
+  });
 
   it('管理者は、推移・分布・継続を読める。応答に人の ID は入らない', async () => {
     const s = setup({ facts });
@@ -753,6 +784,7 @@ describe('利用の統計', () => {
       ['list_usage_metrics', '/usage/metrics', {}],
       ['get_usage_series', '/usage/series', series],
       ['get_usage_distribution', '/usage/distribution', {}],
+      ['get_usage_people', '/usage/people', { from: '2026-11-01', to: '2026-11-28' }],
       ['get_usage_retention', '/usage/retention', {}],
       ['get_usage_reading', '/usage/reading', { to: '2026-11-28' }],
       ['get_usage_writing', '/usage/writing', {}],

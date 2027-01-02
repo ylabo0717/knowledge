@@ -47,6 +47,10 @@ function setup(answers: Partial<UsageStatsRepository> = {}, tags: TagNameCount[]
     tally: unused,
     stumbled: unused,
     firstReactions: async () => new Map(),
+    actors: unused,
+    visitors: unused,
+    visitCounts: unused,
+    firstVisitDay: unused,
     ...answers,
   };
   return { stats, clock: { now: () => now }, notes: { countTags: async () => tags } };
@@ -598,6 +602,28 @@ describe('getUsageDistribution', () => {
         { from: '2026-12-14', complete: true, quests: 4, found: 3 },
         { from: '2026-12-21', complete: false, quests: 0, found: 0 },
       ],
+    });
+  });
+
+  it('開いた回数は、きっかけを記録し始めた期間から、きっかけごとに返す。記録のない期間は 0 で埋める', async () => {
+    const query = { metric: 'visits', unit: 'week', from: '2026-11-30' } as const;
+    const deps = setup({
+      firstVisitDay: async () => '2026-12-09',
+      visitCounts: async () => new Map([['2026-12-07', { direct: 5, mail: 2, link: 1 }]]),
+    });
+    expect(await getUsageSeries(deps, admin, query)).toMatchObject({
+      metric: 'visits',
+      recordedSince: '2026-12-09',
+      points: [
+        { from: '2026-12-07', complete: false, direct: 5, mail: 2, link: 1 },
+        { from: '2026-12-14', complete: true, direct: 0, mail: 0, link: 0 },
+        { from: '2026-12-21', complete: false, direct: 0, mail: 0, link: 0 },
+      ],
+    });
+    const unrecorded = setup({ firstVisitDay: async () => null });
+    expect(await getUsageSeries(unrecorded, admin, query)).toMatchObject({
+      recordedSince: null,
+      points: [],
     });
   });
 

@@ -25,6 +25,7 @@ import { Bars, RateLines } from './charts';
 import { openUsage } from './open-usage';
 import { Cohorts, PeoplePerCount } from './panels';
 import { type Choice, NoRecords, Panel, Tile, UsageTop } from './parts';
+import { Acts, UsedSplit, Visits } from './people';
 import { readTrend, TrendPanel } from './trend';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -53,15 +54,18 @@ async function Usage({ searchParams }: { searchParams: SearchParams }) {
   if (recordedSince === null || recordedSince > period.to) {
     return <NoRecords {...choice} recordedSince={recordedSince} />;
   }
-  const { before, from, to } = period;
-  const [trend, frequency, distribution, retention, distributionBefore] = await Promise.all([
-    readTrend(api, path, choice),
-    // 期間の終わりの日の値
-    forAdminPage(path, api.usage.series({ metric: 'frequency', unit: 'day', from: to, to })),
-    forAdminPage(path, api.usage.distribution({ from, to })),
-    forAdminPage(path, api.usage.retention()),
-    before && forAdminPage(path, api.usage.distribution(before)),
-  ]);
+  const { before, from, to, unit } = period;
+  const [trend, people, visits, frequency, distribution, retention, distributionBefore] =
+    await Promise.all([
+      readTrend(api, path, choice),
+      forAdminPage(path, api.usage.people({ from, to })),
+      forAdminPage(path, api.usage.series({ metric: 'visits', unit, from, to })),
+      // 期間の終わりの日の値
+      forAdminPage(path, api.usage.series({ metric: 'frequency', unit: 'day', from: to, to })),
+      forAdminPage(path, api.usage.distribution({ from, to })),
+      forAdminPage(path, api.usage.retention()),
+      before && forAdminPage(path, api.usage.distribution(before)),
+    ]);
   return (
     <>
       <UsageTop {...choice} />
@@ -72,6 +76,11 @@ async function Usage({ searchParams }: { searchParams: SearchParams }) {
         frequency={frequency.metric === 'frequency' ? frequency.points[0] : undefined}
       />
       <TrendPanel {...choice} {...trend} />
+      <div className="grid gap-x-4 lg:grid-cols-2">
+        <UsedSplit people={people.people} used={people.used} />
+        <Acts people={people.people} acts={people.acts} />
+      </div>
+      <Visits range={{ from, to }} visits={people.visits} series={visits} />
       <Segments distribution={distribution} />
 
       <h2 className="mt-10 mb-0">

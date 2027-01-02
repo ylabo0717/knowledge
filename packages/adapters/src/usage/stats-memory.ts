@@ -4,6 +4,8 @@ import {
   type ContentSummary,
   type DayRange,
   type NoteReception,
+  PERSON_ACTS,
+  type PersonAct,
   type PublishCheckOutcome,
   periodStart,
   type QuestOutcome,
@@ -25,6 +27,7 @@ import {
   type UsageOverlap,
   type UsageStatsRepository,
   type UsageUnit,
+  type VisitSource,
   WELL_READ_BY,
 } from '@knowledge/core';
 
@@ -47,6 +50,8 @@ export interface UsageFacts {
   stumbles: { userId: string | null; day: string; operation: string | null; code: string }[];
   /** 機能を使ったこと。1 回 1 件 */
   uses: { userId: string; day: string; feature: UsageFeature }[];
+  /** このサービスを開いた回数。数えないものを除いたあとの数 */
+  visits: { userId: string; day: string; from: VisitSource; count: number }[];
   /** 公開の確認を開いた、まだ公開していなかったノート。1 つのノートで 1 件 */
   checks: { day: string; outcome: PublishCheckOutcome }[];
   /** 新しく公開したノート */
@@ -158,6 +163,7 @@ export class MemoryUsageStatsRepository implements UsageStatsRepository {
       quests: [],
       stumbles: [],
       uses: [],
+      visits: [],
       checks: [],
       notes: [],
       articles: [],
@@ -171,6 +177,7 @@ export class MemoryUsageStatsRepository implements UsageStatsRepository {
   async deleteActiveDaysBefore(day: string): Promise<number> {
     const { activeDays } = this.facts;
     this.facts.activeDays = activeDays.filter((d) => d.day >= day);
+    this.facts.visits = this.facts.visits.filter((v) => v.day >= day);
     return activeDays.length - this.facts.activeDays.length;
   }
 
@@ -285,6 +292,50 @@ export class MemoryUsageStatsRepository implements UsageStatsRepository {
       });
     }
     return [...totals.values()];
+  }
+
+  async actors({ from, to }: DayRange) {
+    const { activeDays, shared, uses } = this.facts;
+    const since = (await this.activeRange())?.from ?? '';
+    const daysOf = (act: PersonAct) => {
+      if (act === 'read') return activeDays.filter((d) => d.reads > 0);
+      if (act !== 'publish') return uses.filter((u) => u.feature === act);
+      // 期間の中は、上の数字と同じ「使った日」で数える。期間か記録の始まりより前は、ノートに残っている
+      const before = shared.filter((d) => d.day < from || d.day < since);
+      return [...activeDays.filter((d) => d.published > 0), ...before];
+    };
+    return PERSON_ACTS.flatMap((act) => {
+      const days = daysOf(act).filter((d) => d.day <= to);
+      return [...new Set(days.map((d) => d.userId))].map((userId) => ({
+        ...{ userId, act },
+        during: days.some((d) => d.userId === userId && d.day >= from),
+      }));
+    });
+  }
+
+  async visitors(range: DayRange) {
+    const counts = new Map<string, { userId: string } & Record<VisitSource, number>>();
+    for (const { userId, day, from, count } of this.facts.visits) {
+      if (!inRange(day, range)) continue;
+      const c = counts.get(userId) ?? { userId, direct: 0, mail: 0, link: 0 };
+      counts.set(userId, { ...c, [from]: c[from] + count });
+    }
+    return [...counts.values()];
+  }
+
+  async visitCounts(unit: UsageUnit, range: DayRange) {
+    const counts = new Map<string, Record<VisitSource, number>>();
+    for (const { day, from, count } of this.facts.visits) {
+      if (!inRange(day, range)) continue;
+      const period = periodStart(unit, day);
+      const c = counts.get(period) ?? { direct: 0, mail: 0, link: 0 };
+      counts.set(period, { ...c, [from]: c[from] + count });
+    }
+    return counts;
+  }
+
+  async firstVisitDay(): Promise<string | null> {
+    return this.facts.visits.map((v) => v.day).toSorted()[0] ?? null;
   }
 
   async searches(range: DayRange, limit: number): Promise<SearchSummary> {
