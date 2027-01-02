@@ -86,7 +86,7 @@ export function useNoteReview({
   const installed = useExtension();
   const note = createdNote(state);
   const noteId = note?.id;
-  const { followed, outcome, take, reread, lost, setTrouble } = useLatestReview(
+  const { followed, outcome, take, reread, setTrouble } = useLatestReview(
     installed ? noteId : undefined,
     writer,
   );
@@ -99,6 +99,8 @@ export function useNoteReview({
   const [failure, setFailure] = useState<{ message: string; loginRequired?: boolean } | null>(null);
   /** 応答を待っている依頼の目印。閉じると null にし、待っている依頼をやめる */
   const waiting = useRef<symbol | null>(null);
+  /** 応答が届いた、いちばん新しい依頼 */
+  const delivered = useRef<string | null>(null);
   const { kind } = state.status;
   const stopped = disabled || kind === 'conflict';
   useEffect(() => {
@@ -151,12 +153,16 @@ export function useNoteReview({
     if (noteId === undefined) return;
     const mine = Symbol();
     waiting.current = mine;
-    lost.current = null;
     const known = followed?.review.id ?? null;
-    /** 依頼できたかどうかが分からないので、受け付けられていれば取り消す */
-    const lose = () => {
-      lost.current = { known };
-      return reread();
+    /** 応答が届かなかった依頼を、サーバーが受け付けていれば取り消す。もう一度頼んでいれば、前の依頼はサーバーが終わらせる */
+    const lose = async () => {
+      const { data } = await safe(
+        browserApi.reviews.latest({ id: noteId }, { context: { writer } }),
+      );
+      const review = data?.review;
+      if (!review || waiting.current || !isUndelivered(review, [known, delivered.current])) return;
+      const canceled = await cancel(noteId, review.id);
+      if (canceled.data) take(canceled.data);
     };
     setSending(true);
     setFailure(null);
@@ -213,6 +219,7 @@ export function useNoteReview({
       return;
     }
     const { review, secret } = started;
+    delivered.current = review.id;
     take(review);
     setOpen(null);
     const why = await handOver({
@@ -294,6 +301,7 @@ export function useNoteReview({
             ) : (
               <ReviewForm
                 target={target}
+                onWhole={outcome?.kind === 'failed' && !sending ? () => setTarget(null) : undefined}
                 request={request}
                 onChange={setRequest}
                 sending={sending}
@@ -329,6 +337,7 @@ export function useNoteReview({
 /** 頼む内容を決める欄。頼む AI は、開くたびに、PC に入っているものを連携プログラムに聞く */
 function ReviewForm({
   target,
+  onWhole,
   request,
   onChange,
   sending,
@@ -336,6 +345,8 @@ function ReviewForm({
   children,
 }: {
   target: PickedText | null;
+  /** 選んだ文のやり直しを、全文に切り替える。やり直しでなければ、渡さない */
+  onWhole?: () => void;
   request: Request;
   onChange: (request: Request) => void;
   sending: boolean;
@@ -345,6 +356,7 @@ function ReviewForm({
   const t = useTranslations('Review');
   const tc = useTranslations('Suggestions');
   const form = useId();
+  const [switched, setSwitched] = useState(false);
   const check = useCheck(
     useCallback(async () => ({ value: await askExtension({ type: 'agents' }) }), []),
   );
@@ -373,13 +385,34 @@ function ReviewForm({
       >
         {children}
         {target === null ? (
-          <p className="m-0">{t('whole')}</p>
+          // 切り替えたボタンは消えるので、フォーカスを替わった文に移す
+          <p
+            ref={(whole) => {
+              if (switched) whole?.focus();
+            }}
+            tabIndex={-1}
+            className="m-0 outline-hidden"
+          >
+            {t('whole')}
+          </p>
         ) : (
           <div className="grid gap-1">
             <span>{t('picked')}</span>
             <p className="wrap-anywhere m-0 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-control bg-subtle-bg px-3 py-2">
               {target.text}
             </p>
+            {onWhole && (
+              <button
+                type="button"
+                className={`${actionButton} justify-self-start`}
+                onClick={() => {
+                  setSwitched(true);
+                  onWhole();
+                }}
+              >
+                {t('toWhole')}
+              </button>
+            )}
           </div>
         )}
         {unavailable ? (
@@ -510,25 +543,14 @@ function useLatestReview(id: string | undefined, writer: string) {
   const [trouble, setTrouble] = useState<{ id: string; trouble: ReviewTrouble } | null>(null);
   const outcome = followed && reviewOutcome(followed, trouble);
   const running = outcome?.kind === 'running';
-  const take = useCallback((review: Review) => {
+  const take = useCallback((review: Review | null) => {
     const time = Date.now();
     setFollowed((now) => followReview(now, review, time));
   }, []);
-  /** 応答が届かなかった依頼があれば、それを頼む前に知っていた依頼 */
-  const lost = useRef<{ known: string | null } | null>(null);
   const reread = useCallback(async () => {
     if (id === undefined) return;
-    const options = { context: { writer } };
-    const { data } = await safe(browserApi.reviews.latest({ id }, options));
-    if (!data) return;
-    const { review } = data;
-    if (!review) return;
-    if (lost.current === null || !isUndelivered(review, lost.current.known)) return take(review);
-    // 待っても結果は届かないので取り消す。届かなければ、次に読むときにもう一度取り消す
-    const canceled = await safe(browserApi.reviews.cancel({ id, reviewId: review.id }, options));
-    if (!canceled.data) return;
-    lost.current = null;
-    take(canceled.data);
+    const { data } = await safe(browserApi.reviews.latest({ id }, { context: { writer } }));
+    if (data) take(data.review);
   }, [id, writer, take]);
   useEffect(() => {
     void reread();
@@ -539,5 +561,5 @@ function useLatestReview(id: string | undefined, writer: string) {
     if (!running) return;
     return whileVisible(document, POLL_MS, () => void reread());
   }, [running, reread]);
-  return { followed, outcome, take, reread, lost, setTrouble };
+  return { followed, outcome, take, reread, setTrouble };
 }

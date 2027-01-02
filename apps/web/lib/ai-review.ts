@@ -79,10 +79,10 @@ export function retryTarget(
 
 /**
  * 応答が届かなかった依頼を、サーバーが受け付けていたか。受け付けていても秘密の値が届いていないので、だれも結果を届けない。
- * known は、頼む前に知っていた依頼
+ * known は、頼む前に知っていた依頼と、そのあと応答が届いた依頼
  */
-export const isUndelivered = ({ id, state }: Review, known: string | null): boolean =>
-  state.kind === 'running' && id !== known;
+export const isUndelivered = ({ id, state }: Review, known: readonly (string | null)[]): boolean =>
+  state.kind === 'running' && !known.includes(id);
 
 /** いちばん新しい依頼と、その結果を知らせるか */
 export interface FollowedReview {
@@ -97,13 +97,19 @@ const progress = ({ kind }: Review['state']) =>
 /**
  * 読んだ依頼に合わせる。応答は前後して届くので、古い依頼と、前の状態は受け取らない。
  * まだ動いていれば now をそのまま返す。くり返し読むたびに、編集画面を描き直さないため
- * 画面を離れていた間の結果も知らせるが、ずっと前のものは、開くたびに知らせない
+ * 画面を離れていた間の結果も知らせるが、ずっと前のものは、開くたびに知らせない。
+ * read が null なら、依頼がない。動いていた依頼は、期限が過ぎてしばらくすると消えるので、期限切れとみなす
  */
 export function followReview(
   now: FollowedReview | null,
-  read: Review,
+  read: Review | null,
   time: number,
-): FollowedReview {
+): FollowedReview | null {
+  if (read === null) {
+    return now?.review.state.kind === 'running' && time >= Date.parse(now.review.expiresAt)
+      ? { ...now, review: { ...now.review, state: { kind: 'expired' } } }
+      : now;
+  }
   const same = now?.review.id === read.id;
   if (
     now !== null &&

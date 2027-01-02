@@ -282,6 +282,9 @@ const READS = (['a', 'b'] as const).flatMap((id) =>
   (Object.keys(STATES) as StateName[]).map((state) => ({ id, state })),
 );
 type Read = (typeof READS)[number];
+/** 依頼がないという応答 */
+const NONE = { id: 'なし', state: '' } as const;
+type Answer = Read | typeof NONE;
 /** 読んだ時刻。期限の前か、ちょうどか、あとか */
 const TIMES = {
   期限の前: '2027-01-01T00:10:00.000Z',
@@ -298,15 +301,15 @@ oracleProperty({
   owns: ['lib/ai-review.ts#followReview'],
   law: {
     statement:
-      '応答が前後して届いても、新しい依頼の、進んだほうの状態を残す。結果を知らせるのは、この画面で動いているのを見ていた依頼か、まだ期限の前の依頼だけ。',
+      '応答が前後して届いても、新しい依頼の、進んだほうの状態を残す。動いていた依頼が期限のあとに消えていたら、期限切れにする。結果を知らせるのは、この画面で動いているのを見ていた依頼か、まだ期限の前の依頼だけ。',
     authority: '#207「依頼後は…書き手はそのまま編集を続けられる。完了時は…結果をまとめる」',
     limits: '2 つの依頼への応答が 3 つまで届く順をすべて調べる。時計の違いは調べない。',
   },
-  histories: READS.flatMap((first) =>
-    READS.flatMap((second) =>
+  histories: [...READS, NONE].flatMap((first: Answer) =>
+    [...READS, NONE].flatMap((second: Answer) =>
       (Object.keys(TIMES) as TimeName[]).flatMap((time) => [
         { reads: [first, second], time },
-        { reads: [{ id: 'a', state: '動いている' } as Read, first, second], time },
+        { reads: [{ id: 'a', state: '動いている' } as Answer, first, second], time },
       ]),
     ),
   ),
@@ -315,22 +318,35 @@ oracleProperty({
   model: ({ reads, time }) => {
     let now: Read | null = null;
     const watched = new Set<string>();
+    const early = (id: string) => time === '期限の前' || (time === 'aの期限' && id === 'b');
     for (const read of reads) {
+      if (read.id === 'なし') {
+        if (now?.state === '動いている' && !early(now.id))
+          now = { id: (now as Read).id, state: '期限切れ' };
+        continue;
+      }
       if (newer(now, read)) now = read;
       if (now?.state === '動いている') watched.add(now.id);
     }
-    const last = now as unknown as Read;
-    const before = time === '期限の前' || (time === 'aの期限' && last.id === 'b');
+    if (now === null) return null;
+    const last = now as Read;
+    const before = early(last.id);
     return { id: last.id, state: last.state, 知らせる: watched.has(last.id) || before };
   },
   driver: ({ reads, time }, observe) => {
     try {
       let now: FollowedReview | null = null;
       for (const { id, state } of reads) {
-        now = followReview(now, review(id, state), Date.parse(TIMES[time]));
+        const read = id === 'なし' ? null : review(id, state);
+        now = followReview(now, read, Date.parse(TIMES[time]));
       }
-      const last = now as unknown as FollowedReview;
-      const state = Object.entries(STATES).find(([, value]) => value === last.review.state)?.[0];
+      if (now === null) {
+        observe('結果', null);
+        return;
+      }
+      const last = now as FollowedReview;
+      const is = JSON.stringify(last.review.state);
+      const state = Object.entries(STATES).find(([, value]) => JSON.stringify(value) === is)?.[0];
       observe('結果', { id: last.review.id, state: String(state), 知らせる: last.told });
     } catch (error) {
       observe('結果', String(error));
@@ -414,16 +430,20 @@ oracleProperty({
   owns: ['lib/ai-review.ts#isUndelivered'],
   law: {
     statement:
-      '応答が届かなかった依頼は、頼む前に知らなかった、動いている依頼だけ。前から動いていたものと、済んだものは取り消さない。',
+      '応答が届かなかった依頼は、頼む前に知らず、応答も届いていない、動いている依頼だけ。前から動いていたものと、済んだものは取り消さない。',
     authority: 'CLAUDE.md「応答だけが届かずに送り直す」',
     limits:
       '同じ人がほかの画面で同時に頼んだ場合は見分けない。頼み直すと前の依頼は終わるので、残るのはどちらか 1 つ。',
   },
   histories: (Object.keys(STATES) as StateName[]).flatMap((state) =>
-    [null, 'a', 'b'].map((known) => ({ state, known })),
+    [null, 'a', 'b'].flatMap((before) =>
+      [null, 'a', 'b'].map((answered) => ({ state, known: [before, answered] })),
+    ),
   ),
-  label: ({ state, known }) => `${state}・知っていたのは ${known ?? 'なし'}`,
-  model: ({ state, known }) => state === '動いている' && known !== 'a',
+  label: ({ state, known: [before, answered] }) =>
+    `${state}・知っていたのは ${before ?? 'なし'}・応答が届いたのは ${answered ?? 'なし'}`,
+  model: ({ state, known: [before, answered] }) =>
+    state === '動いている' && before !== 'a' && answered !== 'a',
   driver: ({ state, known }, observe) => {
     try {
       observe('結果', isUndelivered(review('a', state), known));
@@ -435,7 +455,7 @@ oracleProperty({
   calibrations: [
     {
       name: '前から動いている依頼を取り消す',
-      history: { enumerated: '動いている・知っていたのは a' },
+      history: { enumerated: '動いている・知っていたのは a・応答が届いたのは なし' },
       law: '取り消すか',
       corrupt: () => [{ checkpoint: '結果', value: true }],
     },

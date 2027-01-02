@@ -1860,6 +1860,7 @@
     "running": "AI review in progress…",
     "whole": "The whole draft will be reviewed.",
     "picked": "Text to review",
+    "toWhole": "Review the whole draft instead",
     "focus": "What to look for (optional)",
     "instruction": "Notes for the AI (optional)",
     "agent": "AI to ask",

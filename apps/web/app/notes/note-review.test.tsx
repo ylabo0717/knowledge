@@ -308,9 +308,41 @@ it('選んだ文のレビューが、進み具合を見ている間に失敗し�
   expect(dialog()).toContain('レビューする文鍵をを回す。');
   await press('キャンセル');
   await openForm();
+  answers.review = { ok: false, trouble: 'host_failed' };
+  await press('レビューを依頼');
+  await shows('レビューできませんでした');
+  expect(api.reviews.start.mock.calls[0]?.[0].body.scope).toEqual(scope);
+  // 全文にするのは、自分で切り替えたときだけ
+  await openForm();
+  await press('全文に切り替える');
+  expect(document.activeElement?.textContent).toBe('下書きの全文をレビューします。');
+  await press('レビューを依頼');
+  await until(() => api.reviews.start.mock.calls.length === 2, 'もう一度頼む');
+  expect(api.reviews.start.mock.calls[1]?.[0].body.scope).toBeNull();
+});
+
+it('先に閉じた依頼の応答が遅れて途切れても、あとで頼んだレビューは取り消さない', async () => {
+  let fail: () => void = () => {};
+  api.reviews.start.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        fail = () => reject(new TypeError('Failed to fetch'));
+      }),
+  );
+  await openEditor();
+  await openForm();
   await press('レビューを依頼');
   await until(() => api.reviews.start.mock.calls.length === 1, '頼む');
-  expect(api.reviews.start.mock.calls[0]?.[0].body.scope).toEqual(scope);
+  await press('キャンセル');
+  await openForm();
+  await press('レビューを依頼');
+  await shows('AI レビュー中…');
+  const reads = api.reviews.latest.mock.calls.length;
+  await act(async () => fail());
+  await until(() => api.reviews.latest.mock.calls.length > reads, '確かめる');
+  await act(async () => {});
+  expect(api.reviews.cancel).not.toHaveBeenCalled();
+  expect(button('AI レビュー中…')).toBeDefined();
 });
 
 it('頼む前の保存で食い違ったら、閉じて食い違いを見せ、頼まなかったことも知らせる', async () => {
