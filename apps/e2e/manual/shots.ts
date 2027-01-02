@@ -45,8 +45,16 @@ interface Stage {
    * margin は area の周りに残す余白の px。すぐ隣に別の部品があるときは、その切れ端が入らないよう小さくする
    */
   shoot(name: string, area: Locator, marks: Locator[], margin?: number): Promise<void>;
-  /** 画面の area の範囲で act の操作を撮り、動く画像にして packages/manual/images に置く。動きがないと伝わらない操作だけに使う */
-  film(name: string, area: Locator, act: (camera: Camera) => Promise<void>): Promise<void>;
+  /**
+   * 画面の area の範囲で act の操作を撮り、動く画像にして packages/manual/images に置く。動きがないと伝わらない操作だけに使う。
+   * margin は area の周りに残す余白の px。画面いっぱいのダイアログのように、既定の余白では画面からはみ出すときは小さくする
+   */
+  film(
+    name: string,
+    area: Locator,
+    act: (camera: Camera) => Promise<void>,
+    margin?: typeof FILM_MARGIN,
+  ): Promise<void>;
 }
 
 /** 動く画像を 1 コマずつ撮る。操作の速さを機械の速さに左右されないよう、時間は撮った間隔ではなくここで決める */
@@ -57,6 +65,8 @@ interface Camera {
   moveTo(target: Locator): Promise<void>;
   /** パソコンから画像をつかんできて、target の中央に落とす */
   dropImage(image: Buffer, target: Locator): Promise<void>;
+  /** target の上を from から to までドラッグする。場所は target の幅と高さに対する割合 */
+  drag(target: Locator, from: Point, to: Point): Promise<void>;
 }
 
 /** エディターの案内は、送ったあと少し遅れて動く。10 フレーム続けて同じ場所にあるまで待ってから測る */
@@ -154,13 +164,14 @@ async function drawPointer(page: Page, [x, y]: Point, carried?: Buffer) {
   );
 }
 
-type Point = readonly [x: number, y: number];
+export type Point = readonly [x: number, y: number];
 
-async function centerOf(target: Locator): Promise<Point> {
+/** target の幅と高さに対する割合の所。省くと中央 */
+export async function placeIn(target: Locator, [x, y]: Point = [0.5, 0.5]): Promise<Point> {
   await target.evaluate(settled);
   const box = await target.boundingBox();
   if (box === null) throw new Error('マウスを動かす先が画面にない');
-  return [box.x + box.width / 2, box.y + box.height / 2];
+  return [box.x + box.width * x, box.y + box.height * y];
 }
 
 /** from から to まで、動き始めと終わりをゆっくりにして通る点 */
@@ -171,9 +182,13 @@ const path = (from: Point, to: Point): Point[] =>
   });
 
 /** 動く画像に写す範囲。画面からはみ出す所があると欠けて写るので、撮らずに止める */
-async function filmClip(page: Page, name: string, area: Locator) {
+async function filmClip(
+  page: Page,
+  name: string,
+  area: Locator,
+  { side, top }: typeof FILM_MARGIN,
+) {
   const box = await area.boundingBox();
-  const { side, top } = FILM_MARGIN;
   const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
   if (
     box === null ||
@@ -205,19 +220,28 @@ async function record(
     frames.push(await page.screenshot({ clip }));
     delay.push(ms);
   };
-  /** target の中央まで動かしながら撮る。arrive は、1 コマごとに、そこへ着いたことを画面に伝える */
-  const glide = async (target: Locator, arrive: () => Promise<void>, carried?: Buffer) => {
-    for (at of path(at, await centerOf(target))) {
+  /** to まで動かしながら撮る。arrive は、1 コマごとに、そこへ着いたことを画面に伝える */
+  const glide = async (to: Point, arrive: () => Promise<void>, carried?: Buffer) => {
+    for (at of path(at, to)) {
       await arrive();
       await capture(STEP_MS, carried);
     }
   };
+  const moveMouse = () => page.mouse.move(...at);
   await act({
     async hold(ms, target) {
       await target?.evaluate(settled);
       await capture(ms);
     },
-    moveTo: (target) => glide(target, () => page.mouse.move(...at)),
+    moveTo: async (target) => glide(await placeIn(target), moveMouse),
+    async drag(target, from, to) {
+      await glide(await placeIn(target, from), moveMouse);
+      await capture(400);
+      await page.mouse.down();
+      await glide(await placeIn(target, to), moveMouse);
+      await capture(300);
+      await page.mouse.up();
+    },
     async dropImage(image, target) {
       const files = await page.evaluateHandle(
         ([name, base64]) => {
@@ -231,7 +255,7 @@ async function record(
       const send = (type: 'dragover' | 'drop') =>
         target.dispatchEvent(type, { dataTransfer: files, clientX: at[0], clientY: at[1] });
       await capture(600, image);
-      await glide(target, () => send('dragover'), image);
+      await glide(await placeIn(target), () => send('dragover'), image);
       await capture(700, image);
       await send('drop');
     },
@@ -368,10 +392,10 @@ export function shots(
             await sharp(png).png({ palette: true, effort: 10 }).toFile(imageFile(name, 'png'));
             await page.evaluate(() => document.getElementById('manual-marks')?.remove());
           },
-          async film(name, area, act) {
-            const clip = await filmClip(page, name, area);
+          async film(name, area, act, margin = FILM_MARGIN) {
+            const clip = await filmClip(page, name, area, margin);
             const { frames, delay } = await record(page, clip, act);
-            const { x, y } = await filmClip(page, name, area);
+            const { x, y } = await filmClip(page, name, area, margin);
             if (x !== clip.x || y !== clip.y)
               throw new Error(`${name} の途中で画面が送られて、写る所がずれた。画面を高くする`);
             await sharp(frames, { join: { animated: true } })
