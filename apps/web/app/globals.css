@@ -264,6 +264,8 @@
     --toc-column: 0rem;
     /* ヘッダーの高さ */
     --header-height: 4.375rem;
+    /* 本文の上に残る行（NoteBody）の下端。部品が測って入れるまでの値 */
+    --body-bar-bottom: 7rem;
     --page-width: calc(842px + var(--toc-column));
   }
 

@@ -17,7 +17,7 @@ function Body({ doc, readOnly }: { doc: string; readOnly: boolean }) {
   const find = useFindReplace(area);
   return (
     <div>
-      <div data-body-bar="">{find.button}</div>
+      {find.button}
       <div ref={area}>
         <MarkdownEditor
           writer="u"
@@ -204,32 +204,12 @@ describe('本文の検索', () => {
   });
 });
 
-describe('検索の欄の位置', () => {
-  it('本文の上に残る行の高さが変わっても、そのすぐ下に残す', async () => {
-    const resized: (() => void)[] = [];
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        constructor(callback: () => void) {
-          resized.push(callback);
-        }
-        observe() {}
-        disconnect() {}
-      },
-    );
-    await show('猫');
-    const bar = document.querySelector<HTMLElement>('[data-body-bar]') as HTMLElement;
-    bar.style.top = '70px';
-    let height = 40;
-    Object.defineProperty(bar, 'offsetHeight', { get: () => height });
-    const top = () => document.querySelector<HTMLElement>('.cm-panels-top')?.style.top;
-    await press('検索');
-    for (const callback of resized) callback();
-    expect(top()).toBe('110px');
-    height = 80;
-    for (const callback of resized) callback();
-    expect(top()).toBe('150px');
-  });
+it('検索の欄は、本文の上に残る行の下端（NoteBody が測る）に残す', async () => {
+  await show('猫');
+  await press('検索');
+  expect(document.querySelector<HTMLElement>('.cm-panels-top')?.style.top).toBe(
+    'var(--body-bar-bottom)',
+  );
 });
 
 describe('日本語の変換', () => {

@@ -1659,6 +1659,7 @@
     "incomplete": "{past, select, yes {We couldn''t check everything for secrets because there''s too much text or too many earlier versions shared with everyone. Make sure it''s OK for other people to see, including the earlier versions.} other {There''s too much text for us to check all of it for secrets. Make sure it''s OK for other people to see.}}"
   },
   "Publish": {
+    "openHint": "{label} ({shortcut})",
     "outdated": {
       "keep": "Keep the “Outdated” notice",
       "guide": "If you turn this off and {closed, select, yes {save the version} other {publish}}, the notice is removed. If you chose a newer note, its link is removed too.",

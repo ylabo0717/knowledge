@@ -2,6 +2,14 @@ import { ParseContext } from '@codemirror/language';
 
 // jsdom は画面を並べないので、見える所まで送る関数を持たない。送ったかを確かめるテストは、自分で差し替える
 if (typeof Element !== 'undefined') Element.prototype.scrollIntoView ??= () => {};
+// 大きさが変わったことも知らせない
+if (typeof window !== 'undefined') {
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
 
 /**
  * エディターは、作るときと本文が変わるたびに構文を読み、20 ミリ秒で打ち切る。混んだ機械では途中までしか読めず、構文から決まる表示が

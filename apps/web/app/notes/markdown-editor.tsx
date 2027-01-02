@@ -298,7 +298,7 @@ export function MarkdownEditor({
   onHtmlTitle?: (title: string) => void;
   /** 空の欄に出す案内の文。渡さなければノートの本文のもの */
   placeholder?: string;
-  /** Mod-Enter で送る。渡さなければ（ノートの本文）、エディターの既定の動きのまま */
+  /** Mod-Enter で送る。渡さなければ（「このサイトについて」）、エディターの既定の動きのまま */
   onSubmit?: () => void;
   /** この欄だけに足す機能（ノートの本文の検索と置換）。書いている間は変えない */
   extension?: Extension;
@@ -1019,7 +1019,7 @@ export function MarkdownEditor({
           )}
         </div>
         {/* 本文の右に丸いボタンを縦に並べる。書いている間も、上に残る行（NoteBody）の下についてくる */}
-        <div className="sticky top-24 grid gap-2 sm:top-31">
+        <div className="sticky top-[calc(var(--body-bar-bottom)+--spacing(3))] grid gap-2">
           <button
             type="button"
             aria-label={t('attach')}

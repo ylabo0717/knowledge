@@ -25,7 +25,13 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '../../components/ui/dialog';
-import { FilePlusIcon, HistoryIcon, MaximizeIcon } from '../../components/ui/icons';
+import {
+  CheckIcon,
+  FilePlusIcon,
+  HistoryIcon,
+  MaximizeIcon,
+  SyncIcon,
+} from '../../components/ui/icons';
 import { useShortcut } from '../../components/ui/shortcuts';
 import { LabeledSwitch } from '../../components/ui/switch';
 import { TitleInput } from '../../components/ui/textarea';
@@ -111,6 +117,7 @@ import { NoteRelations } from './note-relations';
 import { NoteSuggestions } from './note-suggestions';
 import {
   PublishControl,
+  type PublishControlHandle,
   PublishedVersion,
   publishTroubleText,
   readPublication,
@@ -647,10 +654,21 @@ function Editor({
     description: t('saveNow'),
   });
 
+  // 本文ではエディターが先にキーを受けるので、MarkdownEditor の onSubmit でも同じに開く
+  const publishControl = useRef<PublishControlHandle>(null);
+  const openPublish = () => publishControl.current?.open();
+  useShortcut('mod+enter', openPublish, {
+    allowInInput: true,
+    description: publishPlan(state.target, tp).open,
+  });
+
   // 離れたら残りの入力をすぐ保存し、保存できるまで見張りを続ける（lib/editor-session.ts）
   useEffect(() => session.show(), [session]);
 
   const label = shownStatus(state, attachments);
+  // 狭いときは、書くたびに変わる 3 つをアイコンだけにする。行が 1 段に収まり、幅も変わらないので、保存のたびに行が折り返すこともない
+  const saving = label === 'unsaved' || label === 'saving';
+  const BriefIcon = label === 'saved' ? CheckIcon : saving ? SyncIcon : undefined;
   const publication = publicationLabel(state);
   // 公開を送っている間は、一緒に反映する公開範囲で書く
   const closed =
@@ -819,17 +837,15 @@ function Editor({
         />
       )}
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2 text-meta text-muted">
-        {/* 書き始めると増えるものは、すべてこの中に置く。残りの幅の中で折り返すので、右端の公開のボタンは動かない */}
-        <div className="flex min-h-10 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 max-sm:contents">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 max-sm:min-h-10 max-sm:flex-1">
+        <div className="flex min-h-10 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             {publication && (
               <p className={`${badge} m-0`}>{t(`publication.${publication}`, closed)}</p>
             )}
             {created && <AgentEditedMark {...created} />}
             <PublishedVersion state={state} coEditing={coEditing} />
           </div>
-          {/* 公開の状態は左に、ほかの操作は公開のボタンの隣に寄せる。狭い画面では、公開のボタンの下の行に、左から並べる */}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 empty:hidden max-sm:order-last max-sm:basis-full sm:ms-auto">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 empty:hidden sm:ms-auto">
             {sharing}
             {readPath && (
               <Link href={`${readPath}/revisions`} className={actionLink}>
@@ -850,16 +866,6 @@ function Editor({
             )}
           </div>
         </div>
-        {/* 確認を開くボタン（「公開設定へ」「変更を確認」）と公開の確認。添付が本文に入るまでは押させず、わけを出す */}
-        <PublishControl
-          state={state}
-          attachments={attachments}
-          onShowFailed={showFailedUpload}
-          onDescribe={describe}
-          fire={fire}
-          renderPreview={preview}
-          coEditing={coEditing}
-        />
       </div>
       {shared && (
         <div
@@ -989,6 +995,18 @@ function Editor({
         editorArea={editorArea}
         uploading={uploading}
         sideBySide={!besideList}
+        publish={
+          <PublishControl
+            ref={publishControl}
+            state={state}
+            attachments={attachments}
+            onShowFailed={showFailedUpload}
+            onDescribe={describe}
+            fire={fire}
+            renderPreview={preview}
+            coEditing={coEditing}
+          />
+        }
         editorTools={
           <>
             {find.button}
@@ -1039,7 +1057,12 @@ function Editor({
               role="status"
               className={`m-0 text-meta ${label === 'stopped' || label === 'attachmentFailed' ? 'font-semibold text-danger' : 'text-muted'}`}
             >
-              {label && t(`status.${label}`, closed)}
+              {BriefIcon && <BriefIcon className="hidden @max-2xl:block" />}
+              {label && (
+                <span className={BriefIcon && '@max-2xl:sr-only'}>
+                  {t(`status.${label}`, closed)}
+                </span>
+              )}
             </p>
           )
         }
@@ -1057,6 +1080,7 @@ function Editor({
             onChange={editMarkdown}
             onUploadsChange={session.setAttachments}
             onHtmlTitle={titleFromHtml}
+            onSubmit={openPublish}
             extension={[find.extension, task.extension]}
           />
           {find.panel}

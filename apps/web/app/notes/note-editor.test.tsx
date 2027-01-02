@@ -729,6 +729,80 @@ describe('題の欄', () => {
   });
 });
 
+describe('公開のボタン', () => {
+  const ctrlEnter = () =>
+    new KeyboardEvent('keydown', {
+      key: 'Enter',
+      code: 'Enter',
+      keyCode: 13,
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+  it('長い本文の途中からでも押せるよう、本文を送っても上に残る行に 1 つだけ置く', async () => {
+    await start();
+    const buttons = [...document.querySelectorAll('button')].filter(
+      (b) => b.textContent === '公開設定へ',
+    );
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]?.closest('[data-body-bar]')).not.toBeNull();
+  });
+
+  it.each([
+    ['本文', body],
+    ['題', title],
+    ['空のタグの欄', () => document.querySelector<HTMLElement>('input[aria-label="タグ"]')],
+  ])('%s で Ctrl+Enter を押すと、改行を入れずに公開の確認を開く', async (_, field) => {
+    vi.stubGlobal('fetch', acceptNote);
+    showPopoversInJsdom();
+    await start();
+    const view = EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement);
+    await act(async () => view?.dispatch({ changes: { from: 0, insert: '手順' } }));
+    await act(async () =>
+      document.querySelector<HTMLElement>('button[aria-label="タグを追加"]')?.click(),
+    );
+    const key = ctrlEnter();
+    await act(async () => {
+      field()?.focus();
+      field()?.dispatchEvent(key);
+    });
+    expect(key.defaultPrevented).toBe(true);
+    expect(view?.state.doc.toString()).toBe('手順');
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain('公開設定');
+  });
+});
+
+it('本文の上に残る行の高さが変わったら、下についてくるものが使う下端も変える', async () => {
+  const resized: { bar: () => void } = { bar: () => {} };
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: () => void) {}
+      observe(target: Element) {
+        if (target.matches('[data-body-bar]')) resized.bar = this.callback;
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  await start();
+  const bar = document.querySelector('[data-body-bar]') as HTMLElement;
+  bar.style.top = '70px';
+  let height = 40;
+  Object.defineProperty(bar, 'offsetHeight', { get: () => height });
+  const bottom = () =>
+    document
+      .querySelector('.cm-editor')
+      ?.closest<HTMLElement>('[style*="--body-bar-bottom"]')
+      ?.style.getPropertyValue('--body-bar-bottom');
+  resized.bar();
+  expect(bottom()).toBe('110px');
+  height = 80;
+  resized.bar();
+  expect(bottom()).toBe('150px');
+});
+
 describe('本文のリスト', () => {
   it.each([
     ['- a\n- ', '- a'],

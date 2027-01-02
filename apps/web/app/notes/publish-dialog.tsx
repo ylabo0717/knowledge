@@ -7,8 +7,10 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import {
   type ReactNode,
+  type Ref,
   useEffect,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -23,16 +25,10 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '../../components/ui/dialog';
-import {
-  BookOpenIcon,
-  CompareIcon,
-  GlobeIcon,
-  LockIcon,
-  PenIcon,
-  PeopleIcon,
-} from '../../components/ui/icons';
+import { BookOpenIcon, GlobeIcon, LockIcon, PenIcon, PeopleIcon } from '../../components/ui/icons';
 import { RadioCard, RadioGroup } from '../../components/ui/radio';
 import { SecondPressGuard } from '../../components/ui/second-press-guard';
+import { useShortcutHint } from '../../components/ui/shortcuts';
 import { LabeledSwitch } from '../../components/ui/switch';
 import { Tooltip } from '../../components/ui/tooltip';
 import type { Words } from '../../i18n/words';
@@ -232,6 +228,11 @@ export function PublishedVersion({
   );
 }
 
+export interface PublishControlHandle {
+  /** ボタンを押したのと同じに、確認を開く。押せないときは何もしない */
+  open: () => void;
+}
+
 /**
  * 書く画面の公開の操作。ノートの状態ごとの表（lib/publish-confirm.ts の publishPlan）で、確認を開くボタンの名前（「公開設定へ」
  * 「変更を確認」）と確認の中身を決める。確認は開いたときの題・タグ・絵文字・AI 生成の印・本文を固定して見せ、確定ではそれと見せている公開先を送る
@@ -239,6 +240,7 @@ export function PublishedVersion({
  * 反映できたら版と共有のリンクと「編集を続ける」を、止められたら確認に戻ってわけを出す。閉じると最後に入力していた欄へ戻る
  */
 export function PublishControl({
+  ref,
   state,
   attachments,
   onShowFailed,
@@ -247,6 +249,7 @@ export function PublishControl({
   renderPreview,
   coEditing,
 }: {
+  ref?: Ref<PublishControlHandle>;
   state: AutosaveState;
   attachments: WaitingAttachments;
   /** 送れなかった添付の行へ移る */
@@ -281,9 +284,17 @@ export function PublishControl({
     fire({ type: 'save' });
   }
 
+  const openable = canOpenPublish(state, attachments);
+  useImperativeHandle(ref, () => ({
+    open: () => {
+      if (openable && session === null) openChange(true);
+    },
+  }));
+  const shortcut = useShortcutHint('mod+enter');
+
   /**
    * 閉じたときのフォーカスの戻り先（最後に書いていた欄。画像の説明を書きに戻るときは本文）。UI SDK は戻すときにスクロールしないので、カーソルを画面に出す。
-   * 本文は画面より大きく、キーボードで上の「公開設定へ」まで戻って開いたときなどは、欄にフォーカスが戻っても
+   * 本文は画面より大きく、離れた所を見ながら「公開設定へ」を押したときなどは、欄にフォーカスが戻っても
    * カーソルの行が画面の外に残る。本文のカーソルは CodeMirror が持っているので、CodeMirror に出させる
    */
   function returnTo() {
@@ -308,14 +319,17 @@ export function PublishControl({
           trigger={
             <DialogTrigger
               tone="primary"
-              disabled={!canOpenPublish(state, attachments)}
+              size="small"
+              disabled={!openable}
+              // キーの書き方は機器で違い、サーバーでは分からない
+              title={
+                openable && shortcut.text !== ''
+                  ? t('openHint', { label: plan.open, shortcut: shortcut.text })
+                  : undefined
+              }
+              aria-keyshortcuts={shortcut.ariaKeyshortcuts}
               aria-describedby={failed ? failedId : undefined}
             >
-              {plan.review === 'changes' ? (
-                <CompareIcon />
-              ) : (
-                <AudienceIcon visibility={state.target.visibility} />
-              )}
               {plan.open}
             </DialogTrigger>
           }
@@ -346,7 +360,7 @@ export function PublishControl({
         )}
       </Dialog>
       {failed && (
-        <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
+        <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1 text-meta sm:justify-end">
           <p id={failedId} className="m-0 text-danger">
             {t('wait.failed')}
           </p>
@@ -356,7 +370,7 @@ export function PublishControl({
         </div>
       )}
       {session === null && state.targetChanged !== null && (
-        <p role="alert" className="m-0 basis-full text-danger">
+        <p role="alert" className="m-0 basis-full text-meta text-danger">
           {t('targetChanged', { open: plan.open })}
         </p>
       )}
