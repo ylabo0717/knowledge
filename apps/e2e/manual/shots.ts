@@ -45,7 +45,7 @@ interface Stage {
    * margin は area の周りに残す余白の px。すぐ隣に別の部品があるときは、その切れ端が入らないよう小さくする
    */
   shoot(name: string, area: Locator, marks: Locator[], margin?: number): Promise<void>;
-  /** 画面の area の範囲で act の操作を撮り、くり返し動く画像にして packages/manual/images に置く。動きがないと伝わらない操作だけに使う */
+  /** 画面の area の範囲で act の操作を撮り、動く画像にして packages/manual/images に置く。動きがないと伝わらない操作だけに使う */
   film(name: string, area: Locator, act: (camera: Camera) => Promise<void>): Promise<void>;
 }
 
@@ -120,6 +120,9 @@ async function mark(page: Page, marks: Locator[]) {
 
 /** 動く画像の範囲の周りの余白。本文の上に重なって出る案内まで入れる */
 const FILM_MARGIN = { side: 12, top: 76 };
+
+/** 動く画像をくり返す回数。横の文を読むじゃまにならないよう、操作の結果を見せた所で止める */
+const FILM_LOOPS = 3;
 
 /** 動かす間のコマの数と、1 コマを見せる長さ */
 const STEPS = 12;
@@ -372,7 +375,7 @@ export function shots(
             if (x !== clip.x || y !== clip.y)
               throw new Error(`${name} の途中で画面が送られて、写る所がずれた。画面を高くする`);
             await sharp(frames, { join: { animated: true } })
-              .webp({ delay, loop: 0, quality: 70, effort: 6 })
+              .webp({ delay, loop: FILM_LOOPS, quality: 70, effort: 6 })
               .toFile(imageFile(name, 'webp'));
           },
         });

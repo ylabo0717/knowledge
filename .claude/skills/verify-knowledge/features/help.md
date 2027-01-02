@@ -36,7 +36,7 @@ Preconditions: `$V up` で起動し、`$V doctor` がすべて `ok` であるこ
 2. `pnpm --filter @knowledge/e2e manual`。`packages/manual/images/{ja,en}/` が書き換わる。1 ページだけなら `pnpm --filter @knowledge/e2e manual -g <slug>`。`claude-code` のページは端末の写真も撮るので、`claude`（Claude Code）と `tmux` が要る。空のホームフォルダーで本物の Claude Code を開き、GitHub からプラグインを入れる。手元の設定とログインは使わない。答えの文だけは台本（`apps/e2e/manual/claude-code.shots.ts`）どおりに返す偽物のモデルが出す。
 3. 写真を目で確かめる。枠が指すものと、本文の番号が合っているか。
 
-ドラッグや貼り付けのように、動きがないと伝わらない操作は、`shots.ts` の `film` で動く画像（`.webp`）にする。ほかは番号の付いた写真にする。1 回の長さは 5 秒ほどにし、操作を本文の文だけでも分かるように書く（AI が読む本文には画像が入らない）。
+ドラッグや貼り付けのように、動きがないと伝わらない操作は、`shots.ts` の `film` で動く画像（`.webp`）にする。ほかは番号の付いた写真にする。1 回の長さは 5 秒ほどにする（3 回くり返して止まる）。操作は、本文の文だけでも分かるように書く（AI が読む本文には画像が入らない）。
 
 ページを足すときは、`packages/manual/src/index.ts` の一覧、`pages/{ja,en}/<slug>.md`、`apps/e2e/manual/<slug>.shots.ts` を足す。
 
