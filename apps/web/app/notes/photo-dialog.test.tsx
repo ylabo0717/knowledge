@@ -100,6 +100,8 @@ const drag = async () => {
 /** いま描いてあるもの */
 const picture = (): Picture => drawEdits.mock.lastCall?.[2];
 const drawn = () => picture().shapes.length + picture().labels.length;
+/** 何番目に描いたかの番号を除いて比べる */
+const plain = <T extends { id: number }>({ id: _, ...rest }: T) => rest;
 /** 描いてある印 */
 const labels = () => picture().labels.map(({ text, at }) => [text, at.x, at.y]);
 /** 押して、動かさずに離す */
@@ -476,7 +478,7 @@ describe('線の色と太さ', () => {
     const draft = document.querySelector('canvas + svg path')?.getAttribute('d');
     await pointer('pointerup', 210, 120);
     const line = { color: 'blue', width: 'medium' };
-    expect(picture().shapes).toEqual([
+    expect(picture().shapes.map(plain)).toEqual([
       { tool: 'ellipse', line, area: { x: 10, y: 10, width: 200, height: 80 } },
       { tool: 'ellipse', line, area: { x: 220, y: 120, width: 80, height: 80 } },
     ]);
@@ -519,4 +521,158 @@ it('回すと、描いたものも一緒に回り、切り抜いた範囲を新�
   exportImage.mockResolvedValue(new Blob(['edited'], { type: 'image/png' }));
   await press('変更を反映');
   expect(exportImage.mock.lastCall?.[1]).toEqual({ x: 190, y: 20, width: 100, height: 200 });
+});
+
+describe('描いてあるものを選んで直す', () => {
+  const handles = () =>
+    [...document.querySelectorAll<HTMLElement>('[data-handle]')].map((handle) =>
+      [handle.dataset.handle, handle.style.left, handle.style.top].join(' '),
+    );
+  const pull = async (from: [number, number], to: [number, number]) => {
+    await pointer('pointerdown', ...from);
+    await pointer('pointermove', ...to);
+    await pointer('pointerup', ...to);
+  };
+  const arrow = () => {
+    const [shape] = picture().shapes;
+    if (shape?.tool !== 'arrow') throw new Error('矢印がない');
+    return shape;
+  };
+  const drawArrow = async () => {
+    await open();
+    await press('矢印');
+    await pull([100, 200], [300, 200]);
+  };
+
+  it('描いた矢印は「選択」に替えるとすぐ直せ、真ん中を引くと両端を保って曲がり、戻すとまっすぐになる', async () => {
+    await drawArrow();
+    expect(handles()).toEqual([]);
+    await press('選択');
+    expect(handles()).toHaveLength(3);
+    await pull([200, 200], [200, 100]);
+    const bent = { from: { x: 100, y: 200 }, to: { x: 300, y: 200 }, bend: { x: 200, y: 100 } };
+    expect(arrow()).toMatchObject(bent);
+    await pull([300, 200], [350, 250]);
+    expect(arrow()).toMatchObject({ ...bent, to: { x: 350, y: 250 } });
+    await press('元に戻す');
+    expect(arrow()).toMatchObject(bent);
+    await pull([200, 100], [204, 197]);
+    expect(arrow().bend).toBeNull();
+    await press('元に戻す');
+    await press('やり直す');
+    expect(arrow().bend).toBeNull();
+  });
+
+  it('選んだものだけの色と太さを変える。次に描くものの色は変わらず、取り消せる', async () => {
+    await drawArrow();
+    await press('枠');
+    await pull([20, 20], [80, 80]);
+    await press('選択');
+    // 矢印を選び直す
+    await tap(150, 200);
+    await press('青');
+    await press('太い線');
+    const lines = () =>
+      picture().shapes.map((shape) => (shape.tool === 'blur' ? null : shape.line));
+    const red = { color: 'red', width: 'medium' };
+    expect(lines()).toEqual([{ color: 'blue', width: 'thick' }, red]);
+    expect(button('青').ariaPressed).toBe('true');
+    const edits = onEdit.mock.calls.length;
+    await press('青');
+    expect(onEdit).toHaveBeenCalledTimes(edits);
+    await press('元に戻す');
+    expect(lines()).toEqual([{ color: 'blue', width: 'medium' }, red]);
+    await press('枠');
+    expect(button('赤').ariaPressed).toBe('true');
+  });
+
+  it('何も選んでいなければ色も太さも押せず、番号を選ぶと色だけを押せる', async () => {
+    await open();
+    await press('番号');
+    await tap(100, 100);
+    await press('選択');
+    const usable = (name: string) => !button(name).hasAttribute('data-disabled');
+    expect([usable('青'), usable('太い線')]).toEqual([true, false]);
+    await press('青');
+    expect(picture().labels[0]?.color).toBe('blue');
+    await tap(300, 250);
+    expect([usable('青'), usable('太い線')]).toEqual([false, false]);
+    expect(onEdit).toHaveBeenCalledTimes(2);
+  });
+
+  it('枠を選んで動かすと、ほかのものは変わらず、選んだままになる', async () => {
+    await drawArrow();
+    await press('枠');
+    await pull([20, 20], [80, 80]);
+    await press('選択');
+    await pull([50, 50], [150, 60]);
+    expect(picture().shapes.map(plain)[1]).toMatchObject({
+      area: { x: 120, y: 30, width: 60, height: 60 },
+    });
+    expect(arrow()).toMatchObject({ from: { x: 100, y: 200 }, bend: null });
+    expect(handles()).toHaveLength(4);
+    await press('元に戻す');
+    await press('元に戻す');
+    // 枠を描いたことまで取り消したら、選んでいるものはない
+    expect(handles()).toEqual([]);
+  });
+
+  it('引いている間は、できあがりと同じ形で見せ、元の所には描かない。やめると元に戻る', async () => {
+    await drawArrow();
+    await press('選択');
+    await pointer('pointerdown', 200, 200);
+    await pointer('pointermove', 200, 100);
+    expect(picture().shapes).toEqual([]);
+    const draft = document.querySelector('canvas + svg path')?.getAttribute('d');
+    await pointer('pointercancel', 200, 100);
+    expect(arrow().bend).toBeNull();
+    await pull([200, 200], [200, 100]);
+    expect(linePath(arrow(), picture().visible)).toBe(draft);
+  });
+
+  it('端に押し当てたか、引いて戻しただけなら、取り消しの 1 回に数えず、やり直しも残す', async () => {
+    await open();
+    await press('番号');
+    await tap(0, 100);
+    await press('枠');
+    await pull([100, 20], [200, 80]);
+    await tap(300, 200);
+    await press('元に戻す');
+    await press('選択');
+    const edits = onEdit.mock.calls.length;
+    await pull([10, 100], [0, 100]);
+    await pointer('pointerdown', 10, 100);
+    await pointer('pointermove', 60, 100);
+    await pointer('pointermove', 10, 100);
+    await pointer('pointerup', 10, 100);
+    expect(onEdit).toHaveBeenCalledTimes(edits);
+    await press('やり直す');
+    expect(drawn()).toBe(2);
+  });
+
+  it('引いている途中で反映しても、つかんでいるものが抜けない', async () => {
+    await drawArrow();
+    await press('選択');
+    await pointer('pointerdown', 200, 200);
+    await pointer('pointermove', 200, 100);
+    expect(drawn()).toBe(0);
+    let exported = 0;
+    exportImage.mockImplementation(async () => {
+      exported = drawn();
+      return new Blob(['edited'], { type: 'image/png' });
+    });
+    await press('変更を反映');
+    expect(exported).toBe(1);
+  });
+
+  it('原寸で確認する間と、ほかのツールでは、つかむ所を出さない', async () => {
+    await drawArrow();
+    await press('選択');
+    await press('原寸で確認');
+    expect(handles()).toEqual([]);
+    await press('編集に戻る');
+    expect(handles()).toHaveLength(3);
+    await press('ぼかし');
+    expect(handles()).toEqual([]);
+  });
 });

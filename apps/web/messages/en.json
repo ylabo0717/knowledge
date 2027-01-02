@@ -1659,6 +1659,7 @@
     "incomplete": "{past, select, yes {We couldn''t check everything for secrets because there''s too much text or too many earlier versions shared with everyone. Make sure it''s OK for other people to see, including the earlier versions.} other {There''s too much text for us to check all of it for secrets. Make sure it''s OK for other people to see.}}"
   },
   "Publish": {
+    "openHint": "{label} ({shortcut})",
     "outdated": {
       "keep": "Keep the “Outdated” notice",
       "guide": "If you turn this off and {closed, select, yes {save the version} other {publish}}, the notice is removed. If you chose a newer note, its link is removed too.",
@@ -2221,6 +2222,7 @@
     "photo": {
       "edit": "Edit image",
       "tools": "Editing tools",
+      "select": "Select",
       "crop": "Crop",
       "arrow": "Arrow",
       "rect": "Box",
@@ -2231,6 +2233,7 @@
       "rotate": "Rotate 90° right",
       "label": "Text to add",
       "line": "Line style",
+      "selectedStyle": "Style of the selected mark",
       "lineWidth": {
         "thin": "Thin line",
         "medium": "Medium line",
@@ -2247,7 +2250,7 @@
       },
       "undo": "Undo",
       "redo": "Redo",
-      "guide": "For Crop, Arrow, Box, Circle, and Blur, drag over the image with a mouse or finger. For Number and Text, tap the image to add a label, then drag it to move it.",
+      "guide": "For Crop, Arrow, Box, Circle, and Blur, drag over the image with a mouse or finger. For Number and Text, tap the image to add a label. To move, reshape, or recolor a mark, choose Select and tap it.",
       "canvas": "Image being edited",
       "loading": "Loading the image…",
       "unreadable": "Couldn't load this image. Close this, then try again.",

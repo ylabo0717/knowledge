@@ -104,7 +104,7 @@ export function drawEdits(canvas: HTMLCanvasElement, image: OpenedImage, picture
   const color = (name: string) => style.getPropertyValue(`--color-${name}`).trim();
   const fillPath = (path: string, name: string) => {
     context.fillStyle = color(name);
-    context.fill(new Path2D(path), 'evenodd');
+    context.fill(new Path2D(path));
   };
   context.clearRect(0, 0, width, height);
   context.save();
@@ -113,12 +113,10 @@ export function drawEdits(canvas: HTMLCanvasElement, image: OpenedImage, picture
   context.rotate((turns * Math.PI) / 2);
   context.drawImage(image.source, -image.width / 2, -image.height / 2);
   context.restore();
+  // ぼかすのは画像だけにする。描いた順に重ねると、ぼかした所を指すように動かした矢印が、離したとたんに消える
+  for (const shape of shapes) if (shape.tool === 'blur') blurArea(context, picture, shape.area);
   for (const shape of shapes) {
-    if (shape.tool === 'blur') {
-      blurArea(context, picture, shape.area);
-    } else {
-      fillPath(linePath(shape, visible), `mark-${shape.line.color}`);
-    }
+    if (shape.tool !== 'blur') fillPath(linePath(shape, visible), `mark-${shape.line.color}`);
   }
   context.textAlign = 'center';
   for (const label of labels) {

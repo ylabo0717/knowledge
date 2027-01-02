@@ -276,6 +276,7 @@ const DECIDED = [
   // 送らずにほかのページを開くか、渡された関数を呼ぶだけ
   'app/admin/open-note-form.tsx',
   'app/list-start.tsx',
+  'app/notes/note-editor.tsx', // 本文の Mod-Enter は、公開の確認を開くだけ
   'app/notes/relation-form.tsx',
   'components/ui/textarea.tsx',
 ];

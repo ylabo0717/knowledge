@@ -3,7 +3,9 @@ import {
   addEdit,
   averageColor,
   blurBlocks,
+  dragMark,
   drawnEdit,
+  handlesOf,
   type LineStyle,
   linePath,
   noEdits,
@@ -86,6 +88,7 @@ describe('drawnEdit（引いた線から作る編集）', () => {
       line,
       from: { x: 60, y: 10 },
       to: { x: 20, y: 10 },
+      bend: null,
     });
   });
 
@@ -220,7 +223,13 @@ describe('線', () => {
   );
 
   it('矢印の先は、引き終わりに届いて越えない', () => {
-    const arrow = { tool: 'arrow' as const, line, from: { x: 10, y: 50 }, to: { x: 110, y: 50 } };
+    const arrow = {
+      tool: 'arrow' as const,
+      line,
+      from: { x: 10, y: 50 },
+      to: { x: 110, y: 50 },
+      bend: null,
+    };
     const drawn = points(linePath(arrow, screen));
     expect(Math.max(...drawn.map(({ x }) => x))).toBe(110);
     expect(Math.min(...drawn.map(({ x }) => x))).toBe(10);
@@ -228,9 +237,44 @@ describe('線', () => {
   });
 
   it('短い矢印でも、引き始めより後ろに出ない', () => {
-    const arrow = { tool: 'arrow' as const, line, from: { x: 10, y: 50 }, to: { x: 18, y: 50 } };
+    const arrow = {
+      tool: 'arrow' as const,
+      line,
+      from: { x: 10, y: 50 },
+      to: { x: 18, y: 50 },
+      bend: null,
+    };
     const drawn = points(linePath(arrow, screen));
     expect(Math.min(...drawn.map(({ x }) => x))).toBe(10);
+  });
+
+  it('曲げた矢印は、両端の位置を変えずに bend を通り、先は曲がった向きに付く', () => {
+    const arrow = {
+      tool: 'arrow' as const,
+      line,
+      from: { x: 100, y: 300 },
+      to: { x: 500, y: 300 },
+      bend: { x: 300, y: 100 },
+    };
+    const drawn = points(linePath(arrow, screen));
+    expect(drawn).toContainEqual({ x: 500, y: 300 });
+    const near = (x: number, y: number) =>
+      Math.min(...drawn.map((point) => Math.hypot(point.x - x, point.y - y)));
+    // 太さ 5 の線の縁が、始点と bend をはさむ
+    expect(near(100, 300)).toBeCloseTo(2.5, 1);
+    expect(near(300, 100)).toBeCloseTo(2.5, 1);
+    // 右下へ下りてくるので、先の三角の 2 つの角は、どちらも先より左上にある
+    const tip = drawn.findIndex(({ x, y }) => x === 500 && y === 300);
+    for (const corner of [drawn[tip - 1], drawn[tip + 1]])
+      expect([corner && corner.x < 500, corner && corner.y < 300]).toEqual([true, true]);
+  });
+
+  it('端より先へ曲げて折り返しても、壊れた数を出さない', () => {
+    const from = { x: 100, y: 100 };
+    for (const bend of [{ x: 400, y: 100 }, from, { x: 200, y: 100 }]) {
+      const arrow = { tool: 'arrow' as const, line, from, to: { x: 200, y: 100 }, bend };
+      expect(linePath(arrow, screen)).not.toMatch(/NaN|Infinity/);
+    }
   });
 
   it('枠は、囲んだ範囲の内側に描く', () => {
@@ -259,5 +303,56 @@ describe('線', () => {
       [10, 23, 50, 3],
       [13, 23, 47, 0],
     ]);
+  });
+
+  /** 輪郭が回る向き。向きが同じ輪郭は、重なった所も塗る */
+  const turn = (ring: string) => {
+    const sweep = ring.match(/A[\d.]+ [\d.]+ 0 0 ([01])/)?.[1];
+    if (sweep !== undefined) return sweep === '1';
+    const at = points(ring);
+    const next = (i: number) => at[(i + 1) % at.length] ?? { x: 0, y: 0 };
+    return at.reduce((sum, { x, y }, i) => sum + x * next(i).y - next(i).x * y, 0) > 0;
+  };
+  it.each(['rect', 'ellipse'] as const)('%s の中は塗らない', (tool) => {
+    const path = linePath({ tool, line, area: area(10, 20, 100, 60) }, screen);
+    const [outer, inner] = path.match(/M[^M]+/g) ?? [];
+    expect(turn(inner ?? '')).toBe(!turn(outer ?? ''));
+  });
+});
+
+describe('切り抜いて、残る範囲からはみ出したものを動かす', () => {
+  // 横は 200 から 600 までが残る
+  const visible = area(200, 120, 400, 360);
+  const line = { color: 'red', width: 'medium' } as const;
+  const arrow = (from: number, to: number) => ({
+    id: 0,
+    tool: 'arrow' as const,
+    line,
+    from: { x: from, y: 400 },
+    to: { x: to, y: 400 },
+    bend: null,
+  });
+  it.each([
+    ['左へはみ出したものは、さらに左へは動かず、右へも跳ばない', arrow(190, 400), -10, 0],
+    ['左へはみ出したものも、右へは引いた分だけ動く', arrow(190, 400), 5, 5],
+    ['左へはみ出したものも、右の端で止まる', arrow(190, 400), 900, 200],
+    ['右へはみ出したものは、さらに右へは動かず、左へも跳ばない', arrow(400, 610), 10, 0],
+    ['右へはみ出したものも、左へは引いた分だけ動く', arrow(400, 610), -5, -5],
+    ['両側へはみ出したものは、どちらへも動かない', arrow(100, 700), 30, 0],
+  ])('%s', (_, mark, by, moved) => {
+    expect(dragMark(mark, null, { x: by, y: 0 }, visible, 4)).toEqual({
+      ...mark,
+      from: { x: mark.from.x + moved, y: 400 },
+      to: { x: mark.to.x + moved, y: 400 },
+    });
+  });
+});
+
+describe('丸の角を引いて直す', () => {
+  it('縦と横がほぼ同じ長さになれば円にし、色と太さは変えない', () => {
+    const mark = { id: 0, tool: 'ellipse' as const, line, area: area(100, 100, 200, 80) };
+    const corner = handlesOf(mark)[2] ?? null;
+    const pulled = dragMark(mark, corner, { x: 0, y: 114 }, area(0, 0, 800, 600), 4);
+    expect(pulled).toEqual({ ...mark, area: area(100, 100, 194, 194) });
   });
 });
