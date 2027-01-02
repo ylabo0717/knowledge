@@ -32,12 +32,16 @@ shots('edit-image', async ({ page, main, t, sample, writeNote, attachImage, shoo
   await canvas.waitFor();
   await drag(words.photo.rect, [0.11, 0.39], [0.54, 0.5]);
   await drag(words.photo.arrow, [0.66, 0.62], [0.56, 0.49]);
-  await drag(words.photo.mosaic, [0.2, 0.78], [0.41, 0.86]);
+  await drag(words.photo.blur, [0.2, 0.78], [0.41, 0.86]);
   await tools.getByRole('button', { name: words.photo.number, exact: true }).click();
   await page.mouse.click(...(await at([0.11, 0.445])));
   await tools.getByRole('button', { name: words.photo.text, exact: true }).click();
   await dialog.getByRole('textbox', { name: words.photo.label }).fill(sample.writing.imageText);
   await page.mouse.click(...(await at([0.68, 0.66])));
+  // 線の太さと色を選ぶ所も写るように、丸を最後に描く
+  await tools.getByRole('button', { name: words.photo.ellipse, exact: true }).click();
+  await dialog.getByRole('button', { name: words.photo.colors.blue, exact: true }).click();
+  await drag(words.photo.ellipse, [0.74, 0.38], [0.9, 0.5]);
   await shoot('edit', dialog, [
     tools,
     canvas,
