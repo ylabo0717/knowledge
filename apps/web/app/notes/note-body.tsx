@@ -564,7 +564,7 @@ export function NoteBody({
         >
           {previewShown && (
             <>
-              {/* 公開のボタンと同じ行に「更新中…」を出すと、消えるときに折り返しが変わり、ボタンが押している指の下から動く。読み上げだけにする */}
+              {/* 公開のボタンと同じ行に「更新中…」を出すと、消えるときに折り返しが変わり、ボタンが押している指の下から動く。読み上げだけにし、目には本文を薄くして伝える */}
               <p role="status" className={inRow && !outdated ? 'sr-only' : 'm-0'}>
                 {updating && t('updating')}
                 {outdated && t('outdated')}
@@ -659,7 +659,8 @@ export function NoteBody({
             {preview.shown !== null && (
               <BodyHtml
                 ref={previewContent}
-                className="note-body"
+                // 作り直しが長引く間は、前の中身だと分かるよう薄くする。すぐ終わるときは、ちらつくので薄くしない
+                className={`note-body ${inRow && updating ? 'opacity-60 transition-opacity delay-300' : ''}`}
                 lang={bodyLang(preview.shown.converted)}
                 html={preview.shown.html}
               />

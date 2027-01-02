@@ -1455,16 +1455,14 @@ test('まとめて添付した写真の 1 枚が送れないとき、スマホ�
   expect(next.top).toBeGreaterThanOrEqual(mark.bottom - 1);
 
   // プレビューができるのを止めておき、できる前とあとでボタンの場所を比べる。動くと、押している途中に外れて押せない
-  const converted = Promise.withResolvers<void>();
-  await writer.route('**/api/v1/preview', async (route) => {
-    await converted.promise;
-    await route.continue();
-  });
+  const pending = Promise.withResolvers<Route>();
+  await writer.route('**/api/v1/preview', (route) => pending.resolve(route), { times: 1 });
   await writer.getByRole('tab', { name: 'プレビュー' }).click();
   await expect(body).toBeHidden();
   const jump = writer.getByRole('button', { name: '失敗した添付へ移動' });
+  const conversion = await pending.promise;
   const waiting = await boxOf(jump);
-  converted.resolve();
+  await conversion.continue();
   await expect(writer.getByRole('img', { name: 'IMG_1002' })).toBeVisible();
   expect(await boxOf(jump)).toEqual(waiting);
   await jump.click();
