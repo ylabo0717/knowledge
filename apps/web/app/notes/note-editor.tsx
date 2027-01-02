@@ -898,6 +898,11 @@ function Editor({
           )}
         </div>
       )}
+      {state.targetChanged !== null && (
+        <p role="alert" className="m-0 text-meta text-danger">
+          {tp('targetChanged', { open: publishPlan(state.target, tp).open })}
+        </p>
+      )}
       {failure && (
         <div role="alert" className={alert}>
           {failure}
@@ -1014,7 +1019,6 @@ function Editor({
                 </SettledLink>
               </p>
             )}
-            {!locked && task.button}
             {created && created.publishedRevision !== null && !coEditing && !locked && (
               <AppendComment
                 key={created.id}
@@ -1071,6 +1075,7 @@ function Editor({
             onChange={editMarkdown}
             onUploadsChange={session.setAttachments}
             onHtmlTitle={titleFromHtml}
+            sideAction={task.button}
             onSubmit={() => publishButton.current?.click()}
             extension={[find.extension, task.extension]}
           />

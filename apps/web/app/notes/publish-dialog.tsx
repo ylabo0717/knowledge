@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import {
   type ReactNode,
-  type Ref,
+  type RefObject,
   useEffect,
   useId,
   useLayoutEffect,
@@ -27,7 +27,7 @@ import {
 import { BookOpenIcon, GlobeIcon, LockIcon, PenIcon, PeopleIcon } from '../../components/ui/icons';
 import { RadioCard, RadioGroup } from '../../components/ui/radio';
 import { SecondPressGuard } from '../../components/ui/second-press-guard';
-import { useShortcutHint } from '../../components/ui/shortcuts';
+import { useShortcut, useShortcutHint } from '../../components/ui/shortcuts';
 import { LabeledSwitch } from '../../components/ui/switch';
 import { Tooltip } from '../../components/ui/tooltip';
 import type { Words } from '../../i18n/words';
@@ -246,7 +246,7 @@ export function PublishControl({
   coEditing,
 }: {
   /** 確認を開くボタン。本文ではエディターが先にキーを受けるので、エディターから押すのに使う */
-  openButton?: Ref<HTMLButtonElement>;
+  openButton?: RefObject<HTMLButtonElement | null>;
   state: AutosaveState;
   attachments: WaitingAttachments;
   /** 送れなかった添付の行へ移る */
@@ -283,6 +283,12 @@ export function PublishControl({
 
   const openable = canOpenPublish(state, attachments);
   const shortcut = useShortcutHint(OPEN_SHORTCUT);
+  const ownButton = useRef<HTMLButtonElement>(null);
+  const trigger = openButton ?? ownButton;
+  // リンクの上では、新しいタブで開くブラウザーの操作を残す
+  useShortcut(OPEN_SHORTCUT, () => trigger.current?.click(), {
+    when: () => !document.activeElement?.closest('a[href]'),
+  });
 
   /**
    * 閉じたときのフォーカスの戻り先（最後に書いていた欄。画像の説明を書きに戻るときは本文）。UI SDK は戻すときにスクロールしないので、カーソルを画面に出す。
@@ -304,21 +310,13 @@ export function PublishControl({
 
   return (
     <>
-      <Dialog
-        open={session !== null}
-        onOpenChange={(open, details) => {
-          // 同じキーをもう一度押すと閉じるのが部品の既定。確かめている途中で閉じると、選んだ公開先が消える
-          if (!open && details.reason === 'shortcut') details.cancel();
-          else openChange(open);
-        }}
-      >
+      <Dialog open={session !== null} onOpenChange={openChange}>
         {/* すぐに消えるわけは、出たり消えたりしてもボタンが動かないよう、行に並べずボタンの説明にする */}
         <Tooltip
           tip={publishWaitReason(state, attachments, t)}
           trigger={
             <DialogTrigger
-              ref={openButton}
-              shortcut={OPEN_SHORTCUT}
+              ref={trigger}
               tone="primary"
               size="small"
               disabled={!openable}
@@ -328,6 +326,7 @@ export function PublishControl({
                   ? t('openHint', { label: plan.open, shortcut: shortcut.text })
                   : undefined
               }
+              aria-keyshortcuts={shortcut.ariaKeyshortcuts}
               aria-describedby={failed ? failedId : undefined}
             >
               {plan.open}
@@ -368,11 +367,6 @@ export function PublishControl({
             {t('wait.showFailed')}
           </Button>
         </div>
-      )}
-      {session === null && state.targetChanged !== null && (
-        <p role="alert" className="m-0 basis-full text-danger">
-          {t('targetChanged', { open: plan.open })}
-        </p>
       )}
     </>
   );

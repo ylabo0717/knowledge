@@ -22,6 +22,7 @@ import { safe } from '@orpc/client';
 import { EditorView, minimalSetup } from 'codemirror';
 import { useLocale, useTranslations } from 'next-intl';
 import {
+  type ReactNode,
   type Ref,
   useEffect,
   useEffectEvent,
@@ -160,8 +161,8 @@ export interface MarkdownEditorHandle {
   selectDescription(image: UndescribedImage): HTMLElement | null;
 }
 
-/** 本文の右に並べる丸いボタン（添付と図） */
-const sideButton = `grid size-10 cursor-pointer place-items-center rounded-full border border-border bg-bg text-muted hover:border-accent hover:text-accent disabled:pointer-events-none disabled:opacity-60 ${press}`;
+/** 本文の右に並べる丸いボタン（添付と図、タスクの完了） */
+export const sideButton = `grid size-10 cursor-pointer place-items-center rounded-full border border-border bg-bg text-muted hover:border-accent hover:text-accent disabled:pointer-events-none disabled:opacity-60 ${press}`;
 
 /** 記法を残したまま、見出しの段階とコードを見分けられるようにする */
 const markdownStructure = HighlightStyle.define([
@@ -273,6 +274,7 @@ export function MarkdownEditor({
   onHtmlTitle,
   placeholder: givenPlaceholder,
   onSubmit,
+  sideAction,
   extension = [],
   body: givenBody,
   hidden = false,
@@ -300,6 +302,8 @@ export function MarkdownEditor({
   placeholder?: string;
   /** Mod-Enter で送る。渡さなければ（「このサイトについて」）、エディターの既定の動きのまま */
   onSubmit?: () => void;
+  /** 右の丸いボタンの下に並べる、カーソルの行の操作（タスクの完了） */
+  sideAction?: ReactNode;
   /** この欄だけに足す機能（ノートの本文の検索と置換）。書いている間は変えない */
   extension?: Extension;
   /** 部品が作り直されても続けるエディターの中身（EditorSession の body）。渡さなければ（コメント）、この部品がある間だけ持つ */
@@ -1044,6 +1048,7 @@ export function MarkdownEditor({
           >
             <ShapesIcon className="size-5" />
           </button>
+          {!readOnly && sideAction}
           <input
             ref={fileInput}
             type="file"

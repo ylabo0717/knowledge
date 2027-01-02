@@ -761,6 +761,58 @@ describe('公開のボタン', () => {
     expect(view?.state.doc.toString()).toBe('手順');
     expect(document.querySelector('[role=dialog]')?.textContent).toContain('公開設定');
   });
+
+  it('置換の欄で Ctrl+Enter を押すと、本文を置き換えずに公開の確認を開く', async () => {
+    vi.stubGlobal('fetch', acceptNote);
+    showPopoversInJsdom();
+    await start();
+    const view = EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement);
+    await act(async () =>
+      view?.dispatch({ changes: { from: 0, insert: '手順' }, selection: { anchor: 0, head: 2 } }),
+    );
+    await act(async () => button('検索')?.click());
+    await act(async () => button('置換欄を開く')?.click());
+    const field = document.querySelector<HTMLElement>('input[aria-label="置換後の文字"]');
+    await act(async () => {
+      field?.focus();
+      field?.dispatchEvent(ctrlEnter());
+    });
+    expect(view?.state.doc.toString()).toBe('手順');
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain('公開設定');
+  });
+
+  it('リンクの上の Ctrl+Enter は、新しいタブで開くブラウザーの操作のまま残す', async () => {
+    vi.stubGlobal('fetch', acceptNote);
+    await start();
+    const view = EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement);
+    await act(async () => view?.dispatch({ changes: { from: 0, insert: '手順' } }));
+    const link = document.body.appendChild(document.createElement('a'));
+    link.href = '/notes';
+    const key = ctrlEnter();
+    await act(async () => {
+      link.focus();
+      link.dispatchEvent(key);
+    });
+    link.remove();
+    expect(key.defaultPrevented).toBe(false);
+    expect(document.querySelector('[role=dialog]')).toBeNull();
+  });
+
+  it('タスクの行に入っても、公開のボタンがある行には何も足さず、本文の右に完了のボタンを出す', async () => {
+    vi.stubGlobal('fetch', acceptNote);
+    await start();
+    const view = EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement);
+    if (view === null) throw new Error('エディターがない');
+    const bar = document.querySelector('[data-body-bar]');
+    await act(async () => view.dispatch({ changes: { from: 0, insert: '手順\n- [ ] 確認' } }));
+    const before = bar?.querySelectorAll('button').length;
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      parseView(view);
+    });
+    expect(button('2 行目を完了')?.title).toContain('下書きに保存します。');
+    expect(bar?.querySelectorAll('button')).toHaveLength(before ?? 0);
+  });
 });
 
 it('本文の上に残る行の高さが変わったら、下についてくるものが使う下端も変える', async () => {

@@ -359,6 +359,8 @@ function FindField({
       }}
       onKeyDown={(event) => {
         if (event.key !== 'Enter' || inConversion(event.nativeEvent)) return;
+        // Mod-Enter は画面のショートカット（公開の確認を開く）に譲る。置換の欄では、押すと本文が変わってしまう
+        if (event.ctrlKey || event.metaKey) return;
         event.preventDefault();
         const input = event.currentTarget;
         const { selectionStart, selectionEnd } = input;
