@@ -164,7 +164,7 @@ services:
       create-bucket:
         condition: service_completed_successfully
     networks: [inside, outside, metrics]
-    # 社内の SMTP サーバーや ID プロバイダーの証明書を社内の CA が発行しているなら、deploy/ca/ca.pem を Node.js に足して信頼する（ないときは起動時に警告を 1 行出して続ける）
+    # SMTP サーバーや ID プロバイダーの証明書をプライベート CA が発行しているなら、deploy/ca/ca.pem を Node.js に足して信頼する（ないときは起動時に警告を 1 行出して続ける）
     volumes:
       - ./ca:/ca:ro
     environment:
@@ -214,7 +214,7 @@ services:
       create-bucket:
         condition: service_completed_successfully
     networks: [inside, outside, converter, reader, metrics]
-    # 社内の SMTP サーバーや Webhook の送り先の証明書を社内の CA が発行しているなら、deploy/ca/ca.pem で信頼する（API と同じ）
+    # SMTP サーバーや Webhook の送り先の証明書をプライベート CA が発行しているなら、deploy/ca/ca.pem で信頼する（API と同じ）
     volumes:
       - ./ca:/ca:ro
     environment:

@@ -2,7 +2,7 @@ import { BlockList, isIP } from 'node:net';
 
 /**
  * リンク先のページを読みに行ってよいアドレス。公開されたインターネットのものだけにする。
- * URL はノートを書ける人ならだれでも書けるので、管理者だけが登録する Webhook（webhooks/address.ts）と違い、社内のアドレスも断る。
+ * URL はノートを書ける人ならだれでも書けるので、管理者だけが登録する Webhook（webhooks/address.ts）と違い、プライベートアドレスも断る。
  * 許すと、DB やストレージのような内部のサーバーの応答が、カードの題や画像として読めてしまう
  */
 const refusedV4 = new BlockList();

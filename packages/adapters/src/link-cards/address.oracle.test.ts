@@ -59,7 +59,7 @@ const histories = [
     address: textV6(n),
     allowed: within(allowed6, n),
   })),
-  // IPv4 を埋め込んだ IPv6 は、公開の IPv4 でも断る。よく使う社内・リンクローカルの IPv6 も
+  // IPv4 を埋め込んだ IPv6 は、公開の IPv4 でも断る。よく使うプライベート・リンクローカルの IPv6 も
   ...['::ffff:127.0.0.1', '::ffff:8.8.8.8', '::127.0.0.1', '::1', '::', '64:ff9b::a00:1'].map(
     (address) => ({ address, allowed: false }),
   ),

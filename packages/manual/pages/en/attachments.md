@@ -19,20 +19,10 @@ When you attach an image, the editor inserts Markdown for it. Deleting that Mark
 ![Image Markdown in the editor, with a small copy of the image below it and Edit image and Preview highlighted](/manual/en/attachments-added.png)
 
 1. To move the image, cut its Markdown and paste it in the new location.
-2. Select **Edit image** to crop or rotate the image, add arrows, circles, numbers, or short text, or blur part of it.
+2. Select **Edit image** to crop the image, add arrows, or blur part of it.
 3. Select **Preview** to see the image at the size readers see.
 
-If a photo is sideways, select **Rotate 90° right** in the editing window. To add step numbers, select **Number**, then select each spot on the image in order. To add a short label, select **Text**, enter the text in the box, then select a spot on the image. Drag a number or label to move it.
-
-When you select **Arrow**, **Box**, or **Circle**, you can choose the line width and color. Changing them doesn't affect lines already on the image. With **Circle** selected, drag over the image to draw an oval that fits the area. If the width and height are nearly equal, you get a perfect circle.
-
-Animated PNG and WebP images can't be edited here because editing would remove the animation. Keep the original image to preserve the motion.
-
-After blurring part of an image, select **View actual size**. The view centers on the last area you blurred. Scroll around it to check for any text you meant to hide. To adjust the area, select **Back to editing**.
-
-**Apply changes** replaces only the image you edited. If the original file path still appears in the note, the editor shows how many times it appears, including in links and code. Select **Next original image** to decide which other occurrences to edit. Check them before reopening the editor.
-
-Readers see the original image until you publish again. Past versions and other notes keep their original images.
+For details, see [Add arrows or blur to an image](/help/edit-image).
 
 ## Describe an image
 
