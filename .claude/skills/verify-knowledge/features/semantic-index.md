@@ -113,6 +113,6 @@ CH='select c.note_id, c.revision, c.idx, c.anchor, c.start, c."end", vector_dims
 
 Gotchas:
 
-- 評価の数は作った評価セットのもので、社内の本文と検索語の分かれ方とは違う。下限はモデルで違うので、モデルかリビジョンを替えたら評価をやり直す。
+- 評価の数は作った評価セットのもので、実際に使う本文と検索語の分かれ方とは違う。下限はモデルで違うので、モデルかリビジョンを替えたら評価をやり直す。
 - 本物の TEI では `VERIFY_EMBEDDING_MIN_SIMILARITY` を省くと `up` が断る（偽物の 0.3 を本物に使わない）。
 - `eval.mts` と `latency.mts` は DB を `docker exec <プロジェクト>-postgres-1 psql` で読むので、`VERIFY_PROJECT` を変えたら同じ値を付ける。

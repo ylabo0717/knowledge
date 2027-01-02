@@ -215,7 +215,7 @@ export function attachmentKind(contentType: string): AttachmentKind {
  * 拡張子と送られてきた Content-Type は信じない。ZIP（Office の新しい形式）と複合ファイル（古い形式）は、
  * 中の部品の名前まで見て Office のものだけを受け付ける（JAR や MSI などは断る）。
  * どの形でもなく、制御文字（タブ・改行・改ページ・ESC・SUB を除く）を含まないものはテキストとする。
- * 文字コードは問わない（社内の CSV は Shift_JIS が多い）。UTF-16 は先頭の BOM で見分け、2 バイトずつ確かめる。
+ * 文字コードは問わない（日本語の CSV は Shift_JIS が多い）。UTF-16 は先頭の BOM で見分け、2 バイトずつ確かめる。
  * パスワードを掛けた新しい形式の Office ファイルは種類を見分けられないので application/octet-stream にする。
  * テキストのうち、HTML の文書として始まるもの（HTML_START）は HTML に、図のエディターの編集用のデータを持つ SVG（DIAGRAM_START）は図にする。
  * ほかの SVG や HTML の断片はテキストのまま

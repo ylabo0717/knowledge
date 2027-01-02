@@ -1,6 +1,6 @@
 # 死活確認と API の仕様書
 
-API が動いているかを確かめる死活確認と、契約（`packages/contract`）から生成した OpenAPI の仕様書。AI エージェントや社内システムは、仕様書を読んで API の形を知る。
+API が動いているかを確かめる死活確認と、契約（`packages/contract`）から生成した OpenAPI の仕様書。AI エージェントやほかのシステムは、仕様書を読んで API の形を知る。
 
 ## Sub-features
 

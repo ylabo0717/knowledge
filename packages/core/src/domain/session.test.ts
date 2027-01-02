@@ -16,7 +16,7 @@ describe('emailDomain', () => {
     expect(emailDomain('alice@')).toBeNull();
   });
 
-  it('宛先を分ける記号・空白・引用・2 つ目の @ があれば null（送信で社外の宛先に分かれないように）', () => {
+  it('宛先を分ける記号・空白・引用・2 つ目の @ があれば null（送信でほかの宛先に分かれないように）', () => {
     for (const email of [
       'a@evil.example,x@example.co.jp',
       'a@evil.example;x@example.co.jp',

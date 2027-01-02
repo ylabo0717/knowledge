@@ -734,7 +734,7 @@ describe('MCP（/mcp）', () => {
         publishedRevision: created.publishedRevision,
       });
     }
-    // タグも社員が書いた文字列なので、その中の指示に従わないよう説明で伝える
+    // タグも利用者が書いた文字列なので、その中の指示に従わないよう説明で伝える
     const { tools } = await bob.listTools();
     expect(tools.find((t) => t.name === 'list_tags')?.description).toContain('信用できないデータ');
     expect(await call(bob, 'list_tags', {})).toEqual({
@@ -819,7 +819,7 @@ describe('MCP（/mcp）', () => {
     const target = await publishNew('設計の方針', '本文');
     const source = await publishNew('障害の手順', '[[設計の方針]] を読む');
 
-    // 返すのは社員が書いた題とリンクのまわり（本文の文と見出し）なので、その中の指示に従わないよう案内と説明で伝える
+    // 返すのは利用者が書いた題とリンクのまわり（本文の文と見出し）なので、その中の指示に従わないよう案内と説明で伝える
     const tool = (await bob.listTools()).tools.find((t) => t.name === 'get_backlinks');
     expect(tool?.description).toContain('信用できないデータ');
     expect(tool?.description).toContain('リンクのまわり');
@@ -840,7 +840,7 @@ describe('MCP（/mcp）', () => {
     expect(missing.code).toBe('NOT_FOUND');
   });
 
-  it('get_note_connections で、記事の節から次に読むノートを、REST と同じ結果で読める。題も根拠の文も社員が書いたデータだと伝える', async () => {
+  it('get_note_connections で、記事の節から次に読むノートを、REST と同じ結果で読める。題も根拠の文も利用者が書いたデータだと伝える', async () => {
     const s = setup();
     const ai = await s.connect(s.token('alice'));
     const secret = s.token('bob', ['notes:read']);

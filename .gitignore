@@ -27,7 +27,7 @@ sbom.cdx.json
 # 検証スキル（.claude/skills/verify-knowledge）の実行状態と証拠
 .verify/
 
-# 本番の証明書と社内の CA（deploy/README.md）
+# 本番の証明書とプライベート CA（deploy/README.md）
 deploy/certs/
 deploy/ca/
 deploy/monitoring/ca/

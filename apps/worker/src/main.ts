@@ -221,7 +221,7 @@ async function main() {
     }
   };
 
-  /** 登録された社内の別システムへ、ノートに変更があったことを知らせる */
+  /** 登録された別のシステムへ、ノートに変更があったことを知らせる */
   const notifyWebhooks = async () => {
     const { delivered, failed } = await deliverWebhooks({
       notes,

@@ -19,8 +19,8 @@ Deploy and operate knowledge on a single on-premises Linux server using Docker C
 ### Requirements
 
 - An x64 (amd64) Linux server with Docker and Compose v2 installed
-- A hostname accessed from a browser and a server certificate for that hostname (an internal CA-issued certificate is acceptable)
-- An internal SMTP server for login codes and notifications (configured after the initial login)
+- A hostname accessed from a browser and a server certificate for that hostname (a private CA-issued certificate is acceptable)
+- An SMTP server for login codes and notifications (configured after the initial login)
 
 Expose only ports 80 and 443 of `caddy` to the outside.
 
@@ -57,7 +57,7 @@ mkdir -p ca
 - Specify administrator addresses for the initial login in `ADMIN_EMAILS`.
 - `SETTINGS_SECRET` must be generated using `openssl rand -hex 32`.
 
-Save the server certificate followed by the intermediate certificate to `certs/cert.pem`, and place the private key in `certs/key.pem`. If the SMTP server or Webhook destinations use certificates issued by an internal CA, also save that CA's certificate to `ca/ca.pem`.
+Save the server certificate followed by the intermediate certificate to `certs/cert.pem`, and place the private key in `certs/key.pem`. If the SMTP server or Webhook destinations use certificates issued by a private CA, also save that CA's certificate to `ca/ca.pem`.
 
 Subsequent commands are executed in `/opt/knowledge` on the server unless specified otherwise.
 
@@ -371,7 +371,7 @@ Prometheus fetches and saves from `/metrics`, eliminating the need to open an un
    mkdir -p ca
    ```
 
-   Edit `.env` and set `METRICS_TOKEN` to the same value as step 1. If an internal CA issued the knowledge certificate, save that CA's certificate to `ca/ca.pem`. When ready, start Prometheus and Grafana with `docker compose up -d`.
+   Edit `.env` and set `METRICS_TOKEN` to the same value as step 1. If a private CA issued the knowledge certificate, save that CA's certificate to `ca/ca.pem`. When ready, start Prometheus and Grafana with `docker compose up -d`.
 
 3. Open `http://<monitoring-host>:3001/` in a browser, replacing `<monitoring-host>` with the monitoring machine's hostname. Log in with `admin` as username and the value of `GRAFANA_ADMIN_PASSWORD` as password. Verify that "Is currently available" under "knowledge status" shows "✓ Available".
 4. To test notifications, run `docker compose stop worker` on the knowledge server to stop job processing. When an email arrives after approx. 10 minutes, resume job processing with `docker compose start worker`.
@@ -491,7 +491,7 @@ docker compose restart caddy
 echo | openssl s_client -connect <SITE_ADDRESS>:443 -servername <SITE_ADDRESS> 2>/dev/null | openssl x509 -noout -enddate
 ```
 
-If adding or overwriting internal CA certificates in `ca/ca.pem`, run `docker compose restart api worker`. If updating `monitoring/ca/` on the monitoring machine, run `docker compose restart` on that machine.
+If adding or overwriting private CA certificates in `ca/ca.pem`, run `docker compose restart api worker`. If updating `monitoring/ca/` on the monitoring machine, run `docker compose restart` on that machine.
 
 ### Changing Passwords or Keys
 
@@ -751,7 +751,7 @@ Even if monitoring is not configured, suspensions and logins via links remain in
 
 Run `docker compose logs api` and look for the following messages in `api.sso` entries.
 
-- `SSO のログインを始められなかった` — check whether the API container can connect to the ID provider and whether the issuer URL is correct under "Check connection" in the admin screen. If using a certificate issued by an internal CA, place `ca/ca.pem` and run `docker compose restart api worker`.
+- `SSO のログインを始められなかった` — check whether the API container can connect to the ID provider and whether the issuer URL is correct under "Check connection" in the admin screen. If using a certificate issued by a private CA, place `ca/ca.pem` and run `docker compose restart api worker`.
 - `SSO の戻りを確かめられなかった` — check whether the client ID and secret are correct and not expired.
 - `ID プロバイダーが、いま本人を確かめたと知らせなかった` — either `auth_time` required for identity verification is not included in the ID token, or the authentication time is old. Complete step 2 of [Setting up multi-factor authentication](#requiring-multi-factor-authentication-for-administrators), and check the server clock as well.
 - `SSO で確かめた人をログインさせられなかった` — check the DB and email sending for the confirmation code. If approval is required for the first time, also check email sending for the approval notification.

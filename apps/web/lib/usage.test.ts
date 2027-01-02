@@ -38,7 +38,7 @@ describe('arrivalEntrance', () => {
   it.each([
     ['検索の結果を新しいタブで開いた', `${ORIGIN}/search?q=VPN`, 'search'],
     ['メールのリンク', '', 'outside'],
-    ['社内のほかのサイト', 'https://portal.example.com/', 'outside'],
+    ['ほかのサイト', 'https://portal.example.com/', 'outside'],
   ])('%s', (_, referrer, expected) => {
     expect(arrivalEntrance(referrer, ORIGIN)).toBe(expected);
   });

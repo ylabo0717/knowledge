@@ -63,7 +63,7 @@ export type AvatarRead =
   | { kind: 'image'; avatarId: string; body: Uint8Array; contentType: string };
 
 /**
- * userId の人のアイコンの画像。上げていなければ none。ログインした人なら誰でも読める（名前と同じく社内に見せるもの）。
+ * userId の人のアイコンの画像。上げていなければ none。ログインした人なら誰でも読める（名前と同じく、利用者どうしに見せるもの）。
  * 画像は替えるたびに avatarId が変わるので、読む側が持っている avatarId（cached）と同じなら、ストレージを読まずに unchanged を返す
  */
 export async function readAvatar(

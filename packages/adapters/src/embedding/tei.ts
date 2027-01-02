@@ -10,7 +10,7 @@ import { type Env, httpUrlFromEnv } from '../env.js';
 import { realTimers, type Timers } from '../timers.js';
 
 export interface TeiEmbedderConfig {
-  /** 社内で動かす TEI（text-embeddings-inference）の起点の URL（例 http://tei:8080）。POST /embed を呼ぶ */
+  /** 自分で動かす TEI（text-embeddings-inference）の起点の URL（例 http://tei:8080）。POST /embed を呼ぶ */
   url: string;
   /** TEI が読み込んだモデル。TEI の --model-id と --revision と同じものを書く（世代の記録に使う） */
   model: EmbeddingModel;
@@ -84,7 +84,7 @@ export const TEI_TIMEOUT_MS = 30_000;
 /**
  * TEI の POST /embed で埋め込みを作る。正規化（normalize）と、モデルの上限より長い入力の切り詰め（truncate）を TEI に頼む。
  * プーリング（ruri-v3 は平均）はモデルの設定を TEI が読む。入力は TEI_BATCH 件ずつ順に送り、1 回ごとに待ち時間の上限（timeoutMs）を設ける。
- * 失敗の文には入力も応答の本文も入れない（社内の本文をログに残さない）
+ * 失敗の文には入力も応答の本文も入れない（ノートの本文をログに残さない）
  */
 export class TeiEmbedder implements Embedder {
   readonly model: EmbeddingModel;
