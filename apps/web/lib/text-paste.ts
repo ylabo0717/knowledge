@@ -113,9 +113,9 @@ const LOSES_VALUE = /<(?:br|sup|sub|del|strike|s)\b|(?:row|col)span\s*=/i;
 
 /**
  * 一緒に届いた文字だけでは意味が失われるか、セルの中で行が分かれる表は、文字と照合してからセルの区切りと書式を補う。
- * lineBreak は、セルの中の行の分かれ目に書くもの。行と列の数は確かめない
+ * セルの中の行は \n で分ける（<br> では、文字で書いた <br> と見分けられない）。行と列の数は確かめない
  */
-export function webRows(text: string, html: string, lineBreak: string): string[][] | null {
+export function webRows(text: string, html: string): string[][] | null {
   if (html.length > 2_000_000 || !(LOSES_VALUE.test(html) || SPLITS_LINES.test(html))) return null;
   const { body } = new DOMParser().parseFromString(html, 'text/html');
   const table = body.querySelector('table');
@@ -147,7 +147,7 @@ export function webRows(text: string, html: string, lineBreak: string): string[]
         .trim()
         .split('\n')
         .map((line) => line.trim())
-        .join(lineBreak);
+        .join('\n');
       const end = Math.min(rows.length, index + (cell.rowSpan || rows.length));
       for (let i = index; i < end; i++) {
         const target = rows[i];
@@ -176,12 +176,14 @@ export function webRows(text: string, html: string, lineBreak: string): string[]
 export function parseCellRange(text: string, html: string): CellRange {
   if (!/<table[\s>]/i.test(html)) return notCells('not-sheet');
   const body = text.replace(/(?:\r?\n)+$/, '');
-  const web = webRows(body, html, '<br>');
+  const web = webRows(body, html);
   if (web && (web[0]?.length ?? 0) > 1) {
-    if (web.length > 1 && LOSES_VALUE.test(html))
-      return { kind: 'cells', rows: web, end: body.length };
+    if (web.length > 1 && LOSES_VALUE.test(html)) {
+      const rows = web.map((row) => row.map((cell) => cell.replaceAll('\n', '<br>')));
+      return { kind: 'cells', rows, end: body.length };
+    }
     // 文字では行の区切りと見分けられない。ほかに失われるものがなければ、リンクと太字も残る書式つきの変換で表にする
-    if (web.some((row) => row.some((cell) => cell.includes('<br>'))))
+    if (web.some((row) => row.some((cell) => cell.includes('\n'))))
       return notCells('multiline-cell');
   }
   const rows = body.split(/\r?\n/).map((line) => line.split('\t'));

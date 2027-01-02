@@ -697,6 +697,19 @@ describe('リンクと画像', () => {
     expect(await published(markdown)).toContain(`<a href="${encodeURI(url)}">${url}</a>`);
   });
 
+  it.each(['www.a.example/a<br>c', 'www.a.example/<!--b-->c', 'https://a.example/a<br>c'])(
+    'リンクの文字に書いた < は、タグと読まれずに同じ文字で公開する: %s',
+    async (url) => {
+      const link = document.createElement('a');
+      link.setAttribute('href', url.startsWith('www.') ? `http://${url}` : url);
+      link.textContent = url;
+      const html = await published(mustConvert(`<p><b>参考</b> ${link.outerHTML}</p>`));
+      const { body } = new DOMParser().parseFromString(html, 'text/html');
+      expect(body.querySelector('a')?.textContent).toBe(url);
+      expect(body.querySelector('br')).toBeNull();
+    },
+  );
+
   it('文字のまま書いた URL は、すぐ後ろの日本語の手前までを URL にする', () => {
     expect(mustConvert('<h2>題</h2><p>詳細は<b>https://a.example/x…を</b>見る</p>')).toBe(
       '## 題\n\n詳細は<https://a.example/x>**…を**見る',

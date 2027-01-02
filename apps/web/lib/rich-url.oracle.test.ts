@@ -14,6 +14,8 @@ const urls = symbols.flatMap((mark) => [
   `a.example/?x=${mark}1&y=${mark}2`,
 ]);
 const plain = ['a.example', 'a.example/', 'a.example/a', 'a.example/#12', 'a.example/@sato'];
+/** < を含む URL。文字で書いたものは < で終わるので、リンクでだけ調べる */
+const tagged = ['a.example/a<br>c', 'a.example/<!--b-->c', 'a.example/a<b', 'a.example/</a>_b_'];
 
 /** URL を文字で書いた所と、そこに見える文字 */
 const places: Record<
@@ -68,7 +70,7 @@ oracleProperty({
       '書式のある文章の中に文字で書いた URL は、始まり（https:// と www.）・中の記号・書いた所によらず、公開すると同じ文字と行き先のリンクになり、前後の文字も変わらない',
     authority: 'issue #693 の完了条件「https:// でも www. でも、公開すると同じ文字と行き先になる」',
     limits:
-      'URL に書けない < > | と \\、対にならない角括弧、記号で終わる URL（文の記号と見分けられない）、日本語を含む URL は rich-markdown.test.ts で例を確かめる',
+      '文字で書いた URL の < > | と \\、対にならない角括弧、記号で終わる URL（文の記号と見分けられない）、日本語を含む URL は rich-markdown.test.ts で例を確かめる',
   },
   histories: [
     ...['https://', 'www.'].flatMap((head) =>
@@ -80,7 +82,7 @@ oracleProperty({
   ].map(({ head, place }) => ({
     head,
     place,
-    urls: [...plain, ...urls].map((url) => head + url),
+    urls: [...plain, ...urls, ...(place === 'リンク' ? tagged : [])].map((url) => head + url),
   })),
   label: ({ head, place }) => `${place}の ${head}`,
   model: ({ urls, place }) =>
@@ -93,7 +95,7 @@ oracleProperty({
     const source = document.createElement('div');
     // 1 つずつ変換すると時間がかかるので、URL ごとの塊を並べて 1 度に変換する
     source.innerHTML = urls
-      .map((url) => places[place]?.[0](url.replaceAll('&', '&amp;')) ?? '')
+      .map((url) => places[place]?.[0](url.replaceAll('&', '&amp;').replaceAll('<', '&lt;')) ?? '')
       .join('');
     try {
       const rich = richMarkdown(source.innerHTML, source.textContent, 'https://knowledge.example');

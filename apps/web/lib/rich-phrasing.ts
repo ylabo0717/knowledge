@@ -25,6 +25,8 @@ const URL_MARK = /[\\`*$[\]]|~~|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])|&#?\w+;/u;
 export function bareUrl({ url, title, children: [label, ...rest] }: Link): string | null {
   if (title || rest.length > 0 || label?.type !== 'text') return null;
   const { value } = label;
+  // 自動のリンクは < で終わる。そのまま書くと、続く文字がタグと読まれて消える
+  if (value.includes('<')) return null;
   const bare = /^www\./i.test(value)
     ? url === `http://${value}` && !URL_MARK.test(value)
     : /^(?:https?|mailto):/i.test(url) && url.replace(/^mailto:/i, '') === value;

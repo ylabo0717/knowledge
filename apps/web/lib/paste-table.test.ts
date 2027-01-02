@@ -5,6 +5,7 @@ import { convertTableOffer, pasteTransactions, tableOffer } from './paste-comman
 import { richMarkdown } from './rich-markdown';
 import { pastedCells } from './table-grid';
 import { apply, stateOf } from './testing/marked-state';
+import { parseCellRange } from './text-paste';
 
 async function published(text: string, rows: string) {
   const html = `<table><tr><th>項目</th><th>値</th></tr>${rows}</table>`;
@@ -225,4 +226,12 @@ it('行数のとても多いコードがセルにあっても、例外を出さ�
   const code = Array.from({ length: 70_000 }, () => 'a').join('\n');
   const html = `<table><tr><td><pre>${code}</pre></td><td>b</td></tr></table>`;
   expect(pastedCells(`${code}\tb`, html)).toEqual([[code, 'b']]);
+});
+
+it('セルに文字で書いた <br> は改行ではないので、いつもどおり表にする', () => {
+  const html =
+    '<table><tr><td><p>名前</p></td><td>メモ</td></tr><tr><td>A</td><td>改行は &lt;br&gt; を使う @sato</td></tr></table>';
+  expect(parseCellRange('名前\tメモ\nA\t改行は <br> を使う @sato', html)).toMatchObject({
+    kind: 'cells',
+  });
 });

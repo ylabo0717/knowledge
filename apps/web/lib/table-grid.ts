@@ -167,7 +167,7 @@ export function pastedCells(text: string, html: string): string[][] | null {
   if (!text.includes('\t') && !/<table[\s>]/i.test(html)) return null;
   const rows: string[][] = [[]];
   const body = text.replace(/(?:\r?\n)+$/, '');
-  const web = webRows(body, html, '\n');
+  const web = webRows(body, html);
   if (web) {
     // 結合した 1 つのセルも web では範囲になる。横に結合した範囲は、表計算ソフトが空のセルもタブで運ぶので見分けられる
     const range = web[0]?.length !== 1 && body.endsWith('\t');
