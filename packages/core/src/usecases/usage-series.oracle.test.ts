@@ -10,9 +10,12 @@ const admin: Viewer = { kind: 'session', userId: 'admin', role: 'admin' };
 
 // 記録なし・読む範囲の前・始まりの日・途中・今日
 const starts = [null, '2026-01-05', '2026-12-10', '2026-12-15', TODAY];
-/** ノートに残る数で数える指標と、「使った日」から数える指標 */
-const histories = (['reads', 'publishers', 'active_users', 'quests', 'frequency'] as const).flatMap(
-  (metric) => starts.flatMap((active) => starts.map((shared) => ({ metric, active, shared }))),
+/** ノートに残る数で数える指標 */
+const KEPT = ['reads', 'likes', 'well_read_notes'] as const;
+/** 「使った日」と利用の記録から数える指標 */
+const RECORDED = ['publishers', 'readers', 'publish_checks'] as const;
+const histories = [...KEPT, ...RECORDED].flatMap((metric) =>
+  starts.flatMap((active) => starts.map((shared) => ({ metric, active, shared }))),
 );
 const at = (metric: string, active: string | null, shared: string | null) => ({
   enumerated: histories.findIndex(
@@ -31,7 +34,7 @@ oracleProperty({
   owns: ['src/usecases/usage-stats.ts#getUsageSeries'],
   law: {
     statement:
-      '推移は、その指標が分かるいちばん古い日から、1 日も欠かさず返す。読まれた数は「使った日」の記録より前でも初めてノートを見せた日から分かり、ほかは記録を始めた日から。分からない日を 0 と言わない',
+      '推移は、その指標が分かるいちばん古い日から、1 日も欠かさず返す。ノートに残る数（読まれた数・いいね・3 人以上に読まれた割合）は「使った日」の記録より前でも初めてノートを見せた日から分かり、ほかは記録を始めた日から。分からない日を 0 と言わない',
     authority: '契約の GET /usage/series の recordedSince の説明',
     limits:
       '単位は日だけ。単位の途中から始まる記録は usage-stats.test.ts の recordsMissing で見る。',
@@ -39,7 +42,7 @@ oracleProperty({
   histories,
   label: ({ metric, active, shared }) => `${metric}/${active}/${shared}`,
   model: ({ metric, active, shared }): Seen => {
-    if (metric !== 'reads' || shared === null) return from(active);
+    if (!KEPT.some((kept) => kept === metric) || shared === null) return from(active);
     return from(active === null || shared < active ? shared : active);
   },
   driver: async ({ active, shared, metric }, observe) => {
@@ -48,32 +51,22 @@ oracleProperty({
       firstSharedDay: async () => shared,
       readCounts: async () => new Map(),
       publishers: async () => new Map(),
-      activeUsers: async () => new Map(),
-      questCounts: async () => new Map(),
-      overlaps: async () => new Map(),
+      tally: async () => new Map(),
     } as Partial<UsageStatsRepository> as UsageStatsRepository;
-    try {
-      const found = await getUsageSeries(
-        {
-          stats,
-          clock: { now: () => new Date(`${TODAY}T12:00:00+09:00`) },
-          notes: { countTags: async () => [] },
-        },
-        admin,
-        { metric, unit: 'day', from: '2026-12-10' },
-      );
-      observe(
-        '推移',
-        found === 'forbidden'
-          ? found
-          : {
-              recordedSince: found.recordedSince,
-              days: found.points.map((p) => p.from),
-            },
-      );
-    } catch (error) {
-      observe('推移', String(error));
-    }
+    const found = await getUsageSeries(
+      {
+        stats,
+        clock: { now: () => new Date(`${TODAY}T12:00:00+09:00`) },
+        notes: { countTags: async () => [] },
+      },
+      admin,
+      { metric, unit: 'day', from: '2026-12-10' },
+    );
+    if (found === 'forbidden') throw new Error('読めない');
+    observe('推移', {
+      recordedSince: found.recordedSince,
+      days: found.points.map((p) => p.from),
+    });
   },
   check: (_, trace, expected) => differs('推移', 'since', trace[0]?.value, expected) ?? pass,
   calibrations: [
