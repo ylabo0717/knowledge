@@ -49,29 +49,32 @@ const pressKey = () =>
   );
 /** キーで開くのを押す回数。2 回目は、確認が開いたままで押す */
 const presses = [1, 2];
+/** キーを押すときにフォーカスがある所。リンクでは、新しいタブで開くブラウザーの操作を残す */
+const places = ['ページ', 'リンク'];
 
 oracleProperty({
   id: 'publish-shortcut',
   owns: ['app/notes/publish-dialog.tsx#PublishControl'],
   law: {
     statement:
-      'キーで開く確認は、ボタンを押せるときだけ、ボタンで開いたときと同じに開き、下書きの保存も同じく 1 回だけ始める。開いている間にもう一度押しても何も変えない',
+      'キーで開く確認は、ボタンを押せて、リンクの上でないときだけ、ボタンで開いたときと同じに開き、下書きの保存も同じく 1 回だけ始める。開いている間にもう一度押しても何も変えない',
     authority: '書く画面のどこからでも公開できるようにする依頼',
     limits:
-      '編集の状態 5 通り、添付の待ち 3 通り、キーは 1〜2 回。キーがどの欄から届くかは note-editor.test.tsx で確かめる',
+      '編集の状態 5 通り、添付の待ち 3 通り、キーは 1〜2 回、押す所はリンクとそれ以外。キーがどの欄から届くかは note-editor.test.tsx で確かめる',
   },
   histories: Object.keys(states).flatMap((name) =>
     ['なし', '途中', '失敗'].flatMap((waiting) =>
-      presses.map((times) => ({ name, waiting, times })),
+      presses.flatMap((times) => places.map((place) => ({ name, waiting, times, place }))),
     ),
   ),
-  label: ({ name, waiting, times }) => `${name}・添付の待ち${waiting}・${times} 回`,
-  model: ({ name, waiting }) => {
+  label: ({ name, waiting, times, place }) =>
+    `${name}・添付の待ち${waiting}・${times} 回・${place}`,
+  model: ({ name, waiting, place }) => {
     const open = opens(name, waiting);
-    const result = { 確認: open, 送った出来事: open ? ['save'] : [] };
-    return { ボタンを押せる: open, キー: result, ボタン: result };
+    const result = (opened: boolean) => ({ 確認: opened, 送った出来事: opened ? ['save'] : [] });
+    return { ボタンを押せる: open, キー: result(open && place !== 'リンク'), ボタン: result(open) };
   },
-  driver: async ({ name, waiting, times }, observe) => {
+  driver: async ({ name, waiting, times, place }, observe) => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const attachments = {
       uploading: waiting === '途中' ? 1 : 0,
@@ -82,6 +85,8 @@ oracleProperty({
       document.body.append(host);
       const root = createRoot(host);
       const fired: string[] = [];
+      const link = document.body.appendChild(document.createElement('a'));
+      link.href = '/notes';
       try {
         await act(async () =>
           root.render(
@@ -103,6 +108,7 @@ oracleProperty({
         );
         const button = host.querySelector<HTMLElement>('button[aria-haspopup=dialog]');
         const enabled = button !== null && button.getAttribute('aria-disabled') !== 'true';
+        if (place === 'リンク') link.focus();
         if (by === 'ボタン') await act(async () => button?.click());
         else for (let i = 0; i < times; i++) await act(async () => pressKey());
         const result = {
@@ -113,6 +119,7 @@ oracleProperty({
       } finally {
         await act(async () => root.unmount());
         host.remove();
+        link.remove();
       }
     };
     try {
@@ -134,7 +141,7 @@ oracleProperty({
   calibrations: [
     {
       name: '押せないのにキーでは開く',
-      history: { enumerated: '空の原稿・添付の待ちなし・1 回' },
+      history: { enumerated: '空の原稿・添付の待ちなし・1 回・ページ' },
       law: 'キーとボタンが同じに開く',
       corrupt: (trace) =>
         trace.map((o) => ({
