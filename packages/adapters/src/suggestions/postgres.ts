@@ -249,7 +249,6 @@ function senderColumns(
 }
 
 /** 書いた案を、同じトランザクションで読む */
-/** 同じトランザクションで書いた案を返す */
 export async function readSuggestion(tx: Tx, noteId: string, id: string): Promise<Suggestion> {
   const [row] = await select(tx, inNote(noteId, id));
   if (row === undefined) throw new Error(`書いた修正提案 ${id} を読めない`);
