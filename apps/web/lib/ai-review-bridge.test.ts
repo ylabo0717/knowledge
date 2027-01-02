@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { askExtension } from './ai-review-bridge';
+import { askExtension, onExtensionReady } from './ai-review-bridge';
 
 beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }));
-afterEach(() => void vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 /** 拡張の代わりに、頼みに答える */
 const answer = (id: number, given: unknown) =>
@@ -45,4 +49,32 @@ it.each([
   const ignored = askExtension(ask);
   vi.advanceTimersByTime(limit);
   expect(await ignored).toBeNull();
+});
+
+it('拡張がページに入るたびに、画面に知らせる。2 度入っても、答えるのは 1 つだけ', async () => {
+  const posted = vi.spyOn(window, 'postMessage').mockImplementation(() => {});
+  const sendMessage = vi.fn(async () => ({ ok: true }));
+  vi.stubGlobal('chrome', { runtime: { sendMessage } });
+  for (const _ of ['登録から', '差し込みから']) {
+    vi.resetModules();
+    const script = '../public/ai-review/extension/content.js';
+    await import(script);
+  }
+  // 許すのをやめてから許し直したときも、残っていた content.js の所にもう 1 度入る
+  expect(posted).toHaveBeenCalledTimes(2);
+  const arrive = (data: unknown, source: Window | null = window) =>
+    window.dispatchEvent(new MessageEvent('message', { source, origin: location.origin, data }));
+  const ready = vi.fn();
+  const stop = onExtensionReady(ready);
+  const [message, origin] = posted.mock.calls[0] as unknown as [unknown, string];
+  expect(origin).toBe(location.origin);
+  arrive(message);
+  expect(ready).toHaveBeenCalledTimes(1);
+  arrive(message, null);
+  arrive({ knowledge: 'ai-review', id: 1, ask: { type: 'stop' } });
+  stop();
+  arrive(message);
+  expect(ready).toHaveBeenCalledTimes(1);
+  // 知らせは、頼みとして拡張に届けない
+  expect(sendMessage.mock.calls).toEqual([[{ type: 'stop' }]]);
 });

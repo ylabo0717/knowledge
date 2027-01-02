@@ -22,6 +22,7 @@ vi.mock('../../lib/api', async (original) => ({
 }));
 
 import { WithMessages } from '../../i18n/testing';
+import { AUTOSAVE_DELAY_MS } from '../../lib/autosave';
 import { note } from '../../lib/testing/autosave-scenario';
 import { showPopoversInJsdom } from '../../lib/testing/shown-popovers';
 import { until as settled } from '../../lib/testing/until';
@@ -76,9 +77,17 @@ const saved = (version: number, markdown = TEXT): NoteDraft => ({
   publishedRevision: null,
 });
 
+/** 入力が止まったあとの自動保存 */
+let autosave: () => void;
 let close: () => Promise<void>;
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: Date.parse(AT) });
+  // 自動保存は、autosave を呼んだときだけ走らせる。混んだ機械で「レビューを依頼」を押すより先に走ると、結果が変わる
+  const timer = window.setTimeout;
+  vi.stubGlobal('setTimeout', (run: () => void, ms?: number) => {
+    if (ms !== AUTOSAVE_DELAY_MS) return timer(run, ms);
+    autosave = run;
+  });
   asks = [];
   id += 1;
   answers = {
@@ -154,6 +163,18 @@ const press = async (name: string) => {
 };
 const dialog = () => document.querySelector('[role=dialog]')?.textContent ?? '';
 const shows = (text: string) => until(() => document.body.textContent?.includes(text), text);
+/** 拡張の答えを待つ時間（3 秒）の上限まで進め、答えなかったことにする。run は、拡張に聞く操作 */
+const unanswered = async (run: () => Promise<void>) => {
+  const limit = vi.spyOn(window, 'setTimeout');
+  answers = {};
+  const before = asks.length;
+  await run();
+  await until(() => asks.length > before, '拡張に聞く');
+  const giveUp = limit.mock.calls.find(([, ms]) => ms === 3_000)?.[0];
+  limit.mockRestore();
+  if (giveUp === undefined) throw new Error('待つ時間に上限がない');
+  await act(async () => (giveUp as () => void)());
+};
 /** 依頼の欄を開き、AI が選べるまで待つ */
 const openForm = async () => {
   await press('AI レビュー');
@@ -166,11 +187,25 @@ const view = () => {
 };
 
 it('拡張が答えなければ、編集画面に何も足さず、依頼も読まない', async () => {
-  answers = {};
-  await openEditor();
-  await until(() => asks.length > 0, '拡張に聞く');
+  await unanswered(openEditor);
   expect(button('AI レビュー')).toBeUndefined();
   expect(api.reviews.latest).not.toHaveBeenCalled();
+});
+
+it('編集画面を開いたまま拡張を許すと、読み込み直さなくても「AI レビュー」が出る', async () => {
+  const { hello } = answers;
+  await unanswered(openEditor);
+  answers = { hello };
+  await act(async () =>
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        source: window,
+        origin: location.origin,
+        data: { knowledge: 'ai-review', ready: true },
+      }),
+    ),
+  );
+  await until(() => button('AI レビュー') !== undefined, '出る');
 });
 
 it('打った分を保存してから、全文のレビューを、選んだ観点と AI で頼む。秘密の値は拡張にだけ渡し、結果が届くと提案を読み直す', async () => {
@@ -503,6 +538,7 @@ it('レビュー中に食い違っても、中止できる', async () => {
   await shows('AI レビュー中…');
   await act(async () => view().dispatch({ changes: { from: 0, insert: '前置き。' } }));
   await press('AI レビュー中…');
+  await act(async () => autosave());
   await until(() => api.notes.update.mock.calls.length > 0, '保存する');
   await act(async () => {});
   await press('レビューを中止');
@@ -533,14 +569,8 @@ it('応答が届かない依頼が続いても、前に受け付けられてい�
 it('開いている間に拡張が答えなくなったら、頼まずに、再読み込みを案内する', async () => {
   await openEditor();
   await openForm();
-  const limit = vi.spyOn(window, 'setTimeout');
-  answers = {};
-  await press('レビューを依頼');
-  await until(() => asks.at(-1)?.type === 'hello', '答えるか確かめる');
-  // 待つ時間の上限まで進める
-  const giveUp = limit.mock.calls.find(([, ms]) => ms === 3_000)?.[0];
-  limit.mockRestore();
-  await act(async () => (giveUp as () => void)());
+  await unanswered(() => press('レビューを依頼'));
+  expect(asks.at(-1)?.type).toBe('hello');
   await shows('拡張機能が応答しませんでした。');
   expect(api.reviews.start).not.toHaveBeenCalled();
 });

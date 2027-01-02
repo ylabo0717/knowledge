@@ -1866,7 +1866,7 @@
     "agent": "AI to ask",
     "looking": "Checking which AI you can use…",
     "cloud": "{picked, select, yes {The selected text} other {The whole draft}} may be sent to an AI service through {agent}. A review alone doesn't change your draft.",
-    "secrets": "Requesting a review may send this to an AI service. Remove anything you don't want to share first.",
+    "secrets": "Remove anything you don't want to share before you request a review.",
     "confirm": "Give the draft to the AI on this computer and request a review",
     "send": "Request review",
     "sending": "Requesting…",

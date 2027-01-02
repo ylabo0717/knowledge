@@ -37,7 +37,7 @@ import {
   retryTarget,
   reviewOutcome,
 } from '../../lib/ai-review';
-import { askExtension, type ReviewTrouble } from '../../lib/ai-review-bridge';
+import { askExtension, onExtensionReady, type ReviewTrouble } from '../../lib/ai-review-bridge';
 import { browserApi, type Review } from '../../lib/api';
 import { useApiErrorText } from '../../lib/api-error-message';
 import {
@@ -566,7 +566,7 @@ interface LostReview {
   until: number;
 }
 
-/** 拡張が、このサイトで使えるか。編集画面を開いたまま入れることもあるので、画面に戻ったときにも聞く */
+/** 拡張が、このサイトで使えるか。編集画面を開いたまま許すこともあるので、拡張がページに入ったときにも聞く */
 function useExtension(): boolean {
   const [installed, setInstalled] = useState(false);
   useEffect(() => {
@@ -576,8 +576,7 @@ function useExtension(): boolean {
       if (answer?.ok) setInstalled(true);
     };
     void look();
-    window.addEventListener('focus', look);
-    return () => window.removeEventListener('focus', look);
+    return onExtensionReady(look);
   }, [installed]);
   return installed;
 }
