@@ -1,6 +1,6 @@
 import { shots } from './shots.ts';
 
-shots('edit-image', async ({ page, main, t, sample, writeNote, attachImage, shoot }) => {
+shots('edit-image', async ({ page, main, t, sample, writeNote, attachImage, shoot, film }) => {
   const words = t.BodyEditor;
   // 編集する画像。何が写っていてもよいので、トップの画面を使う
   await page.setViewportSize({ width: 1000, height: 560 });
@@ -11,7 +11,8 @@ shots('edit-image', async ({ page, main, t, sample, writeNote, attachImage, shoo
   const edit = await attachImage(image);
   await shoot('button', main, [edit]);
 
-  await page.setViewportSize({ width: 1100, height: 800 });
+  // ぼかしたあとに出る注意書きまで収まる高さにする
+  await page.setViewportSize({ width: 900, height: 760 });
   await edit.click();
   const dialog = page.getByRole('dialog', { name: words.photo.edit });
   const tools = dialog.getByRole('toolbar', { name: words.photo.tools });
@@ -30,6 +31,24 @@ shots('edit-image', async ({ page, main, t, sample, writeNote, attachImage, shoo
     await page.mouse.up();
   };
   await canvas.waitFor();
+  const blur = tools.getByRole('button', { name: words.photo.blur, exact: true });
+  await film(
+    'blur',
+    dialog,
+    async ({ hold, moveTo, drag }) => {
+      await hold(600, canvas);
+      await moveTo(blur);
+      await hold(300);
+      await blur.click();
+      await hold(400);
+      await drag(canvas, [0.19, 0.77], [0.42, 0.87]);
+      await hold(2000, canvas);
+    },
+    { side: 0, top: 0 },
+  );
+
+  await tools.getByRole('button', { name: words.photo.undo }).click();
+  await page.setViewportSize({ width: 1100, height: 800 });
   await drag(words.photo.rect, [0.11, 0.39], [0.54, 0.5]);
   await drag(words.photo.arrow, [0.66, 0.62], [0.56, 0.49]);
   await drag(words.photo.blur, [0.2, 0.78], [0.41, 0.86]);
