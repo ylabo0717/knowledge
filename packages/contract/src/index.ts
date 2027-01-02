@@ -2257,11 +2257,13 @@ function siteHost(value: string): string {
   const written = value.trim();
   // 1 つの URL として読むと、2 つ目からを黙って落とすか、どちらでもないホストになる
   if (/[\s，、]|^https?:\/\/[^/?#\\]*,|,https?:\/\//i.test(written)) return '';
-  // カンマは URL のパスにも出るので、あとにホストの名前の形が続くときだけ断る
-  if (/,(?:[\p{L}\p{M}\p{N}_-]+\.)+\p{L}[\p{L}\p{M}\p{N}-]*\.?(?:[,/:?#]|$)/u.test(written))
+  // カンマは URL のパスにも出るので、あとをサイトとして読めるときだけ断る。ポートとパスは除いて読む
+  const others = written.split(',').slice(1);
+  if (others.some((part) => siteHost(part.replace(/(?:[/?#]|:\d*(?:[/?#]|$)).*/, '')) !== ''))
     return '';
   if (/^https?:\/\//i.test(written)) return urlHostname(written);
-  const name = written.normalize('NFKC');
+  // ブラウザーと同じく、日本語の入力のままの「。」もドットとして読む
+  const name = written.normalize('NFKC').replaceAll('。', '.');
   if (!/^(?:[\p{L}\p{M}\p{N}._-]+|\[[\da-f:.]+\])$/iu.test(name)) return '';
   const host = urlHostname(`http://${name}/`);
   return /^[\d.]+$/.test(host) && host !== name.replace(/\.$/, '') ? '' : host;
