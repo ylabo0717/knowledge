@@ -117,7 +117,6 @@ import { NoteRelations } from './note-relations';
 import { NoteSuggestions } from './note-suggestions';
 import {
   PublishControl,
-  type PublishControlHandle,
   PublishedVersion,
   publishTroubleText,
   readPublication,
@@ -654,13 +653,7 @@ function Editor({
     description: t('saveNow'),
   });
 
-  // 本文ではエディターが先にキーを受けるので、MarkdownEditor の onSubmit でも同じに開く
-  const publishControl = useRef<PublishControlHandle>(null);
-  const openPublish = () => publishControl.current?.open();
-  useShortcut('mod+enter', openPublish, {
-    allowInInput: true,
-    description: publishPlan(state.target, tp).open,
-  });
+  const publishButton = useRef<HTMLButtonElement>(null);
 
   // 離れたら残りの入力をすぐ保存し、保存できるまで見張りを続ける（lib/editor-session.ts）
   useEffect(() => session.show(), [session]);
@@ -836,35 +829,33 @@ function Editor({
           attachments={attachments}
         />
       )}
-      <div className="flex flex-wrap items-start gap-x-3 gap-y-2 text-meta text-muted">
-        <div className="flex min-h-10 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            {publication && (
-              <p className={`${badge} m-0`}>{t(`publication.${publication}`, closed)}</p>
-            )}
-            {created && <AgentEditedMark {...created} />}
-            <PublishedVersion state={state} coEditing={coEditing} />
-          </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 empty:hidden sm:ms-auto">
-            {sharing}
-            {readPath && (
-              <Link href={`${readPath}/revisions`} className={actionLink}>
-                <HistoryIcon />
-                {t('history')}
-              </Link>
-            )}
-            {/* 一覧の隣では狭くて並べられないプレビューを、書く画面だけに広げれば横に並べられる */}
-            {readPath && besideList && (
-              <SettledLink
-                href={`${readPath}/edit`}
-                refusal="widen"
-                className={`${actionLink} max-lg:hidden`}
-              >
-                <MaximizeIcon />
-                {t('widen')}
-              </SettledLink>
-            )}
-          </div>
+      <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 text-meta text-muted">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          {publication && (
+            <p className={`${badge} m-0`}>{t(`publication.${publication}`, closed)}</p>
+          )}
+          {created && <AgentEditedMark {...created} />}
+          <PublishedVersion state={state} coEditing={coEditing} />
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 empty:hidden sm:ms-auto">
+          {sharing}
+          {readPath && (
+            <Link href={`${readPath}/revisions`} className={actionLink}>
+              <HistoryIcon />
+              {t('history')}
+            </Link>
+          )}
+          {/* 一覧の隣では狭くて並べられないプレビューを、書く画面だけに広げれば横に並べられる */}
+          {readPath && besideList && (
+            <SettledLink
+              href={`${readPath}/edit`}
+              refusal="widen"
+              className={`${actionLink} max-lg:hidden`}
+            >
+              <MaximizeIcon />
+              {t('widen')}
+            </SettledLink>
+          )}
         </div>
       </div>
       {shared && (
@@ -997,7 +988,7 @@ function Editor({
         sideBySide={!besideList}
         publish={
           <PublishControl
-            ref={publishControl}
+            openButton={publishButton}
             state={state}
             attachments={attachments}
             onShowFailed={showFailedUpload}
@@ -1080,7 +1071,7 @@ function Editor({
             onChange={editMarkdown}
             onUploadsChange={session.setAttachments}
             onHtmlTitle={titleFromHtml}
-            onSubmit={openPublish}
+            onSubmit={() => publishButton.current?.click()}
             extension={[find.extension, task.extension]}
           />
           {find.panel}

@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { act, createRef } from 'react';
+import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { vi } from 'vitest';
 import { WithMessages } from '../../i18n/testing';
 import { type AutosaveState, initialAutosave, newAutosave } from '../../lib/autosave';
 import { note } from '../../lib/testing/autosave-scenario';
-import { PublishControl, type PublishControlHandle } from './publish-dialog';
+import { PublishControl } from './publish-dialog';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
 vi.mock('../usage-recorders', () => ({ PublishCheckUsage: () => null }));
@@ -37,6 +37,16 @@ const states: Record<string, AutosaveState> = {
 };
 const opens = (name: string, waiting: string) =>
   waiting === 'なし' && (name === '書いた原稿' || name === 'まだ作っていない原稿');
+const pressKey = () =>
+  (document.activeElement ?? document.body).dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key: 'Enter',
+      code: 'Enter',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
 /** キーで開くのを押す回数。2 回目は、確認が開いたままで押す */
 const presses = [1, 2];
 
@@ -71,14 +81,12 @@ oracleProperty({
       const host = document.createElement('div');
       document.body.append(host);
       const root = createRoot(host);
-      const control = createRef<PublishControlHandle>();
       const fired: string[] = [];
       try {
         await act(async () =>
           root.render(
             <WithMessages>
               <PublishControl
-                ref={control}
                 state={states[name] ?? written}
                 attachments={attachments}
                 onShowFailed={() => {}}
@@ -96,7 +104,7 @@ oracleProperty({
         const button = host.querySelector<HTMLElement>('button[aria-haspopup=dialog]');
         const enabled = button !== null && button.getAttribute('aria-disabled') !== 'true';
         if (by === 'ボタン') await act(async () => button?.click());
-        else for (let i = 0; i < times; i++) await act(async () => control.current?.open());
+        else for (let i = 0; i < times; i++) await act(async () => pressKey());
         const result = {
           確認: document.querySelector('[role=dialog]') !== null,
           送った出来事: fired,

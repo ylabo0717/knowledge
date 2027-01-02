@@ -220,16 +220,6 @@ describe('新しいノートの書く画面を PC で開いたとき', () => {
         if (found === undefined) throw new Error(`「${name}」のボタンがない`);
         found.click();
       });
-    beforeEach(() => {
-      vi.stubGlobal(
-        'ResizeObserver',
-        class {
-          observe() {}
-          disconnect() {}
-        },
-      );
-    });
-
     it('本文の上の行の「検索」で、本文の検索の欄を開く', async () => {
       await start();
       await press('検索');

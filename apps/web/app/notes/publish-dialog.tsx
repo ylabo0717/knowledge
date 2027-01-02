@@ -10,7 +10,6 @@ import {
   type Ref,
   useEffect,
   useId,
-  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -228,10 +227,7 @@ export function PublishedVersion({
   );
 }
 
-export interface PublishControlHandle {
-  /** ボタンを押したのと同じに、確認を開く。押せないときは何もしない */
-  open: () => void;
-}
+const OPEN_SHORTCUT = 'mod+enter';
 
 /**
  * 書く画面の公開の操作。ノートの状態ごとの表（lib/publish-confirm.ts の publishPlan）で、確認を開くボタンの名前（「公開設定へ」
@@ -240,7 +236,7 @@ export interface PublishControlHandle {
  * 反映できたら版と共有のリンクと「編集を続ける」を、止められたら確認に戻ってわけを出す。閉じると最後に入力していた欄へ戻る
  */
 export function PublishControl({
-  ref,
+  openButton,
   state,
   attachments,
   onShowFailed,
@@ -249,7 +245,8 @@ export function PublishControl({
   renderPreview,
   coEditing,
 }: {
-  ref?: Ref<PublishControlHandle>;
+  /** 確認を開くボタン。本文ではエディターが先にキーを受けるので、エディターから押すのに使う */
+  openButton?: Ref<HTMLButtonElement>;
   state: AutosaveState;
   attachments: WaitingAttachments;
   /** 送れなかった添付の行へ移る */
@@ -285,12 +282,7 @@ export function PublishControl({
   }
 
   const openable = canOpenPublish(state, attachments);
-  useImperativeHandle(ref, () => ({
-    open: () => {
-      if (openable && session === null) openChange(true);
-    },
-  }));
-  const shortcut = useShortcutHint('mod+enter');
+  const shortcut = useShortcutHint(OPEN_SHORTCUT);
 
   /**
    * 閉じたときのフォーカスの戻り先（最後に書いていた欄。画像の説明を書きに戻るときは本文）。UI SDK は戻すときにスクロールしないので、カーソルを画面に出す。
@@ -312,12 +304,21 @@ export function PublishControl({
 
   return (
     <>
-      <Dialog open={session !== null} onOpenChange={openChange}>
+      <Dialog
+        open={session !== null}
+        onOpenChange={(open, details) => {
+          // 同じキーをもう一度押すと閉じるのが部品の既定。確かめている途中で閉じると、選んだ公開先が消える
+          if (!open && details.reason === 'shortcut') details.cancel();
+          else openChange(open);
+        }}
+      >
         {/* すぐに消えるわけは、出たり消えたりしてもボタンが動かないよう、行に並べずボタンの説明にする */}
         <Tooltip
           tip={publishWaitReason(state, attachments, t)}
           trigger={
             <DialogTrigger
+              ref={openButton}
+              shortcut={OPEN_SHORTCUT}
               tone="primary"
               size="small"
               disabled={!openable}
@@ -327,7 +328,6 @@ export function PublishControl({
                   ? t('openHint', { label: plan.open, shortcut: shortcut.text })
                   : undefined
               }
-              aria-keyshortcuts={shortcut.ariaKeyshortcuts}
               aria-describedby={failed ? failedId : undefined}
             >
               {plan.open}
@@ -360,7 +360,7 @@ export function PublishControl({
         )}
       </Dialog>
       {failed && (
-        <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1 text-meta sm:justify-end">
+        <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
           <p id={failedId} className="m-0 text-danger">
             {t('wait.failed')}
           </p>
@@ -370,7 +370,7 @@ export function PublishControl({
         </div>
       )}
       {session === null && state.targetChanged !== null && (
-        <p role="alert" className="m-0 basis-full text-meta text-danger">
+        <p role="alert" className="m-0 basis-full text-danger">
           {t('targetChanged', { open: plan.open })}
         </p>
       )}

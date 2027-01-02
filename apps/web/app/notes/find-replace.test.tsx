@@ -40,13 +40,6 @@ let root: Root;
 let container: HTMLElement;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  vi.stubGlobal(
-    'ResizeObserver',
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
   // jsdom は文字の位置を測れない
   Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
   container = document.createElement('div');

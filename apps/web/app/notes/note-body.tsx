@@ -156,6 +156,10 @@ export interface NoteBodyHandle {
   showEditor(): void;
 }
 
+/** 上に残る行の、残っているときの下端 */
+const barBottom = (bar: HTMLElement) =>
+  Number.parseFloat(getComputedStyle(bar).top) + bar.offsetHeight;
+
 /** area の中のエディター */
 const viewIn = (area: RefObject<HTMLElement | null>) =>
   area.current ? EditorView.findFromDOM(area.current) : null;
@@ -280,7 +284,7 @@ export function NoteBody({
     if (bar === null) return 0;
     // 本文の検索の欄（find-replace.tsx）が開いていれば、この行の下に残る
     const find = editorView()?.dom.querySelector<HTMLElement>('.cm-panels-top')?.offsetHeight ?? 0;
-    return Number.parseFloat(getComputedStyle(bar).top) + bar.offsetHeight + find;
+    return barBottom(bar) + find;
   };
   const root = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -288,8 +292,7 @@ export function NoteBody({
     if (bar === null) return;
     // 行の高さは、画面の幅・文字の大きさ・公開できないわけで変わる。下についてくるもの（検索の欄・右の丸いボタン・プレビューの欄）が隠れないよう、下端を渡す
     const observer = new ResizeObserver(() => {
-      const bottom = Number.parseFloat(getComputedStyle(bar).top) + bar.offsetHeight;
-      root.current?.style.setProperty('--body-bar-bottom', `${bottom}px`);
+      root.current?.style.setProperty('--body-bar-bottom', `${barBottom(bar)}px`);
     });
     observer.observe(bar);
     return () => observer.disconnect();
@@ -543,12 +546,13 @@ export function NoteBody({
           {canSide && (
             <Toggle
               tone="accent"
-              {...(compact && { size: 'icon' as const, title: t('sideBySide') })}
+              size="icon"
+              title={t('sideBySide')}
               pressed={side}
               onPressedChange={(pressed) => chooseLayout(pressed ? 'side' : 'tabs')}
             >
               <ColumnsIcon />
-              <span className={compact ? 'sr-only' : undefined}>{t('sideBySide')}</span>
+              <span className="sr-only">{t('sideBySide')}</span>
             </Toggle>
           )}
           {status}
