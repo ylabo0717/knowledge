@@ -1,3 +1,6 @@
+// 画像の編集の検査（lib/image-edit-*.oracle.test.ts）が共有する前提。1 つのファイルにまとめない。
+// 変異検査は、誤り 1 つごとにファイルを走らせ直し、走らせない検査も登録するので、件数の多いファイルほど遅くなる。
+
 import type { Point } from '../image-edit';
 
 export const sequences = <T>(length: number, from: readonly T[]): T[][] =>
