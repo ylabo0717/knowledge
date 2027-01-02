@@ -110,6 +110,7 @@ import { BeingEditedPanel, useTurns } from './being-edited';
 import { CopyDraft } from './copy-draft';
 import { useEditPosition } from './edit-position';
 import { EmojiPicker } from './emoji-picker';
+import { EndButton } from './end-button';
 import { useFindReplace } from './find-replace';
 import { MarkdownEditor, type MarkdownEditorHandle } from './markdown-editor';
 import { NoteBody, type NoteBodyHandle } from './note-body';
@@ -1077,7 +1078,12 @@ function Editor({
             onChange={editMarkdown}
             onUploadsChange={session.setAttachments}
             onHtmlTitle={titleFromHtml}
-            sideAction={task.button}
+            sideAction={
+              <>
+                <EndButton body={session.body} />
+                {task.button}
+              </>
+            }
             onSubmit={() => publishButton.current?.click()}
             extension={[find.extension, task.extension]}
           />

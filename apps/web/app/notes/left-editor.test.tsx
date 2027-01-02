@@ -347,6 +347,52 @@ describe('未完了タスクのリンクから開く', () => {
   );
 });
 
+describe('末尾に書き足す', () => {
+  beforeEach(() => {
+    server.markdown = '一\n二\n三';
+  });
+  afterEach(() => window.history.replaceState(null, '', '/'));
+  const caret = () => view().state.selection.main;
+
+  it('「末尾へ移動」を押すと、本文を変えずにカーソルが末尾に入り、そのまま書ける', async () => {
+    await page(server);
+    await act(async () => view().dispatch({ selection: { anchor: 0, head: 3 } }));
+    await press('末尾へ移動');
+    expect([caret().anchor, caret().head]).toEqual([5, 5]);
+    expect(document.activeElement).toBe(view().contentDOM);
+    expect(doc()).toBe('一\n二\n三');
+    expect(api.update).not.toHaveBeenCalled();
+  });
+
+  it('記事の下の「編集する」から開くと、前に離れた位置より末尾を優先し、読み込み直しでは繰り返さない', async () => {
+    await page(server);
+    await act(async () => view().dispatch({ selection: { anchor: 1 } }));
+    await page(server, false);
+    window.history.replaceState(null, '', '/notes/n/edit?from=list#end');
+    await reopen(server);
+    expect(caret().head).toBe(5);
+    expect(document.activeElement).toBe(view().contentDOM);
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe(
+      '/notes/n/edit?from=list',
+    );
+    await act(async () => view().dispatch({ selection: { anchor: 1 } }));
+    await page(server, false);
+    await reopen(server);
+    expect(caret().head).toBe(1);
+  });
+
+  it('保存できていない入力が残る原稿でも、その末尾に移る', async () => {
+    await page(server);
+    api.update.mockRejectedValue(new TypeError('Failed to fetch'));
+    await write('追記');
+    await page(server, false);
+    window.history.replaceState(null, '', '#end');
+    await reopen(server);
+    expect(doc()).toBe('一\n二\n三追記');
+    expect(caret().head).toBe(7);
+  });
+});
+
 describe('保存できていないまま、ほかのページへ移った', () => {
   it('同じノートを開き直したら、サーバーの下書きではなく書いた内容を出し、保存できていないと知らせる', async () => {
     const opened = server;

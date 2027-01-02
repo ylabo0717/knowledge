@@ -3,7 +3,7 @@
 import { EditorView } from 'codemirror';
 import { type RefObject, useEffect, useEffectEvent, useState } from 'react';
 import type { AutosaveState } from '../../lib/autosave';
-import { readEditPosition, saveEditPosition } from '../../lib/edit-position';
+import { AT_END, readEditPosition, saveEditPosition } from '../../lib/edit-position';
 import { visibleArea } from '../../lib/selection-place';
 
 /** localStorage。使えない設定のブラウザーでは読むだけで例外になるので、そのときは null（位置を残さない） */
@@ -13,6 +13,19 @@ export function localStore(): Storage | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * 本文の末尾にカーソルを置いて、そこを見せる。見ていない行の高さは見積もりなので、ページの高さから計算せず、
+ * 測りながら合わせるエディターに送らせる。書き足す行がすぐ画面の外に出ないよう、下に数行ぶんの余白を残す
+ */
+export function writeAtEnd(view: EditorView) {
+  const end = view.state.doc.length;
+  view.dispatch({
+    selection: { anchor: end },
+    effects: EditorView.scrollIntoView(end, { y: 'end', yMargin: 130 }),
+  });
+  view.focus();
 }
 
 /**
@@ -28,17 +41,19 @@ export function useEditPosition(
 ) {
   const noteId = note.id;
   const [staleTask, setStaleTask] = useState(false);
-  // 一覧を開いたときの版と行番号。同じ文がいくつあってもその行に移る。
+  // リンクが指す位置。記事の下の「編集する」は末尾、タスクの一覧は、一覧を開いたときの版と行番号（同じ文がいくつあってもその行に移る）。
   // 保存のたびに移らないよう、開いたときだけ照合する。保存前の入力で行がずれていても移らない。
-  const taskPosition = useEffectEvent((view: EditorView) => {
-    const match = /^#task-(\d+)-([1-9]\d*)$/.exec(window.location.hash);
-    if (!match || note.id === null) return null;
-    // 自動保存で版が進んだあと、読み込み直しても一覧からの移動を繰り返さない。
+  const linkedPosition = useEffectEvent((view: EditorView) => {
+    const { hash } = window.location;
+    const match = /^#task-(\d+)-([1-9]\d*)$/.exec(hash);
+    if ((!match && hash !== AT_END) || note.id === null) return null;
+    // 自動保存で版が進んだあと、読み込み直してもリンクからの移動を繰り返さない。
     window.history.replaceState(
       window.history.state,
       '',
       window.location.pathname + window.location.search,
     );
+    if (!match) return 'end';
     if (Number(match[1]) !== note.version) return 'stale';
     const line = Number(match[2]);
     const { doc } = view.state;
@@ -48,12 +63,13 @@ export function useEditPosition(
   useEffect(() => {
     const view = area.current && EditorView.findFromDOM(area.current);
     if (noteId === null || !view) return;
-    const task = taskPosition(view);
-    setStaleTask(task === 'stale');
-    if (typeof task === 'number') {
+    const linked = linkedPosition(view);
+    setStaleTask(linked === 'stale');
+    if (linked === 'end') writeAtEnd(view);
+    if (typeof linked === 'number') {
       view.dispatch({
-        selection: { anchor: task },
-        effects: EditorView.scrollIntoView(task, { y: 'center' }),
+        selection: { anchor: linked },
+        effects: EditorView.scrollIntoView(linked, { y: 'center' }),
       });
       view.focus();
     }
@@ -72,7 +88,7 @@ export function useEditPosition(
     // 違えば先頭のまま。開いた直後は見ていない行の高さが見積もりなので、まずエディターに送らせて行を測らせ、
     // 測ったあと（エディターの次の描画のあと）に行の上端で合わせ直す
     let restoring =
-      typeof task !== 'number'
+      linked === null || linked === 'stale'
         ? readEditPosition(storage, userId, noteId, view.state.doc.toString())
         : null;
     let frame = 0;
