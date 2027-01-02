@@ -249,5 +249,25 @@ oracleProperty({
           value: { ...(value as object), moved: 'active_users' },
         })),
     },
+    {
+      name: '選んだ数字と違う推移を出す',
+      history: { enumerated: 1 },
+      law: 'trend',
+      corrupt: (trace) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: { ...(value as object), shown: 'active_users' },
+        })),
+    },
+    {
+      name: 'URL に書くと、はじめの数字に戻る',
+      history: { enumerated: 1 },
+      law: 'trend',
+      corrupt: (trace) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: { ...(value as object), reopened: 'active_users' },
+        })),
+    },
   ],
 });

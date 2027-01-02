@@ -102,5 +102,17 @@ oracleProperty({
           value: (value as Point[]).map((p) => ({ ...p, value: p.value ?? 0 })),
         })),
     },
+    {
+      name: '記録のない期間の人数を、分からないとする',
+      history: {
+        enumerated: histories.findIndex((h) => h.metric === 'readers' && h.tally === null),
+      },
+      law: 'points',
+      corrupt: (trace: readonly Observation[]) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: (value as Point[]).map((p) => ({ ...p, value: null })),
+        })),
+    },
   ],
 });
