@@ -1,6 +1,6 @@
 /**
  * knowledge-<version>.tar.gz に指定されたコンテナイメージの脆弱性を、OS パッケージも含めて検査する。
- * knowledge のイメージに修正済みのバージョンがある重大な脆弱性が残っていれば、リリースを停止する。
+ * knowledge のイメージに、中の部品に修正版がある重大な脆弱性が残っていれば、リリースを停止する。
  * ほかの製品のイメージはここでは修正できず、更新時に Dependabot が通知するため、検査結果の記録にとどめる。
  *
  *   node scripts/release-scan.mjs knowledge-<version>.tar.gz <output-dir> "$CANDIDATES"
@@ -33,7 +33,7 @@ export const verifiedImages = (compose, candidates) => {
   return images;
 };
 
-/** 修正済みのバージョンがある重大な脆弱性 */
+/** 中の部品（OS や言語のパッケージ）に修正版がある重大な脆弱性。イメージの新しいバージョンがあるとは限らない */
 export const fixable = (report) =>
   (report.Results ?? [])
     .filter(({ Target }) => !NOT_AFFECTED.includes(Target))
@@ -52,9 +52,11 @@ export const summarize = (results) => {
       ),
     );
   return [
-    '| イメージ | 修正済みのバージョンがある重大な脆弱性 |',
+    '| イメージ | 中の部品に修正版がある重大な脆弱性 |',
     '| --- | --- |',
     ...rows,
+    '',
+    'knowledge 以外のイメージの件数は、配布元が部品を更新したバージョンを出していれば、それに上げると減る。出していなければ、こちらでは減らせない。',
     ...(todo.length > 0 ? ['', '直すもの:', '', ...todo] : []),
   ].join('\n');
 };
