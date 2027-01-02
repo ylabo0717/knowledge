@@ -9,7 +9,7 @@ Deploy and operate knowledge on a single on-premises Linux server using Docker C
 - [Initial Deployment](#initial-deployment) — [Preparation](#requirements) · [release bundle](#download-the-release-bundle) · [startup](#start-the-services) · [initial login](#logging-in-without-email) · [email settings](#configure-email-and-login) · [pre-launch checklist](#pre-launch-checklist)
 - [Login and Email](#login-and-email) — [Sender details](#email-sender) · [login restrictions](#login-restrictions-and-risks) · [identity verification](#identity-verification-for-sensitive-actions) · [SSO](#sso) · [multi-factor authentication](#requiring-multi-factor-authentication-for-administrators)
 - [Feature Settings](#feature-settings) — [Semantic search](#semantic-search) · [destination restrictions](#restrict-destinations) · [attachments](#attachment-settings)
-- [Operation and Maintenance](#operation-and-maintenance) — [Monitoring](#monitoring) · [updates](#updating-to-a-new-version) · [reverting to previous versions](#reverting-to-a-previous-version) · [certificates](#changing-certificates) · [passwords and keys](#changing-passwords-or-keys)
+- [Operation and Maintenance](#operation-and-maintenance) — [Monitoring](#monitoring) · [maintenance page](#showing-a-maintenance-page) · [updates](#updating-to-a-new-version) · [reverting to previous versions](#reverting-to-a-previous-version) · [certificates](#changing-certificates) · [passwords and keys](#changing-passwords-or-keys)
 - [Data Backup and Restoration](#data-backup-and-restoration) — [Backup](#backup) · [encryption](#encrypting-backups) · [restoration](#restore-from-a-backup) · [test restores](#testing-a-restore)
 - [Troubleshooting](#troubleshooting) — [Service outages](#investigating-issues) · [response delays](#slow-responses) · [login notifications](#login-alerts) · [SSO failures](#sso-login-failures) · [logs](#viewing-logs)
 - [Service Architecture](#service-architecture) — Roles and connections of each container
@@ -390,6 +390,30 @@ https://<SITE_ADDRESS>/api/v1/health/ready
 
 Tools supporting OpenTelemetry can directly receive metrics from `api` and `worker`. Specify the tool's OTLP (HTTP) destination in `OTEL_EXPORTER_OTLP_ENDPOINT`.
 
+### Showing a Maintenance Page
+
+Before stopping services for maintenance, create `maintenance/on.txt`. While the file exists, every URL opened in a browser shows "メンテナンス中です" (under maintenance) in Japanese and English. To add details such as the expected end time, write them in the file and they appear on the page as is. This is optional.
+
+```bash
+touch maintenance/on.txt  # To add a message: echo 'Expected to finish around 6:00.' > maintenance/on.txt
+docker compose stop web api worker
+```
+
+**Do not stop `caddy`.** It serves the page, so nothing is shown if you stop every service with `docker compose stop` or `docker compose down`. If you have already stopped everything, start only `caddy` with `docker compose up -d --no-deps caddy`.
+
+When the work is done, start the services. Check with `docker compose ps -a` that `api` and `web` are `healthy`, then delete the file. You do not need to restart `caddy`.
+
+```bash
+docker compose up -d
+docker compose ps -a
+rm maintenance/on.txt
+```
+
+- While the file exists, nobody can use knowledge, including admins, even if the services are running. The API and MCP return 503.
+- `/api/v1/health/ready` also returns 503, so monitoring sends an alert that knowledge is unavailable. To mute alerts during the work, first set a time range under "Silences" in Grafana.
+- If `web` stops without the file in place, the page says "ただいま利用できません" (temporarily unavailable) instead.
+- Tell users about planned maintenance in advance under "Global settings" → "Announcement" in the admin screen.
+
 ### Updating to a New Version
 
 Check GitHub Releases for changes first. **If the PostgreSQL major version changes, follow the [PostgreSQL upgrade procedure](#when-the-postgresql-major-version-changes) instead of the normal update steps.**
@@ -445,7 +469,7 @@ When the major version changes (such as updating from PostgreSQL 17 to 18), new 
 
 ```bash
 cd /opt/knowledge
-docker compose stop caddy web api worker
+docker compose stop web api worker
 backup="$(PLAINTEXT=1 ./backup.sh /backup/knowledge)"
 ls -lh "$backup"
 ```
@@ -581,9 +605,9 @@ cd /opt/knowledge
 ./restore.sh /backup/knowledge/20270101-030000
 ```
 
-`restore.sh` stops `web`, `api`, and `worker`, restores to a new DB, and swaps with current DB.
+`restore.sh` stops `web`, `api`, and `worker`, restores to a new DB, and swaps with current DB. To tell users about the work in the meantime, [show the maintenance page](#showing-a-maintenance-page) first.
 
-- **On failure:** Original DB and restored attachments remain. To abort restoration, resume as-is with `docker compose up -d`.
+- **On failure:** Original DB and restored attachments remain. To abort restoration, resume as-is with `docker compose up -d`. If you created `maintenance/on.txt`, delete it after startup.
 - **On completion:** Record outputs of processing details, item counts, restoration timestamp, and elapsed time in incident logs. The 3 services remain stopped for verification.
 
 Adjust data before swapping to prevent revoked credentials or cancelled permissions from reverting. Results vary depending on whether comparison with pre-restoration DB is possible.
@@ -605,7 +629,7 @@ Adjust data before swapping to prevent revoked credentials or cancelled permissi
 
 Changes that expanded visibility after the backup do not carry over. In both cases, deleted comments and ownership of transferred notes revert to the backup state. Repeat the transfers in the admin dashboard. If no active admins remain, users listed in `ADMIN_EMAILS` in the current `.env` become admins when they log in.
 
-**If permissions or visibility settings revert to their backup values, restrict access to administrators before startup.** Use a firewall or similar controls. Run `docker compose up -d`, then check the following and correct any issues before reopening access.
+**If permissions or visibility settings revert to their backup values, restrict access to administrators before startup.** Use a firewall or similar controls. Run `docker compose up -d`, and delete `maintenance/on.txt` if you created it. While it exists, administrators cannot open knowledge either. Then check the following and correct any issues before reopening access.
 
 1. Disable accounts for anyone who left or stopped using the service after the backup.
 2. Check that former administrators no longer have administrator privileges.
@@ -613,7 +637,7 @@ Changes that expanded visibility after the backup do not carry over. In both cas
 4. Ask anyone who restricted access to their notes after the backup to check who can see them now.
 5. If you used **Revoke access** for anyone after the backup, use it again.
 
-Once verification is complete, resume service. If the service is still stopped, start it with the following command.
+Once verification is complete, resume service. If the service is still stopped, start it with the following command. If `maintenance/on.txt` still exists, delete it after startup.
 
 ```bash
 docker compose up -d
@@ -802,19 +826,19 @@ docker compose logs --no-log-prefix api | jq -c -R 'fromjson? | select(.properti
 
 ## Service Architecture
 
-| Service          | Role                                                                                                                                                               |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `caddy`          | Accepts HTTPS connections. Forwards `/mcp` and attachment uploads to `api`, `/metrics` to `otel-collector` if monitoring is enabled, and all others to `web`       |
-| `web`            | Renders pages with Next.js and forwards browser requests for `/api/v1` and `/files` to `api`                                                                       |
-| `api`            | Provides REST API and MCP                                                                                                                                          |
-| `worker`         | Segments note edit history by version. Creates search indexes and embedding vectors for semantic search, updates feeds, aggregates data, and deletes unneeded data |
-| `migrate`        | Updates the database schema at startup, creates database users for `api` and `worker`, then exits                                                                  |
-| `postgres`       | Manages data with PostgreSQL. Uses pg_bigm and pgvector as extensions                                                                                              |
-| `versitygw`      | Stores attachments in S3-compatible storage                                                                                                                        |
-| `gotenberg`      | Converts Word and PowerPoint attachments into preview PDFs using LibreOffice                                                                                       |
-| `reader`         | Extracts text for search from PDF, Word, PowerPoint, HTML, and text attachments, and extracts cover pages from PDFs, and shrinks wide photos                       |
-| `otel-collector` | Collects metrics when monitoring is enabled and provides them to Prometheus                                                                                        |
-| `create-bucket`  | Creates storage accounts and buckets used by `api` and `worker`, then exits                                                                                        |
+| Service          | Role                                                                                                                                                                                                           |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `caddy`          | Accepts HTTPS connections. Forwards `/mcp` and attachment uploads to `api`, `/metrics` to `otel-collector` if monitoring is enabled, and all others to `web`. Also shows the page for maintenance and downtime |
+| `web`            | Renders pages with Next.js and forwards browser requests for `/api/v1` and `/files` to `api`                                                                                                                   |
+| `api`            | Provides REST API and MCP                                                                                                                                                                                      |
+| `worker`         | Segments note edit history by version. Creates search indexes and embedding vectors for semantic search, updates feeds, aggregates data, and deletes unneeded data                                             |
+| `migrate`        | Updates the database schema at startup, creates database users for `api` and `worker`, then exits                                                                                                              |
+| `postgres`       | Manages data with PostgreSQL. Uses pg_bigm and pgvector as extensions                                                                                                                                          |
+| `versitygw`      | Stores attachments in S3-compatible storage                                                                                                                                                                    |
+| `gotenberg`      | Converts Word and PowerPoint attachments into preview PDFs using LibreOffice                                                                                                                                   |
+| `reader`         | Extracts text for search from PDF, Word, PowerPoint, HTML, and text attachments, and extracts cover pages from PDFs, and shrinks wide photos                                                                   |
+| `otel-collector` | Collects metrics when monitoring is enabled and provides them to Prometheus                                                                                                                                    |
+| `create-bucket`  | Creates storage accounts and buckets used by `api` and `worker`, then exits                                                                                                                                    |
 
 `api` and `worker` start after `migrate` and `create-bucket` exit normally. Only `worker` can connect to `gotenberg` and `reader`, and only `api`, `worker`, and `caddy` can connect to `otel-collector`. These connection destinations cannot access external networks.
 
