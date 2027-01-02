@@ -1304,6 +1304,12 @@ const PROPOSALS: Record<string, Proposal> = {
     input: { original: 'x = 1', replacement: 'x = 2', around: around('使う', '二度') },
     as: remark('x = 1', 'x = 2'),
   },
+  // 比べるときに、分からない所に置く字（U+FFFF）と同じ字
+  分からない所を表す字そのものを直す: {
+    more: UNKNOWN_PART,
+    input: { original: '\uFFFF', replacement: 'x', around: around(UNKNOWN_PART, '') },
+    as: remark('\uFFFF', 'x'),
+  },
 };
 const AGAIN = ['1 回', '同じ案を続けて', '取り下げてから同じ案', '見送られてから同じ案'] as const;
 interface Sending {
