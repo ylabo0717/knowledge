@@ -90,7 +90,7 @@ describe('意味のある構造を Markdown にし、公開すると同じ構造
     [
       '表',
       '<table><tr><th>a</th><th align="right">b|c</th></tr><tr><td><code>x|y</code></td><td><p>1</p><p>2</p></td></tr></table>',
-      '| a | b\\|c |\n| --- | ---: |\n| `x\\|y` | 1 2 |',
+      '| a | b\\|c |\n| --- | ---: |\n| `x\\|y` | 1<br>2 |',
     ],
     [
       'コードブロック',
@@ -111,8 +111,30 @@ describe('意味のある構造を Markdown にし、公開すると同じ構造
     ).toBe('| a | b |\n| --- | --- |\n| 1 | 2 |');
   });
 
-  it('見出しの中と表のセルの改行は、記法が崩れないよう空白にする', () => {
+  it('見出しの中で分かれた行は、1 行にしか書けないので空白で区切る', () => {
     expect(mustConvert('<h2>題<br>副題</h2>')).toBe('## 題 副題');
+    expect(mustConvert('<h2><div>第 1 章</div><div>準備</div></h2>')).toBe('## 第 1 章 準備');
+  });
+
+  it('表のセルの中で分かれた行は <br> で分け、行ごとの書式とコードを保つ', async () => {
+    const markdown = mustConvert(
+      '<table><tr><th>担当</th><th>手順</th></tr><tr><td><p><b>山田。</b></p><p>佐藤</p></td><td><ul><li><code>npm ci<br>npm test</code></li><li><a href="https://a.example/x">https://a.example/x</a></li><li>$5</li><li>6$</li></ul></td></tr></table>',
+    );
+    expect(markdown).toBe(
+      '| 担当 | 手順 |\n| --- | --- |\n| **山田。**<br>佐藤 | `npm ci`<br>`npm test`<br>https://a.example/x<br>\\$5<br>6$ |',
+    );
+    const { body } = new DOMParser().parseFromString(await published(markdown), 'text/html');
+    const [people, steps] = body.querySelectorAll('td');
+    expect(people?.innerHTML).toMatch(/^<strong>山田。<\/strong><br>\s*佐藤$/);
+    expect(steps?.querySelectorAll('br')).toHaveLength(4);
+    expect(steps?.textContent).toBe('npm ci\nnpm test\nhttps://a.example/x\n$5\n6$');
+
+    const file = '/files/0190c3a2-1111-7000-8000-00000000000b/a.png';
+    expect(
+      mustConvert(
+        `<table><tr><td>a</td><td>b</td></tr><tr><td><p>図</p><p><img src="${ORIGIN}${file}" alt="構成"></p></td><td><p>次へ</p><p><a href="https://a.example/x">手順書</a></p></td></tr></table>`,
+      ),
+    ).toContain(`| 図<br>![構成](${file}) | 次へ<br>[手順書](https://a.example/x) |`);
   });
 
   it('割り付けに使った表（表か見出しを含む・1 行か 1 列だけ）は、表にせず中身だけを並べる', () => {
@@ -343,7 +365,7 @@ cd app && npm start
 | 項目 | 値 |
 | --- | --- |
 | port | 3000 |
-| a\\|b | 1 2 |
+| a\\|b | 1<br>2 |
 
 [処理の流れ](https://tech.example/img/flow.png)
 

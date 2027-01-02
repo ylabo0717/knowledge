@@ -159,6 +159,8 @@ export function pasteCells(
   };
 }
 
+const single = (rows: readonly (readonly string[])[]) => rows.length === 1 && rows[0]?.length === 1;
+
 /**
  * 貼り付けた文字を、タブと改行で区切ったセルの範囲として読む。1 つのセルか、表からのコピーでなければ null（いつもの貼り付けに任せる）。
  * 本文への貼り付け（lib/text-paste.ts）と違い、セルに改行を書けるので、改行を含むセル（表計算ソフトは " で囲んで運ぶ）も読む
@@ -168,7 +170,7 @@ export function pastedCells(text: string, html: string): string[][] | null {
   const rows: string[][] = [[]];
   const body = text.replace(/(?:\r?\n)+$/, '');
   const web = webRows(body, html, '\n');
-  if (web) return web;
+  if (web) return single(web) ? null : web;
   for (const [, cell = '', end] of body.matchAll(
     /("(?:[^"]|"")*"(?=\t|\r?\n|$)|[^\t\r\n]*)(\t|\r?\n|$)/g,
   )) {
@@ -178,7 +180,5 @@ export function pastedCells(text: string, html: string): string[][] | null {
     if (end === '') break;
     if (end !== '\t') rows.push([]);
   }
-  return rows.length === 1 && rows[0]?.length === 1
-    ? null
-    : rows.map((row) => row.map(pastedValue));
+  return single(rows) ? null : rows.map((row) => row.map(pastedValue));
 }

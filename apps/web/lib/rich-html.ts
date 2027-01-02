@@ -1,3 +1,5 @@
+import { splitLines } from './cell-lines';
+
 /**
  * 貼り付けた HTML の木を、Markdown にする前に整える（lib/rich-markdown.ts が使う）。
  * 本文でないものを落とし、コピー元のソフトごとの書き方を、意味を持つふつうの要素に直す
@@ -266,9 +268,6 @@ function settleLists(body: HTMLElement): void {
   }
 }
 
-/** 表のセルの中で行を分ける要素。GFM のセルは 1 行なので、空白で区切る */
-const CELL_BLOCKS = 'p,div,ul,ol,li,dl,dt,dd,blockquote,hr';
-
 /** 貼り付け 1 回で書く表のセルの数の上限（すべての表の合計）。結合したセルは空のセルで埋めるので、要素の数より大きくふくらむ */
 const TABLE_MAX_CELLS = 20_000;
 
@@ -309,13 +308,14 @@ function settleTables(body: HTMLElement): void {
       continue;
     }
     left -= size;
-    if (table.caption !== null) table.before(create(document, 'p', ...table.caption.childNodes));
+    if (table.caption !== null) {
+      splitLines(table.caption);
+      table.before(create(document, 'p', ...table.caption.childNodes));
+    }
     if (table.querySelector('thead') === null && rows[0]?.querySelector('th') === null) {
       table.createTHead().append(rows[0]);
     }
-    for (const block of table.querySelectorAll(CELL_BLOCKS)) {
-      block.replaceWith(' ', ...block.childNodes, ' ');
-    }
+    for (const cell of rows.flatMap((row) => [...row.cells])) splitLines(cell);
   }
 }
 
@@ -355,6 +355,7 @@ export function settleHtml(body: HTMLElement, origin: string): void {
   settleLinks(body, origin);
   settleImages(body, origin);
   settleLists(body);
+  for (const heading of body.querySelectorAll(HEADINGS)) splitLines(heading);
   settleTables(body);
   settleText(body);
 }

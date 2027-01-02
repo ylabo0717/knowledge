@@ -251,16 +251,21 @@ function settleEmphasis(
 /** 改行と、その前後の空白。空白の並びの先頭からだけ読み、改行のない長い並びで手間が長さの 2 乗にならないようにする */
 const BREAK = /(?<!\s)\s*\n\s*/g;
 
-/** 改行の前後の空白を除く（行の頭の空白は、字下げのコードなどに読まれる）。空の行は、段落のすぐ下でだけ残す */
+/**
+ * 改行の前後の空白を除く（行の頭の空白は、字下げのコードなどに読まれる）。空の行は、段落のすぐ下と表のセルでだけ残す。
+ * 表のセルの改行は、書き出すときに <br> にする（rich-markdown.ts）
+ */
 function settleBreaks(nodes: readonly PhrasingContent[], type: Line['type'], nested = false): void {
   for (const node of nodes) {
     if (node.type === 'text') {
-      node.value = node.value.replace(BREAK, (space) =>
-        // 見出しと表のセルは 1 行なので、改行を空白にする
-        type !== 'paragraph' ? ' ' : /\n[^\n]*\n/.test(space) && !nested ? '\n\n' : '\n',
-      );
+      node.value = node.value.replace(BREAK, (space) => {
+        // 見出しは 1 行なので、改行を空白にする
+        if (type === 'heading') return ' ';
+        if (type === 'tableCell') return space.replace(/[^\n]+/g, '');
+        return /\n[^\n]*\n/.test(space) && !nested ? '\n\n' : '\n';
+      });
     } else if (node.type === 'inlineCode') {
-      node.value = node.value.replace(BREAK, ' ');
+      node.value = node.value.replace(BREAK, type === 'tableCell' && !node.data?.math ? '\n' : ' ');
     } else if ('children' in node) {
       settleBreaks(node.children, type, true);
     }
@@ -369,7 +374,8 @@ export function escapeLine(line: Line): void {
     for (const node of nodes) {
       if (node.type === 'text') {
         texts.push({ node, start: source.length, label });
-        source += node.value;
+        // 表のセルの改行は <br> と書くので、前後の文字は、空白ではなく記号の隣にある
+        source += line.type === 'tableCell' ? node.value.replaceAll('\n', '>') : node.value;
       } else if (node.type === 'inlineCode') {
         source += '`';
         dollars ||= node.data?.math === true || node.value.includes('$');

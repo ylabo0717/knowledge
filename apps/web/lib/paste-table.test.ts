@@ -138,3 +138,50 @@ it('Web の表の字下げは URL の値に含めない', async () => {
   expect(doc.querySelector('td:last-child')?.textContent).toBe('https://x.org');
   expect(doc.querySelector('a')).toBeNull();
 });
+
+it.each([
+  ['段落', '<p>山田</p><p>佐藤</p>', '山田\n\n佐藤', '山田<br>佐藤'],
+  ['箇条書き', '<ul><li>掃除</li><li>施錠</li></ul>', '掃除\n施錠', '掃除<br>施錠'],
+  ['div', '<div>掃除</div><div>施錠</div>', '掃除\n施錠', '掃除<br>施錠'],
+  ['見出しと段落', '<h4>朝番</h4><p>山田</p>', '朝番\n\n山田', '朝番<br>山田'],
+  ['複数行のコード', '<pre>npm ci\nnpm test\n</pre>', 'npm ci\nnpm test', 'npm ci<br>npm test'],
+  ['空けた段落', '<p>山田</p><p>&nbsp;</p><p>佐藤</p>', '山田\n\n佐藤', '山田<br><br>佐藤'],
+  [
+    '隣り合う取り消し線',
+    '<s>山田</s><s>佐藤</s><p><s>鈴木</s></p>',
+    '山田佐藤\n\n鈴木',
+    '~~山田佐藤~~<br>~~鈴木~~',
+  ],
+])('セルの中の%sは、本文の表でも升目でも行を分ける', (_, cell, shown, markdown) => {
+  const html = `<table><tr><td>担当</td><td>内容</td></tr><tr><td>${cell}</td><td>朝<br>夕</td></tr></table>`;
+  const text = `担当\t内容\n${shown}\t朝\n夕`;
+  const state = pasteTransactions(
+    stateOf('', tableOffer),
+    { text, html, plain: false },
+    () => null,
+  )?.at(-1)?.state;
+  if (!state) throw new Error('表の案内がない');
+  expect(apply(convertTableOffer('header'), state).doc.toString()).toBe(
+    `| 担当 | 内容 |\n| --- | --- |\n| ${markdown} | 朝<br>夕 |\n\n`,
+  );
+  expect(pastedCells(text, html)).toEqual([
+    ['担当', '内容'],
+    [markdown.replaceAll('<br>', '\n'), '朝\n夕'],
+  ]);
+});
+
+it('1 行だけの表のセルの中の改行を、行の区切りと間違えて表にしない', () => {
+  const html =
+    '<table><tr><td>a</td><td><div>一</div><div>二</div></td><td><b>c</b></td></tr></table>';
+  const text = 'a\t一\n二\tc';
+  const state = pasteTransactions(stateOf('', tableOffer), { text, html, plain: false }, (h, t) =>
+    richMarkdown(h, t, 'https://example.org'),
+  )?.at(-1)?.state;
+  expect(state?.doc.toString()).toBe('a\n\n一\n\n二\n\n**c**');
+  expect(state?.field(tableOffer)?.kind).toBe('richConverted');
+  expect(pastedCells(text, html)).toEqual([['a', '一\n二', 'c']]);
+});
+
+it('段落を持つセルが 1 つだけなら、升目の値を置き換えず、いつもの貼り付けに任せる', () => {
+  expect(pastedCells('一\n二', '<table><tr><td><p>一</p><p>二</p></td></tr></table>')).toBeNull();
+});

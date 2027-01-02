@@ -140,6 +140,10 @@ const NOT_INLINE_MATH = /^$|^\s|\s$|[$\n]/;
 
 const table = gfmTableToMarkdown({ tablePipeAlign: false, tableCellPadding: true });
 
+/** GFM の表のセルは 1 行なので、セルの中の改行は <br> で書く。write は、1 行ずつの書き方 */
+const cellLines = (value: string, state: State, write = (line: string) => line) =>
+  state.stack.includes('tableCell') ? value.split('\n').map(write).join('<br>') : write(value);
+
 /** 強調。記号の場所は settleEmphasis が決めてあるので、そのまま囲む（書き出しの道具は、合わないと隣の文字を文字参照にして読みにくくする） */
 const emphasis =
   (mark: string): ToMarkdownHandle =>
@@ -153,7 +157,7 @@ const MARKDOWN: Options = {
   listItemIndent: 'one',
   extensions: [table, gfmTaskListItemToMarkdown()],
   handlers: {
-    text: (node: Text) => node.value,
+    text: (node: Text, _parent, state: State) => cellLines(node.value, state),
     link,
     strong: emphasis('**'),
     emphasis: emphasis('*'),
@@ -165,7 +169,11 @@ const MARKDOWN: Options = {
       // 表のセルでは | が列の区切りになる
       !(state.stack.includes('tableCell') && node.value.includes('|'))
         ? `$${node.value}$${/^[\d$]/.test(info.after) ? ' ' : ''}`
-        : (table.handlers?.inlineCode?.(node, parent, state, info) ?? ''),
+        : cellLines(node.value, state, (value) =>
+            value === ''
+              ? ''
+              : (table.handlers?.inlineCode?.({ ...node, value }, parent, state, info) ?? ''),
+          ),
     table: (node, parent, state: State, info: Info) =>
       (table.handlers?.table?.(node, parent, state, info) ?? '').replace(/\n.*/, (divider) =>
         divider.replaceAll('-', '---'),
