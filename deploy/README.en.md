@@ -629,7 +629,7 @@ Adjust data before swapping to prevent revoked credentials or cancelled permissi
 
 Changes that expanded visibility after the backup do not carry over. In both cases, deleted comments and ownership of transferred notes revert to the backup state. Repeat the transfers in the admin dashboard. If no active admins remain, users listed in `ADMIN_EMAILS` in the current `.env` become admins when they log in.
 
-**If permissions or visibility settings revert to their backup values, restrict access to administrators before startup.** Use a firewall or similar controls. Run `docker compose up -d`, then check the following and correct any issues before reopening access.
+**If permissions or visibility settings revert to their backup values, restrict access to administrators before startup.** Use a firewall or similar controls. Run `docker compose up -d`, and delete `maintenance/on.txt` if you created it. While it exists, administrators cannot open knowledge either. Then check the following and correct any issues before reopening access.
 
 1. Disable accounts for anyone who left or stopped using the service after the backup.
 2. Check that former administrators no longer have administrator privileges.
@@ -637,7 +637,7 @@ Changes that expanded visibility after the backup do not carry over. In both cas
 4. Ask anyone who restricted access to their notes after the backup to check who can see them now.
 5. If you used **Revoke access** for anyone after the backup, use it again.
 
-Once verification is complete, resume service. If the service is still stopped, start it with the following command.
+Once verification is complete, resume service. If the service is still stopped, start it with the following command. If `maintenance/on.txt` still exists, delete it after startup.
 
 ```bash
 docker compose up -d

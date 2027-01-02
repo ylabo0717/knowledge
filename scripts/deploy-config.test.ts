@@ -350,6 +350,29 @@ describe('deploy/Caddyfile', () => {
     expect(composeOf('caddy')).toMatch(/^ +- \.\/maintenance:\/maintenance:ro$/m);
   });
 
+  it('案内は、フォームの送信でも条件の付いた再読み込みでも空にならず、やり直すまでの時間も伝える', () => {
+    const [, block = ''] =
+      caddyfile.match(/^\thandle_errors 502 503 504 \{\n([\s\S]*?)^\t\}/m) ?? [];
+    expect(block).toMatch(/^\t\theader Retry-After 60$/m);
+    const [, page] = block.match(/^\t\thandle @page \{\n([\s\S]*?)^\t\t\}/m) ?? [];
+    expect(
+      page
+        ?.trim()
+        .split(/\s*\n\s*/)
+        .filter((line) => !line.startsWith('#')),
+    ).toEqual([
+      'root * /maintenance',
+      'method GET',
+      'request_header -If-*',
+      'request_header -Range',
+      'rewrite * /page.html',
+      'templates',
+      'file_server {',
+      'status {err.status_code}',
+      '}',
+    ]);
+  });
+
   it('次から HTTP でつながせず、検索エンジンにも載せない', () => {
     expect(caddyfile).toMatch(/^\theader >Strict-Transport-Security max-age=31536000$/m);
     expect(caddyfile).toMatch(/^\theader X-Robots-Tag noindex$/m);
