@@ -4,6 +4,7 @@ import type {
   NewSuggestion,
   NoteForSuggestion,
   PeerReview,
+  PeerReviewAccess,
   PeerReviewInNote,
   PeerReviewRepository,
   PeerReviewState,
@@ -30,6 +31,7 @@ import { isUuid } from '../ids/uuidv7.js';
 import { lockNoteForSuggestion } from '../notes/postgres.js';
 import { outboxRow } from '../outbox/postgres.js';
 import { findOpen, findSame, insertSuggestion, readSuggestion } from '../suggestions/postgres.js';
+import { ownerColumnsOf, toOwner } from '../users/owner.js';
 
 const { notes, outboxEvents, peerReviewAttachments, peerReviewManuscripts, peerReviews, users } =
   schema;
@@ -37,13 +39,6 @@ const owners = aliasedTable(users, 'owners');
 const reviewers = aliasedTable(users, 'reviewers');
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
-
-const person = (table: typeof owners | typeof reviewers) => ({
-  id: table.id,
-  handle: table.handle,
-  displayName: table.displayName,
-  status: table.status,
-});
 
 /** 依頼を、原稿と人とノートを添えて読む。大きくなる本文と HTML は読まない */
 const select = (db: Db | Tx, where: SQL | undefined) =>
@@ -55,8 +50,8 @@ const select = (db: Db | Tx, where: SQL | undefined) =>
         version: peerReviewManuscripts.version,
         title: peerReviewManuscripts.title,
       },
-      owner: person(owners),
-      reviewer: person(reviewers),
+      owner: ownerColumnsOf(owners),
+      reviewer: ownerColumnsOf(reviewers),
       note: { ownerId: notes.ownerId, deletedAt: notes.deletedAt },
     })
     .from(peerReviews)
@@ -68,7 +63,10 @@ const select = (db: Db | Tx, where: SQL | undefined) =>
 
 type Row = Awaited<ReturnType<typeof select>>[number];
 
-function stateOf({ confirmedAt, canceledAt }: Row['row']): PeerReviewState {
+function stateOf({
+  confirmedAt,
+  canceledAt,
+}: Pick<Row['row'], 'confirmedAt' | 'canceledAt'>): PeerReviewState {
   if (canceledAt !== null) return { kind: 'canceled', at: canceledAt, confirmedAt };
   return confirmedAt === null ? { kind: 'requested' } : { kind: 'confirmed', at: confirmedAt };
 }
@@ -80,17 +78,17 @@ const stateColumns = (state: PeerReviewState) => ({
   canceledAt: state.kind === 'canceled' ? state.at : null,
 });
 
-const toPerson = ({ status, ...rest }: Row['owner']) => ({
-  ...rest,
-  disabled: status === 'disabled',
-});
-
 function toReview({ row, manuscript: { noteId, version }, owner, reviewer }: Row): PeerReview {
   const { id, manuscriptId, message, createdAt } = row;
   return {
-    ...{ id, noteId, manuscriptId, version, message, createdAt },
-    owner: toPerson(owner),
-    reviewer: toPerson(reviewer),
+    id,
+    noteId,
+    manuscriptId,
+    version,
+    owner: toOwner(owner),
+    reviewer: toOwner(reviewer),
+    message,
+    createdAt,
     state: stateOf(row),
   };
 }
@@ -113,12 +111,17 @@ export class PostgresPeerReviewRepository implements PeerReviewRepository {
       const active = note ? await select(tx, and(inNote(noteId), isActive)).orderBy(...newest) : [];
       const decided = decide(note, active.map(toReview));
       if ('kind' in decided) return decided;
-      const { manuscript, ownerId, message, reviewers: asked } = decided;
+      const { manuscript, ownerId, message, createdAt, reviewers: asked } = decided;
       const manuscriptId = await findOrInsertManuscript(tx, noteId, manuscript);
       const ids = asked.map(({ id }) => id);
       await tx.insert(peerReviews).values(
         asked.map(({ id, userId: reviewerId }) => ({
-          ...{ id, manuscriptId, ownerId, reviewerId, message, createdAt: manuscript.createdAt },
+          id,
+          manuscriptId,
+          ownerId,
+          reviewerId,
+          message,
+          createdAt,
         })),
       );
       await tx
@@ -126,10 +129,7 @@ export class PostgresPeerReviewRepository implements PeerReviewRepository {
         .values(
           ids.map((reviewId) => outboxRow({ type: 'peer_review.requested', noteId, reviewId })),
         );
-      const added = new Map(
-        (await select(tx, inArray(peerReviews.id, ids))).map((row) => [row.row.id, toReview(row)]),
-      );
-      return { added: ids.flatMap((id) => added.get(id) ?? []) };
+      return { added: (await select(tx, inArray(peerReviews.id, ids))).map(toReview) };
     });
   }
 
@@ -165,7 +165,8 @@ export class PostgresPeerReviewRepository implements PeerReviewRepository {
     return this.db.transaction(async (tx) => {
       const { note, review } = await lock(tx, noteId, id);
       const decided = decide({
-        ...{ note, review },
+        note,
+        review,
         same: note ? await findSame(tx, noteId, content) : [],
         open: note ? await findOpen(tx, noteId) : [],
       });
@@ -199,6 +200,7 @@ export class PostgresPeerReviewRepository implements PeerReviewRepository {
     const rows = await select(this.db, and(inNote(noteId), eq(peerReviews.ownerId, ownerId)))
       .orderBy(sql`${peerReviews.canceledAt} is not null`, ...newest)
       .limit(limit);
+    if (rows.length === 0) return [];
     // 原稿と下書きの本文は、比べるだけで読み出さない
     const changed = await this.db
       .select({ id: peerReviewManuscripts.id })
@@ -206,7 +208,10 @@ export class PostgresPeerReviewRepository implements PeerReviewRepository {
       .innerJoin(notes, eq(notes.id, peerReviewManuscripts.noteId))
       .where(
         and(
-          inNote(noteId),
+          inArray(
+            peerReviewManuscripts.id,
+            rows.map(({ row }) => row.manuscriptId),
+          ),
           or(
             ne(peerReviewManuscripts.title, notes.title),
             ne(peerReviewManuscripts.body, notes.body),
@@ -227,17 +232,29 @@ export class PostgresPeerReviewRepository implements PeerReviewRepository {
     return rows.map((row) => ({ ...toInNote(row), title: row.manuscript.title }));
   }
 
-  async listSharing(attachmentId: string, reviewerId: string): Promise<PeerReviewInNote[]> {
+  async listSharing(
+    attachmentId: string,
+    reviewerId: string,
+  ): Promise<PeerReviewInNote<PeerReviewAccess>[]> {
     if (!isUuid(attachmentId)) return [];
-    const sharing = this.db
-      .select({ id: peerReviewAttachments.manuscriptId })
+    // ファイルを読むたびに引くので、見せてよいかを決めるものだけを読む
+    const rows = await this.db
+      .select({
+        id: peerReviews.id,
+        ownerId: peerReviews.ownerId,
+        confirmedAt: peerReviews.confirmedAt,
+        canceledAt: peerReviews.canceledAt,
+        note: { ownerId: notes.ownerId, deletedAt: notes.deletedAt },
+      })
       .from(peerReviewAttachments)
-      .where(eq(peerReviewAttachments.attachmentId, attachmentId));
-    const rows = await select(
-      this.db,
-      and(receivedBy(reviewerId), inArray(peerReviews.manuscriptId, sharing)),
-    );
-    return rows.map(toInNote);
+      .innerJoin(peerReviews, eq(peerReviews.manuscriptId, peerReviewAttachments.manuscriptId))
+      .innerJoin(peerReviewManuscripts, eq(peerReviewManuscripts.id, peerReviews.manuscriptId))
+      .innerJoin(notes, eq(notes.id, peerReviewManuscripts.noteId))
+      .where(and(eq(peerReviewAttachments.attachmentId, attachmentId), receivedBy(reviewerId)));
+    return rows.map(({ id, ownerId, note, ...state }) => ({
+      review: { id, owner: { id: ownerId }, reviewer: { id: reviewerId }, state: stateOf(state) },
+      note,
+    }));
   }
 
   async usedAttachmentIds(attachmentIds: string[]): Promise<string[]> {

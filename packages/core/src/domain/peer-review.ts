@@ -37,7 +37,6 @@ export interface ReviewManuscript {
   body: string;
   /** 頼んだときに、公開と同じ変換をした HTML */
   html: string;
-  createdAt: Date;
 }
 
 /** 1 つのノートで、取り消していない依頼の数。書き手の一覧は全部をまとめて返すので、際限なく増やさない */
@@ -46,13 +45,19 @@ export const PEER_REVIEWS_MAX = 100;
 /** 依頼を見せてよいかを決める、いまのノート */
 type NoteNow = Pick<NoteDraft, 'ownerId' | 'deletedAt'>;
 
+/** 依頼を見せてよいかを決める、依頼の中身 */
+export interface PeerReviewAccess extends Pick<PeerReview, 'id' | 'state'> {
+  owner: Pick<NoteOwner, 'id'>;
+  reviewer: Pick<NoteOwner, 'id'>;
+}
+
 /**
  * いまの持ち主が頼んだ依頼か。原稿は、頼んだ人の公開していない文を含むので、ノートを引き継いだ人には、依頼があることも見せない
  * （引き継ぎで見えなくする範囲は、NoteRepository の transferNotes と同じ考え）
  */
 export const isRequestedByOwner = (
   { ownerId }: Pick<NoteNow, 'ownerId'>,
-  { owner }: Pick<PeerReview, 'owner'>,
+  { owner }: Pick<PeerReviewAccess, 'owner'>,
 ): boolean => owner.id === ownerId;
 
 /**
@@ -61,7 +66,7 @@ export const isRequestedByOwner = (
  */
 export const canReadPeerReview = (
   note: NoteNow,
-  review: Pick<PeerReview, 'owner' | 'reviewer' | 'state'>,
+  review: Omit<PeerReviewAccess, 'id'>,
   { userId }: Pick<Viewer, 'userId'>,
 ): boolean =>
   review.reviewer.id === userId &&

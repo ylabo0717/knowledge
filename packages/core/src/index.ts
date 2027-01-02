@@ -28,6 +28,7 @@ export * from './domain/paraphrase.js';
 export {
   PEER_REVIEWS_MAX,
   type PeerReview,
+  type PeerReviewAccess,
   type PeerReviewState,
   type ReviewManuscript,
   sameManuscript,

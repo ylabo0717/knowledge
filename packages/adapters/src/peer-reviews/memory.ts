@@ -49,7 +49,7 @@ export class MemoryPeerReviewRepository implements PeerReviewRepository {
       active.map(({ review }) => review),
     );
     if ('kind' in decided) return decided;
-    const { manuscript, ownerId, message, reviewers } = decided;
+    const { manuscript, ownerId, message, createdAt, reviewers } = decided;
     let used = this.manuscripts.find(
       (m) => m.noteId === noteId && m.version === manuscript.version,
     );
@@ -59,8 +59,8 @@ export class MemoryPeerReviewRepository implements PeerReviewRepository {
     }
     const added = reviewers.map(
       ({ id, userId }): PeerReviewRow => ({
-        ...{ id, manuscriptId: used.id, ownerId, reviewerId: userId, message },
-        ...{ createdAt: manuscript.createdAt, state: { kind: 'requested' } },
+        ...{ id, manuscriptId: used.id, ownerId, reviewerId: userId, message, createdAt },
+        state: { kind: 'requested' },
       }),
     );
     this.rows.push(...added);

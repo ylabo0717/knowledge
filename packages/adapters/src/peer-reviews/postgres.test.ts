@@ -76,9 +76,9 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
             return {
               manuscript: {
                 ...{ id: uuidV7Ids.newId(), version: 0, title: '題', body: '本文', html: '' },
-                ...{ createdAt: at, attachmentIds: [] },
+                attachmentIds: [],
               },
-              ...{ ownerId, message: null },
+              ...{ ownerId, message: null, createdAt: at },
               reviewers: [{ id: uuidV7Ids.newId(), userId: reviewerId }],
             };
           },

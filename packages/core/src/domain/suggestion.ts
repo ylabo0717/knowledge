@@ -293,6 +293,11 @@ function nthLetter(text: string, from: number, n: number): number {
 }
 /** 画面に何が出るか分からない所に置く、文字ではない字 */
 const UNKNOWN = '\uFFFF';
+/** 画面に出るものの 1 つ（ParsedBody の shown）の、比べるための文字 */
+const lettersOf = (body: string, part: ParsedBody['shown'][number]): string => {
+  if (part === null) return UNKNOWN;
+  return withoutSpaces(typeof part === 'string' ? part : body.slice(part.start, part.end));
+};
 /** 本文の先頭と末尾に置く、文字ではない字。前後が空なのは、本文の先頭か末尾のときだけにする */
 const EDGE = '\uFFFE';
 
@@ -361,10 +366,8 @@ export function targetOfRead(
   const written: { range: BodyRange; start: number; end: number }[] = [];
   for (const part of shown) {
     const start = text.length;
-    if (part === null) text += UNKNOWN;
-    else if (typeof part === 'string') text += withoutSpaces(part);
-    else {
-      text += withoutSpaces(body.slice(part.start, part.end));
+    text += lettersOf(body, part);
+    if (part !== null && typeof part !== 'string') {
       written.push({ range: part, start, end: text.length });
     }
   }
@@ -386,13 +389,7 @@ export function targetOfRead(
  * 画面で選んだ文が、画面に出る文字の中にあるか。何が出るか分からない所（番号・数式など）のある本文では、そこを選んだのかもしれないので、あるとみなす
  */
 export function isOnScreen({ body, shown }: ParsedBody, exact: string): boolean {
-  const text = shown
-    .map((part) =>
-      part === null
-        ? UNKNOWN
-        : withoutSpaces(typeof part === 'string' ? part : body.slice(part.start, part.end)),
-    )
-    .join('');
+  const text = shown.map((part) => lettersOf(body, part)).join('');
   return text.includes(UNKNOWN) || text.includes(withoutSpaces(exact));
 }
 

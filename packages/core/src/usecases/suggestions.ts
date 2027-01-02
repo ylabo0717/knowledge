@@ -384,9 +384,7 @@ const senderOf = (viewer: Viewer): SuggestionSender =>
  * 自分が書き手として頼んだ AI（トークンと、編集画面から頼んだレビュー）の案は、自分で決められる
  */
 const isOwn = (viewer: Viewer, { origin }: Suggestion) =>
-  viewer.kind === 'session' &&
-  (origin.kind === 'reader' || origin.kind === 'peer') &&
-  origin.userId === viewer.userId;
+  viewer.kind === 'session' && sideOf(origin) !== 'ai' && origin.userId === viewer.userId;
 
 /** 非公開にしている間は、公開中の版に届いた読者の案を下書きに入れない。確認を頼んだ人の案は、非公開のうちに直すために頼んだものなので入れられる */
 const mayApply = ({ origin }: Suggestion, { visibility }: { visibility: Visibility }) =>

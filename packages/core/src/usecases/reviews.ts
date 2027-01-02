@@ -10,7 +10,6 @@ import {
   scopeIn,
 } from '../domain/review.js';
 import {
-  isSameSender,
   OPEN_SUGGESTIONS_MAX,
   type RemarkSuggestion,
   type Suggestion,
@@ -26,7 +25,7 @@ import type {
   SuggestionRepository,
 } from '../ports/index.js';
 import { getDraft, type NoteDeps } from './notes.js';
-import { openCounter, parse, remarkOf, textOf } from './suggestion-drafting.js';
+import { alreadySent, openCounter, parse, remarkOf, textOf } from './suggestion-drafting.js';
 
 /**
  * 書き手が編集画面から、自分の PC の AI に頼むレビュー。頼む・様子を見る・取り消すのは画面のログインだけ、原稿を読んで結果を届けるのは、
@@ -240,11 +239,7 @@ export async function finishReview(
       /** 前のレビューでも出ていて、まだ決めていない案 */
       const waiting = new Set<string>();
       placed.forEach(({ content, item: { reason, category, priority, evidence } }, i) => {
-        // 何も指さない指摘は、中身だけでは見分けられない
-        const mine = same[i]?.find(
-          ({ origin, reason: other }) =>
-            isSameSender(origin, sender) && (content.kind !== 'remark' || other === reason),
-        );
+        const mine = alreadySent(same[i] ?? [], { content, reason, sender });
         if (mine?.status === 'open') waiting.add(mine.id);
         const key = JSON.stringify(content.kind === 'remark' ? [content, reason] : content);
         if (mine !== undefined || added.has(key) || added.size >= room) return;
@@ -289,8 +284,10 @@ async function place(
   const placed: { item: ReviewItem; content: SuggestionContent }[] = [];
   // 1 件ずつ変換する。まとめて頼むと、同じ人の公開やプレビューの変換が、全部の後ろで待つ
   for (const item of items) {
-    const remark = remarkOf(manuscript, item);
+    const remark = remarkOf(item);
     if (remark === null) continue;
+    // AI の思い違いや、頼んだ範囲の外の文
+    if (remark.original !== null && !manuscript.includes(remark.original)) continue;
     const content = parsed && (await textOf(deps, viewer, parsed, range, remark));
     placed.push({ item, content: content ?? remark });
   }

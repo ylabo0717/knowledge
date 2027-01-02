@@ -1356,10 +1356,15 @@ const newPeerReviews = z
   })
   .strict();
 
-/** requested（確認を待っている）から confirmed（確認済み）か canceled（取り消した）へ進み、canceled からは戻らない */
-const peerReviewState = z.discriminatedUnion('kind', [
+/** 頼まれた人が読める依頼の状態。取り消された依頼は読めない */
+const readablePeerReviewState = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('requested') }),
   z.object({ kind: z.literal('confirmed'), at: z.iso.datetime() }),
+]);
+
+/** requested（確認を待っている）から confirmed（確認済み）か canceled（取り消した）へ進み、canceled からは戻らない */
+const peerReviewState = z.discriminatedUnion('kind', [
+  ...readablePeerReviewState.options,
   /** confirmedAt は、取り消す前に確認した日時。確認していなければ null */
   z.object({
     kind: z.literal('canceled'),
@@ -1387,10 +1392,7 @@ export const listedPeerReview = peerReview.extend({
   openSuggestions: z.int(),
 });
 
-/**
- * 頼まれた人に見せる依頼。どのノートかと、いまの下書きのこと（進んだかどうかも）は返さない。
- * 取り消された依頼は読めないので、state は requested か confirmed
- */
+/** 頼まれた人に見せる依頼。どのノートかと、いまの下書きのこと（進んだかどうかも）は返さない */
 const requestedPeerReview = z.object({
   id: z.string(),
   /** 頼んだ人 */
@@ -1398,7 +1400,7 @@ const requestedPeerReview = z.object({
   /** 原稿にした下書きの version。頼み直されると大きくなる */
   version: z.int(),
   createdAt: z.iso.datetime(),
-  state: z.discriminatedUnion('kind', [peerReviewState.options[0], peerReviewState.options[1]]),
+  state: readablePeerReviewState,
 });
 
 /** 頼まれた人の一覧の依頼 */
@@ -1408,10 +1410,7 @@ export const receivedPeerReview = requestedPeerReview.extend({
 });
 
 /** 改行を LF にそろえた、原稿の文か直した文 */
-const peerSuggestionText = z
-  .string()
-  .max(PEER_SUGGESTION_TEXT_MAX_LENGTH)
-  .overwrite((value) => value.replaceAll('\r\n', '\n'));
+const peerSuggestionText = z.string().max(PEER_SUGGESTION_TEXT_MAX_LENGTH).overwrite(withLf);
 
 /** 原稿に返すコメントか修正提案 */
 const newPeerSuggestion = z

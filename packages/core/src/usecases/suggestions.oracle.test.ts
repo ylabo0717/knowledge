@@ -252,6 +252,7 @@ function world(
     },
     listOpen: async (_, sender) => listed(sender, true),
     countOpenTexts: async (_, sender) => listed(sender, true).length,
+    countOpenByPeerReview: async () => new Map(),
     listClosed: async (_, sender, limit) => listed(sender, false).slice(0, limit),
     removeAll: async () => {},
   };

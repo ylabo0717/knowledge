@@ -49,7 +49,7 @@ import { alreadySent, parse, remarkOf, textAt, textOf } from './suggestion-draft
 
 interface PeerReviewDeps extends Pick<NoteDeps, 'notes' | 'ids' | 'clock'> {
   peerReviews: PeerReviewRepository;
-  suggestions: Pick<SuggestionRepository, 'listOpen' | 'listClosed'>;
+  suggestions: Pick<SuggestionRepository, 'listOpen' | 'listClosed' | 'countOpenByPeerReview'>;
   markdown: MarkdownRenderer;
 }
 
@@ -117,6 +117,7 @@ export async function requestPeerReviews(
         manuscript,
         ownerId: viewer.userId,
         message,
+        createdAt: deps.clock.now(),
         reviewers: added.map((userId) => ({ id: deps.ids.newId(), userId })),
       };
     },
@@ -142,14 +143,15 @@ async function frozen(
   draft: NoteDraft,
 ): Promise<NewPeerReviews['manuscript'] | null> {
   const { title, body, version } = draft;
-  const rendered = await deps.markdown.render(body, draftResolvers(deps, viewer, draft));
+  const [rendered, files] = await Promise.all([
+    deps.markdown.render(body, draftResolvers(deps, viewer, draft)),
+    shownFiles(deps, draft, attachmentIdsIn(body)),
+  ]);
   if (rendered === null) return null;
-  const files = await shownFiles(deps, draft, attachmentIdsIn(body));
   return {
     id: deps.ids.newId(),
     ...{ version, title, body },
     html: rendered.html,
-    createdAt: deps.clock.now(),
     attachmentIds: files.map(({ attachmentId }) => attachmentId),
   };
 }
@@ -174,14 +176,11 @@ export async function listPeerReviews(
 ): Promise<ListedPeerReview[] | null> {
   const note = await deps.notes.findDraftHead(noteId);
   if (note === null || !canReadDraft(note, viewer)) return null;
-  const listed = await deps.peerReviews.listForNote(noteId, note.ownerId, PEER_REVIEWS_LISTED);
-  const open = await deps.suggestions.listOpen(noteId, null);
-  return listed.map((each) => ({
-    ...each,
-    openSuggestions: open.filter(
-      ({ origin }) => origin.kind === 'peer' && origin.reviewId === each.review.id,
-    ).length,
-  }));
+  const [listed, open] = await Promise.all([
+    deps.peerReviews.listForNote(noteId, note.ownerId, PEER_REVIEWS_LISTED),
+    deps.suggestions.countOpenByPeerReview(noteId),
+  ]);
+  return listed.map((each) => ({ ...each, openSuggestions: open.get(each.review.id) ?? 0 }));
 }
 
 /** 2 つの原稿の、行ごとの差分 */
@@ -416,15 +415,16 @@ async function contentOf(
   body: string,
   { original, replacement, around }: Omit<PeerSuggestionInput, 'reason'>,
 ): Promise<SuggestionContent | null> {
-  // 画面の文は Markdown と違う（装飾の記号がない）ので、原稿にあるかは、画面に出る文字で確かめる
-  const remark = remarkOf(around === null ? withLf(body) : null, { original, replacement });
+  const remark = remarkOf({ original, replacement });
   if (remark?.original == null) return remark;
+  if (around === null && !withLf(body).includes(remark.original)) return null;
   const parsed = await parse(deps, viewer, body);
   // 段落を読み取れなくても、コメントは届ける
   if (parsed === null) return remark;
   if (around === null) {
     return (await textOf(deps, viewer, parsed, { start: 0, end: body.length }, remark)) ?? remark;
   }
+  // 画面の文は Markdown と違う（装飾の記号がない）ので、原稿にあるかは、画面に出る文字で確かめる
   if (!isOnScreen(parsed, remark.original)) return null;
   const place = targetOfRead(parsed, { ...around, exact: remark.original });
   return (await textAt(deps, viewer, parsed, place, remark)) ?? remark;

@@ -1331,7 +1331,6 @@ export const peerReviewManuscripts = pgTable(
     body: text('body').notNull(),
     /** 頼んだときに変換した HTML */
     html: text('html').notNull(),
-    createdAt: createdAt(),
   },
   (t) => [uniqueIndex('peer_review_manuscripts_version').on(t.noteId, t.version)],
 );
@@ -1380,6 +1379,8 @@ export const peerReviews = pgTable(
     uniqueIndex('peer_reviews_active')
       .on(t.manuscriptId, t.reviewerId, t.ownerId)
       .where(sql`canceled_at is null`),
+    // 取り消したものも引く、書き手の一覧と、原稿を消すとき
+    index('peer_reviews_manuscript').on(t.manuscriptId),
     index('peer_reviews_received').on(t.reviewerId, t.createdAt).where(sql`canceled_at is null`),
     check('peer_reviews_other', sql`${t.reviewerId} <> ${t.ownerId}`),
   ],

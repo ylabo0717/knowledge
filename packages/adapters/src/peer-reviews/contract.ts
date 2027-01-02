@@ -71,7 +71,7 @@ export function describePeerReviewRepository(
           by = ownerId,
           message = '手順を\n見てください🍣',
           ...manuscript
-        }: Partial<Omit<NewPeerReviews['manuscript'], 'createdAt'>> & {
+        }: Partial<NewPeerReviews['manuscript']> & {
           minute?: number;
           by?: string;
           message?: string | null;
@@ -79,11 +79,11 @@ export function describePeerReviewRepository(
       ): NewPeerReviews => ({
         manuscript: {
           ...{ id: uuidV7Ids.newId(), version: 0, title: TITLE, body: BODY, html: '<p>これ</p>' },
-          ...{ createdAt: at(minute), attachmentIds: [] },
-          ...manuscript,
+          ...{ attachmentIds: [], ...manuscript },
         },
         ownerId: by,
         message,
+        createdAt: at(minute),
         reviewers: reviewers.map((userId) => ({ id: uuidV7Ids.newId(), userId })),
       });
       const ask = async (
@@ -94,7 +94,10 @@ export function describePeerReviewRepository(
           requests(reviewers, over),
         );
         if ('kind' in asked) throw new Error('確認を頼めない');
-        return asked.added;
+        // 返る順は決まっていないので、頼んだ人の順にする
+        return reviewers.flatMap(
+          (id) => asked.added.find(({ reviewer }) => reviewer.id === id) ?? [],
+        );
       };
       const askOne = async (reviewer: string, over: Parameters<typeof ask>[1] = {}) => {
         const [review] = await ask([reviewer], over);
@@ -141,7 +144,8 @@ export function describePeerReviewRepository(
       };
     };
     const REMARK = { kind: 'remark', original: null, replacement: null } as const;
-    const ids = (reviews: readonly (PeerReview | { review: PeerReview })[]) =>
+    type Id = Pick<PeerReview, 'id'>;
+    const ids = (reviews: readonly (Id | { review: Id })[]) =>
       reviews.map((each) => ('review' in each ? each.review.id : each.id));
 
     describe('create', () => {
@@ -172,7 +176,8 @@ export function describePeerReviewRepository(
           ...{ owner: person(s.ownerId), reviewer: person(userId), message: asked.message },
           ...{ createdAt: at(2), state: { kind: 'requested' } },
         }));
-        expect(result).toEqual({ added });
+        expect(result).toEqual({ added: expect.arrayContaining(added) });
+        expect(result).toMatchObject({ added: { length: added.length } });
         expect(await s.repository.findManuscript(manuscript.id)).toEqual({
           ...manuscript,
           noteId: s.noteId,
@@ -191,7 +196,7 @@ export function describePeerReviewRepository(
         const second = await s.askOne(s.bob, { minute: 3, title: '別の題', body: '別の本文' });
         expect(second).toMatchObject({ manuscriptId: first.manuscriptId, createdAt: at(3) });
         expect(await s.repository.findManuscript(first.manuscriptId)).toMatchObject({
-          ...{ title: TITLE, body: BODY, createdAt: at(1) },
+          ...{ title: TITLE, body: BODY },
         });
         const others = [
           await s.askOne(s.alice, { version: 1, body: '1 の本文' }),
@@ -355,6 +360,20 @@ export function describePeerReviewRepository(
           (await s.suggestions.listOpen(s.noteId, sender)).map(({ id }) => id),
           await s.suggestions.countOpenTexts(s.noteId, sender),
         ];
+        const closed = await s.send(second, { reason: '取り下げた' });
+        await s.suggestions.close(s.noteId, closed.id, () => ({
+          ...({ outcome: 'withdrawn', reply: null } as const),
+          ...{ by: s.alice, at: at(6) },
+        }));
+        await s.send(await s.askOne(s.bob, { to: await s.newNote() }));
+        await s.askOne(s.bob);
+        expect(await s.suggestions.countOpenByPeerReview(s.noteId)).toEqual(
+          new Map([
+            [first.id, 1],
+            [second.id, 1],
+          ]),
+        );
+        expect(await s.suggestions.countOpenByPeerReview('x')).toEqual(new Map());
         expect(await listed(null)).toEqual([sent.map(({ id }) => id), 2]);
         expect(await listed({ kind: 'peer', reviewId: first.id })).toEqual([[sent[0]?.id], 1]);
         expect(await listed({ kind: 'peer', reviewId: second.id })).toEqual([[sent[1]?.id], 1]);
@@ -490,6 +509,17 @@ export function describePeerReviewRepository(
         expect(await sharing(unused, s.alice)).toEqual([]);
         expect(await sharing(shared, s.bob)).toEqual([]);
         expect(await sharing('x', s.alice)).toEqual([]);
+        // 見せてよいかを決めるものが、一緒に返る
+        await s.settle(first, { kind: 'confirmed', at: at(5) });
+        expect(await s.repository.listSharing(old, s.alice)).toMatchObject([
+          {
+            note: { ownerId: s.ownerId, deletedAt: null },
+            review: {
+              ...{ owner: { id: s.ownerId }, reviewer: { id: s.alice } },
+              state: { kind: 'confirmed', at: at(5) },
+            },
+          },
+        ]);
 
         await s.cancel(first);
         expect(await sharing(old, s.alice)).toEqual([]);

@@ -9,7 +9,20 @@ import type {
   SuggestionSender,
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
-import { aliasedTable, and, asc, desc, eq, inArray, isNull, ne, type SQL, sql } from 'drizzle-orm';
+import {
+  aliasedTable,
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import { isUuid } from '../ids/uuidv7.js';
 import { lockNoteForSuggestion } from '../notes/postgres.js';
 import { recordChange } from './apply.js';
@@ -182,6 +195,17 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
         sql`${noteSuggestions.content} ->> 'kind' <> 'relation'`,
       ),
     );
+  }
+
+  async countOpenByPeerReview(noteId: string): Promise<Map<string, number>> {
+    if (!isUuid(noteId)) return new Map();
+    const { peerReviewId } = noteSuggestions;
+    const rows = await this.db
+      .select({ reviewId: sql<string>`${peerReviewId}`, open: count() })
+      .from(noteSuggestions)
+      .where(and(from(noteId, null), eq(noteSuggestions.status, 'open'), isNotNull(peerReviewId)))
+      .groupBy(peerReviewId);
+    return new Map(rows.map(({ reviewId, open }) => [reviewId, open]));
   }
 
   async listClosed(

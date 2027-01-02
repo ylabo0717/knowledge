@@ -1,6 +1,5 @@
 import type {
   listedPeerReview,
-  manuscriptDiff,
   peerReview,
   peerReviewManuscript,
   peerSuggestion,
@@ -13,7 +12,6 @@ import {
   diffWithDraft,
   listPeerReviews,
   listReceivedPeerReviews,
-  type ManuscriptDiff,
   type PeerReview,
   type ReceivedPeerReview,
   readPeerReview,
@@ -27,12 +25,6 @@ import { requireScope, requireSession, signedIn } from './authenticate.js';
 import { type AppDeps, os } from './context.js';
 import { scanDraftOutput } from './notes.js';
 
-/** 確認した日時。まだなら null */
-const confirmedAtOf = ({ state }: PeerReview) => {
-  if (state.kind === 'requested') return null;
-  return (state.kind === 'confirmed' ? state.at : state.confirmedAt)?.toISOString() ?? null;
-};
-
 /** 中核の依頼を、書き手に見せる形にする */
 function toPeerReviewOutput(review: PeerReview): z.input<typeof peerReview> {
   const { id, version, reviewer, message, createdAt, state } = review;
@@ -41,7 +33,11 @@ function toPeerReviewOutput(review: PeerReview): z.input<typeof peerReview> {
     createdAt: createdAt.toISOString(),
     state:
       state.kind === 'canceled'
-        ? { kind: 'canceled', at: state.at.toISOString(), confirmedAt: confirmedAtOf(review) }
+        ? {
+            kind: 'canceled',
+            at: state.at.toISOString(),
+            confirmedAt: state.confirmedAt?.toISOString() ?? null,
+          }
         : toReadableState(review),
   };
 }
@@ -100,8 +96,6 @@ function toPeerSuggestionOutput({
   };
 }
 
-const toDiffOutput = (diff: ManuscriptDiff): z.input<typeof manuscriptDiff> => diff;
-
 /** 人に頼む、原稿の確認の手続き */
 export function peerReviewsRouter(deps: AppDeps) {
   return {
@@ -153,7 +147,7 @@ export function peerReviewsRouter(deps: AppDeps) {
       .handler(async ({ context: { viewer }, input, errors }) => {
         const diff = await diffWithDraft(deps, viewer, input.id, input.reviewId);
         if (diff === null) throw errors.PEER_REVIEW_NOT_FOUND();
-        return toDiffOutput(diff);
+        return diff;
       }),
     cancel: os.peerReviews.cancel
       .use(signedIn(deps))
@@ -198,7 +192,7 @@ export function peerReviewsRouter(deps: AppDeps) {
       .handler(async ({ context: { viewer }, input, errors }) => {
         const diff = await diffManuscripts(deps, viewer, input.reviewId, input.from);
         if (diff === null) throw errors.PEER_REVIEW_NOT_FOUND();
-        return toDiffOutput(diff);
+        return diff;
       }),
     suggest: os.peerReviews.suggest
       .use(signedIn(deps))

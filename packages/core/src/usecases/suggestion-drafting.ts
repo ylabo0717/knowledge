@@ -51,17 +51,16 @@ export async function replaced(
 }
 
 /**
- * 読むだけの指摘としての形。指している文が原稿にないもの（AI の思い違いや、頼んだ範囲の外の文）と、
- * 入れる文に文字の向きを変える文字があるものは null。manuscript が null なら、原稿にあるかは呼ぶ側が確かめる
+ * 読むだけの指摘としての形。入れる文に文字の向きを変える文字があるものは null。
+ * 指している文が原稿にあるかは、文の数え方（Markdown か、画面に出る文字か）を知っている呼ぶ側が確かめる
  */
-export function remarkOf(
-  manuscript: string | null,
-  { original, replacement }: Pick<RemarkSuggestion, 'original' | 'replacement'>,
-): RemarkSuggestion | null {
+export function remarkOf({
+  original,
+  replacement,
+}: Pick<RemarkSuggestion, 'original' | 'replacement'>): RemarkSuggestion | null {
   // 空白だけの文は、どこを指しているか分からない
   const quote = original?.trim() ? withLf(original) : null;
   const rewritten = replacement === null ? null : withLf(replacement);
-  if (quote !== null && manuscript?.includes(quote) === false) return null;
   if (rewritten !== null && hasDirectionMarks(rewritten)) return null;
   // 指している文と同じ文や、指す文のない空の文は、書き直した文にならない
   const proposes = rewritten !== quote && !(quote === null && rewritten === '');

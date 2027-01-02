@@ -1,5 +1,5 @@
 {
-  "id": "fec81422-000f-4ef2-b61c-07f85333cfff",
+  "id": "da518179-11a0-4fdb-8583-0b34b8bc4450",
   "prevId": "aaae72cd-cc4f-49de-b9b3-45522570d1b2",
   "version": "7",
   "dialect": "postgresql",
@@ -4408,13 +4408,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
         }
       },
       "indexes": {
@@ -4526,6 +4519,21 @@
           ],
           "isUnique": true,
           "where": "canceled_at is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "peer_reviews_manuscript": {
+          "name": "peer_reviews_manuscript",
+          "columns": [
+            {
+              "expression": "manuscript_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}

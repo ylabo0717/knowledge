@@ -122,6 +122,15 @@ export class MemorySuggestionRepository implements SuggestionRepository {
     ).length;
   }
 
+  async countOpenByPeerReview(noteId: string): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    for (const { origin } of this.findOpen(noteId)) {
+      if (origin.kind !== 'peer') continue;
+      counts.set(origin.reviewId, (counts.get(origin.reviewId) ?? 0) + 1);
+    }
+    return counts;
+  }
+
   async listOpen(noteId: string, sender: SuggestionSender | null): Promise<Suggestion[]> {
     return this.from(noteId, sender)
       .filter(({ status }) => status === 'open')

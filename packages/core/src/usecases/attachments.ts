@@ -179,11 +179,12 @@ async function findReadable(
   if (attachment === null) return null;
   if (attachment.uploaderId === viewer.userId) return attachment;
   if (await deps.notes.isAttachmentListedFor(attachment, viewer.userId)) return attachment;
-  for (const noteId of await deps.comments.noteIdsUsingAttachment(attachment)) {
-    if ((await getNote(deps, viewer, noteId)) !== null) return attachment;
-  }
+  // 原稿は索引で引けるので、上げた人のコメントの本文をすべて調べるより先に見る
   for (const { note, review } of await deps.peerReviews.listSharing(attachment.id, viewer.userId)) {
     if (canReadPeerReview(note, review, viewer)) return attachment;
+  }
+  for (const noteId of await deps.comments.noteIdsUsingAttachment(attachment)) {
+    if ((await getNote(deps, viewer, noteId)) !== null) return attachment;
   }
   const shown = (await siteGuideFiles(deps)).some(
     (file) => file.attachmentId === attachment.id && file.writerId === attachment.uploaderId,

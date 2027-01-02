@@ -83,7 +83,6 @@ const manuscript = (version: number, body = FROZEN): ReviewManuscript => ({
   title: `題${version}`,
   body,
   html: `<p>${body}</p>`,
-  createdAt: EARLIER,
 });
 const sent = (over: Partial<Suggestion> = {}): Suggestion => ({
   id: 's-1',
@@ -195,16 +194,17 @@ function world(
         shared.set(used.id, attachmentIds);
       }
       const { id: manuscriptId, version } = used;
-      const { ownerId, message, reviewers } = decided as NewPeerReviews;
+      const { ownerId, message, createdAt, reviewers } = decided as NewPeerReviews;
       const added = reviewers.map(({ id, userId }) =>
         reviewBy(id, {
-          ...{ manuscriptId, version, message, createdAt: fresh.createdAt },
+          ...{ manuscriptId, version, message, createdAt },
           ...{ owner: person(ownerId), reviewer: person(userId) },
         }),
       );
       reviews.push(...added);
       events.push(...added.map(({ id }) => `requested ${id}`));
-      return { added };
+      // 返る順は決まっていない
+      return { added: added.toReversed() };
     },
     settle: async (_, id, decide) => {
       const row = locked();
@@ -257,6 +257,12 @@ function world(
       suggestions.filter((s) => s.status === 'open' && isFrom(s, sender)),
     listClosed: async (_: string, sender: SuggestionSender | null) =>
       suggestions.filter((s) => s.status !== 'open' && isFrom(s, sender)),
+    countOpenByPeerReview: async () => {
+      const ids = suggestions.flatMap(({ status, origin }) =>
+        status === 'open' && origin.kind === 'peer' ? [origin.reviewId] : [],
+      );
+      return new Map(ids.map((id) => [id, ids.filter((other) => other === id).length]));
+    },
     close: async (_: string, id: string, decide: Parameters<SuggestionRepository['close']>[2]) => {
       const row = locked();
       const found = suggestions.find((s) => s.id === id) ?? null;

@@ -83,7 +83,12 @@ import type {
   OperationRequest,
   WaitingOperationRequest,
 } from '../domain/operation-request.js';
-import type { PeerReview, PeerReviewState, ReviewManuscript } from '../domain/peer-review.js';
+import type {
+  PeerReview,
+  PeerReviewAccess,
+  PeerReviewState,
+  ReviewManuscript,
+} from '../domain/peer-review.js';
 import type { NoteRelation } from '../domain/relation.js';
 import type { Review, ReviewState } from '../domain/review.js';
 import type {
@@ -1717,6 +1722,8 @@ export interface SuggestionRepository {
   listOpen(noteId: string, sender: SuggestionSender | null): Promise<Suggestion[]>;
   /** listOpen のうちの、本文の案（修正と指摘）の数 */
   countOpenTexts(noteId: string, sender: SuggestionSender | null): Promise<number>;
+  /** ノートの開いている案のうち、原稿の確認を頼んだ人が返したものの数を、依頼の ID ごとに返す。1 件もない依頼は入れない */
+  countOpenByPeerReview(noteId: string): Promise<Map<string, number>>;
   /** ノートの閉じた案を、閉じた日時の新しい順（同じなら ID の大きい順）に limit 件まで返す。sender は listOpen と同じ */
   listClosed(noteId: string, sender: SuggestionSender | null, limit: number): Promise<Suggestion[]>;
   /** noteId の案をすべて消す（ノートを完全に消したとき）。なければ何もしない */
@@ -1803,8 +1810,8 @@ export interface ReviewRepository {
 /* ---------- 原稿の確認の依頼 ---------- */
 
 /** 依頼と、それを見せてよいか（canReadPeerReview）を決める、いまのノート */
-export interface PeerReviewInNote {
-  review: PeerReview;
+export interface PeerReviewInNote<R extends PeerReviewAccess = PeerReview> {
+  review: R;
   note: Pick<NoteForSuggestion, 'ownerId' | 'deletedAt'>;
 }
 
@@ -1821,6 +1828,8 @@ export interface NewPeerReviews {
   };
   ownerId: string;
   message: string | null;
+  /** 頼んだ日時 */
+  createdAt: Date;
   /** 頼む人ごとの、依頼の ID */
   reviewers: { id: string; userId: string }[];
 }
@@ -1839,7 +1848,7 @@ export interface LockedPeerReview extends ExistingSuggestions {
 export interface PeerReviewRepository {
   /**
    * ノートの行をロックし、そのノート（なければ null）と、取り消していない依頼を渡して decide に決めさせる。
-   * NewPeerReviews なら、原稿と依頼を足し、足した依頼を reviewers の順に返す。同じノートの同じ version の原稿がもうあれば、それを使う。
+   * NewPeerReviews なら、原稿と依頼を足し、足した依頼を、順を決めずに返す。同じノートの同じ version の原稿がもうあれば、それを使う。
    * ほかなら何も書かずにそれを返す。足した依頼ごとに peer_review.requested を、同じトランザクションで記録する
    */
   create<R extends { kind: string }>(
@@ -1879,7 +1888,10 @@ export interface PeerReviewRepository {
   /** reviewerId の人が頼まれて、取り消されていない依頼を、頼まれた日時の新しい順（同じなら ID の大きい順）に。noteId を渡すと、そのノートのものだけ */
   listReceived(reviewerId: string, noteId: string | null): Promise<ReceivedPeerReview[]>;
   /** reviewerId の人が頼まれて、取り消されていない依頼のうち、原稿を読む人にこのファイルを見せるもの */
-  listSharing(attachmentId: string, reviewerId: string): Promise<PeerReviewInNote[]>;
+  listSharing(
+    attachmentId: string,
+    reviewerId: string,
+  ): Promise<PeerReviewInNote<PeerReviewAccess>[]>;
   /** attachmentIds のうち、どれかの原稿と一緒に見せるもの。取り消した依頼の原稿も、差分で書き手が読むので数える */
   usedAttachmentIds(attachmentIds: string[]): Promise<string[]>;
   /** noteId の依頼と原稿をすべて消す（ノートを完全に消したとき）。なければ何もしない */
