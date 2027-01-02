@@ -3,7 +3,9 @@ import {
   addEdit,
   averageColor,
   blurBlocks,
+  dragMark,
   drawnEdit,
+  handlesOf,
   type LineStyle,
   linePath,
   noEdits,
@@ -301,5 +303,14 @@ describe('線', () => {
       [10, 23, 50, 3],
       [13, 23, 47, 0],
     ]);
+  });
+});
+
+describe('丸の角を引いて直す', () => {
+  it('縦と横がほぼ同じ長さになれば円にし、色と太さは変えない', () => {
+    const mark = { id: 0, tool: 'ellipse' as const, line, area: area(100, 100, 200, 80) };
+    const corner = handlesOf(mark)[2] ?? null;
+    const pulled = dragMark(mark, corner, { x: 0, y: 114 }, area(0, 0, 800, 600), 4);
+    expect(pulled).toEqual({ ...mark, area: area(100, 100, 194, 194) });
   });
 });
