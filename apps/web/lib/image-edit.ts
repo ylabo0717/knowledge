@@ -57,13 +57,9 @@ export type PlacedEdit =
   | { tool: 'number'; color: MarkColor; at: Point }
   | { tool: 'text'; color: MarkColor; at: Point; text: string };
 
-/** 描いたものの場所と形。at は番号と文字、area は枠と丸 */
-type Place = { at: Point } | { area: Area } | ArrowPlace;
-
-/** 描いてあるものを直す編集。id は、それを描いた編集が並びの何番目か。取り消しても切り抜いても、ほかのものを指さない */
+/** 描いてあるものを直す編集。place は、動かしたあとの形に替える。style は、場所を変えずに色と太さだけを替える */
 type ChangeEdit =
-  | { tool: 'place'; id: number; place: Place }
-  | { tool: 'style'; id: number; style: Partial<LineStyle> };
+  { tool: 'place'; mark: Mark } | { tool: 'style'; id: number; style: Partial<LineStyle> };
 
 /** 1 回の編集。rotate は右に 90 度回す */
 export type ImageEdit = DrawnEdit | PlacedEdit | ChangeEdit | { tool: 'rotate' };
@@ -82,11 +78,13 @@ export interface Label extends LabelText {
   color: MarkColor;
 }
 
-/** 描いてあるもの。id は ChangeEdit で指す番号 */
+/** 描いてあるもの。id は、それを描いた編集が並びの何番目か。取り消しても切り抜いても、ほかのものを指さない */
 type Drawn<T> = T & { id: number };
 
 /** 選んで直せるもの。ぼかしは、ずらすと隠した所が出てしまうので含めない */
 export type Mark = Drawn<LineShape> | Drawn<Label>;
+const isMark = <T extends Drawn<Shape> | Drawn<Label>>(one: T): one is Extract<T, Mark> =>
+  'text' in one || one.tool !== 'blur';
 
 /** 編集を当てた結果。座標は、回したあとの向きの画素にそろえてある */
 export interface Picture extends Size {
@@ -133,21 +131,24 @@ export function redoEdit(history: EditHistory): EditHistory {
 /** height の高さの画像を右に 90 度回すと、点が移る位置 */
 const turnPoint = ({ x, y }: Point, height: number): Point => ({ x: height - y, y: x });
 
-const turnArea = ({ x, y, width, height }: Area, whole: number): Area => ({
-  ...turnPoint({ x, y: y + height }, whole),
-  width: height,
-  height: width,
+/** 向かい合う 2 つの角で囲む範囲 */
+const areaBetween = (a: Point, b: Point): Area => ({
+  x: Math.min(a.x, b.x),
+  y: Math.min(a.y, b.y),
+  width: Math.abs(a.x - b.x),
+  height: Math.abs(a.y - b.y),
 });
 
-const turnShape = <T extends Shape>(shape: T, height: number): T =>
-  shape.tool === 'arrow'
-    ? {
-        ...shape,
-        from: turnPoint(shape.from, height),
-        to: turnPoint(shape.to, height),
-        bend: shape.bend && turnPoint(shape.bend, height),
-      }
-    : { ...shape, area: turnArea(shape.area, height) };
+const mapArea = ({ x, y, width, height }: Area, move: (point: Point) => Point): Area =>
+  areaBetween(move({ x, y }), move({ x: x + width, y: y + height }));
+
+/** 描いたものの、場所を決めるすべての点を移す */
+function mapPoints<T extends Shape | Label>(one: T, move: (point: Point) => Point): T {
+  if ('text' in one) return { ...one, at: move(one.at) };
+  if (one.tool !== 'arrow') return { ...one, area: mapArea(one.area, move) };
+  const { from, to, bend } = one;
+  return { ...one, from: move(from), to: move(to), bend: bend && move(bend) };
+}
 
 /**
  * 編集を順に当てる。回すと、それまでに描いたものも一緒に回る。印は位置だけが移り、文字はいつも読める向きに描く。
@@ -174,32 +175,42 @@ function applyEdit(picture: Picture, edit: ImageEdit, id: number): Picture {
   const { width, height, visible, shapes, labels } = picture;
   switch (edit.tool) {
     case 'rotate': {
+      const turn = (point: Point) => turnPoint(point, height);
       return {
         ...picture,
         width: height,
         height: width,
         turns: (picture.turns + 1) % 4,
-        visible: turnArea(visible, height),
-        shapes: shapes.map((shape) => turnShape(shape, height)),
-        labels: labels.map((label) => ({ ...label, at: turnPoint(label.at, height) })),
+        visible: mapArea(visible, turn),
+        shapes: shapes.map((shape) => mapPoints(shape, turn)),
+        labels: labels.map((label) => mapPoints(label, turn)),
       };
     }
     case 'crop': {
       const left = intersect(visible, edit.area);
       // 見えている所の中心が切り落とされた印は、なくなる
-      const kept = labels.filter((label) => {
-        const { x, y } = keepInside(label, visible);
-        return x >= left.x && x <= left.x + left.width && y >= left.y && y <= left.y + left.height;
-      });
+      const kept = labels.filter((label) => isInside(keepInside(label, visible), left));
       return { ...picture, visible: left, labels: kept };
     }
-    case 'place':
-    case 'style':
+    case 'place': {
+      const { mark } = edit;
+      return 'text' in mark
+        ? { ...picture, labels: labels.map((label) => (label.id === mark.id ? mark : label)) }
+        : { ...picture, shapes: shapes.map((shape) => (shape.id === mark.id ? mark : shape)) };
+    }
+    case 'style': {
+      const { id, style } = edit;
+      const { color } = style;
       return {
         ...picture,
-        shapes: shapes.map((shape) => (shape.id === edit.id ? changeShape(shape, edit) : shape)),
-        labels: labels.map((label) => (label.id === edit.id ? changeLabel(label, edit) : label)),
+        shapes: shapes.map((shape) =>
+          shape.id === id && shape.tool !== 'blur'
+            ? { ...shape, line: { ...shape.line, ...style } }
+            : shape,
+        ),
+        labels: labels.map((label) => (label.id === id && color ? { ...label, color } : label)),
       };
+    }
     case 'number': {
       const numbers = picture.numbers + 1;
       const { at, color } = edit;
@@ -214,20 +225,10 @@ function applyEdit(picture: Picture, edit: ImageEdit, id: number): Picture {
   }
 }
 
-function changeShape(shape: Drawn<Shape>, edit: ChangeEdit): Drawn<Shape> {
-  if (shape.tool === 'blur') return shape;
-  if (edit.tool === 'style') return { ...shape, line: { ...shape.line, ...edit.style } };
-  const { place } = edit;
-  if (shape.tool === 'arrow') return 'from' in place ? { ...shape, ...place } : shape;
-  return 'area' in place ? { ...shape, ...place } : shape;
-}
-
-function changeLabel(label: Drawn<Label>, edit: ChangeEdit): Drawn<Label> {
-  if (edit.tool === 'style') return { ...label, color: edit.style.color ?? label.color };
-  return 'at' in edit.place ? { ...label, ...edit.place } : label;
-}
-
 /* ---------- 座標 ---------- */
+
+const isInside = ({ x, y }: Point, area: Area) =>
+  x >= area.x && y >= area.y && x <= area.x + area.width && y <= area.y + area.height;
 
 function intersect(a: Area, b: Area): Area {
   const x = Math.max(a.x, b.x);
@@ -264,12 +265,7 @@ export interface Drag {
 
 /** 引いて作る編集。minimum（画像の画素）より小さければ、押しただけとみなして null */
 export function drawnEdit({ tool, line, from, to }: Drag, minimum: number): DrawnEdit | null {
-  const area: Area = {
-    x: Math.min(from.x, to.x),
-    y: Math.min(from.y, to.y),
-    width: Math.abs(from.x - to.x),
-    height: Math.abs(from.y - to.y),
-  };
+  const area = areaBetween(from, to);
   if (tool === 'arrow') {
     return Math.hypot(area.width, area.height) < minimum
       ? null
@@ -379,7 +375,7 @@ export function linePath(shape: LineShape, visible: Area): string {
     height: area.height - inset * 2,
   };
   return shape.tool === 'rect'
-    ? outline(area) + outline(inner, true)
+    ? outline(area) + outline({ ...inner, x: inner.x + inner.width, width: -inner.width })
     : ellipseOutline(area, 1) + ellipseOutline(inner, 0);
 }
 
@@ -436,17 +432,9 @@ function arrowPath(arrow: ArrowPlace, width: number): string {
   return `M${corners.join('L')}Z`;
 }
 
-/** 範囲を囲む四角のパス。inner なら逆に回る */
-export function outline({ x, y, width, height }: Area, inner = false): string {
-  const [second, fourth] = [`${x + width} ${y}`, `${x} ${y + height}`];
-  const corners = [
-    `${x} ${y}`,
-    inner ? fourth : second,
-    `${x + width} ${y + height}`,
-    inner ? second : fourth,
-  ];
-  return `M${corners.join('L')}Z`;
-}
+/** 範囲を囲む四角のパス */
+export const outline = ({ x, y, width, height }: Area) =>
+  `M${x} ${y}L${x + width} ${y}L${x + width} ${y + height}L${x} ${y + height}Z`;
 
 /** 範囲に内接する楕円のパス。sweep は回る向き */
 function ellipseOutline({ x, y, width, height }: Area, sweep: 0 | 1): string {
@@ -522,26 +510,30 @@ export function keepInside(label: LabelText, visible: Area): Point {
   };
 }
 
-/** point にある印が何番目か。なければ null。小さな印も指でつかめるよう、中心から reach までは印の上とみなす。重なれば、中心が近いほう */
-export function labelAt(
-  labels: readonly LabelText[],
+/** point にある印。なければ null。小さな印も指でつかめるよう、中心から reach までは印の上とみなす。重なれば、中心が近いほう */
+export function labelAt<T extends LabelText>(
+  labels: readonly T[],
   point: Point,
   visible: Area,
   reach: number,
-): number | null {
-  let found: { index: number; distance: number } | null = null;
-  for (const [index, label] of labels.entries()) {
+): T | null {
+  let found: { label: T; distance: number } | null = null;
+  for (const label of labels) {
     const { width, height } = labelBox(label, visible);
     const x = Math.abs(point.x - label.at.x);
     const y = Math.abs(point.y - label.at.y);
     if (x > Math.max(reach, width / 2) || y > Math.max(reach, height / 2)) continue;
     const distance = Math.hypot(x, y);
-    if (found === null || distance <= found.distance) found = { index, distance };
+    if (found === null || distance <= found.distance) found = { label, distance };
   }
-  return found?.index ?? null;
+  return found?.label ?? null;
 }
 
 /* ---------- 選んで直す ---------- */
+
+/** id のもの。取り消したか切り落として、なくなっていれば null */
+export const markOf = ({ shapes, labels }: Picture, id: number | null): Mark | null =>
+  [...shapes, ...labels].filter(isMark).find((mark) => mark.id === id) ?? null;
 
 /** 選んだものの、つかんで形を変える所。角を引くと、向かいの角 opposite を保って大きさが変わる */
 export type Handle =
@@ -624,11 +616,10 @@ export function markAt(
   point: Point,
   reach: number,
 ): Mark | null {
-  const label = labels[labelAt(labels, point, visible, reach) ?? -1];
-  if (label !== undefined) return label;
+  const label = labelAt(labels, point, visible, reach);
+  if (label !== null) return label;
   let found: { mark: Mark; distance: number } | null = null;
-  for (const shape of shapes) {
-    if (shape.tool === 'blur') continue;
+  for (const shape of shapes.filter(isMark)) {
     const trace = traceOf(shape);
     const distance = Math.min(
       ...trace.slice(1).map((end, i) => awayFrom(point, trace[i] ?? end, end)),
@@ -638,9 +629,6 @@ export function markAt(
   }
   return found?.mark ?? null;
 }
-
-const isInside = ({ x, y }: Point, area: Area) =>
-  x >= area.x && y >= area.y && x <= area.x + area.width && y <= area.y + area.height;
 
 /** 描いたものを、handle をつかんで（null なら全体を）by だけ引いた結果。残る範囲の外へは出さず、minimum より小さくはしない */
 export function dragMark(
@@ -660,13 +648,12 @@ export function dragMark(
     x: Math.round(Math.min(visible.x + visible.width, Math.max(visible.x, pulled.x))),
     y: Math.round(Math.min(visible.y + visible.height, Math.max(visible.y, pulled.y))),
   };
-  if (mark.tool !== 'arrow') {
-    if (handle.part !== 'corner') return mark;
+  if (mark.tool !== 'arrow' && handle.part === 'corner') {
     const { tool, line } = mark;
     const drawn = drawnEdit({ tool, line, from: handle.opposite, to }, minimum);
     return drawn !== null && 'area' in drawn ? { ...mark, area: drawn.area } : mark;
   }
-  if (handle.part === 'corner') return mark;
+  if (mark.tool !== 'arrow' || handle.part === 'corner') return mark;
   if (handle.part === 'bend') {
     // ほぼまっすぐな所まで戻したら、まっすぐな矢印にする。手では、ちょうどには戻せない
     const straight = awayFrom(to, mark.from, mark.to) < minimum * 1.5;
@@ -700,22 +687,5 @@ function moveShape(shape: Drawn<LineShape>, by: Point, visible: Area): Drawn<Lin
     visible.y,
     visible.height,
   );
-  const shift = (point: Point): Point => ({ x: point.x + x, y: point.y + y });
-  return shape.tool === 'arrow'
-    ? {
-        ...shape,
-        from: shift(shape.from),
-        to: shift(shape.to),
-        bend: shape.bend && shift(shape.bend),
-      }
-    : { ...shape, area: { ...shape.area, ...shift(shape.area) } };
-}
-
-/** 引いたあとの mark の場所を、編集にする */
-export function placeMark(mark: Mark): ImageEdit {
-  const { id } = mark;
-  if ('text' in mark) return { tool: 'place', id, place: { at: mark.at } };
-  if (mark.tool !== 'arrow') return { tool: 'place', id, place: { area: mark.area } };
-  const { from, to, bend } = mark;
-  return { tool: 'place', id, place: { from, to, bend } };
+  return mapPoints(shape, (point) => ({ x: point.x + x, y: point.y + y }));
 }

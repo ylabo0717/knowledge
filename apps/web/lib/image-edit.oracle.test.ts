@@ -13,11 +13,11 @@ import {
   labelAt,
   labelBox,
   type Mark,
+  type MarkColor,
   markAt,
   type Picture,
   type Point,
   pictureOf,
-  placeMark,
 } from './image-edit';
 
 const sequences = <T>(length: number, from: readonly T[]): T[][] =>
@@ -64,11 +64,13 @@ const editsOf = (history: readonly string[]): ImageEdit[] =>
     if (edit !== undefined) return edit;
     const { order, to } = moves[name] as (typeof moves)[string];
     const id = history.flatMap((other, i) => (other in written ? [i] : []))[order] ?? -1;
-    return { tool: 'place', id, place: { at: to } };
+    const { color = 'red', text } = written[history[id] ?? ''] ?? {};
+    const number = history.slice(0, id + 1).filter((other) => other === '番号').length;
+    return { tool: 'place', mark: { id, color, at: to, text: text ?? String(number) } };
   });
 
 /** 印を置く手で、色と、置く位置と文字。番号の文字は、置いた順で決まる */
-const written: Record<string, { color: string; at: Point; text: string | null }> = {
+const written: Record<string, { color: MarkColor; at: Point; text: string | null }> = {
   番号: { color: 'green', at: at(100, 140), text: null },
   文字: { color: 'yellow', at: at(220, 60), text: 'ここ' },
   端に長い文字: { color: 'black', at: at(400, 26), text: 'ここを押してください' },
@@ -524,7 +526,11 @@ oracleProperty({
     const visible = { x: 0, y: 0, width: 1000, height: 800 };
     let result: unknown;
     try {
-      result = grabs((point) => labelAt(labels, point, visible, reach));
+      result = grabs((point) => {
+        const label = labelAt(labels, point, visible, reach);
+        // 同じものを 2 つ置く場面では、あとのほうの番号にそろえる（近さも同じなので、あとのほうが選ばれる）
+        return label && labels.lastIndexOf(label);
+      });
     } catch (error) {
       result = String(error);
     }
@@ -707,29 +713,12 @@ const names = Object.keys(drawings);
 const changes: Record<string, (id: number) => ImageEdit> = {
   色: (id) => ({ tool: 'style', id, style: { color: 'blue' } }),
   太さ: (id) => ({ tool: 'style', id, style: { width: 'thick' } }),
-  点へ: (id) => ({ tool: 'place', id, place: { at: at(200, 300) } }),
-  範囲へ: (id) => ({
-    tool: 'place',
-    id,
-    place: { area: { x: 200, y: 200, width: 90, height: 70 } },
-  }),
-  矢印の形へ: (id) => ({
-    tool: 'place',
-    id,
-    place: { from: at(50, 60), to: at(250, 260), bend: at(90, 200) },
-  }),
 };
-/** 直したあとに変わるはずの所。合わない直し方では、何も変わらない */
+/** 直したあとに変わるはずの所。線のないものの太さのように、合わない直し方では何も変わらない */
 const altered = (name: string, change: string): object => {
-  const isLabel = name === '番号' || name === '文字';
-  const isArrow = name === '矢印' || name === '曲がった矢印';
   if (name === 'ぼかし') return {};
-  if (change === '色') return isLabel ? { color: 'blue' } : { line: { ...red, color: 'blue' } };
-  if (change === '太さ') return isLabel ? {} : { line: { ...red, width: 'thick' } };
-  if (change === '点へ') return isLabel ? { at: at(200, 300) } : {};
-  if (change === '範囲へ')
-    return isLabel || isArrow ? {} : { area: { x: 200, y: 200, width: 90, height: 70 } };
-  return isArrow ? { from: at(50, 60), to: at(250, 260), bend: at(90, 200) } : {};
+  if (name === '番号' || name === '文字') return change === '色' ? { color: 'blue' } : {};
+  return { line: change === '色' ? { ...red, color: 'blue' } : { ...red, width: 'thick' } };
 };
 /** 描いたものを、id の順に並べる */
 const drawnIn = ({ shapes, labels }: Picture) => [...shapes, ...labels].sort((a, b) => a.id - b.id);
@@ -741,7 +730,8 @@ oracleProperty({
     statement:
       '描いてあるものを 1 つ直すと、その選んだ所だけが変わり、ほかのものは変わらない。間に切り抜いて別の印がなくなっても、同じものを直す。',
     authority: 'issue #643（移動・形状・色・太さを変えても、ほかの注釈は変わらない）',
-    limits: '7 種類を 1 つずつ描いた画像で、1 つを 5 通りに直す。間に切り抜くかどうか。',
+    limits:
+      '7 種類を 1 つずつ描いた画像で、1 つの色か太さを直す。間に切り抜くかどうか。場所と形は photo-mark-drag で確かめる。',
   },
   histories: names.flatMap((name) =>
     Object.keys(changes).flatMap((change) => [false, true].map((crop) => ({ name, change, crop }))),
@@ -803,7 +793,6 @@ oracleProperty({
     'lib/image-edit.ts#dragMark',
     'lib/image-edit.ts#moveShape',
     'lib/image-edit.ts#handlesOf',
-    'lib/image-edit.ts#placeMark',
   ],
   law: {
     statement:
@@ -865,7 +854,7 @@ oracleProperty({
       const handle = grip === null ? null : (handlesOf(mark)[grip] ?? null);
       const dragged = dragMark(mark, handle, by, wide, 4);
       // 編集にして当て直しても、引いて見せたとおりになる
-      const edits = [...Object.values(drawings), placeMark(dragged)];
+      const edits: ImageEdit[] = [...Object.values(drawings), { tool: 'place', mark: dragged }];
       result = { dragged, applied: drawnIn(pictureOf(image, edits))[mark.id] };
     } catch (error) {
       result = String(error);
@@ -1010,6 +999,8 @@ const short: Mark = {
   to: at(130, 100),
   bend: null,
 };
+/** 大きく折り返して、両端が 10 画素まで近づいた矢印。どちらの端も、指の幅の中に入る */
+const folded: Mark = { ...short, to: at(100, 110), bend: at(200, 105) };
 
 oracleProperty({
   id: 'photo-mark-handle',
@@ -1018,7 +1009,8 @@ oracleProperty({
     statement:
       '矢印は両端と真ん中（曲げてあれば曲げた所）、枠と丸は 4 つの角をつかめる。指の幅の中の、いちばん近い所をつかむ。小さな形では幅を狭めるが、指の幅の 3 分の 1 は残す。番号と文字に、つかむ所はない。',
     authority: 'issue #643（矢印は両端と曲げ点をドラッグする。タッチで操作できる）',
-    limits: '4 種類の 13 点と、30 画素の短い矢印の 7 点。指の幅は 22 画素。',
+    limits:
+      '4 種類の 13 点と、30 画素の短い矢印の 7 点と、折り返した矢印の 3 点。指の幅は 22 画素。',
   },
   histories: [
     ...grips.map(([name, point, index]) => ({ name, mark: marks[name] as Mark, point, index })),
@@ -1034,6 +1026,16 @@ oracleProperty({
       name: '短い矢印',
       mark: short,
       point: at(x ?? 0, 100),
+      index,
+    })),
+    ...[
+      [101, 0],
+      [105, 0],
+      [109, 2],
+    ].map(([y = 0, index = null]) => ({
+      name: '折り返した矢印',
+      mark: folded,
+      point: at(100, y ?? 0),
       index,
     })),
   ],

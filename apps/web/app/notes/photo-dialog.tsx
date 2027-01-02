@@ -65,6 +65,7 @@ import {
   type Mark,
   type MarkColor,
   markAt,
+  markOf,
   noEdits,
   outline,
   type Picture,
@@ -72,7 +73,6 @@ import {
   type Point,
   pictureOf,
   pillPath,
-  placeMark,
   redoEdit,
   toImagePoint,
   undoEdit,
@@ -424,11 +424,6 @@ function editedFilename(url: string, from: string, to: string): string {
   return from === to ? name : `${name.replace(/\.[^.]*$/, '')}.${to.split('/')[1]}`;
 }
 
-/** id のもの。取り消したか切り落として、なくなっていれば null */
-const markOf = ({ shapes, labels }: Picture, id: number | null): Mark | null =>
-  [...shapes, ...labels].find((mark): mark is Mark => mark.id === id && !isBlur(mark)) ?? null;
-const isBlur = (mark: object) => 'tool' in mark && mark.tool === 'blur';
-
 /** 描いてあるものの、選び直せる色と太さ */
 const styleOf = (mark: Mark): Partial<LineStyle> =>
   'line' in mark ? mark.line : { color: mark.color };
@@ -532,7 +527,7 @@ function Stage({
 
   const reach = (event: MouseEvent) => REACH * pixelsPerPx(event);
   const pressedLabel = (event: MouseEvent) =>
-    picture.labels[labelAt(picture.labels, pointAt(event), visible, reach(event)) ?? -1] ?? null;
+    labelAt(picture.labels, pointAt(event), visible, reach(event));
 
   function press(event: PointerEvent) {
     const from = pointAt(event);
@@ -592,7 +587,7 @@ function Stage({
     }
     const { placing, mark, moved } = done;
     if (placing !== null && 'at' in mark) onDraw({ ...placing, at: mark.at });
-    else if (moved) onDraw(placeMark(mark));
+    else if (moved && mark !== done.start) onDraw({ tool: 'place', mark });
   }
 
   /** 選んでいるものの、いま見せている形 */
