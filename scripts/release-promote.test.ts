@@ -158,13 +158,13 @@ while [ $# -gt 0 ]; do [ "$1" = --notes-file ] && cat "$2" >>"$PUBLISHED"; shift
 /** リリースノートを読むステップを、Actions と同じ bash -e で動かし、公開した内容を返す */
 function runNotesStep(jobName: string, notes?: string) {
   const steps: { run?: string }[] = parse(workflow).jobs[jobName].steps;
-  const [step, ...others] = steps.filter(({ run }) => run?.includes('release-notes/'));
+  const [step, ...others] = steps.filter(({ run }) => run?.includes('scripts/release-notes.sh'));
   expect(others).toEqual([]);
   writeFileSync(join(work, 'bin/gh'), FAKE_GH, { mode: 0o755 });
   const published = join(work, 'published');
   writeFileSync(published, '');
   const { status } = spawnSync('bash', ['-e', '-c', step?.run ?? 'exit 9'], {
-    cwd: work,
+    cwd: join(import.meta.dirname, '..'),
     env: {
       PATH: `${work}/bin:${process.env.PATH}`,
       PUBLISHED: published,
