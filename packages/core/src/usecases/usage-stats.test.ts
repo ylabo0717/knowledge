@@ -44,6 +44,8 @@ function setup(answers: Partial<UsageStatsRepository> = {}, tags: TagNameCount[]
     publishedMonths: async () => [],
     content: unused,
     readCounts: unused,
+    tally: unused,
+    stumbled: unused,
     firstReactions: async () => new Map(),
     ...answers,
   };
@@ -521,9 +523,10 @@ describe('getUsageDistribution', () => {
       { key: tagKey('llm'), reads: 3 },
       { key: tagKey('社内'), reads: 1 },
     ];
-    const deps = setup({ readCounts: async () => new Map([['2026-12-14', { reads: 5, tags }]]) }, [
-      { ...tagOf('LLM'), count: 3 },
-    ]);
+    const deps = setup(
+      { readCounts: async () => new Map([['2026-12-14', { reads: 5, notes: 2, tags }]]) },
+      [{ ...tagOf('LLM'), count: 3 }],
+    );
     const query = { metric: 'reads', unit: 'week', from: '2026-12-14' } as const;
     expect(await getUsageSeries(deps, admin, query)).toMatchObject({
       metric: 'reads',
@@ -533,12 +536,13 @@ describe('getUsageDistribution', () => {
           complete: true,
           recordsMissing: false,
           reads: 5,
+          notes: 2,
           tags: [
             { tag: 'LLM', reads: 3 },
             { tag: '社内', reads: 1 },
           ],
         },
-        { from: '2026-12-21', complete: false, reads: 0, tags: [] },
+        { from: '2026-12-21', complete: false, reads: 0, notes: 0, tags: [] },
       ],
     });
   });
@@ -558,6 +562,28 @@ describe('getUsageDistribution', () => {
     };
     await getUsageSeries(deps, admin, { metric: 'reads', unit: 'week' });
     expect(order).toEqual(['表記を読み始めた', '集計が終わった']);
+  });
+
+  it('読むときにつまずいた人を、期間ごとに 1 人と数える。書くときと管理者の操作は数えない', async () => {
+    const at = (period: string, userId: string, operation: string | null, code = 'FORBIDDEN') => ({
+      ...{ period, userId, operation, code },
+    });
+    const deps = setup({
+      stumbled: async () => [
+        at('2026-12-14', 'a', 'comments.create'),
+        at('2026-12-14', 'a', 'likes.set'),
+        at('2026-12-14', 'b', 'comments.create'),
+        at('2026-12-14', 'c', null, 'FILE_TOO_LARGE'),
+        at('2026-12-14', 'd', 'admin.users.list'),
+      ],
+    });
+    const query = { metric: 'stumbled_readers', unit: 'week', from: '2026-12-14' } as const;
+    expect(await getUsageSeries(deps, admin, query)).toMatchObject({
+      points: [
+        { from: '2026-12-14', value: 2, of: null },
+        { from: '2026-12-21', value: 0, of: null },
+      ],
+    });
   });
 
   it('期間ごとの探しものの数を返す。なかった期間は 0', async () => {

@@ -316,6 +316,8 @@ describe('API', () => {
       publishedMonths: untouched,
       content: untouched,
       readCounts: untouched,
+      tally: untouched,
+      stumbled: untouched,
       firstReactions: untouched,
     },
     tokens: {

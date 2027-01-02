@@ -114,6 +114,7 @@ import type {
   DayRange,
   PublishCheckOutcome,
   QuestOutcome,
+  TallyMetric,
   UsageFeature,
   UsageUnit,
 } from '../domain/usage-stats.js';
@@ -2966,9 +2967,16 @@ export interface UsageOverlap {
   weekdayUserDays: number;
 }
 
+export interface TallyCount {
+  count: number;
+  of: number;
+}
+
 /** 読まれた数。人と記事の組で、記事ごとに同じ人は初めて読んだ期間にだけ 1 と数える（note_daily_stats の first_readers の合計） */
 export interface ReadCounts {
   reads: number;
+  /** 読まれた記事の数 */
+  notes: number;
   /** 公開中のタグごと。読まれなかったタグは含めない。1 つの記事はそのすべてのタグに数えるので、足しても reads にはならない */
   tags: { key: TagKey; reads: number }[];
 }
@@ -3080,6 +3088,18 @@ export interface UsageStatsRepository {
   content(range: DayRange, limit: number): Promise<ContentSummary>;
   /** range に記事が読まれた数を、unit の期間ごとに数える。range は期間の途中で切らない。読まれなかった期間は含めない */
   readCounts(unit: UsageUnit, range: DayRange): Promise<Map<string, ReadCounts>>;
+  /**
+   * 指標の値のもとになる数を、unit の期間ごとに合わせる。range は期間の途中で切らない。記録のない期間は含めない。
+   * count と of は、readers は人数、published_notes と likes は件数（of は 0）。割合か平均の指標では、
+   * viewing_time は見ていた秒数の合計と開いた回数、publish_checks は公開した数と確認を開いた数、
+   * well_read_notes は WELL_READ_BY 人以上に読まれた数と新しく公開した数
+   */
+  tally(metric: TallyMetric, unit: UsageUnit, range: DayRange): Promise<Map<string, TallyCount>>;
+  /** range につまずいた人を、unit の期間と起きたことごとに返す。重なりはない。ログインの前のものは含めない */
+  stumbled(
+    unit: UsageUnit,
+    range: DayRange,
+  ): Promise<{ period: string; userId: string; operation: string | null; code: string }[]>;
   /** ノートを新しく公開した月（月の最初の日）。人と月の組で、重なりはない。deleteActiveDaysBefore で消した月も、ノートが残っていれば含む */
   publishedMonths(): Promise<{ userId: string; month: string }[]>;
   /** userIds の人が自分のノートに、ほかの人から初めていいねかコメントをもらった日。もらっていない人は含めない */

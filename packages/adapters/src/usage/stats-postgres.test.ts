@@ -522,7 +522,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       tags: { items: [{ key: tagKey('社内'), reads: 2, notes: 1 }] },
     });
     expect(await stats.readCounts('week', range)).toEqual(
-      new Map([['2026-12-07', { reads: 2, tags: [{ key: tagKey('社内'), reads: 2 }] }]]),
+      new Map([['2026-12-07', { reads: 2, notes: 1, tags: [{ key: tagKey('社内'), reads: 2 }] }]]),
     );
   });
 

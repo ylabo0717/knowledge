@@ -8,13 +8,15 @@ import type {
   ReadCounts,
   Registration,
   SearchSummary,
+  TallyCount,
+  TallyMetric,
   UsageEntrance,
   UsageFeature,
   UsageOverlap,
   UsageStatsRepository,
   UsageUnit,
 } from '@knowledge/core';
-import { NOTE_FOLLOW_DAYS, QUEST_GAP_MINUTES, RECENT_DAYS } from '@knowledge/core';
+import { NOTE_FOLLOW_DAYS, QUEST_GAP_MINUTES, RECENT_DAYS, WELL_READ_BY } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
 import { and, asc, count, desc, eq, gte, inArray, lt, ne, type SQL, sql } from 'drizzle-orm';
 
@@ -136,6 +138,70 @@ const FEATURE_USES: Record<UsageFeature, SQL> = {
 /** 公開中の公開ノート（記事の統計で数えるもの） */
 const PUBLISHED_NOTES = sql`select id, ${NOTE_AUTHOR} as author_id, published_revision_id from notes n
   where visibility = 'public' and published_revision_id is not null and deleted_at is null`;
+
+/**
+ * range に公開の確認を初めて開いた、まだ公開していなかったノート。1 つ 1 行で、day（確認を開いた日）と outcome（進み方）を持つ。
+ * 期間より前に初めて開いたノートを除けるよう、確認は期間の始まりで絞らない。開いた回数は、公開するまでを数える
+ */
+const checkedNotes = (range: DayRange) => sql`(
+  with opened as (
+    select note_id, created_at as at from usage_events
+    where kind = 'publish_check' and day <= ${range.to}::date + ${NOTE_FOLLOW_DAYS}::int
+  ),
+  checked as (
+    select note_id, min(at) as at from opened
+    group by note_id having ${duringDays(range)(sql`min(at)`)}
+  ),
+  followed as (
+    select k.note_id, k.at, min(c.at) as published_at
+    from checked k left join note_changes c on c.note_id = k.note_id and c.kind = 'publish'
+      and c.at < k.at + ${NOTE_FOLLOW_DAYS} * interval '1 day'
+    group by k.note_id, k.at
+    -- 確認より前に公開していれば、公開し直しの確認
+    having min(c.at) is null or min(c.at) >= k.at
+  )
+  select ${tokyoDay(sql`f.at`)} as day,
+    case when f.published_at is null then 'unpublished'
+      when count(o.at) = 1 then 'direct' else 'reopened' end as outcome
+  from followed f left join opened o on o.note_id = f.note_id and o.at <= f.published_at
+  group by f.note_id, f.at, f.published_at
+)`;
+
+/** range に初めてほかの人に見せた、いまも公開のノート。at は見せた日時、day はその日 */
+const sharedNotes = (range: DayRange) => sql`(
+  select id as note_id, ${NOTE_AUTHOR} as author_id, first_shared_at as at,
+    ${tokyoDay(sql`first_shared_at`)} as day
+  from notes n where visibility = 'public' and ${duringDays(range)(sql`first_shared_at`)}
+)`;
+
+/** sharedNotes の p を、公開した日から NOTE_FOLLOW_DAYS 日のうちに読んだ人の数 */
+const READERS_FOLLOWED = sql`(select coalesce(sum(s.first_readers), 0) from note_daily_stats s
+  where s.note_id = p.note_id and s.day between p.day and p.day + ${NOTE_FOLLOW_DAYS - 1}::int)::int`;
+
+/** 指標ごとの、期間・数・割る数（なければ 0）の行。periodOf は、日を含む期間の最初の日 */
+const TALLIED: Record<TallyMetric, (periodOf: (day: SQL) => SQL, range: DayRange) => SQL> = {
+  readers: (periodOf, { from, to }) => sql`
+    select period, count(*), 0 from (
+      select distinct user_id, ${periodOf(sql`day`)} as period from user_active_days
+      where day between ${from} and ${to} and reads > 0
+    ) r group by period`,
+  published_notes: (periodOf, { from, to }) => sql`
+    select ${periodOf(sql`day`)}, sum(published), 0 from user_active_days
+    where day between ${from} and ${to} and published > 0 group by 1`,
+  likes: (periodOf, range) => sql`
+    select ${periodOf(tokyoDay(sql`l.created_at`))}, count(*), 0
+    from likes l join (${PUBLISHED_NOTES}) p on p.id = l.note_id
+    where l.user_id <> p.author_id and ${duringDays(range)(sql`l.created_at`)} group by 1`,
+  viewing_time: (periodOf, { from, to }) => sql`
+    select ${periodOf(sql`e.day`)}, sum(coalesce(e.seconds, 0)), count(*)
+    from ${OPENED_OTHERS} and e.day between ${from} and ${to} group by 1`,
+  publish_checks: (periodOf, range) => sql`
+    select ${periodOf(sql`day`)}, count(*) filter (where outcome <> 'unpublished'), count(*)
+    from ${checkedNotes(range)} checked group by 1`,
+  well_read_notes: (periodOf, range) => sql`
+    select ${periodOf(sql`day`)}, count(*) filter (where readers >= ${WELL_READ_BY}), count(*)
+    from (select p.day, ${READERS_FOLLOWED} as readers from ${sharedNotes(range)} p) n group by 1`,
+};
 
 /**
  * 利用の統計。書くのは user_active_days だけ。計測のモジュールは使った人を数えるために、ほかのモジュールの表も読む
@@ -401,54 +467,49 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
   }
 
   async publishChecks(range: DayRange): Promise<Record<PublishCheckOutcome, number>> {
-    // 期間より前に初めて開いたノートを除けるよう、確認は期間の始まりで絞らない。開いた回数は、公開するまでを数える
     const [found] = await this.db.execute<Record<PublishCheckOutcome, number>>(sql`
-      with opened as (
-        select note_id, created_at as at from usage_events
-        where kind = 'publish_check' and day <= ${range.to}::date + ${NOTE_FOLLOW_DAYS}::int
-      ),
-      checked as (
-        select note_id, min(at) as at from opened
-        group by note_id having ${duringDays(range)(sql`min(at)`)}
-      ),
-      followed as (
-        select k.note_id, k.at, min(c.at) as published_at
-        from checked k left join note_changes c on c.note_id = k.note_id and c.kind = 'publish'
-          and c.at < k.at + ${NOTE_FOLLOW_DAYS} * interval '1 day'
-        group by k.note_id, k.at
-        -- 確認より前に公開していれば、公開し直しの確認
-        having min(c.at) is null or min(c.at) >= k.at
-      ),
-      counted as (
-        select f.published_at, count(o.at) as checks
-        from followed f left join opened o on o.note_id = f.note_id and o.at <= f.published_at
-        group by f.note_id, f.published_at
-      )
       select
-        (count(*) filter (where published_at is not null and checks = 1))::int as direct,
-        (count(*) filter (where published_at is not null and checks > 1))::int as reopened,
-        (count(*) filter (where published_at is null))::int as unpublished
-      from counted`);
+        (count(*) filter (where outcome = 'direct'))::int as direct,
+        (count(*) filter (where outcome = 'reopened'))::int as reopened,
+        (count(*) filter (where outcome = 'unpublished'))::int as unpublished
+      from ${checkedNotes(range)} checked`);
     if (found === undefined) throw new Error('公開の確認の集計が 1 行も返らなかった');
     return { ...found };
   }
 
   async publishedNotes(range: DayRange): Promise<NoteReception[]> {
     const rows = await this.db.execute<{ readers: number; reactedAfterDays: number | null }>(sql`
-      select
-        (select coalesce(sum(s.first_readers), 0) from note_daily_stats s
-          where s.note_id = p.note_id and s.day between p.day and p.day + ${NOTE_FOLLOW_DAYS - 1}::int
-        )::int as readers,
+      select ${READERS_FOLLOWED} as readers,
         floor(extract(epoch from (
           select min(r.created_at) from (
             select user_id, created_at from likes where note_id = p.note_id
             union all select author_id, created_at from comments where note_id = p.note_id
           ) r where r.user_id <> p.author_id and r.created_at >= p.at
         ) - p.at) / 86400)::int as "reactedAfterDays"
-      from (
-        select id as note_id, ${NOTE_AUTHOR} as author_id, first_shared_at as at, ${tokyoDay(sql`first_shared_at`)} as day
-        from notes n where visibility = 'public' and ${duringDays(range)(sql`first_shared_at`)}
-      ) p`);
+      from ${sharedNotes(range)} p`);
+    return rows.map((row) => ({ ...row }));
+  }
+
+  async tally(metric: TallyMetric, unit: UsageUnit, range: DayRange) {
+    const rows = await this.db.execute<{ period: string; count: number; of: number }>(sql`
+      select period::text, count::int, "of"::int from (${TALLIED[metric](
+        (day) => periodOf(unit, day),
+        range,
+      )}) t(period, count, "of")`);
+    return new Map(rows.map(({ period, ...counts }) => [period, { ...counts }]));
+  }
+
+  async stumbled(unit: UsageUnit, range: DayRange) {
+    const rows = await this.db.execute<{
+      period: string;
+      userId: string;
+      operation: string | null;
+      code: string;
+    }>(sql`
+      select distinct ${periodOf(unit, sql`day`)}::text as period, user_id as "userId",
+        detail ->> 'operation' as operation, detail ->> 'code' as code
+      from usage_events
+      where kind = 'stumble' and user_id is not null and day between ${range.from} and ${range.to}`);
     return rows.map((row) => ({ ...row }));
   }
 
@@ -531,6 +592,7 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
     const rows = await this.db.execute<{
       period: string;
       reads: number;
+      notes: number;
       tags: ReadCounts['tags'];
     }>(sql`
       with read as (
@@ -544,8 +606,8 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
         from read r join note_tags nt on nt.note_id = r.note_id join tags t on t.id = nt.tag_id
         group by r.period, t.id
       )
-      select r.period::text, r.reads::int, coalesce(t.tags, '[]') as tags
-      from (select period, sum(reads) as reads from read group by period) r
+      select r.period::text, r.reads::int, r.notes::int, coalesce(t.tags, '[]') as tags
+      from (select period, sum(reads) as reads, count(*) as notes from read group by period) r
       left join (
         select period, json_agg(json_build_object('key', key, 'reads', reads)) as tags
         from tagged group by period

@@ -527,6 +527,15 @@ describe('利用の統計', () => {
     '/usage/series?metric=publishers&unit=month&from=2026-11-01&to=2026-11-29',
     '/usage/content',
     '/usage/series?metric=reads&unit=month&from=2026-11-01&to=2026-11-29',
+    ...[
+      'readers',
+      'stumbled_readers',
+      'published_notes',
+      'likes',
+      'viewing_time',
+      'publish_checks',
+      'well_read_notes',
+    ].map((metric) => `/usage/series?metric=${metric}&unit=month&from=2026-11-01&to=2026-11-29`),
     '/usage/metrics',
   ];
 

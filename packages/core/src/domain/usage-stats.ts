@@ -91,6 +91,23 @@ export const PUBLISHED_BINS: readonly CountBin[] = [
 /** 公開の確認を開いてから公開するまでと、公開してから読まれるまでを、何日追うか */
 export const NOTE_FOLLOW_DAYS = 7;
 
+/** よく読まれたとみなす、公開から NOTE_FOLLOW_DAYS 日のうちに読んだ人の数 */
+export const WELL_READ_BY = 3;
+
+/**
+ * 期間ごとに 1 つの値になる指標。of は、値が割合か平均なら true（割る数が 0 の期間は値がない）、件数や人数なら false。
+ * followed は、起きてから NOTE_FOLLOW_DAYS 日あとまで追って数えるもの
+ */
+export const TALLIES = {
+  readers: { of: false, followed: false },
+  published_notes: { of: false, followed: false },
+  likes: { of: false, followed: false },
+  viewing_time: { of: true, followed: false },
+  publish_checks: { of: true, followed: true },
+  well_read_notes: { of: true, followed: true },
+} as const;
+export type TallyMetric = keyof typeof TALLIES;
+
 /** 公開から NOTE_FOLLOW_DAYS 日のうちに読んだ人の数の区切り */
 export const NOTE_READERS_BINS: readonly CountBin[] = [
   { min: 0, max: 0 },

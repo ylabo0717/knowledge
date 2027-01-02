@@ -2,6 +2,8 @@ import {
   type ActiveDay,
   type QuestOutcome,
   READER_FEATURES,
+  type TallyCount,
+  type TallyMetric,
   tagKey,
   tagKeyText,
   type UsageFeature,
@@ -604,16 +606,18 @@ export function describeUsageStatsRepository(name: string, create: CreateUsageSt
       it('読まれた数を、期間ごととタグごとに数える', async () => {
         const stats = await create(facts({ articles }));
         const counts = await stats.readCounts('week', { from: '2026-12-07', to: '2027-01-03' });
-        const sorted = [...counts].map(([period, { reads, tags }]) => [
+        const sorted = [...counts].map(([period, { reads, notes, tags }]) => [
           period,
           reads,
+          notes,
           tags.toSorted((a, b) => (tagKeyText(a.key) < tagKeyText(b.key) ? -1 : 1)),
         ]);
         expect(sorted.toSorted()).toEqual([
-          ['2026-12-07', 6, [{ key: tagKey('開発'), reads: 6 }]],
+          ['2026-12-07', 6, 1, [{ key: tagKey('開発'), reads: 6 }]],
           [
             '2026-12-28',
             10,
+            2,
             [
               { key: tagKey('faq'), reads: 1 },
               { key: tagKey('経費'), reads: 1 },
@@ -621,6 +625,140 @@ export function describeUsageStatsRepository(name: string, create: CreateUsageSt
             ],
           ],
         ]);
+      });
+    });
+
+    describe('指標の推移', () => {
+      const active = (userId: string, day: string, some: Partial<ActiveDay>) => ({
+        ...{ userId, day, ...nothing, ...some },
+      });
+      // 週は月曜から。範囲は 12-07 の週と 12-14 の週で、どの指標にも、その前の日と後の日の記録がある
+      const weeks = { from: '2026-12-07', to: '2026-12-20' };
+      const outside = ['2026-12-06', '2026-12-21'];
+      const article = (ownerId: string, days: UsageFacts['articles'][number]['days']) => ({
+        ...{ id: crypto.randomUUID(), title: '経費', ownerId, tags: [], characters: 1, days },
+      });
+      const liked = (day: string, likes: number) => ({ day, reads: 0, likes, seconds: [] });
+      const cases: [TallyMetric, Partial<UsageFacts>, [string, TallyCount][]][] = [
+        [
+          'readers',
+          {
+            activeDays: [
+              // 同じ人は期間ごとに 1 人。使っただけの人は数えない
+              active(alice, '2026-12-07', { reads: 2 }),
+              active(alice, '2026-12-13', { reads: 1 }),
+              active(bob, '2026-12-08', { reads: 1 }),
+              active(carol, '2026-12-08', {}),
+              active(alice, '2026-12-20', { reads: 5 }),
+              ...outside.map((day) => active(carol, day, { reads: 1 })),
+            ],
+          },
+          [
+            ['2026-12-07', { count: 2, of: 0 }],
+            ['2026-12-14', { count: 1, of: 0 }],
+          ],
+        ],
+        [
+          'published_notes',
+          {
+            activeDays: [
+              active(alice, '2026-12-07', { published: 2 }),
+              active(bob, '2026-12-13', { published: 1 }),
+              ...outside.map((day) => active(carol, day, { published: 1 })),
+            ],
+          },
+          [['2026-12-07', { count: 3, of: 0 }]],
+        ],
+        [
+          'likes',
+          {
+            articles: [
+              article(alice, [liked('2026-12-07', 1), ...outside.map((day) => liked(day, 1))]),
+              article(bob, [liked('2026-12-13', 2), liked('2026-12-20', 1)]),
+            ],
+          },
+          [
+            ['2026-12-07', { count: 3, of: 0 }],
+            ['2026-12-14', { count: 1, of: 0 }],
+          ],
+        ],
+        [
+          'viewing_time',
+          {
+            registrations: [{ userId: bob, day: '2026-11-01', disabled: false }],
+            openings: [
+              { userId: alice, day: '2026-12-07', from: 'search', seconds: 30 },
+              { userId: bob, day: '2026-12-13', from: 'search' },
+              { userId: bob, day: '2026-12-13', from: 'search', seconds: 99, own: true },
+              ...outside.map((day) => ({ userId: bob, day, from: 'search' as const, seconds: 9 })),
+            ],
+          },
+          [['2026-12-07', { count: 30, of: 2 }]],
+        ],
+        [
+          'publish_checks',
+          {
+            checks: [
+              { day: '2026-12-07', outcome: 'direct' },
+              { day: '2026-12-08', outcome: 'reopened' },
+              { day: '2026-12-13', outcome: 'unpublished' },
+              { day: '2026-12-14', outcome: 'unpublished' },
+              ...outside.map((day) => ({ day, outcome: 'direct' as const })),
+            ],
+          },
+          [
+            ['2026-12-07', { count: 2, of: 3 }],
+            ['2026-12-14', { count: 0, of: 1 }],
+          ],
+        ],
+        [
+          'well_read_notes',
+          {
+            notes: [
+              { day: '2026-12-07', readers: 3, reactedAfterDays: null },
+              { day: '2026-12-13', readers: 2, reactedAfterDays: null },
+              { day: '2026-12-20', readers: 4, reactedAfterDays: null },
+              ...outside.map((day) => ({ day, readers: 9, reactedAfterDays: null })),
+            ],
+          },
+          [
+            ['2026-12-07', { count: 1, of: 2 }],
+            ['2026-12-14', { count: 1, of: 1 }],
+          ],
+        ],
+      ];
+      it.each(cases)(
+        '%s を期間ごとに数える。期間の外と、数えないものは除く',
+        async (metric, some, expected) => {
+          const found = await (await create(facts(some))).tally(metric, 'week', weeks);
+          // 0 の期間は、含めても含めなくてもよい
+          const counted = [...found].filter(([, { count, of }]) => count > 0 || of > 0);
+          expect(new Map(counted)).toEqual(new Map(expected));
+        },
+      );
+
+      it('つまずいた人を、期間と起きたことごとに 1 回ずつ返す。ログインの前のものは除く', async () => {
+        const create403 = { operation: 'comments.create', code: 'FORBIDDEN' };
+        const tooLarge = { operation: null, code: 'FILE_TOO_LARGE' };
+        const stats = await create(
+          facts({
+            stumbles: [
+              { userId: alice, day: '2026-12-07', ...create403 },
+              { userId: alice, day: '2026-12-13', ...create403 },
+              { userId: alice, day: '2026-12-13', ...tooLarge },
+              { userId: bob, day: '2026-12-14', ...create403 },
+              { userId: null, day: '2026-12-14', ...create403 },
+              ...outside.map((day) => ({ userId: bob, day, ...create403 })),
+            ],
+          }),
+        );
+        expect(byUser(await stats.stumbled('week', weeks))).toEqual(
+          byUser([
+            { period: '2026-12-07', userId: alice, ...create403 },
+            { period: '2026-12-07', userId: alice, ...tooLarge },
+            { period: '2026-12-14', userId: bob, ...create403 },
+          ]),
+        );
       });
     });
 

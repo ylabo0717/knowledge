@@ -16,6 +16,8 @@ import {
   sameWord,
   shiftDay,
   shiftPeriod,
+  type TallyCount,
+  type TallyMetric,
   tagKey,
   tagKeyText,
   type UsageEntrance,
@@ -23,6 +25,7 @@ import {
   type UsageOverlap,
   type UsageStatsRepository,
   type UsageUnit,
+  WELL_READ_BY,
 } from '@knowledge/core';
 
 /** 統計のもとになる事実 */
@@ -403,12 +406,15 @@ export class MemoryUsageStatsRepository implements UsageStatsRepository {
   async readCounts(unit: UsageUnit, range: DayRange): Promise<Map<string, ReadCounts>> {
     const counts = new Map<string, ReadCounts>();
     for (const { tags, days } of this.facts.articles) {
+      const readIn = new Set<string>();
       for (const { day, reads } of days) {
         if (!inRange(day, range) || reads === 0) continue;
         const period = periodStart(unit, day);
-        const c = counts.get(period) ?? { reads: 0, tags: [] };
+        const c = counts.get(period) ?? { reads: 0, notes: 0, tags: [] };
         counts.set(period, c);
         c.reads += reads;
+        if (!readIn.has(period)) c.notes++;
+        readIn.add(period);
         for (const key of tags.map(tagKey)) {
           const known = c.tags.find((t) => t.key === key);
           if (known) known.reads += reads;
@@ -417,6 +423,60 @@ export class MemoryUsageStatsRepository implements UsageStatsRepository {
       }
     }
     return counts;
+  }
+
+  async tally(metric: TallyMetric, unit: UsageUnit, range: DayRange) {
+    const counts = new Map<string, TallyCount>();
+    for (const { day, count, of } of this.tallied(metric, unit)) {
+      if (!inRange(day, range)) continue;
+      const period = periodStart(unit, day);
+      const c = counts.get(period) ?? { count: 0, of: 0 };
+      counts.set(period, { count: c.count + count, of: c.of + of });
+    }
+    return counts;
+  }
+
+  /** 指標のもとになる 1 件ずつ */
+  private tallied(metric: TallyMetric, unit: UsageUnit): (TallyCount & { day: string })[] {
+    const { activeDays, articles, openings, checks, notes } = this.facts;
+    switch (metric) {
+      case 'readers': {
+        const read = activeDays.filter((d) => d.reads > 0);
+        const people = new Map(
+          read.map((d) => [`${d.userId} ${periodStart(unit, d.day)}`, periodStart(unit, d.day)]),
+        );
+        return [...people.values()].map((day) => ({ day, count: 1, of: 0 }));
+      }
+      case 'published_notes':
+        return activeDays.map(({ day, published }) => ({ day, count: published, of: 0 }));
+      case 'likes':
+        return articles.flatMap((a) =>
+          a.days.map(({ day, likes }) => ({ day, count: likes, of: 0 })),
+        );
+      case 'viewing_time':
+        return openings
+          .filter((o) => !o.own)
+          .map(({ day, seconds = 0 }) => ({ day, count: seconds, of: 1 }));
+      case 'publish_checks':
+        return checks.map(({ day, outcome }) => ({
+          ...{ day, count: outcome === 'unpublished' ? 0 : 1, of: 1 },
+        }));
+      case 'well_read_notes':
+        return notes.map(({ day, readers }) => ({
+          ...{ day, count: readers >= WELL_READ_BY ? 1 : 0, of: 1 },
+        }));
+    }
+  }
+
+  async stumbled(unit: UsageUnit, range: DayRange) {
+    const people = new Map(
+      this.facts.stumbles.flatMap(({ day, userId, operation, code }) => {
+        if (userId === null || !inRange(day, range)) return [];
+        const row = { period: periodStart(unit, day), userId, operation, code };
+        return [[JSON.stringify(row), row] as const];
+      }),
+    );
+    return [...people.values()];
   }
 
   async publishedMonths() {
