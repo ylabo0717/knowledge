@@ -1454,9 +1454,20 @@ test('まとめて添付した写真の 1 枚が送れないとき、スマホ�
   const next = await boxOf(body.getByText('IMG_1002', { exact: true }));
   expect(next.top).toBeGreaterThanOrEqual(mark.bottom - 1);
 
+  // プレビューができるのを止めておき、できる前とあとでボタンの場所を比べる。動くと、押している途中に外れて押せない
+  const converted = Promise.withResolvers<void>();
+  await writer.route('**/api/v1/preview', async (route) => {
+    await converted.promise;
+    await route.continue();
+  });
   await writer.getByRole('tab', { name: 'プレビュー' }).click();
   await expect(body).toBeHidden();
-  await writer.getByRole('button', { name: '失敗した添付へ移動' }).click();
+  const jump = writer.getByRole('button', { name: '失敗した添付へ移動' });
+  const waiting = await boxOf(jump);
+  converted.resolve();
+  await expect(writer.getByRole('img', { name: 'IMG_1002' })).toBeVisible();
+  expect(await boxOf(jump)).toEqual(waiting);
+  await jump.click();
   const row = writer.getByRole('listitem').filter({ hasText: 'IMG_2000.HEIC' });
   await expect(row).toBeFocused();
   await expect(row).toBeInViewport();
