@@ -1,5 +1,6 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { usagePath, usagePeriod, usageView } from './usage-period';
+import { PAGE_TRENDS, type Trend, USAGE_PAGES } from './usage-display';
+import { trendOn, usagePath, usagePeriod, usageView } from './usage-period';
 
 /** 日を、きのうを 0 として前後に数えた番号で考える。月の長さや年またぎは driver の側だけにある */
 const YESTERDAY = Date.UTC(2027, 0, 1);
@@ -197,6 +198,55 @@ oracleProperty({
         trace.map(({ checkpoint, value }) => ({
           checkpoint,
           value: { ...(value as object), reopened: false },
+        })),
+    },
+  ],
+});
+
+const pages = USAGE_PAGES.map(([page]) => page);
+/** どの画面にもある数字・1 つの画面だけの数字・はじめの数字・知らない値 */
+const trends = [...new Set(Object.values(PAGE_TRENDS).flat()), undefined, 'visitors'];
+
+oracleProperty({
+  id: 'usage-trend',
+  owns: ['lib/usage-period.ts#trendOn'],
+  law: {
+    statement:
+      '推移に出すのは、その画面の上に並ぶ数字のうち選んだもの。その画面にない数字や知らない値なら、はじめの数字にする。URL に書いて読み戻しても、前後の期間へ動いても、同じ数字のままになる。',
+    authority:
+      '依頼「水位の単位の下で変化を見れるようになってるんだけど、ここに28日集計で出してる指標が出てこないのはわかりづらくない？」',
+    limits: '推移の数を数えるのは API。ここで決めるのは、どの指標を頼むかだけ。',
+  },
+  histories: pages.flatMap((page) => trends.map((trend) => ({ page, trend }))),
+  label: ({ page, trend }) => `${page} で ${trend ?? 'なし'}`,
+  model: ({ page, trend }) => {
+    const shown = PAGE_TRENDS[page].some((value) => value === trend) ? trend : PAGE_TRENDS[page][0];
+    return { shown, reopened: shown, moved: shown };
+  },
+  driver: ({ page, trend }, observe) => {
+    const view = usageView(trend === undefined ? {} : { trend });
+    const reopen = (path: string): Trend =>
+      trendOn(
+        page,
+        usageView(Object.fromEntries(new URL(path, 'https://k.example.com').searchParams)),
+      );
+    const { previous } = usagePeriod(view, { today: dayOf(1), recordedSince: dayOf(-400) });
+    observe('推移', {
+      shown: trendOn(page, view),
+      reopened: reopen(usagePath(page, view)),
+      moved: previous && reopen(usagePath(page, previous)),
+    });
+  },
+  check: (_, trace, expected) => differs('推移', 'trend', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '動くと、はじめの数字に戻る',
+      history: { enumerated: 1 },
+      law: 'trend',
+      corrupt: (trace) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: { ...(value as object), moved: 'active_users' },
         })),
     },
   ],

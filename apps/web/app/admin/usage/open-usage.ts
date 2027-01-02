@@ -1,7 +1,7 @@
 import { forAdminPage, serverApi } from '../../../lib/api-server';
 import { isoDay } from '../../../lib/own-notes';
 import type { UsagePage } from '../../../lib/usage-display';
-import { usagePath, usagePeriod, usageView } from '../../../lib/usage-period';
+import { trendOn, usagePath, usagePeriod, usageView } from '../../../lib/usage-period';
 
 /** 利用状況の画面の始まり。記録の始まりを読み、URL で選んだ期間を決める */
 export async function openUsage(
@@ -25,7 +25,7 @@ export async function openUsage(
     recordedSince,
     period,
     /** 期間を選ぶ部品（PeriodPicker など）に渡すもの */
-    choice: { page, view, today, period },
+    choice: { page, view, today, period, trend: trendOn(page, view) },
   };
 }
 

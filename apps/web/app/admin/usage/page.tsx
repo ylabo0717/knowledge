@@ -21,10 +21,11 @@ import {
   table,
 } from '../../styles';
 import { AdminHeader } from '../admin-header';
-import { Bars, RateLines, StackedColumns } from './charts';
+import { Bars, RateLines } from './charts';
 import { openUsage } from './open-usage';
 import { Cohorts, PeoplePerCount } from './panels';
-import { NoRecords, Panel, periodNames, Tile, Units, UsageTop } from './parts';
+import { type Choice, NoRecords, Panel, Tile, UsageTop } from './parts';
+import { readTrend, TrendPanel } from './trend';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -53,50 +54,24 @@ async function Usage({ searchParams }: { searchParams: SearchParams }) {
     return <NoRecords {...choice} recordedSince={recordedSince} />;
   }
   const { before, from, to } = period;
-  const range = { unit: period.unit, from, to };
-  const [active, frequency, distribution, retention, distributionBefore, now] = await Promise.all([
-    forAdminPage(path, api.usage.series({ metric: 'active_users', ...range })),
-    forAdminPage(path, api.usage.series({ metric: 'frequency', ...range })),
+  const [trend, frequency, distribution, retention, distributionBefore] = await Promise.all([
+    readTrend(api, path, choice),
+    // 期間の終わりの日の値
+    forAdminPage(path, api.usage.series({ metric: 'frequency', unit: 'day', from: to, to })),
     forAdminPage(path, api.usage.distribution({ from, to })),
     forAdminPage(path, api.usage.retention()),
     before && forAdminPage(path, api.usage.distribution(before)),
-    // 期間の終わりの日の値。日ごとの推移なら、その最後の点と同じ
-    period.unit === 'day'
-      ? null
-      : forAdminPage(path, api.usage.series({ metric: 'frequency', unit: 'day', from: to, to })),
   ]);
-  if (active.metric !== 'active_users' || frequency.metric !== 'frequency') {
-    // biome-ignore lint/plugin: 開発者に向けた文で、画面には出ない
-    throw new Error('頼んだ指標と違う推移が返った');
-  }
   return (
     <>
       <UsageTop {...choice} />
       <Tiles
+        choice={choice}
         distribution={distribution}
         before={distributionBefore}
-        frequency={now?.metric === 'frequency' ? now.points[0] : frequency.points.at(-1)}
+        frequency={frequency.metric === 'frequency' ? frequency.points[0] : undefined}
       />
-      <Units {...choice} />
-      <Panel title={t('growth.title')} note={t('growth.note')}>
-        <StackedColumns
-          slim
-          names={[t('growth.continuing'), t('growth.returning'), t('growth.first')]}
-          columns={active.points.map((p, i) => ({
-            ...periodNames(words, active, i, period),
-            values: [p.continuing, p.returning, p.first],
-          }))}
-        />
-      </Panel>
-      <Panel title={t('frequency.title')} note={t('frequency.note')}>
-        <RateLines
-          names={[t('frequency.weekly'), t('frequency.daily')]}
-          points={frequency.points.map((p, i) => ({
-            ...periodNames(words, frequency, i, period),
-            rates: [p.weekly, p.daily],
-          }))}
-        />
-      </Panel>
+      <TrendPanel {...choice} {...trend} />
       <Segments distribution={distribution} />
 
       <h2 className="mt-10 mb-0">
@@ -144,10 +119,12 @@ function latestReturns(
 }
 
 function Tiles({
+  choice,
   distribution,
   before,
   frequency,
 }: {
+  choice: Choice;
   distribution: UsageDistribution;
   before: UsageDistribution | null;
   frequency: { weekly: number | null; daily: number | null } | undefined;
@@ -160,7 +137,7 @@ function Tiles({
   const registered = { people: totals.people, percent: percent(totals.used, totals.people) };
   return (
     <dl className="m-0 mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <Tile label={t('used.label')} value={t('used.count', { count: totals.used })}>
+      <Tile choice={choice} trend="active_users" value={t('used.count', { count: totals.used })}>
         {totalsBefore === null
           ? t('used.share', registered)
           : t('used.shareCompared', {
@@ -173,7 +150,8 @@ function Tiles({
         return (
           <Tile
             key={name}
-            label={t(`${name}.label`)}
+            choice={choice}
+            trend={name}
             value={t(`${name}.count`, { count: totals[name] })}
           >
             {totalsBefore === null
@@ -185,7 +163,7 @@ function Tiles({
           </Tile>
         );
       })}
-      <Tile label={t('rate.label')} help={t('rate.help')} value={rate(frequency?.weekly)}>
+      <Tile choice={choice} trend="frequency" help={t('rate.help')} value={rate(frequency?.weekly)}>
         {t('rate.daily', { daily: rate(frequency?.daily) })}
       </Tile>
     </dl>

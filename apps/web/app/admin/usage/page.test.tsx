@@ -150,12 +150,30 @@ it('利用者の記録がない時も、ノートに残る公開件数といい�
   expect(html).toContain('5件');
 });
 
-it('ノートに残る数は、利用の記録より前の分も数え、滞留時間だけ、いつからの記録かを示す', async () => {
+it('ノートに残る数は、利用の記録より前の分も数える', async () => {
   recordedSince = '2026-12-20';
   notesSince = '2025-04-01';
-  const html = await open(Notes, 'days=90');
+  await open(Notes, 'days=90');
   expect(asked).toContainEqual(['content', expect.objectContaining({ from: '2026-09-28' })]);
-  expect(html).toContain('2026/12/20からの記録');
+});
+
+it('公開のあと 7 日を追う数の推移は、上の数字と同じく 7 日前にずらして頼み、数えた範囲を示す', async () => {
+  const html = await open(Write, 'days=7&trend=well_read_notes');
+  const range = { from: '2026-12-13', to: '2026-12-19' };
+  expect(asked).toContainEqual(['series', { metric: 'well_read_notes', unit: 'day', ...range }]);
+  expect(html).toContain('3 人以上に読まれた割合の推移');
+  expect(html).toContain('2026/12/13〜12/19に公開したノート');
+});
+
+it.each([
+  ['', ['reads']],
+  ['trend=reads', ['reads']],
+  ['trend=likes', ['reads', 'likes']],
+])('ノートの画面（%s）では、タグの推移と同じものを 2 度頼まない', async (url, metrics) => {
+  await open(Notes, url);
+  expect(asked.flatMap(([name, query]) => (name === 'series' ? [query.metric] : []))).toEqual(
+    metrics,
+  );
 });
 
 it('「読む」と「書く」も、選んだ期間と、すぐ前の同じ長さの期間で頼む', async () => {

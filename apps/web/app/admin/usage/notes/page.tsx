@@ -7,14 +7,14 @@ import type { UsageContent } from '../../../../lib/api';
 import { forAdminPage } from '../../../../lib/api-server';
 import { usageTitle } from '../../../../lib/page-title';
 import { duration, FEW_WRITERS, percent, signed, tagsToGrow } from '../../../../lib/usage-display';
-import { useUsageWords } from '../../../../lib/use-usage-words';
 import { EmptyState } from '../../../empty-state';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { columnHeader, numberCell, numberColumnHeader, rowHeader } from '../../../styles';
 import { AdminHeader } from '../../admin-header';
 import { LongTable } from '../long-table';
 import { openUsage } from '../open-usage';
-import { Panel, Tile, Units, UsageTop } from '../parts';
+import { type Choice, Panel, Tile, UsageTop } from '../parts';
+import { readTrend, TrendPanel } from '../trend';
 import { ThemeTable } from './theme-table';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -39,13 +39,15 @@ export default async function UsageNotesPage({ searchParams }: { searchParams: S
 
 async function Notes({ searchParams }: { searchParams: SearchParams }) {
   const t = await getTranslations('UsageNotes');
-  const { api, path, recordedSince, period, choice } = await openUsage(PAGE, searchParams, {
+  const { api, path, period, choice } = await openUsage(PAGE, searchParams, {
     keptWithNotes: true,
   });
   const range = { from: period.from, to: period.to };
-  const [series, now] = await Promise.all([
+  const [series, now, trend] = await Promise.all([
     forAdminPage(path, api.usage.series({ metric: 'reads', unit: period.unit, ...range })),
     forAdminPage(path, api.usage.content({ ...range, limit: USAGE_ITEMS_MAX, compare: 'true' })),
+    // ほかの数字の推移は、タグの推移と同じものから分かる
+    choice.trend === 'likes' ? readTrend(api, path, choice) : null,
   ]);
   // biome-ignore lint/plugin: 開発者に向けた文で、画面には出ない
   if (series.metric !== 'reads') throw new Error('頼んだ指標と違う推移が返った');
@@ -57,12 +59,8 @@ async function Notes({ searchParams }: { searchParams: SearchParams }) {
   return (
     <>
       <UsageTop {...choice} />
-      <Tiles
-        content={now}
-        timedSince={recordedSince !== null && recordedSince > period.from ? recordedSince : null}
-      />
-
-      <Units {...choice} />
+      <Tiles choice={choice} content={now} />
+      <TrendPanel {...choice} {...(trend ?? { range, series })} />
       <Panel title={t('themes.title')} note={t('themes.note')}>
         {now.tags.items.length === 0 ? (
           <EmptyState>{t('themes.empty')}</EmptyState>
@@ -92,35 +90,20 @@ async function Notes({ searchParams }: { searchParams: SearchParams }) {
   );
 }
 
-/** timedSince は、滞留時間の記録が期間の途中から始まったときの、その日 */
-function Tiles({ content, timedSince }: { content: UsageContent; timedSince: string | null }) {
-  const { published, readNotes, reads, likes, averageSeconds, previous: before } = content;
+function Tiles({ choice, content }: { choice: Choice; content: UsageContent }) {
+  const { published, readNotes, reads, likes, previous: before } = content;
   const t = useTranslations('UsageNotes');
-  const tTable = useTranslations('UsageTable');
-  const { dayLabel } = useUsageWords();
   return (
-    <dl className="m-0 mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <Tile label={t('readNotes.label')} value={t('readNotes.count', { count: readNotes })}>
+    <dl className="m-0 mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
+      <Tile choice={choice} trend="read_notes" value={t('readNotes.count', { count: readNotes })}>
         {t('readNotes.share', { published, percent: percent(readNotes, published) })}
       </Tile>
-      <Tile label={t('reads.label')} value={t('reads.count', { count: reads })}>
+      <Tile choice={choice} trend="reads" value={t('reads.count', { count: reads })}>
         {before === null
           ? t('reads.rule')
           : t('reads.ruleCompared', { diff: signed(reads - before.reads) })}
       </Tile>
-      <Tile
-        label={t('time.label')}
-        value={averageSeconds === null ? '−' : duration(averageSeconds, tTable)}
-      >
-        {timedSince !== null && t('time.since', { since: dayLabel(timedSince) })}
-        {averageSeconds !== null &&
-          before !== null &&
-          before.averageSeconds !== null &&
-          t('time.compared', {
-            diff: signed(Math.round(averageSeconds) - Math.round(before.averageSeconds)),
-          })}
-      </Tile>
-      <Tile label={t('likes.label')} value={t('likes.count', { count: likes })}>
+      <Tile choice={choice} trend="likes" value={t('likes.count', { count: likes })}>
         {before && t('likes.compared', { diff: signed(likes - before.likes) })}
       </Tile>
     </dl>
