@@ -47,15 +47,18 @@ const lines: LineStyle[] = [
   { color: 'blue', width: 'thick' },
 ];
 
+/** 線の見た目ごとに、ぼかしの強さも替える */
+const strengthOf = (line: LineStyle) => (line.width === 'thick' ? 'strongest' : 'normal');
+
 oracleProperty({
   id: 'photo-drawn',
   owns: ['lib/image-edit.ts#drawnEdit'],
   law: {
     statement:
-      'どの向きに引いても、引き始めの点を角にして囲んだ範囲になる。丸は、短い辺が長い辺の 0.85 倍以上なら、短い辺を直径にした円になり、円も引き始めの点を角にして、囲んだ範囲の外に出ない。矢印は、引き始めから引き終わりへ向く。線で描く形だけが、引いたときに選んであった色と太さを持つ。矢印は長さが、ほかは短い辺が 4 画素より小さければ、押しただけとみなして何も作らない。',
+      'どの向きに引いても、引き始めの点を角にして囲んだ範囲になる。丸は、短い辺が長い辺の 0.85 倍以上なら、短い辺を直径にした円になり、円も引き始めの点を角にして、囲んだ範囲の外に出ない。矢印は、引き始めから引き終わりへ向く。線で描く形は引いたときに選んであった色と太さを、ぼかしは強さを持つ。矢印は長さが、ほかは短い辺が 4 画素より小さければ、押しただけとみなして何も作らない。',
     authority:
       '線の色と太さを選べて、円と楕円を描けるようにする依頼と、画像の編集を始めたときからの決まり',
-    limits: '4 つの向きと、23 通りの長さと、2 通りの線の色と太さ。',
+    limits: '4 つの向きと、23 通りの長さと、2 通りの線の色と太さ（ぼかしでは強さ）。',
   },
   histories: tools.flatMap((tool) =>
     lines.flatMap((line) =>
@@ -81,13 +84,19 @@ oracleProperty({
       width: w,
       height: h,
     };
-    return tool === 'rect' || tool === 'ellipse' ? { tool, line, area } : { tool, area };
+    return tool === 'rect' || tool === 'ellipse'
+      ? { tool, line, area }
+      : { tool, area, strength: strengthOf(line) };
   },
   driver: ({ tool, line, width, height, right, down }, observe) => {
     let result: unknown;
     try {
       const to = at(start.x + width * right, start.y + height * down);
-      result = drawnEdit({ tool, line, from: start, to }, 4);
+      const drag = { from: start, to };
+      result = drawnEdit(
+        tool === 'blur' ? { ...drag, tool, strength: strengthOf(line) } : { ...drag, tool, line },
+        4,
+      );
     } catch (error) {
       result = String(error);
     }

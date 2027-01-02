@@ -350,9 +350,18 @@ export interface Bar {
 }
 
 /** 横の棒を並べたもの。いちばん長い行を端まで伸ばす。名前と数の欄は、文字を大きくしたときは縮めて棒の場所を残す。names は積んだ値の名前で、1 つしか積まないなら省く */
-export function Bars({ rows, names = [] }: { rows: Bar[]; names?: readonly string[] }) {
+export function Bars({
+  rows,
+  names = [],
+  of,
+}: {
+  rows: Bar[];
+  names?: readonly string[];
+  /** 全体の数。渡すと、棒の長さを全体に対する割合にし、残りを薄く塗る */
+  of?: number;
+}) {
   const total = ({ values }: Bar) => values.reduce((sum, v) => sum + v, 0);
-  const top = Math.max(1, ...rows.map(total));
+  const top = Math.max(1, of ?? 0, ...rows.map(total));
   return (
     <div className="mt-4">
       {names.length > 0 && <Legend names={names} />}
@@ -363,7 +372,7 @@ export function Bars({ rows, names = [] }: { rows: Bar[]; names?: readonly strin
             className="grid grid-cols-[minmax(0,8.5em)_minmax(2rem,1fr)_minmax(0,6em)] sm:grid-cols-[minmax(0,11em)_minmax(2rem,1fr)_minmax(0,7em)] items-center gap-2 text-meta"
           >
             <dt>{row.name}</dt>
-            <div aria-hidden="true" className="h-5">
+            <div aria-hidden="true" className={`h-5 ${of === undefined ? '' : 'bg-dim-bg'}`}>
               <div
                 className="flex h-full gap-0.5"
                 style={{ width: `${(total(row) / top) * 100}%` }}
@@ -380,9 +389,9 @@ export function Bars({ rows, names = [] }: { rows: Bar[]; names?: readonly strin
               </div>
             </div>
             <dd className="m-0 font-bold tabular-nums">
-              {row.text}
+              <span className="mr-1 inline-block">{row.text}</span>
               {row.note !== undefined && (
-                <span className="ml-1 font-normal text-muted">{row.note}</span>
+                <span className="inline-block font-normal text-muted">{row.note}</span>
               )}
             </dd>
           </div>

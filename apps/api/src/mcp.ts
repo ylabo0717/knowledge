@@ -1228,6 +1228,7 @@ function createServer(
   tool(contract.usage.distribution, 'get_usage_distribution', {}, (args) =>
     api.usage.distribution(args),
   );
+  tool(contract.usage.people, 'get_usage_people', {}, (args) => api.usage.people(args));
   tool(contract.usage.retention, 'get_usage_retention', {}, () => api.usage.retention());
   tool(contract.usage.reading, 'get_usage_reading', {}, (args) => api.usage.reading(args));
   tool(contract.usage.writing, 'get_usage_writing', {}, (args) => api.usage.writing(args));

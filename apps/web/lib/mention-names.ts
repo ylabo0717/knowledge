@@ -47,7 +47,7 @@ export const fillMentionNames = (
     if (person === undefined) return link;
     const name = authorName(person);
     if (name.toLowerCase() === handle.toLowerCase()) return link;
-    // 人の名前は言葉ではないので、「退職者」にだけ画面の言語を付ける
+    // 人の名前は言葉ではないので、「利用を終了したユーザー」にだけ画面の言語を付ける
     const lang = person.disabled ? ` lang="${locale}"` : '';
     return `${open}<span class="mention-name"${lang}>${escapeHtml(t('mentionName', { name }))}</span></a>`;
   });

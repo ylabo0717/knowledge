@@ -283,7 +283,7 @@ oracleProperty({
     'lib/image-edit.ts#arrowOutline',
     'lib/image-edit.ts#markAt',
     'lib/image-edit.ts#awayFromShape',
-    'lib/image-edit.ts#isOn',
+    'lib/image-edit.ts#isColored',
   ],
   law: {
     statement:

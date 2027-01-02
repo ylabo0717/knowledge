@@ -15,7 +15,9 @@
 - `usage-purge`: 全体設定の「利用状況の記録」（[admin.md](./admin.md)）で決めた残し方に、`usage.purge`（1 時間ごと）がそろえる。言葉を記録しないなら、次の検索から `detail.q` が null になり、もう残っている言葉も null になる（行は残る）。保存期間を過ぎた `usage_events`・`note_views`・`user_active_days` の行は消え、`note_daily_stats`・`note_reads` は残る。
 - `usage-rollup`: `usage.rollup`（10 分ごと）が「人×日」の `user_active_days` を作り直す。初めては記録を始めた日から、そのあとは昨日と今日（止まっていればその間も）。もう一度動かしても行は変わらない。
 - `usage-stats`: `GET /usage/series?metric=<指標>&unit=day|week|month|fiscal_year|year`・`/usage/distribution`（`from` を付けると、読んだ回数・公開した数・使った日数での分け方をその期間で数える）・`/usage/retention`。指標の一覧は `GET /usage/metrics`。管理者のセッションと `usage:read` のトークンは 200、一般の人とほかのトークンは 403。応答に人の ID も名前も入らない。
-- `usage-metrics`: `GET /usage/metrics` は指標と数え方、残っている記録のいちばん古い日（`recordedSince`）、初めてノートをほかの人に見せた日（`notesSince`）。「ノート」の画面の「全期間」は、このうち早いほうから始まる。MCP では `usage:read` のトークンにだけ、統計のツール 8 つ（`list_usage_metrics` など）が出て、同じ JSON を返す。
+- `usage-metrics`: `GET /usage/metrics` は指標と数え方、残っている記録のいちばん古い日（`recordedSince`）、初めてノートをほかの人に見せた日（`notesSince`）。「ノート」の画面の「全期間」は、このうち早いほうから始まる。MCP では `usage:read` のトークンにだけ、統計のツール 9 つ（`list_usage_metrics` など）が出て、同じ JSON を返す。
+- `usage-people`: `GET /usage/people`（`from`・`to` は `usage-reading` と同じ）と `GET /usage/series?metric=visits`。`used` の 3 つを足すと使った人、`acts` の 1 行を足すと `people` になる。開いた回数は `usage.rollup` が `user_active_days` の `direct_visits`・`mail_visits`・`link_visits` にためる。`direct` は、前の操作から 30 分以内のものを数えない（AI のトークンでの操作と、1 分以内の操作は前の操作と見ない）。
+- `web-usage-people`: 「全体」の推移の下の 3 つの欄。「この期間に、何をしたか」の 4 つを足すと登録した人になり、「使っていない」を除くと上の「使った人」になる。「何をきっかけに開いたか」は、きっかけの記録が期間の途中から始まっていれば、いつからかを示す。
 - `usage-quests`: `usage.rollup` は `user_active_days.quests`・`found` も作る。同じ人が 5 分以内に続けた検索は 1 件で、最後に結果を開けば見つかった。
 - `usage-reading`: `GET /usage/searches`・`/usage/reading`（`from`・`to` は任意、既定は昨日までの 28 日）と `GET /usage/series?metric=quests`。権限は `usage-stats` と同じ。言葉は返すが、だれが探したかは返さない。
 - `web-usage-read`: `/admin/usage` の「読む」のタブから `/admin/usage/read`。タブを替えても期間と単位を持ち越す。「言い換えに追加」は全体設定の欄に 2 つの言葉を足した状態で開き、保存するまで効かない。保存すると「登録済み」になる。

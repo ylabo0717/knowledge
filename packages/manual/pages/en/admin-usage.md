@@ -24,6 +24,20 @@ Everything from **Do people keep using it?** down stays the same whichever perio
 
 Don't compare a pale bar with the other bars. It covers only part of its time, is missing some records, or includes days outside the period you chose.
 
+## See how many people did what
+
+![What did people do in this period, and How many people have ever done each of these, each with a number](/manual/en/admin-usage-people.png)
+
+1. See what registered people did in the period. Each person is in only one row.
+2. See how many people have ever liked a note, commented, and so on. People who did it before the period count too.
+
+## See what brought people here
+
+![What brought people here, with numbers on the people for each source and on the people who came only from notification emails](/manual/en/admin-usage-visits.png)
+
+1. Compare how many people opened the site themselves, from a notification email, or from a link on another site. Someone who came in several ways is counted in each.
+2. See how many people came only from notification emails. They might not have come without one.
+
 ## Troubleshooting
 
 - Figures for the first day of use appear the next day.

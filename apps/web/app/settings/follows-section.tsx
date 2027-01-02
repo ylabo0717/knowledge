@@ -321,7 +321,7 @@ function useFace(target: FollowSubject): {
         name: authorName(target),
         href: userPath(target.handle),
         icon: <UserAvatar user={target} size="medium" />,
-        // 無効になった人は名前を「退職者」にしているので、ユーザー名も出さない
+        // 無効になった人は名前を「利用を終了したユーザー」にしているので、ユーザー名も出さない
         detail: target.disabled ? null : `@${target.handle}`,
       };
     case 'note':

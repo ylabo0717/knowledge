@@ -886,7 +886,7 @@ test('本文の画像を切り抜いてぼかすと、その画像だけが替�
   const image = dialog.getByRole('img', { name: '編集中の画像' });
   /** 画像の幅と高さに対する割合で、from から to まで引く */
   const draw = async (tool: string, from: [number, number], to: [number, number]) => {
-    await dialog.getByRole('button', { name: tool }).click();
+    await dialog.getByRole('button', { name: tool, exact: true }).click();
     const box = await image.boundingBox();
     if (box === null) throw new Error('画像が見えていない');
     await writer.mouse.move(box.x + from[0] * box.width, box.y + from[1] * box.height);

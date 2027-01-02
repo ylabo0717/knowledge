@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { prerender } from 'react-dom/static';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages, wordsIn } from '../../../i18n/testing';
-import type { UsageContent } from '../../../lib/api';
+import type { UsageContent, UsagePeople } from '../../../lib/api';
 import ja from '../../../messages/ja.json';
 import Notes from './notes/page';
 import Overall from './page';
@@ -29,6 +29,10 @@ const usage = {
       reads: { ...range, bins: [], topTenth: null },
       recent: { ...range, segments: [] },
     };
+  },
+  people: async (range: { from: string; to: string }) => {
+    ask('people', range);
+    return { ...range, ...people };
   },
   retention: async () => ({
     ...{ steps: { people: 0 }, weekly: { people: 0 }, cohorts: [], publishers: [] },
@@ -81,11 +85,18 @@ const usage = {
   },
 };
 let previous: UsageContent['previous'];
+const nobody: Omit<UsagePeople, 'from' | 'to'> = {
+  ...{ recordedSince: '2026-01-05', people: 0, used: { published: 0, readOnly: 0, neither: 0 } },
+  acts: [],
+  visits: { recordedSince: null, sources: [], mailOnly: 0 },
+};
+let people = nobody;
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date('2026-12-27T00:30:00+09:00'), toFake: ['Date'] });
   recordedSince = '2026-01-05';
   notesSince = null;
   previous = null;
+  people = nobody;
   asked.length = 0;
 });
 afterEach(() => vi.useRealTimers());
@@ -125,6 +136,41 @@ it('数字も推移も内訳も、選んだ 1 つの期間で頼み、すぐ前�
     ['distribution', { from: '2026-12-13', to: '2026-12-19' }],
   ]);
   expect(html).toContain('前の期間より ±0人');
+});
+
+it('使った人の内訳・したことがある人とない人・開いたきっかけを、選んだ期間で示す', async () => {
+  const source = (from: 'direct' | 'mail' | 'link', count: number, times: number) => ({
+    ...{ from, people: count, count: times },
+  });
+  people = {
+    ...{ recordedSince, people: 40, used: { published: 3, readOnly: 15, neither: 2 } },
+    acts: [{ act: 'like', during: 7, before: 4, never: 29 }],
+    visits: {
+      recordedSince: '2026-12-22',
+      sources: [source('direct', 12, 50), source('mail', 9, 21), source('link', 0, 0)],
+      mailOnly: 6,
+    },
+  };
+  const html = await open(Overall, 'days=7');
+  const range = { from: '2026-12-20', to: '2026-12-26' };
+  expect(asked).toContainEqual(['people', range]);
+  expect(asked).toContainEqual(['series', { metric: 'visits', unit: 'day', ...range }]);
+  const row = (name: string) =>
+    new RegExp(`<dt>${name}</dt>.*?<dd[^>]*>(.*?)</dd>`).exec(html)?.[1]?.replace(/<[^>]*>/g, ' ');
+  expect(row('読んだだけ')).toMatch(/15人 +38%/);
+  expect(row('使っていない')).toMatch(/20人 +50%/);
+  expect(row('いいねした')).toMatch(/ある 11人 +ない 29人/);
+  expect(row('通知メール')).toMatch(/9人 +21回/);
+  expect(html).toContain('通知メールからだけ開いた人は 6人');
+  // きっかけは、ほかの記録より後に始まった
+  expect(html).toContain('2026/12/20〜12/26のうち、2026/12/22より前の記録はありません。');
+});
+
+it('きっかけをまだ記録していなかった期間では、0人と言わない', async () => {
+  people = { ...nobody, visits: { ...nobody.visits, recordedSince: '2026-12-27' } };
+  const html = await open(Overall, 'days=7');
+  expect(html).toContain('2026/12/20〜12/26の記録はありません。記録は 2026/12/27に始まりました。');
+  expect(html).not.toContain('通知メールからだけ開いた人');
 });
 
 it('前の期間の記録がそろわなければ、頼まず、比べない', async () => {

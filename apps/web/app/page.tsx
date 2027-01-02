@@ -484,7 +484,7 @@ async function MutedNote({ path }: { path: string }) {
   );
 }
 
-/** フォローしているタグと人。押すとそのページに移り、そこでフォローをやめられる。無効になった人は名前を「退職者」にして、やめられるよう残す */
+/** フォローしているタグと人。押すとそのページに移り、そこでフォローをやめられる。無効になった人は名前を「利用を終了したユーザー」にして、やめられるよう残す */
 function FollowedTargets({ follows }: { follows: MyFollows }) {
   const t = useTranslations('Home');
   return (

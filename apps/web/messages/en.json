@@ -16,8 +16,8 @@
     "TOO_MANY_RELATIONS": "A note can have up to {max} relations. Remove the ones you don't need.",
     "HEADINGS_UNAVAILABLE": "The relations can't be changed because the note is too long or too complex.",
     "READERS_NOT_FOUND": "Some of the people who can read this note don't exist or are deactivated ({handles}). Remove them, then try again.",
-    "CANNOT_FOLLOW": "You can't follow yourself or disabled users (such as former employees)",
-    "CANNOT_MUTE": "You can't mute yourself, your own notes, or disabled users (such as former employees)",
+    "CANNOT_FOLLOW": "You can't follow yourself or disabled users",
+    "CANNOT_MUTE": "You can't mute yourself, your own notes, or disabled users",
     "OWN_ROLE": "You can't change your own role. Ask another admin.",
     "OWN_ACCOUNT": "You can't disable your own account. Ask another admin.",
     "USER_DISABLED": "This user is disabled. Enable the account to let them log in.",
@@ -140,7 +140,7 @@
     "readCandidateHint": "Read the full note in a new tab (Alt+Enter)",
     "nameSeparator": ", ",
     "untitled": "Untitled",
-    "formerMember": "Former employee",
+    "formerUser": "Former user",
     "aiGenerated": "AI wrote half or more of this note",
     "agentEdited": "Edited by AI",
     "agentEditedHint": "This draft includes edits made by AI",
@@ -2262,6 +2262,12 @@
       "label": "Text to add",
       "line": "Line style",
       "selectedStyle": "Style of the selected mark",
+      "strength": "Blur strength",
+      "strengths": {
+        "normal": "Standard blur",
+        "strong": "Strong blur",
+        "strongest": "Strongest blur"
+      },
       "lineWidth": {
         "thin": "Thin line",
         "medium": "Medium line",
@@ -2695,7 +2701,7 @@
   },
   "Introduction": {
     "affiliation": "Team or role",
-    "affiliationExample": "Data Platform team, Engineering",
+    "affiliationExample": "Data Platform team",
     "bio": "In a few words",
     "bioExample": "I look after our databases",
     "interests": "Recent interests",
@@ -4546,6 +4552,47 @@
     },
     "lasting": "Do people keep using it?",
     "lastingHelp": "Everything below covers one year or people grouped by when they signed up. The length of the period you choose does not change it."
+  },
+  "UsagePeople": {
+    "people": "{count, plural, one {# person} other {# people}}",
+    "used": {
+      "title": "What did people do in this period?",
+      "note": "Each of {people, plural, one {# registered person} other {# registered people}} is in exactly one group",
+      "help": "“Published” includes people who also read notes. “Only opened, etc.” is people who neither read nor published, including people who only searched.",
+      "published": "Published",
+      "readOnly": "Only read",
+      "neither": "Only opened, etc.",
+      "unused": "Not active"
+    },
+    "acts": {
+      "title": "How many people have ever done each of these?",
+      "note": "Out of {people, plural, one {# registered person} other {# registered people}}. The pale color is people who never have",
+      "help": "“Read a note” counts only what remains in the usage records. Likes and bookmarks that were removed, and deleted comments, don't count.",
+      "during": "In this period",
+      "before": "Only before",
+      "ever": "Yes: {count}",
+      "never": "No: {count}"
+    },
+    "act": {
+      "read": "Read a note",
+      "publish": "Published a note",
+      "like": "Liked",
+      "comment": "Commented",
+      "bookmark": "Bookmarked"
+    },
+    "source": {
+      "direct": "Opened it themselves",
+      "mail": "Notification email",
+      "link": "Link on another site"
+    },
+    "visits": {
+      "title": "What brought people here?",
+      "help": "“Opened it themselves” includes visits whose source is unknown, such as links in apps. Reopening within 30 minutes of opening the site or a note, or of searching, doesn't count as a new visit. Someone who came in several ways is counted in each.",
+      "empty": "No records yet.",
+      "count": "{count, plural, one {# visit} other {# visits}}",
+      "trend": "Trend: visits",
+      "mailOnly": "{count, plural, one {# person} other {# people}} came only from notification emails"
+    }
   },
   "UsageRead": {
     "stumbles": {

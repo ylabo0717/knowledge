@@ -34,29 +34,41 @@ const measured = (split: ReturnType<typeof blurBlocks>) => ({
   heights: split.blocks.filter((_, i) => i % split.columns === 0).map((block) => block.height),
 });
 
+/** 強さごとの、下限にかける倍率 */
+const strengths = { normal: 1, strong: 2, strongest: 4 };
+
 oracleProperty({
   id: 'photo-blur-blocks',
   owns: ['lib/image-edit.ts#blurBlocks'],
   law: {
     statement:
-      'ぼかす範囲を、隙間も重なりもなく、左上から行ごとに、同じ大きさ（画素に丸める 1 画素の差まで）の区切りに分ける。分けたときの区切りは、24 画素・画像の短い辺の 25 分の 1・範囲の短い辺の 4 分の 1 のどれよりも小さくしない。その 2 倍あまりより粗いままにもしない。',
+      'ぼかす範囲を、隙間も重なりもなく、左上から行ごとに、同じ大きさ（画素に丸める 1 画素の差まで）の区切りに分ける。分けたときの区切りは、24 画素・画像の短い辺の 25 分の 1・範囲の短い辺の 4 分の 1 のどれよりも（強いぼかしでは 2 倍、最も強いぼかしでは 4 倍より）小さくしない。その 2 倍あまりより粗いままにもしない。',
     authority: '隠した文字を読み戻せないようにする、画像の編集を始めたときからの区切りの決まり',
-    limits: '3 種類の画像で、下限とその 2 倍の前後を含む 11 種類ずつの縦横と、2 つの位置。',
+    limits:
+      '3 種類の画像で、下限とその 2 倍の前後を含む 11 種類ずつの縦横と、2 つの位置と、3 つの強さ。',
   },
   histories: photos.flatMap((photo) =>
     sides.flatMap((width) =>
       sides.flatMap((height) =>
-        [at(0, 0), at(7, 14)].map((start) => ({ photo, area: { ...start, width, height } })),
+        [at(0, 0), at(7, 14)].flatMap((start) =>
+          Object.entries(strengths).map(([strength, times]) => ({
+            photo,
+            area: { ...start, width, height },
+            strength: strength as keyof typeof strengths,
+            times,
+          })),
+        ),
       ),
     ),
   ),
-  label: ({ photo, area }) =>
-    `${photo.width}×${photo.height}・${pointText(area)}・${area.width}×${area.height}`,
-  model: ({ photo, area }) => Math.max(photo.smallest, Math.min(area.width, area.height) / 4),
-  driver: ({ photo, area }, observe) => {
+  label: ({ photo, area, strength }) =>
+    `${photo.width}×${photo.height}・${pointText(area)}・${area.width}×${area.height}・${strength}`,
+  model: ({ photo, area, times }) =>
+    times * Math.max(photo.smallest, Math.min(area.width, area.height) / 4),
+  driver: ({ photo, area, strength }, observe) => {
     let result: unknown;
     try {
-      result = measured(blurBlocks(photo, area));
+      result = measured(blurBlocks(photo, area, strength));
     } catch (error) {
       result = String(error);
     }
@@ -88,7 +100,7 @@ oracleProperty({
   calibrations: [
     {
       name: '列ごとに並べる',
-      history: { enumerated: '1280×800・0,0・66×130' },
+      history: { enumerated: '1280×800・0,0・66×130・normal' },
       law: '隙間なく行ごとに並ぶ',
       corrupt: (trace) =>
         trace.map((o) => {
@@ -99,28 +111,28 @@ oracleProperty({
     },
     {
       name: '端の余りをぼかさない',
-      history: { enumerated: '1280×800・0,0・66×66' },
+      history: { enumerated: '1280×800・0,0・66×66・normal' },
       law: '範囲をちょうど覆う',
       corrupt: (trace) =>
         trace.map((o) => ({ ...o, value: measured(tiled(at(0, 0), [32, 32], [33, 33])) })),
     },
     {
       name: '端に細い余りを残す',
-      history: { enumerated: '1280×800・0,0・66×66' },
+      history: { enumerated: '1280×800・0,0・66×66・normal' },
       law: '同じ大きさに分ける',
       corrupt: (trace) =>
         trace.map((o) => ({ ...o, value: measured(tiled(at(0, 0), [32, 32, 2], [33, 33])) })),
     },
     {
       name: '文字が読める細かさに分ける',
-      history: { enumerated: '1280×800・0,0・66×66' },
+      history: { enumerated: '1280×800・0,0・66×66・normal' },
       law: '下限より小さくしない',
       corrupt: (trace) =>
         trace.map((o) => ({ ...o, value: measured(tiled(at(0, 0), [22, 22, 22], [33, 33])) })),
     },
     {
       name: '広い範囲を分けない',
-      history: { enumerated: '1280×800・0,0・333×66' },
+      history: { enumerated: '1280×800・0,0・333×66・normal' },
       law: '粗いままにしない',
       corrupt: (trace) =>
         trace.map((o) => ({ ...o, value: measured(tiled(at(0, 0), [333], [33, 33])) })),

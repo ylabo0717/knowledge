@@ -17,12 +17,18 @@ const RECORDED = [
   ...(['publishers', 'active_users', 'quests', 'frequency', 'stumbled_readers'] as const),
   ...(['readers', 'published_notes', 'viewing_time', 'publish_checks'] as const),
 ];
-const histories = [...KEPT, ...RECORDED].flatMap((metric) =>
-  starts.flatMap((active) => starts.map((shared) => ({ metric, active, shared }))),
+/** active は「使った日」、shared は初めてノートを見せた日、visited は開いたきっかけの記録の、それぞれ始まり */
+type Starts = Record<'active' | 'shared' | 'visited', string | null>;
+const starting = [...KEPT, ...RECORDED, 'visits' as const];
+const histories: (Starts & { metric: (typeof starting)[number] })[] = starting.flatMap((metric) =>
+  starts.flatMap((active) =>
+    starts.flatMap((shared) => starts.map((visited) => ({ metric, active, shared, visited }))),
+  ),
 );
-const at = (metric: string, active: string | null, shared: string | null) => ({
+const at = (metric: string, active: string | null, shared: string | null, visited = TODAY) => ({
   enumerated: histories.findIndex(
-    (h) => h.metric === metric && h.active === active && h.shared === shared,
+    (h) =>
+      h.metric === metric && h.active === active && h.shared === shared && h.visited === visited,
   ),
 });
 
@@ -37,21 +43,24 @@ oracleProperty({
   owns: ['src/usecases/usage-stats.ts#getUsageSeries'],
   law: {
     statement:
-      '推移は、その指標が分かるいちばん古い日から、1 日も欠かさず返す。ノートに残る数（読まれた数・いいね・3 人以上に読まれた割合）は「使った日」の記録より前でも初めてノートを見せた日から分かり、ほかは記録を始めた日から。分からない日を 0 と言わない',
+      '推移は、その指標が分かるいちばん古い日から、1 日も欠かさず返す。ノートに残る数（読まれた数・いいね・3 人以上に読まれた割合）は「使った日」の記録より前でも初めてノートを見せた日から分かり、開いた回数はきっかけを記録し始めた日から、ほかは「使った日」の記録を始めた日から。分からない日を 0 と言わない',
     authority: '契約の GET /usage/series の recordedSince の説明',
     limits:
       '単位は日だけ。単位の途中から始まる記録は usage-stats.test.ts の recordsMissing で見る。',
   },
   histories,
-  label: ({ metric, active, shared }) => `${metric}/${active}/${shared}`,
-  model: ({ metric, active, shared }): Seen => {
+  label: ({ metric, active, shared, visited }) => `${metric}/${active}/${shared}/${visited}`,
+  model: ({ metric, active, shared, visited }): Seen => {
+    if (metric === 'visits') return from(visited);
     if (!KEPT.some((kept) => kept === metric) || shared === null) return from(active);
     return from(active === null || shared < active ? shared : active);
   },
-  driver: async ({ active, shared, metric }, observe) => {
+  driver: async ({ active, shared, visited, metric }, observe) => {
     const stats = {
       activeRange: async () => active && { from: active, to: TODAY },
       firstSharedDay: async () => shared,
+      firstVisitDay: async () => visited,
+      visitCounts: async () => new Map(),
       readCounts: async () => new Map(),
       publishers: async () => new Map(),
       activeUsers: async () => new Map(),
@@ -95,6 +104,13 @@ oracleProperty({
     {
       name: '公開した人を、記録のない日まで 0 として出す',
       history: at('publishers', '2026-12-15', '2026-12-10'),
+      law: 'since',
+      corrupt: (trace: readonly Observation[]) =>
+        trace.map((o) => ({ ...o, value: from('2026-12-10') })),
+    },
+    {
+      name: '開いた回数を、きっかけを記録する前の日まで 0 として出す',
+      history: at('visits', '2026-12-10', null, '2026-12-15'),
       law: 'since',
       corrupt: (trace: readonly Observation[]) =>
         trace.map((o) => ({ ...o, value: from('2026-12-10') })),

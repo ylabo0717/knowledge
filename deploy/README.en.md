@@ -117,7 +117,7 @@ Before starting use, send a login code to yourself and check if `spf=pass`, `dki
 
 - **Email authentication:** Anyone who can read the email can log in, and code input into phishing sites cannot be prevented. NIST SP 800-63B-4 does not permit email authentication. To avoid these risks, restrict login to SSO.
 - **Shared addresses:** To prevent logins via mailing lists, require initial approval in "Global settings" → "Login".
-- **Departing employees:** Disable their accounts in the admin dashboard and never reuse their addresses. No one can log in with a disabled address. New accounts cannot use aliases that differ only in the part from `+` up to but not including `@`, except for addresses listed in `ADMIN_EMAILS`.
+- **People who stop using knowledge:** Disable their accounts in the admin dashboard and never reuse their addresses. No one can log in with a disabled address. New accounts cannot use aliases that differ only in the part from `+` up to but not including `@`, except for addresses listed in `ADMIN_EMAILS`.
 - **Service suspension:** Even if disabled in the ID provider, sessions persist up to 7 days (SSO) or up to 30 days for email codes. For immediate suspension, disable the user in knowledge as well.
 - **Lost devices:** Select **Revoke access** in the admin dashboard to end all sessions, revoke all API tokens, and unlink any SSO account linked later. The user can log in again immediately, but linking the account again requires a verification code sent by email. If email is not configured, administrators can log in with a [link issued on the server](#logging-in-without-email) and link it again. Other users cannot link it again until email is configured. For SSO, also log the user out at the identity provider.
 - **Repeated incorrect codes:** If a third party repeatedly enters incorrect codes, the account holder cannot log in using codes for up to 24 hours. An email is sent to the account holder every time a code is requested.
@@ -150,7 +150,7 @@ To restrict login methods to SSO, clear the domain in "Login" under "Global sett
 
 When logging in to SSO for the first time with the same email address as an existing user, knowledge sends a verification code to that address. The code will arrive even if the login domain is empty. When the user enters the code, the existing account and the SSO account are linked.
 
-If linking relies solely on address matching, someone who can claim another person's address on the ID provider can use that person's account. Since people who take over a resigned employee's address will also receive verification codes, disable accounts of resigned employees.
+If linking relies solely on address matching, someone who can claim another person's address on the ID provider can use that person's account. Since people who take over a former user's address will also receive verification codes, disable the accounts of former users.
 
 Verification occurs only on the first login; subsequent logins identify users by the issuer and user ID (`iss` and `sub`). If the issuer is changed, all users must verify again.
 

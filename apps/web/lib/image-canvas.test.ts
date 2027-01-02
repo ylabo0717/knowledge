@@ -85,7 +85,11 @@ describe('ぼかし', () => {
   type Pixel = [number, number, number, number];
   const size = { width: 120, height: 90 };
   /** 26 画素ずつの 2 列 × 1 行に分かれる範囲 */
-  const blur = { tool: 'blur', area: { x: 10, y: 20, width: 52, height: 26 } } as const;
+  const blur = {
+    tool: 'blur',
+    area: { x: 10, y: 20, width: 52, height: 26 },
+    strength: 'normal',
+  } as const;
   const inside = (x: number, y: number) => x >= 10 && x < 62 && y >= 20 && y < 46;
 
   /**
@@ -224,7 +228,7 @@ it('線は、あとからぼかした所でも上に残し、1 本ずつ描い�
         to: { x: 90, y: 90 },
         bend: null,
       },
-      { tool: 'blur', area: { x: 11, y: 20, width: 52, height: 26 } },
+      { tool: 'blur', area: { x: 11, y: 20, width: 52, height: 26 }, strength: 'normal' },
     ]),
   );
   canvas.remove();
@@ -360,7 +364,11 @@ it('切り抜いてから余白を足すと、切り落とした所を白で塗�
   expect(paths).toEqual(['M50 0L400 0L400 300L50 300ZM400 0L100 0L100 300L400 300Z']);
   paths.length = 0;
   const area = { x: 80, y: 0, width: 10, height: 10 };
-  draw([crop, { tool: 'margin', side: 'left', size: 50 }, { tool: 'blur', area }]);
+  draw([
+    crop,
+    { tool: 'margin', side: 'left', size: 50 },
+    { tool: 'blur', area, strength: 'normal' },
+  ]);
   expect(paths.slice(0, 2)).toEqual([expect.stringMatching(/^M/), 'ぼかす画素を読む']);
 });
 

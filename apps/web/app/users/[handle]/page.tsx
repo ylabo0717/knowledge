@@ -118,7 +118,7 @@ async function UserNotes({ params, searchParams }: { params: Params; searchParam
             <UserAvatar user={user} size="large" />
             <div className="min-w-0">
               <h1 className="wrap-anywhere m-0">{authorName(user)}</h1>
-              {/* 無効になった人は名前を「退職者」にしているので、ユーザー名も自己紹介も出さない */}
+              {/* 無効になった人は名前を「利用を終了したユーザー」にしているので、ユーザー名も自己紹介も出さない */}
               {!user.disabled && (
                 <p className={`${hint} wrap-anywhere m-0 mt-1 flex flex-wrap gap-x-3`}>
                   {user.introduction?.affiliation && <span>{user.introduction.affiliation}</span>}

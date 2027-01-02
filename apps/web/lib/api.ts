@@ -76,6 +76,7 @@ import type {
   unseenNotifications,
   usageContent,
   usageDistribution,
+  usagePeople,
   usageReading,
   usageRecordSettings,
   usageRetention,
@@ -201,6 +202,7 @@ export type EditorMode = InferSchemaOutput<typeof editorMode>;
 export type UsageSeries = InferSchemaOutput<typeof usageSeries>;
 export type UsageUnit = UsageSeries['unit'];
 export type UsageDistribution = InferSchemaOutput<typeof usageDistribution>;
+export type UsagePeople = InferSchemaOutput<typeof usagePeople>;
 export type UsageRetention = InferSchemaOutput<typeof usageRetention>;
 export type UsageSearches = InferSchemaOutput<typeof usageSearches>;
 export type UsageReading = InferSchemaOutput<typeof usageReading>;

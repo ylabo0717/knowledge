@@ -227,7 +227,7 @@ describe('[[ でノートの題を補完する', () => {
     expect(completed?.result.filter).toBe(false);
   });
 
-  it('退職した人のノートは、書いた人を「退職者」と添える', async () => {
+  it('利用を終了した人のノートは、書いた人を「利用を終了したユーザー」と添える', async () => {
     const api = fakeApi({
       found: [
         searchResult('設計メモ', {
@@ -236,7 +236,7 @@ describe('[[ でノートの題を補完する', () => {
       ],
     });
     const completed = await complete(sourcesFor(api), '[[設«»');
-    expect(completed?.options).toEqual([['設計メモ', '退職者']]);
+    expect(completed?.options).toEqual([['設計メモ', '利用を終了したユーザー']]);
   });
 
   it('改行を含む題と、空白だけの題（リンクの文字が見えない）のノートは出さない', async () => {

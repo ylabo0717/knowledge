@@ -53,7 +53,7 @@ export async function tagOptions(
 }
 
 /**
- * 絞っている書いた人（URL の author）の名前。その人がいれば候補と同じ名前、無効になった人なら既存の表示と同じく「退職者」、
+ * 絞っている書いた人（URL の author）の名前。その人がいれば候補と同じ名前、無効になった人なら既存の表示と同じく「利用を終了したユーザー」、
  * いなければ（打ったユーザー名が違う）@ユーザー名
  */
 export function conditionAuthorLabel(

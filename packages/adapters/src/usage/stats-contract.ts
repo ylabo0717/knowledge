@@ -30,6 +30,10 @@ export function describeUsageStatsRepository(name: string, create: CreateUsageSt
     const nothing = { reads: 0, published: 0, quests: 0, found: 0 };
     const used = (userId: string, ...days: string[]): ActiveDay[] =>
       days.map((day) => ({ userId, day, ...nothing }));
+    const did = (userId: string, day: string, done: Partial<ActiveDay>): ActiveDay => ({
+      ...{ userId, day, ...nothing, ...done },
+    });
+    const use = (userId: string, day: string, feature: UsageFeature) => ({ userId, day, feature });
     const facts = (some: Partial<UsageFacts>): UsageFacts => ({
       registrations: [],
       activeDays: [],
@@ -38,6 +42,7 @@ export function describeUsageStatsRepository(name: string, create: CreateUsageSt
       quests: [],
       stumbles: [],
       uses: [],
+      visits: [],
       checks: [],
       notes: [],
       articles: [],
@@ -91,9 +96,15 @@ export function describeUsageStatsRepository(name: string, create: CreateUsageSt
       const stats = await create(
         facts({
           activeDays: [...used(alice, '2026-11-01', '2026-11-02'), ...used(bob, '2026-10-31')],
+          visits: [
+            { userId: alice, day: '2026-11-01', from: 'direct', count: 1 },
+            { userId: alice, day: '2026-11-02', from: 'mail', count: 1 },
+          ],
         }),
       );
+      expect(await stats.firstVisitDay()).toBe('2026-11-01');
       expect(await stats.deleteActiveDaysBefore('2026-11-02')).toBe(2);
+      expect(await stats.firstVisitDay()).toBe('2026-11-02');
       expect(await stats.activeRange()).toEqual({ from: '2026-11-02', to: '2026-11-02' });
       expect(await stats.deleteActiveDaysBefore('2026-11-02')).toBe(0);
     });
@@ -448,11 +459,6 @@ export function describeUsageStatsRepository(name: string, create: CreateUsageSt
     });
 
     it('機能ごとに、人が使った日数を数える。同じ日に何度使っても 1 日', async () => {
-      const use = (userId: string, day: string, feature: UsageFeature) => ({
-        userId,
-        day,
-        feature,
-      });
       const stats = await create(
         facts({
           uses: [
@@ -786,6 +792,98 @@ export function describeUsageStatsRepository(name: string, create: CreateUsageSt
           { userId: bob, from: 'search', count: 1 },
         ]),
       );
+    });
+
+    it('読む・公開・いいね・コメント・ブックマークをした人を、期間にしたかを添えて返す。期間より後のことは含めない', async () => {
+      const registrations = [alice, bob, carol].map((userId) => ({
+        ...{ userId, day: '2026-09-01', disabled: false },
+      }));
+      const stats = await create(
+        facts({
+          registrations,
+          activeDays: [
+            did(alice, '2026-10-31', { reads: 1 }),
+            did(alice, '2026-11-01', { published: 1 }),
+            did(bob, '2026-11-30', { reads: 2 }),
+            did(carol, '2026-12-01', { reads: 1, published: 1 }),
+          ],
+          // 使った日の記録を始める前に公開した
+          shared: [{ userId: bob, day: '2026-09-10' }],
+          uses: [
+            use(alice, '2026-10-10', 'like'),
+            use(alice, '2026-11-10', 'like'),
+            use(bob, '2026-10-31', 'like'),
+            use(bob, '2026-11-30', 'bookmark'),
+            use(carol, '2026-12-01', 'bookmark'),
+            use(carol, '2026-11-05', 'ai'),
+          ],
+        }),
+      );
+      const found = await stats.actors({ from: '2026-11-01', to: '2026-11-30' });
+      expect(byUser(found)).toEqual(
+        byUser([
+          { userId: alice, act: 'read', during: false },
+          { userId: bob, act: 'read', during: true },
+          { userId: alice, act: 'publish', during: true },
+          { userId: bob, act: 'publish', during: false },
+          { userId: alice, act: 'like', during: true },
+          { userId: bob, act: 'like', during: false },
+          { userId: bob, act: 'bookmark', during: true },
+        ]),
+      );
+    });
+
+    it('期間の途中から「使った日」の記録が始まっていれば、それより前に公開した人も、期間にしたと数える', async () => {
+      const stats = await create(
+        facts({
+          registrations: [alice, bob, carol].map((userId) => ({
+            ...{ userId, day: '2026-09-01', disabled: false },
+          })),
+          activeDays: used(carol, '2026-11-10'),
+          shared: [
+            { userId: alice, day: '2026-11-05' },
+            // 記録を始めてからの公開は「使った日」で数えるので、そこになければ数えない
+            { userId: bob, day: '2026-11-10' },
+          ],
+        }),
+      );
+      expect(await stats.actors({ from: '2026-11-01', to: '2026-11-30' })).toEqual([
+        { userId: alice, act: 'publish', during: true },
+      ]);
+    });
+
+    it('開いた回数を、人ときっかけごとと、期間ごとに数える', async () => {
+      const stats = await create(
+        facts({
+          visits: [
+            { userId: alice, day: '2026-10-31', from: 'mail', count: 9 },
+            { userId: alice, day: '2026-11-01', from: 'mail', count: 2 },
+            { userId: alice, day: '2026-11-01', from: 'direct', count: 1 },
+            { userId: alice, day: '2026-11-30', from: 'mail', count: 3 },
+            { userId: bob, day: '2026-11-05', from: 'link', count: 4 },
+          ],
+        }),
+      );
+      const found = await stats.visitors({ from: '2026-11-01', to: '2026-11-30' });
+      expect(byUser(found)).toEqual(
+        byUser([
+          { userId: alice, direct: 1, mail: 5, link: 0 },
+          { userId: bob, direct: 0, mail: 0, link: 4 },
+        ]),
+      );
+      const months = await stats.visitCounts('month', { from: '2026-10-01', to: '2026-11-30' });
+      expect(months).toEqual(
+        new Map([
+          ['2026-10-01', { direct: 0, mail: 9, link: 0 }],
+          ['2026-11-01', { direct: 1, mail: 5, link: 4 }],
+        ]),
+      );
+      expect(await stats.firstVisitDay()).toBe('2026-10-31');
+    });
+
+    it('きっかけの記録がなければ、始まりの日は null', async () => {
+      const stats = await create(facts({ activeDays: used(alice, '2026-11-01') }));
+      expect(await stats.firstVisitDay()).toBeNull();
     });
 
     it('登録した人を、登録した日と無効かを添えて返す', async () => {

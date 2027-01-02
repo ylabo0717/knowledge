@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
+  type ReactNode,
   type RefObject,
   useCallback,
   useEffect,
@@ -64,6 +65,8 @@ import {
 import {
   type Area,
   addEdit,
+  BLUR_STRENGTHS,
+  type BlurStyle,
   besideTip,
   boundsOf,
   CALLOUT_MAX,
@@ -79,6 +82,7 @@ import {
   type ImageTool,
   inspectionCenter,
   isInside,
+  isMark,
   keepInside,
   LABEL_INK,
   LABEL_MAX,
@@ -91,10 +95,12 @@ import {
   linePath,
   type Mark,
   type MarkColor,
+  type MarkStyle,
   markAt,
   markOf,
   noEdits,
   outline,
+  type Picked,
   type Picture,
   type PlacedEdit,
   type Point,
@@ -135,8 +141,8 @@ const TOOLS = [
   { tool: 'blur', icon: DropletIcon },
 ] as const satisfies { tool: ImageTool; icon: unknown }[];
 
-/** ツールごとに選べるもの。line は線の太さと色、color は色だけ */
-const SETTINGS: Record<ImageTool, 'line' | 'color' | null> = {
+/** ツールごとに選べるもの。line は線の太さと色、color は色だけ、strength はぼかしの強さ */
+const SETTINGS: Record<ImageTool, 'line' | 'color' | 'strength' | null> = {
   // 選んだものによって出し入れすると、画像の大きさが変わって押した所がずれるので、いつも出しておく
   select: 'line',
   crop: null,
@@ -148,13 +154,16 @@ const SETTINGS: Record<ImageTool, 'line' | 'color' | null> = {
   number: 'color',
   text: 'color',
   callout: 'color',
-  blur: null,
+  blur: 'strength',
 };
 
 /** 1 回に足す余白の、見えている範囲の縦か横に対する割合 */
 const MARGIN = 0.25;
 
 const WIDTHS = Object.keys(LINE_WIDTHS) as LineStyle['width'][];
+
+/** 弱い順に並べる。強いほど、しずくの中を濃くする */
+const STRENGTHS = Object.keys(BLUR_STRENGTHS) as BlurStyle['strength'][];
 
 const COLORS = Object.keys(LABEL_INK) as MarkColor[];
 
@@ -210,7 +219,11 @@ export function PhotoDialog({
   const [history, setHistory] = useState(initial ?? noEdits);
   const [tool, setTool] = useState<ImageTool>('crop');
   /** 次に描くものの色と太さ。番号と文字には、色だけを使う */
-  const [pen, setPen] = useState<LineStyle>({ color: 'red', width: 'medium' });
+  const [pen, setPen] = useState<MarkStyle>({
+    color: 'red',
+    width: 'medium',
+    strength: 'normal',
+  });
   /** 選んだ、書き出す大きさと形式。選ぶまでは null */
   const [chosen, setChosen] = useState(initial?.output ?? null);
   const [writable, setWritable] = useState<OutputType[]>([]);
@@ -288,8 +301,10 @@ export function PhotoDialog({
   const wordy = mark?.tool === 'text' || mark?.tool === 'callout' ? mark : null;
   /** 文字の欄に入る文字数 */
   const limit = (tool === 'select' ? wordy?.tool : tool) === 'callout' ? CALLOUT_MAX : LABEL_MAX;
-  /** いま出している色と太さ。「選択」では、選んでいるもの。選んでいなければ null */
-  const style: Partial<LineStyle> | null = tool === 'select' ? mark && styleOf(mark) : pen;
+  /** いま出している見た目。「選択」では、選んでいるもの。選んでいなければ null */
+  const style: Partial<MarkStyle> | null = tool === 'select' ? mark && styleOf(mark) : pen;
+  /** ぼかしの強さを出すか。「選択」では太さの代わりに同じ数だけ出し、画像の大きさを変えない */
+  const strengthens = settings === 'strength' || (mark !== null && 'strength' in mark);
 
   const tell = (next: EditHistory, chose = output) =>
     onEdit(
@@ -361,7 +376,7 @@ export function PhotoDialog({
   }
 
   /** 色か太さを選ぶ。「選択」では選んでいるものを、ほかのツールでは次に描くものを変える */
-  function choose(next: Partial<LineStyle>) {
+  function choose(next: Partial<MarkStyle>) {
     if (tool !== 'select') setPen({ ...pen, ...next });
     else if (mark !== null) add({ tool: 'style', id: mark.id, style: next });
   }
@@ -495,36 +510,44 @@ export function PhotoDialog({
           {!inspect && settings !== null && (
             <Toolbar wrap aria-label={t(tool === 'select' ? 'selectedStyle' : settings)}>
               {/* 狭い画面では、太さと色の間で折り返す */}
-              {settings === 'line' && (
-                <div className="flex gap-0.5">
-                  {WIDTHS.map((width) => (
-                    <ToolbarToggle
-                      key={width}
-                      aria-label={t(`lineWidth.${width}`)}
-                      title={t(`lineWidth.${width}`)}
-                      disabled={saving || style?.width === undefined}
-                      pressed={style?.width === width}
-                      onPressedChange={(pressed) => pressed && choose({ width })}
-                    >
-                      <LineIcon strokeWidth={LINE_WIDTHS[width] * 4} />
-                    </ToolbarToggle>
-                  ))}
-                </div>
-              )}
-              <div className="flex gap-0.5">
-                {COLORS.map((color) => (
-                  <ToolbarToggle
-                    key={color}
-                    aria-label={t(`colors.${color}`)}
-                    title={t(`colors.${color}`)}
-                    disabled={saving || style === null}
-                    pressed={style?.color === color}
-                    onPressedChange={(pressed) => pressed && choose({ color })}
+              {strengthens ? (
+                <Choices
+                  values={STRENGTHS}
+                  chosen={style?.strength}
+                  disabled={saving}
+                  name={(strength) => t(`strengths.${strength}`)}
+                  onChoose={(strength) => choose({ strength })}
+                >
+                  {(_, i) => (
+                    <DropletIcon fill="currentColor" fillOpacity={i / (STRENGTHS.length - 1)} />
+                  )}
+                </Choices>
+              ) : (
+                settings === 'line' && (
+                  <Choices
+                    values={WIDTHS}
+                    chosen={style?.width}
+                    disabled={saving}
+                    name={(width) => t(`lineWidth.${width}`)}
+                    onChoose={(width) => choose({ width })}
                   >
+                    {(width) => <LineIcon strokeWidth={LINE_WIDTHS[width] * 4} />}
+                  </Choices>
+                )
+              )}
+              {settings !== 'strength' && (
+                <Choices
+                  values={COLORS}
+                  chosen={style?.color}
+                  disabled={saving}
+                  name={(color) => t(`colors.${color}`)}
+                  onChoose={(color) => choose({ color })}
+                >
+                  {(color) => (
                     <CircleIcon strokeWidth={1} className={`stroke-muted ${FILLS[color]}`} />
-                  </ToolbarToggle>
-                ))}
-              </div>
+                  )}
+                </Choices>
+              )}
             </Toolbar>
           )}
           {!inspect && tool === 'crop' && picture !== null && (
@@ -698,9 +721,42 @@ export function PhotoDialog({
 const cropTo = (history: EditHistory, area: Area | null) =>
   area === null ? history : addEdit(history, { tool: 'crop', area });
 
-/** 描いてあるものの、選び直せる色と太さ */
-const styleOf = (mark: Mark): Partial<LineStyle> =>
-  'line' in mark ? mark.line : { color: mark.color };
+/** 描いてあるものの、選び直せる見た目 */
+const styleOf = (mark: Picked): Partial<MarkStyle> => ('line' in mark ? mark.line : mark);
+
+/** 見た目を 1 つ選ぶボタンの並び。chosen がなければ、選んでいるものにその見た目はないので押せない */
+function Choices<T extends string>({
+  values,
+  chosen,
+  disabled,
+  name,
+  onChoose,
+  children,
+}: {
+  values: readonly T[];
+  chosen: T | undefined;
+  disabled: boolean;
+  name: (value: T) => string;
+  onChoose: (value: T) => void;
+  children: (value: T, index: number) => ReactNode;
+}) {
+  return (
+    <div className="flex gap-0.5">
+      {values.map((value, i) => (
+        <ToolbarToggle
+          key={value}
+          aria-label={name(value)}
+          title={name(value)}
+          disabled={disabled || chosen === undefined}
+          pressed={chosen === value}
+          onPressedChange={(pressed) => pressed && onChoose(value)}
+        >
+          {children(value, i)}
+        </ToolbarToggle>
+      ))}
+    </div>
+  );
+}
 
 /** 画像の上を押してから離すまで */
 type Hold = { picture: Picture } & (
@@ -759,13 +815,13 @@ function Stage({
   crop: Area | null;
   ratio: number | null;
   /** これから描くものの色と太さ */
-  pen: LineStyle;
+  pen: MarkStyle;
   /** 文字か吹き出しのツールで置く文字 */
   text: string;
   disabled: boolean;
   inspect: boolean;
   /** 「選択」で選んでいるもの */
-  selected: Mark | null;
+  selected: Picked | null;
   onSelect: (id: number | null) => void;
   onCrop: (area: Area, moved: boolean) => void;
   onDraw: (edit: ImageEdit) => void;
@@ -833,7 +889,7 @@ function Stage({
       const handle = selected && handleAt(handlesOf(selected), from, reach(event));
       const mark = handle === null ? markAt(picture, from, reach(event)) : selected;
       onSelect(mark?.id ?? null);
-      if (mark !== null) grab(mark, handle);
+      if (mark !== null && isMark(mark)) grab(mark, handle);
       return;
     }
     if (tool === 'crop') {
@@ -854,12 +910,17 @@ function Stage({
       return;
     }
     if (tool === 'margin') return;
+    const { strength, ...line } = pen;
     if (tool === 'pen') {
-      setHeld({ picture, line: pen, trail: [from] });
+      setHeld({ picture, line, trail: [from] });
+      return;
+    }
+    if (tool === 'blur') {
+      setHeld({ picture, tool, strength, from, to: from });
       return;
     }
     if (tool !== 'number' && tool !== 'text' && tool !== 'callout') {
-      setHeld({ picture, tool, line: pen, from, to: from });
+      setHeld({ picture, tool, line, from, to: from });
       return;
     }
     const pressed = pressedLabel(event);
@@ -868,7 +929,7 @@ function Stage({
       return;
     }
     if (tool !== 'number' && text === '') return;
-    const { color } = pen;
+    const { color } = line;
     const label = { at: from, color, text: tool === 'number' ? String(picture.numbers + 1) : text };
     // 吹き出しは、押した所を指し、文字は指で隠れない所に置く
     const next: PlacedEdit & { text: string } =
@@ -1050,13 +1111,13 @@ function Stage({
 }
 
 /** 選んだことを示す枠。矢印と四角の枠は、つかむ所だけで分かるので null */
-function frameOf(mark: Mark, visible: View): Area | null {
+function frameOf(mark: Picked, visible: View): Area | null {
   if ('text' in mark) {
     const { x, y, width, height } = labelBox(mark, visible);
     return { x, y, width, height };
   }
   if (mark.tool === 'pen') return boundsOf(mark.points);
-  return mark.tool === 'ellipse' ? mark.area : null;
+  return mark.tool === 'ellipse' || mark.tool === 'blur' ? mark.area : null;
 }
 
 /** つかんでいるもの。できあがりと同じ形で見せる */
