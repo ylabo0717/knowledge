@@ -1,5 +1,5 @@
 {
-  "id": "887fe62c-af36-4a8c-9c2f-ef72f155b4c0",
+  "id": "7712ab64-de68-4d7f-8be6-b904825d6fd3",
   "prevId": "31eda5cd-9fd5-4897-b091-a92ecef15066",
   "version": "7",
   "dialect": "postgresql",
@@ -354,9 +354,37 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "edit_source_id": {
+          "name": "edit_source_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "edit": {
+          "name": "edit",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
+        "attachments_edit_source": {
+          "name": "attachments_edit_source",
+          "columns": [
+            {
+              "expression": "edit_source_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"attachments\".\"edit_source_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "attachments_pending_contents": {
           "name": "attachments_pending_contents",
           "columns": [
@@ -426,6 +454,10 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "attachments_edit": {
+          "name": "attachments_edit",
+          "value": "(\"attachments\".\"edit_source_id\" is null) = (\"attachments\".\"edit\" is null)"
+        },
         "attachments_image_size": {
           "name": "attachments_image_size",
           "value": "(\"attachments\".\"width\" is null) = (\"attachments\".\"height\" is null)"
@@ -5461,27 +5493,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
-        },
-        "direct_visits": {
-          "name": "direct_visits",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "mail_visits": {
-          "name": "mail_visits",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "link_visits": {
-          "name": "link_visits",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
         }
       },
       "indexes": {

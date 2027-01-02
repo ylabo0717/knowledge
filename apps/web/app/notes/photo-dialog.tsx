@@ -47,7 +47,6 @@ import {
   loadLabelFont,
   type OpenedImage,
   type OpenFailure,
-  openImage,
   writableTypes,
 } from '../../lib/image-canvas';
 import {
@@ -117,6 +116,7 @@ import {
   type PhotoDraft,
   scaledSize,
 } from '../../lib/image-output';
+import { editingOf, type OpenedPhoto, openPhoto } from '../../lib/photo-source';
 import { actions, alert } from '../styles';
 import { DiscardGuard } from './discard-guard';
 import { OutputSettings } from './output-settings';
@@ -199,14 +199,14 @@ export function PhotoDialog({
   initial: PhotoDraft | null;
   /** 編集するか大きさと形式を選ぶたびに、確定していない編集を受け取る。元のままに戻したら null */
   onEdit: (draft: PhotoDraft | null) => void;
-  /** 編集した画像を受け取り、ダイアログを閉じて、アップロードしたら替える。替えられなければ、閉じずにわけを返す */
-  onSave: (file: File) => string | null;
+  /** 編集した画像と、アップロードに添える編集を受け取り、ダイアログを閉じて、アップロードしたら替える。替えられなければ、閉じずにわけを返す */
+  onSave: (file: File, editing: string | undefined) => string | null;
   onClose: () => void;
   /** 閉じたあとにフォーカスを戻す所 */
   finalFocus: () => HTMLElement | null;
 }) {
   const t = useTranslations('BodyEditor.photo');
-  const [opened, setOpened] = useState<OpenedImage | OpenFailure | null>(null);
+  const [opened, setOpened] = useState<OpenedPhoto | OpenFailure | null>(null);
   const [history, setHistory] = useState(initial ?? noEdits);
   const [tool, setTool] = useState<ImageTool>('crop');
   /** 次に描くものの色と太さ。番号と文字には、色だけを使う */
@@ -230,19 +230,34 @@ export function PhotoDialog({
   const textInput = useRef<HTMLInputElement>(null);
   const ratioName = useId();
   const closed = useRef(false);
+  /** 編集を重ねている画像。画面が隠れて戻ると読み直すが、残っている編集は同じ画像にしか重ねない */
+  const draftOn = useRef(initial?.sourceId ?? null);
 
   useEffect(() => {
     const stop = new AbortController();
     // 書き出せる形式が分かる前に書き出すと、元の形式で足りるのに PNG になるので、両方がそろってから編集を始める
-    void Promise.all([openImage(url, stop.signal), writableTypes()]).then(([result, types]) => {
-      if (stop.signal.aborted) return;
-      setWritable(types);
-      setOpened(result);
-    });
+    void Promise.all([openPhoto(url, draftOn.current, stop.signal), writableTypes()]).then(
+      ([result, types]) => {
+        if (stop.signal.aborted) return;
+        setWritable(types);
+        if ('sourceId' in result) draftOn.current = result.sourceId;
+        if ('reason' in result || result.saved === null) return setOpened(result);
+        const { saved } = result;
+        const { edits, scale } = saved;
+        // ほかのブラウザーで保存した形式を、このブラウザーでは書き出せないことがある（Safari の WebP）
+        const type = types.some((type) => type === saved.type) ? saved.type : 'image/png';
+        setOpened({ ...result, saved: { edits, scale, type } });
+        setHistory((now) => (now === noEdits ? { edits, undone: [] } : now));
+        setChosen((now) => now ?? { scale, type });
+        // 直しに来ているので、描いてあるものをすぐ選べるようにする
+        setTool('select');
+      },
+    );
     return () => stop.abort();
   }, [url]);
 
-  const image = opened !== null && 'source' in opened ? opened : null;
+  const photo = opened !== null && 'image' in opened ? opened : null;
+  const image = photo?.image ?? null;
   const failure = opened !== null && 'reason' in opened ? opened : null;
   const { edits, undone } = history;
   const settings = SETTINGS[tool];
@@ -257,12 +272,17 @@ export function PhotoDialog({
   );
   /** 範囲を決めている間はやり直せない。やり直すと、囲んだ範囲が消えて戻せなくなる */
   const redoable = undone.length > 0 && crop.area === null;
-  /** 書き出す大きさと形式。選ぶまでは元の画像と同じ。ブラウザーが元の形式で書き出せなければ（Safari の WebP）PNG にする */
+  /** 書き出す大きさと形式。選ぶまでは、前に保存したときのものか、元の画像と同じ。ブラウザーが元の形式で書き出せなければ（Safari の WebP）PNG にする */
   const original = writable.find((type) => type === image?.type) ?? 'image/png';
   const output: Output = chosen ?? { scale: '100', type: original };
-  const converts = ({ scale, type }: Output) => scale !== '100' || type !== original;
-  /** 反映できる変更があるか。閉じる前に確かめ、画面を離れても残す */
-  const changed = settled.edits.length > 0 || converts(output);
+  const before = photo?.saved ?? { scale: '100', type: original };
+  /** 反映できる変更があるか。戻して同じになれば、変わっていない */
+  const differs = ({ edits }: EditHistory, { scale, type }: Output) =>
+    scale !== before.scale ||
+    type !== before.type ||
+    JSON.stringify(edits) !== JSON.stringify(photo?.saved?.edits ?? []);
+  /** 閉じる前に確かめ、画面を離れても残す */
+  const changed = differs(settled, output);
   const mark = tool === 'select' && picture !== null ? markOf(picture, selected) : null;
   /** 選んでいるもののうち、書き直せる印。番号の字は、置いた順で決まるので変えない */
   const wordy = mark?.tool === 'text' || mark?.tool === 'callout' ? mark : null;
@@ -272,7 +292,11 @@ export function PhotoDialog({
   const style: Partial<LineStyle> | null = tool === 'select' ? mark && styleOf(mark) : pen;
 
   const tell = (next: EditHistory, chose = output) =>
-    onEdit(next.edits.length > 0 || converts(chose) ? { ...next, output: chose } : null);
+    onEdit(
+      photo !== null && differs(next, chose)
+        ? { ...next, output: chose, sourceId: photo.sourceId }
+        : null,
+    );
 
   function chooseOutput(next: Output) {
     setChosen(next);
@@ -346,7 +370,10 @@ export function PhotoDialog({
   function given(file: File | null): string | null {
     if (file === null) return t('saveFailed');
     if (file.size > IMAGE_MAX_BYTES) return t('tooManyBytes', { max: IMAGE_MAX_BYTES / MIB });
-    return onSave(file);
+    return onSave(
+      file,
+      photo === null ? undefined : editingOf(photo.sourceId, settled.edits, output),
+    );
   }
 
   /** 確定している編集を、選んである大きさと形式の画像にする */

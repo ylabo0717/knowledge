@@ -417,7 +417,12 @@ export function MarkdownEditor({
    * （エディターを作るたびに作り直す）
    */
   const sendDrawn = useRef<
-    ((file: File, start: (state: EditorState, key: string) => TransactionSpec) => void) | null
+    | ((
+        file: File,
+        start: (state: EditorState, key: string) => TransactionSpec,
+        editing?: string,
+      ) => void)
+    | null
   >(null);
   /** dropTargets の中のこのエディター */
   const [dropTarget] = useState(() => Symbol('markdown-editor'));
@@ -503,7 +508,7 @@ export function MarkdownEditor({
         settleUpload((state) => progressImageUpload(state, key, ratio));
       void safe(
         browserApi.attachments.upload(
-          { file: entry.file },
+          { file: entry.file, editing: entry.editing },
           { context: { onUploadProgress, writer: currentWriter() } },
         ),
       ).then(({ error, data }) => {
@@ -765,10 +770,11 @@ export function MarkdownEditor({
       pasteFiles(files, filesTarget(state, touched.current ? state.selection.main : null), 'input');
       editor.focus();
     };
-    sendDrawn.current = (file, start) => {
+    sendDrawn.current = (file, start, editing) => {
       const key = crypto.randomUUID();
       body.waiting.set(key, {
         file,
+        editing,
         name: distinctName(file.name, shownNames(), t),
         separator: '',
       });
@@ -843,12 +849,16 @@ export function MarkdownEditor({
   }
 
   /** 編集した画像を送り、画像の編集を閉じる。送り終えたら、本文のその画像と替える。替えられなければ閉じずにわけを返す */
-  function savePhoto(dialog: OpenDialog & { kind: 'photo' }, file: File): string | null {
+  function savePhoto(
+    dialog: OpenDialog & { kind: 'photo' },
+    file: File,
+    editing: string | undefined,
+  ): string | null {
     if (body.dialog !== dialog) return null;
     const refused = refusal();
     if (refused !== null) return refused;
     closeDialog();
-    sendDrawn.current?.(file, (_, key) => startImageReplacement(key, dialog.place));
+    sendDrawn.current?.(file, (_, key) => startImageReplacement(key, dialog.place), editing);
     return null;
   }
 
@@ -1127,7 +1137,7 @@ export function MarkdownEditor({
           onEdit={(draft) => {
             dialog.unsaved = draft;
           }}
-          onSave={(file) => savePhoto(dialog, file)}
+          onSave={(file, editing) => savePhoto(dialog, file, editing)}
           onClose={closeDialog}
           finalFocus={() => body.view?.contentDOM ?? null}
         />

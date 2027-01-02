@@ -5,6 +5,7 @@ import {
   attachmentKind,
   detectAttachmentType,
   detectImageType,
+  type ImageEditing,
   isHeicPhoto,
   isImageType,
   isPreviewable,
@@ -61,7 +62,7 @@ export type UploadAttachmentResult =
   | { kind: 'heic_photo' }
   /** 見分けた種類の大きさの上限を超えた */
   | { kind: 'too_large' }
-  /** 1 人の合計の上限を超える。usedBytes は、いま残っているファイルの合計、limit はその上限 */
+  /** 1 人の合計の上限を超える。usedBytes は、いま残っているファイルと添えた編集の合計、limit はその上限 */
   | { kind: 'over_quota'; usedBytes: number; limit: number };
 
 /** 大きさの上限（バイト数）。種類ごとの 1 件の上限は API の契約が、1 人の合計の上限（total。null なら上限なし）は全体設定が決める */
@@ -71,6 +72,8 @@ export type AttachmentLimits = Record<AttachmentKind, number> & { total: number 
 export interface UploadedFile {
   filename: string;
   bytes: Uint8Array;
+  /** 書く画面で編集した画像なら、あとから編集し直すための、もとの画像と編集 */
+  editing?: ImageEditing;
 }
 
 /**
@@ -80,7 +83,9 @@ export interface UploadedFile {
  * SHA-256（16 進数の小文字）は、中核が暗号の実装を持たないので、API が sha256 で渡す。
  * 受け付ける種類でないか、除ききれなければ何も置かずに unsupported_type（HEIC の写真なら heic_photo）。
  * 置くと 1 人の合計の上限を超えるなら、何も置かずに over_quota。同時に送ったファイルは互いを数えないので、その分だけ上限を超えることがある。
- * ディスクを使い切らせないための目安なので、アップロードを 1 件ずつに並べてまでは防がない
+ * ディスクを使い切らせないための目安なので、アップロードを 1 件ずつに並べてまでは防がない。
+ * 添える編集は JSON の文字数で見積もる（保存したあとの大きさは DB が決めるので、置く前には分からない）
+ * editing は、本人がアップロードして残っている画像がもとのときだけ記録する。ほかの人の画像をもとにすると、その人が消したあとも残し続けてしまう。
  * 本体を先にストレージに置いてから情報を記録するので、記録のあるファイルには必ず本体がある。記録できなかった本体は、あとでジョブが消す（putAndRegister）
  */
 export async function uploadAttachment(
@@ -99,7 +104,9 @@ export async function uploadAttachment(
   if (bytes === null) return { kind: 'unsupported_type' };
   if (limits.total !== null) {
     const usedBytes = await deps.attachments.uploadedBytes(viewer.userId);
-    if (usedBytes + bytes.byteLength > limits.total) {
+    const addedBytes =
+      bytes.byteLength + (file.editing ? JSON.stringify(file.editing.edit).length : 0);
+    if (usedBytes + addedBytes > limits.total) {
       return { kind: 'over_quota', usedBytes, limit: limits.total };
     }
   }
@@ -118,9 +125,26 @@ export async function uploadAttachment(
     createdAt: deps.clock.now(),
   };
   await putAndRegister(deps, { storageKey: attachment.storageKey, bytes, contentType }, () =>
-    deps.attachments.create(attachment),
+    deps.attachments.create(attachment, file.editing),
   );
   return { kind: 'uploaded', attachment };
+}
+
+/**
+ * 書く画面で編集した画像の、もとの画像と編集（GET /attachments/{id}/editing）。返すのはアップロードした本人だけ。
+ * もとの画像には、切り抜いた所やぼかす前の文字が残っている。編集した画像を読める人にも、もとの画像があることを知らせない
+ */
+export async function findImageEditing(
+  deps: Pick<AttachmentDeps, 'attachments'>,
+  viewer: Viewer,
+  id: string,
+): Promise<{ source: Attachment; edit: unknown } | null> {
+  const attachment = await deps.attachments.findById(id);
+  if (attachment?.uploaderId !== viewer.userId) return null;
+  const editing = await deps.attachments.findEdit(id);
+  if (editing === null) return null;
+  const source = await deps.attachments.findById(editing.sourceId);
+  return source?.uploaderId === viewer.userId ? { source, edit: editing.edit } : null;
 }
 
 /** 画像と動画から、位置情報などのメタデータを除いた中身。除ききれなければ null。ほかの種類はそのまま */
@@ -664,7 +688,7 @@ const KEEP_UNUSED_MS = 24 * 60 * 60 * 1000;
 const USAGE_BATCH = 5000;
 
 /**
- * ノート（下書き・公開中の版・過去の版）にもコメントにも「このサイトについて」にも使われないまま 24 時間たった添付を消し、消した数を返す（ジョブ処理が毎時呼ぶ）。
+ * ノート（下書き・公開中の版・過去の版）にもコメントにも「このサイトについて」にも、残っている画像の編集のもとにも使われないまま 24 時間たった添付を消し、消した数を返す（ジョブ処理が毎時呼ぶ）。
  * 使われていないことに気づいた時刻を記録し、24 時間後もそのままなら消す。使われ始めたら記録を消すので、数え直しになる。
  * 途中で止まっても、次の回がいまの状態から調べ直す。実体は、同じトランザクションで書く予約からジョブ（cleanUpStorage）が消す
  * 使用の確認後に本文の保存が先に確定すると、保存側が未使用の記録を消す。整理が先に確定した場合は、存在しない URL も本文に書ける。
@@ -687,6 +711,7 @@ export async function deleteUnusedAttachments(
     for (const { attachmentId } of await siteGuideFiles(deps)) {
       if (rest.includes(attachmentId)) used.add(attachmentId);
     }
+    for (const id of await deps.attachments.editSourcesAmong(rest)) used.add(id);
     const unused = rest.filter((id) => !used.has(id));
     await deps.attachments.recordUsage({ used: [...used], unused }, now);
     deleted += await deps.attachments.deleteUnused(unused, since, now);
