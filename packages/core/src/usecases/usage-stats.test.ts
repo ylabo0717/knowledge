@@ -229,10 +229,11 @@ describe('getUsageSeries', () => {
 
   it.each([
     ['reads', null, '2026-08-20', '2026-08-01'],
-    ['reads', '2026-10-05', '2026-08-20', '2026-08-01'],
-    ['reads', '2026-08-20', '2026-10-05', '2026-08-01'],
+    ['likes', '2026-10-05', '2026-08-20', '2026-08-01'],
+    ['well_read_notes', '2026-08-20', '2026-10-05', '2026-08-01'],
     // 「使った日」から数えるものは、記録の始まりより前を 0 と言わない
-    ['publishers', '2026-10-05', '2026-08-20', '2026-10-01'],
+    ['readers', '2026-10-05', '2026-08-20', '2026-10-01'],
+    ['published_notes', '2026-10-05', '2026-08-20', '2026-10-01'],
   ] as const)(
     '%s は、使った日の記録が %s から、初めて見せた日が %s なら、%s の月から返す',
     async (metric, active, shared, from) => {
@@ -240,7 +241,7 @@ describe('getUsageSeries', () => {
         activeRange: async () => active && { from: active, to: '2026-12-22' },
         firstSharedDay: async () => shared,
         readCounts: async () => new Map(),
-        publishers: async () => new Map(),
+        tally: async () => new Map(),
       });
       const query = { metric, unit: 'month', from: '2026-01-01' } as const;
       const series = await getUsageSeries(deps, admin, query);

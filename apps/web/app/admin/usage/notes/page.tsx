@@ -5,6 +5,7 @@ import { getTranslations } from 'next-intl/server';
 import { ClientMessages } from '../../../../i18n/client-messages';
 import type { UsageContent } from '../../../../lib/api';
 import { forAdminPage } from '../../../../lib/api-server';
+import { getUsageWords } from '../../../../lib/get-usage-words';
 import { usageTitle } from '../../../../lib/page-title';
 import { duration, FEW_WRITERS, percent, signed, tagsToGrow } from '../../../../lib/usage-display';
 import { EmptyState } from '../../../empty-state';
@@ -38,8 +39,8 @@ export default async function UsageNotesPage({ searchParams }: { searchParams: S
 }
 
 async function Notes({ searchParams }: { searchParams: SearchParams }) {
-  const t = await getTranslations('UsageNotes');
-  const { api, path, period, choice } = await openUsage(PAGE, searchParams, {
+  const [t, { dayLabel }] = await Promise.all([getTranslations('UsageNotes'), getUsageWords()]);
+  const { api, path, recordedSince, period, choice } = await openUsage(PAGE, searchParams, {
     keptWithNotes: true,
   });
   const range = { from: period.from, to: period.to };
@@ -61,7 +62,15 @@ async function Notes({ searchParams }: { searchParams: SearchParams }) {
       <UsageTop {...choice} />
       <Tiles choice={choice} content={now} />
       <TrendPanel {...choice} {...(trend ?? { range, series })} />
-      <Panel title={t('themes.title')} note={t('themes.note')}>
+      <Panel
+        title={t('themes.title')}
+        note={
+          // 読まれた数といいねはノートに残るが、滞留時間は記録を始めてからしか分からない
+          recordedSince !== null && recordedSince > period.from
+            ? t('themes.noteTimedSince', { since: dayLabel(recordedSince) })
+            : t('themes.note')
+        }
+      >
         {now.tags.items.length === 0 ? (
           <EmptyState>{t('themes.empty')}</EmptyState>
         ) : (

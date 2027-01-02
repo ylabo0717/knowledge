@@ -4378,18 +4378,18 @@
     }
   },
   "UsageTrend": {
-    "title": "{name} over time",
+    "title": "Trend: {name}",
     "name": {
       "active_users": "Active people",
       "readers": "Readers",
       "publishers": "Publishers",
       "frequency": "How often people use it (WAU/MAU)",
-      "viewing_time": "Average time per visit",
-      "quests": "Searches that succeeded",
+      "viewing_time": "Time per visit",
+      "quests": "Share of searches that succeeded",
       "stumbled_readers": "People who got stuck",
       "published_notes": "Published notes",
-      "publish_checks": "Published after opening the publish dialog",
-      "well_read_notes": "Read by 3 or more people",
+      "publish_checks": "Share published after opening the publish dialog",
+      "well_read_notes": "Share read by 3 or more people",
       "read_notes": "Notes read",
       "reads": "Reads",
       "likes": "Likes"
@@ -4403,9 +4403,9 @@
       "quests": "Share of searches that ended with opening a note from the results",
       "stumbled_readers": "People who ran into a problem while reading, searching, or reacting. Each person counts once per bar",
       "published_notes": "Notes published for the first time. Publishing again does not count",
-      "publish_checks": "Of the new notes whose publish dialog was opened in {range}, the share published within 7 days",
-      "well_read_notes": "Of the notes published in {range}, the share read by 3 or more people within 7 days",
-      "read_notes": "Notes read by at least one person. Each note counts once per bar",
+      "publish_checks": "Of the new notes whose publish dialog was opened, the share published within 7 days. Shown up to the last day with a full 7 days of follow-up",
+      "well_read_notes": "Of the newly published notes, the share read by 3 or more people within 7 days. Shown up to the last day with a full 7 days of follow-up",
+      "read_notes": "Notes that someone read for the first time. Each note counts once per bar",
       "reads": "Each person counts once per note, when they first read it",
       "likes": "Likes from people other than the author. Likes that were taken back do not count"
     },
@@ -4441,7 +4441,7 @@
     "units": "Trend interval",
     "previous": "Previous period",
     "next": "Next period",
-    "unitsHelp": "If the period starts or ends partway through a week or month, the whole week or month is counted, including today.",
+    "unitsHelp": "If the period starts or ends partway through a week or month, the whole week or month is counted. If it has not ended yet, it is counted up to today.",
     "lengths": "Length of period",
     "days": "{days, plural, one {# day} other {# days}}",
     "oneYear": "1 year",
@@ -4662,6 +4662,7 @@
     "themes": {
       "title": "Which topics are popular?",
       "note": "The trend shows changes within the period",
+      "noteTimedSince": "The trend shows changes within the period. Time has been recorded since {since}",
       "empty": "No tagged notes."
     },
     "readNotes": {

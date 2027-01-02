@@ -55,6 +55,7 @@ oracleProperty({
   driver: async ({ metric, tally, recordedSince }, observe) => {
     const stats = {
       activeRange: async () => ({ from: recordedSince, to: TODAY }),
+      firstSharedDay: async () => null,
       tally: async () => new Map(tally === null ? [] : DAYS.map((day) => [day, tally])),
     } as Partial<UsageStatsRepository> as UsageStatsRepository;
     const found = await getUsageSeries(
@@ -88,6 +89,28 @@ oracleProperty({
         trace.map(({ checkpoint, value }) => ({
           checkpoint,
           value: (value as Point[]).map((p) => ({ ...p, complete: p.from < TODAY })),
+        })),
+    },
+    {
+      name: '途中の今日を、終わったものとして出す',
+      history: { enumerated: histories.findIndex((h) => h.metric === 'readers') },
+      law: 'points',
+      corrupt: (trace: readonly Observation[]) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: (value as Point[]).map((p) => ({ ...p, complete: true })),
+        })),
+    },
+    {
+      name: '割らずに、割られる数のまま出す',
+      history: {
+        enumerated: histories.findIndex((h) => h.metric === 'viewing_time' && h.tally?.count === 3),
+      },
+      law: 'points',
+      corrupt: (trace: readonly Observation[]) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: (value as Point[]).map((p) => ({ ...p, value: p.value && p.value * (p.of ?? 1) })),
         })),
     },
     {

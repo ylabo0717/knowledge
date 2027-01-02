@@ -108,6 +108,9 @@ export const TALLIES = {
 } as const;
 export type TallyMetric = keyof typeof TALLIES;
 
+/** ノートと一緒に残るもので数える指標。「使った日」の記録を始める前も、保存期間を過ぎたあとも数えられる */
+export const KEPT_WITH_NOTES: ReadonlySet<string> = new Set(['reads', 'likes', 'well_read_notes']);
+
 /** 公開から NOTE_FOLLOW_DAYS 日のうちに読んだ人の数の区切り */
 export const NOTE_READERS_BINS: readonly CountBin[] = [
   { min: 0, max: 0 },

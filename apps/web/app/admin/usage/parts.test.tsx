@@ -40,6 +40,7 @@ it('数字を押すと同じ期間のままその推移に替わり、期間を�
   expect(markup).toContain('href="/admin/usage/read?days=90"');
   expect(markup).toContain('href="/admin/usage/read?days=7&amp;trend=quests"');
   expect(markup).toContain('name="trend" value="quests"');
+  expect(html('days=90')).not.toContain('name="trend"');
   // ほかの画面にはない数字なので、移った先でははじめの数字の推移になる
   expect(markup).toContain('href="/admin/usage/write?days=90"');
 });

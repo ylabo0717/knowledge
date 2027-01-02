@@ -1,3 +1,4 @@
+import { USAGE_FOLLOW_DAYS } from '@knowledge/contract';
 import { useTranslations } from 'next-intl';
 import type { UsageSeries } from '../../../lib/api';
 import { forAdminPage, type serverApi } from '../../../lib/api-server';
@@ -9,8 +10,7 @@ import { EmptyState } from '../../empty-state';
 import { RateLines, StackedColumns } from './charts';
 import { type Choice, Panel, periodNames, Units } from './parts';
 
-/** 公開や確認のあと 7 日を追う数字は、追い終わった分だけを数えるよう、選んだ期間より 7 日前で数える */
-const FOLLOW_DAYS = 7;
+/** 公開や確認のあとを追う数字。追い終わった分だけを数えるよう、上の数字と同じく、選んだ期間をその日数だけ前へずらす */
 const FOLLOWED: readonly Trend[] = ['publish_checks', 'well_read_notes'];
 
 /** 上の数字と同じ範囲の推移を読む */
@@ -19,7 +19,7 @@ export async function readTrend(
   path: string,
   { trend, period: { from, to, unit } }: Choice,
 ): Promise<TrendData> {
-  const back = FOLLOWED.includes(trend) ? FOLLOW_DAYS : 0;
+  const back = FOLLOWED.includes(trend) ? USAGE_FOLLOW_DAYS : 0;
   const range = { from: shiftDay(from, -back), to: shiftDay(to, -back) };
   const metric = trend === 'read_notes' ? 'reads' : trend;
   return { range, series: await forAdminPage(path, api.usage.series({ metric, unit, ...range })) };
@@ -30,17 +30,15 @@ export interface TrendData {
   series: UsageSeries;
 }
 
-/** 上で選んだ数字の推移。数字と推移を別々に読み解かなくてよいよう、数え方と範囲はタイルとそろえる */
+/** 上で選んだ数字の推移。数字と推移を別々に読み解かなくてよいよう、範囲はタイルとそろえる。数え方もそろえるが、
+ * 全体と読むの人数だけは、いまは無効にした人の分、タイルのほうが少ないことがある */
 export function TrendPanel({ range, series, ...choice }: Choice & TrendData) {
   const t = useTranslations('UsageTrend');
-  const { rangeLabel, recordGap } = useUsageWords();
+  const { recordGap } = useUsageWords();
   const { trend } = choice;
   const gap = series.recordedSince === null ? undefined : recordGap(range, series.recordedSince);
   return (
-    <Panel
-      title={t('title', { name: t(`name.${trend}`) })}
-      note={t(`note.${trend}`, { range: rangeLabel(range) })}
-    >
+    <Panel title={t('title', { name: t(`name.${trend}`) })} note={t(`note.${trend}`)}>
       <Units {...choice} />
       {series.points.length === 0 ? (
         <EmptyState>{gap ?? t('empty')}</EmptyState>
@@ -58,8 +56,22 @@ function Chart({ trend, series }: { trend: Trend; series: UsageSeries }) {
   const t = useTranslations('UsageTrend');
   const tTable = useTranslations('UsageTable');
   const words = useUsageWords();
-  const name = t(`name.${trend}`);
+  const names = [t(`name.${trend}`)];
   const at = (i: number) => periodNames(words, series, i);
+  const bars = (values: (number | null)[], format?: (value: number) => string) => (
+    <StackedColumns
+      slim
+      names={names}
+      {...(format !== undefined && { format })}
+      columns={values.map((value, i) => ({ ...at(i), values: [value] }))}
+    />
+  );
+  const ratios = (points: { rate: number | null; of: number }[]) => (
+    <RateLines
+      names={names}
+      points={points.map(({ rate, of }, i) => ({ ...at(i), rates: [rate], of }))}
+    />
+  );
   const notes = (count: number) => t('notes', { count });
   switch (series.metric) {
     case 'active_users':
@@ -86,40 +98,25 @@ function Chart({ trend, series }: { trend: Trend; series: UsageSeries }) {
         />
       );
     case 'quests':
-      return (
-        <RateLines
-          names={[name]}
-          points={series.points.map(({ quests, found }, i) => ({
-            ...at(i),
-            rates: [quests === 0 ? null : found / quests],
-            of: quests,
-          }))}
-        />
+      return ratios(
+        series.points.map(({ quests, found }) => ({
+          rate: quests === 0 ? null : found / quests,
+          of: quests,
+        })),
       );
     case 'publish_checks':
     case 'well_read_notes':
-      return (
-        <RateLines
-          names={[name]}
-          points={series.points.map(({ value, of }, i) => ({
-            ...at(i),
-            rates: [value],
-            of: of ?? 0,
-          }))}
-        />
-      );
+      return ratios(series.points.map(({ value, of }) => ({ rate: value, of: of ?? 0 })));
     case 'reads':
-      return (
-        <StackedColumns
-          slim
-          names={[name]}
-          format={trend === 'reads' ? (count) => t('reads', { count }) : notes}
-          columns={series.points.map((p, i) => ({
-            ...at(i),
-            values: [trend === 'reads' ? p.reads : p.notes],
-          }))}
-        />
-      );
+      return trend === 'reads'
+        ? bars(
+            series.points.map((p) => p.reads),
+            (count) => t('reads', { count }),
+          )
+        : bars(
+            series.points.map((p) => p.notes),
+            notes,
+          );
     default: {
       const format = {
         readers: undefined,
@@ -128,16 +125,9 @@ function Chart({ trend, series }: { trend: Trend; series: UsageSeries }) {
         likes: (count: number) => t('likes', { count }),
         viewing_time: (seconds: number) => duration(seconds, tTable),
       }[series.metric];
-      return (
-        <StackedColumns
-          slim
-          names={[name]}
-          {...(format !== undefined && { format })}
-          columns={series.points.map(({ value }, i) => ({
-            ...at(i),
-            values: [value === null ? null : Math.round(value)],
-          }))}
-        />
+      return bars(
+        series.points.map(({ value }) => value && Math.round(value)),
+        format,
       );
     }
   }

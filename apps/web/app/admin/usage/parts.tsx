@@ -8,6 +8,7 @@ import { Input } from '../../../components/ui/input';
 import { segments } from '../../../components/ui/surface';
 import type { UsageSeries } from '../../../lib/api';
 import {
+  PAGE_TRENDS,
   type Period,
   partialReason,
   type Trend,
@@ -84,14 +85,14 @@ export function Tile({
   const label = t(`name.${trend}`);
   return (
     <div className="relative rounded-card border border-transparent bg-canvas px-4 py-3 hover:border-border-strong has-aria-[current=true]:border-accent">
-      <dt className="text-meta text-muted">
+      <dt className="text-meta text-muted [&_button]:relative [&_button]:z-10">
         <ItemName label={label} help={help}>
-          {/* 数字のどこを押しても選べるよう、リンクをタイルいっぱいに広げる。「?」はその上に出す */}
+          {/* リンクを ::after でタイル全体に広げ、フォーカスの枠も全体に出す。「?」のボタンは、その上に出さないと押せない */}
           <Link
             href={usagePath(page, { ...view, trend })}
             scroll={false}
             aria-current={trend === shown}
-            className="text-muted no-underline after:absolute after:inset-0 hover:no-underline aria-[current=true]:font-bold aria-[current=true]:text-accent"
+            className="text-muted no-underline outline-none after:absolute after:inset-0 after:rounded-card hover:no-underline focus-visible:after:outline-2 focus-visible:after:outline-accent aria-[current=true]:font-bold aria-[current=true]:text-accent"
           >
             {label}
           </Link>
@@ -125,7 +126,7 @@ export function UsageTop(choice: Choice) {
   );
 }
 
-/** 利用状況の画面を切り替える。選んだ期間と推移の単位は持ち越す */
+/** 利用状況の画面を切り替える。選んだ期間と推移の単位と、移った先にもある数字の推移は持ち越す */
 function Tabs({ page, view }: Choice) {
   const t = useTranslations('UsageParts');
   return (
@@ -189,7 +190,7 @@ function PeriodPicker({ page, view, period, today, trend }: Choice) {
       <details key={`${period.from} ${period.to}`} className="open:basis-full">
         <summary className="w-fit text-accent">{t('dates')}</summary>
         <Form action={page} scroll={false} className="mt-2 flex flex-wrap items-end gap-3">
-          <input type="hidden" name="trend" value={trend} />
+          {trend !== PAGE_TRENDS[page][0] && <input type="hidden" name="trend" value={trend} />}
           {(['from', 'to'] as const).map((name) => (
             <Field key={name}>
               <FieldLabel>{t(name)}</FieldLabel>

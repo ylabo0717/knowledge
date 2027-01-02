@@ -511,7 +511,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     await clear();
     const ownerId = await insertUser();
     const article = () => ({ id: id(), title: '題', ownerId, tags: ['社内'], characters: 1 });
-    const days = [{ day: '2026-12-10', reads: 2, likes: 0, seconds: [] }];
+    const days = [{ day: '2026-12-10', reads: 2, likes: 1, seconds: [] }];
     await insertArticle(article(), days);
     await insertArticle(article(), days, { visibility: 'private' });
     await insertArticle(article(), days, { deletedAt: noon('2026-12-11') });
@@ -523,6 +523,9 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     });
     expect(await stats.readCounts('week', range)).toEqual(
       new Map([['2026-12-07', { reads: 2, notes: 1, tags: [{ key: tagKey('社内'), reads: 2 }] }]]),
+    );
+    expect(await stats.tally('likes', 'week', range)).toEqual(
+      new Map([['2026-12-07', { count: 1, of: 0 }]]),
     );
   });
 

@@ -3799,8 +3799,9 @@ const USAGE_METRICS = {
     '使う頻度。weekly（WAU/MAU）は、期間の終わりまでの 28 日を 4 週に分けた週ごとの人数の平均を、28 日の人数で割ったもの。daily（DAU/MAU）は、平日だけで、1 日ごとの人数の平均を、平日に使った人数で割ったもの。記録が 28 日に満たなければ null',
   quests:
     '探しものの数（quests）と、見つかった数（found）。同じ人が 5 分以内に続けて探した分を 1 件とし、最後に結果を開けば見つかったとみなす',
-  reads: `記事が読まれた数（reads）と、読まれた記事の数（notes）、読まれた数のタグごとの内訳（tags）。同じ人が同じ記事を何度読んでも、初めて読んだ期間に 1 と数えるので（${READ_AGAIN}）、reads は期間を足し合わせられる。1 つの記事はそのすべてのタグに数えるので、タグを足しても全体にはならない`,
-  readers: '記事を読んだ人の数（value）。同じ人は期間ごとに 1 人。期間を足し合わせられない',
+  reads: `記事が読まれた数（reads）と、だれかに初めて読まれた記事の数（notes。前に読んだ人が読み直しただけの記事は含めない）、読まれた数のタグごとの内訳（tags）。同じ人が同じ記事を何度読んでも、初めて読んだ期間に 1 と数えるので（${READ_AGAIN}）、reads は期間を足し合わせられる。1 つの記事はそのすべてのタグに数えるので、タグを足しても全体にはならない`,
+  readers:
+    'ほかの人の記事を読んだ人の数（value）。いまは無効にした人も含む。同じ人は期間ごとに 1 人。期間を足し合わせられない',
   stumbled_readers:
     '読む・探す・反応する操作が思ったとおりに進まなかった人の数（value）。同じ人は期間ごとに 1 人。期間を足し合わせられない',
   published_notes: '新しく公開したノートの数（value）。公開し直しは数えない',
@@ -3818,6 +3819,9 @@ type UsageMetric = keyof typeof USAGE_METRICS;
 
 export const usageMetric = z.enum(Object.keys(USAGE_METRICS) as [UsageMetric, ...UsageMetric[]]);
 
+/** publish_checks と well_read_notes が、確認や公開のあと追う日数。終わった分だけを見るには、この日数だけ前の期間を頼む */
+export const USAGE_FOLLOW_DAYS = 7;
+
 /** GET /usage/metrics が返す指標の一覧 */
 export const usageMetricList = usageMetric.options.map((metric) => ({
   metric,
@@ -3826,7 +3830,7 @@ export const usageMetricList = usageMetric.options.map((metric) => ({
 
 /** 期間 1 つ */
 const usagePeriod = dayRange.extend({
-  /** false なら、まだ途中か、記録の一部が残っていない（recordsMissing）ので、ほかの期間とは比べられない */
+  /** false なら、まだ途中か（7 日を追う指標では、終わってから 7 日たっていないか）、記録の一部が残っていない（recordsMissing）ので、ほかの期間とは比べられない */
   complete: z.boolean(),
   /** 数えるのに要る記録のうち、はじめのほうが残っていない（recordedSince より前にかかる）か */
   recordsMissing: z.boolean(),
@@ -3908,7 +3912,7 @@ export const usageSeries = z.discriminatedUnion('metric', [
       usagePeriod.extend({
         /** 記事が読まれた数（usageContent の reads と同じ数え方）。期間を足し合わせられる */
         reads: z.number().int(),
-        /** 読まれた記事の数。期間を足し合わせられない */
+        /** だれかに初めて読まれた記事の数。期間を足し合わせられない */
         notes: z.number().int(),
         /** 公開中のタグごと。読まれなかったタグは含めない */
         tags: z.array(z.object({ tag: z.string(), reads: z.number().int() })),
@@ -7286,7 +7290,7 @@ export const contract = {
         method: 'GET',
         path: '/usage/series',
         summary: '利用の統計の推移',
-        description: `metric で選んだ指標を、期間ごとに古い順に返す。指標ごとの数え方は GET /usage/metrics で読む。from と to はそれぞれを含む期間に広げる。to を省けば今日まで、from を省けば日は 28 日、週は 12 週、月は 12 か月、年と年度は全期間。recordedSince より前と今日より後は返さない。まだ終わっていない期間（公開から 7 日を追う指標では、終わってから 7 日たっていない期間も）と、数えるのに要る記録が recordedSince より前にもかかる期間（recordsMissing が true）は complete が false で、ほかの期間より小さくて当然なので増えたとも減ったとも読まない。数は 10 分ごとに作り直す。${USAGE_READER}`,
+        description: `metric で選んだ指標を、期間ごとに古い順に返す。指標ごとの数え方は GET /usage/metrics で読む。from と to はそれぞれを含む期間に広げる。to を省けば今日まで、from を省けば日は 28 日、週は 12 週、月は 12 か月、年と年度は全期間。recordedSince（ノートに残る数の reads・likes・well_read_notes では、初めてノートを公開した日がそれより古ければその日）より前と今日より後は返さない。まだ終わっていない期間（公開や確認から 7 日を追う publish_checks と well_read_notes では、終わってから 7 日たっていない期間も）と、数えるのに要る記録が recordedSince より前にもかかる期間（recordsMissing が true）は complete が false で、ほかの期間より小さくて当然なので増えたとも減ったとも読まない。数は 10 分ごとに作り直す。${USAGE_READER}`,
         tags: ['usage'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

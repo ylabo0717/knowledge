@@ -221,7 +221,7 @@ oracleProperty({
   label: ({ page, trend }) => `${page} で ${trend ?? 'なし'}`,
   model: ({ page, trend }) => {
     const shown = PAGE_TRENDS[page].some((value) => value === trend) ? trend : PAGE_TRENDS[page][0];
-    return { shown, reopened: shown, moved: shown };
+    return { shown, reopened: shown, back: shown, forward: shown };
   },
   driver: ({ page, trend }, observe) => {
     const view = usageView(trend === undefined ? {} : { trend });
@@ -230,23 +230,48 @@ oracleProperty({
         page,
         usageView(Object.fromEntries(new URL(path, 'https://k.example.com').searchParams)),
       );
-    const { previous } = usagePeriod(view, { today: dayOf(1), recordedSince: dayOf(-400) });
+    // 終わりの日を昨日より前にして、前にも後にも動けるようにする
+    const { previous, next } = usagePeriod(
+      { ...view, days: 28, to: dayOf(-60) },
+      { today: dayOf(1), recordedSince: dayOf(-400) },
+    );
     observe('推移', {
       shown: trendOn(page, view),
       reopened: reopen(usagePath(page, view)),
-      moved: previous && reopen(usagePath(page, previous)),
+      back: previous && reopen(usagePath(page, previous)),
+      forward: next && reopen(usagePath(page, next)),
     });
   },
   check: (_, trace, expected) => differs('推移', 'trend', trace[0]?.value, expected) ?? pass,
   calibrations: [
     {
-      name: '動くと、はじめの数字に戻る',
+      name: '前へ動くと、はじめの数字に戻る',
       history: { enumerated: 1 },
       law: 'trend',
       corrupt: (trace) =>
         trace.map(({ checkpoint, value }) => ({
           checkpoint,
-          value: { ...(value as object), moved: 'active_users' },
+          value: { ...(value as object), back: 'active_users' },
+        })),
+    },
+    {
+      name: '次へ動くと、はじめの数字に戻る',
+      history: { enumerated: 1 },
+      law: 'trend',
+      corrupt: (trace) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: { ...(value as object), forward: 'active_users' },
+        })),
+    },
+    {
+      name: 'その画面にない数字の推移を出す',
+      history: { enumerated: trends.indexOf('likes') },
+      law: 'trend',
+      corrupt: (trace) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: { ...(value as object), shown: 'likes' },
         })),
     },
     {

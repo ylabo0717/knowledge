@@ -14,6 +14,7 @@ import {
   FOLLOW_WEEKS,
   inBin,
   isReadingStumble,
+  KEPT_WITH_NOTES,
   lastDays,
   laterDay,
   monthStart,
@@ -73,8 +74,8 @@ export type UsagePoint<T> = DayRange & { complete: boolean; recordsMissing: bool
 export type UsageSeries = {
   unit: UsageUnit;
   /**
-   * 残っている記録のいちばん古い日（記録を始めた日か、保存期間の始まり）。reads では、初めてノートを見せた日がそれより
-   * 古ければその日。これより前の期間は返さない。まだ何も記録がなければ null
+   * 残っている記録のいちばん古い日（記録を始めた日か、保存期間の始まり）。KEPT_WITH_NOTES の指標では、初めてノートを見せた日が
+   * それより古ければその日。これより前の期間は返さない。まだ何も記録がなければ null
    */
   recordedSince: string | null;
   /** 続けて前と後の期間を読むときの to。前の記録がないか、後の期間がまだ来ていなければ null */
@@ -152,8 +153,7 @@ export async function getUsageSeries(
   const today = tokyoDay(deps.clock.now());
   const since = [
     (await deps.stats.activeRange())?.from,
-    // 読まれた数はノートと一緒に残るので、「使った日」の記録を始める前も、保存期間を過ぎたあとも数えられる
-    metric === 'reads' ? await deps.stats.firstSharedDay() : null,
+    KEPT_WITH_NOTES.has(metric) ? await deps.stats.firstSharedDay() : null,
   ].filter((day) => day != null);
   const recordedSince = since.toSorted()[0] ?? null;
   const none = { unit, recordedSince, previousTo: null, nextTo: null };
@@ -252,13 +252,8 @@ export async function getUsageSeries(
       points: periods.map((period) => {
         const { count, of } = counts.get(period.from) ?? { count: 0, of: 0 };
         const value = !divided ? count : of === 0 ? null : count / of;
-        return point(
-          period,
-          { value, of: divided ? of : null },
-          {
-            ...(followed && { countedTo: shiftDay(period.to, NOTE_FOLLOW_DAYS) }),
-          },
-        );
+        const countedTo = followed ? shiftDay(period.to, NOTE_FOLLOW_DAYS) : period.to;
+        return point(period, { value, of: divided ? of : null }, { countedTo });
       }),
     };
   }

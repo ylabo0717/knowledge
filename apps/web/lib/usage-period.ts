@@ -28,7 +28,10 @@ const DEFAULT_DAYS = 28;
 export type PeriodChoice =
   { days: PeriodDays; to?: string } | { days: 'all' } | { from: string; to?: string };
 
-/** 期間を選び直しても変えないもの。unit を省けば、期間の長さに合う単位。trend を省けば、その画面のはじめの数字の推移 */
+/**
+ * 期間を前後に動かしても変えないもの。unit を省けば期間の長さに合う単位で、長さや日付を選び直すと省いたものに戻す。
+ * trend を省けば、その画面のはじめの数字の推移
+ */
 interface ChartChoice {
   unit?: UsageUnit;
   trend?: Trend;
