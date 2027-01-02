@@ -145,6 +145,9 @@ const FEATURE_USES: Record<UsageFeature, SQL> = {
   ai: sql`select author_id, created_at from note_revisions where author_type = 'agent'`,
 };
 
+/** 使ったとみなす記録。つまずきと公開の確認だけでは、使ったことにしない */
+const USING = sql`kind in ('visit', 'search', 'search_open', 'note_open')`;
+
 const minutes = (n: number) => sql`${n} * interval '1 minute'`;
 
 /**
@@ -160,7 +163,8 @@ const visits = ({ from, to }: DayRange) => sql`(
         range between ${minutes(VISIT_GAP_MINUTES)} preceding
           and ${minutes(VISIT_SETTLE_MINUTES)} preceding) > 0 as continued
     from usage_events
-    where user_id is not null and channel = 'web' and day between ${from}::date - 1 and ${to}::date
+    where user_id is not null and channel = 'web' and ${USING}
+      and day between ${from}::date - 1 and ${to}::date
   ) e
   where kind = 'visit' and day >= ${from}::date
     and (source <> 'direct' or (reopened is not true and not continued))
@@ -273,8 +277,7 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
           from note_views where day between ${from} and ${to}
           union all
           select user_id, day, 0, 0, 0, 0, null from usage_events
-          where day between ${from} and ${to} and user_id is not null
-            and kind in ('visit', 'search', 'search_open', 'note_open')
+          where day between ${from} and ${to} and user_id is not null and ${USING}
           union all
           select user_id, day, 0, 0, 1, (outcome in ('direct', 'retried'))::int, null
           from ${quests({ from, to })} q

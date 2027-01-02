@@ -177,6 +177,7 @@ export class MemoryUsageStatsRepository implements UsageStatsRepository {
   async deleteActiveDaysBefore(day: string): Promise<number> {
     const { activeDays } = this.facts;
     this.facts.activeDays = activeDays.filter((d) => d.day >= day);
+    this.facts.visits = this.facts.visits.filter((v) => v.day >= day);
     return activeDays.length - this.facts.activeDays.length;
   }
 

@@ -637,6 +637,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     });
 
     it('開いた回数をきっかけごとに数える。前の操作から 30 分以内に開き直した分は、メールとほかのサイトからのものだけ数える', async () => {
+      const me = id();
       const visit = (userId: string, from: string, at: string) => ({
         ...opened(userId, at.slice(0, 10), from),
         ...{ kind: 'visit' as const, seconds: null, createdAt: new Date(`${at}+09:00`) },
@@ -645,6 +646,9 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         ...opened(userId, day, 'mine'),
         ...{ channel, createdAt: new Date(`${at}+09:00`) },
       });
+      const wrote = (kind: 'publish_check' | 'stumble', at: string) => ({
+        ...{ ...read(me, at), kind, seconds: null },
+      });
       const counted = async (events: (typeof schema.usageEvents.$inferInsert)[]) => {
         await clear();
         await testDb.db.insert(schema.usageEvents).values(events);
@@ -652,7 +656,6 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         const rows = (await activeDays()).filter((d) => d.day === day);
         return rows.map((d) => [d.directVisits, d.mailVisits, d.linkVisits]);
       };
-      const me = id();
       // 30 分ちょうどは続き、30 分を超えたら別の回
       expect(
         await counted([
@@ -669,6 +672,16 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
           visit(me, 'direct', `${day}T09:50:00`),
         ]),
       ).toEqual([[1, 0, 0]]);
+      // 開く・検索する以外の記録は、続けて使っているとみなさない
+      for (const kind of ['publish_check', 'stumble'] as const) {
+        expect(
+          await counted([
+            visit(me, 'direct', `${day}T09:00:00`),
+            wrote(kind, `${day}T09:40:00`),
+            visit(me, 'direct', `${day}T09:50:00`),
+          ]),
+        ).toEqual([[2, 0, 0]]);
+      }
       const [a, b] = [id(), id()];
       expect(
         await counted([

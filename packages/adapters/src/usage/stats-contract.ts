@@ -96,9 +96,15 @@ export function describeUsageStatsRepository(name: string, create: CreateUsageSt
       const stats = await create(
         facts({
           activeDays: [...used(alice, '2026-11-01', '2026-11-02'), ...used(bob, '2026-10-31')],
+          visits: [
+            { userId: alice, day: '2026-11-01', from: 'direct', count: 1 },
+            { userId: alice, day: '2026-11-02', from: 'mail', count: 1 },
+          ],
         }),
       );
+      expect(await stats.firstVisitDay()).toBe('2026-11-01');
       expect(await stats.deleteActiveDaysBefore('2026-11-02')).toBe(2);
+      expect(await stats.firstVisitDay()).toBe('2026-11-02');
       expect(await stats.activeRange()).toEqual({ from: '2026-11-02', to: '2026-11-02' });
       expect(await stats.deleteActiveDaysBefore('2026-11-02')).toBe(0);
     });
