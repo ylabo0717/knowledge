@@ -8,6 +8,9 @@ import { fakeKnowledge, lifeline, reviewerPc } from './testing/ai-review-world';
  * 連携プログラムの中身（public/ai-review/review.mjs）を、knowledge と CLI の代わりにつないで動かす。
  * 起動のしかたと Native Messaging は ai-review-install.test.ts、CLI の出力の読み方は ai-review-agents.oracle.test.ts で確かめる
  */
+/** 送り直すまでは待たない */
+vi.mock('node:timers/promises', () => ({ setTimeout: async () => {} }));
+
 const script = '../public/ai-review/review.mjs';
 const {
   answer,
@@ -45,6 +48,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   for (const close of closers.splice(0)) await close();
+  vi.unstubAllEnvs();
   // 依頼のフォルダーには、ログインの写しがある。どう終わっても残さない
   expect(readdirSync(pc.temp)).toEqual([]);
   pc.remove();
@@ -147,6 +151,16 @@ describe('道具と利用者の設定を渡さない', () => {
     expect(args).toEqual(
       expect.arrayContaining(['--safe-mode', '--strict-mcp-config', '--no-session-persistence']),
     );
+  });
+
+  it('Codex CLI のログインがファイルになければ、OS の保管場所から探せるように、いつもの置き場所で動かす', async () => {
+    // 保管場所のログインは、置き場所の道で引く。別の置き場所からは見つからない
+    vi.stubEnv('CODEX_HOME', join(pc.env.HOME, 'codex の設定'));
+    pc.addCli('codex', `console.log('{"models":[]}');`);
+    await review((await knowledge({ ...manuscript, agent: 'codex' })).origin);
+    const run = pc.runs().at(-1);
+    expect(run?.env.CODEX_HOME).toBe(join(pc.env.HOME, 'codex の設定'));
+    expect(run?.args).toContain('cli_auth_credentials_store="auto"');
   });
 
   it('Codex CLI は、ログインだけを置いた場所で動かし、モデルの一覧から道具を除く', async () => {
@@ -311,6 +325,21 @@ describe('knowledge とのやりとり', () => {
     expect(server.results()).toEqual([reviewed, reviewed]);
     expect(pc.runs()).toHaveLength(1);
   });
+
+  it.each([502, 503])(
+    'knowledge が入れ替えの間に %s を返しても、待った結果を送り直す',
+    async (status) => {
+      pc.addCli('claude', claudeAnswers);
+      let down = 2;
+      const server = await knowledge(manuscript, ({ path }, response) => {
+        if (!path.endsWith('/result') || down === 0) return false;
+        down -= 1;
+        return response.writeHead(status).end();
+      });
+      expect(await review(server.origin)).toEqual({ ok: true });
+      expect(server.results()).toEqual([reviewed, reviewed, reviewed]);
+    },
+  );
 
   it('結果の形を断られたら、読めなかったことにして依頼を終える', async () => {
     pc.addCli('claude', claudeAnswers);

@@ -4,6 +4,7 @@
 // 中の指示に従ったとしても、できることを「文を返す」だけにしておく。
 // 利用者の設定（指示ファイル・フック・スキル・MCP）も読ませない。ログインだけを使う。
 // 引数のうち、外すと何が戻るかは、CLI の版で変わる。版を上げて確かめるときは、モデルの API の代わりになるサーバーに要求を送らせ、tools が空かを見る
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -81,6 +82,8 @@ ${text}
 `;
 }
 
+/** API が保存できない文字（NUL と、途中で切れた絵文字など）。1 文字でも入っていると、結果の全体を断られる */
+const UNSTORABLE = /[\0\p{Surrogate}]/gu;
 /** 文字の向きを変える文字。API は、書き手が読み違えないよう、これを含む文を断る */
 const DIRECTION_MARKS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
 /** 見える文字が 1 つ以上ある（API と同じ） */
@@ -89,7 +92,7 @@ const VISIBLE = /[^\s\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u;
 /** 先頭から max まで。絵文字などの 2 つで 1 文字になるものの間では切らない */
 const cut = (text, max) => text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
 const note = (text) => {
-  const clean = text.replace(DIRECTION_MARKS, '').trim();
+  const clean = text.replace(UNSTORABLE, '').replace(DIRECTION_MARKS, '').trim();
   if (!VISIBLE.test(clean)) return null;
   return clean.length > NOTE_MAX ? `${cut(clean, NOTE_MAX - 1)}…` : clean;
 };
@@ -101,15 +104,19 @@ function itemOf(value) {
   if (typeof reason !== 'string' || ![original, replacement, evidence].every(isText)) return null;
   const why = note(reason);
   if (why === null) return null;
-  const from = VISIBLE.test(original ?? '') ? original : null;
+  // 保存できない文字は、原稿にはない。除いた文は原稿のとおりではないので、置き換えにはしない
+  const quoted = original?.replace(UNSTORABLE, '') ?? '';
+  const from = VISIBLE.test(quoted) ? quoted : null;
   const to = VISIBLE.test(replacement ?? '') ? replacement : null;
   // 直す文を切り詰めると、別の文の置き換えになる。長すぎるか、API が断る文字を入れる案は、置き換えずに読んでもらう指摘にする
   const replaceable =
     from !== null &&
+    from === original &&
     to !== null &&
     from !== to &&
     from.length <= TEXT_MAX &&
     to.length <= TEXT_MAX &&
+    to.search(UNSTORABLE) === -1 &&
     to.search(DIRECTION_MARKS) === -1;
   return {
     original: from && cut(from, TEXT_MAX),
@@ -175,7 +182,11 @@ export const AGENTS = {
       };
     },
     read({ code, stdout }) {
-      const answer = jsonIn(stdout);
+      // 途中の出力も出す設定（verbose）の人には、知らせをすべて並べた配列で書く。引数では切れない
+      const written = parse(stdout);
+      const answer = Array.isArray(written)
+        ? written.findLast(({ type }) => type === 'result')
+        : jsonIn(stdout);
       if (!answer) return failed(code === 0 ? 'invalid_output' : 'failed');
       if (!answer.is_error) return reviewed(answer.structured_output);
       const { api_error: error, api_error_status: status, subtype, result = '' } = answer;
@@ -196,14 +207,16 @@ export const AGENTS = {
       // 写しにすると、codex が更新したログインが元に戻らず、次からログインできなくなるので、リンクにする（ハードリンクには書き戻さない）
       const home = join(folder, 'codex-home');
       await mkdir(home);
-      const linked = await symlink(
-        join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'auth.json'),
-        join(home, 'auth.json'),
-      ).then(
-        () => true,
-        // Windows では、開発者モードでないとリンクを作れない。ログインを使うほうを選び、いつもの置き場所で動かす（AGENTS.md だけは読まれる）
-        () => false,
-      );
+      const login = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'auth.json');
+      const inFile = existsSync(login);
+      // リンクを作れないのは、開発者モードでない Windows。ファイルがなければ、ログインは OS の保管場所にあり、いつもの置き場所の道で引く。
+      // どちらも、ログインを使うほうを選び、いつもの置き場所で動かす（AGENTS.md だけは読まれる）
+      const linked =
+        inFile &&
+        (await symlink(login, join(home, 'auth.json')).then(
+          () => true,
+          () => false,
+        ));
       const env = linked ? { CODEX_HOME: home } : {};
       const [schema, models] = [join(folder, 'schema.json'), join(folder, 'models.json')];
       await writeFile(schema, JSON.stringify(SCHEMA));
@@ -244,6 +257,8 @@ export const AGENTS = {
           ...['--web-search', 'disabled'],
           ...config('tools.experimental_request_user_input.enabled', false),
           ...config('skills.include_instructions', false),
+          // 利用者の設定を読まないので、保管場所も探すように伝える。ファイルにあるときに付けると、更新したログインを保管場所に移してしまう
+          ...(inFile ? [] : config('cli_auth_credentials_store', 'auto')),
           ...config('model_catalog_json', models),
           ...['--output-schema', schema],
           '-',
@@ -264,7 +279,10 @@ export const AGENTS = {
         return failed('signed_out');
       }
       if (
-        /usage limit|quota exceeded|out of credits|credit limit|spend cap|upgrade to/i.test(reason)
+        // 「upgrade to」だけでは、CLI を新しくするよう求める文にも当たる
+        /usage limit|quota exceeded|out of credits|credit limit|spend cap|your ChatGPT plan/i.test(
+          reason,
+        )
       ) {
         return failed('usage_limit');
       }

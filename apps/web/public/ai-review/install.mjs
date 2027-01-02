@@ -28,6 +28,16 @@ const PARTS = [
   'review.mjs',
 ];
 
+/** 覚えておく環境変数。CLI と、その設定の置き場所と、外へのつなぎ方。API キーのような秘密は、ファイルに写さない */
+const VARIABLES = [
+  'PATH',
+  'CLAUDE_CONFIG_DIR',
+  'CODEX_HOME',
+  'COPILOT_HOME',
+  ...['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy'],
+  'NODE_EXTRA_CA_CERTS',
+];
+
 // import.meta.dirname のない古い Node.js でも、下の版の確認まで進めるようにする
 const source = dirname(fileURLToPath(import.meta.url));
 const read = (path) => JSON.parse(readFileSync(path, 'utf8'));
@@ -88,10 +98,13 @@ const config = {
   // 別の knowledge の ZIP で動かしたら、前の knowledge も使えるまま足す
   origins: [...new Set([...before, ...origins])],
   locale,
-  path: process.env.PATH,
+  env: Object.fromEntries(
+    VARIABLES.flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : [])),
+  ),
 };
 const written = [
-  { path: installed, text: JSON.stringify(config, null, 2) },
+  // プロキシーの URL には、パスワードが入ることがある
+  { path: installed, text: JSON.stringify(config, null, 2), mode: 0o600 },
   { path: manifest, text: JSON.stringify({ ...read(manifest), key }, null, 2) },
   { path: join(home, 'extension', 'config.json'), text: JSON.stringify({ locale }) },
   ...files,

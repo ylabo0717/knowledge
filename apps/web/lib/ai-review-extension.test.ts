@@ -123,6 +123,17 @@ describe('頼みの中継', () => {
     expect(chrome.asked.filter((one) => one === '切った')).toHaveLength(1);
   });
 
+  it('使うのをやめたあとでも、動いているレビューは止められる', async () => {
+    chrome = browser(() => undefined);
+    chrome.allow(`${site}/*`);
+    await load();
+    const asked = chrome.ask({ type: 'review', reviewId: 'r1', secret: 's' });
+    await settled();
+    chrome.allow();
+    expect(await chrome.ask({ type: 'stop', reviewId: 'r1' })).toEqual({ ok: true });
+    expect(await asked).toEqual({ ok: true });
+  });
+
   it('CLI の一覧には、拡張の画面で選んだ AI を添える', async () => {
     expect(await chrome.ask({ type: 'agents' })).toEqual({ ...answers, preferred: 'codex' });
   });

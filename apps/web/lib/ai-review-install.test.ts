@@ -124,6 +124,26 @@ it('入れると、ブラウザーから起動でき、入れたときの PATH �
   });
 });
 
+it('CLI の設定の置き場所とプロキシーも、入れたときのものを使う。API キーは写さない', async () => {
+  const given = { CLAUDE_CONFIG_DIR: '/設定', HTTPS_PROXY: 'http://proxy.example:8080' };
+  pc.addCli('claude', '');
+  const server = await fakeKnowledge({
+    agent: 'claude_code',
+    focus: [],
+    instruction: null,
+    text: '本文',
+  });
+  closers.push(server.close);
+  const folder = await unpacked(server.origin);
+  Object.assign(pc.env, given, { ANTHROPIC_API_KEY: 'sk-secret' });
+  run(folder);
+  const ask = { type: 'review', reviewId: 'r1', secret: 's1' };
+  await connect({ protocol: 1, origin: server.origin, ask }).answer;
+  expect(pc.runs()[0]?.env).toMatchObject(given);
+  expect(JSON.stringify(placed())).not.toContain('sk-secret');
+  expect(statSync(join(home(), 'config.json')).mode % 0o1000).toBe(0o600);
+});
+
 it('レビューの間にブラウザーが終わったら、CLI を止めて、そのことを knowledge に届けて終わる', async () => {
   const line = await lifeline(2);
   closers.push(line.close);

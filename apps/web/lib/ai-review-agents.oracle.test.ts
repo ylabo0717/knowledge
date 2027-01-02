@@ -12,9 +12,21 @@ const { AGENTS }: { AGENTS: Record<Agent, { read(output: Output): unknown }> } =
 );
 
 // 配ったものは契約を読み込めないので、写しがずれたらここで落とす
+it('Claude Code で途中の出力も出す設定にしていても、答えを読む', () => {
+  const stdout = JSON.stringify([
+    { type: 'system', subtype: 'init' },
+    { type: 'result', is_error: false, structured_output: { items: [item] } },
+  ]);
+  expect(AGENTS.claude_code.read({ code: 0, stdout, stderr: '' })).toEqual(found(item));
+});
+
 it('頼める AI は、契約にあるものと同じ', () => {
   expect(Object.keys(AGENTS)).toEqual(reviewAgent.options);
 });
+
+/** API が受け取る結果か。どの文字列も、保存できない文字があれば断る（apps/api の storableInput） */
+const accepted = (sent: unknown) =>
+  reviewResult.safeParse(sent).success && !/\\u0000|\\ud[89a-f]/.test(JSON.stringify(sent));
 
 const line = (value: unknown) => `${JSON.stringify(value)}\n`;
 
@@ -137,6 +149,19 @@ const ANSWERS: Record<string, { answer: unknown; sent: unknown }> = {
     answer: { items: [{ ...item, original: '} {"items":[', replacement: '```' }] },
     sent: found({ ...item, original: '} {"items":[', replacement: '```' }),
   },
+  // API が要求ごと断る文字
+  '理由と根拠に NUL と途中で切れた絵文字': {
+    answer: { items: [{ ...item, reason: '理\0由\uD83D', evidence: '根\uDE00拠' }] },
+    sent: found({ ...item, reason: '理由', evidence: '根拠' }),
+  },
+  入れる文に途中で切れた絵文字: {
+    answer: { items: [item, { ...item, replacement: '誤字\uD83D' }] },
+    sent: found(item, remark),
+  },
+  直す文に途中で切れた絵文字: {
+    answer: { items: [{ ...item, original: '誤時\uD83D' }] },
+    sent: found({ ...remark, original: '誤時' }),
+  },
   // ここから、全体を読めなかったことにするもの
   '1 件だけ理由がない': { answer: { items: [item, { ...item, reason: null }] }, sent: invalid },
   理由が見えない文字だけ: { answer: { items: [{ ...item, reason: `${RTL} ` }] }, sent: invalid },
@@ -176,7 +201,7 @@ oracleProperty({
   },
   check: (_, trace, expected) =>
     differs('結果', '届ける結果', trace[0]?.value, expected) ??
-    differs('結果', 'API が受け取る形', reviewResult.safeParse(trace[0]?.value).success, true) ??
+    differs('結果', 'API が受け取る形', accepted(trace[0]?.value), true) ??
     pass,
   calibrations: [
     {
@@ -194,6 +219,10 @@ const codex = (message: string) =>
   line({ type: 'turn.failed', error: { message } });
 const copilot = (data: object) =>
   line({ type: 'session.error', data }) + line({ type: 'result', exitCode: 1 });
+
+/** 途中の出力も出す設定（verbose）の人の claude は、1 つの結果の代わりに、知らせをすべて並べた配列を書く */
+const verbose = (result: string) =>
+  JSON.stringify([{ type: 'system', subtype: 'init' }, JSON.parse(result)]);
 
 /** 失敗した CLI の出力。code を書かないものは 1 で終わる */
 const FAILURES: Record<
@@ -219,6 +248,10 @@ const FAILURES: Record<
     'claude ログインのやり直し': {
       agent: 'claude_code',
       stdout: claude({ api_error_status: 403, result: 'OAuth token revoked · Please run /login' }),
+    },
+    'claude 途中の出力も出す設定': {
+      agent: 'claude_code',
+      stdout: verbose(claude({ api_error: 'no_credential', result: '' })),
     },
     'codex ログインなし': {
       agent: 'codex',
@@ -315,6 +348,12 @@ const FAILURES: Record<
     // 0 で終わっても、失敗を書いていれば成功にしない
     'codex 0 で終わる失敗': { agent: 'codex', code: 0, stdout: codex('stream disconnected') },
     'codex 知らない引数': { agent: 'codex', stderr: 'Error: Unknown feature flag: view_image' },
+    'codex 古い CLI': {
+      agent: 'codex',
+      stdout: codex(
+        'The model requires a newer version of Codex. Please upgrade to the latest CLI.',
+      ),
+    },
     'copilot 通信の失敗': {
       agent: 'copilot',
       stderr:

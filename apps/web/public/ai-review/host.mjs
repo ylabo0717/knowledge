@@ -23,8 +23,8 @@ async function receive() {
 }
 
 const config = JSON.parse(readFileSync(join(import.meta.dirname, 'config.json'), 'utf8'));
-// 画面から起動した Chrome の PATH には、CLI も Node.js もないことが多い。入れたときの PATH で探す
-process.env.PATH = config.path;
+// 画面から起動した Chrome には、シェルの設定が届かない。PATH に CLI も Node.js もないことが多いので、入れたときのものを使う
+Object.assign(process.env, config.env);
 
 // 組織の認証局で出した証明書は、OS には入っていても、Node.js は既定では信用しない。古い Node.js にはこの口がない
 if (tls.setDefaultCACertificates) {
@@ -35,20 +35,14 @@ if (tls.setDefaultCACertificates) {
 
 const message = await receive();
 // 標準入力が閉じたら、ブラウザーが終わったか、拡張が止まった。CLI だけを残さない
-const gone = new AbortController();
-process.stdin.on('end', () => gone.abort());
+const stopper = new AbortController();
+process.stdin.on('end', () => stopper.abort());
 // PC を終わらせるときも、一時フォルダーに写したログインの記録を残さない
-process.on('SIGTERM', () => gone.abort());
+process.on('SIGTERM', () => stopper.abort());
+// AbortSignal.timeout と any の組み合わせは、古い Node.js 22 では回収されて、止まらないことがある
+setTimeout(() => stopper.abort(new DOMException('', 'TimeoutError')), TIME_LIMIT_MS);
 process.stdin.resume();
-const reply = Buffer.from(
-  JSON.stringify(
-    await answer(
-      message,
-      config,
-      AbortSignal.any([gone.signal, AbortSignal.timeout(TIME_LIMIT_MS)]),
-    ),
-  ),
-);
+const reply = Buffer.from(JSON.stringify(await answer(message, config, stopper.signal)));
 const length = Buffer.alloc(4);
 length.writeUInt32LE(reply.length);
 // 読む側がいなくなっていても、結果は knowledge に届けてある

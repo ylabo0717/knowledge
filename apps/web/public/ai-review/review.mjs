@@ -9,8 +9,8 @@ import { AGENTS, promptFor } from './agents.mjs';
 import { find, run } from './cli.mjs';
 import { isSite, PROTOCOL } from './extension/shared.mjs';
 
-/** knowledge に届かなかったときに、もう一度送る回数。待った結果を、一時の切断で捨てない */
-const ATTEMPTS = 3;
+/** knowledge が受け取れなかったときに、次に送るまで待つ時間。待った結果を、一時の切断や、knowledge を新しくする間の停止で捨てない */
+const WAITS_MS = [1_000, 5_000, 15_000, 30_000];
 
 const trouble = (kind) => ({ ok: false, trouble: kind });
 
@@ -48,15 +48,13 @@ async function review(origin, { reviewId, secret }, signal) {
       redirect: 'manual',
     });
   const deliver = async (result) => {
-    for (let attempt = 1; ; attempt += 1) {
-      try {
-        // 応答だけが届かずに送り直しても、knowledge は先の結果を変えない
-        return await call('result', result);
-      } catch (error) {
-        if (attempt === ATTEMPTS) throw error;
-        await sleep(1000);
-      }
+    // 応答だけが届かずに送り直しても、knowledge は先の結果を変えない
+    for (const wait of WAITS_MS) {
+      const answer = await call('result', result).catch(() => null);
+      if (answer !== null && answer.status < 500) return answer;
+      await sleep(wait);
     }
+    return call('result', result);
   };
   // 取り消したか期限が切れた依頼。どうなったかは knowledge が知っているので、画面には「済んだ」と答えて読み直してもらう
   const settled = ({ ok, status }) =>

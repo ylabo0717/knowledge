@@ -31,16 +31,17 @@ const running = new Map();
 
 async function answer(ask, sender) {
   const origin = siteOf(sender, chrome.runtime.id);
+  // 使うのをやめたあとでも、動いているものは止められるようにする。止められるのは、そのサイトが頼んだものだけ
+  const review = `${origin} ${ask.reviewId}`;
+  if (origin !== null && ask.type === 'stop') {
+    running.get(review)?.abort();
+    return { ok: true };
+  }
   // 許しをやめたあとも、開いたままのページには content.js が残っている
   const permitted =
     origin !== null && (await chrome.permissions.contains({ origins: [patternOf(origin)] }));
   if (!permitted) return { ok: false, trouble: 'origin_refused' };
   if (ask.type === 'hello') return { ok: true, protocol: PROTOCOL };
-  const review = `${origin} ${ask.reviewId}`;
-  if (ask.type === 'stop') {
-    running.get(review)?.abort();
-    return { ok: true };
-  }
   const stopper = new AbortController();
   if (ask.type === 'review') running.set(review, stopper);
   const given = await askHost(origin, ask, stopper.signal);
