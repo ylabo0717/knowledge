@@ -3518,7 +3518,7 @@
     "open": "Transfer notes",
     "label": "Transfer {displayName} (@{handle})'s notes",
     "title": "Who should be the new owner of {displayName} (@{handle})'s notes?",
-    "description": "Select the items to transfer. Selecting a book does not select its chapters. Private, unpublished and trashed notes and private books are excluded. The new owner can edit notes and change who can read them. Unpublished changes and past versions that the new owner couldn't already see stay with the original owner. They won’t be notified. You can’t undo the transfer all at once. Changes appear in the audit log.",
+    "description": "Select the items to transfer. Selecting a book does not select its chapters. Private, unpublished and trashed notes and private books are excluded. The new owner can edit notes and change who can read them. Unpublished changes and past versions that the new owner couldn’t already see stay with the original owner. The new owner won’t be notified. You can’t undo the transfer all at once. Changes appear in the audit log.",
     "recipient": "New owner",
     "placeholder": "Search for the new owner by name or username",
     "chooseMe": "Choose myself",
