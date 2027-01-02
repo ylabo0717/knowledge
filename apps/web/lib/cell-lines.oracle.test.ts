@@ -47,6 +47,7 @@ const forms: Record<string, Inside> = {
   用語と説明: ['<dl><dt>山田</dt><dd>佐藤</dd></dl>', ['山田', '佐藤']],
   区切り線: ['山田<hr>佐藤', ['山田', '佐藤']],
   '1 つの段落': ['<p>山田</p>', ['山田']],
+  折り返した段落: ['<p>山田の\n  <span>名前\n</span>と組</p>', ['山田の名前と組']],
   記号の行: ['<p>$5 [[題]]</p><p>6$ @sato</p>', ['$5 [[題]]', '6$ @sato']],
   空のセル: ['<p></p>', ['']],
   複数行のコード: ['<pre>山田\n佐藤\n</pre>', ['山田', '佐藤']],
@@ -76,6 +77,7 @@ const tables: Record<string, { rows: string[][]; only?: string }> = {
   '1 行だけ': { rows: [[CELL, OTHER]], only: '升目' },
   '1 列だけ': { rows: [[OTHER], [CELL]], only: '升目' },
   '1 つだけ': { rows: [[CELL]], only: '升目' },
+  '横に結合した 1 つだけ': { rows: [[CELL]], only: '升目' },
 };
 const fill = <T>(rows: string[][], cell: T, other: T, rest: (text: string) => T): T[][] =>
   rows.map((row) =>
@@ -159,7 +161,7 @@ oracleProperty({
   ),
   label: ({ inside, other, table, where }) => `${where}に${table}（${inside}、ほかは${other}）`,
   model: ({ html, lines, otherHtml, other, table, rows, where }) => {
-    if (table === '1 つだけ') return null;
+    if (rows.flat().length === 1) return null;
     const otherLines = { 文字: ['朝'], 改行: ['朝', '夕'], 下付き: ['H_(2)O'] }[other] ?? [];
     const filled = fill<Lines>(rows, lines, otherLines, (text): Lines => [text]);
     const merged = table === '縦に結合した行';
@@ -170,7 +172,8 @@ oracleProperty({
     return { offered: lost || lines.length === 1, marks: 0, rows: shown };
   },
   driver: async ({ html, lines, otherHtml, table, rows, where }, observe) => {
-    const span = table === '縦に結合した行' ? ' rowspan="2"' : '';
+    const span =
+      { 縦に結合した行: ' rowspan="2"', '横に結合した 1 つだけ': ' colspan="2"' }[table] ?? '';
     const cells = fill(
       rows,
       `<td${span}>${html}</td>`,

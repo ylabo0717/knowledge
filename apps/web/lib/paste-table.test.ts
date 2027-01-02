@@ -185,3 +185,27 @@ it('1 行だけの表のセルの中の改行を、行の区切りと間違え�
 it('段落を持つセルが 1 つだけなら、升目の値を置き換えず、いつもの貼り付けに任せる', () => {
   expect(pastedCells('一\n二', '<table><tr><td><p>一</p><p>二</p></td></tr></table>')).toBeNull();
 });
+
+it('結合したセルを 1 つだけ貼っても、右隣のセルを空にせず、いつもの貼り付けに任せる', () => {
+  const html = (cell: string) => `<table><tr><td colspan="2">${cell}</td></tr></table>`;
+  expect(pastedCells('合計', html('合計'))).toBeNull();
+  expect(pastedCells('一\n二', html('<p>一</p><p>二</p>'))).toBeNull();
+  // 表計算ソフトは、結合した範囲の空のセルもタブで運ぶ
+  expect(pastedCells('合計\t', html('合計'))).toEqual([['合計', '']]);
+});
+
+it('Word の表の HTML の折り返しと改行しない空白を、升目の値に混ぜない', () => {
+  const html =
+    '<table><tr><td><p>担当者の\r\n名前</p></td><td><p>山田&nbsp;太郎</p></td></tr><tr><td><p><span>朝番の</span>\r\n<span>人</span></p></td><td><p>at\r\n  nine</p></td></tr></table>';
+  const text = '担当者の名前\t山田 太郎\r\n朝番の人\tat nine';
+  expect(pastedCells(text, html)).toEqual([
+    ['担当者の名前', '山田 太郎'],
+    ['朝番の人', 'at nine'],
+  ]);
+});
+
+it('行数のとても多いコードがセルにあっても、例外を出さずに読む', () => {
+  const code = Array.from({ length: 200_000 }, () => 'a').join('\n');
+  const html = `<table><tr><td><pre>${code}</pre></td><td>b</td></tr></table>`;
+  expect(pastedCells(`${code}\tb`, html)).toEqual([[code, 'b']]);
+});

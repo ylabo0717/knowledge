@@ -1,4 +1,4 @@
-import { BLOCKS, splitLines, textNodes } from './cell-lines';
+import { BLOCKS, splitLines, textNodes, unwrap, unwrapText } from './cell-lines';
 
 /**
  * 貼り付けた HTML の木を、Markdown にする前に整える（lib/rich-markdown.ts が使う）。
@@ -19,15 +19,8 @@ const HIDING = /(?:^|;)\s*(?:display:\s*none|visibility:\s*hidden|mso-hide:\s*al
 
 const HEADINGS = 'h1,h2,h3,h4,h5,h6';
 
-/** 文字の幅の広い文字（かな・漢字・全角の記号）。間の改行は、行の折り返しなので空白にしない */
-const WIDE = '[\\u3000-\\u30ff\\u3400-\\u9fff\\uf900-\\ufaff\\uff00-\\uffef]';
-const WRAPPED_WIDE = new RegExp(`(?<=${WIDE})[ \\t]*\\r?\\n[ \\t]*(?=${WIDE})`, 'g');
-
 /** 要素の style の宣言。1 つの正規表現で全体を読むと、長い style で手間が長さの 2 乗になるので、分けてから調べる */
 const declarations = (element: Element) => (element.getAttribute('style') ?? '').split(';');
-
-/** 要素を外し、中身だけを残す */
-const unwrap = (element: Element) => element.replaceWith(...element.childNodes);
 
 /** 要素の名前だけを替える */
 function rename(element: Element, name: string): void {
@@ -227,9 +220,11 @@ function settleWrappers(body: HTMLElement): void {
       return data.trim() !== '' && !formatted && parent?.closest('pre') == null;
     });
     for (const text of shown) {
+      // 数式は、TeX の文字だけを持つ要素のまま囲む（rich-markdown.ts が文字を読む）
+      const node = text.parentElement?.closest('tex-math') ?? text;
       const format = create(body.ownerDocument, wrapper.localName);
-      text.replaceWith(format);
-      format.append(text);
+      node.replaceWith(format);
+      format.append(node);
     }
     unwrap(wrapper);
   }
@@ -329,9 +324,11 @@ function settleTables(body: HTMLElement): void {
       continue;
     }
     left -= size;
-    if (table.caption !== null) {
-      splitLines(table.caption);
-      table.before(create(document, 'p', ...table.caption.childNodes));
+    const { caption } = table;
+    if (caption !== null) {
+      splitLines(caption);
+      table.before(create(document, 'p', caption));
+      unwrap(caption);
     }
     if (table.querySelector('thead') === null && rows[0]?.querySelector('th') === null) {
       table.createTHead().append(rows[0]);
@@ -344,8 +341,7 @@ function settleTables(body: HTMLElement): void {
 function settleText(body: HTMLElement): void {
   for (const text of textNodes(body)) {
     const value = text.data.replace(/\u00a0/g, ' ');
-    text.data =
-      text.parentElement?.closest('pre') == null ? value.replace(WRAPPED_WIDE, '') : value;
+    text.data = text.parentElement?.closest('pre') == null ? unwrapText(value) : value;
   }
 }
 

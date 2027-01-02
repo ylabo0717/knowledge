@@ -11,12 +11,34 @@ export const BLOCKS =
 /** 行を分ける要素が HTML にあるか。大きな表を毎回読まなくてよいよう、木にする前に文字で見分ける */
 export const SPLITS_LINES = new RegExp(`<(?:${BLOCKS.replaceAll(',', '|')})\\b`, 'i');
 
+/** 文字の幅の広い文字（かな・漢字・全角の記号）。間の改行は、行の折り返しなので空白にしない */
+const WIDE = '[\\u3000-\\u30ff\\u3400-\\u9fff\\uf900-\\ufaff\\uff00-\\uffef]';
+const WRAPPED_WIDE = new RegExp(`(?<=${WIDE})[ \\t]*\\r?\\n[ \\t]*(?=${WIDE})`, 'g');
+
+/** 文字から、かなと漢字の間の折り返しの改行を除く */
+export const unwrapText = (text: string) => text.replace(WRAPPED_WIDE, '');
+
+/** 要素を外し、中身だけを残す。中身の数に上限がない（行数の多いコード）ので、引数に並べずに 1 つずつ移す */
+export function unwrap(element: Element): void {
+  while (element.firstChild) element.before(element.firstChild);
+  element.remove();
+}
+
 /** 中の文字の節。木を直しながらたどれるよう、先に一覧にする */
 export function textNodes(root: Element): Text[] {
   const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
   while (walker.nextNode()) nodes.push(walker.currentNode as Text);
   return nodes;
+}
+
+/** 何行ものコードなど、文字の中の改行で行が分かれる所を br にする。書式つきの変換では、コードのある表はコードブロックにするので使わない */
+export function splitCode(root: Element): void {
+  for (const text of [...root.querySelectorAll('pre')].flatMap(textNodes)) {
+    const lines = text.data.split(/\r?\n/);
+    text.data = lines.pop() ?? '';
+    for (const line of lines) text.before(line, root.ownerDocument.createElement('br'));
+  }
 }
 
 /** 塊の要素を外し、画面で行が分かれていた所に br を入れる。中身のない塊は、画面と同じく行にしない */
@@ -56,13 +78,6 @@ export function splitLines(root: Element): void {
       }
     }
   };
-  // 行ごとに書いたコードなどは、文字の中の改行で行が分かれる
-  for (const pre of root.querySelectorAll('pre')) {
-    for (const node of textNodes(pre)) {
-      const [first = '', ...rest] = node.data.split(/\r?\n/);
-      node.replaceWith(first, ...rest.flatMap((line) => [document.createElement('br'), line]));
-    }
-  }
   visit(root);
-  for (const block of blocks) block.replaceWith(...block.childNodes);
+  for (const block of blocks) unwrap(block);
 }

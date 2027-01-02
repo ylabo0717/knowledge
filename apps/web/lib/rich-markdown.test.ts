@@ -146,6 +146,11 @@ describe('意味のある構造を Markdown にし、公開すると同じ構造
     ).toBe('***一***\n\n- ***二~~三~~***\n\n```\na\nb\n```');
     expect(
       mustConvert(
+        '<h2>題</h2><b><p>式 <span class="katex"><math data-source="x^2"></math></span> です</p></b>',
+      ),
+    ).toBe('## 題\n\n**式 $x^2$ です**');
+    expect(
+      mustConvert(
         '<table><caption><p>勤務</p><p>12 月</p></caption><tr><td>a</td><td>b</td></tr><tr><td>1</td><td>2</td></tr></table>',
       ),
     ).toBe('勤務\n12 月\n\n| a | b |\n| --- | --- |\n| 1 | 2 |');

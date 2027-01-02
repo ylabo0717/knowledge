@@ -1,4 +1,4 @@
-import { SPLITS_LINES, splitLines } from './cell-lines';
+import { SPLITS_LINES, splitCode, splitLines, unwrapText } from './cell-lines';
 
 /**
  * 書く画面に文字を貼り付けたときの判定。副作用は持たず、クリップボードの中身から決めるだけ。
@@ -58,8 +58,11 @@ function literal(value: string): string {
   return value.replace(/[\\`*_~$&<>[\]]/g, '\\$&');
 }
 
-// HTML の字下げをセルの端で取り除けるように、前後の空白は URL などのコードの外に残す。
-const webValue = (text: string) => text.replace(/\S(?:.*\S)?/s, pastedValue);
+// HTML の折り返しと改行しない空白は、画面に見えるとおりにする。字下げをセルの端で取り除けるように、前後の空白は URL などのコードの外に残す。
+const webValue = (text: string) =>
+  unwrapText(text.replaceAll('\u00a0', ' '))
+    .replace(/\t|[\r\n]\s*/g, ' ')
+    .replace(/\S(?:.*\S)?/s, pastedValue);
 
 /** セルの Markdown。行の分かれ目は \n にする */
 function cellMarkdown(node: Element): string {
@@ -68,8 +71,7 @@ function cellMarkdown(node: Element): string {
   let value = '';
   function visit(parent: Element) {
     for (const child of parent.childNodes) {
-      if (child.nodeType === Node.TEXT_NODE)
-        text += (child.textContent ?? '').replace(/[\t\r\n]+/g, ' ');
+      if (child.nodeType === Node.TEXT_NODE) text += child.textContent ?? '';
       if (!(child instanceof Element)) continue;
       if (child.matches('br,sup,sub,del,s,strike')) {
         value += webValue(text);
@@ -135,6 +137,7 @@ export function webRows(text: string, html: string, lineBreak: string): string[]
     let column = 0;
     for (const cell of row.cells) {
       while (current[column] !== undefined) column++;
+      splitCode(cell);
       splitLines(cell);
       const value = cellMarkdown(cell)
         .trim()
