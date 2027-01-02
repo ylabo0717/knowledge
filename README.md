@@ -23,9 +23,9 @@
 
 <p align="center">
   <a href="#できること">できること</a> ・
+  <a href="#-ai-とつなぐ">AI とつなぐ</a> ・
   <a href="#試す">試す</a> ・
   <a href="#本番で使う">本番で使う</a> ・
-  <a href="#ai-とつなぐ">AI とつなぐ</a> ・
   <a href="./SCOPE.md">入れるもの・入れないもの</a>
 </p>
 
@@ -37,7 +37,7 @@ knowledge は知識を共有するサイトを自分で立ち上げるための 
 
 ## できること
 
-### <img src="./docs/images/readme/write.svg" alt="" width="72" height="72"> 気軽に書く
+### <img src="./docs/images/readme/write.svg" alt="" width="64" height="64" align="center"> 気軽に書く
 
 「書く」を押して、タイトルと本文を入力するだけで始められます。入力した内容は自動で保存されます。公開するまで読めるのは、自分と共同編集者だけです。
 
@@ -47,7 +47,7 @@ knowledge は知識を共有するサイトを自分で立ち上げるための 
 
 <p align="center"><img src="./docs/images/readme/write.ja.png" alt="ノートを書く画面。左に Markdown の原稿、右に公開したときの見た目が並んでいる" width="800"></p>
 
-### <img src="./docs/images/readme/find.svg" alt="" width="72" height="72"> 見つける
+### <img src="./docs/images/readme/find.svg" alt="" width="64" height="64" align="center"> 見つける
 
 ノートの本文だけでなく、添付した Word・PowerPoint・PDF の中身も日本語で検索できます。
 
@@ -56,7 +56,7 @@ knowledge は知識を共有するサイトを自分で立ち上げるための 
 
 <p align="center"><img src="./docs/images/readme/search.ja.png" alt="検索の画面。「キャンプ」と入力すると、一致したノートとタグが並ぶ" width="560"></p>
 
-### <img src="./docs/images/readme/react.svg" alt="" width="72" height="72"> 反応が返る
+### <img src="./docs/images/readme/react.svg" alt="" width="64" height="64" align="center"> 反応が返る
 
 何人に読まれたかが書いた本人に分かります。いいねとコメントはベルとメールで届きます。
 
@@ -64,7 +64,7 @@ knowledge は知識を共有するサイトを自分で立ち上げるための 
 
 <p align="center"><img src="./docs/images/readme/react.ja.png" alt="自分のノートを開いた画面。タイトルの下に「3 人に読まれました」、左にいいね 3 件とコメント 2 件が表示されている" width="720"></p>
 
-### <img src="./docs/images/readme/ai.svg" alt="" width="72" height="72"> AI とつなぐ
+### <img src="./docs/images/readme/ai.svg" alt="" width="64" height="64" align="center"> AI とつなぐ
 
 Claude Code や Claude Desktop など、自分で選んだ AI からノートを検索したり、下書きを書いてもらったりできます。たとえば、次のように頼みます。
 
@@ -74,7 +74,9 @@ Claude Code や Claude Desktop など、自分で選んだ AI からノートを
 
 AI が使えるのは、つないだ人の権限の範囲だけです。「読み取りのみ」「下書きまで」のように、任せる操作も選べます。AI が書いたものは区別して表示します。
 
-### <img src="./docs/images/readme/own.svg" alt="" width="72" height="72"> 自分で持つ
+つなぐには、メニューの「AI とつなぐ（MCP）」で API トークンを発行し、接続設定をコピーします。Claude Code では[検索・作成・レビュー用プラグイン](./plugins/knowledge/README.md)も使えます。REST API も同じトークンで使えます。仕様は `/api/v1/openapi.json` をご覧ください。
+
+### <img src="./docs/images/readme/own.svg" alt="" width="64" height="64" align="center"> 自分で持つ
 
 1 台のサーバーで動きます。ノートは Markdown と添付ファイルのまま、まとめて書き出せます。
 
@@ -117,12 +119,6 @@ docker compose up --build
 Linux サーバー 1 台に Docker Compose で導入します。ホスト名、サーバー証明書、SMTP サーバーを用意し、[デプロイと運用](./deploy/README.md)の手順に従ってください。
 
 ログインにはメールで届くコードか SSO（OpenID Connect）を使えます。Entra ID は実環境で未検証です。
-
-## AI とつなぐ
-
-「AI とつなぐ（MCP）」で API トークンを発行し、接続設定をコピーします。Claude Code では[検索・作成・レビュー用プラグイン](./plugins/knowledge/README.md)も使えます。
-
-REST API も同じトークンで使えます。仕様は `/api/v1/openapi.json` をご覧ください。
 
 ## 参考にしたサービス
 

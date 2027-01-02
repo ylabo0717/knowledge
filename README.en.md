@@ -23,9 +23,9 @@
 
 <p align="center">
   <a href="#what-you-can-do">What you can do</a> ・
+  <a href="#-connect-your-ai">Connect AI</a> ・
   <a href="#try-it-out">Try it out</a> ・
   <a href="#production-deployment">Production</a> ・
-  <a href="#connecting-with-ai">Connect AI</a> ・
   <a href="./SCOPE.en.md">What we include and what we don't</a>
 </p>
 
@@ -37,7 +37,7 @@ Use it for your own notes, or to share with friends, a school, a company, or a c
 
 ## What You Can Do
 
-### <img src="./docs/images/readme/write.svg" alt="" width="72" height="72"> Write freely
+### <img src="./docs/images/readme/write.svg" alt="" width="64" height="64" align="center"> Write freely
 
 Select **Write**, then enter a title and some text. Your work is saved automatically. Until you publish, only you and your co-editors can read it.
 
@@ -47,7 +47,7 @@ Select **Write**, then enter a title and some text. Your work is saved automatic
 
 <p align="center"><img src="./docs/images/readme/write.en.png" alt="Note writing screen with the Markdown source on the left and the published look on the right" width="800"></p>
 
-### <img src="./docs/images/readme/find.svg" alt="" width="72" height="72"> Find what you need
+### <img src="./docs/images/readme/find.svg" alt="" width="64" height="64" align="center"> Find what you need
 
 Search covers note text and the contents of attached Word, PowerPoint, and PDF files. It handles Japanese as well as English.
 
@@ -56,7 +56,7 @@ Search covers note text and the contents of attached Word, PowerPoint, and PDF f
 
 <p align="center"><img src="./docs/images/readme/search.en.png" alt="Search screen. Typing camping lists the matching notes and tags" width="560"></p>
 
-### <img src="./docs/images/readme/react.svg" alt="" width="72" height="72"> Hear back
+### <img src="./docs/images/readme/react.svg" alt="" width="64" height="64" align="center"> Hear back
 
 Authors can see how many people read their notes. Likes and comments arrive through the notification bell and by email.
 
@@ -64,7 +64,7 @@ You can also see when another note links to yours, so you can follow where your 
 
 <p align="center"><img src="./docs/images/readme/react.en.png" alt="A note opened by its author. The number of readers appears under the title, with 3 likes and 2 comments on the left" width="720"></p>
 
-### <img src="./docs/images/readme/ai.svg" alt="" width="72" height="72"> Connect your AI
+### <img src="./docs/images/readme/ai.svg" alt="" width="64" height="64" align="center"> Connect your AI
 
 Let an AI you choose, such as Claude Code or Claude Desktop, search your notes and write drafts. For example, ask:
 
@@ -74,7 +74,9 @@ Let an AI you choose, such as Claude Code or Claude Desktop, search your notes a
 
 The AI can only do what you are allowed to do. You can limit it further, for example to read-only or to drafts. What the AI writes is labeled.
 
-### <img src="./docs/images/readme/own.svg" alt="" width="72" height="72"> Own your data
+To connect, open **Connect AI (MCP)** from the menu, create an API token, and copy the connection settings. The [Claude Code plugin](./plugins/knowledge/README.en.md) includes skills for searching notes, creating drafts, and reviewing drafts. Use the same token for the REST API. The OpenAPI specification is at `/api/v1/openapi.json`.
+
+### <img src="./docs/images/readme/own.svg" alt="" width="64" height="64" align="center"> Own your data
 
 knowledge runs on a single server. You can export your notes in bulk as Markdown with their attachments.
 
@@ -117,12 +119,6 @@ To clean up and delete data when finished, run `docker compose down -v`.
 Run knowledge on a single Linux server with Docker Compose. You'll need a hostname, a TLS certificate for that hostname, and an SMTP server. See the [deployment and operations guide](./deploy/README.en.md).
 
 Users can sign in with an emailed code or OpenID Connect SSO. SSO with Entra ID has yet to be tested in a live environment.
-
-## Connecting with AI
-
-Open **Connect AI (MCP)**, create an API token, and copy the connection settings. The [Claude Code plugin](./plugins/knowledge/README.en.md) includes skills for searching notes, creating drafts, and reviewing drafts.
-
-Use the same token for the REST API. The OpenAPI specification is at `/api/v1/openapi.json`.
 
 ## Inspired By
 
