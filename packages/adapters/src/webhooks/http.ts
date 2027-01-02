@@ -1,18 +1,16 @@
 import { createHmac } from 'node:crypto';
-import type {
-  WebhookFailure,
-  WebhookMessage,
-  WebhookSecrets,
-  WebhookSender,
-  WebhookSendResult,
+import {
+  WEBHOOK_TIMEOUT_MS,
+  type WebhookFailure,
+  type WebhookMessage,
+  type WebhookSecrets,
+  type WebhookSender,
+  type WebhookSendResult,
 } from '@knowledge/core';
 import { AddressNotAllowedError, guardedRequest } from '../outbound/request.js';
 import { realTimers, type Timers } from '../timers.js';
 import { isDeliverableAddress } from './address.js';
 import { webhookKey } from './secret.js';
-
-/** 1 回の送信の時間の上限（ミリ秒）。名前を引くところから応答の状態が届くまで */
-export const WEBHOOK_TIMEOUT_MS = 10_000;
 
 /** Standard Webhooks の署名（webhook-signature に並べる値の 1 つ）。timestamp は送る時刻の UNIX 時間（秒） */
 function webhookSignature(secret: string, id: string, timestamp: number, body: string): string {

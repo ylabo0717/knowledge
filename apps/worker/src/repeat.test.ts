@@ -57,6 +57,40 @@ describe('repeat', () => {
     expect(work).toHaveBeenCalledTimes(1);
   });
 
+  it('待たせずに続けている仕事があっても次の回を行い、止めるときは、その仕事が終わるのも待つ', async () => {
+    const finishes: (() => void)[] = [];
+    const work = vi.fn(async () => [new Promise<void>((resolve) => finishes.push(resolve))]);
+    const stop = repeat(work, { waitMs: 1000, retryMs: 60_000, onError: vi.fn() });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(work).toHaveBeenCalledTimes(3);
+
+    const stopped = vi.fn();
+    void stop().then(stopped);
+    finishes[0]?.();
+    finishes[2]?.();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(stopped).not.toHaveBeenCalled();
+    finishes[1]?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(stopped).toHaveBeenCalled();
+    expect(work).toHaveBeenCalledTimes(3);
+  });
+
+  it('待たせずに続けている仕事が失敗したら知らせるが、次の回は遅らせない', async () => {
+    const failure = new Error('DB につながらない');
+    const work = vi
+      .fn<() => Promise<Promise<void>[]>>()
+      .mockResolvedValueOnce([Promise.reject(failure)])
+      .mockResolvedValue([]);
+    const onError = vi.fn();
+    const stop = repeat(work, { waitMs: 1000, retryMs: 60_000, onError });
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(failure);
+    expect(work).toHaveBeenCalledTimes(2);
+    await stop();
+  });
+
   it('次を待っている間に止めると、すぐ返る', async () => {
     const work = vi.fn(async () => {});
     const stop = repeat(work, { waitMs: 1000, retryMs: 60_000, onError: vi.fn() });

@@ -1,4 +1,3 @@
-import { WEBHOOK_TIMEOUT_MS } from '@knowledge/adapters';
 import {
   contract,
   downloadFromUrl,
@@ -9,7 +8,11 @@ import {
   tooManyRequests,
   tooManyWaiting,
 } from '@knowledge/contract';
-import { WEBHOOK_RETRY_LAST_MINUTES, WEBHOOK_RETRY_MINUTES } from '@knowledge/core';
+import {
+  WEBHOOK_RETRY_LAST_MINUTES,
+  WEBHOOK_RETRY_MINUTES,
+  WEBHOOK_TIMEOUT_MS,
+} from '@knowledge/core';
 import { type OpenAPI, OpenAPIGenerator } from '@orpc/openapi';
 import { traverseContractProcedures } from '@orpc/server';
 import { ZodToJsonSchemaConverter } from '@orpc/zod/zod4';

@@ -64,7 +64,14 @@ async function setup(...urls: string[]) {
     respond: (next: WebhookSender['send']) => {
       answer = next;
     },
-    deliver: () => deliverWebhooks(deps),
+    /** 1 回配り、始めた送信を返す */
+    round: () => deliverWebhooks(deps),
+    /** 1 回配り、始めた送信がどれも終わるのを待って、結果をまとめる */
+    deliver: async () => {
+      const results = await Promise.all(await deliverWebhooks(deps));
+      const failures = results.filter((result) => result !== null);
+      return { delivered: results.length - failures.length, failed: failures };
+    },
   };
 }
 
@@ -181,6 +188,50 @@ describe('deliverWebhooks', () => {
     );
   });
 
+  it('返事をしない送り先があっても、次の変更をほかの送り先へ知らせる。返事が来たら、その間の変更をまとめて知らせる', async () => {
+    const s = await setup(A, B);
+    let answerA: (result: WebhookSendResult) => void = () => {};
+    s.respond(({ url }) =>
+      url === A ? new Promise((resolve) => (answerA = resolve)) : Promise.resolve(delivered),
+    );
+    const [slow, fast] = await s.round();
+    await fast;
+    for (let i = 0; i < 3; i++) {
+      s.change();
+      const sending = await s.round();
+      expect(sending).toHaveLength(1);
+      await Promise.all(sending);
+    }
+    expect(s.sent.map(({ url }) => url)).toEqual([A, B, B, B, B]);
+
+    answerA(delivered);
+    await slow;
+    s.respond(async () => delivered);
+    expect(await s.deliver()).toEqual({ delivered: 1, failed: [] });
+    expect(s.sent.at(-1)).toMatchObject({
+      url: A,
+      message: { id: `msg_${s.idOf(A)}_3` },
+    });
+  });
+
+  it('結果を記録できなければ約束が失敗し、ほかの送り先には響かない。しばらくして同じ ID で送り直す', async () => {
+    const s = await setup(A, B);
+    const record = s.webhooks.recordDelivered.bind(s.webhooks);
+    s.webhooks.recordDelivered = async (claim, seq, at) => {
+      if (claim.id === s.idOf(A)) throw new Error('DB につながらない');
+      await record(claim, seq, at);
+    };
+    const [a, b] = await s.round();
+    await expect(a).rejects.toThrow('DB につながらない');
+    expect(await b).toBeNull();
+    s.webhooks.recordDelivered = record;
+    expect(await s.round()).toEqual([]);
+    s.at(1);
+    expect(await s.deliver()).toEqual({ delivered: 1, failed: [] });
+    expect(s.sent.map(({ url }) => url)).toEqual([A, B, A]);
+    expect(s.sent[2]?.message.id).toBe(s.sent[0]?.message.id);
+  });
+
   it('送っている間に消された送り先は、失敗にせずに終える', async () => {
     const s = await setup(A, B);
     s.respond(async ({ url }) => {
@@ -205,8 +256,8 @@ describe('deliverWebhooks', () => {
 
   it('署名の値を読めない送り先には、署名のない知らせを送らずに SECRET_UNREADABLE の失敗にする', async () => {
     const s = await setup(A);
-    const [due] = await s.webhooks.listDue(0, start);
-    s.webhooks.listDue = async () => (due ? [{ ...due, secrets: null }] : []);
+    const [due] = await s.webhooks.claimDue(0, start, start);
+    s.webhooks.claimDue = async () => (due ? [{ ...due, secrets: null }] : []);
     expect((await s.deliver()).failed).toMatchObject([
       { reason: 'SECRET_UNREADABLE', attempts: 1 },
     ]);
