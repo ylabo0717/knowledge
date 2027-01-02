@@ -2420,8 +2420,8 @@
     "title": "Usage records",
     "collected": "To find and fix things that are hard to use, we record the days you use this service, the notes you open, the words you search for, and more. We don’t use these records to evaluate individuals.",
     "collectedWithoutWords": "To find and fix things that are hard to use, we record the days you use this service, the notes you open, how often you search, and more. We don’t use these records to evaluate individuals.",
-    "readers": "The admin pages show only totals, such as numbers of people and times, and the words searched for. They never show whose records they are.",
-    "readersWithoutWords": "The admin pages show only totals, such as numbers of people and times. They never show whose records they are.",
+    "readers": "From these records, the admin pages show only totals, such as numbers of people and times, and the words searched for. They never show whose records they are.",
+    "readersWithoutWords": "From these records, the admin pages show only totals, such as numbers of people and times. They never show whose records they are.",
     "more": "See exactly what we record and for how long"
   },
   "UsageRecords": {
@@ -2439,6 +2439,7 @@
     "readers": "Who can see it",
     "readersGuide": "The admin pages, and any AI that admins use for analysis, receive only totals, such as numbers of people and times, and never whose records they are. However, when only a few people use this service, it may be possible to guess whose records they are from the totals.",
     "wordsReaders": "Search words are also passed on without who searched for them. Search words found to contain secrets, such as passwords, aren't recorded.",
+    "lastLogin": "Separately from these records, admins can see when each user last logged in on the list of users.",
     "period": "Where and how long we keep it",
     "storage": "So that we can count them, records are linked to your account and stored on this service’s server. They are never sent to the developers of knowledge. Anyone who runs the server and opens its database directly can see whose records they are.",
     "unlimited": "We keep these records with no time limit.",

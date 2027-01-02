@@ -6,6 +6,7 @@ import { ClientMessages } from '../../i18n/client-messages';
 import { forPage, serverApi } from '../../lib/api-server';
 import { localeNames } from '../../lib/locale';
 import { safeNextPath } from '../../lib/next-path';
+import { sectionData } from '../../lib/page-failure';
 import { headingTitle } from '../../lib/page-title';
 import { Entrance } from '../entrance';
 import { hint } from '../styles';
@@ -40,9 +41,9 @@ async function WelcomeBody({ searchParams }: { searchParams: SearchParams }) {
   // セッションが切れてログインし直しても、戻り先（?next=）を失わないよう、クエリごとログインの戻り先にする
   const here = `/welcome?${new URLSearchParams({ next: target })}`;
   const api = await serverApi();
-  const [me, { keepSearchWords }] = await Promise.all([
+  const [me, usageRecords] = await Promise.all([
     forPage(here, api.me.get()),
-    forPage(here, api.usageRecordSettings()),
+    forPage(here, sectionData(api.usageRecordSettings())),
   ]);
   // もう決めた人（ログインし直して寄った人など）は、そのまま戻り先へ送る
   if (me.profileConfirmed) redirect(target);
@@ -51,7 +52,7 @@ async function WelcomeBody({ searchParams }: { searchParams: SearchParams }) {
       <p className="mt-0">{t('guide')}</p>
       <ClientMessages names={['Avatar', 'DisplayName', 'InputErrors', 'WelcomeForm']}>
         <WelcomeForm key={me.id} me={me} next={target}>
-          <UsageNotice keepSearchWords={keepSearchWords} place="welcome" />
+          <UsageNotice settings={usageRecords} place="welcome" />
         </WelcomeForm>
       </ClientMessages>
       <div className={`${hint} mt-6 wrap-anywhere`}>

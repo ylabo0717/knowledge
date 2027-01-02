@@ -72,3 +72,8 @@ it('管理者が案内を書き換えていても、利用状況の記録の要�
   const page = await show('member', '2026-12-27T10:00:00+09:00');
   expect(page).toMatch(/Purpose.*<h2[^>]*>利用状況の記録<\/h2>.*href="\/usage-records"/s);
 });
+
+it('利用状況の記録の残し方だけを読み込めなくても、案内は出す', async () => {
+  usageRecordSettings.mockRejectedValueOnce(new TypeError('fetch failed'));
+  expect(await show('member', null)).toMatch(/Purpose.*href="\/usage-records"/s);
+});
