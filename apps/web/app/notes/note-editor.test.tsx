@@ -21,6 +21,7 @@ import type { NoteDraft } from '../../lib/api';
 import { failImageUpload, startImageUploads } from '../../lib/pending-images';
 import { settlePendingSaves } from '../../lib/pending-saves';
 import { beginSignInCheck, writerSignedIn } from '../../lib/signed-in';
+import { note as scenarioNote } from '../../lib/testing/autosave-scenario';
 import { parseView } from '../../lib/testing/parsed-state';
 import { showPopoversInJsdom } from '../../lib/testing/shown-popovers';
 import { NoteEditor } from './note-editor';
@@ -813,6 +814,37 @@ describe('公開のボタン', () => {
     expect(button('2 行目を完了')?.title).toContain('下書きに保存します。');
     expect(bar?.querySelectorAll('button')).toHaveLength(before ?? 0);
   });
+});
+
+it('公開先がほかの画面で変わって公開できなかったら、そのことを、本文の上に残る行ではなく上の知らせに出す', async () => {
+  const current = { ...scenarioNote(3, '手順'), id: saved.id, visibility: 'private' };
+  vi.stubGlobal('fetch', async (input: Request) =>
+    input.url.endsWith('/publish')
+      ? Response.json(
+          {
+            code: 'PUBLISH_TARGET_CHANGED',
+            status: 409,
+            title: '公開先が変わりました',
+            data: { current },
+          },
+          { status: 409, headers: { 'content-type': 'application/problem+json' } },
+        )
+      : input.url.endsWith('/preview')
+        ? Response.json({ html: '<p>手順</p>', mentions: [] })
+        : acceptNote(input),
+  );
+  showPopoversInJsdom();
+  await start();
+  const view = EditorView.findFromDOM(document.querySelector('.cm-editor') as HTMLElement);
+  await act(async () => view?.dispatch({ changes: { from: 0, insert: '手順' } }));
+  await act(async () => button('公開設定へ')?.click());
+  await act(async () => button('全員に公開')?.click());
+  await act(async () => button('キャンセル')?.click());
+  const notice = [...document.querySelectorAll('[role=alert]')].find((a) =>
+    a.textContent?.includes('ほかの画面で公開先か'),
+  );
+  expect(notice).toBeDefined();
+  expect(notice?.closest('[data-body-bar]')).toBeNull();
 });
 
 it('本文の上に残る行の高さが変わったら、下についてくるものが使う下端も変える', async () => {
