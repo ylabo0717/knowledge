@@ -21,7 +21,7 @@ beforeAll(() => {
       env,
     });
   git('init', '-q');
-  git('commit', '-q', '--allow-empty', '-m', 'x');
+  git('-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'x');
   git('-c', 'tag.gpgsign=false', 'tag', 'v1.1.0');
 });
 
