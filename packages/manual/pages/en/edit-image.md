@@ -11,23 +11,25 @@ You can mark up an attached screenshot without leaving the editor.
 ![The Edit image window, with the tools, the image, View actual size, and Apply changes numbered](/manual/en/edit-image-edit.png)
 
 1. Choose a tool.
-2. For **Crop**, **Arrow**, **Box**, **Circle**, and **Blur**, drag across the image. For **Number**, select where to place it. For **Text**, type in **Text to add** first, then select where to place it. You can adjust arrows, boxes, circles, numbers, and text later.
+2. For **Crop**, **Arrow**, **Pen**, **Box**, **Circle**, and **Blur**, drag across the image. For **Number**, select where to place it. For **Text** and **Callout**, type in **Text to add** first, then select where to place it. You can adjust everything except crops and blurs later.
 3. After blurring part of the image, select **View actual size** and check that nothing you meant to hide is still visible.
 4. Select **Apply changes** to update the image in the note.
 
 ![Dragging across text with the Blur tool selected blurs that area](/manual/en/edit-image-blur.webp)
 
-When you select **Arrow**, **Box**, **Circle**, **Number**, or **Text**, you can choose a color. For arrows, boxes, and circles, you can also choose the line width. Your choices apply to the next thing you add.
+When you select **Arrow**, **Pen**, **Box**, **Circle**, **Number**, **Text**, or **Callout**, you can choose a color. For arrows, pen lines, boxes, and circles, you can also choose the line width. Your choices apply to the next thing you add.
 
 **Circle** draws an oval that fits the area you drag over. If the width and height are nearly equal, you get a perfect circle.
+
+**Callout** points to the spot you select. The text appears nearby, so it doesn't cover that spot.
 
 ## Adjust what you added
 
 1. Choose **Select**.
-2. Select the arrow, box, circle, number, or text you want to change.
-3. Drag to move it. You can also change its color or line width.
+2. Select the item you want to change.
+3. Drag to move it. You can also change its color or line width, or edit the words in text and callouts.
 
-To resize a box or circle, drag a corner. To change where an arrow starts or points, drag either end. Drag the diamond in the middle to bend the arrow, or drag it back close to the line between the ends to straighten it.
+To resize a box or circle, drag a corner. To change where an arrow starts or points, drag either end. Drag the diamond in the middle to bend the arrow, or drag it back close to the line between the ends to straighten it. To change only where a callout points, drag its tip.
 
 You can't select a blurred area. To redo one, select **Undo**.
 
@@ -38,6 +40,10 @@ You can't select a blurred area. To redo one, select **Undo**.
 3. Select **Apply crop**. To start over, select **Clear selection**.
 
 Choose **Custom** to enter any ratio. If you switch tools or select **Apply changes** with an area selected, the image is cropped to that area.
+
+## Add a margin around the image
+
+To write outside the image, select **Margin**, then choose **Add to top**, **Add to right**, **Add to bottom**, or **Add to left**. This adds white space where you can place text, arrows, and other marks. Select it again to add more. To make the margin smaller, use **Crop**.
 
 ## Rotate or flip the image, or undo a change
 
