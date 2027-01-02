@@ -27,7 +27,8 @@ note_links note_relations note_mentions note_revisions note_tags tags book_headi
 last_view_rollup note_daily_stats note_reads note_views usage_events user_active_days
 search_attachments search_attachment_chunks search_attachment_embeddings
 search_embedding_chunks search_embedding_generations search_embedding_pending
-last_backup link_cards login_attempts manual_pages note_link_cards outbox_events storage_cleanups`
+last_backup link_cards login_attempts manual_pages note_link_cards outbox_events storage_cleanups
+peer_review_manuscripts peer_review_attachments`
   .trim()
   .split(/\s+/);
 
@@ -119,6 +120,7 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
       終わらせたログイン: 1,
       '失効させた API トークン': 1,
       送らないことにした通知のメール: 1,
+      取り消した原稿の確認の依頼: 0,
       '消した Webhook': 1,
       非公開にしたメールアドレスの設定: 0,
       読みに行くのを止めた外のサイトのリンクの設定: 1,
@@ -143,6 +145,35 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
     expect(await sql`select role from users`).toEqual([{ role: 'admin' }]);
     // もう送ったかもしれない今週の週次のお知らせを、送らない
     expect(await sql`select outcome from weekly_mails`).toEqual([{ outcome: 'skipped' }]);
+  });
+
+  it('人に確認を頼んだ原稿は、どれも見せるのをやめる。前に取り消したものと、確認した日時は変えない', async () => {
+    const { sql } = restored;
+    await addUser(sql, ALICE, 'alice');
+    await addUser(sql, BOB, 'bob');
+    await sql`insert into peer_review_manuscripts (id, note_id, version, title, body, html) values (${uuid(30)}, ${uuid(20)}, 1, '題', '本文', '')`;
+    const rows = [
+      { id: uuid(31), confirmed_at: null, canceled_at: null },
+      { id: uuid(32), confirmed_at: LONG_AGO, canceled_at: null },
+      { id: uuid(33), confirmed_at: LONG_AGO, canceled_at: LONG_AGO },
+    ].map((row, i) => ({
+      ...row,
+      manuscript_id: uuid(30),
+      owner_id: ALICE,
+      // 取り消していない依頼は、同じ人に 1 つだけ
+      reviewer_id: i === 0 ? CAROL : BOB,
+    }));
+    await addUser(sql, CAROL, 'carol');
+    await sql`insert into peer_reviews ${sql(rows)}`;
+
+    expect(await run(null, '2027-01-02T00:00:00Z')).toMatchObject({
+      取り消した原稿の確認の依頼: 2,
+    });
+    expect(await sql`select confirmed_at, canceled_at from peer_reviews order by id`).toEqual([
+      { confirmed_at: null, canceled_at: '2027-01-02 00:00:00+00' },
+      { confirmed_at: LONG_AGO, canceled_at: '2027-01-02 00:00:00+00' },
+      { confirmed_at: LONG_AGO, canceled_at: LONG_AGO },
+    ]);
   });
 
   it.each([
