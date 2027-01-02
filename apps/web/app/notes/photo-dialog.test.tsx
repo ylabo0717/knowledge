@@ -5,29 +5,32 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // jsdom には canvas がないので、画像を開く・描く・書き出す所は偽物にする
-const { openImage, exportImage, drawEdits, fitsCanvas } = vi.hoisted(() => ({
+const { openImage, exportImage, drawEdits, fitsCanvas, writableTypes } = vi.hoisted(() => ({
   openImage: vi.fn(),
   exportImage: vi.fn(),
   drawEdits: vi.fn(),
   fitsCanvas: vi.fn(),
+  writableTypes: vi.fn(),
 }));
 vi.mock('../../lib/image-canvas', () => ({
   openImage,
   exportImage,
   drawEdits,
   fitsCanvas,
+  writableTypes,
   loadLabelFont: async () => false,
 }));
 
 import { WithMessages } from '../../i18n/testing';
-import { type EditHistory, linePath, type Picture } from '../../lib/image-edit';
+import { linePath, type Picture } from '../../lib/image-edit';
+import type { PhotoDraft } from '../../lib/image-output';
 import { PhotoDialog } from './photo-dialog';
 
 let root: Root;
 let container: HTMLElement;
 const onSave = vi.fn<(file: File) => string | null>(() => null);
 const onClose = vi.fn();
-const onEdit = vi.fn<(history: EditHistory | null) => void>();
+const onEdit = vi.fn<(history: PhotoDraft | null) => void>();
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal(
@@ -38,6 +41,7 @@ beforeEach(() => {
     },
   );
   fitsCanvas.mockReturnValue(true);
+  writableTypes.mockResolvedValue(['image/png', 'image/jpeg', 'image/webp']);
   // 作ったイベントには、押さえておけるポインターがない
   vi.spyOn(Element.prototype, 'setPointerCapture').mockReturnValue();
   // 画像と同じ大きさで画面に出ていることにする
@@ -58,12 +62,12 @@ afterEach(async () => {
 const open = (
   url = '/files/01/%E7%94%BB%E9%9D%A2.png',
   type = 'image/png',
-  initial: EditHistory | null = null,
+  initial: PhotoDraft | null = null,
 ) => {
   openImage.mockResolvedValue({ source: new Image(), type, width: 400, height: 300 });
   return show(url, initial);
 };
-const show = (url: string, initial: EditHistory | null = null) =>
+const show = (url: string, initial: PhotoDraft | null = null) =>
   act(async () =>
     root.render(
       <WithMessages>
@@ -113,6 +117,27 @@ const tap = async (x: number, y: number) => {
   await pointer('pointerup', x, y);
   await pointer('click', x, y);
 };
+/** 名前が name の欄で、一覧から選ぶ */
+const choose = async (name: string, label: string | RegExp) => {
+  const trigger = [...document.querySelectorAll<HTMLElement>('[role="combobox"]')].find((one) =>
+    (one.getAttribute('aria-labelledby') ?? '')
+      .split(' ')
+      .some((id) => document.getElementById(id)?.textContent === name),
+  );
+  if (trigger === undefined) throw new Error(`「${name}」の欄がない`);
+  await act(async () => {
+    trigger.focus();
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    trigger.click();
+  });
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+    ({ textContent }) =>
+      typeof label === 'string' ? textContent === label : label.test(textContent ?? ''),
+  );
+  if (option === undefined) throw new Error(`「${label}」が一覧にない`);
+  await act(async () => option.click());
+  return option;
+};
 const key = (init: KeyboardEventInit) =>
   act(async () => {
     document
@@ -132,6 +157,7 @@ describe('編集した画像を確定する', () => {
   });
 
   it('ブラウザーが元の種類で書き出せなければ、拡張子を書き出した種類に合わせる', async () => {
+    writableTypes.mockResolvedValue(['image/png', 'image/jpeg']);
     await open('/files/01/a.b.webp', 'image/webp');
     await drag();
     exportImage.mockResolvedValue(new Blob(['edited'], { type: 'image/png' }));
@@ -141,11 +167,7 @@ describe('編集した画像を確定する', () => {
   });
 
   it('アップロードの上限ちょうどまでは渡し、超えたらわけを出して編集を残す', async () => {
-    const sized = (size: number) => {
-      const blob = new Blob([], { type: 'image/png' });
-      Object.defineProperty(blob, 'size', { value: size });
-      return blob;
-    };
+    const sized = (size: number) => new Blob([new Uint8Array(size)], { type: 'image/png' });
     await open();
     await press('枠');
     await drag();
@@ -540,22 +562,7 @@ describe('切り抜く範囲を決める', () => {
     return rect && box(side('x'), side('y'), side('width'), side('height'));
   };
   const disabled = (name: string) => button(name).hasAttribute('data-disabled');
-  /** 比を一覧から選ぶ */
-  const pick = async (label: string) => {
-    await act(async () => {
-      const trigger = document.querySelector<HTMLElement>('[role="combobox"]');
-      trigger?.focus();
-      trigger?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-      trigger?.click();
-    });
-    await act(async () => {
-      const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-        (one) => one.textContent === label,
-      );
-      if (option === undefined) throw new Error(`「${label}」が一覧にない`);
-      option.click();
-    });
-  };
+  const pick = (label: string) => choose('比率', label);
 
   it('囲んでもまだ切り抜かず、角と中を引いて直してから「切り抜く」で決める。取り消すと元に戻る', async () => {
     await open();
@@ -1108,5 +1115,211 @@ describe('吹き出し・ペン・余白', () => {
     await press('右に足す');
     expect(onEdit).not.toHaveBeenCalled();
     expect(alertText()).toContain('500');
+  });
+});
+
+describe('サイズと形式', () => {
+  const text = () => document.body.textContent ?? '';
+  const disabled = (name: string) => button(name).hasAttribute('data-disabled');
+  /** 頼まれた大きさと形式の画像を作る。容量は画素の数にする */
+  const make = () =>
+    exportImage.mockImplementation(
+      async (_canvas, _area, { width, height }, type: string) =>
+        new Blob([new Uint8Array(width * height)], { type }),
+    );
+  const write = vi.fn<(items: unknown[]) => Promise<void>>();
+  beforeEach(() => {
+    make();
+    write.mockResolvedValue();
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write } });
+    vi.stubGlobal(
+      'ClipboardItem',
+      class {
+        static supports = (type: string) => type === 'image/png';
+        constructor(readonly items: Record<string, Blob>) {}
+      },
+    );
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'clipboard');
+  });
+
+  it('縮尺と形式を選ぶと、書き出す前に縦横と容量の目安が出て、そのとおりに本文へ入る', async () => {
+    await open();
+    expect(text()).toContain('400 × 300 px・PNG');
+    await press('サイズと形式');
+    expect(text()).toContain('約 117.2 KB');
+    await choose('大きさ', '50%');
+    expect(text()).toContain('200 × 150 px ・ 約 29.3 KB');
+    await choose('形式', 'JPEG');
+    expect(text()).toContain('透明な部分は白くなります');
+    // 何も描いていなくても、縮めた画像に替えられる
+    await press('変更を反映');
+    const [file] = onSave.mock.lastCall ?? [];
+    expect([file?.name, file?.type, file?.size]).toEqual(['画面.jpg', 'image/jpeg', 30_000]);
+  });
+
+  it('大きすぎて反映できなかったあと、選び直すと断りの文が消えて反映できる', async () => {
+    await open();
+    exportImage.mockResolvedValueOnce(
+      new Blob([new Uint8Array(IMAGE_MAX_BYTES + 1)], { type: 'image/png' }),
+    );
+    await press('枠');
+    await drag();
+    await press('変更を反映');
+    expect(alertText()).toContain('編集した画像のサイズが大きすぎます');
+    await press('サイズと形式');
+    await choose('大きさ', '50%');
+    expect(alertText()).toBeUndefined();
+    await press('変更を反映');
+    expect(onSave).toHaveBeenCalledOnce();
+  });
+
+  it('囲んだ範囲は切り抜いてから、縦横を出す', async () => {
+    await open();
+    await pointer('pointerdown', 0, 0);
+    await pointer('pointermove', 200, 100);
+    await pointer('pointerup', 200, 100);
+    await press('サイズと形式');
+    expect(text()).toContain('200 × 100 px・PNG');
+    expect(exportImage.mock.lastCall?.[1]).toMatchObject({ x: 0, y: 0, width: 200, height: 100 });
+  });
+
+  it('このブラウザーで書き出せない形式は、そう書いて選べないようにする', async () => {
+    await open();
+    await press('サイズと形式');
+    const option = await choose('形式', /^AVIF/);
+    expect(option.textContent).toBe('AVIF（このブラウザーでは使えません）');
+    expect(text()).toContain('400 × 300 px・PNG');
+  });
+
+  it('書き出せても、ノートに入れられない形式では反映できず、ファイルには保存できる', async () => {
+    writableTypes.mockResolvedValue(['image/png', 'image/avif']);
+    await open();
+    await drag();
+    await press('サイズと形式');
+    await choose('形式', 'AVIF');
+    expect(text()).toContain('ノートには入れられません。');
+    expect([disabled('変更を反映'), disabled('画像をコピー'), disabled('ファイルに保存')]).toEqual([
+      true,
+      true,
+      false,
+    ]);
+  });
+
+  it('見せている容量の画像を、そのままコピーし、ファイルにも保存する。本文は変えない', async () => {
+    await open();
+    await drag();
+    await press('サイズと形式');
+    await press('画像をコピー');
+    const [[item]] = write.mock.lastCall as [[{ items: Record<string, Blob> }]];
+    expect(item.items['image/png']?.size).toBe(8_000);
+    expect(text()).toContain('コピーしました');
+    write.mockRejectedValue(new Error('断られた'));
+    await press('画像をコピー');
+    expect(text()).toContain('コピーできませんでした');
+
+    const saved: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.push(`${this.download} ${this.href}`);
+    });
+    URL.createObjectURL = () => 'blob:made';
+    await press('ファイルに保存');
+    expect(saved).toEqual(['画面.png blob:made']);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('続けて選んだら、先に頼んだ容量があとから届いても、いまの設定の容量を出す', async () => {
+    await open();
+    const finish = new Map<number, (blob: Blob) => void>();
+    exportImage.mockImplementation(
+      (_canvas, _area, { width }) => new Promise((resolve) => finish.set(width, resolve)),
+    );
+    const done = (width: number, bytes: number) =>
+      act(async () => finish.get(width)?.(new Blob([new Uint8Array(bytes)])));
+    await press('サイズと形式');
+    await choose('大きさ', '50%');
+    expect(text()).toContain('容量を計算中…');
+    expect(disabled('ファイルに保存')).toBe(true);
+    await done(200, 100);
+    await done(400, 900);
+    expect(text()).toContain('約 100 B');
+  });
+
+  it('開いたまま編集を取り消すと、見せる縦横も、コピーする画像も、いまの編集のものになる', async () => {
+    await open();
+    await pointer('pointerdown', 0, 0);
+    await pointer('pointermove', 200, 100);
+    await pointer('pointerup', 200, 100);
+    await press('サイズと形式');
+    await key({ key: 'z', ctrlKey: true });
+    expect(text()).toContain('400 × 300 px ・ 約 117.2 KB');
+    await press('画像をコピー');
+    const [[item]] = write.mock.lastCall as [[{ items: Record<string, Blob> }]];
+    expect(item.items['image/png']?.size).toBe(120_000);
+  });
+
+  it('選んだ大きさと形式は、画面を離れて戻っても残り、閉じる前には捨ててよいか確かめる', async () => {
+    await open();
+    await press('サイズと形式');
+    await choose('大きさ', '50%');
+    await choose('形式', 'JPEG');
+    const draft = onEdit.mock.lastCall?.[0] ?? null;
+    expect(draft).toMatchObject({ edits: [], output: { scale: '50', type: 'image/jpeg' } });
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await open(undefined, undefined, draft);
+    expect(text()).toContain('200 × 150 px・JPEG');
+    await press('キャンセル');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(text()).toContain('編集した内容を破棄しますか？');
+  });
+
+  it('元の大きさと形式に選び直したら、変えていないことになる', async () => {
+    await open();
+    await press('サイズと形式');
+    await choose('大きさ', '50%');
+    await choose('大きさ', '100%');
+    expect([onEdit.mock.lastCall?.[0], disabled('変更を反映')]).toEqual([null, true]);
+  });
+
+  it('書き出せる形式が分かるまでは、編集を残して戻ったときも反映できない。分かれば元の形式で渡す', async () => {
+    let found: (types: string[]) => void = () => {};
+    writableTypes.mockReturnValue(
+      new Promise((resolve) => {
+        found = resolve;
+      }),
+    );
+    const edits = [{ tool: 'rotate' } as const];
+    await open('/files/01/a.jpg', 'image/jpeg', {
+      edits,
+      undone: [],
+      output: { scale: '100', type: 'image/jpeg' },
+    });
+    expect(disabled('変更を反映')).toBe(true);
+    await act(async () => found(['image/png', 'image/jpeg']));
+    await press('変更を反映');
+    expect(onSave.mock.lastCall?.[0].type).toBe('image/jpeg');
+  });
+
+  it.each([
+    ['v1.2', 'v1.2.png'],
+    ['a.JPG', 'a.png'],
+    ['a.png', 'a.png'],
+  ])('名前の途中の「.」は残し、画像の拡張子だけを替える（%s → %s）', async (name, expected) => {
+    await open(`/files/01/${name}`);
+    await press('右に 90 度回転');
+    await press('変更を反映');
+    expect(onSave.mock.lastCall?.[0].name).toBe(expected);
+  });
+
+  it('画像を作れなければ、そう出して、コピーも保存もさせない', async () => {
+    exportImage.mockResolvedValue(null);
+    await open();
+    await press('サイズと形式');
+    expect(text()).toContain('画像を作成できませんでした');
+    expect([disabled('画像をコピー'), disabled('ファイルに保存')]).toEqual([true, true]);
   });
 });

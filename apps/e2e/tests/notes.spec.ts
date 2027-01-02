@@ -920,6 +920,12 @@ test('本文の画像を切り抜いてぼかすと、その画像だけが替�
       .toBeLessThan(4);
   }
   await dialog.getByRole('button', { name: '編集に戻る' }).click();
+  // 小さな画面で道具とぼかしの案内が場所を取っても、画像は残り、確定のボタンまで送れる
+  await writer.setViewportSize({ width: 320, height: 568 });
+  await dialog.getByRole('button', { name: '吹き出し' }).click();
+  await expect.poll(async () => (await image.boundingBox())?.height ?? 0).toBeGreaterThan(100);
+  await dialog.getByRole('button', { name: '変更を反映' }).scrollIntoViewIfNeeded();
+  await expect(dialog.getByRole('button', { name: '変更を反映' })).toBeInViewport({ ratio: 1 });
   await writer.setViewportSize({ width: 390, height: 844 });
   await draw('切り抜き', [0.25, 0.25], [0.75, 0.75]);
   await dialog.getByRole('button', { name: '変更を反映' }).click();
@@ -968,10 +974,16 @@ test('横向きの写真を回し、選んだ色で丸を描き、番号と文�
   await dialog.getByRole('button', { name: '丸' }).click();
   await dialog.getByRole('button', { name: '太い線' }).click();
   await dialog.getByRole('button', { name: '緑' }).click();
-  // 400×800 の画像の (40, 40) から、縦横がほぼ同じ長さの 160×150 を囲む
-  await writer.mouse.move(...(await at(0.1, 0.05)));
+  // 400×800 の画像の (40, 40) から、縦横がほぼ同じ長さの 160×150 を囲む。
+  // WebKit はポインターの位置の端数を捨て、捨てる分は画面の高さで変わるので、端数のない位置を引いて、囲んだ画素を求める
+  const box = await image.boundingBox();
+  if (box === null) throw new Error('画像が見えていない');
+  const scale = 400 / box.width;
+  const [left, top] = [Math.ceil(box.x + 40 / scale), Math.ceil(box.y + 40 / scale)];
+  const [right, bottom] = [left + Math.round(160 / scale), top + Math.round(150 / scale)];
+  await writer.mouse.move(left, top);
   await writer.mouse.down();
-  await writer.mouse.move(...(await at(0.5, 0.2375)), { steps: 3 });
+  await writer.mouse.move(right, bottom, { steps: 3 });
   await writer.mouse.up();
   /** 編集中の画像の、その位置の画素の色 */
   const colorAt = (x: number, y: number) =>
@@ -980,9 +992,17 @@ test('横向きの写真を回し、選んだ色で丸を描き、番号と文�
         [...(canvas.getContext('2d')?.getImageData(x, y, 1, 1).data ?? [])].join(),
       [x, y] as const,
     );
-  // 直径 150 の円の左と右の端の線（太さ 6）の中ほど。囲んだ範囲いっぱいの楕円なら、右の端は 10 画素先になる
+  // 高さを直径にした円の、左と右の端の線（太さ 6）の中ほど。囲んだ範囲いっぱいの楕円なら、右の端は 10 画素先になる
+  const diameter = (bottom - top) * scale;
+  const circle = { left: (left - box.x) * scale, middle: (top - box.y) * scale + diameter / 2 };
   await expect
-    .poll(async () => [await colorAt(43, 115), await colorAt(187, 115)])
+    .poll(() =>
+      Promise.all(
+        [3, diameter - 3].map((x) =>
+          colorAt(Math.floor(circle.left + x), Math.floor(circle.middle)),
+        ),
+      ),
+    )
     .toEqual(Array(2).fill('26,127,55,255'));
   await dialog.getByRole('button', { name: '番号' }).click();
   await writer.mouse.click(...(await at(0.5, 0.2)));
@@ -1025,7 +1045,9 @@ test('横向きの写真を回し、選んだ色で丸を描き、番号と文�
 
   // 左右反転すると、左にあった円が右へ移る
   await dialog.getByRole('button', { name: '左右反転' }).click();
-  await expect.poll(() => colorAt(400 - 43 - 1, 115)).toBe('26,127,55,255');
+  await expect
+    .poll(() => colorAt(399 - Math.floor(circle.left + 3), Math.floor(circle.middle)))
+    .toBe('26,127,55,255');
   // 1:1 を選ぶと真ん中に範囲ができ、上へ引いて動かしてから反映する
   await dialog.getByRole('button', { name: '切り抜き' }).click();
   await dialog.getByRole('combobox', { name: '比率' }).click();
@@ -1052,12 +1074,23 @@ test('横向きの写真を回し、選んだ色で丸を描き、番号と文�
   await writer.mouse.up();
   await expect.poll(() => colorAt(80, 460)).toBe('26,127,55,255');
 
+  // 半分の大きさにすると、反映する前に縦横と容量の目安が出て、本文を変えずにファイルにも保存できる
+  await dialog.getByRole('button', { name: 'サイズと形式' }).click();
+  await writer.getByRole('combobox', { name: '大きさ' }).click();
+  await writer.getByRole('option', { name: '50%' }).click();
+  await expect(writer.getByText(/^200 × 250 px ・ 約 [\d.]+ K?B$/)).toBeVisible();
+  const saving = writer.waitForEvent('download');
+  await writer.getByRole('button', { name: 'ファイルに保存' }).click();
+  expect((await saving).suggestedFilename()).toBe('写真.png');
+  expect(await imageUrl()).toBe(original);
+  await writer.keyboard.press('Escape');
+
   await dialog.getByRole('button', { name: '変更を反映' }).click();
   await expect(dialog).toBeHidden();
   await expect.poll(imageUrl).not.toBe(original);
   // PNG の幅と高さは、先頭の IHDR のチャンクにある
   const png = await (await writer.request.get(await imageUrl())).body();
-  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([400, 500]);
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([200, 250]);
 });
 
 test('公開範囲を広げる前に、見える版と未公開の変更とコメントを確かめられ、広げても確定した版だけが見える', async ({

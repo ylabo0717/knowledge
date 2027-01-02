@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Button } from '../../../components/ui/button';
 import { DownloadIcon } from '../../../components/ui/icons';
+import { saveFile } from '../../../lib/save-file';
 import { Failure } from '../../failure-message';
 
 /** 押すと、ブラウザーの中でファイルを作り、利用者のパソコンに保存する */
@@ -23,11 +24,8 @@ export function DownloadButton({
   async function download() {
     setFailed(false);
     try {
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(await make());
-      link.download = name;
-      link.click();
-      // すぐに消すと、保存が始まる前に読めなくなるブラウザーがある。画面を離れれば消える小さなものなので、残しておく
+      const made = await make();
+      saveFile(new File([made], name, { type: made.type }));
     } catch {
       setFailed(true);
     }

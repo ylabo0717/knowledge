@@ -12,6 +12,7 @@ import { fieldFrame, fieldRow, popupSurface } from './surface';
 interface SelectItemData<T extends string> {
   value: T;
   label: string;
+  disabled?: boolean;
 }
 
 /**
@@ -63,7 +64,8 @@ export function Select<T extends string>({
           <SelectItem
             key={item.value}
             value={item.value}
-            className="cursor-default rounded-control px-3 py-2 data-highlighted:bg-subtle-bg forced-colors:data-highlighted:contrast-outline data-selected:font-semibold"
+            disabled={item.disabled}
+            className="cursor-default data-disabled:opacity-60 rounded-control px-3 py-2 data-highlighted:bg-subtle-bg forced-colors:data-highlighted:contrast-outline data-selected:font-semibold"
           >
             {item.label}
           </SelectItem>

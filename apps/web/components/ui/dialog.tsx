@@ -87,7 +87,8 @@ const SIZES = {
 
 /**
  * 画面を暗くして、真ん中に出す。高さは画面に収め、3 つの子を上から題、中身、操作の行に並べる。
- * 中身だけを縦に送るので、題と操作（確定のボタン）は、狭い画面でも長い中身でも隠れない。幅は中身で広がらない
+ * 中身だけを縦に送るので、題と操作（確定のボタン）は、狭い画面でも長い中身でも隠れない。幅は中身で広がらない。
+ * 画面いっぱいの screen だけは、中身が残りの高さに合わせて縮む。画像の編集の道具のように題と操作が高くても中身が消えないよう、高さの下限を持たせ、足りなければ全体を縦に送る
  */
 export function DialogContent({
   size = 'fit',
@@ -105,7 +106,7 @@ export function DialogContent({
         押したボタンが消えるとフォーカスはダイアログ自身に移る。操作する所ではないので、ブラウザーの枠線は出さない
       */}
       <UiDialogContent
-        className={`fixed inset-0 mx-auto box-border grid ${SIZES[size]} grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] gap-3 rounded-card border border-border bg-bg text-start shadow-lg text-body whitespace-normal text-fg outline-hidden`}
+        className={`fixed inset-0 mx-auto box-border grid ${SIZES[size]} grid-cols-[minmax(0,1fr)] ${size === 'screen' ? 'grid-rows-[auto_minmax(12rem,1fr)_auto] overflow-y-auto' : 'grid-rows-[auto_minmax(0,1fr)_auto]'} gap-3 rounded-card border border-border bg-bg text-start shadow-lg text-body whitespace-normal text-fg outline-hidden`}
         {...props}
       >
         {children}
