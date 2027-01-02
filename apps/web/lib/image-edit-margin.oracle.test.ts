@@ -221,3 +221,74 @@ oracleProperty({
     },
   ],
 });
+
+/* ---------- 矢印の中だけを残す ---------- */
+
+/** 太い矢印は幅 6 の軸と、先から 30 までの、底の半分が 15 の三角。矢印に沿った所と横へのずれで表す、残す四角の中心と大きさ */
+const spots = {
+  軸の中: { along: 100, side: 0, size: 4, seen: true },
+  先の三角の中: { along: 176, side: 0, size: 8, seen: true },
+  三角の横の端: { along: 176, side: 14, size: 8, seen: true },
+  軸の横: { along: 100, side: 9, size: 8, seen: false },
+  三角の横の外: { along: 184, side: 16, size: 8, seen: false },
+  先の前: { along: 206, side: 0, size: 8, seen: false },
+};
+/** 矢印の向き */
+const ways = {
+  右: { x: 1, y: 0 },
+  下: { x: 0, y: 1 },
+  左: { x: -1, y: 0 },
+  上: { x: 0, y: -1 },
+};
+
+oracleProperty({
+  id: 'photo-cut-inside',
+  owns: ['lib/image-edit.ts#paints', 'lib/image-edit.ts#arrowOutline'],
+  law: {
+    statement:
+      '矢印の塗った所の中だけを残す小さな切り抜きでも、矢印は残り、下の写真が出ない。矢印のすぐ外だけを残すと、なくなる。',
+    authority: 'issue #644（矢印と切り抜きを併用できる）',
+    limits: '太いまっすぐな矢印の 4 つの向きと、中と外の 6 か所。',
+  },
+  histories: (Object.keys(ways) as (keyof typeof ways)[]).flatMap((way) =>
+    (Object.keys(spots) as (keyof typeof spots)[]).map((spot) => ({ way, spot })),
+  ),
+  label: ({ way, spot }) => `${way}・${spot}`,
+  model: ({ spot }) => (spots[spot].seen ? '残る' : 'なくなる'),
+  driver: ({ way, spot }, observe) => {
+    let result: string;
+    try {
+      const { x, y } = ways[way];
+      const { along, side, size } = spots[spot];
+      const on = (far: number, off: number) => at(300 + x * far - y * off, 300 + y * far + x * off);
+      const middle = on(along, side);
+      const { shapes } = pictureOf({ width: 600, height: 600 }, [
+        {
+          tool: 'arrow',
+          line: { color: 'red', width: 'thick' },
+          from: on(0, 0),
+          to: on(200, 0),
+          bend: null,
+        },
+        {
+          tool: 'crop',
+          area: { x: middle.x - size / 2, y: middle.y - size / 2, width: size, height: size },
+        },
+      ]);
+      result = shapes.length > 0 ? '残る' : 'なくなる';
+    } catch (error) {
+      result = String(error);
+    }
+    observe('矢印', result);
+  },
+  check: (_, trace, expected) =>
+    differs('矢印', '見えている矢印はなくならない', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '三角の中を残すと、なくなる',
+      history: { enumerated: '右・先の三角の中' },
+      law: '見えている矢印はなくならない',
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: 'なくなる' })),
+    },
+  ],
+});

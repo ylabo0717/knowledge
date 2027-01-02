@@ -636,7 +636,7 @@ function linesOf(text: string): string[] {
     if (lengthOf(line + word) <= LINE_LENGTH) lines[lines.length - 1] = line + word;
     else lines.push(word.trim());
   }
-  return lines;
+  return lines.map((line) => line.trim());
 }
 
 /** 印の形と、文字を描く所 */
@@ -650,7 +650,9 @@ interface LabelBox extends Area {
 
 /** 文字の大きさは普通の太さの線に合わせ、長い文でも細い画像でも、残る範囲に収める。吹き出しは、少し小さな字で折り返す */
 export function labelBox({ at, text, tip }: LabelText, visible: View): LabelBox {
-  const lines = tip ? linesOf(text) : [text];
+  // 前後の空白は数えない。打っている途中で、印がずれたり、空の行ができたりしないようにする
+  const words = text.trim();
+  const lines = tip ? linesOf(words) : [words];
   const wide = Math.max(1.6, ...lines.map((line) => lengthOf(line) + 0.8));
   const tall = (lines.length - 1) * 1.3 + 1.6;
   const size = visible.stroke * (tip ? 6 : 8);
@@ -881,6 +883,19 @@ function encloses(shape: LineShape, point: Point): boolean {
   return Math.hypot(((point.x - x) * 2) / width - 1, ((point.y - y) * 2) / height - 1) <= 1;
 }
 
+/** points を結んだ形を塗ると、point に色が付くか。形が自分と重なる所も塗る（canvas の nonzero と同じ） */
+function isFilled(points: readonly Point[], point: Point): boolean {
+  let turns = 0;
+  points.forEach((b, i) => {
+    const a = points.at(i - 1) ?? b;
+    const [down, up] = [a.y <= point.y && b.y > point.y, a.y > point.y && b.y <= point.y];
+    if (!down && !up) return;
+    // point の右を横切る辺だけを、向きごとに数える
+    if (a.x + ((point.y - a.y) / (b.y - a.y)) * (b.x - a.x) > point.x) turns += down ? 1 : -1;
+  });
+  return turns !== 0;
+}
+
 /** 描いた線の色が、visible の中に少しでも出るか */
 function paints(shape: LineShape, visible: View): boolean {
   const width = lineWidth(shape, visible);
@@ -889,7 +904,11 @@ function paints(shape: LineShape, visible: View): boolean {
   const corners = cornersOf(seen);
   if (shape.tool === 'arrow') {
     const points = arrowOutline(shape, width);
-    return points.some((point, i) => within(points.at(i - 1) ?? point, point, seen) !== null);
+    return (
+      points.some((point, i) => within(points.at(i - 1) ?? point, point, seen) !== null) ||
+      // 輪郭がどこも通らなければ、全体が矢印の中か外にある
+      isFilled(points, centerOf(seen))
+    );
   }
   if (shape.tool === 'pen') {
     const line = penLine(shape.points);

@@ -11,6 +11,7 @@ import {
   labelBox,
   linePath,
   noEdits,
+  type Point,
   pictureOf,
   redoEdit,
   toImagePoint,
@@ -377,4 +378,19 @@ it('余白を足しても、描いた線と文字の大きさは変わらない�
   expect(looks()).toEqual([5, 40]);
   expect(looks(margin, margin)).toEqual([5, 40]);
   expect(looks(crop(0, 0, 640, 480), margin)).toEqual([3, 24]);
+});
+
+it('打っている途中の前後の空白は、吹き出しと文字の大きさと行を変えない。語の間の空白は残る', () => {
+  const visible = viewOf({ x: 0, y: 0, width: 1280, height: 800 });
+  const looks = (text: string, tip?: Point) =>
+    labelBox({ text, at: { x: 600, y: 400 }, ...(tip && { tip }) }, visible);
+  const line = 'あ'.repeat(14);
+  const tip = { x: 600, y: 700 };
+  for (const blank of [' ', '\u3000']) {
+    expect(looks(`${blank}${line}${blank}`, tip)).toEqual(looks(line, tip));
+    expect(looks(`${blank}ここ${blank}`)).toEqual(looks('ここ'));
+  }
+  expect(looks('a b').lines.map(({ text }) => text)).toEqual(['a b']);
+  // 折り返した所の空白は、次の行の先頭に残さない
+  expect(looks(`${line}  い`, tip).lines.map(({ text }) => text)).toEqual([line, 'い']);
 });
