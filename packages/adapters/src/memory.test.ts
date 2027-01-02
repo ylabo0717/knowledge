@@ -194,6 +194,10 @@ describeSuggestionRepository('memory', async () => {
       const token = { userId, secret, scopes: [], expiresAt: null, revokedAt: null, name };
       return { userId, tokenId: tokens.insert(token) };
     },
+    disable: async (id) => {
+      const audit = { actorId: null, targetId: id, detail: null, at: new Date('2027-01-01') };
+      await users.setDisabled(id, true, { ...audit, action: 'user.disabled' });
+    },
   };
 });
 

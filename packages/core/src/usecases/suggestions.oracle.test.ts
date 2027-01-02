@@ -68,7 +68,7 @@ const headingsIn = (body: string) =>
 const fromToken = (tokenId: string, baseVersion = 0) =>
   ({ kind: 'token', userId: 'u-1', tokenId, tokenName: 'AI', baseVersion }) as const;
 const fromReader = (userId: string, revision = 1) =>
-  ({ kind: 'reader', userId, displayName: '読者', revision }) as const;
+  ({ kind: 'reader', userId, displayName: '読者', disabled: false, revision }) as const;
 const fromReview = (userId: string, agent: ReviewAgent = 'claude_code') =>
   ({ kind: 'review', userId, agent, baseVersion: 5 }) as const;
 /** 案を出した側を見分けるもの */

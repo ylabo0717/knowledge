@@ -57,7 +57,7 @@ async function play({ sender, change, sequence }: History) {
       noteId: 'n-1',
       origin:
         sender === '読者'
-          ? { kind: 'reader', userId: READER, displayName: READER, revision: 1 }
+          ? { kind: 'reader', userId: READER, displayName: READER, disabled: false, revision: 1 }
           : { kind: 'token', userId: OWNER, tokenId: 't-1', tokenName: 'AI', baseVersion: 1 },
       status,
       closedBy: status === 'open' ? null : status === 'withdrawn' ? READER : '共同編集者',

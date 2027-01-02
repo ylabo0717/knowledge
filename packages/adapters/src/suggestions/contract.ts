@@ -26,6 +26,8 @@ export interface SuggestionRepositoryFixture {
   outbox: Pick<EventOutbox, 'deliver'>;
   /** 名前が name のトークンと、その持ち主を書く */
   insertToken(name: string): Promise<{ userId: string; tokenId: string }>;
+  /** 人のアカウントを無効にする */
+  disable(userId: string): Promise<void>;
 }
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 31, 1, minute, 0, 123));
@@ -46,7 +48,7 @@ export function describeSuggestionRepository(
 ) {
   describe(`SuggestionRepository: ${name}`, () => {
     const setup = async () => {
-      const { repository, notes, outbox, insertToken } = await create();
+      const { repository, notes, outbox, insertToken, disable } = await create();
       const token = await insertToken('レビュー');
       const viewer: SessionViewer = { kind: 'session', userId: token.userId, role: 'member' };
       const deps = { notes, ids: uuidV7Ids, clock: { now: () => at(0) } };
@@ -115,6 +117,7 @@ export function describeSuggestionRepository(
         repository,
         notes,
         insertToken,
+        disable,
         token,
         viewer,
         noteId,
@@ -279,7 +282,10 @@ export function describeSuggestionRepository(
         priority: null,
       });
       expect(sent).toMatchObject({
-        origin: { ...reader, displayName: expect.stringMatching(/./), revision: 2 },
+        origin: {
+          ...{ ...reader, displayName: expect.stringMatching(/./) },
+          ...{ disabled: false, revision: 2 },
+        },
         reason: null,
       });
       expect(await repository.find(noteId, sent.id)).toEqual(sent);
@@ -304,6 +310,26 @@ export function describeSuggestionRepository(
       expect(closed.map(({ id, status }) => ({ id, status }))).toEqual([
         { id: sent.id, status: 'withdrawn' },
       ]);
+    });
+
+    it('案を送ったあとで無効になった読者は、開いている案でも決めた案でも、無効として返す', async () => {
+      const { repository, noteId, insertToken, disable, add, close } = await setup();
+      const senders = [await insertToken('残る人'), await insertToken('やめる人')] as const;
+      for (const [index, { userId }] of senders.entries()) {
+        const sender = { kind: 'reader', userId, revision: 1 } as const;
+        await add(`開いている案 ${index}`, { sender });
+        await close((await add(`見送る案 ${index}`, { sender })).id);
+      }
+      const ofDisabled = async () =>
+        [
+          ...(await repository.listOpen(noteId, null)),
+          ...(await repository.listClosed(noteId, null, 10)),
+        ]
+          .filter(({ origin }) => origin.kind === 'reader' && origin.disabled)
+          .map(({ content }) => content.kind === 'text' && content.replacement);
+      expect(await ofDisabled()).toEqual([]);
+      await disable(senders[1].userId);
+      expect(await ofDisabled()).toEqual(['開いている案 1', '見送る案 1']);
     });
 
     it('編集画面から頼んだレビューの指摘を、頼んだ人と AI の名前と一緒に返し、同じ人のほかの案と分けて絞れ、本文の案として数える', async () => {

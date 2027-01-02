@@ -1265,7 +1265,11 @@ export const editSuggestion = z.object({
     /** 書き手の外部の AI が使ったトークンと、読んだ下書きの version */
     z.object({ kind: z.literal('token'), tokenName: z.string(), baseVersion: z.int() }),
     /** 公開中の版を読んで、画面から送った人と、読んだ版の番号 */
-    z.object({ kind: z.literal('reader'), displayName: z.string(), revision: z.int() }),
+    z.object({
+      kind: z.literal('reader'),
+      ...userSummary.pick({ displayName: true, disabled: true }).shape,
+      revision: z.int(),
+    }),
     /** 書き手が編集画面から頼んだレビューの AI と、頼んだときの下書きの version */
     z.object({ kind: z.literal('review'), agent: reviewAgent, baseVersion: z.int() }),
   ]),

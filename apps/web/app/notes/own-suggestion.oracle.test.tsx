@@ -107,7 +107,7 @@ async function run({ state, visibility, taps }: Given) {
     category: null,
     priority: null,
     evidence: null,
-    origin: { kind: 'reader', displayName: NAME, revision: 1 },
+    origin: { kind: 'reader', displayName: NAME, disabled: false, revision: 1 },
     own: true,
     createdAt: '2027-01-01T00:00:00.000Z',
     closedAt: null,

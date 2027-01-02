@@ -43,6 +43,7 @@ import { rememberWrite } from '../../lib/own-writes';
 import { requestFailure } from '../../lib/request-failure';
 import { sectionLinkPath } from '../../lib/section-link';
 import { useCheck } from '../../lib/use-check';
+import { useNoteWords } from '../../lib/use-note-words';
 import { Failure, FailureMessage } from '../failure-message';
 import { CopyButton } from '../settings/tokens/copy-button';
 import { actionButton, actions, alert, badge, hint, outdatedBadge, textLink } from '../styles';
@@ -379,6 +380,7 @@ function Suggestion({
   onReply: (text: string | null) => void;
 }) {
   const t = useTranslations('Suggestions');
+  const { authorName } = useNoteWords();
   const relationText = useRelationText();
   const { content, reason, category, priority, evidence, origin, state, at, own, relation } =
     suggestion;
@@ -428,7 +430,7 @@ function Suggestion({
       {reason !== null && <p className="wrap-anywhere m-0">{reason}</p>}
       <p className={`wrap-anywhere m-0 ${hint}`}>
         {origin.kind === 'reader'
-          ? origin.displayName
+          ? authorName(origin)
           : t('from', {
               name: origin.kind === 'token' ? origin.tokenName : REVIEW_AGENT_NAMES[origin.agent],
             })}

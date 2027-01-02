@@ -338,7 +338,12 @@ async function run({ typed, uploading, fails, late, behind, emptied, moves }: Gi
             ...SERVED,
             id,
             ...(id === FROM_READER && {
-              origin: { kind: 'reader' as const, displayName: '読者', revision: 1 },
+              origin: {
+                kind: 'reader' as const,
+                displayName: '読者',
+                disabled: false,
+                revision: 1,
+              },
             }),
             content: {
               kind: 'text',
