@@ -20,7 +20,7 @@ import { NewNoteLink } from './new-note-link';
 import { NotificationBell } from './notification-bell';
 import { SkipToNotes } from './skip-to-notes';
 import { linkButton } from './styles';
-import { NoteLinkUsage } from './usage-recorders';
+import { NoteLinkUsage, VisitUsage } from './usage-recorders';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('Layout');
@@ -115,6 +115,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             <BodyCopy />
             <CornerNotices />
             <NoteLinkUsage />
+            <VisitUsage />
           </ClientMessages>
         </NextIntlClientProvider>
       </body>

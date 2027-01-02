@@ -1,0 +1,12 @@
+// 画面のリンクに noreferrer を付けていないかを調べる。付けると、中のリンクを新しいタブで開いただけなのに、
+// 自分で開いたと数えてしまう（lib/visit.ts の visitOnLoad は referrer で見分ける）。外のサイトへは next.config.ts の Referrer-Policy が送らない。
+language js
+
+or {
+  JsStringLiteralExpression(),
+  JsxString(),
+  JsTemplateChunkElement()
+} as $s where {
+  $s <: r"(?si).*\bnoreferrer\b.*",
+  register_diagnostic(span=$s, message="リンクに noreferrer を付けている。中から開いたことが分からなくなり、利用状況で自分で開いたと数えてしまう。rel は noopener だけにする")
+}

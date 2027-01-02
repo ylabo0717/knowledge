@@ -4,6 +4,7 @@ import {
   externalVideo,
   FILE_PATH,
   linkedNoteId,
+  MAIL_VISIT_MARK,
   MENTION_HANDLE,
   MENTION_REF,
   NOTE_ID,
@@ -673,11 +674,18 @@ function remarkUrlSchemes() {
   };
 }
 
+/** クエリのない URL とみなすもの。通知のメールから写したノートの URL には印が付いている */
+const PLAIN_SEARCHES = ['', `?${MAIL_VISIT_MARK.join('=')}`];
+
 /** URL がノートを指していれば、その ID。ホストは見ない（変換はこのサービスの URL を知らない） */
 function noteIdOf(href: string): string | undefined {
   if (!URL.canParse(href)) return undefined;
   const url = new URL(href);
-  if (!['http:', 'https:'].includes(url.protocol) || url.search !== '' || url.hash !== '') {
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    !PLAIN_SEARCHES.includes(url.search) ||
+    url.hash !== ''
+  ) {
     return undefined;
   }
   return NOTE_PATH.exec(url.pathname)?.[1];

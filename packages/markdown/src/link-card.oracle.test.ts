@@ -12,6 +12,8 @@ const urls: Record<string, string | null> = {
   [`https://knowledge.example.com/notes/${NOTE}/edit`]: 'link-card-slot',
   'https://www.youtube.com/@channel': 'link-card-slot',
   [`https://knowledge.example.com/notes/${NOTE}`]: 'note-card-slot',
+  // 通知のメールから写した URL
+  [`https://knowledge.example.com/notes/${NOTE}?via=mail`]: 'note-card-slot',
   'https://www.youtube.com/watch?v=dQw4w9WgXcQ': 'external-video-slot',
   'mailto:a@example.com': null,
   'ftp://example.com/a': null,

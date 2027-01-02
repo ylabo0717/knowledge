@@ -4,7 +4,7 @@ import type { VisibilitySource } from './visible-time';
 export const IDLE_AFTER_MS = 60_000;
 
 /** 人が画面の前にいると分かる操作 */
-const ACTIVITY = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchmove', 'scroll'];
+export const ACTIVITY = ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchmove', 'scroll'];
 
 /** 見えているかと、人の操作を知らせるもの。ブラウザーでは document を渡す */
 export interface AttentionSource extends VisibilitySource {
