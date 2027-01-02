@@ -1,5 +1,4 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { judgeMutant } from '../node_modules/@tanstack/oracles/oracle-gaps/classify.mjs';
@@ -9,8 +8,8 @@ import {
   ranIn,
 } from '../node_modules/@tanstack/oracles/oracle-gaps/plan.mjs';
 
-/** 変えた行数から決めた、検査ごとの分け方 */
 type Changed = [lines: number | '-', path: string];
+/** 変えた行数から決めた、検査ごとの分け方 */
 const shards = (...changed: Changed[]) => run([], changed);
 
 function run(args: string[], changed: Changed[]) {
