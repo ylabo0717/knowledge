@@ -11,6 +11,9 @@ import { sessionFile, signIn } from './setup.ts';
 /** 画面の文言。ボタンを名前で探すのに使い、文言を変えても撮り直せるようにする */
 const words = { ja, en };
 
+/** 本文に入れる画像のファイルの名前 */
+const IMAGE_NAME = 'booking-page.png';
+
 interface Stage {
   browser: Browser;
   /** 画像に写る人の画面 */
@@ -42,6 +45,18 @@ interface Stage {
    * margin は area の周りに残す余白の px。すぐ隣に別の部品があるときは、その切れ端が入らないよう小さくする
    */
   shoot(name: string, area: Locator, marks: Locator[], margin?: number): Promise<void>;
+  /** 画面の area の範囲で act の操作を撮り、動く画像にして packages/manual/images に置く。動きがないと伝わらない操作だけに使う */
+  film(name: string, area: Locator, act: (camera: Camera) => Promise<void>): Promise<void>;
+}
+
+/** 動く画像を 1 コマずつ撮る。操作の速さを機械の速さに左右されないよう、時間は撮った間隔ではなくここで決める */
+interface Camera {
+  /** いまの画面を、ms の間見せる。target は、遅れて動くもの。止まるまで待ってから撮る */
+  hold(ms: number, target?: Locator): Promise<void>;
+  /** マウスを target の中央へ動かし、途中も撮る。画像には写らないマウスの矢印は、代わりに描く */
+  moveTo(target: Locator): Promise<void>;
+  /** パソコンから画像をつかんできて、target の中央に落とす */
+  dropImage(image: Buffer, target: Locator): Promise<void>;
 }
 
 /** エディターの案内は、送ったあと少し遅れて動く。10 フレーム続けて同じ場所にあるまで待ってから測る */
@@ -103,6 +118,128 @@ async function mark(page: Page, marks: Locator[]) {
   return boxes;
 }
 
+/** 動く画像の範囲の周りの余白。本文の上に重なって出る案内まで入れる */
+const FILM_MARGIN = { side: 12, top: 76 };
+
+/** 動く画像をくり返す回数。横の文を読むじゃまにならないよう、操作の結果を見せた所で止める */
+const FILM_LOOPS = 3;
+
+/** 動かす間のコマの数と、1 コマを見せる長さ */
+const STEPS = 12;
+const STEP_MS = 60;
+
+/** 動く画像に描くマウスの矢印と、つかんでいる画像 */
+async function drawPointer(page: Page, [x, y]: Point, carried?: Buffer) {
+  await page.evaluate(
+    async ([left, top, image]) => {
+      // あとから開いた案内やダイアログより上に出すため、コマごとに開き直す
+      document.getElementById('manual-pointer')?.remove();
+      const layer = document.createElement('div');
+      layer.id = 'manual-pointer';
+      layer.popover = 'manual';
+      layer.style.cssText = `position:fixed;inset:auto;left:${left}px;top:${top}px;width:auto;height:auto;margin:0;padding:0;border:0;background:none;overflow:visible;pointer-events:none`;
+      layer.innerHTML =
+        '<svg width="26" height="34" viewBox="0 0 13 17" style="position:absolute;left:0;top:0"><path d="M1 1v12.5l3.2-2.9 2 4.7 2.3-1-2-4.6H11z" fill="#111" stroke="#fff"/></svg>';
+      document.body.append(layer);
+      layer.showPopover();
+      if (image === '') return;
+      const file = new Image();
+      file.src = `data:image/png;base64,${image}`;
+      file.style.cssText =
+        'width:150px;max-width:none;border:3px solid #d9480f;border-radius:6px;opacity:.9';
+      layer.prepend(file);
+      await file.decode();
+    },
+    [x, y, carried?.toString('base64') ?? ''] as const,
+  );
+}
+
+type Point = readonly [x: number, y: number];
+
+async function centerOf(target: Locator): Promise<Point> {
+  await target.evaluate(settled);
+  const box = await target.boundingBox();
+  if (box === null) throw new Error('マウスを動かす先が画面にない');
+  return [box.x + box.width / 2, box.y + box.height / 2];
+}
+
+/** from から to まで、動き始めと終わりをゆっくりにして通る点 */
+const path = (from: Point, to: Point): Point[] =>
+  Array.from({ length: STEPS }, (_, step) => {
+    const t = (1 - Math.cos((Math.PI * (step + 1)) / STEPS)) / 2;
+    return [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
+  });
+
+/** 動く画像に写す範囲。画面からはみ出す所があると欠けて写るので、撮らずに止める */
+async function filmClip(page: Page, name: string, area: Locator) {
+  const box = await area.boundingBox();
+  const { side, top } = FILM_MARGIN;
+  const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+  if (
+    box === null ||
+    box.x < side ||
+    box.y < top ||
+    box.x + box.width + side > width ||
+    box.y + box.height + side > height
+  )
+    throw new Error(`${name} に撮る範囲が画面に収まっていない。画面を大きくする`);
+  return {
+    x: box.x - side,
+    y: box.y - top,
+    width: box.width + side * 2,
+    height: box.height + top + side,
+  };
+}
+
+/** clip の範囲で act を撮り、コマと、それぞれを見せる長さを返す */
+async function record(
+  page: Page,
+  clip: { x: number; y: number; width: number; height: number },
+  act: (camera: Camera) => Promise<void>,
+) {
+  const frames: Buffer[] = [];
+  const delay: number[] = [];
+  let at: Point = [clip.x + clip.width * 0.85, clip.y + clip.height * 0.85];
+  const capture = async (ms: number, carried?: Buffer) => {
+    await drawPointer(page, at, carried);
+    frames.push(await page.screenshot({ clip }));
+    delay.push(ms);
+  };
+  /** target の中央まで動かしながら撮る。arrive は、1 コマごとに、そこへ着いたことを画面に伝える */
+  const glide = async (target: Locator, arrive: () => Promise<void>, carried?: Buffer) => {
+    for (at of path(at, await centerOf(target))) {
+      await arrive();
+      await capture(STEP_MS, carried);
+    }
+  };
+  await act({
+    async hold(ms, target) {
+      await target?.evaluate(settled);
+      await capture(ms);
+    },
+    moveTo: (target) => glide(target, () => page.mouse.move(...at)),
+    async dropImage(image, target) {
+      const files = await page.evaluateHandle(
+        ([name, base64]) => {
+          const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+          const data = new DataTransfer();
+          data.items.add(new File([bytes], name, { type: 'image/png' }));
+          return data;
+        },
+        [IMAGE_NAME, image.toString('base64')] as const,
+      );
+      const send = (type: 'dragover' | 'drop') =>
+        target.dispatchEvent(type, { dataTransfer: files, clientX: at[0], clientY: at[1] });
+      await capture(600, image);
+      await glide(target, () => send('dragover'), image);
+      await capture(700, image);
+      await send('drop');
+    },
+  });
+  await page.evaluate(() => document.getElementById('manual-pointer')?.remove());
+  return { frames, delay };
+}
+
 /** 言語ごとに、同じ場面を用意して撮る。who は画像に写る人 */
 export function shots(
   slug: string,
@@ -139,6 +276,13 @@ export function shots(
       const status: Stage['status'] = (state) =>
         page.getByRole('status').filter({ hasText: new RegExp(`^${t.Editor.status[state]}`) });
       const notes: string[] = [];
+      const imageFile = (name: string, type: 'png' | 'webp') =>
+        fileURLToPath(
+          new URL(
+            `../../../packages/manual/images/${locale}/${slug}-${name}.${type}`,
+            import.meta.url,
+          ),
+        );
       try {
         for (const note of sample.notes) notes.push(await published(writer, note));
         await take({
@@ -172,7 +316,7 @@ export function shots(
             const chosen = page.waitForEvent('filechooser');
             await main.getByRole('button', { name: t.BodyEditor.attach }).click();
             await (await chosen).setFiles({
-              name: 'booking-page.png',
+              name: IMAGE_NAME,
               mimeType: 'image/png',
               buffer: image,
             });
@@ -220,13 +364,19 @@ export function shots(
             const png = await page.screenshot({
               clip: { x, y, width: right - x, height: bottom - y },
             });
-            const file = new URL(
-              `../../../packages/manual/images/${locale}/${slug}-${name}.png`,
-              import.meta.url,
-            );
             // リポジトリと読む人の通信を軽くするため、見た目の変わらない範囲で色の数を減らす
-            await sharp(png).png({ palette: true, effort: 10 }).toFile(fileURLToPath(file));
+            await sharp(png).png({ palette: true, effort: 10 }).toFile(imageFile(name, 'png'));
             await page.evaluate(() => document.getElementById('manual-marks')?.remove());
+          },
+          async film(name, area, act) {
+            const clip = await filmClip(page, name, area);
+            const { frames, delay } = await record(page, clip, act);
+            const { x, y } = await filmClip(page, name, area);
+            if (x !== clip.x || y !== clip.y)
+              throw new Error(`${name} の途中で画面が送られて、写る所がずれた。画面を高くする`);
+            await sharp(frames, { join: { animated: true } })
+              .webp({ delay, loop: FILM_LOOPS, quality: 70, effort: 6 })
+              .toFile(imageFile(name, 'webp'));
           },
         });
       } finally {
