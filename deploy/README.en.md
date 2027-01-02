@@ -607,7 +607,7 @@ cd /opt/knowledge
 
 `restore.sh` stops `web`, `api`, and `worker`, restores to a new DB, and swaps with current DB. To tell users about the work in the meantime, [show the maintenance page](#showing-a-maintenance-page) first.
 
-- **On failure:** Original DB and restored attachments remain. To abort restoration, resume as-is with `docker compose up -d`.
+- **On failure:** Original DB and restored attachments remain. To abort restoration, resume as-is with `docker compose up -d`. If you created `maintenance/on.txt`, delete it after startup.
 - **On completion:** Record outputs of processing details, item counts, restoration timestamp, and elapsed time in incident logs. The 3 services remain stopped for verification.
 
 Adjust data before swapping to prevent revoked credentials or cancelled permissions from reverting. Results vary depending on whether comparison with pre-restoration DB is possible.
