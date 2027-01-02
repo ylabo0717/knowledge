@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
+import { loadedFonts } from '../../../lib/testing/loaded-fonts';
 import { until } from '../../../lib/testing/until';
 import { ReadingBody } from './reading-body';
 
@@ -14,11 +15,12 @@ vi.mock('../../../lib/diagram-image', async (original) => ({
 }));
 
 let root: Root;
+let restoreFonts: () => void;
 let resized: () => void;
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  // jsdom は大きさの変化と字の読み込みを知らせない
+  // jsdom は大きさの変化を知らせない
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -29,15 +31,12 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  Object.defineProperty(document, 'fonts', {
-    value: { ready: Promise.resolve() },
-    configurable: true,
-  });
+  restoreFonts = loadedFonts();
   root = createRoot(document.body);
 });
 afterEach(async () => {
   await act(async () => root.unmount());
-  Reflect.deleteProperty(document, 'fonts');
+  restoreFonts();
   vi.unstubAllGlobals();
 });
 

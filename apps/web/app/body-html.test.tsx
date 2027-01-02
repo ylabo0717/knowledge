@@ -9,6 +9,7 @@ import type { AttachmentDetail } from '../lib/api';
 import { fillExternalVideos } from '../lib/external-video';
 import { fillFileCards } from '../lib/file-cards';
 import { savePdfPage } from '../lib/pdf-page';
+import { loadedFonts } from '../lib/testing/loaded-fonts';
 import { BodyHtml } from './body-html';
 
 /** 開いた PDF。answer で開き終え、fail で失敗させる。描いたページは draws に出現順に並ぶ */
@@ -120,6 +121,7 @@ const embed = (n: number, pageCount = 5, locale: Locale = 'ja') =>
   );
 
 let root: Root;
+let restoreFonts: () => void;
 let place: HTMLElement;
 const show = (html: string, locale: Locale = 'ja') =>
   act(async () =>
@@ -213,11 +215,7 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  // jsdom は字の読み込みを知らせない
-  Object.defineProperty(document, 'fonts', {
-    value: { ready: Promise.resolve() },
-    configurable: true,
-  });
+  restoreFonts = loadedFonts();
   vi.stubGlobal('devicePixelRatio', 2);
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(760);
   vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(428);
@@ -232,7 +230,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   place.remove();
-  Reflect.deleteProperty(document, 'fonts');
+  restoreFonts();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });

@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { vi } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
+import { loadedFonts } from '../../../lib/testing/loaded-fonts';
 import { ReadingBody } from './reading-body';
 
 // jsdom は SVG の長さを計算しない
@@ -110,10 +111,7 @@ oracleProperty({
         disconnect() {}
       },
     );
-    Object.defineProperty(document, 'fonts', {
-      value: { ready: Promise.resolve() },
-      configurable: true,
-    });
+    const restoreFonts = loadedFonts();
     const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(600);
     const height = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(400);
     const host = document.createElement('div');
@@ -142,7 +140,7 @@ oracleProperty({
       host.remove();
       width.mockRestore();
       height.mockRestore();
-      Reflect.deleteProperty(document, 'fonts');
+      restoreFonts();
       vi.unstubAllGlobals();
     }
   },

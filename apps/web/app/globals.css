@@ -97,6 +97,8 @@
   --color-canvas: var(--sky-50);
   /* 面（本文の入れ物、ヘッダー、入力欄、ダイアログ） */
   --color-bg: var(--gray-0);
+  /* いまいる箱の地。色の付いた箱（自分のコメント・メッセージ）が、中の部品のために上書きする */
+  --color-surface: var(--color-bg);
   --color-subtle-bg: var(--gray-50);
   --color-border: var(--gray-200);
   /* 引用の左の線のように、枠より目立たせる線 */
@@ -912,7 +914,8 @@
     margin: 1.4em 0;
     padding: 1em 1.2em 1em 3.2em;
     border-radius: var(--radius-control);
-    background: var(--color-notice-bg);
+    --color-surface: var(--color-notice-bg);
+    background: var(--color-surface);
   }
 
   .note-body .message::before {
@@ -932,7 +935,7 @@
   }
 
   .note-body .message-alert {
-    background: var(--color-danger-bg);
+    --color-surface: var(--color-danger-bg);
   }
 
   .note-body .message-alert::before {
@@ -1075,24 +1078,12 @@
   .note-body table[data-pin-first] :is(th, td):first-child {
     position: sticky;
     left: 0;
-    background: var(--color-bg);
+    /* 下を通る列が透けないよう、表のある箱の地の色で塗る */
+    background: var(--color-surface);
   }
 
   .note-body table[data-pin-first] th:first-child {
     background: var(--color-dim-bg);
-  }
-
-  /* 下を通る列が透けないよう塗るので、色の付いた箱（自分のコメントとメッセージ）の中では、その箱の色にする。コメントの中のメッセージもあるので、この順に書く */
-  .own-comment .note-body table[data-pin-first] td:first-child {
-    background: var(--color-accent-soft);
-  }
-
-  .note-body .message table[data-pin-first] td:first-child {
-    background: var(--color-notice-bg);
-  }
-
-  .note-body .message-alert table[data-pin-first] td:first-child {
-    background: var(--color-danger-bg);
   }
 
   .note-body table[data-pin-first][data-overflow~="start"] :is(th, td):first-child {
@@ -1518,6 +1509,10 @@
     border-top: 1px solid var(--color-border);
     color: var(--color-muted);
     font-size: 0.9em;
+  }
+
+  .own-comment {
+    --color-surface: var(--color-accent-soft);
   }
 
   /*
