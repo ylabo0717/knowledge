@@ -1025,12 +1025,14 @@ describe('MCP（/mcp）', () => {
     expect(instructions?.length).toBeLessThanOrEqual(4096);
   });
 
-  it('どのツールも、結果の形の一番外側は object。1 つでも違うと、一覧ごと受け取らないクライアントがある', async () => {
+  it('どのツールも、結果の形を示すなら、一番外側は object。1 つでも違うと、一覧ごと受け取らないクライアントがある', async () => {
     const s = setup();
     const scopes: TokenScope[] = ['notes:suggest', 'notes:write', 'usage:read'];
     const ai = await s.connect(s.token('alice', scopes, 'admin'));
     const { tools } = await ai.listTools();
-    const others = tools.filter(({ outputSchema }) => outputSchema?.type !== 'object');
+    const others = tools.filter(
+      ({ outputSchema }) => outputSchema !== undefined && outputSchema.type !== 'object',
+    );
     expect(others.map(({ name }) => name)).toEqual([]);
   });
 
@@ -3328,6 +3330,114 @@ describe('MCP（/mcp）', () => {
     expect(await everyone()).toEqual([readable, hidden, hidden]);
     await send(alice, 'POST', `/notes/${original}/restore`, { trashGeneration: 1 });
     expect(await everyone()).toEqual([readable, readable, readable]);
+  });
+
+  describe('get_attachment で画像を読む', () => {
+    /** 1×1 の PNG */
+    const PNG =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    /** alice がファイルを送り、それを使うノートを下書きにする */
+    async function drafted(bytes: BlobPart, filename: string) {
+      const s = setup();
+      const secret = s.token('alice');
+      const form = new FormData();
+      form.append('file', new File([bytes], filename));
+      const sent = await s.app.request('/api/v1/attachments', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${secret}` },
+        body: form,
+      });
+      expect(sent.status).toBe(201);
+      const file = (await sent.json()) as { id: string; url: string };
+      const alice = await s.connect(secret);
+      const draft = await call<Draft>(alice, 'create_note', {
+        title: '画像つき',
+        markdown: `![図](${file.url})`,
+        idempotencyKey: crypto.randomUUID(),
+      });
+      return { s, secret, alice, file, draft };
+    }
+    const read = async (client: Client, id: string) => {
+      const result = await client.callTool({ name: 'get_attachment', arguments: { id } });
+      const [info, ...rest] = result.content as { type: string; text: string }[];
+      return { result, info: JSON.parse(info?.text ?? ''), rest };
+    };
+
+    it('情報に続けて、画像そのものを image で返す。structuredContent があると画像を捨てるクライアントがあるので、付けない', async () => {
+      const { alice, file } = await drafted(Buffer.from(PNG, 'base64'), 'a.png');
+      const { result, info, rest } = await read(alice, file.id);
+      expect(info).toMatchObject({ id: file.id, filename: 'a.png', contentType: 'image/png' });
+      expect(rest).toEqual([{ type: 'image', data: PNG, mimeType: 'image/png' }]);
+      expect(result).not.toHaveProperty('structuredContent');
+      const { tools } = await alice.listTools();
+      // 結果の形を約束すると、structuredContent を必ず付けることになる（MCP の仕様）
+      expect(tools.find(({ name }) => name === 'get_attachment')).not.toHaveProperty(
+        'outputSchema',
+      );
+    });
+
+    it('小さくした写真があれば、そちらを返す', async () => {
+      // 幅だけを 2000 に書き換えた PNG
+      const wide = Buffer.from(PNG, 'base64');
+      wide.writeUInt32BE(2000, 16);
+      const { s, alice, file } = await drafted(wide, 'a.png');
+      const key = `attachment-variants/${file.id}/small.webp`;
+      const now = new Date('2026-11-28T10:00:00+09:00');
+      await s.users.storageCleanups.reserve(key, now);
+      await s.storage.put(key, Uint8Array.of(1, 2, 3), 'image/webp');
+      const small = { storageKey: key, contentType: 'image/webp', width: 1600, height: 1 } as const;
+      expect(await s.attachments.saveSmallImage(file.id, small, now)).toBe(true);
+      const { rest } = await read(alice, file.id);
+      expect(rest).toEqual([{ type: 'image', data: 'AQID', mimeType: 'image/webp' }]);
+    });
+
+    it('画像を返せるのは、そのファイルを読める人にだけ。非公開に戻せば、また読めなくなる', async () => {
+      const { s, secret, alice, file, draft } = await drafted(Buffer.from(PNG, 'base64'), 'a.png');
+      const bob = await s.connect(s.token('bob', ['notes:read']));
+      const hidden = { code: 'ATTACHMENT_NOT_FOUND' };
+      expect(await callError(bob, 'get_attachment', { id: file.id })).toMatchObject(hidden);
+      await publishSeen(alice, draft);
+      expect((await read(bob, file.id)).rest).toMatchObject([{ type: 'image', data: PNG }]);
+      const res = await s.app.request(`/api/v1/notes/${draft.id}/visibility`, {
+        method: 'PUT',
+        headers: {
+          authorization: `Bearer ${secret}`,
+          'content-type': 'application/json',
+          'if-match': `${draft.version}`,
+        },
+        body: JSON.stringify({ visibility: 'private', publishedRevision: 1 }),
+      });
+      expect(res.ok, await res.text()).toBe(true);
+      const refused = await bob.callTool({ name: 'get_attachment', arguments: { id: file.id } });
+      expect(refused.isError, JSON.stringify(refused)).toBe(true);
+      expect(JSON.stringify(refused)).not.toContain(PNG);
+      // 読む権限のないトークンは、ファイルを探す前に断る
+      const usage = await s.connect(s.token('alice', ['usage:read'], 'admin'));
+      expect(await callError(usage, 'get_attachment', { id: file.id })).toMatchObject({
+        code: 'FORBIDDEN',
+      });
+    });
+
+    it('大きすぎて返せない画像は、create_download_url で受け取るよう伝える', async () => {
+      // 縦横だけを 8001×1 に書き換えた GIF
+      const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+      gif.writeUInt16LE(8001, 6);
+      const { alice, file } = await drafted(gif, 'a.gif');
+      const { result, info, rest } = await read(alice, file.id);
+      expect(info).toMatchObject({ id: file.id, contentType: 'image/gif' });
+      expect(rest).toEqual([
+        { type: 'text', text: expect.stringContaining('create_download_url') },
+      ]);
+      expect(result).not.toHaveProperty('structuredContent');
+    });
+
+    it('画像でないファイルの結果は、これまでと同じく content の JSON と structuredContent で返す', async () => {
+      const { alice, file } = await drafted('手順の全文', '手順.txt');
+      const { result, info, rest } = await read(alice, file.id);
+      expect(rest).toEqual([]);
+      expect(info).toMatchObject({ id: file.id, content: { status: 'pending' } });
+      expect(result.structuredContent).toEqual(info);
+    });
   });
 
   it('create_attachment_upload_url の URL に手元の画像を送り、返った url を本文に書いて公開すると、ほかの人にも画像が見える', async () => {
