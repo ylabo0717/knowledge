@@ -3720,7 +3720,7 @@ const errors = {
   UNSUPPORTED_MEDIA_TYPE: {
     status: 415,
     message:
-      '対応していない種類のファイルか、壊れた画像・動画です。添付できるのは画像（PNG・JPEG・GIF・WebP）、動画（MP4・MOV・WebM）、PDF、Office ファイル（Word・Excel・PowerPoint）、テキスト・CSV です。',
+      '対応していない種類のファイルか、壊れた画像・動画です。添付できるのは画像（PNG・JPEG・GIF・WebP）、動画（MP4・MOV・WebM）、PDF、Office ファイル（Word・Excel・PowerPoint）、HTML、テキスト・CSV です。',
   },
   HEIC_NOT_SUPPORTED: {
     status: 415,
