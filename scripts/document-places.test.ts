@@ -9,6 +9,8 @@ import { expect, it } from 'vitest';
 const PLACES = [
   // リポジトリの入口
   /^((README|SCOPE)(\.en)?|CONTRIBUTING|SECURITY|CLAUDE|AGENTS|REVIEW)\.md$/,
+  // 次に出すバージョンのリリースノート。公開の処理が GitHub Releases に載せる
+  /^RELEASE_NOTES\.md$/,
   // 導入する人に配る手順
   /^deploy\/README(\.en)?\.md$/,
   // 使っている第三者のものの一覧
