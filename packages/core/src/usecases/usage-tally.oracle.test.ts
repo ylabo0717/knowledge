@@ -58,22 +58,26 @@ oracleProperty({
       firstSharedDay: async () => null,
       tally: async () => new Map(tally === null ? [] : DAYS.map((day) => [day, tally])),
     } as Partial<UsageStatsRepository> as UsageStatsRepository;
-    const found = await getUsageSeries(
-      {
-        stats,
-        clock: { now: () => new Date(`${TODAY}T12:00:00+09:00`) },
-        notes: { countTags: async () => [] },
-      },
-      admin,
-      { metric, unit: 'day', from: '2026-12-10' },
-    );
-    if (found === 'forbidden') throw new Error('読めない');
-    observe(
-      '点',
-      (found.points as Point[]).map(({ from, value, of, complete }) => ({
-        ...{ from, value, of, complete },
-      })),
-    );
+    try {
+      const found = await getUsageSeries(
+        {
+          stats,
+          clock: { now: () => new Date(`${TODAY}T12:00:00+09:00`) },
+          notes: { countTags: async () => [] },
+        },
+        admin,
+        { metric, unit: 'day', from: '2026-12-10' },
+      );
+      if (found === 'forbidden') throw new Error('読めない');
+      observe(
+        '点',
+        (found.points as Point[]).map(({ from, value, of, complete }) => ({
+          ...{ from, value, of, complete },
+        })),
+      );
+    } catch (error) {
+      observe('点', String(error));
+    }
   },
   check: (_, trace, expected) => differs('点', 'points', trace[0]?.value, expected) ?? pass,
   calibrations: [

@@ -13,7 +13,10 @@ const starts = [null, '2026-01-05', '2026-12-10', '2026-12-15', TODAY];
 /** ノートに残る数で数える指標 */
 const KEPT = ['reads', 'likes', 'well_read_notes'] as const;
 /** 「使った日」と利用の記録から数える指標 */
-const RECORDED = ['publishers', 'readers', 'publish_checks'] as const;
+const RECORDED = [
+  ...(['publishers', 'active_users', 'quests', 'frequency', 'stumbled_readers'] as const),
+  ...(['readers', 'published_notes', 'viewing_time', 'publish_checks'] as const),
+];
 const histories = [...KEPT, ...RECORDED].flatMap((metric) =>
   starts.flatMap((active) => starts.map((shared) => ({ metric, active, shared }))),
 );
@@ -51,22 +54,34 @@ oracleProperty({
       firstSharedDay: async () => shared,
       readCounts: async () => new Map(),
       publishers: async () => new Map(),
+      activeUsers: async () => new Map(),
+      questCounts: async () => new Map(),
+      overlaps: async () => new Map(),
       tally: async () => new Map(),
+      stumbled: async () => [],
     } as Partial<UsageStatsRepository> as UsageStatsRepository;
-    const found = await getUsageSeries(
-      {
-        stats,
-        clock: { now: () => new Date(`${TODAY}T12:00:00+09:00`) },
-        notes: { countTags: async () => [] },
-      },
-      admin,
-      { metric, unit: 'day', from: '2026-12-10' },
-    );
-    if (found === 'forbidden') throw new Error('読めない');
-    observe('推移', {
-      recordedSince: found.recordedSince,
-      days: found.points.map((p) => p.from),
-    });
+    try {
+      const found = await getUsageSeries(
+        {
+          stats,
+          clock: { now: () => new Date(`${TODAY}T12:00:00+09:00`) },
+          notes: { countTags: async () => [] },
+        },
+        admin,
+        { metric, unit: 'day', from: '2026-12-10' },
+      );
+      observe(
+        '推移',
+        found === 'forbidden'
+          ? found
+          : {
+              recordedSince: found.recordedSince,
+              days: found.points.map((p) => p.from),
+            },
+      );
+    } catch (error) {
+      observe('推移', String(error));
+    }
   },
   check: (_, trace, expected) => differs('推移', 'since', trace[0]?.value, expected) ?? pass,
   calibrations: [
