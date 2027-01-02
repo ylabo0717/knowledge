@@ -1,4 +1,4 @@
-import { splitLines } from './cell-lines';
+import { BLOCKS, splitLines } from './cell-lines';
 
 /**
  * 貼り付けた HTML の木を、Markdown にする前に整える（lib/rich-markdown.ts が使う）。
@@ -214,6 +214,31 @@ function restoreSpanStyles(body: HTMLElement): void {
   }
 }
 
+/**
+ * 段落などの塊をまとめて囲む太字など（メールで何行も選んで付けたもの）を、中の文字ごとに付け直す。塊を囲んだままだと、Markdown の木に
+ * 変える道具が、囲んだ塊を 1 つの行につなげる
+ */
+function settleWrappers(body: HTMLElement): void {
+  for (const wrapper of body.querySelectorAll('b,strong,i,em,s,del,strike,mark')) {
+    if (wrapper.querySelector(`${BLOCKS},table`) === null) continue;
+    const texts = body.ownerDocument.createTreeWalker(wrapper, NodeFilter.SHOW_TEXT);
+    const shown: ChildNode[] = [];
+    while (texts.nextNode()) {
+      const text = texts.currentNode as Text;
+      const parent = text.parentElement;
+      // 同じ書式を重ねて囲んだものは、1 度だけ付ける
+      const formatted = parent?.closest(wrapper.localName) !== wrapper;
+      if (text.data.trim() !== '' && !formatted && parent?.closest('pre') == null) shown.push(text);
+    }
+    for (const text of shown) {
+      const format = create(body.ownerDocument, wrapper.localName);
+      text.replaceWith(format);
+      format.append(text);
+    }
+    unwrap(wrapper);
+  }
+}
+
 /** リンク。行き先を決め、通さないものは文字だけにする。見出しの中の、その見出しへのリンクは落とすか、文字だけにする */
 function settleLinks(body: HTMLElement, origin: string): void {
   for (const link of body.querySelectorAll('a')) {
@@ -352,6 +377,7 @@ export function settleHtml(body: HTMLElement, origin: string): void {
   for (const bold of body.querySelectorAll('b[style],strong[style]')) {
     if (/font-weight:\s*(?:normal|[1-4]00)/i.test(bold.getAttribute('style') ?? '')) unwrap(bold);
   }
+  settleWrappers(body);
   settleLinks(body, origin);
   settleImages(body, origin);
   settleLists(body);

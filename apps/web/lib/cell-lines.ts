@@ -5,7 +5,7 @@
  */
 
 /** 前後の文字と行が分かれる要素 */
-const BLOCKS =
+export const BLOCKS =
   'address,article,aside,blockquote,center,dd,details,div,dl,dt,fieldset,figcaption,figure,footer,form,h1,h2,h3,h4,h5,h6,header,hr,li,main,nav,ol,p,pre,section,summary,ul';
 
 /** 行を分ける要素が HTML にあるか。大きな表を毎回読まなくてよいよう、木にする前に文字で見分ける */

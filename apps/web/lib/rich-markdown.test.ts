@@ -137,6 +137,20 @@ describe('意味のある構造を Markdown にし、公開すると同じ構造
     ).toContain(`| 図<br>![構成](${file}) | 次へ<br>[手順書](https://a.example/x) |`);
   });
 
+  it('段落をまとめて囲む書式は、段落をつなげずに、段落ごとに付け直す', () => {
+    expect(mustConvert('<b><div>山田</div><div>佐藤</div></b><div>鈴木</div>')).toBe(
+      '**山田**\n\n**佐藤**\n\n鈴木',
+    );
+    expect(
+      mustConvert('<b><i><b><p>一</p></b><ul><li>二<s>三</s></li></ul><pre>a\nb</pre></i></b>'),
+    ).toBe('***一***\n\n- ***二~~三~~***\n\n```\na\nb\n```');
+    expect(
+      mustConvert(
+        '<table><caption><p>勤務</p><p>12 月</p></caption><tr><td>a</td><td>b</td></tr><tr><td>1</td><td>2</td></tr></table>',
+      ),
+    ).toBe('勤務\n12 月\n\n| a | b |\n| --- | --- |\n| 1 | 2 |');
+  });
+
   it('割り付けに使った表（表か見出しを含む・1 行か 1 列だけ）は、表にせず中身だけを並べる', () => {
     const layout =
       '<table><tr><td><h2>題</h2><table><tr><td>一</td></tr><tr><td>二</td></tr></table></td></tr></table>';
