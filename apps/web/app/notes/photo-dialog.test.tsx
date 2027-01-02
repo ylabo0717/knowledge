@@ -523,6 +523,281 @@ it('回すと、描いたものも一緒に回り、切り抜いた範囲を新�
   expect(exportImage.mock.lastCall?.[1]).toEqual({ x: 190, y: 20, width: 100, height: 200 });
 });
 
+describe('切り抜く範囲を決める', () => {
+  const pull = async (from: [number, number], to: [number, number]) => {
+    await pointer('pointerdown', ...from);
+    await pointer('pointermove', ...to);
+    await pointer('pointerup', ...to);
+  };
+  const box = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
+  /** いま囲んでいる範囲 */
+  const range = () => {
+    const rect = document.querySelector('canvas + svg rect');
+    const side = (name: string) => Number(rect?.getAttribute(name));
+    return rect && box(side('x'), side('y'), side('width'), side('height'));
+  };
+  const disabled = (name: string) => button(name).hasAttribute('data-disabled');
+  /** 比を一覧から選ぶ */
+  const pick = async (label: string) => {
+    await act(async () => {
+      const trigger = document.querySelector<HTMLElement>('[role="combobox"]');
+      trigger?.focus();
+      trigger?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      trigger?.click();
+    });
+    await act(async () => {
+      const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (one) => one.textContent === label,
+      );
+      if (option === undefined) throw new Error(`「${label}」が一覧にない`);
+      option.click();
+    });
+  };
+
+  it('囲んでもまだ切り抜かず、角と中を引いて直してから「切り抜く」で決める。取り消すと元に戻る', async () => {
+    await open();
+    expect([disabled('切り抜く'), disabled('範囲を解除')]).toEqual([true, true]);
+    await pull([40, 30], [240, 130]);
+    expect([range(), picture().visible]).toEqual([box(40, 30, 200, 100), box(0, 0, 400, 300)]);
+    await pull([240, 130], [200, 120]);
+    expect(range()).toEqual(box(40, 30, 160, 90));
+    await pull([100, 80], [120, 90]);
+    expect(range()).toEqual(box(60, 40, 160, 90));
+    await press('切り抜く');
+    expect([range(), picture().visible]).toEqual([null, box(60, 40, 160, 90)]);
+    await press('元に戻す');
+    expect(picture().visible).toEqual(box(0, 0, 400, 300));
+    await press('やり直す');
+    expect(picture().visible).toEqual(box(60, 40, 160, 90));
+  });
+
+  it('決める前に画面を離れて戻っても、囲んだ範囲は切り抜いた編集として残り、取り消せる', async () => {
+    await open();
+    await pull([40, 30], [240, 130]);
+    const left = onEdit.mock.lastCall?.[0] ?? null;
+    await press('範囲を解除');
+    expect(onEdit).toHaveBeenLastCalledWith(null);
+    await act(async () => root.render(null));
+    await open(undefined, undefined, left);
+    expect(picture().visible).toEqual(box(40, 30, 200, 100));
+    await press('元に戻す');
+    expect(picture().visible).toEqual(box(0, 0, 400, 300));
+  });
+
+  it('決める前なら、解除しても元に戻しても範囲だけがなくなり、前の編集とやり直しは残る', async () => {
+    await open();
+    await press('番号');
+    await tap(100, 100);
+    await press('切り抜き');
+    await pull([40, 30], [240, 130]);
+    await press('範囲を解除');
+    expect([range(), drawn()]).toEqual([null, 1]);
+    await pull([40, 30], [240, 130]);
+    await press('元に戻す');
+    expect([range(), drawn()]).toEqual([null, 1]);
+    await press('元に戻す');
+    await pull([40, 30], [240, 130]);
+    await press('元に戻す');
+    await press('やり直す');
+    expect([range(), drawn()]).toEqual([null, 1]);
+  });
+
+  it('囲んだまま反映しても、ほかの道具に替えても、囲んだ範囲で切り抜く', async () => {
+    await open();
+    await pull([40, 30], [240, 130]);
+    await press('矢印');
+    expect(picture().visible).toEqual(box(40, 30, 200, 100));
+    await press('元に戻す');
+    await press('切り抜き');
+    await pull([10, 20], [110, 90]);
+    exportImage.mockResolvedValue(new Blob(['edited'], { type: 'image/png' }));
+    await press('変更を反映');
+    expect(exportImage.mock.lastCall?.[1]).toEqual(box(10, 20, 100, 70));
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it('囲んだまま原寸で確かめると切り抜いた結果が出て、戻ると範囲を直せる', async () => {
+    await open();
+    await pull([40, 30], [240, 130]);
+    await press('原寸で確認');
+    expect([range(), picture().visible]).toEqual([null, box(40, 30, 200, 100)]);
+    await press('編集に戻る');
+    expect([range(), picture().visible]).toEqual([box(40, 30, 200, 100), box(0, 0, 400, 300)]);
+  });
+
+  it('比を選ぶと中に収まる範囲ができ、角を引いても比を保つ。自由に戻しても範囲は残る', async () => {
+    await open();
+    await pick('1:1');
+    expect(range()).toEqual(box(50, 0, 300, 300));
+    await pull([350, 300], [250, 120]);
+    expect(range()).toEqual(box(50, 0, 200, 200));
+    await pick('16:9');
+    const wide = range();
+    expect((wide?.width ?? 0) / (wide?.height ?? 1)).toBeCloseTo(16 / 9, 1);
+    await pick('自由');
+    expect(range()).toEqual(wide);
+    await press('切り抜く');
+    await pick('元の画像と同じ');
+    const same = range();
+    expect((same?.width ?? 0) / (same?.height ?? 1)).toBeCloseTo(4 / 3, 1);
+  });
+
+  it('比を数で決められる。数が足りない間は範囲を変えず、数の欄の Ctrl+Z では範囲を取り消さない', async () => {
+    await open();
+    await pick('数値で指定');
+    expect(range()).toEqual(box(13, 0, 375, 300));
+    const [width] = document.querySelectorAll<HTMLInputElement>('input[type="number"]');
+    const type = (value: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
+          width,
+          value,
+        );
+        width?.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    await type('');
+    expect(range()).toEqual(box(13, 0, 375, 300));
+    await type('4');
+    expect(range()?.width).toBe(range()?.height);
+    await act(async () => {
+      width?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }),
+      );
+    });
+    expect(range()).not.toBeNull();
+  });
+
+  it('全体を囲んだ範囲も解除でき、中を引くと囲み直せる', async () => {
+    await open();
+    await pick('元の画像と同じ');
+    expect([range(), disabled('範囲を解除')]).toEqual([box(0, 0, 400, 300), false]);
+    await pick('自由');
+    await pull([40, 30], [240, 130]);
+    expect(range()).toEqual(box(40, 30, 200, 100));
+    await pick('元の画像と同じ');
+    await press('元に戻す');
+    expect([range(), disabled('元に戻す')]).toEqual([null, true]);
+  });
+
+  it('囲んでいる間は、やり直しで範囲を失わない', async () => {
+    await open();
+    await press('番号');
+    await tap(100, 100);
+    await press('元に戻す');
+    await press('切り抜き');
+    await pull([40, 30], [240, 130]);
+    expect(disabled('やり直す')).toBe(true);
+    await key({ key: 'y', ctrlKey: true });
+    expect([range(), drawn()]).toEqual([box(40, 30, 200, 100), 0]);
+    await press('範囲を解除');
+    await key({ key: 'y', ctrlKey: true });
+    expect(drawn()).toBe(1);
+  });
+
+  it('比を選び直しても、手で囲んだ範囲から合わせるので、だんだん小さくならない', async () => {
+    await open();
+    await pull([40, 30], [240, 130]);
+    await pick('1:1');
+    const square = range();
+    for (const ratio of ['9:16', '16:9', '1:1']) await pick(ratio);
+    expect(range()).toEqual(square);
+    // 範囲の中を押して離しただけでは、手で囲んだ範囲は替わらない
+    await pick('9:16');
+    await tap(140, 80);
+    await pick('1:1');
+    expect(range()).toEqual(square);
+  });
+
+  it('比に合わせた範囲の角や中を押して指が少し震えただけでは、手で囲んだ範囲も見えている範囲も変わらない', async () => {
+    await open();
+    await pull([40, 30], [240, 120]);
+    await pick('1:1');
+    const square = range();
+    await pick('16:9');
+    const wide = range();
+    if (wide === null) throw new Error('範囲がない');
+    const [right, bottom] = [wide.x + wide.width, wide.y + wide.height];
+    await tap(right, bottom);
+    await pull([right, bottom], [right + 1, bottom + 2]);
+    await pull([right - 40, bottom - 40], [right - 41, bottom - 38]);
+    expect(range()).toEqual(wide);
+    await pick('1:1');
+    expect(range()).toEqual(square);
+  });
+
+  it('端から寄せた範囲を動かしたあと、比を選び直して戻しても、動かした所に残る', async () => {
+    await open();
+    await pull([380, 20], [400, 280]);
+    await pick('1:1');
+    const start = range();
+    if (start === null) throw new Error('範囲がない');
+    await pull([start.x + 30, start.y + 30], [start.x - 20, start.y + 30]);
+    expect(range()).toEqual({ ...start, x: start.x - 50 });
+    await pick('16:9');
+    await pick('1:1');
+    expect(range()).toEqual({ ...start, x: start.x - 50 });
+  });
+
+  it('動かせない端へ引いても、手で囲んだ所から合わせ直せる', async () => {
+    await open();
+    await pull([380, 20], [400, 280]);
+    await pick('9:16');
+    const tall = range();
+    await pick('1:1');
+    const start = range();
+    if (start === null) throw new Error('範囲がない');
+    await pull([start.x + 30, start.y + 30], [start.x + 60, start.y + 30]);
+    expect(range()).toEqual(start);
+    await pick('9:16');
+    expect(range()).toEqual(tall);
+  });
+
+  it('前と同じ大きさに囲み直しても、比は囲み直した範囲から合わせる', async () => {
+    await open();
+    await pull([0, 0], [400, 290]);
+    await pick('1:1');
+    const before = range();
+    await pull([0, 0], [300, 300]);
+    expect(range()).toMatchObject({ width: before?.width, height: before?.height });
+    await pick('4:3');
+    const redrawn = range();
+    expect((redrawn?.width ?? 0) * (redrawn?.height ?? 0)).toBeCloseTo(300 * 300, -3);
+  });
+
+  it('引いている途中で元に戻したら、離しても範囲は戻らない', async () => {
+    await open();
+    await pull([40, 30], [240, 130]);
+    await pointer('pointerdown', 100, 80);
+    await pointer('pointermove', 120, 90);
+    await key({ key: 'z', ctrlKey: true });
+    await pointer('pointerup', 120, 90);
+    expect(range()).toBeNull();
+  });
+
+  it('引いている途中でほかの道具に替えたら、離しても範囲は戻らない', async () => {
+    await open();
+    await pointer('pointerdown', 40, 30);
+    await pointer('pointermove', 240, 130);
+    await press('矢印');
+    await pointer('pointerup', 240, 130);
+    await press('切り抜き');
+    expect([range(), drawn()]).toEqual([null, 0]);
+  });
+
+  it('左右反転しても、置いた番号は消えずに一緒に移る。囲んだ範囲は切り抜いてから反転する', async () => {
+    await open();
+    await press('番号');
+    await tap(100, 100);
+    await press('切り抜き');
+    await pull([40, 30], [240, 230]);
+    await press('左右反転');
+    expect(picture()).toMatchObject({ mirrored: true, turns: 0, visible: box(160, 30, 200, 200) });
+    expect(labels()).toEqual([['1', 300, 100]]);
+    await press('元に戻す');
+    expect([labels(), picture().visible]).toEqual([[['1', 100, 100]], box(40, 30, 200, 200)]);
+  });
+});
+
 describe('描いてあるものを選んで直す', () => {
   const handles = () =>
     [...document.querySelectorAll<HTMLElement>('[data-handle]')].map((handle) =>

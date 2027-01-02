@@ -2231,6 +2231,19 @@
       "text": "Text",
       "blur": "Blur",
       "rotate": "Rotate 90° right",
+      "flip": "Flip horizontally",
+      "ratio": "Aspect ratio",
+      "ratios": {
+        "free": "Free",
+        "original": "Original",
+        "custom": "Custom"
+      },
+      "customRatio": {
+        "width": "Ratio width",
+        "height": "Ratio height"
+      },
+      "cropNow": "Apply crop",
+      "clearCrop": "Clear selection",
       "label": "Text to add",
       "line": "Line style",
       "selectedStyle": "Style of the selected mark",
@@ -2250,7 +2263,7 @@
       },
       "undo": "Undo",
       "redo": "Redo",
-      "guide": "For Crop, Arrow, Box, Circle, and Blur, drag over the image with a mouse or finger. For Number and Text, tap the image to add a label. To move, reshape, or recolor a mark, choose Select and tap it.",
+      "guide": "For Crop, Arrow, Box, Circle, and Blur, drag over the image with a mouse or finger. To adjust the crop area, drag its corners or the area itself. For Number and Text, tap the image to add a label. To move, reshape, or recolor a mark, choose Select and tap it.",
       "canvas": "Image being edited",
       "loading": "Loading the image…",
       "unreadable": "Couldn't load this image. Close this, then try again.",
