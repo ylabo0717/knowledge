@@ -1636,6 +1636,8 @@ export const webhooks = pgTable('webhooks', {
   nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }),
   /** 最後の失敗の分類（中核の WebhookFailure）。続けて失敗しているときだけ入る */
   lastError: text('last_error'),
+  /** 送っている途中なら、ほかの回とほかのジョブ処理がこの送り先を避ける期限。結果を記録すると null に戻り、記録する前に落ちたら期限のあとで送り直す */
+  sendingUntil: timestamp('sending_until', { withTimezone: true }),
 });
 
 /**

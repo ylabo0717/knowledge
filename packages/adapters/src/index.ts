@@ -91,7 +91,7 @@ export {
 } from './users/postgres.js';
 export { MemoryNoteViewRepository } from './views/memory.js';
 export { PostgresNoteViewRepository } from './views/postgres.js';
-export { HttpWebhookSender, WEBHOOK_TIMEOUT_MS } from './webhooks/http.js';
+export { HttpWebhookSender } from './webhooks/http.js';
 export { MemoryWebhookRepository } from './webhooks/memory.js';
 export { PostgresWebhookRepository } from './webhooks/postgres.js';
 export { PostgresWeeklyMailRepository } from './weekly-mails/postgres.js';

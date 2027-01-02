@@ -41,6 +41,15 @@ export interface WebhookMessage {
   at: Date;
 }
 
+/** 1 回の送信の時間の上限（ミリ秒）。名前を引くところから応答の状態が届くまで */
+export const WEBHOOK_TIMEOUT_MS = 10_000;
+
+/**
+ * 送り始めた送り先を、ほかの回とほかのジョブ処理が避ける時間（ミリ秒）。ふだんは結果の記録で終わる。
+ * 記録する前にジョブ処理が落ちても、これを過ぎれば送り直せる。短いと、返事を待っている送り先へもう 1 つ送ってしまうので、送信の上限に、記録が遅れてもよい分を足す
+ */
+export const WEBHOOK_CLAIM_MS = WEBHOOK_TIMEOUT_MS + 20_000;
+
 /** 続けて失敗した回数ごとの、次に送り直すまでの待ち時間（分）。使い切ったら WEBHOOK_RETRY_LAST_MINUTES おきに試し続ける */
 export const WEBHOOK_RETRY_MINUTES = [1, 2, 4, 8, 16, 32];
 export const WEBHOOK_RETRY_LAST_MINUTES = 60;

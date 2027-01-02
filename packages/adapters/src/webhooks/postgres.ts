@@ -3,6 +3,7 @@ import type {
   DueWebhook,
   SecretCipher,
   Webhook,
+  WebhookClaim,
   WebhookFailure,
   WebhookRepository,
 } from '@knowledge/core';
@@ -134,33 +135,36 @@ export class PostgresWebhookRepository implements WebhookRepository {
     return rows.length > 0;
   }
 
-  async listDue(latestSeq: number, now: Date): Promise<DueWebhook[]> {
+  async claimDue(latestSeq: number, now: Date, until: Date): Promise<DueWebhook[]> {
+    // 1 つの文で選んで印を付ける。同時に呼ばれると、あとの文は行のロックを待ってから条件を確かめ直すので、同じ送り先を取らない
     const rows = await this.db
-      .select({
+      .update(webhooks)
+      .set({ sendingUntil: until })
+      .where(
+        and(
+          notDelivered(latestSeq),
+          or(isNull(webhooks.nextAttemptAt), lte(webhooks.nextAttemptAt, now)),
+          or(isNull(webhooks.sendingUntil), lte(webhooks.sendingUntil, now)),
+        ),
+      )
+      .returning({
         id: webhooks.id,
         url: webhooks.url,
         secret: webhooks.secret,
         previousSecrets: webhooks.previousSecrets,
         attempts: webhooks.attempts,
-      })
-      .from(webhooks)
-      .where(
-        and(
-          notDelivered(latestSeq),
-          or(isNull(webhooks.nextAttemptAt), lte(webhooks.nextAttemptAt, now)),
-        ),
-      );
+      });
     return rows.map(({ secret, previousSecrets, ...row }) => {
       const current = this.cipher.open(secret);
-      if (current === null) return { ...row, secrets: null };
+      if (current === null) return { ...row, claimedUntil: until, secrets: null };
       const previous = unexpired(previousSecrets, now)
         .map((p) => this.cipher.open(p.secret))
         .filter((opened) => opened !== null);
-      return { ...row, secrets: [current, ...previous] };
+      return { ...row, claimedUntil: until, secrets: [current, ...previous] };
     });
   }
 
-  async recordDelivered(id: string, seq: number, at: Date): Promise<void> {
+  async recordDelivered({ id, claimedUntil }: WebhookClaim, seq: number, at: Date): Promise<void> {
     if (!isUuid(id)) return;
     await this.db
       .update(webhooks)
@@ -171,23 +175,28 @@ export class PostgresWebhookRepository implements WebhookRepository {
         attempts: 0,
         nextAttemptAt: null,
         lastError: null,
+        sendingUntil: sql`nullif(${webhooks.sendingUntil}, ${claimedUntil.toISOString()}::timestamptz)`,
       })
       .where(eq(webhooks.id, id));
   }
 
   async recordFailed(
-    id: string,
+    { id, claimedUntil }: WebhookClaim,
     seq: number,
     failure: { attempts: number; reason: WebhookFailure; nextAttemptAt: Date },
   ): Promise<void> {
     if (!isUuid(id)) return;
+    const mine = and(eq(webhooks.id, id), eq(webhooks.sendingUntil, claimedUntil));
     await this.db
       .update(webhooks)
       .set({
         attempts: failure.attempts,
         lastError: failure.reason,
         nextAttemptAt: failure.nextAttemptAt,
+        sendingUntil: null,
       })
-      .where(and(eq(webhooks.id, id), notDelivered(seq)));
+      .where(and(mine, notDelivered(seq)));
+    // ほかの送信が知らせ終えていて失敗を残さなかったときも、次の変更を待たせないよう、送っている途中は終える
+    await this.db.update(webhooks).set({ sendingUntil: null }).where(mine);
   }
 }

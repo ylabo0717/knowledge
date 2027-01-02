@@ -7,6 +7,7 @@
 - `webhooks-create`: `POST /admin/webhooks`（`{"url"}`）は 201 で `{"webhook","secret"}`。`secret`（`whsec_…`）が出るのは、ここと `rotate-secret` の応答だけ。http と https のほか・ユーザー名やパスワード付き・`#` 付き・2000 文字を超える URL は 400。
 - `webhooks-first`: 足した直後に、変更がなくても 1 回送る。
 - `webhooks-signal`: 公開・公開範囲の変更・ゴミ箱への出し入れ・「この情報は古い」の切り替えのあと 1〜2 秒で `POST` が届く。本文は `{"type":"notes.changed","at"}` だけで、題・本文・ノートの ID は出ない。続けて起きた変更は 1 回にまとまる。下書きの保存だけでは送らない。
+- `webhooks-slow`: 返事の遅い送り先があっても、ほかの送り先には次の変更が 1〜2 秒で届く。遅い送り先へ同時に送るのは 1 つまで（ジョブ処理を 2 つ動かしても）で、待っている間の変更は、返事が来てからまとめて 1 回送る。`SIGTERM` では返事を待って記録してから止まる。
 - `webhooks-signature`: `webhook-id`・`webhook-timestamp`・`webhook-signature`（Standard Webhooks）。
 - `webhooks-rotate`: `POST /admin/webhooks/<id>/rotate-secret` は `{"webhook","secret","previousUntil"}`。`previousUntil`（24 時間後）までは前の値でも署名し、`webhook-signature` に新しいものから空白で区切って並べる。もう一度交換しても、前の値の期限は変わらない。なければ 404 `WEBHOOK_NOT_FOUND`。
 - `webhooks-secret-stored`: DB の `webhooks.secret` と `previous_secrets` は `SETTINGS_SECRET` で暗号化した値で、`whsec_` は出ない。`SETTINGS_SECRET` を替えると送らずに `SECRET_UNREADABLE` になり、交換すると、再送の時刻を待たずに送り直す（前の値は使えないので `previousUntil` は null）。
@@ -51,6 +52,7 @@ require("node:http").createServer(async (req, res) => {
 - **変更を知らせる。** bob のノートを公開する（[notes.md](./notes.md)）と 1〜2 秒で 1 行。`$V sql "select delivered_seq, (select max(seq) from note_changes) from webhooks"` の 2 つが同じ。変更がなければ何も届かない。
 - **送れないアドレス。** `http://127.0.0.1:18099/` を足すと `lastError` が `ADDRESS_NOT_ALLOWED` で、受け取る側には何も届かない。
 - **断る。** `ftp://…`・`https://u:p@…`・`…#x` は 400。`-H "authorization: Bearer $W"` の `GET` と `POST` は 403。どれも `select count(*) from webhooks` が増えない。
+- **遅い送り先。** 受け取る側を、`/slow` にだけ 8 秒待ってから 204 を返すようにして動かし直し、`/hooks` のほかに `/slow` も足す。公開を 3 秒おきに 4 回続けると、`/hooks` には毎回 1〜2 秒で届き、`/slow` には前の返事のあとにだけ届く。
 - **消す。** `$V capture webhooks-delete -X DELETE -H "$C" $A/admin/webhooks/<id>` が 2 回とも 204。`$V sql "select action, detail from audit_logs where action like 'webhook.%' order by created_at"` の `detail` はオリジンだけで、`/hooks` も `?key=k1` もない。
 - **ログ。** `grep 'Webhook' .verify/run/worker.log`。`へ知らせた` と `へ知らせられなかった`。`/hooks` も `?key=k1` も `whsec_` も出ない。
 - **画面。** `/admin/webhooks` で上の流れ（追加・コピー・失敗・今すぐ再送・署名の値の交換・削除）を行い、1280px と 390px で横にはみ出さないことを見る。`/admin/audit-logs` に「Webhook の送り先（<オリジン>）を追加」と「…の署名の値を交換」。
@@ -59,4 +61,4 @@ require("node:http").createServer(async (req, res) => {
 
 - 追加・再送・交換のあと、一覧はすぐと 3 秒後の 2 回だけ自分で読み直す。それより遅く出た結果（時間切れなど）は、読み込み直すまで出ない。読み込み直すと `whsec_…` は消えるので、先に写す。
 - `webhooks-create` と `webhooks-rotate` の応答には秘密の値がそのまま残る。外に貼るときは伏せる（`pr-artifact.mjs` は `"secret"` の値を伏せる）。
-- 1 回の配信は全部の送り先の応答を待ってから次に進む。応答しない送り先を残したまま時間を計ると、ほかの送り先への知らせが最長 10 秒遅れる。
+- 送っている途中の送り先には `webhooks.sending_until`（送り始めの 30 秒後）が入り、結果を記録すると空になる。送っている途中でジョブ処理を `SIGKILL` すると、その送り先へ送り直すのは 30 秒たってから。
