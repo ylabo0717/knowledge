@@ -304,7 +304,7 @@ export const note = noteSummary.omit(reactionCounts).extend({
   likes: likeState,
   /** 要求した人がブックマークしているか */
   bookmarked: z.boolean(),
-  /** 要求した人がこのノートをミュートしているか。書いた人やタグのミュートは含めない（GET /me/follows で読む） */
+  /** 要求した人がこのノートをミュートしているか。書いた人やタグのミュートは含めない（GET /me/follows で読む）。自分のノートなら、引き継ぐ前にミュートしていても false */
   muted: z.boolean(),
   /** コメントを受け付けるか。持ち主が PUT /notes/{id}/accepts-comments で変える。false なら、だれも（持ち主も）新しいコメントと返信を書けず、読者は修正提案も送れない */
   acceptsComments: z.boolean(),
@@ -1265,7 +1265,11 @@ export const editSuggestion = z.object({
     /** 書き手の外部の AI が使ったトークンと、読んだ下書きの version */
     z.object({ kind: z.literal('token'), tokenName: z.string(), baseVersion: z.int() }),
     /** 公開中の版を読んで、画面から送った人と、読んだ版の番号 */
-    z.object({ kind: z.literal('reader'), displayName: z.string(), revision: z.int() }),
+    z.object({
+      kind: z.literal('reader'),
+      ...userSummary.pick({ displayName: true, disabled: true }).shape,
+      revision: z.int(),
+    }),
     /** 書き手が編集画面から頼んだレビューの AI と、頼んだときの下書きの version */
     z.object({ kind: z.literal('review'), agent: reviewAgent, baseVersion: z.int() }),
     /**
@@ -1274,7 +1278,7 @@ export const editSuggestion = z.object({
      */
     z.object({
       kind: z.literal('peer'),
-      displayName: z.string(),
+      ...userSummary.pick({ displayName: true, disabled: true }).shape,
       reviewId: z.string(),
       baseVersion: z.int(),
       byAgent: z.boolean(),
@@ -1991,7 +1995,7 @@ export const muteState = z.object({ muted: z.boolean() });
  * 自分のフォローとミュート（GET /me/follows）。どれもフォロー・ミュートした日時（followedAt・mutedAt）の新しい順（同じならタグの名前・
  * ユーザー名の文字コードの順、ノートの ID の大きい順）。同じタグと同じ人が、フォローとミュートの両方に入ることはない。
  * 人は読むときの表示名と状態で返し、無効になった人（disabled が true）も、やめられるよう含める。
- * ノートは読むときの題と書いた人で返し、いま読めないもの（非公開にされた、ゴミ箱にある）は含めない
+ * ノートは読むときの題と書いた人で返し、いま読めないもの（非公開にされた、ゴミ箱にある）と、引き継いで自分のものになったものは含めない
  */
 export const myFollows = z.object({
   /** タグの表記は tagCount の name と同じ決め方。まだノートのないタグは、フォロー・ミュートしたときに送った表記 */
@@ -5478,7 +5482,7 @@ export const contract = {
         method: 'PUT',
         path: '/notes/{id}/mute',
         summary: 'ノートをミュートする',
-        description: `このノートをミュートし、${MUTED_FROM}。このノートについての自分への通知（コメント・返信・メンション・リンク）も GET /notifications と GET /notifications/count から除き、メールも送らない。検索・タグや人で絞った一覧・ブックマークの一覧には効かず、開けば読める。書いた人とタグはミュートしない。もうしていれば何もしない。ノートがあとで非公開にされて公開に戻っても、ミュートは続く。自分のノートはミュートできず 422 CANNOT_MUTE。このノートを読めなければ GET /notes/{id} と同じく 404。${MUTES_PRIVATE}`,
+        description: `このノートをミュートし、${MUTED_FROM}。このノートについての自分への通知（コメント・返信・メンション・リンク）も GET /notifications と GET /notifications/count から除き、メールも送らない。検索・タグや人で絞った一覧・ブックマークの一覧には効かず、開けば読める。書いた人とタグはミュートしない。もうしていれば何もしない。ノートがあとで非公開にされて公開に戻っても、ミュートは続く。自分のノートはミュートできず 422 CANNOT_MUTE。ミュートしたノートを引き継いで自分のものになると、持ち主でいる間はミュートが効かない。このノートを読めなければ GET /notes/{id} と同じく 404。${MUTES_PRIVATE}`,
         tags: ['notes'],
       })
       .errors({
@@ -6588,7 +6592,7 @@ export const contract = {
         // バージョン番号をヘッダーで受け取り、本文を空の JSON で送らせるため、パスと本文を分けて受け取る
         inputStructure: 'detailed',
         summary: '提案を下書きに入れる',
-        description: `案の指す 1 か所だけを書き換えるか、案の関係を 1 つ付け、閉じた案（status が applied）と、書き換えたあとの下書きを返す。公開はしない。下書きの保存（PATCH /notes/{id}）と同じ扱いで、バージョン番号が上がり、自分の編集になる。If-Match に、確かめた下書きの version を付ける。なければ 428、下書きが変わっていれば 409 CONFLICT で data.current にいまの下書きを返す。ほかの人が編集している間は 409 NOTE_BEING_EDITED。案を出したあとで見出しか段落が変わり、直す所が決まらないか、関係の根拠の文がなくなったなどで付けられなければ 409 SUGGESTION_OUTDATED。相手のノートが公開し直されていても、根拠の文が残っていれば付ける。関係が上限まで付いていれば 422 TOO_MANY_RELATIONS。どれも何も書かない。もう下書きに入れた案に送り直すと、書き直さずに 200 でいまの下書きを返す。ほかの形で閉じた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。読者か、原稿の確認を頼まれた人として自分が送った案は 403、ノートを非公開にしている間の読者の案は 409 NOTE_IS_PRIVATE。持ち主と共同編集者だけで、ほかの人・ゴミ箱のノート・ない案は 404。本文は Content-Type: application/json の空の JSON（{}）を送る。${WRITER_DECIDES}`,
+        description: `案の指す 1 か所だけを書き換えるか、案の関係を 1 つ付け、閉じた案（status が applied）と、書き換えたあとの下書きを返す。公開はしない。下書きの保存（PATCH /notes/{id}）と同じ扱いで、バージョン番号が上がり、自分の編集になる。If-Match に、確かめた下書きの version を付ける。なければ 428、下書きが変わっていれば 409 CONFLICT で data.current にいまの下書きを返す。ほかの人が編集している間は 409 NOTE_BEING_EDITED。案を出したあとで見出しか段落が変わり、直す所が決まらないか、関係の根拠の文がなくなったなどで付けられなければ 409 SUGGESTION_OUTDATED。相手のノートが公開し直されていても、根拠の文が残っていれば付ける。関係が上限まで付いていれば 422 TOO_MANY_RELATIONS。どれも何も書かない。もう下書きに入れた案に送り直すと、書き直さずに 200 でいまの下書きを返す。ほかの形で閉じた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。読者か、原稿の確認を頼まれた人として自分が送った案は 403（取り下げは、読者としてなら POST /notes/{id}/reader-suggestions/{suggestionId}/withdraw、頼まれた人としてなら POST /peer-reviews/{reviewId}/suggestions/{suggestionId}/withdraw）、ノートを非公開にしている間の読者の案は 409 NOTE_IS_PRIVATE。持ち主と共同編集者だけで、ほかの人・ゴミ箱のノート・ない案は 404。本文は Content-Type: application/json の空の JSON（{}）を送る。${WRITER_DECIDES}`,
         tags: ['suggestions'],
       })
       .errors({
@@ -6619,7 +6623,7 @@ export const contract = {
         method: 'POST',
         path: '/notes/{id}/edit-suggestions/{suggestionId}/close',
         summary: '修正提案を下書きに入れずに閉じる',
-        description: `outcome が declined なら見送った、handled なら書き手が別の形で直したことにして、閉じた案を返す。下書きは変えないので、ほかの人が編集していてもできる。閉じると元に戻せない。見送るときは reply に返事を書け、出した側に見える。同じ outcome と reply で送り直すと 200 で同じ案を返し、ほかの形か返事で閉じた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。読者か、原稿の確認を頼まれた人として自分が送った案は 403。持ち主と共同編集者だけで、ほかの人・ゴミ箱のノート・ない案は 404。${WRITER_DECIDES}`,
+        description: `outcome が declined なら見送った、handled なら書き手が別の形で直したことにして、閉じた案を返す。下書きは変えないので、ほかの人が編集していてもできる。閉じると元に戻せない。見送るときは reply に返事を書け、出した側に見える。同じ outcome と reply で送り直すと 200 で同じ案を返し、ほかの形か返事で閉じた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。読者か、原稿の確認を頼まれた人として自分が送った案は 403（取り下げは、読者としてなら POST /notes/{id}/reader-suggestions/{suggestionId}/withdraw、頼まれた人としてなら POST /peer-reviews/{reviewId}/suggestions/{suggestionId}/withdraw）。持ち主と共同編集者だけで、ほかの人・ゴミ箱のノート・ない案は 404。${WRITER_DECIDES}`,
         tags: ['suggestions'],
       })
       .errors({
@@ -8504,7 +8508,7 @@ export const contract = {
           method: 'GET',
           path: '/me/follows',
           summary: '自分のフォローとミュート',
-          description: `mutedTags・mutedAuthors・mutedNotes に、ミュートしているタグ・人・ノートを mutedAt（ミュートした日時）の新しい順で添える。mutedNotes は読むときの題と書いた人で返し、いま読めないノート（非公開にされた、ゴミ箱にある）は除く（ミュートは残るので、公開に戻ればまた返す）。自分がフォローしているタグと人を、followedAt（フォローした日時）の新しい順（同じならタグの名前・ユーザー名の文字コードの順）に返す。人は読むときの表示名で返し、無効になった人（disabled が true）も、フォローとミュートをやめられるよう含める（無効になった人のフォローは、フォロー中の一覧には当てない）。管理者でも、ほかの人のフォローとミュートは返さない。${FOLLOWS_PRIVATE}。${MUTES_PRIVATE}。応答には Cache-Control: private, no-store を付ける`,
+          description: `mutedTags・mutedAuthors・mutedNotes に、ミュートしているタグ・人・ノートを mutedAt（ミュートした日時）の新しい順で添える。mutedNotes は読むときの題と書いた人で返し、いま読めないノート（非公開にされた、ゴミ箱にある）と、引き継いで自分のものになったノートは除く（ミュートは残るので、公開に戻るか、持ち主でなくなればまた返す）。自分がフォローしているタグと人を、followedAt（フォローした日時）の新しい順（同じならタグの名前・ユーザー名の文字コードの順）に返す。人は読むときの表示名で返し、無効になった人（disabled が true）も、フォローとミュートをやめられるよう含める（無効になった人のフォローは、フォロー中の一覧には当てない）。管理者でも、ほかの人のフォローとミュートは返さない。${FOLLOWS_PRIVATE}。${MUTES_PRIVATE}。応答には Cache-Control: private, no-store を付ける`,
           tags: ['me'],
         })
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

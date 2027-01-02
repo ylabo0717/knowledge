@@ -324,7 +324,14 @@ export function describePeerReviewRepository(
         const fromAi = await s.send(review, { tokenId });
         const { displayName } = review.reviewer;
         const origin = {
-          ...{ kind: 'peer', userId: s.alice, displayName, reviewId: review.id, baseVersion: 3 },
+          ...{
+            kind: 'peer',
+            userId: s.alice,
+            displayName,
+            disabled: false,
+            reviewId: review.id,
+            baseVersion: 3,
+          },
         };
         expect(fromAi).toEqual({
           ...{ id: fromAi.id, noteId: s.noteId, content: REMARK, reason: '分かりやすい' },
@@ -360,6 +367,13 @@ export function describePeerReviewRepository(
           return stop();
         });
         expect(found.map(({ same }) => same)).toEqual([[fromAi]]);
+
+        await s.disable(s.alice);
+        const open = await s.suggestions.listOpen(s.noteId, null);
+        expect(open.map((each) => each.origin)).toEqual([
+          { ...origin, disabled: true, byAgent: true },
+          { ...origin, disabled: true, byAgent: false },
+        ]);
       });
 
       it('依頼ごとと、ノートの全部とで並ぶ。送ったトークンや、読者としての案には混ざらない', async () => {

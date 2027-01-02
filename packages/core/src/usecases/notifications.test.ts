@@ -239,6 +239,8 @@ function setup() {
     notifications: notifications.repository,
     notes: {
       findById: async (id: string) => notes.get(id) ?? null,
+      findOwnedIds: async (ids: string[], ownerId: string) =>
+        ids.filter((id) => notes.get(id)?.owner.id === ownerId),
       listOutgoingLinks: async (id: string, readableBy: string): Promise<LinkedNote[]> =>
         (links.get(id) ?? []).flatMap(({ targetId, sentence }) => {
           const target = notes.get(targetId);
@@ -1368,6 +1370,16 @@ describe('sendNotifications', () => {
     expect(await sendNotifications(s.deps)).toEqual(result());
   });
 
+  it('読者のときにミュートしたノートでも、引き継いで自分のものになっていれば送る', async () => {
+    const s = setup();
+    s.comments.set('c-1', comment('c-1', 'carol'));
+    s.muted.add('bob:n-1');
+    s.notes.set('n-1', note('n-1', 'bob'));
+    await notifyComment(s.deps, 'c-1');
+    expect(await sendNotifications(s.deps)).toEqual(result({ sent: 1 }));
+    expect(s.sent.map((m) => m.to)).toEqual(['bob@mail.example.com']);
+  });
+
   it('ミュートしていて送らなかったメンションとリンクは、公開し直しても、ミュートをやめても知らせ直さない', async () => {
     const s = setup();
     s.mentions.set('n-1', [{ userId: 'bob', sentence: 'bob に聞く' }]);
@@ -1571,6 +1583,20 @@ describe('初めて公開したノートの知らせ', () => {
       'mail_off',
       'sent',
     ]);
+  });
+
+  it('列で待つ間に引き継いで自分のノートになっていたら、読者のときにミュートしていてもいなくても送らない', async () => {
+    const s = setup();
+    s.notes.set('n-1', note('n-1', 'alice'));
+    await notifyFirstShared(s.deps, 'n-1');
+    s.muted.add('bob:n-1');
+    for (const owner of ['bob', 'carol']) {
+      s.notes.set('n-1', note('n-1', owner));
+      for (const row of s.rows) row.outcome = null;
+      s.sent.length = 0;
+      await sendNotifications(s.deps);
+      expect(s.sent.map((m) => m.to)).not.toContain(`${owner}@mail.example.com`);
+    }
   });
 
   it('自分がリンクした記録は、知らせたことに数えない', async () => {

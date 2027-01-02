@@ -164,6 +164,7 @@ function setup(
     findDraftHead: async () => null,
     list: unused,
     findSummaries: unused,
+    findOwnedIds: unused,
     findLinkPreviews: unused,
     findRevisionNumbers: unused,
     hasSharedNotes: unused,

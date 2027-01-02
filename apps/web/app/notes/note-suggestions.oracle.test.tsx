@@ -374,11 +374,21 @@ async function run(given: Given) {
                 origin: { kind: 'review' as const, agent: 'codex', baseVersion: 0 },
               }),
             ...(id === FROM_READER && {
-              origin: { kind: 'reader' as const, displayName: '読者', revision: 1 },
+              origin: {
+                kind: 'reader' as const,
+                displayName: '読者',
+                disabled: false,
+                revision: 1,
+              },
             }),
             ...(id === FROM_PEER && {
               origin: {
-                ...{ kind: 'peer' as const, displayName: '頼んだ人', reviewId: 'p1' },
+                ...{
+                  kind: 'peer' as const,
+                  displayName: '頼んだ人',
+                  disabled: false,
+                  reviewId: 'p1',
+                },
                 ...{ baseVersion: 0, byAgent },
               },
             }),
@@ -411,9 +421,14 @@ async function run(given: Given) {
     server.open = server.open.filter((other) => other !== id);
   };
   suggestions.close.mockReset().mockImplementation(
-    ({ suggestionId: id, outcome, reply }: CloseInput) =>
+    (
+      { suggestionId: id, outcome, reply }: CloseInput,
+      { context: { writer } }: { context: { writer?: string } },
+    ) =>
       new Promise((resolve, reject) => {
         const action = outcome === 'declined' ? '見送る' : '対応済み';
+        // 書き手を付けて送らないと、ほかのタブで別の人がログインし直していても気づけない
+        if (writer !== 'me') sent.push(`書き手が違う: ${writer}`);
         sent.push(`${NAMES[action]} ${id}${reply === null ? '' : `：${reply}`}`);
         answerClose = (answer) => {
           if (answer === '届く') {

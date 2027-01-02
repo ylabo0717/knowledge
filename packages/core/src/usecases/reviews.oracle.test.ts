@@ -665,7 +665,7 @@ const MAX = 100;
 const ORIGINS = {
   token: { kind: 'token', userId: 'u-1', tokenId: 't-1', tokenName: 'AI', baseVersion: 0 },
   review: { kind: 'review', userId: 'u-2', agent: 'codex', baseVersion: 0 },
-  reader: { kind: 'reader', userId: 'u-4', displayName: '読者', revision: 1 },
+  reader: { kind: 'reader', userId: 'u-4', displayName: '読者', disabled: false, revision: 1 },
 } as const satisfies Record<string, Suggestion['origin']>;
 const PLACE = { heading: null, evidence: '文' };
 const HIDDEN_RELATION: SuggestionContent = {
@@ -1151,7 +1151,13 @@ oracleProperty({
                 ...o,
                 value: (o.value as object[]).map((row) => ({
                   ...row,
-                  origin: { kind: 'reader', userId: 'u-1', displayName: '', revision: 1 },
+                  origin: {
+                    kind: 'reader',
+                    userId: 'u-1',
+                    displayName: '',
+                    disabled: false,
+                    revision: 1,
+                  },
                 })),
               }
             : o,

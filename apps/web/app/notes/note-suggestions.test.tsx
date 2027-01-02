@@ -152,20 +152,24 @@ it('編集画面で修正提案を反映すると、見ていたバージョン�
   await screen.close();
 });
 
-it('読者が送った修正提案は、送った人の名前を出す。自分が送ったものには、決める操作を出さない', async () => {
-  const fromReader = (id: string, displayName: string, own: boolean) => ({
+it('読者が送った修正提案は、送った人の名前を出し、無効になった人なら「利用を終了したユーザー」とする。自分が送ったものには、決める操作の代わりに取り下げる操作を出す', async () => {
+  const fromReader = (id: string, displayName: string, own: boolean, disabled = false) => ({
     ...suggestion(id, 1),
     ...{ reason: null, category: null, priority: null, evidence: null, own },
-    origin: { kind: 'reader' as const, displayName, revision: 1 },
+    origin: { kind: 'reader' as const, displayName, disabled, revision: 1 },
   });
   const opened = { ...note(2, '鍵をを回す。鍵をを抜く。'), id: 'n-reader', publishedRevision: 1 };
   api.notes.getDraft.mockResolvedValue(opened);
   api.suggestions.list.mockResolvedValue({
     version: 2,
-    suggestions: [fromReader('s1', '読者 花子', false), fromReader('s2', '共同編集者 太郎', true)],
+    suggestions: [
+      fromReader('s1', '読者 花子', false),
+      fromReader('s2', '共同編集者 太郎', true),
+      fromReader('s3', 'やめた 次郎', false, true),
+    ],
   });
   const screen = await openEditor(opened);
-  await act(async () => button('修正提案（2 件）')?.click());
+  await act(async () => button('修正提案（3 件）')?.click());
   const rows = [...document.querySelectorAll('[role=dialog] li')];
   const shown = rows.map((row) => ({
     sender: row.querySelector(':scope > p:last-of-type')?.textContent,
@@ -173,7 +177,8 @@ it('読者が送った修正提案は、送った人の名前を出す。自分�
   }));
   expect(shown).toEqual([
     { sender: '読者 花子', buttons: ['下書きに反映', '見送る', '対応済みにする'] },
-    { sender: '共同編集者 太郎', buttons: [] },
+    { sender: '共同編集者 太郎', buttons: ['取り下げる'] },
+    { sender: '利用を終了したユーザー', buttons: ['下書きに反映', '見送る', '対応済みにする'] },
   ]);
   await screen.close();
 });
@@ -252,7 +257,13 @@ it('読者の修正提案は、見送る前に返事を書ける。返事の欄�
 it('原稿の確認を頼んだ人の案は、だれが返したかと、AI から返したかを出し、見送る前に返事を書ける', async () => {
   const opened = { ...note(2, '鍵をを回す。'), id: 'n-peer' };
   api.notes.getDraft.mockResolvedValue(opened);
-  const peer = { kind: 'peer' as const, displayName: '確認 太郎', reviewId: 'r1', baseVersion: 1 };
+  const peer = {
+    kind: 'peer' as const,
+    displayName: '確認 太郎',
+    disabled: false,
+    reviewId: 'r1',
+    baseVersion: 1,
+  };
   const bare = { reason: null, category: null, priority: null, evidence: null };
   api.suggestions.list.mockResolvedValue({
     version: 2,

@@ -73,6 +73,7 @@ function setup(
     findDraftHead: unused,
     list: unused,
     findSummaries: unused,
+    findOwnedIds: unused,
     findLinkPreviews: async (ids, readableBy) => {
       summaryQueries.push({ ids, readableBy });
       // 順番は決めないので、逆に返す

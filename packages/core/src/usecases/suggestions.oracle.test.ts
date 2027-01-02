@@ -1,5 +1,6 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import type { Note, NoteDraft, SessionViewer, TokenViewer, Visibility } from '../domain/note.js';
+import type { PeerReview } from '../domain/peer-review.js';
 import {
   OPEN_READER_SUGGESTIONS_MAX,
   OPEN_SUGGESTIONS_MAX,
@@ -26,6 +27,7 @@ import {
   listReaderSuggestions,
   listSuggestions,
   type NewSuggestionInput,
+  withdrawPeerSuggestion,
   withdrawReaderSuggestion,
   withdrawSuggestion,
 } from './suggestions.js';
@@ -68,7 +70,7 @@ const headingsIn = (body: string) =>
 const fromToken = (tokenId: string, baseVersion = 0) =>
   ({ kind: 'token', userId: 'u-1', tokenId, tokenName: 'AI', baseVersion }) as const;
 const fromReader = (userId: string, revision = 1) =>
-  ({ kind: 'reader', userId, displayName: '読者', revision }) as const;
+  ({ kind: 'reader', userId, displayName: '読者', disabled: false, revision }) as const;
 const fromReview = (userId: string, agent: ReviewAgent = 'claude_code') =>
   ({ kind: 'review', userId, agent, baseVersion: 5 }) as const;
 /** 案を出した側を見分けるもの */
@@ -1301,6 +1303,113 @@ oracleProperty({
       law: '一覧と同じ件数',
       corrupt: (trace) =>
         trace.map((seen) => (seen.checkpoint === '件数' ? { ...seen, value: 2 } : seen)),
+    },
+  ],
+});
+
+/* ---------- 書ける人に見える案の片付け方 ---------- */
+
+const fromPeer = (userId: string) =>
+  ({
+    ...({ kind: 'peer', userId, displayName: '頼まれた人', disabled: false } as const),
+    ...{ reviewId: 'p-1', baseVersion: 1, byAgent: false },
+  }) as const;
+/** 頼んだ人から引き継いだあとで取り消され、頼まれた人としては読めなくなった依頼 */
+const canceledReview = ({ userId }: SessionViewer): PeerReview => {
+  const person = (id: string) => ({ id, handle: id, displayName: id, disabled: false });
+  return {
+    ...{ id: 'p-1', noteId: NOTE, manuscriptId: 'm-1', version: 1, message: null },
+    ...{ owner: person('u-before'), reviewer: person(userId), createdAt: earlier },
+    state: { kind: 'canceled', at: earlier, confirmedAt: null },
+  };
+};
+const SENT_BY = {
+  '自分（読者として）': fromReader,
+  '自分（原稿の確認を頼まれて）': fromPeer,
+  原稿の確認を頼んだほかの人: () => fromPeer('u-9'),
+  '自分のトークン（AI）': (userId: string) => ({ ...fromToken('t-9'), userId }),
+  自分が頼んだレビュー: fromReview,
+  ほかの読者: () => fromReader('u-9'),
+  'ほかの人のトークン（AI）': () => ({ ...fromToken('t-8'), userId: 'u-9' }),
+  ほかの人が頼んだレビュー: () => fromReview('u-9'),
+} as const;
+type SentBy = keyof typeof SENT_BY;
+/** 一覧に出た案を片付ける操作。下書きに入れるのは、いつでもできるとは限らないので数えない */
+const EXITS = {
+  見送る: async ({ deps }: ReturnType<typeof world>, viewer: SessionViewer) =>
+    (await closeSuggestion(deps, viewer, NOTE, 's-1', { outcome: 'declined', reply: null })).kind,
+  対応済みにする: async ({ deps }: ReturnType<typeof world>, viewer: SessionViewer) =>
+    (await closeSuggestion(deps, viewer, NOTE, 's-1', { outcome: 'handled', reply: null })).kind,
+  取り下げる: async ({ deps }: ReturnType<typeof world>, viewer: SessionViewer) =>
+    (await withdrawReaderSuggestion(deps, viewer, NOTE, 's-1')).kind,
+  頼まれた原稿に返した案として取り下げる: async (
+    { deps }: ReturnType<typeof world>,
+    viewer: SessionViewer,
+  ) => {
+    const found = async () => ({ note: null, review: canceledReview(viewer) }) as never;
+    const withReview = { ...deps, peerReviews: { find: found } };
+    return (await withdrawPeerSuggestion(withReview, viewer, 'p-1', 's-1')).kind;
+  },
+} as const;
+
+oracleProperty({
+  id: 'suggestion-exit',
+  owns: [
+    'src/usecases/suggestions.ts#withdrawReaderSuggestion',
+    'src/usecases/suggestions.ts#withdrawPeerSuggestion',
+    'src/usecases/suggestions.ts#closeSuggestion',
+    'src/usecases/suggestions.ts#isOwn',
+  ],
+  law: {
+    statement:
+      '書ける人（持ち主と共同編集者）の一覧に出る開いている案には、だれが出したものでも、公開範囲によらず、その人ができる片付け方が 1 つ以上ある。自分が手で送った案なら取り下げ、ほかの案なら見送るか対応済みにする。',
+    authority: 'issue #698 の完了条件',
+    limits:
+      '非公開のノートに共同編集者はいない（非公開にすると外れる）ので、その組は除く。画面にその操作が出ることは、web の own-suggestion で確かめる。',
+  },
+  histories: (['持ち主', '共同編集者'] as const).flatMap((who) =>
+    (Object.keys(SENT_BY) as SentBy[]).flatMap((by) =>
+      (['public', 'restricted', 'private'] as const)
+        .filter((visibility) => who === '持ち主' || visibility !== 'private')
+        .flatMap((visibility) =>
+          [true, false].map((accepts) => ({ who, by, visibility, accepts })),
+        ),
+    ),
+  ),
+  label: ({ who, by, visibility, accepts }) =>
+    `${by}の案を${who}が ${visibility}${accepts ? '' : ' 受け付けない'}`,
+  model: ({ by }) => {
+    if (by === '自分（読者として）') return { own: true, ways: ['取り下げる'] };
+    if (by === '自分（原稿の確認を頼まれて）')
+      return { own: true, ways: ['頼まれた原稿に返した案として取り下げる'] };
+    return { own: false, ways: ['見送る', '対応済みにする'] };
+  },
+  driver: async ({ who, by, visibility, accepts }, observe) => {
+    const viewer = PEOPLE[who];
+    const fresh = () =>
+      world({ visibility, acceptsComments: accepts, published: { number: 1, body: START } }, [
+        suggested({ origin: SENT_BY[by](viewer.userId) }),
+      ]);
+    try {
+      const list = await listSuggestions(fresh().deps, viewer, NOTE, { withClosed: false });
+      const ways: string[] = [];
+      for (const [name, run] of Object.entries(EXITS)) {
+        const given = fresh();
+        const answer = await run(given, viewer);
+        if (answer === 'closed' && given.suggestions[0]?.status !== 'open') ways.push(name);
+      }
+      observe('片付け方', { own: list?.suggestions[0]?.own, ways });
+    } catch (error) {
+      observe('片付け方', String(error));
+    }
+  },
+  check: (_, trace, model) => differs('片付け方', '片付けられる', trace[0]?.value, model) ?? pass,
+  calibrations: [
+    {
+      name: '自分が送った案を片付けられない',
+      history: { enumerated: '自分（読者として）の案を持ち主が public' },
+      law: '片付けられる',
+      corrupt: () => [{ checkpoint: '片付け方', value: { own: true, ways: [] } }],
     },
   ],
 });

@@ -115,6 +115,7 @@ function setup({
     findDraft: unused,
     findDraftHead: unused,
     list: unused,
+    findOwnedIds: unused,
     findSummaries: async (ids, readableBy) => {
       summaryRequests.push({ ids, readableBy });
       return listed.filter((s) => ids.includes(s.id));

@@ -93,7 +93,7 @@ export type SuggestionOrigin =
   /** 書き手の外部の AI。baseVersion は、読んだ下書きのバージョン番号 */
   | { kind: 'token'; userId: string; tokenId: string; tokenName: string; baseVersion: number }
   /** 公開中の版を読んで、画面から送った人。revision は、読んだ版の番号 */
-  | { kind: 'reader'; userId: string; displayName: string; revision: number }
+  | { kind: 'reader'; userId: string; displayName: string; disabled: boolean; revision: number }
   /** 書き手が編集画面から頼んだレビュー。userId は頼んだ人、baseVersion は、頼んだときの下書きのバージョン番号 */
   | { kind: 'review'; userId: string; agent: ReviewAgent; baseVersion: number }
   /**
@@ -104,6 +104,7 @@ export type SuggestionOrigin =
       kind: 'peer';
       userId: string;
       displayName: string;
+      disabled: boolean;
       reviewId: string;
       baseVersion: number;
       byAgent: boolean;

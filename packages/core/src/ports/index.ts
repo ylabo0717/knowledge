@@ -1292,6 +1292,11 @@ export interface NoteRepository {
    */
   findSummaries(ids: string[], readableBy: string): Promise<NoteSummary[]>;
   /**
+   * ids のノートのうち、いまの持ち主が ownerId の人のものの ID。公開範囲やゴミ箱にあるかは問わない。ないノートと、ID の形が正しくないものは
+   * 含めない。順番は決めない。通知のたびに呼ぶので、一覧の形を組み立てる findSummaries は使わない
+   */
+  findOwnedIds(ids: string[], ownerId: string): Promise<string[]>;
+  /**
    * ids のノートのうち、公開中の版があって isListedFor(ノート, readableBy) が真のものの、一覧と同じ形の見出しと、公開中の版に保存した
    * 抜粋を返す。ないノート、まだ公開していないノート、readableBy に並べないノート（他人の非公開、ゴミ箱）と、ID の形が正しくないものは
    * 含めない。順番は決めない。内部リンクの下見、フィードの項目の書き出し、ブックマーク一覧の見出しと書き出しに使う

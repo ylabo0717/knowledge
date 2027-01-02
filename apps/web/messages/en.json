@@ -1954,6 +1954,9 @@
     "copy": "Copy suggestion",
     "decline": "Decline",
     "handle": "Mark as done",
+    "withdraw": "Withdraw",
+    "withdrawAgent": "Withdraw a suggested edit you sent",
+    "withdrew": "Withdrawn",
     "outcome": {
       "declined": "Declined",
       "handled": "Marked as done",

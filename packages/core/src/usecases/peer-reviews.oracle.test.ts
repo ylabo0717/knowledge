@@ -96,6 +96,7 @@ const sent = (over: Partial<Suggestion> = {}): Suggestion => ({
     kind: 'peer',
     userId: 'u-reviewer',
     displayName: 'u-reviewer',
+    disabled: false,
     reviewId: 'p-1',
     baseVersion: 5,
     byAgent: false,
@@ -1549,10 +1550,10 @@ const SIDES = {
     baseVersion: 0,
   },
   編集画面のレビュー: { kind: 'review', userId: 'u-owner', agent: 'codex', baseVersion: 0 },
-  読者: { kind: 'reader', userId: 'u-reader', displayName: '読者', revision: 1 },
+  読者: { kind: 'reader', userId: 'u-reader', displayName: '読者', disabled: false, revision: 1 },
   ほかの頼まれた人: {
     ...{ kind: 'peer', userId: 'u-another', displayName: 'u-another', reviewId: 'p-2' },
-    ...{ baseVersion: 5, byAgent: false },
+    ...{ disabled: false, baseVersion: 5, byAgent: false },
   },
 } as const satisfies Record<string, Suggestion['origin']>;
 

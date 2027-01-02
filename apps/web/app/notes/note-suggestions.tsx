@@ -43,6 +43,7 @@ import { rememberWrite } from '../../lib/own-writes';
 import { requestFailure } from '../../lib/request-failure';
 import { sectionLinkPath } from '../../lib/section-link';
 import { useCheck } from '../../lib/use-check';
+import { useNoteWords } from '../../lib/use-note-words';
 import { Failure, FailureMessage } from '../failure-message';
 import { CopyButton } from '../settings/tokens/copy-button';
 import { actionButton, actions, alert, badge, hint, outdatedBadge, textLink } from '../styles';
@@ -60,10 +61,13 @@ const KINDS = [
   { kind: 'relation', Icon: LinkIcon },
 ] as const satisfies { kind: SuggestionGroup; Icon: unknown }[];
 
+/** 下書きを変えないので、保存の枠を通さずに送る決め方 */
+type DirectOutcome = Exclude<SuggestionOutcome, 'applied'>;
+
 /**
  * 書く画面で、下書きへの提案を 1 件ずつ確かめて、下書きに入れるか見送るかを決めるダイアログ。決めていないものがなければ、開くボタンも出さない。
  * 直す所は保存した下書きと照らして決まるので、開いたときに保存していない入力を保存する。
- * 反映は保存と同じ枠で送る（lib/autosave.ts の applySuggestion）。見送りと対応済みは、下書きもバージョン番号も変えないので、ここから直に送る。
+ * 反映は保存と同じ枠で送る（lib/autosave.ts の applySuggestion）。見送り・対応済み・自分が送った案の取り下げは、下書きもバージョン番号も変えないので、ここから直に送る。
  * 保存に失敗したか、ほかの画面で書かれていたら、わけと次の操作を画面に出すので、ダイアログは閉じる
  */
 export function NoteSuggestions({
@@ -151,17 +155,25 @@ export function NoteSuggestions({
     rows.find(({ suggestion, outcome }) => suggestion.id === last.id && outcome === null);
   if (applied) decide(applied.suggestion, 'applied');
 
-  const close = async (suggestion: ListedSuggestion, outcome: 'declined' | 'handled') => {
+  const close = async (suggestion: ListedSuggestion, outcome: DirectOutcome) => {
     if (note === null) return;
     const { id } = suggestion;
+    const at = { id: note.id, suggestionId: id };
+    const context = { writer };
     const reply = (outcome === 'declined' && replies[id]?.text.trim()) || null;
     setClosing((now) => ({ ...now, [id]: 'sending' }));
-    const { error, data } = await safe(
-      browserApi.suggestions.close(
-        { id: note.id, suggestionId: id, outcome, reply },
-        { context: { writer } },
-      ),
-    );
+    const { origin } = suggestion;
+    const { error, data } =
+      outcome !== 'withdrawn'
+        ? await safe(browserApi.suggestions.close({ ...at, outcome, reply }, { context }))
+        : origin.kind === 'peer'
+          ? await safe(
+              browserApi.peerReviews.withdraw(
+                { reviewId: origin.reviewId, suggestionId: id },
+                { context },
+              ),
+            )
+          : await safe(browserApi.readerSuggestions.withdraw(at, { context }));
     const settle = (reply: string | null, outcome: SuggestionOutcome) => {
       decide({ ...suggestion, reply }, outcome);
       // 「戻る」で開く読む画面にも、決めていない件数が出ている
@@ -353,15 +365,16 @@ function useSuggestionList(
 /** 提案を出した側の名前。人の案は、その人が AI から返したものなら、そう分かるようにする */
 function Sender({ origin }: { origin: SuggestionRow['suggestion']['origin'] }) {
   const t = useTranslations('Suggestions');
+  const { authorName } = useNoteWords();
   switch (origin.kind) {
     case 'token':
       return t('from', { name: origin.tokenName });
     case 'review':
       return t('from', { name: REVIEW_AGENT_NAMES[origin.agent] });
     case 'reader':
-      return origin.displayName;
+      return authorName(origin);
     case 'peer':
-      return origin.byAgent ? t('fromAgentOf', { name: origin.displayName }) : origin.displayName;
+      return origin.byAgent ? t('fromAgentOf', { name: authorName(origin) }) : authorName(origin);
   }
 }
 
@@ -384,7 +397,7 @@ function Suggestion({
   failure: { message: string; loginRequired?: boolean } | null;
   /** 下書きに入れる。いま入れられなければ undefined */
   onApply: ((fix: PlacedSuggestion['fix']) => void) | undefined;
-  onClose: (outcome: 'declined' | 'handled') => void;
+  onClose: (outcome: DirectOutcome) => void;
   privateNote: boolean;
   /** 見送るときの返事の書きかけ。欄を開いていなければ null */
   reply: string | null;
@@ -435,7 +448,7 @@ function Suggestion({
       {outcome === null && relation?.problem && (
         <p className="m-0 text-danger">{t('problem', { reason: relation.problem })}</p>
       )}
-      {outcome === null && origin.kind === 'reader' && privateNote && (
+      {outcome === null && origin.kind === 'reader' && !own && privateNote && (
         <p className="m-0 text-danger">{t('privateNote')}</p>
       )}
       {reason !== null && <p className="wrap-anywhere m-0">{reason}</p>}
@@ -458,7 +471,7 @@ function Suggestion({
         <Decided reply={suggestion.reply}>
           {outcome === 'applied'
             ? t(`${group}.applied`, { published: String(published) })
-            : t(`outcome.${outcome}`)}
+            : t(own && outcome === 'withdrawn' ? 'withdrew' : `outcome.${outcome}`)}
         </Decided>
       )}
       {/* 先に決まっていて、書いた返事が届いていない */}
@@ -478,7 +491,19 @@ function Suggestion({
           />
         </Field>
       )}
-      {/* 自分が送った案は、自分では決められない（API が断る） */}
+      {/* 自分が送った案は、自分では決められない（API が断る）。持ち主の読む画面には「送った修正提案」を出さないので、ここから取り下げられるようにする */}
+      {outcome === null && own && (
+        <div className={actions} data-agent-confirm={t('withdrawAgent')}>
+          <Button
+            size="small"
+            aria-label={named(t('withdraw'))}
+            disabled={busy}
+            onClick={() => onClose('withdrawn')}
+          >
+            {t('withdraw')}
+          </Button>
+        </div>
+      )}
       {outcome === null && !own && (
         <div className={actions} data-agent-confirm={t(`${group}.agent`)}>
           {ready && reply === null && (

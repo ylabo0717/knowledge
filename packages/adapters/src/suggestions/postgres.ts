@@ -38,8 +38,8 @@ const select = (db: Db | Tx, where: SQL | undefined) =>
     .select({
       suggestion: noteSuggestions,
       token: { userId: apiTokens.userId, tokenId: apiTokens.id, tokenName: apiTokens.name },
-      reader: { userId: users.id, displayName: users.displayName },
-      peer: { userId: peers.id, displayName: peers.displayName },
+      reader: { userId: users.id, displayName: users.displayName, status: users.status },
+      peer: { userId: peers.id, displayName: peers.displayName, status: peers.status },
     })
     .from(noteSuggestions)
     .leftJoin(apiTokens, eq(apiTokens.id, noteSuggestions.tokenId))
@@ -47,6 +47,14 @@ const select = (db: Db | Tx, where: SQL | undefined) =>
     .leftJoin(peerReviews, eq(peerReviews.id, noteSuggestions.peerReviewId))
     .leftJoin(peers, eq(peers.id, peerReviews.reviewerId))
     .where(where);
+
+const personOf = ({
+  status,
+  ...person
+}: Pick<typeof users.$inferSelect, 'displayName' | 'status'> & { userId: string }) => ({
+  ...person,
+  disabled: status === 'disabled',
+});
 
 function toSuggestion({
   suggestion: {
@@ -69,7 +77,7 @@ function toSuggestion({
       throw new Error(`修正提案 ${suggestion.id} の依頼がない`);
     const origin = {
       kind: 'peer',
-      ...peer,
+      ...personOf(peer),
       reviewId,
       baseVersion,
       byAgent: token !== null,
@@ -83,7 +91,7 @@ function toSuggestion({
     return { ...suggestion, origin: { kind: 'review', userId: reviewerId, agent, baseVersion } };
   }
   if (reader !== null && revision !== null) {
-    return { ...suggestion, origin: { kind: 'reader', ...reader, revision } };
+    return { ...suggestion, origin: { kind: 'reader', ...personOf(reader), revision } };
   }
   throw new Error(`修正提案 ${suggestion.id} を出した側がない`);
 }
