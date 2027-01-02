@@ -305,7 +305,9 @@ oracleProperty({
               (i === 0 ? row - box.font * 0.8 > box.y : row - (rows[i - 1] ?? 0) > box.font) &&
               row < box.y + box.height,
           ) && box.lines.every(({ text: line }) => line !== ''),
-        spaced: box.lines.some(({ text: line }) => line.includes(' ')),
+        spaced:
+          box.lines.some(({ text: line }) => line.includes(' ')) &&
+          box.lines.every(({ text: line }) => text.includes(line)),
         room:
           box.width + box.font * 2 <= area.width / 2 + 0.01 ||
           box.height + box.font * 2 <= area.height / 2 + 0.01,
