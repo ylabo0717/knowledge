@@ -20,6 +20,10 @@ const choices: Params[] = [
     [-800, -40, -3, 0, 20].map((to) => ({ from: dayOf(from), to: dayOf(to) })),
   ),
   { from: dayOf(-3) },
+  // 選べる単位か、選ばなかったときの単位が変わる長さと、その手前
+  ...[14, 32, 56, 63, 218, 366, 435, 1923].flatMap((days) =>
+    [days - 1, days].map((length) => ({ from: dayOf(1 - length) })),
+  ),
 ];
 const units = [undefined, 'day', 'week', 'month', 'fiscal_year', 'year', 'decade'];
 const records = [null, 1, 0, -1, -6, -7, -20, -55, -400, -3000];
