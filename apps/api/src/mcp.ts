@@ -310,11 +310,11 @@ const UNEXPECTED = {
  * 画像などの blocks があれば、structuredContent は付けない。Codex は、あるとそれだけをモデルに渡し、画像を捨てる
  */
 async function toolResult(
-  run: () => Promise<{ result: unknown; blocks: ContentBlock[] }>,
+  run: () => Promise<{ result: unknown; blocks?: ContentBlock[] | undefined }>,
   onFailure: (code: string) => void,
 ): Promise<CallToolResult> {
   try {
-    const { result, blocks } = await run();
+    const { result, blocks = [] } = await run();
     return {
       content: [{ type: 'text', text: JSON.stringify(result) }, ...blocks],
       ...(blocks.length === 0 && { structuredContent: result as Record<string, unknown> }),
@@ -367,6 +367,7 @@ function createServer(
   listing: boolean,
   recordCall: ReturnType<typeof toolCallLog>,
   webOrigin: string,
+  /** 添付の画像のうち、AI に見せられるもの */
   readImage: (id: string) => ReturnType<typeof readViewableImage>,
 ) {
   const readsUsage = hasScope(scopes, 'usage:read');
@@ -511,14 +512,14 @@ function createServer(
                 ? missingScope(scope, chosen(args as z.output<I>), args as object)
                 : error;
             });
-            if (returnsNothing) return { result: { done: true }, blocks: [] };
+            if (returnsNothing) return { result: { done: true } };
             if (returnsDraft) {
               const { id } = result as { id: string };
               Object.assign(result as object, { editUrl: `${webOrigin}${notePath(id)}/edit` });
             }
             return {
               result: outputSchema?.parse(result) ?? result,
-              blocks: (await blocks?.(result)) ?? [],
+              blocks: await blocks?.(result),
             };
           },
           (code) => {
@@ -1257,7 +1258,7 @@ export function mcpEndpoint(
         authInfo?.extra?.listing === true,
         recordCall,
         deps.webOrigin,
-        authInfo?.extra?.readImage as (id: string) => ReturnType<typeof readViewableImage>,
+        (id) => deps.readImage(authInfo?.extra?.viewer as Viewer, id),
       ),
     { onerror: (error) => logger.warn('MCP の要求を断った', { error }) },
   );
@@ -1298,8 +1299,7 @@ export function mcpEndpoint(
     }
     const listing =
       (parsedBody as { method?: unknown } | null | undefined)?.method === 'tools/list';
-    const readImage = (id: string) => deps.readImage(viewer, id);
-    const authInfo = { token: secret, clientId, scopes, extra: { listing, readImage } };
+    const authInfo = { token: secret, clientId, scopes, extra: { listing, viewer } };
     return handler.fetch(request, { authInfo, parsedBody });
   };
 }

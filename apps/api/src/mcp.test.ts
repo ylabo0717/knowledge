@@ -268,6 +268,10 @@ interface Draft {
   lastEditedByType: string;
 }
 
+/** 1×1 の PNG（base64） */
+const PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
 /** draft を見たまま publish_note で公開する */
 const publishSeen = (client: Client_, draft: Draft) =>
   call<Draft>(client, 'publish_note', {
@@ -3333,9 +3337,6 @@ describe('MCP（/mcp）', () => {
   });
 
   describe('get_attachment で画像を読む', () => {
-    /** 1×1 の PNG */
-    const PNG =
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
     /** alice がファイルを送り、それを使うノートを下書きにする */
     async function drafted(bytes: BlobPart, filename: string) {
       const s = setup();
@@ -3398,16 +3399,10 @@ describe('MCP（/mcp）', () => {
       expect(await callError(bob, 'get_attachment', { id: file.id })).toMatchObject(hidden);
       await publishSeen(alice, draft);
       expect((await read(bob, file.id)).rest).toMatchObject([{ type: 'image', data: PNG }]);
-      const res = await s.app.request(`/api/v1/notes/${draft.id}/visibility`, {
-        method: 'PUT',
-        headers: {
-          authorization: `Bearer ${secret}`,
-          'content-type': 'application/json',
-          'if-match': `${draft.version}`,
-        },
-        body: JSON.stringify({ visibility: 'private', publishedRevision: 1 }),
+      await setVisibility(s.app, secret, draft.id, {
+        visibility: 'private',
+        publishedRevision: 1,
       });
-      expect(res.ok, await res.text()).toBe(true);
       const refused = await bob.callTool({ name: 'get_attachment', arguments: { id: file.id } });
       expect(refused.isError, JSON.stringify(refused)).toBe(true);
       expect(JSON.stringify(refused)).not.toContain(PNG);
@@ -3446,11 +3441,7 @@ describe('MCP（/mcp）', () => {
     const { url } = await call<{ url: string }>(alice, 'create_attachment_upload_url', {});
 
     const form = new FormData();
-    // 1×1 の PNG
-    const png = Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-      'base64',
-    );
+    const png = Buffer.from(PNG, 'base64');
     form.append('file', new File([png], 'a.png'));
     const sent = await s.app.request(new URL(url).pathname, { method: 'POST', body: form });
     expect(sent.status).toBe(201);
