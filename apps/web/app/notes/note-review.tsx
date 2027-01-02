@@ -566,7 +566,7 @@ interface LostReview {
   until: number;
 }
 
-/** 拡張が、このサイトで使えるか。編集画面を開いたまま許すこともあるので、拡張がページに入ったときにも聞く */
+/** 拡張が、このサイトで使えるか。編集画面を開いたまま許すこともあるので、拡張がページに入ったときにも聞く。止まっていた拡張が起きるのに手間取り、最初の答えが間に合わないこともあるので、画面に戻ったときにも聞く */
 function useExtension(): boolean {
   const [installed, setInstalled] = useState(false);
   useEffect(() => {
@@ -576,7 +576,12 @@ function useExtension(): boolean {
       if (answer?.ok) setInstalled(true);
     };
     void look();
-    return onExtensionReady(look);
+    const stop = onExtensionReady(look);
+    window.addEventListener('focus', look);
+    return () => {
+      stop();
+      window.removeEventListener('focus', look);
+    };
   }, [installed]);
   return installed;
 }

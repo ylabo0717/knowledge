@@ -194,11 +194,17 @@ it('拡張が答えなければ、編集画面に何も足さず、依頼も読�
   expect(api.reviews.latest).not.toHaveBeenCalled();
 });
 
-it('編集画面を開いたまま拡張を許すと、読み込み直さなくても「AI レビュー」が出る', async () => {
+it.each([
+  ['編集画面を開いたまま拡張を許す', () => arrive({ ready: true })],
+  [
+    '止まっていた拡張が答えに遅れたあと、画面に戻る',
+    () => window.dispatchEvent(new Event('focus')),
+  ],
+])('%sと、読み込み直さなくても「AI レビュー」が出る', async (_, happen) => {
   const { hello } = answers;
   await unanswered(openEditor);
   answers = { hello };
-  await act(async () => arrive({ ready: true }));
+  await act(async () => void happen());
   await until(() => button('AI レビュー') !== undefined, '出る');
 });
 
