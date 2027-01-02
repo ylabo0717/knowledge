@@ -73,7 +73,8 @@ jobs:
             cases=$(node scripts/replay-regressions.mjs --changed --list <<< "$names")
             [[ -n "$cases" ]] || replay=false
           fi
-          lines=$(git diff --numstat --no-renames "$base" HEAD)
+          # --text を付けないと、バイナリと見なされたファイルの行数が分からない
+          lines=$(git diff --text --numstat --no-renames "$base" HEAD)
           gaps=$(node scripts/oracle-shards.mjs "${whole[@]}" <<< "$lines")
           {
             echo "gaps=$gaps"
