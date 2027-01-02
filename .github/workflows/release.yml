@@ -67,10 +67,9 @@ jobs:
           fi
       # 書き忘れを、ビルドの前に見つける。手動実行では、リリース済みのバージョンの文のままなら止める
       - name: リリースノートが次のバージョンのものかの確認
-        run: |
-          tag=()
-          if [[ "$GITHUB_EVENT_NAME" == push ]]; then tag=("$GITHUB_REF_NAME"); fi
-          scripts/release-notes.sh "${tag[@]}" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+        run: scripts/release-notes.sh "$TAG" >> "$GITHUB_STEP_SUMMARY"
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
       - name: ライセンスの検査と SBOM の作成
         shell: bash

@@ -6,12 +6,11 @@
 #   scripts/release-notes.sh [v<version>]
 set -euo pipefail
 
-heading="$(head -n 1 RELEASE_NOTES.md)"
-version="${heading#\# }"
 fail() { echo "::error file=RELEASE_NOTES.md::RELEASE_NOTES.md $1" >&2; exit 1; }
 
-[[ "$heading" =~ ^#\ v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "の 1 行目を「# v1.2.0」の形にしてください"
-if [[ $# -gt 0 ]]; then
+[[ "$(head -n 1 RELEASE_NOTES.md)" =~ ^#\ (v[0-9]+\.[0-9]+\.[0-9]+)$ ]] || fail "の 1 行目を「# v1.2.0」の形にしてください"
+version="${BASH_REMATCH[1]}"
+if [[ -n "${1:-}" ]]; then
   [[ "$version" == "$1" ]] || fail "が $version のものなので、$1 のリリースノートに使えません"
 elif [[ -n "$(git tag --list "$version")" ]]; then
   fail "がリリース済みの $version のままです。次のバージョンの内容に書き換えてください"

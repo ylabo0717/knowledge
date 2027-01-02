@@ -2,13 +2,13 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
 /** scripts/release-notes.sh を、リリース済みのタグ v1.1.0 があるリポジトリで動かす */
 let work: string;
 
-beforeEach(() => {
+beforeAll(() => {
   work = mkdtempSync(join(tmpdir(), 'knowledge-notes-'));
   const git = (...args: string[]) =>
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
@@ -19,7 +19,7 @@ beforeEach(() => {
   git('-c', 'tag.gpgsign=false', 'tag', 'v1.1.0');
 });
 
-afterEach(() => rmSync(work, { recursive: true }));
+afterAll(() => rmSync(work, { recursive: true }));
 
 const run = (notes: string, ...args: string[]) => {
   writeFileSync(join(work, 'RELEASE_NOTES.md'), notes);
@@ -32,14 +32,14 @@ const BODY = '\n## 主な変更\n\n- `$(id)` と "引用"\n';
 
 it.each([
   ['タグでの公開', ['v1.2.0']],
-  ['予行演習', []],
+  ['予行演習', ['']],
 ])('%s では、見出しを除いた文をそのまま出す', (_, args) => {
   expect(run(`# v1.2.0\n${BODY}`, ...args)).toEqual({ status: 0, stdout: BODY, stderr: '' });
 });
 
 it.each([
   ['前のバージョンのまま', `# v1.1.0\n${BODY}`, ['v1.2.0']],
-  ['予行演習で、リリース済みのバージョンのまま', `# v1.1.0\n${BODY}`, []],
+  ['予行演習で、リリース済みのバージョンのまま', `# v1.1.0\n${BODY}`, ['']],
   ['見出しがない', BODY, []],
   ['見出しがバージョンの形でない', `# 次のバージョン\n${BODY}`, []],
   ['見出しのあとに文がない', '# v1.2.0\n\n \n', ['v1.2.0']],
