@@ -1504,3 +1504,25 @@ describe.skipIf(!baseUrl)('マイグレーション 0153（カードを使い始
     );
   });
 });
+
+describe.skipIf(!baseUrl)('マイグレーション 0162（タイムゾーンの設定）のデータの移行', () => {
+  it.each([
+    ['9999-12-31T14:59:00.000Z', '9999-12-31T09:59:00.000Z'],
+    ['9999-12-31T10:00:00.000Z', '9999-12-31T09:59:00.000Z'],
+    ['9999-12-31T09:59:00.000Z', '9999-12-31T09:59:00.000Z'],
+    ['2027-03-31T14:59:00.000Z', '2027-03-31T14:59:00.000Z'],
+    [undefined, undefined],
+  ])('前の上限で保存したお知らせの終了日時は、いまの上限に収める（%s）', async (from, to) => {
+    await acrossMigration(
+      161,
+      async (sql) => {
+        const value = { id: 'a', message: '点検', expiresAt: from };
+        await sql`insert into setting_groups (name, value, updated_at) values ('announcement', ${JSON.stringify(value)}::text::jsonb, now())`;
+      },
+      async (sql) => {
+        const [row] = await sql`select value from setting_groups`;
+        expect(row?.value).toEqual({ id: 'a', message: '点検', expiresAt: to });
+      },
+    );
+  });
+});
