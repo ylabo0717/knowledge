@@ -190,6 +190,8 @@ it.each(['schedule', 'workflow_dispatch'])(
       // 1 台では 60 分の上限に収まらない（#653）
       expect(shards.length, name).toBeGreaterThan(1);
     }
+    // GitHub が 1 つの行列から作れるジョブは 256 まで。近づいたら、行列を検査ごとに分けるか 1 台の行数を増やす
+    expect(include.length).toBeLessThan(230);
     expect(lines.slice(1)).toEqual(['found=true', 'replay=true', '']);
   },
 );
