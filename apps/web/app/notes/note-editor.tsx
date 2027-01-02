@@ -26,6 +26,7 @@ import {
   DialogTrigger,
 } from '../../components/ui/dialog';
 import {
+  AlertIcon,
   CheckIcon,
   FilePlusIcon,
   HistoryIcon,
@@ -126,6 +127,16 @@ import { SecretWarning } from './secret-warning';
 import { TagInput } from './tag-input';
 import { useTaskAction } from './task-action';
 import { useWriterNotice } from './writer-only';
+
+/** 狭い画面で、文字の代わりにアイコンだけを出す保存の状態 */
+const briefIcons: Partial<Record<NonNullable<ReturnType<typeof shownStatus>>, typeof CheckIcon>> = {
+  saved: CheckIcon,
+  unsaved: SyncIcon,
+  saving: SyncIcon,
+  attachmentUploading: SyncIcon,
+  // わけは公開のボタンの下に文字で出る
+  attachmentFailed: AlertIcon,
+};
 
 /**
  * 保存・作成・公開・付いている関係の変更・修正提案の反映・公開範囲と読める人の変更・公開の確かめ・編集の引き継ぎ・別の下書きへの退避の要求を API に送り、結果を状態遷移のイベントにする。
@@ -660,9 +671,8 @@ function Editor({
   useEffect(() => session.show(), [session]);
 
   const label = shownStatus(state, attachments);
-  // 狭いときは、書くたびに変わる 3 つをアイコンだけにする。行が 1 段に収まり、幅も変わらないので、保存のたびに行が折り返すこともない
-  const saving = label === 'unsaved' || label === 'saving';
-  const BriefIcon = label === 'saved' ? CheckIcon : saving ? SyncIcon : undefined;
+  // 狭いときは、書くたびに入れ替わるものをアイコンだけにする。行が 1 段に収まり、幅も変わらないので、保存のたびに行が折り返すこともない
+  const BriefIcon = label === null ? undefined : briefIcons[label];
   const publication = publicationLabel(state);
   // 公開を送っている間は、一緒に反映する公開範囲で書く
   const closed =
