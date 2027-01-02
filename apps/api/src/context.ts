@@ -27,6 +27,7 @@ import {
   type ObjectStorage,
   type OperationRequestRepository,
   type OutboundPolicy,
+  type PeerReviewRepository,
   type ReviewRepository,
   type SearchIndex,
   type SemanticIndex,
@@ -92,6 +93,8 @@ export interface AppDeps extends NoteDeps {
   suggestions: SuggestionRepository;
   /** 書き手が編集画面から、自分の PC の AI に頼んだレビュー */
   reviews: ReviewRepository;
+  /** 書き手が人に頼んだ、原稿の確認 */
+  peerReviews: PeerReviewRepository;
   /** 自分への通知。API は読むのと、見たこと・読んだことを書くだけで、通知を作るのはジョブ処理のイベントの配信 */
   notifications: NotificationRepository;
   /** 閲覧の記録。イベントを通さず、API が要求を受けたときに書く */

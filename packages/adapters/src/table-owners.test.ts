@@ -11,7 +11,7 @@ const SHARED = new Map([
   ['audit_logs', new Set(['notes', 'setting-groups', 'tokens', 'users', 'webhooks'])],
   [
     'outbox_events',
-    new Set(['attachments', 'comments', 'likes', 'notes', 'outbox', 'suggestions']),
+    new Set(['attachments', 'comments', 'likes', 'notes', 'outbox', 'peer-reviews', 'suggestions']),
   ],
 ]);
 

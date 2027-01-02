@@ -1946,6 +1946,7 @@
     },
     "needsReview": "要確認",
     "from": "{name} 経由",
+    "fromAgentOf": "{name}（AI）",
     "evidence": "根拠：",
     "of": "{action}：{text}",
     "openOther": "相手のノートを開く",
@@ -3736,6 +3737,8 @@
       "commentDeleted": "コメントの削除",
       "commentLiked": "コメントのいいね",
       "suggestionChanged": "修正提案の送信か結果",
+      "peerReviewRequested": "下書きの確認の依頼",
+      "peerReviewConfirmed": "下書きの確認の完了",
       "contentRead": "添付ファイルの読み取り",
       "attachmentDeleted": "添付ファイルの削除"
     },

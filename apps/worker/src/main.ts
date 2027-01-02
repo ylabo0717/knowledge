@@ -23,6 +23,7 @@ import {
   PostgresNoteViewRepository,
   PostgresNotificationRepository,
   PostgresOperationRequestRepository,
+  PostgresPeerReviewRepository,
   PostgresReviewRepository,
   PostgresSearchIndex,
   PostgresSemanticIndex,
@@ -134,6 +135,7 @@ async function main() {
   const comments = new PostgresCommentRepository(db);
   const suggestions = new PostgresSuggestionRepository(db);
   const reviews = new PostgresReviewRepository(db);
+  const peerReviews = new PostgresPeerReviewRepository(db);
   const views = new PostgresNoteViewRepository(db);
   const usage = new PostgresUsageEventRepository(db);
   const usageStats = new PostgresUsageStatsRepository(db);
@@ -197,6 +199,7 @@ async function main() {
       comments,
       suggestions,
       reviews,
+      peerReviews,
       views,
       notifications,
       linkCards,
@@ -389,6 +392,7 @@ async function main() {
         attachments,
         notes,
         comments,
+        peerReviews,
         settingGroups,
         clock: systemClock,
       });

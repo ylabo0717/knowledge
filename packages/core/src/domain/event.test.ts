@@ -29,7 +29,7 @@ describe('orderKeyOf', () => {
     expect(orderKeyOf({ type: 'note.trashed', noteId: 'n-2' })).toBe('note:n-2');
   });
 
-  it('コメント・いいね・修正提案・添付のイベントは、同じノートのものでもそれぞれ別の鍵にする（ノートの状態の反映を待たせない）', () => {
+  it('コメント・いいね・修正提案・原稿の確認の依頼・添付のイベントは、同じノートのものでもそれぞれ別の鍵にする（ノートの状態の反映を待たせない）', () => {
     expect(
       [
         { type: 'comment.posted', noteId: 'n-1', commentId: 'c-1' },
@@ -44,6 +44,9 @@ describe('orderKeyOf', () => {
         { type: 'note.first_shared', noteId: 'n-1' },
         { type: 'suggestion.changed', noteId: 'n-1', suggestionId: 's-1' },
         { type: 'suggestion.changed', noteId: 'n-1', suggestionId: 's-2' },
+        { type: 'peer_review.requested', noteId: 'n-1', reviewId: 'p-1' },
+        // 確認済みの知らせは、同じ依頼の知らせのあとに配る
+        { type: 'peer_review.confirmed', noteId: 'n-1', reviewId: 'p-1' },
         { type: 'attachment.content_read', attachmentId: 'a-1' },
         // 消したイベントは、同じ添付の中身を読めたイベントのあとに配る（消した添付の文字を索引に戻さない）
         { type: 'attachment.deleted', attachmentId: 'a-1' },
@@ -59,6 +62,8 @@ describe('orderKeyOf', () => {
       'first_shared:n-1',
       'suggestion:s-1',
       'suggestion:s-2',
+      'peer_review:p-1',
+      'peer_review:p-1',
       'attachment:a-1',
       'attachment:a-1',
     ]);

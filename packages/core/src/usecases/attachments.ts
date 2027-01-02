@@ -17,6 +17,7 @@ import { type ByteSpan, type FileBody, openFileBody } from '../domain/file-body.
 import { stripImageMetadata } from '../domain/image-metadata.js';
 import { imageSize } from '../domain/image-size.js';
 import type { Viewer } from '../domain/note.js';
+import { canReadPeerReview } from '../domain/peer-review.js';
 import { isAnimated, isShrinkableContentType, SMALL_IMAGE_WIDTH } from '../domain/small-image.js';
 import { isVideoType, stripVideoMetadata, videoSize } from '../domain/video.js';
 import {
@@ -31,6 +32,7 @@ import {
   type NoteRepository,
   type ObjectStorage,
   type OfficeConverter,
+  type PeerReviewRepository,
   type SettingGroupRepository,
   type StorageCleanupRepository,
 } from '../ports/index.js';
@@ -41,7 +43,8 @@ import { putAndRegister, REGISTRATION_LIMIT_MS } from './storage-cleanups.js';
 
 /**
  * 添付ファイルの操作が使う接続口。ファイルを読めるかは、ノートのモジュールの公開している口（NoteRepository）と、
- * 反応のモジュールの公開している口（CommentRepository）と、管理者が書いた案内（SettingGroupRepository）で確かめる
+ * 反応のモジュールの公開している口（CommentRepository）と、管理者が書いた案内（SettingGroupRepository）と、
+ * 原稿の確認の依頼（PeerReviewRepository）で確かめる
  */
 export interface AttachmentDeps {
   attachments: AttachmentRepository;
@@ -50,6 +53,7 @@ export interface AttachmentDeps {
   notes: NoteRepository;
   comments: CommentRepository;
   settingGroups: SettingGroupRepository;
+  peerReviews: Pick<PeerReviewRepository, 'listSharing' | 'usedAttachmentIds'>;
   ids: IdGenerator;
   clock: Clock;
 }
@@ -155,12 +159,16 @@ function withoutMetadata(bytes: Uint8Array, contentType: string): Uint8Array | n
 }
 
 /** 添付を読めるかを確かめるのに使う接続口 */
-type ReadableDeps = Pick<AttachmentDeps, 'attachments' | 'notes' | 'comments' | 'settingGroups'>;
+type ReadableDeps = Pick<
+  AttachmentDeps,
+  'attachments' | 'notes' | 'comments' | 'settingGroups' | 'peerReviews'
+>;
 
 /**
  * viewer が読めるファイルの情報。読めなければ、あるかどうかを知らせないよう、ないときと同じく null。
  * 読めるのは、上げた本人と、上げた人が自分で書き入れたノートの本文（isAttachmentListedFor）か、上げた人の削除していないコメントが使い、
- * そのノートを viewer が読めるときと、上げた管理者が自分で「このサイトについて」に書き入れたとき。ほかの人がノートやコメントに ID を書いても数えない（ID を知っているだけで読めないように）
+ * そのノートを viewer が読めるときと、上げた管理者が自分で「このサイトについて」に書き入れたときと、viewer が確認を頼まれて、いま読める原稿が使うとき
+ * （見せてよいファイルは、頼んだときに同じ決まりで選んである）。ほかの人がノートやコメントに ID を書いても数えない（ID を知っているだけで読めないように）
  */
 async function findReadable(
   deps: ReadableDeps,
@@ -171,6 +179,10 @@ async function findReadable(
   if (attachment === null) return null;
   if (attachment.uploaderId === viewer.userId) return attachment;
   if (await deps.notes.isAttachmentListedFor(attachment, viewer.userId)) return attachment;
+  // 原稿は索引で引けるので、上げた人のコメントの本文をすべて調べるより先に見る
+  for (const { note, review } of await deps.peerReviews.listSharing(attachment.id, viewer.userId)) {
+    if (canReadPeerReview(note, review, viewer)) return attachment;
+  }
   for (const noteId of await deps.comments.noteIdsUsingAttachment(attachment)) {
     if ((await getNote(deps, viewer, noteId)) !== null) return attachment;
   }
@@ -246,7 +258,7 @@ const openBody = (storage: ObjectStorage, id: string, storageKey: string, span: 
 /**
  * ファイルを読む（GET /files/{id}/{ファイル名}）。読めるのは、アップロードした人と、アップロードした人が自分で書き入れたノートのうち、
  * そのファイルを見せる本文で使うものがある人（isAttachmentListedFor。並ぶノートの公開中の版と、書けるノートの下書き）と、
- * アップロードした人のコメントがそのファイルを使うノートを読める人だけ。
+ * アップロードした人のコメントがそのファイルを使うノートを読める人と、そのファイルを使う原稿の確認を頼まれて、いま読める人だけ。
  * ほかの人がノートに ID を書いても読めるようにはならない。書いたときに読めたかを記録して読ませ続けると、元のノートを非公開にしたりゴミ箱に移したりしても、
  * 書いた先から見え続けるので、読むたびにいまの状態で決める。公開したノートでも、下書きにだけ書いたファイルは
  * 公開し直すまで、書ける人のほかには見せない。管理者でも、他人の非公開ノートだけが使うファイルは読めない。
@@ -688,13 +700,16 @@ const KEEP_UNUSED_MS = 24 * 60 * 60 * 1000;
 const USAGE_BATCH = 5000;
 
 /**
- * ノート（下書き・公開中の版・過去の版）にもコメントにも「このサイトについて」にも、残っている画像の編集のもとにも使われないまま 24 時間たった添付を消し、消した数を返す（ジョブ処理が毎時呼ぶ）。
+ * ノート（下書き・公開中の版・過去の版）にもコメントにも「このサイトについて」にも、人に確認を頼んだ原稿にも、残っている画像の編集のもとにも使われないまま 24 時間たった添付を消し、消した数を返す（ジョブ処理が毎時呼ぶ）。
  * 使われていないことに気づいた時刻を記録し、24 時間後もそのままなら消す。使われ始めたら記録を消すので、数え直しになる。
  * 途中で止まっても、次の回がいまの状態から調べ直す。実体は、同じトランザクションで書く予約からジョブ（cleanUpStorage）が消す
  * 使用の確認後に本文の保存が先に確定すると、保存側が未使用の記録を消す。整理が先に確定した場合は、存在しない URL も本文に書ける。
  */
 export async function deleteUnusedAttachments(
-  deps: Pick<AttachmentDeps, 'attachments' | 'notes' | 'comments' | 'settingGroups' | 'clock'>,
+  deps: Pick<
+    AttachmentDeps,
+    'attachments' | 'notes' | 'comments' | 'settingGroups' | 'peerReviews' | 'clock'
+  >,
 ): Promise<number> {
   const now = deps.clock.now();
   const since = new Date(now.getTime() - KEEP_UNUSED_MS);
@@ -708,6 +723,8 @@ export async function deleteUnusedAttachments(
     const used = new Set(await deps.notes.usedAttachmentIds(ids));
     const rest = ids.filter((id) => !used.has(id));
     for (const id of await deps.comments.usedAttachmentIds(rest)) used.add(id);
+    // 原稿は下書きを写して作るので、ノートのあとに調べる。逆だと、間に頼んでから下書きを直したファイルを、どちらでも見落とす
+    for (const id of await deps.peerReviews.usedAttachmentIds(rest)) used.add(id);
     for (const { attachmentId } of await siteGuideFiles(deps)) {
       if (rest.includes(attachmentId)) used.add(attachmentId);
     }

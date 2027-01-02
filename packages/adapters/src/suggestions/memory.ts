@@ -122,6 +122,15 @@ export class MemorySuggestionRepository implements SuggestionRepository {
     ).length;
   }
 
+  async countOpenByPeerReview(noteId: string): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    for (const { origin } of this.findOpen(noteId)) {
+      if (origin.kind !== 'peer') continue;
+      counts.set(origin.reviewId, (counts.get(origin.reviewId) ?? 0) + 1);
+    }
+    return counts;
+  }
+
   async listOpen(noteId: string, sender: SuggestionSender | null): Promise<Suggestion[]> {
     return this.from(noteId, sender)
       .filter(({ status }) => status === 'open')
@@ -169,6 +178,14 @@ export class MemorySuggestionRepository implements SuggestionRepository {
       const reader = this.users.owner(sender.userId);
       if (reader === null) throw new Error(`修正提案を送った人 ${sender.userId} がいない`);
       return { ...sender, displayName: reader.displayName, disabled: reader.disabled };
+    }
+    if (sender.kind === 'peer') {
+      const { tokenId, ...rest } = sender;
+      const review = this.users.peerReviews.find(({ id }) => id === sender.reviewId);
+      const reviewer = review && this.users.owner(review.reviewerId);
+      if (!reviewer) throw new Error(`修正提案を返した依頼 ${sender.reviewId} がない`);
+      const { id: userId, displayName, disabled } = reviewer;
+      return { ...rest, userId, displayName, disabled, byAgent: tokenId !== null };
     }
     const token = [...this.users.tokens.values()].find(({ id }) => id === sender.tokenId);
     if (token === undefined) throw new Error(`修正提案を出したトークン ${sender.tokenId} がない`);

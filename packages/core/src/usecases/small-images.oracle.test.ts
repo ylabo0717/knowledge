@@ -150,6 +150,7 @@ async function play({ picture, width, outcomes }: History) {
       noteIdsUsingAttachment: async () => [],
     } as Partial<CommentRepository> as CommentRepository,
     settingGroups: memorySettingGroup<'siteGuide'>('siteGuide', null).settingGroups,
+    peerReviews: { listSharing: async () => [], usedAttachmentIds: async () => [] },
     ids: { newId: () => `${++seq}` },
     clock: { now: () => now },
   };

@@ -96,7 +96,10 @@ oracleProperty({
 const HOUR = 60 * 60 * 1000;
 /** 12 時間ごとの回の間にすること。本文に入っているのは、編集した画像だけ */
 const moves = ['そのまま', '本文から外す', '本文に戻す'] as const;
-const sequences = (length: number): (typeof moves)[number][][] =>
+/** 人に確認を頼むと、そのときの本文が原稿に残る */
+const ASK = '確認を頼む';
+type Move = (typeof moves)[number] | typeof ASK;
+const sequences = (length: number): Move[][] =>
   length === 0
     ? [[]]
     : sequences(length - 1).flatMap((before) => moves.map((move) => [...before, move]));
@@ -106,21 +109,29 @@ oracleProperty({
   owns: ['src/usecases/attachments.ts#deleteUnusedAttachments'],
   law: {
     statement:
-      '編集した画像が残っている間は、本文にないもとの画像も消さない。編集した画像が消えたら、もとの画像もそこから 24 時間たった回に消す。',
+      '編集した画像が残っている間は、本文にないもとの画像も消さない。編集した画像が消えたら、もとの画像もそこから 24 時間たった回に消す。人に確認を頼んだときの本文にあった画像は、あとで本文から外しても消さない。',
     authority:
-      'issue #645（保存して開き直したあとも編集し直せる。要らなくなった元画像は残し続けない）',
-    limits: '12 時間ごとに 8 回の整理の間に、本文から外す・戻す・何もしないを並べたすべて。',
+      'issue #645（保存して開き直したあとも編集し直せる。要らなくなった元画像は残し続けない）と、issue #235（頼んだときの原稿を読める）',
+    limits:
+      '12 時間ごとに 8 回の整理の間に、本文から外す・戻す・何もしないを並べたすべて。確認を頼むのは、7 回の整理の間に 1 度だけ。',
   },
-  histories: sequences(7),
+  histories: [
+    ...sequences(7),
+    ...sequences(5).flatMap((history) =>
+      [...Array(6).keys()].map((i) => history.toSpliced(i, 0, ASK)),
+    ),
+  ],
   label: (history) => history.join('・'),
   model: (history) => {
     // 使われていないと気づいた回。消えたら gone
     const counts = { edited: 0, source: 0 };
     const left = { edited: true, source: true };
     let inBody = true;
+    let inManuscript = false;
     return ['そのまま', ...history].map((move) => {
-      if (move !== 'そのまま') inBody = move === '本文に戻す';
-      const used = { edited: inBody, source: left.edited };
+      if (move === ASK) inManuscript = inBody;
+      else if (move !== 'そのまま') inBody = move === '本文に戻す';
+      const used = { edited: inBody || inManuscript, source: left.edited };
       for (const id of ['edited', 'source'] as const) {
         counts[id] = used[id] ? 0 : counts[id] + 1;
       }
@@ -137,11 +148,13 @@ oracleProperty({
         ['source', null],
       ]);
       let inBody = true;
+      let inManuscript = false;
       let now = new Date('2027-01-02T00:00:00+09:00');
       const { settingGroups } = memorySettingGroup<'siteGuide'>('siteGuide', null);
       const kept: string[][] = [];
       for (const move of ['そのまま', ...history]) {
-        if (move !== 'そのまま') inBody = move === '本文に戻す';
+        if (move === ASK) inManuscript = inBody;
+        else if (move !== 'そのまま') inBody = move === '本文に戻す';
         await deleteUnusedAttachments({
           attachments: {
             listIds: async (after: string | null) =>
@@ -169,6 +182,11 @@ oracleProperty({
             usedAttachmentIds: async () => [],
           } as Partial<CommentRepository> as CommentRepository,
           settingGroups,
+          peerReviews: {
+            listSharing: async () => [],
+            usedAttachmentIds: async (ids: string[]) =>
+              ids.filter((id) => id === 'edited' && inManuscript),
+          },
           clock: { now: () => now },
         });
         kept.push([...unusedSince.keys()]);

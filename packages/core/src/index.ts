@@ -25,6 +25,16 @@ export * from './domain/note.js';
 export * from './domain/notification.js';
 export * from './domain/operation-request.js';
 export * from './domain/paraphrase.js';
+export {
+  CONFIRMED_PEER_REVIEWS_LISTED,
+  canReadPeerReview,
+  PEER_REVIEWS_MAX,
+  type PeerReview,
+  type PeerReviewAccess,
+  type PeerReviewState,
+  type ReviewManuscript,
+  sameManuscript,
+} from './domain/peer-review.js';
 export * from './domain/relation.js';
 export * from './domain/review.js';
 export * from './domain/revision.js';
@@ -79,6 +89,7 @@ export * from './usecases/notes.js';
 export * from './usecases/notification-list.js';
 export * from './usecases/notifications.js';
 export * from './usecases/operation-requests.js';
+export * from './usecases/peer-reviews.js';
 export * from './usecases/picked-notes.js';
 export * from './usecases/readiness.js';
 export * from './usecases/recent-readers.js';

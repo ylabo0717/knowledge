@@ -1189,7 +1189,8 @@ const REVIEW_AGENTS = ['claude_code', 'codex', 'copilot'] as const;
 
 /**
  * 下書きへの修正提案。出したのは、トークンの持ち主の外部の AI（名前と持ち主はトークンから引く）か、公開中の版を読んだ人（reader_id）か、
- * 書き手が編集画面から頼んだレビュー（頼んだ人の reviewer_id と、頼んだ AI の review_agent）。
+ * 書き手が編集画面から頼んだレビュー（頼んだ人の reviewer_id と、頼んだ AI の review_agent）か、原稿の確認を頼まれた人
+ * （peer_review_id の依頼の reviewer_id。本人が AI から送ったときだけ、そのトークンも持つ）。
  * ノートはほかのモジュールのものなので外部キーにせず、完全に消したときのイベントで消す。閉じた案も、送り直しと再レビューで重ねないために残す
  */
 export const noteSuggestions = pgTable(
@@ -1201,6 +1202,8 @@ export const noteSuggestions = pgTable(
     readerId: uuid('reader_id').references(() => users.id),
     reviewerId: uuid('reviewer_id').references(() => users.id),
     reviewAgent: text('review_agent', { enum: REVIEW_AGENTS }),
+    /** 依頼はほかのモジュールのものなので、外部キーにしない */
+    peerReviewId: uuid('peer_review_id'),
     /** 種類（kind）ごとの中身（中核の SuggestionContent と同じ形） */
     content: jsonb('content')
       .$type<
@@ -1220,7 +1223,7 @@ export const noteSuggestions = pgTable(
     }),
     priority: text('priority', { enum: ['high', 'medium', 'low'] }),
     evidence: text('evidence'),
-    /** トークンの側が読んだか、レビューを頼んだときの、下書きのバージョン番号 */
+    /** トークンの側が読んだか、レビューか原稿の確認を頼んだときの、下書きのバージョン番号 */
     baseVersion: integer('base_version'),
     /** 読者が読んだ、公開中の版の番号 */
     revision: integer('revision'),
@@ -1240,6 +1243,7 @@ export const noteSuggestions = pgTable(
     check(
       'note_suggestions_sender',
       sql`case
+        when ${t.peerReviewId} is not null then num_nonnulls(${t.readerId}, ${t.reviewerId}, ${t.reviewAgent}, ${t.revision}) = 0 and ${t.baseVersion} is not null and (${t.reason} is not null or ${t.content} ->> 'replacement' is not null)
         when ${t.readerId} is not null then num_nonnulls(${t.tokenId}, ${t.reviewerId}, ${t.reviewAgent}, ${t.baseVersion}) = 0 and ${t.revision} is not null
         when ${t.reviewerId} is not null then num_nonnulls(${t.tokenId}, ${t.revision}) = 0 and num_nulls(${t.reviewAgent}, ${t.baseVersion}, ${t.reason}) = 0
         else num_nonnulls(${t.reviewAgent}, ${t.revision}) = 0 and num_nulls(${t.tokenId}, ${t.baseVersion}, ${t.reason}) = 0
@@ -1308,6 +1312,72 @@ export const noteReviews = pgTable(
       'note_reviews_outcome',
       sql`num_nonnulls(${t.suggested}, ${t.refused}) = case when ${t.state} = 'done' then 2 else 0 end and (${t.state} = 'failed') = (${t.failure} is not null)`,
     ),
+  ],
+);
+
+/**
+ * 書き手が人に確認を頼んだ原稿。頼んだときの下書きの写しで、1 回に頼んだ人の全員で 1 つ。作ったら書き換えない。
+ * ノートはほかのモジュールのものなので外部キーにせず、完全に消したときのイベントで消す
+ */
+export const peerReviewManuscripts = pgTable(
+  'peer_review_manuscripts',
+  {
+    id: id(),
+    noteId: uuid('note_id').notNull(),
+    /** 写した下書きのバージョン番号 */
+    version: integer('version').notNull(),
+    title: text('title').notNull(),
+    /** Markdown の原文 */
+    body: text('body').notNull(),
+    /** 頼んだときに変換した HTML */
+    html: text('html').notNull(),
+  },
+  (t) => [index('peer_review_manuscripts_note').on(t.noteId)],
+);
+
+/**
+ * 原稿を読む人に見せてよいファイル。頼んだときに、書き手に見せる権利のあるものだけを選ぶ。
+ * 添付の行はほかのモジュールのものなので外部キーにせず、使われなくなった添付を消すときに、ここにあるものを残す
+ */
+export const peerReviewAttachments = pgTable(
+  'peer_review_attachments',
+  {
+    manuscriptId: uuid('manuscript_id')
+      .notNull()
+      .references(() => peerReviewManuscripts.id, { onDelete: 'cascade' }),
+    attachmentId: uuid('attachment_id').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.manuscriptId, t.attachmentId] }),
+    index('peer_review_attachments_attachment').on(t.attachmentId),
+  ],
+);
+
+/**
+ * 原稿の確認の依頼。頼んだ人と頼まれた人の組で 1 つ。原稿を読めるのは、取り消さず、ノートがゴミ箱になく、頼んだ人がいまも持ち主の間だけ（中核の canReadPeerReview）
+ */
+export const peerReviews = pgTable(
+  'peer_reviews',
+  {
+    id: id(),
+    manuscriptId: uuid('manuscript_id')
+      .notNull()
+      .references(() => peerReviewManuscripts.id, { onDelete: 'cascade' }),
+    ownerId: uuid('owner_id')
+      .notNull()
+      .references(() => users.id),
+    reviewerId: uuid('reviewer_id')
+      .notNull()
+      .references(() => users.id),
+    message: text('message'),
+    createdAt: createdAt(),
+    confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+    canceledAt: timestamp('canceled_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('peer_reviews_manuscript_reviewer').on(t.manuscriptId, t.reviewerId),
+    index('peer_reviews_received').on(t.reviewerId, t.createdAt).where(sql`canceled_at is null`),
+    check('peer_reviews_other', sql`${t.reviewerId} <> ${t.ownerId}`),
   ],
 );
 

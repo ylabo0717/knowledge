@@ -39,6 +39,12 @@
       "頼む前に下書きが変わっていたら、頼まずに 409 で、いまの下書きを添える。version がなければ 428"
     ]
   },
+  "POST /notes/{id}/peer-reviews": {
+    "file": "peer-reviews.test.ts",
+    "titles": [
+      "頼む前に下書きが変わっていたら、だれにも頼まずに 409 で、いまの下書きを添える。version がなければ 428"
+    ]
+  },
   "DELETE /notes/{id}": {
     "file": "notes.test.ts",
     "titles": [

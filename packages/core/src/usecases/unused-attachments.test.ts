@@ -6,11 +6,12 @@ import { memorySettingGroup } from './memory-setting-group.js';
 const start = new Date('2026-12-24T10:00:00+09:00');
 const HOUR = 60 * 60_000;
 
-/** ids のファイルと、使っているノート・コメント・案内をメモリーに持つ依存。後の 3 つはテストが書き換える */
+/** ids のファイルと、使っているノート・コメント・案内・人に確認を頼んだ原稿をメモリーに持つ依存。後の 4 つはテストが書き換える */
 function setup(ids: string[]) {
   const files = new Map<string, Date | null>(ids.map((id) => [id, null]));
   const inNotes = new Set<string>();
   const inComments = new Set<string>();
+  const inManuscripts = new Set<string>();
   /** 編集した画像の ID と、もとの画像の ID */
   const edited = new Map<string, string>();
   const { settingGroups, state: siteGuide } = memorySettingGroup<'siteGuide'>('siteGuide', null);
@@ -46,6 +47,10 @@ function setup(ids: string[]) {
       usedAttachmentIds: async (asked: string[]) => asked.filter((id) => inComments.has(id)),
     } as unknown as CommentRepository,
     settingGroups,
+    peerReviews: {
+      listSharing: async () => [],
+      usedAttachmentIds: async (asked: string[]) => asked.filter((id) => inManuscripts.has(id)),
+    },
     clock: { now: () => now },
   };
   /** start から hours 時間後にジョブを走らせ、消した数を返す */
@@ -53,7 +58,7 @@ function setup(ids: string[]) {
     now = new Date(start.getTime() + hours * HOUR);
     return deleteUnusedAttachments(deps);
   };
-  return { deps, files, inNotes, inComments, edited, siteGuide, runAt };
+  return { deps, files, inNotes, inComments, inManuscripts, edited, siteGuide, runAt };
 }
 
 describe('deleteUnusedAttachments', () => {
@@ -66,6 +71,19 @@ describe('deleteUnusedAttachments', () => {
     expect(await s.runAt(24)).toBe(1);
     expect([...s.files.keys()]).toEqual(['a-comment', 'a-note']);
     expect(await s.runAt(48)).toBe(0);
+  });
+
+  it('下書きから外しても、人に確認を頼んだ原稿が使う間は消さない', async () => {
+    const s = setup(['a-shared']);
+    s.inNotes.add('a-shared');
+    await s.runAt(0);
+    s.inManuscripts.add('a-shared');
+    s.inNotes.clear();
+    await s.runAt(1);
+    expect(await s.runAt(48)).toBe(0);
+    s.inManuscripts.clear();
+    await s.runAt(49);
+    expect(await s.runAt(73)).toBe(1);
   });
 
   it('「このサイトについて」が使うファイルは消さず、外すと 24 時間後に消す', async () => {

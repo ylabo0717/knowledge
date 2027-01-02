@@ -10,6 +10,7 @@ import { expect, it } from 'vitest';
  */
 const CONVERSIONS: Record<string, string> = {
   'packages/core/src/usecases/notes.ts publishNote': '公開した版の HTML を保存する',
+  'packages/core/src/usecases/peer-reviews.ts frozen': '人に確認を頼んだ原稿の HTML を保存する',
   'packages/core/src/usecases/comments.ts renderComment': 'コメントを書いたときの HTML を保存する',
   'packages/core/src/usecases/site-guide.ts updateSiteGuide':
     '案内を保存したときの HTML を保存する',

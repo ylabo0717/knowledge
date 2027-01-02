@@ -20,6 +20,7 @@ import {
   MemoryNotificationRepository,
   MemoryObjectStorage,
   MemoryOperationRequestRepository,
+  MemoryPeerReviewRepository,
   MemoryReviewRepository,
   MemorySearchIndex,
   MemorySessionRepository,
@@ -152,6 +153,7 @@ function setup(overrides: Pick<AppDeps, 'staticHtml'> = {}) {
   const storage = new MemoryObjectStorage();
   const comments = new MemoryCommentRepository(users);
   const suggestions = new MemorySuggestionRepository(users, notes);
+  const peerReviews = new MemoryPeerReviewRepository(users, notes, suggestions);
   const linkCards = new MemoryLinkCardRepository(users.storageCleanups);
   const settingGroups = new MemorySettingGroupRepository(users);
   let current = now;
@@ -173,6 +175,7 @@ function setup(overrides: Pick<AppDeps, 'staticHtml'> = {}) {
     comments,
     suggestions,
     reviews: new MemoryReviewRepository(users, notes, suggestions),
+    peerReviews,
     notifications: new MemoryNotificationRepository(),
     views: new MemoryNoteViewRepository(),
     usage: new MemoryUsageEventRepository(),
@@ -288,6 +291,7 @@ function setup(overrides: Pick<AppDeps, 'staticHtml'> = {}) {
         notes,
         attachments,
         comments,
+        peerReviews,
         settingGroups,
         clock: { now: () => current },
       }),

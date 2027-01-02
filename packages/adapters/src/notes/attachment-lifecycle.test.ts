@@ -22,8 +22,10 @@ import { expect, it } from 'vitest';
 import { MemoryAttachmentRepository } from '../attachments/memory.js';
 import { MemoryCommentRepository } from '../comments/memory.js';
 import { uuidV7Ids } from '../ids/uuidv7.js';
+import { MemoryPeerReviewRepository } from '../peer-reviews/memory.js';
 import { MemorySettingGroupRepository } from '../setting-groups/memory.js';
 import { MemoryObjectStorage } from '../storage/memory.js';
+import { MemorySuggestionRepository } from '../suggestions/memory.js';
 import { wholeFile } from '../testing/whole-file.js';
 import { MemoryUserRepository } from '../users/memory.js';
 import { MemoryNoteRepository } from './memory.js';
@@ -63,13 +65,19 @@ async function setup() {
   const owner = viewer('owner');
   const reader = viewer('reader');
   let now = new Date('2026-11-01T00:00:00Z');
+  const notesRepository = new MemoryNoteRepository(users);
   const deps = {
     users,
     ids: uuidV7Ids,
     clock: { now: () => now },
-    notes: new MemoryNoteRepository(users),
+    notes: notesRepository,
     comments: new MemoryCommentRepository(users),
     settingGroups: new MemorySettingGroupRepository(users),
+    peerReviews: new MemoryPeerReviewRepository(
+      users,
+      notesRepository,
+      new MemorySuggestionRepository(users, notesRepository),
+    ),
     attachments: new MemoryAttachmentRepository([], users.storageCleanups, users),
     storage: new MemoryObjectStorage(),
     storageCleanups: users.storageCleanups,

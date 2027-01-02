@@ -162,10 +162,18 @@ export function NoteSuggestions({
     const context = { writer };
     const reply = (outcome === 'declined' && replies[id]?.text.trim()) || null;
     setClosing((now) => ({ ...now, [id]: 'sending' }));
+    const { origin } = suggestion;
     const { error, data } =
-      outcome === 'withdrawn'
-        ? await safe(browserApi.readerSuggestions.withdraw(at, { context }))
-        : await safe(browserApi.suggestions.close({ ...at, outcome, reply }, { context }));
+      outcome !== 'withdrawn'
+        ? await safe(browserApi.suggestions.close({ ...at, outcome, reply }, { context }))
+        : origin.kind === 'peer'
+          ? await safe(
+              browserApi.peerReviews.withdraw(
+                { reviewId: origin.reviewId, suggestionId: id },
+                { context },
+              ),
+            )
+          : await safe(browserApi.readerSuggestions.withdraw(at, { context }));
     const settle = (reply: string | null, outcome: SuggestionOutcome) => {
       decide({ ...suggestion, reply }, outcome);
       // 「戻る」で開く読む画面にも、決めていない件数が出ている
@@ -354,6 +362,22 @@ function useSuggestionList(
   };
 }
 
+/** 提案を出した側の名前。人の案は、その人が AI から返したものなら、そう分かるようにする */
+function Sender({ origin }: { origin: SuggestionRow['suggestion']['origin'] }) {
+  const t = useTranslations('Suggestions');
+  const { authorName } = useNoteWords();
+  switch (origin.kind) {
+    case 'token':
+      return t('from', { name: origin.tokenName });
+    case 'review':
+      return t('from', { name: REVIEW_AGENT_NAMES[origin.agent] });
+    case 'reader':
+      return authorName(origin);
+    case 'peer':
+      return origin.byAgent ? t('fromAgentOf', { name: authorName(origin) }) : authorName(origin);
+  }
+}
+
 /** 提案 1 件。何を、なぜ変えるかと、決める操作。決めたら操作の代わりに結果を出す */
 function Suggestion({
   row: { suggestion, outcome },
@@ -380,7 +404,6 @@ function Suggestion({
   onReply: (text: string | null) => void;
 }) {
   const t = useTranslations('Suggestions');
-  const { authorName } = useNoteWords();
   const relationText = useRelationText();
   const { content, reason, category, priority, evidence, origin, state, at, own, relation } =
     suggestion;
@@ -399,7 +422,8 @@ function Suggestion({
   // 指摘は state を持たないので、反映の操作が出ない
   const ready = state === 'ready' && (!isText || fix !== null);
   const named = (action: string) => t('of', { action, text: name });
-  const fromReader = origin.kind === 'reader';
+  // 読者と、原稿の確認を頼んだ人には返事を書ける。自分の AI への返事はいらない
+  const fromPerson = origin.kind === 'reader' || origin.kind === 'peer';
   const decline = useRef<HTMLButtonElement>(null);
   const replyField = useRef<HTMLTextAreaElement>(null);
   return (
@@ -424,16 +448,12 @@ function Suggestion({
       {outcome === null && relation?.problem && (
         <p className="m-0 text-danger">{t('problem', { reason: relation.problem })}</p>
       )}
-      {outcome === null && fromReader && !own && privateNote && (
+      {outcome === null && origin.kind === 'reader' && !own && privateNote && (
         <p className="m-0 text-danger">{t('privateNote')}</p>
       )}
       {reason !== null && <p className="wrap-anywhere m-0">{reason}</p>}
       <p className={`wrap-anywhere m-0 ${hint}`}>
-        {origin.kind === 'reader'
-          ? authorName(origin)
-          : t('from', {
-              name: origin.kind === 'token' ? origin.tokenName : REVIEW_AGENT_NAMES[origin.agent],
-            })}
+        <Sender origin={origin} />
         {evidence && (
           <span className="block">
             {t('evidence')}
@@ -506,9 +526,8 @@ function Suggestion({
             size="small"
             aria-label={named(t('decline'))}
             disabled={busy}
-            // 読者には返事を書ける。自分の AI への返事はいらないので、押すだけで見送る
             onClick={() => {
-              if (!fromReader || reply !== null) return onClose('declined');
+              if (!fromPerson || reply !== null) return onClose('declined');
               flushSync(() => onReply(''));
               replyField.current?.focus();
             }}

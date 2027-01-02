@@ -80,6 +80,7 @@ function setup() {
     comments,
     suggestions,
     reviews: new MemoryReviewRepository(users, { forSuggestion: () => null }, suggestions),
+    peerReviews: { removeAll: async () => {} },
     views: new MemoryNoteViewRepository(),
     linkCards: new MemoryLinkCardRepository(),
     webOrigin: 'https://knowledge.example.com',

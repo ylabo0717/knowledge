@@ -19,6 +19,7 @@ import {
   MemoryNotificationRepository,
   MemoryObjectStorage,
   MemoryOperationRequestRepository,
+  MemoryPeerReviewRepository,
   MemoryReviewRepository,
   MemorySearchIndex,
   MemorySessionRepository,
@@ -55,6 +56,11 @@ function setup() {
   const sessions = new MemorySessionRepository(users);
   const suggestions = new MemorySuggestionRepository(users, { forSuggestion: () => null });
   const reviews = new MemoryReviewRepository(users, { forSuggestion: () => null }, suggestions);
+  const peerReviews = new MemoryPeerReviewRepository(
+    users,
+    new MemoryNoteRepository(users),
+    suggestions,
+  );
   const app = createApp({
     notes: new MemoryNoteRepository(users),
     attachments: new MemoryAttachmentRepository([], users.storageCleanups),
@@ -73,6 +79,7 @@ function setup() {
     comments: new MemoryCommentRepository(users),
     suggestions,
     reviews,
+    peerReviews,
     notifications: new MemoryNotificationRepository(),
     views: new MemoryNoteViewRepository(),
     usage: new MemoryUsageEventRepository(),
@@ -163,6 +170,7 @@ const PARAMETERS: Record<string, string | string[]> = {
   tokenId: '019b0000-0000-7000-8000-000000000000',
   suggestionId: '019b0000-0000-7000-8000-000000000000',
   reviewId: '019b0000-0000-7000-8000-000000000000',
+  from: '019b0000-0000-7000-8000-000000000000',
   number: '1',
   year: '2025',
   revision: '1',
@@ -227,6 +235,8 @@ const BODIES: Record<string, Record<string, unknown>> = {
     replacement: '文',
   },
   'POST /notes/{id}/reviews': { agent: 'codex', focus: [], instruction: null, scope: null },
+  'POST /notes/{id}/peer-reviews': { reviewers: ['bob'] },
+  'POST /peer-reviews/{reviewId}/suggestions': { reason: '手順が足りない' },
   'POST /notes/{id}/views': {},
   'POST /notes/{id}/publish': { visibility: 'public', publishedRevision: null },
   'PUT /notes/{id}/visibility': { visibility: 'private', publishedRevision: null },
@@ -468,7 +478,7 @@ describe('GET /openapi.json の文書どおりに送る', () => {
     ]);
   });
 
-  it('提案までのトークンに足すのは、提案の登録・一覧・取り下げだけ', () => {
+  it('提案までのトークンに足すのは、提案の登録・一覧・取り下げと、確認を頼まれた原稿に返す案だけ', () => {
     const suggesting = endpoints.filter(({ operation }) =>
       operation.security?.some(({ bearerAuth }) => bearerAuth?.includes('notes:suggest')),
     );
@@ -477,6 +487,8 @@ describe('GET /openapi.json の文書どおりに送る', () => {
       'POST /notes/{id}/edit-suggestions',
       'POST /notes/{id}/edit-suggestions/{suggestionId}/withdraw',
       'POST /notes/{id}/relation-suggestions',
+      'POST /peer-reviews/{reviewId}/suggestions',
+      'POST /peer-reviews/{reviewId}/suggestions/{suggestionId}/withdraw',
     ]);
   });
 
@@ -575,6 +587,7 @@ describe('GET /openapi.json の文書どおりに送る', () => {
       'POST /notes/{id}/relation-suggestions',
       'POST /notes/{id}/edit-suggestions/{suggestionId}/apply',
       'POST /notes/{id}/reviews',
+      'POST /notes/{id}/peer-reviews',
       'PATCH /books/{id}',
       'DELETE /books/{id}',
       'PUT /me/avatar',
@@ -704,6 +717,7 @@ describe('書き込み前の確認条件', () => {
     'POST /notes/{id}/edit-suggestions/{suggestionId}/apply': ['if-match'],
     'POST /notes/{id}/reader-suggestions': ['revision'],
     'POST /notes/{id}/reviews': ['if-match', 'scope'],
+    'POST /notes/{id}/peer-reviews': ['if-match'],
     'POST /notes/{id}/publish': ['if-match', 'publishedRevision', 'visibility'],
     'PUT /notes/{id}/visibility': ['publishedRevision', 'visibility'],
     'PUT /notes/{id}/readers/{handle}': ['publishedRevision'],
@@ -745,6 +759,10 @@ describe('書き込み前の確認条件', () => {
       'POST /notes/{id}/reader-suggestions/{suggestionId}/withdraw',
       // 依頼は一度だけ終わる。もう終わっていれば変えずに、その終わり方を返す
       'POST /notes/{id}/reviews/{reviewId}/cancel',
+      // 原稿は頼んだあとに変わらないので、依頼の ID が、読んだ版も表す。取り消した依頼は、もう進まない
+      'POST /notes/{id}/peer-reviews/{reviewId}/cancel',
+      'POST /peer-reviews/{reviewId}/confirm',
+      'POST /peer-reviews/{reviewId}/suggestions/{suggestionId}/withdraw',
       'DELETE /notes/{id}/readers/{handle}',
       'DELETE /notes/{id}/co-editors/{handle}',
       'PUT /notes/{id}/accepts-comments',
@@ -782,6 +800,8 @@ describe('書き込み前の確認条件', () => {
       'POST /notes',
       'POST /notes/{id}/duplicate',
       'POST /notes/{id}/comments',
+      // 変わらない原稿への案なので、読んだ版は依頼の ID で決まる
+      'POST /peer-reviews/{reviewId}/suggestions',
       'POST /attachments',
       'POST /attachments/upload-urls',
       'POST /download-urls',

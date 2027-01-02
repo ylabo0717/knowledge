@@ -9,6 +9,7 @@ import type {
   LikeRepository,
   LinkCardRepository,
   NoteViewRepository,
+  PeerReviewRepository,
   ReviewRepository,
   SemanticIndex,
   SuggestionRepository,
@@ -30,7 +31,7 @@ import type { Stoppable } from './stoppable.js';
 
 /**
  * イベントを配る操作が使う接続口。受け取る側（検索の索引、意味検索の埋め込みの予約、フィード、いいね、コメント、修正提案、
- * 編集画面から頼んだレビュー、ブックマーク、ノートのミュート、閲覧の記録と集計、通知、外のサイトのリンクのカード）が使うものを含む
+ * 編集画面から頼んだレビュー、人に頼んだ原稿の確認、ブックマーク、ノートのミュート、閲覧の記録と集計、通知、外のサイトのリンクのカード）が使うものを含む
  */
 export interface EventDeps extends SearchDeps, FeedDeps, NotifyFirstSharedDeps {
   outbox: Pick<EventOutbox, 'deliver'>;
@@ -42,6 +43,7 @@ export interface EventDeps extends SearchDeps, FeedDeps, NotifyFirstSharedDeps {
   comments: CommentRepository;
   suggestions: Pick<SuggestionRepository, 'removeAll' | 'find'>;
   reviews: Pick<ReviewRepository, 'removeAll'>;
+  peerReviews: Pick<PeerReviewRepository, 'removeAll'>;
   views: NoteViewRepository;
   /** 外のサイトのリンクのカード。配るときは予約するだけで、相手のページはジョブ（readLinkPages）が読む */
   linkCards: Pick<LinkCardRepository, 'replaceNote'>;
@@ -109,7 +111,7 @@ async function handleEvent(deps: Omit<EventDeps, 'outbox'>, event: DomainEvent):
       return;
     case 'note.purged':
       // ノートを完全に消した。索引はゴミ箱に移したときに外し、フィードの項目は見せるときに除くので、
-      // いいね・コメント・修正提案・編集画面から頼んだレビュー（本文の写しを含む）・ブックマーク・ミュート・閲覧の記録と集計・リンクのカードを消す。意味検索の節は、予約したジョブがノートがないのを見て外す
+      // いいね・コメント・修正提案・編集画面から頼んだレビューと人に頼んだ原稿の確認（どちらも本文の写しを含む）・ブックマーク・ミュート・閲覧の記録と集計・リンクのカードを消す。意味検索の節は、予約したジョブがノートがないのを見て外す
       await deps.semantic.reserve(event.noteId, deps.clock.now());
       await deps.likes.removeAll(event.noteId);
       await deps.bookmarks.removeAll(event.noteId);
@@ -117,6 +119,7 @@ async function handleEvent(deps: Omit<EventDeps, 'outbox'>, event: DomainEvent):
       await deps.comments.removeAll(event.noteId);
       await deps.suggestions.removeAll(event.noteId);
       await deps.reviews.removeAll(event.noteId);
+      await deps.peerReviews.removeAll(event.noteId);
       await deps.views.removeAll(event.noteId);
       await reserveLinkCards(deps, event.noteId, 'note');
       return;
@@ -142,6 +145,10 @@ async function handleEvent(deps: Omit<EventDeps, 'outbox'>, event: DomainEvent):
       return;
     case 'suggestion.changed':
       await notifySuggestion(deps, event.noteId, event.suggestionId);
+      return;
+    case 'peer_review.requested':
+    case 'peer_review.confirmed':
+      // 頼まれた人と書き手に知らせるためのイベント。知らせる処理がまだないので、何もせずに配り終える
       return;
     case 'attachment.content_read':
       // 添付ファイルの中身を読めた。文字は添付のモジュールの口で読み直して索引に入れる。どのノートが使うかはノートの索引が持つので、ノートは作り直さない

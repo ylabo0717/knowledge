@@ -113,6 +113,7 @@ export function describeStorageCleanupRepository(
         notes: new MemoryNoteRepository(new MemoryUserRepository()),
         comments: new MemoryCommentRepository(new MemoryUserRepository()),
         settingGroups: new MemorySettingGroupRepository(new MemoryUserRepository()),
+        peerReviews: { listSharing: async () => [], usedAttachmentIds: async () => [] },
         ids: {
           newId: () => {
             lastId = uuidV7Ids.newId();

@@ -1946,6 +1946,7 @@
     },
     "needsReview": "Needs review",
     "from": "Via {name}",
+    "fromAgentOf": "{name} (AI)",
     "evidence": "Source: ",
     "of": "{action}: {text}",
     "openOther": "Open the other note",
@@ -3736,6 +3737,8 @@
       "commentDeleted": "Comment deleted",
       "commentLiked": "Comment liked",
       "suggestionChanged": "Suggested edit sent or reviewed",
+      "peerReviewRequested": "Draft review requested",
+      "peerReviewConfirmed": "Draft review completed",
       "contentRead": "Attachment text extraction",
       "attachmentDeleted": "Attachment deletion"
     },

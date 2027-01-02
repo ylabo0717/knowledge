@@ -20,6 +20,7 @@ import {
   MemoryNotificationRepository,
   MemoryObjectStorage,
   MemoryOperationRequestRepository,
+  MemoryPeerReviewRepository,
   MemoryReviewRepository,
   MemorySearchIndex,
   MemorySemanticIndex,
@@ -126,6 +127,7 @@ function setup({ semanticSearch = true }: { semanticSearch?: boolean } = {}) {
   const comments = new MemoryCommentRepository(users);
   const suggestions = new MemorySuggestionRepository(users, notes);
   const reviews = new MemoryReviewRepository(users, notes, suggestions);
+  const peerReviews = new MemoryPeerReviewRepository(users, notes, suggestions);
   const views = new MemoryNoteViewRepository();
   // PDF を読めたイベントも、ノートのイベントと同じ列に記録して配る
   const attachments = new MemoryAttachmentRepository(notes.events, users.storageCleanups);
@@ -172,6 +174,7 @@ function setup({ semanticSearch = true }: { semanticSearch?: boolean } = {}) {
     comments,
     suggestions,
     reviews,
+    peerReviews,
     notifications: new MemoryNotificationRepository(),
     views,
     usage: new MemoryUsageEventRepository(),
@@ -243,6 +246,7 @@ function setup({ semanticSearch = true }: { semanticSearch?: boolean } = {}) {
       comments,
       suggestions,
       reviews,
+      peerReviews,
       views,
       // 外のサイトのリンクのカードの予約は、この API の応答に使わない（ページはジョブ処理が読む）
       linkCards: { replaceNote: async () => {} },

@@ -22,6 +22,7 @@ type Deps = Pick<
   | 'attachments'
   | 'storage'
   | 'comments'
+  | 'peerReviews'
   | 'settingGroups'
   | 'siteSettings'
 >;

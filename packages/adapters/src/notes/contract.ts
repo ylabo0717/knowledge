@@ -6929,6 +6929,10 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
                   notes: f.repository,
                   comments: comments as CommentRepository,
                   settingGroups: new MemorySettingGroupRepository(new MemoryUserRepository()),
+                  peerReviews: {
+                    listSharing: async () => [],
+                    usedAttachmentIds: async () => [],
+                  },
                 },
                 viewer,
                 file,

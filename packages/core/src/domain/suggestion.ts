@@ -3,7 +3,8 @@ import type { BodyRange } from './markup.js';
 import type { RelationContent } from './relation.js';
 
 /**
- * 下書きへの提案。出した側（書き手の外部の AI と、公開中の版を読んだ人）は下書きを変えず、「ここをこう直す」か「この関係を付ける」か読むだけの指摘（あとの 2 つは外部の AI だけ）を 1 件ずつ預ける。
+ * 下書きへの提案。出した側（書き手の AI・公開中の版を読んだ人・書き手が原稿の確認を頼んだ人）は下書きを変えず、「ここをこう直す」か、「この関係を付ける」（外部の AI だけ）か、
+ * 読むだけの指摘（読者のほか）を 1 件ずつ預ける。
  * 下書きに入れるかは、書き手が画面で 1 件ずつ決める
  */
 
@@ -71,7 +72,7 @@ export interface RelationSuggestion {
 }
 
 /**
- * 読むだけの指摘。文字だけの置き換えにできないもの（何か所かに渡る直し、記法の変更、本文全体への意見など）を、書き手に伝える。
+ * 読むだけの指摘。文字だけの置き換えにできないもの（何か所かに渡る直し、記法の変更、本文全体への意見など）と、原稿の確認を頼んだ人のコメントを、書き手に伝える。
  * 下書きには入れられず、書き手は見送るか、自分で直して対応済みにする
  */
 export interface RemarkSuggestion {
@@ -94,13 +95,30 @@ export type SuggestionOrigin =
   /** 公開中の版を読んで、画面から送った人。revision は、読んだ版の番号 */
   | { kind: 'reader'; userId: string; displayName: string; disabled: boolean; revision: number }
   /** 書き手が編集画面から頼んだレビュー。userId は頼んだ人、baseVersion は、頼んだときの下書きのバージョン番号 */
-  | { kind: 'review'; userId: string; agent: ReviewAgent; baseVersion: number };
+  | { kind: 'review'; userId: string; agent: ReviewAgent; baseVersion: number }
+  /**
+   * 書き手が原稿の確認を頼んだ人。reviewId は依頼（PeerReview）、baseVersion は原稿にした下書きのバージョン番号。
+   * byAgent は、本人がトークンでつないだ AI から送ったもの
+   */
+  | {
+      kind: 'peer';
+      userId: string;
+      displayName: string;
+      disabled: boolean;
+      reviewId: string;
+      baseVersion: number;
+      byAgent: boolean;
+    };
 
-/** 修正提案を出した側を見分けるもの。同じ人でも、手で送った案と、トークンごと・頼んだ AI ごとの案は別に扱う */
+/**
+ * 修正提案を出した側を見分けるもの。同じ人でも、手で送った案と、トークンごと・頼んだ AI ごとの案は別に扱う。
+ * 原稿の確認を頼んだ人の案は依頼ごとに分ける。前の原稿で見送られた案も、頼み直された原稿にまだ当てはまるなら、また送れる
+ */
 export type SuggestionSender =
   | { kind: 'token'; tokenId: string }
   | { kind: 'reader'; userId: string }
-  | { kind: 'review'; userId: string; agent: ReviewAgent };
+  | { kind: 'review'; userId: string; agent: ReviewAgent }
+  | { kind: 'peer'; reviewId: string };
 
 export function isSameSender(a: SuggestionSender, b: SuggestionSender): boolean {
   switch (a.kind) {
@@ -110,17 +128,20 @@ export function isSameSender(a: SuggestionSender, b: SuggestionSender): boolean 
       return b.kind === 'reader' && a.userId === b.userId;
     case 'review':
       return b.kind === 'review' && a.userId === b.userId && a.agent === b.agent;
+    case 'peer':
+      return b.kind === 'peer' && a.reviewId === b.reviewId;
   }
 }
 
-/** 書き手の AI の案か。トークンでつないだ AI と、編集画面から頼んだ AI は、同じ書き手の AI なので、読者の案と分けて一緒に扱う */
-export const isFromAi = ({ kind }: Pick<SuggestionSender, 'kind'>): boolean => kind !== 'reader';
+/** 預かる数を分けて数える側。トークンでつないだ AI と、編集画面から頼んだ AI は、同じ書き手の AI なので一緒に数える */
+export const sideOf = ({ kind }: Pick<SuggestionSender, 'kind'>): 'ai' | 'reader' | 'peer' =>
+  kind === 'reader' || kind === 'peer' ? kind : 'ai';
 
 export interface Suggestion {
   id: string;
   noteId: string;
   content: SuggestionContent;
-  /** 直すか付ける理由。読者は書かなくてもよく、なければ null */
+  /** 直すか付ける理由か、コメント。読者と、原稿の確認を頼んだ人は書かなくてもよく、なければ null */
   reason: string | null;
   category: SuggestionCategory | null;
   priority: SuggestionPriority | null;
@@ -130,7 +151,7 @@ export interface Suggestion {
   origin: SuggestionOrigin;
   createdAt: Date;
   status: SuggestionStatus;
-  /** 閉じた人（取り下げなら、出したトークンの持ち主か、送った読者）。開いていれば null */
+  /** 閉じた人（取り下げなら、出したトークンの持ち主か、送った本人）。開いていれば null */
   closedBy: string | null;
   closedAt: Date | null;
   /** 見送ったときに、出した側への返事。declined でなければ null */
@@ -140,8 +161,8 @@ export interface Suggestion {
 }
 
 /**
- * 1 つのノートに預かる、開いている案の数。書き手が 1 件ずつ読んで決められる量にとどめる。AI の案と読者の案は分けて数え、
- * それぞれこの数まで預かる（読者がたくさん送っても、書き手が自分の AI に頼めなくならないようにする）
+ * 1 つのノートに預かる、開いている案の数。書き手が 1 件ずつ読んで決められる量にとどめる。書き手の AI・読者・原稿の確認を頼んだ人の案は分けて数え（sideOf）、
+ * それぞれこの数まで預かる（読者がたくさん送っても、書き手が自分の AI に頼め、確認を頼んだ人も案を返せるようにする）
  */
 export const OPEN_SUGGESTIONS_MAX = 100;
 
@@ -273,6 +294,11 @@ function nthLetter(text: string, from: number, n: number): number {
 }
 /** 画面に何が出るか分からない所に置く、文字ではない字 */
 const UNKNOWN = '\uFFFF';
+/** 画面に出るものの 1 つ（ParsedBody の shown）の、比べるための文字 */
+const lettersOf = (body: string, part: ParsedBody['shown'][number]): string => {
+  if (part === null) return UNKNOWN;
+  return withoutSpaces(typeof part === 'string' ? part : body.slice(part.start, part.end));
+};
 /** 本文の先頭と末尾に置く、文字ではない字。前後が空なのは、本文の先頭か末尾のときだけにする */
 const EDGE = '\uFFFE';
 
@@ -341,10 +367,8 @@ export function targetOfRead(
   const written: { range: BodyRange; start: number; end: number }[] = [];
   for (const part of shown) {
     const start = text.length;
-    if (part === null) text += UNKNOWN;
-    else if (typeof part === 'string') text += withoutSpaces(part);
-    else {
-      text += withoutSpaces(body.slice(part.start, part.end));
+    text += lettersOf(body, part);
+    if (part !== null && typeof part !== 'string') {
       written.push({ range: part, start, end: text.length });
     }
   }
@@ -360,6 +384,14 @@ export function targetOfRead(
   const { heading, range: whole } = block;
   const paragraph = body.slice(whole.start, whole.end);
   return confirmed(parsed, { heading, paragraph, start: at - whole.start }, exact);
+}
+
+/**
+ * 画面で選んだ文が、画面に出る文字の中にあるか。何が出るか分からない所（番号・数式など）のある本文では、そこを選んだのかもしれないので、あるとみなす
+ */
+export function isOnScreen({ body, shown }: ParsedBody, exact: string): boolean {
+  const text = shown.map((part) => lettersOf(body, part)).join('');
+  return text.includes(UNKNOWN) || text.includes(withoutSpaces(exact));
 }
 
 /** start にある original を replacement に替えた本文 */

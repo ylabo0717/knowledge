@@ -35,6 +35,11 @@ begin
   update notifications set outcome = 'dropped', finished_at = now() where outcome is null;
   get diagnostics n = row_count;
   insert into restored (what, count) values ('送らないことにした通知のメール', n);
+
+  -- 人に確認を頼んだ、公開前の原稿は、バックアップのあとに見せるのをやめたかもしれないので、どれも見せない。返ってきた案は残り、書き手は同じ人にまた頼める
+  update peer_reviews set canceled_at = now() where canceled_at is null;
+  get diagnostics n = row_count;
+  insert into restored (what, count) values ('取り消した原稿の確認の依頼', n);
 end $$;
 
 -- 戻す前の DB を写して比べる。同じ人が 1 人もいなければ、別のサーバーの空の DB などなので使わない。

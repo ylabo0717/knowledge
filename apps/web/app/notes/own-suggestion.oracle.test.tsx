@@ -10,12 +10,15 @@ import { initialAutosave } from '../../lib/autosave';
 import { note } from '../../lib/testing/autosave-scenario';
 import { showPopoversInJsdom } from '../../lib/testing/shown-popovers';
 
-const { suggestions, readerSuggestions, notes } = vi.hoisted(() => ({
+const { suggestions, readerSuggestions, peerReviews, notes } = vi.hoisted(() => ({
   suggestions: { list: vi.fn(), close: vi.fn() },
   readerSuggestions: { withdraw: vi.fn() },
+  peerReviews: { withdraw: vi.fn() },
   notes: { getDraft: vi.fn() },
 }));
-vi.mock('../../lib/api', () => ({ browserApi: { suggestions, readerSuggestions, notes } }));
+vi.mock('../../lib/api', () => ({
+  browserApi: { suggestions, readerSuggestions, peerReviews, notes },
+}));
 
 import { NoteSuggestions } from './note-suggestions';
 
@@ -49,22 +52,26 @@ const REASONS: Partial<Record<Answer, string>> = {
 };
 
 interface Given {
+  /** 読者として送ったか、頼まれた原稿の確認で返したか */
+  from: 'reader' | 'peer';
   /** 直す所がいまの下書きにあるか */
   state: 'ready' | 'needs_review';
   visibility: 'public' | 'private';
   /** 「取り下げる」を押した順の応答 */
   taps: readonly Answer[];
 }
-const HISTORIES: Given[] = (['ready', 'needs_review'] as const).flatMap((state) =>
-  (['public', 'private'] as const).flatMap((visibility) => [
-    { state, visibility, taps: [] },
-    ...answers.flatMap((first): Given[] => [
-      { state, visibility, taps: [first] },
-      ...(ANSWERS[first] === null
-        ? answers.map((next) => ({ state, visibility, taps: [first, next] }))
-        : []),
+const HISTORIES: Given[] = (['reader', 'peer'] as const).flatMap((from) =>
+  (['ready', 'needs_review'] as const).flatMap((state) =>
+    (['public', 'private'] as const).flatMap((visibility) => [
+      { from, state, visibility, taps: [] },
+      ...answers.flatMap((first): Given[] => [
+        { from, state, visibility, taps: [first] },
+        ...(ANSWERS[first] === null
+          ? answers.map((next) => ({ from, state, visibility, taps: [first, next] }))
+          : []),
+      ]),
     ]),
-  ]),
+  ),
 );
 
 const WITHDRAW = '取り下げる：ア';
@@ -75,12 +82,15 @@ const openRow = {
   わけ: null as string | null,
 };
 
-function expected({ visibility, taps }: Given) {
+function expected({ from, visibility, taps }: Given) {
   const last = taps.at(-1);
   const settled = last !== undefined && ANSWERS[last] !== null;
   return {
     開いた: openRow,
-    送った: taps.map(() => ({ id: 'n1', suggestionId: 's1', writer: 'me' })),
+    送った: taps.map(() => ({
+      ...(from === 'reader' ? { id: 'n1' } : { reviewId: 'p1' }),
+      ...{ suggestionId: 's1', writer: 'me' },
+    })),
     待つ間に重ねて送れない: taps.map(() => true),
     押したあと: taps.map((answer) => {
       const result = ANSWERS[answer];
@@ -95,7 +105,7 @@ function expected({ visibility, taps }: Given) {
   };
 }
 
-async function run({ state, visibility, taps }: Given) {
+async function run({ from, state, visibility, taps }: Given) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame'] });
   const settle = async (change: () => void) => {
@@ -117,7 +127,12 @@ async function run({ state, visibility, taps }: Given) {
     category: null,
     priority: null,
     evidence: null,
-    origin: { kind: 'reader', displayName: NAME, disabled: false, revision: 1 },
+    origin: {
+      ...{ displayName: NAME, disabled: false },
+      ...(from === 'reader'
+        ? { kind: from, revision: 1 }
+        : { kind: from, reviewId: 'p1', baseVersion: 1, byAgent: false }),
+    },
     own: true,
     createdAt: '2027-01-01T00:00:00.000Z',
     closedAt: null,
@@ -139,7 +154,10 @@ async function run({ state, visibility, taps }: Given) {
   notes.getDraft.mockReset().mockResolvedValue(current);
   const sent: unknown[] = [];
   let answer = (_: Answer) => {};
-  readerSuggestions.withdraw.mockReset().mockImplementation(
+  // 送る先を取り違えると、応答が来ない
+  readerSuggestions.withdraw.mockReset().mockReturnValue(new Promise(() => {}));
+  peerReviews.withdraw.mockReset().mockReturnValue(new Promise(() => {}));
+  (from === 'reader' ? readerSuggestions : peerReviews).withdraw.mockImplementation(
     (input: object, { context }: { context: object }) =>
       new Promise((resolve, reject) => {
         sent.push({ ...input, ...context });
@@ -234,14 +252,14 @@ oracleProperty({
   owns: ['app/notes/note-suggestions.tsx'],
   law: {
     statement:
-      '書き手が自分で送った修正提案は、いまの下書きに合うかにも公開範囲にもよらず「取り下げる」だけができ、反映できないわけは出さない。取り下げるか、ほかの書き手が先に決めていれば、その結果に替わって件数が減る。断られたか結果が分からなければ、わけを出してもう一度押せる。',
+      '書き手が自分で送った修正提案は、読者として送ったものも、頼まれた原稿の確認で返したものも、いまの下書きに合うかにも公開範囲にもよらず「取り下げる」だけができ、反映できないわけは出さない。取り下げるか、ほかの書き手が先に決めていれば、その結果に替わって件数が減る。断られたか結果が分からなければ、わけを出してもう一度押せる。',
     authority:
       'issue #698 の完了条件（書ける人に見える開いている提案には、片付け方が 1 つ以上ある）',
     limits:
       '自分の案と、利用を終了したほかの読者の案を 1 件ずつ並べる。その人の名前は「利用を終了したユーザー」とする。並びと読み直しは note-suggestions で、API が取り下げを受けることは core の suggestion-exit で確かめる。',
   },
   histories: HISTORIES,
-  label: ({ state, visibility, taps }) => [state, visibility, ...taps].join('・'),
+  label: ({ from, state, visibility, taps }) => [from, state, visibility, ...taps].join('・'),
   model: expected,
   driver: async (given, observe) => {
     let result: unknown;
@@ -256,7 +274,7 @@ oracleProperty({
   calibrations: [
     {
       name: '自分の提案に操作を出さない',
-      history: { enumerated: 'ready・public' },
+      history: { enumerated: 'reader・ready・public' },
       law: '片付けられる',
       corrupt: (trace) =>
         trace.map((seen) => ({

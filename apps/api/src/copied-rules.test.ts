@@ -46,6 +46,11 @@ describe('契約と中核に写した決まり', () => {
     }
   });
 
+  it('1 つのノートで頼んでおける原稿の確認の数と、頼まれた人の一覧で返す確認済みの数は同じ', () => {
+    expect(contract.PEER_REVIEWS_MAX).toBe(core.PEER_REVIEWS_MAX);
+    expect(contract.CONFIRMED_PEER_REVIEWS_LISTED).toBe(core.CONFIRMED_PEER_REVIEWS_LISTED);
+  });
+
   it('レビューの結果を受け取れる時間は同じ', () => {
     expect(contract.REVIEW_MINUTES * 60_000).toBe(core.REVIEW_TTL_MS);
   });
