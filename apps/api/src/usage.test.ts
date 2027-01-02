@@ -559,6 +559,10 @@ describe('利用の統計', () => {
       expect.objectContaining({ min: 1, people: 1, publishers: 1, topEntrance: 'search' }),
     );
     expect(retention.steps).toMatchObject({ people: 1, read: 1, published: 0 });
+
+    const week = await read('/usage/distribution?from=2026-11-22&to=2026-11-28');
+    const range = { from: '2026-11-22', to: '2026-11-28' };
+    expect(week).toMatchObject({ reads: range, published: range, recent: range });
   });
 
   it('探した言葉と、記事の開き方・読み方を読める。応答に人の ID は入らない', async () => {

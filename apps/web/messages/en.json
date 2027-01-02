@@ -4165,11 +4165,8 @@
     "tooManyGroups": "You can add up to {max} groups of synonyms"
   },
   "UsageWords": {
-    "noDistribution": "No records through {to}. Records start on {since}.",
-    "noRecords": "No usage has been recorded yet.",
-    "fixed": "28-day totals ({period})",
-    "unrecorded": "No records for the 28-day period ({period}). Records start on {since}. Zeros for activity before that date are not measured values.",
-    "partial": "28-day totals ({period}). Records only from {since}.",
+    "unrecorded": "No records for {period}. Records start on {since}.",
+    "partial": "No records before {since} in {period}.",
     "unit": {
       "day": "Day",
       "week": "Week",
@@ -4352,9 +4349,6 @@
     "people": "{count, plural, one {# person} other {# people}}"
   },
   "UsageParts": {
-    "scope": "Only trends change. The 28-day totals stay fixed.",
-    "ongoing": "Includes today (in progress)",
-    "topics": "Topic trends include only completed periods with full records.",
     "title": "Usage",
     "empty": "No records yet. Data appears about 10 minutes after someone uses the service.",
     "pages": "Usage pages",
@@ -4365,18 +4359,27 @@
       "notes": "Notes"
     },
     "units": "Trend interval",
-    "periods": "Trend period",
     "previous": "Previous period",
     "next": "Next period",
-    "twelveMonths": "12 months at a time",
-    "allTime": "All time"
+    "unitsHelp": "If the period starts or ends partway through a week or month, the whole week or month is counted, including today.",
+    "lengths": "Length of period",
+    "days": "{days, plural, one {# day} other {# days}}",
+    "oneYear": "1 year",
+    "all": "All time",
+    "move": "Move the period",
+    "period": "Reporting period",
+    "compared": "Counts run through yesterday. The previous period used for comparison is {before}.",
+    "notCompared": "Counts run through yesterday. There is no comparison because records for the previous period are incomplete.",
+    "dates": "Choose dates",
+    "from": "Start date",
+    "to": "End date",
+    "show": "Show"
   },
   "UsagePanels": {
     "none": "None.",
     "what": "What happened",
     "people": "People",
     "times": "Times",
-    "featuresNote": "People active in 28 days",
     "repeated": "Active on 2 or more days",
     "once": "Active on 1 day only",
     "count": "People",
@@ -4408,25 +4411,19 @@
       "empty": "Appears after the month following sign-up ends."
     },
     "used": {
-      "label": "Active people (28 days)",
+      "label": "Active people",
       "share": "{percent} of {people, plural, one {# registered person} other {# registered people}}",
-      "shareCompared": "{percent} of {people, plural, one {# registered person} other {# registered people}}. {diff} vs. the previous 28 days",
+      "shareCompared": "{percent} of {people, plural, one {# registered person} other {# registered people}}. {diff} vs. the previous period",
       "count": "{count, plural, one {# person} other {# people}}"
     },
     "rate": {
       "label": "How often people use it (WAU/MAU)",
-      "daily": "DAU/MAU: {daily}"
-    },
-    "readersPublishers": {
-      "label": "Readers and publishers",
-      "count": "{readers} and <span>{publishers}</span>",
-      "share": "{readers} and {publishers} of active people"
+      "daily": "DAU/MAU: {daily}",
+      "help": "Of the people active in 28 days, the share active in a given week. DAU/MAU is the share active on a given weekday. This always uses the 28 days up to the end of the period, whatever period you choose."
     },
     "retention": {
-      "label": "Active the next month (retention)",
-      "empty": "Appears after the month following sign-up ends",
-      "latest": "Of {people, plural, one {# person} other {# people}} who signed up in {month}",
-      "latestAndPrevious": "Of {people, plural, one {# person} other {# people}} who signed up in {month}. {previousMonth}: {previousRate}"
+      "latest": "Of {people, plural, one {# person} other {# people}} who signed up in {month}, {rate} were active the next month",
+      "latestAndPrevious": "Of {people, plural, one {# person} other {# people}} who signed up in {month}, {rate} were active the next month ({previousMonth}: {previousRate})"
     },
     "daysUsed": {
       "title": "How many people use it occasionally, and how many often?",
@@ -4436,7 +4433,7 @@
     },
     "segments": {
       "title": "What do frequent users do differently from occasional users?",
-      "note": "Grouped by days active, {recent}",
+      "note": "Grouped by days active",
       "group": "Group",
       "people": "People",
       "reads": "Share of reads",
@@ -4464,7 +4461,21 @@
       "empty": "No one has reached 8 weeks since signing up yet.",
       "used": "Active people",
       "week": "Week {week}"
-    }
+    },
+    "readers": {
+      "label": "Readers",
+      "count": "{count, plural, one {# person} other {# people}}",
+      "share": "{percent} of active people",
+      "shareCompared": "{percent} of active people. {diff} vs. the previous period"
+    },
+    "publishers": {
+      "label": "Publishers",
+      "count": "{count, plural, one {# person} other {# people}}",
+      "share": "{percent} of active people",
+      "shareCompared": "{percent} of active people. {diff} vs. the previous period"
+    },
+    "lasting": "Do people keep using it?",
+    "lastingHelp": "Everything below covers one year or people grouped by sign-up month, whatever length of period you choose."
   },
   "UsageRead": {
     "stumbles": {
@@ -4479,10 +4490,10 @@
     "perPerson": "How much does each person read?",
     "features": "Do people use the features that follow reading?",
     "readers": {
-      "label": "Readers (28 days)",
+      "label": "Readers",
       "count": "{count, plural, one {# person} other {# people}}",
       "share": "{percent} of active people",
-      "shareCompared": "{percent} of active people. {diff} vs. the previous 28 days"
+      "shareCompared": "{percent} of active people. {diff} vs. the previous period"
     },
     "time": {
       "label": "Time spent per note",
@@ -4496,8 +4507,7 @@
     "stumbled": {
       "label": "People who got stuck",
       "count": "{count, plural, one {# person} other {# people}}",
-      "period": "In the last 28 days",
-      "periodCompared": "In the last 28 days. {diff} vs. the previous 28 days"
+      "compared": "{diff} vs. the previous period"
     },
     "quests": {
       "found": "Found",
@@ -4506,7 +4516,7 @@
       "notOpened": "Ended without opening a note",
       "noResults": "Ended with no results",
       "title": "Do people find what they search for?",
-      "note": "{range}. Searches made within 5 minutes of each other count as one",
+      "note": "Searches made within 5 minutes of each other count as one",
       "empty": "No one has searched.",
       "count": "{count}"
     },
@@ -4563,10 +4573,10 @@
     },
     "features": "Are the writing features being used?",
     "publishers": {
-      "label": "Publishers (28 days)",
+      "label": "Publishers",
       "count": "{count, plural, one {# person} other {# people}}",
       "share": "{percent} of active people",
-      "shareCompared": "{percent} of active people. {diff} vs. the previous 28 days"
+      "shareCompared": "{percent} of active people. {diff} vs. the previous period"
     },
     "published": {
       "label": "Published notes",
@@ -4580,7 +4590,7 @@
     "readBy": {
       "label": "Read by 3 or more people",
       "period": "Within 7 days of publishing",
-      "periodCompared": "Within 7 days of publishing. Previous 28 days: {percent}"
+      "periodCompared": "Within 7 days of publishing. Previous period: {percent}"
     },
     "checks": {
       "direct": "Published right away",
@@ -4608,11 +4618,11 @@
   "UsageNotes": {
     "themes": {
       "title": "Which topics are popular?",
-      "note": "Totals by tag for the last 28 days. Only the trend uses the period selected above.",
+      "note": "The trend shows changes within the period",
       "empty": "No tagged notes."
     },
     "readNotes": {
-      "label": "Notes read (28 days)",
+      "label": "Notes read",
       "count": "{count, plural, one {# note} other {# notes}}",
       "share": "{percent} of {published, plural, one {# published note} other {# published notes}}"
     },
@@ -4620,20 +4630,20 @@
       "label": "Reads",
       "count": "{count, plural, one {# read} other {# reads}}",
       "rule": "Each person counts once per note",
-      "ruleCompared": "Each person counts once per note. {diff} vs. the previous 28 days"
+      "ruleCompared": "Each person counts once per note. {diff} vs. the previous period"
     },
     "time": {
       "label": "Average time per visit",
-      "compared": "{diff} sec vs. the previous 28 days"
+      "compared": "{diff} sec vs. the previous period"
     },
     "likes": {
       "label": "Likes",
       "count": "{count, plural, one {# like} other {# likes}}",
-      "compared": "{diff} vs. the previous 28 days"
+      "compared": "{diff} vs. the previous period"
     },
     "popular": {
       "title": "Which notes are popular?",
-      "note": "Most read in the last 28 days",
+      "note": "Most read first",
       "empty": "No notes have been read.",
       "noteTitle": "Note",
       "reads": "Reads",
@@ -4657,7 +4667,7 @@
     "separator": ", ",
     "column": {
       "reads": "Reads",
-      "change": "Change from the previous 28 days",
+      "change": "Change from the previous period",
       "notes": "Notes",
       "writers": "Authors",
       "perNote": "Per note",

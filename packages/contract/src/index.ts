@@ -3920,22 +3920,24 @@ export const usageDistribution = z.object({
       }),
     ),
   }),
-  /** 同じ期間に、ほかの人のノートを読んだ回数ごとの人数 */
+  /** from からの期間（省けば daysUsed と同じ期間）に、ほかの人のノートを読んだ回数ごとの人数 */
   reads: dayRange.extend({
     bins: z.array(countBin.extend({ people: z.number().int() })),
     /** いちばん多く読む 1 割の人が読んだ回数の、全体に占める割合（0〜1）。だれも読んでいなければ null */
     topTenth: z.number().nullable(),
   }),
-  /** 同じ期間に、新しく公開した公開ノートの数ごとの人数 */
+  /** reads と同じ期間に、新しく公開した公開ノートの数ごとの人数 */
   published: dayRange.extend({
     bins: z.array(countBin.extend({ people: z.number().int() })),
     /** 公開した人のうち、いちばん多く公開した 1 割の人のノートの、全体に占める割合（0〜1）。だれも公開していなければ null */
     topTenth: z.number().nullable(),
   }),
-  /** 直近 28 日に使った日数で分けた人の、使い方の違い */
+  /** from からの期間（省けば直近 28 日）に使った日数で分けた人の、使い方の違い */
   recent: dayRange.extend({
     segments: z.array(
       countBin.extend({
+        /** よく使う（期間の半分より多い日）・週に 1 日ほど・ときどき・使っていない。短い期間では、当てはまる日数のない分け方を除く */
+        group: z.enum(['often', 'weekly', 'sometimes', 'never']),
         people: z.number().int(),
         /** ほかの人のノートを読んだ人 */
         readers: z.number().int(),
@@ -7267,11 +7269,11 @@ export const contract = {
         method: 'GET',
         path: '/usage/distribution',
         summary: '使った日数・読んだ回数・公開した数ごとの人数',
-        description: `to までの 1 年に使った日数ごと・読んだ回数ごと・公開したノートの数ごとの人数、to までの 28 日に使った日数で分けた人の使い方の違いを返す。1 日も使っていない人も数える。to を省くか、今日より前の日でなければ昨日まで。だれがどこに入るかは返さない。${USAGE_READER}`,
+        description: `使った日数ごと（daysUsed）・読んだ回数ごと（reads）・公開したノートの数ごと（published）の人数と、使った日数で分けた人の使い方の違い（recent）を返す。from を渡せば reads・published・recent を from から to までで数え、省けば reads と published は to までの 1 年、recent は to までの 28 日で数える。daysUsed はいつも to までの 1 年。1 日も使っていない人も数える。to を省くか、今日より前の日でなければ昨日まで。だれがどこに入るかは返さない。${USAGE_READER}`,
         tags: ['usage'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
-      .input(z.object({ to: dayInput.optional() }))
+      .input(z.object({ from: dayInput.optional(), to: dayInput.optional() }))
       .output(usageDistribution),
 
     retention: usageReader

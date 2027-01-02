@@ -376,6 +376,41 @@ describe('getUsageDistribution', () => {
     });
   });
 
+  it('from を渡すと、読んだ回数・公開した数・使った日数での分け方をその期間で数え、使った日数の分布だけは 1 年のまま', async () => {
+    const ranges: DayRange[] = [];
+    const deps = setup({
+      registrations: async () => [joined('alice', '2026-01-05')],
+      totals: async (range) => {
+        ranges.push(range);
+        return range.from === '2026-12-15'
+          ? [total('alice', 4, 1, 2)]
+          : [total('alice', 200, 300, 60)];
+      },
+    });
+    expect(await getUsageDistribution(deps, admin, { from: '2026-12-15' })).toMatchObject({
+      daysUsed: { from: '2026-01-05', to: '2026-12-21' },
+      reads: { from: '2026-12-15', to: '2026-12-21', topTenth: 1 },
+      published: { from: '2026-12-15', to: '2026-12-21' },
+      recent: {
+        from: '2026-12-15',
+        to: '2026-12-21',
+        segments: [
+          { group: 'often', min: 4, people: 1, reads: 1 },
+          { group: 'weekly', min: 1, max: 3, people: 0 },
+          { group: 'never', people: 0 },
+        ],
+      },
+    });
+    expect(ranges).toHaveLength(2);
+    // 記録より前と、終わりより後の from は、数えられる範囲に収める
+    expect(await getUsageDistribution(deps, admin, { from: '2025-01-01' })).toMatchObject({
+      recent: { from: '2026-01-05', to: '2026-12-21' },
+    });
+    expect(
+      await getUsageDistribution(deps, admin, { from: '2026-12-30', to: '2026-12-01' }),
+    ).toMatchObject({ recent: { from: '2026-12-01', to: '2026-12-01' } });
+  });
+
   it('1 年に読んだ回数ごとの人数と、多く読む 1 割の人が占める割合を返す', async () => {
     const ids = Array.from({ length: 11 }, (_, i) => `p${i}`);
     const deps = setup({
@@ -547,6 +582,7 @@ describe('getUsageDistribution', () => {
     };
     expect(distribution.recent.segments).toEqual([
       {
+        group: 'often',
         min: 15,
         max: null,
         people: 1,
@@ -558,8 +594,9 @@ describe('getUsageDistribution', () => {
         topEntrance: 'updates',
         newcomers: 0,
       },
-      { min: 4, max: 14, ...none },
+      { group: 'weekly', min: 4, max: 14, ...none },
       {
+        group: 'sometimes',
         min: 1,
         max: 3,
         people: 2,
@@ -571,7 +608,7 @@ describe('getUsageDistribution', () => {
         topEntrance: 'search',
         newcomers: 2,
       },
-      { min: 0, max: 0, ...none, people: 1, newcomers: 1 },
+      { group: 'never', min: 0, max: 0, ...none, people: 1, newcomers: 1 },
     ]);
   });
 });

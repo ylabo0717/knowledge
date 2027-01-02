@@ -50,15 +50,25 @@ export const DAYS_USED_BINS: readonly CountBin[] = [
   { min: 150, max: null },
 ];
 
-/** 直近 RECENT_DAYS 日に使った日数での人の分け方。よく使う・週に 1 日ほど・ときどき・使っていない */
-export const RECENT_SEGMENTS: readonly CountBin[] = [
-  { min: 15, max: null },
-  { min: 4, max: 14 },
-  { min: 1, max: 3 },
-  { min: 0, max: 0 },
-];
+/** 使った日数での人の分け方。よく使う（半分より多い日）・週に 1 日ほど・ときどき・使っていない */
+export type UsageGroup = 'often' | 'weekly' | 'sometimes' | 'never';
 
-/** 1 年に読んだ回数の分布の区切り */
+/**
+ * days 日の期間での、使った日数による人の分け方。どの長さでも同じ意味になるよう、区切りを日数に合わせて動かす。
+ * 短い期間では「週に 1 日ほど」と「ときどき」を分けられないので、当てはまる日数のない分け方は除く
+ */
+export function usageGroups(days: number): (CountBin & { group: UsageGroup })[] {
+  const often = Math.ceil((days * 15) / RECENT_DAYS);
+  const weekly = Math.max(1, Math.round(days / 7));
+  return [
+    { group: 'often' as const, min: often, max: null },
+    { group: 'weekly' as const, min: weekly, max: often - 1 },
+    { group: 'sometimes' as const, min: 1, max: weekly - 1 },
+    { group: 'never' as const, min: 0, max: 0 },
+  ].filter(({ min, max }) => max === null || min <= max);
+}
+
+/** 読んだ回数の分布の区切り */
 export const READS_BINS: readonly CountBin[] = [
   { min: 0, max: 0 },
   { min: 1, max: 1 },
@@ -68,7 +78,7 @@ export const READS_BINS: readonly CountBin[] = [
   { min: 200, max: null },
 ];
 
-/** 1 年に公開したノートの数の分布の区切り */
+/** 公開したノートの数の分布の区切り */
 export const PUBLISHED_BINS: readonly CountBin[] = [
   { min: 0, max: 0 },
   { min: 1, max: 1 },

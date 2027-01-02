@@ -4,24 +4,16 @@ import { useLocale, useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import { ClientMessages } from '../../../../i18n/client-messages';
 import type { UsageContent } from '../../../../lib/api';
-import { forAdminPage, serverApi } from '../../../../lib/api-server';
+import { forAdminPage } from '../../../../lib/api-server';
 import { usageTitle } from '../../../../lib/page-title';
-import {
-  duration,
-  FEW_WRITERS,
-  percent,
-  seriesRange,
-  signed,
-  tagsToGrow,
-  usagePath,
-  usageView,
-} from '../../../../lib/usage-display';
+import { duration, FEW_WRITERS, percent, signed, tagsToGrow } from '../../../../lib/usage-display';
 import { EmptyState } from '../../../empty-state';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { columnHeader, numberCell, numberColumnHeader, rowHeader } from '../../../styles';
 import { AdminHeader } from '../../admin-header';
 import { LongTable } from '../long-table';
-import { FixedPeriod, Panel, Periods, Tabs, Tile } from '../parts';
+import { openUsage } from '../open-usage';
+import { Panel, Tile, Units, UsageTop } from '../parts';
 import { ThemeTable } from './theme-table';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -46,15 +38,11 @@ export default async function UsageNotesPage({ searchParams }: { searchParams: S
 
 async function Notes({ searchParams }: { searchParams: SearchParams }) {
   const t = await getTranslations('UsageNotes');
-  const view = usageView(await searchParams);
-  const path = usagePath(PAGE, view);
-  const api = await serverApi();
+  const { api, path, period, choice } = await openUsage(PAGE, searchParams);
+  const range = { from: period.from, to: period.to };
   const [series, now] = await Promise.all([
-    forAdminPage(
-      path,
-      api.usage.series({ metric: 'reads', unit: view.unit, ...seriesRange(view) }),
-    ),
-    forAdminPage(path, api.usage.content({ limit: USAGE_ITEMS_MAX, compare: 'true' })),
+    forAdminPage(path, api.usage.series({ metric: 'reads', unit: period.unit, ...range })),
+    forAdminPage(path, api.usage.content({ ...range, limit: USAGE_ITEMS_MAX, compare: 'true' })),
   ]);
   // biome-ignore lint/plugin: 開発者に向けた文で、画面には出ない
   if (series.metric !== 'reads') throw new Error('頼んだ指標と違う推移が返った');
@@ -65,11 +53,10 @@ async function Notes({ searchParams }: { searchParams: SearchParams }) {
     .map((p) => new Map(p.tags.map(({ tag, reads }) => [tag, reads])));
   return (
     <>
-      <Tabs page={PAGE} view={view} />
-      <FixedPeriod range={now} />
+      <UsageTop {...choice} period={period} />
       <Tiles content={now} />
 
-      <Periods cutoff={now.to} page={PAGE} view={view} series={series} />
+      <Units {...choice} period={period} />
       <Panel title={t('themes.title')} note={t('themes.note')}>
         {now.tags.items.length === 0 ? (
           <EmptyState>{t('themes.empty')}</EmptyState>

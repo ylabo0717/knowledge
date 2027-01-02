@@ -1,7 +1,7 @@
 import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import type { UsageDistribution, UsageWriting } from '../../../../lib/api';
-import { forAdminPage, serverApi } from '../../../../lib/api-server';
+import { forAdminPage } from '../../../../lib/api-server';
 import { getUsageWords } from '../../../../lib/get-usage-words';
 import { usageTitle } from '../../../../lib/page-title';
 import {
@@ -9,18 +9,16 @@ import {
   notesReadBy,
   percent,
   recentTotals,
-  seriesRange,
   signed,
-  usagePath,
-  usageView,
 } from '../../../../lib/usage-display';
 import { useUsageWords } from '../../../../lib/use-usage-words';
 import { EmptyState } from '../../../empty-state';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { AdminHeader } from '../../admin-header';
 import { Bars, StackedColumns } from '../charts';
+import { openUsage } from '../open-usage';
 import { Cohorts, Features, PeoplePerCount, Stumbles } from '../panels';
-import { dayBefore, FixedPeriod, Panel, Periods, periodNames, Tabs, Tile } from '../parts';
+import { NoRecords, Panel, periodNames, RecordGap, Tile, Units, UsageTop } from '../parts';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -43,51 +41,38 @@ export default async function UsageWritePage({ searchParams }: { searchParams: S
 }
 
 async function Write({ searchParams }: { searchParams: SearchParams }) {
-  const [t, tParts, words] = await Promise.all([
-    getTranslations('UsageWrite'),
-    getTranslations('UsageParts'),
-    getUsageWords(),
-  ]);
-  const view = usageView(await searchParams);
-  const path = usagePath(PAGE, view);
-  const api = await serverApi();
-  // 前の 28 日は、今回の始まりの日が分かりしだい読む
-  const writing = forAdminPage(path, api.usage.writing({}));
-  const before = writing.then(({ from }) =>
-    forAdminPage(path, api.usage.writing({ to: dayBefore(from) })),
-  );
-  const [series, distribution, retention, now, writingBefore] = await Promise.all([
-    forAdminPage(
-      path,
-      api.usage.series({ metric: 'publishers', unit: view.unit, ...seriesRange(view) }),
-    ),
-    forAdminPage(path, api.usage.distribution({})),
-    forAdminPage(path, api.usage.retention()),
-    writing,
-    before,
-  ]);
-  // biome-ignore lint/plugin: 開発者に向けた文で、画面には出ない
-  if (series.metric !== 'publishers') throw new Error('頼んだ指標と違う推移が返った');
-  if (series.recordedSince === null) {
+  const [t, words] = await Promise.all([getTranslations('UsageWrite'), getUsageWords()]);
+  const { api, path, recordedSince, period, choice } = await openUsage(PAGE, searchParams);
+  if (recordedSince === null || recordedSince > period.to) {
     return (
       <>
-        <Tabs page={PAGE} view={view} />
-        <EmptyState>{tParts('empty')}</EmptyState>
+        <UsageTop {...choice} period={period} />
+        <NoRecords period={period} recordedSince={recordedSince} />
       </>
     );
   }
+  const { before, unit, from, to } = period;
+  const range = { from, to };
+  const [series, distribution, retention, now, writingBefore] = await Promise.all([
+    forAdminPage(path, api.usage.series({ metric: 'publishers', unit, ...range })),
+    forAdminPage(path, api.usage.distribution(range)),
+    forAdminPage(path, api.usage.retention()),
+    forAdminPage(path, api.usage.writing(range)),
+    before && forAdminPage(path, api.usage.writing(before)),
+  ]);
+  // biome-ignore lint/plugin: 開発者に向けた文で、画面には出ない
+  if (series.metric !== 'publishers') throw new Error('頼んだ指標と違う推移が返った');
   return (
     <>
-      <Tabs page={PAGE} view={view} />
-      <FixedPeriod range={now} recordedSince={series.recordedSince} />
+      <UsageTop {...choice} period={period} />
       <Tiles
         distribution={distribution}
         writing={now}
         before={writingBefore}
-        recordedSince={series.recordedSince}
+        recordedSince={recordedSince}
       />
 
-      <Periods cutoff={distribution.recent.to} page={PAGE} view={view} series={series} />
+      <Units {...choice} period={period} />
       <Panel title={t('growth.title')} note={t('growth.note')}>
         <StackedColumns
           slim
@@ -99,15 +84,10 @@ async function Write({ searchParams }: { searchParams: SearchParams }) {
         />
       </Panel>
       <PeoplePerCount title={t('perPerson')} counted="published" distribution={distribution} />
+      <RecordGap range={now.followed} recordedSince={recordedSince} />
       <div className="grid gap-x-4 md:grid-cols-2">
-        <div className="min-w-0">
-          <FixedPeriod range={now.followed} recordedSince={series.recordedSince} />
-          <Checks followed={now.followed} />
-        </div>
-        <div className="min-w-0">
-          <FixedPeriod range={now} recordedSince={series.recordedSince} />
-          <Stumbles title={t('stumbles.title')} note={t('stumbles.note')} stumbles={now.stumbles} />
-        </div>
+        <Checks followed={now.followed} />
+        <Stumbles title={t('stumbles.title')} note={t('stumbles.note')} stumbles={now.stumbles} />
         <Readers followed={now.followed} />
         <Reactions followed={now.followed} />
       </div>
@@ -125,40 +105,36 @@ async function Write({ searchParams }: { searchParams: SearchParams }) {
 
 function Tiles({
   distribution,
-  writing: { publications, followed, to },
+  writing: { publications, followed },
   before,
   recordedSince,
 }: {
   distribution: UsageDistribution;
   writing: UsageWriting;
-  before: UsageWriting;
+  before: UsageWriting | null;
   recordedSince: string;
 }) {
   const t = useTranslations('UsageWrite');
-  const missing = recordedSince > to;
   const { rangeLabel } = useUsageWords();
   const { used } = recentTotals(distribution);
   const checks = checkTotals(followed.checks);
-  // 前の 28 日がまるごと記録にあるときだけ比べる
-  const publishedBefore = before.from >= recordedSince ? before.publications.people : null;
-  const readBefore = before.followed.from >= recordedSince ? before.followed : null;
+  // 7 日前にずらした期間は、ずらさない期間より前の記録が要る
+  const readBefore = before && before.followed.from >= recordedSince ? before.followed : null;
   const share = { percent: percent(publications.people, used) };
   return (
     <dl className="m-0 mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Tile
-        missing={missing}
         label={t('publishers.label')}
         value={t('publishers.count', { count: publications.people })}
       >
-        {publishedBefore === null
+        {before === null
           ? t('publishers.share', share)
           : t('publishers.shareCompared', {
               ...share,
-              diff: signed(publications.people - publishedBefore),
+              diff: signed(publications.people - before.publications.people),
             })}
       </Tile>
       <Tile
-        missing={missing}
         label={t('published.label')}
         value={t('published.count', { count: publications.count })}
       >
@@ -167,11 +143,7 @@ function Tiles({
             count: (publications.count / publications.people).toFixed(1),
           })}
       </Tile>
-      <Tile
-        missing={recordedSince > followed.to && checks.all === 0}
-        label={t('checked.label')}
-        value={percent(checks.published, checks.all)}
-      >
+      <Tile label={t('checked.label')} value={percent(checks.published, checks.all)}>
         {rangeLabel(followed)}{' '}
         {t('checked.ratio', { all: checks.all, published: checks.published })}
       </Tile>

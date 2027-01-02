@@ -135,23 +135,17 @@ it('つまずきを、起きたこととわけで書く。知らない操作と�
   });
 });
 
-describe('28 日集計の記録範囲', () => {
+it('記録がない期間と、途中から記録がある期間を言い分け、そろっていれば何も言わない', () => {
   const range = { from: '2026-11-29', to: '2026-12-26' };
-  it('初日は前日までの数値を実測の 0 と区別する', () => {
-    expect(inJapanese.fixedPeriod(range, '2026-12-27')).toBe(
-      '28 日集計（2026/11/29〜12/26）は記録なし。記録開始は2026/12/27です。利用記録の 0 は実測値ではありません。',
-    );
-  });
-  it('集計期間の途中から記録があるときは初日を示す', () => {
-    expect(inJapanese.fixedPeriod(range, '2026-12-26')).toContain('2026/12/26からの記録のみ');
-  });
-  it('全期間を記録していれば集計期間だけを示す', () => {
-    expect(inEnglish.fixedPeriod(range, range.from)).toBe('28-day totals (Nov 29 – Dec 26, 2026)');
-  });
-});
-
-it('英語でも未記録と一部記録を区別する', () => {
-  const range = { from: '2026-11-29', to: '2026-12-26' };
-  expect(inEnglish.fixedPeriod(range, '2026-12-27')).toContain('No records');
-  expect(inEnglish.fixedPeriod(range, '2026-12-01')).toContain('Records only from Dec 1, 2026');
+  expect(inJapanese.recordGap(range, '2026-12-27')).toBe(
+    '2026/11/29〜12/26の記録はありません。記録は 2026/12/27に始まりました。',
+  );
+  expect(inJapanese.recordGap(range, '2026-12-26')).toBe(
+    '2026/11/29〜12/26のうち、2026/12/26より前の記録はありません。',
+  );
+  expect(inJapanese.recordGap(range, range.from)).toBeUndefined();
+  expect(inEnglish.recordGap(range, '2026-12-27')).toBe(
+    'No records for Nov 29 – Dec 26, 2026. Records start on Dec 27, 2026.',
+  );
+  expect(inEnglish.recordGap(range, '2026-12-01')).toContain('No records before Dec 1, 2026');
 });
