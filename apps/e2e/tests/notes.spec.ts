@@ -995,6 +995,22 @@ test('横向きの写真を回し、選んだ色で丸を描き、番号と文�
   for (let edits = 5; edits > 0; edits--) await redo.click();
   await expect(redo).toBeDisabled();
 
+  // 描いた矢印は、「選択」に替えて真ん中を引くと曲がる
+  await dialog.getByRole('button', { name: '矢印' }).click();
+  await writer.mouse.move(...(await at(0.2, 0.6)));
+  await writer.mouse.down();
+  await writer.mouse.move(...(await at(0.8, 0.6)), { steps: 3 });
+  await writer.mouse.up();
+  await expect.poll(() => colorAt(200, 480)).toBe('26,127,55,255');
+  await dialog.getByRole('button', { name: '選択' }).click();
+  await writer.mouse.move(...(await at(0.5, 0.6)));
+  await writer.mouse.down();
+  await writer.mouse.move(...(await at(0.5, 0.5)), { steps: 3 });
+  await writer.mouse.up();
+  await expect
+    .poll(async () => [await colorAt(200, 400), (await colorAt(200, 480)) === '26,127,55,255'])
+    .toEqual(['26,127,55,255', false]);
+
   await dialog.getByRole('button', { name: '変更を反映' }).click();
   await expect(dialog).toBeHidden();
   await expect.poll(imageUrl).not.toBe(original);
