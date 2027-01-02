@@ -177,9 +177,17 @@ const DESIGN_PATHS = [
 /** 見直しの対象にしない理由を書いた結果か */
 const isExempt = (result) => /^対象外（.*[^\s）].*）$/.test(result);
 
-/** 調査の結果として読めるか。「調べた」とだけ書いて済ませられないよう、見たものの数と、そこから決めたことを書かせる */
-const isResearch = (result) =>
-  isExempt(result) || /^調査（サービス \d+、OSS \d+、UX の調査 \d+。.*[^\s）].*）$/.test(result);
+/**
+ * 調査の結果として読めるか。「調べた」とだけ書いて済ませられないよう、見たものの数と、そこから決めたことを書かせる。
+ * 数の下限は、調べる変更のうちいちばん軽いもの（.claude/skills/research/SKILL.md の表）に合わせる
+ */
+const isResearch = (result) => {
+  if (isExempt(result)) return true;
+  const counts = /^調査（サービス (\d+)、OSS (\d+)、UX の調査 (\d+)。.*[^\s）].*）$/.exec(result);
+  if (!counts) return false;
+  const [services, oss, studies] = counts.slice(1).map(Number);
+  return services + oss >= 2 && studies >= 1;
+};
 
 /** 「使い方」の写真の置き場 */
 const PHOTOS = 'packages/manual/images/';
@@ -260,7 +268,7 @@ const REVIEWS = {
     paths: RESEARCH_PATHS,
     once: true,
     accepts: isResearch,
-    form: '「調査（サービス <数>、OSS <数>、UX の調査 <数>。取り入れたことと、取り入れなかったこと）」か「対象外（調べなくてよい理由）」',
+    form: '「調査（サービス <数>、OSS <数>、UX の調査 <数>。取り入れたことと、取り入れなかったこと）」（サービスと OSS は合わせて 2 つ以上、UX の調査は 1 件以上）か「対象外（調べなくてよい理由）」',
     steps: [
       '調査の記録がないので、push を止めました。',
       '1. 機能を足すか改善したか、画面や操作を変えたなら、.claude/skills/research/SKILL.md に従って調べ、分かったことに合わせて実装を直す',

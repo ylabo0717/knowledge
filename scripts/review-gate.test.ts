@@ -416,6 +416,7 @@ const wholeNeeded = (name: string) =>
 
 it.each([
   '調査（サービス 4、OSS 2、UX の調査 3。公開のボタンを上に残す形を取り入れた）',
+  '調査（サービス 0、OSS 2、UX の調査 1。軽い改善で調べる下限）',
   '対象外（日付の表示の不具合を直しただけ）',
 ])('調査の結果「%s」は、ファイルがいくつでも 1 つ書けばよい', (result) => {
   commit('apps/web/lib/x.ts', 'export const x = 1;\n');
@@ -431,6 +432,8 @@ it.each([
   '対象外（）',
   '調査（人気のサービスを調べた）',
   '調査（サービス 4、OSS 2、UX の調査 3。）',
+  '調査（サービス 1、OSS 0、UX の調査 1。ボタンを上に置いた）',
+  '調査（サービス 4、OSS 2、UX の調査 0。ボタンを上に置いた）',
 ])('調査の結果「%s」は記録せず、書き方を伝える', (result) => {
   commit('apps/web/lib/x.ts', 'export const x = 1;\n');
   const refused = record('research', `- 全体: ${result}\n`);
