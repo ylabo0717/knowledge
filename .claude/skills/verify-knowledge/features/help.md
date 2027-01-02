@@ -44,7 +44,8 @@ Preconditions: `$V up` で起動し、`$V doctor` がすべて `ok` であるこ
 
 1. いつもの開発用のポートで起動し、画面を本番のビルドにする（撮影は `http://localhost:3000` を開く）。`export VERIFY_WEB_PORT=3000 VERIFY_API_PORT=8787 VERIFY_MAIL_PORT=8025 VERIFY_PG_PORT=5432 VERIFY_S3_PORT=7070 VERIFY_SMTP_PORT=1025 VERIFY_SMTP_URL= VERIFY_LOGIN_EMAIL_DOMAINS=` のあと、`$V up` と `$V web-prod`。最後の 2 つは、メールとログインの設定を管理画面で変えられるようにする（撮る前に `apps/e2e/manual/setup.ts` が設定する）。
 2. `pnpm --filter @knowledge/e2e manual`。`packages/manual/images/{ja,en}/` が書き換わる。1 ページだけなら `pnpm --filter @knowledge/e2e manual -g <slug>`。`claude-code` のページは端末の写真も撮るので、`claude`（Claude Code）と `tmux` が要る。空のホームフォルダーで本物の Claude Code を開き、GitHub からプラグインを入れる。手元の設定とログインは使わない。答えの文だけは台本（`apps/e2e/manual/claude-code.shots.ts`）どおりに返す偽物のモデルが出す。
-3. 写真を目で確かめる。枠が指すものと、本文の番号が合っているか。
+3. 写真を目で確かめる。枠が指すものと、本文の番号が合っているか。動く画像（`.webp`）は、最初・途中・最後のコマを並べて見る。操作の途中で隣のものまで隠れるなど、最後のコマだけでは気づかないことがある。
+4. `git diff --stat` で、変わった写真を見る。アイコンの色とノートの番号は撮るたびに変わるので、見せたい所が変わっていない写真まで差分に出る。`git checkout -- <写真>` で戻し、見せたい所が変わった写真だけをコミットする。
 
 ドラッグや貼り付けのように、動きがないと伝わらない操作は、`shots.ts` の `film` で動く画像（`.webp`）にする。ほかは番号の付いた写真にする。1 回の長さは 5 秒ほどにする（3 回くり返して止まる）。操作は、本文の文だけでも分かるように書く（AI が読む本文には画像が入らない）。
 
