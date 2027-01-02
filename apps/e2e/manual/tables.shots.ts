@@ -1,9 +1,9 @@
-import { shots } from './shots.ts';
+import { settled, shots } from './shots.ts';
 
-shots('tables', async ({ page, main, t, sample, writeNote, status, shoot }) => {
+shots('tables', async ({ page, main, t, sample, writeNote, status, shoot, film }) => {
   const { cells } = sample.writing;
   const words = t.BodyEditor;
-  await page.setViewportSize({ width: 900, height: 620 });
+  await page.setViewportSize({ width: 900, height: 900 });
   const editor = await writeNote(`${sample.article.lead}\n\n`);
   // 表計算ソフトは、セルをタブで区切った文字と HTML の表の両方で渡す
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -16,13 +16,21 @@ shots('tables', async ({ page, main, t, sample, writeNote, status, shoot }) => {
       }),
     ]);
   }, cells);
-  await page.keyboard.press('ControlOrMeta+v');
   const offer = page.getByRole('toolbar', { name: words.tableToolbar });
   const convert = offer.getByRole('button').first();
-  await shoot('paste', main, [convert]);
-
-  await convert.click();
-  await status('saved').waitFor();
+  await film('paste', editor, async ({ hold, moveTo }) => {
+    await hold(800);
+    await page.keyboard.press('ControlOrMeta+v');
+    await convert.waitFor();
+    await convert.evaluate(settled);
+    await hold(1000);
+    await moveTo(convert);
+    await hold(500);
+    await convert.click();
+    await status('saved').waitFor();
+    await hold(2000);
+  });
+  await page.setViewportSize({ width: 900, height: 620 });
   await editor.locator('.cm-line').last().click();
   const edit = editor.getByRole('button', { name: words.table.edit });
   await shoot('button', main, [edit]);

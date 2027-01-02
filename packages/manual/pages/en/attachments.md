@@ -10,7 +10,9 @@ In the editor, place the cursor where you want the attachment to appear.
 
 1. Select **Attach images or files** and choose a file.
 
-You can also drag a file into the note or paste an image from the clipboard.
+You can also drag a file into the note, or paste a copied image.
+
+![An image dragged over the note and dropped on Drop here to attach appears in the note](/manual/en/attachments-drop.webp)
 
 ## Check and edit an image
 

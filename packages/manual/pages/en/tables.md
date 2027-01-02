@@ -4,11 +4,9 @@ Paste a table from a spreadsheet, or edit cells in a grid.
 
 ## Paste from a spreadsheet
 
-Copy a range of cells in your spreadsheet and paste it into the note.
+Copy a range of cells in your spreadsheet and paste it into the note. Select “Convert to a table (3 rows × 3 columns)” nearby to turn it into a table. The numbers match the cells you pasted.
 
-![Pasted cells in the editor, with Convert to a table numbered](/manual/en/tables-paste.png)
-
-1. Select “Convert to a table (3 rows × 3 columns)” nearby. The numbers match the cells you pasted.
+![Cells pasted into the note become a table when Convert to a table is selected](/manual/en/tables-paste.webp)
 
 If the first row is data too, turn off **Use the first row as the header** first.
 
