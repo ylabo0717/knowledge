@@ -26,7 +26,7 @@ index 9d9c8ceb1f985ec8ef13b36452a5bf37de1075f0..4ee8992bcee172a5a674acf2c91b60f4
  // When the current test started, so its row records how long it took.
  let testStarted = 0
 diff --git a/oracle-gaps/check.mjs b/oracle-gaps/check.mjs
-index 7467811cb75d1c64e63af143358270ccd4c1f97e..005a5f7b7e2aa929b3da89caa0cd0ab06c2169cb 100644
+index 7467811cb75d1c64e63af143358270ccd4c1f97e..9fa48979c407c437ce49c2ee7bc9af16b6bf2ad3 100644
 --- a/oracle-gaps/check.mjs
 +++ b/oracle-gaps/check.mjs
 @@ -117,6 +117,9 @@ import {
@@ -98,25 +98,57 @@ index 7467811cb75d1c64e63af143358270ccd4c1f97e..005a5f7b7e2aa929b3da89caa0cd0ab0
        }
        return {
          rows,
-@@ -3173,6 +3168,17 @@ export default async (env) => {
-           chosen.filter(({ patched }) => patched !== undefined).length,
-         all,
+@@ -3142,17 +3137,19 @@ export default async (env) => {
+     // mutants it selects, operator and authored (plan.mjs `firstPassOwners`),
+     // before `--diff-base` narrows them: that option judges fewer mutants on
+     // the same baseline (law 16).
+-    const owners = firstPassOwners({
+-      oracleFiles,
+-      sourced: options.sources !== undefined,
+-      only: selecting && options.only !== undefined,
+-      sourceOwners: sourceOwnersOf(snapshot, sources),
+-      mutantOwners: new Set([
++    const ownersOfSelected = () =>
++      new Set([
+         ...queue.flatMap((mutant) => [...ownersOf(mutant)]),
+         ...chosen.flatMap(({ mutant, patched }) =>
+           patched ? [...owned.at(mutant.source, patched.position).owners] : [],
+         ),
+-      ]),
++      ])
++    let owners = firstPassOwners({
++      oracleFiles,
++      sourced: options.sources !== undefined,
++      only: selecting && options.only !== undefined,
++      sourceOwners: sourceOwnersOf(snapshot, sources),
++      mutantOwners: ownersOfSelected(),
+     })
+     let judgedOnly
+     if (selecting && options.diffBase) {
+@@ -3175,6 +3172,22 @@ export default async (env) => {
        )
-+      // CI で変えた行の変異を何台かに分ける（.github/workflows/oracle.yml）
-+      if (process.env.DIFF_SHARD) {
-+        const shard = diffShard(queue, process.env.DIFF_SHARD)
-+        if (shard === undefined)
-+          throw new Refusal(
-+            `DIFF_SHARD must be <index>/<total>, not "${process.env.DIFF_SHARD}"`,
-+            `Set DIFF_SHARD to such as 1/4, or unset it.`,
-+          )
-+        queue = shard
-+        judgedOnly += `; DIFF_SHARD ${process.env.DIFF_SHARD}: ${queue.length} of those`
-+      }
        log(streamLine(`note`, judgedOnly))
      }
++    // CI では、調べる誤りを何台かに分ける（.github/workflows/oracle.yml）
++    if (selecting && process.env.DIFF_SHARD) {
++      const shard = diffShard(queue, process.env.DIFF_SHARD)
++      if (shard === undefined)
++        throw new Refusal(
++          `DIFF_SHARD must be <index>/<total>, not "${process.env.DIFF_SHARD}"`,
++          `Set DIFF_SHARD to such as 1/4, or unset it.`,
++        )
++      const note = `DIFF_SHARD ${process.env.DIFF_SHARD}: ${shard.length} of ${queue.length} mutants`
++      queue = shard
++      // 担当する誤りを持つ検査だけを走らせる。すべてを走らせると、誤りを入れない 2 回だけで 3 分ほどかかる。
++      // core ではその記録が約 5 GB になり、全体を調べる途中でメモリーが足りなくなる（#653）
++      owners = ownersOfSelected()
++      judgedOnly = judgedOnly ? `${judgedOnly}; ${note}` : note
++      log(streamLine(`note`, note))
++    }
      // The ordinary files run only with --ordinary (plan.mjs `firstPassFiles`).
-@@ -3188,8 +3194,12 @@ export default async (env) => {
+     const firstFiles = firstPassFiles({
+       testFiles: [...fileSpecs.keys()],
+@@ -3188,8 +3201,12 @@ export default async (env) => {
        judgedOnly = `--no-mutants: the oracles run once, and no mutant tests their coverage`
        log(streamLine(`note`, judgedOnly))
      }
@@ -131,7 +163,7 @@ index 7467811cb75d1c64e63af143358270ccd4c1f97e..005a5f7b7e2aa929b3da89caa0cd0ab0
      if (profileFile)
        for (const [key, row] of first.rows)
          if (row.histories)
-@@ -3329,13 +3339,21 @@ export default async (env) => {
+@@ -3329,13 +3346,21 @@ export default async (env) => {
      // test's missing setup (decision by Kyle Mathews, 2026-12-17). Their
      // work may differ from the full run's (a cache that an earlier test warmed),
      // which judges no kill here.
@@ -160,7 +192,7 @@ index 7467811cb75d1c64e63af143358270ccd4c1f97e..005a5f7b7e2aa929b3da89caa0cd0ab0
      }
      // Each file's tests in file order, with their unmutated times.
      const testsIn = new Map()
-@@ -3359,8 +3377,7 @@ export default async (env) => {
+@@ -3359,8 +3384,7 @@ export default async (env) => {
      // With --no-mutants there is nothing to judge, so no second observation.
      const second = options.noMutants
        ? { ...first, seconds: 0 }
@@ -170,7 +202,7 @@ index 7467811cb75d1c64e63af143358270ccd4c1f97e..005a5f7b7e2aa929b3da89caa0cd0ab0
      const baseline = baselineOf(
        first.rows,
        second.rows,
-@@ -3448,12 +3465,14 @@ export default async (env) => {
+@@ -3448,12 +3472,14 @@ export default async (env) => {
          st.budget ??= { spentMs: 0 }
          const keys = keysOf(st)
          const mine = []
@@ -188,7 +220,7 @@ index 7467811cb75d1c64e63af143358270ccd4c1f97e..005a5f7b7e2aa929b3da89caa0cd0ab0
          steps.set(st, mine)
        }
        const requests = []
-@@ -3531,7 +3550,12 @@ export default async (env) => {
+@@ -3531,7 +3557,12 @@ export default async (env) => {
            ending?.select &&
            !st.legacy &&
            kills(counted.units[last]) &&
