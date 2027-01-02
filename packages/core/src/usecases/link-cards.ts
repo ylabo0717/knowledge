@@ -184,7 +184,8 @@ async function readLinkPage(
     : await deps.reader.read(url, allows);
   const now = deps.clock.now();
   const failure = (reason: LinkPageFailure): FailedLinkPage => {
-    const attempts = before + 1;
+    // 除いたサイトに当たったのは、ページのせいではない。数えると、除くのをやめたあとの読み直しが減る
+    const attempts = reason === 'HOST_EXCLUDED' ? before : before + 1;
     return {
       origin: urlOrigin(url),
       attempts,

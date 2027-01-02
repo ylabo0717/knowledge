@@ -86,12 +86,15 @@ export function linkCardUrlsIn(html: string, webOrigin: string, max = LINK_CARD_
 
 /** 続けて失敗した回数ごとの、次に読み直すまでの待ち時間（分）。使い切ったらあきらめ、次に公開したときにまた試す */
 const RETRY_MINUTES = [10, 60, 360];
+/** 転送先か画像が除いたサイトにあるページを、次に読み直すまでの時間。管理者が除くのをやめるまで続くので、途中のサイトに何度もつながない長さにする */
+const EXCLUDED_RETRY_MS = 24 * 60 * 60_000;
 
 /** 待てば読めるかもしれない失敗か */
 export const isTemporary = (reason: LinkPageFailure): boolean =>
   reason === 'TIMEOUT' ||
   reason === 'CONNECTION_FAILED' ||
   reason === 'SAVE_FAILED' ||
+  reason === 'HOST_EXCLUDED' ||
   reason === 'HTTP_429' ||
   reason.startsWith('HTTP_5');
 
@@ -100,7 +103,10 @@ export const nextLinkPageAttemptAt = (
   reason: LinkPageFailure,
   attempts: number,
   now: Date,
-): Date | null => (isTemporary(reason) ? nextRetryAt(RETRY_MINUTES, attempts, now) : null);
+): Date | null => {
+  if (reason === 'HOST_EXCLUDED') return new Date(now.getTime() + EXCLUDED_RETRY_MS);
+  return isTemporary(reason) ? nextRetryAt(RETRY_MINUTES, attempts, now) : null;
+};
 
 /** 読んだカードを使い続ける期間。過ぎたものは、そのリンクを書いたノートを次に公開したときに読み直す */
 const FRESH_MS = 30 * 24 * 60 * 60_000;

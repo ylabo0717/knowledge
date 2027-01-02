@@ -180,8 +180,8 @@ oracleProperty({
   ],
 });
 
-/** 失敗のわけごとに、待てば読めるかもしれないか */
-const reasons: Record<LinkPageFailure, boolean> = {
+/** 失敗のわけごとに、待てば読めるかもしれないか。daily は 1 日ごとに試し続ける */
+const reasons: Record<LinkPageFailure, boolean | 'daily'> = {
   TIMEOUT: true,
   CONNECTION_FAILED: true,
   SAVE_FAILED: true,
@@ -193,7 +193,7 @@ const reasons: Record<LinkPageFailure, boolean> = {
   HTTP_204: false,
   ADDRESS_NOT_ALLOWED: false,
   HOST_NOT_ALLOWED: false,
-  HOST_EXCLUDED: false,
+  HOST_EXCLUDED: 'daily',
   TOO_MANY_REDIRECTS: false,
   NOT_HTML: false,
   NO_TITLE: false,
@@ -205,8 +205,8 @@ oracleProperty({
   owns: ['src/domain/link-card.ts#nextLinkPageAttemptAt', 'src/domain/link-card.ts#isTemporary'],
   law: {
     statement:
-      '待てば読めるかもしれない失敗だけを、10 分・1 時間・6 時間あけて 3 回まで読み直し、ほかの失敗と 4 回目の失敗ではあきらめる。',
-    authority: 'RETRY_MINUTES のコメント',
+      '待てば読めるかもしれない失敗だけを、10 分・1 時間・6 時間あけて 3 回まで読み直し、ほかの失敗と 4 回目の失敗ではあきらめる。転送先か画像が除いたサイトにあるページは、除くのをやめれば読めるので、何回目でも 1 日あけて読み直す。',
+    authority: 'RETRY_MINUTES と EXCLUDED_RETRY_MS のコメント',
     limits: '時刻どおりに呼ばれるかは、保存の共通テスト（listDue）で確かめる。',
   },
   histories: Object.entries(reasons).flatMap(([reason, temporary]) =>
@@ -218,6 +218,7 @@ oracleProperty({
   ),
   label: ({ reason, attempts }) => `${reason} ${attempts} 回目`,
   model: ({ temporary, attempts }) => {
+    if (temporary === 'daily') return new Date('2027-01-02T10:00:00+09:00').toISOString();
     const times = ['10:10', '11:00', '16:00'].map((t) => new Date(`2027-01-01T${t}:00+09:00`));
     return (temporary && times[attempts - 1]?.toISOString()) || null;
   },

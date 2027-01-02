@@ -34,6 +34,13 @@ const written: Record<string, string | null> = {
   'exa mple.com': null,
   'exa\tmple.com': null,
   'example.com、example.org': null,
+  // 1 行に 2 つ書いたとき、どちらかだけを黙って残さない
+  'https://example.com、https://example.org': null,
+  'https://example.com/、https://example.org/': null,
+  'https://example.com/，example.org': null,
+  'https://example.com,https://example.org': null,
+  'https://example.com/,https://example.org/': null,
+  'https://example.com/ https://example.org/': null,
   'example.com/path': null,
   'example.com:443': null,
   'user@example.com': null,

@@ -67,7 +67,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      '題を読めたページだけをカードにする。画像は、中身が画像で 4,000 万画素までのものだけを付け、使えなくても題は保存する。待てば読めるかもしれない画像なら、前の画像を残して読み直す。読めないか保存できなければ回数とわけを残し、待てば済むものだけを読み直す。ログに渡すのはオリジンだけで、保存できなかったときは誤りも渡す。使われなかった画像は回収する。',
+      '題を読めたページだけをカードにする。画像は、中身が画像で 4,000 万画素までのものだけを付け、使えなくても題は保存する。待てば読めるかもしれない画像なら、前の画像を残して読み直す。読めないか保存できなければ回数とわけを残し、待てば済むものだけを読み直す。転送先か画像が除いたサイトにあれば、回数に数えずに 1 日あけて読み直す。ログに渡すのはオリジンだけで、保存できなかったときは誤りも渡す。使われなかった画像は回収する。',
     authority: 'readLinkPages・usableImage・FailedLinkPage のコメント、依頼「画像付きで作る」',
     limits: '読む時刻の来た URL は 1 つ。保存先の動きは接続口の共通テストで確かめる。',
   },
@@ -81,17 +81,17 @@ oracleProperty({
     const title = 'failure' in page ? null : page.title?.trim() || null;
     const size = 'failure' in page ? null : (images[page.image]?.size ?? null);
     const failed = (reason: string) => {
-      const next =
-        attempts === 0 && !['NO_TITLE', 'HTTP_404', 'HOST_EXCLUDED'].includes(reason)
+      const excluded = reason === 'HOST_EXCLUDED';
+      const later =
+        attempts === 0 && !['NO_TITLE', 'HTTP_404'].includes(reason)
           ? '2027-01-01T01:10:00.000Z'
           : null;
-      const mark = { attempts: attempts + 1, next };
+      const next = excluded ? '2027-01-02T01:00:00.000Z' : later;
+      const counted = excluded ? attempts : attempts + 1;
+      const mark = { attempts: counted, next };
       return {
         mark,
-        result: [
-          0,
-          [['https://a.example.com', attempts + 1, reason, next, reason === 'SAVE_FAILED']],
-        ],
+        result: [0, [['https://a.example.com', counted, reason, next, reason === 'SAVE_FAILED']]],
       };
     };
     if (title === null) {
@@ -99,8 +99,11 @@ oracleProperty({
       return { recorded: [mark], result, stored: [], reserved: [] };
     }
     const text = { title, description: '説明' };
-    if ('image' in page && page.image === '待てば読める') {
-      const { mark, result } = failed('HTTP_503');
+    const waiting =
+      'image' in page &&
+      { 待てば読める: 'HTTP_503', 除いたサイトの画像: 'HOST_EXCLUDED' }[page.image];
+    if (waiting) {
+      const { mark, result } = failed(waiting);
       return {
         recorded: [{ ...text, image: 'keep' }, now.toISOString(), mark],
         result,
