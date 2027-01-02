@@ -79,11 +79,12 @@ oracleProperty({
   label: ({ first, second }) => `${first.x},${first.y}/${second.x},${second.y}`,
   model: ({ first, second }) => second.point ?? first.point ?? { x: 40, y: 30 },
   driver: ({ first, second }, observe) => {
-    const shapes: Picture['shapes'][number][] = [first, second].map(({ x, y, w, h }) => ({
+    const shapes: Picture['shapes'][number][] = [first, second].map(({ x, y, w, h }, id) => ({
+      id,
       tool: 'blur',
       area: { x, y, width: w, height: h },
     }));
-    shapes.push({ tool: 'rect', line: { color: 'red', width: 'medium' }, area: visible });
+    shapes.push({ id: 2, tool: 'rect', line: { color: 'red', width: 'medium' }, area: visible });
     let result: unknown;
     try {
       result = inspectionCenter({ visible, shapes });

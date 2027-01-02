@@ -220,6 +220,7 @@ it('線は 1 本ずつ描いたときの色で塗り、番号と文字は置い�
         line: { color: 'white', width: 'thin' },
         from: { x: 0, y: 0 },
         to: { x: 90, y: 90 },
+        bend: null,
       },
     ]),
   );

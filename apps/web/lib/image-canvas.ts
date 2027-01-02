@@ -104,7 +104,7 @@ export function drawEdits(canvas: HTMLCanvasElement, image: OpenedImage, picture
   const color = (name: string) => style.getPropertyValue(`--color-${name}`).trim();
   const fillPath = (path: string, name: string) => {
     context.fillStyle = color(name);
-    context.fill(new Path2D(path), 'evenodd');
+    context.fill(new Path2D(path));
   };
   context.clearRect(0, 0, width, height);
   context.save();

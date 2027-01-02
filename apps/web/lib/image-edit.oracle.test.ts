@@ -3,15 +3,21 @@ import {
   type Area,
   blurBlocks,
   type Drag,
+  dragMark,
   drawnEdit,
+  handleAt,
+  handlesOf,
   type ImageEdit,
   keepInside,
   type LineStyle,
   labelAt,
   labelBox,
+  type Mark,
+  markAt,
   type Picture,
   type Point,
   pictureOf,
+  placeMark,
 } from './image-edit';
 
 const sequences = <T>(length: number, from: readonly T[]): T[][] =>
@@ -28,8 +34,6 @@ const steps: Record<string, ImageEdit> = {
   番号: { tool: 'number', color: 'green', at: at(100, 140) },
   文字: { tool: 'text', color: 'yellow', at: at(220, 60), text: 'ここ' },
   端に長い文字: { tool: 'text', color: 'black', at: at(400, 26), text: 'ここを押してください' },
-  '1 つ目を動かす': { tool: 'move', label: 0, at: at(60, 180) },
-  '2 つ目を動かす': { tool: 'move', label: 1, at: at(400, 60) },
   枠: {
     tool: 'rect',
     line: { color: 'blue', width: 'thick' },
@@ -45,8 +49,23 @@ const steps: Record<string, ImageEdit> = {
     line: { color: 'white', width: 'thin' },
     from: at(60, 80),
     to: at(260, 160),
+    bend: at(140, 40),
   },
 };
+/** 何番目に置いた印を、どこへ動かすか */
+const moves: Record<string, { order: number; to: Point }> = {
+  '1 つ目を動かす': { order: 0, to: at(60, 180) },
+  '2 つ目を動かす': { order: 1, to: at(400, 60) },
+};
+/** history の手を、編集の並びにする。まだ置いていない印は指せないので、並びにない番号にする */
+const editsOf = (history: readonly string[]): ImageEdit[] =>
+  history.map((name) => {
+    const edit = steps[name];
+    if (edit !== undefined) return edit;
+    const { order, to } = moves[name] as (typeof moves)[string];
+    const id = history.flatMap((other, i) => (other in written ? [i] : []))[order] ?? -1;
+    return { tool: 'place', id, place: { at: to } };
+  });
 
 /** 印を置く手で、色と、置く位置と文字。番号の文字は、置いた順で決まる */
 const written: Record<string, { color: string; at: Point; text: string | null }> = {
@@ -89,7 +108,9 @@ oracleProperty({
     limits:
       '回す・番号・文字・端に置いた長い文字・1 つ目と 2 つ目の印を動かす・枠・丸・矢印を、4 手まで並べる。',
   },
-  histories: [0, 1, 2, 3, 4].flatMap((length) => sequences(length, Object.keys(steps))),
+  histories: [0, 1, 2, 3, 4].flatMap((length) =>
+    sequences(length, [...Object.keys(steps), ...Object.keys(moves)]),
+  ),
   label: (history) => history.join('・') || 'なし',
   model: (history) => {
     // 何手目かで描いたものを、そのあとに回した回数だけ一度に移す
@@ -110,7 +131,7 @@ oracleProperty({
       }
       if (name === '矢印')
         return [
-          `矢印 white thin ${pointText(moved(at(60, 80), i))} ${pointText(moved(at(260, 160), i))}`,
+          `矢印 white thin ${pointText(moved(at(60, 80), i))} ${pointText(moved(at(260, 160), i))} ${pointText(moved(at(140, 40), i))}`,
         ];
       return [];
     });
@@ -119,9 +140,7 @@ oracleProperty({
       const { color, at: own, text: fixed } = written[name] as (typeof written)[string];
       const text =
         fixed ?? `${labels.slice(0, order + 1).filter((l) => history[l] === '番号').length}`;
-      const move = history.findLastIndex(
-        (other, j) => j > i && other === ['1 つ目を動かす', '2 つ目を動かす'][order],
-      );
+      const move = history.findLastIndex((other, j) => j > i && moves[other]?.order === order);
       const last = order === 0 ? at(60, 180) : at(400, 60);
       const point = move === -1 ? moved(own, i) : moved(last, move);
       return `${text} ${color} ${pointText(clear(point, text, sizeAt(total)))}`;
@@ -132,10 +151,7 @@ oracleProperty({
   driver: (history, observe) => {
     let result: unknown;
     try {
-      const { width, height, turns, shapes, labels } = pictureOf(
-        image,
-        history.flatMap((name) => steps[name] ?? []),
-      );
+      const { width, height, turns, shapes, labels } = pictureOf(image, editsOf(history));
       result = [
         `${width}×${height}`,
         `${turns} 回`,
@@ -143,7 +159,7 @@ oracleProperty({
           if (shape.tool === 'blur') return shape.tool;
           const style = `${shape.line.color} ${shape.line.width}`;
           return shape.tool === 'arrow'
-            ? `矢印 ${style} ${pointText(shape.from)} ${pointText(shape.to)}`
+            ? `矢印 ${style} ${pointText(shape.from)} ${pointText(shape.to)} ${shape.bend && pointText(shape.bend)}`
             : `${shape.tool === 'rect' ? '枠' : '丸'} ${style} ${pointText(shape.area)} ${shape.area.width}×${shape.area.height}`;
         }),
         ...labels.map((label) => `${label.text} ${label.color} ${pointText(label.at)}`),
@@ -224,7 +240,7 @@ oracleProperty({
   model: ({ tool, line, width, height, diameter, right, down }) => {
     if (tool === 'arrow') {
       const to = at(500 + width * right, 400 + height * down);
-      return width ** 2 + height ** 2 < 16 ? null : { tool, line, from: start, to };
+      return width ** 2 + height ** 2 < 16 ? null : { tool, line, from: start, to, bend: null };
     }
     if (width < 4 || height < 4) return null;
     const [w, h] = (tool === 'ellipse' && diameter && [diameter, diameter]) || [width, height];
@@ -663,6 +679,386 @@ oracleProperty({
       law: '粗いままにしない',
       corrupt: (trace) =>
         trace.map((o) => ({ ...o, value: measured(tiled(at(0, 0), [333], [33, 33])) })),
+    },
+  ],
+});
+
+/* ---------- 選んで直す ---------- */
+
+const wide: Area = { x: 0, y: 0, width: 800, height: 600 };
+const red: LineStyle = { color: 'red', width: 'medium' };
+/** 直すものと、同じ場面に置く、直さないもの */
+const drawings: Record<string, ImageEdit> = {
+  矢印: { tool: 'arrow', line: red, from: at(100, 100), to: at(300, 200), bend: null },
+  曲がった矢印: {
+    tool: 'arrow',
+    line: red,
+    from: at(100, 400),
+    to: at(400, 400),
+    bend: at(250, 300),
+  },
+  枠: { tool: 'rect', line: red, area: { x: 500, y: 100, width: 200, height: 100 } },
+  丸: { tool: 'ellipse', line: red, area: { x: 500, y: 350, width: 160, height: 120 } },
+  ぼかし: { tool: 'blur', area: { x: 20, y: 20, width: 60, height: 60 } },
+  番号: { tool: 'number', color: 'red', at: at(400, 250) },
+  文字: { tool: 'text', color: 'red', at: at(300, 500), text: 'ここ' },
+};
+const names = Object.keys(drawings);
+const changes: Record<string, (id: number) => ImageEdit> = {
+  色: (id) => ({ tool: 'style', id, style: { color: 'blue' } }),
+  太さ: (id) => ({ tool: 'style', id, style: { width: 'thick' } }),
+  点へ: (id) => ({ tool: 'place', id, place: { at: at(200, 300) } }),
+  範囲へ: (id) => ({
+    tool: 'place',
+    id,
+    place: { area: { x: 200, y: 200, width: 90, height: 70 } },
+  }),
+  矢印の形へ: (id) => ({
+    tool: 'place',
+    id,
+    place: { from: at(50, 60), to: at(250, 260), bend: at(90, 200) },
+  }),
+};
+/** 直したあとに変わるはずの所。合わない直し方では、何も変わらない */
+const altered = (name: string, change: string): object => {
+  const isLabel = name === '番号' || name === '文字';
+  const isArrow = name === '矢印' || name === '曲がった矢印';
+  if (name === 'ぼかし') return {};
+  if (change === '色') return isLabel ? { color: 'blue' } : { line: { ...red, color: 'blue' } };
+  if (change === '太さ') return isLabel ? {} : { line: { ...red, width: 'thick' } };
+  if (change === '点へ') return isLabel ? { at: at(200, 300) } : {};
+  if (change === '範囲へ')
+    return isLabel || isArrow ? {} : { area: { x: 200, y: 200, width: 90, height: 70 } };
+  return isArrow ? { from: at(50, 60), to: at(250, 260), bend: at(90, 200) } : {};
+};
+/** 描いたものを、id の順に並べる */
+const drawnIn = ({ shapes, labels }: Picture) => [...shapes, ...labels].sort((a, b) => a.id - b.id);
+
+oracleProperty({
+  id: 'photo-mark-change',
+  owns: ['lib/image-edit.ts#pictureOf'],
+  law: {
+    statement:
+      '描いてあるものを 1 つ直すと、その選んだ所だけが変わり、ほかのものは変わらない。間に切り抜いて別の印がなくなっても、同じものを直す。',
+    authority: 'issue #643（移動・形状・色・太さを変えても、ほかの注釈は変わらない）',
+    limits: '7 種類を 1 つずつ描いた画像で、1 つを 5 通りに直す。間に切り抜くかどうか。',
+  },
+  histories: names.flatMap((name) =>
+    Object.keys(changes).flatMap((change) => [false, true].map((crop) => ({ name, change, crop }))),
+  ),
+  label: ({ name, change, crop }) => `${name}・${change}${crop ? '・切り抜いてから' : ''}`,
+  model: ({ name, change, crop }) =>
+    names.flatMap((other, id) => {
+      // 下の端の文字だけが、切り抜くとなくなる
+      if (crop && other === '文字') return [];
+      const { tool, ...edit } = drawings[other] as ImageEdit;
+      const label = other === '番号' ? { text: '1' } : other === '文字' ? {} : { tool };
+      return [{ ...edit, ...label, id, ...(other === name ? altered(name, change) : {}) }];
+    }),
+  driver: ({ name, change, crop }, observe) => {
+    let result: unknown;
+    try {
+      const edits = Object.values(drawings);
+      if (crop) edits.push({ tool: 'crop', area: { ...wide, height: 480 } });
+      edits.push((changes[change] as (typeof changes)[string])(names.indexOf(name)));
+      result = drawnIn(pictureOf(image, edits));
+    } catch (error) {
+      result = String(error);
+    }
+    observe('描いたもの', result);
+  },
+  check: (_, trace, expected) =>
+    differs('描いたもの', '選んだものだけを直す', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '隣のものまで色が変わる',
+      history: { enumerated: '枠・色' },
+      law: '選んだものだけを直す',
+      corrupt: (trace) =>
+        trace.map((o) => ({
+          ...o,
+          value: (o.value as object[]).map((one) => ({ ...one, line: { color: 'blue' } })),
+        })),
+    },
+  ],
+});
+
+/** 描いたものを、選べる形で取り出す */
+const marks = Object.fromEntries(
+  drawnIn(pictureOf(image, Object.values(drawings))).map((mark, i) => [names[i], mark]),
+) as Record<string, Mark>;
+const markNames = names.filter((name) => name !== 'ぼかし');
+/** 引く長さ。端で止まる長さと、形が裏返る長さを入れる */
+const pulled = [-900, -130, -3, 0, 40, 260, 900];
+const pointsOf = (mark: Mark): Point[] => {
+  if ('text' in mark) return [mark.at];
+  if (mark.tool === 'arrow') return [mark.from, mark.to, mark.bend ?? mark.from];
+  const { x, y, width, height } = mark.area;
+  return [at(x, y), at(x + width, y + height)];
+};
+
+oracleProperty({
+  id: 'photo-mark-drag',
+  owns: [
+    'lib/image-edit.ts#dragMark',
+    'lib/image-edit.ts#moveShape',
+    'lib/image-edit.ts#handlesOf',
+    'lib/image-edit.ts#placeMark',
+  ],
+  law: {
+    statement:
+      '全体を引くと、形を保ったまま、引いた分だけ動き、画像の端で止まる。つかんだ所を引くと、そこだけが引いた所へ動き、矢印ではほかの 2 点、枠と丸では向かいの角が動かない。色と太さはどれでも変わらない。',
+    authority: 'issue #643（両端で位置を、曲げ点で曲がり具合を変える。移動・形状を調整できる）',
+    limits:
+      '矢印 2 種類・枠・番号・文字を、全体と、つかめる所ごとに、縦横 7 通りずつ引く。丸の角は円に寄せるので photo-drawn で確かめる。4 画素より小さくする引き方と、ほぼまっすぐに戻す引き方は、変えないか、まっすぐにする。',
+  },
+  histories: markNames.flatMap((name) =>
+    [null, 0, 1, 2, 3].flatMap((grip) => {
+      const count = { 矢印: 3, 曲がった矢印: 3, 枠: 4 }[name] ?? 0;
+      if (grip !== null && grip >= count) return [];
+      return pulled.flatMap((x) => pulled.map((y) => ({ name, grip, by: at(x, y) })));
+    }),
+  ),
+  label: ({ name, grip, by }) => `${name}・${grip ?? '全体'}・${pointText(by)}`,
+  model: ({ name, grip, by }) => {
+    const mark = marks[name] as Mark;
+    const clamp = (value: number, low: number, high: number) =>
+      Math.max(low, Math.min(high, value));
+    if (grip === null) {
+      if ('text' in mark)
+        return { ...mark, at: clear(at(mark.at.x + by.x, mark.at.y + by.y), mark.text, image) };
+      const all = pointsOf(mark);
+      const [xs, ys] = [all.map((p) => p.x), all.map((p) => p.y)];
+      const x = clamp(by.x, -Math.min(...xs), 800 - Math.max(...xs));
+      const y = clamp(by.y, -Math.min(...ys), 600 - Math.max(...ys));
+      const go = (p: Point) => at(p.x + x, p.y + y);
+      return mark.tool === 'arrow'
+        ? { ...mark, from: go(mark.from), to: go(mark.to), bend: mark.bend && go(mark.bend) }
+        : { ...mark, area: { ...mark.area, ...go(mark.area) } };
+    }
+    const reached = (p: Point) => at(clamp(p.x + by.x, 0, 800), clamp(p.y + by.y, 0, 600));
+    if ('text' in mark) return mark;
+    if (mark.tool === 'arrow') {
+      if (grip === 0) return { ...mark, from: reached(mark.from) };
+      if (grip === 2) return { ...mark, to: reached(mark.to) };
+      const bend = reached(mark.bend ?? at(200, 150));
+      return { ...mark, bend };
+    }
+    // 左上・右上・右下・左下の順。向かいの角は動かない
+    const own = [at(500, 100), at(700, 100), at(700, 200), at(500, 200)] as const;
+    const fixed = own[(grip + 2) % 4] as Point;
+    const moved = reached(own[grip] as Point);
+    return {
+      ...mark,
+      area: {
+        x: Math.min(fixed.x, moved.x),
+        y: Math.min(fixed.y, moved.y),
+        width: Math.abs(fixed.x - moved.x),
+        height: Math.abs(fixed.y - moved.y),
+      },
+    };
+  },
+  driver: ({ name, grip, by }, observe) => {
+    let result: unknown;
+    try {
+      const mark = marks[name] as Mark;
+      const handle = grip === null ? null : (handlesOf(mark)[grip] ?? null);
+      const dragged = dragMark(mark, handle, by, wide, 4);
+      // 編集にして当て直しても、引いて見せたとおりになる
+      const edits = [...Object.values(drawings), placeMark(dragged)];
+      result = { dragged, applied: drawnIn(pictureOf(image, edits))[mark.id] };
+    } catch (error) {
+      result = String(error);
+    }
+    observe('引いたもの', result);
+  },
+  check: ({ name, grip }, trace, expected) => {
+    const seen = trace[0]?.value;
+    if (typeof seen === 'string') return violation('引いたもの', seen, 'つかんだ所だけが動く');
+    let want = expected as Mark;
+    if (!('text' in want) && want.tool === 'arrow' && grip === 1 && want.bend !== null) {
+      // 両端を結ぶ線から 6 画素より近ければ、まっすぐに戻す
+      const { from, to, bend } = want;
+      const t = [0, ...Array.from({ length: 4000 }, (_, i) => (i + 1) / 4000)];
+      const gap = Math.min(
+        ...t.map((n) =>
+          Math.hypot(from.x + (to.x - from.x) * n - bend.x, from.y + (to.y - from.y) * n - bend.y),
+        ),
+      );
+      if (gap < 6) want = { ...want, bend: null };
+    }
+    if (
+      !('text' in want) &&
+      want.tool === 'rect' &&
+      Math.min(want.area.width, want.area.height) < 4
+    )
+      want = marks[name] as Mark;
+    return (
+      differs('引いたもの', 'つかんだ所だけが動く', seen, { dragged: want, applied: want }) ?? pass
+    );
+  },
+  calibrations: [
+    {
+      name: '曲げると、先も一緒に動く',
+      history: { enumerated: '矢印・1・40,260' },
+      law: 'つかんだ所だけが動く',
+      corrupt: (trace) =>
+        trace.map((o) => {
+          const dragged = { ...marks.矢印, bend: at(240, 410), to: at(340, 460) };
+          return { ...o, value: { dragged, applied: dragged } };
+        }),
+    },
+  ],
+});
+
+/* ---------- 選ぶ・つかむ ---------- */
+
+/** 押す点と、選ばれるもの。線の近く・囲んだ中・重なり・何もない所 */
+const taps: [what: string, point: Point, name: string | null][] = [
+  ['矢印の線の上', at(200, 150), '矢印'],
+  ['矢印の線から 20 画素', at(191, 168), '矢印'],
+  ['矢印の線から 25 画素', at(189, 172), null],
+  ['矢印の先', at(300, 200), '矢印'],
+  ['曲がった矢印の、曲げた所', at(250, 300), '曲がった矢印'],
+  ['曲がった矢印の、両端を結んだ所', at(250, 400), null],
+  ['枠の線の上', at(500, 150), '枠'],
+  ['枠の中', at(600, 150), '枠'],
+  ['枠の外 20 画素', at(720, 150), '枠'],
+  ['枠の外 25 画素', at(725, 150), null],
+  ['丸の中', at(580, 410), '丸'],
+  ['丸の右の縁', at(660, 410), '丸'],
+  ['ぼかしの中', at(50, 50), null],
+  ['番号', at(400, 250), '番号'],
+  ['文字', at(300, 500), '文字'],
+  ['何もない所', at(750, 560), null],
+];
+/** もう 1 つの画像。同じ所に、大きな枠・小さな枠・番号を重ねる */
+const stacked: ImageEdit[] = [
+  { tool: 'rect', line: red, area: { x: 100, y: 100, width: 600, height: 400 } },
+  { tool: 'rect', line: red, area: { x: 350, y: 250, width: 100, height: 100 } },
+  { tool: 'rect', line: red, area: { x: 350, y: 250, width: 100, height: 100 } },
+  { tool: 'number', color: 'red', at: at(100, 100) },
+];
+const stackedTaps: [what: string, point: Point, id: number][] = [
+  ['重ねた枠の中では、近い枠のうちあとに描いたもの', at(400, 300), 2],
+  ['大きな枠だけの所', at(200, 300), 0],
+  ['枠の角に置いた番号', at(100, 100), 3],
+];
+
+oracleProperty({
+  id: 'photo-mark-pick',
+  owns: ['lib/image-edit.ts#markAt', 'lib/image-edit.ts#traceOf', 'lib/image-edit.ts#awayFrom'],
+  law: {
+    statement:
+      '押した所の注釈を選ぶ。番号と文字が先で、次に、線が指の幅の中でいちばん近いか、囲んだ中にある形。ぼかしと、何もない所では、何も選ばない。',
+    authority: 'issue #643（矢印・枠・円・番号・文字を選べる。ぼかしを壊さない）',
+    limits: '2 枚の画像の、線の近く・囲んだ中・重なり・何もない所の 19 点。指の幅は 22 画素。',
+  },
+  histories: [
+    ...taps.map(([what, point, name]) => ({
+      what,
+      point,
+      edits: Object.values(drawings),
+      id: name === null ? null : names.indexOf(name),
+    })),
+    ...stackedTaps.map(([what, point, id]) => ({ what, point, edits: stacked, id })),
+  ],
+  label: ({ what }) => what,
+  model: ({ id }) => id,
+  driver: ({ point, edits }, observe) => {
+    let result: unknown;
+    try {
+      result = markAt(pictureOf(image, edits), point, 22)?.id ?? null;
+    } catch (error) {
+      result = String(error);
+    }
+    observe('選ぶもの', result);
+  },
+  check: (_, trace, expected) =>
+    differs('選ぶもの', '押した所のものを選ぶ', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '曲げる前の線の上で選ぶ',
+      history: { enumerated: '曲がった矢印の、両端を結んだ所' },
+      law: '押した所のものを選ぶ',
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: 1 })),
+    },
+  ],
+});
+
+const grips: [name: string, point: Point, index: number | null][] = [
+  ['矢印', at(100, 100), 0],
+  ['矢印', at(120, 100), 0],
+  ['矢印', at(125, 100), null],
+  ['矢印', at(200, 150), 1],
+  ['矢印', at(300, 190), 2],
+  ['曲がった矢印', at(250, 300), 1],
+  ['曲がった矢印', at(250, 400), null],
+  ['枠', at(500, 100), 0],
+  ['枠', at(700, 100), 1],
+  ['枠', at(700, 200), 2],
+  ['枠', at(500, 200), 3],
+  ['枠', at(600, 150), null],
+  ['番号', at(400, 250), null],
+];
+/** 長さ 30 の横の矢印。つかむ所の間は 15 画素 */
+const short: Mark = {
+  id: 0,
+  tool: 'arrow',
+  line: red,
+  from: at(100, 100),
+  to: at(130, 100),
+  bend: null,
+};
+
+oracleProperty({
+  id: 'photo-mark-handle',
+  owns: ['lib/image-edit.ts#handleAt', 'lib/image-edit.ts#handlesOf'],
+  law: {
+    statement:
+      '矢印は両端と真ん中（曲げてあれば曲げた所）、枠と丸は 4 つの角をつかめる。指の幅の中の、いちばん近い所をつかむ。小さな形では幅を狭めるが、指の幅の 3 分の 1 は残す。番号と文字に、つかむ所はない。',
+    authority: 'issue #643（矢印は両端と曲げ点をドラッグする。タッチで操作できる）',
+    limits: '4 種類の 13 点と、30 画素の短い矢印の 7 点。指の幅は 22 画素。',
+  },
+  histories: [
+    ...grips.map(([name, point, index]) => ({ name, mark: marks[name] as Mark, point, index })),
+    ...[
+      [100, 0],
+      [107, 0],
+      [108, 1],
+      [115, 1],
+      [123, 2],
+      [137, 2],
+      [138, null],
+    ].map(([x = 0, index = null]) => ({
+      name: '短い矢印',
+      mark: short,
+      point: at(x ?? 0, 100),
+      index,
+    })),
+  ],
+  label: ({ name, point }) => `${name}・${pointText(point)}`,
+  model: ({ index }) => index,
+  driver: ({ mark, point }, observe) => {
+    let result: unknown;
+    try {
+      const handle = handleAt(mark, point, 22);
+      result =
+        handle &&
+        handlesOf(mark).findIndex(({ at }) => at.x === handle.at.x && at.y === handle.at.y);
+    } catch (error) {
+      result = String(error);
+    }
+    observe('つかむ所', result);
+  },
+  check: (_, trace, expected) =>
+    differs('つかむ所', '近い所をつかむ', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '枠の中でも、角をつかむ',
+      history: { enumerated: '枠・600,150' },
+      law: '近い所をつかむ',
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: 0 })),
     },
   ],
 });

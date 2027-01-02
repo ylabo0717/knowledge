@@ -86,6 +86,7 @@ describe('drawnEdit（引いた線から作る編集）', () => {
       line,
       from: { x: 60, y: 10 },
       to: { x: 20, y: 10 },
+      bend: null,
     });
   });
 
@@ -220,7 +221,13 @@ describe('線', () => {
   );
 
   it('矢印の先は、引き終わりに届いて越えない', () => {
-    const arrow = { tool: 'arrow' as const, line, from: { x: 10, y: 50 }, to: { x: 110, y: 50 } };
+    const arrow = {
+      tool: 'arrow' as const,
+      line,
+      from: { x: 10, y: 50 },
+      to: { x: 110, y: 50 },
+      bend: null,
+    };
     const drawn = points(linePath(arrow, screen));
     expect(Math.max(...drawn.map(({ x }) => x))).toBe(110);
     expect(Math.min(...drawn.map(({ x }) => x))).toBe(10);
@@ -228,9 +235,44 @@ describe('線', () => {
   });
 
   it('短い矢印でも、引き始めより後ろに出ない', () => {
-    const arrow = { tool: 'arrow' as const, line, from: { x: 10, y: 50 }, to: { x: 18, y: 50 } };
+    const arrow = {
+      tool: 'arrow' as const,
+      line,
+      from: { x: 10, y: 50 },
+      to: { x: 18, y: 50 },
+      bend: null,
+    };
     const drawn = points(linePath(arrow, screen));
     expect(Math.min(...drawn.map(({ x }) => x))).toBe(10);
+  });
+
+  it('曲げた矢印は、両端の位置を変えずに bend を通り、先は曲がった向きに付く', () => {
+    const arrow = {
+      tool: 'arrow' as const,
+      line,
+      from: { x: 100, y: 300 },
+      to: { x: 500, y: 300 },
+      bend: { x: 300, y: 100 },
+    };
+    const drawn = points(linePath(arrow, screen));
+    expect(drawn).toContainEqual({ x: 500, y: 300 });
+    const near = (x: number, y: number) =>
+      Math.min(...drawn.map((point) => Math.hypot(point.x - x, point.y - y)));
+    // 太さ 5 の線の縁が、始点と bend をはさむ
+    expect(near(100, 300)).toBeCloseTo(2.5, 1);
+    expect(near(300, 100)).toBeCloseTo(2.5, 1);
+    // 右下へ下りてくるので、先の三角の 2 つの角は、どちらも先より左上にある
+    const tip = drawn.indexOf(drawn.find(({ x, y }) => x === 500 && y === 300) ?? drawn[0]!);
+    for (const corner of [drawn[tip - 1], drawn[tip + 1]])
+      expect([corner && corner.x < 500, corner && corner.y < 300]).toEqual([true, true]);
+  });
+
+  it('端より先へ曲げて折り返しても、壊れた数を出さない', () => {
+    const from = { x: 100, y: 100 };
+    for (const bend of [{ x: 400, y: 100 }, from, { x: 200, y: 100 }]) {
+      const arrow = { tool: 'arrow' as const, line, from, to: { x: 200, y: 100 }, bend };
+      expect(linePath(arrow, screen)).not.toMatch(/NaN|Infinity/);
+    }
   });
 
   it('枠は、囲んだ範囲の内側に描く', () => {

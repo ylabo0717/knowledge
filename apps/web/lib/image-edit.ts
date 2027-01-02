@@ -33,9 +33,16 @@ export interface LineStyle {
   width: keyof typeof LINE_WIDTHS;
 }
 
-/** 線で描く形。描いたときに選んであった色と太さを持ち続ける */
+/** 矢印の場所。bend は曲げて通す点で、まっすぐなら null */
+interface ArrowPlace {
+  from: Point;
+  to: Point;
+  bend: Point | null;
+}
+
+/** 線で描く形。色と太さは、描いたときに選んであったもの。選び直すまで変わらない */
 type LineShape = { line: LineStyle } & (
-  | { tool: 'arrow'; from: Point; to: Point }
+  | ({ tool: 'arrow' } & ArrowPlace)
   | { tool: 'rect' | 'ellipse'; area: Area }
 );
 
@@ -45,17 +52,24 @@ type Shape = LineShape | { tool: 'blur'; area: Area };
 /** 引いて作る編集 */
 export type DrawnEdit = Shape | { tool: 'crop'; area: Area };
 
-/** 番号か文字を置くか、label 番目（0 から、見えている印の中で）の印を動かす編集。at は印の中心。番号は、置いた順に 1 から振る。color は地の色で、置いたときのまま変わらない */
+/** 番号か文字を置く編集。at は印の中心。番号は、置いた順に 1 から振る。color は地の色 */
 export type PlacedEdit =
   | { tool: 'number'; color: MarkColor; at: Point }
-  | { tool: 'text'; color: MarkColor; at: Point; text: string }
-  | { tool: 'move'; label: number; at: Point };
+  | { tool: 'text'; color: MarkColor; at: Point; text: string };
+
+/** 描いたものの場所と形。at は番号と文字、area は枠と丸 */
+type Place = { at: Point } | { area: Area } | ArrowPlace;
+
+/** 描いてあるものを直す編集。id は、それを描いた編集が並びの何番目か。取り消しても切り抜いても、ほかのものを指さない */
+type ChangeEdit =
+  | { tool: 'place'; id: number; place: Place }
+  | { tool: 'style'; id: number; style: Partial<LineStyle> };
 
 /** 1 回の編集。rotate は右に 90 度回す */
-export type ImageEdit = DrawnEdit | PlacedEdit | { tool: 'rotate' };
+export type ImageEdit = DrawnEdit | PlacedEdit | ChangeEdit | { tool: 'rotate' };
 
-/** 画像の上で使うツール */
-export type ImageTool = Exclude<ImageEdit['tool'], 'move' | 'rotate'>;
+/** 画像の上で使うツール。select は、描いてあるものを選んで直す */
+export type ImageTool = 'select' | (DrawnEdit | PlacedEdit)['tool'];
 
 /** 印を書く所と、書く文字。形はこの 2 つで決まる */
 interface LabelText {
@@ -68,15 +82,21 @@ export interface Label extends LabelText {
   color: MarkColor;
 }
 
+/** 描いてあるもの。id は ChangeEdit で指す番号 */
+type Drawn<T> = T & { id: number };
+
+/** 選んで直せるもの。ぼかしは、ずらすと隠した所が出てしまうので含めない */
+export type Mark = Drawn<LineShape> | Drawn<Label>;
+
 /** 編集を当てた結果。座標は、回したあとの向きの画素にそろえてある */
 export interface Picture extends Size {
   /** 右に 90 度回した回数（0〜3） */
   turns: number;
   /** 切り抜いて残る範囲。切り抜いていなければ画像の全体 */
   visible: Area;
-  shapes: readonly Shape[];
+  shapes: readonly Drawn<Shape>[];
   /** 形の上に重ねる印。あとからぼかしても、印は隠れない */
-  labels: readonly Label[];
+  labels: readonly Drawn<Label>[];
   /** 置いた番号の数 */
   numbers: number;
 }
@@ -119,9 +139,14 @@ const turnArea = ({ x, y, width, height }: Area, whole: number): Area => ({
   height: width,
 });
 
-const turnShape = (shape: Shape, height: number): Shape =>
+const turnShape = <T extends Shape>(shape: T, height: number): T =>
   shape.tool === 'arrow'
-    ? { ...shape, from: turnPoint(shape.from, height), to: turnPoint(shape.to, height) }
+    ? {
+        ...shape,
+        from: turnPoint(shape.from, height),
+        to: turnPoint(shape.to, height),
+        bend: shape.bend && turnPoint(shape.bend, height),
+      }
     : { ...shape, area: turnArea(shape.area, height) };
 
 /**
@@ -145,8 +170,8 @@ export function pictureOf({ width, height }: Size, edits: readonly ImageEdit[]):
   };
 }
 
-function applyEdit(picture: Picture, edit: ImageEdit): Picture {
-  const { width, height, visible, labels } = picture;
+function applyEdit(picture: Picture, edit: ImageEdit, id: number): Picture {
+  const { width, height, visible, shapes, labels } = picture;
   switch (edit.tool) {
     case 'rotate': {
       return {
@@ -155,7 +180,7 @@ function applyEdit(picture: Picture, edit: ImageEdit): Picture {
         height: width,
         turns: (picture.turns + 1) % 4,
         visible: turnArea(visible, height),
-        shapes: picture.shapes.map((shape) => turnShape(shape, height)),
+        shapes: shapes.map((shape) => turnShape(shape, height)),
         labels: labels.map((label) => ({ ...label, at: turnPoint(label.at, height) })),
       };
     }
@@ -168,25 +193,38 @@ function applyEdit(picture: Picture, edit: ImageEdit): Picture {
       });
       return { ...picture, visible: left, labels: kept };
     }
-    case 'move':
+    case 'place':
+    case 'style':
       return {
         ...picture,
-        labels: labels.map((label, index) =>
-          index === edit.label ? { ...label, at: edit.at } : label,
-        ),
+        shapes: shapes.map((shape) => (shape.id === edit.id ? changeShape(shape, edit) : shape)),
+        labels: labels.map((label) => (label.id === edit.id ? changeLabel(label, edit) : label)),
       };
     case 'number': {
       const numbers = picture.numbers + 1;
       const { at, color } = edit;
-      return { ...picture, numbers, labels: [...labels, { at, color, text: String(numbers) }] };
+      return { ...picture, numbers, labels: [...labels, { id, at, color, text: String(numbers) }] };
     }
     case 'text': {
       const { at, color, text } = edit;
-      return { ...picture, labels: [...labels, { at, color, text }] };
+      return { ...picture, labels: [...labels, { id, at, color, text }] };
     }
     default:
-      return { ...picture, shapes: [...picture.shapes, edit] };
+      return { ...picture, shapes: [...shapes, { ...edit, id }] };
   }
+}
+
+function changeShape(shape: Drawn<Shape>, edit: ChangeEdit): Drawn<Shape> {
+  if (shape.tool === 'blur') return shape;
+  if (edit.tool === 'style') return { ...shape, line: { ...shape.line, ...edit.style } };
+  const { place } = edit;
+  if (shape.tool === 'arrow') return 'from' in place ? { ...shape, ...place } : shape;
+  return 'area' in place ? { ...shape, ...place } : shape;
+}
+
+function changeLabel(label: Drawn<Label>, edit: ChangeEdit): Drawn<Label> {
+  if (edit.tool === 'style') return { ...label, color: edit.style.color ?? label.color };
+  return 'at' in edit.place ? { ...label, ...edit.place } : label;
 }
 
 /* ---------- 座標 ---------- */
@@ -233,7 +271,9 @@ export function drawnEdit({ tool, line, from, to }: Drag, minimum: number): Draw
     height: Math.abs(from.y - to.y),
   };
   if (tool === 'arrow') {
-    return Math.hypot(area.width, area.height) < minimum ? null : { tool, line, from, to };
+    return Math.hypot(area.width, area.height) < minimum
+      ? null
+      : { tool, line, from, to, bend: null };
   }
   if (Math.min(area.width, area.height) < minimum) return null;
   if (tool === 'crop' || tool === 'blur') return { tool, area };
@@ -325,62 +365,104 @@ export function averageColor(pixels: Uint8ClampedArray) {
 const strokeWidth = ({ width, height }: Size) =>
   Math.max(3, Math.round(Math.min(width, height) / 160));
 
-/** 線で描く形の SVG のパス。canvas でも画面に重ねる SVG でも、同じものを evenodd で塗る */
+/** 線で描く形の SVG のパス。canvas でも画面に重ねる SVG でも、同じものを塗る。枠と丸の内側は、逆に回って抜く */
 export function linePath(shape: LineShape, visible: Area): string {
   const width = Math.round(strokeWidth(visible) * LINE_WIDTHS[shape.line.width]);
-  if (shape.tool === 'arrow') return arrowPath(shape.from, shape.to, width);
+  if (shape.tool === 'arrow') return arrowPath(shape, width);
   const { area } = shape;
-  const edge = shape.tool === 'rect' ? outline : ellipseOutline;
   // 線は範囲の内側に引く。線より細い範囲では、中を残さずに塗る
   const inset = Math.min(width, area.width / 2, area.height / 2);
-  return (
-    edge(area) +
-    edge({
-      x: area.x + inset,
-      y: area.y + inset,
-      width: area.width - inset * 2,
-      height: area.height - inset * 2,
-    })
-  );
+  const inner = {
+    x: area.x + inset,
+    y: area.y + inset,
+    width: area.width - inset * 2,
+    height: area.height - inset * 2,
+  };
+  return shape.tool === 'rect'
+    ? outline(area) + outline(inner, true)
+    : ellipseOutline(area, 1) + ellipseOutline(inner, 0);
 }
 
+/** 曲線をなめらかに見せる、折れ線の数 */
+const CURVE_STEPS = 32;
+
+/** 矢印の中心の線。曲げてあれば、真ん中で bend を通る曲線を折れ線にする */
+function arrowLine({ from, to, bend }: ArrowPlace): Point[] {
+  if (bend === null) return [from, to];
+  return Array.from({ length: CURVE_STEPS + 1 }, (_, i) => {
+    const t = i / CURVE_STEPS;
+    const at = (a: number, middle: number, b: number) =>
+      (1 - t) * (1 - 2 * t) * a + 4 * t * (1 - t) * middle + t * (2 * t - 1) * b;
+    return { x: at(from.x, bend.x, to.x), y: at(from.y, bend.y, to.y) };
+  });
+}
+
+const between = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y);
+
 /** 矢印の形。先は to に届き、短い矢印では先の三角を線に合わせて小さくする */
-function arrowPath(from: Point, to: Point, width: number): string {
-  const length = Math.hypot(to.x - from.x, to.y - from.y);
-  const along = { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
+function arrowPath(arrow: ArrowPlace, width: number): string {
+  const { to } = arrow;
+  const line = arrowLine(arrow);
+  const lengths = line.slice(1).map((point, i) => between(line[i] ?? point, point));
+  const length = lengths.reduce((sum, one) => sum + one, 0);
   const head = Math.min(length, width * 5);
-  const point = (distance: number, side: number) => {
+  // 先の三角の付け根までを、線として残す
+  let left = length - head;
+  let steps = 0;
+  while (steps < lengths.length - 1 && left > (lengths[steps] ?? 0)) left -= lengths[steps++] ?? 0;
+  const ratio = left / (lengths[steps] || 1);
+  const start = line[steps] ?? to;
+  const end = line[steps + 1] ?? to;
+  const neck = { x: start.x + (end.x - start.x) * ratio, y: start.y + (end.y - start.y) * ratio };
+  /** point から、a から b への向きの横に side だけ離れた点 */
+  const beside = (point: Point, a: Point, b: Point, side: number) => {
+    const long = between(a, b) || 1;
     const at = (n: number) => Number(n.toFixed(2));
-    return `${at(from.x + along.x * distance - along.y * side)} ${at(
-      from.y + along.y * distance + along.x * side,
-    )}`;
+    return `${at(point.x - ((b.y - a.y) / long) * side)} ${at(point.y + ((b.x - a.x) / long) * side)}`;
   };
-  const neck = length - head;
+  const edge = (side: number) => [
+    ...line
+      .slice(0, steps + 1)
+      .map((point, i) => beside(point, line[i - 1] ?? point, line[i + 1] ?? to, side)),
+    beside(neck, neck, to, side),
+  ];
   const corners = [
-    point(0, width / 2),
-    point(neck, width / 2),
-    point(neck, head / 2),
-    point(length, 0),
-    point(neck, -head / 2),
-    point(neck, -width / 2),
-    point(0, -width / 2),
+    ...edge(width / 2),
+    beside(neck, neck, to, head / 2),
+    beside(to, neck, to, 0),
+    beside(neck, neck, to, -head / 2),
+    ...edge(-width / 2).reverse(),
   ];
   return `M${corners.join('L')}Z`;
 }
 
-/** 範囲を囲む四角のパス */
-export const outline = ({ x, y, width, height }: Area) =>
-  `M${x} ${y}L${x + width} ${y}L${x + width} ${y + height}L${x} ${y + height}Z`;
+/** 範囲を囲む四角のパス。inner なら逆に回る */
+export function outline({ x, y, width, height }: Area, inner = false): string {
+  const [second, fourth] = [`${x + width} ${y}`, `${x} ${y + height}`];
+  const corners = [
+    `${x} ${y}`,
+    inner ? fourth : second,
+    `${x + width} ${y + height}`,
+    inner ? second : fourth,
+  ];
+  return `M${corners.join('L')}Z`;
+}
 
-/** 範囲に内接する楕円のパス */
-function ellipseOutline({ x, y, width, height }: Area): string {
+/** 範囲に内接する楕円のパス。sweep は回る向き */
+function ellipseOutline({ x, y, width, height }: Area, sweep: 0 | 1): string {
   const middle = y + height / 2;
-  const half = (toX: number) => `A${width / 2} ${height / 2} 0 0 1 ${toX} ${middle}`;
+  const half = (toX: number) => `A${width / 2} ${height / 2} 0 0 ${sweep} ${toX} ${middle}`;
   return `M${x} ${middle}${half(x + width)}${half(x)}Z`;
 }
 
 /** 切り抜いた左上を基準に、最後にぼかした範囲のうち見えている部分を原寸で確認する。 */
-export function inspectionCenter({ visible, shapes }: Pick<Picture, 'visible' | 'shapes'>): Point {
+export function inspectionCenter({
+  visible,
+  shapes,
+}: {
+  visible: Area;
+  shapes: readonly Shape[];
+}): Point {
   for (const edit of [...shapes].reverse()) {
     if (edit.tool !== 'blur') continue;
     const part = intersect(visible, edit.area);
@@ -457,4 +539,183 @@ export function labelAt(
     if (found === null || distance <= found.distance) found = { index, distance };
   }
   return found?.index ?? null;
+}
+
+/* ---------- 選んで直す ---------- */
+
+/** 選んだものの、つかんで形を変える所。角を引くと、向かいの角 opposite を保って大きさが変わる */
+export type Handle =
+  { part: 'from' | 'to' | 'bend'; at: Point } | { part: 'corner'; at: Point; opposite: Point };
+
+/** 範囲の角を、隣り合う順に並べる */
+const cornersOf = ({ x, y, width, height }: Area): [Point, Point, Point, Point] => [
+  { x, y },
+  { x: x + width, y },
+  { x: x + width, y: y + height },
+  { x, y: y + height },
+];
+
+/** 番号と文字は、大きさを変えられないので空 */
+export function handlesOf(mark: Mark): Handle[] {
+  if ('text' in mark) return [];
+  if (mark.tool === 'arrow') {
+    const { from, to, bend } = mark;
+    const middle = bend ?? { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+    return [
+      { part: 'from', at: from },
+      { part: 'bend', at: middle },
+      { part: 'to', at: to },
+    ];
+  }
+  const [a, b, c, d] = cornersOf(mark.area);
+  return [
+    { part: 'corner', at: a, opposite: c },
+    { part: 'corner', at: b, opposite: d },
+    { part: 'corner', at: c, opposite: a },
+    { part: 'corner', at: d, opposite: b },
+  ];
+}
+
+/** point でつかむ所。小さな形では、つかむ所どうしの間を残して、全体を動かせるようにする */
+export function handleAt(mark: Mark, point: Point, reach: number): Handle | null {
+  const handles = handlesOf(mark);
+  const gaps = handles.slice(1).map(({ at }, i) => between(handles[i]?.at ?? at, at));
+  const near = Math.min(reach, Math.max(reach / 3, Math.min(...gaps) / 3));
+  let found: Handle | null = null;
+  for (const handle of handles) {
+    if (between(handle.at, point) > near) continue;
+    if (found === null || between(handle.at, point) < between(found.at, point)) found = handle;
+  }
+  return found;
+}
+
+/** 点から線分までの長さ */
+function awayFrom(point: Point, a: Point, b: Point): number {
+  const long = between(a, b) ** 2 || 1;
+  const along = ((point.x - a.x) * (b.x - a.x) + (point.y - a.y) * (b.y - a.y)) / long;
+  const t = Math.min(1, Math.max(0, along));
+  return between(point, { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+}
+
+/** 丸の縁をたどる点の数 */
+const ELLIPSE_STEPS = 48;
+
+/** 線で描く形の、線をたどる点 */
+function traceOf(shape: LineShape): Point[] {
+  if (shape.tool === 'arrow') return arrowLine(shape);
+  const { area } = shape;
+  const corners = cornersOf(area);
+  if (shape.tool === 'rect') return [...corners, corners[0]];
+  return Array.from({ length: ELLIPSE_STEPS + 1 }, (_, i) => {
+    const angle = (i / ELLIPSE_STEPS) * Math.PI * 2;
+    return {
+      x: area.x + (area.width / 2) * (1 + Math.cos(angle)),
+      y: area.y + (area.height / 2) * (1 + Math.sin(angle)),
+    };
+  });
+}
+
+/**
+ * point で選ぶもの。なければ null。上に重なっている番号と文字が先で、次に、線がいちばん近い形。
+ * 枠と丸は、囲んだ中を押しても選べる。同じ近さなら、あとに描いたもの
+ */
+export function markAt(
+  { shapes, labels, visible }: Pick<Picture, 'shapes' | 'labels' | 'visible'>,
+  point: Point,
+  reach: number,
+): Mark | null {
+  const label = labels[labelAt(labels, point, visible, reach) ?? -1];
+  if (label !== undefined) return label;
+  let found: { mark: Mark; distance: number } | null = null;
+  for (const shape of shapes) {
+    if (shape.tool === 'blur') continue;
+    const trace = traceOf(shape);
+    const distance = Math.min(
+      ...trace.slice(1).map((end, i) => awayFrom(point, trace[i] ?? end, end)),
+    );
+    if (distance > reach && !(shape.tool !== 'arrow' && isInside(point, shape.area))) continue;
+    if (found === null || distance <= found.distance) found = { mark: shape, distance };
+  }
+  return found?.mark ?? null;
+}
+
+const isInside = ({ x, y }: Point, area: Area) =>
+  x >= area.x && y >= area.y && x <= area.x + area.width && y <= area.y + area.height;
+
+/** 描いたものを、handle をつかんで（null なら全体を）by だけ引いた結果。残る範囲の外へは出さず、minimum より小さくはしない */
+export function dragMark(
+  mark: Mark,
+  handle: Handle | null,
+  by: Point,
+  visible: Area,
+  minimum: number,
+): Mark {
+  const shift = ({ x, y }: Point): Point => ({ x: x + by.x, y: y + by.y });
+  if ('text' in mark) {
+    return { ...mark, at: keepInside({ text: mark.text, at: shift(mark.at) }, visible) };
+  }
+  if (handle === null) return moveShape(mark, by, visible);
+  const pulled = shift(handle.at);
+  const to = {
+    x: Math.round(Math.min(visible.x + visible.width, Math.max(visible.x, pulled.x))),
+    y: Math.round(Math.min(visible.y + visible.height, Math.max(visible.y, pulled.y))),
+  };
+  if (mark.tool !== 'arrow') {
+    if (handle.part !== 'corner') return mark;
+    const { tool, line } = mark;
+    const drawn = drawnEdit({ tool, line, from: handle.opposite, to }, minimum);
+    return drawn !== null && 'area' in drawn ? { ...mark, area: drawn.area } : mark;
+  }
+  if (handle.part === 'corner') return mark;
+  if (handle.part === 'bend') {
+    // ほぼまっすぐな所まで戻したら、まっすぐな矢印にする。手では、ちょうどには戻せない
+    const straight = awayFrom(to, mark.from, mark.to) < minimum * 1.5;
+    return { ...mark, bend: straight ? null : to };
+  }
+  const next = { ...mark, [handle.part]: to };
+  return between(next.from, next.to) < minimum ? mark : next;
+}
+
+/** 形を崩さずに by だけ動かす。端が残る範囲の端に着いたら止める */
+function moveShape(shape: Drawn<LineShape>, by: Point, visible: Area): Drawn<LineShape> {
+  const points =
+    shape.tool === 'arrow'
+      ? [shape.from, shape.to, ...(shape.bend ? [shape.bend] : [])]
+      : cornersOf(shape.area);
+  const within = (wanted: number, places: number[], start: number, length: number) => {
+    const before = start - Math.min(...places);
+    const after = start + length - Math.max(...places);
+    // 切り抜いて範囲からはみ出している形は、いまの所から中へ向けてだけ動かせる
+    return Math.min(Math.max(0, after), Math.max(Math.min(0, before), wanted));
+  };
+  const x = within(
+    by.x,
+    points.map((point) => point.x),
+    visible.x,
+    visible.width,
+  );
+  const y = within(
+    by.y,
+    points.map((point) => point.y),
+    visible.y,
+    visible.height,
+  );
+  const shift = (point: Point): Point => ({ x: point.x + x, y: point.y + y });
+  return shape.tool === 'arrow'
+    ? {
+        ...shape,
+        from: shift(shape.from),
+        to: shift(shape.to),
+        bend: shape.bend && shift(shape.bend),
+      }
+    : { ...shape, area: { ...shape.area, ...shift(shape.area) } };
+}
+
+/** 引いたあとの mark の場所を、編集にする */
+export function placeMark(mark: Mark): ImageEdit {
+  const { id } = mark;
+  if ('text' in mark) return { tool: 'place', id, place: { at: mark.at } };
+  if (mark.tool !== 'arrow') return { tool: 'place', id, place: { area: mark.area } };
+  const { from, to, bend } = mark;
+  return { tool: 'place', id, place: { from, to, bend } };
 }

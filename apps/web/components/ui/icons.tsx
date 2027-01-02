@@ -826,6 +826,15 @@ export function CropIcon(props: IconProps) {
   );
 }
 
+/** 画像に描いたものを選ぶ */
+export function SelectIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="m5 4 5.5 16 2.5-7 7-2.5Z" />
+    </Svg>
+  );
+}
+
 /** 画像に描く矢印 */
 export function ArrowUpRightIcon(props: IconProps) {
   return (
