@@ -97,20 +97,17 @@ export const moveCrop = (area: Area, by: Point, visible: Area): Area => ({
   y: clamp(area.y + by.y, visible.y, visible.y + visible.height - area.height),
 });
 
-/** 引いて area にした下書き。押しただけなら変えず、動かしただけなら手で囲んだ範囲も同じだけ動かす */
-export function placeCrop(draft: CropDraft, area: Area): CropDraft {
-  const { area: before, drawn } = draft;
-  if (before === null || before.width !== area.width || before.height !== area.height) {
-    return { ...draft, area, drawn: area };
-  }
-  const by = { x: area.x - before.x, y: area.y - before.y };
-  if (by.x === 0 && by.y === 0) return draft;
-  return {
-    ...draft,
-    area,
-    drawn: drawn ? { ...drawn, x: drawn.x + by.x, y: drawn.y + by.y } : area,
-  };
+/** 引いて area にした下書き。moved は、大きさを変えずに動かしたとき。手で囲んだ範囲の広さは残し、中心だけを動かした先に合わせる */
+export function placeCrop(draft: CropDraft, area: Area, moved: boolean): CropDraft {
+  const { drawn } = draft;
+  if (!moved || drawn === null) return { ...draft, area, drawn: area };
+  const x = area.x + (area.width - drawn.width) / 2;
+  const y = area.y + (area.height - drawn.height) / 2;
+  return { ...draft, area, drawn: { ...drawn, x, y } };
 }
+
+export const sameArea = (a: Area, b: Area | null): boolean =>
+  b !== null && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 /** 切り抜くと変わる範囲。囲んでいないか、見えている全体のままなら null */
 export const croppedArea = (area: Area | null, visible: Area): Area | null =>

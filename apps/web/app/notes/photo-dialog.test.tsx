@@ -708,6 +708,62 @@ describe('切り抜く範囲を決める', () => {
     expect(range()).toEqual(square);
   });
 
+  it('比に合わせた範囲の角や中を押して指が少し震えただけでは、手で囲んだ範囲も見えている範囲も変わらない', async () => {
+    await open();
+    await pull([40, 30], [240, 120]);
+    await pick('1:1');
+    const square = range();
+    await pick('16:9');
+    const wide = range();
+    if (wide === null) throw new Error('範囲がない');
+    const [right, bottom] = [wide.x + wide.width, wide.y + wide.height];
+    await tap(right, bottom);
+    await pull([right, bottom], [right + 1, bottom + 2]);
+    await pull([right - 40, bottom - 40], [right - 41, bottom - 38]);
+    expect(range()).toEqual(wide);
+    await pick('1:1');
+    expect(range()).toEqual(square);
+  });
+
+  it('端から寄せた範囲を動かしたあと、比を選び直して戻しても、動かした所に残る', async () => {
+    await open();
+    await pull([380, 20], [400, 280]);
+    await pick('1:1');
+    const start = range();
+    if (start === null) throw new Error('範囲がない');
+    await pull([start.x + 30, start.y + 30], [start.x - 20, start.y + 30]);
+    expect(range()).toEqual({ ...start, x: start.x - 50 });
+    await pick('16:9');
+    await pick('1:1');
+    expect(range()).toEqual({ ...start, x: start.x - 50 });
+  });
+
+  it('動かせない端へ引いても、手で囲んだ所から合わせ直せる', async () => {
+    await open();
+    await pull([380, 20], [400, 280]);
+    await pick('9:16');
+    const tall = range();
+    await pick('1:1');
+    const start = range();
+    if (start === null) throw new Error('範囲がない');
+    await pull([start.x + 30, start.y + 30], [start.x + 60, start.y + 30]);
+    expect(range()).toEqual(start);
+    await pick('9:16');
+    expect(range()).toEqual(tall);
+  });
+
+  it('前と同じ大きさに囲み直しても、比は囲み直した範囲から合わせる', async () => {
+    await open();
+    await pull([0, 0], [400, 290]);
+    await pick('1:1');
+    const before = range();
+    await pull([0, 0], [300, 300]);
+    expect(range()).toMatchObject({ width: before?.width, height: before?.height });
+    await pick('4:3');
+    const redrawn = range();
+    expect((redrawn?.width ?? 0) * (redrawn?.height ?? 0)).toBeCloseTo(300 * 300, -3);
+  });
+
   it('引いている途中で元に戻したら、離しても範囲は戻らない', async () => {
     await open();
     await pull([40, 30], [240, 130]);

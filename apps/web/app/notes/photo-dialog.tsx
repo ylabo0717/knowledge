@@ -54,6 +54,7 @@ import {
   noCrop,
   placeCrop,
   ratioOf,
+  sameArea,
 } from '../../lib/image-crop';
 import {
   type Area,
@@ -498,7 +499,7 @@ export function PhotoDialog({
               tool={tool}
               crop={inspect ? null : crop.area}
               ratio={ratioOf(crop, picture)}
-              onCrop={(area) => range(placeCrop(crop, area))}
+              onCrop={(area, moved) => range(placeCrop(crop, area, moved))}
               pen={pen}
               text={text.trim()}
               inspect={inspect}
@@ -569,7 +570,14 @@ const styleOf = (mark: Mark): Partial<LineStyle> =>
 type Hold = { picture: Picture } & (
   | Drag
   /** 切り抜く範囲。start は押したとき、area はいま見せている範囲。anchor があれば、そこを角にして tip の側を引く。なければ全体を動かす */
-  | { start: Area | null; area: Area | null; anchor: Point | null; tip: Point; from: Point }
+  | {
+      start: Area | null;
+      area: Area | null;
+      anchor: Point | null;
+      tip: Point;
+      from: Point;
+      moved: boolean;
+    }
   /**
    * つかんだもの。start は押したとき、mark はいま見せている形で、離すと確定する。from は押した所。
    * handle があれば、そこだけを引いて形を変える。placing があれば、これから置く番号か文字
@@ -621,7 +629,7 @@ function Stage({
   /** 「選択」で選んでいるもの */
   selected: Mark | null;
   onSelect: (id: number | null) => void;
-  onCrop: (area: Area) => void;
+  onCrop: (area: Area, moved: boolean) => void;
   onDraw: (edit: ImageEdit) => void;
   /** 文字を入れずに置こうとした */
   onTextNeeded: () => void;
@@ -694,7 +702,15 @@ function Stage({
       const movable = croppedArea(crop, visible);
       const inside = movable !== null && isInside(from, movable);
       const anchor = handle?.part === 'corner' ? handle.opposite : inside ? null : from;
-      setHeld({ picture, start: crop, area: crop, anchor, tip: handle?.at ?? from, from });
+      setHeld({
+        picture,
+        start: crop,
+        area: crop,
+        anchor,
+        tip: handle?.at ?? from,
+        from,
+        moved: false,
+      });
       return;
     }
     if (tool !== 'number' && tool !== 'text') {
@@ -725,6 +741,9 @@ function Stage({
     const { from } = current;
     const by = { x: to.x - from.x, y: to.y - from.y };
     const minimum = MINIMUM_DRAG * pixelsPerPx(event);
+    // 押しただけで、指の震えの分だけずらさない
+    const moved = current.moved || Math.hypot(by.x, by.y) >= minimum;
+    if (!moved) return current;
     if ('tip' in current) {
       const { start, anchor, tip } = current;
       const pulled = { x: tip.x + by.x, y: tip.y + by.y };
@@ -732,14 +751,10 @@ function Stage({
         anchor === null
           ? start && moveCrop(start, by, visible)
           : drawCrop(anchor, pulled, ratio, visible, minimum);
-      return { ...current, area: area ?? start };
+      return { ...current, moved, area: area ?? start };
     }
     const { start, handle } = current;
-    // 押しただけで、指の震えの分だけずらさない
-    const moved = current.moved || Math.hypot(by.x, by.y) >= minimum;
-    return moved
-      ? { ...current, moved, mark: dragMark(start, handle, by, visible, minimum) }
-      : current;
+    return { ...current, moved, mark: dragMark(start, handle, by, visible, minimum) };
   }
 
   function release(event: PointerEvent) {
@@ -748,7 +763,8 @@ function Stage({
     if (disabled || hold === null) return;
     const done = dragged(hold, event);
     if ('tip' in done) {
-      if (done.area !== null) onCrop(done.area);
+      const { start, area, anchor } = done;
+      if (area !== null && !sameArea(area, start)) onCrop(area, anchor === null);
       return;
     }
     if (!('mark' in done)) {

@@ -293,19 +293,16 @@ oracleProperty({
   ],
 });
 
-/** 手で囲んだ範囲と、比に合わせたあとの範囲。どちらも中心は (250, 190) */
+/** 手で囲んだ範囲と、比に合わせたあとの範囲。中心は、端から寄せられてずれていることがある */
 const byHand: Area = { x: 150, y: 150, width: 200, height: 80 };
-const fitted: Area = { x: 200, y: 140, width: 100, height: 100 };
-const shifted = (one: Area, x: number, y: number): Area => ({ ...one, x: one.x + x, y: one.y + y });
-const places: [what: string, before: [Area | null, Area | null], to: Area, drawn: Area | null][] = [
-  ['はじめて囲む', [null, null], fitted, fitted],
-  ['押しただけ', [fitted, byHand], fitted, byHand],
-  ['横へ動かす', [fitted, byHand], shifted(fitted, 30, 0), shifted(byHand, 30, 0)],
-  ['斜めに動かす', [fitted, byHand], shifted(fitted, -20, 15), shifted(byHand, -20, 15)],
-  ['縦だけ大きくする', [fitted, byHand], { ...fitted, height: 120 }, { ...fitted, height: 120 }],
-  ['横だけ大きくする', [fitted, byHand], { ...fitted, width: 120 }, { ...fitted, width: 120 }],
-  ['比でできた範囲を押しただけ', [fitted, null], fitted, null],
-  ['比でできた範囲を動かす', [fitted, null], shifted(fitted, 30, 0), shifted(fitted, 30, 0)],
+const fitted: Area = { x: 180, y: 160, width: 100, height: 100 };
+const to: Area = { x: 210, y: 130, width: 100, height: 100 };
+const places: [what: string, drawn: Area | null, to: Area, moved: boolean, kept: Area][] = [
+  ['はじめて囲む', null, fitted, false, fitted],
+  ['同じ大きさに囲み直す', byHand, to, false, to],
+  ['角を引く', byHand, { ...fitted, height: 120 }, false, { ...fitted, height: 120 }],
+  ['動かす', byHand, to, true, { x: 160, y: 140, width: 200, height: 80 }],
+  ['比でできた範囲を動かす', null, to, true, to],
 ];
 
 oracleProperty({
@@ -313,18 +310,18 @@ oracleProperty({
   owns: ['lib/image-crop.ts#placeCrop'],
   law: {
     statement:
-      '囲み直すか角を引くと、その範囲が、比を選び直すときのもとになる。動かしただけなら、手で囲んだ範囲も同じだけ動き、広さは変わらない。押しただけでは何も変わらない。',
+      '囲み直すか角を引くと、大きさが前と同じでも、その範囲が、比を選び直すときのもとになる。動かしたときは、手で囲んだ範囲の広さを保ち、中心を動かした先に合わせるので、比を選び直しても動かした所に残る。',
     authority: 'issue #647（比率を保ったまま範囲の位置と大きさを調整できる）',
-    limits: '囲む・押す・動かす・片方の長さだけ変える・比でできた範囲の 8 通り。',
+    limits: '囲む・同じ大きさに囲み直す・角を引く・動かす・比でできた範囲を動かすの 5 通り。',
   },
-  histories: places.map(([what, before, to, drawn]) => ({ what, before, to, drawn })),
+  histories: places.map(([what, drawn, to, moved, kept]) => ({ what, drawn, to, moved, kept })),
   label: ({ what }) => what,
-  model: ({ to, drawn }) => ({ area: to, drawn }),
-  driver: ({ before: [area, drawn], to }, observe) =>
+  model: ({ to, kept }) => ({ area: to, drawn: kept }),
+  driver: ({ drawn, to, moved }, observe) =>
     observe(
       '下書き',
       guarded(() => {
-        const next = placeCrop({ ...noCrop, area, drawn }, to);
+        const next = placeCrop({ ...noCrop, area: fitted, drawn }, to, moved);
         return { area: next.area, drawn: next.drawn };
       }),
     ),
@@ -332,10 +329,10 @@ oracleProperty({
     differs('下書き', '手で囲んだ範囲を失わない', trace[0]?.value, want) ?? pass,
   calibrations: [
     {
-      name: '押しただけで、比に合わせた範囲に替わる',
-      history: { enumerated: '押しただけ' },
+      name: '動かすと、比に合わせた範囲に替わる',
+      history: { enumerated: '動かす' },
       law: '手で囲んだ範囲を失わない',
-      corrupt: (trace) => trace.map((o) => ({ ...o, value: { area: fitted, drawn: fitted } })),
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: { area: to, drawn: to } })),
     },
   ],
 });
