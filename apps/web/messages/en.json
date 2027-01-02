@@ -4475,7 +4475,7 @@
       "shareCompared": "{percent} of active people. {diff} vs. the previous period"
     },
     "lasting": "Do people keep using it?",
-    "lastingHelp": "Everything below covers one year or people grouped by sign-up month, whatever length of period you choose."
+    "lastingHelp": "Everything below covers one year or people grouped by when they signed up. The length of the period you choose does not change it."
   },
   "UsageRead": {
     "stumbles": {
