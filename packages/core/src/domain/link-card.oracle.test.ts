@@ -1,5 +1,6 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import {
+  isExcludedLink,
   LINK_CARD_MAX,
   type LinkPageFailure,
   linkCardTitle,
@@ -108,6 +109,77 @@ oracleProperty({
   ],
 });
 
+/** ブラウザーがその URL でつなぐホスト。URL として読めなければ null */
+const connectsTo: Record<string, string | null> = {
+  'https://example.com/a': 'example.com',
+  'http://EXAMPLE.com.:8080/?q#x': 'example.com',
+  'http://%65xample.com/': 'example.com',
+  'https://www.example.com/': 'www.example.com',
+  'https://a.b.Example.com./': 'a.b.example.com',
+  'https://notexample.com/': 'notexample.com',
+  'https://example.com.evil.example/': 'example.com.evil.example',
+  'https://example.com@evil.example/': 'evil.example',
+  'https://evil.example/example.com?u=https://example.com/': 'evil.example',
+  'https://xn--r8jz45g.jp/': 'xn--r8jz45g.jp',
+  'https://例え.jp/': 'xn--r8jz45g.jp',
+  'https://www.%E4%BE%8B%E3%81%88.jp/': 'www.xn--r8jz45g.jp',
+  'http://93.184.216.34/': '93.184.216.34',
+  'http://1572395042/': '93.184.216.34',
+  'http://193.184.216.34/': '193.184.216.34',
+  'http://[2606:2800:0::1]/': '[2606:2800::1]',
+  'https://example.com:99999/': null,
+  '/example.com': null,
+};
+/** 除くサイト。契約がそろえた形 */
+const excludedLists = [
+  [],
+  ['example.com'],
+  ['www.example.com'],
+  ['com'],
+  ['evil.example', 'example.com'],
+  ['xn--r8jz45g.jp'],
+  ['93.184.216.34'],
+  ['[2606:2800::1]'],
+];
+
+oracleProperty({
+  id: 'link-excluded',
+  owns: ['src/domain/link-card.ts#isExcludedLink'],
+  law: {
+    statement:
+      '除いたサイトの URL は、スキーム・ポート・大文字・末尾のドット・パーセントの書き方によらず、サブドメインも含めて見分ける。名前の一部が同じだけのサイトと、ほかの IP アドレスには当てない。',
+    authority: '依頼「カードにしないサイトを選べる」と isExcludedLink のコメント',
+    limits:
+      '除くサイトの書き方のそろえ方は apps/web/lib/list-from-text.oracle.test.ts で確かめる。',
+  },
+  histories: excludedLists.flatMap((hosts) =>
+    Object.keys(connectsTo).map((url) => ({ hosts, url })),
+  ),
+  label: ({ hosts, url }) => `[${hosts.join()}] ${url}`,
+  model: ({ hosts, url }) => {
+    const labels = connectsTo[url]?.split('.') ?? [];
+    const sites = labels.map((_, i) => labels.slice(i).join('.'));
+    return hosts.some((host) => sites.includes(host));
+  },
+  driver: ({ hosts, url }, observe) => {
+    try {
+      observe('除く', isExcludedLink(url, hosts));
+    } catch (error) {
+      observe('除く', String(error));
+    }
+  },
+  check: (_, trace, expected) =>
+    differs('除く', '除いたサイトか', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '名前の終わりが同じだけのサイトも除く',
+      history: { enumerated: '[example.com] https://notexample.com/' },
+      law: '除いたサイトか',
+      corrupt: () => [{ checkpoint: '除く', value: true }],
+    },
+  ],
+});
+
 /** 失敗のわけごとに、待てば読めるかもしれないか */
 const reasons: Record<LinkPageFailure, boolean> = {
   TIMEOUT: true,
@@ -121,6 +193,7 @@ const reasons: Record<LinkPageFailure, boolean> = {
   HTTP_204: false,
   ADDRESS_NOT_ALLOWED: false,
   HOST_NOT_ALLOWED: false,
+  HOST_EXCLUDED: false,
   TOO_MANY_REDIRECTS: false,
   NOT_HTML: false,
   NO_TITLE: false,

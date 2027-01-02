@@ -26,7 +26,10 @@ const ascii = (text: string) => Uint8Array.from(text, (char) => char.charCodeAt(
 /** 届いた画像と、カードに出す大きさ。出さないなら null */
 const images: Record<
   string,
-  { bytes: Uint8Array | 'HTTP_503' | 'HTTP_403' | null; size: [number, number] | null }
+  {
+    bytes: Uint8Array | 'HTTP_503' | 'HTTP_403' | 'HOST_EXCLUDED' | null;
+    size: [number, number] | null;
+  }
 > = {
   なし: { bytes: null, size: null },
   PNG: { bytes: png(1200, 630), size: [1200, 630] },
@@ -38,14 +41,17 @@ const images: Record<
   空: { bytes: new Uint8Array(), size: null },
   待てば読める: { bytes: 'HTTP_503', size: null },
   断られた: { bytes: 'HTTP_403', size: null },
+  除いたサイトの画像: { bytes: 'HOST_EXCLUDED', size: null },
 };
 
 /** 読んだ結果。失敗のわけか、書かれた題と画像 */
-type Page = { failure: 'TIMEOUT' | 'HTTP_404' } | { title: string | null; image: string };
+type Page =
+  { failure: 'TIMEOUT' | 'HTTP_404' | 'HOST_EXCLUDED' } | { title: string | null; image: string };
 const pages: Page[] = [
   ...Object.keys(images).flatMap((image) => [' 題 ', '', null].map((title) => ({ title, image }))),
   { failure: 'TIMEOUT' },
   { failure: 'HTTP_404' },
+  { failure: 'HOST_EXCLUDED' },
 ];
 const nameOf = (page: Page) =>
   'failure' in page ? page.failure : `題${JSON.stringify(page.title)}・画像${page.image}`;
@@ -76,7 +82,7 @@ oracleProperty({
     const size = 'failure' in page ? null : (images[page.image]?.size ?? null);
     const failed = (reason: string) => {
       const next =
-        attempts === 0 && reason !== 'NO_TITLE' && reason !== 'HTTP_404'
+        attempts === 0 && !['NO_TITLE', 'HTTP_404', 'HOST_EXCLUDED'].includes(reason)
           ? '2027-01-01T01:10:00.000Z'
           : null;
       const mark = { attempts: attempts + 1, next };
@@ -586,6 +592,156 @@ oracleProperty({
       history: { enumerated: '7 ページずつ・途中で止める' },
       law: '止めている間の読み取り',
       corrupt: (trace) => trace.map((o) => ({ ...o, value: [7, 7] })),
+    },
+  ],
+});
+
+/** 管理者とジョブ処理の、起こりうる手。時刻は手ごとに 1 時間進む */
+const steps = ['除く', 'やめる', '読む'] as const;
+type Step = (typeof steps)[number];
+const sequences = (length: number): Step[][] =>
+  length === 0
+    ? [[]]
+    : sequences(length - 1).flatMap((done) => steps.map((step) => [...done, step]));
+/** 除くサイトのページの、初めの状態 */
+const startStates = ['未読', '1 回失敗', '読んだ'] as const;
+const TARGET = 'https://www.target.example/page';
+const OTHER = 'https://other.example/';
+
+oracleProperty({
+  id: 'link-cards-excluded',
+  owns: ['src/usecases/link-cards.ts#readLinkPages', 'src/usecases/link-cards.ts#noteLinkCards'],
+  law: {
+    statement:
+      '管理者が除いたサイトは、除いている間、カードに出さず、つながない。失敗とも数えない。ほかのサイトは変わらず読む。除くのをやめれば、読んであったカードはすぐに戻り、読んでいなかったページは、公開し直さなくても 1 時間後までに読む。',
+    authority: '依頼「カードにしないサイトを選べる」、readLinkPages・noteLinkCards のコメント',
+    limits:
+      'ページは、除くサイトとほかのサイトの 1 つずつ。4 手まで。除いたかの見分け方は link-card.oracle.test.ts で確かめる。',
+  },
+  histories: startStates.flatMap((start) => sequences(4).map((sequence) => ({ start, sequence }))),
+  label: ({ start, sequence }) => `${start}: ${sequence.join('→')}`,
+  model: ({ start, sequence }) => {
+    const shown = new Set(start === '読んだ' ? [TARGET] : []);
+    let excluded = false;
+    return sequence.map((step) => {
+      if (step !== '読む') excluded = step === '除く';
+      const asked =
+        step === '読む'
+          ? [TARGET, OTHER].filter((url) => !shown.has(url) && !(excluded && url === TARGET))
+          : [];
+      for (const url of asked) shown.add(url);
+      return {
+        asked,
+        failed: [],
+        shown: [...shown].filter((url) => !(excluded && url === TARGET)).sort(),
+        attempts: start === '1 回失敗' && !shown.has(TARGET) ? 1 : 0,
+      };
+    });
+  },
+  driver: async ({ start, sequence }, observe) => {
+    const hour = 60 * 60_000;
+    let at = now;
+    let hosts: string[] = [];
+    const cards = new Map<string, LinkCardRetry & { read: boolean }>([
+      [
+        TARGET,
+        {
+          attempts: start === '1 回失敗' ? 1 : 0,
+          nextAttemptAt: start === '読んだ' ? null : now,
+          read: start === '読んだ',
+        },
+      ],
+      [OTHER, { attempts: 0, nextAttemptAt: now, read: false }],
+    ]);
+    const settings = {
+      get: async () => ({ ...INITIAL_SITE_SETTINGS, linkCardExcludedHosts: hosts }),
+      update: async () => false,
+    };
+    const views: unknown[] = [];
+    try {
+      for (const step of sequence) {
+        at = new Date(at.getTime() + hour);
+        const asked: string[] = [];
+        let failed: unknown[] = [];
+        if (step !== '読む') hosts = step === '除く' ? ['target.example'] : [];
+        else {
+          ({ failed } = await readLinkPages({
+            siteSettings: settings,
+            linkCards: {
+              listDue: async (due) =>
+                [...cards].flatMap(([url, { attempts, nextAttemptAt }]) =>
+                  nextAttemptAt !== null && nextAttemptAt <= due ? [{ url, attempts }] : [],
+                ),
+              recordRead: async (url) => {
+                cards.set(url, { attempts: 0, nextAttemptAt: null, read: true });
+                return true;
+              },
+              recordFailed: async (url, retry) => {
+                cards.set(url, { ...retry, read: cards.get(url)?.read === true });
+              },
+            },
+            reader: {
+              read: async (url) => {
+                asked.push(url);
+                return { kind: 'page', title: '題', description: null, image: null };
+              },
+            },
+            storage: {} as ObjectStorage,
+            storageCleanups: {
+              reserve: async () => {},
+              claimDue: async () => null,
+              release: async () => {},
+            },
+            ids: { newId: () => 'i-1' },
+            clock: { now: () => at },
+          }));
+        }
+        const shown = await noteLinkCards(
+          {
+            notes: {
+              findById: async () => ({
+                owner: { id: 'u-1' },
+                visibility: 'public',
+                readerIds: [],
+                coEditorIds: [],
+                deletedAt: null,
+              }),
+            } as unknown as NoteRepository,
+            linkCards: {
+              listForNote: async () =>
+                [...cards].flatMap(([url, { read }]) =>
+                  read ? [{ url, title: '題', description: null, image: null }] : [],
+                ),
+            },
+            siteSettings: settings,
+          },
+          { kind: 'session', userId: 'u-1', role: 'member' },
+          'n-1',
+        );
+        views.push({
+          asked,
+          failed,
+          shown: shown?.map(({ url }) => url).sort(),
+          attempts: cards.get(TARGET)?.attempts,
+        });
+      }
+      observe('手ごと', views);
+    } catch (error) {
+      observe('手ごと', String(error));
+    }
+  },
+  check: (_, trace, expected) =>
+    differs('手ごと', '除いたサイトの扱い', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '除いたサイトにつなぐ',
+      history: { enumerated: '未読: 除く→読む→読む→読む' },
+      law: '除いたサイトの扱い',
+      corrupt: (trace) =>
+        trace.map((o) => ({
+          ...o,
+          value: (o.value as object[]).map((view) => ({ ...view, asked: [TARGET] })),
+        })),
     },
   ],
 });

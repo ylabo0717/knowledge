@@ -1739,6 +1739,15 @@ describe('外のサイトのリンクのカード', () => {
     expect(await (await s.cards(s.alice)).json()).toEqual({ cards: [] });
   });
 
+  it('管理者が除いたサイトのカードは返さず、除くのをやめればまた返す', async () => {
+    const s = await withCard();
+    const shown = async () => (await (await s.cards(s.alice)).json()).cards.length;
+    await s.setSettings({ linkCardExcludedHosts: [new URL(url).hostname] });
+    expect(await shown()).toBe(0);
+    await s.setSettings({ linkCardExcludedHosts: [] });
+    expect(await shown()).toBe(1);
+  });
+
   it('画像は、ログインした人にだけ、保存したときの形式で返す', async () => {
     const s = await withCard();
     const res = await s.app.request(image, { headers: s.alice });

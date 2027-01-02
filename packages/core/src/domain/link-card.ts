@@ -9,8 +9,8 @@ import { nextRetryAt } from './retry.js';
 /**
  * ページを読めなかったわけの分類。HTTP_ は 200 でない応答の状態、TIMEOUT は時間の上限までに読み終わらない、
  * CONNECTION_FAILED は名前を引けない・つながらない・証明書を確かめられない、ADDRESS_NOT_ALLOWED は公開されていないアドレス、
- * HOST_NOT_ALLOWED は運用者が送信を許していないホスト（OutboundPolicy）、NOT_HTML は HTML でない、NO_TITLE は題がない、
- * SAVE_FAILED は読んだものをこちらが保存できない
+ * HOST_NOT_ALLOWED は運用者が送信を許していないホスト（OutboundPolicy）、HOST_EXCLUDED は管理者がカードから除いたサイト、
+ * NOT_HTML は HTML でない、NO_TITLE は題がない、SAVE_FAILED は読んだものをこちらが保存できない
  */
 export type LinkPageFailure =
   | `HTTP_${number}`
@@ -18,6 +18,7 @@ export type LinkPageFailure =
   | 'CONNECTION_FAILED'
   | 'ADDRESS_NOT_ALLOWED'
   | 'HOST_NOT_ALLOWED'
+  | 'HOST_EXCLUDED'
   | 'TOO_MANY_REDIRECTS'
   | 'NOT_HTML'
   | 'NO_TITLE'
@@ -47,6 +48,19 @@ export function linkCardUrl(href: string, webOrigin: string): string | null {
   const host = urlHost(url);
   if (!CARD_URL.test(url) || url.length > URL_MAX_LENGTH) return null;
   return host.includes('@') || host === urlHost(webOrigin) ? null : url;
+}
+
+/** Web の標準の URL。中核の型にはないので、使う分だけを書く */
+declare const URL: { canParse(url: string): boolean; new (url: string): { hostname: string } };
+
+/**
+ * 管理者がカードから除いたサイト（hosts のどれかか、そのサブドメイン）の URL か。urlHost ではなく、つなぐときと同じ読み方でホストを取り出す。
+ * 文字のまま比べると、http://%65xample.com/ のような書き方で漏れる
+ */
+export function isExcludedLink(url: string, hosts: readonly string[]): boolean {
+  if (!URL.canParse(url)) return false;
+  const host = new URL(url).hostname.replace(/\.$/, '');
+  return hosts.some((excluded) => host === excluded || host.endsWith(`.${excluded}`));
 }
 
 /** 公開時の変換（packages/markdown）が書く印の始まり */

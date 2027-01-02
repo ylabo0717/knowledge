@@ -3518,7 +3518,8 @@ export type LinkPageResult =
 
 /** 外のサイトのページを読む口。ノートを書ける人ならだれでも URL を選べるので、公開されたサイトのほかにはつながない */
 export interface LinkPageReader {
-  read(url: string): Promise<LinkPageResult>;
+  /** allows は、管理者が除いていない URL か。転送先と画像も、つなぐ前に確かめる */
+  read(url: string, allows: (url: string) => boolean): Promise<LinkPageResult>;
 }
 
 /* ---------- ジョブ処理 ---------- */

@@ -1,5 +1,12 @@
 import { expect, it } from 'vitest';
-import type { LinkPageResult, ObjectStorage } from '../ports/index.js';
+import type {
+  LinkCardRetry,
+  LinkPageReader,
+  LinkPageResult,
+  ObjectStorage,
+  SiteSettings,
+} from '../ports/index.js';
+import { INITIAL_SITE_SETTINGS } from './admin.js';
 import { readLinkPages } from './link-cards.js';
 
 /** urls を読む時刻の来たページとして持つ保存先と、読んだ順 */
@@ -11,7 +18,10 @@ function setup(urls: string[]) {
     read,
     stopping,
     deps: {
-      siteSettings: { get: async () => null, update: async () => false },
+      siteSettings: {
+        get: async (): Promise<SiteSettings | null> => null,
+        update: async () => false,
+      },
       linkCards: {
         listDue: async (_now: Date, limit: number) =>
           due.slice(0, limit).map((url) => ({ url, attempts: 0 })),
@@ -154,4 +164,71 @@ it('保存するときに渡すのは、ページを読み始めた時刻や読�
   await readLinkPages(deps);
   const began = new Date('2027-01-01T10:00:00+09:00');
   expect(listedAt).toEqual({ [found]: began, [missing]: began });
+});
+
+/** hosts のサイトをカードから除いた全体設定 */
+const excluding = (...hosts: string[]) => ({
+  ...INITIAL_SITE_SETTINGS,
+  linkCardExcludedHosts: hosts,
+});
+
+it('除いたサイトの予約が 1 回の取り出しを埋めていても、ほかのサイトを読む。除いた分は失敗と数えず、1 時間後に回す', async () => {
+  const excluded = urls.map((url) => url.replace('a.example', 'excluded.example'));
+  const s = setup([...excluded, ...urls]);
+  s.deps.siteSettings.get = async () => excluding('excluded.example.com');
+  const postponed = new Map<string, LinkCardRetry>();
+  const recordFailed = async (url: string, retry: LinkCardRetry) => {
+    postponed.set(url, retry);
+    await s.deps.linkCards.recordFailed(url);
+  };
+  const deps = { ...s.deps, linkCards: { ...s.deps.linkCards, recordFailed } };
+  expect(await readLinkPages(deps)).toEqual({ read: 120, failed: [] });
+  expect(s.read).toEqual(urls);
+  expect([...postponed.keys()]).toEqual(excluded);
+  expect(postponed.get(excluded[0] ?? '')).toEqual({
+    attempts: 0,
+    nextAttemptAt: new Date('2027-01-01T11:00:00+09:00'),
+  });
+});
+
+it('読んでいる途中で除かれたら、まだ読み始めていないページにはつながない', async () => {
+  const s = setup(urls);
+  let settings = excluding();
+  s.deps.siteSettings.get = async () => settings;
+  const { reader } = s.deps;
+  s.deps.reader = {
+    read: async (url) => {
+      settings = excluding('example.com');
+      return reader.read(url);
+    },
+  };
+  // 除かれる前に読み始めていた、並べて読む 5 件だけ
+  expect(await readLinkPages(s.deps)).toEqual({ read: 5, failed: [] });
+  expect(s.read).toHaveLength(5);
+});
+
+it('除いたサイトの予約を回している間に止めるよう頼まれたら、次のページを読み始めない', async () => {
+  const s = setup(['https://excluded.example/', ...urls]);
+  s.deps.siteSettings.get = async () => excluding('excluded.example');
+  s.deps.linkCards.listDue = async () =>
+    ['https://excluded.example/', ...urls].map((url) => ({ url, attempts: 0 }));
+  s.deps.linkCards.recordFailed = async () => {
+    s.stopping.aborted = true;
+  };
+  // 一緒に読み始めていた 4 件だけ
+  expect(await readLinkPages(s.deps)).toEqual({ read: 4, failed: [] });
+});
+
+it('転送先と画像も確かめられるよう、除いたサイトにつながないことを、読む口に伝える', async () => {
+  const s = setup(urls.slice(0, 1));
+  s.deps.siteSettings.get = async () => excluding('excluded.example');
+  const allowed: boolean[] = [];
+  const reader: LinkPageReader = {
+    read: async (_url, allows) => {
+      allowed.push(allows('https://cdn.excluded.example/a.png'), allows('https://other.example/'));
+      return { kind: 'page', title: '題', description: null, image: null };
+    },
+  };
+  await readLinkPages({ ...s.deps, reader });
+  expect(allowed).toEqual([false, true]);
 });
