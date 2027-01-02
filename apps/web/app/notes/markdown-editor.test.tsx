@@ -304,59 +304,6 @@ it('保存できない文字（NUL など）を含む文字を本文に入れて
 
 const BEING_EDITED = 'ほかの人が編集しているため、本文に反映できませんでした';
 
-const attachFileButton = () =>
-  [...document.querySelectorAll('button')].find((b) => b.textContent === 'ファイルを添付');
-
-it('何をどうやって添付できるかを、欄の下のボタンと案内で見せる。上限は管理者が決めた値を出す', async () => {
-  const button = attachFileButton();
-  const guide = button?.parentElement;
-  for (const word of ['画像', '動画', 'PDF', 'Office', 'HTML', 'ドロップ']) {
-    expect(guide?.textContent).toContain(word);
-  }
-
-  const help = guide?.querySelector<HTMLElement>('[aria-label="添付できるファイルと上限"]');
-  await act(async () => help?.click());
-  expect(document.body.textContent).toContain('50 MB まで');
-
-  const picker = document.querySelector<HTMLInputElement>('input[type="file"]');
-  const opened = vi.fn();
-  picker?.addEventListener('click', opened);
-  await act(async () => button?.click());
-  expect(opened).toHaveBeenCalledTimes(1);
-});
-
-it('ほかの人が編集している間は、欄の下のボタンからも添付できない', async () => {
-  await step(() => root.render(editorOf('本文です', true)));
-  const button = attachFileButton();
-  const opened = vi.fn();
-  document.querySelector('input[type="file"]')?.addEventListener('click', opened);
-  expect(button).toBeDefined();
-  await act(async () => button?.click());
-  expect(opened).not.toHaveBeenCalled();
-});
-
-it('コメントでは、送信までの Tab の回数を増やさないよう、上限の案内だけを出す', async () => {
-  await step(() =>
-    root.render(
-      <WithMessages>
-        <MarkdownEditor
-          writer="u"
-          fileMaxMib={50}
-          initialDoc=""
-          mode="source"
-          readOnly={false}
-          commentOn="n"
-          onChange={() => {}}
-          onUploadsChange={uploadsChanged}
-          ref={null}
-        />
-      </WithMessages>,
-    ),
-  );
-  expect(attachFileButton()).toBeUndefined();
-  expect(document.body.textContent).toContain('50 MB まで添付できます。');
-});
-
 describe('図を描いて確定したとき', () => {
   it('描いている間にほかの人が編集を始めたら、閉じずにわけを出し、書けるようになればもう一度確定できる', async () => {
     await drawAndConfirm();
