@@ -159,7 +159,8 @@ function blurArea(context: CanvasRenderingContext2D, image: Size, area: Area): v
   const averages = document.createElement('canvas');
   averages.width = columns;
   averages.height = rows;
-  const small = averages.getContext('2d');
+  // 描く先と同じく、読みやすい置き場にする
+  const small = averages.getContext('2d', { willReadFrequently: true });
   blocks.forEach(({ x, y, width, height }, i) => {
     // 小さな canvas を作れなくても、元の画素は下で消えて残らない
     if (small === null) return;
@@ -171,8 +172,10 @@ function blurArea(context: CanvasRenderingContext2D, image: Size, area: Area): v
   const { x, y, width, height } = area;
   // 透けた色を重ねると元の画素が下に残るので、平均をすべて読んでから消す
   context.clearRect(x, y, width, height);
+  context.save();
   context.imageSmoothingQuality = 'high';
   context.drawImage(averages, x, y, width, height);
+  context.restore();
 }
 
 /**

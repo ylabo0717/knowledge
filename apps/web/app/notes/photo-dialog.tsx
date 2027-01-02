@@ -25,7 +25,6 @@ import {
   RedoIcon,
   RotateIcon,
   SquareIcon,
-  Svg,
   TextIcon,
   UndoIcon,
 } from '../../components/ui/icons';
@@ -54,6 +53,7 @@ import {
   type Label,
   LINE_COLORS,
   LINE_WIDTHS,
+  type LineShape,
   type LineStyle,
   labelAt,
   labelBox,
@@ -83,7 +83,7 @@ const TOOLS = [
 ] as const satisfies { tool: ImageTool; icon: unknown }[];
 
 /** 線の色と太さを選べるツール */
-const LINE_TOOLS: ImageTool[] = ['arrow', 'rect', 'ellipse'];
+const LINE_TOOLS: Record<LineShape['tool'], true> = { arrow: true, rect: true, ellipse: true };
 
 const WIDTHS = Object.keys(LINE_WIDTHS) as LineStyle['width'][];
 
@@ -266,7 +266,7 @@ export function PhotoDialog({
               </ToolbarButton>
             </Toolbar>
           )}
-          {!inspect && LINE_TOOLS.includes(tool) && (
+          {!inspect && tool in LINE_TOOLS && (
             <Toolbar wrap aria-label={t('line')}>
               {/* 狭い画面では、太さと色の間で折り返す */}
               <div className="flex gap-0.5">
@@ -291,15 +291,7 @@ export function PhotoDialog({
                     pressed={line.color === color}
                     onPressedChange={() => setLine({ ...line, color })}
                   >
-                    <Svg>
-                      <circle
-                        cx="12"
-                        cy="12"
-                        r="10"
-                        strokeWidth={1}
-                        className={`stroke-muted ${FILLS[color]}`}
-                      />
-                    </Svg>
+                    <CircleIcon strokeWidth={1} className={`stroke-muted ${FILLS[color]}`} />
                   </ToolbarToggle>
                 ))}
               </div>
