@@ -194,6 +194,17 @@ function inDraftState(draft: NoteDraft, state: DraftState): boolean {
   }
 }
 
+/** 版の内容にそろえた下書き */
+const draftOf = (revision: RevisionRow) => ({
+  title: revision.title,
+  tags: [...revision.tags],
+  emoji: revision.emoji,
+  aiGenerated: revision.aiGenerated,
+  body: revision.body,
+  relations: structuredClone(revision.relations),
+  lastEditedByType: revision.authorType,
+});
+
 /**
  * メモリーに持つノート。テストや手元の試行で使う。
  * 1 つのプロセスの中で、decide の前後に await を挟まないので、読み直しから書き込みまでがほかの操作と混ざらない
@@ -948,6 +959,9 @@ export class MemoryNoteRepository implements NoteRepository {
           editing: row.session !== null,
           latestRevision: latest.number,
           revisionBefore: before?.number ?? null,
+          beforeMoved:
+            latest.number - (before?.number ?? 0) >
+            row.revisions.filter((r) => r.number > (before?.number ?? 0)).length,
           restoredSince: row.revisions.some(
             (r) => !byToken(r) && r.trigger === 'restore' && r.number > last.number,
           ),
@@ -1328,7 +1342,8 @@ export class MemoryNoteRepository implements NoteRepository {
         });
       }
     }
-    for (const row of shared) {
+    for (const handed of shared) {
+      const row = this.leaveUnpublished(handed, toId, at);
       this.rows.set(row.id, {
         ...row,
         ownerId: toId,
@@ -1350,6 +1365,80 @@ export class MemoryNoteRepository implements NoteRepository {
       });
     }
     return shared.length;
+  }
+
+  /** PostgreSQL の実装の leaveUnpublished と同じ。まだ見せていないものを前の持ち主の未公開のノートに移し、残りを返す */
+  private leaveUnpublished(row: NoteRow, toId: string, at: Date): NoteRow {
+    const { published, revisions } = row;
+    if (published === null || row.coEditorIds.includes(toId)) return row;
+    const isSeen = (r: RevisionRow) => r.id === published.revision.id || r.shared !== null;
+    const unseen = revisions.filter((r) => !isSeen(r));
+    const changed = !sameContent(row, published.revision);
+    if (!changed) this.dropUnseen(row);
+    const last = unseen.at(-1);
+    if (!changed && last === undefined) return { ...row, session: null };
+
+    const id = uuidV7Ids.newId();
+    const inheritedWriterIds = [...row.inheritedWriterIds, ...revisions.map((r) => r.authorId)];
+    this.lastNumber += 1;
+    this.rows.set(id, {
+      ...row,
+      ...(!changed && last && draftOf(last)),
+      id,
+      number: this.lastNumber,
+      originalOwnerId: row.ownerId,
+      dailyDate: null,
+      trashedDailyDate: undefined,
+      visibility: changed ? row.visibility : 'private',
+      readerIds: changed ? [...row.readerIds] : [],
+      coEditorIds: changed ? [...row.coEditorIds] : [],
+      session: changed ? row.session : null,
+      revisions: unseen,
+      attachmentWriters: [...row.attachmentWriters],
+      inheritedWriterIds,
+      published: null,
+      lastFeedAt: null,
+      audienceWidenedAt: null,
+      pinned: false,
+      hiddenRelationIds: [],
+      ...NOT_OUTDATED,
+      trashGeneration: 0,
+      idempotency: null,
+    });
+    if (changed) {
+      for (const suggestion of this.users.suggestions) {
+        if (suggestion.noteId === row.id && suggestion.sender.kind !== 'reader') {
+          suggestion.noteId = id;
+        }
+      }
+      for (const { review } of this.users.reviews) {
+        if (review.noteId === row.id) review.noteId = id;
+      }
+    }
+    return {
+      ...row,
+      ...(changed && {
+        ...draftOf(published.revision),
+        version: row.version + 1,
+        updatedAt: at,
+      }),
+      session: null,
+      revisions: revisions.filter(isSeen),
+      inheritedWriterIds,
+    };
+  }
+
+  /** PostgreSQL の実装の dropDraftSuggestions と dropUnseenReviews と同じ */
+  private dropUnseen({ id, body }: NoteRow): void {
+    const { suggestions, reviews } = this.users;
+    const keptSuggestions = suggestions.filter(
+      ({ noteId, sender }) => noteId !== id || sender.kind === 'reader',
+    );
+    suggestions.splice(0, Infinity, ...keptSuggestions);
+    const keptReviews = reviews.filter(
+      (r) => r.review.noteId !== id || r.body === null || r.body === body,
+    );
+    reviews.splice(0, Infinity, ...keptReviews);
   }
 
   async listTrash(ownerId: string): Promise<TrashedNote[]> {

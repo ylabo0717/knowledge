@@ -622,7 +622,18 @@ describe('管理（/admin）', () => {
         visibility: 'public',
       });
       expect(await (await s.request('/me/notes', alice)).json()).toMatchObject({
-        notes: [{ id, inherited: true, hasUnpublishedChanges: true }],
+        notes: [{ id, inherited: true, hasUnpublishedChanges: false }],
+      });
+      // 引き継ぐ前に読めなかった変更は、自分に引き継いでも読めない。元の持ち主は、有効に戻れば続きを書ける
+      expect(await (await s.request(`/notes/${id}/draft`, alice)).json()).toMatchObject({
+        markdown: '本文',
+      });
+      await s.userAction('enable', owner, admin.cookie);
+      const kept = (await (await s.request('/me/notes', bob)).json()).notes.find(
+        (note: { visibility: string }) => note.visibility === 'public',
+      );
+      expect(await (await s.request(`/notes/${kept?.id}/draft`, bob)).json()).toMatchObject({
+        markdown: '未公開の変更',
       });
     });
 

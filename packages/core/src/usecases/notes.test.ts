@@ -4299,6 +4299,7 @@ describe('版の履歴と復元', () => {
               editing: false,
               latestRevision: count,
               revisionBefore: null,
+              beforeMoved: false,
               restoredSince: false,
               draftAsBefore: false,
               publishedRevision: saved,

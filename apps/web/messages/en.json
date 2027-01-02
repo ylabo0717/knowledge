@@ -3025,7 +3025,7 @@
           "list": "Shares names, usernames, email addresses, roles, and last login times with the requester.",
           "reject": "They won't be able to log in with this email address, and they won't be notified. You can enable the account later. This change is recorded in the audit log.",
           "revokeAccess": "They'll be logged out on every device, and all API tokens they've created will stop working. Any SSO account they linked later will be unlinked. This can't be undone. They won't be notified. This change is recorded in the audit log.",
-          "transferNotes": "The new owner can edit the notes, change who can view them, and see drafts and revision history. No one is notified. You can't undo this all at once. This change is recorded in the audit log.",
+          "transferNotes": "The new owner can edit the notes and change who can view them. Unless the new owner is a co-editor, unpublished changes and past versions that were never shown to others stay with the original owner. No one is notified. You can't undo this all at once. This change is recorded in the audit log.",
           "transferPreview": "Shares note numbers and titles, and book titles, with the requester. Titles of notes with limited access aren't shared.",
           "update": "Admins can view other people's private notes and notes shown only to specific people, and change other people's roles. This change is recorded in the audit log."
         },
@@ -3540,7 +3540,7 @@
     "open": "Transfer notes",
     "label": "Transfer {displayName} (@{handle})'s notes",
     "title": "Who should be the new owner of {displayName} (@{handle})'s notes?",
-    "description": "Select the items to transfer. Selecting a book does not select its chapters. Private, unpublished and trashed notes and private books are excluded. The new owner can edit notes, change who can read them and see drafts and version history. They won’t be notified. You can’t undo the transfer all at once. Changes appear in the audit log.",
+    "description": "Select the items to transfer. Selecting a book does not select its chapters. Private, unpublished and trashed notes and private books are excluded. The new owner can edit notes and change who can read them. Unless the new owner is a co-editor, unpublished changes and past versions that were never shown to others stay with the original owner. The new owner won’t be notified. You can’t undo the transfer all at once. Changes appear in the audit log.",
     "recipient": "New owner",
     "placeholder": "Search for the new owner by name or username",
     "chooseMe": "Choose myself",

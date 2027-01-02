@@ -42,7 +42,8 @@ type TokenWriteDeps = {
 };
 
 function actionFor(note: TokenWrittenNote): TokenWriteAction {
-  if (note.editing || note.revisionBefore === note.latestRevision) return 'keep';
+  if (note.editing || note.beforeMoved || note.revisionBefore === note.latestRevision)
+    return 'keep';
   if (note.revisionBefore === null && note.createdByType === 'agent') return 'trash';
   return note.draftAsBefore ? 'republish' : 'restore';
 }
