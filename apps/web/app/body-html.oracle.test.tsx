@@ -66,7 +66,7 @@ oracleProperty({
   owns: ['app/body-html.tsx#BodyHtml', 'lib/body-scroll-areas.ts#watchScrollAreas'],
   law: {
     statement:
-      '本文をどの順で差し替え、幅を変え、横に送っても、いま出ている本文の、幅に収まらない表・コード・数式・図だけが、Tab で止まり、名前と、続きのある側を持つ。表の説明は続きのある向きを伝える',
+      '本文をどの順で差し替え、幅を変え、横に送っても、いま出ている本文の、幅に収まらない表・コード・数式・図だけが、Tab で止まり、名前と、続きのある側を持つ。表の説明は続きのある向きを伝え、項目名のそろった細い先頭列は固定する。差し替えた前の本文は見張らない',
     authority: 'issue #564 の完了条件',
     limits:
       '本文 3 通り・幅 3 通り・送る位置 3 通りを 3 手まで。本当の幅と、矢印キーで送る動きはブラウザーに任せ、全ページの巡回で確かめる',
@@ -89,17 +89,21 @@ oracleProperty({
     }
     const sides = { 先頭へ: 'end', 途中へ: 'start end', 末尾へ: 'start' }[at];
     const direction = { 先頭へ: '右', 途中へ: '左右', 末尾へ: '左' }[at];
-    return (BODIES[body] ?? []).map((area) => {
+    const shown = BODIES[body] ?? [];
+    const 領域 = shown.map((area) => {
       const { name, role, width: content } = AREAS[area];
-      if (content <= width) return { Tab: false, 名前: null, 役割: null, 続き: null, 説明: null };
+      if (content <= width)
+        return { Tab: false, 名前: null, 役割: null, 続き: null, 説明: null, 固定: false };
       return {
         Tab: true,
         名前: name,
         役割: role,
         続き: sides,
         説明: role === null ? `${direction}にスクロールできます。` : null,
+        固定: role === null,
       };
     });
+    return { 領域, 見張り: shown.length > 0 ? 1 : 0 };
   },
   driver: async (steps, observe) => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -160,9 +164,8 @@ oracleProperty({
           for (const notify of watching) notify();
         } else scrollTo(step);
       }
-      observe(
-        '領域',
-        areas().map((area) => ({
+      observe('本文', {
+        領域: areas().map((area) => ({
           Tab: area.tabIndex === 0,
           名前: area.getAttribute('aria-label'),
           役割: area.getAttribute('role'),
@@ -170,10 +173,12 @@ oracleProperty({
           説明:
             document.getElementById(area.getAttribute('aria-describedby') ?? '')?.textContent ??
             null,
+          固定: area.hasAttribute('data-pin-first'),
         })),
-      );
+        見張り: watching.size,
+      });
     } catch (error) {
-      observe('領域', { 例外: String(error) });
+      observe('本文', { 例外: String(error) });
     } finally {
       await act(async () => root.unmount());
       host.remove();
@@ -184,7 +189,7 @@ oracleProperty({
     }
   },
   check: (_, trace, expected) =>
-    differs('領域', '収まらない領域だけに印が付く', trace[0]?.value, expected) ?? pass,
+    differs('本文', '収まらない領域だけに印が付く', trace[0]?.value, expected) ?? pass,
   calibrations: [
     {
       name: '差し替えた本文に印を付け忘れる',
@@ -193,7 +198,17 @@ oracleProperty({
       corrupt: (trace) =>
         trace.map((o) => ({
           ...o,
-          value: [1, 2].map(() => ({ Tab: false, 名前: null, 役割: null, 続き: null, 説明: null })),
+          value: {
+            領域: [1, 2].map(() => ({
+              Tab: false,
+              名前: null,
+              役割: null,
+              続き: null,
+              説明: null,
+              固定: false,
+            })),
+            見張り: 1,
+          },
         })),
     },
   ],
