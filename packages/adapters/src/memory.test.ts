@@ -288,9 +288,9 @@ describeCommentRepository('memory', async () => {
     author: insertOwner(users),
     other: insertOwner(users),
     retired: {
-      id: users.insert({ handle: h, displayName: '退職 太郎', disabled: true }),
+      id: users.insert({ handle: h, displayName: '佐藤 太郎', disabled: true }),
       handle: h,
-      displayName: '退職 太郎',
+      displayName: '佐藤 太郎',
       disabled: true,
     },
   };

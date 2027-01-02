@@ -116,7 +116,7 @@ export interface NoteOwner {
   id: string;
   handle: string;
   displayName: string;
-  /** 退職などでアカウントが無効になった人 */
+  /** 利用の終了などでアカウントが無効になった人 */
   disabled: boolean;
 }
 

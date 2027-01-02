@@ -190,7 +190,7 @@ const mailWords = {
   ja: {
     untitled: '無題',
     /** 無効になった人の名前の代わり */
-    formerMember: '退職者',
+    formerUser: '利用を終了したユーザー',
     title: (text: string) => `「${text}」`,
     actor: (name: string, byAgent: boolean) => `${name}さん${byAgent ? '（AI）' : ''}`,
     /** リンクされたノートの題（1 つのとき）か、件数 */
@@ -203,7 +203,7 @@ const mailWords = {
   },
   en: {
     untitled: 'Untitled',
-    formerMember: 'Former employee',
+    formerUser: 'Former user',
     title: (text: string) => `“${text}”`,
     actor: (name: string, byAgent: boolean) => (byAgent ? `${name} (AI)` : name),
     linked: (linked: string | number) =>
@@ -238,7 +238,7 @@ export function notificationMail(
           templates,
         );
   }
-  const actorName = content.actorName ?? words.formerMember;
+  const actorName = content.actorName ?? words.formerUser;
   if (!('actorType' in content)) {
     const values = { ...common, actor: words.actor(actorName, false) };
     return renderMail(content.kind, locale, values, templates);

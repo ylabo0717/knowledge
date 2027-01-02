@@ -377,7 +377,7 @@ async function startSession(
   const existing = await deps.users.findByEmail(email);
   if (await isDisabledAccount(deps, email, existing)) return { kind: 'disabled' };
   // 知らせてから作る。だれにも知らせられなければ作らないので、次の試行でまた知らせる。
-  // 送れない管理者のアドレス（退職者など）が 1 つあっても止まらないよう、1 人にでも届けば作る。
+  // 送れない管理者のアドレス（利用を終了した人など）が 1 つあっても止まらないよう、1 人にでも届けば作る。
   // 有効な管理者がいなければ知らせずに作る（止めるとだれも登録できない。管理者は一覧で承認できる）
   if (mustWait && existing === null) {
     const [admins, templates] = await Promise.all([

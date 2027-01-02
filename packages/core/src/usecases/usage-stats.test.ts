@@ -448,7 +448,7 @@ describe('getUsageDistribution', () => {
         total('p0', 9, 200),
         total('p1', 9, 100),
         total('p2', 9, 100),
-        total('退職した人', 9, 999),
+        total('利用を終了した人', 9, 999),
       ],
     });
     // 11 人の 1 割は、切り上げて 2 人

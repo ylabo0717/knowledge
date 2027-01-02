@@ -635,7 +635,7 @@ describe('GET /openapi.json の文書どおりに送る', () => {
     const disabled = {
       id: 'u-left',
       handle: 'left',
-      displayName: '退職者',
+      displayName: '利用を終了したユーザー',
       disabled: true,
       email: null,
       introduction: null,

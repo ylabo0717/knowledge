@@ -30,9 +30,11 @@ describe('ノートの表示', () => {
     expect(displayTitle('設計メモ')).toBe('設計メモ');
   });
 
-  it('無効になったアカウントの人は「退職者」', () => {
+  it('無効になったアカウントの人は「利用を終了したユーザー」', () => {
     expect(authorName({ displayName: '佐藤 アリス', disabled: false })).toBe('佐藤 アリス');
-    expect(authorName({ displayName: '佐藤 アリス', disabled: true })).toBe('退職者');
+    expect(authorName({ displayName: '佐藤 アリス', disabled: true })).toBe(
+      '利用を終了したユーザー',
+    );
   });
 
   it('日時は日本時間で出す', () => {
@@ -41,9 +43,7 @@ describe('ノートの表示', () => {
 
   it('英語では英語の言葉と日時の書き方にする', () => {
     expect(english.displayTitle('')).toBe('Untitled');
-    expect(english.authorName({ displayName: '佐藤 アリス', disabled: true })).toBe(
-      'Former employee',
-    );
+    expect(english.authorName({ displayName: '佐藤 アリス', disabled: true })).toBe('Former user');
     expect(english.formatDateTime('2026-11-27T01:05:00Z')).toBe('Nov 27, 2026, 10:05 AM JST');
   });
 
@@ -465,7 +465,7 @@ describe('ノートの表示', () => {
     expect(commentAiLabel({ authorType: 'human' }, wordsIn('Comments'))).toBeNull();
   });
 
-  it('いいねとコメントの案内は、書いた人が無効（退職者）なら知らせるとは書かない（無効な人には通知しない）', () => {
+  it('いいねとコメントの案内は、書いた人が無効なら知らせるとは書かない（無効な人には通知しない）', () => {
     expect(likeHint({ disabled: false }, false, wordsIn('ReachHints'))).toEqual({
       short: '書いた人に通知されます',
       full: '参考になったら押してください。書いた人に通知され、数は全員に見えます（押した人の名前は表示されません）。',

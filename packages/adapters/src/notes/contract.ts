@@ -323,7 +323,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
 
       it('公開したことのある公開ノートと指定した人だけのノートを引き継ぐ。非公開・未公開・ゴミ箱・ほかの人のノートは残す', async () => {
         const f = await create();
-        const left = await f.addUser({ displayName: '退職した人', disabled: true });
+        const left = await f.addUser({ displayName: '利用を終了した人', disabled: true });
         const mine = { ownerId: left.id };
         const [open, restricted, hidden, trashed, others] = [
           await published(f, mine),
@@ -371,7 +371,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
 
       it('選んだノートだけを別々の後任に移し、重複、対象外、移管済みを含む要求は丸ごと断る', async () => {
         const f = await create();
-        const left = await f.addUser({ displayName: '退職者', disabled: true });
+        const left = await f.addUser({ displayName: '利用を終了したユーザー', disabled: true });
         const first = await published(f, { ownerId: left.id });
         const second = await published(f, { ownerId: left.id });
         const secret = await published(f, { ownerId: left.id });
@@ -423,7 +423,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
 
       it('本だけを選んで移す。選ばなかった本も章のノートも元の人に残る', async () => {
         const f = await create();
-        const left = await f.addUser({ displayName: '退職者', disabled: true });
+        const left = await f.addUser({ displayName: '利用を終了したユーザー', disabled: true });
         const open = await published(f, { ownerId: left.id });
         const one = crypto.randomUUID();
         const two = crypto.randomUUID();
@@ -472,7 +472,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
 
       it('確認した件数が一致したときだけ本も移し、引き継ぐ人が読めない章の ID と見出しを渡さない', async () => {
         const f = await create();
-        const left = await f.addUser({ displayName: '退職した人', disabled: true });
+        const left = await f.addUser({ displayName: '利用を終了した人', disabled: true });
         const open = await published(f, { ownerId: left.id });
         const hidden = await published(f, { ownerId: left.id });
         const restricted = await published(f);
@@ -757,7 +757,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
 
       it('前の持ち主が書き入れたファイルは、引き継いだあとも読める', async () => {
         const f = await create();
-        const left = await f.addUser({ displayName: '退職した人', disabled: true });
+        const left = await f.addUser({ displayName: '利用を終了した人', disabled: true });
         const file = crypto.randomUUID();
         await published(f, { ownerId: left.id, body: `![](/files/${file}/zu.png)` });
         expect(await transfer(f, left.id)).toBe(1);
@@ -767,7 +767,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
 
       it('引き継いだだけでは、そのあとに使い始めた人の未読に入らない', async () => {
         const f = await create();
-        const left = await f.addUser({ displayName: '退職した人', disabled: true });
+        const left = await f.addUser({ displayName: '利用を終了した人', disabled: true });
         await published(f, { ownerId: left.id }, { at });
         expect(await transfer(f, left.id)).toBe(1);
         const handed = { readableBy: f.owner.id, publishedOnly: true, ownerHandle: f.other.handle };
@@ -778,7 +778,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
 
       it('引き継いだ今日のメモは、引き継ぎ先の同じ日のメモと重ならない', async () => {
         const f = await create();
-        const left = await f.addUser({ displayName: '退職した人', disabled: true });
+        const left = await f.addUser({ displayName: '利用を終了した人', disabled: true });
         const dailyDate = '2026-11-26';
         await published(f, { ownerId: left.id, dailyDate });
         const own = await published(f, { ownerId: f.other.id, dailyDate });
@@ -794,7 +794,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
 
       it('作成の要求の Idempotency-Key は引き継がない。引き継いだ人の同じ key と重ならない', async () => {
         const f = await create();
-        const left = await f.addUser({ displayName: '退職した人', disabled: true });
+        const left = await f.addUser({ displayName: '利用を終了した人', disabled: true });
         const idempotency = { key: 'k', fingerprint: 'x' };
         await published(f, { ownerId: left.id, idempotency });
         await published(f, { ownerId: f.other.id, idempotency });
@@ -803,7 +803,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
 
       it('無効でない人のノートと、無効な人への引き継ぎと、管理者でない人の操作は断り、何も変えない', async () => {
         const f = await create();
-        const left = await f.addUser({ displayName: '退職した人', disabled: true });
+        const left = await f.addUser({ displayName: '利用を終了した人', disabled: true });
         const gone = await f.addUser({ displayName: 'もう 1 人', disabled: true });
         const [note, active] = [await published(f, { ownerId: left.id }), await published(f)];
         expect(await transfer(f, f.owner.id)).toBe('owner_not_disabled');
@@ -3589,7 +3589,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
 
       it('ノートを引き継いでも、前の持ち主が外した関係は外したまま', async () => {
         const f = await create();
-        const left = await f.addUser({ displayName: '退職した人', disabled: true });
+        const left = await f.addUser({ displayName: '利用を終了した人', disabled: true });
         const [target, source] = [await published(f, { ownerId: left.id }), await published(f)];
         const relation = relationTo(target.id);
         await relate(f, source.id, [relation]);
