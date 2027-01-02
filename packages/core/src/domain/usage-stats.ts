@@ -1,9 +1,9 @@
 /**
  * 利用の統計の決まり。計測のモジュールのもの。
- * 日はすべて Asia/Tokyo の暦の日（YYYY-MM-DD）で、期間は両端を含む
+ * 日はすべて day.ts の暦の日（YYYY-MM-DD）で、期間は両端を含む
  */
 
-import { shiftDay } from './insights.js';
+import { shiftDay } from './day.js';
 import type { VisitSource } from './usage.js';
 
 /** 推移の単位。週は月曜から、年度は 4 月から */

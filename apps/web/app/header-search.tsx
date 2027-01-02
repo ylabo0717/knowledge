@@ -49,7 +49,7 @@ import { Highlighted } from './highlighted';
 import { newNoteMove } from './new-note-link';
 import { OutdatedMark } from './outdated-mark';
 import { useSettledMove } from './settled-link';
-import { TodayDate, todayNoteMove } from './today-note-link';
+import { TodayDate, useTodayNoteMove } from './today-note-link';
 import { UserAvatar } from './user-avatar';
 
 /** 最近読んだノートを出す数 */
@@ -69,7 +69,7 @@ export function HeaderSearch() {
   const [open, setOpen] = useState(false);
   // 保存できず移らなかったわけは、ダイアログを閉じたあとも出すので、中身の外に置く
   const write = useSettledMove(newNoteMove);
-  const today = useSettledMove(todayNoteMove);
+  const today = useSettledMove(useTodayNoteMove());
   // 移るのを止めて保存を待つと、選んだあとに閉じる onAction が呼ばれないので、ここで閉じる
   const closing =
     (onClick: SettledClick): SettledClick =>
@@ -131,6 +131,7 @@ function SearchPanel({
   onToday: SettledClick;
 }) {
   const t = useTranslations('HeaderSearch');
+  const { zone } = useNoteWords();
   const [query, setQuery] = useState('');
   const [suggestions, setSuggestions] = useState<Suggestions | null>(null);
   const [recent, setRecent] = useState<Note[] | null>(null);
@@ -241,7 +242,7 @@ function SearchPanel({
                 <CommandLinkItem value="today" href={TODAY_NOTE_PATH} onClick={onToday}>
                   <CalendarIcon />
                   <span>
-                    {t('openToday')} <TodayDate />
+                    {t('openToday', { zone })} <TodayDate />
                   </span>
                 </CommandLinkItem>
               </>

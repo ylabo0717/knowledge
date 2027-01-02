@@ -30,7 +30,15 @@ const logger = getLogger(['api', 'usage']);
 
 type UsageDeps = Pick<
   AppDeps,
-  'usage' | 'settingGroups' | 'secrets' | 'ids' | 'clock' | 'tokens' | 'sessions' | 'loginAttempts'
+  | 'usage'
+  | 'settingGroups'
+  | 'siteSettings'
+  | 'secrets'
+  | 'ids'
+  | 'clock'
+  | 'tokens'
+  | 'sessions'
+  | 'loginAttempts'
 >;
 
 export function usageRouter(deps: AppDeps) {
@@ -50,7 +58,12 @@ export const usageRecordSettingsRouter = (deps: AppDeps) =>
 
 /** 利用の統計。管理者のセッションと usage:read のトークンだけが読める（管理者かどうかは中核が確かめる）。人ごとの数は返さない */
 export function usageStatsRouter(deps: AppDeps) {
-  const stats = { stats: deps.usageStats, clock: deps.clock, notes: deps.notes };
+  const stats = {
+    stats: deps.usageStats,
+    siteSettings: deps.siteSettings,
+    clock: deps.clock,
+    notes: deps.notes,
+  };
   return {
     metrics: os.usage.metrics
       .use(signedIn(deps))
@@ -135,7 +148,7 @@ export function usageStatsRouter(deps: AppDeps) {
  * 検索した言葉とだれかが入る）。id は画面が作ったもので、API が自分で記録するときは省く
  */
 export async function noteUsage(
-  deps: Pick<UsageDeps, 'usage' | 'settingGroups' | 'secrets' | 'ids' | 'clock'>,
+  deps: Pick<UsageDeps, 'usage' | 'settingGroups' | 'siteSettings' | 'secrets' | 'ids' | 'clock'>,
   event: { userId: string | null; channel: UsageChannel; action: UsageAction },
   id: string = deps.ids.newId(),
 ): Promise<void> {

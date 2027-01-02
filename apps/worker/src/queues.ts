@@ -23,9 +23,8 @@ export const QUEUES = {
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
 
 interface QueueRule {
-  /** 定期実行の時刻（cron）。tz がなければ UTC */
+  /** 定期実行の時刻（cron、UTC） */
   cron: string;
-  tz?: string;
   /**
    * 重ねて動かさないか。埋め込みの作成と Office ファイルの変換は、待つあいだに次の定期実行が来ても推論や変換のサーバーを混ませないため、
    * 通知のメールと週次のお知らせは、同じメールを 2 通送らないため。中身の読み取りと変換は、ファイルごとの失敗を 1 回の定期実行に 1 回だけ数えるため
@@ -56,7 +55,7 @@ const RULES: Record<QueueName, QueueRule> = {
   // ノートにもコメントにも「このサイトについて」にも、残っている画像の編集のもとにも使われないまま 24 時間たった添付を消す。
   // 使われなくなったことにも毎時気づくので、消えるまでは 24〜25 時間ほど。実体は次の storage.cleanup が消す
   [QUEUES.deleteUnusedAttachments]: { cron: '0 * * * *' },
-  // 日本時間の昨日と今日の閲覧を集計し直す。
+  // 昨日と今日の閲覧を集計し直す。
   // ノートごとの読者数と AI 参照回数は、この集計が成功すると更新される
   [QUEUES.rollupViews]: { cron: '*/10 * * * *' },
   // 使った人の日ごとの記録を作り直す。管理者の画面の数は、使ってから最長で 10 分遅れる
@@ -72,8 +71,8 @@ const RULES: Record<QueueName, QueueRule> = {
   // 反応からメールまでは最長で 1 分ほど。いいねだけは、まとめるために待つ（core の LIKE_MAIL_WAIT_MS）ので、30 分ほどかかる
   [QUEUES.sendNotifications]: { cron: '* * * * *', oneAtATime: true },
   // 先週、自分のノートが何人に読まれたかをメールで送る。月曜の 9 時から、残りと送れなかった人へ 1 分ごとに送る。
-  // 送る時間かどうかは中核（weeklyMailPeriod）が確かめる
-  [QUEUES.sendWeeklyMails]: { cron: '* 9-23 * * 1', tz: 'Asia/Tokyo', oneAtATime: true },
+  // 時間帯は全体設定で変わるので、どの地域の月曜も入る日曜から火曜（UTC）に動かし、送る時間かどうかは中核（weeklyMailPeriod）が確かめる
+  [QUEUES.sendWeeklyMails]: { cron: '* * * * 0-2', oneAtATime: true },
 };
 
 /** すべてのキューを作り、ジョブの中身を登録して、定期実行を始める。動いているジョブの名前を running に入れる */
@@ -83,7 +82,7 @@ export async function registerQueues(
   running = new Set<string>(),
 ): Promise<void> {
   for (const name of Object.values(QUEUES)) {
-    const { cron, tz, oneAtATime } = RULES[name];
+    const { cron, oneAtATime } = RULES[name];
     const run = async () => {
       running.add(name);
       try {
@@ -93,6 +92,6 @@ export async function registerQueues(
       }
     };
     await registerJob(boss, name, run, oneAtATime ? ONE_AT_A_TIME : {});
-    await boss.schedule(name, cron, null, { tz });
+    await boss.schedule(name, cron);
   }
 }

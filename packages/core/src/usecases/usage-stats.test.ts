@@ -3,6 +3,7 @@ import type { Viewer } from '../domain/note.js';
 import { type TagNameCount, tagKey, tagOf } from '../domain/tag.js';
 import { type DayRange, inBin } from '../domain/usage-stats.js';
 import type { ActiveDay, Registration, UsageStatsRepository } from '../ports/index.js';
+import { memorySiteSettings } from './memory-site-settings.js';
 import {
   getUsageDistribution,
   getUsageRetention,
@@ -53,7 +54,12 @@ function setup(answers: Partial<UsageStatsRepository> = {}, tags: TagNameCount[]
     firstVisitDay: unused,
     ...answers,
   };
-  return { stats, clock: { now: () => now }, notes: { countTags: async () => tags } };
+  return {
+    stats,
+    siteSettings: memorySiteSettings(),
+    clock: { now: () => now },
+    notes: { countTags: async () => tags },
+  };
 }
 
 const joined = (userId: string, day: string, disabled = false): Registration => ({

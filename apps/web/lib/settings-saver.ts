@@ -12,6 +12,7 @@ export type SettingsSaved<S> =
 
 /** 全体設定を、比べられる 1 つの文字列にする */
 export const settingsKey = ({
+  timeZone,
   defaultEditorMode,
   searchParaphrases,
   fileMaxMib,
@@ -21,6 +22,7 @@ export const settingsKey = ({
   linkCardExcludedHosts,
 }: SiteSettings) =>
   JSON.stringify([
+    timeZone,
     defaultEditorMode,
     searchParaphrases,
     fileMaxMib,

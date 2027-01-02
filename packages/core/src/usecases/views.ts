@@ -1,23 +1,23 @@
 import { accessOf, type Note, type SessionViewer, type Viewer } from '../domain/note.js';
-import { type ApiEntry, countsAsView, tokyoDay, type ViewChannel } from '../domain/view.js';
-import type { Clock, NoteRepository, NoteViewRepository } from '../ports/index.js';
+import { type ApiEntry, countsAsView, type ViewChannel } from '../domain/view.js';
+import type { NoteRepository, NoteViewRepository } from '../ports/index.js';
 import { getNote } from './notes.js';
+import { type SiteDayDeps, siteToday } from './site-day.js';
 
 /**
  * 閲覧の記録が使う接続口。閲覧は読むたびに起きて書き込みよりずっと多く、更新のイベントの配信を待たせるので、イベントを通さず、
  * 計測のモジュールが要求を受けたときに自分のテーブルへ直接書く。ノートを読めるかは、ノートのモジュールの公開している口で確かめる
  */
-export interface ViewDeps {
+export interface ViewDeps extends SiteDayDeps {
   views: NoteViewRepository;
   notes: NoteRepository;
-  clock: Clock;
 }
 
 export type RecordViewResult = { kind: 'ok' } | { kind: 'not_found' };
 
 /** viewer が note を読んだことを channel の経路で記録する。数えない読み方（自分のノート、非公開ノート）なら何もしない */
 async function record(
-  deps: Pick<ViewDeps, 'views' | 'clock'>,
+  deps: Omit<ViewDeps, 'notes'>,
   viewer: Viewer,
   note: Note,
   channel: ViewChannel,
@@ -27,7 +27,7 @@ async function record(
     noteId: note.id,
     ownerId: note.owner.id,
     viewerId: viewer.userId,
-    day: tokyoDay(deps.clock.now()),
+    day: (await siteToday(deps)).today,
     ...channel,
   });
 }
@@ -57,7 +57,7 @@ export async function recordView(
  * AI などが取得しただけで本人は読んでいないので、既読にはしない
  */
 export async function recordNoteRead(
-  deps: Pick<ViewDeps, 'views' | 'clock'>,
+  deps: Omit<ViewDeps, 'notes'>,
   viewer: Viewer,
   note: Note,
   entry: ApiEntry,

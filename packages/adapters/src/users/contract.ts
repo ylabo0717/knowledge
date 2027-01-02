@@ -1223,6 +1223,7 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         showProfileEmail: false,
         linkCards: true,
         linkCardExcludedHosts: [],
+        timeZone: 'Asia/Tokyo',
       };
       expect(await f.siteSettings.update(first, first, { ...audit, detail: 'x' })).toBe(false);
       expect(await f.siteSettings.get()).toBeNull();
@@ -1237,6 +1238,7 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         showProfileEmail: true,
         linkCards: false,
         linkCardExcludedHosts: ['b.example', 'a.example'],
+        timeZone: 'America/New_York',
       };
       expect(await f.siteSettings.update(second, first, { ...audit, detail: 'b' })).toBe(true);
       expect(await f.siteSettings.get()).toEqual(second);
@@ -1250,6 +1252,7 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         { ...second, uploadQuotaGib: 10 },
         { ...second, uploadQuotaGib: null },
         { ...second, linkCards: true },
+        { ...second, timeZone: 'Asia/Tokyo' },
         { ...second, linkCardExcludedHosts: ['a.example', 'b.example'] },
       ]) {
         expect(await f.siteSettings.update(first, stale, { ...audit, detail: 'x' })).toBe(false);

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { getLocale, getTranslations } from 'next-intl/server';
+import { getLocale, getTimeZone, getTranslations } from 'next-intl/server';
 import { type ReactNode, Suspense } from 'react';
 import {
   ArrowRightIcon,
@@ -127,7 +127,9 @@ async function Insights(searchParams: SearchParams) {
   const months = monthRows(insights.months, tMonth, locale);
   const reviewYear = announcedYear(insights.contributionPeriod.to);
   // 上で知らせている年は、草の下の並びにくり返さない
-  const years = writtenYears(insights.notes).filter((year) => Number(year) !== reviewYear);
+  const years = writtenYears(insights.notes, await getTimeZone()).filter(
+    (year) => Number(year) !== reviewYear,
+  );
   return (
     <>
       {reviewYear !== null && insights.notes.length > 0 && (

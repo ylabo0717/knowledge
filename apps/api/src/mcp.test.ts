@@ -1753,6 +1753,7 @@ describe('MCP（/mcp）', () => {
         showProfileEmail: false,
         linkCards: true,
         linkCardExcludedHosts: [],
+        timeZone: 'Asia/Tokyo',
       },
       null,
       {

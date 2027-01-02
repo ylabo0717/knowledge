@@ -3,6 +3,7 @@ import type { Viewer } from '../domain/note.js';
 import { type TagNameCount, tagKey, tagOf } from '../domain/tag.js';
 import type { DayRange } from '../domain/usage-stats.js';
 import type { ContentSummary, UsageStatsRepository } from '../ports/index.js';
+import { memorySiteSettings } from './memory-site-settings.js';
 import { getUsageContent } from './usage-content.js';
 
 /** 日本時間の 2026-12-22（火）の 0 時 30 分。UTC ではまだ 21 日 */
@@ -36,6 +37,7 @@ const setup = () => {
           to: '2026-12-21',
         }),
       } as UsageStatsRepository,
+      siteSettings: memorySiteSettings(),
       clock: { now: () => now },
       notes: { countTags: async (): Promise<TagNameCount[]> => [{ ...tagOf('LLM'), count: 3 }] },
     },

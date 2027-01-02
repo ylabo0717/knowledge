@@ -608,6 +608,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     showProfileEmail: false,
     linkCards: true,
     linkCardExcludedHosts: ['blocked.example'],
+    timeZone: 'Asia/Tokyo',
     base: await call(alice.headers, 'GET /admin/settings'),
   });
   const loginSettings = await call(alice.headers, 'PATCH /admin/settings/login', {
@@ -781,6 +782,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     showProfileEmail: false,
     linkCards: true,
     linkCardExcludedHosts: ['blocked.example'],
+    timeZone: 'Asia/Tokyo',
     // いまの全体設定
     base: settings,
     file,

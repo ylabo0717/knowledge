@@ -276,6 +276,7 @@ const BODIES: Record<string, Record<string, unknown>> = {
     showProfileEmail: false,
     linkCards: true,
     linkCardExcludedHosts: [],
+    timeZone: 'Asia/Tokyo',
     base: {
       defaultEditorMode: 'live',
       searchParaphrases: [],
@@ -284,6 +285,7 @@ const BODIES: Record<string, Record<string, unknown>> = {
       showProfileEmail: false,
       linkCards: true,
       linkCardExcludedHosts: [],
+      timeZone: 'Asia/Tokyo',
     },
   },
   'PATCH /admin/settings/login': {

@@ -1,4 +1,4 @@
-import { shiftDay } from '../domain/insights.js';
+import { shiftDay } from '../domain/day.js';
 import type { Viewer } from '../domain/note.js';
 import { type TagKey, tagKeyText } from '../domain/tag.js';
 import { type DayRange, daysIn, lastDays } from '../domain/usage-stats.js';
@@ -33,7 +33,7 @@ export async function getUsageContent(
   query: ItemsQuery & { compare?: boolean },
 ): Promise<UsageContent | 'forbidden'> {
   if (!canReadUsage(viewer)) return 'forbidden';
-  const range = rangeOf(query, deps.clock);
+  const range = await rangeOf(query, deps);
   const [{ tags, ...content }, previous, names] = await Promise.all([
     deps.stats.content(range, query.limit),
     query.compare ? previousContent(deps, range, query.limit) : null,

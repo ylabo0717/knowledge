@@ -3,6 +3,7 @@ import type { Locale } from 'next-intl';
 import type { Words } from '../i18n/words';
 import type { Introduction } from './api';
 import { inputErrorText } from './input-error';
+import { dateFormat } from './site-time';
 
 /** 設定の自己紹介の欄の文字。最近の興味は 1 つの欄に「、」（英語の画面では , ）でつないで書く */
 export interface IntroductionText {
@@ -42,9 +43,5 @@ export function introductionFromText(
 }
 
 /** 最近の興味を最後に変えた月（「2026年12月」） */
-export const interestsMonth = (iso: string, locale: Locale): string =>
-  new Intl.DateTimeFormat(locale, {
-    year: 'numeric',
-    month: 'long',
-    timeZone: 'Asia/Tokyo',
-  }).format(new Date(iso));
+export const interestsMonth = (iso: string, locale: Locale, timeZone: string): string =>
+  dateFormat(locale, timeZone, { year: 'numeric', month: 'long' }).format(new Date(iso));

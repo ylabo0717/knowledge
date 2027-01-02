@@ -1,6 +1,5 @@
-import { shiftDay } from '../domain/insights.js';
+import { shiftDay } from '../domain/day.js';
 import type { Viewer } from '../domain/note.js';
-import { tokyoDay } from '../domain/view.js';
 import type {
   Clock,
   NoteViewRepository,
@@ -10,6 +9,7 @@ import type {
   UsageStatsRepository,
 } from '../ports/index.js';
 import { isAdmin } from './admin.js';
+import { type SiteDayDeps, siteToday } from './site-day.js';
 
 /** 決めるまでの設定。使いにくいところを年をまたいで比べられるよう、言葉も含めて期限なく残す。残し方は「利用状況の記録について」の画面でだれでも読める */
 const INITIAL: UsageRecordSettings = { keepSearchWords: true, retentionDays: null };
@@ -73,17 +73,17 @@ export async function updateUsageRecordSettings(
  * だれのものか分からない集計（ノートの日ごとの読まれた数）と、本人の未読の一覧に使う既読は残す
  */
 export async function purgeUsageRecords(
-  deps: UsageRecordSettingsDeps & {
-    clock: Clock;
-    usage: Pick<UsageEventRepository, 'deleteBefore' | 'eraseSearchWords'>;
-    views: Pick<NoteViewRepository, 'deleteBefore'>;
-    stats: Pick<UsageStatsRepository, 'deleteActiveDaysBefore'>;
-  },
+  deps: UsageRecordSettingsDeps &
+    SiteDayDeps & {
+      usage: Pick<UsageEventRepository, 'deleteBefore' | 'eraseSearchWords'>;
+      views: Pick<NoteViewRepository, 'deleteBefore'>;
+      stats: Pick<UsageStatsRepository, 'deleteActiveDaysBefore'>;
+    },
 ): Promise<{ deleted: number; erasedWords: number }> {
   const { keepSearchWords, retentionDays } = await usageRecordSettings(deps);
   let deleted = 0;
   if (retentionDays !== null) {
-    const day = shiftDay(tokyoDay(deps.clock.now()), -retentionDays);
+    const day = shiftDay((await siteToday(deps)).today, -retentionDays);
     const counts = await Promise.all([
       deps.usage.deleteBefore(day),
       deps.views.deleteBefore(day),

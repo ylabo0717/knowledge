@@ -706,19 +706,33 @@ export function describeCommentRepository(
         await f.repository.softDelete(deleted.id, later, 0);
         await f.repository.add(comment(f, n, { at: since, authorId: f.other.id }));
 
-        const counted = await f.repository.countHumanByDay(f.author.id, since);
+        const counted = await f.repository.countHumanByDay(f.author.id, since, 'Asia/Tokyo');
         expect(counted.toSorted((a, b) => (a.day < b.day ? -1 : 1))).toEqual([
           { day: '2026-11-25', count: 2 },
           { day: '2026-11-26', count: 1 },
         ]);
-        expect(await f.repository.countHumanByDay(f.other.id, since)).toEqual([
+        expect(await f.repository.countHumanByDay(f.other.id, since, 'Asia/Tokyo')).toEqual([
           { day: '2026-11-25', count: 1 },
         ]);
       });
 
+      it('時間帯を変えると、その時間帯の日ごとに数える。夏時間のある地域では、差が日によって違う', async () => {
+        const f = await create();
+        const n = note();
+        // ニューヨークの 10 月 31 日 23 時 30 分（夏時間）と、11 月 1 日 23 時 30 分（冬時間）
+        for (const at of ['2026-11-01T03:30:00Z', '2026-11-02T04:30:00Z'])
+          await f.repository.add(comment(f, n, { at: new Date(at) }));
+        const count = async (timeZone: string) =>
+          (await f.repository.countHumanByDay(f.author.id, new Date(0), timeZone))
+            .map(({ day }) => day)
+            .toSorted();
+        expect(await count('America/New_York')).toEqual(['2026-10-31', '2026-11-01']);
+        expect(await count('UTC')).toEqual(['2026-11-01', '2026-11-02']);
+      });
+
       it('コメントがなければ空', async () => {
         const f = await create();
-        expect(await f.repository.countHumanByDay(f.author.id, since)).toEqual([]);
+        expect(await f.repository.countHumanByDay(f.author.id, since, 'Asia/Tokyo')).toEqual([]);
       });
     });
 

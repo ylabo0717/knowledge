@@ -1,6 +1,7 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import type { Viewer } from '../domain/note.js';
 import type { Suggestion, SuggestionStatus } from '../domain/suggestion.js';
+import { memorySiteSettings } from './memory-site-settings.js';
 import { listNotifications, type NotificationListDeps } from './notification-list.js';
 import { type NotifyDeps, notifySuggestion } from './notifications.js';
 
@@ -93,6 +94,7 @@ async function play({ sender, change, sequence }: History) {
       }),
     },
     feed: { list: async () => ({ items: [], next: null }) },
+    siteSettings: memorySiteSettings(),
     notifications: {
       add: async (added: Added) => {
         // 接続口の約束のとおり、同じ鍵の通知は 1 つだけ残す

@@ -14,6 +14,7 @@ import { forAdminPage, serverApi } from '../../../lib/api-server';
 import { getNoteWords } from '../../../lib/get-note-words';
 import { userPath } from '../../../lib/note-display';
 import { headingTitle } from '../../../lib/page-title';
+import { markedTime } from '../../../lib/site-time';
 import { EmptyState } from '../../empty-state';
 import { ListForm, ListStart } from '../../list-start';
 import { Pager } from '../../paged-list';
@@ -60,12 +61,9 @@ export default async function AuditLogsPage({ searchParams }: { searchParams: Se
 
 async function Logs({ searchParams }: { searchParams: SearchParams }) {
   const t = await getTranslations('AuditLogs');
-  const { locale } = await getNoteWords();
-  const time = new Intl.DateTimeFormat(locale, {
-    dateStyle: 'medium',
-    timeStyle: 'medium',
-    timeZone: 'Asia/Tokyo',
-  });
+  const { locale, timeZone, zone } = await getNoteWords();
+  const time = (iso: string) =>
+    markedTime(new Date(iso), locale, timeZone, { dateStyle: 'medium', timeStyle: 'medium' });
   const params = await searchParams;
   const cursor = typeof params.cursor === 'string' ? params.cursor : undefined;
   const handle = typeof params.handle === 'string' ? params.handle.trim() : '';
@@ -121,7 +119,7 @@ async function Logs({ searchParams }: { searchParams: SearchParams }) {
         </Field>
         {(['from', 'to'] as const).map((key) => (
           <Field key={key}>
-            <FieldLabel>{t(key)}</FieldLabel>
+            <FieldLabel>{t(key, { zone })}</FieldLabel>
             <Input
               name={key}
               className="min-w-0"
@@ -168,7 +166,7 @@ async function Logs({ searchParams }: { searchParams: SearchParams }) {
                   {logs.map((log) => (
                     <tr key={log.id}>
                       <th scope="row" className={rowHeader}>
-                        <time dateTime={log.at}>{time.format(new Date(log.at))} JST</time>
+                        <time dateTime={log.at}>{time(log.at)}</time>
                       </th>
                       <td className={dataCell}>
                         {log.actor === null ? (
@@ -218,7 +216,7 @@ const WEBHOOK_ACTIONS = {
 } as const;
 
 /** 操作の中身を 1 行の文にする */
-function Description({ log, time }: { log: AuditLog; time: Intl.DateTimeFormat }) {
+function Description({ log, time }: { log: AuditLog; time: (iso: string) => string }) {
   const t = useTranslations('AuditLogs');
   const tMail = useTranslations('MailTemplates');
   if (log.action === 'settings.changed') return t('action.settingsChanged');
@@ -263,7 +261,7 @@ function Description({ log, time }: { log: AuditLog; time: Intl.DateTimeFormat }
                 {previousExpiresAt && (
                   <>
                     <dt>{t('beforeEnd')}</dt>
-                    <dd className="m-0">{time.format(new Date(previousExpiresAt))} JST</dd>
+                    <dd className="m-0">{time(previousExpiresAt)}</dd>
                   </>
                 )}
               </>
@@ -275,7 +273,7 @@ function Description({ log, time }: { log: AuditLog; time: Intl.DateTimeFormat }
                 {expiresAt && (
                   <>
                     <dt>{t('afterEnd')}</dt>
-                    <dd className="m-0">{time.format(new Date(expiresAt))} JST</dd>
+                    <dd className="m-0">{time(expiresAt)}</dd>
                   </>
                 )}
               </>

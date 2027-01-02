@@ -1,6 +1,6 @@
 import { dayInput } from '@knowledge/contract';
 import type { UsageUnit } from './api';
-import { shiftDay } from './insights-display';
+import { shiftDay } from './site-time';
 import { PAGE_TRENDS, type Trend, USAGE_UNITS, type UsagePage } from './usage-display';
 
 /**

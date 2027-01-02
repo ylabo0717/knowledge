@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Note, SessionViewer, Viewer } from '../domain/note.js';
 import type { NoteView } from '../domain/view.js';
 import type { NoteRepository, NoteViewRepository } from '../ports/index.js';
+import { memorySiteSettings } from './memory-site-settings.js';
 import { recordNoteRead, recordView } from './views.js';
 
 /** UTC ではまだ 28 日だが、日本時間では 29 日の 0 時 30 分 */
@@ -132,7 +133,16 @@ function setup(notes: Note[]) {
     periodTotals: unused,
     listReadNotes: unused,
   };
-  return { deps: { notes: noteRepository, views, clock: { now: () => now } }, recorded, read };
+  return {
+    deps: {
+      notes: noteRepository,
+      views,
+      siteSettings: memorySiteSettings(),
+      clock: { now: () => now },
+    },
+    recorded,
+    read,
+  };
 }
 
 describe('recordView', () => {
@@ -148,6 +158,13 @@ describe('recordView', () => {
         channel: 'web',
       },
     ]);
+  });
+
+  it('時間帯を変えたら、その時間帯の日で記録する', async () => {
+    const s = setup([note('n-1')]);
+    const siteSettings = memorySiteSettings('America/New_York');
+    await recordView({ ...s.deps, siteSettings }, reader, 'n-1');
+    expect(s.recorded).toMatchObject([{ day: '2026-11-28' }]);
   });
 
   it('自分のノートは記録しないが、読めるので ok', async () => {

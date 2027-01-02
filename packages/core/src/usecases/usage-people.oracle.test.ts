@@ -2,6 +2,7 @@ import { differs, type Observation, oracleProperty, pass } from '@tanstack/oracl
 import type { Viewer } from '../domain/note.js';
 import type { VisitSource } from '../domain/usage.js';
 import type { UsageStatsRepository } from '../ports/index.js';
+import { memorySiteSettings } from './memory-site-settings.js';
 import { getUsagePeople } from './usage-people.js';
 
 /** 期間は 2026-12-01 から 12-10 まで */
@@ -112,6 +113,7 @@ oracleProperty({
         {
           stats,
           clock: { now: () => new Date('2026-12-22T12:00:00+09:00') },
+          siteSettings: memorySiteSettings(),
         },
         admin,
         range,

@@ -52,7 +52,7 @@ const transferSelection = z.object({
   totalBooks: z.number().int().nonnegative(),
 });
 
-/** 入力で受け取る日（日本時間の暦の日、YYYY-MM-DD） */
+/** 入力で受け取る日（全体設定の時間帯の暦の日、YYYY-MM-DD） */
 export const dayInput = z.iso.date().refine(inDateRange, DATE_RANGE);
 
 /** 公開範囲。public は全員、restricted は持ち主と、持ち主が指定した人だけ、private は持ち主だけが読める */
@@ -548,7 +548,7 @@ export const ownNote = noteDraft
     number: draftItem.shape.number,
     /** 自分が持ち主で共同編集者がいるときだけ、下書きを開く前に共有先を確認できるようにする。 */
     coEditors: noteDraft.shape.coEditors.optional(),
-    /** 持ち主の「今日のメモ」だけに付ける日本時間の日付。 */
+    /** 持ち主の「今日のメモ」だけに付ける日付。 */
     dailyDate: dayInput.optional(),
     inherited: z.boolean().optional(),
     provisionalTitle: draftItem.shape.provisionalTitle,
@@ -1917,7 +1917,7 @@ export const notification = z.discriminatedUnion('kind', [
   z.object({
     ...notificationCommon,
     kind: z.literal('like'),
-    /** 同じ日（日本時間）に付いた数。だれが押したかは返さない */
+    /** 同じ日（全体設定の時間帯）に付いた数。だれが押したかは返さない */
     count: z.number().int(),
     /** 自分のコメントに付いたか。自分のノートに付いたなら false */
     onComment: z.boolean(),
@@ -2196,6 +2196,8 @@ export const me = userSummary.extend({
   locale: locale.nullable(),
   /** 全体設定のエディタの既定値（自分で選んでいない人が使う） */
   defaultEditorMode: editorMode,
+  /** 全体設定の時間帯。画面に出す日時と「今日」は、これに合わせる */
+  timeZone: z.string(),
   /** 全体設定の、画像でないファイルの上限（MiB）。画面は送る前に見せ、超えるファイルを送らない */
   fileMaxMib,
   notificationMails,
@@ -2272,8 +2274,56 @@ export const linkCardExcludedHost = z
   .min(1, 'サイトは example.com の形で入力してください')
   .max(253, 'サイトの名前は 253 文字までです');
 
+/** Node.js とブラウザーが前の名前で挙げる地域の、いまの名前。DB の時間帯のデータには、前の名前がないことがある */
+const RENAMED_TIME_ZONES: Record<string, string> = {
+  'Africa/Asmera': 'Africa/Asmara',
+  'America/Buenos_Aires': 'America/Argentina/Buenos_Aires',
+  'America/Catamarca': 'America/Argentina/Catamarca',
+  'America/Cordoba': 'America/Argentina/Cordoba',
+  'America/Godthab': 'America/Nuuk',
+  'America/Indianapolis': 'America/Indiana/Indianapolis',
+  'America/Jujuy': 'America/Argentina/Jujuy',
+  'America/Louisville': 'America/Kentucky/Louisville',
+  'America/Mendoza': 'America/Argentina/Mendoza',
+  'Asia/Calcutta': 'Asia/Kolkata',
+  'Asia/Katmandu': 'Asia/Kathmandu',
+  'Asia/Rangoon': 'Asia/Yangon',
+  'Asia/Saigon': 'Asia/Ho_Chi_Minh',
+  'Atlantic/Faeroe': 'Atlantic/Faroe',
+  'Europe/Kiev': 'Europe/Kyiv',
+  'Pacific/Enderbury': 'Pacific/Kanton',
+  'Pacific/Ponape': 'Pacific/Pohnpei',
+  'Pacific/Truk': 'Pacific/Chuuk',
+};
+
+const currentTimeZone = (name: string) =>
+  Object.hasOwn(RENAMED_TIME_ZONES, name) ? (RENAMED_TIME_ZONES[name] as string) : name;
+
+let timeZoneNames: readonly string[] | undefined;
+
+/** 全体設定の timeZone に選べる時間帯の名前。名前の順 */
+export function timeZones(): readonly string[] {
+  timeZoneNames ??= [
+    ...new Set([...Intl.supportedValuesOf('timeZone').map(currentTimeZone), 'UTC']),
+  ].sort();
+  return timeZoneNames;
+}
+
+/**
+ * 時間帯。「Asia/Tokyo」のような地域の名前だけを受け取る。「+09:00」のような差の書き方は、夏時間を表せず、DB では符号が逆の意味になる
+ */
+export const timeZone = z
+  .string()
+  .overwrite(currentTimeZone)
+  .refine(
+    (name) => timeZones().includes(name),
+    '時間帯は Asia/Tokyo のような地域の名前で指定してください',
+  );
+
 /** 全体設定（管理画面の /admin/settings） */
 export const siteSettings = z.object({
+  /** 暦の日（「今日」、日ごとの数、期間）と、画面に出す日時の時間帯。変えても、もう日ごとに残した数は数え直さない */
+  timeZone,
   /** エディタの表示方式を自分で選んでいない人が使う方式 */
   defaultEditorMode: editorMode,
   /**
@@ -2546,7 +2596,7 @@ export const embeddingCheckResult = z.object({
 /** お知らせの文の長さの上限。画面の隅に出すので、短く書く */
 export const ANNOUNCEMENT_MAX_LENGTH = 500;
 
-/** 掲載終了は分単位。省略した場合は期限なし。日本時間でも 4 桁の年で表せる範囲に限る */
+/** 掲載終了は分単位。省略した場合は期限なし。どの時間帯でも 4 桁の年で表せる範囲に限る */
 const announcementEnd = dateTimeInput
   .refine(
     (value) =>
@@ -2902,12 +2952,12 @@ export const myInsights = z.object({
   inheritedCount: z.number().int().nonnegative(),
   /**
    * 草。人として作った版（区切った編集セッション）と、人として書いた削除していないコメントの数を日ごとに合わせ、
-   * 日本時間の今日を含む 365 日について日の古い順に。どちらもない日は含めない
+   * 今日を含む 365 日について日の古い順に。どちらもない日は含めない
    */
   contributions: z.array(z.object({ day: z.iso.date(), count: z.number().int() })),
-  /** 草の期間（日本時間の日、両端を含む）。to が日本時間の今日。画面は期間を決め直さず、これでマスを並べる */
+  /** 草の期間（両端を含む）。to が今日。画面は期間を決め直さず、これでマスを並べる */
   contributionPeriod: z.object({ from: z.iso.date(), to: z.iso.date() }),
-  /** 読者数の推移。日本時間の今月を含む 12 か月を古い順にすべて。読まれなかった月は 0。ゴミ箱のノートの数も、完全に消すまでは含める */
+  /** 読者数の推移。今月を含む 12 か月を古い順にすべて。読まれなかった月は 0。ゴミ箱のノートの数も、完全に消すまでは含める */
   months: z.array(
     z.object({
       month: z.string().regex(/^\d{4}-\d{2}$/),
@@ -2944,9 +2994,9 @@ export const yearReview = z.object({
   /** notes のうち、最初の持ち主が本人ではないノートの数 */
   inheritedCount: z.number().int().nonnegative(),
   year: z.number().int(),
-  /** 数えた期間（日本時間の日、両端を含む）。1 月 1 日から 12 月 31 日まで。まだ終わっていない年は、日本時間の今日まで */
+  /** 数えた期間（両端を含む）。1 月 1 日から 12 月 31 日まで。まだ終わっていない年は、今日まで */
   period: z.object({ from: z.iso.date(), to: z.iso.date() }),
-  /** この年（日本時間）に作ったノート。一覧と同じ並び */
+  /** この年に作ったノート。一覧と同じ並び */
   notes: z.array(noteSummary),
   /** この年に画面で読んだ人の数。同じ人がいくつのノートを何日読んでも 1 人で、本人は数えない */
   readers: z.number().int(),
@@ -2966,7 +3016,7 @@ export const yearReview = z.object({
 export const noteInsight = z.object({
   /** これまでに画面で読んだ人の数。同じ人が何度読んでも 1 人（保存期間を過ぎてからまた読んだ人は、もう 1 人と数える） */
   readers: z.number().int(),
-  /** readers のうち、日本時間の今日初めて読んだ人の数 */
+  /** readers のうち、今日初めて読んだ人の数 */
   readersToday: z.number().int(),
   /** これまでに画面で読まれた回数。同じ人が読み返すたびに数えるので、いつも readers 以上 */
   views: z.number().int(),
@@ -3870,7 +3920,7 @@ const MUTED_FROM =
 const MUTES_PRIVATE =
   'ミュートは本人だけのもので、ミュートした相手（ノートなら書いた人）にもほかの人にも知らせず、だれがミュートしているかやその数はどの API も返さない';
 
-/** 日（日本時間の暦の日、YYYY-MM-DD） */
+/** 日（全体設定の時間帯の暦の日、YYYY-MM-DD） */
 const calendarDay = z.iso.date();
 
 /** 日の範囲。両端を含む */
@@ -4969,7 +5019,7 @@ export const contract = {
         method: 'GET',
         path: '/notes/{id}/insights',
         summary: '自分のノートの読まれた数（本人だけ）',
-        description: `自分のノートの数を返す。ほかの人と管理者には 404。ゴミ箱のノートは、戻すまで本人にも 404。readers はこれまでに画面で読んだ人の数で、同じ人が何度読んでも 1 人（${READ_AGAIN}）。readersToday はそのうち日本時間の今日初めて読んだ人の数。views は画面で読まれた回数で、同じ人が読み返すたびに数える。aiReferences はトークン（API・MCP）での取得の数で、同じ人が同じ日に同じ経路で何度取得しても 1 回。どれも本人の閲覧は数えない（引き継いだノートでは、持ち主になる前に自分が読んだ分は readers と views に残る）。likeCount はいまのいいねの数、backlinks は GET /notes/{id}/backlinks と同じ数。読まれた数は 10 分ごとに集計し、集計が成功すると反映する。応答には Cache-Control: private, no-store を付ける`,
+        description: `自分のノートの数を返す。ほかの人と管理者には 404。ゴミ箱のノートは、戻すまで本人にも 404。readers はこれまでに画面で読んだ人の数で、同じ人が何度読んでも 1 人（${READ_AGAIN}）。readersToday はそのうち今日初めて読んだ人の数。views は画面で読まれた回数で、同じ人が読み返すたびに数える。aiReferences はトークン（API・MCP）での取得の数で、同じ人が同じ日に同じ経路で何度取得しても 1 回。どれも本人の閲覧は数えない（引き継いだノートでは、持ち主になる前に自分が読んだ分は readers と views に残る）。likeCount はいまのいいねの数、backlinks は GET /notes/{id}/backlinks と同じ数。読まれた数は 10 分ごとに集計し、集計が成功すると反映する。応答には Cache-Control: private, no-store を付ける`,
         tags: ['notes'],
       })
       .errors({
@@ -7286,7 +7336,7 @@ export const contract = {
         path: '/notifications',
         summary: '自分への通知',
         description:
-          '自分のノートへのコメント（comment）、自分のノートか自分のコメントへのいいね（like）、自分のコメントへの返信（reply）、ノートの本文かコメントで @ユーザー名 で呼ばれたこと（mention）、自分のノートへのリンク（link）、ノートを読める人に指定されたこと（shared）、読者から届いた修正提案（suggested）、送った修正提案の結果（suggestion_decided）を、新しい順に返す。unread=true で未読だけに、comments=true でコメントと返信だけに絞る。同じノートか同じコメントに同じ日（日本時間）に付いたいいねは 1 件にまとめ、だれが押したかは返さない。題・名前・抜粋は読むときのもので、いま読めないノートと消されたコメントの通知、決まったか取り下げられた修正提案と、譲ったノートへの修正提案が届いた通知、ミュートしているノート（PUT /notes/{id}/mute）の通知は、件数に数える前に除く（link ならリンク元のノートで決める）。続きは、応答の nextCursor を cursor に付けて読む。followed は、フォローしているタグと人の新着を 1 つにまとめたもの。最後に読んだあと、フォローしてからフィードに流れたノートのうち、いま読めるものを数える（自分のノートと、ミュートしているノート・人・タグは除き、フィードの新しい 100 件までを見る）。続きのページ（cursor を付けたとき）、comments=true のとき、新着がないときは null',
+          '自分のノートへのコメント（comment）、自分のノートか自分のコメントへのいいね（like）、自分のコメントへの返信（reply）、ノートの本文かコメントで @ユーザー名 で呼ばれたこと（mention）、自分のノートへのリンク（link）、ノートを読める人に指定されたこと（shared）、読者から届いた修正提案（suggested）、送った修正提案の結果（suggestion_decided）を、新しい順に返す。unread=true で未読だけに、comments=true でコメントと返信だけに絞る。同じノートか同じコメントに同じ日（全体設定の時間帯）に付いたいいねは 1 件にまとめ、だれが押したかは返さない。題・名前・抜粋は読むときのもので、いま読めないノートと消されたコメントの通知、決まったか取り下げられた修正提案と、譲ったノートへの修正提案が届いた通知、ミュートしているノート（PUT /notes/{id}/mute）の通知は、件数に数える前に除く（link ならリンク元のノートで決める）。続きは、応答の nextCursor を cursor に付けて読む。followed は、フォローしているタグと人の新着を 1 つにまとめたもの。最後に読んだあと、フォローしてからフィードに流れたノートのうち、いま読めるものを数える（自分のノートと、ミュートしているノート・人・タグは除き、フィードの新しい 100 件までを見る）。続きのページ（cursor を付けたとき）、comments=true のとき、新着がないときは null',
         tags: ['notifications'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -7931,7 +7981,7 @@ export const contract = {
         method: 'GET',
         path: '/me/insights',
         summary: 'マイページの数字',
-        description: `自分の数字だけを返す。管理者でも、ほかの人の数字は返さない。contributions は草で、自分が人として作った版（区切った編集セッション）と、画面で書いた削除していないコメントの数を日ごとに合わせ、日本時間の今日を含む 365 日について日の古い順に返す。どちらもない日は含めず、AI の版とコメント（トークンでの書き込み）は数えない。コメントは書いた日に数え、編集しても増えない。contributionPeriod はその期間（from から to まで、日本時間の日で両端を含む。to が日本時間の今日）。months は読者数の推移で、自分のノートの数を月ごとに合わせ、日本時間の今月を含む 12 か月を古い順にすべて返す。ゴミ箱に移したノートの数も、完全に消すまでは含める。notes は自分の公開したことのあるノート（非公開も含む。まだ公開していないものとゴミ箱のものは除く）を、一覧（GET /notes）と同じ並びですべて返す。readers は画面で読んだ人の数を日ごとに数えて合わせたもの（同じ人が同じ日にいくつのノートを読んでも 1 人で、別の日に読めば、その日数だけ数える）、aiReferences はトークン（API・MCP）での取得の数で、同じ人が同じ日に同じ経路で何度取得しても 1 回。どちらも本人の閲覧は数えない。notes の readers・views・aiReferences は全期間で、notes の readers だけは同じ人が何度読んでも 1 人と数える（${READ_AGAIN}。GET /notes/{id}/insights の readers と同じ）。notes の views は画面で読まれた回数で、同じ人が読み返すたびに数える（引き継いだノートでは、持ち主になる前に自分が読んだ分は notes の readers と views に残る）。likeCount はいまのいいねの数、backlinks は GET /notes/{id}/backlinks と同じ数。notes の readers・views・aiReferences は 10 分ごとに集計する。rollupStartedAt は最後に成功した集計の開始時刻（記録がなければ null）。readersPending は集計が 0 人でも昨日か今日に読まれた記録があれば true`,
+        description: `自分の数字だけを返す。管理者でも、ほかの人の数字は返さない。contributions は草で、自分が人として作った版（区切った編集セッション）と、画面で書いた削除していないコメントの数を日ごとに合わせ、今日を含む 365 日について日の古い順に返す。どちらもない日は含めず、AI の版とコメント（トークンでの書き込み）は数えない。コメントは書いた日に数え、編集しても増えない。contributionPeriod はその期間（from から to まで、両端を含む。to が今日）。months は読者数の推移で、自分のノートの数を月ごとに合わせ、今月を含む 12 か月を古い順にすべて返す。ゴミ箱に移したノートの数も、完全に消すまでは含める。notes は自分の公開したことのあるノート（非公開も含む。まだ公開していないものとゴミ箱のものは除く）を、一覧（GET /notes）と同じ並びですべて返す。readers は画面で読んだ人の数を日ごとに数えて合わせたもの（同じ人が同じ日にいくつのノートを読んでも 1 人で、別の日に読めば、その日数だけ数える）、aiReferences はトークン（API・MCP）での取得の数で、同じ人が同じ日に同じ経路で何度取得しても 1 回。どちらも本人の閲覧は数えない。notes の readers・views・aiReferences は全期間で、notes の readers だけは同じ人が何度読んでも 1 人と数える（${READ_AGAIN}。GET /notes/{id}/insights の readers と同じ）。notes の views は画面で読まれた回数で、同じ人が読み返すたびに数える（引き継いだノートでは、持ち主になる前に自分が読んだ分は notes の readers と views に残る）。likeCount はいまのいいねの数、backlinks は GET /notes/{id}/backlinks と同じ数。notes の readers・views・aiReferences は 10 分ごとに集計する。rollupStartedAt は最後に成功した集計の開始時刻（記録がなければ null）。readersPending は集計が 0 人でも昨日か今日に読まれた記録があれば true`,
         tags: ['me'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
@@ -7943,7 +7993,7 @@ export const contract = {
         path: '/me/years/{year}',
         summary: '年間ふりかえり',
         description:
-          '自分の 1 年（日本時間の 1 月 1 日から 12 月 31 日まで。まだ終わっていない年は今日まで）をまとめて返す。自分の数字だけで、管理者でもほかの人の数字は返さず、誰が読んだかも返さない。year は西暦の 2000 から 9999 までで、まだ来ていない年は 404 NOT_FOUND。何もない年は 0 と空の配列で返す。数えるのは、自分の公開したことのあるノート（非公開も含む。まだ公開していないものとゴミ箱のものは除く）。notes はこの年に作ったノートで、一覧（GET /notes）と同じ並び。readers はこの年に画面で読んだ人の数で、同じ人がいくつのノートを何日読んでも 1 人。aiReferences はトークン（API・MCP）での取得の数で、同じ人が同じ日に同じノートを同じ経路で何度取得しても 1 回。likes はこの年に受け取ったいいねで、自分で付けたものと取り消されたものは数えない。contributions はこの年の草で、数え方は GET /me/insights と同じ。topNotes はこの年に読んだ人の多い順に 3 件まで、longRead はこの年より前に作ったノートのうち読んだ人がいちばん多いもの（なければ null）で、どちらもこの年に読んだ人の数（readers）を添える。集計を待たず、読むときに数える',
+          '自分の 1 年（全体設定の時間帯の 1 月 1 日から 12 月 31 日まで。まだ終わっていない年は今日まで）をまとめて返す。自分の数字だけで、管理者でもほかの人の数字は返さず、誰が読んだかも返さない。year は西暦の 2000 から 9999 までで、まだ来ていない年は 404 NOT_FOUND。何もない年は 0 と空の配列で返す。数えるのは、自分の公開したことのあるノート（非公開も含む。まだ公開していないものとゴミ箱のものは除く）。notes はこの年に作ったノートで、一覧（GET /notes）と同じ並び。readers はこの年に画面で読んだ人の数で、同じ人がいくつのノートを何日読んでも 1 人。aiReferences はトークン（API・MCP）での取得の数で、同じ人が同じ日に同じノートを同じ経路で何度取得しても 1 回。likes はこの年に受け取ったいいねで、自分で付けたものと取り消されたものは数えない。contributions はこの年の草で、数え方は GET /me/insights と同じ。topNotes はこの年に読んだ人の多い順に 3 件まで、longRead はこの年より前に作ったノートのうち読んだ人がいちばん多いもの（なければ null）で、どちらもこの年に読んだ人の数（readers）を添える。集計を待たず、読むときに数える',
         tags: ['me'],
       })
       .errors({
@@ -9047,7 +9097,7 @@ export const contract = {
         method: 'GET',
         path: '/admin/audit-logs',
         summary: '監査ログ（管理）',
-        description: `管理者の操作（役割の変更、ユーザーの承認、ほかの人の非公開ノートと指定した人だけのノートの閲覧、全体設定の変更、Webhook の送り先の追加・削除と署名の値の交換など）と、アカウントの安全に関わる出来事（SSO のアカウントとのひも付け、ログインの一時停止、API トークンの発行と失効、公開ノートの一括の書き出しなど）の記録を、at の新しい順（同じなら ID の大きい順）に返す。action は操作、handle は操作者・対象者・移管先のユーザー名、from と to は日本時間の開始日と終了日（両端を含む）。続きは、応答の nextCursor を cursor に付けて読む。${ADMIN_ONLY}`,
+        description: `管理者の操作（役割の変更、ユーザーの承認、ほかの人の非公開ノートと指定した人だけのノートの閲覧、全体設定の変更、Webhook の送り先の追加・削除と署名の値の交換など）と、アカウントの安全に関わる出来事（SSO のアカウントとのひも付け、ログインの一時停止、API トークンの発行と失効、公開ノートの一括の書き出しなど）の記録を、at の新しい順（同じなら ID の大きい順）に返す。action は操作、handle は操作者・対象者・移管先のユーザー名、from と to は開始日と終了日（両端を含む。全体設定の時間帯の日）。続きは、応答の nextCursor を cursor に付けて読む。${ADMIN_ONLY}`,
         tags: ['admin'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

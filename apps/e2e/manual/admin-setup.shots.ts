@@ -26,6 +26,13 @@ shots(
       main.getByRole('combobox', { name: t.LoginSettingsForm.approval }),
       save,
     ]);
+
+    await page.setViewportSize({ width: 900, height: 620 });
+    await page.goto('/admin/settings');
+    const zone = main.getByRole('combobox', { name: t.GlobalSettingsForm.timeZone, exact: true });
+    await zone.fill('New_York');
+    const choice = page.getByRole('option', { name: /America\/New_York/ });
+    await shoot('time-zone', main, [zone, choice]);
   },
   'admin',
 );

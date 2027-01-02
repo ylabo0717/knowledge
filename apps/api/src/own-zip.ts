@@ -5,12 +5,13 @@ import {
   exportVersion,
   type NoteDraft,
   readAttachment,
+  siteSettings,
   type Viewer,
 } from '@knowledge/core';
 import { getLogger } from '@knowledge/logger';
 import { makeZip } from 'client-zip';
 import type { AppDeps } from './context.js';
-import { MAX_FILES, noteIndex, TokyoClock } from './zip-utils.js';
+import { MAX_FILES, noteIndex, ZipClock } from './zip-utils.js';
 
 type Deps = Pick<
   AppDeps,
@@ -22,6 +23,7 @@ type Deps = Pick<
   | 'storage'
   | 'comments'
   | 'settingGroups'
+  | 'siteSettings'
 >;
 
 // 大量の書き出しで公開やプレビューの変換を待たせないよう、専用のスレッドを 1 本だけ使い回す。
@@ -96,6 +98,7 @@ async function* logReadErrors<T>(files: AsyncGenerator<T>) {
 }
 
 async function* entries(deps: Deps, viewer: Viewer, notes: AsyncIterable<NoteDraft>) {
+  const { timeZone } = await siteSettings(deps);
   let count = 0;
   function countEntry() {
     if (++count > MAX_FILES) throw new Error(`ZIP の上限 ${MAX_FILES} 件を超えました`);
@@ -128,7 +131,7 @@ async function* entries(deps: Deps, viewer: Viewer, notes: AsyncIterable<NoteDra
           yield {
             name: folder + path,
             input: logReadErrors(file.body.pieces()),
-            lastModified: new TokyoClock(file.attachment.createdAt),
+            lastModified: new ZipClock(file.attachment.createdAt, timeZone),
           };
         }
       }
@@ -159,11 +162,15 @@ async function* entries(deps: Deps, viewer: Viewer, notes: AsyncIterable<NoteDra
     documents.push({ id: note.id, path });
     yield {
       name: path,
-      lastModified: new TokyoClock(note.updatedAt),
+      lastModified: new ZipClock(note.updatedAt, timeZone),
       input: `---\n${header}\n---\n\n${parts.join('')}`,
     };
   }
   const index = noteIndex(documents, count);
   if (index !== null)
-    yield { name: 'index.md', lastModified: new TokyoClock(deps.clock.now()), input: index };
+    yield {
+      name: 'index.md',
+      lastModified: new ZipClock(deps.clock.now(), timeZone),
+      input: index,
+    };
 }

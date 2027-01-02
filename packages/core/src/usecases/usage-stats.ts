@@ -1,4 +1,5 @@
-import { rollupDays, shiftDay } from '../domain/insights.js';
+import { shiftDay } from '../domain/day.js';
+import { rollupDays } from '../domain/insights.js';
 import type { Viewer } from '../domain/note.js';
 import { tagKeyText } from '../domain/tag.js';
 import type { UsageEntrance, VisitSource } from '../domain/usage.js';
@@ -33,14 +34,13 @@ import {
   usageGroups,
   YEAR_DAYS,
 } from '../domain/usage-stats.js';
-import { tokyoDay } from '../domain/view.js';
 import type {
   ActiveUserCounts,
-  Clock,
   Registration,
   UsageOverlap,
   UsageStatsRepository,
 } from '../ports/index.js';
+import { type SiteDayDeps, siteToday } from './site-day.js';
 import { sharedNames, type TagNameDeps } from './tag-names.js';
 import { canReadUsage, type RangeQuery, rangeOf } from './usage-parts.js';
 
@@ -49,9 +49,8 @@ import { canReadUsage, type RangeQuery, rangeOf } from './usage-parts.js';
  * だれのものかは返さない
  */
 
-export interface UsageStatsDeps {
+export interface UsageStatsDeps extends SiteDayDeps {
   stats: UsageStatsRepository;
-  clock: Clock;
 }
 
 /**
@@ -59,7 +58,7 @@ export interface UsageStatsDeps {
  * 抜けた日（最後に集計した日、なければ記録を始めた日）からまとめて作る。何度動かしても、記録が同じなら同じ結果になる
  */
 export async function rollupUsage(deps: UsageStatsDeps): Promise<void> {
-  const [yesterday, today] = rollupDays(deps.clock.now());
+  const [yesterday, today] = rollupDays((await siteToday(deps)).today);
   const active = await deps.stats.activeRange();
   const resume = active?.to ?? (await deps.stats.firstEventDay()) ?? yesterday;
   await deps.stats.rollup({ from: earlierDay(resume, yesterday), to: today });
@@ -152,7 +151,7 @@ export async function getUsageSeries(
 ): Promise<UsageSeries | 'forbidden'> {
   if (!canReadUsage(viewer)) return 'forbidden';
   const { metric, unit } = query;
-  const today = tokyoDay(deps.clock.now());
+  const { today } = await siteToday(deps);
   const since =
     metric === 'visits'
       ? [await deps.stats.firstVisitDay()]
@@ -356,7 +355,7 @@ export async function getUsageDistribution(
   query: RangeQuery,
 ): Promise<UsageDistribution | 'forbidden'> {
   if (!canReadUsage(viewer)) return 'forbidden';
-  const { from, to } = rangeOf(query, deps.clock);
+  const { from, to } = await rangeOf(query, deps);
   const recordedSince = (await deps.stats.activeRange())?.from ?? null;
   const year = lastDays(to, YEAR_DAYS);
   // 記録を始めた日が to より後なら、期間は to の 1 日だけ
@@ -480,7 +479,7 @@ export async function getUsageRetention(
   viewer: Viewer,
 ): Promise<UsageRetention | 'forbidden'> {
   if (!canReadUsage(viewer)) return 'forbidden';
-  const today = tokyoDay(deps.clock.now());
+  const { today } = await siteToday(deps);
   const recordedSince = (await deps.stats.activeRange())?.from ?? null;
   const registered =
     recordedSince === null

@@ -3,6 +3,7 @@ import type { Viewer } from '../domain/note.js';
 import { type TagKey, type TagNameCount, tagKey, tagOf } from '../domain/tag.js';
 import type { DayRange } from '../domain/usage-stats.js';
 import type { ContentSummary, UsageStatsRepository } from '../ports/index.js';
+import { memorySiteSettings } from './memory-site-settings.js';
 import { withSharedNames } from './tag-names.js';
 import { getUsageContent } from './usage-content.js';
 import { getUsageSeries } from './usage-stats.js';
@@ -71,6 +72,7 @@ const readsOf = (counted: Input['counted'], to: string): [key: string, reads: nu
 
 /** 表記は管理者の一覧のものだけを返す */
 const depsOf = ({ written, counted }: Input) => ({
+  siteSettings: memorySiteSettings(),
   clock: { now: () => new Date('2026-12-22T12:00:00+09:00') },
   notes: {
     countTags: async ({ readableBy }: { readableBy: string }) =>

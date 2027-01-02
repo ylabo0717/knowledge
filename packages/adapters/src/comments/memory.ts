@@ -9,12 +9,12 @@ import {
   type CommentRepository,
   type DayCount,
   type DomainEvent,
+  dayAt,
   type KeyedComment,
   LINK_CARD_SLOT,
   type LikeState,
   type NewComment,
   type StoredComment,
-  tokyoDay,
 } from '@knowledge/core';
 import type { CommentRow, MemoryUserRepository } from '../users/memory.js';
 import { bodyHash, commentVersion } from './version.js';
@@ -139,12 +139,12 @@ export class MemoryCommentRepository implements CommentRepository {
     return 'deleted';
   }
 
-  async countHumanByDay(authorId: string, since: Date): Promise<DayCount[]> {
+  async countHumanByDay(authorId: string, since: Date, timeZone: string): Promise<DayCount[]> {
     const counts = new Map<string, number>();
     for (const r of this.rows) {
       if (r.authorId !== authorId || r.authorType !== 'human') continue;
       if (r.deletedAt !== null || r.createdAt < since) continue;
-      const day = tokyoDay(r.createdAt);
+      const day = dayAt(r.createdAt, timeZone);
       counts.set(day, (counts.get(day) ?? 0) + 1);
     }
     return [...counts].map(([day, count]) => ({ day, count }));

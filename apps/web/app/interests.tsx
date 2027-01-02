@@ -1,6 +1,7 @@
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import type { Introduction } from '../lib/api';
 import { interestsMonth } from '../lib/introduction';
+import { useNoteWords } from '../lib/use-note-words';
 import { hint, plainChip } from './styles';
 
 /**
@@ -15,7 +16,7 @@ export function Interests({
   titleAs: 'h2' | 'p';
 }) {
   const t = useTranslations('Interests');
-  const locale = useLocale();
+  const { locale, timeZone } = useNoteWords();
   const { interests, interestsUpdatedAt } = introduction;
   if (interests.length === 0) return null;
   return (
@@ -23,7 +24,7 @@ export function Interests({
       <Title className={`${hint} m-0 font-normal`}>
         {interestsUpdatedAt === null
           ? t('title')
-          : t('titleWithMonth', { month: interestsMonth(interestsUpdatedAt, locale) })}
+          : t('titleWithMonth', { month: interestsMonth(interestsUpdatedAt, locale, timeZone) })}
       </Title>
       <ul className="m-0 mt-1 flex list-none flex-wrap gap-2 p-0" aria-label={t('title')}>
         {interests.map((interest) => (

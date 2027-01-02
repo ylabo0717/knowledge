@@ -3,6 +3,7 @@ export * from './domain/attachment.js';
 export * from './domain/audit.js';
 export * from './domain/comment.js';
 export * from './domain/connection.js';
+export * from './domain/day.js';
 export * from './domain/draft-edit.js';
 export * from './domain/embedding.js';
 export * from './domain/embedding-server.js';

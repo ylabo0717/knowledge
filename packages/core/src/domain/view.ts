@@ -16,17 +16,9 @@ export type NoteView = {
   /** ノートの持ち主。引き継いだら、いまの持ち主に直す。人ごとの読者数を、ノートのモジュールを読まずに数えるために持つ */
   ownerId: string;
   viewerId: string;
-  /** 読んだ日。Asia/Tokyo の暦の日（YYYY-MM-DD） */
+  /** 読んだ日（day.ts の暦の日）。ユニーク読者は、この日ごとに数える */
   day: string;
 } & ViewChannel;
-
-/** 日本時間と UTC の差。日本には夏時間がないので、いつも 9 時間 */
-const TOKYO_OFFSET_MS = 9 * 60 * 60 * 1000;
-
-/** at が Asia/Tokyo で何日か（YYYY-MM-DD）。ユニーク読者は、この日ごとに数える */
-export function tokyoDay(at: Date): string {
-  return new Date(at.getTime() + TOKYO_OFFSET_MS).toISOString().slice(0, 10);
-}
 
 /**
  * viewer がノートを読んだことを、閲覧として数えるか。ゴミ箱にない公開ノートを、持ち主のほかの人が読んだときだけ。

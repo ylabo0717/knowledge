@@ -88,6 +88,7 @@ const CHANGED = 'ほかの画面で変更されました。ページを再読み
 
 const introduction = { affiliation: '', bio: '', interests: [], interestsUpdatedAt: null };
 const settings = {
+  timeZone: 'Asia/Tokyo',
   defaultEditorMode: 'live' as const,
   searchParaphrases: [],
   fileMaxMib: 100,
@@ -115,7 +116,7 @@ const forms = [
   },
   {
     name: '全体設定',
-    form: <SettingsForm initial={settings} />,
+    form: <SettingsForm initial={settings} zones={[]} />,
     field: 'searchParaphrases',
     sent: 'あ、い',
     stored: { ...settings, searchParaphrases: [['あ', 'い']] },

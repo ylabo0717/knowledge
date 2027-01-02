@@ -1,11 +1,11 @@
 import { dayInput, ownNoteState, taskAssignee } from '@knowledge/contract';
 import { ORPCError } from '@orpc/client';
-import type { Locale } from 'next-intl';
 import type { z } from 'zod';
 import type { Words } from '../i18n/words';
 import type { ApiClient, NoteDraft, OwnNote, TaskAssignee } from './api';
 import type { ApiErrorText } from './api-error-message';
 import { type NoteWords, newNotePath } from './note-display';
+import { dayIn, markedTime, shortDate } from './site-time';
 import { paramText, setTextSearch, type TextSearch, textSearchParams } from './text-search';
 
 /** 自分のノートの画面（/me/notes）の絞り込みと、一覧での見せ方 */
@@ -52,16 +52,6 @@ export function ownNotesPath(
   return query === '' ? path : `${path}?${query}`;
 }
 
-// サーバーの時間帯によらず日本時間で分け、日本時間で出す（note-display.ts の formatDateTime と同じ）
-const timeZone = 'Asia/Tokyo';
-export const isoDay = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeZone });
-const dates = (locale: string) => ({
-  time: new Intl.DateTimeFormat(locale, { timeStyle: 'short', timeZone }),
-  monthDay: new Intl.DateTimeFormat(locale, { month: 'long', day: 'numeric', timeZone }),
-  fullDate: new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone }),
-});
-const formats = { ja: dates('ja-JP'), en: dates('en-US') } satisfies Record<Locale, unknown>;
-
 /** 今日のメモを開くパス（me/notes/today/page.tsx）。別のタブで開くときと、押したときに行き先を調べられなかったときに使う */
 export const TODAY_NOTE_PATH = '/me/notes/today';
 
@@ -76,8 +66,8 @@ export async function todayNote(api: ApiClient, dailyDate: string) {
   return notes[0];
 }
 
-export async function findTodayNote(api: ApiClient, now: Date): Promise<string> {
-  const dailyDate = isoDay.format(now);
+export async function findTodayNote(api: ApiClient, now: Date, timeZone: string): Promise<string> {
+  const dailyDate = dayIn(now, timeZone);
   const found = await todayNote(api, dailyDate);
   return found ? ownNotesPath({ state: 'all' }, found.id) : newNotePath({ dailyDate });
 }
@@ -96,9 +86,9 @@ export function openTasksPath(cursor?: string, tag?: string, assignee?: TaskAssi
 }
 
 const DAY = 24 * 60 * 60_000;
-/** 日本時間の日付で何日前か。今日なら 0 */
-const daysAgo = (iso: string, now: Date) =>
-  (Date.parse(isoDay.format(now)) - Date.parse(isoDay.format(new Date(iso)))) / DAY;
+/** 全体設定の時間帯の日付で何日前か。今日なら 0 */
+const daysAgo = (at: Date, now: Date, timeZone: string) =>
+  (Date.parse(dayIn(now, timeZone)) - Date.parse(dayIn(at, timeZone))) / DAY;
 
 const groups = [
   { key: 'today', within: 0 },
@@ -114,9 +104,10 @@ export type OwnNoteGroup = 'pinned' | (typeof groups)[number]['key'];
 export function groupByUpdated<T extends { updatedAt: string; pinned: boolean }>(
   notes: readonly T[],
   now: Date,
+  timeZone: string,
 ): { key: OwnNoteGroup; notes: T[] }[] {
   const groupOf = (note: T) => {
-    const days = daysAgo(note.updatedAt, now);
+    const days = daysAgo(new Date(note.updatedAt), now, timeZone);
     return groups.find((group) => days <= group.within);
   };
   return [
@@ -129,12 +120,16 @@ export function groupByUpdated<T extends { updatedAt: string; pinned: boolean }>
 }
 
 /** 一覧の日時。今日なら時刻、それより前は日付（今年なら年を省く） */
-export function ownNoteTime(iso: string, now: Date, locale: Locale): string {
-  const { time, monthDay, fullDate } = formats[locale];
+export function ownNoteTime(
+  iso: string,
+  now: Date,
+  { locale, timeZone }: Pick<NoteWords, 'locale' | 'timeZone'>,
+): string {
   const at = new Date(iso);
-  if (daysAgo(iso, now) <= 0) return `${time.format(at)} JST`;
-  const sameYear = isoDay.format(at).slice(0, 4) === isoDay.format(now).slice(0, 4);
-  return (sameYear ? monthDay : fullDate).format(at);
+  if (daysAgo(at, now, timeZone) <= 0) {
+    return markedTime(at, locale, timeZone, { timeStyle: 'short' });
+  }
+  return shortDate(at, now, locale, timeZone);
 }
 
 /** 公開の状態の印。未公開のノートがふつうの置き場所なので、未公開には付けない */

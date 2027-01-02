@@ -103,7 +103,7 @@ begin
     insert into restored (what, count) values ('消した Webhook', n);
     -- 今週の週次のお知らせは、もう送ったかどうかが分からないので送らない
     insert into weekly_mails (recipient_id, week, outcome, recorded_at)
-    select id, date_trunc('week', now() at time zone 'Asia/Tokyo')::date - 7, 'skipped', now() from users
+    select id, date_trunc('week', now() at time zone coalesce((select time_zone from site_settings), 'Asia/Tokyo'))::date - 7, 'skipped', now() from users
     on conflict (recipient_id) do update
       set week = excluded.week, outcome = excluded.outcome, recorded_at = excluded.recorded_at
       where weekly_mails.week < excluded.week or weekly_mails.outcome = 'failed';

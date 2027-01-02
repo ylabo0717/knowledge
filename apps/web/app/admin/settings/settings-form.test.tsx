@@ -27,13 +27,22 @@ vi.mock('../../../lib/api', () => ({
   },
 }));
 
+const refresh = vi.fn();
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
+
 import { SettingsForm } from './settings-form';
+
+const zones = [
+  { value: 'America/New_York', label: 'America/New_York（米国東部時間）' },
+  { value: 'Asia/Tokyo', label: 'Asia/Tokyo（日本時間）' },
+];
 
 let root: Root;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   api.sent = [];
   api.answers = [];
+  refresh.mockClear();
   const container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -45,6 +54,7 @@ afterEach(async () => {
 });
 
 const settingsOf = (...searchParaphrases: string[][]): SiteSettings => ({
+  timeZone: 'Asia/Tokyo',
   defaultEditorMode: 'live',
   searchParaphrases,
   fileMaxMib: 100,
@@ -55,6 +65,7 @@ const settingsOf = (...searchParaphrases: string[][]): SiteSettings => ({
 });
 const opened = settingsOf(['見積', '見積り']);
 const others: SiteSettings = {
+  timeZone: 'Asia/Tokyo',
   defaultEditorMode: 'source',
   searchParaphrases: [
     ['見積', '見積り'],
@@ -97,7 +108,7 @@ describe('SettingsForm', () => {
   it('開いたときの全体設定を一緒に送り、続けて保存するときは保存した設定をもとにする', async () => {
     const [first, second] = [settingsOf(['PC', 'パソコン']), settingsOf(['重い', '遅い'])];
     api.answers = [accept(first), accept(second)];
-    await show(<SettingsForm initial={opened} />);
+    await show(<SettingsForm zones={zones} initial={opened} />);
     await type('PC、パソコン');
     await save();
     await type('重い、遅い');
@@ -112,7 +123,7 @@ describe('SettingsForm', () => {
   it('利用状況から足しに来た言い換えは欄にだけ入れ、もとの設定には足さない', async () => {
     const draft = settingsOf(['見積', '見積り'], ['有休', '有給']);
     api.answers = [accept(draft)];
-    await show(<SettingsForm initial={opened} draft={draft} />);
+    await show(<SettingsForm zones={zones} initial={opened} draft={draft} />);
     expect(textarea().value).toBe('見積、見積り\n有休、有給');
     await save();
     expect(api.sent).toEqual([{ ...draft, base: opened }]);
@@ -121,7 +132,7 @@ describe('SettingsForm', () => {
   it('ほかの画面が先に変えていたら、書いたものを残して最新の設定を見せ、もう一度保存すると、見せた設定をもとに上書きする', async () => {
     const mine = settingsOf(['見積', '見積り'], ['PC', 'パソコン']);
     api.answers = [conflict(others), accept(mine)];
-    await show(<SettingsForm initial={opened} />);
+    await show(<SettingsForm zones={zones} initial={opened} />);
     await type('見積、見積り\nPC、パソコン');
     await save();
     expect(text()).not.toContain('保存しました');
@@ -139,7 +150,7 @@ describe('SettingsForm', () => {
   it('画像でないファイルの上限を変えて保存し、ほかの画面が先に変えていたら最新の上限も見せる', async () => {
     const mine = { ...opened, fileMaxMib: 300 };
     api.answers = [conflict(others), accept(mine)];
-    await show(<SettingsForm initial={opened} />);
+    await show(<SettingsForm zones={zones} initial={opened} />);
     const limit = document.querySelector<HTMLInputElement>('[name=fileMaxMib]');
     if (limit === null) throw new Error('上限の欄がない');
     expect(limit.value).toBe('100');
@@ -155,7 +166,7 @@ describe('SettingsForm', () => {
   it('保存の応答が届かず、その後に公開範囲だけ変わっていたら上書きしない', async () => {
     const first = settingsOf(['見積', '見積り'], ['PC', 'パソコン']);
     api.answers = [lost, conflict({ ...first, showProfileEmail: true })];
-    await show(<SettingsForm initial={opened} />);
+    await show(<SettingsForm zones={zones} initial={opened} />);
     await type('見積、見積り\nPC、パソコン');
     await save();
     await type('重い、遅い');
@@ -169,7 +180,7 @@ describe('SettingsForm', () => {
     const shared = { ...opened, showProfileEmail: true };
     const changed = { ...shared, fileMaxMib: 300 };
     api.answers = [accept(changed)];
-    await show(<SettingsForm initial={shared} />);
+    await show(<SettingsForm zones={zones} initial={shared} />);
     expect(text()).toContain('ログインした全員');
     const limit = document.querySelector<HTMLInputElement>('[name=fileMaxMib]');
     if (limit === null) throw new Error('上限の欄がない');
@@ -187,7 +198,7 @@ describe('SettingsForm', () => {
       const initial = { ...opened, linkCards };
       const changed = { ...initial, fileMaxMib: 300 };
       api.answers = [conflict({ ...initial, linkCards: !linkCards }), accept(changed)];
-      await show(<SettingsForm initial={initial} />);
+      await show(<SettingsForm zones={zones} initial={initial} />);
       expect(text()).toContain(shown);
       const limit = document.querySelector<HTMLInputElement>('[name=fileMaxMib]');
       if (limit === null) throw new Error('上限の欄がない');
@@ -205,7 +216,7 @@ describe('SettingsForm', () => {
     const mine = { ...opened, linkCardExcludedHosts: ['a.example', 'b.example'] };
     const theirs = { ...opened, linkCardExcludedHosts: ['a.example', 'c.example'] };
     api.answers = [conflict(theirs), accept(mine)];
-    await show(<SettingsForm initial={initial} />);
+    await show(<SettingsForm zones={zones} initial={initial} />);
     expect(textarea('linkCardExcludedHosts').value).toBe('a.example');
     const written = 'a.example\n\nhttps://B.example/posts/1\n';
     await type(written, 'linkCardExcludedHosts');
@@ -222,7 +233,7 @@ describe('SettingsForm', () => {
     ['a.example\n*.b.example', '「*.b.example」'],
     [Array.from({ length: 101 }, (_, i) => `${i}.example`).join('\n'), '100 件まで'],
   ])('カードにしないサイトの形が違うか多すぎれば、わけを知らせて送らない', async (value, why) => {
-    await show(<SettingsForm initial={opened} />);
+    await show(<SettingsForm zones={zones} initial={opened} />);
     await type(value, 'linkCardExcludedHosts');
     await save();
     expect(api.sent).toEqual([]);
@@ -231,7 +242,9 @@ describe('SettingsForm', () => {
 
   it('最新の設定にカードにしないサイトがなければ、ないと分かるように見せる', async () => {
     api.answers = [conflict(settingsOf(['稟議', '決裁']))];
-    await show(<SettingsForm initial={{ ...opened, linkCardExcludedHosts: ['a.example'] }} />);
+    await show(
+      <SettingsForm zones={zones} initial={{ ...opened, linkCardExcludedHosts: ['a.example'] }} />,
+    );
     await save();
     expect(document.querySelector('dl')?.textContent).toContain('カードにしないサイトなし');
   });
@@ -239,7 +252,7 @@ describe('SettingsForm', () => {
   it('1 人あたりの合計の上限は、入れた値を数で送り、空欄なら上限なしで送る', async () => {
     const limited = { ...opened, uploadQuotaGib: 5 };
     api.answers = [accept(limited), conflict({ ...opened, uploadQuotaGib: 7 }), accept(opened)];
-    await show(<SettingsForm initial={opened} />);
+    await show(<SettingsForm zones={zones} initial={opened} />);
     const quota = document.querySelector<HTMLInputElement>('[name=uploadQuotaGib]');
     if (quota === null) throw new Error('合計の上限の欄がない');
     expect(quota.value).toBe('');
@@ -258,7 +271,7 @@ describe('SettingsForm', () => {
   it('ほかの画面が先に合計の上限をなくしていたら、上限なしと見せる', async () => {
     const limited = { ...opened, uploadQuotaGib: 5 };
     api.answers = [conflict(opened)];
-    await show(<SettingsForm initial={limited} />);
+    await show(<SettingsForm zones={zones} initial={limited} />);
     expect(document.querySelector<HTMLInputElement>('[name=uploadQuotaGib]')?.value).toBe('5');
     await save();
     expect(document.querySelector('dl')?.textContent).toContain('上限なし');
@@ -266,7 +279,7 @@ describe('SettingsForm', () => {
 
   it('最新の設定に言い換えがなければ、ないと分かるように見せる', async () => {
     api.answers = [conflict(settingsOf())];
-    await show(<SettingsForm initial={opened} />);
+    await show(<SettingsForm zones={zones} initial={opened} />);
     await type('PC、パソコン');
     await save();
     expect(text()).toContain('登録なし');
@@ -275,7 +288,7 @@ describe('SettingsForm', () => {
   it('応答だけが届かなかった自分の保存とは食い違いにせず、それをもとに送り直す', async () => {
     const [first, second] = [settingsOf(['PC', 'パソコン']), settingsOf(['重い', '遅い'])];
     api.answers = [lost, conflict(first), accept(second)];
-    await show(<SettingsForm initial={opened} />);
+    await show(<SettingsForm zones={zones} initial={opened} />);
     await type('PC、パソコン');
     await save();
     expect(alertText()).toContain('保存できませんでした');
@@ -298,7 +311,7 @@ describe('SettingsForm', () => {
     async (_, current, changed) => {
       const mine = settingsOf(['有休', '有給']);
       api.answers = [lost, lost, conflict(current), conflict(changed), accept(mine)];
-      await show(<SettingsForm initial={opened} />);
+      await show(<SettingsForm zones={zones} initial={opened} />);
       for (const input of ['PC、パソコン', '重い、遅い', '有休、有給']) {
         await type(input);
         await save();
@@ -325,7 +338,7 @@ describe('SettingsForm', () => {
     async (_, settled) => {
       const first = settingsOf(['PC', 'パソコン']);
       api.answers = [lost, settled, conflict(first)];
-      await show(<SettingsForm initial={opened} />);
+      await show(<SettingsForm zones={zones} initial={opened} />);
       await type('PC、パソコン');
       await save();
       await type('重い、遅い');
@@ -337,4 +350,52 @@ describe('SettingsForm', () => {
       expect(text()).toContain('PC、パソコン');
     },
   );
+
+  describe('時間帯', () => {
+    const zoneInput = () => document.querySelector<HTMLInputElement>('input[role=combobox]');
+    const typeZone = (value: string) =>
+      act(async () => {
+        const input = zoneInput();
+        if (input === null) throw new Error('時間帯の欄がない');
+        input.focus();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
+          input,
+          value,
+        );
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    const options = () => [...document.querySelectorAll('[role=option]')];
+
+    it('呼び名の一部を打って選び、保存したら、ほかの所の日時も出し直す', async () => {
+      const saved = { ...opened, timeZone: 'America/New_York' };
+      api.answers = [accept(saved)];
+      await show(<SettingsForm zones={zones} initial={opened} />);
+      expect(zoneInput()?.value).toBe('Asia/Tokyo（日本時間）');
+      await typeZone('東部');
+      expect(options().map((option) => option.textContent)).toEqual([
+        'America/New_York（米国東部時間）',
+      ]);
+      await act(async () => (options()[0] as HTMLElement).click());
+      await save();
+      expect(api.sent).toEqual([{ ...saved, base: opened }]);
+      expect(text()).toContain('保存しました');
+      expect(refresh).toHaveBeenCalledOnce();
+    });
+
+    it('変えずに保存したら、出し直さない', async () => {
+      api.answers = [accept(opened)];
+      await show(<SettingsForm zones={zones} initial={opened} />);
+      await save();
+      expect(api.sent).toEqual([{ ...opened, base: opened }]);
+      expect(refresh).not.toHaveBeenCalled();
+    });
+
+    it('欄を空にしたら、選ぶように知らせて送らない', async () => {
+      await show(<SettingsForm zones={zones} initial={opened} />);
+      await typeZone('');
+      await save();
+      expect(alertText()).toBe('タイムゾーンを一覧から選択してください。');
+      expect(api.sent).toEqual([]);
+    });
+  });
 });

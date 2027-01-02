@@ -126,6 +126,7 @@ async function getRequestWords(): Promise<RequestWords> {
     settings: { general, guide, announcement, login, sso, mail, templates, semantic, records },
     formatDateTime: noteWords.formatDateTime,
     displayTitle: noteWords.displayTitle,
+    zone: noteWords.zone,
   };
 }
 

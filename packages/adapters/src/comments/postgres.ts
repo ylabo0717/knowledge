@@ -34,6 +34,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import { keepAttachments } from '../attachments/postgres.js';
+import { dayIn } from '../day-sql.js';
 import { isUuid } from '../ids/uuidv7.js';
 import { outboxRow } from '../outbox/postgres.js';
 import { type OwnerRow, ownerColumns, toOwner } from '../users/owner.js';
@@ -328,9 +329,9 @@ export class PostgresCommentRepository implements CommentRepository {
     });
   }
 
-  async countHumanByDay(authorId: string, since: Date): Promise<DayCount[]> {
-    // 日は中核の tokyoDay と同じく Asia/Tokyo の暦の日。書いた人と作成日時の索引（comments_author_created）で読む
-    const day = sql<string>`to_char(${comments.createdAt} at time zone 'Asia/Tokyo', 'YYYY-MM-DD')`;
+  async countHumanByDay(authorId: string, since: Date, timeZone: string): Promise<DayCount[]> {
+    // 書いた人と作成日時の索引（comments_author_created）で読む
+    const day = sql<string>`${dayIn(comments.createdAt, timeZone)}::text`;
     return this.db
       .select({ day, count: count() })
       .from(comments)

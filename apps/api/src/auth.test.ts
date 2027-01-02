@@ -373,6 +373,7 @@ describe('ログイン（POST /api/v1/auth/login）', () => {
       editorMode: null,
       locale: null,
       defaultEditorMode: 'live',
+      timeZone: 'Asia/Tokyo',
       fileMaxMib: 100,
       notificationMails: {
         published: 'all',

@@ -1,13 +1,12 @@
 import type { UsageAction, UsageChannel } from '../domain/usage.js';
-import { tokyoDay } from '../domain/view.js';
-import type { Clock, SecretScanner, UsageEventRepository } from '../ports/index.js';
+import type { SecretScanner, UsageEventRepository } from '../ports/index.js';
+import { type SiteDayDeps, siteToday } from './site-day.js';
 import { type UsageRecordSettingsDeps, usageRecordSettings } from './usage-records.js';
 
 /** 利用の記録が使う接続口。閲覧の記録と同じく、イベントを通さずに自分のテーブルへ直接書く */
-export interface UsageDeps extends UsageRecordSettingsDeps {
+export interface UsageDeps extends UsageRecordSettingsDeps, SiteDayDeps {
   usage: Pick<UsageEventRepository, 'record'>;
   secrets: SecretScanner;
-  clock: Clock;
 }
 
 /**
@@ -23,7 +22,7 @@ export async function recordUsage(
     id,
     userId,
     channel,
-    day: tokyoDay(deps.clock.now()),
+    day: (await siteToday(deps)).today,
     ...(action.kind === 'search'
       ? { ...action, q: await wordsToKeep(deps, action.q, userId) }
       : action),

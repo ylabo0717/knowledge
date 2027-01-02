@@ -7,27 +7,27 @@ import { Input } from '../../../../components/ui/input';
 import { Textarea } from '../../../../components/ui/textarea';
 import { siteAnnouncement } from '../../../../lib/announcement';
 import { type AnnouncementSettings, browserApi } from '../../../../lib/api';
+import { localTime, timeAt } from '../../../../lib/site-time';
 import { UnsavedMark } from '../../../../lib/unsaved-mark';
 import { useAnnouncementExpired } from '../../../../lib/use-announcement-expired';
+import { useNoteWords } from '../../../../lib/use-note-words';
 import { RowItem } from '../../../settings/row-item';
 import { useDraftLeave } from '../settings-draft';
 import { SettingsFrame } from '../settings-frame';
-
-// datetime-local に渡す日時は、管理者の端末の時間帯によらず日本時間にそろえる
-function japanTime(utc?: string) {
-  return utc ? new Date(Date.parse(utc) + 9 * 60 * 60_000).toISOString().slice(0, 16) : '';
-}
 
 /** 全員へのお知らせのフォーム */
 export function AnnouncementForm({ initial }: { initial: AnnouncementSettings }) {
   const t = useTranslations('AnnouncementForm');
   const [written, setWritten] = useState(initial.message);
   const [savedSettings, setSavedSettings] = useState(initial);
-  const [end, setEnd] = useState(japanTime(initial.expiresAt));
+  const { timeZone, zone } = useNoteWords();
+  // datetime-local に渡す日時は、管理者の端末の時間帯によらず全体設定の時間帯にそろえる
+  const endText = (iso?: string) => (iso ? localTime(new Date(iso), timeZone) : '');
+  const [end, setEnd] = useState(endText(initial.expiresAt));
   const endField = useRef<HTMLInputElement>(null);
   const expired = useAnnouncementExpired(savedSettings.expiresAt);
   const changed =
-    written.trim() !== savedSettings.message || end !== japanTime(savedSettings.expiresAt);
+    written.trim() !== savedSettings.message || end !== endText(savedSettings.expiresAt);
   useDraftLeave(changed, t('leave'));
   return (
     <SettingsFrame<AnnouncementSettings, AnnouncementSettings>
@@ -45,10 +45,12 @@ export function AnnouncementForm({ initial }: { initial: AnnouncementSettings })
       keyOf={({ message, expiresAt }) => JSON.stringify([message, expiresAt])}
       read={(data) => {
         const message = String(data.get('message') ?? '').trim();
-        const local = data.get('expiresAt');
+        const local = message && data.get('expiresAt');
+        const at = local ? timeAt(String(local), timeZone) : null;
         const result = announcementSettingsInput.safeParse({
           message,
-          ...(message && local ? { expiresAt: `${local}:00+09:00` } : {}),
+          // 読めない日時は空の文字にし、契約の検査で断らせる
+          ...(at && { expiresAt: Number.isNaN(at.getTime()) ? '' : at.toISOString() }),
         });
         if (!result.success)
           return {
@@ -65,7 +67,7 @@ export function AnnouncementForm({ initial }: { initial: AnnouncementSettings })
       }}
       describe={({ message, expiresAt }) => [
         { label: t('message'), value: message || t('empty') },
-        { label: t('end'), value: japanTime(expiresAt).replace('T', ' ') || t('empty') },
+        { label: t('end', { zone }), value: endText(expiresAt).replace('T', ' ') || t('empty') },
       ]}
       confirm={t('confirm')}
     >
@@ -86,7 +88,7 @@ export function AnnouncementForm({ initial }: { initial: AnnouncementSettings })
           placeholder={t('example')}
         />
       </RowItem>
-      <RowItem label={t('end')} help={t('endHelp')}>
+      <RowItem label={t('end', { zone })} help={t('endHelp')}>
         <Input
           ref={endField}
           name="expiresAt"

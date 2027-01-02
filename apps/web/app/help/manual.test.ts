@@ -5,7 +5,11 @@ import { messageTexts } from '../../lib/testing/message-texts';
 import en from '../../messages/en.json';
 import ja from '../../messages/ja.json';
 
-const messages = { ja: new Set(messageTexts(ja)), en: new Set(messageTexts(en)) };
+/** 全体設定で変わる時間帯の名前（「今日のメモ（日本時間）」の「（日本時間）」）は、「使い方」には書かない */
+const withoutZone = (text: string) => text.replace(/（{zone}）| \({zone}\)|・{zone}|, {zone}/, '');
+const namesIn = (file: Parameters<typeof messageTexts>[0]) =>
+  new Set(messageTexts(file).map(withoutZone));
+const messages = { ja: namesIn(ja), en: namesIn(en) };
 const pages = readManual();
 const nameOf = ({ locale, slug }: (typeof pages)[number]) => `${locale}/${slug}`;
 

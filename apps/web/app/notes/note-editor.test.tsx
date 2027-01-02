@@ -29,6 +29,7 @@ import { NoteEditor } from './note-editor';
 const ME = me.parse({
   id: '0197f000-0000-7000-8000-00000000000a',
   handle: 'alice',
+  timeZone: 'Asia/Tokyo',
   displayName: 'Alice',
   disabled: false,
   role: 'member',

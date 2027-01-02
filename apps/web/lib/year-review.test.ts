@@ -15,19 +15,25 @@ describe('マイページで年間ふりかえりを知らせる年', () => {
 });
 
 describe('マイページから開けるふりかえりの年', () => {
-  it('公開したノートを作った年（日本時間）を、重ねずに新しい順に並べる', () => {
+  it('公開したノートを作った年を、全体設定の時間帯で読み、重ねずに新しい順に並べる', () => {
     expect(
-      writtenYears([
-        { createdAt: '2024-03-01T00:00:00Z' },
-        { createdAt: '2026-02-01T00:00:00Z' },
-        { createdAt: '2025-12-31T14:59:59Z' },
-        { createdAt: '2025-12-31T15:00:00Z' },
-      ]),
+      writtenYears(
+        [
+          { createdAt: '2024-03-01T00:00:00Z' },
+          { createdAt: '2026-02-01T00:00:00Z' },
+          { createdAt: '2025-12-31T14:59:59Z' },
+          { createdAt: '2025-12-31T15:00:00Z' },
+        ],
+        'Asia/Tokyo',
+      ),
     ).toEqual(['2026', '2025', '2024']);
+    expect(writtenYears([{ createdAt: '2025-12-31T15:00:00Z' }], 'America/New_York')).toEqual([
+      '2025',
+    ]);
   });
 
   it('公開したノートがなければ空', () => {
-    expect(writtenYears([])).toEqual([]);
+    expect(writtenYears([], 'Asia/Tokyo')).toEqual([]);
   });
 });
 

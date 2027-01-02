@@ -16,6 +16,7 @@ import {
   taskAssigneeIn,
 } from './own-notes';
 
+const TOKYO = 'Asia/Tokyo';
 // 日本時間の 2026-12-22 10:00
 const now = new Date('2026-12-22T01:00:00Z');
 
@@ -70,19 +71,19 @@ describe('groupByUpdated', () => {
       '2026-12-14T14:59:00Z', // 8 日前
       '2026-11-21T14:59:00Z', // 31 日前
     ].map((updatedAt) => ({ updatedAt, pinned: false }));
-    expect(groupByUpdated(notes, now)).toEqual([
+    expect(groupByUpdated(notes, now, TOKYO)).toEqual([
       { key: 'today', notes: notes.slice(0, 2) },
       { key: 'week', notes: notes.slice(2, 4) },
       { key: 'month', notes: notes.slice(4, 5) },
       { key: 'older', notes: notes.slice(5) },
     ]);
-    expect(groupByUpdated(notes.slice(5), now).map((g) => g.key)).toEqual(['older']);
+    expect(groupByUpdated(notes.slice(5), now, TOKYO).map((g) => g.key)).toEqual(['older']);
   });
 
   it('留めたノートは、日付によらず先頭の「ピン留め」にまとめる', () => {
     const old = { updatedAt: '2026-01-05T00:00:00Z', pinned: true };
     const today = { updatedAt: '2026-12-22T00:59:00Z', pinned: false };
-    expect(groupByUpdated([old, today], now)).toEqual([
+    expect(groupByUpdated([old, today], now, TOKYO)).toEqual([
       { key: 'pinned', notes: [old] },
       { key: 'today', notes: [today] },
     ]);
@@ -91,16 +92,32 @@ describe('groupByUpdated', () => {
 
 describe('ownNoteTime', () => {
   it('今日なら時刻、今年なら月日、去年より前は年月日を日本時間で出す', () => {
-    expect(ownNoteTime('2026-12-21T15:05:00Z', now, 'ja')).toBe('0:05 JST');
-    expect(ownNoteTime('2026-12-21T14:59:00Z', now, 'ja')).toBe('12月21日');
-    expect(ownNoteTime('2025-12-31T14:59:00Z', now, 'ja')).toBe('2025年12月31日');
+    // 同じ時刻でも、全体設定の時間帯がニューヨークなら、まだ 21 日の 20 時
+    expect(
+      ownNoteTime('2026-12-21T15:05:00Z', now, { locale: 'ja', timeZone: 'America/New_York' }),
+    ).toBe('10:05 EST');
+    expect(ownNoteTime('2026-12-21T15:05:00Z', now, { locale: 'ja', timeZone: TOKYO })).toBe(
+      '0:05 JST',
+    );
+    expect(ownNoteTime('2026-12-21T14:59:00Z', now, { locale: 'ja', timeZone: TOKYO })).toBe(
+      '12月21日',
+    );
+    expect(ownNoteTime('2025-12-31T14:59:00Z', now, { locale: 'ja', timeZone: TOKYO })).toBe(
+      '2025年12月31日',
+    );
   });
 
   it('英語の画面では、英語の書き方で出す', () => {
     // 時刻と AM の間の空白は、実行環境の版で文字が違う
-    expect(ownNoteTime('2026-12-21T15:05:00Z', now, 'en')).toMatch(/^12:05\sAM JST$/);
-    expect(ownNoteTime('2026-12-21T14:59:00Z', now, 'en')).toBe('December 21');
-    expect(ownNoteTime('2025-12-31T14:59:00Z', now, 'en')).toBe('December 31, 2025');
+    expect(ownNoteTime('2026-12-21T15:05:00Z', now, { locale: 'en', timeZone: TOKYO })).toMatch(
+      /^12:05\sAM JST$/,
+    );
+    expect(ownNoteTime('2026-12-21T14:59:00Z', now, { locale: 'en', timeZone: TOKYO })).toBe(
+      'December 21',
+    );
+    expect(ownNoteTime('2025-12-31T14:59:00Z', now, { locale: 'en', timeZone: TOKYO })).toBe(
+      'December 31, 2025',
+    );
   });
 });
 
@@ -227,15 +244,15 @@ const apiWith = (day: string) =>
 describe('今日のメモを開くパス（findTodayNote）', () => {
   it('今日のメモを改題しても日付を題にした通常のノートと取り違えず、一覧の右で開く', async () => {
     const api = apiWith('2026-12-22');
-    expect(await findTodayNote(api, new Date('2026-12-22T01:00:00Z'))).toBe('/me/notes/n1');
+    expect(await findTodayNote(api, new Date('2026-12-22T01:00:00Z'), TOKYO)).toBe('/me/notes/n1');
   });
 
   it('なければ、今日の日付を題に入れた新しいノートを開く。日付は日本時間で変わる', async () => {
     const api = apiWith('2026-12-20');
-    expect(await findTodayNote(api, new Date('2026-12-21T14:59:59Z'))).toBe(
+    expect(await findTodayNote(api, new Date('2026-12-21T14:59:59Z'), TOKYO)).toBe(
       '/notes/new?dailyDate=2026-12-21',
     );
-    expect(await findTodayNote(api, new Date('2026-12-21T15:00:00Z'))).toBe(
+    expect(await findTodayNote(api, new Date('2026-12-21T15:00:00Z'), TOKYO)).toBe(
       '/notes/new?dailyDate=2026-12-22',
     );
   });

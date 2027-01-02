@@ -159,6 +159,8 @@ export interface RequestWords {
     records: Words<'UsageRecordsForm'>;
   };
   formatDateTime: (iso: string) => string;
+  /** 全体設定の時間帯の名前 */
+  zone: string;
   displayTitle: (title: string) => string;
 }
 
@@ -187,6 +189,7 @@ const fieldsAt = (places: string[], fields: Record<string, Field>) =>
 /** 管理画面の設定。名前と値は、設定の画面と同じ言葉にする */
 const SETTINGS: Record<string, Field> = {
   ...fieldsAt(['admin.settings.update:'], {
+    timeZone: { label: ({ settings }) => settings.general('timeZone') },
     defaultEditorMode: {
       label: ({ settings }) => settings.general('editorMode'),
       value: (mode: 'live' | 'source', { editorMode }) => editorMode(`mode.${mode}`),
@@ -314,8 +317,8 @@ const FIELDS: Record<string, Field> = {
     label: ({ audit }) => audit('kind'),
     value: (kind: AuditLog['action'], { audit }) => audit(`kinds.${kind}`),
   },
-  'admin.auditLogs:from': { label: ({ audit }) => audit('from') },
-  'admin.auditLogs:to': { label: ({ audit }) => audit('to') },
+  'admin.auditLogs:from': { label: ({ audit, zone }) => audit('from', { zone }) },
+  'admin.auditLogs:to': { label: ({ audit, zone }) => audit('to', { zone }) },
   limit: { label: ({ t }) => t('input.limit') },
   visibility: visibility('visibility'),
   readers: { label: ({ t }) => t('input.readers') },

@@ -13,6 +13,7 @@ vi.mock('next/headers', () => ({ cookies: async () => new Map() }));
 vi.mock('next-intl/server', () => ({
   getTranslations: async (namespace: Parameters<typeof wordsIn>[0]) => wordsIn(namespace),
   getLocale: async () => 'ja',
+  getTimeZone: async () => 'Asia/Tokyo',
   getMessages: async () => ja,
 }));
 vi.mock('../lib/api-server', async (original) => ({
@@ -25,6 +26,7 @@ vi.mock('../lib/api-server', async (original) => ({
 const redirected = vi.hoisted(() => new Set<string>());
 vi.mock('next/navigation', async (original) => ({
   ...(await original<typeof import('next/navigation')>()),
+  useRouter: () => ({ refresh() {} }),
   redirect: (path: string) => {
     redirected.add(path);
     throw new Error('redirect');

@@ -484,6 +484,7 @@ function DailyChoice({
   attachments: WaitingAttachments;
 }) {
   const today = useTodayDate();
+  const { zone } = useNoteWords();
   const [continued, setContinued] = useState('');
   const t = useTranslations('Editor');
   if (!askDailyDate(opened, today, continued, state, editing, attachments)) return null;
@@ -497,7 +498,7 @@ function DailyChoice({
       <DialogContent>
         <DialogTitle>{t('dailyChoice')}</DialogTitle>
         <Button onClick={() => setContinued(today)}>{t('dailyContinue', { date: opened })}</Button>
-        <TodayNoteLink>{t('dailyOpen')}</TodayNoteLink>
+        <TodayNoteLink>{t('dailyOpen', { zone })}</TodayNoteLink>
       </DialogContent>
     </Dialog>
   );

@@ -69,7 +69,7 @@ oracleProperty({
       const found = await todayNote(api, tomorrow ? '2026-12-22' : '2026-12-21');
       observe('入口', [
         sharedDraftText(found?.coEditors, jaNoteWords),
-        await findTodayNote(api, now),
+        await findTodayNote(api, now, 'Asia/Tokyo'),
       ]);
     } catch (error) {
       observe('入口', String(error));

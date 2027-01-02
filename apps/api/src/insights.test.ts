@@ -86,6 +86,7 @@ function setup() {
   /** 時計が指す時刻。at で動かす */
   let current = now;
   const users = new MemoryUserRepository();
+  const siteSettings = new MemorySiteSettingsRepository(users);
   const tokens = new MemoryApiTokenRepository(users);
   const sessions = new MemorySessionRepository(users);
   const views = new MemoryNoteViewRepository();
@@ -123,7 +124,7 @@ function setup() {
     users,
     auditLogs: new MemoryAuditLogRepository(users),
     webhooks: new MemoryWebhookRepository(users),
-    siteSettings: new MemorySiteSettingsRepository(users),
+    siteSettings,
     adminEmails: new Set<string>(),
     settingGroups: new MemorySettingGroupRepository(users),
     loginEnv: {},
@@ -259,7 +260,7 @@ function setup() {
       current = new Date(time);
     },
     /** ジョブ処理の集計（insights.rollup）を 1 回動かす */
-    rollup: () => rollupViews({ views, clock }),
+    rollup: () => rollupViews({ views, siteSettings, clock }),
   };
 }
 

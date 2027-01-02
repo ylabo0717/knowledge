@@ -344,6 +344,7 @@ export const INITIAL_SITE_SETTINGS: SiteSettings = {
   showProfileEmail: false,
   linkCards: true,
   linkCardExcludedHosts: [],
+  timeZone: 'Asia/Tokyo',
 };
 
 /** いまの全体設定。誰でも使う値（自分の情報の defaultEditorMode など）なので、権限は問わない */
@@ -368,6 +369,7 @@ const sameSettings = (a: SiteSettings, b: SiteSettings) =>
   a.uploadQuotaGib === b.uploadQuotaGib &&
   a.showProfileEmail === b.showProfileEmail &&
   a.linkCards === b.linkCards &&
+  a.timeZone === b.timeZone &&
   JSON.stringify(a.linkCardExcludedHosts) === JSON.stringify(b.linkCardExcludedHosts) &&
   JSON.stringify(a.searchParaphrases) === JSON.stringify(b.searchParaphrases);
 

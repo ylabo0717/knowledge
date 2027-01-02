@@ -18,5 +18,8 @@ export default function TodayNotePage() {
 async function TodayNote(): Promise<never> {
   // 日付は、組み立てたときではなく開いたときのもの
   await connection();
-  redirect(await forPage(TODAY_NOTE_PATH, findTodayNote(await serverApi(), new Date())));
+  const api = await serverApi();
+  // getTimeZone は読めないと初期値を返す。違う時間帯の日のメモに書かせないよう、ここでは API から読み、読めなければ失敗にする
+  const { timeZone } = await forPage(TODAY_NOTE_PATH, api.me.get());
+  redirect(await forPage(TODAY_NOTE_PATH, findTodayNote(api, new Date(), timeZone)));
 }

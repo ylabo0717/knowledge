@@ -13,6 +13,7 @@ import type {
   NoteViewRepository,
 } from '../ports/index.js';
 import { getMyInsights, getYearReview, rollupViews } from './insights.js';
+import { memorySiteSettings } from './memory-site-settings.js';
 
 /** UTC ではまだ 28 日だが、日本時間では 29 日の 0 時 5 分 */
 const now = new Date('2026-11-28T15:05:00Z');
@@ -22,7 +23,10 @@ const unused = async (): Promise<never> => {
 };
 
 describe('rollupViews', () => {
-  it('日本時間の昨日と今日を集計し直す', async () => {
+  it.each([
+    ['Asia/Tokyo', 'rollup 2026-11-28,2026-11-29'],
+    ['America/New_York', 'rollup 2026-11-27,2026-11-28'],
+  ])('全体設定の時間帯（%s）の昨日と今日を集計し直す', async (timeZone, expected) => {
     const calls: string[] = [];
     const views: NoteViewRepository = {
       record: unused,
@@ -43,8 +47,12 @@ describe('rollupViews', () => {
       listReadNotes: unused,
     };
 
-    await rollupViews({ views, clock: { now: () => now } });
-    expect(calls).toEqual(['rollup 2026-11-28,2026-11-29']);
+    await rollupViews({
+      views,
+      siteSettings: memorySiteSettings(timeZone),
+      clock: { now: () => now },
+    });
+    expect(calls).toEqual([expected]);
   });
 });
 
@@ -197,7 +205,17 @@ describe('getMyInsights', () => {
       ),
       listReadNotes: unused,
     };
-    return { deps: { notes, likes, comments, views, clock: { now: () => now } }, asked };
+    return {
+      deps: {
+        notes,
+        likes,
+        comments,
+        views,
+        siteSettings: memorySiteSettings(),
+        clock: { now: () => now },
+      },
+      asked,
+    };
   }
 
   it('引き継いだ3件は本人が始めたノートに含めない', async () => {
@@ -226,6 +244,7 @@ describe('getMyInsights', () => {
     expect(s.asked.countHumanRevisionsByDay).toEqual([
       'u-me',
       new Date('2025-11-30T00:00:00+09:00'),
+      'Asia/Tokyo',
     ]);
     expect(insights.contributionPeriod).toEqual({ from: '2025-11-30', to: '2026-11-29' });
     expect(insights.contributions).toEqual([
@@ -233,6 +252,20 @@ describe('getMyInsights', () => {
       { day: '2026-03-01', count: 5 },
       { day: '2026-11-29', count: 1 },
     ]);
+  });
+
+  it('時間帯を変えたら、草・月・昨日と今日は、その時間帯の日で数える', async () => {
+    const s = setup({ published: [summary('n-1')] });
+    const siteSettings = memorySiteSettings('America/New_York');
+    // 東京では 12 月 1 日、ニューヨークでは 11 月 30 日
+    const clock = { now: () => new Date('2026-12-01T02:00:00Z') };
+    const insights = await getMyInsights({ ...s.deps, siteSettings, clock }, me);
+    expect(insights.contributionPeriod).toEqual({ from: '2025-12-01', to: '2026-11-30' });
+    expect(insights.months.at(-1)?.month).toBe('2026-11');
+    const since = ['u-me', new Date('2025-12-01T05:00:00Z'), 'America/New_York'];
+    expect(s.asked.countHumanRevisionsByDay).toEqual(since);
+    expect(s.asked.countHumanByDay).toEqual(since);
+    expect(s.asked.periodTotals).toEqual([['n-1'], { from: '2026-11-29', to: '2026-11-30' }]);
   });
 
   it('草は、人として作った版と、人として書いた削除していないコメントの数を、同じ期間で数えて日ごとに合わせる', async () => {
@@ -248,7 +281,11 @@ describe('getMyInsights', () => {
     });
 
     const { contributions } = await getMyInsights(s.deps, me);
-    expect(s.asked.countHumanByDay).toEqual(['u-me', new Date('2025-11-30T00:00:00+09:00')]);
+    expect(s.asked.countHumanByDay).toEqual([
+      'u-me',
+      new Date('2025-11-30T00:00:00+09:00'),
+      'Asia/Tokyo',
+    ]);
     expect(contributions).toEqual([
       { day: '2025-11-30', count: 5 },
       { day: '2026-03-01', count: 4 },
@@ -392,7 +429,7 @@ describe('getMyInsights', () => {
         ],
       });
       const review = await getYearReview({ ...s.deps, clock: later }, me, 2026);
-      const since = ['u-me', new Date('2026-01-01T00:00:00+09:00')];
+      const since = ['u-me', new Date('2026-01-01T00:00:00+09:00'), 'Asia/Tokyo'];
       expect(s.asked.countHumanRevisionsByDay).toEqual(since);
       expect(s.asked.countHumanByDay).toEqual(since);
       expect(review?.contributions).toEqual([

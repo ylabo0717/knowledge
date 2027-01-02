@@ -1,4 +1,4 @@
-import { shiftDay } from '../domain/insights.js';
+import { shiftDay } from '../domain/day.js';
 import type { Viewer } from '../domain/note.js';
 import {
   type CountBin,
@@ -55,7 +55,7 @@ export async function getUsageWriting(
   query: RangeQuery,
 ): Promise<UsageWriting | 'forbidden'> {
   if (!canReadUsage(viewer)) return 'forbidden';
-  const range = rangeOf(query, deps.clock);
+  const range = await rangeOf(query, deps);
   const followed = {
     from: shiftDay(range.from, -NOTE_FOLLOW_DAYS),
     to: shiftDay(range.to, -NOTE_FOLLOW_DAYS),

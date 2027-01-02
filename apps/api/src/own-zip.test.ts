@@ -5,6 +5,7 @@ import {
   MemoryNoteRepository,
   MemoryObjectStorage,
   MemorySettingGroupRepository,
+  MemorySiteSettingsRepository,
   MemorySuggestionRepository,
   MemoryUserRepository,
   uuidV7Ids,
@@ -41,6 +42,7 @@ function setup() {
     comments: new MemoryCommentRepository(users),
     suggestions: new MemorySuggestionRepository(users, { forSuggestion: () => null }),
     settingGroups: new MemorySettingGroupRepository(users),
+    siteSettings: new MemorySiteSettingsRepository(users),
     webOrigin: 'https://knowledge.example.com',
   };
   async function upload(filename: string, text: string, who = viewer) {

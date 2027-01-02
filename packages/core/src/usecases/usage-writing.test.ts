@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import type { Viewer } from '../domain/note.js';
 import type { DayRange, UsageFeature } from '../domain/usage-stats.js';
 import type { UsageStatsRepository } from '../ports/index.js';
+import { memorySiteSettings } from './memory-site-settings.js';
 import { getUsageWriting } from './usage-writing.js';
 
 /** 日本時間の 2026-12-22（火）の 0 時 30 分。UTC ではまだ 21 日 */
@@ -18,6 +19,7 @@ const setup = (answers: Partial<UsageStatsRepository> = {}) => ({
     publishedNotes: async () => [],
     ...answers,
   } as UsageStatsRepository,
+  siteSettings: memorySiteSettings(),
   clock: { now: () => now },
 });
 

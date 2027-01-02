@@ -2,6 +2,7 @@ import { differs, type Observation, oracleProperty, pass } from '@tanstack/oracl
 import type { Viewer } from '../domain/note.js';
 import type { TallyMetric } from '../domain/usage-stats.js';
 import type { TallyCount, UsageStatsRepository } from '../ports/index.js';
+import { memorySiteSettings } from './memory-site-settings.js';
 import { getUsageSeries } from './usage-stats.js';
 
 /** 今日は 2026-12-22。1 日 1 点で 12-10 から今日まで読む */
@@ -63,6 +64,7 @@ oracleProperty({
         {
           stats,
           clock: { now: () => new Date(`${TODAY}T12:00:00+09:00`) },
+          siteSettings: memorySiteSettings(),
           notes: { countTags: async () => [] },
         },
         admin,

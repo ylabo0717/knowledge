@@ -2,7 +2,7 @@ import { USAGE_FOLLOW_DAYS } from '@knowledge/contract';
 import { useTranslations } from 'next-intl';
 import type { UsageSeries } from '../../../lib/api';
 import { forAdminPage, type serverApi } from '../../../lib/api-server';
-import { shiftDay } from '../../../lib/insights-display';
+import { shiftDay } from '../../../lib/site-time';
 import { duration, type Trend } from '../../../lib/usage-display';
 import type { DayRange } from '../../../lib/usage-period';
 import { useUsageWords } from '../../../lib/use-usage-words';

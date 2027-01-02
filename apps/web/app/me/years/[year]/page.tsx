@@ -1,10 +1,11 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { getLocale, getTranslations } from 'next-intl/server';
+import { getTranslations } from 'next-intl/server';
 import { NotebookIcon, PenIcon } from '../../../../components/ui/icons';
 import type { YearReview } from '../../../../lib/api';
 import { forPage, serverApi } from '../../../../lib/api-server';
+import { getNoteWords } from '../../../../lib/get-note-words';
 import { contributionGraph } from '../../../../lib/insights-display';
 import { DEFAULT_NOTE_EMOJI } from '../../../../lib/note-emoji';
 import { dataTitle, notFoundTitle } from '../../../../lib/page-title';
@@ -45,11 +46,11 @@ async function Review({ params }: { params: Params }) {
   const year = parseReviewYear((await params).year);
   if (year === null) notFound();
   const api = await serverApi();
-  const [t, tMyPage, tGraph, locale, review] = await Promise.all([
+  const [t, tMyPage, tGraph, { locale, zone }, review] = await Promise.all([
     getTranslations('YearReview'),
     getTranslations('MyPage'),
     getTranslations('ContributionGraph'),
-    getLocale(),
+    getNoteWords(),
     forPage(yearReviewPath(year), api.me.yearReview({ year })),
   ]);
   const tiles = [
@@ -88,7 +89,7 @@ async function Review({ params }: { params: Params }) {
               })}
             </p>
           )}
-          <Counting>{t('guide')}</Counting>
+          <Counting>{t('guide', { zone })}</Counting>
         </section>
       )}
       {review.topNotes.length > 0 && (

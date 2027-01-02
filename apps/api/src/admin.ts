@@ -57,6 +57,9 @@ import {
   semanticIndexStatus,
   sendTestMail,
   setUserDisabled,
+  shiftDay,
+  siteSettings,
+  startOfDay,
   transferUserNotes,
   type User,
   updateAnnouncement,
@@ -717,11 +720,12 @@ export function adminRouter(deps: AppDeps) {
           input.cursor === undefined
             ? null
             : (({ at, id }) => ({ at: new Date(at), id }))(auditCursor.decode(input.cursor));
+        const { timeZone } = await siteSettings(deps);
         const logs = await listAuditLogs(deps, context.viewer, before, input.limit + 1, {
           action: input.action,
           handle: input.handle?.replace(/^@/, '').toLowerCase(),
-          from: input.from === undefined ? undefined : new Date(`${input.from}T00:00:00+09:00`),
-          until: input.to === undefined ? undefined : new Date(`${input.to}T15:00:00Z`),
+          from: input.from === undefined ? undefined : startOfDay(input.from, timeZone),
+          until: input.to === undefined ? undefined : startOfDay(shiftDay(input.to, 1), timeZone),
         });
         if (logs === 'forbidden') throw errors.FORBIDDEN();
         const page = logs.slice(0, input.limit);

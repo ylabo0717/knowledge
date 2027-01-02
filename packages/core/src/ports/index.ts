@@ -268,6 +268,10 @@ export interface SiteSettings {
   linkCards: boolean;
   /** カードにしないサイトのホスト（小文字の Punycode）。サブドメインも含む。ジョブ処理は、このサイトにつながない */
   linkCardExcludedHosts: string[];
+  /**
+   * 暦の日と、画面に出す日時の時間帯。「Asia/Tokyo」のような地域の名前。変えても、もう日ごとに残した数（閲覧・使った日・今日のメモの日）は数え直さない
+   */
+  timeZone: string;
 }
 
 /** 全体設定の保存 */
@@ -663,7 +667,7 @@ export type RestrictedNote = Pick<Note, 'id' | 'title'> & { readers: NoteOwner[]
 
 /** ノートの作成で書き込むものすべて。リポジトリはこれを 1 つのトランザクションで書く */
 export interface NoteCreation {
-  /** 持ち主が「今日のメモ」を開いた日（日本時間） */
+  /** 持ち主が「今日のメモ」を開いた日（day.ts の暦の日） */
   dailyDate?: string;
   id: string;
   ownerId: string;
@@ -1406,11 +1410,11 @@ export interface NoteRepository {
    */
   listPublished(ownerId: string): Promise<(NoteSummary & { inherited: boolean })[]>;
   /**
-   * authorId が人として作った版（AI の版は除く）の数を、作った日（Asia/Tokyo の暦の日。tokyoDay と同じ）ごとに返す。
+   * authorId が人として作った版（AI の版は除く）の数を、作った日（timeZone の暦の日。dayAt と同じ）ごとに返す。
    * since 以降に作った版だけを数え、版のない日は含めない。順番は決めない。
    * 非公開やゴミ箱のノートの版も数える（マイページの草）
    */
-  countHumanRevisionsByDay(authorId: string, since: Date): Promise<DayCount[]>;
+  countHumanRevisionsByDay(authorId: string, since: Date, timeZone: string): Promise<DayCount[]>;
   /**
    * noteId のノートの版のうち scope の範囲のものを、番号の大きい順にすべて返す。scope が shared なら、ほかの人に見せた版だけを、
    * 1 つ前に見せた版と比べた追加・削除文字数で返す（RevisionScope）。読めるかは確かめない（中核が決める）。
@@ -2613,10 +2617,10 @@ export interface CommentRepository {
   /** 本文と HTML と呼んだ人と本文から選んだ文を空にし、削除日時を at にして、同じトランザクションでコメントを削除したイベント（comment.deleted）を記録する。もう削除していれば何もしない（削除日時も最初のまま）。見つからなければ何もしない。残っている版が違うときだけ changed を返す */
   softDelete(id: string, at: Date, baseVersion: number): Promise<'deleted' | 'changed'>;
   /**
-   * authorId が人として書いた、削除していないコメント（AI のコメントは除く）の数を、書いた日（Asia/Tokyo の暦の日。tokyoDay と同じ）ごとに返す。
+   * authorId が人として書いた、削除していないコメント（AI のコメントは除く）の数を、書いた日（timeZone の暦の日。dayAt と同じ）ごとに返す。
    * since 以降に書いたものだけを数え、コメントのない日は含めない。順番は決めない（マイページの草）
    */
-  countHumanByDay(authorId: string, since: Date): Promise<DayCount[]>;
+  countHumanByDay(authorId: string, since: Date, timeZone: string): Promise<DayCount[]>;
   /**
    * ファイルをアップロードした人（attachment.uploaderId）が書いた削除していないコメントのうち、本文でそのファイルを使う
    * （本文に /files/{ID}/ がある。attachmentIdsIn）もののノートの ID を、重なりなしで返す。添付ファイルを読めるかの判定に使う。
@@ -3210,7 +3214,7 @@ export interface PendingNotification extends NotificationTarget {
   read: boolean;
 }
 
-/** 画面の通知の一覧の 1 行。同じ日（Asia/Tokyo）に同じノートに付いたいいねは 1 行にまとめ、ほかは通知 1 つで 1 行 */
+/** 画面の通知の一覧の 1 行。同じ日（timeZone の暦の日）に同じノートに付いたいいねは 1 行にまとめ、ほかは通知 1 つで 1 行 */
 export interface NotificationEntry extends Omit<NotificationTarget, 'recipientId' | 'kind'> {
   kind: InboxKind;
   /** まとめた通知のうち、いちばん新しいものの ID */
@@ -3230,11 +3234,11 @@ export interface NotificationCursor {
 }
 
 /**
- * どこまでを既読にするか。notificationId は指定した行（いいねは指定した通知までの分）、noteId はそのノートの通知（リンクの通知ならリンク元のノート）、
+ * どこまでを既読にするか。notificationId は list に同じ timeZone を渡したときの、指定した行（いいねは指定した通知までの分）、noteId はそのノートの通知（リンクの通知ならリンク元のノート）、
  * commentIds はそのコメントの通知（コメントに付いたいいねは除く）、throughId はその ID の通知と、一覧でそれより後ろに並ぶ通知
  */
 export type NotificationReadTarget =
-  | { notificationId: string }
+  | { notificationId: string; timeZone: string }
   | { noteId: string }
   | { commentIds: string[] }
   | { throughId: string };
@@ -3290,6 +3294,8 @@ export interface NotificationRepository {
   list(
     recipientId: string,
     query: {
+      /** 同じ日のいいねを 1 行にまとめる、日の時間帯 */
+      timeZone: string;
       after?: NotificationCursor;
       limit: number;
       unseen?: boolean;

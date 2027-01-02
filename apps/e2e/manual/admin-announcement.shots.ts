@@ -9,7 +9,9 @@ shots(
     const save = main.getByRole('button', { name: t.SettingsFrame.save });
     const saved = main.getByRole('status').filter({ hasText: t.SettingsFrame.saved });
     await message.fill(t.AnnouncementForm.example);
-    const end = main.getByLabel(t.AnnouncementForm.end, { exact: true });
+    const end = main.getByLabel(t.AnnouncementForm.end.replace('{zone}', t.NoteWords.japanTime), {
+      exact: true,
+    });
     await shoot('form', main, [message, end, save]);
     await save.click();
     await saved.waitFor();
