@@ -332,6 +332,47 @@ describe('deploy/Caddyfile', () => {
     expect(caddyfile).toMatch(/^\t@api path .*\/api\/v1\/attachments\/uploads\/\*$/m);
   });
 
+  it('メンテナンス中は、計測のほかのどの要求も画面と API に渡さず 503 にする（起動し直したサービスに、確かめる前に書き込ませない）', () => {
+    const [, matcher, handler] =
+      caddyfile.match(
+        /^\t@maintenance \{\n([\s\S]*?)^\t\}\n\thandle @maintenance \{\n([\s\S]*?)^\t\}/m,
+      ) ?? [];
+    expect(matcher?.trim().split(/\s*\n\s*/)).toEqual([
+      'not path /metrics',
+      'file {',
+      'root /maintenance',
+      'try_files on.txt',
+      '}',
+    ]);
+    expect(handler?.trim()).toBe('error 503');
+    // 条件の付いた handle は、書いた順に 1 つだけが動く
+    expect(caddyfile.match(/^\thandle .*(?= \{$)/m)?.[0]).toBe('\thandle @maintenance');
+    expect(composeOf('caddy')).toMatch(/^ +- \.\/maintenance:\/maintenance:ro$/m);
+  });
+
+  it('案内は、フォームの送信でも条件の付いた再読み込みでも空にならず、やり直すまでの時間も伝える', () => {
+    const [, block = ''] =
+      caddyfile.match(/^\thandle_errors 502 503 504 \{\n([\s\S]*?)^\t\}/m) ?? [];
+    expect(block).toMatch(/^\t\theader Retry-After 60$/m);
+    const [, page] = block.match(/^\t\thandle @page \{\n([\s\S]*?)^\t\t\}/m) ?? [];
+    expect(
+      page
+        ?.trim()
+        .split(/\s*\n\s*/)
+        .filter((line) => !line.startsWith('#')),
+    ).toEqual([
+      'root * /maintenance',
+      'method GET',
+      'request_header -If-*',
+      'request_header -Range',
+      'rewrite * /page.html',
+      'templates',
+      'file_server {',
+      'status {err.status_code}',
+      '}',
+    ]);
+  });
+
   it('次から HTTP でつながせず、検索エンジンにも載せない', () => {
     expect(caddyfile).toMatch(/^\theader >Strict-Transport-Security max-age=31536000$/m);
     expect(caddyfile).toMatch(/^\theader X-Robots-Tag noindex$/m);
@@ -344,6 +385,30 @@ describe('deploy/Caddyfile', () => {
     const proxies = [...caddyfile.matchAll(/reverse_proxy (api|web):\d+(.*\n.*)/g)];
     expect(proxies.map(([, name]) => name)).toEqual(['api', 'web']);
     for (const [, , options] of proxies) expect(options).toContain('import reuse');
+  });
+});
+
+describe('止まっている間の案内（deploy/maintenance/page.html）', () => {
+  const page = read('deploy/maintenance/page.html');
+
+  it('ほかのサービスが止まっていても表示できるよう、外のファイルを読み込まない', () => {
+    expect(page).not.toMatch(/<(script|link|img|iframe)\b|\bsrc=|url\(|@import/);
+  });
+
+  it('アイコンは、画面のものと同じ', () => {
+    expect(page).toContain(read('apps/web/app/icon.svg').trim());
+  });
+
+  it('管理者が書いた知らせは、HTML として解釈させない', () => {
+    expect(page.match(/\{\{[^}]*readFile[^}]*\}\}/g)).toEqual([
+      '{{with readFile "on.txt" | trim | html}}',
+    ]);
+  });
+
+  // 前段を止めると、案内も出せない
+  it.each(['deploy/restore.sh', 'deploy/README.md'])('%s は、前段を止めない', (path) => {
+    expect(read(path)).toMatch(/^ *docker compose stop web api worker$/m);
+    expect(read(path)).not.toMatch(/^ *docker compose stop .*\bcaddy\b/m);
   });
 });
 

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ja">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <meta http-equiv="refresh" content="10">
+  <title>knowledge</title>
+  <style>
+    body { margin: 0; padding: 18vh 24px 48px; background: #edf5fe; color: #1f2a35; font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif; line-height: 1.8; text-align: center; }
+    main { max-width: 32em; margin: auto; word-break: auto-phrase; overflow-wrap: anywhere; }
+    svg { width: 80px; }
+    h1 { margin: 16px 0 8px; font-size: 1.5rem; line-height: 1.4; }
+    p { margin: 0 0 16px; }
+    .notice { padding: 12px 20px; border-radius: 18px; background: #fff; font-weight: bold; white-space: pre-line; }
+    [lang="en"] { margin-top: 40px; color: #5d6b78; font-size: 0.9rem; }
+  </style>
+  <main>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>knowledge</title><rect width="64" height="64" rx="20" fill="#0b72d9"/><g transform="translate(-3.5 -1.5)"><path d="M19 9H35Q38.5 9 41 11.5L51.5 22Q54 24.5 54 28V46Q54 55 45 55H19Q10 55 10 46V18Q10 9 19 9Z" fill="#fff"/><path d="M37.5 9.4V19.5Q37.5 25.5 43.5 25.5H53.6Q53 23.5 51.5 22L41 11.5Q39.5 10 37.5 9.4Z" fill="#a9d8ff"/><g fill="#0b72d9"><circle cx="19.5" cy="30" r="3.8"/><circle cx="36.5" cy="30" r="3.8"/></g><path d="M22 37.5Q28 44 34 37.5" fill="none" stroke="#0b72d9" stroke-width="4" stroke-linecap="round"/></g><g transform="translate(35.5 57.5) rotate(42)"><path d="M-4.5-9.5V-27.5Q-4.5-31-1-31H1Q4.5-31 4.5-27.5V-9.5L1.2-.9Q0 1-1.2-.9Z" fill="#ffc53d" stroke="#0b72d9" stroke-width="5" stroke-linejoin="round" paint-order="stroke"/><path d="M-4.5-9.5H4.5L1.2-.9Q0 1-1.2-.9Z" fill="#a9d8ff"/></g></svg>
+    {{if fileExists "on.txt"}}
+    <h1>メンテナンス中です</h1>
+    {{with readFile "on.txt" | trim | html}}<p class="notice">{{.}}</p>{{end}}
+    <p>このページを開いたままにしておくと、メンテナンスが終わったあと自動で元の画面に戻ります。</p>
+    <p lang="en">knowledge is down for maintenance. Leave this page open, and it will return to where you were when maintenance is finished.</p>
+    {{else}}
+    <h1>ただいま利用できません</h1>
+    <p>更新中か、一時的に停止しています。このページは 10 秒ごとに再読み込みします。しばらくたっても開けないときは、管理者に連絡してください。</p>
+    <p lang="en">knowledge is being updated or is temporarily down. This page reloads every 10 seconds. If it still doesn't open after a while, contact your administrator.</p>
+    {{end}}
+  </main>
+</html>

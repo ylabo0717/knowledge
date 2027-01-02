@@ -1,3 +1,30 @@
+diff --git a/dist/esm/oracle-property.js b/dist/esm/oracle-property.js
+index b686615d797a1cfdaebd8fdd275771158cd254fa..84715cfc60277d2a6ad401d1208233bb34c63853 100644
+--- a/dist/esm/oracle-property.js
++++ b/dist/esm/oracle-property.js
+@@ -155,7 +155,8 @@ function oracleProperty(options) {
+   recordRegistration(id, options.law, enumerated?.enumerated ?? generated);
+   const tests = enumerated ? enumeratedTests(options, enumerated) : generatedTests(options, generated);
+   describe(id, () => {
+-    for (const test of tests)
++    // 1 件も走らせない複製では、1 件だけ登録する。何千件も登録して飛ばすと、それだけで 1 秒を超える
++    for (const test of globalThis.__oracleGapsSkippedCopy ? tests.slice(0, 1) : tests)
+       oracleReplayTest(it, ...test.replays)(
+         test.name,
+         ({ task, signal }) => {
+diff --git a/oracle-gaps/capture-setup.mjs b/oracle-gaps/capture-setup.mjs
+index 9d9c8ceb1f985ec8ef13b36452a5bf37de1075f0..4ee8992bcee172a5a674acf2c91b60f4561a6c27 100644
+--- a/oracle-gaps/capture-setup.mjs
++++ b/oracle-gaps/capture-setup.mjs
+@@ -1091,6 +1091,8 @@ function recordVerdict(key, value) {
+ // file is copied into the package and imports nothing of the CLI's).
+ const reproducibleRoutes = new Set(state.reproducibleRoutes ?? [])
+ let stopped = skippedCopy
++// 先の複製がもう見つけた変異。oracleProperty が見て、履歴をすべて登録する時間を省く
++globalThis.__oracleGapsSkippedCopy = skippedCopy
+ let currentTask
+ // When the current test started, so its row records how long it took.
+ let testStarted = 0
 diff --git a/oracle-gaps/check.mjs b/oracle-gaps/check.mjs
 index 7467811cb75d1c64e63af143358270ccd4c1f97e..9fa48979c407c437ce49c2ee7bc9af16b6bf2ad3 100644
 --- a/oracle-gaps/check.mjs

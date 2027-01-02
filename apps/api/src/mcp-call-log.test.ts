@@ -61,6 +61,7 @@ function setup(scopes: TokenScope[] = ['notes:write']) {
     tokens,
     clock: { now: () => new Date('2027-01-01T10:00:00+09:00') },
     webOrigin: 'https://knowledge.example.com',
+    readImage: async () => null,
   });
   const app = new Hono<RequestLogEnv>();
   app.use('*', requestLog());
