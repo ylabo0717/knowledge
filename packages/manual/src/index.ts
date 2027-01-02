@@ -30,6 +30,7 @@ const MANUAL_PAGES = [
   { slug: 'books', section: 'write' },
   { slug: 'connect-ai', section: 'ai' },
   { slug: 'claude-code', section: 'ai' },
+  { slug: 'ai-review', section: 'ai' },
   { slug: 'admin-setup', section: 'admin' },
   { slug: 'admin-sso', section: 'admin' },
   { slug: 'admin-users', section: 'admin' },

@@ -14,7 +14,7 @@ Claude Code 専用の `/simplify`、`/code-review`、`/security-review` は、Co
 
 `git diff origin/main...HEAD` を対象に、次の順で必要な見直しを行う。`node scripts/review-gate.mjs results` で記録が足りない種類とファイルを確認できる。未コミットの変更は表示されない。
 
-1. **日本語（`yomiyasu`）**　画面・メールの日本語を変えたら、`node scripts/review-gate.mjs wording` の出力を [用語の決まり](./.claude/skills/wording/SKILL.md) と yomiyasu スキルで見直す。
+1. **日本語（`yomiyasu`）**　画面・メール・「使い方」の日本語を変えたら、`node scripts/review-gate.mjs wording` の出力を [用語の決まり](./.claude/skills/wording/SKILL.md) と yomiyasu スキルで見直す。
 2. **日英（`translation`）**　`node scripts/review-gate.mjs translation` が、日本語と英語の片方だけを変えた所を出したら、もう片方も直す。意味が変わらない直しだけ、`対象外（理由）` と記録する。
 3. **デザイン（`design`）**　`apps/web` の画面の tsx・css を変えたら、画面を開き、[design スキル](./.claude/skills/design/SKILL.md) の「目で見て確かめること」に 1 つずつ答える。
 4. **整理（`simplify`）**　変更箇所と重なる既存処理を読み、重複、不要な分岐や抽象化、使われなくなった処理を取り除く。整理したら振る舞いが変わらないことをテストで確かめ、整理だけをコミットする。

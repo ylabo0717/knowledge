@@ -67,7 +67,9 @@ After an agent edits a draft, **Edited by AI** appears in **My notes** and in th
 
 You can have an agent check a draft before you publish it, and apply only the edits you agree with. The agent's suggestions don't change the draft.
 
-Give the agent the address of the editor and ask something like “Read this draft and suggest fixes for typos and hard-to-read sentences. Don't edit it.” When the suggestions are in, go back to the editor. **Suggested edits** appears near the tags with the number of suggestions. Select it to see each edit, with the text before and after and the reason.
+If you use Claude Code, Codex CLI, or GitHub Copilot CLI, you can also request a review with a button in the editor. [Request an AI review of your draft from the editor](/help/ai-review).
+
+Otherwise, give the agent the address of the editor and ask something like “Read this draft and suggest fixes for typos and hard-to-read sentences. Don't edit it.” When the suggestions are in, go back to the editor. **Suggested edits** appears near the tags with the number of suggestions. Select it to see each edit, with the text before and after and the reason.
 
 ![The “Suggested edits” window, with numbers on the text before and after, “Apply to draft”, “Decline” and “Mark as done”](/manual/en/connect-ai-suggestions.png)
 

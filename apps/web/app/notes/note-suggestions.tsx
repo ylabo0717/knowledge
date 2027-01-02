@@ -71,6 +71,7 @@ export function NoteSuggestions({
   writer,
   disabled,
   uploading,
+  arrived,
   fire,
   finalFocus,
 }: {
@@ -80,6 +81,8 @@ export function NoteSuggestions({
   disabled: boolean;
   /** 添付を送っている間は、終わると本文に入るので、反映と競わせない */
   uploading: boolean;
+  /** 結果が届いた AI レビューの ID。変わったら、足された提案を読む */
+  arrived: string | null;
   fire: (event: AutosaveEvent) => void;
   /** 決めていない提案がなくなって開くボタンが消えたときに、フォーカスを移す所 */
   finalFocus: () => HTMLElement | null | undefined;
@@ -103,6 +106,7 @@ export function NoteSuggestions({
     note?.id,
     writer,
     opening,
+    arrived,
     open !== null && kind === 'saving',
   );
 
@@ -315,6 +319,7 @@ function useSuggestionList(
   id: string | undefined,
   writer: string,
   opening: number,
+  arrived: string | null,
   saving: boolean,
 ) {
   const [reads, setReads] = useState(0);
@@ -323,7 +328,7 @@ function useSuggestionList(
     window.addEventListener('focus', returned);
     return () => window.removeEventListener('focus', returned);
   }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 画面に戻ったときと、開いたときと、下書きに合わせたときに読み直す
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 画面に戻ったときと、開いたときと、レビューの結果が届いたときと、下書きに合わせたときに読み直す
   const read = useMemo(
     () =>
       id === undefined
@@ -331,7 +336,7 @@ function useSuggestionList(
         : async () => ({
             value: await browserApi.suggestions.list({ id }, { context: { writer } }),
           }),
-    [id, writer, reads, opening],
+    [id, writer, reads, opening, arrived],
   );
   const check = useCheck(saving ? null : read);
   const [list, setList] = useState<Awaited<ReturnType<typeof browserApi.suggestions.list>> | null>(

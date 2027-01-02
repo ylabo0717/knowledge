@@ -28,6 +28,7 @@ export function EditorMessages({ children }: { children: ReactNode }) {
         'SecretWarning',
         'Readers',
         'Relations',
+        'Review',
         'Suggestions',
         'TagInput',
         'TextChange',
