@@ -11,6 +11,14 @@ export const BLOCKS =
 /** 行を分ける要素が HTML にあるか。大きな表を毎回読まなくてよいよう、木にする前に文字で見分ける */
 export const SPLITS_LINES = new RegExp(`<(?:${BLOCKS.replaceAll(',', '|')})\\b`, 'i');
 
+/** 中の文字の節。木を直しながらたどれるよう、先に一覧にする */
+export function textNodes(root: Element): Text[] {
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+  return nodes;
+}
+
 /** 塊の要素を外し、画面で行が分かれていた所に br を入れる。中身のない塊は、画面と同じく行にしない */
 export function splitLines(root: Element): void {
   const { ownerDocument: document } = root;
@@ -50,10 +58,7 @@ export function splitLines(root: Element): void {
   };
   // 行ごとに書いたコードなどは、文字の中の改行で行が分かれる
   for (const pre of root.querySelectorAll('pre')) {
-    const texts = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
-    const nodes: Text[] = [];
-    while (texts.nextNode()) nodes.push(texts.currentNode as Text);
-    for (const node of nodes) {
+    for (const node of textNodes(pre)) {
       const [first = '', ...rest] = node.data.split(/\r?\n/);
       node.replaceWith(first, ...rest.flatMap((line) => [document.createElement('br'), line]));
     }

@@ -1,4 +1,4 @@
-import { BLOCKS, splitLines } from './cell-lines';
+import { BLOCKS, splitLines, textNodes } from './cell-lines';
 
 /**
  * 貼り付けた HTML の木を、Markdown にする前に整える（lib/rich-markdown.ts が使う）。
@@ -221,15 +221,11 @@ function restoreSpanStyles(body: HTMLElement): void {
 function settleWrappers(body: HTMLElement): void {
   for (const wrapper of body.querySelectorAll('b,strong,i,em,s,del,strike,mark')) {
     if (wrapper.querySelector(`${BLOCKS},table`) === null) continue;
-    const texts = body.ownerDocument.createTreeWalker(wrapper, NodeFilter.SHOW_TEXT);
-    const shown: ChildNode[] = [];
-    while (texts.nextNode()) {
-      const text = texts.currentNode as Text;
-      const parent = text.parentElement;
+    const shown = textNodes(wrapper).filter(({ data, parentElement: parent }) => {
       // 同じ書式を重ねて囲んだものは、1 度だけ付ける
       const formatted = parent?.closest(wrapper.localName) !== wrapper;
-      if (text.data.trim() !== '' && !formatted && parent?.closest('pre') == null) shown.push(text);
-    }
+      return data.trim() !== '' && !formatted && parent?.closest('pre') == null;
+    });
     for (const text of shown) {
       const format = create(body.ownerDocument, wrapper.localName);
       text.replaceWith(format);
@@ -346,9 +342,7 @@ function settleTables(body: HTMLElement): void {
 
 /** 文字。改行しない空白をふつうの空白にし、コードのほかでは、かなと漢字の間の折り返しの改行を除く */
 function settleText(body: HTMLElement): void {
-  const texts = body.ownerDocument.createTreeWalker(body, NodeFilter.SHOW_TEXT);
-  while (texts.nextNode()) {
-    const text = texts.currentNode as Text;
+  for (const text of textNodes(body)) {
     const value = text.data.replace(/\u00a0/g, ' ');
     text.data =
       text.parentElement?.closest('pre') == null ? value.replace(WRAPPED_WIDE, '') : value;
