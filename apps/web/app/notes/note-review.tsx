@@ -73,6 +73,9 @@ const REFUSED = ['PARAGRAPHS_UNAVAILABLE', 'TOO_MANY_SUGGESTIONS'] as const;
 /** 結果を待つ間に、依頼を読み直す間隔 */
 const POLL_MS = 5_000;
 
+/** 応答が届かなかった依頼を探す時間。サーバーは、応答が途切れたあとで受け付けることがある */
+const LOST_MS = 60_000;
+
 /**
  * 編集画面の「AI レビュー」。下書きの全文か選んだ文のレビューを、利用者の PC の AI に頼み、結果は「修正提案」に並べる。
  * 頼むには拡張機能と連携プログラムが要るので、拡張が答えた人にだけ入口を出す。入れていない人の編集画面は変えない。
@@ -540,6 +543,8 @@ interface LostReview {
   /** 頼む前に知っていた依頼 */
   known: string | null;
   asked: AskedReview;
+  /** いつまで探すか */
+  until: number;
 }
 
 /** 拡張が、このサイトで使えるか。編集画面を開いたまま入れることもあるので、画面に戻ったときにも聞く */
@@ -597,13 +602,13 @@ function useLatestReview(
         take(canceled.data);
         return;
       }
-      lost.current = null;
+      if (Date.now() >= lost.current.until) lost.current = null;
     }
     take(review);
   }, [id, writer, take, waiting]);
   /** 応答か取り消しが届かなかった依頼を、サーバーが動かしていれば取り消す */
-  const lose = (review: LostReview) => {
-    lost.current = review;
+  const lose = (review: Omit<LostReview, 'until'>) => {
+    lost.current = { ...review, until: Date.now() + LOST_MS };
     return reread();
   };
   const start = (review: Review) => {

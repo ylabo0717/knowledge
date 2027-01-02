@@ -420,10 +420,14 @@ it('頼んだ応答だけが届かなければ、受け付けられていた依�
   });
   await openEditor();
   await openForm();
-  // 途切れたままなら、つながってから取り消す
-  api.reviews.latest.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  // 途切れたままか、まだ受け付けの途中なら、次に読むときに取り消す
+  api.reviews.latest
+    .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    .mockResolvedValueOnce({ review: null });
   await press('レビューを依頼');
   await shows('依頼できたかどうかを確認できませんでした。');
+  expect(server?.state.kind).toBe('running');
+  await act(async () => window.dispatchEvent(new Event('focus')));
   expect(server?.state.kind).toBe('running');
   await act(async () => window.dispatchEvent(new Event('focus')));
   await until(() => server?.state.kind === 'canceled', '取り消す');
