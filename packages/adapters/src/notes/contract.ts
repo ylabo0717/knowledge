@@ -371,7 +371,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
 
       it('選んだノートだけを別々の後任に移し、重複、対象外、移管済みを含む要求は丸ごと断る', async () => {
         const f = await create();
-        const left = await f.addUser({ displayName: '利用を終了したユーザー', disabled: true });
+        const left = await f.addUser({ displayName: '利用を終了した人', disabled: true });
         const first = await published(f, { ownerId: left.id });
         const second = await published(f, { ownerId: left.id });
         const secret = await published(f, { ownerId: left.id });
@@ -423,7 +423,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
 
       it('本だけを選んで移す。選ばなかった本も章のノートも元の人に残る', async () => {
         const f = await create();
-        const left = await f.addUser({ displayName: '利用を終了したユーザー', disabled: true });
+        const left = await f.addUser({ displayName: '利用を終了した人', disabled: true });
         const open = await published(f, { ownerId: left.id });
         const one = crypto.randomUUID();
         const two = crypto.randomUUID();
@@ -4288,7 +4288,10 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         }));
         const drafting = await f.addUser({ displayName: `${prefix} 下書きだけ` });
         await f.repository.create(creation(f, { ownerId: drafting.id, title: '書きかけ' }));
-        const retired = await f.addUser({ displayName: `${prefix} 退職`, disabled: true });
+        const retired = await f.addUser({
+          displayName: `${prefix} 利用を終了した人`,
+          disabled: true,
+        });
         await published(f, { ownerId: retired.id });
 
         const query = { text: prefix.toLowerCase(), limit: 10 };

@@ -3487,11 +3487,11 @@ const errors = {
   },
   CANNOT_FOLLOW: {
     status: 422,
-    message: '自分と、無効になったユーザーはフォローできません',
+    message: '自分と、無効になった人はフォローできません',
   },
   CANNOT_MUTE: {
     status: 422,
-    message: '自分、自分のノート、無効になったユーザーはミュートできません',
+    message: '自分、自分のノート、無効になった人はミュートできません',
   },
   OWN_ROLE: {
     status: 409,
@@ -7682,7 +7682,7 @@ export const contract = {
         method: 'PUT',
         path: '/users/{handle}/follow',
         summary: '人をフォローする',
-        description: `ユーザー名（大文字と小文字を区別する）の人をフォローし、その人のノートをフォロー中の一覧（GET /me/follows/notes）に並べる。もうしていれば何もしない。人は ID で覚えるので、表示名を変えてもフォローは続く。ミュートしている人なら、ミュートをやめてフォローにする。いなければ 404 USER_NOT_FOUND。自分と、無効になったユーザーはフォローできず 422 CANNOT_FOLLOW。${FOLLOWS_PRIVATE}`,
+        description: `ユーザー名（大文字と小文字を区別する）の人をフォローし、その人のノートをフォロー中の一覧（GET /me/follows/notes）に並べる。もうしていれば何もしない。人は ID で覚えるので、表示名を変えてもフォローは続く。ミュートしている人なら、ミュートをやめてフォローにする。いなければ 404 USER_NOT_FOUND。自分と、無効になった人はフォローできず 422 CANNOT_FOLLOW。${FOLLOWS_PRIVATE}`,
         tags: ['users'],
       })
       .errors({
@@ -7716,7 +7716,7 @@ export const contract = {
         method: 'PUT',
         path: '/users/{handle}/mute',
         summary: '人をミュートする',
-        description: `ユーザー名（大文字と小文字を区別する）の人をミュートし、その人のノートを、${MUTED_FROM}。検索・人やタグで絞った一覧・その人のコメント・その人からの自分宛ての通知には効かない。もうしていれば何もしない。フォローしている人なら、フォローをやめてミュートにする。人は ID で覚えるので、表示名を変えてもミュートは続き、無効になったあとも除く。いなければ 404 USER_NOT_FOUND。自分と、無効になったユーザーはミュートできず 422 CANNOT_MUTE。${MUTES_PRIVATE}`,
+        description: `ユーザー名（大文字と小文字を区別する）の人をミュートし、その人のノートを、${MUTED_FROM}。検索・人やタグで絞った一覧・その人のコメント・その人からの自分宛ての通知には効かない。もうしていれば何もしない。フォローしている人なら、フォローをやめてミュートにする。人は ID で覚えるので、表示名を変えてもミュートは続き、無効になったあとも除く。いなければ 404 USER_NOT_FOUND。自分と、無効になった人はミュートできず 422 CANNOT_MUTE。${MUTES_PRIVATE}`,
         tags: ['users'],
       })
       .errors({
