@@ -116,6 +116,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         uploadQuotaGib: null,
         showProfileEmail: false,
         linkCards: true,
+        linkCardExcludedHosts: [],
       },
     },
   ])(
@@ -138,6 +139,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         uploadQuotaGib: null,
         showProfileEmail: false,
         linkCards: true,
+        linkCardExcludedHosts: [],
       });
       try {
         await testDb.db.delete(siteSettings);

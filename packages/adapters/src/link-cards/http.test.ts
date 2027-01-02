@@ -16,6 +16,8 @@ import {
 } from './http.js';
 
 const anyHost = { allows: () => true };
+/** 管理者が、どのサイトも除いていない */
+const anySite = () => true;
 
 describe('HttpLinkPageReader', () => {
   /** 受け取った要求。届いた順 */
@@ -64,7 +66,7 @@ describe('HttpLinkPageReader', () => {
       '<meta property="og:title" content="題"><meta property="og:description" content="説明"><meta property="og:image" content="../cover.png">',
     );
     routes['/cover.png'] = bytes(Buffer.from('画像'));
-    expect(await local().read(`${origin}/posts/1`)).toEqual({
+    expect(await local().read(`${origin}/posts/1`, anySite)).toEqual({
       kind: 'page',
       title: '題',
       description: '説明',
@@ -92,7 +94,7 @@ describe('HttpLinkPageReader', () => {
     for (const [image, read] of Object.entries(images)) {
       routes['/'] = html(`<title>題</title><meta property="og:image" content="${image}">`);
       routes['/big.png'] = bytes(Buffer.alloc(IMAGE_MAX_BYTES + 1));
-      expect(await local().read(`${origin}/`), image).toEqual({
+      expect(await local().read(`${origin}/`, anySite), image).toEqual({
         kind: 'page',
         title: '題',
         description: null,
@@ -101,7 +103,7 @@ describe('HttpLinkPageReader', () => {
     }
     routes['/big.png'] = bytes(Buffer.alloc(IMAGE_MAX_BYTES));
     routes['/'] = html('<title>題</title><meta property="og:image" content="/big.png">');
-    expect(await local().read(`${origin}/`)).toMatchObject({
+    expect(await local().read(`${origin}/`, anySite)).toMatchObject({
       image: { byteLength: IMAGE_MAX_BYTES },
     });
   });
@@ -116,7 +118,7 @@ describe('HttpLinkPageReader', () => {
         );
       };
     });
-    expect(await local().read(`${origin}/`)).toMatchObject({ kind: 'page', title: '題' });
+    expect(await local().read(`${origin}/`, anySite)).toMatchObject({ kind: 'page', title: '題' });
     await closed;
   });
 
@@ -124,8 +126,19 @@ describe('HttpLinkPageReader', () => {
     const inside = `http://localhost:${new URL(origin).port}/secret.png`;
     routes['/page'] = html(`<title>題</title><meta property="og:image" content="${inside}">`);
     const outbound = { allows: (url: string) => new URL(url).hostname === '127.0.0.1' };
-    expect(await local({ outbound }).read(`${origin}/page`)).toMatchObject({
+    expect(await local({ outbound }).read(`${origin}/page`, anySite)).toMatchObject({
       image: 'HOST_NOT_ALLOWED',
+    });
+    expect(paths()).toEqual(['/page']);
+  });
+
+  it('画像だけが管理者の除いたサイトにあれば、そこにはつながず、ページは読めたことにする', async () => {
+    const image = `http://localhost:${new URL(origin).port}/a.png`;
+    routes['/page'] = html(`<title>題</title><meta property="og:image" content="${image}">`);
+    const allows = (url: string) => new URL(url).hostname !== 'localhost';
+    expect(await local().read(`${origin}/page`, allows)).toMatchObject({
+      title: '題',
+      image: 'HOST_EXCLUDED',
     });
     expect(paths()).toEqual(['/page']);
   });
@@ -135,17 +148,23 @@ describe('HttpLinkPageReader', () => {
     const anyPort = new HttpLinkPageReader({ outbound: anyHost, isAllowedPort: () => true });
     const { port } = new URL(origin);
     for (const host of ['127.0.0.1', '[::ffff:127.0.0.1]', '2130706433', 'localhost']) {
-      expect(await reader.read(`http://${host}:${port}/`)).toEqual(failed('ADDRESS_NOT_ALLOWED'));
-      expect(await anyPort.read(`http://${host}:${port}/`)).toEqual(failed('ADDRESS_NOT_ALLOWED'));
+      expect(await reader.read(`http://${host}:${port}/`, anySite)).toEqual(
+        failed('ADDRESS_NOT_ALLOWED'),
+      );
+      expect(await anyPort.read(`http://${host}:${port}/`, anySite)).toEqual(
+        failed('ADDRESS_NOT_ALLOWED'),
+      );
     }
-    expect(await reader.read('http://a.example.com:99999/')).toEqual(failed('ADDRESS_NOT_ALLOWED'));
+    expect(await reader.read('http://a.example.com:99999/', anySite)).toEqual(
+      failed('ADDRESS_NOT_ALLOWED'),
+    );
     expect(received).toEqual([]);
   });
 
   it('転送先に書かれた利用者名とパスワードは送らない', async () => {
     routes['/go'] = redirect(`${origin.replace('//', '//user:pass@')}/end`);
     routes['/end'] = html('<title>題</title>');
-    expect(await local().read(`${origin}/go`)).toMatchObject({ title: '題' });
+    expect(await local().read(`${origin}/go`, anySite)).toMatchObject({ title: '題' });
     expect(received[1]?.headers.authorization).toBeUndefined();
   });
 
@@ -159,7 +178,7 @@ describe('HttpLinkPageReader', () => {
       res.write('<title>題', () => res.destroy());
     };
     routes['/nowhere'] = (res) => res.writeHead(302).end();
-    const read = (path: string) => local().read(origin + path);
+    const read = (path: string) => local().read(origin + path, anySite);
     expect(await read('/a.pdf')).toEqual(failed('NOT_HTML'));
     expect(await read('/busy')).toEqual(failed('HTTP_503'));
     expect(await read('/gone')).toEqual(failed('HTTP_404'));
@@ -167,7 +186,7 @@ describe('HttpLinkPageReader', () => {
     expect(await read('/cut')).toEqual(failed('CONNECTION_FAILED'));
     expect(await read('/half')).toEqual(failed('CONNECTION_FAILED'));
     const { url } = await stoppedServer();
-    expect(await local().read(url)).toEqual(failed('CONNECTION_FAILED'));
+    expect(await local().read(url, anySite)).toEqual(failed('CONNECTION_FAILED'));
   });
 
   it.each([
@@ -187,7 +206,7 @@ describe('HttpLinkPageReader', () => {
         resolve();
       };
     });
-    const result = local({ timers }).read(`${origin}/`);
+    const result = local({ timers }).read(`${origin}/`, anySite);
     await arrived;
     timers.advance(LINK_PAGE_TIMEOUT_MS);
     expect(await result).toEqual(failed('TIMEOUT'));

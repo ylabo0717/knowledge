@@ -695,6 +695,7 @@ export class PostgresSiteSettingsRepository implements SiteSettingsRepository {
         uploadQuotaGib: siteSettings.uploadQuotaGib,
         showProfileEmail: siteSettings.showProfileEmail,
         linkCards: siteSettings.linkCards,
+        linkCardExcludedHosts: siteSettings.linkCardExcludedHosts,
       })
       .from(siteSettings)
       .where(eq(siteSettings.id, 1));
@@ -714,6 +715,7 @@ export class PostgresSiteSettingsRepository implements SiteSettingsRepository {
         uploadQuotaGib: settings.uploadQuotaGib,
         showProfileEmail: settings.showProfileEmail,
         linkCards: settings.linkCards,
+        linkCardExcludedHosts: settings.linkCardExcludedHosts,
         updatedAt: audit.at,
       };
       // 照合と書き込みを 1 つの文で行う。ほかの書き込みの途中なら終わるのを待ち、書いたあとの行と比べる
@@ -732,6 +734,7 @@ export class PostgresSiteSettingsRepository implements SiteSettingsRepository {
                   eq(siteSettings.id, 1),
                   eq(siteSettings.showProfileEmail, base.showProfileEmail),
                   eq(siteSettings.linkCards, base.linkCards),
+                  eq(siteSettings.linkCardExcludedHosts, base.linkCardExcludedHosts),
                   eq(siteSettings.defaultEditorMode, base.defaultEditorMode),
                   eq(siteSettings.searchParaphrases, base.searchParaphrases),
                   eq(siteSettings.fileMaxMib, base.fileMaxMib),

@@ -263,6 +263,8 @@ export interface SiteSettings {
   showProfileEmail: boolean;
   /** 外のサイトのリンクをカードで見せるか。false の間は、ジョブ処理もリンク先のページを読まない */
   linkCards: boolean;
+  /** カードにしないサイトのホスト（小文字の Punycode）。サブドメインも含む。ジョブ処理は、このサイトにつながない */
+  linkCardExcludedHosts: string[];
 }
 
 /** 全体設定の保存 */
@@ -3516,7 +3518,8 @@ export type LinkPageResult =
 
 /** 外のサイトのページを読む口。ノートを書ける人ならだれでも URL を選べるので、公開されたサイトのほかにはつながない */
 export interface LinkPageReader {
-  read(url: string): Promise<LinkPageResult>;
+  /** allows は、管理者が除いていない URL か。転送先と画像も、つなぐ前に確かめる */
+  read(url: string, allows: (url: string) => boolean): Promise<LinkPageResult>;
 }
 
 /* ---------- ジョブ処理 ---------- */
