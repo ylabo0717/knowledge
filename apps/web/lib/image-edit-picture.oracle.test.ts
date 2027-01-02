@@ -38,9 +38,10 @@ const editsOf = (history: readonly string[]): ImageEdit[] =>
     if (edit !== undefined) return edit;
     const { order, to } = moves[name] as (typeof moves)[string];
     const id = history.flatMap((other, i) => (other in written ? [i] : []))[order] ?? -1;
-    const { color = 'red', text } = written[history[id] ?? ''] ?? {};
+    const { color = 'red', text = null } = written[history[id] ?? ''] ?? {};
     const number = history.slice(0, id + 1).filter((other) => other === '番号').length;
-    return { tool: 'place', mark: { id, color, at: to, text: text ?? String(number) } };
+    const tool = text === null ? 'number' : 'text';
+    return { tool: 'place', mark: { id, tool, color, at: to, text: text ?? String(number) } };
   });
 
 /** 印を置く手で、色と、置く位置と文字。番号の文字は、置いた順で決まる */
@@ -132,6 +133,7 @@ oracleProperty({
         ...shapes.map((shape) => {
           if (shape.tool === 'blur') return shape.tool;
           const style = `${shape.line.color} ${shape.line.width}`;
+          if (shape.tool === 'pen') return shape.tool;
           return shape.tool === 'arrow'
             ? `矢印 ${style} ${pointText(shape.from)} ${pointText(shape.to)} ${shape.bend && pointText(shape.bend)}`
             : `${shape.tool === 'rect' ? '枠' : '丸'} ${style} ${pointText(shape.area)} ${shape.area.width}×${shape.area.height}`;

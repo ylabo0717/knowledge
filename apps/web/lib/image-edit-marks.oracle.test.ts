@@ -1,23 +1,17 @@
 import { differs, oracleProperty, pass, violation } from '@tanstack/oracles';
 import {
-  type Area,
   dragMark,
   handleAt,
   handlesOf,
   type ImageEdit,
-  type LineStyle,
   type Mark,
   markAt,
   type Picture,
   type Point,
   pictureOf,
 } from './image-edit';
-import { at, clear, image, pointText } from './testing/image-edit';
+import { at, clear, image, pointText, red, wide } from './testing/image-edit';
 
-/* ---------- 選んで直す ---------- */
-
-const wide: Area = { x: 0, y: 0, width: 800, height: 600 };
-const red: LineStyle = { color: 'red', width: 'medium' };
 /** 直すものと、同じ場面に置く、直さないもの */
 const drawings: Record<string, ImageEdit> = {
   矢印: { tool: 'arrow', line: red, from: at(100, 100), to: at(300, 200), bend: null },
@@ -33,7 +27,11 @@ const drawings: Record<string, ImageEdit> = {
   ぼかし: { tool: 'blur', area: { x: 20, y: 20, width: 60, height: 60 } },
   番号: { tool: 'number', color: 'red', at: at(400, 250) },
   文字: { tool: 'text', color: 'red', at: at(300, 500), text: 'ここ' },
+  吹き出し: { tool: 'callout', color: 'red', at: at(150, 540), text: 'ここ', tip: at(40, 490) },
+  ペン: { tool: 'pen', line: red, points: [at(600, 520), at(640, 560), at(700, 520)] },
 };
+/** 下の端にあるので、切り抜くとなくなるもの */
+const lost = ['文字', '吹き出し', 'ペン'];
 const names = Object.keys(drawings);
 const changes: Record<string, (id: number) => ImageEdit> = {
   色: (id) => ({ tool: 'style', id, style: { color: 'blue' } }),
@@ -42,7 +40,8 @@ const changes: Record<string, (id: number) => ImageEdit> = {
 /** 直したあとに変わるはずの所。線のないものの太さのように、合わない直し方では何も変わらない */
 const altered = (name: string, change: string): object => {
   if (name === 'ぼかし') return {};
-  if (name === '番号' || name === '文字') return change === '色' ? { color: 'blue' } : {};
+  if (name === '番号' || name === '文字' || name === '吹き出し')
+    return change === '色' ? { color: 'blue' } : {};
   return { line: change === '色' ? { ...red, color: 'blue' } : { ...red, width: 'thick' } };
 };
 /** 描いたものを、id の順に並べる */
@@ -53,10 +52,10 @@ oracleProperty({
   owns: ['lib/image-edit.ts#pictureOf'],
   law: {
     statement:
-      '描いてあるものを 1 つ直すと、その選んだ所だけが変わり、ほかのものは変わらない。間に切り抜いて別の印がなくなっても、同じものを直す。',
+      '描いてあるものを 1 つ直すと、その選んだ所だけが変わり、ほかのものは変わらない。間に切り抜いて別のものがなくなっても、同じものを直す。',
     authority: 'issue #643（移動・形状・色・太さを変えても、ほかの注釈は変わらない）',
     limits:
-      '7 種類を 1 つずつ描いた画像で、1 つの色か太さを直す。間に切り抜くかどうか。場所と形は photo-mark-drag で確かめる。',
+      '9 種類を 1 つずつ描いた画像で、1 つの色か太さを直す。間に切り抜くかどうか。場所と形は photo-mark-drag で確かめる。',
   },
   histories: names.flatMap((name) =>
     Object.keys(changes).flatMap((change) => [false, true].map((crop) => ({ name, change, crop }))),
@@ -64,11 +63,16 @@ oracleProperty({
   label: ({ name, change, crop }) => `${name}・${change}${crop ? '・切り抜いてから' : ''}`,
   model: ({ name, change, crop }) =>
     names.flatMap((other, id) => {
-      // 下の端の文字だけが、切り抜くとなくなる
-      if (crop && other === '文字') return [];
-      const { tool, ...edit } = drawings[other] as ImageEdit;
-      const label = other === '番号' ? { text: '1' } : other === '文字' ? {} : { tool };
-      return [{ ...edit, ...label, id, ...(other === name ? altered(name, change) : {}) }];
+      if (crop && lost.includes(other)) return [];
+      const label = other === '番号' ? { text: '1' } : {};
+      return [
+        {
+          ...(drawings[other] as ImageEdit),
+          ...label,
+          id,
+          ...(other === name ? altered(name, change) : {}),
+        },
+      ];
     }),
   driver: ({ name, change, crop }, observe) => {
     let result: unknown;
@@ -100,11 +104,10 @@ oracleProperty({
 
 /** 描いたものの、選べる形。製品のコードで作ると、誤りを入れたときに検査を始める前に落ちるので、ここで組み立てる */
 const marks = Object.fromEntries(
-  names.map((name, id) => {
-    const { tool, ...edit } = drawings[name] as ImageEdit;
-    const label = name === '番号' ? { text: '1' } : name === '文字' ? {} : { tool };
-    return [name, { ...edit, ...label, id }];
-  }),
+  names.map((name, id) => [
+    name,
+    { ...drawings[name], ...(name === '番号' ? { text: '1' } : {}), id },
+  ]),
 ) as Record<string, Mark>;
 const markNames = names.filter((name) => name !== 'ぼかし');
 /** 引く長さ。端で止まる長さと、形が裏返る長さを入れる */
@@ -112,6 +115,7 @@ const pulled = [-900, -130, -3, 0, 40, 260, 900];
 const pointsOf = (mark: Mark): Point[] => {
   if ('text' in mark) return [mark.at];
   if (mark.tool === 'arrow') return [mark.from, mark.to, mark.bend ?? mark.from];
+  if (mark.tool === 'pen') return [...mark.points];
   const { x, y, width, height } = mark.area;
   return [at(x, y), at(x + width, y + height)];
 };
@@ -125,14 +129,15 @@ oracleProperty({
   ],
   law: {
     statement:
-      '全体を引くと、形を保ったまま、引いた分だけ動き、画像の端で止まる。つかんだ所を引くと、そこだけが引いた所へ動き、矢印ではほかの 2 点、枠と丸では向かいの角が動かない。色と太さはどれでも変わらない。',
-    authority: 'issue #643（両端で位置を、曲げ点で曲がり具合を変える。移動・形状を調整できる）',
+      '全体を引くと、形を保ったまま、引いた分だけ動き、画像の端で止まる。つかんだ所を引くと、そこだけが引いた所へ動き、矢印ではほかの 2 点、枠と丸では向かいの角、吹き出しでは文字が動かない。吹き出しの全体を引くと、文字だけが動き、指す点は動かない。色と太さはどれでも変わらない。',
+    authority:
+      'issue #643（両端で位置を、曲げ点で曲がり具合を変える。移動・形状を調整できる）と issue #644（文字と指点・配置を後から調整できる）',
     limits:
-      '矢印 2 種類・枠・番号・文字を、全体と、つかめる所ごとに、縦横 7 通りずつ引く。丸の角は円に寄せるので photo-drawn で確かめる。4 画素より小さくする引き方と、ほぼまっすぐに戻す引き方は、変えないか、まっすぐにする。',
+      '矢印 2 種類・枠・番号・文字・吹き出し・手描きの線を、全体と、つかめる所ごとに、縦横 7 通りずつ引く。丸の角は円に寄せるので photo-drawn で確かめる。4 画素より小さくする引き方と、ほぼまっすぐに戻す引き方は、変えないか、まっすぐにする。',
   },
   histories: markNames.flatMap((name) =>
     [null, 0, 1, 2, 3].flatMap((grip) => {
-      const count = { 矢印: 3, 曲がった矢印: 3, 枠: 4 }[name] ?? 0;
+      const count = { 矢印: 3, 曲がった矢印: 3, 枠: 4, 吹き出し: 1 }[name] ?? 0;
       if (grip !== null && grip >= count) return [];
       return pulled.flatMap((x) => pulled.map((y) => ({ name, grip, by: at(x, y) })));
     }),
@@ -143,6 +148,11 @@ oracleProperty({
     const clamp = (value: number, low: number, high: number) =>
       Math.max(low, Math.min(high, value));
     if (grip === null) {
+      // 吹き出しの字は 24 画素で、2 文字の地は 67.2×38.4 画素
+      if (mark.tool === 'callout') {
+        const x = Math.round(clamp(mark.at.x + by.x, 33.6, 800 - 33.6));
+        return { ...mark, at: at(x, Math.round(clamp(mark.at.y + by.y, 19.2, 600 - 19.2))) };
+      }
       if ('text' in mark)
         return { ...mark, at: clear(at(mark.at.x + by.x, mark.at.y + by.y), mark.text, image) };
       const all = pointsOf(mark);
@@ -150,12 +160,14 @@ oracleProperty({
       const x = clamp(by.x, -Math.min(...xs), 800 - Math.max(...xs));
       const y = clamp(by.y, -Math.min(...ys), 600 - Math.max(...ys));
       const go = (p: Point) => at(p.x + x, p.y + y);
+      if (mark.tool === 'pen') return { ...mark, points: mark.points.map(go) };
       return mark.tool === 'arrow'
         ? { ...mark, from: go(mark.from), to: go(mark.to), bend: mark.bend && go(mark.bend) }
         : { ...mark, area: { ...mark.area, ...go(mark.area) } };
     }
     const reached = (p: Point) => at(clamp(p.x + by.x, 0, 800), clamp(p.y + by.y, 0, 600));
-    if ('text' in mark) return mark;
+    if (mark.tool === 'callout') return { ...mark, tip: reached(mark.tip) };
+    if ('text' in mark || mark.tool === 'pen') return mark;
     if (mark.tool === 'arrow') {
       if (grip === 0) return { ...mark, from: reached(mark.from) };
       if (grip === 2) return { ...mark, to: reached(mark.to) };
@@ -254,6 +266,11 @@ const taps: [what: string, point: Point, name: string | null][] = [
   ['番号', at(400, 250), '番号'],
   ['文字', at(300, 500), '文字'],
   ['何もない所', at(750, 560), null],
+  ['吹き出しの文字', at(160, 545), '吹き出し'],
+  ['吹き出しの指す点', at(40, 490), null],
+  ['手描きの線の曲がった所', at(640, 541), 'ペン'],
+  ['手描きの線の端', at(715, 510), 'ペン'],
+  ['手描きの線に囲まれた所から 25 画素', at(640, 513), null],
 ];
 /** もう 1 つの画像。同じ所に、大きな枠・小さな枠・番号を重ねる */
 const stacked: ImageEdit[] = [
@@ -349,6 +366,9 @@ const grips: [name: string, point: Point, index: number | null][] = [
   ['枠', at(500, 200), 3],
   ['枠', at(600, 150), null],
   ['番号', at(400, 250), null],
+  ['吹き出し', at(50, 480), 0],
+  ['吹き出し', at(150, 540), null],
+  ['ペン', at(640, 540), null],
 ];
 /** 長さ 30 の横の矢印。つかむ所の間は 15 画素 */
 const short: Mark = {
@@ -367,7 +387,7 @@ oracleProperty({
   owns: ['lib/image-edit.ts#handleAt', 'lib/image-edit.ts#handlesOf'],
   law: {
     statement:
-      '矢印は両端と真ん中（曲げてあれば曲げた所）、枠と丸は 4 つの角をつかめる。指の幅の中の、いちばん近い所をつかむ。小さな形では幅を狭めるが、指の幅の 3 分の 1 は残す。番号と文字に、つかむ所はない。',
+      '矢印は両端と真ん中（曲げてあれば曲げた所）、枠と丸は 4 つの角、吹き出しは指す点をつかめる。指の幅の中の、いちばん近い所をつかむ。小さな形では幅を狭めるが、指の幅の 3 分の 1 は残す。番号と文字と手描きの線に、つかむ所はない。',
     authority: 'issue #643（矢印は両端と曲げ点をドラッグする。タッチで操作できる）',
     limits:
       '4 種類の 13 点と、30 画素の短い矢印の 7 点と、折り返した矢印の 3 点。指の幅は 22 画素。',

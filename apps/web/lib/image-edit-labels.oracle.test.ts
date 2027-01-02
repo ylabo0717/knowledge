@@ -8,18 +8,10 @@ import {
   type Picture,
   type Point,
   pictureOf,
+  type View,
 } from './image-edit';
-import { at, image, pointText, sequences } from './testing/image-edit';
+import { areas, at, image, pointText, sequences } from './testing/image-edit';
 
-/* ---------- 印の大きさと位置 ---------- */
-
-const areas: Record<string, Area> = {
-  横長: { x: 0, y: 0, width: 1280, height: 800 },
-  縦長: { x: 100, y: 50, width: 600, height: 1600 },
-  大きな写真: { x: 0, y: 0, width: 4032, height: 3024 },
-  細い帯: { x: 0, y: 0, width: 400, height: 20 },
-  小さな画像: { x: 7, y: 3, width: 90, height: 60 },
-};
 const texts = ['1', '12', '電源', 'Wi-Fi の設定', 'あいうえおかきくけこさしすせそたちつてと'];
 const ratios = [-0.2, 0, 0.3, 0.5, 1, 1.4];
 
@@ -47,7 +39,7 @@ oracleProperty({
   driver: ({ area: name, text, x, y }, observe) => {
     let result: unknown;
     try {
-      const area = areas[name] as Area;
+      const area = areas[name] as View;
       const pressed = {
         at: at(Math.round(area.x + area.width * x), Math.round(area.y + area.height * y)),
         text,
@@ -113,7 +105,7 @@ const cuts: Record<string, (picture: Picture) => ImageEdit> = {
   上半分を残す: ({ visible }) => cutTo(visible, 1, 0.5),
   左の細い所を残す: ({ visible }) => cutTo(visible, 0.3, 1),
 };
-const placeAt = (text: string, visible: Area, x: number, y: number): ImageEdit => ({
+const placeAt = (text: string, visible: View, x: number, y: number): ImageEdit => ({
   tool: 'text',
   color: 'red',
   text,
@@ -247,7 +239,7 @@ oracleProperty({
       return near[0]?.index ?? null;
     }),
   driver: ({ labels, reach }, observe) => {
-    const visible = { x: 0, y: 0, width: 1000, height: 800 };
+    const visible = { x: 0, y: 0, width: 1000, height: 800, stroke: 5 };
     let result: unknown;
     try {
       result = grabs((point) => {

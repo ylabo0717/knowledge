@@ -6,16 +6,21 @@ import {
   dragMark,
   drawnEdit,
   handlesOf,
+  type ImageEdit,
   type LineStyle,
+  labelBox,
   linePath,
   noEdits,
   pictureOf,
   redoEdit,
   toImagePoint,
   undoEdit,
+  viewOf,
 } from './image-edit';
 
 const area = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
+/** 線の幅が 5 画素になる範囲 */
+const view = (...at: Parameters<typeof area>) => ({ ...area(...at), stroke: 5 });
 const crop = (...rect: Parameters<typeof area>) => ({
   tool: 'crop' as const,
   area: area(...rect),
@@ -46,20 +51,20 @@ describe('visibleArea（切り抜いて残る範囲）', () => {
   const size = { width: 100, height: 80 };
 
   it('切り抜きがなければ、画像の全体', () => {
-    expect(pictureOf(size, [blur]).visible).toEqual(area(0, 0, 100, 80));
+    expect(pictureOf(size, [blur]).visible).toMatchObject(area(0, 0, 100, 80));
   });
 
   it('切り抜きを重ねると、すべてに入る範囲だけが残る', () => {
-    expect(pictureOf(size, [crop(10, 10, 60, 60), blur, crop(40, 0, 60, 30)]).visible).toEqual(
-      area(40, 10, 30, 20),
-    );
+    expect(
+      pictureOf(size, [crop(10, 10, 60, 60), blur, crop(40, 0, 60, 30)]).visible,
+    ).toMatchObject(area(40, 10, 30, 20));
   });
 });
 
 describe('toImagePoint（画面の座標から画像の座標へ）', () => {
   // 画像の (100, 50) から 400×200 を、画面の (20, 30) に半分の大きさで見せている
   const box = { left: 20, top: 30, width: 200, height: 100 };
-  const visible = area(100, 50, 400, 200);
+  const visible = view(100, 50, 400, 200);
 
   it('見せている倍率と切り抜きのずれを戻し、画素の位置に丸める', () => {
     expect(toImagePoint({ clientX: 70.2, clientY: 40 }, box, visible)).toEqual({ x: 200, y: 70 });
@@ -195,7 +200,7 @@ describe('ぼかし', () => {
 
 describe('線', () => {
   /** 短い辺が 800 画素の画面の写真。線の太さは 5 画素になる */
-  const screen = area(0, 0, 1280, 800);
+  const screen = view(0, 0, 1280, 800);
 
   /** パスに出てくる点 */
   const points = (path: string) =>
@@ -215,7 +220,10 @@ describe('線', () => {
     (visible, thin, medium, thick) => {
       for (const [width, expected] of Object.entries({ thin, medium, thick })) {
         const style = { color: 'red', width } as LineStyle;
-        const path = linePath({ tool: 'rect', line: style, area: area(0, 0, 100, 60) }, visible);
+        const path = linePath(
+          { tool: 'rect', line: style, area: area(0, 0, 100, 60) },
+          viewOf(visible),
+        );
         const edges = new Set(points(path).map(({ x }) => x));
         expect(edges).toEqual(new Set([0, 100, expected, 100 - expected]));
       }
@@ -322,7 +330,7 @@ describe('線', () => {
 
 describe('切り抜いて、残る範囲からはみ出したものを動かす', () => {
   // 横は 200 から 600 までが残る
-  const visible = area(200, 120, 400, 360);
+  const visible = view(200, 120, 400, 360);
   const line = { color: 'red', width: 'medium' } as const;
   const arrow = (from: number, to: number) => ({
     id: 0,
@@ -352,7 +360,21 @@ describe('丸の角を引いて直す', () => {
   it('縦と横がほぼ同じ長さになれば円にし、色と太さは変えない', () => {
     const mark = { id: 0, tool: 'ellipse' as const, line, area: area(100, 100, 200, 80) };
     const corner = handlesOf(mark)[2] ?? null;
-    const pulled = dragMark(mark, corner, { x: 0, y: 114 }, area(0, 0, 800, 600), 4);
+    const pulled = dragMark(mark, corner, { x: 0, y: 114 }, view(0, 0, 800, 600), 4);
     expect(pulled).toEqual({ ...mark, area: area(100, 100, 194, 194) });
   });
+});
+
+it('余白を足しても、描いた線と文字の大きさは変わらない。切り抜くと、残る範囲に合わせて小さくなる', () => {
+  const size = { width: 1280, height: 800 };
+  const text = { tool: 'text', color: 'red', at: { x: 300, y: 300 }, text: 'ここ' } as const;
+  const margin = { tool: 'margin', side: 'bottom', size: 400 } as const;
+  const looks = (...edits: ImageEdit[]) => {
+    const { visible, labels } = pictureOf(size, [text, ...edits]);
+    const [label] = labels;
+    return [visible.stroke, label && labelBox(label, visible).font];
+  };
+  expect(looks()).toEqual([5, 40]);
+  expect(looks(margin, margin)).toEqual([5, 40]);
+  expect(looks(crop(0, 0, 640, 480), margin)).toEqual([3, 24]);
 });

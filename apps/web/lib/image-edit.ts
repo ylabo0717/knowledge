@@ -44,37 +44,53 @@ interface ArrowPlace {
 type LineShape = { line: LineStyle } & (
   | ({ tool: 'arrow' } & ArrowPlace)
   | { tool: 'rect' | 'ellipse'; area: Area }
+  /** 手描きの線。points は、引いた順の点 */
+  | { tool: 'pen'; points: readonly Point[] }
 );
 
 /** 引いて描く形 */
 export type Shape = LineShape | { tool: 'blur'; area: Area };
 
-/** 番号か文字を置く編集。at は印の中心。番号は、置いた順に 1 から振る。color は地の色 */
+/** 番号・文字・吹き出しを置く編集。at は印の中心で、tip は吹き出しが指す点。番号は、置いた順に 1 から振る。color は地の色 */
 export type PlacedEdit =
   | { tool: 'number'; color: MarkColor; at: Point }
-  | { tool: 'text'; color: MarkColor; at: Point; text: string };
+  | { tool: 'text'; color: MarkColor; at: Point; text: string }
+  | { tool: 'callout'; color: MarkColor; at: Point; text: string; tip: Point };
 
-/** 描いてあるものを直す編集。place は、動かしたあとの形に替える。style は、場所を変えずに色と太さだけを替える */
+/** 余白を足す側 */
+export const SIDES = ['top', 'right', 'bottom', 'left'] as const;
+export type Side = (typeof SIDES)[number];
+
+/** 描いてあるものを直す編集。place は、動かしたあとの形に替える。style は、場所を変えずに色と太さだけを、reword は文字だけを替える */
 type ChangeEdit =
-  { tool: 'place'; mark: Mark } | { tool: 'style'; id: number; style: Partial<LineStyle> };
+  | { tool: 'place'; mark: Mark }
+  | { tool: 'style'; id: number; style: Partial<LineStyle> }
+  | { tool: 'reword'; id: number; text: string };
 
-/** 1 回の編集。crop は area だけを残し、rotate は右に 90 度回し、flip は左右を反転する */
+/** 1 回の編集。crop は area だけを残し、margin は見えている範囲の side の外に size だけ白い余白を足す。rotate は右に 90 度回し、flip は左右を反転する */
 export type ImageEdit =
-  Shape | PlacedEdit | ChangeEdit | { tool: 'crop'; area: Area } | { tool: 'rotate' | 'flip' };
+  | Shape
+  | PlacedEdit
+  | ChangeEdit
+  | { tool: 'crop'; area: Area }
+  | { tool: 'margin'; side: Side; size: number }
+  | { tool: 'rotate' | 'flip' };
 
 /** 画像の上で使うツール。select は、描いてあるものを選んで直す */
-export type ImageTool = 'select' | 'crop' | (Shape | PlacedEdit)['tool'];
+export type ImageTool = 'select' | 'crop' | 'margin' | (Shape | PlacedEdit)['tool'];
 
-/** 印を書く所と、書く文字。形はこの 2 つで決まる */
+/** 印を書く所と、書く文字。tip があれば、そこを指す吹き出しになる。形はこの 3 つで決まる */
 interface LabelText {
   at: Point;
   text: string;
+  tip?: Point;
 }
 
 /** 画像に書く印。番号と文字は、同じ形で描く */
-export interface Label extends LabelText {
-  color: MarkColor;
-}
+export type Label = { color: MarkColor; at: Point; text: string } & (
+  | { tool: 'number' | 'text'; tip?: undefined }
+  | { tool: 'callout'; tip: Point }
+);
 
 /** 描いてあるもの。id は、それを描いた編集が並びの何番目か。取り消しても切り抜いても、ほかのものを指さない */
 type Drawn<T> = T & { id: number };
@@ -84,14 +100,23 @@ export type Mark = Drawn<LineShape> | Drawn<Label>;
 const isMark = <T extends Drawn<Shape> | Drawn<Label>>(one: T): one is Extract<T, Mark> =>
   'text' in one || one.tool !== 'blur';
 
+/** 見せる範囲。stroke は、普通の太さの線の幅（画素）で、印の文字もこれに合わせる */
+export interface View extends Area {
+  stroke: number;
+}
+
 /** 編集を当てた結果。座標は、反転して回したあとの向きの画素にそろえてある */
 export interface Picture extends Size {
   /** 左右を反転してから turns だけ回すと、いまの向きになる */
   mirrored: boolean;
   /** 右に 90 度回した回数（0〜3） */
   turns: number;
-  /** 切り抜いて残る範囲。切り抜いていなければ画像の全体 */
-  visible: Area;
+  /** 切り抜いて残る範囲と、足した余白。どちらもしていなければ画像の全体 */
+  visible: View;
+  /** もとの画像の全体が来る所 */
+  frame: Area;
+  /** もとの画像のうち見せる所。visible のここより外は、余白にする。切り抜いた所は、あとから余白を足しても出さない */
+  photo: Area;
   shapes: readonly Drawn<Shape>[];
   /** 形の上に重ねる印。あとからぼかしても、印は隠れない */
   labels: readonly Drawn<Label>[];
@@ -126,6 +151,13 @@ export function redoEdit(history: EditHistory): EditHistory {
   return { edits: [...history.edits, last], undone: history.undone.slice(0, -1) };
 }
 
+/** 置いた文字を書き直す。続けて打った分は、まとめて 1 回の編集にする */
+export function rewordLabel(history: EditHistory, id: number, text: string): EditHistory {
+  const last = history.edits.at(-1);
+  const same = last?.tool === 'reword' && last.id === id && history.undone.length === 0;
+  return addEdit(same ? undoEdit(history) : history, { tool: 'reword', id, text });
+}
+
 /* ---------- 回す・動かす ---------- */
 
 /** height の高さの画像を右に 90 度回すと、点が移る位置 */
@@ -153,23 +185,39 @@ const mapArea = ({ x, y, width, height }: Area, move: (point: Point) => Point): 
 
 /** 描いたものの、場所を決めるすべての点を移す */
 function mapPoints<T extends Shape | Label>(one: T, move: (point: Point) => Point): T {
-  if ('text' in one) return { ...one, at: move(one.at) };
+  if ('text' in one) {
+    return { ...one, at: move(one.at), ...(one.tip && { tip: move(one.tip) }) };
+  }
+  if (one.tool === 'pen') return { ...one, points: one.points.map(move) };
   if (one.tool !== 'arrow') return { ...one, area: mapArea(one.area, move) };
   const { from, to, bend } = one;
   return { ...one, from: move(from), to: move(to), bend: bend && move(bend) };
 }
+
+/** 画像全体の座標を移す。回す・反転する・余白の分だけずらすときに使う */
+const mapPicture = (picture: Picture, move: (point: Point) => Point): Picture => ({
+  ...picture,
+  visible: { ...picture.visible, ...mapArea(picture.visible, move) },
+  frame: mapArea(picture.frame, move),
+  photo: mapArea(picture.photo, move),
+  shapes: picture.shapes.map((shape) => mapPoints(shape, move)),
+  labels: picture.labels.map((label) => mapPoints(label, move)),
+});
 
 /**
  * 編集を順に当てる。回すか反転すると、それまでに描いたものも一緒に移る。印は位置だけが移り、文字はいつも読める向きに描く。
  * 印は、残る範囲の端で文字が切れない所に寄せて返す。寄せた位置は次の編集に引き継がないので、回して元の向きに戻すと元の所に戻る
  */
 export function pictureOf({ width, height }: Size, edits: readonly ImageEdit[]): Picture {
+  const whole = { x: 0, y: 0, width, height };
   const picture = edits.reduce(applyEdit, {
     width,
     height,
     mirrored: false,
     turns: 0,
-    visible: { x: 0, y: 0, width, height },
+    visible: viewOf(whole),
+    frame: whole,
+    photo: whole,
     shapes: [],
     labels: [],
     numbers: 0,
@@ -177,44 +225,59 @@ export function pictureOf({ width, height }: Size, edits: readonly ImageEdit[]):
   const { labels, visible } = picture;
   return {
     ...picture,
-    labels: labels.map((label) => ({ ...label, at: keepInside(label, visible) })),
+    labels: labels.map((label) => ({ ...label, at: placeLabel(label, visible) })),
   };
 }
-
-/** 残る範囲と描いたものを、まとめて移す */
-const mapPicture = (picture: Picture, move: (point: Point) => Point): Picture => ({
-  ...picture,
-  visible: mapArea(picture.visible, move),
-  shapes: picture.shapes.map((shape) => mapPoints(shape, move)),
-  labels: picture.labels.map((label) => mapPoints(label, move)),
-});
 
 function applyEdit(picture: Picture, edit: ImageEdit, id: number): Picture {
   const { width, height, visible, shapes, labels } = picture;
   switch (edit.tool) {
-    case 'rotate': {
-      const turn = (point: Point) => turnPoint(point, height);
+    case 'rotate':
       return {
-        ...mapPicture(picture, turn),
+        ...mapPicture(picture, (point) => turnPoint(point, height)),
         width: height,
         height: width,
         turns: (picture.turns + 1) % 4,
       };
-    }
-    case 'flip': {
-      const mirror = ({ x, y }: Point): Point => ({ x: width - x, y });
+    case 'flip':
       return {
-        ...mapPicture(picture, mirror),
+        ...mapPicture(picture, ({ x, y }) => ({ x: width - x, y })),
         mirrored: !picture.mirrored,
         // 回したあとに反転するのは、反転してから逆に回すのと同じ
         turns: (4 - picture.turns) % 4,
       };
-    }
     case 'crop': {
-      const left = intersect(visible, edit.area);
-      // 見えている所の中心が切り落とされた印は、なくなる
-      const kept = labels.filter((label) => isInside(keepInside(label, visible), left));
-      return { ...picture, visible: left, labels: kept };
+      const left = viewOf(intersect(visible, edit.area), visible.stroke);
+      // すっかり切り落とした線は、あとから余白を足しても出てこない。端にかかる線は、余白の上に続きも描く
+      const shown = shapes.filter((shape) => shape.tool === 'blur' || paints(shape, left));
+      // 見えている所の中心が切り落とされた印は、なくなる。指す点だけが切り落とされた吹き出しは、つかみ直せるよう端を指す
+      const kept = labels
+        .filter((label) => isInside(placeLabel(label, visible), left))
+        .map((label) => (label.tip ? { ...label, tip: clampPoint(label.tip, left) } : label));
+      const photo = intersect(picture.photo, left);
+      return { ...picture, visible: left, photo, shapes: shown, labels: kept };
+    }
+    case 'margin': {
+      const { side, size } = edit;
+      const level = side === 'left' || side === 'right';
+      const grown = {
+        x: visible.x - (side === 'left' ? size : 0),
+        y: visible.y - (side === 'top' ? size : 0),
+        stroke: visible.stroke,
+        width: visible.width + (level ? size : 0),
+        height: visible.height + (level ? 0 : size),
+      };
+      // 座標が 0 より小さくならないよう、はみ出した分だけ全体をずらす
+      const by = { x: Math.max(0, -grown.x), y: Math.max(0, -grown.y) };
+      const moved = mapPicture({ ...picture, visible: grown }, ({ x, y }) => ({
+        x: x + by.x,
+        y: y + by.y,
+      }));
+      return {
+        ...moved,
+        width: Math.max(width + by.x, moved.visible.x + grown.width),
+        height: Math.max(height + by.y, moved.visible.y + grown.height),
+      };
     }
     case 'place': {
       const { mark } = edit;
@@ -235,15 +298,24 @@ function applyEdit(picture: Picture, edit: ImageEdit, id: number): Picture {
         labels: labels.map((label) => (label.id === id && color ? { ...label, color } : label)),
       };
     }
+    case 'reword': {
+      const { id, text } = edit;
+      return {
+        ...picture,
+        labels: labels.map((label) => (label.id === id ? { ...label, text } : label)),
+      };
+    }
     case 'number': {
       const numbers = picture.numbers + 1;
-      const { at, color } = edit;
-      return { ...picture, numbers, labels: [...labels, { id, at, color, text: String(numbers) }] };
+      return {
+        ...picture,
+        numbers,
+        labels: [...labels, { ...edit, id, text: String(numbers) }],
+      };
     }
-    case 'text': {
-      const { at, color, text } = edit;
-      return { ...picture, labels: [...labels, { id, at, color, text }] };
-    }
+    case 'text':
+    case 'callout':
+      return { ...picture, labels: [...labels, { ...edit, id }] };
     default:
       return { ...picture, shapes: [...shapes, { ...edit, id }] };
   }
@@ -281,7 +353,7 @@ export function toImagePoint(
 
 /** 画像の上を from から to まで引いた操作。line は、引き始めたときに選んであった線の色と太さ */
 export interface Drag {
-  tool: Shape['tool'];
+  tool: Exclude<Shape['tool'], 'pen'>;
   line: LineStyle;
   from: Point;
   to: Point;
@@ -381,29 +453,34 @@ export function averageColor(pixels: Uint8ClampedArray) {
 
 /* ---------- 線 ---------- */
 
-/** 普通の太さの線の幅（画素）。残る範囲の短い辺に合わせる */
-const strokeWidth = ({ width, height }: Size) =>
-  Math.max(3, Math.round(Math.min(width, height) / 160));
+/** area を見せるとき。線の幅は短い辺に合わせ、limit より太くしない。余白を足しても、描いたものは大きくならない */
+export const viewOf = (area: Area, limit = Number.POSITIVE_INFINITY): View => ({
+  ...area,
+  stroke: Math.min(limit, Math.max(3, Math.round(Math.min(area.width, area.height) / 160))),
+});
+
+const lineWidth = ({ line }: LineShape, { stroke }: View) =>
+  Math.round(stroke * LINE_WIDTHS[line.width]);
 
 /**
  * 線で描く形の SVG のパス。canvas でも画面に重ねる SVG でも、同じものを塗る。
  * 枠と丸の内側は、逆に回って抜く。重なりを抜く塗り方（evenodd）にすると、曲げた矢印の輪郭が自分と重なる所まで抜ける
  */
-export function linePath(shape: LineShape, visible: Area): string {
-  const width = Math.round(strokeWidth(visible) * LINE_WIDTHS[shape.line.width]);
-  if (shape.tool === 'arrow') return arrowPath(shape, width);
+export function linePath(shape: LineShape, visible: View): string {
+  const width = lineWidth(shape, visible);
+  if (shape.tool === 'arrow') return `M${arrowOutline(shape, width).map(pathPoint).join('L')}Z`;
+  if (shape.tool === 'pen') return penPath(shape.points, width);
   const { area } = shape;
-  // 線は範囲の内側に引く。線より細い範囲では、中を残さずに塗る
-  const inset = Math.min(width, area.width / 2, area.height / 2);
-  const inner = {
-    x: area.x + inset,
-    y: area.y + inset,
-    width: area.width - inset * 2,
-    height: area.height - inset * 2,
-  };
+  const inner = insideLine(area, width);
   return shape.tool === 'rect'
-    ? outline(area) + outline({ ...inner, x: inner.x + inner.width, width: -inner.width })
+    ? ring(area, inner)
     : ellipseOutline(area, 1) + ellipseOutline(inner, 0);
+}
+
+/** 枠か丸の線の内側。線は範囲の内側に引く。線より細い範囲では、中を残さずに塗る */
+function insideLine({ x, y, width, height }: Area, line: number): Area {
+  const inset = Math.min(line, width / 2, height / 2);
+  return { x: x + inset, y: y + inset, width: width - inset * 2, height: height - inset * 2 };
 }
 
 /** 曲線をなめらかに見せる、折れ線の数 */
@@ -422,8 +499,20 @@ function arrowLine({ from, to, bend }: ArrowPlace): Point[] {
 
 const between = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y);
 
-/** 矢印の形。先は to に届き、短い矢印では先の三角を線に合わせて小さくする */
-function arrowPath(arrow: ArrowPlace, width: number): string {
+/** point から、a から b への向きの横に side だけ離れた点 */
+const beside = (point: Point, a: Point, b: Point, side: number) => {
+  const long = between(a, b) || 1;
+  const at = (n: number) => Number(n.toFixed(2));
+  return {
+    x: at(point.x - ((b.y - a.y) / long) * side),
+    y: at(point.y + ((b.x - a.x) / long) * side),
+  };
+};
+
+const pathPoint = ({ x, y }: Point) => `${x} ${y}`;
+
+/** 矢印の輪郭の点。先は to に届き、短い矢印では先の三角を線に合わせて小さくする */
+function arrowOutline(arrow: ArrowPlace, width: number): Point[] {
   const { to } = arrow;
   const line = arrowLine(arrow);
   const lengths = line.slice(1).map((point, i) => between(line[i] ?? point, point));
@@ -437,31 +526,70 @@ function arrowPath(arrow: ArrowPlace, width: number): string {
   const start = line[steps] ?? to;
   const end = line[steps + 1] ?? to;
   const neck = { x: start.x + (end.x - start.x) * ratio, y: start.y + (end.y - start.y) * ratio };
-  /** point から、a から b への向きの横に side だけ離れた点 */
-  const beside = (point: Point, a: Point, b: Point, side: number) => {
-    const long = between(a, b) || 1;
-    const at = (n: number) => Number(n.toFixed(2));
-    return `${at(point.x - ((b.y - a.y) / long) * side)} ${at(point.y + ((b.x - a.x) / long) * side)}`;
-  };
   const edge = (side: number) => [
     ...line
       .slice(0, steps + 1)
       .map((point, i) => beside(point, line[i - 1] ?? point, line[i + 1] ?? to, side)),
     beside(neck, neck, to, side),
   ];
-  const corners = [
+  return [
     ...edge(width / 2),
     beside(neck, neck, to, head / 2),
     beside(to, neck, to, 0),
     beside(neck, neck, to, -head / 2),
     ...edge(-width / 2).reverse(),
   ];
-  return `M${corners.join('L')}Z`;
+}
+
+/** 手描きの線の、点と点の間をなめらかにつなぐ折れ線の数 */
+const PEN_STEPS = 4;
+
+/** 手描きの線をたどる折れ線。引いた点を目印に、となり合う点の真ん中を通る曲線にして、角をならす */
+function penLine(points: readonly Point[]): Point[] {
+  const [first, ...rest] = points;
+  const last = rest.at(-1);
+  if (first === undefined || last === undefined) return [...points];
+  const line = [first];
+  let from = first;
+  rest.slice(0, -1).forEach((bend, i) => {
+    const next = rest[i + 1] ?? last;
+    const to = { x: (bend.x + next.x) / 2, y: (bend.y + next.y) / 2 };
+    for (let step = 1; step <= PEN_STEPS; step++) {
+      const t = step / PEN_STEPS;
+      const at = (a: number, middle: number, b: number) =>
+        (1 - t) ** 2 * a + 2 * t * (1 - t) * middle + t ** 2 * b;
+      line.push({ x: at(from.x, bend.x, to.x), y: at(from.y, bend.y, to.y) });
+    }
+    from = to;
+  });
+  return [...line, last];
+}
+
+/** 手描きの線の形。両端の丸い棒を、折れ線の 1 本ずつに重ねる。どの棒も同じ向きに回るので、重なっても抜けない */
+function penPath(points: readonly Point[], width: number): string {
+  const line = penLine(points);
+  const r = width / 2;
+  const arc = `A${r} ${r} 0 0 1 `;
+  return line
+    .slice(1)
+    .map((b, i) => {
+      const a = line[i] ?? b;
+      const start = pathPoint(beside(a, a, b, -r));
+      const [near, far, back] = [beside(b, a, b, -r), beside(b, a, b, r), beside(a, a, b, r)].map(
+        pathPoint,
+      );
+      return `M${start}L${near}${arc}${far}L${back}${arc}${start}Z`;
+    })
+    .join('');
 }
 
 /** 範囲を囲む四角のパス */
 export const outline = ({ x, y, width, height }: Area) =>
   `M${x} ${y}L${x + width} ${y}L${x + width} ${y + height}L${x} ${y + height}Z`;
+
+/** outer のうち、inner の外だけを塗るパス。内側を逆に回して抜く */
+export const ring = (outer: Area, inner: Area) =>
+  outline(outer) + outline({ ...inner, x: inner.x + inner.width, width: -inner.width });
 
 /** 範囲に内接する楕円のパス。sweep は回る向き */
 function ellipseOutline({ x, y, width, height }: Area, sweep: 0 | 1): string {
@@ -487,47 +615,115 @@ export function inspectionCenter({
   return { x: visible.width / 2, y: visible.height / 2 };
 }
 
-/* ---------- 印（番号と文字） ---------- */
+/* ---------- 印（番号・文字・吹き出し） ---------- */
 
 /** 印に書ける文字数 */
 export const LABEL_MAX = 20;
+export const CALLOUT_MAX = 60;
+
+/** 吹き出しの 1 行の長さ（全角の文字数） */
+const LINE_LENGTH = 14;
+
+/** 半角を全角の 0.6 と数えた長さ。描くときは、この幅に収める */
+const lengthOf = (text: string) =>
+  [...text].reduce((sum, char) => sum + (char <= '\u007e' ? 0.6 : 1), 0);
+
+/** 吹き出しの文字を行に分ける。英数字の語は、1 行に入る長さなら途中で分けない */
+function linesOf(text: string): string[] {
+  const lines = [''];
+  for (const word of text.match(/[!-~]{1,20}|./gsu) ?? []) {
+    const line = lines.at(-1) ?? '';
+    if (lengthOf(line + word) <= LINE_LENGTH) lines[lines.length - 1] = line + word;
+    else lines.push(word.trim());
+  }
+  return lines;
+}
 
 /** 印の形と、文字を描く所 */
 interface LabelBox extends Area {
   /** 文字の大きさ */
   font: number;
-  baseline: number;
+  /** 文字の行と、その行を置く高さ */
+  lines: { text: string; baseline: number }[];
   textWidth: number;
 }
 
-/** 文字の大きさは普通の太さの線に合わせ、長い文でも細い画像でも、残る範囲に収める */
-export function labelBox({ at, text }: LabelText, visible: Area): LabelBox {
-  // 半角を全角の 0.6 と数えた長さ。描くときは、この幅に収める
-  const length = [...text].reduce((sum, char) => sum + (char <= '\u007e' ? 0.6 : 1), 0);
-  const wide = Math.max(1.6, length + 0.8);
-  const font = Math.min(strokeWidth(visible) * 8, visible.width / wide, visible.height / 1.6);
+/** 文字の大きさは普通の太さの線に合わせ、長い文でも細い画像でも、残る範囲に収める。吹き出しは、少し小さな字で折り返す */
+export function labelBox({ at, text, tip }: LabelText, visible: View): LabelBox {
+  const lines = tip ? linesOf(text) : [text];
+  const wide = Math.max(1.6, ...lines.map((line) => lengthOf(line) + 0.8));
+  const tall = (lines.length - 1) * 1.3 + 1.6;
+  const size = visible.stroke * (tip ? 6 : 8);
+  // 吹き出しは、どこを指しても上下か左右のどちらかに入る大きさにする
+  const room = Math.max(visible.width / (wide + 2), visible.height / (tall + 2)) / 2;
+  const font = Math.min(
+    tip ? Math.min(size, room) : size,
+    visible.width / wide,
+    visible.height / tall,
+  );
   const width = font * wide;
-  const height = font * 1.6;
+  const height = font * tall;
   return {
     x: at.x - width / 2,
     y: at.y - height / 2,
     width,
     height,
     font,
-    baseline: at.y + font * 0.36,
+    lines: lines.map((line, i) => ({
+      text: line,
+      baseline: at.y + font * (0.36 + (i - (lines.length - 1) / 2) * 1.3),
+    })),
     textWidth: width - font * 0.6,
   };
 }
 
-/** 印の地の形（SVG のパス）。両端を丸くし、番号では円になる */
-export function pillPath({ x, y, width, height }: Area): string {
-  const r = height / 2;
+/** 印の地の形（SVG のパス）。1 行なら両端を丸くし、番号では円になる。吹き出しは、tip まで細くなる先を付ける */
+export function labelPath(label: LabelText, visible: View): string {
+  const { x, y, width, height, font } = labelBox(label, visible);
+  const r = Math.min(height / 2, font * 0.8);
+  const [right, bottom] = [x + width, y + height];
   const arc = (toX: number, toY: number) => `A${r} ${r} 0 0 1 ${toX} ${toY}`;
-  return `M${x + r} ${y}L${x + width - r} ${y}${arc(x + width - r, y + height)}L${x + r} ${y + height}${arc(x + r, y)}Z`;
+  const body = `M${x + r} ${y}L${right - r} ${y}${arc(right, y + r)}L${right} ${bottom - r}${arc(right - r, bottom)}L${x + r} ${bottom}${arc(x, bottom - r)}L${x} ${y + r}${arc(x + r, y)}Z`;
+  const { tip } = label;
+  if (tip === undefined) return body;
+  // 先の付け根は、地の中の、指す点にいちばん近い所
+  const root = {
+    x: clamp(tip.x, x + r, right - r),
+    y: clamp(tip.y, y + r, bottom - r),
+  };
+  const long = between(root, tip) || 1;
+  const side = { x: ((tip.y - root.y) / long) * r * 0.6, y: ((root.x - tip.x) / long) * r * 0.6 };
+  // 地と同じ向きに回るので、重なっても抜けない
+  return `${body}M${root.x + side.x} ${root.y + side.y}L${tip.x} ${tip.y}L${root.x - side.x} ${root.y - side.y}Z`;
+}
+
+/** 吹き出しの文字が、指す点を隠しているか */
+const coversTip = (label: LabelText, visible: View) =>
+  label.tip !== undefined && isInside(label.tip, labelBox(label, visible));
+
+/** 指す点を隠さないように、吹き出しの文字を置く所。上、下、右、左の順に、入る所を探す */
+export function besideTip(text: string, tip: Point, visible: View): Point {
+  const { width, height, font } = labelBox({ at: tip, text, tip }, visible);
+  const [x, y] = [width / 2 + font * 2, height / 2 + font * 2];
+  const places = [
+    { x: tip.x, y: tip.y - y },
+    { x: tip.x, y: tip.y + y },
+    { x: tip.x + x, y: tip.y },
+    { x: tip.x - x, y: tip.y },
+  ].map((at) => keepInside({ at, text, tip }, visible));
+  return places.find((at) => !coversTip({ at, text, tip }, visible)) ?? tip;
+}
+
+/** 印を見せる所。文字が切れない所に寄せ、回すか書き直して指す点を隠すようになった吹き出しは、点の脇に置き直す */
+function placeLabel(label: Label, visible: View): Point {
+  const at = keepInside(label, visible);
+  return label.tip && coversTip({ ...label, at }, visible)
+    ? besideTip(label.text, label.tip, visible)
+    : at;
 }
 
 /** 印の全体が残る範囲に入る、at にいちばん近い位置 */
-export function keepInside(label: LabelText, visible: Area): Point {
+export function keepInside(label: LabelText, visible: View): Point {
   const { width, height } = labelBox(label, visible);
   const along = (at: number, start: number, length: number, size: number) =>
     Math.round(Math.min(start + length - size / 2, Math.max(start + size / 2, at)));
@@ -541,7 +737,7 @@ export function keepInside(label: LabelText, visible: Area): Point {
 export function labelAt<T extends LabelText>(
   labels: readonly T[],
   point: Point,
-  visible: Area,
+  visible: View,
   reach: number,
 ): T | null {
   let found: { label: T; distance: number } | null = null;
@@ -564,7 +760,22 @@ export const markOf = ({ shapes, labels }: Picture, id: number | null): Mark | n
 
 /** 選んだものの、つかんで形を変える所。角を引くと、向かいの角 opposite を保って大きさが変わる */
 export type Handle =
-  { part: 'from' | 'to' | 'bend'; at: Point } | { part: 'corner'; at: Point; opposite: Point };
+  | { part: 'from' | 'to' | 'bend' | 'tip'; at: Point }
+  | { part: 'corner'; at: Point; opposite: Point };
+
+/** 点をすべて囲む範囲 */
+export function boundsOf(points: readonly Point[]): Area {
+  const [xs, ys] = [points.map(({ x }) => x), points.map(({ y }) => y)];
+  return areaBetween(
+    { x: Math.min(...xs), y: Math.min(...ys) },
+    { x: Math.max(...xs), y: Math.max(...ys) },
+  );
+}
+
+const centerOf = ({ x, y, width, height }: Area): Point => ({
+  x: x + width / 2,
+  y: y + height / 2,
+});
 
 /** 範囲の角を、隣り合う順に並べる */
 const cornersOf = ({ x, y, width, height }: Area): [Point, Point, Point, Point] => [
@@ -574,9 +785,10 @@ const cornersOf = ({ x, y, width, height }: Area): [Point, Point, Point, Point] 
   { x, y: y + height },
 ];
 
-/** 番号と文字は、大きさを変えられないので空 */
+/** 番号と文字と手描きの線は、形を変えられないので空 */
 export function handlesOf(mark: Mark): Handle[] {
-  if ('text' in mark) return [];
+  if ('text' in mark) return mark.tip ? [{ part: 'tip', at: mark.tip }] : [];
+  if (mark.tool === 'pen') return [];
   if (mark.tool === 'arrow') {
     const { from, to, bend } = mark;
     const middle = bend ?? { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
@@ -626,6 +838,7 @@ const ELLIPSE_STEPS = 48;
 /** 線で描く形の、線をたどる点 */
 function traceOf(shape: LineShape): Point[] {
   if (shape.tool === 'arrow') return arrowLine(shape);
+  if (shape.tool === 'pen') return penLine(shape.points);
   const { area } = shape;
   const corners = cornersOf(area);
   if (shape.tool === 'rect') return [...corners, corners[0]];
@@ -661,11 +874,49 @@ function within(a: Point, b: Point, area: Area): [Point, Point] | null {
 
 /** 枠か丸の、線で囲んだ中に point があるか */
 function encloses(shape: LineShape, point: Point): boolean {
-  if (shape.tool === 'arrow') return false;
+  if (!('area' in shape)) return false;
   if (shape.tool === 'rect') return isInside(point, shape.area);
   const { x, y, width, height } = shape.area;
   // 中心から縁までを 1 として測る
   return Math.hypot(((point.x - x) * 2) / width - 1, ((point.y - y) * 2) / height - 1) <= 1;
+}
+
+/** 描いた線の色が、visible の中に少しでも出るか */
+function paints(shape: LineShape, visible: View): boolean {
+  const width = lineWidth(shape, visible);
+  // 端に触れているだけなら、色は出ない
+  const seen = insideLine(visible, 0.5);
+  const corners = cornersOf(seen);
+  if (shape.tool === 'arrow') {
+    const points = arrowOutline(shape, width);
+    return points.some((point, i) => within(points.at(i - 1) ?? point, point, seen) !== null);
+  }
+  if (shape.tool === 'pen') {
+    const line = penLine(shape.points);
+    return line.slice(1).some((b, i) => {
+      const a = line[i] ?? b;
+      // 離れた線分と四角のいちばん近い所は、どちらかの端か角にある
+      const gaps = [
+        ...[a, b].map((end) => between(end, clampPoint(end, seen))),
+        ...corners.map((corner) => awayFrom(corner, a, b)),
+      ];
+      return within(a, b, seen) !== null || Math.min(...gaps) < width / 2;
+    });
+  }
+  // 枠と丸は、外側の形にかかっていて、内側の抜けた所に収まっていなければ見える
+  const { tool, area } = shape;
+  const inner = { tool, line: shape.line, area: insideLine(area, width) };
+  const nearest = clampPoint(centerOf(area), seen);
+  return encloses(shape, nearest) && !corners.every((corner) => encloses(inner, corner));
+}
+
+/** 線で描く形の線のうち、area の中に見えている部分 */
+function seenIn(shape: LineShape, area: Area): [Point, Point][] {
+  const trace = traceOf(shape);
+  return trace.slice(1).flatMap((end, i) => {
+    const line = within(trace[i] ?? end, end, area);
+    return line === null ? [] : [line];
+  });
 }
 
 /**
@@ -681,13 +932,9 @@ export function markAt(
   if (label !== null) return label;
   let found: { mark: Mark; distance: number } | null = null;
   for (const shape of shapes.filter(isMark)) {
-    const trace = traceOf(shape);
-    const seen = trace.slice(1).flatMap((end, i) => {
-      const line = within(trace[i] ?? end, end, visible);
-      return line === null ? [] : [awayFrom(point, ...line)];
-    });
+    const seen = seenIn(shape, visible);
     if (seen.length === 0) continue;
-    const distance = Math.min(...seen);
+    const distance = Math.min(...seen.map((line) => awayFrom(point, ...line)));
     if (distance > reach && !encloses(shape, point)) continue;
     if (found === null || distance <= found.distance) found = { mark: shape, distance };
   }
@@ -702,18 +949,20 @@ export function dragMark(
   mark: Mark,
   handle: Handle | null,
   by: Point,
-  visible: Area,
+  visible: View,
   minimum: number,
 ): Mark {
   const shift = ({ x, y }: Point): Point => ({ x: x + by.x, y: y + by.y });
-  if ('text' in mark) {
-    return { ...mark, at: keepInside({ text: mark.text, at: shift(mark.at) }, visible) };
+  if (handle === null) {
+    return 'text' in mark
+      ? { ...mark, at: keepInside({ ...mark, at: shift(mark.at) }, visible) }
+      : moveShape(mark, by, visible);
   }
-  if (handle === null) return moveShape(mark, by, visible);
   const pulled = shift(handle.at);
   const inside = clampPoint(pulled, visible);
   const to = { x: Math.round(inside.x), y: Math.round(inside.y) };
-  if (mark.tool !== 'arrow' && handle.part === 'corner') {
+  if (mark.tool === 'callout') return { ...mark, tip: to };
+  if ('area' in mark && handle.part === 'corner') {
     const { tool, line } = mark;
     const drawn = drawnEdit({ tool, line, from: handle.opposite, to }, minimum);
     return drawn !== null && 'area' in drawn ? { ...mark, area: drawn.area } : mark;
@@ -728,29 +977,24 @@ export function dragMark(
   return between(next.from, next.to) < minimum ? mark : next;
 }
 
+/** 形を囲む範囲 */
+function boxOf(shape: LineShape): Area {
+  if ('area' in shape) return shape.area;
+  if (shape.tool === 'pen') return boundsOf(shape.points);
+  const { from, to, bend } = shape;
+  return boundsOf(bend ? [from, to, bend] : [from, to]);
+}
+
 /** 形を崩さずに by だけ動かす。端が残る範囲の端に着いたら止める */
 function moveShape(shape: Drawn<LineShape>, by: Point, visible: Area): Drawn<LineShape> {
-  const points =
-    shape.tool === 'arrow'
-      ? [shape.from, shape.to, ...(shape.bend ? [shape.bend] : [])]
-      : cornersOf(shape.area);
-  const within = (wanted: number, places: number[], start: number, length: number) => {
-    const before = start - Math.min(...places);
-    const after = start + length - Math.max(...places);
+  const box = boxOf(shape);
+  const along = (wanted: number, at: number, size: number, start: number, length: number) => {
+    const before = start - at;
+    const after = start + length - (at + size);
     // 切り抜いて範囲からはみ出している形は、いまの所から中へ向けてだけ動かせる
     return Math.min(Math.max(0, after), Math.max(Math.min(0, before), wanted));
   };
-  const x = within(
-    by.x,
-    points.map((point) => point.x),
-    visible.x,
-    visible.width,
-  );
-  const y = within(
-    by.y,
-    points.map((point) => point.y),
-    visible.y,
-    visible.height,
-  );
+  const x = along(by.x, box.x, box.width, visible.x, visible.width);
+  const y = along(by.y, box.y, box.height, visible.y, visible.height);
   return mapPoints(shape, (point) => ({ x: point.x + x, y: point.y + y }));
 }

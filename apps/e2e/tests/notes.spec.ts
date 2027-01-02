@@ -1023,12 +1023,29 @@ test('横向きの写真を回し、選んだ色で丸を描き、番号と文�
   await writer.mouse.move(...(await at(0.5, 0.1)), { steps: 3 });
   await writer.mouse.up();
 
+  // 余白を足すと、切り抜いた画像の外に白い所が増え、そこに吹き出しを置ける。canvas の高さは 800 のまま、上の 500 が見える
+  await dialog.getByRole('button', { name: '余白' }).click();
+  await dialog.getByRole('button', { name: '下に足す' }).click();
+  await expect.poll(() => colorAt(200, 480)).toBe('255,255,255,255');
+  await dialog.getByRole('button', { name: '吹き出し' }).click();
+  await label.fill('ここ');
+  await writer.mouse.click(...(await at(0.5, 0.6)));
+  await dialog.getByRole('button', { name: '選択' }).click();
+  await label.fill('ここを長押し');
+  // 引いた点を通る線になる
+  await dialog.getByRole('button', { name: 'ペン' }).click();
+  await writer.mouse.move(...(await at(0.1, 0.575)));
+  await writer.mouse.down();
+  await writer.mouse.move(...(await at(0.3, 0.575)), { steps: 5 });
+  await writer.mouse.up();
+  await expect.poll(() => colorAt(80, 460)).toBe('26,127,55,255');
+
   await dialog.getByRole('button', { name: '変更を反映' }).click();
   await expect(dialog).toBeHidden();
   await expect.poll(imageUrl).not.toBe(original);
   // PNG の幅と高さは、先頭の IHDR のチャンクにある
   const png = await (await writer.request.get(await imageUrl())).body();
-  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([400, 400]);
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([400, 500]);
 });
 
 test('公開範囲を広げる前に、見える版と未公開の変更とコメントを確かめられ、広げても確定した版だけが見える', async ({

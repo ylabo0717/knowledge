@@ -795,6 +795,25 @@ export function RotateIcon(props: IconProps) {
   );
 }
 
+/** 吹き出し */
+export function CalloutIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-5 4v-4H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" />
+    </Svg>
+  );
+}
+
+/** 画像の外の余白 */
+export function MarginIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="8" y="8" width="8" height="8" rx="1" />
+      <path d="M12 5V2M12 22v-3M5 12H2M22 12h-3" />
+    </Svg>
+  );
+}
+
 /** 左右反転 */
 export function FlipIcon(props: IconProps) {
   return (
