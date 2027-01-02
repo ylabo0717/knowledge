@@ -13,46 +13,10 @@ import {
   questRows,
   questTotals,
   recentTotals,
-  seriesRange,
   signed,
   sortThemes,
   tagsToGrow,
-  usagePath,
-  usageView,
 } from './usage-display';
-
-describe('usageView', () => {
-  it('既定は、今日までの週ごと', () => {
-    expect(usageView({})).toEqual({ unit: 'week' });
-    expect(usageView({ unit: 'hour', to: '2026-02-30' })).toEqual({ unit: 'week' });
-    expect(usageView({ unit: ['day', 'week'], to: 'きのう' })).toEqual({ unit: 'week' });
-    // API が断る日
-    expect(usageView({ to: '0000-01-01' })).toEqual({ unit: 'week' });
-  });
-
-  it.each([
-    [{ unit: 'week' }, '/admin/usage'],
-    [{ unit: 'day', to: '2026-11-24' }, '/admin/usage?unit=day&to=2026-11-24'],
-    [{ unit: 'month', all: true }, '/admin/usage?unit=month&all=1'],
-  ] as const)('%o は URL にしても同じ', (view, path) => {
-    expect(usagePath('/admin/usage', view)).toBe(path);
-    expect(usageView(Object.fromEntries(new URL(path, 'http://localhost').searchParams))).toEqual(
-      view,
-    );
-  });
-});
-
-it('ほかの画面でも、選んだ単位を持ち越す', () => {
-  expect(usagePath('/admin/usage/read', { unit: 'month' })).toBe('/admin/usage/read?unit=month');
-});
-
-describe('seriesRange', () => {
-  it('全期間は記録の前の日から頼み、ほかは終わりの日だけを頼む', () => {
-    expect(seriesRange({ unit: 'week' })).toEqual({});
-    expect(seriesRange({ unit: 'week', to: '2026-11-24' })).toEqual({ to: '2026-11-24' });
-    expect(seriesRange({ unit: 'month', all: true })).toEqual({ from: '2000-01-01' });
-  });
-});
 
 describe('数', () => {
   it('割合は整数の %。だれもいなければ割合にしない', () => {
@@ -83,6 +47,7 @@ describe('数', () => {
 describe('recentTotals', () => {
   it('使っていない人を除いて、分け方ごとの数を合わせる', () => {
     const segment = (min: number, people: number) => ({
+      group: 'often' as const,
       min,
       max: null,
       people,
@@ -97,7 +62,11 @@ describe('recentTotals', () => {
     const recent = {
       from: '2026-11-24',
       to: '2026-12-21',
-      segments: [segment(15, 3), segment(1, 4), { ...segment(0, 5), readers: 0, publishers: 0 }],
+      segments: [
+        segment(15, 3),
+        segment(1, 4),
+        { ...segment(0, 5), group: 'never' as const, readers: 0, publishers: 0 },
+      ],
     };
     const daysUsed = { from: '2026-01-05', to: '2026-12-21', bins: [] };
     const reads = { ...daysUsed, topTenth: null };
@@ -221,10 +190,17 @@ it('タグの表は、選んだ列の多い順に並べる。同じ値は読ま�
 
 describe('ほかの期間と比べられない理由', () => {
   it.each([
-    [{ complete: true, recordsMissing: false }, undefined],
-    [{ complete: false, recordsMissing: false }, 'ongoing'],
+    [{}, undefined],
+    [{ complete: false }, 'ongoing'],
     [{ complete: false, recordsMissing: true }, 'recordsMissing'],
-  ])('%o は %s', (period, reason) => {
-    expect(partialReason(period)).toBe(reason);
+    // 選んだ期間の端が、週の途中にある
+    [{ from: '2026-11-30' }, 'beyondRange'],
+    [{ to: '2026-12-14' }, 'beyondRange'],
+    [{ to: '2026-12-14', complete: false }, 'ongoing'],
+  ])('%o は %s', (some, reason) => {
+    const period = { from: '2026-12-01', to: '2026-12-13', complete: true, recordsMissing: false };
+    expect(partialReason({ ...period, ...some }, { from: '2026-12-01', to: '2026-12-13' })).toBe(
+      reason,
+    );
   });
 });

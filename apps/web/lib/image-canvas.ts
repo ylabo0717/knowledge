@@ -12,11 +12,9 @@ import {
   type Picture,
   ring,
 } from './image-edit';
+import { isEditable, type OutputType, outputTypes } from './image-output';
 
 /** 画像を編集して書き出す canvas の処理。編集の並びと座標の計算は lib/image-edit.ts */
-
-/** 編集できる種類。書き出しも同じ種類にする */
-const EDITABLE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
 /** JPEG と WebP の書き出しの品質。画面の写真の細い文字がにじまない高さにする */
 const QUALITY = 0.92;
@@ -43,7 +41,7 @@ export async function openImage(
     const response = await fetch(url, { signal });
     if (!response.ok) return { reason: 'unreadable' };
     const blob = await response.blob();
-    if (!EDITABLE_TYPES.includes(blob.type)) return { reason: 'unsupported' };
+    if (!isEditable(blob.type)) return { reason: 'unsupported' };
     if (
       blob.type !== 'image/jpeg' &&
       animatedImage(blob.type, new Uint8Array(await blob.arrayBuffer()))
@@ -185,20 +183,42 @@ function blurArea(context: CanvasRenderingContext2D, image: Size, area: Area): v
   context.restore();
 }
 
+/** できなければ null。ブラウザーは、書き出せない形式や、その形式には大きすぎる画像を頼まれると、誤りにせずに PNG を返す */
+const encode = (canvas: HTMLCanvasElement, type: string) =>
+  new Promise<Blob | null>((resolve) =>
+    canvas.toBlob((blob) => resolve(blob?.type === type ? blob : null), type, QUALITY),
+  );
+
+/** このブラウザーが書き出せる形式。小さな画像で確かめる */
+export async function writableTypes(): Promise<OutputType[]> {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1;
+  canvas.height = 1;
+  const blobs = await Promise.all(outputTypes.map((type) => encode(canvas, type)));
+  return outputTypes.filter((type, i) => blobs[i] !== null);
+}
+
 /**
- * 描き終えた canvas から area を切り抜いて、元と同じ種類の画像にする。描き直した画素だけなので、元の画素もメタデータも入らない。
- * ブラウザーがその種類を書き出せなければ（Safari の WebP）PNG になる。できなければ null
+ * 描き終えた canvas から area を切り抜いて、size に縮めた画像にする。描き直した画素だけなので、元の画素もメタデータも入らない。
+ * できなければ null
  */
 export async function exportImage(
   canvas: HTMLCanvasElement,
   area: Area,
-  type: string,
+  { width, height }: Size,
+  type: OutputType,
 ): Promise<Blob | null> {
   const output = document.createElement('canvas');
-  output.width = area.width;
-  output.height = area.height;
-  output
-    .getContext('2d')
-    ?.drawImage(canvas, area.x, area.y, area.width, area.height, 0, 0, area.width, area.height);
-  return new Promise((resolve) => output.toBlob(resolve, type, QUALITY));
+  output.width = width;
+  output.height = height;
+  const context = output.getContext('2d');
+  if (context === null) return null;
+  if (type === 'image/jpeg') {
+    // JPEG には透明がなく、塗らないと黒くなる
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, width, height);
+  }
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(canvas, area.x, area.y, area.width, area.height, 0, 0, width, height);
+  return encode(output, type);
 }

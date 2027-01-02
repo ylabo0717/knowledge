@@ -1,45 +1,52 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { WithMessages } from '../../../i18n/testing';
-import { FixedPeriod, Periods, Tile } from './parts';
+import { usagePeriod, usageView } from '../../../lib/usage-period';
+import { RecordGap, Units, UsageTop } from './parts';
 
-const range = { from: '2026-11-29', to: '2026-12-26' };
-it('利用者の記録開始前の0に注意を添え、別に数えるノートには期間だけを出す', () => {
-  const show = (since?: string) =>
-    renderToStaticMarkup(
-      <WithMessages>
-        <FixedPeriod range={range} recordedSince={since} />
-      </WithMessages>,
-    );
-  expect(show('2026-12-27')).toContain('実測値ではありません');
-  expect(show()).toContain('2026/11/29〜12/26');
-  expect(show()).not.toContain('記録なし');
-});
-it('今日を含む推移と終了した期間だけを使うテーマ別を区別する', () => {
-  const show = (page: '/admin/usage' | '/admin/usage/notes', to: string) =>
-    renderToStaticMarkup(
-      <WithMessages>
-        <Periods
-          page={page}
-          cutoff={range.to}
-          view={{ unit: 'day' }}
-          series={{ unit: 'day', previousTo: null, nextTo: null, points: [{ from: to, to }] }}
-        />
-      </WithMessages>,
-    );
-  expect(show('/admin/usage', '2026-12-27')).toContain('今日の分を含む');
-  expect(show('/admin/usage', range.to)).not.toContain('今日の分を含む');
-  expect(show('/admin/usage/notes', '2026-12-27')).toContain('終了した期間');
+const today = '2026-12-22';
+const html = (url: string, recordedSince: string | null = '2026-01-05') => {
+  const view = usageView(Object.fromEntries(new URLSearchParams(url)));
+  const choice = {
+    ...({ page: '/admin/usage/read', view, today } as const),
+    period: usagePeriod(view, { today, recordedSince }),
+  };
+  return renderToStaticMarkup(
+    <WithMessages>
+      <UsageTop {...choice} />
+      <Units {...choice} />
+    </WithMessages>,
+  );
+};
+const current = (markup: string) =>
+  [...markup.matchAll(/aria-current="true"[^>]*>([^<]*)</g)].map(([, name]) => name);
+
+it('選んだ期間と単位を示し、画面を替えても持ち越す', () => {
+  const markup = html('days=90&to=2026-11-24&unit=month');
+  expect(current(markup)).toEqual(['読む', '90 日', '月']);
+  expect(markup).toContain('2026/8/27〜11/24');
+  expect(markup).toContain('href="/admin/usage/write?days=90&amp;to=2026-11-24&amp;unit=month"');
+  // 長さを替えたら、その長さに合う単位に戻す
+  expect(markup).toContain('href="/admin/usage/read?days=7"');
 });
 
-it('集計前は割合の説明も伏せて、記録があれば0を表示する', () => {
-  const show = (missing: boolean) =>
+it('日付で選んだ期間では、どの長さも選ばれていない', () => {
+  expect(current(html('from=2026-12-01&to=2026-12-10'))).toEqual(['読む']);
+  expect(html('from=2026-12-01&to=2026-12-10')).toContain('value="2026-12-01"');
+});
+
+it('前の期間の記録がそろわなければ、前へ動けず、比べていないと分かる', () => {
+  expect(html('')).toContain('aria-label="前の期間"');
+  expect(html('', '2026-12-01')).not.toContain('aria-label="前の期間"');
+});
+
+it('記録のない日があるときだけ、いつからの記録かを示す', () => {
+  const gap = (recordedSince: string) =>
     renderToStaticMarkup(
-      <Tile label="利用" value={0} missing={missing}>
-        0人
-      </Tile>,
+      <WithMessages>
+        <RecordGap range={{ from: '2026-11-29', to: '2026-12-26' }} recordedSince={recordedSince} />
+      </WithMessages>,
     );
-  expect(show(true)).toContain('−');
-  expect(show(true)).not.toContain('0人');
-  expect(show(false)).toContain('0人');
+  expect(gap('2026-12-01')).toContain('2026/12/1より前の記録はありません');
+  expect(gap('2026-11-29')).toBe('');
 });

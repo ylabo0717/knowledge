@@ -1,21 +1,16 @@
 import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
+import type { Words } from '../../../i18n/words';
 import type { UsageDistribution, UsageRetention } from '../../../lib/api';
-import { forAdminPage, serverApi } from '../../../lib/api-server';
+import { forAdminPage } from '../../../lib/api-server';
 import { getUsageWords } from '../../../lib/get-usage-words';
 import { usageTitle } from '../../../lib/page-title';
-import {
-  nextMonthReturns,
-  percent,
-  recentTotals,
-  seriesRange,
-  signed,
-  usagePath,
-  usageView,
-} from '../../../lib/usage-display';
+import { nextMonthReturns, percent, recentTotals, signed } from '../../../lib/usage-display';
+import type { UsageWords } from '../../../lib/usage-words';
 import { useUsageWords } from '../../../lib/use-usage-words';
 import { EmptyState } from '../../empty-state';
 import { ScrollArea } from '../../scroll-area';
+import { ItemName } from '../../settings/item-name';
 import { SkeletonWhenSlow } from '../../skeleton-when-slow';
 import {
   columnHeader,
@@ -27,10 +22,13 @@ import {
 } from '../../styles';
 import { AdminHeader } from '../admin-header';
 import { Bars, RateLines, StackedColumns } from './charts';
+import { openUsage } from './open-usage';
 import { Cohorts, PeoplePerCount } from './panels';
-import { dayBefore, FixedPeriod, Panel, Periods, periodNames, Tabs, Tile } from './parts';
+import { NoRecords, Panel, periodNames, Tile, Units, UsageTop } from './parts';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+const PAGE = '/admin/usage';
 
 export const generateMetadata = usageTitle('all');
 
@@ -49,55 +47,43 @@ export default async function UsagePage({ searchParams }: { searchParams: Search
 }
 
 async function Usage({ searchParams }: { searchParams: SearchParams }) {
-  const [t, tParts, words] = await Promise.all([
-    getTranslations('UsageOverall'),
-    getTranslations('UsageParts'),
-    getUsageWords(),
-  ]);
-  const view = usageView(await searchParams);
-  const path = usagePath('/admin/usage', view);
-  const api = await serverApi();
-  const range = { unit: view.unit, ...seriesRange(view) };
-  const [active, frequency, distribution, retention] = await Promise.all([
+  const [t, words] = await Promise.all([getTranslations('UsageOverall'), getUsageWords()]);
+  const { api, path, recordedSince, period, choice } = await openUsage(PAGE, searchParams);
+  if (recordedSince === null || recordedSince > period.to) {
+    return <NoRecords {...choice} recordedSince={recordedSince} />;
+  }
+  const { before, from, to } = period;
+  const range = { unit: period.unit, from, to };
+  const [active, frequency, distribution, retention, distributionBefore, now] = await Promise.all([
     forAdminPage(path, api.usage.series({ metric: 'active_users', ...range })),
     forAdminPage(path, api.usage.series({ metric: 'frequency', ...range })),
-    forAdminPage(path, api.usage.distribution({})),
+    forAdminPage(path, api.usage.distribution({ from, to })),
     forAdminPage(path, api.usage.retention()),
+    before && forAdminPage(path, api.usage.distribution(before)),
+    // 期間の終わりの日の値。日ごとの推移なら、その最後の点と同じ
+    period.unit === 'day'
+      ? null
+      : forAdminPage(path, api.usage.series({ metric: 'frequency', unit: 'day', from: to, to })),
   ]);
   if (active.metric !== 'active_users' || frequency.metric !== 'frequency') {
     // biome-ignore lint/plugin: 開発者に向けた文で、画面には出ない
     throw new Error('頼んだ指標と違う推移が返った');
   }
-  if (active.recordedSince === null) {
-    return <EmptyState>{tParts('empty')}</EmptyState>;
-  }
-  const { recent } = distribution;
-  const [before, now] = await Promise.all([
-    forAdminPage(path, api.usage.distribution({ to: dayBefore(recent.from) })),
-    forAdminPage(
-      path,
-      api.usage.series({ metric: 'frequency', unit: 'day', from: recent.to, to: recent.to }),
-    ),
-  ]);
   return (
     <>
-      <Tabs page="/admin/usage" view={view} />
-      <FixedPeriod range={recent} recordedSince={active.recordedSince} />
+      <UsageTop {...choice} />
       <Tiles
         distribution={distribution}
-        // 前の 28 日がまるごと記録にあるときだけ比べる
-        before={before.recent.from >= active.recordedSince ? before : null}
-        frequency={now.metric === 'frequency' ? now.points[0] : undefined}
-        retention={retention}
+        before={distributionBefore}
+        frequency={now?.metric === 'frequency' ? now.points[0] : frequency.points.at(-1)}
       />
-
-      <Periods cutoff={recent.to} page="/admin/usage" view={view} series={active} />
+      <Units {...choice} />
       <Panel title={t('growth.title')} note={t('growth.note')}>
         <StackedColumns
           slim
           names={[t('growth.continuing'), t('growth.returning'), t('growth.first')]}
           columns={active.points.map((p, i) => ({
-            ...periodNames(words, active, i),
+            ...periodNames(words, active, i, period),
             values: [p.continuing, p.returning, p.first],
           }))}
         />
@@ -106,17 +92,19 @@ async function Usage({ searchParams }: { searchParams: SearchParams }) {
         <RateLines
           names={[t('frequency.weekly'), t('frequency.daily')]}
           points={frequency.points.map((p, i) => ({
-            ...periodNames(words, frequency, i),
+            ...periodNames(words, frequency, i, period),
             rates: [p.weekly, p.daily],
           }))}
         />
       </Panel>
+      <Segments distribution={distribution} />
+
+      <h2 className="mt-10 mb-0">
+        <ItemName label={t('lasting')} help={t('lastingHelp')}>
+          {t('lasting')}
+        </ItemName>
+      </h2>
       <PeoplePerCount title={t('daysUsed.title')} counted="daysUsed" distribution={distribution} />
-      {active.recordedSince <= recent.to ? (
-        <Segments distribution={distribution} />
-      ) : (
-        <FixedPeriod range={recent} recordedSince={active.recordedSince} />
-      )}
       <div className="grid gap-x-4 md:grid-cols-2">
         <Steps steps={retention.steps} />
         <Weekly weekly={retention.weekly} />
@@ -124,6 +112,7 @@ async function Usage({ searchParams }: { searchParams: SearchParams }) {
       <Cohorts
         title={t('cohorts.title')}
         note={t('cohorts.note')}
+        latest={latestReturns(retention.cohorts, t, words)}
         started={t('cohorts.started')}
         empty={t('cohorts.empty')}
         cohorts={retention.cohorts}
@@ -132,79 +121,72 @@ async function Usage({ searchParams }: { searchParams: SearchParams }) {
   );
 }
 
+/** いちばん新しい月に登録した人の、翌月の定着率。翌月がまだ終わっていなければ undefined */
+function latestReturns(
+  cohorts: UsageRetention['cohorts'],
+  t: Words<'UsageOverall'>,
+  { periodLabel }: UsageWords,
+): string | undefined {
+  const [latest, previous] = nextMonthReturns(cohorts);
+  if (latest === undefined) return undefined;
+  const signedUp = {
+    month: periodLabel('month', latest.month, latest.month),
+    people: latest.people,
+    rate: percent(latest.returned, latest.people),
+  };
+  return previous === undefined
+    ? t('retention.latest', signedUp)
+    : t('retention.latestAndPrevious', {
+        ...signedUp,
+        previousMonth: periodLabel('month', previous.month, previous.month),
+        previousRate: percent(previous.returned, previous.people),
+      });
+}
+
 function Tiles({
   distribution,
   before,
   frequency,
-  retention,
 }: {
   distribution: UsageDistribution;
   before: UsageDistribution | null;
   frequency: { weekly: number | null; daily: number | null } | undefined;
-  retention: UsageRetention;
 }) {
   const t = useTranslations('UsageOverall');
-  const { periodLabel } = useUsageWords();
   const totals = recentTotals(distribution);
-  const recorded =
-    distribution.recordedSince !== null && distribution.recordedSince <= distribution.recent.to;
-  const share = { people: totals.people, percent: percent(totals.used, totals.people) };
-  const [latest, previous] = nextMonthReturns(retention.cohorts);
+  const totalsBefore = before && recentTotals(before);
   const rate = (value: number | null | undefined) =>
     value === null || value === undefined ? '−' : percent(value, 1);
-  const signedUp = ({ month, people }: { month: string; people: number }) => ({
-    month: periodLabel('month', month, month),
-    people,
-  });
+  const registered = { people: totals.people, percent: percent(totals.used, totals.people) };
   return (
     <dl className="m-0 mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <Tile
-        label={t('used.label')}
-        value={recorded ? t('used.count', { count: totals.used }) : '−'}
-      >
-        {!recorded
-          ? null
-          : before === null
-            ? t('used.share', share)
-            : t('used.shareCompared', {
-                ...share,
-                diff: signed(totals.used - recentTotals(before).used),
-              })}
+      <Tile label={t('used.label')} value={t('used.count', { count: totals.used })}>
+        {totalsBefore === null
+          ? t('used.share', registered)
+          : t('used.shareCompared', {
+              ...registered,
+              diff: signed(totals.used - totalsBefore.used),
+            })}
       </Tile>
-      <Tile label={t('rate.label')} value={rate(frequency?.weekly)}>
+      {(['readers', 'publishers'] as const).map((name) => {
+        const share = { percent: percent(totals[name], totals.used) };
+        return (
+          <Tile
+            key={name}
+            label={t(`${name}.label`)}
+            value={t(`${name}.count`, { count: totals[name] })}
+          >
+            {totalsBefore === null
+              ? t(`${name}.share`, share)
+              : t(`${name}.shareCompared`, {
+                  ...share,
+                  diff: signed(totals[name] - totalsBefore[name]),
+                })}
+          </Tile>
+        );
+      })}
+      <Tile label={t('rate.label')} help={t('rate.help')} value={rate(frequency?.weekly)}>
         {t('rate.daily', { daily: rate(frequency?.daily) })}
-      </Tile>
-      <Tile
-        label={t('readersPublishers.label')}
-        value={
-          !recorded
-            ? '−'
-            : t.rich('readersPublishers.count', {
-                readers: totals.readers,
-                publishers: totals.publishers,
-                span: (count) => <span className="whitespace-nowrap">{count}</span>,
-              })
-        }
-      >
-        {recorded &&
-          t('readersPublishers.share', {
-            readers: percent(totals.readers, totals.used),
-            publishers: percent(totals.publishers, totals.used),
-          })}
-      </Tile>
-      <Tile
-        label={t('retention.label')}
-        value={latest === undefined ? '−' : percent(latest.returned, latest.people)}
-      >
-        {latest === undefined
-          ? t('retention.empty')
-          : previous === undefined
-            ? t('retention.latest', signedUp(latest))
-            : t('retention.latestAndPrevious', {
-                ...signedUp(latest),
-                previousMonth: periodLabel('month', previous.month, previous.month),
-                previousRate: percent(previous.returned, previous.people),
-              })}
       </Tile>
     </dl>
   );
@@ -212,14 +194,11 @@ function Tiles({
 
 function Segments({ distribution }: { distribution: UsageDistribution }) {
   const t = useTranslations('UsageOverall');
-  const { binLabel, entranceLabel, rangeLabel, segmentName } = useUsageWords();
+  const { binLabel, entranceLabel, segmentName } = useUsageWords();
   const { reads } = recentTotals(distribution);
   const count = (people: number) => t('segments.count', { count: people });
   return (
-    <Panel
-      title={t('segments.title')}
-      note={t('segments.note', { recent: rangeLabel(distribution.recent) })}
-    >
+    <Panel title={t('segments.title')} note={t('segments.note')}>
       <ScrollArea label={t('segments.title')} className="mt-3">
         <table className={table}>
           <thead>
@@ -242,9 +221,9 @@ function Segments({ distribution }: { distribution: UsageDistribution }) {
           </thead>
           <tbody>
             {distribution.recent.segments.map((s) => {
-              const used = s.min > 0;
+              const used = s.group !== 'never';
               return (
-                <tr key={s.min}>
+                <tr key={s.group}>
                   <th scope="row" className={rowHeader}>
                     {segmentName(s)}
                     <span className="ml-1 whitespace-nowrap font-normal text-muted">

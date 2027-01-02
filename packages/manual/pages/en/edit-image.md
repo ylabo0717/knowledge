@@ -49,6 +49,16 @@ To write outside the image, select **Margin**, then choose **Add to top**, **Add
 
 If a photo is sideways, select **Rotate 90° right**. To mirror it, select **Flip horizontally**. Arrows, numbers, and other marks move with the image, and text stays readable. To undo a mistake, select **Undo**.
 
+## Change the size or format
+
+When you finish editing, select **Size and format**. Choose a scale and a format to see the dimensions and an estimated file size.
+
+- PNG keeps full quality. It works well for screenshots.
+- JPEG makes photos smaller. Transparent areas turn white.
+- WebP and AVIF make files smaller and keep transparency. AVIF images can't be added to notes.
+
+You can't choose a format that your browser can't create. To use the edited image elsewhere without changing the note, select **Copy image** or **Save as file**. Some browsers can copy only PNG images. **Apply changes** also uses the scale and format you chose.
+
 ## Where the original image remains
 
 Only the image you edited changes. If you hid something, check these places too.

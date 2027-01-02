@@ -80,6 +80,7 @@ const depsOf = ({ written, counted }: Input) => ({
   },
   stats: {
     activeRange: async () => ({ from: '2026-10-01', to: '2026-12-21' }),
+    firstSharedDay: async () => null,
     content: async (range): Promise<ContentSummary> => ({
       ...{ published: 1, readNotes: 1, ...totalsOf(range) },
       tags: {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { drawEdits, type OpenedImage, openImage } from './image-canvas';
+import { drawEdits, exportImage, type OpenedImage, openImage, writableTypes } from './image-canvas';
 import { type ImageEdit, pictureOf } from './image-edit';
 
 /** 画像の応答。type は、API が中身で見分けた種類 */
@@ -362,4 +362,53 @@ it('切り抜いてから余白を足すと、切り落とした所を白で塗�
   const area = { x: 80, y: 0, width: 10, height: 10 };
   draw([crop, { tool: 'margin', side: 'left', size: 50 }, { tool: 'blur', area }]);
   expect(paths.slice(0, 2)).toEqual([expect.stringMatching(/^M/), 'ぼかす画素を読む']);
+});
+
+describe('書き出し', () => {
+  /** 描いた手順と、頼まれた形式を残す canvas。writes の形式だけを書き出せる */
+  function record(writes: string[]) {
+    const steps: string[] = [];
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      set fillStyle(color: string) {
+        steps.push(color);
+      },
+      fillRect: (...area: number[]) => steps.push(`塗る ${area}`),
+      drawImage: (_: unknown, ...area: number[]) => steps.push(`写す ${area}`),
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (
+      this: HTMLCanvasElement,
+      done,
+      type = '',
+    ) {
+      steps.push(`${this.width}×${this.height} ${type}`);
+      done(new Blob([], { type: writes.includes(type) ? type : 'image/png' }));
+    });
+    return steps;
+  }
+  const area = { x: 10, y: 20, width: 100, height: 60 };
+
+  it('範囲を選んだ大きさに縮めて書き出す。透明のない JPEG だけは、先に白で塗る', async () => {
+    const steps = record(['image/webp', 'image/jpeg']);
+    const canvas = document.createElement('canvas');
+    const half = { width: 50, height: 30 };
+    const webp = await exportImage(canvas, area, half, 'image/webp');
+    expect(webp?.type).toBe('image/webp');
+    expect(steps.splice(0)).toEqual(['写す 10,20,100,60,0,0,50,30', '50×30 image/webp']);
+    await exportImage(canvas, area, half, 'image/jpeg');
+    expect(steps).toEqual([
+      '#fff',
+      '塗る 0,0,50,30',
+      '写す 10,20,100,60,0,0,50,30',
+      '50×30 image/jpeg',
+    ]);
+  });
+
+  it('頼んだ形式のまま返ってきたものだけを、書き出せる形式とする', async () => {
+    record(['image/jpeg']);
+    expect(await writableTypes()).toEqual(['image/png', 'image/jpeg']);
+    // 1 画素なら書き出せても、大きすぎると PNG が返ることがある。中身と違う形式の名前を付けない
+    const size = { width: 50, height: 30 };
+    const canvas = document.createElement('canvas');
+    expect(await exportImage(canvas, area, size, 'image/webp')).toBeNull();
+  });
 });

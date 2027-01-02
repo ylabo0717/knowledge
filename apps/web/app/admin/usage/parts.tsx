@@ -1,31 +1,40 @@
+import Form from 'next/form';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
+import { Button } from '../../../components/ui/button';
+import { Field, FieldLabel } from '../../../components/ui/field';
+import { Input } from '../../../components/ui/input';
 import { segments } from '../../../components/ui/surface';
 import type { UsageSeries } from '../../../lib/api';
 import {
   type Period,
   partialReason,
   USAGE_PAGES,
-  USAGE_UNITS,
   type UsagePage,
+} from '../../../lib/usage-display';
+import {
+  type DayRange,
+  OLDEST_DAY,
+  PERIOD_DAYS,
+  type UsagePeriod,
   type UsageView,
   usagePath,
-} from '../../../lib/usage-display';
+} from '../../../lib/usage-period';
 import type { UsageWords } from '../../../lib/usage-words';
 import { useUsageWords } from '../../../lib/use-usage-words';
+import { EmptyState } from '../../empty-state';
+import { ItemName } from '../../settings/item-name';
 import { hint, segmentLink } from '../../styles';
 
 /** 利用状況の画面で共通の部品 */
 
-export const dayBefore = (day: string) =>
-  new Date(Date.parse(day) - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-
-/** 推移の i 番目の期間の、グラフと表での名前 */
+/** 推移の i 番目の期間の、グラフと表での名前。range は、選んだ期間 */
 export function periodNames(
   { periodLabel, rangeLabel }: UsageWords,
   { unit, points }: { unit: UsageSeries['unit']; points: Period[] },
   i: number,
+  range: DayRange,
 ) {
   const point = points[i] as Period;
   const { from, to } = point;
@@ -34,7 +43,7 @@ export function periodNames(
     key: from,
     label,
     title: unit === 'week' ? rangeLabel({ from, to }) : periodLabel(unit, from),
-    partial: partialReason(point),
+    partial: partialReason(point, range),
   };
 }
 
@@ -59,27 +68,49 @@ export function Panel({
 export function Tile({
   label,
   value,
-  missing = false,
+  help,
   children,
 }: {
   label: string;
   value: ReactNode;
-  missing?: boolean;
+  help?: string;
   children?: ReactNode;
 }) {
   return (
     <div className="rounded-card bg-canvas px-4 py-3">
-      <dt className="text-meta text-muted">{label}</dt>
+      <dt className="text-meta text-muted">
+        <ItemName label={label} help={help}>
+          {label}
+        </ItemName>
+      </dt>
       <dd className="m-0">
-        <b className="block text-title tabular-nums">{missing ? '−' : value}</b>
-        <span className="text-label text-muted">{!missing && children}</span>
+        <b className="block text-title tabular-nums">{value}</b>
+        <span className="text-label text-muted">{children}</span>
       </dd>
     </div>
   );
 }
 
-/** 利用状況の画面を切り替える。推移の単位と期間は持ち越す */
-export function Tabs({ page, view }: { page: UsagePage; view: UsageView }) {
+/** 期間を選ぶ部品に渡すもの。today は日本時間の今日 */
+interface Choice {
+  page: UsagePage;
+  view: UsageView;
+  today: string;
+  period: UsagePeriod;
+}
+
+/** どの画面でも上に置く、画面の切り替えと期間の選択 */
+export function UsageTop(choice: Choice) {
+  return (
+    <>
+      <Tabs {...choice} />
+      <PeriodPicker {...choice} />
+    </>
+  );
+}
+
+/** 利用状況の画面を切り替える。選んだ期間と推移の単位は持ち越す */
+function Tabs({ page, view }: Choice) {
   const t = useTranslations('UsageParts');
   return (
     <nav aria-label={t('pages')} className={`${segments} mt-4 text-body`}>
@@ -97,75 +128,118 @@ export function Tabs({ page, view }: { page: UsagePage; view: UsageView }) {
   );
 }
 
-export function FixedPeriod({
-  range,
-  recordedSince,
-}: {
-  range: { from: string; to: string };
-  recordedSince?: string | undefined;
-}) {
-  const { fixedPeriod } = useUsageWords();
-  return <p className="mt-4 text-meta">{fixedPeriod(range, recordedSince)}</p>;
+/** 数える期間を選ぶ。画面の数字・推移・内訳は、ここで選んだ 1 つの期間にそろう */
+function PeriodPicker({ page, view, period, today }: Choice) {
+  const t = useTranslations('UsageParts');
+  const { rangeLabel } = useUsageWords();
+  const custom = 'from' in view;
+  return (
+    <section
+      aria-label={t('period')}
+      className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-meta"
+    >
+      <nav aria-label={t('lengths')} className={segments}>
+        {([...PERIOD_DAYS, 'all'] as const).map((days) => (
+          <Link
+            key={days}
+            href={usagePath(page, { days })}
+            scroll={false}
+            aria-current={!custom && view.days === days}
+            className={segmentLink}
+          >
+            {days === 'all' ? t('all') : days === 365 ? t('oneYear') : t('days', { days })}
+          </Link>
+        ))}
+      </nav>
+      <ItemName
+        label={t('period')}
+        help={
+          period.before === null
+            ? t('notCompared')
+            : t('compared', { before: rangeLabel(period.before) })
+        }
+      >
+        <nav aria-label={t('move')} className="inline-flex flex-wrap items-center gap-3">
+          <Move page={page} to={period.previous} label={t('previous')}>
+            ‹
+          </Move>
+          <b className="tabular-nums">{rangeLabel(period)}</b>
+          <Move page={page} to={period.next} label={t('next')}>
+            ›
+          </Move>
+        </nav>
+      </ItemName>
+      {/* 期間が替わったら作り直し、欄を閉じて、いまの期間を入れておく */}
+      <details key={`${period.from} ${period.to}`} className="open:basis-full">
+        <summary className="w-fit text-accent">{t('dates')}</summary>
+        <Form action={page} scroll={false} className="mt-2 flex flex-wrap items-end gap-3">
+          {(['from', 'to'] as const).map((name) => (
+            <Field key={name}>
+              <FieldLabel>{t(name)}</FieldLabel>
+              <Input
+                name={name}
+                type="date"
+                className="min-w-0 max-w-full"
+                min={OLDEST_DAY}
+                max={today}
+                required
+                defaultValue={period[name]}
+              />
+            </Field>
+          ))}
+          <Button type="submit">{t('show')}</Button>
+        </Form>
+      </details>
+    </section>
+  );
 }
 
-/** 推移の単位と期間を選ぶ */
-export function Periods({
-  page,
-  view,
-  series,
-  cutoff,
-}: {
-  page: UsagePage;
-  view: UsageView;
-  series: Pick<UsageSeries, 'unit' | 'previousTo' | 'nextTo'> & {
-    points: { from: string; to: string }[];
-  };
-  cutoff: string;
-}) {
+/** range の記録がそろっていないときだけ、いつからの記録かを示す。0 を実測の数と読み違えないようにする */
+export function RecordGap({ range, recordedSince }: { range: DayRange; recordedSince: string }) {
+  const { recordGap } = useUsageWords();
+  const text = recordGap(range, recordedSince);
+  return text === undefined ? null : <p className={`mt-4 mb-0 ${hint}`}>{text}</p>;
+}
+
+/** 選んだ期間に記録が 1 日もないときに、数字の代わりに出す。0 を実測の数と読み違えないようにする */
+export function NoRecords({ recordedSince, ...choice }: Choice & { recordedSince: string | null }) {
   const t = useTranslations('UsageParts');
-  const { rangeLabel, unitLabel } = useUsageWords();
-  const to = (day: string | null) => (day === null ? null : { unit: view.unit, to: day });
-  const [previous, next] = [to(series.previousTo), to(series.nextTo)];
-  const [first, last] = [series.points[0], series.points.at(-1)];
+  const { recordGap } = useUsageWords();
   return (
-    <div className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-2 text-meta">
-      <span>{t('units')}</span>
+    <>
+      <UsageTop {...choice} />
+      <div className="mt-4">
+        <EmptyState>
+          {recordedSince === null ? t('empty') : recordGap(choice.period, recordedSince)}
+        </EmptyState>
+      </div>
+    </>
+  );
+}
+
+/** 推移の単位を選ぶ。選べる単位が 1 つなら出さない */
+export function Units({ page, view, period: { unit: current, units } }: Omit<Choice, 'today'>) {
+  const t = useTranslations('UsageParts');
+  const { unitLabel } = useUsageWords();
+  if (units.length < 2) return null;
+  return (
+    <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2 text-meta">
+      <ItemName label={t('units')} help={current === 'day' ? undefined : t('unitsHelp')}>
+        {t('units')}
+      </ItemName>
       <nav aria-label={t('units')} className={segments}>
-        {USAGE_UNITS.map((unit) => (
+        {units.map((unit) => (
           <Link
             key={unit}
-            href={usagePath(page, { unit })}
+            href={usagePath(page, { ...view, unit })}
             scroll={false}
-            aria-current={unit === view.unit}
+            aria-current={unit === current}
             className={segmentLink}
           >
             {unitLabel(unit)}
           </Link>
         ))}
       </nav>
-      <nav aria-label={t('periods')} className="inline-flex flex-wrap items-center gap-3">
-        <Move page={page} to={previous} label={t('previous')}>
-          ‹
-        </Move>
-        {first && last && (
-          <span className="tabular-nums">{rangeLabel({ from: first.from, to: last.to })}</span>
-        )}
-        <Move page={page} to={next} label={t('next')}>
-          ›
-        </Move>
-        {view.unit === 'month' && (view.all || previous !== null || next !== null) && (
-          <Link
-            href={usagePath(page, view.all ? { unit: 'month' } : { unit: 'month', all: true })}
-            scroll={false}
-          >
-            {t(view.all ? 'twelveMonths' : 'allTime')}
-          </Link>
-        )}
-      </nav>
-      <div className="basis-full text-muted">
-        {t('scope')}{' '}
-        {page === '/admin/usage/notes' ? t('topics') : last && last.to > cutoff && t('ongoing')}
-      </div>
     </div>
   );
 }

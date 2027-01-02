@@ -2292,9 +2292,31 @@
       "blurNotice": "ぼかしがかかるのは、編集した画像だけです。ほかの箇所や過去のバージョン、ほかのノートには元の画像が残ります。すでに共有した内容を更新するまで、読む人には元の画像が表示されます。",
       "apply": "変更を反映",
       "cancel": "キャンセル",
+      "output": {
+        "open": "サイズと形式",
+        "summary": "{width} × {height} px・{type}",
+        "scale": "大きさ",
+        "type": "形式",
+        "unsupported": "{type}（このブラウザーでは使えません）",
+        "size": "{width} × {height} px",
+        "estimating": "容量を計算中…",
+        "failed": "画像を作成できませんでした",
+        "estimate": "約 {bytes}",
+        "about": {
+          "png": "画質は変わりません。",
+          "jpeg": "画質が少し下がり、透明な部分は白くなります。",
+          "other": "画質が少し下がります。"
+        },
+        "notCopyable": "コピーはできません。",
+        "notForNotes": "ノートには入れられません。",
+        "copy": "画像をコピー",
+        "download": "ファイルに保存",
+        "copied": "コピーしました",
+        "copyFailed": "コピーできませんでした"
+      },
       "saving": "画像を作成中…",
-      "saveFailed": "編集した画像を作成できませんでした。もう一度試してください。",
-      "tooManyBytes": "編集した画像のサイズが大きすぎます。アップロードできるのは {max} MB までです。必要な部分だけに切り抜いてください。",
+      "saveFailed": "編集した画像を作成できませんでした。「サイズと形式」で小さくするか、別の形式を選んでください。",
+      "tooManyBytes": "編集した画像のサイズが大きすぎます。アップロードできるのは {max} MB までです。「サイズと形式」で小さくするか、必要な部分だけに切り抜いてください。",
       "discardTitle": "編集した内容を破棄しますか？",
       "lost": "元の画像が本文から移動または削除されたため、編集した画像を反映できませんでした。もう一度編集してください。",
       "openFailed": "画像の編集を開始できませんでした。通信状況を確認して、もう一度試してください。"
@@ -2430,7 +2452,7 @@
     "ownNotes": "自分のノート",
     "settings": "設定",
     "admin": "管理画面",
-    "private": "これらの数はあなただけに見えます。誰が読んだかは表示されません。",
+    "private": "誰が読んだかは表示されません。",
     "summary": "まとめ",
     "readersThisMonth": "今月の読者（延べ）",
     "aiThisMonth": "今月の AI 参照",
@@ -4178,11 +4200,8 @@
     "tooManyGroups": "言い換えの組は {max} 個までです"
   },
   "UsageWords": {
-    "noDistribution": "{to}までの記録はありません。記録開始は{since}です。",
-    "noRecords": "利用の記録はまだありません。",
-    "fixed": "28 日集計（{period}）",
-    "unrecorded": "28 日集計（{period}）は記録なし。記録開始は{since}です。利用記録の 0 は実測値ではありません。",
-    "partial": "28 日集計（{period}）。{since}からの記録のみ",
+    "unrecorded": "{period}の記録はありません。記録は {since}に始まりました。",
+    "partial": "{period}のうち、{since}より前の記録はありません。",
     "unit": {
       "day": "日",
       "week": "週",
@@ -4361,13 +4380,11 @@
   "UsageCharts": {
     "ongoing": "{label}（途中）",
     "recordsMissing": "{label}（一部の記録なし）",
+    "beyondRange": "{label}（選んだ期間の外も含む）",
     "showTable": "表で見る",
     "people": "{count}人"
   },
   "UsageParts": {
-    "scope": "推移だけを切り替えます。28 日集計の期間は変わりません。",
-    "ongoing": "今日の分を含む（集計途中）",
-    "topics": "テーマ別の推移には終了した期間のうち、記録がそろったものだけを表示します。",
     "title": "利用状況",
     "empty": "記録はまだありません。誰かが利用すると、10 分ほどで表示されます。",
     "pages": "利用状況の画面",
@@ -4378,18 +4395,27 @@
       "notes": "ノート"
     },
     "units": "推移の単位",
-    "periods": "推移の期間",
     "previous": "前の期間",
     "next": "次の期間",
-    "twelveMonths": "12 か月ごと",
-    "allTime": "全期間"
+    "unitsHelp": "期間の始まりや終わりが週や月の途中なら、その週や月の全体を数えます。今日の分も含みます。",
+    "lengths": "期間の長さ",
+    "days": "{days} 日",
+    "oneYear": "1 年",
+    "all": "全期間",
+    "move": "期間を前後に動かす",
+    "period": "集計する期間",
+    "compared": "昨日までの分を集計しています。比べている前の期間は {before}です。",
+    "notCompared": "昨日までの分を集計しています。前の期間は記録がそろっていないため、比べていません。",
+    "dates": "日付を指定",
+    "from": "開始日",
+    "to": "終了日",
+    "show": "表示"
   },
   "UsagePanels": {
     "none": "ありません。",
     "what": "起きたこと",
     "people": "人",
     "times": "回数",
-    "featuresNote": "28 日のうちに使った人",
     "repeated": "2 日以上使った",
     "once": "1 日だけ",
     "count": "人数",
@@ -4421,25 +4447,19 @@
       "empty": "登録の翌月が終わると表示されます。"
     },
     "used": {
-      "label": "使った人（28 日）",
+      "label": "使った人",
       "share": "登録した {people}人の {percent}",
-      "shareCompared": "登録した {people}人の {percent}。前の 28 日より {diff}人",
+      "shareCompared": "登録した {people}人の {percent}。前の期間より {diff}人",
       "count": "{count}人"
     },
     "rate": {
       "label": "使う頻度（WAU/MAU）",
-      "daily": "DAU/MAU は {daily}"
-    },
-    "readersPublishers": {
-      "label": "読んだ人・公開した人",
-      "count": "{readers}人・<span>{publishers}人</span>",
-      "share": "使った人の {readers}と {publishers}"
+      "daily": "DAU/MAU は {daily}",
+      "help": "28 日に使った人のうち、1 週間あたりに使った人の割合です。DAU/MAU は平日 1 日あたりの割合です。選んだ期間の長さによらず、期間の終わりまでの 28 日で計算します。"
     },
     "retention": {
-      "label": "翌月も使った人（定着率）",
-      "empty": "登録の翌月が終わると表示されます",
-      "latest": "{month}に登録した {people}人",
-      "latestAndPrevious": "{month}に登録した {people}人。{previousMonth}は {previousRate}"
+      "latest": "{month}に登録した {people}人のうち、翌月も使ったのは {rate}",
+      "latestAndPrevious": "{month}に登録した {people}人のうち、翌月も使ったのは {rate}（{previousMonth}は {previousRate}）"
     },
     "daysUsed": {
       "title": "ときどき使う人と、よく使う人はどれだけいるか",
@@ -4449,7 +4469,7 @@
     },
     "segments": {
       "title": "よく使う人と、ときどき使う人は、何が違うか",
-      "note": "{recent}に使った日数で分ける",
+      "note": "使った日数で分ける",
       "group": "分け方",
       "people": "人数",
       "reads": "読んだ回数の割合",
@@ -4477,7 +4497,21 @@
       "empty": "登録から 8 週たった人が、まだいません。",
       "used": "使った人",
       "week": "{week}週後"
-    }
+    },
+    "readers": {
+      "label": "読んだ人",
+      "count": "{count}人",
+      "share": "使った人の {percent}",
+      "shareCompared": "使った人の {percent}。前の期間より {diff}人"
+    },
+    "publishers": {
+      "label": "公開した人",
+      "count": "{count}人",
+      "share": "使った人の {percent}",
+      "shareCompared": "使った人の {percent}。前の期間より {diff}人"
+    },
+    "lasting": "続けて使っているか",
+    "lastingHelp": "ここから下は、1 年分か、登録した時期ごとの人で集計しています。選んだ期間の長さでは変わりません。"
   },
   "UsageRead": {
     "stumbles": {
@@ -4492,10 +4526,10 @@
     "perPerson": "1 人がどれだけ読んでいるか",
     "features": "読んだあとの機能は使われているか",
     "readers": {
-      "label": "読んだ人（28 日）",
+      "label": "読んだ人",
       "count": "{count}人",
       "share": "使った人の {percent}",
-      "shareCompared": "使った人の {percent}。前の 28 日より {diff}人"
+      "shareCompared": "使った人の {percent}。前の期間より {diff}人"
     },
     "time": {
       "label": "1 ノートの滞留時間",
@@ -4509,8 +4543,7 @@
     "stumbled": {
       "label": "つまずいた人",
       "count": "{count}人",
-      "period": "28 日のうち",
-      "periodCompared": "28 日のうち。前の 28 日より {diff}人"
+      "compared": "前の期間より {diff}人"
     },
     "quests": {
       "found": "見つかった",
@@ -4519,7 +4552,7 @@
       "notOpened": "開かずに終わった",
       "noResults": "0 件のまま終わった",
       "title": "探しものは見つかっているか",
-      "note": "{range}。5 分以内に続けて探した分を 1 件と数える",
+      "note": "5 分以内に続けて探した分を 1 件と数える",
       "empty": "検索した人がいません。",
       "count": "{count}件"
     },
@@ -4576,10 +4609,10 @@
     },
     "features": "書く機能は使われているか",
     "publishers": {
-      "label": "公開した人（28 日）",
+      "label": "公開した人",
       "count": "{count}人",
       "share": "使った人の {percent}",
-      "shareCompared": "使った人の {percent}。前の 28 日より {diff}人"
+      "shareCompared": "使った人の {percent}。前の期間より {diff}人"
     },
     "published": {
       "label": "公開したノート",
@@ -4593,7 +4626,7 @@
     "readBy": {
       "label": "3 人以上に読まれた",
       "period": "公開から 7 日のうち",
-      "periodCompared": "公開から 7 日のうち。前の 28 日は {percent}"
+      "periodCompared": "公開から 7 日のうち。前の期間は {percent}"
     },
     "checks": {
       "direct": "そのまま公開した",
@@ -4621,11 +4654,11 @@
   "UsageNotes": {
     "themes": {
       "title": "どのテーマが人気か",
-      "note": "タグごとの 28 日の集計。推移だけは、上で選んだ期間",
+      "note": "推移は、その期間の中で増えたか減ったか",
       "empty": "タグの付いたノートがありません。"
     },
     "readNotes": {
-      "label": "読まれたノート（28 日）",
+      "label": "読まれたノート",
       "count": "{count}件",
       "share": "公開中の {published}件の {percent}"
     },
@@ -4633,20 +4666,21 @@
       "label": "読まれた数",
       "count": "{count}回",
       "rule": "同じ人はノートごとに 1 回",
-      "ruleCompared": "同じ人はノートごとに 1 回。前の 28 日より {diff}回"
+      "ruleCompared": "同じ人はノートごとに 1 回。前の期間より {diff}回"
     },
     "time": {
       "label": "1 回の滞留時間",
-      "compared": "前の 28 日より {diff} 秒"
+      "compared": "前の期間より {diff} 秒",
+      "since": "{since}からの記録"
     },
     "likes": {
       "label": "いいね",
       "count": "{count}件",
-      "compared": "前の 28 日より {diff}件"
+      "compared": "前の期間より {diff}件"
     },
     "popular": {
       "title": "どのノートが人気か",
-      "note": "28 日のうちに読まれた数の多い順",
+      "note": "読まれた数の多い順",
       "empty": "読まれたノートがありません。",
       "noteTitle": "ノート",
       "reads": "読まれた数",
@@ -4670,7 +4704,7 @@
     "separator": "、",
     "column": {
       "reads": "読まれた数",
-      "change": "前の 28 日との差",
+      "change": "前の期間との差",
       "notes": "ノート",
       "writers": "書いた人",
       "perNote": "1 ノートあたり",

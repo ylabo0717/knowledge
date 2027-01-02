@@ -210,6 +210,13 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
     return first?.day ?? null;
   }
 
+  async firstSharedDay(): Promise<string | null> {
+    const [first] = await this.db.execute<{ day: string | null }>(
+      sql`select ${tokyoDay(sql`min(first_shared_at)`)}::text as day from notes`,
+    );
+    return first?.day ?? null;
+  }
+
   async activeUsers(unit: UsageUnit, range: DayRange) {
     // 「使った日」の記録が始まるより前に登録した人は、そのときに使っている（古い「使った日」は、保存期間を過ぎると消える）
     const registered = sql`select id, ${tokyoDay(sql`created_at`)} from users

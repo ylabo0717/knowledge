@@ -8,10 +8,10 @@ import {
   periodsBetween,
   REACTION_DAYS_BINS,
   READS_BINS,
-  RECENT_SEGMENTS,
   SECONDS_BINS,
   shiftPeriod,
   type UsageUnit,
+  usageGroups,
 } from './usage-stats.js';
 
 describe('periodStart', () => {
@@ -65,7 +65,6 @@ describe('shiftPeriod', () => {
 describe('人の分け方', () => {
   it.each([
     ['使った日数の分布', DAYS_USED_BINS, 365],
-    ['直近 28 日の分け方', RECENT_SEGMENTS, 28],
     ['読んだ回数の分布', READS_BINS, 300],
     ['見ていた秒数の分布', SECONDS_BINS, 900],
     ['公開した数の分布', PUBLISHED_BINS, 100],
@@ -75,5 +74,38 @@ describe('人の分け方', () => {
     for (let days = 0; days <= max; days++) {
       expect(bins.filter((bin) => inBin(bin, days))).toHaveLength(1);
     }
+  });
+
+  it('使った日数での分け方は、どの長さの期間でも、どの日数も 1 つの分け方にだけ入る', () => {
+    for (const length of [1, 2, 3, 4, 7, 10, 28, 90, 365, 1096]) {
+      for (let days = 0; days <= length; days++) {
+        expect(usageGroups(length).filter((bin) => inBin(bin, days))).toHaveLength(1);
+      }
+    }
+  });
+
+  it('使った日数での分け方の区切りは、期間の長さに合わせて動く', () => {
+    const starts = (days: number) => usageGroups(days).map(({ group, min }) => [group, min]);
+    expect(starts(28)).toEqual([
+      ['often', 15],
+      ['weekly', 4],
+      ['sometimes', 1],
+      ['never', 0],
+    ]);
+    expect(starts(90)).toEqual([
+      ['often', 49],
+      ['weekly', 13],
+      ['sometimes', 1],
+      ['never', 0],
+    ]);
+    expect(starts(7)).toEqual([
+      ['often', 4],
+      ['weekly', 1],
+      ['never', 0],
+    ]);
+    expect(starts(1)).toEqual([
+      ['often', 1],
+      ['never', 0],
+    ]);
   });
 });

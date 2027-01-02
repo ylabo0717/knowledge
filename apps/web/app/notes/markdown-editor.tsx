@@ -1124,8 +1124,8 @@ export function MarkdownEditor({
           key={shownDialog?.id}
           url={dialog.place.url}
           initial={dialog.unsaved}
-          onEdit={(history) => {
-            dialog.unsaved = history;
+          onEdit={(draft) => {
+            dialog.unsaved = draft;
           }}
           onSave={(file) => savePhoto(dialog, file)}
           onClose={closeDialog}

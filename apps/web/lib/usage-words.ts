@@ -40,10 +40,8 @@ const DAYS_USED_NOTES = {
   150: 'almostDaily',
 } as const;
 
-/** 直近 28 日の分け方の名前。文言（UsageWords の segment）の名前 */
-const SEGMENTS = { 15: 'often', 4: 'weekly', 1: 'sometimes', 0: 'never' } as const;
-
-type Entrance = NonNullable<UsageDistribution['recent']['segments'][number]['topEntrance']>;
+type Segment = UsageDistribution['recent']['segments'][number];
+type Entrance = NonNullable<Segment['topEntrance']>;
 
 /** 見ていた時間の長さを、1 分より短ければ秒で、長ければ分で書く */
 const minutesOrSeconds = (seconds: number) =>
@@ -72,6 +70,7 @@ export function usageWords(t: Words<'UsageWords'>, locale: Locale) {
       to: format.fullDay.format(end),
     });
   }
+  const dayLabel = (day: string): string => format.fullDay.format(new Date(day));
   return {
     /** 推移の単位の名前 */
     unitLabel: (unit: UsageUnit): string => t(`unit.${unit}`),
@@ -95,18 +94,15 @@ export function usageWords(t: Words<'UsageWords'>, locale: Locale) {
     },
 
     rangeLabel,
-    noDistribution(to: string, since: string | null) {
-      if (since === null) return t('noRecords');
-      return t('noDistribution', {
-        to: format.fullDay.format(new Date(to)),
-        since: format.fullDay.format(new Date(since)),
+    dayLabel,
+
+    /** range の記録がそろっていないことの説明。そろっていれば undefined */
+    recordGap(range: { from: string; to: string }, recordedSince: string): string | undefined {
+      if (recordedSince <= range.from) return undefined;
+      return t(recordedSince > range.to ? 'unrecorded' : 'partial', {
+        period: rangeLabel(range),
+        since: dayLabel(recordedSince),
       });
-    },
-    fixedPeriod(range: { from: string; to: string }, recordedSince?: string) {
-      const period = rangeLabel(range);
-      if (recordedSince === undefined || recordedSince <= range.from) return t('fixed', { period });
-      const since = format.fullDay.format(new Date(recordedSince));
-      return t(recordedSince > range.to ? 'unrecorded' : 'partial', { period, since });
     },
 
     binLabel({ min, max }: Bin, unit: 'days' | 'times' | 'notes' | 'people'): string {
@@ -121,10 +117,8 @@ export function usageWords(t: Words<'UsageWords'>, locale: Locale) {
       return name && t(`daysUsed.${name}`);
     },
 
-    segmentName({ min }: Bin): string {
-      const name = SEGMENTS[min as keyof typeof SEGMENTS];
-      return name === undefined ? '' : t(`segment.${name}`);
-    },
+    /** 使った日数での分け方の名前 */
+    segmentName: ({ group }: Pick<Segment, 'group'>): string => t(`segment.${group}`),
 
     /** ノートを開いた入口の名前 */
     entranceLabel: (entrance: Entrance): string => t(`entrance.${entrance}`),

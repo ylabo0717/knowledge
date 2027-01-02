@@ -80,7 +80,7 @@ export function Features({
   const t = useTranslations('UsagePanels');
   const { featureLabel } = useUsageWords();
   return (
-    <Panel title={title} note={t('featuresNote')}>
+    <Panel title={title}>
       <Bars
         names={[t('repeated'), t('once')]}
         rows={features.map(({ feature, once, repeated }) => ({
@@ -128,17 +128,7 @@ export function PeoplePerCount({
   distribution: UsageDistribution;
 }) {
   const t = useTranslations('UsagePanels');
-  const { binLabel, rangeLabel, noDistribution } = useUsageWords();
-  const { recordedSince, people } = distribution;
-  const { to } = distribution[counted];
-  // API は記録のある範囲に絞るが、開始前にも終了日だけの期間を返す。その 0 を実測の人数として出さない。
-  if (recordedSince === null || recordedSince > to) {
-    return (
-      <Panel title={title}>
-        <EmptyState>{noDistribution(to, recordedSince)}</EmptyState>
-      </Panel>
-    );
-  }
+  const { binLabel, rangeLabel } = useUsageWords();
   if (counted === 'daysUsed') return <DaysUsed title={title} distribution={distribution} />;
   const counts = distribution[counted];
   return (
@@ -146,7 +136,7 @@ export function PeoplePerCount({
       title={title}
       note={t(`perCount.${counted}`, {
         range: rangeLabel(counts),
-        people,
+        people: distribution.people,
         topTenth: counts.topTenth === null ? 'none' : percent(counts.topTenth, 1),
       })}
     >
@@ -176,12 +166,15 @@ const FOLLOWED = [1, 2, 3, 4, 5, 6];
 export function Cohorts({
   title,
   note,
+  latest,
   started,
   empty,
   cohorts,
 }: {
   title: string;
   note: string;
+  /** いちばん新しい月の結果を言い表す文 */
+  latest?: string | undefined;
   /** はじめた月の列の名前 */
   started: string;
   empty: string;
@@ -194,45 +187,48 @@ export function Cohorts({
       {cohorts.length === 0 ? (
         <EmptyState>{empty}</EmptyState>
       ) : (
-        <ScrollArea label={title} className="mt-3">
-          <table className={table}>
-            <thead>
-              <tr>
-                <th scope="col" className={columnHeader}>
-                  {started}
-                </th>
-                <th scope="col" className={numberColumnHeader}>
-                  {t('count')}
-                </th>
-                {FOLLOWED.map((n) => (
-                  <th key={n} scope="col" className={numberColumnHeader}>
-                    {t('monthsLater', { n })}
+        <>
+          {latest !== undefined && <p className="mt-3 mb-0 font-bold">{latest}</p>}
+          <ScrollArea label={title} className="mt-3">
+            <table className={table}>
+              <thead>
+                <tr>
+                  <th scope="col" className={columnHeader}>
+                    {started}
                   </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {cohorts.map(({ month, people, returned }) => (
-                <tr key={month}>
-                  <th scope="row" className={`${rowHeader} font-normal`}>
-                    {periodLabel('month', month)}
+                  <th scope="col" className={numberColumnHeader}>
+                    {t('count')}
                   </th>
-                  <td className={numberCell}>{t('peopleCount', { count: people })}</td>
-                  {FOLLOWED.map((n) => {
-                    const count = returned[n - 1];
-                    return count === undefined ? (
-                      <td key={n} className={numberCell} />
-                    ) : (
-                      <td key={n} className={`${numberCell} ${HEAT[heatLevel(count / people)]}`}>
-                        {percent(count, people)}
-                      </td>
-                    );
-                  })}
+                  {FOLLOWED.map((n) => (
+                    <th key={n} scope="col" className={numberColumnHeader}>
+                      {t('monthsLater', { n })}
+                    </th>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </ScrollArea>
+              </thead>
+              <tbody>
+                {cohorts.map(({ month, people, returned }) => (
+                  <tr key={month}>
+                    <th scope="row" className={`${rowHeader} font-normal`}>
+                      {periodLabel('month', month)}
+                    </th>
+                    <td className={numberCell}>{t('peopleCount', { count: people })}</td>
+                    {FOLLOWED.map((n) => {
+                      const count = returned[n - 1];
+                      return count === undefined ? (
+                        <td key={n} className={numberCell} />
+                      ) : (
+                        <td key={n} className={`${numberCell} ${HEAT[heatLevel(count / people)]}`}>
+                          {percent(count, people)}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </ScrollArea>
+        </>
       )}
     </Panel>
   );
