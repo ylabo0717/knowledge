@@ -974,10 +974,16 @@ test('横向きの写真を回し、選んだ色で丸を描き、番号と文�
   await dialog.getByRole('button', { name: '丸' }).click();
   await dialog.getByRole('button', { name: '太い線' }).click();
   await dialog.getByRole('button', { name: '緑' }).click();
-  // 400×800 の画像の (40, 40) から、縦横がほぼ同じ長さの 160×150 を囲む
-  await writer.mouse.move(...(await at(0.1, 0.05)));
+  // 400×800 の画像の (40, 40) から、縦横がほぼ同じ長さの 160×150 を囲む。
+  // WebKit はポインターの位置の端数を捨て、捨てる分は画面の高さで変わるので、端数のない位置を引いて、囲んだ画素を求める
+  const box = await image.boundingBox();
+  if (box === null) throw new Error('画像が見えていない');
+  const scale = 400 / box.width;
+  const [left, top] = [Math.ceil(box.x + 40 / scale), Math.ceil(box.y + 40 / scale)];
+  const [right, bottom] = [left + Math.round(160 / scale), top + Math.round(150 / scale)];
+  await writer.mouse.move(left, top);
   await writer.mouse.down();
-  await writer.mouse.move(...(await at(0.5, 0.2375)), { steps: 3 });
+  await writer.mouse.move(right, bottom, { steps: 3 });
   await writer.mouse.up();
   /** 編集中の画像の、その位置の画素の色 */
   const colorAt = (x: number, y: number) =>
@@ -986,9 +992,17 @@ test('横向きの写真を回し、選んだ色で丸を描き、番号と文�
         [...(canvas.getContext('2d')?.getImageData(x, y, 1, 1).data ?? [])].join(),
       [x, y] as const,
     );
-  // 直径 150 の円の左と右の端の線（太さ 6）の中ほど。囲んだ範囲いっぱいの楕円なら、右の端は 10 画素先になる
+  // 高さを直径にした円の、左と右の端の線（太さ 6）の中ほど。囲んだ範囲いっぱいの楕円なら、右の端は 10 画素先になる
+  const diameter = (bottom - top) * scale;
+  const circle = { left: (left - box.x) * scale, middle: (top - box.y) * scale + diameter / 2 };
   await expect
-    .poll(async () => [await colorAt(43, 115), await colorAt(187, 115)])
+    .poll(() =>
+      Promise.all(
+        [3, diameter - 3].map((x) =>
+          colorAt(Math.floor(circle.left + x), Math.floor(circle.middle)),
+        ),
+      ),
+    )
     .toEqual(Array(2).fill('26,127,55,255'));
   await dialog.getByRole('button', { name: '番号' }).click();
   await writer.mouse.click(...(await at(0.5, 0.2)));
@@ -1031,7 +1045,9 @@ test('横向きの写真を回し、選んだ色で丸を描き、番号と文�
 
   // 左右反転すると、左にあった円が右へ移る
   await dialog.getByRole('button', { name: '左右反転' }).click();
-  await expect.poll(() => colorAt(400 - 43 - 1, 115)).toBe('26,127,55,255');
+  await expect
+    .poll(() => colorAt(399 - Math.floor(circle.left + 3), Math.floor(circle.middle)))
+    .toBe('26,127,55,255');
   // 1:1 を選ぶと真ん中に範囲ができ、上へ引いて動かしてから反映する
   await dialog.getByRole('button', { name: '切り抜き' }).click();
   await dialog.getByRole('combobox', { name: '比率' }).click();
