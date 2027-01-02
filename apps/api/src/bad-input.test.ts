@@ -607,6 +607,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     uploadQuotaGib: null,
     showProfileEmail: false,
     linkCards: true,
+    linkCardExcludedHosts: ['blocked.example'],
     base: await call(alice.headers, 'GET /admin/settings'),
   });
   const loginSettings = await call(alice.headers, 'PATCH /admin/settings/login', {
@@ -779,6 +780,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     uploadQuotaGib: null,
     showProfileEmail: false,
     linkCards: true,
+    linkCardExcludedHosts: ['blocked.example'],
     // いまの全体設定
     base: settings,
     file,

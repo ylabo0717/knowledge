@@ -42,6 +42,8 @@ In notes and comments, a line with only a URL appears as a card with the linked 
 
 If you don't want the server to connect to other sites, set **Links to other sites** under **General** to **Show as URLs**, then select **Save**. Existing cards also go back to plain URLs.
 
+To stop only certain sites from appearing as cards, enter them in **Sites not shown as cards**, one per line, like `example.com`, then select **Save**. The server stops connecting to those sites and their subdomains.
+
 ## Choose who can see email addresses
 
 Under **General**, set **Profile email addresses** to **Only the account holder and admins** or **Everyone signed in**, then select **Save**. This also applies to the API. It does not affect sign-in or email notifications.

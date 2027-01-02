@@ -201,6 +201,10 @@ const SETTINGS: Record<string, Field> = {
       value: (shown: boolean, { settings }) =>
         settings.general(shown ? 'linkCardsShown' : 'linkCardsOff'),
     },
+    linkCardExcludedHosts: {
+      label: ({ settings }) => settings.general('excludedSites'),
+      value: (hosts: string[]) => hosts.join('\n'),
+    },
     searchParaphrases: {
       label: ({ settings }) => settings.general('paraphrases'),
       value: (groups: string[][]) => paraphrasesText(groups),

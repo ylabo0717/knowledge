@@ -521,6 +521,7 @@ describe('全体設定', () => {
     uploadQuotaGib: null,
     showProfileEmail: false,
     linkCards: true,
+    linkCardExcludedHosts: [],
   };
 
   it('一度も保存していなければ、エディタの既定値はライブプレビューで、言い換えの辞書は空', async () => {
@@ -538,6 +539,7 @@ describe('全体設定', () => {
       uploadQuotaGib: null,
       showProfileEmail: false,
       linkCards: true,
+      linkCardExcludedHosts: [],
     };
     const done = { kind: 'saved', settings: source };
     expect(await updateSiteSettings(deps, admin, source, initial)).toEqual(done);
@@ -549,7 +551,7 @@ describe('全体設定', () => {
         action: 'settings.changed',
         targetId: null,
         detail:
-          '{"defaultEditorMode":"source","searchParaphrases":[],"fileMaxMib":100,"uploadQuotaGib":null,"showProfileEmail":false,"linkCards":true}',
+          '{"defaultEditorMode":"source","searchParaphrases":[],"fileMaxMib":100,"uploadQuotaGib":null,"showProfileEmail":false,"linkCards":true,"linkCardExcludedHosts":[]}',
         at: now,
       },
     ]);
@@ -564,6 +566,7 @@ describe('全体設定', () => {
       uploadQuotaGib: null,
       showProfileEmail: false,
       linkCards: true,
+      linkCardExcludedHosts: [],
     });
     const next: SiteSettings = {
       defaultEditorMode: 'live',
@@ -572,6 +575,7 @@ describe('全体設定', () => {
       uploadQuotaGib: null,
       showProfileEmail: false,
       linkCards: true,
+      linkCardExcludedHosts: [],
     };
     const done = { kind: 'saved', settings: next };
     expect(await updateSiteSettings(deps, admin, next, initial)).toEqual(done);
@@ -587,6 +591,7 @@ describe('全体設定', () => {
           uploadQuotaGib: null,
           showProfileEmail: false,
           linkCards: true,
+          linkCardExcludedHosts: [],
         },
         next,
       ),
@@ -609,6 +614,21 @@ describe('全体設定', () => {
     expect(saved()).toEqual(stopped);
   });
 
+  it('カードにしないサイトを足すだけでも保存し、足す前に開いた画面からの保存では消さない', async () => {
+    const { deps, saved } = withSettings(initial);
+    const excluded = { ...initial, linkCardExcludedHosts: ['example.com'] };
+    expect(await updateSiteSettings(deps, admin, excluded, initial)).toEqual({
+      kind: 'saved',
+      settings: excluded,
+    });
+    const other = { ...initial, fileMaxMib: 200 };
+    expect(await updateSiteSettings(deps, admin, other, initial)).toEqual({
+      kind: 'changed',
+      current: excluded,
+    });
+    expect(saved()).toEqual(excluded);
+  });
+
   it('一般の人と管理者のトークンは、読むのも変えるのも forbidden', async () => {
     const { deps, audits } = withSettings(null);
     for (const viewer of [member, adminToken]) {
@@ -624,6 +644,7 @@ describe('全体設定', () => {
             uploadQuotaGib: null,
             showProfileEmail: false,
             linkCards: true,
+            linkCardExcludedHosts: [],
           },
           initial,
         ),
@@ -640,6 +661,7 @@ describe('全体設定', () => {
       uploadQuotaGib: null,
       showProfileEmail: false,
       linkCards: true,
+      linkCardExcludedHosts: [],
     };
     const mine: SiteSettings = {
       defaultEditorMode: 'live',
@@ -648,6 +670,7 @@ describe('全体設定', () => {
       uploadQuotaGib: null,
       showProfileEmail: false,
       linkCards: true,
+      linkCardExcludedHosts: [],
     };
 
     it('何も変えず、いまの設定を返す。いまの設定をもとに送り直せば変わる', async () => {

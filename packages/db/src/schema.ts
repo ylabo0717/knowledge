@@ -1747,6 +1747,11 @@ export const siteSettings = pgTable(
     showProfileEmail: boolean('show_profile_email').notNull().default(false),
     /** 外のサイトのリンクをカードで見せるか */
     linkCards: boolean('link_cards').notNull().default(true),
+    /** カードにしないサイトのホスト（契約の linkCardExcludedHost） */
+    linkCardExcludedHosts: jsonb('link_card_excluded_hosts')
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull(),
   },
   (t) => [check('site_settings_single_row', sql`${t.id} = 1`)],

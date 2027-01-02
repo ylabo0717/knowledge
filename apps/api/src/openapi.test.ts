@@ -275,6 +275,7 @@ const BODIES: Record<string, Record<string, unknown>> = {
     uploadQuotaGib: null,
     showProfileEmail: false,
     linkCards: true,
+    linkCardExcludedHosts: [],
     base: {
       defaultEditorMode: 'live',
       searchParaphrases: [],
@@ -282,6 +283,7 @@ const BODIES: Record<string, Record<string, unknown>> = {
       uploadQuotaGib: null,
       showProfileEmail: false,
       linkCards: true,
+      linkCardExcludedHosts: [],
     },
   },
   'PATCH /admin/settings/login': {

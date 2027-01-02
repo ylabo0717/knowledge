@@ -51,6 +51,7 @@ const settingsOf = (...searchParaphrases: string[][]): SiteSettings => ({
   uploadQuotaGib: null,
   showProfileEmail: false,
   linkCards: true,
+  linkCardExcludedHosts: [],
 });
 const opened = settingsOf(['見積', '見積り']);
 const others: SiteSettings = {
@@ -63,21 +64,22 @@ const others: SiteSettings = {
   uploadQuotaGib: null,
   showProfileEmail: false,
   linkCards: true,
+  linkCardExcludedHosts: [],
 };
 
 const show = (form: ReactNode) => act(async () => root.render(<WithMessages>{form}</WithMessages>));
-const textarea = () => {
-  const found = document.querySelector<HTMLTextAreaElement>('[name=searchParaphrases]');
-  if (found === null) throw new Error('言い換えの欄がない');
+const textarea = (name = 'searchParaphrases') => {
+  const found = document.querySelector<HTMLTextAreaElement>(`[name=${name}]`);
+  if (found === null) throw new Error(`${name} の欄がない`);
   return found;
 };
-const type = (value: string) =>
+const type = (value: string, name?: string) =>
   act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(
-      textarea(),
+      textarea(name),
       value,
     );
-    textarea().dispatchEvent(new Event('input', { bubbles: true }));
+    textarea(name).dispatchEvent(new Event('input', { bubbles: true }));
   });
 const save = () => act(async () => textarea().form?.requestSubmit());
 const text = () => document.body.textContent;
@@ -197,6 +199,42 @@ describe('SettingsForm', () => {
       );
     },
   );
+
+  it('カードにしないサイトを 1 行に 1 つ書いて保存し、ほかの画面が先に変えていたら、書いたものを残して最新のサイトも見せる', async () => {
+    const initial = { ...opened, linkCardExcludedHosts: ['a.example'] };
+    const mine = { ...opened, linkCardExcludedHosts: ['a.example', 'b.example'] };
+    const theirs = { ...opened, linkCardExcludedHosts: ['a.example', 'c.example'] };
+    api.answers = [conflict(theirs), accept(mine)];
+    await show(<SettingsForm initial={initial} />);
+    expect(textarea('linkCardExcludedHosts').value).toBe('a.example');
+    const written = 'a.example\n\nhttps://B.example/posts/1\n';
+    await type(written, 'linkCardExcludedHosts');
+    await save();
+    expect(api.sent[0]).toEqual({ ...mine, base: initial });
+    expect(document.querySelector('dl')?.textContent).toContain('a.example\nc.example');
+    expect(textarea('linkCardExcludedHosts').value).toBe(written);
+    await save();
+    expect(api.sent[1]).toEqual({ ...mine, base: theirs });
+    expect(text()).toContain('保存しました');
+  });
+
+  it.each([
+    ['a.example\n*.b.example', '「*.b.example」'],
+    [Array.from({ length: 101 }, (_, i) => `${i}.example`).join('\n'), '100 件まで'],
+  ])('カードにしないサイトの形が違うか多すぎれば、わけを知らせて送らない', async (value, why) => {
+    await show(<SettingsForm initial={opened} />);
+    await type(value, 'linkCardExcludedHosts');
+    await save();
+    expect(api.sent).toEqual([]);
+    expect(alertText()).toContain(why);
+  });
+
+  it('最新の設定にカードにしないサイトがなければ、ないと分かるように見せる', async () => {
+    api.answers = [conflict(settingsOf(['稟議', '決裁']))];
+    await show(<SettingsForm initial={{ ...opened, linkCardExcludedHosts: ['a.example'] }} />);
+    await save();
+    expect(document.querySelector('dl')?.textContent).toContain('カードにしないサイトなし');
+  });
 
   it('1 人あたりの合計の上限は、入れた値を数で送り、空欄なら上限なしで送る', async () => {
     const limited = { ...opened, uploadQuotaGib: 5 };
