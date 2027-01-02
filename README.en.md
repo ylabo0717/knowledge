@@ -132,14 +132,14 @@ Thanks to the creators of these projects for inspiring knowledge.
 - [GitHub](https://github.com/) inspired the activity calendar, saved searches, and read markers.
 - [nowen-note](https://github.com/cropflre/nowen-note) inspired pasting with formatting, find and replace, comments on selected text, and image editing. We didn't reuse its code.
 
-## Built With
+## Tools We Use for Development
 
-knowledge is developed together with AI. This service wouldn't exist without the following tools. Thank you to everyone who made them.
+knowledge is built alongside AI. This service wouldn't have been possible without the following tools. A huge thank-you to their creators.
 
-- [Claude](https://claude.com/product/claude-code) and [Codex](https://openai.com/codex/) are the AI agents we design, implement, test, and review with.
-- [pstack](https://github.com/cursor/plugins/tree/main/pstack) is a collection of skills that teaches AI agents how to approach development and design.
-- [yomiyasu](https://github.com/nanaism/yomiyasu) is a skill that makes AI-written Japanese easier to read.
-- [Nani](https://nani.now/) is the translation service we use for the English README and interface.
+- [Claude](https://claude.com/product/claude-code) and [Codex](https://openai.com/codex/) are AI agents that collaborate with us across design, implementation, testing, and code review.
+- [pstack](https://github.com/cursor/plugins/tree/main/pstack) is a skill set that guides AI agents on our development workflow and design principles.
+- [yomiyasu](https://github.com/nanaism/yomiyasu) is a skill that polishes AI-generated Japanese to make it smooth and easy to read.
+- [Nani](https://nani.now/) is the translation service we rely on for translating our README and UI into English.
 
 ## License
 

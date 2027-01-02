@@ -138,8 +138,8 @@ knowledge は AI と一緒に開発しています。次のツールがなけれ
 
 - [Claude](https://claude.com/product/claude-code) と [Codex](https://openai.com/codex/) は設計・実装・テスト・レビューを一緒に進める AI エージェントです。
 - [pstack](https://github.com/cursor/plugins/tree/main/pstack) は開発の進め方や設計の原則を AI エージェントに伝えるスキル集です。
-- [yomiyasu](https://github.com/nanaism/yomiyasu) はAI が書いた日本語を読みやすく整えるスキルです。
-- [Nani](https://nani.now/) はREADME や画面の英訳に使っている翻訳サービスです。
+- [yomiyasu](https://github.com/nanaism/yomiyasu) は AI が書いた日本語を読みやすく整えるスキルです。
+- [Nani](https://nani.now/) は README や画面の英訳に使っている翻訳サービスです。
 
 ## ライセンス
 
