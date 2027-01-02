@@ -26,6 +26,7 @@ import { SparklesIcon } from '../../components/ui/icons';
 import { Select } from '../../components/ui/select';
 import { Textarea } from '../../components/ui/textarea';
 import {
+  type AskedReview,
   askReview,
   type FollowedReview,
   followReview,
@@ -165,15 +166,21 @@ export function useNoteReview({
   const cancel = (id: string, reviewId: string) =>
     safe(browserApi.reviews.cancel({ id, reviewId }, { context: { writer } }));
 
+  const warning = secretsText(state);
   const send = async (agent: Review['agent']) => {
     if (noteId === undefined) return;
+    let sent: AskedReview | null = null;
     const mine = Symbol();
     waiting.current = mine;
     const known = followed?.review.id ?? null;
+    const loseSent = async () => {
+      if (sent) await lose({ known, asked: sent });
+    };
     setSending(true);
     setFailure(null);
     const asked = await askReview({
       target,
+      warned: warning,
       save: () => settlePendingSaves(noteId),
       wanted: () => waiting.current === mine,
       draft: () => {
@@ -181,34 +188,29 @@ export function useNoteReview({
         if (state.note.id === null || state.status.kind !== 'idle' || waitingToSave(state)) {
           return null;
         }
-        return { version: state.note.version, text: draftText() };
+        return { version: state.note.version, text: draftText(), warning: secretsText(state) };
       },
-      start: (version, scope) =>
-        safe(
+      start: (version, scope) => {
+        const instruction = request.instruction.trim() || null;
+        const body = { agent, focus: request.focus, instruction, scope };
+        sent = { ...body, baseVersion: version };
+        return safe(
           browserApi.reviews.start(
-            {
-              params: { id: noteId },
-              headers: { 'if-match': `"${version}"` },
-              body: {
-                agent,
-                focus: request.focus,
-                instruction: request.instruction.trim() || null,
-                scope,
-              },
-            },
+            { params: { id: noteId }, headers: { 'if-match': `"${version}"` }, body },
             { context: { writer } },
           ),
-        ),
+        );
+      },
       cancel: async ({ data, error }) => {
-        if (data) await cancel(noteId, data.review.id);
-        else if (whyNot(error).unknown) await lose(known);
+        const { error: uncanceled } = data ? await cancel(noteId, data.review.id) : { error };
+        if (uncanceled && whyNot(uncanceled).unknown) await loseSent();
       },
     });
     if (asked === null) return;
     waiting.current = null;
     setSending(false);
     if (typeof asked === 'string') {
-      setFailure({ message: t(asked) });
+      setFailure({ message: t(asked === 'secrets' ? 'secretsFound' : asked) });
       return;
     }
     const { error, data: started } = asked;
@@ -221,7 +223,7 @@ export function useNoteReview({
       }
       const why = whyNot(error);
       setFailure(why);
-      if (why.unknown) void lose(known);
+      if (why.unknown) void loseSent();
       return;
     }
     const { review, secret } = started;
@@ -316,7 +318,7 @@ export function useNoteReview({
                   <WhyFailed why={outcome.why} agent={followed.review.agent} />
                 )}
                 {notice}
-                {note && hasSecretWarning(note.secrets) && (
+                {note && warning !== null && (
                   <div role="note" className={alert}>
                     <SecretWarning secrets={note.secrets} />
                     <p className="m-0">{t('secrets')}</p>
@@ -468,6 +470,7 @@ function ReviewForm({
                     items={installed.map((value) => ({ value, label: REVIEW_AGENT_NAMES[value] }))}
                     value={agent}
                     onValueChange={(agent) => onChange({ ...request, agent })}
+                    disabled={sending}
                   />
                 </Field>
                 <p className={`m-0 ${hint}`}>
@@ -528,6 +531,17 @@ function WhyFailed({ why, agent }: { why: Why; agent?: Review['agent'] }) {
   );
 }
 
+/** 画面に出す秘密情報の警告を、比べられる形にしたもの。なければ null */
+const secretsText = ({ note }: AutosaveState): string | null =>
+  note.id !== null && hasSecretWarning(note.secrets) ? JSON.stringify(note.secrets) : null;
+
+/** PC に渡していないのに、サーバーで動いているかもしれない依頼 */
+interface LostReview {
+  /** 頼む前に知っていた依頼 */
+  known: string | null;
+  asked: AskedReview;
+}
+
 /** 拡張が、このサイトで使えるか。編集画面を開いたまま入れることもあるので、画面に戻ったときにも聞く */
 function useExtension(): boolean {
   const [installed, setInstalled] = useState(false);
@@ -560,8 +574,7 @@ function useLatestReview(
   }, []);
   /** 応答が届いた、いちばん新しい依頼 */
   const answered = useRef<string | null>(null);
-  /** 応答が届かなかった依頼があれば、それを頼む前に知っていた依頼 */
-  const lost = useRef<{ known: string | null } | null>(null);
+  const lost = useRef<LostReview | null>(null);
   const reread = useCallback(async () => {
     if (id === undefined) return;
     const options = { context: { writer } };
@@ -571,7 +584,10 @@ function useLatestReview(
     if (lost.current) {
       // もう一度頼んでいる間は決めない。受け付けられれば、前の依頼はサーバーが終わらせる
       if (waiting.current) return;
-      if (review && isUndelivered(review, [lost.current.known, answered.current])) {
+      if (
+        review &&
+        isUndelivered(review, lost.current.asked, [lost.current.known, answered.current])
+      ) {
         // だれも結果を届けないので取り消す。取り消しが届かなければ、次に読むときに任せる
         const canceled = await safe(
           browserApi.reviews.cancel({ id, reviewId: review.id }, options),
@@ -585,9 +601,9 @@ function useLatestReview(
     }
     take(review);
   }, [id, writer, take, waiting]);
-  /** 応答が届かなかった依頼を、サーバーが受け付けていれば取り消す。known は、それを頼む前に知っていた依頼 */
-  const lose = (known: string | null) => {
-    lost.current = { known };
+  /** 応答か取り消しが届かなかった依頼を、サーバーが動かしていれば取り消す */
+  const lose = (review: LostReview) => {
+    lost.current = review;
     return reread();
   };
   const start = (review: Review) => {

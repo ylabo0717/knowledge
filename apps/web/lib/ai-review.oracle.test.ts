@@ -24,6 +24,14 @@ const DRAFTS = {
   確かでない: null,
 } as const;
 type DraftName = keyof typeof DRAFTS;
+/** 保存のあとの秘密情報の警告と、押したときに見せていた警告 */
+const WARNINGS = [
+  { now: null, warned: null },
+  { now: null, warned: 'A' },
+  { now: 'A', warned: 'A' },
+  { now: 'A', warned: null },
+  { now: 'AとB', warned: 'A' },
+];
 /** 選んだ文が、選んだ所にそのまま残っている下書き */
 const KEPT: DraftName[] = ['そのまま', '後ろに足した'];
 
@@ -39,20 +47,28 @@ oracleProperty({
   owns: ['lib/ai-review.ts#askReview'],
   law: {
     statement:
-      '保存が済んだ下書きだけを、その version で頼む。保存できなかったか、待つ間にやめたら頼まない。頼む応答を待つ間にやめたら、その依頼を取り消し、頼んだことにしない。選んだ文が選んだ所になければ頼まず、全文にも替えない。',
+      '保存が済んだ下書きだけを、その version で頼む。保存できなかったか、待つ間にやめたら頼まない。頼む応答を待つ間にやめたら、その依頼を取り消し、頼んだことにしない。選んだ文が選んだ所になければ頼まず、全文にも替えない。見せていない秘密情報の警告があれば頼まない。',
     authority: '#503 と、親の #207「エディタから直接依頼する」の 2',
     limits: '保存が済んだかは、lib/pending-saves.ts と autosave.ts の検査が確かめる。',
   },
   histories: [true, false].flatMap((saved) =>
     WAITS.flatMap((wait) =>
       [true, false].flatMap((whole) =>
-        (Object.keys(DRAFTS) as DraftName[]).map((draft) => ({ saved, wait, whole, draft })),
+        (Object.keys(DRAFTS) as DraftName[]).flatMap((draft) =>
+          WARNINGS.map((warning) => ({ saved, wait, whole, draft, warning })),
+        ),
       ),
     ),
   ),
-  label: ({ saved, wait, whole, draft }) =>
-    [saved ? '保存できた' : '保存できない', wait, whole ? '全文' : '選んだ文', draft].join('・'),
-  model: ({ saved, wait, whole, draft }) => {
+  label: ({ saved, wait, whole, draft, warning: { now, warned } }) =>
+    [
+      saved ? '保存できた' : '保存できない',
+      wait,
+      whole ? '全文' : '選んだ文',
+      draft,
+      `警告 ${warned ?? 'なし'} → ${now ?? 'なし'}`,
+    ].join('・'),
+  model: ({ saved, wait, whole, draft, warning }) => {
     const closed = wait.startsWith('頼む間に閉じた');
     const sent = (version: number, scope: unknown) => ({
       頼んだもの: [{ version, scope }],
@@ -63,22 +79,27 @@ oracleProperty({
     if (wait === '保存の間に閉じた') return refused(null);
     const now = DRAFTS[draft];
     if (!saved || now === null) return refused('unsaved');
-    if (whole) return sent(now.version, null);
-    return KEPT.includes(draft) ? sent(now.version, { start: 8, end: 13 }) : refused('moved');
+    if (!whole && !KEPT.includes(draft)) return refused('moved');
+    if (warning.now !== null && warning.now !== warning.warned) return refused('secrets');
+    return sent(now.version, whole ? null : { start: 8, end: 13 });
   },
-  driver: async ({ saved, wait, whole, draft }, observe) => {
+  driver: async ({ saved, wait, whole, draft, warning }, observe) => {
     const 頼んだもの: unknown[] = [];
     const 取り消したもの: string[] = [];
     let open = true;
     try {
       const 結果 = await askReview({
         target: whole ? null : PICKED,
+        warned: warning.warned,
         save: async () => {
           if (wait === '保存の間に閉じた') open = false;
           return saved;
         },
         wanted: () => open,
-        draft: () => DRAFTS[draft],
+        draft: () => {
+          const now = DRAFTS[draft];
+          return now && { ...now, warning: warning.now };
+        },
         start: async (version, scope) => {
           頼んだもの.push({ version, scope });
           if (wait.startsWith('頼む間に閉じた')) open = false;
@@ -99,7 +120,7 @@ oracleProperty({
   calibrations: [
     {
       name: '選んだ文が動いていたら、全文を頼む',
-      history: { enumerated: '保存できた・待っている・選んだ文・前に足した' },
+      history: { enumerated: '保存できた・待っている・選んだ文・前に足した・警告 なし → なし' },
       law: '頼んだものと結果',
       corrupt: () => [
         {
@@ -113,8 +134,23 @@ oracleProperty({
       ],
     },
     {
+      name: '保存で初めて見つかった秘密情報を、見せずに送る',
+      history: { enumerated: '保存できた・待っている・全文・そのまま・警告 なし → A' },
+      law: '頼んだものと結果',
+      corrupt: () => [
+        {
+          checkpoint: '結果',
+          value: {
+            頼んだもの: [{ version: 3, scope: null }],
+            取り消したもの: [],
+            結果: '頼んだ',
+          },
+        },
+      ],
+    },
+    {
       name: '応答を待つ間に閉じた依頼を、そのまま渡す',
-      history: { enumerated: '保存できた・頼む間に閉じた・全文・そのまま' },
+      history: { enumerated: '保存できた・頼む間に閉じた・全文・そのまま・警告 なし → なし' },
       law: '頼んだものと結果',
       corrupt: () => [
         {
@@ -172,9 +208,10 @@ oracleProperty({
       const target = retryTarget(SCOPES[scope], known ? PICKED : null, text);
       await askReview({
         target,
+        warned: null,
         save: async () => true,
         wanted: () => true,
-        draft: () => ({ version: 3, text }),
+        draft: () => ({ version: 3, text, warning: null }),
         start: async (_, range) => 頼んだ範囲.push(range),
         cancel: async () => {},
       });
@@ -425,28 +462,48 @@ oracleProperty({
   ],
 });
 
+const RANGE = { scope: { start: 1, end: 5 } };
+/** 頼んだ内容の、サーバーの依頼との違い */
+const DIFFERENT = {
+  同じ内容: {},
+  ほかの版: { baseVersion: 2 },
+  ほかのAI: { agent: 'claude_code' },
+  ほかの観点: { focus: ['typo'] },
+  ほかの指示: { instruction: '短く。' },
+  ほかの始まり: { scope: { start: 0, end: 5 } },
+  ほかの終わり: { scope: { start: 1, end: 6 } },
+  全文: { scope: null },
+} satisfies Record<string, Partial<Review>>;
+
 oracleProperty({
   id: 'ai-review-undelivered',
   owns: ['lib/ai-review.ts#isUndelivered'],
   law: {
     statement:
-      '応答が届かなかった依頼は、頼む前に知らず、応答も届いていない、動いている依頼だけ。前から動いていたものと、済んだものは取り消さない。',
+      '応答が届かなかった依頼は、頼む前に知らず、応答も届いていない、同じ内容の動いている依頼だけ。前から動いていたものと、済んだものは取り消さない。',
     authority: 'CLAUDE.md「応答だけが届かずに送り直す」',
     limits:
-      '同じ人がほかの画面で同時に頼んだ場合は見分けない。頼み直すと前の依頼は終わるので、残るのはどちらか 1 つ。',
+      '同じ人がほかの画面で、同じ版のまったく同じ内容を同時に頼んだ場合は見分けない。頼み直すと前の依頼は終わるので、残るのはどちらか 1 つ。',
   },
   histories: (Object.keys(STATES) as StateName[]).flatMap((state) =>
     [null, 'a', 'b'].flatMap((before) =>
-      [null, 'a', 'b'].map((answered) => ({ state, known: [before, answered] })),
+      [null, 'a', 'b'].flatMap((answered) =>
+        (Object.keys(DIFFERENT) as (keyof typeof DIFFERENT)[]).map((content) => ({
+          state,
+          known: [before, answered],
+          content,
+        })),
+      ),
     ),
   ),
-  label: ({ state, known: [before, answered] }) =>
-    `${state}・知っていたのは ${before ?? 'なし'}・応答が届いたのは ${answered ?? 'なし'}`,
-  model: ({ state, known: [before, answered] }) =>
-    state === '動いている' && before !== 'a' && answered !== 'a',
-  driver: ({ state, known }, observe) => {
+  label: ({ state, known: [before, answered], content }) =>
+    `${state}・知っていたのは ${before ?? 'なし'}・応答が届いたのは ${answered ?? 'なし'}・${content}`,
+  model: ({ state, known: [before, answered], content }) =>
+    state === '動いている' && before !== 'a' && answered !== 'a' && content === '同じ内容',
+  driver: ({ state, known, content }, observe) => {
     try {
-      observe('結果', isUndelivered(review('a', state), known));
+      const asked = { ...review('a', state), ...RANGE, ...DIFFERENT[content] };
+      observe('結果', isUndelivered({ ...review('a', state), ...RANGE }, asked, known));
     } catch (error) {
       observe('結果', String(error));
     }
@@ -455,7 +512,7 @@ oracleProperty({
   calibrations: [
     {
       name: '前から動いている依頼を取り消す',
-      history: { enumerated: '動いている・知っていたのは a・応答が届いたのは なし' },
+      history: { enumerated: '動いている・知っていたのは a・応答が届いたのは なし・同じ内容' },
       law: '取り消すか',
       corrupt: () => [{ checkpoint: '結果', value: true }],
     },

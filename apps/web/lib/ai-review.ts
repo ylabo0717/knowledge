@@ -12,11 +12,13 @@ export interface PickedText {
 
 /**
  * 保存が済んだ下書きのレビューを頼む。target が null なら全文。
- * 保存できていなければ unsaved、選んだ文が選んだ所になければ moved を返し、頼まない。全文に替えると、選んでいない文まで AI に送ってしまう。
+ * 保存できていなければ unsaved、選んだ文が選んだ所になければ moved、見せていない秘密情報の警告（warning）があれば secrets を返し、頼まない。
+ * moved のときに全文に替えると、選んでいない文まで AI に送ってしまう。秘密情報は保存のときに調べるので、押したあとに見つかることがある。
  * 待つ間に要らなくなったら（wanted）、頼まずに、頼んだあとなら取り消して、null を返す。まだ AI には渡していない
  */
 export async function askReview<T>({
   target,
+  warned,
   save,
   wanted,
   draft,
@@ -24,20 +26,23 @@ export async function askReview<T>({
   cancel,
 }: {
   target: PickedText | null;
+  /** 押したときに見せていた、秘密情報の警告。なければ null */
+  warned: string | null;
   save: () => Promise<boolean>;
   wanted: () => boolean;
   /** いまの下書き。保存していない入力があるか、ほかの人が書いていれば null */
-  draft: () => { version: number; text: string } | null;
+  draft: () => { version: number; text: string; warning: string | null } | null;
   start: (version: number, scope: Review['scope']) => Promise<T>;
   /** start の答えの依頼を取り消す。届かなくても、期限が来れば使えなくなる */
   cancel: (asked: T) => Promise<unknown>;
-}): Promise<T | 'unsaved' | 'moved' | null> {
+}): Promise<T | 'unsaved' | 'moved' | 'secrets' | null> {
   const saved = await save();
   if (!wanted()) return null;
   const now = saved ? draft() : null;
   if (now === null) return 'unsaved';
   if (target !== null && (!target.text || now.text.slice(target.from, target.to) !== target.text))
     return 'moved';
+  if (now.warning !== null && now.warning !== warned) return 'secrets';
   const asked = await start(now.version, target && { start: target.from, end: target.to });
   if (wanted()) return asked;
   await cancel(asked).catch(() => {});
@@ -77,12 +82,24 @@ export function retryTarget(
     : { from, to, text: text.slice(from, to) };
 }
 
+/** 頼んだ内容 */
+export type AskedReview = Pick<Review, 'agent' | 'focus' | 'instruction' | 'scope' | 'baseVersion'>;
+
+const contentOf = ({ agent, focus, instruction, scope, baseVersion }: AskedReview) =>
+  JSON.stringify([agent, focus, instruction, scope && [scope.start, scope.end], baseVersion]);
+
 /**
- * 応答が届かなかった依頼を、サーバーが受け付けていたか。受け付けていても秘密の値が届いていないので、だれも結果を届けない。
- * known は、頼む前に知っていた依頼と、そのあと応答が届いた依頼
+ * 頼んだのに PC に渡していない依頼（asked）を、サーバーが受け付けて動かしているか。だれも結果を届けないので、取り消す。
+ * known は、頼む前に知っていた依頼と、そのあと応答が届いた依頼。ほかの画面から頼んだものを取り消さないよう、内容も比べる
  */
-export const isUndelivered = ({ id, state }: Review, known: readonly (string | null)[]): boolean =>
-  state.kind === 'running' && !known.includes(id);
+export const isUndelivered = (
+  review: Review,
+  asked: AskedReview,
+  known: readonly (string | null)[],
+): boolean =>
+  review.state.kind === 'running' &&
+  !known.includes(review.id) &&
+  contentOf(review) === contentOf(asked);
 
 /** いちばん新しい依頼と、その結果を知らせるか */
 export interface FollowedReview {

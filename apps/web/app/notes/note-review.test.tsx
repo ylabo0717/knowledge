@@ -430,3 +430,28 @@ it('頼んだ応答だけが届かなければ、受け付けられていた依�
   expect(asks.some(({ type }) => type === 'review')).toBe(false);
   expect(button('AI レビュー')).toBeDefined();
 });
+
+it('保存で初めて秘密情報が見つかったら、警告を見せてから頼む', async () => {
+  const finding = {
+    revision: null,
+    place: 'markdown' as const,
+    line: 1,
+    ruleId: 'aws-access-token',
+    description: 'AWS のアクセスキー',
+    excerpt: 'AKIA…',
+  };
+  api.notes.update.mockImplementation(async ({ body }) => ({
+    ...saved(3),
+    ...body,
+    secrets: { complete: true, findings: [finding] },
+  }));
+  await openEditor();
+  await openForm();
+  await act(async () => view().dispatch({ changes: { from: 0, insert: 'AKIA' } }));
+  await press('レビューを依頼');
+  await until(() => dialog().includes('まだ依頼していません'), '止まる');
+  expect(dialog()).toContain('AKIA…');
+  expect(api.reviews.start).not.toHaveBeenCalled();
+  await press('レビューを依頼');
+  await until(() => api.reviews.start.mock.calls.length === 1, '見たあとは頼む');
+});

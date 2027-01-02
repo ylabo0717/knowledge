@@ -1878,6 +1878,7 @@
     "done": "{suggested, plural, =0 {{refused, plural, =0 {Review finished. There was no feedback.} other {Review finished. None of the feedback could be added as suggested edits.}}} other {Review finished with {suggested, plural, one {# suggested edit} other {# suggested edits}}.}}",
     "notDone": "Couldn't finish the review",
     "unsaved": "The review wasn't requested because your draft or an attachment hasn't finished saving. Check the editor, then try again.",
+    "secretsFound": "The review wasn't requested because the saved draft may contain secrets. Check them, then try again.",
     "moved": "The review wasn't requested because the selected text moved or changed. Go back to the editor and select it again.",
     "changed": "The review wasn't requested because the draft was changed somewhere else. Check the latest draft, then try again.",
     "unsettled": "Couldn't confirm whether the review was requested. Check your connection and try again.",
