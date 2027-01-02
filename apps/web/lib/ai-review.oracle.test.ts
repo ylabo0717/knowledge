@@ -1,0 +1,305 @@
+import { differs, oracleProperty, pass } from '@tanstack/oracles';
+import { askReview, type FollowedReview, followReview, handOver, reviewOutcome } from './ai-review';
+import type { Review } from './api';
+
+const TEXT = '鍵を用意する。\n鍵を回す。';
+const PICKED = { from: 8, to: 13, text: '鍵を回す。' };
+
+/** 保存が済んだときの下書き。null は、まだ保存していない入力があるか、ほかの人が書いている */
+const DRAFTS = {
+  そのまま: { version: 3, text: TEXT },
+  後ろに足した: { version: 4, text: `${TEXT}\n終わり。` },
+  前に足した: { version: 4, text: `はじめに。${TEXT}` },
+  選んだ文を消した: { version: 4, text: '鍵を用意する。\n' },
+  同じ文がほかの所にだけある: { version: 4, text: '鍵を回す。\n鍵を用意する。' },
+  空にした: { version: 4, text: '' },
+  確かでない: null,
+} as const;
+type DraftName = keyof typeof DRAFTS;
+/** 選んだ文が、選んだ所にそのまま残っている下書き */
+const KEPT: DraftName[] = ['そのまま', '後ろに足した'];
+
+oracleProperty({
+  id: 'ai-review-ask',
+  owns: ['lib/ai-review.ts#askReview'],
+  law: {
+    statement:
+      '保存が済んだ下書きだけを、その version で頼む。保存できなかったか、待つ間にやめたら頼まない。選んだ文が選んだ所になければ頼まず、全文にも替えない。',
+    authority: '#503 と、親の #207「エディタから直接依頼する」の 2',
+    limits: '保存が済んだかは、lib/pending-saves.ts と autosave.ts の検査が確かめる。',
+  },
+  histories: [true, false].flatMap((saved) =>
+    [true, false].flatMap((wanted) =>
+      [true, false].flatMap((whole) =>
+        (Object.keys(DRAFTS) as DraftName[]).map((draft) => ({ saved, wanted, whole, draft })),
+      ),
+    ),
+  ),
+  label: ({ saved, wanted, whole, draft }) =>
+    [
+      saved ? '保存できた' : '保存できない',
+      wanted ? '待っている' : '閉じた',
+      whole ? '全文' : '選んだ文',
+      draft,
+    ].join('・'),
+  model: ({ saved, wanted, whole, draft }) => {
+    const sent = (version: number, scope: unknown) => ({
+      頼んだもの: [{ version, scope }],
+      結果: '頼んだ',
+    });
+    const refused = (結果: string | null) => ({ 頼んだもの: [], 結果 });
+    if (!wanted) return refused(null);
+    const now = DRAFTS[draft];
+    if (!saved || now === null) return refused('unsaved');
+    if (whole) return sent(now.version, null);
+    return KEPT.includes(draft) ? sent(now.version, { start: 8, end: 13 }) : refused('moved');
+  },
+  driver: async ({ saved, wanted, whole, draft }, observe) => {
+    const 頼んだもの: unknown[] = [];
+    try {
+      const 結果 = await askReview({
+        target: whole ? null : PICKED,
+        save: async () => saved,
+        wanted: () => wanted,
+        draft: () => DRAFTS[draft],
+        start: async (version, scope) => {
+          頼んだもの.push({ version, scope });
+          return '頼んだ' as const;
+        },
+      });
+      observe('結果', { 頼んだもの, 結果 });
+    } catch (error) {
+      observe('結果', String(error));
+    }
+  },
+  check: (_, trace, expected) =>
+    differs('結果', '頼んだものと結果', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '選んだ文が動いていたら、全文を頼む',
+      history: { enumerated: '保存できた・待っている・選んだ文・前に足した' },
+      law: '頼んだものと結果',
+      corrupt: () => [
+        {
+          checkpoint: '結果',
+          value: { 頼んだもの: [{ version: 4, scope: null }], 結果: '頼んだ' },
+        },
+      ],
+    },
+  ],
+});
+
+const ANSWERS = [
+  { ok: true },
+  null,
+  { ok: false, trouble: 'host_missing' },
+  { ok: false, trouble: 'host_outdated' },
+  { ok: false, trouble: 'origin_refused' },
+  { ok: false, trouble: 'host_failed' },
+] as const;
+
+oracleProperty({
+  id: 'ai-review-hand-over',
+  owns: ['lib/ai-review.ts#handOver'],
+  law: {
+    statement:
+      '連携プログラムに渡せなかった依頼は取り消し、わけを返す。取り消しが届かなくても、わけは返す。渡せたか、答えが届かなければ、取り消さない。',
+    authority: '#503「未導入・未認証…を区別して対処方法を示す」',
+    limits: '拡張が答えるまでの時間は ai-review-bridge.ts が持つ。',
+  },
+  histories: ANSWERS.flatMap((answer) => [true, false].map((reachable) => ({ answer, reachable }))),
+  label: ({ answer, reachable }) =>
+    `${JSON.stringify(answer)}・取り消しが${reachable ? '届く' : '届かない'}`,
+  model: ({ answer }) => {
+    const trouble = answer !== null && !answer.ok ? answer.trouble : null;
+    return { 取り消した: trouble !== null, わけ: trouble };
+  },
+  driver: async ({ answer, reachable }, observe) => {
+    let 取り消した = false;
+    try {
+      const わけ = await handOver({
+        ask: async () => answer,
+        cancel: async () => {
+          取り消した = true;
+          if (!reachable) throw new TypeError('Failed to fetch');
+        },
+      });
+      observe('結果', { 取り消した, わけ });
+    } catch (error) {
+      observe('結果', String(error));
+    }
+  },
+  check: (_, trace, expected) =>
+    differs('結果', '取り消しとわけ', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '渡せなかった依頼を、動いているまま残す',
+      history: { enumerated: '{"ok":false,"trouble":"host_missing"}・取り消しが届く' },
+      law: '取り消しとわけ',
+      corrupt: () => [{ checkpoint: '結果', value: { 取り消した: false, わけ: 'host_missing' } }],
+    },
+  ],
+});
+
+const AT = '2027-01-01T00:05:00.000Z';
+const STATES = {
+  動いている: { kind: 'running' },
+  指摘あり: { kind: 'done', at: AT, suggested: 2, refused: 0 },
+  指摘なし: { kind: 'done', at: AT, suggested: 0, refused: 0 },
+  失敗: { kind: 'failed', at: AT, failure: 'signed_out' },
+  取り消し: { kind: 'canceled', at: AT },
+  期限切れ: { kind: 'expired' },
+} as const satisfies Record<string, Review['state']>;
+type StateName = keyof typeof STATES;
+/** 動いている → 期限切れ → ほか、の順にしか進まない */
+const RANK: Record<StateName, number> = {
+  動いている: 0,
+  期限切れ: 1,
+  指摘あり: 2,
+  指摘なし: 2,
+  失敗: 2,
+  取り消し: 2,
+};
+
+/** 先に頼んだ a と、あとで頼んだ b */
+const review = (id: 'a' | 'b', state: StateName): Review => ({
+  id,
+  agent: 'codex',
+  focus: [],
+  instruction: null,
+  baseVersion: 1,
+  scope: null,
+  createdAt: id === 'a' ? '2027-01-01T00:00:00.000Z' : '2027-01-01T00:01:00.000Z',
+  expiresAt: id === 'a' ? '2027-01-01T00:15:00.000Z' : '2027-01-01T00:16:00.000Z',
+  state: STATES[state],
+});
+const READS = (['a', 'b'] as const).flatMap((id) =>
+  (Object.keys(STATES) as StateName[]).map((state) => ({ id, state })),
+);
+type Read = (typeof READS)[number];
+/** 読んだ時刻。期限の前か、ちょうどか、あとか */
+const TIMES = {
+  期限の前: '2027-01-01T00:10:00.000Z',
+  aの期限: '2027-01-01T00:15:00.000Z',
+  期限のあと: '2027-01-01T01:00:00.000Z',
+};
+type TimeName = keyof typeof TIMES;
+
+const newer = (now: Read | null, read: Read) =>
+  now === null || (now.id === read.id ? RANK[read.state] >= RANK[now.state] : read.id === 'b');
+
+oracleProperty({
+  id: 'ai-review-follow',
+  owns: ['lib/ai-review.ts#followReview'],
+  law: {
+    statement:
+      '応答が前後して届いても、新しい依頼の、進んだほうの状態を残す。結果を知らせるのは、この画面で動いているのを見ていた依頼か、まだ期限の前の依頼だけ。',
+    authority: '#207「依頼後は…書き手はそのまま編集を続けられる。完了時は…結果をまとめる」',
+    limits: '2 つの依頼への応答が 3 つまで届く順をすべて調べる。時計の違いは調べない。',
+  },
+  histories: READS.flatMap((first) =>
+    READS.flatMap((second) =>
+      (Object.keys(TIMES) as TimeName[]).flatMap((time) => [
+        { reads: [first, second], time },
+        { reads: [{ id: 'a', state: '動いている' } as Read, first, second], time },
+      ]),
+    ),
+  ),
+  label: ({ reads, time }) =>
+    `${reads.map(({ id, state }) => `${id}${state}`).join(' → ')}・${time}`,
+  model: ({ reads, time }) => {
+    let now: Read | null = null;
+    const watched = new Set<string>();
+    for (const read of reads) {
+      if (newer(now, read)) now = read;
+      if (now?.state === '動いている') watched.add(now.id);
+    }
+    const last = now as unknown as Read;
+    const before = time === '期限の前' || (time === 'aの期限' && last.id === 'b');
+    return { id: last.id, state: last.state, 知らせる: watched.has(last.id) || before };
+  },
+  driver: ({ reads, time }, observe) => {
+    try {
+      let now: FollowedReview | null = null;
+      for (const { id, state } of reads) {
+        now = followReview(now, review(id, state), Date.parse(TIMES[time]));
+      }
+      const last = now as unknown as FollowedReview;
+      const state = Object.entries(STATES).find(([, value]) => value === last.review.state)?.[0];
+      observe('結果', { id: last.review.id, state: String(state), 知らせる: last.told });
+    } catch (error) {
+      observe('結果', String(error));
+    }
+  },
+  check: (_, trace, expected) => differs('結果', '残した依頼', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '終わったあとに届いた古い応答で、動いているに戻す',
+      history: { enumerated: 'a指摘あり → a動いている・期限の前' },
+      law: '残した依頼',
+      corrupt: () => [
+        { checkpoint: '結果', value: { id: 'a', state: '動いている', 知らせる: true } },
+      ],
+    },
+    {
+      name: '前に済んだ依頼の結果を、いつまでも知らせる',
+      history: { enumerated: 'a指摘なし → a指摘なし・期限のあと' },
+      law: '残した依頼',
+      corrupt: () => [
+        { checkpoint: '結果', value: { id: 'a', state: '指摘なし', 知らせる: true } },
+      ],
+    },
+  ],
+});
+
+const TROUBLES = [
+  null,
+  { id: 'a', trouble: 'host_missing' },
+  { id: 'b', trouble: 'host_failed' },
+] as const;
+
+oracleProperty({
+  id: 'ai-review-outcome',
+  owns: ['lib/ai-review.ts#reviewOutcome'],
+  law: {
+    statement:
+      '指摘なしと失敗を分ける。結果が届いていれば、渡せなかったわけより結果を出す。本人が取り消したものと、前の依頼のわけは出さない。',
+    authority: '#207「指摘なしと連携失敗を区別し、失敗時は再依頼できる」',
+    limits: '文の中身は note-review.test.tsx で確かめる。',
+  },
+  histories: [true, false].flatMap((told) =>
+    (Object.keys(STATES) as StateName[]).flatMap((state) =>
+      TROUBLES.map((trouble) => ({ told, state, trouble })),
+    ),
+  ),
+  label: ({ told, state, trouble }) =>
+    `${state}・${told ? '知らせる' : '前のもの'}・わけ ${trouble === null ? 'なし' : trouble.id}`,
+  model: ({ told, state, trouble }) => {
+    const own = trouble?.id === 'a' ? { kind: 'failed', why: trouble.trouble } : null;
+    if (state === '動いている') return own ?? { kind: 'running' };
+    if (!told) return null;
+    return {
+      指摘あり: { kind: 'done', suggested: 2, refused: 0 },
+      指摘なし: { kind: 'done', suggested: 0, refused: 0 },
+      失敗: { kind: 'failed', why: 'signed_out' },
+      取り消し: own,
+      期限切れ: own ?? { kind: 'failed', why: 'timed_out' },
+    }[state];
+  },
+  driver: ({ told, state, trouble }, observe) => {
+    try {
+      observe('結果', reviewOutcome({ review: review('a', state), told }, trouble));
+    } catch (error) {
+      observe('結果', String(error));
+    }
+  },
+  check: (_, trace, expected) => differs('結果', '出す結果', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '失敗を、指摘なしと出す',
+      history: { enumerated: '失敗・知らせる・わけ なし' },
+      law: '出す結果',
+      corrupt: () => [{ checkpoint: '結果', value: { kind: 'done', suggested: 0, refused: 0 } }],
+    },
+  ],
+});

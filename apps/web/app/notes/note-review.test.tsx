@@ -1,0 +1,297 @@
+// @vitest-environment jsdom
+import { EditorView } from '@codemirror/view';
+import { ORPCError } from '@orpc/client';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { NoteDraft, Review } from '../../lib/api';
+
+const router = vi.hoisted(() => ({ bfcacheId: 'a', refresh: () => {}, replace: () => {} }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => router,
+  usePathname: () => '/notes/n1/edit',
+}));
+const api = vi.hoisted(() => ({
+  notes: { getDraft: vi.fn(), update: vi.fn() },
+  suggestions: { list: vi.fn() },
+  reviews: { start: vi.fn(), latest: vi.fn(), cancel: vi.fn() },
+}));
+vi.mock('../../lib/api', async (original) => ({
+  ...(await original<typeof import('../../lib/api')>()),
+  browserApi: { ...api, recordUsage: async () => {}, preview: async () => ({ html: '' }) },
+}));
+
+import { WithMessages } from '../../i18n/testing';
+import { note } from '../../lib/testing/autosave-scenario';
+import { showPopoversInJsdom } from '../../lib/testing/shown-popovers';
+import { until as settled } from '../../lib/testing/until';
+import { NoteEditor } from './note-editor';
+
+/** 依頼した時刻。画面の時計も、ここで止める */
+const AT = '2027-01-01T00:00:00.000Z';
+const TEXT = '鍵をを用意する。\n\n鍵をを回す。';
+
+type Ask = { type: string; reviewId?: string; secret?: string };
+/** 拡張への頼みと、その答え。答えを決めていない頼みには答えない */
+let asks: Ask[];
+let answers: Partial<Record<string, unknown>>;
+const extension = ({ data }: MessageEvent) => {
+  if (data?.knowledge !== 'ai-review' || !data.ask) return;
+  asks.push(data.ask);
+  const answer = answers[data.ask.type];
+  if (answer !== undefined) reply(data.id, answer);
+  else pending = (given) => reply(data.id, given);
+};
+let pending: (answer: unknown) => void;
+const reply = (id: number, answer: unknown) =>
+  window.dispatchEvent(
+    new MessageEvent('message', {
+      source: window,
+      origin: location.origin,
+      data: { knowledge: 'ai-review', id, answer },
+    }),
+  );
+
+/** サーバーの依頼 */
+let server: Review | null;
+const started = (body: Pick<Review, 'agent' | 'focus' | 'instruction' | 'scope'>): Review => ({
+  ...body,
+  id: 'r1',
+  baseVersion: 2,
+  createdAt: AT,
+  expiresAt: '2027-01-01T00:15:00.000Z',
+  state: { kind: 'running' },
+});
+const end = (state: Review['state']) => {
+  if (server) server = { ...server, state };
+};
+
+/** 前のテストの原稿の続きを開かないよう、テストごとに別のノートにする */
+let id = 0;
+const saved = (version: number, markdown = TEXT): NoteDraft => ({
+  ...note(version, markdown),
+  id: `n${id}`,
+  publishedRevision: null,
+});
+
+let close: () => Promise<void>;
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.parse(AT) });
+  asks = [];
+  id += 1;
+  answers = {
+    hello: { ok: true, protocol: 1 },
+    agents: {
+      ok: true,
+      agents: [
+        { agent: 'claude_code', installed: true },
+        { agent: 'codex', installed: true },
+        { agent: 'copilot', installed: false },
+      ],
+      preferred: 'codex',
+    },
+    stop: { ok: true },
+  };
+  server = null;
+  window.addEventListener('message', extension);
+  api.suggestions.list.mockResolvedValue({ version: 2, suggestions: [] });
+  api.reviews.latest.mockImplementation(async () => ({ review: server }));
+  api.reviews.start.mockImplementation(async ({ body }) => {
+    server = started(body);
+    return { review: server, secret: 'knowledge_review_x' };
+  });
+  api.reviews.cancel.mockImplementation(async () => {
+    end({ kind: 'canceled', at: AT });
+    return server;
+  });
+});
+afterEach(async () => {
+  await close();
+  window.removeEventListener('message', extension);
+  vi.clearAllMocks();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+async function openEditor(opened = saved(2)) {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  // jsdom にはない
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  Element.prototype.checkVisibility ??= () => true;
+  showPopoversInJsdom();
+  Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
+  const host = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(host);
+  close = async () => {
+    await act(async () => root.unmount());
+    host.remove();
+  };
+  await act(async () =>
+    root.render(
+      <WithMessages>
+        <NoteEditor note={opened} fileMaxMib={100} editorMode="source" userId="me" />
+      </WithMessages>,
+    ),
+  );
+}
+/** 当てはまるまで待つ */
+const until = (met: () => boolean | undefined, what: string) =>
+  settled(async () => {
+    await act(async () => {});
+    if (!met()) throw new Error(`まだ：${what}`);
+  });
+const button = (name: string) =>
+  [...document.querySelectorAll('button')].find((b) => b.textContent === name);
+const press = async (name: string) => {
+  await until(() => button(name) !== undefined, name);
+  await act(async () => button(name)?.click());
+};
+const dialog = () => document.querySelector('[role=dialog]')?.textContent ?? '';
+const shows = (text: string) => until(() => document.body.textContent?.includes(text), text);
+/** 依頼の欄を開き、AI が選べるまで待つ */
+const openForm = async () => {
+  await press('AI レビュー');
+  await until(() => button('レビューを依頼')?.ariaDisabled !== 'true', '依頼できる');
+};
+const view = () => {
+  const found = EditorView.findFromDOM(document.querySelector<HTMLElement>('.cm-editor') as never);
+  if (found === null) throw new Error('エディターがない');
+  return found;
+};
+
+it('拡張が答えなければ、編集画面に何も足さず、依頼も読まない', async () => {
+  answers = {};
+  await openEditor();
+  await until(() => asks.length > 0, '拡張に聞く');
+  expect(button('AI レビュー')).toBeUndefined();
+  expect(api.reviews.latest).not.toHaveBeenCalled();
+});
+
+it('打った分を保存してから、全文のレビューを、選んだ観点と AI で頼む。秘密の値は拡張にだけ渡し、結果が届くと提案を読み直す', async () => {
+  api.notes.update.mockImplementation(async ({ body }) => ({
+    ...saved(3),
+    ...body,
+  }));
+  await openEditor();
+  await until(() => button('AI レビュー') !== undefined, '入口');
+  await act(async () => view().dispatch({ changes: { from: 0, insert: '前置き。' } }));
+  await openForm();
+  expect(dialog()).toContain('下書きの全文をレビューします。');
+  expect(dialog()).toContain('Codex CLI を通じて AI のサービスに送信される');
+  const typo = [...document.querySelectorAll('label')].find((l) => l.textContent === '誤字');
+  await act(async () => typo?.querySelector('button')?.click());
+  await press('レビューを依頼');
+  await until(() => api.reviews.start.mock.calls.length === 1, '頼む');
+  expect(api.reviews.start.mock.calls[0]?.[0]).toEqual({
+    params: { id: `n${id}` },
+    headers: { 'if-match': '"3"' },
+    body: { agent: 'codex', focus: ['typo'], instruction: null, scope: null },
+  });
+  await shows('AI レビュー中…');
+  await until(() => asks.some(({ type }) => type === 'review'), '渡す');
+  expect(asks.at(-1)).toEqual({ type: 'review', reviewId: 'r1', secret: 'knowledge_review_x' });
+  const reads = api.suggestions.list.mock.calls.length;
+  end({ kind: 'done', at: AT, suggested: 2, refused: 0 });
+  await act(async () => pending({ ok: true }));
+  await shows('レビューが終わりました。修正提案が 2 件あります。');
+  await until(() => api.suggestions.list.mock.calls.length > reads, '提案を読み直す');
+});
+
+it('選んだ文だけを頼める。渡せなければ依頼を取り消してわけを出し、やり直しても全文に替えない', async () => {
+  answers.review = { ok: false, trouble: 'host_missing' };
+  await openEditor();
+  await until(() => button('AI レビュー') !== undefined, '入口');
+  const from = TEXT.lastIndexOf('鍵');
+  await act(async () => {
+    view().focus();
+    view().dispatch({ selection: { anchor: from, head: TEXT.length } });
+  });
+  const inToolbar = () =>
+    [...document.querySelectorAll<HTMLElement>('[role=toolbar] button')].find(
+      (b) => b.textContent === 'AI レビュー',
+    );
+  await until(() => inToolbar() !== undefined, 'ツールバーの入口');
+  await act(async () => inToolbar()?.click());
+  for (const again of [false, true]) {
+    if (again) await press('AI レビュー');
+    await until(() => button('レビューを依頼')?.ariaDisabled !== 'true', '依頼できる');
+    expect(dialog()).toContain('レビューする文鍵をを回す。');
+    await press('レビューを依頼');
+    await shows('レビューできませんでした');
+    expect(api.reviews.start.mock.lastCall?.[0].body.scope).toEqual({
+      start: from,
+      end: TEXT.length,
+    });
+    expect(api.reviews.cancel).toHaveBeenCalledTimes(again ? 2 : 1);
+  }
+  await press('AI レビュー');
+  await shows('連携プログラムが見つかりません。');
+});
+
+it('応答を待つ間に閉じたら、PC に渡さずに取り消す', async () => {
+  let answer: () => void = () => {};
+  api.reviews.start.mockImplementation(
+    ({ body }) =>
+      new Promise((resolve) => {
+        answer = () => {
+          server = started(body);
+          resolve({ review: server, secret: 's' });
+        };
+      }),
+  );
+  await openEditor();
+  await openForm();
+  await press('レビューを依頼');
+  await until(() => api.reviews.start.mock.calls.length === 1, '頼む');
+  await press('キャンセル');
+  await act(async () => answer());
+  await until(() => api.reviews.cancel.mock.calls.length === 1, '取り消す');
+  expect(asks.some(({ type }) => type === 'review')).toBe(false);
+  expect(button('AI レビュー')).toBeDefined();
+});
+
+it('ほかの画面で先に変わっていたら頼まず、最新の下書きに合わせて、もう一度押すとその版で頼む', async () => {
+  const latest = saved(5, `${TEXT}\n追記。`);
+  api.reviews.start.mockRejectedValueOnce(
+    new ORPCError('CONFLICT', { defined: true, status: 409, data: { current: latest } }),
+  );
+  await openEditor();
+  await openForm();
+  await press('レビューを依頼');
+  await shows('ほかの画面で下書きが変更されたため、依頼しませんでした。');
+  expect(view().state.doc.toString()).toContain('追記。');
+  await press('レビューを依頼');
+  await until(() => api.reviews.start.mock.calls.length === 2, 'もう一度頼む');
+  expect(api.reviews.start.mock.lastCall?.[0].headers).toEqual({ 'if-match': '"5"' });
+});
+
+it('中止すると、依頼を取り消して PC の AI も止める。届かなければ、中止できたと言わない', async () => {
+  await openEditor();
+  await openForm();
+  await press('レビューを依頼');
+  await press('AI レビュー中…');
+  await shows('Codex CLI がレビューしています。');
+  api.reviews.cancel.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  await press('レビューを中止');
+  await shows('レビューを中止できたかどうかを確認できませんでした。');
+  await press('レビューを中止');
+  await until(() => button('AI レビュー') !== undefined, '元に戻る');
+  expect(asks.filter(({ type }) => type === 'stop')).toHaveLength(2);
+  expect(document.body.textContent).not.toContain('レビューできませんでした');
+});
+
+it('離れている間に失敗した依頼は、開き直したときに知らせる。CLI がなければ導入の手順へ案内する', async () => {
+  server = started({ agent: 'copilot', focus: [], instruction: null, scope: null });
+  end({ kind: 'failed', at: AT, failure: 'cli_not_found' });
+  await openEditor();
+  await shows('レビューできませんでした');
+  await press('AI レビュー');
+  expect(dialog()).toContain('GitHub Copilot CLI が見つかりませんでした。');
+  expect(document.querySelector('[role=dialog] a')?.getAttribute('href')).toBe(
+    '/settings/tokens#ai-review',
+  );
+});

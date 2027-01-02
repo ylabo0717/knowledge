@@ -269,6 +269,7 @@ const DECIDED = [
   'app/notes/[id]/comments.tsx',
   'app/notes/[id]/suggest-edit.tsx', // 送っている間は書かせない
   'app/notes/note-relations.tsx',
+  'app/notes/note-review.tsx', // 送っている間は書かせない
   'app/notes/publish-dialog.tsx',
   'app/saved-searches.tsx',
   // 送らずにほかのページを開くか、渡された関数を呼ぶだけ

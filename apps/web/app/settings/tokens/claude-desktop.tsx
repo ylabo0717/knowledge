@@ -4,6 +4,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Button } from '../../../components/ui/button';
 import { DownloadIcon } from '../../../components/ui/icons';
+import { saveFile } from '../../../lib/save-file';
 import { Failure } from '../../failure-message';
 
 /** Claude Desktop に入れる拡張ファイルを作って保存する。url は MCP の接続先 */
@@ -28,11 +29,7 @@ export function ClaudeDesktop({ url }: { url: string }) {
         tokenTitle: t('tokenTitle'),
         tokenDescription: t('tokenDescription'),
       });
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(file);
-      link.download = 'knowledge.mcpb';
-      link.click();
-      // すぐに消すと、保存が始まる前に読めなくなるブラウザーがある。画面を離れれば消える小さなものなので、残しておく
+      saveFile(file, 'knowledge.mcpb');
     } catch {
       setFailed(true);
     }

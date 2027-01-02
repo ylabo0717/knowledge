@@ -23,6 +23,7 @@ import {
   CodeIcon,
   HeadingIcon,
   LinkIcon,
+  SparklesIcon,
   TableIcon,
   XIcon,
 } from '../../components/ui/icons';
@@ -126,9 +127,12 @@ export const visibleTooltipSpace = tooltips({ tooltipSpace: visibleArea });
 export function SelectionToolbar({
   view,
   controller,
+  onReview,
 }: {
   view: EditorView;
   controller: ToolbarController;
+  /** 選んだ文のレビューを AI に頼む画面を開く。頼めなければ、ボタンを出さない */
+  onReview?: () => void;
 }) {
   const t = useTranslations('BodyEditor');
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -158,10 +162,17 @@ export function SelectionToolbar({
             }}
           >
             {icon}
-            {label}
+            {/* AI レビューが並ぶと、狭い幅では名前が折れる */}
+            <span className={onReview && 'max-sm:sr-only'}>{label}</span>
           </ToolbarButton>
         );
       })}
+      {onReview && (
+        <ToolbarButton title={t('reviewHint')} onClick={onReview}>
+          <SparklesIcon />
+          {t('review')}
+        </ToolbarButton>
+      )}
     </Toolbar>
   );
 }

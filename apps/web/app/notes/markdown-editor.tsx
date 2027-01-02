@@ -271,6 +271,7 @@ export function MarkdownEditor({
   onChange,
   onUploadsChange,
   onHtmlTitle,
+  onReview,
   placeholder: givenPlaceholder,
   onSubmit,
   extension = [],
@@ -296,6 +297,8 @@ export function MarkdownEditor({
   onUploadsChange: (attachments: WaitingAttachments) => void;
   /** 本文に入れた HTML のファイルの題が分かった。ノートの題のないコメントでは渡さない */
   onHtmlTitle?: (title: string) => void;
+  /** 選んだ文のレビューを AI に頼む画面を開く。渡すと、選んだ文のツールバーに入口を出す */
+  onReview?: () => void;
   /** 空の欄に出す案内の文。渡さなければノートの本文のもの */
   placeholder?: string;
   /** Mod-Enter で送る。渡さなければ（ノートの本文）、エディターの既定の動きのまま */
@@ -960,7 +963,11 @@ export function MarkdownEditor({
     <>
       {toolbarHost !== null &&
         createPortal(
-          <SelectionToolbar view={toolbarHost.view} controller={toolbarController} />,
+          <SelectionToolbar
+            view={toolbarHost.view}
+            controller={toolbarController}
+            onReview={onReview}
+          />,
           toolbarHost.dom,
         )}
       {offerHost !== null &&

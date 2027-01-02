@@ -52,6 +52,8 @@ const ASKS = {
   },
 };
 
+export type ReviewTrouble = z.infer<typeof refused>['trouble'];
+
 type Ask =
   | { type: 'hello' }
   | { type: 'agents' }

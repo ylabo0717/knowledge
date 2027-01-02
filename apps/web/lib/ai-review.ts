@@ -1,0 +1,112 @@
+import type { ReviewTrouble } from './ai-review-bridge';
+import type { Review } from './api';
+
+/** 編集画面から、自分の PC の AI にレビューを頼む手順と、頼んだあとの見せ方（app/notes/note-review.tsx） */
+
+/** 本文で選んだ文。位置は、本文のエディターの文字の位置（改行を LF にそろえた UTF-16 の単位で、API の scope と同じ） */
+export interface PickedText {
+  from: number;
+  to: number;
+  text: string;
+}
+
+/**
+ * 保存が済んだ下書きのレビューを頼む。target が null なら全文。
+ * 保存できていなければ unsaved、選んだ文が選んだ所になければ moved を返し、頼まない。全文に替えると、選んでいない文まで AI に送ってしまう。
+ * 待つ間に要らなくなったら（wanted）、頼まずに null を返す
+ */
+export async function askReview<T>({
+  target,
+  save,
+  wanted,
+  draft,
+  start,
+}: {
+  target: PickedText | null;
+  save: () => Promise<boolean>;
+  wanted: () => boolean;
+  /** いまの下書き。保存していない入力があるか、ほかの人が書いていれば null */
+  draft: () => { version: number; text: string } | null;
+  start: (version: number, scope: Review['scope']) => Promise<T>;
+}): Promise<T | 'unsaved' | 'moved' | null> {
+  const saved = await save();
+  if (!wanted()) return null;
+  const now = saved ? draft() : null;
+  if (now === null) return 'unsaved';
+  if (target === null) return start(now.version, null);
+  const { from, to, text } = target;
+  return now.text.slice(from, to) === text ? start(now.version, { start: from, end: to }) : 'moved';
+}
+
+/**
+ * 頼んだレビューを連携プログラムに渡し、渡せなかったわけを返す。渡せなかった依頼は、だれも結果を届けないので取り消す。
+ * 取り消しが届かなくても、期限が来れば使えなくなる
+ */
+export async function handOver({
+  ask,
+  cancel,
+}: {
+  ask: () => Promise<{ ok: true } | { ok: false; trouble: ReviewTrouble } | null>;
+  cancel: () => Promise<unknown>;
+}): Promise<ReviewTrouble | null> {
+  const answer = await ask();
+  if (answer === null || answer.ok) return null;
+  await cancel().catch(() => {});
+  return answer.trouble;
+}
+
+/** いちばん新しい依頼と、その結果を知らせるか */
+export interface FollowedReview {
+  review: Review;
+  told: boolean;
+}
+
+/** 依頼が進む順。結果は、期限のあとに届くこともある */
+const progress = ({ kind }: Review['state']) =>
+  kind === 'running' ? 0 : kind === 'expired' ? 1 : 2;
+
+/**
+ * 読んだ依頼に合わせる。応答は前後して届くので、古い依頼と、前の状態は受け取らない。
+ * 画面を離れていた間の結果も知らせるが、ずっと前のものは、開くたびに知らせない
+ */
+export function followReview(
+  now: FollowedReview | null,
+  read: Review,
+  time: number,
+): FollowedReview {
+  const same = now?.review.id === read.id;
+  if (
+    now !== null &&
+    (same
+      ? progress(read.state) < progress(now.review.state)
+      : read.createdAt < now.review.createdAt)
+  )
+    return now;
+  const told =
+    (same && now.told) || read.state.kind === 'running' || time < Date.parse(read.expiresAt);
+  return { review: read, told };
+}
+
+export type ReviewOutcome =
+  | { kind: 'running' }
+  | { kind: 'done'; suggested: number; refused: number }
+  | {
+      kind: 'failed';
+      why: ReviewTrouble | Extract<Review['state'], { kind: 'failed' }>['failure'];
+    };
+
+/** 画面に出す結果。出すものがなければ null。trouble は、連携プログラムに渡せなかった依頼とわけ */
+export function reviewOutcome(
+  { review: { id, state }, told }: FollowedReview,
+  trouble: { id: string; trouble: ReviewTrouble } | null,
+): ReviewOutcome | null {
+  const undelivered =
+    trouble?.id === id ? ({ kind: 'failed', why: trouble.trouble } as const) : null;
+  if (state.kind === 'running') return undelivered ?? { kind: 'running' };
+  if (!told) return null;
+  if (state.kind === 'done')
+    return { kind: 'done', suggested: state.suggested, refused: state.refused };
+  if (state.kind === 'failed') return { kind: 'failed', why: state.failure };
+  if (state.kind === 'expired') return undelivered ?? { kind: 'failed', why: 'timed_out' };
+  return undelivered;
+}

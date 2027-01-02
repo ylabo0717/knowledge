@@ -100,6 +100,7 @@ export const samples = {
       markdown:
         '会議室はは、予約の画面から取ります。\n\n使う人数を、なるべく早めに確認をしておきます。',
       token: 'Claude Code（点検用）',
+      instruction: '会議室を初めて使う人が読みます。',
       edits: [
         {
           original: '会議室はは',
@@ -204,6 +205,7 @@ export const samples = {
       markdown:
         'You can book a a meeting room on the booking page.\n\nMake sure that you check how many people are coming.',
       token: 'Claude Code (reviewer)',
+      instruction: 'The readers have never booked a room before.',
       edits: [
         {
           original: 'book a a meeting room',
