@@ -71,6 +71,8 @@ it.each([
     expect(jobs.changed.if).toBe(jobs.gaps.if);
     expect(jobs.known.needs).toBe('changed');
     expect(jobs.known.if).toBe("needs.changed.outputs.found == 'true'");
+    expect(jobs.replay.needs).toBe('changed');
+    expect(jobs.replay.if).toBe("needs.changed.outputs.replay == 'true'");
     expect(jobs.histories.if).not.toContain("github.event_name == 'pull_request'");
   }
   expect(workflow(file)).not.toMatch(/\bsecrets\b(?!\.GITHUB_TOKEN\b)|\benvironment:/i);
@@ -386,9 +388,9 @@ describe('一度落ちたテストの記録', () => {
   });
 
   it('テストのジョブのステップは、準備のほかはすべて見る', () => {
-    const { changed, gaps, known } = parse(workflow('oracle.yml')).jobs;
+    const { changed, gaps, known, replay } = parse(workflow('oracle.yml')).jobs;
     const { test, e2e } = workflowCI.jobs;
-    const names = [test, e2e, changed, gaps, known]
+    const names = [test, e2e, changed, gaps, known, replay]
       .flatMap(({ steps }) => steps)
       .filter(
         ({ run, if: condition }) =>

@@ -46,6 +46,7 @@ pnpm と Turborepo のモノレポ。`apps/web`（画面）は API を呼ぶだ�
 
 - DB の権限・マイグレーション・同時の書き込み・復元と、API が壊れた入力を断るか（`TEST_DATABASE_URL` がないと飛ばす）と、S3 の共通テスト（`S3_TEST_ENDPOINT`）
 - 確認を伴う操作の検査が残っているか（CI の API ジョブの `scripts/check-confirmations.mjs`）
+- 過去の不具合の再現（`git diff --name-only origin/main | pnpm test:replay --changed`。コミットしてから走らせる）
 - 画面の崩れ・読み上げ・デザインの寸法の巡回（E2E の `every-page.spec.ts`）
 - ライセンス（`pnpm run sbom`）。例外を足すときは、使い方（配るか、変更するか、画面に出すか）が条件に合うことを確かめ、理由を `license-policy.json` に書く
 
