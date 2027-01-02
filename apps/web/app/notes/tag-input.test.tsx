@@ -214,6 +214,24 @@ it('何も打たずに欄を開くと、自分が付けてきたタグのうち�
   expect(document.querySelector('input')).toBeNull();
 });
 
+it('上限まで付いたあと、付けられなかった語を消しても候補を出さない', async () => {
+  counts.mockResolvedValue({ tags: [{ name: '議事録' }] });
+  const field = await openField();
+  const names = Array.from({ length: 14 }, (_, i) => `t${i}`);
+  await type(field, `${names.join(',')},`);
+  const full = ['設計', '運用', '手順', ...names.slice(0, 13)];
+  expect(added()).toEqual(full);
+  expect(field.value).toBe('t13');
+  await type(field, '');
+  expect(suggested()).toEqual([]);
+  // 1 つ外して開き直せば、また出す
+  await act(async () =>
+    document.querySelector<HTMLElement>('[aria-label="タグ「運用」を外す"]')?.click(),
+  );
+  await openField();
+  expect(suggested()).toEqual(['議事録']);
+});
+
 it('タグを付けたことがない人には、候補の欄を出さない', async () => {
   const field = await openField();
   expect(document.querySelector('ul[aria-label="自分がよく付けるタグ"]')).toBeNull();
