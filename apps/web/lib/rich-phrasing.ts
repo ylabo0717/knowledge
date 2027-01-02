@@ -15,19 +15,32 @@ type Format = Emphasized['type'];
 const isEmphasized = (node: PhrasingContent): node is Emphasized =>
   node.type === 'strong' || node.type === 'emphasis' || node.type === 'delete';
 
-/** URL かメールアドレスをそのまま書いたリンクなら、その文字。題（動画の名前）のあるものは、そのままでは題を書けない */
+/** URL の中の、自動のリンクと読まれない所では記法と読まれうる文字。語の中の _（a_b）は読まれない */
+const URL_MARK = /[\\`*$[\]]|~~|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])|&#?\w+;/u;
+
+/**
+ * URL かメールアドレスをそのまま書いたリンクなら、その文字。題（動画の名前）のあるものは、そのままでは題を書けない。
+ * www. で始まるものは < > で囲めず、自動のリンクと読まれるかが前後の文字で決まるので、記法と読まれうる文字があればそのまま書かない
+ */
 export function bareUrl({ url, title, children: [label, ...rest] }: Link): string | null {
-  const shown = /^(?:https?|mailto):/i.test(url) ? url.replace(/^mailto:/i, '') : null;
-  return !title && rest.length === 0 && label?.type === 'text' && label.value === shown
-    ? shown
-    : null;
+  if (title || rest.length > 0 || label?.type !== 'text') return null;
+  const { value } = label;
+  const bare = /^www\./i.test(value)
+    ? url === `http://${value}` && !URL_MARK.test(value)
+    : /^(?:https?|mailto):/i.test(url) && url.replace(/^mailto:/i, '') === value;
+  return bare ? value : null;
 }
 
-/** 文字のまま書いた URL。空白・<・|・角かっこ・日本語までで、終わりの句読点と括弧は除く（公開の変換の自動のリンクとほぼ同じ） */
+/** 文字のまま書いた URL の中の 1 文字。空白・< >・|・角かっこと、URL を終わらせる日本語を除く */
+const URL_CHAR = String.raw`(?!${BARE_URL_BREAK.source})[^\s<>|[\]]`;
+/** 文字のまま書いた URL。角かっこは対になったもの（?x[]=1）だけを含み、終わりの句読点と括弧は除く（公開の変換の自動のリンクとほぼ同じ） */
 const TEXT_URL = new RegExp(
-  String.raw`(?<![A-Za-z])https?://(?:(?!${BARE_URL_BREAK.source})[^\s<|[\]])*(?!${BARE_URL_BREAK.source})[\p{L}\p{N}/\\#$%&=@+^{}\x60-]`,
+  String.raw`(?:(?<![A-Za-z])https?://|(?<![\p{L}\p{N}@])www\.(?=[\w-]))(?:${URL_CHAR}|\[(?:${URL_CHAR})*\])*(?!${BARE_URL_BREAK.source})[\p{L}\p{N}/\\#$%&=@+^{}\x60-]`,
   'giu',
 );
+/** 文字のまま書いた URL の行き先。www. で始まるものは、公開の変換と同じく http:// を付ける。\ は、行き先では逃がす印と読まれる */
+const textUrlTarget = (url: string) =>
+  /^www/i.test(url) ? `http://${url.replaceAll('\\', '%5C')}` : url;
 
 /** 書式のほかの節と、それに付いた書式 */
 interface Run {
@@ -55,7 +68,14 @@ function runsOf(
     for (const { 0: url, index } of node.value.matchAll(TEXT_URL)) {
       runs.push(
         { node: { type: 'text', value: node.value.slice(done, index) }, formats },
-        { node: { type: 'link', url, children: [{ type: 'text', value: url }] }, formats },
+        {
+          node: {
+            type: 'link',
+            url: textUrlTarget(url),
+            children: [{ type: 'text', value: url }],
+          },
+          formats,
+        },
       );
       done = index + url.length;
     }
@@ -342,6 +362,8 @@ export function escapeLine(line: Line): void {
   let dollars = false;
   /** 取り消し線があるか。文字の ~~ はその記号と組に、記号の隣の 1 つの ~ は続きになりうる */
   let struck = false;
+  /** 記法と読まれうる文字のある URL を、そのまま書いた所のうち最後のもの。閉じていない [ のあとでは、自動のリンクと読まれない */
+  let markedUrl = -1;
   const texts: { node: Text; start: number; label: boolean }[] = [];
   const write = (nodes: readonly PhrasingContent[], label: boolean) => {
     for (const node of nodes) {
@@ -353,8 +375,10 @@ export function escapeLine(line: Line): void {
         dollars ||= node.data?.math === true || node.value.includes('$');
       } else if (node.type === 'link') {
         dollars ||= node.url.includes('$');
+        const bare = bareUrl(node);
+        if (bare !== null && URL_MARK.test(bare)) markedUrl = source.length;
         source += '[';
-        if (bareUrl(node) === null) write(node.children, true);
+        if (bare === null) write(node.children, true);
         source += '](x)';
       } else if (isEmphasized(node)) {
         // 記号の代わり。同じ記号の文字が続いていても、並びを見分けられるよう、逃がさない記号にする
@@ -387,6 +411,7 @@ export function escapeLine(line: Line): void {
       : (struck &&
           mark.startsWith('~') &&
           (mark.length > 1 || source[index - 1] === '"' || source[index + 1] === '"')) ||
+        (mark === '[' && index < markedUrl) ||
         readsAsMark(source, mark, index, line);
     if (unsafe) escaped.fill(1, index, index + mark.length);
     else if (mark === '$') dollar = index;

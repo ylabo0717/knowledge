@@ -655,6 +655,35 @@ describe('リンクと画像', () => {
     );
   });
 
+  it.each([
+    ['www.example.com/a_b を見る', 'www.example.com/a_b を見る'],
+    ['www.example.com/aを見る', 'www.example.com/aを見る'],
+    [
+      'www.example.com/_next/a です',
+      '[www.example.com/\\_next/a](http://www.example.com/_next/a) です',
+    ],
+    ['www.example.com/a_b_ です', '[www.example.com/a_b](http://www.example.com/a_b)\\_ です'],
+    ['(www.example.com/a)', '([www.example.com/a](http://www.example.com/a))'],
+    ['https://a.example/?x[]=1&y=2 です', 'https://a.example/?x[]=1&y=2 です'],
+    ['[注 https://a.example/_a_/b ]', '\\[注 https://a.example/_a_/b ]'],
+    // 終わりの 2 つの語に _ のあるドメインは、自動のリンクにならない
+    ['https://my_host/_a_/b です', '<https://my_host/_a_/b> です'],
+    // URL に書けない文字の手前までを URL にする
+    ['https://a.example/x>yです', '<https://a.example/x>>yです'],
+  ])(
+    '文字のまま書いた URL は、中に記号があっても同じ文字で公開する: %s',
+    async (text, expected) => {
+      const html = document.createElement('p');
+      html.textContent = text;
+      const markdown = mustConvert(`<h2>題</h2>${html.outerHTML}`);
+      expect(markdown).toBe(`## 題\n\n${expected}`);
+      const { body } = new DOMParser().parseFromString(await published(markdown), 'text/html');
+      expect(body.querySelector('p')?.textContent).toBe(text);
+      expect(body.querySelectorAll('p a')).toHaveLength(1);
+      expect(body.querySelector('p')?.innerHTML).not.toContain('%5C');
+    },
+  );
+
   it('外の画像は、表示できないので説明を文字にしたリンクにする。説明がないもの・data: と file: は落とす', () => {
     expect(
       mustConvert(
