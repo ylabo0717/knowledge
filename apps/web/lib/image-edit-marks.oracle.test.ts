@@ -269,6 +269,7 @@ const taps: [what: string, point: Point, name: string | null][] = [
   ['丸の外で、丸を囲む四角の中。線からは 25 画素', at(658, 468), null],
   ['丸を囲む四角の角の外。線からは 35 画素', at(665, 475), null],
   ['ぼかしの中', at(50, 50), 'ぼかし'],
+  ['ぼかしの外 10 画素', at(90, 50), 'ぼかし'],
   ['ぼかしの外 25 画素', at(105, 50), null],
   ['番号', at(400, 250), '番号'],
   ['文字', at(300, 500), '文字'],
@@ -303,6 +304,7 @@ const blurredTaps: [what: string, point: Point, id: number][] = [
   ['枠の中の、ぼかし', at(325, 225), 1],
   ['ぼかしの上の矢印', at(400, 250), 2],
   ['ぼかしの外の、枠の中', at(200, 300), 0],
+  ['ぼかしのすぐ外の、枠の中', at(292, 250), 0],
 ];
 /** ぼかしの右の縁のそばに、太い矢印の先を置く。矢じりは線の真ん中より広い */
 const besideArrow: ImageEdit[] = [
@@ -314,6 +316,15 @@ const besideArrow: ImageEdit[] = [
     to: at(504, 200),
     bend: null,
   },
+];
+/** 矢印が、ぼかしの右の縁から 20 画素離れている */
+const nearArrow: ImageEdit[] = [
+  { tool: 'blur', area: { x: 300, y: 200, width: 200, height: 100 }, strength: 'normal' },
+  { tool: 'arrow', line: red, from: at(520, 400), to: at(520, 180), bend: null },
+];
+const sideBySide: ImageEdit[] = [
+  { tool: 'arrow', line: red, from: at(500, 400), to: at(500, 180), bend: null },
+  { tool: 'arrow', line: red, from: at(520, 400), to: at(520, 180), bend: null },
 ];
 /** ぼかしをすっかり切り落とす。縁までは 10 画素。余白を足しても出てこない */
 const gone: ImageEdit[] = [
@@ -355,10 +366,10 @@ oracleProperty({
   ],
   law: {
     statement:
-      '押した所の注釈を選ぶ。番号と文字が先で、次に、線の色が付いた所にあるか、線が指の幅の中でいちばん近いか、囲んだ中にある形かぼかし。切り落として見えない線とぼかしと、何もない所では、何も選ばない。',
+      '押した所の注釈を選ぶ。番号と文字が先で、次に、線が指の幅の中（太い線は色の付いた所も）でいちばん近い形、次に、囲んだ中にある形かぼかし、最後に、縁が指の幅の中にあるぼかし。切り落として見えない線とぼかしと、何もない所では、何も選ばない。',
     authority: 'issue #643（矢印・枠・円・番号・文字を選べる。ぼかしを壊さない）',
     limits:
-      '8 枚の画像の、線の近く・囲んだ中・重なり・切り落とした線とぼかし・何もない所の 38 点。指の幅は 22 画素。',
+      '10 枚の画像の、線の近く・囲んだ中・重なり・切り落とした線とぼかし・何もない所の 44 点。指の幅は 22 画素。',
   },
   histories: [
     ...taps.map(([what, point, name]) => ({
@@ -371,6 +382,10 @@ oracleProperty({
     ...blurredTaps.map(([what, point, id]) => ({ what, point, edits: blurred, id })),
     { what: '縁をすべて切り落としたぼかし', point: at(400, 300), edits: covered, id: 0 },
     { what: 'ぼかしの縁のそばの、矢じりの端', point: at(495, 225), edits: besideArrow, id: 1 },
+    { what: '矢印より縁が近い、ぼかしの外', point: at(508, 280), edits: nearArrow, id: 1 },
+    { what: '矢印まで 22 画素の、ぼかしの中', point: at(498, 280), edits: nearArrow, id: 1 },
+    { what: '矢印まで 23 画素の、ぼかしの中', point: at(497, 280), edits: nearArrow, id: 0 },
+    { what: '並んだ矢印の、先に描いた近いほう', point: at(507, 280), edits: sideBySide, id: 0 },
     { what: 'すっかり切り落としたぼかしのそば', point: at(201, 250), edits: gone, id: null },
     {
       what: '切り落としたぼかしがあった所の、余白',

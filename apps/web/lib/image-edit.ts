@@ -951,8 +951,9 @@ function isColored(shape: Shape, point: Point, away: number, visible: View): boo
 }
 
 /**
- * point で選ぶもの。なければ null。切り落として見えなくなった線は数えない。上に重なっている番号と文字が先で、次に、いちばん近い形。
- * 線の色が付いた所を押せば、縁が近いぼかしよりも線を選ぶ。枠と丸とぼかしは、囲んだ中を押しても選べる。同じ近さなら、あとに描いたもの
+ * point で選ぶもの。なければ null。切り落として見えなくなった線は数えない。上に重なっている番号と文字が先で、次に、線が指の幅の中にある形、
+ * 囲んだ中を押した形かぼかし、縁が指の幅の中にあるぼかしの順。どれも、いちばん近いもので、同じ近さなら、あとに描いたもの。
+ * ぼかしは動かせないので、そばの矢印や枠より先に選ぶと、引いても何も動かなくなる
  */
 export function markAt(
   { shapes, labels, visible }: Pick<Picture, 'shapes' | 'labels' | 'visible'>,
@@ -961,12 +962,20 @@ export function markAt(
 ): Picked | null {
   const label = labelAt(labels, point, visible, reach);
   if (label !== null) return label;
-  let found: { mark: Picked; distance: number } | null = null;
+  let found: { mark: Picked; rank: number; distance: number } | null = null;
   for (const shape of shapes) {
     const distance = awayFromShape(shape, point, visible);
     if (distance === null) continue;
-    if (distance > reach && !encloses(shape, point)) continue;
-    if (found === null || distance <= found.distance) found = { mark: shape, distance };
+    const near = distance <= reach;
+    const rank = near && isMark(shape) ? 0 : encloses(shape, point) ? 1 : 2;
+    if (!near && rank === 2) continue;
+    if (
+      found === null ||
+      rank < found.rank ||
+      (rank === found.rank && distance <= found.distance)
+    ) {
+      found = { mark: shape, rank, distance };
+    }
   }
   return found?.mark ?? null;
 }
