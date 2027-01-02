@@ -1222,6 +1222,7 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         uploadQuotaGib: null,
         showProfileEmail: false,
         linkCards: true,
+        linkCardExcludedHosts: [],
       };
       expect(await f.siteSettings.update(first, first, { ...audit, detail: 'x' })).toBe(false);
       expect(await f.siteSettings.get()).toBeNull();
@@ -1235,6 +1236,7 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         uploadQuotaGib: 20,
         showProfileEmail: true,
         linkCards: false,
+        linkCardExcludedHosts: ['b.example', 'a.example'],
       };
       expect(await f.siteSettings.update(second, first, { ...audit, detail: 'b' })).toBe(true);
       expect(await f.siteSettings.get()).toEqual(second);
@@ -1248,6 +1250,7 @@ export function describeUserRepository(name: string, create: () => Promise<UserR
         { ...second, uploadQuotaGib: 10 },
         { ...second, uploadQuotaGib: null },
         { ...second, linkCards: true },
+        { ...second, linkCardExcludedHosts: ['a.example', 'b.example'] },
       ]) {
         expect(await f.siteSettings.update(first, stale, { ...audit, detail: 'x' })).toBe(false);
       }

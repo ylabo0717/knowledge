@@ -263,6 +263,8 @@ export interface SiteSettings {
   showProfileEmail: boolean;
   /** 外のサイトのリンクをカードで見せるか。false の間は、ジョブ処理もリンク先のページを読まない */
   linkCards: boolean;
+  /** カードにしないサイトのホスト（小文字の Punycode）。サブドメインも含む。ジョブ処理は、このサイトにつながない */
+  linkCardExcludedHosts: string[];
 }
 
 /** 全体設定の保存 */

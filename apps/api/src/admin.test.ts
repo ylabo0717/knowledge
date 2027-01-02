@@ -933,6 +933,7 @@ describe('管理（/admin）', () => {
     uploadQuotaGib: null,
     showProfileEmail: false,
     linkCards: true,
+    linkCardExcludedHosts: [],
   };
 
   it('画面とトークンでメールアドレスの公開を切り替える。無効な人のメールアドレスと自己紹介は常に隠す', async () => {
@@ -1042,6 +1043,7 @@ describe('管理（/admin）', () => {
       uploadQuotaGib: null,
       showProfileEmail: false,
       linkCards: true,
+      linkCardExcludedHosts: [],
       base: initialSettings,
     });
     expect(changed.status).toBe(200);
@@ -1052,6 +1054,7 @@ describe('管理（/admin）', () => {
       uploadQuotaGib: null,
       showProfileEmail: false,
       linkCards: true,
+      linkCardExcludedHosts: [],
     });
     expect(await (await s.request('/me', member.cookie)).json()).toMatchObject({
       editorMode: null,
@@ -1066,7 +1069,7 @@ describe('管理（/admin）', () => {
         targetId: null,
         targetUser: null,
         detail:
-          '{"defaultEditorMode":"source","searchParaphrases":[],"fileMaxMib":100,"uploadQuotaGib":null,"showProfileEmail":false,"linkCards":true}',
+          '{"defaultEditorMode":"source","searchParaphrases":[],"fileMaxMib":100,"uploadQuotaGib":null,"showProfileEmail":false,"linkCards":true,"linkCardExcludedHosts":[]}',
       }),
     ]);
   });
@@ -1082,6 +1085,7 @@ describe('管理（/admin）', () => {
       uploadQuotaGib: null,
       showProfileEmail: false,
       linkCards: true,
+      linkCardExcludedHosts: [],
       base: initialSettings,
     });
     expect(await changed.json()).toEqual({
@@ -1091,6 +1095,7 @@ describe('管理（/admin）', () => {
       uploadQuotaGib: null,
       showProfileEmail: false,
       linkCards: true,
+      linkCardExcludedHosts: [],
     });
     const search = await s.request(
       `/search?${new URLSearchParams({ q: 'CSV 先頭の0が消える' })}`,
@@ -1120,6 +1125,7 @@ describe('管理（/admin）', () => {
         uploadQuotaGib: null,
         showProfileEmail: false,
         linkCards: true,
+        linkCardExcludedHosts: [],
         base: initialSettings,
       });
       expect(res.status).toBe(400);
@@ -1133,6 +1139,7 @@ describe('管理（/admin）', () => {
           uploadQuotaGib: null,
           showProfileEmail: false,
           linkCards: true,
+          linkCardExcludedHosts: [],
           base: initialSettings,
         })
       ).status,
@@ -1144,7 +1151,40 @@ describe('管理（/admin）', () => {
       uploadQuotaGib: null,
       showProfileEmail: false,
       linkCards: true,
+      linkCardExcludedHosts: [],
     });
+  });
+
+  it('カードにしないサイトは、URL を貼ってもホストだけにそろえ、重なりを除いて保存する。保存した設定をもとに、続けて変えられる', async () => {
+    const s = setup();
+    const admin = await s.session('admin', 'admin');
+    const change = (linkCardExcludedHosts: unknown, base: object = initialSettings) =>
+      s.request('/admin/settings', admin.cookie, { ...base, linkCardExcludedHosts, base });
+    const saved = await (
+      await change([' https://WWW.Example.com:8080/a?b#c ', 'www.example.com.', '例え.jp'])
+    ).json();
+    expect(saved.linkCardExcludedHosts).toEqual(['www.example.com', 'xn--r8jz45g.jp']);
+    expect((await change([], saved)).status).toBe(200);
+  });
+
+  it('カードにしないサイトは 100 件まで。ホストとして読めないもの、項目の省略は 400（保存しない）', async () => {
+    const s = setup();
+    const admin = await s.session('admin', 'admin');
+    const change = (linkCardExcludedHosts: unknown) =>
+      s.request('/admin/settings', admin.cookie, {
+        ...initialSettings,
+        linkCardExcludedHosts,
+        base: initialSettings,
+      });
+    const hosts = Array.from({ length: 101 }, (_, i) => `${i}.example`);
+    for (const invalid of [undefined, null, 'example.com', [''], ['*.example.com'], hosts]) {
+      expect((await change(invalid)).status).toBe(400);
+    }
+    expect(await (await s.request('/admin/settings', admin.cookie)).json()).toEqual(
+      initialSettings,
+    );
+    // 重なりは件数に入れない
+    expect((await change([...hosts.slice(0, 100), 'https://0.example/'])).status).toBe(200);
   });
 
   describe('ログインの設定', () => {
@@ -1869,6 +1909,7 @@ describe('管理（/admin）', () => {
             uploadQuotaGib: null,
             showProfileEmail: false,
             linkCards: true,
+            linkCardExcludedHosts: [],
             base: initialSettings,
           })
         ).status,
@@ -1888,6 +1929,7 @@ describe('管理（/admin）', () => {
         uploadQuotaGib: null,
         showProfileEmail: false,
         linkCards: true,
+        linkCardExcludedHosts: [],
         base,
       });
     expect((await save(bob.cookie, ['稟議', '決裁'], initialSettings)).status).toBe(200);
@@ -1898,6 +1940,7 @@ describe('管理（/admin）', () => {
       uploadQuotaGib: null,
       showProfileEmail: false,
       linkCards: true,
+      linkCardExcludedHosts: [],
     };
 
     const conflicted = await save(alice.cookie, ['PC', 'パソコン'], initialSettings);
