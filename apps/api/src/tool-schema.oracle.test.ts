@@ -93,7 +93,13 @@ oracleProperty({
   driver: (history, observe) => {
     const full = { $schema: DRAFT, ...caseOf(history)[0] };
     const before = JSON.stringify(full);
-    observe('形', compactSchema(full, history.io));
+    let shape: unknown;
+    try {
+      shape = compactSchema(full, history.io);
+    } catch (error) {
+      shape = error;
+    }
+    observe('形', shape);
     // 元の形は、引数の確かめにも使う
     observe('元の形', JSON.stringify(full) === before);
   },
