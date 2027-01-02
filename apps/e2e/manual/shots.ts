@@ -50,7 +50,7 @@ interface Stage {
     name: string,
     area: Locator,
     act: (camera: Camera) => Promise<void>,
-    margin?: FilmMargin,
+    margin?: typeof FILM_MARGIN,
   ): Promise<void>;
 }
 
@@ -125,13 +125,8 @@ async function mark(page: Page, marks: Locator[]) {
   return boxes;
 }
 
-interface FilmMargin {
-  side: number;
-  top: number;
-}
-
 /** 動く画像の範囲の周りの余白。本文の上に重なって出る案内まで入れる */
-const FILM_MARGIN: FilmMargin = { side: 12, top: 76 };
+const FILM_MARGIN = { side: 12, top: 76 };
 
 /** 動く画像をくり返す回数。横の文を読むじゃまにならないよう、操作の結果を見せた所で止める */
 const FILM_LOOPS = 3;
@@ -166,10 +161,10 @@ async function drawPointer(page: Page, [x, y]: Point, carried?: Buffer) {
   );
 }
 
-type Point = readonly [x: number, y: number];
+export type Point = readonly [x: number, y: number];
 
 /** target の幅と高さに対する割合の所。省くと中央 */
-async function placeIn(target: Locator, [x, y]: Point = [0.5, 0.5]): Promise<Point> {
+export async function placeIn(target: Locator, [x, y]: Point = [0.5, 0.5]): Promise<Point> {
   await target.evaluate(settled);
   const box = await target.boundingBox();
   if (box === null) throw new Error('マウスを動かす先が画面にない');
@@ -184,7 +179,12 @@ const path = (from: Point, to: Point): Point[] =>
   });
 
 /** 動く画像に写す範囲。画面からはみ出す所があると欠けて写るので、撮らずに止める */
-async function filmClip(page: Page, name: string, area: Locator, { side, top }: FilmMargin) {
+async function filmClip(
+  page: Page,
+  name: string,
+  area: Locator,
+  { side, top }: typeof FILM_MARGIN,
+) {
   const box = await area.boundingBox();
   const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
   if (
