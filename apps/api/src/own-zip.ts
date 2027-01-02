@@ -37,9 +37,10 @@ export async function ownZip(
   versions?: ReadonlyMap<string, number>,
 ) {
   const notes = await exportOwnNotes(deps, viewer, selection, versions);
-  return notes === null || notes === 'changed'
-    ? notes
-    : makeZip(logReadErrors(entries(deps, viewer, notes)));
+  if (notes === null || notes === 'changed') return notes;
+  // 応答を始めたあとに失敗すると、途中で切れた ZIP になる
+  const { timeZone } = await siteSettings(deps);
+  return makeZip(logReadErrors(entries(deps, viewer, notes, timeZone)));
 }
 
 function safeName(name: string) {
@@ -97,8 +98,12 @@ async function* logReadErrors<T>(files: AsyncGenerator<T>) {
   }
 }
 
-async function* entries(deps: Deps, viewer: Viewer, notes: AsyncIterable<NoteDraft>) {
-  const { timeZone } = await siteSettings(deps);
+async function* entries(
+  deps: Deps,
+  viewer: Viewer,
+  notes: AsyncIterable<NoteDraft>,
+  timeZone: string,
+) {
   let count = 0;
   function countEntry() {
     if (++count > MAX_FILES) throw new Error(`ZIP の上限 ${MAX_FILES} 件を超えました`);

@@ -74,6 +74,12 @@ function setup() {
   return { deps, viewer, upload, note, download };
 }
 
+it('全体設定を読めなければ、ダウンロードを始めずに失敗にする', async () => {
+  const { deps, viewer } = setup();
+  vi.spyOn(deps.siteSettings, 'get').mockRejectedValue(new Error('DB'));
+  await expect(ownZip(deps, viewer, 'all')).rejects.toThrow('DB');
+});
+
 it('同じ題のノートを別々に展開でき、同名の添付もリンク先と内容が一致する', async () => {
   const { note, upload, download, deps } = setup();
   const a = await upload('資料.txt', 'first');

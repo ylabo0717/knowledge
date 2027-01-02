@@ -66,7 +66,12 @@ export async function todayNote(api: ApiClient, dailyDate: string) {
   return notes[0];
 }
 
-export async function findTodayNote(api: ApiClient, now: Date, timeZone: string): Promise<string> {
+/**
+ * now に「今日のメモ」を開くパス。時間帯は、画面が持つものを使わずに読む。画面のものは、全体設定を読めなかったときは初期値で、
+ * 開いたままのタブでは前の値のことがあり、違う日のメモに書かせる
+ */
+export async function findTodayNote(api: ApiClient, now: Date): Promise<string> {
+  const { timeZone } = await api.me.get();
   const dailyDate = dayIn(now, timeZone);
   const found = await todayNote(api, dailyDate);
   return found ? ownNotesPath({ state: 'all' }, found.id) : newNotePath({ dailyDate });

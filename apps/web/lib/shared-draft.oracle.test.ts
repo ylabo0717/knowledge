@@ -46,6 +46,7 @@ oracleProperty({
     const now = new Date(tomorrow ? '2026-12-21T15:00:00Z' : '2026-12-21T14:59:59Z');
     const api = {
       me: {
+        get: async () => ({ timeZone: 'Asia/Tokyo' }),
         notes: {
           list: async ({ dailyDate, limit }: { dailyDate: string; limit: number }) => {
             if (limit !== 1) throw new Error('取得件数');
@@ -69,7 +70,7 @@ oracleProperty({
       const found = await todayNote(api, tomorrow ? '2026-12-22' : '2026-12-21');
       observe('入口', [
         sharedDraftText(found?.coEditors, jaNoteWords),
-        await findTodayNote(api, now, 'Asia/Tokyo'),
+        await findTodayNote(api, now),
       ]);
     } catch (error) {
       observe('入口', String(error));

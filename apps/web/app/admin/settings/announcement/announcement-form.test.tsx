@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { announcementSettingsInput, timeZones } from '@knowledge/contract';
 import { ORPCError } from '@orpc/client';
 import { Activity, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -14,6 +15,7 @@ vi.mock('../../../../lib/api', () => ({
   browserApi: { announcement: read, admin: { announcement: { update } } },
 }));
 
+import { localTime } from '../../../../lib/site-time';
 import { asksBeforeUnload } from '../../../../lib/testing/asks-before-unload';
 import { SettingsDraft } from '../settings-draft';
 import { AnnouncementForm } from './announcement-form';
@@ -88,6 +90,16 @@ describe('AnnouncementForm', () => {
       expiresAt: '2031-12-25T23:30:00.000Z',
       base: initial,
     });
+  });
+
+  it('受け付けるいちばん遅い終了日時は、どの時間帯に変えても欄に入る', () => {
+    const accepts = (expiresAt: string) =>
+      announcementSettingsInput.safeParse({ message: '点検', expiresAt }).success;
+    expect(accepts('9999-12-31T09:59:00Z')).toBe(true);
+    expect(accepts('9999-12-31T10:00:00Z')).toBe(false);
+    const latest = new Date('9999-12-31T09:59:00Z');
+    expect(timeZones().filter((zone) => localTime(latest, zone) > '9999-12-31T23:59')).toEqual([]);
+    expect(timeZones().filter((zone) => localTime(latest, zone).length !== 16)).toEqual([]);
   });
 
   it.each(['0202-01-02T09:00', '9999-12-31T23:59'])(

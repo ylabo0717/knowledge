@@ -10,8 +10,8 @@ import {
 } from 'next-intl';
 import { type ReactNode, useEffect, useMemo } from 'react';
 
-/** 外枠を読み直した時間帯。1 つのページに何度も使う（一覧の行ごと）ので、そのうちの 1 つだけが読み直す */
-let refreshedFor: string | undefined;
+/** 外枠の読み直しを頼んだか。1 つのページに何度も使う（一覧の行ごと）ので、一度に出したうちの 1 つだけが頼む */
+let asked = false;
 
 /**
  * 外側の ClientMessages が渡した文言に、messages を足す。同じ文言を画面の HTML に 2 回入れないよう、足す分だけを受け取る。
@@ -32,10 +32,13 @@ export function AddedMessages({
   const { refresh } = useRouter();
   const changed = useTimeZone() !== timeZone;
   useEffect(() => {
-    if (!changed || refreshedFor === timeZone) return;
-    refreshedFor = timeZone;
+    if (!changed || asked) return;
+    asked = true;
+    queueMicrotask(() => {
+      asked = false;
+    });
     refresh();
-  }, [changed, timeZone, refresh]);
+  }, [changed, refresh]);
   return (
     <NextIntlClientProvider locale={useLocale()} messages={all} timeZone={timeZone}>
       {children}

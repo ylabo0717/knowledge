@@ -17,16 +17,13 @@ import { actionLink, ownNotesShortcut, textLink } from './styles';
  * あるノートへ移るときは作り直させない。作り直すと、いまの書く画面が空になり、戻って打つと別のノートができる。
  * 行き先は押すたびにここで調べる。TODAY_NOTE_PATH に移ると、ルーターが前に開いたときの行き先を持っていて、書き始めたあとも新しいノートを開く
  */
-export function useTodayNoteMove() {
-  const { timeZone } = useNoteWords();
-  return {
-    refusal: 'today' as const,
-    onLeave: (to: string) => {
-      if (isNewNotePath(to)) newNoteMove.onLeave();
-    },
-    destination: (clickedAt: Date) => findTodayNote(browserApi, clickedAt, timeZone),
-  };
-}
+export const todayNoteMove = {
+  refusal: 'today' as const,
+  onLeave: (to: string) => {
+    if (isNewNotePath(to)) newNoteMove.onLeave();
+  },
+  destination: (clickedAt: Date) => findTodayNote(browserApi, clickedAt),
+};
 
 function watchDay(timeZone: string, change: () => void) {
   let timer: ReturnType<typeof setTimeout>;
@@ -94,10 +91,14 @@ export function TodayDate() {
 /** 自分のノートの絞り込みの上に置く「今日のメモ」 */
 export function TodayNoteLink({ children }: { children: ReactNode }) {
   const { shared, content, words } = useTodayPreview();
-  const move = useTodayNoteMove();
   return (
     <div className="grid min-w-0">
-      <SettledLink href={TODAY_NOTE_PATH} prefetch={false} className={ownNotesShortcut} {...move}>
+      <SettledLink
+        href={TODAY_NOTE_PATH}
+        prefetch={false}
+        className={ownNotesShortcut}
+        {...todayNoteMove}
+      >
         <CalendarIcon />
         <span>
           {children} {content}

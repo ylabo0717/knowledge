@@ -226,9 +226,10 @@ describe('未完了タスクの画面のパス（openTasksPath）', () => {
 });
 
 /** 指定した日のメモと、日付を題にした通常のノートがある */
-const apiWith = (day: string) =>
+const apiWith = (day: string, timeZone = TOKYO) =>
   ({
     me: {
+      get: async () => ({ timeZone }),
       notes: {
         list: async (query: { title?: string; dailyDate?: string }) => ({
           notes: query.title
@@ -244,16 +245,29 @@ const apiWith = (day: string) =>
 describe('今日のメモを開くパス（findTodayNote）', () => {
   it('今日のメモを改題しても日付を題にした通常のノートと取り違えず、一覧の右で開く', async () => {
     const api = apiWith('2026-12-22');
-    expect(await findTodayNote(api, new Date('2026-12-22T01:00:00Z'), TOKYO)).toBe('/me/notes/n1');
+    expect(await findTodayNote(api, new Date('2026-12-22T01:00:00Z'))).toBe('/me/notes/n1');
   });
 
   it('なければ、今日の日付を題に入れた新しいノートを開く。日付は日本時間で変わる', async () => {
     const api = apiWith('2026-12-20');
-    expect(await findTodayNote(api, new Date('2026-12-21T14:59:59Z'), TOKYO)).toBe(
+    expect(await findTodayNote(api, new Date('2026-12-21T14:59:59Z'))).toBe(
       '/notes/new?dailyDate=2026-12-21',
     );
-    expect(await findTodayNote(api, new Date('2026-12-21T15:00:00Z'), TOKYO)).toBe(
+    expect(await findTodayNote(api, new Date('2026-12-21T15:00:00Z'))).toBe(
       '/notes/new?dailyDate=2026-12-22',
     );
+  });
+
+  it('今日は、押したときの全体設定の時間帯で決める', async () => {
+    const api = apiWith('2026-12-20', 'America/New_York');
+    expect(await findTodayNote(api, new Date('2026-12-21T15:00:00Z'))).toBe(
+      '/notes/new?dailyDate=2026-12-21',
+    );
+  });
+
+  it('時間帯を読めなければ、ほかの時間帯の日のメモを開かずに失敗にする', async () => {
+    const api = apiWith('2026-12-20');
+    api.me.get = (() => Promise.reject(new Error('503'))) as never;
+    await expect(findTodayNote(api, new Date('2026-12-21T15:00:00Z'))).rejects.toThrow('503');
   });
 });

@@ -2596,11 +2596,11 @@ export const embeddingCheckResult = z.object({
 /** お知らせの文の長さの上限。画面の隅に出すので、短く書く */
 export const ANNOUNCEMENT_MAX_LENGTH = 500;
 
-/** 掲載終了は分単位。省略した場合は期限なし。どの時間帯でも 4 桁の年で表せる範囲に限る */
+/** 掲載終了は分単位。省略した場合は期限なし。いちばん東の時間帯（UTC+14）でも 4 桁の年で表せる範囲に限る */
 const announcementEnd = dateTimeInput
   .refine(
     (value) =>
-      Date.parse(value) % 60000 === 0 && Date.parse(value) < Date.parse('9999-12-31T15:00:00Z'),
+      Date.parse(value) % 60000 === 0 && Date.parse(value) < Date.parse('9999-12-31T10:00:00Z'),
     '終了日時を分単位で指定してください',
   )
   .optional();
