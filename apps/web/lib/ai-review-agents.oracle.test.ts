@@ -201,7 +201,20 @@ const ANSWERS: Record<string, { answer: unknown; sent: unknown }> = {
 
 oracleProperty({
   id: 'ai-review-answer',
-  owns: ['public/ai-review/agents.mjs#AGENTS'],
+  // 変異検査は、ここに挙げた関数だけを調べる
+  owns: [
+    'public/ai-review/agents.mjs#read',
+    'public/ai-review/agents.mjs#reviewed',
+    'public/ai-review/agents.mjs#itemOf',
+    'public/ai-review/agents.mjs#isText',
+    'public/ai-review/agents.mjs#note',
+    'public/ai-review/agents.mjs#cut',
+    'public/ai-review/agents.mjs#unguarded',
+    'public/ai-review/agents.mjs#eventsIn',
+    'public/ai-review/agents.mjs#jsonIn',
+    'public/ai-review/agents.mjs#parse',
+    'public/ai-review/agents.mjs#AGENTS',
+  ],
   law: {
     statement:
       'どの CLI の、どんな答えも、API が受け取る形の結果にする。形の違うものが 1 件でもあれば「指摘なし」や一部だけの結果にせず、読めなかったとする。置き換える文は切り詰めず、置き換えられない案は指摘として残す。',
@@ -394,7 +407,7 @@ const FAILURES: Record<
 
 oracleProperty({
   id: 'ai-review-failure',
-  owns: ['public/ai-review/agents.mjs#AGENTS'],
+  owns: ['public/ai-review/agents.mjs#read', 'public/ai-review/agents.mjs#AGENTS'],
   law: {
     statement:
       'CLI の失敗を、書き手が次にすることの分かる種類に分ける。見分けられないものは「失敗」にし、ログイン切れや上限と偽らない。失敗を「指摘なし」にしない。',
