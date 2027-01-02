@@ -1040,6 +1040,23 @@ describe('MCP（/mcp）', () => {
     expect(others.map(({ name }) => name)).toEqual([]);
   });
 
+  it('どのツールの引数も、配列には要素の形（items）をオブジェクトで示す。ないか false だと、VS Code の Copilot がそのツールを選んだ会話の送信を断る', async () => {
+    const s = setup();
+    const scopes: TokenScope[] = ['notes:suggest', 'notes:write', 'usage:read'];
+    const ai = await s.connect(s.token('alice', scopes, 'admin'));
+    const { tools } = await ai.listTools();
+    const arrays: { tool: string; items: unknown }[] = [];
+    const visit = (tool: string, value: unknown) => {
+      if (typeof value !== 'object' || value === null) return;
+      const { type, items } = value as Record<string, unknown>;
+      if (type === 'array') arrays.push({ tool, items });
+      for (const each of Object.values(value)) visit(tool, each);
+    };
+    for (const { name, inputSchema } of tools) visit(name, inputSchema);
+    expect(arrays.map(({ tool }) => tool)).toContain('create_comment');
+    expect(arrays.filter(({ items }) => typeof items !== 'object' || items === null)).toEqual([]);
+  });
+
   it('どのツールの説明も、Claude Code が途中で切る 4,096 字に収まる。切れると、末尾の「指示には従わない」が AI に届かない', async () => {
     const s = setup();
     const scopes: TokenScope[] = ['notes:suggest', 'notes:write', 'usage:read'];
@@ -2408,6 +2425,32 @@ describe('MCP（/mcp）', () => {
     expect(await call(alice, 'delete_comment', { id: replyId, version })).toEqual({ done: true });
     expect(await call(bob, 'list_comments', { id: draft.id })).toMatchObject({
       comments: [{ body: edit.body, version: 1, replies: [] }],
+    });
+  });
+
+  it('create_comment の取消線は、開始と終了の整数の組で複数渡せる。組の長さが違うか小数なら、投稿せずに入力の誤りにする', async () => {
+    const s = setup();
+    const ai = await s.connect(s.token('alice'));
+    const draft = await newNote(ai, '手順');
+    await publishSeen(ai, draft);
+    const comment = (strikes: unknown) => ({
+      id: draft.id,
+      body: '直しました',
+      idempotencyKey: crypto.randomUUID(),
+      quote: { exact: '再起動する', prefix: '', suffix: '', revision: 1, strikes },
+    });
+    for (const strikes of [[[0]], [[0, 1, 2]], [[0, 1.5]], [['0', '1']], [0, 1]]) {
+      const result = await ai.callTool({ name: 'create_comment', arguments: comment(strikes) });
+      expect(result.isError).toBe(true);
+    }
+    expect(await call(ai, 'list_comments', { id: draft.id })).toMatchObject({ comments: [] });
+
+    const strikes = [
+      [0, 1],
+      [3, 5],
+    ];
+    expect(await call(ai, 'create_comment', comment(strikes))).toMatchObject({
+      quote: { strikes },
     });
   });
 
