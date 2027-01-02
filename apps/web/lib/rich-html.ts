@@ -19,6 +19,9 @@ const HIDING = /(?:^|;)\s*(?:display:\s*none|visibility:\s*hidden|mso-hide:\s*al
 
 const HEADINGS = 'h1,h2,h3,h4,h5,h6';
 
+/** 行の中のコードになる要素 */
+const CODES = 'code,kbd,samp,tt,var';
+
 /** 要素の style の宣言。1 つの正規表現で全体を読むと、長い style で手間が長さの 2 乗になるので、分けてから調べる */
 const declarations = (element: Element) => (element.getAttribute('style') ?? '').split(';');
 
@@ -80,7 +83,7 @@ function restoreSources(body: HTMLElement): void {
   }
   // Markdown の木に変える道具は、隣り合う数式とコードを 1 つにまとめるので、空白で離す
   const between = document.createRange();
-  const inline = [...body.querySelectorAll('tex-math, :is(code, kbd, samp, tt, var):not(pre *)')];
+  const inline = [...body.querySelectorAll(`tex-math,:is(${CODES}):not(pre *)`)];
   inline.forEach((node, index) => {
     const next = inline[index + 1];
     if (next === undefined || ![node, next].some((one) => one.localName === 'tex-math')) return;
@@ -211,7 +214,7 @@ function restoreSpanStyles(body: HTMLElement): void {
 function literalOf(text: Text, root: Element): ChildNode {
   let outer: ChildNode = text;
   for (let up = text.parentElement; up && up !== root; up = up.parentElement) {
-    if (up.matches('tex-math,code,kbd,samp,tt,var')) outer = up;
+    if (up.matches(`tex-math,${CODES}`)) outer = up;
   }
   return outer;
 }
