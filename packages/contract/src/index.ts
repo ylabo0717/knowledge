@@ -1341,6 +1341,8 @@ export const readerSuggestion = editSuggestion
 export const PEER_REVIEWERS_MAX = 10;
 /** 1 つのノートで頼んでおける、取り消していない確認の数。中核の PEER_REVIEWS_MAX と同じ */
 export const PEER_REVIEWS_MAX = 100;
+/** 頼まれた人の一覧で返す、確認済みの依頼の数。中核の CONFIRMED_PEER_REVIEWS_LISTED と同じ */
+export const CONFIRMED_PEER_REVIEWS_LISTED = 100;
 /** 確認を頼むときに添える依頼文の長さの上限 */
 export const PEER_REVIEW_MESSAGE_MAX_LENGTH = 1000;
 /** 原稿に返す案の、選んだ文・直した文と、コメントの長さの上限。段落をまたぐ文も選べるので、修正提案（SUGGESTION_TEXT_MAX_LENGTH）より長い */
@@ -6925,8 +6927,7 @@ export const contract = {
         method: 'GET',
         path: '/peer-reviews',
         summary: '自分が頼まれた原稿の確認の一覧',
-        description:
-          '自分が頼まれて、いま読める依頼を、頼まれた日時の新しい順にすべて返す。取り消された依頼、ゴミ箱のノートと、持ち主が代わったノートの依頼は返さない',
+        description: `自分が頼まれて、いま読める依頼を返す。まだ確認済みにしていないものをすべて、続けて確認済みのものを ${CONFIRMED_PEER_REVIEWS_LISTED} 件まで、それぞれ頼まれた日時の新しい順に並べる。取り消された依頼、ゴミ箱のノートと、持ち主が代わったノートの依頼は返さない`,
         tags: ['suggestions'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

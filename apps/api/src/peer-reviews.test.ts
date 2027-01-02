@@ -309,6 +309,20 @@ describe('原稿の確認を頼む（/api/v1/notes/{id}/peer-reviews）', () => 
     }
   });
 
+  it('頼まれた人の一覧は、確認を待っている依頼を、あとで頼まれた確認済みの依頼より先に返す', async () => {
+    const { user, note, received, confirm } = setup();
+    const bob = await user('bob');
+    const n = await note(BODY);
+    const waiting = await n.askOne('bob');
+    await n.write({ markdown: '直した本文' });
+    const confirmed = await n.askOne('bob');
+    await confirm(bob.session, confirmed);
+    expect(await received(bob.session)).toMatchObject([
+      { id: waiting, state: { kind: 'requested' } },
+      { id: confirmed, state: { kind: 'confirmed' } },
+    ]);
+  });
+
   it('頼む前に下書きが変わっていたら、だれにも頼まずに 409 で、いまの下書きを添える。version がなければ 428', async () => {
     const { user, note, received, send } = setup();
     const bob = await user('bob');

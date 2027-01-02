@@ -26,6 +26,8 @@ export * from './domain/notification.js';
 export * from './domain/operation-request.js';
 export * from './domain/paraphrase.js';
 export {
+  CONFIRMED_PEER_REVIEWS_LISTED,
+  canReadPeerReview,
   PEER_REVIEWS_MAX,
   type PeerReview,
   type PeerReviewAccess,

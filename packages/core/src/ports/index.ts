@@ -1843,7 +1843,7 @@ export interface LockedPeerReview extends ExistingSuggestions {
 /**
  * 原稿の確認の依頼。ID の形が正しくなければ、ない依頼として扱う。原稿は足すだけで、書き換えない。
  * 書き込みはどれも、ノートの行、依頼の行の順にロックする（修正提案と同じ）ので、同じノートの書き込みは 1 件ずつ進む。
- * 依頼を見せてよいかは中核が決めるので、読む口はどれも、消えていない依頼をそのまま返す
+ * 依頼を見せてよいかは中核が決めるので、読む口は、listReceived のほかは、読めない依頼もそのまま返す
  */
 export interface PeerReviewRepository {
   /**
@@ -1885,8 +1885,13 @@ export interface PeerReviewRepository {
     ownerId: string,
     limit: number,
   ): Promise<{ review: PeerReview; changed: boolean }[]>;
-  /** reviewerId の人が頼まれて、取り消されていない依頼を、頼まれた日時の新しい順（同じなら ID の大きい順）に。noteId を渡すと、そのノートのものだけ */
-  listReceived(reviewerId: string, noteId: string | null): Promise<ReceivedPeerReview[]>;
+  /**
+   * reviewerId の人が頼まれて、いま読める（canReadPeerReview）依頼を、確認を待っているものをすべて、続けて確認済みのものを confirmedLimit 件まで。
+   * それぞれ頼まれた日時の新しい順（同じなら ID の大きい順）。読めないものは、件数に入れると読めるものを押し出すので、ここでも除く
+   */
+  listReceived(reviewerId: string, confirmedLimit: number): Promise<ReceivedPeerReview[]>;
+  /** reviewerId の人がこのノートで頼まれて、取り消されていない依頼のすべてを、頼まれた日時の新しい順（同じなら ID の大きい順）に */
+  listReceivedInNote(reviewerId: string, noteId: string): Promise<ReceivedPeerReview[]>;
   /** reviewerId の人が頼まれて、取り消されていない依頼のうち、原稿を読む人にこのファイルを見せるもの */
   listSharing(
     attachmentId: string,

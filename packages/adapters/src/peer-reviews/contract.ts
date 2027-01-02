@@ -106,6 +106,16 @@ export function describePeerReviewRepository(
       };
       const settle = (review: Pick<PeerReview, 'noteId' | 'id'>, state: PeerReviewState) =>
         repository.settle<{ kind: string }>(review.noteId, review.id, () => ({ state }));
+      const confirm = (review: PeerReview, minute = 8) =>
+        settle(review, { kind: 'confirmed', at: at(minute) });
+      const trash = (id: string) =>
+        notes.changeAccess(id, () => ({
+          kind: 'write',
+          change: {
+            ...{ visibility: 'private', readerIds: [], coEditorIds: [], at: at(3) },
+            ...{ trash: { deletedAt: at(3), purgeAfter: at(4) }, share: null, events: [] },
+          },
+        }));
       const cancel = (review: PeerReview, minute = 9) =>
         settle(review, { kind: 'canceled', at: at(minute), confirmedAt: null });
       /** このノートの依頼のイベントのうち、まだ配っていないもの */
@@ -140,7 +150,7 @@ export function describePeerReviewRepository(
       };
       return {
         ...{ ...fixture, suggestions, ownerId, alice, bob, noteId, newNote, edit, requests },
-        ...{ ask, askOne, settle, cancel, events, comment, send },
+        ...{ ask, askOne, settle, confirm, trash, cancel, events, comment, send },
       };
     };
     const REMARK = { kind: 'remark', original: null, replacement: null } as const;
@@ -429,16 +439,10 @@ export function describePeerReviewRepository(
         const review = await s.askOne(s.alice);
         const note = { ownerId: s.ownerId, deletedAt: null };
         expect(await s.repository.find(review.id)).toEqual({ review, note });
-        await s.notes.changeAccess(s.noteId, () => ({
-          kind: 'write',
-          change: {
-            ...{ visibility: 'private', readerIds: [], coEditorIds: [], at: at(3) },
-            ...{ trash: { deletedAt: at(3), purgeAfter: at(4) }, share: null, events: [] },
-          },
-        }));
+        await s.trash(s.noteId);
         const trashed = { review, note: { ...note, deletedAt: at(3) } };
         expect(await s.repository.find(review.id)).toEqual(trashed);
-        expect(await s.repository.listReceived(s.alice, null)).toEqual([
+        expect(await s.repository.listReceivedInNote(s.alice, s.noteId)).toEqual([
           { ...trashed, title: TITLE },
         ]);
       });
@@ -487,12 +491,48 @@ export function describePeerReviewRepository(
         // いまの下書きの題は見せない
         await s.edit({ title: 'まだ見せていない題' });
         const note = { ownerId: s.ownerId, deletedAt: null };
-        expect(await s.repository.listReceived(s.alice, null)).toEqual([
+        expect(await s.repository.listReceived(s.alice, 10)).toEqual([
           { review: latest, note, title: '次の題' },
           { review: old, note, title: TITLE },
         ]);
-        expect(ids(await s.repository.listReceived(s.alice, s.noteId))).toEqual([old.id]);
-        expect(await s.repository.listReceived(s.ownerId, null)).toEqual([]);
+        expect(ids(await s.repository.listReceivedInNote(s.alice, s.noteId))).toEqual([old.id]);
+        expect(await s.repository.listReceivedInNote(s.alice, 'x')).toEqual([]);
+        expect(await s.repository.listReceived(s.ownerId, 10)).toEqual([]);
+      });
+
+      it('頼まれた人の一覧は、確認を待つものをすべて、続けて確認済みのものを決めた件数まで返す。ゴミ箱のノートと、いまの持ち主が頼んだのでないものは、件数に入れない', async () => {
+        const s = await setup();
+        const confirmedAt = async (minute: number, over: Parameters<typeof s.askOne>[1] = {}) => {
+          const review = await s.askOne(s.alice, { version: minute, minute, ...over });
+          await s.confirm(review);
+          return review;
+        };
+        const waiting = [await s.askOne(s.alice, { version: 1, minute: 1 })];
+        const done = [await confirmedAt(2), await confirmedAt(3), await confirmedAt(4)];
+        waiting.push(await s.askOne(s.alice, { version: 5, minute: 5 }));
+        // ほかの人の、確認済みのもの
+        await s.confirm(await s.askOne(s.bob, { version: 6, minute: 6 }));
+        const trashed = await s.newNote();
+        await confirmedAt(6, { to: trashed });
+        await s.askOne(s.alice, { to: trashed });
+        await s.trash(trashed);
+        const before = await confirmedAt(7, { by: s.bob });
+        const beforeWaiting = await s.askOne(s.alice, { version: 8, minute: 8, by: s.bob });
+
+        const list = async (confirmed: number) =>
+          ids(await s.repository.listReceived(s.alice, confirmed));
+        const [first, second] = [ids(waiting.toReversed()), ids(done.toReversed())];
+        expect(await list(2)).toEqual([...first, ...second.slice(0, 2)]);
+        expect(await list(10)).toEqual([...first, ...second]);
+        expect(await list(0)).toEqual(first);
+        // 1 つのノートのものは、どの状態でもすべて、頼まれた日時の新しい順
+        expect(ids(await s.repository.listReceivedInNote(s.alice, s.noteId))).toEqual(
+          ids(
+            [beforeWaiting, before, waiting[1], ...done.toReversed(), waiting[0]].flatMap(
+              (r) => r ?? [],
+            ),
+          ),
+        );
       });
     });
 
@@ -623,8 +663,8 @@ export function describePeerReviewRepository(
       expect(await s.repository.find(gone.id)).toBeNull();
       expect(await s.repository.findManuscript(gone.manuscriptId)).toBeNull();
       expect(await s.repository.usedAttachmentIds([attachmentId])).toEqual([]);
-      expect(ids(await s.repository.listReceived(s.alice, null))).toEqual([kept.id]);
-      expect(ids(await s.repository.listReceived(s.bob, null))).toEqual([]);
+      expect(ids(await s.repository.listReceived(s.alice, 10))).toEqual([kept.id]);
+      expect(ids(await s.repository.listReceived(s.bob, 10))).toEqual([]);
     });
   });
 }

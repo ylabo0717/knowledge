@@ -7,6 +7,7 @@ import {
   type Viewer,
 } from '../domain/note.js';
 import {
+  CONFIRMED_PEER_REVIEWS_LISTED,
   canceled,
   canReadPeerReview,
   confirmed,
@@ -265,12 +266,13 @@ async function manuscriptOf(
   return manuscript;
 }
 
-/** 自分が頼まれた確認の一覧（GET /peer-reviews）。頼まれた日時の新しい順。読めなくなったものは入れない */
+/** 自分が頼まれた確認の一覧（GET /peer-reviews）。確認を待っているものをすべて、続けて確認済みのものを、それぞれ頼まれた日時の新しい順に。読めなくなったものは入れない */
 export async function listReceivedPeerReviews(
   { peerReviews }: Pick<PeerReviewDeps, 'peerReviews'>,
   viewer: Viewer,
 ): Promise<ReceivedPeerReview[]> {
-  return (await peerReviews.listReceived(viewer.userId, null)).filter(isReadable(viewer));
+  const received = await peerReviews.listReceived(viewer.userId, CONFIRMED_PEER_REVIEWS_LISTED);
+  return received.filter(isReadable(viewer));
 }
 
 /** 頼まれた人に見せる原稿 */
@@ -295,7 +297,7 @@ export async function readPeerReview(
   const sender = { kind: 'peer', reviewId: review.id } as const;
   const [manuscript, received, open, closed] = await Promise.all([
     manuscriptOf(deps, review),
-    deps.peerReviews.listReceived(viewer.userId, noteId),
+    deps.peerReviews.listReceivedInNote(viewer.userId, noteId),
     deps.suggestions.listOpen(noteId, sender),
     deps.suggestions.listClosed(noteId, sender, CLOSED_SUGGESTIONS_LISTED),
   ]);

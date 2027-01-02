@@ -243,7 +243,14 @@ function world(
             changed: frozen?.title !== current.title || frozen.body !== current.body,
           };
         }),
-    listReceived: async (userId) => received(userId),
+    // 見せてはいけない依頼も混ぜて返し、中核が確かめ直すのを調べる
+    listReceived: async (userId, confirmedLimit) => {
+      const all = received(userId);
+      const waiting = all.filter(({ review }) => review.state.kind === 'requested');
+      const done = all.filter(({ review }) => review.state.kind === 'confirmed');
+      return [...waiting, ...done.slice(0, confirmedLimit)];
+    },
+    listReceivedInNote: async (userId) => received(userId),
     listSharing: async (attachmentId, userId) =>
       received(userId).filter(({ review }) =>
         shared.get(review.manuscriptId)?.includes(attachmentId),
@@ -490,6 +497,8 @@ oracleProperty({
         if (situation === 'ゴミ箱' || handed) return said([]);
         if (who === '同じ原稿を頼まれたほかの人') return said(['p-2 題5']);
         if (!asked) return said([]);
+        // 確認を待っているものが先
+        if (situation === '確認済み') return said(['p-0 題4', 'p-1 題5']);
         return said(reads ? ['p-1 題5', 'p-0 題4'] : ['p-0 題4']);
       }
       case '原稿を読む':
@@ -665,6 +674,68 @@ oracleProperty({
       law: '頼まれた本人だけが、頼んだときの原稿だけを読む',
       corrupt: (trace) =>
         trace.map((o) => ({ ...o, value: { ...(o.value as object), leaked: true } })),
+    },
+  ],
+});
+
+/* ---------- 頼まれた人の一覧の長さ ---------- */
+
+oracleProperty({
+  id: 'peer-review-received',
+  owns: [
+    'src/usecases/peer-reviews.ts#listReceivedPeerReviews',
+    'src/usecases/peer-reviews.ts#readPeerReview',
+  ],
+  law: {
+    statement:
+      '頼まれた人の一覧には、確認を待っている依頼がいくつあってもすべて、先に出る。確認済みの依頼は、続けて 100 件まで出す。原稿と一緒に見せる、同じノートのほかの依頼は、確認済みでもすべて出る。',
+    authority: 'issue #235 と、閉じた修正提案の一覧（CLOSED_SUGGESTIONS_LISTED）と同じ決まり',
+    limits:
+      '並び順と、読めない依頼を件数に入れないことは、保存先の共通テスト（packages/adapters）で確かめる。',
+  },
+  histories: [0, 1, 99, 100, 101].flatMap((waiting) =>
+    [0, 1, 99, 100, 101].map((done) => ({ waiting, done })),
+  ),
+  label: ({ waiting, done }) => `確認待ち${waiting}件と確認済み${done}件`,
+  model: ({ waiting, done }) => ({
+    listed: { waiting, done: Math.min(done, 100), waitingFirst: true },
+    others: waiting + done === 0 ? null : waiting + done - 1,
+  }),
+  driver: async ({ waiting, done }, observe) => {
+    const confirmed: PeerReviewState = { kind: 'confirmed', at: EARLIER };
+    const w = world({}, [
+      ...Array.from({ length: done }, (_, i) => reviewBy(`d-${i}`, { state: confirmed })),
+      ...Array.from({ length: waiting }, (_, i) => reviewBy(`w-${i}`)),
+    ]);
+    try {
+      const kinds = (await listReceivedPeerReviews(w.deps, reviewer)).map(
+        ({ review }) => review.state.kind,
+      );
+      const count = (kind: string) => kinds.filter((each) => each === kind).length;
+      const id = w.reviews[0]?.id ?? 'ない';
+      observe('結果', {
+        listed: {
+          ...{ waiting: count('requested'), done: count('confirmed') },
+          waitingFirst: !kinds.slice(0, count('requested')).includes('confirmed'),
+        },
+        others: (await readPeerReview(w.deps, reviewer, id))?.others.length ?? null,
+      });
+    } catch (error) {
+      observe('結果', String(error));
+    }
+  },
+  check: (_, trace, expected) =>
+    differs('結果', '待っている依頼はすべて出る', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '待っている依頼まで 100 件で切る',
+      history: { enumerated: '確認待ち101件と確認済み0件' },
+      law: '待っている依頼はすべて出る',
+      corrupt: (trace) =>
+        trace.map((o) => ({
+          ...o,
+          value: { ...(o.value as object), listed: { waiting: 100, done: 0, waitingFirst: true } },
+        })),
     },
   ],
 });

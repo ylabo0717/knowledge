@@ -21,6 +21,7 @@ import {
   eq,
   getTableColumns,
   inArray,
+  isNotNull,
   isNull,
   ne,
   or,
@@ -94,6 +95,10 @@ function toReview({ row, manuscript: { noteId, version }, owner, reviewer }: Row
 }
 
 const toInNote = (row: Row): PeerReviewInNote => ({ review: toReview(row), note: row.note });
+const toReceived = (row: Row): ReceivedPeerReview => ({
+  ...toInNote(row),
+  title: row.manuscript.title,
+});
 
 /**
  * 原稿の確認の依頼の保存。依頼のモジュールが持つテーブル（peer_review_manuscripts・peer_review_attachments・peer_reviews）を読み書きし、
@@ -224,12 +229,35 @@ export class PostgresPeerReviewRepository implements PeerReviewRepository {
     }));
   }
 
-  async listReceived(reviewerId: string, noteId: string | null): Promise<ReceivedPeerReview[]> {
+  async listReceived(reviewerId: string, confirmedLimit: number): Promise<ReceivedPeerReview[]> {
+    // 中核の canReadPeerReview と同じ条件
+    const readable = and(
+      receivedBy(reviewerId),
+      isNull(notes.deletedAt),
+      eq(notes.ownerId, peerReviews.ownerId),
+    );
+    const confirmed = this.db
+      .select({ id: peerReviews.id })
+      .from(peerReviews)
+      .innerJoin(peerReviewManuscripts, eq(peerReviewManuscripts.id, peerReviews.manuscriptId))
+      .innerJoin(notes, eq(notes.id, peerReviewManuscripts.noteId))
+      .where(and(readable, isNotNull(peerReviews.confirmedAt)))
+      .orderBy(...newest)
+      .limit(confirmedLimit);
+    // 2 回に分けて読むと、間に確認済みになった依頼が、両方に出るかどちらにも出ない
     const rows = await select(
       this.db,
-      and(receivedBy(reviewerId), noteId === null ? undefined : inNote(noteId)),
-    ).orderBy(...newest);
-    return rows.map((row) => ({ ...toInNote(row), title: row.manuscript.title }));
+      and(readable, or(isNull(peerReviews.confirmedAt), inArray(peerReviews.id, confirmed))),
+    ).orderBy(sql`${peerReviews.confirmedAt} is not null`, ...newest);
+    return rows.map(toReceived);
+  }
+
+  async listReceivedInNote(reviewerId: string, noteId: string): Promise<ReceivedPeerReview[]> {
+    if (!isUuid(noteId)) return [];
+    const rows = await select(this.db, and(receivedBy(reviewerId), inNote(noteId))).orderBy(
+      ...newest,
+    );
+    return rows.map(toReceived);
   }
 
   async listSharing(

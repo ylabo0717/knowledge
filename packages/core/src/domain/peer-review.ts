@@ -42,6 +42,9 @@ export interface ReviewManuscript {
 /** 1 つのノートで、取り消していない依頼の数。書き手の一覧は全部をまとめて返すので、際限なく増やさない */
 export const PEER_REVIEWS_MAX = 100;
 
+/** 頼まれた人の一覧で返す、確認済みの依頼の数。一覧は全部をまとめて返すので、済んだものを際限なく並べない */
+export const CONFIRMED_PEER_REVIEWS_LISTED = 100;
+
 /** 依頼を見せてよいかを決める、いまのノート */
 type NoteNow = Pick<NoteDraft, 'ownerId' | 'deletedAt'>;
 

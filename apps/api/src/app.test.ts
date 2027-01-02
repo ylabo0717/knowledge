@@ -270,6 +270,7 @@ describe('API', () => {
       findManuscript: untouched,
       listForNote: untouched,
       listReceived: untouched,
+      listReceivedInNote: untouched,
       listSharing: untouched,
       usedAttachmentIds: untouched,
       removeAll: untouched,

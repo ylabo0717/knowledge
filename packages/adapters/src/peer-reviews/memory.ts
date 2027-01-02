@@ -1,4 +1,5 @@
 import {
+  canReadPeerReview,
   type DomainEvent,
   type LockedPeerReview,
   type NewPeerReviews,
@@ -133,19 +134,29 @@ export class MemoryPeerReviewRepository implements PeerReviewRepository {
       }));
   }
 
-  async listReceived(reviewerId: string, noteId: string | null): Promise<ReceivedPeerReview[]> {
+  async listReceived(reviewerId: string, confirmedLimit: number): Promise<ReceivedPeerReview[]> {
+    const readable = this.listed(({ note, review }) =>
+      canReadPeerReview(note, review, { userId: reviewerId }),
+    );
+    const inState = (kind: PeerReviewState['kind']) =>
+      readable.filter(({ review }) => review.state.kind === kind);
+    return [...inState('requested'), ...inState('confirmed').slice(0, confirmedLimit)];
+  }
+
+  async listReceivedInNote(reviewerId: string, noteId: string): Promise<ReceivedPeerReview[]> {
     return this.listed(
       (each) =>
-        isActive(each) &&
-        each.review.reviewer.id === reviewerId &&
-        (noteId === null || each.review.noteId === noteId),
+        isActive(each) && each.review.reviewer.id === reviewerId && each.review.noteId === noteId,
     );
   }
 
   async listSharing(attachmentId: string, reviewerId: string): Promise<PeerReviewInNote[]> {
-    return (await this.listReceived(reviewerId, null))
-      .filter(({ review }) => this.manuscriptOf(review).attachmentIds.includes(attachmentId))
-      .map(({ review, note }) => ({ review, note }));
+    return this.listed(
+      (each) =>
+        isActive(each) &&
+        each.review.reviewer.id === reviewerId &&
+        this.manuscriptOf(each.review).attachmentIds.includes(attachmentId),
+    ).map(({ review, note }) => ({ review, note }));
   }
 
   async usedAttachmentIds(attachmentIds: string[]): Promise<string[]> {
