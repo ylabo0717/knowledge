@@ -22,7 +22,7 @@ Everything from **Do people keep using it?** down stays the same whichever perio
 1. Choose whether each bar covers a day, a week, or a month.
 2. Select **View as table** to see the exact numbers.
 
-Don't compare a pale bar with the other bars. It covers only part of its time, or includes days outside the period you chose.
+Don't compare a pale bar with the other bars. It covers only part of its time, is missing some records, or includes days outside the period you chose.
 
 ## Troubleshooting
 
