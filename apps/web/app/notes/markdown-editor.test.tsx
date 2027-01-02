@@ -304,10 +304,36 @@ it('保存できない文字（NUL など）を含む文字を本文に入れて
 
 const BEING_EDITED = 'ほかの人が編集しているため、本文に反映できませんでした';
 
-it('添付できる大きさの上限（管理者が決めた値）を、送る前から欄の下に見せる', () => {
-  expect(document.body.textContent).toContain(
-    '動画・PDF などのファイルは 50 MB まで添付できます。',
+it('何をどうやって添付できるかを、欄の下のボタンと案内で見せる。上限は管理者が決めた値を出す', async () => {
+  const button = [...document.querySelectorAll('button')].find(
+    (b) => b.textContent === 'ファイルを添付',
   );
+  const guide = button?.parentElement;
+  for (const word of ['画像', '動画', 'PDF', 'Office', 'HTML', 'ドロップ']) {
+    expect(guide?.textContent).toContain(word);
+  }
+
+  const help = guide?.querySelector<HTMLElement>('[aria-label="添付できるファイルと上限"]');
+  await act(async () => help?.click());
+  expect(document.body.textContent).toContain('50 MB まで');
+
+  const picker = document.querySelector<HTMLInputElement>('input[type="file"]');
+  const opened = vi.fn();
+  picker?.addEventListener('click', opened);
+  await act(async () => button?.click());
+  expect(opened).toHaveBeenCalledTimes(1);
+});
+
+it('ほかの人が編集している間は、欄の下のボタンからも添付できない', async () => {
+  await step(() => root.render(editorOf('本文です', true)));
+  const button = [...document.querySelectorAll('button')].find(
+    (b) => b.textContent === 'ファイルを添付',
+  );
+  const opened = vi.fn();
+  document.querySelector('input[type="file"]')?.addEventListener('click', opened);
+  expect(button).toBeDefined();
+  await act(async () => button?.click());
+  expect(opened).not.toHaveBeenCalled();
 });
 
 describe('図を描いて確定したとき', () => {

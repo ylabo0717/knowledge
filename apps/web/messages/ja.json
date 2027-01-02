@@ -57,7 +57,7 @@
     "IDEMPOTENCY_KEY_REUSED": "この Idempotency-Key は、内容の違うリクエストですでに使われています。新しく作成するには、新しい値を使ってください。",
     "PAYLOAD_TOO_LARGE": "ファイルが大きすぎます。画像は {imageMax} MB、そのほかのファイルは {fileMax} MB までです。",
     "UPLOAD_QUOTA_EXCEEDED": "添付ファイルの合計が 1 人あたりの上限（{quota} GB）を超えるため、添付できません。いまの合計は {used} です。管理者に相談してください。",
-    "UNSUPPORTED_MEDIA_TYPE": "対応していない種類のファイルか、壊れた画像・動画です。添付できるのは画像（PNG・JPEG・GIF・WebP）、動画（MP4・MOV・WebM）、PDF、Office ファイル（Word・Excel・PowerPoint）、テキスト・CSV です。",
+    "UNSUPPORTED_MEDIA_TYPE": "対応していない種類のファイルか、壊れた画像・動画です。添付できるのは画像（PNG・JPEG・GIF・WebP）、動画（MP4・MOV・WebM）、PDF、Office ファイル（Word・Excel・PowerPoint）、HTML、テキスト・CSV です。",
     "HEIC_NOT_SUPPORTED": "HEIC 形式の写真は添付できません。写真アプリなどで JPEG に書き出してから添付してください。iPhone では、「設定」の「カメラ」→「フォーマット」で「互換性優先」を選ぶと、次から JPEG で撮影できます。",
     "REQUEST_TOO_LARGE": "本文が大きすぎます",
     "OTHER_USER": "ログイン中のユーザーが変わったため、送信できませんでした。別のタブで、元のユーザーでログインし直してください",
@@ -2035,7 +2035,10 @@
     "tableOffered": "貼り付けた{offer}の範囲を表に変換できます。Alt+F10 で選択できます。",
     "drop": "ここにドロップして添付",
     "attach": "画像やファイルを添付",
-    "attachHint": "画像やファイルを添付（貼り付け・ドラッグ＆ドロップでも添付できます）",
+    "attachFile": "ファイルを添付",
+    "attachWays": "画像・動画・PDF・Office・HTML など。ドロップや貼り付けでも添付できます。",
+    "attachableLabel": "添付できるファイルと上限",
+    "attachable": "画像（PNG・JPEG・GIF・WebP）は {imageMax} MB まで、動画（MP4・MOV・WebM）、PDF、Office（Word・Excel・PowerPoint）、HTML、テキスト・CSV は {fileMax} MB まで添付できます。HTML は、本文の中にそのまま表示されます。",
     "attachLimits": "画像は {imageMax} MB、動画・PDF などのファイルは {fileMax} MB まで添付できます。",
     "attachments": "{label}の添付",
     "uploading": "「{name}」をアップロード中…",
@@ -2093,7 +2096,7 @@
       },
       "attach": {
         "label": "添付",
-        "detail": "画像・ファイル"
+        "detail": "画像・PDF・HTML など"
       },
       "tried": {
         "label": "ひな形：やってみた",

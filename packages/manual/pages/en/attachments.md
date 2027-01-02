@@ -1,6 +1,6 @@
 # Add images and files to a note
 
-You can attach screenshots, PDFs, and other files anywhere in a note.
+You can attach screenshots, PDFs, HTML reports, and other files anywhere in a note.
 
 ## Attach an image or file
 
@@ -8,11 +8,20 @@ In the editor, place the cursor where you want the attachment to appear.
 
 ![Attach images or files button in the editor](/manual/en/attachments-button.png)
 
-1. Select **Attach images or files** and choose a file.
+1. Select **Attach files** below the body and choose a file. The paperclip button to the right of the body does the same thing.
 
 You can also drag a file into the note, or paste a copied image.
 
 ![An image dragged over the note and dropped on Drop here to attach appears in the note](/manual/en/attachments-drop.webp)
+
+You can attach the following files. Select the ? below the body to see the size limits.
+
+| Type      | Formats                                 |
+| --------- | --------------------------------------- |
+| Images    | PNG, JPEG, GIF, WebP                    |
+| Videos    | MP4, MOV, WebM                          |
+| Documents | PDF, Word, Excel, PowerPoint, text, CSV |
+| Web pages | HTML                                    |
 
 ## Check and edit an image
 
@@ -46,10 +55,20 @@ To share a page, go to it and select **Copy link to this page**. Only people wit
 
 Select **Show as a card** next to a video or document to display just that file as a card.
 
+## Display an HTML report or slides
+
+HTML files, such as those made with AI, are displayed in the body as they are. Charts and buttons work too, unless the server settings turn them off.
+
+1. Attach the HTML file. If the note has no title, the title of the HTML is used.
+2. If you add an explanation, leave a blank line between it and the file.
+3. Check the result in **Preview**. Select **View larger** to fill the screen.
+
 ## Troubleshooting
 
+- If HTML source appears as text, save the source as an `.html` file and attach the file. Source pasted into the body isn't displayed as HTML.
+- If images in the HTML don't appear, embed them in the HTML file. Images on other sites or in separate files aren't loaded.
 - If the button next to a file is missing, check for extra spaces or tabs at the start of the file or description line. The button stays hidden if a blank line would turn that line into code or a list.
-- If the file is too large, check the size limit below the editor and reduce the file size.
+- If the file is too large, select the ? below the body to check the limit, and reduce the file size.
 - HEIC photos, such as those taken on an iPhone, can't be attached. Export them as JPEG first, for example from Preview on a Mac or Photos on Windows. On an iPhone, go to Settings > Camera > Formats and select Most Compatible to take JPEG photos from now on.
 - If an upload fails, select **Retry**. If the connection was lost, keep the editor tab open and the upload retries automatically when the connection returns.
 - If an image contains information you don't want to share, blur that area before publishing.

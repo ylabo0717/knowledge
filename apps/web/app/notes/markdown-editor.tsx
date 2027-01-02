@@ -34,8 +34,9 @@ import {
 import { createPortal } from 'react-dom';
 import { AgentText } from '../../components/ui/agent-text';
 import { Button, press } from '../../components/ui/button';
-import { ImageIcon, ShapesIcon } from '../../components/ui/icons';
+import { PaperclipIcon, ShapesIcon } from '../../components/ui/icons';
 import { createToolbarController } from '../../components/ui/toolbar';
+import { HelpTip } from '../../components/ui/tooltip';
 import { agentEdit, textChanges } from '../../lib/agent-tools';
 import { browserApi, type EditorMode } from '../../lib/api';
 import { useApiErrorMessage } from '../../lib/api-error-message';
@@ -320,7 +321,8 @@ export function MarkdownEditor({
   const errorMessage = useApiErrorMessage();
   const locale = useLocale();
   const name = label ?? t('body');
-  const limits = t('attachLimits', attachLimits(fileMaxMib));
+  const limits = attachLimits(fileMaxMib);
+  const attachable = t('attachable', limits);
   const parent = useRef<HTMLDivElement>(null);
   // 表示方式は開いたときの自分の設定で決まり、書いている間は変えない
   const currentModeExtension = useEffectEvent(() => modeExtension(mode));
@@ -1024,7 +1026,7 @@ export function MarkdownEditor({
             <div className="pointer-events-none absolute inset-0 grid place-items-center rounded-control border-2 border-accent border-dashed bg-accent-soft/90 font-semibold text-accent">
               <span className="rounded-control bg-bg px-3 py-1.5 text-center">
                 {t('drop')}
-                <span className="block font-normal text-meta">{limits}</span>
+                <span className="block font-normal text-meta">{t('attachLimits', limits)}</span>
               </span>
             </div>
           )}
@@ -1037,11 +1039,11 @@ export function MarkdownEditor({
             disabled={readOnly}
             // エージェントはファイルを選べない（本文には API の添付で入れる）
             data-agent-hidden=""
-            title={`${t('attachHint')}\n${limits}`}
+            title={`${t('attach')}\n${attachable}`}
             className={sideButton}
             onClick={() => fileInput.current?.click()}
           >
-            <ImageIcon className="size-5" />
+            <PaperclipIcon className="size-5" />
           </button>
           <button
             type="button"
@@ -1071,7 +1073,21 @@ export function MarkdownEditor({
           />
         </div>
       </div>
-      <p className={`${hint} mt-1.5 mb-0`}>{limits}</p>
+      {/* 右の丸いボタンはアイコンだけなので、初めての人にも分かるよう、添付の仕方と対象を文字でも見せる */}
+      <div className={`${hint} mt-2 flex flex-wrap items-center gap-1`}>
+        <Button
+          size="small"
+          disabled={readOnly}
+          // エージェントはファイルを選べない（本文には API の添付で入れる）
+          data-agent-hidden=""
+          onClick={() => fileInput.current?.click()}
+        >
+          <PaperclipIcon />
+          {t('attachFile')}
+        </Button>
+        <HelpTip label={t('attachableLabel')}>{attachable}</HelpTip>
+        <span>{t('attachWays')}</span>
+      </div>
       {dialog?.kind === 'diagram' && (
         <DiagramDialog
           key={shownDialog?.id}

@@ -8,7 +8,7 @@ shots(
     const image = await page.screenshot();
     await page.setViewportSize({ width: 900, height: 600 });
     const editor = await writeNote(`${sample.article.lead}\n\n`);
-    await shoot('button', main, [main.getByRole('button', { name: t.BodyEditor.attach })]);
+    await shoot('button', main, [main.getByRole('button', { name: t.BodyEditor.attachFile })]);
 
     const edit = await attachImage(image);
     await shoot('added', main, [
