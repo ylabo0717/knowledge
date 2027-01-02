@@ -55,6 +55,7 @@ it.each([
   ['箇条書きのない本文', '<p>はじめに</p><p>おわり</p>'],
   ['節の関連のノートの行', two.replace('<ul>', '<ul class="section-relations">')],
   ['閉じた折りたたみの中の項目', `<details><summary>補足</summary>${two}</details>`],
+  ['目印に使う符号がコードにある本文', two.replace('売上', '<code>a \uFDD0b</code>')],
 ])('%sは、ブラウザーの写し方に任せる', (_, html) => {
   expect(copyAll(html)).toBeNull();
 });

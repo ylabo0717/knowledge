@@ -46,7 +46,7 @@ function signer(): (item: Element) => Sign {
   return signOf;
 }
 
-/** 一瞬だけ入れる記号の頭の目印。文字に使わないと決まっている符号なので、本文の文字と重ならない */
+/** 一瞬だけ入れる記号の頭の目印。文字に使わないと決まっている符号。本文のコードに打ってあれば見分けられないので、ブラウザーに任せる */
 const START = '\uFDD0';
 /** 目印と、その前にブラウザーが足した空き（Firefox は、段ごとに 4 つの空きを足す） */
 const MARKED = /[^\S\n]*\uFDD0/g;
@@ -78,6 +78,7 @@ export function copiedLists(selection: Selection): { text: string; html: string 
   // Firefox では、離れた所をいくつも選べる
   if (selection.rangeCount !== 1 || selection.isCollapsed) return null;
   const range = selection.getRangeAt(0);
+  if (range.toString().includes(START)) return null;
   const common = range.commonAncestorContainer;
   const within = common instanceof Element ? common : common.parentElement;
   const around = within?.closest(ITEM);
