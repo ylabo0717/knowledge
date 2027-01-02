@@ -2,14 +2,10 @@
 
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
-import { useState } from 'react';
-import { Button } from '../../../components/ui/button';
-import { DownloadIcon } from '../../../components/ui/icons';
 import { guidePath } from '../../../lib/help';
-import { saveFile } from '../../../lib/save-file';
-import { Failure } from '../../failure-message';
 import { textLink } from '../../styles';
 import { CopyRow } from './copy-button';
+import { DownloadButton } from './download-button';
 
 /**
  * 編集画面の「AI レビュー」（app/notes/note-review.tsx）を使うための、連携プログラムと拡張機能の入れ方。
@@ -18,17 +14,11 @@ import { CopyRow } from './copy-button';
 export function AiReviewSetup() {
   const t = useTranslations('AiReviewSetup');
   const locale = useLocale();
-  const [failed, setFailed] = useState(false);
 
-  async function download() {
-    setFailed(false);
-    try {
-      // 使う人だけが読めばよいので、押してから読む
-      const { aiReviewKit } = await import('../../../lib/ai-review-kit');
-      saveFile(await aiReviewKit(location.origin, locale), 'knowledge-ai-review.zip');
-    } catch {
-      setFailed(true);
-    }
+  async function make() {
+    // 使う人だけが読めばよいので、押してから読む
+    const { aiReviewKit } = await import('../../../lib/ai-review-kit');
+    return aiReviewKit(location.origin, locale);
   }
 
   return (
@@ -40,11 +30,12 @@ export function AiReviewSetup() {
         <li>
           {t('unzip')}
           <div className="my-2">
-            <Button onClick={download}>
-              <DownloadIcon />
-              {t('download')}
-            </Button>
-            {failed && <Failure className="mt-2">{t('failed')}</Failure>}
+            <DownloadButton
+              make={make}
+              name="knowledge-ai-review.zip"
+              label={t('download')}
+              failure={t('failed')}
+            />
           </div>
         </li>
         <li>

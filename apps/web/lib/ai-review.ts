@@ -13,7 +13,7 @@ export interface PickedText {
 /**
  * 保存が済んだ下書きのレビューを頼む。target が null なら全文。
  * 保存できていなければ unsaved、選んだ文が選んだ所になければ moved を返し、頼まない。全文に替えると、選んでいない文まで AI に送ってしまう。
- * 待つ間に要らなくなったら（wanted）、頼まずに null を返す
+ * 待つ間に要らなくなったら（wanted）、頼まずに、頼んだあとなら取り消して、null を返す。まだ AI には渡していない
  */
 export async function askReview<T>({
   target,
@@ -21,6 +21,7 @@ export async function askReview<T>({
   wanted,
   draft,
   start,
+  cancel,
 }: {
   target: PickedText | null;
   save: () => Promise<boolean>;
@@ -28,14 +29,18 @@ export async function askReview<T>({
   /** いまの下書き。保存していない入力があるか、ほかの人が書いていれば null */
   draft: () => { version: number; text: string } | null;
   start: (version: number, scope: Review['scope']) => Promise<T>;
+  /** start の答えの依頼を取り消す。届かなくても、期限が来れば使えなくなる */
+  cancel: (asked: T) => Promise<unknown>;
 }): Promise<T | 'unsaved' | 'moved' | null> {
   const saved = await save();
   if (!wanted()) return null;
   const now = saved ? draft() : null;
   if (now === null) return 'unsaved';
-  if (target === null) return start(now.version, null);
-  const { from, to, text } = target;
-  return now.text.slice(from, to) === text ? start(now.version, { start: from, end: to }) : 'moved';
+  if (target !== null && now.text.slice(target.from, target.to) !== target.text) return 'moved';
+  const asked = await start(now.version, target && { start: target.from, end: target.to });
+  if (wanted()) return asked;
+  await cancel(asked).catch(() => {});
+  return null;
 }
 
 /**
@@ -67,6 +72,7 @@ const progress = ({ kind }: Review['state']) =>
 
 /**
  * 読んだ依頼に合わせる。応答は前後して届くので、古い依頼と、前の状態は受け取らない。
+ * まだ動いていれば now をそのまま返す。くり返し読むたびに、編集画面を描き直さないため
  * 画面を離れていた間の結果も知らせるが、ずっと前のものは、開くたびに知らせない
  */
 export function followReview(
@@ -82,6 +88,7 @@ export function followReview(
       : read.createdAt < now.review.createdAt)
   )
     return now;
+  if (same && read.state.kind === 'running') return now;
   const told =
     (same && now.told) || read.state.kind === 'running' || time < Date.parse(read.expiresAt);
   return { review: read, told };

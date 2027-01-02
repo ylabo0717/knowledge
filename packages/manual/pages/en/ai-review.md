@@ -17,7 +17,7 @@ Select **Connect AI (MCP)** from the menu and go to **Request an AI review from 
 ![The “Request an AI review from the editor” section, with numbers on the download button and the command](/manual/en/ai-review-setup.png)
 
 1. Select **Download the companion program**, then unzip `knowledge-ai-review.zip`.
-2. Open the unzipped folder in a terminal and run this command.
+2. Open the unzipped folder in a terminal and run `node install.mjs`.
 
 You'll see `Installed the companion program.` and the names of the AI CLIs it found. You can delete the unzipped folder once the installation finishes.
 

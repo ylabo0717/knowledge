@@ -19,55 +19,69 @@ type DraftName = keyof typeof DRAFTS;
 /** 選んだ文が、選んだ所にそのまま残っている下書き */
 const KEPT: DraftName[] = ['そのまま', '後ろに足した'];
 
+const WAITS = [
+  '待っている',
+  '保存の間に閉じた',
+  '頼む間に閉じた',
+  '頼む間に閉じた・取り消しは届かない',
+];
+
 oracleProperty({
   id: 'ai-review-ask',
   owns: ['lib/ai-review.ts#askReview'],
   law: {
     statement:
-      '保存が済んだ下書きだけを、その version で頼む。保存できなかったか、待つ間にやめたら頼まない。選んだ文が選んだ所になければ頼まず、全文にも替えない。',
+      '保存が済んだ下書きだけを、その version で頼む。保存できなかったか、待つ間にやめたら頼まない。頼む応答を待つ間にやめたら、その依頼を取り消し、頼んだことにしない。選んだ文が選んだ所になければ頼まず、全文にも替えない。',
     authority: '#503 と、親の #207「エディタから直接依頼する」の 2',
     limits: '保存が済んだかは、lib/pending-saves.ts と autosave.ts の検査が確かめる。',
   },
   histories: [true, false].flatMap((saved) =>
-    [true, false].flatMap((wanted) =>
+    WAITS.flatMap((wait) =>
       [true, false].flatMap((whole) =>
-        (Object.keys(DRAFTS) as DraftName[]).map((draft) => ({ saved, wanted, whole, draft })),
+        (Object.keys(DRAFTS) as DraftName[]).map((draft) => ({ saved, wait, whole, draft })),
       ),
     ),
   ),
-  label: ({ saved, wanted, whole, draft }) =>
-    [
-      saved ? '保存できた' : '保存できない',
-      wanted ? '待っている' : '閉じた',
-      whole ? '全文' : '選んだ文',
-      draft,
-    ].join('・'),
-  model: ({ saved, wanted, whole, draft }) => {
+  label: ({ saved, wait, whole, draft }) =>
+    [saved ? '保存できた' : '保存できない', wait, whole ? '全文' : '選んだ文', draft].join('・'),
+  model: ({ saved, wait, whole, draft }) => {
+    const closed = wait.startsWith('頼む間に閉じた');
     const sent = (version: number, scope: unknown) => ({
       頼んだもの: [{ version, scope }],
-      結果: '頼んだ',
+      取り消したもの: closed ? ['頼んだ'] : [],
+      結果: closed ? null : '頼んだ',
     });
-    const refused = (結果: string | null) => ({ 頼んだもの: [], 結果 });
-    if (!wanted) return refused(null);
+    const refused = (結果: string | null) => ({ 頼んだもの: [], 取り消したもの: [], 結果 });
+    if (wait === '保存の間に閉じた') return refused(null);
     const now = DRAFTS[draft];
     if (!saved || now === null) return refused('unsaved');
     if (whole) return sent(now.version, null);
     return KEPT.includes(draft) ? sent(now.version, { start: 8, end: 13 }) : refused('moved');
   },
-  driver: async ({ saved, wanted, whole, draft }, observe) => {
+  driver: async ({ saved, wait, whole, draft }, observe) => {
     const 頼んだもの: unknown[] = [];
+    const 取り消したもの: string[] = [];
+    let open = true;
     try {
       const 結果 = await askReview({
         target: whole ? null : PICKED,
-        save: async () => saved,
-        wanted: () => wanted,
+        save: async () => {
+          if (wait === '保存の間に閉じた') open = false;
+          return saved;
+        },
+        wanted: () => open,
         draft: () => DRAFTS[draft],
         start: async (version, scope) => {
           頼んだもの.push({ version, scope });
+          if (wait.startsWith('頼む間に閉じた')) open = false;
           return '頼んだ' as const;
         },
+        cancel: async (asked) => {
+          取り消したもの.push(asked);
+          if (wait === '頼む間に閉じた・取り消しは届かない') throw new TypeError('Failed to fetch');
+        },
       });
-      observe('結果', { 頼んだもの, 結果 });
+      observe('結果', { 頼んだもの, 取り消したもの, 結果 });
     } catch (error) {
       observe('結果', String(error));
     }
@@ -82,7 +96,26 @@ oracleProperty({
       corrupt: () => [
         {
           checkpoint: '結果',
-          value: { 頼んだもの: [{ version: 4, scope: null }], 結果: '頼んだ' },
+          value: {
+            頼んだもの: [{ version: 4, scope: null }],
+            取り消したもの: [],
+            結果: '頼んだ',
+          },
+        },
+      ],
+    },
+    {
+      name: '応答を待つ間に閉じた依頼を、そのまま渡す',
+      history: { enumerated: '保存できた・頼む間に閉じた・全文・そのまま' },
+      law: '頼んだものと結果',
+      corrupt: () => [
+        {
+          checkpoint: '結果',
+          value: {
+            頼んだもの: [{ version: 3, scope: null }],
+            取り消したもの: [],
+            結果: '頼んだ',
+          },
         },
       ],
     },

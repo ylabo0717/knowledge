@@ -37,10 +37,12 @@ import {
 } from '../../lib/autosave';
 import { lookedEvent } from '../../lib/co-editing';
 import { REVIEW_AGENT_NAMES } from '../../lib/edit-suggestions';
+import { bodyState } from '../../lib/editor-body';
 import type { EditorSession } from '../../lib/editor-session';
 import { settlePendingSaves } from '../../lib/pending-saves';
 import { requestFailure } from '../../lib/request-failure';
 import { useCheck } from '../../lib/use-check';
+import { whileVisible } from '../../lib/visible-time';
 import { ClientForm } from '../client-form';
 import { Failure } from '../failure-message';
 import { actionButton, actions, alert, hint, textLink } from '../styles';
@@ -82,15 +84,11 @@ export function useNoteReview({
   const installed = useExtension();
   const note = createdNote(state);
   const noteId = note?.id;
-  const { followed, take, reread } = useLatestReview(installed ? noteId : undefined, writer);
-  const [trouble, setTrouble] = useState<{ id: string; trouble: ReviewTrouble } | null>(null);
-  const outcome = followed && reviewOutcome(followed, trouble);
+  const { followed, outcome, take, reread, setTrouble } = useLatestReview(
+    installed ? noteId : undefined,
+    writer,
+  );
   const running = outcome?.kind === 'running';
-  useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => void reread(), POLL_MS);
-    return () => clearInterval(timer);
-  }, [running, reread]);
 
   const [open, setOpen] = useState<'form' | 'progress' | null>(null);
   const [target, setTarget] = useState<PickedText | null>(null);
@@ -117,24 +115,25 @@ export function useNoteReview({
     setOpen(running ? 'progress' : 'form');
   };
 
+  const cancel = (id: string, reviewId: string) =>
+    safe(browserApi.reviews.cancel({ id, reviewId }, { context: { writer } }));
+
   const send = async (agent: Review['agent']) => {
     if (noteId === undefined) return;
     attempt.current += 1;
     const mine = attempt.current;
-    const wanted = () => attempt.current === mine;
-    const options = { context: { writer } };
     setSending(true);
     setFailure(null);
     const asked = await askReview({
       target,
       save: () => settlePendingSaves(noteId),
-      wanted,
+      wanted: () => attempt.current === mine,
       draft: () => {
         const { state, body } = session;
         if (state.note.id === null || state.status.kind !== 'idle' || waitingToSave(state)) {
           return null;
         }
-        const text = body.view?.state.doc.toString() ?? state.draft.markdown;
+        const text = bodyState(body)?.doc.toString() ?? state.draft.markdown;
         return { version: state.note.version, text };
       },
       start: (version, scope) =>
@@ -150,26 +149,19 @@ export function useNoteReview({
                 scope,
               },
             },
-            options,
+            { context: { writer } },
           ),
         ),
+      cancel: async ({ data }) => data && cancel(noteId, data.review.id),
     });
     if (asked === null) return;
-    const started = typeof asked === 'object' ? asked.data : undefined;
-    const cancel = (reviewId: string) =>
-      browserApi.reviews.cancel({ id: noteId, reviewId }, options);
-    if (!wanted()) {
-      // 応答を待つ間に閉じた。まだ PC には渡していないので、渡さずに取り消す
-      if (started) await safe(cancel(started.review.id));
-      return;
-    }
     setSending(false);
     if (typeof asked === 'string') {
       setFailure({ message: t(asked) });
       return;
     }
-    if (started === undefined) {
-      const { error } = asked;
+    const { error, data: started } = asked;
+    if (error) {
       if (isDefinedError(error) && error.code === 'CONFLICT') {
         // ほかの画面か AI が先に書いた。合わせてから、何を頼むかを見直してもらう
         session.fire(lookedEvent(session.state.note, error.data.current, writer));
@@ -189,7 +181,7 @@ export function useNoteReview({
     setOpen(null);
     const why = await handOver({
       ask: () => askExtension({ type: 'review', reviewId: review.id, secret }),
-      cancel: () => cancel(review.id),
+      cancel: () => cancel(noteId, review.id),
     });
     if (why !== null) setTrouble({ id: review.id, trouble: why });
     void reread();
@@ -201,9 +193,7 @@ export function useNoteReview({
     setFailure(null);
     // 取り消しが届かなくても、PC の AI は止める
     void askExtension({ type: 'stop', reviewId });
-    const { error, data } = await safe(
-      browserApi.reviews.cancel({ id: noteId, reviewId }, { context: { writer } }),
-    );
+    const { error, data } = await cancel(noteId, reviewId);
     setSending(false);
     if (data) take(data);
     else setFailure(requestFailure(error, t('stopFailed'), errorText));
@@ -216,8 +206,8 @@ export function useNoteReview({
     </Failure>
   );
   return {
-    /** 結果が届いた依頼の ID。変わったら、修正提案の一覧を読み直す */
-    arrived: followed?.review.state.kind === 'done' ? followed.review.id : null,
+    /** 結果を知らせている依頼の ID。変わったら、修正提案の一覧を読み直す */
+    arrived: followed && outcome?.kind === 'done' ? followed.review.id : null,
     /** 選んだ文のレビューを頼む画面を開く。頼めなければ undefined */
     reviewSelection:
       shown && !stopped
@@ -322,23 +312,19 @@ function ReviewForm({
   const check = useCheck(
     useCallback(async () => ({ value: await askExtension({ type: 'agents' }) }), []),
   );
+  // 答えを待っている間は undefined。答えなければ null
   const answer = check?.kind === 'ready' ? check.value : undefined;
-  const installed = answer?.ok
-    ? answer.agents.filter(({ installed }) => installed).map(({ agent }) => agent)
-    : [];
-  const preferred = answer?.ok ? answer.preferred : null;
+  const found = answer?.ok ? answer : null;
+  const installed =
+    found?.agents.filter(({ installed }) => installed).map(({ agent }) => agent) ?? [];
   const agent =
-    [request.agent, preferred].find((agent) => agent !== null && installed.includes(agent)) ??
+    [request.agent, found?.preferred].find((agent) => agent && installed.includes(agent)) ??
     installed[0];
   const ready = agent !== undefined && !sending;
-  const unavailable =
-    answer === null || check?.kind === 'failed'
-      ? 'no_answer'
-      : answer?.ok === false
-        ? answer.trouble
-        : answer?.ok && agent === undefined
-          ? 'no_agent'
-          : null;
+  let unavailable: Why | null = null;
+  if (answer === null) unavailable = 'no_answer';
+  else if (answer?.ok === false) unavailable = answer.trouble;
+  else if (found && agent === undefined) unavailable = 'no_agent';
   return (
     <>
       <ClientForm
@@ -364,7 +350,7 @@ function ReviewForm({
           <WhyFailed why={unavailable} />
         ) : (
           <>
-            <fieldset className="m-0 grid min-w-0 gap-1 border-0 p-0" disabled={sending}>
+            <fieldset className="m-0 grid min-w-0 gap-1 border-0 p-0">
               <legend className="mb-1 p-0">{t('focus')}</legend>
               <div className="flex flex-wrap gap-x-4 gap-y-1">
                 {reviewFocus.options.map((focus) => (
@@ -482,9 +468,12 @@ function useExtension(): boolean {
   return installed;
 }
 
-/** このノートで頼んだ、いちばん新しいレビュー。ほかの画面から頼んだものも分かるよう、画面に戻ったときにも読む。読めなければ、次に読むときに任せる */
+/** このノートで頼んだ、いちばん新しいレビューと、画面に出す結果。動いている間は読み直す。ほかの画面から頼んだものも分かるよう、画面に戻ったときにも読む。読めなければ、次に読むときに任せる */
 function useLatestReview(id: string | undefined, writer: string) {
   const [followed, setFollowed] = useState<FollowedReview | null>(null);
+  const [trouble, setTrouble] = useState<{ id: string; trouble: ReviewTrouble } | null>(null);
+  const outcome = followed && reviewOutcome(followed, trouble);
+  const running = outcome?.kind === 'running';
   const take = useCallback((review: Review) => {
     const time = Date.now();
     setFollowed((now) => followReview(now, review, time));
@@ -499,5 +488,9 @@ function useLatestReview(id: string | undefined, writer: string) {
     window.addEventListener('focus', reread);
     return () => window.removeEventListener('focus', reread);
   }, [reread]);
-  return { followed, take, reread };
+  useEffect(() => {
+    if (!running) return;
+    return whileVisible(document, POLL_MS, () => void reread());
+  }, [running, reread]);
+  return { followed, outcome, take, reread, setTrouble };
 }
