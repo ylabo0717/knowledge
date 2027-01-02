@@ -27,6 +27,29 @@ describe('契約と中核に写した決まり', () => {
     expect(contract.SUGGESTION_PARAGRAPH_MAX_LENGTH).toBe(core.SUGGESTION_PARAGRAPH_MAX_LENGTH);
   });
 
+  it('AI の指摘を本文の修正にできるか（isSuggestedText・hasDirectionMarks）は、修正提案の登録と同じ決まり', () => {
+    const { inputSchema } = contract.contract.suggestions.create['~orpc'];
+    if (inputSchema === undefined) throw new Error('修正提案の登録の入力がない');
+    const { original, replacement } = inputSchema.shape.body.shape;
+    const max = core.SUGGESTION_TEXT_MAX_LENGTH;
+    expect(contract.SUGGESTION_TEXT_MAX_LENGTH).toBe(max);
+    const texts = [
+      ...['', ' ', '　', '\u200b', 'を', ' を ', 'を\nを', 'を\rを', 'を\u2028を'],
+      ...['あ'.repeat(max), 'あ'.repeat(max + 1), 'を\u202e', '\u2066を', 'を\u200f', 'を\u061c'],
+    ];
+    for (const text of texts) {
+      const suggested = core.isSuggestedText(text);
+      expect(original.safeParse(text).success, text).toBe(suggested);
+      expect(replacement.safeParse(text).success, text).toBe(
+        suggested && !core.hasDirectionMarks(text),
+      );
+    }
+  });
+
+  it('レビューの結果を受け取れる時間は同じ', () => {
+    expect(contract.REVIEW_MINUTES * 60_000).toBe(core.REVIEW_TTL_MS);
+  });
+
   it('1 つの * を文字のままにする所（isPlainAsterisk）は、前後がどの種類の文字でも同じ', () => {
     const characters = ['', ' ', '　', '\n', 'a', '1', '１', '①', 'あ', '漢', '𠮷'];
     const symbols = ['.', '(', '$', '*', '_', '~', '「', '。', '・', '…', '→', '￥', '😀'];

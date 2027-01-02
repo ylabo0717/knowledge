@@ -11,22 +11,20 @@ import {
 } from '../domain/note.js';
 import {
   CLOSED_SUGGESTIONS_LISTED,
+  isFromAi,
   isSameSender,
   type LocateRefusal,
   locate,
   OPEN_READER_SUGGESTIONS_MAX,
   OPEN_SUGGESTIONS_MAX,
-  type ParsedBody,
   type PlaceRefusal,
   type ReadText,
-  replacesTextOnly,
   type Suggestion,
   type SuggestionContent,
   type SuggestionSender,
   type TextSuggestion,
   targetOf,
   targetOfRead,
-  withReplacement,
 } from '../domain/suggestion.js';
 import type {
   MarkdownRenderer,
@@ -52,6 +50,13 @@ import {
   reviewRelations,
   withRelations,
 } from './relations.js';
+import {
+  openCounter,
+  parse,
+  type ReplacementRefusal,
+  relationsIn,
+  replaced,
+} from './suggestion-drafting.js';
 
 /**
  * 下書きへの提案（本文の修正と、ほかのノートとの関係）。出すのはトークン（書き手の外部の AI）と、本文の修正なら公開中の版を読んだ人、
@@ -63,9 +68,6 @@ interface SuggestionDeps extends Pick<NoteDeps, 'notes' | 'ids' | 'clock'> {
   suggestions: SuggestionRepository;
   markdown: MarkdownRenderer;
 }
-
-/** 入れる文が、文字のまま画面に出ないか、ほかの所の見え方を変える */
-type ReplacementRefusal = 'replacement_not_plain' | 'too_complex';
 
 /** 出した側が書く修正提案 */
 export interface NewSuggestionInput
@@ -168,9 +170,7 @@ async function register(
   content: SuggestionContent,
   about: Pick<Suggestion, 'reason' | 'category' | 'priority' | 'evidence'>,
 ): Promise<RegisterResult> {
-  const hidden = await hiddenTargets(deps, viewer, noteId);
-  const counts = ({ content }: Suggestion) =>
-    content.kind === 'text' || !hidden.has(content.relation.target.noteId);
+  const count = await openCounter(deps, viewer, noteId);
   const sender = { kind: 'token', tokenId: viewer.tokenId, baseVersion: expectedVersion } as const;
   type Refusal = { kind: 'not_found' | 'conflict' | 'too_many' };
   const saved = await save<Refusal>(
@@ -183,33 +183,13 @@ async function register(
         if (!canReadDraft(note, viewer)) return { kind: 'not_found' };
         return note.version === expectedVersion ? null : { kind: 'conflict' };
       },
-      after: (_, open) =>
-        open.filter(counts).length >= OPEN_SUGGESTIONS_MAX ? { kind: 'too_many' } : null,
+      after: (_, open) => (count(open) >= OPEN_SUGGESTIONS_MAX ? { kind: 'too_many' } : null),
     },
   );
   if (saved.kind === 'saved') return saved;
   if (saved.kind !== 'conflict') return { kind: saved.kind };
   const current = await getDraft(deps, viewer, noteId);
   return current === null ? { kind: 'not_found' } : { kind: 'conflict', current };
-}
-
-/**
- * 開いている関係の案の相手のうち、viewer が読めないノート。その案は見えず、取り下げられないので、上限を埋めないようにする。数ではなくノートを返すのは、
- * ノートをロックするまでに案が閉じられても、残っている案だけを数えるため
- */
-async function hiddenTargets(
-  deps: Pick<SuggestionDeps, 'notes' | 'suggestions'>,
-  viewer: Viewer,
-  noteId: string,
-): Promise<ReadonlySet<string>> {
-  const targets = new Set(
-    relationsIn(await deps.suggestions.listOpen(noteId, null)).map(({ target }) => target.noteId),
-  );
-  if (targets.size === 0) return targets;
-  for (const { id } of await deps.notes.findSummaries([...targets], viewer.userId)) {
-    targets.delete(id);
-  }
-  return targets;
 }
 
 /** 読者が公開中の本文から選んだ文と、替える文 */
@@ -277,8 +257,8 @@ const isReadBy = (note: NoteForSuggestion, { userId }: SessionViewer) =>
 
 /**
  * 同じ側の同じ案が、取り下げのほかの形で残っていればそれを返し、なければ足す。
- * before は送り直しでも断る理由、after は新しく足すときだけ断る理由を、ロックした行で確かめる。open は同じ種類の側が出した、開いている案
- * （読者の案でいっぱいになっても、書き手の AI の案を預かれるように、分けて数える）
+ * before は送り直しでも断る理由、after は新しく足すときだけ断る理由を、ロックした行で確かめる。open は同じ側（書き手の AI か、読者）が出した、
+ * 開いている案（読者の案でいっぱいになっても、書き手の AI の案を預かれるように、分けて数える）
  */
 async function save<R extends { kind: string }>(
   deps: Pick<SuggestionDeps, 'suggestions' | 'ids' | 'clock'>,
@@ -306,7 +286,7 @@ async function save<R extends { kind: string }>(
     if (mine !== undefined) return { kind: 'saved', suggestion: mine };
     const refused = refuse.after(
       note,
-      open.filter(({ origin }) => origin.kind === sender.kind),
+      open.filter(({ origin }) => isFromAi(origin) === isFromAi(sender)),
     );
     if (refused !== null) return refused;
     return { ...suggestion, id: deps.ids.newId(), createdAt: deps.clock.now() };
@@ -314,34 +294,10 @@ async function save<R extends { kind: string }>(
   return 'kind' in saved ? saved : { kind: 'saved', suggestion: saved };
 }
 
-async function parse(
-  { markdown }: Pick<SuggestionDeps, 'markdown'>,
-  { userId }: Viewer,
-  body: string,
-): Promise<ParsedBody | null> {
-  const text = await markdown.textBlocks(body, userId);
-  return text && { body, ...text };
-}
-
-/** at にある文だけを替えた本文。文字だけの置き換えにならなければ、理由を返す */
-async function replaced(
-  deps: Pick<SuggestionDeps, 'markdown'>,
-  viewer: Viewer,
-  before: ParsedBody,
-  at: number,
-  content: TextSuggestion,
-): Promise<{ kind: 'replaced'; body: string } | { kind: ReplacementRefusal }> {
-  const after = await parse(deps, viewer, withReplacement(before.body, at, content));
-  if (after === null) return { kind: 'too_complex' };
-  return replacesTextOnly(before, after, at, content)
-    ? { kind: 'replaced', body: after.body }
-    : { kind: 'replacement_not_plain' };
-}
-
 /** 案と、いまの下書きと照らした状態 */
 export interface ListedSuggestion {
   suggestion: Suggestion;
-  /** ready は、指す所がいまの下書きに 1 つだけある。needs_review は、変わったかどれか分からないか、非公開のノートの読者の案。閉じた案は null */
+  /** ready は、指す所がいまの下書きに 1 つだけある。needs_review は、変わったかどれか分からないか、非公開のノートの読者の案。閉じた案と、下書きに入れない指摘は null */
   state: 'ready' | 'needs_review' | null;
   /** この人が画面から手で送った案。取り下げることだけができる */
   own: boolean;
@@ -391,6 +347,10 @@ export async function listSuggestions(
       suggestions.push({ suggestion, own, state: stateOf(at !== null), at, relation: null });
       continue;
     }
+    if (content.kind === 'remark') {
+      suggestions.push({ suggestion, own, state: null, at: null, relation: null });
+      continue;
+    }
     const relation = reviewed.get(content.relation);
     if (!relation) continue;
     suggestions.push({
@@ -408,7 +368,7 @@ export async function listSuggestions(
 const listedFrom = (viewer: Viewer) => (viewer.kind === 'token' ? senderOf(viewer) : null);
 
 /**
- * listSuggestions に出る、決まっていない本文の修正の数。読む画面が開くたびに読むので、下書きを変換せずに数える。
+ * listSuggestions に出る、決まっていない本文の案（修正と指摘）の数。読む画面が開くたびに読むので、下書きを変換せずに数える。
  * 下書きを読めることは、呼ぶ側が先に確かめる
  */
 export const countOpenTextSuggestions = (
@@ -422,13 +382,13 @@ const senderOf = (viewer: Viewer): SuggestionSender =>
     ? { kind: 'token', tokenId: viewer.tokenId }
     : { kind: 'reader', userId: viewer.userId };
 
-/** 自分が手で送った案か。送った人が書き手になっても、自分では決められない。自分のトークンの AI が出した案は、自分で決められる */
+/** 自分が手で送った案か。送った人が書き手になっても、自分では決められない。自分の AI（トークンと、編集画面から頼んだレビュー）が出した案は、自分で決められる */
 const isOwn = (viewer: Viewer, { origin }: Suggestion) =>
   viewer.kind === 'session' && isSameSender(origin, senderOf(viewer));
 
 /** 非公開にしている間は、公開中の版に届いた読者の案を下書きに入れない */
 const mayApply = ({ origin }: Suggestion, { visibility }: { visibility: Visibility }) =>
-  origin.kind === 'token' || visibility !== 'private';
+  isFromAi(origin) || visibility !== 'private';
 
 /**
  * 読者として自分が送った修正提案（GET /notes/{id}/reader-suggestions）。開いている案は出した順にすべて、続けて閉じた案を新しい順に。
@@ -551,6 +511,8 @@ async function applied(
     const at = locate(parsed, content);
     return typeof at === 'string' ? { kind: at } : replaced(deps, viewer, parsed, at, content);
   }
+  // 指摘には、替える 1 か所がない
+  if (content.kind === 'remark') return { kind: 'original_not_plain' };
   // 相手が公開し直されていても、根拠の文が残っていれば付ける
   return withRelation(deps, viewer, draft, atPublished(content.relation));
 }
@@ -576,16 +538,13 @@ async function withRelation(
   return { kind: 'refused', reason: problem.reason };
 }
 
-const relationsIn = (suggestions: readonly Suggestion[]) =>
-  suggestions.flatMap(({ content }) => (content.kind === 'relation' ? [content.relation] : []));
-
 /** 案が、viewer に読めない相手との関係でないか */
 async function isShown(
   { notes }: Pick<SuggestionDeps, 'notes'>,
   viewer: Viewer,
   { content }: Suggestion,
 ): Promise<boolean> {
-  if (content.kind === 'text') return true;
+  if (content.kind !== 'relation') return true;
   return (await notes.findSummaries([content.relation.target.noteId], viewer.userId)).length > 0;
 }
 

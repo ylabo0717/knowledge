@@ -9,6 +9,7 @@ import {
   type NoteDraft,
   type Suggestion,
   type SuggestionContent,
+  type SuggestionOrigin,
   suggestRelation,
   type Viewer,
   withdrawReaderSuggestion,
@@ -20,10 +21,22 @@ import { type AppDeps, os } from './context.js';
 import { scanDraftOutput, toConnectedNoteOutput } from './notes.js';
 
 function toContentOutput(content: SuggestionContent): z.input<typeof editSuggestion>['content'] {
-  if (content.kind === 'relation') return content;
+  if (content.kind !== 'text') return content;
   const { target, ...text } = content;
   const { heading: headingText, paragraph, start } = target;
   return { ...text, headingText, paragraph, start };
+}
+
+/** 出した側の、書き手に見せる分。ユーザーとトークンの ID は含めない */
+function toOriginOutput(origin: SuggestionOrigin): z.input<typeof editSuggestion>['origin'] {
+  switch (origin.kind) {
+    case 'token':
+      return { kind: 'token', tokenName: origin.tokenName, baseVersion: origin.baseVersion };
+    case 'reader':
+      return { kind: 'reader', displayName: origin.displayName, revision: origin.revision };
+    case 'review':
+      return { kind: 'review', agent: origin.agent, baseVersion: origin.baseVersion };
+  }
 }
 
 /** 中核の提案を応答の形にする */
@@ -39,10 +52,7 @@ function toSuggestionOutput({
   return {
     ...suggestion,
     content: toContentOutput(content),
-    origin:
-      origin.kind === 'token'
-        ? { kind: 'token', tokenName: origin.tokenName, baseVersion: origin.baseVersion }
-        : { kind: 'reader', displayName: origin.displayName, revision: origin.revision },
+    origin: toOriginOutput(origin),
     createdAt: createdAt.toISOString(),
     closedAt: closedAt?.toISOString() ?? null,
   };

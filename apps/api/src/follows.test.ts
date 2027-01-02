@@ -19,6 +19,7 @@ import {
   MemoryNotificationRepository,
   MemoryObjectStorage,
   MemoryOperationRequestRepository,
+  MemoryReviewRepository,
   MemorySearchIndex,
   MemorySessionRepository,
   MemorySettingGroupRepository,
@@ -47,6 +48,7 @@ function setup() {
   const follows = new MemoryFollowRepository(users);
   const notes = new MemoryNoteRepository(users);
   const feed = new MemoryFeedRepository();
+  const suggestions = new MemorySuggestionRepository(users, notes);
   const app = createApp({
     notes,
     attachments: new MemoryAttachmentRepository(),
@@ -63,7 +65,8 @@ function setup() {
     manual: new MemoryManualRepository(),
     follows,
     comments: new MemoryCommentRepository(users),
-    suggestions: new MemorySuggestionRepository(users, notes),
+    suggestions,
+    reviews: new MemoryReviewRepository(users, notes, suggestions),
     notifications: new MemoryNotificationRepository(),
     views: new MemoryNoteViewRepository(),
     usage: new MemoryUsageEventRepository(),

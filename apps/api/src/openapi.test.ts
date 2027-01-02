@@ -19,6 +19,7 @@ import {
   MemoryNotificationRepository,
   MemoryObjectStorage,
   MemoryOperationRequestRepository,
+  MemoryReviewRepository,
   MemorySearchIndex,
   MemorySessionRepository,
   MemorySettingGroupRepository,
@@ -52,6 +53,8 @@ function setup() {
   const users = new MemoryUserRepository();
   const tokens = new MemoryApiTokenRepository(users);
   const sessions = new MemorySessionRepository(users);
+  const suggestions = new MemorySuggestionRepository(users, { forSuggestion: () => null });
+  const reviews = new MemoryReviewRepository(users, { forSuggestion: () => null }, suggestions);
   const app = createApp({
     notes: new MemoryNoteRepository(users),
     attachments: new MemoryAttachmentRepository([], users.storageCleanups),
@@ -68,7 +71,8 @@ function setup() {
     manual: new MemoryManualRepository(),
     follows: new MemoryFollowRepository(users),
     comments: new MemoryCommentRepository(users),
-    suggestions: new MemorySuggestionRepository(users, { forSuggestion: () => null }),
+    suggestions,
+    reviews,
     notifications: new MemoryNotificationRepository(),
     views: new MemoryNoteViewRepository(),
     usage: new MemoryUsageEventRepository(),
@@ -120,7 +124,23 @@ function setup() {
     const secret = await sessions.create({ userId, expiresAt, confirmedAt });
     return { cookie: `__Host-knowledge-session=${secret}`, 'sec-fetch-site': 'same-origin' };
   };
-  return { app, token, session };
+  /** alice が編集画面から頼んだレビューの、PC の側に渡した秘密の値 */
+  const reviewGrant = async () => {
+    const { secret } = await reviews.start<never>(uuidV7Ids.newId(), () => ({
+      ...{ id: uuidV7Ids.newId(), requesterId: users.insert({ handle: 'alice' }) },
+      ...{
+        agent: 'codex',
+        focus: [],
+        instruction: null,
+        baseVersion: 0,
+        scope: null,
+        body: '本文',
+      },
+      ...{ createdAt: now, expiresAt: new Date(now.getTime() + 900_000) },
+    }));
+    return { authorization: `Bearer ${secret}` };
+  };
+  return { app, token, session, reviewGrant };
 }
 type Setup = ReturnType<typeof setup>;
 
@@ -142,6 +162,7 @@ const PARAMETERS: Record<string, string | string[]> = {
   secret: 'no-such-secret',
   tokenId: '019b0000-0000-7000-8000-000000000000',
   suggestionId: '019b0000-0000-7000-8000-000000000000',
+  reviewId: '019b0000-0000-7000-8000-000000000000',
   number: '1',
   year: '2025',
   revision: '1',
@@ -205,6 +226,7 @@ const BODIES: Record<string, Record<string, unknown>> = {
     revision: 1,
     replacement: '文',
   },
+  'POST /notes/{id}/reviews': { agent: 'codex', focus: [], instruction: null, scope: null },
   'POST /notes/{id}/views': {},
   'POST /notes/{id}/publish': { visibility: 'public', publishedRevision: null },
   'PUT /notes/{id}/visibility': { visibility: 'private', publishedRevision: null },
@@ -389,6 +411,8 @@ const CALLERS: Record<
     grants: [],
     headers: (s) => s.token(['usage:read']),
   },
+  // その依頼の 2 つの口のほかは、ログインしていないのと同じ
+  レビューの秘密の値: { scheme: null, grants: [], headers: (s) => s.reviewGrant() },
   セッション: { scheme: 'sessionCookie', grants: [], headers: (s) => s.session() },
   管理者のセッション: {
     scheme: 'sessionCookie',
@@ -546,6 +570,7 @@ describe('GET /openapi.json の文書どおりに送る', () => {
       'POST /notes/{id}/edit-suggestions',
       'POST /notes/{id}/relation-suggestions',
       'POST /notes/{id}/edit-suggestions/{suggestionId}/apply',
+      'POST /notes/{id}/reviews',
       'PATCH /books/{id}',
       'DELETE /books/{id}',
       'PUT /me/avatar',
@@ -674,6 +699,7 @@ describe('書き込み前の確認条件', () => {
     'POST /notes/{id}/relation-suggestions': ['if-match'],
     'POST /notes/{id}/edit-suggestions/{suggestionId}/apply': ['if-match'],
     'POST /notes/{id}/reader-suggestions': ['revision'],
+    'POST /notes/{id}/reviews': ['if-match', 'scope'],
     'POST /notes/{id}/publish': ['if-match', 'publishedRevision', 'visibility'],
     'PUT /notes/{id}/visibility': ['publishedRevision', 'visibility'],
     'PUT /notes/{id}/readers/{handle}': ['publishedRevision'],
@@ -713,6 +739,8 @@ describe('書き込み前の確認条件', () => {
       'POST /notes/{id}/edit-suggestions/{suggestionId}/close',
       'POST /notes/{id}/edit-suggestions/{suggestionId}/withdraw',
       'POST /notes/{id}/reader-suggestions/{suggestionId}/withdraw',
+      // 依頼は一度だけ終わる。もう終わっていれば変えずに、その終わり方を返す
+      'POST /notes/{id}/reviews/{reviewId}/cancel',
       'DELETE /notes/{id}/readers/{handle}',
       'DELETE /notes/{id}/co-editors/{handle}',
       'PUT /notes/{id}/accepts-comments',

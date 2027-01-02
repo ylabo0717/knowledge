@@ -54,6 +54,8 @@ export { PostgresEventOutbox } from './outbox/postgres.js';
 export { contentReaderFromEnv } from './pdf/http.js';
 export { WorkerContentReader } from './pdf/pdf.js';
 export { createReaderServer } from './pdf/reader-server.js';
+export { MemoryReviewRepository } from './reviews/memory.js';
+export { PostgresReviewRepository } from './reviews/postgres.js';
 export { MemorySearchIndex } from './search/memory.js';
 export { PostgresSearchIndex } from './search/postgres.js';
 export { MemorySemanticIndex } from './search/semantic-memory.js';

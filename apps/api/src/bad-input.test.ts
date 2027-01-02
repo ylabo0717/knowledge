@@ -22,6 +22,7 @@ import {
   PostgresNoteViewRepository,
   PostgresNotificationRepository,
   PostgresOperationRequestRepository,
+  PostgresReviewRepository,
   PostgresSearchIndex,
   PostgresSemanticIndex,
   PostgresSessionRepository,
@@ -102,6 +103,7 @@ const compose = (db: Db) => ({
   follows: new PostgresFollowRepository(db),
   comments: new PostgresCommentRepository(db),
   suggestions: new PostgresSuggestionRepository(db),
+  reviews: new PostgresReviewRepository(db),
   notifications: new PostgresNotificationRepository(db),
   views: new PostgresNoteViewRepository(db),
   usage: new ObservedUsageEvents(db),
@@ -695,6 +697,18 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     { ...correction, replacement: 'ほかの本文' },
   );
 
+  const toReview = {
+    agent: 'codex',
+    focus: ['typo'],
+    instruction: '指示',
+    scope: { start: 0, end: 3 },
+  };
+  const { review } = await call<{ review: { id: string } }>(
+    { ...alice.headers, 'if-match': `"${mine.version}"` },
+    `POST /notes/${mine.id}/reviews`,
+    toReview,
+  );
+
   const request = { operation: 'me.tokens.list', input: {} };
   const asked = await call<{ id: string }>(token, 'POST /operation-requests', request);
   const reviewed = await call<{ seen: string }>(
@@ -733,6 +747,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     parentId: null,
     tokenId: issued.id,
     suggestionId: suggested.id,
+    reviewId: review.id,
     through: notification?.id,
     'if-match': `"${mine.version}"`,
     'idempotency-key': 'key-1',
@@ -834,6 +849,7 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
       id: theirs.id,
       suggestionId: corrected.id,
     },
+    'POST /notes/{id}/reviews': toReview,
     'POST /notes/{id}/restore': { id: trashed.id, trashGeneration: 1, dailyDate },
     'DELETE /trash/{id}': { id: trashed.id, 'if-match': '1' },
     'PUT /notes/{id}/readers/{handle}': { id: limited.id, publishedRevision: null },

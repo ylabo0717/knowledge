@@ -250,6 +250,15 @@ describe('API', () => {
       listClosed: untouched,
       removeAll: untouched,
     },
+    reviews: {
+      start: untouched,
+      findLatest: untouched,
+      cancel: untouched,
+      findBySecret: untouched,
+      finish: untouched,
+      deleteExpired: untouched,
+      removeAll: untouched,
+    },
     notifications: {
       add: untouched,
       listNotifiedLinks: untouched,
@@ -466,19 +475,23 @@ describe('API', () => {
       return { ...doc, operations, namesOf };
     };
 
-    it('契約の操作のうち画面サーバー専用のものを除いたすべてと、手続きでない Markdown・ZIP・一時 URL の操作を載せる', async () => {
+    it('契約の操作のうち画面サーバーか書き手の PC のプログラムだけが使うものを除いたすべてと、手続きでない Markdown・ZIP・一時 URL の操作を載せる', async () => {
       const routes: string[] = [];
       traverseContractProcedures({ path: [], router: contract }, ({ contract: procedure }) => {
         const { method, path } = procedure['~orpc'].route;
         routes.push(`${method} ${path}`);
       });
-      const internal = 'GET /internal/notes/{id}/html';
-      expect(routes).toContain(internal);
+      const internal = [
+        'GET /internal/notes/{id}/html',
+        'GET /reviews/{reviewId}/manuscript',
+        'POST /reviews/{reviewId}/result',
+      ];
+      expect(routes).toEqual(expect.arrayContaining(internal));
 
       const { namesOf } = await readDocument();
       expect(namesOf(() => true)).toEqual(
         [
-          ...routes.filter((route) => route !== internal),
+          ...routes.filter((route) => !internal.includes(route)),
           'GET /downloads/{secret}',
           'GET /notes/{id}.md',
           'GET /notes.zip',
@@ -500,7 +513,7 @@ describe('API', () => {
       );
     });
 
-    it('ノートと下書きへの修正提案、本、コメント、アイコンの対象の操作だけが If-Match を受け取り、必須と示す', async () => {
+    it('ノートと、下書きへの修正提案とレビュー、本、コメント、アイコンの対象の操作だけが If-Match を受け取り、必須と示す', async () => {
       const { operations, namesOf } = await readDocument();
       const names = [
         'DELETE /books/{id}',
@@ -516,6 +529,7 @@ describe('API', () => {
         'POST /notes/{id}/edit-suggestions/{suggestionId}/apply',
         'POST /notes/{id}/publish',
         'POST /notes/{id}/relation-suggestions',
+        'POST /notes/{id}/reviews',
         'POST /notes/{id}/revisions/{number}/restore',
         'PUT /me/avatar',
       ];
@@ -560,6 +574,7 @@ describe('API', () => {
         'GET /me/unread-count',
         'GET /notes/{id}/link-cards',
         'GET /notes/{id}/reader-suggestions',
+        'GET /notes/{id}/review',
         'GET /notes/{id}/task-marks',
         'GET /operation-requests',
         'GET /operation-requests/{id}/review',
@@ -573,6 +588,8 @@ describe('API', () => {
         'POST /notes/{id}/edit-suggestions/{suggestionId}/close',
         'POST /notes/{id}/reader-suggestions',
         'POST /notes/{id}/reader-suggestions/{suggestionId}/withdraw',
+        'POST /notes/{id}/reviews',
+        'POST /notes/{id}/reviews/{reviewId}/cancel',
         'POST /notes/{id}/takeover',
         'POST /notes/{id}/views',
         'POST /operation-requests/{id}/approve',

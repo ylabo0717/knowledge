@@ -24,6 +24,8 @@ begin
 
   delete from upload_secrets;
   delete from operation_requests;
+  -- レビューの依頼も、その依頼だけに使える秘密の値を持つ。案になったものは note_suggestions に残る
+  delete from note_reviews;
   update api_tokens set revoked_at = now() where revoked_at is null;
   get diagnostics n = row_count;
   insert into restored (what, count) values ('失効させた API トークン', n);

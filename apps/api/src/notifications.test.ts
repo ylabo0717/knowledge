@@ -19,6 +19,7 @@ import {
   MemoryNotificationRepository,
   MemoryObjectStorage,
   MemoryOperationRequestRepository,
+  MemoryReviewRepository,
   MemorySearchIndex,
   MemorySessionRepository,
   MemorySettingGroupRepository,
@@ -55,6 +56,7 @@ function setup() {
   const feed = new MemoryFeedRepository();
   let now = start;
   const notes = new MemoryNoteRepository(users);
+  const suggestions = new MemorySuggestionRepository(users, notes, notes.events);
   /** ジョブ処理の配信と API が、同じものを使う接続口 */
   const shared = {
     notes,
@@ -67,7 +69,8 @@ function setup() {
     bookmarks: new MemoryBookmarkRepository(),
     follows: new MemoryFollowRepository(users),
     comments: new MemoryCommentRepository(users),
-    suggestions: new MemorySuggestionRepository(users, notes, notes.events),
+    suggestions,
+    reviews: new MemoryReviewRepository(users, notes, suggestions),
     notifications,
     views: new MemoryNoteViewRepository(),
     users,
