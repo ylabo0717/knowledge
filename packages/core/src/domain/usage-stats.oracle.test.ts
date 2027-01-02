@@ -21,16 +21,20 @@ oracleProperty({
       return used * 14 > days * 2 - 7 ? 'weekly' : 'sometimes';
     }),
   driver: ({ days }, observe) => {
-    const groups = usageGroups(days);
-    observe(
-      '分け方',
-      Array.from({ length: days + 1 }, (_, used) =>
-        groups
-          .filter(({ min, max }) => used >= min && (max === null || used <= max))
-          .map(({ group }) => group)
-          .join('・'),
-      ),
-    );
+    try {
+      const groups = usageGroups(days);
+      observe(
+        '分け方',
+        Array.from({ length: days + 1 }, (_, used) =>
+          groups
+            .filter(({ min, max }) => used >= min && (max === null || used <= max))
+            .map(({ group }) => group)
+            .join('・'),
+        ),
+      );
+    } catch (error) {
+      observe('分け方', String(error));
+    }
   },
   check: (_, trace, expected) => differs('分け方', 'groups', trace[0]?.value, expected) ?? pass,
   calibrations: [

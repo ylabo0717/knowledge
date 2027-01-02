@@ -107,31 +107,35 @@ oracleProperty({
     };
   },
   driver: ({ params, since, earlier }, observe) => {
-    const counted = countedFrom(since, earlier);
-    const read = (path: string) =>
-      usageView(Object.fromEntries(new URL(path, 'https://k.example.com').searchParams));
-    // 記録の始まりで切らずに、動いた先で選んだ範囲を見る
-    const rangeOf = (view: ReturnType<typeof usageView> | null) => {
-      if (view === null) return null;
-      const { from, to } = usagePeriod(view, { today: dayOf(1), recordedSince: null });
-      return [numberOf(from), numberOf(to)];
-    };
-    const view = usageView(params);
-    const period = usagePeriod(view, {
-      today: dayOf(1),
-      recordedSince: since === null ? null : dayOf(since),
-      countedSince: counted === null ? null : dayOf(counted),
-    });
-    const reopened = read(usagePath('/admin/usage', view));
-    observe('期間', {
-      range: [numberOf(period.from), numberOf(period.to)],
-      before: period.before && [numberOf(period.before.from), numberOf(period.before.to)],
-      previous: rangeOf(period.previous),
-      next: rangeOf(period.next),
-      units: period.units,
-      unit: period.unit,
-      reopened: JSON.stringify(reopened) === JSON.stringify(view),
-    });
+    try {
+      const counted = countedFrom(since, earlier);
+      const read = (path: string) =>
+        usageView(Object.fromEntries(new URL(path, 'https://k.example.com').searchParams));
+      // 記録の始まりで切らずに、動いた先で選んだ範囲を見る
+      const rangeOf = (view: ReturnType<typeof usageView> | null) => {
+        if (view === null) return null;
+        const { from, to } = usagePeriod(view, { today: dayOf(1), recordedSince: null });
+        return [numberOf(from), numberOf(to)];
+      };
+      const view = usageView(params);
+      const period = usagePeriod(view, {
+        today: dayOf(1),
+        recordedSince: since === null ? null : dayOf(since),
+        countedSince: counted === null ? null : dayOf(counted),
+      });
+      const reopened = read(usagePath('/admin/usage', view));
+      observe('期間', {
+        range: [numberOf(period.from), numberOf(period.to)],
+        before: period.before && [numberOf(period.before.from), numberOf(period.before.to)],
+        previous: rangeOf(period.previous),
+        next: rangeOf(period.next),
+        units: period.units,
+        unit: period.unit,
+        reopened: JSON.stringify(reopened) === JSON.stringify(view),
+      });
+    } catch (error) {
+      observe('期間', String(error));
+    }
   },
   check: (_, trace, expected) => differs('期間', 'period', trace[0]?.value, expected) ?? pass,
   calibrations: [
