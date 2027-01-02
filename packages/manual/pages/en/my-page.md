@@ -24,5 +24,5 @@ Select a year next to **Year in review** to see how many people read your notes 
 ## Troubleshooting
 
 - If you see **Pending**, some views haven't been counted yet. They're counted every 10 minutes, so wait a little and open the page again.
-- Opening your own notes doesn't change the numbers.
+- Opening your own notes doesn't change the numbers. Reads of notes shared with **Specific people** aren't counted either, because the numbers could reveal who read them.
 - If a year isn't listed, check that you published a note you created that year. A year with a link near the top of the page isn't listed next to **Year in review**.
