@@ -401,10 +401,11 @@ docker compose stop web api worker
 
 **Do not stop `caddy`.** It serves the page, so nothing is shown if you stop every service with `docker compose stop` or `docker compose down`. If you have already stopped everything, start only `caddy` with `docker compose up -d --no-deps caddy`.
 
-When the work is done, start the services, wait until `api` and `web` are `healthy`, then delete the file. You do not need to restart `caddy`.
+When the work is done, start the services. Check with `docker compose ps -a` that `api` and `web` are `healthy`, then delete the file. You do not need to restart `caddy`.
 
 ```bash
-docker compose up -d --wait web api worker
+docker compose up -d
+docker compose ps -a
 rm maintenance/on.txt
 ```
 

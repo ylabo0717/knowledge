@@ -401,10 +401,11 @@ docker compose stop web api worker
 
 **`caddy` は止めない。** ページは `caddy` が表示するため、`docker compose stop` や `docker compose down` ですべてのサービスを止めると何も表示されない。すべて止めてしまった場合は `docker compose up -d --no-deps caddy` で `caddy` だけを起動する。
 
-作業が終わったらサービスを起動し、`api` と `web` が `healthy` になってからファイルを削除する。`caddy` の再起動は不要である。
+作業が終わったらサービスを起動する。`docker compose ps -a` で `api` と `web` が `healthy` になったことを確認してから、ファイルを削除する。`caddy` の再起動は不要である。
 
 ```bash
-docker compose up -d --wait web api worker
+docker compose up -d
+docker compose ps -a
 rm maintenance/on.txt
 ```
 
