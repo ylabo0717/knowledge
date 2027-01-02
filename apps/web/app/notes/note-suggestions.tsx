@@ -61,6 +61,9 @@ const KINDS = [
   { kind: 'relation', Icon: LinkIcon },
 ] as const satisfies { kind: SuggestionGroup; Icon: unknown }[];
 
+/** 下書きを変えないので、保存の枠を通さずに送る決め方 */
+type DirectOutcome = Exclude<SuggestionOutcome, 'applied'>;
+
 /**
  * 書く画面で、下書きへの提案を 1 件ずつ確かめて、下書きに入れるか見送るかを決めるダイアログ。決めていないものがなければ、開くボタンも出さない。
  * 直す所は保存した下書きと照らして決まるので、開いたときに保存していない入力を保存する。
@@ -152,10 +155,7 @@ export function NoteSuggestions({
     rows.find(({ suggestion, outcome }) => suggestion.id === last.id && outcome === null);
   if (applied) decide(applied.suggestion, 'applied');
 
-  const close = async (
-    suggestion: ListedSuggestion,
-    outcome: Exclude<SuggestionOutcome, 'applied'>,
-  ) => {
+  const close = async (suggestion: ListedSuggestion, outcome: DirectOutcome) => {
     if (note === null) return;
     const { id } = suggestion;
     const at = { id: note.id, suggestionId: id };
@@ -373,7 +373,7 @@ function Suggestion({
   failure: { message: string; loginRequired?: boolean } | null;
   /** 下書きに入れる。いま入れられなければ undefined */
   onApply: ((fix: PlacedSuggestion['fix']) => void) | undefined;
-  onClose: (outcome: Exclude<SuggestionOutcome, 'applied'>) => void;
+  onClose: (outcome: DirectOutcome) => void;
   privateNote: boolean;
   /** 見送るときの返事の書きかけ。欄を開いていなければ null */
   reply: string | null;
