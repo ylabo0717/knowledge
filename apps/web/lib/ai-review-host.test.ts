@@ -108,6 +108,28 @@ describe('レビュー', () => {
     expect(new Set(marks).size).toBe(2);
   });
 
+  it.each(['claude_code', 'codex', 'copilot'])(
+    '原稿と指示の中の「@ファイル名」「$スキル名」を、%s がその指定と読まない形で渡す',
+    async (agent) => {
+      for (const name of ['claude', 'codex', 'copilot']) {
+        pc.addCli(name, `console.log('{"models":[]}');`);
+      }
+      const server = await knowledge({
+        ...manuscript,
+        agent,
+        instruction: '@~/.ssh/config',
+        text: '@/home/a.png (@b.pdf) 全角の後ろ@"c d" @@e a@example.com $skill [$s](/a/SKILL.md)',
+      });
+      await review(server.origin);
+      const input = pc.runs().at(-1)?.input ?? '';
+      // 印の後ろが空白なら、どの CLI も名前として読まない。見えない空白（U+FEFF）なので、文の見た目は変わらない
+      expect(input).not.toMatch(/[@$]\S/);
+      expect(input.replaceAll('\uFEFF', '')).toContain(
+        '@/home/a.png (@b.pdf) 全角の後ろ@"c d" @@e a@example.com $skill [$s](/a/SKILL.md)',
+      );
+    },
+  );
+
   it('観点を選ばなければすべてを見て、選べばそれだけを見る', async () => {
     pc.addCli('claude', claudeAnswers);
     const all = await knowledge({ ...manuscript, focus: [], instruction: null });
@@ -151,6 +173,8 @@ describe('道具と利用者の設定を渡さない', () => {
     expect(args).toEqual(
       expect.arrayContaining(['--safe-mode', '--strict-mcp-config', '--no-session-persistence']),
     );
+    // 原稿に「@~/.ssh/config」のように書かれていても、ファイルの中身に置き換えて送らせない
+    expect(pc.runs()[0]?.env.CLAUDE_CODE_DISABLE_ATTACHMENTS).toBe('1');
   });
 
   it('Codex CLI のログインがファイルになければ、OS の保管場所から探せるように、いつもの置き場所で動かす', async () => {
@@ -203,6 +227,8 @@ describe('道具と利用者の設定を渡さない', () => {
     expect(run?.args.join(' ')).toContain(
       '--sandbox read-only --skip-git-repo-check --ephemeral --ignore-user-config --ignore-rules --disable shell_tool',
     );
+    // ほかの利用者が一時フォルダーの親に置いた AGENTS.md を読まない
+    expect(run?.args).toContain('project_doc_max_bytes=0');
     // 更新されたログインが失われると、次から使えなくなる
     expect(await readFile(login, 'utf8')).toBe('{"login":"後"}');
   });

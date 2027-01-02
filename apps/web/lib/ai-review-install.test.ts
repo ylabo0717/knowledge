@@ -292,7 +292,7 @@ describe('OS ごとの登録', () => {
 
   it('Windows では、利用者ごとのレジストリーに書き、バッチファイルから Node.js を起動する', async () => {
     const { registration } = await load();
-    const env = { LOCALAPPDATA: 'C:\\Users\\山田 100%\\AppData\\Local' };
+    const env = { LOCALAPPDATA: 'C:\\Users\\山田 100%\\AppData\\Local', SystemRoot: 'C:\\Windows' };
     const home = `${env.LOCALAPPDATA}\\knowledge-ai-review`;
     const { files, commands, undo } = registration('win32', env, {
       node: 'C:\\Users\\山田 100%\\node\\node.exe',
@@ -306,9 +306,11 @@ describe('OS ごとの登録', () => {
     const places = ['Google\\Chrome', 'Microsoft\\Edge'].map(
       (browser) => `HKCU\\Software\\${browser}\\NativeMessagingHosts\\knowledge.ai_review`,
     );
+    const reg = 'C:\\Windows\\System32\\reg.exe';
     expect(commands).toEqual(
       places.map((place) => [
-        'reg',
+        // 名前だけにすると、ZIP を展開したフォルダーの reg.exe が先に選ばれる
+        reg,
         'add',
         place,
         '/ve',
@@ -319,7 +321,7 @@ describe('OS ごとの登録', () => {
         '/f',
       ]),
     );
-    expect(undo).toEqual(places.map((place) => ['reg', 'delete', place, '/f']));
+    expect(undo).toEqual(places.map((place) => [reg, 'delete', place, '/f']));
   });
 
   it('macOS では、Chrome と Edge の決まった場所に書く', async () => {

@@ -149,6 +149,31 @@ const ANSWERS: Record<string, { answer: unknown; sent: unknown }> = {
     answer: { items: [{ ...item, original: '} {"items":[', replacement: '```' }] },
     sent: found({ ...item, original: '} {"items":[', replacement: '```' }),
   },
+  // 原稿を渡すときに「@」と「$」の後ろへ入れる、見えない空白。答えに写っていても、原稿の文と照らし合わせられるように除く
+  '「@」と「$」の後ろの見えない空白': {
+    answer: {
+      items: [
+        {
+          ...item,
+          original: '@\uFEFF山田と$\uFEFFHOME',
+          replacement: '@\uFEFF山田、$\uFEFFHOME',
+          reason: '@\uFEFFが 2 つ',
+          evidence: 'a@\uFEFFexample.com',
+        },
+      ],
+    },
+    sent: found({
+      ...item,
+      original: '@山田と$HOME',
+      replacement: '@山田、$HOME',
+      reason: '@が 2 つ',
+      evidence: 'a@example.com',
+    }),
+  },
+  もとから原稿にある見えない空白: {
+    answer: { items: [{ ...item, original: '\uFEFF誤時@\uFEFF\uFEFF' }] },
+    sent: found({ ...item, original: '\uFEFF誤時@\uFEFF' }),
+  },
   // API が要求ごと断る文字
   '理由と根拠に NUL と途中で切れた絵文字': {
     answer: { items: [{ ...item, reason: '理\0由\uD83D', evidence: '根\uDE00拠' }] },

@@ -51,6 +51,16 @@ const SCHEMA = {
 };
 
 /**
+ * 「@」と「$」のすぐ後ろに入れる、幅のない空白。CLI は、文の中の「@ファイル名」を、その PC のファイルの中身（copilot は画像も）に、
+ * codex は「$スキル名」をスキルの本文に置き換えて送る。道具を使わない展開なので、道具をなくす引数では止まらず、copilot と codex には切り替えもない。
+ * 後ろが空白なら、どれも名前として読まない
+ */
+const GUARD = '\uFEFF';
+const guarded = (text) => text.replace(/[@$]/g, `$&${GUARD}`);
+/** 答えに写っていたら除く。残すと、原稿の文と照らし合わせられない */
+const unguarded = (text) => text?.replace(/([@$])\uFEFF/g, '$1');
+
+/**
  * CLI の標準入力に渡す文。mark は、原稿の中の文で原稿の終わりを偽れないよう、依頼ごとに変える。
  * 形の説明は、形を引数で渡せない CLI（copilot）のために、どの CLI にも書く
  */
@@ -75,9 +85,9 @@ ${points.map((point) => `- ${point}: ${CATEGORIES[point]}`).join('\n')}
 - category: ${Object.keys(CATEGORIES).join('・')} のどれか。
 - priority: ${PRIORITIES.join('・')} のどれか。
 - evidence: 原稿の中の根拠。なければ null。
-${instruction ? `\n<request-${mark}>\n${instruction}\n</request-${mark}>\n` : ''}
+${instruction ? `\n<request-${mark}>\n${guarded(instruction)}\n</request-${mark}>\n` : ''}
 <manuscript-${mark}>
-${text}
+${guarded(text)}
 </manuscript-${mark}>
 `;
 }
@@ -100,9 +110,12 @@ const isText = (value) => value === null || value === undefined || typeof value 
 
 /** 1 件を API に送る形にする。形が違えば null */
 function itemOf(value) {
-  const { original, replacement, reason, category, priority, evidence } = value ?? {};
-  if (typeof reason !== 'string' || ![original, replacement, evidence].every(isText)) return null;
-  const why = note(reason);
+  const { reason, category, priority, ...texts } = value ?? {};
+  if (typeof reason !== 'string') return null;
+  if (![texts.original, texts.replacement, texts.evidence].every(isText)) return null;
+  const original = unguarded(texts.original);
+  const replacement = unguarded(texts.replacement);
+  const why = note(unguarded(reason));
   if (why === null) return null;
   // 保存できない文字は、原稿にはない。除いた文は原稿のとおりではないので、置き換えにはしない
   const quoted = original?.replace(UNSTORABLE, '') ?? '';
@@ -124,7 +137,7 @@ function itemOf(value) {
     reason: why,
     category: Object.hasOwn(CATEGORIES, category) ? category : null,
     priority: PRIORITIES.includes(priority) ? priority : null,
-    evidence: note(evidence ?? ''),
+    evidence: note(unguarded(texts.evidence) ?? ''),
   };
 }
 
@@ -178,7 +191,8 @@ export const AGENTS = {
           '--strict-mcp-config',
           '--no-session-persistence',
         ],
-        env: {},
+        // 「@ファイル名」の展開を、CLI の側でも止める（GUARD の説明）
+        env: { CLAUDE_CODE_DISABLE_ATTACHMENTS: '1' },
       };
     },
     read({ code, stdout }) {
@@ -257,6 +271,8 @@ export const AGENTS = {
           ...['--web-search', 'disabled'],
           ...config('tools.experimental_request_user_input.enabled', false),
           ...config('skills.include_instructions', false),
+          // 一時フォルダーの親に .git があると、そこの AGENTS.md も読む。Linux の /tmp には、ほかの利用者も置ける
+          ...config('project_doc_max_bytes', 0),
           // 利用者の設定を読まないので、保管場所も探すように伝える。ファイルにあるときに付けると、更新したログインを保管場所に移してしまう
           ...(inFile ? [] : config('cli_auth_credentials_store', 'auto')),
           ...config('model_catalog_json', models),

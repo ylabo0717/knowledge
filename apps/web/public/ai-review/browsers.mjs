@@ -55,6 +55,8 @@ export function registration(platform, env, { node, key }) {
       2,
     );
   if (platform === 'win32') {
+    // 名前だけで動かすと、いまのフォルダーの reg.exe が先に選ばれる（ZIP をダウンロードのフォルダーに展開する人がいる）
+    const reg = win32.join(env.SystemRoot, 'System32', 'reg.exe');
     const [starter, path] = [win32.join(home, 'host.bat'), win32.join(home, 'host.json')];
     return {
       files: [
@@ -66,10 +68,10 @@ export function registration(platform, env, { node, key }) {
         { path, text: manifest(starter) },
       ],
       commands: places.map((place) => [
-        'reg',
+        reg,
         ...['add', place, '/ve', '/t', 'REG_SZ', '/d', path, '/f'],
       ]),
-      undo: places.map((place) => ['reg', 'delete', place, '/f']),
+      undo: places.map((place) => [reg, 'delete', place, '/f']),
     };
   }
   const starter = posix.join(home, 'host.sh');
