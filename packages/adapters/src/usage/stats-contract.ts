@@ -73,6 +73,18 @@ export function describeUsageStatsRepository(name: string, create: CreateUsageSt
       expect(await stats.firstEventDay()).toBe('2026-11-01');
     });
 
+    it('初めてノートを見せた日に、読まれた日は混ぜない', async () => {
+      const article = {
+        ...{ id: crypto.randomUUID(), title: '手順', ownerId: alice, tags: [], characters: 1 },
+        days: [{ day: '2026-10-01', reads: 1, likes: 0, seconds: [] }],
+      };
+      const notes = [{ day: '2026-10-20', readers: 1, reactedAfterDays: null }];
+      const read = await create(facts({ articles: [article] }));
+      expect(await read.firstSharedDay()).toBeNull();
+      const shared = await create(facts({ articles: [article], notes }));
+      expect(await shared.firstSharedDay()).toBe('2026-10-20');
+    });
+
     it('決めた日より前の「使った日」だけを消し、消した数を返す', async () => {
       const stats = await create(
         facts({

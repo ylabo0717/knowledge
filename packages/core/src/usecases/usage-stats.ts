@@ -68,7 +68,10 @@ export type UsagePoint<T> = DayRange & { complete: boolean; recordsMissing: bool
 
 export type UsageSeries = {
   unit: UsageUnit;
-  /** 残っている記録のいちばん古い日（記録を始めた日か、保存期間の始まり）。これより前の期間は返さない。まだ何も記録がなければ null */
+  /**
+   * 残っている記録のいちばん古い日（記録を始めた日か、保存期間の始まり）。reads では、初めてノートを見せた日がそれより
+   * 古ければその日。これより前の期間は返さない。まだ何も記録がなければ null
+   */
   recordedSince: string | null;
   /** 続けて前と後の期間を読むときの to。前の記録がないか、後の期間がまだ来ていなければ null */
   previousTo: string | null;
@@ -131,7 +134,12 @@ export async function getUsageSeries(
   if (!canReadUsage(viewer)) return 'forbidden';
   const { metric, unit } = query;
   const today = tokyoDay(deps.clock.now());
-  const recordedSince = (await deps.stats.activeRange())?.from ?? null;
+  const since = [
+    (await deps.stats.activeRange())?.from,
+    // 読まれた数はノートと一緒に残るので、「使った日」の記録を始める前も、保存期間を過ぎたあとも数えられる
+    metric === 'reads' ? await deps.stats.firstSharedDay() : null,
+  ].filter((day) => day != null);
+  const recordedSince = since.toSorted()[0] ?? null;
   const none = { unit, recordedSince, previousTo: null, nextTo: null };
   if (recordedSince === null) return { ...none, metric, points: [] };
   const to = earlierDay(query.to ?? today, today);
