@@ -68,7 +68,7 @@ const codeFingerprint = ({ diff }) =>
   );
 
 /**
- * 画面の文言と、メールの文面を書く中核と、画面に出ることのある文を返す API（エラーの文、投稿された HTML に足す知らせ）。
+ * 画面の文言と、メールの文面を書く中核と、画面に出ることのある文を返す API（エラーの文、投稿された HTML に足す知らせ）と、「使い方」の本文。
  * 画面のコードに直に書いた日本語は pnpm lint が落とすので見ない。AI エージェントへの案内（mcp.ts）と API の仕様書（openapi.ts）は、画面に出ない
  */
 const WORDING_PATHS = [
@@ -78,6 +78,7 @@ const WORDING_PATHS = [
   // 利用者の PC で動くので messages を読めず、日英の文を自分で持つ
   ':(top)apps/web/public/claude-desktop',
   ':(top)apps/web/public/ai-review',
+  ':(top)packages/manual/pages/ja',
   ':(top,exclude)apps/api/src/mcp.ts',
   ':(top,exclude)apps/api/src/openapi.ts',
   ':(top,exclude)packages/core/src/verification',
@@ -223,7 +224,7 @@ const REVIEWS = {
       return lines.length > 0 ? hash([file, ...lines]) : undefined;
     },
     steps: [
-      '画面かメールの文章を見直した記録がないので、push を止めました。',
+      '画面・メール・「使い方」の文章を見直した記録がないので、push を止めました。',
       '1. node scripts/review-gate.mjs wording が出す文章を、/yomiyasu（Skill ツールの yomiyasu:yomiyasu）で精査する',
       '2. .claude/skills/wording/SKILL.md の決まりと用語を優先して直し、日英をそろえてコミットする',
       `3. 結果をファイルに書き、${recordCommand('yomiyasu')} で記録してから push し直す`,
