@@ -2320,6 +2320,7 @@
     "title": "About usage records",
     "lead": "To make this service easier to use, we record the following:",
     "days": "The days you use it",
+    "visits": "That you opened this service, and what brought you here (a link in a notification email, a link on another site, or anything else)",
     "notes": "Notes you open, how long you view them, and where you open them from",
     "searches": "Words you search for and notes you open from the results",
     "searchesWithoutWords": "That you searched, and notes you open from the results (we don't record the words you search for)",

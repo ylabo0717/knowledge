@@ -13,10 +13,17 @@ import {
   sendUsage,
   takeEntrance,
 } from '../lib/usage-recorder';
+import { recordVisits } from '../lib/visit-recorder';
 
 /**
  * 利用の記録を送る部品。どれも何も描かない
  */
+
+/** このサービスを開いたことと、そのきっかけを送る。レイアウトに 1 つだけ置く */
+export function VisitUsage() {
+  useEffect(recordVisits, []);
+  return null;
+}
 
 /** 画面のどこかで記事へのリンクを押したことを受け取る。レイアウトに 1 つだけ置く */
 export function NoteLinkUsage() {

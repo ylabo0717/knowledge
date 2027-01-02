@@ -1538,6 +1538,7 @@ export const usageKindEnum = pgEnum('usage_kind', [
   'note_open',
   'publish_check',
   'stumble',
+  'visit',
 ]);
 
 /**

@@ -159,6 +159,10 @@ const WITHOUT_CONFIRM: Record<string, { writes: string[]; why: string }> = {
     writes: ['recordUsage'],
     why: '使った記録だけを送る',
   },
+  'lib/visit-recorder.ts': {
+    writes: ['recordUsage'],
+    why: '開いた記録だけを送る',
+  },
   'app/use-logout.ts': {
     writes: ['auth.logout'],
     why: 'ログアウトのボタンは、どれもエージェントから隠す（hiddenFromAgents・data-agent-hidden）',

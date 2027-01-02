@@ -26,6 +26,7 @@ export default async function UsageRecordsPage() {
       <PageHeader title={t('title')} guide={t('lead')} />
       <ul>
         <li>{t('days')}</li>
+        <li>{t('visits')}</li>
         <li>{t('notes')}</li>
         <li>{t(keepSearchWords ? 'searches' : 'searchesWithoutWords')}</li>
         <li>{t('reactions')}</li>

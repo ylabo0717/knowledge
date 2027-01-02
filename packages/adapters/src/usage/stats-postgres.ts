@@ -160,7 +160,7 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
           union all
           select user_id, day, 0, 0, 0, 0 from usage_events
           where day between ${from} and ${to} and user_id is not null
-            and kind in ('search', 'search_open', 'note_open')
+            and kind in ('visit', 'search', 'search_open', 'note_open')
           union all
           select user_id, day, 0, 0, 1, (outcome in ('direct', 'retried'))::int
           from ${quests({ from, to })} q

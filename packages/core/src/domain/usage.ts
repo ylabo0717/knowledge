@@ -23,6 +23,23 @@ export type UsageEntrance =
   | 'other_page'
   | 'outside';
 
+/**
+ * このサービスを開いたきっかけ。mail は通知のメールのリンク（linkFromMail の印で見分ける）、link はほかのサイトのリンク、
+ * direct はそのほか（アドレスを入れた、ブックマークから開いた、開いたままのタブに戻った）。
+ * チャットのアプリなど、どこから来たかをブラウザーが伝えないリンクも direct に入る
+ */
+export type VisitSource = 'mail' | 'link' | 'direct';
+
+/**
+ * 通知のメールに書く、このサービスの URL。メールから来た人を画面が数えられるよう印を付ける。
+ * 印は画面（contract の MAIL_VISIT_MARK）と同じもので、人やメールを見分ける値は入れない
+ */
+export function linkFromMail(url: string): string {
+  const [address = '', fragment] = url.split('#', 2);
+  const marked = `${address}${address.includes('?') ? '&' : '?'}via=mail`;
+  return fragment === undefined ? marked : `${marked}#${fragment}`;
+}
+
 /** 検索した場所。page は検索のページ、header はヘッダーの検索、token は API・MCP */
 export type SearchPlace = 'page' | 'header' | 'token';
 
@@ -50,6 +67,11 @@ export type UsageAction =
       from: UsageEntrance;
       /** 見ていた秒数。画面が数え、離れるたびに大きい値を送り直す */
       seconds: number;
+    }
+  | {
+      /** このサービスを開いた。しばらく離れて戻ってきたときも数える */
+      kind: 'visit';
+      from: VisitSource;
     }
   | { kind: 'publish_check'; noteId: string }
   | {
