@@ -15,7 +15,7 @@ Claude Code 専用の `/simplify`、`/code-review`、`/security-review` は、Co
 
 `git diff origin/main...HEAD` を対象に、次の順で必要な見直しを行う。`node scripts/review-gate.mjs results` で記録が足りない種類とファイルを確認できる。未コミットの変更は表示されない。
 
-1. **調査（`research`）**　製品か画面を変えると求められる。[調査の手順](./.claude/skills/research/SKILL.md) に従い、見たものの数と決めたことを `- 全体: 調査（…）` と記録する。不具合の修正や内部の整理など、調べなくてよい変更だけ、`- 全体: 対象外（理由）` と記録する。
+1. **調査（`research`）**　製品か画面を変えると求められる。[調査の手順](./.claude/skills/research/SKILL.md) に従い、見たものの数と決めたことを `- 全体: 調査（…）` と記録する。手順の表で「調べない」とした変更だけ、`- 全体: 対象外（理由）` と記録する。
 2. **使い方（`manual`）**　製品を変えて「使い方」（`packages/manual/pages`）を変えていないと求められる。使う人から見て、できることが増えたか、操作や結果が変わったなら、[書き方](./.claude/skills/verify-knowledge/features/help.md#ページを書く) に従って日英のページを足すか直す。何も変わらないときだけ、`- 全体: 対象外（理由）` と記録する。
 3. **日本語（`yomiyasu`）**　画面・メール・「使い方」の日本語を変えたら、`node scripts/review-gate.mjs wording` の出力を [用語の決まり](./.claude/skills/wording/SKILL.md) と yomiyasu スキルで見直す。
 4. **日英（`translation`）**　`node scripts/review-gate.mjs translation` が、日本語と英語の片方だけを変えた所を出したら、もう片方も直す。意味が変わらない直しだけ、`対象外（理由）` と記録する。
