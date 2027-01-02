@@ -36,6 +36,8 @@ interface ToolCoverage {
   requestable?: true;
   /** ツールで送れない入力と、返さない出力。担当の issue か理由 */
   lacks?: Record<string, string>;
+  /** 結果の形（outputSchema）を示さないわけ */
+  unpromised?: string;
 }
 
 const id = '01936f0e-0000-7000-8000-000000000001';
@@ -465,7 +467,12 @@ const coverage: Record<string, Coverage> = {
   'attachments.createUploadUrl': { tool: 'create_attachment_upload_url', calls: [{}] },
   'attachments.uploadToUrl': { excluded: SAME_AS_TOOL },
   'attachments.get': { tool: 'get_attachment_details', calls: [{ id }] },
-  'attachments.text': { tool: 'get_attachment', calls: [{ id, offset: 5, limit: 7 }] },
+  'attachments.text': {
+    tool: 'get_attachment',
+    calls: [{ id, offset: 5, limit: 7 }],
+    unpromised:
+      '画像には structuredContent を付けないので、結果の形を約束できない。中身は mcp.test.ts で確かめる',
+  },
   'books.list': {
     tool: 'list_books',
     calls: [{ q: '障害', match: 'literal', author: 'bob', note: id, ...page }],
@@ -701,6 +708,7 @@ function setup() {
     tokens,
     clock: { now: () => new Date('2026-12-31T10:00:00+09:00') },
     webOrigin: 'https://knowledge.example.com',
+    readImage: async () => null,
   });
   const connect = async (scopes: TokenScope[]) => {
     const secret = `secret-${scopes.join()}`;
@@ -850,7 +858,7 @@ describe('API と MCP の対応表', () => {
 
   it.each(tools)(
     '$tool は $operation を呼び、引数がすべて届く',
-    async ({ tool, operation, action, calls, renamed = {}, own = [], lacks = {} }) => {
+    async ({ tool, operation, action, calls, renamed = {}, own = [], lacks = {}, unpromised }) => {
       const s = setup();
       const client = await s.connect(everything);
       const sentTo = (args: Record<string, unknown>) =>
@@ -875,7 +883,9 @@ describe('API と MCP の対応表', () => {
           .toSorted(),
       );
       const { input = [], output = [] } = operations.get(operation) ?? {};
-      const returned = fieldsOf(listed?.outputSchema as FieldSchema);
+      expect(listed?.outputSchema === undefined).toBe(unpromised !== undefined);
+      const returned =
+        unpromised === undefined ? fieldsOf(listed?.outputSchema as FieldSchema) : output;
       expect(
         [
           ...new Set([
