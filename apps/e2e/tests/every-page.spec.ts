@@ -12,6 +12,7 @@ import {
   suggestAwkwardly,
 } from './awkward-data.ts';
 import {
+  offColorPins,
   offScaleText,
   overlappingControls,
   rivalPrimaries,
@@ -70,9 +71,10 @@ const PAGES: Record<string, (places: Places) => string | string[]> = {
   '/me/notes/today': () => '/me/notes/today',
   '/me/years/[year]': ({ year }) => `/me/years/${year}`,
   // 本から開いた形では、本の目次と前後のノートへのリンクが、ふだんの読む画面に加わる
-  '/notes/[id]': ({ note, theirs, book }) => [
+  '/notes/[id]': ({ note, changed, theirs, book }) => [
     `/notes/${note}`,
     `/notes/${note}?book=${book}`,
+    `/notes/${changed}`,
     `/notes/${theirs}`,
   ],
   '/notes/[id]/edit': ({ note }) => `/notes/${note}/edit`,
@@ -235,6 +237,7 @@ const outOfShape = async (page: Page): Promise<string[]> => [
   ...(await page.evaluate(overlappingControls)),
   ...(await page.evaluate(rivalPrimaries)),
   ...(await page.evaluate(unevenNumbers)),
+  ...(await page.evaluate(offColorPins)),
 ];
 
 /**
@@ -386,6 +389,14 @@ async function problems(page: Page, path: string, largeText: boolean): Promise<s
       await expect(page.locator('main section p').filter({ hasText: 'Paper' })).toHaveCount(2);
     if (path.startsWith(`/attachments/${csv}?`))
       await expect(page.locator('main pre')).toContainText('item,qty');
+  }
+  // 下書きは開いてから読み込むので、中身が出そろってから調べる
+  if (path.startsWith('/notes/') && path === `/notes/${savedPlaces().changed}`) {
+    const unpublished = page.locator('details', {
+      has: page.getByText(/^(下書きを読む|Read draft)$/),
+    });
+    await unpublished.locator('summary').first().click();
+    await expect(unpublished.locator('.note-body table')).toBeVisible();
   }
   errors.push(...(await inspect(page)));
   if (largeText) {

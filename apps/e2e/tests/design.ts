@@ -193,3 +193,20 @@ export function unevenNumbers(): string[] {
       );
   });
 }
+
+/** 横に送る表の左に固定した列のうち、後ろの地と色が違い、その列だけが浮いて見えるもの。見出しの行は、もともと色が付いている */
+export function offColorPins(): string[] {
+  const colorOf = (element: Element | null): string => {
+    if (element === null) return 'rgb(255, 255, 255)';
+    const { backgroundColor } = getComputedStyle(element);
+    return backgroundColor === 'rgba(0, 0, 0, 0)'
+      ? colorOf(element.parentElement)
+      : backgroundColor;
+  };
+  return [...document.querySelectorAll('table[data-pin-first] td:first-child')]
+    .filter((cell) => cell.checkVisibility() && colorOf(cell) !== colorOf(cell.parentElement))
+    .map(
+      (cell) =>
+        `固定した列「${cell.textContent?.trim().slice(0, 20)}」の色が、後ろの地と違う: ${colorOf(cell)}`,
+    );
+}

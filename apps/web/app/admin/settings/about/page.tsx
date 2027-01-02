@@ -34,6 +34,7 @@ export default async function SiteGuideSettingsPage() {
           'BodyCards',
           'BodyEditor',
           'BodyWords',
+          'Figure',
           'UnavailableFiles',
         ]}
       >

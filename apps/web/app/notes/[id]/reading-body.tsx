@@ -2,12 +2,10 @@
 
 import { LINK_PREVIEW_MAX } from '@knowledge/contract';
 import { type Locale, useLocale, useTranslations } from 'next-intl';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Words } from '../../../i18n/words';
 import { browserApi, type LinkPreview } from '../../../lib/api';
-import { readBodyText } from '../../../lib/body-quote';
 import { diagramSize } from '../../../lib/diagram-image';
-import { hiddenSides, pinsFirstColumn } from '../../../lib/scroll-area';
 import { BodyHtml } from '../../body-html';
 import { FigureZoom, type ZoomTarget } from './figure-zoom';
 import { LinkPreviewPopover, type PreviewTarget } from './link-preview';
@@ -17,11 +15,9 @@ import { LinkPreviewPopover, type PreviewTarget } from './link-preview';
  * 公開時の変換は変えないので、前に公開したノートにもそのまま効く（公開し直さなくてよい）。
  * - 図（縦横の書いてある画像、読み込めた画像、Mermaid の図）に「拡大」のボタンを付け、押すと図を拡大するダイアログを開く。リンクのない画像は、画像を押しても開く。
  *   リンク付きの画像は、画像を押せばリンクへ移り、拡大はボタンでだけ開く。閉じたら「拡大」へフォーカスを戻し、図をもとの高さに見せる（前後の図へ移っていれば、最後に見た図を見せる）
- * - 本文の幅に収まらず横に送る領域（表・コード・数式）は、Tab で止まって矢印のキーで送れるようにし、続きのある側の端を薄くする。
- *   表は、項目名がそろった細い先頭列を左に固定する
  * - 内部リンクの後ろの「概要」（読む画面が読めたリンク先にだけ HTML に足したもの。lib/link-previews.ts）を押すと、
  *   previews（そのとき読む人の権限でまとめて取ったリンク先）からそのノートの下見を出す
- * 本文の中の資料をめくる操作は、ほかの本文と同じ BodyHtml が足す
+ * 本文の中の資料をめくる操作と、幅に収まらない表やコードを横に送る操作は、ほかの本文と同じ BodyHtml が足す
  */
 export function ReadingBody({
   id,
@@ -40,7 +36,6 @@ export function ReadingBody({
   const t = useTranslations('Figure');
   const cards = useTranslations('BodyCards');
   const locale = useLocale();
-  const scrollId = useId();
   const body = useRef<HTMLDivElement>(null);
   const [target, setTarget] = useState<ZoomTarget | null>(null);
   const [open, setOpen] = useState(false);
@@ -75,7 +70,6 @@ export function ReadingBody({
     const el = body.current;
     if (el === null) return;
     const stopFigures = addZoomButtons(el, t, locale);
-    const stopAreas = watchScrollAreas(el, t, scrollId);
     // 図とボタンのクリックは、本文の中のどこで押されたかを見て拾う（HTML は保存したものなので、要素ごとに付けない）
     const onClick = (event: MouseEvent) => {
       const clicked = event.target instanceof Element ? event.target : null;
@@ -105,10 +99,9 @@ export function ReadingBody({
     return () => {
       for (const button of checks) button.disabled = true;
       stopFigures();
-      stopAreas();
       el.removeEventListener('click', onClick);
     };
-  }, [html, t, cards, locale, scrollId]);
+  }, [html, t, cards, locale]);
 
   // 画像はあとから読み込めて「拡大」が増えることがあるので、移るたびに数え直す
   const moveFigure = (by: -1 | 1) => {
@@ -133,11 +126,6 @@ export function ReadingBody({
         data-heading-links={headingLinks || undefined}
         html={html}
       />
-      {(['start', 'end', 'both'] as const).map((direction) => (
-        <span hidden lang={locale} key={direction} id={`${scrollId}-${direction}`}>
-          {t('scrollTable', { direction })}
-        </span>
-      ))}
       <LinkPreviewPopover target={preview} open={previewOpen} onOpenChange={setPreviewOpen} />
       <FigureZoom
         target={target}
@@ -349,96 +337,4 @@ function previewTargetOf(
   const link = trigger.previousElementSibling;
   const href = link?.matches('a[href]') ? link.getAttribute('href') : null;
   return { trigger, href: href ?? `/notes/${preview.id}`, preview };
-}
-
-/** 横に送ることのある領域。表と、コード・数式・Mermaid の図の箱 */
-const AREAS = 'table, pre, .katex-display, .mermaid';
-
-/** 横に送れる表は列の見出しを、ほかの領域は中身の種類を読み上げる */
-function areaLabel(area: HTMLElement, t: Words<'Figure'>): string | null {
-  if (area instanceof HTMLTableElement) {
-    const headings = [...area.querySelectorAll('thead th')]
-      .map((cell) => readBodyText(cell).text.trim())
-      .filter(Boolean);
-    return headings.length ? headings.join(' ') : null;
-  }
-  if (area.matches('pre')) {
-    const filename = area.previousElementSibling?.matches('.code-filename')
-      ? area.previousElementSibling.textContent
-      : null;
-    return filename ? t('codeNamed', { filename }) : t('code');
-  }
-  return area.matches('.katex-display') ? t('math') : t('figure');
-}
-
-/**
- * 横に送る領域を見張り、本文の幅に収まらないものを Tab で止まる領域（tabindex、表のほかは名前付きの region）にして、
- * 続きのある側（data-overflow に start・end）と、表なら先頭列を固定するか（data-pin-first）を付ける。
- * 右端の値も列と照らし合わせられるよう、表の名前（aria-label）に列見出しを並べ、続きの方向は画面の言語の説明（aria-describedby）で伝える。
- * 収まれば外す。画面の幅や字の読み込みで大きさが変わるたび、送るたびに付け直す。見張りをやめる関数を返す
- */
-function watchScrollAreas(body: HTMLElement, t: Words<'Figure'>, scrollId: string): () => void {
-  const areas = [...body.querySelectorAll<HTMLElement>(AREAS)];
-  const updateDirection = (area: HTMLElement) => {
-    const sides = hiddenSides(area);
-    const overflowing = area.scrollWidth > area.clientWidth;
-    setAttr(area, 'data-overflow', overflowing ? sides.join(' ') : null);
-    if (area instanceof HTMLTableElement) {
-      const direction = sides.length === 2 ? 'both' : sides[0];
-      setAttr(
-        area,
-        'aria-describedby',
-        overflowing && direction ? `${scrollId}-${direction}` : null,
-      );
-    }
-    return overflowing;
-  };
-  const updateAll = () => {
-    for (const area of areas) {
-      const overflowing = updateDirection(area);
-      setAttr(area, 'tabindex', overflowing ? '0' : null);
-      setAttr(area, 'aria-label', overflowing ? areaLabel(area, t) : null);
-      if (area instanceof HTMLTableElement) {
-        const pinned = overflowing && pinsFirstColumn(firstColumn(area));
-        setAttr(area, 'data-pin-first', pinned ? '' : null);
-      } else {
-        setAttr(area, 'role', overflowing ? 'region' : null);
-      }
-    }
-  };
-  const observer = new ResizeObserver(updateAll);
-  const stop = new AbortController();
-  for (const area of areas) {
-    observer.observe(area);
-    area.addEventListener('scroll', () => updateDirection(area), {
-      passive: true,
-      signal: stop.signal,
-    });
-  }
-  // 字の読み込みで、領域の大きさを変えずに中身の幅だけが変わることがある
-  void document.fonts.ready.then(() => {
-    if (!stop.signal.aborted) updateAll();
-  });
-  return () => {
-    observer.disconnect();
-    stop.abort();
-  };
-}
-
-/** 値が変わるときだけ属性を書き換える（null なら外す） */
-function setAttr(el: Element, name: string, value: string | null) {
-  if (el.getAttribute(name) === value) return;
-  if (value === null) el.removeAttribute(name);
-  else el.setAttribute(name, value);
-}
-
-/** 表の先頭列の幅と、本文の行の先頭のセルの文字 */
-function firstColumn(table: HTMLTableElement) {
-  return {
-    viewWidth: table.clientWidth,
-    firstColumnWidth: table.rows[0]?.cells[0]?.getBoundingClientRect().width ?? 0,
-    labels: [...table.tBodies].flatMap((section) =>
-      [...section.rows].map((row) => row.cells[0]?.textContent ?? ''),
-    ),
-  };
 }

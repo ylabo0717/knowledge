@@ -46,7 +46,7 @@ async function Reader({ params }: { params: Params }) {
           ),
         })}
       />
-      <ClientMessages names={['AdminNoteReader', 'BodyWords', 'BodyCards']}>
+      <ClientMessages names={['AdminNoteReader', 'BodyWords', 'BodyCards', 'Figure']}>
         {/* 開き直しても、前に読んだ本文は出さず、もう一度確かめさせる */}
         <FreshOnOpen>
           <AdminNoteReader id={id} />
