@@ -78,7 +78,7 @@ const review = (name: string) => {
     [...files, '全体']
       .map((file) => {
         const seen = `${commitId} を ${name} で見た結果`;
-        return `- ${file}: ${['manual', 'formal-verification', 'design'].includes(name) ? `対象外（${seen}）` : seen}\n`;
+        return `- ${file}: ${['research', 'manual', 'formal-verification', 'design'].includes(name) ? `対象外（${seen}）` : seen}\n`;
       })
       .join(''),
   );
@@ -86,7 +86,10 @@ const review = (name: string) => {
 
 /** コードの見直しをすべて記録する */
 const recordCodeReviews = () => {
-  const names = ['manual', 'simplify', 'formal-verification', 'code-review', 'security-review'];
+  const names = [
+    ...['research', 'manual', 'simplify'],
+    ...['formal-verification', 'code-review', 'security-review'],
+  ];
   for (const name of names) expect(review(name).status).toBe(0);
 };
 
@@ -394,6 +397,53 @@ it('「使い方」の日本語の本文だけを変えたときも、/yomiyasu 
   expect(push().status).toBe(0);
 });
 
+it('製品を変えて、調べた記録がなければ、push を止めてスキルを案内する', () => {
+  commit('apps/web/lib/x.ts', 'export const x = 1;\n');
+  const result = push();
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('調査の記録がない');
+  expect(result.stderr).toContain('.claude/skills/research/SKILL.md');
+});
+
+/** 調査について、まだ要る記録 */
+const researchNeeded = () => run(['results']).stderr.includes('/research の記録がありません: 全体');
+
+it.each([
+  '調査（サービス 4、OSS 2、UX の調査 3。公開のボタンを上に残す形を取り入れた）',
+  '対象外（日付の表示の不具合を直しただけ）',
+])('調査の結果「%s」は、ファイルがいくつでも 1 つ書けばよい', (result) => {
+  commit('apps/web/lib/x.ts', 'export const x = 1;\n');
+  commit('packages/core/src/y.ts', 'export const y = 1;\n');
+  expect(record('research', `- 全体: ${result}\n`).status).toBe(0);
+  expect(run(['results']).stdout).toContain(`### /research\n\n- 全体: ${result}`);
+  expect(researchNeeded()).toBe(false);
+});
+
+it.each([
+  '問題なし',
+  '対象外（）',
+  '調査（人気のサービスを調べた）',
+  '調査（サービス 4、OSS 2、UX の調査 3。）',
+])('調査の結果「%s」は記録せず、書き方を伝える', (result) => {
+  commit('apps/web/lib/x.ts', 'export const x = 1;\n');
+  const refused = record('research', `- 全体: ${result}\n`);
+  expect(refused.status).toBe(1);
+  expect(refused.stderr).toContain('UX の調査 <数>');
+  expect(researchNeeded()).toBe(true);
+});
+
+it.each([
+  ['apps/web/lib/x.test.ts', false],
+  ['docs/x.md', false],
+  ['scripts/x.mjs', false],
+  ['apps/web/app/globals.css', true],
+  ['plugins/knowledge/skills/write/SKILL.md', true],
+  [JA, true],
+])('%s を変えたとき、調査の記録を求めるか: %s', (path, needed) => {
+  commit(path, '{\n  "save": "保存する"\n}\n');
+  expect(researchNeeded()).toBe(needed);
+});
+
 const PAGE = 'packages/manual/pages/ja/edit-image.md';
 
 it('製品を変えて「使い方」を直していなければ、push を止める', () => {
@@ -574,7 +624,8 @@ const ORACLE = "oracleProperty({ owns: ['src/a.ts#f'] });\n";
 
 it('製品のコードを変えたら、ほかの見直しとは別に形式検証の記録も求める', () => {
   commit(LOGIC, 'export const a = 2;\n');
-  for (const name of ['manual', 'simplify', 'code-review', 'security-review']) review(name);
+  for (const name of ['research', 'manual', 'simplify', 'code-review', 'security-review'])
+    review(name);
   const result = push();
   expect(result.status).toBe(1);
   expect(result.stderr).toContain('形式検証の記録がない');

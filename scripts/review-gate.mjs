@@ -152,6 +152,9 @@ const MANUAL_PATHS = [
   ':(top)plugins/knowledge',
 ];
 
+/** 実装の前に調べることになりうるもの。「使い方」と同じものに、見た目だけを変える css を足す */
+const RESEARCH_PATHS = [...MANUAL_PATHS, ':(top,glob)apps/web/**/*.css'];
+
 /** 「使い方」の本文か写真を、足すか直すかしたか。英語は translation が、中身が変更に合っているかは自動レビューが見る */
 const hasManualChange = (commit) =>
   changedFiles(
@@ -173,6 +176,10 @@ const DESIGN_PATHS = [
 
 /** 見直しの対象にしない理由を書いた結果か */
 const isExempt = (result) => /^対象外（.*[^\s）].*）$/.test(result);
+
+/** 調査の結果として読めるか。「調べた」とだけ書いて済ませられないよう、見たものの数と、そこから決めたことを書かせる */
+const isResearch = (result) =>
+  isExempt(result) || /^調査（サービス \d+、OSS \d+、UX の調査 \d+。.*[^\s）].*）$/.test(result);
 
 /** 「使い方」の写真の置き場 */
 const PHOTOS = 'packages/manual/images/';
@@ -246,7 +253,22 @@ const CODE = { options: ['--binary'], paths: CODE_PATHS, fingerprint: codeFinger
  * accepts は、結果の書き方が決まっているときに、そのコミットでも成り立つかを確かめる（なければ、何か書いてあればよい）。form はその書き方
  */
 const REVIEWS = {
-  // 足した機能が知られないまま使われないことと、説明が古いまま残ることを防ぐ。書けば文章の見直しが要るので、最初に求める
+  // 思いつきで作らず、ほかの製品や UX の調査から学んで形を決めるようにする。
+  // 実装の前に調べたかはここからは分からないので、何を見て何を決めたかを書かせ、プルリクエストで読めるようにする
+  research: {
+    ...CODE,
+    paths: RESEARCH_PATHS,
+    once: true,
+    accepts: isResearch,
+    form: '「調査（サービス <数>、OSS <数>、UX の調査 <数>。取り入れたことと、取り入れなかったこと）」か「対象外（調べなくてよい理由）」',
+    steps: [
+      '調査の記録がないので、push を止めました。',
+      '1. 機能を足すか改善したか、画面や操作を変えたなら、.claude/skills/research/SKILL.md に従って調べ、分かったことに合わせて実装を直す',
+      '2. 不具合の修正や内部の整理など、調べなくてよい変更なら、その理由を書く',
+      `3. 「- 全体: 結果」をファイルに書き、${recordCommand('research')} で記録する。公開されるので、参考にしたサービスや OSS の名前は書かない`,
+    ],
+  },
+  // 足した機能が知られないまま使われないことと、説明が古いまま残ることを防ぐ。書けば文章の見直しが要るので、その前に求める
   manual: {
     ...CODE,
     paths: MANUAL_PATHS,
