@@ -78,15 +78,19 @@ oracleProperty({
     };
   },
   driver: async ({ zone, day }, observe) => {
-    const start = startOfDay(day, zone);
-    const next = new Date(Date.parse(`${day}T00:00Z`) + DAY).toISOString().slice(0, 10);
-    observe('日の始まりと終わり', {
-      start: start.toISOString(),
-      before: dayAt(new Date(start.getTime() - 1), zone),
-      first: dayAt(start, zone),
-      last: dayAt(new Date(startOfDay(next, zone).getTime() - 1), zone),
-      noon: timeAt(`${day}T12:00`, zone).toISOString(),
-    });
+    try {
+      const start = startOfDay(day, zone);
+      const next = new Date(Date.parse(`${day}T00:00Z`) + DAY).toISOString().slice(0, 10);
+      observe('日の始まりと終わり', {
+        start: start.toISOString(),
+        before: dayAt(new Date(start.getTime() - 1), zone),
+        first: dayAt(start, zone),
+        last: dayAt(new Date(startOfDay(next, zone).getTime() - 1), zone),
+        noon: timeAt(`${day}T12:00`, zone).toISOString(),
+      });
+    } catch (error) {
+      observe('日の始まりと終わり', String(error));
+    }
   },
   check: (_, trace, expected) =>
     differs('日の始まりと終わり', 'day', trace[0]?.value, expected) ?? pass,
