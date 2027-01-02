@@ -3,13 +3,13 @@
     <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="./docs/images/readme/hero-narrow-dark.svg">
     <source media="(max-width: 600px)" srcset="./docs/images/readme/hero-narrow-light.svg">
     <source media="(prefers-color-scheme: dark)" srcset="./docs/images/readme/hero-wide-dark.svg">
-    <img src="./docs/images/readme/hero-wide-light.svg" alt="A note character writes a memo and sends it to friends and an AI. Hearts and comments come back" width="100%">
+    <img src="./docs/images/readme/hero-wide-light.svg" alt="A note mascot writes a note and shares it with friends and AI, receiving hearts and comments in return" width="100%">
   </picture>
 </p>
 
 <h1 align="center">knowledge</h1>
 
-<p align="center"><strong>Run a knowledge-sharing site on your own server, where anyone can write freely</strong></p>
+<p align="center"><strong>Host your own knowledge-sharing site where anyone can write with ease.</strong></p>
 
 <p align="center">
   <a href="https://github.com/ylabo0717/knowledge/releases/latest"><img src="https://img.shields.io/github/v/release/ylabo0717/knowledge?label=release&color=0b72d9" alt="Latest release"></a>
@@ -22,80 +22,80 @@
 </p>
 
 <p align="center">
-  <a href="#what-you-can-do">What you can do</a> ・
-  <a href="#-connect-your-ai">Connect AI</a> ・
-  <a href="#try-it-out">Try it out</a> ・
-  <a href="#production-deployment">Production</a> ・
-  <a href="./SCOPE.en.md">What we include and what we don't</a>
+  <a href="#features">Features</a> ・
+  <a href="#-connect-with-ai">AI Integration</a> ・
+  <a href="#try-it-out">Try It Out</a> ・
+  <a href="#production-deployment">Production Use</a> ・
+  <a href="./SCOPE.en.md">Scope (What's in and out)</a>
 </p>
 
-knowledge is open source software for running your own knowledge-sharing site. Write down a procedure, something you looked up, or a small tip as a Markdown note. Others can search for it, read it, and reply with thoughts and questions.
+knowledge is an open-source platform for hosting your own knowledge-sharing site. Write down workflows, findings, and quick tips in Markdown notes so others can search, read, and leave feedback or questions.
 
-Use it for your own notes, or to share with friends, a school, a company, or a community. Your notes and usage records stay on the server of whoever runs the site.
+Great for personal notes, as well as sharing among friends, schools, companies, or communities. All notes and usage logs stay safely on your own server.
 
-<p align="center"><img src="./docs/images/readme/home.en.png" alt="Home screen listing recent notes, such as how to brew coffee, what to pack for camping, and how to automate backups" width="720"></p>
+<p align="center"><img src="./docs/images/readme/home.en.png" alt="Home screen showing recent notes, such as coffee brewing guides, camping checklists, and backup procedures" width="720"></p>
 
-## What You Can Do
+## Features
 
-### <img src="./docs/images/readme/write.svg" alt="" width="64" height="64" align="center"> Write freely
+### <img src="./docs/images/readme/write.svg" alt="" width="64" height="64" align="center"> Write with ease
 
-Select **Write**, then enter a title and some text. Your work is saved automatically. Until you publish, only you and your co-editors can read it.
+Just click "Write," enter a title and body, and you're good to go. Changes are saved automatically. Until published, notes are only visible to you and your co-editors.
 
-- Write Markdown with a live preview beside it.
-- Paste images straight into a note. Tables, math, Mermaid diagrams, and syntax-highlighted code work too.
-- Choose who can read each note: Public, Specific people, or Private. After you publish, you can compare changes and restore an earlier version.
+- Write while previewing the formatted Markdown side-by-side.
+- Paste images directly to insert them. Tables, math formulas, Mermaid diagrams, and syntax-highlighted code are also supported.
+- Control visibility with "Public," "Specific people," or "Private." Even after publishing, you can compare diffs and revert to previous versions.
 
-<p align="center"><img src="./docs/images/readme/write.en.png" alt="Note writing screen with the Markdown source on the left and the published look on the right" width="800"></p>
+<p align="center"><img src="./docs/images/readme/write.en.png" alt="Editor view with raw Markdown on the left and a live preview on the right" width="800"></p>
 
 ### <img src="./docs/images/readme/find.svg" alt="" width="64" height="64" align="center"> Find what you need
 
-Search covers note text and the contents of attached Word, PowerPoint, and PDF files. It handles Japanese as well as English.
+Search not only note contents, but also text inside attached Word, PowerPoint, and PDF files, with support for Japanese.
 
-- You can also browse by tag, by links between notes, and by books, which collect notes in order.
-- Run an embedding model alongside knowledge to find related notes even when the wording differs.
+- Browse via tags, internal links, or "Books" that organize notes in sequence.
+- Run a separate embedding model to find semantically related notes, even with different phrasing.
 
-<p align="center"><img src="./docs/images/readme/search.en.png" alt="Search screen. Typing camping lists the matching notes and tags" width="560"></p>
+<p align="center"><img src="./docs/images/readme/search.en.png" alt="Search screen showing matching notes and tags for the query &quot;camping&quot;" width="560"></p>
 
-### <img src="./docs/images/readme/react.svg" alt="" width="64" height="64" align="center"> Hear back
+### <img src="./docs/images/readme/react.svg" alt="" width="64" height="64" align="center"> Get feedback
 
-Authors can see how many people read their notes. Likes and comments arrive through the notification bell and by email.
+See how many people have read your note at a glance. Likes and comments are delivered via in-app notifications and email.
 
-You can also see when another note links to yours, so you can follow where your writing was useful.
+Backlinks from other notes let you see exactly where your knowledge is helping others.
 
-<p align="center"><img src="./docs/images/readme/react.en.png" alt="A note opened by its author. The number of readers appears under the title, with 3 likes and 2 comments on the left" width="720"></p>
+<p align="center"><img src="./docs/images/readme/react.en.png" alt="Single note view displaying &quot;Read by 3 people&quot; under the title, with 3 likes and 2 comments in the sidebar" width="720"></p>
 
-### <img src="./docs/images/readme/ai.svg" alt="" width="64" height="64" align="center"> Connect your AI
+### <img src="./docs/images/readme/ai.svg" alt="" width="64" height="64" align="center"> Connect with AI
 
-Let an AI you choose, such as Claude Code or Claude Desktop, search your notes and write drafts. For example, ask:
+Use your favorite AI tools—like Claude Code or Claude Desktop—to search notes or generate drafts. For example, you can ask:
 
-> Look up how to brew coffee in knowledge
+> Look up how to brew coffee on knowledge
 >
-> Summarize what we just did as a draft in knowledge
+> Summarize what I'm working on into a draft in knowledge
 
-The AI can only do what you are allowed to do. You can limit it further, for example to read-only or to drafts. What the AI writes is labeled.
+The AI only has access to what your permissions allow. You can also restrict what actions it can perform, such as "Read only" or "Drafts only." Notes or drafts written by AI are clearly labeled.
 
-To connect, open **Connect AI (MCP)** from the menu, create an API token, and copy the connection settings. The [Claude Code plugin](./plugins/knowledge/README.en.md) includes skills for searching notes, creating drafts, and reviewing drafts. Use the same token for the REST API. The OpenAPI specification is at `/api/v1/openapi.json`.
+To get started, generate an API token under "Connect AI (MCP)" in the menu and copy the connection settings. Claude Code users can also use the [search, create, and review plugin](./plugins/knowledge/README.en.md). The REST API works with the same token. See `/api/v1/openapi.json` for API specifications.
 
-### <img src="./docs/images/readme/own.svg" alt="" width="64" height="64" align="center"> Own your data
+### <img src="./docs/images/readme/own.svg" alt="" width="64" height="64" align="center"> Self-hosted and private
 
-knowledge runs on a single server. You can export your notes in bulk as Markdown with their attachments.
+Runs smoothly on a single server. Export all your notes at once as standard Markdown files and attachments.
 
-There is no mechanism to send usage data to the developers, not even anonymous statistics. We promise in [What we include and what we don't](./SCOPE.en.md) that we will never add one.
+No telemetry is sent to developers—not even anonymous statistics. We promise never to add tracking, as outlined in our [Scope](./SCOPE.en.md).
 
 <details>
 <summary><strong>See more features</strong></summary>
 
-| For            | Features                                                                                                                                |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Writing        | Take turns with co-editors, templates, drawing diagrams (draw.io), cropping and blurring images, table editing, HTML reports and slides |
-| Reading        | Unread list, following tags and people, bookmarks, muting notes, viewing Word, PowerPoint, and PDF files                                |
-| Responding     | Replies, comments on selected text, suggested edits, mentions                                                                           |
-| Administration | SSO (OpenID Connect), user management, announcements, usage statistics, audit log                                                       |
-| Integration    | REST API, MCP, webhooks                                                                                                                 |
+| Category     | Features                                                                                                                          |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| Writing      | Taking turns with co-editors, templates, diagramming (draw.io), image crop & blur, table editor, HTML report and slide publishing |
+| Reading      | Unread feed, follow tags and users, bookmarks, mute notes, built-in preview for Word, PowerPoint, and PDF                         |
+| Engaging     | Comment replies, inline comments on text selections, suggested edits, @mentions                                                   |
+| Admin        | SSO (OpenID Connect), user management, announcements, usage analytics, audit logs                                                 |
+| Integrations | REST API, MCP, Webhooks                                                                                                           |
 
 </details>
 
-The interface and emails are available in Japanese and English. For illustrated instructions, open the help pages from the app menu.
+Available in both English and Japanese for UI and email notifications. Step-by-step guides with screenshots are available under "Help" in the app menu.
 
 ## Try It Out
 
