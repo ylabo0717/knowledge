@@ -11,6 +11,8 @@ Write with a live preview, or find and replace words across a note.
 
 Select **Headings** to see a list of headings and jump to one.
 
+To add to a long note, select the down arrow to the right of the body (**Go to end**). The cursor moves to the end of the body so you can start typing.
+
 ## Find and replace
 
 Select the magnifying glass above the body or press Ctrl+F (⌘+F on Mac).
