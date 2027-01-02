@@ -10,6 +10,14 @@ export type VisitSource = InferSchemaOutput<typeof visitSource>;
 
 /** この時間より長く操作のなかったタブをまた使ったら、もう一度開いたとみなす */
 export const AWAY_MS = 30 * 60 * 1000;
+/** 送れなかったあと、次に送ってみるまでの間隔 */
+const RETRY_MS = 60 * 1000;
+
+/** まだ送れていないもの。triedAt は最後に送ってみた時刻で、一度も送っていなければ null */
+export interface Held {
+  from: VisitSource;
+  triedAt: number | null;
+}
 
 const [MARK, MAIL] = MAIL_VISIT_MARK;
 
@@ -46,15 +54,27 @@ export function visitOnLoad({
   return from === null ? 'direct' : 'link';
 }
 
+/** 最後に操作した activeAt から長く離れていて、もう一度開いたとみなすか */
+export const isAway = (activeAt: number, now: number) => now - activeAt > AWAY_MS;
+
+/** 残しているものを、このタブを使ったときに送ってみるか。操作のたびに送り直さないよう、間を空ける */
+export const isDue = ({ triedAt }: Held, now: number) =>
+  triedAt === null || now - triedAt >= RETRY_MS;
+
 /**
- * まだ送っていない held を、あとから分かったきっかけ next に替えるか。ログアウトしたあとの direct が残ったタブで、メールやほかのサイトの
+ * まだ送れていない held を、あとから分かったきっかけ next に替えるか。送ってみてから長くたっていれば、応答が届かなかっただけで
+ * 記録済みかもしれず、送り直すだけだと、いま開いたことが残らないので替える。ログアウトしたあとの direct が残ったタブで、メールやほかのサイトの
  * リンクから開き直すことがある。SSO のサイトから戻ったときも link になるので、link に替えるのは、リンクからログインの画面へ
  * 移されたときだけにする（SSO に失敗して戻ったときは ?sso= が付く）
  */
-export function replacesHeld(held: VisitSource, next: VisitSource, url: URL): boolean {
-  if (next === 'mail') return held !== 'mail';
+export function replacesHeld(held: Held, next: VisitSource, url: URL, now: number): boolean {
+  if (held.triedAt !== null && isAway(held.triedAt, now)) return true;
+  if (next === 'mail') return held.from !== 'mail';
   return (
-    next === 'link' && held === 'direct' && isLogin(url.pathname) && !url.searchParams.has('sso')
+    next === 'link' &&
+    held.from === 'direct' &&
+    isLogin(url.pathname) &&
+    !url.searchParams.has('sso')
   );
 }
 

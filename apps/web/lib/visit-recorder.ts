@@ -1,8 +1,10 @@
 import { ACTIVITY } from './attention';
 import { renameHere } from './pending-move';
-import { newUsageId, sendUsage, type UsageEvent } from './usage-recorder';
+import { newUsageId, sendUsage } from './usage-recorder';
 import {
-  AWAY_MS,
+  type Held,
+  isAway,
+  isDue,
   isLogin,
   replacesHeld,
   type VisitSource,
@@ -11,15 +13,11 @@ import {
 } from './visit';
 import { WITHOUT_LOGIN } from './without-login';
 
-type Visit = Extract<UsageEvent, { kind: 'visit' }>;
-
 /** ログインの画面をはさんでページを読み込み直しても、はじめのきっかけで送れるように、まだ送れていない visit をタブに残す鍵 */
 const HELD_KEY = 'knowledge:visit';
-/** 送れなかったあと、次に送ってみるまでの間隔 */
-const RETRY_MS = 60_000;
 
-/** まだ送れていない visit。ログインの前か、通信に失敗したもの。triedAt は最後に送ってみた時刻で、一度も送っていなければ null */
-let held: { visit: Visit; triedAt: number | null } | null = null;
+/** まだ送れていない visit。ログインの前か、通信に失敗したもの。読み込み直しても続きが分かるよう、送ってみた時刻も一緒にタブに残す */
+let held: (Held & { id: string }) | null = null;
 /** このタブで最後に操作した時刻 */
 let activeAt = 0;
 
@@ -32,36 +30,26 @@ function stored<T>(use: () => T): T | null {
   }
 }
 
-/**
- * 送ってみてから長くたったか。応答が届かなかっただけで記録済みかもしれず、送り直すだけだと、いま開いたことが残らない。
- * ページを読み込み直しても分かるよう、送ってみた時刻は visit と一緒にタブに残す
- */
-const isStale = (triedAt: number | null) => triedAt !== null && Date.now() - triedAt > AWAY_MS;
-
-/** 先に残したものがあれば、はじめのきっかけを残す（isStale と replacesHeld のときを除く） */
-function hold(visit: Visit, triedAt: number | null = null): void {
-  if (
-    held === null ||
-    isStale(held.triedAt) ||
-    replacesHeld(held.visit.from, visit.from, new URL(window.location.href))
-  ) {
-    held = { visit, triedAt };
+/** 先に残したものがあれば、はじめのきっかけを残す（replacesHeld のときを除く） */
+function hold(next: Held & { id: string }): void {
+  if (held === null || replacesHeld(held, next.from, new URL(window.location.href), Date.now())) {
+    held = next;
   }
   stored(() => sessionStorage.setItem(HELD_KEY, JSON.stringify(held)));
 }
 
-const visitFrom = (from: VisitSource): Visit => ({ id: newUsageId(), kind: 'visit', from });
+const visitFrom = (from: VisitSource) => ({ id: newUsageId(), from, triedAt: null });
 
 /** ログインしていなくても開ける画面では、まだだれか分からないので送らない */
 const canSend = () => !WITHOUT_LOGIN.includes(window.location.pathname);
 
 function sendHeld(now: number): void {
   if (held === null || !canSend()) return;
-  const { visit } = held;
+  const { id, from } = held;
   held = null;
   stored(() => sessionStorage.removeItem(HELD_KEY));
   // 同じ ID で送り直すので、応答だけが届かなかったときも 1 件のまま
-  sendUsage(visit, () => hold(visit, now));
+  sendUsage({ id, kind: 'visit', from }, () => hold({ id, from, triedAt: now }));
 }
 
 function loaded(): void {
@@ -80,9 +68,9 @@ function loaded(): void {
 /** このタブを使った。通信が戻ったときと、ログインしていなくても開ける画面から移ったときに、残っているものもここで送る */
 function active(): void {
   const now = Date.now();
-  if (now - activeAt > AWAY_MS) hold(visitFrom('direct'));
+  if (isAway(activeAt, now)) hold(visitFrom('direct'));
   activeAt = now;
-  if (held?.triedAt == null || now - held.triedAt >= RETRY_MS) sendHeld(now);
+  if (held !== null && isDue(held, now)) sendHeld(now);
 }
 
 function visibilityChanged(): void {

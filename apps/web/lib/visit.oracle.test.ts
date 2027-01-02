@@ -1,5 +1,5 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { keepMailMark, replacesHeld, visitOnLoad, withoutMailMark } from './visit';
+import { isAway, isDue, keepMailMark, replacesHeld, visitOnLoad, withoutMailMark } from './visit';
 
 const ORIGIN = 'https://knowledge.example.com';
 
@@ -99,29 +99,41 @@ const arrivals = [
   { path: '/', redirected: false },
   { path: '/notes/1?comment=c-1', redirected: false },
 ];
+/** 最後に送ってみてから（操作してから）の時間。1 分と 30 分の境目の両側を見る */
+const ages = [null, 0, 59_999, 60_000, 1_800_000, 1_800_001];
 
 oracleProperty({
   id: 'visit-held-cause',
-  owns: ['lib/visit.ts#replacesHeld'],
+  owns: ['lib/visit.ts#replacesHeld', 'lib/visit.ts#isAway', 'lib/visit.ts#isDue'],
   law: {
     statement:
-      'まだ送っていないきっかけは、はじめのものを残す。ただし、メールのリンクだと分かったら必ず替え、自分で開いたと残していたものは、ほかのサイトのリンクからログインの画面へ移されたときに替える。SSO のサイトから戻っただけでは替えない。',
+      'まだ送っていないきっかけは、はじめのものを残す。ただし、メールのリンクだと分かったら必ず替え、自分で開いたと残していたものは、ほかのサイトのリンクからログインの画面へ移されたときに替える。SSO のサイトから戻っただけでは替えない。送ってみてから 30 分より長くたったものは、記録済みかもしれないので、いつも替える。送り直すのは、送ってみてから 1 分たってからにする。最後の操作から 30 分より長く離れていれば、もう一度開いたとみなす。',
     authority: 'visit-source と同じ依頼',
     limits:
       'SSO のサイトから戻ったことは、ログインの画面の ?sso= か、ログインの画面でないことで見分ける。',
   },
   histories: causes.flatMap((held) =>
-    causes.flatMap((next) => arrivals.map((arrival) => ({ held, next, ...arrival }))),
+    causes.flatMap((next) =>
+      arrivals.flatMap((arrival) => ages.map((age) => ({ held, next, ...arrival, age }))),
+    ),
   ),
-  label: ({ held, next, path }) => `${held} のあとに ${next}（${path}）`,
-  model: ({ held, next, redirected }) => {
+  label: ({ held, next, path, age }) =>
+    `${held} のあとに ${next}（${path}、${age === null ? '送っていない' : `${age} ミリ秒前に送ってみた`}）`,
+  model: ({ held, next, redirected, age }) => {
+    const long = age !== null && age >= 1_800_001;
     const wins = { direct: 0, link: redirected ? 1 : 0, mail: 2 };
-    return held === 'link' && next === 'link'
-      ? false
-      : wins[next] > (held === 'link' ? 1 : wins[held]);
+    const better =
+      held === 'link' && next === 'link' ? false : wins[next] > (held === 'link' ? 1 : wins[held]);
+    return { replaces: long || better, due: age === null || age > 59_999, away: long };
   },
-  driver: ({ held, next, path }, observe) => {
-    observe('替えるか', replacesHeld(held, next, new URL(path, ORIGIN)));
+  driver: ({ held: from, next, path, age }, observe) => {
+    const now = Date.UTC(2027, 0, 2);
+    const held = { from, triedAt: age === null ? null : now - age };
+    observe('替えるか', {
+      replaces: replacesHeld(held, next, new URL(path, ORIGIN), now),
+      due: isDue(held, now),
+      away: isAway(now - (age ?? 0), now),
+    });
   },
   check: (_, trace, expected) => differs('替えるか', 'held', trace[0]?.value, expected) ?? pass,
   calibrations: [
@@ -129,7 +141,11 @@ oracleProperty({
       name: '替えてはいけないのに替える',
       history: { enumerated: 0 },
       law: 'held',
-      corrupt: (trace) => trace.map(({ checkpoint }) => ({ checkpoint, value: true })),
+      corrupt: (trace) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: { ...(value as object), replaces: true },
+        })),
     },
   ],
 });

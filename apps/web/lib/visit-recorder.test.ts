@@ -227,3 +227,13 @@ it('送れなかったあと、30 分たたないうちに読み込み直した�
   expect([first.from, rest]).toEqual(['mail', []]);
   expect(second).toEqual(first);
 });
+
+it('応答だけが届かなかったあと、ちょうど 30 分でまた使ったら、同じ 1 件を送り直す', async () => {
+  recordUsage.mockRejectedValueOnce(new Error('応答が届かない'));
+  await load('/notes/1?via=mail');
+  await Promise.resolve();
+  vi.advanceTimersByTime(AWAY_MS);
+  use();
+  const [first, ...again] = sent();
+  expect(again).toEqual([first]);
+});
