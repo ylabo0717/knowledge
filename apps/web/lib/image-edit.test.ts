@@ -262,7 +262,7 @@ describe('線', () => {
     expect(near(100, 300)).toBeCloseTo(2.5, 1);
     expect(near(300, 100)).toBeCloseTo(2.5, 1);
     // 右下へ下りてくるので、先の三角の 2 つの角は、どちらも先より左上にある
-    const tip = drawn.indexOf(drawn.find(({ x, y }) => x === 500 && y === 300) ?? drawn[0]!);
+    const tip = drawn.findIndex(({ x, y }) => x === 500 && y === 300);
     for (const corner of [drawn[tip - 1], drawn[tip + 1]])
       expect([corner && corner.x < 500, corner && corner.y < 300]).toEqual([true, true]);
   });
