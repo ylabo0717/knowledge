@@ -605,7 +605,8 @@ describe('編集した画像の、もとの画像と編集', () => {
   const edits = [
     { tool: 'text', color: 'red', at: { x: 10, y: 20.5 }, text: '隠した名前' },
     { tool: 'place', mark: { id: 0, tool: 'text', color: 'red', at: { x: 1, y: 2 }, text: '名' } },
-    { tool: 'blur', area: { x: 0, y: 0, width: 30, height: 20 } },
+    { tool: 'blur', area: { x: 0, y: 0, width: 30, height: 20 }, strength: 'strong' },
+    { tool: 'style', id: 2, style: { strength: 'strongest' } },
     { tool: 'crop', area: { x: 0, y: 0, width: 40, height: 40 } },
   ];
   const editing = { edits, scale: '50', type: 'image/png' };
@@ -647,6 +648,22 @@ describe('編集した画像の、もとの画像と編集', () => {
     for (const id of [sourceId, crypto.randomUUID(), 'x']) {
       expect(await (await readEditing(s, session, id)).json()).toEqual({ editing: null });
     }
+  });
+
+  it('強さを選べるようになる前のぼかしは、標準の強さにして返す', async () => {
+    const s = setup();
+    const session = await signIn(s.user('alice'));
+    const sourceId = idOf(await s.uploaded(session));
+    const blur = { tool: 'blur', area: { x: 0, y: 0, width: 30, height: 20 } };
+    const sent = await sendEdited(
+      s,
+      session,
+      JSON.stringify({ ...editing, sourceId, edits: [blur] }),
+    );
+    const { id } = (await sent.json()) as { id: string };
+    expect(await (await readEditing(s, session, id)).json()).toMatchObject({
+      editing: { edits: [{ ...blur, strength: 'normal' }] },
+    });
   });
 
   it('公開したノートで編集した画像を読める人にも、もとの画像があることを知らせず、もとの画像も返さない。トークンからは読めない', async () => {

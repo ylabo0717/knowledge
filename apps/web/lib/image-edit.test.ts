@@ -27,7 +27,7 @@ const crop = (...rect: Parameters<typeof area>) => ({
   area: area(...rect),
 });
 const line: LineStyle = { color: 'red', width: 'medium' };
-const blur = { tool: 'blur' as const, area: area(0, 0, 50, 50) };
+const blur = { tool: 'blur' as const, area: area(0, 0, 50, 50), strength: 'normal' as const };
 
 describe('編集の並び', () => {
   it('元に戻すと最後の編集が外れ、やり直すと戻る', () => {
@@ -79,10 +79,14 @@ describe('toImagePoint（画面の座標から画像の座標へ）', () => {
 describe('drawnEdit（引いた線から作る編集）', () => {
   it('どの向きに引いても、囲んだ範囲になる', () => {
     expect(
-      drawnEdit({ tool: 'blur', line, from: { x: 60, y: 10 }, to: { x: 20, y: 40 } }, 4),
+      drawnEdit(
+        { tool: 'blur', strength: 'strong', from: { x: 60, y: 10 }, to: { x: 20, y: 40 } },
+        4,
+      ),
     ).toEqual({
       tool: 'blur',
       area: area(20, 10, 40, 30),
+      strength: 'strong',
     });
   });
 
@@ -117,7 +121,9 @@ describe('drawnEdit（引いた線から作る編集）', () => {
 
   it('押しただけの小さなずれでは、何も作らない', () => {
     const from = { x: 10, y: 10 };
-    expect(drawnEdit({ tool: 'blur', line, from, to: { x: 40, y: 13 } }, 4)).toBeNull();
+    expect(
+      drawnEdit({ tool: 'blur', strength: 'strong', from, to: { x: 40, y: 13 } }, 4),
+    ).toBeNull();
     expect(drawnEdit({ tool: 'rect', line, from, to: from }, 4)).toBeNull();
     expect(drawnEdit({ tool: 'arrow', line, from, to: { x: 12, y: 12 } }, 4)).toBeNull();
   });
@@ -130,7 +136,7 @@ describe('ぼかし', () => {
     const target = area(7, 11, 333, 95);
     const covered = new Set<string>();
     let count = 0;
-    for (const { x, y, width, height } of blurBlocks(screen, target).blocks) {
+    for (const { x, y, width, height } of blurBlocks(screen, target, 'normal').blocks) {
       for (let px = x; px < x + width; px++) {
         for (let py = y; py < y + height; py++) {
           covered.add(`${px},${py}`);
@@ -145,7 +151,9 @@ describe('ぼかし', () => {
   });
 
   const smallest = (size: typeof screen, target: ReturnType<typeof area>) =>
-    Math.min(...blurBlocks(size, target).blocks.flatMap(({ width, height }) => [width, height]));
+    Math.min(
+      ...blurBlocks(size, target, 'normal').blocks.flatMap(({ width, height }) => [width, height]),
+    );
 
   it('1 つの区切りは、画面の写真のふつうの文字（高さが短い辺の 50 分の 1 ほど）の 2 倍より小さくしない', () => {
     expect(smallest(screen, area(0, 0, 640, 100))).toBeGreaterThanOrEqual(32);
@@ -160,15 +168,27 @@ describe('ぼかし', () => {
   });
 
   it('大きな文字を囲んでも、短い辺を 4 つより細かく分けない', () => {
-    expect(blurBlocks(screen, area(0, 0, 900, 400)).rows).toBeLessThanOrEqual(4);
+    expect(blurBlocks(screen, area(0, 0, 900, 400), 'normal').rows).toBeLessThanOrEqual(4);
+  });
+
+  it('強くするほど粗く分け、最も強くすると、短い辺はいつも分けない', () => {
+    const counts = (['normal', 'strong', 'strongest'] as const).map((strength) => {
+      const { columns, rows } = blurBlocks(screen, area(0, 0, 900, 400), strength);
+      return [columns, rows];
+    });
+    expect(counts).toEqual([
+      [8, 3],
+      [4, 1],
+      [2, 1],
+    ]);
   });
 
   it('区切りより小さな範囲は、1 色にする', () => {
-    expect(blurBlocks(screen, area(5, 6, 20, 9)).blocks).toEqual([area(5, 6, 20, 9)]);
+    expect(blurBlocks(screen, area(5, 6, 20, 9), 'normal').blocks).toEqual([area(5, 6, 20, 9)]);
   });
 
   it('区切りは、上の行から左から順に並べる', () => {
-    expect(blurBlocks({ width: 400, height: 300 }, area(10, 20, 75, 50))).toEqual({
+    expect(blurBlocks({ width: 400, height: 300 }, area(10, 20, 75, 50), 'normal')).toEqual({
       columns: 3,
       rows: 2,
       blocks: [

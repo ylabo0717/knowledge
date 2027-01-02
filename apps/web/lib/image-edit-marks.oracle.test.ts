@@ -24,7 +24,11 @@ const drawings: Record<string, ImageEdit> = {
   },
   枠: { tool: 'rect', line: red, area: { x: 500, y: 100, width: 200, height: 100 } },
   丸: { tool: 'ellipse', line: red, area: { x: 500, y: 350, width: 160, height: 120 } },
-  ぼかし: { tool: 'blur', area: { x: 20, y: 20, width: 60, height: 60 } },
+  ぼかし: {
+    tool: 'blur',
+    area: { x: 20, y: 20, width: 60, height: 60 },
+    strength: 'normal',
+  },
   番号: { tool: 'number', color: 'red', at: at(400, 250) },
   文字: { tool: 'text', color: 'red', at: at(300, 500), text: 'ここ' },
   吹き出し: { tool: 'callout', color: 'red', at: at(150, 540), text: 'ここ', tip: at(40, 490) },
@@ -36,10 +40,12 @@ const names = Object.keys(drawings);
 const changes: Record<string, (id: number) => ImageEdit> = {
   色: (id) => ({ tool: 'style', id, style: { color: 'blue' } }),
   太さ: (id) => ({ tool: 'style', id, style: { width: 'thick' } }),
+  強さ: (id) => ({ tool: 'style', id, style: { strength: 'strong' } }),
 };
 /** 直したあとに変わるはずの所。線のないものの太さのように、合わない直し方では何も変わらない */
 const altered = (name: string, change: string): object => {
-  if (name === 'ぼかし') return {};
+  if (name === 'ぼかし') return change === '強さ' ? { strength: 'strong' } : {};
+  if (change === '強さ') return {};
   if (name === '番号' || name === '文字' || name === '吹き出し')
     return change === '色' ? { color: 'blue' } : {};
   return { line: change === '色' ? { ...red, color: 'blue' } : { ...red, width: 'thick' } };
@@ -262,7 +268,8 @@ const taps: [what: string, point: Point, name: string | null][] = [
   ['丸の下の外 15 画素', at(580, 485), '丸'],
   ['丸の外で、丸を囲む四角の中。線からは 25 画素', at(658, 468), null],
   ['丸を囲む四角の角の外。線からは 35 画素', at(665, 475), null],
-  ['ぼかしの中', at(50, 50), null],
+  ['ぼかしの中', at(50, 50), 'ぼかし'],
+  ['ぼかしの外 25 画素', at(105, 50), null],
   ['番号', at(400, 250), '番号'],
   ['文字', at(300, 500), '文字'],
   ['何もない所', at(750, 560), null],
@@ -284,6 +291,40 @@ const stackedTaps: [what: string, point: Point, id: number][] = [
   ['大きな枠だけの所', at(200, 300), 0],
   ['大きな枠の中の、隅寄り', at(670, 470), 0],
   ['枠の角に置いた番号', at(100, 100), 3],
+];
+
+/** 枠の中をぼかして、その上に矢印を描く */
+const blurred: ImageEdit[] = [
+  { tool: 'rect', line: red, area: { x: 100, y: 100, width: 600, height: 400 } },
+  { tool: 'blur', area: { x: 300, y: 200, width: 200, height: 100 }, strength: 'normal' },
+  { tool: 'arrow', line: red, from: at(350, 250), to: at(450, 250), bend: null },
+];
+const blurredTaps: [what: string, point: Point, id: number][] = [
+  ['枠の中の、ぼかし', at(325, 225), 1],
+  ['ぼかしの上の矢印', at(400, 250), 2],
+  ['ぼかしの外の、枠の中', at(200, 300), 0],
+];
+/** ぼかしの右の縁のそばに、太い矢印の先を置く。矢じりは線の真ん中より広い */
+const besideArrow: ImageEdit[] = [
+  { tool: 'blur', area: { x: 300, y: 200, width: 200, height: 100 }, strength: 'normal' },
+  {
+    tool: 'arrow',
+    line: { ...red, width: 'thick' },
+    from: at(504, 400),
+    to: at(504, 200),
+    bend: null,
+  },
+];
+/** ぼかしをすっかり切り落とす。縁までは 10 画素。余白を足しても出てこない */
+const gone: ImageEdit[] = [
+  { tool: 'blur', area: { x: 20, y: 200, width: 170, height: 100 }, strength: 'normal' },
+  { tool: 'crop', area: { x: 200, y: 120, width: 400, height: 360 } },
+];
+const margined: ImageEdit[] = [...gone, { tool: 'margin', side: 'left', size: 100 }];
+/** ぼかした所の中だけを残す */
+const covered: ImageEdit[] = [
+  { tool: 'blur', area: wide, strength: 'normal' },
+  { tool: 'crop', area: { x: 200, y: 120, width: 400, height: 360 } },
 ];
 
 /** 切り抜いたあとに押す点。x が 200 から 600、y が 120 から 480 の範囲だけが残る */
@@ -314,10 +355,10 @@ oracleProperty({
   ],
   law: {
     statement:
-      '押した所の注釈を選ぶ。番号と文字が先で、次に、線が指の幅の中でいちばん近いか、囲んだ中にある形。ぼかしと、切り落として見えない線と、何もない所では、何も選ばない。',
+      '押した所の注釈を選ぶ。番号と文字が先で、次に、線の色が付いた所にあるか、線が指の幅の中でいちばん近いか、囲んだ中にある形かぼかし。切り落として見えない線とぼかしと、何もない所では、何も選ばない。',
     authority: 'issue #643（矢印・枠・円・番号・文字を選べる。ぼかしを壊さない）',
     limits:
-      '3 枚の画像の、線の近く・囲んだ中・重なり・切り落とした線・何もない所の 30 点。指の幅は 22 画素。',
+      '8 枚の画像の、線の近く・囲んだ中・重なり・切り落とした線とぼかし・何もない所の 38 点。指の幅は 22 画素。',
   },
   histories: [
     ...taps.map(([what, point, name]) => ({
@@ -327,6 +368,16 @@ oracleProperty({
       id: name === null ? null : names.indexOf(name),
     })),
     ...stackedTaps.map(([what, point, id]) => ({ what, point, edits: stacked, id })),
+    ...blurredTaps.map(([what, point, id]) => ({ what, point, edits: blurred, id })),
+    { what: '縁をすべて切り落としたぼかし', point: at(400, 300), edits: covered, id: 0 },
+    { what: 'ぼかしの縁のそばの、矢じりの端', point: at(495, 225), edits: besideArrow, id: 1 },
+    { what: 'すっかり切り落としたぼかしのそば', point: at(201, 250), edits: gone, id: null },
+    {
+      what: '切り落としたぼかしがあった所の、余白',
+      point: at(150, 250),
+      edits: margined,
+      id: null,
+    },
     ...croppedTaps.map(([what, point, id]) => ({ what, point, edits: cropped, id })),
   ],
   label: ({ what }) => what,

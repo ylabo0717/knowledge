@@ -3,6 +3,7 @@ import { animatedImage } from './image-animation';
 import {
   type Area,
   averageColor,
+  type Blur,
   blurBlocks,
   LABEL_INK,
   type Label,
@@ -118,7 +119,7 @@ export function drawEdits(canvas: HTMLCanvasElement, image: OpenedImage, picture
     fillPath(ring(visible, photo), 'mark-white');
   }
   // ぼかすのは画像だけにする。描いた順に重ねると、ぼかした所を指すように動かした矢印が、離したとたんに消える
-  for (const shape of shapes) if (shape.tool === 'blur') blurArea(context, picture, shape.area);
+  for (const shape of shapes) if (shape.tool === 'blur') blurArea(context, picture, shape);
   for (const shape of shapes) {
     if (shape.tool !== 'blur') fillPath(linePath(shape, visible), `mark-${shape.line.color}`);
   }
@@ -159,8 +160,8 @@ export async function loadLabelFont(
  * 元の画素を半径で混ぜるふつうのぼかし（ctx.filter の blur など）は、混ぜ方が分かれば逆算して文字を読み戻せるので使わない。
  * ここで残るのは区切りごとの平均だけで、どう拡大しても、1 色ずつ塗るモザイクより多くのことは分からない
  */
-function blurArea(context: CanvasRenderingContext2D, image: Size, area: Area): void {
-  const { columns, rows, blocks } = blurBlocks(image, area);
+function blurArea(context: CanvasRenderingContext2D, image: Size, { area, strength }: Blur): void {
+  const { columns, rows, blocks } = blurBlocks(image, area, strength);
   const averages = document.createElement('canvas');
   averages.width = columns;
   averages.height = rows;

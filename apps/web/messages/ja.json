@@ -2261,7 +2261,13 @@
       "clearCrop": "範囲を解除",
       "label": "画像に入れる文字",
       "line": "線の設定",
-      "selectedStyle": "選択した注釈の色と太さ",
+      "selectedStyle": "選択した注釈の見た目",
+      "strength": "ぼかしの強さ",
+      "strengths": {
+        "normal": "標準のぼかし",
+        "strong": "強いぼかし",
+        "strongest": "最も強いぼかし"
+      },
       "lineWidth": {
         "thin": "細い線",
         "medium": "普通の線",

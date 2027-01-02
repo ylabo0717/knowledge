@@ -3023,6 +3023,7 @@ const markColor = z.enum(['red', 'yellow', 'green', 'blue', 'black', 'white']);
 const lineStyle = z.object({ color: markColor, width: z.enum(['thin', 'medium', 'thick']) });
 /** 並びの何番目の編集で描いたか */
 const markId = z.number().int().min(0);
+const blurStrength = z.enum(['normal', 'strong', 'strongest']);
 const arrowMark = z.object({
   tool: z.literal('arrow'),
   line: lineStyle,
@@ -3053,7 +3054,8 @@ const imageEdit = z.discriminatedUnion('tool', [
   numberMark,
   textMark,
   calloutMark,
-  z.object({ tool: z.literal('blur'), area: imageArea }),
+  // 強さを選べるようになる前に保存した編集は、標準の強さ
+  z.object({ tool: z.literal('blur'), area: imageArea, strength: blurStrength.default('normal') }),
   z.object({
     tool: z.literal('place'),
     mark: z.discriminatedUnion('tool', [
@@ -3065,7 +3067,11 @@ const imageEdit = z.discriminatedUnion('tool', [
       calloutMark.extend({ id: markId }),
     ]),
   }),
-  z.object({ tool: z.literal('style'), id: markId, style: lineStyle.partial() }),
+  z.object({
+    tool: z.literal('style'),
+    id: markId,
+    style: lineStyle.extend({ strength: blurStrength }).partial(),
+  }),
   z.object({ tool: z.literal('reword'), id: markId, text: labelText }),
   z.object({ tool: z.literal('crop'), area: imageArea }),
   z.object({

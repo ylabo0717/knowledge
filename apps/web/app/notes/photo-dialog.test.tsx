@@ -898,6 +898,32 @@ describe('描いてあるものを選んで直す', () => {
     expect(onEdit).toHaveBeenCalledTimes(2);
   });
 
+  it('ぼかしの強さは、次のぼかしから変わり、入れたぼかしは「選択」で選んで変えられる。引いても動かない', async () => {
+    const blurs = () =>
+      picture().shapes.flatMap((shape) => (shape.tool === 'blur' ? [shape.strength] : []));
+    const colored = () => [...document.querySelectorAll('button')].some((b) => b.title === '青');
+    await open();
+    await press('ぼかし');
+    expect([button('標準のぼかし').ariaPressed, colored()]).toEqual(['true', false]);
+    await pull([50, 50], [150, 120]);
+    await press('最も強いぼかし');
+    await pull([200, 50], [300, 120]);
+    expect(blurs()).toEqual(['normal', 'strongest']);
+    await press('選択');
+    expect(button('最も強いぼかし').ariaPressed).toBe('true');
+    const areas = () => picture().shapes.map((shape) => 'area' in shape && shape.area);
+    const before = areas();
+    await pull([100, 85], [180, 200]);
+    expect(areas()).toEqual(before);
+    await press('強いぼかし');
+    expect(blurs()).toEqual(['strong', 'strongest']);
+    await press('元に戻す');
+    expect(blurs()).toEqual(['normal', 'strongest']);
+    // 何も選んでいなければ、太さと色を出す
+    await tap(380, 280);
+    expect(button('太い線').hasAttribute('data-disabled')).toBe(true);
+  });
+
   it('枠を選んで動かすと、ほかのものは変わらず、選んだままになる', async () => {
     await drawArrow();
     await press('枠');
