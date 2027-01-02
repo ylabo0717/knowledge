@@ -190,3 +190,40 @@ it('応答だけが届かなかったあと、30 分より長く離れてまた�
   expect([first.from, second.from, rest]).toEqual(['mail', 'direct', []]);
   expect(second.id).not.toBe(first.id);
 });
+
+it.each([
+  [
+    'ログインしなくても開ける画面を読み込んでから離れた',
+    '/usage-records',
+    () => {
+      move('/');
+      vi.advanceTimersByTime(AWAY_MS + 1);
+      use();
+    },
+    0,
+  ],
+  ['離れたあとにページを開き直した', '/', () => {}, AWAY_MS + 1],
+])(
+  '応答だけが届かなかったものを残したまま、%sときも、別の 1 件として送る',
+  async (_, path, after, away) => {
+    recordUsage.mockRejectedValueOnce(new Error('応答が届かない'));
+    await load('/');
+    await Promise.resolve();
+    vi.advanceTimersByTime(away);
+    await load(path);
+    after();
+    const [first, second, ...rest] = sent();
+    expect([first.from, second.from, rest]).toEqual(['direct', 'direct', []]);
+    expect(second.id).not.toBe(first.id);
+  },
+);
+
+it('送れなかったあと、30 分たたないうちに読み込み直したら、はじめのきっかけのまま送り直す', async () => {
+  recordUsage.mockRejectedValueOnce(new Error('通信できない'));
+  await load('/notes/1?via=mail');
+  await Promise.resolve();
+  await load('/notes/1', { type: 'reload' });
+  const [first, second, ...rest] = sent();
+  expect([first.from, rest]).toEqual(['mail', []]);
+  expect(second).toEqual(first);
+});
