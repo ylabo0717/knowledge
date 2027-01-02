@@ -816,7 +816,7 @@ describe('公開のボタン', () => {
   });
 });
 
-it('公開先がほかの画面で変わって公開できなかったら、そのことを、本文の上に残る行ではなく上の知らせに出す', async () => {
+it('公開先がほかの画面で変わって公開できなかったら、確認を閉じてから、本文の上に残る行ではなく上の知らせに出す', async () => {
   const current = { ...scenarioNote(3, '手順'), id: saved.id, visibility: 'private' };
   vi.stubGlobal('fetch', async (input: Request) =>
     input.url.endsWith('/publish')
@@ -839,12 +839,16 @@ it('公開先がほかの画面で変わって公開できなかったら、そ�
   await act(async () => view?.dispatch({ changes: { from: 0, insert: '手順' } }));
   await act(async () => button('公開設定へ')?.click());
   await act(async () => button('全員に公開')?.click());
+  const notice = () =>
+    [...document.querySelectorAll('[role=alert]')].find((a) =>
+      a.textContent?.includes('ほかの画面で公開先か'),
+    );
+  // 確認を開いている間は、確認の中だけで知らせる
+  expect(document.querySelector('[role=dialog] [role=alert]')).not.toBeNull();
+  expect(notice()).toBeUndefined();
   await act(async () => button('キャンセル')?.click());
-  const notice = [...document.querySelectorAll('[role=alert]')].find((a) =>
-    a.textContent?.includes('ほかの画面で公開先か'),
-  );
-  expect(notice).toBeDefined();
-  expect(notice?.closest('[data-body-bar]')).toBeNull();
+  expect(notice()).toBeDefined();
+  expect(notice()?.closest('[data-body-bar]')).toBeNull();
 });
 
 it('本文の上に残る行の高さが変わったら、下についてくるものが使う下端も変える', async () => {

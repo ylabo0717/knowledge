@@ -654,6 +654,7 @@ function Editor({
   });
 
   const publishButton = useRef<HTMLButtonElement>(null);
+  const [confirming, setConfirming] = useState(false);
 
   // 離れたら残りの入力をすぐ保存し、保存できるまで見張りを続ける（lib/editor-session.ts）
   useEffect(() => session.show(), [session]);
@@ -898,7 +899,7 @@ function Editor({
           )}
         </div>
       )}
-      {state.targetChanged !== null && (
+      {state.targetChanged !== null && !confirming && (
         <p role="alert" className="m-0 text-meta text-danger">
           {tp('targetChanged', { open: publishPlan(state.target, tp).open })}
         </p>
@@ -994,6 +995,7 @@ function Editor({
         publish={
           <PublishControl
             openButton={publishButton}
+            onOpenChange={setConfirming}
             state={state}
             attachments={attachments}
             onShowFailed={showFailedUpload}

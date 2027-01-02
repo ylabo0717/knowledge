@@ -237,6 +237,7 @@ const OPEN_SHORTCUT = 'mod+enter';
  */
 export function PublishControl({
   openButton,
+  onOpenChange,
   state,
   attachments,
   onShowFailed,
@@ -247,6 +248,8 @@ export function PublishControl({
 }: {
   /** 確認を開くボタン。本文ではエディターが先にキーを受けるので、エディターから押すのに使う */
   openButton?: RefObject<HTMLButtonElement | null>;
+  /** 確認が開いた・閉じた。開いている間は確認の中で知らせるので、裏の画面が同じ知らせを出さないために使う */
+  onOpenChange?: (open: boolean) => void;
   state: AutosaveState;
   attachments: WaitingAttachments;
   /** 送れなかった添付の行へ移る */
@@ -272,6 +275,7 @@ export function PublishControl({
   const comments = useCommentsSetting(note);
 
   function openChange(open: boolean) {
+    onOpenChange?.(open);
     if (!open) {
       setSession(null);
       return;
@@ -351,9 +355,9 @@ export function PublishControl({
               onRefresh={(draft) => setSession({ ...session, draft, submitted: null })}
               onDescribe={(image) => {
                 describing.current = onDescribe(image);
-                setSession(null);
+                openChange(false);
               }}
-              onClose={() => setSession(null)}
+              onClose={() => openChange(false)}
             />
           </DialogContent>
         )}
