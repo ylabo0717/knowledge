@@ -12,6 +12,8 @@ From the menu, open **Admin**, select **Global settings**, then select **About t
 2. Write in Markdown, just as you would in a note. You can attach images and files. Select **Preview** to see how the page will look.
 3. Select **Save**. The changes take effect immediately for everyone using that language.
 
+A summary of usage records is shown automatically below your text. It isn't included in the preview, but you don't need to explain it in your text.
+
 ## Restore the default text
 
 Choose the language, select **Restore the default text**, then select **Save**. The text in the other language stays the same.

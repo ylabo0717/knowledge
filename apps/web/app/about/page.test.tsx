@@ -3,11 +3,12 @@ import { expect, it, vi } from 'vitest';
 import { WithMessages, wordsIn } from '../../i18n/testing';
 
 const siteGuide = vi.hoisted(() => vi.fn());
+const usageRecordSettings = vi.hoisted(() => vi.fn());
 const me = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('../../lib/api-server', async (original) => ({
   ...(await original<typeof import('../../lib/api-server')>()),
-  serverApi: async () => ({ siteGuide, me }),
+  serverApi: async () => ({ siteGuide, me, usageRecordSettings }),
 }));
 vi.mock('next-intl/server', () => ({
   getTranslations: async (namespace: Parameters<typeof wordsIn>[0]) => wordsIn(namespace),
@@ -32,6 +33,7 @@ async function show(
   siteGuideSeen = false,
 ) {
   siteGuide.mockResolvedValue({ html, updatedAt });
+  usageRecordSettings.mockResolvedValue({ keepSearchWords: true, retentionDays: null });
   me.get.mockResolvedValue({ role, siteGuideSeen });
   const { prelude } = await prerender(
     <WithMessages>
@@ -64,4 +66,14 @@ it('本文の言語は、画面の言葉を埋める前の案内で決める', a
 it('ほかのタブや端末で見た記録があっても、開いたことをこのタブに伝える（「戻る」で出るトップからもカードを消す）', async () => {
   expect(await show('member', null)).toContain('data-recorded="false"');
   expect(await show('member', null, '<h2>Purpose</h2>', true)).toContain('data-recorded="true"');
+});
+
+it('管理者が案内を書き換えていても、利用状況の記録の要点と、全文へのリンクを出す', async () => {
+  const page = await show('member', '2026-12-27T10:00:00+09:00');
+  expect(page).toMatch(/Purpose.*<h2[^>]*>利用状況の記録<\/h2>.*href="\/usage-records"/s);
+});
+
+it('利用状況の記録の残し方だけを読み込めなくても、案内は出す', async () => {
+  usageRecordSettings.mockRejectedValueOnce(new TypeError('fetch failed'));
+  expect(await show('member', null)).toMatch(/Purpose.*href="\/usage-records"/s);
 });

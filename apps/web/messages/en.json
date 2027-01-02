@@ -81,7 +81,7 @@
     "title": "Log in",
     "heading": "Log in to knowledge",
     "confirm": "For security, log in again to confirm it's you. Then go back to the original tab and try again.",
-    "usageRecords": "We record how the service is used",
+    "usageRecords": "To make this service easier to use, <a>we record how it is used</a>",
     "sso": "Log in with SSO",
     "ssoFailures": {
       "failed": "Couldn't log in with SSO. Try again.",
@@ -2400,7 +2400,7 @@
   },
   "WelcomeCard": {
     "title": "New here?",
-    "body": "Find out what this site is for, what to write, and what not to write. It’s a good place to start.",
+    "body": "Find out what this site is for, what to write, what not to write, and how usage is recorded. It’s a good place to start.",
     "read": "Read about this site",
     "help": "Help",
     "close": "Close “New here?”"
@@ -2422,9 +2422,18 @@
       "admin": "Manage"
     }
   },
+  "UsageNotice": {
+    "title": "Usage records",
+    "collected": "To find and fix things that are hard to use, we record the days you use this service, the notes you open, the words you search for, and more. We don’t use these records to evaluate individuals.",
+    "collectedWithoutWords": "To find and fix things that are hard to use, we record the days you use this service, the notes you open, how often you search, and more. We don’t use these records to evaluate individuals.",
+    "readers": "From these records, the admin pages, and any AI that admins use for analysis, receive only totals, such as numbers of people and times, and the words searched for. They never receive whose records they are. However, when only a few people use this service, it may be possible to guess whose records they are from the totals.",
+    "readersWithoutWords": "From these records, the admin pages, and any AI that admins use for analysis, receive only totals, such as numbers of people and times. They never receive whose records they are. However, when only a few people use this service, it may be possible to guess whose records they are from the totals.",
+    "more": "See exactly what we record and for how long"
+  },
   "UsageRecords": {
     "title": "About usage records",
-    "lead": "To make this service easier to use, we record the following:",
+    "lead": "To find and fix things that are hard to use, we record how this service is used. We don’t use these records to evaluate individuals.",
+    "items": "What we record",
     "days": "The days you use it",
     "visits": "That you opened this service, and what brought you here (a link in a notification email, a link on another site, or anything else)",
     "notes": "Notes you open, how long you view them, and where you open them from",
@@ -2433,12 +2442,12 @@
     "reactions": "When you publish notes, like them, or react in other ways",
     "failures": "When an error or something else stops you from finishing an action",
     "notRecorded": "These records don't include the contents of unpublished notes or text you're still typing.",
-    "purpose": "What we use it for",
-    "purposeGuide": "We use these records to find and fix things that are hard to find or hard to use. We don't use them to evaluate individuals.",
     "readers": "Who can see it",
     "readersGuide": "The admin pages, and any AI that admins use for analysis, receive only totals, such as numbers of people and times, and never whose records they are. However, when only a few people use this service, it may be possible to guess whose records they are from the totals.",
     "wordsReaders": "Search words are also passed on without who searched for them. Search words found to contain secrets, such as passwords, aren't recorded.",
-    "period": "How long we keep it",
+    "lastLogin": "Separately from these records, admins can see when each user last logged in on the list of users.",
+    "period": "Where and how long we keep it",
+    "storage": "So that we can count them, records are linked to your account and stored on this service’s server. They are never sent to the developers of knowledge. Anyone who runs the server and opens its database directly can see whose records they are.",
     "unlimited": "We keep these records with no time limit.",
     "limited": "We delete these records after {period}.",
     "remaining": "Published notes, likes and other reactions, the total number of times each note was read, and the records used to tell which notes you haven't read are kept after this period.",
@@ -2736,9 +2745,7 @@
     },
     "connectAi": "Connect AI (MCP)",
     "howToConnect": "Setup and API tokens",
-    "export": "Export notes",
-    "usage": "Usage records",
-    "aboutUsage": "What we record and why"
+    "export": "Export notes"
   },
   "CopyButton": {
     "copy": "Copy",
