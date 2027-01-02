@@ -1,0 +1,288 @@
+import { differs, oracleProperty, pass } from '@tanstack/oracles';
+import {
+  type Area,
+  type ImageEdit,
+  keepInside,
+  labelAt,
+  labelBox,
+  type Picture,
+  type Point,
+  pictureOf,
+} from './image-edit';
+import { at, image, pointText, sequences } from './testing/image-edit';
+
+/* ---------- 印の大きさと位置 ---------- */
+
+const areas: Record<string, Area> = {
+  横長: { x: 0, y: 0, width: 1280, height: 800 },
+  縦長: { x: 100, y: 50, width: 600, height: 1600 },
+  大きな写真: { x: 0, y: 0, width: 4032, height: 3024 },
+  細い帯: { x: 0, y: 0, width: 400, height: 20 },
+  小さな画像: { x: 7, y: 3, width: 90, height: 60 },
+};
+const texts = ['1', '12', '電源', 'Wi-Fi の設定', 'あいうえおかきくけこさしすせそたちつてと'];
+const ratios = [-0.2, 0, 0.3, 0.5, 1, 1.4];
+
+/** 縦か横の 1 方向で、押した所 pressed のままか、印の端が範囲の端に付く所か。位置は画素に丸めるので、1 画素までの差は許す */
+const isNearest = (placed: number, pressed: number, start: number, size: number, half: number) => {
+  const target = Math.max(start + half, Math.min(start + size - half, pressed));
+  return Math.abs(placed - target) <= 1;
+};
+
+oracleProperty({
+  id: 'photo-label-inside',
+  owns: ['lib/image-edit.ts#keepInside', 'lib/image-edit.ts#labelBox'],
+  law: {
+    statement:
+      '画像のどこを押しても、印の全体が残る範囲に入る。入らない向きにだけ、押した所にいちばん近い、印が端に付く所まで寄せる。文字は全角 1 文字分の幅を持ち、画像の幅いっぱいに見ている画面でも読める大きさになる。',
+    authority: 'issue #558（番号と短い文字を、写真の上に置いて動かせる）',
+    limits:
+      '5 種類の大きさの画像と、1〜20 文字の 5 つの文字と、縦横 6 つずつの位置。読める大きさは、長い文字を幅に収めるときを除く。',
+  },
+  histories: Object.keys(areas).flatMap((area) =>
+    texts.flatMap((text) => ratios.flatMap((x) => ratios.map((y) => ({ area, text, x, y })))),
+  ),
+  label: ({ area, text, x, y }) => `${area}・${text}・${x}・${y}`,
+  model: () => ({ inside: true, nearest: true, fits: true, readable: true }),
+  driver: ({ area: name, text, x, y }, observe) => {
+    let result: unknown;
+    try {
+      const area = areas[name] as Area;
+      const pressed = {
+        at: at(Math.round(area.x + area.width * x), Math.round(area.y + area.height * y)),
+        text,
+      };
+      const placed = { text, at: keepInside(pressed, area) };
+      const isInside = (label: typeof placed) => {
+        const box = labelBox(label, area);
+        // 位置は画素に丸めるので、1 画素までのはみ出しは許す
+        return (
+          box.x >= area.x - 1 &&
+          box.y >= area.y - 1 &&
+          box.x + box.width <= area.x + area.width + 1 &&
+          box.y + box.height <= area.y + area.height + 1
+        );
+      };
+      const box = labelBox(placed, area);
+      const widest = [...text].filter((char) => char > '\u007e').length * box.font;
+      const center = at(box.x + box.width / 2, box.y + box.height / 2);
+      result = {
+        inside: isInside(placed),
+        nearest:
+          isNearest(placed.at.x, pressed.at.x, area.x, area.width, box.width / 2) &&
+          isNearest(placed.at.y, pressed.at.y, area.y, area.height, box.height / 2),
+        fits:
+          box.width > widest &&
+          box.width >= box.height &&
+          box.height > box.font &&
+          Math.hypot(center.x - placed.at.x, center.y - placed.at.y) < 0.01,
+        readable: text.length > 10 || box.font >= Math.min(area.width, area.height) / 25,
+      };
+    } catch (error) {
+      result = String(error);
+    }
+    observe('印', result);
+  },
+  check: (_, trace, expected) =>
+    differs('印', '範囲の中に、読める大きさで出る', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '端を押すと、はみ出す',
+      history: { enumerated: '横長・1・0・0' },
+      law: '範囲の中に、読める大きさで出る',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), inside: false } })),
+    },
+    {
+      name: '端を押すと、真ん中に置く',
+      history: { enumerated: '横長・1・0・0' },
+      law: '範囲の中に、読める大きさで出る',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), nearest: false } })),
+    },
+  ],
+});
+
+/* ---------- 切り抜いて回したあとの印 ---------- */
+
+/** いまの残る範囲の中で、次にすること。x と y は、残る範囲に対する割合 */
+const cuts: Record<string, (picture: Picture) => ImageEdit> = {
+  回す: () => ({ tool: 'rotate' }),
+  上の端に文字: ({ visible }) => placeAt('ここを押してください', visible, 0.5, 0),
+  左下に文字: ({ visible }) => placeAt('電源', visible, 0, 1),
+  上半分を残す: ({ visible }) => cutTo(visible, 1, 0.5),
+  左の細い所を残す: ({ visible }) => cutTo(visible, 0.3, 1),
+};
+const placeAt = (text: string, visible: Area, x: number, y: number): ImageEdit => ({
+  tool: 'text',
+  color: 'red',
+  text,
+  at: keepInside(
+    { text, at: at(visible.x + visible.width * x, visible.y + visible.height * y) },
+    visible,
+  ),
+});
+const cutTo = (visible: Area, width: number, height: number): ImageEdit => ({
+  tool: 'crop',
+  // 残る範囲の左と上へはみ出して切り抜いても、はみ出した分は残らない
+  area: {
+    x: visible.x - 10,
+    y: visible.y - 10,
+    width: Math.round(visible.width * width) + 10,
+    height: Math.round(visible.height * height) + 10,
+  },
+});
+const within = ({ x, y }: Point, area: Area) =>
+  x >= area.x && y >= area.y && x <= area.x + area.width && y <= area.y + area.height;
+
+oracleProperty({
+  id: 'photo-label-kept',
+  owns: ['lib/image-edit.ts#pictureOf'],
+  law: {
+    statement:
+      '回しても切り抜いても、残る印の文字は端で切れない。印がなくなるのは、中心が切り落とされたときだけ。残る範囲は、切り抜くたびに狭くなり、回すと画像と一緒に向きが変わる。',
+    authority: 'issue #558（写真を回せる。番号と短い文字を写真の上に置ける）',
+    limits:
+      '800×600 の画像で、回す・端に文字を置く（2 種類）・切り抜く（2 種類）を 4 手まで並べる。',
+  },
+  histories: [1, 2, 3, 4].flatMap((length) => sequences(length, Object.keys(cuts))),
+  label: (history) => history.join('・'),
+  model: () => ({ inside: true, kept: true, area: true }),
+  driver: (history, observe) => {
+    let result: unknown;
+    try {
+      const edits: ImageEdit[] = [];
+      let before = pictureOf(image, edits);
+      const seen = { inside: true, kept: true, area: true };
+      for (const name of history) {
+        const edit = cuts[name]?.(before);
+        if (edit === undefined) throw new Error(name);
+        edits.push(edit);
+        const after = pictureOf(image, edits);
+        const { visible } = after;
+        for (const label of after.labels) {
+          const box = labelBox(label, visible);
+          // 位置は画素に丸めるので、1 画素までのはみ出しは許す
+          const inner = { ...visible, x: visible.x - 1, y: visible.y - 1 };
+          inner.width += 2;
+          inner.height += 2;
+          seen.inside &&=
+            within(box, inner) && within(at(box.x + box.width, box.y + box.height), inner);
+        }
+        const expected = before.labels.filter(
+          (label) => edit.tool !== 'crop' || within(label.at, visible),
+        );
+        const texts = expected.map((label) => label.text);
+        if (edit.tool === 'text') texts.push(edit.text);
+        seen.kept &&= texts.join() === after.labels.map((label) => label.text).join();
+        const { x, y, width, height } = before.visible;
+        const area =
+          edit.tool === 'rotate'
+            ? { x: before.height - y - height, y: x, width: height, height: width }
+            : edit.tool === 'crop'
+              ? { x, y, width: edit.area.width - 10, height: edit.area.height - 10 }
+              : before.visible;
+        seen.area &&=
+          visible.x === area.x &&
+          visible.y === area.y &&
+          visible.width === area.width &&
+          visible.height === area.height;
+        before = after;
+      }
+      result = seen;
+    } catch (error) {
+      result = String(error);
+    }
+    observe('印', result);
+  },
+  check: (_, trace, expected) =>
+    differs('印', '残る印は切れない', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '端に置いた文字が、回したあとに切れる',
+      history: { enumerated: '上の端に文字・回す' },
+      law: '残る印は切れない',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), inside: false } })),
+    },
+  ],
+});
+
+/* ---------- 印をつかむ ---------- */
+
+/** 1000×800 の画像での、印の半分の幅と高さ。文字の大きさは 40 画素になる */
+const halves = { '1': { x: 32, y: 32 }, 電源を切る: { x: 116, y: 32 } } as const;
+const positions = [at(300, 300), at(340, 300), at(340, 340), at(600, 300)];
+type Placed = { at: Point; text: keyof typeof halves };
+const placed: Placed[] = positions.flatMap((point) =>
+  (Object.keys(halves) as Placed['text'][]).map((text) => ({ at: point, text })),
+);
+
+oracleProperty({
+  id: 'photo-label-grab',
+  owns: ['lib/image-edit.ts#labelAt'],
+  law: {
+    statement:
+      '押した所にある印をつかむ。印が小さくても、中心から指の幅までは印の上とみなす。いくつもあれば中心が近いほうで、同じ近さならあとに置いたもの。印のない所では何もつかまない。',
+    authority: 'issue #558（スマホの指の操作で置ける）',
+    limits:
+      '2 種類の印を 0〜2 個、重なる所と離れた所に置き、縦横 20 画素おきと、印の縁と指の幅の 1 画素内と外を押す。',
+  },
+  histories: [[], ...placed.map((one) => [one]), ...sequences(2, placed)].flatMap((labels) =>
+    [0, 60].map((reach) => ({ labels, reach })),
+  ),
+  label: ({ labels, reach }) =>
+    `${labels.map((l) => `${l.text}@${pointText(l.at)}`).join('・') || 'なし'}（${reach}）`,
+  model: ({ labels, reach }) =>
+    grabs((point) => {
+      const near = labels
+        .map((label, index) => ({
+          index,
+          x: Math.abs(label.at.x - point.x),
+          y: Math.abs(label.at.y - point.y),
+          half: halves[label.text],
+        }))
+        .filter(({ x, y, half }) => (x <= half.x || x <= reach) && (y <= half.y || y <= reach))
+        .sort((a, b) => a.x ** 2 + a.y ** 2 - b.x ** 2 - b.y ** 2 || b.index - a.index);
+      return near[0]?.index ?? null;
+    }),
+  driver: ({ labels, reach }, observe) => {
+    const visible = { x: 0, y: 0, width: 1000, height: 800 };
+    let result: unknown;
+    try {
+      result = grabs((point) => {
+        const label = labelAt(labels, point, visible, reach);
+        // 同じものを 2 つ置く場面では、あとのほうの番号にそろえる（近さも同じなので、あとのほうが選ばれる）
+        return label && labels.lastIndexOf(label);
+      });
+    } catch (error) {
+      result = String(error);
+    }
+    observe('つかむ印', result);
+  },
+  check: (_, trace, expected) =>
+    differs('つかむ印', '近い印をつかむ', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '何もない所でも、印をつかむ',
+      history: { enumerated: '1@300,300（0）' },
+      law: '近い印をつかむ',
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: String(o.value).replaceAll('-', '0') })),
+    },
+  ],
+});
+
+/** 印の中心から、印の縁と指の幅の 1 画素内と外までの長さ */
+const edges = [32, 60, 116].flatMap((half) => [half - 1, half + 1]);
+const pressed = [
+  ...Array.from({ length: 12 }, (_, row) =>
+    Array.from({ length: 29 }, (_, column) => at(160 + column * 20, 200 + row * 20)),
+  ).flat(),
+  ...positions.flatMap(({ x, y }) =>
+    edges.flatMap((edge) => [at(x - edge, y), at(x + edge, y), at(x, y - edge), at(x, y + edge)]),
+  ),
+];
+
+/** 押す点ごとに、つかむ印の番号を並べる。つかまなければ「-」 */
+const grabs = (grab: (point: Point) => number | null) =>
+  pressed.map((point) => grab(point) ?? '-').join('');
