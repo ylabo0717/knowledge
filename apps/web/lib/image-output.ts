@@ -52,8 +52,9 @@ export interface Output {
   type: OutputType;
 }
 
-/** 確定していない編集と、書き出す大きさと形式 */
+/** 確定していない編集と、書き出す大きさと形式。編集は sourceId の画像に重ねたもので、ほかの画像には重ねられない */
 export interface PhotoDraft extends EditHistory {
+  sourceId: string;
   output: Output;
 }
 

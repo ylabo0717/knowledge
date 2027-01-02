@@ -12,6 +12,7 @@ import type {
   AttachmentKind,
   AttachmentWriter,
   ImageContentType,
+  ImageEditing,
   PreviewableContentType,
   PreviewState,
   StoredImage,
@@ -2648,9 +2649,14 @@ export interface CommentRepository {
 export interface AttachmentRepository {
   /**
    * 登録する。同じトランザクションで、本体の予約（StorageCleanupRepository）を消す。
-   * 予約がないか回収が始まっていれば、本体が消えているかもしれないので、登録せず false
+   * 予約がないか回収が始まっていれば、本体が消えているかもしれないので、登録せず false。
+   * edit は、もとの画像（sourceId）が残っていて、同じ人がアップロードしたものなら一緒に記録し、もとの画像の未使用日時を消す。そうでなければ edit だけを捨てる
    */
-  create(attachment: Attachment): Promise<boolean>;
+  create(attachment: Attachment, edit?: ImageEditing | null): Promise<boolean>;
+  /** create で渡した edit。ないか、ファイルがなければ null */
+  findEdit(id: string): Promise<ImageEditing | null>;
+  /** ids のうち、残っているファイルの編集のもとになっているもの。順番は決めない */
+  editSourcesAmong(ids: string[]): Promise<string[]>;
   /** 保存先のキーが storageKey の実体を、本体か、画面に表示するための PDF かその表紙か、小さくした写真に使うファイルがあるか */
   usesStorageKey(storageKey: string): Promise<boolean>;
   /** 見つからなければ null。ID の形が正しくないときも null を返す */

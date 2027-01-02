@@ -121,6 +121,8 @@ function setup(listedFor: [attachmentId: string, readableBy: string][] = []) {
       rows.set(a.id, a);
       return true;
     },
+    findEdit: unused,
+    editSourcesAmong: unused,
     usesStorageKey: unused,
     findById: async (id) => rows.get(id) ?? null,
     findUploaded: unused,

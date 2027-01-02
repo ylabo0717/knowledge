@@ -140,6 +140,8 @@ describe('API', () => {
     },
     attachments: {
       create: untouched,
+      findEdit: untouched,
+      editSourcesAmong: untouched,
       findById: untouched,
       contentCounts: untouched,
       listPendingContents: untouched,
@@ -568,6 +570,7 @@ describe('API', () => {
         'DELETE /me/tokens/{tokenId}',
         'DELETE /trash/{id}',
         'GET /announcement',
+        'GET /attachments/{id}/editing',
         'GET /books/{id}/reads',
         'GET /me/recent-readers',
         'GET /me/tokens',

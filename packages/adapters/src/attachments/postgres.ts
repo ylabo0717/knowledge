@@ -7,6 +7,7 @@ import {
   type AttachmentWriter,
   attachmentKind,
   type BodyFile,
+  type ImageEditing,
   PREVIEWABLE_CONTENT_TYPES,
   type PreviewState,
   READABLE_CONTENT_TYPES,
@@ -50,6 +51,21 @@ export async function keepAttachments(tx: Pick<Db, 'select' | 'update'>, ids: st
     .orderBy(asc(attachments.id))
     .for('update');
   await tx.update(attachments).set({ unusedSince: null }).where(inArray(attachments.id, used));
+}
+
+/** 編集のもとの画像を、整理が消さないようにする。なくなっていたか、ほかの人の画像なら false */
+async function keepEditSource(
+  tx: Pick<Db, 'update'>,
+  id: string,
+  uploaderId: string,
+): Promise<boolean> {
+  if (!isUuid(id)) return false;
+  const kept = await tx
+    .update(attachments)
+    .set({ unusedSince: null })
+    .where(and(eq(attachments.id, id), eq(attachments.uploaderId, uploaderId)))
+    .returning({ id: attachments.id });
+  return kept.length > 0;
 }
 
 /** 中身を読む種類（中核の READABLE_CONTENT_TYPES）か */
@@ -113,12 +129,38 @@ const coverColumns = (image: StoredImage | null) => ({
 export class PostgresAttachmentRepository implements AttachmentRepository {
   constructor(private readonly db: Db) {}
 
-  async create({ imageSize, ...attachment }: Attachment): Promise<boolean> {
+  async create(
+    { imageSize, ...attachment }: Attachment,
+    edit: ImageEditing | null = null,
+  ): Promise<boolean> {
     return this.db.transaction(async (tx) => {
       if (!(await takeReservation(tx, attachment.storageKey))) return false;
-      await tx.insert(attachments).values({ ...attachment, ...imageSize });
+      const kept =
+        edit !== null && (await keepEditSource(tx, edit.sourceId, attachment.uploaderId));
+      await tx.insert(attachments).values({
+        ...attachment,
+        ...imageSize,
+        ...(kept && { editSourceId: edit.sourceId, edit: edit.edit }),
+      });
       return true;
     });
+  }
+
+  async findEdit(id: string): Promise<ImageEditing | null> {
+    if (!isUuid(id)) return null;
+    const [row] = await this.db
+      .select({ sourceId: attachments.editSourceId, edit: attachments.edit })
+      .from(attachments)
+      .where(eq(attachments.id, id));
+    return row?.sourceId ? { sourceId: row.sourceId, edit: row.edit } : null;
+  }
+
+  async editSourcesAmong(ids: string[]): Promise<string[]> {
+    const rows = await this.db
+      .selectDistinct({ id: attachments.editSourceId })
+      .from(attachments)
+      .where(inArray(attachments.editSourceId, ids));
+    return rows.flatMap(({ id }) => id ?? []);
   }
 
   async usesStorageKey(storageKey: string): Promise<boolean> {

@@ -59,6 +59,14 @@ When you finish editing, select **Size and format**. Choose a scale and a format
 
 You can't choose a format that your browser can't create. To use the edited image elsewhere without changing the note, select **Copy image** or **Save as file**. Some browsers can copy only PNG images. **Apply changes** also uses the scale and format you chose.
 
+## Change an image after saving
+
+Select **Edit image** on an image you already edited to adjust each item you added. You can also use **Undo** to take back a crop or rotation.
+
+- This works only for images that you attached, edited, and saved yourself. Any other image is edited as a single flat image, just as it appears.
+- The image from before you blurred or cropped it is kept so you can change it later. People who view the edited image can't tell that an original exists.
+- If you don't want to keep the original, select **Save as file** under **Size and format**, attach the saved image, and remove the old one from the note. Images in past versions aren't removed.
+
 ## Where the original image remains
 
 Only the image you edited changes. If you hid something, check these places too.

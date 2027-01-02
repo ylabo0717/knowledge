@@ -4,6 +4,7 @@ import {
   type CommentRepository,
   type DomainEvent,
   type EventOutbox,
+  type ImageEditing,
   type NoteRepository,
   READABLE_CONTENT_TYPES,
   type SettingGroupRepository,
@@ -53,9 +54,9 @@ export function describeAttachmentRepository(
     };
 
     /** 本体を置く前の予約をしてから登録する */
-    const register = async (f: AttachmentRepositoryFixture, a: Attachment) => {
+    const register = async (f: AttachmentRepositoryFixture, a: Attachment, edit?: ImageEditing) => {
       await f.cleanups.reserve(a.storageKey, a.createdAt);
-      return f.repository.create(a);
+      return f.repository.create(a, edit);
     };
 
     it('未使用の確認後に保存された原稿・コメント・案内の添付を、古い候補一覧で消さない', async () => {
@@ -673,6 +674,57 @@ export function describeAttachmentRepository(
         expect(await f.repository.saveSmallImage(crypto.randomUUID(), null, at)).toBe(false);
         expect(await f.repository.findSmallImage(crypto.randomUUID())).toBeNull();
         expect(await f.repository.findSmallImage('not-a-uuid')).toBeNull();
+      });
+    });
+
+    describe('編集した画像の、もとの画像と編集', () => {
+      const edit = { edits: [{ tool: 'rotate' }], scale: '50' };
+
+      it('登録と一緒に記録して返す。もとの画像として使われていることも分かり、編集した画像を消すとなくなる', async () => {
+        const f = await create();
+        const [source, edited] = [attachment(f), attachment(f)];
+        await register(f, source);
+        expect(await register(f, edited, { sourceId: source.id, edit })).toBe(true);
+        expect(await f.repository.findById(edited.id)).toEqual(edited);
+        expect(await f.repository.findEdit(edited.id)).toEqual({ sourceId: source.id, edit });
+        expect(await f.repository.findEdit(source.id)).toBeNull();
+        expect(await f.repository.findEdit('not-a-uuid')).toBeNull();
+        expect(await f.repository.editSourcesAmong([source.id, edited.id])).toEqual([source.id]);
+        expect(await f.repository.editSourcesAmong([])).toEqual([]);
+
+        const at = new Date('2026-12-24T10:00:00+09:00');
+        await f.repository.recordUsage({ used: [], unused: [edited.id] }, at);
+        expect(await f.repository.deleteUnused([edited.id], at, at)).toBe(1);
+        expect(await f.repository.editSourcesAmong([source.id])).toEqual([]);
+      });
+
+      it('もとの画像が消える前に保存したら、調べ終えていた整理でも消さない', async () => {
+        const f = await create();
+        const [source, edited] = [attachment(f), attachment(f)];
+        await register(f, source);
+        const at = new Date('2026-12-24T10:00:00+09:00');
+        await f.repository.recordUsage({ used: [], unused: [source.id] }, at);
+        await register(f, edited, { sourceId: source.id, edit });
+        expect(await f.repository.deleteUnused([source.id], at, at)).toBe(0);
+      });
+
+      it('もとの画像がもうないか、ほかの人の画像なら、編集だけを捨てて登録し、その画像を残す扱いにもしない', async () => {
+        const f = await create();
+        const others = attachment(f);
+        others.uploaderId = await f.addUser({
+          handle: 'source-owner',
+          displayName: 'もとの画像の人',
+        });
+        await register(f, others);
+        const at = new Date('2026-12-24T10:00:00+09:00');
+        await f.repository.recordUsage({ used: [], unused: [others.id] }, at);
+        for (const sourceId of [others.id, crypto.randomUUID(), 'not-a-uuid']) {
+          const edited = attachment(f);
+          expect(await register(f, edited, { sourceId, edit })).toBe(true);
+          expect(await f.repository.findEdit(edited.id)).toBeNull();
+        }
+        expect(await f.repository.editSourcesAmong([others.id])).toEqual([]);
+        expect(await f.repository.deleteUnused([others.id], at, at)).toBe(1);
       });
     });
 

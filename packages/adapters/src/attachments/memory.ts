@@ -8,6 +8,7 @@ import {
   attachmentKind,
   type BodyFile,
   type DomainEvent,
+  type ImageEditing,
   isPreviewable,
   isReadableContentType,
   type PreviewState,
@@ -31,6 +32,8 @@ export class MemoryAttachmentRepository implements AttachmentRepository {
   private readonly previews = new Map<string, PreviewResult>();
   /** 小さくした写真。本体のまま送ると決めたものは null */
   private readonly smallImages = new Map<string, StoredImage | null>();
+  /** 書く画面で編集した画像の、もとの画像と編集 */
+  private readonly edits = new Map<string, ImageEditing>();
   /** 後ろへ回したファイルの ID と、最後に回した日時 */
   private readonly postponedContents = new Map<string, Date>();
   private readonly postponedPreviews = new Map<string, Date>();
@@ -48,10 +51,23 @@ export class MemoryAttachmentRepository implements AttachmentRepository {
     private readonly users = new MemoryUserRepository(),
   ) {}
 
-  async create(attachment: Attachment): Promise<boolean> {
+  async create(attachment: Attachment, edit: ImageEditing | null = null): Promise<boolean> {
     if (!this.storageCleanups.take(attachment.storageKey)) return false;
     this.rows.set(attachment.id, { ...attachment });
+    if (edit !== null && this.rows.get(edit.sourceId)?.uploaderId === attachment.uploaderId) {
+      this.edits.set(attachment.id, { ...edit });
+      this.storageCleanups.unusedSince.delete(edit.sourceId);
+    }
     return true;
+  }
+
+  async findEdit(id: string): Promise<ImageEditing | null> {
+    return this.edits.get(id) ?? null;
+  }
+
+  async editSourcesAmong(ids: string[]): Promise<string[]> {
+    const sources = new Set([...this.edits.values()].map(({ sourceId }) => sourceId));
+    return ids.filter((id) => sources.has(id));
   }
 
   async usesStorageKey(storageKey: string): Promise<boolean> {
@@ -276,6 +292,7 @@ export class MemoryAttachmentRepository implements AttachmentRepository {
       this.contents.delete(id);
       this.previews.delete(id);
       this.smallImages.delete(id);
+      this.edits.delete(id);
       this.postponedContents.delete(id);
       this.postponedPreviews.delete(id);
       this.contentFailures.delete(id);

@@ -672,8 +672,16 @@ export const attachments = pgTable(
     extractedText: text('extracted_text'),
     /** ノートにもコメントにも使われていないと、ジョブが最初に気づいた日時。使われていれば null */
     unusedSince: timestamp('unused_since', { withTimezone: true }),
+    /**
+     * 書く画面の「画像を編集」で作った画像なら、もとの画像の ID と、そこに加えた編集。あとから編集し直すのに使い、アップロードした本人のほかには返さない。
+     * もとの画像は、この行が残る間は消さない（ジョブが使われているものとして数える）
+     */
+    editSourceId: uuid('edit_source_id'),
+    edit: jsonb('edit').$type<unknown>(),
   },
   (t) => [
+    index('attachments_edit_source').on(t.editSourceId).where(sql`${t.editSourceId} is not null`),
+    check('attachments_edit', sql`(${t.editSourceId} is null) = (${t.edit} is null)`),
     // 中身を読む種類の、まだ読んでいないファイルを選ぶ。種類の一覧は中核だけが持つので、条件に書かず列に置く
     index('attachments_pending_contents')
       .on(t.contentType, t.createdAt, t.id)

@@ -11,6 +11,8 @@ function setup(ids: string[]) {
   const files = new Map<string, Date | null>(ids.map((id) => [id, null]));
   const inNotes = new Set<string>();
   const inComments = new Set<string>();
+  /** 編集した画像の ID と、もとの画像の ID */
+  const edited = new Map<string, string>();
   const { settingGroups, state: siteGuide } = memorySettingGroup<'siteGuide'>('siteGuide', null);
   let now = start;
   const deps = {
@@ -29,9 +31,13 @@ function setup(ids: string[]) {
           const unusedSince = files.get(id) ?? null;
           return unusedSince !== null && unusedSince <= since;
         });
-        for (const id of due) files.delete(id);
+        for (const id of due) {
+          files.delete(id);
+          edited.delete(id);
+        }
         return due.length;
       },
+      editSourcesAmong: async (asked) => asked.filter((id) => [...edited.values()].includes(id)),
     } satisfies Partial<AttachmentRepository> as unknown as AttachmentRepository,
     notes: {
       usedAttachmentIds: async (asked: string[]) => asked.filter((id) => inNotes.has(id)),
@@ -47,7 +53,7 @@ function setup(ids: string[]) {
     now = new Date(start.getTime() + hours * HOUR);
     return deleteUnusedAttachments(deps);
   };
-  return { deps, files, inNotes, inComments, siteGuide, runAt };
+  return { deps, files, inNotes, inComments, edited, siteGuide, runAt };
 }
 
 describe('deleteUnusedAttachments', () => {
@@ -87,6 +93,20 @@ describe('deleteUnusedAttachments', () => {
     };
     expect(await s.runAt(24)).toBe(5000);
     expect([...s.files.keys()]).toEqual([id]);
+  });
+
+  it('編集した画像が残る間は、もとの画像も消さず、編集した画像を消してから 24 時間後に消す', async () => {
+    const s = setup(['a-original', 'b-edited']);
+    s.edited.set('b-edited', 'a-original');
+    s.inNotes.add('b-edited');
+    await s.runAt(0);
+    expect(await s.runAt(24)).toBe(0);
+    s.inNotes.clear();
+    await s.runAt(25);
+    expect(await s.runAt(49)).toBe(1);
+    expect([...s.files.keys()]).toEqual(['a-original']);
+    expect(await s.runAt(50)).toBe(0);
+    expect(await s.runAt(74)).toBe(1);
   });
 
   it('使われなくなってから 24 時間を数え、その間にまた使われたら消さない', async () => {

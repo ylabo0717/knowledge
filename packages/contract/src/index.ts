@@ -3014,6 +3014,93 @@ export const attachment = z.object({
   url: z.string(),
 });
 
+/* 書く画面の「画像を編集」でした編集。座標は画素の数で、当て方は画面（apps/web/lib/image-edit.ts）が決める */
+
+const pixel = z.number().min(-1_000_000).max(1_000_000);
+const imagePoint = z.object({ x: pixel, y: pixel });
+const imageArea = imagePoint.extend({ width: pixel.min(0), height: pixel.min(0) });
+const markColor = z.enum(['red', 'yellow', 'green', 'blue', 'black', 'white']);
+const lineStyle = z.object({ color: markColor, width: z.enum(['thin', 'medium', 'thick']) });
+/** 並びの何番目の編集で描いたか */
+const markId = z.number().int().min(0);
+const arrowMark = z.object({
+  tool: z.literal('arrow'),
+  line: lineStyle,
+  from: imagePoint,
+  to: imagePoint,
+  bend: imagePoint.nullable(),
+});
+const boxMark = z.object({ tool: z.enum(['rect', 'ellipse']), line: lineStyle, area: imageArea });
+const penMark = z.object({
+  tool: z.literal('pen'),
+  line: lineStyle,
+  points: z.array(imagePoint).readonly(),
+});
+const labelText = z.string().min(1).max(100);
+const textMark = z.object({
+  tool: z.literal('text'),
+  color: markColor,
+  at: imagePoint,
+  text: labelText,
+});
+const calloutMark = textMark.extend({ tool: z.literal('callout'), tip: imagePoint });
+const numberMark = z.object({ tool: z.literal('number'), color: markColor, at: imagePoint });
+
+const imageEdit = z.discriminatedUnion('tool', [
+  arrowMark,
+  boxMark,
+  penMark,
+  numberMark,
+  textMark,
+  calloutMark,
+  z.object({ tool: z.literal('blur'), area: imageArea }),
+  z.object({
+    tool: z.literal('place'),
+    mark: z.discriminatedUnion('tool', [
+      arrowMark.extend({ id: markId }),
+      boxMark.extend({ id: markId }),
+      penMark.extend({ id: markId }),
+      numberMark.extend({ id: markId, text: labelText }),
+      textMark.extend({ id: markId }),
+      calloutMark.extend({ id: markId }),
+    ]),
+  }),
+  z.object({ tool: z.literal('style'), id: markId, style: lineStyle.partial() }),
+  z.object({ tool: z.literal('reword'), id: markId, text: labelText }),
+  z.object({ tool: z.literal('crop'), area: imageArea }),
+  z.object({
+    tool: z.literal('margin'),
+    side: z.enum(['top', 'right', 'bottom', 'left']),
+    size: pixel.int().min(1),
+  }),
+  z.object({ tool: z.enum(['rotate', 'flip']) }),
+]);
+
+/** 画像に加えた編集と、書き出した大きさ（%）・形式 */
+const imageEditing = z.object({
+  edits: z.array(imageEdit),
+  scale: z.enum(['100', '75', '50', '25']),
+  type: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+});
+export type ImageEditing = z.infer<typeof imageEditing>;
+
+/** アップロードに添える編集の長さの上限。超えるものは画面が添えずに送る */
+export const IMAGE_EDITING_MAX_LENGTH = 1_000_000;
+
+/** 編集した画像に添えるもの。multipart の欄は文字しか送れないので、JSON の文字にする */
+const editingInput = z
+  .string()
+  .max(IMAGE_EDITING_MAX_LENGTH)
+  .transform((text, context) => {
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      context.addIssue({ code: 'custom', message: '編集は JSON で送ってください' });
+      return z.NEVER;
+    }
+  })
+  .pipe(imageEditing.extend({ sourceId: z.uuid() }));
+
 /** アップロードの要求（multipart/form-data） */
 const attachmentUpload = z.object({
   // 大きさは、上限を超えたら 400 ではなく 413 で知らせるので、ここでは確かめない（API が確かめる）
@@ -6432,7 +6519,7 @@ export const contract = {
         path: '/attachments',
         successStatus: 201,
         summary: 'ファイルのアップロード',
-        description: `multipart/form-data の file にファイルを入れて送る。受け付けるのは画像（PNG・JPEG・GIF・WebP）、動画（MP4・MOV・WebM。映像のあるもの）、PDF、Office ファイル（Word・Excel・PowerPoint の新しい形式と古い形式）、テキスト（CSV を含み、文字コードは問わない。UTF-16 は BOM が要る）。パスワードを掛けた新しい形式の Office ファイル（docx・xlsx・pptx）は application/octet-stream で受け付ける。種類は拡張子や Content-Type ではなく中身で見分ける（Office は中の部品の名前まで見る）。制御文字を含むそれ以外のファイルは 415 UNSUPPORTED_MEDIA_TYPE。HEIC の写真は 415 HEIC_NOT_SUPPORTED（JPEG にしてから送る）。SVG はテキストとして受け付け、画像にはしない。ただし、書く画面の図のエディターが書き出した SVG（svg 要素の content 属性に編集用のデータを持つもの）は image/svg+xml で受け付け、画像と同じく本文に書く。画像は、位置情報や撮った人を示しうるメタデータ（Exif・XMP・IPTC・コメントなど）を除いて保存する。JPEG の向き（Exif の Orientation）だけは残す。動画も、位置情報・撮った日時・題などのメタデータと、映像と音声のほかのトラック（字幕など）を除いて保存する。途中で切れているか壊れていて除ききれない画像と動画も 415。応答の size は保存した大きさ。大きさは画像が ${IMAGE_MAX_BYTES} バイト（${IMAGE_MAX_BYTES / MIB} MiB）、そのほかは管理者が全体設定で決めた上限（GET /me の fileMaxMib。初期値は 100 MiB）までで、超えると 413 PAYLOAD_TOO_LARGE を返し、data.fileMaxMib にいまの上限を添える。管理者が 1 人あたりの合計の上限を決めていて、アップロードして残っているファイルの合計がそれを超えるなら 409 UPLOAD_QUOTA_EXCEEDED を返し、上限（data.uploadQuotaGib、GiB）といまの合計（data.usedBytes）を添える。ファイル名は 1〜${ATTACHMENT_FILENAME_MAX_LENGTH} 文字。応答の url（/files/{id}/{ファイル名}。/api/v1 の外）を本文に、画像なら ![説明](url)、そのほかは [ファイル名](url) と書く。画像は公開したときに画像になる。そのほかはダウンロードのリンクになり、リンクだけを 1 行に書くと画面ではファイルのカード（読み終えた PDF と、PDF に変換し終えた Word・PowerPoint は、表紙とページ数を出してビューアへ）になる。PDF と Word・PowerPoint は、画像と同じ ![名前](url) だけを 1 行に書くと、読み終えたか変換し終えたあと、画面では本文の中でスライドのようにめくって読める。動画も、![名前](url) だけを 1 行に書くと、画面では本文の中で再生できる（ブラウザーが再生できない形式なら、ダウンロードするカードになる）。/files は、動画なら Range で一部だけも返す。ファイルを読めるのは、アップロードした人と、アップロードした人が自分で書き入れたノートのうち、そのファイルを公開中の版で使うものが一覧に並ぶ人（公開ノートは全員、非公開ノートは本人）だけで、それ以外には 404。ほかの人がノートに ID を書いても、読める人は増えない。公開したノートでも、下書きにだけ書いたファイルは公開し直すまで、下書きを読める人（持ち主と共同編集者）のほかには 404。トークンでは notes:draft が要る`,
+        description: `multipart/form-data の file にファイルを入れて送る。受け付けるのは画像（PNG・JPEG・GIF・WebP）、動画（MP4・MOV・WebM。映像のあるもの）、PDF、Office ファイル（Word・Excel・PowerPoint の新しい形式と古い形式）、テキスト（CSV を含み、文字コードは問わない。UTF-16 は BOM が要る）。パスワードを掛けた新しい形式の Office ファイル（docx・xlsx・pptx）は application/octet-stream で受け付ける。種類は拡張子や Content-Type ではなく中身で見分ける（Office は中の部品の名前まで見る）。制御文字を含むそれ以外のファイルは 415 UNSUPPORTED_MEDIA_TYPE。HEIC の写真は 415 HEIC_NOT_SUPPORTED（JPEG にしてから送る）。SVG はテキストとして受け付け、画像にはしない。ただし、書く画面の図のエディターが書き出した SVG（svg 要素の content 属性に編集用のデータを持つもの）は image/svg+xml で受け付け、画像と同じく本文に書く。画像は、位置情報や撮った人を示しうるメタデータ（Exif・XMP・IPTC・コメントなど）を除いて保存する。JPEG の向き（Exif の Orientation）だけは残す。動画も、位置情報・撮った日時・題などのメタデータと、映像と音声のほかのトラック（字幕など）を除いて保存する。途中で切れているか壊れていて除ききれない画像と動画も 415。応答の size は保存した大きさ。大きさは画像が ${IMAGE_MAX_BYTES} バイト（${IMAGE_MAX_BYTES / MIB} MiB）、そのほかは管理者が全体設定で決めた上限（GET /me の fileMaxMib。初期値は 100 MiB）までで、超えると 413 PAYLOAD_TOO_LARGE を返し、data.fileMaxMib にいまの上限を添える。管理者が 1 人あたりの合計の上限を決めていて、アップロードして残っているファイルの合計がそれを超えるなら 409 UPLOAD_QUOTA_EXCEEDED を返し、上限（data.uploadQuotaGib、GiB）といまの合計（data.usedBytes）を添える。ファイル名は 1〜${ATTACHMENT_FILENAME_MAX_LENGTH} 文字。応答の url（/files/{id}/{ファイル名}。/api/v1 の外）を本文に、画像なら ![説明](url)、そのほかは [ファイル名](url) と書く。画像は公開したときに画像になる。そのほかはダウンロードのリンクになり、リンクだけを 1 行に書くと画面ではファイルのカード（読み終えた PDF と、PDF に変換し終えた Word・PowerPoint は、表紙とページ数を出してビューアへ）になる。PDF と Word・PowerPoint は、画像と同じ ![名前](url) だけを 1 行に書くと、読み終えたか変換し終えたあと、画面では本文の中でスライドのようにめくって読める。動画も、![名前](url) だけを 1 行に書くと、画面では本文の中で再生できる（ブラウザーが再生できない形式なら、ダウンロードするカードになる）。/files は、動画なら Range で一部だけも返す。ファイルを読めるのは、アップロードした人と、アップロードした人が自分で書き入れたノートのうち、そのファイルを公開中の版で使うものが一覧に並ぶ人（公開ノートは全員、非公開ノートは本人）だけで、それ以外には 404。ほかの人がノートに ID を書いても、読める人は増えない。公開したノートでも、下書きにだけ書いたファイルは公開し直すまで、下書きを読める人（持ち主と共同編集者）のほかには 404。トークンでは notes:draft が要る。書く画面で編集した画像なら、editing に、もとの画像の ID（sourceId）・編集（edits）・書き出した大きさ（scale）と形式（type）を JSON の文字で添えると、本人だけが GET /attachments/{id}/editing で読み、編集し直せる。もとの画像が本人のアップロードしたものでないか、もう残っていなければ、editing だけを捨てる。もとの画像は、編集した画像が残る間は消さない`,
         tags: ['attachments'],
       })
       .errors({
@@ -6443,8 +6530,20 @@ export const contract = {
         UNSUPPORTED_MEDIA_TYPE: errors.UNSUPPORTED_MEDIA_TYPE,
         HEIC_NOT_SUPPORTED: errors.HEIC_NOT_SUPPORTED,
       })
-      .input(attachmentUpload)
+      .input(attachmentUpload.extend({ editing: editingInput.optional() }))
       .output(attachment),
+    editing: sessionOnly
+      .route({
+        method: 'GET',
+        path: '/attachments/{id}/editing',
+        summary: '編集した画像の、もとの画像と編集',
+        description:
+          '書く画面の「画像を編集」で作った画像なら、もとの画像の URL（sourceUrl）と、加えた編集（edits）・書き出した大きさ（scale、%）・形式（type）を返す。もとの画像には、切り抜いた所やぼかす前の文字が残っているので、返すのはアップロードした本人だけ。ほかの人の画像か、編集して作った画像でないか、ID が正しくなければ、区別せずに editing が null。画面のログインのセッションからだけでき、Bearer トークンで呼ぶと 403',
+        tags: ['attachments'],
+      })
+      .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
+      .input(z.object({ id: z.string() }))
+      .output(z.object({ editing: imageEditing.extend({ sourceUrl: z.string() }).nullable() })),
     createUploadUrl: tokenDrafter
       .route({
         method: 'POST',
