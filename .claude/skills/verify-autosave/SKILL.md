@@ -93,7 +93,7 @@ WEB_ORACLE_SUITE=autosave pnpm --filter @knowledge/web exec oracle-gaps --packag
 
 ### 以前検出した変異を追跡する
 
-`apps/web`、`packages/contract`、検査環境や検出基準を変える PR と、週次・手動実行では、以前検出した変異を個別に照合する。検出できなくなった場合も、式の変更などで変異自体が消えた場合も CI は落ちる。PR では、検出基準にある変異だけを `以前検出した変異` のジョブに分けて調べる。結果は `oracle-known-*` にある。検出基準にない変異も含めた全件は、週次と手動の実行で調べる（自動保存は `oracle-1`、編集画面は `oracle-2`）。
+`apps/web`、`packages/contract`、検査環境や検出基準を変える PR と、週次・手動実行では、以前検出した変異を個別に照合する。検出できなくなった場合も、式の変更などで変異自体が消えた場合も CI は落ちる。照合するのは `以前検出した変異` のジョブで、検出基準にある変異だけを分けて調べる。結果は `oracle-known-*` にある。検出基準にない変異も含めた全件は、週次と手動の実行の「変異検査」のジョブ（自動保存は `autosave`、編集画面は `other`）で調べる。
 
 ```bash
 WEB_ORACLE_SUITE=autosave pnpm --filter @knowledge/web exec oracle-gaps --package . --config vitest.oracle.config.ts --source lib/autosave.ts --seed 1 --out /tmp/autosave-all

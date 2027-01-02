@@ -56,23 +56,24 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      # 週次と手動では全体を 1 台で調べる。以前検出した変異も、その結果で照合する
+      # 週次と手動では、全体を分けて調べ、以前検出した変異もすべて照合する
       - name: 変えた行を調べる
         id: changed
         shell: bash
         run: |
-          lines='' found=false replay=true
+          lines='' found=true replay=true whole=(--all)
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            whole=()
             lines=$(git diff --numstat --no-renames HEAD^1 HEAD)
-            git diff --quiet HEAD^1 HEAD -- apps/web packages/contract \
+            if git diff --quiet HEAD^1 HEAD -- apps/web packages/contract \
               package.json pnpm-lock.yaml pnpm-workspace.yaml vitest.shared.ts 'tsconfig*.json' \
               scripts/autosave-baseline.mjs scripts/autosave-baseline.json scripts/editor-baseline.json \
-              .github/actions/setup .github/workflows/oracle.yml || found=true
+              .github/actions/setup .github/workflows/oracle.yml; then found=false; fi
             names=$(git diff --name-only --no-renames HEAD^1 HEAD)
             cases=$(node scripts/replay-regressions.mjs --changed --list <<< "$names")
             [[ -n "$cases" ]] || replay=false
           fi
-          gaps=$(node scripts/oracle-shards.mjs <<< "$lines")
+          gaps=$(node scripts/oracle-shards.mjs "${whole[@]}" <<< "$lines")
           {
             echo "gaps=$gaps"
             echo "found=$found"
@@ -112,13 +113,15 @@ jobs:
     name: 変異検査 (${{ matrix.suite }} ${{ matrix.shard }})
     env:
       WEB_ORACLE_SUITE: ${{ matrix.suite }}
-      # 変異ごとの結果をメモリーに溜めるので、Node の既定の上限（このランナーでは約 4 GB）では足りずに落ちる。
+      # 誤りを入れずに走らせた検査の記録をメモリーに溜めるので、Node の既定の上限（このランナーでは約 4 GB）では足りずに落ちる。
       NODE_OPTIONS: --max-old-space-size=8192
     runs-on: ubuntu-26.04-arm
     # 変更行の変異ごとに検査をやり直す分、通常のテストより長く待つ。
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      # 同時に走れるジョブは 20 まで。全体を調べている間も、PR の CI が進むように空けておく（PR では 12 を超えない）
+      max-parallel: 12
       matrix: ${{ fromJSON(needs.changed.outputs.gaps) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -132,11 +135,11 @@ jobs:
         working-directory: ${{ matrix.package }}
         env:
           CONFIG: ${{ matrix.config }}
-          # patches/ で oracle-gaps に足した分け方。変えた行の誤りのうち、この番号の分だけを調べる
+          # patches/ で oracle-gaps に足した分け方。調べる誤りのうち、この番号の分だけを調べる
           DIFF_SHARD: ${{ matrix.shard }}
           # 同時に走らせる検査のファイルの数。PR の画面（other）だけ、CPU の数まで増やす（#526）。いちばん重い変異で
-          # 25 秒が 28 秒になるだけで、60 秒の上限には届かない。core は 1 つごとのメモリーが大きく、定期実行は数千件を
-          # 1 台で調べるので、増やさない
+          # 25 秒が 28 秒になるだけで、60 秒の上限には届かない。core は 1 つごとのメモリーが大きく、定期実行は 1 台で
+          # 数百件を調べるので、増やさない
           CONTEXTS: ${{ github.event_name == 'pull_request' && matrix.suite == 'other' && 4 || 2 }}
         run: |
           scope=()
@@ -149,14 +152,6 @@ jobs:
         env:
           PACKAGE: ${{ matrix.package }}
         run: node scripts/oracle-report.mjs "$PACKAGE" "$GITHUB_STEP_SUMMARY" "$GITHUB_EVENT_NAME" < "$RUNNER_TEMP/oracle/results.json"
-      # PR では、下の known が分けて照合する
-      - name: 自動保存と編集画面で以前検出した変異を照合する
-        if: github.event_name != 'pull_request' && matrix.package == 'apps/web'
-        shell: bash
-        run: |
-          args=(scripts/autosave-baseline.json)
-          if [[ "$WEB_ORACLE_SUITE" == other ]]; then args=(--editor scripts/editor-baseline.json); fi
-          node scripts/autosave-baseline.mjs "${args[@]}" < "$RUNNER_TEMP/oracle/results.json" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: 変異ごとの結果を残す
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -169,6 +164,7 @@ jobs:
 
   # 変更行の検査では、検査自体や公開先の比較・文言など依存先だけの変更を拾えない。
   # 自動保存と編集画面で以前検出した変異は、PR ごとにすべて調べ直す。1 台では 40 分を超えるので分ける。
+  # 週次と手動でも、gaps の結果は分かれていて照合しにくいので、ここで調べる
   known:
     needs: changed
     if: needs.changed.outputs.found == 'true'

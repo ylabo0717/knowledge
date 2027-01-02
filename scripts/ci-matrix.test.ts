@@ -169,6 +169,28 @@ it('変えた行の変異検査は、変えた行数で決めた分け方のと�
   expect(judge.env.DIFF_SHARD).toBe('${{ matrix.shard }}');
 });
 
+it.each(['schedule', 'workflow_dispatch'])(
+  '%s では、変異検査で全体を調べ、以前検出した変異もすべて照合する',
+  (event) => {
+    const { changed } = parse(workflow('oracle.yml')).jobs;
+    const { run } = changed.steps.find(({ id }: { id?: string }) => id === 'changed');
+    const dir = mkdtempSync(join(tmpdir(), 'oracle-changed-'));
+    const output = join(dir, 'output');
+    const root = join(import.meta.dirname, '..');
+    const env = { ...process.env, GITHUB_EVENT_NAME: event, GITHUB_OUTPUT: output };
+    const { status } = spawnSync('bash', ['-e', '-c', run], { cwd: root, env });
+    const lines = readFileSync(output, 'utf8').split('\n');
+    rmSync(dir, { recursive: true });
+    expect(status).toBe(0);
+    const whole = spawnSync(process.execPath, ['scripts/oracle-shards.mjs', '--all'], {
+      cwd: root,
+      input: '',
+      encoding: 'utf8',
+    });
+    expect(lines).toEqual([`gaps=${whole.stdout.trim()}`, 'found=true', 'replay=true', '']);
+  },
+);
+
 const check = ci.split(/^ {2}check:$/m)[1]?.split(/^ {2}[\w-]+:$/m)[0] ?? '';
 const results = [...check.matchAll(/needs\.([\w-]+)\.result/g)].map(([, job]) => job);
 const security = ['gitleaks', 'actionlint', 'zizmor'];

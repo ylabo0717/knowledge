@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { judgeMutant } from '../node_modules/@tanstack/oracles/oracle-gaps/classify.mjs';
@@ -9,14 +10,14 @@ import {
 } from '../node_modules/@tanstack/oracles/oracle-gaps/plan.mjs';
 
 /** 変えた行数から決めた、検査ごとの分け方 */
-function shards(...changed: [lines: number | '-', path: string][]) {
+const shards = (...changed: [lines: number | '-', path: string][]) =>
+  run([], changed.map(([lines, path]) => `${lines}\t0\t${path}\n`).join(''));
+
+function run(args: string[], input: string) {
   const { stdout, stderr } = spawnSync(
     process.execPath,
-    [join(import.meta.dirname, 'oracle-shards.mjs')],
-    {
-      input: changed.map(([lines, path]) => `${lines}\t0\t${path}\n`).join(''),
-      encoding: 'utf8',
-    },
+    [join(import.meta.dirname, 'oracle-shards.mjs'), ...args],
+    { input, encoding: 'utf8' },
   );
   expect(stderr).toBe('');
   const { include }: { include: { suite: string; shard: string }[] } = JSON.parse(stdout);
@@ -51,6 +52,19 @@ it('決めた行数を超えて変えた検査だけを、もれなく重なら�
   // git がバイナリと見なして行数が分からなくても、検査を飛ばさない
   expect(shards(['-', 'packages/core/src/usecases/notes.ts'])).toEqual(at(5000));
   expect(shards([200, 'apps/web/lib/autosave.ts'])).toEqual({ ...ONE, autosave: ['1/2', '2/2'] });
+});
+
+it('全体を調べるときは、検査が持つファイルの行数に合わせて、もれなく重ならない番号で分ける', () => {
+  const all = run(['--all'], '');
+  const lines = (path: string) =>
+    readFileSync(join(import.meta.dirname, '..', path), 'utf8').split('\n').length;
+  // 自動保存が持つのは 1 ファイルだけなので、行数から台数を確かめられる
+  expect(all.autosave).toHaveLength(Math.ceil(lines('apps/web/lib/autosave.ts') / 300));
+  for (const shards of Object.values(all))
+    expect(shards).toEqual(shards.map((_, i) => `${i + 1}/${shards.length}`));
+  // PR の上限（4 台）では、core も画面も 60 分に収まらない
+  expect(all.core?.length).toBeGreaterThan(4);
+  expect(all.other?.length).toBeGreaterThan(4);
 });
 
 it('誤りを入れないファイル（どの検査も owns に書いていないもの）の行は数えない', () => {
