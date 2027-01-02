@@ -150,6 +150,12 @@ describe('意味のある構造を Markdown にし、公開すると同じ構造
         '<h2>題</h2><b><p>式 <span class="katex"><math data-source="x^2"></math></span> です</p></b>',
       ),
     ).toBe('## 題\n\n**式 $x^2$ です**');
+    // コードは文字だけが読まれるので、外側に付ける
+    expect(
+      mustConvert(
+        '<s><p>前 <code>a<span>b</span></code> 後</p><p><kbd><kbd>Ctrl</kbd>+<kbd>C</kbd></kbd></p></s>',
+      ),
+    ).toBe('~~前 `ab` 後~~\n\n~~`Ctrl+C`~~');
     expect(
       mustConvert(
         '<table><caption><p>勤務</p><p>12 月</p></caption><tr><td>a</td><td>b</td></tr><tr><td>1</td><td>2</td></tr></table>',

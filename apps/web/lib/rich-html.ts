@@ -207,6 +207,15 @@ function restoreSpanStyles(body: HTMLElement): void {
   }
 }
 
+/** 文字だけが読まれる要素（数式の TeX と、行の中のコード）の中なら、その要素のうち root の中でいちばん外側のもの。書式は中に付けても消える */
+function literalOf(text: Text, root: Element): ChildNode {
+  let outer: ChildNode = text;
+  for (let up = text.parentElement; up && up !== root; up = up.parentElement) {
+    if (up.matches('tex-math,code,kbd,samp,tt,var')) outer = up;
+  }
+  return outer;
+}
+
 /**
  * 段落などの塊をまとめて囲む太字など（メールで何行も選んで付けたもの）を、中の文字ごとに付け直す。塊を囲んだままだと、Markdown の木に
  * 変える道具が、囲んだ塊を 1 つの行につなげる
@@ -219,9 +228,7 @@ function settleWrappers(body: HTMLElement): void {
       const formatted = parent?.closest(wrapper.localName) !== wrapper;
       return data.trim() !== '' && !formatted && parent?.closest('pre') == null;
     });
-    for (const text of shown) {
-      // 数式は、TeX の文字だけを持つ要素のまま囲む（rich-markdown.ts が文字を読む）
-      const node = text.parentElement?.closest('tex-math') ?? text;
+    for (const node of new Set(shown.map((text) => literalOf(text, wrapper)))) {
       const format = create(body.ownerDocument, wrapper.localName);
       node.replaceWith(format);
       format.append(node);
