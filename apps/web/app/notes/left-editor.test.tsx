@@ -347,6 +347,52 @@ describe('未完了タスクのリンクから開く', () => {
   );
 });
 
+describe('末尾に書き足す', () => {
+  beforeEach(() => {
+    server.markdown = '一\n二\n三';
+  });
+  afterEach(() => window.history.replaceState(null, '', '/'));
+  const caret = () => view().state.selection.main;
+
+  it('「末尾へ移動」を押すと、本文を変えずにカーソルが末尾に入り、そのまま書ける', async () => {
+    await page(server);
+    await act(async () => view().dispatch({ selection: { anchor: 0, head: 3 } }));
+    await press('末尾へ移動');
+    expect([caret().anchor, caret().head]).toEqual([5, 5]);
+    expect(document.activeElement).toBe(view().contentDOM);
+    expect(doc()).toBe('一\n二\n三');
+    expect(api.update).not.toHaveBeenCalled();
+  });
+
+  it('記事の下の「編集する」から開くと、前に離れた位置より末尾を優先し、読み込み直しでは繰り返さない', async () => {
+    await page(server);
+    await act(async () => view().dispatch({ selection: { anchor: 1 } }));
+    await page(server, false);
+    window.history.replaceState(null, '', '/notes/n/edit?from=list#end');
+    await reopen(server);
+    expect(caret().head).toBe(5);
+    expect(document.activeElement).toBe(view().contentDOM);
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe(
+      '/notes/n/edit?from=list',
+    );
+    await act(async () => view().dispatch({ selection: { anchor: 1 } }));
+    await page(server, false);
+    await reopen(server);
+    expect(caret().head).toBe(1);
+  });
+
+  it('保存できていない入力が残る原稿でも、その末尾に移る', async () => {
+    await page(server);
+    api.update.mockRejectedValue(new TypeError('Failed to fetch'));
+    await write('追記');
+    await page(server, false);
+    window.history.replaceState(null, '', '#end');
+    await reopen(server);
+    expect(doc()).toBe('一\n二\n三追記');
+    expect(caret().head).toBe(7);
+  });
+});
+
 describe('保存できていないまま、ほかのページへ移った', () => {
   it('同じノートを開き直したら、サーバーの下書きではなく書いた内容を出し、保存できていないと知らせる', async () => {
     const opened = server;
@@ -772,6 +818,40 @@ describe('添付を送っている間に、ほかのページへ移った', () =
     await press('再試行');
     await finish();
     expect(doc()).toBe(`一\n\n${LINK}`);
+  });
+
+  it('残した原稿より新しい下書きに合わせるときも、記事の下の「編集する」から開いたら、合わせた本文の末尾に移る', async () => {
+    api.upload.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await page(server);
+    await attach('資料.zip');
+    await page(server, false);
+    writeElsewhere((markdown) => `${markdown}二`);
+    window.history.replaceState(null, '', '#end');
+    await reopen(server);
+    expect(doc()).toBe('一二');
+    expect(view().state.selection.main.head).toBe(2);
+
+    await press('再試行');
+    await finish();
+    expect(doc()).toContain(LINK);
+  });
+
+  it('残した原稿より新しい下書きに合わせるときも、記事の上の「編集する」から開いたら、前に離れた位置に戻る', async () => {
+    server = { ...server, markdown: '一二三' };
+    api.upload.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await page(server);
+    await attach('資料.zip');
+    await act(async () => view().dispatch({ selection: { anchor: 2 } }));
+    await page(server, false);
+    writeElsewhere((markdown) => `先頭\n${markdown}`);
+    await reopen(server);
+    expect(doc()).toBe('先頭\n一二三');
+    expect(view().state.selection.main.head).toBe(5);
+    expect(document.activeElement).toBe(view().contentDOM);
+
+    await press('再試行');
+    await finish();
+    expect(doc()).toContain(LINK);
   });
 
   it('図の書き出しを待つ間に離れても、書き出した図を送り、本文に入れて保存する', async () => {

@@ -1733,3 +1733,26 @@ test('長いノートの末尾を書いているまま、スクロールせず�
   await writer.keyboard.press('ControlOrMeta+Enter');
   await expect(dialog.getByRole('button', { name: '全員に公開' })).toBeVisible();
 });
+
+test('長いノートを読み終えたところから編集を開くと末尾から書け、上に戻っても 1 回で末尾に移れる', async ({
+  writer,
+}) => {
+  await writer.setViewportSize({ width: 375, height: 667 });
+  const title = unique('長い記録');
+  const body = Array.from({ length: 80 }, (_, i) => `${i + 1} 行目`).join('\n\n');
+  const path = await write(writer, title, body);
+  await publish(writer, '公開設定へ');
+  await writer.goto(path);
+  await writer.getByRole('link', { name: '編集する' }).last().click();
+  const editor = writer.getByRole('textbox', { name: '本文' });
+  await expect(editor).toBeFocused();
+  await expect(editor.getByText('80 行目', { exact: true })).toBeInViewport({ ratio: 1 });
+  await writer.keyboard.type('に追記');
+  await expect(editor.getByText('80 行目に追記', { exact: true })).toBeInViewport({ ratio: 1 });
+  await writer.keyboard.press('ControlOrMeta+Home');
+  await expect(editor.getByText('1 行目', { exact: true })).toBeInViewport();
+  await writer.getByRole('button', { name: '末尾へ移動' }).click();
+  await writer.keyboard.type('2');
+  await expect(editor.getByText('80 行目に追記2', { exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(writer.getByRole('status').getByText('保存済み')).toBeVisible();
+});

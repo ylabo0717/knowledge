@@ -161,7 +161,7 @@ export interface MarkdownEditorHandle {
   selectDescription(image: UndescribedImage): HTMLElement | null;
 }
 
-/** 本文の右に並べる丸いボタン（添付と図、タスクの完了） */
+/** 本文の右に並べる丸いボタン（添付と図、末尾へ移動、タスクの完了） */
 export const sideButton = `grid size-10 cursor-pointer place-items-center rounded-full border border-border bg-bg text-muted hover:border-accent hover:text-accent disabled:pointer-events-none disabled:opacity-60 ${press}`;
 
 /** 記法を残したまま、見出しの段階とコードを見分けられるようにする */
@@ -305,7 +305,7 @@ export function MarkdownEditor({
   placeholder?: string;
   /** Mod-Enter で送る。渡さなければ（「このサイトについて」）、エディターの既定の動きのまま */
   onSubmit?: () => void;
-  /** 右の丸いボタンの下に並べる、カーソルの行の操作（タスクの完了） */
+  /** 右の丸いボタンの下に並べる、ノートの本文の操作（末尾へ移動、タスクの完了） */
   sideAction?: ReactNode;
   /** この欄だけに足す機能（ノートの本文の検索と置換）。書いている間は変えない */
   extension?: Extension;
