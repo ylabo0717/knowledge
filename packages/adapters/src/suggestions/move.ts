@@ -1,7 +1,7 @@
 import { type Db, schema } from '@knowledge/db';
-import { type SQL, sql } from 'drizzle-orm';
+import { and, inArray, isNull, type SQL, sql } from 'drizzle-orm';
 
-const { apiTokens, notes, noteSuggestions } = schema;
+const { noteSuggestions } = schema;
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
@@ -13,21 +13,11 @@ export async function moveDraftSuggestions(tx: Tx, moved: SQL): Promise<void> {
 }
 
 /**
- * 下書きが公開中の版と同じノートを引き継ぐとき、新しい持ち主に見せない案を消す。指す下書きがもうないので、移す先もない。
- * 残すのは、読者の案と、共同編集者の側が出して開いている、いまの本文に向けた案だけ。
- * 前の持ち主の側の案と、いまの本文にない文を引く案は、見せていない文を含みうる
+ * 下書きが公開中の版と同じノートを引き継ぐとき、下書きを見て出された案を消す。指す下書きがもうないので、移す先もない。
+ * 段落・理由・根拠のどこにも、あとで消した下書きの文が入りうるので、いまの本文と比べて選り分けることはしない
  */
-export async function dropUnseenSuggestions(
-  tx: Tx,
-  noteIds: string[],
-  fromId: string,
-): Promise<void> {
-  await tx.execute(sql`
-    delete from ${noteSuggestions} s using ${notes} n
-    where n.id = any(${sql.param(noteIds)}::uuid[]) and s.note_id = n.id and s.reader_id is null
-      and (
-        s.status <> 'open' or s.reviewer_id = ${fromId}
-        or exists (select from ${apiTokens} t where t.id = s.token_id and t.user_id = ${fromId})
-        or strpos(n.body, coalesce(s.content ->> 'original', '')) = 0
-      )`);
+export async function dropDraftSuggestions(tx: Tx, noteIds: string[]): Promise<void> {
+  await tx
+    .delete(noteSuggestions)
+    .where(and(inArray(noteSuggestions.noteId, noteIds), isNull(noteSuggestions.readerId)));
 }

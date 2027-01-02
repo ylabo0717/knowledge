@@ -15,8 +15,8 @@ import { uuidV7Ids } from '../ids/uuidv7.js';
 import { MemoryUserRepository } from '../users/memory.js';
 import { MemoryNoteRepository } from './memory.js';
 
-/** 前の持ち主が、公開したあとにすること。「区切る」は、書いたまま 1 日置いて版になる場面 */
-const ACTIONS = ['人が書く', 'AI が書く', '公開', '区切る'] as const;
+/** 前の持ち主が、公開したあとにすること。「書いて消す」は、編集を始めたが内容は変わらない場面、「区切る」は、書いたまま 1 日置いて版になる場面 */
+const ACTIONS = ['人が書く', '人が書いて消す', 'AI が書く', '公開', '区切る'] as const;
 /** 引き継ぐ人と、そのノートとの関係 */
 const HEIRS = ['全員に公開', '指定した読者', '共同編集者'] as const;
 const LONGEST = 4;
@@ -117,6 +117,10 @@ async function transferred({ heir, actions }: History) {
     else if (action === '区切る') {
       now = new Date(now.getTime() + 86_400_000);
       await closeIdleSessions(all);
+    } else if (action === '人が書いて消す') {
+      const body = (await getDraft(all, owner, id))?.body ?? '';
+      await edit(owner, `${body}。`);
+      await edit(owner, body);
     } else {
       written += 1;
       await edit(action === '人が書く' ? owner : agent, text(written));
@@ -147,11 +151,28 @@ async function transferred({ heir, actions }: History) {
   await release(next);
   return {
     leaked: after.filter((body) => !before.next.includes(body)),
+    hidden: before.next.filter((body) => !after.includes(body)),
     lost: before.owner.filter((body) => ![...after, ...kept].includes(body)),
     starts,
     continued: (await getNote(all, admin, id))?.body ?? (await getNote(all, next, id))?.body,
   };
 }
+
+/** 引き継いだあとに見えるものの、正しい値から 1 か所だけが間違っているもの */
+const wrong = (name: string, mistake: object) => ({
+  name,
+  history: { enumerated: '全員に公開・人が書く' },
+  law: '未公開の文は渡らず、消えもしない',
+  corrupt: () => [
+    {
+      checkpoint: '引き継いだあと',
+      value: {
+        ...{ leaked: [], hidden: [], lost: [], starts: text(0), continued: '続き' },
+        ...mistake,
+      },
+    },
+  ],
+});
 
 oracleProperty({
   id: 'transfer-unpublished',
@@ -161,9 +182,9 @@ oracleProperty({
   ],
   law: {
     statement:
-      '無効の人のノートを引き継いだ人に、それまで読めなかった文は見えない。前の持ち主が読めた文はどれも消えず、引き継いだ人か前の持ち主が読める。引き継いだ人は続きを書いて公開でき、もとから共同編集者だった人（前の持ち主の書きかけが閉じるまで待つ）のほかは、すぐに書ける。',
+      '無効の人のノートを引き継いだ人に、それまで読めなかった文は見えず、それまで読めた文は引き継いだあとも読める。前の持ち主が読めた文はどれも消えず、引き継いだ人か前の持ち主が読める。引き継いだ人は続きを書いて公開でき、もとから共同編集者だった人（前の持ち主の書きかけが閉じるまで待つ）のほかは、すぐに書ける。',
     authority:
-      '2027-01-02 の依頼「ノートの引き継ぎのところは直して」、transferUserNotes のコメント',
+      '依頼者の決定（2027-01-02）。「引き継ぐと、元の持ち主が公開していない下書きまで新しい持ち主に見える」という点検の指摘に、「ノートの引き継ぎのところは直して」。引き継いだ人がノートを直せることは、引き継ぎを作ったときからの目的（transferUserNotes の説明「直せる人がいないままにしないため」）',
     limits:
       '書き手は持ち主とそのトークンだけ、本文だけを見る。タグ・添付・共同編集者・修正提案・レビューと PostgreSQL の実装は、共通テスト（contract.ts）で確かめる。',
   },
@@ -173,10 +194,11 @@ oracleProperty({
     let [written, released] = [0, 0];
     for (const action of actions) {
       if (action === '公開') released = written;
-      else if (action !== '区切る') written += 1;
+      else if (action === '人が書く' || action === 'AI が書く') written += 1;
     }
     return {
       leaked: [],
+      hidden: [],
       lost: [],
       starts: text(heir === '共同編集者' ? written : released),
       continued: '続き',
@@ -189,16 +211,9 @@ oracleProperty({
     differs('引き継いだあと', '未公開の文は渡らず、消えもしない', trace[0]?.value, expected) ??
     pass,
   calibrations: [
-    {
-      name: '書きかけの文が見える',
-      history: { enumerated: '全員に公開・人が書く' },
-      law: '未公開の文は渡らず、消えもしない',
-      corrupt: () => [
-        {
-          checkpoint: '引き継いだあと',
-          value: { leaked: [text(1)], lost: [], starts: text(1), continued: '続き' },
-        },
-      ],
-    },
+    wrong('書きかけの文が見える', { leaked: [text(1)], starts: text(1) }),
+    wrong('前から読めた文が読めなくなる', { hidden: [text(0)] }),
+    wrong('前の持ち主の書きかけが消える', { lost: [text(1)] }),
+    wrong('書きかけの閉じるのを待たされて、続きを公開できない', { continued: text(0) }),
   ],
 });

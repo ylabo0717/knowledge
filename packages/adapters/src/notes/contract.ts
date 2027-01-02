@@ -684,6 +684,43 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         });
       });
 
+      it('見せた過去の版はすべて引き継ぎ、内容を変えずに開いたままの編集セッションは閉じる', async () => {
+        const f = await create();
+        const left = await f.addUser({ displayName: 'やめた人', disabled: true });
+        const shared = { added: 3, removed: 0 };
+        const c = await published(f, { ownerId: left.id, body: '版 1' }, { share: shared });
+        await publish(f, c.id, publication(f, c.id, { number: 2, share: shared }));
+        await f.repository.update(c.id, () =>
+          write(f, { title: '題', body: '版 1', history: autosaveBy(left.id, later) }),
+        );
+        expect(await lockedRow(f, c.id)).toMatchObject({ session: { editorId: left.id } });
+        expect(await transfer(f, left.id)).toBe(1);
+        expect(await lockedRow(f, c.id)).toMatchObject({ body: '版 1', session: null });
+        expect(await numbersOf(f, c.id)).toEqual([2, 1]);
+        expect(await leftWith(f, left.id)).toEqual([]);
+      });
+
+      it('トークンの版のあいだにあった人の版だけが引き継がれたら、残した版のトークンの書き込みは、前の内容がないものとして返す', async () => {
+        const f = await create();
+        const left = await f.addUser({ displayName: 'やめた人', disabled: true });
+        const c = await published(f, { ownerId: left.id, body: '版 1' });
+        const byToken = (body: string) =>
+          f.repository.update(c.id, (current) =>
+            write(f, { body, history: standaloneWrite(f, current, {}) }),
+          );
+        await byToken('版 2');
+        await publish(f, c.id, publication(f, c.id, { number: 3 }));
+        await byToken('版 4');
+        await share(f, c.id, 'restricted', [], null, []);
+        expect(await transfer(f, left.id)).toBe(1);
+        const [kept] = await leftWith(f, left.id);
+        if (!kept) throw new Error('前の持ち主に何も残っていない');
+        expect(await numbersOf(f, kept.id)).toEqual([4, 2, 1]);
+        expect(await f.repository.listTokenWrites(left.id, f.tokenId, null)).toMatchObject([
+          { id: kept.id, latestRevision: 4, revisionBefore: 1, beforeMoved: true },
+        ]);
+      });
+
       it('もとから共同編集者だった人には、書きかけも版もそのまま引き継ぐ', async () => {
         const f = await create();
         const left = await f.addUser({ displayName: 'やめた人', disabled: true });

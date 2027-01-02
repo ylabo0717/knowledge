@@ -33,7 +33,7 @@ Disabling an account leaves the user's published notes and comments in place. Se
 2. Choose a recipient. Check the username, the selected counts, how many notes have unpublished changes, and how many items will remain. Then confirm.
 3. To assign more items to someone else, choose **Transfer remaining items** and select the items and recipient again.
 
-The new owner continues from the published content. Unpublished changes and past versions that the new owner couldn't already see aren't transferred. They stay with the original owner as an unpublished note, which that person can see if you enable their account again. A co-editor can already see everything in the note, so everything is transferred to them.
+The new owner continues from the published content. Unpublished changes and past versions that were never shown to others aren't transferred. They stay with the original owner as an unpublished note, which that person can see if you enable their account again. A co-editor can already see everything in the note, so everything is transferred to them.
 
 Selecting a book does not transfer ownership of its chapters. Select the individual notes as well to transfer them. Private books stay with the original owner. Chapter order and access to each note stay the same. If the new owner cannot read the full table of contents, nothing is transferred. Choose someone who can read the full table of contents. If it needs editing and the original owner is allowed to log in again, enable their account, ask them to edit it, then disable the account before retrying.
 

@@ -107,7 +107,7 @@ import { outboxRow } from '../outbox/postgres.js';
 import { dropUnseenReviews, moveReviews } from '../reviews/move.js';
 import { containsTerm } from '../search/contains-term.js';
 import { closeApplied } from '../suggestions/apply.js';
-import { dropUnseenSuggestions, moveDraftSuggestions } from '../suggestions/move.js';
+import { dropDraftSuggestions, moveDraftSuggestions } from '../suggestions/move.js';
 import { auditRow } from '../users/audit-row.js';
 import { type OwnerRow, ownerColumns, toOwner } from '../users/owner.js';
 import { authorNameMatches, isActiveAdmin } from '../users/postgres.js';
@@ -929,7 +929,7 @@ export class PostgresNoteRepository implements NoteRepository {
       if (locked.length === 0) return 0;
       const noteIds = locked.map(({ id }) => id);
       const ids = sql`${sql.param(noteIds)}::uuid[]`;
-      await leaveUnpublished(tx, { noteIds, fromId, toId, at });
+      await leaveUnpublished(tx, { noteIds, toId, at });
 
       // だれの記録もないファイルは持ち主が書き入れたものとみなす（writersOf）ので、持ち主を替える前に、前の持ち主の記録にする
       await tx.execute(sql`
@@ -2137,8 +2137,8 @@ export class PostgresNoteRepository implements NoteRepository {
         editing: sql<boolean>`${notes.sessionStartedAt} is not null`,
         latestRevision: written.latest,
         revisionBefore: written.before,
-        beforeMoved: sql<boolean>`coalesce(${written.before}, 0) < ${written.latest}
-          and coalesce(${written.before}, 0) + 1 <> all(${written.numbers})`,
+        beforeMoved: sql<boolean>`${written.latest} - coalesce(${written.before}, 0)
+          > (select count(*) from unnest(${written.numbers}) n where n > coalesce(${written.before}, 0))`,
         restoredSince: written.restoredSince,
         draftAsBefore: sameContent(notes, contentBefore),
         publishedRevision: publishedRevisions.number,
@@ -2489,12 +2489,12 @@ async function copyPeople(tx: Tx, table: typeof noteReaders | typeof noteCoEdito
  * 読む口ごとに隠すのではなくノートから外すので、あとから足した口からも出ない。
  * 新しい持ち主がもとから共同編集者なら、どれも前から読めるので移さない。
  * 公開していない変更があれば、共同編集者も続きを書けるよう、移した先に公開範囲と人を写し、下書きへの修正提案とレビューも一緒に移す。
- * 履歴だけなら、いちばん新しい版を下書きにした本人だけのノートにする。修正提案とレビューは、いまの下書き（公開中の版）に向けた共同編集者のものだけを残す。
+ * 履歴だけなら、いちばん新しい版を下書きにした本人だけのノートにする。下書きへの修正提案は消し、レビューは、いまの本文で頼んだものだけを残す。
  * ノートの行をロックしてから呼ぶ
  */
 async function leaveUnpublished(
   tx: Tx,
-  { noteIds, fromId, toId, at }: { noteIds: string[]; fromId: string; toId: string; at: Date },
+  { noteIds, toId, at }: { noteIds: string[]; toId: string; at: Date },
 ): Promise<void> {
   const unseen = and(
     eq(noteRevisions.noteId, notes.id),
@@ -2516,8 +2516,13 @@ async function leaveUnpublished(
       ),
     );
   const unchanged = handed.filter(({ changed }) => !changed).map(({ id }) => id);
-  await dropUnseenSuggestions(tx, unchanged, fromId);
+  await dropDraftSuggestions(tx, unchanged);
   await dropUnseenReviews(tx, unchanged);
+  // 書きかけが残っていなくても、前の持ち主が開いた編集セッションは閉じ、引き継いだ人を待たせない
+  await tx
+    .update(notes)
+    .set({ sessionEditorId: null, sessionStartedAt: null, lastEditedAt: null })
+    .where(inArray(notes.id, unchanged));
   const split = handed
     .filter(({ changed, hasUnseen }) => changed || hasUnseen)
     .map((note) => ({ ...note, keptId: uuidV7Ids.newId() }));

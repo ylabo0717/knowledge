@@ -960,7 +960,8 @@ export class MemoryNoteRepository implements NoteRepository {
           latestRevision: latest.number,
           revisionBefore: before?.number ?? null,
           beforeMoved:
-            before !== latest && row.revisions.every((r) => r.number !== (before?.number ?? 0) + 1),
+            latest.number - (before?.number ?? 0) >
+            row.revisions.filter((r) => r.number > (before?.number ?? 0)).length,
           restoredSince: row.revisions.some(
             (r) => !byToken(r) && r.trigger === 'restore' && r.number > last.number,
           ),
@@ -1375,7 +1376,7 @@ export class MemoryNoteRepository implements NoteRepository {
     const changed = !sameContent(row, published.revision);
     if (!changed) this.dropUnseen(row);
     const last = unseen.at(-1);
-    if (!changed && last === undefined) return row;
+    if (!changed && last === undefined) return { ...row, session: null };
 
     const id = uuidV7Ids.newId();
     const inheritedWriterIds = [...row.inheritedWriterIds, ...revisions.map((r) => r.authorId)];
@@ -1427,19 +1428,11 @@ export class MemoryNoteRepository implements NoteRepository {
     };
   }
 
-  /** PostgreSQL の実装の dropUnseenSuggestions と dropUnseenReviews と同じ */
-  private dropUnseen({ id, ownerId, body }: NoteRow): void {
-    const { suggestions, reviews, tokens } = this.users;
-    const ownTokens = new Set(
-      [...tokens.values()].filter((t) => t.userId === ownerId).map((t) => t.id),
-    );
+  /** PostgreSQL の実装の dropDraftSuggestions と dropUnseenReviews と同じ */
+  private dropUnseen({ id, body }: NoteRow): void {
+    const { suggestions, reviews } = this.users;
     const keptSuggestions = suggestions.filter(
-      ({ noteId, sender, status, content }) =>
-        noteId !== id ||
-        sender.kind === 'reader' ||
-        (status === 'open' &&
-          !(sender.kind === 'token' ? ownTokens.has(sender.tokenId) : sender.userId === ownerId) &&
-          (content.kind === 'relation' || body.includes(content.original ?? ''))),
+      ({ noteId, sender }) => noteId !== id || sender.kind === 'reader',
     );
     suggestions.splice(0, Infinity, ...keptSuggestions);
     const keptReviews = reviews.filter(

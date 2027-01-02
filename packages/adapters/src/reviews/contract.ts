@@ -189,16 +189,15 @@ export function describeReviewRepository(
         expect(seen).toEqual([null, moved]);
       });
 
-      it('下書きが公開中の版と同じなら、いまの本文に向けた共同編集者の指摘とレビューだけを残し、ほかは渡さない', async () => {
+      it('下書きが公開中の版と同じなら、いまの本文で頼んだレビューだけを残し、下書きへの指摘は、いまの本文にある文を引くものでも渡さない', async () => {
         const s = await handOver();
         const current = await s.start({ requesterId: s.coEditor });
         const old = await s.start({ body: '前に書いていた文' });
-        const remark = await s.suggest('これをを', s.byReviewOf(s.coEditor));
-        await s.suggest('前に書いていた文', s.byReviewOf(s.coEditor));
-        await s.suggest('使う', s.byReviewOf(s.ownerId));
+        await s.suggest('これをを', s.byReviewOf(s.coEditor));
+        await s.suggest('前に書いていた文', s.byReviewOf(s.ownerId));
 
         expect(await s.transfer()).toEqual([]);
-        expect(await s.openIn(s.noteId)).toEqual([s.read, remark].sort());
+        expect(await s.openIn(s.noteId)).toEqual([s.read]);
         expect((await s.repository.findBySecret(current.secret))?.review).toEqual(current.review);
         expect(await s.repository.findBySecret(old.secret)).toBeNull();
       });
