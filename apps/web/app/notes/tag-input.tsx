@@ -63,7 +63,8 @@ export function TagInput({
   const noticeId = useId();
   const full = tags.length >= NOTE_TAGS_MAX;
   const addedKeys = tags.map(tagKey);
-  const suggestions = tagSuggestions(own ?? [], tags);
+  // 上限まで付いていても、付けられなかった語を直す間は欄が開いている。そこで選ぶと上限を超え、保存が 400 になり続ける
+  const suggestions = full ? [] : tagSuggestions(own ?? [], tags);
 
   function loadNames() {
     if (known === null) {

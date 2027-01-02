@@ -25,7 +25,9 @@ const starts = [
   { name: '自分のタグをすべて付けた', tags: ['議事録'], own: ['議事録'] },
   { name: '取れない', tags: [] as string[], own: null },
 ];
-const moves = ['選ぶ', '打つ', '消す', '候補へ移る', '外へ移る'] as const;
+/** 続けて確定する 2 つ。あと 1 つで上限なら、2 つ目は案内と一緒に欄に残る */
+const PAIR = ['まとめて1', 'まとめて2'];
+const moves = ['選ぶ', '打つ', '2 つ確定する', '消す', '候補へ移る', '外へ移る'] as const;
 type Move = (typeof moves)[number];
 const sequences: Move[][] = [
   [],
@@ -47,9 +49,9 @@ oracleProperty({
   owns: ['lib/tag-input.ts#tagSuggestions', 'app/notes/tag-input.tsx#TagInput'],
   law: {
     statement:
-      '何も打たずに開いた欄には、自分が付けてきたタグのうち付けていないものだけが多い順に並び、選べば 1 つだけ付く。候補がなければ欄を出さず、候補へ移っただけでは畳まない。',
+      '何も打たずに開いた欄には、自分が付けてきたタグのうち付けていないものだけが多い順に並び、選べば 1 つだけ付く。上限まで付いていれば並ばない。候補がなければ欄を出さず、候補へ移っただけでは畳まない。',
     authority: '#552',
-    limits: '開いたあとの操作を 3 つまで。打つ文字は 1 種類で、変換中と貼り付けは扱わない。',
+    limits: '開いたあとの操作を 3 つまで。打つ文字は 2 種類で、変換中と貼り付けは扱わない。',
   },
   histories: starts.flatMap((start) =>
     // 候補が 1 つもないか 1 つだけなら、3 つ目の操作で変わるものがない
@@ -62,30 +64,36 @@ oracleProperty({
     const tags = [...start.tags];
     let text: string | null = '';
     let typing = true;
+    // 付けられなかった語を、案内と一緒に欄に残しているか
+    let kept = false;
     const list = () =>
-      text === '' && start.own !== null
+      text === '' && start.own !== null && tags.length < NOTE_TAGS_MAX
         ? start.own
             .filter((tag) => !tags.some((t) => t.toLowerCase() === tag.toLowerCase()))
             .slice(0, SHOWN)
         : [];
-    const add = (tag: string) => {
-      tags.push(tag);
-      const full = tags.length === NOTE_TAGS_MAX;
-      text = full ? null : '';
-      typing = !full;
+    const commit = (names: string[], leaving: boolean) => {
+      const fresh = names.filter((name) => !tags.includes(name));
+      const rest = fresh.splice(NOTE_TAGS_MAX - tags.length);
+      tags.push(...fresh);
+      kept = rest.length > 0;
+      const closes = !kept && (leaving || tags.length === NOTE_TAGS_MAX);
+      text = closes ? null : rest.join(', ');
+      typing = !closes && !leaving;
     };
     const seen: Seen[] = [[[...tags], text, list(), typing]];
     for (const step of steps) {
       const first = list()[0];
-      if (step === '選ぶ' && first !== undefined) add(first);
+      if (step === '選ぶ' && first !== undefined) commit([first], false);
       if ((step === '打つ' || step === '消す') && text !== null) {
         text = step === '打つ' ? '新しい' : '';
         typing = true;
+        kept = false;
       }
+      if (step === '2 つ確定する' && text !== null) commit(PAIR, false);
       if (step === '候補へ移る' && first !== undefined) typing = false;
       if (step === '外へ移る' && text !== null) {
-        if (text !== '') add(text);
-        text = null;
+        if (!kept) commit(text === '' ? [] : [text], true);
         typing = false;
       }
       seen.push([[...tags], text, list(), typing]);
@@ -138,6 +146,7 @@ oracleProperty({
         await act(async () => {
           if (step === '選ぶ') suggestion()?.click();
           if (step === '打つ') type('新しい');
+          if (step === '2 つ確定する') type(`${PAIR.join('、')}、`);
           if (step === '消す') type('');
           if (step === '候補へ移る') suggestion()?.focus();
           if (step === '外へ移る') outside.focus();
