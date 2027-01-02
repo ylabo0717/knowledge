@@ -442,6 +442,16 @@ it.each([
   expect(wholeNeeded('research')).toBe(true);
 });
 
+it('調査の結果は、コードを直したあとも、ほかの見直しでも、同じ文のまま使える', () => {
+  const result = '- 全体: 対象外（日付の表示の不具合を直しただけ）\n';
+  commit('apps/web/lib/x.ts', 'export const x = 1;\n');
+  expect(record('research', result).status).toBe(0);
+  commit('apps/web/lib/x.ts', 'export const x = 2;\n');
+  expect(wholeNeeded('research')).toBe(true);
+  expect(record('research', result).status).toBe(0);
+  expect(record('manual', result).status).toBe(0);
+});
+
 const PAGE = 'packages/manual/pages/ja/edit-image.md';
 
 it('製品を変えて「使い方」を直していなければ、push を止める', () => {

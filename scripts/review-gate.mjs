@@ -257,7 +257,7 @@ const CODE = { options: ['--binary'], paths: CODE_PATHS, fingerprint: codeFinger
 
 /**
  * 見直しの種類。options と paths は差分の取り方、fingerprint は 1 つのファイルの見直すものの指紋で、見直すものがなければ undefined。
- * once は、ファイルごとではなく、変更全体に 1 つの結果を書くもの。unneeded は、そのコミットなら記録が要らないか。
+ * once は、ファイルごとではなく、変更全体に 1 つの結果を書くもの。reusable は、コードを直しても結果が変わらないので、前に記録した文をそのまま使えるもの。unneeded は、そのコミットなら記録が要らないか。
  * accepts は、結果の書き方が決まっているときに、そのコミットでも成り立つかを確かめる（なければ、何か書いてあればよい）。form はその書き方
  */
 const REVIEWS = {
@@ -267,6 +267,7 @@ const REVIEWS = {
     ...CODE,
     paths: RESEARCH_PATHS,
     once: true,
+    reusable: true,
     accepts: isResearch,
     form: '「調査（サービス <数>、OSS <数>、UX の調査 <数>。取り入れたことと、取り入れなかったこと）」（サービスと OSS は合わせて 2 つ以上、UX の調査は 1 件以上）か「対象外（調べなくてよい理由）」',
     steps: [
@@ -477,8 +478,9 @@ const record = (name, reportPath) => {
     return 0;
   }
   // 同じ結果のファイルですべての見直しをまとめて記録したり、直す前の結果で記録し直したりできないようにする
-  const { form = '見たことと結果' } = REVIEWS[name];
-  const used = new Set(Object.keys(REVIEWS).flatMap(readRecords).map(resultLine));
+  const { form = '見たことと結果', reusable } = REVIEWS[name];
+  const usedOnce = Object.keys(REVIEWS).filter((it) => !reusable && !REVIEWS[it].reusable);
+  const used = new Set(usedOnce.flatMap(readRecords).map(resultLine));
   const report = readReport(reportPath);
   const records = files.map((it) => {
     // 全体の結果は、フォルダーの行では済ませない
@@ -498,7 +500,7 @@ const record = (name, reportPath) => {
       [
         `/${name} の結果が書かれていないファイルがあるので、記録しませんでした。`,
         `見直しをまだ実行していなければ、先に実行してください。終えていれば、次のファイルの結果を「- ファイル: 結果」の形で 1 行ずつファイルに書き、${recordCommand(name)} で記録してください。`,
-        `結果には、${form}を書きます。同じフォルダーのファイルは「- フォルダー/: 結果」の 1 行にまとめられます。前の記録に使った行は数えません。`,
+        `結果には、${form}を書きます。同じフォルダーのファイルは「- フォルダー/: 結果」の 1 行にまとめられます。${reusable ? '' : '前の記録に使った行は数えません。'}`,
         ...missing.map(({ file }) => `- ${file}`),
       ].join('\n'),
     );
