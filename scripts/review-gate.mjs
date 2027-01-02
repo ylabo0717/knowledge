@@ -152,6 +152,9 @@ const MANUAL_PATHS = [
   ':(top)plugins/knowledge',
 ];
 
+/** 実装の前に調べることになりうるもの。「使い方」と同じものに、見た目だけを変える css を足す */
+const RESEARCH_PATHS = [...MANUAL_PATHS, ':(top,glob)apps/web/**/*.css'];
+
 /** 「使い方」の本文か写真を、足すか直すかしたか。英語は translation が、中身が変更に合っているかは自動レビューが見る */
 const hasManualChange = (commit) =>
   changedFiles(
@@ -173,6 +176,18 @@ const DESIGN_PATHS = [
 
 /** 見直しの対象にしない理由を書いた結果か */
 const isExempt = (result) => /^対象外（.*[^\s）].*）$/.test(result);
+
+/**
+ * 調査の結果として読めるか。「調べた」とだけ書いて済ませられないよう、見たものの数と、そこから決めたことを書かせる。
+ * 数の下限は、調べる変更のうちいちばん軽いもの（.claude/skills/research/SKILL.md の表）に合わせる
+ */
+const isResearch = (result) => {
+  if (isExempt(result)) return true;
+  const counts = /^調査（サービス (\d+)、OSS (\d+)、UX の調査 (\d+)。.*[^\s）].*）$/.exec(result);
+  if (!counts) return false;
+  const [services, oss, studies] = counts.slice(1).map(Number);
+  return services + oss >= 2 && studies >= 1;
+};
 
 /** 「使い方」の写真の置き場 */
 const PHOTOS = 'packages/manual/images/';
@@ -242,11 +257,27 @@ const CODE = { options: ['--binary'], paths: CODE_PATHS, fingerprint: codeFinger
 
 /**
  * 見直しの種類。options と paths は差分の取り方、fingerprint は 1 つのファイルの見直すものの指紋で、見直すものがなければ undefined。
- * once は、ファイルごとではなく、変更全体に 1 つの結果を書くもの。unneeded は、そのコミットなら記録が要らないか。
+ * once は、ファイルごとではなく、変更全体に 1 つの結果を書くもの。reusable は、コードを直しても結果が変わらないので、前に記録した文も、ほかの見直しと同じ文も使えるもの。unneeded は、そのコミットなら記録が要らないか。
  * accepts は、結果の書き方が決まっているときに、そのコミットでも成り立つかを確かめる（なければ、何か書いてあればよい）。form はその書き方
  */
 const REVIEWS = {
-  // 足した機能が知られないまま使われないことと、説明が古いまま残ることを防ぐ。書けば文章の見直しが要るので、最初に求める
+  // 思いつきで作らず、ほかの製品や UX の調査から学んで形を決めるようにする。
+  // 実装の前に調べたかはここからは分からないので、何を見て何を決めたかを書かせ、プルリクエストで読めるようにする
+  research: {
+    ...CODE,
+    paths: RESEARCH_PATHS,
+    once: true,
+    reusable: true,
+    accepts: isResearch,
+    form: '「調査（サービス <数>、OSS <数>、UX の調査 <数>。取り入れたことと、取り入れなかったこと）」（サービスと OSS は合わせて 2 つ以上、UX の調査は 1 件以上）か「対象外（調べなくてよい理由）」',
+    steps: [
+      '調査の記録がないので、push を止めました。',
+      '1. 機能を足すか改善したか、画面や操作を変えたなら、.claude/skills/research/SKILL.md に従って調べ、分かったことに合わせて実装を直す',
+      '2. 同じスキルの表で「調べない」とした変更（不具合の修正など）なら、その理由を書く',
+      `3. 「- 全体: 結果」をファイルに書き、${recordCommand('research')} で記録する。公開されるので、参考にしたサービスや OSS の名前は書かない`,
+    ],
+  },
+  // 足した機能が知られないまま使われないことと、説明が古いまま残ることを防ぐ。書けば文章の見直しが要るので、その前に求める
   manual: {
     ...CODE,
     paths: MANUAL_PATHS,
@@ -446,9 +477,11 @@ const record = (name, reportPath) => {
     console.log(`/${name} の記録が要るファイルはありません。`);
     return 0;
   }
-  // 同じ結果のファイルですべての見直しをまとめて記録したり、直す前の結果で記録し直したりできないようにする
-  const { form = '見たことと結果' } = REVIEWS[name];
-  const used = new Set(Object.keys(REVIEWS).flatMap(readRecords).map(resultLine));
+  // 同じ結果のファイルですべての見直しをまとめて記録したり、直す前の結果で記録し直したりできないようにする。
+  // reusable の見直しは、コードを直しても文が変わらないので、この照合に混ぜない（調べない理由と「使い方」に書かない理由が同じになることも多い）
+  const { form = '見たことと結果', reusable } = REVIEWS[name];
+  const usedOnce = Object.keys(REVIEWS).filter((it) => !reusable && !REVIEWS[it].reusable);
+  const used = new Set(usedOnce.flatMap(readRecords).map(resultLine));
   const report = readReport(reportPath);
   const records = files.map((it) => {
     // 全体の結果は、フォルダーの行では済ませない
@@ -468,7 +501,7 @@ const record = (name, reportPath) => {
       [
         `/${name} の結果が書かれていないファイルがあるので、記録しませんでした。`,
         `見直しをまだ実行していなければ、先に実行してください。終えていれば、次のファイルの結果を「- ファイル: 結果」の形で 1 行ずつファイルに書き、${recordCommand(name)} で記録してください。`,
-        `結果には、${form}を書きます。同じフォルダーのファイルは「- フォルダー/: 結果」の 1 行にまとめられます。前の記録に使った行は数えません。`,
+        `結果には、${form}を書きます。同じフォルダーのファイルは「- フォルダー/: 結果」の 1 行にまとめられます。${reusable ? '' : '前の記録に使った行は数えません。'}`,
         ...missing.map(({ file }) => `- ${file}`),
       ].join('\n'),
     );
