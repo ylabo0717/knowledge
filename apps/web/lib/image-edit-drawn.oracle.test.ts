@@ -228,9 +228,10 @@ const speeches: Record<string, string> = {
   英語の長い文: 'Press this button to publish every selected note',
   切れ目のない長い語: 'https://knowledge.example.com/notes/1234567890',
   いちばん長い文: 'あ'.repeat(60),
+  空白の続く文: `${'あ'.repeat(14)}${' '.repeat(40)}いう`,
 };
 const tips = [0, 0.1, 0.5, 0.9, 1];
-const pages = ['横長', '縦長', '大きな写真'];
+const pages = ['横長', '縦長', '大きな写真', '小さな画像'];
 
 oracleProperty({
   id: 'photo-callout',
@@ -242,9 +243,9 @@ oracleProperty({
   ],
   law: {
     statement:
-      'どこを指しても、吹き出しの文字は残る範囲の中に、指す点を隠さずに出て、先は指す点に届く。全角 14 文字を超える文だけを折り返し、どの行も 14 文字までで、字は欠けない。先と地の重なりは抜けない。',
+      'どこを指しても、吹き出しの文字は残る範囲の中に、指す点を隠さずに出て、先は指す点に届く。全角 14 文字を超える文だけを折り返し、どの行も 14 文字までで、字と、行の途中の空白は欠けず、空白だけの行もない。上下か左右のどちらかでは、前後に字 1 つ分の間をあけても、画像の半分に収まる大きさにする。先と地の重なりは抜けない。',
     authority: 'issue #644（文字入りの吹き出しを追加し、画像の内容を隠さずに補足する）',
-    limits: '3 種類の大きさの画像と、6 つの文と、縦横 5 つずつの指す点。',
+    limits: '4 種類の大きさの画像と、7 つの文と、縦横 5 つずつの指す点。',
   },
   histories: pages.flatMap((page) =>
     Object.keys(speeches).flatMap((text) =>
@@ -261,6 +262,8 @@ oracleProperty({
     folded: text !== '短い' && text !== 'ちょうど1行',
     wrapped: true,
     rows: true,
+    room: true,
+    spaced: text === '英語の長い文',
   }),
   driver: ({ page, text: name, x, y }, observe) => {
     let result: unknown;
@@ -296,11 +299,16 @@ oracleProperty({
         folded: box.lines.length > 1,
         wrapped: Math.max(...lengths) <= 14 && box.width >= Math.max(...lengths) * box.font,
         // 行は上から順に、字の大きさより広い間で、地の中に並ぶ
-        rows: rows.every(
-          (row, i) =>
-            (i === 0 ? row - box.font * 0.8 > box.y : row - (rows[i - 1] ?? 0) > box.font) &&
-            row < box.y + box.height,
-        ),
+        rows:
+          rows.every(
+            (row, i) =>
+              (i === 0 ? row - box.font * 0.8 > box.y : row - (rows[i - 1] ?? 0) > box.font) &&
+              row < box.y + box.height,
+          ) && box.lines.every(({ text: line }) => line !== ''),
+        spaced: box.lines.some(({ text: line }) => line.includes(' ')),
+        room:
+          box.width + box.font * 2 <= area.width / 2 + 0.01 ||
+          box.height + box.font * 2 <= area.height / 2 + 0.01,
       };
     } catch (error) {
       result = String(error);
