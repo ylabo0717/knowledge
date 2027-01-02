@@ -3,6 +3,8 @@
 import {
   FILE_MAX_MIB_LIMIT,
   IMAGE_MAX_BYTES,
+  LINK_CARD_EXCLUDED_HOSTS_MAX,
+  linkCardExcludedHost,
   MIB,
   UPLOAD_QUOTA_GIB_LIMIT,
 } from '@knowledge/contract';
@@ -13,6 +15,7 @@ import { Select } from '../../../components/ui/select';
 import { Textarea } from '../../../components/ui/textarea';
 import { browserApi, type SiteSettings } from '../../../lib/api';
 import { editorModes } from '../../../lib/editor-mode';
+import { listFromText } from '../../../lib/list-from-text';
 import { paraphrasesFromText, paraphrasesText } from '../../../lib/search-paraphrases';
 import { settingsKey } from '../../../lib/settings-saver';
 import { RowItem } from '../../settings/row-item';
@@ -49,6 +52,15 @@ export function SettingsForm({
           tParaphrases,
         );
         if ('error' in paraphrases) return paraphrases;
+        const excluded = listFromText(
+          String(data.get('linkCardExcludedHosts') ?? ''),
+          /\n/,
+          linkCardExcludedHost,
+        );
+        if ('invalid' in excluded) return { error: t('invalidSite', { site: excluded.invalid }) };
+        if (excluded.items.length > LINK_CARD_EXCLUDED_HOSTS_MAX) {
+          return { error: t('tooManySites', { max: LINK_CARD_EXCLUDED_HOSTS_MAX }) };
+        }
         return {
           settings: {
             defaultEditorMode: data.get('defaultEditorMode') === 'source' ? 'source' : 'live',
@@ -57,6 +69,7 @@ export function SettingsForm({
             uploadQuotaGib: Number(data.get('uploadQuotaGib')) || null,
             showProfileEmail: data.get('showProfileEmail') === 'everyone',
             linkCards: data.get('linkCards') === 'shown',
+            linkCardExcludedHosts: excluded.items,
           },
         };
       }}
@@ -64,6 +77,10 @@ export function SettingsForm({
         { label: t('editorMode'), value: tMode(`mode.${latest.defaultEditorMode}`) },
         { label: t('profileEmail'), value: emailAudience(latest.showProfileEmail) },
         { label: t('linkCards'), value: linkDisplay(latest.linkCards) },
+        {
+          label: t('excludedSites'),
+          value: latest.linkCardExcludedHosts.join('\n') || t('noExcludedSites'),
+        },
         {
           label: t('paraphrases'),
           value: paraphrasesText(latest.searchParaphrases) || t('noParaphrases'),
@@ -99,6 +116,18 @@ export function SettingsForm({
             { value: 'shown', label: linkDisplay(true) },
             { value: 'off', label: linkDisplay(false) },
           ]}
+        />
+      </RowItem>
+      <RowItem
+        label={t('excludedSites')}
+        help={t('excludedSitesHelp')}
+        guide={t('excludedSitesGuide')}
+      >
+        <Textarea
+          name="linkCardExcludedHosts"
+          rows={3}
+          defaultValue={draft.linkCardExcludedHosts.join('\n')}
+          placeholder="example.com"
         />
       </RowItem>
       <RowItem label={t('paraphrases')} help={t('paraphrasesHelp')} guide={t('paraphrasesGuide')}>

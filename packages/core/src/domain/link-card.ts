@@ -9,8 +9,8 @@ import { nextRetryAt } from './retry.js';
 /**
  * ページを読めなかったわけの分類。HTTP_ は 200 でない応答の状態、TIMEOUT は時間の上限までに読み終わらない、
  * CONNECTION_FAILED は名前を引けない・つながらない・証明書を確かめられない、ADDRESS_NOT_ALLOWED は公開されていないアドレス、
- * HOST_NOT_ALLOWED は運用者が送信を許していないホスト（OutboundPolicy）、NOT_HTML は HTML でない、NO_TITLE は題がない、
- * SAVE_FAILED は読んだものをこちらが保存できない
+ * HOST_NOT_ALLOWED は運用者が送信を許していないホスト（OutboundPolicy）、HOST_EXCLUDED は管理者がカードから除いたサイト、
+ * NOT_HTML は HTML でない、NO_TITLE は題がない、SAVE_FAILED は読んだものをこちらが保存できない
  */
 export type LinkPageFailure =
   | `HTTP_${number}`
@@ -18,6 +18,7 @@ export type LinkPageFailure =
   | 'CONNECTION_FAILED'
   | 'ADDRESS_NOT_ALLOWED'
   | 'HOST_NOT_ALLOWED'
+  | 'HOST_EXCLUDED'
   | 'TOO_MANY_REDIRECTS'
   | 'NOT_HTML'
   | 'NO_TITLE'
@@ -49,6 +50,19 @@ export function linkCardUrl(href: string, webOrigin: string): string | null {
   return host.includes('@') || host === urlHost(webOrigin) ? null : url;
 }
 
+/** Web の標準の URL。中核の型にはないので、使う分だけを書く */
+declare const URL: { canParse(url: string): boolean; new (url: string): { hostname: string } };
+
+/**
+ * 管理者がカードから除いたサイト（hosts のどれかか、そのサブドメイン）の URL か。urlHost ではなく、つなぐときと同じ読み方でホストを取り出す。
+ * 文字のまま比べると、http://%65xample.com/ のような書き方で漏れる
+ */
+export function isExcludedLink(url: string, hosts: readonly string[]): boolean {
+  if (!URL.canParse(url)) return false;
+  const host = new URL(url).hostname.replace(/\.$/, '');
+  return hosts.some((excluded) => host === excluded || host.endsWith(`.${excluded}`));
+}
+
 /** 公開時の変換（packages/markdown）が書く印の始まり */
 export const LINK_CARD_SLOT = '<p class="link-card-slot">';
 const SLOT = new RegExp(`${LINK_CARD_SLOT}<a href="([^"]*)">[^<]*</a></p>`, 'g');
@@ -72,12 +86,15 @@ export function linkCardUrlsIn(html: string, webOrigin: string, max = LINK_CARD_
 
 /** 続けて失敗した回数ごとの、次に読み直すまでの待ち時間（分）。使い切ったらあきらめ、次に公開したときにまた試す */
 const RETRY_MINUTES = [10, 60, 360];
+/** 転送先か画像が除いたサイトにあるページを、次に読み直すまでの時間。管理者が除くのをやめるまで続くので、途中のサイトに何度もつながない長さにする */
+const EXCLUDED_RETRY_MS = 24 * 60 * 60_000;
 
 /** 待てば読めるかもしれない失敗か */
 export const isTemporary = (reason: LinkPageFailure): boolean =>
   reason === 'TIMEOUT' ||
   reason === 'CONNECTION_FAILED' ||
   reason === 'SAVE_FAILED' ||
+  reason === 'HOST_EXCLUDED' ||
   reason === 'HTTP_429' ||
   reason.startsWith('HTTP_5');
 
@@ -86,7 +103,10 @@ export const nextLinkPageAttemptAt = (
   reason: LinkPageFailure,
   attempts: number,
   now: Date,
-): Date | null => (isTemporary(reason) ? nextRetryAt(RETRY_MINUTES, attempts, now) : null);
+): Date | null => {
+  if (reason === 'HOST_EXCLUDED') return new Date(now.getTime() + EXCLUDED_RETRY_MS);
+  return isTemporary(reason) ? nextRetryAt(RETRY_MINUTES, attempts, now) : null;
+};
 
 /** 読んだカードを使い続ける期間。過ぎたものは、そのリンクを書いたノートを次に公開したときに読み直す */
 const FRESH_MS = 30 * 24 * 60 * 60_000;

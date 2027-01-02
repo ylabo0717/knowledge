@@ -271,7 +271,7 @@ When you publish a note or post a comment that has lines containing only a URL, 
 
 - The linked site learns only the URL, the address of this server, and that knowledge is reading the page. It does not learn the content of the note or comment, or who wrote it. Pages are also read for private notes, so if a URL contains a secret value, that value reaches the site.
 - knowledge connects only to ports 80 and 443 on public internet addresses. It does not connect to internal networks or to this server itself.
-- To stop knowledge from reading external pages, set “Links to other sites” to “Show as URLs” in the global settings of the admin screen. To limit which sites are read, set `OUTBOUND_ALLOWED_HOSTS`.
+- To stop knowledge from reading external pages, set “Links to other sites” to “Show as URLs” in the global settings of the admin screen. To stop it from reading only certain sites, enter them in “Sites not shown as cards” on the same page. To limit which sites are read, set `OUTBOUND_ALLOWED_HOSTS`.
 - HTTP proxies are not supported. If `worker` cannot connect directly to the internet, pages cannot be read and links are shown as URLs.
 
 ### Attachment Settings
@@ -599,6 +599,7 @@ Adjust data before swapping to prevent revoked credentials or cancelled permissi
 | Login, email, SSO, semantic search, usage record settings, and email templates configured in admin dashboard | Maintains settings right before restoration                                                                      | Reverts to settings at backup time         |
 | Profile email addresses                                                                                      | Public only if public in both databases                                                                          | Visible only to the user and admins        |
 | Cards for links to external sites                                                                            | Stay off if they were off just before restoration                                                                | Turned off. Turn on in **Global settings** |
+| Sites not shown as cards                                                                                     | Maintains settings right before restoration                                                                      | Reverts to settings at backup time         |
 | Webhooks                                                                                                     | Keep the settings in effect just before restoration. Delete webhooks whose creators are missing from the backup. | Delete all webhooks                        |
 | Audit log                                                                                                    | Appends pre-restoration DB records                                                                               | Only records up to backup time remain      |
 

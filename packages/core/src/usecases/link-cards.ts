@@ -2,6 +2,7 @@ import { detectImageType } from '../domain/attachment.js';
 import { imageSize } from '../domain/image-size.js';
 import {
   COMMENT_LINK_CARD_MAX,
+  isExcludedLink,
   isTemporary,
   type LinkPageFailure,
   linkCardDescription,
@@ -87,7 +88,9 @@ export async function noteLinkCards(
 ): Promise<LinkCard[] | null> {
   const [note, settings] = await Promise.all([getNote(deps, viewer, noteId), siteSettings(deps)]);
   if (note === null) return null;
-  return settings.linkCards ? deps.linkCards.listForNote(noteId) : [];
+  if (!settings.linkCards) return [];
+  const cards = await deps.linkCards.listForNote(noteId);
+  return cards.filter(({ url }) => !isExcludedLink(url, settings.linkCardExcludedHosts));
 }
 
 export interface LinkPageDeps extends Stoppable {
@@ -114,6 +117,8 @@ export interface FailedLinkPage {
 const READ_TOGETHER = 5;
 /** 1 回の取り出しで読むページの数 */
 const PAGE_BATCH_SIZE = 50;
+/** 除いたサイトのページを、まだ除いているかを見直すまでの時間 */
+const EXCLUDED_RECHECK_MS = 60 * 60_000;
 
 /**
  * 読む時刻の来たページを読み、カードを保存する（ジョブ処理が 1 秒おきに呼ぶ）。いま読めるものが尽きるまで続ける。
@@ -130,18 +135,30 @@ export async function readLinkPages(
    * 残りは読まずに時間切れとする。名前の違うホストと、画像だけの時間切れは見分けない（1 つのノートで待つのは LINK_CARD_MAX 件と COMMENT_LINK_CARD_MAX 件まで）
    */
   const silent = new Set<string>();
-  // 管理者が止めている間は読まず、予約だけを残す。また使い始めたら、そこから読む。止めたあとにつながないよう、1 ページごとに見る
-  const shows = async () => (await siteSettings(deps)).linkCards;
   while (!deps.stopping?.aborted) {
     const due = await deps.linkCards.listDue(now, PAGE_BATCH_SIZE);
-    if (due.length === 0 || !(await shows())) break;
+    // 管理者が止めている間は読まず、予約だけを残す。また使い始めたら、そこから読む
+    if (due.length === 0 || !(await siteSettings(deps)).linkCards) break;
     const rest = due.values();
     const readRest = async () => {
       for (const card of rest) {
-        if (!(await shows())) return;
-        const failure = await readLinkPage(deps, card, now, silent);
-        if (failure === null) result.read++;
-        else result.failed.push(failure);
+        // 止めたか除いたあとにつながないよう、1 ページごとに見る
+        const { linkCards, linkCardExcludedHosts } = await siteSettings(deps);
+        if (!linkCards) return;
+        const allows = (url: string) => !isExcludedLink(url, linkCardExcludedHosts);
+        if (allows(card.url)) {
+          const failure = await readLinkPage(deps, card, allows, now, silent);
+          if (failure === null) result.read++;
+          else result.failed.push(failure);
+        } else {
+          // 予約をそのまま残すと、除いたものだけで取り出しの枠が埋まり、ほかのページが読まれなくなる
+          const nextAttemptAt = new Date(now.getTime() + EXCLUDED_RECHECK_MS);
+          await deps.linkCards.recordFailed(
+            card.url,
+            { attempts: card.attempts, nextAttemptAt },
+            now,
+          );
+        }
         if (deps.stopping?.aborted) return;
       }
     };
@@ -157,16 +174,18 @@ export async function readLinkPages(
 async function readLinkPage(
   deps: LinkPageDeps,
   { url, attempts: before }: DueLinkCard,
+  allows: (url: string) => boolean,
   listedAt: Date,
   silent: Set<string>,
 ): Promise<FailedLinkPage | null> {
   const host = urlHost(url);
   const page: LinkPageResult = silent.has(host)
     ? { kind: 'failed', reason: 'TIMEOUT' }
-    : await deps.reader.read(url);
+    : await deps.reader.read(url, allows);
   const now = deps.clock.now();
   const failure = (reason: LinkPageFailure): FailedLinkPage => {
-    const attempts = before + 1;
+    // 除いたサイトに当たったのは、ページのせいではない。数えると、除くのをやめたあとの読み直しが減る
+    const attempts = reason === 'HOST_EXCLUDED' ? before : before + 1;
     return {
       origin: urlOrigin(url),
       attempts,

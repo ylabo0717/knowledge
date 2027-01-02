@@ -94,6 +94,7 @@ const settings = {
   uploadQuotaGib: null,
   showProfileEmail: false,
   linkCards: true,
+  linkCardExcludedHosts: [],
 };
 const forms = [
   {
