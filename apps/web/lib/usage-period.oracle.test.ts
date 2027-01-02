@@ -131,5 +131,55 @@ oracleProperty({
           value: { ...(value as object), before: [-55, -28] },
         })),
     },
+    {
+      name: '今日の分まで数える',
+      history: { enumerated: 0 },
+      law: 'period',
+      corrupt: (trace) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: { ...(value as object), range: [-27, 1] },
+        })),
+    },
+    {
+      name: '記録のない期間へ動ける',
+      history: { enumerated: 0 },
+      law: 'period',
+      corrupt: (trace) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: { ...(value as object), previous: [-55, -28] },
+        })),
+    },
+    {
+      name: '昨日より後へ動ける',
+      history: { enumerated: 0 },
+      law: 'period',
+      corrupt: (trace) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: { ...(value as object), next: [1, 28] },
+        })),
+    },
+    {
+      name: '長さに合わない単位も選べる',
+      history: { enumerated: 0 },
+      law: 'period',
+      corrupt: (trace) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: { ...(value as object), units: ['day', 'week', 'month', 'fiscal_year', 'year'] },
+        })),
+    },
+    {
+      name: 'URL に書くと、選んだものが変わる',
+      history: { enumerated: 0 },
+      law: 'period',
+      corrupt: (trace) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: { ...(value as object), reopened: false },
+        })),
+    },
   ],
 });
