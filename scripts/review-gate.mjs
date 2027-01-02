@@ -20,8 +20,18 @@ import { dirname } from 'node:path';
 import { declarationsOf } from '@tanstack/oracles/declarations';
 import { oneSidedChanges } from './translations.mjs';
 
-const git = (...args) =>
-  execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024 });
+const outputs = new Map();
+
+/** git の出力。見直しの種類ごとに同じ差分を取るので、同じ引数なら前の出力を使う（ここからはリポジトリを変えない） */
+const git = (...args) => {
+  const key = args.join('\0');
+  if (!outputs.has(key))
+    outputs.set(
+      key,
+      execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024 }),
+    );
+  return outputs.get(key);
+};
 
 /** 比べる元にする main のコミット。main を取り込んでいれば、取り込んだ所 */
 const baseOf = (commit) => git('merge-base', 'origin/main', commit).trim();
@@ -135,6 +145,21 @@ const PRODUCT_PATHS = [
   ':(top,exclude,glob)**/vitest.setup.ts',
 ];
 
+/** 「使い方」に書くことが増えうるもの。製品のコードに、画面の文言と、AI エージェントに配るプラグインを足す */
+const MANUAL_PATHS = [
+  ...PRODUCT_PATHS,
+  ':(top)apps/web/messages/ja.json',
+  ':(top)plugins/knowledge',
+];
+
+/** 「使い方」の本文か写真を、足すか直すかしたか。英語は translation が、中身が変更に合っているかは自動レビューが見る */
+const hasManualChange = (commit) =>
+  changedFiles(
+    commit,
+    ['--diff-filter=d'],
+    [':(top)packages/manual/pages/ja', ':(top)packages/manual/images'],
+  ).length > 0;
+
 /** 見た目が変わりうるコード。styles.ts と surface.ts は、多くの画面で使うクラスの置き場。文言だけの変更は yomiyasu で見る */
 const DESIGN_PATHS = [
   ':(top,glob)apps/web/app/**/*.tsx',
@@ -217,9 +242,24 @@ const CODE = { options: ['--binary'], paths: CODE_PATHS, fingerprint: codeFinger
 
 /**
  * 見直しの種類。options と paths は差分の取り方、fingerprint は 1 つのファイルの見直すものの指紋で、見直すものがなければ undefined。
+ * once は、ファイルごとではなく、変更全体に 1 つの結果を書くもの。unneeded は、そのコミットなら記録が要らないか。
  * accepts は、結果の書き方が決まっているときに、そのコミットでも成り立つかを確かめる（なければ、何か書いてあればよい）。form はその書き方
  */
 const REVIEWS = {
+  // 足した機能が知られないまま使われないことと、説明が古いまま残ることを防ぐ。書けば文章の見直しが要るので、最初に求める
+  manual: {
+    ...CODE,
+    paths: MANUAL_PATHS,
+    once: true,
+    unneeded: hasManualChange,
+    accepts: isExempt,
+    form: '「対象外（「使い方」に書くことも直すこともない理由）」',
+    steps: [
+      '製品を変えたのに「使い方」を書いていないので、push を止めました。',
+      '1. 使う人から見て、できることが増えたか、操作や結果が変わったなら、packages/manual/pages の日英のページを足すか直す。書き方は .claude/skills/verify-knowledge/features/help.md の「ページを書く」',
+      `2. 使う人から見て何も変わらないなら、「- 全体: 対象外（理由）」をファイルに書き、${recordCommand('manual')} で記録する`,
+    ],
+  },
   yomiyasu: {
     options: ['--unified=0'],
     paths: WORDING_PATHS,
@@ -304,9 +344,10 @@ const REVIEWS = {
 /** ファイルごとではなく、変更の組み合わせ全体の記録の名前 */
 const WHOLE = '全体';
 
-/** その見直しの結果として認めるか。書き方の決まりは、ファイルごとの結果だけに掛ける */
+/** その見直しの結果として認めるか。書き方の決まりは、ファイルごとの結果と、once の全体の結果に掛ける */
 const isAccepted = (name, { file, result }, commit) =>
-  file === WHOLE || (REVIEWS[name].accepts?.(result, file, commit) ?? true);
+  (file === WHOLE && !REVIEWS[name].once) ||
+  (REVIEWS[name].accepts?.(result, file, commit) ?? true);
 
 /** 記録は手元の .git の中に置き、コミットしない。1 行に 1 つのファイルの記録（指紋と、結果の行）を書く */
 const recordPath = (name) => git('rev-parse', '--git-path', `${name}-reviewed.jsonl`).trim();
@@ -327,11 +368,12 @@ const readRecords = (name) => {
 
 /** 見直すもののあるファイルと、その指紋。変更を取り消したファイルがあると残りの組み合わせが変わるので、全体の指紋も持つ */
 const filesToReview = (name, commit) => {
-  const { options, paths, fingerprint } = REVIEWS[name];
-  const files = changedFiles(commit, options, paths)
+  const { options, paths, fingerprint, once, unneeded } = REVIEWS[name];
+  const files = (unneeded?.(commit) ? [] : changedFiles(commit, options, paths))
     .map((changed) => ({ file: changed.file, print: fingerprint(changed, commit) }))
     .filter(({ print }) => print);
-  return { files, commit, whole: { file: WHOLE, print: hash(files.map(({ print }) => print)) } };
+  const whole = { file: WHOLE, print: hash(files.map(({ print }) => print)) };
+  return { files: once && files.length > 0 ? [whole] : files, commit, whole };
 };
 
 /** いまの変更についての記録。検証に使った検査を記録のあとで消すなどして、認められなくなったものは除く */

@@ -439,7 +439,9 @@ describe('コメントのメンション', () => {
       ],
     ]);
     expect(s.sent[0]?.text).toContain('> @carol 見てください');
-    expect(s.sent[0]?.text).toContain('https://knowledge.example.com/notes/n-1?comment=c-1\n');
+    expect(s.sent[0]?.text).toContain(
+      'https://knowledge.example.com/notes/n-1?comment=c-1&via=mail\n',
+    );
   });
 
   it('管理画面で文面を変えていれば、その文面で送る', async () => {
@@ -453,7 +455,7 @@ describe('コメントのメンション', () => {
     expect(s.sent).toMatchObject([
       {
         subject: '「デプロイの手順」に声が届きました',
-        text: '開く: https://knowledge.example.com/notes/n-1?comment=c-1\n',
+        text: '開く: https://knowledge.example.com/notes/n-1?comment=c-1&via=mail\n',
       },
     ]);
   });
@@ -541,7 +543,7 @@ describe('notifyMentions', () => {
       ],
     ]);
     expect(s.sent[0]?.text).toContain('> bob に聞く');
-    expect(s.sent[0]?.text).toContain('https://knowledge.example.com/notes/n-1\n');
+    expect(s.sent[0]?.text).toContain('https://knowledge.example.com/notes/n-1?via=mail\n');
   });
 
   it('公開中の版を AI が書いていれば「（AI）」を添え、メールを止めた人には送らない', async () => {
@@ -634,7 +636,7 @@ describe('notifyCoEditors', () => {
         '[Knowledge] aliceさんがあなたを「引き継ぎ」の共同編集者に追加しました',
       ],
     ]);
-    expect(s.sent[0]?.text).toContain('https://knowledge.example.com/notes/n-9');
+    expect(s.sent[0]?.text).toContain('https://knowledge.example.com/notes/n-9?via=mail');
   });
 
   it('無効な人と、ゴミ箱のノートでは知らせない。送る前に外した人にも送らない', async () => {
@@ -760,7 +762,7 @@ describe('notifyReaders', () => {
         '[Knowledge] aliceさんが「デプロイの手順」を読める人にあなたを指定しました',
       ],
     ]);
-    expect(s.sent[0]?.text).toContain('https://knowledge.example.com/notes/n-1\n');
+    expect(s.sent[0]?.text).toContain('https://knowledge.example.com/notes/n-1?via=mail\n');
 
     const opened = chosen('bob');
     await notifyReaders(opened.deps, 'n-1');
@@ -989,7 +991,7 @@ describe('notifyLinks', () => {
       ],
     ]);
     expect(s.sent[0]?.text).toContain('> n-2 を見る');
-    expect(s.sent[0]?.text).toContain('https://knowledge.example.com/notes/n-9\n');
+    expect(s.sent[0]?.text).toContain('https://knowledge.example.com/notes/n-9?via=mail\n');
   });
 
   it('持ち主が無効なノートへのリンクは、公開し直すたびに通知を作らないよう、はじめから除く', async () => {
@@ -1079,8 +1081,10 @@ describe('sendNotifications', () => {
         '[Knowledge] あなたのノート「デプロイの手順」にいいねが付きました',
       ],
     ]);
-    expect(s.sent[0]?.text).toContain('https://knowledge.example.com/notes/n-1?comment=c-1');
-    expect(s.sent[1]?.text).toContain('https://knowledge.example.com/notes/n-1\n');
+    expect(s.sent[0]?.text).toContain(
+      'https://knowledge.example.com/notes/n-1?comment=c-1&via=mail',
+    );
+    expect(s.sent[1]?.text).toContain('https://knowledge.example.com/notes/n-1?via=mail\n');
 
     expect(await sendNotifications(s.deps)).toEqual(result());
     expect(s.sent).toHaveLength(2);
@@ -1410,7 +1414,9 @@ describe('sendNotifications', () => {
     const s = setup();
     await waitedLike(s, 'n-1', 'bob');
     await sendNotifications(s.deps);
-    expect(s.sent[0]?.text).toContain('https://knowledge.example.com/settings#notification-mails');
+    expect(s.sent[0]?.text).toContain(
+      'https://knowledge.example.com/settings?via=mail#notification-mails',
+    );
   });
 
   it('作ってから 24 時間のうちに送れなかった通知は、時間切れとしてあきらめる', async () => {
@@ -1608,11 +1614,11 @@ describe('初めて公開したノートの知らせ', () => {
 
 > まずタグを打ちます。
 
-ノートを開く: https://knowledge.example.com/notes/n-1
+ノートを開く: https://knowledge.example.com/notes/n-1?via=mail
 
 -- 
 このメールは送信専用です。
-メール通知が不要な方は、こちらで設定を変更できます: https://knowledge.example.com/settings#notification-mails
+メール通知が不要な方は、こちらで設定を変更できます: https://knowledge.example.com/settings?via=mail#notification-mails
 `,
       },
       {
@@ -1620,11 +1626,11 @@ describe('初めて公開したノートの知らせ', () => {
         subject: '[Knowledge] aliceさん（AI）が「無題」を公開しました',
         text: `aliceさん（AI）が「無題」を公開しました。
 
-ノートを開く: https://knowledge.example.com/notes/n-2
+ノートを開く: https://knowledge.example.com/notes/n-2?via=mail
 
 -- 
 このメールは送信専用です。
-メール通知が不要な方は、こちらで設定を変更できます: https://knowledge.example.com/settings#notification-mails
+メール通知が不要な方は、こちらで設定を変更できます: https://knowledge.example.com/settings?via=mail#notification-mails
 `,
       },
     ]);

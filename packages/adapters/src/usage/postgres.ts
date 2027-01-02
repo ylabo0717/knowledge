@@ -55,6 +55,8 @@ function toRow(event: UsageEvent): typeof usageEvents.$inferInsert {
       const { noteId, seconds, from } = event;
       return { ...base, noteId, seconds, detail: { from } };
     }
+    case 'visit':
+      return { ...base, detail: { from: event.from } };
     case 'publish_check':
       return { ...base, noteId: event.noteId, detail: {} };
     case 'stumble': {

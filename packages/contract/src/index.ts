@@ -3196,6 +3196,12 @@ export const usageEntrance = z.enum([
   'outside',
 ]);
 
+/** 開いたきっかけ（中核の VisitSource） */
+export const visitSource = z.enum(['mail', 'link', 'direct']);
+
+/** 通知のメールのリンクに付く印（中核の linkFromMail）。クエリの名前と値 */
+export const MAIL_VISIT_MARK = ['via', 'mail'] as const;
+
 /** 画面が自分で止めたか、出したつまずき。API が断った操作は API が記録するので、画面からは送らない */
 export const usageStumble = z.enum(['PAGE_NOT_FOUND', 'PAGE_ERROR', 'FILE_TOO_LARGE']);
 
@@ -3235,6 +3241,7 @@ export const usageEvent = z.discriminatedUnion('kind', [
     /** 開いてから見ていた秒数。開いたときは 0 を送り、離れるときに同じ id で送り直す */
     seconds: z.number().int().min(0).max(USAGE_SECONDS_MAX),
   }),
+  z.object({ ...usageCommon, kind: z.literal('visit'), from: visitSource }),
   z.object({ ...usageCommon, kind: z.literal('publish_check'), noteId: z.guid() }),
   z.object({ ...usageCommon, kind: z.literal('stumble'), code: usageStumble }),
 ]);
@@ -3785,7 +3792,7 @@ const READ_AGAIN = '管理者が決めた記録の保存期間を過ぎてから
 /** 利用の推移の指標と、数え方（GET /usage/metrics が返す）。points の項目の名前で説明する */
 const USAGE_METRICS = {
   active_users:
-    '使った人の数（users）。その期間に、記事を読む・探す・書く・公開する・反応する・トークンで取得するか探す、のどれかをした人で、同じ人は何度使っても 1 人。1 つ前の期間にも使った人（continuing）、しばらくぶりの人（returning）、はじめての人（first。recordedSince より前に登録した人は入れない）に分ける。期間を足し合わせられない',
+    '使った人の数（users）。その期間に、画面を開く・記事を読む・探す・書く・公開する・反応する・トークンで取得するか探す、のどれかをした人で、同じ人は何度使っても 1 人。1 つ前の期間にも使った人（continuing）、しばらくぶりの人（returning）、はじめての人（first。recordedSince より前に登録した人は入れない）に分ける。期間を足し合わせられない',
   publishers:
     'ノートを新しく公開した人の数（users）。非公開で公開したノートは、あとで全員に公開した日に数える。公開し直しは数えない。分け方は active_users と同じだが、はじめての人（first）は、登録日ではなく、ノートを初めてほかの人に見せた日で見分ける（recordedSince より前に見せた人は入れない）',
   frequency:
@@ -7217,7 +7224,7 @@ export const contract = {
       successStatus: 204,
       summary: '利用の記録',
       description:
-        '画面が、人の行動を 1 件送る（検索した、検索の結果を開いた、記事を開いた、公開の確認を開いた、操作を進められなかった）。使いにくいところを見つけて直すために残す。id は画面が作り、同じ id を送り直しても 1 件のまま。記事を開いた記録（note_open）だけは、同じ id で送り直すと見ていた秒数（seconds）を大きいほうにする。検索した言葉に秘密情報が見つかれば、言葉は残さない。noteId のノートがあるか、読めるかは確かめず、いつも 204 を返す。画面のログインのセッションからだけ送れ、Bearer トークンで呼ぶと 403（トークンでの検索は GET /search が記録する）',
+        '画面が、人の行動を 1 件送る（このサービスを開いた、検索した、検索の結果を開いた、記事を開いた、公開の確認を開いた、操作を進められなかった）。使いにくいところを見つけて直すために残す。id は画面が作り、同じ id を送り直しても 1 件のまま。記事を開いた記録（note_open）だけは、同じ id で送り直すと見ていた秒数（seconds）を大きいほうにする。検索した言葉に秘密情報が見つかれば、言葉は残さない。noteId のノートがあるか、読めるかは確かめず、いつも 204 を返す。画面のログインのセッションからだけ送れ、Bearer トークンで呼ぶと 403（トークンでの検索は GET /search が記録する）',
       tags: ['usage'],
     })
     .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

@@ -62,14 +62,15 @@ pnpm と Turborepo のモノレポ。`apps/web`（画面）は API を呼ぶだ�
 - Markdown は公開・投稿・保存のときに変換して DB に保存し、読むときと自動保存では変換しない。`scripts/markdown-conversions.test.ts` が見るのは変換を直に呼ぶ所だけなので、変換する関数を読む口から間接に呼ばないかは人が見る
 - 管理者の権限は API トークンに付けない（利用状況の統計を読む `usage:read` だけは例外で、管理者にだけ発行する）。他人の非公開ノートはトークンでは読めない。管理者の操作は、AI が依頼し、管理者本人が画面で 1 件ずつ許したときだけ、そのログインで実行する（非公開ノートの内容を渡したときは監査ログに残る）
 - 画面の見た目を変えるときは、実装を始める前に design スキルで画面の型を選ぶ
-- 実装とテストを終えてコミットしたら、push の前に見直す。順番は yomiyasu・translation・design・simplify・formal-verification・code-review・security-review で、当てはまるものだけでよい。何が足りないかは `node scripts/review-gate.mjs results`、手順は push を止めた Git フックが出す
+- 実装とテストを終えてコミットしたら、push の前に見直す。順番は manual・yomiyasu・translation・design・simplify・formal-verification・code-review・security-review で、当てはまるものだけでよい。何が足りないかは `node scripts/review-gate.mjs results`、手順は push を止めた Git フックが出す
   - 前の見直しで直すとコードが変わり、あとの記録が無効になるので、この順に行う。直した所は、前の見直しの観点でも確かめて記録し直す
   - 結果には、その見直しで実際に見たことだけを書く。レビューせずに記録したり、`--no-verify` で飛ばしたりしない。使えないコマンドやスキルがあれば、実施できなかった見直しを依頼者に報告する
   - `/simplify` の対象は、変えたコードと、それと重なる既存のコードまで。もっと広い整理は別の PR にする
   - `results` の出力、yomiyasu で直した文（前 → 後）、直さない指摘の理由を、PR の説明に書く
 - 見つけた脆弱性のうち main にあって直っていないものは、見直しの結果にも PR・issue・コミットにも書かず、依頼を受けた会話（スレッド）で報告する
 - 画面か API の振る舞いを変えたら、verify-knowledge スキルで実際に動かし、応答の速さ（変更前と変更後）も確かめる。証拠は PR の artifacts に載せ、画面の変更は BEFORE / AFTER を並べた画像を依頼を受けた会話の返信にも必ず貼る
-- 「使い方」（`packages/manual`）に書いてある画面や操作を変えたら、同じ PR で本文（日英）と写真も直す（ボタンの名前だけを変えたときは Git フックが写真の撮り忘れを見つけない。撮り方は verify-knowledge スキルの [features/help.md](./.claude/skills/verify-knowledge/features/help.md)）
+- 機能は、「使い方」（`packages/manual`）に書くまでを完成とする。書かないと、使う人が機能に気づけない。使う人から見て、できることが増えたら同じ PR でページを足し、操作や結果が変わったら同じ PR で本文（日英）と写真を直す。書き方と撮り方は verify-knowledge スキルの [features/help.md](./.claude/skills/verify-knowledge/features/help.md)
+  - ボタンの名前だけを変えたときは、Git フックが写真の撮り忘れを見つけない
 - issue を登録するときは、先に create-issue スキルを読む
 - コメントやドキュメントは日本語で書く
 - 個人開発の OSS なので、特定の会社の情報（社名、社内のシステム・人・規則・事情、本物の社内データ）を、コード・文書・コミット・プルリクエスト・issue に書かない。例やテストのデータは作ったものを使い、理由は「会社で使うとき」のように一般の言い方で書く

@@ -161,7 +161,7 @@ export function SelectionLink({
       className={textLink}
       href={href}
       target="_blank"
-      rel="noopener noreferrer"
+      rel="noopener"
       aria-label={t('open', { title })}
     >
       {title}

@@ -135,7 +135,7 @@ const draftTitles = (html: string) =>
   [...html.matchAll(/<a [^>]*href="\/notes\/n-\d\/edit"[^>]*>([^<]*)/g)].map(([, text]) => text);
 
 it('マイページの「自分のノート」は、自分のノートの一覧を開く', async () => {
-  const html = await htmlOf(<MyPage />);
+  const html = await htmlOf(<MyPage searchParams={Promise.resolve({})} />);
   const [, href] = /<a [^>]*href="([^"]*)"[^>]*>(?:(?!<\/a>).)*自分のノート/.exec(html) ?? [];
   expect(href).toBe('/me/notes');
 });
@@ -158,7 +158,7 @@ it('担当する4件のうち引き継ぎ3件と現在全員に公開してい�
       backlinks: 0,
     })) as never[],
   });
-  const html = await htmlOf(<MyPage />);
+  const html = await htmlOf(<MyPage searchParams={Promise.resolve({})} />);
   expect(html).toContain('2026/11/26 0:20 JST');
   expect(html).toContain('自分で作成 1 件、引き継ぎ 3 件。いま全員に公開中 3 件。');
 });
@@ -175,7 +175,7 @@ it.each([
       ...insights,
       months: [{ month: '2026-11-01', ...counts }] as never[],
     });
-    const html = await htmlOf(<MyPage />);
+    const html = await htmlOf(<MyPage searchParams={Promise.resolve({})} />);
     expect({
       bars: html.includes('aria-label="月ごとの読者（延べ）"'),
       table: html.includes('月ごとの表'),
@@ -199,7 +199,7 @@ it('ノートごとの集計に、読者数と閲覧回数を並べる。集計�
       ...numbers,
     })) as never[],
   });
-  const html = await htmlOf(<MyPage />);
+  const html = await htmlOf(<MyPage searchParams={Promise.resolve({})} />);
   const rows = (html.split('id="note-insights"')[1]?.match(/<tr>.*?<\/tr>/gs) ?? []).map((row) =>
     [...row.matchAll(/<t[hd][^>]*>(.*?)<\/t[hd]>/gs)]
       .slice(1, 3)
@@ -228,7 +228,7 @@ it('12 月と 1 月に上で知らせている年のふりかえりは、下の�
       contributionPeriod: { from: '2025-12-28', to },
       notes: created.map(written) as never[],
     });
-    const html = await htmlOf(<MyPage />);
+    const html = await htmlOf(<MyPage searchParams={Promise.resolve({})} />);
     return [...html.matchAll(/href="\/me\/years\/(\d+)"/g)].map(([, year]) => year);
   };
   const [thisYear, lastYear] = ['2026-06-01T00:00:00Z', '2025-06-01T00:00:00Z'];

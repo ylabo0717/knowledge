@@ -7,6 +7,7 @@ import { forPage, serverApi } from '../../lib/api-server';
 import { editorModeOf } from '../../lib/editor-mode';
 import { sectionData } from '../../lib/page-failure';
 import { headingTitle } from '../../lib/page-title';
+import { keepMailMark } from '../../lib/visit';
 import { DownloadNotes } from '../me/download-notes';
 import { PageHeader } from '../page-header';
 import { SkeletonWhenSlow } from '../skeleton-when-slow';
@@ -22,15 +23,13 @@ import { SettingRow } from './setting-row';
 
 export const generateMetadata = headingTitle('Settings');
 
+type SearchParams = Promise<{ follows?: string | string[]; via?: string | string[] }>;
+
 /**
  * 設定。変えるものを、プロフィール・表示・通知・連携とデータの 4 つに分けて並べる。AI とのつなぎ方と API トークンは別の画面（/settings/tokens）へ案内する。
  * マイページ（/me）は数字を見る画面にし、変えるものはここにまとめる。ログインが要る
  */
-export default function SettingsPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ follows?: string | string[] }>;
-}) {
+export default function SettingsPage({ searchParams }: { searchParams: SearchParams }) {
   const t = useTranslations('Settings');
   return (
     <main>
@@ -40,14 +39,15 @@ export default function SettingsPage({
   );
 }
 
-async function Settings(searchParams: Promise<{ follows?: string | string[] }>) {
+async function Settings(searchParams: SearchParams) {
+  const here = keepMailMark('/settings', (await searchParams).via);
   const api = await serverApi();
   const [t, tAvatar, { follows: shown }, me, follows] = await Promise.all([
     getTranslations('Settings'),
     getTranslations('Avatar'),
     searchParams,
-    forPage('/settings', api.me.get()),
-    forPage('/settings', sectionData(api.me.follows.list())),
+    forPage(here, api.me.get()),
+    forPage(here, sectionData(api.me.follows.list())),
   ]);
   return (
     <ClientMessages
