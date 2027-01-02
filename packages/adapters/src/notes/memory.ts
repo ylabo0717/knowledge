@@ -1328,7 +1328,8 @@ export class MemoryNoteRepository implements NoteRepository {
         });
       }
     }
-    for (const row of shared) {
+    for (const handed of shared) {
+      const row = this.leaveUnpublished(handed, toId, at);
       this.rows.set(row.id, {
         ...row,
         ownerId: toId,
@@ -1350,6 +1351,68 @@ export class MemoryNoteRepository implements NoteRepository {
       });
     }
     return shared.length;
+  }
+
+  /** PostgreSQL の実装の leaveUnpublished と同じ。まだ見せていないものを前の持ち主の未公開のノートに移し、残りを返す */
+  private leaveUnpublished(row: NoteRow, toId: string, at: Date): NoteRow {
+    const { published, revisions, session } = row;
+    if (published === null || row.coEditorIds.includes(toId)) return row;
+    const isSeen = (r: RevisionRow) => r.id === published.revision.id || r.shared !== null;
+    const unseen = revisions.filter((r) => !isSeen(r));
+    const suggestions = this.users.suggestions.filter(
+      (s) => s.noteId === row.id && s.sender.kind !== 'reader',
+    );
+    const reviews = this.users.reviews.filter(({ review }) => review.noteId === row.id);
+    const changed = !sameContent(row, published.revision);
+    if (!changed && unseen.length + suggestions.length + reviews.length === 0) return row;
+
+    const id = uuidV7Ids.newId();
+    const inheritedWriterIds = [...row.inheritedWriterIds, ...revisions.map((r) => r.authorId)];
+    this.lastNumber += 1;
+    this.rows.set(id, {
+      ...row,
+      id,
+      number: this.lastNumber,
+      originalOwnerId: row.ownerId,
+      dailyDate: null,
+      trashedDailyDate: undefined,
+      visibility: changed ? row.visibility : 'private',
+      readerIds: changed ? [...row.readerIds] : [],
+      coEditorIds: changed ? [...row.coEditorIds] : [],
+      session:
+        changed || session?.lastEditedAt
+          ? session
+          : { editorId: row.ownerId, startedAt: at, lastEditedAt: at },
+      revisions: unseen,
+      attachmentWriters: [...row.attachmentWriters],
+      inheritedWriterIds,
+      published: null,
+      lastFeedAt: null,
+      audienceWidenedAt: null,
+      pinned: false,
+      hiddenRelationIds: [],
+      ...NOT_OUTDATED,
+      trashGeneration: 0,
+      idempotency: null,
+    });
+    for (const suggestion of suggestions) suggestion.noteId = id;
+    for (const { review } of reviews) review.noteId = id;
+    const { title, tags, emoji, aiGenerated, body, relations, authorType } = published.revision;
+    return {
+      ...row,
+      ...{
+        title,
+        tags: [...tags],
+        emoji,
+        aiGenerated,
+        body,
+        relations: structuredClone(relations),
+      },
+      ...(changed && { version: row.version + 1, lastEditedByType: authorType, updatedAt: at }),
+      session: null,
+      revisions: revisions.filter(isSeen),
+      inheritedWriterIds,
+    };
   }
 
   async listTrash(ownerId: string): Promise<TrashedNote[]> {

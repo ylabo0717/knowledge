@@ -552,15 +552,159 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         });
       });
 
-      it('前の持ち主が編集していたセッションは、前の持ち主のまま残る', async () => {
-        const f = await create();
-        const left = await f.addUser({ displayName: '退職した人', disabled: true });
-        const c = await published(f, { ownerId: left.id });
-        await f.repository.update(c.id, () =>
-          write(f, { version: 2, body: '続き', history: autosaveBy(left.id, later) }),
+      /** 見せていない版 1、見せて公開した版 2、公開していない版 3 と、書きかけ（版 4 になる）があるノート */
+      const unfinished = async (f: NoteRepositoryFixture, ownerId: string, file: string) => {
+        const c = await published(f, { ownerId, title: '1 の題', body: '版 1' });
+        const save = (version: number, body: string) =>
+          f.repository.update(c.id, () =>
+            write(f, {
+              version,
+              title: '題',
+              tags: ['公開'],
+              body,
+              history: autosaveBy(ownerId, later),
+            }),
+          );
+        await save(1, '版 2');
+        const shared = publication(f, c.id, { number: 2, share: { added: 3, removed: 0 } });
+        await publish(f, c.id, shared);
+        await f.repository.update(c.id, (current) =>
+          write(f, { version: 2, body: '版 3', history: standaloneWrite(f, current, {}) }),
         );
+        await f.repository.update(c.id, () =>
+          write(f, {
+            version: 3,
+            title: '書きかけの題',
+            tags: ['秘密'],
+            emoji: '🤫',
+            body: `書きかけ ![](/files/${file}/zu.png)`,
+            filesWrittenBy: ownerId,
+            history: autosaveBy(ownerId, later),
+          }),
+        );
+        return c;
+      };
+      const numbersOf = async (f: NoteRepositoryFixture, id: string) =>
+        (await f.repository.listRevisions(id, 'all')).map((r) => r.number);
+      /** 前の持ち主の側に残った、未公開のノート */
+      const leftWith = async (f: NoteRepositoryFixture, userId: string) =>
+        (await f.repository.listDrafts({ userId, state: 'all', limit: 5 })).drafts;
+
+      it('公開していない変更と見せていない版は引き継がず、前の持ち主の未公開のノートに残す', async () => {
+        const f = await create();
+        const left = await f.addUser({ displayName: 'やめた人', disabled: true });
+        const file = crypto.randomUUID();
+        const c = await unfinished(f, left.id, file);
+        await share(f, c.id, 'restricted', [f.owner.id], null, [f.owner.id]);
         expect(await transfer(f, left.id)).toBe(1);
-        expect((await lockedRow(f, c.id))?.session?.editorId).toBe(left.id);
+
+        expect(await f.repository.findDraft(c.id)).toMatchObject({
+          ownerId: f.other.id,
+          title: '題',
+          tags: ['公開'],
+          emoji: null,
+          body: '版 2',
+          version: 4,
+          editing: null,
+          publishedRevision: 2,
+          hasUnpublishedChanges: false,
+          hasUnpublishedAgentEdits: false,
+          lastEditedByType: 'human',
+        });
+        expect(await numbersOf(f, c.id)).toEqual([2]);
+        expect(await f.repository.findRevision(c.id, 3, 'all')).toBeNull();
+        const attachment = { id: file, uploaderId: left.id };
+        expect(await f.repository.isAttachmentListedFor(attachment, f.other.id)).toBe(false);
+        // 公開中の版に残る文を書いた人として、消えない
+        expect((await f.repository.listWriters(c.id)).sort()).toEqual([f.owner.id]);
+
+        const [kept, ...rest] = await leftWith(f, left.id);
+        expect(rest).toEqual([]);
+        if (!kept) throw new Error('前の持ち主に何も残っていない');
+        expect(kept).toMatchObject({
+          ownerId: left.id,
+          title: '書きかけの題',
+          tags: ['秘密'],
+          emoji: '🤫',
+          version: 3,
+          visibility: 'restricted',
+          publishedRevision: null,
+          hasUnpublishedChanges: true,
+          coEditors: [{ id: f.owner.id }],
+          editing: { editor: { id: left.id } },
+        });
+        expect(await numbersOf(f, kept.id)).toEqual([3, 1]);
+        expect(await lockedRow(f, kept.id)).toMatchObject({
+          body: expect.stringContaining('書きかけ'),
+          latestRevision: { number: 3, body: '版 3' },
+        });
+        expect(await f.repository.isAttachmentListedFor(attachment, left.id)).toBe(true);
+        // 続けて書いても、移した版と番号が重ならない
+        await f.repository.update(c.id, (current) =>
+          write(f, { version: 5, body: '次', history: standaloneWrite(f, current, {}) }),
+        );
+        expect(await numbersOf(f, c.id)).toEqual([3, 2]);
+        expect(await transfer(f, left.id)).toBe(0);
+      });
+
+      it('変更がなく見せていない版だけがあるノートは、その版を本人だけのノートに残し、番号もバージョンも変えない', async () => {
+        const f = await create();
+        const left = await f.addUser({ displayName: 'やめた人', disabled: true });
+        const c = await published(f, { ownerId: left.id, body: '版 1' });
+        await f.repository.update(c.id, () =>
+          write(f, { title: '題', body: '版 2', history: autosaveBy(left.id, later) }),
+        );
+        await publish(f, c.id, publication(f, c.id, { number: 2 }));
+        await share(f, c.id, 'restricted', [], null, [f.owner.id]);
+        expect(await transfer(f, left.id)).toBe(1);
+        expect(await numbersOf(f, c.id)).toEqual([2]);
+        expect(await f.repository.findDraft(c.id)).toMatchObject({
+          version: 1,
+          hasUnpublishedChanges: false,
+          coEditors: [{ id: f.owner.id }],
+        });
+        const [kept] = await leftWith(f, left.id);
+        if (!kept) throw new Error('前の持ち主に何も残っていない');
+        expect(kept).toMatchObject({
+          visibility: 'private',
+          coEditors: [],
+          editing: { editor: { id: left.id }, lastEditedAt: later },
+        });
+        expect(await numbersOf(f, kept.id)).toEqual([1]);
+      });
+
+      it('もとから共同編集者だった人には、書きかけも版もそのまま引き継ぐ', async () => {
+        const f = await create();
+        const left = await f.addUser({ displayName: 'やめた人', disabled: true });
+        const c = await unfinished(f, left.id, crypto.randomUUID());
+        await share(f, c.id, 'public', [], null, [f.other.id]);
+        expect(await transfer(f, left.id)).toBe(1);
+        expect(await f.repository.findDraft(c.id)).toMatchObject({
+          ownerId: f.other.id,
+          title: '書きかけの題',
+          editing: { editor: { id: left.id } },
+        });
+        expect(await numbersOf(f, c.id)).toEqual([3, 2, 1]);
+        expect(await leftWith(f, left.id)).toEqual([]);
+      });
+
+      it('いくつものノートをまとめて引き継いでも、残す中身を取り違えない', async () => {
+        const f = await create();
+        const left = await f.addUser({ displayName: 'やめた人', disabled: true });
+        const files = [crypto.randomUUID(), crypto.randomUUID()];
+        const made = [];
+        for (const file of files) made.push(await unfinished(f, left.id, file));
+        const plain = await published(f, { ownerId: left.id });
+        expect(await transfer(f, left.id)).toBe(3);
+        for (const { id } of [...made, plain]) expect(await ownerOf(f, id)).toBe(f.other.id);
+        const kept = await leftWith(f, left.id);
+        expect(kept).toHaveLength(2);
+        const bodies = await Promise.all(
+          kept.map(async ({ id }) => (await lockedRow(f, id))?.body),
+        );
+        for (const file of files) {
+          expect(bodies.filter((body) => body?.includes(file))).toHaveLength(1);
+        }
       });
 
       it('前の持ち主が書き入れたファイルは、引き継いだあとも読める', async () => {

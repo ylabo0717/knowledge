@@ -13,26 +13,23 @@ import { REVIEW_KEEP_EXPIRED_MS } from '@knowledge/core';
 import type { MemoryNoteRepository } from '../notes/memory.js';
 import type { MemorySuggestionRepository } from '../suggestions/memory.js';
 import type { MemoryUserRepository } from '../users/memory.js';
+import type { ReviewRow } from './memory-row.js';
 import { newReviewSecret } from './secret.js';
-
-interface Row {
-  review: Review;
-  body: string | null;
-  secret: string;
-}
 
 /** メモリーに持つレビューの依頼。テストや手元の試行で使う */
 export class MemoryReviewRepository implements ReviewRepository {
-  private rows: Row[] = [];
+  private readonly rows: ReviewRow[];
 
   constructor(
-    private readonly users: Pick<MemoryUserRepository, 'owner'>,
+    private readonly users: Pick<MemoryUserRepository, 'owner' | 'reviews'>,
     private readonly notes: Pick<MemoryNoteRepository, 'forSuggestion'>,
     private readonly suggestions: Pick<
       MemorySuggestionRepository,
       'findSame' | 'findOpen' | 'insert'
     >,
-  ) {}
+  ) {
+    this.rows = users.reviews;
+  }
 
   async start<R extends { kind: string }>(
     noteId: string,
@@ -46,7 +43,7 @@ export class MemoryReviewRepository implements ReviewRepository {
         end(row, { kind: 'canceled', at: review.createdAt });
       }
     }
-    const row: Row = {
+    const row: ReviewRow = {
       review: structuredClone({ ...review, noteId, state: { kind: 'running' } }),
       body,
       secret: newReviewSecret(),
@@ -56,7 +53,7 @@ export class MemoryReviewRepository implements ReviewRepository {
   }
 
   async findLatest(noteId: string, requesterId: string): Promise<Review | null> {
-    const time = ({ review }: Row) => review.createdAt.getTime();
+    const time = ({ review }: ReviewRow) => review.createdAt.getTime();
     const [latest] = this.ofRequester(noteId, requesterId).toSorted(
       (a, b) => time(b) - time(a) || (a.review.id < b.review.id ? 1 : -1),
     );
@@ -115,16 +112,21 @@ export class MemoryReviewRepository implements ReviewRepository {
     );
     for (const { review } of expired) {
       const asked = this.ofRequester(review.noteId, review.requesterId);
-      this.rows = this.rows.filter((row) => !asked.includes(row));
+      this.remove((row) => asked.includes(row));
     }
     return expired.length;
   }
 
   async removeAll(noteId: string): Promise<void> {
-    this.rows = this.rows.filter(({ review }) => review.noteId !== noteId);
+    this.remove(({ review }) => review.noteId === noteId);
   }
 
-  private ofRequester(noteId: string, requesterId: string): Row[] {
+  /** 行の列はノートのメモリー実装と共有するので、作り直さずに除く */
+  private remove(matches: (row: ReviewRow) => boolean) {
+    this.rows.splice(0, Infinity, ...this.rows.filter((row) => !matches(row)));
+  }
+
+  private ofRequester(noteId: string, requesterId: string): ReviewRow[] {
     return this.rows.filter(
       ({ review }) => review.noteId === noteId.toLowerCase() && review.requesterId === requesterId,
     );
@@ -132,7 +134,7 @@ export class MemoryReviewRepository implements ReviewRepository {
 }
 
 /** 依頼を終え、本文の写しを消す */
-function end(row: Row, state: Exclude<ReviewState, { kind: 'running' }>) {
+function end(row: ReviewRow, state: Exclude<ReviewState, { kind: 'running' }>) {
   row.review = { ...row.review, state };
   row.body = null;
 }

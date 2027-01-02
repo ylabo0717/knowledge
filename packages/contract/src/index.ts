@@ -8263,7 +8263,7 @@ export const contract = {
           method: 'POST',
           path: '/admin/users/{id}/transfer-notes',
           summary: '無効のユーザーのノートの引き継ぎ（管理）',
-          description: `無効のユーザーが持ち主のノートを、ユーザー名 to の人に引き継ぎ、引き継いだ数（count）を返す。transfer-preview で確認した件数を expected に指定すると、公開中の本も引き継ぎ、冊数（books）を返す。expected.selection を付けると noteNumbers・bookIds で選んだものだけを移す。totalNotes・totalBooks は確認時の全件数、count・changed・books は選択分の件数。空、重複、対象外、件数違いなら移さず 409 TRANSFER_CHANGED。引き継ぐ人が目次をすべて読めないときは本もノートも移さず 409 BOOK_TRANSFER_DENIED。引き継いだ人が持ち主になり、書きかけの下書きと過去の版も読めて、編集・公開範囲の変更・ゴミ箱への移動ができる。過去の版の書いた人は変えない。引き継ぐのは、公開したことのある公開ノートと指定した人だけのノート。非公開・未公開・ゴミ箱のノートは、もとの持ち主のまま残す。どちらの人にも知らせない。1 件でも引き継いだら監査ログ（GET /admin/audit-logs）に残す。もう引き継ぐノートがなければ count が 0。取り消す操作はない。いない人は 404 USER_NOT_FOUND。無効でない人は 409 USER_NOT_DISABLED。引き継ぐ人がいないか、有効でなければ 422 NEW_OWNER_NOT_FOUND。${RECENT_LOGIN}。${ADMIN_ONLY}`,
+          description: `無効のユーザーが持ち主のノートを、ユーザー名 to の人に引き継ぎ、引き継いだ数（count）を返す。transfer-preview で確認した件数を expected に指定すると、公開中の本も引き継ぎ、冊数（books）を返す。expected.selection を付けると noteNumbers・bookIds で選んだものだけを移す。totalNotes・totalBooks は確認時の全件数、count・changed・books は選択分の件数。空、重複、対象外、件数違いなら移さず 409 TRANSFER_CHANGED。引き継ぐ人が目次をすべて読めないときは本もノートも移さず 409 BOOK_TRANSFER_DENIED。引き継いだ人が持ち主になり、編集・公開範囲の変更・ゴミ箱への移動ができる。下書きは公開中の版から始まる。公開していない変更と、ほかの人に見せていない過去の版は渡さず、もとの持ち主の未公開のノートとして残す（引き継ぐ人がもとから共同編集者なら、そのまま引き継ぐ）。過去の版の書いた人は変えない。引き継ぐのは、公開したことのある公開ノートと指定した人だけのノート。非公開・未公開・ゴミ箱のノートは、もとの持ち主のまま残す。どちらの人にも知らせない。1 件でも引き継いだら監査ログ（GET /admin/audit-logs）に残す。もう引き継ぐノートがなければ count が 0。取り消す操作はない。いない人は 404 USER_NOT_FOUND。無効でない人は 409 USER_NOT_DISABLED。引き継ぐ人がいないか、有効でなければ 422 NEW_OWNER_NOT_FOUND。${RECENT_LOGIN}。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({
