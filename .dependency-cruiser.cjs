@@ -56,6 +56,42 @@ module.exports = {
       to: { path: '(^|/)@opentelemetry/(auto-)?instrumentation' },
     },
     {
+      name: 'outbound-entry-points',
+      comment:
+        '外へつなぐ所を、読める数に保つ。利用者の書いた URL へ送るときは packages/adapters/src/outbound/request.ts の guardedRequest を使う。つなぐ相手が増えるなら SCOPE.md で判定し、SECURITY.md の「外部との通信」に相手・内容・止め方を足してから、ここに入口を足す。組み込みの fetch は biome.json の noRestrictedGlobals が見る',
+      severity: 'error',
+      from: {
+        path: '^(apps/(api|worker)|packages/[^/]+)/src/',
+        pathNot: [
+          '\\.(test|bench)\\.ts$',
+          '/src/testing/',
+          '^packages/adapters/src/outbound/request\\.ts$',
+          '^packages/adapters/src/mail/smtp\\.ts$',
+          '^packages/adapters/src/sso/oidc\\.ts$',
+          '^packages/adapters/src/storage/s3\\.ts$',
+          '^packages/metrics/src/index\\.ts$',
+          // 待ち受けるだけ
+          '^packages/adapters/src/pdf/reader-server\\.ts$',
+          // IP アドレスを見分けるだけ
+          '^packages/adapters/src/(env|(webhooks|link-cards)/address)\\.ts$',
+        ],
+      },
+      to: {
+        path: '^(node:)?(https?|http2|net|tls|dgram)$|(^|/)(undici|nodemailer|openid-client|@aws-sdk/[^/]+|@opentelemetry/exporter-[^/]+)(/|$)',
+        dependencyTypesNot: ['type-only'],
+      },
+    },
+    {
+      name: 'no-analytics',
+      comment:
+        '利用者の情報を開発側や解析の会社へ送る部品は、匿名でも入れない（SCOPE.md の「絶対に入れないもの」）。失敗を調べるにはログと計測を使う',
+      severity: 'error',
+      from: {},
+      to: {
+        path: '(^|/)(@sentry/|posthog-|@posthog/|mixpanel|@amplitude/|amplitude-js|@segment/|analytics-node|@vercel/(analytics|speed-insights)|@datadog/browser-|dd-trace|@bugsnag/|rollbar|logrocket|@fullstory/|@hotjar/|react-ga|@google-analytics/|plausible-tracker|newrelic|applicationinsights|@microsoft/applicationinsights-)',
+      },
+    },
+    {
       name: 'packages-do-not-depend-on-apps',
       severity: 'error',
       from: { path: '^packages/' },

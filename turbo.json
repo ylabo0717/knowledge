@@ -1,5 +1,6 @@
 {
   "$schema": "https://turbo.build/schema.json",
+  "noUpdateNotifier": true,
   "globalDependencies": ["tsconfig.base.json", "vitest.shared.ts"],
   // 速さだけに関わるので、値が違っても前回の結果を使い回してよい
   "globalPassThroughEnv": ["NODE_COMPILE_CACHE"],

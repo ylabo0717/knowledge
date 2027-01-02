@@ -209,7 +209,7 @@ jobs:
           - { name: 接続口の実装, run: pnpm --filter @knowledge/adapters test, middleware: true }
           # 上のほかのすべて。パッケージを足したらここに入る
           - name: ほか
-            run: pnpm exec turbo run test --filter=!@knowledge/web --filter=!@knowledge/api --filter=!@knowledge/adapters && pnpm test:repo
+            run: node scripts/turbo.mjs run test --filter=!@knowledge/web --filter=!@knowledge/api --filter=!@knowledge/adapters && pnpm test:repo
             middleware: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
