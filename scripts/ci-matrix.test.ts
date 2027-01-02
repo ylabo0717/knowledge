@@ -182,12 +182,15 @@ it.each(['schedule', 'workflow_dispatch'])(
     const lines = readFileSync(output, 'utf8').split('\n');
     rmSync(dir, { recursive: true });
     expect(status).toBe(0);
-    const whole = spawnSync(process.execPath, ['scripts/oracle-shards.mjs', '--all'], {
-      cwd: root,
-      input: '',
-      encoding: 'utf8',
-    });
-    expect(lines).toEqual([`gaps=${whole.stdout.trim()}`, 'found=true', 'replay=true', '']);
+    const [, gaps = ''] = lines[0]?.split(/^gaps=/) ?? [];
+    const { include }: { include: { suite: string; shard: string }[] } = JSON.parse(gaps);
+    for (const name of ['core', 'autosave', 'other']) {
+      const shards = include.filter(({ suite }) => suite === name).map(({ shard }) => shard);
+      expectComplete(shards);
+      // 1 台では 60 分の上限に収まらない（#653）
+      expect(shards.length, name).toBeGreaterThan(1);
+    }
+    expect(lines.slice(1)).toEqual(['found=true', 'replay=true', '']);
   },
 );
 

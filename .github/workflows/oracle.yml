@@ -61,10 +61,10 @@ jobs:
         id: changed
         shell: bash
         run: |
-          lines='' found=true replay=true whole=(--all)
+          # 週次と手動では、すべてのファイルを足したものとして行を数える
+          whole=(--all) found=true replay=true base=$(git hash-object -t tree /dev/null)
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            whole=()
-            lines=$(git diff --numstat --no-renames HEAD^1 HEAD)
+            whole=() base=HEAD^1
             if git diff --quiet HEAD^1 HEAD -- apps/web packages/contract \
               package.json pnpm-lock.yaml pnpm-workspace.yaml vitest.shared.ts 'tsconfig*.json' \
               scripts/autosave-baseline.mjs scripts/autosave-baseline.json scripts/editor-baseline.json \
@@ -73,6 +73,7 @@ jobs:
             cases=$(node scripts/replay-regressions.mjs --changed --list <<< "$names")
             [[ -n "$cases" ]] || replay=false
           fi
+          lines=$(git diff --numstat --no-renames "$base" HEAD)
           gaps=$(node scripts/oracle-shards.mjs "${whole[@]}" <<< "$lines")
           {
             echo "gaps=$gaps"
@@ -120,7 +121,8 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      # 同時に走れるジョブは 20 まで。全体を調べている間も、PR の CI が進むように空けておく（PR では 12 を超えない）
+      # 同時に走れるジョブは 20 まで。全体を調べている間も、PR の CI が進むように空けておく（PR では 12 を超えない）。
+      # はじめの数分だけは、下の known の 10 台も並んで走る
       max-parallel: 12
       matrix: ${{ fromJSON(needs.changed.outputs.gaps) }}
     steps:

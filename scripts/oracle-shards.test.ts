@@ -10,14 +10,17 @@ import {
 } from '../node_modules/@tanstack/oracles/oracle-gaps/plan.mjs';
 
 /** 変えた行数から決めた、検査ごとの分け方 */
-const shards = (...changed: [lines: number | '-', path: string][]) =>
-  run([], changed.map(([lines, path]) => `${lines}\t0\t${path}\n`).join(''));
+type Changed = [lines: number | '-', path: string];
+const shards = (...changed: Changed[]) => run([], changed);
 
-function run(args: string[], input: string) {
+function run(args: string[], changed: Changed[]) {
   const { stdout, stderr } = spawnSync(
     process.execPath,
     [join(import.meta.dirname, 'oracle-shards.mjs'), ...args],
-    { input, encoding: 'utf8' },
+    {
+      input: changed.map(([lines, path]) => `${lines}\t0\t${path}\n`).join(''),
+      encoding: 'utf8',
+    },
   );
   expect(stderr).toBe('');
   const { include }: { include: { suite: string; shard: string }[] } = JSON.parse(stdout);
@@ -54,17 +57,19 @@ it('決めた行数を超えて変えた検査だけを、もれなく重なら�
   expect(shards([200, 'apps/web/lib/autosave.ts'])).toEqual({ ...ONE, autosave: ['1/2', '2/2'] });
 });
 
-it('全体を調べるときは、検査が持つファイルの行数に合わせて、もれなく重ならない番号で分ける', () => {
-  const all = run(['--all'], '');
-  const lines = (path: string) =>
-    readFileSync(join(import.meta.dirname, '..', path), 'utf8').split('\n').length;
-  // 自動保存が持つのは 1 ファイルだけなので、行数から台数を確かめられる
-  expect(all.autosave).toHaveLength(Math.ceil(lines('apps/web/lib/autosave.ts') / 300));
-  for (const shards of Object.values(all))
-    expect(shards).toEqual(shards.map((_, i) => `${i + 1}/${shards.length}`));
-  // PR の上限（4 台）では、core も画面も 60 分に収まらない
-  expect(all.core?.length).toBeGreaterThan(4);
-  expect(all.other?.length).toBeGreaterThan(4);
+it('全体を調べるときは、行数に合わせて 4 台を超えても分ける', () => {
+  const all = run(
+    ['--all'],
+    [
+      [1500, 'packages/core/src/usecases/notes.ts'],
+      [301, 'apps/web/lib/autosave.ts'],
+    ],
+  );
+  expect(all).toEqual({
+    core: ['1/5', '2/5', '3/5', '4/5', '5/5'],
+    autosave: ['1/2', '2/2'],
+    other: ['1/1'],
+  });
 });
 
 it('誤りを入れないファイル（どの検査も owns に書いていないもの）の行は数えない', () => {
