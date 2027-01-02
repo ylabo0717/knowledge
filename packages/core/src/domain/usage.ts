@@ -69,7 +69,7 @@ export type UsageAction =
       seconds: number;
     }
   | {
-      /** このサービスを開いた。しばらく離れて戻ってきたときも数える */
+      /** このサービスを開いた。読み込み直しなど、続けて使っている途中の direct も入るので、数えるときは前の記録からの間で除く */
       kind: 'visit';
       from: VisitSource;
     }

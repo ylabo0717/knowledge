@@ -2,64 +2,47 @@ import { MAIL_VISIT_MARK, type visitSource } from '@knowledge/contract';
 import type { InferSchemaOutput } from '@orpc/contract';
 
 /**
- * 利用の記録で、このサービスを開いたことと、そのきっかけを決める。
- * 副作用は持たない。端末に残して API へ送るのは visit-recorder.ts
+ * 利用の記録で、このサービスを開いたことと、そのきっかけを決める。副作用は持たない。API へ送るのは visit-recorder.ts。
+ * 続けて使っている途中の direct も送る。30 分以内の続きを 1 回と数えるのは、ほかのタブや端末での行動も分かる集計の側で行う
  */
 
 export type VisitSource = InferSchemaOutput<typeof visitSource>;
 
-/** この時間より長く離れてから戻ったら、もう一度開いたとみなす。同じ用事で続けて見ている間は 1 回と数える */
+/** この時間より長く操作のなかったタブをまた使ったら、もう一度開いたとみなす */
 export const AWAY_MS = 30 * 60 * 1000;
-
-/** lastSeen（最後に見ていた時刻。分からなければ null）から見て、離れていたか。端末の時計を戻したときも、離れていたとみなす */
-const wasAway = (lastSeen: number | null, now: number) =>
-  lastSeen === null || Math.abs(now - lastSeen) > AWAY_MS;
-
-/** 開いたままのタブに戻ったときの、開いたきっかけ。開いたと数えないなら null */
-export const visitOnReturn = (lastSeen: number | null, now: number): VisitSource | null =>
-  wasAway(lastSeen, now) ? 'direct' : null;
 
 const [MARK, MAIL] = MAIL_VISIT_MARK;
 
 const isMarked = ({ searchParams }: URL) => searchParams.get(MARK) === MAIL;
 
-const isUnder = (referrer: string, { origin }: URL) =>
-  URL.canParse(referrer) && new URL(referrer).origin === origin;
+export const isLogin = (pathname: string) => pathname.split('/')[1] === 'login';
 
 /**
- * 通知のメールのリンクから開いたページか。ログインの画面へ移されていれば、戻り先（?next=）の印を見る。
- * このサービスの中から開いたなら、メールの URL を写した本文のリンクなので、印があっても数えない
- */
-function opensFromMail(url: URL, referrer: string): boolean {
-  const next = url.searchParams.get('next');
-  return (
-    (isMarked(url) && !isUnder(referrer, url)) ||
-    (next !== null && URL.canParse(next, url.origin) && isMarked(new URL(next, url.origin)))
-  );
-}
-
-/**
- * ページを読み込んだときの、開いたきっかけ。開いたと数えないなら null。
+ * ページを読み込んだときの、開いたきっかけ。使っている途中で、このサービスの中から開いたなら null。
  * type は PerformanceNavigationTiming のもの。読み込み直しと履歴の移動では、referrer と印が前に開いたときのまま残るので見ない
  */
 export function visitOnLoad({
   url,
   referrer,
   type,
-  lastSeen,
-  now,
 }: {
   url: URL;
   referrer: string;
   type: string;
-  lastSeen: number | null;
-  now: number;
 }): VisitSource | null {
-  if (type !== 'reload' && type !== 'back_forward') {
-    if (opensFromMail(url, referrer)) return 'mail';
-    if (URL.canParse(referrer) && !isUnder(referrer, url)) return 'link';
+  if (type === 'reload' || type === 'back_forward') return 'direct';
+  // メールのリンクからログインの画面へ移されていれば、印は戻り先（?next=）にある
+  const next = url.searchParams.get('next');
+  if (next !== null && URL.canParse(next, url.origin) && isMarked(new URL(next, url.origin))) {
+    return 'mail';
   }
-  return visitOnReturn(lastSeen, now);
+  const from = URL.canParse(referrer) ? new URL(referrer) : null;
+  if (from?.origin === url.origin) {
+    // ログインの前後は、ログアウトしたあとの別の人かもしれない。印があっても、メールの URL を写した本文のリンクなので数えない
+    return isLogin(url.pathname) || isLogin(from.pathname) ? 'direct' : null;
+  }
+  if (isMarked(url)) return 'mail';
+  return from === null ? 'direct' : 'link';
 }
 
 /** メールの印を外した、いまのページのパス。印がなければ null */

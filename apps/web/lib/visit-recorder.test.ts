@@ -15,11 +15,16 @@ async function load(path: string, { referrer = '', type = 'navigate' } = {}) {
   window.history.replaceState(null, '', path);
   vi.spyOn(document, 'referrer', 'get').mockReturnValue(referrer);
   vi.spyOn(performance, 'getEntriesByType').mockReturnValue([{ type } as never]);
-  const { recordVisits, forgetVisits } = await import('./visit-recorder');
+  const { recordVisits } = await import('./visit-recorder');
   stop = recordVisits();
   vi.runOnlyPendingTimers();
-  return { forgetVisits };
 }
+
+/** アプリの中のリンクで移る。ページは読み込み直さない */
+const move = (path: string) => window.history.pushState(null, '', path);
+const leave = () => window.dispatchEvent(new Event('pagehide'));
+const use = () => document.dispatchEvent(new Event('pointermove'));
+const LOGIN = `${window.location.origin}/login`;
 
 function show(state: DocumentVisibilityState) {
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
@@ -29,7 +34,6 @@ function show(state: DocumentVisibilityState) {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   recordUsage.mockReset().mockResolvedValue(undefined);
-  localStorage.clear();
   sessionStorage.clear();
 });
 afterEach(() => {
@@ -45,130 +49,109 @@ it('メールのリンクで開いたことを送り、URL から印だけを外
   expect(window.location.href).toBe(`${window.location.origin}/notes/1?comment=c-1#part`);
 });
 
-it('見ている間の読み込み直しでは送らず、30 分より長く離れたタブに戻ったら送る', async () => {
+it('30 分より長く使わなかったタブをまた使ったら送る。隠れていたかは問わない', async () => {
   await load('/');
-  await load('/', { type: 'reload' });
-  expect(sent()).toMatchObject([{ from: 'direct' }]);
-  show('hidden');
   vi.advanceTimersByTime(AWAY_MS);
-  show('visible');
+  use();
   expect(sent()).toHaveLength(1);
-  show('hidden');
   vi.advanceTimersByTime(AWAY_MS + 1);
+  show('hidden');
+  expect(sent()).toHaveLength(1);
   show('visible');
+  use();
   expect(sent()).toMatchObject([{ from: 'direct' }, { from: 'direct' }]);
+  expect(sent()).toHaveLength(2);
+});
+
+it('使い続けている間は、何時間たっても送らない', async () => {
+  await load('/');
+  for (let i = 0; i < 10; i++) {
+    vi.advanceTimersByTime(AWAY_MS);
+    use();
+  }
+  expect(sent()).toHaveLength(1);
 });
 
 it('ログインの画面では送らず、ログインしたあとに、はじめのきっかけで 1 回だけ送る', async () => {
   await load(`/login?next=${encodeURIComponent('/notes/1?via=mail')}`);
+  vi.advanceTimersByTime(AWAY_MS + 1);
+  use();
   expect(sent()).toEqual([]);
-  await load('/notes/1?via=mail', { referrer: `${window.location.origin}/login` });
-  await load('/notes/1', { type: 'reload' });
+  leave();
+  await load('/notes/1?via=mail', { referrer: LOGIN });
   expect(sent()).toMatchObject([{ from: 'mail' }]);
   expect(sent()).toHaveLength(1);
 });
 
-it('開いたと数えないままログインし直し、SSO のサイトから戻っても、ほかのサイトから来たと数えない', async () => {
+it('使っている途中でログインが切れ、SSO のサイトから戻っても、ほかのサイトのリンクで来たと数えない', async () => {
+  await load('/');
+  move('/login?next=%2F');
+  leave();
+  await load('/', { referrer: 'https://sso.example.com/' });
+  expect(sent()).toMatchObject([{ from: 'direct' }, { from: 'direct' }]);
+  expect(sent()).toHaveLength(2);
+});
+
+it('ログアウトしたあと、同じタブで次の人がログインしたら送る', async () => {
   await load('/');
   await load('/login', { referrer: `${window.location.origin}/` });
-  await load('/', { referrer: 'https://sso.example.com/' });
-  expect(sent()).toMatchObject([{ from: 'direct' }]);
+  leave();
+  await load('/', { referrer: LOGIN });
+  expect(sent()).toMatchObject([{ from: 'direct' }, { from: 'direct' }]);
+});
+
+it('ログインしていなくても開ける画面から入り、アプリの中で移ったら、はじめのきっかけで送る', async () => {
+  await load('/usage-records', { referrer: 'https://portal.example.com/' });
+  use();
+  expect(sent()).toEqual([]);
+  move('/');
+  use();
+  expect(sent()).toMatchObject([{ from: 'link' }]);
   expect(sent()).toHaveLength(1);
 });
 
-it('送れなければ、次に読み込んだときに同じ ID で送り直す', async () => {
-  recordUsage.mockRejectedValueOnce(new Error('401'));
+it('送れなければ、1 分たってから使ったときか、次に読み込んだときに、同じ ID で送り直す', async () => {
+  recordUsage.mockRejectedValue(new Error('通信できない'));
   await load('/');
   await Promise.resolve();
-  await load('/login');
-  await load('/');
-  const [first, again] = sent();
+  use();
+  expect(sent()).toHaveLength(1);
+  vi.advanceTimersByTime(60_000);
+  use();
+  await Promise.resolve();
   expect(sent()).toHaveLength(2);
-  expect(again).toEqual(first);
+  recordUsage.mockResolvedValue(undefined);
+  await load('/', { type: 'reload' });
+  const [first, ...again] = sent();
+  expect(again).toEqual([first, first]);
+  vi.advanceTimersByTime(60_000);
+  use();
+  expect(sent()).toHaveLength(3);
 });
 
-it('端末に残せないブラウザーでも落ちず、タブに戻るたびには送らない', async () => {
-  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-    throw new DOMException('禁止', 'SecurityError');
-  });
-  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-    throw new DOMException('禁止', 'SecurityError');
-  });
-  await load('/');
-  show('hidden');
-  show('visible');
-  expect(sent()).toMatchObject([{ from: 'direct' }]);
-  expect(sent()).toHaveLength(1);
-});
-
-it('ログインの画面のまま離れ、翌日に戻ってログインしたら数える', async () => {
-  await load('/');
-  await load('/login', { referrer: `${window.location.origin}/` });
-  show('hidden');
-  vi.advanceTimersByTime(15 * 60 * 60 * 1000);
-  show('visible');
-  await load('/', { referrer: `${window.location.origin}/login` });
-  expect(sent()).toMatchObject([{ from: 'direct' }, { from: 'direct' }]);
-});
-
-it('ログインの画面を、翌日にブラウザーを起動し直して開いても、ログインしたら数える', async () => {
-  await load('/');
-  await load('/login', { referrer: `${window.location.origin}/` });
-  show('hidden');
-  vi.advanceTimersByTime(15 * 60 * 60 * 1000);
-  await load('/login', { type: 'reload' });
-  await load('/', { referrer: `${window.location.origin}/login` });
-  expect(sent()).toMatchObject([{ from: 'direct' }, { from: 'direct' }]);
-});
-
-it('メールから来てログインしないまま離れても、はじめのきっかけで数える', async () => {
-  await load(`/login?next=${encodeURIComponent('/notes/1?via=mail')}`);
-  show('hidden');
-  vi.advanceTimersByTime(AWAY_MS + 1);
-  show('visible');
-  await load('/notes/1?via=mail', { referrer: `${window.location.origin}/login` });
-  expect(sent()).toMatchObject([{ from: 'mail' }]);
-  expect(sent()).toHaveLength(1);
-});
-
-it('見えたままのタブで使い続けてから、ほかのタブを開いても、戻ってきたと数えない', async () => {
-  await load('/');
-  for (let i = 0; i < 4; i++) {
-    vi.advanceTimersByTime(AWAY_MS / 3);
-    document.dispatchEvent(new Event('scroll'));
+it('端末に残せないブラウザーでも落ちず、ページの中だけで覚える', async () => {
+  for (const method of ['getItem', 'setItem', 'removeItem'] as const) {
+    vi.spyOn(Storage.prototype, method).mockImplementation(() => {
+      throw new DOMException('禁止', 'SecurityError');
+    });
   }
-  await load('/notes/1', { referrer: `${window.location.origin}/` });
-  expect(sent()).toHaveLength(1);
+  await load('/usage-records');
+  move('/');
+  use();
+  expect(sent()).toMatchObject([{ from: 'direct' }]);
 });
 
-it('見えたままのタブでも、30 分より長く離れてから操作したら数える', async () => {
-  await load('/');
-  vi.advanceTimersByTime(AWAY_MS + 1);
-  document.dispatchEvent(new Event('pointermove'));
-  document.dispatchEvent(new Event('pointermove'));
-  expect(sent()).toMatchObject([{ from: 'direct' }, { from: 'direct' }]);
-  expect(sent()).toHaveLength(2);
-});
-
-it('ブラウザーが先読みしただけの画面は数えず、見せたときに数える', async () => {
+it('ブラウザーが先読みしただけの画面は数えず、見せたときに送る', async () => {
   Object.defineProperty(document, 'prerendering', { value: true, configurable: true });
   try {
     await load('/notes/1?via=mail');
-    document.dispatchEvent(new Event('visibilitychange'));
+    show('visible');
+    use();
     expect(sent()).toEqual([]);
-    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
     document.dispatchEvent(new Event('prerenderingchange'));
     expect(sent()).toMatchObject([{ from: 'mail' }]);
   } finally {
     Reflect.deleteProperty(document, 'prerendering');
   }
-});
-
-it('ログアウトしたら、同じ端末で続けてログインした次の人も数える', async () => {
-  const { forgetVisits } = await load('/');
-  forgetVisits();
-  show('hidden');
-  await load('/login', { referrer: `${window.location.origin}/` });
-  await load('/', { referrer: `${window.location.origin}/login` });
-  expect(sent()).toMatchObject([{ from: 'direct' }, { from: 'direct' }]);
 });

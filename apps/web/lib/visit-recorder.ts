@@ -1,17 +1,23 @@
 import { ACTIVITY } from './attention';
 import { renameHere } from './pending-move';
 import { newUsageId, sendUsage, type UsageEvent } from './usage-recorder';
-import { type VisitSource, visitOnLoad, visitOnReturn, withoutMailMark } from './visit';
+import { AWAY_MS, isLogin, type VisitSource, visitOnLoad, withoutMailMark } from './visit';
 import { WITHOUT_LOGIN } from './without-login';
 
 type Visit = Extract<UsageEvent, { kind: 'visit' }>;
 
-/** 最後に見ていた時刻。どのタブで見ていても 1 つ */
-const LAST_SEEN_KEY = 'knowledge:last-seen';
-/** まだ送れていない、開いたこと。ログインしてから送る。このタブだけのもので、開いたと数えなかったなら null */
-const WAITING_KEY = 'knowledge:visit';
+/** ログインの画面をはさんでページを読み込み直しても、はじめのきっかけで送れるように、まだ送れていない visit をタブに残す鍵 */
+const HELD_KEY = 'knowledge:visit';
+/** 送れなかったあと、次に送ってみるまでの間隔 */
+const RETRY_MS = 60_000;
 
-/** ブラウザーの設定で保存を禁じていると、読むだけで例外になる。そのときは何も残っていないものとする */
+/** まだ送れていない visit。ログインの前か、通信に失敗したもの */
+let held: Visit | null = null;
+let triedAt = Number.NEGATIVE_INFINITY;
+/** このタブで最後に操作した時刻 */
+let activeAt = 0;
+
+/** ブラウザーの設定で保存を禁じていると、読むだけで例外になる。そのときはページの中だけで覚える */
 function stored<T>(use: () => T): T | null {
   try {
     return use();
@@ -20,91 +26,54 @@ function stored<T>(use: () => T): T | null {
   }
 }
 
-/** このタブで最後に見ていた時刻。端末に残せないブラウザーで、タブに戻るたびに数えないために使う */
-let seenInTab: number | null = null;
-/** ログアウトした。次の人を前の人の続きとみなさないよう、このページではもう何も残さない */
-let forgotten = false;
-
-function lastSeen(): number | null {
-  const at = stored(() => localStorage.getItem(LAST_SEEN_KEY));
-  return at === null ? seenInTab : Number(at);
+/** 先に残したものがあれば、はじめのきっかけを残す */
+function hold(visit: Visit): void {
+  held ??= visit;
+  stored(() => sessionStorage.setItem(HELD_KEY, JSON.stringify(held)));
 }
 
-function seenNow(): void {
-  if (forgotten) return;
-  seenInTab = Date.now();
-  stored(() => localStorage.setItem(LAST_SEEN_KEY, String(seenInTab)));
-}
+const visitFrom = (from: VisitSource): Visit => ({ id: newUsageId(), kind: 'visit', from });
 
-/** 送れずに残っている、開いたこと。残っていなければ undefined */
-function waiting(): Visit | null | undefined {
-  const text = stored(() => sessionStorage.getItem(WAITING_KEY));
-  return text === null ? undefined : JSON.parse(text);
-}
-
-const wait = (visit: Visit | null) =>
-  stored(() => sessionStorage.setItem(WAITING_KEY, JSON.stringify(visit)));
-
-const visitFrom = (from: VisitSource | null): Visit | null =>
-  from && { id: newUsageId(), kind: 'visit', from };
-
-/**
- * 開いたことを送る。ログインしていなくても開ける画面ではまだ送れないので、残してログインのあとに送る。
- * SSO から戻ったときに、ほかのサイトから来たと数え直さないよう、数えなかったこと（null）も残す
- */
-function record(visit: Visit | null): void {
-  if (WITHOUT_LOGIN.includes(window.location.pathname)) {
-    wait(visit);
-    return;
-  }
-  stored(() => sessionStorage.removeItem(WAITING_KEY));
-  // ログインが切れていたら、ログインし直したあとの読み込みで送り直す。同じ ID なので、届いていても 1 件のまま
-  if (visit !== null) sendUsage(visit, () => void wait(visit));
+/** 残っているものを送る。ログインしていなくても開ける画面では、まだだれか分からないので送らない */
+function sendHeld(now: number): void {
+  if (held === null || now - triedAt < RETRY_MS) return;
+  if (WITHOUT_LOGIN.includes(window.location.pathname)) return;
+  const visit = held;
+  held = null;
+  triedAt = now;
+  stored(() => sessionStorage.removeItem(HELD_KEY));
+  // 同じ ID で送り直すので、応答だけが届かなかったときも 1 件のまま
+  sendUsage(visit, () => hold(visit));
 }
 
 function loaded(): void {
   const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
-  const now = Date.now();
-  const kept = waiting();
-  const from =
-    kept === null
-      ? visitOnReturn(lastSeen(), now)
-      : visitOnLoad({
-          url: new URL(window.location.href),
-          referrer: document.referrer,
-          type: navigation?.type ?? 'navigate',
-          lastSeen: lastSeen(),
-          now,
-        });
-  record(kept ?? visitFrom(from));
-  seenNow();
+  held = JSON.parse(stored(() => sessionStorage.getItem(HELD_KEY)) ?? 'null');
+  const from = visitOnLoad({
+    url: new URL(window.location.href),
+    referrer: document.referrer,
+    type: navigation?.type ?? 'navigate',
+  });
+  if (from !== null) hold(visitFrom(from));
+  activeAt = Date.now();
+  sendHeld(activeAt);
 }
 
-/** 画面の前に人がいる。しばらく離れていたなら、開いたと数える。送れずに残っているものがあれば、はじめのきっかけのままにする */
-function present(): void {
-  const visit = visitFrom(visitOnReturn(lastSeen(), Date.now()));
-  if (visit !== null) record(waiting() ?? visit);
-  seenNow();
-}
-
-/** 操作のたびに端末へ書かないための間隔 */
-const ACTIVITY_EVERY_MS = 60_000;
-
-/** 見えたままのタブでの操作。最後に見ていた時刻が古いままだと、続けて使っている人がほかのタブを開いたときに、戻ってきたと数えてしまう */
+/** このタブを使った。通信が戻ったときと、ログインしていなくても開ける画面から移ったときに、残っているものもここで送る */
 function active(): void {
-  if (seenInTab === null || Math.abs(Date.now() - seenInTab) >= ACTIVITY_EVERY_MS) present();
+  const now = Date.now();
+  if (now - activeAt > AWAY_MS) hold(visitFrom('direct'));
+  activeAt = now;
+  sendHeld(now);
 }
 
 function visibilityChanged(): void {
-  if (document.visibilityState === 'visible') present();
-  else seenNow();
+  if (document.visibilityState === 'visible') active();
 }
 
-/** ログアウトしたときに、次の人を前の人の続きとみなさないよう、この端末の記録を消す */
-export function forgetVisits(): void {
-  forgotten = true;
-  stored(() => localStorage.removeItem(LAST_SEEN_KEY));
-  stored(() => sessionStorage.removeItem(WAITING_KEY));
+/** ログインの画面を離れる。SSO のサイトから戻ったときに、ほかのサイトのリンクで来たと取り違えないよう、先に残しておく */
+function leaving(): void {
+  if (isLogin(window.location.pathname)) hold(visitFrom('direct'));
 }
 
 /**
@@ -124,6 +93,7 @@ export function recordVisits(): () => void {
     loaded();
     timer = setTimeout(unmark);
     document.addEventListener('visibilitychange', visibilityChanged);
+    window.addEventListener('pagehide', leaving);
     for (const type of ACTIVITY) document.addEventListener(type, active, options);
   };
   // ブラウザーが先読みして描いただけの画面は、開いたことにならない。見せたときに数える
@@ -136,6 +106,7 @@ export function recordVisits(): () => void {
     clearTimeout(timer);
     document.removeEventListener('prerenderingchange', start);
     document.removeEventListener('visibilitychange', visibilityChanged);
+    window.removeEventListener('pagehide', leaving);
     for (const type of ACTIVITY) document.removeEventListener(type, active, options);
   };
 }

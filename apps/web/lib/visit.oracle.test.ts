@@ -1,80 +1,69 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { AWAY_MS, keepMailMark, visitOnLoad, visitOnReturn, withoutMailMark } from './visit';
+import { keepMailMark, visitOnLoad, withoutMailMark } from './visit';
 
 const ORIGIN = 'https://knowledge.example.com';
-const NOW = 1_800_000_000_000;
 
 const pages = [
-  { path: '/', mail: false },
-  { path: '/?via=mail', mail: true },
-  { path: '/?via=chat', mail: false },
-  { path: '/notes/1?comment=c-1&via=mail', mail: true },
-  { path: '/settings?via=mail#notification-mails', mail: true },
+  { path: '/', mark: null },
+  { path: '/?via=mail', mark: 'url' },
+  { path: '/?via=chat', mark: null },
+  { path: '/notes/1?comment=c-1&via=mail', mark: 'url' },
+  { path: '/settings?via=mail#notification-mails', mark: 'url' },
   // ログインが切れていて、ログインの画面へ移された
-  { path: `/login?next=${encodeURIComponent('/notes/1?via=mail')}`, mail: true },
-  { path: `/login?next=${encodeURIComponent('/notes/1')}`, mail: false },
-  { path: '/login?next=http%3A%2F%2F%5B', mail: false },
+  { path: `/login?next=${encodeURIComponent('/notes/1?via=mail')}`, mark: 'next' },
+  { path: `/login?next=${encodeURIComponent('/notes/1')}`, mark: null },
+  { path: '/login?next=http%3A%2F%2F%5B', mark: null },
+  { path: '/login/link', mark: null },
 ];
 const referrers = [
-  { referrer: '', outside: false, inside: false },
-  { referrer: `${ORIGIN}/login`, outside: false, inside: true },
-  { referrer: 'https://portal.example.com/', outside: true, inside: false },
+  { referrer: '', from: 'なし' },
+  { referrer: `${ORIGIN}/`, from: '中' },
+  { referrer: `${ORIGIN}/login?next=%2F`, from: 'ログイン' },
+  { referrer: 'https://portal.example.com/', from: '外' },
+  { referrer: 'https://portal.example.com/login', from: '外' },
   // 別のポートは別のサイト
-  { referrer: 'https://knowledge.example.com:8443/', outside: true, inside: false },
+  { referrer: 'https://knowledge.example.com:8443/', from: '外' },
 ];
 const types = ['navigate', 'prerender', 'reload', 'back_forward'];
-const gaps = [
-  { lastSeen: null, away: true },
-  { lastSeen: NOW, away: false },
-  { lastSeen: NOW - AWAY_MS, away: false },
-  { lastSeen: NOW - AWAY_MS - 1, away: true },
-  // 端末の時計を戻した
-  { lastSeen: NOW + AWAY_MS + 1, away: true },
-];
-
-const histories = pages.flatMap((page) =>
-  referrers.flatMap((from) =>
-    types.flatMap((type) => gaps.map((gap) => ({ ...page, ...from, type, ...gap }))),
-  ),
-);
 
 oracleProperty({
   id: 'visit-source',
   owns: ['lib/visit.ts'],
   law: {
     statement:
-      '新しく開いたページは、通知のメールの印があればメール（このサービスの中のリンクから開いたときは除く）、なければほかのサイトから来たときはリンクとして数える。どちらでもなければ、30 分より長く離れていたときだけ、自分で開いたとして数える。読み込み直しと履歴の移動では、前に開いたときの手掛かりを使わない。印だけを URL から外し、ほかの条件と節は残す。ログインのあとに戻る先には、印のあるときだけ印を残す。',
+      '新しく開いたページは、通知のメールの印があればメール、ほかのサイトから来たならリンク、どこから来たか分からなければ自分で開いたとする。このサービスの中から開いたなら数えず、ログインの前後だけは自分で開いたとする。中のリンクの URL に付いた印はメールとみなさない。読み込み直しと履歴の移動では、前に開いたときの手掛かりを使わない。印だけを URL から外し、ほかの条件と節は残す。ログインのあとに戻る先には、印のあるときだけ印を残す。',
     authority:
       '依頼「通知メールからアクセスされた数と、自らブラウザで開いてみた人の数もわかるようにしたい」',
-    limits: 'どこから来たかを伝えないアプリのリンクは、自分で開いたものと区別できない。',
+    limits:
+      'どこから来たかを伝えないアプリのリンクは、自分で開いたものと区別できない。画面が動き出す前にログインの画面へ移った遅い端末では、ほかのサイトのリンクも自分で開いたものになる。',
   },
-  histories,
-  label: (h) => `${h.path} ← ${h.referrer || '（なし）'} ${h.type} ${h.lastSeen}`,
-  model: ({ mail, outside, inside, type, away, path }) => {
-    const fresh = type === 'navigate' || type === 'prerender';
-    const onReturn = away ? 'direct' : null;
+  histories: pages.flatMap((page) =>
+    referrers.flatMap((from) => types.map((type) => ({ ...page, ...from, type }))),
+  ),
+  label: (h) => `${h.path} ← ${h.referrer || '（なし）'} ${h.type}`,
+  model: ({ mark, from, type, path }) => {
+    const again = type === 'reload' || type === 'back_forward';
+    const aroundLogin = from === 'ログイン' || path.startsWith('/login');
+    const inside = from === '中' || from === 'ログイン';
+    const fresh = {
+      メール: 'mail',
+      中: aroundLogin ? 'direct' : null,
+      外: 'link',
+      なし: 'direct',
+    };
+    const reason = mark === 'next' || (mark === 'url' && !inside) ? 'メール' : inside ? '中' : from;
     return {
-      load:
-        fresh && mail && (!inside || path.startsWith('/login'))
-          ? 'mail'
-          : fresh && outside
-            ? 'link'
-            : onReturn,
-      onReturn,
-      clean:
-        mail && !path.startsWith('/login')
-          ? path.replace('?via=mail', '').replace('&via=mail', '')
-          : null,
+      load: again ? 'direct' : fresh[reason as keyof typeof fresh],
+      clean: mark === 'url' ? path.replace('?via=mail', '').replace('&via=mail', '') : null,
       kept: path.split('#')[0],
     };
   },
-  driver: ({ path, referrer, type, lastSeen }, observe) => {
+  driver: ({ path, referrer, type }, observe) => {
     let result: unknown;
     try {
       const url = new URL(path, ORIGIN);
       result = {
-        load: visitOnLoad({ url, referrer, type, lastSeen, now: NOW }),
-        onReturn: visitOnReturn(lastSeen, NOW),
+        load: visitOnLoad({ url, referrer, type }),
         clean: withoutMailMark(url),
         // 印を外した戻り先に付け直すと、元の戻り先になる
         kept: keepMailMark(
@@ -91,7 +80,7 @@ oracleProperty({
   calibrations: [
     {
       name: 'メールを自分で開いたものに数える',
-      history: { enumerated: gaps.length * types.length * referrers.length },
+      history: { enumerated: types.length * referrers.length },
       law: 'source',
       corrupt: (trace) =>
         trace.map(({ checkpoint, value }) => ({
