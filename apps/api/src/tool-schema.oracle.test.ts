@@ -7,6 +7,8 @@ type Case = [full: Shape, input: Shape, output: Shape];
 
 const same = (shape: Shape): Case => [shape, shape, shape];
 const SAFE = 9007199254740991;
+const START = { type: 'integer', minimum: 0 };
+const END = { type: 'integer', exclusiveMinimum: 0 };
 /** 1 つの項目の形 */
 const leaves: Record<string, Case> = {
   日時: [
@@ -28,6 +30,18 @@ const leaves: Record<string, Case> = {
   ],
   選択肢: same({ type: 'string', enum: ['pattern', '$schema'], default: 'pattern' }),
   null: same({ type: 'null' }),
+  決まった長さの並び: [
+    { type: 'array', prefixItems: [START, END], items: false, minItems: 2, maxItems: 2 },
+    {
+      type: 'array',
+      prefixItems: [START, END],
+      items: { anyOf: [START, END] },
+      minItems: 2,
+      maxItems: 2,
+    },
+    { type: 'array', prefixItems: [START, END], items: false, minItems: 2, maxItems: 2 },
+  ],
+  続きのある並び: same({ type: 'array', prefixItems: [START], items: END, minItems: 1 }),
 };
 const each = (part: Case, wrap: (shape: Shape) => Shape): Case => [
   wrap(part[0]),
@@ -62,8 +76,9 @@ oracleProperty({
   owns: ['src/tool-schema.ts#compactSchema'],
   law: {
     statement:
-      'ツールの形から除くのは、ほかの所で分かることのくり返しだけで、項目の名前・型・必須・選択肢・自分で決めた範囲と正規表現はすべて残る。',
-    authority: '#562',
+      'ツールの形から除くのは、ほかの所で分かることのくり返しだけで、項目の名前・型・必須・選択肢・自分で決めた範囲と正規表現はすべて残る。引数の長さの決まった並びでは、続きを断る印（items: false）だけを、受け付ける値を変えずに、どの位置かを問わない要素の形に言い換える。',
+    authority:
+      '#562。言い換えは VS Code 1.129.1 の Copilot の normalizeToolSchema（配列に items を求める）',
     limits: '入れ物を 2 段まで重ねる。',
   },
   histories: Object.keys(leaves).flatMap((leaf) =>
