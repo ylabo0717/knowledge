@@ -45,6 +45,7 @@ import {
   listNotes,
   listTrash,
   muteNote,
+  mutesNote,
   type Note,
   type NoteCursor,
   type NoteDraft,
@@ -165,7 +166,7 @@ export async function readerStateOf(
   const [likes, bookmarked, muted, successor] = await Promise.all([
     deps.likes.count(note.id, viewer.userId),
     deps.bookmarks.has(viewer.userId, note.id),
-    deps.follows.mutesNote(viewer.userId, note.id),
+    mutesNote(deps, viewer.userId, note.id),
     findSuccessor(deps, viewer, note),
   ]);
   return { likes, bookmarked, muted, successor };

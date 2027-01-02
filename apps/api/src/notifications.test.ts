@@ -275,9 +275,20 @@ function setup() {
     return { decide };
   };
 
+  /** from の人のノートを、利用を終了したときと同じく to の人に引き継ぐ。確かめるために、そのあと from の人をまた使えるようにする */
+  const transfer = async (fromId: string, toId: string) => {
+    const audit = { actorId: null, targetId: fromId, at: now, detail: '' };
+    await users.setDisabled(fromId, true, { ...audit, action: 'user.disabled' });
+    const action = 'user.notes_transferred';
+    const moved = { fromId, toId, audit: { ...audit, action }, detail: () => '' } as const;
+    expect(await notes.transferNotes(moved)).toBe(1);
+    await users.setDisabled(fromId, false, { ...audit, action: 'user.enabled' });
+  };
+
   return {
     app,
     user,
+    transfer,
     suggest,
     send,
     trash,
@@ -949,6 +960,30 @@ describe('ミュートしているノートの通知', () => {
     await f.mute('DELETE');
     // 見たことにしたところより新しい、ミュートしていた通知は、まだ見ていないまま戻る
     expect(await s.unseen(f.alice.auth)).toBe(3);
+  });
+
+  it('読者のときにミュートしたノートを引き継ぐと、ミュートしていない自分のノートとして通知が届く。手放すとまたミュートに戻る', async () => {
+    const s = setup();
+    const [alice, carol, dave] = [s.user('alice'), s.user('carol'), s.user('dave')];
+    const bob = s.user('bob');
+    const id = await s.publish(bob.auth, '手順');
+    await s.json(await s.send('PUT', `/notes/${id}/mute`, alice.auth));
+    const state = async () => ({
+      unseen: await s.unseen(alice.auth),
+      notes: (await s.list(alice.auth)).items.map(({ note }) => note),
+      muted: (await s.json(await s.send('GET', `/notes/${id}`, alice.auth))).muted,
+      mutes: (await s.json(await s.send('GET', '/me/follows', alice.auth))).mutedNotes,
+    });
+
+    await s.transfer(bob.id, alice.id);
+    const commentId = await s.comment(carol.auth, id, '確認してください');
+    const to = { recipientId: alice.id, actorId: carol.id };
+    await s.notify({ ...to, kind: 'comment', noteId: id, commentId });
+    const shown = { unseen: 1, notes: [{ id, title: '手順' }], muted: false, mutes: [] };
+    expect(await state()).toEqual(shown);
+
+    await s.transfer(alice.id, dave.id);
+    expect(await state()).toMatchObject({ unseen: 0, notes: [], muted: true, mutes: [{ id }] });
   });
 
   it('フォローしている人の新着も、ミュートしているノートだけを数えない', async () => {

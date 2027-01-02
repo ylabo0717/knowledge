@@ -32,8 +32,10 @@ function toOriginOutput(origin: SuggestionOrigin): z.input<typeof editSuggestion
   switch (origin.kind) {
     case 'token':
       return { kind: 'token', tokenName: origin.tokenName, baseVersion: origin.baseVersion };
-    case 'reader':
-      return { kind: 'reader', displayName: origin.displayName, revision: origin.revision };
+    case 'reader': {
+      const { kind, displayName, disabled, revision } = origin;
+      return { kind, displayName, disabled, revision };
+    }
     case 'review':
       return { kind: 'review', agent: origin.agent, baseVersion: origin.baseVersion };
   }
