@@ -22,9 +22,10 @@ If a photo is sideways, select **Rotate 90° right**. To undo a mistake, select 
 Only the image you edited changes. If you hid something, check these places too.
 
 - Readers see the original image until you publish the note again.
-- If the same image or a link to it remains in the note, the editor shows how many there are. Select **Next original image** to check them one by one. The count disappears when you reopen the editor, so check first.
+- If the same image or a link to it remains in the note, the editor shows how many there are, including paths in code. Select **Next original image** to check them one by one. The count disappears when you reopen the editor, so check first.
 - Past versions and other notes keep the original image.
 
 ## Troubleshooting
 
-- If you don't see **Edit image**, check the image format. You can edit PNG, JPEG, and WebP images, but not GIFs or animated PNG and WebP images.
+- If you don't see **Edit image**, check the image format. You can edit PNG, JPEG, and WebP images.
+- Animated PNG and WebP images have an **Edit image** button, but they can't be edited because editing would remove the animation.
