@@ -1,5 +1,13 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
-import { askReview, type FollowedReview, followReview, handOver, reviewOutcome } from './ai-review';
+import {
+  askReview,
+  type FollowedReview,
+  followReview,
+  handOver,
+  isUndelivered,
+  retryTarget,
+  reviewOutcome,
+} from './ai-review';
 import type { Review } from './api';
 
 const TEXT = '鍵を用意する。\n鍵を回す。';
@@ -118,6 +126,70 @@ oracleProperty({
           },
         },
       ],
+    },
+  ],
+});
+
+const BODIES = {
+  同じ: TEXT,
+  前に足した: `はじめに。${TEXT}`,
+  途中まで短い: TEXT.slice(0, 10),
+  範囲より短い: '鍵',
+} as const;
+type BodyName = keyof typeof BODIES;
+const SCOPES = { 全文: null, 選んだ所: { start: 8, end: 13 }, ほかの所: { start: 0, end: 7 } };
+type ScopeName = keyof typeof SCOPES;
+
+oracleProperty({
+  id: 'ai-review-retry',
+  owns: ['lib/ai-review.ts#retryTarget', 'lib/ai-review.ts#askReview'],
+  law: {
+    statement:
+      '失敗した依頼をやり直すと、頼んだときと同じ範囲だけを頼む。その範囲に文がなくなっていれば頼まない。選んだ文の依頼が、全文の依頼に替わることはない。',
+    authority: '#207「選択が外れても全文に切り替えない」',
+    limits: '見せてから頼むまでに本文が変わる場合は、ai-review-ask が調べる。',
+  },
+  histories: (Object.keys(SCOPES) as ScopeName[]).flatMap((scope) =>
+    [true, false].flatMap((known) =>
+      (Object.keys(BODIES) as BodyName[]).map((body) => ({ scope, known, body })),
+    ),
+  ),
+  label: ({ scope, known, body }) =>
+    `${scope}・選んだ文を${known ? '覚えている' : '覚えていない'}・${body}`,
+  model: ({ scope, known, body }) => {
+    const range = SCOPES[scope];
+    if (range === null) return { 見せる文: '全文', 頼んだ範囲: [null] };
+    const now = BODIES[body].slice(range.start, range.end);
+    const remembered = known && scope === '選んだ所';
+    const shown = remembered ? PICKED.text : now;
+    const same = shown === now && now !== '';
+    return { 見せる文: shown, 頼んだ範囲: same ? [range] : [] };
+  },
+  driver: async ({ scope, known, body }, observe) => {
+    const 頼んだ範囲: unknown[] = [];
+    try {
+      const text = BODIES[body];
+      const target = retryTarget(SCOPES[scope], known ? PICKED : null, text);
+      await askReview({
+        target,
+        save: async () => true,
+        wanted: () => true,
+        draft: () => ({ version: 3, text }),
+        start: async (_, range) => 頼んだ範囲.push(range),
+        cancel: async () => {},
+      });
+      observe('結果', { 見せる文: target === null ? '全文' : target.text, 頼んだ範囲 });
+    } catch (error) {
+      observe('結果', String(error));
+    }
+  },
+  check: (_, trace, expected) => differs('結果', 'やり直す範囲', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '選んだ文の依頼を、全文でやり直す',
+      history: { enumerated: '選んだ所・選んだ文を覚えていない・同じ' },
+      law: 'やり直す範囲',
+      corrupt: () => [{ checkpoint: '結果', value: { 見せる文: '全文', 頼んだ範囲: [null] } }],
     },
   ],
 });
@@ -333,6 +405,39 @@ oracleProperty({
       history: { enumerated: '失敗・知らせる・わけ なし' },
       law: '出す結果',
       corrupt: () => [{ checkpoint: '結果', value: { kind: 'done', suggested: 0, refused: 0 } }],
+    },
+  ],
+});
+
+oracleProperty({
+  id: 'ai-review-undelivered',
+  owns: ['lib/ai-review.ts#isUndelivered'],
+  law: {
+    statement:
+      '応答が届かなかった依頼は、頼む前に知らなかった、動いている依頼だけ。前から動いていたものと、済んだものは取り消さない。',
+    authority: 'CLAUDE.md「応答だけが届かずに送り直す」',
+    limits:
+      '同じ人がほかの画面で同時に頼んだ場合は見分けない。頼み直すと前の依頼は終わるので、残るのはどちらか 1 つ。',
+  },
+  histories: (Object.keys(STATES) as StateName[]).flatMap((state) =>
+    [null, 'a', 'b'].map((known) => ({ state, known })),
+  ),
+  label: ({ state, known }) => `${state}・知っていたのは ${known ?? 'なし'}`,
+  model: ({ state, known }) => state === '動いている' && known !== 'a',
+  driver: ({ state, known }, observe) => {
+    try {
+      observe('結果', isUndelivered(review('a', state), known));
+    } catch (error) {
+      observe('結果', String(error));
+    }
+  },
+  check: (_, trace, expected) => differs('結果', '取り消すか', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '前から動いている依頼を取り消す',
+      history: { enumerated: '動いている・知っていたのは a' },
+      law: '取り消すか',
+      corrupt: () => [{ checkpoint: '結果', value: true }],
     },
   ],
 });

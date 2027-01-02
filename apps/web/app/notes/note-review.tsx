@@ -22,8 +22,10 @@ import {
   type FollowedReview,
   followReview,
   handOver,
+  isUndelivered,
   type PickedText,
   type ReviewOutcome,
+  retryTarget,
   reviewOutcome,
 } from '../../lib/ai-review';
 import { askExtension, type ReviewTrouble } from '../../lib/ai-review-bridge';
@@ -84,7 +86,7 @@ export function useNoteReview({
   const installed = useExtension();
   const note = createdNote(state);
   const noteId = note?.id;
-  const { followed, outcome, take, reread, setTrouble } = useLatestReview(
+  const { followed, outcome, take, reread, lost, setTrouble } = useLatestReview(
     installed ? noteId : undefined,
     writer,
   );
@@ -95,46 +97,79 @@ export function useNoteReview({
   const [request, setRequest] = useState<Request>({ focus: [], instruction: '', agent: null });
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<{ message: string; loginRequired?: boolean } | null>(null);
-  /** 何回目の依頼か。閉じると進め、待っている依頼をやめる */
-  const attempt = useRef(0);
+  /** 応答を待っている依頼の目印。閉じると null にし、待っている依頼をやめる */
+  const waiting = useRef<symbol | null>(null);
   const { kind } = state.status;
-  const stopped = disabled || kind === 'error' || kind === 'conflict';
+  const stopped = disabled || kind === 'conflict';
+  useEffect(() => {
+    if (!stopped) return;
+    // 食い違いなどのわけが見えるように閉じる。待っている依頼は、見えないまま進めずにやめる
+    if (waiting.current !== null) setFailure({ message: t('unsaved') });
+    waiting.current = null;
+    setSending(false);
+    setOpen(null);
+  }, [stopped, t]);
+  const draftText = () => bodyState(session.body)?.doc.toString() ?? session.state.draft.markdown;
+  /** ボタンから頼む対象。失敗した依頼があれば、そのやり直しにする */
+  const fromButton = () =>
+    followed && outcome?.kind === 'failed'
+      ? retryTarget(followed.review.scope, target, draftText())
+      : null;
   // 見ている間に終わったら、失敗なら頼み直せる画面に替え、ほかは閉じて本文に戻す
-  if (open !== null && stopped) setOpen(null);
-  else if (open === 'progress' && !running) setOpen(outcome?.kind === 'failed' ? 'form' : null);
+  if (open === 'progress' && !running) {
+    setTarget(fromButton());
+    if (outcome?.kind === 'failed') setOpen('form');
+    else {
+      setOpen(null);
+      setFailure(null);
+    }
+  }
 
   const close = () => {
-    attempt.current += 1;
+    waiting.current = null;
     setSending(false);
+    setFailure(null);
     setOpen(null);
   };
   const show = (picked: PickedText | null) => {
     session.fire({ type: 'saveNow' });
     setFailure(null);
-    setTarget(picked);
+    // 進み具合を見るだけなら、頼んだ対象を残す
+    if (!running) setTarget(picked);
     setOpen(running ? 'progress' : 'form');
   };
 
+  const whyNot = (error: unknown) =>
+    requestFailure(error, t('unsettled'), (refusal) => {
+      const code = REFUSED.find((known) => known === refusal.code);
+      return code ? t(`refused.${code}`) : errorText(refusal);
+    });
   const cancel = (id: string, reviewId: string) =>
     safe(browserApi.reviews.cancel({ id, reviewId }, { context: { writer } }));
 
   const send = async (agent: Review['agent']) => {
     if (noteId === undefined) return;
-    attempt.current += 1;
-    const mine = attempt.current;
+    const mine = Symbol();
+    waiting.current = mine;
+    lost.current = null;
+    const known = followed?.review.id ?? null;
+    /** 依頼できたかどうかが分からないので、受け付けられていれば取り消す */
+    const lose = () => {
+      lost.current = { known };
+      return reread();
+    };
     setSending(true);
     setFailure(null);
     const asked = await askReview({
       target,
       save: () => settlePendingSaves(noteId),
-      wanted: () => attempt.current === mine,
+      wanted: () => waiting.current === mine,
       draft: () => {
-        const { state, body } = session;
+        const { state } = session;
         if (state.note.id === null || state.status.kind !== 'idle' || waitingToSave(state)) {
           return null;
         }
-        const text = bodyState(body)?.doc.toString() ?? state.draft.markdown;
-        return { version: state.note.version, text };
+        return { version: state.note.version, text: draftText() };
       },
       start: (version, scope) =>
         safe(
@@ -152,9 +187,13 @@ export function useNoteReview({
             { context: { writer } },
           ),
         ),
-      cancel: async ({ data }) => data && cancel(noteId, data.review.id),
+      cancel: async ({ data, error }) => {
+        if (data) await cancel(noteId, data.review.id);
+        else if (whyNot(error).unknown) await lose();
+      },
     });
     if (asked === null) return;
+    waiting.current = null;
     setSending(false);
     if (typeof asked === 'string') {
       setFailure({ message: t(asked) });
@@ -168,12 +207,9 @@ export function useNoteReview({
         setFailure({ message: t('changed') });
         return;
       }
-      setFailure(
-        requestFailure(error, t('unsettled'), (refusal) => {
-          const code = REFUSED.find((known) => known === refusal.code);
-          return code ? t(`refused.${code}`) : errorText(refusal);
-        }),
-      );
+      const why = whyNot(error);
+      setFailure(why);
+      if (why.unknown) void lose();
       return;
     }
     const { review, secret } = started;
@@ -191,9 +227,9 @@ export function useNoteReview({
     if (noteId === undefined) return;
     setSending(true);
     setFailure(null);
-    // 取り消しが届かなくても、PC の AI は止める
-    void askExtension({ type: 'stop', reviewId });
     const { error, data } = await cancel(noteId, reviewId);
+    // 先に止めると、止めたことが失敗として届くことがある。取り消しが届かなくても、PC の AI は止める
+    void askExtension({ type: 'stop', reviewId });
     setSending(false);
     if (data) take(data);
     else setFailure(requestFailure(error, t('stopFailed'), errorText));
@@ -223,8 +259,7 @@ export function useNoteReview({
         <Dialog
           open={open !== null}
           onOpenChange={(next) => {
-            // 失敗した依頼をやり直すときは、対象を変えない。選んだ文だけのつもりで、全文を頼ませないため
-            if (next) show(outcome?.kind === 'failed' ? target : null);
+            if (next) show(fromButton());
             else close();
           }}
         >
@@ -232,7 +267,7 @@ export function useNoteReview({
             className={`${actionButton} data-disabled:cursor-default data-disabled:opacity-60`}
             // 食い違いのわけを出して閉じたときに、フォーカスを失わない
             focusableWhenDisabled
-            disabled={disabled || kind === 'conflict'}
+            disabled={stopped}
           >
             <SparklesIcon />
             {t(running ? 'running' : 'title')}
@@ -285,6 +320,7 @@ export function useNoteReview({
           {outcome?.kind === 'done' && t('done', outcome)}
           {outcome?.kind === 'failed' && t('notDone')}
         </p>
+        {open === null && notice}
       </>
     ),
   };
@@ -478,10 +514,21 @@ function useLatestReview(id: string | undefined, writer: string) {
     const time = Date.now();
     setFollowed((now) => followReview(now, review, time));
   }, []);
+  /** 応答が届かなかった依頼があれば、それを頼む前に知っていた依頼 */
+  const lost = useRef<{ known: string | null } | null>(null);
   const reread = useCallback(async () => {
     if (id === undefined) return;
-    const { data } = await safe(browserApi.reviews.latest({ id }, { context: { writer } }));
-    if (data?.review) take(data.review);
+    const options = { context: { writer } };
+    const { data } = await safe(browserApi.reviews.latest({ id }, options));
+    if (!data) return;
+    const { review } = data;
+    if (!review) return;
+    if (lost.current === null || !isUndelivered(review, lost.current.known)) return take(review);
+    // 待っても結果は届かないので取り消す。届かなければ、次に読むときにもう一度取り消す
+    const canceled = await safe(browserApi.reviews.cancel({ id, reviewId: review.id }, options));
+    if (!canceled.data) return;
+    lost.current = null;
+    take(canceled.data);
   }, [id, writer, take]);
   useEffect(() => {
     void reread();
@@ -492,5 +539,5 @@ function useLatestReview(id: string | undefined, writer: string) {
     if (!running) return;
     return whileVisible(document, POLL_MS, () => void reread());
   }, [running, reread]);
-  return { followed, outcome, take, reread, setTrouble };
+  return { followed, outcome, take, reread, lost, setTrouble };
 }

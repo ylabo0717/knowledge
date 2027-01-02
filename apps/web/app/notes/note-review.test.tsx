@@ -295,3 +295,62 @@ it('離れている間に失敗した依頼は、開き直したときに知ら�
     '/settings/tokens#ai-review',
   );
 });
+
+it('選んだ文のレビューが、進み具合を見ている間に失敗しても、開き直したあとでも、全文に替えずにやり直せる', async () => {
+  const scope = { start: TEXT.lastIndexOf('鍵'), end: TEXT.length };
+  server = started({ agent: 'codex', focus: [], instruction: null, scope });
+  await openEditor();
+  await press('AI レビュー中…');
+  await shows('Codex CLI がレビューしています。');
+  end({ kind: 'failed', at: AT, failure: 'signed_out' });
+  await act(async () => window.dispatchEvent(new Event('focus')));
+  await shows('Codex CLI にログインしていません。');
+  expect(dialog()).toContain('レビューする文鍵をを回す。');
+  await press('キャンセル');
+  await openForm();
+  await press('レビューを依頼');
+  await until(() => api.reviews.start.mock.calls.length === 1, '頼む');
+  expect(api.reviews.start.mock.calls[0]?.[0].body.scope).toEqual(scope);
+});
+
+it('頼む前の保存で食い違ったら、閉じて食い違いを見せ、頼まなかったことも知らせる', async () => {
+  api.notes.update.mockRejectedValue(
+    new ORPCError('CONFLICT', {
+      defined: true,
+      status: 409,
+      data: { current: saved(5, 'ほかの画面で書いた文。') },
+    }),
+  );
+  await openEditor();
+  await openForm();
+  await act(async () => view().dispatch({ changes: { from: 0, insert: '前置き。' } }));
+  await press('レビューを依頼');
+  await shows('依頼しませんでした');
+  await until(() => dialog() === '', '閉じる');
+  expect(document.body.textContent).toContain('依頼しませんでした');
+  expect(api.reviews.start).not.toHaveBeenCalled();
+});
+
+it('保存できない間は頼まず、依頼の画面を開いたまま知らせる', async () => {
+  api.notes.update.mockRejectedValue(new TypeError('Failed to fetch'));
+  await openEditor();
+  await openForm();
+  await act(async () => view().dispatch({ changes: { from: 0, insert: '前置き。' } }));
+  await press('レビューを依頼');
+  await until(() => dialog().includes('依頼しませんでした'), '知らせる');
+  expect(api.reviews.start).not.toHaveBeenCalled();
+});
+
+it('頼んだ応答だけが届かなければ、受け付けられていた依頼を取り消し、レビュー中と出さない', async () => {
+  api.reviews.start.mockImplementationOnce(async ({ body }) => {
+    server = started(body);
+    throw new TypeError('Failed to fetch');
+  });
+  await openEditor();
+  await openForm();
+  await press('レビューを依頼');
+  await shows('依頼できたかどうかを確認できませんでした。');
+  await until(() => server?.state.kind === 'canceled', '取り消す');
+  expect(asks.some(({ type }) => type === 'review')).toBe(false);
+  expect(button('AI レビュー')).toBeDefined();
+});

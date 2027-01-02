@@ -36,7 +36,8 @@ export async function askReview<T>({
   if (!wanted()) return null;
   const now = saved ? draft() : null;
   if (now === null) return 'unsaved';
-  if (target !== null && now.text.slice(target.from, target.to) !== target.text) return 'moved';
+  if (target !== null && (!target.text || now.text.slice(target.from, target.to) !== target.text))
+    return 'moved';
   const asked = await start(now.version, target && { start: target.from, end: target.to });
   if (wanted()) return asked;
   await cancel(asked).catch(() => {});
@@ -59,6 +60,29 @@ export async function handOver({
   await cancel().catch(() => {});
   return answer.trouble;
 }
+
+/**
+ * 失敗した依頼をやり直すときの対象。頼んだときと同じ範囲にし、選んだ文だけのつもりで全文を頼ませない。
+ * 選んだときの文（picked）が分からなければ、いまその範囲にある文にする。見せてから頼むので、違っていれば選び直せる
+ */
+export function retryTarget(
+  scope: Review['scope'],
+  picked: PickedText | null,
+  text: string,
+): PickedText | null {
+  if (scope === null) return null;
+  const { start: from, end: to } = scope;
+  return picked?.from === from && picked.to === to
+    ? picked
+    : { from, to, text: text.slice(from, to) };
+}
+
+/**
+ * 応答が届かなかった依頼を、サーバーが受け付けていたか。受け付けていても秘密の値が届いていないので、だれも結果を届けない。
+ * known は、頼む前に知っていた依頼
+ */
+export const isUndelivered = ({ id, state }: Review, known: string | null): boolean =>
+  state.kind === 'running' && id !== known;
 
 /** いちばん新しい依頼と、その結果を知らせるか */
 export interface FollowedReview {
