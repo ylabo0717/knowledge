@@ -9,7 +9,7 @@ Select **Write** in the upper right corner.
 ![Editor showing the title, tags, body, Preview, and Publish settings](/manual/en/publish-write.png)
 
 1. Enter a title. Include words that describe the note so people can find it in search results.
-2. Select **Tags** to add keywords that group related notes together. Tags are optional.
+2. Select **Tags** to add keywords that group related notes together. You can also pick from tags you've used before. Tags are optional.
 3. Write the body of your note. Start a line with `## ` for a heading or `- ` for a bulleted list.
 4. Select **Preview** to see how the published note will look.
 5. When you're ready, select **Publish settings**.

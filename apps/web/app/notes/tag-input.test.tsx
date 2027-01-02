@@ -6,7 +6,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WithMessages } from '../../i18n/testing';
 
 const list = vi.hoisted(() => vi.fn<() => Promise<{ tags: { name: string }[] }>>());
-vi.mock('../../lib/api', () => ({ browserApi: { tags: { list } } }));
+const counts = vi.hoisted(() => vi.fn<() => Promise<{ tags: { name: string }[] }>>());
+vi.mock('../../lib/api', () => ({
+  browserApi: { tags: { list }, me: { notes: { counts } } },
+}));
 
 import { TagInput } from './tag-input';
 
@@ -20,6 +23,7 @@ const known = { tags: ['LLM', 'GitHub Copilot', '設計'].map((name) => ({ name 
 let root: Root;
 beforeEach(async () => {
   list.mockReset().mockResolvedValue(known);
+  counts.mockReset().mockResolvedValue({ tags: [] });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   root = createRoot(document.body.appendChild(document.createElement('div')));
   await act(async () =>
@@ -174,4 +178,74 @@ it('文字数はタグごとに確かめ、長すぎるタグは入力欄で直�
   await enter(field);
   expect(added()).toEqual(['設計', '運用', '手順', '鍵', 'あ']);
   expect(field.value).toBe('');
+});
+
+const suggested = () =>
+  [...document.querySelectorAll('ul[aria-label="自分がよく付けるタグ"] button')].map(
+    (button) => button.textContent,
+  );
+const suggestion = (tag: string) => {
+  const button = document.querySelector<HTMLElement>(`[aria-label="タグ「${tag}」を付ける"]`);
+  if (button === null) throw new Error(`候補「${tag}」がない`);
+  return button;
+};
+
+it('何も打たずに欄を開くと、自分が付けてきたタグのうち付けていないものを並べ、選ぶと付けて打つ欄に戻る。打っているあいだは出さない', async () => {
+  counts.mockResolvedValue({ tags: ['議事録', '設計', '週報'].map((name) => ({ name })) });
+  const field = await openField();
+  expect(suggested()).toEqual(['議事録', '週報']);
+  await type(field, '週');
+  expect(suggested()).toEqual([]);
+  await type(field, '');
+  // キーボードで候補へ移っても、欄は畳まない
+  await act(async () => suggestion('週報').focus());
+  expect(document.querySelector('input')).not.toBeNull();
+  await act(async () => suggestion('週報').click());
+  expect(added()).toEqual(['設計', '運用', '手順', '週報']);
+  expect(suggested()).toEqual(['議事録']);
+  expect(document.activeElement).toBe(field);
+  // ダブルクリックの 2 回目は、詰まった次の候補に当たっても付けない
+  await act(async () =>
+    suggestion('議事録').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 })),
+  );
+  expect(suggested()).toEqual(['議事録']);
+  await act(async () => suggestion('議事録').focus());
+  await act(async () => suggestion('議事録').blur());
+  expect(document.querySelector('input')).toBeNull();
+});
+
+it('上限まで付いたあと、付けられなかった語を消しても候補を出さない', async () => {
+  counts.mockResolvedValue({ tags: [{ name: '議事録' }] });
+  const field = await openField();
+  const names = Array.from({ length: 14 }, (_, i) => `t${i}`);
+  await type(field, `${names.join(',')},`);
+  const full = ['設計', '運用', '手順', ...names.slice(0, 13)];
+  expect(added()).toEqual(full);
+  expect(field.value).toBe('t13');
+  await type(field, '');
+  expect(suggested()).toEqual([]);
+  // 1 つ外して開き直せば、また出す
+  await act(async () =>
+    document.querySelector<HTMLElement>('[aria-label="タグ「運用」を外す"]')?.click(),
+  );
+  await openField();
+  expect(suggested()).toEqual(['議事録']);
+});
+
+it('タグを付けたことがない人には、候補の欄を出さない', async () => {
+  const field = await openField();
+  expect(document.querySelector('ul[aria-label="自分がよく付けるタグ"]')).toBeNull();
+  await act(async () => field.blur());
+  await openField();
+  expect(counts).toHaveBeenCalledTimes(1);
+});
+
+it('自分のタグを取れなければ候補を出さず、次に欄を開いたときに取り直す', async () => {
+  counts.mockRejectedValueOnce(new Error('取れない'));
+  const field = await openField();
+  expect(suggested()).toEqual([]);
+  await act(async () => field.blur());
+  counts.mockResolvedValue({ tags: [{ name: '議事録' }] });
+  await openField();
+  expect(suggested()).toEqual(['議事録']);
 });
