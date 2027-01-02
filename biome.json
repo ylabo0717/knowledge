@@ -68,6 +68,34 @@
     },
     {
       "includes": [
+        "apps/api/src/**/*.ts",
+        "apps/worker/src/**/*.ts",
+        "packages/*/src/**/*.ts",
+        "!packages/adapters/src/embedding/tei.ts",
+        "!packages/adapters/src/isolated/server.ts",
+        "!**/testing/**",
+        "!**/*.test.ts",
+        "!**/*.bench.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "fetch": "外へつなぐ所を、読める数に保つ。利用者の書いた URL へ送るなら packages/adapters/src/outbound/request.ts の guardedRequest を使う。入口を足すときは .dependency-cruiser.cjs の outbound-entry-points に従う",
+                  "WebSocket": "外へつなぐ所を、読める数に保つ。利用者の書いた URL へ送るなら packages/adapters/src/outbound/request.ts の guardedRequest を使う。入口を足すときは .dependency-cruiser.cjs の outbound-entry-points に従う",
+                  "EventSource": "外へつなぐ所を、読める数に保つ。利用者の書いた URL へ送るなら packages/adapters/src/outbound/request.ts の guardedRequest を使う。入口を足すときは .dependency-cruiser.cjs の outbound-entry-points に従う"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
         "apps/web/**/*.ts",
         "apps/web/**/*.tsx",
         "!apps/web/lib/syntax-tree.ts",

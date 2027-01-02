@@ -43,6 +43,35 @@ Office ファイルを変換する `gotenberg` と添付ファイルを読み取
 
 それでも、攻撃者は乗っ取ったサービスがその後に開く添付ファイルの内容を読み取れます。非公開ノートの添付ファイルも対象です。攻撃者はプレビュー用の PDF、表紙、小さくした写真、検索用のテキストを書き換えたり、読み取った内容を、別のファイルのこれらに混ぜて入手したりできます。通知や検索インデックスの更新を含むすべてのバックグラウンドジョブを停止させることもできます。
 
+## 外部との通信
+
+knowledge は、利用者の情報も利用状況も開発側に送りません。外部と通信するのは次の場合だけです。
+
+**サーバーから送るもの**
+
+| 相手                                                                                      | 通信するとき                                                                                                       | 送る内容                                                                                                 | 初期設定と止め方                                                                                     |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| 設定した SMTP サーバー                                                                    | ログインコードや通知のメールを送るとき                                                                             | 宛先のアドレス、メールの件名と本文。通知にはノートのタイトルや、ノートとコメントの抜粋が入る             | SMTP サーバーを設定するまで送らない                                                                  |
+| 設定した ID プロバイダー                                                                  | SSO でログインや本人確認をするときと、管理者が接続を確かめるとき                                                   | 本人の確認に必要な値                                                                                     | SSO を設定するまで送らない                                                                           |
+| 設定した Webhook の送信先                                                                 | ノートに変更があったときと、Webhook を登録した直後                                                                 | 変更があったこと、日時、変更の通し番号。通し番号は非公開のノートの変更でも増える。ノートの内容は含まない | Webhook を登録するまで送らない                                                                       |
+| 設定した推論サーバー                                                                      | 意味検索の索引を作るとき、検索するとき、管理者が接続を確かめるとき                                                 | ノートと添付ファイルのタイトル・ファイル名・本文、検索語                                                 | 推論サーバーを設定するまで送らない                                                                   |
+| 監視用のマシンに設定した SMTP サーバーと、監視する knowledge                              | 監視用のマシンで `monitoring/` の構成を動かしている間。メールは、異常を見つけたときと直ったとき                    | 管理者への警告のメールと、knowledge の計測を読む要求。利用者、ノート、検索語は含まない                   | 監視の構成を起動するまで送らない                                                                     |
+| 設定した計測の収集先                                                                      | 監視を有効にしている間                                                                                             | 処理の回数と時間、サーバーの名前や状態。利用者、ノート、検索語は含まない                                 | `OTEL_EXPORTER_OTLP_ENDPOINT` を設定するまで送らない                                                 |
+| 設定した S3 互換ストレージ                                                                | 添付ファイルなどを保存、読み出し、削除するとき                                                                     | 添付ファイル、プロフィールの画像、リンクのカードの画像                                                   | 配布する `compose.yaml` では同じサーバーの VersityGW に保存し、外部には送らない                      |
+| ノートやコメントに書かれた URL のサイト、そのリダイレクト先、ページが指定する画像のサイト | URL だけの行があるノートを公開・確定したときと、コメントを投稿・編集したとき。一時的に読めなければ、あとで読み直す | URL と、knowledge が読んでいること。サーバーの IP アドレスも伝わる                                       | 初期設定で読む。管理画面の「全体設定」で「外部サイトへのリンク」を「URL のまま表示」にすると読まない |
+
+`OUTBOUND_ALLOWED_HOSTS` を設定すると、Webhook、管理画面で設定した推論サーバー、リンク先のサイトを、指定したホストに限れます。
+
+**閲覧者のブラウザーから送るもの**
+
+| 相手                                                                                      | 通信するとき                         | 止め方                                     |
+| ----------------------------------------------------------------------------------------- | ------------------------------------ | ------------------------------------------ |
+| 設定した ID プロバイダー                                                                  | SSO でログインや本人確認をするとき   | SSO を設定しない                           |
+| 添付した HTML が部品を読み込む CDN と、HTML のスクリプトが指定した相手                    | その HTML を表示したとき             | `HTML_ATTACHMENT_SCRIPTS=false` を設定する |
+| 本文の動画の YouTube と SharePoint（サインインの確認で Microsoft のログインのサイトにも） | 閲覧者が動画の再生ボタンを押したとき | 押さなければ通信しない                     |
+
+HTML と動画で相手に伝わる内容と、残るリスクは[受け入れているリスク](#受け入れているリスク)に記載しています。
+
 ## 受け入れているリスク
 
 - 添付した HTML のスクリプトは画面から隔離したフレーム内で動作します。閲覧者のセッションやほかのノートにはアクセスできませんが、WebRTC、リンクの先読み、閲覧者の操作で開く新しいタブ、`EXTERNAL_VIDEO_ORIGINS` のサイトへのフレーム内の移動を通じて、HTML の内容と閲覧者の IP アドレスを外部に送信できます。HTML を投稿できるのはログイン済みの利用者だけで、投稿者の記録が残ります。
@@ -95,11 +124,41 @@ In the design and review of knowledge, the scope of protection is determined bas
 
 Even so, an attacker can read the contents of attachments subsequently opened by a compromised service. Attachments of private notes are also subject to this. Attackers can rewrite PDFs for preview, covers, resized photos, and text for search, or obtain read content by mixing it into any of these for another file. They can also stop all background jobs, including notifications and search index updates.
 
+## Outbound Communication
+
+knowledge does not send user information or usage data to its developers. It communicates externally only in the following cases.
+
+**Sent from the server**
+
+| Destination                                                                                                           | When                                                                                                                                                                                   | What is sent                                                                                                                                           | Default and how to stop it                                                                                               |
+| --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| The SMTP server you configured                                                                                        | When sending login codes and notification emails                                                                                                                                       | Recipient address, and the subject and body of the email. Notifications include note titles and excerpts from notes and comments                       | Nothing is sent until you configure an SMTP server                                                                       |
+| The ID provider you configured                                                                                        | When logging in or confirming identity with SSO, and when an admin tests the connection                                                                                                | Values needed to confirm the person's identity                                                                                                         | Nothing is sent until you configure SSO                                                                                  |
+| The webhook destinations you configured                                                                               | When a note changes, and right after a webhook is registered                                                                                                                           | The fact that something changed, when, and a sequence number for changes, which also increases when private notes change. Note content is not included | Nothing is sent until you register a webhook                                                                             |
+| The inference server you configured                                                                                   | When building the semantic search index, when searching, and when an admin tests the connection                                                                                        | Titles, file names, and text of notes and attachments, and search terms                                                                                | Nothing is sent until you configure an inference server                                                                  |
+| The SMTP server configured on the monitoring machine, and the knowledge server it monitors                            | While the `monitoring/` configuration is running on a monitoring machine. Emails are sent when a problem is found and when it is resolved                                              | Alert emails to admins, and requests that read metrics from knowledge. Users, notes, and search terms are not included                                 | Nothing is sent until you start the monitoring configuration                                                             |
+| The metrics collector you configured                                                                                  | While monitoring is enabled                                                                                                                                                            | Counts and durations of operations, and the name and state of the server. Users, notes, and search terms are not included                              | Nothing is sent until you set `OTEL_EXPORTER_OTLP_ENDPOINT`                                                              |
+| The S3-compatible storage you configured                                                                              | When saving, reading, or deleting attachments and other files                                                                                                                          | Attachments, profile images, and images for link cards                                                                                                 | The distributed `compose.yaml` stores files in VersityGW on the same server and sends nothing externally                 |
+| Sites at URLs written in notes and comments, their redirect destinations, and the sites of images those pages specify | When a note with a line that contains only a URL is published or saved as private, or such a comment is posted or edited. If a page is temporarily unavailable, it is read again later | The URL and the fact that knowledge is reading it. The server's IP address is also revealed                                                            | Read by default. To stop it, open "Global settings" in the admin screen and set "Links to other sites" to "Show as URLs" |
+
+Set `OUTBOUND_ALLOWED_HOSTS` to limit webhooks, the inference server set in the admin screen, and linked sites to the hosts you specify.
+
+**Sent from the reader's browser**
+
+| Destination                                                                                      | When                                              | How to stop it                               |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------- | -------------------------------------------- |
+| The ID provider you configured                                                                   | When logging in or confirming identity with SSO   | Do not configure SSO                         |
+| CDNs from which attached HTML loads its parts, and destinations specified by scripts in the HTML | When that HTML is displayed                       | Set `HTML_ATTACHMENT_SCRIPTS=false`          |
+| YouTube and SharePoint for videos in notes (and the Microsoft login site, to check sign-in)      | When the reader clicks the play button of a video | Nothing is sent unless the button is clicked |
+
+For what HTML and videos reveal to these sites and the remaining risks, see [Accepted Risks](#accepted-risks).
+
 ## Accepted Risks
 
-- Scripts in attached HTML run within a frame isolated from the screen. Although they cannot access the viewer's session or other notes, they can send the HTML content and the viewer's IP address externally via WebRTC, link prefetching, or new tabs opened by viewer operations. Only logged-in users can post HTML, and a record of the poster remains.
+- Scripts in attached HTML run within a frame isolated from the screen. Although they cannot access the viewer's session or other notes, they can send the HTML content and the viewer's IP address externally via WebRTC, link prefetching, new tabs opened by viewer operations, or navigation within the frame to sites in `EXTERNAL_VIDEO_ORIGINS`. Only logged-in users can post HTML, and a record of the poster remains.
 - Attached HTML can load scripts, styles, and fonts from CDNs specified in `CDN_ORIGINS` of `apps/api/src/html-frame.ts`. If a CDN is tampered with, the HTML content and the viewer's IP address might be sent externally in the same way. Even without tampering, the viewer's IP address will be transmitted to the CDN operator. Which page was viewed will not be transmitted.
 - To avoid these two risks, operators can set `HTML_ATTACHMENT_SCRIPTS=false` to disable script execution and external loading in attached HTML. By default, scripts are executed.
+- YouTube and SharePoint videos in notes load the site's player into a frame only when the viewer clicks the button. The site operator learns the viewer's IP address and the knowledge origin, but not which note was viewed. Sites that can be loaded into the frame are limited to `EXTERNAL_VIDEO_ORIGINS` in `packages/contract/src/index.ts`.
 - Metadata such as location information is removed when saving videos. However, information embedded in video data by recording devices in proprietary formats may remain unidentified. If you do not want the recording location to be known, please re-export the video before attaching it.
 - Email addresses that do not belong to allowed domains can still request login codes if registered in `ADMIN_EMAILS`. Therefore, the presence or absence of address registration can be known from the difference in responses. To log in, a code sent to that address is required.
 - `GET /changes` returns the IDs and updated dates/times of notes that currently do not have viewing permission, so that copies of notes that are no longer viewable can be deleted. The scope includes notes whose visibility, viewers, or co-editors have changed, and notes moved to or restored from the trash. Notes that did not have viewing permission from the beginning are also included. Titles and body text are not returned.

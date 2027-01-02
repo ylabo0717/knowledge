@@ -21,10 +21,9 @@ type Task = {
 };
 
 const plan: { globalCacheInputs: { files: Record<string, string> }; tasks: Task[] } = JSON.parse(
-  execFileSync('node_modules/.bin/turbo', ['run', 'test', 'typecheck', '--dry=json'], {
+  execFileSync('node', ['scripts/turbo.mjs', 'run', 'test', 'typecheck', '--dry=json'], {
     cwd: root,
     encoding: 'utf8',
-    env: { ...process.env, TURBO_TELEMETRY_DISABLED: '1' },
     maxBuffer: 64 * 1024 * 1024,
   }),
 );
