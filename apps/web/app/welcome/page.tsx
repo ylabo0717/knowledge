@@ -51,7 +51,7 @@ async function WelcomeBody({ searchParams }: { searchParams: SearchParams }) {
       <p className="mt-0">{t('guide')}</p>
       <ClientMessages names={['Avatar', 'DisplayName', 'InputErrors', 'WelcomeForm']}>
         <WelcomeForm key={me.id} me={me} next={target}>
-          <UsageNotice settings={usageRecords} newTab />
+          <UsageNotice settings={usageRecords} place="welcome" />
         </WelcomeForm>
       </ClientMessages>
       <div className={`${hint} mt-6 wrap-anywhere`}>

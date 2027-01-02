@@ -64,9 +64,7 @@ async function SiteGuideBody() {
       <ClientMessages names={['BodyCards', 'Figure', 'LinkPreview']}>
         <ReadingBody html={html} lang={bodyLang(guide.html)} previews={previews} />
       </ClientMessages>
-      <div className="mt-10">
-        <UsageNotice settings={usageRecords} />
-      </div>
+      <UsageNotice settings={usageRecords} place="about" />
     </>
   );
 }

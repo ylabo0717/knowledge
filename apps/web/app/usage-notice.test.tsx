@@ -3,10 +3,10 @@ import { expect, it } from 'vitest';
 import { WithMessages } from '../i18n/testing';
 import { UsageNotice } from './usage-notice';
 
-const shown = (keepSearchWords: boolean, newTab = false) =>
+const shown = (keepSearchWords: boolean, place: 'welcome' | 'about' = 'about') =>
   renderToStaticMarkup(
     <WithMessages>
-      <UsageNotice settings={{ keepSearchWords, retentionDays: null }} newTab={newTab} />
+      <UsageNotice settings={{ keepSearchWords, retentionDays: null }} place={place} />
     </WithMessages>,
   );
 
@@ -26,5 +26,5 @@ it('検索した言葉を残さない設定なら、言葉を記録するとも�
 });
 
 it('入力の途中の画面では、書きかけを残すため、全文を新しいタブで開く', () => {
-  expect(shown(true, true)).toContain('target="_blank"');
+  expect(shown(true, 'welcome')).toContain('target="_blank"');
 });
