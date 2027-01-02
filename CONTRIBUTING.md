@@ -102,14 +102,16 @@ export PATH="$(brew --prefix gnu-tar)/libexec/gnubin:$(brew --prefix coreutils)/
 
 リリースできるのは `main` で CI に合格したコミットだけです。利用者に設定変更などが必要ならメジャー、機能追加ならマイナー、修正だけならパッチを上げます。
 
-**予行演習**　GitHub Actions で `main` の「Release」を手動実行します。GHCR に `trial-<run-id>-<run-attempt>`（実行 ID と試行回数）が登録され、正式なタグ付けと公開は省略されます。
+**リリースノート**　[RELEASE_NOTES.md](./RELEASE_NOTES.md) を次のバージョンの内容に書き換え、プルリクエストで `main` に入れます。1 行目は `# v1.2.0` の形にし、この番号がそのままタグになります。その下に主な変更と更新時の注意を書きます。前のバージョンの文は GitHub Releases に残るため、消してかまいません。公開時に、プルリクエストの一覧の前に自動で載ります。
 
-**公開**　次の `v1.2.0` をリリースするタグに置き換えて push します。
+**予行演習**　GitHub Actions で `main` の「Release」を手動実行します。GHCR に `trial-<run-id>-<run-attempt>`（実行 ID と試行回数）が登録され、正式なタグ付けと公開は省略されます。`RELEASE_NOTES.md` がリリース済みのバージョンのままなら、ビルドの前に失敗します。
+
+**公開**　`RELEASE_NOTES.md` の 1 行目のバージョンをタグにして push します。
 
 ```bash
 git fetch origin main
-git tag v1.2.0 origin/main
-git push origin v1.2.0
+version="$(git show origin/main:RELEASE_NOTES.md | sed -n '1s/^# //p')"
+git tag "$version" origin/main && git push origin "$version"
 ```
 
 [Release](./.github/workflows/release.yml) の `candidate` が GHCR に候補（例：`1.2.0-candidate`）を登録します。GHCR に書き込めるのは `candidate` と `publish` だけです。
@@ -117,7 +119,7 @@ git push origin v1.2.0
 次の条件をすべて満たすと、同じイメージに正式なタグを付け、SBOM・検査結果・来歴を証明する署名とともに GitHub Releases で公開します。
 
 - 配布物だけで起動・ログインできる。
-- 修正済みのバージョンがある重大な脆弱性がイメージに残っていない。
+- knowledge のイメージに、中の部品に修正版がある重大な脆弱性が残っていない。
 - 候補と配布物のダイジェストが一致する。
 
 検査に失敗した場合は実行結果の概要に表示された問題を修正してください。OS パッケージの脆弱性は、Debian が修正済みのパッケージを公開したあとにイメージを再ビルドすると解消できます。

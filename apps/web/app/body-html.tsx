@@ -1,15 +1,18 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import {
   type ComponentPropsWithoutRef,
   type ComponentType,
   type Ref,
+  useEffect,
+  useId,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
 } from 'react';
+import { watchScrollAreas } from '../lib/body-scroll-areas';
 import { ExternalVideo } from './external-video';
 import { Slides } from './slides';
 import { Video } from './video';
@@ -37,7 +40,8 @@ interface Frame {
 /**
  * API が変換して無害化した本文の HTML を出し、めくる資料の枠（lib/file-cards.ts の slides）に操作とページの絵を足し、
  * 再生できない動画の枠（同じ所の video）をカードに替え、外部の動画の枠（lib/external-video.ts）を押したらプレーヤーにする。
- * 読む画面の本文・コメント・プレビュー・公開の確認で同じに使う。
+ * 幅に収まらず横に送る表・コード・数式・図は、Tab で止まって矢印のキーで送れるようにし、続きのある側の端を薄くする。表は、項目名がそろった細い先頭列を左に固定する。
+ * 読む画面の本文・下書き・コメント・プレビュー・公開の確認・管理者の画面で同じに使う。
  * プレビューは書くたびに HTML を作り直すので、同じ枠は前の要素を新しい場所へ移し、開いた PDF と見ていたページ、再生している動画を残す（残さない種類は FRAME_KINDS）
  */
 export function BodyHtml({
@@ -49,6 +53,9 @@ export function BodyHtml({
   ref?: Ref<HTMLDivElement>;
 }) {
   const t = useTranslations('BodyCards');
+  const figure = useTranslations('Figure');
+  const locale = useLocale();
+  const scrollId = useId();
   const body = useRef<HTMLDivElement>(null);
   useImperativeHandle<HTMLDivElement | null, HTMLDivElement | null>(ref, () => body.current, []);
   const [frames, setFrames] = useState<Frame[]>([]);
@@ -88,10 +95,23 @@ export function BodyHtml({
     setFrames(found);
   }, [html, t]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: html は付け直すきっかけで、副作用の中では DOM を読む
+  useEffect(
+    () => (body.current ? watchScrollAreas(body.current, figure, scrollId) : undefined),
+    [html, figure, scrollId],
+  );
+
   return (
     <>
       {/* biome-ignore lint/security/noDangerouslySetInnerHtml: 無害化は API の変換で済んでいる。画面では変換も無害化もしない */}
       <div ref={body} {...props} dangerouslySetInnerHTML={{ __html: html }} />
+      {/* 横に送れる表が、続きのある側の説明（aria-describedby）に使う。コメントの数だけ増えないよう、表のある本文にだけ置く */}
+      {html.includes('<table') &&
+        (['start', 'end', 'both'] as const).map((direction) => (
+          <span hidden lang={locale} key={direction} id={`${scrollId}-${direction}`}>
+            {figure('scrollTable', { direction })}
+          </span>
+        ))}
       {frames.map(({ element, key, Part }) => (
         <Part key={key} frame={element} />
       ))}
