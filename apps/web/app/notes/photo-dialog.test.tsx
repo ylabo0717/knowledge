@@ -5,15 +5,17 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // jsdom には canvas がないので、画像を開く・描く・書き出す所は偽物にする
-const { openImage, exportImage, drawEdits } = vi.hoisted(() => ({
+const { openImage, exportImage, drawEdits, fitsCanvas } = vi.hoisted(() => ({
   openImage: vi.fn(),
   exportImage: vi.fn(),
   drawEdits: vi.fn(),
+  fitsCanvas: vi.fn(),
 }));
 vi.mock('../../lib/image-canvas', () => ({
   openImage,
   exportImage,
   drawEdits,
+  fitsCanvas,
   loadLabelFont: async () => false,
 }));
 
@@ -35,6 +37,7 @@ beforeEach(() => {
       disconnect() {}
     },
   );
+  fitsCanvas.mockReturnValue(true);
   // 作ったイベントには、押さえておけるポインターがない
   vi.spyOn(Element.prototype, 'setPointerCapture').mockReturnValue();
   // 画像と同じ大きさで画面に出ていることにする
@@ -520,7 +523,7 @@ it('回すと、描いたものも一緒に回り、切り抜いた範囲を新�
   expect(labels()).toEqual([['1', 250, 100]]);
   exportImage.mockResolvedValue(new Blob(['edited'], { type: 'image/png' }));
   await press('変更を反映');
-  expect(exportImage.mock.lastCall?.[1]).toEqual({ x: 190, y: 20, width: 100, height: 200 });
+  expect(exportImage.mock.lastCall?.[1]).toMatchObject({ x: 190, y: 20, width: 100, height: 200 });
 });
 
 describe('切り抜く範囲を決める', () => {
@@ -558,17 +561,20 @@ describe('切り抜く範囲を決める', () => {
     await open();
     expect([disabled('切り抜く'), disabled('範囲を解除')]).toEqual([true, true]);
     await pull([40, 30], [240, 130]);
-    expect([range(), picture().visible]).toEqual([box(40, 30, 200, 100), box(0, 0, 400, 300)]);
+    expect([range(), picture().visible]).toMatchObject([
+      box(40, 30, 200, 100),
+      box(0, 0, 400, 300),
+    ]);
     await pull([240, 130], [200, 120]);
     expect(range()).toEqual(box(40, 30, 160, 90));
     await pull([100, 80], [120, 90]);
     expect(range()).toEqual(box(60, 40, 160, 90));
     await press('切り抜く');
-    expect([range(), picture().visible]).toEqual([null, box(60, 40, 160, 90)]);
+    expect([range(), picture().visible]).toMatchObject([null, box(60, 40, 160, 90)]);
     await press('元に戻す');
-    expect(picture().visible).toEqual(box(0, 0, 400, 300));
+    expect(picture().visible).toMatchObject(box(0, 0, 400, 300));
     await press('やり直す');
-    expect(picture().visible).toEqual(box(60, 40, 160, 90));
+    expect(picture().visible).toMatchObject(box(60, 40, 160, 90));
   });
 
   it('決める前に画面を離れて戻っても、囲んだ範囲は切り抜いた編集として残り、取り消せる', async () => {
@@ -579,9 +585,9 @@ describe('切り抜く範囲を決める', () => {
     expect(onEdit).toHaveBeenLastCalledWith(null);
     await act(async () => root.render(null));
     await open(undefined, undefined, left);
-    expect(picture().visible).toEqual(box(40, 30, 200, 100));
+    expect(picture().visible).toMatchObject(box(40, 30, 200, 100));
     await press('元に戻す');
-    expect(picture().visible).toEqual(box(0, 0, 400, 300));
+    expect(picture().visible).toMatchObject(box(0, 0, 400, 300));
   });
 
   it('決める前なら、解除しても元に戻しても範囲だけがなくなり、前の編集とやり直しは残る', async () => {
@@ -606,13 +612,13 @@ describe('切り抜く範囲を決める', () => {
     await open();
     await pull([40, 30], [240, 130]);
     await press('矢印');
-    expect(picture().visible).toEqual(box(40, 30, 200, 100));
+    expect(picture().visible).toMatchObject(box(40, 30, 200, 100));
     await press('元に戻す');
     await press('切り抜き');
     await pull([10, 20], [110, 90]);
     exportImage.mockResolvedValue(new Blob(['edited'], { type: 'image/png' }));
     await press('変更を反映');
-    expect(exportImage.mock.lastCall?.[1]).toEqual(box(10, 20, 100, 70));
+    expect(exportImage.mock.lastCall?.[1]).toMatchObject(box(10, 20, 100, 70));
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 
@@ -620,9 +626,12 @@ describe('切り抜く範囲を決める', () => {
     await open();
     await pull([40, 30], [240, 130]);
     await press('原寸で確認');
-    expect([range(), picture().visible]).toEqual([null, box(40, 30, 200, 100)]);
+    expect([range(), picture().visible]).toMatchObject([null, box(40, 30, 200, 100)]);
     await press('編集に戻る');
-    expect([range(), picture().visible]).toEqual([box(40, 30, 200, 100), box(0, 0, 400, 300)]);
+    expect([range(), picture().visible]).toMatchObject([
+      box(40, 30, 200, 100),
+      box(0, 0, 400, 300),
+    ]);
   });
 
   it('比を選ぶと中に収まる範囲ができ、角を引いても比を保つ。自由に戻しても範囲は残る', async () => {
@@ -794,7 +803,7 @@ describe('切り抜く範囲を決める', () => {
     expect(picture()).toMatchObject({ mirrored: true, turns: 0, visible: box(160, 30, 200, 200) });
     expect(labels()).toEqual([['1', 300, 100]]);
     await press('元に戻す');
-    expect([labels(), picture().visible]).toEqual([[['1', 100, 100]], box(40, 30, 200, 200)]);
+    expect([labels(), picture().visible]).toMatchObject([[['1', 100, 100]], box(40, 30, 200, 200)]);
   });
 });
 
@@ -949,5 +958,155 @@ describe('描いてあるものを選んで直す', () => {
     expect(handles()).toHaveLength(3);
     await press('ぼかし');
     expect(handles()).toEqual([]);
+  });
+});
+
+describe('吹き出し・ペン・余白', () => {
+  const field = () => {
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="画像に入れる文字"]');
+    if (input === null) throw new Error('文字の欄がない');
+    return input;
+  };
+  const type = (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
+        field(),
+        value,
+      );
+      field().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  const leave = () =>
+    act(async () => void field().dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
+  const pull = async (from: [number, number], ...to: [number, number][]) => {
+    await pointer('pointerdown', ...from);
+    for (const at of to) await pointer('pointermove', ...at);
+    await pointer('pointerup', ...(to.at(-1) ?? from));
+  };
+  const callout = () => {
+    const [label] = picture().labels;
+    if (label?.tool !== 'callout') throw new Error('吹き出しがない');
+    return label;
+  };
+  const put = async (text = 'ここを押す') => {
+    await open();
+    await press('吹き出し');
+    await type(text);
+    await tap(200, 50);
+  };
+
+  it('吹き出しは、押した所を指して離れた所に出る。先と文字を別々に動かせ、取り消せる', async () => {
+    await put();
+    expect(callout().tip).toEqual({ x: 200, y: 50 });
+    const { at } = callout();
+    expect(Math.abs(at.y - 50)).toBeGreaterThan(20);
+    expect(field().value).toBe('');
+    await press('選択');
+    await pull([200, 50], [120, 60]);
+    expect(callout()).toMatchObject({ at, tip: { x: 120, y: 60 } });
+    await pull([at.x, at.y], [at.x + 30, at.y + 90]);
+    expect(callout()).toMatchObject({
+      at: { x: at.x + 30, y: at.y + 90 },
+      tip: { x: 120, y: 60 },
+    });
+    await press('元に戻す');
+    await press('元に戻す');
+    expect(callout()).toMatchObject({ at, tip: { x: 200, y: 50 } });
+  });
+
+  it('文字を置いたあとは欄へ移らず、空のまま押したときだけ移る', async () => {
+    await open();
+    await press('吹き出し');
+    const focus = vi.spyOn(field(), 'focus');
+    await type('ここ');
+    await tap(200, 50);
+    expect([picture().labels.length, focus.mock.calls.length]).toEqual([1, 0]);
+    await tap(20, 250);
+    expect([picture().labels.length, focus.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  it('置いた文字をあとから書き直せる。続けて打った分は 1 回で戻る', async () => {
+    await put();
+    await press('選択');
+    expect(field().value).toBe('ここを押す');
+    await type('ここ');
+    await type('ここを長押し');
+    expect(callout().text).toBe('ここを長押し');
+    await press('元に戻す');
+    expect([callout().text, field().value]).toEqual(['ここを押す', 'ここを押す']);
+  });
+
+  it('字をすべて消しても、印は消す前のまま残る。欄を離れると元の字に戻る', async () => {
+    await put();
+    await press('選択');
+    await type('');
+    expect([field().value, callout().text]).toEqual(['', 'ここを押す']);
+    await leave();
+    expect(field().value).toBe('ここを押す');
+    await type('');
+    await type('別の文');
+    expect([field().value, callout().text]).toEqual(['別の文', '別の文']);
+  });
+
+  it('番号を選んだときと何も選んでいないときは、文字の欄を使えない', async () => {
+    await open();
+    await press('番号');
+    await tap(100, 100);
+    await press('選択');
+    expect(field().disabled).toBe(true);
+    await tap(300, 250);
+    expect(field().disabled).toBe(true);
+  });
+
+  it('文字に切り替えたら、吹き出しに打った長い文も、文字の長さまでで置く', async () => {
+    await open();
+    await press('吹き出し');
+    await type('あ'.repeat(40));
+    await press('文字');
+    await tap(200, 150);
+    expect(picture().labels[0]?.text).toBe('あ'.repeat(20));
+  });
+
+  it('ペンは、引いた点を通る線になる。近すぎる点は省き、押しただけでは何も描かない', async () => {
+    await open();
+    await press('ペン');
+    await press('青');
+    await tap(50, 50);
+    expect(onEdit).not.toHaveBeenCalled();
+    await pull([100, 100], [101, 101], [150, 120], [200, 90]);
+    expect(picture().shapes.map(plain)).toEqual([
+      {
+        tool: 'pen',
+        line: { color: 'blue', width: 'medium' },
+        points: [
+          { x: 100, y: 100 },
+          { x: 150, y: 120 },
+          { x: 200, y: 90 },
+        ],
+      },
+    ]);
+  });
+
+  it('余白を足すと、その側に 4 分の 1 だけ広がり、描いたものは画像に付いたまま残る。取り消せる', async () => {
+    await open();
+    await press('番号');
+    await tap(100, 100);
+    await press('余白');
+    await press('左に足す');
+    expect(picture().visible).toMatchObject({ x: 0, y: 0, width: 500, height: 300 });
+    expect(labels()).toEqual([['1', 200, 100]]);
+    await press('下に足す');
+    expect(picture().visible).toMatchObject({ x: 0, y: 0, width: 500, height: 375 });
+    await press('元に戻す');
+    await press('元に戻す');
+    expect([picture().visible.width, labels()]).toEqual([400, [['1', 100, 100]]]);
+  });
+
+  it('ブラウザーが描けない大きさになるなら、余白を足さずにわけを出す', async () => {
+    await open();
+    await press('余白');
+    fitsCanvas.mockReturnValue(false);
+    await press('右に足す');
+    expect(onEdit).not.toHaveBeenCalled();
+    expect(alertText()).toContain('500');
   });
 });

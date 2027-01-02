@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { drawEdits, type OpenedImage, openImage } from './image-canvas';
-import { pictureOf } from './image-edit';
+import { type ImageEdit, pictureOf } from './image-edit';
 
 /** 画像の応答。type は、API が中身で見分けた種類 */
 const respond = (type: string, status = 200) =>
@@ -316,4 +316,50 @@ it.each([
     ),
   );
   expect(drawnAt.map((corner) => corner.map((n) => Math.round(n) + 0))).toEqual(corners);
+});
+
+it('切り抜いてから余白を足すと、切り落とした所を白で塗りつぶす。余白がなければ塗らない。余白にまたがるぼかしは、塗ったあとの画素を読む', () => {
+  const paths: string[] = [];
+  const context = {
+    save() {},
+    restore() {},
+    translate() {},
+    rotate() {},
+    clearRect() {},
+    drawImage() {},
+    fillRect() {},
+    fill: () => undefined,
+    getImageData() {
+      paths.push('ぼかす画素を読む');
+      return { data: new Uint8ClampedArray(4) };
+    },
+  };
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+    context as unknown as CanvasRenderingContext2D,
+  );
+  vi.stubGlobal(
+    'Path2D',
+    class {
+      constructor(path: string) {
+        paths.push(path);
+      }
+    },
+  );
+  const size = { width: 400, height: 300 };
+  const crop = { tool: 'crop', area: { x: 100, y: 0, width: 300, height: 300 } } as const;
+  const draw = (edits: ImageEdit[]) =>
+    drawEdits(
+      document.createElement('canvas'),
+      { ...size, type: 'image/png', source: document.createElement('img') },
+      pictureOf(size, edits),
+    );
+  draw([crop]);
+  expect(paths).toEqual([]);
+  draw([crop, { tool: 'margin', side: 'left', size: 50 }]);
+  // 外側は左から、内側は右から回るので、残した画像の所だけが抜ける
+  expect(paths).toEqual(['M50 0L400 0L400 300L50 300ZM400 0L100 0L100 300L400 300Z']);
+  paths.length = 0;
+  const area = { x: 80, y: 0, width: 10, height: 10 };
+  draw([crop, { tool: 'margin', side: 'left', size: 50 }, { tool: 'blur', area }]);
+  expect(paths.slice(0, 2)).toEqual([expect.stringMatching(/^M/), 'ぼかす画素を読む']);
 });

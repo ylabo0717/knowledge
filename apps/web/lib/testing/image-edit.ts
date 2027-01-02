@@ -1,7 +1,7 @@
 // 画像の編集の検査（lib/image-edit-*.oracle.test.ts）が共有する前提。1 つのファイルにまとめない。
 // 変異検査は、誤り 1 つごとにファイルを走らせ直し、走らせない検査も登録するので、件数の多いファイルほど遅くなる。
 
-import type { Point } from '../image-edit';
+import type { LineStyle, Point, View } from '../image-edit';
 
 export const sequences = <T>(length: number, from: readonly T[]): T[][] =>
   length === 0
@@ -20,3 +20,14 @@ export const clear = (point: Point, text: string, { width, height }: typeof imag
 };
 
 export const pointText = ({ x, y }: Point) => `${x},${y}`;
+
+export const areas: Record<string, View> = {
+  横長: { x: 0, y: 0, width: 1280, height: 800, stroke: 5 },
+  縦長: { x: 100, y: 50, width: 600, height: 1600, stroke: 4 },
+  大きな写真: { x: 0, y: 0, width: 4032, height: 3024, stroke: 19 },
+  細い帯: { x: 0, y: 0, width: 400, height: 20, stroke: 3 },
+  小さな画像: { x: 7, y: 3, width: 90, height: 60, stroke: 3 },
+};
+
+export const wide: View = { x: 0, y: 0, width: 800, height: 600, stroke: 4 };
+export const red: LineStyle = { color: 'red', width: 'medium' };
