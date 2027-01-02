@@ -544,3 +544,53 @@ it('開いている間に拡張が答えなくなったら、頼まずに、再�
   await shows('拡張機能が応答しませんでした。');
   expect(api.reviews.start).not.toHaveBeenCalled();
 });
+
+it('応答を待つ間に同じ版を読み直していても、食い違いで届いた新しい下書きに合わせる', async () => {
+  let refuse: () => void = () => {};
+  api.reviews.start.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        refuse = () =>
+          reject(
+            new ORPCError('CONFLICT', {
+              defined: true,
+              status: 409,
+              data: { current: saved(5, '新しい版。') },
+            }),
+          );
+      }),
+  );
+  const shared = { ...saved(2), coEditors: [HANAKO] };
+  api.notes.getDraft.mockResolvedValue({ ...shared });
+  await openEditor(shared);
+  await openForm();
+  await press('レビューを依頼');
+  await until(() => api.reviews.start.mock.calls.length === 1, '頼む');
+  await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+  await until(() => api.notes.getDraft.mock.calls.length > 0, '読み直す');
+  await act(async () => {});
+  await act(async () => refuse());
+  await shows('ほかの画面で下書きが変更されたため、依頼しませんでした。');
+  expect(view().state.doc.toString()).toBe('新しい版。');
+});
+
+it('同じ依頼の応答が 2 度届かなくても、取り消したあとで、ほかのタブから頼んだものは取り消さない', async () => {
+  api.reviews.start
+    .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  await openEditor();
+  await openForm();
+  for (const times of [1, 2]) {
+    await press('レビューを依頼');
+    await until(() => api.reviews.start.mock.calls.length === times, '頼む');
+    await shows('依頼できたかどうかを確認できませんでした。');
+  }
+  const same = started({ agent: 'codex', focus: [], instruction: null, scope: null });
+  server = same;
+  await act(async () => window.dispatchEvent(new Event('focus')));
+  await until(() => server?.state.kind === 'canceled', '取り消す');
+  server = { ...same, id: 'r2', createdAt: '2027-01-01T00:05:00.000Z' };
+  await act(async () => window.dispatchEvent(new Event('focus')));
+  await shows('AI レビュー中…');
+  expect(api.reviews.cancel).toHaveBeenCalledTimes(1);
+});

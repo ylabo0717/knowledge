@@ -178,8 +178,6 @@ export function useNoteReview({
   const send = async (agent: Review['agent']) => {
     if (noteId === undefined) return;
     let sent: AskedReview | null = null;
-    // 応答を待つ間に新しい下書きに合わせていたら、食い違いで届く古い下書きに戻さない
-    let since = session.state.note;
     const mine = Symbol();
     waiting.current = mine;
     const known = followed?.review.id ?? null;
@@ -207,7 +205,6 @@ export function useNoteReview({
         if (state.note.id === null || state.status.kind !== 'idle' || waitingToSave(state)) {
           return null;
         }
-        since = state.note;
         return { version: state.note.version, text: draftText(), warning: secretsText(state) };
       },
       start: (version, scope) => {
@@ -237,7 +234,12 @@ export function useNoteReview({
     if (error) {
       if (isDefinedError(error) && error.code === 'CONFLICT') {
         // ほかの画面か AI が先に書いた。合わせてから、何を頼むかを見直してもらう
-        session.fire(lookedEvent(since, error.data.current, writer));
+        const { note } = session.state;
+        const { current } = error.data;
+        // 応答を待つ間に、もっと新しい下書きに合わせていれば、戻さない
+        if (note.id !== null && current.version > note.version) {
+          session.fire(lookedEvent(note, current, writer));
+        }
         setFailure({ message: t('changed') });
         return;
       }
@@ -606,18 +608,19 @@ function useLatestReview(
     if (lost.current.length > 0) {
       // もう一度頼んでいる間は決めない。受け付けられれば、前の依頼はサーバーが終わらせる
       if (waiting.current) return;
-      const mine =
-        review &&
-        lost.current.find(({ asked, known }) =>
+      const undelivered =
+        review !== null &&
+        lost.current.some(({ asked, known }) =>
           isUndelivered(review, asked, [known, answered.current]),
         );
-      if (mine) {
+      if (undelivered) {
         // だれも結果を届けないので取り消す。取り消しが届かなければ、次に読むときに任せる
         const canceled = await safe(
           browserApi.reviews.cancel({ id, reviewId: review.id }, options),
         );
         if (!canceled.data) return;
-        lost.current = lost.current.filter((one) => one !== mine);
+        // 同じ内容を続けて頼んでいても、動いていたのは 1 つだけ。残すと、あとでほかのタブから頼んだものを取り消す
+        lost.current = lost.current.filter(({ asked }) => !isUndelivered(review, asked, []));
         take(canceled.data);
         return;
       }
