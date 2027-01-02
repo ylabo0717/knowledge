@@ -51,15 +51,20 @@ export function periodNames(
 export function Panel({
   title,
   note,
+  help,
   children,
 }: {
   title: string;
   note?: string;
+  /** 読み違えやすい数え方。見出しの横の「?」に入れる */
+  help?: string;
   children: ReactNode;
 }) {
   return (
     <section className="mt-4 min-w-0 rounded-card border border-border px-5 py-4">
-      <h2 className="mt-0 mb-1 text-body">{title}</h2>
+      <ItemName label={title} help={help}>
+        <h2 className="mt-0 mb-1 text-body">{title}</h2>
+      </ItemName>
       {note !== undefined && <p className={`m-0 ${hint}`}>{note}</p>}
       {children}
     </section>

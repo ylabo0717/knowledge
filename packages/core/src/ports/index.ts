@@ -109,9 +109,10 @@ import type {
 import type { Tag, TagKey, TagNameCount } from '../domain/tag.js';
 import type { TimeCondition } from '../domain/time-condition.js';
 import type { ApiToken, ApiTokenSummary, RevokedToken, TokenScope } from '../domain/token.js';
-import type { UsageEntrance, UsageEvent } from '../domain/usage.js';
+import type { UsageEntrance, UsageEvent, VisitSource } from '../domain/usage.js';
 import type {
   DayRange,
+  PersonAct,
   PublishCheckOutcome,
   QuestOutcome,
   TallyMetric,
@@ -3060,6 +3061,18 @@ export interface UsageStatsRepository {
   ): Promise<Map<string, { quests: number; found: number }>>;
   /** range に使った人ごとの、使った日数と、読んだ数・公開した数・探しものの数の合計 */
   totals(range: DayRange): Promise<(Omit<ActiveDay, 'day'> & { days: number })[]>;
+  /**
+   * to までに PERSON_ACTS の行いをした人。during は range の中でもしたか。取り消したもの（いいねなど）と削除したコメントは含めない。
+   * 公開したことは、「使った日」の記録を始める前の分もノートから分かる。
+   * 読んだことは「使った日」だけに残るので、deleteActiveDaysBefore で消した日の分は分からない
+   */
+  actors(range: DayRange): Promise<{ userId: string; act: PersonAct; during: boolean }[]>;
+  /** range にこのサービスを開いた人と、きっかけごとの回数（VISIT_GAP_MINUTES）。一度も開いていない人は含めない */
+  visitors(range: DayRange): Promise<({ userId: string } & Record<VisitSource, number>)[]>;
+  /** range にこのサービスを開いた回数を、unit の期間ごとに数える。range は期間の途中で切らない。記録のない期間は含めない */
+  visitCounts(unit: UsageUnit, range: DayRange): Promise<Map<string, Record<VisitSource, number>>>;
+  /** 開いたきっかけが残っている、いちばん古い日。1 つもなければ null */
+  firstVisitDay(): Promise<string | null>;
   /** range の画面での探しものと、探した言葉。言葉と組は、それぞれ limit 個まで返す */
   searches(range: DayRange, limit: number): Promise<SearchSummary>;
   /** range にほかの人の記事を開いた回数を、見ていた秒数ごとに数える */

@@ -4,6 +4,7 @@ import {
   errorKind,
   getUsageContent,
   getUsageDistribution,
+  getUsagePeople,
   getUsageReading,
   getUsageRecordedSince,
   getUsageRetention,
@@ -74,6 +75,14 @@ export function usageStatsRouter(deps: AppDeps) {
         const distribution = await getUsageDistribution(stats, context.viewer, input);
         if (distribution === 'forbidden') throw errors.FORBIDDEN();
         return distribution;
+      }),
+    people: os.usage.people
+      .use(signedIn(deps))
+      .use(requireScope)
+      .handler(async ({ context, input, errors }) => {
+        const people = await getUsagePeople(stats, context.viewer, input);
+        if (people === 'forbidden') throw errors.FORBIDDEN();
+        return people;
       }),
     retention: os.usage.retention
       .use(signedIn(deps))

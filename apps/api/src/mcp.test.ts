@@ -455,6 +455,7 @@ describe('MCP（/mcp）', () => {
       'list_usage_metrics',
       'get_usage_series',
       'get_usage_distribution',
+      'get_usage_people',
       'get_usage_retention',
       'get_usage_reading',
       'get_usage_writing',
@@ -1103,7 +1104,7 @@ describe('MCP（/mcp）', () => {
     [['notes:suggest'], { tools: 56, readKib: 107, sentKib: 190 }],
     [['notes:draft'], { tools: 57, readKib: 110, sentKib: 197 }],
     [['notes:write'], { tools: 80, readKib: 165, sentKib: 275 }],
-    [['usage:read'], { tools: 10, readKib: 20, sentKib: 28 }],
+    [['usage:read'], { tools: 10, readKib: 20, sentKib: 30 }],
     [['notes:write', 'usage:read'], { tools: 89, readKib: 174, sentKib: 298 }],
     [['notes:suggest', 'notes:write', 'usage:read'], { tools: 93, readKib: 185, sentKib: 318 }],
   ])(

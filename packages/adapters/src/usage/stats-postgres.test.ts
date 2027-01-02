@@ -233,6 +233,19 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     if (facts.activeDays.length > 0) {
       await db.insert(schema.userActiveDays).values(facts.activeDays);
     }
+    for (const { userId, day, from, count } of facts.visits) {
+      const column = { direct: 'directVisits', mail: 'mailVisits', link: 'linkVisits' } as const;
+      await db
+        .insert(schema.userActiveDays)
+        .values({
+          ...{ userId, day, reads: 0, published: 0, quests: 0, found: 0 },
+          [column[from]]: count,
+        })
+        .onConflictDoUpdate({
+          target: [schema.userActiveDays.userId, schema.userActiveDays.day],
+          set: { [column[from]]: count },
+        });
+    }
     for (const { userId, day } of facts.shared) {
       await insertNote(userId as ReturnType<typeof id>, 'public', { firstSharedAt: noon(day) });
     }
@@ -334,6 +347,22 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       }
     }
     return stats;
+  });
+
+  it('削除したコメントしか書いていない人は、コメントした人に含めない', async () => {
+    await clear();
+    const [writer, remover, owner] = [await insertUser(), await insertUser(), await insertUser()];
+    const noteId = await insertNote(owner, 'public');
+    const comment = { noteId, authorType: 'human' as const, createdAt: noon('2026-12-10') };
+    await testDb.db.insert(schema.comments).values([
+      { ...comment, id: id(), authorId: writer, body: '読んだ' },
+      { ...comment, id: id(), authorId: remover, body: '', deletedAt: noon('2026-12-11') },
+    ]);
+    const range = { from: '2026-12-01', to: '2026-12-20' };
+    expect(await stats.actors(range)).toEqual([{ userId: writer, act: 'comment', during: true }]);
+    expect(await stats.featureDays(range, ['comment'])).toEqual([
+      expect.objectContaining({ userId: writer }),
+    ]);
   });
 
   it('承認待ちの人は、登録した人に含めない', async () => {
@@ -576,7 +605,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
     beforeEach(clear);
 
     const day = '2026-12-10';
-    const noQuests = { quests: 0, found: 0 };
+    const nothingElse = { quests: 0, found: 0, directVisits: 0, mailVisits: 0, linkVisits: 0 };
     const range = { from: day, to: day };
     const activeDays = async () =>
       (await testDb.db.select().from(schema.userActiveDays)).toSorted((a, b) =>
@@ -601,10 +630,79 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       expect(await stats.totals(range)).toHaveLength(2);
       expect(await activeDays()).toEqual(
         expect.arrayContaining([
-          { userId: reader, day, reads: 2, published: 0, ...noQuests },
-          { userId: agent, day, reads: 0, published: 0, ...noQuests },
+          { userId: reader, day, reads: 2, published: 0, ...nothingElse },
+          { userId: agent, day, reads: 0, published: 0, ...nothingElse },
         ]),
       );
+    });
+
+    it('開いた回数をきっかけごとに数える。前の操作から 30 分以内に開き直した分は、メールとほかのサイトからのものだけ数える', async () => {
+      const visit = (userId: string, from: string, at: string) => ({
+        ...opened(userId, at.slice(0, 10), from),
+        ...{ kind: 'visit' as const, seconds: null, createdAt: new Date(`${at}+09:00`) },
+      });
+      const read = (userId: string, at: string, channel: 'web' | 'mcp' = 'web') => ({
+        ...opened(userId, day, 'mine'),
+        ...{ channel, createdAt: new Date(`${at}+09:00`) },
+      });
+      const counted = async (events: (typeof schema.usageEvents.$inferInsert)[]) => {
+        await clear();
+        await testDb.db.insert(schema.usageEvents).values(events);
+        await stats.rollup(range);
+        const rows = (await activeDays()).filter((d) => d.day === day);
+        return rows.map((d) => [d.directVisits, d.mailVisits, d.linkVisits]);
+      };
+      const me = id();
+      // 30 分ちょうどは続き、30 分を超えたら別の回
+      expect(
+        await counted([
+          visit(me, 'direct', `${day}T09:00:00`),
+          visit(me, 'direct', `${day}T09:30:00`),
+          visit(me, 'direct', `${day}T10:00:01`),
+        ]),
+      ).toEqual([[2, 0, 0]]);
+      // 途中で記事を開いていれば、前に開いてから 30 分を超えていても続き。ほかの人の操作は関係ない
+      expect(
+        await counted([
+          visit(me, 'direct', `${day}T09:00:00`),
+          read(me, `${day}T09:25:00`),
+          visit(me, 'direct', `${day}T09:50:00`),
+        ]),
+      ).toEqual([[1, 0, 0]]);
+      const [a, b] = [id(), id()];
+      expect(
+        await counted([
+          visit(a, 'direct', `${day}T09:00:00`),
+          visit(b, 'direct', `${day}T09:10:00`),
+        ]),
+      ).toEqual([
+        [1, 0, 0],
+        [1, 0, 0],
+      ]);
+      // 開いた画面が一緒に送った記録が先に届いても、AI が直前に読んでいても、開いた分は数える
+      expect(
+        await counted([
+          read(me, `${day}T08:50:00`, 'mcp'),
+          read(me, `${day}T08:59:58`),
+          visit(me, 'direct', `${day}T09:00:00`),
+        ]),
+      ).toEqual([[1, 0, 0]]);
+      // メールとほかのサイトからは、続けて使っている途中でも数える
+      expect(
+        await counted([
+          visit(me, 'direct', `${day}T09:00:00`),
+          visit(me, 'mail', `${day}T09:05:00`),
+          visit(me, 'mail', `${day}T09:06:00`),
+          visit(me, 'link', `${day}T09:07:00`),
+        ]),
+      ).toEqual([[1, 2, 1]]);
+      // 日をまたいで使い続けた分は、次の日に数え直さない
+      expect(
+        await counted([
+          visit(me, 'direct', '2026-12-09T23:50:00'),
+          visit(me, 'direct', `${day}T00:10:00`),
+        ]),
+      ).toEqual([[0, 0, 0]]);
     });
 
     it('画面を開いた・探した・記事を開いた・書いた・反応した人を、使った人にする。つまずきと公開の確認だけの人と、ログインの前の記録は数えない', async () => {
@@ -646,7 +744,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       await search(user, new Date(noon(day).getTime() + 10 * MINUTE), day, '出張', 0);
       await stats.rollup(range);
       expect(await activeDays()).toEqual([
-        { userId: user, day, reads: 0, published: 0, quests: 2, found: 1 },
+        { userId: user, day, reads: 0, published: 0, ...nothingElse, quests: 2, found: 1 },
       ]);
     });
 
@@ -713,7 +811,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       expect(await stats.publishedNotes(days)).toEqual([]);
 
       await change('public', shared, added);
-      const counted = [{ userId: writer, day, reads: 0, published: 1, ...noQuests }];
+      const counted = [{ userId: writer, day, reads: 0, published: 1, ...nothingElse }];
       expect(await published()).toEqual(counted);
       expect(await stats.publishedNotes(range)).toHaveLength(1);
 
@@ -757,7 +855,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         day: on,
         reads: 0,
         published: 0,
-        ...noQuests,
+        ...nothingElse,
       });
       await testDb.db
         .insert(schema.userActiveDays)

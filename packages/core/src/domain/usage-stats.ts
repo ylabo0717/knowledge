@@ -4,6 +4,7 @@
  */
 
 import { shiftDay } from './insights.js';
+import type { VisitSource } from './usage.js';
 
 /** 推移の単位。週は月曜から、年度は 4 月から */
 export type UsageUnit = 'day' | 'week' | 'month' | 'fiscal_year' | 'year';
@@ -110,6 +111,22 @@ export type TallyMetric = keyof typeof TALLIES;
 
 /** ノートと一緒に残るもので数える指標。「使った日」の記録を始める前も、保存期間を過ぎたあとも数えられる */
 export const KEPT_WITH_NOTES: ReadonlySet<string> = new Set(['reads', 'likes', 'well_read_notes']);
+
+/** したことがあるかを、人ごとに見る行い。並べる順 */
+export const PERSON_ACTS = ['read', 'publish', 'like', 'comment', 'bookmark'] as const;
+export type PersonAct = (typeof PERSON_ACTS)[number];
+
+/** 開いたきっかけ。並べる順 */
+export const VISIT_SOURCES = ['direct', 'mail', 'link'] as const satisfies readonly VisitSource[];
+
+/**
+ * 画面は、続けて使っている途中で読み込み直しても direct の visit を送る。前に開く・探すなどしてからこの分数までのものは、開き直しとみなして数えない。
+ * 編集やコメントは見ないので、書き続けたあとの開き直しは 1 回になる。
+ * メールとほかのサイトのリンクは、途中でも新しいきっかけなので、いつも数える
+ */
+export const VISIT_GAP_MINUTES = 30;
+/** 開いた画面が visit と一緒に送る記録（記事を開いたなど）が visit より先に届いても、前の操作と取り違えないための分数 */
+export const VISIT_SETTLE_MINUTES = 1;
 
 /** 公開から NOTE_FOLLOW_DAYS 日のうちに読んだ人の数の区切り */
 export const NOTE_READERS_BINS: readonly CountBin[] = [

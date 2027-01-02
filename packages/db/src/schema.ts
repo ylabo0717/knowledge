@@ -1587,6 +1587,10 @@ export const userActiveDays = pgTable(
     /** その日の画面での探しものの数（中核の QUEST_GAP_MINUTES）と、そのうち見つかった数 */
     quests: integer('quests').notNull(),
     found: integer('found').notNull(),
+    /** その日にこのサービスを開いた回数を、きっかけ（中核の VisitSource）ごとに */
+    directVisits: integer('direct_visits').notNull().default(0),
+    mailVisits: integer('mail_visits').notNull().default(0),
+    linkVisits: integer('link_visits').notNull().default(0),
   },
   (t) => [
     // 人ごとに前に使った日を引く

@@ -568,6 +568,7 @@ const coverage: Record<string, Coverage> = {
     calls: [{ metric: 'publishers', unit: 'week', ...range }],
   },
   'usage.distribution': { tool: 'get_usage_distribution', calls: [range] },
+  'usage.people': { tool: 'get_usage_people', calls: [range] },
   'usage.retention': { tool: 'get_usage_retention', calls: [{}] },
   'usage.searches': { tool: 'list_usage_searches', calls: [{ ...range, limit: 7 }] },
   'usage.reading': { tool: 'get_usage_reading', calls: [range] },
