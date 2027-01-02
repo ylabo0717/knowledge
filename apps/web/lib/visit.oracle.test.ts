@@ -88,6 +88,26 @@ oracleProperty({
           value: { ...(value as object), load: 'direct' },
         })),
     },
+    {
+      name: '印を URL に残す',
+      history: { enumerated: types.length * referrers.length },
+      law: 'source',
+      corrupt: (trace) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: { ...(value as object), clean: null },
+        })),
+    },
+    {
+      name: 'ログインのあとの戻り先で印を落とす',
+      history: { enumerated: types.length * referrers.length },
+      law: 'source',
+      corrupt: (trace) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: { ...(value as object), kept: '/' },
+        })),
+    },
   ],
 });
 
@@ -145,6 +165,36 @@ oracleProperty({
         trace.map(({ checkpoint, value }) => ({
           checkpoint,
           value: { ...(value as object), replaces: true },
+        })),
+    },
+    {
+      name: '一度も送っていないのに待つ',
+      history: { enumerated: 0 },
+      law: 'held',
+      corrupt: (trace) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: { ...(value as object), due: false },
+        })),
+    },
+    {
+      name: '30 分より長く離れても、開いたとみなさない',
+      history: { enumerated: ages.length - 1 },
+      law: 'held',
+      corrupt: (trace) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: { ...(value as object), away: false },
+        })),
+    },
+    {
+      name: '30 分より前に送ってみたものを替えない',
+      history: { enumerated: ages.length - 1 },
+      law: 'held',
+      corrupt: (trace) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: { ...(value as object), replaces: false },
         })),
     },
   ],
