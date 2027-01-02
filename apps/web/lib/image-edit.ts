@@ -34,7 +34,7 @@ export interface LineStyle {
 }
 
 /** 線で描く形。描いたときに選んであった色と太さを持ち続ける */
-export type LineShape = { line: LineStyle } & (
+type LineShape = { line: LineStyle } & (
   | { tool: 'arrow'; from: Point; to: Point }
   | { tool: 'rect' | 'ellipse'; area: Area }
 );
