@@ -112,7 +112,7 @@ describe('通知の文（notificationText）', () => {
     );
   });
 
-  it('AI が書いたものは「（AI）」を添え、無効になった人は退職者とする', () => {
+  it('AI が書いたものは「（AI）」を添え、無効になった人は利用を終了したユーザーとする', () => {
     expect(
       notificationText(reaction({ actorType: 'agent' }), jaNoteWords, wordsIn('Notifications')),
     ).toBe('田中さん（AI）が「手順」にコメントしました');
@@ -122,7 +122,7 @@ describe('通知の文（notificationText）', () => {
         jaNoteWords,
         wordsIn('Notifications'),
       ),
-    ).toBe('退職者さんが「手順」にコメントしました');
+    ).toBe('利用を終了したユーザーさんが「手順」にコメントしました');
   });
 });
 

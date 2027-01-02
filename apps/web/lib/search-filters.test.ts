@@ -77,7 +77,7 @@ describe('tagOptions', () => {
 });
 
 describe('絞っている書いた人の名前', () => {
-  it('ユーザー名の人がいれば候補と同じ名前、無効になった人なら「退職者」、いなければ @ユーザー名', () => {
+  it('ユーザー名の人がいれば候補と同じ名前、無効になった人なら「利用を終了したユーザー」、いなければ @ユーザー名', () => {
     expect(authorLabel({ displayName: '佐藤 美紀', handle: 'sato-m' })).toBe('佐藤 美紀 @sato-m');
     expect(
       conditionAuthorLabel(
@@ -96,7 +96,7 @@ describe('絞っている書いた人の名前', () => {
         { displayName: '山田 太郎', handle: 'old', disabled: true },
         jaNoteWords,
       ),
-    ).toBe('退職者');
+    ).toBe('利用を終了したユーザー');
     expect(conditionAuthorLabel('佐藤', null, jaNoteWords)).toBe('@佐藤');
   });
 });

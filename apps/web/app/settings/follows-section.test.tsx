@@ -272,24 +272,24 @@ describe('一覧', () => {
     const retired = { ...sato, disabled: true };
     await show({ authors: [{ ...retired, followedAt: at(15) }] });
     expect(document.body.textContent).not.toContain('@sato');
-    await press('退職者 のフォローを解除');
-    expect(rows()).toEqual([['退職者']]);
+    await press('利用を終了したユーザー のフォローを解除');
+    expect(rows()).toEqual([['利用を終了したユーザー']]);
     expect(document.querySelector('li')?.textContent).toContain('フォローを解除しました');
   });
 
   it('無効になった人のミュートも解除できる', async () => {
     const retired = { ...sato, disabled: true };
     await render({ ...lists(), mutedAuthors: [{ ...retired, mutedAt: at(15) }] }, 'mute');
-    await press('退職者 のミュートを解除');
+    await press('利用を終了したユーザー のミュートを解除');
     expect(api.sent).toEqual([{ unmuteUser: { handle: 'sato' } }]);
-    expect(rows()).toEqual([['退職者']]);
+    expect(rows()).toEqual([['利用を終了したユーザー']]);
     expect(document.querySelector('li')?.textContent).toContain('ミュートを解除しました');
   });
 
   describe('ミュートしたノート', () => {
     const memo = { id: 'n1', title: '定例のメモ', author: suzuki, mutedAt: at(16) };
 
-    it('ミュート中のタブに、人とタグと混ぜて、題のリンクと書いた人を並べる。題がなければ「無題」、無効になった人は「退職者」', async () => {
+    it('ミュート中のタブに、人とタグと混ぜて、題のリンクと書いた人を並べる。題がなければ「無題」、無効になった人は「利用を終了したユーザー」', async () => {
       const retired = { ...sato, disabled: true };
       await render(
         {
@@ -308,7 +308,7 @@ describe('一覧', () => {
       const [, first, second] = document.querySelectorAll('li');
       expect(first?.querySelector('a')?.getAttribute('href')).toBe('/notes/n1');
       expect(first?.textContent).toContain('鈴木 一郎');
-      expect(second?.textContent).toContain('退職者');
+      expect(second?.textContent).toContain('利用を終了したユーザー');
     });
 
     it('解除しても行は残り、ミュートだけをし直せる（フォローは出さない）。ほかの画面のカードもそろう', async () => {

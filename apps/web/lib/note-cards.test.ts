@@ -68,7 +68,7 @@ describe('fillNoteCards', () => {
     expect(fillNoteCards(html, new Map([[a, card]]), jaNoteWords)).toContain(slot(b));
   });
 
-  it('題と名前の記号はエスケープし、空の題は「無題」、無効のユーザーは「退職者」にする', () => {
+  it('題と名前の記号はエスケープし、空の題は「無題」、無効のユーザーは「利用を終了したユーザー」にする', () => {
     const html = fillNoteCards(
       slot(a),
       new Map([
@@ -96,6 +96,6 @@ describe('fillNoteCards', () => {
         new Map([[a, { ...card, author: { displayName: '山田', disabled: true } }]]),
         jaNoteWords,
       ),
-    ).toContain('退職者 · ');
+    ).toContain('利用を終了したユーザー · ');
   });
 });

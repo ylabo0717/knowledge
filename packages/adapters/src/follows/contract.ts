@@ -105,7 +105,7 @@ export function describeFollowRepository(
       const f = await create();
       const alice = uuid();
       const sato = await f.addUser({ displayName: '佐藤' });
-      const retired = await f.addUser({ displayName: '退職した人', disabled: true });
+      const retired = await f.addUser({ displayName: '利用を終了した人', disabled: true });
       await f.repository.add(alice, { kind: 'author', authorId: sato.id }, at);
       await f.repository.add(alice, { kind: 'author', authorId: retired.id }, later(1000));
       await f.rename(sato.id, '佐藤 花子');
@@ -169,7 +169,7 @@ export function describeFollowRepository(
       const f = await create();
       const [alice, bob] = [uuid(), uuid()];
       const sato = await f.addUser({ displayName: '佐藤' });
-      const retired = await f.addUser({ displayName: '退職した人', disabled: true });
+      const retired = await f.addUser({ displayName: '利用を終了した人', disabled: true });
       const { repository: r } = f;
       await r.add(alice, { kind: 'author', authorId: sato.id }, at);
       await r.add(bob, { kind: 'author', authorId: sato.id }, at);

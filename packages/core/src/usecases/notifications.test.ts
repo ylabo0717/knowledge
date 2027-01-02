@@ -1044,7 +1044,7 @@ describe('notifyLinks', () => {
     expect(s.sent.map((m) => m.to)).toEqual(['alice@mail.example.com']);
   });
 
-  it('リンク元の公開中の版を AI が書いていれば「（AI）」を添え、持ち主が無効なら「退職者」にする', async () => {
+  it('リンク元の公開中の版を AI が書いていれば「（AI）」を添え、持ち主が無効なら「利用を終了したユーザー」にする', async () => {
     const s = linked();
     s.link('n-1');
     s.notes.set(
@@ -1055,7 +1055,7 @@ describe('notifyLinks', () => {
     await notifyLinks(s.deps, 'n-9');
     await sendNotifications(s.deps);
     expect(s.sent[0]?.subject).toBe(
-      '[Knowledge] 退職者さん（AI）が「障害対応のまとめ」から、あなたのノート「デプロイの手順」にリンクしました',
+      '[Knowledge] 利用を終了したユーザーさん（AI）が「障害対応のまとめ」から、あなたのノート「デプロイの手順」にリンクしました',
     );
   });
 });
@@ -1090,7 +1090,7 @@ describe('sendNotifications', () => {
     expect(s.sent).toHaveLength(2);
   });
 
-  it('名前と題とコメントは送るときのものを使い、無効になった人は「退職者」にする', async () => {
+  it('名前と題とコメントは送るときのものを使い、無効になった人は「利用を終了したユーザー」にする', async () => {
     const s = setup();
     s.comments.set('c-1', comment('c-1', 'bob'));
     await notifyComment(s.deps, 'c-1');
@@ -1104,7 +1104,9 @@ describe('sendNotifications', () => {
     );
 
     await sendNotifications(s.deps);
-    expect(s.sent[0]?.subject).toBe('[Knowledge] 退職者さんが「新しい題」にコメントしました');
+    expect(s.sent[0]?.subject).toBe(
+      '[Knowledge] 利用を終了したユーザーさんが「新しい題」にコメントしました',
+    );
     expect(s.sent[0]?.text).toContain('> 書き直した');
   });
 

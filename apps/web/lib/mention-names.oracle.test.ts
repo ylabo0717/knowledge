@@ -15,8 +15,13 @@ const PEOPLE = {
   同じ名前の人: { shown: 'yamada.t', displayName: '山田 太郎', disabled: false, name: '山田 太郎' },
   記号のある名前: { shown: 'k+1', displayName: '<b>$1&"', disabled: false, name: '<b>$1&"' },
   名前を決めていない人: { shown: 'ken', displayName: 'Ken', disabled: false, name: null },
-  やめた人: { shown: 'mori', displayName: '森', disabled: true, name: '退職者' },
-  名前を決めずにやめた人: { shown: 'aki', displayName: 'aki', disabled: true, name: '退職者' },
+  やめた人: { shown: 'mori', displayName: '森', disabled: true, name: '利用を終了したユーザー' },
+  名前を決めずにやめた人: {
+    shown: 'aki',
+    displayName: 'aki',
+    disabled: true,
+    name: '利用を終了したユーザー',
+  },
   いない人: { shown: 'gone', displayName: null, disabled: false, name: null },
 } as const;
 type Who = keyof typeof PEOPLE;
@@ -45,7 +50,7 @@ oracleProperty({
   owns: ['lib/mention-names.ts#findMentionedPeople', 'lib/mention-names.ts#fillMentionNames'],
   law: {
     statement:
-      '本文のどの @ユーザー名 にも、その人のいまの表示名を、文字として添える。無効になった人は「退職者」。名前がユーザー名と同じ人、いない人、名前を取れなかった人には添えず、@ユーザー名 を残す。1 回に頼む人は上限を超えない',
+      '本文のどの @ユーザー名 にも、その人のいまの表示名を、文字として添える。無効になった人は「利用を終了したユーザー」。名前がユーザー名と同じ人、いない人、名前を取れなかった人には添えず、@ユーザー名 を残す。1 回に頼む人は上限を超えない',
     authority: 'issue #547 の完了条件「押さなくても表示名が分かる」「今の名前になる」',
     limits: '2 人まで。1 回の上限の前後になるよう、先に別の人を並べた場合も調べる',
   },

@@ -389,7 +389,7 @@ describe('notificationMail', () => {
     ].map((c) => notificationMail(c, 'en').subject);
     expect(subjects).toEqual([
       '[Knowledge] 佐藤 ボブ (AI) replied to your comment on “デプロイの手順”',
-      '[Knowledge] Former employee mentioned you in “Untitled”',
+      '[Knowledge] Former user mentioned you in “Untitled”',
       '[Knowledge] Your note “Deploy” got a like',
       '[Knowledge] 佐藤 ボブ linked to your note “デプロイの手順” from “障害対応のまとめ”',
       '[Knowledge] 佐藤 ボブ linked to 2 of your notes from “障害対応のまとめ”',

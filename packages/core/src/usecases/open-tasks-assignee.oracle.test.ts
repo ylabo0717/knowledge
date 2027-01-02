@@ -5,7 +5,7 @@ import { listOpenTasks, type NoteDeps, type TaskAssignee } from './notes.js';
 
 const viewer: Viewer = { kind: 'session', role: 'member', userId: 'u-alice' };
 
-/** タスクの書き方と、その担当（見る人は alice。bob は有効、gone は退職した人） */
+/** タスクの書き方と、その担当（見る人は alice。bob は有効、gone は利用を終了した人） */
 const kinds = {
   担当なし: { body: '- [ ] 掃除', assignee: 'none' },
   自分: { body: '- [ ] @alice 掃除', assignee: 'me' },

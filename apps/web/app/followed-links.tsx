@@ -6,7 +6,7 @@ import { useNoteWords } from '../lib/use-note-words';
 import { authorLink, tagList } from './styles';
 import { TagLink } from './tag-link';
 
-/** フォローしているタグと人のリンクの並び。行き先のページでフォローをやめられる。無効になった人は名前を「退職者」にして、やめられるよう残す */
+/** フォローしているタグと人のリンクの並び。行き先のページでフォローをやめられる。無効になった人は名前を「利用を終了したユーザー」にして、やめられるよう残す */
 export function FollowedLinks({ follows }: { follows: Pick<MyFollows, 'tags' | 'authors'> }) {
   const t = useTranslations('FollowedLinks');
   const { authorName } = useNoteWords();

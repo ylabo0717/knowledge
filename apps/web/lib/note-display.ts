@@ -48,9 +48,9 @@ const formats = {
  */
 export function noteWords(t: Words<'NoteWords'>, locale: Locale) {
   type Named = Pick<Note['author'], 'displayName' | 'disabled'>;
-  /** 人の表示名。無効になった人は「退職者」 */
+  /** 人の表示名。無効になった人は「利用を終了したユーザー」 */
   const authorName = (person: Named): string =>
-    person.disabled ? t('formerMember') : person.displayName;
+    person.disabled ? t('formerUser') : person.displayName;
 
   return {
     /** 文言をそのまま引く */
@@ -137,7 +137,7 @@ export interface LikeHint {
 
 /**
  * 読む画面のいいねの、だれに届くか（ブックマークと取り違えさせない）。short はボタンの隣に見せ、full は読み上げとポインターを重ねたときに出す。
- * 書いた人が無効（退職者）なら通知しないので、知らせるとは書かない
+ * 書いた人が無効なら通知しないので、知らせるとは書かない
  */
 export function likeHint(
   author: Pick<Note['author'], 'disabled'>,
@@ -149,7 +149,7 @@ export function likeHint(
   return { short: t(`like.${reach}.short`), full: t(`like.${reach}.full`) };
 }
 
-/** 読む画面のコメントの欄に書く、だれに届くか。書いた人が無効（退職者）なら知らせるとは書かない（likeHint と同じ） */
+/** 読む画面のコメントの欄に書く、だれに届くか。書いた人が無効なら知らせるとは書かない（likeHint と同じ） */
 export function commentHint(
   author: Pick<Note['author'], 'disabled'>,
   t: Words<'ReachHints'>,

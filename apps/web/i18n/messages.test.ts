@@ -68,7 +68,7 @@ describe('画面の文言', () => {
 
   it('英語の文言で、使う場所を会社に限定する言い方をしない', () => {
     expect(
-      flatten(en).filter(([, text]) => /\b(company|internal|work email)\b/i.test(text)),
+      flatten(en).filter(([, text]) => /\b(company|internal|work email|employees?)\b/i.test(text)),
     ).toEqual([]);
   });
 
