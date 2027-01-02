@@ -944,7 +944,8 @@ if (values.changed) {
       [file, test].some((path) => changed.has(`${workspace}/${path}`)),
     );
 }
-const name = ({ pr, title }) => `#${pr} ${title}`;
+// 1 つの検査で、修正の別の行を 1 つずつ取り消す例があるので、取り消す行も添えて見分ける
+const name = ({ pr, title, remove }) => `#${pr} ${title}（${remove[0].trim()}）`;
 
 if (values.list) {
   for (const entry of chosen) console.log(name(entry));
