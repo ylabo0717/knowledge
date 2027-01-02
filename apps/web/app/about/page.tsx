@@ -7,16 +7,18 @@ import { forPage, serverApi } from '../../lib/api-server';
 import { sharingFiles, withCardsAndPreviews } from '../../lib/body-cards';
 import { bodyLang } from '../../lib/body-words';
 import { getBodyWords } from '../../lib/get-note-words';
+import { sectionData } from '../../lib/page-failure';
 import { headingTitle } from '../../lib/page-title';
 import { ReadingBody } from '../notes/[id]/reading-body';
 import { PageHeader } from '../page-header';
 import { SkeletonWhenSlow } from '../skeleton-when-slow';
 import { actionLink, noteMeta } from '../styles';
+import { UsageNotice } from '../usage-notice';
 import { SeenRecorder } from './seen-recorder';
 
 export const generateMetadata = headingTitle('SiteGuide');
 
-/** 「このサイトについて」。目的と、書いてほしいこと・書かないことの案内。管理者には、書き換える画面へのリンクも出す */
+/** 「このサイトについて」。目的と、書いてほしいこと・書かないことの案内と、利用状況の記録の要点。管理者には、書き換える画面へのリンクも出す */
 export default function SiteGuidePage() {
   const t = useTranslations('SiteGuide');
   return (
@@ -34,9 +36,10 @@ async function SiteGuideBody() {
     getLocale(),
     serverApi(),
   ]);
-  const [guide, me] = await Promise.all([
+  const [guide, me, usageRecords] = await Promise.all([
     forPage('/about', api.siteGuide({ locale })),
     forPage('/about', api.me.get()),
+    forPage('/about', sectionData(api.usageRecordSettings())),
   ]);
   // カードと内部リンクの下見は、ノートと同じく、読む人に読めるものだけを埋める
   const { html, previews } = await withCardsAndPreviews(guide.html, sharingFiles(api), words);
@@ -62,6 +65,7 @@ async function SiteGuideBody() {
       <ClientMessages names={['BodyCards', 'Figure', 'LinkPreview']}>
         <ReadingBody html={html} lang={bodyLang(guide.html)} previews={previews} />
       </ClientMessages>
+      <UsageNotice settings={usageRecords} place="about" />
     </>
   );
 }

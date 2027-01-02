@@ -11,7 +11,7 @@ import { keepMailMark } from '../../lib/visit';
 import { DownloadNotes } from '../me/download-notes';
 import { PageHeader } from '../page-header';
 import { SkeletonWhenSlow } from '../skeleton-when-slow';
-import { actionLink, linkButton } from '../styles';
+import { linkButton } from '../styles';
 import { AvatarForm } from './avatar-form';
 import { DeviceReading } from './device-reading';
 import { EditorModeForm } from './editor-mode-form';
@@ -95,11 +95,6 @@ async function Settings(searchParams: SearchParams) {
           <DownloadNotes key={me.id} />
         </SettingRow>
         <DeviceReading userId={me.id} />
-        <SettingRow id="usage-records" label={t('usage')}>
-          <Link href="/usage-records" className={actionLink}>
-            {t('aboutUsage')}
-          </Link>
-        </SettingRow>
       </Group>
     </ClientMessages>
   );

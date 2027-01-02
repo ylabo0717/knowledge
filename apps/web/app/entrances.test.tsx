@@ -189,6 +189,8 @@ it('設定は 4 つに分かれ、ほかの画面やメールからのリンク�
   for (const id of ['profile', 'notification-mails', 'follows', 'reading-records']) {
     expect(settings).toContain(`id="${id}"`);
   }
+  // 変えるもののない説明だけのページは、設定に置くと気づかれない（「このサイトについて」と初回の画面に出す）
+  expect(settings).not.toContain('/usage-records');
   const bookmarks = await htmlOf(<BookmarksPage searchParams={Promise.resolve({})} />);
   expect(bookmarks).toContain('ブックマークしたノートを検索');
   expect(bookmarks).not.toContain('id="reading-records"');

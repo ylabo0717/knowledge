@@ -23,6 +23,7 @@ it('言葉も含めて期限なく残すなら、そのとおりに説明する'
   expect(text).toContain('検索した言葉と、その結果から開いたノート');
   expect(text).toContain('誰が検索したかは含めずに渡します');
   expect(text).toContain('期限はなく');
+  expect(text).toContain('最終ログイン日時を確認できます');
   expect(text).not.toContain('過ぎると削除します');
 });
 
