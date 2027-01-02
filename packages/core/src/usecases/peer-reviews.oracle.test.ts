@@ -8,10 +8,11 @@ import type {
   NewSuggestion,
   NoteForSuggestion,
   PeerReviewRepository,
+  RenderResolvers,
   SuggestionRepository,
 } from '../ports/index.js';
 import { textOf } from '../verification/line-body.js';
-import { canReadAttachment } from './attachments.js';
+import { getAttachment } from './attachments.js';
 import { memorySettingGroup } from './memory-setting-group.js';
 import {
   cancelPeerReview,
@@ -40,6 +41,8 @@ const EARLIER = new Date('2027-01-01T10:00:00+09:00');
 const NOTE = 'n-1';
 /** これが入った本文は、変換しきれないことにする */
 const COMPLEX = '複雑';
+/** これが入った本文には、何が出るか分からない所がある */
+const UNKNOWN_PART = '数式';
 /** 原稿にあって、いまの下書きにない文と、その逆 */
 const FROZEN = '頼んだときの文';
 const LIVE = 'まだ見せていない文';
@@ -112,7 +115,17 @@ const isFrom = ({ origin }: Suggestion, sender: SuggestionSender | null) =>
   (sender.kind === 'peer'
     ? origin.kind === 'peer' && origin.reviewId === sender.reviewId
     : sender.kind === origin.kind);
+/** 変換した結果。本文のほかに、変換を頼んだ人、リンクを探した相手、呼んだ人、見せてよいとしたファイルを書く */
+const htmlOf = (body: string, resolved: unknown[]) => `<p>${body}</p><!-- ${resolved.join()} -->`;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const at = (time: Date) => (time === NOW ? '今' : time === EARLIER ? '前' : String(time));
+/** 依頼の状態を、決めた時と一緒に */
+const stateOf = (state: PeerReviewState | undefined): string => {
+  if (state === undefined) return 'ない';
+  if (state.kind === 'requested') return 'requested';
+  if (state.kind === 'confirmed') return `confirmed ${at(state.at)}`;
+  return `canceled ${at(state.at)}${state.confirmedAt ? `（確認は${at(state.confirmedAt)}）` : ''}`;
+};
 
 /** 1 つのノートと、その依頼と案だけを持つ保存先。約束は packages/adapters の共通テストと同じ */
 function world(
@@ -165,9 +178,10 @@ function world(
     const userId = find(reviewId)?.reviewer.id ?? 'ない';
     const byAgent = sender.tokenId !== null;
     const origin = { kind: 'peer', userId, displayName: userId, reviewId, baseVersion, byAgent };
-    const saved = { ...sent(), ...rest, content, origin } as Suggestion;
-    suggestions.push(saved);
-    return saved;
+    const open = { status: 'open', closedBy: null, closedAt: null, reply: null } as const;
+    const saved = { noteId: NOTE, content, ...rest, origin, ...open, appliedVersion: null };
+    suggestions.push(saved as Suggestion);
+    return saved as Suggestion;
   };
   const peerReviews: PeerReviewRepository = {
     create: async (_, decide) => {
@@ -257,8 +271,11 @@ function world(
       findDraft: async (id: string) => (id === NOTE ? draft() : null),
       findDraftHead: async (id: string) => (id === NOTE ? draft() : null),
       findById: async () => null,
-      resolveLinks: async () => [],
-      listWriters: async () => [],
+      // リンク先の代わりに、だれに読めるノートから探したかを返す
+      resolveLinks: async (_: unknown, readerId: string, writers: string[]) => [
+        [readerId, ...writers].join(),
+      ],
+      listWriters: async () => ['u-owner', 'u-coeditor'],
       listAttachmentWriters: async () => [{ attachmentId: OTHERS_FILE, writerId: 'u-coeditor' }],
       isAttachmentListedFor: async () => false,
       findSummaries: async () => [],
@@ -269,6 +286,8 @@ function world(
     settingGroups: memorySettingGroup<'siteGuide'>('siteGuide', null).settingGroups,
     attachments: {
       findById: async (id: string) => ({ id, uploaderId: 'u-owner' }),
+      findContent: async () => null,
+      findPreview: async () => null,
       // どのファイルも、持ち主がアップロードしたもの
       findUploaded: async (writers: Parameters<AttachmentRepository['findUploaded']>[0]) =>
         writers.filter(({ writerId }) => writerId === 'u-owner'),
@@ -284,12 +303,23 @@ function world(
     ids: { newId: () => `new-${++count}` },
     clock: { now: () => NOW },
     markdown: {
-      textBlocks: async (text: string) => (text.includes(COMPLEX) ? null : textOf(text)),
-      render: async (text: string) =>
-        text.includes(COMPLEX) ? null : { html: `<p>${text}</p>`, headings: [] },
+      textBlocks: async (text: string) => {
+        if (text.includes(COMPLEX)) return null;
+        const { blocks, shown } = textOf(text);
+        return { blocks, shown: text.includes(UNKNOWN_PART) ? [...shown, null] : shown };
+      },
+      render: async (text: string, { requestedBy, files, links, mentions }: RenderResolvers) => {
+        if (text.includes(COMPLEX)) return null;
+        const resolved = [
+          ...[requestedBy, ...(await links([]))],
+          ...(await mentions(['u-a', 'nobody'])).map(({ handle }) => handle),
+          ...(await files([FILE, OTHERS_FILE])).map(({ attachmentId }) => attachmentId),
+        ];
+        return { html: htmlOf(text, resolved), headings: [] };
+      },
     },
   } as unknown as Parameters<typeof requestPeerReviews>[0] &
-    Parameters<typeof canReadAttachment>[0] &
+    Parameters<typeof getAttachment>[0] &
     Parameters<typeof applySuggestion>[0] & { peerReviews: PeerReviewRepository };
   return {
     ...{ deps, current, reviews, suggestions, manuscripts, events, shared },
@@ -324,17 +354,27 @@ const SITUATIONS = [
   'ゴミ箱',
   '引き継ぎ',
   '頼まれた人が引き継ぎ',
+  'ない依頼',
 ] as const;
 type Situation = (typeof SITUATIONS)[number];
 const READS = [
   '書き手の一覧',
   '下書きとの差分',
+  'ほかのノートの依頼で下書きとの差分',
   '受け取った一覧',
   '原稿を読む',
   '原稿どうしの差分',
+  'ない原稿からの差分',
+  'ほかのノートの原稿からの差分',
   '添付を読む',
 ] as const;
-const WRITES = ['取り消す', '確認済みにする', '案を返す', '案を取り下げる'] as const;
+const WRITES = [
+  '取り消す',
+  '確認済みにする',
+  '案を返す',
+  '案を取り下げる',
+  'ほかの依頼に返した案を取り下げる',
+] as const;
 /** 契約の認証が、トークンを断る操作 */
 const SESSION_ONLY: readonly string[] = ['取り消す', '確認済みにする'];
 interface Access {
@@ -358,6 +398,7 @@ function happen(w: ReturnType<typeof world>, situation: Situation) {
   if (situation === 'ゴミ箱') w.current.deletedAt = EARLIER;
   if (situation === '引き継ぎ') w.current.ownerId = 'u-heir';
   if (situation === '頼まれた人が引き継ぎ') w.current.ownerId = 'u-reviewer';
+  if (situation === 'ない依頼') w.reviews.splice(0, 1);
 }
 
 oracleProperty({
@@ -372,12 +413,13 @@ oracleProperty({
     'src/usecases/peer-reviews.ts#confirmPeerReview',
     'src/usecases/peer-reviews.ts#suggestOnManuscript',
     'src/usecases/peer-reviews.ts#findReadable',
+    'src/usecases/peer-reviews.ts#diffOf',
     'src/usecases/suggestions.ts#withdrawPeerSuggestion',
     'src/usecases/attachments.ts#findReadable',
   ],
   law: {
     statement:
-      '原稿とそのファイルを読み、案を返し、確認済みにできるのは、頼まれた本人だけ。取り消し・ゴミ箱・引き継ぎのあとは、読む途中で起きても、ない依頼と同じに断り、何も書かない（自分の案の取り下げだけは、取り消しと行き違ったら、先に取り下げたことにする）。頼まれた人への答えに、いまの下書きの文は入らない。書き手の一覧と差分は下書きを読める人だけに、いまの持ち主が頼んだ分だけを見せ、取り消せるのは持ち主だけ。管理者・公開ノートの読者・ほかの原稿を頼まれた人に特例はない。',
+      '原稿とそのファイルを読み、案を返し、確認済みにできるのは、頼まれた本人だけ。取り消し・ゴミ箱・引き継ぎのあとは、読む途中で起きても、ない依頼と同じに断り、何も書かない（自分の案の取り下げだけは、取り消しと行き違ったら、先に取り下げたことにする）。頼まれた人への答えに、いまの下書きの文は入らない。書き手の一覧と差分は下書きを読める人だけに、いまの持ち主がそのノートで頼んだ分だけを見せ、取り消せるのは持ち主だけ。管理者・公開ノートの読者・ほかの原稿を頼まれた人に特例はない。',
     authority: 'issue #235 の受け入れ条件（選んだ人だけに、頼んだときの原稿だけを見せる）',
     limits:
       '頼む操作は peer-review-request、操作の順番は peer-review-order で確かめる。トークンで取り消しと確認ができないことは、契約の認証（apps/api）で確かめる。',
@@ -404,23 +446,40 @@ oracleProperty({
     }[situation as string] ?? ['持ち主', '持ち主のトークン'];
     const writes = situation !== 'ゴミ箱' && (who === '共同編集者' || holder.includes(who));
     const state =
-      { 確認済み: 'confirmed', 取り消し: 'canceled' }[situation as string] ?? 'requested';
+      { 確認済み: 'confirmed 前', 取り消し: 'canceled 前', ない依頼: 'ない' }[
+        situation as string
+      ] ?? 'requested';
+    const none = situation === 'ない依頼';
     const said = (answer: unknown, change = {}) => ({
-      ...{ answer, leaked: false, added: 0, withdrawn: false, state },
+      ...{ answer, leaked: false, added: 0, withdrawn: [], state },
       ...change,
     });
     switch (action) {
       case '書き手の一覧':
-        return said(writes ? (handed ? [] : ['p-1', 'p-2', 'p-0']) : null);
+        // 返した案は、依頼ごとに数える。取り消した依頼のものも残る
+        if (!writes) return said(null);
+        return said(handed ? [] : [...(none ? [] : ['p-1 案1']), 'p-2 案0', 'p-0 案1']);
       case '下書きとの差分':
-        return said(
-          writes && !handed ? { from: '題5', to: '題6', lines: [`-${FROZEN}`, `+${LIVE}`] } : null,
-          { leaked: writes && !handed },
-        );
-      case '取り消す':
+        return writes && !handed && !none
+          ? said(
+              { from: '題5 v5', to: '題6 v6', lines: [`-${FROZEN}`, `+${LIVE}`] },
+              { leaked: true },
+            )
+          : said(null);
+      case 'ほかのノートの依頼で下書きとの差分':
+      case 'ない原稿からの差分':
+      case 'ほかのノートの原稿からの差分':
+        return said(null);
+      case '取り消す': {
         if (!writes) return said('not_found');
         if (who === '共同編集者') return said('forbidden');
-        return handed ? said('not_found') : said('canceled', { state: 'canceled' });
+        if (handed || none) return said('not_found');
+        const settled = {
+          確認済み: 'canceled 今（確認は前）',
+          取り消し: 'canceled 前',
+        }[situation as string];
+        return said(settled ?? 'canceled 今', { state: settled ?? 'canceled 今' });
+      }
       case '受け取った一覧': {
         if (situation === 'ゴミ箱' || handed) return said([]);
         if (who === '同じ原稿を頼まれたほかの人') return said(['p-2 題5']);
@@ -431,6 +490,7 @@ oracleProperty({
         return said(
           reads
             ? {
+                id: 'p-1',
                 title: '題5',
                 body: FROZEN,
                 html: `<p>${FROZEN}</p>`,
@@ -440,22 +500,29 @@ oracleProperty({
             : null,
         );
       case '原稿どうしの差分':
-        return said(reads ? { from: '題4', to: '題5', lines: [`-前の文`, `+${FROZEN}`] } : null);
+        return said(
+          reads ? { from: '題4 v4', to: '題5 v5', lines: [`-前の文`, `+${FROZEN}`] } : null,
+        );
       case '添付を読む': {
         if (who === '持ち主' || who === '持ち主のトークン') return said(true);
         const another = who === '同じ原稿を頼まれたほかの人';
         return said(reads || (another && situation !== 'ゴミ箱' && !handed));
       }
-      case '確認済みにする':
-        return reads ? said('confirmed', { state: 'confirmed' }) : said('not_found');
+      case '確認済みにする': {
+        if (!reads) return said('not_found');
+        const settled = situation === '確認済み' ? 'confirmed 前' : 'confirmed 今';
+        return said(settled, { state: settled });
+      }
       case '案を返す':
         return reads ? said('saved', { added: 1 }) : said('not_found');
       case '案を取り下げる': {
         // 引き継いだ人は、自分の案を決められないので、取り下げだけはできる。取り消しと行き違ったときは、先に取り下げたことにする
-        const before = late && situation === '取り消し';
-        const mine = who === '頼まれた人' && (reads || writes || before);
-        return mine ? said('closed', { withdrawn: true }) : said('not_found');
+        const before = late && (situation === '取り消し' || none);
+        const mine = who === '頼まれた人' && !(none && !late) && (reads || writes || before);
+        return mine ? said('closed', { withdrawn: ['s-1 返事 null'] }) : said('not_found');
       }
+      case 'ほかの依頼に返した案を取り下げる':
+        return said('not_found');
     }
   },
   driver: async ({ who, situation, action, late }, observe) => {
@@ -470,13 +537,16 @@ oracleProperty({
       [sent(), sent({ id: 's-2', origin: { ...sent().origin, reviewId: 'p-0' } as never })],
       [manuscript(4, '前の文'), manuscript(5)],
     );
+    if (action.startsWith('ほかのノート')) {
+      w.reviews.push(reviewBy('p-9', { noteId: 'n-2', version: 4 }));
+    }
     Object.assign(w.current, { title: '題6', body: LIVE, version: 6 });
     if (late) w.interrupt(() => happen(w, situation));
     else happen(w, situation);
     const lines = (found: Awaited<ReturnType<typeof diffManuscripts>>) =>
       found && {
-        from: found.from.title,
-        to: found.to.title,
+        from: `${found.from.title} v${found.from.version}`,
+        to: `${found.to.title} v${found.to.version}`,
         lines: found.lines.map(({ op, text }) => `${op === 'delete' ? '-' : '+'}${text}`),
       };
     /** 答えと、そこに見せてはいけない文が入っていないかを調べる、応答の全体 */
@@ -485,10 +555,18 @@ oracleProperty({
       switch (action) {
         case '書き手の一覧': {
           const whole = await listPeerReviews(deps, viewer, NOTE);
-          return { whole, answer: whole?.map(({ review }) => review.id) ?? null };
+          return {
+            whole,
+            answer:
+              whole === null
+                ? null
+                : whole.map(({ review, openSuggestions }) => `${review.id} 案${openSuggestions}`),
+          };
         }
-        case '下書きとの差分': {
-          const whole = await diffWithDraft(deps, viewer, NOTE, 'p-1');
+        case '下書きとの差分':
+        case 'ほかのノートの依頼で下書きとの差分': {
+          const id = action === '下書きとの差分' ? 'p-1' : 'p-9';
+          const whole = await diffWithDraft(deps, viewer, NOTE, id);
           return { whole, answer: lines(whole) };
         }
         case '受け取った一覧': {
@@ -500,6 +578,7 @@ oracleProperty({
           return {
             whole,
             answer: whole && {
+              id: whole.review.id,
               title: whole.manuscript.title,
               body: whole.manuscript.body,
               html: whole.manuscript.html,
@@ -508,18 +587,25 @@ oracleProperty({
             },
           };
         }
-        case '原稿どうしの差分': {
-          const whole = await diffManuscripts(deps, viewer, 'p-1', 'p-0');
+        case '原稿どうしの差分':
+        case 'ない原稿からの差分':
+        case 'ほかのノートの原稿からの差分': {
+          const from = { 原稿どうしの差分: 'p-0', ない原稿からの差分: 'ない' }[action as string];
+          const whole = await diffManuscripts(deps, viewer, 'p-1', from ?? 'p-9');
           return { whole, answer: lines(whole) };
         }
         case '添付を読む':
-          return { answer: await canReadAttachment(deps, viewer, FILE) };
+          return {
+            answer: (await getAttachment(deps, viewer, FILE))?.attachment.id === FILE,
+          };
         case '案を返す': {
           const whole = await suggestOnManuscript(deps, viewer, 'p-1', COMMENT);
           return { whole, answer: whole.kind };
         }
-        case '案を取り下げる': {
-          const whole = await withdrawPeerSuggestion(deps, viewer, 'p-1', 's-1');
+        case '案を取り下げる':
+        case 'ほかの依頼に返した案を取り下げる': {
+          const id = action === '案を取り下げる' ? 's-1' : 's-2';
+          const whole = await withdrawPeerSuggestion(deps, viewer, 'p-1', id);
           return { whole, answer: whole.kind };
         }
         default: {
@@ -528,7 +614,7 @@ oracleProperty({
             action === '取り消す'
               ? await cancelPeerReview(deps, viewer, NOTE, 'p-1')
               : await confirmPeerReview(deps, viewer, 'p-1');
-          return { whole, answer: whole.kind };
+          return { whole, answer: 'review' in whole ? stateOf(whole.review.state) : whole.kind };
         }
       }
     };
@@ -540,8 +626,10 @@ oracleProperty({
         answer,
         leaked: text.includes(LIVE) || text.includes('題6'),
         added: w.suggestions.length - 2,
-        withdrawn: w.suggestions[0]?.status === 'withdrawn',
-        state: w.reviews[0]?.state.kind,
+        withdrawn: w.suggestions.flatMap(({ id, status, reply }) =>
+          status === 'withdrawn' ? [`${id} 返事 ${reply}`] : [],
+        ),
+        state: stateOf(w.reviews.find(({ id }) => id === 'p-1')?.state),
       });
     } catch (error) {
       observe('結果', String(error));
@@ -595,7 +683,15 @@ const ASKED = {
   いない人と一緒に: ['u-a', 'nobody'],
   自分と一緒に: ['u-a', 'u-owner'],
 } as const;
-const MOVED = ['進んでいない', '読む前に進んだ', 'ロックの前に進んだ'] as const;
+const MOVED = [
+  '進んでいない',
+  '読む前に進んだ',
+  'ロックの前に進んだ',
+  'ロックの前に進んで、断ったあとにゴミ箱に入れた',
+  'ロックの前にゴミ箱に入れた',
+  'ロックの前に引き継いで、共同編集者になった',
+] as const;
+const MESSAGE = '手順が合っているか見てください';
 const ASKERS = ['持ち主', '共同編集者', '公開ノートの読者', '管理者'] as const;
 interface Asking {
   who: (typeof ASKERS)[number];
@@ -658,6 +754,8 @@ oracleProperty({
     if (who === '共同編集者') return refused('forbidden');
     if (asked === 'いない人と一緒に') return refused('user_not_found nobody');
     if (asked === '自分と一緒に') return refused('user_not_found u-owner');
+    if (moved === 'ロックの前にゴミ箱に入れた') return refused('not_found');
+    if (moved === 'ロックの前に引き継いで、共同編集者になった') return refused('forbidden');
     const prior: Record<string, Prior> = { 'u-a': a, 'u-b': b };
     const has = (id: string) => {
       const found = prior[id] ?? 'なし';
@@ -669,7 +767,9 @@ oracleProperty({
       (id) => has(id) || prior[id] === '前の版で依頼中',
     ).length;
     if (fresh.length > 0) {
-      if (moved !== '進んでいない') return refused('conflict');
+      // いまの下書きを添えて断る。見せる前に読めなくなっていれば、ないものとして答える
+      if (moved === 'ロックの前に進んで、断ったあとにゴミ箱に入れた') return refused('not_found');
+      if (moved !== '進んでいない') return refused('conflict v6');
       if (complex) return refused('too_complex');
       if (others + kept + fresh.length > 100) return refused('too_many');
     }
@@ -695,20 +795,37 @@ oracleProperty({
     const move = () => void Object.assign(w.current, { version: 6, body: LIVE });
     if (moved === '読む前に進んだ') move();
     if (moved === 'ロックの前に進んだ') w.interrupt(move);
+    if (moved === 'ロックの前に進んで、断ったあとにゴミ箱に入れた') {
+      w.interrupt(move);
+      const { create } = w.deps.peerReviews;
+      w.deps.peerReviews.create = async (...args) => {
+        const decided = await create(...args);
+        w.current.deletedAt = NOW;
+        return decided;
+      };
+    }
+    if (moved === 'ロックの前にゴミ箱に入れた') {
+      w.interrupt(() => void Object.assign(w.current, { deletedAt: NOW }));
+    }
+    if (moved === 'ロックの前に引き継いで、共同編集者になった') {
+      const coEditors = [person('u-owner')];
+      w.interrupt(() => void Object.assign(w.current, { ownerId: 'u-heir', coEditors }));
+    }
     const count = w.reviews.length;
     try {
       const viewer = PEOPLE[who];
       if (viewer.kind !== 'session') throw new Error('契約の認証が断る');
       const result = await requestPeerReviews(w.deps, viewer, NOTE, 5, {
         reviewers: [...ASKED[asked]],
-        message: '手順が合っているか見てください',
+        message: MESSAGE,
       });
       const added = w.reviews.slice(count);
       if (result.kind !== 'requested') {
         const handles = result.kind === 'user_not_found' ? ` ${result.handles.join()}` : '';
+        const current = result.kind === 'conflict' ? ` v${result.current.version}` : '';
         if (added.length > 0) throw new Error('断ったのに、依頼を足した');
         observe('結果', {
-          ...{ answer: `${result.kind}${handles}`, rows: [], files: null },
+          ...{ answer: `${result.kind}${handles}${current}`, rows: [], files: null },
           events: w.events.length,
         });
         return;
@@ -717,8 +834,17 @@ oracleProperty({
       if (added.length > 0 && (made?.body !== body || made.title !== '題5')) {
         throw new Error('頼んだときの題と本文を写していない');
       }
-      if (added.some(({ message, createdAt }) => message === null || createdAt !== NOW)) {
-        throw new Error('依頼文か日時がない');
+      // 内部リンクは、書いた人の全員に読めるノートからだけ探す
+      const resolved = ['u-owner', 'u-owner', 'u-owner', 'u-coeditor', 'u-a', FILE];
+      if (added.length > 0 && made?.html !== htmlOf(body, resolved)) {
+        throw new Error('公開するときと同じ変換をしていない');
+      }
+      if (added.some(({ message, createdAt }) => message !== MESSAGE || createdAt !== NOW)) {
+        throw new Error('依頼文か日時が違う');
+      }
+      const ids = [...w.reviews, ...w.manuscripts].map(({ id }) => id);
+      if (ids.includes(undefined as never) || new Set(ids).size < ids.length) {
+        throw new Error('ID がないか、重なっている');
       }
       observe('結果', {
         answer: result.kind,
@@ -1016,6 +1142,8 @@ oracleProperty({
 const TEXT = '# 手順\n\nこれをを使う\n\n`コード`\n\n二度、二度\r\n最後';
 interface Proposal {
   input: Partial<PeerSuggestionInput>;
+  /** 原稿に足す文 */
+  more?: string;
   /** 預けられる中身。断るなら null */
   as: object | null;
 }
@@ -1084,6 +1212,21 @@ const PROPOSALS: Record<string, Proposal> = {
     input: { original: 'をを', replacement: 'を\u202e', around: around('これ', '使う') },
     as: null,
   },
+  段落を読み取れない原稿の文を直す: {
+    more: COMPLEX,
+    input: { original: 'をを', replacement: 'を' },
+    as: remark('をを', 'を'),
+  },
+  段落を読み取れない原稿の文を画面から直す: {
+    more: COMPLEX,
+    input: { original: 'をを', replacement: 'を', around: around('これ', '使う') },
+    as: remark('をを', 'を'),
+  },
+  何が出るか分からない所のある原稿を画面から直す: {
+    more: UNKNOWN_PART,
+    input: { original: 'x = 1', replacement: 'x = 2', around: around('使う', '二度') },
+    as: remark('x = 1', 'x = 2'),
+  },
 };
 const AGAIN = ['1 回', '同じ案を続けて', '取り下げてから同じ案', '見送られてから同じ案'] as const;
 interface Sending {
@@ -1105,7 +1248,7 @@ oracleProperty({
   ],
   law: {
     statement:
-      '頼まれた人の案は、原稿の 1 か所の文字だけを替えられるときは修正提案に、ほかは書かれたとおりの文の指摘にして、どちらも書き手に届ける。原稿のどこにもない文への案と、読んだとおりと違う文になる字の入った案だけを断る。同じ案を続けて送っても 1 つだけ残り、見送られた案は出し直しても見送られたまま。取り下げた案は、また送れる。どのトークンからでも、送ったのが AI だと分かる。',
+      '頼まれた人の案は、原稿の 1 か所の文字だけを替えられるときは修正提案に、ほかは書かれたとおりの文の指摘にして、どちらも書き手に届ける。原稿のどこにもないと分かる文への案と、読んだとおりと違う文になる字の入った案だけを断る。同じ案を続けて送っても 1 つだけ残り、見送られた案は出し直しても見送られたまま。取り下げた案は、また送れる。どのトークンからでも、送ったのが AI だと分かる。',
     authority:
       'issue #235（コメントと修正提案を返す）。コードの直しを断らないのは、手順の記事のコードを直す案が主な使い方だから',
     limits: `${Object.keys(PROPOSALS).length} 種類の案。段落の読み取りは packages/adapters の例で確かめる。`,
@@ -1120,23 +1263,33 @@ oracleProperty({
     const content = PROPOSALS[name]?.as ?? null;
     if (content === null)
       return { answers: Array(again === '1 回' ? 1 : 2).fill('text_not_found'), rows: [] };
-    const row = (status: string) => ({ content, status, byAgent: by === 'トークン', version: 5 });
+    const row = (status: string) => ({
+      ...{ content, status, byAgent: by === 'トークン', version: 5, createdAt: '今' },
+      ...{ reason: COMMENT.reason, category: null, priority: null, evidence: null },
+    });
+    // saved のあとは、答えた案が、残った案の何番目か
     switch (again) {
       case '1 回':
-        return { answers: ['saved'], rows: [row('open')] };
+        return { answers: ['saved 0'], rows: [row('open')] };
       case '同じ案を続けて':
-        return { answers: ['saved', 'saved'], rows: [row('open')] };
+        return { answers: ['saved 0', 'saved 0'], rows: [row('open')] };
       case '取り下げてから同じ案':
-        return { answers: ['saved', 'saved'], rows: [row('withdrawn'), row('open')] };
+        return { answers: ['saved 0', 'saved 1'], rows: [row('withdrawn'), row('open')] };
       case '見送られてから同じ案':
-        return { answers: ['saved', 'saved'], rows: [row('declined')] };
+        return { answers: ['saved 0', 'saved 0'], rows: [row('declined')] };
     }
   },
   driver: async ({ name, again, by }, observe) => {
-    const w = world({}, [reviewBy('p-1')], [], [manuscript(5, TEXT)]);
+    const proposal = PROPOSALS[name];
+    const body = proposal?.more === undefined ? TEXT : `${TEXT}\n${proposal.more}`;
+    const w = world({}, [reviewBy('p-1')], [], [manuscript(5, body)]);
     const viewer: Viewer = by === '画面' ? reviewer : token('u-reviewer');
-    const input = { ...COMMENT, ...PROPOSALS[name]?.input };
-    const send = async () => (await suggestOnManuscript(w.deps, viewer, 'p-1', input)).kind;
+    const input = { ...COMMENT, ...proposal?.input };
+    const send = async () => {
+      const result = await suggestOnManuscript(w.deps, viewer, 'p-1', input);
+      if (result.kind !== 'saved') return result.kind;
+      return `saved ${w.suggestions.findIndex(({ id }) => id === result.suggestion.id)}`;
+    };
     try {
       const answers = [await send()];
       const [first] = w.suggestions;
@@ -1149,8 +1302,10 @@ oracleProperty({
       if (again !== '1 回') answers.push(await send());
       observe('結果', {
         answers,
-        rows: w.suggestions.map(({ content, status, origin }) => ({
-          ...{ content, status },
+        rows: w.suggestions.map(({ origin, ...saved }) => ({
+          ...{ content: saved.content, status: saved.status, createdAt: at(saved.createdAt) },
+          ...{ reason: saved.reason, category: saved.category, priority: saved.priority },
+          evidence: saved.evidence,
           byAgent: origin.kind === 'peer' && origin.byAgent,
           version: origin.kind === 'peer' ? origin.baseVersion : null,
         })),
