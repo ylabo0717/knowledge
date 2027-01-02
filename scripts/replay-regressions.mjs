@@ -212,7 +212,9 @@ const cases = [
     files: ['app/notes/photo-dialog.tsx'],
     test: 'app/notes/photo-dialog.test.tsx',
     title: '原寸で確認する間は指を動かしても描き足さず、戻ってから編集できる',
-    failure: /^Error: 「原寸で確認」のボタンがない/,
+    removeAdded: ['              disabled={saving || inspect}'],
+    instead: '              disabled={saving}',
+    failure: /^AssertionError: expected 2 to be 1/,
   },
   {
     workspace: 'apps/web',
@@ -344,9 +346,9 @@ const cases = [
     fix: 'baedb23e7f8c83b2260d0e7e23844fd01fa24989',
     files: ['app/notes/photo-dialog.tsx'],
     test: 'app/notes/photo-dialog.test.tsx',
-    title: 'モザイクを選んだら描き始める前に注意を示す',
-    failure:
-      /^AssertionError: expected '.*' to contain 'モザイクがかかるのは、編集した画像だけです'/,
+    title: 'ぼかしを選んだら描き始める前に注意を示す',
+    renamed: [['mosaic', 'blur']],
+    failure: /^AssertionError: expected '.*' to contain 'ぼかしがかかるのは、編集した画像だけです'/,
   },
   {
     workspace: 'apps/web',
@@ -873,10 +875,14 @@ function run(dir, { workspace, test, title, failure }, reverted) {
 }
 
 // 同じ製品ファイルの後続修正だけを先に取り消す。検査ファイルは常に HEAD のまま。
-function undo(dir, { workspace, files, removeAdded, instead, removeCondition, fix: target }, fix) {
+function undo(
+  dir,
+  { workspace, files, removeAdded, instead, removeCondition, renamed = [], fix: target },
+  fix,
+) {
   const parent = git('rev-parse', `${fix}^`).toString().trim();
   console.log(`取り消す修正 ${parent} → ${fix}`);
-  const patch = git(
+  const diff = git(
     '--literal-pathspecs',
     'diff',
     '--no-ext-diff',
@@ -886,7 +892,9 @@ function undo(dir, { workspace, files, removeAdded, instead, removeCondition, fi
     parent,
     '--',
     ...files.map((file) => `${workspace}/${file}`),
-  );
+  ).toString();
+  // 修正のあとで名前だけが変わった所は、取り消す差分を今の名前に読み替える。
+  const patch = renamed.reduce((text, [before, after]) => text.replaceAll(before, after), diff);
   // 引数の追加まで戻すと、今の呼び出しでは別の理由で落ちる。指定した追加行だけを戻す。
   if (fix === target && (removeAdded || removeCondition)) {
     assert.equal(files.length, 1);
@@ -897,17 +905,13 @@ function undo(dir, { workspace, files, removeAdded, instead, removeCondition, fi
     let section;
     if (removeCondition) {
       const added = patch
-        .toString()
         .split('\n')
         .filter((line) => line.startsWith('-') && line.includes(removeCondition));
       assert.equal(added.length, 1, `${fix} に追加された条件を特定できません`);
       section = `\n      ${removeCondition} &&\n`;
     } else {
       const reversed = removeAdded.map((line) => `-${line}`).join('\n');
-      assert.ok(
-        patch.toString().includes(`\n${reversed}\n`),
-        `指定した行は ${fix} の追加行ではありません`,
-      );
+      assert.ok(patch.includes(`\n${reversed}\n`), `指定した行は ${fix} の追加行ではありません`);
       section = `\n${removeAdded.join('\n')}\n`;
     }
     assert.equal(source.split(section).length, 2, `${file} で取り消す箇所を特定できません`);

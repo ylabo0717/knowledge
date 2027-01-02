@@ -848,7 +848,7 @@ test('図を描いて本文に入れ、描き直して公開すると、ほか�
   await expect.poll(async () => (await shown.boundingBox())?.width).toBeGreaterThan(100);
 });
 
-test('本文の画像を切り抜いてモザイクを付けると、その画像だけが替わり、1 回の取り消しで戻る', async ({
+test('本文の画像を切り抜いてぼかすと、その画像だけが替わり、1 回の取り消しで戻る', async ({
   writer,
 }) => {
   await write(writer, unique('画像のあるノート'), '画像を入れます。');
@@ -883,10 +883,10 @@ test('本文の画像を切り抜いてモザイクを付けると、その画�
     await writer.mouse.up();
     return box;
   };
-  const before = await draw('モザイク', [0.1, 0.1], [0.6, 0.4]);
-  await expect(dialog.getByText('モザイクがかかるのは、編集した画像だけです')).toBeVisible();
+  const before = await draw('ぼかし', [0.1, 0.1], [0.6, 0.4]);
+  await expect(dialog.getByText('ぼかしがかかるのは、編集した画像だけです')).toBeVisible();
   expect(await image.boundingBox()).toEqual(before);
-  await draw('モザイク', [0.5, 0.5], [0.7, 0.8]);
+  await draw('ぼかし', [0.5, 0.5], [0.7, 0.8]);
   await dialog.getByRole('button', { name: '原寸で確認' }).click();
   const frame = dialog.getByRole('region', { name: '原寸で確認' });
   for (const [width, height] of [
@@ -895,7 +895,7 @@ test('本文の画像を切り抜いてモザイクを付けると、その画�
   ] as const) {
     await writer.setViewportSize({ width, height });
     await expect.poll(async () => (await image.boundingBox())?.width).toBe(800);
-    // 縦では横、横では縦にスクロールできる。最後のモザイクの中心（480, 260）に、指の座標の丸めを許して合わせる。
+    // 縦では横、横では縦にスクロールできる。最後にぼかした範囲の中心（480, 260）に、指の座標の丸めを許して合わせる。
     await expect
       .poll(() =>
         frame.evaluate((el, portrait) => {
@@ -926,7 +926,7 @@ test('本文の画像を切り抜いてモザイクを付けると、その画�
   await expect.poll(imageUrl).toBe(original);
 });
 
-test('横向きの写真を回し、番号と文字を置いて動かすと、回した向きの画像に替わる', async ({
+test('横向きの写真を回し、選んだ色で丸を描き、番号と文字を置いて動かすと、回した向きの画像に替わる', async ({
   writer,
 }) => {
   await write(writer, unique('写真の手順'), '写真を入れます。');
@@ -953,6 +953,25 @@ test('横向きの写真を回し、番号と文字を置いて動かすと、�
 
   await dialog.getByRole('button', { name: '右に 90 度回転' }).click();
   await expect(image).toHaveAttribute('width', '400');
+  await dialog.getByRole('button', { name: '丸' }).click();
+  await dialog.getByRole('button', { name: '太い線' }).click();
+  await dialog.getByRole('button', { name: '緑' }).click();
+  // 400×800 の画像の (40, 40) から、縦横がほぼ同じ長さの 160×150 を囲む
+  await writer.mouse.move(...(await at(0.1, 0.05)));
+  await writer.mouse.down();
+  await writer.mouse.move(...(await at(0.5, 0.2375)), { steps: 3 });
+  await writer.mouse.up();
+  /** 編集中の画像の、その位置の画素の色 */
+  const colorAt = (x: number, y: number) =>
+    image.evaluate(
+      (canvas: HTMLCanvasElement, [x, y]) =>
+        [...(canvas.getContext('2d')?.getImageData(x, y, 1, 1).data ?? [])].join(),
+      [x, y] as const,
+    );
+  // 直径 150 の円の左と右の端の線（太さ 6）の中ほど。囲んだ範囲いっぱいの楕円なら、右の端は 10 画素先になる
+  await expect
+    .poll(async () => [await colorAt(43, 115), await colorAt(187, 115)])
+    .toEqual(Array(2).fill('26,127,55,255'));
   await dialog.getByRole('button', { name: '番号' }).click();
   await writer.mouse.click(...(await at(0.5, 0.2)));
   await dialog.getByRole('button', { name: '文字' }).click();
@@ -970,10 +989,10 @@ test('横向きの写真を回し、番号と文字を置いて動かすと、�
   await writer.mouse.up();
   const undo = dialog.getByRole('button', { name: '元に戻す' });
   const redo = dialog.getByRole('button', { name: 'やり直す' });
-  for (let edits = 4; edits > 0; edits--) await undo.click();
+  for (let edits = 5; edits > 0; edits--) await undo.click();
   await expect(undo).toBeDisabled();
   await expect(image).toHaveAttribute('width', '800');
-  for (let edits = 4; edits > 0; edits--) await redo.click();
+  for (let edits = 5; edits > 0; edits--) await redo.click();
   await expect(redo).toBeDisabled();
 
   await dialog.getByRole('button', { name: '変更を反映' }).click();

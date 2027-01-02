@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { LABEL_INK } from '../lib/image-edit';
 
 /**
  * 文字の色と、それを載せる面の色の組を、すべて調べる。
@@ -61,6 +62,10 @@ const surfaces: Record<string, string[]> = {
   'avatar-4-fg': ['avatar-4-bg'],
   'avatar-5-fg': ['avatar-5-bg'],
 };
+// 画像に置く番号と文字
+for (const [ground, ink] of Object.entries(LABEL_INK)) {
+  surfaces[`mark-${ink}`] = [...(surfaces[`mark-${ink}`] ?? []), `mark-${ground}`];
+}
 /** 文字にも、文字を載せる面にも使わない色（線・塗り・図） */
 const decorative = [
   ...['border', 'border-strong', 'brand', 'notice', 'chart-1', 'chart-2', 'chart-3'],

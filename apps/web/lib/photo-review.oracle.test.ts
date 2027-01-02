@@ -70,7 +70,8 @@ oracleProperty({
   id: 'photo-inspection',
   owns: ['lib/image-edit.ts#inspectionCenter'],
   law: {
-    statement: '原寸表示は切り抜きの内側に残る最後のモザイクの中心へ移動する。なければ画像の中央。',
+    statement:
+      '原寸表示は切り抜きの内側に最後にぼかした範囲のうち残る部分の中心へ移動する。なければ画像の中央。',
     authority: 'GitHub #341 N03',
     limits: '切り抜きの内・外・境界と一部が残る場合を組み合わせ、最後に枠を付ける。',
   },
@@ -79,10 +80,10 @@ oracleProperty({
   model: ({ first, second }) => second.point ?? first.point ?? { x: 40, y: 30 },
   driver: ({ first, second }, observe) => {
     const shapes: Picture['shapes'][number][] = [first, second].map(({ x, y, w, h }) => ({
-      tool: 'mosaic',
+      tool: 'blur',
       area: { x, y, width: w, height: h },
     }));
-    shapes.push({ tool: 'rect', area: visible });
+    shapes.push({ tool: 'rect', line: { color: 'red', width: 'medium' }, area: visible });
     let result: unknown;
     try {
       result = inspectionCenter({ visible, shapes });

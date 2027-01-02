@@ -1,4 +1,4 @@
-# Add arrows or a mosaic to an image
+# Add arrows or blur to an image
 
 You can mark up an attached screenshot without leaving the editor.
 
@@ -11,9 +11,13 @@ You can mark up an attached screenshot without leaving the editor.
 ![The Edit image window, with the tools, the image, View actual size, and Apply changes numbered](/manual/en/edit-image-edit.png)
 
 1. Choose a tool.
-2. For **Crop**, **Arrow**, **Box**, and **Mosaic**, drag across the image. For **Number**, select where to place it. For **Text**, type in **Text to add** first, then select where to place it. You can drag numbers and text to another spot later.
-3. After adding a mosaic, select **View actual size** and check that nothing you meant to hide is still visible.
+2. For **Crop**, **Arrow**, **Box**, **Circle**, and **Blur**, drag across the image. For **Number**, select where to place it. For **Text**, type in **Text to add** first, then select where to place it. You can drag numbers and text to another spot later.
+3. After blurring part of the image, select **View actual size** and check that nothing you meant to hide is still visible.
 4. Select **Apply changes** to update the image in the note.
+
+When you select **Arrow**, **Box**, **Circle**, **Number**, or **Text**, you can choose a color. For arrows, boxes, and circles, you can also choose the line width. Changing these doesn't affect anything already on the image.
+
+**Circle** draws an oval that fits the area you drag over. If the width and height are nearly equal, you get a perfect circle.
 
 If a photo is sideways, select **Rotate 90° right**. To undo a mistake, select **Undo**.
 

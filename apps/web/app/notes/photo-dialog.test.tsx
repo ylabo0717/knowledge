@@ -18,7 +18,7 @@ vi.mock('../../lib/image-canvas', () => ({
 }));
 
 import { WithMessages } from '../../i18n/testing';
-import type { EditHistory, Picture } from '../../lib/image-edit';
+import { type EditHistory, linePath, type Picture } from '../../lib/image-edit';
 import { PhotoDialog } from './photo-dialog';
 
 let root: Root;
@@ -237,15 +237,15 @@ it('編集するたびに渡し、渡した編集で開くと続きから編集�
   expect(onEdit).toHaveBeenLastCalledWith(null);
 });
 
-it('モザイクを選んだら描き始める前に注意を示す', async () => {
+it('ぼかしを選んだら描き始める前に注意を示す', async () => {
   await open();
-  await press('モザイク');
-  expect(document.body.textContent).toContain('モザイクがかかるのは、編集した画像だけです');
+  await press('ぼかし');
+  expect(document.body.textContent).toContain('ぼかしがかかるのは、編集した画像だけです');
 });
 
 it('原寸で確認する間は指を動かしても描き足さず、戻ってから編集できる', async () => {
   await open();
-  await press('モザイク');
+  await press('ぼかし');
   await drag();
   expect(drawn()).toBe(1);
   await press('原寸で確認');
@@ -259,7 +259,7 @@ it('原寸で確認する間は指を動かしても描き足さず、戻って�
 
 it('指を離す前に原寸に切り替えたら、その線は描かない', async () => {
   await open();
-  await press('モザイク');
+  await press('ぼかし');
   await drag();
   await pointer('pointerdown', 150, 100);
   await press('原寸で確認');
@@ -338,11 +338,11 @@ describe('番号と文字', () => {
     expect(drawn()).toBe(1);
   });
 
-  it('番号を置いたあとにモザイクを付けても、番号はモザイクの上に残る', async () => {
+  it('番号を置いたあとにぼかしても、番号はぼかしの上に残る', async () => {
     await open();
     await press('番号');
     await tap(60, 50);
-    await press('モザイク');
+    await press('ぼかし');
     await drag();
     expect(picture().shapes).toHaveLength(1);
     expect(labels()).toEqual([['1', 60, 50]]);
@@ -358,6 +358,151 @@ describe('番号と文字', () => {
     await pointer('pointerup', 200, 200);
     expect(labels()).toEqual([]);
     expect(onEdit).toHaveBeenLastCalledWith(null);
+  });
+});
+
+describe('番号と文字の色', () => {
+  const colors = () => picture().labels.map(({ text, color }) => [text, color].join());
+  const shown = (name: string) => document.querySelector(`[aria-label="${name}"]`) !== null;
+
+  it('選ぶと次に置く印から変わり、置いてある印は、動かしても回しても変わらない', async () => {
+    await open();
+    await press('番号');
+    await tap(100, 100);
+    await press('青');
+    await tap(200, 100);
+    await press('黄');
+    await pointer('pointerdown', 100, 100);
+    await pointer('pointermove', 100, 200);
+    const draft = document.querySelector('canvas + svg');
+    expect(draft?.querySelector('path')?.getAttribute('class')).toBe('fill-mark-red');
+    await pointer('pointerup', 100, 200);
+    await press('右に 90 度回転');
+    expect(colors()).toEqual(['1,red', '2,blue']);
+  });
+
+  it('置いている途中から、選んだ色の地に読める色の字で見せる。線の色とも共通にする', async () => {
+    await open();
+    await press('枠');
+    await press('黄');
+    await press('番号');
+    await pointer('pointerdown', 100, 100);
+    const draft = document.querySelector('canvas + svg');
+    expect(draft?.querySelector('path')?.getAttribute('class')).toBe('fill-mark-yellow');
+    expect(draft?.querySelector('text')?.getAttribute('class')).toContain('fill-mark-black');
+    await pointer('pointerup', 100, 100);
+    expect(colors()).toEqual(['1,yellow']);
+  });
+
+  it('色だけを選べて、線の太さは出さない', async () => {
+    await open();
+    for (const tool of ['番号', '文字']) {
+      await press(tool);
+      expect([tool, shown('色'), shown('青'), shown('太い線')]).toEqual([tool, true, true, false]);
+    }
+    await press('矢印');
+    expect([shown('色'), shown('青'), shown('太い線')]).toEqual([false, true, true]);
+  });
+});
+
+describe('線の色と太さ', () => {
+  /** 描いてある線の、形と色と太さ */
+  const lines = () =>
+    picture().shapes.map((shape) =>
+      shape.tool === 'blur' ? shape.tool : [shape.tool, shape.line.color, shape.line.width].join(),
+    );
+  const pressed = (names: string[]) => names.filter((name) => button(name).ariaPressed === 'true');
+  const styles = ['細い線', '普通の線', '太い線', '赤', '黄', '緑', '青', '黒', '白'];
+
+  it('選ぶと次に描く線から変わり、描いてある線は変わらない。取り消してやり直しても、描いたときのまま', async () => {
+    await open();
+    await press('矢印');
+    expect(pressed(styles)).toEqual(['普通の線', '赤']);
+    await drag();
+    await press('青');
+    await press('太い線');
+    expect(pressed(styles)).toEqual(['太い線', '青']);
+    await drag();
+    // ほかの線のツールに替えても、選んだ色と太さを引き継ぐ
+    await press('枠');
+    await drag();
+    const drawn = ['arrow,red,medium', 'arrow,blue,thick', 'rect,blue,thick'];
+    expect(lines()).toEqual(drawn);
+    await press('白');
+    expect(lines()).toEqual(drawn);
+    for (let edits = 3; edits > 0; edits--) await press('元に戻す');
+    expect(lines()).toEqual([]);
+    for (let edits = 3; edits > 0; edits--) await press('やり直す');
+    expect(lines()).toEqual(drawn);
+  });
+
+  it('引いている間に色やツールを替えても、その線は引き始めたときのまま描く', async () => {
+    await open();
+    await press('矢印');
+    await pointer('pointerdown', 10, 10);
+    await press('黄');
+    await press('ぼかし');
+    await pointer('pointerup', 110, 90);
+    expect(lines()).toEqual(['arrow,red,medium']);
+    await press('枠');
+    await drag();
+    expect(lines()).toEqual(['arrow,red,medium', 'rect,yellow,medium']);
+  });
+
+  it('引いている途中の線は、できあがりと同じ形と色で見せる', async () => {
+    await open();
+    await press('枠');
+    await press('緑');
+    await press('太い線');
+    await pointer('pointerdown', 10, 10);
+    await pointer('pointermove', 110, 90);
+    const draft = document.querySelector('canvas + svg path');
+    expect(draft?.getAttribute('class')).toBe('fill-mark-green');
+    const shape = draft?.getAttribute('d');
+    await pointer('pointerup', 110, 90);
+    const [done] = picture().shapes;
+    if (done === undefined || done.tool === 'blur') throw new Error('線を描いていない');
+    expect(shape).toBe(linePath(done, picture().visible));
+  });
+
+  it('丸は、選んだ色と太さの楕円になり、縦と横がほぼ同じ長さなら引いている途中から円になる', async () => {
+    await open();
+    await press('丸');
+    await press('青');
+    await pointer('pointerdown', 10, 10);
+    await pointer('pointerup', 210, 90);
+    await pointer('pointerdown', 300, 200);
+    await pointer('pointermove', 210, 120);
+    const draft = document.querySelector('canvas + svg path')?.getAttribute('d');
+    await pointer('pointerup', 210, 120);
+    const line = { color: 'blue', width: 'medium' };
+    expect(picture().shapes).toEqual([
+      { tool: 'ellipse', line, area: { x: 10, y: 10, width: 200, height: 80 } },
+      { tool: 'ellipse', line, area: { x: 220, y: 120, width: 80, height: 80 } },
+    ]);
+    const circle = picture().shapes[1];
+    expect(circle?.tool === 'ellipse' && linePath(circle, picture().visible)).toBe(draft);
+  });
+
+  it('線の設定は、線を描くツールを選んだときだけ出る', async () => {
+    const shown = () => document.querySelector('[aria-label="線の設定"]') !== null;
+    await open();
+    expect(shown()).toBe(false);
+    for (const [tool, expected] of [
+      ['矢印', true],
+      ['番号', false],
+      ['枠', true],
+      ['文字', false],
+      ['丸', true],
+      ['ぼかし', false],
+      ['切り抜き', false],
+      ['矢印', true],
+    ] as const) {
+      await press(tool);
+      expect([tool, shown()]).toEqual([tool, expected]);
+    }
+    await press('原寸で確認');
+    expect(shown()).toBe(false);
   });
 });
 

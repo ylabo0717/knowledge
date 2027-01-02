@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { openImage } from './image-canvas';
+import { drawEdits, type OpenedImage, openImage } from './image-canvas';
+import { pictureOf } from './image-edit';
 
 /** 画像の応答。type は、API が中身で見分けた種類 */
 const respond = (type: string, status = 200) =>
@@ -78,4 +79,157 @@ it.each([
   vi.stubGlobal('fetch', async () => new Response(data, { headers: { 'Content-Type': type } }));
   expect(await open()).toEqual({ reason: 'animated' });
   expect(URL.createObjectURL).not.toHaveBeenCalled();
+});
+
+describe('ぼかし', () => {
+  type Pixel = [number, number, number, number];
+  const size = { width: 120, height: 90 };
+  /** 26 画素ずつの 2 列 × 1 行に分かれる範囲 */
+  const blur = { tool: 'blur', area: { x: 10, y: 20, width: 52, height: 26 } } as const;
+  const inside = (x: number, y: number) => x >= 10 && x < 62 && y >= 20 && y < 46;
+
+  /**
+   * original の画像をぼかして、できあがりの画素を返す。jsdom には canvas がないので、画素の並びだけを持つ偽物に描く。
+   * 拡大は、いちばん近い画素を写す（なめらかにつなぐのはブラウザー）
+   */
+  function blurred(original: (x: number, y: number) => Pixel) {
+    const papers = new Map<HTMLCanvasElement, Map<string, Pixel>>();
+    const over = ([r, g, b, a]: Pixel, [r0, g0, b0, a0]: Pixel): Pixel => {
+      const alpha = a + a0 * (1 - a / 255);
+      const mix = (top: number, below: number) =>
+        alpha === 0 ? 0 : (top * a + below * a0 * (1 - a / 255)) / alpha;
+      return [mix(r, r0), mix(g, g0), mix(b, b0), alpha];
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
+      this: HTMLCanvasElement,
+    ) {
+      const pixels = papers.get(this) ?? new Map<string, Pixel>();
+      papers.set(this, pixels);
+      const at = (x: number, y: number): Pixel => pixels.get(`${x},${y}`) ?? [0, 0, 0, 0];
+      const each = (x: number, y: number, w: number, h: number, paint: typeof original) => {
+        for (let row = y; row < y + h; row++)
+          for (let column = x; column < x + w; column++)
+            pixels.set(`${column},${row}`, paint(column, row));
+      };
+      const context = {
+        fillStyle: '',
+        save() {},
+        restore() {},
+        translate() {},
+        rotate() {},
+        clearRect: (x: number, y: number, w: number, h: number) =>
+          each(x, y, w, h, () => [0, 0, 0, 0]),
+        fillRect(x: number, y: number, w: number, h: number) {
+          const [r = 0, g = 0, b = 0, a = 1] = this.fillStyle.match(/[\d.]+/g)?.map(Number) ?? [];
+          each(x, y, w, h, (column, row) => over([r, g, b, a * 255], at(column, row)));
+        },
+        getImageData: (x: number, y: number, w: number, h: number) => ({
+          data: Uint8ClampedArray.from(
+            Array.from({ length: w * h }, (_, i) => at(x + (i % w), y + Math.floor(i / w))).flat(),
+          ),
+        }),
+        drawImage(source: HTMLElement, x: number, y: number, w: number, h: number) {
+          if (!(source instanceof HTMLCanvasElement)) {
+            each(0, 0, size.width, size.height, original);
+            return;
+          }
+          const from = papers.get(source);
+          each(x, y, w, h, (column, row) => {
+            const nearest = `${Math.floor(((column - x) * source.width) / w)},${Math.floor(((row - y) * source.height) / h)}`;
+            return over(from?.get(nearest) ?? [0, 0, 0, 0], at(column, row));
+          });
+        },
+      };
+      return context as unknown as RenderingContext;
+    } as HTMLCanvasElement['getContext']);
+    const canvas = document.createElement('canvas');
+    const image = { ...size, type: 'image/png', source: document.createElement('img') };
+    drawEdits(canvas, image satisfies OpenedImage, pictureOf(size, [blur]));
+    return [...(papers.get(canvas) ?? [])].map(([key, pixel]) => {
+      const [x = 0, y = 0] = key.split(',').map(Number);
+      return { x, y, pixel };
+    });
+  }
+  const colors = (pixels: ReturnType<typeof blurred>) =>
+    new Set(pixels.filter(({ x, y }) => inside(x, y)).map(({ pixel }) => pixel.join()));
+
+  /** 左の区切りは平均が赤、右の区切りは平均が青になる、縞の模様 */
+  const stripes = (x: number, y: number): Pixel => {
+    const light = (x + y) % 2 === 0 ? 100 : 0;
+    return x < 36 ? [100 + light, 0, 0, 255] : [0, 0, 100 + light, 255];
+  };
+
+  it('残るのは区切りごとの平均の色だけで、平均が同じなら、何が写っていても同じ見た目になる', () => {
+    const striped = blurred(stripes);
+    expect(colors(striped)).toEqual(new Set(['150,0,0,255', '0,0,150,255']));
+    const plain = blurred((x, y) => {
+      if (!inside(x, y)) return stripes(x, y);
+      return x < 36 ? [150, 0, 0, 255] : [0, 0, 150, 255];
+    });
+    expect(striped).toEqual(plain);
+  });
+
+  it('範囲の外は変えない', () => {
+    const outside = blurred(stripes).filter(({ x, y }) => !inside(x, y));
+    expect(outside).toHaveLength(120 * 90 - 52 * 26);
+    for (const { x, y, pixel } of outside) expect(pixel).toEqual(stripes(x, y));
+  });
+
+  it('透けた画素をぼかしても、下に元の画素を残さない', () => {
+    const half = blurred((x, y) => ((x + y) % 2 === 0 ? [200, 0, 0, 255] : [0, 0, 0, 0]));
+    expect(colors(half)).toEqual(new Set(['200,0,0,127.5']));
+  });
+});
+
+it('線は 1 本ずつ描いたときの色で塗り、番号と文字は置いたときの色を地にして、読める色の字で描く', () => {
+  const fills: string[] = [];
+  const context = {
+    fillStyle: '',
+    save() {},
+    restore() {},
+    translate() {},
+    rotate() {},
+    clearRect() {},
+    drawImage() {},
+    fill() {
+      fills.push(this.fillStyle);
+    },
+    fillText(text: string) {
+      fills.push(`${text} ${this.fillStyle}`);
+    },
+  };
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+    context as unknown as CanvasRenderingContext2D,
+  );
+  vi.stubGlobal('Path2D', class {});
+  const canvas = document.createElement('canvas');
+  for (const name of ['mark-blue', 'mark-white', 'mark-yellow', 'mark-black'])
+    canvas.style.setProperty(`--color-${name}`, `<${name}>`);
+  document.body.append(canvas);
+  const size = { width: 400, height: 300 };
+  const area = { x: 10, y: 20, width: 100, height: 60 };
+  drawEdits(
+    canvas,
+    { ...size, type: 'image/png', source: document.createElement('img') },
+    pictureOf(size, [
+      { tool: 'rect', line: { color: 'blue', width: 'thick' }, area },
+      { tool: 'number', color: 'blue', at: { x: 200, y: 100 } },
+      { tool: 'text', color: 'yellow', at: { x: 300, y: 200 }, text: 'ここ' },
+      {
+        tool: 'arrow',
+        line: { color: 'white', width: 'thin' },
+        from: { x: 0, y: 0 },
+        to: { x: 90, y: 90 },
+      },
+    ]),
+  );
+  canvas.remove();
+  expect(fills).toEqual([
+    '<mark-blue>',
+    '<mark-white>',
+    '<mark-blue>',
+    '1 <mark-white>',
+    '<mark-yellow>',
+    'ここ <mark-black>',
+  ]);
 });

@@ -2,15 +2,14 @@ import type { Size } from './figure-zoom';
 import { animatedImage } from './image-animation';
 import {
   type Area,
-  arrowPath,
   averageColor,
-  framePath,
+  blurBlocks,
+  LABEL_INK,
   type Label,
   labelBox,
-  mosaicBlocks,
+  linePath,
   type Picture,
   pillPath,
-  strokeWidth,
 } from './image-edit';
 
 /** 画像を編集して書き出す canvas の処理。編集の並びと座標の計算は lib/image-edit.ts */
@@ -95,19 +94,16 @@ function fitsCanvas({ width, height }: Size): boolean {
 }
 
 /** 画像と編集を、元の解像度で canvas（回したあとの画像と同じ大きさ）に描き直す。切り抜きは描かず、見せる側と書き出しで行う */
-export function drawEdits(
-  canvas: HTMLCanvasElement,
-  image: OpenedImage,
-  picture: Picture,
-  colors: { line: string; text: string },
-): void {
-  // モザイクで画素を何度も読むので、読みやすい置き場にする
+export function drawEdits(canvas: HTMLCanvasElement, image: OpenedImage, picture: Picture): void {
+  // ぼかしで画素を何度も読むので、読みやすい置き場にする
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (context === null) return;
   const { width, height, turns, visible, shapes, labels } = picture;
-  const stroke = strokeWidth(visible);
-  const fillPath = (path: string) => {
-    context.fillStyle = colors.line;
+  // 色は globals.css の @theme の値を使う
+  const style = getComputedStyle(canvas);
+  const color = (name: string) => style.getPropertyValue(`--color-${name}`).trim();
+  const fillPath = (path: string, name: string) => {
+    context.fillStyle = color(name);
     context.fill(new Path2D(path), 'evenodd');
   };
   context.clearRect(0, 0, width, height);
@@ -118,22 +114,17 @@ export function drawEdits(
   context.drawImage(image.source, -image.width / 2, -image.height / 2);
   context.restore();
   for (const shape of shapes) {
-    switch (shape.tool) {
-      case 'mosaic':
-        for (const block of mosaicBlocks(picture, shape.area)) fillAverage(context, block);
-        break;
-      case 'rect':
-        fillPath(framePath(shape.area, stroke));
-        break;
-      case 'arrow':
-        fillPath(arrowPath(shape.from, shape.to, stroke));
+    if (shape.tool === 'blur') {
+      blurArea(context, picture, shape.area);
+    } else {
+      fillPath(linePath(shape, visible), `mark-${shape.line.color}`);
     }
   }
   context.textAlign = 'center';
   for (const label of labels) {
     const box = labelBox(label, visible);
-    fillPath(pillPath(box));
-    context.fillStyle = colors.text;
+    fillPath(pillPath(box), `mark-${label.color}`);
+    context.fillStyle = color(`mark-${LABEL_INK[label.color]}`);
     context.font = labelFont(canvas, box.font);
     context.fillText(label.text, label.at.x, box.baseline, box.textWidth);
   }
@@ -159,12 +150,33 @@ export async function loadLabelFont(
   }
 }
 
-function fillAverage(context: CanvasRenderingContext2D, { x, y, width, height }: Area): void {
-  const { red, green, blue, alpha } = averageColor(context.getImageData(x, y, width, height).data);
-  // 透けた色を重ねると元の画素が下に残るので、先に消す
+/**
+ * 範囲をぼかす。区切りごとの平均の色だけを 1 画素ずつ小さな canvas に写し、範囲いっぱいに拡大してなめらかにつなぐ。
+ * 元の画素を半径で混ぜるふつうのぼかし（ctx.filter の blur など）は、混ぜ方が分かれば逆算して文字を読み戻せるので使わない。
+ * ここで残るのは区切りごとの平均だけで、どう拡大しても、1 色ずつ塗るモザイクより多くのことは分からない
+ */
+function blurArea(context: CanvasRenderingContext2D, image: Size, area: Area): void {
+  const { columns, rows, blocks } = blurBlocks(image, area);
+  const averages = document.createElement('canvas');
+  averages.width = columns;
+  averages.height = rows;
+  // 描く先と同じく、読みやすい置き場にする
+  const small = averages.getContext('2d', { willReadFrequently: true });
+  blocks.forEach(({ x, y, width, height }, i) => {
+    // 小さな canvas を作れなくても、元の画素は下で消えて残らない
+    if (small === null) return;
+    const pixels = context.getImageData(x, y, width, height).data;
+    const { red, green, blue, alpha } = averageColor(pixels);
+    small.fillStyle = `rgb(${red} ${green} ${blue} / ${alpha})`;
+    small.fillRect(i % columns, Math.floor(i / columns), 1, 1);
+  });
+  const { x, y, width, height } = area;
+  // 透けた色を重ねると元の画素が下に残るので、平均をすべて読んでから消す
   context.clearRect(x, y, width, height);
-  context.fillStyle = `rgb(${red} ${green} ${blue} / ${alpha})`;
-  context.fillRect(x, y, width, height);
+  context.save();
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(averages, x, y, width, height);
+  context.restore();
 }
 
 /**

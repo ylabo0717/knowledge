@@ -13,19 +13,42 @@ export interface Point {
 
 export interface Area extends Point, Size {}
 
-/** 引いて描く形 */
-type Shape =
+/** 選べる色と、その色を地にした番号と文字に使う、読める色。値は globals.css の --color-mark-* */
+export const LABEL_INK = {
+  red: 'white',
+  yellow: 'black',
+  green: 'white',
+  blue: 'white',
+  black: 'white',
+  white: 'black',
+} as const;
+
+export type MarkColor = keyof typeof LABEL_INK;
+
+/** 選べる線の太さと、残る範囲に合わせた太さにかける倍率 */
+export const LINE_WIDTHS = { thin: 0.5, medium: 1, thick: 2 };
+
+export interface LineStyle {
+  color: MarkColor;
+  width: keyof typeof LINE_WIDTHS;
+}
+
+/** 線で描く形。描いたときに選んであった色と太さを持ち続ける */
+type LineShape = { line: LineStyle } & (
   | { tool: 'arrow'; from: Point; to: Point }
-  | { tool: 'rect'; area: Area }
-  | { tool: 'mosaic'; area: Area };
+  | { tool: 'rect' | 'ellipse'; area: Area }
+);
+
+/** 引いて描く形 */
+type Shape = LineShape | { tool: 'blur'; area: Area };
 
 /** 引いて作る編集 */
 export type DrawnEdit = Shape | { tool: 'crop'; area: Area };
 
-/** 番号か文字を置くか、label 番目（0 から、見えている印の中で）の印を動かす編集。at は印の中心。番号は、置いた順に 1 から振る */
+/** 番号か文字を置くか、label 番目（0 から、見えている印の中で）の印を動かす編集。at は印の中心。番号は、置いた順に 1 から振る。color は地の色で、置いたときのまま変わらない */
 export type PlacedEdit =
-  | { tool: 'number'; at: Point }
-  | { tool: 'text'; at: Point; text: string }
+  | { tool: 'number'; color: MarkColor; at: Point }
+  | { tool: 'text'; color: MarkColor; at: Point; text: string }
   | { tool: 'move'; label: number; at: Point };
 
 /** 1 回の編集。rotate は右に 90 度回す */
@@ -34,10 +57,15 @@ export type ImageEdit = DrawnEdit | PlacedEdit | { tool: 'rotate' };
 /** 画像の上で使うツール */
 export type ImageTool = Exclude<ImageEdit['tool'], 'move' | 'rotate'>;
 
-/** 画像に書く印。番号と文字は、同じ形で描く */
-export interface Label {
+/** 印を書く所と、書く文字。形はこの 2 つで決まる */
+interface LabelText {
   at: Point;
   text: string;
+}
+
+/** 画像に書く印。番号と文字は、同じ形で描く */
+export interface Label extends LabelText {
+  color: MarkColor;
 }
 
 /** 編集を当てた結果。座標は、回したあとの向きの画素にそろえてある */
@@ -47,7 +75,7 @@ export interface Picture extends Size {
   /** 切り抜いて残る範囲。切り抜いていなければ画像の全体 */
   visible: Area;
   shapes: readonly Shape[];
-  /** 形の上に重ねる印。あとからモザイクを付けても、印は隠れない */
+  /** 形の上に重ねる印。あとからぼかしても、印は隠れない */
   labels: readonly Label[];
   /** 置いた番号の数 */
   numbers: number;
@@ -128,7 +156,7 @@ function applyEdit(picture: Picture, edit: ImageEdit): Picture {
         turns: (picture.turns + 1) % 4,
         visible: turnArea(visible, height),
         shapes: picture.shapes.map((shape) => turnShape(shape, height)),
-        labels: labels.map(({ at, text }) => ({ at: turnPoint(at, height), text })),
+        labels: labels.map((label) => ({ ...label, at: turnPoint(label.at, height) })),
       };
     }
     case 'crop': {
@@ -149,10 +177,13 @@ function applyEdit(picture: Picture, edit: ImageEdit): Picture {
       };
     case 'number': {
       const numbers = picture.numbers + 1;
-      return { ...picture, numbers, labels: [...labels, { at: edit.at, text: String(numbers) }] };
+      const { at, color } = edit;
+      return { ...picture, numbers, labels: [...labels, { at, color, text: String(numbers) }] };
     }
-    case 'text':
-      return { ...picture, labels: [...labels, { at: edit.at, text: edit.text }] };
+    case 'text': {
+      const { at, color, text } = edit;
+      return { ...picture, labels: [...labels, { at, color, text }] };
+    }
     default:
       return { ...picture, shapes: [...picture.shapes, edit] };
   }
@@ -185,38 +216,59 @@ export function toImagePoint(
   };
 }
 
-/** from から to まで引いた線で囲む範囲 */
-export const areaBetween = (from: Point, to: Point): Area => ({
-  x: Math.min(from.x, to.x),
-  y: Math.min(from.y, to.y),
-  width: Math.abs(from.x - to.x),
-  height: Math.abs(from.y - to.y),
-});
-
-/** from から to まで引いて作る編集。minimum（画像の画素）より小さければ、押しただけとみなして null */
-export function drawnEdit(
-  tool: DrawnEdit['tool'],
-  from: Point,
-  to: Point,
-  minimum: number,
-): ImageEdit | null {
-  if (tool === 'arrow') {
-    return Math.hypot(to.x - from.x, to.y - from.y) < minimum ? null : { tool, from, to };
-  }
-  const area = areaBetween(from, to);
-  return Math.min(area.width, area.height) < minimum ? null : { tool, area };
+/** 画像の上を from から to まで引いた操作。line は、引き始めたときに選んであった線の色と太さ */
+export interface Drag {
+  tool: DrawnEdit['tool'];
+  line: LineStyle;
+  from: Point;
+  to: Point;
 }
 
-/* ---------- モザイク ---------- */
+/** 引いて作る編集。minimum（画像の画素）より小さければ、押しただけとみなして null */
+export function drawnEdit({ tool, line, from, to }: Drag, minimum: number): DrawnEdit | null {
+  const area: Area = {
+    x: Math.min(from.x, to.x),
+    y: Math.min(from.y, to.y),
+    width: Math.abs(from.x - to.x),
+    height: Math.abs(from.y - to.y),
+  };
+  if (tool === 'arrow') {
+    return Math.hypot(area.width, area.height) < minimum ? null : { tool, line, from, to };
+  }
+  if (Math.min(area.width, area.height) < minimum) return null;
+  if (tool === 'crop' || tool === 'blur') return { tool, area };
+  return { tool, line, area: tool === 'ellipse' ? ellipseArea(from, area) : area };
+}
+
+/** 短い辺が長い辺のこの割合以上なら、円を描こうとしたとみなす。マウスや指では、ちょうど同じ長さに引けない */
+const CIRCLE_RATIO = 0.85;
+
+/** from から引いて area を囲んだ丸の範囲。円は、短い辺を直径にして引き始めの角に付けるので、画像の外に出ない */
+function ellipseArea(from: Point, area: Area): Area {
+  const diameter = Math.min(area.width, area.height);
+  if (diameter / Math.max(area.width, area.height) < CIRCLE_RATIO) return area;
+  return {
+    x: from.x === area.x ? from.x : from.x - diameter,
+    y: from.y === area.y ? from.y : from.y - diameter,
+    width: diameter,
+    height: diameter,
+  };
+}
+
+/* ---------- ぼかし ---------- */
 
 /**
- * モザイクの範囲を、1 色にする区切りに分ける。元の文字を読み戻せないよう、区切りは次のどれよりも小さくしない。
+ * ぼかす範囲を、色を平均する区切りに分ける。元の文字を読み戻せないよう、区切りは次のどれよりも小さくしない。
  * - 24 画素
  * - 画像の短い辺の 25 分の 1（画面の写真のふつうの文字の 2 倍ほど）
  * - 範囲の短い辺の 4 分の 1（大きな文字だけを囲んだときのため）
- * 端に細い余りを残すと元の画素に近い色が出るので、余りは作らずに割り切る
+ * 端に細い余りを残すと元の画素に近い色が出るので、余りは作らずに割り切る。
+ * 区切りは、左上から行ごとに並べて返す
  */
-export function mosaicBlocks(image: Size, area: Area): Area[] {
+export function blurBlocks(
+  image: Size,
+  area: Area,
+): { columns: number; rows: number; blocks: Area[] } {
   const smallest = Math.max(
     24,
     Math.min(image.width, image.height) / 25,
@@ -230,14 +282,19 @@ export function mosaicBlocks(image: Size, area: Area): Area[] {
   const spans = (edges: number[]) =>
     edges.slice(1).map((end, i) => ({ start: edges[i] ?? end, end }));
   const columns = spans(cuts(area.x, area.width));
-  return spans(cuts(area.y, area.height)).flatMap((row) =>
-    columns.map((column) => ({
-      x: column.start,
-      y: row.start,
-      width: column.end - column.start,
-      height: row.end - row.start,
-    })),
-  );
+  const rows = spans(cuts(area.y, area.height));
+  return {
+    columns: columns.length,
+    rows: rows.length,
+    blocks: rows.flatMap((row) =>
+      columns.map((column) => ({
+        x: column.start,
+        y: row.start,
+        width: column.end - column.start,
+        height: row.end - row.start,
+      })),
+    ),
+  };
 }
 
 /** 画素（RGBA の並び）の平均の色。色は 0〜255、alpha は 0〜1。透けた画素の色は、透けた分だけ軽く数える */
@@ -264,12 +321,31 @@ export function averageColor(pixels: Uint8ClampedArray) {
 
 /* ---------- 線 ---------- */
 
-/** 矢印と枠の線の太さ（画素）。残る範囲の短い辺に合わせる */
-export const strokeWidth = ({ width, height }: Size) =>
+/** 普通の太さの線の幅（画素）。残る範囲の短い辺に合わせる */
+const strokeWidth = ({ width, height }: Size) =>
   Math.max(3, Math.round(Math.min(width, height) / 160));
 
-/** 矢印の形（SVG のパス。canvas でも同じものを塗る）。先は to に届き、短い矢印では先の三角を線に合わせて小さくする */
-export function arrowPath(from: Point, to: Point, width: number): string {
+/** 線で描く形の SVG のパス。canvas でも画面に重ねる SVG でも、同じものを evenodd で塗る */
+export function linePath(shape: LineShape, visible: Area): string {
+  const width = Math.round(strokeWidth(visible) * LINE_WIDTHS[shape.line.width]);
+  if (shape.tool === 'arrow') return arrowPath(shape.from, shape.to, width);
+  const { area } = shape;
+  const edge = shape.tool === 'rect' ? outline : ellipseOutline;
+  // 線は範囲の内側に引く。線より細い範囲では、中を残さずに塗る
+  const inset = Math.min(width, area.width / 2, area.height / 2);
+  return (
+    edge(area) +
+    edge({
+      x: area.x + inset,
+      y: area.y + inset,
+      width: area.width - inset * 2,
+      height: area.height - inset * 2,
+    })
+  );
+}
+
+/** 矢印の形。先は to に届き、短い矢印では先の三角を線に合わせて小さくする */
+function arrowPath(from: Point, to: Point, width: number): string {
   const length = Math.hypot(to.x - from.x, to.y - from.y);
   const along = { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
   const head = Math.min(length, width * 5);
@@ -296,24 +372,17 @@ export function arrowPath(from: Point, to: Point, width: number): string {
 export const outline = ({ x, y, width, height }: Area) =>
   `M${x} ${y}L${x + width} ${y}L${x + width} ${y + height}L${x} ${y + height}Z`;
 
-/** 枠の形（外と内の四角のパス。evenodd で塗る）。線は範囲の内側に引く */
-export function framePath(area: Area, width: number): string {
-  const inset = Math.min(width, area.width / 2, area.height / 2);
-  return (
-    outline(area) +
-    outline({
-      x: area.x + inset,
-      y: area.y + inset,
-      width: area.width - inset * 2,
-      height: area.height - inset * 2,
-    })
-  );
+/** 範囲に内接する楕円のパス */
+function ellipseOutline({ x, y, width, height }: Area): string {
+  const middle = y + height / 2;
+  const half = (toX: number) => `A${width / 2} ${height / 2} 0 0 1 ${toX} ${middle}`;
+  return `M${x} ${middle}${half(x + width)}${half(x)}Z`;
 }
 
-/** 切り抜いた左上を基準に、最後に付けたモザイクのうち見えている部分を原寸で確認する。 */
+/** 切り抜いた左上を基準に、最後にぼかした範囲のうち見えている部分を原寸で確認する。 */
 export function inspectionCenter({ visible, shapes }: Pick<Picture, 'visible' | 'shapes'>): Point {
   for (const edit of [...shapes].reverse()) {
-    if (edit.tool !== 'mosaic') continue;
+    if (edit.tool !== 'blur') continue;
     const part = intersect(visible, edit.area);
     if (part.width > 0 && part.height > 0)
       return { x: part.x - visible.x + part.width / 2, y: part.y - visible.y + part.height / 2 };
@@ -334,8 +403,8 @@ interface LabelBox extends Area {
   textWidth: number;
 }
 
-/** 文字の大きさは矢印の太さに合わせ、長い文でも細い画像でも、残る範囲に収める */
-export function labelBox({ at, text }: Label, visible: Area): LabelBox {
+/** 文字の大きさは普通の太さの線に合わせ、長い文でも細い画像でも、残る範囲に収める */
+export function labelBox({ at, text }: LabelText, visible: Area): LabelBox {
   // 半角を全角の 0.6 と数えた長さ。描くときは、この幅に収める
   const length = [...text].reduce((sum, char) => sum + (char <= '\u007e' ? 0.6 : 1), 0);
   const wide = Math.max(1.6, length + 0.8);
@@ -361,7 +430,7 @@ export function pillPath({ x, y, width, height }: Area): string {
 }
 
 /** 印の全体が残る範囲に入る、at にいちばん近い位置 */
-export function keepInside(label: Label, visible: Area): Point {
+export function keepInside(label: LabelText, visible: Area): Point {
   const { width, height } = labelBox(label, visible);
   const along = (at: number, start: number, length: number, size: number) =>
     Math.round(Math.min(start + length - size / 2, Math.max(start + size / 2, at)));
@@ -373,7 +442,7 @@ export function keepInside(label: Label, visible: Area): Point {
 
 /** point にある印が何番目か。なければ null。小さな印も指でつかめるよう、中心から reach までは印の上とみなす。重なれば、中心が近いほう */
 export function labelAt(
-  labels: readonly Label[],
+  labels: readonly LabelText[],
   point: Point,
   visible: Area,
   reach: number,

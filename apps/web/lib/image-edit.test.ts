@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   addEdit,
-  arrowPath,
   averageColor,
+  blurBlocks,
   drawnEdit,
-  framePath,
-  mosaicBlocks,
+  type LineStyle,
+  linePath,
   noEdits,
   pictureOf,
   redoEdit,
-  strokeWidth,
   toImagePoint,
   undoEdit,
 } from './image-edit';
@@ -19,17 +18,18 @@ const crop = (...rect: Parameters<typeof area>) => ({
   tool: 'crop' as const,
   area: area(...rect),
 });
-const mosaic = { tool: 'mosaic' as const, area: area(0, 0, 50, 50) };
+const line: LineStyle = { color: 'red', width: 'medium' };
+const blur = { tool: 'blur' as const, area: area(0, 0, 50, 50) };
 
 describe('編集の並び', () => {
   it('元に戻すと最後の編集が外れ、やり直すと戻る', () => {
-    const two = addEdit(addEdit(noEdits, mosaic), crop(0, 0, 10, 10));
-    expect(undoEdit(two).edits).toEqual([mosaic]);
+    const two = addEdit(addEdit(noEdits, blur), crop(0, 0, 10, 10));
+    expect(undoEdit(two).edits).toEqual([blur]);
     expect(redoEdit(undoEdit(two))).toEqual(two);
   });
 
   it('元に戻したあとに編集を足すと、戻した編集はやり直せない', () => {
-    const next = addEdit(undoEdit(addEdit(noEdits, mosaic)), crop(0, 0, 10, 10));
+    const next = addEdit(undoEdit(addEdit(noEdits, blur)), crop(0, 0, 10, 10));
     expect(redoEdit(next)).toEqual(next);
     expect(next.edits).toEqual([crop(0, 0, 10, 10)]);
   });
@@ -44,11 +44,11 @@ describe('visibleArea（切り抜いて残る範囲）', () => {
   const size = { width: 100, height: 80 };
 
   it('切り抜きがなければ、画像の全体', () => {
-    expect(pictureOf(size, [mosaic]).visible).toEqual(area(0, 0, 100, 80));
+    expect(pictureOf(size, [blur]).visible).toEqual(area(0, 0, 100, 80));
   });
 
   it('切り抜きを重ねると、すべてに入る範囲だけが残る', () => {
-    expect(pictureOf(size, [crop(10, 10, 60, 60), mosaic, crop(40, 0, 60, 30)]).visible).toEqual(
+    expect(pictureOf(size, [crop(10, 10, 60, 60), blur, crop(40, 0, 60, 30)]).visible).toEqual(
       area(40, 10, 30, 20),
     );
   });
@@ -70,36 +70,58 @@ describe('toImagePoint（画面の座標から画像の座標へ）', () => {
 
 describe('drawnEdit（引いた線から作る編集）', () => {
   it('どの向きに引いても、囲んだ範囲になる', () => {
-    expect(drawnEdit('mosaic', { x: 60, y: 10 }, { x: 20, y: 40 }, 4)).toEqual({
-      tool: 'mosaic',
+    expect(
+      drawnEdit({ tool: 'blur', line, from: { x: 60, y: 10 }, to: { x: 20, y: 40 } }, 4),
+    ).toEqual({
+      tool: 'blur',
       area: area(20, 10, 40, 30),
     });
   });
 
-  it('矢印は、引き始めから引き終わりへ向く', () => {
-    expect(drawnEdit('arrow', { x: 60, y: 10 }, { x: 20, y: 10 }, 4)).toEqual({
+  it('矢印は、引き始めから引き終わりへ向き、選んだ色と太さを持つ', () => {
+    const line: LineStyle = { color: 'blue', width: 'thick' };
+    const drag = { tool: 'arrow' as const, line, from: { x: 60, y: 10 }, to: { x: 20, y: 10 } };
+    expect(drawnEdit(drag, 4)).toEqual({
       tool: 'arrow',
+      line,
       from: { x: 60, y: 10 },
       to: { x: 20, y: 10 },
     });
   });
 
+  const ellipse = (to: { x: number; y: number }) =>
+    drawnEdit({ tool: 'ellipse', line, from: { x: 200, y: 200 }, to }, 4);
+
+  it('丸は、縦と横の長さが違えば、囲んだ範囲いっぱいの楕円になる', () => {
+    expect(ellipse({ x: 300, y: 240 })).toEqual({
+      tool: 'ellipse',
+      line,
+      area: area(200, 200, 100, 40),
+    });
+  });
+
+  it('丸は、縦と横がほぼ同じ長さなら円になり、引き始めの角に付いて、囲んだ範囲の外に出ない', () => {
+    const circle = (x: number, y: number) => ({ tool: 'ellipse', line, area: area(x, y, 90, 90) });
+    expect(ellipse({ x: 300, y: 290 })).toEqual(circle(200, 200));
+    expect(ellipse({ x: 110, y: 100 })).toEqual(circle(110, 110));
+  });
+
   it('押しただけの小さなずれでは、何も作らない', () => {
-    const at = { x: 10, y: 10 };
-    expect(drawnEdit('crop', at, { x: 40, y: 13 }, 4)).toBeNull();
-    expect(drawnEdit('rect', at, at, 4)).toBeNull();
-    expect(drawnEdit('arrow', at, { x: 12, y: 12 }, 4)).toBeNull();
+    const from = { x: 10, y: 10 };
+    expect(drawnEdit({ tool: 'crop', line, from, to: { x: 40, y: 13 } }, 4)).toBeNull();
+    expect(drawnEdit({ tool: 'rect', line, from, to: from }, 4)).toBeNull();
+    expect(drawnEdit({ tool: 'arrow', line, from, to: { x: 12, y: 12 } }, 4)).toBeNull();
   });
 });
 
-describe('モザイク', () => {
+describe('ぼかし', () => {
   const screen = { width: 1280, height: 800 };
 
   it('範囲を、隙間も重なりもはみ出しもなく分ける', () => {
     const target = area(7, 11, 333, 95);
     const covered = new Set<string>();
     let count = 0;
-    for (const { x, y, width, height } of mosaicBlocks(screen, target)) {
+    for (const { x, y, width, height } of blurBlocks(screen, target).blocks) {
       for (let px = x; px < x + width; px++) {
         for (let py = y; py < y + height; py++) {
           covered.add(`${px},${py}`);
@@ -114,7 +136,7 @@ describe('モザイク', () => {
   });
 
   const smallest = (size: typeof screen, target: ReturnType<typeof area>) =>
-    Math.min(...mosaicBlocks(size, target).flatMap(({ width, height }) => [width, height]));
+    Math.min(...blurBlocks(size, target).blocks.flatMap(({ width, height }) => [width, height]));
 
   it('1 つの区切りは、画面の写真のふつうの文字（高さが短い辺の 50 分の 1 ほど）の 2 倍より小さくしない', () => {
     expect(smallest(screen, area(0, 0, 640, 100))).toBeGreaterThanOrEqual(32);
@@ -129,12 +151,26 @@ describe('モザイク', () => {
   });
 
   it('大きな文字を囲んでも、短い辺を 4 つより細かく分けない', () => {
-    const rows = new Set(mosaicBlocks(screen, area(0, 0, 900, 400)).map(({ y }) => y));
-    expect(rows.size).toBeLessThanOrEqual(4);
+    expect(blurBlocks(screen, area(0, 0, 900, 400)).rows).toBeLessThanOrEqual(4);
   });
 
   it('区切りより小さな範囲は、1 色にする', () => {
-    expect(mosaicBlocks(screen, area(5, 6, 20, 9))).toEqual([area(5, 6, 20, 9)]);
+    expect(blurBlocks(screen, area(5, 6, 20, 9)).blocks).toEqual([area(5, 6, 20, 9)]);
+  });
+
+  it('区切りは、上の行から左から順に並べる', () => {
+    expect(blurBlocks({ width: 400, height: 300 }, area(10, 20, 75, 50))).toEqual({
+      columns: 3,
+      rows: 2,
+      blocks: [
+        area(10, 20, 25, 25),
+        area(35, 20, 25, 25),
+        area(60, 20, 25, 25),
+        area(10, 45, 25, 25),
+        area(35, 45, 25, 25),
+        area(60, 45, 25, 25),
+      ],
+    });
   });
 
   it('区切りの色は、画素の平均にする', () => {
@@ -155,13 +191,8 @@ describe('モザイク', () => {
 });
 
 describe('線', () => {
-  it('太さは、残る範囲の短い辺に合わせ、細くなりすぎない', () => {
-    expect(strokeWidth({ width: 1280, height: 800 })).toBe(5);
-    expect(strokeWidth({ width: 2560, height: 1600 })).toBe(10);
-    // 縦に長いページの写真でも、太くしすぎない
-    expect(strokeWidth({ width: 1280, height: 10_000 })).toBe(8);
-    expect(strokeWidth({ width: 200, height: 100 })).toBe(3);
-  });
+  /** 短い辺が 800 画素の画面の写真。線の太さは 5 画素になる */
+  const screen = area(0, 0, 1280, 800);
 
   /** パスに出てくる点 */
   const points = (path: string) =>
@@ -170,21 +201,63 @@ describe('線', () => {
       y: Number(y),
     }));
 
+  it.each([
+    [area(0, 0, 1280, 800), 3, 5, 10],
+    [area(0, 0, 2560, 1600), 5, 10, 20],
+    // 縦に長いページの写真でも、太くしすぎない
+    [area(0, 0, 1280, 10_000), 4, 8, 16],
+    [area(0, 0, 200, 100), 2, 3, 6],
+  ])(
+    '太さは、残る範囲（%o）の短い辺に合わせて 3 段から選べ、細くなりすぎない',
+    (visible, thin, medium, thick) => {
+      for (const [width, expected] of Object.entries({ thin, medium, thick })) {
+        const style = { color: 'red', width } as LineStyle;
+        const path = linePath({ tool: 'rect', line: style, area: area(0, 0, 100, 60) }, visible);
+        const edges = new Set(points(path).map(({ x }) => x));
+        expect(edges).toEqual(new Set([0, 100, expected, 100 - expected]));
+      }
+    },
+  );
+
   it('矢印の先は、引き終わりに届いて越えない', () => {
-    const drawn = points(arrowPath({ x: 10, y: 50 }, { x: 110, y: 50 }, 5));
+    const arrow = { tool: 'arrow' as const, line, from: { x: 10, y: 50 }, to: { x: 110, y: 50 } };
+    const drawn = points(linePath(arrow, screen));
     expect(Math.max(...drawn.map(({ x }) => x))).toBe(110);
     expect(Math.min(...drawn.map(({ x }) => x))).toBe(10);
     expect(drawn).toContainEqual({ x: 110, y: 50 });
   });
 
   it('短い矢印でも、引き始めより後ろに出ない', () => {
-    const drawn = points(arrowPath({ x: 10, y: 50 }, { x: 18, y: 50 }, 5));
+    const arrow = { tool: 'arrow' as const, line, from: { x: 10, y: 50 }, to: { x: 18, y: 50 } };
+    const drawn = points(linePath(arrow, screen));
     expect(Math.min(...drawn.map(({ x }) => x))).toBe(10);
   });
 
   it('枠は、囲んだ範囲の内側に描く', () => {
-    const drawn = points(framePath(area(10, 20, 100, 60), 5));
+    const drawn = points(linePath({ tool: 'rect', line, area: area(10, 20, 100, 60) }, screen));
     expect(new Set(drawn.map(({ x }) => x))).toEqual(new Set([10, 110, 15, 105]));
     expect(new Set(drawn.map(({ y }) => y))).toEqual(new Set([20, 80, 25, 75]));
+  });
+
+  /** 丸のパスの、外と内の楕円の、左の端・中心の高さ・横と縦の半径 */
+  const rings = (width: number, height: number) =>
+    [
+      ...linePath({ tool: 'ellipse', line, area: area(10, 20, width, height) }, screen).matchAll(
+        /M([\d.]+) ([\d.]+)A([\d.]+) ([\d.]+)/g,
+      ),
+    ].map(([, ...numbers]) => numbers.map(Number));
+
+  it('丸は、囲んだ範囲の内側に描く', () => {
+    expect(rings(100, 60)).toEqual([
+      [10, 50, 50, 30],
+      [15, 50, 45, 25],
+    ]);
+  });
+
+  it('線より細い範囲の丸は、中を残さずに塗り、範囲の外に出ない', () => {
+    expect(rings(100, 6)).toEqual([
+      [10, 23, 50, 3],
+      [13, 23, 47, 0],
+    ]);
   });
 });

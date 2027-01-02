@@ -21,10 +21,10 @@ When you attach an image, the editor inserts Markdown for it. Deleting that Mark
 ![Image Markdown in the editor, with a small copy of the image below it and Edit image and Preview highlighted](/manual/en/attachments-added.png)
 
 1. To move the image, cut its Markdown and paste it in the new location.
-2. Select **Edit image** to crop the image or add arrows or a mosaic.
+2. Select **Edit image** to crop the image, add arrows, or blur part of it.
 3. Select **Preview** to see the image at the size readers see.
 
-For details, see [Add arrows or a mosaic to an image](/help/edit-image).
+For details, see [Add arrows or blur to an image](/help/edit-image).
 
 ## Describe an image
 
@@ -52,4 +52,4 @@ Select **Show as a card** next to a video or document to display just that file 
 - If the file is too large, check the size limit below the editor and reduce the file size.
 - HEIC photos, such as those taken on an iPhone, can't be attached. Export them as JPEG first, for example from Preview on a Mac or Photos on Windows. On an iPhone, go to Settings > Camera > Formats and select Most Compatible to take JPEG photos from now on.
 - If an upload fails, select **Retry**. If the connection was lost, keep the editor tab open and the upload retries automatically when the connection returns.
-- If an image contains information you don't want to share, pixelate that area before publishing.
+- If an image contains information you don't want to share, blur that area before publishing.
