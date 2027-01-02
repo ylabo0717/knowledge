@@ -6,6 +6,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -142,6 +143,37 @@ it('CLI の設定の置き場所とプロキシーも、入れたときのもの
   expect(pc.runs()[0]?.env).toMatchObject(given);
   expect(JSON.stringify(placed())).not.toContain('sk-secret');
   expect(statSync(join(home(), 'config.json')).mode % 0o1000).toBe(0o600);
+});
+
+it('入れたときの NODE_EXTRA_CA_CERTS の認証局を、knowledge との通信でも信用する', async () => {
+  const [key, cert] = [join(pc.root, 'key.pem'), join(pc.root, '認証局.pem')];
+  execFileSync(
+    'openssl',
+    [
+      ...['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes'],
+      ...['-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'],
+      ...['-keyout', key, '-out', cert],
+    ],
+    { stdio: 'ignore' },
+  );
+  pc.addCli('claude', '');
+  const server = await fakeKnowledge(
+    { agent: 'claude_code', focus: [], instruction: null, text: '本文' },
+    undefined,
+    { key: readFileSync(key), cert: readFileSync(cert) },
+  );
+  closers.push(server.close);
+  const folder = await unpacked(server.origin);
+  const ask = { type: 'review', reviewId: 'r1', secret: 's1' };
+  const review = () => connect({ protocol: 1, origin: server.origin, ask }).answer;
+  run(folder);
+  expect(await review()).toEqual({ answer: { ok: false, trouble: 'host_failed' }, errors: '' });
+  Object.assign(pc.env, { NODE_EXTRA_CA_CERTS: cert });
+  run(folder);
+  expect(await review()).toEqual({ answer: { ok: true }, errors: '' });
+  // ファイルがなくなっても、ほかの証明書のサイトのために動く
+  rmSync(cert);
+  expect(await review()).toEqual({ answer: { ok: false, trouble: 'host_failed' }, errors: '' });
 });
 
 it('レビューの間にブラウザーが終わったら、CLI を止めて、そのことを knowledge に届けて終わる', async () => {

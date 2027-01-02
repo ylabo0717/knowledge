@@ -11,7 +11,6 @@ const { AGENTS }: { AGENTS: Record<Agent, { read(output: Output): unknown }> } =
   script
 );
 
-// 配ったものは契約を読み込めないので、写しがずれたらここで落とす
 it('Claude Code で途中の出力も出す設定にしていても、答えを読む', () => {
   const stdout = JSON.stringify([
     { type: 'system', subtype: 'init' },
@@ -20,6 +19,7 @@ it('Claude Code で途中の出力も出す設定にしていても、答えを�
   expect(AGENTS.claude_code.read({ code: 0, stdout, stderr: '' })).toEqual(found(item));
 });
 
+// 配ったものは契約を読み込めないので、写しがずれたらここで落とす
 it('頼める AI は、契約にあるものと同じ', () => {
   expect(Object.keys(AGENTS)).toEqual(reviewAgent.options);
 });

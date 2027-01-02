@@ -1,5 +1,6 @@
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer as createTlsServer } from 'node:https';
 import { type AddressInfo, createServer as createSocketServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -62,13 +63,14 @@ ${body}
 
 type Call = { method: string; path: string; authorization: string | undefined; body: unknown };
 
-/** 依頼の原稿を返し、結果を受け取る knowledge の代わり。reply で答えを差し替える */
+/** 依頼の原稿を返し、結果を受け取る knowledge の代わり。reply で答えを差し替える。certificate を渡すと HTTPS で動かす */
 export async function fakeKnowledge(
   manuscript: unknown,
   reply: (call: Call, response: ServerResponse) => unknown = () => false,
+  certificate?: { key: Buffer; cert: Buffer },
 ) {
   const calls: Call[] = [];
-  const server = createServer(async (request: IncomingMessage, response) => {
+  const answer = async (request: IncomingMessage, response: ServerResponse) => {
     let text = '';
     for await (const chunk of request) text += chunk;
     const call = {
@@ -81,10 +83,11 @@ export async function fakeKnowledge(
     if (reply(call, response) !== false) return;
     const body = call.path.endsWith('/manuscript') ? manuscript : { state: { kind: 'done' } };
     response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
-  });
+  };
+  const server = certificate ? createTlsServer(certificate, answer) : createServer(answer);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   return {
-    origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    origin: `${certificate ? 'https' : 'http'}://127.0.0.1:${(server.address() as AddressInfo).port}`,
     calls,
     results: () => calls.filter(({ path }) => path.endsWith('/result')).map(({ body }) => body),
     close: () =>

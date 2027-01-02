@@ -2,6 +2,7 @@
 // 標準入力から 1 件受け、標準出力に答えて終わる。常駐しない。
 // 利用者の PC に入れたものを直すのは難しいので、ここと拡張では中身を判断せず、依頼の状態は knowledge に任せる
 
+import { X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as tls from 'node:tls';
@@ -23,13 +24,29 @@ async function receive() {
 }
 
 const config = JSON.parse(readFileSync(join(import.meta.dirname, 'config.json'), 'utf8'));
-// 画面から起動した Chrome には、シェルの設定が届かない。PATH に CLI も Node.js もないことが多いので、入れたときのものを使う
+// 画面から起動した Chrome には、シェルの設定が届かない。PATH に CLI も Node.js もないことが多いので、入れたときのものを使う。
+// プロキシーが効くのは CLI だけで、knowledge へは直につなぐ（起動したあとの Node.js 22 に、fetch のプロキシーを変える口がない）
 Object.assign(process.env, config.env);
+
+/** NODE_EXTRA_CA_CERTS の証明書。Node.js は起動するときにしか見ないので、ここで読む。読めないファイルは、Node.js と同じように無視する */
+function extraCertificates() {
+  try {
+    const text = readFileSync(process.env.NODE_EXTRA_CA_CERTS, 'utf8');
+    const found = text.match(/-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----/gs) ?? [];
+    return found.map((certificate) => new X509Certificate(certificate).toString());
+  } catch {
+    return [];
+  }
+}
 
 // 組織の認証局で出した証明書は、OS には入っていても、Node.js は既定では信用しない。古い Node.js にはこの口がない
 if (tls.setDefaultCACertificates) {
   tls.setDefaultCACertificates([
-    ...new Set([...tls.getCACertificates('default'), ...tls.getCACertificates('system')]),
+    ...new Set([
+      ...tls.getCACertificates('default'),
+      ...tls.getCACertificates('system'),
+      ...extraCertificates(),
+    ]),
   ]);
 }
 
