@@ -3752,7 +3752,7 @@
     "linkCardsOff": "Show as URLs",
     "linkCardsHelp": "A line with only a URL in a note or comment appears as a card with the title, description, and image of the linked page. To create the card, the server reads the linked page after the note is published or saved as private, or the comment is posted. If you choose “Show as URLs”, it doesn't.",
     "excludedSites": "Sites not shown as cards",
-    "excludedSitesHelp": "Links to these sites appear as URLs, and the server doesn't read the sites' pages or images. To show a site's links as cards again, remove it and save. Pages that haven't been read yet can take about an hour to appear as cards.",
+    "excludedSitesHelp": "Links to these sites appear as URLs, and the server doesn't read the sites' pages or images. To show a site's links as cards again, remove it from this list and save. Pages that haven't been read yet can take about an hour to appear as cards.",
     "excludedSitesGuide": "Enter one site per line. Subdomains are included.",
     "noExcludedSites": "None",
     "invalidSite": "“{site}” isn't a valid site. Enter it like example.com.",
