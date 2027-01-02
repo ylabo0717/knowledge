@@ -304,7 +304,7 @@ export const note = noteSummary.omit(reactionCounts).extend({
   likes: likeState,
   /** 要求した人がブックマークしているか */
   bookmarked: z.boolean(),
-  /** 要求した人がこのノートをミュートしているか。書いた人やタグのミュートは含めない（GET /me/follows で読む） */
+  /** 要求した人がこのノートをミュートしているか。書いた人やタグのミュートは含めない（GET /me/follows で読む）。自分のノートなら、引き継ぐ前にミュートしていても false */
   muted: z.boolean(),
   /** コメントを受け付けるか。持ち主が PUT /notes/{id}/accepts-comments で変える。false なら、だれも（持ち主も）新しいコメントと返信を書けず、読者は修正提案も送れない */
   acceptsComments: z.boolean(),
@@ -1836,7 +1836,7 @@ export const muteState = z.object({ muted: z.boolean() });
  * 自分のフォローとミュート（GET /me/follows）。どれもフォロー・ミュートした日時（followedAt・mutedAt）の新しい順（同じならタグの名前・
  * ユーザー名の文字コードの順、ノートの ID の大きい順）。同じタグと同じ人が、フォローとミュートの両方に入ることはない。
  * 人は読むときの表示名と状態で返し、無効になった人（disabled が true）も、やめられるよう含める。
- * ノートは読むときの題と書いた人で返し、いま読めないもの（非公開にされた、ゴミ箱にある）は含めない
+ * ノートは読むときの題と書いた人で返し、いま読めないもの（非公開にされた、ゴミ箱にある）と、引き継いで自分のものになったものは含めない
  */
 export const myFollows = z.object({
   /** タグの表記は tagCount の name と同じ決め方。まだノートのないタグは、フォロー・ミュートしたときに送った表記 */
@@ -5300,7 +5300,7 @@ export const contract = {
         method: 'PUT',
         path: '/notes/{id}/mute',
         summary: 'ノートをミュートする',
-        description: `このノートをミュートし、${MUTED_FROM}。このノートについての自分への通知（コメント・返信・メンション・リンク）も GET /notifications と GET /notifications/count から除き、メールも送らない。検索・タグや人で絞った一覧・ブックマークの一覧には効かず、開けば読める。書いた人とタグはミュートしない。もうしていれば何もしない。ノートがあとで非公開にされて公開に戻っても、ミュートは続く。自分のノートはミュートできず 422 CANNOT_MUTE。このノートを読めなければ GET /notes/{id} と同じく 404。${MUTES_PRIVATE}`,
+        description: `このノートをミュートし、${MUTED_FROM}。このノートについての自分への通知（コメント・返信・メンション・リンク）も GET /notifications と GET /notifications/count から除き、メールも送らない。検索・タグや人で絞った一覧・ブックマークの一覧には効かず、開けば読める。書いた人とタグはミュートしない。もうしていれば何もしない。ノートがあとで非公開にされて公開に戻っても、ミュートは続く。自分のノートはミュートできず 422 CANNOT_MUTE。ミュートしたノートを引き継いで自分のものになると、持ち主でいる間はミュートが効かない。このノートを読めなければ GET /notes/{id} と同じく 404。${MUTES_PRIVATE}`,
         tags: ['notes'],
       })
       .errors({
@@ -8131,7 +8131,7 @@ export const contract = {
           method: 'GET',
           path: '/me/follows',
           summary: '自分のフォローとミュート',
-          description: `mutedTags・mutedAuthors・mutedNotes に、ミュートしているタグ・人・ノートを mutedAt（ミュートした日時）の新しい順で添える。mutedNotes は読むときの題と書いた人で返し、いま読めないノート（非公開にされた、ゴミ箱にある）は除く（ミュートは残るので、公開に戻ればまた返す）。自分がフォローしているタグと人を、followedAt（フォローした日時）の新しい順（同じならタグの名前・ユーザー名の文字コードの順）に返す。人は読むときの表示名で返し、無効になった人（disabled が true）も、フォローとミュートをやめられるよう含める（無効になった人のフォローは、フォロー中の一覧には当てない）。管理者でも、ほかの人のフォローとミュートは返さない。${FOLLOWS_PRIVATE}。${MUTES_PRIVATE}。応答には Cache-Control: private, no-store を付ける`,
+          description: `mutedTags・mutedAuthors・mutedNotes に、ミュートしているタグ・人・ノートを mutedAt（ミュートした日時）の新しい順で添える。mutedNotes は読むときの題と書いた人で返し、いま読めないノート（非公開にされた、ゴミ箱にある）と、引き継いで自分のものになったノートは除く（ミュートは残るので、公開に戻るか、持ち主でなくなればまた返す）。自分がフォローしているタグと人を、followedAt（フォローした日時）の新しい順（同じならタグの名前・ユーザー名の文字コードの順）に返す。人は読むときの表示名で返し、無効になった人（disabled が true）も、フォローとミュートをやめられるよう含める（無効になった人のフォローは、フォロー中の一覧には当てない）。管理者でも、ほかの人のフォローとミュートは返さない。${FOLLOWS_PRIVATE}。${MUTES_PRIVATE}。応答には Cache-Control: private, no-store を付ける`,
           tags: ['me'],
         })
         .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

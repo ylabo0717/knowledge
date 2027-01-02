@@ -239,6 +239,7 @@ function setup() {
     notifications: notifications.repository,
     notes: {
       findById: async (id: string) => notes.get(id) ?? null,
+      findSummaries: async (ids: string[]) => ids.flatMap((id) => notes.get(id) ?? []),
       listOutgoingLinks: async (id: string, readableBy: string): Promise<LinkedNote[]> =>
         (links.get(id) ?? []).flatMap(({ targetId, sentence }) => {
           const target = notes.get(targetId);
@@ -1366,6 +1367,16 @@ describe('sendNotifications', () => {
 
     s.muted.clear();
     expect(await sendNotifications(s.deps)).toEqual(result());
+  });
+
+  it('読者のときにミュートしたノートでも、引き継いで自分のものになっていれば送る', async () => {
+    const s = setup();
+    s.comments.set('c-1', comment('c-1', 'carol'));
+    s.muted.add('bob:n-1');
+    s.notes.set('n-1', note('n-1', 'bob'));
+    await notifyComment(s.deps, 'c-1');
+    expect(await sendNotifications(s.deps)).toEqual(result({ sent: 1 }));
+    expect(s.sent.map((m) => m.to)).toEqual(['bob@mail.example.com']);
   });
 
   it('ミュートしていて送らなかったメンションとリンクは、公開し直しても、ミュートをやめても知らせ直さない', async () => {

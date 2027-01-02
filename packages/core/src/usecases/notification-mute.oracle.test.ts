@@ -1,7 +1,16 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
+import type { Viewer } from '../domain/note.js';
 import { wantsPublished } from '../domain/notification.js';
 import { tagOf } from '../domain/tag.js';
-import { isMuted, mutedOf } from './follows.js';
+import { isMuted, listFollows, mutedOf, muteNote, mutesNote } from './follows.js';
+import { memorySettingGroup } from './memory-setting-group.js';
+import { memorySiteSettings } from './memory-site-settings.js';
+import {
+  countUnseenNotifications,
+  listNotifications,
+  type NotificationListDeps,
+} from './notification-list.js';
+import { type SendNotificationDeps, sendNotifications } from './notifications.js';
 
 const at = new Date('2026-12-22T00:00:00Z');
 const author = (id: string) => ({ id, handle: id, displayName: id, disabled: false });
@@ -36,7 +45,8 @@ oracleProperty({
       '他人のノートは書いた人、タグ、ノートのいずれかをミュートすると新着から除く。自分のノートはこの判定では隠さない。',
     authority:
       'follows.ts の isMuted のコメントと follow-news.test.ts のタグの表記とノートのミュートの例',
-    limits: '新着のミュート判定だけ。本人への直接通知と、ミュートを登録できるかは含めない。',
+    limits:
+      '新着のミュート判定だけ。本人への直接通知は own-note-mute で確かめる。ミュートを登録できるかは含めない。',
   },
   histories,
   label: ({ person, tag, article, own }) =>
@@ -109,6 +119,193 @@ oracleProperty({
       history: { enumerated: 'following・フォローtrue・ミュートtrue' },
       law: '新着メール',
       corrupt: () => [{ checkpoint: '受け取り', value: true }],
+    },
+  ],
+});
+
+/* ---------- ミュートしたノートの持ち主が替わる ---------- */
+
+const ME = '自分';
+const OTHER = 'ほかの人';
+const me: Viewer = { kind: 'session', userId: ME, role: 'member' };
+const STEPS = ['ミュートする', 'ミュートをやめる', '引き継ぐ', '手放す'] as const;
+type Step = (typeof STEPS)[number];
+const DEPTH = 4;
+/** DEPTH 手までの、すべての並び */
+const transfers: Step[][] = [[]];
+for (let i = 0; i < transfers.length; i++) {
+  const steps = transfers[i] ?? [];
+  if (steps.length < DEPTH) transfers.push(...STEPS.map((step) => [...steps, step]));
+}
+
+/** 並びのとおりに動かしたあと、どちらのノートにも付いたコメントの通知が、どこに出るか */
+async function play(steps: readonly Step[]) {
+  const owners = new Map([
+    ['n-1', OTHER],
+    // ずっとほかの人のもので、はじめからミュートしているノート
+    ['n-2', OTHER],
+  ]);
+  const rows = new Map([['n-2', at]]);
+  const summaryOf = (id: string) => ({
+    id,
+    title: id,
+    visibility: 'public',
+    readerIds: [],
+    coEditorIds: [],
+    deletedAt: null,
+    owner: author(owners.get(id) ?? ''),
+    tags: [],
+  });
+  const arrived = [...owners.keys()].map((noteId) => ({
+    id: `通知 ${noteId}`,
+    kind: 'comment',
+    noteId,
+    commentId: `c-${noteId}`,
+    recipientId: ME,
+    actorId: OTHER,
+    linkedNoteIds: null,
+    suggestionId: null,
+    createdAt: at,
+    read: false,
+  }));
+  const waiting = arrived.map(({ id }) => id);
+  const mails: string[] = [];
+  const commentOf = (id: string) => ({
+    id,
+    noteId: id.slice('c-'.length),
+    author: author(OTHER),
+    authorType: 'human',
+    body: '読みました',
+    quote: null,
+    mentionedUserIds: [],
+    deletedAt: null,
+  });
+  const deps = {
+    follows: {
+      add: async (_: string, { noteId }: { noteId: string }) => void rows.set(noteId, at),
+      remove: async (_: string, { noteId }: { noteId: string }) => void rows.delete(noteId),
+      mutesNote: async (_: string, noteId: string) => rows.has(noteId),
+      list: async () => ({
+        tags: [],
+        mutedTags: [],
+        authors: [],
+        mutedAuthors: [],
+        mutedNotes: [...rows].map(([noteId, when]) => ({ noteId, at: when })),
+      }),
+    },
+    notes: {
+      findById: async (id: string) => summaryOf(id),
+      findSummaries: async (ids: string[]) =>
+        ids.filter((id) => owners.has(id)).map((id) => summaryOf(id)),
+      countTags: async () => [],
+    },
+    comments: {
+      findById: async (id: string) => commentOf(id),
+      findHeads: async (ids: string[]) => ids.map(commentOf),
+    },
+    suggestions: { findStatuses: async () => [] },
+    users: {
+      findById: async (id: string) => ({
+        ...author(id),
+        email: `${id}@example.com`,
+        locale: 'ja',
+        notificationMails: { comment: true },
+      }),
+    },
+    feed: { list: async () => ({ items: [], next: null }) },
+    siteSettings: memorySiteSettings(),
+    settingGroups: memorySettingGroup('mailTemplates', null).settingGroups,
+    notifications: {
+      list: async (_: string, { mutedNoteIds }: { mutedNoteIds: string[] }) => ({
+        items: arrived.filter(({ noteId }) => !mutedNoteIds.includes(noteId)),
+        next: null,
+      }),
+      expirePending: async () => 0,
+      listPending: async () => waiting.map((id) => ({ id })),
+      findPending: async (id: string) => arrived.find((n) => n.id === id) ?? null,
+      finish: async ([id]: string[], outcome: string) => {
+        waiting.splice(waiting.indexOf(id ?? ''), 1);
+        if (outcome === 'sent') mails.push(id ?? '');
+      },
+    },
+    mailer: { send: async () => {} },
+    clock: { now: () => at },
+    webOrigin: 'https://knowledge.example.com',
+  } as unknown as NotificationListDeps & SendNotificationDeps;
+  for (const step of steps) {
+    if (step === '引き継ぐ') owners.set('n-1', ME);
+    else if (step === '手放す') owners.set('n-1', OTHER);
+    else await muteNote(deps, me, 'n-1', step === 'ミュートする');
+  }
+  const { items } = await listNotifications(deps, me, { limit: 20 });
+  const count = await countUnseenNotifications(deps, me);
+  await sendNotifications(deps);
+  return {
+    一覧: items.map(({ id }) => id),
+    件数: [count.unseen, count.unread],
+    メール: mails,
+    ミュート中: {
+      'n-1': await mutesNote(deps, ME, 'n-1'),
+      'n-2': await mutesNote(deps, ME, 'n-2'),
+    },
+    ミュートの一覧: (await listFollows(deps, me)).mutedNotes.map(({ note: { id } }) => id),
+  };
+}
+
+oracleProperty({
+  id: 'own-note-mute',
+  owns: [
+    'src/usecases/follows.ts#mutedNotesOf',
+    'src/usecases/follows.ts#mutesNote',
+    'src/usecases/follows.ts#muteNote',
+    'src/usecases/follows.ts#listFollows',
+  ],
+  law: {
+    statement:
+      '自分のノートについての通知は、いつミュートしたかによらず、そのノートのミュートでは除かれない（一覧・件数・メール）。ミュートしているとも見せない。持ち主でなくなれば、やめていないミュートがまた効く。',
+    authority: 'issue #697 の完了条件と、CANNOT_MUTE（自分のノートはミュートできない）',
+    limits: `ノート 2 件と、コメントの通知。ミュートと持ち主の交代を ${DEPTH} 手まで。ページの区切りの前に除くことは、接続口の共通テストで確かめる。`,
+  },
+  histories: transfers,
+  label: (steps) => steps.join('→') || '何もしない',
+  model: (steps) => {
+    let owned = false;
+    let muted = false;
+    for (const step of steps) {
+      if (step === '引き継ぐ') owned = true;
+      else if (step === '手放す') owned = false;
+      else if (step === 'ミュートをやめる') muted = false;
+      else if (!owned) muted = true;
+    }
+    const hidden = muted && !owned;
+    const shown = hidden ? [] : ['通知 n-1'];
+    return {
+      一覧: shown,
+      件数: [shown.length, shown.length],
+      メール: shown,
+      ミュート中: { 'n-1': hidden, 'n-2': true },
+      ミュートの一覧: hidden ? ['n-1', 'n-2'] : ['n-2'],
+    };
+  },
+  driver: async (steps, observe) => {
+    const seen = await play(steps).catch((error: unknown) => ({ threw: String(error) }));
+    observe(
+      '引き継いだあと',
+      'threw' in seen ? seen : { ...seen, ミュートの一覧: seen.ミュートの一覧.toSorted() },
+    );
+  },
+  check: (_, trace, expected) =>
+    differs('引き継いだあと', '自分のノートの通知', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '読者のときのミュートで、引き継いだノートの通知を除く',
+      history: { enumerated: 'ミュートする→引き継ぐ' },
+      law: '自分のノートの通知',
+      corrupt: (trace) =>
+        trace.map((seen) => ({
+          ...seen,
+          value: { ...(seen.value as object), 一覧: [], 件数: [0, 0], メール: [] },
+        })),
     },
   ],
 });

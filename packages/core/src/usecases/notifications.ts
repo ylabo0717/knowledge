@@ -35,7 +35,7 @@ import type {
   UserRepository,
 } from '../ports/index.js';
 import { type MailTemplatesDeps, mailTemplates } from './current-mail-templates.js';
-import { isMuted, mutedOf } from './follows.js';
+import { isMuted, mutedOf, mutesNote } from './follows.js';
 import { MAIL_RUN_LIMIT_MS } from './mail-run.js';
 import { getPublicNote } from './notes.js';
 import type { Stoppable } from './stoppable.js';
@@ -649,7 +649,7 @@ export async function sendNotifications(
     if (
       read ||
       !receivesMail(recipient.notificationMails, n.kind) ||
-      (await deps.follows.mutesNote(recipient.id, n.noteId)) ||
+      (await mutesNote(deps, recipient.id, n.noteId)) ||
       (n.kind === 'published' && !(await stillWantsPublished(deps, n.noteId, recipient)))
     ) {
       await deps.notifications.finish([n.id], read ? 'read' : 'mail_off', now);

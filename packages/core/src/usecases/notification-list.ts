@@ -19,7 +19,7 @@ import type {
 } from '../ports/index.js';
 import { siteSettings } from './admin.js';
 import { advanceFollowNews, type FollowNews, findFollowNews } from './follow-news.js';
-import { mutedOf } from './follows.js';
+import { mutedNotesOf } from './follows.js';
 import { findInvitedDraft, isOwnDeed } from './notifications.js';
 import { findPeople } from './people.js';
 import { withSharedNames } from './tag-names.js';
@@ -283,7 +283,7 @@ async function presentable(
 }
 
 /**
- * 自分への通知（GET /notifications）。いま見せられる通知を新しい順に limit 件返す。見せられない通知とミュートしているノートの通知は、
+ * 自分への通知（GET /notifications）。いま見せられる通知を新しい順に limit 件返す。見せられない通知と、ミュートしている（ほかの人の）ノートの通知は、
  * ページに数える前に除く。通知そのものは作って残すので、読めるように戻すかミュートをやめればまた並ぶ
  */
 export async function listNotifications(
@@ -302,6 +302,7 @@ export async function listNotifications(
   next: NotificationCursor | null;
 }> {
   const follows = await deps.follows.list(viewer.userId);
+  const mutedNoteIds = await mutedNotesOf(deps, viewer, follows);
   const [found, followed] = await Promise.all([
     // 続きがあるかを知るために 1 件多く集める
     presentable(deps, viewer.userId, {
@@ -309,7 +310,7 @@ export async function listNotifications(
       limit: limit + 1,
       unread,
       comments,
-      mutedNoteIds: mutedOf(follows).noteIds,
+      mutedNoteIds,
     }),
     !comments && after === undefined ? shownFollowNews(deps, viewer, follows) : null,
   ]);
@@ -347,7 +348,8 @@ export async function countUnseenNotifications(
   viewer: Viewer,
 ): Promise<Unseen> {
   const follows = await deps.follows.list(viewer.userId);
-  const query = { limit: UNSEEN_COUNT_MAX, mutedNoteIds: mutedOf(follows).noteIds };
+  const mutedNoteIds = await mutedNotesOf(deps, viewer, follows);
+  const query = { limit: UNSEEN_COUNT_MAX, mutedNoteIds };
   const [unseen, unread, news] = await Promise.all([
     presentable(deps, viewer.userId, { ...query, unseen: true }),
     presentable(deps, viewer.userId, { ...query, unread: true }),
