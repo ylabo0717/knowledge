@@ -74,6 +74,7 @@ import {
 } from '../domain/tag.js';
 import type {
   AttachmentRepository,
+  BodyFile,
   Clock,
   Decided,
   DraftCursor,
@@ -1084,6 +1085,34 @@ function draftLinks(
   };
 }
 
+/**
+ * 下書きを、ほかの人に見せる HTML に変換するときの、参照の行き先を決める口（公開と、人に見せる原稿）。
+ * 内部リンクは、見せる人と、版を書いた人の全員に読めるノートから探す。見せる人だけで決めると、ほかの人が下書きに書いたリンクから、
+ * 見せる人の非公開ノートがあるかと ID が分かってしまう。
+ * ファイルの種類と縦横は、見せる人がアップロードしていなくても、ほかの人に見せるもの（shownFiles）なら答える
+ */
+export const draftResolvers = (
+  deps: Pick<NoteDeps, 'users' | 'attachments'> & {
+    notes: DraftLinks & Pick<NoteRepository, 'listAttachmentWriters'>;
+  },
+  viewer: Viewer,
+  draft: NoteDraft,
+): RenderResolvers => ({
+  ...resolversFor(deps, viewer.userId),
+  ...draftLinks(deps.notes, viewer, draft),
+  files: (ids) => shownFiles(deps, draft, ids),
+});
+
+/** 下書きが使うファイル ids のうち、ほかの人に見せてよいもの。アップロードした人が自分で書き入れたもの（writersOf）だけ */
+export async function shownFiles(
+  deps: Pick<NoteDeps, 'attachments'> & { notes: Pick<NoteRepository, 'listAttachmentWriters'> },
+  { id, ownerId }: Pick<NoteDraft, 'id' | 'ownerId'>,
+  ids: string[],
+): Promise<BodyFile[]> {
+  const writers = await deps.notes.listAttachmentWriters(id);
+  return deps.attachments.findUploaded(writersOf({ ownerId, writers }, ids));
+}
+
 export type PreviewMarkdownResult =
   /** mentions は本文で呼んだ人（呼んだ順、1 人 1 回）。いつも読める持ち主（編集できるノートの sourceId を使わないときは見る人）は入れない */
   | { kind: 'rendered'; html: string; mentions: NoteOwner[] }
@@ -1328,21 +1357,10 @@ export async function publishNote(
   // HTML を作る変換と秘密情報の検知は、行をロックする前に済ませる。変換できなければ、秘密情報は調べない。ロックした行のバージョン番号が同じなら、本文も同じ
   const seen = await deps.notes.findDraft(id);
   const draft = seen?.version === expectedVersion ? seen : null;
-  // 内部リンクは、公開する人と、版を書いた人の全員に読めるノートから探す。公開する人だけで決めると、ほかの人が下書きに書いたリンクから、
-  // 公開する人の非公開ノートがあるかと ID が分かってしまう
   const rendered =
     draft === null
       ? { html: '', links: [], headings: [], excerpt: '', linkContexts: new Map(), mentions: [] }
-      : await deps.markdown.render(draft.body, {
-          ...resolversFor(deps, viewer.userId),
-          ...draftLinks(deps.notes, viewer, draft),
-          // ファイルの種類と縦横は、公開する人がアップロードしていなくても、ほかの人に見せるもの（writtenIn）なら答える
-          files: async (ids) => {
-            const { ownerId } = draft;
-            const writers = await deps.notes.listAttachmentWriters(id);
-            return deps.attachments.findUploaded(writersOf({ ownerId, writers }, ids));
-          },
-        });
+      : await deps.markdown.render(draft.body, draftResolvers(deps, viewer, draft));
   const checked = rendered === null ? null : draft;
   const secrets: ContentScan =
     checked === null

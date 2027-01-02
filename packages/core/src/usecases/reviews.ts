@@ -1,4 +1,3 @@
-import type { BodyRange } from '../domain/markup.js';
 import { canReadDraft, type NoteDraft, type SessionViewer } from '../domain/note.js';
 import {
   type CurrentReviewState,
@@ -9,20 +8,14 @@ import {
   type ReviewFailure,
   reviewStateAt,
   scopeIn,
-  withLf,
 } from '../domain/review.js';
 import {
-  hasDirectionMarks,
   isFromAi,
   isSameSender,
-  isSuggestedText,
   OPEN_SUGGESTIONS_MAX,
-  type ParsedBody,
   type RemarkSuggestion,
   type Suggestion,
   type SuggestionContent,
-  type TextSuggestion,
-  targetOf,
 } from '../domain/suggestion.js';
 import type {
   GrantedReview,
@@ -33,7 +26,7 @@ import type {
   SuggestionRepository,
 } from '../ports/index.js';
 import { getDraft, type NoteDeps } from './notes.js';
-import { openCounter, parse, replaced } from './suggestion-drafting.js';
+import { openCounter, parse, remarkOf, textOf } from './suggestion-drafting.js';
 
 /**
  * 書き手が編集画面から、自分の PC の AI に頼むレビュー。頼む・様子を見る・取り消すのは画面のログインだけ、原稿を読んで結果を届けるのは、
@@ -302,43 +295,4 @@ async function place(
     placed.push({ item, content: content ?? remark });
   }
   return placed;
-}
-
-/**
- * 読むだけの指摘としての形。指している文が原稿にないもの（AI の思い違いや、頼んだ範囲の外の文）と、
- * 入れる文に文字の向きを変える文字があるものは null
- */
-function remarkOf(
-  manuscript: string,
-  { original, replacement }: ReviewItem,
-): RemarkSuggestion | null {
-  // 空白だけの文は、どこを指しているか分からない
-  const quote = original?.trim() ? withLf(original) : null;
-  const rewritten = replacement === null ? null : withLf(replacement);
-  if (quote !== null && !manuscript.includes(quote)) return null;
-  if (rewritten !== null && hasDirectionMarks(rewritten)) return null;
-  // 指している文と同じ文や、指す文のない空の文は、書き直した文にならない
-  const proposes = rewritten !== quote && !(quote === null && rewritten === '');
-  return { kind: 'remark', original: quote, replacement: proposes ? rewritten : null };
-}
-
-/**
- * 指摘のうち、いまの修正提案（createSuggestion）と同じ決まりで 1 か所を替えられるもの。原稿の中に同じ文が 2 つあれば、どちらのことか推測しない
- */
-async function textOf(
-  deps: Pick<ReviewDeps, 'markdown'>,
-  viewer: SessionViewer,
-  parsed: ParsedBody,
-  { start, end }: BodyRange,
-  { original, replacement }: RemarkSuggestion,
-): Promise<TextSuggestion | null> {
-  if (original === null || replacement === null) return null;
-  if (!isSuggestedText(original) || !isSuggestedText(replacement)) return null;
-  const inside = parsed.body.slice(start, end);
-  if (inside.includes(original, inside.indexOf(original) + 1)) return null;
-  const found = targetOf(parsed, { start, end }, original);
-  if (typeof found === 'string') return null;
-  const content: TextSuggestion = { kind: 'text', target: found.target, original, replacement };
-  const next = await replaced(deps, viewer, parsed, found.at, content);
-  return next.kind === 'replaced' ? content : null;
 }

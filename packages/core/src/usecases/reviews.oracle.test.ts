@@ -242,8 +242,8 @@ oracleProperty({
   owns: [
     'src/usecases/reviews.ts#finishReview',
     'src/usecases/reviews.ts#place',
-    'src/usecases/reviews.ts#remarkOf',
-    'src/usecases/reviews.ts#textOf',
+    'src/usecases/suggestion-drafting.ts#remarkOf',
+    'src/usecases/suggestion-drafting.ts#textOf',
   ],
   law: {
     statement:
@@ -392,8 +392,8 @@ oracleProperty({
   id: 'review-proposal',
   owns: [
     'src/usecases/reviews.ts#place',
-    'src/usecases/reviews.ts#remarkOf',
-    'src/usecases/reviews.ts#textOf',
+    'src/usecases/suggestion-drafting.ts#remarkOf',
+    'src/usecases/suggestion-drafting.ts#textOf',
     'src/domain/suggestion.ts#isSuggestedText',
     'src/domain/suggestion.ts#hasDirectionMarks',
   ],
