@@ -1690,3 +1690,18 @@ test('選んで写した箇条書きの記号と済み・未済が、文字だ�
   expect(html).toContain('補足');
   expect(html).not.toContain('畳んだ説明');
 });
+
+test('長いノートの末尾を書いているまま、スクロールせずに公開設定を開ける', async ({ writer }) => {
+  await writer.setViewportSize({ width: 375, height: 667 });
+  const body = Array.from({ length: 80 }, (_, i) => `${i + 1} 行目`).join('\n\n');
+  await write(writer, unique('長い手順'), body);
+  await expect(writer.getByRole('textbox', { name: 'タイトル' })).not.toBeInViewport();
+  const open = writer.getByRole('button', { name: '公開設定へ' });
+  await expect(open).toBeInViewport({ ratio: 1 });
+  const dialog = writer.getByRole('dialog');
+  await open.click();
+  await expect(dialog.getByRole('button', { name: '全員に公開' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'キャンセル' }).click();
+  await writer.keyboard.press('ControlOrMeta+Enter');
+  await expect(dialog.getByRole('button', { name: '全員に公開' })).toBeVisible();
+});

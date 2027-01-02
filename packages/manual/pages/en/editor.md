@@ -6,14 +6,14 @@ Write with a live preview, or find and replace words across a note.
 
 ![Editor in side-by-side view, with the button and the preview numbered](/manual/en/editor-side.png)
 
-1. Select **Side by side** to show the text and its preview next to each other. This is available on wide screens.
+1. Select **Side by side**, the two-column icon, to show the text and its preview next to each other. This is available on wide screens.
 2. The preview updates as you type. If you scroll the preview on its own, select **Sync with body** to return to where you're writing.
 
 Select **Headings** to see a list of headings and jump to one.
 
 ## Find and replace
 
-Select **Find** or press Ctrl+F (⌘+F on Mac).
+Select the magnifying glass above the body or press Ctrl+F (⌘+F on Mac).
 
 ![Find and replace in the editor, with the search text, the replacement, and Review replacements numbered](/manual/en/editor-find.png)
 
@@ -33,6 +33,7 @@ Select **Find** or press Ctrl+F (⌘+F on Mac).
 | Indent a list item                     | Tab        | Tab       |
 | Outdent a list item                    | Shift+Tab  | Shift+Tab |
 | Insert a heading or table (empty line) | `/`        | `/`       |
+| Open publish settings                  | Ctrl+Enter | ⌘+Enter   |
 
 ## Paste text and type emoji
 
