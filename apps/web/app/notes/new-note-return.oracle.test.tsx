@@ -527,7 +527,8 @@ oracleProperty({
       const toggle = document.querySelector<HTMLElement>('[role=switch]');
       const help = toggle?.closest('label')?.nextElementSibling;
       const 見えるもの = {
-        上の行: editorButton('公開設定へ')?.previousElementSibling?.textContent,
+        上の行: document.querySelector('textarea[aria-label="タイトル"]')?.parentElement
+          ?.previousElementSibling?.textContent,
         スイッチ: toggle?.closest('label')?.textContent,
         説明の名前: help?.getAttribute('aria-label'),
         説明: document.getElementById(help?.getAttribute('aria-describedby') ?? '')?.textContent,

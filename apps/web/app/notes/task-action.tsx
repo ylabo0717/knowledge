@@ -2,10 +2,11 @@
 import type { EditorState } from '@codemirror/state';
 import { EditorView } from 'codemirror';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
-import { Button } from '../../components/ui/button';
+import { useId, useState } from 'react';
+import { CheckSquareIcon, SquareIcon } from '../../components/ui/icons';
 import type { EditorBody } from '../../lib/editor-body';
 import { treeGrew, treeSoFar } from '../../lib/syntax-tree';
+import { sideButton } from './markdown-editor';
 
 function selectedTask(state: EditorState) {
   if (!state.selection.main.empty || state.readOnly) return null;
@@ -19,6 +20,7 @@ function selectedTask(state: EditorState) {
 
 export function useTaskAction(body: EditorBody, closed: 'yes' | 'no' | null) {
   const t = useTranslations('Editor');
+  const scopeId = useId();
   const [selected, setSelected] = useState<ReturnType<typeof selectedTask>>(null);
   const [extension] = useState(() =>
     EditorView.updateListener.of((update) => {
@@ -44,15 +46,29 @@ export function useTaskAction(body: EditorBody, closed: 'yes' | 'no' | null) {
     });
     view.focus();
   }
+  const label =
+    selected && t(selected.done ? 'reopenTask' : 'completeTask', { line: selected.line });
+  const scope = closed === null ? t('taskScope') : t('taskScopePublished', { closed });
   return {
     extension,
     button: selected && (
       <>
-        <Button size="small" onClick={toggle}>
-          {t(selected.done ? 'reopenTask' : 'completeTask', { line: selected.line })}
-        </Button>
-        <span className="text-meta text-muted">
-          {closed === null ? t('taskScope') : t('taskScopePublished', { closed })}
+        <button
+          type="button"
+          aria-describedby={scopeId}
+          title={`${label}\n${scope}`}
+          className={sideButton}
+          onClick={toggle}
+        >
+          {selected.done ? (
+            <SquareIcon className="size-5" />
+          ) : (
+            <CheckSquareIcon className="size-5" />
+          )}
+          <span className="sr-only">{label}</span>
+        </button>
+        <span id={scopeId} className="sr-only">
+          {scope}
         </span>
       </>
     ),

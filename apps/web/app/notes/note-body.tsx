@@ -156,6 +156,10 @@ export interface NoteBodyHandle {
   showEditor(): void;
 }
 
+/** 上に残る行の、残っているときの下端 */
+const barBottom = (bar: HTMLElement) =>
+  Number.parseFloat(getComputedStyle(bar).top) + bar.offsetHeight;
+
 /** area の中のエディター */
 const viewIn = (area: RefObject<HTMLElement | null>) =>
   area.current ? EditorView.findFromDOM(area.current) : null;
@@ -187,6 +191,7 @@ export function NoteBody({
   sideBySide = true,
   headingMenu = true,
   editorTools,
+  publish,
   status,
   children,
 }: {
@@ -214,6 +219,11 @@ export function NoteBody({
   headingMenu?: boolean;
   /** 「見出し」の隣に置く、エディターの操作（検索）。エディターが見えている間だけ出す */
   editorTools?: ReactNode;
+  /**
+   * 右端に置く、公開の確認を開くボタン（PublishControl）。長い本文のどこを書いていても、送らずに押せるようにする。
+   * 渡すと、行を 1 段に収めるため、ほかの操作の名前を読み上げとツールチップだけにする
+   */
+  publish?: ReactNode;
   /** 保存の状態。本文を書き進めても上に残る行に出す */
   status?: ReactNode;
   children: ReactNode;
@@ -274,8 +284,19 @@ export function NoteBody({
     if (bar === null) return 0;
     // 本文の検索の欄（find-replace.tsx）が開いていれば、この行の下に残る
     const find = editorView()?.dom.querySelector<HTMLElement>('.cm-panels-top')?.offsetHeight ?? 0;
-    return Number.parseFloat(getComputedStyle(bar).top) + bar.offsetHeight + find;
+    return barBottom(bar) + find;
   };
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const bar = toolbar.current;
+    if (bar === null) return;
+    // 行の高さは、画面の幅・文字の大きさ・公開できないわけで変わる。下についてくるもの（検索の欄・右の丸いボタン・プレビューの欄）が隠れないよう、下端を渡す
+    const observer = new ResizeObserver(() => {
+      root.current?.style.setProperty('--body-bar-bottom', `${barBottom(bar)}px`);
+    });
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, []);
   const previewContent = useRef<HTMLDivElement>(null);
   const previewPane = useRef<HTMLElement>(null);
 
@@ -415,8 +436,14 @@ export function NoteBody({
     .filter(({ heading }) => heading.text !== '');
   const top = Math.min(...listed.map(({ heading }) => heading.level));
 
-  // 狭い画面では、「見出し」と検索と保存の状態まで 1 段に収めるため、タブと「見出し」の部品を減らす
-  const tabIcon = headingMenu ? 'max-sm:hidden' : undefined;
+  // 狭いときは、行を 1 段に収めるため、タブと「見出し」の部品を減らす。公開のボタンもある行は、一覧の隣でも狭くなるので、
+  // 画面ではなく行の幅で決め、タブもアイコンだけにする
+  const compact = publish !== undefined;
+  const tabIcon = headingMenu && !compact ? 'max-sm:hidden' : undefined;
+  const tabName = compact ? '@max-2xl:sr-only' : undefined;
+  const tabIconOnly = compact && 'narrow';
+  const headingsName = compact ? '@max-2xl:sr-only' : 'max-sm:sr-only';
+  const inRow = compact && !side;
   const updating = preview.status === 'updating';
   const pauseByHand = () => {
     if (side) setPaused(true);
@@ -440,7 +467,7 @@ export function NoteBody({
   );
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
+    <div ref={root} className="grid grid-cols-[minmax(0,1fr)] gap-3">
       {/*
         広い画面ではヘッダー（高さは globals.css の --header-height）の下に、狭い画面ではヘッダーが残らないので画面の上端に残す。
         プレビューの操作もこの行に置き、プレビューの欄の上には置かない（並べている間は 2 列にしてプレビューの上に置く）。
@@ -449,20 +476,26 @@ export function NoteBody({
       <div
         ref={toolbar}
         data-body-bar=""
-        className={`sticky top-0 z-5 bg-bg py-1 sm:top-(--header-height) ${side ? 'grid grid-cols-2 gap-6' : 'flex flex-wrap items-center justify-between gap-2'}`}
+        className={`sticky top-0 z-5 bg-bg py-1 sm:top-(--header-height) ${side ? 'grid grid-cols-2 gap-6' : `flex flex-wrap items-center gap-2 ${compact ? 'max-sm:gap-1 justify-end' : 'justify-between'}`} ${compact ? '@container' : ''}`}
       >
-        <div className="flex flex-wrap items-center gap-2 max-sm:gap-1">
+        <div
+          className={`flex flex-wrap items-center gap-2 max-sm:gap-1 ${compact ? 'me-auto' : ''}`}
+        >
           {!side && (
             <Tabs value={tab} onValueChange={(next) => next !== null && switchTab(next)}>
               <TabsList aria-label={t('view', { label: label ?? t('body') })}>
-                <TabsTab value="write">
+                <TabsTab value="write" iconOnly={tabIconOnly}>
                   <PenIcon className={tabIcon} />
-                  {t('write')}
+                  <span className={tabName}>{t('write')}</span>
                 </TabsTab>
                 {/* 送っている最中の画像はまだ本文になく、失敗のわけも書くタブに出るので、送り終えるまで開かせない */}
-                <TabsTab value="preview" disabled={tab === 'write' && uploading > 0}>
+                <TabsTab
+                  value="preview"
+                  iconOnly={tabIconOnly}
+                  disabled={tab === 'write' && uploading > 0}
+                >
                   <EyeIcon className={tabIcon} />
-                  {t('preview')}
+                  <span className={tabName}>{t('preview')}</span>
                 </TabsTab>
               </TabsList>
             </Tabs>
@@ -472,10 +505,16 @@ export function NoteBody({
               onOpenChange={(open) => open && loadHeadings()}
               onOpenChangeComplete={(open) => !open && jump()}
             >
-              <MenuTrigger className={`${buttonClass('default', 'small')} max-sm:pr-2.5`}>
+              <MenuTrigger
+                className={`${buttonClass('default', 'small')} ${compact ? '@max-2xl:pr-2.5' : 'max-sm:pr-2.5'}`}
+              >
                 <TocIcon />
-                <span className="max-sm:sr-only">{t('headings')}</span>
-                <svg aria-hidden="true" viewBox="0 0 12 12" className="size-3 max-sm:hidden">
+                <span className={headingsName}>{t('headings')}</span>
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 12 12"
+                  className={`size-3 ${compact ? '@max-2xl:hidden' : 'max-sm:hidden'}`}
+                >
                   <path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="2" />
                 </svg>
               </MenuTrigger>
@@ -507,41 +546,56 @@ export function NoteBody({
           {canSide && (
             <Toggle
               tone="accent"
+              size="icon"
+              title={t('sideBySide')}
               pressed={side}
               onPressedChange={(pressed) => chooseLayout(pressed ? 'side' : 'tabs')}
             >
               <ColumnsIcon />
-              {t('sideBySide')}
+              <span className="sr-only">{t('sideBySide')}</span>
             </Toggle>
           )}
           {status}
         </div>
-        {previewShown && (
-          <div className="flex flex-wrap items-center justify-end gap-2 text-meta text-muted">
-            <p role="status" className="m-0">
-              {updating && t('updating')}
-              {!updating && preview.outdated && preview.status !== 'failed' && t('outdated')}
-            </p>
-            {/* 欄を送っていてもわかるよう、失敗したことだけをここにも短く出す（わけは欄のそば。failure） */}
-            {preview.status === 'failed' && <p className="m-0 text-danger">{t('updateFailed')}</p>}
-            {(preview.status === 'failed' || !preview.auto) && (
-              <Button size="small" disabled={updating} onClick={updates.refresh}>
-                {preview.status === 'failed' ? t('retry') : t('update')}
-              </Button>
-            )}
-            {/* プレビューを手で送ると追従を止める。止めている間だけ出す */}
-            {side && paused && (
-              <Button size="small" onClick={() => setPaused(false)}>
-                <SyncIcon />
-                {t('sync')}
-              </Button>
-            )}
-            <Toggle tone="accent" pressed={preview.auto} onPressedChange={updates.setAuto}>
-              <ZapIcon />
-              {t('auto')}
-            </Toggle>
-          </div>
-        )}
+        {/* 公開のボタンがあれば、中身を行に直に並べる。ボタンの下に出すわけを、行の幅いっぱいに置くため */}
+        <div
+          className={`text-meta text-muted ${inRow ? 'contents' : 'flex flex-wrap items-center justify-end gap-2 empty:hidden'}`}
+        >
+          {previewShown && (
+            <>
+              <p role="status" className="m-0">
+                {updating && t('updating')}
+                {!updating && preview.outdated && preview.status !== 'failed' && t('outdated')}
+              </p>
+              {/* 欄を送っていてもわかるよう、失敗したことだけをここにも短く出す（わけは欄のそば。failure） */}
+              {preview.status === 'failed' && (
+                <p className="m-0 text-danger">{t('updateFailed')}</p>
+              )}
+              {(preview.status === 'failed' || !preview.auto) && (
+                <Button size="small" disabled={updating} onClick={updates.refresh}>
+                  {preview.status === 'failed' ? t('retry') : t('update')}
+                </Button>
+              )}
+              {/* プレビューを手で送ると追従を止める。止めている間だけ出す */}
+              {side && paused && (
+                <Button size="small" onClick={() => setPaused(false)}>
+                  <SyncIcon />
+                  {t('sync')}
+                </Button>
+              )}
+              <Toggle
+                tone="accent"
+                {...(compact && { size: 'icon' as const, title: t('auto') })}
+                pressed={preview.auto}
+                onPressedChange={updates.setAuto}
+              >
+                <ZapIcon />
+                <span className={compact ? 'sr-only' : undefined}>{t('auto')}</span>
+              </Toggle>
+            </>
+          )}
+          {publish}
+        </div>
       </div>
       {/* 並べ方を変えても要素の並びは変えず、エディターを作り直さない */}
       <div
@@ -562,7 +616,9 @@ export function NoteBody({
         <div
           hidden={!previewShown}
           className={
-            side ? 'sticky top-31 flex max-h-[calc(100vh-10rem)] min-w-0 flex-col' : 'min-w-0'
+            side
+              ? 'sticky top-[calc(var(--body-bar-bottom)+--spacing(3))] flex max-h-[calc(100vh-var(--body-bar-bottom)-3rem)] min-w-0 flex-col'
+              : 'min-w-0'
           }
         >
           {!side && failure}

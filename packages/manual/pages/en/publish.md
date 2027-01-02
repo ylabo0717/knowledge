@@ -12,7 +12,7 @@ Select **Write** in the upper right corner.
 2. Select **Tags** to add keywords that group related notes together. You can also pick from tags you've used before. Tags are optional.
 3. Write the body of your note. Start a line with `## ` for a heading or `- ` for a bulleted list.
 4. Select **Preview** to see how the published note will look.
-5. When you're ready, select **Publish settings**.
+5. When you're ready, select **Publish settings**. It stays at the top as you scroll, so you can reach it from anywhere in a long note.
 
 Your work is saved automatically. If you close the page, open **Recent drafts** from the menu to pick up where you left off.
 

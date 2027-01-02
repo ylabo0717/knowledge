@@ -27,7 +27,7 @@ const composingInput = (event: { nativeEvent: Event }) =>
  * 付けたタグはいつも並べ、打つ欄は使わないあいだ「タグ」のボタンに畳む（題も付けずに本文から書き始める人の邪魔をしない）。押すと欄を開いて入る。
  * 打って Enter か読点・カンマで付け、× で外す。「#当番 #鍵」は確定すると 2 個に分ける（全角の ＃ も同じ）。「Issue #36」は 1 個のまま。改行かタブの入った文字を貼り付けると、そこで区切って付ける。
  * 日本語の変換中のキーではタグにせず、読点などで終えて変換を確定したら付ける。
- * 空の欄で Backspace を押すと最後のタグを外す。欄を出ると、打ちかけの文字もタグにし、付けられなかったものがなければ畳む。
+ * 空の欄で Backspace を押すと最後のタグを外す。空の欄の Enter は使わず、画面のショートカット（Mod-Enter）に譲る。欄を出ると、打ちかけの文字もタグにし、付けられなかったものがなければ畳む。
  * 何も打っていないあいだは、自分が付けてきたタグ（GET /me/notes/counts。取り方は下と同じ）を下に重ねて並べ、選ぶだけで付けられるようにする（毎週同じタグを付ける人が、打ち直さずに済むように）。
  * 打ったときの候補は、使われているタグ（GET /tags）を欄に入ったときに一度だけ取って出す。届く前に付けたタグは、打ったとおりのまま残す。disabled のあいだは付けも外しもさせない
  */
@@ -184,7 +184,7 @@ export function TagInput({
               if (endsWithSeparator(event.currentTarget.value)) commit(event.currentTarget.value);
             }}
             onKeyDown={(event) => {
-              if (entersTag(event.nativeEvent)) {
+              if (field.text !== '' && entersTag(event.nativeEvent)) {
                 event.preventDefault();
                 commit(field.text);
               } else if (
