@@ -2424,10 +2424,8 @@
   },
   "UsageNotice": {
     "title": "Usage records",
-    "collected": "To improve this service, we record the days you use it, the notes you open, the words you search for, and more. We don’t use these records to evaluate individuals.",
-    "collectedWithoutWords": "To improve this service, we record the days you use it, the notes you open, how often you search, and more. We don’t use these records to evaluate individuals.",
-    "readers": "Admins can see totals, such as numbers of people and times, and the words searched for. They don’t see whose records they are.",
-    "readersWithoutWords": "Admins can see totals, such as numbers of people and times. They don’t see whose records they are.",
+    "collected": "To improve this service, we record the days you use it, the notes you open, the words you search for, and more. We don’t use these records to evaluate individuals, and even admins don’t see whose records they are.",
+    "collectedWithoutWords": "To improve this service, we record the days you use it, the notes you open, how often you search, and more. We don’t use these records to evaluate individuals, and even admins don’t see whose records they are.",
     "more": "See exactly what we record and for how long"
   },
   "UsageRecords": {
@@ -2443,7 +2441,7 @@
     "failures": "When an error or something else stops you from finishing an action",
     "notRecorded": "These records don't include the contents of unpublished notes or text you're still typing.",
     "readers": "Who can see it",
-    "readersGuide": "Admins can see totals, such as numbers of people and times. They don’t see whose records they are. When only a few people use this service, it may be possible to guess whose records they are from the totals.",
+    "readersGuide": "Admins can see totals, such as numbers of people and times. They don’t see whose records they are.",
     "wordsReaders": "Admins also see the words searched for, but not who searched for them. Search words found to contain secrets, such as passwords, aren’t recorded.",
     "aiReaders": "Any AI that admins use for analysis receives only this information, and never whose records they are.",
     "lastLogin": "Separately from these records, admins can see when each user last logged in on the list of users.",

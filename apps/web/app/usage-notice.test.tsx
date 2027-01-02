@@ -12,15 +12,15 @@ const shown = (keepSearchWords: boolean | null, place: 'welcome' | 'about' = 'ab
 
 it('リンクを開かなくても、目的・記録するもの・誰に見えるかが分かる', () => {
   const html = shown(true);
-  expect(html).toContain('サービスの改善のため');
+  expect(html).toContain('サービス改善のため');
   expect(html).toContain('検索した言葉などを記録しています');
-  expect(html).toContain('管理者が確認できるのは');
-  expect(html).toContain('誰の記録かは表示されません');
+  expect(html).toContain('個人の評価には使いません');
+  expect(html).toContain('誰の記録かは、管理者にも表示されません');
   expect(html).toContain('href="/usage-records"');
   expect(html).not.toContain('target=');
 });
 
-it('検索した言葉を残さない設定なら、言葉を記録するとも、管理者に見えるとも書かない', () => {
+it('検索した言葉を残さない設定なら、言葉を記録するとは書かない', () => {
   const html = shown(false);
   expect(html).toContain('検索した回数などを記録しています');
   expect(html).not.toContain('言葉');
