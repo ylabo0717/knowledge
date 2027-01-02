@@ -445,6 +445,7 @@ export function NoteBody({
   const headingsName = compact ? '@max-2xl:sr-only' : 'max-sm:sr-only';
   const inRow = compact && !side;
   const updating = preview.status === 'updating';
+  const outdated = !updating && preview.outdated && preview.status !== 'failed';
   const pauseByHand = () => {
     if (side) setPaused(true);
   };
@@ -563,9 +564,10 @@ export function NoteBody({
         >
           {previewShown && (
             <>
-              <p role="status" className="m-0">
+              {/* 公開のボタンと同じ行に「更新中…」を出すと、消えるときに折り返しが変わり、ボタンが押している指の下から動く。読み上げだけにし、目には本文を薄くして伝える */}
+              <p role="status" className={inRow && !outdated ? 'sr-only' : 'm-0'}>
                 {updating && t('updating')}
-                {!updating && preview.outdated && preview.status !== 'failed' && t('outdated')}
+                {outdated && t('outdated')}
               </p>
               {/* 欄を送っていてもわかるよう、失敗したことだけをここにも短く出す（わけは欄のそば。failure） */}
               {preview.status === 'failed' && (
@@ -657,7 +659,8 @@ export function NoteBody({
             {preview.shown !== null && (
               <BodyHtml
                 ref={previewContent}
-                className="note-body"
+                // 作り直しが長引く間は、前の中身だと分かるよう薄くする。すぐ終わるときは、ちらつくので薄くしない
+                className={`note-body ${inRow && updating ? 'opacity-60 transition-opacity delay-300' : ''}`}
                 lang={bodyLang(preview.shown.converted)}
                 html={preview.shown.html}
               />

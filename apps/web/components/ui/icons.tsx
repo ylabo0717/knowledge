@@ -129,6 +129,17 @@ export function SmileIcon(props: IconProps) {
   );
 }
 
+/** うまくいっていないこと（丸に !） */
+export function AlertIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 8v4" />
+      <path d="M12 16h.01" />
+    </Svg>
+  );
+}
+
 /** お知らせ（丸に i） */
 export function InfoIcon(props: IconProps) {
   return (

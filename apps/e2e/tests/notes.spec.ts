@@ -13,6 +13,18 @@ async function openVisibility(page: Page, path: string) {
   return page.getByRole('dialog').getByRole('radiogroup', { name: '公開範囲' });
 }
 
+/** url への要求を release するまで止める。held は、最初の 1 件が止まったら終わる。いくつもの url を同時に止められる */
+async function holdRequests(page: Page, url: string) {
+  const first = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  await page.route(url, async (route) => {
+    first.resolve();
+    await gate.promise;
+    await route.continue();
+  });
+  return { held: first.promise, release: gate.resolve };
+}
+
 /** 新しいノートを書き、保存されるのを待つ。ノートの読む画面のパスを返す */
 async function write(page: Page, title: string, body: string): Promise<string> {
   await page.goto('/notes/new');
@@ -1451,6 +1463,9 @@ test('まとめて添付した写真の 1 枚が送れないとき、スマホ�
   await write(writer, unique('写真の手順'), '手順を写真で示します。');
   const body = writer.getByRole('textbox', { name: '本文' });
   const photo = await writer.screenshot({ type: 'jpeg', scale: 'css' });
+  // 保存とプレビューを止めておき、終わる前とあとでボタンの場所を比べる。動くと、押している途中に外れて押せない
+  const save = await holdRequests(writer, '**/api/v1/notes/*');
+  const preview = await holdRequests(writer, '**/api/v1/preview');
   await writer.locator('input[type="file"]').setInputFiles([
     { name: 'IMG_1001.jpg', mimeType: 'image/jpeg', buffer: photo },
     { name: 'IMG_2000.HEIC', mimeType: 'image/heic', buffer: Buffer.from('ftypheic\0') },
@@ -1468,7 +1483,16 @@ test('まとめて添付した写真の 1 枚が送れないとき、スマホ�
 
   await writer.getByRole('tab', { name: 'プレビュー' }).click();
   await expect(body).toBeHidden();
-  await writer.getByRole('button', { name: '失敗した添付へ移動' }).click();
+  const jump = writer.getByRole('button', { name: '失敗した添付へ移動' });
+  await Promise.all([save.held, preview.held]);
+  const waiting = await boxOf(jump);
+  save.release();
+  await expect(writer.getByText('添付は未保存')).toBeAttached();
+  expect(await boxOf(jump)).toEqual(waiting);
+  preview.release();
+  await expect(writer.getByRole('img', { name: 'IMG_1002' })).toBeVisible();
+  expect(await boxOf(jump)).toEqual(waiting);
+  await jump.click();
   const row = writer.getByRole('listitem').filter({ hasText: 'IMG_2000.HEIC' });
   await expect(row).toBeFocused();
   await expect(row).toBeInViewport();
