@@ -571,14 +571,16 @@ function useExtension(): boolean {
   const [installed, setInstalled] = useState(false);
   useEffect(() => {
     if (installed) return;
+    const left = new AbortController();
     const look = async () => {
-      const answer = await askExtension({ type: 'hello' });
+      const answer = await askExtension({ type: 'hello' }, left.signal);
       if (answer?.ok) setInstalled(true);
     };
     void look();
     const stop = onExtensionReady(look);
     window.addEventListener('focus', look);
     return () => {
+      left.abort();
       stop();
       window.removeEventListener('focus', look);
     };

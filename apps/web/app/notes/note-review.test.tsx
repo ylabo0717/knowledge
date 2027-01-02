@@ -194,6 +194,19 @@ it('拡張が答えなければ、編集画面に何も足さず、依頼も読�
   expect(api.reviews.latest).not.toHaveBeenCalled();
 });
 
+it('編集画面を閉じたら、拡張の答えを待つのをやめる', async () => {
+  const limit = vi.spyOn(window, 'setTimeout');
+  const stopped = vi.spyOn(window, 'clearTimeout');
+  answers = {};
+  await openEditor();
+  const waiting = limit.mock.results[limit.mock.calls.findIndex(([, ms]) => ms === 3_000)]?.value;
+  expect(waiting).toBeDefined();
+  await close();
+  close = async () => {};
+  expect(stopped).toHaveBeenCalledWith(waiting);
+  vi.restoreAllMocks();
+});
+
 it.each([
   ['編集画面を開いたまま拡張を許す', () => arrive({ ready: true })],
   [

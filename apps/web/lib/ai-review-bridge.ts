@@ -80,8 +80,11 @@ export function onExtensionReady(run: () => void): () => void {
 /** 答えと頼みを結ぶ番号。ページの中で重ならなければよい */
 let asked = 0;
 
-/** 拡張に頼む。拡張がないか、このサイトで使うことを許していなければ、だれも答えないので null */
-export function askExtension<A extends Ask>(ask: A): Promise<Answer<A['type']> | null> {
+/** 拡張に頼む。拡張がないか、このサイトで使うことを許していなければ、だれも答えないので null。signal で、待つのをやめる */
+export function askExtension<A extends Ask>(
+  ask: A,
+  signal?: AbortSignal,
+): Promise<Answer<A['type']> | null> {
   asked += 1;
   const id = asked;
   const { answer, limit } = ASKS[ask.type];
@@ -100,6 +103,7 @@ export function askExtension<A extends Ask>(ask: A): Promise<Answer<A['type']> |
     };
     const timer = setTimeout(() => settle(null), limit);
     addEventListener('message', listen);
+    signal?.addEventListener('abort', () => settle(null));
     postMessage({ knowledge: 'ai-review', id, ask }, location.origin);
   });
 }
