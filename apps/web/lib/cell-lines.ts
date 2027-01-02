@@ -32,15 +32,6 @@ export function textNodes(root: Element): Text[] {
   return nodes;
 }
 
-/** 何行ものコードなど、文字の中の改行で行が分かれる所を br にする。書式つきの変換では、コードのある表はコードブロックにするので使わない */
-export function splitCode(root: Element): void {
-  for (const text of [...root.querySelectorAll('pre')].flatMap(textNodes)) {
-    const lines = text.data.split(/\r?\n/);
-    text.data = lines.pop() ?? '';
-    for (const line of lines) text.before(line, root.ownerDocument.createElement('br'));
-  }
-}
-
 /** 塊の要素を外し、画面で行が分かれていた所に br を入れる。中身のない塊は、画面と同じく行にしない */
 export function splitLines(root: Element): void {
   const { ownerDocument: document } = root;
@@ -78,6 +69,12 @@ export function splitLines(root: Element): void {
       }
     }
   };
+  // 何行ものコードなどは、文字の中の改行で行が分かれ、続く空白もそのまま見える
+  for (const text of [...root.querySelectorAll('pre')].flatMap(textNodes)) {
+    const lines = text.data.replaceAll(' ', '\u00a0').split(/\r?\n/);
+    text.data = lines.pop() ?? '';
+    for (const line of lines) text.before(line, document.createElement('br'));
+  }
   visit(root);
   for (const block of blocks) unwrap(block);
 }

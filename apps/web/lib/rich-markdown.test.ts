@@ -114,6 +114,7 @@ describe('意味のある構造を Markdown にし、公開すると同じ構造
   it('見出しの中で分かれた行は、1 行にしか書けないので空白で区切る', () => {
     expect(mustConvert('<h2>題<br>副題</h2>')).toBe('## 題 副題');
     expect(mustConvert('<h2><div>第 1 章</div><div>準備</div></h2>')).toBe('## 第 1 章 準備');
+    expect(mustConvert('<h2><pre>朝番\n夕番</pre></h2>')).toBe('## 朝番 夕番');
   });
 
   it('表のセルの中で分かれた行は <br> で分け、行ごとの書式とコードを保つ', async () => {

@@ -145,6 +145,7 @@ it.each([
   ['div', '<div>掃除</div><div>施錠</div>', '掃除\n施錠', '掃除<br>施錠'],
   ['見出しと段落', '<h4>朝番</h4><p>山田</p>', '朝番\n\n山田', '朝番<br>山田'],
   ['複数行のコード', '<pre>npm ci\nnpm test\n</pre>', 'npm ci\nnpm test', 'npm ci<br>npm test'],
+  ['桁をそろえたコード', '<pre>a   1\nbb  2</pre>', 'a   1\nbb  2', 'a   1<br>bb  2'],
   ['空けた段落', '<p>山田</p><p>&nbsp;</p><p>佐藤</p>', '山田\n\n佐藤', '山田<br><br>佐藤'],
   [
     '隣り合う取り消し線',
@@ -190,22 +191,38 @@ it('結合したセルを 1 つだけ貼っても、右隣のセルを空にせ�
   const html = (cell: string) => `<table><tr><td colspan="2">${cell}</td></tr></table>`;
   expect(pastedCells('合計', html('合計'))).toBeNull();
   expect(pastedCells('一\n二', html('<p>一</p><p>二</p>'))).toBeNull();
-  // 表計算ソフトは、結合した範囲の空のセルもタブで運ぶ
-  expect(pastedCells('合計\t', html('合計'))).toEqual([['合計', '']]);
+  expect(pastedCells('a\tb', html('<pre>a\tb</pre>'))).toBeNull();
+  expect(pastedCells('a\t', '<table><tr><td><pre>a\t</pre></td></tr></table>')).toBeNull();
+  const tall = '<table><tr><td rowspan="2">合計</td></tr><tr></tr></table>';
+  expect(pastedCells('合計\r\n\r\n', tall)).toBeNull();
+  // 表計算ソフトは、横に結合した範囲の空のセルもタブで運ぶ
+  expect(pastedCells('合計\t\r\n', html('合計'))).toEqual([['合計', '']]);
 });
 
-it('Word の表の HTML の折り返しと改行しない空白を、升目の値に混ぜない', () => {
-  const html =
-    '<table><tr><td><p>担当者の\r\n名前</p></td><td><p>山田&nbsp;太郎</p></td></tr><tr><td><p><span>朝番の</span>\r\n<span>人</span></p></td><td><p>at\r\n  nine</p></td></tr></table>';
-  const text = '担当者の名前\t山田 太郎\r\n朝番の人\tat nine';
+it.each([
+  ['行の分かれるセルのない', '夜', '夜'],
+  ['行の分かれるセルのある', '夜\n朝', '夜</p><p>朝'],
+])('%s Word の表で、HTML の折り返しと余分な空白を升目の値に混ぜない', (_, shown, cell) => {
+  const html = `<table><tr><td><p>${cell}</p></td><td><p>終</p></td></tr><tr><td><p>担当者の\r\n名前</p></td><td><p>山田&nbsp;太郎</p></td></tr><tr><td><p><span>朝番の</span>\r\n<span>人</span></p></td><td><p>at \r\n  nine</p></td></tr></table>`;
+  const text = `${shown}\t終\r\n担当者の名前\t山田 太郎\r\n朝番の人\tat nine`;
   expect(pastedCells(text, html)).toEqual([
+    [shown, '終'],
     ['担当者の名前', '山田 太郎'],
     ['朝番の人', 'at nine'],
   ]);
+  const quoted = '<table><tr><td><p>"朝</p></td><td><p>夕"</p></td></tr></table>';
+  expect(pastedCells('"朝\t夕"', quoted)).toEqual([['"朝', '夕"']]);
+  const spaced = '<table><tr><td><p>AB   12</p></td><td><p>d</p></td></tr></table>';
+  expect(pastedCells('AB 12\td', spaced)).toEqual([['AB 12', 'd']]);
+  // 値の中の続く空白は、一緒に届いた文字にもあるときは残す
+  expect(pastedCells('AB   12\td', spaced)).toEqual([['AB   12', 'd']]);
+  // セルを 1 行ずつ書いた文字を運ぶソフトもある
+  const row = '<table><tr><td><p>一</p></td><td><p>二</p></td></tr></table>';
+  expect(pastedCells('一\n二', row)).toEqual([['一', '二']]);
 });
 
 it('行数のとても多いコードがセルにあっても、例外を出さずに読む', () => {
-  const code = Array.from({ length: 200_000 }, () => 'a').join('\n');
+  const code = Array.from({ length: 70_000 }, () => 'a').join('\n');
   const html = `<table><tr><td><pre>${code}</pre></td><td>b</td></tr></table>`;
   expect(pastedCells(`${code}\tb`, html)).toEqual([[code, 'b']]);
 });

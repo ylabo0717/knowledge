@@ -76,7 +76,9 @@ const treeOf = (body: HTMLElement): Root =>
   }) as Root;
 
 const depthOf = (node: Nodes): number =>
-  'children' in node ? 1 + Math.max(0, ...node.children.map(depthOf)) : 0;
+  'children' in node
+    ? 1 + node.children.reduce((deepest, child) => Math.max(deepest, depthOf(child)), 0)
+    : 0;
 
 /** 意味のある構造があるか。段落・改行・URL をそのまま書いたリンクだけなら、文字のまま貼るのと変わらない */
 function structured(tree: Root): boolean {

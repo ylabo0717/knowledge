@@ -168,8 +168,11 @@ export function pastedCells(text: string, html: string): string[][] | null {
   const rows: string[][] = [[]];
   const body = text.replace(/(?:\r?\n)+$/, '');
   const web = webRows(body, html, '\n');
-  // 結合した 1 つのセルは web では何列にもなるので、文字がタブで分かれているかで見分ける
-  if (web) return web.length === 1 && !body.includes('\t') ? null : web;
+  if (web) {
+    // 結合した 1 つのセルも web では範囲になる。横に結合した範囲は、表計算ソフトが空のセルもタブで運ぶので見分けられる
+    const range = web[0]?.length !== 1 && body.endsWith('\t');
+    return range || html.match(/<t[dh]\b/gi)?.length !== 1 ? web : null;
+  }
   for (const [, cell = '', end] of body.matchAll(
     /("(?:[^"]|"")*"(?=\t|\r?\n|$)|[^\t\r\n]*)(\t|\r?\n|$)/g,
   )) {

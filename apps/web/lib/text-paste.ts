@@ -1,4 +1,4 @@
-import { SPLITS_LINES, splitCode, splitLines, unwrapText } from './cell-lines';
+import { SPLITS_LINES, splitLines, textNodes, unwrapText } from './cell-lines';
 
 /**
  * 書く画面に文字を貼り付けたときの判定。副作用は持たず、クリップボードの中身から決めるだけ。
@@ -60,8 +60,9 @@ function literal(value: string): string {
 
 // HTML の折り返しと改行しない空白は、画面に見えるとおりにする。字下げをセルの端で取り除けるように、前後の空白は URL などのコードの外に残す。
 const webValue = (text: string) =>
-  unwrapText(text.replaceAll('\u00a0', ' '))
-    .replace(/\t|[\r\n]\s*/g, ' ')
+  unwrapText(text)
+    .replace(/(?<![ \t\r\n])[ \t]*[\r\n][ \t\r\n]*|\t+/g, ' ')
+    .replaceAll('\u00a0', ' ')
     .replace(/\S(?:.*\S)?/s, pastedValue);
 
 /** セルの Markdown。行の分かれ目は \n にする */
@@ -79,7 +80,7 @@ function cellMarkdown(node: Element): string {
         const next = child.localName === 'br' ? '\n' : cellMarkdown(child);
         // 隣り合う取り消し線は 1 つにつなぐ。~ が 4 つ続くと、取り消し線と読まれない
         value =
-          value.endsWith('~~') && next.startsWith('~~')
+          next.startsWith('~~') && value.endsWith('~~')
             ? value.slice(0, -2) + next.slice(2)
             : value + next;
       } else {
@@ -127,6 +128,10 @@ export function webRows(text: string, html: string, lineBreak: string): string[]
     return null;
   const squash = (s: string) => s.replace(/\s/g, '');
   if (squash(table.textContent) !== squash(text)) return null;
+  // 続く空白は、画面では 1 つに見えるが、値の空白をそのまま書くソフトもある。一緒に届いた文字に続く空白がなければ、1 つにする
+  if (!text.includes('  ')) {
+    for (const node of textNodes(table)) node.data = node.data.replace(/ {2,}/g, ' ');
+  }
   const source = Array.from(table.rows);
   const rows: string[][] = source.map(() => []);
   let budget = 2_000_000;
@@ -137,7 +142,6 @@ export function webRows(text: string, html: string, lineBreak: string): string[]
     let column = 0;
     for (const cell of row.cells) {
       while (current[column] !== undefined) column++;
-      splitCode(cell);
       splitLines(cell);
       const value = cellMarkdown(cell)
         .trim()
