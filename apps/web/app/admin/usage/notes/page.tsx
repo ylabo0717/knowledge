@@ -7,6 +7,7 @@ import type { UsageContent } from '../../../../lib/api';
 import { forAdminPage } from '../../../../lib/api-server';
 import { usageTitle } from '../../../../lib/page-title';
 import { duration, FEW_WRITERS, percent, signed, tagsToGrow } from '../../../../lib/usage-display';
+import { useUsageWords } from '../../../../lib/use-usage-words';
 import { EmptyState } from '../../../empty-state';
 import { SkeletonWhenSlow } from '../../../skeleton-when-slow';
 import { columnHeader, numberCell, numberColumnHeader, rowHeader } from '../../../styles';
@@ -38,7 +39,9 @@ export default async function UsageNotesPage({ searchParams }: { searchParams: S
 
 async function Notes({ searchParams }: { searchParams: SearchParams }) {
   const t = await getTranslations('UsageNotes');
-  const { api, path, period, choice } = await openUsage(PAGE, searchParams);
+  const { api, path, recordedSince, period, choice } = await openUsage(PAGE, searchParams, {
+    outlivesRecords: true,
+  });
   const range = { from: period.from, to: period.to };
   const [series, now] = await Promise.all([
     forAdminPage(path, api.usage.series({ metric: 'reads', unit: period.unit, ...range })),
@@ -54,7 +57,10 @@ async function Notes({ searchParams }: { searchParams: SearchParams }) {
   return (
     <>
       <UsageTop {...choice} period={period} />
-      <Tiles content={now} />
+      <Tiles
+        content={now}
+        timedSince={recordedSince !== null && recordedSince > period.from ? recordedSince : null}
+      />
 
       <Units {...choice} period={period} />
       <Panel title={t('themes.title')} note={t('themes.note')}>
@@ -86,10 +92,12 @@ async function Notes({ searchParams }: { searchParams: SearchParams }) {
   );
 }
 
-function Tiles({ content }: { content: UsageContent }) {
+/** timedSince は、滞留時間の記録が期間の途中から始まったときの、その日 */
+function Tiles({ content, timedSince }: { content: UsageContent; timedSince: string | null }) {
   const { published, readNotes, reads, likes, averageSeconds, previous: before } = content;
   const t = useTranslations('UsageNotes');
   const tTable = useTranslations('UsageTable');
+  const { dayLabel } = useUsageWords();
   return (
     <dl className="m-0 mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Tile label={t('readNotes.label')} value={t('readNotes.count', { count: readNotes })}>
@@ -104,6 +112,7 @@ function Tiles({ content }: { content: UsageContent }) {
         label={t('time.label')}
         value={averageSeconds === null ? '−' : duration(averageSeconds, tTable)}
       >
+        {timedSince !== null && t('time.since', { since: dayLabel(timedSince) })}
         {averageSeconds !== null &&
           before !== null &&
           before.averageSeconds !== null &&

@@ -7,6 +7,7 @@ import { usagePath, usagePeriod, usageView } from '../../../lib/usage-period';
 export async function openUsage(
   page: UsagePage,
   searchParams: Promise<Record<string, string | string[] | undefined>>,
+  options: { outlivesRecords?: boolean } = {},
 ) {
   const view = usageView(await searchParams);
   const path = usagePath(page, view);
@@ -17,7 +18,7 @@ export async function openUsage(
     api,
     path,
     recordedSince,
-    period: usagePeriod(view, { today, recordedSince }),
+    period: usagePeriod(view, { today, recordedSince, ...options }),
     /** 期間を選ぶ部品（PeriodPicker など）に渡すもの */
     choice: { page, view, today },
   };

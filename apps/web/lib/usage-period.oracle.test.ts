@@ -59,22 +59,23 @@ oracleProperty({
   ],
   law: {
     statement:
-      '数える期間は、昨日より後を含まず、記録の始まりより前も含まない。選んだ期間に記録がまったくなければ、選んだとおりに示す。比べる期間は、すぐ前の同じ長さで、記録がすべて残っているときだけ出す。前後に動くと、選んだ長さのまま、すきまなく隣の期間になる（昨日より後には出ない）。推移の単位は、期間の長さに合うものだけを選べる。URL に書いて読み戻しても、同じものを選んだままになる。',
+      '数える期間は、昨日より後を含まず、記録の始まりより前も含まない（記録と別に残る数を数えるときだけは、選んだとおりにする）。選んだ期間に記録がまったくなければ、選んだとおりに示す。比べる期間は、すぐ前の同じ長さで、記録がすべて残っているときだけ出す。前後に動くと、選んだ長さのまま、すきまなく隣の期間になる（昨日より後には出ない）。推移の単位は、期間の長さに合うものだけを選べる。URL に書いて読み戻しても、同じものを選んだままになる。',
     authority: '依頼「28日集計のところの期間って変えられないの？」',
     limits: '日付の欄に入る日の範囲（1970 年から今日まで）の外は、ブラウザーと API が断る。',
   },
   histories: choices.flatMap((choice) =>
     units.flatMap((unit) =>
-      records.map((since) => {
+      records.flatMap((since) => {
         const params: Params = unit === undefined ? choice : { ...choice, unit };
-        return { params, since };
+        return [false, true].map((outlivesRecords) => ({ params, since, outlivesRecords }));
       }),
     ),
   ),
-  label: ({ params, since }) => `${new URLSearchParams(params)} 記録は ${since ?? 'なし'}`,
-  model: ({ params: p, since }) => {
+  label: ({ params, since, outlivesRecords }) =>
+    `${new URLSearchParams(params)} 記録は ${since ?? 'なし'}${outlivesRecords ? '（切らない）' : ''}`,
+  model: ({ params: p, since, outlivesRecords }) => {
     const [start, to] = chosen(p, since);
-    const from = since !== null && since <= to ? Math.max(start, since) : start;
+    const from = since !== null && since <= to && !outlivesRecords ? Math.max(start, since) : start;
     const [length, days] = [to - start + 1, to - from + 1];
     const all = p.days === 'all' && p.from === undefined;
     const selectable = Object.entries(limits)
@@ -92,7 +93,7 @@ oracleProperty({
       reopened: true,
     };
   },
-  driver: ({ params, since }, observe) => {
+  driver: ({ params, since, outlivesRecords }, observe) => {
     const read = (path: string) =>
       usageView(Object.fromEntries(new URL(path, 'https://k.example.com').searchParams));
     // 記録の始まりで切らずに、動いた先で選んだ範囲を見る
@@ -105,6 +106,7 @@ oracleProperty({
     const period = usagePeriod(view, {
       today: dayOf(1),
       recordedSince: since === null ? null : dayOf(since),
+      outlivesRecords,
     });
     const reopened = read(usagePath('/admin/usage', view));
     observe('期間', {

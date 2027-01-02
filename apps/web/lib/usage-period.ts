@@ -17,7 +17,7 @@ export interface DayRange {
 export const PERIOD_DAYS = [7, 28, 90, 365] as const;
 type PeriodDays = (typeof PERIOD_DAYS)[number];
 
-/** 選べるいちばん古い日。日付の欄の min。ここから長さの分だけ戻しても、API が読める日になる */
+/** 選べるいちばん古い日。日付の欄の min。API はこれより前の日を読めない */
 export const OLDEST_DAY = '1970-01-01';
 
 /** 何も選ばなかったときの長さ */
@@ -97,17 +97,24 @@ function defaultUnit(days: number): UsageUnit {
 
 /**
  * 選んだものから、数える期間を決める。終わりは昨日まで、始まりは残っている記録まで。
- * 選んだ期間に記録がまったくなければ、記録がないと示せるよう、始まりは動かさない
+ * 選んだ期間に記録がまったくなければ、記録がないと示せるよう、始まりは動かさない。
+ * outlivesRecords なら、利用の記録の保存期間が過ぎても残るもの（ノートの読まれた数・いいね）を数えるので、始まりを記録で切らない
  */
 export function usagePeriod(
   view: UsageView,
-  { today, recordedSince }: { today: string; recordedSince: string | null },
+  {
+    today,
+    recordedSince,
+    outlivesRecords = false,
+  }: { today: string; recordedSince: string | null; outlivesRecords?: boolean },
 ): UsagePeriod {
   const yesterday = shiftDay(today, -1);
   const chosen = chosenRange(view, yesterday, recordedSince);
   const { to } = chosen;
   const from =
-    recordedSince !== null && recordedSince <= to ? later(chosen.from, recordedSince) : chosen.from;
+    recordedSince !== null && recordedSince <= to && !outlivesRecords
+      ? later(chosen.from, recordedSince)
+      : chosen.from;
 
   const length = daysIn(chosen);
   const unit = view.unit !== undefined && { unit: view.unit };
@@ -143,7 +150,7 @@ function chosenRange(view: UsageView, yesterday: string, recordedSince: string |
       return { from, to: yesterday };
     }
     const to = earlier(view.to ?? yesterday, yesterday);
-    return { from: shiftDay(to, 1 - days), to };
+    return { from: later(shiftDay(to, 1 - days), OLDEST_DAY), to };
   }
   // 始まりと終わりを逆に選んでも、同じ期間にする
   const [a, b] = [earlier(view.from, yesterday), earlier(view.to ?? yesterday, yesterday)];

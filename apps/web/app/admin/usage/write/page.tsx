@@ -86,7 +86,7 @@ async function Write({ searchParams }: { searchParams: SearchParams }) {
       <PeoplePerCount title={t('perPerson')} counted="published" distribution={distribution} />
       <RecordGap range={now.followed} recordedSince={recordedSince} />
       <div className="grid gap-x-4 md:grid-cols-2">
-        <Checks followed={now.followed} />
+        <Checks followed={now.followed} recordedSince={recordedSince} />
         <Stumbles title={t('stumbles.title')} note={t('stumbles.note')} stumbles={now.stumbles} />
         <Readers followed={now.followed} />
         <Reactions followed={now.followed} />
@@ -118,6 +118,7 @@ function Tiles({
   const { rangeLabel } = useUsageWords();
   const { used } = recentTotals(distribution);
   const checks = checkTotals(followed.checks);
+  const unrecorded = recordedSince > followed.to;
   // 7 日前にずらした期間は、ずらさない期間より前の記録が要る
   const readBefore = before && before.followed.from >= recordedSince ? before.followed : null;
   const share = { percent: percent(publications.people, used) };
@@ -145,7 +146,7 @@ function Tiles({
       </Tile>
       <Tile label={t('checked.label')} value={percent(checks.published, checks.all)}>
         {rangeLabel(followed)}{' '}
-        {t('checked.ratio', { all: checks.all, published: checks.published })}
+        {!unrecorded && t('checked.ratio', { all: checks.all, published: checks.published })}
       </Tile>
       <Tile label={t('readBy.label')} value={percent(notesReadBy(3, followed), followed.notes)}>
         {rangeLabel(followed)}{' '}
@@ -159,9 +160,15 @@ function Tiles({
   );
 }
 
-function Checks({ followed: { checks, ...range } }: { followed: UsageWriting['followed'] }) {
+function Checks({
+  followed: { checks, ...range },
+  recordedSince,
+}: {
+  followed: UsageWriting['followed'];
+  recordedSince: string;
+}) {
   const t = useTranslations('UsageWrite');
-  const { rangeLabel } = useUsageWords();
+  const { rangeLabel, recordGap } = useUsageWords();
   const { all } = checkTotals(checks);
   const rows = [
     [t('checks.direct'), checks.direct],
@@ -171,7 +178,9 @@ function Checks({ followed: { checks, ...range } }: { followed: UsageWriting['fo
   return (
     <Panel title={t('checks.title')} note={t('checks.note', { range: rangeLabel(range) })}>
       {all === 0 ? (
-        <EmptyState>{t('checks.empty')}</EmptyState>
+        <EmptyState>
+          {recordedSince > range.to ? recordGap(range, recordedSince) : t('checks.empty')}
+        </EmptyState>
       ) : (
         <Bars
           rows={rows.map(([name, count]) => ({

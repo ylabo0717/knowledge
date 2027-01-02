@@ -70,6 +70,7 @@ export function usageWords(t: Words<'UsageWords'>, locale: Locale) {
       to: format.fullDay.format(end),
     });
   }
+  const dayLabel = (day: string): string => format.fullDay.format(new Date(day));
   return {
     /** 推移の単位の名前 */
     unitLabel: (unit: UsageUnit): string => t(`unit.${unit}`),
@@ -93,12 +94,14 @@ export function usageWords(t: Words<'UsageWords'>, locale: Locale) {
     },
 
     rangeLabel,
+    dayLabel,
+
     /** range の記録がそろっていないことの説明。そろっていれば undefined */
     recordGap(range: { from: string; to: string }, recordedSince: string): string | undefined {
       if (recordedSince <= range.from) return undefined;
       return t(recordedSince > range.to ? 'unrecorded' : 'partial', {
         period: rangeLabel(range),
-        since: format.fullDay.format(new Date(recordedSince)),
+        since: dayLabel(recordedSince),
       });
     },
 

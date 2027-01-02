@@ -4634,7 +4634,8 @@
     },
     "time": {
       "label": "1 回の滞留時間",
-      "compared": "前の期間より {diff} 秒"
+      "compared": "前の期間より {diff} 秒",
+      "since": "{since}からの記録"
     },
     "likes": {
       "label": "いいね",

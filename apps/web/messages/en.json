@@ -4634,7 +4634,8 @@
     },
     "time": {
       "label": "Average time per visit",
-      "compared": "{diff} sec vs. the previous period"
+      "compared": "{diff} sec vs. the previous period",
+      "since": "Recorded since {since}"
     },
     "likes": {
       "label": "Likes",

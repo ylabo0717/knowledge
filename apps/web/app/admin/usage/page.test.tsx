@@ -7,6 +7,7 @@ import type { UsageContent } from '../../../lib/api';
 import ja from '../../../messages/ja.json';
 import Notes from './notes/page';
 import Overall from './page';
+import Write from './write/page';
 
 /** 画面が頼んだ期間を覚えておき、数のない答えを返す API */
 let recordedSince: string | null;
@@ -22,10 +23,21 @@ const usage = {
     ask('distribution', range);
     return {
       ...{ recordedSince, people: 0, daysUsed: { ...range, bins: [] } },
+      published: { ...range, bins: [], topTenth: null },
       recent: { ...range, segments: [] },
     };
   },
-  retention: async () => ({ steps: { people: 0 }, weekly: { people: 0 }, cohorts: [] }),
+  retention: async () => ({
+    ...{ steps: { people: 0 }, weekly: { people: 0 }, cohorts: [], publishers: [] },
+  }),
+  writing: async (range: { from: string; to: string }) => ({
+    ...{ ...range, publications: { people: 0, count: 0 }, stumbles: [], features: [] },
+    followed: {
+      ...{ from: '2026-12-15', to: '2026-12-19', notes: 0, readers: [] },
+      checks: { direct: 0, reopened: 0, unpublished: 0 },
+      reactions: { days: [], none: 0 },
+    },
+  }),
   content: async (query: { from: string; to: string }) => {
     ask('content', query);
     return {
@@ -100,6 +112,21 @@ it('利用者の記録がない時も、ノートに残る公開件数といい�
   const html = await open(Notes);
   expect(html).toContain('公開中の 8件');
   expect(html).toContain('5件');
+});
+
+it('ノートに残る数は、利用の記録より前の分も数え、滞留時間だけ、いつからの記録かを示す', async () => {
+  recordedSince = '2026-12-20';
+  const html = await open(Notes, 'days=90');
+  expect(asked).toContainEqual(['content', expect.objectContaining({ from: '2026-09-28' })]);
+  expect(html).toContain('2026/12/20からの記録');
+});
+
+it('公開の確認を記録していなかった期間では、0 件と言わず、いつからかを示す', async () => {
+  recordedSince = '2026-12-24';
+  const html = await open(Write);
+  expect(html).toContain('2026/12/15〜12/19の記録はありません。記録は 2026/12/24に始まりました。');
+  expect(html).not.toContain(ja.UsageWrite.checks.empty);
+  expect(html).not.toMatch(/0件のうち/);
 });
 
 it.each([
