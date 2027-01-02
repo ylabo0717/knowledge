@@ -1337,6 +1337,149 @@ export const readerSuggestion = editSuggestion
     revision: z.int(),
   });
 
+/** 1 回に原稿の確認を頼める人数。公開前の原稿を、宛先を間違えて大勢に見せないようにする */
+export const PEER_REVIEWERS_MAX = 10;
+/** 1 つのノートで頼んでおける、取り消していない確認の数。中核の PEER_REVIEWS_MAX と同じ */
+export const PEER_REVIEWS_MAX = 100;
+/** 確認を頼むときに添える依頼文の長さの上限 */
+export const PEER_REVIEW_MESSAGE_MAX_LENGTH = 1000;
+/** 原稿に返す案の、選んだ文・直した文と、コメントの長さの上限。段落をまたぐ文も選べるので、修正提案（SUGGESTION_TEXT_MAX_LENGTH）より長い */
+export const PEER_SUGGESTION_TEXT_MAX_LENGTH = 2000;
+export const PEER_SUGGESTION_COMMENT_MAX_LENGTH = 2000;
+
+/** 原稿の確認を頼む相手と依頼文 */
+const newPeerReviews = z
+  .object({
+    /** 頼む人のユーザー名（大文字と小文字を区別する）。同じ人を重ねても 1 つにする */
+    reviewers: z.array(z.string()).min(1).max(PEER_REVIEWERS_MAX),
+    message: suggestionNote(PEER_REVIEW_MESSAGE_MAX_LENGTH).nullable().default(null),
+  })
+  .strict();
+
+/** requested（確認を待っている）から confirmed（確認済み）か canceled（取り消した）へ進み、canceled からは戻らない */
+const peerReviewState = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('requested') }),
+  z.object({ kind: z.literal('confirmed'), at: z.iso.datetime() }),
+  /** confirmedAt は、取り消す前に確認した日時。確認していなければ null */
+  z.object({
+    kind: z.literal('canceled'),
+    at: z.iso.datetime(),
+    confirmedAt: z.iso.datetime().nullable(),
+  }),
+]);
+
+/** 書き手に見せる、原稿の確認の依頼。1 人に 1 つ */
+export const peerReview = z.object({
+  id: z.string(),
+  /** 原稿にした下書きの version */
+  version: z.int(),
+  reviewer: userSummary,
+  message: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+  state: peerReviewState,
+});
+
+/** 書き手の一覧の依頼 */
+export const listedPeerReview = peerReview.extend({
+  /** 頼んだあとで、下書きの題か本文が変わった */
+  changed: z.boolean(),
+  /** この依頼で返ってきて、まだ決めていない案の数 */
+  openSuggestions: z.int(),
+});
+
+/**
+ * 頼まれた人に見せる依頼。どのノートかと、いまの下書きのこと（進んだかどうかも）は返さない。
+ * 取り消された依頼は読めないので、state は requested か confirmed
+ */
+const requestedPeerReview = z.object({
+  id: z.string(),
+  /** 頼んだ人 */
+  requester: userSummary,
+  /** 原稿にした下書きの version。頼み直されると大きくなる */
+  version: z.int(),
+  createdAt: z.iso.datetime(),
+  state: z.discriminatedUnion('kind', [peerReviewState.options[0], peerReviewState.options[1]]),
+});
+
+/** 頼まれた人の一覧の依頼 */
+export const receivedPeerReview = requestedPeerReview.extend({
+  /** 原稿の題 */
+  title: z.string(),
+});
+
+/** 改行を LF にそろえた、原稿の文か直した文 */
+const peerSuggestionText = z
+  .string()
+  .max(PEER_SUGGESTION_TEXT_MAX_LENGTH)
+  .overwrite((value) => value.replaceAll('\r\n', '\n'));
+
+/** 原稿に返すコメントか修正提案 */
+const newPeerSuggestion = z
+  .object({
+    /** 指す文。around を付ければ画面に出ている文字、省けば原稿の Markdown のとおりの文。原稿全体へのコメントなら null */
+    original: peerSuggestionText
+      .refine((value) => HAS_VISIBLE.test(value), INVISIBLE)
+      .nullable()
+      .default(null),
+    /** 画面で選んだ文の、すぐ前とすぐ後に出ている文字（段落の境は改行）。同じ文がいくつもある原稿で、どれかを見分けるため */
+    around: z
+      .object({ prefix: commentQuote.shape.prefix, suffix: commentQuote.shape.suffix })
+      .strict()
+      .nullable()
+      .default(null),
+    /** original の代わりに入れる文。空なら original を消すこと。コメントだけなら null */
+    replacement: peerSuggestionText
+      .refine((value) => NO_DIRECTION_MARKS.test(value), DIRECTION_MARKS)
+      .refine((value) => value === '' || HAS_VISIBLE.test(value), INVISIBLE)
+      .nullable()
+      .default(null),
+    /** コメントか、直す理由 */
+    reason: suggestionNote(PEER_SUGGESTION_COMMENT_MAX_LENGTH).nullable().default(null),
+  })
+  .strict()
+  .refine(
+    ({ original, around, replacement }) =>
+      original !== null || (around === null && replacement === null),
+    { path: ['original'], message: 'around か replacement を付けるときは、指す文が要ります' },
+  )
+  .refine(({ original, replacement }) => original === null || original !== replacement, {
+    path: ['replacement'],
+    message: 'original と同じ文です',
+  })
+  .refine(({ replacement, reason }) => replacement !== null || reason !== null, {
+    path: ['reason'],
+    message: 'コメントか、直した文のどちらかが要ります',
+  });
+
+/** 原稿に自分が返した案。自分が書いた内容と結果だけを返し、下書きのことは返さない */
+export const peerSuggestion = editSuggestion
+  .pick({ id: true, status: true, reason: true, createdAt: true, closedAt: true, reply: true })
+  .extend({
+    original: z.string().nullable(),
+    replacement: z.string().nullable(),
+    /** AI（トークン）から送った */
+    byAgent: z.boolean(),
+  });
+
+/** 頼まれた原稿 */
+export const peerReviewManuscript = receivedPeerReview.extend({
+  message: z.string().nullable(),
+  markdown: z.string(),
+  html: z.string(),
+  /** 同じノートで自分が頼まれて、いま読めるほかの依頼。新しい順 */
+  others: z.array(receivedPeerReview),
+  /** この依頼で自分が返した案。まだ決まっていないものを返した順にすべて、続けて決まったものを新しい順に */
+  suggestions: z.array(peerSuggestion),
+});
+
+/** 2 つの原稿の、題と、本文の行ごとの差分 */
+const manuscriptSide = z.object({ version: z.int(), title: z.string() });
+export const manuscriptDiff = z.object({
+  from: manuscriptSide,
+  to: manuscriptSide,
+  lines: z.array(diffLine),
+});
+
 /** 編集画面から頼んだレビューの結果を受け取れる時間（分）。中核の REVIEW_TTL_MS と同じ */
 export const REVIEW_MINUTES = 15;
 /** レビューで、書き手が AI に添える指示の長さの上限 */
@@ -3774,7 +3917,7 @@ const errors = {
   },
   TOO_MANY_SUGGESTIONS: {
     status: 422,
-    message: `AI が 1 つのノートに登録できる、まだ決めていない提案は、修正と関係を合わせて ${OPEN_SUGGESTIONS_MAX} 件までです（読者からの修正提案は数えません）。書き手が確認するのを待つか、要らない提案を取り下げてください。`,
+    message: `AI が 1 つのノートに登録できる、まだ決めていない提案は、修正と関係を合わせて ${OPEN_SUGGESTIONS_MAX} 件までです（読者と、原稿の確認を頼んだ人からの案は数えません）。書き手が確認するのを待つか、要らない提案を取り下げてください。`,
   },
   SUGGESTION_CLOSED: {
     status: 409,
@@ -3804,6 +3947,23 @@ const errors = {
   REVIEW_CLOSED: {
     status: 409,
     message: 'このレビューの依頼は、すでに終わったか、取り消されたか、期限が切れています。',
+  },
+  PEER_REVIEW_NOT_FOUND: {
+    status: 404,
+    message: '原稿の確認の依頼が見つからないか、閲覧する権限がありません',
+  },
+  PEER_REVIEWERS_NOT_FOUND: {
+    status: 422,
+    message:
+      '確認を頼む人の中に、見つからない人か、無効になった人か、自分自身が入っているため、だれにも頼んでいません。その人を外してから、もう一度送信してください。',
+    data: z.object({
+      /** 見つからない人・無効になった人・管理者の承認を待っている人・自分のユーザー名 */
+      handles: z.array(z.string()),
+    }),
+  },
+  TOO_MANY_PEER_REVIEWS: {
+    status: 422,
+    message: `1 つのノートで頼んでおける原稿の確認は、合わせて ${PEER_REVIEWS_MAX} 件までです。要らなくなった依頼を取り消してください。`,
   },
   NOTE_IS_PRIVATE: {
     status: 409,
@@ -3907,6 +4067,10 @@ const SESSION_ONLY =
 /** 修正提案をどうするかを決める操作の説明に足す */
 const WRITER_DECIDES =
   '決めるのは書き手なので、画面のログインのセッションからだけ送れ、Bearer トークンで呼ぶと 403';
+
+/** 原稿の確認を頼まれた人の操作の説明に足す */
+const PEER_REVIEW_READER =
+  '使えるのは頼まれた本人だけで、ほかの人（管理者も）の依頼、取り消された依頼、ゴミ箱のノートと、持ち主が代わったノートの依頼は、ない依頼と同じ 404';
 
 /** トップの一覧（GET /notes・/feed）の muted。hide なら、MUTED_NOTES を除く。AI や外のプログラムの一覧が知らないうちに欠けないよう、頼まれたときだけ除く */
 const hideMuted = z.literal('hide').optional();
@@ -4465,7 +4629,7 @@ const reader = withAuth({ kind: 'signedIn', scope: 'notes:read' });
 const drafter = withAuth({ kind: 'signedIn', scope: 'notes:draft' });
 const tokenDrafter = withAuth({ kind: 'token', scope: 'notes:draft' });
 const tokenReader = withAuth({ kind: 'token', scope: 'notes:read' });
-/** 下書きへの修正提案。出せるのはトークンだけで、下書きに入れるかを決めるのは sessionOnly の操作だけ */
+/** 下書きと、確認を頼まれた原稿への修正提案。下書きに出せるのはトークンだけで、下書きに入れるかを決めるのは sessionOnly の操作だけ */
 const suggester = withAuth({ kind: 'signedIn', scope: 'notes:suggest' });
 const tokenSuggester = withAuth({ kind: 'token', scope: 'notes:suggest' });
 const writer = withAuth({ kind: 'signedIn', scope: 'notes:write' });
@@ -6328,7 +6492,7 @@ export const contract = {
         inputStructure: 'detailed',
         successStatus: 201,
         summary: '下書きへの修正提案の登録',
-        description: `下書きの 1 か所の文（original）を別の文（replacement）に替える案を預け、案を返す。下書きは変えず、version も進めない。下書きに入れるかは、書き手（持ち主と共同編集者）が画面で 1 件ずつ決める。original は 1 つの段落（引用とリストの中も含む。見出し・表・コード・脚注の説明は除く）の中で、書いた文字がそのまま表示される所にあり、heading の節に（省けば本文全体に）1 か所だけあるものにする。同じ見出しの下にまったく同じ段落が 2 つあると、どちらか見分けられないので 422 TEXT_NOT_UNIQUE。heading は GET /notes/{id}/draft/section の headings の anchor。If-Match に、読んだ下書きの version を付ける。なければ 428、下書きが変わっていれば 409 CONFLICT で data.current にいまの下書きを返す。同じトークンが同じ所に同じ案をもう出していれば、新しく作らずにそれを返すので、送り直しても増えない（status が declined なら見送られた案）。取り下げた案は、また出せる。まだ決めていない AI の案は、1 つのノートに、関係の提案と合わせて ${OPEN_SUGGESTIONS_MAX} 件まで（読者の案は数えない）。スコープ notes:suggest の Bearer トークンだけで使え、画面のログインのセッションは 403。下書きを読めるのは持ち主と共同編集者だけで、ほかの人とゴミ箱のノートは 404`,
+        description: `下書きの 1 か所の文（original）を別の文（replacement）に替える案を預け、案を返す。下書きは変えず、version も進めない。下書きに入れるかは、書き手（持ち主と共同編集者）が画面で 1 件ずつ決める。original は 1 つの段落（引用とリストの中も含む。見出し・表・コード・脚注の説明は除く）の中で、書いた文字がそのまま表示される所にあり、heading の節に（省けば本文全体に）1 か所だけあるものにする。同じ見出しの下にまったく同じ段落が 2 つあると、どちらか見分けられないので 422 TEXT_NOT_UNIQUE。heading は GET /notes/{id}/draft/section の headings の anchor。If-Match に、読んだ下書きの version を付ける。なければ 428、下書きが変わっていれば 409 CONFLICT で data.current にいまの下書きを返す。同じトークンが同じ所に同じ案をもう出していれば、新しく作らずにそれを返すので、送り直しても増えない（status が declined なら見送られた案）。取り下げた案は、また出せる。まだ決めていない AI の案は、1 つのノートに、関係の提案と合わせて ${OPEN_SUGGESTIONS_MAX} 件まで（読者と、原稿の確認を頼まれた人の案は数えない）。スコープ notes:suggest の Bearer トークンだけで使え、画面のログインのセッションは 403。下書きを読めるのは持ち主と共同編集者だけで、ほかの人とゴミ箱のノートは 404`,
         tags: ['suggestions'],
       })
       .errors({
@@ -6423,7 +6587,7 @@ export const contract = {
         // バージョン番号をヘッダーで受け取り、本文を空の JSON で送らせるため、パスと本文を分けて受け取る
         inputStructure: 'detailed',
         summary: '提案を下書きに入れる',
-        description: `案の指す 1 か所だけを書き換えるか、案の関係を 1 つ付け、閉じた案（status が applied）と、書き換えたあとの下書きを返す。公開はしない。下書きの保存（PATCH /notes/{id}）と同じ扱いで、バージョン番号が上がり、自分の編集になる。If-Match に、確かめた下書きの version を付ける。なければ 428、下書きが変わっていれば 409 CONFLICT で data.current にいまの下書きを返す。ほかの人が編集している間は 409 NOTE_BEING_EDITED。案を出したあとで見出しか段落が変わり、直す所が決まらないか、関係の根拠の文がなくなったなどで付けられなければ 409 SUGGESTION_OUTDATED。相手のノートが公開し直されていても、根拠の文が残っていれば付ける。関係が上限まで付いていれば 422 TOO_MANY_RELATIONS。どれも何も書かない。もう下書きに入れた案に送り直すと、書き直さずに 200 でいまの下書きを返す。ほかの形で閉じた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。読者として自分が送った案は 403、ノートを非公開にしている間の読者の案は 409 NOTE_IS_PRIVATE。持ち主と共同編集者だけで、ほかの人・ゴミ箱のノート・ない案は 404。本文は Content-Type: application/json の空の JSON（{}）を送る。${WRITER_DECIDES}`,
+        description: `案の指す 1 か所だけを書き換えるか、案の関係を 1 つ付け、閉じた案（status が applied）と、書き換えたあとの下書きを返す。公開はしない。下書きの保存（PATCH /notes/{id}）と同じ扱いで、バージョン番号が上がり、自分の編集になる。If-Match に、確かめた下書きの version を付ける。なければ 428、下書きが変わっていれば 409 CONFLICT で data.current にいまの下書きを返す。ほかの人が編集している間は 409 NOTE_BEING_EDITED。案を出したあとで見出しか段落が変わり、直す所が決まらないか、関係の根拠の文がなくなったなどで付けられなければ 409 SUGGESTION_OUTDATED。相手のノートが公開し直されていても、根拠の文が残っていれば付ける。関係が上限まで付いていれば 422 TOO_MANY_RELATIONS。どれも何も書かない。もう下書きに入れた案に送り直すと、書き直さずに 200 でいまの下書きを返す。ほかの形で閉じた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。読者か、原稿の確認を頼まれた人として自分が送った案は 403、ノートを非公開にしている間の読者の案は 409 NOTE_IS_PRIVATE。持ち主と共同編集者だけで、ほかの人・ゴミ箱のノート・ない案は 404。本文は Content-Type: application/json の空の JSON（{}）を送る。${WRITER_DECIDES}`,
         tags: ['suggestions'],
       })
       .errors({
@@ -6454,7 +6618,7 @@ export const contract = {
         method: 'POST',
         path: '/notes/{id}/edit-suggestions/{suggestionId}/close',
         summary: '修正提案を下書きに入れずに閉じる',
-        description: `outcome が declined なら見送った、handled なら書き手が別の形で直したことにして、閉じた案を返す。下書きは変えないので、ほかの人が編集していてもできる。閉じると元に戻せない。見送るときは reply に返事を書け、出した側に見える。同じ outcome と reply で送り直すと 200 で同じ案を返し、ほかの形か返事で閉じた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。読者として自分が送った案は 403。持ち主と共同編集者だけで、ほかの人・ゴミ箱のノート・ない案は 404。${WRITER_DECIDES}`,
+        description: `outcome が declined なら見送った、handled なら書き手が別の形で直したことにして、閉じた案を返す。下書きは変えないので、ほかの人が編集していてもできる。閉じると元に戻せない。見送るときは reply に返事を書け、出した側に見える。同じ outcome と reply で送り直すと 200 で同じ案を返し、ほかの形か返事で閉じた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。読者か、原稿の確認を頼まれた人として自分が送った案は 403。持ち主と共同編集者だけで、ほかの人・ゴミ箱のノート・ない案は 404。${WRITER_DECIDES}`,
         tags: ['suggestions'],
       })
       .errors({
@@ -6669,6 +6833,202 @@ export const contract = {
       })
       .input(z.object({ params: z.object({ reviewId: z.string() }), body: reviewResult }))
       .output(review),
+  },
+
+  peerReviews: {
+    request: sessionOnly
+      .route({
+        method: 'POST',
+        path: '/notes/{id}/peer-reviews',
+        // バージョン番号をヘッダーで受け取るため、パスとヘッダーを分けて受け取る
+        inputStructure: 'detailed',
+        successStatus: 201,
+        summary: '原稿の確認を人に頼む',
+        description: `いまの下書きの題と本文を写した原稿を、reviewers の人（${PEER_REVIEWERS_MAX} 人まで）だけに見せて、確認を頼む。1 人に 1 つずつ依頼ができ、reviewers の順に返す。あとで下書きを直しても、見せるのは頼んだときの原稿のまま。頼んでも下書きと公開中の版は変わらず、いつでも書いて公開できる。公開していないノートと非公開のノートでも頼める。原稿に出る添付ファイルのうち、書き手が自分でアップロードしたものは、頼まれた人も読める。同じ version をもう頼んである人（確認済みの人も）には、新しく作らずにその依頼を返すので、送り直しても増えない。見つからない人・無効になった人・承認待ちの人・自分が 1 人でもいれば、だれにも頼まずに 422 PEER_REVIEWERS_NOT_FOUND で data.handles に返す。候補は GET /users で探せる。If-Match に、確かめた下書きの version を付ける。なければ 428、下書きが変わっていれば 409 CONFLICT で data.current にいまの下書きを返す（全員にもう頼んであれば 201）。取り消していない依頼は、1 つのノートで ${PEER_REVIEWS_MAX} 件まで。公開前の原稿をだれに見せるかを決める操作なので、持ち主の画面のログインのセッションだけで使え、共同編集者と Bearer トークンは 403。下書きを読めない人とゴミ箱のノートは 404`,
+        tags: ['suggestions'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        NOT_FOUND: errors.NOT_FOUND,
+        CONFLICT: errors.CONFLICT,
+        PRECONDITION_REQUIRED: errors.PRECONDITION_REQUIRED,
+        PEER_REVIEWERS_NOT_FOUND: errors.PEER_REVIEWERS_NOT_FOUND,
+        BODY_TOO_COMPLEX: {
+          status: 422,
+          message:
+            '本文が長すぎるか複雑すぎるため、原稿の確認を頼めませんでした。ノートを分けてください。',
+        },
+        TOO_MANY_PEER_REVIEWS: errors.TOO_MANY_PEER_REVIEWS,
+      })
+      .input(
+        z.object({
+          params: z.object({ id: z.string() }),
+          headers: z.object({ 'if-match': versionTag.optional() }),
+          body: newPeerReviews,
+        }),
+      )
+      .output(z.object({ reviews: z.array(peerReview) })),
+
+    list: reader
+      .route({
+        method: 'GET',
+        path: '/notes/{id}/peer-reviews',
+        summary: 'ノートで頼んだ原稿の確認の一覧',
+        description:
+          'いまの持ち主がこのノートで頼んだ依頼を、取り消していないものから、それぞれ新しい順に返す。取り消したものは、合わせて 200 件まで。changed は、頼んだあとで下書きの題か本文が変わったか。openSuggestions は、その依頼で返ってきて、まだ決めていない案の数で、中身は GET /notes/{id}/edit-suggestions で読む（origin の reviewId で見分ける）。読めるのは持ち主と共同編集者だけで、ほかの人とゴミ箱のノートは 404',
+        tags: ['suggestions'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        NOT_FOUND: errors.NOT_FOUND,
+      })
+      .input(z.object({ id: z.string() }))
+      .output(z.object({ reviews: z.array(listedPeerReview) })),
+
+    diff: reader
+      .route({
+        method: 'GET',
+        path: '/notes/{id}/peer-reviews/{reviewId}/diff',
+        summary: '確認を頼んだ原稿と、いまの下書きの差分',
+        description:
+          '頼んだときの原稿（from）から、いまの下書き（to）への、行ごとの差分。取り消した依頼でも読める。読めるのは持ち主と共同編集者だけで、ほかの人、ゴミ箱のノート、ほかのノートの依頼、前の持ち主が頼んだ依頼は 404',
+        tags: ['suggestions'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        PEER_REVIEW_NOT_FOUND: errors.PEER_REVIEW_NOT_FOUND,
+      })
+      .input(z.object({ id: z.string(), reviewId: z.string() }))
+      .output(manuscriptDiff),
+
+    cancel: sessionOnly
+      .route({
+        method: 'POST',
+        path: '/notes/{id}/peer-reviews/{reviewId}/cancel',
+        summary: '頼んだ原稿の確認の取り消し',
+        description:
+          '頼んだ人 1 人に原稿を見せるのをやめ、取り消した依頼を返す。頼まれた人は、原稿も、原稿を通して読めていた添付ファイルも、すぐに読めなくなる。確認済みの依頼も取り消せ、確認した日時は残る。返ってきた案は残る。もう取り消していれば、変えずに 200 で返す。元に戻す操作はなく、もう一度見せるには頼み直す。持ち主の画面のログインのセッションだけで使え、共同編集者と Bearer トークンは 403。下書きを読めない人、ゴミ箱のノート、ない依頼は 404',
+        tags: ['suggestions'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        PEER_REVIEW_NOT_FOUND: errors.PEER_REVIEW_NOT_FOUND,
+      })
+      .input(z.object({ id: z.string(), reviewId: z.string() }))
+      .output(peerReview),
+
+    received: reader
+      .route({
+        method: 'GET',
+        path: '/peer-reviews',
+        summary: '自分が頼まれた原稿の確認の一覧',
+        description:
+          '自分が頼まれて、いま読める依頼を、頼まれた日時の新しい順にすべて返す。取り消された依頼、ゴミ箱のノートと、持ち主が代わったノートの依頼は返さない',
+        tags: ['suggestions'],
+      })
+      .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })
+      .output(z.object({ reviews: z.array(receivedPeerReview) })),
+
+    read: reader
+      .route({
+        method: 'GET',
+        path: '/peer-reviews/{reviewId}',
+        summary: '確認を頼まれた原稿',
+        description: `頼まれたときの題と本文（Markdown の原文と、そのとき変換した HTML）、依頼文、この依頼で自分が返した案（まだ決まっていないものをすべてと、決まったものを新しい順に ${CLOSED_SUGGESTIONS_LISTED} 件まで）を返す。others は、同じノートで頼まれて、いま読めるほかの依頼で、変わった所は GET /peer-reviews/{reviewId}/diff で読める。頼まれたあとで下書きが変わっても、変わったことは返さない。閲覧としては記録しない。${PEER_REVIEW_READER}`,
+        tags: ['suggestions'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        PEER_REVIEW_NOT_FOUND: errors.PEER_REVIEW_NOT_FOUND,
+      })
+      .input(z.object({ reviewId: z.string() }))
+      .output(peerReviewManuscript),
+
+    diffBetween: reader
+      .route({
+        method: 'GET',
+        path: '/peer-reviews/{reviewId}/diff',
+        summary: '確認を頼まれた原稿どうしの差分',
+        description: `同じノートで自分が頼まれた 2 つの原稿の、from の依頼の原稿からこの依頼の原稿への、行ごとの差分。from には GET /peer-reviews/{reviewId} の others の id を付ける。どちらかを読めないか、別のノートの依頼なら 404。${PEER_REVIEW_READER}`,
+        tags: ['suggestions'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        PEER_REVIEW_NOT_FOUND: errors.PEER_REVIEW_NOT_FOUND,
+      })
+      .input(z.object({ reviewId: z.string(), from: z.string() }))
+      .output(manuscriptDiff),
+
+    suggest: suggester
+      .route({
+        method: 'POST',
+        path: '/peer-reviews/{reviewId}/suggestions',
+        // パスの ID と、組み合わせを確かめる本文を分けて受け取る
+        inputStructure: 'detailed',
+        successStatus: 201,
+        summary: '確認を頼まれた原稿への、コメントか修正提案',
+        description: `原稿への案を書き手に 1 件返し、返した案を返す。下書きも原稿も変えない。下書きに入れるかは、書き手が 1 件ずつ決める。コメントなら reason だけ（文を指すなら original も）、修正提案なら original と replacement を送る。original は、around を付ければ画面に出ている文字、省けば原稿の Markdown のとおりの文で、原稿のどこにもなければ 422 TEXT_NOT_FOUND。コードや表の中、装飾をまたぐ所など、文字だけを替えられない所への修正提案も預かり、書き手が自分で直す。ノートの公開範囲とコメントを受け付けるかによらず送れ、確認済みにしたあとでも送れる。この依頼で同じ案をもう返していれば、新しく作らずにそれを返すので、送り直しても増えない（status が declined なら見送られた案）。取り下げた案は、また送れる。まだ決まっていない案は、1 つのノートで、頼まれた人の合計 ${OPEN_SUGGESTIONS_MAX} 件まで。案を返しても、確認済みにはならない。トークンにはスコープ notes:suggest が要り、AI からの案として書き手に見せる。${PEER_REVIEW_READER}`,
+        tags: ['suggestions'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        PEER_REVIEW_NOT_FOUND: errors.PEER_REVIEW_NOT_FOUND,
+        TEXT_NOT_FOUND: {
+          status: 422,
+          message:
+            'original と一致する文が原稿にありません。around を付けないときは、空白や記号も含めて、原稿の Markdown のとおりに指定してください。',
+        },
+        TOO_MANY_SUGGESTIONS: {
+          status: 422,
+          message: `まだ決まっていない案が多いため、送れません。1 つのノートに送れるのは、原稿の確認を頼まれた人の合計で ${OPEN_SUGGESTIONS_MAX} 件までです。`,
+        },
+      })
+      .input(z.object({ params: z.object({ reviewId: z.string() }), body: newPeerSuggestion }))
+      .output(peerSuggestion),
+
+    withdraw: suggester
+      .route({
+        method: 'POST',
+        path: '/peer-reviews/{reviewId}/suggestions/{suggestionId}/withdraw',
+        summary: '確認を頼まれた原稿に返した案の取り下げ',
+        description:
+          'この依頼で自分が返した、まだ決まっていない案を取り下げ、閉じた案（status が withdrawn）を返す。もう取り下げていれば 200 で同じ案を返す。書き手がもう決めた案は 409 SUGGESTION_CLOSED で、data.suggestion に添える。トークンにはスコープ notes:suggest が要り、AI から返した案だけを取り下げられる。ほかの人の案、ない案、読めなくなった依頼の案は 404（ノートの持ち主か共同編集者になった人は、依頼を読めなくなったあとでも取り下げられる）',
+        tags: ['suggestions'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        SUGGESTION_NOT_FOUND: errors.SUGGESTION_NOT_FOUND,
+        SUGGESTION_CLOSED: {
+          ...errors.SUGGESTION_CLOSED,
+          data: z.object({ suggestion: peerSuggestion }),
+        },
+      })
+      .input(z.object({ reviewId: z.string(), suggestionId: z.string() }))
+      .output(peerSuggestion),
+
+    confirm: sessionOnly
+      .route({
+        method: 'POST',
+        path: '/peer-reviews/{reviewId}/confirm',
+        summary: '頼まれた原稿を確認済みにする',
+        description: `この依頼の原稿を読んで確認したことを書き手に伝え、確認済みの依頼を返す。付くのはこの version の原稿にだけで、頼み直された原稿には付かない。もう確認済みなら、初めの日時のまま 200 で返す。取り消す操作はない。人が読んで確かめたことを表すので、画面のログインのセッションだけで使え、Bearer トークンは 403。${PEER_REVIEW_READER}`,
+        tags: ['suggestions'],
+      })
+      .errors({
+        UNAUTHORIZED: errors.UNAUTHORIZED,
+        FORBIDDEN: errors.FORBIDDEN,
+        PEER_REVIEW_NOT_FOUND: errors.PEER_REVIEW_NOT_FOUND,
+      })
+      .input(z.object({ reviewId: z.string() }))
+      .output(requestedPeerReview),
   },
 
   attachments: {

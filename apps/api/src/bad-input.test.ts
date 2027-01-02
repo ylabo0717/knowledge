@@ -713,6 +713,28 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
     toReview,
   );
 
+  // alice は、自分のノートの確認を bob に頼み、bob のノートの確認を頼まれている
+  const askPeer = async (writer: typeof alice, note: typeof mine, reviewer: string) => {
+    const { reviews } = await call<{ reviews: { id: string }[] }>(
+      { ...writer.headers, 'if-match': `"${note.version}"` },
+      `POST /notes/${note.id}/peer-reviews`,
+      { reviewers: [reviewer] },
+    );
+    return reviews[0]?.id ?? '';
+  };
+  const askedPeer = { reviewId: await askPeer(alice, mine, 'bob') };
+  const received = { reviewId: await askPeer(bob, theirs, 'alice') };
+  const remark = {
+    original: '検索の本文',
+    around: { prefix: '', suffix: '' },
+    ...{ replacement: '別の本文', reason: '理由' },
+  };
+  const returned = await call<{ id: string }>(
+    alice.headers,
+    `POST /peer-reviews/${received.reviewId}/suggestions`,
+    { ...remark, replacement: 'ほかの本文' },
+  );
+
   const request = { operation: 'me.tokens.list', input: {} };
   const asked = await call<{ id: string }>(token, 'POST /operation-requests', request);
   const reviewed = await call<{ seen: string }>(
@@ -856,6 +878,17 @@ async function plant(db: Db, sql: TestDatabase['sql']) {
       suggestionId: corrected.id,
     },
     'POST /notes/{id}/reviews': toReview,
+    'POST /notes/{id}/peer-reviews': { reviewers: ['bob'] },
+    'GET /notes/{id}/peer-reviews/{reviewId}/diff': askedPeer,
+    'POST /notes/{id}/peer-reviews/{reviewId}/cancel': askedPeer,
+    'GET /peer-reviews/{reviewId}': received,
+    'GET /peer-reviews/{reviewId}/diff': { ...received, from: received.reviewId },
+    'POST /peer-reviews/{reviewId}/suggestions': { ...received, ...remark },
+    'POST /peer-reviews/{reviewId}/suggestions/{suggestionId}/withdraw': {
+      ...received,
+      suggestionId: returned.id,
+    },
+    'POST /peer-reviews/{reviewId}/confirm': received,
     'POST /notes/{id}/restore': { id: trashed.id, trashGeneration: 1, dailyDate },
     'DELETE /trash/{id}': { id: trashed.id, 'if-match': '1' },
     'PUT /notes/{id}/readers/{handle}': { id: limited.id, publishedRevision: null },

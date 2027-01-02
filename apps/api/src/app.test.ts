@@ -534,7 +534,7 @@ describe('API', () => {
       );
     });
 
-    it('ノートと、下書きへの修正提案とレビュー、本、コメント、アイコンの対象の操作だけが If-Match を受け取り、必須と示す', async () => {
+    it('ノートと、下書きへの修正提案とレビュー、原稿の確認の依頼、本、コメント、アイコンの対象の操作だけが If-Match を受け取り、必須と示す', async () => {
       const { operations, namesOf } = await readDocument();
       const names = [
         'DELETE /books/{id}',
@@ -548,6 +548,7 @@ describe('API', () => {
         'PATCH /notes/{id}/draft/section',
         'POST /notes/{id}/edit-suggestions',
         'POST /notes/{id}/edit-suggestions/{suggestionId}/apply',
+        'POST /notes/{id}/peer-reviews',
         'POST /notes/{id}/publish',
         'POST /notes/{id}/relation-suggestions',
         'POST /notes/{id}/reviews',
@@ -608,6 +609,8 @@ describe('API', () => {
         'POST /notes/{id}/duplicate',
         'POST /notes/{id}/edit-suggestions/{suggestionId}/apply',
         'POST /notes/{id}/edit-suggestions/{suggestionId}/close',
+        'POST /notes/{id}/peer-reviews',
+        'POST /notes/{id}/peer-reviews/{reviewId}/cancel',
         'POST /notes/{id}/reader-suggestions',
         'POST /notes/{id}/reader-suggestions/{suggestionId}/withdraw',
         'POST /notes/{id}/reviews',
@@ -615,6 +618,7 @@ describe('API', () => {
         'POST /notes/{id}/takeover',
         'POST /notes/{id}/views',
         'POST /operation-requests/{id}/approve',
+        'POST /peer-reviews/{reviewId}/confirm',
         'POST /usage-events',
         'POST /users/match',
         'POST /users/names',

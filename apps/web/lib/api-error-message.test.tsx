@@ -131,11 +131,14 @@ describe('API のエラーの説明', () => {
         expect(messages).toContain(shown);
     }
     expect(missing.sort()).toEqual([
-      // どれも、AI やスクリプト、PC のプログラムの要求だけに起きるか、画面が文を出さずに扱う
+      // どれも、AI やスクリプト、PC のプログラムの要求だけに起きるか、画面が文を出さずに扱う。
+      // 原稿の確認（PEER_REVIEW…）は、まだ画面がない。画面を足すときに文言を足す
       'HEADING_NOT_FOUND',
       'NOT_READY',
       'ORIGINAL_NOT_PLAIN',
       'PARAGRAPH_TOO_LONG',
+      'PEER_REVIEWERS_NOT_FOUND',
+      'PEER_REVIEW_NOT_FOUND',
       'PRECONDITION_REQUIRED',
       'RELATION_REFUSED',
       'REPLACEMENT_NOT_PLAIN',
@@ -146,6 +149,7 @@ describe('API のエラーの説明', () => {
       'TEXT_NOT_FOUND',
       'TEXT_NOT_UNIQUE',
       'TOO_MANY_OPERATION_REQUESTS',
+      'TOO_MANY_PEER_REVIEWS',
       'TOO_MANY_SUGGESTIONS',
       'UPLOAD_URL_NOT_FOUND',
     ]);

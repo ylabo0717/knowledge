@@ -75,6 +75,14 @@ const ASKED_BY_WRITER = {
   excluded:
     '書き手が編集画面から、自分の PC の AI に頼むもの。MCP につながる AI は、読んだ下書きへの案を create_suggestion で直に出せる',
 };
+const PEER_REVIEW_LATER = {
+  excluded:
+    '原稿の確認を頼まれた人の AI が使うツールは、まだない。MCP に対応するプルリクエストで足す',
+};
+const PEER_REVIEW_BY_WRITER = {
+  excluded:
+    '公開前の原稿をだれに見せるかを決める操作と、その結果。request_operation での依頼とツールは、MCP に対応するプルリクエストで足す',
+};
 const OWN_TASK_MARKS = {
   excluded:
     '読む人が画面で、自分のためだけに付ける印。AI が付けると、済んでいないことが済んだように見える',
@@ -264,6 +272,19 @@ const coverage: Record<string, Coverage> = {
   'reviews.start': ASKED_BY_WRITER,
   'reviews.latest': ASKED_BY_WRITER,
   'reviews.cancel': ASKED_BY_WRITER,
+  'peerReviews.request': PEER_REVIEW_BY_WRITER,
+  'peerReviews.list': PEER_REVIEW_BY_WRITER,
+  'peerReviews.diff': PEER_REVIEW_BY_WRITER,
+  'peerReviews.cancel': PEER_REVIEW_BY_WRITER,
+  'peerReviews.received': PEER_REVIEW_LATER,
+  'peerReviews.read': PEER_REVIEW_LATER,
+  'peerReviews.diffBetween': PEER_REVIEW_LATER,
+  'peerReviews.suggest': PEER_REVIEW_LATER,
+  'peerReviews.withdraw': PEER_REVIEW_LATER,
+  'peerReviews.confirm': {
+    excluded:
+      '読んで確かめたことを、本人が示す操作。request_operation での依頼は、MCP に対応するプルリクエストで足す',
+  },
   'notes.insights': { tool: 'get_note_insights', calls: [{ id }] },
   'notes.backlinks': { tool: 'get_backlinks', calls: [{ id }] },
   'notes.connections': {
