@@ -6,7 +6,7 @@ You can attach screenshots, PDFs, HTML reports, and other files anywhere in a no
 
 In the editor, place the cursor where you want the attachment to appear.
 
-![Attach images or files button in the editor](/manual/en/attachments-button.png)
+![Attach files button in the editor](/manual/en/attachments-button.png)
 
 1. Select **Attach files** below the body and choose a file. You can also use the paperclip button to the right of the body.
 
