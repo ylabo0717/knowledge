@@ -12,11 +12,12 @@ import { ReadingBody } from '../notes/[id]/reading-body';
 import { PageHeader } from '../page-header';
 import { SkeletonWhenSlow } from '../skeleton-when-slow';
 import { actionLink, noteMeta } from '../styles';
+import { UsageNotice } from '../usage-notice';
 import { SeenRecorder } from './seen-recorder';
 
 export const generateMetadata = headingTitle('SiteGuide');
 
-/** 「このサイトについて」。目的と、書いてほしいこと・書かないことの案内。管理者には、書き換える画面へのリンクも出す */
+/** 「このサイトについて」。目的と、書いてほしいこと・書かないことの案内と、利用状況の記録の要点。管理者には、書き換える画面へのリンクも出す */
 export default function SiteGuidePage() {
   const t = useTranslations('SiteGuide');
   return (
@@ -34,9 +35,10 @@ async function SiteGuideBody() {
     getLocale(),
     serverApi(),
   ]);
-  const [guide, me] = await Promise.all([
+  const [guide, me, usageRecords] = await Promise.all([
     forPage('/about', api.siteGuide({ locale })),
     forPage('/about', api.me.get()),
+    forPage('/about', api.usageRecordSettings()),
   ]);
   // カードと内部リンクの下見は、ノートと同じく、読む人に読めるものだけを埋める
   const { html, previews } = await withCardsAndPreviews(guide.html, sharingFiles(api), words);
@@ -62,6 +64,9 @@ async function SiteGuideBody() {
       <ClientMessages names={['BodyCards', 'Figure', 'LinkPreview']}>
         <ReadingBody html={html} lang={bodyLang(guide.html)} previews={previews} />
       </ClientMessages>
+      <div className="mt-10">
+        <UsageNotice settings={usageRecords} />
+      </div>
     </>
   );
 }

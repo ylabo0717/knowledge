@@ -12,7 +12,7 @@ export const generateMetadata = headingTitle('UsageRecords');
 
 /**
  * 残している利用の記録の説明。ログインの画面からも読めるよう、ログインは要らない。残し方は、いまの設定のとおりに書く。
- * 記録するものか見せる相手を変えたら、ここも同じ変更で直す
+ * 記録するものか見せる相手を変えたら、ここと要点（usage-notice.tsx）も同じ変更で直す
  */
 export default async function UsageRecordsPage() {
   const api = await serverApi();
@@ -24,6 +24,7 @@ export default async function UsageRecordsPage() {
   return (
     <main>
       <PageHeader title={t('title')} guide={t('lead')} />
+      <h2>{t('items')}</h2>
       <ul>
         <li>{t('days')}</li>
         <li>{t('visits')}</li>
@@ -33,12 +34,11 @@ export default async function UsageRecordsPage() {
         <li>{t('failures')}</li>
       </ul>
       <p>{t('notRecorded')}</p>
-      <h2>{t('purpose')}</h2>
-      <p>{t('purposeGuide')}</p>
       <h2>{t('readers')}</h2>
       <p>{t('readersGuide')}</p>
       {keepSearchWords && <p>{t('wordsReaders')}</p>}
       <h2>{t('period')}</h2>
+      <p>{t('storage')}</p>
       <p>
         {retentionDays === null
           ? t('unlimited')

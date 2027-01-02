@@ -3,6 +3,7 @@ import { getTranslations } from 'next-intl/server';
 import { ClientMessages } from '../../i18n/client-messages';
 import { headingTitle } from '../../lib/page-title';
 import { Entrance } from '../entrance';
+import { textLink } from '../styles';
 import { LanguageSwitch } from './language-switch';
 import { LoginMethods, type LoginSearchParams } from './login-methods';
 
@@ -25,9 +26,13 @@ export default async function LoginPage({ searchParams }: { searchParams: LoginS
             <LanguageSwitch />
           </ClientMessages>
           <p className="mt-3 mb-0">
-            <Link href="/usage-records" className="text-muted">
-              {t('usageRecords')}
-            </Link>
+            {t.rich('usageRecords', {
+              a: (label) => (
+                <Link href="/usage-records" className={textLink}>
+                  {label}
+                </Link>
+              ),
+            })}
           </p>
         </>
       }

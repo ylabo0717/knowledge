@@ -11,7 +11,7 @@
 - `usage-header-search`: ヘッダーの検索は、記事の候補を開いたときに `search` と `search_open`、開かずに閉じたときに `search` だけを送る。打つたびには送らない。
 - `usage-secret`: 秘密情報（`ghp_…` など）を検索すると、行は残るが `detail.q` は null。
 - `usage-stumble`: 画面のセッションでの書き込みが断られると `detail` に操作の名前とコード。見つからない画面・エラーの画面・大きすぎるファイルは画面が送る（`operation` は null）。
-- `usage-notice`: ログインの画面の下の 1 行と、設定の「利用状況の記録」から `/usage-records` が開く。ログインなしで読め、いまの残し方のとおりに書いてある。
+- `usage-notice`: 要点（目的・記録するもの・誰に見えるか）が、初回の画面（`/welcome`）の「はじめる」のすぐ上と、`/about` の案内の下の `region "利用状況の記録"` にそのまま出る。そこと、ログインの画面の下の 1 行から `/usage-records` が開く（`/welcome` からは、書きかけを残すため新しいタブ）。言葉を記録しない設定なら、要点からも言葉が消える。設定（`/settings`）には置かない。ログインなしで読め、いまの残し方のとおりに書いてある。
 - `usage-purge`: 全体設定の「利用状況の記録」（[admin.md](./admin.md)）で決めた残し方に、`usage.purge`（1 時間ごと）がそろえる。言葉を記録しないなら、次の検索から `detail.q` が null になり、もう残っている言葉も null になる（行は残る）。保存期間を過ぎた `usage_events`・`note_views`・`user_active_days` の行は消え、`note_daily_stats`・`note_reads` は残る。
 - `usage-rollup`: `usage.rollup`（10 分ごと）が「人×日」の `user_active_days` を作り直す。初めては記録を始めた日から、そのあとは昨日と今日（止まっていればその間も）。もう一度動かしても行は変わらない。
 - `usage-stats`: `GET /usage/series?metric=<指標>&unit=day|week|month|fiscal_year|year`・`/usage/distribution`（`from` を付けると、読んだ回数・公開した数・使った日数での分け方をその期間で数える）・`/usage/retention`。指標の一覧は `GET /usage/metrics`。管理者のセッションと `usage:read` のトークンは 200、一般の人とほかのトークンは 403。応答に人の ID も名前も入らない。
