@@ -44,7 +44,7 @@ export function TrendPanel({ range, series, ...choice }: Choice & TrendData) {
         <EmptyState>{gap ?? t('empty')}</EmptyState>
       ) : (
         <>
-          <Chart trend={trend} series={series} />
+          <Chart trend={trend} series={series} range={range} />
           {gap !== undefined && <p className="m-0 mt-2 text-label text-muted">{gap}</p>}
         </>
       )}
@@ -52,12 +52,12 @@ export function TrendPanel({ range, series, ...choice }: Choice & TrendData) {
   );
 }
 
-function Chart({ trend, series }: { trend: Trend; series: UsageSeries }) {
+function Chart({ trend, series, range }: TrendData & { trend: Trend }) {
   const t = useTranslations('UsageTrend');
   const tTable = useTranslations('UsageTable');
   const words = useUsageWords();
   const names = [t(`name.${trend}`)];
-  const at = (i: number) => periodNames(words, series, i);
+  const at = (i: number) => periodNames(words, series, i, range);
   const bars = (values: (number | null)[], format?: (value: number) => string) => (
     <StackedColumns
       slim

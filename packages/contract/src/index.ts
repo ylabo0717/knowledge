@@ -7279,7 +7279,7 @@ export const contract = {
         method: 'GET',
         path: '/usage/metrics',
         summary: '利用の統計の指標と数え方',
-        description: `GET /usage/series で選べる指標（metric）と数え方、単位（unit）、残っている記録のいちばん古い日（recordedSince。これより前は分からない）、初めてノートをほかの人に見せた日（notesSince。GET /usage/content の読まれた数といいねは、recordedSince より前でもこの日から分かる）を返す。${USAGE_READER}`,
+        description: `GET /usage/series で選べる指標（metric）と数え方、単位（unit）、残っている記録のいちばん古い日（recordedSince。これより前は分からない）、初めてノートをほかの人に見せた日（notesSince。GET /usage/content の読まれた数・いいねと、GET /usage/series の reads・likes・well_read_notes は、recordedSince より前でもこの日から分かる）を返す。${USAGE_READER}`,
         tags: ['usage'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

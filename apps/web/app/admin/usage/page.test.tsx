@@ -181,7 +181,7 @@ it('「読む」と「書く」も、選んだ期間と、すぐ前の同じ長�
   const before = { from: '2026-12-13', to: '2026-12-19' };
   const queries = (name: string) => asked.flatMap(([n, query]) => (n === name ? [query] : []));
   await open(Read, 'days=7');
-  expect(queries('series')).toEqual([{ metric: 'quests', unit: 'day', ...range }]);
+  expect(queries('series')).toEqual([{ metric: 'readers', unit: 'day', ...range }]);
   expect(queries('searches')).toEqual([{ ...range, limit: USAGE_ITEMS_MAX }]);
   expect(queries('reading')).toEqual([range, before]);
   expect(queries('distribution')).toEqual([range, before]);
