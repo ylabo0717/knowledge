@@ -28,6 +28,7 @@ const MANUAL_PAGES = [
   { slug: 'edit-and-delete', section: 'write' },
   { slug: 'note-marks', section: 'write' },
   { slug: 'books', section: 'write' },
+  { slug: 'my-page', section: 'write' },
   { slug: 'connect-ai', section: 'ai' },
   { slug: 'claude-code', section: 'ai' },
   { slug: 'ai-review', section: 'ai' },
