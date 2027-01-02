@@ -19,6 +19,7 @@ import {
   MemoryNotificationRepository,
   MemoryObjectStorage,
   MemoryOperationRequestRepository,
+  MemoryReviewRepository,
   MemorySearchIndex,
   MemorySessionRepository,
   MemorySettingGroupRepository,
@@ -62,6 +63,7 @@ function setup() {
   const follows = new MemoryFollowRepository(users);
   const comments = new MemoryCommentRepository(users);
   const suggestions = new MemorySuggestionRepository(users, notes);
+  const reviews = new MemoryReviewRepository(users, notes, suggestions);
   const views = new MemoryNoteViewRepository();
   const outbox = new MemoryEventOutbox(notes.events);
   const app = createApp({
@@ -81,6 +83,7 @@ function setup() {
     follows,
     comments,
     suggestions,
+    reviews,
     notifications: new MemoryNotificationRepository(),
     views,
     usage: new MemoryUsageEventRepository(),
@@ -134,6 +137,7 @@ function setup() {
       follows,
       comments,
       suggestions,
+      reviews,
       views,
       // 外のサイトのリンクのカードの予約は、この API の応答に使わない（ページはジョブ処理が読む）
       linkCards: { replaceNote: async () => {} },

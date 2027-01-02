@@ -19,6 +19,7 @@ import {
   MemoryNotificationRepository,
   MemoryObjectStorage,
   MemoryOperationRequestRepository,
+  MemoryReviewRepository,
   MemorySearchIndex,
   MemorySessionRepository,
   MemorySettingGroupRepository,
@@ -96,6 +97,7 @@ function setup(stepMs = 60_000) {
   };
   /** 呼ぶたびに 1 分進む時計。書いた順と作成日時の順をそろえる */
   let current = start;
+  const suggestions = new MemorySuggestionRepository(users, { forSuggestion: () => null });
   const app = createApp({
     notes: new MemoryNoteRepository(users),
     attachments: new MemoryAttachmentRepository(),
@@ -112,7 +114,8 @@ function setup(stepMs = 60_000) {
     manual: new MemoryManualRepository(),
     follows: new MemoryFollowRepository(users),
     comments,
-    suggestions: new MemorySuggestionRepository(users, { forSuggestion: () => null }),
+    suggestions,
+    reviews: new MemoryReviewRepository(users, { forSuggestion: () => null }, suggestions),
     notifications: new MemoryNotificationRepository(),
     views: new MemoryNoteViewRepository(),
     usage: new MemoryUsageEventRepository(),

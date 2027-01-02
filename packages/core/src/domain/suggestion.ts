@@ -3,7 +3,7 @@ import type { BodyRange } from './markup.js';
 import type { RelationContent } from './relation.js';
 
 /**
- * 下書きへの提案。出した側（書き手の外部の AI と、公開中の版を読んだ人）は下書きを変えず、「ここをこう直す」か「この関係を付ける」（外部の AI だけ）を 1 件ずつ預ける。
+ * 下書きへの提案。出した側（書き手の外部の AI と、公開中の版を読んだ人）は下書きを変えず、「ここをこう直す」か「この関係を付ける」か読むだけの指摘（あとの 2 つは外部の AI だけ）を 1 件ずつ預ける。
  * 下書きに入れるかは、書き手が画面で 1 件ずつ決める
  */
 
@@ -70,23 +70,51 @@ export interface RelationSuggestion {
   relation: RelationContent;
 }
 
+/**
+ * 読むだけの指摘。文字だけの置き換えにできないもの（何か所かに渡る直し、記法の変更、本文全体への意見など）を、書き手に伝える。
+ * 下書きには入れられず、書き手は見送るか、自分で直して対応済みにする
+ */
+export interface RemarkSuggestion {
+  kind: 'remark';
+  /** 指している文。本文全体への指摘なら null */
+  original: string | null;
+  /** 書き直した文。空は、指している文を消すこと。文の案がなければ null */
+  replacement: string | null;
+}
+
 /** 案の中身。種類ごとに別の形 */
-export type SuggestionContent = TextSuggestion | RelationSuggestion;
+export type SuggestionContent = TextSuggestion | RelationSuggestion | RemarkSuggestion;
+
+/** 書き手の PC で動く AI の CLI */
+export type ReviewAgent = 'claude_code' | 'codex' | 'copilot';
 
 export type SuggestionOrigin =
   /** 書き手の外部の AI。baseVersion は、読んだ下書きのバージョン番号 */
   | { kind: 'token'; userId: string; tokenId: string; tokenName: string; baseVersion: number }
   /** 公開中の版を読んで、画面から送った人。revision は、読んだ版の番号 */
-  | { kind: 'reader'; userId: string; displayName: string; revision: number };
+  | { kind: 'reader'; userId: string; displayName: string; revision: number }
+  /** 書き手が編集画面から頼んだレビュー。userId は頼んだ人、baseVersion は、頼んだときの下書きのバージョン番号 */
+  | { kind: 'review'; userId: string; agent: ReviewAgent; baseVersion: number };
 
-/** 修正提案を出した側を見分けるもの。同じ人でも、手で送った案と、トークンごとの案は別に扱う */
+/** 修正提案を出した側を見分けるもの。同じ人でも、手で送った案と、トークンごと・頼んだ AI ごとの案は別に扱う */
 export type SuggestionSender =
-  { kind: 'token'; tokenId: string } | { kind: 'reader'; userId: string };
+  | { kind: 'token'; tokenId: string }
+  | { kind: 'reader'; userId: string }
+  | { kind: 'review'; userId: string; agent: ReviewAgent };
 
-export const isSameSender = (a: SuggestionSender, b: SuggestionSender): boolean =>
-  a.kind === 'token'
-    ? b.kind === 'token' && a.tokenId === b.tokenId
-    : b.kind === 'reader' && a.userId === b.userId;
+export function isSameSender(a: SuggestionSender, b: SuggestionSender): boolean {
+  switch (a.kind) {
+    case 'token':
+      return b.kind === 'token' && a.tokenId === b.tokenId;
+    case 'reader':
+      return b.kind === 'reader' && a.userId === b.userId;
+    case 'review':
+      return b.kind === 'review' && a.userId === b.userId && a.agent === b.agent;
+  }
+}
+
+/** 書き手の AI の案か。トークンでつないだ AI と、編集画面から頼んだ AI は、同じ書き手の AI なので、読者の案と分けて一緒に扱う */
+export const isFromAi = ({ kind }: Pick<SuggestionSender, 'kind'>): boolean => kind !== 'reader';
 
 export interface Suggestion {
   id: string;
@@ -125,6 +153,22 @@ export const CLOSED_SUGGESTIONS_LISTED = 100;
 
 /** 案で直せる段落の長さ。案は段落の全文を持ち、一覧はノートの案をまとめて読むので、長い段落でメモリーを使い切らないようにする */
 export const SUGGESTION_PARAGRAPH_MAX_LENGTH = 10_000;
+
+/** 修正提案の、直す文と入れる文の長さの上限 */
+export const SUGGESTION_TEXT_MAX_LENGTH = 1000;
+
+/**
+ * 修正提案の、直す文か入れる文にできるか。改行をまたぐと引用やリストの印まで替わり、見える字がないと書き手が読んで決められない。
+ * 契約の登録の入力と同じ決まり（apps/api の copied-rules.test.ts で突き合わせる）
+ */
+export const isSuggestedText = (text: string): boolean =>
+  text.length <= SUGGESTION_TEXT_MAX_LENGTH &&
+  !/[\r\n]/.test(text) &&
+  /[^\s\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u.test(text);
+
+/** 文字の向きを変える文字や印があるか。読んだとおりとは違う文を、確かめたつもりで入れさせない。契約と同じ決まり */
+export const hasDirectionMarks = (text: string): boolean =>
+  /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/.test(text);
 
 /** 案を預からない、直す文の理由 */
 export type PlaceRefusal =
@@ -168,26 +212,31 @@ export function locate(
 }
 
 /**
- * 本文の section の中の段落に 1 か所だけある original（重なった一致も 2 か所と数える）の、指し方と、いまの位置。
+ * 本文の scope の中の段落に 1 か所だけある original（重なった一致も 2 か所と数える）の、指し方と、いまの位置。
+ * scope は段落の途中から途中まででもよく、端で切れた文はないものとして扱う（選んだ範囲の外を直さないため）。
  * 下書きに入れるときと同じ見分け方（locate）で 1 つに決まらないものは、預かっても入れられないので断る
  */
 export function targetOf(
   parsed: ParsedBody,
-  section: BodyRange,
+  scope: BodyRange,
   original: string,
 ): { target: TextTarget; at: number } | PlaceRefusal {
   const { body, blocks } = parsed;
   let target: TextTarget | undefined;
   for (const { heading, range } of blocks) {
-    if (range.start < section.start || range.start >= section.end) continue;
-    const paragraph = body.slice(range.start, range.end);
-    const start = paragraph.indexOf(original);
-    if (start < 0) continue;
-    if (target !== undefined || paragraph.includes(original, start + 1)) return 'text_not_unique';
-    target = { heading, paragraph, start };
+    const from = Math.max(range.start, scope.start);
+    const inside = body.slice(from, Math.max(from, Math.min(range.end, scope.end)));
+    const found = inside.indexOf(original);
+    if (found < 0) continue;
+    if (target !== undefined || inside.includes(original, found + 1)) return 'text_not_unique';
+    target = {
+      heading,
+      paragraph: body.slice(range.start, range.end),
+      start: from - range.start + found,
+    };
   }
   if (target === undefined) {
-    const written = body.slice(section.start, section.end).includes(original);
+    const written = body.slice(scope.start, scope.end).includes(original);
     return written ? 'original_not_plain' : 'text_not_found';
   }
   return confirmed(parsed, target, original);

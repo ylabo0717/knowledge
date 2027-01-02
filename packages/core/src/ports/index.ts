@@ -83,6 +83,7 @@ import type {
   WaitingOperationRequest,
 } from '../domain/operation-request.js';
 import type { NoteRelation } from '../domain/relation.js';
+import type { Review, ReviewState } from '../domain/review.js';
 import type {
   DiffStats,
   FeedKind,
@@ -1653,7 +1654,8 @@ export type NewSuggestion = Pick<
 > & {
   sender:
     | (Extract<SuggestionSender, { kind: 'token' }> & { baseVersion: number })
-    | (Extract<SuggestionSender, { kind: 'reader' }> & { revision: number });
+    | (Extract<SuggestionSender, { kind: 'reader' }> & { revision: number })
+    | (Extract<SuggestionSender, { kind: 'review' }> & { baseVersion: number });
 };
 
 /** 修正提案を足すかを決めるための、そのノートにもうある案 */
@@ -1695,7 +1697,7 @@ export interface SuggestionRepository {
   findStatuses(ids: string[]): Promise<Pick<Suggestion, 'id' | 'status'>[]>;
   /** ノートの開いている案を、足した順にすべて返す。sender を渡すと、その側が出したものだけ */
   listOpen(noteId: string, sender: SuggestionSender | null): Promise<Suggestion[]>;
-  /** listOpen のうちの、本文の修正の数 */
+  /** listOpen のうちの、本文の案（修正と指摘）の数 */
   countOpenTexts(noteId: string, sender: SuggestionSender | null): Promise<number>;
   /** ノートの閉じた案を、閉じた日時の新しい順（同じなら ID の大きい順）に limit 件まで返す。sender は listOpen と同じ */
   listClosed(noteId: string, sender: SuggestionSender | null, limit: number): Promise<Suggestion[]>;
@@ -1710,6 +1712,74 @@ export interface SuggestionClosing {
   reply: string | null;
   by: string;
   at: Date;
+}
+
+/* ---------- レビューの依頼 ---------- */
+
+/** 新しい依頼。body は、頼んだときの下書きの本文の写し */
+export type NewReview = Omit<Review, 'noteId' | 'state'> & { body: string };
+
+/** 秘密の値で見つけた依頼 */
+export interface GrantedReview {
+  review: Review;
+  /** 頼んだときの本文の写し。running でなければ null */
+  body: string | null;
+  /** 頼んだ人が無効になっている */
+  requesterDisabled: boolean;
+}
+
+/** 依頼を終えるときに、ロックした行で読んだもの */
+export interface LockedReview {
+  note: NoteForSuggestion | null;
+  review: Review | null;
+  /** 預けようとしている案の順に、中身が同じ、もうある案 */
+  same: Suggestion[][];
+  /** 開いている案のすべて。出した側は問わない */
+  open: Suggestion[];
+}
+
+/** 依頼の終え方と、一緒に預ける案 */
+export interface ReviewFinish {
+  state: Extract<ReviewState, { kind: 'done' | 'failed' }>;
+  suggestions: (NewSuggestion & Pick<Suggestion, 'content'>)[];
+}
+
+/**
+ * 編集画面から頼んだレビュー。ID の形が正しくなければ、ない依頼として扱う。本文の写しは running の間だけ持ち、ほかの状態にするのと同じ更新で消す。
+ * 秘密の値は、そのハッシュだけを保存する
+ */
+export interface ReviewRepository {
+  /**
+   * ノートの行をロックし、そのノート（なければ null）を渡して decide に決めさせる。NewReview なら、同じ人がこのノートで頼んで running のままの依頼を
+   * 取り消してから足し、依頼と秘密の値（一度だけ渡す）を返す。ほかなら何も書かずにそれを返す
+   */
+  start<R extends { kind: string }>(
+    noteId: string,
+    decide: (note: NoteForSuggestion | null) => NewReview | R,
+  ): Promise<{ review: Review; secret: string } | R>;
+  /** requesterId がこのノートで頼んだ、いちばん新しい依頼 */
+  findLatest(noteId: string, requesterId: string): Promise<Review | null>;
+  /** requesterId がこのノートで頼んだ依頼を、running で期限が切れていなければ取り消す。取り消せたかによらず、いまの依頼を返す。なければ null */
+  cancel(noteId: string, requesterId: string, id: string, at: Date): Promise<Review | null>;
+  /** 秘密の値（Bearer に付いてきた文字列）で探す。終わった依頼と、期限の切れた依頼も返す（使えるかは中核が決める） */
+  findBySecret(secret: string): Promise<GrantedReview | null>;
+  /**
+   * ノートの行、依頼の行の順にロックし、読んだもの（same は contents の順）を渡して decide に決めさせる。
+   * ReviewFinish なら、案を足して依頼を終え、その依頼を返す。ほかなら何も書かずにそれを返す。
+   * 終えるのは running の依頼だけにする（decide が確かめる）
+   */
+  finish<R extends { kind: string }>(
+    review: Pick<Review, 'id' | 'noteId'>,
+    contents: readonly SuggestionContent[],
+    decide: (locked: LockedReview) => ReviewFinish | R,
+  ): Promise<Review | R>;
+  /**
+   * 期限が切れて REVIEW_KEEP_EXPIRED_MS たった、running のままの依頼を、本文の写しと秘密の値ごと消し、その数を返す。同じ人がそのノートで前に頼んだものも消す
+   * （残すと、findLatest が前の依頼の結果を、いちばん新しいものとして返す）
+   */
+  deleteExpired(now: Date): Promise<number>;
+  /** noteId の依頼をすべて消す（ノートを完全に消したとき）。なければ何もしない */
+  removeAll(noteId: string): Promise<void>;
 }
 
 /* ---------- 使い方 ---------- */

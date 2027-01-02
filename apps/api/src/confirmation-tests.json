@@ -33,6 +33,12 @@
     "file": "suggestions.test.ts",
     "titles": ["読んだあとに新しい版が公開されていれば、送らずに 409 で、いまの版の番号を返す"]
   },
+  "POST /notes/{id}/reviews": {
+    "file": "reviews.test.ts",
+    "titles": [
+      "頼む前に下書きが変わっていたら、頼まずに 409 で、いまの下書きを添える。version がなければ 428"
+    ]
+  },
   "DELETE /notes/{id}": {
     "file": "notes.test.ts",
     "titles": [

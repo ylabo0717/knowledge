@@ -144,6 +144,7 @@ function setup(
   const likesRemoved: string[] = [];
   const commentsRemoved: string[] = [];
   const suggestionsRemoved: string[] = [];
+  const reviewsRemoved: string[] = [];
   const bookmarksRemoved: string[] = [];
   const mutesRemoved: string[] = [];
   const viewsRemoved: string[] = [];
@@ -301,6 +302,11 @@ function setup(
       suggestionsRemoved.push(noteId);
     },
   };
+  const reviews = {
+    removeAll: async (noteId: string) => {
+      reviewsRemoved.push(noteId);
+    },
+  };
   const bookmarks: BookmarkRepository = {
     add: unused,
     remove: unused,
@@ -376,6 +382,7 @@ function setup(
       },
       comments,
       suggestions,
+      reviews,
       views,
       linkCards: {
         replaceNote: async (
@@ -404,6 +411,7 @@ function setup(
     likesRemoved,
     commentsRemoved,
     suggestionsRemoved,
+    reviewsRemoved,
     bookmarksRemoved,
     mutesRemoved,
     viewsRemoved,
@@ -499,12 +507,13 @@ describe('deliverEvents', () => {
     expect(s.added).toEqual([]);
   });
 
-  it('完全削除のイベントを受けて、そのノートのいいね・コメント・修正提案・ブックマーク・ミュート・閲覧の記録・リンクのカードを消す。索引とフィードは変えない（索引はゴミ箱に移したときに外している）', async () => {
+  it('完全削除のイベントを受けて、そのノートのいいね・コメント・修正提案・レビューの依頼・ブックマーク・ミュート・閲覧の記録・リンクのカードを消す。索引とフィードは変えない（索引はゴミ箱に移したときに外している）', async () => {
     const s = setup([], [{ type: 'note.purged', noteId: 'n-purged' }]);
     expect(await deliverEvents(s.deps)).toEqual({ delivered: 1, failed: [] });
     expect(s.likesRemoved).toEqual(['n-purged']);
     expect(s.commentsRemoved).toEqual(['n-purged']);
     expect(s.suggestionsRemoved).toEqual(['n-purged']);
+    expect(s.reviewsRemoved).toEqual(['n-purged']);
     expect(s.bookmarksRemoved).toEqual(['n-purged']);
     expect(s.mutesRemoved).toEqual(['n-purged']);
     expect(s.viewsRemoved).toEqual(['n-purged']);

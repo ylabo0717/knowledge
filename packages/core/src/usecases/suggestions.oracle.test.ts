@@ -1,17 +1,18 @@
 import { differs, oracleProperty, pass } from '@tanstack/oracles';
 import type { Note, NoteDraft, SessionViewer, TokenViewer, Visibility } from '../domain/note.js';
 import {
-  type BodyText,
   OPEN_READER_SUGGESTIONS_MAX,
   OPEN_SUGGESTIONS_MAX,
-  type ShownPart,
+  type RemarkSuggestion,
+  type ReviewAgent,
   type Suggestion,
+  type SuggestionContent,
   type SuggestionSender,
   type SuggestionStatus,
-  type TextBlock,
   type TextSuggestion,
 } from '../domain/suggestion.js';
 import type { NoteForUpdate, NoteRepository, SuggestionRepository } from '../ports/index.js';
+import { textOf } from '../verification/line-body.js';
 import { updateNote } from './notes.js';
 import {
   type ApplySuggestionResult,
@@ -56,22 +57,6 @@ const START = `# 手順\n\n${TARGET}\n\n# 補足\n\n${OTHER}\n\n\`コード\``;
 /** これが入った本文は、変換しきれないことにする */
 const COMPLEX = '複雑';
 
-/** 見出し・段落・コードだけの本文の読み取り。番号と、コードは文字として扱わない（本物は packages/adapters の例で確かめる） */
-function textOf(body: string): BodyText {
-  const blocks: TextBlock[] = [];
-  const shown: ShownPart[] = [];
-  let heading: string | null = null;
-  let start = 0;
-  for (const line of body.split('\n')) {
-    const range = { start, end: start + line.length };
-    start = range.end + 1;
-    const plain = /[`#]/.test(line) ? [] : [range];
-    if (line.startsWith('# ')) heading = line.slice(2);
-    else if (line !== '') blocks.push({ heading, range, plain });
-    shown.push(plain[0] ?? line.replace(/^# |`/g, ''));
-  }
-  return { blocks, shown };
-}
 const headingsIn = (body: string) =>
   [...body.matchAll(/^# (.*)$/gm)].map(({ 1: text = '', index: offset }) => ({
     depth: 1,
@@ -84,7 +69,20 @@ const fromToken = (tokenId: string, baseVersion = 0) =>
   ({ kind: 'token', userId: 'u-1', tokenId, tokenName: 'AI', baseVersion }) as const;
 const fromReader = (userId: string, revision = 1) =>
   ({ kind: 'reader', userId, displayName: '読者', revision }) as const;
-/** 案を出したトークン。読者が送った案なら null */
+const fromReview = (userId: string, agent: ReviewAgent = 'claude_code') =>
+  ({ kind: 'review', userId, agent, baseVersion: 5 }) as const;
+/** 案を出した側を見分けるもの */
+function senderOf({ origin }: Suggestion): SuggestionSender {
+  switch (origin.kind) {
+    case 'token':
+      return { kind: 'token', tokenId: origin.tokenId };
+    case 'reader':
+      return { kind: 'reader', userId: origin.userId };
+    case 'review':
+      return { kind: 'review', userId: origin.userId, agent: origin.agent };
+  }
+}
+/** 案を出したトークン。トークンが出していなければ null */
 const tokenOf = ({ origin }: Suggestion) => (origin.kind === 'token' ? origin.tokenId : null);
 
 type TextRow = Suggestion & { content: TextSuggestion };
@@ -121,7 +119,7 @@ function world(
     published?: { number: number; body: string };
     acceptsComments?: boolean;
   } = {},
-  suggestions: TextRow[] = [],
+  suggestions: Suggestion[] = [],
   renders = true,
 ) {
   let count = 0;
@@ -171,10 +169,7 @@ function world(
     suggestions.filter(
       (s) =>
         (s.status === 'open') === open &&
-        (sender === null ||
-          (sender.kind === 'token'
-            ? tokenOf(s) === sender.tokenId
-            : s.origin.kind === 'reader' && s.origin.userId === sender.userId)),
+        (sender === null || JSON.stringify(senderOf(s)) === JSON.stringify(sender)),
     );
   const notes: Pick<NoteRepository, 'findById' | 'findDraft' | 'update'> = {
     findById: (id) =>
@@ -225,7 +220,9 @@ function world(
       const origin =
         sender.kind === 'token'
           ? { ...fromToken(sender.tokenId), baseVersion: sender.baseVersion }
-          : { ...fromReader(sender.userId), revision: sender.revision };
+          : sender.kind === 'reader'
+            ? { ...fromReader(sender.userId), revision: sender.revision }
+            : sender;
       const open = {
         status: 'open',
         closedBy: null,
@@ -285,6 +282,10 @@ const input = (over: Partial<NewSuggestionInput> = {}): NewSuggestionInput => ({
   evidence: null,
   ...over,
 });
+
+/** 本文の修正の、指す所と替える文。ほかの案なら null */
+const textOnly = ({ kind: _, ...content }: SuggestionContent) =>
+  'target' in content ? content : null;
 
 /* ---------- だれが何をできるか ---------- */
 
@@ -450,6 +451,127 @@ oracleProperty({
   ],
 });
 
+/* ---------- 編集画面から頼んだレビューの案 ---------- */
+
+const REVIEWED = {
+  修正: suggested().content,
+  指摘: { kind: 'remark', original: 'これをを使う', replacement: null } satisfies RemarkSuggestion,
+} as const;
+const REVIEW_VIEWERS = {
+  頼んだ人: coEditor,
+  持ち主: owner,
+  読める人: session('u-4'),
+  頼んだ人のトークン: token('u-2', 't-1'),
+} as const;
+const REVIEW_ACTIONS = ['一覧', '件数', '反映', '見送り', '別の形で直した'] as const;
+interface ReviewedCase {
+  who: keyof typeof REVIEW_VIEWERS;
+  action: (typeof REVIEW_ACTIONS)[number] | '取り下げ';
+  content: keyof typeof REVIEWED;
+  visibility: Visibility;
+}
+
+oracleProperty({
+  id: 'suggestion-from-review',
+  owns: [
+    'src/usecases/suggestions.ts#listSuggestions',
+    'src/usecases/suggestions.ts#applied',
+    'src/usecases/suggestions.ts#isShown',
+    'src/usecases/suggestions.ts#mayApply',
+    'src/usecases/suggestions.ts#countOpenTextSuggestions',
+  ],
+  law: {
+    statement:
+      '編集画面から頼んだレビューの案は、頼んだ本人も、ほかの書き手も決められ、非公開のノートでも下書きに入れられる。トークンには、頼んだ人のものでも見せない。指摘は下書きに入れられず、見送るか対応済みにだけでき、いまの下書きと照らした状態を持たない。',
+    authority: 'issue #503（返ってきた案を 1 件ずつ選ぶ）',
+    limits: '本文の照らし方は suggestion-target と suggestion-order で確かめる。',
+  },
+  histories: (Object.keys(REVIEW_VIEWERS) as ReviewedCase['who'][]).flatMap((who) =>
+    (REVIEW_VIEWERS[who].kind === 'token'
+      ? (['一覧', '件数', '取り下げ'] as const)
+      : REVIEW_ACTIONS
+    ).flatMap((action) =>
+      (['修正', '指摘'] as const).flatMap((content) =>
+        (['public', 'private'] as const).map(
+          (visibility): ReviewedCase => ({ who, action, content, visibility }),
+        ),
+      ),
+    ),
+  ),
+  label: ({ who, action, content, visibility }) => `${who}が${content}を${action} ${visibility}`,
+  model: ({ who, action, content }) => {
+    const before = { status: 'open', body: START };
+    const mine = who === '頼んだ人' || who === '持ち主';
+    if (who === '頼んだ人のトークン') {
+      const answer = { 一覧: [], 件数: 0 }[action as '一覧' | '件数'] ?? 'not_found';
+      return { ...before, answer };
+    }
+    // 件数は、下書きを読めることを確かめた人だけが呼ぶ
+    if (action === '件数') return { ...before, answer: 1 };
+    if (!mine) return { ...before, answer: action === '一覧' ? null : 'not_found' };
+    const fix = content === '修正';
+    switch (action) {
+      case '一覧':
+        return {
+          ...before,
+          answer: [
+            {
+              id: 's-1',
+              own: false,
+              state: fix ? 'ready' : null,
+              at: fix ? START.indexOf('をを') : null,
+              relation: null,
+            },
+          ],
+        };
+      case '反映':
+        return fix
+          ? { status: 'applied', body: START.replace('をを', 'を'), answer: 'applied' }
+          : { ...before, answer: 'original_not_plain' };
+      case '見送り':
+        return { ...before, status: 'declined', answer: 'closed' };
+      default:
+        return { ...before, status: 'handled', answer: 'closed' };
+    }
+  },
+  driver: async ({ who, action, content, visibility }, observe) => {
+    const viewer = REVIEW_VIEWERS[who];
+    const { deps, current, suggestions } = world({ visibility }, [
+      { ...suggested(), content: REVIEWED[content], origin: fromReview('u-2') },
+    ]);
+    const run = async () => {
+      if (action === '一覧') {
+        const list = await listSuggestions(deps, viewer, NOTE, { withClosed: true });
+        return (
+          list?.suggestions.map(({ suggestion: { id }, ...shown }) => ({ id, ...shown })) ?? null
+        );
+      }
+      if (action === '件数') return countOpenTextSuggestions(deps, viewer, NOTE);
+      if (viewer.kind === 'token')
+        return (await withdrawSuggestion(deps, viewer, NOTE, 's-1')).kind;
+      if (action === '反映') return (await applySuggestion(deps, viewer, NOTE, 's-1', 5)).kind;
+      const outcome = action === '見送り' ? 'declined' : 'handled';
+      return (await closeSuggestion(deps, viewer, NOTE, 's-1', { outcome, reply: null })).kind;
+    };
+    try {
+      const answer = await run();
+      observe('結果', { status: suggestions[0]?.status, body: current.body, answer });
+    } catch (error) {
+      observe('結果', String(error));
+    }
+  },
+  check: (_, trace, model) => differs('結果', '書き手だけが決める', trace[0]?.value, model) ?? pass,
+  calibrations: [
+    {
+      name: '頼んだ人のトークンに見せる',
+      history: { enumerated: '頼んだ人のトークンが修正を件数 public' },
+      law: '書き手だけが決める',
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { ...(o.value as object), answer: 1 } })),
+    },
+  ],
+});
+
 /* ---------- 起こりうる順番 ---------- */
 
 const EDITS = {
@@ -574,7 +696,7 @@ oracleProperty({
   owns: [
     'src/usecases/suggestions.ts#applySuggestion',
     'src/usecases/suggestions.ts#applied',
-    'src/usecases/suggestions.ts#replaced',
+    'src/usecases/suggestion-drafting.ts#replaced',
     'src/usecases/suggestions.ts#openSuggestion',
     'src/usecases/suggestions.ts#closeSuggestion',
     'src/usecases/suggestions.ts#withdrawSuggestion',
@@ -859,8 +981,9 @@ interface Creation {
   version: (typeof VERSIONS)[number];
   renders: boolean;
   existing: Existing | null;
-  /** ほかに開いている案の数 */
+  /** ほかに開いている案の数と、それを出した側 */
   open: number;
+  from?: 'review' | 'reader';
 }
 const creation: Creation = {
   place: '本文に1つの文',
@@ -881,12 +1004,12 @@ oracleProperty({
   id: 'create-suggestion',
   owns: [
     'src/usecases/suggestions.ts#createSuggestion',
-    'src/usecases/suggestions.ts#replaced',
-    'src/usecases/suggestions.ts#parse',
+    'src/usecases/suggestion-drafting.ts#replaced',
+    'src/usecases/suggestion-drafting.ts#parse',
   ],
   law: {
     statement:
-      '修正提案を預かるのは、読んだ版がいまの下書きで、直す文が選んだ節の段落に 1 か所だけ文字としてあり、入れる文も文字のままのときだけ。同じトークンの同じ案が取り下げのほかで残っていれば、数の上限に達していても新しく作らずにそれを返す。開いている案は 1 つのノートに 100 件まで。どの場合も下書きは変えない。',
+      '修正提案を預かるのは、読んだ版がいまの下書きで、直す文が選んだ節の段落に 1 か所だけ文字としてあり、入れる文も文字のままのときだけ。同じトークンの同じ案が取り下げのほかで残っていれば、数の上限に達していても新しく作らずにそれを返す。開いている案は 1 つのノートに、編集画面から頼んだレビューの案と合わせて 100 件までで、読者の案は数えない。どの場合も下書きは変えない。',
     authority: 'issue #207 の「提案の登録」',
     limits:
       '段落と文字の見分け方は suggestion-target と packages/markdown の text-blocks で確かめる。',
@@ -902,10 +1025,15 @@ oracleProperty({
         (open): Creation => ({ ...creation, existing, open }),
       ),
     ),
+    ...(['review', 'reader'] as const).flatMap((from) =>
+      [OPEN_SUGGESTIONS_MAX - 1, OPEN_SUGGESTIONS_MAX].map(
+        (open): Creation => ({ ...creation, open, from }),
+      ),
+    ),
   ],
-  label: ({ place, version, renders, existing, open }) =>
-    `${place} 版:${version}${renders ? '' : ' 変換できない'}${existing ? ` ${existing.same ? '同じ' : '別の'}案が${existing.tokenId}の${existing.status}` : ''} ほかに${open}件`,
-  model: ({ place, version, renders, existing, open }) => {
+  label: ({ place, version, renders, existing, open, from }) =>
+    `${place} 版:${version}${renders ? '' : ' 変換できない'}${existing ? ` ${existing.same ? '同じ' : '別の'}案が${existing.tokenId}の${existing.status}` : ''} ほかに${from ? `${from}の` : ''}${open}件`,
+  model: ({ place, version, renders, existing, open, from }) => {
     const { answer, input: given = {} } = placeOf(place);
     const refused = (kind: string) => ({ kind, id: null, added: null });
     if (version === '前') return refused('conflict');
@@ -916,7 +1044,7 @@ oracleProperty({
     if (existing?.same && existing.tokenId === 't-1' && existing.status !== 'withdrawn') {
       return { kind: 'saved', id: 's-1', added: null };
     }
-    const waiting = open + Number(existing?.status === 'open');
+    const waiting = (from === 'reader' ? 0 : open) + Number(existing?.status === 'open');
     if (waiting >= OPEN_SUGGESTIONS_MAX) return refused('too_many');
     const { original = 'をを', replacement = 'を', heading } = given;
     return {
@@ -939,7 +1067,13 @@ oracleProperty({
       },
     };
   },
-  driver: async ({ place, version, renders, existing, open }, observe) => {
+  driver: async ({ place, version, renders, existing, open, from }, observe) => {
+    const origin =
+      from === 'review'
+        ? fromReview('u-2', 'codex')
+        : from === 'reader'
+          ? fromReader('u-4')
+          : fromToken('t-1');
     const same = suggested().content;
     const rows = [
       ...(existing === null
@@ -956,7 +1090,7 @@ oracleProperty({
             }),
           ]),
       ...Array.from({ length: open }, (_, i) =>
-        suggested({ id: `o-${i}`, content: { ...same, replacement: `${i}` } }),
+        suggested({ id: `o-${i}`, origin, content: { ...same, replacement: `${i}` } }),
       ),
     ];
     const before = rows.length;
@@ -978,9 +1112,7 @@ oracleProperty({
         input({ ...about, ...placeOf(place).input }),
       );
       const added = suggestions.slice(before).map(({ content, origin, ...s }) => ({
-        original: content.original,
-        replacement: content.replacement,
-        target: content.target,
+        ...textOnly(content),
         reason: s.reason,
         category: s.category,
         priority: s.priority,
@@ -1048,7 +1180,7 @@ oracleProperty({
   id: 'list-suggestions',
   owns: [
     'src/usecases/suggestions.ts#listSuggestions',
-    'src/usecases/suggestions.ts#parse',
+    'src/usecases/suggestion-drafting.ts#parse',
     'src/usecases/suggestions.ts#countOpenTextSuggestions',
     'src/usecases/suggestions.ts#listedFrom',
   ],
@@ -1536,6 +1668,7 @@ oracleProperty({
       ...many('m', open.mine, senders.mine),
       ...many('o', open.others, senders.other),
       ...many('t', open.tokens, senders.token),
+      ...many('r', open.tokens, fromReview('u-1')),
     ];
     const before = rows.length;
     const { deps, current, shown, suggestions, interrupt } = world(

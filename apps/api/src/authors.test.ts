@@ -19,6 +19,7 @@ import {
   MemoryNotificationRepository,
   MemoryObjectStorage,
   MemoryOperationRequestRepository,
+  MemoryReviewRepository,
   MemorySearchIndex,
   MemorySessionRepository,
   MemorySettingGroupRepository,
@@ -44,6 +45,7 @@ const now = new Date('2026-11-26T10:00:00+09:00');
 function setup() {
   const users = new MemoryUserRepository();
   const tokens = new MemoryApiTokenRepository(users);
+  const suggestions = new MemorySuggestionRepository(users, { forSuggestion: () => null });
   const app = createApp({
     notes: new MemoryNoteRepository(users),
     attachments: new MemoryAttachmentRepository(),
@@ -60,7 +62,8 @@ function setup() {
     manual: new MemoryManualRepository(),
     follows: new MemoryFollowRepository(users),
     comments: new MemoryCommentRepository(users),
-    suggestions: new MemorySuggestionRepository(users, { forSuggestion: () => null }),
+    suggestions,
+    reviews: new MemoryReviewRepository(users, { forSuggestion: () => null }, suggestions),
     notifications: new MemoryNotificationRepository(),
     views: new MemoryNoteViewRepository(),
     usage: new MemoryUsageEventRepository(),

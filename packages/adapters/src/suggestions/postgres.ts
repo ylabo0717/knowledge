@@ -32,17 +32,56 @@ const select = (db: Db | Tx, where: SQL | undefined) =>
     .where(where);
 
 function toSuggestion({
-  suggestion: { tokenId: _, readerId: _readerId, baseVersion, revision, ...suggestion },
+  suggestion: {
+    tokenId: _,
+    readerId: _readerId,
+    reviewerId,
+    reviewAgent: agent,
+    baseVersion,
+    revision,
+    ...suggestion
+  },
   token,
   reader,
 }: Awaited<ReturnType<typeof select>>[number]): Suggestion {
   if (token !== null && baseVersion !== null) {
     return { ...suggestion, origin: { kind: 'token', ...token, baseVersion } };
   }
+  if (reviewerId !== null && agent !== null && baseVersion !== null) {
+    return { ...suggestion, origin: { kind: 'review', userId: reviewerId, agent, baseVersion } };
+  }
   if (reader !== null && revision !== null) {
     return { ...suggestion, origin: { kind: 'reader', ...reader, revision } };
   }
   throw new Error(`修正提案 ${suggestion.id} を出した側がない`);
+}
+
+/** ノートにもうある、中身が同じ案。ノートの行をロックしてから読む */
+export async function findSame(
+  tx: Tx,
+  noteId: string,
+  content: SuggestionContent,
+): Promise<Suggestion[]> {
+  // 関係の案は、相手が公開し直されただけなら同じ案とみなす。本文の案にはこの場所がないので、そのまま比べる
+  const revision = sql`'{relation,target,revision}'`;
+  const sameContent = sql`${noteSuggestions.content} #- ${revision} = ${JSON.stringify(content)}::jsonb #- ${revision}`;
+  return (await select(tx, and(eq(noteSuggestions.noteId, noteId), sameContent))).map(toSuggestion);
+}
+
+/** ノートの開いている案のすべて。ノートの行をロックしてから読む */
+export async function findOpen(tx: Tx, noteId: string): Promise<Suggestion[]> {
+  const open = and(eq(noteSuggestions.noteId, noteId), eq(noteSuggestions.status, 'open'));
+  return (await select(tx, open)).map(toSuggestion);
+}
+
+/** 案を 1 件足し、イベントを記録する。ノートの行をロックしてから呼ぶ */
+export async function insertSuggestion(
+  tx: Tx,
+  noteId: string,
+  { sender, ...suggestion }: NewSuggestion & Pick<Suggestion, 'content'>,
+): Promise<void> {
+  await tx.insert(noteSuggestions).values({ ...suggestion, ...senderColumns(sender), noteId });
+  await recordChange(tx, noteId, suggestion.id);
 }
 
 /** 下書きへの修正提案の保存。修正提案のモジュールが持つテーブル（note_suggestions）を読み書きし、ノートをロックして、出したトークンか人を読む */
@@ -56,26 +95,12 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
   ): Promise<Suggestion | R> {
     return this.db.transaction(async (tx) => {
       const note = isUuid(noteId) ? await lockNoteForSuggestion(tx, noteId) : null;
-      const inThisNote = eq(noteSuggestions.noteId, noteId);
-      // 関係の案は、相手が公開し直されただけなら同じ案とみなす。本文の修正にはこの場所がないので、そのまま比べる
-      const revision = sql`'{relation,target,revision}'`;
-      const sameContent = sql`${noteSuggestions.content} #- ${revision} = ${JSON.stringify(content)}::jsonb #- ${revision}`;
-      const same = note ? await select(tx, and(inThisNote, sameContent)) : [];
-      const open = note
-        ? await select(tx, and(inThisNote, eq(noteSuggestions.status, 'open')))
-        : [];
       const decided = decide(note, {
-        same: same.map(toSuggestion),
-        open: open.map(toSuggestion),
+        same: note ? await findSame(tx, noteId, content) : [],
+        open: note ? await findOpen(tx, noteId) : [],
       });
       if ('kind' in decided) return decided;
-      const { sender, ...suggestion } = decided;
-      const from =
-        sender.kind === 'token'
-          ? { tokenId: sender.tokenId, baseVersion: sender.baseVersion }
-          : { readerId: sender.userId, revision: sender.revision };
-      await tx.insert(noteSuggestions).values({ ...suggestion, ...from, noteId, content });
-      await recordChange(tx, noteId, decided.id);
+      await insertSuggestion(tx, noteId, { ...decided, content });
       return read(tx, noteId, decided.id);
     });
   }
@@ -135,7 +160,7 @@ export class PostgresSuggestionRepository implements SuggestionRepository {
       and(
         from(noteId, sender),
         eq(noteSuggestions.status, 'open'),
-        sql`${noteSuggestions.content} ->> 'kind' = 'text'`,
+        sql`${noteSuggestions.content} ->> 'kind' <> 'relation'`,
       ),
     );
   }
@@ -165,14 +190,36 @@ const inNote = (noteId: string, id: string) =>
   and(eq(noteSuggestions.id, id), eq(noteSuggestions.noteId, noteId));
 
 const from = (noteId: string, sender: SuggestionSender | null) =>
-  and(
-    eq(noteSuggestions.noteId, noteId),
-    sender === null
-      ? undefined
-      : sender.kind === 'token'
-        ? eq(noteSuggestions.tokenId, sender.tokenId)
-        : eq(noteSuggestions.readerId, sender.userId),
-  );
+  and(eq(noteSuggestions.noteId, noteId), sender === null ? undefined : sentBy(sender));
+
+function sentBy(sender: SuggestionSender): SQL | undefined {
+  switch (sender.kind) {
+    case 'token':
+      return eq(noteSuggestions.tokenId, sender.tokenId);
+    case 'reader':
+      return eq(noteSuggestions.readerId, sender.userId);
+    case 'review':
+      return and(
+        eq(noteSuggestions.reviewerId, sender.userId),
+        eq(noteSuggestions.reviewAgent, sender.agent),
+      );
+  }
+}
+
+function senderColumns(sender: NewSuggestion['sender']) {
+  switch (sender.kind) {
+    case 'token':
+      return { tokenId: sender.tokenId, baseVersion: sender.baseVersion };
+    case 'reader':
+      return { readerId: sender.userId, revision: sender.revision };
+    case 'review':
+      return {
+        reviewerId: sender.userId,
+        reviewAgent: sender.agent,
+        baseVersion: sender.baseVersion,
+      };
+  }
+}
 
 /** 書いた案を、同じトランザクションで読む */
 async function read(tx: Tx, noteId: string, id: string): Promise<Suggestion> {

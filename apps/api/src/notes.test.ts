@@ -21,6 +21,7 @@ import {
   MemoryNotificationRepository,
   MemoryObjectStorage,
   MemoryOperationRequestRepository,
+  MemoryReviewRepository,
   MemorySearchIndex,
   MemorySessionRepository,
   MemorySettingGroupRepository,
@@ -84,6 +85,7 @@ function setup() {
   /** 秘密情報を調べた本文。調べた順 */
   const scans: string[] = [];
   const rendered: string[] = [];
+  const suggestions = new MemorySuggestionRepository(users, notes);
   const app = createApp({
     notes,
     attachments: new MemoryAttachmentRepository([], users.storageCleanups),
@@ -102,7 +104,8 @@ function setup() {
     manual: new MemoryManualRepository(),
     follows: new MemoryFollowRepository(users),
     comments: new MemoryCommentRepository(users),
-    suggestions: new MemorySuggestionRepository(users, notes),
+    suggestions,
+    reviews: new MemoryReviewRepository(users, notes, suggestions),
     notifications: new MemoryNotificationRepository(),
     views: new MemoryNoteViewRepository(),
     usage: new MemoryUsageEventRepository(),

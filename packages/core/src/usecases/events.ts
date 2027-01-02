@@ -9,6 +9,7 @@ import type {
   LikeRepository,
   LinkCardRepository,
   NoteViewRepository,
+  ReviewRepository,
   SemanticIndex,
   SuggestionRepository,
 } from '../ports/index.js';
@@ -28,8 +29,8 @@ import { reindexAttachment, reindexNote, type SearchDeps } from './search.js';
 import type { Stoppable } from './stoppable.js';
 
 /**
- * イベントを配る操作が使う接続口。受け取る側（検索の索引、意味検索の埋め込みの予約、フィード、いいね、コメント、修正提案、ブックマーク、
- * ノートのミュート、閲覧の記録と集計、通知、外のサイトのリンクのカード）が使うものを含む
+ * イベントを配る操作が使う接続口。受け取る側（検索の索引、意味検索の埋め込みの予約、フィード、いいね、コメント、修正提案、
+ * 編集画面から頼んだレビュー、ブックマーク、ノートのミュート、閲覧の記録と集計、通知、外のサイトのリンクのカード）が使うものを含む
  */
 export interface EventDeps extends SearchDeps, FeedDeps, NotifyFirstSharedDeps {
   outbox: Pick<EventOutbox, 'deliver'>;
@@ -40,6 +41,7 @@ export interface EventDeps extends SearchDeps, FeedDeps, NotifyFirstSharedDeps {
   follows: Pick<FollowRepository, 'removeNote' | 'findAudience'>;
   comments: CommentRepository;
   suggestions: Pick<SuggestionRepository, 'removeAll' | 'find'>;
+  reviews: Pick<ReviewRepository, 'removeAll'>;
   views: NoteViewRepository;
   /** 外のサイトのリンクのカード。配るときは予約するだけで、相手のページはジョブ（readLinkPages）が読む */
   linkCards: Pick<LinkCardRepository, 'replaceNote'>;
@@ -107,13 +109,14 @@ async function handleEvent(deps: Omit<EventDeps, 'outbox'>, event: DomainEvent):
       return;
     case 'note.purged':
       // ノートを完全に消した。索引はゴミ箱に移したときに外し、フィードの項目は見せるときに除くので、
-      // いいね・コメント・修正提案・ブックマーク・ミュート・閲覧の記録と集計・リンクのカードを消す。意味検索の節は、予約したジョブがノートがないのを見て外す
+      // いいね・コメント・修正提案・編集画面から頼んだレビュー（本文の写しを含む）・ブックマーク・ミュート・閲覧の記録と集計・リンクのカードを消す。意味検索の節は、予約したジョブがノートがないのを見て外す
       await deps.semantic.reserve(event.noteId, deps.clock.now());
       await deps.likes.removeAll(event.noteId);
       await deps.bookmarks.removeAll(event.noteId);
       await deps.follows.removeNote(event.noteId);
       await deps.comments.removeAll(event.noteId);
       await deps.suggestions.removeAll(event.noteId);
+      await deps.reviews.removeAll(event.noteId);
       await deps.views.removeAll(event.noteId);
       await reserveLinkCards(deps, event.noteId, 'note');
       return;

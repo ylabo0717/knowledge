@@ -15,9 +15,9 @@ import type { MemoryNoteRepository } from '../notes/memory.js';
 import type { MemoryUserRepository, SuggestionRow } from '../users/memory.js';
 import { changeOf } from './apply-memory.js';
 
-/** 関係の案から、出した側が読んだ相手の版を除いたもの。本文の修正はそのまま */
+/** 関係の案から、出した側が読んだ相手の版を除いたもの。本文の案はそのまま */
 const withoutRevision = (content: SuggestionContent) =>
-  content.kind === 'text'
+  content.kind !== 'relation'
     ? content
     : {
         ...content,
@@ -42,16 +42,33 @@ export class MemorySuggestionRepository implements SuggestionRepository {
     content: SuggestionContent,
     decide: (note: NoteForSuggestion | null, existing: ExistingSuggestions) => NewSuggestion | R,
   ): Promise<Suggestion | R> {
-    const all = this.from(noteId, null);
     const decided = decide(this.notes.forSuggestion(noteId), {
-      same: all.filter((suggestion) =>
-        isDeepStrictEqual(withoutRevision(suggestion.content), withoutRevision(content)),
-      ),
-      open: all.filter(({ status }) => status === 'open'),
+      same: this.findSame(noteId, content),
+      open: this.findOpen(noteId),
     });
     if ('kind' in decided) return decided;
+    return this.insert(noteId, { ...decided, content });
+  }
+
+  /** ノートにもうある、中身が同じ案。レビューの結果を預ける MemoryReviewRepository も使う */
+  findSame(noteId: string, content: SuggestionContent): Suggestion[] {
+    return this.from(noteId, null).filter((suggestion) =>
+      isDeepStrictEqual(withoutRevision(suggestion.content), withoutRevision(content)),
+    );
+  }
+
+  /** ノートの開いている案のすべて */
+  findOpen(noteId: string): Suggestion[] {
+    return this.from(noteId, null).filter(({ status }) => status === 'open');
+  }
+
+  /** 案を 1 件足し、イベントを記録する */
+  insert(
+    noteId: string,
+    { content, ...suggestion }: NewSuggestion & Pick<Suggestion, 'content'>,
+  ): Suggestion {
     const row: SuggestionRow = {
-      ...decided,
+      ...suggestion,
       noteId,
       content: structuredClone(content),
       status: 'open',
@@ -100,8 +117,9 @@ export class MemorySuggestionRepository implements SuggestionRepository {
   }
 
   async countOpenTexts(noteId: string, sender: SuggestionSender | null): Promise<number> {
-    return (await this.listOpen(noteId, sender)).filter(({ content }) => content.kind === 'text')
-      .length;
+    return (await this.listOpen(noteId, sender)).filter(
+      ({ content }) => content.kind !== 'relation',
+    ).length;
   }
 
   async listOpen(noteId: string, sender: SuggestionSender | null): Promise<Suggestion[]> {
@@ -146,6 +164,7 @@ export class MemorySuggestionRepository implements SuggestionRepository {
   }
 
   private originOf(sender: SuggestionRow['sender']): Suggestion['origin'] {
+    if (sender.kind === 'review') return sender;
     if (sender.kind === 'reader') {
       const reader = this.users.owner(sender.userId);
       if (reader === null) throw new Error(`修正提案を送った人 ${sender.userId} がいない`);

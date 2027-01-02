@@ -193,6 +193,51 @@ oracleProperty({
   ],
 });
 
+/** 選んだ範囲で探す本文。見出しと最後の段落は、同じ字を持つ */
+const scoped = bodyOf(['いい', '# あ', 'あいい*う*あ', '```\nう', 'あ']);
+oracleProperty({
+  id: 'suggestion-scope',
+  owns: ['src/domain/suggestion.ts#targetOf'],
+  law: {
+    statement:
+      '段落の途中から途中までの範囲でも、範囲にすっかり入っている文だけを探す。範囲の外の同じ文と、範囲の端で切れた文は、あっても数えず、指しもしない。',
+    authority: 'issue #503（選んだ範囲の外を直さない）',
+    limits: '3 つの段落と見出しとコードのある本文 1 つの、すべての範囲。',
+  },
+  histories: [...scoped].flatMap((_, start) =>
+    [...scoped.slice(start), ''].flatMap((_, length) =>
+      ['い', 'いい', 'う', 'あ'].map((original) => ({ start, end: start + length, original })),
+    ),
+  ),
+  label: ({ start, end, original }) => `${start}〜${end} の ${original}`,
+  model: ({ start, end, original }) => {
+    const inside = startsIn(scoped, original).filter(
+      (at) => start <= at && at + original.length <= end,
+    );
+    const blocks = parsed(scoped).blocks;
+    const places = inside.filter((at) =>
+      blocks.some(({ range }) => range.start <= at && at < range.end),
+    );
+    const [at, another] = places;
+    if (another !== undefined) return 'text_not_unique';
+    if (at === undefined) return inside.length > 0 ? 'original_not_plain' : 'text_not_found';
+    return original === 'う' ? 'original_not_plain' : at;
+  },
+  driver: ({ original, ...scope }, observe) => {
+    const place = targetOf(parsed(scoped), scope, original);
+    observe('位置', typeof place === 'object' ? place.at : place);
+  },
+  check: (_, trace, expected) => differs('位置', '範囲の中だけ', trace[0]?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: '範囲の外の文を直す',
+      history: { enumerated: '1〜2 の いい' },
+      law: '範囲の中だけ',
+      corrupt: () => [{ checkpoint: '位置', value: 0 }],
+    },
+  ],
+});
+
 oracleProperty({
   id: 'suggestion-paragraph-length',
   owns: ['src/domain/suggestion.ts#targetOf', 'src/domain/suggestion.ts#targetOfRead'],

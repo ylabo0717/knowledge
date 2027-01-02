@@ -30,6 +30,8 @@ import { describeOperationRequestRepository } from './operation-requests/contrac
 import { MemoryOperationRequestRepository } from './operation-requests/memory.js';
 import { describeEventOutbox } from './outbox/contract.js';
 import { MemoryEventOutbox } from './outbox/memory.js';
+import { describeReviewRepository } from './reviews/contract.js';
+import { MemoryReviewRepository } from './reviews/memory.js';
 import { describeSearchIndex } from './search/contract.js';
 import { MemorySearchIndex } from './search/memory.js';
 import { describeSemanticIndex } from './search/semantic-contract.js';
@@ -191,6 +193,23 @@ describeSuggestionRepository('memory', async () => {
       const secret = `secret-${userId}`;
       const token = { userId, secret, scopes: [], expiresAt: null, revokedAt: null, name };
       return { userId, tokenId: tokens.insert(token) };
+    },
+  };
+});
+
+describeReviewRepository('memory', async () => {
+  const users = new MemoryUserRepository();
+  const notes = new MemoryNoteRepository(users);
+  const suggestions = new MemorySuggestionRepository(users, notes, notes.events);
+  return {
+    repository: new MemoryReviewRepository(users, notes, suggestions),
+    suggestions,
+    notes,
+    outbox: new MemoryEventOutbox(notes.events),
+    insertUser: async () => users.insert({ handle: handle() }),
+    disable: async (id) => {
+      const audit = { actorId: null, targetId: id, detail: null, at: new Date('2027-01-01') };
+      await users.setDisabled(id, true, { ...audit, action: 'user.disabled' });
     },
   };
 });

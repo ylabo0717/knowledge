@@ -306,6 +306,43 @@ export function describeSuggestionRepository(
       ]);
     });
 
+    it('編集画面から頼んだレビューの指摘を、頼んだ人と AI の名前と一緒に返し、同じ人のほかの案と分けて絞れ、本文の案として数える', async () => {
+      const { repository, token, noteId, suggestion, add } = await setup();
+      const claude = { kind: 'review', userId: token.userId, agent: 'claude_code' } as const;
+      const codex = { ...claude, agent: 'codex' } as const;
+      const remark: SuggestionContent = {
+        kind: 'remark',
+        original: '1 行目\n2 行目🍣',
+        replacement: null,
+      };
+      const reviewed = async (sender: NewSuggestion['sender'], content = remark) => {
+        const saved = await repository.create<{ kind: string }>(noteId, content, () =>
+          suggestion({ sender }),
+        );
+        if ('kind' in saved) throw new Error('指摘を足せない');
+        return saved;
+      };
+      const first = await reviewed({ ...claude, baseVersion: 3 });
+      expect(first).toMatchObject({ content: remark, origin: { ...claude, baseVersion: 3 } });
+      expect(await repository.find(noteId, first.id)).toEqual(first);
+      const whole = { kind: 'remark', original: null, replacement: '' } as const;
+      const second = await reviewed({ ...codex, baseVersion: 3 }, whole);
+      expect(second.content).toEqual(whole);
+      await add('を');
+      expect(await repository.listOpen(noteId, claude)).toEqual([first]);
+      expect(await repository.listOpen(noteId, codex)).toEqual([second]);
+      expect(await repository.listOpen(noteId, { kind: 'reader', userId: token.userId })).toEqual(
+        [],
+      );
+      expect(await repository.countOpenTexts(noteId, null)).toBe(3);
+      let same: string[] = [];
+      await repository.create(noteId, remark, (_, existing) => {
+        same = existing.same.map(({ id }) => id);
+        return { kind: 'stop' };
+      });
+      expect(same).toEqual([first.id]);
+    });
+
     it('ノートの公開範囲・読める人・公開中の版・受け付けるかを渡す', async () => {
       const { repository, notes, viewer, noteId, newNote, insertToken } = await setup();
       const { userId } = await insertToken('読者');

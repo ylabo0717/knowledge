@@ -50,6 +50,7 @@ import { generateOpenApi } from './openapi.js';
 import { operationRequestsRouter } from './operation-requests.js';
 import { PROBLEM_CONTENT_TYPE, problemResponse, toProblem } from './problem.js';
 import { type RequestLogEnv, requestLog } from './request-log.js';
+import { reviewsRouter } from './reviews.js';
 import { revisionsRouter } from './revisions.js';
 import { searchRouter } from './search.js';
 import { siteGuideRouter } from './site-guide.js';
@@ -71,7 +72,7 @@ import { pickNotesRouter, recentReadersRouter, usersRouter } from './users.js';
 
 /**
  * API サーバー。画面とは独立して動き、REST（/api/v1）・添付ファイルの本体（/files）・MCP（/mcp）を提供する。
- * 業務ロジックは @knowledge/core に置き、手続きは機能ごとのファイル（notes.ts、drafts.ts、revisions.ts、attachments.ts、comments.ts、suggestions.ts、books.ts、manual.ts、site-guide.ts、tags.ts、authors.ts、search.ts、feed.ts、notifications.ts、operation-requests.ts、follows.ts、auth.ts、tokens.ts、insights.ts、unread.ts、admin.ts、usage.ts）に置く。
+ * 業務ロジックは @knowledge/core に置き、手続きは機能ごとのファイル（notes.ts、drafts.ts、revisions.ts、attachments.ts、comments.ts、suggestions.ts、reviews.ts、books.ts、manual.ts、site-guide.ts、tags.ts、authors.ts、search.ts、feed.ts、notifications.ts、operation-requests.ts、follows.ts、auth.ts、tokens.ts、insights.ts、unread.ts、admin.ts、usage.ts）に置く。
  * ここでは手続きを束ね、HTTP の共通の処理（ヘッダー・本文の上限・CSRF・エラーの形）をつなぐ。
  */
 
@@ -146,6 +147,7 @@ function createRouter(deps: AppDeps) {
     comments: commentsRouter(deps),
     suggestions: suggestionsRouter(deps),
     readerSuggestions: readerSuggestionsRouter(deps),
+    reviews: reviewsRouter(deps),
     books: booksRouter(deps),
     manual: manualRouter(deps),
     siteGuide: siteGuideRouter(deps),
