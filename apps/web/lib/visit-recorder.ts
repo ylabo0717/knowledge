@@ -73,8 +73,9 @@ function loaded(): void {
 function active(): void {
   const now = Date.now();
   if (now - activeAt > AWAY_MS) {
-    // 前に送れなかったものは、応答が届かなかっただけで記録済みかもしれない。それを送り直すだけだと、いま開いたことが残らない
-    if (canSend()) held = null;
+    // 前に送れなかったものは、応答が届かなかっただけで記録済みかもしれない。それを送り直すだけだと、いま開いたことが残らない。
+    // 一度も送っていなければ、はじめのきっかけを残す
+    if (canSend() && triedAt > Number.NEGATIVE_INFINITY) held = null;
     hold(visitFrom('direct'));
   }
   activeAt = now;

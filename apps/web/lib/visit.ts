@@ -36,6 +36,7 @@ export function visitOnLoad({
   if (next !== null && URL.canParse(next, url.origin) && isMarked(new URL(next, url.origin))) {
     return 'mail';
   }
+  // 中のリンクを新しいタブで開いたことも分かるよう、画面のリンクには noreferrer を付けない（外へは next.config.ts の Referrer-Policy が送らない）
   const from = URL.canParse(referrer) ? new URL(referrer) : null;
   if (from?.origin === url.origin) {
     // ログインの前後は、ログアウトしたあとの別の人かもしれない。印があっても、メールの URL を写した本文のリンクなので数えない

@@ -4313,7 +4313,7 @@
   "UsageOverall": {
     "growth": {
       "title": "Are more people using it, and do they keep coming back?",
-      "note": "People who read, searched, wrote, reacted to notes, and so on. Each person counts once per period",
+      "note": "Includes people who only opened this service. Each person counts once per period",
       "continuing": "Also active in the previous period",
       "returning": "Back after a break",
       "first": "New"

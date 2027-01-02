@@ -110,6 +110,15 @@ it('ログインしていなくても開ける画面から入り、アプリの�
   expect(sent()).toHaveLength(1);
 });
 
+it('ログインしていなくても開ける画面から移ったあと、操作しないまま 30 分たっても、はじめのきっかけで送る', async () => {
+  await load('/usage-records', { referrer: 'https://portal.example.com/' });
+  move('/');
+  vi.advanceTimersByTime(31 * 60_000);
+  use();
+  expect(sent()).toMatchObject([{ from: 'link' }]);
+  expect(sent()).toHaveLength(1);
+});
+
 it('送れなければ、1 分たってから使ったときか、次に読み込んだときに、同じ ID で送り直す', async () => {
   recordUsage.mockRejectedValue(new Error('通信できない'));
   await load('/');
