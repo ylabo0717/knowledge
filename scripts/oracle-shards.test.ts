@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { judgeMutant } from '../node_modules/@tanstack/oracles/oracle-gaps/classify.mjs';
 import {
+  countedCopies,
   diffShard,
   quickestFirst,
   ranIn,
@@ -171,4 +172,32 @@ it('分けて走らせた検査の、飛ばした回の記録で、走った回�
     );
   expect(judge('同じ')).toMatchObject({ outcome: 'survived', changedTests: [] });
   expect(judge('違う')).toMatchObject({ class: 'not-judged', changedTests: [keys[1]] });
+});
+
+describe('誤りを調べる手間の上限', () => {
+  const tests = ['a', 'b', 'c', 'd'];
+  const work = new Map(tests.map((key) => [key, 40]));
+  /** 検査を 1 件ずつの組にして走らせる。calls は、誤りを入れたときの検査ごとの手間 */
+  const count = (calls: number[]) =>
+    countedCopies(
+      tests.map((key, i) => ({
+        file: key,
+        unit: { tests: [], rows: [[key, { calls: calls[i] }]] },
+      })),
+      { budget: 100, work, failingLaws: new Set(), kills: () => false, rerun: () => undefined },
+    );
+
+  it('手間を増やさない誤りは、検査がいくつあっても打ち切らない', async () => {
+    expect(await count([40, 40, 40, 40])).toMatchObject({
+      overBudget: false,
+      units: { length: 4 },
+    });
+  });
+
+  it.each([
+    ['少しずつ増えた', [91, 91, 40, 40]],
+    ['ほかの検査では減った', [0, 141, 40, 40]],
+  ])('増えた手間の合計が上限を超えたら打ち切る（%s）', async (_, calls) => {
+    expect(await count(calls)).toMatchObject({ overBudget: true, units: { length: 2 } });
+  });
 });
