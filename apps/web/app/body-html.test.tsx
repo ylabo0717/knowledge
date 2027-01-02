@@ -451,6 +451,66 @@ describe('本文の中でめくる資料', () => {
   });
 });
 
+describe('幅に収まらない表・コード・数式・図', () => {
+  const AREAS =
+    '<table><thead><tr><th>品名</th><th>数量</th></tr></thead><tbody><tr><td>紙</td><td>1</td></tr></tbody></table>' +
+    '<pre><code>a</code></pre><div class="katex-display">x</div><div class="mermaid"><svg></svg></div>';
+  const areas = () => [
+    ...place.querySelectorAll<HTMLElement>('table, pre, .katex-display, .mermaid'),
+  ];
+  let scrollWidth: number;
+  beforeEach(() => {
+    scrollWidth = 900;
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(() => scrollWidth);
+    // jsdom は字の読み込みを知らせない
+    Object.defineProperty(document, 'fonts', {
+      value: { ready: Promise.resolve() },
+      configurable: true,
+    });
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'fonts');
+  });
+
+  it('Tab で止まり、名前と、続きのある側が分かる。収まるようになったら外す', async () => {
+    await show(AREAS);
+    expect(
+      areas().map((area) => [
+        area.tabIndex,
+        area.getAttribute('aria-label'),
+        area.dataset.overflow,
+      ]),
+    ).toEqual([
+      [0, '品名 数量', 'end'],
+      [0, 'コード', 'end'],
+      [0, '数式', 'end'],
+      [0, '図', 'end'],
+    ]);
+    const [table] = areas();
+    expect(
+      document.getElementById(table?.getAttribute('aria-describedby') ?? '')?.textContent,
+    ).toBe('右にスクロールできます。');
+
+    scrollWidth = 760;
+    for (const area of areas()) resized.get(area)?.();
+    expect(areas().map((area) => [area.tabIndex, area.dataset.overflow])).toEqual(
+      areas().map(() => [-1, undefined]),
+    );
+  });
+
+  it('プレビューを作り直しても、新しい表とコードに付ける', async () => {
+    await show('<p>前</p>');
+    await show(AREAS);
+    await show(`<p>書き足した</p>${AREAS}`);
+    expect(areas().map((area) => area.tabIndex)).toEqual([0, 0, 0, 0]);
+  });
+
+  it('1 つのページに同じ名前のコードがいくつあっても、読み上げの目印（ランドマーク）を増やさない', async () => {
+    await show('<pre><code>a</code></pre><pre><code>b</code></pre>');
+    expect(areas().map((area) => area.getAttribute('role'))).toEqual(['group', 'group']);
+  });
+});
+
 describe('本文の中の動画', () => {
   const player = () => {
     const found = place.querySelector('video');

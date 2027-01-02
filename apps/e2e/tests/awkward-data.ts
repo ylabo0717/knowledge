@@ -245,6 +245,8 @@ async function readableFiles(page: Page) {
 export interface Places {
   book: string;
   note: string;
+  /** 公開したあとに直して、まだ公開していないノート。読む画面に「下書きを読む」が出る */
+  changed: string;
   /** ほかの人のノート。修正提案を送ってある */
   theirs: string;
   draft: string;
@@ -278,6 +280,8 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
       published(owner, { title: `${i} ${LONG_TITLE}`, markdown: BODY, tags: [tag] }),
     ),
   );
+  const changed = others[1] ?? '';
+  await editElsewhere(owner, changed);
   const untitled = await Promise.all(
     numbers.map((i) =>
       draft(owner, { title: '', markdown: `${UNBROKEN} ${i}\n\n[[${LONG_TITLE}]]` }),
@@ -494,6 +498,7 @@ export async function fillWithAwkwardData(owner: Page, other: Page): Promise<Pla
   return {
     book: books[0]?.id ?? '',
     note,
+    changed,
     theirs,
     draft: untitled[0]?.id ?? '',
     attachment: attachment.id,
