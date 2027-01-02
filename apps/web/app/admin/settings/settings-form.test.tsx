@@ -207,7 +207,7 @@ describe('SettingsForm', () => {
     api.answers = [conflict(theirs), accept(mine)];
     await show(<SettingsForm initial={initial} />);
     expect(textarea('linkCardExcludedHosts').value).toBe('a.example');
-    const written = 'a.example\n\nhttps://B.example/posts/1,2\n';
+    const written = 'a.example\n\nhttps://B.example/posts/1\n';
     await type(written, 'linkCardExcludedHosts');
     await save();
     expect(api.sent[0]).toEqual({ ...mine, base: initial });

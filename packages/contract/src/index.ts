@@ -2255,12 +2255,8 @@ function urlHostname(url: string): string {
  */
 function siteHost(value: string): string {
   const written = value.trim();
-  // 1 つの URL として読むと、2 つ目からを黙って落とすか、どちらでもないホストになる
-  if (/[\s，、]|^https?:\/\/[^/?#\\]*,|,https?:\/\//i.test(written)) return '';
-  // カンマは URL のパスにも出るので、あとをサイトとして読めるときだけ断る。ポートとパスは除いて読む
-  const others = written.split(',').slice(1);
-  if (others.some((part) => siteHost(part.replace(/(?:[/?#]|:\d*(?:[/?#]|$)).*/, '')) !== ''))
-    return '';
+  // 1 つの URL として読むと、つないで書いた 2 つ目からを黙って落とす。区切りの文字は URL のパスにも出るが、見分けられないので、断って書き直してもらう
+  if (/[\s,，、､;；]/.test(written)) return '';
   if (/^https?:\/\//i.test(written)) return urlHostname(written);
   // ブラウザーと同じく、日本語の入力のままの「。」もドットとして読む
   const name = written.normalize('NFKC').replaceAll('。', '.');
@@ -8301,7 +8297,7 @@ export const contract = {
           method: 'PATCH',
           path: '/admin/settings',
           summary: '全体設定の変更（管理）',
-          description: `全体設定を変え、変えたあとの全体設定を返す。base に、変えるもとにした全体設定（GET /admin/settings の応答）をそのまま必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの全体設定を添える。もう送った内容になっていれば、base が違っても 200。値が変わったときだけ監査ログ（GET /admin/audit-logs）に残す。showProfileEmail は、プロフィールのメールアドレスをログインした全員に公開するかどうか。新規環境では非公開、既存環境では公開。linkCards は、公開したノートかコメントに URL だけを書いた行を、リンク先の題・説明・画像のカードで見せるかどうかで、false の間はサーバーがリンク先を読みに行かない。linkCardExcludedHosts は、カードにしないサイト（サブドメインも含む。${LINK_CARD_EXCLUDED_HOSTS_MAX} 件まで）で、サーバーはそのサイトのページも画像も読みに行かない。example.com の形で送る。URL を送ると、ホストの名前だけを残す。外すとカードに戻り、読んでいなかったページは 1 時間ほどで、転送先か画像だけが除いたサイトにあったページは 1 日ほどで読む。エディタの既定値は、自分で選んでいない人（GET /me の editorMode が null）に効く。言い換えの辞書（searchParaphrases）は、変えたあとの検索（GET /search の paraphrases）から、画像でないファイルの上限（fileMaxMib、1〜${FILE_MAX_MIB_LIMIT} MiB）は変えたあとのアップロードからすぐ効く。1 人あたりの添付ファイルの合計の上限（uploadQuotaGib、1〜${UPLOAD_QUOTA_GIB_LIMIT} GiB。null なら上限なし）も同じ。上限を下げても、前にアップロードしたファイルは残る。${ADMIN_ONLY}`,
+          description: `全体設定を変え、変えたあとの全体設定を返す。base に、変えるもとにした全体設定（GET /admin/settings の応答）をそのまま必ず送る。そのあとにほかの管理者が変えていれば、何も変えずに 409 CONFLICT を返し、data.current にいまの全体設定を添える。もう送った内容になっていれば、base が違っても 200。値が変わったときだけ監査ログ（GET /admin/audit-logs）に残す。showProfileEmail は、プロフィールのメールアドレスをログインした全員に公開するかどうか。新規環境では非公開、既存環境では公開。linkCards は、公開したノートかコメントに URL だけを書いた行を、リンク先の題・説明・画像のカードで見せるかどうかで、false の間はサーバーがリンク先を読みに行かない。linkCardExcludedHosts は、カードにしないサイト（サブドメインも含む。${LINK_CARD_EXCLUDED_HOSTS_MAX} 件まで）で、サーバーはそのサイトのページも画像も読みに行かない。example.com の形で送る。URL を送ると、ホストの名前だけを残す。空白・カンマ・セミコロンを含むものは 400。外すとカードに戻り、読んでいなかったページは 1 時間ほどで、転送先か画像だけが除いたサイトにあったページは 1 日ほどで読む。エディタの既定値は、自分で選んでいない人（GET /me の editorMode が null）に効く。言い換えの辞書（searchParaphrases）は、変えたあとの検索（GET /search の paraphrases）から、画像でないファイルの上限（fileMaxMib、1〜${FILE_MAX_MIB_LIMIT} MiB）は変えたあとのアップロードからすぐ効く。1 人あたりの添付ファイルの合計の上限（uploadQuotaGib、1〜${UPLOAD_QUOTA_GIB_LIMIT} GiB。null なら上限なし）も同じ。上限を下げても、前にアップロードしたファイルは残る。${ADMIN_ONLY}`,
           tags: ['admin'],
         })
         .errors({
