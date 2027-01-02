@@ -27,7 +27,13 @@ Select text to reveal buttons for making it bold or turning it into a link.
 
 1. Start a line with `## ` to make a heading. With two or more headings, readers see a table of contents.
 2. Start a line with `- ` for a bulleted list, or `1. ` for numbered steps.
-3. You can also make a table from a spreadsheet. Copy the cells, paste them, and select the “Convert to a table” button that appears nearby. Use a table to keep superscripts and strikethrough or “Convert to code” for literal examples. Choosing “Paste as Markdown” or closing the prompt can turn symbols into emphasis or links and notify others. Immediately after converting to a table or code, choose “Restore unformatted text” to pick another format.
+3. Separate table cells with `|`. You can also paste a table from a spreadsheet or edit it in a grid.
+
+These pages show how to add tables, callouts, code, and diagrams.
+
+- [Create and edit tables](/help/tables)
+- [Add callouts, code, and formulas](/help/blocks)
+- [Add diagrams](/help/diagrams)
 
 Here are some common Markdown examples.
 
@@ -39,6 +45,7 @@ Here are some common Markdown examples.
 | `` `command` ``                    | Inline code               |
 | `- [ ] to do`                      | Checkbox                  |
 | `[[`                               | Choose a note to link to  |
+| `#12`                              | Link to note number 12    |
 | `@`                                | Choose a person to notify |
 
 ## Show a link to another site as a card
