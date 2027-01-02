@@ -38,6 +38,7 @@ shots('edit-image', async ({ page, main, t, sample, writeNote, attachImage, shoo
       await drag(canvas, [0.2, 0.78], [0.41, 0.86]);
       await hold(2000, canvas);
     },
+    // 画面いっぱいのダイアログは画面の端から 8px しか離れていないので、既定の余白では画面からはみ出す
     { side: 0, top: 0 },
   );
 

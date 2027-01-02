@@ -45,7 +45,10 @@ interface Stage {
    * margin は area の周りに残す余白の px。すぐ隣に別の部品があるときは、その切れ端が入らないよう小さくする
    */
   shoot(name: string, area: Locator, marks: Locator[], margin?: number): Promise<void>;
-  /** 画面の area の範囲で act の操作を撮り、動く画像にして packages/manual/images に置く。動きがないと伝わらない操作だけに使う */
+  /**
+   * 画面の area の範囲で act の操作を撮り、動く画像にして packages/manual/images に置く。動きがないと伝わらない操作だけに使う。
+   * margin は area の周りに残す余白の px。画面いっぱいのダイアログのように、既定の余白では画面からはみ出すときは小さくする
+   */
   film(
     name: string,
     area: Locator,
