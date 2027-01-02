@@ -37,12 +37,9 @@ export function UsageNotice({
       {settings === null ? (
         <p className={text}>{tRecords('lead')}</p>
       ) : (
-        <>
-          <p className={text}>
-            {t(settings.keepSearchWords ? 'collected' : 'collectedWithoutWords')}
-          </p>
-          <p className={text}>{t(settings.keepSearchWords ? 'readers' : 'readersWithoutWords')}</p>
-        </>
+        <p className={text}>
+          {t(settings.keepSearchWords ? 'collected' : 'collectedWithoutWords')}
+        </p>
       )}
       <p className={text}>
         <Link href="/usage-records" className={textLink} {...link}>

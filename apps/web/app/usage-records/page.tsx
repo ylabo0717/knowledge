@@ -37,6 +37,7 @@ export default async function UsageRecordsPage() {
       <h2>{t('readers')}</h2>
       <p>{t('readersGuide')}</p>
       {keepSearchWords && <p>{t('wordsReaders')}</p>}
+      <p>{t('aiReaders')}</p>
       <p>{t('lastLogin')}</p>
       <h2>{t('period')}</h2>
       <p>{t('storage')}</p>
