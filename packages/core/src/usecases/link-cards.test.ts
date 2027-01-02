@@ -210,8 +210,6 @@ it('読んでいる途中で除かれたら、まだ読み始めていないペ�
 it('除いたサイトの予約を回している間に止めるよう頼まれたら、次のページを読み始めない', async () => {
   const s = setup(['https://excluded.example/', ...urls]);
   s.deps.siteSettings.get = async () => excluding('excluded.example');
-  s.deps.linkCards.listDue = async () =>
-    ['https://excluded.example/', ...urls].map((url) => ({ url, attempts: 0 }));
   s.deps.linkCards.recordFailed = async () => {
     s.stopping.aborted = true;
   };
