@@ -65,6 +65,12 @@ export type CurrentReviewState = ReviewState | { kind: 'expired' };
  */
 export const REVIEW_TTL_MS = 15 * 60 * 1000;
 
+/**
+ * 期限の切れた依頼を、消さずに残しておく時間。期限の前に届いた結果は、長い本文では登録に数十秒かかることがある。
+ * すぐに消すと、登録している間に毎時の掃除が来たときに、届いた結果を捨てる
+ */
+export const REVIEW_KEEP_EXPIRED_MS = 60 * 60 * 1000;
+
 export const reviewStateAt = (
   { state, expiresAt }: Pick<Review, 'state' | 'expiresAt'>,
   now: Date,

@@ -9,6 +9,7 @@ import type {
   ReviewState,
   SuggestionContent,
 } from '@knowledge/core';
+import { REVIEW_KEEP_EXPIRED_MS } from '@knowledge/core';
 import type { MemoryNoteRepository } from '../notes/memory.js';
 import type { MemorySuggestionRepository } from '../suggestions/memory.js';
 import type { MemoryUserRepository } from '../users/memory.js';
@@ -107,8 +108,10 @@ export class MemoryReviewRepository implements ReviewRepository {
   }
 
   async deleteExpired(now: Date): Promise<number> {
+    const before = now.getTime() - REVIEW_KEEP_EXPIRED_MS;
     const expired = this.rows.filter(
-      ({ review: { state, expiresAt } }) => state.kind === 'running' && now >= expiresAt,
+      ({ review: { state, expiresAt } }) =>
+        state.kind === 'running' && before >= expiresAt.getTime(),
     );
     for (const { review } of expired) {
       const asked = this.ofRequester(review.noteId, review.requesterId);

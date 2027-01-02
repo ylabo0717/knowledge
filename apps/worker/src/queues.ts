@@ -41,7 +41,7 @@ const RULES: Record<QueueName, QueueRule> = {
   [QUEUES.embedNotes]: { cron: '* * * * *', oneAtATime: true },
   [QUEUES.embedAttachments]: { cron: '* * * * *', oneAtATime: true },
   // 期限切れのログインのセッションと、窓の終わった試行の回数を消す。存在しないユーザー名の試行でも行が増えるので、毎時消す。
-  // 結果の届かないまま期限の切れたレビューの依頼も、本文の写しを持つので、一緒に消す
+  // 結果の届かないまま期限が切れて 1 時間たったレビューの依頼も、本文の写しを持つので、一緒に消す
   [QUEUES.purgeLogins]: { cron: '0 * * * *' },
   // アップロードされた添付の中身の文字と、PDF のページ数・表紙を読む。
   // アップロードから、読む画面のカードに表紙が出て、文字が読めるようになるまでは、最長で 1 分ほど

@@ -11,7 +11,7 @@
 - `reviews-manuscript`: `GET /reviews/{reviewId}/manuscript`（`secret` の Bearer だけ）は `{"agent","focus","instruction","text"}` だけを返す。ノートの ID・題・範囲の前後の文は返さない。
 - `reviews-result`: `POST /reviews/{reviewId}/result`（`secret` の Bearer だけ）に `{"kind":"reviewed","items":[…]}`（30 件まで）か `{"kind":"failed","failure"}`。範囲に 1 か所だけある文の、文字だけの置き換えは `content.kind` が `text` の案、ほかの指摘は読むだけの `remark` の案になる。範囲にない文への指摘は案にせず、`refused` に数える。送り直すと、何も足さずに先の結果を返す。
 - `reviews-grant`: `secret` でできるのは上の 2 つだけで、ほかの操作と MCP は 401。取り消したか、15 分を過ぎたか、（原稿は）結果を届けたあとなら 409 `REVIEW_CLOSED`。頼んだ人が共同編集者を外れるか、ノートがゴミ箱に入ると 404、頼んだ人が無効になると 401。
-- `reviews-copy`: 本文の写し（`note_reviews.body`）は、動いている間だけ残る。終わると同じ更新で `null` になり、期限の切れた行は毎時の `auth.purge-expired` が消す。ノートを完全に消すと、依頼もすべて消える。
+- `reviews-copy`: 本文の写し（`note_reviews.body`）は、動いている間だけ残る。終わると同じ更新で `null` になり、期限が切れて 1 時間たった行は毎時の `auth.purge-expired` が消す。ノートを完全に消すと、依頼もすべて消える。
 
 ## How to get to it (user POV)
 

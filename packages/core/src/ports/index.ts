@@ -1774,7 +1774,7 @@ export interface ReviewRepository {
     decide: (locked: LockedReview) => ReviewFinish | R,
   ): Promise<Review | R>;
   /**
-   * now までに期限の切れた、running のままの依頼を、本文の写しと秘密の値ごと消し、その数を返す。同じ人がそのノートで前に頼んだものも消す
+   * 期限が切れて REVIEW_KEEP_EXPIRED_MS たった、running のままの依頼を、本文の写しと秘密の値ごと消し、その数を返す。同じ人がそのノートで前に頼んだものも消す
    * （残すと、findLatest が前の依頼の結果を、いちばん新しいものとして返す）
    */
   deleteExpired(now: Date): Promise<number>;

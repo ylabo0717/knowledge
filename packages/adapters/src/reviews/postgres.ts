@@ -9,6 +9,7 @@ import type {
   ReviewState,
   SuggestionContent,
 } from '@knowledge/core';
+import { REVIEW_KEEP_EXPIRED_MS } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
 import {
   and,
@@ -172,17 +173,18 @@ export class PostgresReviewRepository implements ReviewRepository {
   }
 
   async deleteExpired(now: Date): Promise<number> {
+    const isExpired = lte(noteReviews.expiresAt, new Date(now.getTime() - REVIEW_KEEP_EXPIRED_MS));
     const expired = this.db
       .select({ noteId: noteReviews.noteId, requesterId: noteReviews.requesterId })
       .from(noteReviews)
-      .where(and(eq(noteReviews.state, 'running'), lte(noteReviews.expiresAt, now)));
+      .where(and(eq(noteReviews.state, 'running'), isExpired));
     const deleted = await this.db
       .delete(noteReviews)
       .where(
         and(
           inArray(sql`(${noteReviews.noteId}, ${noteReviews.requesterId})`, expired),
           // 調べたあとに頼み直された依頼は残す
-          or(ne(noteReviews.state, 'running'), lte(noteReviews.expiresAt, now)),
+          or(ne(noteReviews.state, 'running'), isExpired),
         ),
       )
       .returning({ state: noteReviews.state });
