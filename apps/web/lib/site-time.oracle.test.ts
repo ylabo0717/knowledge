@@ -86,14 +86,18 @@ oracleProperty({
     lastDay: day,
   }),
   driver: async ({ zone, day }, observe) => {
-    const entered = timeAt(`${day}T12:00`, zone);
-    const next = nextDayStart(entered, zone);
-    observe('欄の日時と日の変わり目', {
-      entered: entered.toISOString(),
-      shown: localTime(entered, zone),
-      next: next.toISOString(),
-      lastDay: dayIn(new Date(next.getTime() - 1), zone),
-    });
+    try {
+      const entered = timeAt(`${day}T12:00`, zone);
+      const next = nextDayStart(entered, zone);
+      observe('欄の日時と日の変わり目', {
+        entered: entered.toISOString(),
+        shown: localTime(entered, zone),
+        next: next.toISOString(),
+        lastDay: dayIn(new Date(next.getTime() - 1), zone),
+      });
+    } catch (error) {
+      observe('欄の日時と日の変わり目', String(error));
+    }
   },
   check: (_, trace, expected) =>
     differs('欄の日時と日の変わり目', 'time', trace[0]?.value, expected) ?? pass,
