@@ -194,6 +194,17 @@ function inDraftState(draft: NoteDraft, state: DraftState): boolean {
   }
 }
 
+/** 版の内容にそろえた下書き */
+const draftOf = (revision: RevisionRow) => ({
+  title: revision.title,
+  tags: [...revision.tags],
+  emoji: revision.emoji,
+  aiGenerated: revision.aiGenerated,
+  body: revision.body,
+  relations: structuredClone(revision.relations),
+  lastEditedByType: revision.authorType,
+});
+
 /**
  * メモリーに持つノート。テストや手元の試行で使う。
  * 1 つのプロセスの中で、decide の前後に await を挟まないので、読み直しから書き込みまでがほかの操作と混ざらない
@@ -948,6 +959,8 @@ export class MemoryNoteRepository implements NoteRepository {
           editing: row.session !== null,
           latestRevision: latest.number,
           revisionBefore: before?.number ?? null,
+          beforeMoved:
+            before !== latest && row.revisions.every((r) => r.number !== (before?.number ?? 0) + 1),
           restoredSince: row.revisions.some(
             (r) => !byToken(r) && r.trigger === 'restore' && r.number > last.number,
           ),
@@ -1355,22 +1368,21 @@ export class MemoryNoteRepository implements NoteRepository {
 
   /** PostgreSQL の実装の leaveUnpublished と同じ。まだ見せていないものを前の持ち主の未公開のノートに移し、残りを返す */
   private leaveUnpublished(row: NoteRow, toId: string, at: Date): NoteRow {
-    const { published, revisions, session } = row;
+    const { published, revisions } = row;
     if (published === null || row.coEditorIds.includes(toId)) return row;
     const isSeen = (r: RevisionRow) => r.id === published.revision.id || r.shared !== null;
     const unseen = revisions.filter((r) => !isSeen(r));
-    const suggestions = this.users.suggestions.filter(
-      (s) => s.noteId === row.id && s.sender.kind !== 'reader',
-    );
-    const reviews = this.users.reviews.filter(({ review }) => review.noteId === row.id);
     const changed = !sameContent(row, published.revision);
-    if (!changed && unseen.length + suggestions.length + reviews.length === 0) return row;
+    if (!changed) this.dropUnseen(row);
+    const last = unseen.at(-1);
+    if (!changed && last === undefined) return row;
 
     const id = uuidV7Ids.newId();
     const inheritedWriterIds = [...row.inheritedWriterIds, ...revisions.map((r) => r.authorId)];
     this.lastNumber += 1;
     this.rows.set(id, {
       ...row,
+      ...(!changed && last && draftOf(last)),
       id,
       number: this.lastNumber,
       originalOwnerId: row.ownerId,
@@ -1379,10 +1391,7 @@ export class MemoryNoteRepository implements NoteRepository {
       visibility: changed ? row.visibility : 'private',
       readerIds: changed ? [...row.readerIds] : [],
       coEditorIds: changed ? [...row.coEditorIds] : [],
-      session:
-        changed || session?.lastEditedAt
-          ? session
-          : { editorId: row.ownerId, startedAt: at, lastEditedAt: at },
+      session: changed ? row.session : null,
       revisions: unseen,
       attachmentWriters: [...row.attachmentWriters],
       inheritedWriterIds,
@@ -1395,24 +1404,48 @@ export class MemoryNoteRepository implements NoteRepository {
       trashGeneration: 0,
       idempotency: null,
     });
-    for (const suggestion of suggestions) suggestion.noteId = id;
-    for (const { review } of reviews) review.noteId = id;
-    const { title, tags, emoji, aiGenerated, body, relations, authorType } = published.revision;
+    if (changed) {
+      for (const suggestion of this.users.suggestions) {
+        if (suggestion.noteId === row.id && suggestion.sender.kind !== 'reader') {
+          suggestion.noteId = id;
+        }
+      }
+      for (const { review } of this.users.reviews) {
+        if (review.noteId === row.id) review.noteId = id;
+      }
+    }
     return {
       ...row,
-      ...{
-        title,
-        tags: [...tags],
-        emoji,
-        aiGenerated,
-        body,
-        relations: structuredClone(relations),
-      },
-      ...(changed && { version: row.version + 1, lastEditedByType: authorType, updatedAt: at }),
+      ...(changed && {
+        ...draftOf(published.revision),
+        version: row.version + 1,
+        updatedAt: at,
+      }),
       session: null,
       revisions: revisions.filter(isSeen),
       inheritedWriterIds,
     };
+  }
+
+  /** PostgreSQL の実装の dropUnseenSuggestions と dropUnseenReviews と同じ */
+  private dropUnseen({ id, ownerId, body }: NoteRow): void {
+    const { suggestions, reviews, tokens } = this.users;
+    const ownTokens = new Set(
+      [...tokens.values()].filter((t) => t.userId === ownerId).map((t) => t.id),
+    );
+    const keptSuggestions = suggestions.filter(
+      ({ noteId, sender, status, content }) =>
+        noteId !== id ||
+        sender.kind === 'reader' ||
+        (status === 'open' &&
+          !(sender.kind === 'token' ? ownTokens.has(sender.tokenId) : sender.userId === ownerId) &&
+          (content.kind === 'relation' || body.includes(content.original ?? ''))),
+    );
+    suggestions.splice(0, Infinity, ...keptSuggestions);
+    const keptReviews = reviews.filter(
+      (r) => r.review.noteId !== id || r.body === null || r.body === body,
+    );
+    reviews.splice(0, Infinity, ...keptReviews);
   }
 
   async listTrash(ownerId: string): Promise<TrashedNote[]> {

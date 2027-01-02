@@ -634,6 +634,10 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
           editing: { editor: { id: left.id } },
         });
         expect(await numbersOf(f, kept.id)).toEqual([3, 1]);
+        // トークンが版 3 を書く前の版 2 は、ここにない。戻すときに、空か版 1 まで戻してしまわないようにする
+        expect(await f.repository.listTokenWrites(left.id, f.tokenId, null)).toMatchObject([
+          { id: kept.id, latestRevision: 3, revisionBefore: 1, beforeMoved: true },
+        ]);
         expect(await lockedRow(f, kept.id)).toMatchObject({
           body: expect.stringContaining('書きかけ'),
           latestRevision: { number: 3, body: '版 3' },
@@ -666,11 +670,18 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         const [kept] = await leftWith(f, left.id);
         if (!kept) throw new Error('前の持ち主に何も残っていない');
         expect(kept).toMatchObject({
+          title: '題',
           visibility: 'private',
           coEditors: [],
-          editing: { editor: { id: left.id }, lastEditedAt: later },
+          editing: null,
         });
         expect(await numbersOf(f, kept.id)).toEqual([1]);
+        // 見せていない版がそのまま下書きになる。公開中の版や、その人が書いていない版を作らない
+        expect(await lockedRow(f, kept.id)).toMatchObject({
+          body: '版 1',
+          session: null,
+          latestRevision: { number: 1, body: '版 1' },
+        });
       });
 
       it('もとから共同編集者だった人には、書きかけも版もそのまま引き継ぐ', async () => {
@@ -5275,6 +5286,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
             editing: false,
             latestRevision: 1,
             revisionBefore: null,
+            beforeMoved: false,
             restoredSince: false,
             draftAsBefore: false,
             publishedAsBefore: false,
@@ -5289,6 +5301,7 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
             editing: false,
             latestRevision: 5,
             revisionBefore: 3,
+            beforeMoved: false,
             restoredSince: false,
             draftAsBefore: false,
             publishedAsBefore: false,

@@ -12,6 +12,7 @@ import {
   type SessionViewer,
   type SuggestionContent,
   type SuggestionRepository,
+  updateNote,
 } from '@knowledge/core';
 import { describe, expect, it } from 'vitest';
 import { uuidV7Ids } from '../ids/uuidv7.js';
@@ -105,53 +106,102 @@ export function describeReviewRepository(
       expect(await repository.findBySecret('知らない値')).toBeNull();
     });
 
-    it('無効の人のノートを引き継ぐと、下書きへの指摘と動いているレビューは前の持ち主に残り、読者の修正提案だけが渡る', async () => {
-      const fixture = await setup();
-      const { repository, suggestions, notes, requesterId, noteId, insertUser, disable } = fixture;
-      const [heir, reader] = [await insertUser(), await insertUser()];
-      const { review, secret } = await fixture.start();
-      const suggest = async (original: string, sender: NewSuggestion['sender']) => {
-        const id = uuidV7Ids.newId();
-        const about = { reason: '理由', category: null, priority: null, evidence: null };
-        const content = { kind: 'remark', original, replacement: null } as const;
-        await suggestions.create(noteId, content, () => ({
-          ...{ ...about, id, sender, createdAt: at(2) },
-        }));
-        return id;
-      };
-      const mine = await suggest('下書きの文', {
-        ...{ kind: 'review', userId: requesterId, agent: 'claude_code', baseVersion: 0 },
-      });
-      const theirs = await suggest('公開中の文', { kind: 'reader', userId: reader, revision: 1 });
-      const publicationId = uuidV7Ids.newId();
-      await notes.publish(noteId, () => ({
-        kind: 'publish',
-        publication: {
-          revision: {
-            ...{ id: publicationId, number: 1, authorId: requesterId, authorType: 'human' },
-            ...{ tokenId: null, startedAt: at(0), endedAt: at(0), trigger: 'publish' },
-            ...{ charsAdded: 1, charsRemoved: 0, agentRevision: null },
+    describe('無効の人のノートの引き継ぎ', () => {
+      const handOver = async () => {
+        const fixture = await setup();
+        const { suggestions, notes, requesterId: ownerId, noteId, insertUser, disable } = fixture;
+        const [heir, coEditor, reader] = [
+          await insertUser(),
+          await insertUser(),
+          await insertUser(),
+        ];
+        const suggest = async (original: string, sender: NewSuggestion['sender']) => {
+          const id = uuidV7Ids.newId();
+          const about = { reason: '理由', category: null, priority: null, evidence: null };
+          const content = { kind: 'remark', original, replacement: null } as const;
+          await suggestions.create(noteId, content, () => ({
+            ...{ ...about, id, sender, createdAt: at(2) },
+          }));
+          return id;
+        };
+        const byReviewOf = (userId: string) =>
+          ({ kind: 'review', userId, agent: 'claude_code', baseVersion: 0 }) as const;
+        const read = await suggest('公開中の文', { kind: 'reader', userId: reader, revision: 1 });
+        await notes.publish(noteId, () => ({
+          kind: 'publish',
+          publication: {
+            revision: {
+              ...{ id: uuidV7Ids.newId(), number: 1, authorId: ownerId, authorType: 'human' },
+              ...{ tokenId: null, startedAt: at(0), endedAt: at(0), trigger: 'publish' },
+              ...{ charsAdded: 1, charsRemoved: 0, agentRevision: null },
+            },
+            ...{ renderedHtml: '', excerpt: '', links: [], mentions: [], headings: [] },
+            ...{ feedWorthy: false, share: { added: 1, removed: 0 }, access: null },
+            ...{ clearOutdated: false, at: at(3), lastFeedAt: null, events: [] },
           },
-          ...{ renderedHtml: '', excerpt: '', links: [], mentions: [], headings: [] },
-          ...{ feedWorthy: false, share: { added: 1, removed: 0 }, access: null },
-          ...{ clearOutdated: false, at: at(3), lastFeedAt: null, events: [] },
-        },
-      }));
-      await disable(requesterId);
-      const moved = await notes.transferNotes({
-        ...{ fromId: requesterId, toId: heir, detail: String },
-        audit: {
-          ...{ actorId: null, action: 'user.notes_transferred', targetId: requesterId, at: at(4) },
-        },
-      });
-      expect(moved).toBe(1);
+        }));
+        await notes.changeAccess(noteId, () => ({
+          kind: 'write',
+          change: {
+            ...{ visibility: 'public', readerIds: [], coEditorIds: [coEditor], at: at(3) },
+            ...{ trash: null, share: null, events: [] },
+          },
+        }));
+        const transfer = async () => {
+          await disable(ownerId);
+          const moved = await notes.transferNotes({
+            ...{ fromId: ownerId, toId: heir, detail: String },
+            audit: {
+              ...{ actorId: null, action: 'user.notes_transferred', targetId: ownerId, at: at(4) },
+            },
+          });
+          expect(moved).toBe(1);
+          return (await notes.listDrafts({ userId: ownerId, state: 'all', limit: 5 })).drafts;
+        };
+        const openIn = async (id: string) =>
+          (await suggestions.listOpen(id, null)).map((suggestion) => suggestion.id).sort();
+        return { ...fixture, ownerId, coEditor, suggest, byReviewOf, read, transfer, openIn };
+      };
 
-      expect((await suggestions.listOpen(noteId, null)).map(({ id }) => id)).toEqual([theirs]);
-      const { drafts } = await notes.listDrafts({ userId: requesterId, state: 'all', limit: 5 });
-      expect(drafts).toMatchObject([{ visibility: 'private', hasUnpublishedChanges: true }]);
-      const kept = drafts[0]?.id ?? '';
-      expect((await suggestions.listOpen(kept, null)).map(({ id }) => id)).toEqual([mine]);
-      expect((await repository.findBySecret(secret))?.review).toEqual({ ...review, noteId: kept });
+      it('公開していない変更があれば、下書きへの指摘とレビューを、下書きと一緒に移す。移る前に届いた結果は、引き継いだ人のノートに足さない', async () => {
+        const s = await handOver();
+        const { review, secret } = await s.start({ requesterId: s.coEditor });
+        const remark = await s.suggest('下書きの文', s.byReviewOf(s.ownerId));
+        const viewer: SessionViewer = { kind: 'session', userId: s.ownerId, role: 'member' };
+        const deps = { notes: s.notes, ids: uuidV7Ids, clock: { now: () => at(3) } };
+        const version = (await s.notes.findDraft(s.noteId))?.version ?? -1;
+        const edited = await updateNote(deps, viewer, s.noteId, version, { body: '下書きの文' });
+        expect(edited.kind).toBe('updated');
+
+        const [kept] = await s.transfer();
+        if (!kept) throw new Error('前の持ち主に何も残っていない');
+        expect(await s.openIn(s.noteId)).toEqual([s.read]);
+        expect(await s.openIn(kept.id)).toEqual([remark]);
+        const moved = { ...review, noteId: kept.id };
+        expect((await s.repository.findBySecret(secret))?.review).toEqual(moved);
+        const seen: unknown[] = [];
+        for (const noteId of [s.noteId, kept.id]) {
+          await s.repository.finish({ id: review.id, noteId }, [], (locked) => {
+            seen.push(locked.review);
+            return stop();
+          });
+        }
+        expect(seen).toEqual([null, moved]);
+      });
+
+      it('下書きが公開中の版と同じなら、いまの本文に向けた共同編集者の指摘とレビューだけを残し、ほかは渡さない', async () => {
+        const s = await handOver();
+        const current = await s.start({ requesterId: s.coEditor });
+        const old = await s.start({ body: '前に書いていた文' });
+        const remark = await s.suggest('これをを', s.byReviewOf(s.coEditor));
+        await s.suggest('前に書いていた文', s.byReviewOf(s.coEditor));
+        await s.suggest('使う', s.byReviewOf(s.ownerId));
+
+        expect(await s.transfer()).toEqual([]);
+        expect(await s.openIn(s.noteId)).toEqual([s.read, remark].sort());
+        expect((await s.repository.findBySecret(current.secret))?.review).toEqual(current.review);
+        expect(await s.repository.findBySecret(old.secret)).toBeNull();
+      });
     });
 
     it('全文を頼むときと、指示と観点がないときも、そのまま返す', async () => {

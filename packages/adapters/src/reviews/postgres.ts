@@ -150,7 +150,8 @@ export class PostgresReviewRepository implements ReviewRepository {
       const [row] = await tx
         .select(columns)
         .from(noteReviews)
-        .where(eq(noteReviews.id, id))
+        // 待つ間にノートを引き継いで依頼を移したら、引き継いだ人のノートには足さない
+        .where(and(eq(noteReviews.id, id), eq(noteReviews.noteId, noteId)))
         .for('update');
       const same = [];
       for (const content of contents) same.push(await findSame(tx, noteId, content));

@@ -104,10 +104,10 @@ import { transferPublicBooks } from '../books/postgres.js';
 import { lockCommentVersion } from '../comments/postgres.js';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
 import { outboxRow } from '../outbox/postgres.js';
-import { moveReviews, reviewRequested } from '../reviews/move.js';
+import { dropUnseenReviews, moveReviews } from '../reviews/move.js';
 import { containsTerm } from '../search/contains-term.js';
 import { closeApplied } from '../suggestions/apply.js';
-import { draftSuggested, moveDraftSuggestions } from '../suggestions/move.js';
+import { dropUnseenSuggestions, moveDraftSuggestions } from '../suggestions/move.js';
 import { auditRow } from '../users/audit-row.js';
 import { type OwnerRow, ownerColumns, toOwner } from '../users/owner.js';
 import { authorNameMatches, isActiveAdmin } from '../users/postgres.js';
@@ -2106,6 +2106,7 @@ export class PostgresNoteRepository implements NoteRepository {
         noteId,
         latest: sql<number>`max(${number})`.as('latest'),
         before: sql<number | null>`max(${number}) filter (where ${others})`.as('before'),
+        numbers: sql`array_agg(${number})`.as('numbers'),
         restoredSince:
           sql<boolean>`coalesce(max(${number}) filter (where ${others} and ${trigger} = 'restore'), 0) > max(${number}) filter (where ${byToken})`.as(
             'restored_since',
@@ -2136,6 +2137,8 @@ export class PostgresNoteRepository implements NoteRepository {
         editing: sql<boolean>`${notes.sessionStartedAt} is not null`,
         latestRevision: written.latest,
         revisionBefore: written.before,
+        beforeMoved: sql<boolean>`coalesce(${written.before}, 0) < ${written.latest}
+          and coalesce(${written.before}, 0) + 1 <> all(${written.numbers})`,
         restoredSince: written.restoredSince,
         draftAsBefore: sameContent(notes, contentBefore),
         publishedRevision: publishedRevisions.number,
@@ -2481,11 +2484,12 @@ async function copyPeople(tx: Tx, table: typeof noteReaders | typeof noteCoEdito
 }
 
 /**
- * 引き継ぐノートのうち、まだほかの人に見せていないもの（公開していない変更、見せていない版、それをもとにした修正提案とレビュー）を、
- * 前の持ち主の未公開のノートに移し、引き継ぐノートの下書きを公開中の版に戻す。書いた人の知らない間に、新しい持ち主に見せないため。
+ * 引き継ぐノートのうち、まだほかの人に見せていないもの（公開していない変更と、見せていない版）を、前の持ち主の未公開のノートに移し、
+ * 引き継ぐノートの下書きを公開中の版に戻す。書いた人の知らない間に、新しい持ち主に見せないため。
  * 読む口ごとに隠すのではなくノートから外すので、あとから足した口からも出ない。
  * 新しい持ち主がもとから共同編集者なら、どれも前から読めるので移さない。
- * 移した先は、公開していない変更があれば共同編集者も続きを書けるよう公開範囲と人を写し、履歴だけなら一覧をふさがないよう本人だけにする。
+ * 公開していない変更があれば、共同編集者も続きを書けるよう、移した先に公開範囲と人を写し、下書きへの修正提案とレビューも一緒に移す。
+ * 履歴だけなら、いちばん新しい版を下書きにした本人だけのノートにする。修正提案とレビューは、いまの下書き（公開中の版）に向けた共同編集者のものだけを残す。
  * ノートの行をロックしてから呼ぶ
  */
 async function leaveUnpublished(
@@ -2497,32 +2501,34 @@ async function leaveUnpublished(
     ne(noteRevisions.id, notes.publishedRevisionId),
     isNull(noteRevisions.sharedCharsAdded),
   );
-  const split = await tx
-    .select({ id: notes.id, tags: publishedRevisions.tags, changed: hasUnpublishedChanges })
+  const handed = await tx
+    .select({
+      id: notes.id,
+      changed: hasUnpublishedChanges,
+      hasUnseen: sql<boolean>`${exists(tx.select({ id: noteRevisions.id }).from(noteRevisions).where(unseen))}`,
+    })
     .from(notes)
     .innerJoin(publishedRevisions, eq(publishedRevisions.id, notes.publishedRevisionId))
     .where(
       and(
         sql`${notes.id} = any(${sql.param(noteIds)}::uuid[])`,
         not(includesUser(noteCoEditors, toId)),
-        or(
-          hasUnpublishedChanges,
-          exists(tx.select({ id: noteRevisions.id }).from(noteRevisions).where(unseen)),
-          draftSuggested(tx, notes.id),
-          reviewRequested(tx, notes.id),
-        ),
       ),
     );
+  const unchanged = handed.filter(({ changed }) => !changed).map(({ id }) => id);
+  await dropUnseenSuggestions(tx, unchanged, fromId);
+  await dropUnseenReviews(tx, unchanged);
+  const split = handed
+    .filter(({ changed, hasUnseen }) => changed || hasUnseen)
+    .map((note) => ({ ...note, keptId: uuidV7Ids.newId() }));
   if (split.length === 0) return;
 
   const moved = sql`unnest(
     ${sql.param(split.map(({ id }) => id))}::uuid[],
-    ${sql.param(split.map(() => uuidV7Ids.newId()))}::uuid[],
+    ${sql.param(split.map(({ keptId }) => keptId))}::uuid[],
     ${sql.param(split.map(({ changed }) => changed))}::boolean[]
   ) as moved(from_id, to_id, changed)`;
   const now = sql`${at.toISOString()}::timestamptz`;
-  // 変更がなければ、下書きは公開中の版と同じで、移す最新の版とは違うことがある。書いている途中にして、閉じるときに版にする
-  const reopened = sql`(not moved.changed and n.last_edited_at is null)`;
   await tx.execute(sql`
     insert into ${notes} (
       id, owner_id, created_by_type, last_edited_by_type, title, tags, tag_keys, emoji, ai_generated, body, relations,
@@ -2532,10 +2538,9 @@ async function leaveUnpublished(
     select moved.to_id, n.owner_id, n.created_by_type, n.last_edited_by_type, n.title, n.tags, n.tag_keys, n.emoji,
       n.ai_generated, n.body, n.relations,
       case when moved.changed then n.visibility else 'private' end, n.accepts_comments, n.version, n.session_generation,
-      case when ${reopened} then ${fromId}::uuid
-        when n.session_started_at is not null then coalesce(n.session_editor_id, ${fromId}::uuid) end,
-      case when ${reopened} then ${now} else n.session_started_at end,
-      case when ${reopened} then ${now} else n.last_edited_at end,
+      case when moved.changed then n.session_editor_id end,
+      case when moved.changed then n.session_started_at end,
+      case when moved.changed then n.last_edited_at end,
       (select r.id from ${noteRevisions} r
         where r.note_id = n.id and r.id <> n.published_revision_id and r.shared_chars_added is null
         order by r.number desc limit 1),
@@ -2545,19 +2550,17 @@ async function leaveUnpublished(
   // 移した版を書いた人の文も公開中の版に残っていることがあるので、書いた人としては残す
   await tx.execute(sql`
     update ${notes} n set
-      title = p.title, emoji = p.emoji, ai_generated = p.ai_generated, body = p.body, relations = p.relations,
-      current_revision_id = p.id,
-      last_edited_by_type = case when moved.changed then p.author_type else n.last_edited_by_type end,
+      current_revision_id = n.published_revision_id,
       version = n.version + moved.changed::integer,
       updated_at = case when moved.changed then ${now} else n.updated_at end,
       session_editor_id = null, session_started_at = null, last_edited_at = null,
       inherited_writer_ids = n.inherited_writer_ids
         || array(select distinct r.author_id from ${noteRevisions} r where r.note_id = n.id)
-    from ${moved}, ${noteRevisions} p
-    where n.id = moved.from_id and p.id = n.published_revision_id`);
-  for (const { id, tags: names, changed } of split) {
-    if (changed) await tx.update(notes).set(draftTags(names)).where(eq(notes.id, id));
-  }
+    from ${moved} where n.id = moved.from_id`);
+  await resetDrafts(
+    tx,
+    split.map(({ id, keptId, changed }) => (changed ? id : keptId)),
+  );
   await tx.execute(sql`
     update ${noteRevisions} r set note_id = moved.to_id
     from ${moved} join ${notes} n on n.id = moved.from_id
@@ -2568,14 +2571,34 @@ async function leaveUnpublished(
     from ${moved} join ${noteAttachmentWriters} w on w.note_id = moved.from_id`);
   await tx.execute(sql`
     update ${noteAttachments} a set note_id = moved.to_id
-    from ${moved} where a.note_id = moved.from_id and a.used_in = 'draft'`);
+    from ${moved} where moved.changed and a.note_id = moved.from_id and a.used_in = 'draft'`);
   await tx.execute(sql`
     insert into ${noteAttachments} (note_id, attachment_id, used_in)
-    select a.note_id, a.attachment_id, 'draft'
-    from ${moved} join ${noteAttachments} a on a.note_id = moved.from_id and a.used_in = 'published'`);
+    select a.note_id, a.attachment_id, 'draft'::note_body
+    from ${moved} join ${noteAttachments} a on a.note_id = moved.from_id and a.used_in = 'published'
+    where moved.changed
+    union all
+    select n.id, a.attachment_id, 'draft'::note_body
+    from ${moved} join ${notes} n on n.id = moved.to_id
+      join ${revisionAttachments} a on a.revision_id = n.current_revision_id
+    where not moved.changed`);
   for (const table of [noteReaders, noteCoEditors]) await copyPeople(tx, table, moved);
   await moveDraftSuggestions(tx, moved);
   await moveReviews(tx, moved);
+}
+
+/** ids のノートの下書きを、current_revision_id の版の内容にする */
+async function resetDrafts(tx: Tx, ids: string[]): Promise<void> {
+  const reset = await tx.execute<{ id: string; tags: string[] }>(sql`
+    update ${notes} n set
+      title = r.title, emoji = r.emoji, ai_generated = r.ai_generated, body = r.body, relations = r.relations,
+      last_edited_by_type = r.author_type
+    from ${noteRevisions} r
+    where n.id = any(${sql.param(ids)}::uuid[]) and r.id = n.current_revision_id
+    returning n.id, r.tags`);
+  for (const { id, tags: names } of reset) {
+    await tx.update(notes).set(draftTags(names)).where(eq(notes.id, id));
+  }
 }
 
 const transferable = (fromId: string) =>

@@ -88,7 +88,7 @@ export class MemoryReviewRepository implements ReviewRepository {
     contents: readonly SuggestionContent[],
     decide: (locked: LockedReview) => ReviewFinish | R,
   ): Promise<Review | R> {
-    const row = this.rows.find(({ review }) => review.id === id);
+    const row = this.rows.find(({ review }) => review.id === id && review.noteId === noteId);
     const decided = decide({
       note: this.notes.forSuggestion(noteId),
       review: row ? structuredClone(row.review) : null,
