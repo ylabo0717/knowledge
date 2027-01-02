@@ -108,7 +108,7 @@ import { VisibilityControl } from './[id]/visibility-control';
 import { AppendComment } from './append-comment';
 import { BeingEditedPanel, useTurns } from './being-edited';
 import { CopyDraft } from './copy-draft';
-import { useEditPosition } from './edit-position';
+import { useEditPosition, useWriteAtEnd } from './edit-position';
 import { EmojiPicker } from './emoji-picker';
 import { EndButton } from './end-button';
 import { useFindReplace } from './find-replace';
@@ -554,6 +554,7 @@ function Editor({
   };
   const screen = useRef<HTMLDivElement>(null);
   const editorArea = useRef<HTMLDivElement>(null);
+  const staleTask = useEditPosition(userId, state, editorArea);
   useTurns(session, state);
   const find = useFindReplace(editorArea);
   const uploading = attachments.uploading;
@@ -748,8 +749,7 @@ function Editor({
       () => {},
     );
   }, [fire, isNew, onReopen, router, session, userId]);
-  // 開いた位置は、上で新しい下書きに合わせたあとの本文で決める。effect は書いた順に動くので、先に置くと、末尾に移っても合わせて増えた分が後ろに残る
-  const staleTask = useEditPosition(userId, state, editorArea);
+  useWriteAtEnd(state.note.id, editorArea);
   // ゴミ箱へ移しているあいだは、題・タグ・絵文字・AI 生成の印・本文を変えさせない。移したノートには保存できず、打った分が知らせなしに消えるため
   const [trashing, setTrashing] = useState(false);
   // ほかの人が編集している間も書かせない。保存を断られ、打った分が残せないため

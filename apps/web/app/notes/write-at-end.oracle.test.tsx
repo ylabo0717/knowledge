@@ -9,7 +9,7 @@ import type { NoteDraft } from '../../lib/api';
 import { saveEditPosition } from '../../lib/edit-position';
 import { type EditorBody, editorBody } from '../../lib/editor-body';
 import { note } from '../../lib/testing/autosave-scenario';
-import { useEditPosition } from './edit-position';
+import { useEditPosition, useWriteAtEnd } from './edit-position';
 import { EndButton } from './end-button';
 
 const VERSION = 3;
@@ -47,12 +47,17 @@ function Body({ doc, body }: { doc: string; body: EditorBody }) {
 }
 function Position({ draft, area }: { draft: NoteDraft; area: RefObject<HTMLDivElement | null> }) {
   const stale = useEditPosition('u', { note: draft, saved: draft }, area);
+  useWriteAtEnd(draft.id, area);
   return stale && <p role="alert">古い行</p>;
 }
 
 oracleProperty({
   id: 'write-at-end',
-  owns: ['app/notes/edit-position.ts#useEditPosition', 'app/notes/end-button.tsx#EndButton'],
+  owns: [
+    'app/notes/edit-position.ts#useEditPosition',
+    'app/notes/edit-position.ts#useWriteAtEnd',
+    'app/notes/end-button.tsx#EndButton',
+  ],
   law: {
     statement:
       '「末尾へ移動」と、記事の下の「編集する」のリンクは、本文を変えずにカーソルを末尾に置く。リンクは前に離れた位置より優先し、1 回だけ働く。末尾を指さないリンクの働きは変えない',

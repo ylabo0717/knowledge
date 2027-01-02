@@ -836,6 +836,24 @@ describe('添付を送っている間に、ほかのページへ移った', () =
     expect(doc()).toContain(LINK);
   });
 
+  it('残した原稿より新しい下書きに合わせるときも、記事の上の「編集する」から開いたら、前に離れた位置に戻る', async () => {
+    server = { ...server, markdown: '一二三' };
+    api.upload.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await page(server);
+    await attach('資料.zip');
+    await act(async () => view().dispatch({ selection: { anchor: 2 } }));
+    await page(server, false);
+    writeElsewhere((markdown) => `先頭\n${markdown}`);
+    await reopen(server);
+    expect(doc()).toBe('先頭\n一二三');
+    expect(view().state.selection.main.head).toBe(5);
+    expect(document.activeElement).toBe(view().contentDOM);
+
+    await press('再試行');
+    await finish();
+    expect(doc()).toContain(LINK);
+  });
+
   it('図の書き出しを待つ間に離れても、書き出した図を送り、本文に入れて保存する', async () => {
     await page(server);
     await press('図を描く');
