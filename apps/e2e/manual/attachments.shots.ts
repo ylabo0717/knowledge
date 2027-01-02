@@ -19,8 +19,8 @@ shots(
 
     await page.setViewportSize({ width: 900, height: 900 });
     const body = await writeNote(`${sample.article.lead}\n\n`);
-    await film('drop', body, async ({ hold, dropFile }) => {
-      await dropFile({ name: 'booking-page.png', image }, body);
+    await film('drop', body, async ({ hold, dropImage }) => {
+      await dropImage(image, body);
       await status('saved').waitFor();
       await body.locator('img[src^="/files/"]').waitFor();
       await hold(2000);

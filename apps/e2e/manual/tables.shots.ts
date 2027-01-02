@@ -1,4 +1,4 @@
-import { settled, shots } from './shots.ts';
+import { shots } from './shots.ts';
 
 shots('tables', async ({ page, main, t, sample, writeNote, status, shoot, film }) => {
   const { cells } = sample.writing;
@@ -21,9 +21,7 @@ shots('tables', async ({ page, main, t, sample, writeNote, status, shoot, film }
   await film('paste', editor, async ({ hold, moveTo }) => {
     await hold(800);
     await page.keyboard.press('ControlOrMeta+v');
-    await convert.waitFor();
-    await convert.evaluate(settled);
-    await hold(1000);
+    await hold(1000, convert);
     await moveTo(convert);
     await hold(500);
     await convert.click();
