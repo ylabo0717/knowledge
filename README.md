@@ -132,6 +132,15 @@ Linux サーバー 1 台に Docker Compose で導入します。ホスト名、�
 - [GitHub](https://github.com/) の活動カレンダー、検索条件の保存、新着の既読管理
 - [nowen-note](https://github.com/cropflre/nowen-note) の書式を保った貼り付け、検索と置換、選択範囲へのコメント、画像編集（コードの流用はありません）
 
+## 開発に使っているツール
+
+knowledge は AI と一緒に開発しています。次のツールがなければ、このサービスはできていませんでした。作った方々に感謝します。
+
+- [Claude](https://claude.com/product/claude-code) と [Codex](https://openai.com/codex/) は設計・実装・テスト・レビューを一緒に進める AI エージェントです。
+- [pstack](https://github.com/cursor/plugins/tree/main/pstack) は開発の進め方や設計の原則を AI エージェントに伝えるスキル集です。
+- [yomiyasu](https://github.com/nanaism/yomiyasu) はAI が書いた日本語を読みやすく整えるスキルです。
+- [Nani](https://nani.now/) はREADME や画面の英訳に使っている翻訳サービスです。
+
 ## ライセンス
 
 [Apache License 2.0](./LICENSE) で公開しています。現状のまま、無保証で提供します。使って生じた損害について、作者は責任を負いません。正式な条件は LICENSE の第 7 条と第 8 条です。

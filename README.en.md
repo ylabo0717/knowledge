@@ -132,6 +132,15 @@ Thanks to the creators of these projects for inspiring knowledge.
 - [GitHub](https://github.com/) inspired the activity calendar, saved searches, and read markers.
 - [nowen-note](https://github.com/cropflre/nowen-note) inspired pasting with formatting, find and replace, comments on selected text, and image editing. We didn't reuse its code.
 
+## Built With
+
+knowledge is developed together with AI. This service wouldn't exist without the following tools. Thank you to everyone who made them.
+
+- [Claude](https://claude.com/product/claude-code) and [Codex](https://openai.com/codex/) are the AI agents we design, implement, test, and review with.
+- [pstack](https://github.com/cursor/plugins/tree/main/pstack) is a collection of skills that teaches AI agents how to approach development and design.
+- [yomiyasu](https://github.com/nanaism/yomiyasu) is a skill that makes AI-written Japanese easier to read.
+- [Nani](https://nani.now/) is the translation service we use for the English README and interface.
+
 ## License
 
 Released under the [Apache License 2.0](./LICENSE). Provided as-is, without warranty of any kind. The author takes no responsibility for any damages arising from its use. Formal terms are stated in Sections 7 and 8 of the LICENSE.
