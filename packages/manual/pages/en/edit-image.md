@@ -11,13 +11,13 @@ You can mark up an attached screenshot without leaving the editor.
 ![The Edit image window, with the tools, the image, View actual size, and Apply changes numbered](/manual/en/edit-image-edit.png)
 
 1. Choose a tool.
-2. For **Crop**, **Arrow**, **Pen**, **Box**, **Circle**, and **Blur**, drag across the image. For **Number**, select where to place it. For **Text** and **Callout**, type in **Text to add** first, then select where to place it. You can adjust everything except crops and blurs later.
+2. For **Crop**, **Arrow**, **Pen**, **Box**, **Circle**, and **Blur**, drag across the image. For **Number**, select where to place it. For **Text** and **Callout**, type in **Text to add** first, then select where to place it. You can adjust everything except crops later.
 3. After blurring part of the image, select **View actual size** and check that nothing you meant to hide is still visible.
 4. Select **Apply changes** to update the image in the note.
 
 ![Dragging across text with the Blur tool selected blurs that area](/manual/en/edit-image-blur.webp)
 
-When you select **Arrow**, **Pen**, **Box**, **Circle**, **Number**, **Text**, or **Callout**, you can choose a color. For arrows, pen lines, boxes, and circles, you can also choose the line width. Your choices apply to the next thing you add.
+When you select **Arrow**, **Pen**, **Box**, **Circle**, **Number**, **Text**, or **Callout**, you can choose a color. For arrows, pen lines, boxes, and circles, you can also choose the line width. For **Blur**, you can choose from three strengths. Your choices apply to the next thing you add.
 
 **Circle** draws an oval that fits the area you drag over. If the width and height are nearly equal, you get a perfect circle.
 
@@ -31,7 +31,7 @@ When you select **Arrow**, **Pen**, **Box**, **Circle**, **Number**, **Text**, o
 
 To resize a box or circle, drag a corner. To change where an arrow starts or points, drag either end. Drag the diamond in the middle to bend the arrow, or drag it back close to the line between the ends to straighten it. To change only where a callout points, drag its tip.
 
-You can't select a blurred area. To redo one, select **Undo**.
+For a blurred area, you can change only the strength. To blur a different spot, select **Undo**, then drag again.
 
 ## Crop the image
 

@@ -32,7 +32,7 @@ export const LINE_WIDTHS = { thin: 0.5, medium: 1, thick: 2 };
 /**
  * 1 回の編集。形は契約（packages/contract の imageEdit）から導く。ここで書き直すと、片方だけに足した欄が保存のときに落ちる。
  * crop は area だけを残し、margin は見えている範囲の side の外に size だけ白い余白を足す。rotate は右に 90 度回し、flip は左右を反転する。
- * place・style・reword は描いてあるものを直す。place は、動かしたあとの形に替える。style は、場所を変えずに色と太さだけを、reword は文字だけを替える
+ * place・style・reword は描いてあるものを直す。place は、動かしたあとの形に替える。style は、場所を変えずに見た目だけを、reword は文字だけを替える
  */
 export type ImageEdit = ImageEditing['edits'][number];
 type EditBy<T extends ImageEdit['tool']> = Extract<ImageEdit, { tool: T }>;
@@ -41,11 +41,20 @@ type EditBy<T extends ImageEdit['tool']> = Extract<ImageEdit, { tool: T }>;
 type LineShape = Extract<ImageEdit, { line: unknown }>;
 export type LineStyle = LineShape['line'];
 
+export type Blur = EditBy<'blur'>;
+export type BlurStyle = Pick<Blur, 'strength'>;
+
+/** 選べるぼかしの強さと、色を平均する区切りの下限にかける倍率。下限そのものが、文字を読み戻せない弱さの限りなので、1 より小さいものは足さない */
+export const BLUR_STRENGTHS = { normal: 1, strong: 2, strongest: 4 };
+
+/** 選べる見た目。線は色と太さを、印は色を、ぼかしは強さを使う */
+export type MarkStyle = LineStyle & BlurStyle;
+
 /** 矢印の場所 */
 type ArrowPlace = Pick<Extract<LineShape, { tool: 'arrow' }>, 'from' | 'to' | 'bend'>;
 
 /** 引いて描く形 */
-export type Shape = LineShape | EditBy<'blur'>;
+export type Shape = LineShape | Blur;
 
 /** 番号・文字・吹き出しを置く編集。at は印の中心で、tip は吹き出しが指す点。番号は、置いた順に 1 から振る。color は地の色 */
 export type PlacedEdit = EditBy<'number' | 'text' | 'callout'>;
@@ -73,9 +82,11 @@ export type Label = { color: MarkColor; at: Point; text: string } & (
 /** 描いてあるもの。id は、それを描いた編集が並びの何番目か。取り消しても切り抜いても、ほかのものを指さない */
 type Drawn<T> = T & { id: number };
 
-/** 選んで直せるもの。ぼかしは、ずらすと隠した所が出てしまうので含めない */
+/** 動かして直せるもの。ぼかしは、ずらすと隠した所が出てしまうので含めない */
 export type Mark = Drawn<LineShape> | Drawn<Label>;
-const isMark = <T extends Drawn<Shape> | Drawn<Label>>(one: T): one is Extract<T, Mark> =>
+/** 選んで見た目を直せるもの */
+export type Picked = Mark | Drawn<Blur>;
+export const isMark = <T extends Picked>(one: T): one is Extract<T, Mark> =>
   'text' in one || one.tool !== 'blur';
 
 /** 見せる範囲。stroke は、普通の太さの線の幅（画素）で、印の文字もこれに合わせる */
@@ -226,8 +237,8 @@ function applyEdit(picture: Picture, edit: ImageEdit, id: number): Picture {
       };
     case 'crop': {
       const left = viewOf(intersect(visible, edit.area), visible.stroke);
-      // すっかり切り落とした線は、あとから余白を足しても出てこない。端にかかる線は、余白の上に続きも描く
-      const shown = shapes.filter((shape) => shape.tool === 'blur' || paints(shape, left));
+      // すっかり切り落とした線とぼかしは、あとから余白を足しても出てこない。端にかかる線は、余白の上に続きも描く
+      const shown = shapes.filter((shape) => paints(shape, left));
       // 見えている所の中心が切り落とされた印は、なくなる。指す点だけが切り落とされた吹き出しは、つかみ直せるよう端を指す
       const kept = labels
         .filter((label) => isInside(placeLabel(label, visible), left))
@@ -265,13 +276,16 @@ function applyEdit(picture: Picture, edit: ImageEdit, id: number): Picture {
     }
     case 'style': {
       const { id, style } = edit;
-      const { color } = style;
+      const { strength, ...line } = style;
+      const { color } = line;
       return {
         ...picture,
         shapes: shapes.map((shape) =>
-          shape.id === id && shape.tool !== 'blur'
-            ? { ...shape, line: { ...shape.line, ...style } }
-            : shape,
+          shape.id !== id
+            ? shape
+            : shape.tool === 'blur'
+              ? { ...shape, strength: strength ?? shape.strength }
+              : { ...shape, line: { ...shape.line, ...line } },
         ),
         labels: labels.map((label) => (label.id === id && color ? { ...label, color } : label)),
       };
@@ -329,24 +343,24 @@ export function toImagePoint(
   };
 }
 
-/** 画像の上を from から to まで引いた操作。line は、引き始めたときに選んであった線の色と太さ */
-export interface Drag {
-  tool: Exclude<Shape['tool'], 'pen'>;
-  line: LineStyle;
-  from: Point;
-  to: Point;
-}
+/** 画像の上を from から to まで引いた操作。見た目は、引き始めたときに選んであったもの */
+export type Drag = { from: Point; to: Point } & (
+  | { tool: Exclude<LineShape['tool'], 'pen'>; line: LineStyle }
+  | ({ tool: 'blur' } & BlurStyle)
+);
 
 /** 引いて描いた形。minimum（画像の画素）より小さければ、押しただけとみなして null */
-export function drawnEdit({ tool, line, from, to }: Drag, minimum: number): Shape | null {
+export function drawnEdit(drag: Drag, minimum: number): Shape | null {
+  const { from, to } = drag;
   const area = areaBetween(from, to);
-  if (tool === 'arrow') {
+  if (drag.tool === 'arrow') {
     return Math.hypot(area.width, area.height) < minimum
       ? null
-      : { tool, line, from, to, bend: null };
+      : { tool: drag.tool, line: drag.line, from, to, bend: null };
   }
   if (Math.min(area.width, area.height) < minimum) return null;
-  if (tool === 'blur') return { tool, area };
+  if (drag.tool === 'blur') return { tool: drag.tool, area, strength: drag.strength };
+  const { tool, line } = drag;
   return { tool, line, area: tool === 'ellipse' ? ellipseArea(from, area) : area };
 }
 
@@ -368,7 +382,7 @@ function ellipseArea(from: Point, area: Area): Area {
 /* ---------- ぼかし ---------- */
 
 /**
- * ぼかす範囲を、色を平均する区切りに分ける。元の文字を読み戻せないよう、区切りは次のどれよりも小さくしない。
+ * ぼかす範囲を、色を平均する区切りに分ける。元の文字を読み戻せないよう、区切りは次のどれよりも小さくしない。強くすると、その 2 倍か 4 倍にする。
  * - 24 画素
  * - 画像の短い辺の 25 分の 1（画面の写真のふつうの文字の 2 倍ほど）
  * - 範囲の短い辺の 4 分の 1（大きな文字だけを囲んだときのため）
@@ -378,12 +392,11 @@ function ellipseArea(from: Point, area: Area): Area {
 export function blurBlocks(
   image: Size,
   area: Area,
+  strength: BlurStyle['strength'],
 ): { columns: number; rows: number; blocks: Area[] } {
-  const smallest = Math.max(
-    24,
-    Math.min(image.width, image.height) / 25,
-    Math.min(area.width, area.height) / 4,
-  );
+  const smallest =
+    BLUR_STRENGTHS[strength] *
+    Math.max(24, Math.min(image.width, image.height) / 25, Math.min(area.width, area.height) / 4);
   const cuts = (start: number, length: number) => {
     // 端を画素に丸めると 1 画素まで縮むので、その分を足して数える
     const count = Math.max(1, Math.floor(length / (smallest + 1)));
@@ -737,8 +750,8 @@ export function labelAt<T extends LabelText>(
 /* ---------- 選んで直す ---------- */
 
 /** id のもの。取り消したか切り落として、なくなっていれば null */
-export const markOf = ({ shapes, labels }: Picture, id: number | null): Mark | null =>
-  [...shapes, ...labels].filter(isMark).find((mark) => mark.id === id) ?? null;
+export const markOf = ({ shapes, labels }: Picture, id: number | null): Picked | null =>
+  [...shapes, ...labels].find((mark) => mark.id === id) ?? null;
 
 /** 選んだものの、つかんで形を変える所。角を引くと、向かいの角 opposite を保って大きさが変わる */
 export type Handle =
@@ -767,10 +780,10 @@ const cornersOf = ({ x, y, width, height }: Area): [Point, Point, Point, Point] 
   { x, y: y + height },
 ];
 
-/** 番号と文字と手描きの線は、形を変えられないので空 */
-export function handlesOf(mark: Mark): Handle[] {
+/** 番号と文字と手描きの線とぼかしは、形を変えられないので空 */
+export function handlesOf(mark: Picked): Handle[] {
   if ('text' in mark) return mark.tip ? [{ part: 'tip', at: mark.tip }] : [];
-  if (mark.tool === 'pen') return [];
+  if (mark.tool === 'pen' || mark.tool === 'blur') return [];
   if (mark.tool === 'arrow') {
     const { from, to, bend } = mark;
     const middle = bend ?? { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
@@ -818,12 +831,12 @@ function awayFrom(point: Point, a: Point, b: Point): number {
 const ELLIPSE_STEPS = 48;
 
 /** 線で描く形の、線をたどる点 */
-function traceOf(shape: LineShape): Point[] {
+function traceOf(shape: Shape): Point[] {
   if (shape.tool === 'arrow') return arrowLine(shape);
   if (shape.tool === 'pen') return penLine(shape.points);
   const { area } = shape;
   const corners = cornersOf(area);
-  if (shape.tool === 'rect') return [...corners, corners[0]];
+  if (shape.tool !== 'ellipse') return [...corners, corners[0]];
   return Array.from({ length: ELLIPSE_STEPS + 1 }, (_, i) => {
     const angle = (i / ELLIPSE_STEPS) * Math.PI * 2;
     return {
@@ -854,10 +867,10 @@ function within(a: Point, b: Point, area: Area): [Point, Point] | null {
   return start > end ? null : [along(start), along(end)];
 }
 
-/** 枠か丸の、線で囲んだ中に point があるか */
-function encloses(shape: LineShape, point: Point): boolean {
+/** 枠か丸かぼかしの、囲んだ中に point があるか */
+function encloses(shape: Shape, point: Point): boolean {
   if (!('area' in shape)) return false;
-  if (shape.tool === 'rect') return isInside(point, shape.area);
+  if (shape.tool !== 'ellipse') return isInside(point, shape.area);
   const { x, y, width, height } = shape.area;
   // 中心から縁までを 1 として測る
   return Math.hypot(((point.x - x) * 2) / width - 1, ((point.y - y) * 2) / height - 1) <= 1;
@@ -876,8 +889,12 @@ function isFilled(points: readonly Point[], point: Point): boolean {
   return turns !== 0;
 }
 
-/** 描いた線の色が、visible の中に少しでも出るか */
-function paints(shape: LineShape, visible: View): boolean {
+/** 描いた線の色かぼかしが、visible の中に少しでも出るか */
+function paints(shape: Shape, visible: View): boolean {
+  if (shape.tool === 'blur') {
+    const { width, height } = intersect(shape.area, visible);
+    return Math.min(width, height) > 0;
+  }
   const width = lineWidth(shape, visible);
   // 端に触れているだけなら、色は出ない
   const seen = insideLine(visible, 0.5);
@@ -909,43 +926,56 @@ function paints(shape: LineShape, visible: View): boolean {
   return encloses(shape, nearest) && !corners.every((corner) => encloses(inner, corner));
 }
 
-/** point から、形をたどる線の見えている所までの近さ。切り落として見えなければ null */
-function awayFromShape(shape: LineShape, point: Point, visible: View): number | null {
+/** point から、形の見えている所までの近さ。線の色が付いた所は 0、ほかは線の真ん中まで。ぼかしは縁を線とみなす。切り落として見えなければ null */
+function awayFromShape(shape: Shape, point: Point, visible: View): number | null {
   const trace = traceOf(shape);
   const lines = trace.slice(1).map((end, i): [Point, Point] => [trace[i] ?? end, end]);
   const seen = lines.flatMap((line) => {
     const part = within(...line, visible);
     return part === null ? [] : [part];
   });
-  // 線に太さがあるので、色だけが見えていることがある。近さは、見えていない線まで測る
+  // 線に太さがあるか、ぼかしの中なら、線が見えていなくても形は見えている。近さは、見えていない線まで測る
   if (seen.length === 0 && !paints(shape, visible)) return null;
-  return Math.min(...(seen.length > 0 ? seen : lines).map((line) => awayFrom(point, ...line)));
+  const away = Math.min(
+    ...(seen.length > 0 ? seen : lines).map((line) => awayFrom(point, ...line)),
+  );
+  return isColored(shape, point, away, visible) ? 0 : away;
 }
 
-/** 近さによらず point で選べるか。線の色が付いた所か、枠と丸の囲んだ中 */
-function isOn(shape: LineShape, point: Point, distance: number, visible: View): boolean {
+/** point に、形の線の色が付いているか。away は、線の真ん中までの近さ */
+function isColored(shape: Shape, point: Point, away: number, visible: View): boolean {
+  if (shape.tool === 'blur') return false;
   const width = lineWidth(shape, visible);
   if (shape.tool === 'arrow') return isFilled(arrowOutline(shape, width), point);
-  return distance <= width / 2 || encloses(shape, point);
+  return away <= width / 2;
 }
 
 /**
- * point で選ぶもの。なければ null。切り落として見えなくなった線は数えない。上に重なっている番号と文字が先で、次に、線がいちばん近い形。
- * 枠と丸は、囲んだ中を押しても選べる。大きく見せていて線が指の幅より太くても、色の付いた所なら選べる。同じ近さなら、あとに描いたもの
+ * point で選ぶもの。なければ null。切り落として見えなくなった線は数えない。上に重なっている番号と文字が先で、次に、線が指の幅の中にある形、
+ * 囲んだ中を押した形かぼかし、縁が指の幅の中にあるぼかしの順。どれも、いちばん近いもので、同じ近さなら、あとに描いたもの。
+ * ぼかしは動かせないので、そばの矢印や枠より先に選ぶと、引いても何も動かなくなる
  */
 export function markAt(
   { shapes, labels, visible }: Pick<Picture, 'shapes' | 'labels' | 'visible'>,
   point: Point,
   reach: number,
-): Mark | null {
+): Picked | null {
   const label = labelAt(labels, point, visible, reach);
   if (label !== null) return label;
-  let found: { mark: Mark; distance: number } | null = null;
-  for (const shape of shapes.filter(isMark)) {
+  let found: { mark: Picked; rank: number; distance: number } | null = null;
+  for (const shape of shapes) {
     const distance = awayFromShape(shape, point, visible);
     if (distance === null) continue;
-    if (distance > reach && !isOn(shape, point, distance, visible)) continue;
-    if (found === null || distance <= found.distance) found = { mark: shape, distance };
+    const near = distance <= reach;
+    const rank = near && isMark(shape) ? 0 : encloses(shape, point) ? 1 : 2;
+    if (!near && rank === 2) continue;
+    if (
+      found === null ||
+      rank < found.rank ||
+      (rank === found.rank && distance <= found.distance)
+    ) {
+      found = { mark: shape, rank, distance };
+    }
   }
   return found?.mark ?? null;
 }

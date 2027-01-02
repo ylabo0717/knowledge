@@ -82,6 +82,7 @@ oracleProperty({
     const shapes: Picture['shapes'][number][] = [first, second].map(({ x, y, w, h }, id) => ({
       id,
       tool: 'blur',
+      strength: 'normal',
       area: { x, y, width: w, height: h },
     }));
     shapes.push({ id: 2, tool: 'rect', line: { color: 'red', width: 'medium' }, area: visible });

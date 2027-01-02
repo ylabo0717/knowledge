@@ -2262,6 +2262,12 @@
       "label": "Text to add",
       "line": "Line style",
       "selectedStyle": "Style of the selected mark",
+      "strength": "Blur strength",
+      "strengths": {
+        "normal": "Standard blur",
+        "strong": "Strong blur",
+        "strongest": "Strongest blur"
+      },
       "lineWidth": {
         "thin": "Thin line",
         "medium": "Medium line",
