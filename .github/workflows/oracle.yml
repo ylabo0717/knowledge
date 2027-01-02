@@ -23,8 +23,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # 過去の修正と親の差分を、現行の検査で再現する。
-          fetch-depth: 0
       - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
       - name: 長い編集セッションを照合する
         env:
@@ -40,10 +38,9 @@ jobs:
           EXTENDED_SESSION_TEST: "1"
           TRASH_HISTORY_SEED: ${{ github.run_number }}
         run: pnpm --filter @knowledge/adapters test src/notes/trash-history.test.ts
-      - name: 過去の不具合を現行の検査で検出できるか確かめる
-        run: pnpm test:replay
 
-  # 分けたジョブを無駄に起動しないよう、変異検査を何台に分けるかと、以前検出した変異の結果が変わりうるかを、先に 1 回だけ調べる
+  # 分けたジョブを無駄に起動しないよう、変異検査を何台に分けるか、以前検出した変異の結果が変わりうるか、
+  # 過去の不具合の再現に関わるファイルを変えたかを、先に 1 回だけ調べる
   changed:
     if: >-
       github.event_name == 'pull_request' ||
@@ -53,6 +50,7 @@ jobs:
     outputs:
       gaps: ${{ steps.changed.outputs.gaps }}
       found: ${{ steps.changed.outputs.found }}
+      replay: ${{ steps.changed.outputs.replay }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,17 +61,45 @@ jobs:
         id: changed
         shell: bash
         run: |
-          lines='' found=false
+          lines='' found=false replay=true
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             lines=$(git diff --numstat --no-renames HEAD^1 HEAD)
             git diff --quiet HEAD^1 HEAD -- apps/web packages/contract \
               package.json pnpm-lock.yaml pnpm-workspace.yaml vitest.shared.ts 'tsconfig*.json' \
               scripts/autosave-baseline.mjs scripts/autosave-baseline.json scripts/editor-baseline.json \
               .github/actions/setup .github/workflows/oracle.yml || found=true
+            names=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            cases=$(node scripts/replay-regressions.mjs --changed --list <<< "$names")
+            [[ -n "$cases" ]] || replay=false
           fi
           gaps=$(node scripts/oracle-shards.mjs <<< "$lines")
           echo "gaps=$gaps" >> "$GITHUB_OUTPUT"
           echo "found=$found" >> "$GITHUB_OUTPUT"
+          echo "replay=$replay" >> "$GITHUB_OUTPUT"
+
+  # 例は今のコードの行を取り消すので、その行を変えると崩れる。週次だけで調べると、崩した PR が分からないまま溜まる。
+  # PR では、変えた製品のファイルか検査に関わる例だけを調べる。文言や共有の部品を通して崩れた例は、週次で見つける
+  replay:
+    needs: changed
+    if: needs.changed.outputs.replay == 'true'
+    name: 過去の不具合の再現
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # PR のマージ結果と、その時点でのマージ先（第 1 親）を比べるために親まで取る
+          fetch-depth: 2
+      - uses: ./.github/actions/setup # zizmor: ignore[self-repository]
+      - name: 過去の不具合を現行の検査で検出できるか確かめる
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            git diff --name-only --no-renames HEAD^1 HEAD | pnpm test:replay --changed
+          else
+            pnpm test:replay
+          fi
 
   gaps:
     needs: changed
