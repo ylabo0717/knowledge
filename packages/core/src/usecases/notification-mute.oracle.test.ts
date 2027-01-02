@@ -197,6 +197,8 @@ async function play(steps: readonly Step[]) {
       findById: async (id: string) => summaryOf(id),
       findSummaries: async (ids: string[]) =>
         ids.filter((id) => owners.has(id)).map((id) => summaryOf(id)),
+      findOwnedIds: async (ids: string[], ownerId: string) =>
+        ids.filter((id) => owners.get(id) === ownerId),
       countTags: async () => [],
     },
     comments: {

@@ -239,7 +239,8 @@ function setup() {
     notifications: notifications.repository,
     notes: {
       findById: async (id: string) => notes.get(id) ?? null,
-      findSummaries: async (ids: string[]) => ids.flatMap((id) => notes.get(id) ?? []),
+      findOwnedIds: async (ids: string[], ownerId: string) =>
+        ids.filter((id) => notes.get(id)?.owner.id === ownerId),
       listOutgoingLinks: async (id: string, readableBy: string): Promise<LinkedNote[]> =>
         (links.get(id) ?? []).flatMap(({ targetId, sentence }) => {
           const target = notes.get(targetId);

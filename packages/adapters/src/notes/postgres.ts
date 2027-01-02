@@ -1631,6 +1631,14 @@ export class PostgresNoteRepository implements NoteRepository {
     return rows.map(toSummary);
   }
 
+  async findOwnedIds(ids: string[], ownerId: string): Promise<string[]> {
+    const rows = await this.db
+      .select({ id: notes.id })
+      .from(notes)
+      .where(and(inArray(notes.id, ids.filter(isUuid)), eq(notes.ownerId, ownerId)));
+    return rows.map(({ id }) => id);
+  }
+
   async findPublishedBodies(ids: string[], readableBy: string): Promise<PublishedBody[]> {
     if (ids.length === 0) return [];
     const rows = await this.db

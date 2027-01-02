@@ -721,6 +721,29 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         ]);
       });
 
+      it('findOwnedIds は、ids のうち、いまの持ち主がその人のノートだけを、公開範囲によらず、ゴミ箱のものも返す', async () => {
+        const f = await create();
+        const left = await f.addUser({ displayName: 'やめた人', disabled: true });
+        const mine = await published(f);
+        const unpublished = creation(f, { visibility: 'private' });
+        await f.repository.create(unpublished);
+        const trashed = await published(f);
+        await discard(f, trashed.id);
+        const others = await published(f, { ownerId: f.other.id });
+        const moved = await published(f, { ownerId: left.id });
+        const ids = [mine, unpublished, trashed, others, moved].map(({ id }) => id);
+        const ownedBy = async (userId: string) =>
+          (
+            await f.repository.findOwnedIds([...ids, crypto.randomUUID(), 'not-a-uuid'], userId)
+          ).sort();
+        const own = [mine.id, unpublished.id, trashed.id].sort();
+        expect(await ownedBy(f.owner.id)).toEqual(own);
+        expect(await ownedBy(f.other.id)).toEqual([others.id]);
+        expect(await transfer(f, left.id)).toBe(1);
+        expect(await ownedBy(f.other.id)).toEqual([others.id, moved.id].sort());
+        expect(await f.repository.findOwnedIds([], f.owner.id)).toEqual([]);
+      });
+
       it('版を分けても、どちらのノートにも、分ける前のすべての版を書いた人を残す', async () => {
         const f = await create();
         const left = await f.addUser({ displayName: 'やめた人', disabled: true });

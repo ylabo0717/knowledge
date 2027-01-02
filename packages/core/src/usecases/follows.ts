@@ -75,11 +75,7 @@ async function notOwn(
   noteIds: string[],
 ): Promise<string[]> {
   if (noteIds.length === 0) return [];
-  const own = new Set(
-    (await notes.findSummaries(noteIds, userId))
-      .filter(({ owner }) => owner.id === userId)
-      .map(({ id }) => id),
-  );
+  const own = new Set(await notes.findOwnedIds(noteIds, userId));
   return noteIds.filter((id) => !own.has(id));
 }
 
