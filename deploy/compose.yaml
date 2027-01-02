@@ -22,6 +22,7 @@ services:
   postgres:
     logging: *logging
     image: ghcr.io/ylabo0717/knowledge-postgres:dev
+    networks: [inside]
     restart: unless-stopped
     # pg_stat_statements で遅い SQL を調べる（deploy/README.md の「遅いとき」）。SQL の値は $1 などの印に替わって残る。
     # 失敗のログの詳細（DETAIL）には行の中身（ノートの本文など）が入るので、terse で書かせない
@@ -50,6 +51,7 @@ services:
   versitygw:
     logging: *logging
     image: versity/versitygw:v1.12.0@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158
+    networks: [inside]
     restart: unless-stopped
     command: ["--iam-dir", "/accounts", "--port", ":7070", "posix", "/data"]
     # 管理者の鍵。API とジョブ処理には、create-bucket が作るアカウントの鍵だけを渡す
@@ -108,6 +110,7 @@ services:
   create-bucket:
     logging: *logging
     image: amazon/aws-cli:2.44.5@sha256:ac9e777bb646806860458cb4f10d89301e3208f3c0e8d44dc20fc47af12d0835
+    networks: [inside]
     depends_on:
       - versitygw
     environment:
@@ -126,6 +129,7 @@ services:
   migrate:
     logging: *logging
     image: ghcr.io/ylabo0717/knowledge-api:dev
+    networks: [inside]
     command: ["node", "--import", "tsx", "src/migrate.ts"]
     environment:
       DATABASE_URL: postgres://knowledge:${POSTGRES_PASSWORD:?}@postgres:5432/knowledge
@@ -159,7 +163,7 @@ services:
         condition: service_completed_successfully
       create-bucket:
         condition: service_completed_successfully
-    networks: [default, metrics]
+    networks: [inside, outside, metrics]
     # 社内の SMTP サーバーや ID プロバイダーの証明書を社内の CA が発行しているなら、deploy/ca/ca.pem を Node.js に足して信頼する（ないときは起動時に警告を 1 行出して続ける）
     volumes:
       - ./ca:/ca:ro
@@ -209,7 +213,7 @@ services:
         condition: service_completed_successfully
       create-bucket:
         condition: service_completed_successfully
-    networks: [default, converter, reader, metrics]
+    networks: [inside, outside, converter, reader, metrics]
     # 社内の SMTP サーバーや Webhook の送り先の証明書を社内の CA が発行しているなら、deploy/ca/ca.pem で信頼する（API と同じ）
     volumes:
       - ./ca:/ca:ro
@@ -241,6 +245,7 @@ services:
   web:
     logging: *logging
     image: ghcr.io/ylabo0717/knowledge-web:dev
+    networks: [inside]
     restart: unless-stopped
     # API を呼ばない画面で確かめる（API と同じ理由）
     healthcheck:
@@ -268,7 +273,7 @@ services:
     depends_on:
       - web
       - api
-    networks: [default, metrics]
+    networks: [inside, outside, metrics]
     ports:
       - "80:80"
       - "443:443"
@@ -297,6 +302,12 @@ services:
       - /:/hostfs:ro
 
 networks:
+  # サービス同士をつなぐ。外へ出られないので、部品が黙って外へ送ろうとしても届かない。
+  # default を internal に変えると、更新のときに Compose がサービス名を付けずにつなぎ直し、DB などが見つからなくなる（Compose 5.8 で確認）。そこで別に作る
+  inside:
+    internal: true
+  # 外とつなぐ。メールや Webhook を送る api と worker と、ポートを開く caddy だけ（internal のネットワークだけでは、ポートを外に開けない）
+  outside:
   converter:
     internal: true
   reader:

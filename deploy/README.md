@@ -408,6 +408,11 @@ tar -xzf knowledge-<version>.tar.gz -C . --strip-components=1
 
 新しい `.env.example` と現在の `.env` を比較し、追加された設定がないか確認する。サービスを稼働させたまま新しいイメージを取得し、更新を適用する。`Caddyfile` などの設定ファイルを読み直すには、最後の再起動が必要である。
 
+v0.2.0 以前から更新する場合、`compose.override.yaml` で追加したサービスや公開したポートがあれば、次の手順の前に `networks` を指定する。サービス同士をつなぐネットワークが変わり、指定のないサービスは knowledge と通信できなくなるためである。
+
+- knowledge と通信するサービスには `networks: [inside]` を指定する。
+- 外部とも通信するサービスと、`ports` を追加したサービスには `networks: [inside, outside]` を指定する。
+
 ```bash
 docker compose pull
 docker compose up -d
@@ -461,11 +466,13 @@ docker compose restart caddy gotenberg otel-collector
 
 今回復元するのは停止直後のデータであり、セッションやトークンを失効させる必要がないため `restore.sh` は使わない。動作確認後、暗号化していない `$backup` を削除するか、暗号化してバックアップを取り直す。
 
-以前のバージョンに戻す場合も同様に、以前の配布物を展開し、ボリュームを削除して作り直してから更新前のバックアップを復元する。
+以前のバージョンに戻す場合も同様に、以前の配布物を展開し、ボリュームを削除して作り直してから更新前のバックアップを復元する。起動前に直す設定は[以前のバージョンに戻す](#以前のバージョンに戻す)を参照する。
 
 #### 以前のバージョンに戻す
 
 以前の配布物を上書き展開し、そのバージョンの `.env.example` と現在の `.env` を比較する。削除した設定がある場合は起動前に書き戻す。たとえばストレージの管理者用の鍵を分ける前のバージョンでは `S3_ACCESS_KEY_ID=knowledge` が必要である。設定が不足していると起動できない。
+
+v0.2.0 以前に戻す場合は、起動前に `compose.override.yaml` から `inside` と `outside` の指定を外す。以前の `compose.yaml` にはこれらのネットワークがなく、指定が残っていると起動できない。
 
 `docker compose up -d` に続いて `docker compose restart caddy gotenberg otel-collector` を実行する。DB のスキーマは更新後のまま残る。以前のバージョンがこのスキーマで動作しない場合は、配布物はそのままにして[更新前のバックアップから復元する](#戻す)。**更新後に書き込まれたデータは失われる。**
 
@@ -809,5 +816,7 @@ docker compose logs --no-log-prefix api | jq -c -R 'fromjson? | select(.properti
 | `create-bucket`  | `api` と `worker` が使うストレージのアカウントとバケットを作成して終了する                                                                                    |
 
 `api` と `worker` は `migrate` と `create-bucket` が正常に終了してから起動する。`gotenberg` と `reader` に接続できるのは `worker` だけで、`otel-collector` に接続できるのは `api`・`worker`・`caddy` だけである。これらの接続先は外部ネットワークにアクセスできない。
+
+外部のネットワークに接続できるのは `api`・`worker`・`caddy` だけである。`web`・`postgres`・`versitygw` などは、サービス同士をつなぐ `inside` ネットワークだけに接続する。`compose.override.yaml` でサービスを追加し、knowledge のサービスと通信させる場合は `networks: [inside]` を指定する。外部とも通信させる場合は `outside` も加える。
 
 [目次に戻る](#目次)

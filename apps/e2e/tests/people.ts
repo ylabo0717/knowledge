@@ -5,6 +5,7 @@ import {
   expect,
   type Page,
 } from '@playwright/test';
+import { recordBrowserRequest } from '../outbound.ts';
 
 const MAILPIT = 'http://localhost:8025/api/v1';
 
@@ -125,15 +126,22 @@ export async function openAt(page: Page, path: string, time: Date) {
   await page.clock.pauseAt(time);
 }
 
-/** browser でこれから開くすべてのタブで、ボタンが動き出すまで待つようにする */
-export const waitForButtonsIn = (browser: Browser) =>
-  browser.on('context', (context) => context.on('page', waitForButtons));
+/** browser でこれから開くすべてのタブで、ボタンが動き出すまで待ち、外への要求を書き残すようにする */
+export const watchPagesIn = (browser: Browser) =>
+  browser.on('context', (context) => {
+    context.on('page', (page) => {
+      waitForButtons(page);
+      // WebSocket は request では届かない
+      page.on('websocket', (socket) => recordBrowserRequest(socket.url()));
+    });
+    context.on('request', (request) => recordBrowserRequest(request.url()));
+  });
 
 /** ログイン済みの 2 人。writer が書き、reader が別のブラウザーで読む */
 export const test = base.extend<{ writer: Page; reader: Page }>({
   browser: [
     async ({ browser }, use) => {
-      waitForButtonsIn(browser);
+      watchPagesIn(browser);
       await use(browser);
     },
     { scope: 'worker' },

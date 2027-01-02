@@ -18,7 +18,7 @@
       "ignoreDependencies": ["playwright"]
     },
     "apps/e2e": {
-      "entry": ["https.mjs"],
+      "entry": ["https.mjs", "block-outbound.cjs"],
       // テスト用の証明書は OS の OpenSSL で作る
       "ignoreBinaries": ["openssl"]
     },

@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig, devices } from '@playwright/test';
+import { blockOutbound } from './outbound.ts';
 import { SWEEP_TAG } from './tests/sweep-data.ts';
 
 // Secure Cookie を HTTP の localhost に送らない WebKit も、手元では既定で検査する
@@ -24,6 +25,7 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
  */
 export default defineConfig({
   testDir: 'tests',
+  globalTeardown: './outbound.ts',
   fullyParallel: true,
   workers: 4,
   // まれに落ちるテストを隠さない。落ちたら原因を直す
@@ -59,6 +61,7 @@ export default defineConfig({
       cwd: root,
       url: 'http://localhost:8787/api/v1/health',
       env: {
+        ...blockOutbound('api'),
         NODE_ENV: 'production',
         WEB_ORIGIN: baseURL,
         DATABASE_URL: process.env.API_DATABASE_URL ?? '',
@@ -70,6 +73,7 @@ export default defineConfig({
       command: 'pnpm --filter @knowledge/worker start',
       cwd: root,
       env: {
+        ...blockOutbound('worker'),
         NODE_ENV: 'production',
         WEB_ORIGIN: baseURL,
         DATABASE_URL: process.env.WORKER_DATABASE_URL ?? '',
@@ -81,7 +85,7 @@ export default defineConfig({
       command: 'pnpm --filter @knowledge/web start',
       cwd: root,
       url: `${web}/login`,
-      env: { WEB_ORIGIN: baseURL },
+      env: { ...blockOutbound('web'), WEB_ORIGIN: baseURL },
       reuseExistingServer: !ci,
     },
   ],
