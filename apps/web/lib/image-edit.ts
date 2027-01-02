@@ -361,7 +361,10 @@ export function averageColor(pixels: Uint8ClampedArray) {
 const strokeWidth = ({ width, height }: Size) =>
   Math.max(3, Math.round(Math.min(width, height) / 160));
 
-/** 線で描く形の SVG のパス。canvas でも画面に重ねる SVG でも、同じものを塗る。枠と丸の内側は、逆に回って抜く */
+/**
+ * 線で描く形の SVG のパス。canvas でも画面に重ねる SVG でも、同じものを塗る。
+ * 枠と丸の内側は、逆に回って抜く。重なりを抜く塗り方（evenodd）にすると、曲げた矢印の輪郭が自分と重なる所まで抜ける
+ */
 export function linePath(shape: LineShape, visible: Area): string {
   const width = Math.round(strokeWidth(visible) * LINE_WIDTHS[shape.line.width]);
   if (shape.tool === 'arrow') return arrowPath(shape, width);
@@ -628,6 +631,15 @@ function within(a: Point, b: Point, area: Area): [Point, Point] | null {
   return start > end ? null : [along(start), along(end)];
 }
 
+/** 枠か丸の、線で囲んだ中に point があるか */
+function encloses(shape: LineShape, point: Point): boolean {
+  if (shape.tool === 'arrow') return false;
+  if (shape.tool === 'rect') return isInside(point, shape.area);
+  const { x, y, width, height } = shape.area;
+  // 中心から縁までを 1 として測る
+  return Math.hypot(((point.x - x) * 2) / width - 1, ((point.y - y) * 2) / height - 1) <= 1;
+}
+
 /**
  * point で選ぶもの。なければ null。切り落として見えなくなった線は数えない。上に重なっている番号と文字が先で、次に、線がいちばん近い形。
  * 枠と丸は、囲んだ中を押しても選べる。同じ近さなら、あとに描いたもの
@@ -648,7 +660,7 @@ export function markAt(
     });
     if (seen.length === 0) continue;
     const distance = Math.min(...seen);
-    if (distance > reach && !(shape.tool !== 'arrow' && isInside(point, shape.area))) continue;
+    if (distance > reach && !encloses(shape, point)) continue;
     if (found === null || distance <= found.distance) found = { mark: shape, distance };
   }
   return found?.mark ?? null;

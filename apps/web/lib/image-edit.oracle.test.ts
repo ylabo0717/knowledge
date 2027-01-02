@@ -915,9 +915,11 @@ const taps: [what: string, point: Point, name: string | null][] = [
   ['枠の外 20 画素', at(720, 150), '枠'],
   ['枠の外 25 画素', at(725, 150), null],
   ['丸の中', at(580, 410), '丸'],
+  ['丸の中の、右下寄り', at(625, 430), '丸'],
   ['丸の右の縁', at(660, 410), '丸'],
   ['丸の右の外 15 画素', at(675, 410), '丸'],
   ['丸の下の外 15 画素', at(580, 485), '丸'],
+  ['丸の外で、丸を囲む四角の中。線からは 25 画素', at(658, 468), null],
   ['丸を囲む四角の角の外。線からは 35 画素', at(665, 475), null],
   ['ぼかしの中', at(50, 50), null],
   ['番号', at(400, 250), '番号'],
@@ -934,6 +936,7 @@ const stacked: ImageEdit[] = [
 const stackedTaps: [what: string, point: Point, id: number][] = [
   ['重ねた枠の中では、近い枠のうちあとに描いたもの', at(400, 300), 2],
   ['大きな枠だけの所', at(200, 300), 0],
+  ['大きな枠の中の、隅寄り', at(670, 470), 0],
   ['枠の角に置いた番号', at(100, 100), 3],
 ];
 
@@ -958,6 +961,7 @@ oracleProperty({
   id: 'photo-mark-pick',
   owns: [
     'lib/image-edit.ts#markAt',
+    'lib/image-edit.ts#encloses',
     'lib/image-edit.ts#traceOf',
     'lib/image-edit.ts#awayFrom',
     'lib/image-edit.ts#within',
@@ -967,7 +971,7 @@ oracleProperty({
       '押した所の注釈を選ぶ。番号と文字が先で、次に、線が指の幅の中でいちばん近いか、囲んだ中にある形。ぼかしと、切り落として見えない線と、何もない所では、何も選ばない。',
     authority: 'issue #643（矢印・枠・円・番号・文字を選べる。ぼかしを壊さない）',
     limits:
-      '3 枚の画像の、線の近く・囲んだ中・重なり・切り落とした線・何もない所の 27 点。指の幅は 22 画素。',
+      '3 枚の画像の、線の近く・囲んだ中・重なり・切り落とした線・何もない所の 30 点。指の幅は 22 画素。',
   },
   histories: [
     ...taps.map(([what, point, name]) => ({

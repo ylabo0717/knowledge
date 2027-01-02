@@ -304,6 +304,48 @@ describe('線', () => {
       [13, 23, 47, 0],
     ]);
   });
+
+  /** 輪郭が回る向き。向きが同じ輪郭は、重なった所も塗る */
+  const turn = (ring: string) => {
+    const sweep = ring.match(/A[\d.]+ [\d.]+ 0 0 ([01])/)?.[1];
+    if (sweep !== undefined) return sweep === '1';
+    const at = points(ring);
+    const next = (i: number) => at[(i + 1) % at.length] ?? { x: 0, y: 0 };
+    return at.reduce((sum, { x, y }, i) => sum + x * next(i).y - next(i).x * y, 0) > 0;
+  };
+  it.each(['rect', 'ellipse'] as const)('%s の中は塗らない', (tool) => {
+    const path = linePath({ tool, line, area: area(10, 20, 100, 60) }, screen);
+    const [outer, inner] = path.match(/M[^M]+/g) ?? [];
+    expect(turn(inner ?? '')).toBe(!turn(outer ?? ''));
+  });
+});
+
+describe('切り抜いて、残る範囲からはみ出したものを動かす', () => {
+  // 横は 200 から 600 までが残る
+  const visible = area(200, 120, 400, 360);
+  const line = { color: 'red', width: 'medium' } as const;
+  const arrow = (from: number, to: number) => ({
+    id: 0,
+    tool: 'arrow' as const,
+    line,
+    from: { x: from, y: 400 },
+    to: { x: to, y: 400 },
+    bend: null,
+  });
+  it.each([
+    ['左へはみ出したものは、さらに左へは動かず、右へも跳ばない', arrow(190, 400), -10, 0],
+    ['左へはみ出したものも、右へは引いた分だけ動く', arrow(190, 400), 5, 5],
+    ['左へはみ出したものも、右の端で止まる', arrow(190, 400), 900, 200],
+    ['右へはみ出したものは、さらに右へは動かず、左へも跳ばない', arrow(400, 610), 10, 0],
+    ['右へはみ出したものも、左へは引いた分だけ動く', arrow(400, 610), -5, -5],
+    ['両側へはみ出したものは、どちらへも動かない', arrow(100, 700), 30, 0],
+  ])('%s', (_, mark, by, moved) => {
+    expect(dragMark(mark, null, { x: by, y: 0 }, visible, 4)).toEqual({
+      ...mark,
+      from: { x: mark.from.x + moved, y: 400 },
+      to: { x: mark.to.x + moved, y: 400 },
+    });
+  });
 });
 
 describe('丸の角を引いて直す', () => {

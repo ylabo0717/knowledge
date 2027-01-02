@@ -11,7 +11,7 @@ You can mark up an attached screenshot without leaving the editor.
 ![The Edit image window, with the tools, the image, View actual size, and Apply changes numbered](/manual/en/edit-image-edit.png)
 
 1. Choose a tool.
-2. For **Crop**, **Arrow**, **Box**, **Circle**, and **Blur**, drag across the image. For **Number**, select where to place it. For **Text**, type in **Text to add** first, then select where to place it. You can adjust anything you add later.
+2. For **Crop**, **Arrow**, **Box**, **Circle**, and **Blur**, drag across the image. For **Number**, select where to place it. For **Text**, type in **Text to add** first, then select where to place it. You can adjust arrows, boxes, circles, numbers, and text later.
 3. After blurring part of the image, select **View actual size** and check that nothing you meant to hide is still visible.
 4. Select **Apply changes** to update the image in the note.
 
