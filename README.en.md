@@ -1,26 +1,99 @@
-<img src="./apps/web/app/icon.svg" alt="" width="96" height="96">
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="./docs/images/readme/hero-narrow-dark.svg">
+    <source media="(max-width: 600px)" srcset="./docs/images/readme/hero-narrow-light.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/images/readme/hero-wide-dark.svg">
+    <img src="./docs/images/readme/hero-wide-light.svg" alt="A note character writes a memo and sends it to friends and an AI. Hearts and comments come back" width="100%">
+  </picture>
+</p>
 
-# knowledge
+<h1 align="center">knowledge</h1>
 
-[日本語](./README.md) | English
+<p align="center"><strong>Run a knowledge-sharing site on your own server, where anyone can write freely</strong></p>
 
-knowledge is a self-hosted Markdown notebook. Write everyday notes and share them with people and AI agents.
+<p align="center">
+  <a href="https://github.com/ylabo0717/knowledge/releases/latest"><img src="https://img.shields.io/github/v/release/ylabo0717/knowledge?label=release&color=0b72d9" alt="Latest release"></a>
+  <a href="https://github.com/ylabo0717/knowledge/actions/workflows/ci.yml"><img src="https://github.com/ylabo0717/knowledge/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-0b72d9" alt="License: Apache 2.0"></a>
+</p>
 
-![Screen for reading published notes](./docs/images/read.en.png)
+<p align="center">
+  <a href="./README.md">日本語</a> | English
+</p>
 
-## Features
+<p align="center">
+  <a href="#what-you-can-do">What you can do</a> ・
+  <a href="#try-it-out">Try it out</a> ・
+  <a href="#production-deployment">Production</a> ・
+  <a href="#connecting-with-ai">Connect AI</a> ・
+  <a href="./SCOPE.en.md">What we include and what we don't</a>
+</p>
 
-- **Drafts.** Only you and your co-editors can read your autosaved drafts. When you publish, choose Public, Specific people, or Private.
-- **Markdown.** Write alongside a live preview with support for math, Mermaid diagrams, tables, and syntax highlighting.
-- **Japanese search.** Search notes and text in Word, PowerPoint, and PDF files. Run an embedding model to find related notes even when the wording differs.
-- **AI agents.** MCP clients such as Claude Code and Claude Desktop can search, read, and write notes with your permissions. AI contributions are labeled.
-- **Feedback.** See reader and view counts, likes, comments, and links from other notes.
-- **Version history.** Compare changes and restore an earlier version at any time.
-- **No data collection.** There is no mechanism to send usage data to the developers, not even anonymous statistics. We promise in [What we include and what we don't](./SCOPE.en.md) that we will never add one.
+knowledge is open source software for running your own knowledge-sharing site. Write down a procedure, something you looked up, or a small tip as a Markdown note. Others can search for it, read it, and reply with thoughts and questions.
 
-![Note writing screen. Draft on the left, preview on the right](./docs/images/write.en.png)
+Use it for your own notes, or to share with friends, a school, a company, or a community. Your notes and usage records stay on the server of whoever runs the site.
 
-The interface and emails are available in Japanese and English.
+<p align="center"><img src="./docs/images/readme/home.en.png" alt="Home screen listing recent notes, such as how to brew coffee, what to pack for camping, and how to automate backups" width="720"></p>
+
+## What You Can Do
+
+### <img src="./docs/images/readme/write.svg" alt="" width="72" height="72"> Write freely
+
+Select **Write**, then enter a title and some text. Your work is saved automatically. Until you publish, only you and your co-editors can read it.
+
+- Write Markdown with a live preview beside it.
+- Paste images straight into a note. Tables, math, Mermaid diagrams, and syntax-highlighted code work too.
+- Choose who can read each note: Public, Specific people, or Private. After you publish, you can compare changes and restore an earlier version.
+
+<p align="center"><img src="./docs/images/readme/write.en.png" alt="Note writing screen with the Markdown source on the left and the published look on the right" width="800"></p>
+
+### <img src="./docs/images/readme/find.svg" alt="" width="72" height="72"> Find what you need
+
+Search covers note text and the contents of attached Word, PowerPoint, and PDF files. It handles Japanese as well as English.
+
+- You can also browse by tag, by links between notes, and by books, which collect notes in order.
+- Run an embedding model alongside knowledge to find related notes even when the wording differs.
+
+<p align="center"><img src="./docs/images/readme/search.en.png" alt="Search screen. Typing camping lists the matching notes and tags" width="560"></p>
+
+### <img src="./docs/images/readme/react.svg" alt="" width="72" height="72"> Hear back
+
+Authors can see how many people read their notes. Likes and comments arrive through the notification bell and by email.
+
+You can also see when another note links to yours, so you can follow where your writing was useful.
+
+<p align="center"><img src="./docs/images/readme/react.en.png" alt="A note opened by its author. The number of readers appears under the title, with 3 likes and 2 comments on the left" width="720"></p>
+
+### <img src="./docs/images/readme/ai.svg" alt="" width="72" height="72"> Connect your AI
+
+Let an AI you choose, such as Claude Code or Claude Desktop, search your notes and write drafts. For example, ask:
+
+> Look up how to brew coffee in knowledge
+>
+> Summarize what we just did as a draft in knowledge
+
+The AI can only do what you are allowed to do. You can limit it further, for example to read-only or to drafts. What the AI writes is labeled.
+
+### <img src="./docs/images/readme/own.svg" alt="" width="72" height="72"> Own your data
+
+knowledge runs on a single server. You can export your notes in bulk as Markdown with their attachments.
+
+There is no mechanism to send usage data to the developers, not even anonymous statistics. We promise in [What we include and what we don't](./SCOPE.en.md) that we will never add one.
+
+<details>
+<summary><strong>See more features</strong></summary>
+
+| For            | Features                                                                                                                                |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Writing        | Take turns with co-editors, templates, drawing diagrams (draw.io), cropping and blurring images, table editing, HTML reports and slides |
+| Reading        | Unread list, following tags and people, bookmarks, muting notes, viewing Word, PowerPoint, and PDF files                                |
+| Responding     | Replies, comments on selected text, suggested edits, mentions                                                                           |
+| Administration | SSO (OpenID Connect), user management, announcements, usage statistics, audit log                                                       |
+| Integration    | REST API, MCP, webhooks                                                                                                                 |
+
+</details>
+
+The interface and emails are available in Japanese and English. For illustrated instructions, open the help pages from the app menu.
 
 ## Try It Out
 

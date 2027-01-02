@@ -1,26 +1,99 @@
-<img src="./apps/web/app/icon.svg" alt="" width="96" height="96">
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="./docs/images/readme/hero-narrow-dark.svg">
+    <source media="(max-width: 600px)" srcset="./docs/images/readme/hero-narrow-light.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/images/readme/hero-wide-dark.svg">
+    <img src="./docs/images/readme/hero-wide-light.svg" alt="ノートのキャラクターがメモを書き、仲間と AI に届ける。受け取った仲間からハートとコメントが返ってくる" width="100%">
+  </picture>
+</p>
 
-# knowledge
+<h1 align="center">knowledge</h1>
 
-日本語 | [English](./README.en.md)
+<p align="center"><strong>だれでも気軽に書ける知識共有サイトを、自分のサーバーで動かせます</strong></p>
 
-knowledge は自分のサーバーで動かせる Markdown ノートです。メモをそのまま人や AI エージェントと共有できます。
+<p align="center">
+  <a href="https://github.com/ylabo0717/knowledge/releases/latest"><img src="https://img.shields.io/github/v/release/ylabo0717/knowledge?label=release&color=0b72d9" alt="最新のリリース"></a>
+  <a href="https://github.com/ylabo0717/knowledge/actions/workflows/ci.yml"><img src="https://github.com/ylabo0717/knowledge/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-0b72d9" alt="ライセンス: Apache 2.0"></a>
+</p>
 
-![公開したノートを読む画面](./docs/images/read.ja.png)
+<p align="center">
+  日本語 | <a href="./README.en.md">English</a>
+</p>
 
-## 特徴
+<p align="center">
+  <a href="#できること">できること</a> ・
+  <a href="#試す">試す</a> ・
+  <a href="#本番で使う">本番で使う</a> ・
+  <a href="#ai-とつなぐ">AI とつなぐ</a> ・
+  <a href="./SCOPE.md">入れるもの・入れないもの</a>
+</p>
 
-- **下書き**　自動で保存され、本人と共同編集者だけが読めます。公開範囲は「公開」「指定した人だけ」「非公開」から選べます。
-- **Markdown**　原稿とプレビューを並べて書けます。数式、Mermaid の図、表、コードの色付けに対応しています。
-- **日本語検索**　本文と Word・PowerPoint・PDF の中身を検索できます。埋め込みモデルを別途起動すると、意味の近い表現でも探せます。
-- **AI 連携**　Claude Code や Claude Desktop などの MCP クライアントから本人の権限で検索・読み書きができます。AI が書いたものは区別して表示します。
-- **ノートへの反応**　書いた人は読者数、閲覧回数、いいね、コメント、ほかのノートからのリンクを確認できます。
-- **変更履歴**　変更点を確認して、いつでも以前のバージョンに戻せます。
-- **情報を集めない**　利用状況を開発側へ送る仕組みはありません。匿名の統計も送りません。今後も入れないことを[入れるもの・入れないもの](./SCOPE.md)で約束しています。
+knowledge は知識を共有するサイトを自分で立ち上げるための OSS です。手順、調べたこと、ちょっとしたコツを Markdown のノートに書くと、ほかの人が検索して読み、感想や質問を返せます。
 
-![ノートを書く画面。左が原稿、右がプレビュー](./docs/images/write.ja.png)
+1 人のメモにも仲間うちや学校、会社、コミュニティでの共有にも使えます。書いたノートと利用の記録は、立ち上げた人のサーバーに残ります。
 
-画面とメールは日本語と英語に対応しています。
+<p align="center"><img src="./docs/images/readme/home.ja.png" alt="トップの画面。コーヒーのいれ方、キャンプの持ち物、バックアップの手順など、新しいノートが並んでいる" width="720"></p>
+
+## できること
+
+### <img src="./docs/images/readme/write.svg" alt="" width="72" height="72"> 気軽に書く
+
+「書く」を押して、タイトルと本文を入力するだけで始められます。入力した内容は自動で保存されます。公開するまで読めるのは、自分と共同編集者だけです。
+
+- Markdown の見た目を横に並べて確認しながら書けます。
+- 画像は貼り付けるだけで入ります。表、数式、Mermaid の図、色付きのコードも使えます。
+- 読める人は「公開」「指定した人だけ」「非公開」から選べます。公開後も変更点を見比べて前のバージョンに戻せます。
+
+<p align="center"><img src="./docs/images/readme/write.ja.png" alt="ノートを書く画面。左に Markdown の原稿、右に公開したときの見た目が並んでいる" width="800"></p>
+
+### <img src="./docs/images/readme/find.svg" alt="" width="72" height="72"> 見つける
+
+ノートの本文だけでなく、添付した Word・PowerPoint・PDF の中身も日本語で検索できます。
+
+- タグ、ノート同士のリンク、ノートを順番にまとめた「本」からもたどれます。
+- 埋め込みモデルを別に起動すると、言葉が違っても意味の近いノートが見つかります。
+
+<p align="center"><img src="./docs/images/readme/search.ja.png" alt="検索の画面。「キャンプ」と入力すると、一致したノートとタグが並ぶ" width="560"></p>
+
+### <img src="./docs/images/readme/react.svg" alt="" width="72" height="72"> 反応が返る
+
+何人に読まれたかが書いた本人に分かります。いいねとコメントはベルとメールで届きます。
+
+ほかのノートからリンクされたことも分かるので、書いたものが役に立った場所をたどれます。
+
+<p align="center"><img src="./docs/images/readme/react.ja.png" alt="自分のノートを開いた画面。タイトルの下に「3 人に読まれました」、左にいいね 3 件とコメント 2 件が表示されている" width="720"></p>
+
+### <img src="./docs/images/readme/ai.svg" alt="" width="72" height="72"> AI とつなぐ
+
+Claude Code や Claude Desktop など、自分で選んだ AI からノートを検索したり、下書きを書いてもらったりできます。たとえば、次のように頼みます。
+
+> コーヒーのいれ方を knowledge で調べて
+>
+> いまの作業を knowledge の下書きにまとめて
+
+AI が使えるのは、つないだ人の権限の範囲だけです。「読み取りのみ」「下書きまで」のように、任せる操作も選べます。AI が書いたものは区別して表示します。
+
+### <img src="./docs/images/readme/own.svg" alt="" width="72" height="72"> 自分で持つ
+
+1 台のサーバーで動きます。ノートは Markdown と添付ファイルのまま、まとめて書き出せます。
+
+利用状況を開発側へ送る仕組みはありません。匿名の統計も送りません。今後も入れないことを[入れるもの・入れないもの](./SCOPE.md)で約束しています。
+
+<details>
+<summary><strong>ほかの機能も見る</strong></summary>
+
+| 場面     | 機能                                                                                                                   |
+| -------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 書く     | 共同編集者と交代で書く、ひな形、図を描く（draw.io）、画像の切り抜きとぼかし、表の編集、HTML のレポートやスライドの投稿 |
+| 読む     | 未読の一覧、タグと人のフォロー、ブックマーク、読まないノートのミュート、Word・PowerPoint・PDF の表示                   |
+| 反応する | コメントへの返信、選んだ文へのコメント、修正提案、メンション                                                           |
+| 管理する | SSO（OpenID Connect）、ユーザーの管理、お知らせ、利用状況の統計、監査ログ                                              |
+| つなぐ   | REST API、MCP、Webhook                                                                                                 |
+
+</details>
+
+画面とメールは日本語と英語に対応しています。操作の手順はアプリのメニューの「使い方」で写真を見ながら確認できます。
 
 ## 試す
 
