@@ -62,6 +62,7 @@ vi.mock('../../../lib/api-server', async (original) => ({
 vi.mock('next-intl/server', () => ({
   getTranslations: async (namespace: Parameters<typeof wordsIn>[0]) => wordsIn(namespace),
   getLocale: async () => 'ja',
+  getTimeZone: async () => 'Asia/Tokyo',
   getMessages: async () => ja,
 }));
 vi.mock('next/navigation', async (original) => ({
@@ -97,6 +98,14 @@ it('未完了タスクへ選んだタグを渡す', async () => {
   const { filters } = await ownNotesView({ state: 'all', tag: '巡回' });
   const link = (await documentOf(filters)).querySelector('a[href^="/me/notes/tasks"]');
   expect(link?.getAttribute('href')).toBe(`/me/notes/tasks?tag=${encodeURIComponent('巡回')}`);
+});
+
+it('今日更新したノートの見出しに、どこの時間帯の今日かを添える', async () => {
+  // 先の日時は今日に入れるので、いまの時刻によらない
+  const today = { ...memo, updatedAt: '9999-12-01T00:00:00Z' };
+  list.mockResolvedValueOnce({ notes: [today], nextCursor: null, highlights: [] });
+  const page = await documentOf((await ownNotesView({ state: 'all' })).list);
+  expect(page.querySelector('h2')?.textContent).toBe('今日（日本時間）');
 });
 
 it('状態とタグを重ねて絞れる。片方を押してももう片方を保ち、選んでいるタグをもう一度押すと外れる', async () => {

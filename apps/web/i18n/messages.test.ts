@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { type MessageFormatElement, parse, TYPE } from '@formatjs/icu-messageformat-parser';
 import { PUBLISH_LAG } from '@knowledge/contract';
 import { describe, expect, it } from 'vitest';
@@ -30,7 +30,39 @@ const slotsOf = (messages: Messages) =>
     flatten(messages).map(([name, text]) => [name, [...new Set(slots(parse(text)))].sort()]),
   );
 
+/**
+ * 差し込む値のある文言を、値を渡さずに引いている所。型は値の渡し忘れを見つけず、画面には「{zone}」のような印がそのまま出る。
+ * 名前を書き下した呼び出しだけを見る。組み立てる名前（`group.${key}`）は、どの文言を引くかがここでは決まらない
+ */
+function missingValues(source: string, slotsByName: Record<string, string[]>): string[] {
+  const calls = source.matchAll(
+    /(\w+)(?: = (?:await )?(?:use|get)Translations\(|: Words<)'(\w+)'/g,
+  );
+  return [...calls].flatMap(([, call, space]) =>
+    [...source.matchAll(new RegExp(`\\b${call}\\('([\\w.]+)'\\)`, 'g'))]
+      .map(([, key]) => `${space}.${key}`)
+      .filter((name) => (slotsByName[name] ?? []).length > 0),
+  );
+}
+
 describe('画面の文言', () => {
+  it('差し込む値のある文言には、引くときに値を渡す', () => {
+    const slotsByName = { 'A.plain': [], 'A.day': ['zone'] };
+    const source = (used: string) => `const t = useTranslations('A');\n${used}`;
+    expect(missingValues(source("t('day')"), slotsByName)).toEqual(['A.day']);
+    expect(missingValues(source("t('plain'); t('day', { zone })"), slotsByName)).toEqual([]);
+
+    const web = new URL('..', import.meta.url);
+    const found = globSync('{app,components,lib}/**/*.{ts,tsx}', { cwd: web })
+      .filter((file) => !file.includes('.test.'))
+      .flatMap((file) =>
+        missingValues(readFileSync(new URL(file, web), 'utf8'), slotsOf(ja)).map(
+          (name) => `${file}: ${name}`,
+        ),
+      );
+    expect(found).toEqual([]);
+  });
+
   it('日本語と英語で、文言の名前と差し込む値がそろっている', () => {
     expect(slotsOf(en)).toEqual(slotsOf(ja));
   });

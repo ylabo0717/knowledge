@@ -31,6 +31,7 @@ vi.mock('server-only', () => ({}));
 vi.mock('./api-server', () => ({ serverApi: async () => api }));
 vi.mock('next-intl/server', () => ({
   getLocale: async () => screen.locale,
+  getTimeZone: async () => 'Asia/Tokyo',
   getTranslations: async (namespace: keyof Messages) =>
     createTranslator({
       locale: screen.locale,

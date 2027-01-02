@@ -63,6 +63,7 @@ it.each([
 });
 
 it('変えた月は日本時間で決める', () => {
-  expect(interestsMonth('2026-11-30T15:00:00.000Z', 'ja')).toBe('2026年12月');
-  expect(interestsMonth('2026-11-30T15:00:00.000Z', 'en')).toBe('December 2026');
+  expect(interestsMonth('2026-11-30T15:00:00.000Z', 'ja', 'Asia/Tokyo')).toBe('2026年12月');
+  expect(interestsMonth('2026-11-30T15:00:00.000Z', 'en', 'Asia/Tokyo')).toBe('December 2026');
+  expect(interestsMonth('2026-11-30T15:00:00.000Z', 'ja', 'Europe/Paris')).toBe('2026年11月');
 });

@@ -77,11 +77,16 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
     user: string,
   ) => sql`insert into ${sql(table)} (note_id, user_id) values (${note}, ${user})`;
 
-  /** restore.sh と同じく 1 つのトランザクションで実行し、したことと件数を返す */
-  const run = async (from: TestDatabase | null) => {
+  /** restore.sh と同じく 1 つのトランザクションで実行し、したことと件数を返す。now を渡すと、SQL の now() がその日時を返す */
+  const run = async (from: TestDatabase | null, now?: string) => {
     const name = from === null ? '' : new URL(from.url).pathname.slice(1);
     const results = await restored.sql.begin(async (tx) => {
       await tx`select set_config('restore.previous', ${name}, false)`;
+      if (now !== undefined) {
+        await tx.unsafe(`create schema clock;
+          create function clock.now() returns timestamptz language sql as $$ select '${now}'::timestamptz $$;
+          set local search_path = clock, pg_catalog, public`);
+      }
       return tx.unsafe(script).simple();
     });
     const last = [...results].at(-1) as unknown as { what: string; count: string }[];
@@ -139,6 +144,26 @@ describe.skipIf(!baseUrl)('deploy/after-restore.sql', () => {
     // もう送ったかもしれない今週の週次のお知らせを、送らない
     expect(await sql`select outcome from weekly_mails`).toEqual([{ outcome: 'skipped' }]);
   });
+
+  it.each([
+    [null, '2026-12-28'],
+    ['Asia/Tokyo', '2026-12-28'],
+    ['America/New_York', '2026-12-21'],
+  ])(
+    '戻す前の DB がないとき、週次のお知らせを止める週は全体設定のタイムゾーンで決める（%s）',
+    async (timeZone, week) => {
+      const { sql } = restored;
+      await addUser(sql, ALICE, 'alice');
+      if (timeZone !== null) {
+        await sql`insert into site_settings (default_editor_mode, updated_at, time_zone) values ('live', now(), ${timeZone})`;
+      }
+      // 日本では月曜の 1 時、ニューヨークではまだ日曜
+      await run(null, '2027-01-03T16:00:00Z');
+      expect(await sql`select week::text, outcome from weekly_mails`).toEqual([
+        { week, outcome: 'skipped' },
+      ]);
+    },
+  );
 
   it.each([
     [true, true, true],

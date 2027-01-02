@@ -341,7 +341,7 @@ async function NoteView({ params, searchParams }: { params: Params; searchParams
   const toc = tocItems(note.headings);
   /** 右の外に目次（NoteToc）を置くか。目次の下には本文の表示の調整もある */
   const sideToc = toc.length > 0 || book !== null;
-  const age = ageNotice(note, new Date());
+  const age = ageNotice(note, new Date(), words.note.timeZone);
   const reach = insight && noteReach(insight, tReach);
 
   return (

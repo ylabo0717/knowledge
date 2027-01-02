@@ -40,7 +40,7 @@ export async function getUsageSearches(
   query: ItemsQuery,
 ): Promise<UsageSearches | 'forbidden'> {
   if (!canReadUsage(viewer)) return 'forbidden';
-  const range = rangeOf(query, deps.clock);
+  const range = await rangeOf(query, deps);
   const [active, searches] = await Promise.all([
     deps.stats.activeRange(),
     deps.stats.searches(range, query.limit),
@@ -70,7 +70,7 @@ export async function getUsageReading(
   query: RangeQuery,
 ): Promise<UsageReading | 'forbidden'> {
   if (!canReadUsage(viewer)) return 'forbidden';
-  const range = rangeOf(query, deps.clock);
+  const range = await rangeOf(query, deps);
   const [active, viewed, entrances, stumbled, used] = await Promise.all([
     deps.stats.activeRange(),
     deps.stats.viewingSeconds(range),

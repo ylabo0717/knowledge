@@ -140,6 +140,8 @@
     "readCandidateHint": "Read the full note in a new tab (Alt+Enter)",
     "nameSeparator": ", ",
     "untitled": "Untitled",
+    "japanTime": "Japan time",
+    "zoneLabel": "{zone} ({name})",
     "formerUser": "Former user",
     "aiGenerated": "AI wrote half or more of this note",
     "agentEdited": "Edited by AI",
@@ -202,7 +204,7 @@
     "placeholder": "Search by words in notes or books, tags, or people's names",
     "guide": "Enter words from notes, your drafts, or books, a tag, or a person's name or username to see suggestions.",
     "recent": "Recently read (this device)",
-    "openToday": "Open today's note (JST)",
+    "openToday": "Open today's note ({zone})",
     "searchAll": "Search all notes for “{q}”",
     "attachmentHint": "Also searches inside attachments, which suggestions leave out.",
     "write": "Write “{newTitle}”",
@@ -1567,7 +1569,7 @@
     "relationInvalid": "Couldn't read the condition or the supporting text. Rewrite it.",
     "dailyChoice": "Which daily note do you want to write in?",
     "dailyContinue": "Write in the note for {date}",
-    "dailyOpen": "Open today’s note (JST)",
+    "dailyOpen": "Open today’s note ({zone})",
     "staleTask": "The draft differs from the task list. We couldn’t open the selected line.",
     "refreshTasks": "Open the updated task list",
     "toEnd": "Go to end",
@@ -2520,7 +2522,7 @@
     "longRead": "Still being read",
     "readerCount": "{readers, plural, one {# person} other {# people}}",
     "none": "There is nothing to show for {year}. When you write and publish a note, it appears in the review for that year.",
-    "guide": "We count from January 1 to December 31, Japan time (up to today for the current year). Notes count those created that year and published at least once, including ones that are now private and ones you inherited. Each reader counts once, no matter how many of your notes they read or on how many days. Likes is the number your notes received that year. AI references is how often notes were read through the API and MCP (AI agents). The same person reading the same note more than once in a day counts once. Readers, likes, and AI references don't include your own. Notes in the trash don't count. Still being read is the note from an earlier year that the most people read that year. If an admin has set how long records are kept, views older than that aren't counted. Views and likes include those from before a transfer."
+    "guide": "We count from January 1 to December 31, {zone} (up to today for the current year). Notes count those created that year and published at least once, including ones that are now private and ones you inherited. Each reader counts once, no matter how many of your notes they read or on how many days. Likes is the number your notes received that year. AI references is how often notes were read through the API and MCP (AI agents). The same person reading the same note more than once in a day counts once. Readers, likes, and AI references don't include your own. Notes in the trash don't count. Still being read is the note from an earlier year that the most people read that year. If an admin has set how long records are kept, views older than that aren't counted. Views and likes include those from before a transfer."
   },
   "DownloadNotes": {
     "shorten": "Use up to {max} characters to search titles and text.",
@@ -2558,13 +2560,13 @@
     "download": "Download"
   },
   "OwnNotes": {
-    "dailyFilter": "Daily note date (Japan time)",
+    "dailyFilter": "Daily note date ({zone})",
     "dailyLabel": "Daily note {date}",
     "clearDaily": "Clear date",
     "pinScope": "Pins only affect your list. Choose “Read this first” on a note to recommend it to readers.",
     "title": "My notes",
     "back": "Back to my notes",
-    "today": "Today's note (JST)",
+    "today": "Today's note ({zone})",
     "tasks": "Unfinished tasks",
     "search": "Search my notes",
     "containing": "Notes containing “{q}” (<a>Clear search</a>)",
@@ -2590,7 +2592,7 @@
     "owner": "Owner: {name}",
     "group": {
       "pinned": "Pinned",
-      "today": "Today (JST)",
+      "today": "Today ({zone})",
       "week": "Last 7 days",
       "month": "Last 30 days",
       "older": "Older"
@@ -3589,8 +3591,8 @@
     "person": "Username of actor, subject or recipient",
     "kind": "Action",
     "all": "All actions",
-    "from": "Start date (JST)",
-    "to": "End date (JST)",
+    "from": "Start date ({zone})",
+    "to": "End date ({zone})",
     "filter": "Filter",
     "clear": "Clear filters",
     "invalid": "Check the username, action and date range.",
@@ -3858,6 +3860,11 @@
     "usageRecordsGuide": "Anyone can see the current settings in <a>About usage records</a>."
   },
   "GlobalSettingsForm": {
+    "timeZone": "Time zone",
+    "timeZoneHelp": "Used to show dates and times, and to decide when a day starts for “today” and daily counts. Changing it doesn't recalculate daily counts that already exist.",
+    "timeZonePlaceholder": "Search by region or time zone name",
+    "noTimeZone": "No matching time zones",
+    "chooseTimeZone": "Choose a time zone from the list.",
     "noParaphrases": "None",
     "editorMode": "Default editor view",
     "profileEmail": "Profile email addresses",
@@ -4062,7 +4069,7 @@
     "confirm": "Change the “About this site” text shown to everyone"
   },
   "AnnouncementForm": {
-    "end": "End date and time (optional, JST)",
+    "end": "End date and time (optional, {zone})",
     "endHelp": "The announcement disappears at this time. Leave blank to keep it up until you remove it.",
     "expired": "This announcement has ended. To post it again, set a future end time or clear the field and save.",
     "invalidEnd": "Enter the end date and time to the nearest minute.",

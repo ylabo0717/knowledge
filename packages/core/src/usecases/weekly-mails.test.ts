@@ -9,6 +9,7 @@ import type {
 } from '../ports/index.js';
 import { MAIL_RUN_LIMIT_MS } from './mail-run.js';
 import { memorySettingGroup } from './memory-setting-group.js';
+import { memorySiteSettings } from './memory-site-settings.js';
 import { sendWeeklyMails } from './weekly-mails.js';
 
 /** 2026-12-21 は月曜。先週は 12 月 14 日（月）から 20 日（日） */
@@ -111,6 +112,7 @@ function setup(reads: Read[]) {
         sent.push(mail);
       },
     },
+    siteSettings: memorySiteSettings(),
     clock: { now: () => s.now },
     webOrigin: 'https://knowledge.example.com',
   };
@@ -219,6 +221,17 @@ Don't want these emails? Change your settings here: https://knowledge.example.co
     s.state.now = new Date(at);
     expect(await s.send()).toEqual({ sent: 0, skipped: 0, failed: [] });
     expect(s.records.size).toBe(0);
+  });
+
+  it('時間帯を変えたら、その時間帯の月曜の 9 時から送る', async () => {
+    const s = setup([read('n-1', ['bob'])]);
+    const deps = { ...s.deps, siteSettings: memorySiteSettings('America/New_York') };
+    // どちらもニューヨークの時計で 8 時 59 分と 9 時
+    s.state.now = new Date('2026-12-21T08:59:59-05:00');
+    expect((await sendWeeklyMails(deps)).sent).toBe(0);
+    s.state.now = new Date('2026-12-21T09:00:00-05:00');
+    expect((await sendWeeklyMails(deps)).sent).toBe(1);
+    expect([...s.records.values()]).toHaveLength(1);
   });
 
   it('月曜の終わりまでは送る', async () => {

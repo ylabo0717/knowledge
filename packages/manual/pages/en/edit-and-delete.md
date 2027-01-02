@@ -4,7 +4,7 @@ You can edit a published note at any time. The version history keeps earlier ver
 
 ## Edit a published note
 
-Open your note. The posted and updated times and the times in version history use Japan Standard Time (JST, UTC+9).
+Open your note. The posted and updated times and the times in version history use the time zone set by an admin. The default is Japan time.
 
 ![Edit and History on a note you own](/manual/en/edit-and-delete-read.png)
 

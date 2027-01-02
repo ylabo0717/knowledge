@@ -39,6 +39,7 @@ import {
 import { CONNECTIONS_MAX_LIMIT, LINK_PREVIEW_MAX, noteSummary } from '@knowledge/contract';
 import {
   closeIdleSessions,
+  INITIAL_SITE_SETTINGS,
   type NoteLinkRef,
   type NoteOwner,
   type PublicNote,
@@ -77,6 +78,7 @@ const credential = (auth: string | undefined): Record<string, string> =>
 /** メモリーに持つ依存で API を組み立てる。ユーザーとトークンは発行の API がまだないので、テストから直接書く */
 function setup() {
   const users = new MemoryUserRepository();
+  const siteSettings = new MemorySiteSettingsRepository(users);
   const tokens = new MemoryApiTokenRepository(users);
   const sessions = new MemorySessionRepository(users);
   /** いまの時刻。setNow で進める */
@@ -121,7 +123,7 @@ function setup() {
     users,
     auditLogs: new MemoryAuditLogRepository(users),
     webhooks: new MemoryWebhookRepository(users),
-    siteSettings: new MemorySiteSettingsRepository(users),
+    siteSettings,
     adminEmails: new Set<string>(),
     settingGroups: new MemorySettingGroupRepository(users),
     loginEnv: {},
@@ -412,6 +414,7 @@ function setup() {
     createNote,
     createWithKey,
     createPublished,
+    siteSettings,
     putVisibility,
     addReader,
     removeReader,
@@ -1598,9 +1601,9 @@ describe('GET /notes.zip', () => {
     });
   });
 
-  it('夏時間の切り替わりをまたいでも、ファイルの日時は日本時間になる', async () => {
+  it('サーバーの時間帯と夏時間の切り替わりによらず、ファイルの日時は全体設定の時間帯の時計になる', async () => {
     vi.stubEnv('TZ', 'America/New_York');
-    const { user, request, notes, createPublished } = setup();
+    const { user, request, notes, createPublished, siteSettings } = setup();
     const alice = user('alice').token();
     await createPublished(alice, { title: '題', markdown: '本文' });
     const [note] = await notes.listPublicAfter(0, 1);
@@ -1618,6 +1621,20 @@ describe('GET /notes.zip', () => {
       '2026-03-08T05:00:00',
       '2026-11-01T05:00:00',
       '2026-03-08T02:30:00',
+    ]);
+
+    await siteSettings.update({ ...INITIAL_SITE_SETTINGS, timeZone: 'America/New_York' }, null, {
+      action: 'settings.changed',
+      actorId: null,
+      targetId: null,
+      at: now,
+      detail: 'America/New_York',
+    });
+    const again = await request('/notes.zip', await user('root', { role: 'admin' }).session());
+    expect([...readZip(await again.arrayBuffer()).values()].map((file) => file.modified)).toEqual([
+      '2026-03-07T15:00:00',
+      '2026-10-31T16:00:00',
+      '2026-03-07T12:30:00',
     ]);
   });
 

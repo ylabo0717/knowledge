@@ -11,6 +11,9 @@ export interface NotificationRepositoryFixture {
  * 通知の記録の接続口に共通のテスト。
  * どの実装も、このテストを通ること。
  */
+/** 一覧でいいねをまとめる日の時間帯 */
+const timeZone = 'Asia/Tokyo';
+
 export function describeNotificationRepository(
   name: string,
   create: () => Promise<NotificationRepositoryFixture>,
@@ -292,7 +295,7 @@ export function describeNotificationRepository(
       const to = (over: Partial<NotificationTarget> = {}) => target({ recipientId: me, ...over });
       const like = (noteId: string) => to({ kind: 'like', commentId: null, noteId });
       const list = (f: NotificationRepositoryFixture, unseen = false) =>
-        f.repository.list(me, { limit: 100, unseen });
+        f.repository.list(me, { timeZone, limit: 100, unseen });
       const ids = async (f: NotificationRepositoryFixture, unseen = false) =>
         (await list(f, unseen)).items.map((n) => n.id);
 
@@ -304,7 +307,7 @@ export function describeNotificationRepository(
         const second = await add(f, to());
         const third = await add(f, link, later(1000));
         await add(f, target(), later(2000));
-        const page = await f.repository.list(me, { limit: 2 });
+        const page = await f.repository.list(me, { timeZone, limit: 2 });
         expect(page).toEqual({
           items: [
             {
@@ -323,7 +326,9 @@ export function describeNotificationRepository(
           ],
           next: { at, id: second },
         });
-        expect(await f.repository.list(me, { limit: 2, after: page.next ?? undefined })).toEqual({
+        expect(
+          await f.repository.list(me, { timeZone, limit: 2, after: page.next ?? undefined }),
+        ).toEqual({
           items: [
             expect.objectContaining({ id: first, commentId: comment.commentId, createdAt: at }),
           ],
@@ -337,7 +342,7 @@ export function describeNotificationRepository(
         await add(f, target({ recipientId, kind: 'published', commentId: null }), later(1000));
         const comment = await add(f, target({ recipientId }));
         for (const unseen of [false, true]) {
-          const page = await f.repository.list(recipientId, { limit: 1, unseen });
+          const page = await f.repository.list(recipientId, { timeZone, limit: 1, unseen });
           expect(page).toMatchObject({ items: [{ id: comment }], next: null });
         }
       });
@@ -358,6 +363,21 @@ export function describeNotificationRepository(
           [newest, 2],
           [elsewhere, 1],
           [comment, 1],
+        ]);
+
+        // UTC ではどちらも 15 日なので、読む時間帯を変えると 1 行になり、既読にするときも同じ行として扱う
+        const query = { timeZone: 'UTC', limit: 100 };
+        const inUtc = async () => (await f.repository.list(me, query)).items;
+        expect((await inUtc()).map(({ id, count }) => [id, count])).toEqual([
+          [nextDay, 3],
+          [elsewhere, 1],
+          [comment, 1],
+        ]);
+        await f.repository.markRead(me, { notificationId: nextDay, timeZone: 'UTC' }, later(3000));
+        expect((await inUtc()).map(({ id, read }) => [id, read])).toEqual([
+          [nextDay, true],
+          [elsewhere, false],
+          [comment, false],
         ]);
       });
 
@@ -412,16 +432,16 @@ export function describeNotificationRepository(
         ];
         for (const [i, over] of about.entries()) await add(f, to(over), later(2000 + i));
 
-        const query = { limit: 1, mutedNoteIds: [uuid(), muted, linking] };
+        const query = { timeZone, limit: 1, mutedNoteIds: [uuid(), muted, linking] };
         const page = await f.repository.list(me, query);
         expect(page).toMatchObject({ items: [{ id: second }], next: { id: second } });
         const rest = await f.repository.list(me, { ...query, after: page.next ?? undefined });
         expect(rest).toMatchObject({ items: [{ id: first }], next: null });
         const unseen = await f.repository.list(me, { ...query, limit: 100, unseen: true });
         expect(unseen.items.map((i) => i.id)).toEqual([second, first]);
-        expect((await f.repository.list(me, { limit: 100, mutedNoteIds: [] })).items).toHaveLength(
-          7,
-        );
+        expect(
+          (await f.repository.list(me, { timeZone, limit: 100, mutedNoteIds: [] })).items,
+        ).toHaveLength(7);
       });
 
       it('見たことにすると、その通知までがまだ見ていないものから外れる。既読にはならず、あとから届いたものは残る', async () => {
@@ -457,18 +477,18 @@ export function describeNotificationRepository(
         await add(f, like(noteId));
         const notificationId = await add(f, like(noteId));
         const newest = await add(f, like(noteId));
-        await f.repository.markRead(me, { notificationId }, later(1000));
+        await f.repository.markRead(me, { notificationId, timeZone }, later(1000));
         expect(await ids(f, true)).toEqual([newest, comment]);
-        const unread = { limit: 10, unread: true };
+        const unread = { timeZone, limit: 10, unread: true };
         expect(await f.repository.list(me, { ...unread, comments: true })).toMatchObject({
           items: [{ id: comment }],
         });
         expect(await f.repository.list(me, unread)).toMatchObject({
           items: [{ id: newest, count: 3 }, { id: comment }],
         });
-        await f.repository.markRead(me, { notificationId: newest }, later(2000));
+        await f.repository.markRead(me, { notificationId: newest, timeZone }, later(2000));
         expect(await f.repository.list(me, unread)).toMatchObject({ items: [{ id: comment }] });
-        await f.repository.markRead(me, { notificationId: comment }, later(3000));
+        await f.repository.markRead(me, { notificationId: comment, timeZone }, later(3000));
         expect((await f.repository.list(me, unread)).items).toEqual([]);
       });
 
@@ -505,7 +525,7 @@ export function describeNotificationRepository(
           [other]: false,
           [liked]: false,
         });
-        const unread = { limit: 10, unread: true };
+        const unread = { timeZone, limit: 10, unread: true };
         expect((await f.repository.list(theirs.recipientId, unread)).items).toHaveLength(1);
       });
 
@@ -563,14 +583,18 @@ export function describeNotificationRepository(
         const mine = await add(f, to());
         const id = await add(f, theirs, later(1000));
         await f.repository.markSeen(me, id, later(2000));
-        await f.repository.markRead(me, { notificationId: id }, later(2000));
+        await f.repository.markRead(me, { notificationId: id, timeZone }, later(2000));
         await f.repository.markRead(me, { throughId: id }, later(2000));
         await f.repository.markRead(me, { noteId: theirs.noteId }, later(2000));
         await f.repository.markSeen(me, 'x', later(2000));
         await f.repository.markRead(me, { throughId: 'x' }, later(2000));
         await f.repository.markRead(me, { noteId: 'x' }, later(2000));
         expect(await ids(f, true)).toEqual([mine]);
-        const other = await f.repository.list(theirs.recipientId, { limit: 10, unseen: true });
+        const other = await f.repository.list(theirs.recipientId, {
+          timeZone,
+          limit: 10,
+          unseen: true,
+        });
         expect(other.items.map((i) => i.id)).toEqual([id]);
       });
     });

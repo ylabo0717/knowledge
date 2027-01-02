@@ -13,6 +13,7 @@ vi.mock('../../lib/api-server', async (original) => ({
 vi.mock('next-intl/server', () => ({
   getTranslations: async (namespace: Parameters<typeof wordsIn>[0]) => wordsIn(namespace),
   getLocale: async () => 'en',
+  getTimeZone: async () => 'Asia/Tokyo',
   getMessages: async () => ({}),
 }));
 vi.mock('next/navigation', async (original) => ({

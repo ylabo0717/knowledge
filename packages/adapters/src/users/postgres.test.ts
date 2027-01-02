@@ -117,6 +117,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         showProfileEmail: false,
         linkCards: true,
         linkCardExcludedHosts: [],
+        timeZone: 'Asia/Tokyo',
       },
     },
   ])(
@@ -140,6 +141,7 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
         showProfileEmail: false,
         linkCards: true,
         linkCardExcludedHosts: [],
+        timeZone: 'Asia/Tokyo',
       });
       try {
         await testDb.db.delete(siteSettings);

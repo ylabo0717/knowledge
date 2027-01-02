@@ -1,34 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { contributionSince, insightMonths, reviewPeriod, rollupDays } from './insights.js';
+import { contributionPeriod, insightMonths, reviewPeriod, rollupDays } from './insights.js';
 
 describe('rollupDays', () => {
   it.each([
-    // UTC ではまだ 28 日だが、日本時間では 29 日の 0 時 5 分。日をまたいで記録された 28 日の閲覧を拾うため、28 日も集計し直す
-    ['日本時間で日が変わった直後', '2026-11-28T15:05:00Z', ['2026-11-28', '2026-11-29']],
-    ['日本時間の昼', '2026-11-29T12:00:00+09:00', ['2026-11-28', '2026-11-29']],
-    ['月をまたぐ', '2026-12-01T00:05:00+09:00', ['2026-11-30', '2026-12-01']],
-    ['年をまたぐ', '2027-01-01T00:05:00+09:00', ['2026-12-31', '2027-01-01']],
-    ['うるう日の翌日', '2028-03-01T09:00:00+09:00', ['2028-02-29', '2028-03-01']],
-  ])('%s（%s）は、日本時間の昨日と今日', (_, now, expected) => {
-    expect(rollupDays(new Date(now))).toEqual(expected);
+    ['2026-11-29', '2026-11-28'],
+    ['2026-12-01', '2026-11-30'],
+    ['2027-01-01', '2026-12-31'],
+    ['2028-03-01', '2028-02-29'],
+  ])('今日が %s なら、昨日の %s と今日', (today, yesterday) => {
+    expect(rollupDays(today)).toEqual([yesterday, today]);
   });
 });
 
-describe('contributionSince', () => {
+describe('contributionPeriod', () => {
   it.each([
     // 2026-11-29 を含めて数えると、2025-11-30 が 365 日目
-    ['日本時間の今日を含めて 365 日目の 0 時', '2026-11-29T12:00:00+09:00', '2025-11-30'],
-    ['UTC ではまだ前の日でも、日本時間の今日から数える', '2026-11-28T15:05:00Z', '2025-11-30'],
+    ['2026-11-29', '2025-11-30'],
     // 2028-02-29 を含むので、1 年前の同じ日（2027-03-01）より 1 日後から
-    ['うるう日を含む 1 年', '2028-02-29T12:00:00+09:00', '2027-03-02'],
-  ])('%s（%s）は %s の日本時間 0 時から', (_, now, day) => {
-    expect(contributionSince(new Date(now))).toEqual(new Date(`${day}T00:00:00+09:00`));
+    ['2028-02-29', '2027-03-02'],
+  ])('今日（%s）を含む 365 日は %s から', (today, from) => {
+    expect(contributionPeriod(today)).toEqual({ from, to: today });
   });
 });
 
 describe('insightMonths', () => {
-  it('日本時間の今月を含む 12 か月を、古い順に返す', () => {
-    expect(insightMonths(new Date('2026-11-29T12:00:00+09:00'))).toEqual([
+  it('今月を含む 12 か月を、古い順に返す', () => {
+    expect(insightMonths('2026-11-29')).toEqual([
       '2025-12',
       '2026-01',
       '2026-02',
@@ -44,35 +41,22 @@ describe('insightMonths', () => {
     ]);
   });
 
-  it('UTC ではまだ前の月でも、日本時間で月が変わっていれば、その月までを返す', () => {
-    const months = insightMonths(new Date('2026-11-30T15:05:00Z'));
-    expect(months).toHaveLength(12);
-    expect([months.at(0), months.at(-1)]).toEqual(['2026-01', '2026-12']);
-  });
-
   it('1 月なら、前の年の 2 月から', () => {
-    const months = insightMonths(new Date('2027-01-31T12:00:00+09:00'));
+    const months = insightMonths('2027-01-31');
     expect([months.at(0), months.at(-1)]).toEqual(['2026-02', '2027-01']);
   });
 });
 
 describe('reviewPeriod', () => {
   it.each([
-    ['終わった年は 12 月 31 日まで', 2025, '2026-11-29T12:00:00+09:00', '2025-12-31'],
-    ['まだ終わっていない年は今日まで', 2026, '2026-11-29T12:00:00+09:00', '2026-11-29'],
-    // UTC ではまだ 12 月 31 日
-    [
-      '日本時間で年が変わった直後の新しい年は、その日だけ',
-      2027,
-      '2026-12-31T15:00:00Z',
-      '2027-01-01',
-    ],
-    ['日本時間で年が変わる直前は、その年の終わりまで', 2026, '2026-12-31T14:59:59Z', '2026-12-31'],
-  ])('%s（%i 年、%s）', (_, year, now, to) => {
-    expect(reviewPeriod(year, new Date(now))).toEqual({ from: `${year}-01-01`, to });
+    ['終わった年は 12 月 31 日まで', 2025, '2026-11-29', '2025-12-31'],
+    ['まだ終わっていない年は今日まで', 2026, '2026-11-29', '2026-11-29'],
+    ['新しい年の最初の日は、その日だけ', 2027, '2027-01-01', '2027-01-01'],
+  ])('%s（%i 年、今日が %s）', (_, year, today, to) => {
+    expect(reviewPeriod(year, today)).toEqual({ from: `${year}-01-01`, to });
   });
 
-  it('日本時間でまだ来ていない年には、期間がない', () => {
-    expect(reviewPeriod(2027, new Date('2026-12-31T14:59:59Z'))).toBeNull();
+  it('まだ来ていない年には、期間がない', () => {
+    expect(reviewPeriod(2027, '2026-12-31')).toBeNull();
   });
 });

@@ -1,37 +1,33 @@
+import { shiftDay, startOfDay } from '../domain/day.js';
 import {
   contributionPeriod,
-  contributionSince,
   type DayCount,
   insightMonths,
   type NoteViewTotals,
   REVIEW_TOP_NOTES,
   reviewPeriod,
   rollupDays,
-  shiftDay,
-  startOfTokyoDay,
   sumByDay,
   type ViewTotals,
 } from '../domain/insights.js';
 import { canManage, type NoteSummary, type Viewer } from '../domain/note.js';
-import { tokyoDay } from '../domain/view.js';
 import type {
-  Clock,
   CommentRepository,
   LikeRepository,
   NoteRepository,
   NoteViewRepository,
 } from '../ports/index.js';
+import { type SiteDayDeps, siteToday } from './site-day.js';
 
 /**
  * マイページの数字が使う接続口。読まれた数は計測のモジュールの集計から、草の版・ノート・バックリンクはノートのモジュールの、
  * いいねとコメントは反応のモジュールの公開している口から読む。モジュールをまたいで結合しない
  */
-export interface InsightsDeps {
+export interface InsightsDeps extends SiteDayDeps {
   views: NoteViewRepository;
   notes: NoteRepository;
   likes: LikeRepository;
   comments: CommentRepository;
-  clock: Clock;
 }
 
 /** 月（YYYY-MM）ごとの、読まれた数 */
@@ -58,13 +54,13 @@ export interface MyInsights {
   rollupStartedAt: Date | null;
   inheritedCount: number;
   /**
-   * 草。人として作った版と、人として書いた削除していないコメントの数を日ごとに合わせ、日本時間の今日を含む 365 日について
+   * 草。人として作った版と、人として書いた削除していないコメントの数を日ごとに合わせ、今日を含む 365 日について
    * 日の古い順に。どちらもない日は含めない
    */
   contributions: DayCount[];
-  /** 草の期間（日本時間の日、両端を含む）。画面は期間を決め直さず、これでマスを並べる */
+  /** 草の期間（日、両端を含む）。画面は期間を決め直さず、これでマスを並べる */
   contributionPeriod: { from: string; to: string };
-  /** 読者数の推移。日本時間の今月を含む 12 か月を古い順にすべて。ゴミ箱のノートの数も、完全に消すまでは含める */
+  /** 読者数の推移。今月を含む 12 か月を古い順にすべて。ゴミ箱のノートの数も、完全に消すまでは含める */
   months: MonthViewTotals[];
   /** 公開したノートごとの数。一覧と同じ並び（公開した日時の新しい順） */
   notes: NoteInsight[];
@@ -79,7 +75,7 @@ export interface ReviewedNote {
 /** 年間ふりかえり（GET /me/years/{year}）。読まれた数といいねは、本人の公開したことのあるノート（ゴミ箱のものは除く）のもの */
 export interface YearReview {
   inheritedCount: number;
-  /** 数えた期間（日本時間の日、両端を含む） */
+  /** 数えた期間（日、両端を含む） */
   period: { from: string; to: string };
   /** この年に作ったノート。一覧と同じ並び（公開した日時の新しい順） */
   notes: NoteSummary[];
@@ -99,12 +95,15 @@ export interface YearReview {
 const none: NoteViewTotals = { readers: 0, readersToday: 0, views: 0, aiReferences: 0 };
 
 /**
- * 閲覧の集計のジョブ（10 分ごと）。日本時間の昨日と今日の集計を閲覧の記録から作り直す。何度動かしても、記録が同じなら同じ結果になる。
+ * 閲覧の集計のジョブ（10 分ごと）。昨日と今日の集計を閲覧の記録から作り直す。何度動かしても、記録が同じなら同じ結果になる。
  * 昨日も集計し直すので、日が変わった直後の回でも、前の日の終わりに記録された閲覧を拾う
  */
-export async function rollupViews(deps: Pick<InsightsDeps, 'views' | 'clock'>): Promise<void> {
+export async function rollupViews(
+  deps: Pick<InsightsDeps, 'views' | keyof SiteDayDeps>,
+): Promise<void> {
   const startedAt = deps.clock.now();
-  await deps.views.rollup(rollupDays(startedAt), startedAt);
+  const { today } = await siteToday(deps, startedAt);
+  await deps.views.rollup(rollupDays(today), startedAt);
 }
 
 /**
@@ -114,23 +113,24 @@ export async function rollupViews(deps: Pick<InsightsDeps, 'views' | 'clock'>): 
  * ノートごとの読まれた数は集計のジョブが作るので、閲覧から次の集計が成功するまで反映されない。月ごとの数は、読むときに記録から数える
  */
 export async function getMyInsights(deps: InsightsDeps, viewer: Viewer): Promise<MyInsights> {
-  const now = deps.clock.now();
+  const { today, timeZone } = await siteToday(deps);
   const me = viewer.userId;
-  const months = insightMonths(now);
-  const since = contributionSince(now);
+  const months = insightMonths(today);
+  const grass = contributionPeriod(today);
+  const since = startOfDay(grass.from, timeZone);
   const [revisions, comments, daily, published] = await Promise.all([
-    deps.notes.countHumanRevisionsByDay(me, since),
-    deps.comments.countHumanByDay(me, since),
+    deps.notes.countHumanRevisionsByDay(me, since, timeZone),
+    deps.comments.countHumanByDay(me, since, timeZone),
     deps.views.ownerDailyTotals(me, `${months[0]}-01`),
     deps.notes.listPublished(me),
   ]);
   const ids = published.map((n) => n.id);
   const [{ numbersOf, rollupStartedAt }, commentCounts] = await Promise.all([
-    noteNumbers(deps, me, ids),
+    noteNumbers(deps, me, ids, today),
     deps.comments.countMany(ids),
   ]);
 
-  const [from, to] = rollupDays(now);
+  const [from, to] = rollupDays(today);
   const uncounted = ids.filter((id) => numbersOf(id).readers === 0);
   const recent =
     uncounted.length === 0 ? null : await deps.views.periodTotals(uncounted, { from, to });
@@ -139,7 +139,7 @@ export async function getMyInsights(deps: InsightsDeps, viewer: Viewer): Promise
     rollupStartedAt,
     inheritedCount: published.filter((n) => n.inherited).length,
     contributions: sumByDay([...revisions, ...comments]),
-    contributionPeriod: contributionPeriod(now),
+    contributionPeriod: grass,
     months: months.map((month) => {
       const inMonth = daily.filter((d) => d.day.startsWith(`${month}-`));
       return {
@@ -158,7 +158,7 @@ export async function getMyInsights(deps: InsightsDeps, viewer: Viewer): Promise
 }
 
 /**
- * viewer 本人の、year（日本時間の暦の年）のふりかえり。まだ来ていない年は null。返すのは本人の数字だけで、だれが読んだかは返さない。
+ * viewer 本人の、year（暦の年）のふりかえり。まだ来ていない年は null。返すのは本人の数字だけで、だれが読んだかは返さない。
  * 集計のジョブを待たず、読むときに記録から数える
  */
 export async function getYearReview(
@@ -166,15 +166,16 @@ export async function getYearReview(
   viewer: Viewer,
   year: number,
 ): Promise<YearReview | null> {
-  const period = reviewPeriod(year, deps.clock.now());
+  const { today, timeZone } = await siteToday(deps);
+  const period = reviewPeriod(year, today);
   if (period === null) return null;
   const me = viewer.userId;
-  const from = startOfTokyoDay(period.from);
-  const until = startOfTokyoDay(shiftDay(period.to, 1));
+  const from = startOfDay(period.from, timeZone);
+  const until = startOfDay(shiftDay(period.to, 1), timeZone);
   const [published, revisions, comments] = await Promise.all([
     deps.notes.listPublished(me),
-    deps.notes.countHumanRevisionsByDay(me, from),
-    deps.comments.countHumanByDay(me, from),
+    deps.notes.countHumanRevisionsByDay(me, from, timeZone),
+    deps.comments.countHumanByDay(me, from, timeZone),
   ]);
   const ids = published.map((note) => note.id);
   const [{ readers, aiReferences, readersByNote }, likes] = await Promise.all([
@@ -206,33 +207,35 @@ export async function getYearReview(
  * （ない・ほかの人の・ゴミ箱）、読める人でも共同編集者でも管理者でも null
  */
 export async function getNoteInsight(
-  deps: Pick<InsightsDeps, 'views' | 'notes' | 'likes' | 'clock'>,
+  deps: Omit<InsightsDeps, 'comments'>,
   viewer: Viewer,
   id: string,
 ): Promise<NoteNumbers | null> {
   const draft = await deps.notes.findDraft(id);
   if (draft === null || !canManage(draft, viewer)) return null;
-  return (await noteNumbers(deps, viewer.userId, [draft.id])).numbersOf(draft.id);
+  const { today } = await siteToday(deps);
+  return (await noteNumbers(deps, viewer.userId, [draft.id], today)).numbersOf(draft.id);
 }
 
 /** ノートごとの、これまでに読まれた数。読まれていないノートは 0。本人のノートの ID だけを渡す */
 export async function countNoteViews(
-  deps: Pick<InsightsDeps, 'views' | 'clock'>,
+  deps: Pick<InsightsDeps, 'views' | keyof SiteDayDeps>,
   ids: string[],
 ): Promise<Map<string, NoteViewTotals>> {
   if (ids.length === 0) return new Map();
-  const { totals } = await deps.views.noteTotals(ids, tokyoDay(deps.clock.now()));
+  const { totals } = await deps.views.noteTotals(ids, (await siteToday(deps)).today);
   return new Map(ids.map((id) => [id, totals.get(id) ?? none]));
 }
 
 /** 持ち主 owner のノート ids の数をまとめて数え、集計の開始時刻と ID から引く関数を返す。集計のないノートは 0 */
 async function noteNumbers(
-  deps: Pick<InsightsDeps, 'views' | 'notes' | 'likes' | 'clock'>,
+  deps: Pick<InsightsDeps, 'views' | 'notes' | 'likes'>,
   owner: string,
   ids: string[],
+  today: string,
 ) {
   const [{ totals, rollupStartedAt }, likes, backlinks] = await Promise.all([
-    deps.views.noteTotals(ids, tokyoDay(deps.clock.now())),
+    deps.views.noteTotals(ids, today),
     deps.likes.countMany(ids),
     deps.notes.countBacklinks(ids, owner),
   ]);

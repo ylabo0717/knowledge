@@ -28,18 +28,23 @@ import {
 } from '@knowledge/core';
 import { type Db, schema } from '@knowledge/db';
 import { and, asc, count, desc, eq, gte, inArray, lt, ne, type SQL, sql } from 'drizzle-orm';
+import { dayIn, SITE_TIME_ZONE } from '../day-sql.js';
 
 const { userActiveDays, usageEvents, users } = schema;
 
-/** 時刻の列の、日本時間の日（中核の tokyoDay と同じ） */
-const tokyoDay = (at: SQL) => sql`(${at} at time zone 'Asia/Tokyo')::date`;
+/** 日時の列の、全体設定の時間帯の日 */
+const siteDay = (at: SQL) => dayIn(at, SITE_TIME_ZONE);
 
-/** 日時の列が、range の始まりから、終わりの次の日の始まりまで（日本時間）か */
+/**
+ * 日時の列の、全体設定の時間帯の日が range に入るか。前の 2 つの条件は、索引で読む行を減らすためのもの。
+ * 午前 0 時が 2 回ある日の始まりに、DB は 2 回目を選ぶので、時差の動く幅（2 時間まで）を広げて読み、日で確かめる
+ */
 const duringDays =
   ({ from, to }: DayRange) =>
   (at: SQL) =>
-    sql`${at} >= (${from}::date)::timestamp at time zone 'Asia/Tokyo'
-      and ${at} < (${to}::date + 1)::timestamp at time zone 'Asia/Tokyo'`;
+    sql`${at} >= (${from}::date)::timestamp at time zone ${SITE_TIME_ZONE} - interval '2 hours'
+      and ${at} < (${to}::date + 1)::timestamp at time zone ${SITE_TIME_ZONE} + interval '2 hours'
+      and ${siteDay(at)} between ${from} and ${to}`;
 
 /** 期間の長さ */
 const LENGTH: Record<UsageUnit, SQL> = {
@@ -118,7 +123,7 @@ const OUTCOME_COUNTS = sql.join(
 const NOTE_AUTHOR = sql`coalesce(n.original_owner_id, n.owner_id)`;
 
 /** 人が、ノートを初めてほかの人に見せた日。「使った日」の published のもと */
-const SHARED_DAYS = sql`select ${NOTE_AUTHOR}, ${tokyoDay(sql`first_shared_at`)}
+const SHARED_DAYS = sql`select ${NOTE_AUTHOR}, ${siteDay(sql`first_shared_at`)}
   from notes n where first_shared_at is not null`;
 
 /** 記事を開いた記録のうち、ほかの人のノートのもの。完全に消したノートは、だれのものか分からないので含める */
@@ -208,7 +213,7 @@ const checkedNotes = (range: DayRange) => sql`(
     -- 確認より前に公開していれば、公開し直しの確認
     having min(c.at) is null or min(c.at) >= k.at
   )
-  select ${tokyoDay(sql`f.at`)} as day,
+  select ${siteDay(sql`f.at`)} as day,
     case when f.published_at is null then 'unpublished'
       when count(o.at) = 1 then 'direct' else 'reopened' end as outcome
   from followed f left join opened o on o.note_id = f.note_id and o.at <= f.published_at
@@ -218,7 +223,7 @@ const checkedNotes = (range: DayRange) => sql`(
 /** range に初めてほかの人に見せた、いまも公開でゴミ箱にないノート。at は見せた日時、day はその日 */
 const sharedNotes = (range: DayRange) => sql`(
   select id as note_id, ${NOTE_AUTHOR} as author_id, first_shared_at as at,
-    ${tokyoDay(sql`first_shared_at`)} as day
+    ${siteDay(sql`first_shared_at`)} as day
   from notes n where visibility = 'public' and deleted_at is null
     and ${duringDays(range)(sql`first_shared_at`)}
 )`;
@@ -238,7 +243,7 @@ const TALLIED: Record<TallyMetric, (periodOf: (day: SQL) => SQL, range: DayRange
     select ${periodOf(sql`day`)}, sum(published), 0 from user_active_days
     where day between ${from} and ${to} and published > 0 group by 1`,
   likes: (periodOf, range) => sql`
-    select ${periodOf(tokyoDay(sql`l.created_at`))}, count(*), 0
+    select ${periodOf(siteDay(sql`l.created_at`))}, count(*), 0
     from likes l join (${PUBLISHED_NOTES}) p on p.id = l.note_id
     where l.user_id <> p.author_id and ${duringDays(range)(sql`l.created_at`)} group by 1`,
   viewing_time: (periodOf, { from, to }) => sql`
@@ -262,7 +267,7 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
     const during = duringDays({ from, to });
     /** 日時の列を持つ表から、したことを 1 件 1 行にする */
     const acted = (table: string, user: string, at = sql`created_at`) =>
-      sql`select ${sql.raw(user)}, ${tokyoDay(at)}, 0, 0, 0, 0, null from ${sql.raw(table)} where ${during(at)}`;
+      sql`select ${sql.raw(user)}, ${siteDay(at)}, 0, 0, 0, 0, null from ${sql.raw(table)} where ${during(at)}`;
     await this.db.transaction(async (tx) => {
       await tx.execute(sql`delete from user_active_days where day between ${from} and ${to}`);
       await tx.execute(sql`
@@ -290,7 +295,7 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
           union all ${acted('comments', 'author_id')}
           union all
           -- あとで非公開にしても、見せた日の数は変えない（集計し直すのは直近の日だけなので、変えると作り直した日で数が違う）
-          select ${NOTE_AUTHOR}, ${tokyoDay(sql`first_shared_at`)}, 0, 1, 0, 0, null
+          select ${NOTE_AUTHOR}, ${siteDay(sql`first_shared_at`)}, 0, 1, 0, 0, null
           from notes n where ${during(sql`first_shared_at`)}
         ) acts
         group by user_id, day
@@ -333,15 +338,15 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
 
   async firstSharedDay(): Promise<string | null> {
     const [first] = await this.db.execute<{ day: string | null }>(
-      sql`select ${tokyoDay(sql`min(first_shared_at)`)}::text as day from notes`,
+      sql`select ${siteDay(sql`min(first_shared_at)`)}::text as day from notes`,
     );
     return first?.day ?? null;
   }
 
   async activeUsers(unit: UsageUnit, range: DayRange) {
     // 「使った日」の記録が始まるより前に登録した人は、そのときに使っている（古い「使った日」は、保存期間を過ぎると消える）
-    const registered = sql`select id, ${tokyoDay(sql`created_at`)} from users
-      where ${tokyoDay(sql`created_at`)} < (select min(day) from user_active_days)`;
+    const registered = sql`select id, ${siteDay(sql`created_at`)} from users
+      where ${siteDay(sql`created_at`)} < (select min(day) from user_active_days)`;
     return this.countPeople(unit, range, sql`true`, registered);
   }
 
@@ -445,7 +450,7 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
   }
 
   async actors({ from, to }: DayRange) {
-    const day = tokyoDay(sql`created_at`);
+    const day = siteDay(sql`created_at`);
     const uses = (['like', 'comment', 'bookmark'] as const).map(
       (act) =>
         sql`select ${act}, user_id, ${day} from (${FEATURE_USES[act]}) u(user_id, created_at)`,
@@ -558,7 +563,7 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
         where ${duringDays(range)(sql`created_at`)}`,
     );
     const rows = await this.db.execute<{ userId: string; feature: UsageFeature; days: number }>(sql`
-      select user_id as "userId", feature, count(distinct ${tokyoDay(sql`created_at`)})::int as days
+      select user_id as "userId", feature, count(distinct ${siteDay(sql`created_at`)})::int as days
       from (${sql.join(uses, sql` union all `)}) uses
       group by 1, 2`);
     return rows.map((row) => ({ ...row }));
@@ -615,7 +620,7 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
     return this.db
       .select({
         userId: users.id,
-        day: sql<string>`${tokyoDay(sql`${users.createdAt}`)}::text`,
+        day: sql<string>`${siteDay(sql`${users.createdAt}`)}::text`,
         disabled: sql<boolean>`${users.status} = 'disabled'`,
       })
       .from(users)
@@ -742,7 +747,7 @@ export class PostgresUsageStatsRepository implements UsageStatsRepository {
       sql`, `,
     );
     const rows = await this.db.execute<{ userId: string; day: string }>(sql`
-      select ${NOTE_AUTHOR} as "userId", min(${tokyoDay(sql`r.created_at`)})::text as day
+      select ${NOTE_AUTHOR} as "userId", min(${siteDay(sql`r.created_at`)})::text as day
       from notes n
       join (
         select note_id, user_id, created_at from likes

@@ -1,14 +1,9 @@
 import type { Locale } from 'next-intl';
 import type { Words } from '../i18n/words';
 import type { MyInsights } from './api';
+import { shiftDay } from './site-time';
 
 /** マイページ（/me）での、GET /me/insights の数字の見せ方 */
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-export function shiftDay(day: string, n: number): string {
-  return new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
-}
 
 /** 0 が日曜 */
 function weekday(day: string): number {
@@ -52,7 +47,7 @@ export interface ContributionGraph {
 }
 
 /**
- * 草のマスを、列が週（日曜から土曜）・行が曜日の形に並べる。期間（API の contributionPeriod）の最後の日（日本時間の今日）が最後のマス。
+ * 草のマスを、列が週（日曜から土曜）・行が曜日の形に並べる。期間（API の contributionPeriod）の最後の日（全体設定の時間帯の今日）が最後のマス。
  * API は回数のない日を返さないので、その日は 0 回のマスで埋める
  */
 export function contributionGraph(

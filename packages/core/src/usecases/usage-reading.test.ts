@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Viewer } from '../domain/note.js';
 import type { UsageStatsRepository } from '../ports/index.js';
+import { memorySiteSettings } from './memory-site-settings.js';
 import { getUsageReading, getUsageSearches } from './usage-reading.js';
 
 /** 日本時間の 2026-12-22（火）の 0 時 30 分。UTC ではまだ 21 日 */
@@ -14,6 +15,7 @@ const setup = (answers: Partial<UsageStatsRepository>) => ({
     activeRange: async () => ({ from: '2026-01-05', to: '2026-12-22' }),
     ...answers,
   } as UsageStatsRepository,
+  siteSettings: memorySiteSettings(),
   clock: { now: () => now },
 });
 

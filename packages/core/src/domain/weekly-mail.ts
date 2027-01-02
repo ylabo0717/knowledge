@@ -1,22 +1,24 @@
-import { shiftDay } from './insights.js';
+import { shiftDay, wallClock } from './day.js';
 import type { Locale } from './locale.js';
 import { type MailTemplates, type MailText, renderMail, toMailLine } from './mail-template.js';
 import { linkFromMail } from './usage.js';
-import { tokyoDay } from './view.js';
 
 /** 週次のお知らせに並べるノートの数。残りは件数だけを書く */
 export const WEEKLY_MAIL_NOTES = 5;
 
 const MONDAY = 1;
 
+/** 送り始める時 */
+const START_HOUR = 9;
+
 /**
- * now に送る週次のお知らせの対象の週（日本時間の先週の月曜から日曜、両端を含む）。送るのは日本時間の月曜の 9 時から
+ * now に送る週次のお知らせの対象の週（先週の月曜から日曜、両端を含む）。送るのは timeZone の月曜の 9 時から
  * その日の終わりまでで、ほかの時刻なら null。火曜からは送らないので、メールのサーバーが直ったときに古い知らせをまとめて送らない
  */
-export function weeklyMailPeriod(now: Date): { from: string; to: string } | null {
-  const today = tokyoDay(now);
-  if (new Date(`${today}T00:00:00Z`).getUTCDay() !== MONDAY) return null;
-  if (now < new Date(`${today}T09:00:00+09:00`)) return null;
+export function weeklyMailPeriod(now: Date, timeZone: string): { from: string; to: string } | null {
+  const clock = wallClock(now, timeZone);
+  if (clock.getUTCDay() !== MONDAY || clock.getUTCHours() < START_HOUR) return null;
+  const today = clock.toISOString().slice(0, 10);
   return { from: shiftDay(today, -7), to: shiftDay(today, -1) };
 }
 

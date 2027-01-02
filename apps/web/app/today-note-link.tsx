@@ -1,17 +1,12 @@
 'use client';
 
 import { safe } from '@orpc/client';
-import { type ReactNode, useEffect, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { CalendarIcon } from '../components/ui/icons';
 import { browserApi, type OwnNote } from '../lib/api';
 import { isNewNotePath } from '../lib/note-display';
-import {
-  findTodayNote,
-  isoDay,
-  sharedDraftText,
-  TODAY_NOTE_PATH,
-  todayNote,
-} from '../lib/own-notes';
+import { findTodayNote, sharedDraftText, TODAY_NOTE_PATH, todayNote } from '../lib/own-notes';
+import { dayIn, nextDayStart } from '../lib/site-time';
 import { useNoteWords } from '../lib/use-note-words';
 import { NewNoteLink, newNoteMove } from './new-note-link';
 import { SettledLink } from './settled-link';
@@ -30,14 +25,12 @@ export const todayNoteMove = {
   destination: (clickedAt: Date) => findTodayNote(browserApi, clickedAt),
 };
 
-const today = () => isoDay.format(new Date());
-
-function watchDay(change: () => void) {
+function watchDay(timeZone: string, change: () => void) {
   let timer: ReturnType<typeof setTimeout>;
   function refresh() {
     clearTimeout(timer);
-    const midnight = Date.parse(`${today()}T00:00:00+09:00`);
-    timer = setTimeout(refresh, midnight + 86_400_000 - Date.now());
+    const now = new Date();
+    timer = setTimeout(refresh, nextDayStart(now, timeZone).getTime() - now.getTime());
     change();
   }
   refresh();
@@ -50,7 +43,12 @@ function watchDay(change: () => void) {
 }
 
 export function useTodayDate() {
-  return useSyncExternalStore(watchDay, today, () => '');
+  const { timeZone } = useNoteWords();
+  return useSyncExternalStore(
+    useCallback((change) => watchDay(timeZone, change), [timeZone]),
+    () => dayIn(new Date(), timeZone),
+    () => '',
+  );
 }
 
 function useTodayPreview() {

@@ -391,10 +391,10 @@ async function main() {
       if (deleted > 0) logger.info('使われない添付を {deleted} 件消した', { deleted });
     },
     [QUEUES.rollupViews]: async () => {
-      await rollupViews({ views, clock: systemClock });
+      await rollupViews({ views, siteSettings, clock: systemClock });
     },
     [QUEUES.rollupUsage]: async () => {
-      await rollupUsage({ stats: usageStats, clock: systemClock });
+      await rollupUsage({ stats: usageStats, siteSettings, clock: systemClock });
     },
     [QUEUES.purgeUsage]: async () => {
       const { deleted, erasedWords } = await purgeUsageRecords({
@@ -402,6 +402,7 @@ async function main() {
         usage,
         views,
         stats: usageStats,
+        siteSettings,
         clock: systemClock,
       });
       if (deleted + erasedWords > 0) {
@@ -474,6 +475,7 @@ async function main() {
         users,
         mailer,
         settingGroups: mailSettings.settingGroups,
+        siteSettings,
         clock: systemClock,
         webOrigin,
         stopping: stopping.signal,

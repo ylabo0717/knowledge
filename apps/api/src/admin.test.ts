@@ -774,6 +774,53 @@ describe('管理（/admin）', () => {
     ]);
   });
 
+  it('時間帯を変えると、GET /me に出て、監査ログの期間もその時間帯の日で絞る。時計を進める日は 23 時間', async () => {
+    const s = setup();
+    const admin = await s.session('admin', 'admin');
+    const change = (timeZone: unknown, base: string) =>
+      s.request('/admin/settings', admin.cookie, {
+        ...{ ...initialSettings, timeZone },
+        base: { ...initialSettings, timeZone: base },
+      });
+    for (const wrong of ['+09:00', 'Mars/Olympus', 'asia/tokyo', '', null])
+      expect((await change(wrong, 'Asia/Tokyo')).status).toBe(400);
+    expect((await change('America/New_York', 'Asia/Tokyo')).status).toBe(200);
+    const me = await (await s.request('/me', admin.cookie)).json();
+    expect(me.timeZone).toBe('America/New_York');
+
+    const audit = new MemoryAuditLogRepository(s.users);
+    const day = [
+      '2027-03-14T04:59:59.999Z',
+      '2027-03-14T05:00:00.000Z',
+      '2027-03-15T03:59:59.999Z',
+    ];
+    for (const at of [...day, '2027-03-15T04:00:00.000Z']) {
+      await audit.add({
+        action: 'settings.changed',
+        actorId: null,
+        targetId: null,
+        at: new Date(at),
+        detail: at,
+      });
+    }
+    const response = await s.request(
+      '/admin/audit-logs?action=settings.changed&from=2027-03-14&to=2027-03-14',
+      admin.cookie,
+    );
+    expect((await response.json()).logs).toMatchObject([{ detail: day[2] }, { detail: day[1] }]);
+  });
+
+  it('地域の前の名前は、いまの名前に直して保存する', async () => {
+    const s = setup();
+    const admin = await s.session('admin', 'admin');
+    const response = await s.request('/admin/settings', admin.cookie, {
+      ...initialSettings,
+      timeZone: 'Asia/Calcutta',
+      base: initialSettings,
+    });
+    expect((await response.json()).timeZone).toBe('Asia/Kolkata');
+  });
+
   it('役割を変えると、変えたユーザーを返して監査ログに残す。監査ログは新しい順', async () => {
     const s = setup();
     const admin = await s.session('admin', 'admin');
@@ -945,6 +992,7 @@ describe('管理（/admin）', () => {
     showProfileEmail: false,
     linkCards: true,
     linkCardExcludedHosts: [],
+    timeZone: 'Asia/Tokyo',
   };
 
   it('画面とトークンでメールアドレスの公開を切り替える。無効な人のメールアドレスと自己紹介は常に隠す', async () => {
@@ -1055,6 +1103,7 @@ describe('管理（/admin）', () => {
       showProfileEmail: false,
       linkCards: true,
       linkCardExcludedHosts: [],
+      timeZone: 'Asia/Tokyo',
       base: initialSettings,
     });
     expect(changed.status).toBe(200);
@@ -1066,6 +1115,7 @@ describe('管理（/admin）', () => {
       showProfileEmail: false,
       linkCards: true,
       linkCardExcludedHosts: [],
+      timeZone: 'Asia/Tokyo',
     });
     expect(await (await s.request('/me', member.cookie)).json()).toMatchObject({
       editorMode: null,
@@ -1080,7 +1130,7 @@ describe('管理（/admin）', () => {
         targetId: null,
         targetUser: null,
         detail:
-          '{"defaultEditorMode":"source","searchParaphrases":[],"fileMaxMib":100,"uploadQuotaGib":null,"showProfileEmail":false,"linkCards":true,"linkCardExcludedHosts":[]}',
+          '{"timeZone":"Asia/Tokyo","defaultEditorMode":"source","searchParaphrases":[],"fileMaxMib":100,"uploadQuotaGib":null,"showProfileEmail":false,"linkCards":true,"linkCardExcludedHosts":[]}',
       }),
     ]);
   });
@@ -1097,6 +1147,7 @@ describe('管理（/admin）', () => {
       showProfileEmail: false,
       linkCards: true,
       linkCardExcludedHosts: [],
+      timeZone: 'Asia/Tokyo',
       base: initialSettings,
     });
     expect(await changed.json()).toEqual({
@@ -1107,6 +1158,7 @@ describe('管理（/admin）', () => {
       showProfileEmail: false,
       linkCards: true,
       linkCardExcludedHosts: [],
+      timeZone: 'Asia/Tokyo',
     });
     const search = await s.request(
       `/search?${new URLSearchParams({ q: 'CSV 先頭の0が消える' })}`,
@@ -1137,6 +1189,7 @@ describe('管理（/admin）', () => {
         showProfileEmail: false,
         linkCards: true,
         linkCardExcludedHosts: [],
+        timeZone: 'Asia/Tokyo',
         base: initialSettings,
       });
       expect(res.status).toBe(400);
@@ -1151,6 +1204,7 @@ describe('管理（/admin）', () => {
           showProfileEmail: false,
           linkCards: true,
           linkCardExcludedHosts: [],
+          timeZone: 'Asia/Tokyo',
           base: initialSettings,
         })
       ).status,
@@ -1163,6 +1217,7 @@ describe('管理（/admin）', () => {
       showProfileEmail: false,
       linkCards: true,
       linkCardExcludedHosts: [],
+      timeZone: 'Asia/Tokyo',
     });
   });
 
@@ -1921,6 +1976,7 @@ describe('管理（/admin）', () => {
             showProfileEmail: false,
             linkCards: true,
             linkCardExcludedHosts: [],
+            timeZone: 'Asia/Tokyo',
             base: initialSettings,
           })
         ).status,
@@ -1941,6 +1997,7 @@ describe('管理（/admin）', () => {
         showProfileEmail: false,
         linkCards: true,
         linkCardExcludedHosts: [],
+        timeZone: 'Asia/Tokyo',
         base,
       });
     expect((await save(bob.cookie, ['稟議', '決裁'], initialSettings)).status).toBe(200);
@@ -1952,6 +2009,7 @@ describe('管理（/admin）', () => {
       showProfileEmail: false,
       linkCards: true,
       linkCardExcludedHosts: [],
+      timeZone: 'Asia/Tokyo',
     };
 
     const conflicted = await save(alice.cookie, ['PC', 'パソコン'], initialSettings);

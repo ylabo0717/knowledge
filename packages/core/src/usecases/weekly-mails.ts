@@ -9,9 +9,11 @@ import type {
   NoteRepository,
   NoteViewRepository,
   ReadNote,
+  SiteSettingsRepository,
   UserRepository,
   WeeklyMailRepository,
 } from '../ports/index.js';
+import { siteSettings } from './admin.js';
 import { type MailTemplatesDeps, mailTemplates } from './current-mail-templates.js';
 import { MAIL_RUN_LIMIT_MS } from './mail-run.js';
 import type { Stoppable } from './stoppable.js';
@@ -22,6 +24,7 @@ export interface SendWeeklyMailsDeps extends MailTemplatesDeps {
   views: Pick<NoteViewRepository, 'listReadNotes' | 'periodTotals'>;
   notes: Pick<NoteRepository, 'findSummaries'>;
   users: Pick<UserRepository, 'findById'>;
+  siteSettings: SiteSettingsRepository;
   mailer: Mailer;
   clock: Clock;
   /** メールに書く URL の起点（例: https://knowledge.example.co.jp） */
@@ -83,7 +86,7 @@ export async function sendWeeklyMails(
 ): Promise<SendWeeklyMailsResult> {
   const result: SendWeeklyMailsResult = { sent: 0, skipped: 0, failed: [] };
   const startedAt = deps.clock.now();
-  const period = weeklyMailPeriod(startedAt);
+  const period = weeklyMailPeriod(startedAt, (await siteSettings(deps)).timeZone);
   if (period === null) return result;
 
   const records = await deps.weeklyMails.list(period.from);

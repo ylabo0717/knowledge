@@ -132,7 +132,7 @@ async function OpenTasks({ searchParams }: { searchParams: SearchParams }) {
                     title={formatDateTime(note.updatedAt)}
                     className={`${noteMeta} ml-auto shrink-0`}
                   >
-                    {ownNoteTime(note.updatedAt, now, locale)}
+                    {ownNoteTime(note.updatedAt, now, words)}
                   </time>
                 </div>
                 {note.owner && (

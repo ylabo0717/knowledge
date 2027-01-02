@@ -112,6 +112,7 @@ vi.mock('../../../lib/api-server', async (original) => ({
 vi.mock('next-intl/server', () => ({
   getTranslations: async (name: Parameters<typeof wordsIn>[0]) => wordsIn(name),
   getLocale: async () => 'ja',
+  getTimeZone: async () => 'Asia/Tokyo',
   getMessages: async () => ja,
 }));
 async function htmlOf(page: ReactNode) {

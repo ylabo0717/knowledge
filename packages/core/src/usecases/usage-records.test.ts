@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Viewer } from '../domain/note.js';
 import type { UsageRecordSettings } from '../ports/index.js';
 import { memorySettingGroup } from './memory-setting-group.js';
+import { memorySiteSettings } from './memory-site-settings.js';
 import {
   getUsageRecordSettings,
   purgeUsageRecords,
@@ -25,6 +26,7 @@ function setup(stored: UsageRecordSettings | null = null) {
   };
   const deps = {
     settingGroups,
+    siteSettings: memorySiteSettings(),
     clock: { now: () => now },
     usage: {
       deleteBefore: deleteBefore('usage'),

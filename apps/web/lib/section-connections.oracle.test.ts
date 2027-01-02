@@ -205,7 +205,7 @@ oracleProperty({
       truncated: false,
     };
     try {
-      const words = noteWords(wordsIn('NoteWords'), 'ja');
+      const words = noteWords(wordsIn('NoteWords'), 'ja', 'Asia/Tokyo');
       observe(
         '行',
         linesIn(addSectionConnections(BODY, connections, wordsIn('ConnectionButtons'), words)),

@@ -32,6 +32,7 @@ const words: RequestWords = {
   },
   formatDateTime: jaNoteWords.formatDateTime,
   displayTitle: jaNoteWords.displayTitle,
+  zone: jaNoteWords.zone,
 };
 
 interface Schema {
@@ -131,6 +132,10 @@ describe('依頼の内容の見せ方', () => {
     ]);
     expect(rows('admin.auditLogs', { action: 'note.read_by_admin' })).toEqual([
       '操作の種類: 管理者による閲覧',
+    ]);
+    expect(rows('admin.auditLogs', { from: '2026-12-01', to: '2026-12-31' })).toEqual([
+      '開始日（日本時間）: 2026-12-01',
+      '終了日（日本時間）: 2026-12-31',
     ]);
     const states = ['active', 'disabled', 'pending'].map((value) => ({
       field: 'userState' as const,

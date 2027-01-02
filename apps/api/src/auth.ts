@@ -38,6 +38,7 @@ const toMeOutput = (user: User, settings: SiteSettings): z.input<typeof meSchema
   editorMode: user.editorMode,
   locale: user.locale,
   defaultEditorMode: settings.defaultEditorMode,
+  timeZone: settings.timeZone,
   fileMaxMib: settings.fileMaxMib,
   notificationMails: user.notificationMails,
   introduction: toIntroductionOutput(user.introduction),

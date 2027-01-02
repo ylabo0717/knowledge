@@ -50,6 +50,7 @@ const credential = (auth: string): Record<string, string> =>
 function setup() {
   let now = new Date('2026-12-15T10:00:00+09:00');
   const users = new MemoryUserRepository();
+  const siteSettings = new MemorySiteSettingsRepository(users);
   const tokens = new MemoryApiTokenRepository(users);
   const sessions = new MemorySessionRepository(users);
   const notes = new MemoryNoteRepository(users);
@@ -88,7 +89,7 @@ function setup() {
     users,
     auditLogs: new MemoryAuditLogRepository(users),
     webhooks: new MemoryWebhookRepository(users),
-    siteSettings: new MemorySiteSettingsRepository(users),
+    siteSettings,
     adminEmails: new Set<string>(),
     settingGroups: new MemorySettingGroupRepository(users),
     loginEnv: {},
@@ -191,7 +192,7 @@ function setup() {
     now = new Date(now.getTime() + 1000);
   };
   /** ジョブ処理の閲覧の集計（insights.rollup）を 1 回動かす */
-  const rollup = () => rollupViews({ views, clock });
+  const rollup = () => rollupViews({ views, siteSettings, clock });
 
   return {
     send,

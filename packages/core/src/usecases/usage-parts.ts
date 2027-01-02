@@ -1,4 +1,4 @@
-import { shiftDay } from '../domain/insights.js';
+import { shiftDay } from '../domain/day.js';
 import type { Viewer } from '../domain/note.js';
 import { hasScope } from '../domain/token.js';
 import {
@@ -8,9 +8,9 @@ import {
   RECENT_DAYS,
   type UsageFeature,
 } from '../domain/usage-stats.js';
-import { tokyoDay } from '../domain/view.js';
-import type { Clock, UsageStatsRepository } from '../ports/index.js';
+import type { UsageStatsRepository } from '../ports/index.js';
 import { isAdmin } from './admin.js';
+import { type SiteDayDeps, siteToday } from './site-day.js';
 
 /** 読む人の統計（usage-reading.ts）と書く人の統計（usage-writing.ts）で共通の数え方 */
 
@@ -23,8 +23,8 @@ export interface RangeQuery {
 /** 多い順の一覧を返す統計の問い合わせ。limit は 1 つの一覧で返す数 */
 export type ItemsQuery = RangeQuery & { limit: number };
 
-export function rangeOf({ from, to }: RangeQuery, clock: Clock): DayRange {
-  const yesterday = shiftDay(tokyoDay(clock.now()), -1);
+export async function rangeOf({ from, to }: RangeQuery, deps: SiteDayDeps): Promise<DayRange> {
+  const yesterday = shiftDay((await siteToday(deps)).today, -1);
   const end = earlierDay(to ?? yesterday, yesterday);
   return { from: earlierDay(from ?? lastDays(end, RECENT_DAYS).from, end), to: end };
 }

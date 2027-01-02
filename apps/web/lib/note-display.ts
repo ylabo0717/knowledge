@@ -27,26 +27,17 @@ import type { Locale } from 'next-intl';
 import type { Words } from '../i18n/words';
 import type { FeedItem, Note, NoteComment, NoteSummary } from './api';
 import { relativeTime } from './relative-time';
+import { markedTime, zoneName } from './site-time';
 
 /** 読む画面と書く画面で共通の、ノートの見せ方 */
 
-// サーバーの時間帯によらず日本時間で出す（サーバーとブラウザーで同じ表示にする）
-const dateTime = {
-  dateStyle: 'medium',
-  timeStyle: 'short',
-  timeZone: 'Asia/Tokyo',
-} satisfies Intl.DateTimeFormatOptions;
-
-const formats = {
-  ja: new Intl.DateTimeFormat('ja-JP', dateTime),
-  en: new Intl.DateTimeFormat('en-US', dateTime),
-} satisfies Record<Locale, Intl.DateTimeFormat>;
+const DATE_TIME = { dateStyle: 'medium', timeStyle: 'short' } as const;
 
 /**
- * どの画面でも使う、ノートと人の見せ方。画面の言語の言葉と日時の書き方で返す。部品では useNoteWords（async の部品では getNoteWords）で取り、
+ * どの画面でも使う、ノートと人の見せ方。画面の言語の言葉と、全体設定の時間帯（timeZone）の日時で返す。部品では useNoteWords（async の部品では getNoteWords）で取り、
  * 部品の外の関数には引数で渡す
  */
-export function noteWords(t: Words<'NoteWords'>, locale: Locale) {
+export function noteWords(t: Words<'NoteWords'>, locale: Locale, timeZone: string) {
   type Named = Pick<Note['author'], 'displayName' | 'disabled'>;
   /** 人の表示名。無効になった人は「利用を終了したユーザー」 */
   const authorName = (person: Named): string =>
@@ -58,6 +49,12 @@ export function noteWords(t: Words<'NoteWords'>, locale: Locale) {
 
     /** 画面の言語 */
     locale,
+
+    /** 全体設定の時間帯 */
+    timeZone,
+
+    /** 全体設定の時間帯の名前。「今日」や日付の欄に、どこの時計の日かを添える */
+    zone: zoneName(timeZone, locale, t),
 
     /** ノートの題。空なら「無題」 */
     displayTitle: (title: string): string => (title.trim() === '' ? t('untitled') : title),
@@ -71,11 +68,11 @@ export function noteWords(t: Words<'NoteWords'>, locale: Locale) {
     /** タグの名前を並べた文。名前に空白が入るので、空白ではつながない */
     joinTags: (tags: readonly string[]): string => tags.join(t('tagSeparator')),
 
-    /** 日時（日本時間） */
-    formatDateTime: (iso: string): string => `${formats[locale].format(new Date(iso))} JST`,
+    /** 日時。どこの時計の時刻かの印を添える */
+    formatDateTime: (iso: string): string => markedTime(new Date(iso), locale, timeZone, DATE_TIME),
 
     /** 一覧のカードに出す、いまからどれだけ前かの短い言い方 */
-    relativeTime: (iso: string, now: Date): string => relativeTime(iso, now, t, locale),
+    relativeTime: (iso: string, now: Date): string => relativeTime(iso, now, t, locale, timeZone),
 
     /** ノートの AI 生成の印の説明。付いていなければ null。だれが書いた版かは版の一覧で見る（revisionAiLabel） */
     aiLabel: (note: Pick<Note, 'aiGenerated'>): string | null =>

@@ -110,7 +110,7 @@ export function Tile({
   );
 }
 
-/** 期間を選ぶ部品に渡すもの。today は日本時間の今日 */
+/** 期間を選ぶ部品に渡すもの。today は全体設定の時間帯の今日 */
 export interface Choice {
   page: UsagePage;
   view: UsageView;

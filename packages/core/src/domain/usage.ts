@@ -92,6 +92,6 @@ export type UsageEvent = {
   /** 行動した人。ログインの前なら null */
   userId: string | null;
   channel: UsageChannel;
-  /** 行動した日。Asia/Tokyo の暦の日（YYYY-MM-DD） */
+  /** 行動した日。day.ts の暦の日（YYYY-MM-DD） */
   day: string;
 } & UsageAction;

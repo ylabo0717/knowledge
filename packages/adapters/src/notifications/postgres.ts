@@ -27,6 +27,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
+import { dayIn } from '../day-sql.js';
 import { isUuid } from '../ids/uuidv7.js';
 
 const { notifications } = schema;
@@ -39,9 +40,9 @@ const notDropped = sql`${notifications.outcome} is distinct from 'dropped'`;
 /** 画面の一覧に出す種類（中核の InboxKind） */
 const inInbox = ne(notifications.kind, 'published');
 
-// 同じノートかコメントに同じ日（中核の tokyoDay と同じく Asia/Tokyo の暦の日）に付いたいいねは 1 行にまとめ、いちばん新しい通知で代表する
-const inboxKey = sql`case when ${notifications.kind} = 'like'
-  then coalesce(${notifications.commentId}, ${notifications.noteId})::text || (${notifications.createdAt} at time zone 'Asia/Tokyo')::date::text
+// 同じノートかコメントに同じ日（timeZone の暦の日）に付いたいいねは 1 行にまとめ、いちばん新しい通知で代表する
+const inboxKey = (timeZone: string) => sql`case when ${notifications.kind} = 'like'
+  then coalesce(${notifications.commentId}, ${notifications.noteId})::text || ${dayIn(notifications.createdAt, timeZone)}::text
   else ${notifications.id}::text end`;
 
 const pendingColumns = {
@@ -85,9 +86,8 @@ function readRange(recipientId: string, target: NotificationReadTarget): SQL[] |
   if (!isUuid(id)) return null;
   const range = [upTo(recipientId, id)];
   if ('notificationId' in target) {
-    range.push(
-      sql`${inboxKey} = (select ${inboxKey} from ${notifications} where id = ${id}::uuid)`,
-    );
+    const key = inboxKey(target.timeZone);
+    range.push(sql`${key} = (select ${key} from ${notifications} where id = ${id}::uuid)`);
   }
   return range;
 }
@@ -224,6 +224,7 @@ export class PostgresNotificationRepository implements NotificationRepository {
   async list(
     recipientId: string,
     {
+      timeZone,
       after,
       limit,
       unseen,
@@ -232,7 +233,7 @@ export class PostgresNotificationRepository implements NotificationRepository {
       mutedNoteIds = [],
     }: Parameters<NotificationRepository['list']>[1],
   ): Promise<{ items: NotificationEntry[]; next: NotificationCursor | null }> {
-    const group = sql`partition by ${inboxKey}`;
+    const group = sql`partition by ${inboxKey(timeZone)}`;
     const rows = this.db.$with('rows').as(
       this.db
         .select({

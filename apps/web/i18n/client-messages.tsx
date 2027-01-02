@@ -1,5 +1,5 @@
 import type { Messages } from 'next-intl';
-import { getMessages } from 'next-intl/server';
+import { getMessages, getTimeZone } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { AddedMessages } from './added-messages';
 
@@ -14,9 +14,12 @@ export async function ClientMessages({
   names: readonly (keyof Messages)[];
   children: ReactNode;
 }) {
-  const messages = await getMessages();
+  const [messages, timeZone] = await Promise.all([getMessages(), getTimeZone()]);
   return (
-    <AddedMessages messages={Object.fromEntries(names.map((name) => [name, messages[name]]))}>
+    <AddedMessages
+      messages={Object.fromEntries(names.map((name) => [name, messages[name]]))}
+      timeZone={timeZone}
+    >
       {children}
     </AddedMessages>
   );

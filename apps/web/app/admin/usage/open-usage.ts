@@ -1,5 +1,6 @@
+import { getTimeZone } from 'next-intl/server';
 import { forAdminPage, serverApi } from '../../../lib/api-server';
-import { isoDay } from '../../../lib/own-notes';
+import { dayIn } from '../../../lib/site-time';
 import type { UsagePage } from '../../../lib/usage-display';
 import { trendOn, usagePath, usagePeriod, usageView } from '../../../lib/usage-period';
 
@@ -14,7 +15,7 @@ export async function openUsage(
   const path = usagePath(page, view);
   const api = await serverApi();
   const { recordedSince, notesSince } = await forAdminPage(path, api.usage.metrics());
-  const today = isoDay.format(new Date());
+  const today = dayIn(new Date(), await getTimeZone());
   const period = usagePeriod(view, {
     ...{ today, recordedSince },
     countedSince: keptWithNotes ? earliest(recordedSince, notesSince) : recordedSince,

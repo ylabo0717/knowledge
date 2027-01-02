@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { UsageEvent } from '../domain/usage.js';
 import type { SecretScan, UsageRecordSettings } from '../ports/index.js';
 import { memorySettingGroup } from './memory-setting-group.js';
+import { memorySiteSettings } from './memory-site-settings.js';
 import { recordUsage } from './usage.js';
 
 /** UTC ではまだ 28 日だが、日本時間では 29 日の 0 時 30 分 */
@@ -16,6 +17,7 @@ function setup(
     usage: { record: async (event: UsageEvent) => void recorded.push(event) },
     settingGroups: memorySettingGroup('usageRecords', settings).settingGroups,
     secrets: { scan },
+    siteSettings: memorySiteSettings(),
     clock: { now: () => now },
   };
   return { deps, recorded };

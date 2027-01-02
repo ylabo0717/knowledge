@@ -16,6 +16,7 @@ import {
   type DraftListPage,
   type DraftListQuery,
   type DraftState,
+  dayAt,
   EMPTY_CONTENT,
   foldName,
   type IdempotencyKey,
@@ -86,7 +87,6 @@ import {
   type TrashedNote,
   tagKey,
   tagOf,
-  tokyoDay,
   type Visibility,
   widensAudience,
   writtenIn,
@@ -892,12 +892,16 @@ export class MemoryNoteRepository implements NoteRepository {
       .toSorted(newestFirst);
   }
 
-  async countHumanRevisionsByDay(authorId: string, since: Date): Promise<DayCount[]> {
+  async countHumanRevisionsByDay(
+    authorId: string,
+    since: Date,
+    timeZone: string,
+  ): Promise<DayCount[]> {
     const counts = new Map<string, number>();
     for (const row of this.rows.values()) {
       for (const r of row.revisions) {
         if (r.authorId !== authorId || r.authorType !== 'human' || r.createdAt < since) continue;
-        const day = tokyoDay(r.createdAt);
+        const day = dayAt(r.createdAt, timeZone);
         counts.set(day, (counts.get(day) ?? 0) + 1);
       }
     }

@@ -696,6 +696,7 @@ export class PostgresSiteSettingsRepository implements SiteSettingsRepository {
         showProfileEmail: siteSettings.showProfileEmail,
         linkCards: siteSettings.linkCards,
         linkCardExcludedHosts: siteSettings.linkCardExcludedHosts,
+        timeZone: siteSettings.timeZone,
       })
       .from(siteSettings)
       .where(eq(siteSettings.id, 1));
@@ -716,6 +717,7 @@ export class PostgresSiteSettingsRepository implements SiteSettingsRepository {
         showProfileEmail: settings.showProfileEmail,
         linkCards: settings.linkCards,
         linkCardExcludedHosts: settings.linkCardExcludedHosts,
+        timeZone: settings.timeZone,
         updatedAt: audit.at,
       };
       // 照合と書き込みを 1 つの文で行う。ほかの書き込みの途中なら終わるのを待ち、書いたあとの行と比べる
@@ -735,6 +737,7 @@ export class PostgresSiteSettingsRepository implements SiteSettingsRepository {
                   eq(siteSettings.showProfileEmail, base.showProfileEmail),
                   eq(siteSettings.linkCards, base.linkCards),
                   eq(siteSettings.linkCardExcludedHosts, base.linkCardExcludedHosts),
+                  eq(siteSettings.timeZone, base.timeZone),
                   eq(siteSettings.defaultEditorMode, base.defaultEditorMode),
                   eq(siteSettings.searchParaphrases, base.searchParaphrases),
                   eq(siteSettings.fileMaxMib, base.fileMaxMib),

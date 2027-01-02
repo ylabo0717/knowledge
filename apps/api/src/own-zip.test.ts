@@ -5,6 +5,7 @@ import {
   MemoryNoteRepository,
   MemoryObjectStorage,
   MemorySettingGroupRepository,
+  MemorySiteSettingsRepository,
   MemorySuggestionRepository,
   MemoryUserRepository,
   uuidV7Ids,
@@ -41,6 +42,7 @@ function setup() {
     comments: new MemoryCommentRepository(users),
     suggestions: new MemorySuggestionRepository(users, { forSuggestion: () => null }),
     settingGroups: new MemorySettingGroupRepository(users),
+    siteSettings: new MemorySiteSettingsRepository(users),
     webOrigin: 'https://knowledge.example.com',
   };
   async function upload(filename: string, text: string, who = viewer) {
@@ -71,6 +73,12 @@ function setup() {
   }
   return { deps, viewer, upload, note, download };
 }
+
+it('全体設定を読めなければ、ダウンロードを始めずに失敗にする', async () => {
+  const { deps, viewer } = setup();
+  vi.spyOn(deps.siteSettings, 'get').mockRejectedValue(new Error('DB'));
+  await expect(ownZip(deps, viewer, 'all')).rejects.toThrow('DB');
+});
 
 it('同じ題のノートを別々に展開でき、同名の添付もリンク先と内容が一致する', async () => {
   const { note, upload, download, deps } = setup();

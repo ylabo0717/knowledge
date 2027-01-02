@@ -1,6 +1,7 @@
 import { differs, type Observation, oracleProperty, pass } from '@tanstack/oracles';
 import type { Viewer } from '../domain/note.js';
 import type { UsageStatsRepository } from '../ports/index.js';
+import { memorySiteSettings } from './memory-site-settings.js';
 import { getUsageSeries } from './usage-stats.js';
 
 /** 今日は 2026-12-22。1 日 1 点で 12-10 から今日まで読む */
@@ -73,6 +74,7 @@ oracleProperty({
       const found = await getUsageSeries(
         {
           stats,
+          siteSettings: memorySiteSettings(),
           clock: { now: () => new Date(`${TODAY}T12:00:00+09:00`) },
           notes: { countTags: async () => [] },
         },

@@ -88,6 +88,7 @@ vi.mock('../lib/api-server', async (original) => ({
 vi.mock('next-intl/server', () => ({
   getTranslations: async (namespace: Parameters<typeof wordsIn>[0]) => wordsIn(namespace),
   getLocale: async () => 'ja',
+  getTimeZone: async () => 'Asia/Tokyo',
   getMessages: async () => ja,
 }));
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }));

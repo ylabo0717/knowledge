@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import type { Viewer } from '../domain/note.js';
 import type { UsageStatsRepository } from '../ports/index.js';
+import { memorySiteSettings } from './memory-site-settings.js';
 import { getUsagePeople } from './usage-people.js';
 
 const now = new Date('2026-12-22T00:30:00+09:00');
@@ -22,6 +23,7 @@ const setup = (answers: Partial<UsageStatsRepository> = {}) => ({
     ...answers,
   } as Partial<UsageStatsRepository> as UsageStatsRepository,
   clock: { now: () => now },
+  siteSettings: memorySiteSettings(),
 });
 
 it('使った人・したことがある人・開いたきっかけを、人数と回数で返す', async () => {

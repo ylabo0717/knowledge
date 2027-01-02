@@ -601,6 +601,7 @@ const CASES: Record<
       showProfileEmail: false,
       linkCards: true,
       linkCardExcludedHosts: ['example.com'],
+      timeZone: 'Asia/Tokyo',
     }),
   'admin.siteGuide.get': async () => ({
     result: expect.objectContaining({ ja: expect.any(String), en: expect.any(String) }),

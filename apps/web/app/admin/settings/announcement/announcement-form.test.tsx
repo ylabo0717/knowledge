@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
+import { announcementSettingsInput, timeZones } from '@knowledge/contract';
 import { ORPCError } from '@orpc/client';
 import { Activity, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WithMessages } from '../../../../i18n/testing';
+import { WithMessages, wordsIn } from '../../../../i18n/testing';
 
 const router = vi.hoisted(() => ({ bfcacheId: 'first' }));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
@@ -14,6 +15,7 @@ vi.mock('../../../../lib/api', () => ({
   browserApi: { announcement: read, admin: { announcement: { update } } },
 }));
 
+import { localTime } from '../../../../lib/site-time';
 import { asksBeforeUnload } from '../../../../lib/testing/asks-before-unload';
 import { SettingsDraft } from '../settings-draft';
 import { AnnouncementForm } from './announcement-form';
@@ -67,6 +69,58 @@ const values = () => [
   document.querySelector<HTMLInputElement>('input[name="expiresAt"]')?.value,
 ];
 describe('AnnouncementForm', () => {
+  it('終了日時は、全体設定の時間帯の時計で見せ、その時刻として送る', async () => {
+    const initial = { message: '点検', expiresAt: '2031-07-01T22:00:00.000Z' };
+    await act(async () =>
+      root.render(
+        <WithMessages timeZone="America/New_York">
+          <SettingsDraft>
+            <AnnouncementForm initial={initial} />
+          </SettingsDraft>
+        </WithMessages>,
+      ),
+    );
+    expect(document.body.textContent).toContain('終了日時（任意・米国東部時間）');
+    expect(values()).toEqual(['点検', '2031-07-01T18:00']);
+    await changeEnd('2031-12-25T18:30');
+    update.mockResolvedValueOnce({ message: '点検', expiresAt: '2031-12-25T23:30:00.000Z' });
+    await save();
+    expect(update).toHaveBeenCalledWith({
+      message: '点検',
+      expiresAt: '2031-12-25T23:30:00.000Z',
+      base: initial,
+    });
+  });
+
+  it('受け付けるいちばん遅い終了日時は、どの時間帯に変えても欄に入る', () => {
+    const accepts = (expiresAt: string) =>
+      announcementSettingsInput.safeParse({ message: '点検', expiresAt }).success;
+    expect(accepts('9999-12-31T09:59:00Z')).toBe(true);
+    expect(accepts('9999-12-31T10:00:00Z')).toBe(false);
+    const latest = new Date('9999-12-31T09:59:00Z');
+    expect(timeZones().filter((zone) => localTime(latest, zone) > '9999-12-31T23:59')).toEqual([]);
+    expect(timeZones().filter((zone) => localTime(latest, zone).length !== 16)).toEqual([]);
+  });
+
+  it.each(['0202-01-02T09:00', '9999-12-31T23:59'])(
+    '受け付けない終了日時（%s）なら、送らずにわけを出す',
+    async (end) => {
+      await act(async () =>
+        root.render(
+          <WithMessages timeZone="America/New_York">
+            <AnnouncementForm initial={{ message: '点検' }} />
+          </WithMessages>,
+        ),
+      );
+      await changeEnd(end);
+      await save();
+      expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+        wordsIn('AnnouncementForm')('invalidEnd'),
+      );
+      expect(update).not.toHaveBeenCalled();
+    },
+  );
+
   it('履歴で戻ってからリンクで開き直しても書きかけと比較元を残し、保存した後は最新の設定を読む', async () => {
     await show('最初');
     await type('編集中');

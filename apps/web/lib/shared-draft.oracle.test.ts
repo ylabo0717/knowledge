@@ -46,6 +46,7 @@ oracleProperty({
     const now = new Date(tomorrow ? '2026-12-21T15:00:00Z' : '2026-12-21T14:59:59Z');
     const api = {
       me: {
+        get: async () => ({ timeZone: 'Asia/Tokyo' }),
         notes: {
           list: async ({ dailyDate, limit }: { dailyDate: string; limit: number }) => {
             if (limit !== 1) throw new Error('取得件数');

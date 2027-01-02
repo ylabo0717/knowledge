@@ -5254,19 +5254,29 @@ export function describeNoteRepository(name: string, create: () => Promise<NoteR
         await f.repository.create(others);
         await close(f, others.id, 1, since, f.other.id);
 
-        const counted = await f.repository.countHumanRevisionsByDay(f.owner.id, since);
+        const counted = await f.repository.countHumanRevisionsByDay(
+          f.owner.id,
+          since,
+          'Asia/Tokyo',
+        );
         expect(counted.toSorted((a, b) => (a.day < b.day ? -1 : 1))).toEqual([
           { day: '2026-11-25', count: 2 },
           { day: '2026-11-26', count: 2 },
         ]);
-        expect(await f.repository.countHumanRevisionsByDay(f.other.id, since)).toEqual([
-          { day: '2026-11-25', count: 1 },
-        ]);
+        expect(
+          await f.repository.countHumanRevisionsByDay(f.other.id, since, 'Asia/Tokyo'),
+        ).toEqual([{ day: '2026-11-25', count: 1 }]);
+        // since は日本時間の 11 月 25 日 0 時なので、ニューヨークではまだ 24 日
+        expect(
+          await f.repository.countHumanRevisionsByDay(f.other.id, since, 'America/New_York'),
+        ).toEqual([{ day: '2026-11-24', count: 1 }]);
       });
 
       it('版がなければ空', async () => {
         const f = await create();
-        expect(await f.repository.countHumanRevisionsByDay(f.owner.id, since)).toEqual([]);
+        expect(
+          await f.repository.countHumanRevisionsByDay(f.owner.id, since, 'Asia/Tokyo'),
+        ).toEqual([]);
       });
     });
 

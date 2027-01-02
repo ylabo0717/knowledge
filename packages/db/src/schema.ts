@@ -290,7 +290,7 @@ export const notes = pgTable(
     ownerId: uuid('owner_id')
       .notNull()
       .references(() => users.id),
-    /** 「今日のメモ」を開いた日（日本時間）。従来のノートは題だけでは通常の投稿と区別できないので空のままにする */
+    /** 「今日のメモ」を開いた日（全体設定の時間帯）。従来のノートは題だけでは通常の投稿と区別できないので空のままにする */
     dailyDate: date('daily_date', { mode: 'string' }),
     // ゴミ箱ではその日を空け、復元時に選べるよう元の日付だけ保持する。
     trashedDailyDate: date('trashed_daily_date', { mode: 'string' }),
@@ -1442,7 +1442,7 @@ export const weeklyMailOutcomeEnum = pgEnum('weekly_mail_outcome', ['sent', 'ski
  */
 export const weeklyMails = pgTable('weekly_mails', {
   recipientId: uuid('recipient_id').primaryKey(),
-  /** 対象の週の最初の日（月曜。Asia/Tokyo の暦の日） */
+  /** 対象の週の最初の日（月曜。全体設定の時間帯の暦の日） */
   week: date('week', { mode: 'string' }).notNull(),
   /** 送った（sent）か、送らないことにした（skipped）か、送れなかった（failed。同じ日のうちに送り直す）か */
   outcome: weeklyMailOutcomeEnum('outcome').notNull(),
@@ -1454,7 +1454,7 @@ export const weeklyMails = pgTable('weekly_mails', {
 
 /**
  * 個人単位の閲覧の記録。計測のモジュールのテーブルで、ノートと人とトークンはほかのモジュールのものなので外部キーにしない。
- * ノート・閲覧者・日（Asia/Tokyo）・経路の組で 1 行にし、同じ日に画面で読み返した分は行を増やさず回数に足す。主キーの先頭がノートなので、ノートごとに消すときはこの索引を使う。
+ * ノート・閲覧者・日（全体設定の時間帯）・経路の組で 1 行にし、同じ日に画面で読み返した分は行を増やさず回数に足す。主キーの先頭がノートなので、ノートごとに消すときはこの索引を使う。
  * 日ごとの集計は日で選ぶので、日にも索引を張る。ノートを完全に消したときと、管理者が決めた保存期間（UsageRecordSettings）を過ぎたときに消す
  */
 export const noteViews = pgTable(
@@ -1464,7 +1464,7 @@ export const noteViews = pgTable(
     /** ノートの持ち主。人ごとの集計で、ノートのテーブルを読まずに数えるために持つ。引き継いだら、ジョブ処理がいまの持ち主に直す */
     ownerId: uuid('owner_id').notNull(),
     viewerId: uuid('viewer_id').notNull(),
-    /** 読んだ日（Asia/Tokyo の暦の日） */
+    /** 読んだ日（全体設定の時間帯の暦の日） */
     day: date('day', { mode: 'string' }).notNull(),
     channel: viewChannelEnum('channel').notNull(),
     /** API・MCP の取得に使ったトークン。画面の閲覧はログインのセッションなので null */
@@ -1522,7 +1522,7 @@ export const noteDailyStats = pgTable(
   'note_daily_stats',
   {
     noteId: uuid('note_id').notNull(),
-    /** 集計した日（Asia/Tokyo の暦の日） */
+    /** 集計した日（全体設定の時間帯の暦の日） */
     day: date('day', { mode: 'string' }).notNull(),
     /** その日に画面で読んだ人の数（ユニーク読者） */
     readers: integer('readers').notNull(),
@@ -1563,7 +1563,7 @@ export const usageEvents = pgTable(
     userId: uuid('user_id'),
     channel: viewChannelEnum('channel').notNull(),
     kind: usageKindEnum('kind').notNull(),
-    /** 行動した日（Asia/Tokyo の暦の日） */
+    /** 行動した日（全体設定の時間帯の暦の日） */
     day: date('day', { mode: 'string' }).notNull(),
     noteId: uuid('note_id'),
     /** 結果を開いた（search_open）ときの、検索の記録の ID */
@@ -1586,7 +1586,7 @@ export const userActiveDays = pgTable(
   'user_active_days',
   {
     userId: uuid('user_id').notNull(),
-    /** 使った日（Asia/Tokyo の暦の日） */
+    /** 使った日（全体設定の時間帯の暦の日） */
     day: date('day', { mode: 'string' }).notNull(),
     /** その日に画面で読んだ、ほかの人のノートの数。同じノートは何度読んでも 1 */
     reads: integer('reads').notNull(),
@@ -1765,6 +1765,8 @@ export const siteSettings = pgTable(
       .$type<string[]>()
       .notNull()
       .default(sql`'[]'::jsonb`),
+    /** 時間帯の地域の名前（契約の timeZone） */
+    timeZone: text('time_zone').notNull().default('Asia/Tokyo'),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull(),
   },
   (t) => [check('site_settings_single_row', sql`${t.id} = 1`)],

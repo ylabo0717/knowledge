@@ -59,7 +59,7 @@ describe.skipIf(!baseUrl)('registerQueues', () => {
       'storage.cleanup': ['*/10 * * * *', 'UTC'],
       'outbox.purge': ['0 * * * *', 'UTC'],
       'notifications.send': ['* * * * *', 'UTC'],
-      'notifications.send-weekly': ['* 9-23 * * 1', 'Asia/Tokyo'],
+      'notifications.send-weekly': ['* * * * 0-2', 'UTC'],
     });
   });
 });

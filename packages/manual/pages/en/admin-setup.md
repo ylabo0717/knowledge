@@ -36,6 +36,14 @@ Ask someone else to try logging in to check your settings.
 - If you see values instead of text fields, they're set on the server. Clear the environment variable named on the page to change the values here.
 - If you can no longer log in yourself, create a one-time login link on the server. The steps are in the server guide (`deploy/README.en.md`).
 
+## Choose the time zone
+
+Dates and times appear in Japan time at first. To use another region, type a region or time zone name (such as `New_York` or `Eastern`) in **Time zone** under **General**, choose a match, then select **Save**.
+
+![Global settings showing Time zone and the suggestion America/New_York (Eastern Time)](/manual/en/admin-setup-time-zone.png)
+
+Everyone sees dates and times in this time zone. It also sets the date of “Today's note” and the daily counts in contributions and usage. Daily counts made before the change keep the previous time zone.
+
 ## Choose how links to other sites appear
 
 In notes and comments, a line with only a URL appears as a card with the linked page's title and image. To create the card, the server opens the linked page.

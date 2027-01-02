@@ -13,9 +13,11 @@ import type {
   NotificationEntry,
   NotificationReadTarget,
   NotificationRepository,
+  SiteSettingsRepository,
   SuggestionRepository,
   UserRepository,
 } from '../ports/index.js';
+import { siteSettings } from './admin.js';
 import { advanceFollowNews, type FollowNews, findFollowNews } from './follow-news.js';
 import { mutedOf } from './follows.js';
 import { findInvitedDraft, isOwnDeed } from './notifications.js';
@@ -31,6 +33,7 @@ export interface NotificationListDeps {
   users: Pick<UserRepository, 'findById'>;
   follows: FollowRepository;
   feed: FeedRepository;
+  siteSettings: SiteSettingsRepository;
   clock: Clock;
 }
 
@@ -255,16 +258,22 @@ async function present(
 async function presentable(
   deps: Pick<
     NotificationListDeps,
-    'notifications' | 'notes' | 'comments' | 'suggestions' | 'users'
+    'notifications' | 'notes' | 'comments' | 'suggestions' | 'users' | 'siteSettings'
   >,
   recipientId: string,
-  { after, limit, ...query }: Parameters<NotificationRepository['list']>[1],
+  { after, limit, ...query }: Omit<Parameters<NotificationRepository['list']>[1], 'timeZone'>,
 ): Promise<NotificationItem[]> {
+  const { timeZone } = await siteSettings(deps);
   const items: NotificationItem[] = [];
   let from = after;
   let size = limit;
   while (items.length < limit) {
-    const page = await deps.notifications.list(recipientId, { ...query, after: from, limit: size });
+    const page = await deps.notifications.list(recipientId, {
+      ...query,
+      timeZone,
+      after: from,
+      limit: size,
+    });
     items.push(...(await present(deps, recipientId, page.items)));
     if (page.next === null) break;
     from = page.next;
@@ -371,11 +380,16 @@ export async function seeNotifications(
 export async function readNotifications(
   deps: NotificationListDeps,
   viewer: Viewer,
-  target: Exclude<NotificationReadTarget, { throughId: string }> | ShownNotifications,
+  target:
+    | { notificationId: string }
+    | Exclude<NotificationReadTarget, { notificationId: string } | { throughId: string }>
+    | ShownNotifications,
 ): Promise<Unseen> {
   const read = (t: NotificationReadTarget) =>
     deps.notifications.markRead(viewer.userId, t, deps.clock.now());
-  if ('notificationId' in target || 'noteId' in target || 'commentIds' in target) {
+  if ('notificationId' in target) {
+    await read({ ...target, timeZone: (await siteSettings(deps)).timeZone });
+  } else if ('noteId' in target || 'commentIds' in target) {
     await read(target);
   } else {
     const { throughId, followedSeq } = target;

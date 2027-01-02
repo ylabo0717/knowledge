@@ -131,6 +131,7 @@ function SearchPanel({
   onToday: SettledClick;
 }) {
   const t = useTranslations('HeaderSearch');
+  const { zone } = useNoteWords();
   const [query, setQuery] = useState('');
   const [suggestions, setSuggestions] = useState<Suggestions | null>(null);
   const [recent, setRecent] = useState<Note[] | null>(null);
@@ -241,7 +242,7 @@ function SearchPanel({
                 <CommandLinkItem value="today" href={TODAY_NOTE_PATH} onClick={onToday}>
                   <CalendarIcon />
                   <span>
-                    {t('openToday')} <TodayDate />
+                    {t('openToday', { zone })} <TodayDate />
                   </span>
                 </CommandLinkItem>
               </>

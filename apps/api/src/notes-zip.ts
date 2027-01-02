@@ -5,7 +5,13 @@ import {
   ownNotesZip,
   trimBareUrlEnd,
 } from '@knowledge/contract';
-import { exportPublicNotes, FILE_ID_PATTERN, type PublicNote, type Viewer } from '@knowledge/core';
+import {
+  exportPublicNotes,
+  FILE_ID_PATTERN,
+  type PublicNote,
+  siteSettings,
+  type Viewer,
+} from '@knowledge/core';
 import { getLogger } from '@knowledge/logger';
 import { makeZip } from 'client-zip';
 import { Hono } from 'hono';
@@ -14,7 +20,7 @@ import { authenticateRoute } from './authenticate.js';
 import type { AppDeps } from './context.js';
 import { ownZip } from './own-zip.js';
 import { problemResponse, toProblem } from './problem.js';
-import { MAX_FILES, TokyoClock } from './zip-utils.js';
+import { MAX_FILES, ZipClock } from './zip-utils.js';
 
 type OwnExport = z.output<typeof ownExportInput>;
 
@@ -51,7 +57,8 @@ export async function publicZipResponse(deps: AppDeps, viewer: Viewer) {
       toProblem({ code: 'FORBIDDEN', ...notesZip['~orpc'].errorMap.FORBIDDEN }),
     );
   }
-  return new Response(makeZip(zipFiles(notes, deps.webOrigin)), {
+  const { timeZone } = await siteSettings(deps);
+  return new Response(makeZip(zipFiles(notes, deps.webOrigin, timeZone)), {
     headers: {
       'content-type': 'application/zip',
       'content-disposition': 'attachment; filename="knowledge-notes.zip"',
@@ -93,7 +100,11 @@ export function notesZipRoute(deps: AppDeps) {
 const logger = getLogger(['api']);
 
 /** ZIP に入れるファイルを順に作る。応答を始めたあとの失敗は 500 にできないので、記録してから投げ、ダウンロードを途中で切る */
-async function* zipFiles(notes: AsyncGenerator<PublicNote, void, undefined>, webOrigin: string) {
+async function* zipFiles(
+  notes: AsyncGenerator<PublicNote, void, undefined>,
+  webOrigin: string,
+  timeZone: string,
+) {
   for (let files = 1; ; files++) {
     let next: Awaited<ReturnType<typeof notes.next>>;
     // yield を try に入れない。受け取る側がやめると client-zip が yield の所に例外を投げ込み、読む失敗と見分けられなくなる
@@ -111,7 +122,7 @@ async function* zipFiles(notes: AsyncGenerator<PublicNote, void, undefined>, web
     yield {
       // 番号は変わらず、本文の #番号 のリンクとも合う
       name: `${note.number}.md`,
-      lastModified: new TokyoClock(note.updatedAt),
+      lastModified: new ZipClock(note.updatedAt, timeZone),
       input: markdownFile(note, webOrigin),
     };
   }

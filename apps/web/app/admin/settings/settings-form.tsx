@@ -9,6 +9,7 @@ import {
   UPLOAD_QUOTA_GIB_LIMIT,
 } from '@knowledge/contract';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Input } from '../../../components/ui/input';
 import { Select } from '../../../components/ui/select';
@@ -18,18 +19,23 @@ import { editorModes } from '../../../lib/editor-mode';
 import { listFromText } from '../../../lib/list-from-text';
 import { paraphrasesFromText, paraphrasesText } from '../../../lib/search-paraphrases';
 import { settingsKey } from '../../../lib/settings-saver';
+import { useNoteWords } from '../../../lib/use-note-words';
 import { RowItem } from '../../settings/row-item';
 import { textLink } from '../../styles';
 import { SettingsFrame } from './settings-frame';
+import { labelOf, TimeZoneField, type TimeZoneOption } from './time-zone-field';
 
 /** 全体設定の「全般」のフォーム */
 export function SettingsForm({
   initial,
+  zones,
   draft = initial,
   notice,
 }: {
   /** 開いたときの全体設定 */
   initial: SiteSettings;
+  /** 選べる時間帯と、その名前 */
+  zones: TimeZoneOption[];
   /** 欄に入れておく値。利用状況から言い換えを足しに来たときは、開いたときの設定と違う */
   draft?: SiteSettings;
   /** 開いたときに出す知らせ */
@@ -38,12 +44,19 @@ export function SettingsForm({
   const t = useTranslations('GlobalSettingsForm');
   const tParaphrases = useTranslations('SearchParaphrases');
   const tMode = useTranslations('EditorMode');
+  const router = useRouter();
+  const { timeZone } = useNoteWords();
   const emailAudience = (shared: boolean) => (shared ? t('everyone') : t('privateEmail'));
   const linkDisplay = (shown: boolean) => (shown ? t('linkCardsShown') : t('linkCardsOff'));
   return (
     <SettingsFrame<SiteSettings, SiteSettings>
       initial={initial}
-      update={browserApi.admin.settings.update}
+      update={async (input) => {
+        const saved = await browserApi.admin.settings.update(input);
+        // ヘッダーなどの「今日」も、保存した時間帯ですぐ出す
+        if (saved.timeZone !== timeZone) router.refresh();
+        return saved;
+      }}
       keyOf={settingsKey}
       read={(data) => {
         // 言い換えの辞書の形は送る前に契約で確かめ、直す行を伝える
@@ -61,8 +74,11 @@ export function SettingsForm({
         if (excluded.items.length > LINK_CARD_EXCLUDED_HOSTS_MAX) {
           return { error: t('tooManySites', { max: LINK_CARD_EXCLUDED_HOSTS_MAX }) };
         }
+        const zone = String(data.get('timeZone') ?? '');
+        if (zone === '') return { error: t('chooseTimeZone') };
         return {
           settings: {
+            timeZone: zone,
             defaultEditorMode: data.get('defaultEditorMode') === 'source' ? 'source' : 'live',
             searchParaphrases: paraphrases.groups,
             fileMaxMib: Number(data.get('fileMaxMib')),
@@ -74,6 +90,7 @@ export function SettingsForm({
         };
       }}
       describe={(latest) => [
+        { label: t('timeZone'), value: labelOf(zones, latest.timeZone) },
         { label: t('editorMode'), value: tMode(`mode.${latest.defaultEditorMode}`) },
         { label: t('profileEmail'), value: emailAudience(latest.showProfileEmail) },
         { label: t('linkCards'), value: linkDisplay(latest.linkCards) },
@@ -91,6 +108,9 @@ export function SettingsForm({
       confirm={t('confirm')}
       {...(notice && { notice })}
     >
+      <RowItem label={t('timeZone')} help={t('timeZoneHelp')}>
+        <TimeZoneField zones={zones} defaultValue={draft.timeZone} />
+      </RowItem>
       <RowItem label={t('editorMode')} help={t('editorModeHelp')}>
         <Select
           name="defaultEditorMode"

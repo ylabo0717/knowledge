@@ -5,7 +5,7 @@ import { noteWords } from './note-display';
 import { addSectionConnections, connectionsInTime } from './section-connections';
 
 const t = wordsIn('ConnectionButtons');
-const words = noteWords(wordsIn('NoteWords'), 'ja');
+const words = noteWords(wordsIn('NoteWords'), 'ja', 'Asia/Tokyo');
 
 const source = '0190c3a2-1111-7000-8000-00000000000a';
 

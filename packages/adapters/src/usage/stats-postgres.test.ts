@@ -751,6 +751,52 @@ describe.skipIf(!baseUrl)('PostgreSQL', () => {
       );
     });
 
+    it('全体設定の時間帯を変えたら、その時間帯の日で、使った日と公開した日を数える', async () => {
+      const { siteSettings } = schema;
+      const values = { defaultEditorMode: 'live' as const, timeZone: 'America/New_York' };
+      await testDb.db.insert(siteSettings).values({ ...values, updatedAt: noon(day) });
+      try {
+        // 日本時間では 12 月 11 日、ニューヨークでは 12 月 10 日
+        const evening = new Date('2026-12-11T04:59:59Z');
+        const writer = await insertUser(undefined, evening);
+        await insertNote(writer, 'public', { createdAt: evening, firstSharedAt: evening });
+        await stats.rollup({ from: day, to: '2026-12-11' });
+        expect(await activeDays()).toMatchObject([{ userId: writer, day, published: 1 }]);
+        expect(await stats.firstSharedDay()).toBe(day);
+        expect(await stats.registrations()).toMatchObject([{ userId: writer, day }]);
+      } finally {
+        await testDb.db.delete(siteSettings);
+      }
+    });
+
+    it('午前 0 時が 2 回ある日は、1 回目の 0 時からその日に数え、次の日の分は数えない', async () => {
+      const { siteSettings } = schema;
+      const values = { defaultEditorMode: 'live' as const, timeZone: 'Atlantic/Azores' };
+      await testDb.db.insert(siteSettings).values({ ...values, updatedAt: noon(day) });
+      try {
+        // 2026 年 10 月 25 日は、UTC の 0 時に始まり、1 時間たつと時計が 0 時に戻る
+        const [before, first, second] = [
+          '2026-10-24T23:59:59Z',
+          '2026-10-25T00:00:00Z',
+          '2026-10-25T01:30:00Z',
+        ].map((at) => new Date(at)) as [Date, Date, Date];
+        for (const at of [before, first, second]) {
+          await insertNote(await insertUser(undefined, at), 'public', {
+            createdAt: at,
+            firstSharedAt: at,
+          });
+        }
+        const publishedOn = async (date: string) => {
+          await stats.rollup({ from: date, to: date });
+          return (await activeDays()).filter((d) => d.day === date && d.published > 0).length;
+        };
+        expect(await publishedOn('2026-10-24')).toBe(1);
+        expect(await publishedOn('2026-10-25')).toBe(2);
+      } finally {
+        await testDb.db.delete(siteSettings);
+      }
+    });
+
     it('探しものの数と、見つかった数を数える', async () => {
       const user = id();
       await open(await search(user, noon(day), day, 'VPN'), noon(day));

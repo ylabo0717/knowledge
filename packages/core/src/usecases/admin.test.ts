@@ -522,6 +522,7 @@ describe('全体設定', () => {
     showProfileEmail: false,
     linkCards: true,
     linkCardExcludedHosts: [],
+    timeZone: 'Asia/Tokyo',
   };
 
   it('一度も保存していなければ、エディタの既定値はライブプレビューで、言い換えの辞書は空', async () => {
@@ -540,6 +541,7 @@ describe('全体設定', () => {
       showProfileEmail: false,
       linkCards: true,
       linkCardExcludedHosts: [],
+      timeZone: 'Asia/Tokyo',
     };
     const done = { kind: 'saved', settings: source };
     expect(await updateSiteSettings(deps, admin, source, initial)).toEqual(done);
@@ -551,7 +553,7 @@ describe('全体設定', () => {
         action: 'settings.changed',
         targetId: null,
         detail:
-          '{"defaultEditorMode":"source","searchParaphrases":[],"fileMaxMib":100,"uploadQuotaGib":null,"showProfileEmail":false,"linkCards":true,"linkCardExcludedHosts":[]}',
+          '{"defaultEditorMode":"source","searchParaphrases":[],"fileMaxMib":100,"uploadQuotaGib":null,"showProfileEmail":false,"linkCards":true,"linkCardExcludedHosts":[],"timeZone":"Asia/Tokyo"}',
         at: now,
       },
     ]);
@@ -567,6 +569,7 @@ describe('全体設定', () => {
       showProfileEmail: false,
       linkCards: true,
       linkCardExcludedHosts: [],
+      timeZone: 'Asia/Tokyo',
     });
     const next: SiteSettings = {
       defaultEditorMode: 'live',
@@ -576,6 +579,7 @@ describe('全体設定', () => {
       showProfileEmail: false,
       linkCards: true,
       linkCardExcludedHosts: [],
+      timeZone: 'Asia/Tokyo',
     };
     const done = { kind: 'saved', settings: next };
     expect(await updateSiteSettings(deps, admin, next, initial)).toEqual(done);
@@ -592,6 +596,7 @@ describe('全体設定', () => {
           showProfileEmail: false,
           linkCards: true,
           linkCardExcludedHosts: [],
+          timeZone: 'Asia/Tokyo',
         },
         next,
       ),
@@ -645,6 +650,7 @@ describe('全体設定', () => {
             showProfileEmail: false,
             linkCards: true,
             linkCardExcludedHosts: [],
+            timeZone: 'Asia/Tokyo',
           },
           initial,
         ),
@@ -662,6 +668,7 @@ describe('全体設定', () => {
       showProfileEmail: false,
       linkCards: true,
       linkCardExcludedHosts: [],
+      timeZone: 'Asia/Tokyo',
     };
     const mine: SiteSettings = {
       defaultEditorMode: 'live',
@@ -671,6 +678,7 @@ describe('全体設定', () => {
       showProfileEmail: false,
       linkCards: true,
       linkCardExcludedHosts: [],
+      timeZone: 'Asia/Tokyo',
     };
 
     it('何も変えず、いまの設定を返す。いまの設定をもとに送り直せば変わる', async () => {

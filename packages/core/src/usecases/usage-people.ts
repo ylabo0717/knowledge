@@ -43,7 +43,7 @@ export async function getUsagePeople(
   query: RangeQuery,
 ): Promise<UsagePeople | 'forbidden'> {
   if (!canReadUsage(viewer)) return 'forbidden';
-  const range = rangeOf(query, deps.clock);
+  const range = await rangeOf(query, deps);
   const [active, visitsSince, registrations, totals, actors, visitors] = await Promise.all([
     deps.stats.activeRange(),
     deps.stats.firstVisitDay(),

@@ -9,7 +9,7 @@ From the menu, open **Admin**, select **Global settings**, then select **Announc
 ![The announcement settings, with numbers on the text, end date and time, and Save](/manual/en/admin-announcement-form.png)
 
 1. Enter the announcement. Start with what will happen and when.
-2. To end the announcement automatically, enter an **End date and time (optional, JST)** in Japan Standard Time (JST). Leave it blank to keep the announcement up until you remove it.
+2. To end the announcement automatically, enter an **End date and time (optional)**. Use the time zone shown in the field name. Leave it blank to keep the announcement up until you remove it.
 3. Select **Save**.
 
 If you switch settings before saving, cancel the prompt to keep editing. Confirming discards the unsaved text and end time. If you use the browser’s Back button and immediately reopen **Announcement**, you can continue editing.

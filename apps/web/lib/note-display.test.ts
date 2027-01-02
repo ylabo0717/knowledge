@@ -21,7 +21,7 @@ import {
 } from './note-display';
 
 const { aiLabel, authorName, displayTitle, formatDateTime } = jaNoteWords;
-const english = noteWords(wordsIn('NoteWords', 'en'), 'en');
+const english = noteWords(wordsIn('NoteWords', 'en'), 'en', 'Asia/Tokyo');
 
 describe('ノートの表示', () => {
   it('題が空なら「無題」', () => {

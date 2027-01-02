@@ -102,6 +102,7 @@ import { alias, union } from 'drizzle-orm/pg-core';
 import { keepAttachments } from '../attachments/postgres.js';
 import { transferPublicBooks } from '../books/postgres.js';
 import { lockCommentVersion } from '../comments/postgres.js';
+import { dayIn } from '../day-sql.js';
 import { isUuid, uuidV7Ids } from '../ids/uuidv7.js';
 import { outboxRow } from '../outbox/postgres.js';
 import { dropUnseenReviews, moveReviews } from '../reviews/move.js';
@@ -1988,9 +1989,13 @@ export class PostgresNoteRepository implements NoteRepository {
     return new Map(rows.map((r) => [r.targetId, r.count]));
   }
 
-  async countHumanRevisionsByDay(authorId: string, since: Date): Promise<DayCount[]> {
-    // 日は中核の tokyoDay と同じく Asia/Tokyo の暦の日。作者と作った時刻の索引（note_revisions_author_day）で読む
-    const day = sql<string>`to_char(${noteRevisions.createdAt} at time zone 'Asia/Tokyo', 'YYYY-MM-DD')`;
+  async countHumanRevisionsByDay(
+    authorId: string,
+    since: Date,
+    timeZone: string,
+  ): Promise<DayCount[]> {
+    // 作者と作った時刻の索引（note_revisions_author_day）で読む
+    const day = sql<string>`${dayIn(noteRevisions.createdAt, timeZone)}::text`;
     return this.db
       .select({ day, count: count() })
       .from(noteRevisions)

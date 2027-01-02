@@ -1,6 +1,6 @@
 import { ownNoteState, tagName } from '@knowledge/contract';
 import Link from 'next/link';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { Field, FieldLabel } from '../../../components/ui/field';
@@ -11,6 +11,7 @@ import { ClientMessages } from '../../../i18n/client-messages';
 import type { OwnNote, TagCount } from '../../../lib/api';
 import { forPage, serverApi } from '../../../lib/api-server';
 import { draftHeading } from '../../../lib/draft-display';
+import { getNoteWords } from '../../../lib/get-note-words';
 import { guidePath } from '../../../lib/help';
 import { refusedText } from '../../../lib/note-display';
 import { readBy } from '../../../lib/note-reach';
@@ -49,7 +50,7 @@ export async function ownNotesView(
   query: OwnNotesQuery,
   open?: string,
 ): Promise<{ search: ReactNode; filters: ReactNode; list: ReactNode }> {
-  const t = await getTranslations('OwnNotes');
+  const [t, { timeZone, zone }] = await Promise.all([getTranslations('OwnNotes'), getNoteWords()]);
   const here = ownNotesPath(query, open);
   const api = await serverApi();
   const { cursor, ...first } = query;
@@ -85,7 +86,10 @@ export async function ownNotesView(
   const filters = (
     <>
       <div className="mb-3 flex flex-wrap md:grid">
-        <TodayNoteLink>{t('today')}</TodayNoteLink>
+        {/* 開いている間に時間帯が変わっても、添えた時間帯の名前と、日付・行き先をそろえる */}
+        <ClientMessages names={[]}>
+          <TodayNoteLink>{t('today', { zone })}</TodayNoteLink>
+        </ClientMessages>
         <SettledLink
           href={openTasksPath(undefined, tag)}
           prefetch={false}
@@ -216,9 +220,11 @@ export async function ownNotesView(
           )}
         </EmptyState>
       ) : (
-        groupByUpdated(notes, now).map((group) => (
+        groupByUpdated(notes, now, timeZone).map((group) => (
           <section key={group.key} className="mb-5">
-            <h2 className="mt-0 mb-2 px-1 text-meta text-muted">{t(`group.${group.key}`)}</h2>
+            <h2 className="mt-0 mb-2 px-1 text-meta text-muted">
+              {t(`group.${group.key}`, { zone })}
+            </h2>
             <ul className="m-0 list-none divide-y divide-border overflow-hidden rounded-card bg-bg p-0">
               {group.notes.map((note) => (
                 <OwnNoteRow
@@ -258,6 +264,7 @@ function OwnNotesSearch({
   open?: string;
 }) {
   const t = useTranslations('OwnNotes');
+  const { zone } = useNoteWords();
   return (
     // 言葉や日付を外したとき、古い値が入力欄に残らないようにする。
     <ListForm
@@ -270,7 +277,7 @@ function OwnNotesSearch({
       {state !== 'co_editing' && (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-meta">
           <Field>
-            <FieldLabel>{t('dailyFilter')}</FieldLabel>
+            <FieldLabel>{t('dailyFilter', { zone })}</FieldLabel>
             <Input
               type="date"
               name="dailyDate"
@@ -384,7 +391,6 @@ function OwnNoteRow({
   now: Date;
 }) {
   const t = useTranslations('OwnNotes');
-  const locale = useLocale();
   const tReach = useTranslations('NoteReach');
   const words = useNoteWords();
   const { aiLabel, formatDateTime } = words;
@@ -422,7 +428,7 @@ function OwnNoteRow({
         <span className={`${noteMeta} mt-0.5`}>
           <span className="tabular-nums">#{note.number}</span>
           <time dateTime={note.updatedAt} title={formatDateTime(note.updatedAt)}>
-            {ownNoteTime(note.updatedAt, now, locale)}
+            {ownNoteTime(note.updatedAt, now, words)}
           </time>
           {note.owner && (
             <span className="wrap-anywhere">

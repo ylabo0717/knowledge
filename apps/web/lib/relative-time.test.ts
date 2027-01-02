@@ -41,7 +41,7 @@ describe('relativeTime', () => {
   });
 
   it('英語では英語の言い方と日付にする', () => {
-    const english = noteWords(wordsIn('NoteWords', 'en'), 'en');
+    const english = noteWords(wordsIn('NoteWords', 'en'), 'en', 'Asia/Tokyo');
     expect(
       [59_000, minute, 2 * hour, day, 7 * day].map((ms) => english.relativeTime(ago(ms), now)),
     ).toEqual(['Just now', '1 minute ago', '2 hours ago', '1 day ago', 'December 13']);
