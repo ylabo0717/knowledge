@@ -316,6 +316,14 @@ it('選んだ文のレビューが、進み具合を見ている間に失敗し�
   await openForm();
   await press('全文に切り替える');
   expect(document.activeElement?.textContent).toBe('下書きの全文をレビューします。');
+  // 続けて入力しても、フォーカスは欄に残る
+  const typo = [...document.querySelectorAll('label')].find((l) => l.textContent === '誤字');
+  const box = typo?.querySelector('button');
+  await act(async () => {
+    box?.focus();
+    box?.click();
+  });
+  expect(document.activeElement).toBe(box);
   await press('レビューを依頼');
   await until(() => api.reviews.start.mock.calls.length === 2, 'もう一度頼む');
   expect(api.reviews.start.mock.calls[1]?.[0].body.scope).toBeNull();
@@ -373,6 +381,38 @@ it('保存できない間は頼まず、依頼の画面を開いたまま知ら�
   expect(api.reviews.start).not.toHaveBeenCalled();
 });
 
+it('応答を待つ間にほかのページへ移ったら、PC に渡さずに取り消す', async () => {
+  let answer: () => void = () => {};
+  api.reviews.start.mockImplementationOnce(
+    ({ body }) =>
+      new Promise((resolve) => {
+        answer = () => {
+          server = started(body);
+          resolve({ review: server, secret: 's' });
+        };
+      }),
+  );
+  await openEditor();
+  await openForm();
+  await press('レビューを依頼');
+  await until(() => api.reviews.start.mock.calls.length === 1, '頼む');
+  await close();
+  close = async () => {};
+  answer();
+  await until(() => api.reviews.cancel.mock.calls.length === 1, '取り消す');
+  expect(asks.some(({ type }) => type === 'review')).toBe(false);
+});
+
+it('連携プログラムが起動しなければ、頼む前に、インストールし直すよう案内する', async () => {
+  answers.agents = { ok: false, trouble: 'host_failed' };
+  await openEditor();
+  await press('AI レビュー');
+  await shows(
+    '連携プログラムが応答しませんでした。手順に沿って、もう一度インストールしてください。',
+  );
+  expect(dialog()).toContain('インストールの手順を開く');
+});
+
 it('頼んだ応答だけが届かなければ、受け付けられていた依頼を取り消し、レビュー中と出さない', async () => {
   api.reviews.start.mockImplementationOnce(async ({ body }) => {
     server = started(body);
@@ -380,8 +420,12 @@ it('頼んだ応答だけが届かなければ、受け付けられていた依�
   });
   await openEditor();
   await openForm();
+  // 途切れたままなら、つながってから取り消す
+  api.reviews.latest.mockRejectedValueOnce(new TypeError('Failed to fetch'));
   await press('レビューを依頼');
   await shows('依頼できたかどうかを確認できませんでした。');
+  expect(server?.state.kind).toBe('running');
+  await act(async () => window.dispatchEvent(new Event('focus')));
   await until(() => server?.state.kind === 'canceled', '取り消す');
   expect(asks.some(({ type }) => type === 'review')).toBe(false);
   expect(button('AI レビュー')).toBeDefined();

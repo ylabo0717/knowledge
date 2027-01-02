@@ -1888,6 +1888,7 @@
     "failed": {
       "host_missing": "The companion program isn't installed. Follow the steps to install it.",
       "host_outdated": "The extension and the companion program don't match. Follow the steps to update both, then reload this page.",
+      "host_broken": "The companion program didn't respond. Follow the steps to install it again.",
       "origin_refused": "This site isn't registered with the companion program. Follow the steps to reinstall it with the file downloaded from this site.",
       "host_failed": "The companion program couldn't deliver the result. Check your connection and try again.",
       "no_answer": "The extension didn't respond. Reload this page, then try again.",

@@ -3,7 +3,15 @@
 import { REVIEW_INSTRUCTION_MAX_LENGTH, reviewFocus } from '@knowledge/contract';
 import { isDefinedError, safe } from '@orpc/client';
 import { useTranslations } from 'next-intl';
-import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { Button } from '../../components/ui/button';
 import { Checkbox } from '../../components/ui/checkbox';
 import {
@@ -86,9 +94,12 @@ export function useNoteReview({
   const installed = useExtension();
   const note = createdNote(state);
   const noteId = note?.id;
-  const { followed, outcome, take, reread, setTrouble } = useLatestReview(
+  /** 応答を待っている依頼の目印。閉じると null にし、待っている依頼をやめる */
+  const waiting = useRef<symbol | null>(null);
+  const { followed, outcome, start, take, reread, lose, setTrouble } = useLatestReview(
     installed ? noteId : undefined,
     writer,
+    waiting,
   );
   const running = outcome?.kind === 'running';
 
@@ -97,10 +108,6 @@ export function useNoteReview({
   const [request, setRequest] = useState<Request>({ focus: [], instruction: '', agent: null });
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<{ message: string; loginRequired?: boolean } | null>(null);
-  /** 応答を待っている依頼の目印。閉じると null にし、待っている依頼をやめる */
-  const waiting = useRef<symbol | null>(null);
-  /** 応答が届いた、いちばん新しい依頼 */
-  const delivered = useRef<string | null>(null);
   const { kind } = state.status;
   const stopped = disabled || kind === 'conflict';
   useEffect(() => {
@@ -111,6 +118,15 @@ export function useNoteReview({
     setSending(false);
     setOpen(null);
   }, [stopped, t]);
+  // ほかのページへ移ったら、閉じたときと同じに、待っている依頼をやめる。戻ると、同じ画面がそのまま出る
+  useEffect(
+    () => () => {
+      waiting.current = null;
+      setSending(false);
+      setOpen(null);
+    },
+    [],
+  );
   const draftText = () => bodyState(session.body)?.doc.toString() ?? session.state.draft.markdown;
   /** ボタンから頼む対象。失敗した依頼があれば、そのやり直しにする */
   const fromButton = () =>
@@ -154,16 +170,6 @@ export function useNoteReview({
     const mine = Symbol();
     waiting.current = mine;
     const known = followed?.review.id ?? null;
-    /** 応答が届かなかった依頼を、サーバーが受け付けていれば取り消す。もう一度頼んでいれば、前の依頼はサーバーが終わらせる */
-    const lose = async () => {
-      const { data } = await safe(
-        browserApi.reviews.latest({ id: noteId }, { context: { writer } }),
-      );
-      const review = data?.review;
-      if (!review || waiting.current || !isUndelivered(review, [known, delivered.current])) return;
-      const canceled = await cancel(noteId, review.id);
-      if (canceled.data) take(canceled.data);
-    };
     setSending(true);
     setFailure(null);
     const asked = await askReview({
@@ -195,7 +201,7 @@ export function useNoteReview({
         ),
       cancel: async ({ data, error }) => {
         if (data) await cancel(noteId, data.review.id);
-        else if (whyNot(error).unknown) await lose();
+        else if (whyNot(error).unknown) await lose(known);
       },
     });
     if (asked === null) return;
@@ -215,12 +221,11 @@ export function useNoteReview({
       }
       const why = whyNot(error);
       setFailure(why);
-      if (why.unknown) void lose();
+      if (why.unknown) void lose(known);
       return;
     }
     const { review, secret } = started;
-    delivered.current = review.id;
-    take(review);
+    start(review);
     setOpen(null);
     const why = await handOver({
       ask: () => askExtension({ type: 'review', reviewId: review.id, secret }),
@@ -356,7 +361,12 @@ function ReviewForm({
   const t = useTranslations('Review');
   const tc = useTranslations('Suggestions');
   const form = useId();
+  const whole = useRef<HTMLParagraphElement>(null);
   const [switched, setSwitched] = useState(false);
+  // 切り替えたボタンは消えるので、フォーカスを替わった文に移す
+  useEffect(() => {
+    if (switched) whole.current?.focus();
+  }, [switched]);
   const check = useCheck(
     useCallback(async () => ({ value: await askExtension({ type: 'agents' }) }), []),
   );
@@ -371,7 +381,9 @@ function ReviewForm({
   const ready = agent !== undefined && !sending;
   let unavailable: Why | null = null;
   if (answer === null) unavailable = 'no_answer';
-  else if (answer?.ok === false) unavailable = answer.trouble;
+  else if (answer?.ok === false)
+    // まだ何も頼んでいないので、結果を届けられなかったのではなく、起動できていない
+    unavailable = answer.trouble === 'host_failed' ? 'host_broken' : answer.trouble;
   else if (found && agent === undefined) unavailable = 'no_agent';
   return (
     <>
@@ -385,14 +397,7 @@ function ReviewForm({
       >
         {children}
         {target === null ? (
-          // 切り替えたボタンは消えるので、フォーカスを替わった文に移す
-          <p
-            ref={(whole) => {
-              if (switched) whole?.focus();
-            }}
-            tabIndex={-1}
-            className="m-0 outline-hidden"
-          >
+          <p ref={whole} tabIndex={-1} className="m-0 outline-hidden">
             {t('whole')}
           </p>
         ) : (
@@ -492,12 +497,14 @@ function ReviewForm({
   );
 }
 
-type Why = Extract<ReviewOutcome, { kind: 'failed' }>['why'] | 'no_answer' | 'no_agent';
+type Why =
+  Extract<ReviewOutcome, { kind: 'failed' }>['why'] | 'no_answer' | 'no_agent' | 'host_broken';
 
 /** 導入の手順を見直せば直るわけ */
 const SETUP: readonly Why[] = [
   'host_missing',
   'host_outdated',
+  'host_broken',
   'origin_refused',
   'no_agent',
   'cli_not_found',
@@ -538,7 +545,11 @@ function useExtension(): boolean {
 }
 
 /** このノートで頼んだ、いちばん新しいレビューと、画面に出す結果。動いている間は読み直す。ほかの画面から頼んだものも分かるよう、画面に戻ったときにも読む。読めなければ、次に読むときに任せる */
-function useLatestReview(id: string | undefined, writer: string) {
+function useLatestReview(
+  id: string | undefined,
+  writer: string,
+  waiting: RefObject<symbol | null>,
+) {
   const [followed, setFollowed] = useState<FollowedReview | null>(null);
   const [trouble, setTrouble] = useState<{ id: string; trouble: ReviewTrouble } | null>(null);
   const outcome = followed && reviewOutcome(followed, trouble);
@@ -547,11 +558,43 @@ function useLatestReview(id: string | undefined, writer: string) {
     const time = Date.now();
     setFollowed((now) => followReview(now, review, time));
   }, []);
+  /** 応答が届いた、いちばん新しい依頼 */
+  const answered = useRef<string | null>(null);
+  /** 応答が届かなかった依頼があれば、それを頼む前に知っていた依頼 */
+  const lost = useRef<{ known: string | null } | null>(null);
   const reread = useCallback(async () => {
     if (id === undefined) return;
-    const { data } = await safe(browserApi.reviews.latest({ id }, { context: { writer } }));
-    if (data) take(data.review);
-  }, [id, writer, take]);
+    const options = { context: { writer } };
+    const { data } = await safe(browserApi.reviews.latest({ id }, options));
+    if (!data) return;
+    const { review } = data;
+    if (lost.current) {
+      // もう一度頼んでいる間は決めない。受け付けられれば、前の依頼はサーバーが終わらせる
+      if (waiting.current) return;
+      if (review && isUndelivered(review, [lost.current.known, answered.current])) {
+        // だれも結果を届けないので取り消す。取り消しが届かなければ、次に読むときに任せる
+        const canceled = await safe(
+          browserApi.reviews.cancel({ id, reviewId: review.id }, options),
+        );
+        if (!canceled.data) return;
+        lost.current = null;
+        take(canceled.data);
+        return;
+      }
+      lost.current = null;
+    }
+    take(review);
+  }, [id, writer, take, waiting]);
+  /** 応答が届かなかった依頼を、サーバーが受け付けていれば取り消す。known は、それを頼む前に知っていた依頼 */
+  const lose = (known: string | null) => {
+    lost.current = { known };
+    return reread();
+  };
+  const start = (review: Review) => {
+    answered.current = review.id;
+    lost.current = null;
+    take(review);
+  };
   useEffect(() => {
     void reread();
     window.addEventListener('focus', reread);
@@ -561,5 +604,5 @@ function useLatestReview(id: string | undefined, writer: string) {
     if (!running) return;
     return whileVisible(document, POLL_MS, () => void reread());
   }, [running, reread]);
-  return { followed, outcome, take, reread, setTrouble };
+  return { followed, outcome, start, take, reread, lose, setTrouble };
 }
