@@ -11,11 +11,11 @@ const css = readFileSync(new URL('./globals.css', import.meta.url), 'utf8');
 const raw = new Map(
   [...css.matchAll(/^\s*--([\w-]+):\s*(#[0-9a-f]{6});/gim)].map(([, name, hex]) => [name, hex]),
 );
+// ほかの色を指すだけの別名（--color-surface）は、指す先で確かめるので数えない
 const colors = new Map(
-  [...css.matchAll(/^\s*--color-([\w-]+):\s*var\(--([\w-]+)\);/gm)].map(([, name, from]) => [
-    name,
-    raw.get(from),
-  ]),
+  [...css.matchAll(/^\s*--color-([\w-]+):\s*var\(--(?!color-)([\w-]+)\);/gm)].map(
+    ([, name, from]) => [name, raw.get(from)],
+  ),
 );
 
 /** WCAG の相対輝度 */
