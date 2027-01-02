@@ -21,7 +21,7 @@ async function shown(settings: UsageRecordSettings): Promise<string> {
 it('言葉も含めて期限なく残すなら、そのとおりに説明する', async () => {
   const text = await shown({ keepSearchWords: true, retentionDays: null });
   expect(text).toContain('検索した言葉と、その結果から開いたノート');
-  expect(text).toContain('誰が検索したかは含めずに渡します');
+  expect(text).toContain('誰が検索したかは表示されません');
   expect(text).toContain('期限はなく');
   expect(text).toContain('最終ログイン日時を確認できます');
   expect(text).not.toContain('過ぎると削除します');
@@ -36,7 +36,7 @@ it.each([
   async (retentionDays, period) => {
     const text = await shown({ keepSearchWords: false, retentionDays });
     expect(text).toContain('検索した言葉は記録しません');
-    expect(text).not.toContain('誰が検索したかは含めずに渡します');
+    expect(text).not.toContain('誰が検索したかは表示されません');
     expect(text).toContain(`記録は ${period}を過ぎると削除します`);
     expect(text).not.toContain('期限はなく');
   },
