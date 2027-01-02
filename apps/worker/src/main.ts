@@ -229,20 +229,24 @@ async function main() {
 
   /** 登録された別のシステムへ、ノートに変更があったことを知らせる */
   const notifyWebhooks = async () => {
-    const { delivered, failed } = await deliverWebhooks({
+    const sending = await deliverWebhooks({
       notes,
       webhooks,
       sender: webhookSender,
       outbound,
       clock: systemClock,
     });
-    if (delivered > 0) logger.info('{delivered} 件の Webhook へ知らせた', { delivered });
-    for (const failure of failed) {
-      logger.warn(
-        'Webhook {id}（{origin}）へ知らせられなかった（{reason}）。{nextAttemptAt} に送り直す',
-        { ...failure },
-      );
-    }
+    return sending.map(async (sent) => {
+      const failure = await sent;
+      if (failure === null) {
+        logger.info('Webhook へ知らせた');
+      } else {
+        logger.warn(
+          'Webhook {id}（{origin}）へ知らせられなかった（{reason}）。{nextAttemptAt} に送り直す',
+          { ...failure },
+        );
+      }
+    });
   };
 
   /** 公開したノートとコメントに書かれた外のサイトのページを読み、リンクのカードを作る */
@@ -520,11 +524,14 @@ async function main() {
     onError: (error) => logger.error('イベントを配れなかった。1 分後に配り直す', { error }),
   });
 
-  // Webhook の配信。応答を待つ間にイベントの配信を止めないよう、別に繰り返す
+  // Webhook の配信。応答を待つ間にイベントの配信を止めないよう、別に繰り返す。送っている途中のものは、止めるときだけ待つ
   const stopNotifying = repeat(notifyWebhooks, {
     waitMs: 1000,
     retryMs: 60_000,
-    onError: (error) => logger.error('Webhook を配れなかった。1 分後に配り直す', { error }),
+    onError: (error) =>
+      logger.error('Webhook を配れないか、結果を記録できなかった。1 分ほどのうちに配り直す', {
+        error,
+      }),
   });
   // リンク先のページの読み取り。公開してからカードが出るまでを短くするため、1 分ごとの定期実行にはしない
   const stopReading = repeat(readPages, {

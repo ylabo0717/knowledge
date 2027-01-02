@@ -312,6 +312,13 @@ importers:
       tsx:
         specifier: ^4.23.16
         version: 4.23.16
+    devDependencies:
+      '@tanstack/oracles':
+        specifier: 'catalog:'
+        version: 0.0.11(patch_hash=d2dc87b0d247a20eedcc2e3e6244e9b91da87a47530db84ac20fba73e36a4770)(fast-check@4.11.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(jsdom@31.3.0(@napi-rs/canvas@1.2.1))(vite@8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))
+      fast-check:
+        specifier: 'catalog:'
+        version: 4.11.1
 
   packages/adapters:
     dependencies:

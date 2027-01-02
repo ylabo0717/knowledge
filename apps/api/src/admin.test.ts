@@ -2294,7 +2294,8 @@ describe('管理（/admin）', () => {
       url: 'https://search.example.com/hooks',
     });
     const { id } = (await created.json()).webhook;
-    await s.webhooks.recordFailed(id, 0, {
+    await s.webhooks.claimDue(0, at, at);
+    await s.webhooks.recordFailed({ id, claimedUntil: at }, 0, {
       attempts: 3,
       reason: 'HTTP_500',
       nextAttemptAt: new Date(at.getTime() + 4 * 60_000),
@@ -2423,7 +2424,8 @@ describe('管理画面を開いた後に別の管理者が操作した場合', (
     expect(first.previousUntil).toEqual(expect.any(String));
     expect(second.previousUntil).toBe(first.previousUntil);
     expect(new Set([created.secret, first.secret, second.secret]).size).toBe(3);
-    const due = async (at: Date) => (await s.webhooks.listDue(0, at)).flatMap((row) => row.secrets);
+    const due = async (at: Date) =>
+      (await s.webhooks.claimDue(0, at, at)).flatMap((row) => row.secrets);
     const end = new Date(first.previousUntil);
     expect(await due(new Date(end.getTime() - 1))).toEqual([
       second.secret,
