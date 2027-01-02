@@ -12,7 +12,7 @@
       "apps/web/app/notes/note-editor.tsx#Editor.loadLatest": "75d1240d4dd1",
       "apps/web/app/notes/note-editor.tsx#Editor.catchUp": "80ae92f34773",
       "apps/web/app/notes/note-suggestions.tsx#NoteSuggestions.catchUp": "f266f1fd5c44",
-      "apps/web/app/notes/publish-dialog.tsx#openChange": "c5361414045a",
+      "apps/web/app/notes/publish-dialog.tsx#openChange": "f22ac0779df5",
       "apps/web/app/notes/publish-dialog.tsx#useBase": "2cb7fa8539a1",
       "apps/web/app/notes/publish-dialog.tsx#readPublication": "584d70c9977a",
       "apps/web/app/notes/publish-dialog.tsx#Confirming.confirm": "09597badf386",
