@@ -215,7 +215,7 @@ oracleProperty({
         draw({ color: 'red', width }),
         { tool: 'crop', area: { x, y: 0, width: page.width - x, height: page.height } },
       ];
-      const picked = markAt(pictureOf(page, edits), at(x + 1, y(thickness[width])), 22);
+      const picked = markAt(pictureOf(page, edits), at(x + 1, y(thickness[width])), 1);
       const { shapes } = pictureOf(page, [...edits, { tool: 'margin', side: 'left', size: 200 }]);
       if (shapes.length === 0) result = 'なくなる';
       else result = picked === null ? '残るのに選べない' : '残って選べる';
@@ -264,17 +264,45 @@ const ways = {
   上: { x: 0, y: -1 },
 };
 
+interface Cut {
+  name: string;
+  arrow: { from: Point; to: Point; bend: Point | null };
+  /** 残す四角の中心と大きさ */
+  middle: Point;
+  size: number;
+  press: Point;
+  /** 切り抜いたあとに重ねる線 */
+  over?: readonly Point[];
+  expected: string;
+}
+
 oracleProperty({
   id: 'photo-cut-inside',
-  owns: ['lib/image-edit.ts#paints', 'lib/image-edit.ts#arrowOutline', 'lib/image-edit.ts#markAt'],
+  owns: [
+    'lib/image-edit.ts#paints',
+    'lib/image-edit.ts#arrowOutline',
+    'lib/image-edit.ts#markAt',
+    'lib/image-edit.ts#awayFromShape',
+    'lib/image-edit.ts#isOn',
+  ],
   law: {
     statement:
-      '矢印の塗った所の中だけを残す小さな切り抜きでも、矢印は残り、下の写真が出ない。残った矢印は、色の付いた所を押すと選べる。矢印のすぐ外だけを残すと、なくなる。',
+      '矢印の塗った所の中だけを残す小さな切り抜きでも、矢印は残り、下の写真が出ない。残った矢印は、色の付いた所を押すと選べる。あとから重ねた線のほうが近ければ、その線を選ぶ。矢印のすぐ外だけを残すと、なくなる。',
     authority: 'issue #644（矢印と切り抜きを併用でき、後から直せる）',
     limits:
-      '太いまっすぐな矢印の 4 つの向きと、中と外の 8 か所。折り返して自分と重なる矢印の、重なった所。指の幅は 1 画素。',
+      '太いまっすぐな矢印の 4 つの向きと、中と外の 8 か所。折り返して自分と重なる矢印の、重なった所。線を重ねるのは、先の三角の横の端。指の幅は 1 画素。',
   },
   histories: [
+    {
+      name: '矢印の端に重ねた線',
+      arrow: { from: at(300, 300), to: at(500, 300), bend: null },
+      middle: at(476, 314),
+      press: at(474, 311),
+      size: 8,
+      // 押す所から 1 画素ずれた線
+      over: [at(472.5, 312), at(478, 312)],
+      expected: '重ねた線を選ぶ',
+    },
     ...Object.entries(ways).flatMap(([way, { x, y }]) =>
       Object.entries<Spot>(spots).map(([spot, { along, side, size, seen, press }]) => {
         const on = (far: number, off: number) =>
@@ -287,7 +315,7 @@ oracleProperty({
           middle,
           press: press ? on(...press) : middle,
           size,
-          seen,
+          expected: seen ? '残って選べる' : 'なくなる',
         };
       }),
     ),
@@ -298,25 +326,28 @@ oracleProperty({
       middle: at(400, 302),
       press: at(400, 302),
       size: 4,
-      seen: true,
+      expected: '残って選べる',
     },
   ],
   label: ({ name }) => name,
-  model: ({ seen }) => (seen ? '残って選べる' : 'なくなる'),
-  driver: ({ arrow, middle, press, size }, observe) => {
+  model: ({ expected }) => expected,
+  driver: ({ arrow, middle, press, size, over }: Cut, observe) => {
     let result: string;
     try {
+      const line = { color: 'red', width: 'thick' } as const;
       const picture = pictureOf({ width: 600, height: 600 }, [
-        { tool: 'arrow', line: { color: 'red', width: 'thick' }, ...arrow },
+        { tool: 'arrow', line, ...arrow },
         {
           tool: 'crop',
           area: { x: middle.x - size / 2, y: middle.y - size / 2, width: size, height: size },
         },
+        ...(over ? [{ tool: 'pen' as const, line, points: over }] : []),
       ]);
       const { shapes } = picture;
       const picked = markAt(picture, press, 1)?.id;
-      result =
-        shapes.length === 0 ? 'なくなる' : picked === 0 ? '残って選べる' : '残るのに選べない';
+      if (shapes.length === 0) result = 'なくなる';
+      else if (picked === undefined) result = '残るのに選べない';
+      else result = picked === 0 ? '残って選べる' : '重ねた線を選ぶ';
     } catch (error) {
       result = String(error);
     }

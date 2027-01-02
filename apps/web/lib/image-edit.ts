@@ -931,31 +931,29 @@ function paints(shape: LineShape, visible: View): boolean {
   return encloses(shape, nearest) && !corners.every((corner) => encloses(inner, corner));
 }
 
-/** point から、折れ線の area に入っている部分までの近さ。入っていなければ null */
-function awayFromSeen(trace: readonly Point[], point: Point, area: Area): number | null {
-  const gaps = trace.slice(1).flatMap((end, i) => {
-    const line = within(trace[i] ?? end, end, area);
-    return line === null ? [] : [awayFrom(point, ...line)];
+/** point から、形をたどる線の見えている所までの近さ。切り落として見えなければ null */
+function awayFromShape(shape: LineShape, point: Point, visible: View): number | null {
+  const trace = traceOf(shape);
+  const lines = trace.slice(1).map((end, i): [Point, Point] => [trace[i] ?? end, end]);
+  const seen = lines.flatMap((line) => {
+    const part = within(...line, visible);
+    return part === null ? [] : [part];
   });
-  return gaps.length === 0 ? null : Math.min(...gaps);
+  // 線に太さがあるので、色だけが見えていることがある。近さは、見えていない線まで測る
+  if (seen.length === 0 && !paints(shape, visible)) return null;
+  return Math.min(...(seen.length > 0 ? seen : lines).map((line) => awayFrom(point, ...line)));
 }
 
-/** point から、線で描く形の見えている所までの近さ。切り落として見えなければ null */
-function awayFromShape(shape: LineShape, point: Point, visible: View): number | null {
+/** 近さによらず point で選べるか。線の色が付いた所か、枠と丸の囲んだ中 */
+function isOn(shape: LineShape, point: Point, distance: number, visible: View): boolean {
   const width = lineWidth(shape, visible);
-  const near = awayFromSeen(traceOf(shape), point, visible);
-  // 線に太さがあるので、たどる線が見えていなくても、色だけが見えていることがある
-  if (near !== null || !paints(shape, visible)) return near;
-  if (shape.tool !== 'arrow')
-    return awayFromSeen(traceOf(shape), point, insideLine(visible, -width));
-  const outline = arrowOutline(shape, width);
-  if (isFilled(outline, point)) return 0;
-  return awayFromSeen([...outline, ...outline.slice(0, 1)], point, visible);
+  if (shape.tool === 'arrow') return isFilled(arrowOutline(shape, width), point);
+  return distance <= width / 2 || encloses(shape, point);
 }
 
 /**
  * point で選ぶもの。なければ null。切り落として見えなくなった線は数えない。上に重なっている番号と文字が先で、次に、線がいちばん近い形。
- * 枠と丸は、囲んだ中を押しても選べる。同じ近さなら、あとに描いたもの
+ * 枠と丸は、囲んだ中を押しても選べる。大きく見せていて線が指の幅より太くても、色の付いた所なら選べる。同じ近さなら、あとに描いたもの
  */
 export function markAt(
   { shapes, labels, visible }: Pick<Picture, 'shapes' | 'labels' | 'visible'>,
@@ -968,7 +966,7 @@ export function markAt(
   for (const shape of shapes.filter(isMark)) {
     const distance = awayFromShape(shape, point, visible);
     if (distance === null) continue;
-    if (distance > reach && !encloses(shape, point)) continue;
+    if (distance > reach && !isOn(shape, point, distance, visible)) continue;
     if (found === null || distance <= found.distance) found = { mark: shape, distance };
   }
   return found?.mark ?? null;
