@@ -49,15 +49,16 @@ import {
   type ImageTool,
   inspectionCenter,
   keepInside,
+  LABEL_INK,
   LABEL_MAX,
   type Label,
-  LINE_COLORS,
   LINE_WIDTHS,
   type LineShape,
   type LineStyle,
   labelAt,
   labelBox,
   linePath,
+  type MarkColor,
   noEdits,
   outline,
   type Picture,
@@ -87,8 +88,10 @@ const LINE_TOOLS: Record<LineShape['tool'], true> = { arrow: true, rect: true, e
 
 const WIDTHS = Object.keys(LINE_WIDTHS) as LineStyle['width'][];
 
-/** 色を選ぶボタンと、引いている途中の線の塗り */
-const FILLS: Record<LineStyle['color'], string> = {
+const COLORS = Object.keys(LABEL_INK) as MarkColor[];
+
+/** 色を選ぶボタンと、引いている途中の線と印の塗り */
+const FILLS: Record<MarkColor, string> = {
   red: 'fill-mark-red',
   yellow: 'fill-mark-yellow',
   green: 'fill-mark-green',
@@ -134,7 +137,7 @@ export function PhotoDialog({
   const [opened, setOpened] = useState<OpenedImage | OpenFailure | null>(null);
   const [history, setHistory] = useState(initial ?? noEdits);
   const [tool, setTool] = useState<ImageTool>('crop');
-  /** 次に描く線の色と太さ */
+  /** 次に描く線の色と太さ。番号と文字にも、この色を使う */
   const [line, setLine] = useState<LineStyle>({ color: 'red', width: 'medium' });
   /** 次に置く文字 */
   const [text, setText] = useState('');
@@ -158,6 +161,7 @@ export function PhotoDialog({
   const failure = opened !== null && 'reason' in opened ? opened : null;
   const { edits, undone } = history;
   const changed = edits.length > 0;
+  const lines = tool in LINE_TOOLS;
   const picture = useMemo(() => image && pictureOf(image, edits), [image, edits]);
 
   function edit(next: typeof history) {
@@ -266,28 +270,30 @@ export function PhotoDialog({
               </ToolbarButton>
             </Toolbar>
           )}
-          {!inspect && tool in LINE_TOOLS && (
-            <Toolbar wrap aria-label={t('line')}>
+          {!inspect && (lines || tool === 'number' || tool === 'text') && (
+            <Toolbar wrap aria-label={t(lines ? 'line' : 'color')}>
               {/* 狭い画面では、太さと色の間で折り返す */}
+              {lines && (
+                <div className="flex gap-0.5">
+                  {WIDTHS.map((width) => (
+                    <ToolbarToggle
+                      key={width}
+                      aria-label={t(`lineWidth.${width}`)}
+                      title={t(`lineWidth.${width}`)}
+                      pressed={line.width === width}
+                      onPressedChange={() => setLine({ ...line, width })}
+                    >
+                      <LineIcon strokeWidth={LINE_WIDTHS[width] * 4} />
+                    </ToolbarToggle>
+                  ))}
+                </div>
+              )}
               <div className="flex gap-0.5">
-                {WIDTHS.map((width) => (
-                  <ToolbarToggle
-                    key={width}
-                    aria-label={t(`lineWidth.${width}`)}
-                    title={t(`lineWidth.${width}`)}
-                    pressed={line.width === width}
-                    onPressedChange={() => setLine({ ...line, width })}
-                  >
-                    <LineIcon strokeWidth={LINE_WIDTHS[width] * 4} />
-                  </ToolbarToggle>
-                ))}
-              </div>
-              <div className="flex gap-0.5">
-                {LINE_COLORS.map((color) => (
+                {COLORS.map((color) => (
                   <ToolbarToggle
                     key={color}
-                    aria-label={t(`lineColor.${color}`)}
-                    title={t(`lineColor.${color}`)}
+                    aria-label={t(`colors.${color}`)}
+                    title={t(`colors.${color}`)}
                     pressed={line.color === color}
                     onPressedChange={() => setLine({ ...line, color })}
                   >
@@ -410,7 +416,7 @@ function Stage({
   image: OpenedImage;
   picture: Picture;
   tool: ImageTool;
-  /** これから描く線の色と太さ */
+  /** これから描く線の色と太さ。番号と文字にも、この色を使う */
   line: LineStyle;
   /** 文字のツールで置く文字 */
   text: string;
@@ -484,12 +490,13 @@ function Stage({
       return;
     }
     if (tool === 'text' && text === '') return;
-    const next = { at: from, text: tool === 'text' ? text : String(picture.numbers + 1) };
+    const { color } = line;
+    const next = { at: from, color, text: tool === 'text' ? text : String(picture.numbers + 1) };
     const at = keepInside(next, visible);
     setHeld({
       picture,
       label: { ...next, at },
-      edit: tool === 'text' ? { tool, at, text } : { tool, at },
+      edit: tool === 'text' ? { tool, color, at, text } : { tool, color, at },
       grip: { x: 0, y: 0 },
       moved: false,
     });
@@ -593,12 +600,12 @@ function DraftLabel({ label, visible }: { label: Label; visible: Area }) {
   const box = labelBox(label, visible);
   return (
     <>
-      <path d={pillPath(box)} className="fill-danger" />
+      <path d={pillPath(box)} className={FILLS[label.color]} />
       <text
         x={label.at.x}
         y={box.baseline}
         textAnchor="middle"
-        className="fill-on-primary font-bold"
+        className={`font-bold ${FILLS[LABEL_INK[label.color]]}`}
         // 画像の画素の数なので、画面の文字の段は使えない
         style={{ fontSize: box.font }}
       >

@@ -2185,7 +2185,8 @@
         "medium": "Medium line",
         "thick": "Thick line"
       },
-      "lineColor": {
+      "color": "Color",
+      "colors": {
         "red": "Red",
         "yellow": "Yellow",
         "green": "Green",

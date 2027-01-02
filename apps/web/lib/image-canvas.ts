@@ -4,6 +4,7 @@ import {
   type Area,
   averageColor,
   blurBlocks,
+  LABEL_INK,
   type Label,
   labelBox,
   linePath,
@@ -122,8 +123,8 @@ export function drawEdits(canvas: HTMLCanvasElement, image: OpenedImage, picture
   context.textAlign = 'center';
   for (const label of labels) {
     const box = labelBox(label, visible);
-    fillPath(pillPath(box), 'danger');
-    context.fillStyle = color('on-primary');
+    fillPath(pillPath(box), `mark-${label.color}`);
+    context.fillStyle = color(`mark-${LABEL_INK[label.color]}`);
     context.font = labelFont(canvas, box.font);
     context.fillText(label.text, label.at.x, box.baseline, box.textWidth);
   }

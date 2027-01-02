@@ -13,14 +13,23 @@ export interface Point {
 
 export interface Area extends Point, Size {}
 
-/** 選べる線の色。値は globals.css の --color-mark-* */
-export const LINE_COLORS = ['red', 'yellow', 'green', 'blue', 'black', 'white'] as const;
+/** 選べる色と、その色を地にした番号と文字に使う、読める色。値は globals.css の --color-mark-* */
+export const LABEL_INK = {
+  red: 'white',
+  yellow: 'black',
+  green: 'white',
+  blue: 'white',
+  black: 'white',
+  white: 'black',
+} as const;
+
+export type MarkColor = keyof typeof LABEL_INK;
 
 /** 選べる線の太さと、残る範囲に合わせた太さにかける倍率 */
 export const LINE_WIDTHS = { thin: 0.5, medium: 1, thick: 2 };
 
 export interface LineStyle {
-  color: (typeof LINE_COLORS)[number];
+  color: MarkColor;
   width: keyof typeof LINE_WIDTHS;
 }
 
@@ -36,10 +45,10 @@ type Shape = LineShape | { tool: 'blur'; area: Area };
 /** 引いて作る編集 */
 export type DrawnEdit = Shape | { tool: 'crop'; area: Area };
 
-/** 番号か文字を置くか、label 番目（0 から、見えている印の中で）の印を動かす編集。at は印の中心。番号は、置いた順に 1 から振る */
+/** 番号か文字を置くか、label 番目（0 から、見えている印の中で）の印を動かす編集。at は印の中心。番号は、置いた順に 1 から振る。color は地の色で、置いたときのまま変わらない */
 export type PlacedEdit =
-  | { tool: 'number'; at: Point }
-  | { tool: 'text'; at: Point; text: string }
+  | { tool: 'number'; color: MarkColor; at: Point }
+  | { tool: 'text'; color: MarkColor; at: Point; text: string }
   | { tool: 'move'; label: number; at: Point };
 
 /** 1 回の編集。rotate は右に 90 度回す */
@@ -48,10 +57,15 @@ export type ImageEdit = DrawnEdit | PlacedEdit | { tool: 'rotate' };
 /** 画像の上で使うツール */
 export type ImageTool = Exclude<ImageEdit['tool'], 'move' | 'rotate'>;
 
-/** 画像に書く印。番号と文字は、同じ形で描く */
-export interface Label {
+/** 印を書く所と、書く文字。形はこの 2 つで決まる */
+interface LabelText {
   at: Point;
   text: string;
+}
+
+/** 画像に書く印。番号と文字は、同じ形で描く */
+export interface Label extends LabelText {
+  color: MarkColor;
 }
 
 /** 編集を当てた結果。座標は、回したあとの向きの画素にそろえてある */
@@ -142,7 +156,7 @@ function applyEdit(picture: Picture, edit: ImageEdit): Picture {
         turns: (picture.turns + 1) % 4,
         visible: turnArea(visible, height),
         shapes: picture.shapes.map((shape) => turnShape(shape, height)),
-        labels: labels.map(({ at, text }) => ({ at: turnPoint(at, height), text })),
+        labels: labels.map((label) => ({ ...label, at: turnPoint(label.at, height) })),
       };
     }
     case 'crop': {
@@ -163,10 +177,13 @@ function applyEdit(picture: Picture, edit: ImageEdit): Picture {
       };
     case 'number': {
       const numbers = picture.numbers + 1;
-      return { ...picture, numbers, labels: [...labels, { at: edit.at, text: String(numbers) }] };
+      const { at, color } = edit;
+      return { ...picture, numbers, labels: [...labels, { at, color, text: String(numbers) }] };
     }
-    case 'text':
-      return { ...picture, labels: [...labels, { at: edit.at, text: edit.text }] };
+    case 'text': {
+      const { at, color, text } = edit;
+      return { ...picture, labels: [...labels, { at, color, text }] };
+    }
     default:
       return { ...picture, shapes: [...picture.shapes, edit] };
   }
@@ -387,7 +404,7 @@ interface LabelBox extends Area {
 }
 
 /** 文字の大きさは普通の太さの線に合わせ、長い文でも細い画像でも、残る範囲に収める */
-export function labelBox({ at, text }: Label, visible: Area): LabelBox {
+export function labelBox({ at, text }: LabelText, visible: Area): LabelBox {
   // 半角を全角の 0.6 と数えた長さ。描くときは、この幅に収める
   const length = [...text].reduce((sum, char) => sum + (char <= '\u007e' ? 0.6 : 1), 0);
   const wide = Math.max(1.6, length + 0.8);
@@ -413,7 +430,7 @@ export function pillPath({ x, y, width, height }: Area): string {
 }
 
 /** 印の全体が残る範囲に入る、at にいちばん近い位置 */
-export function keepInside(label: Label, visible: Area): Point {
+export function keepInside(label: LabelText, visible: Area): Point {
   const { width, height } = labelBox(label, visible);
   const along = (at: number, start: number, length: number, size: number) =>
     Math.round(Math.min(start + length - size / 2, Math.max(start + size / 2, at)));
@@ -425,7 +442,7 @@ export function keepInside(label: Label, visible: Area): Point {
 
 /** point にある印が何番目か。なければ null。小さな印も指でつかめるよう、中心から reach までは印の上とみなす。重なれば、中心が近いほう */
 export function labelAt(
-  labels: readonly Label[],
+  labels: readonly LabelText[],
   point: Point,
   visible: Area,
   reach: number,

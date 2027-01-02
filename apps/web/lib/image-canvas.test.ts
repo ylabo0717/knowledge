@@ -181,7 +181,7 @@ describe('ぼかし', () => {
   });
 });
 
-it('線は 1 本ずつ描いたときの色で塗り、番号は選んだ色によらず赤い地に白い字で描く', () => {
+it('線は 1 本ずつ描いたときの色で塗り、番号と文字は置いたときの色を地にして、読める色の字で描く', () => {
   const fills: string[] = [];
   const context = {
     fillStyle: '',
@@ -203,7 +203,7 @@ it('線は 1 本ずつ描いたときの色で塗り、番号は選んだ色に�
   );
   vi.stubGlobal('Path2D', class {});
   const canvas = document.createElement('canvas');
-  for (const name of ['mark-blue', 'mark-white', 'danger', 'on-primary'])
+  for (const name of ['mark-blue', 'mark-white', 'mark-yellow', 'mark-black'])
     canvas.style.setProperty(`--color-${name}`, `<${name}>`);
   document.body.append(canvas);
   const size = { width: 400, height: 300 };
@@ -213,7 +213,8 @@ it('線は 1 本ずつ描いたときの色で塗り、番号は選んだ色に�
     { ...size, type: 'image/png', source: document.createElement('img') },
     pictureOf(size, [
       { tool: 'rect', line: { color: 'blue', width: 'thick' }, area },
-      { tool: 'number', at: { x: 200, y: 100 } },
+      { tool: 'number', color: 'blue', at: { x: 200, y: 100 } },
+      { tool: 'text', color: 'yellow', at: { x: 300, y: 200 }, text: 'ここ' },
       {
         tool: 'arrow',
         line: { color: 'white', width: 'thin' },
@@ -223,5 +224,12 @@ it('線は 1 本ずつ描いたときの色で塗り、番号は選んだ色に�
     ]),
   );
   canvas.remove();
-  expect(fills).toEqual(['<mark-blue>', '<mark-white>', '<danger>', '1 <on-primary>']);
+  expect(fills).toEqual([
+    '<mark-blue>',
+    '<mark-white>',
+    '<mark-blue>',
+    '1 <mark-white>',
+    '<mark-yellow>',
+    'ここ <mark-black>',
+  ]);
 });

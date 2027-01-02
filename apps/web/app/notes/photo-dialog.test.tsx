@@ -361,6 +361,50 @@ describe('番号と文字', () => {
   });
 });
 
+describe('番号と文字の色', () => {
+  const colors = () => picture().labels.map(({ text, color }) => [text, color].join());
+  const shown = (name: string) => document.querySelector(`[aria-label="${name}"]`) !== null;
+
+  it('選ぶと次に置く印から変わり、置いてある印は、動かしても回しても変わらない', async () => {
+    await open();
+    await press('番号');
+    await tap(100, 100);
+    await press('青');
+    await tap(200, 100);
+    await press('黄');
+    await pointer('pointerdown', 100, 100);
+    await pointer('pointermove', 100, 200);
+    const draft = document.querySelector('canvas + svg');
+    expect(draft?.querySelector('path')?.getAttribute('class')).toBe('fill-mark-red');
+    await pointer('pointerup', 100, 200);
+    await press('右に 90 度回転');
+    expect(colors()).toEqual(['1,red', '2,blue']);
+  });
+
+  it('置いている途中から、選んだ色の地に読める色の字で見せる。線の色とも共通にする', async () => {
+    await open();
+    await press('枠');
+    await press('黄');
+    await press('番号');
+    await pointer('pointerdown', 100, 100);
+    const draft = document.querySelector('canvas + svg');
+    expect(draft?.querySelector('path')?.getAttribute('class')).toBe('fill-mark-yellow');
+    expect(draft?.querySelector('text')?.getAttribute('class')).toContain('fill-mark-black');
+    await pointer('pointerup', 100, 100);
+    expect(colors()).toEqual(['1,yellow']);
+  });
+
+  it('色だけを選べて、線の太さは出さない', async () => {
+    await open();
+    for (const tool of ['番号', '文字']) {
+      await press(tool);
+      expect([tool, shown('色'), shown('青'), shown('太い線')]).toEqual([tool, true, true, false]);
+    }
+    await press('矢印');
+    expect([shown('色'), shown('青'), shown('太い線')]).toEqual([false, true, true]);
+  });
+});
+
 describe('線の色と太さ', () => {
   /** 描いてある線の、形と色と太さ */
   const lines = () =>
@@ -440,7 +484,7 @@ describe('線の色と太さ', () => {
     expect(circle?.tool === 'ellipse' && linePath(circle, picture().visible)).toBe(draft);
   });
 
-  it('選ぶ所は、線を描くツールを選んだときだけ出る', async () => {
+  it('線の設定は、線を描くツールを選んだときだけ出る', async () => {
     const shown = () => document.querySelector('[aria-label="線の設定"]') !== null;
     await open();
     expect(shown()).toBe(false);

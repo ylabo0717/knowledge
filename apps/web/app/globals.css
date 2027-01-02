@@ -148,7 +148,7 @@
   --color-heat-3: var(--sky-300);
   --color-heat-4: var(--sky-600);
 
-  /* 画像に描く線の色。写真の上に重ねるので、はっきりした色と、明るい所と暗い所で使う黒と白にする */
+  /* 画像に描く線と、番号と文字の地の色。写真の上に重ねるので、はっきりした色と、明るい所と暗い所で使う黒と白にする */
   --color-mark-red: var(--red-600);
   --color-mark-yellow: var(--yellow-500);
   --color-mark-green: var(--green-700);
