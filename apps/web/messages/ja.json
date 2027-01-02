@@ -2430,7 +2430,7 @@
     "ownNotes": "自分のノート",
     "settings": "設定",
     "admin": "管理画面",
-    "private": "これらの数はあなただけに見えます。誰が読んだかは表示されません。",
+    "private": "誰が読んだかは表示されません。",
     "summary": "まとめ",
     "readersThisMonth": "今月の読者（延べ）",
     "aiThisMonth": "今月の AI 参照",

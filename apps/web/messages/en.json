@@ -2430,7 +2430,7 @@
     "ownNotes": "My notes",
     "settings": "Settings",
     "admin": "Admin",
-    "private": "Only you can see these numbers. They don't show who read your notes.",
+    "private": "This page doesn't show who read your notes.",
     "summary": "Summary",
     "readersThisMonth": "Readers this month (daily total)",
     "aiThisMonth": "AI references this month",
