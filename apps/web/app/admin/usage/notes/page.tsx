@@ -40,7 +40,7 @@ export default async function UsageNotesPage({ searchParams }: { searchParams: S
 async function Notes({ searchParams }: { searchParams: SearchParams }) {
   const t = await getTranslations('UsageNotes');
   const { api, path, recordedSince, period, choice } = await openUsage(PAGE, searchParams, {
-    outlivesRecords: true,
+    keptWithNotes: true,
   });
   const range = { from: period.from, to: period.to };
   const [series, now] = await Promise.all([

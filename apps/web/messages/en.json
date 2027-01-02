@@ -4345,6 +4345,7 @@
   "UsageCharts": {
     "ongoing": "{label} (in progress)",
     "recordsMissing": "{label} (some records missing)",
+    "beyondRange": "{label} (includes days outside the period)",
     "showTable": "View as table",
     "people": "{count, plural, one {# person} other {# people}}"
   },

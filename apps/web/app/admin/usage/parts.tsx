@@ -29,11 +29,12 @@ import { hint, segmentLink } from '../../styles';
 
 /** 利用状況の画面で共通の部品 */
 
-/** 推移の i 番目の期間の、グラフと表での名前 */
+/** 推移の i 番目の期間の、グラフと表での名前。range は、選んだ期間 */
 export function periodNames(
   { periodLabel, rangeLabel }: UsageWords,
   { unit, points }: { unit: UsageSeries['unit']; points: Period[] },
   i: number,
+  range: DayRange,
 ) {
   const point = points[i] as Period;
   const { from, to } = point;
@@ -42,7 +43,7 @@ export function periodNames(
     key: from,
     label,
     title: unit === 'week' ? rangeLabel({ from, to }) : periodLabel(unit, from),
-    partial: partialReason(point),
+    partial: partialReason(point, range),
   };
 }
 

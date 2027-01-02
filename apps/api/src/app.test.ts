@@ -297,6 +297,7 @@ describe('API', () => {
       deleteActiveDaysBefore: untouched,
       activeRange: untouched,
       firstEventDay: untouched,
+      firstSharedDay: untouched,
       activeUsers: untouched,
       publishers: untouched,
       overlaps: untouched,

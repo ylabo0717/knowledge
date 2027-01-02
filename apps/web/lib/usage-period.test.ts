@@ -100,6 +100,18 @@ describe('usagePeriod', () => {
     expect(at('days=all', today)).toMatchObject({ from: '2026-12-21', to: '2026-12-21' });
   });
 
+  it('ノートと一緒に残る数は、利用の記録より前からのすべてを「全期間」とし、前へも動ける', () => {
+    const kept = (url: string, recordedSince: string | null) =>
+      usagePeriod(usageView(Object.fromEntries(new URLSearchParams(url))), {
+        ...{ today, recordedSince, countedSince: '2024-03-10' },
+      });
+    for (const recordedSince of ['2026-10-01', null]) {
+      expect(kept('days=all', recordedSince)).toMatchObject({ from: '2024-03-10', before: null });
+      expect(kept('days=365', recordedSince)).toMatchObject({ from: '2025-12-22', before: null });
+      expect(kept('days=90', recordedSince).previous).toEqual({ days: 90, to: '2026-09-22' });
+    }
+  });
+
   it('記録がまったくない期間は動かさず、記録のある後へだけ進める', () => {
     expect(at('from=2025-01-01&to=2025-01-31')).toMatchObject({
       from: '2025-01-01',

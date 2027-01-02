@@ -3861,6 +3861,8 @@ const seriesCommon = {
 /** 利用の統計の指標（GET /usage/metrics） */
 export const usageMetrics = z.object({
   recordedSince,
+  /** 初めてノートをほかの人に見せた日。なければ null */
+  notesSince: calendarDay.nullable(),
   units: z.array(usageUnit),
   metrics: z.array(z.object({ metric: usageMetric, description: z.string() })),
 });
@@ -3936,7 +3938,7 @@ export const usageDistribution = z.object({
   recent: dayRange.extend({
     segments: z.array(
       countBin.extend({
-        /** よく使う（期間の半分より多い日）・週に 1 日ほど・ときどき・使っていない。短い期間では、当てはまる日数のない分け方を除く */
+        /** よく使う（28 日のうち 15 日と同じ割合以上の日）・週に 1 日ほど・ときどき・使っていない。短い期間では、当てはまる日数のない分け方を除く */
         group: z.enum(['often', 'weekly', 'sometimes', 'never']),
         people: z.number().int(),
         /** ほかの人のノートを読んだ人 */
@@ -7239,7 +7241,7 @@ export const contract = {
         method: 'GET',
         path: '/usage/metrics',
         summary: '利用の統計の指標と数え方',
-        description: `GET /usage/series で選べる指標（metric）と数え方、単位（unit）、残っている記録のいちばん古い日（recordedSince。これより前は分からない）を返す。${USAGE_READER}`,
+        description: `GET /usage/series で選べる指標（metric）と数え方、単位（unit）、残っている記録のいちばん古い日（recordedSince。これより前は分からない）、初めてノートをほかの人に見せた日（notesSince。GET /usage/content の読まれた数といいねは、recordedSince より前でもこの日から分かる）を返す。${USAGE_READER}`,
         tags: ['usage'],
       })
       .errors({ UNAUTHORIZED: errors.UNAUTHORIZED, FORBIDDEN: errors.FORBIDDEN })

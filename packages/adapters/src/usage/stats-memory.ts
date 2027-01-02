@@ -181,6 +181,14 @@ export class MemoryUsageStatsRepository implements UsageStatsRepository {
     return this.facts.openings.map((o) => o.day).toSorted()[0] ?? null;
   }
 
+  async firstSharedDay(): Promise<string | null> {
+    const { shared, notes, articles } = this.facts;
+    return (
+      [...shared, ...notes, ...articles.flatMap((a) => a.days)].map((d) => d.day).toSorted()[0] ??
+      null
+    );
+  }
+
   async activeUsers(unit: UsageUnit, range: DayRange) {
     const { from = '' } = (await this.activeRange()) ?? {};
     const registered = this.facts.registrations.filter((r) => r.day < from);

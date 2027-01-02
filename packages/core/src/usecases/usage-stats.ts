@@ -98,13 +98,20 @@ export interface UsageFrequency {
   daily: number | null;
 }
 
-/** 残っている記録のいちばん古い日。まだ何も記録がなければ null。これより前のことは分からない */
+/**
+ * 残っている記録のいちばん古い日と、初めてノートを見せた日。なければ null。recordedSince より前は、ノートと一緒に残るもの
+ * （読まれた数・いいね）だけが分かる
+ */
 export async function getUsageRecordedSince(
   deps: Pick<UsageStatsDeps, 'stats'>,
   viewer: Viewer,
-): Promise<{ recordedSince: string | null } | 'forbidden'> {
+): Promise<{ recordedSince: string | null; notesSince: string | null } | 'forbidden'> {
   if (!canReadUsage(viewer)) return 'forbidden';
-  return { recordedSince: (await deps.stats.activeRange())?.from ?? null };
+  const [active, notesSince] = await Promise.all([
+    deps.stats.activeRange(),
+    deps.stats.firstSharedDay(),
+  ]);
+  return { recordedSince: active?.from ?? null, notesSince };
 }
 
 /**

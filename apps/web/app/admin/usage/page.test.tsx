@@ -7,14 +7,16 @@ import type { UsageContent } from '../../../lib/api';
 import ja from '../../../messages/ja.json';
 import Notes from './notes/page';
 import Overall from './page';
+import Read from './read/page';
 import Write from './write/page';
 
 /** 画面が頼んだ期間を覚えておき、数のない答えを返す API */
 let recordedSince: string | null;
+let notesSince: string | null;
 const asked: [string, Record<string, unknown>][] = [];
 const ask = (name: string, query: Record<string, unknown> = {}) => asked.push([name, query]);
 const usage = {
-  metrics: async () => ({ recordedSince }),
+  metrics: async () => ({ recordedSince, notesSince }),
   series: async (query: { metric: string; unit: string }) => {
     ask('series', query);
     return { ...query, recordedSince, points: [], nextTo: null, previousTo: null };
@@ -24,25 +26,49 @@ const usage = {
     return {
       ...{ recordedSince, people: 0, daysUsed: { ...range, bins: [] } },
       published: { ...range, bins: [], topTenth: null },
+      reads: { ...range, bins: [], topTenth: null },
       recent: { ...range, segments: [] },
     };
   },
   retention: async () => ({
     ...{ steps: { people: 0 }, weekly: { people: 0 }, cohorts: [], publishers: [] },
   }),
-  writing: async (range: { from: string; to: string }) => ({
-    ...{
-      ...range,
-      publications: { people: 0, count: 0 },
-      stumbles: { people: 0, items: [] },
-      features: [],
-    },
-    followed: {
-      ...{ from: '2026-12-15', to: '2026-12-19', notes: 0, readers: [] },
-      checks: { direct: 0, reopened: 0, unpublished: 0 },
-      reactions: { days: [], none: 0 },
-    },
-  }),
+  searches: async (query: { from: string; to: string }) => {
+    ask('searches', query);
+    return {
+      ...{ ...query, recordedSince, quests: { direct: 0, retried: 0, notOpened: 0, noResults: 0 } },
+      ...{ words: { items: [], total: 0 }, retried: { items: [], total: 0 } },
+    };
+  },
+  reading: async (range: { from: string; to: string }) => {
+    ask('reading', range);
+    return {
+      ...{
+        ...range,
+        recordedSince,
+        entrances: [],
+        stumbles: { people: 0, items: [] },
+        features: [],
+      },
+      openings: { count: 0, people: 0, averageSeconds: null, seconds: [] },
+    };
+  },
+  writing: async (range: { from: string; to: string }) => {
+    ask('writing', range);
+    return {
+      ...{
+        ...range,
+        publications: { people: 0, count: 0 },
+        stumbles: { people: 0, items: [] },
+        features: [],
+      },
+      followed: {
+        ...{ from: '2026-12-15', to: '2026-12-19', notes: 0, readers: [] },
+        checks: { direct: 0, reopened: 0, unpublished: 0 },
+        reactions: { days: [], none: 0 },
+      },
+    };
+  },
   content: async (query: { from: string; to: string }) => {
     ask('content', query);
     return {
@@ -58,14 +84,19 @@ let previous: UsageContent['previous'];
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date('2026-12-27T00:30:00+09:00'), toFake: ['Date'] });
   recordedSince = '2026-01-05';
+  notesSince = null;
   previous = null;
   asked.length = 0;
 });
 afterEach(() => vi.useRealTimers());
 vi.mock('server-only', () => ({}));
+const admin = {
+  settings: { get: async () => ({ searchParaphrases: [] }) },
+  usageRecords: { get: async () => ({ keepSearchWords: true }) },
+};
 vi.mock('../../../lib/api-server', async (original) => ({
   ...(await original<typeof import('../../../lib/api-server')>()),
-  serverApi: async () => ({ usage }),
+  serverApi: async () => ({ usage, admin }),
 }));
 vi.mock('next-intl/server', () => ({
   getTranslations: async (name: Parameters<typeof wordsIn>[0]) => wordsIn(name),
@@ -121,9 +152,32 @@ it('利用者の記録がない時も、ノートに残る公開件数といい�
 
 it('ノートに残る数は、利用の記録より前の分も数え、滞留時間だけ、いつからの記録かを示す', async () => {
   recordedSince = '2026-12-20';
+  notesSince = '2025-04-01';
   const html = await open(Notes, 'days=90');
   expect(asked).toContainEqual(['content', expect.objectContaining({ from: '2026-09-28' })]);
   expect(html).toContain('2026/12/20からの記録');
+});
+
+it('「読む」と「書く」も、選んだ期間と、すぐ前の同じ長さの期間で頼む', async () => {
+  const range = { from: '2026-12-20', to: '2026-12-26' };
+  const before = { from: '2026-12-13', to: '2026-12-19' };
+  const queries = (name: string) => asked.flatMap(([n, query]) => (n === name ? [query] : []));
+  await open(Read, 'days=7');
+  expect(queries('series')).toEqual([{ metric: 'quests', unit: 'day', ...range }]);
+  expect(queries('searches')).toEqual([{ ...range, limit: USAGE_ITEMS_MAX }]);
+  expect(queries('reading')).toEqual([range, before]);
+  expect(queries('distribution')).toEqual([range, before]);
+  asked.length = 0;
+  await open(Write, 'days=7');
+  expect(queries('series')).toEqual([{ metric: 'publishers', unit: 'day', ...range }]);
+  expect(queries('writing')).toEqual([range, before]);
+  expect(queries('distribution')).toEqual([range]);
+  // 前の期間の記録がそろわなければ、頼まない
+  recordedSince = '2026-12-14';
+  asked.length = 0;
+  await open(Read, 'days=7');
+  await open(Write, 'days=7');
+  expect([...queries('reading'), ...queries('writing')]).toEqual([range, range]);
 });
 
 it('公開の確認を記録していなかった期間では、0 件と言わず、いつからかを示す', async () => {

@@ -25,6 +25,7 @@ function setup(answers: Partial<UsageStatsRepository> = {}, tags: TagNameCount[]
     deleteActiveDaysBefore: unused,
     activeRange: async () => ({ from: '2026-01-05', to: '2026-12-22' }),
     firstEventDay: unused,
+    firstSharedDay: async () => null,
     activeUsers: unused,
     publishers: unused,
     overlaps: unused,

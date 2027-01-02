@@ -4345,6 +4345,7 @@
   "UsageCharts": {
     "ongoing": "{label}（途中）",
     "recordsMissing": "{label}（一部の記録なし）",
+    "beyondRange": "{label}（選んだ期間の外も含む）",
     "showTable": "表で見る",
     "people": "{count}人"
   },

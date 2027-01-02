@@ -83,7 +83,7 @@ async function Usage({ searchParams }: { searchParams: SearchParams }) {
           slim
           names={[t('growth.continuing'), t('growth.returning'), t('growth.first')]}
           columns={active.points.map((p, i) => ({
-            ...periodNames(words, active, i),
+            ...periodNames(words, active, i, period),
             values: [p.continuing, p.returning, p.first],
           }))}
         />
@@ -92,7 +92,7 @@ async function Usage({ searchParams }: { searchParams: SearchParams }) {
         <RateLines
           names={[t('frequency.weekly'), t('frequency.daily')]}
           points={frequency.points.map((p, i) => ({
-            ...periodNames(words, frequency, i),
+            ...periodNames(words, frequency, i, period),
             rates: [p.weekly, p.daily],
           }))}
         />

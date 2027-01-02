@@ -51,16 +51,25 @@ export function describeUsageStatsRepository(name: string, create: CreateUsageSt
       const empty = await create(facts({}));
       expect(await empty.activeRange()).toBeNull();
       expect(await empty.firstEventDay()).toBeNull();
+      expect(await empty.firstSharedDay()).toBeNull();
       const stats = await create(
         facts({
+          registrations: [alice, bob].map((userId) => ({
+            ...{ userId, day: '2026-10-01', disabled: false },
+          })),
           activeDays: [...used(alice, '2026-12-03'), ...used(bob, '2026-11-02', '2026-12-01')],
           openings: [
             { userId: alice, day: '2026-12-03', from: 'search' },
             { userId: alice, day: '2026-11-01', from: 'search' },
           ],
+          shared: [
+            { userId: bob, day: '2026-10-20' },
+            { userId: alice, day: '2026-10-08' },
+          ],
         }),
       );
       expect(await stats.activeRange()).toEqual({ from: '2026-11-02', to: '2026-12-03' });
+      expect(await stats.firstSharedDay()).toBe('2026-10-08');
       expect(await stats.firstEventDay()).toBe('2026-11-01');
     });
 

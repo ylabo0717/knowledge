@@ -729,9 +729,12 @@ describe('利用の統計', () => {
     const { auth } = s.user('admin', { role: 'admin' }).token(['usage:read']);
     const body = (await (await s.send('GET', '/usage/metrics', auth)).json()) as {
       recordedSince: string;
+      notesSince: string;
       metrics: { metric: string }[];
     };
     expect(body.recordedSince).toBe('2026-10-05');
+    // facts でいちばん早くノートを見せた日
+    expect(body.notesSince).toBe('2026-11-20');
     for (const { metric } of body.metrics) {
       const res = await s.send('GET', `/usage/series?metric=${metric}&unit=month`, auth);
       expect(await res.json()).toMatchObject({ metric });

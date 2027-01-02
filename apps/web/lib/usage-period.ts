@@ -83,7 +83,7 @@ const UNIT_DAYS: Record<UsageUnit, readonly [min: number, max: number]> = {
   year: [366, Number.POSITIVE_INFINITY],
 };
 
-/** 選ばなかったときの単位。点が 30 個ほどまでに収まるもの */
+/** 選ばなかったときの単位。点が 31 個までに収まる、いちばん細かいもの。年では数個にしかならないので、月だけは選べる限り（62 個まで）月にする */
 function defaultUnit(days: number): UsageUnit {
   if (days <= 31) return 'day';
   if (days <= 31 * 7) return 'week';
@@ -93,23 +93,22 @@ function defaultUnit(days: number): UsageUnit {
 /**
  * 選んだものから、数える期間を決める。終わりは昨日まで、始まりは残っている記録まで。
  * 選んだ期間に記録がまったくなければ、記録がないと示せるよう、始まりは動かさない。
- * outlivesRecords なら、利用の記録の保存期間が過ぎても残るもの（ノートの読まれた数・いいね）を数えるので、始まりを記録で切らない
+ * countedSince は、数えられるいちばん古い日。ノートと一緒に残るもの（読まれた数・いいね）は、利用の記録より前からある。比べるのは、
+ * どちらの期間にも利用の記録がそろっているときだけ
  */
 export function usagePeriod(
   view: UsageView,
   {
     today,
     recordedSince,
-    outlivesRecords = false,
-  }: { today: string; recordedSince: string | null; outlivesRecords?: boolean },
+    countedSince = recordedSince,
+  }: { today: string; recordedSince: string | null; countedSince?: string | null },
 ): UsagePeriod {
   const yesterday = shiftDay(today, -1);
-  const chosen = chosenRange(view, yesterday, recordedSince);
+  const chosen = chosenRange(view, yesterday, countedSince);
   const { to } = chosen;
   const from =
-    recordedSince !== null && recordedSince <= to && !outlivesRecords
-      ? later(chosen.from, recordedSince)
-      : chosen.from;
+    countedSince !== null && countedSince <= to ? later(chosen.from, countedSince) : chosen.from;
 
   const length = daysIn(chosen);
   const unit = view.unit !== undefined && { unit: view.unit };
@@ -128,7 +127,7 @@ export function usagePeriod(
     to,
     before: recordedSince !== null && before.from >= recordedSince ? before : null,
     previous:
-      recordedSince !== null && recordedSince < chosen.from
+      countedSince !== null && countedSince < chosen.from
         ? endingAt(shiftDay(chosen.from, -1))
         : null,
     next: to < yesterday ? endingAt(earlier(shiftDay(to, length), yesterday)) : null,
@@ -137,11 +136,11 @@ export function usagePeriod(
   };
 }
 
-function chosenRange(view: UsageView, yesterday: string, recordedSince: string | null): DayRange {
+function chosenRange(view: UsageView, yesterday: string, countedSince: string | null): DayRange {
   if (!('from' in view)) {
     const { days } = view;
     if (days === 'all') {
-      const from = earlier(recordedSince ?? shiftDay(yesterday, 1 - DEFAULT_DAYS), yesterday);
+      const from = earlier(countedSince ?? shiftDay(yesterday, 1 - DEFAULT_DAYS), yesterday);
       return { from, to: yesterday };
     }
     const to = earlier(view.to ?? yesterday, yesterday);

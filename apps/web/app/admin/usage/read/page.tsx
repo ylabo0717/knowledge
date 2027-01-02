@@ -108,7 +108,7 @@ async function Read({ searchParams }: { searchParams: SearchParams }) {
         <RateLines
           names={[t('foundRate.found')]}
           points={series.points.map((p, i) => ({
-            ...periodNames(words, series, i),
+            ...periodNames(words, series, i, period),
             rates: [p.quests === 0 ? null : p.found / p.quests],
           }))}
         />

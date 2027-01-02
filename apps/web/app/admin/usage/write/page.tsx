@@ -73,7 +73,7 @@ async function Write({ searchParams }: { searchParams: SearchParams }) {
           slim
           names={[t('growth.continuing'), t('growth.returning'), t('growth.first')]}
           columns={series.points.map((p, i) => ({
-            ...periodNames(words, series, i),
+            ...periodNames(words, series, i, period),
             values: [p.continuing, p.returning, p.first],
           }))}
         />

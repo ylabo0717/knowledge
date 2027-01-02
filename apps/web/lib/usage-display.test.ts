@@ -190,10 +190,17 @@ it('タグの表は、選んだ列の多い順に並べる。同じ値は読ま�
 
 describe('ほかの期間と比べられない理由', () => {
   it.each([
-    [{ complete: true, recordsMissing: false }, undefined],
-    [{ complete: false, recordsMissing: false }, 'ongoing'],
+    [{}, undefined],
+    [{ complete: false }, 'ongoing'],
     [{ complete: false, recordsMissing: true }, 'recordsMissing'],
-  ])('%o は %s', (period, reason) => {
-    expect(partialReason(period)).toBe(reason);
+    // 選んだ期間の端が、週の途中にある
+    [{ from: '2026-11-30' }, 'beyondRange'],
+    [{ to: '2026-12-14' }, 'beyondRange'],
+    [{ to: '2026-12-14', complete: false }, 'ongoing'],
+  ])('%o は %s', (some, reason) => {
+    const period = { from: '2026-12-01', to: '2026-12-13', complete: true, recordsMissing: false };
+    expect(partialReason({ ...period, ...some }, { from: '2026-12-01', to: '2026-12-13' })).toBe(
+      reason,
+    );
   });
 });

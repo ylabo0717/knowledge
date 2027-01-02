@@ -50,7 +50,7 @@ export const DAYS_USED_BINS: readonly CountBin[] = [
   { min: 150, max: null },
 ];
 
-/** 使った日数での人の分け方。よく使う（半分より多い日）・週に 1 日ほど・ときどき・使っていない */
+/** 使った日数での人の分け方。よく使う（28 日のうち 15 日と同じ割合以上の日）・週に 1 日ほど・ときどき・使っていない */
 export type UsageGroup = 'often' | 'weekly' | 'sometimes' | 'never';
 
 /**

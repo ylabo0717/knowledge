@@ -31,15 +31,16 @@ export type Period = Pick<
   'from' | 'to' | 'complete' | 'recordsMissing'
 >;
 
-/** ほかの期間と比べられない理由。recordsMissing は、はじめのほうの記録が残っていない（終わっていても、まだ途中でも） */
-export type PartialReason = 'ongoing' | 'recordsMissing';
+/** ほかの期間と比べられない理由。recordsMissing は、はじめのほうの記録が残っていない（終わっていても、まだ途中でも）。
+ * beyondRange は、端の週や月が、選んだ期間の外の日まで含む（上の数字と合わない） */
+export type PartialReason = 'ongoing' | 'recordsMissing' | 'beyondRange';
 
-export function partialReason({
-  complete,
-  recordsMissing,
-}: Pick<Period, 'complete' | 'recordsMissing'>): PartialReason | undefined {
-  if (complete) return undefined;
-  return recordsMissing ? 'recordsMissing' : 'ongoing';
+export function partialReason(
+  { from, to, complete, recordsMissing }: Period,
+  range: { from: string; to: string },
+): PartialReason | undefined {
+  if (!complete) return recordsMissing ? 'recordsMissing' : 'ongoing';
+  return from < range.from || to > range.to ? 'beyondRange' : undefined;
 }
 
 /** 割合を整数の % にする。割る数が 0 なら「−」 */
