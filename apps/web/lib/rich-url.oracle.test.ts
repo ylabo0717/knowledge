@@ -14,8 +14,18 @@ const urls = symbols.flatMap((mark) => [
   `a.example/?x=${mark}1&y=${mark}2`,
 ]);
 const plain = ['a.example', 'a.example/', 'a.example/a', 'a.example/#12', 'a.example/@sato'];
-/** < を含む URL。文字で書いたものは < で終わるので、リンクでだけ調べる */
-const tagged = ['a.example/a<br>c', 'a.example/<!--b-->c', 'a.example/a<b', 'a.example/</a>_b_'];
+/** < か > を含む URL。文字で書いたものはその手前で終わるので、リンクでだけ調べる */
+const tagged = [
+  'a.example/a<br>c',
+  'a.example/<!--b-->c',
+  'a.example/a<b',
+  'a.example/</a>_b_',
+  'a.example/a>b',
+  'a.example/a>',
+];
+/** URL に付けたリンク */
+const anchor = (url: string) =>
+  `<a href="${/^www/i.test(url) ? 'http://' : ''}${url.replaceAll('"', '&quot;')}">${url}</a>`;
 
 /** URL を文字で書いた所と、そこに見える文字 */
 const places: Record<
@@ -36,10 +46,10 @@ const places: Record<
       `<table><tr><td>a</td><td>b</td></tr><tr><td>c<br>${url}<br>d</td><td>e</td></tr></table>`,
     (url) => `abc${url}de`,
   ],
-  リンク: [
-    (url) =>
-      `<p><b>a</b> <a href="${/^www/i.test(url) ? 'http://' : ''}${url.replaceAll('"', '&quot;')}">${url}</a> b</p>`,
-    (url) => `a ${url} b`,
+  リンク: [(url) => `<p><b>a</b> ${anchor(url)} b</p>`, (url) => `a ${url} b`],
+  日本語の間のリンク: [
+    (url) => `<p><b>参考</b>は${anchor(url)}を見る</p>`,
+    (url) => `参考は${url}を見る`,
   ],
 };
 
@@ -82,7 +92,7 @@ oracleProperty({
   ].map(({ head, place }) => ({
     head,
     place,
-    urls: [...plain, ...urls, ...(place === 'リンク' ? tagged : [])].map((url) => head + url),
+    urls: [...plain, ...urls, ...(place.endsWith('リンク') ? tagged : [])].map((url) => head + url),
   })),
   label: ({ head, place }) => `${place}の ${head}`,
   model: ({ urls, place }) =>
@@ -95,7 +105,12 @@ oracleProperty({
     const source = document.createElement('div');
     // 1 つずつ変換すると時間がかかるので、URL ごとの塊を並べて 1 度に変換する
     source.innerHTML = urls
-      .map((url) => places[place]?.[0](url.replaceAll('&', '&amp;').replaceAll('<', '&lt;')) ?? '')
+      .map(
+        (url) =>
+          places[place]?.[0](
+            url.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+          ) ?? '',
+      )
       .join('');
     try {
       const rich = richMarkdown(source.innerHTML, source.textContent, 'https://knowledge.example');
@@ -104,7 +119,7 @@ oracleProperty({
         resolveMention: (handle) => `u-${handle}`,
       });
       const { body } = new DOMParser().parseFromString(html, 'text/html');
-      for (const anchor of body.querySelectorAll('.heading-anchor')) anchor.remove();
+      for (const mark of body.querySelectorAll('.heading-anchor')) mark.remove();
       observe(
         '公開',
         [...body.children].map((block) => ({
